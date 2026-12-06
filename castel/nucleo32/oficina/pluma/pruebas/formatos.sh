@@ -119,6 +119,59 @@ $V --convierte "$T/v386.plu" "$T/v386.odt" > /dev/null 2>&1 && $V --convierte "$
 if diff -q "$T/a.txt" "$T/b.txt" > /dev/null && grep -q "al=1 .*Carta de prueba" "$T/a.txt" && grep -q "Llano 48.*ñ y acentos áéíóú" "$T/a.txt"; then
 	ok "un .PLU de Hispa-386 -> ODT -> DOCX -> PLU: lo mismo (texto, alineación, tipo y tamaño)"
 else ko "el .PLU de Hispa-386 no vuelve igual"; diff "$T/a.txt" "$T/b.txt" | head -5; fi
+# (auditoría 02/12/2026, BAJO) medidas con un exponente enorme
+# («1e999999999cm»): antes, mil millones de vueltas por cada una
+python3 -I - "$T/prueba.odt" "$T/exponente.odt" <<'PY'
+import re, sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+with zipfile.ZipFile(sys.argv[2], 'w') as o:
+    for i in z.infolist():
+        d = z.read(i.filename)
+        if i.filename.endswith('.xml'):
+            d = re.sub(rb'="-?[0-9.]+(cm|mm|in|pt)"', b'="1e999999999cm"', d)
+        o.writestr(i, d)
+PY
+if timeout 30 $V "$T/exponente.odt" > /dev/null 2> "$T/e_exp.txt"; then ok "medidas con «1e999999999cm» en el ODT: se abre enseguida"
+else ko "medidas con «1e999999999cm» en el ODT: no acaba en 30 s (o falla): $(head -2 $T/e_exp.txt)"; fi
+# (auditoría 02/12/2026, BAJO) una letra TrueType con un glifo compuesto que
+# se usa a sí mismo (terceros/stb/stb_truetype.h, el que usan las letras de la
+# oficina, el PDF y el Navegador): antes, la pila se desbordaba
+python3 -I - "$T/bucle.ttf" <<'PY'
+import struct, sys
+glyf = struct.pack('>hhhhh', -1, 0, 0, 100, 100) + struct.pack('>HHhh', 0x0003, 0, 0, 0)
+cmap = struct.pack('>HHHHI', 0, 1, 3, 1, 12) + struct.pack('>HHHHHHH', 4, 32, 0, 4, 2, 0, 0) + struct.pack('>HHHHHhhHH', 0x41, 0xFFFF, 0, 0x41, 0xFFFF, -0x41, 1, 0, 0)
+t = {b'cmap': cmap, b'glyf': glyf, b'loca': struct.pack('>HH', 0, len(glyf) // 2), b'maxp': struct.pack('>IH', 0x5000, 1),
+     b'head': struct.pack('>IIIIHHqqhhhhHHhhh', 0x10000, 0x10000, 0, 0x5F0F3CF5, 0, 1000, 0, 0, 0, 0, 100, 100, 0, 8, 0, 0, 0),
+     b'hhea': struct.pack('>IhhhHhhhhhhhhhhhH', 0x10000, 800, -200, 0, 1000, 0, 0, 1000, 1, 0, 0, 0, 0, 0, 0, 0, 1), b'hmtx': struct.pack('>Hh', 500, 0)}
+d, dd, off = b'', b'', 12 + 16 * len(t)
+for k in sorted(t):
+    d += struct.pack('>4sIII', k, 0, off + len(dd), len(t[k]))
+    dd += t[k] + b'\0' * (-len(t[k]) % 4)
+open(sys.argv[1], 'wb').write(struct.pack('>IHHHH', 0x10000, len(t), 64, 2, len(t) * 16 - 64) + d + dd)
+PY
+cat > "$T/glifo.c" <<'C'
+#include <stdio.h>
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
+int main(int argc, char **argv)
+{
+	static unsigned char b[1 << 16];
+	stbtt_fontinfo f;
+	stbtt_vertex *v = 0;
+	FILE *a = fopen(argv[1], "rb");
+	int k;
+	if (!a || !fread(b, 1, sizeof b, a) || !stbtt_InitFont(&f, b, 0))
+		return 2;
+	k = stbtt_GetGlyphShape(&f, 0, &v);
+	printf("glifo 0: %d\n", k);
+	stbtt_FreeShape(&f, v);
+	return 0;
+}
+C
+# shellcheck disable=SC2086
+if gcc -std=gnu11 $BF -w -I"$RAIZ/terceros/stb" "$T/glifo.c" -o "$T/glifo" -lm && timeout 60 "$T/glifo" "$T/bucle.ttf" > "$T/glifo.txt" 2>&1 && grep -q "^glifo 0: " "$T/glifo.txt"; then
+	ok "una letra TTF con un glifo compuesto que se usa a sí mismo: no se desborda la pila (hasta 8 niveles)"
+else ko "el glifo compuesto que se usa a sí mismo: $(grep -m1 'ERROR\|glifo' $T/glifo.txt)"; fi
 # 6. el fuzz (con FUZZ=n)
 if [ -n "${FUZZ:-}" ]; then
 	python3 -I "$AQUI/fuzz.py" "$V" "$T" "$FUZZ" > "$T/fuzz.txt" 2>&1 && ok "fuzz de ODT y DOCX: $(tail -1 $T/fuzz.txt)" || { ko "el fuzz: $(tail -3 $T/fuzz.txt)"; }

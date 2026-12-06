@@ -383,6 +383,12 @@ double numero_real(const char *s, const char **fin)
 
 		if (q != s + 1) {
 			s = q;
+			/* (auditoría 02/12/2026, BAJO) con más de 400, ya es infinito o
+			 * 0: «1e999999999» daba mil millones de vueltas */
+			if (e > 400)
+				e = 400;
+			if (e < -400)
+				e = -400;
 			while (e > 0 && e--)
 				v *= 10;
 			while (e < 0 && e++)

@@ -75,11 +75,13 @@ módulo Cuentas
     variable sig_id: nat32
     variable texto: arreglo [4097] de byte
     variable cerrojo_texto: Cerrojo             ; (el texto de USUARIOS.TXT: leerlo y escribirlo, de una en una)
-    ; los intentos que no valen (en la pantalla de entrada, en el modo
-    ; administrador y por SSH, todos juntos): desde el tercero, una espera
-    ; que dobla cada vez (hasta un minuto)
-    variable fallos: nat32
-    variable libre_en: nat32                    ; el tic desde el que se puede probar otra vez
+    ; los intentos que no valen: desde el tercero, una espera que dobla cada
+    ; vez (hasta un minuto). (auditoría 02/12/2026, BAJO) dos cuentas: [0], lo
+    ; de delante (la pantalla de entrada, la consola, el modo administrador);
+    ; [1], lo que llega por la red (SSH, y lo que lanza una sesión de SSH).
+    ; Antes, una para todo: quien fallaba por SSH hacía esperar al de delante
+    variable fallos: arreglo [2] de nat32
+    variable libre_en: arreglo [2] de nat32     ; el tic desde el que se puede probar otra vez
 
     ; -------------------------------------------------------------------------
     ;  Buscar
@@ -255,25 +257,38 @@ módulo Cuentas
     ; -------------------------------------------------------------------------
     ;  Los intentos que no valen
     ; -------------------------------------------------------------------------
-    ; los tics que faltan para poder probar otra vez (0: ya)
-    público función espera_por_fallos(): nat32
-        si fallos < 3 o ent32(libre_en - tics) <= 0 entonces devolver 0 fin
-        devolver libre_en - tics
+    ; (con «red»: los de SSH; si no, los de delante)
+    función de_freno(red: bool): nat32
+        si red entonces devolver 1 fin
+        devolver 0
     fin
 
-    público función apunta_fallo()
-        variable s: nat32
-        fallos := fallos + 1
-        si fallos >= 3 entonces
-            s := 1 << (fallos - 3)
-            si fallos - 3 > 6 o s > 60 entonces s := 60 fin
-            libre_en := tics + s * HZ
-            imprimir2("cuentas: %u intentos seguidos que no valen: el siguiente, dentro de %u s\n", fallos, s)
+    ; los tics que faltan para poder probar otra vez (0: ya)
+    público función espera_por_fallos(red: bool): nat32
+        variable i: nat32
+        i := de_freno(red)
+        si fallos[i] < 3 o ent32(libre_en[i] - tics) <= 0 entonces devolver 0 fin
+        devolver libre_en[i] - tics
+    fin
+
+    público función apunta_fallo(red: bool)
+        variable s, i: nat32
+        i := de_freno(red)
+        fallos[i] := fallos[i] + 1
+        si fallos[i] >= 3 entonces
+            s := 1 << (fallos[i] - 3)
+            si fallos[i] - 3 > 6 o s > 60 entonces s := 60 fin
+            libre_en[i] := tics + s * HZ
+            si red entonces
+                imprimir2("cuentas: %u intentos seguidos que no valen por SSH: el siguiente, dentro de %u s\n", fallos[i], s)
+            sino
+                imprimir2("cuentas: %u intentos seguidos que no valen: el siguiente, dentro de %u s\n", fallos[i], s)
+            fin
         fin
     fin
 
-    público función apunta_acierto()
-        fallos := 0
+    público función apunta_acierto(red: bool)
+        fallos[de_freno(red)] := 0
     fin
 
     ; -------------------------------------------------------------------------

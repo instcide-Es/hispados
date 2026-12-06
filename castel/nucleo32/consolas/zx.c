@@ -879,8 +879,13 @@ static int cargar(const c_u8 *r, c_u32 n, char *e, int cabe)
 	else
 		res = carga_cinta(r, n, f == 4, e, cabe);
 	formato = 0;
-	if (res)
+	/* (auditoría 02/12/2026, BAJO) en cualquier error, sin bloques: apuntan
+	 * dentro de r, que quien llama suelta (un .TZX con un bloque bueno y luego
+	 * uno que no se conoce salía con n_bloques > 0) */
+	if (res) {
+		n_bloques = 0;
 		return res;
+	}
 	cuadros = 0;
 	{
 		const char *a = nombre[f];

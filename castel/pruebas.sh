@@ -4666,6 +4666,26 @@ else ko "lo copiado del CD (IDE) no es igual que lo de la ISO"; fi
 mira "sacar el disco, meter otro y volver al primero (el monitor de QEMU: eject y change): la unidad se va y vuelve sola, con aviso" \
   "cd: D: sin disco\.$" "cd: aviso: CD retirado: D:$" "^No puedo abrir d:.: no hay disco" "cd: D: CD de datos: «OTRO», ISO 9660 Joliet" "cd: aviso: CD insertado: D:$"
 mira "EXPULSAR D: abre la bandeja; MONTAR dice lo que hay en el lector" "cd: D: expulsado\.$" "^Ya puede sacar el disco de D:\.$" "^  D:  lector de CD o DVD QEMU DVD-ROM: sin disco$"
+# 1 bis. (auditoría 02/12/2026, BAJO) un CD con Rock Ridge (sin Joliet) cuyo NM
+# dice medir 240 octetos, más que su registro: el nombre no se lee de fuera del
+# registro (antes, hasta unos 250 octetos más allá de reg[256]): se deja el NM
+# y vale el nombre de ISO 9660 (NOMBRE_L.TXT)
+rm -rf $L/rr; mkdir -p $L/rr; printf 'Rock Ridge con NM inflado\r\n' > $L/rr/nombre-largo-rr.txt
+$HAZISO -r -V RR -o $L/rr.iso $L/rr
+python3 -I - $L/rr.iso <<'PY'
+import sys
+d = bytearray(open(sys.argv[1], 'rb').read())
+n = b'nombre-largo-rr.txt'
+k = d.find(b'NM' + bytes([5 + len(n), 1, 0]) + n)
+if k > 0:
+    d[k + 2] = 0xF0
+    open(sys.argv[1], 'wb').write(d)
+PY
+cp $P/d32.img $L/r.img
+DISCO=$L/r.img MAQUINA=pc ARRANQUE=ordenes MODULOS= QEMU_MAS="-drive id=cd,file=$L/rr.iso,media=cdrom,if=none -device ide-cd,drive=cd,id=lector,bus=ide.1,unit=0" \
+  $AQUI/nucleo32/probar.sh $L/SEMILLA.BIN "dir d:\\" "type d:\\nombre_l.txt" salir apagar > $L/rr.sal 2>&1
+S=$L/rr.sal
+mira "un CD con Rock Ridge cuyo NM se sale de su registro: no se lee de fuera, y vale el nombre de ISO 9660" "^NOMBRE_L TXT " "^Rock Ridge con NM inflado$"
 # 2. por AHCI: el q35, con el lector en un puerto SATA (la firma EB140101)
 cp $P/d16.img $L/q.img
 ESCRIBE=1 DISCO=$L/q.img MAQUINA=q35 ARRANQUE=ordenes MODULOS= QEMU_MAS="-drive id=cd,file=$L/joliet.iso,media=cdrom,if=none -device ide-cd,drive=cd,id=lector,bus=ide.2" \
@@ -5999,6 +6019,14 @@ if bash $AQUI/nucleo32/escudo/hacer.sh --anfitrion $E/anf > $E/hacer.txt 2>&1; t
   else ko "el motor (en Linux) no dice lo que tiene que decir:"; sed 's/^/        /' $E/c1.txt | head -8; fi
   S=$E/l1.err
   mira "lo que no sabe mirar se cuenta y se deja (el objetivo HTML, la PCRE); y la del nivel 240 no se carga" "^escudo: firmas: 4 sumas, 1 limpias, 8 del cuerpo, 4 lógicas .*; 2 no soportadas"
+  # (auditoría 02/12/2026, BAJO) un patrón con dos huecos sin tope en 1 MB de
+  # «AABB»: se acaban los pasos de los huecos largos y no se mira entero (antes
+  # salía «limpio» a secas, y /ANTES lo apuntaba como revisado)
+  printf 'Prueba.Pasos-1:0:*:4141*4242*4343\n' > $E/pasos.ndb
+  python3 -I -c "import sys; open(sys.argv[1], 'wb').write(b'AABB' * 262144)" $E/pasos.bin
+  if timeout 120 $E/anf -f $E/pasos.ndb $E/pasos.bin 2> /dev/null | grep -q "pasos\.bin: limpio (con partes sin mirar)$"; then
+    ok "si se acaban los pasos de los huecos largos (1 MB de AABB con 4141*4242*4343), se dice que no se ha mirado entero"
+  else ko "con los pasos acabados sale «limpio» a secas: $(timeout 120 $E/anf -f $E/pasos.ndb $E/pasos.bin 2> /dev/null | tail -n 1)"; fi
   # shellcheck disable=SC2086
   $E/anf -q $FIRMAS -o $E/PRUEBA.ESC && $E/anf -q -f $E/PRUEBA.ESC $E/p/ARCHIVOS > $E/l2.txt 2>&1
   if $CMP $E/l2.txt > $E/c2.txt; then ok "y lo mismo desde FIRMAS.ESC (el índice propio: las sumas en el disco por tramos; el cuerpo en bloques comprimidos y, en memoria, sus disparadores)"

@@ -39,7 +39,9 @@ int pe_mira(const u8 *d, u32 n, pe_info *i)
 	if (n < 0x40 || d[0] != 'M' || d[1] != 'Z')
 		return -1;
 	pe = le32(d + 0x3C);
-	if (pe > n || n - pe < 24 + 96 || memcmp(d + pe, "PE\0\0", 4))
+	/* (auditoría 02/12/2026, BAJO) + 4: la entrada 0 de los directorios
+	 * (op + 96, cuatro octetos) también dentro */
+	if (pe > n || n - pe < 24 + 96 + 4 || memcmp(d + pe, "PE\0\0", 4))
 		return -1;
 	i->maquina = (u16)le16(d + pe + 4);
 	if (i->maquina != 0x14C)

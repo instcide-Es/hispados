@@ -1107,11 +1107,15 @@ módulo Rpila
             contestar(q.hueco, q.serie, NO_RESUELVE, 0, 0, nulo, 0)
         sino
             contestar(q.hueco, q.serie, 0, ip, 0, nulo, 0)
-            k := siguiente_sabido
-            siguiente_sabido := (siguiente_sabido + 1) mod MAX_DNS
-            copiar_hasta(dirección(sabidos[k].nombre[0]), dirección(q.nombre[0]), 64)
-            sabidos[k].ip := ip
-            sabidos[k].caduca := ahora() + 30000       ; (cinco minutos)
+            ; (auditoría 02/12/2026, BAJO) un nombre de más de 63 no se guarda:
+            ; recortado, su IP valía para otro nombre (el de sus 63 primeras)
+            si longitud(dirección(q.nombre[0])) < 64 entonces
+                k := siguiente_sabido
+                siguiente_sabido := (siguiente_sabido + 1) mod MAX_DNS
+                copiar_hasta(dirección(sabidos[k].nombre[0]), dirección(q.nombre[0]), 64)
+                sabidos[k].ip := ip
+                sabidos[k].caduca := ahora() + 30000       ; (cinco minutos)
+            fin
         fin
         q.usado := falso
     fin

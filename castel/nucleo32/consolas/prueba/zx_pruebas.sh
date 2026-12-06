@@ -188,6 +188,14 @@ ZX_ROM0= ZX_ROM1= ./zx_nativo PRUEBA128.Z80 1 x.pgm > n3.txt 2>&1
 if grep -q "está cortado" n1.txt && grep -q "no mide lo que debe" n2.txt && grep -q "falta la ROM del 128K" n3.txt; then
   ok "lo que no vale se dice en español: «$(sed -n 's/^zx_nativo: //p' n1.txt | head -n 1)», «$(sed -n 's/^zx_nativo: //p' n3.txt | head -n 1)»"
 else ko "lo que no vale: $(cat n1.txt n2.txt n3.txt | tr '\n' ' ')"; fi
+# (auditoría 02/12/2026, BAJO) un .TZX con sus bloques buenos y luego uno que no
+# se conoce (99h): no se carga, el archivo se suelta y, al encender, la ROM no
+# carga nada de esa memoria (antes, n_bloques seguía y se leía de lo soltado)
+python3 -I -c "import sys; open(sys.argv[2], 'wb').write(open(sys.argv[1], 'rb').read() + b'\x99' + bytes(16))" PRUEBA48.TZX MALO99.TZX
+ZX_TRAS_ERROR=1 ZX_MODELO=48 ./zx_nativo MALO99.TZX 20 x.pgm > n4.txt 2>&1
+if grep -q "no sabe leer (el 99h)" n4.txt && ! grep -q "AddressSanitizer\|runtime error" n4.txt && grep -q "suma_puntos=" n4.txt; then
+  ok "un .TZX con un bloque que no se conoce detrás de los buenos: no se carga y, al encender, no se lee de la memoria soltada"
+else ko "el .TZX con un bloque que no se conoce: $(grep -m1 'AddressSanitizer\|runtime error\|zx_nativo' n4.txt)"; fi
 
 # las sumas para las pruebas en QEMU
 { echo "s48=$s48"; echo "s128=$s128"; for n in 60 72 112 400; do echo "q$n=$(suma q_$n.txt)"; done; } > sumas.txt

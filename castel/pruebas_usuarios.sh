@@ -111,6 +111,7 @@ módulo UEspia
         si soy_administrador() entonces escribir("sí\n") sino escribir("no\n") fin
         abre("leer el secreto de Ana", abrir("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         abre("ver la carpeta de Ana", abrir("\\USUARIOS\\ANA"))
+        dice("los atributos del secreto de Ana (la 170)", atributos_de("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         abre("escribir en la carpeta de Ana", crear("\\USUARIOS\\ANA\\DOCUMENT\\MALO.TXT"))
         dice("borrar el secreto de Ana", borrar("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         dice("llevarse el secreto de Ana", renombrar("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT", "\\DOCUMENT\\S.TXT"))
@@ -268,6 +269,8 @@ mira "Biblioteca no lee ni ve la carpeta de Ana, ni escribe en ella, ni borra ni
   "^espia: leer el secreto de Ana: no (acceso denegado" "^espia: ver la carpeta de Ana: no (acceso denegado" "^espia: escribir en la carpeta de Ana: no (acceso denegado" \
   "^espia: borrar el secreto de Ana: no (acceso denegado" "^espia: llevarse el secreto de Ana: no (acceso denegado" "^espia: hacer una carpeta en .USUARIOS: no (acceso denegado" \
   "^espia: lanzar un programa de la carpeta de Ana: no (acceso denegado" "^espia: escribir en su carpeta: SE PUEDE$"
+# (auditoría 02/12/2026, BAJO) la 170 (los atributos): antes, solo se le negaba a la visita
+mira "ni sabe si existe un archivo en la carpeta de Ana, ni sus atributos (la 170): acceso denegado" "^espia: los atributos del secreto de Ana (la 170): no (acceso denegado"
 mira "ni lee USUARIOS.TXT ni AZAR.SEM, ni el disco en crudo, ni pone la hora, ni el modo administrador, ni las llamadas de USUARIOS.BIN, SSHD y ARGON2.BIN" \
   "^espia: leer USUARIOS.TXT: no (acceso denegado" "^espia: leer AZAR.SEM: no (acceso denegado" "^espia: leer el disco en crudo (la 64): no (acceso denegado" \
   "^espia: poner el reloj (la 67): no (acceso denegado" "^espia: el modo administrador (la 157): no (acceso denegado" "^espia: crear un usuario (la 201): no (" \
@@ -387,10 +390,19 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
       'ver' < /dev/null > $X/s_bib.txt 2>&1; echo "código $?" >> $X/s_bib.txt
     # shellcheck disable=SC2086
     timeout 60 ssh $O -o IdentitiesOnly=yes -o BatchMode=yes -i $X/clave Ana@127.0.0.1 'type \usuarios\ana\document\secreto.txt' < /dev/null > $X/s_ana.txt 2>&1; echo "código $?" >> $X/s_ana.txt
+    # (auditoría 02/12/2026, BAJO) seis contraseñas malas más por SSH (siete
+    # en total con la de arriba; la de Biblioteca, sin contraseña, no llega al
+    # núcleo): el freno de la red espera 16 s, pero el de delante no
+    for k in 3 4 5 6 7 8; do
+      # shellcheck disable=SC2086
+      SSH_ASKPASS=$X/mala.sh SSH_ASKPASS_REQUIRE=force DISPLAY=:0 setsid timeout 60 ssh $O -o PreferredAuthentications=password -o PubkeyAuthentication=no Bea@127.0.0.1 \
+        'ver' < /dev/null > $X/s_mx$k.txt 2>&1; echo "código $?" >> $X/s_mx$k.txt
+    done
   ) &
   FUERA=$!
   ESCRIBE=1 SATA=$X/h.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PS-:22 -device e1000,netdev=n0" \
-    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "sshd /encender" ":pausa 150" > $X/h.sal 2>&1
+    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "sshd /encender" \
+    ":hasta 300 1 7 intentos seguidos que no valen" "salir" ":pausa 2" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 8" > $X/h.sal 2>&1
   wait $FUERA
   tr -d '\r' < $X/h.sal > $X/h.txt
   # (TYPE da el archivo tal cual: con sus CR LF)
@@ -404,6 +416,14 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   mira "SSHD: Bea entra con su contraseña (la comprueba el núcleo: Argon2id con UTF-8) y Ana con la llave de su carpeta; la contraseña mala y Biblioteca (sin contraseña), no" \
     "^cuentas: SSH: entra Bea (con su contraseña)$" "^sshd: entra Bea con la contraseña$" "^sshd: contraseña que no vale (Bea)$" "^sshd: contraseña que no vale (Biblioteca)$" \
     "^cuentas: SSH: entra Ana (con su llave)$" "^sshd: entra Ana con su llave$"
+  # (auditoría 02/12/2026, BAJO) siete contraseñas malas por SSH frenan a SSH,
+  # no a quien está delante: justo después, Ana entra en la consola sin esperar
+  # (antes, un freno para todo: «Demasiados intentos: un momento...»)
+  mira "siete contraseñas malas por SSH: se frena a SSH (su propia cuenta de intentos)" "^cuentas: 7 intentos seguidos que no valen por SSH: el siguiente, dentro de 16 s$"
+  if ! grep -q "7 intentos seguidos que no valen" $X/h.txt; then ko "no se ha llegado a siete contraseñas malas por SSH: no se puede ver si se frena a quien está delante"
+  elif grep -q "^Demasiados intentos" $X/h.txt; then ko "las contraseñas malas por SSH hacen esperar a quien está delante: $(grep -m1 '^Demasiados intentos' $X/h.txt)"
+  elif [ "$(grep -c 'Contraseña: ' $X/h.txt)" -ge 2 ]; then ok "y quien está delante entra en la consola justo después, sin esperar (el freno de la pantalla es otro)"
+  else ko "no se ha vuelto a pedir la contraseña en la consola: $(grep -c 'Contraseña: ' $X/h.txt)"; fi
   S=$X/s_bea.txt
   mira "por SSH, el intérprete es de Bea («(usted)» en su renglón)" "^  Bea  normal, con contraseña, carpeta .USUARIOS.BEA  (usted)$" "^código 0$"
   S=$X/s_bea2.txt

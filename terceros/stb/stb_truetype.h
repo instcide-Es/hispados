@@ -1671,6 +1671,12 @@ static int stbtt__close_shape(stbtt_vertex *vertices, int num_vertices, int was_
    return num_vertices;
 }
 
+/* (Hispa, auditoria 02/12/2026) lo hondo de los glifos compuestos: uno que
+ * se llama a si mismo (o en un ciclo) desbordaba la pila. Hasta 8 niveles (la
+ * norma no pone tope; las letras de verdad usan uno o dos) */
+#define STBTT__HONDURA_MAX 8
+static int stbtt__hondura;
+
 static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices)
 {
    stbtt_int16 numberOfContours;
@@ -1856,7 +1862,12 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
          n = (float) STBTT_sqrt(mtx[2]*mtx[2] + mtx[3]*mtx[3]);
 
          // Get indexed glyph.
-         comp_num_verts = stbtt_GetGlyphShape(info, gidx, &comp_verts);
+         /* (Hispa) sin pasar de STBTT__HONDURA_MAX niveles */
+         if (stbtt__hondura < STBTT__HONDURA_MAX) {
+            ++stbtt__hondura;
+            comp_num_verts = stbtt_GetGlyphShape(info, gidx, &comp_verts);
+            --stbtt__hondura;
+         }
          if (comp_num_verts > 0) {
             // Transform vertices.
             for (i = 0; i < comp_num_verts; ++i) {

@@ -1921,6 +1921,31 @@ módulo Fat
         devolver r
     fin
 
+    ; (auditoría 02/12/2026, BAJO) ¿está la carpeta d2 dentro de la que
+    ; empieza en el cluster c, a cualquier profundidad? Se sube por los «..»
+    ; desde d2 hasta la raíz. Si algo no se puede leer o no cuadra (un «..»
+    ; que falta, un ciclo), se dice que sí: mejor no mover que romper.
+    función debajo_de(c: nat32, ref d2: Abierto): bool
+        variable x, vueltas: nat32
+        variable e: puntero a Cruda
+        si d2.fija entonces devolver falso fin
+        x := d2.primero
+        vueltas := 0
+        mientras x <> 0 hacer
+            si x = c entonces devolver cierto fin
+            si clase = 32 y x = raíz_cluster entonces devolver falso fin
+            si x < 2 o x >= clusters + 2 entonces devolver cierto fin
+            vueltas := vueltas + 1
+            si vueltas > 65536 entonces devolver cierto fin
+            si no trae(sector_de_cluster(x)) entonces devolver cierto fin
+            e := puntero(dirección(buf[32]))
+            si e.nombre[0] <> '.' o e.nombre[1] <> '.' entonces devolver cierto fin
+            x := nat32(e.cluster_bajo)
+            si clase = 32 entonces x := x ob (nat32(e.cluster_alto) << 16) fin
+        fin
+        devolver falso
+    fin
+
     ; cambia de nombre un archivo o una carpeta, que además puede pasar a
     ; otra carpeta. (VFAT) La entrada se hace otra vez, con su nombre largo
     ; si lo necesita (en la misma carpeta puede quedar donde estaba, si cabe),
@@ -1961,6 +1986,9 @@ módulo Fat
             ; (explorador) una carpeta, no dentro de sí misma (ni de una
             ; suya: lo mira quien lo pide)
             si no misma y h.c.atributos yb CARPETA <> 0 y cluster_de(h.c) = d2.primero entonces r := NOMBRE_MALO fin
+            ; (auditoría 02/12/2026, BAJO) ni de una nieta o más abajo: la
+            ; llamada 22 no lo mira, y el árbol quedaba sin padre, en un ciclo
+            si r = 0 y no misma y h.c.atributos yb CARPETA <> 0 y debajo_de(cluster_de(h.c), d2) entonces r := NOMBRE_MALO fin
         fin
         si r = 0 entonces
             ; la entrada nueva, con todo lo de la vieja (el tamaño, el

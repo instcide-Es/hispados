@@ -154,6 +154,9 @@ módulo Ntfs
     variable ubuf: arreglo [4096] de byte       ; un trozo de 4096, descomprimido
     variable uc_k: nat32 = 0xFFFFFFFF           ; (cuál de la unidad)
     variable cbuf: arreglo [MAX_UNIDAD - 4096] de byte   ; los clusters comprimidos (menos que la unidad)
+    ; (auditoría 02/12/2026, BAJO) el $Bitmap de libres(), en su sitio: en cbuf,
+    ; si estaba comprimido, cbuf era a la vez destino y búfer de lo comprimido
+    variable lbuf: arreglo [4096] de byte
     variable c_tam: nat32
     variable u_clase: nat32
     variable u_v: nat32 = 0xFFFFFFFF
@@ -1494,13 +1497,13 @@ módulo Ntfs
         n := 0
         pos := 0
         mientras pos < (vols[v].clusters + 7) div 8 hacer
-            r := lee_valor(v, 6, AT_DATOS, "", pos, cbuf, 4096, run_suelto)
+            r := lee_valor(v, 6, AT_DATOS, "", pos, lbuf, 4096, run_suelto)
             si r = MAL o r = 0 entonces
                 run_suelto.hay := falso
                 devolver NINGUNO
             fin
             para i desde 0 hasta r - 1 hacer
-                b := cbuf[i]
+                b := lbuf[i]
                 si b <> 0xFF entonces
                     para k desde 0 hasta 7 hacer
                         si b yb (1 << k) = 0 y (pos + i) * 8 + k < vols[v].clusters entonces n := n + 1 fin

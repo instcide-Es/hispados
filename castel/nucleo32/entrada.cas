@@ -444,7 +444,7 @@ módulo Entrada
         c := de_id(ids[elegido])
         si c = nulo entonces devolver falso fin
         si c.clave[0] <> 0 entonces
-            si espera_por_fallos() > 0 entonces
+            si espera_por_fallos(falso) > 0 entonces
                 aviso := "Demasiados intentos: espere un poco y pruebe otra vez."
                 llenar(clave, 128, 0)
                 n_clave := 0
@@ -459,14 +459,14 @@ módulo Entrada
                 pulso()
             fin
             si no comprueba_clave(c, clave, n_clave, falso) entonces
-                apunta_fallo()
+                apunta_fallo(falso)
                 llenar(clave, 128, 0)
                 n_clave := 0
                 si falta_argon entonces aviso := "No se puede comprobar: falta ARGON2.BIN." sino aviso := "La contraseña no es esa. Pruebe otra vez." fin
                 escribir("entrada: contraseña que no vale\n")
                 devolver falso
             fin
-            apunta_acierto()
+            apunta_acierto(falso)
         fin
         cierra_entrada()
         abre_sesión(c.id)
@@ -703,7 +703,7 @@ módulo Entrada
                 sino si cu.clave[0] = 0 entonces
                     imprimir1("%s\n", nat32(texto_ra(RA_SIN_CLAVE)))
                 sino
-                    si espera_por_fallos() > 0 entonces dormir(espera_por_fallos()) fin
+                    si espera_por_fallos(falso) > 0 entonces dormir(espera_por_fallos(falso)) fin
                     escribir("Su contraseña: ")
                     si lee_clave_texto(0, clave, 128, n_clave) entonces
                         escribir("Comprobando...\n")
@@ -857,25 +857,25 @@ módulo Entrada
             cu := por_nombre(nombre)
             si cu = nulo entonces
                 escribir("No hay ningún usuario que se llame así.\n")
-                apunta_fallo()
+                apunta_fallo(falso)
             sino si cu.clave[0] = 0 entonces
                 abre_sesión(cu.id)
                 devolver cu.id
             sino
-                si espera_por_fallos() > 0 entonces
+                si espera_por_fallos(falso) > 0 entonces
                     escribir("Demasiados intentos: un momento...\n")
-                    dormir(espera_por_fallos())
+                    dormir(espera_por_fallos(falso))
                 fin
                 escribir("Contraseña: ")
                 si lee_clave_texto(0, clave, 128, n_clave) entonces
                     escribir("Comprobando...\n")
                     si comprueba_clave(cu, clave, n_clave, falso) entonces
                         llenar(clave, 128, 0)
-                        apunta_acierto()
+                        apunta_acierto(falso)
                         abre_sesión(cu.id)
                         devolver cu.id
                     fin
-                    apunta_fallo()
+                    apunta_fallo(falso)
                     si falta_argon entonces escribir("No se puede comprobar: falta ARGON2.BIN.\n") sino escribir("La contraseña no es esa.\n") fin
                 fin
                 llenar(clave, 128, 0)

@@ -372,6 +372,13 @@ static int lee_respuesta(Imap *m)
 
 					if (r_pon(m, "", 0))
 						return -1;
+					/* (auditoría 02/12/2026, BAJO) con el mismo tope que
+					 * r_pon: muchos literales grandes en una respuesta
+					 * crecían sin fin */
+					if (m->rn + lit + 1 > MAX_RESPUESTA + 65536) {
+						error_de(m, "El servidor manda una respuesta demasiado grande.%s", NULL);
+						return -1;
+					}
 					/* sitio para el literal */
 					if (m->rn + lit + 1 > m->rcabe) {
 						u32 c = m->rcabe;
