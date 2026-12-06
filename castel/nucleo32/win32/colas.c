@@ -67,6 +67,7 @@ typedef struct Temp {
 	u32 cuando, periodo;     /* el próximo (tics_ms) y cada cuánto (0: una vez) */
 	int activo, borrado;
 	volatile int corriendo;
+	int lo_espera;           /* (DeleteTimerQueueTimer esperando: lo suelta él) */
 	HANDLE avisa_fin;        /* (DeleteTimerQueueTimer con un evento) */
 	struct Cola *cola;
 	struct Temp *sig;
@@ -109,7 +110,7 @@ static u32 WINAPI hilo_cola(void *v)
 		/* los que tocan */
 		for (t = c->temps; t; t = sig) {
 			sig = t->sig;
-			if (t->borrado && !t->corriendo) {
+			if (t->borrado && !t->corriendo && !t->lo_espera) {
 				suelta_temp(c, t);
 				continue;
 			}
@@ -125,6 +126,8 @@ static u32 WINAPI hilo_cola(void *v)
 					t->cuando = ahora + t->periodo;   /* (no se recupera lo perdido de golpe) */
 				llama_aviso(t->f, t->arg, 1);
 				t->corriendo = 0;
+				if (c->acabar)
+					break;                              /* (han borrado la cola mientras tanto) */
 				sig = c->temps;                         /* (la lista ha podido cambiar) */
 				ahora = tics_ms();
 				continue;
@@ -139,8 +142,14 @@ static u32 WINAPI hilo_cola(void *v)
 		espera_objetos(1, &c->despierta, FALSE, espera);
 	}
 	/* se acaba la cola: los que quedan */
-	while (c->temps)
-		suelta_temp(c, c->temps);
+	{
+		Temp *t, *sig;
+		for (t = c->temps; t; t = sig) {
+			sig = t->sig;
+			if (!t->lo_espera)
+				suelta_temp(c, t);
+		}
+	}
 	if (c->avisa_fin && c->avisa_fin != INVALID_HANDLE_VALUE)
 		SetEvent(c->avisa_fin);
 	CloseHandle(c->despierta);
@@ -275,8 +284,15 @@ API(BOOL) DeleteTimerQueueTimer(HANDLE cola, HANDLE h, HANDLE fin)
 	t->activo = 0;
 	if (fin && fin != INVALID_HANDLE_VALUE)
 		t->avisa_fin = fin;
-	if (corre && fin == INVALID_HANDLE_VALUE && c->tid != GetCurrentThreadId())
+	if (corre && fin == INVALID_HANDLE_VALUE && c->tid != GetCurrentThreadId()) {
+		/* (el hilo de la cola no lo suelta mientras se espera aquí: lo suelta este) */
+		t->lo_espera = 1;
 		espera_cero(&t->corriendo);
+		suelta_temp(c, t);
+		if (c->magia == MAGIA_COLA)
+			SetEvent(c->despierta);
+		return TRUE;
+	}
 	SetEvent(c->despierta);
 	if (corre && !fin) {
 		pon_error(ERROR_IO_PENDING);
@@ -318,6 +334,7 @@ typedef struct Espera {
 	u32 tid;
 	volatile int corriendo, vivo;
 	int quitada;
+	u32 serie;               /* (para saber que sigue siendo la misma) */
 	HANDLE avisa_fin;
 	struct Espera *sig;
 } Espera;
@@ -387,7 +404,9 @@ API(BOOL) RegisterWaitForSingleObject(HANDLE *r, HANDLE que, AVISO f, void *arg,
 		pon_error(8);
 		return FALSE;
 	}
+	static u32 series;
 	e->magia = MAGIA_ESPERA;
+	e->serie = ++series;
 	e->que = que;
 	e->f = f;
 	e->arg = arg;
@@ -418,11 +437,11 @@ static Espera *espera_de(HANDLE h)
 	return 0;
 }
 /* ¿sigue en la lista? (su hilo la suelta al acabar) */
-static int espera_de_viva(Espera *e)
+static int espera_de_viva(Espera *e, u32 serie)
 {
 	Espera *x;
 	for (x = esperas; x; x = x->sig)
-		if (x == e)
+		if (x == e && x->serie == serie)
 			return 1;
 	return 0;
 }
@@ -449,7 +468,8 @@ API(BOOL) UnregisterWaitEx(HANDLE h, HANDLE fin)
 	}
 	SetEvent(e->quita);
 	if (fin == INVALID_HANDLE_VALUE && !desde_dentro) {
-		while (espera_de_viva(e))
+		u32 serie = e->serie;
+		while (espera_de_viva(e, serie))
 			Sleep(2);
 		return TRUE;
 	}
@@ -530,7 +550,7 @@ API(SE *) InterlockedFlushSList(volatile u64 *cab)
 			return 0;
 		n.c.prim = 0;
 		n.c.prof = 0;
-		n.c.serie = a.c.serie;
+		n.c.serie = a.c.serie + 1;
 	} while (!cambia8(cab, &a.v, n.v));
 	return a.c.prim;
 }
