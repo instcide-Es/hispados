@@ -8806,6 +8806,28 @@ anillo en la memoria del equipo, o algo del propio hardware al tocarlo.
 Por eso lo de abajo no arregla «una» espera: hace que, sea lo que sea, el
 equipo siga, y que quede escrito.
 
+**Lo que dijo el registro de verdad (06/12, por la tarde; «(SONIDO-4)»).**
+Carlos sacó `SONIDO.LOG` y `ARRANQUE.TXT` de la memoria de la Sonido-2, y la
+deducción de arriba NO era: los cuatro pitidos acabaron (a los 0,4, 1,6, 2,9
+y 4,5 s) y el SSP0 y el SSP2 corrían a su ritmo (96.144 y 96.215 entradas
+por segundo: reloj de 25 MHz, una muestra por entrada). El equipo se clavó
+DESPUÉS de los pitidos, entre medir el SSP2 y el final de las pruebas del
+DMA (el registro no se guardaba hasta acabarlas). Lo más probable, sin
+comprobar: con el DSP en reinicio (CSR 01E40001h) su DRAM no se deja
+escribir, y entonces la primera prueba del DMA era con el anillo Y LA LISTA
+ENLAZADA en la memoria del equipo, la única en la que el DMA escribe en la
+RAM; la Sonido-3 ya no la hace, y cada prueba del DMA es un paso de la caja
+negra. Y por qué no se oyó nada, aunque el SSP sacaba las muestras: no se
+sabe aún. Lo visto: ACPI da 6 interrupciones (no las 5 de «Bay Trail-CR») y
+el puerto elegido era el SSP2, que tiene el reloj, la trama y la entrada
+sin sacar (función 0); el SSP0 sí tiene sus cuatro patillas en la función
+1, pero por él tampoco se oyó. PLT_CLK3 estaba en 3h (y los otros cinco):
+se forzó a 5h. Desde la Sonido-4: el puerto se elige por sus patillas (el
+que tiene las cuatro puestas), el códec se vuelca antes de pitar, y hay dos
+tandas más, de 5 y 6 pitidos, con el reloj del códec sacado del BCLK del
+propio I2S (el de la AIF1 y el de la AIF2; N = 62, K = 2, M = 0), por si
+no le llega MCLK.
+
 **La caja negra (`\SONIDO.PAS`).** Antes de cada paso que toca el equipo,
 `lpe.c` escribe en el disco qué paso es («curso=22 2 pitido(s) a mano por el
 SSP0 y los auriculares») y el registro hasta ahí (`\SONIDO.LOG`). Si el
