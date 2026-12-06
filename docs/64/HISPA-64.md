@@ -12997,3 +12997,68 @@ LEEME-AGUANTE-2-SEMANAS.txt` del E14.
 4. **La pila, como programas aparte** (musl): nginx, PHP-FPM 8.3, MariaDB,
    acme.sh; cada uno, un `.servicio` con su usuario (`web`, `datos`).
 5. **SSHD con separación de privilegios** y con IPv6.
+
+## 75. Hispa-Servidor, fase 1 (07/12/2026, rama `hispa64-servidor`): usuarios de servicio, SSHD separado, TLS poscuántico, doble firma y la pila
+
+(La 74 es de la 0.16.4.) Lo entero está en **`docs/64/SERVIDOR.md`**,
+apartados 10 a 14. Aquí, lo que cambia en Hispa-64.
+
+### Qué hay
+
+- **Usuarios de servicio de verdad**: cada servicio que no es de root tiene su
+  carpeta `/casa/.servicios/NOMBRE` (de su uid, privada; HOME y TMPDIR), y un
+  uid de servicio (100-999, nadie) solo escribe en las carpetas de su uid y en
+  `/dev`. Límites por servicio (`limite_memoria=`, `limite_archivos=`,
+  `limite_procesos=`) y una cuota para todos los registros juntos.
+- **SSHD con separación de privilegios** (el hijo de la red, uid 110, sin la
+  llave del equipo ni las contraseñas; el monitor de uid 0 firma y comprueba)
+  e **IPv6** (IPv6 e IPv4 en un socket).
+- **TLS 1.3 propio con X25519MLKEM768** (`programas/seguridad/tls13/`, sobre
+  las primitivas de BearSSL y el ML-KEM-768 de la fase 0), cliente y
+  servidor; el servidor atiende también TLS 1.2 (solo ECDHE con AEAD); 1.0 y
+  1.1, fuera. Interopera con OpenSSL 3.5.5 en las dos direcciones.
+- **La doble firma de las actualizaciones**: ML-DSA-65 escrito desde FIPS 204
+  (172 de 172 con los vectores de NIST ACVP) y CATALOGO.FIR con Ed25519 y
+  ML-DSA-65; ACTUALIZAR solo acepta las dos buenas. **La clave ML-DSA-65 de
+  la familia aún no existe** (la decide Carlos; firma/LEEME.TXT, apartado 8).
+- **La pila, como paquetes aparte** (`castel/nucleo64/paquetes/`, recetas con
+  su SHA-256; nada de su código dentro de Hispa): nginx 1.30.8 con OpenSSL
+  3.5.10 (TLS 1.2/1.3, X25519MLKEM768 primero), PHP-FPM 8.3.37, MariaDB 12.3.4
+  (InnoDB) y acme.sh 3.1.7 con BusyBox 1.38; cada uno con su `.servicio` y su
+  usuario (web, datos).
+
+| Archivo | Qué |
+|---|---|
+| `vfs64.cas` | las carpetas de los servicios (`vfs_sv_pon`), lo que escribe un uid de servicio; la unidad con 0755 |
+| `procesos.cas`, `sistema.cas` | RLIMIT_AS y RLIMIT_NPROC; la 640 op 4; rt_sigtimedwait, times, fallocate, fadvise64, chown/lchown/fchownat, utimensat/utime/utimes, F_SETOWN |
+| `red64.cas`, `unix64.cas`, `redcom64.cas` | FIOASYNC, TCP_INFO, la cola de escucha de 128 |
+| `programas/servidor/servicio.c` | las carpetas propias, los límites, la cuota de los registros |
+| `programas/seguridad/ssh/sshd64.c`, `castel/nucleo32/ssh/ssh.c` | la separación de privilegios (`firma_fuera`) e IPv6 |
+| `programas/seguridad/tls13/` (nuevo) | TLS 1.3 y 1.2 propios, MTLS |
+| `castel/nucleo32/ssh/mldsa65.c`, `keccak.h` (nuevos) | ML-DSA-65; el Keccak, compartido con ML-KEM |
+| `programas/instalar/firmacat.c`, `firma/firmapq.c`, `catalogo64.py` | la doble firma |
+| `paquetes/` (nuevo) | openssl, nginx, php, acme, mariadb |
+
+### Cómo se ha probado
+
+En el PC de Albinyana (KVM, QEMU 10.2, OpenSSL 3.5.5, OpenSSH 10.2):
+`pruebas_servidor.sh T "anfitrion pq firma qemu tls datos pila"` → **106
+bien, 0 mal**: el gestor en el anfitrión; ML-KEM y SSH poscuántico; ML-DSA-65
+(NIST ACVP) y la doble firma (cada firma mala o que falta, rechazada); en QEMU
+la carpeta propia y los límites, SSHD separado (uid 110) y por IPv6; TLS 1.3
+(cliente y servidor de Hispa contra OpenSSL, HRR, las tres suites, TLS 1.2,
+1.1 fuera, datos grandes con KeyUpdate, y en QEMU); MariaDB (eñes, parar y
+arrancar, SIGKILL a mitad y recuperación, el volcado); y la pila (HTTP,
+HTTPS con «Negotiated TLS1.3 group: X25519MLKEM768» sin pedirlo, HTTP/2,
+gzip, 150 conexiones, PHP, **PHP con MariaDB**, acme.sh contra pebble,
+SERVICIO y apagar). Y `seguridad/pruebas/ssh.sh` como root: 15 de 15. La
+batería entera de Hispa-64 está en la fase 4.
+
+### Lo que queda
+
+- La clave ML-DSA-65 de la familia (Carlos) y, mientras, cómo se publica.
+- curl y ACTUALIZAR con el TLS 1.3 propio (un vtls nuevo; hace falta E/S sin bloquear).
+- `chroot` en el núcleo (para el hijo de la red de SSHD).
+- EPOLLET de verdad (nginx y PHP-FPM van con poll); instalar los `.servicio` de un paquete en `/sistema/servicios` al instalarlo; `limite_memoria` para MariaDB.
+- `mkdir` de algo que ya existe en una carpeta sin permiso: EACCES (Linux: EEXIST).
+

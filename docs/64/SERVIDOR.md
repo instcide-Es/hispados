@@ -404,6 +404,14 @@ tuberías, SSH contra SSHD).
 | 5. La pila: MariaDB 12.3 | **hecha** | rama `h64srv-mariadb`, fusionada (apartado 13) |
 | Fase 2: el Panel Hispa | en marcha | rama `h64srv-panel` |
 
+**La fase 1, entera y junta** (07/12/2026, en el PC de Albinyana, KVM; el núcleo
+con los cambios de todas las etapas): `pruebas_servidor.sh T "anfitrion pq
+firma qemu tls datos pila"` → **106 bien, 0 mal**. Con la prueba nueva de la
+pila con MariaDB en la misma máquina: **PHP habla con MariaDB** por
+127.0.0.1:3306 («mysqli: 1+1=2 (12.3.4-MariaDB)», «PDO: 1+1=2»); y esta vez
+las 150 conexiones a la vez, todas (la que se perdía a veces, apartado 14,
+sigue apuntada como pendiente hasta verlo varias vueltas seguidas).
+
 Cada rama sale de `hispa64-servidor` y se fusiona en ella al acabar.
 
 ## 11. La doble firma de las actualizaciones (Ed25519 + ML-DSA-65) (fase 1, etapa 4)
