@@ -877,8 +877,8 @@ módulo Tcp64
     ; secuencia (ISS) es la galleta
     ;   (t mod 32) << 27 | índice de la MSS << 24 | SipHash-2-4(...) mod 2^24
     ; con t = segundos / 64 (del reloj que no para) y SipHash de la clave
-    ; secreta (al azar al arrancar), las dos IP, los dos puertos, t y el ISN de
-    ; la otra punta. Su ACK, a la que escucha: ack - 1 se mira con t y t - 1 (de
+    ; secreta (al azar al arrancar), las dos IP, los dos puertos, t, el índice
+    ; de la MSS y el ISN de la otra punta. Su ACK, a la que escucha: ack - 1 se mira con t y t - 1 (de
     ; 64 a 128 s de vida); si vale, la conexión se hace ya establecida (sin la
     ; escala de la ventana ni SACK: no caben en la galleta) y va a la cola; lo
     ; que traiga ese ACK se tira (la otra punta lo repite).
@@ -952,14 +952,15 @@ módulo Tcp64
         devolver nat32((ahora_ns() div 64000000000) yb 0xFFFFFFFF)
     fin
 
-    función gall_hash(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, t: nat32): nat32
-        devolver nat32(sip((nat64(de) << 32) ob nat64(a), (nat64(de_p) << 16) ob nat64(a_p), nat64(irs), nat64(t)) yb 0xFFFFFF)
+    ; (el índice de la MSS también va dentro: que no se pueda cambiar sin que se note)
+    función gall_hash(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, t: nat32, mi: nat32): nat32
+        devolver nat32(sip((nat64(de) << 32) ob nat64(a), (nat64(de_p) << 16) ob nat64(a_p), nat64(irs), nat64(t) ob (nat64(mi) << 32)) yb 0xFFFFFF)
     fin
 
     función galleta(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, mi: nat32): nat32
         variable t: nat32
         t := gall_t()
-        devolver ((t yb 31) << 27) ob (mi << 24) ob gall_hash(de, a, de_p, a_p, irs, t)
+        devolver ((t yb 31) << 27) ob (mi << 24) ob gall_hash(de, a, de_p, a_p, irs, t, mi)
     fin
 
     ; ¿vale la galleta c (ack - 1) con el ISN irs? en mi, el índice de la MSS
@@ -970,7 +971,7 @@ módulo Tcp64
         t := gall_t()
         k := 0
         mientras k < 2 hacer
-            si (t yb 31) = (c >> 27) y gall_hash(de, a, de_p, a_p, irs, t) = (c yb 0xFFFFFF) entonces devolver cierto fin
+            si (t yb 31) = (c >> 27) y gall_hash(de, a, de_p, a_p, irs, t, mi) = (c yb 0xFFFFFF) entonces devolver cierto fin
             t := t - 1
             k := k + 1
         fin
@@ -1196,7 +1197,8 @@ módulo Tcp64
             si f yb F_RST <> 0 entonces devolver fin
             si f yb F_ACK <> 0 entonces
                 ; [servidor] ¿el ACK de una galleta?
-                si f yb F_SYN = 0 y f yb F_FIN = 0 y no tcp_sin_galletas entonces
+                ; (con FIN o datos: se hace la conexión y se tira lo que traiga; la otra punta lo repite)
+                si f yb F_SYN = 0 y no tcp_sin_galletas entonces
                     si galleta_vale(de, a, de_p, a_p, seq - 1, ack - 1, k) entonces
                         de_galleta(s, de, a, d, k)
                         devolver

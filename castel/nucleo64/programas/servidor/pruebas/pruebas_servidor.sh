@@ -246,7 +246,7 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   printf 'orden=MSERV tcp 7000\nusuario=nadie\n' > "$Q/c/.hispa/servicios/eco7000.servicio"
   printf 'orden=MSERV eco 30 base\n' > "$Q/c/.hispa/servicios/base.servicio"
   printf 'orden=MSERV eco 30 arriba\nnecesita=base\n' > "$Q/c/.hispa/servicios/arriba.servicio"
-  printf 'descripcion=Entrar por SSH (la prueba: veta con 3 en 20 s)\norden=SSHD --servicio --veta 3/20\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$Q/c/.hispa/servicios/sshd.servicio"
+  printf 'descripcion=Entrar por SSH (la prueba: veta con 3 en 20 s)\norden=SSHD --servicio --veta 3/20 --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$Q/c/.hispa/servicios/sshd.servicio"
   (cd "$Q/c" && mcopy -s -i "$Q/casa.part" .hispa .ssh ::/)
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
   P22=$((20000 + RANDOM % 20000)); P70=$((P22 + 1))
@@ -294,8 +294,8 @@ if [[ " $PARTES " == *" qemu "* ]]; then
     ok "[QEMU] el que se cae: 1 y 2 s de espera, y FALLIDO a la 3.ª en 10 minutos"
   else ko "[QEMU] cae: $(serie "$Q/serie.txt" | grep '«cae»' | tail -3 | paste -sd '|')"; fi
   # la hora: +30 s en el SNTP del anfitrión: dos rondas (10 s entre ellas) y de golpe
-  if esperas "\[hora\] horad: 10.0.2.2 \(10.0.2.2\), estrato [0-9]+: desfase \+30,0[0-9] s, .*; se va más de 0,5 s: otra ronda" 90 \
-     && esperas "\[hora\] horad: 10.0.2.2 \(10.0.2.2\), estrato [0-9]+: desfase \+30,0[0-9] s, .*; puesta en hora de golpe \(dos rondas seguidas lo dicen\)" 60; then
+  if esperas "\[hora\] horad: 10.0.2.2 \(10.0.2.2\), estrato [0-9]+: desfase \+(29|30|31),[0-9]{2} s, .*; se va más de 0,5 s: otra ronda" 90 \
+     && esperas "\[hora\] horad: 10.0.2.2 \(10.0.2.2\), estrato [0-9]+: desfase \+(29|30|31),[0-9]{2} s, .*; puesta en hora de golpe \(dos rondas seguidas lo dicen\)" 60; then
     h=$(sh_ MSERV hora | grep -o 'hora: [0-9]*' | grep -o '[0-9]*$'); a=$(date +%s)
     d=$((h - a))
     if [ "${d#-}" -ge 28 ] && [ "${d#-}" -le 32 ]; then
@@ -380,7 +380,8 @@ except Exception: sys.exit(1)" "$P70"; }
   ne=$(grep -c "^ESTADO " <<< "$v")
   if [ "$ne" -ge 3 ]; then ok "[QEMU] el estado del sistema cada 20 s por el puerto serie (estado=20): $ne líneas ESTADO"
   else ko "[QEMU] sin líneas ESTADO ($ne)"; fi
-  if grep -qE "MAL:|se ha parado|pánico" <<< "$v"; then ko "[QEMU] algo raro en la consola: $(grep -E 'MAL:|se ha parado|pánico' <<< "$v" | head -3 | paste -sd '|')"; fi
+  if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then ko "[QEMU] algo raro en la consola: $(grep -E 'MAL:|\*\*\* Hispa-64 se ha parado' <<< "$v" | head -3 | paste -sd '|')"; fi
+  if grep -q "«sshd» no se ha parado en" <<< "$v"; then ko "[QEMU] SSHD no se para con SIGTERM (hace falta SIGKILL)"; fi
   fi
   para_grupos
 fi

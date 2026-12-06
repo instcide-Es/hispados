@@ -12803,3 +12803,64 @@ antes de seguir con lo demás de la etapa 13.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como
 siempre (con `grubmods.py`: un octeto en la cabecera de `relocator.mod`,
 que GRUB 2.12 no mira).
+## 71. Hispa-Servidor, fase 0 (06/12/2026, rama `hispa64-servidor`): el núcleo, listo para hacer de servidor
+
+Lo entero (el diseño, las órdenes, el formato de los servicios) está en
+**`docs/64/SERVIDOR.md`**. Aquí, lo que cambia en Hispa-64 y cómo se ha
+probado. Sobre la 0.16.2 (`hispa64` = 2c6a10de).
+
+### Qué hay
+
+- **`servidor` en la línea del núcleo** (y la entrada «Hispa-Servidor (fase
+  0, de pruebas)» en el menú de GRUB de la imagen): el cortafuegos, encendido
+  desde el arranque y sin nada abierto; el gestor de servicios (SERVICIO
+  --gestor, uid 0) y la consola, que se vuelve a sacar si acaba; apagar en
+  orden (SIGTERM al gestor y hasta 120 s; luego lo que quede con marca de
+  servicio, fuera; luego la casa); el gestor, otra vez con `--recupera` si cae
+  (5 veces en 10 minutos como mucho). `/etc/hispa-edicion` dice «servidor» o
+  «escritorio» (del núcleo: no se puede falsear) y los programas que arranca
+  el núcleo llevan `HISPA_EDICION=servidor`.
+- **SERVICIO**, el gestor de servicios (`programas/servidor/servicio.c`):
+  archivos `NOMBRE.servicio` (de serie, `/sistema/servicios`,
+  `/casa/.hispa/servicios`), usuario propio por servicio (sin vuelta a uid 0),
+  dependencias, reinicio con espera que se dobla y FALLIDO tras los intentos,
+  registro con la hora y rotado, arranque y parada en orden, `SERVICIO
+  estado|arranca|para|reinicia|activa|desactiva|registro|lee|apagar`.
+- **Las marcas de servicio** (la llamada 640, `Procesos.hispa_servicio`):
+  como un cgroup en sencillo; se heredan, no se quitan, y con ellas se para
+  todo un servicio (también lo que se escapa con `setsid`).
+- **HORAD** (`programas/servidor/horad.c`), la hora por la red: SNTP con
+  separación de privilegios (el hijo de la red, uid 120), la mediana de los
+  servidores, la corrección suave y el salto solo con dos rondas seguidas. En
+  el núcleo: **adjtimex** (159) y **clock_adjtime** (305) con
+  `ADJ_OFFSET_SINGLESHOT` y el hilo «desliz» (500 ppm; al acabar, la hora al
+  CMOS).
+- **El cortafuegos de serie** (el servicio `cortafuegos`: `SEGURIDAD
+  --cortafuegos`; por omisión en el servidor, solo SSH), **los vetos** en el
+  núcleo (`veta=IP:S`, `perdona=`, IPv4 e IPv6, hasta 256) y **SSHD que veta**
+  (5 fallos en 10 minutos: 10 minutos, y el doble si vuelve; `--veta`,
+  `--por-minuto`). SSHD ya se para con SIGTERM (antes no: `h_inicia` lo dejaba
+  en una marca que nadie miraba) y pasa a las sesiones TZ y HISPA_EDICION.
+- **SYN cookies** (`tcp64.cas`, SipHash-2-4): con la cola llena o 32 a medio
+  abrir; `tcp=galletas` (siempre) y `tcp=singalletas`.
+- **SSH poscuántico**: `mlkem768x25519-sha256` (ML-KEM-768 escrito desde
+  FIPS 203: `castel/nucleo32/ssh/mlkem768.c`), el primero que se ofrece,
+  con `SSH_MLKEM` (Hispa-64); Pentium, igual que antes.
+- **El sistema de archivos**: nada nuevo; la casa ya tiene diario y
+  comprobación (sección 27).
+
+| Archivo | Qué |
+|---|---|
+| `hispa64.cas` | `servidor`: el gestor, la consola que vuelve, para_servicios al apagar, el gestor otra vez con --recupera; `servicios=eco`, `tcp=galletas`, `tcp=singalletas`; el hilo «desliz» |
+| `procesos.cas` | HISPA_EDICION en el entorno; la marca `servicio` del Proceso, `hispa_servicio` (640), `señala_marca`, `señala_pid` |
+| `sistema.cas` | adjtimex (159), clock_adjtime (305), la 640 |
+| `hora64.cas` | la corrección suave (pon_desliz, lee_desliz, el hilo «desliz») |
+| `cortaf64.cas` | los vetos y su lectura; las galletas en lo que dice |
+| `tcp64.cas`, `redcom64.cas` | las SYN cookies |
+| `red64.cas` | `/etc/hispa-edicion` |
+| `programas/servidor/` (nuevo) | SERVICIO, HORAD, MSERV (las pruebas), `hazservidor.sh`, `pruebas/pruebas_servidor.sh` |
+| `programas/seguridad/ssh/sshd64.c` | los vetos, `--por-minuto`, SIGTERM, la edición, TZ en las sesiones |
+| `programas/seguridad/ajustes/seguridad.c` | `--cortafuegos`, lo de por omisión en el servidor, SSHD por el gestor |
+| `castel/nucleo32/ssh/ssh.c`, `mlkem768.c` (nuevo) | el intercambio híbrido poscuántico (con SSH_MLKEM) |
+| `aguante/servidor.py` (nuevo) | el aguante del servidor |
+| `imagen.sh`, `programas/hazlos.sh`, `pruebas.sh` | SERVICIO y HORAD en la imagen; la entrada de GRUB; la prueba en la batería |

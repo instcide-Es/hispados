@@ -43,7 +43,8 @@
  *   cuentan por IP; con 5 en 10 minutos, la IP se veta en el cortafuegos del
  *   núcleo (/dev/cortafuegos, «veta=IP:S») 10 minutos, y cada vez que vuelve
  *   a pasar, el doble (hasta 24 h). «--veta N/S» (N fallos, S segundos;
- *   «--veta no», sin vetos) o «sshd_veta=N/S» en los ajustes.
+ *   «--veta no», sin vetos) o «sshd_veta=N/S» en los ajustes. Y el tope de
+ *   conexiones por minuto desde una IP (10): «--por-minuto N».
  * - [servidor] En la edición servidor (HISPA_EDICION=servidor) lo arranca el
  *   gestor de servicios (el servicio «sshd») y está encendido si los ajustes
  *   no dicen «sshd=no».
@@ -104,9 +105,19 @@ static void lee_ajustes(void)
 		con_contrasena = !(v[0] == 'n' || v[0] == 'N' || v[0] == '0');
 }
 
+/* [servidor] ¿la edición servidor? lo dice el núcleo (/etc/hispa-edicion; no
+ * se puede falsear); si no lo tiene (Linux: las pruebas), HISPA_EDICION */
 static int servidor(void)
 {
-	const char *e = getenv("HISPA_EDICION");
+	char t[32];
+	const char *e;
+	int f = open("/etc/hispa-edicion", O_RDONLY | O_CLOEXEC), n;
+	if (f >= 0) {
+		n = read(f, t, sizeof t - 1);
+		close(f);
+		return n >= 8 && !strncmp(t, "servidor", 8);
+	}
+	e = getenv("HISPA_EDICION");
 	return e && !strcmp(e, "servidor");
 }
 
@@ -695,8 +706,8 @@ static int lanza(int es_exec)
 	if (pid_hijo < 0)
 		return -1;
 	if (pid_hijo == 0) {
-		char e[8][400];
-		char *env[10], *argv_sh[4];
+		char e[12][400];
+		char *env[14], *argv_sh[4];
 		int k = 0, i;
 		signal(SIGPIPE, SIG_DFL);
 		signal(SIGCHLD, SIG_DFL);
@@ -736,6 +747,11 @@ static int lanza(int es_exec)
 		snprintf(e[k], 400, "HISPA_SIN_ENTRADA=1"), env[k] = e[k], k++;
 		snprintf(e[k], 400, "SSH_CONNECTION=%s 0 0 %u", ip_otro, puerto), env[k] = e[k], k++;
 		snprintf(e[k], 400, "LANG=es_ES.UTF-8"), env[k] = e[k], k++;
+		/* [servidor] la zona horaria y la edición, como las tiene SSHD */
+		if (getenv("TZ"))
+			snprintf(e[k], 400, "TZ=%s", getenv("TZ")), env[k] = e[k], k++;
+		if (getenv("HISPA_EDICION"))
+			snprintf(e[k], 400, "HISPA_EDICION=%s", getenv("HISPA_EDICION")), env[k] = e[k], k++;
 		env[k] = 0;
 		for (i = 3; i < 1024; i++)
 			close(i);
@@ -1038,6 +1054,8 @@ static int conexion(u32 s, u32 ip)
 /* ---- el servicio ---- */
 static struct { u32 ip; u32 veces; u32 desde; } vistas[64];
 
+static u32 por_minuto = 10;	/* [servidor] --por-minuto N / sshd_por_minuto=N */
+
 static int demasiadas(u32 ip)
 {
 	u32 ahora = h_tics(), i, viejo = 0;
@@ -1045,7 +1063,7 @@ static int demasiadas(u32 ip)
 		if (vistas[i].ip == ip) {
 			if (ahora - vistas[i].desde > 60 * h_hz)
 				vistas[i].desde = ahora, vistas[i].veces = 0;
-			return ++vistas[i].veces > 10;
+			return ++vistas[i].veces > por_minuto;
 		}
 	for (i = 1; i < 64; i++)
 		if (vistas[i].desde < vistas[viejo].desde)
@@ -1068,6 +1086,10 @@ static int servicio(int una)
 	huella(h);
 	h_apunta("escuchando en el puerto %u; la llave del equipo: ssh-ed25519 %s%s", puerto, h, con_contrasena && !una ? "" : "");
 	signal(SIGPIPE, SIG_IGN);
+	/* [servidor] SIGTERM (el gestor, SEGURIDAD) lo para (h_inicia lo dejaba
+	 * en una marca que aquí nadie miraba: no se paraba nunca) */
+	signal(SIGTERM, SIG_DFL);
+	signal(SIGINT, SIG_DFL);
 	if (!una && veta_n)
 		h_apunta("vetos: %d intentos fallidos en %d s desde la misma IP la vetan %d s (y el doble si vuelve)", veta_n, veta_s, veta_s);
 	for (;;) {
@@ -1096,7 +1118,10 @@ static int servicio(int una)
 		if (demasiadas(ip) || hijos >= MAX_A_LA_VEZ) {
 			char t[16];
 			h_ip_a_texto(ip, t);
-			h_apunta("%s: %s: no se atiende", t, hijos >= MAX_A_LA_VEZ ? "ya hay 4 a la vez" : "más de 10 conexiones en un minuto");
+			if (hijos >= MAX_A_LA_VEZ)
+				h_apunta("%s: ya hay 4 a la vez: no se atiende", t);
+			else
+				h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
 			h_cerrar_red(s);
 			continue;
 		}
@@ -1130,6 +1155,7 @@ static void ayuda(void)
 	       "  --puerto N           otro puerto (si no, «sshd_puerto=» de los ajustes, o 22)\n"
 	       "  --llaves ARCHIVO     (sin cuentas) las llaves que entran, de ese archivo\n"
 	       "  --veta N/S           N conexiones sin entrar en S s vetan la IP S s (5/600; «no»: sin vetos)\n"
+	       "  --por-minuto N       más de N conexiones en un minuto desde una IP no se atienden (10)\n"
 	       "Se entra con la contraseña de su cuenta o con una llave de su ~/.ssh/authorized_keys.\n");
 }
 
@@ -1157,6 +1183,8 @@ int main(int argc, char **argv)
 			h_copia(llaves_arg, argv[++i], sizeof llaves_arg);
 		else if (!strcmp(argv[i], "--veta") && i + 1 < argc)
 			veta_arg = argv[++i];
+		else if (!strcmp(argv[i], "--por-minuto") && i + 1 < argc && atoi(argv[i + 1]) > 0 && atoi(argv[i + 1]) <= 10000)
+			por_minuto = atoi(argv[++i]);
 		else {
 			ayuda();
 			return !strcmp(argv[i], "--ayuda") ? 0 : 2;

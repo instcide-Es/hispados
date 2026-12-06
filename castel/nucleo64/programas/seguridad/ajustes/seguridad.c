@@ -68,10 +68,27 @@ static const char *conf_ruta(void)
 	(void)r;
 }
 
+/* [servidor] ¿la edición servidor? lo dice el núcleo (/etc/hispa-edicion; no
+ * se puede falsear, ni se pierde por el camino: ADMIN, SSH...); si no lo
+ * tiene (Linux: las pruebas), HISPA_EDICION */
 static int servidor(void)
 {
-	const char *e = getenv("HISPA_EDICION");
-	return e && !strcmp(e, "servidor");
+	static int v = -1;
+	char t[32];
+	const char *e;
+	int f, n;
+	if (v >= 0)
+		return v;
+	f = open("/etc/hispa-edicion", O_RDONLY | O_CLOEXEC);
+	if (f >= 0) {
+		n = read(f, t, sizeof t - 1);
+		close(f);
+		v = n >= 8 && !strncmp(t, "servidor", 8);
+		return v;
+	}
+	e = getenv("HISPA_EDICION");
+	v = e && !strcmp(e, "servidor");
+	return v;
 }
 
 static const char *pord(const char *c)

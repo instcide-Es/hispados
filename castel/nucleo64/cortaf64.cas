@@ -288,7 +288,8 @@ módulo Cortaf64
                 n_vetos := n_vetos - 1
             fin
             si vetos[k].usada <> 0 y es_esta(k, de, fuente) entonces
-                vetos[k].caduca := ahora + s * 1000000000
+                ; (alarga, nunca acorta: un veto largo puesto a mano no lo deja corto otro)
+                si ahora + s * 1000000000 > vetos[k].caduca entonces vetos[k].caduca := ahora + s * 1000000000 fin
                 devolver
             fin
             si vetos[k].usada = 0 y libre = MAX_VETOS entonces libre := k fin
@@ -377,8 +378,8 @@ módulo Cortaf64
             v6 := 0
             devolver cierto
         fin
-        ; IPv6: grupos de hasta 4 cifras de 16, «::» una vez como mucho; acaba
-        ; en el final de la línea o en «/» (sin máscaras: no se usan)
+        ; IPv6: grupos de hasta 4 cifras de 16, «::» una vez como mucho, hasta el
+        ; final (sin máscaras ni la forma con una IPv4 dentro, «::ffff:1.2.3.4»)
         g := 0
         hueco := 9
         si t[i] = ':' y t[i + 1] = ':' entonces

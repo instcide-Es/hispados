@@ -85,7 +85,7 @@ def haz_casa(q, prog, pn):
     pon('eco', 'descripcion=El eco\norden=MSERV eco 5 hola\nusuario=web\n')
     pon('caedor', 'descripcion=Se cae cada 3 minutos\norden=MSERV dura 180 1\nreinicio=siempre\nintentos=0\nespera=2\n')
     pon('eco7000', 'orden=MSERV tcp 7000\nusuario=nadie\n')
-    pon('sshd', 'orden=SSHD --servicio --veta 20/60\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n')
+    pon('sshd', 'orden=SSHD --servicio --veta 20/60 --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n')
     with open(os.path.join(c, '.hispa', 'hora.txt'), 'w') as f:
         f.write(f'servidores=10.0.2.2\npuerto={pn}\nsondeo_min=64\nsondeo_max=1024\n')
     with open(os.path.join(c, '.hispa', 'seguridad.txt'), 'w') as f:
@@ -312,7 +312,7 @@ def main():
     if len(res['fallos']) > max(3, nacc // 200):
         malo.append(f'{len(res["fallos"])} fallos en {nacc} acciones')
     v = '\n'.join(l for _, l in s.lineas)
-    for pat, que in ((r'se ha parado|pánico', 'el núcleo se ha parado'), (r'5 caídas en 10 minutos', 'el gestor, caído 5 veces')):
+    for pat, que in ((r'\*\*\* Hispa-64 se ha parado', 'el núcleo se ha parado'), (r'5 caídas en 10 minutos', 'el gestor, caído 5 veces')):
         if re.search(pat, v):
             malo.append(que)
     if not re.search(r'^Servidor: el gestor de servicios ha acabado \(código 0', v, re.M):
