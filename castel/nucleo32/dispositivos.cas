@@ -1307,6 +1307,12 @@ módulo Dispositivos
                 sino si k = SIN_PADRE entonces
                     copiar_memoria(puntero(dirección(uno)), puntero(dirección(apuntados[i])), tamaño(Dispositivo))
                     uno.padre := SIN_PADRE
+                    ; (TRAVELMATE-2) la batería que lleva minutos enchufada,
+                    ; «cargando» y a 0 % (energia.cas): se dice
+                    si uno.bus = BUS_ACPI y iguales(uno.pnp, "PNP0C0A") y sin_coger_carga() <> 0 entonces
+                        dd[0] := sin_coger_carga()
+                        formatear(uno.detalle, 80, "no coge carga: %u min enchufada y a 0 %%; puede estar agotada", dd)
+                    fin
                     añade()
                 fin
             fin
