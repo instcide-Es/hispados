@@ -392,5 +392,27 @@ TLS1.3 group: X25519MLKEM768»; sin ML-KEM → X25519; TLS 1.2 solo AEAD; CBC y
 TLS 1.1, rechazados; HTTP/2; gzip y un archivo grande; 150 conexiones a la
 vez; PHP por PHP-FPM y sus extensiones; acme.sh contra **pebble** 2.10.3 (el
 ACME de pruebas de Let's Encrypt, en el anfitrión, con un DNS de la prueba que
-lo manda todo a 127.0.0.1): el certificado pedido, instalado y servido sin
-reiniciar; `SERVICIO reinicia/para/arranca nginx`, su registro, y apagar.
+lo manda todo a 127.0.0.1; pebble se llama `10.0.2.2.sslip.io`, porque el CURL
+de Hispa-64, con BearSSL, no comprueba un certificado por su IP): el
+certificado pedido, instalado y servido sin reiniciar; `SERVICIO
+reinicia/para/arranca nginx`, su registro, y apagar.
+
+### Lo que se ha tocado del núcleo
+
+- `unix64.cas` (`ioctl_unix`) y `red64.cas` (`ioctl_sock`): **FIOASYNC** se
+  acepta (sin mandar SIGIO); `sistema.cas` (`fcntl_`): **F_SETOWN/F_GETOWN**
+  de un socket, 0. nginx los pone en el canal con cada trabajador y, si
+  fallan, no lo arranca.
+- `red64.cas` (`getsockopt_`): **TCP_INFO** (los primeros 104 octetos de
+  `struct tcp_info`: estado con los números de Linux, MSS y, de uno que
+  escucha, las que esperan y la cola). PHP-FPM lo mira cada segundo.
+- `sistema.cas` (`atiende`): **utimensat, utime y utimes** (como chmod: la
+  hora no se guarda). `touch` de BusyBox crea el archivo solo con ENOENT.
+- `vfs64.cas` (`llena_stat`): los archivos de la **unidad, 0755** (0555): un
+  intérprete no ejecuta lo que no tiene el bit x.
+- `redcom64.cas`: **COLA_ESCUCHA de 32 a 128**.
+
+Lo que queda: EPOLLET de verdad (y más de 64 en un epoll), para volver a
+epoll en nginx y PHP-FPM; `execve` de `/proc/self/exe` (BusyBox se ejecuta como
+`/BUSYBOX`); `/dev/stderr` es la consola y no el descriptor 2 (PHP-FPM usa
+`-O`); opcache (PHP 8.5).

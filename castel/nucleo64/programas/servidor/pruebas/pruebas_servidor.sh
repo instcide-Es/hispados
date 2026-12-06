@@ -496,6 +496,8 @@ if [[ " $PARTES " == *" pila "* ]]; then
   C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.ssh"
   cp "$Q/k.pub" "$C/.ssh/authorized_keys"
   cp "$BP/nginx/paq/servicios/nginx.servicio" "$C/.hispa/servicios/"
+  # (SSHD con más conexiones por minuto: la prueba entra muchas veces)
+  printf 'descripcion=Entrar por SSH (la prueba)\norden=SSHD --servicio --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$C/.hispa/servicios/sshd.servicio"
   [ $HAYPHP = 1 ] && cp "$BP/php/paq/servicios/php-fpm.servicio" "$C/.hispa/servicios/"
   WB=$C/.servicios/nginx/webs/prueba.hispa
   mkdir -p "$WB/publico" "$WB/certificado"
@@ -637,15 +639,29 @@ PY
   if [ $HAYACME = 1 ]; then
     PA=$((P22 + 3)); PM=$((P22 + 4)); PD=$((P22 + 5))
     lanza "$Q/dns.txt" python3 -I -c '
-import socket, struct, sys
-s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", int(sys.argv[1]))); print("listo", flush=True)
-while True:
-    q, a = s.recvfrom(512)
+import select, socket, struct, sys
+def contesta(q):
     i = 12
     while q[i]: i += q[i] + 1
     qt = struct.unpack(">H", q[i + 1:i + 3])[0]; qd = q[12:i + 5]
     an = (b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + bytes([127, 0, 0, 1])) if qt == 1 else b""
-    s.sendto(q[:2] + b"\x81\x80\x00\x01" + struct.pack(">H", 1 if an else 0) + b"\x00\x00\x00\x00" + qd + an, a)' "$PD"
+    return q[:2] + b"\x81\x80\x00\x01" + struct.pack(">H", 1 if an else 0) + b"\x00\x00\x00\x00" + qd + an
+p = int(sys.argv[1])
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", p))
+t = socket.socket(); t.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); t.bind(("127.0.0.1", p)); t.listen(8)
+print("listo", flush=True)
+while True:
+    r, _, _ = select.select([u, t], [], [])
+    if u in r:
+        q, a = u.recvfrom(512); u.sendto(contesta(q), a)
+    if t in r:
+        c, _ = t.accept(); c.settimeout(5)
+        try:
+            n = struct.unpack(">H", c.recv(2))[0]; q = b""
+            while len(q) < n: q += c.recv(n - len(q))
+            x = contesta(q); c.sendall(struct.pack(">H", len(x)) + x)
+        except Exception: pass
+        c.close()' "$PD"
     printf '{"pebble":{"listenAddress":"127.0.0.1:%s","managementListenAddress":"127.0.0.1:%s","certificate":"%s","privateKey":"%s","httpPort":%s,"tlsPort":%s,"ocspResponderURL":"","externalAccountBindingRequired":false}}\n' \
       "$PA" "$PM" "$Q/peb/c.pem" "$Q/peb/k.pem" "$P80" "$P443" > "$Q/peb/cfg.json"
     PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 lanza "$Q/pebble.txt" "$Q/peb/pebble" -config "$Q/peb/cfg.json" -dnsserver "127.0.0.1:$PD"
