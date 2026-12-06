@@ -609,8 +609,9 @@ SQL
     ok "[datos] «SERVICIO apagar»: MariaDB se para bien («Shutdown complete»), la casa se cierra bien y fsck.fat no se queja ($(mdu -s -i "$QD/casa2.part" ::/.servicios/mariadb/datos 2> /dev/null | awk '{print $NF}' | head -1) bloques en datos/)"
   else ko "[datos] apagar: $(grep -E '\[mariadb\].*Shutdown|^Casa|^Servidor' <<< "$v" | tail -4 | paste -sd '|' | cut -c1-400) | $(tail -3 "$QD/fsck.txt" | paste -sd ' ')"; fi
   if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then ko "[datos] algo raro en la consola: $(grep -E 'MAL:|\*\*\* Hispa-64 se ha parado' <<< "$v" | head -3 | paste -sd '|')"; fi
-  u=$(grep -E "aún no tiene" <<< "$v" | sed 's/.*la llamada al sistema \([0-9]*\).*/\1/' | sort -un | paste -sd ' ')
-  [ -n "$u" ] && echo "  (llamadas al sistema que faltan: $u)"
+  u=$(grep -E "^El programa MARIADB.*aún no tiene" <<< "$v" | sed 's/.*la llamada al sistema \([0-9]*\).*/\1/' | sort -un | paste -sd ' ')
+  if [ -z "$u" ]; then ok "[datos] MariaDB no pide ninguna llamada al sistema que Hispa-64 no tenga"
+  else ko "[datos] MariaDB pide llamadas al sistema que Hispa-64 no tiene: $u"; fi
   fi
   para_grupos
 fi

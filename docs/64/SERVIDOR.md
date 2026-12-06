@@ -383,3 +383,60 @@ y desde PHP, `mysqli`/PDO a `127.0.0.1:3306` con una cuenta propia
 |---|---|
 | `sistema.cas` | **rt_sigtimedwait** (128, `sigtimedwait_`): sigwait, sigwaitinfo y sigtimedwait de musl (el hilo de las señales de MariaDB espera así SIGTERM y SIGHUP); **fallocate** (285): EOPNOTSUPP en archivos (FAT y exFAT no reservan sin escribir; InnoDB escribe entonces los ceros); **fadvise64** (221): nada, 0; **times** (100, `times_`: el tiempo de procesador en tics de 100 por segundo, y los tics desde el arranque); **chown**, **lchown** y **fchownat** (92, 94 y 260): como fchown, sin cambiar nada (FAT no guarda dueños; MariaDB copia el dueño de sus registros) |
 | `procesos.cas` | `saca_de`, `abre_para_esperar` y `cierra_tras_esperar` (para rt_sigtimedwait: como Linux, las señales esperadas, abiertas mientras duerme, y sacadas sin entregarlas) |
+
+Y fuera del núcleo: **mkdir de una carpeta que ya está**, dentro de una donde
+el uid no puede escribir, da EACCES en Hispa-64 (Linux da EEXIST, porque mira
+antes si está). MARIADB-SERVICIO mira con stat antes de mkdir; si se cambia
+en `vfs64.cas`, que sea como Linux.
+
+### La prueba
+
+`PARTES=datos` de `programas/servidor/pruebas/pruebas_servidor.sh` (no va en
+las de siempre: necesita el paquete hecho; `MARIADB_PAQ=` dice dónde, si no
+es `build/mariadb/paquete/prog`). Hispa-64 con `servidor`, la casa en un
+NVMe (640 MB), QEMU con 1 GB y 2 procesadores; el cliente, por SSH con
+`MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf -h 127.0.0.1
+-e "source ARCHIVO"` (SSHD no tiene «<»):
+
+1. MariaDB arranca con SERVICIO (usuario `datos`) y la primera vez crea la
+   base del sistema: listo a los ~25 s de arrancar QEMU (con KVM);
+2. una base y una tabla InnoDB con **eñes y acentos** («Íñigo Muñoz»,
+   «Begoña Ibáñez», «Ñandú Güemes», «Ávila €»): se leen igual, y con `HEX()`,
+   guardadas en UTF-8;
+3. las variables: utf8mb4, `lower_case_table_names=1`, 127.0.0.1:3306, 64 MB;
+   los motores: Aria, CSV, InnoDB, MEMORY, MRG_MyISAM y MyISAM (nada más);
+4. `SERVICIO para mariadb`: SIGTERM, «Shutdown complete», sin SIGKILL;
+   arrancada otra vez, los datos siguen, sin recuperación;
+5. **SIGKILL a mitad de escrituras** (`MSERV mata mariadb`, con un
+   procedimiento que inserta filas de una en una, cada una su transacción):
+   el gestor lo vuelve a arrancar, InnoDB se recupera del redo («Starting
+   crash recovery»), no se pierde **ninguna fila confirmada** (la primera
+   vez: 683 contadas antes del SIGKILL, 715 después; la última, 747 y 776),
+   `CHECK TABLE` bien;
+6. `MARIADB-DUMP` saca la tabla con sus eñes;
+7. `SERVICIO apagar`: MariaDB se para bien antes de cerrar la casa;
+   `fsck.fat` de la casa, sin quejas;
+8. MARIADBD no pide ninguna llamada al sistema que Hispa-64 no tenga.
+
+### Lo que queda
+
+- **El paquete en /sistema/paquetes/mariadb** con ACTUALIZAR (el .H64P ya
+  sale de la receta; falta publicarlo en el catálogo, firmado) y que su
+  `mariadb.servicio` vaya a `/sistema/servicios/` al instalarlo (ahora, en la
+  prueba, se copia a `/casa/.hispa/servicios/`).
+- **`limite_memoria=`**: sin poner. InnoDB reserva espacio de direcciones
+  para crecer el buffer pool (`innodb_buffer_pool_size_max`, que sale
+  enorme si no se dice); para ponerle un RLIMIT_AS habrá que fijar también
+  `innodb_buffer_pool_size_max` y medir.
+- El cliente sin TLS ni `caching_sha2_password`/`ed25519`/`parsec` (las
+  cuentas, con `mysql_native_password`); PHP con mysqlnd no depende de esto.
+- La prueba de aguante con MariaDB dentro (`aguante/servidor.py`).
+- «failed to retrieve the MAC address» al arrancar (ioctl SIOCGIFHWADDR, para
+  el server_uid): solo un aviso.
+
+Resultado (07/12/2026, PC de Albinyana, con KVM): `pruebas_servidor.sh T
+"anfitrion qemu datos"`, **49 bien, 0 mal** (las 39 de antes y las 10 de
+MariaDB).
+
+    castel/nucleo64/paquetes/mariadb/receta.sh                       (el paquete; ~15 min con HILOS=10)
+    bash castel/nucleo64/programas/servidor/pruebas/pruebas_servidor.sh T datos
