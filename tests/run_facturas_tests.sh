@@ -9,7 +9,21 @@
 #  - apunta una factura recibida (un gasto), la marca pagada y mira la lista
 #    y el resumen del año;
 #  - arranca otra vez: los datos siguen ahí (FACTURAS.DAT); imprime la factura
-#    y mira lo que ha salido por la impresora (LPT1 a un archivo).
+#    y mira lo que ha salido por la impresora (LPT1 a un archivo);
+#  - [versión 2 de FACTURAS.DAT] (RD 1619/2012, art. 6) una emitida nueva es
+#    un BORRADOR (sin número) que se cambia y se borra; «Emitir» le pone el
+#    número siguiente de su serie y la fecha de hoy, y desde ahí ni se
+#    cambia ni se borra (sí se marca cobrada); la rectificativa, serie R, con
+#    su referencia y el motivo; la fecha de la operación, nunca posterior a
+#    hoy; un FACTURAS.DAT de la versión 1 se lee como todo emitido y se
+#    guarda como versión 2; uno de la versión 3 no se toca; números
+#    repetidos: dañado; con el reloj atrasado (QEMU -rtc) no se emite.
+#
+# (Desde la versión 2 una emitida nueva nace borrador: en el diálogo de sus
+# datos el número ya no es un cuadro de texto; el primero es la fecha de la
+# operación y el segundo, el botón «...» de elegir el cliente: el cliente
+# sigue a dos Tab. Las pruebas de antes que miraban el número de una emitida,
+# o la sacaban en Cuentas, ahora la emiten primero.)
 #
 # Necesita qemu-system-i386, mtools, socat e ImageMagick (como las demás).
 set -u
@@ -26,7 +40,7 @@ prepara $HVP
   escribe "Taller Rescoldo"; tecla tab; escribe "12345678Z"; tecla tab
   escribe "Calle Mayor 1"; tecla tab; escribe "43700 Albinyana"; tecla tab
   escribe "Pago por transferencia"; tecla ret; sleep 1.2
-  tecla insert; sleep 1.2               # nueva: número y fecha, ya puestos
+  tecla insert; sleep 1.2               # nueva: un borrador (el número, al emitirla)
   tecla tab tab; escribe "Ana Soler"; tecla tab; escribe "11111111H"; tecla tab
   escribe "Plaza 2"; tecla ret; sleep 2     # sin importe: pide sola la primera línea
   shot l0
@@ -34,6 +48,7 @@ prepara $HVP
   escribe "33,33"; tecla ret; sleep 1.2
   tecla insert; sleep 1; escribe "Disco duro"; tecla tab tab; escribe "49,90"; tecla ret; sleep 1.2
   tecla insert; sleep 1; escribe "Descuento"; tecla tab tab; escribe "-10"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; tecla ret; sleep 1.5   # «Emitir»: el número 2026-001
   aparca; shot f1
   clic 474 96; sleep 1.2; tecla ret; sleep 2; shot f2; tecla ret; sleep 1   # «Texto»
   tecla esc; sleep 1
@@ -128,7 +143,8 @@ echo "== Facturas: duplicar una factura; exportar la lista a Cuentas =="
 mcopy -o -i $T/f.img $T/CENTRO.INI ::HISPADOS/CENTRO.INI
 { arranca
   ir 166 96; shot u0                    # el ratón sobre un botón: abajo, lo que hace
-  clic 114 96; sleep 1.5; tecla ret; sleep 2; aparca; shot u1     # «Duplicar»: sus datos, y aceptar
+  clic 114 96; sleep 1.5; tecla ret; sleep 2     # «Duplicar»: sus datos, y aceptar (un borrador)
+  clic 554 96; sleep 1.2; tecla ret; sleep 1.5; aparca; shot u1   # y se emite: el número siguiente
   tecla esc; sleep 1
   clic 166 96; sleep 1.5; tecla ret; sleep 2.5; shot u2; tecla ret; sleep 1   # «Exportar»: el nombre que propone
   tecla insert; sleep 1.5; clic 584 190; sleep 1.5; shot c1; tecla ret; sleep 1.2; shot c2; tecla esc; sleep 1   # nueva: «...» elige el cliente de antes
@@ -171,14 +187,183 @@ prepara $HVP
   sal; } | run 150 -vga std
 chk $T/y0.ppm busca 300 300 400 420 0 8 "ueva factura..." busca 300 300 400 420 7 8 "mitidas" \
   busca 300 300 400 420 0 8 "ecibidas (gastos)" busca 300 300 400 420 7 8 "portar la lista a Cuentas..."
-chk $T/y1.ppm busca 300 272 400 460 0 8 "atos de la factura..." busca 300 272 400 460 0 8 "ambiar l" \
-  busca 300 272 400 460 0 8 "uitar l" busca 300 272 400 460 0 8 "olver a la lista"
+# (versión 2: el menú lleva dos más, «Emitir la factura...» y «Rectificativa...»:
+# «Volver a la lista» baja dos filas, y se mira hasta 500 en vez de 460)
+chk $T/y1.ppm busca 300 272 400 500 0 8 "atos de la factura..." busca 300 272 400 500 0 8 "ambiar l" \
+  busca 300 272 400 500 0 8 "uitar l" busca 300 272 400 500 0 8 "olver a la lista" \
+  busca 300 272 400 500 0 8 "mitir la factura..." busca 300 272 400 500 7 8 "ectificativa..."   # (un borrador: en gris)
 chk $T/y2.ppm busca 300 150 400 340 0 8 "brir" busca 300 150 400 340 0 8 "plicar factura" busca 300 150 400 340 0 8 "orrar factura" \
   busca 400 130 748 152 8 2 "Pendiente"
 chk $T/y3.ppm busca 400 130 748 152 8 2 "Cobrada"
 chk $T/y4.ppm busca 60 150 200 340 0 8 "orrar factura"
 chk $T/y5.ppm nobusca 280 90 420 300 0 8 "ueva factura..."
 muestra y2 facturas_contexto; muestra y1 facturas_contexto_abierta
+
+# ---- [versión 2] borrador y emitida, rectificativa, fechas, el archivo ----
+# FACTURAS.DAT a mano: mkdat ARCHIVO VERSIÓN FACTURA... con cada factura así:
+# tipo:número:aaaammdd:nombre:estado (1 emitida, 0 borrador): una línea de
+# 10,00 (IVA 21 %); en la versión 1 las facturas miden 720 y no hay estado
+mkdat() {
+python3 - "$@" <<'PY'
+import sys, struct
+ruta, ver = sys.argv[1], int(sys.argv[2])
+facs = []
+for f in sys.argv[3:]:
+    tipo, num, fecha, nom, est = f.split(':')
+    b = bytearray(720 if ver < 2 else 780)
+    b[0] = int(tipo); b[2] = 1
+    struct.pack_into('<III', b, 4, 2100, 0, int(fecha))
+    b[16:16+len(num)] = num.encode(); b[32:32+len(nom)] = nom.encode()
+    b[144:148] = b'Cosa'; struct.pack_into('<ii', b, 144+36, 1000, 1000)
+    if ver >= 2: b[720] = int(est)
+    facs.append(bytes(b))
+cab = bytearray(256); cab[0:4] = b'HFAC'; struct.pack_into('<II', cab, 4, ver, len(facs))
+open(ruta, 'wb').write(bytes(cab) + b''.join(facs))
+PY
+}
+suma() { mtype -i $T/f.img ::HISPADOS/PROGS/FACTURAS.DAT 2>/dev/null | md5sum | cut -c1-32; }
+saca() { mcopy -o -n -i $T/f.img ::HISPADOS/PROGS/FACTURAS.DAT $T/sal.dat 2>/dev/null; }
+# lo que se ha guardado: versión, cuántas y, de cada una, «número/estado»
+leedat() {
+python3 - $T/sal.dat <<'PY'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+ver, n = struct.unpack_from('<II', d, 4)
+fs = [d[256+i*780:256+(i+1)*780] for i in range(n)]
+print(ver, n, len(d), ' '.join(f[16:32].split(b'\0')[0].decode() + '/' + str(f[720]) for f in fs))
+PY
+}
+
+echo "== Facturas: borrador, emitir; lo emitido no se cambia ni se borra =="
+prepara $HVP
+{ arranca
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Ana Soler"; tecla ret; sleep 2
+  escribe "Cosa"; tecla tab; escribe "1"; tecla tab; escribe "10"; tecla ret; sleep 1.2
+  aparca; shot b0                           # nace borrador: sin número
+  tecla esc; sleep 1; shot b1
+  tecla delete; sleep 1; tecla ret; sleep 1.2; shot b2   # y un borrador se borra
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Ana Soler"; tecla ret; sleep 2
+  escribe "Cosa"; tecla tab; escribe "1"; tecla tab; escribe "10"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; shot e0; tecla ret; sleep 1.5; aparca; shot e1   # «Emitir»
+  tecla f2; sleep 1; shot e2; tecla ret; sleep 1          # sus datos: no
+  tecla delete; sleep 1; shot e3; tecla ret; sleep 1      # quitar una línea: no
+  tecla p; sleep 0.8; aparca; shot e4                     # cobrada: sí
+  tecla esc; sleep 1
+  tecla delete; sleep 1; shot e5; tecla ret; sleep 1      # borrarla: no
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Bea Ruiz"; tecla ret; sleep 2
+  escribe "Arreglo"; tecla tab; escribe "2"; tecla tab; escribe "25"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; tecla ret; sleep 1.5; aparca; shot e6   # la segunda
+  tecla esc; sleep 1
+  tecla delete; sleep 1; shot e7; tecla ret; sleep 1      # la última tampoco se borra
+  tecla ret; sleep 1.2                                    # se abre: «Rectificar»
+  clic 633 96; sleep 1.5; shot r0
+  tecla tab tab tab tab tab tab tab tab tab; sleep 0.5      # (al motivo)
+  escribe "Precio mal puesto"; tecla ret; sleep 2
+  aparca; shot r1
+  clic 554 96; sleep 1.2; shot r2; tecla ret; sleep 1.5; aparca; shot r3
+  clic 474 96; sleep 1.2; tecla ret; sleep 2; tecla ret; sleep 1   # como texto
+  tecla esc; sleep 1
+  # la fecha de la operación: posterior a hoy, no; una anterior sale en la factura
+  tecla insert; sleep 1.2; escribe "1/1/2099"; tecla tab tab; escribe "Carla"; tecla ret; sleep 1.2
+  shot o0; tecla ret; sleep 1.2; tecla esc; sleep 1
+  tecla insert; sleep 1.2; escribe "1/11/2026"; tecla tab tab; escribe "Carla"; tecla ret; sleep 2
+  escribe "Pieza"; tecla tab; escribe "1"; tecla tab; escribe "5"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; shot o1; tecla ret; sleep 1.5; aparca; shot o2
+  sal; } | run 360 -vga std
+chk $T/b0.ppm busca 400 135 740 160 0 9 "Número: borrador" texto 476 125 0 9 negrita "BORRADOR DE FACTURA"
+chk $T/b1.ppm busca 52 130 400 152 8 2 "borrador"
+chk $T/b2.ppm busca 56 120 400 160 1 8 "No hay facturas emitidas."
+chk $T/e0.ppm busca 50 150 750 450 0 8 "Se le pondrá el número 2026-001 y la fecha de hoy," \
+  busca 50 150 750 450 0 8 "Después NO se podrá cambiar ni borrar (para corregirla"
+chk $T/e1.ppm busca 400 135 740 160 0 9 "Número: 2026-001"
+chk $T/e2.ppm busca 50 150 750 450 0 8 "Esta factura ya está emitida: no se puede cambiar;"
+chk $T/e3.ppm busca 50 150 750 450 0 8 "Esta factura ya está emitida: no se puede cambiar;"
+chk $T/e4.ppm busca 400 170 740 195 0 9 "Estado: Cobrada"
+chk $T/e5.ppm busca 50 150 750 450 0 8 "Esta factura ya está emitida: no se puede borrar;"
+chk $T/e6.ppm busca 400 135 740 160 0 9 "Número: 2026-002"
+chk $T/e7.ppm busca 50 150 750 450 0 8 "Esta factura ya está emitida: no se puede borrar;"
+chk $T/r0.ppm texto 198 398 0 8 negrita "Rectifica a la factura 2026-002" busca 100 150 700 500 0 8 "Motivo:"
+chk $T/r1.ppm busca 400 135 740 160 0 9 "Número: borrador" texto 476 125 0 9 negrita "BORRADOR DE RECTIFICATIVA" \
+  busca 400 185 740 205 0 9 "Rectifica a la factura 2026-002" \
+  busca 400 200 740 222 0 9 "Motivo: Precio mal puesto" \
+  busca 400 260 740 290 0 6 "-50,00"      # (la línea, elegida)
+chk $T/r2.ppm busca 50 150 750 450 0 8 "Se le pondrá el número R2026-001"
+chk $T/r3.ppm busca 400 135 740 160 0 9 "Número: R2026-001" texto 476 125 0 9 negrita "FACTURA RECTIFICATIVA"
+chk $T/o0.ppm busca 50 150 750 450 0 8 "La fecha de la operación no puede ser posterior a hoy."
+chk $T/o1.ppm busca 50 150 750 450 0 8 "Se le pondrá el número 2026-003"   # el 2 no se reutiliza
+chk $T/o2.ppm busca 400 185 740 205 0 9 "Fecha de la operación: 01/11/2026"
+muestra b0 facturas_borrador; muestra e0 facturas_emitir; muestra e2 facturas_no_cambia
+muestra r0 facturas_rectificativa_datos; muestra r3 facturas_rectificativa
+mtype -i $T/f.img ::R2026001.TXT 2>/dev/null | tr -d '\r' | iconv -f CP437 -t UTF-8 > $T/rec.txt
+cr() { if grep -qE -- "$1" $T/rec.txt; then ok "rectificativa en texto: $1"; else ko "rectificativa en texto: falta «$1»"; fi; }
+cr 'FACTURA RECTIFICATIVA$'
+cr 'Número: R2026-001$'
+cr '^Rectifica a la factura 2026-002$'
+cr '^Motivo: Precio mal puesto$'
+cr '^Arreglo +-2 +25,00 +-50,00$'
+saca; r=$(leedat)
+if [ "$r" = "2 4 3376 2026-001/1 2026-002/1 R2026-001/1 2026-003/1" ]; then
+  ok "FACTURAS.DAT: versión 2, cuatro emitidas con su número"
+else ko "FACTURAS.DAT: «$r»"; fi
+
+echo "== Facturas: un FACTURAS.DAT de la versión 1 =="
+prepara $HVP
+mkdat $T/fac.dat 1 0:2026-005:20261201:Ana:1 1:A1:20261202:Luz:1
+mcopy -o -i $T/f.img $T/fac.dat ::HISPADOS/PROGS/FACTURAS.DAT
+{ arranca
+  shot v0
+  tecla delete; sleep 1; shot v1; tecla ret; sleep 1     # emitida: no se borra
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Bea"; tecla ret; sleep 2
+  escribe "Otra"; tecla tab; escribe "1"; tecla tab; escribe "20"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; shot v2; tecla ret; sleep 1.5
+  sal; } | run 150 -vga std
+chk $T/v0.ppm busca 52 130 400 152 8 2 "2026-005" busca 52 530 748 552 0 6 "1 factura    Total: 12,10"
+chk $T/v1.ppm busca 50 150 750 450 0 8 "Esta factura ya está emitida: no se puede borrar;"
+chk $T/v2.ppm busca 50 150 750 450 0 8 "Se le pondrá el número 2026-006"
+saca; r=$(leedat)
+if [ "$r" = "2 3 2596 2026-005/1 A1/1 2026-006/1" ]; then
+  ok "FACTURAS.DAT de la versión 1: leído como emitido y guardado como versión 2"
+else ko "FACTURAS.DAT de la versión 1: «$r»"; fi
+
+echo "== Facturas: un FACTURAS.DAT de una versión más nueva; números repetidos =="
+prepara $HVP
+mkdat $T/fac.dat 3 0:2026-001:20261201:Ana:1
+mcopy -o -i $T/f.img $T/fac.dat ::HISPADOS/PROGS/FACTURAS.DAT
+s3=$(suma)
+{ arranca
+  shot w0; tecla ret; sleep 1.2; shot w1
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Ana Soler"; tecla ret; sleep 2.5; shot w2
+  sal; } | run 120 -vga std
+chk $T/w0.ppm busca 50 150 750 450 0 8 "Este archivo es de una versión más nueva de Facturas"
+chk $T/w1.ppm busca 56 120 400 160 1 8 "No hay facturas emitidas."
+chk $T/w2.ppm busca 50 150 750 450 0 8 "No se guarda: FACTURAS.DAT está dañado"
+if [ "$(suma)" = "$s3" ]; then ok "FACTURAS.DAT de la versión 3: sigue igual"; else ko "FACTURAS.DAT de la versión 3: se ha escrito encima"; fi
+muestra w0 facturas_version_nueva
+mkdat $T/fac.dat 2 0:2026-001:20261201:Ana:1 0:2026-001:20261202:Bea:1
+mcopy -o -i $T/f.img $T/fac.dat ::HISPADOS/PROGS/FACTURAS.DAT
+mcopy -o -i $T/f.img $T/CENTRO.INI ::HISPADOS/CENTRO.INI
+s3=$(suma)
+{ arranca
+  shot x0; tecla ret; sleep 1
+  tecla ret; sleep 1; tecla p; sleep 1; shot x1; tecla ret; sleep 1   # cobrada: no se guarda
+  sal; } | run 120 -vga std
+chk $T/x0.ppm busca 50 150 750 450 0 8 "tiene dos facturas emitidas con el mismo número."
+chk $T/x1.ppm busca 50 150 750 450 0 8 "No se guarda: FACTURAS.DAT está dañado"
+if [ "$(suma)" = "$s3" ]; then ok "números repetidos: FACTURAS.DAT sigue igual"; else ko "números repetidos: se ha escrito encima"; fi
+
+echo "== Facturas: con el reloj atrasado no se emite =="
+prepara $HVP
+mkdat $T/fac.dat 2 0:2026-001:20261201:Ana:1 0::20260301:Bea:0
+mcopy -o -i $T/f.img $T/fac.dat ::HISPADOS/PROGS/FACTURAS.DAT
+s3=$(suma)
+{ arranca
+  tecla down; sleep 0.5; tecla ret; sleep 1.2             # el borrador
+  clic 554 96; sleep 1.5; shot k0; tecla ret; sleep 1
+  sal; } | run 120 -vga std -rtc base=2026-03-01T10:00:00
+chk $T/k0.ppm busca 50 150 750 450 0 8 "No se puede emitir: la fecha de hoy (01/03/2026) es anterior" \
+  busca 50 150 750 450 0 8 "a la de la última factura emitida (01/12/2026)."
+if [ "$(suma)" = "$s3" ]; then ok "reloj atrasado: no se ha emitido"; else ko "reloj atrasado: FACTURAS.DAT ha cambiado"; fi
+muestra k0 facturas_reloj
 
 if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then cat $T/fac.txt; fi
 rm -rf $T

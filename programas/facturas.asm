@@ -23,8 +23,14 @@
 ;  lo que se paga, y de ella se sacan la base y el IVA:
 ;       base = suma / (1 + tipo)      IVA = suma - base
 ;
+;  Las emitidas (Reglamento de facturación, RD 1619/2012, art. 6) nacen
+;  BORRADOR: sin número, se cambian y se borran. «Emitir» les pone el número
+;  siguiente de su serie (el año de hoy: 2026-001...; las rectificativas,
+;  R2026-001...) y la fecha de hoy; desde ahí no se cambian ni se borran (solo
+;  se marcan cobradas), y para corregirlas se hace una rectificativa.
+;
 ;  Los datos van en FACTURAS.DAT, al lado del módulo, y se escriben cada vez
-;  que cambian. Es un módulo .HVP (ventanas/hvp.inc) del grupo «Productividad».
+;  que cambian (versión 2; la 1, sin borradores, se lee y se pasa a la 2). Es un módulo .HVP (ventanas/hvp.inc) del grupo «Productividad».
 ; =============================================================================
 %include "hvp.inc"
 
@@ -50,9 +56,20 @@ L_CON       equ 0                   ; 36: concepto
 L_CANT      equ 36                  ; dd: cantidad, en milésimas
 L_PRE       equ 40                  ; dd: precio, en céntimos
 L_TAM       equ 48
-F_TAM       equ F_LIN + MAX_LIN * L_TAM
+F_TAM_V1    equ F_LIN + MAX_LIN * L_TAM ; (lo que medía en la versión 1 del archivo)
+; [versión 2] lo de las emitidas (RD 1619/2012, art. 6): nacen BORRADOR, sin
+; número, y se cambian y se borran; al EMITIRLAS se les pone el número
+; siguiente de su serie y la fecha de hoy, y desde ahí no se cambian ni se
+; borran (para corregirlas, una rectificativa, con su serie «R»)
+F_EST       equ F_TAM_V1            ; db: emitidas: 0 borrador, 1 emitida (fija)
+F_CLASE     equ F_TAM_V1 + 1        ; db: 1 rectificativa (serie R)
+F_FOP       equ F_TAM_V1 + 4        ; dd: fecha de la operación (0: la de la factura)
+F_RECT      equ F_TAM_V1 + 8        ; 16: el número de la factura que rectifica
+F_MOT       equ F_TAM_V1 + 24       ; 36: el motivo de la rectificación
+F_TAM       equ F_TAM_V1 + 60
 
 ; ---- la cabecera del archivo (CAB_TAM octetos) ----
+VER_DAT     equ 2                   ; dd en cab+4: la versión del archivo
 CAB_N       equ 8                   ; dd: cuántas facturas
 E_NOM       equ 16                  ; 40: mis datos: nombre
 E_NIF       equ 56                  ; 16
@@ -84,6 +101,8 @@ O_LIN_CAMB  equ 113
 O_LIN_QUITA equ 114
 O_PAGADA    equ 115
 O_LISTA     equ 116
+O_EMITIR    equ 117
+O_RECTIF    equ 118
 O_EMITIDAS  equ 121
 O_RECIBIDAS equ 122
 O_RESUMEN   equ 123
@@ -166,6 +185,10 @@ fac_menu:
         db 0
         dw O_PAGADA
         db "&Pagada: sí o no           P", 0
+        dw O_EMITIR
+        db "&Emitir la factura...", 0
+        dw O_RECTIF
+        db "&Rectificativa...", 0
         dw 0
         db 0
         dw O_LISTA
@@ -205,6 +228,10 @@ ctx_factura:                        ; en la lista, sobre una factura
         db "D&uplicar factura", 0
         dw O_BORRAR
         db "&Borrar factura", 0
+        dw O_EMITIR
+        db "&Emitir la factura...", 0
+        dw O_RECTIF
+        db "&Rectificativa...", 0
         dw 0
         db 0
         dw O_TEXTO
@@ -237,6 +264,10 @@ ctx_abierta:                        ; con una factura abierta
         db "&Datos de la factura...   F2", 0
         dw O_PAGADA
         db "&Pagada: sí o no           P", 0
+        dw O_EMITIR
+        db "&Emitir la factura...", 0
+        dw O_RECTIF
+        db "&Rectificativa...", 0
         dw 0
         db 0
         dw O_LIN_MAS
@@ -271,6 +302,14 @@ ctx_gris:                           ; las que pueden ir en gris, y cuándo
         dd cg_sin_lineas
         dw O_LIN_QUITA
         dd cg_sin_lineas
+        dw O_EMITIR
+        dd cg_emitir
+        dw O_RECTIF
+        dd cg_rectif
+        dw O_DATOS
+        dd cg_cambia
+        dw O_BORRAR
+        dd cg_cambia
         dw 0
 
 ; ---- los botones de la barra (programas/comun/barra.inc): x, ancho, dibujo,
@@ -294,6 +333,8 @@ bot_fac     dd 8, 24, ic_volver, O_LISTA, n_lista, BT_ICONO
             dd 336, 72, t_b_pagada, O_PAGADA, n_pagada, BT_TEXTO
             dd 420, 24, ic_texto, O_TEXTO, n_texto, BT_ICONO
             dd 446, 24, ic_imprimir, O_IMPRIMIR, n_imprimir, BT_ICONO
+            dd 480, 64, t_b_emitir, O_EMITIR, n_emitir, BT_TEXTO
+            dd 548, 86, t_b_rectif, O_RECTIF, n_rectif, BT_TEXTO
             dd 0, 0, 0, 0, 0, 0
 n_nueva     db "Nueva factura", 0
 n_abrir     db "Abrir la factura elegida", 0
@@ -312,19 +353,26 @@ n_quitar    db "Quitar la línea elegida", 0
 n_pagada    db "Marcar la factura como cobrada o pagada", 0
 n_texto     db "Guardar la factura en un archivo de texto", 0
 n_imprimir  db "Imprimir la factura", 0
+n_emitir    db "Emitir: ponerle su número (después ya no se cambia)", 0
+n_rectif    db "Hacer una rectificativa de esta factura emitida", 0
 
 ; ---- diálogo: los datos de la factura ----
 dlg_fac:
         PLANTILLA HV_c_dialogo, t_d_fac, E_DIALOGO, 0, 0, 440, 446, 0
         PLANTILLA HV_c_estatico, t_l_num, E_HIJA, 16, 18, 110, 18, 100
+df_num:     ; (en las emitidas, un texto: el número no se escribe; edita_datos)
         PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 14, 140, 24, 110
+df_lab_fecha:
         PLANTILLA HV_c_estatico, t_l_fecha, E_HIJA, 16, 50, 110, 18, 101
         PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 46, 100, 24, 111
+df_ddmm:
         PLANTILLA HV_c_estatico, t_l_ddmm, E_HIJA, 240, 50, 180, 18, 107
 df_lab_cli:
         PLANTILLA HV_c_estatico, t_l_cli, E_HIJA, 16, 82, 110, 18, 102
-        PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 78, 254, 24, 112
+df_elegir:  ; («...»: en las emitidas, con Tab, en el sitio del número, que ya
+            ; no se escribe; así el cliente sigue a dos Tab del principio)
         PLANTILLA HV_c_boton, t_b_elegir, E_HIJA, 388, 78, 32, 24, 130
+        PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 78, 254, 24, 112
         PLANTILLA HV_c_estatico, t_l_nif, E_HIJA, 16, 114, 110, 18, 103
         PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 110, 140, 24, 113
         PLANTILLA HV_c_estatico, t_l_dir, E_HIJA, 16, 146, 110, 18, 104
@@ -338,17 +386,23 @@ df_lab_cli:
 df_pagada:
         PLANTILLA HV_c_boton, t_c_cobrada, E_HIJA | E_TABULA | BS_CASILLA, 130, 262, 200, 20, 117
         ; y, de paso, el importe: una línea de la factura sin salir de aquí
+        ; (en una rectificativa, a cuál rectifica y el motivo)
+df_otra:
         PLANTILLA HV_c_estatico, t_l_otra, E_HIJA | SS_NEGRITA, 16, 296, 404, 18, 109
+df_lab_con:
         PLANTILLA HV_c_estatico, t_l_con, E_HIJA, 16, 326, 110, 18, 121
         PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 322, 290, 24, 119
+df_lab_imp:
         PLANTILLA HV_c_estatico, t_l_imp, E_HIJA, 16, 358, 110, 18, 122
+df_imp:
         PLANTILLA HV_c_edit, 0, E_HIJA | E_TABULA, 130, 354, 100, 24, 120
+df_lab_imp2:
         PLANTILLA HV_c_estatico, t_l_imp2, E_HIJA, 240, 358, 190, 18, 123
         PLANTILLA HV_c_boton, t_aceptar, E_HIJA | E_TABULA | BS_DEFECTO, 130, 396, 90, 26, ID_ACEPTAR
         PLANTILLA HV_c_boton, t_cancelar, E_HIJA | E_TABULA, 230, 396, 90, 26, ID_CANCELAR
         dd 0
 cam_fac     dd 110, c_num, 16
-            dd 111, c_fecha, 12
+cam_fac_e   dd 111, c_fecha, 12     ; (las emitidas: sin el número)
             dd 112, c_cli, 40
             dd 113, c_nif, 16
             dd 114, c_dir, 56
@@ -430,6 +484,8 @@ t_b_mas     db "+ Línea", 0
 t_b_cambiar db "Cambiar", 0
 t_b_quitar  db "Quitar", 0
 t_b_pagada  db "Pagada", 0
+t_b_emitir  db "Emitir", 0
+t_b_rectif  db "Rectificar", 0
 t_aceptar   db "Aceptar", 0
 t_cancelar  db "Cancelar", 0
 t_d_fac     db "Datos de la factura", 0
@@ -439,6 +495,10 @@ t_d_res     db "Resumen del año", 0
 t_l_num     db "Número:", 0
 t_l_fecha   db "Fecha:", 0
 t_l_ddmm    db "(día/mes/año)", 0
+t_l_fop     db "F. operación:", 0
+t_l_fop2    db "(vacía: la de emisión)", 0
+t_num_borr  db "(se le pone al emitirla)", 0
+t_l_motivo  db "Motivo:", 0
 t_l_cli     db "Cliente:", 0
 t_l_prov    db "Proveedor:", 0
 t_l_nif     db "NIF:", 0
@@ -479,6 +539,13 @@ t_vacia_e   db "No hay facturas emitidas. Pulse «Nueva» para hacer la primera.
 t_vacia_r   db "No hay facturas recibidas. Pulse «Nueva» para apuntar la primera.", 0
 t_factura   db "FACTURA", 0
 t_fac_rec   db "FACTURA RECIBIDA", 0
+t_fac_rect  db "FACTURA RECTIFICATIVA", 0
+t_fac_borr  db "BORRADOR DE FACTURA", 0
+t_rect_borr db "BORRADOR DE RECTIFICATIVA", 0
+t_num_b     db "borrador", 0
+t_rectifica db "Rectifica a la factura ", 0     ; (23: lo que mide t_p_fop)
+t_motivo    db "Motivo: ", 0
+t_p_fop     db "Fecha de la operación: ", 0
 t_p_num     db "Número: ", 0
 t_p_fecha   db "Fecha:  ", 0
 t_p_estado  db "Estado: ", 0
@@ -555,6 +622,34 @@ t_e_linea   db "No hay ninguna línea elegida.", 0
 t_impresa   db "La factura se ha enviado a la impresora.", 0
 t_guardada  db "La factura se ha guardado como texto.", 0
 t_q_borrar  db "¿Borrar esta factura? No se puede deshacer.", 0
+; [versión 2] borrador y emitida
+t_e_fija    db "Esta factura ya está emitida: no se puede cambiar;", 10
+            db "para corregirla, haga una rectificativa.", 0
+t_e_fija_b  db "Esta factura ya está emitida: no se puede borrar;", 10
+            db "para anularla o corregirla, haga una rectificativa.", 0
+t_e_ya_emi  db "Esta factura ya está emitida.", 0
+t_e_emi_rec db "Las facturas recibidas no se emiten:", 10
+            db "su número es el que le ha puesto el proveedor.", 0
+t_e_emi_vac db "La factura no tiene líneas: añada alguna antes de emitirla.", 0
+t_e_rect_no db "Solo se hace rectificativa de una factura emitida", 10
+            db "(un borrador se cambia sin más).", 0
+t_e_fop     db "La fecha de la operación no puede ser posterior a hoy.", 0
+t_q_emi1    db "Se le pondrá el número ", 0
+t_q_emi2    db " y la fecha de hoy, ", 0
+t_q_emi3    db ".", 10, "Después NO se podrá cambiar ni borrar (para corregirla", 10
+            db "habrá que hacer una factura rectificativa).", 10, 10
+            db "¿Emitir la factura?", 0
+t_e_reloj1  db "No se puede emitir: la fecha de hoy (", 0
+t_e_reloj2  db ") es anterior", 10, "a la de la última factura emitida (", 0
+t_e_reloj3  db ").", 10, "Compruebe la fecha del reloj del ordenador.", 0
+t_e_nueva   db "Este archivo es de una versión más nueva de Facturas", 10
+            db "(FACTURAS.DAT). Para no estropearlo, Facturas no guardará", 10
+            db "nada encima: ábralo con la versión con la que se hizo.", 0
+t_e_repe    db "El archivo de las facturas (FACTURAS.DAT) está dañado:", 10
+            db "tiene dos facturas emitidas con el mismo número.", 10
+            db "Para no perder lo que tenga, Facturas no guardará nada encima.", 0
+            align 4
+t_malos     dd t_e_danado, t_e_nueva, t_e_repe   ; (según dat_malo: 1, 2, 3)
 t_q_quitar  db "¿Quitar esta línea de la factura?", 0
 t_acerca_tit db "Acerca de Facturas", 0
 t_acerca    db "Facturas", 10
@@ -601,9 +696,10 @@ entrada:
         HV ven_crear
         test eax, eax
         jz .x
-        cmp byte [dat_malo], 0      ; [0.9.31] el archivo no vale: se dice
-        je .bucle
-        mov esi, t_e_danado
+        movzx eax, byte [dat_malo]  ; [0.9.31] el archivo no vale: se dice
+        test eax, eax               ; (y por qué: dañado, de una versión más
+        jz .bucle                   ; nueva o con números repetidos)
+        mov esi, [t_malos+eax*4-4]
         call aviso
 .bucle:
         HV app_bucle
@@ -724,6 +820,10 @@ orden_haz:
         je lin_quita
         cmp ecx, O_PAGADA
         je pagada
+        cmp ecx, O_EMITIR
+        je emitir
+        cmp ecx, O_RECTIF
+        je rectif
         cmp ecx, O_LISTA
         je a_lista
         cmp ecx, O_EMITIDAS
@@ -1125,11 +1225,30 @@ cg_vacia:                           ; no hay nada que exportar
         jmp short cg_si
 cg_lin_llena:                       ; no caben más líneas
         call fac_actual
+        call es_fija                ; (o ya está emitida)
+        je cg_no
         cmp byte [ebx+F_NLIN], MAX_LIN
         jae cg_no
         jmp short cg_si
+cg_emitir:                          ; solo un borrador se emite
+        call cg_fac
+        call es_borr
+        jne cg_no
+        jmp short cg_si
+cg_rectif:                          ; y solo de una emitida, rectificativa
+        call cg_fac
+        call es_fija
+        jne cg_no
+        jmp short cg_si
+cg_cambia:                          ; una emitida ni se cambia ni se borra
+        call cg_fac
+        call es_fija
+        je cg_no
+        jmp short cg_si
 cg_sin_lineas:                      ; la factura no tiene líneas
         call fac_actual
+        call es_fija
+        je cg_no
         cmp byte [ebx+F_NLIN], 0
         je cg_no
 cg_si:
@@ -1137,6 +1256,46 @@ cg_si:
         ret
 cg_no:
         stc
+        ret
+; (interna) -> EBX=la factura del menú: la abierta o la elegida en la lista
+cg_fac:
+        push eax
+        mov eax, [act]
+        cmp byte [modo], 0
+        jne .a
+        mov eax, [sel]
+        cmp eax, [n_ord]
+        jb .l
+        xor eax, eax
+.l:
+        mov eax, [fac_ord+eax*4]
+.a:
+        call ptr_fac
+        pop eax
+        ret
+
+; la factura EBX: ZF=1 si es un BORRADOR (emitida que no se ha emitido)
+es_borr:
+        cmp byte [ebx+F_TIPO], 0
+        jne .x
+        cmp byte [ebx+F_EST], 0
+.x:
+        ret
+; ZF=1 si es FIJA: emitida, con su número; ya no se cambia ni se borra
+es_fija:
+        cmp byte [ebx+F_TIPO], 0
+        jne .x
+        cmp byte [ebx+F_EST], 1
+.x:
+        ret
+; ESI=aviso: si la factura EBX es fija, lo dice y CF=1
+fija_aviso:
+        call es_fija
+        clc
+        jne .x
+        call aviso
+        stc
+.x:
         ret
 
 doble:
@@ -1343,12 +1502,8 @@ nueva:
         mov [tmp_fac+F_TIPO], al
         mov [tmp_fac+F_INCL], al    ; (en las recibidas, el IVA va incluido)
         mov dword [tmp_fac+F_IVA], 2100
-        mov eax, [hoy]
-        mov [tmp_fac+F_FECHA], eax
-        cmp dword [ver_tipo], 0
-        jne .d
-        call num_auto
-.d:
+        mov eax, [hoy]              ; (una emitida nace borrador: sin número,
+        mov [tmp_fac+F_FECHA], eax  ; F_EST=0; se le pone al emitirla)
 nueva_pon:
         call edita_datos
         jc .x
@@ -1375,8 +1530,9 @@ nueva_pon:
         ret
 
 ; ---- Duplicar: una factura nueva igual que la elegida (a quién, líneas, IVA),
-;      con la fecha de hoy, sin cobrar y, si es emitida, con su número nuevo.
-;      Se enseñan sus datos por si hay que retocarlos ----
+;      con la fecha de hoy, sin cobrar y, si es emitida, BORRADOR (sin
+;      número: se le pone al emitirla). Se enseñan sus datos por si hay que
+;      retocarlos ----
 duplicar:
         cmp dword [n_fac], MAX_FAC
         jae nueva                   ; (no cabe: lo dice)
@@ -1391,29 +1547,156 @@ duplicar:
         mov [tmp_fac+F_FECHA], eax
         cmp byte [tmp_fac+F_TIPO], 0
         jne nueva_pon
-        call num_auto
+        mov byte [tmp_fac+F_EST], 0
+        mov byte [tmp_fac+F_NUM], 0
+        mov dword [tmp_fac+F_FOP], 0
         jmp nueva_pon
 .x:
         ret
 
-; el número siguiente de las emitidas del año: «2026-007»
-num_auto:
+; ---- Rectificativa: de una emitida, un borrador de la serie R que dice a
+;      cuál rectifica, con las mismas líneas en negativo (se cambian antes
+;      de emitirla, si no se anula entera) ----
+rectif:
+        cmp dword [n_fac], MAX_FAC
+        jae nueva                   ; (no cabe: lo dice)
+        call fac_elegida
+        jc .x
+        mov esi, t_e_rect_no
+        call es_fija
+        jne aviso
+        mov esi, ebx
+        mov edi, tmp_fac
+        mov ecx, F_TAM / 4
+        rep movsd
+        movzx ecx, byte [tmp_fac+F_NLIN]
+        mov edi, tmp_fac + F_LIN
+        jecxz .l0
+.l:
+        neg dword [edi+L_CANT]
+        add edi, L_TAM
+        loop .l
+.l0:
+        mov esi, tmp_fac + F_NUM
+        mov edi, tmp_fac + F_RECT
+        call copia
+        mov byte [tmp_fac+F_NUM], 0
+        mov byte [tmp_fac+F_MOT], 0
+        mov byte [tmp_fac+F_PAGADA], 0
+        mov byte [tmp_fac+F_EST], 0
+        mov byte [tmp_fac+F_CLASE], 1
+        mov dword [tmp_fac+F_FOP], 0
+        mov eax, [hoy]
+        mov [tmp_fac+F_FECHA], eax
+        jmp nueva_pon
+.x:
+        ret
+
+; ---- Emitir: el borrador pasa a factura, con el número siguiente de su
+;      serie y la fecha de hoy, y se guarda; desde ahí no se cambia ----
+emitir:
+        call fac_elegida
+        jc .x
+        mov esi, t_e_emi_rec
+        cmp byte [ebx+F_TIPO], 0
+        jne .av
+        mov esi, t_e_ya_emi
+        cmp byte [ebx+F_EST], 0
+        jne .av
+        mov esi, t_e_emi_vac
+        cmp byte [ebx+F_NLIN], 0
+        je .av
+        call hoy_leer               ; (por si se ha pasado la medianoche)
+        mov esi, t_e_fop
+        mov eax, [ebx+F_FOP]
+        cmp eax, [hoy]
+        ja .av
+        call num_serie              ; -> num_nuevo y ult_fecha
+        mov eax, [hoy]              ; el reloj atrasado: hoy antes que la última
+        cmp eax, [ult_fecha]        ; emitida (no se emite: quedaría fuera de
+        jb .reloj                   ; orden)
+        mov edi, res_buf            ; la pregunta, con el número y la fecha
+        mov esi, t_q_emi1
+        call hvl_cad
+        mov esi, num_nuevo
+        call hvl_cad
+        mov esi, t_q_emi2
+        call hvl_cad
+        call fmt_fecha
+        mov esi, t_q_emi3
+        call hvl_cad
+        mov byte [edi], 0
+        mov esi, res_buf
+        call pregunta
+        jne .x
+        call fac_actual
+        mov esi, num_nuevo
+        lea edi, [ebx+F_NUM]
+        call copia
+        mov eax, [hoy]
+        mov [ebx+F_FECHA], eax
+        cmp [ebx+F_FOP], eax        ; (la de la operación, si es la misma, no
+        jne .f                      ; hace falta)
+        mov dword [ebx+F_FOP], 0
+.f:
+        mov byte [ebx+F_EST], 1
+        call guardar
+        call ordena
+        call sel_en_act
+        jmp inval
+.reloj:
+        mov edi, res_buf
+        mov esi, t_e_reloj1
+        call hvl_cad
+        call fmt_fecha
+        mov esi, t_e_reloj2
+        call hvl_cad
+        mov eax, [ult_fecha]
+        call fmt_fecha
+        mov esi, t_e_reloj3
+        call hvl_cad
+        mov byte [edi], 0
+        mov esi, res_buf
+.av:
+        jmp aviso
+.x:
+        ret
+
+; el número que toca a la factura EBX al emitirla, en num_nuevo: el siguiente
+; de su serie, la del año de hoy («2026-007»; las rectificativas, «R2026-002»):
+; el más alto de las EMITIDAS de esa serie, más uno. Como una emitida no se
+; borra ni se le cambia el número, no quedan huecos ni se repite ninguno. Y
+; [ult_fecha]: la fecha de la última emitida (de cualquier serie)
+num_serie:
         pushad
         mov eax, [hoy]
         xor edx, edx
         mov ecx, 10000
         div ecx
-        mov ebp, eax                ; el año
+        mov ebp, eax                ; la serie: el año
+        mov dl, [ebx+F_CLASE]       ; DL=1: la R
         xor edi, edi                ; el más alto
+        mov dword [ult_fecha], 0
         xor ecx, ecx
 .f:
         cmp ecx, [n_fac]
         jae .fin
         mov eax, ecx
         call ptr_fac
-        cmp byte [ebx+F_TIPO], 0
+        call es_fija
         jne .s
+        mov eax, [ebx+F_FECHA]
+        cmp eax, [ult_fecha]
+        jbe .u
+        mov [ult_fecha], eax
+.u:
         lea esi, [ebx+F_NUM]
+        xor eax, eax
+        cmp byte [esi], 'R'
+        sete al
+        cmp al, dl
+        jne .s
+        add esi, eax
         call hvl_lee_num
         cmp eax, ebp
         jne .s
@@ -1423,14 +1706,18 @@ num_auto:
         call hvl_lee_num
         cmp eax, edi
         jbe .s
-        mov edx, eax
-        mov edi, edx
+        mov edi, eax
 .s:
         inc ecx
         jmp .f
 .fin:
         lea ebx, [edi+1]
-        mov edi, tmp_fac + F_NUM
+        mov edi, num_nuevo
+        test dl, dl
+        jz .r
+        mov al, 'R'
+        stosb
+.r:
         mov eax, ebp
         call hvl_num
         mov al, '-'
@@ -1452,6 +1739,9 @@ num_auto:
 ; ---- Datos de la factura abierta (o de la elegida) ----
 datos:
         call fac_elegida
+        jc .x
+        mov esi, t_e_fija           ; (una emitida ya no se cambia)
+        call fija_aviso
         jc .x
         mov esi, ebx
         mov edi, tmp_fac
@@ -1484,6 +1774,59 @@ edita_datos:
 .t:
         mov [df_lab_cli+P_TEXTO], eax
         mov [df_pagada+P_TEXTO], ebx
+        ; [versión 2] en una emitida (un borrador) el número no se escribe: en
+        ; su sitio, un texto; y la fecha es la de la operación (la de la
+        ; factura será la de hoy al emitirla). Las recibidas, como siempre
+        mov eax, [hv_api + HV_c_edit * 4]
+        mov ebx, E_HIJA | E_TABULA
+        xor ecx, ecx
+        mov edx, t_l_fecha
+        mov esi, t_l_ddmm
+        mov edi, cam_fac
+        mov ebp, 140
+        mov dword [df_elegir+P_ESTILO], E_HIJA
+        cmp byte [tmp_fac+F_TIPO], 0
+        jne .t2
+        mov eax, [hv_api + HV_c_estatico * 4]
+        mov ebx, E_HIJA
+        mov ecx, t_num_borr
+        mov edx, t_l_fop
+        mov esi, t_l_fop2
+        mov edi, cam_fac_e
+        mov ebp, 290
+        mov dword [df_elegir+P_ESTILO], E_HIJA | E_TABULA
+.t2:
+        mov [df_num+P_CLASE], eax
+        mov [df_num+P_ESTILO], ebx
+        mov [df_num+P_TEXTO], ecx
+        mov [df_num+P_AN], ebp
+        mov [df_lab_fecha+P_TEXTO], edx
+        mov [df_ddmm+P_TEXTO], esi
+        mov [cam_dlg], edi
+        ; y en una rectificativa, abajo, a cuál rectifica y el motivo (en el
+        ; sitio del importe, que no hace falta: ya lleva sus líneas)
+        mov eax, t_l_otra
+        mov ebx, t_l_con
+        mov ecx, E_HIJA | E_TABULA
+        mov edx, E_HIJA
+        cmp byte [tmp_fac+F_CLASE], 0
+        je .t3
+        mov edi, rect_buf
+        mov esi, t_rectifica
+        call hvl_cad
+        mov esi, tmp_fac + F_RECT
+        call hvl_cad
+        mov byte [edi], 0
+        mov eax, rect_buf
+        mov ebx, t_l_motivo
+        mov ecx, E_HIJA | E_OCULTA
+        mov edx, E_HIJA | E_OCULTA
+.t3:
+        mov [df_otra+P_TEXTO], eax
+        mov [df_lab_con+P_TEXTO], ebx
+        mov [df_imp+P_ESTILO], ecx
+        mov [df_lab_imp+P_ESTILO], edx
+        mov [df_lab_imp2+P_ESTILO], edx
         mov esi, tmp_fac + F_NUM
         mov edi, c_num
         call copia
@@ -1497,8 +1840,15 @@ edita_datos:
         mov edi, c_dir
         call copia
         mov eax, [tmp_fac+F_FECHA]
+        cmp byte [tmp_fac+F_TIPO], 0
+        jne .fe
+        mov eax, [tmp_fac+F_FOP]    ; (emitida: la de la operación; 0, vacía)
+.fe:
         mov edi, c_fecha
+        test eax, eax
+        jz .fe0
         call fmt_fecha
+.fe0:
         mov byte [edi], 0
         mov eax, [tmp_fac+F_IVA]
         mov ecx, 2
@@ -1517,9 +1867,15 @@ edita_datos:
         mov al, [tmp_fac+F_INCL]
         mov [c_incl], al
         mov byte [c_con], 0         ; la línea que se añade de paso: en blanco
-        mov byte [c_pre], 0
+        mov byte [c_pre], 0         ; (en una rectificativa, el motivo)
+        cmp byte [tmp_fac+F_CLASE], 0
+        je .otra
+        mov esi, tmp_fac + F_MOT
+        mov edi, c_con
+        call copia
 .otra:
-        mov dword [campos], cam_fac
+        mov eax, [cam_dlg]
+        mov [campos], eax
         mov esi, dlg_fac
         call dialogo
         cmp eax, ID_ACEPTAR
@@ -1529,10 +1885,26 @@ edita_datos:
         mov esi, t_e_nombre
         je .mal
         mov esi, c_fecha
+        cmp byte [tmp_fac+F_TIPO], 0
+        jne .fr
+        xor eax, eax                ; emitida: la fecha de la operación, que
+        call vacio                  ; puede ir vacía, pero no ser posterior a hoy
+        je .fop
+        call lee_fecha
+        mov esi, t_e_fecha
+        jc .mal
+        mov esi, t_e_fop
+        cmp eax, [hoy]
+        ja .mal
+.fop:
+        mov [tmp_fac+F_FOP], eax
+        jmp .fok
+.fr:
         call lee_fecha
         mov esi, t_e_fecha
         jc .mal
         mov [tmp_fac+F_FECHA], eax
+.fok:
         mov esi, c_iva
         mov ecx, 2
         call lee_dec
@@ -1553,6 +1925,13 @@ edita_datos:
         ja .mal
 .r1:
         mov [tmp_fac+F_RET], eax
+        cmp byte [tmp_fac+F_CLASE], 0   ; (rectificativa: lo de abajo es el motivo)
+        je .imp
+        mov esi, c_con
+        mov edi, tmp_fac + F_MOT
+        call copia
+        jmp .sin_linea
+.imp:
         ; ¿se ha puesto un importe? Es una línea más: una unidad a ese precio
         mov esi, c_pre
         call vacio
@@ -1600,9 +1979,12 @@ edita_datos:
 .sin_linea:
         mov al, [c_incl]
         mov [tmp_fac+F_INCL], al
+        cmp byte [tmp_fac+F_TIPO], 0    ; (el número se escribe solo en las
+        je .nn                          ; recibidas: es el del proveedor)
         mov esi, c_num
         mov edi, tmp_fac + F_NUM
         call copia
+.nn:
         mov esi, c_cli
         mov edi, tmp_fac + F_CLI
         call copia
@@ -1656,6 +2038,9 @@ vacio:
 borrar:
         call fac_elegida
         jc .x
+        mov esi, t_e_fija_b         ; (una emitida no se borra: su número no
+        call fija_aviso             ; vuelve a quedar libre)
+        jc .x
         mov esi, t_q_borrar
         call pregunta
         jne .x
@@ -1688,6 +2073,9 @@ pagada:
 ; ---- las líneas ----
 lin_mas:
         call fac_elegida
+        jc .x
+        mov esi, t_e_fija
+        call fija_aviso
         jc .x
         cmp byte [modo], 0
         jne .v
@@ -1742,6 +2130,9 @@ lin_elegida:
 lin_camb:
         call lin_elegida
         jc .x
+        mov esi, t_e_fija
+        call fija_aviso
+        jc .x
         call lin_ptr
         mov esi, edi
         mov edi, tmp_lin
@@ -1761,6 +2152,9 @@ lin_camb:
         ret
 lin_quita:
         call lin_elegida
+        jc .x
+        mov esi, t_e_fija
+        call fija_aviso
         jc .x
         mov esi, t_q_quitar
         call pregunta
@@ -2261,7 +2655,7 @@ suma64:
 sumas:
         pushad
         mov edi, s_tab_tot
-        mov ecx, 8
+        mov ecx, 9                  ; (y s_n)
         xor eax, eax
         rep stosd
         mov eax, [hoy]
@@ -2275,10 +2669,13 @@ sumas:
         jae .x
         mov eax, ecx
         call ptr_fac
+        call es_borr                ; (los borradores todavía no cuentan)
+        je .s
         call totales
         movzx eax, byte [ebx+F_TIPO]
         cmp eax, [ver_tipo]
         jne .a
+        inc dword [s_n]
         mov eax, [t_total]
         mov edi, s_tab_tot
         call suma64
@@ -2751,7 +3148,7 @@ guardar:
         jmp .x
 .g:
         mov dword [cab], 'HFAC'
-        mov dword [cab+4], 1
+        mov dword [cab+4], VER_DAT
         mov eax, [n_fac]
         mov [cab+CAB_N], eax
         imul ecx, eax, F_TAM
@@ -2786,11 +3183,24 @@ cargar:
         mov ecx, [cab+CAB_N]
         cmp ecx, MAX_FAC
         ja .nada
-        imul edx, ecx, F_TAM
+        ; [versión 2] la versión: la 1 (o 0) tiene las facturas más cortas y
+        ; sin borradores; una más nueva que la 2 no se toca
+        mov ebx, F_TAM_V1
+        cmp dword [cab+4], VER_DAT
+        jb .v
+        ja .nueva
+        mov ebx, F_TAM
+.v:
+        mov edx, ecx
+        imul edx, ebx
         add edx, CAB_TAM
         cmp edx, eax
         ja .nada
         mov [n_fac], ecx
+        cmp ebx, F_TAM
+        je .v2
+        call de_v1
+.v2:
         ; que nada de lo leído se salga de sus límites
         mov byte [cab+E_NIF-1], 0
         mov byte [cab+E_DIR-1], 0
@@ -2803,6 +3213,12 @@ cargar:
 .f:
         and byte [ebx+F_TIPO], 1
         and byte [ebx+F_INCL], 1
+        and byte [ebx+F_EST], 1
+        mov al, [ebx+F_TIPO]        ; (rectificativa, solo una emitida)
+        xor al, 1
+        and [ebx+F_CLASE], al
+        mov byte [ebx+F_MOT-1], 0
+        mov byte [ebx+F_TAM-1], 0
         cmp byte [ebx+F_NLIN], MAX_LIN
         jbe .f1
         mov byte [ebx+F_NLIN], MAX_LIN
@@ -2828,10 +3244,17 @@ cargar:
         jnz .l
         add ebx, F_TAM
         loop .f
+        call repetidos              ; [versión 2] dos emitidas con el mismo
+        jnc .x                      ; número: algo está mal; se enseñan, pero
+        mov byte [dat_malo], 3      ; no se guarda encima
         jmp .x
+.nueva:
+        mov byte [dat_malo], 2      ; de una versión más nueva: ni se lee ni
+        jmp .cero                   ; se guarda encima
 .nada:
         test eax, eax               ; [0.9.31] había algo, pero no vale: que
         setnz [dat_malo]            ; no se guarde encima (se dice al abrir)
+.cero:
         mov edi, cab
         mov ecx, CAB_TAM / 4
         xor eax, eax
@@ -2839,6 +3262,90 @@ cargar:
         mov dword [n_fac], 0
 .x:
         popad
+        ret
+
+; [versión 2] las ECX facturas leídas de un archivo de la versión 1 (de
+; F_TAM_V1 octetos), a su sitio de ahora: se corren de la última a la primera
+; (cada una va más atrás que donde estaba) y lo nuevo, a cero. Entonces no
+; había borradores: todas las emitidas cuentan como emitidas
+de_v1:
+        pushad
+        jecxz .x
+        std
+        mov edx, ecx
+.c:
+        dec edx
+        imul esi, edx, F_TAM_V1
+        add esi, facs + F_TAM_V1 - 4
+        imul edi, edx, F_TAM
+        add edi, facs + F_TAM_V1 - 4
+        push ecx
+        mov ecx, F_TAM_V1 / 4
+        rep movsd
+        pop ecx
+        test edx, edx
+        jnz .c
+        cld
+        mov ebx, facs
+.z:
+        lea edi, [ebx+F_TAM_V1]
+        push ecx
+        mov ecx, (F_TAM - F_TAM_V1) / 4
+        xor eax, eax
+        rep stosd
+        pop ecx
+        mov byte [ebx+F_EST], 1
+        add ebx, F_TAM
+        loop .z
+.x:
+        cld
+        popad
+        ret
+
+; -> CF=1 si dos facturas emitidas tienen el mismo número (las que no tienen
+; ninguno, de la versión 1, no cuentan)
+repetidos:
+        pushad
+        xor ecx, ecx
+.i:
+        cmp ecx, [n_fac]
+        jae .no
+        mov eax, ecx
+        call ptr_fac
+        call es_fija
+        jne .si
+        cmp byte [ebx+F_NUM], 0
+        je .si
+        mov edx, ebx
+        lea ebp, [ecx+1]
+.j:
+        cmp ebp, [n_fac]
+        jae .si
+        mov eax, ebp
+        call ptr_fac
+        call es_fija
+        jne .sj
+        lea esi, [edx+F_NUM]
+        lea edi, [ebx+F_NUM]
+.k:
+        lodsb
+        cmp al, [edi]
+        jne .sj
+        inc edi
+        test al, al
+        jnz .k
+        popad                       ; iguales
+        stc
+        ret
+.sj:
+        inc ebp
+        jmp .j
+.si:
+        inc ecx
+        jmp .i
+.no:
+        popad
+        clc
         ret
 
 ; =============================================================================
@@ -3029,7 +3536,7 @@ pinta_lista:
         COLOR C_CREMA
 .n:
         inc dword [fila_y]          ; el texto, un punto más abajo
-        lea esi, [ebx+F_NUM]
+        call num_txt
         mov eax, 8
         push ebx
         mov ebx, [fila_y]
@@ -3107,7 +3614,7 @@ pinta_lista:
         HV dc_rect
         COLOR C_TINTA
         mov edi, linea
-        mov eax, [n_ord]
+        mov eax, [s_n]              ; (sin los borradores)
         call hvl_num
         mov esi, t_s_fact
         cmp eax, 1
@@ -3198,6 +3705,34 @@ bloques:
         pop eax
         ret
 
+; el número de la factura EBX -> ESI (un borrador: «borrador»)
+num_txt:
+        lea esi, [ebx+F_NUM]
+        call es_borr
+        jne .x
+        mov esi, t_num_b
+.x:
+        ret
+; lo que dice arriba la factura EBX -> ESI: «FACTURA», «FACTURA RECIBIDA»,
+; «FACTURA RECTIFICATIVA» o, sin emitir, «BORRADOR DE ...»
+titulo_fac:
+        mov esi, t_fac_rec
+        cmp byte [ebx+F_TIPO], 0
+        jne .x
+        mov esi, t_factura
+        cmp byte [ebx+F_CLASE], 0
+        je .b
+        mov esi, t_fac_rect
+.b:
+        cmp byte [ebx+F_EST], 0
+        jne .x
+        mov esi, t_fac_borr
+        cmp byte [ebx+F_CLASE], 0
+        je .x
+        mov esi, t_rect_borr
+.x:
+        ret
+
 ; el estado de la factura EBX -> ESI=texto, ZF=1 si está pendiente
 estado_txt:
         mov esi, t_pend_cobro
@@ -3282,12 +3817,10 @@ pinta_factura:
         COLOR C_TINTA
         NEGRITA 1
         TX 24, 44, [pa_nom]
-        mov esi, t_factura
-        cmp byte [ebp+F_TIPO], 0
-        je .t1
-        mov esi, t_fac_rec
-.t1:
+        mov ebx, ebp
+        call titulo_fac
         mov eax, [x_der]
+        mov ebx, 44
         call tx
         NEGRITA 0
         TX 24, 62, [pa_nif]
@@ -3296,7 +3829,8 @@ pinta_factura:
         mov edi, linea
         mov esi, t_p_num
         call hvl_cad
-        lea esi, [ebp+F_NUM]
+        mov ebx, ebp
+        call num_txt
         call hvl_cad
         mov byte [edi], 0
         TX [x_der], 62, linea
@@ -3326,6 +3860,49 @@ pinta_factura:
         TX 24, 132, t_p_nif
         TX 104, 132, [pb_nif]
         TX 104, 148, [pb_dir]
+        ; a la derecha: a qué factura rectifica, el motivo y la fecha de la
+        ; operación (solo si no es la de la factura)
+        mov edx, 116
+        cmp byte [ebp+F_CLASE], 0
+        je .o1
+        TX [x_der], edx, t_rectifica
+        mov eax, [x_der]
+        add eax, 23 * 8
+        lea esi, [ebp+F_RECT]
+        call tx
+        add edx, 16
+        cmp byte [ebp+F_MOT], 0
+        je .o1
+        TX [x_der], edx, t_motivo
+        lea esi, [ebp+F_MOT]        ; (lo que quepa)
+        mov edi, num_buf
+        mov ecx, 25
+.o0:
+        lodsb
+        stosb
+        test al, al
+        loopnz .o0
+        mov byte [edi], 0
+        mov eax, [x_der]
+        add eax, 8 * 8
+        mov esi, num_buf
+        call tx
+        add edx, 16
+.o1:
+        mov eax, [ebp+F_FOP]
+        test eax, eax
+        jz .o2
+        cmp eax, [ebp+F_FECHA]
+        je .o2
+        mov edi, num_buf
+        call fmt_fecha
+        mov byte [edi], 0
+        TX [x_der], edx, t_p_fop
+        mov eax, [x_der]
+        add eax, 23 * 8
+        mov esi, num_buf
+        call tx
+.o2:
         ; la cabecera de las líneas
         COLOR C_ARENA
         mov eax, 16
@@ -3485,6 +4062,8 @@ resumen:
         jae .txt
         mov eax, ecx
         call ptr_fac
+        call es_borr                ; (un borrador todavía no es una factura)
+        je .s
         push ecx
         mov eax, [ebx+F_FECHA]
         xor edx, edx
@@ -3671,17 +4250,14 @@ texto_haz:
         mov dword [txt_p], txt_buf
         call ln_ini
         LN 0, [pa_nom]
-        mov esi, t_factura
-        cmp byte [ebp+F_TIPO], 0
-        je .t1
-        mov esi, t_fac_rec
-.t1:
+        mov ebx, ebp
+        call titulo_fac
         mov eax, 46
         call ln_pon
         call ln_fin
         LN 0, [pa_nif]
         LN 46, t_p_num
-        lea esi, [ebp+F_NUM]
+        call num_txt
         mov eax, 54
         call ln_pon
         call ln_fin
@@ -3704,6 +4280,34 @@ texto_haz:
         call ln_fin
         LN 9, [pb_dir]
         call ln_fin
+        cmp byte [ebp+F_CLASE], 0   ; a qué factura rectifica y por qué
+        je .o1
+        call ln_fin
+        LN 0, t_rectifica
+        lea esi, [ebp+F_RECT]
+        mov eax, 23
+        call ln_pon
+        call ln_fin
+        cmp byte [ebp+F_MOT], 0
+        je .o1
+        LN 0, t_motivo
+        lea esi, [ebp+F_MOT]
+        mov eax, 8
+        call ln_pon
+        call ln_fin
+.o1:
+        mov eax, [ebp+F_FOP]        ; la fecha de la operación, si no es la
+        test eax, eax               ; de la factura
+        jz .o2
+        cmp eax, [ebp+F_FECHA]
+        je .o2
+        mov edi, num_buf
+        call fmt_fecha
+        mov byte [edi], 0
+        LN 0, t_p_fop
+        LN 23, num_buf
+        call ln_fin
+.o2:
         call ln_fin
         LN 0, t_p_con
         mov eax, 46
@@ -3882,8 +4486,22 @@ a_texto:
 ;      abrirla con Cuentas: una fila por factura, con «;» entre celdas y los
 ;      importes con coma y sin puntos de millares, para que sean números ----
 a_csv:
-        cmp dword [n_ord], 0
-        jne .hay
+        xor ecx, ecx                ; cuántas hay (los borradores no van)
+        xor edx, edx
+.c:
+        cmp edx, [n_ord]
+        jae .c2
+        mov eax, [fac_ord+edx*4]
+        call ptr_fac
+        call es_borr
+        je .c1
+        inc ecx
+.c1:
+        inc edx
+        jmp .c
+.c2:
+        test ecx, ecx
+        jnz .hay
         mov esi, t_e_csv_nada
         jmp aviso
 .hay:
@@ -3910,6 +4528,8 @@ a_csv:
 .f:
         mov eax, [fac_ord+ebp*4]
         call ptr_fac
+        call es_borr
+        je .sig
         call totales
         lea esi, [ebx+F_NUM]
         call csv_txt
@@ -3937,6 +4557,7 @@ a_csv:
         call hvl_cad
         mov ax, 0x0A0D
         stosw
+.sig:
         inc ebp
         cmp ebp, [n_ord]
         jb .f
@@ -4183,11 +4804,16 @@ t_iva       resd 1
 t_ret       resd 1
 t_total     resd 1
 campos      resd 1
+cam_dlg     resd 1                  ; los campos del diálogo de la factura
+ult_fecha   resd 1                  ; la fecha de la última emitida (num_serie)
+num_nuevo   resb 16                 ; el número que se le pondrá al emitirla
+rect_buf    resb 48                 ; «Rectifica a la factura ...» (el diálogo)
 txt_p       resd 1
 s_tab_tot   resd 2                  ; (las cuatro sumas, seguidas)
 s_tab_pend  resd 2
 s_ing       resd 2
 s_gas       resd 2
+s_n         resd 1                  ; las facturas de la pestaña, sin borradores
 q_sumas     resd 5 * 4 * 2          ; 4 trimestres y el año x 4 columnas de 64 bits
 rl          resb RL_TAM
 fac_ord     resd MAX_FAC
