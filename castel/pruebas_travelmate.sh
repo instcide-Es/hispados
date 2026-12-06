@@ -47,6 +47,14 @@
 #  11. (AUDITORÍA) OHCI en caliente, lo que faltaba: el teclado con el que se
 #      teclea se quita y se vuelve a poner (y sigue tecleando: ñ, \ y @); un
 #      concentrador que se enchufa, con una memoria detrás, y se quita entero.
+#  30. (TRAVELMATE-2) las tarjetas PC Card ATA de 16 bits (pccard.cas: la CF
+#      con su adaptador): con «cardbusprueba=ata», una CF de mentira (su CIS
+#      en una página de la RAM, su disco uno de QEMU en FCF0h): la corriente
+#      (3,3 V; 5 V solo la que es solo de 5 V; nunca 12 V), el CIS, el COR,
+#      los registros ExCA, y el disco: se lee, se escribe con «escritura» y
+#      queda sano; y lo que no: una de red, una de 5 V en un zócalo que no
+#      los da, la corriente que no queda bien, el disco que no contesta y
+#      «sinpccard16» acaban sin corriente y sin disco.
 parte_travelmate() {
 echo "== Hispa-Pentium: el Acer TravelMate 632XV (OHCI, ALi M5451, CardBus O2Micro) =="
 local X=$P/travelmate N=$AQUI/nucleo32 S K BIN
@@ -172,8 +180,8 @@ if [ -f $X/DISPOSIT.BIN ]; then
       nice $N/probar.sh $BIN ":pausa 4" "disposit /informe" ":pausa 6" > $X/cb$v.sal 2>&1
     tr -d '\r' < $X/cb$v.sal > $X/cb$v.txt; S=$X/cb$v.txt
     case $v in
-      16) mira "CardBus, una tarjeta de 16 bits (la CF con su adaptador): se dice, y ni se enciende ni se mira su bus" \
-            "^cardbus: zócalo 0: .*estado del zócalo 30000418h, control (la corriente) 00h: tarjeta de 16 bits (PC Card): aún no se lleva" "^       Detalle: tarjeta de 16 bits: aún no se lleva$" ;;
+      16) mira "CardBus, una tarjeta de 16 bits cuyo CIS no se lee (TRAVELMATE-2: ahora se enciende para leerlo): acaba sin corriente, y no se mira su bus" \
+            "^cardbus: zócalo 0: .*estado del zócalo 30000418h, control (la corriente) 00h: tarjeta de 16 bits: su CIS no se lee (o no dice dónde se configura); apagada$" "^       Detalle: tarjeta de 16 bits: su CIS no se lee; apagada$" ;;
       5v) mira "CardBus, una «CardBus» que dice ser de 5 V (no las hay: el zócalo ha mirado mal): no se le dan 5 V" \
             "^cardbus: zócalo 0: .*estado del zócalo 30000428h, control (la corriente) 00h: tarjeta CardBus que no dice ser de 3,3 V: no se enciende" "^       Detalle: tarjeta CardBus que no es de 3,3 V: no se enciende$" ;;
       mala) mira "CardBus, la corriente no queda bien («Vcc mal», sin ciclo): se quita, el reinicio se queda puesto y no se mira su bus" \
@@ -220,6 +228,64 @@ if gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=unde
 else ko "prueba_ali.c no compila: $(head -n 3 $K/cc.txt)"; fi
 if bash $N/sonido/hacer.sh $K/son > $K/hacer.txt 2>&1 && [ -s $K/son/SONIDO.BIN ]; then ok "SONIDO.BIN se hace con ali5451.c dentro"
 else ko "sonido/hacer.sh falla: $(tail -n 2 $K/hacer.txt)"; fi
+# ---- 30. (TRAVELMATE-2) las tarjetas PC Card ATA de 16 bits (la CF con su adaptador): un disco más ----
+# «cardbusprueba=ata»: en el zócalo 0 del O2Micro de mentira, una tarjeta de 16 bits que admite 3,3 y 5 V, con el
+# CIS de una CompactFlash en su memoria de atributos (una página de la RAM); su disco, uno de QEMU en los puertos
+# que cardbus.cas le da (FCF0h: -device isa-ide). Se mira la corriente, lo leído del CIS, el COR, los registros
+# ExCA como quedan, y el disco (leer, escribir con «escritura», y la imagen sana)
+if [ -f $X/DISPOSIT.BIN ]; then
+  local CF="-drive id=cf,file=$X/cf.img,format=raw,if=none -device isa-ide,id=pcc,iobase=0xfcf0,iobase2=0xfcfe,irq=9 -device ide-hd,drive=cf,bus=pcc.0"
+  cp $P/d16.img $X/cf.img
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes unidad=M cardbusprueba=ata escritura" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0 $CF" \
+    nice $N/probar.sh $BIN ":pausa 4" "dir c:\\textos" "copy c:\\textos\\largo.txt c:\\copia.txt" ":pausa 2" "disposit /informe" ":pausa 6" salir apagar > $X/pcata.sal 2>&1
+  tr -d '\r' < $X/pcata.sal > $X/pcata.txt; S=$X/pcata.txt
+  mira "PC Card ATA (una CF): a 3,3 V (admite las dos: control 33h, nunca 12 V), su CIS leído (SanDisk; disco; configuración 1, la de «E/S en cualquier sitio»; el COR en 200h, escrito: 41h), en modo E/S sin IRQ (ExCA 03h = 60h) y con la ventana de E/S en FCF0h-FCFFh" \
+    "^cardbus: zócalo 0: .*estado del zócalo 30000C18h, control (la corriente) 33h: tarjeta ATA de 16 bits a 3,3 V (SanDisk SDP 5/3 0\.6): un disco, en los puertos FCF0h (configuración 1; su COR, en 200h, dice 41h); disco [0-9]*: QEMU HARDDISK, 16 MB; ExCA: estado 6Ch, corriente 80h, control 60h, ventanas 40h, E/S FCF0h-FCFFh (07h: 02h)$"
+  mira "PC Card ATA: es un disco más, con su letra (C:, no hay otro), y se lee" "^disco [0-9]*: QEMU HARDDISK, 16 MB, FAT16 (PC Card)\.$" "^ Directorio de C:.TEXTOS$" "^ *1 archivo(s) copiado(s)\.$"
+  mira "PC Card ATA: en el informe de dispositivos, la tarjeta en su zócalo y su disco, con pccard.cas" \
+    "^       Detalle: tarjeta ATA de 16 bits: QEMU HARDDISK, 16 MB$" "^       Controlador: pccard.cas (en el núcleo)$" "MB; unidades C:; se puede escribir$"
+  saca $X/cf.img TEXTOS/LARGO.TXT $X/pclargo.txt; saca $X/cf.img COPIA.TXT $X/pccopia.txt
+  if sano $X/cf.img && [ -s $X/pccopia.txt ] && cmp -s $X/pclargo.txt $X/pccopia.txt; then ok "PC Card ATA: se escribe en ella (con «escritura»): lo copiado es igual y la tarjeta queda sana (fsck.fat)"
+  else ko "PC Card ATA: lo escrito en la tarjeta no queda bien"; fi
+  # sin «escritura», de solo lectura; y una tarjeta ATA solo de 5 V, a 5 V (Vpp igual: 22h)
+  cp $P/d16.img $X/cf5.img
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes unidad=M cardbusprueba=ata5" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0 ${CF//cf.img/cf5.img}" \
+    nice $N/probar.sh $BIN ":pausa 4" "copy c:\\textos\\largo.txt c:\\copia.txt" ":pausa 2" "disposit /informe" ":pausa 6" salir apagar > $X/pcata5.sal 2>&1
+  tr -d '\r' < $X/pcata5.sal > $X/pcata5.txt; S=$X/pcata5.txt
+  mira "PC Card ATA solo de 5 V (dice 5 V y no 3,3, en un zócalo que da 5 V): a 5 V, con Vpp igual que Vcc (control 22h)" \
+    "estado del zócalo 30000418h, control (la corriente) 22h: tarjeta ATA de 16 bits a 5,0 V (SanDisk SDP 5/3 0\.6): un disco, en los puertos FCF0h"
+  if cmp -s $P/d16.img $X/cf5.img && grep -a -q "MB; unidades C:; de solo lectura$" $S; then ok "PC Card ATA: sin «escritura» es de solo lectura, como los discos de dentro (ni un sector escrito)"
+  else ko "PC Card ATA: sin «escritura» se ha escrito en la tarjeta (o no dice «de solo lectura»)"; fi
+  # lo que no se enciende, o se apaga otra vez: siempre acaba sin corriente (control 00h) y sin disco
+  local c16 que16
+  for c16 in red ata5s3 atamala sindisco sinpccard16; do
+    case $c16 in
+      red) que16="cardbusprueba=red" ;;
+      sindisco) que16="cardbusprueba=ata" ;;
+      sinpccard16) que16="cardbusprueba=ata sinpccard16" ;;
+      *) que16="cardbusprueba=$c16" ;;
+    esac
+    # («sindisco»: la CF de mentira sin disco detrás: en sus puertos no contesta nadie)
+    MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes unidad=M $que16" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
+      nice $N/probar.sh $BIN ":pausa 4" "disposit /informe" ":pausa 6" salir apagar > $X/pc$c16.sal 2>&1
+    tr -d '\r' < $X/pc$c16.sal > $X/pc$c16.txt; S=$X/pc$c16.txt
+    case $c16 in
+      red) mira "PC Card de 16 bits que no es un disco (una de red: FUNCID 6): se dice qué es y se apaga otra vez" \
+             "control (la corriente) 00h: tarjeta de 16 bits que no es un disco (FUNCID 6: red; ACCTON EN2216): aún no se lleva en Hispa-Pentium; apagada$" "^       Detalle: tarjeta de 16 bits (red): aún no se lleva; apagada$" ;;
+      ata5s3) mira "PC Card de 16 bits solo de 5 V en un zócalo que no da 5 V: no se enciende (ni a 3,3 V)" \
+             "estado del zócalo 20000418h, control (la corriente) 00h: tarjeta de 16 bits de una tensión que no se le da" "^       Detalle: tarjeta de 16 bits de una tensión que no se le da: no se enciende$" ;;
+      atamala) mira "PC Card de 16 bits cuya corriente no queda bien («Vcc mal», sin ciclo): fuera la corriente, y ni se lee su CIS" \
+             "^cardbus: zócalo 0: la corriente no queda bien (estado del zócalo 30000E10h): la tarjeta de 16 bits, apagada$" "control (la corriente) 00h: tarjeta de 16 bits: la corriente no queda bien; apagada$" ;;
+      sindisco) mira "PC Card ATA cuyo disco no contesta (en sus puertos no hay nadie): se apaga otra vez" \
+             "^cardbus: zócalo 0: el disco de la tarjeta no contesta (su estado FFh" "control (la corriente) 00h: tarjeta ATA de 16 bits: su disco no contesta; apagada$" ;;
+      sinpccard16) mira "con «sinpccard16», las de 16 bits ni se encienden (como antes)" \
+             "estado del zócalo 30000C18h, control (la corriente) 00h: tarjeta de 16 bits (PC Card): no se enciende («sinpccard16»)$" "^       Detalle: tarjeta de 16 bits: no se enciende («sinpccard16»)$" ;;
+    esac
+    if grep -a -q "(PC Card)\.$\|pccard\.cas" $S; then ko "PC Card «$c16»: sale un disco de tarjeta"; else ok "PC Card «$c16»: no hay disco de tarjeta"; fi
+  done
+  if ! grep -a -q "excepción\|\*\*\*" $X/pc*.sal; then ok "PC Card de 16 bits: ni una excepción del núcleo en todas las arrancadas"
+  else ko "PC Card: hay excepciones: $(grep -a -l 'excepción\|\*\*\*' $X/pc*.sal | head -3)"; fi
+fi
 }
 
 # sola: bash castel/pruebas_travelmate.sh
