@@ -1195,7 +1195,7 @@ Hola desde el anillo 3: soy HOLA, un programa en C (ELF64 estático, sin bibliot
   argc = 4: HOLA uno dos tres
   el vector auxiliar: AT_PAGESZ 4096, AT_ENTRY 0x0000000000401000, AT_PHDR con 6 segmentos, AT_RANDOM sí
   ...
-HOLA: todo bien (28 pruebas)
+HOLA: todo bien (33 pruebas)
 Programa «HOLA uno dos tres»: acaba con el código 0, como debe (en 37 ms)
 Hola desde el anillo 3: soy HOLACAS, un programa de Castel (modelo linux64)
 ...
