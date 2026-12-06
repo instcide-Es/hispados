@@ -12578,3 +12578,50 @@ Sobre `C_efi_tab`, `qemu-latido.sh` y la decisión de publicarla:
 - **La imagen del PC (GRUB 2.14) con el núcleo de la 0.16.1**, en el
   servidor: «todo en orden» con páginas de 2 MB y de 1 GB; con el de la
   0.16, «X64 Exception 0E» (la tabla de arriba).
+
+## 70. Hispa-64 0.16.2 (06/12/2026): la oficina ante archivos hostiles, Facturas con la numeración legal y el pegamento de ACPICA
+
+La 0.16.2 (de pruebas; rama `hispa64-0.16.2`, sobre la 0.16.1 publicada,
+6a86dff8) junta dos ramas de la auditoría de Claude 1:
+
+| De dónde | Lo que trae |
+|---|---|
+| `seg-hispa64-pruebas` (939ec342) | el montón del núcleo de ACPI (`base.c`): sin sitio, la ronda vuelve al principio (antes podía dar dos veces la misma memoria); el cerrojo `m_pol` de `acpica64.cas` (`al_día`, la política y `avisos_11a`, del hilo «acpi» y de `lee_ya` a la vez: el brillo dos pasos, el apagado pedido dos veces); el aviso con más de 128 zonas de memoria física; sin HPET ni reloj de ACPI (`acpi=off`), el TSC medido con el canal 2 del 8254 desde el principio; la prueba del I2C-HID del ASUS sin contar un número fijo de tablas |
+| `seg-oficina64` (b63b023c) | Datos sin desbordes con CSV (Latin-1) y SQLite de fuera, el CSV con comillas sin cerrar (no se importa y se dice la fila), los CSV exportados sin fórmulas (= + - @ con apóstrofo); `o64_escribe` ya no borra el original antes de renombrar (temporal por proceso; si falla, se queda la copia); Presenta saneada al leer .HPRE, .ODP y .PPTX y «Guardar» de un .ODP o .PPTX a un .HPRE al lado; **Facturas con la numeración legal** (RD 1619/2012, art. 6): borrador y emitida, el número al emitir (sin huecos), lo emitido no se cambia (rectificativa en serie R), la fecha de expedición la de hoy, la de la operación aparte, el formato «HISPA-FACTURAS 2» y el CSV del libro con «Fecha de la operación» |
+
+El commit de «v1 con números repetidos» que podía llegar después de
+b63b023c no estaba al fusionar (se miró justo antes): no entra.
+
+La versión, 0.16.2 en los mismos sitios que la 0.16.1 (`hispa64.cas`, el
+`uname` de `sistema.cas`, `imagen.sh`, `avisos_prueba.c`, `pruebas.sh`,
+`firma/pruebas13.sh`; fuera del repositorio, `haz-imagen-web.sh`).
+
+**Secure Boot: la imagen firmada se hace con GRUB 2.12; con GRUB 2.14 la
+imagen firmada no arranca en lockdown (en estudio).** Por eso las imágenes
+de la 0.16.2 se hacen en el servidor (GRUB 2.12-1ubuntu7.3, el mismo que el
+E14) y no en el PC de Albinyana (GRUB 2.14), donde la etapa 13 da los dos
+MAL que Claude 1 ya veía antes de esta versión.
+
+### Cómo se ha probado
+
+- **La oficina en el anfitrión** (ASan y UBSan): `pruebas_facturas.sh` 22
+  bien, `pruebas_datos.sh` 18 bien, `pruebas_presenta.sh` 14 bien,
+  `pruebas_publica.sh` 5 bien; ninguna mal.
+- **El CD de publicación por UEFI** (OVMF 2024.02 del servidor, q35, TCG,
+  `-cpu qemu64,vendor=GenuineIntel`, xHCI y tableta): GRUB 2.12, la BAR del
+  xHCI en 0x800000000, hasta el escritorio con «versión 0.16.2».
+- **La imagen del navegador**: QEMU con TCG, q35, 256 MB, por la BIOS: 210,9
+  MB libres y el escritorio con «versión 0.16.2».
+- **La batería entera, en el E14** (el juez: KVM, QEMU 8.2, GRUB 2.12), con
+  72fbbc4d: **342 bien y 4 mal**. Son las 342 de la 0.16.1, todas bien
+  (entre ellas la etapa 13 entera: Secure Boot con la imagen firmada por
+  GRUB 2.12, lo cambiado rechazado, lo instalado arrancando solo con Secure
+  Boot), los mismos 3 MAL del entorno del E14 (el Mirador y el Reproductor
+  sin `ffmpeg`, `haz_fotos.py` en Hispa-64, y los volúmenes NTFS sin
+  `ntfs-3g` de usuario) y uno de la prueba nueva de d17b0ae0, «sin ACPI»:
+  arranca entero (código 85, «todo en orden»), pero el QEMU 8.2 del E14 deja
+  el HPET con `acpi=off` (y con `hpet=off`, el reloj de ACPI; se probó a
+  mano), y la prueba pedía «Reloj: ninguno», que solo da QEMU 10. Arreglado
+  en la prueba (8ce87e70): con un QEMU que deja un reloj, se comprueba que
+  arranca y se dice; el caso sin relojes sigue comprobándose con QEMU 10.
+  Con eso, en el E14: 343 bien y los 3 del entorno.
