@@ -2609,7 +2609,7 @@ if nasm -f bin $AQUI/nucleo32/cargabajo.asm -o $Z/CARGABAJO.BIN > $Z/cargabajo.t
   CAPTURAS=$Z ESCRIBE=1 SATA=$Z/bajo.img MEMORIA=128 MODULOS=$K/SEMILLA.BIN,$K/INSTALAR.BIN,${INST/$K\/INSTALAR.BIN,/} ARRANQUE="instalar unidad=M" $AQUI/nucleo32/probar.sh $Z/CARGABAJO.BIN \
     ":hasta 60 1 INSTALAR.BIN" ":pausa 2" ":texto j1" ":tecla ret" ":pausa 1" ":texto j3" ":tecla ret" ":pausa 1" ":tecla ret" ":hasta 90 1 instalar: terminado" ":pausa 1" ":texto j5" ":tecla ret" > $Z/bajo.sal 2>&1
   S=$Z/bajo.sal
-  if ! grep -q "excepción" $S && grep -q "^instalar: bienvenida$" $S && grep -q "Bienvenido a la instalación de Hispa-Pentium" $Z/j1.txt && grep -q "INTRO=Continuar   F1=Ayuda   F3=Salir" $Z/j1.txt; then
+  if ! grep -q "excepción" $S && grep -q "^instalar: bienvenida$" $S && grep -q "Bienvenido a la instalación de Hispa-Pentium" $Z/j1.txt && grep -q "INTRO=Continuar   F1=Ayuda   F3 o ESC=Salir" $Z/j1.txt; then
     ok "MARCA-BAJA: con INSTALAR.BIN en la dirección 0 (como lo deja GRUB EFI en el Acer One 10), el instalador sale con su bienvenida (antes: excepción 14 en 0x400005F4)"
   else ko "MARCA-BAJA: con INSTALAR.BIN en la dirección 0, el instalador no sale:"; grep -v '^ *$' $S | tail -n 8 | sed 's/^/        /'; fi
   mira "MARCA-BAJA: el núcleo dice que no usa la marca de 5F0h (hay un módulo ahí), instala y reinicia" \
