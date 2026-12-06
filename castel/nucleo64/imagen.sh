@@ -249,7 +249,7 @@ else
   }
   {
     cat <<'CFG'
-# Hispa-64 0.16.2. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Hispa-64 0.16.3. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 set timeout=5
 set default=0
 insmod xzio
@@ -267,9 +267,9 @@ CFG
       entrada "1. PRUEBA DE LOS 4 PROCESADORES: el escritorio, con el latido (las filas de arriba a la derecha)" "escritorio latido"
       entrada "2. LO MISMO SIN EL REMEDIO DE VIRTUALBOX (para comprobar la causa: lo esperado es que se quede quieto; foto)" "escritorio latido vbox=todos"
     fi
-    INF_T="Hispa-64 0.16.2: informe de los dispositivos (para el taller: lo guarda en la memoria USB, en INFORME.TXT; los discos de dentro, solo leer)"
+    INF_T="Hispa-64 0.16.3: informe de los dispositivos (para el taller: lo guarda en la memoria USB, en INFORME.TXT; los discos de dentro, solo leer)"
     [ "${INFORME:-0}" = 1 ] && entrada "$INF_T" "informe"
-    entrada "Hispa-64 0.16.2: el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio rapido"
+    entrada "Hispa-64 0.16.3: el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio rapido"
     [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
