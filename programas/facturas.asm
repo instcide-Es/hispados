@@ -4738,6 +4738,8 @@ a_texto:
         jz .x
         mov esi, t_ext_txt          ; sin extensión, .TXT
         call pon_ext
+        call no_pisar               ; (auditoría 06/12/2026)
+        jc .x
         call texto_haz
         mov esi, nom_tmp
         mov edx, txt_buf
@@ -4749,6 +4751,92 @@ a_texto:
         call aviso
 .x:
         ret
+
+; (auditoría 06/12/2026) antes de escribir en nom_tmp lo de «Guardar como
+; texto» o «Exportar»: si es FACTURAS.DAT (o su .BAK o su .$$$), no, y se dice
+; (antes se escribía encima y se perdían todas las facturas); si ya hay otro
+; archivo con ese nombre, se pregunta si se reemplaza (antes, sin preguntar).
+; CF=1: no se escribe. Guarda todos los registros
+no_pisar:
+        pushad
+        mov esi, nom_tmp            ; el nombre, sin la unidad ni la carpeta
+        mov ebx, esi
+.b:
+        lodsb
+        test al, al
+        jz .b2
+        cmp al, '\'
+        je .b1
+        cmp al, ':'
+        jne .b
+.b1:
+        mov ebx, esi
+        jmp .b
+.b2:
+        mov esi, ebx
+        mov edi, t_dat_nom          ; «FACTURAS.»
+.c:
+        mov al, [edi]
+        test al, al
+        jz .ext
+        call .may
+        cmp al, ah
+        jne .pregunta
+        inc esi
+        inc edi
+        jmp .c
+.ext:                               ; y la extensión: DAT, BAK o $$$
+        mov edi, t_dat_ext
+.e:
+        cmp byte [edi], 0
+        je .pregunta
+        xor ecx, ecx
+.e1:
+        mov al, [edi+ecx]
+        mov ah, [esi+ecx]
+        cmp ah, 'a'
+        jb .e2
+        cmp ah, 'z'
+        ja .e2
+        sub ah, 32
+.e2:
+        cmp al, ah
+        jne .e3
+        test al, al
+        jz .es_dat
+        inc ecx
+        jmp .e1
+.e3:
+        add edi, 4
+        jmp .e
+.es_dat:
+        mov esi, t_e_es_dat
+        call aviso
+        popad
+        stc
+        ret
+.pregunta:
+        popad
+        pushad
+        mov esi, nom_tmp
+        xor edx, edx
+        mov edi, t_guardar_como
+        call hvl_reemplazar         ; CF=1 si no se quiere reemplazar
+        popad
+        ret
+.may:                               ; AH = [ESI] en mayúscula
+        mov ah, [esi]
+        cmp ah, 'a'
+        jb .m
+        cmp ah, 'z'
+        ja .m
+        sub ah, 32
+.m:
+        ret
+t_dat_nom   db "FACTURAS.", 0
+t_dat_ext   db "DAT", 0, "BAK", 0, "$$$", 0, 0
+t_e_es_dat  db "Ese es el archivo de las facturas (o su copia):", 10
+            db "si se escribe encima, se pierden. Elija otro nombre.", 0
 
 ; ---- Exportar la lista que se ve (emitidas o recibidas) a un .CSV, para
 ;      abrirla con Cuentas: una fila por factura, con «;» entre celdas y los
@@ -4789,6 +4877,8 @@ a_csv:
         jz .x
         mov esi, t_ext_csv
         call pon_ext
+        call no_pisar               ; (auditoría 06/12/2026)
+        jc .x
         mov edi, csv_buf
         mov esi, t_csv_cab
         call hvl_cad
@@ -5033,6 +5123,7 @@ imprimir:
 
 %include "barra.inc"
 %include "contexto.inc"
+%define HVL_REEMPLAZAR              ; (auditoría 06/12/2026: ¿reemplazarlo?)
 %include "hvplib.inc"
 
         section .bss

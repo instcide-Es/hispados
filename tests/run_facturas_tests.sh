@@ -392,6 +392,26 @@ if [ "$r" = "1000/150000 1000/123456 250/1250" ]; then
   ok "el punto de los millares: 1.500 = mil quinientos, 1.234,56 vale; 0.250 y 12.5, decimales"
 else ko "el punto de los millares: «$r» (cantidad/precio de cada línea; se esperaba «1000/150000 1000/123456 250/1250»)"; fi
 
+echo "== Facturas: guardar como texto no pisa nada sin preguntar (auditoría 06/12/2026) =="
+# antes, «Texto» con el nombre FACTURAS.DAT escribía la factura encima de
+# los datos (y se perdían todas), y encima de otro archivo, sin preguntar
+prepara $HVP
+{ arranca
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Ana Soler"; tecla ret; sleep 2
+  escribe "Cosa"; tecla tab; escribe "1"; tecla tab; escribe "10"; tecla ret; sleep 1.2
+  clic 554 96; sleep 1.2; tecla ret; sleep 1.5          # emitida: 2026-001
+  # (el nombre sin la carpeta, en minúsculas: «escribe» no sabe mandar «\» ni
+  # «:» con el teclado español; no_pisar mira solo el nombre)
+  clic 474 96; sleep 1.2; escribe 'facturas.dat'; tecla ret; sleep 2; shot p0; tecla ret; sleep 1
+  clic 474 96; sleep 1.2; tecla ret; sleep 2; tecla ret; sleep 1     # 2026001.TXT
+  clic 474 96; sleep 1.2; tecla ret; sleep 2; shot p1; tecla tab ret; sleep 1   # otra vez: ¿reemplazarlo? No
+  sal; } | run 150 -vga std
+chk $T/p0.ppm busca 50 150 750 450 0 8 "Ese es el archivo de las facturas (o su copia):"
+chk $T/p1.ppm busca 50 150 750 450 0 8 "Ya hay un archivo con ese nombre:"
+saca; r=$(leedat 2>&1)
+if [ "$r" = "2 1 1036 2026-001/1" ]; then ok "FACTURAS.DAT sigue siendo el de las facturas tras «Texto» con su nombre"
+else ko "FACTURAS.DAT tras «Texto» con su nombre: «$(head -c 200 <<< "$r")»"; fi
+
 echo "== Facturas: un FACTURAS.DAT de una versión más nueva; números repetidos =="
 prepara $HVP
 mkdat $T/fac.dat 3 0:2026-001:20261201:Ana:1
