@@ -950,6 +950,11 @@ API(const char *) inet_ntop(i32 fam, const void *a, char *d, u32 cabe)
 		int k, mejor = -1, largo = 0, o = 0;
 		for (k = 0; k < 8; k++)
 			g[k] = (u16)(b[2 * k] << 8 | b[2 * k + 1]);
+		if (!g[0] && !g[1] && !g[2] && !g[3] && !g[4] && g[5] == 0xFFFF) {
+			/* una IPv4 dentro de una IPv6 («::ffff:10.0.2.15»), como Windows */
+			fmt(t, sizeof t, "::ffff:%u.%u.%u.%u", b[12], b[13], b[14], b[15]);
+			goto hecho6;
+		}
 		for (k = 0; k < 8; ) {
 			int j = k;
 			while (j < 8 && !g[j])
@@ -972,9 +977,8 @@ API(const char *) inet_ntop(i32 fam, const void *a, char *d, u32 cabe)
 			if (k < 7)
 				t[o++] = ':';
 		}
-		if (mejor >= 0 && mejor + largo == 8 && o >= 2 && t[o - 1] == ':' && t[o - 2] == ':')
-			;                                     /* («...::» al final: bien) */
 		t[o] = 0;
+	hecho6:;
 	} else {
 		ultimo = 10047;
 		return 0;

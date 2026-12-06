@@ -55,6 +55,26 @@ hacer hlmm $HL
 hacer hlnet $HL
 # shellcheck disable=SC2086
 hacer hlven $HL
+# (HL-ANTOLOGÍA) lo que pedía el Half-Life 1 «Anthology» de Carlos (SDL2, vgui2,
+# tier0, vstdlib, steamclient): HLAK32 (KERNEL32), HLASHL (las DLL nuevas y lo
+# que no necesita ventana), HLARED (la red) y HLAVEN (las ventanas)
+make -s build/OLE32.DLL > /dev/null
+AU="USER32.dll:CharLowerW,MapVirtualKeyW,EnumDisplayDevicesW,EnumDisplaySettingsW,ChangeDisplaySettingsExW,GetClipboardSequenceNumber,RegisterDeviceNotificationW,UnregisterDeviceNotification,SetProcessDPIAware,OpenClipboard,CloseClipboard,EmptyClipboard,SetClipboardData"
+AG="GDI32.dll:GetGlyphOutlineA,GetCharABCWidthsW,AddFontResourceExA,RemoveFontResourceExA,CreateDCW"
+AS="SHELL32.dll:CommandLineToArgvW,SHGetFolderPathW,DragQueryFileW"
+ASH="SHLWAPI.dll:PathFileExistsA,PathRemoveFileSpecA,PathFindFileNameA,PathFindExtensionA,PathAppendA,PathCombineA,PathCanonicalizeW,PathMatchSpecA,PathIsRelativeA,StrStrIA,StrCmpLogicalW,StrToIntExA,StrFormatByteSizeA,wnsprintfA,wnsprintfW,SHSetValueA,SHGetValueA,SHDeleteKeyA"
+AIM="IMM32.dll:ImmGetContext,ImmReleaseContext,ImmCreateContext,ImmDestroyContext,ImmGetCompositionStringW,ImmSetConversionStatus,ImmGetConversionStatus"
+AOA="OLEAUT32.dll:SysAllocString@2,SysFreeString@6,SysStringLen@7,VariantInit@8,VariantClear@9,VariantCopy@10"
+hacer hlak32 -i ADVAPI32.dll:SystemFunction036
+# shellcheck disable=SC2086
+hacer hlashl -i $AU -i $AG -i $AS -i $ASH -i $AIM -i $AOA -i XINPUT9_1_0.dll:XInputGetState,XInputGetCapabilities \
+  -i DWMAPI.dll:DwmIsCompositionEnabled,DwmGetWindowAttribute,DwmSetWindowAttribute -l build/OLE32.DLL
+hacer hlared -i WS2_32.dll:getaddrinfo,freeaddrinfo,inet_pton,inet_ntop,InetPtonW,WSAConnect,WSAStartup,WSAGetLastError,socket,closesocket,htons,ntohs,inet_addr,inet_ntoa,gethostname \
+  -i IPHLPAPI.dll:GetAdaptersInfo,GetAdaptersAddresses
+hacer hlaven -i USER32.dll:RegisterClassW,CreateWindowExW,DefWindowProcW,SetPropW,GetPropW,GetPropA,GetClassInfoW,GetWindowTextLengthW,SetWindowRgn,RegisterRawInputDevices,GetRawInputData,TrackMouseEvent,RegisterDeviceNotificationW,UnregisterDeviceNotification,UnregisterClassW \
+  -i GDI32.dll:CreateEllipticRgn,CreateRectRgn,DeleteObject -i DWMAPI.dll:DwmGetWindowAttribute -l build/OLE32.DLL
+# y el juego de mentira con las mismas importaciones (WIN32 COMPRUEBA: «está todo»)
+python3 -I tests/juegos/hlanto.py "$SAL/HLANTO" $O/hlanto > /dev/null
 # (HL) el «juego de mentira» de 1999: el .EXE y VGUI.DLL en la raíz, las del mod en sus subcarpetas
 mkdir -p "$SAL/JUEGO99/MOD/CL_DLLS" "$SAL/JUEGO99/MOD/DLLS"
 $CC -c tests/juegos/juego99/vgui.c -o $O/vgui.o
