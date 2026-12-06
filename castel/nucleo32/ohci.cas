@@ -252,7 +252,9 @@ módulo Ohci
         pon(c, CABEZA_GRANEL, ohcis[c].mem + D_ED_GRANEL)
         pon(c, ACTUAL_GRANEL, 0)
         pon_intervalo(c, 1)
-        pon(c, CONTROL, C_MARCHA)
+        ; (TRAVELMATE-2) RemoteWakeupConnected (RWC), como lo dejó la BIOS:
+        ; es cosa de cómo está cableada la placa (lo conservan Linux y los BSD)
+        pon(c, CONTROL, C_MARCHA ob (control_bios[c] yb C_RWC))
         pon(c, AVISOS, 0x4000007F)
         ; (hay controladoras, las SiS, que pierden FmInterval al pasar a
         ; operativa: se mira y se vuelve a escribir; a la M5237 no se le lee)
@@ -630,6 +632,14 @@ módulo Ohci
             fin
             pon(c, d, P_CAMBIOS)
             si v yb P_CCS = 0 entonces devolver 0 fin
+            ; (TRAVELMATE-2) el reinicio tiene que dejar el puerto habilitado;
+            ; si la controladora no lo ha hecho, se le pide (SetPortEnable)
+            si v yb P_PES = 0 y v yb P_PRS = 0 entonces
+                pon(c, d, P_PES)
+                espera_ms(2)
+                v := lee(c, d)
+                si v = 0xFFFFFFFF entonces devolver 0 fin
+            fin
             si v yb P_PES <> 0 entonces
                 espera_ms(20)                   ; (el aparato se repone del reinicio)
                 si lee(c, d) yb P_LSDA <> 0 o prueba_baja entonces devolver V_BAJA fin
@@ -648,6 +658,8 @@ módulo Ohci
     ; los demás, el propio ED (01 sale, 10 entra), como hace Linux
     función info_ed(ref a: Aparato, extremo: nat32, paquete: nat32): nat32
         variable v: nat32
+        ; (TRAVELMATE-2) en baja velocidad el extremo 0 es siempre de 8
+        si a.velocidad = V_BAJA y extremo yb 0x0F = 0 y paquete > 8 entonces paquete := 8 fin
         v := (a.dir yb 0x7F) ob ((extremo yb 0x0F) << 7) ob ((paquete yb 0x7FF) << 16)
         si a.velocidad = V_BAJA entonces v := v ob 0x2000 fin
         si extremo yb 0x0F <> 0 entonces
