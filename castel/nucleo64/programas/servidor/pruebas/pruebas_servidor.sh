@@ -957,8 +957,11 @@ if [[ " $PARTES " == *" pila "* ]]; then
     ko "[pila] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN) (los paquetes: castel/nucleo64/paquetes/*/receta.sh)"
   else
   HAYPHP=0; [ -f "$BP/php/prog/PHP-FPM" ] && [ -f "$BP/php/prog/php-fpm.conf" ] && HAYPHP=1
+  # [fase 1] con el paquete de MariaDB (y PHP): PHP habla con MariaDB en la misma máquina
+  MPQ=${MARIADB_PAQ:-$R/build/mariadb/paquete/prog}; HAYDB=0
+  [ $HAYPHP = 1 ] && [ -f "$MPQ/MARIADBD" ] && [ -f "$MPQ/mariadb.servicio" ] && HAYDB=1
   KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
-  D=$Q/disco.img; truncate -s 256M "$D"
+  D=$Q/disco.img; if [ $HAYDB = 1 ]; then truncate -s 640M "$D"; else truncate -s 256M "$D"; fi
   sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
   read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
   mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
@@ -971,6 +974,11 @@ if [[ " $PARTES " == *" pila "* ]]; then
   # (SSHD con más conexiones por minuto: la prueba entra muchas veces)
   printf 'descripcion=Entrar por SSH (la prueba)\norden=SSHD --servicio --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$C/.hispa/servicios/sshd.servicio"
   [ $HAYPHP = 1 ] && cp "$BP/php/paq/servicios/php-fpm.servicio" "$C/.hispa/servicios/"
+  if [ $HAYDB = 1 ]; then
+    cp "$MPQ/mariadb.servicio" "$C/.hispa/servicios/"
+    mkdir -p "$C/prueba"
+    printf "CREATE USER IF NOT EXISTS 'prueba'@'127.0.0.1' IDENTIFIED BY 'prueba';\n" > "$C/prueba/usuario.sql"
+  fi
   WB=$C/.servicios/nginx/webs/prueba.hispa
   mkdir -p "$WB/publico" "$WB/certificado"
   printf '<!doctype html><title>Hispa</title><p>Hola desde nginx en Hispa-64 (ñ)\n' > "$WB/publico/index.html"
@@ -1000,12 +1008,13 @@ if [[ " $PARTES " == *" pila "* ]]; then
     printf '<p>prueba2 con Let'"'"'s Encrypt (pebble)\n' > "$C/.servicios/nginx/webs/prueba2.hispa/publico/index.html"
     cp "$BP/acme/paq/servicios/acme.servicio" "$C/.hispa/servicios/"
   fi
-  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .ssh .servicios ::/)
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .ssh .servicios $([ $HAYDB = 1 ] && echo prueba) ::/)
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
   P22=$((20000 + RANDOM % 20000)); P80=$((P22 + 1)); P443=$((P22 + 2))
   MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
   for p in "$BP"/nginx/prog/*; do MODS="$MODS,$p"; done
   [ $HAYPHP = 1 ] && for p in "$BP"/php/prog/*; do MODS="$MODS,$p"; done
+  [ $HAYDB = 1 ] && for p in MARIADBD MARIADB MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MPQ/$p"; done
   [ $HAYACME = 1 ] && { MODS="$MODS,$T/prog/CURL"; for p in "$BP"/acme/prog/*; do MODS="$MODS,$p"; done; }
   # shellcheck disable=SC2086
   lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1536 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
@@ -1098,6 +1107,15 @@ PY
     if grep -q "^hola desde PHP 8\.3\.[0-9]* en Hispa-64$" <<< "$h" && grep -q "^suma: 5$" <<< "$h"; then
       ok "[pila] PHP por PHP-FPM (por HTTPS): «$(head -1 <<< "$h")», «suma: 5»"
     else ko "[pila] PHP: «$(head -c 300 <<< "$h" | paste -sd '|')»"; fi
+    if [ $HAYDB = 1 ]; then
+      # PHP habla con MariaDB (127.0.0.1:3306): mysqli y PDO
+      for _ in $(seq 1 300); do serie "$Q/serie.txt" | grep -qE "\[mariadb\] .*ready for connections" && break; kill -0 "$QP" 2> /dev/null || break; sleep 1; done
+      sh_ "MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf -h 127.0.0.1 -P 3306 -e \"source /casa/prueba/usuario.sql\"" > "$Q/db-usuario.txt" 2>&1
+      h=$(timeout 30 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/hola-mariadb.php" 2> /dev/null)
+      if grep -q "^mysqli: 1+1=2 (" <<< "$h" && grep -q "^PDO: 1+1=2$" <<< "$h"; then
+        ok "[pila] PHP habla con MariaDB (los dos servicios en la misma máquina, por 127.0.0.1:3306): «$(head -1 <<< "$h")», «PDO: 1+1=2»"
+      else ko "[pila] PHP con MariaDB: «$(head -c 300 <<< "$h" | paste -sd '|')» | $(head -c 200 "$Q/db-usuario.txt")"; fi
+    fi
     h=$(timeout 20 curl -s $RS "http://prueba.hispa:$P80/info.php" 2> /dev/null)
     fm=""
     for m in ctype json mbstring openssl pdo_mysql mysqli mysqlnd session filter zlib fileinfo curl; do grep -qi "\"module_$m\"" <<< "$h" || fm="$fm $m"; done
