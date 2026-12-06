@@ -381,9 +381,9 @@ Lo que queda: **chroot** del hijo de la red (el núcleo de Hispa-64 no tiene
 
 ### 10.5 Las pruebas de la fase 1
 
-En `pruebas_servidor.sh` (en el PC de Albinyana): el anfitrión, 13 de 13 (con
-la cuota de los registros); en QEMU, 24 de 24 tras arreglar la prueba de
-«apagar» (las líneas del puerto serie se mezclaban): la carpeta propia (escribe
+En `pruebas_servidor.sh` (en el PC de Albinyana, 07/12/2026): **40 de 40**
+(el anfitrión 13, con la cuota de los registros; lo poscuántico 3; QEMU 24,
+con la prueba de «apagar» arreglada: las líneas del puerto serie se mezclaban): la carpeta propia (escribe
 en ella y en su TMPDIR; en /tmp, la casa, la carpeta de otro servicio o un alias
 8.3, EACCES; ni leer la de otro; stat: uid 130 y 0700), los límites (mmap
 de más de 64 MB, ENOMEM; 40 descriptores; 4 hijos y EAGAIN), SSHD separado
