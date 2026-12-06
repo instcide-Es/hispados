@@ -14,6 +14,8 @@
  *   MSERV mata-gestor     SIGKILL al gestor de servicios (las pruebas de --recupera)
  *   MSERV pid NOMBRE      el pid de un servicio (de servicios.pids)
  *   MSERV cuenta          cuántos procesos hay (de /proc)
+ *   MSERV cf ORDEN...     cada ORDEN a /dev/cortafuegos («bien» o el error) y
+ *                         luego lo que dice (las líneas vet*)
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -177,6 +179,29 @@ int main(int argc, char **argv)
 		int p = pid_de(argv[2]);
 		printf("pid: %s %d\n", argv[2], p);
 		return p > 0 ? 0 : 1;
+	}
+	if (argc >= 3 && !strcmp(argv[1], "cf")) {
+		int i, f, n;
+		char t[8192];
+		for (i = 2; i < argc; i++) {
+			f = open("/dev/cortafuegos", O_WRONLY);
+			n = f >= 0 ? (int)write(f, argv[i], strlen(argv[i])) : -1;
+			printf("cf: «%s»: %s\n", argv[i], n >= 0 ? "bien" : strerror(errno));
+			if (f >= 0)
+				close(f);
+		}
+		f = open("/dev/cortafuegos", O_RDONLY);
+		n = f >= 0 ? (int)read(f, t, sizeof t - 1) : -1;
+		if (f >= 0)
+			close(f);
+		if (n > 0) {
+			char *l, *q;
+			t[n] = 0;
+			for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q))
+				if (!strncmp(l, "vet", 3))
+					printf("cf: %s\n", l);
+		}
+		return 0;
 	}
 	if (argc >= 2 && !strcmp(argv[1], "cuenta")) {
 		DIR *d = opendir("/proc");
