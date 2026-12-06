@@ -389,11 +389,16 @@ ML-DSA-65, sin la Ed25519, un bit cambiado en cada una, el catálogo cambiado,
 4 líneas ML-DSA-65 o una cortada, otra clave ML-DSA-65 y sin clave, no; dos
 ML-DSA-65 (de otra clave y la buena: el cambio de clave), sí; una línea de
 otro algoritmo, no cuenta; el aviso en español; y el ACTUALIZAR de antes con el
-CATALOGO.FIR nuevo, sí (**16 bien** con la parte `pq`). En la batería
+CATALOGO.FIR nuevo, sí (**18 bien y 0 mal** con la parte `pq`, en el PC, con musl). En la batería
 (`pruebas.sh`, etapa 12), ACTUALIZAR en el Hispa-64 instalado en QEMU, con
 servidor.py: solo con la Ed25519, con la ML-DSA-65 mala y con la Ed25519
 mala, rechazado sin bajar nada; con las dos buenas, como antes (y AC-1: la
-pública ML-DSA-65 de prueba va solo en el ACTUALIZAR de prueba).
+pública ML-DSA-65 de prueba va solo en el ACTUALIZAR de prueba). La batería
+entera no se ha pasado (06/12); lo mismo de la etapa 12, aparte en el PC
+(INSTALAR por multiboot en un NVMe, lo instalado arranca por UEFI, ACTUALIZAR
+del sistema contra servidor.py): sin la ML-DSA-65, ML-DSA-65 mala, Ed25519
+mala y el catálogo cambiado, rechazados sin bajar nada; con las dos buenas,
+la lista y el paquete `hola` instalado: **2 bien y 0 mal**.
 
 **DeepSeek de abogado del diablo** (el código de `mldsa65.c` y el diseño;
 `/root/.claude/jobs/h64srv/mldsa-ds/`). Hecho caso: **el cambio de clave**
