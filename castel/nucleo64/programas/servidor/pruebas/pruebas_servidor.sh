@@ -508,12 +508,27 @@ if [[ " $PARTES " == *" pila "* ]]; then
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$WB/certificado/clave.pem" -out "$Q/sitio.csr" -subj /CN=prueba.hispa 2> /dev/null
   printf 'subjectAltName=DNS:prueba.hispa\n' > "$Q/ext.txt"
   openssl x509 -req -in "$Q/sitio.csr" -CA "$Q/ca.pem" -CAkey "$Q/ca.key" -CAcreateserial -days 2 -extfile "$Q/ext.txt" -out "$WB/certificado/fullchain.pem" 2> /dev/null
+  # acme.sh (paquete «acme»: BUSYBOX, OPENSSL, acme.sh; y CURL) contra pebble
+  # (el ACME de pruebas de Let's Encrypt) en el anfitrión, con un DNS de la
+  # prueba que dice 127.0.0.1 para todo (pebble valida por el reenvío de QEMU)
+  HAYACME=0; PEB=$R/build/descargas/pebble-linux-amd64.tar.gz
+  if [ -f "$BP/acme/prog/BUSYBOX" ] && [ -f "$BP/acme/prog/acme.sh" ] && [ -f "$T/prog/CURL" ] && [ -f "$PEB" ]; then
+    HAYACME=1
+    mkdir -p "$Q/peb"; tar -xzf "$PEB" -C "$Q/peb" --strip-components=3
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$Q/peb/k.pem" -out "$Q/peb/c.pem" -days 2 \
+      -subj /CN=pebble -addext "subjectAltName=IP:10.0.2.2,IP:127.0.0.1" 2> /dev/null
+    mkdir -p "$C/.servicios/acme" "$C/.servicios/nginx/webs/prueba2.hispa/publico" "$C/.servicios/nginx/webs/prueba2.hispa/certificado"
+    cp "$Q/peb/c.pem" "$C/.servicios/acme/pebble-ca.pem"
+    printf '<p>prueba2 con Let'"'"'s Encrypt (pebble)\n' > "$C/.servicios/nginx/webs/prueba2.hispa/publico/index.html"
+    cp "$BP/acme/paq/servicios/acme.servicio" "$C/.hispa/servicios/"
+  fi
   (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .ssh .servicios ::/)
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
   P22=$((20000 + RANDOM % 20000)); P80=$((P22 + 1)); P443=$((P22 + 2))
   MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
   for p in "$BP"/nginx/prog/*; do MODS="$MODS,$p"; done
   [ $HAYPHP = 1 ] && for p in "$BP"/php/prog/*; do MODS="$MODS,$p"; done
+  [ $HAYACME = 1 ] && { MODS="$MODS,$T/prog/CURL"; for p in "$BP"/acme/prog/*; do MODS="$MODS,$p"; done; }
   # shellcheck disable=SC2086
   lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1536 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
     -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
@@ -526,7 +541,7 @@ if [[ " $PARTES " == *" pila "* ]]; then
   hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
   esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
   RS="--resolve prueba.hispa:$P80:127.0.0.1 --resolve prueba.hispa:$P443:127.0.0.1"
-  if esperas "\[sshd\] sshd: escuchando en el puerto 22" 120 && esperas "\[nginx\] .*start worker process" 60; then
+  if esperas "\[sshd\] sshd: escuchando en el puerto 22" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60; then
     ok "[pila] arranca con «servidor»: «nginx» (el .servicio del paquete: usuario web, -p /casa/.servicios/nginx/) en marcha, con su trabajador"
   else ko "[pila] nginx no arranca: $(serie "$Q/serie.txt" | grep -E '\[nginx\]|«nginx»|MAL' | tail -8 | paste -sd '|' | cut -c1-700)"; fi
   o=$(sh_ "SEGURIDAD pon cf_abrir=80/tcp:todos,443/tcp:todos")
@@ -609,6 +624,40 @@ PY
     else ko "[pila] faltan extensiones de PHP:$fm"; fi
     c=$(timeout 20 curl -s -o /dev/null -w '%{http_code}' $RS "http://prueba.hispa:$P80/no-esta.php" 2> /dev/null)
     if [ "$c" = 404 ]; then ok "[pila] un .php que no está: 404 (de nginx, sin pasar a PHP)"; else ko "[pila] un .php que no está: $c"; fi
+  fi
+  # acme.sh contra pebble: pedir el certificado de prueba2.hispa (HTTP-01 por
+  # nginx), dejarlo en webs/prueba2.hispa/certificado y servirlo sin reiniciar
+  if [ $HAYACME = 1 ]; then
+    PA=$((P22 + 3)); PM=$((P22 + 4)); PD=$((P22 + 5))
+    lanza "$Q/dns.txt" python3 -I -c '
+import socket, struct, sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", int(sys.argv[1]))); print("listo", flush=True)
+while True:
+    q, a = s.recvfrom(512)
+    i = 12
+    while q[i]: i += q[i] + 1
+    qt = struct.unpack(">H", q[i + 1:i + 3])[0]; qd = q[12:i + 5]
+    an = (b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + bytes([127, 0, 0, 1])) if qt == 1 else b""
+    s.sendto(q[:2] + b"\x81\x80\x00\x01" + struct.pack(">H", 1 if an else 0) + b"\x00\x00\x00\x00" + qd + an, a)' "$PD"
+    printf '{"pebble":{"listenAddress":"127.0.0.1:%s","managementListenAddress":"127.0.0.1:%s","certificate":"%s","privateKey":"%s","httpPort":%s,"tlsPort":%s,"ocspResponderURL":"","externalAccountBindingRequired":false}}\n' \
+      "$PA" "$PM" "$Q/peb/c.pem" "$Q/peb/k.pem" "$P80" "$P443" > "$Q/peb/cfg.json"
+    PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 lanza "$Q/pebble.txt" "$Q/peb/pebble" -config "$Q/peb/cfg.json" -dnsserver "127.0.0.1:$PD"
+    espera "$Q/pebble.txt" "ACME directory available|Listening on" 20
+    if esperas "«acme» arranca" 5 && sh_ SERVICIO | grep -q "^acme  *en marcha"; then
+      ok "[pila] el servicio «acme» (BUSYBOX sh /acme-renueva.sh, usuario web) en marcha: acme.sh --cron cada día"
+    else ko "[pila] el servicio acme: $(serie "$Q/serie.txt" | grep -E 'acme' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+    AH="--home /casa/.servicios/acme --config-home /casa/.servicios/acme"
+    sh_ "BUSYBOX sh /acme.sh $AH --issue -d prueba2.hispa -w /casa/.servicios/nginx/webs/prueba2.hispa/publico --server https://10.0.2.2:$PA/dir --ca-bundle /casa/.servicios/acme/pebble-ca.pem --keylength ec-256 --useragent hispa-prueba" > "$Q/acme1.txt" 2>&1; c1=$?
+    sh_ "BUSYBOX sh /acme.sh $AH --install-cert -d prueba2.hispa --ecc --key-file /casa/.servicios/nginx/webs/prueba2.hispa/certificado/clave.pem --fullchain-file /casa/.servicios/nginx/webs/prueba2.hispa/certificado/fullchain.pem" > "$Q/acme2.txt" 2>&1; c2=$?
+    timeout 10 curl -sk "https://127.0.0.1:$PM/roots/0" > "$Q/peb/raiz.pem"
+    timeout 10 curl -sk "https://127.0.0.1:$PM/intermediates/0" > "$Q/peb/inter.pem"
+    cat "$Q/peb/raiz.pem" "$Q/peb/inter.pem" > "$Q/peb/cadena.pem"
+    echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba2.hispa -CAfile "$Q/peb/raiz.pem" > "$Q/s-acme.txt" 2>&1
+    h=$(timeout 20 curl -s --cacert "$Q/peb/raiz.pem" $RS --resolve prueba2.hispa:$P443:127.0.0.1 "https://prueba2.hispa:$P443/" 2> /dev/null)
+    if [ $c1 = 0 ] && [ $c2 = 0 ] && grep -q "Verify return code: 0" "$Q/s-acme.txt" && grep -q "prueba2 con Let's Encrypt" <<< "$h" \
+       && grep -q "Negotiated TLS1.3 group: X25519MLKEM768" "$Q/s-acme.txt"; then
+      ok "[pila] acme.sh (con BUSYBOX, OPENSSL y CURL de Hispa-64) contra pebble $(basename "$PEB" | cut -d- -f1): pide el certificado de prueba2.hispa (ECDSA P-256, HTTP-01 servido por nginx), lo instala en webs/prueba2.hispa/certificado y nginx lo sirve sin reiniciar (la cadena de pebble, comprobada; X25519MLKEM768)"
+    else ko "[pila] acme.sh: $c1 $c2 | $(grep -vE '^\s*$' "$Q/acme1.txt" | tail -4 | paste -sd '|' | cut -c1-500) | $(grep -E 'Verify return|verify error' "$Q/s-acme.txt" | head -2 | paste -sd '|')"; fi
   fi
   # SERVICIO: reinicia, para y arranca; los registros
   n0=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")

@@ -5,8 +5,9 @@
 descripcion=PHP para las webs (PHP-FPM, en 127.0.0.1:9000)
 orden=PHP-FPM -F -O -p /casa/.servicios/php-fpm -y /php-fpm.conf -c /php.ini
 usuario=web
+limite_procesos=64
 reinicio=siempre
 espera=2
 espera_max=60
 parada=15
-# limite_archivos=4096   (con la etapa 1 de la fase 1)
+limite_archivos=4096

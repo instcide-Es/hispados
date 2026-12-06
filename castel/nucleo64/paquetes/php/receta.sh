@@ -58,9 +58,9 @@ nice ./configure --prefix=/sistema/php --with-config-file-path=/ --without-confi
   --enable-ctype --enable-mbstring --disable-mbregex --with-openssl --enable-pdo --with-pdo-mysql=mysqlnd \
   --with-mysqli=mysqlnd --enable-mysqlnd --enable-session --enable-filter --with-zlib --with-curl --enable-fileinfo \
   --enable-tokenizer --enable-posix --enable-bcmath --enable-sockets --with-iconv \
-  --without-sqlite3 --without-pdo-sqlite --without-pear --disable-opcache --disable-fiber-asm \
+  --without-sqlite3 --without-pdo-sqlite --without-pear --disable-opcache \
   > "$O/configure.txt" 2>&1 || { tail -30 "$O/configure.txt"; exit 1; }
-nice make -j"$HILOS" > "$O/make.txt" 2>&1 || { grep -E 'error|Error' "$O/make.txt" | head -20; exit 1; }
+nice make -j"$HILOS" > "$O/make.txt" 2>&1 || { grep -E "error:|undefined reference" "$O/make.txt" | cut -c1-300 | head -20; exit 1; }
 rm -rf "$O/paq"; mkdir -p "$O/paq/prog" "$O/paq/servicios" "$O/paq/licencias"
 cp sapi/fpm/php-fpm "$O/paq/prog/PHP-FPM"
 cp sapi/cli/php "$O/paq/prog/PHP"

@@ -11,4 +11,4 @@ reinicio=siempre
 espera=2
 espera_max=60
 parada=15
-# limite_archivos=4096   (con la etapa 1 de la fase 1)
+limite_archivos=4096

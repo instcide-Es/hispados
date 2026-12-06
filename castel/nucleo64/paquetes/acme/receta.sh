@@ -28,6 +28,7 @@ OS=$BP/openssl/inst
 # ---- BusyBox ----
 if [ ! -f "$O/bb/.hecho-$VB" ] || [ "$O/bb/.hecho-$VB" -ot "$0" ]; then
   desempaqueta "$FB" "$O/bb"
+  parchea "$O/bb" "$PAQ"/acme/*.patch
   cd "$O/bb"
   make defconfig > /dev/null
   # estático; el intérprete usa sus órdenes de dentro (sin enlaces en /bin);

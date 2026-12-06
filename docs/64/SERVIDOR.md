@@ -287,3 +287,110 @@ y que al final el gestor acabe con 0 y la casa se cierre bien.
 ## 9. Lo que queda de la fase 0, y lo de la fase 1
 
 Ver la sección 73 de HISPA-64.md (el estado de cada cosa, con fechas).
+
+## La pila web: nginx, PHP-FPM y acme.sh
+
+(Fase 1, etapa 5; rama `h64srv-pila`. Claude 2 lo integrará y numerará.)
+
+Tres **programas aparte**, cada uno un paquete de ACTUALIZAR (`NOMBRE.H64P`:
+`INFO.TXT`, `prog/...`, `servicios/NOMBRE.servicio`, `licencias/` y
+`SUMAS.TXT`) con su licencia al lado. Nada de su código entra en Hispa: en el
+repositorio solo está **la receta** (`castel/nucleo64/paquetes/NOMBRE/`:
+`receta.sh`, que baja la versión exacta y comprueba su SHA-256, los parches,
+la configuración, el `.servicio`, `LEEME.txt`); lo bajado y compilado, en
+`build/descargas` y `build/paquetes` (en el PC). Todo **estático con musl**
+(el compilador cruzado, `build/cruzado`; `comun.sh` lo envuelve con
+`-static`, y así las pruebas de los `configure` corren en el anfitrión).
+
+| Paquete | Qué lleva | Licencias |
+|---|---|---|
+| `nginx` | nginx 1.30.8 (la estable), con OpenSSL 3.5.10 (LTS), PCRE2 10.49 y zlib 1.4; `nginx.conf`, `fastcgi_params` | BSD-2, Apache-2.0, BSD-3, zlib |
+| `php` | PHP 8.3.37 (`PHP-FPM` y la orden `PHP`), con OpenSSL, libcurl 8.23 y zlib; `php-fpm.conf`, `php.ini`, `autoridades.pem` (las de Mozilla) | PHP 3.01, curl, Apache-2.0, zlib |
+| `acme` | acme.sh 3.1.7, BusyBox 1.38.0 (`BUSYBOX`), la orden `OPENSSL` 3.5; `acme-renueva.sh` | GPL-3.0, GPL-2.0, Apache-2.0 |
+
+    bash castel/nucleo64/paquetes/nginx/receta.sh     (también hace OpenSSL)
+    bash castel/nucleo64/paquetes/php/receta.sh
+    bash castel/nucleo64/paquetes/acme/receta.sh
+
+### nginx
+
+`nginx.servicio`: `NGINX -p /casa/.servicios/nginx/ -c /nginx.conf`, como
+`web` (uid 130), `limite_archivos=4096`. En primer plano (`daemon off`,
+`master_process on`, un trabajador); los errores, a su salida de errores
+(`SERVICIO registro nginx`); las peticiones, a `registros/acceso.log`. Su
+carpeta:
+
+    /casa/.servicios/nginx/
+      webs/DOMINIO/publico         la web de DOMINIO (por el nombre que se pide:
+                                   una carpeta nueva es una web nueva, sin tocar nada)
+      webs/DOMINIO/certificado/    fullchain.pem y clave.pem (HTTPS)
+      webs/DOMINIO/sitio.conf      un «server» propio, si hace falta algo distinto
+      registros/  tmp/             (las crea nginx al arrancar: el parche
+                                   01-hispa-carpetas.patch)
+
+**TLS**: `ssl_protocols TLSv1.2 TLSv1.3`; `ssl_ecdh_curve
+X25519MLKEM768:X25519:prime256v1` (**poscuántico por omisión**: el híbrido
+X25519 + ML-KEM-768 de OpenSSL 3.5, el de los navegadores de hoy; quien no lo
+sabe, X25519 o P-256); en TLS 1.2, solo ECDHE con AEAD (AES-GCM y
+ChaCha20-Poly1305); sin «tickets». El certificado se elige **por SNI en cada
+conexión** (`ssl_certificate` con `$ssl_server_name`): al renovar no hace falta
+reiniciar nginx. HTTP/2 por ALPN. Lo que empieza por punto (salvo
+`.well-known`), 404. PHP: `location ~ [^/]\.php(/|$)` a `127.0.0.1:9000`
+(con `try_files`: un `.php` que no existe no llega a PHP).
+
+**`use poll`**: el epoll de Hispa-64 avisa siempre que algo está listo (como
+el modo por niveles) y nginx lo pide por flancos (`EPOLLET`): con epoll, su
+trabajador no dormiría nunca (toda conexión está lista para escribir). poll
+llega a 1.024 descriptores en Hispa-64 (el epoll, a 64). Cuando el núcleo
+tenga EPOLLET de verdad (y más de 64), se puede volver a epoll.
+
+Abrir los puertos: `ADMIN SEGURIDAD pon cf_abrir=80/tcp:todos,443/tcp:todos`.
+
+### PHP-FPM
+
+`php-fpm.servicio`: `PHP-FPM -F -O -p /casa/.servicios/php-fpm -y
+/php-fpm.conf -c /php.ini`, como `web` (el mismo uid que nginx: ve las webs),
+`limite_procesos=64`. Escucha en **127.0.0.1:9000** (solo desde el propio
+equipo), `pm = dynamic` (2 a 8 hijos), `events.mechanism = poll` (lo mismo que
+nginx); `-O`: lo que dice, también al registro del servicio. Las sesiones, en
+`sesiones/`, y lo subido, en `tmp/` (las crea PHP-FPM: su parche); con
+`open_basedir` (las webs de nginx y su carpeta). Las extensiones: ctype, json,
+mbstring (sin mbregex), openssl, PDO y pdo_mysql, mysqli, mysqlnd, session,
+filter, zlib, curl, fileinfo, y hash, random, pcre, tokenizer, posix, bcmath,
+sockets, iconv. **Sin opcache** (en 8.3 solo como extensión compartida; en 8.5
+va dentro). Para MariaDB (127.0.0.1:3306): `paquetes/php/hola-mariadb.php`
+(SELECT 1+1 con mysqli y con PDO).
+
+### acme.sh
+
+acme.sh es un guion POSIX, y **Hispa-64 no tiene intérprete POSIX** (ORDENES
+es el suyo, y Lua). El paquete `acme` lleva lo que le falta, todo aparte:
+**BusyBox** (ash y las órdenes de siempre en un programa; con
+`FEATURE_SH_STANDALONE` y `FEATURE_PREFER_APPLETS`, «sed» dentro de un guion es
+el de BusyBox sin enlaces en /bin; se vuelve a ejecutar por /proc/self/exe) y
+la orden **openssl** 3.5; para HTTP usa **CURL**, el de Hispa-64. Pedir uno
+(HTTP-01, nginx sirve el reto desde `publico/.well-known`):
+
+    ADMIN BUSYBOX sh /acme.sh --home /casa/.servicios/acme --issue -d ejemplo.es \
+      -w /casa/.servicios/nginx/webs/ejemplo.es/publico --keylength ec-256 --server letsencrypt
+    ADMIN BUSYBOX sh /acme.sh --home /casa/.servicios/acme --install-cert -d ejemplo.es --ecc \
+      --key-file /casa/.servicios/nginx/webs/ejemplo.es/certificado/clave.pem \
+      --fullchain-file /casa/.servicios/nginx/webs/ejemplo.es/certificado/fullchain.pem
+
+El servicio `acme` (`BUSYBOX sh /acme-renueva.sh`, como `web`) corre
+`acme.sh --cron` una vez al día: renueva y vuelve a dejar los archivos; nginx
+los lee en la siguiente conexión.
+
+### La prueba
+
+`pruebas_servidor.sh T pila` (no va en las de siempre: pide los paquetes en
+`build/paquetes`; y para acme.sh, `T/prog/CURL` y pebble en
+`build/descargas`): Hispa-64 en QEMU con `servidor`, los paquetes como
+módulos, sus `.servicio` en la casa; desde el anfitrión, HTTP y HTTPS (con una
+autoridad de la prueba), `openssl s_client` 3.5 sin pedir nada → «Negotiated
+TLS1.3 group: X25519MLKEM768»; sin ML-KEM → X25519; TLS 1.2 solo AEAD; CBC y
+TLS 1.1, rechazados; HTTP/2; gzip y un archivo grande; 150 conexiones a la
+vez; PHP por PHP-FPM y sus extensiones; acme.sh contra **pebble** 2.10.3 (el
+ACME de pruebas de Let's Encrypt, en el anfitrión, con un DNS de la prueba que
+lo manda todo a 127.0.0.1): el certificado pedido, instalado y servido sin
+reiniciar; `SERVICIO reinicia/para/arranca nginx`, su registro, y apagar.
