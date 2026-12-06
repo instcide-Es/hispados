@@ -57,7 +57,7 @@ mira "(SONIDO-6) el DMA que se para tras cada vuelta y solo vuelve parándolo y 
   "^ESCALERA 5 (parar el canal y arrancarlo otra vez desde el principio): la lectura, de [0-9]* a [0-9]* del anillo: SE MUEVE" \
   "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga reanimada, handshake 1$" "^PRUEBA: un tono largo por el DMA"
 S=$X/sindma.txt
-mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^DMA (al no ir): SAR "
+mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^FOTO del DMA (al no ir): SAR "
 S=$X/prueba.txt
 mira "con lpe_prueba=1 (la memoria de prueba): 1 y 2 pitidos por el SSP0 (altavoces, auriculares), 3 y 4 por el SSP2" \
   "^PRUEBA: 1 pitido(s) por el SSP0 y los ALTAVOCES$" "^PRUEBA: 2 pitido(s) por el SSP0 y los AURICULARES$" "^PRUEBA: 3 pitido(s) por el SSP2 y los ALTAVOCES$" \
