@@ -19,7 +19,8 @@ N64=$(dirname "$(dirname "$AQUI")")
 S=${1:?uso: hazmemoria.sh SALIDA [CARPETA_DEL_FIRMWARE]}
 FW=${2:-}
 mkdir -p "$S"
-CD=0 VDI=0 "$N64/imagen.sh" "$S" > "$S/imagen.txt" 2>&1 || { tail -5 "$S/imagen.txt" >&2; exit 1; }
+# ([Hispa-Servidor] memoria de prueba: sin la clave ML-DSA-65 de la familia, se hace igual)
+CLAVE_PQ_PENDIENTE=1 CD=0 VDI=0 "$N64/imagen.sh" "$S" > "$S/imagen.txt" 2>&1 || { tail -5 "$S/imagen.txt" >&2; exit 1; }
 I="$S/hispa64.img"
 read -r e1 _ <<< "$(sgdisk -i 1 "$I" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
 read -r c3 _ <<< "$(sgdisk -i 3 "$I" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"

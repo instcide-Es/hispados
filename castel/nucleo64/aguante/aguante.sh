@@ -17,7 +17,8 @@ T=/tmp/hispa64-aguante
 mkdir -p "$T"
 IMG=${2:-}
 if [ -z "$IMG" ]; then
-  WEB=1 nice "$AQUI/../imagen.sh" "$T/img" > "$T/img.txt" 2>&1 || { tail -3 "$T/img.txt"; exit 2; }
+  # ([Hispa-Servidor] imagen de prueba: sin la clave ML-DSA-65 de la familia, se hace igual)
+  CLAVE_PQ_PENDIENTE=1 WEB=1 nice "$AQUI/../imagen.sh" "$T/img" > "$T/img.txt" 2>&1 || { tail -3 "$T/img.txt"; exit 2; }
   IMG=$T/img/hispa64.img
 fi
 MIN=$(python3 -c "print(int(float('$H') * 60))")

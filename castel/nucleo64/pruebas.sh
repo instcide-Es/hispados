@@ -2851,7 +2851,9 @@ else ko "[etapa 12] la clave de ACTUALIZAR no es la de clave.cas"; fi
 # los programas: los de la unidad, ACTUALIZAR con la clave de prueba y HISPA64.INS
 P12=$E12/prog; mkdir -p "$P12"; cp -l "$T"/prog/* "$P12/" 2> /dev/null || cp "$T"/prog/* "$P12/"
 PUB12=$(python3 -I "$IN/catalogo64.py" clave "$E12/prueba.key")
-CLAVE_PRUEBA=$PUB12 "$IN/hazinstalar.sh" "$E12/ap" > "$E12/ap.txt" 2>&1
+# ([Hispa-Servidor] y la ML-DSA-65 de prueba: prueba.key.mldsa65; las dos firmas)
+PUBQ12=$(python3 -I "$IN/catalogo64.py" publicapq "$E12/prueba.key")
+CLAVE_PRUEBA=$PUB12 CLAVE_PRUEBA_PQ=$PUBQ12 "$IN/hazinstalar.sh" "$E12/ap" > "$E12/ap.txt" 2>&1
 rm -f "$P12/ACTUALIZAR" "$P12/HISPA64.INS"; cp "$E12/ap/ACTUALIZAR" "$P12/ACTUALIZAR"
 "$IN/hazinstalar.sh" "$E12/ap2" > /dev/null 2>&1      # (la de siempre, otra vez: con la clave de la familia)
 # [etapa 13, AC-1] la de prueba, en su objeto (que no queda): la de siempre lleva
@@ -2864,6 +2866,7 @@ PY
 }
 RZ12=$(dirname "$C")
 if clave12 "$E12/ap2/ACTUALIZAR" && ! clave12 "$E12/ap/ACTUALIZAR" && [ -z "$(ls "$RZ12"/build/instalar-obj/actualizar-prueba.* 2> /dev/null)" ] \
+   && [ ${#PUBQ12} = 3904 ] && grep -qaF "$PUBQ12" "$E12/ap/ACTUALIZAR" && ! grep -qaF "$PUBQ12" "$E12/ap2/ACTUALIZAR" \
    && [ ! -e "$RZ12/build/instalar-obj/actualizar.prueba" ]; then
   ok "[etapa 13] AC-1: ACTUALIZAR con la clave de prueba se hace en su propio objeto (que se borra): la de siempre, después, lleva la de la familia; la de prueba, no"
 else ko "[etapa 13] AC-1: la clave de prueba se cuela o queda su objeto"; fi
@@ -3082,6 +3085,20 @@ $CT12 sistema "$SV12/SISTEMA-0.99.1.H64" 0.99.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM
 cp "$P12/HOLA" "$E12/HOLAPAQ"; $CT12 paquete "$SV12/hola-1.0.H64P" hola 1.0 "Un paquete de prueba" "$E12/HOLAPAQ"
 $CT12 catalogo "$SV12" --serie 100 > /dev/null && $CT12 firma "$SV12" "$E12/prueba.key"
 cp "$SV12"/* "$E12/srvmal/"; sed -i 's/^serie=100/serie=200/' "$E12/srvmal/CATALOGO.TXT"         # (cambiado después de firmar)
+# [Hispa-Servidor] la doble firma: sin la ML-DSA-65; con un bit cambiado en la
+# ML-DSA-65; con un bit cambiado en la Ed25519 (la otra, buena en los tres)
+mkdir -p "$E12/srvsinpq" "$E12/srvpqmala" "$E12/srvedmala"
+for d12 in srvsinpq srvpqmala srvedmala; do cp "$SV12"/* "$E12/$d12/"; done
+head -1 "$SV12/CATALOGO.FIR" > "$E12/srvsinpq/CATALOGO.FIR"
+python3 -I - "$SV12/CATALOGO.FIR" "$E12" <<'PY'
+import sys
+l = open(sys.argv[1], 'rb').read().split(b'\r\n')
+def bit(x, i):
+    n, h = x.split(b' '); b = bytearray(bytes.fromhex(h.decode())); b[i] ^= 0x10
+    return n + b' ' + b.hex().encode()
+open(sys.argv[2] + '/srvpqmala/CATALOGO.FIR', 'wb').write(l[0] + b'\r\n' + bit(l[1], 1700) + b'\r\n')
+open(sys.argv[2] + '/srvedmala/CATALOGO.FIR', 'wb').write(bit(l[0], 40) + b'\r\n' + l[1] + b'\r\n')
+PY
 cp "$SV12"/*.H64* "$E12/srvviejo/"; $CT12 catalogo "$E12/srvviejo" --serie 50 > /dev/null && $CT12 firma "$E12/srvviejo" "$E12/prueba.key"
 PIDS12=""
 srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
@@ -3092,18 +3109,25 @@ srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
 }
 TAM12=$(stat -c %s "$SV12/SISTEMA-0.99.1.H64")
 srv12 PS12 "$SV12" --corta SISTEMA-0.99.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
+srv12 PQ112 "$E12/srvsinpq"; srv12 PQ212 "$E12/srvpqmala"; srv12 PQ312 "$E12/srvedmala"
 U12="ACTUALIZAR --si --desde http://10.0.2.2"
 # shellcheck disable=SC2086
-arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
-if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con su firma buena (Ed25519, la de PRUEBA (no la de la familia)): " \
+arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PQ112/64/{intro}{indicador}$U12:$PQ212/64/{intro}{indicador}$U12:$PQ312/64/{intro}{indicador}$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
+if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (ni Ed25519 ni ML-DSA-65)$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, las de PRUEBA (no las de la familia)): " \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.16.3; grubenv actual=A nueva=B probar=1$"; then
-  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
+  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519 y ML-DSA-65); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
+# [Hispa-Servidor] la doble firma, en el sistema instalado (de la misma vuelta)
+if hay "$E12/u1.txt" "^ACTUALIZAR: MAL: al catálogo le falta la firma ML-DSA-65$" && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (ML-DSA-65)$" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (Ed25519)$" \
+   && ! grep -q 'SISTEMA' "$E12/srvsinpq.txt" "$E12/srvpqmala.txt" "$E12/srvedmala.txt"; then
+  ok "[Hispa-Servidor] ACTUALIZAR quiere las DOS firmas del catálogo (Ed25519 y ML-DSA-65): solo con la Ed25519, con un bit cambiado en la ML-DSA-65 o en la Ed25519, rechazado (sin bajar nada) y lo dice; con las dos buenas, se usa"
+else ko "[Hispa-Servidor] ACTUALIZAR y la doble firma: $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|el catálogo)' | head -6 | paste -sd '|')"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
 # shellcheck disable=SC2086
 arr12 "$E12/u2.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" "$U12:$PV12/64/{intro}{indicador}ACTUALIZAR estado{intro}{indicador}HOLAPAQ paquete{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?

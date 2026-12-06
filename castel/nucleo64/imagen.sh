@@ -172,6 +172,27 @@ import re, sys
 k = bytes(int(x, 16) for x in re.findall(r'0x([0-9A-F]{2})', open(sys.argv[1]).read()))
 sys.exit(0 if len(k) == 32 and k in open(sys.argv[2], 'rb').read() else 1)
 PY
+  # [Hispa-Servidor] y la ML-DSA-65 de la familia (firma/clave_mldsa65.h): sin
+  # ella, ese ACTUALIZAR no acepta ningún catálogo (hacen falta las dos firmas)
+  # y quien instale la imagen se queda sin actualizaciones. Mientras la familia
+  # no tenga su clave, la imagen del usuario no se hace (CLAVE_PQ_PENDIENTE=1:
+  # se hace igual, para probar, y lo dice)
+  c=0
+  python3 -I - "$AQUI/firma/clave_mldsa65.h" "$S/prog/ACTUALIZAR" <<'PY' || c=$?
+import re, sys
+t = open(sys.argv[1], encoding='utf-8').read().split('#define CLAVE_PQ_FAMILIA_HEX', 1)[1]
+h = ''.join(re.findall(r'"([0-9a-fA-F]*)"', t.split('#endif')[0]))
+if not h:
+    sys.exit(3)
+sys.exit(0 if len(h) == 3904 and h.encode() in open(sys.argv[2], 'rb').read() else 1)
+PY
+  if [ $c = 3 ] && [ "${CLAVE_PQ_PENDIENTE:-0}" = 1 ]; then
+    echo "imagen.sh: AVISO: la familia aún no tiene su clave ML-DSA-65 (firma/clave_mldsa65.h): el ACTUALIZAR de esta imagen no aceptará ningún catálogo (CLAVE_PQ_PENDIENTE=1: solo para probar)" >&2
+  elif [ $c = 3 ]; then
+    echo "imagen.sh: la familia aún no tiene su clave ML-DSA-65 (firma/clave_mldsa65.h, vacía): el ACTUALIZAR de esta imagen no aceptaría ningún catálogo. Se crea con firma/LEEME.TXT (apartado 8); para una imagen de prueba, CLAVE_PQ_PENDIENTE=1" >&2; exit 1
+  elif [ $c != 0 ]; then
+    echo "imagen.sh: ACTUALIZAR no lleva la clave ML-DSA-65 de la familia (¿la de prueba?): no se hace la imagen" >&2; exit 1
+  fi
 fi
 # [etapa 13] las firmas de lo que llega a la unidad (antes de comprimir), en FIRMAS.TAR
 FIRMA_SH=$AQUI/firma/firma.sh
