@@ -104,6 +104,7 @@ O=(
   "md \"Año 2026 ñandú\"" "dir" "cd \\" "cd $corto" "cd" "cd \\"
   "\"c:\\Mis juegos\\Programa de prueba\" uno \"dos tres\"" "cd Mis juegos" "\"Programa de prueba\" cuatro" "cd \\"
   "copy \"Canción de cuna.txt\" \"c:\\Mis juegos\\Half-Life\\Canción copiada al juego.txt\"" "type \"c:\\Mis juegos\\Half-Life\\Canción copiada al juego.txt\""
+  "echo \"a > b\" > \"Con comillas.txt\"" "echo una \" suelta > suelta.txt"
   "md nombre/malo" "md \"con:dos puntos\"" "md \"con<menor\"" salir apagar)
 ESCRIBE=1 CAPTURAS=$X DISCO=$C ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${O[@]}" > $X/largos.sal 2>&1
 S=$X/largos.sal
@@ -122,7 +123,9 @@ for n in "Otra copia más.txt" "Canción.txt" "carta 1.txt" "Carta 2.txt" "Año 
 grep -q "Informe de diciembre\|carta3\|Subcarpeta" $X/mdir.txt && { bien=0; echo "        sobra lo borrado"; }
 saca $C "Carpeta de prueba con nombre largo/Otra copia más.txt" $X/x.txt && [ "$(cat $X/x.txt | tr -d '\r')" = "hola desde un nombre largo" ] || { bien=0; echo "        lo copiado no es lo escrito"; }
 saca $C "Mis juegos/Half-Life/Canción copiada al juego.txt" $X/y.txt && cmp -s $X/y.txt $U/cuna.txt || { bien=0; echo "        la canción copiada no es igual"; }
-if [ $bien = 1 ] && sano $C; then ok "lo escrito con nombres largos: mtools los ve (Otra copia más.txt, Canción.txt, Año 2026 ñandú...), lo borrado se ha ido entero y fsck.fat lo da por sano"
+saca $C "Con comillas.txt" $X/q.txt && [ "$(tr -d '\r' < $X/q.txt)" = '"a > b"' ] || { bien=0; echo "        el «>» entre comillas: $(cat $X/q.txt 2> /dev/null)"; }
+saca $C SUELTA.TXT $X/q2.txt && [ "$(tr -d '\r' < $X/q2.txt)" = 'una " suelta' ] || { bien=0; echo "        una comilla suelta: $(cat $X/q2.txt 2> /dev/null)"; }
+if [ $bien = 1 ] && sano $C; then ok "el «>» entre comillas es del texto y una comilla suelta no estorba; lo escrito con nombres largos: mtools los ve (Otra copia más.txt, Canción.txt, Año 2026 ñandú...), lo borrado se ha ido entero y fsck.fat lo da por sano"
 else ko "los nombres largos escritos no quedan bien:"; sed 's/^/        /' $X/mdir.txt | head -12; sed 's/^/        /' $P/fsck.txt | head -6; fi
 
 # ---- 3. en la Consola del escritorio (la ventana: Tab y Mayús+Tab llegan por el terminal) ----

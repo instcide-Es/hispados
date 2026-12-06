@@ -1063,15 +1063,23 @@ módulo UOrdenes
     ; la orden va a ese archivo
     función haz(t: puntero a byte)
         variable i, j, k, m: nat32
-        variable añade, dentro: bool
+        variable añade, dentro, pares: bool
         variable archivo: arreglo [LÍNEA] de byte
         copiar_hasta(trabajo, t, LÍNEA)
         m := NINGUNO
-        ; (NOMBRES-LARGOS) el «>» que no va entre comillas
+        ; (NOMBRES-LARGOS) el «>» que no va entre comillas (si están pares: una
+        ; comilla suelta, «ECHO " > A.TXT», es una letra más, como en el DOS)
+        i := 0
+        k := 0
+        mientras trabajo[i] <> 0 hacer
+            si trabajo[i] = '"' entonces k := k + 1 fin
+            i := i + 1
+        fin
+        pares := k mod 2 = 0
         i := 0
         dentro := falso
         mientras trabajo[i] <> 0 y (trabajo[i] <> '>' o dentro) hacer
-            si trabajo[i] = '"' entonces dentro := no dentro fin
+            si trabajo[i] = '"' y pares entonces dentro := no dentro fin
             i := i + 1
         fin
         si trabajo[i] = '>' entonces
