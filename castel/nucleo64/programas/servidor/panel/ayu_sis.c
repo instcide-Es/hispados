@@ -379,6 +379,17 @@ static int puerto_de(const char *s)
 	return v >= 1 && v <= 65535 ? v : 0;
 }
 
+/* [fase 3] abrir PUERTO/PROTO desde DESDE (lo de antes de ese puerto, fuera): para
+ * a_abre y para la primera entrada (que ya ha preguntado en la consola) */
+int cortafuegos_abre(int pu, const char *pr, const char *de, char *sal, size_t cabe)
+{
+	char g[400], n[500], e[40];
+	val_seguridad("cf_abrir", g, sizeof g);
+	snprintf(e, sizeof e, "%d/%s:%s", pu, pr, de);
+	lista_sin(g, pu, pr, e, n, sizeof n);
+	return pon_abrir(n, sal, cabe);
+}
+
 void a_abre(pet *p, resp *r)
 {
 	int pu = puerto_de(arg(p, "puerto"));
@@ -406,10 +417,10 @@ void a_abre(pet *p, resp *r)
 		copia(r->texto, "Para abrir un puerto a todo Internet hace falta confirmar con el código de tu aplicación.", sizeof r->texto);
 		return;
 	}
-	val_seguridad("cf_abrir", g, sizeof g);
+	(void)g;
+	(void)n;
 	snprintf(e, sizeof e, "%d/%s:%s", pu, pr, de);
-	lista_sin(g, pu, pr, e, n, sizeof n);
-	if (pon_abrir(n, sal, sizeof sal) != 0) {
+	if (cortafuegos_abre(pu, pr, de, sal, sizeof sal) != 0) {
 		r_mal(r, "SEGURIDAD dice: %s", sal);
 		return;
 	}

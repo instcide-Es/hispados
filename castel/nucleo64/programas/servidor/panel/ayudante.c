@@ -1683,19 +1683,154 @@ fin_sin:
 	crypto_wipe(&r.galleta, sizeof r.galleta);
 }
 
+/* ---- [fase 3] la primera entrada: el 2FA, comprobado antes de seguir ---- */
+static void secreto_en_grupos(const char *s)
+{
+	int i;
+	for (i = 0; s[i]; i++) {
+		if (i && i % 4 == 0)
+			putchar(' ');
+		putchar(s[i]);
+	}
+}
+
+int ayudante_2fa_primera(const char *cuenta)
+{
+	uint8_t s[20];
+	char sec[40], uri[300], c[64], cod[16], *q;
+	struct dosf *d;
+	int malas = 0, i, k;
+	int64_t paso;
+	jb j;
+	mkdir(p_dir_panel(), 0700);
+	lee_ajustes();
+	lee_2fa();
+	d = df_de(cuenta, 0);
+	if (d && d->secreto[0]) {
+		char t[16];
+		printf("  «%s» ya tiene el 2FA dado de alta.\n", cuenta);
+		if (cu_lee_linea("  ¿Hacerlo otra vez, con un secreto nuevo? [s/N]: ", t, sizeof t))
+			return -1;
+		if (t[0] != 's' && t[0] != 'S')
+			return 0;
+	}
+	if (azar(s, sizeof s) < 0)
+		return -1;
+	base32_cod(s, sizeof s, sec, sizeof sec);
+	uri_otp(cuenta, sec, uri, sizeof uri);
+	printf("  Para entrar en el Panel hacen falta la contraseña y un código del móvil.\n");
+	printf("  1. Abra en el móvil una aplicación de códigos (Aegis, FreeOTP, Google Authenticator...).\n");
+	printf("  2. Lea con ella este código QR:\n\n");
+	q = qr_texto(uri);
+	printf("%s\n", q ? q : "");
+	free(q);
+	printf("  O escriba a mano este secreto: ");
+	secreto_en_grupos(sec);
+	printf("\n  (Tipo TOTP, 6 cifras, cada 30 segundos.)\n");
+	for (;;) {
+		if (cu_lee_linea("  3. Escriba el código de 6 cifras que sale en la aplicación: ", c, sizeof c)) {
+			crypto_wipe(s, sizeof s);
+			return -1;
+		}
+		for (i = 0, k = 0; c[i] && k < 7; i++)
+			if (c[i] != ' ' && c[i] != '-')
+				cod[k++] = c[i];
+		cod[k] = 0;
+		paso = k == 6 ? totp_comprueba(s, sizeof s, cod, ahora_s(), 0) : -1;
+		if (paso >= 0)
+			break;
+		malas++;
+		printf("  Ese código no vale. Mire que sea el de «Panel Hispa» y que la hora del móvil esté bien.\n");
+		if (malas % 3 == 0) {
+			printf("  El secreto, otra vez: ");
+			secreto_en_grupos(sec);
+			printf("\n");
+		}
+	}
+	crypto_wipe(s, sizeof s);
+	d = df_de(cuenta, 1);
+	if (!d) {
+		printf("  No caben más cuentas con 2FA.\n");
+		return -1;
+	}
+	copia(d->secreto, sec, sizeof d->secreto);
+	d->ultimo = paso;
+	jb_ini(&j);
+	codigos_nuevos(d, &j);
+	if (guarda_2fa() < 0) {
+		printf("  No se puede guardar el 2FA: %s\n", strerror(errno));
+		jb_lib(&j);
+		return -1;
+	}
+	crypto_wipe(sec, sizeof sec);
+	p_apunta("consola (primera entrada): el 2FA de «%s», dado de alta y comprobado", cuenta);
+	printf("  El código vale: 2FA dado de alta.\n\n");
+	printf("  Estos son los 10 códigos de recuperación. Cada uno vale una vez,\n");
+	printf("  si pierde el móvil. Apúntelos en un papel y guárdelo bien:\n");
+	{
+		char *x = j.d ? strchr(j.d, '[') : 0;
+		while (x && (x = strchr(x, '"'))) {
+			char *y = strchr(x + 1, '"');
+			if (!y)
+				break;
+			printf("    %.*s\n", (int)(y - x - 1), x + 1);
+			x = y + 1;
+		}
+	}
+	jb_lib(&j);
+	if (cu_lee_linea("  Pulse Intro cuando los tenga apuntados. ", c, sizeof c))
+		return -1;
+	return 1;
+}
+
+/* ---- [fase 3] desde dónde se abre el panel (panel.txt y el cortafuegos) ---- */
+int ayudante_desde(const char *de, char *m, size_t cabe)
+{
+	char sal[2000];
+	if (strcmp(de, "tunel") && strcmp(de, "todos")) {
+		snprintf(m, cabe, "tunel o todos");
+		return -1;
+	}
+	mkdir(p_dir_panel(), 0700);
+	lee_ajustes();
+	copia(aj_desde, de, sizeof aj_desde);
+	if (guarda_ajustes() < 0) {
+		snprintf(m, cabe, "no se puede guardar panel.txt: %s", strerror(errno));
+		return -1;
+	}
+	if (cortafuegos_abre(aj_puerto, "tcp", de, sal, sizeof sal) != 0) {
+		snprintf(m, cabe, "SEGURIDAD dice: %s", sal);
+		return -1;
+	}
+	p_apunta("consola: el panel (puerto %d), %s", aj_puerto, strcmp(de, "tunel") ? "desde cualquier sitio" : "solo por Tailscale");
+	snprintf(m, cabe, "el puerto %d, abierto %s", aj_puerto, strcmp(de, "tunel") ? "desde cualquier sitio" : "solo por Tailscale (o WireGuard)");
+	return 0;
+}
+
 /* ---- la consola: ADMIN PANEL 2fa|alta|2fa-quita CUENTA ---- */
 int ayudante_consola(int argc, char **argv)
 {
 	cu_usuario u[CU_MAX];
 	int n, k;
 	struct dosf *d;
+	if (argc >= 1 && geteuid() != 0 && !p_prueba()) {
+		printf("PANEL: hace falta ser administrador: «ADMIN PANEL %s%s%s»\n", argv[0], argc > 1 ? " " : "", argc > 1 ? argv[1] : "");
+		return 1;
+	}
+	/* [fase 3] las de la edición servidor */
+	if (argc >= 1 && !strcmp(argv[0], "primera"))
+		return primera_main(argc - 1, argv + 1);
+	if (argc >= 1 && !strcmp(argv[0], "nginx"))
+		return primera_nginx();
+	if (argc >= 2 && !strcmp(argv[0], "desde")) {
+		char m[300];
+		int x = ayudante_desde(argv[1], m, sizeof m);
+		printf("PANEL: %s%s\n", x ? "no se puede: " : "", m);
+		return x ? 1 : 0;
+	}
 	if (argc < 2) {
 		printf("uso: PANEL 2fa|alta|2fa-quita CUENTA\n");
 		return 2;
-	}
-	if (geteuid() != 0 && !p_prueba()) {
-		printf("PANEL: hace falta ser administrador: «ADMIN PANEL %s %s»\n", argv[0], argv[1]);
-		return 1;
 	}
 	mkdir(p_dir_panel(), 0700);
 	n = cu_lee(u, CU_MAX);
@@ -1814,6 +1949,8 @@ int ayudante_main(void)
 	chmod(p_dir_panel(), 0700);
 	lee_ajustes();
 	lee_2fa();
+	/* [fase 3] lo que dejó la primera entrada (nginx delante del panel) */
+	ayudante_pendiente();
 	/* (la contraseña falsa: para que una cuenta que no existe tarde lo mismo) */
 	{
 		char c[33];
