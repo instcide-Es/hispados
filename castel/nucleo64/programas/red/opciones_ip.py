@@ -8,7 +8,7 @@
 #  que el invitado conteste «puerto inalcanzable» (ICMP 3/3) con los 68
 #  octetos (la cabecera entera y 8 más) y que, después, siga vivo (un eco de
 #  ICMP con respuesta).
-#  [0.16.3] Y los BAJOS n.º 3 y 4 de esa auditoría: después, 4 paquetes con un
+#  [0.16.4] Y los BAJOS n.º 3 y 4 de esa auditoría: después, 4 paquetes con un
 #  origen que no puede venir de fuera (127.0.0.1, 224.0.0.5, 255.255.255.255
 #  y la difusión de la subred: el invitado los tira y los cuenta como malos;
 #  pruebas.sh lo mira en «Después de la red»), un eco y un UDP a un puerto
@@ -46,7 +46,7 @@ def ip(proto, cuerpo, opciones=b"", ident=1, de=IP_NOS, a=IP_INV, mac=MAC_INV):
     return mac + MAC_NOS + b"\x08\x00" + c + cuerpo
 
 
-# [0.16.3] los BAJOS n.º 3 y 4 de la auditoría del 02/12/2026
+# [0.16.4] los BAJOS n.º 3 y 4 de la auditoría del 02/12/2026
 DIF_SUBRED = socket.inet_aton("10.0.2.255")
 TODOS = b"\xff" * 6
 
