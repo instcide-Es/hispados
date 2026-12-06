@@ -65,7 +65,7 @@
  *    y escribe, solo en la DRAM del DSP; y no se reprograma un canal que no
  *    se ha parado.
  * SONIDO.INI: lpe_ram=0 (no probar el DMA con el anillo en la memoria del
- * equipo; 2: también con la lista enlazada), lpe_dma=0 (no probar el DMA:
+ * equipo; 1: sin la lista enlazada), lpe_dma=0 (no probar el DMA:
  * solo los pitidos a mano).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifdef LPE_SIM
@@ -140,6 +140,8 @@ static u64 ciclos(void)
 #define D_CFG_LO 0x40
 #define D_CFG_HI 0x44
 #define D_MASK(k) (0x310 + (k) * 8)
+#define D_RAW(k) (0x2C0 + (k) * 8)	/* lo pendiente sin tapar: 0 fin de la transferencia, 1 fin de un trozo, 2 y 3 origen y destino, 4 error */
+#define D_CLEAR(k) (0x338 + (k) * 8)	/* y para borrarlo */
 #define D_CFG 0x398
 #define D_CH_EN 0x3A0
 #define D_FIFO(k) (0x400 + (k) * 4)
@@ -154,7 +156,7 @@ enum {
 	P_SSP = 10,		/* + el puerto: medir a qué ritmo corre */
 	P_PITIDO = 20,		/* + el número de pitidos (1 a 4) */
 	P_SALIDAS = 30, P_DRAM = 31, P_DSP = 32,
-	P_DMA = 40,		/* + trozos * 16 + memoria * 4 + handshake * 2 + modo */
+	P_DMA = 40,		/* + trozos * 16 + memoria * 8 + handshake * 4 + modo (0 lista, 1 recarga, 2 recarga con borrado) */
 	P_MARCHA = 80,		/* el DMA y el SSP, ya para sonar */
 	P_SONANDO = 81		/* los tres primeros segundos sonando */
 };
@@ -631,6 +633,22 @@ static void dma_para(void)
 	ssp_para();
 }
 
+/* (SONIDO-5) En el Acer One 10 (06/12) el DMA con recarga automática dio UNA
+ * vuelta al anillo y se quedó parado 128 octetos después, con el canal aún
+ * «en marcha» (CH_EN 1): la Sonido-4 lo dio por bueno (una vuelta) y el
+ * sonido de inicio no sonó. El DesignWare, tras cada trozo, espera a que se
+ * le borre el aviso de «fin de trozo» antes de recargar (aunque el aviso
+ * esté tapado). El modo 2, «recarga con borrado», se lo borra cada vez que
+ * el servicio pasa (cada 10 ms): sigue dando vueltas, con un hueco de hasta
+ * 10 ms por vuelta (cada 0,34 s). Lo fino es la lista enlazada */
+static void dma_borrado(void)
+{
+	int k;
+
+	for (k = 0; k < 5; k++)
+		ESC(Z_DMA, D_CLEAR(k), 1);
+}
+
 /* el canal 0 y el SSP, en marcha sobre el anillo de «mem», en ese modo. 0 si
  * no se puede: (SONIDO-3) el canal sigue en marcha y no se deja parar (no
  * se le cambian las direcciones a un DMA que está moviendo datos) */
@@ -706,7 +724,8 @@ static int dma_arranca(int mem, int modo, u32 hs)
  * del anillo al ritmo de 48 kHz y dar la vuelta, con el canal aún en marcha */
 static int dma_prueba(int mem, int modo, u32 hs)
 {
-	static const char *const nm[] = { "la DRAM del DSP", "la memoria del equipo" }, *const nd[] = { "lista enlazada", "recarga automática" };
+	static const char *const nm[] = { "la DRAM del DSP", "la memoria del equipo" }, *const nd[] = { "lista enlazada", "recarga automática", "recarga con borrado" };
+	u32 crudo_t = 0, crudo_b = 0;
 	u32 sar, antes, base = an_dma[mem], avance = 0, vueltas = 0, fuera = 0, quieto = 0, atras = 0, k, ritmo, mas_quieto = 0, quieto_en = 0, paso_max = 0;
 	u64 t0, t;
 	int bien;
@@ -718,8 +737,12 @@ static int dma_prueba(int mem, int modo, u32 hs)
 		return 0;
 	t0 = ahora_us();
 	antes = LEE(Z_DMA, D_SAR);
-	for (k = 0; k < 60; k++) {
+	for (k = 0; k < 110; k++) {
 		lpe_espera_ms(10);
+		crudo_t |= LEE(Z_DMA, D_RAW(0));
+		crudo_b |= LEE(Z_DMA, D_RAW(1));
+		if (modo == 2)
+			dma_borrado();
 		sar = LEE(Z_DMA, D_SAR);
 		if (k < 3)
 			lpe_apunta("  a los %u ms: SAR %08Xh, CH_EN %Xh, SSSR %08Xh, cola %08Xh", (k + 1) * 10, sar, LEE(Z_DMA, D_CH_EN), LEE(Z_SSP, S(SSSR)),
@@ -741,17 +764,19 @@ static int dma_prueba(int mem, int modo, u32 hs)
 		if (sar != antes)
 			quieto = 0;
 		antes = sar;
-		if (vueltas >= 1 && k >= 40)
+		/* ((SONIDO-5) DOS vueltas: en el Acer, con la recarga, daba una y se paraba) */
+		if (vueltas >= 2 && k >= 40)
 			break;
 	}
 	t = ahora_us();
 	ritmo = (u32)(t - t0) ? divide64((u64)avance * 1000000, (u32)(t - t0)) : 0;
 	/* ((SONIDO-4) desde 130000: en el Acer daba vueltas bien, a 1984 octetos cada
 	 * 10 ms, y la cuenta entera salió en 159598 por un rato quieto: se dice cuál) */
-	bien = vueltas >= 1 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 130000 && ritmo < 230000;
+	bien = vueltas >= 2 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 130000 && ritmo < 230000 && mas_quieto <= 3;
 	lpe_apunta("DMA: el anillo en %s, con %s, handshake %u, los trozos contados en %s: %s (la lectura avanza %u octetos por segundo; hacen falta 192000; vueltas: %u; fuera del anillo: %u veces; hacia atrás: %u)",
 		   nm[mem], nd[modo], hs, ts_div == 1 ? "octetos" : "transferencias", bien ? "VA" : "no va", ritmo, vueltas, fuera, atras);
-	lpe_apunta("  (lo más que ha estado quieta la lectura: %u ms, en la posición %u del anillo; lo más que avanza en 10 ms: %u octetos)", mas_quieto * 10, quieto_en, paso_max);
+	lpe_apunta("  (lo más que ha estado quieta la lectura: %u ms, en la posición %u del anillo; lo más que avanza en 10 ms: %u octetos; avisos sin tapar vistos: fin %Xh, trozo %Xh; ahora la lectura en %u)",
+		   mas_quieto * 10, quieto_en, paso_max, crudo_t, crudo_b, LEE(Z_DMA, D_SAR) - base);
 	visto_raro |= fuera || atras;
 	if (!bien)
 		dma_dice("al no ir");
@@ -807,6 +832,9 @@ static u32 lpe_posicion(void)
 
 static void lpe_cada_vez(void)
 {
+	/* (SONIDO-5) la recarga con borrado: el aviso de fin de trozo, borrado en cada pasada */
+	if (dma_va && dma_modo == 2 && !lpe_dejado)
+		dma_borrado();
 }
 
 static void salidas(void)
@@ -1086,7 +1114,7 @@ int lpe_buscar(struct tarjeta *t)
 	prueba = ini_n("lpe_prueba", 0);
 	forzar_patillas = ini_n("lpe_patillas", 0);
 	con_jack = ini_n("lpe_jack", 0);
-	con_ram = ini_n("lpe_ram", 1);
+	con_ram = ini_n("lpe_ram", 2);
 	con_dma = ini_n("lpe_dma", 1);
 	/* (solo con el LPE de mentira del núcleo, «lpesim»: las pruebas de la caja negra) */
 	clava_en = (ficha.hay & 4) ? ini_num_("lpe_clava") : -1;
@@ -1363,7 +1391,9 @@ int lpe_buscar(struct tarjeta *t)
 	if (!con_ram)
 		lpe_apunta("«lpe_ram=0» en SONIDO.INI: el DMA no se prueba con el anillo en la memoria del equipo");
 	else if (con_ram < 2)
-		lpe_apunta("DMA: con el anillo en la memoria del equipo solo se prueba la recarga automática (el DMA solo lee de ella); la lista enlazada, solo en la DRAM del DSP («lpe_ram=2» la prueba también)");
+		lpe_apunta("«lpe_ram=1» en SONIDO.INI: con el anillo en la memoria del equipo solo se prueba la recarga (el DMA solo lee de ella), sin la lista enlazada");
+	else
+		lpe_apunta("DMA: con el anillo en la memoria del equipo: la recarga automática, la recarga con borrado y, lo último, la lista enlazada (el DMA la lee de la memoria y escribe en ella lo hecho)");
 	visto_raro = 0;
 	for (u = 0; u < 2 && !dma_va; u++) {
 	/* (la segunda vuelta, solo si la lectura se salía del anillo o iba hacia
@@ -1377,8 +1407,14 @@ int lpe_buscar(struct tarjeta *t)
 				continue;
 			if (mem == 1 && (i == 1 || !con_ram))
 				continue;	/* (la del equipo ya se ha probado, o no se quiere) */
-			for (h = 0; h < 2 && !dma_va; h++)
-				for (modo = 0; modo < 2 && !dma_va; modo++) {
+			/* ((SONIDO-5) en la memoria del equipo, por este orden: la recarga, la
+			 * recarga con borrado y, lo último, la lista enlazada) */
+			for (k = 0; k < 6 && !dma_va; k++) {
+					static const u8 orden_ram[6][2] = { { 0, 1 }, { 0, 2 }, { 1, 1 }, { 1, 2 }, { 0, 0 }, { 1, 0 } };
+					static const u8 orden_dram[6][2] = { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 1, 0 }, { 1, 1 }, { 1, 2 } };
+
+					h = mem ? orden_ram[k][0] : orden_dram[k][0];
+					modo = mem ? orden_ram[k][1] : orden_dram[k][1];
 					if (fuera_de_plazo() || no_contesta())
 						continue;
 					/* (SONIDO-3) con el anillo en la memoria del equipo, SOLO la recarga
@@ -1389,8 +1425,8 @@ int lpe_buscar(struct tarjeta *t)
 					 * en SONIDO.INI se prueba también */
 					if (mem == 1 && modo == 0 && con_ram < 2)
 						continue;
-					if (!lpe_paso(P_DMA + u * 16 + mem * 4 + h * 2 + modo, "probar el DMA con el anillo en %s, %s, handshake %u%s", mem ? "la memoria del equipo" : "la DRAM del DSP",
-						      modo ? "recarga automática" : "lista enlazada", hs_de[puerto][h], u ? ", los trozos en transferencias" : ""))
+					if (!lpe_paso(P_DMA + u * 16 + mem * 8 + h * 4 + modo, "probar el DMA con el anillo en %s, %s, handshake %u%s", mem ? "la memoria del equipo" : "la DRAM del DSP",
+						      modo == 2 ? "recarga con borrado" : modo ? "recarga automática" : "lista enlazada", hs_de[puerto][h], u ? ", los trozos en transferencias" : ""))
 						continue;
 					if (dma_prueba(mem, modo, hs_de[puerto][h])) {
 						dma_va = 1;
@@ -1437,9 +1473,9 @@ int lpe_buscar(struct tarjeta *t)
 	estado.salida = SALIDA_ALTAVOZ;
 	estado.detecta = 0;
 	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail), SSP%d", puerto);
-	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; sin firmware: DMA en %s, %s", dma_mem ? "RAM" : "la DRAM", dma_modo ? "recarga" : "lista");
+	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; sin firmware: DMA en %s, %s", dma_mem ? "RAM" : "la DRAM", dma_modo == 2 ? "recarga con borrado" : dma_modo ? "recarga" : "lista");
 	lpe_apunta("EN MARCHA: SSP%d, DMA con el anillo en %s y %s, handshake %u%s", puerto, dma_mem ? "la memoria del equipo" : "la DRAM del DSP",
-		   dma_modo ? "recarga automática" : "lista enlazada", dma_hs, ts_div == 1 ? "" : " (los trozos, en transferencias)");
+		   dma_modo == 2 ? "recarga con borrado" : dma_modo ? "recarga automática" : "lista enlazada", dma_hs, ts_div == 1 ? "" : " (los trozos, en transferencias)");
 	t->empezar = lpe_empezar;
 	t->posicion = lpe_posicion;
 	t->cada_vez = lpe_cada_vez;

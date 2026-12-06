@@ -34,6 +34,8 @@ static u32 reloj_base = 25000000;	/* el del SSP: 25 o 19,2 MHz */
 static int por_trama;			/* cada entrada de la cola, una trama */
 static int con_lista = 1, con_recarga = 1;	/* lo que sabe hacer su DMA */
 static int con_dram = 1, con_ram = 1;
+static int recarga_espera;		/* (SONIDO-5) como el Acer: tras cada vuelta, la recarga espera a que se borre el aviso de fin de trozo */
+static int esperando_borrado;
 static int hs_alreves;			/* la transmisión, con el número de la recepción */
 static int en_transferencias;		/* el largo de los trozos del DMA, en transferencias (no en octetos) */
 static int empieza_por_registros;	/* con lista, el primer trozo es el de los registros (no el primero de la lista) */
@@ -169,6 +171,8 @@ static int dma_sirve(int p)		/* ¿alimenta el DMA la cola del SSP p? */
 
 	if (hs_alreves)
 		bueno = p * 2;
+	if (esperando_borrado)
+		return 0;
 	return (dmac[0x398 / 4] & 1) && (dmac[0x3A0 / 4] & 1) && (ssp[p][1] & 0x200000) && hs == bueno &&
 	       dmac[0x08 / 4] == 0xFF2A0010u + p * 0x1000 && !(dmac[0x40 / 4] & 0x100);
 }
@@ -213,8 +217,14 @@ static void avanza(double us)
 					sar_f = bloque_ini;
 					if (!bloque_n)
 						dmac[0x3A0 / 4] &= ~1u;
-				} else if ((dmac[0x40 / 4] & 0x40000000) && con_recarga && !(dmac[0x18 / 4] & 0x18000000))
+				} else if ((dmac[0x40 / 4] & 0x40000000) && con_recarga && !(dmac[0x18 / 4] & 0x18000000)) {
 					sar_f = bloque_ini = sar_ini;
+					if (recarga_espera) {
+						esperando_borrado = 1;
+						dmac[0] = (u32)sar_f;
+						break;
+					}
+				}
 				else
 					dmac[0x3A0 / 4] &= ~1u;
 			}
@@ -285,7 +295,13 @@ void sim_escribe(int z, u32 off, u32 v)
 		break;
 	}
 	case Z_DMA:
+		if (off == 0x340) {
+			esperando_borrado = 0;	/* el aviso de fin de trozo, borrado */
+			break;
+		}
 		if (off == 0x3A0) {
+			if (!(v & 1))
+				esperando_borrado = 0;
 			u32 que = (v >> 8) & 0xFF;
 
 			if ((que & 1) && (v & 1) && !(dmac[0x3A0 / 4] & 1)) {
@@ -429,6 +445,15 @@ static void mira(int bien, const char *que)
 		fallos++;
 }
 
+/* el servicio, pasando cada 10 ms (cada_vez) mientras suena */
+static void pasa(struct tarjeta *t, u32 us)
+{
+	for (; us >= 10000; us -= 10000) {
+		sim_espera_us(10000);
+		t->cada_vez();
+	}
+}
+
 int main(int argc, char **argv)
 {
 	const char *e = argc > 1 ? argv[1] : "acer";
@@ -454,6 +479,8 @@ int main(int argc, char **argv)
 		reloj_base = 19200000, por_trama = 1, con_lista = 0;
 	else if (!strcmp(e, "ram"))
 		con_dram = 0;
+	else if (!strcmp(e, "separa"))
+		con_dram = 0, recarga_espera = 1;
 	else if (!strcmp(e, "alreves"))
 		hs_alreves = 1, con_dram = 0, con_lista = 0;
 	else if (!strcmp(e, "sindma"))
@@ -499,7 +526,7 @@ int main(int argc, char **argv)
 			espera = atoi(argv[2]);
 	}
 	/* (SONIDO-4) la DRAM del DSP ya no se toca si no se pide: aquí se pide, menos en «ram» (lo del Acer de verdad) */
-	if (strcmp(e, "ram"))
+	if (strcmp(e, "ram") && strcmp(e, "separa"))
 		strcat(ini_texto, "lpe_dram=1\r\n");
 	rt[0xFF] = codec_id;
 	r = lpe_buscar(&t);
@@ -559,6 +586,8 @@ int main(int argc, char **argv)
 		     "reloj de 19,2 MHz (divisor 4/25), una trama por entrada (DMA de 32 bits) y recarga automática, porque la lista no va");
 	if (!strcmp(e, "ram"))
 		mira(strstr(estado.detalle, "RAM, recarga") != 0, "sin la DRAM del DSP: el anillo en la memoria del equipo, con la recarga automática (sin lista enlazada: el DMA solo lee)");
+	if (!strcmp(e, "separa"))
+		mira(strstr(estado.detalle, "RAM, recarga con borrado") != 0, "el DMA que tras cada vuelta espera a que le borren el aviso (el Acer): la recarga sola no vale (da una vuelta y se para); con borrado, sí");
 	if (!strcmp(e, "alreves"))
 		mira(strstr(estado.detalle, "RAM, recarga") != 0, "con el «handshake» al revés y sin lista: lo encuentra");
 	mira(anillo != 0, "el anillo, para servicio.c");
@@ -566,11 +595,11 @@ int main(int argc, char **argv)
 	mira(t.empezar() == 1, "empezar(): el DMA en marcha");
 	s0 = sonado[0];
 	p0 = t.posicion();
-	sim_espera_us(100000);
+	pasa(&t, 100000);
 	p1 = t.posicion();
 	mira(((p1 - p0) % ANILLO) > 18500 && ((p1 - p0) % ANILLO) < 19900, "posicion(): 19200 octetos en 100 ms (48 kHz, 16 bits, estéreo)");
 	for (i = 0; i < 12; i++) {
-		sim_espera_us(100000);
+		pasa(&t, 100000);
 		t.vigilar();
 	}
 	mira(t.posicion() < ANILLO && (dmac[0x3A0 / 4] & 1), "sigue dando vueltas al anillo tras 1,3 s (4 vueltas)");

@@ -8846,6 +8846,20 @@ puerto por las patillas (el SSP0), la ventana del ritmo desde 130000 (y se
 dice lo más que la lectura ha estado quieta y dónde), y el canal se para
 con el SSP aún pidiendo (y, si no, apagando el DMAC entero).
 
+**El sonido de inicio no sonó con la Sonido-4 («(SONIDO-5)»).** Lo que ya
+decía el registro de la Sonido-3 y no se leyó bien: con la recarga
+automática el DMA dio UNA vuelta al anillo (65.536 octetos) y se quedó
+parado 128 octetos después, con el canal aún «en marcha»: 65.664 octetos en
+0,41 s son los 159.598 por segundo que salieron. No era «por poco»: era un
+DMA que se para al recargar, y al bajar el listón la Sonido-4 lo dio por
+bueno. El DesignWare espera, tras cada trozo, a que se le borre el aviso de
+fin de trozo (aunque esté tapado). Desde la Sonido-5: para darlo por bueno
+hacen falta DOS vueltas y que la lectura no esté quieta más de 30 ms; hay
+un tercer modo, la «recarga con borrado» (el servicio borra los avisos en
+cada pasada, cada 10 ms: hasta 10 ms de hueco por vuelta); y, lo último, la
+lista enlazada en la memoria del equipo (lo fino; `lpe_ram=1` la quita). Se
+apuntan los avisos sin tapar que se ven y dónde queda la lectura.
+
 **La caja negra (`\SONIDO.PAS`).** Antes de cada paso que toca el equipo,
 `lpe.c` escribe en el disco qué paso es («curso=22 2 pitido(s) a mano por el
 SSP0 y los auriculares») y el registro hasta ahí (`\SONIDO.LOG`). Si el

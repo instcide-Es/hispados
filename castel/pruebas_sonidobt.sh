@@ -28,7 +28,7 @@ local X=$P/sonidobt R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S e
 rm -rf $X; mkdir -p $X
 if ! make -s -C $R build/lpe_sim build/acpi_sim > $X/make.txt 2>&1; then ko "no se hacen build/lpe_sim y build/acpi_sim: $(tail -2 $X/make.txt)"; return; fi
 # ---- 1. el LPE y el códec de mentira ----
-for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros ff ceros despacio sefrena i2cmuere; do
+for e in acer lento ram separa alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros ff ceros despacio sefrena i2cmuere; do
   $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
     ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*detalle //'))"
@@ -47,6 +47,10 @@ mira "con el reloj de 19,2 MHz: lo ve por el ritmo (36864), pone el divisor 4/25
 if ! grep -q "^PASO 3[12]" $X/ram.txt && grep -q "^DRAM del DSP: no se toca" $X/ram.txt && grep -q "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga automática, handshake 1$" $X/ram.txt; then
   ok "(SONIDO-4) la DRAM del DSP no se toca si no se pide (en el Acer, escribir en ella con el DSP en reinicio clava el equipo): el anillo, en la memoria del equipo con recarga, y por el SSP0 (el de las patillas puestas)"
 else ko "lpe_sim ram: toca la DRAM del DSP, o no acaba en la memoria del equipo por el SSP0: $(grep -m1 '^EN MARCHA\|^PASO 3[12]' $X/ram.txt)"; fi
+S=$X/separa.txt
+mira "(SONIDO-5) el DMA del Acer: con la recarga da UNA vuelta y se para (espera a que le borren el aviso de fin de trozo): ya no se da por bueno (hacen falta dos vueltas); con la recarga con borrado, sigue" \
+  "con recarga automática, handshake 1, los trozos contados en octetos: no va (la lectura avanza [0-9]* octetos por segundo; hacen falta 192000; vueltas: 1;" \
+  "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga con borrado, handshake 1$"
 S=$X/sindma.txt
 mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^DMA (al no ir): SAR "
 S=$X/prueba.txt
