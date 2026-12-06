@@ -447,6 +447,7 @@ módulo Ured
                     registro_vueltas := registro_vueltas + 1
                     si registro_vueltas >= 8 entonces       ; (RTL8168) cada 2 s, RED.LOG si RED.INI lo pide
                         registro_vueltas := 0
+                        vigilar_tarjeta()                   ; (TRAVELMATE-2) la RTL8139: el respaldo y sus cuentas
                         ; (0.8.18) cómo va TCP, si en estos 2 s han llegado más de 100 segmentos con datos
                         si Rtcp.c_datos - tcp_dicho >= 100 entonces
                             apunta4_callado("TCP: %u segmentos con datos (%u desordenados o repetidos, tirados; %u sin sitio entero), %u ACK mandados", Rtcp.c_datos, Rtcp.c_fuera, Rtcp.c_sin_sitio, Rtcp.c_acks)

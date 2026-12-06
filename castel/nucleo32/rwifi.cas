@@ -21,6 +21,9 @@
 ;    RealtekEnsayo=SI  (las pruebas; RTL8168) la RTL8139 de QEMU, en modo C+, con
 ;                      el controlador de la RTL8168 (rrtl.cas)
 ;    RealtekPuertos=SI (RTL8168) los registros de la Realtek, por los puertos
+;    RealtekSorda=SI   (las pruebas; TRAVELMATE-2) la RTL8139 con otra dirección en
+;                      sus registros: no le llega nada «para ella» (lo que parecía
+;                      pasar en el TravelMate), para probar el respaldo
 ;    Registro=SI       (RTL8168) lo que apunta RED.BIN, también en RED.LOG (al lado)
 ;  Lo cambian Configuración (el escritorio: un aviso del núcleo) y la
 ;  ventana del Wi-Fi (REDWIFI.BIN: la orden O_WIFI_PREFERIR); se guarda aquí.
@@ -52,6 +55,7 @@ módulo Rwifi
     ; C+, con el controlador de la 8168) y RealtekPuertos=SI (sus registros,
     ; por los puertos aunque estén en la memoria): rtarjeta.cas y rrtl.cas
     público variable ensayo_realtek, puertos_realtek: bool
+    público variable sorda_realtek: bool        ; (TRAVELMATE-2, las pruebas) RealtekSorda=SI
     ; (RTL8168) Registro=SI: lo que apunta el servicio, también en RED.LOG
     ; (al lado de RED.INI), para los equipos en los que no se puede escribir
     ; IPCONFIG /TODO (el ASUS por UEFI, sin teclado)
@@ -281,6 +285,12 @@ módulo Rwifi
             a_mayúsculas(v)
             ensayo_realtek := empieza_por(v, "SI") o empieza_por(v, "1")
             si ensayo_realtek entonces apunta("RED.INI: RealtekEnsayo=SI: la RTL8139 de QEMU, con el controlador de la RTL8168 (modo C+)") fin
+        fin
+        sorda_realtek := falso
+        si valor_de("RealtekSorda", v, 16) entonces
+            a_mayúsculas(v)
+            sorda_realtek := empieza_por(v, "SI") o empieza_por(v, "1")
+            si sorda_realtek entonces apunta("RED.INI: RealtekSorda=SI: la RTL8139, con otra dirección en sus registros (no le llegará nada «para ella»)") fin
         fin
         registro_archivo := falso
         si valor_de("Registro", v, 16) entonces
