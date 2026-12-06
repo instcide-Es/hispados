@@ -134,8 +134,15 @@ void *mq_mapa(u32 fisica, u32 tam)
 	mq_puestos += (u32)(fin - pag);
 	if (ntrozos < NTROZOS)
 		i = ntrozos++;
-	else
+	else {
+		/* (auditoría 05/12/2026) se olvida una, pero el núcleo no recupera
+		 * su ventana: un AML que toque sin fin zonas distintas la agotaría.
+		 * Con el firmware de verdad (pocas zonas, siempre las mismas) no
+		 * pasa; queda dicho en el registro, la primera vez */
+		if (ronda == 0)
+			reg("ACPI: más de %d zonas de memoria física a la vista: se reusan las entradas (las ventanas del núcleo no se recuperan)\n", NTROZOS);
 		i = ronda++ % NTROZOS;
+	}
 	trozos[i].fis = pag;
 	trozos[i].fin = finp ? finp : 0xFFFFFFFFu;
 	trozos[i].vir = v;

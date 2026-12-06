@@ -651,6 +651,11 @@ static int es_programa(const char *nombre)
 		".hta", ".msi", ".lnk", ".jar", ".ps1", ".bin", ".cpl", ".dll", ".reg", ".docm", ".xlsm" };
 	u32 n = (u32)strlen(nombre), i;
 
+	/* (auditoría 02/12/2026, MEDIO) «factura.exe.» o «factura.exe »: el disco
+	 * los guarda sin el punto o el espacio del final (nombre_disco), y
+	 * se abrían sin preguntar */
+	while (n > 0 && (nombre[n - 1] == '.' || nombre[n - 1] == ' '))
+		n--;
 	for (i = 0; i < sizeof malos / sizeof malos[0]; i++) {
 		u32 k = (u32)strlen(malos[i]), j;
 
@@ -741,7 +746,7 @@ void vista_adjunto(int k, int guardar)
 				return;
 			}
 		}
-		if (es_programa(nm)) {
+		if (es_programa(nm) || es_programa(n83)) {   /* (y el nombre con el que se guarda) */
 			snprintf(t, sizeof t, "\xc2\xab%s\xc2\xbb es un programa (o puede llevar uno). Un programa que llega por correo es la forma "
 				 "m\xc3\xa1s corriente de colar un virus. \xc2\xbf" "Seguro que quiere abrirlo?", nm);
 			so_apunta("adjunto %s: es un programa: se pregunta", ruta);

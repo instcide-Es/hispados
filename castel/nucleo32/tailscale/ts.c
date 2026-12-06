@@ -893,6 +893,13 @@ static int servicio(void)
 	u32 n_m = 0, ult_mapa = 0, ult_tic = h_tics(), ult_estado = h_tics(), ult_ini = h_tics(), espera_rec = 5;
 	int conectado = 0, mapa_pedido_casa = 0, filtrados = 0;
 
+	/* (auditoría 02/12/2026, MEDIO) «TAILSCALE /SERVICIO» lo puede lanzar
+	 * cualquiera: desconectado (TS.INI), no se conecta a la red de Tailscale */
+	if (!encendido()) {
+		h_apunta("desconectado (TAILSCALE /CONECTAR): no se conecta");
+		return 0;
+	}
+
 	sc(SC_ATENDER_CORTE, 1, 0, 0);
 	lee_ajustes();
 	if (claves() < 0)

@@ -1771,7 +1771,7 @@ módulo Usuario
 
     ; ---- la contraseña del modo administrador, en una ventanita del núcleo ----
     constante CL_AN = 540                    ; (AUDITORÍA P8) que quepa el motivo (58 letras)
-    constante CL_AL = 200
+    constante CL_AL = 222                    ; (MEDIO 304) con el renglón de Ctrl+Alt+Supr
     variable cl_clave: arreglo [128] de byte
     variable cl_n: nat32
     variable cl_v: nat32
@@ -1806,6 +1806,8 @@ módulo Usuario
         rectángulo(valor(l), 316, 146, 104, 36, 0x14294A)
         redondeado(valor(l), 318, 148, 100, 32, 5, 0x8FA6C4, 0x5F7699, TODAS)
         texto_negrita(valor(l), 368 - ancho_texto("Cancelar") div 2, 156, "Cancelar", 0xFFFFFF)
+        ; (MEDIO 304) la tecla segura (ningún programa la recibe)
+        texto(valor(l), (CL_AN - ancho_texto("Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema.")) div 2, 196, "Ctrl+Alt+Supr trae siempre la ventana de verdad del sistema.", 0x5A7396)
         repintada(cl_v, 0, 0, CL_AN, CL_AL)
     fin
 
@@ -1819,9 +1821,10 @@ módulo Usuario
         variable aviso: puntero a byte
         variable sí, fuera: bool
         x := ent32(pantalla.ancho div 2) - CL_AN div 2
-        yy := ent32(pantalla.alto div 2) - CL_AL div 2
+        yy := ent32(pantalla.alto div 2) - 100     ; (donde estaba: crece hacia abajo)
         cl_v := crear_ventana("Modo administrador", x, yy, CL_AN, CL_AL, FIJA ob ENCIMA, 0)
         si cl_v = 0 entonces devolver falso fin
+        pon_segura(cl_v)                        ; (MEDIO 304)
         antes_teclas := teclas_a
         teclas_a := cl_v
         cl_n := 0
@@ -1873,6 +1876,7 @@ módulo Usuario
         llenar(cl_clave, 128, 0)
         cl_n := 0
         si teclas_a = cl_v entonces teclas_a := antes_teclas fin
+        pon_segura(0)                           ; (MEDIO 304)
         cerrar_ventana(cl_v, 0)
         cl_v := 0
         devolver sí

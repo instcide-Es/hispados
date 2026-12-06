@@ -837,8 +837,13 @@ static int carga_cinta(const c_u8 *r, c_u32 n, int tzx, char *e, int cabe)
 	{
 		int m = modelo_pedido == 128 && hay128 ? 128 : hay48 ? 48 : 128;
 
-		if (falta_rom(m, e, cabe))
+		if (falta_rom(m, e, cabe)) {
+			/* (auditoría 02/12/2026, BAJO-MEDIO) los bloques apuntan dentro de
+			 * r, que quien llama suelta al ver el error: sin esto, encender
+			 * luego un 48K los copiaba de la memoria ya soltada */
+			n_bloques = 0;
 			return 1;
+		}
 		enciende(m);
 	}
 	bloque = 0;

@@ -81,7 +81,8 @@
 ; =============================================================================
 módulo Termo
 
-    importar Cpu, Tareas, Paginas, Mem32, Energia, Multiboot, Formato, Registro, Usbalm, Textos32
+    importar Cpu, Tareas, Paginas, Mem32, Energia, Multiboot, Formato, Registro, Usbalm, Textos32, Cuentas
+    constante DENEGADO = 0xFFFFFFF0                 ; (auditoría 02/12/2026) como en fat.cas
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
     constante TAM_BLOQUE = 1024
@@ -1175,6 +1176,7 @@ módulo Termo
                 ; Solo con la carga en marcha -> cuántos han llegado
                 si a = 6 entonces
                     si carga <> 1 entonces devolver 0 fin
+                    si no persona_admin(actual) entonces devolver DENEGADO fin     ; (auditoría 02/12/2026)
                     duerme_ap()
                     k := despierta_ap()
                     visto := tics
@@ -1226,6 +1228,13 @@ módulo Termo
                     devolver 0x200
                 fin
                 si a = 1 entonces
+                    ; (auditoría 02/12/2026, MEDIO) con cuentas, encender la carga en
+                    ; todos los procesadores (calor y ruido, y el equipo lento para
+                    ; los demás) solo un administrador; pararla, cualquiera
+                    si b yb 1 <> 0 y no persona_admin(actual) entonces
+                        imprimir2("permisos: acceso denegado a poner carga en todos los procesadores (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
+                        devolver DENEGADO
+                    fin
                     carga := b yb 1
                     ; (TERMO-FUERTE) ECX bit 1: la carga fuerte (SSE2) en los
                     ; demás procesadores; solo si el núcleo ha encendido el SSE2

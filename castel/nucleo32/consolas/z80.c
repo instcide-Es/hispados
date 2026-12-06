@@ -788,9 +788,23 @@ static int instr(int op, int p)
 		return SIGUE;
 	case 0xDD:
 	case 0xFD:
-		v = f8();
-		Z.r++;
-		return instr(v, op == 0xDD ? 1 : 2);
+		{
+			/* (auditoría 02/12/2026, BAJO) DD/FD seguidos: vale el último y
+			 * los demás son 4 ciclos cada uno (como el Z80). Antes, una
+			 * llamada dentro de otra por cada uno: con una memoria llena de
+			 * DD, la pila se desbordaba */
+			int modo = op == 0xDD ? 1 : 2;
+
+			v = f8();
+			Z.r++;
+			while (v == 0xDD || v == 0xFD) {
+				modo = v == 0xDD ? 1 : 2;
+				z80_t -= 4;
+				v = f8();
+				Z.r++;
+			}
+			return instr(v, modo);
+		}
 	case 0xED:
 		return ed();
 	}

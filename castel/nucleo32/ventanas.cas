@@ -199,6 +199,12 @@ módulo Ventanas
     ; sesión): lo quita Escritorio cuando alguien ha entrado
     público variable velo: bool
     constante COLOR_VELO = 0x0F3A7A            ; (el de abajo de la pantalla de entrada)
+    ; (MEDIO 304) la ventana de la contraseña que pide el núcleo (la del modo
+    ; administrador), mientras está: va por delante de todas las de los
+    ; programas (también de las ENCIMA y SIN_MARCO), se lleva todas las teclas
+    ; y Ctrl+Alt+Supr (que no llega a ningún programa) la trae delante; la
+    ; barra de tareas, oscura y con «El sistema pide la contraseña». 0: no está
+    público variable segura: nat32
     variable tam_teclas: ent32 = -1             ; (MENÚ) la ventana que cambia de tamaño con las flechas
     ; (TABLETA) el modo tableta (tableta.cas): las ventanas de los programas,
     ; a pantalla completa y sin marco, entre la barra de arriba (arriba_tableta)
@@ -1202,6 +1208,17 @@ módulo Ventanas
         orden[k] := i
         cuántas := cuántas + 1
         ensuciar_ventana(ventanas[i])
+        ; (MEDIO 304) la de la contraseña del núcleo, delante de las de los
+        ; programas (una ENCIMA y SIN_MARCO que se cree o se suba luego, detrás)
+        si segura <> 0 y ventanas[i].id <> segura y ventanas[i].id <> cortina entonces
+            k := nat32(busca(segura))
+            si ent32(k) >= 0 entonces
+                quita_del_orden(ent32(k))
+                orden[cuántas] := k
+                cuántas := cuántas + 1
+                ensuciar_ventana(ventanas[k])
+            fin
+        fin
         ; (USUARIOS) la pantalla de entrada, siempre la de más adelante
         si cortina <> 0 y ventanas[i].id <> cortina entonces
             k := nat32(busca(cortina))
@@ -1220,6 +1237,8 @@ módulo Ventanas
     función cambia_tamaño(i: ent32, x: ent32, yy: ent32, an: ent32, al: ent32): bool
         variable m, vieja: puntero a byte
         variable antes_todo, antes: Lienzo
+        ; (auditoría 02/12/2026) el mismo cupo que al crearla
+        si ventanas[i].dueño <> 0 y gasta_de(ventanas[i].dueño) - nat32(ventanas[i].ancho * ventanas[i].alto * 4) + nat32(an * al * 4) > tamaño_montón() div 2 entonces devolver falso fin
         m := reservar(nat32(an * al * 4))
         si m = nulo entonces devolver falso fin
         ensuciar_ventana(ventanas[i])
@@ -1593,6 +1612,10 @@ módulo Ventanas
         liberar(ventanas[i].memoria)
         si emergente = ventanas[i].id entonces emergente := 0 fin
         si teclas_a = ventanas[i].id entonces teclas_a := 0 fin
+        si segura = ventanas[i].id entonces
+            segura := 0                         ; (MEDIO 304)
+            cambios := cambios + 1
+        fin
         ventanas[i].usada := falso
         si ventana_fondo = ventanas[i].id entonces ventana_fondo := 0 fin
         si capturada = i entonces capturada := -1 fin
@@ -1615,6 +1638,17 @@ módulo Ventanas
     ; -------------------------------------------------------------------------
     ;  Lo que se pide desde fuera (cada cosa, con el cerrojo)
     ; -------------------------------------------------------------------------
+    ; (auditoría 02/12/2026; con el cerrojo) lo que gastan las ventanas de esa tarea
+    función gasta_de(dueño: nat32): nat32
+        variable i: ent32
+        variable n: nat32
+        n := 0
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada y ventanas[i].dueño = dueño entonces n := n + nat32(ventanas[i].ancho * ventanas[i].alto * 4) fin
+        fin
+        devolver n
+    fin
+
     ; una ventana nueva, de la tarea «dueño» (0: del núcleo). Con marco, el
     ; ancho y el alto son los de dentro; sin él, los de toda la ventana. Da
     ; su número, o 0 si no hay sitio o memoria.
@@ -1636,6 +1670,13 @@ módulo Ventanas
         i := 0
         mientras i < MAX_VENTANAS y ventanas[i].usada hacer i := i + 1 fin
         si i = MAX_VENTANAS o (dueño <> 0 y k >= MAX_VENTANAS - DEL_NÚCLEO) entonces
+            soltar(cerrojo)
+            devolver 0
+        fin
+        ; (auditoría 02/12/2026, MEDIO) ni la memoria: las de una tarea, como
+        ; mucho la mitad del montón (antes, con 1 a 4 de 4096x4096 se gastaba
+        ; entero y fallaban las de los demás, también la de la contraseña)
+        si dueño <> 0 y gasta_de(dueño) + nat32(an * al * 4) > tamaño_montón() div 2 entonces
             soltar(cerrojo)
             devolver 0
         fin
@@ -2546,6 +2587,18 @@ módulo Ventanas
             fin
             si cortina <> 0 y busca(cortina) >= 0 entonces
                 pon_evento(busca(cortina), EV_TECLA, k, m, 0)       ; (USUARIOS) todas, a la pantalla de entrada
+            sino si segura <> 0 y busca(segura) >= 0 entonces
+                ; (MEDIO 304) mientras el núcleo pide la contraseña, todas las
+                ; teclas a su ventana (ni el logo ni Alt+Tab); Ctrl+Alt+Supr, la
+                ; tecla segura, la trae delante (si un programa la ha tapado)
+                si k = TECLA_TAREAS entonces
+                    ventanas[busca(segura)].banderas := ventanas[busca(segura)].banderas yb nob MINIMIZADA
+                    al_frente(busca(segura))
+                    cambios := cambios + 1
+                    mira_activa()
+                sino
+                    pon_evento(busca(segura), EV_TECLA, k, m, modificadores())
+                fin
             sino si tam_teclas >= 0 y (no ventanas[tam_teclas].usada o k = 27 o k = '\n') entonces
                 tam_teclas := -1                ; (MENÚ) acaba lo de cambiar el tamaño con las flechas
             sino si tam_teclas >= 0 y (k = TECLA_IZQUIERDA o k = TECLA_DERECHA o k = TECLA_ARRIBA o k = TECLA_ABAJO) entonces
@@ -2794,6 +2847,19 @@ módulo Ventanas
             cambios := cambios + 1
             mira_activa()
         fin
+        soltar(cerrojo)
+    fin
+
+    ; (MEDIO 304) la ventana de la contraseña del núcleo (usuario.cas): su
+    ; número al abrirla, 0 al acabar
+    público función pon_segura(id: nat32)
+        variable i: ent32
+        tomar(cerrojo)
+        segura := id
+        i := busca(id)
+        si id <> 0 y i >= 0 entonces al_frente(i) fin
+        cambios := cambios + 1
+        mira_activa()
         soltar(cerrojo)
     fin
 

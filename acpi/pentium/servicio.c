@@ -151,7 +151,9 @@ static int s5_a_mano(u32 *a, u32 *b)
 		p += 5;
 		p += 1 + (*p >> 6);		/* la longitud del paquete */
 		p++;				/* cuántos elementos */
-		for (i = 0; i < 2 && p < f; i++) {
+		for (i = 0; i < 2; i++) {
+			if (p + 5 > f)		/* (auditoría 05/12/2026) sin leer más allá de la DSDT */
+				return 0;
 			switch (*p) {
 			case 0x00: v[i] = 0; p++; break;
 			case 0x01: v[i] = 1; p++; break;
@@ -423,6 +425,25 @@ static void apaga(void)
 
 	hasta_quieta(3000);
 	reg("ACPI: el núcleo pide apagar el equipo (S5)\n");
+	/* (auditoría 05/12/2026) si la tarea sigue a medias de un método (un
+	 * _BST que espera al controlador embebido, uno que duerme en bucle), no
+	 * se entra en ACPICA: _PTS entraría en el Mutex del método suspendido (un
+	 * solo hilo para ACPICA) y las dos órdenes al EC se mezclarían justo al
+	 * apagar. S5 a mano: SLP_TYP y SLP_EN en PM1b y PM1a, con los de \_S5 */
+	if (!tarea_quieta()) {
+		reg("ACPI: un método sigue a medias: S5 a mano, sin ACPICA ni _PTS\n");
+		if (!pe.s5 || !pe.pm1a_cnt)
+			goto falla;
+		vacia_registro(0);
+		if (pe.pm1b_cnt) {
+			v = mq_es_lee(pe.pm1b_cnt, 2);
+			mq_es_escribe(pe.pm1b_cnt, 2, (v & ~0x3C00u) | (pe.slp_typb & 7) << 10 | 0x2000);
+		}
+		v = mq_es_lee(pe.pm1a_cnt, 2);
+		mq_es_escribe(pe.pm1a_cnt, 2, (v & ~0x3C00u) | (pe.slp_typa & 7) << 10 | 0x2000);
+		reg("ACPI: S5 a mano y el equipo sigue encendido\n");
+		goto falla;
+	}
 	if (!pe.s5) {
 		reg("ACPI: no se sabe apagar este equipo por ACPI\n");
 		goto falla;
@@ -642,20 +663,26 @@ static void ta_lee_asus(void)
 		ta.asus_escribe = 1;
 }
 
-/* lo de un texto del SMBIOS (el número k de los de detrás de la ficha) */
-static void ta_texto_smbios(char *d, u32 cabe, const u8 *f, u32 k)
+/* lo de un texto del SMBIOS (el número k de los de detrás de la ficha).
+ * (Auditoría 05/12/2026) Sin pasar de «fin», el final de la tabla: antes se
+ * recorría con strlen, y una ficha sin el cero final leía más allá */
+static void ta_texto_smbios(char *d, u32 cabe, const u8 *f, const u8 *fin, u32 k)
 {
-	const char *t = (const char *)f + f[1];
+	const char *t = (const char *)f + f[1], *z = (const char *)fin;
 	u32 i;
 
 	d[0] = 0;
-	if (k == 0)
+	if (k == 0 || t >= z)
 		return;
-	while (--k && *t)
-		t += strlen(t) + 1;
+	while (--k) {
+		while (t < z && *t)
+			t++;
+		if (++t >= z || !*t)
+			return;
+	}
 	if (!*t)
 		return;
-	for (i = 0; i + 1 < cabe && t[i]; i++)
+	for (i = 0; i + 1 < cabe && t + i < z && t[i]; i++)
 		d[i] = (t[i] >= 32 && t[i] < 127) ? t[i] : '?';
 	d[i] = 0;
 	/* (sin los blancos del final) */
@@ -696,26 +723,26 @@ static void ta_smbios(void)
 	if (!f)
 		return;
 	fin = f + largo;
-	while (f + 4 <= fin && f[0] != 127 && f[1] >= 4) {
+	while (f + 4 <= fin && f[0] != 127 && f[1] >= 4 && f + f[1] <= fin) {	/* (la ficha, dentro) */
 		const u8 *s = f + f[1];
 
 		if (f[0] == 0 && f[1] >= 9) {
-			ta_texto_smbios(ta.bios, sizeof ta.bios, f, f[5]);
+			ta_texto_smbios(ta.bios, sizeof ta.bios, f, fin, f[5]);
 			{
 				char fe[16];
 				u32 n = strlen(ta.bios);
 
-				ta_texto_smbios(fe, sizeof fe, f, f[8]);
+				ta_texto_smbios(fe, sizeof fe, f, fin, f[8]);
 				if (fe[0] && n + strlen(fe) + 4 < sizeof ta.bios)
 					snprintf(ta.bios + n, sizeof ta.bios - n, " (%s)", fe);
 			}
 		} else if (f[0] == 1 && f[1] >= 8) {
-			ta_texto_smbios(ta.fabricante, sizeof ta.fabricante, f, f[4]);
-			ta_texto_smbios(ta.producto, sizeof ta.producto, f, f[5]);
-			ta_texto_smbios(ta.version_eq, sizeof ta.version_eq, f, f[6]);
+			ta_texto_smbios(ta.fabricante, sizeof ta.fabricante, f, fin, f[4]);
+			ta_texto_smbios(ta.producto, sizeof ta.producto, f, fin, f[5]);
+			ta_texto_smbios(ta.version_eq, sizeof ta.version_eq, f, fin, f[6]);
 		} else if (f[0] == 2 && f[1] >= 6) {
-			ta_texto_smbios(ta.placa_fab, sizeof ta.placa_fab, f, f[4]);
-			ta_texto_smbios(ta.placa, sizeof ta.placa, f, f[5]);
+			ta_texto_smbios(ta.placa_fab, sizeof ta.placa_fab, f, fin, f[4]);
+			ta_texto_smbios(ta.placa, sizeof ta.placa, f, fin, f[5]);
 		}
 		/* los textos de detrás acaban con dos ceros */
 		while (s + 1 < fin && (s[0] || s[1]))

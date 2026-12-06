@@ -596,7 +596,15 @@ int dwav_abre(dec *d)
 			w->largo_datos = tam > fin - w->datos ? fin - w->datos : tam;
 			break;
 		}
-		pos += 8 + tam + (tam & 1);
+		{
+			/* (auditoría 02/12/2026, MEDIO-BAJO) con tam = 0xFFFFFFF8, 8 + tam
+			 * daba la vuelta a 0 y el bucle no acababa (al añadir la carpeta) */
+			u64 sig = (u64)pos + 8 + tam + (tam & 1);
+
+			if (sig <= pos || sig > fin)
+				break;
+			pos = (u32)sig;
+		}
 	}
 	if (!vista_fmt || !w->datos || d->canales < 1 || d->canales > 8 || d->hz < 1000 || d->hz > 384000 || !w->bloque) {
 		copia(d->error, sizeof d->error, "WAV que no se entiende");

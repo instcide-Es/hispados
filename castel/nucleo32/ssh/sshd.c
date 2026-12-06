@@ -1198,6 +1198,14 @@ static int servicio(void)
 {
 	u32 l, c, ip, pu, visto;
 
+	/* (auditoría 02/12/2026, MEDIO) «SSHD /SERVICIO» lo puede lanzar cualquiera
+	 * (el sello va por la ruta): apagado, no se escucha (antes se escuchaba y
+	 * se aceptaba hasta la primera vuelta, 2 s después) */
+	if (!encendido()) {
+		h_apunta("apagado (SSHD /ENCENDER para encenderlo): no se escucha");
+		return 0;
+	}
+
 	sc(SC_ATENDER_CORTE, 1, 0, 0);
 	lee_puerto();
 	if (llave_equipo(1) < 0) {

@@ -163,6 +163,12 @@ zipea('SUMAZIP.ZIP', [('suma.bin', open(os.path.join(A, 'SUMAMD5.BIN'), 'rb').re
 esperado.append('SUMAZIP.ZIP Hispa.Prueba.SumaMD5-1')
 zipea('LIMPIO.ZIP', [('a.txt', relleno(30000, 29)), ('b.txt', b'hola ' * 3000)])
 esperado.append('LIMPIO.ZIP limpio')
+# (auditoría 02/12/2026) un ZIP con algo delante (como un .EXE que se
+# descomprime solo): las posiciones del directorio van desde el ZIP, no desde
+# el archivo. Antes, «limpio» sin mirar dentro
+with open(os.path.join(A, 'DELANTE.ZIP'), 'wb') as f:
+    f.write(relleno(5000, 31) + z)
+esperado.append('DELANTE.ZIP Eicar-Test-Signature')
 archivo('LIMPIO.TXT', 'Hola, esto es un texto normal y corriente.\r\n'.encode() * 40, None)
 
 for k, v in firmas.items():

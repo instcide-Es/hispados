@@ -4587,10 +4587,13 @@ mira "una sesión con terminal: la Consola de Hispa-Pentium (en UTF-8), las órd
   "^Hispa-Pentium: intérprete de órdenes" "^dentro de la consola$" "^Intérprete de órdenes del anillo 3 (ORDENES.BIN).$" "^Hasta luego.$" "^código 0$"
 # 2. SSH, con un sshd de OpenSSH: la huella, la llave propia, el terminal y una orden
 cp $R/d.img $R/b.img
+# (el usuario de aquí, no root: un sshd sin root solo deja entrar a quien lo
+# corre, y en Ubuntu la cuenta root está bloqueada: «account is locked»)
+UQ=$(id -un)
 CAPTURAS=$R ESCRIBE=1 DISCO=$R/b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
-  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS root@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS root@10.0.2.2" ":pausa 3" \
-  "ssh -p $PS root@10.0.2.2" ":pausa 10" ":escribe s" ":pausa 6" ":texto b1" "hola mundo" ":pausa 2" ":texto b2" ":pausa 4" \
-  "ssh -p $PS root@10.0.2.2 una orden" ":pausa 10" ":texto b3" > $R/b.sal 2>&1
+  "ssh -g c:\\hispa\\ssh\\id_ed.ssh -p $PS $UQ@10.0.2.2" ":pausa 3" "ssh -g ..\\..\\hispa\\ssh\\conocido.txt -p $PS $UQ@10.0.2.2" ":pausa 3" \
+  "ssh -p $PS $UQ@10.0.2.2" ":pausa 10" ":escribe s" ":pausa 6" ":texto b1" "hola mundo" ":pausa 2" ":texto b2" ":pausa 4" \
+  "ssh -p $PS $UQ@10.0.2.2 una orden" ":pausa 10" ":texto b3" > $R/b.sal 2>&1
 tr -d '\r' < $R/b.sal > $R/b.txt
 S=$R/b.txt
 # (AUDITORÍA P5) «-g» ya no graba en \HISPA (la llave del equipo, los servidores conocidos):
@@ -5931,13 +5934,15 @@ if [ $hechos = 1 ]; then
     $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "\\otra\\red" ":pausa 2" "\\otra\\tls" ":pausa 2" \
     "copy \\document\\leeme.txt \\hispa\\nucleo.bin" "del \\hispa\\red.bin" "type \\hispa\\wifi.ini" "md \\hispa\\otra" "type \\hispa\\hispa.ini" \
     "\\otra\\paquetes instala x:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala x:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
-    "ipconfig" ":pausa 8" "sshd /encender" ":pausa 25" "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" \
+    "ipconfig" ":pausa 8" "\\hispa\\sshd.bin /servicio" ":pausa 4" "sshd /encender" ":pausa 25" "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" \
     "admin" ":pausa 1" "s" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
   tr -d '\r' < $X/t.sal > $X/t.txt
   S=$X/t.txt
   mira "un programa que se llama RED.BIN (o TLS.BIN), lanzado de C:\\OTRA, no es un servicio: ni se apunta (91), ni memoria de DMA (94), ni dispositivos (156), ni ACPI (151), ni el sello de otro (158)" \
     "^falso: apuntarse como servicio (la 91): no (" "^falso: memoria de DMA (la 94): no (" "^falso: apuntar un dispositivo (la 156): no (" \
     "^falso: la memoria física de ACPI (la 151): no (" "^falso: el sello de otra tarea (la 158): no ("
+  mira "(auditoría 02/12/2026) «\\HISPA\\SSHD.BIN /SERVICIO» lanzado por un usuario con SSH apagado: no escucha (antes, hasta la primera vuelta)" \
+    "sshd: apagado (SSHD /ENCENDER para encenderlo): no se escucha$"
   mira "(0.8.5) ni poner el reloj del sistema (la 67: atrasarlo haría pasar certificados caducados): acceso denegado" \
     "^falso: poner el reloj del sistema (la 67): no (acceso denegado" "permisos: acceso denegado a poner el reloj del sistema"
   if [ "$(grep -c '^falso: apuntarse como servicio (la 91): no' $S)" = 2 ] && ! grep -q "SE PUEDE.*la 9[14]\|la 91.*SE PUEDE" $S; then ok "ni el RED.BIN de mentira ni el TLS.BIN de mentira (los dos se apuntarían por su nombre antes de la 0.8.4)"
@@ -6077,7 +6082,7 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
   if $CMP $E/o.txt > $E/c3.txt; then ok "en Hispa-Pentium (ESCUDO /LISTA C:\\ARCH): $(tail -1 $E/c3.txt | sed 's/^compara.py: //'), lo mismo que en Linux"
   else ko "ESCUDO /LISTA en Hispa-Pentium:"; sed 's/^/        /' $E/c3.txt | head -8; fi
   S=$E/o.txt
-  mira "el resumen y el código de salida (1: hay algo)" "^Revisados: 35 archivos" "Encontrados: 21\.$" "(ESCUDO.BIN ha acabado con el código 1)"
+  mira "el resumen y el código de salida (1: hay algo)" "^Revisados: 36 archivos" "Encontrados: 22\.$" "(ESCUDO.BIN ha acabado con el código 1)"
   mira "ESCUDO /CUARENTENA: el archivo sale de su sitio y va a la cuarentena (CUARENTE: la FAT escribe 8+3)" \
     "^escudo: en cuarentena: C:.ARCH.EICAR.COM (Eicar-Test-Signature) -> Q0000001.CUA$" "^En cuarentena (C:.CUARENTE): 1\.$" \
     "^  1\. 20[0-9-]* [0-9:]*  Eicar-Test-Signature  (de C:.ARCH.EICAR.COM)$"

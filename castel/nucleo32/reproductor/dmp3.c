@@ -150,8 +150,21 @@ static int mp3_paso(dec *d)
 			llena(d, m);
 			if (m->en_b - m->pos_b < 4)
 				break;
+			memset(&inf, 0, sizeof inf);
 			muestras = mp3dec_decode_frame(&m->m, m->b + m->pos_b, (int)(m->en_b - m->pos_b), NULL, &inf);
-			if (inf.frame_bytes == 0) {
+			/* (auditoría 02/12/2026, MEDIO) sin trama, minimp3 da 0 muestras y en
+			 * frame_bytes lo que se salta, sin poner frame_offset ni hz: antes se
+			 * tomaba por una trama (frame_offset sin iniciar, y luego un memmove
+			 * de casi 4 GB con solo añadir la carpeta) */
+			if (muestras == 0 && inf.frame_bytes > 0 && inf.hz == 0) {
+				if ((u32)inf.frame_bytes >= m->en_b - m->pos_b)
+					m->pos_b = m->en_b;
+				else
+					m->pos_b += (u32)inf.frame_bytes;
+				continue;
+			}
+			if (inf.frame_bytes == 0 || inf.frame_offset < 0 ||
+			    (u32)inf.frame_offset + 4 > m->en_b - m->pos_b) {
 				/* nada en lo que hay: más (o se acabó) */
 				if (m->acabado_archivo || m->en_b - m->pos_b < ENTRADA / 2) {
 					if (m->acabado_archivo)
