@@ -26,6 +26,7 @@
 #define SC_I2CHID 159		/* (I2CHID) EBX struct pe_i2chid; 0: ya están todas */
 #define SC_SDHCI 160		/* (SDHCI) EBX struct pe_sdhci; 0: ya están todas */
 #define SC_AVISO 161		/* (TÁCTIL 2) EBX un texto (página 437; «\n» parte las líneas): en grande en la pantalla */
+#define SC_ACPITEXTO 162	/* (INFORME-TODO) EBX 0, ECX el texto de todo lo de ACPI, EDX su largo: el núcleo lo guarda para DISPOSIT.BIN */
 #define ES_ESCRIBE 0x100
 #define ES_ERROR(r) ((r) >= 0xFFFFFFF0u)
 
@@ -189,5 +190,13 @@ void sdio_aprende(void *h, struct pe_sdhci *f);
 int uart_texto(char *t, int cabe);
 int uart_aprende(void);	/* 1: \\UART.TXT escrito entero */
 extern int sdhci_sin_sdio;
+/* (INFORME-TODO) todo lo que dice ACPI del equipo, en texto (acpi/pentium/todos.c):
+ * las tablas (solo sus nombres) y todos los dispositivos, con su _CRS */
+int todos_texto(char *t, int cabe, int equipo);
+void todos_al_nucleo(void);	/* al núcleo (la 162), para el informe de DISPOSIT.BIN */
+int todos_aprende(void);	/* aprendiendo: a \\ACPIDISP.TXT (1: escrito entero) */
+/* (SONIDO-BT) el sonido LPE de Bay Trail y su códec por I2C, a \\LPE.TXT (acpi/pentium/lpe.c) */
+int lpe_texto(char *t, int cabe);
+int lpe_aprende(void);
 
 #endif

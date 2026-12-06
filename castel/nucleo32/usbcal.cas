@@ -191,8 +191,10 @@ módulo Usbcal
     función se_ha_ido(a: nat32)
         variable j, m: nat32
         marca_ido(a)
+        si a < MAX_APARATOS y aparatos[a].es_concentrador entonces olvida_fallos_concentrador(a, 0) fin      ; (INFORME-TODO)
         para j desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[j].usado y cuelga_de(j, a) entonces
+                si aparatos[j].es_concentrador entonces olvida_fallos_concentrador(j, 0) fin
                 desenchufados := desenchufados + 1
                 apunta1("usb: se desenchufa el aparato %u\n", j)
                 Usbhid.se_va(j)
@@ -247,6 +249,8 @@ módulo Usbcal
         variable cambio: bool
         para p desde 1 hasta puertos hacer
             cambio := cambio_raíz(hc_clase, hc, p)
+            ; (INFORME-TODO) el puerto vacío: lo que no se dejaba enumerar ahí ya no está
+            si estado_raíz(hc_clase, hc, p) yb 1 = 0 entonces olvida_fallos_raíz(hc_clase, hc, p) fin
             si no cambio y perdido(hc_clase, hc, p, estado_raíz(hc_clase, hc, p)) entonces cambio := cierto fin
             si mira(estado_raíz(hc_clase, hc, p), cambio, en_raíz(hc_clase, hc, p)) entonces
                 espera_ms(100)                  ; (que se asiente)
@@ -258,6 +262,7 @@ módulo Usbcal
                         ha_llegado(a)
                     sino si estado_raíz(hc_clase, hc, p) yb 1 <> 0 entonces
                         apunta1("usb: lo enchufado en el puerto %u no se deja enumerar\n", p)
+                        dice_último_fallo()        ; (INFORME-TODO) en qué paso y qué ha contestado
                     fin
                 fin
             fin
@@ -271,6 +276,7 @@ módulo Usbcal
             si aparatos[c].usado y aparatos[c].es_concentrador y no aparatos[c].ido entonces
                 para p desde 1 hasta aparatos[c].puertos hacer
                     e := estado_concentrador(c, p, cambio)
+                    si aparatos[c].usado y e yb 1 = 0 entonces olvida_fallos_concentrador(c, p) fin      ; (INFORME-TODO)
                     si aparatos[c].usado y mira(e, cambio, en_concentrador(c, p)) entonces
                         espera_ms(100)
                         a := enchufa_concentrador(c, p)
@@ -278,6 +284,7 @@ módulo Usbcal
                             ha_llegado(a)
                         sino
                             apunta2("usb: lo enchufado en el puerto %u del concentrador %u no se deja enumerar\n", p, c)
+                            dice_último_fallo()
                         fin
                     fin
                 fin

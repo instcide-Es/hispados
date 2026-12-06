@@ -1,0 +1,307 @@
+; =============================================================================
+;  lpe.cas - (SONIDO-BT) el sonido de las tabletas Atom Bay Trail (el Acer
+;  One 10): lo que el núcleo pone para SONIDO.BIN (nucleo32/sonido/lpe.c y
+;  rt5640.c). Ahí el sonido no va por HD Audio: va por el «LPE» de Intel
+;  (ACPI 80860F28: un DSP con sus puertos I2S, los SSP, y su DMA) y un códec
+;  por I2C (en el Acer, un Realtek RT5640 en 1Ch de la I2C2). Nada de eso
+;  está en el PCI: lo dice ACPI, y lo aprende ACPI.BIN (acpi/pentium/lpe.c)
+;  en \LPE.TXT, como \I2C.TXT. Aquí:
+;
+;    - recuerda() (al arrancar, con las unidades montadas): lee \LPE.TXT de
+;      la unidad de lo aprendido, si es de este equipo; comprueba que las
+;      zonas son de aparatos (no memoria: Multiboot.zona_de_aparato) y pone
+;      en marcha la I2C del códec (i2c.cas, pon_lpss);
+;    - la llamada 163, SOLO del servicio de sonido:
+;        0  lo aprendido: a ECX, una Ficha_lpe (EDX: sus octetos)  -> 1 si
+;           hay LPE y códec; 0 si no
+;        1  una transferencia I2C con el códec: ECX, un Paso_i2c (lo que se
+;           escribe y, detrás, sin soltar el bus, lo que se lee)  -> I2C_BIEN
+;           o el fallo de i2c.cas
+;      Los registros del LPE (sus SSP, su DMA y su memoria), los del PMC (el
+;      reloj del códec) y las patillas los ve el servicio con su llamada 197,
+;      como los de cualquier tarjeta.
+;  El núcleo no toca el LPE: todo el controlador es del servicio.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Lpe
+
+    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c
+
+    constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
+
+    ; la ficha para el servicio (struct lpe_ficha de sonido/sonido.h: si
+    ; cambia una, la otra). 112 octetos
+    público tipo Ficha_lpe = estructura
+        versión: nat32                          ; 1
+        hay: nat32                              ; bit 0: el LPE está; bit 1: hay códec con su I2C en marcha; bit 2: (SONIDO-3) es el de mentira de las pruebas («lpesim»)
+        base0, base1, base2: nat32              ; las zonas del LPE (la 0, 2 MB; la 1, su configuración PCI)
+        n_irq, irq0: nat32                      ; sus interrupciones (5: Bay Trail-CR: el I2S por el SSP0)
+        i2c_uid: nat32                          ; la I2C del códec (I2C1 a I2C7)
+        esclavo, hz: nat32                      ; su dirección y su velocidad
+        pad_int, modo: nat32                    ; el PAD_VAL de la patilla de su interrupción (0: no se sabe)
+        am_n: nat32                             ; las patillas del AMCR0F28 (los auriculares y el botón)
+        am_pad: arreglo [4] de nat32
+        pmc: nat32                              ; la base del PMC (el reloj del códec: PLT_CLK3 en +6Ch)
+        cr: nat32                               ; 1: Bay Trail-CR (por las 5 interrupciones)
+        hid_lpe: arreglo [16] de byte
+        hid_codec: arreglo [16] de byte
+    fin
+
+    ; una transferencia I2C con el códec (struct lpe_i2c de sonido.h)
+    público tipo Paso_i2c = estructura
+        n_esc, n_lee: nat32                     ; hasta 8 y 8
+        esc: arreglo [8] de byte
+        lee: arreglo [8] de byte
+    fin
+
+    público variable hay_lpe: bool              ; \LPE.TXT dice un LPE presente (y sus zonas valen)
+    público variable hay_codec: bool
+    público variable f: Ficha_lpe
+    público variable ruta_lpe: arreglo [48] de byte
+    público variable ruta_codec: arreglo [48] de byte
+    variable ctl: nat32 = 0xFFFFFFFF            ; la I2C del códec en i2c.cas
+    variable i2c_base, i2c_base1, i2c_khz: nat32
+    variable texto: arreglo [1600] de byte
+    variable dd: arreglo [8] de nat32
+    variable trans: Paso_i2c
+    variable transferencias, fallos: nat32
+    ; (SONIDO-3) las transferencias seguidas que no acaban (I2C_TIEMPO): cada
+    ; una es un rato con las interrupciones tapadas. A las tres, la I2C del
+    ; códec se deja hasta arrancar otra vez (SONIDO.BIN también lo da por
+    ; perdido, pero el núcleo no se fía de él)
+    constante MAX_SIN_ACABAR = 3
+    variable sin_acabar: nat32
+    variable dejada: bool
+
+    función número(ref p: puntero a byte, base: nat32): nat32
+        variable n, c: nat32
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        n := 0
+        mientras cierto hacer
+            c := p[0]
+            si c >= '0' y c <= '9' entonces
+                n := n * base + c - '0'
+            sino si base = 16 y c >= 'A' y c <= 'F' entonces
+                n := n * 16 + c - 'A' + 10
+            sino si base = 16 y c >= 'a' y c <= 'f' entonces
+                n := n * 16 + c - 'a' + 10
+            sino
+                devolver n
+            fin
+            p := p + 1
+        fin
+        devolver n
+    fin
+
+    función palabra_de(ref p: puntero a byte, d: puntero a byte, cabe: nat32)
+        variable i: nat32
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        i := 0
+        mientras p[0] > ' ' hacer
+            si i + 1 < cabe entonces
+                d[i] := p[0]
+                i := i + 1
+            fin
+            p := p + 1
+        fin
+        d[i] := 0
+    fin
+
+    ; ¿es de las patillas de Bay Trail (GPSCORE, GPNCORE, GPSUS)?
+    función es_patilla(d: nat32): bool
+        devolver d >= 0xFED0C000 y d < 0xFED0F000 y (d yb 3) = 0
+    fin
+
+    función lee_de(u: nat32): bool
+        variable m, n, a, b: nat32
+        variable p: puntero a byte
+        si u = NINGUNA o u >= MAX_UNIDADES entonces devolver falso fin
+        si no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
+        m := abrir_archivo(u, "\\LPE.TXT", PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        n := leer_archivo(m, texto, 1599)
+        cerrar_archivo(m)
+        si n >= PRIMER_ERROR entonces devolver falso fin
+        texto[n] := 0
+        p := buscar(texto, "equipo=")
+        si p = nulo entonces
+            apunta1("lpe: %c:\\LPE.TXT no dice «equipo=»: no se usa\n", unidades[u].letra)
+            devolver falso
+        fin
+        p := p + 7
+        a := número(p, 16)
+        b := número(p, 16)
+        dd[0] := unidades[u].letra
+        dd[1] := a
+        dd[2] := b
+        dd[3] := pci_leer(0, 0)
+        dd[4] := pci_leer(0, 0x2C)
+        si a <> dd[3] o b <> dd[4] entonces
+            apunta("lpe: %c:\\LPE.TXT es de otro equipo (dice %08X %08X; este es %08X %08X): no se usa\n", dd)
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    función usa_texto()
+        variable p, q: puntero a byte
+        variable sta, k: nat32
+        p := texto
+        mientras p <> nulo y p[0] <> 0 hacer
+            si empieza_por(p, "lpe=") entonces
+                q := p + 4
+                palabra_de(q, f.hid_lpe, 16)
+                sta := número(q, 16)
+                f.base0 := número(q, 16)
+                f.base1 := número(q, 16)
+                f.base2 := número(q, 16)
+                f.n_irq := número(q, 10)
+                f.irq0 := número(q, 10)
+                palabra_de(q, ruta_lpe, 48)
+                dd[0] := nat32(dirección(ruta_lpe))
+                dd[1] := nat32(dirección(f.hid_lpe))
+                dd[2] := sta
+                dd[3] := f.base0
+                dd[4] := f.base1
+                dd[5] := f.n_irq
+                si sta yb 1 = 0 entonces
+                    apunta("lpe: (\\LPE.TXT) %s (%s): _STA %Xh: no está (el sonido de este equipo no va por el LPE)\n", dd)
+                sino si (f.base0 yb 0xFFF) <> 0 o no zona_de_aparato(f.base0, 0x200000) o (f.base1 <> 0 y ((f.base1 yb 0xFFF) <> 0 o no zona_de_aparato(f.base1, 0x1000))) entonces
+                    apunta("lpe: (\\LPE.TXT) %s (%s), _STA %Xh: sus zonas (%08Xh, %08Xh) no son las de un aparato: no se usa\n", dd)
+                sino si clase_de_la_zona(f.base0, 0x200000) <> 0xFFFFFFFF y clase_de_la_zona(f.base0, 0x200000) <> 0x0401 y clase_de_la_zona(f.base0, 0x200000) <> 0x0403 entonces
+                    apunta1("lpe: (\\LPE.TXT) la zona %08Xh es de otro aparato del PCI: no se usa\n", f.base0)
+                sino
+                    hay_lpe := cierto
+                    f.hay := f.hay ob 1
+                    si f.n_irq = 5 entonces f.cr := 1 fin
+                    apunta("lpe: (\\LPE.TXT) %s (%s), _STA %Xh: el sonido LPE de Intel, en %08Xh (su configuración PCI, en %08Xh), %u interrupciones", dd)
+                    si f.cr = 1 entonces apunta0(" (Bay Trail-CR: el I2S por el SSP0)") fin
+                    apunta0("\n")
+                fin
+            sino si empieza_por(p, "codec=") y no hay_codec entonces
+                q := p + 6
+                palabra_de(q, f.hid_codec, 16)
+                sta := número(q, 16)
+                f.i2c_uid := número(q, 10)
+                i2c_base := número(q, 16)
+                i2c_base1 := número(q, 16)
+                i2c_khz := número(q, 10)
+                f.esclavo := número(q, 16)
+                f.hz := número(q, 10)
+                f.pad_int := número(q, 16)
+                f.modo := número(q, 16)
+                palabra_de(q, ruta_codec, 48)
+                si f.pad_int <> 0 y no es_patilla(f.pad_int) entonces f.pad_int := 0 fin
+                dd[0] := nat32(dirección(ruta_codec))
+                dd[1] := nat32(dirección(f.hid_codec))
+                dd[2] := f.i2c_uid
+                dd[3] := f.esclavo
+                dd[4] := f.hz div 1000
+                dd[5] := i2c_base
+                si sta yb 1 = 0 entonces
+                    f.hid_codec[0] := 0
+                sino si i2c_base = 0 o (i2c_base yb 0xFFF) <> 0 o no zona_de_aparato(i2c_base, 0x1000) o (i2c_base1 <> 0 y ((i2c_base1 yb 0xFFF) <> 0 o no zona_de_aparato(i2c_base1, 0x1000))) o f.esclavo = 0 o f.esclavo > 0x77 entonces
+                    apunta("lpe: (\\LPE.TXT) el códec %s (%s) en la I2C%u, %02Xh a %u kHz: su I2C (%08Xh) no vale: no se usa\n", dd)
+                    f.hid_codec[0] := 0
+                sino
+                    apunta("lpe: (\\LPE.TXT) el códec de sonido %s (%s): en la I2C%u, %02Xh a %u kHz (la I2C, en %08Xh)\n", dd)
+                    si f.hz < 10000 o f.hz > 400000 entonces f.hz := 100000 fin
+                    ctl := pon_lpss(f.i2c_uid, i2c_base, i2c_base1, i2c_khz, 0)
+                    si ctl = NINGUNA_I2C entonces
+                        apunta1("lpe: la I2C%u del códec no se puede poner en marcha\n", f.i2c_uid)
+                    sino
+                        configura(ctl, f.hz, 0, 0, 0, 0, 0, 0)
+                        hay_codec := cierto
+                        f.hay := f.hay ob 2
+                    fin
+                fin
+            sino si empieza_por(p, "amcr=") entonces
+                q := p + 5
+                sta := número(q, 16)
+                f.am_n := número(q, 10)
+                si f.am_n > 4 entonces f.am_n := 4 fin
+                para k desde 0 hasta 3 hacer
+                    f.am_pad[k] := número(q, 16)
+                    si no es_patilla(f.am_pad[k]) entonces f.am_pad[k] := 0 fin
+                fin
+                si sta yb 1 = 0 entonces f.am_n := 0 fin
+            fin
+            p := buscar_car(p, '\n')
+            si p <> nulo entonces p := p + 1 fin
+        fin
+    fin
+
+    ; al arrancar: cierto si hay LPE (para lanzar el servicio de sonido aunque
+    ; no haya tarjeta en el PCI)
+    público función recuerda(): bool
+        si hay_lpe entonces devolver cierto fin
+        si buscar(línea_del_cargador(), "sinsonido") <> nulo o buscar(línea_del_cargador(), "sinlpe") <> nulo entonces devolver falso fin
+        llenar(puntero(nat32(dirección(f))), tamaño(Ficha_lpe), 0)
+        f.versión := 1
+        ; (la base del PMC: el puente LPC 00:1F.0, su registro 44h; solo en los Bay Trail)
+        si pci_leer(0, 0) = 0x0F008086 entonces f.pmc := pci_leer(0x1F << 11, 0x44) yb 0xFFFFFE00 fin
+        si no lee_de(de_lo_aprendido()) entonces devolver falso fin
+        usa_texto()
+        si hay_lpe y buscar(línea_del_cargador(), "lpesim") <> nulo entonces f.hay := f.hay ob 4 fin    ; (SONIDO-3) las pruebas
+        devolver hay_lpe
+    fin
+
+    ; el servicio de sonido se ha acabado (sonido.cas, acabó_sonido) con el
+    ; LPE en marcha: su DMA y sus SSP, parados (su anillo puede estar en
+    ; memoria que vuelve a los marcos libres)
+    público función para_()
+        variable m: nat32
+        variable q: puntero a nat32
+        si no hay_lpe entonces devolver fin
+        m := mapear_aparato(f.base0 + 0x98000, 0x1000)
+        si m <> 0 entonces
+            q := puntero(m + 0x3A0)
+            valor(q) := 0xFF00                  ; todos los canales del DMAC0, apagados
+        fin
+        m := mapear_aparato(f.base0 + 0xA0000, 0x3000)
+        si m <> 0 entonces
+            q := puntero(m)
+            valor(q) := valor(q) yb 0xFFFFFF7F  ; el SSP0, parado
+            q := puntero(m + 0x2000)
+            valor(q) := valor(q) yb 0xFFFFFF7F  ; y el SSP2
+        fin
+        apunta0("lpe: el servicio de sonido se ha acabado: el DMA y los SSP del LPE, parados\n")
+    fin
+
+    ; la llamada 163 (usuario.cas, que ya ha mirado que quien llama es el
+    ; servicio de sonido)
+    público función atender_lpe(a: nat32, b: nat32, c: nat32): nat32
+        variable r: nat32
+        según a
+            caso 0:
+                si c < tamaño(Ficha_lpe) o no usuario_puede(actual.cr3, b, tamaño(Ficha_lpe), cierto) entonces devolver NO_VALE fin
+                copiar_memoria(puntero(b), puntero(nat32(dirección(f))), tamaño(Ficha_lpe))
+                si hay_lpe y hay_codec entonces devolver 1 fin
+                devolver 0
+            caso 1:
+                si no hay_codec o ctl = NINGUNA_I2C o dejada entonces devolver I2C_NO_HAY fin
+                si no usuario_puede(actual.cr3, b, tamaño(Paso_i2c), cierto) entonces devolver NO_VALE fin
+                copiar_memoria(puntero(nat32(dirección(trans))), puntero(b), tamaño(Paso_i2c))
+                si trans.n_esc > 8 o trans.n_lee > 8 o (trans.n_esc = 0 y trans.n_lee = 0) entonces devolver NO_VALE fin
+                r := transfiere(ctl, f.esclavo, falso, trans.esc, trans.n_esc, trans.lee, trans.n_lee)
+                transferencias := transferencias + 1
+                si r <> I2C_BIEN entonces fallos := fallos + 1 fin
+                si r = I2C_TIEMPO entonces
+                    sin_acabar := sin_acabar + 1
+                    si sin_acabar >= MAX_SIN_ACABAR entonces
+                        dejada := cierto
+                        dd[0] := sin_acabar
+                        dd[1] := f.i2c_uid
+                        dd[2] := transferencias
+                        apunta("lpe: %u transferencias seguidas con el códec no acaban (la I2C%u; van %u): su I2C se deja hasta arrancar otra vez (para no tener el equipo parado en cada una)\n", dd)
+                    fin
+                sino
+                    sin_acabar := 0
+                fin
+                copiar_memoria(puntero(b), puntero(nat32(dirección(trans))), tamaño(Paso_i2c))
+                devolver r
+        fin
+        devolver NO_VALE
+    fin
+
+fin Lpe.

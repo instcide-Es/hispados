@@ -5290,18 +5290,35 @@ castel_salida:
     'castel_pon_car': r"""
 ; castel_pon_car: la letra de AL, al puerto serie COM1 y a la pantalla de texto
 ; (con su cursor, C_cursor, y subiendo las líneas al llegar abajo). Lo conserva todo.
+; El puerto serie, con tope: si no acepta la letra (un COM1 que la BIOS deja a
+; medias, como el del Acer One 10 cuando su ACPI lo enciende), se salta; y a las
+; 16 seguidas, ya no se intenta más (C_serie_mal).
 castel_pon_car:
     push rdx
     push rax
+    cmp dword [C_serie_mal], 16
+    jae .sin_serie
+    push rcx
+    mov ecx, 0x8000
     mov edx, 0x3FD
 .espera:
     in al, dx
     test al, 0x20
-    jz .espera
-    pop rax
-    push rax
+    jnz .libre
+    dec ecx
+    jnz .espera
+    inc dword [C_serie_mal]
+    pop rcx
+    jmp .sin_serie
+.libre:
+    pop rcx
+    mov dword [C_serie_mal], 0
+    mov eax, [rsp]
     mov edx, 0x3F8
     out dx, al
+.sin_serie:
+    pop rax
+    push rax
     mov edx, [C_cursor]
     cmp al, 10
     je .nueva
@@ -5470,6 +5487,8 @@ C_mb_magia:
 C_mb_info:
     dd 0
 C_cursor:
+    dd 0
+C_serie_mal:
     dd 0
 C_arranque:
     cli
@@ -5961,18 +5980,35 @@ C_salida_gancho:
     'castel_pon_car': r"""
 ; castel_pon_car: la letra de AL, al puerto serie COM1 y a la pantalla de texto
 ; (con su cursor, C_cursor, y subiendo las líneas al llegar abajo). Lo conserva todo.
+; El puerto serie, con tope: si no acepta la letra (un COM1 que la BIOS deja a
+; medias, como el del Acer One 10 cuando su ACPI lo enciende), se salta; y a las
+; 16 seguidas, ya no se intenta más (C_serie_mal).
 castel_pon_car:
     push edx
     push eax
+    cmp dword [C_serie_mal], 16
+    jae .sin_serie
+    push ecx
+    mov ecx, 0x8000
     mov edx, 0x3FD
 .espera:
     in al, dx
     test al, 0x20
-    jz .espera
-    pop eax
-    push eax
+    jnz .libre
+    dec ecx
+    jnz .espera
+    inc dword [C_serie_mal]
+    pop ecx
+    jmp .sin_serie
+.libre:
+    pop ecx
+    mov dword [C_serie_mal], 0
+    mov eax, [esp]
     mov edx, 0x3F8
     out dx, al
+.sin_serie:
+    pop eax
+    push eax
     mov edx, [C_cursor]
     cmp al, 10
     je .nueva
@@ -6148,6 +6184,8 @@ C_mb_magia:
 C_mb_info:
     dd 0
 C_cursor:
+    dd 0
+C_serie_mal:
     dd 0
 C_arranque:
     cli

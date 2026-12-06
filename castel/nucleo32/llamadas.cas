@@ -1165,6 +1165,17 @@ módulo Llamadas
         devolver llamada(226, 8, nat32(destino), cabe)
     fin
 
+    ; (INFORME-TODO) los textos del núcleo para el informe de los dispositivos
+    ; (informe.cas, la llamada 162): «cuál» = 1, todo lo de ACPI (lo da
+    ; ACPI.BIN: las tablas, solo sus nombres, y todos los dispositivos con su
+    ; _CRS); 2, lo del USB (las controladoras con sus puertos, los aparatos con
+    ; sus interfaces y lo que no se deja enumerar). A trozos: desde el octeto
+    ; «ini», hasta «cabe» -> los copiados (0: no hay más, o nada; un error: un
+    ; núcleo de antes)
+    público función texto_del_equipo(cuál: nat32, ini: nat32, destino: puntero a byte, cabe: nat32): nat32
+        devolver llamada(162, cuál ob (ini << 8), nat32(destino), cabe)
+    fin
+
     ; (INFORME-DISP) el registro del arranque del núcleo (lo de ARRANQUE.TXT,
     ; en la memoria), hasta cabe octetos: los copiados (con los \r\n del DOS)
     público función registro_del_arranque(destino: puntero a byte, cabe: nat32): nat32

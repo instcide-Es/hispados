@@ -51,6 +51,17 @@ módulo Tactilsim
     constante DIRECCIÓN_KXCJ9 = 0x0F
     constante DIRECCIÓN_MEDIDOR = 0x55          ; (Acer) el medidor de la batería (TI bq27xxx), en la I2C1
     constante PATILLA_REINICIO = 0xFED0D098     ; (Acer) la patilla 26 de GPO1, la del reinicio de la pantalla
+    ; (SONIDO-3, «lpesim») un códec de sonido RT5640 en 1Ch de la I2C2, como el
+    ; del Acer: dice quién es (FEh = 10ECh, FFh = 6231h) y guarda lo que se le
+    ; escribe (registros de 16 bits, el octeto alto primero). Es para probar en
+    ; QEMU el camino entero de SONIDO.BIN con un LPE que no contesta (allí sus
+    ; registros leen 0). Con sim_codec = 2 («lpesim=mudo») deja de contestar a
+    ; las 40 transferencias: la controladora ya no acaba ninguna
+    constante DIRECCIÓN_CÓDEC = 0x1C
+    público variable sim_codec: nat32           ; 0: no hay; 1: contesta; 2: se queda mudo a medias
+    público variable sim_codec_n: nat32         ; las transferencias que ha visto
+    variable códec: arreglo [256] de nat32
+    variable muda: bool                         ; la transferencia de ahora no acaba
 
     ; lo que se ve desde las pruebas (el registro)
     público variable sim_resets: nat32          ; los RESET que ha recibido
@@ -149,6 +160,7 @@ módulo Tactilsim
     ; (TÁCTIL 2) ¿quién contesta en esa dirección de la I2C de ahora? 0 nadie,
     ; 1 la pantalla, 2 el KXCJ9
     función quién_es(dir: nat32): nat32
+        si sim_codec <> 0 y bus = 2 y dir = DIRECCIÓN_CÓDEC entonces devolver 4 fin     ; (SONIDO-3)
         si no sim_acer entonces
             si dir = DIRECCIÓN_TÁCTIL entonces devolver 1 fin
             devolver 0
@@ -309,6 +321,20 @@ módulo Tactilsim
 
     ; una escritura sola (las órdenes al registro 0005h)
     función orden()
+        si aparato = 4 entonces
+            ; (SONIDO-3) el códec: registro, octeto alto, octeto bajo (FEh y FFh no se escriben; 00h lo reinicia)
+            si n_esc >= 3 entonces
+                si esc[0] = 0 entonces
+                    llenar(puntero(nat32(dirección(códec))), 1024, 0)
+                    códec[0] := 0x0004
+                    códec[0xFE] := 0x10EC
+                    códec[0xFF] := 0x6231
+                sino si esc[0] < 0xFE entonces
+                    códec[nat32(esc[0])] := (nat32(esc[1]) << 8) ob nat32(esc[2])
+                fin
+            fin
+            devolver
+        fin
         si aparato = 2 entonces
             si n_esc >= 2 y esc[0] = 0x1B entonces kx_ctrl := esc[1] fin
             devolver
@@ -326,6 +352,7 @@ módulo Tactilsim
     fin
 
     función acaba()
+        si muda entonces devolver fin           ; (SONIDO-3) el códec mudo: no llega el STOP
         si activa y no abortada y no leyendo entonces orden() fin
         activa := falso
         crudo := crudo ob 0x200                 ; STOP_DET
@@ -339,6 +366,15 @@ módulo Tactilsim
             n_esc := 0
             i_resp := 0
             aparato := quién_es(regs[0x04 div 4] yb 0x3FF)
+            si aparato = 4 entonces
+                sim_codec_n := sim_codec_n + 1
+                si códec[0xFE] = 0 entonces
+                    códec[0] := 0x0004
+                    códec[0xFE] := 0x10EC
+                    códec[0xFF] := 0x6231
+                fin
+                si sim_codec = 2 y sim_codec_n > 40 entonces muda := cierto fin
+            fin
             si aparato = 0 entonces
                 abortada := cierto
                 aborto := 0x01                  ; ABRT_7B_ADDR_NOACK
@@ -349,11 +385,19 @@ módulo Tactilsim
             si v yb 0x200 <> 0 entonces activa := falso fin
             devolver
         fin
+        si muda entonces devolver fin           ; (SONIDO-3) ni contesta ni acaba
         si v yb 0x100 <> 0 entonces
             si no leyendo entonces
                 leyendo := cierto
                 i_resp := 0
-                si aparato = 3 entonces
+                si aparato = 4 entonces
+                    llenar(resp, 16, 0)
+                    n_resp := 16
+                    si n_esc > 0 entonces
+                        resp[0] := byte(códec[nat32(esc[0])] >> 8)
+                        resp[1] := byte(códec[nat32(esc[0])] yb 0xFF)
+                    fin
+                sino si aparato = 3 entonces
                     medidor(esc[0])
                 sino si aparato = 2 entonces
                     si n_esc > 0 entonces kx_contesta(esc[0]) sino kx_contesta(0) fin
@@ -418,6 +462,7 @@ módulo Tactilsim
         si r = 0x10 y regs[0x6C div 4] yb 1 <> 0 entonces orden_dw(v) fin
         si r = 0x6C y v yb 1 = 0 entonces
             ; apagarla: lo que quede, fuera
+            muda := falso
             activa := falso
             rx_ent := 0
             rx_sal := 0

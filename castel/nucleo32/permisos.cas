@@ -252,6 +252,11 @@ módulo Permisos
         ; Solo ACPI.BIN (y INSTALAR, que lo copia, y el modo administrador),
         ; como \I2C.TXT
         regla("UART.TXT", B_ACPI, falso)
+        ; (SONIDO-BT) lo aprendido del sonido LPE (las zonas del LPE y de la
+        ; I2C del códec, y las patillas): igual; e (INFORME-TODO) todo lo de
+        ; ACPI en texto para el informe (lo lee cualquiera; escribirlo, solo ACPI.BIN)
+        regla("LPE.TXT", B_ACPI, falso)
+        regla("ACPIDISP.TXT", B_ACPI, falso)
         regla("ICONOS.INI", NADIE, falso)                  ; (ICONOS) cómo se organizan los iconos del tapiz y dónde están: los escribe el núcleo
         regla("PANEL.INI", NADIE, falso)                   ; (PANEL) los ajustes del Panel de control: los escribe el núcleo (la llamada 174)
         regla("MANDOS.INI", NADIE, falso)                  ; (MANDOS-1) la configuración de los mandos de juegos: la escribe el núcleo (la llamada 250, 8)

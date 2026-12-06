@@ -170,7 +170,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave     ; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe     ; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -1114,6 +1114,15 @@ módulo Usuario
                 ; memoria del Acer: «Ya está aprendido: apague con el botón...»)
                 si no actual.servicio entonces devolver NO_VALE fin
                 devolver aviso_grande_de(a)
+            caso 162:
+                ; (INFORME-TODO) los textos del informe de los dispositivos: lo de
+                ; ACPI (lo da ACPI.BIN: la orden 0, solo él) y lo del USB (informe.cas)
+                devolver atender_informe(a, b, c)
+            caso 163:
+                ; (SONIDO-BT) el sonido LPE de las tabletas Bay Trail: lo aprendido
+                ; de ACPI y la I2C del códec, solo para el servicio de sonido (lpe.cas)
+                si no hay_servicio_sonido() o servicio_sonido <> actual entonces devolver NO_VALE fin
+                devolver atender_lpe(a, b, c)
             caso 200..202, 209, 210:
                 devolver atender_usuarios(n, a, b, c)   ; (USUARIOS) los usuarios y el azar
             caso 158:
@@ -2773,10 +2782,22 @@ módulo Usuario
     fin
 
     ; un octeto, solo al puerto serie
+    ; (SONIDO-2, el Acer One 10 parado al aprender ACPI) con tope, y si el
+    ; puerto no acepta 16 letras seguidas (un COM1 que la BIOS deja a medias:
+    ; el _STA de su ACPI lo enciende), ya no se intenta más: antes, cada letra
+    ; del registro de un servicio costaba 100.000 lecturas del puerto
+    variable serie_mal: nat32
+
     función al_serie(c: nat32)
         variable i: nat32
+        si serie_mal >= 16 entonces devolver fin
         i := 0
-        mientras i < 100000 y meter_puerto(0x3FD) yb 0x20 = 0 hacer i := i + 1 fin
+        mientras i < 0x8000 y meter_puerto(0x3FD) yb 0x20 = 0 hacer i := i + 1 fin
+        si i >= 0x8000 entonces
+            serie_mal := serie_mal + 1
+            devolver
+        fin
+        serie_mal := 0
         sacar_puerto(0x3F8, c)
     fin
 

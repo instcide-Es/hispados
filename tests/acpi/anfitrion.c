@@ -403,6 +403,21 @@ void entrada_c(long *pila)
 			di("UARTTXT{\n");
 			escribe(t, m);
 			di("}UARTTXT\n");
+			/* (SONIDO-BT) lo de \\LPE.TXT e (INFORME-TODO) todo lo de ACPI en texto */
+			m = lpe_texto(t, sizeof t);
+			vuelca_registro();
+			di("LPETXT{\n");
+			escribe(t, m);
+			di("}LPETXT\n");
+			{
+				static char todo[90000];
+
+				m = todos_texto(todo, sizeof todo, 1);
+				vuelca_registro();
+				di("ACPIDISP{\n");
+				escribe(todo, m);
+				di("}ACPIDISP\n");
+			}
 		}
 	}
 	if (con_hp >= 0) {

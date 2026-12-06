@@ -165,6 +165,13 @@ PY
     "^-- \[!\]  QEMU USB Tablet  \[0627:0001\]$" "^       Controlador intentado: ninguno (Hispa-Pentium no tiene uno para él)$" "^       Identificador: USB 0627:0001$" \
     "^       ARRANQUE.TXT: usb: aparato 0, 0627:0001, velocidad alta" "^== Todos los dispositivos ==$" "^  \[OK\] Intel PRO/1000 MT (82540EM)  \[8086:100E; bus PCI, 00:03\.0; funciona; RED\.BIN\]$" \
     "^== Fin del informe ==$"
+  # (INFORME-TODO) todo el equipo: cada dispositivo con sus datos, el USB con detalle, todo lo de ACPI y el registro
+  mira "(INFORME-TODO) y TODO lo demás del equipo: la caja, el procesador y la memoria del SMBIOS; cada dispositivo con sus datos; el USB con sus puertos, sus aparatos y sus interfaces; lo de ACPI (aquí, sin el servicio: lo dice; con él, la parte 73) y el registro del arranque" \
+    "^  Clase de equipo: " "^  Módulo de memoria 1: 128 MB" "^== Cada dispositivo, con todos sus datos ==$" "^-- \[OK\] Intel PRO/1000 MT (82540EM)  \[8086:100E\]$" \
+    "^       Subsistema: 1AF4:1100$" "^== El USB, con detalle ==$" "^USB: [1-9] controladoras tomadas, [1-9] aparatos, 0 sitios con fallos de enumeración apuntados$" \
+    "^  Controladora EHCI número 0: [0-9]* puertos$" "^    puerto 1: el aparato 0$" "^  Aparato 0: 0627:0001, velocidad alta (480 Mb/s), en el puerto 1 de su controladora; USB 2\.00; clase 00/00/00" \
+    "^      interfaz 0: clase 03/00/00$" "^      extremo 81h: de interrupción, paquetes de 8 (interfaz 0)$" "^== ACPI: las tablas y todos sus dispositivos ==$" \
+    "^  No hay datos de ACPI: el servicio de ACPI (ACPI\.BIN) no está en marcha en este arranque" "^== El registro del arranque ==$"
   mira "y lo que no debe salir, saneado: la ruta del documento, la IP pública, la MAC, la red (y el BSSID, sin sus 3 últimos octetos), los nombres de los usuarios y del equipo, y el HTML" \
     "^       ARRANQUE.TXT: usb: 0627:0001 guardado en (ruta) y en C:.HISPA.RED.INI$" "^       ARRANQUE.TXT: usb: 0627:0001 desde (IP pública) y desde 192.168.1.5$" \
     "^       ARRANQUE.TXT: usb: 0627:0001 MAC 52:54:00:xx:xx:xx$" "^       ARRANQUE.TXT: usb: 0627:0001 se conecta a la red «(quitado)»$" \
@@ -203,7 +210,7 @@ PY
   tr -d '\r' < $Y/s.sal > $Y/s.txt
   S=$Y/s.txt
   mira "sin red: «NO ENVIADO: no hay red», con cómo conectar, y la copia en los Documentos" \
-    "^NO ENVIADO: no hay red (enchufe el cable o conecte el Wi-Fi en Configuración > Red y Wi-Fi)$" \
+    "^NO ENVIADO: no hay red (enchufe el cable o conecte el Wi-Fi en Configuración > Red y Wi-Fi)\. Sin red: «Guardar en una memoria USB»\.$" \
     "^Copia guardada en C:.USUARIOS.BIBLIO2.DOCUMENT.INFDISP.TXT (para mandarla a mano, si hace falta)\.$" "^(M:.DISPOSIT.BIN ha acabado con el código 1)$"
   if saca $Y/s.img USUARIOS/BIBLIO2/DOCUMENT/INFDISP.TXT $Y/copia2.txt && iconv -f UTF-8 -t UTF-8 $Y/copia2.txt > /dev/null 2>&1 && grep -q '^== Fin del informe ==.$' $Y/copia2.txt \
      && ! grep -q -i 'SERIE-SECRETA\|hunter2\|RedDeMaria' $Y/copia2.txt; then ok "y la copia (UTF-8, entera) está en el disco, para mandarla a mano"

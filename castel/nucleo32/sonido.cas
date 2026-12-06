@@ -65,7 +65,7 @@
 ; =============================================================================
 módulo Sonido
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj, Lpe     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
 
     constante NO_HAY = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9
@@ -77,6 +77,7 @@ módulo Sonido
     público constante TARJETA_SB16 = 2
     público constante TARJETA_AC97 = 3
     público constante TARJETA_HDA = 4
+    público constante TARJETA_LPE = 5           ; (SONIDO-BT) el LPE de Intel (Bay Trail) con su códec por I2C
 
     ; los sonidos del sistema
     público constante SS_INICIO = 0
@@ -121,7 +122,7 @@ módulo Sonido
     constante PRIMERA_VOZ = 0x100
     constante ZONA_INICIO = 0xA0000000          ; donde ve el servicio_sonido la memoria de DMA y los registros
     constante ZONA_FINAL = 0xB0000000
-    constante MAX_TROZOS = 4
+    constante MAX_TROZOS = 16                   ; (SONIDO-BT) el LPE son varias zonas: sus SSP, su DMA, su memoria, el PMC y las patillas
 
     ; lo que dice el servicio_sonido de la tarjeta (la misma estructura que
     ; struct estado_sonido en nucleo32/sonido/sonido.h y que Estado_sonido
@@ -732,6 +733,7 @@ módulo Sonido
         variable i, j, ord: nat32
         si hay_servicio_sonido() y servicio_sonido = t entonces
             ; la tarjeta deja de leer en su memoria, que vuelve a los marcos libres
+            si estado_sonido.tarjeta = TARJETA_LPE entonces Lpe.para_() fin    ; (SONIDO-BT)
             si estado_sonido.pci <> 0xFFFFFFFF entonces
                 ord := pci_leer16(estado_sonido.pci, PCI_ORDEN)
                 pci_escribir16(estado_sonido.pci, PCI_ORDEN, ord yb 0xFFFB)

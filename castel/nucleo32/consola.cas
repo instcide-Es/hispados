@@ -633,18 +633,38 @@ módulo Consola
         soltar(cerrojo_pantalla)
     fin
 
+    ; (SONIDO-2) ¿ha dejado el núcleo de escribir por el COM1 porque no
+    ; aceptaba letras? (el apoyo del lenguaje, castel_pon_car: C_serie_mal)
+    público función serie_dejada(): bool
+        variable v: nat32
+        ensamblador
+            mov eax, [C_serie_mal]
+            mov {v}, eax
+        fin
+        devolver v >= 16
+    fin
+
     ; la tecla de retroceso: el cursor, un sitio atrás (y por el puerto
     ; serie, el 8). Lo que escribe el lenguaje no la entiende: pinta su dibujo.
     público función retroceder()
         ensamblador
+            ; (SONIDO-2) con tope: un COM1 que no acepta no para el núcleo
+            push ecx
             mov edx, 0x3FD
+            mov ecx, 0x8000
         .espera:
             in al, dx
             test al, 0x20
-            jz .espera
+            jnz .libre
+            dec ecx
+            jnz .espera
+            jmp .sin_serie
+        .libre:
             mov edx, 0x3F8
             mov al, 8
             out dx, al
+        .sin_serie:
+            pop ecx
             mov ebx, [C_cursor]
             test ebx, ebx
             jz .ya

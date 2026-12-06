@@ -1260,7 +1260,7 @@ módulo Instala
     ; táctil, el acelerómetro, la batería) y \UART.TXT (el Bluetooth): lo
     ; instalado lo tiene desde el primer arranque, sin volver a aprenderlo
     función es_aprendido(n: puntero a byte): bool
-        devolver iguales(n, "SDHCI.TXT") o iguales(n, "SDIO.TXT") o iguales(n, "I2C.TXT") o iguales(n, "UART.TXT")
+        devolver iguales(n, "SDHCI.TXT") o iguales(n, "SDIO.TXT") o iguales(n, "I2C.TXT") o iguales(n, "UART.TXT") o iguales(n, "LPE.TXT") o iguales(n, "ACPIDISP.TXT")
     fin
 
     ; (0.8.12b, el Acer One 10) lo que hay en la memoria USB (X:) y el
@@ -1548,7 +1548,7 @@ módulo Instala
             ; por SDIO): WIFI.BIN y el núcleo lo buscan en la raíz del sistema
             si iguales(nombres[i - 1], "SDIO.TXT") y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
             ; (BAY-TRAIL) y \I2C.TXT y \UART.TXT (el núcleo los lee de la raíz)
-            si (iguales(nombres[i - 1], "I2C.TXT") o iguales(nombres[i - 1], "UART.TXT")) y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
+            si (iguales(nombres[i - 1], "I2C.TXT") o iguales(nombres[i - 1], "UART.TXT") o iguales(nombres[i - 1], "LPE.TXT") o iguales(nombres[i - 1], "ACPIDISP.TXT")) y destinos[i - 1] <> A_RAÍZ entonces copia_archivo(i - 1, A_RAÍZ) fin
         fin
         ; (WIFIMEM) lo del equipo (las redes Wi-Fi, el Bluetooth), a \HISPA
         para i desde 1 hasta propios_n hacer

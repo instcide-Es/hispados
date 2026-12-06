@@ -437,10 +437,39 @@ módulo Termoram
         fe_n := fe_n + 1
     fin
 
+    ; (INFORME-TODO) «clave=» y un texto hecho aquí (números), con su «\n»
+    función fe_texto(clave: puntero a byte, t: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras clave[i] <> 0 y fe_n + 2 < fe_cabe hacer
+            fe_d[fe_n] := clave[i]
+            fe_n := fe_n + 1
+            i := i + 1
+        fin
+        si fe_n + 2 < fe_cabe entonces
+            fe_d[fe_n] := '='
+            fe_n := fe_n + 1
+        fin
+        i := 0
+        mientras t[i] <> 0 y fe_n + 2 < fe_cabe hacer
+            fe_d[fe_n] := t[i]
+            fe_n := fe_n + 1
+            i := i + 1
+        fin
+        si fe_n + 1 < fe_cabe entonces
+            fe_d[fe_n] := '\n'
+            fe_n := fe_n + 1
+        fin
+    fin
+
     ; la ficha del equipo (la 226, 8) en d: los octetos puestos (sin el 0)
     función ficha_equipo(d: puntero a byte, cabe: nat32): nat32
         variable f, s: puntero a byte
-        variable tope, vistas, clases: nat32
+        variable tope, vistas, clases, módulos, mb: nat32
+        variable x: arreglo [4] de nat32
+        variable tx: arreglo [64] de byte
+        variable cl: arreglo [16] de byte
+        módulos := 0
         si no sm_buscado entonces busca_smbios() fin
         si sm_tabla = 0 o sm_largo = 0 o cabe < 2 entonces devolver 0 fin
         fe_d := d
@@ -472,6 +501,53 @@ módulo Termoram
                 fe_pon("placa_modelo", f, tope, nat32(f[5]))
                 fe_pon("placa_version", f, tope, nat32(f[6]))
                 clases := clases ob 4
+            sino si f[0] = 3 y f[1] >= 9 y clases yb 8 = 0 entonces
+                ; (INFORME-TODO) la caja: qué clase de equipo es (9 y 10: portátil;
+                ; 30: tableta; 31 y 32: convertible o desmontable); su número de serie (f[7]), no
+                x[0] := nat32(f[5]) yb 0x7F
+                formatear(tx, 64, "%u", x)
+                fe_texto("caja", tx)
+                clases := clases ob 8
+            sino si f[0] = 4 y f[1] >= 0x1A y clases yb 16 = 0 entonces
+                ; (INFORME-TODO) el procesador: su zócalo, lo que dice y sus MHz
+                ; (f[7] no es un número de serie, pero el de serie, f[0x20], no se toca)
+                fe_pon("cpu_zocalo", f, tope, nat32(f[4]))
+                fe_pon("cpu_fabricante", f, tope, nat32(f[7]))
+                fe_pon("cpu_version", f, tope, nat32(f[0x10]))
+                x[0] := nat32(f[0x16]) ob (nat32(f[0x17]) << 8)
+                x[1] := nat32(f[0x14]) ob (nat32(f[0x15]) << 8)
+                formatear(tx, 64, "%u MHz (hasta %u)", x)
+                fe_texto("cpu_mhz", tx)
+                clases := clases ob 16
+            sino si f[0] = 17 y f[1] >= 0x15 y módulos < 8 entonces
+                ; (INFORME-TODO) cada módulo de memoria: lo que mide, su clase y su
+                ; velocidad, y dónde va; su número de serie (f[0x18]) y su
+                ; etiqueta (f[0x19]), no
+                mb := nat32(f[0x0C]) ob (nat32(f[0x0D]) << 8)
+                si mb <> 0 y mb <> 0xFFFF entonces
+                    si mb = 0x7FFF y f[1] >= 0x20 entonces
+                        mb := nat32(f[0x1C]) ob (nat32(f[0x1D]) << 8) ob (nat32(f[0x1E]) << 16) ob (nat32(f[0x1F] yb 0x7F) << 24)
+                    sino si mb yb 0x8000 <> 0 entonces
+                        mb := (mb yb 0x7FFF) div 1024
+                    fin
+                    módulos := módulos + 1
+                    x[0] := módulos
+                    formatear(cl, 16, "memoria_%u", x)
+                    x[0] := mb
+                    x[1] := nat32(f[0x12])
+                    x[2] := 0
+                    si f[1] >= 0x17 entonces x[2] := nat32(f[0x15]) ob (nat32(f[0x16]) << 8) fin
+                    formatear(tx, 64, "%u MB, clase %u, %u MHz", x)
+                    fe_texto(cl, tx)
+                    formatear(cl, 16, "memoria_%u_en", dirección(módulos))
+                    fe_pon(cl, f, tope, nat32(f[0x10]))
+                    si f[1] >= 0x1B entonces
+                        formatear(cl, 16, "memoria_%u_de", dirección(módulos))
+                        fe_pon(cl, f, tope, nat32(f[0x17]))
+                        formatear(cl, 16, "memoria_%u_es", dirección(módulos))
+                        fe_pon(cl, f, tope, nat32(f[0x1A]))
+                    fin
+                fin
             fin
             ; los textos de detrás acaban con dos ceros
             s := f + nat32(f[1])

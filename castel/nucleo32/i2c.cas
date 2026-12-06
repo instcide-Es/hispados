@@ -54,7 +54,7 @@
 ; =============================================================================
 módulo I2c
 
-    importar Cpu, Pci, Paginas, Tareas, Registro, Textos32, Formato, Mem32, Multiboot, Tactilsim
+    importar Cpu, Pci, Paginas, Tareas, Registro, Textos32, Formato, Mem32, Multiboot, Tactilsim, Mmreloj
 
     público constante MAX_I2C = 8
     público constante NINGUNA_I2C = 0xFFFFFFFF
@@ -78,6 +78,7 @@ módulo I2c
         en_marcha: bool
         velocidad: nat32                ; Hz a los que está puesta (0: aún no)
         transferencias, fallos: nat32
+        tiempos: nat32                  ; (SONIDO-3) las transferencias cortadas por el tope de tiempo
         último_aborto: nat32            ; IC_TX_ABRT_SOURCE del último fallo
         simulada: nat32                 ; (0.8.10, «i2csim») 0: de verdad; SIM_TP o SIM_PERDIDO; (TÁCTIL) SIM_DW
         uid: nat32                      ; (TÁCTIL) las de modo ACPI: su _UID (0: del PCI)
@@ -594,6 +595,9 @@ módulo I2c
         si buscar(línea_del_cargador(), "sini2c") <> nulo entonces apagado := cierto fin
         tactil_sim := buscar(línea_del_cargador(), "tactilsim") <> nulo         ; (TÁCTIL)
         sim_acer := buscar(línea_del_cargador(), "tactilsim=acer") <> nulo      ; (TÁCTIL 2)
+        ; (SONIDO-3) «lpesim»: con «tactilsim», un códec RT5640 de mentira en 1Ch de la I2C2; «lpesim=mudo»: que deja de contestar a medias
+        si buscar(línea_del_cargador(), "lpesim") <> nulo entonces sim_codec := 1 fin
+        si buscar(línea_del_cargador(), "lpesim=mudo") <> nulo entonces sim_codec := 2 fin
         si no apagado y buscar(línea_del_cargador(), "i2csim") <> nulo entonces
             pon_simulada(0x00A800, SIM_TP)
             pon_simulada(0x00A900, SIM_PERDIDO)
@@ -680,7 +684,7 @@ módulo I2c
     ; detrás, con repeated start, lee n_lee en «lee_en» (los dos pueden ser
     ; 0, no a la vez). Da I2C_BIEN o lo que ha salido mal.
     público función transfiere(c: nat32, esclavo: nat32, diez: bool, esc: puntero a byte, n_esc: nat32, lee_en: puntero a byte, n_lee: nat32): nat32
-        variable b, tx, pedidas, rx, total, raw, cmd, vueltas, tope, r, v: nat32
+        variable b, tx, pedidas, rx, total, raw, cmd, vueltas, tope, r, v, c0, c1, tope_ciclos, paso_ciclos, gastado: nat32
         si c >= cuántas o no i2cs[c].en_marcha entonces devolver I2C_NO_HAY fin
         si n_esc + n_lee = 0 entonces devolver I2C_BIEN fin
         si i2cs[c].simulada = SIM_TP o i2cs[c].simulada = SIM_PERDIDO entonces devolver simula(c, esclavo, esc, n_esc, lee_en, n_lee) fin
@@ -702,8 +706,48 @@ módulo I2c
         rx := 0
         r := I2C_TIEMPO
         vueltas := 0
+        ; (SONIDO-3) Además del tope de vueltas, un tope de TIEMPO: las
+        ; interrupciones están tapadas, y si la controladora contesta despacio
+        ; (cada lectura de un registro suyo tarda), cien mil vueltas pueden ser
+        ; segundos con el equipo sordo. Por el contador de ciclos (el reloj del
+        ; núcleo no anda con las interrupciones tapadas): 80 ms y 0,2 ms más
+        ; por octeto (a 100 kHz un octeto son 0,09 ms). Sin contador, las vueltas.
+        ; El tiempo se suma de mirada en mirada (cada 8 vueltas) y cada una
+        ; cuenta 2 ms como mucho: un hueco suelto (una SMI; en una máquina
+        ; virtual, el anfitrión que le quita el procesador un rato) no corta
+        ; una transferencia que va bien; una controladora lenta de verdad, sí
+        tope_ciclos := ciclos_por_tic()
+        c0 := 0
+        gastado := 0
+        paso_ciclos := 0
+        si tope_ciclos <> 0 entonces
+            si tope_ciclos > 100000000 entonces tope_ciclos := 100000000 fin
+            paso_ciclos := tope_ciclos div 5
+            tope_ciclos := tope_ciclos * 8 + (tope_ciclos div 50) * total
+            si tope_ciclos < 40000000 entonces tope_ciclos := 40000000 fin
+            ensamblador
+                db 0x0F, 0x31                   ; rdtsc
+                mov {c0}, eax
+            fin
+        fin
         b := sin_interrupciones()
         mientras vueltas < tope hacer
+            si tope_ciclos <> 0 y (vueltas yb 7) = 7 entonces
+                ensamblador
+                    db 0x0F, 0x31               ; rdtsc
+                    mov {c1}, eax
+                fin
+                si c1 - c0 > paso_ciclos entonces
+                    gastado := gastado + paso_ciclos
+                sino
+                    gastado := gastado + (c1 - c0)
+                fin
+                c0 := c1
+                si gastado > tope_ciclos entonces
+                    i2cs[c].tiempos := i2cs[c].tiempos + 1
+                    romper
+                fin
+            fin
             raw := lee(i2cs[c], IC_RAW_INTR)
             si raw yb R_TX_ABRT <> 0 entonces
                 v := lee(i2cs[c], IC_ABRT_SOURCE)

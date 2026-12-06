@@ -1,0 +1,251 @@
+; =============================================================================
+;  informe.cas - (INFORME-TODO) lo que el núcleo guarda y cuenta, en texto,
+;  para el informe de los dispositivos (DISPOSIT.BIN, «Enviar informe»): la
+;  llamada 162.
+;
+;  Carlos, el 05/12/2026: el informe tiene que decir TODO lo que hay en el
+;  equipo, también lo que Hispa-Pentium no conoce, para que con un informe
+;  de cada portátil (los suyos y los de quien pruebe el sistema) se sepa qué
+;  falta. Aquí:
+;    - lo de ACPI (las tablas, solo sus nombres, y todos los dispositivos
+;      del espacio de nombres con su _HID, sus _CID, su _UID, su _STA y su
+;      _CRS): lo hace ACPI.BIN (acpi/pentium/todos.c) y se lo da al núcleo
+;      (EBX = 0), que lo guarda en el montón;
+;    - lo del USB: cada controladora con sus puertos (cuál tiene algo
+;      enchufado y qué aparato es, o que no se deja enumerar), cada aparato
+;      con sus números, su versión, su clase, sus interfaces y sus extremos,
+;      y cada fallo de enumeración con dónde y cómo ha acabado.
+;
+;  La llamada 162 (usuario.cas), EBX = la orden en su octeto bajo y, en los
+;  demás, desde qué octeto del texto (los textos se leen a trozos):
+;    0  (solo el servicio de ACPI) ECX el texto, EDX su largo  -> 0
+;    1  lo de ACPI: a ECX, hasta EDX octetos  -> los puestos (0: no hay
+;       más; o no hay nada: sin el servicio de ACPI)
+;    2  lo del USB: a ECX, hasta EDX octetos  -> los puestos
+;  Solo se lee (la 1 y la 2, cualquiera): nada de aquí es de nadie (ni
+;  números de serie, ni nombres); y nada cambia el sistema.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Informe
+
+    importar Tareas, Paginas, Monton, Mem32, Textos32, Formato, Energia, Usbbase, Usb, Xhci, Ehci, Uhci, Registro
+
+    constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
+    constante MAX_ACPI = 96 * 1024
+    constante CABE_USB = 8000
+
+    variable acpi_t: puntero a byte             ; lo que ha dado ACPI.BIN (en el montón; nulo: nada)
+    variable acpi_n: nat32
+    variable usb_t: arreglo [CABE_USB] de byte
+    variable usb_n: nat32
+    variable usb_hecho: nat32                   ; el tic en que se hizo (se rehace si es viejo)
+    variable cerrojo: Cerrojo
+    variable dd: arreglo [8] de nat32
+    variable lin: arreglo [240] de byte
+
+    ; ---- lo del USB ----
+    función pon(s: puntero a byte)
+        variable n: nat32
+        n := longitud(s)
+        si usb_n + n + 2 >= CABE_USB entonces devolver fin
+        copiar_memoria(puntero(nat32(dirección(usb_t)) + usb_n), s, n)
+        usb_n := usb_n + n
+        usb_t[usb_n] := 0
+    fin
+
+    función velocidad_texto(v: nat32): puntero a byte
+        según v
+            caso V_BAJA: devolver "baja (1,5 Mb/s)"
+            caso V_PLENA: devolver "plena (12 Mb/s)"
+            caso V_ALTA: devolver "alta (480 Mb/s)"
+            caso V_SÚPER: devolver "súper (5 Gb/s)"
+        fin
+        devolver "?"
+    fin
+
+    función clase_extremo(c: nat32): puntero a byte
+        según c
+            caso 1: devolver "isócrono"
+            caso 2: devolver "a granel"
+            caso 3: devolver "de interrupción"
+        fin
+        devolver "de control"
+    fin
+
+    función puertos_de(nombre: puntero a byte, hc_clase: nat32, hc: nat32, puertos: nat32)
+        variable p, e, a: nat32
+        dd[0] := nat32(nombre)
+        dd[1] := hc
+        dd[2] := puertos
+        formatear(lin, 240, "  Controladora %s número %u: %u puertos\r\n", dd)
+        pon(lin)
+        para p desde 1 hasta puertos hacer
+            según hc_clase
+                caso HC_XHCI: e := Xhci.puerto_estado(hc, p)
+                caso HC_EHCI: e := Ehci.puerto_estado(hc, p)
+                si no: e := Uhci.puerto_estado(hc, p)
+            fin
+            a := en_raíz(hc_clase, hc, p)
+            dd[0] := p
+            dd[1] := a
+            si a <> NINGUNO entonces
+                formatear(lin, 240, "    puerto %u: el aparato %u\r\n", dd)
+                pon(lin)
+            sino si e yb 1 <> 0 entonces
+                formatear(lin, 240, "    puerto %u: algo enchufado, SIN ENUMERAR (no contesta, o es de otra controladora)\r\n", dd)
+                pon(lin)
+            fin
+        fin
+    fin
+
+    función haz_usb()
+        variable i, k, c, n: nat32
+        variable r: ent32
+        variable des: arreglo [20] de byte
+        usb_n := 0
+        usb_t[0] := 0
+        n := 0
+        para i desde 0 hasta MAX_APARATOS - 1 hacer
+            si aparatos[i].usado y no aparatos[i].ido entonces n := n + 1 fin
+        fin
+        dd[0] := Usb.controladoras
+        dd[1] := n
+        dd[2] := Usb.n_fallos
+        formatear(lin, 240, "USB: %u controladoras tomadas, %u aparatos, %u sitios con fallos de enumeración apuntados\r\n", dd)
+        pon(lin)
+        c := 0
+        mientras c < Xhci.cuántas hacer
+            puertos_de("xHCI", HC_XHCI, c, xhcis[c].puertos)
+            c := c + 1
+        fin
+        c := 0
+        mientras c < Ehci.cuántas hacer
+            puertos_de("EHCI", HC_EHCI, c, ehcis[c].puertos)
+            c := c + 1
+        fin
+        c := 0
+        mientras c < Uhci.cuántas hacer
+            puertos_de("UHCI", HC_UHCI, c, uhcis[c].puertos)
+            c := c + 1
+        fin
+        para i desde 0 hasta MAX_APARATOS - 1 hacer
+            si aparatos[i].usado y no aparatos[i].ido entonces
+                dd[0] := i
+                dd[1] := aparatos[i].fabricante
+                dd[2] := aparatos[i].producto
+                dd[3] := nat32(velocidad_texto(aparatos[i].velocidad))
+                formatear(lin, 240, "  Aparato %u: %04X:%04X, velocidad %s", dd)
+                pon(lin)
+                si aparatos[i].padre <> SIN_APARATO entonces
+                    dd[0] := aparatos[i].puerto
+                    dd[1] := aparatos[i].padre
+                    formatear(lin, 240, ", en el puerto %u del aparato %u (un concentrador)", dd)
+                sino
+                    dd[0] := aparatos[i].puerto_raíz
+                    formatear(lin, 240, ", en el puerto %u de su controladora", dd)
+                fin
+                pon(lin)
+                ; su descriptor: la versión de USB, su clase y su versión (el
+                ; número de serie, ni se pregunta)
+                llenar(des, 20, 0)
+                r := Usb.control(i, 0x80, PIDE_DESCRIPTOR, 0x0100, 0, des, 18)
+                si r >= 18 entonces
+                    dd[0] := des[3]
+                    dd[1] := des[2]
+                    dd[2] := des[4]
+                    dd[3] := des[5]
+                    dd[4] := des[6]
+                    dd[5] := des[13]
+                    dd[6] := des[12]
+                    formatear(lin, 240, "; USB %X.%02X; clase %02X/%02X/%02X; versión del aparato %X.%02X", dd)
+                    pon(lin)
+                fin
+                si aparatos[i].es_concentrador entonces
+                    dd[0] := aparatos[i].puertos
+                    formatear(lin, 240, "; concentrador de %u puertos", dd)
+                    pon(lin)
+                fin
+                pon("\r\n")
+                si aparatos[i].n_interfaces > 0 entonces
+                    para k desde 0 hasta aparatos[i].n_interfaces - 1 hacer
+                        dd[0] := aparatos[i].interfaces[k].número
+                        dd[1] := aparatos[i].interfaces[k].clase
+                        dd[2] := aparatos[i].interfaces[k].subclase
+                        dd[3] := aparatos[i].interfaces[k].protocolo
+                        formatear(lin, 240, "      interfaz %u: clase %02X/%02X/%02X\r\n", dd)
+                        pon(lin)
+                    fin
+                fin
+                si aparatos[i].n_extremos > 0 entonces
+                    para k desde 0 hasta aparatos[i].n_extremos - 1 hacer
+                        dd[0] := aparatos[i].extremos[k].número
+                        dd[1] := nat32(clase_extremo(aparatos[i].extremos[k].clase))
+                        dd[2] := aparatos[i].extremos[k].paquete
+                        dd[3] := aparatos[i].extremos[k].interfaz
+                        formatear(lin, 240, "      extremo %02Xh: %s, paquetes de %u (interfaz %u)\r\n", dd)
+                        pon(lin)
+                    fin
+                fin
+            fin
+        fin
+        ; lo que no se deja enumerar: todo lo que se sabe
+        k := 0
+        mientras Usb.fallo_largo(k, lin, 240) hacer
+            pon("  NO SE DEJA ENUMERAR: ")
+            pon(lin)
+            pon("\r\n")
+            k := k + 1
+        fin
+        usb_hecho := tics
+    fin
+
+    ; un trozo de un texto del núcleo, al programa: desde «ini», hasta «cabe»
+    función trozo(t: puntero a byte, n: nat32, ini: nat32, a: nat32, cabe: nat32): nat32
+        variable k: nat32
+        si t = nulo o ini >= n o cabe = 0 entonces devolver 0 fin
+        k := n - ini
+        si k > cabe entonces k := cabe fin
+        si no usuario_puede(actual.cr3, a, k, cierto) entonces devolver NO_VALE fin
+        copiar_memoria(puntero(a), puntero(nat32(t) + ini), k)
+        devolver k
+    fin
+
+    ; la llamada 162
+    público función atender_informe(a: nat32, b: nat32, c: nat32): nat32
+        variable orden, ini, r: nat32
+        variable p: puntero a byte
+        orden := a yb 0xFF
+        ini := a >> 8
+        según orden
+            caso 0:
+                ; (solo el servicio de ACPI) el texto de todo lo de ACPI
+                si actual.id <> servicio_acpi() o no actual.servicio entonces devolver NO_VALE fin
+                si c = 0 o c > MAX_ACPI o no usuario_puede(actual.cr3, b, c, falso) entonces devolver NO_VALE fin
+                p := reservar(c + 1)
+                si p = nulo entonces devolver NO_VALE fin
+                copiar_memoria(p, puntero(b), c)
+                p[c] := 0
+                tomar(cerrojo)
+                si acpi_t <> nulo entonces liberar(acpi_t) fin
+                acpi_t := p
+                acpi_n := c
+                soltar(cerrojo)
+                apunta1("informe: ACPI.BIN ha dado todo lo de ACPI en texto (%u octetos), para el informe de los dispositivos\n", c)
+                devolver 0
+            caso 1:
+                tomar(cerrojo)
+                r := trozo(acpi_t, acpi_n, ini, b, c)
+                soltar(cerrojo)
+                devolver r
+            caso 2:
+                tomar(cerrojo)
+                ; (se hace al pedir el principio; los trozos de detrás, del mismo)
+                si ini = 0 o usb_n = 0 entonces haz_usb() fin
+                r := trozo(usb_t, usb_n, ini, b, c)
+                soltar(cerrojo)
+                devolver r
+        fin
+        devolver NO_VALE
+    fin
+
+fin Informe.
