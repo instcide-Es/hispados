@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Pccard
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -362,7 +362,22 @@ módulo Dispositivos
             según zócalos[k].qué
                 caso 0: formatear(uno.detalle, 80, "zócalo vacío (bus %u)", dd)
                 caso 1: formatear(uno.detalle, 80, "bus %u: tarjeta CardBus %04X:%04X", dd)
-                caso 2: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: aún no se lleva")
+                caso 2: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: no se enciende («sinpccard16»)")
+                ; (TRAVELMATE-2) las de 16 bits: el disco (PC Card ATA) y lo que no se lleva
+                caso 8:
+                    dd[0] := nat32(dirección(Pccard.t16[k].modelo[0]))
+                    dd[1] := Pccard.t16[k].sectores div 2048
+                    formatear(uno.detalle, 80, "tarjeta ATA de 16 bits: %s, %u MB", dd)
+                caso 9:
+                    dd[0] := nat32(Cardbus.nombre_funcid(zócalos[k].funcid))
+                    formatear(uno.detalle, 80, "tarjeta de 16 bits (%s): aún no se lleva; apagada", dd)
+                caso 10: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: su CIS no se lee; apagada")
+                caso 11: Textos32.copiar(uno.detalle, "tarjeta de 16 bits de una tensión que no se le da: no se enciende")
+                caso 12: Textos32.copiar(uno.detalle, "tarjeta ATA de 16 bits: su disco no contesta; apagada")
+                caso 13: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: sin puertos libres; apagada")
+                caso 14: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: la corriente no queda bien; apagada")
+                caso 15: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: se ha sacado; sin corriente")
+                caso 16: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: no dice «lista»; apagada")
                 caso 4: formatear(uno.detalle, 80, "bus %u: la tarjeta CardBus no contesta", dd)
                 caso 5: Textos32.copiar(uno.detalle, "los registros del zócalo no contestan")
                 caso 6: Textos32.copiar(uno.detalle, "tarjeta CardBus que no es de 3,3 V: no se enciende")
@@ -848,6 +863,10 @@ módulo Dispositivos
                 sino si Discos.discos[d].clase = DE_AHCI entonces
                     lleva(EST_FUNCIONA, "ahci.cas")
                     p := de_pci(Ahci.aparato)
+                sino si Discos.discos[d].clase = DE_PCCARD entonces
+                    ; (TRAVELMATE-2) el disco de una tarjeta PC Card: cuelga de su zócalo
+                    lleva(EST_FUNCIONA, "pccard.cas")
+                    si Discos.discos[d].cuál < Cardbus.cuántos entonces p := de_pci(zócalos[Discos.discos[d].cuál].pci) fin
                 sino si Discos.discos[d].clase = DE_SD o Discos.discos[d].clase = DE_EMMC entonces
                     lleva(EST_FUNCIONA, "sdhci.cas")                    ; (SDHCI)
                     si Discos.discos[d].cuál < MAX_TARJETAS y Sdhci.tarjetas[Discos.discos[d].cuál].pci <> NO_HAY_PCI entonces p := de_pci(Sdhci.tarjetas[Discos.discos[d].cuál].pci) fin
