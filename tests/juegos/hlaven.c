@@ -95,7 +95,18 @@ int main(void)
 	t = GetTickCount();
 	while (GetTickCount() - t < 14000 && suma_x < 400)
 		bombea(100);
-	bombea(500);
+	/* (0.8.19) hasta que el ratón de QEMU se calle: la prueba le manda 9
+	 * pasos y aquí basta con 4; con el equipo cargado, los que faltan
+	 * llegaban en medio de TrackMouseEvent (la flecha se movía o salía y no
+	 * había WM_MOUSEHOVER). Un segundo sin nada, como mucho 15 */
+	{
+		int antes;
+		t = GetTickCount();
+		do {
+			antes = entradas;
+			bombea(1000);
+		} while (entradas != antes && GetTickCount() - t < 15000);
+	}
 	DI("rawinput: %s %s %d\n", entradas ? "llegan" : "MAL", suma_x >= 400 ? "a_la_derecha" : "MAL", tipo_mal);
 	{
 		u32 n = 0, d[10];

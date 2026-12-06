@@ -5128,7 +5128,7 @@ cp $J/d.img $J/v.img
 M=(); for _ in 1 2 3 4 5 6 7 8 9; do M+=(":monitor mouse_move 100 0"); done
 CAPTURAS=$G ESCRIBE=1 DISCO=$J/v.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
   ":escribe \\JUEGOS\\JUEGOV" ":tecla ret" ":pausa 5" "${M[@]}" ":pausa 3" "${M[@]}" ":pausa 6" \
-  ":escribe \\JUEGOS\\HLVEN" ":tecla ret" ":pausa 8" ":escribe \\JUEGOS\\HLAVEN" ":tecla ret" ":pausa 4" "${M[@]}" ":pausa 16" > $J/juegov.sal 2>&1
+  ":escribe \\JUEGOS\\HLVEN" ":tecla ret" ":pausa 8" ":escribe \\JUEGOS\\HLAVEN" ":tecla ret" ":pausa 4" "${M[@]}" ":pausa 22" > $J/juegov.sal 2>&1
 mtype -i $J/v.img ::JUEGOS/JUEGOV.TXT 2>/dev/null | tr -d '\r' > $J/juegov.txt
 S=$J/juegov.txt
 mira "GetVersionEx (4.10), QueryPerformanceCounter y timeGetTime a su paso (Sleep(100): 100 ms), timeBeginPeriod" "^version: 4.10 1$" "^timebeginperiod: 0$" "^qpc: mhz sube$" "^sleep100: bien bien$"
