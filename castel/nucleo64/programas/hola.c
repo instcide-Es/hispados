@@ -4,12 +4,84 @@
  * el vector auxiliar, getpid, uname, el reloj, nanosleep, arch_prctl (FS),
  * set_tid_address, lee un archivo de la unidad en memoria (open, read,
  * lseek, close), writev, sched_yield, una llamada que no existe, y unas
- * cuentas con coma flotante (SSE). Acaba con 0 si todo ha ido bien.
+ * cuentas con coma flotante (SSE). Y (auditoría del 02/12/2026, los BAJOS)
+ * FUTEX_WAIT_BITSET con plazo absoluto, timerfd con un plazo enorme,
+ * epoll_pwait con un sigsetsize que no es 8 y TERMO_MSR_LISTA (lo no
+ * pedido, a cero). Acaba con 0 si todo ha ido bien.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "sis.h"
 
 extern char _start[];
 static u64 bloque_tls[4] = { 0, 0x1234, 0, 0 };
+
+/* (auditoría del 02/12/2026, los BAJOS) */
+static i64 ms_desde(const u64 *a)
+{
+	u64 b[2];
+	sis(S_CLOCK_GETTIME, 1, b, 0);
+	return (i64)((b[0] - a[0]) * 1000000000 + b[1] - a[1]) / 1000000;
+}
+
+static void bajos(void)
+{
+	static int fx;
+	u64 a[2], t[2], its[4], cur[4], m = 0;
+	unsigned char q[208];
+	i64 r, r2, fd, ms, ms2;
+	int k, ceros;
+
+	/* FUTEX_WAIT_BITSET (privado) con plazo absoluto, 200 ms: CLOCK_MONOTONIC y
+	 * CLOCK_REALTIME. Antes, con CLOCK_REALTIME, el tope de 10^6 s lo dejaba
+	 * en el pasado y volvía en el acto */
+	sis(S_CLOCK_GETTIME, 1, a, 0);
+	t[0] = a[0]; t[1] = a[1] + 200000000;
+	if (t[1] >= 1000000000) { t[0]++; t[1] -= 1000000000; }
+	r = sis6(S_FUTEX, (i64)&fx, 9 | 128, 0, (i64)t, 0, -1);
+	ms = ms_desde(a);
+	sis(S_CLOCK_GETTIME, 0, t, 0);
+	sis(S_CLOCK_GETTIME, 1, a, 0);
+	t[1] += 200000000;
+	if (t[1] >= 1000000000) { t[0]++; t[1] -= 1000000000; }
+	r2 = sis6(S_FUTEX, (i64)&fx, 9 | 128 | 256, 0, (i64)t, 0, -1);
+	ms2 = ms_desde(a);
+	pon("  futex: FUTEX_WAIT_BITSET con plazo absoluto de 200 ms: "); pon_n(ms); pon(" ms (CLOCK_MONOTONIC), ");
+	pon_n(ms2); pon(" ms (CLOCK_REALTIME)\n");
+	mira(r == -ETIMEDOUT && ms >= 190 && ms < 1500, "futex: FUTEX_WAIT_BITSET con plazo absoluto (CLOCK_MONOTONIC)");
+	mira(r2 == -ETIMEDOUT && ms2 >= 190 && ms2 < 1500, "futex: FUTEX_WAIT_BITSET con plazo absoluto (CLOCK_REALTIME)");
+	/* timerfd con un plazo de 18.446.744.074 s: antes, s * 10^9 daba la
+	 * vuelta (290 ms); ahora, tope en KTIME_MAX (unos 292 años) */
+	fd = sis(S_TIMERFD_CREATE, 1, 0, 0);
+	its[0] = 0; its[1] = 0; its[2] = 18446744074ul; its[3] = 0;
+	r = sis6(S_TIMERFD_SETTIME, fd, 0, (i64)its, 0, 0, 0);
+	cur[2] = 0;
+	sis(S_TIMERFD_GETTIME, fd, cur, 0);
+	pon("  timerfd: 18.446.744.074 s, le faltan "); pon_n((i64)cur[2]); pon(" s\n");
+	mira(fd >= 0 && r == 0 && cur[2] > 9000000000ul, "timerfd: un plazo enorme no da la vuelta");
+	sis(S_CLOSE, fd, 0, 0);
+	/* epoll_pwait: el tamaño de la máscara, 8; con 4, EINVAL */
+	fd = sis(S_EPOLL_CREATE1, 0, 0, 0);
+	r = sis6(S_EPOLL_PWAIT, fd, (i64)its, 1, 0, (i64)&m, 4);
+	pon("  epoll_pwait con sigsetsize 4: "); pon_n(r); pon("\n");
+	mira(fd >= 0 && r == -EINVAL && sis6(S_EPOLL_PWAIT, fd, (i64)its, 1, 0, (i64)&m, 8) == 0, "epoll_pwait: sigsetsize");
+	sis(S_CLOSE, fd, 0, 0);
+	/* TERMO_MSR_LISTA (solo el administrador): lo que no se ha pedido vuelve a
+	 * cero (antes, 124 octetos de la pila del núcleo) */
+	fd = sis(S_OPEN, "/dev/cpu/0/msr", 0, 0);
+	if (fd == -EACCES) {
+		/* (corrido por un usuario: SSH, ENTRAR) */
+		pon("  /dev/cpu/0/msr: EACCES (no soy el administrador), como debe\n");
+		mira(1, "");
+	} else {
+		memset(q, 0xAA, sizeof q);
+		*(unsigned *)q = 1; *(unsigned *)(q + 8) = 0x19C;
+		r = sis(S_IOCTL, fd, 0x544D0001, q);
+		for (ceros = 0, k = 80; k < 200; k++) ceros += q[k] == 0;
+		for (k = 204; k < 208; k++) ceros += q[k] == 0;
+		pon("  /dev/cpu/0/msr, TERMO_MSR_LISTA de 1: "); pon_n(r); pon(", "); pon_n(ceros); pon(" de 124 octetos sin pedir a cero\n");
+		mira(fd >= 0 && r == 0 && ceros == 124, "TERMO_MSR_LISTA: lo no pedido, a cero");
+		if (fd >= 0) sis(S_CLOSE, fd, 0, 0);
+	}
+}
 
 int principal(i64 *sp)
 {
@@ -88,6 +160,7 @@ int principal(i64 *sp)
 	for (i = 1; i <= 1000; i++) d += 1.0 / (double)(i * (i + 1));
 	pon("  coma flotante (SSE): la suma de 1/(n(n+1)) hasta 1000, por un mill\xc3\xb3n: "); pon_n((i64)(d * 1000000.0)); pon("\n");
 	mira((i64)(d * 1000000.0) == 999000, "la coma flotante");
+	bajos();
 	if (fallos == 0) { pon("HOLA: todo bien ("); pon_n(pruebas); pon(" pruebas)\n"); }
 	else { pon("HOLA: "); pon_n(fallos); pon(" MAL\n"); }
 	return fallos;

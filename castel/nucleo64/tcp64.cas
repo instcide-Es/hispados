@@ -116,7 +116,10 @@ módulo Tcp64
             fin
             si i + 1 >= lh entonces romper fin
             l := m8(d + i + 1)
-            si l < 2 entonces romper fin
+            ; ((auditoría 02/12/2026, BAJO) entera dentro de la cabecera, como
+            ; las de SACK: antes, una al final con su largo de más se leía 1 o 2
+            ; octetos más allá)
+            si l < 2 o i + l > lh entonces romper fin
             si op = 3 y l = 3 entonces escala := m8(d + i + 2) fin
             si op = 4 y l = 2 entonces sack := 1 fin
             i := i + l
@@ -637,7 +640,7 @@ módulo Tcp64
             fin
             si i + 1 >= lh entonces romper fin
             l := m8(d + i + 1)
-            si l < 2 entonces romper fin
+            si l < 2 o i + l > lh entonces romper fin             ; (como en opciones_syn)
             si op = 2 y l = 4 entonces m := be16(d + i + 2) fin
             i := i + l
         fin

@@ -409,7 +409,7 @@ e4_bien() {   # SALIDA N
     && [ "$(grep -o "^Unidad en memoria: [0-9]* archivos: " <<< "$v" | grep -o "[0-9]*")" -ge "$N_UNIDAD" ] \
     && grep -q "^  argc = 4: HOLA uno dos tres$" <<< "$v" && grep -q "^  uname: Hispa-64 0.16.3 x86_64$" <<< "$v" \
     && grep -q "^  la unidad en memoria: SALUDO.TXT dice «Hola, soy SALUDO.TXT" <<< "$v" && grep -q "^  writev: en tres trozos$" <<< "$v" \
-    && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
+    && grep -q "^HOLA: todo bien (33 pruebas)$" <<< "$v" && grep -q "^Programa «HOLA uno dos tres»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^HOLACAS: todo bien (con acentos de la página 437: «añadir», «canción»)$" <<< "$v" \
     && grep -q "^Programa «HOLACAS de Castel»: acaba con el código 0, como debe" <<< "$v" \
     && grep -q "^MEMORIA: 29 pruebas, todas bien$" <<< "$v" \
@@ -1353,7 +1353,7 @@ if [ $c = 85 ] && grep -q "^ORDENES 1.0, el intérprete de órdenes de Hispa-64 
    && grep -q "^creardir: «/nada»: es de solo leer .*(EROFS, error 30 de Linux)$" <<< "$v" \
    && grep -q "^  listar \[RUTA...\]  " <<< "$v" && grep -q "^También se entienden con los nombres de otros sistemas: dir y ls (listar),$" <<< "$v" \
    && grep -q "^6 por 7 son 42.$" <<< "$v" && demo_hora "$v" "$HM0" "$HM1" "$HOY" \
-   && grep -q "^  argc = 3: HOLA uno dos$" <<< "$v" && grep -q "^HOLA: todo bien (28 pruebas)$" <<< "$v" && ! grep -q "^(HOLA " <<< "$v" \
+   && grep -q "^  argc = 3: HOLA uno dos$" <<< "$v" && grep -q "^HOLA: todo bien (33 pruebas)$" <<< "$v" && ! grep -q "^(HOLA " <<< "$v" \
    && grep -q "^(CUENTA ha acabado con el código 30)$" <<< "$v" \
    && grep -q "^No hay ninguna orden ni ningún programa que se llame «noexiste»" <<< "$v" \
    && grep -q "^canción ñandú pingüino àlex a@b#c$" <<< "$v" \
@@ -3567,9 +3567,12 @@ timeout 200 qemu-system-x86_64 -kernel "$T/HISPA64.BIN" -initrd "$m151" -append 
   -monitor none $DBG -no-reboot -m 512 -machine q35 -smp 2 \
   -net nic,model=e1000,macaddr=52:54:00:12:34:56 -net user -net socket,udp=127.0.0.1:$P151,localaddr=127.0.0.1:$((P151 + 1)) > /dev/null 2>&1; c151=$?
 wait $ipy 2> /dev/null; rm -f "$T/RED.PRB"
-if grep -q '^OPCIONES_IP: bien' "$T/ip151.py.txt" && [ "$c151" = 85 ] && hay "$T/ip151.txt" "Programa «PING -c 60 -i 500 10.0.2.2»: acaba"; then
-  ok "[0.15.1] UDP con 40 octetos de opciones de IP a un puerto cerrado: $(sed 's/^OPCIONES_IP: bien (//; s/)$//' "$T/ip151.py.txt"); el núcleo sigue y acaba bien (código $c151)"
-else ko "[0.15.1] UDP con opciones de IP a un puerto cerrado (código $c151): $(tail -1 "$T/ip151.py.txt"); $(serie "$T/ip151.txt" | grep -aE 'MAL|xcepci|PING' | head -3 | paste -sd '|')"; fi
+# ([0.16.3] y los BAJOS n.º 3 y 4: los 4 orígenes falsos, tirados y contados
+# como malos; a la difusión de la subred, ni eco ni «inalcanzable»)
+malos151=$(serie "$T/ip151.txt" | grep -o '^Después de la red: .* \([0-9]*\) malos;' | tail -1 | grep -o '[0-9]* malos;' | grep -o '[0-9]*')
+if grep -q '^OPCIONES_IP: bien' "$T/ip151.py.txt" && [ "$c151" = 85 ] && hay "$T/ip151.txt" "Programa «PING -c 60 -i 500 10.0.2.2»: acaba" && [ "${malos151:-0}" -ge 4 ]; then
+  ok "[0.15.1] UDP con 40 octetos de opciones de IP a un puerto cerrado: $(sed 's/^OPCIONES_IP: bien (//; s/)$//' "$T/ip151.py.txt"); [0.16.3] $malos151 paquetes malos tirados (los orígenes falsos); el núcleo sigue y acaba bien (código $c151)"
+else ko "[0.15.1] UDP con opciones de IP a un puerto cerrado, y [0.16.3] los orígenes falsos y la difusión (código $c151, ${malos151:-?} malos): $(tail -1 "$T/ip151.py.txt"); $(serie "$T/ip151.txt" | grep -aE 'MAL|xcepci|PING' | head -3 | paste -sd '|')"; fi
 # 5. ADMIN con la contraseña mala: nada; INSTALAR sin ser administrador (la 600) y con ADMIN
 if hay $S "^ADMIN: contraseña mala (de anamaria): no se hace nada$" && hay $S "^ADMIN: la contraseña no es esa: no se ha hecho nada.$" \
    && [ "$(grep -c '^ADMIN: bien (anamaria, administrador): MUSUARIOS como uid 0$' <<< "$v13")" = 2 ] \

@@ -233,6 +233,15 @@ módulo Objet64
         devolver t.vence
     fin
 
+    ; (auditoría 02/12/2026, BAJO) s y ns en ns, con tope en KTIME_MAX (2^63 -
+    ; 1, como Linux, ktime_set): antes, s · 10^9 daba la vuelta con más de
+    ; 18.446.744.073 s, y el temporizador vencía enseguida
+    constante KTIME_MAX = 0x7FFFFFFFFFFFFFFF
+    función ns_tope(s: nat64, ns: nat64): nat64
+        si s >= KTIME_MAX div 1000000000 entonces devolver KTIME_MAX fin
+        devolver s * 1000000000 + ns
+    fin
+
     ; timerfd_settime: v_nuevo (itimerspec: intervalo y valor, s y ns), marcas (1: ABSTIME)
     público función tempo_pon(p: puntero a Proceso, d: nat64, marcas_: nat64, v_nuevo: nat64, v_viejo: nat64): ent64
         variable t: puntero a Tempo
@@ -246,8 +255,8 @@ módulo Objet64
         fin
         si no copia_de(p, nat64(dirección(its[0])), v_nuevo, 32) entonces devolver EFAULT fin
         si its[1] >= 1000000000 o its[3] >= 1000000000 o ent64(its[0]) < 0 o ent64(its[2]) < 0 entonces devolver EINVAL fin
-        int_ := its[0] * 1000000000 + its[1]
-        val := its[2] * 1000000000 + its[3]
+        int_ := ns_tope(its[0], its[1])
+        val := ns_tope(its[2], its[3])
         b := toma(dirección(cerrojo_o))
         t.veces := 0
         t.intervalo := int_
@@ -258,7 +267,7 @@ módulo Objet64
             si t.vence = 0 entonces t.vence := 1 fin
         sino
             ahora := ahora_ns()
-            t.vence := ahora + val
+            si val > KTIME_MAX - ahora entonces t.vence := KTIME_MAX sino t.vence := ahora + val fin
         fin
         suelta(dirección(cerrojo_o), b)
         Sondeo64.avisa()

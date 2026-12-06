@@ -466,6 +466,16 @@ módulo Termo64
         variable i: nat32
         si no copia_de(p, nat64(dirección(q)), arg, 8 + 64) entonces devolver EFAULT fin
         si q.n = 0 o q.n > 16 entonces devolver EINVAL fin
+        ; (auditoría 02/12/2026, BAJO) lo que no viene del programa, a cero:
+        ; todos los val (no solo los n pedidos), donde y nada, que vuelven
+        ; enteros al programa (antes, con lo que hubiera en la pila del núcleo)
+        i := 0
+        mientras i < 16 hacer
+            q.val[i] := 0
+            i := i + 1
+        fin
+        q.donde := 0
+        q.nada := 0
         i := 0
         mientras i < q.n hacer
             si no de_la_lista(q.msr[i]) entonces
