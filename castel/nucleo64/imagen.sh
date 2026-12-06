@@ -65,6 +65,23 @@
 # repositorio). SOLO_USB=1: sin el disco de VirtualBox ni el CD.
 # Por la BIOS la pantalla no se deja «como está» (la consola de GRUB es de texto): GRUB pone
 # la que pide el núcleo (32 bits por punto); por UEFI, la del firmware.
+# [Hispa-Servidor, fase 3] EDICION=servidor: la edición «Hispa-Servidor»
+# (docs/64/SERVIDOR.md, apartado 16): hispa64-servidor.iso (BIOS y UEFI) y
+# hispa64-servidor.img (la memoria USB), sin disco de VirtualBox (VDI=1, con
+# él). Arranca por omisión en «servidor»; el escritorio, como entrada aparte.
+# Lleva lo del servidor (SERVICIO, HORAD, SSHD, SEGURIDAD, PANEL, CURL,
+# ACTUALIZAR, INSTALAR...) y lo justo del escritorio (VENTANAS, TERMINAL,
+# NOTAS...): sin la oficina, el multimedia, los juegos ni los programas de
+# prueba. EDICION.TXT («servidor») en la unidad: INSTALAR lo mira. Los
+# paquetes de la pila (los .H64P de PAQUETES_DE, por omisión build/paquetes
+# y build/mariadb: nginx, php, acme, mariadb) van como archivos de la
+# unidad, con PAQUETES.TXT (nombre, versión, archivo, octetos, SHA-256 y
+# descripción, como en el catálogo): INSTALAR los deja en
+# /sistema/paquetes-cd y la primera entrada pregunta cuáles se instalan
+# (ACTUALIZAR instala-cd). Con COMPRIMIR=1 por omisión (GRUB los abre).
+# En todas las ediciones, si está PANEL, sus tres .servicio
+# (panel-ayudante, panel y cron) van en la unidad: INSTALAR los pone en
+# /sistema/servicios sin arrancar (arranque=no) hasta la primera entrada.
 # Nada se monta (mtools): no hace falta ser root.
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -72,6 +89,13 @@ C=$(dirname "$AQUI")
 S=$1; MODO=${2:-}; LINEA=${3-apagar}
 [ -n "$S" ] || { echo "uso: imagen.sh SALIDA [prueba]" >&2; exit 2; }
 mkdir -p "$S"
+# [fase 3] la edición: escritorio (la de siempre) o servidor
+EDICION=${EDICION:-escritorio}
+case "$EDICION" in escritorio|servidor) ;; *) echo "imagen.sh: EDICION=escritorio|servidor (no «$EDICION»)" >&2; exit 2 ;; esac
+if [ "$EDICION" = servidor ]; then
+  # (los paquetes de la pila pesan: comprimidos en el CD; y el CD, siempre)
+  : "${COMPRIMIR:=1}"; : "${CD:=1}"
+fi
 if [ -n "${NUCLEO_DE:-}" ]; then
   # [estable] el núcleo ya hecho de esa carpeta (HISPA64.BIN y HISPA64.SIM de
   # otro imagen.sh): para probar los programas sin esperar a NASM
@@ -154,6 +178,49 @@ if [ "${WEB:-0}" = 1 ]; then
     rm -f "$S/prog/libsaludo.so"
   fi
 fi
+fi
+# [fase 3] los tres .servicio del Panel (INSTALAR los pone en /sistema/servicios,
+# sin arrancar hasta la primera entrada)
+PS=$AQUI/programas/servidor/panel/servicios
+if [ -f "$S/prog/PANEL" ]; then
+  for sv in panel-ayudante panel cron; do cp "$PS/$sv.servicio" "$S/prog/$sv.servicio"; done
+fi
+if [ "$EDICION" = servidor ]; then
+  # lo que se queda en la unidad: el servidor y lo justo del escritorio
+  SERVIDOR=" ORDENES ENTRAR ADMIN USUARIOS INSTALAR ACTUALIZAR
+    SERVICIO HORAD SSHD SSH SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD PANEL
+    CURL PING IFCONFIG NTP DESCARGA ECO LUA ACPICA64.BIN ld-musl-x86_64.so.1
+    WIFID WIFI REDWIFI
+    VENTANAS TERMINAL NOTAS BLOC EQUIPO AJUSTES DISCOS CAPTURA AVISA DEJAVU.TTF
+    SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
+    panel-ayudante.servicio panel.servicio cron.servicio "
+  for f in "$S"/prog/*; do
+    n=$(basename "$f")
+    case "$SERVIDOR" in *[[:space:]]"$n"[[:space:]]*) ;; *) rm -f "$f" ;; esac
+  done
+  printf 'servidor\n' > "$S/prog/EDICION.TXT"
+  # los paquetes de la pila, como archivos de la unidad, y su lista
+  R0=$(dirname "$C")
+  {
+    echo "# Hispa-Servidor: los paquetes que trae este CD (ACTUALIZAR instala-cd NOMBRE)."
+    echo "# paquete=NOMBRE VERSIÓN ARCHIVO OCTETOS SHA256 DESCRIPCIÓN (como en el catálogo)"
+  } > "$S/prog/PAQUETES.TXT"
+  np=0
+  for d in ${PAQUETES_DE:-$R0/build/paquetes $R0/build/mariadb}; do
+    for h in "$d"/*.H64P; do
+      [ -f "$h" ] || continue
+      info=$(tar xOf "$h" INFO.TXT 2> /dev/null | tr -d '\r')
+      nom=$(sed -n 's/^nombre=//p' <<< "$info" | head -1)
+      ver=$(sed -n 's/^version=//p' <<< "$info" | head -1)
+      des=$(sed -n 's/^descripcion=//p' <<< "$info" | head -1)
+      case "$nom" in ''|*[!a-z0-9_-]*) echo "imagen.sh: $h: sin «nombre=» bueno en INFO.TXT (no va)" >&2; continue ;; esac
+      [ -n "$ver" ] || ver=0
+      cp "$h" "$S/prog/$nom.H64P"
+      echo "paquete=$nom $ver $nom.H64P $(stat -c %s "$h") $(sha256sum "$h" | cut -c1-64) $des" >> "$S/prog/PAQUETES.TXT"
+      np=$((np + 1))
+    done
+  done
+  [ $np -gt 0 ] || echo "imagen.sh: [servidor] sin paquetes de la pila (PAQUETES_DE: ${PAQUETES_DE:-$R0/build/paquetes $R0/build/mariadb}): el CD irá sin ellos" >&2
 fi
 # [0.13.0, SB-2] con FIRMA=, la lista de la unidad (el nombre y el SHA-256 de
 # cada archivo, y de HISPA64.SIM), dentro de HISPA64.BIN: antes de hacer
@@ -300,6 +367,19 @@ CFG
     fi
     INF_T="Hispa-64 0.16.3: informe de los dispositivos (para el taller: lo guarda en la memoria USB, en INFORME.TXT; los discos de dentro, solo leer)"
     [ "${INFORME:-0}" = 1 ] && entrada "$INF_T" "informe"
+    if [ "$EDICION" = servidor ]; then
+    # [fase 3] la edición servidor: primero, el servidor (instalar y la primera entrada guiada)
+    entrada "Hispa-Servidor 0.16.3: el servidor (sin escritorio; desde aquí se instala en un disco)" "servidor rapido"
+    entrada "Hispa-Servidor: el escritorio (opcional; sin oficina ni juegos)" "escritorio rapido"
+    [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
+    entrada "Hispa-Servidor: sin la red (si se queda al poner en marcha la tarjeta de red)" "servidor rapido sinred"
+    entrada "Hispa-Servidor: la hora del CMOS en UTC (si la hora sale una o dos horas cambiada)" "servidor rapido cmos=utc"
+    entrada "Hispa-Servidor: sin USB (si se queda al mirar el USB)" "servidor rapido sinusb"
+    entrada "Hispa-Servidor: el USB sin MSI ni MSI-X (si el teclado USB no va)" "servidor rapido sinmsix sinmsi"
+    entrada "Hispa-Servidor: con un solo procesador (si se queda al encender los demás)" "servidor rapido sinsmp"
+    entrada "Hispa-Servidor: con el latido (si se queda quieto: los tics de cada procesador, arriba a la derecha; foto)" "servidor rapido latido"
+    entrada "Hispa-Servidor: con las pruebas del arranque (para el taller)" "servidor"
+    else
     entrada "Hispa-64 0.16.3: el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio rapido"
     [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
@@ -328,6 +408,7 @@ CFG
     entrada "Hispa-64: prueba de un fallo de página del núcleo (a propósito)" "prueba=pagina"
     # ([estable] la primera, «rapido»: sin las pruebas del arranque; esta, con ellas)
     entrada "Hispa-64: el escritorio con las pruebas del arranque (para el taller: lo comprueba todo al empezar)" "escritorio"
+    fi
     cat <<'CFG'
 else
   menuentry "Este procesador no es de 64 bits: Hispa-64 no puede arrancar aquí (use Hispa-Pentium)" {
@@ -439,7 +520,7 @@ printf 'Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\nD
 mcopy -i "$K" "$S/casa.txt" "::LEEME.TXT"
 dd if="$K" of="$I" bs=512 seek="$I3" conv=notrunc,sparse status=none
 rm -f "$K" "$S/casa.txt"
-if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${VDI:-0}" = 1 ]; then
+if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ] && [ "$EDICION" != servidor ]; } || [ "${VDI:-0}" = 1 ]; then
   rm -f "$S/hispa64.vdi"
   qemu-img convert -f raw -O vdi "$I" "$S/hispa64.vdi"
 fi
@@ -460,5 +541,11 @@ if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${CD:-0}" = 1 ]
   if [ -f "$GM/relocator.mod" ]; then mkdir -p "$D/boot/grub/x86_64-efi"; cp "$GM/relocator.mod" "$D/boot/grub/x86_64-efi/relocator.mod"; fi
   grub-mkrescue -o "$S/hispa64-cd.iso" "$D" -- -volid HISPA64 > /dev/null 2>&1
   rm -rf "$D"
+fi
+# [fase 3] la edición servidor, con su nombre
+if [ "$EDICION" = servidor ]; then
+  [ -f "$S/hispa64-cd.iso" ] && mv -f "$S/hispa64-cd.iso" "$S/hispa64-servidor.iso"
+  mv -f "$I" "$S/hispa64-servidor.img"
+  [ -f "$S/hispa64.vdi" ] && mv -f "$S/hispa64.vdi" "$S/hispa64-servidor.vdi"
 fi
 rm -rf "$GM"
