@@ -393,7 +393,8 @@ módulo Usuario
     ; la unidad y la carpeta de trabajo de la tarea pasan a ser esas (la
     ; ruta entera de la carpeta, en la unidad u)
     función cambiar_carpeta(u: nat32, ruta: puntero a byte): nat32
-        variable m, n: nat32
+        variable m, n, i: nat32
+        variable real: arreglo [MAX_CARPETA] de byte
         si u >= MAX_UNIDADES entonces devolver SIN_DISCO fin
         si en_memoria(u) entonces
             ; (en la unidad en memoria no hay más carpeta que la raíz)
@@ -409,6 +410,19 @@ módulo Usuario
             devolver NO_CARPETA
         fin
         cerrar_archivo(m)
+        ; (NOMBRES-LARGOS, 0.8.19) con el nombre de verdad de cada carpeta, el
+        ; largo con sus mayúsculas y minúsculas («\Mis juegos»), aunque se
+        ; escribiera de otra forma (MISJUE~1); si no se puede (un CD, exFAT,
+        ; NTFS), como antes: en mayúsculas
+        si nombre_de_ruta(u, ruta, dirección(real[0]), MAX_CARPETA) entonces
+            n := 0
+            mientras real[n] <> 0 hacer n := n + 1 fin
+            si n = 1 entonces n := 0 fin                ; la raíz se guarda como «»
+            para i desde 0 hasta n hacer actual.carpeta[i] := real[i] fin
+            actual.carpeta[n] := 0
+            actual.unidad := u + 1
+            devolver 0
+        fin
         n := 0
         mientras ruta[n] <> 0 hacer n := n + 1 fin
         si n >= MAX_CARPETA entonces devolver NO_VALE fin

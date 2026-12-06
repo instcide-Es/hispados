@@ -311,7 +311,7 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$V/v.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $A
   ":clic 604 72" ":pausa 3" ":tecla ret" ":hasta 180 1 cuentas: pdf" ":pausa 2" ":captura cu2" \
   ":tecla alt-f" ":pausa 2" ":tecla down" ":tecla ret" ":pausa 3" ":captura cu3" ":tecla esc" ":pausa 1" \
   ":clic 787 13" ":hasta 30 1 cuentas: adiós" ":pausa 2" ":escribe CUENTAS PRUEBA.HOJ" ":tecla ret" ":hasta 180 1 cuentas: abierto PRUEBA.HOJ" ":pausa 3" ":captura cu4" \
-  ":clic 787 13" ":hasta 30 2 cuentas: adiós" ":pausa 2" ":escribe CUENTAS PRUEBA.XLS" ":tecla ret" ":hasta 180 1 cuentas: abierto PRUEBA.XLS" ":pausa 3" ":captura cu5" \
+  ":clic 787 13" ":hasta 30 2 cuentas: adiós" ":pausa 2" ":escribe CUENTAS PRUEBA.XLSX" ":tecla ret" ":hasta 180 1 cuentas: abierto PRUEBA.XLSX" ":pausa 3" ":captura cu5" \
   ":clic 787 13" ":hasta 30 3 cuentas: adiós" > $V/qemu.sal 2>&1
 S=$V/qemu.sal
 [ -n "${CUENTAS_CAPTURAS:-}" ] && mkdir -p "$CUENTAS_CAPTURAS" && cp $S "$CUENTAS_CAPTURAS/qemu.sal"
@@ -319,15 +319,15 @@ mira_cu() { if grep -a -q -- "$2" $S; then ok "$1"; else ko "$1: falta «$2»"; 
 mira_cu "en QEMU: Cuentas 2 abre su ventana en el escritorio" "cuentas: lista"
 mira_cu "en QEMU: el asistente para gráficos (su botón de la barra)" "cuadro «Asistente para gráficos»"
 mira_cu "en QEMU: guardado como PRUEBA.HOJ" "cuentas: guardado .*PRUEBA.HOJ"
-mira_cu "en QEMU: guardado como .XLSX (el núcleo aún da 8+3: PRUEBA.XLS)" "cuentas: guardado .*PRUEBA.XLS"
+mira_cu "en QEMU: guardado como .XLSX, con su nombre largo (0.8.19: PRUEBA.XLSX, no PRUEBA.XLS)" "cuentas: guardado .*PRUEBA.XLSX"
 mira_cu "en QEMU: exportado a PDF" "cuentas: pdf .*PRUEBA.PDF"
 mira_cu "en QEMU: el menú Formato (Alt+F) y su primera, el cuadro Formato de celdas" "cuadro «Formato de celdas»"
 mira_cu "en QEMU: cerrar y volver a abrir PRUEBA.HOJ" "cuentas: abierto PRUEBA.HOJ"
-mira_cu "en QEMU: y PRUEBA.XLS (el .XLSX, por lo de dentro)" "cuentas: abierto PRUEBA.XLS"
+mira_cu "en QEMU: y PRUEBA.XLSX" "cuentas: abierto PRUEBA.XLSX"
 if ! grep -a -q "excepción\|\*\*\*" $S; then ok "en QEMU: ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; grep -a "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 if [ -x "$HCU" ]; then
-  for f in HOJ XLS; do
+  for f in HOJ XLSX; do
     if saca $V/v.img PRUEBA.$f $V/a/qemu.$f; then
       t=$($HCU --info $V/a/qemu.$f 2>&1)
       x=$($HCU --valores $V/a/qemu.$f 2>&1 | tr '\n' ' ')
@@ -335,6 +335,10 @@ if [ -x "$HCU" ]; then
         *) ko "PRUEBA.$f: «$t» «$x»" ;; esac
     else ko "no está PRUEBA.$f en el disco de QEMU"; fi
   done
+  # (NOMBRES-LARGOS, 0.8.19) PRUEBA.XLSX, con su nombre largo; PRUEBA.HOJ, de 8+3, como siempre (sin nombre largo)
+  MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: > $V/mdir.txt 2>&1
+  if grep -q " PRUEBA\.XLSX$" $V/mdir.txt && grep -q "^PRUEBA  *HOJ .*[0-9]$" $V/mdir.txt; then ok "el nombre largo en el disco: PRUEBA.XLSX (como Windows); y PRUEBA.HOJ, de 8+3, sigue igual"
+  else ko "los nombres en el disco: $(grep -i prueba $V/mdir.txt | tr '\n' '|')"; fi
   if saca $V/v.img PRUEBA.PDF $V/a/qemu.pdf && command -v pdftotext > /dev/null; then
     t=$(pdftotext $V/a/qemu.pdf - 2> /dev/null | tr '\n' ' ')
     case "$t" in *"Gastos de QEMU"*"130,25 €"*) ok "PRUEBA.PDF (hecho en QEMU): pdftotext saca sus celdas" ;; *) ko "PRUEBA.PDF da «$t»" ;; esac
