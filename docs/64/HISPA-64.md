@@ -12927,8 +12927,27 @@ arreglada en la prueba):
 `aguante/servidor.py` en el E14 (KVM, QEMU 8.2, 2 procesadores, 1 GB):
 una pasada corta de 6 minutos (85 acciones, 0 fallos; la alarma saltó con los
 descriptores del gestor de 6 a 19 —los registros y las tuberías, que se
-abren una vez: arreglado, sin el principio como en lo demás—) y la de 3 horas
-(abajo).
+abren una vez: arreglado, sin el principio como en lo demás—) y **la de 3
+horas: AGUANTE-SERVIDOR bien**: 2.665 acciones (825 ecos de 100 KB por el
+puerto 7000, 811 SERVICIO y 798 SERVICIO registro por SSH, 179 de la hora,
+35 entradas con una llave mala, 17 reinicios de «eco»; y el servicio que se
+cae cada 3 minutos, unas 60 veces), **0 fallos**; 179 líneas ESTADO, y por
+hora: la memoria sin la caché +0,01 MB, el montón del núcleo −7,8 KB, los
+procesos +0,02, los hilos, los descriptores, los sockets, las tuberías, las
+pilas y las tablas, 0; el gestor, 19 descriptores todo el rato y 220 → 228
+KB; SSHD, 4 y 388 KB; HORAD, 4 y 116 → 120 KB. La hora, de −400 a +8 ms de
+la del anfitrión (con HORAD). Al apagar, el gestor acaba con 0 y la casa se
+cierra bien.
+
+**La batería entera** (en el PC, con la 0.16.2 y esto): lo que ha salido MAL
+es (1) INSTALAR en la etapa 12: con SERVICIO, HORAD y MSERV, la imagen de la
+batería pasaba de 128 módulos (129) y el último, `libstdc++.so.6`, se
+quedaba fuera de la unidad: **MAX_MÓDULOS, de 128 a 200** (ec1c956b; 256 no
+cabe en un segmento con líneas de 256 octetos); (2) MRELOJ, una vez, por UEFI
+sin KVM y con 1 procesador en el PC cargado («MONOTONIC_COARSE» 20 ms entre el
+vDSO y la llamada: lo intermitente de antes, sección 27; no toca nada de
+esto); y (3) las dos de Secure Boot con el GRUB 2.14 del PC (las de siempre
+en el PC, sección 70).
 
 ### Lo que queda de la fase 0
 
