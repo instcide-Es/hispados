@@ -235,6 +235,12 @@ mira "QEMU: PAQUETES ACTUALIZA con el catálogo de prueba (firmado) pone el win3
   "^  instalado win32 1\.99$" "compat: revisa: win32 1\.99, 2 programas comprobados" "compat: aviso: JUEGOMEN: ahora faltan 7 (antes 10; win32 1\.99)" \
   "compat: aviso: TODOBIEN: ya no falta nada (antes 1; win32 1\.99)" "^TODOBIEN: ya no falta nada; pruébelo de nuevo\.$"
 if grep -q "excepción\|\*\*\*" $S; then ko "el núcleo se ha quejado: $(grep -m1 'excepción\|\*\*\*' $S)"; else ok "QEMU (la Consola): ni una excepción ni una queja del núcleo"; fi
+# --- 2b. (0.8.19) la memoria de arranque SIN INSTALAR, como en el Acer One 10 (06/12/2026): el sistema va
+# desde X: (USB, FAT16 en una partición), C: es un Hispa-Pentium instalado (FAT32, de solo lectura) y el
+# programa está en D: (FAT32, de solo lectura, en una carpeta de nombre largo). Y los casos en los que la
+# carpeta del usuario no se puede usar: antes, «No se puede usar la carpeta del usuario (\USUARIOS)» y nada
+# más; ahora, una carpeta temporal donde se pueda escribir, o el motivo en llano
+parte_compat_memoria
 # --- 3. en QEMU, el escritorio a 1024 x 600: las capturas ---
 local SES=(":pausa 3" ":doble 60 186" ":pausa 4" ":escribe compat C:\\JUEGOMEN" ":tecla ret" ":hasta 120 1 compat: comprobado" ":pausa 3" ":captura cp1"
   ":tecla alt-v" ":hasta 90 1 cuadro «Enviar el informe" ":pausa 2" ":captura cp2" ":tecla spc" ":pausa 1" ":tecla ret" ":hasta 120 1 compat: informe" ":pausa 2" ":captura cp3" ":tecla ret" ":pausa 1"
@@ -264,4 +270,67 @@ if [ -n "${COMPAT_CAPTURAS:-}" ]; then
   [ -f $W/cap/cpl1.ppm ] && convert $W/cap/cpl1.ppm "$COMPAT_CAPTURAS/linux.png" 2> /dev/null
 fi
 kill $PID_PHP $PID_TLS 2> /dev/null; wait $PID_PHP $PID_TLS 2> /dev/null
+}
+
+# (0.8.19) la parte 2b de parte_compat (usa sus $Q, $J, $BIN, $PT y los servidores, aún en marcha)
+parte_compat_memoria() {
+local X=$Q/mem S MM
+if ! command -v sfdisk > /dev/null && [ ! -x /sbin/sfdisk ]; then echo "  (sin sfdisk: sin la memoria de arranque sin instalar)"; return; fi
+rm -rf $X; mkdir -p $X/x
+python3 -I $AQUI/ccastel.py $C/pruebas/ullena.cas -o $X/ullena.asm -I $AQUI/nucleo32 > /dev/null && nasm -f bin $X/ullena.asm -o $X/LLENA.BIN || { ko "LLENA.BIN (compat/pruebas/ullena.cas) no compila"; return; }
+# X: lo de $Q/d.img (el intérprete, WIN32.BIN y \WIN32, TLS, la raíz de prueba, el Asistente, \HISPA\COMPAT), en FAT16
+mcopy -s -n -i $Q/d.img ::* $X/x/ > /dev/null 2>&1
+rm -rf $X/x/JUEGOMEN $X/x/TODOBIEN.EXE
+truncate -s 128M $X/usb.img
+printf 'label: dos\n2048,,e,*\n' | PATH=$PATH:/sbin sfdisk -q $X/usb.img > /dev/null 2>&1
+mkfs.fat -F 16 -n HISPAPENT --offset 2048 $X/usb.img $(( (128 * 1024 * 1024 - 2048 * 512) / 1024 )) > /dev/null \
+ && mcopy -s -i "$X/usb.img@@1M" $X/x/* :: && mcopy -i "$X/usb.img@@1M" $X/LLENA.BIN :: || { ko "no se puede preparar la memoria de arranque de la prueba"; return; }
+# C: un sistema instalado (sus programas, en \HISPA; con su usuario) y D: el juego
+mkfs.fat -F 32 -C $X/c.img 65536 > /dev/null && mkfs.fat -F 32 -C $X/d.img 65536 > /dev/null
+printf 'usuario=Carlos\r\n' > $X/HISPA.INI
+mmd -i $X/c.img ::HISPA ::USUARIOS ::USUARIOS/CARLOS && mcopy -i $X/c.img $X/x/ORDENES.BIN $X/HISPA.INI ::HISPA/
+mmd -i $X/d.img ::Juegos "::Juegos/JuegoDeMentira" && mcopy -i $X/d.img $J/JUEGOMEN/* "::Juegos/JuegoDeMentira/"
+local USB="-device usb-ehci,id=u -drive id=mu,file=$X/usb.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu"
+ESCRIBE=1 SOLO_LECTURA=1 DISCO=$X/c.img ARRANQUE="ordenes unidad=X escritura=usb" MODULOS= MEMORIA=128 \
+  QEMU_MAS="-nic user,model=e1000 -drive file=$X/d.img,format=raw,if=ide,index=1,snapshot=on $USB" \
+  $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" \
+  "compat /orden comprueba D:\\Juegos\\JuegoDeMentira" ":hasta 90 1 apuntado en la lista\\|No se puede" ":pausa 1" \
+  "compat /orden envia D:\\Juegos\\JuegoDeMentira /acepto" ":hasta 120 1 Mandado:\\|No se ha mandado:" ":pausa 1" \
+  "type X:\\usuarios\\usuario\\compat\\testigo.txt" ":pausa 2" "echo fin-del-testigo" ":pausa 1" \
+  "d:" ":pausa 1" "x:\\llena 9 /orden lista" ":hasta 60 1 llena: el Asistente acaba" ":pausa 1" "x:" ":pausa 1" \
+  "llena 1 /orden comprueba D:\\Juegos\\JuegoDeMentira" ":hasta 60 2 llena: el Asistente acaba" ":pausa 2" > $X/a.sal 2>&1
+tr -d '\r' < $X/a.sal > $X/a.txt
+S=$X/a.txt
+mira "la memoria de arranque sin instalar (X: por USB, FAT16; C: con un sistema instalado y D: con el programa, los dos de solo lectura): se comprueba y queda en X:\\USUARIOS, sin avisos" \
+  "unidades: C: .* D: .* X: .*; la del sistema, X:$" "^\[FALTA\] JuegoDeMentira: faltan 5 (y 5 más en partes que no hacen falta)\.$" "^(apuntado en la lista del usuario: win32 1\.2)$"
+if grep -q "^AVISO:\|No se puede" $S 2> /dev/null && ! sed -n '/llena 1 /,$p' $S | grep -q "No se puede"; then ko "en la memoria sin instalar, el Asistente se queja: $(grep -m1 '^AVISO:\|No se puede' $S)"; fi
+mira "desde la memoria sin instalar, «envia» manda el informe por HTTPS, con su testigo (X:\\USUARIOS\\USUARIO\\COMPAT\\TESTIGO.TXT, 64 cifras)" \
+  "^Mandado: OK 20[0-9]\{6\}/" "^[0-9a-f]\{64\}\(X:.*\)\?$"
+MM=$(mdir -i "$X/usb.img@@1M" ::USUARIOS/USUARIO/COMPAT 2> /dev/null | grep -c "PROGRAMA *LST\|TESTIGO *TXT")
+[ "$MM" = 2 ] && ok "en la memoria: \\USUARIOS\\USUARIO\\COMPAT con PROGRAMA.LST y TESTIGO.TXT" || ko "en la memoria no están PROGRAMA.LST y TESTIGO.TXT de \\USUARIOS\\USUARIO\\COMPAT ($MM)"
+mira "el núcleo: «\\COMPAT.BIN» pedido desde otra unidad (D:, como Mi equipo con «Comprobar compatibilidad») se encuentra en la raíz de la memoria de arranque" \
+  "^llena: quedaban 16 sitios en la tabla de archivos abiertos; dejo 9$" "^1 programa comprobado:$"
+mira "con la tabla de archivos abiertos del sistema casi llena, el Asistente dice el motivo (antes: «No está WIN32.BIN (el paquete win32...)»)" \
+  "^No se puede comprobar: No se puede poner en marcha WIN32.BIN: hay demasiados archivos abiertos (cierre algún programa y pruebe otra vez)\.$"
+# el sistema en memoria (M:, los módulos del cargador: «sin tocar los discos», el CD) y un disco en el que sí se escribe:
+# antes, «No se puede usar la carpeta del usuario (\USUARIOS)»; ahora, una carpeta temporal en C:, y se dice
+mkfs.fat -F 32 -C $X/e.img 65536 > /dev/null && mmd -i $X/e.img ::JUEGOMEN && mcopy -i $X/e.img $J/JUEGOMEN/* ::JUEGOMEN/
+cp $X/e.img $X/f.img
+MM="$X/x/ORDENES.BIN ORDENES.BIN,$BIN COMPAT.BIN,$X/x/WIN32.BIN WIN32.BIN"
+ESCRIBE=1 DISCO=$X/e.img ARRANQUE=ordenes MODULOS="$MM" MEMORIA=128 $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" \
+  "compat /orden comprueba C:\\JUEGOMEN" ":hasta 90 1 apuntado en la lista\\|No se puede comprobar" ":pausa 1" "compat /orden lista" ":pausa 3" > $X/b.sal 2>&1
+tr -d '\r' < $X/b.sal > $X/b.txt
+S=$X/b.txt
+mira "con el sistema en memoria (M:, no se escribe) y un disco en el que sí: una carpeta temporal en C:, dicho en llano, y se comprueba y se apunta" \
+  "la del sistema, M:$" "^AVISO: No se puede escribir en la carpeta del usuario (M:.USUARIOS.USUARIO: la unidad es de solo lectura)\. Se usa una carpeta temporal, C:.TEMP.USUARIO: lo comprobado se apunta ahí\.$" \
+  "^(apuntado en la lista del usuario: win32 ?)$" "^1 programa comprobado:$"
+mdir -i $X/e.img ::TEMP/USUARIO/COMPAT 2> /dev/null | grep -q "PROGRAMA *LST" && ok "en el disco: C:\\TEMP\\USUARIO\\COMPAT\\PROGRAMA.LST" || ko "no está C:\\TEMP\\USUARIO\\COMPAT\\PROGRAMA.LST"
+# y sin ningún sitio donde escribir: el motivo, entero
+SOLO_LECTURA=1 DISCO=$X/f.img ARRANQUE=ordenes MODULOS="$MM" MEMORIA=128 $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 3" \
+  "compat /orden comprueba C:\\JUEGOMEN" ":hasta 90 1 apuntado en la lista\\|No se puede comprobar" ":pausa 2" > $X/c.sal 2>&1
+tr -d '\r' < $X/c.sal > $X/c.txt
+S=$X/c.txt
+mira "sin ninguna unidad en la que escribir, se dice cuál es la carpeta y por qué no se puede (antes: «No se puede usar la carpeta del usuario (\\USUARIOS)»)" \
+  "^No se puede comprobar: No se puede escribir en la carpeta del usuario (M:.USUARIOS.USUARIO: la unidad es de solo lectura) ni hay otra unidad en la que se pueda escribir para usar una carpeta temporal\.$"
+if grep -q "excepción\|\*\*\*" $X/a.txt $X/b.txt $X/c.txt; then ko "el núcleo se ha quejado: $(grep -hm1 'excepción\|\*\*\*' $X/a.txt $X/b.txt $X/c.txt)"; else ok "QEMU (la memoria sin instalar y la carpeta temporal): ni una excepción ni una queja del núcleo"; fi
 }

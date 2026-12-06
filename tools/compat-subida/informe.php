@@ -23,7 +23,7 @@
 // De la IP no se guarda nada (solo un resumen con sal del día, para el tope
 // de testigos nuevos, que se borra con los topes del día).
 // Lo guarda en ENTRANTES/<AAAAMMDD>/<HHMMSS>-<testigo8>-<azar>.txt; el cron
-// (compat-mover.sh) lo pasa a /root/FTP/HispaDOS/Compatibilidad/<AAAAMMDD>/ y
+// (compat-mover.sh) lo pasa a /root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat/<AAAAMMDD>/ y
 // rehace el resumen (compat-resumen.py).
 // Para las pruebas (php -S en 127.0.0.1): COMPAT_DATOS y COMPAT_BLOQUEADOS
 // en el entorno; en el servidor no se ponen.

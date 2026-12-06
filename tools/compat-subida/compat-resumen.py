@@ -3,7 +3,7 @@
 """compat-resumen.py [CARPETA]
 
 (COMPAT) El resumen acumulado de los informes del Asistente de
-compatibilidad (los de /root/FTP/HispaDOS/Compatibilidad/<AAAAMMDD>/*.txt,
+compatibilidad (los de /root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat/<AAAAMMDD>/*.txt,
 o los de CARPETA): qué funciones de Windows piden más los programas, para
 saber qué hacer antes en WIN32. Cada programa cuenta una vez (el mismo
 conjunto de .EXE, por sus SHA-256; si no hay suma, por sus nombres) y con su
@@ -24,7 +24,7 @@ import re
 import sys
 import time
 
-C = sys.argv[1] if len(sys.argv) > 1 else '/root/FTP/HispaDOS/Compatibilidad'
+C = sys.argv[1] if len(sys.argv) > 1 else '/root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat'
 R = re.compile(r'^(\d{8})/(\d{6})-([0-9a-f]{8})-[0-9a-f]{6}\.txt$')
 
 

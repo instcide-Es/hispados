@@ -11,8 +11,8 @@ Lo que hay aquí (tools/compat-subida/; el mismo diseño que tools/termo-subida)
 Por qué así: PHP corre con un usuario propio sin permisos (hispacompat) y
 solo puede escribir en /www/hispados-compat-datos (fuera de cualquier web);
 no puede escribir en /root/FTP. Un cron de root, cada 5 min, mueve lo que
-lleva quieto más de 1 min a /root/FTP/HispaDOS/Compatibilidad/<AAAAMMDD>/
-(root, 0644) y rehace /root/FTP/HispaDOS/Compatibilidad/resumen.csv y
+lleva quieto más de 1 min a /root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat/<AAAAMMDD>/
+(root, 0644) y rehace /root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat/resumen.csv y
 resumen.json. Un fallo en informe.php no da acceso ni al FTP ni a ClicGest.
 
 Lo distinto del Termómetro: aquí no hay testigos dados de alta a mano (el
@@ -46,7 +46,7 @@ Las órdenes (como root):
   install -o root -g root -m 0755 compat-mover.sh /root/hispados-tareas/compat-mover.sh
   install -o root -g root -m 0755 ../pasa_seguro.py /root/hispados-tareas/pasa_seguro.py   # (auditoría 04-05/12/2026: pasar sin seguir enlaces)
   install -o root -g root -m 0755 compat-resumen.py /root/hispados-tareas/compat-resumen.py
-  install -d -o root -g root -m 0755 /root/FTP/HispaDOS/Compatibilidad
+  install -d -o root -g root -m 0755 /root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat
   echo '*/5 * * * * root /root/hispados-tareas/compat-mover.sh >> /root/hispados-tareas/compat-mover.log 2>&1' > /etc/cron.d/compat-mover
 
   (PHP 8.3 necesita mbstring para mb_check_encoding: en aaPanel suele estar;

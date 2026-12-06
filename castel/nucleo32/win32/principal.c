@@ -107,7 +107,9 @@ static void aviso_con_compat(const char *t)
 		traza("WIN32: lanzo %s /FALLO %s", c, ruta_exe);
 		{
 			char a[220];
-			fmt(a, sizeof a, "/FALLO %s", r4);
+			/* (0.8.19) entre comillas: «D:\\Juegos\\Half-Life 1 Anthology\\hl.exe»
+			 * llegaba cortada en el primer espacio */
+			fmt(a, sizeof a, "/FALLO \"%s\"", r4);
 			sys_lanzar(c4, a, 1);
 		}
 	}

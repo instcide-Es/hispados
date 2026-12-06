@@ -52,6 +52,8 @@ static char sistema(void)
 	return u;
 }
 
+static const char *motivo(u32 e);
+
 int plat_comprueba(const char *args, const char *salida, int *codigo, void (*espera)(void *), void *u, char *error, u32 cabe)
 {
 	char s4[300], a4[600], p[40];
@@ -61,7 +63,7 @@ int plat_comprueba(const char *args, const char *salida, int *codigo, void (*esp
 	a_437(args, a4, sizeof a4);
 	m = sc(7, (u32)s4, 2, 0);
 	if (ES_ERROR(m)) {
-		fmt(error, cabe, "No se puede escribir %s.", salida);
+		fmt(error, cabe, "No se puede escribir %s: %s.", salida, motivo(m));
 		return -1;
 	}
 	sc(27, m, 0, 0);
@@ -69,13 +71,23 @@ int plat_comprueba(const char *args, const char *salida, int *codigo, void (*esp
 	t = sc(10, (u32)p, (u32)a4, 0);
 	if (ES_ERROR(t)) {
 		/* (en la memoria USB de arranque, en la raíz) */
+		u32 t1 = t;
+
 		fmt(p, sizeof p, "%c:\\WIN32.BIN", sistema());
 		t = sc(10, (u32)p, (u32)a4, 0);
+		/* (el motivo que no es «no está») */
+		if (t == 0xFFFFFFFFu && t1 != 0xFFFFFFFFu)
+			t = t1;
 	}
 	if (ES_ERROR(t)) {
 		sc(27, SIN_SALIDA, 0, 0);
 		sc(9, m, 0, 0);
-		copia(error, "No está WIN32.BIN (el paquete «win32»: Programas y actualizaciones).", cabe);
+		/* (0.8.19) solo «no está» si de verdad no está: con la tabla de
+		 * archivos abiertos llena también se decía que faltaba el paquete */
+		if (t == 0xFFFFFFFFu)
+			copia(error, "No está WIN32.BIN (el paquete «win32»: Programas y actualizaciones).", cabe);
+		else
+			fmt(error, cabe, "No se puede poner en marcha WIN32.BIN: %s.", t == 0xFFFFFFFAu ? "no hay memoria o hay demasiados programas abiertos" : motivo(t));
 		return -1;
 	}
 	while (c == SIGUE) {
@@ -116,33 +128,160 @@ static void carpeta_win32(char *d, u32 cabe)
 	fmt(d, cabe, "%c:\\USUARIOS\\%s", sistema(), n);
 }
 
+/* ---- la carpeta del usuario ----
+ * (0.8.19) Antes, si algo fallaba al abrirla o hacerla se decía solo «No se
+ * puede usar la carpeta del usuario (\USUARIOS)», sin decir cuál ni por
+ * qué, y no se seguía. Ahora: se mira con los atributos (la llamada 170,
+ * que no gasta un sitio de la tabla de archivos abiertos, que es una para
+ * todo el sistema), se comprueba que se puede escribir en ella de verdad
+ * (un archivo de prueba) y, si no se puede, se busca una carpeta temporal
+ * en una unidad en la que sí (\TEMP\<usuario>) y se dice en llano; si no la
+ * hay en ninguna, se dice la carpeta y el motivo que da el núcleo. */
+static char usu_[200];		/* la que vale (UTF-8) */
+static char usu_aviso_[420];	/* si es la temporal: lo que hay que decir */
+static char usu_motivo_[420];	/* si no hay ninguna: por qué */
+
+static const char *motivo(u32 e)
+{
+	switch (e) {
+	case 0xFFFFFFFFu: return "no está";
+	case 0xFFFFFFFEu: return "no hay disco";
+	case 0xFFFFFFFDu: return "hay demasiados archivos abiertos (cierre algún programa y pruebe otra vez)";
+	case 0xFFFFFFFCu: return "el disco falla";
+	case 0xFFFFFFF8u: return "el disco está lleno";
+	case 0xFFFFFFF7u: return "ya hay un archivo con ese nombre";
+	case 0xFFFFFFF5u: return "la unidad es de solo lectura";
+	case 0xFFFFFFF3u: return "el nombre no vale";
+	case 0xFFFFFFF1u: return "no es una carpeta";
+	case 0xFFFFFFF0u: return "acceso denegado";
+	}
+	return "no se puede";
+}
+
+/* ¿es una carpeta? (sin abrirla: sus atributos) */
+static int es_carpeta(const char *r437)
+{
+	u32 a = sc(170, (u32)r437, 0xFFFFFFFFu, 0);
+
+	return !ES_ERROR(a) && (a & 0x10);
+}
+
+/* la carpeta «ruta» (UTF-8), hecha si no lo está, y en la que se puede
+ * escribir de verdad: 0, o -1 y el error del núcleo en *e */
+static int carpeta_que_vale(const char *ruta, u32 *e)
+{
+	char r[300], p[320];
+	u32 x, m;
+
+	a_437(ruta, r, sizeof r);
+	if (!es_carpeta(r)) {
+		x = sc(23, (u32)r, 0, 0);
+		if (ES_ERROR(x) && !es_carpeta(r)) {
+			*e = x;
+			return -1;
+		}
+	}
+	fmt(p, sizeof p, "%s\\COMPAT.PRB", r);
+	m = sc(7, (u32)p, 2, 0);
+	if (ES_ERROR(m)) {
+		*e = m;
+		return -1;
+	}
+	sc(9, m, 0, 0);
+	sc(21, (u32)p, 0, 0);
+	return 0;
+}
+
+/* «L:\UNA\OTRA»: cada trozo, hecho. Lo mismo que carpeta_que_vale */
+static int camino_que_vale(const char *ruta, u32 *e)
+{
+	char c[200], r[300];
+	u32 k;
+
+	for (k = 3; ruta[k] && k + 1 < sizeof c; k++)
+		if (ruta[k] == '\\') {
+			memcpy(c, ruta, k);
+			c[k] = 0;
+			a_437(c, r, sizeof r);
+			if (!es_carpeta(r))
+				sc(23, (u32)r, 0, 0);
+		}
+	return carpeta_que_vale(ruta, e);
+}
+
 int plat_carpeta_usuario(char *d, u32 cabe)
 {
-	u32 r = sc(200, 0, 0, 0);
-	char t[200];
+	char suya[200], t[200], n[12], *p;
+	u8 i_[128];
+	u32 r, e = 0, e2 = 0, i;
+	char s = sistema();
 
+	if (usu_[0]) {
+		copia(d, usu_, cabe);
+		return 0;
+	}
+	usu_aviso_[0] = usu_motivo_[0] = 0;
+	/* 1. la suya: con usuarios, la que dice el núcleo (la 200, 4: sin la
+	 * letra, y es de la unidad del sistema, no de la de trabajo); si no,
+	 * \USUARIOS\<nombre>, como WIN32.BIN */
+	suya[0] = 0;
+	r = sc(200, 0, 0, 0);
 	if (!ES_ERROR(r) && r > 0 && r < 1000) {
 		r = sc(200, 4, (u32)t, sizeof t);
 		if (!ES_ERROR(r) && r > 2 && r < sizeof t) {
+			char u8_[200];
+
 			t[r] = 0;
 			while (r > 3 && t[r - 1] == '\\')
 				t[--r] = 0;
-			de437_a_utf8((const u8 *)t, r, d, cabe);
+			de437_a_utf8((const u8 *)t, r, u8_, sizeof u8_);
+			if (u8_[1] == ':')
+				copia(suya, u8_, sizeof suya);
+			else
+				fmt(suya, sizeof suya, "%c:%s%s", s, u8_[0] == '\\' ? "" : "\\", u8_);
+		}
+	}
+	if (!suya[0])
+		carpeta_win32(suya, sizeof suya);
+	if (!camino_que_vale(suya, &e)) {
+		copia(usu_, suya, sizeof usu_);
+		copia(d, usu_, cabe);
+		return 0;
+	}
+	/* 2. una temporal, en una unidad en la que se pueda escribir (primero
+	 * la del sistema): \TEMP\<nombre> */
+	p = suya + largo(suya);
+	while (p > suya && p[-1] != '\\')
+		p--;
+	copia(n, p[0] ? p : "USUARIO", sizeof n);
+	for (i = 0; i < 27; i++) {
+		char l = s;
+
+		if (i) {
+			if (sc(43, i - 1, (u32)i_, 0) != 1)
+				break;
+			/* con letra, que no sea la del sistema (ya mirada), ni de solo
+			 * lectura, ni la de memoria (clase 1), ni un CD (9) */
+			if (!i_[0] || i_[0] == (u8)s || i_[3] || i_[1] == 0 || i_[1] == 1 || i_[1] == 9)
+				continue;
+			l = (char)i_[0];
+		}
+		fmt(t, sizeof t, "%c:\\TEMP\\%s", l, n);
+		if (!camino_que_vale(t, &e2)) {
+			copia(usu_, t, sizeof usu_);
+			fmt(usu_aviso_, sizeof usu_aviso_, "No se puede escribir en la carpeta del usuario (%s: %s). Se usa una carpeta temporal, %s: lo comprobado se apunta ahí.",
+			    suya, motivo(e), usu_);
+			copia(d, usu_, cabe);
 			return 0;
 		}
 	}
-	carpeta_win32(d, cabe);
-	{
-		char c[40];
-
-		fmt(c, sizeof c, "%c:\\USUARIOS", sistema());
-		if (so_existe(c) != 2)
-			plat_haz_carpeta(c);
-	}
-	if (so_existe(d) != 2)
-		plat_haz_carpeta(d);
-	return so_existe(d) == 2 ? 0 : -1;
+	fmt(usu_motivo_, sizeof usu_motivo_, "No se puede escribir en la carpeta del usuario (%s: %s) ni hay otra unidad en la que se pueda escribir para usar una carpeta temporal.",
+	    suya, motivo(e));
+	return -1;
 }
+
+const char *plat_aviso_carpeta(void) { return usu_aviso_[0] ? usu_aviso_ : NULL; }
+const char *plat_motivo_carpeta(void) { return usu_motivo_[0] ? usu_motivo_ : NULL; }
 
 int plat_ruta_log(char *d, u32 cabe)
 {

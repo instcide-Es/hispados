@@ -42,6 +42,7 @@ static struct {
 	int arrastra_barra, desp0, y0;
 	char estado[240], aviso[400];
 	int clase_aviso;		/* 0 nada; 1 un fallo; 2 novedades */
+	int dicha_temporal;		/* ya se ha dicho que se usa una carpeta temporal */
 	/* lo que está ocupado */
 	int ocupado;
 	char ocupado_que[120];
@@ -808,6 +809,12 @@ static void comprobar(const char *ruta)
 	}
 	V.ocupado = 0;
 	V.hay_inf = 1;
+	/* (0.8.19) si se está usando una carpeta temporal, se dice (una vez) */
+	if (plat_aviso_carpeta() && !V.dicha_temporal) {
+		V.dicha_temporal = 1;
+		dice("compat: carpeta temporal: %s", plat_aviso_carpeta());
+		dlg_aviso("Comprobar", plat_aviso_carpeta());
+	}
 	version_win32(w, sizeof w);
 	hist_apunta(ruta, V.nombre, w, &V.inf);
 	lee_lista();

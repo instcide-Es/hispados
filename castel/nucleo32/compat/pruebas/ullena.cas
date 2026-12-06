@@ -1,0 +1,62 @@
+; =============================================================================
+;  ullena.cas - (COMPAT, pruebas) LLENA.BIN: llena la tabla de archivos
+;  abiertos del núcleo (es una para todo el sistema: Fat.MAX_ABIERTOS) y, con
+;  ella llena, lanza el Asistente de compatibilidad con lo que se le diga:
+;      LLENA 0 /ORDEN comprueba D:\JUEGO     (no deja ningún sitio libre)
+;      LLENA 2 /ORDEN comprueba D:\JUEGO     (deja 2)
+;  Así se imita un equipo con muchos programas abiertos (un juego de Windows
+;  con sus archivos, el Wi-Fi, el sonido...): castel/pruebas_compat.sh.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo ULlena
+
+    modelo usuario
+
+    importar Llamadas, Textos32
+
+    variable args: arreglo [200] de byte
+    variable una: arreglo [40] de byte
+    variable ms: arreglo [64] de nat32
+
+    función principal(): byte
+        variable n, deja, t, r, i: nat32
+        variable p: puntero a byte
+        argumentos(args, 200)
+        deja := 0
+        si palabra(args, 0, una, 40) entonces deja := una[0] - '0' fin
+        si deja > 9 entonces deja := 0 fin
+        ; lo de detrás de la primera palabra, para el Asistente
+        p := args
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        mientras p[0] <> 0 y p[0] <> ' ' hacer p := p + 1 fin
+        mientras p[0] = ' ' hacer p := p + 1 fin
+        n := 0
+        mientras n < 64 hacer
+            ms[n] := abrir("\\")
+            si ms[n] >= 0xFFFFFFF0 entonces romper fin
+            n := n + 1
+        fin
+        escribir("llena: quedaban ", n, " sitios en la tabla de archivos abiertos")
+        i := 0
+        mientras i < deja y n > 0 hacer
+            n := n - 1
+            cerrar(ms[n])
+            i := i + 1
+        fin
+        escribir("; dejo ", i, "\n")
+        t := lanzar("\\COMPAT.BIN", p)
+        si t >= 0xFFFFFFF0 entonces
+            escribir("llena: no se puede lanzar el Asistente\n")
+            r := 255
+        sino
+            r := esperar(t)
+        fin
+        mientras n > 0 hacer
+            n := n - 1
+            cerrar(ms[n])
+        fin
+        escribir("llena: el Asistente acaba con ", r, "\n")
+        devolver r
+    fin
+
+fin ULlena.

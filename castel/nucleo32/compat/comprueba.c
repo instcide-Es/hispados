@@ -122,7 +122,9 @@ int comprueba(const char *ruta, c_informe *i, int con_sumas, char *error, u32 ca
 		return -1;
 	}
 	if (hist_carpeta(c, sizeof c)) {
-		copia(error, "No se puede usar la carpeta del usuario (\\USUARIOS).", cabe);
+		const char *m = plat_motivo_carpeta();
+
+		copia(error, m ? m : "No se puede usar la carpeta del usuario (\\USUARIOS).", cabe);
 		return -1;
 	}
 	une_ruta(sal, sizeof sal, c, "SALIDA.TXT");

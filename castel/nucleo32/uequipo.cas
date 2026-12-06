@@ -1247,7 +1247,7 @@ módulo UEquipo
     ; el CD desde esa pista)
     función abre_cd_música_desde(a: puntero a byte)
         si no hay_programa("\\REPRODUC.BIN") entonces
-            copiar(aviso, "Es un CD de m\xA3sica: para escucharlo falta el Reproductor (el paquete \xABreproduc\xBB: Programas y actualizaciones).")
+            copiar(aviso, "Es un CD de m\xA3sica: para escucharlo falta el Reproductor (el paquete \xAEreproduc\xAF: Programas y actualizaciones).")
         sino si es_error(lanzar_suelto("\\REPRODUC.BIN", a)) entonces
             copiar(aviso, "No se puede abrir el Reproductor.")
         fin
@@ -4682,7 +4682,7 @@ módulo UEquipo
         si es_error(zip_tarea) entonces
             zip_tarea := 0
             borrar(lista)
-            copiar(aviso, "Falta Comprimidos (el paquete \xABcomprim\xBB: Programas y actualizaciones).")
+            copiar(aviso, "Falta Comprimidos (el paquete \xAEcomprim\xAF: Programas y actualizaciones).")
             devolver
         fin
         d1(aviso, "Comprimiendo %u en un ZIP...", n)
@@ -4728,7 +4728,7 @@ módulo UEquipo
         concatenar(args, dirección(item(k).ruta[0]))
         concatenar(args, "\"")
         si es_error(lanzar_suelto("\\COMPAT.BIN", args)) entonces
-            copiar(aviso, "Falta el Asistente de compatibilidad (el paquete \xABcompat\xBB: Programas y actualizaciones).")
+            copiar(aviso, "Falta el Asistente de compatibilidad (el paquete \xAEcompat\xAF: Programas y actualizaciones).")
         fin
     fin
 
@@ -4743,7 +4743,7 @@ módulo UEquipo
         zip_tarea := lanzar("\\COMPRIM.BIN", args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0
-            copiar(aviso, "Falta Comprimidos (el paquete \xABcomprim\xBB: Programas y actualizaciones).")
+            copiar(aviso, "Falta Comprimidos (el paquete \xAEcomprim\xAF: Programas y actualizaciones).")
         fin
     fin
 
