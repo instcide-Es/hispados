@@ -53,7 +53,7 @@ mira "SDHCI, ADMA2: el intérprete escribe en la tarjeta: crea, escribe, corta, 
   "^ *3 archivo(s) copiado(s)\.$" "^\[código 5\]"
 if sano $I; then ok "SDHCI: fsck.fat da la tarjeta por sana ($(tail -n 1 $P/fsck.txt | sed 's/^[^:]*: //'))"
 else ko "SDHCI: fsck.fat encuentra la tarjeta mal:"; sed 's/^/        /' $P/fsck.txt | head -8; fi
-saca $I TEXTOS/LARGO.TXT $X/largo.txt; saca $I COPIA.TXT $X/copia.txt; saca $I MARIA.TXT $X/maria.txt
+saca $I TEXTOS/LARGO.TXT $X/largo.txt; saca $I COPIA.TXT $X/copia.txt; saca $I "maría.txt" $X/maria.txt
 if cmp -s $X/largo.txt $X/copia.txt && [ "$(iconv -f CP437 -t UTF-8 $X/maria.txt | tr -d '\r')" = "Querida señora: ¿qué tal está?" ] \
   && mdir -i $I ::OBRA 2> /dev/null | grep -q "^SINFIN  *BAT" && ! mdir -i $I ::OBRA 2> /dev/null | grep -q "^LOTE "; then
   ok "SDHCI: mtools ve lo escrito en la tarjeta: lo copiado, igual que el original; lo tecleado, con sus letras; lo borrado, borrado"
