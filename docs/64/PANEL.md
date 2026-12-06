@@ -270,7 +270,7 @@ solo pruebas).
 ## 10. Las pruebas
 
 - **En el anfitrión** (`panel/pruebas/pruebas_panel.sh SALIDA`, Linux, sin
-  root; 61 de 61 el 07/12/2026): las piezas (SHA-1 de FIPS 180-2, HMAC-SHA1
+  root; 62 de 62 el 07/12/2026, en el VPS y en el PC de Albinyana): las piezas (SHA-1 de FIPS 180-2, HMAC-SHA1
   del RFC 2202, base32 del RFC 4648, **TOTP con los 6 vectores del RFC 6238**,
   la ventana de ±1 paso, la repetición, 30 peticiones HTTP buenas y malas,
   las rutas, el crontab, los dominios, el QR) y de punta a punta, con el
@@ -297,7 +297,10 @@ solo pruebas).
   TOTP, Inicio con la CPU de `/proc/stat`, parar y arrancar un servicio,
   abrir y cerrar un puerto (SEGURIDAD), vetar a mano, un registro, Webs,
   Archivos; sin 2FA no se entra; 5 fallos desde 10.0.2.2: vetada en el
-  cortafuegos del núcleo; y apagar.
+  cortafuegos del núcleo; y apagar. **47 de 47** (07/12/2026, PC de
+  Albinyana, QEMU con KVM). El código de alta lo pone la prueba en la casa
+  como lo dejaría `PANEL alta` (con cuentas en la casa, root no entra por SSH
+  a pedirlo).
 - **Capturas** (`panel/pruebas/capturas_panel.sh OBRA SALIDA`, Chrome con
   playwright-core): cada apartado, claro y oscuro, escritorio y móvil.
 
