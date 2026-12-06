@@ -43,6 +43,13 @@
 #              arrancar y los datos siguen; SIGKILL a mitad de escrituras e
 #              InnoDB se recupera (lo confirmado sigue; CHECK TABLE bien);
 #              MARIADB-DUMP; «SERVICIO apagar» y fsck.fat de la casa
+#   pila       [fase 1] (no va en las de siempre: pide los paquetes, de
+#              castel/nucleo64/paquetes/*/receta.sh, en build/paquetes) la
+#              pila web en QEMU: nginx (y PHP-FPM, si está) con SERVICIO, una
+#              web por HTTP y HTTPS (TLS 1.3 con X25519MLKEM768 por omisión;
+#              TLS 1.1 y CBC, rechazados), HTTP/2, gzip, 150 conexiones a la
+#              vez, PHP por PHP-FPM y sus extensiones, reinicia/para/arranca,
+#              los registros y apagar
 # Lo que arranca va en su propio grupo (setsid) y se para con kill -- -PGID;
 # toda espera tiene su plazo. Última línea: «servidor: N bien, M mal».
 set -u
@@ -935,5 +942,251 @@ SQL
   fi
   para_grupos
 fi
+# ---------------------------------------------------------------------------
+# [fase 1, la pila web] nginx (con OpenSSL 3.5) y PHP-FPM, los paquetes de
+# castel/nucleo64/paquetes (sus receta.sh: build/paquetes/NOMBRE/prog y
+# servicios), en Hispa-64 con «servidor», llevados por SERVICIO
+if [[ " $PARTES " == *" pila "* ]]; then
+  Q=$W/pila; mkdir -p "$Q"
+  BP=$R/build/paquetes
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for p in NGINX nginx.conf fastcgi_params; do [ -f "$BP/nginx/prog/$p" ] || falta="$falta nginx/$p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy mtype ssh ssh-keygen openssl curl; do command -v $h > /dev/null || falta="$falta $h"; done
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[pila] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN) (los paquetes: castel/nucleo64/paquetes/*/receta.sh)"
+  else
+  HAYPHP=0; [ -f "$BP/php/prog/PHP-FPM" ] && [ -f "$BP/php/prog/php-fpm.conf" ] && HAYPHP=1
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$Q/disco.img; truncate -s 256M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/k" -C prueba
+  # la casa: los servicios (los .servicio de los paquetes) y una web, con su
+  # certificado (una autoridad de la prueba y el del sitio, ECDSA P-256)
+  C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.ssh"
+  cp "$Q/k.pub" "$C/.ssh/authorized_keys"
+  cp "$BP/nginx/paq/servicios/nginx.servicio" "$C/.hispa/servicios/"
+  # (SSHD con más conexiones por minuto: la prueba entra muchas veces)
+  printf 'descripcion=Entrar por SSH (la prueba)\norden=SSHD --servicio --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$C/.hispa/servicios/sshd.servicio"
+  [ $HAYPHP = 1 ] && cp "$BP/php/paq/servicios/php-fpm.servicio" "$C/.hispa/servicios/"
+  WB=$C/.servicios/nginx/webs/prueba.hispa
+  mkdir -p "$WB/publico" "$WB/certificado"
+  printf '<!doctype html><title>Hispa</title><p>Hola desde nginx en Hispa-64 (ñ)\n' > "$WB/publico/index.html"
+  head -c 300000 /dev/urandom | base64 -w 76 > "$WB/publico/grande.txt"
+  printf '<?php\necho "hola desde PHP ", PHP_VERSION, " en ", php_uname("s"), "\\n";\necho "suma: ", 2 + 3, "\\n";\n' > "$WB/publico/hola.php"
+  cp "$N64/paquetes/php/hola-mariadb.php" "$WB/publico/" 2> /dev/null || true
+  printf '<?php\nphpinfo(INFO_MODULES);\n' > "$WB/publico/info.php"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$Q/ca.key" -out "$Q/ca.pem" -days 2 -subj "/CN=Autoridad de la prueba" 2> /dev/null
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$WB/certificado/clave.pem" -out "$Q/sitio.csr" -subj /CN=prueba.hispa 2> /dev/null
+  printf 'subjectAltName=DNS:prueba.hispa\n' > "$Q/ext.txt"
+  openssl x509 -req -in "$Q/sitio.csr" -CA "$Q/ca.pem" -CAkey "$Q/ca.key" -CAcreateserial -days 2 -extfile "$Q/ext.txt" -out "$WB/certificado/fullchain.pem" 2> /dev/null
+  # acme.sh (paquete «acme»: BUSYBOX, OPENSSL, acme.sh; y CURL) contra pebble
+  # (el ACME de pruebas de Let's Encrypt) en el anfitrión, con un DNS de la
+  # prueba que dice 127.0.0.1 para todo (pebble valida por el reenvío de QEMU)
+  HAYACME=0; PEB=$R/build/descargas/pebble-linux-amd64.tar.gz
+  # (el CURL de Hispa-64, con BearSSL, no comprueba un certificado por su IP:
+  # pebble se llama 10.0.2.2.sslip.io, que el DNS público da como 10.0.2.2;
+  # sin eso en el anfitrión, la prueba de acme.sh se salta)
+  if ! getent hosts 10.0.2.2.sslip.io | grep -q '^10\.0\.2\.2 '; then echo "  (sin el DNS de sslip.io: la prueba de acme.sh se salta)"
+  elif [ -f "$BP/acme/prog/BUSYBOX" ] && [ -f "$BP/acme/prog/acme.sh" ] && [ -f "$T/prog/CURL" ] && [ -f "$PEB" ]; then
+    HAYACME=1
+    mkdir -p "$Q/peb"; tar -xzf "$PEB" -C "$Q/peb" --strip-components=3; chmod +x "$Q/peb/pebble"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout "$Q/peb/k.pem" -out "$Q/peb/c.pem" -days 2 \
+      -subj /CN=pebble -addext "subjectAltName=DNS:10.0.2.2.sslip.io,IP:10.0.2.2,IP:127.0.0.1" 2> /dev/null
+    mkdir -p "$C/.servicios/acme" "$C/.servicios/nginx/webs/prueba2.hispa/publico" "$C/.servicios/nginx/webs/prueba2.hispa/certificado"
+    cp "$Q/peb/c.pem" "$C/.servicios/acme/pebble-ca.pem"
+    printf '<p>prueba2 con Let'"'"'s Encrypt (pebble)\n' > "$C/.servicios/nginx/webs/prueba2.hispa/publico/index.html"
+    cp "$BP/acme/paq/servicios/acme.servicio" "$C/.hispa/servicios/"
+  fi
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .ssh .servicios ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  P22=$((20000 + RANDOM % 20000)); P80=$((P22 + 1)); P443=$((P22 + 2))
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
+  for p in "$BP"/nginx/prog/*; do MODS="$MODS,$p"; done
+  [ $HAYPHP = 1 ] && for p in "$BP"/php/prog/*; do MODS="$MODS,$p"; done
+  [ $HAYACME = 1 ] && { MODS="$MODS,$T/prog/CURL"; for p in "$BP"/acme/prog/*; do MODS="$MODS,$p"; done; }
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1536 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P443-:443
+  QP=$PG
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
+  sh_() { timeout 60 ssh $SO -i "$Q/k" root@127.0.0.1 "$@" 2>> "$Q/ssh-err.txt"; }
+  hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  RS="--resolve prueba.hispa:$P80:127.0.0.1 --resolve prueba.hispa:$P443:127.0.0.1"
+  if esperas "\[sshd\] sshd: escuchando en el puerto 22" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60; then
+    ok "[pila] arranca con «servidor»: «nginx» (el .servicio del paquete: usuario web, -p /casa/.servicios/nginx/) en marcha, con su trabajador"
+  else ko "[pila] nginx no arranca: $(serie "$Q/serie.txt" | grep -E '\[nginx\]|«nginx»|MAL' | tail -8 | paste -sd '|' | cut -c1-700)"; fi
+  o=$(sh_ "SEGURIDAD pon cf_abrir=80/tcp:todos,443/tcp:todos")
+  st=$(sh_ SERVICIO)
+  if grep -q "guardado y aplicado" <<< "$o" && grep -q "^nginx  *en marcha" <<< "$st"; then
+    ok "[pila] SERVICIO: «nginx» en marcha; los puertos 80 y 443, abiertos con SEGURIDAD"
+  else ko "[pila] SERVICIO o el cortafuegos: «$o» | $(paste -sd '|' <<< "$st" | cut -c1-400)"; fi
+  # HTTP: la página, por el nombre (la carpeta webs/prueba.hispa/publico)
+  h=$(timeout 20 curl -s $RS "http://prueba.hispa:$P80/" 2> /dev/null)
+  c404=$(timeout 20 curl -s -o /dev/null -w '%{http_code}' $RS "http://prueba.hispa:$P80/no-esta.html" 2> /dev/null)
+  cpun=$(timeout 20 curl -s -o /dev/null -w '%{http_code}' $RS "http://prueba.hispa:$P80/.oculto" 2> /dev/null)
+  if grep -q "Hola desde nginx en Hispa-64 (ñ)" <<< "$h" && [ "$c404" = 404 ] && [ "$cpun" = 404 ]; then
+    ok "[pila] HTTP: la página de webs/prueba.hispa/publico (con su ñ); lo que no está, 404; lo que empieza por punto, 404"
+  else ko "[pila] HTTP: «$(head -c 200 <<< "$h")» $c404 $cpun"; fi
+  # lo grande (sendfile) y comprimido (gzip), igual que el original
+  timeout 60 curl -s $RS "http://prueba.hispa:$P80/grande.txt" -o "$Q/g1.txt" 2> /dev/null
+  timeout 60 curl -s --compressed $RS "http://prueba.hispa:$P80/grande.txt" -o "$Q/g2.txt" -w '%{size_download}' > "$Q/g2.tam" 2> /dev/null
+  if cmp -s "$Q/g1.txt" "$WB/publico/grande.txt" && cmp -s "$Q/g2.txt" "$WB/publico/grande.txt" && [ "$(cat "$Q/g2.tam")" -lt "$(stat -c %s "$Q/g1.txt")" ]; then
+    ok "[pila] un archivo de $(stat -c %s "$Q/g1.txt") octetos, entero e igual; con gzip, $(cat "$Q/g2.tam") octetos por la red, e igual al descomprimirlo"
+  else ko "[pila] lo grande: $(stat -c %s "$Q/g1.txt" 2> /dev/null) $(cat "$Q/g2.tam" 2> /dev/null)"; fi
+  # HTTPS: con la autoridad de la prueba; TLS 1.3 y el grupo poscuántico
+  h=$(timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/" 2> "$Q/curl-tls.txt")
+  if grep -q "Hola desde nginx en Hispa-64 (ñ)" <<< "$h"; then
+    ok "[pila] HTTPS: la misma página, con el certificado de webs/prueba.hispa/certificado (por SNI), comprobado con la autoridad de la prueba"
+  else ko "[pila] HTTPS: «$(head -c 200 <<< "$h")» $(head -2 "$Q/curl-tls.txt" | paste -sd ' ')"; fi
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -CAfile "$Q/ca.pem" > "$Q/s13.txt" 2>&1
+  g=$(grep -o "Negotiated TLS1.3 group: [A-Za-z0-9]*" "$Q/s13.txt")
+  if [ "$g" = "Negotiated TLS1.3 group: X25519MLKEM768" ] && grep -q "Verify return code: 0" "$Q/s13.txt"; then
+    ok "[pila] openssl s_client $(openssl version | cut -d' ' -f2) (sin pedir nada): «$g» (poscuántico por omisión); certificado comprobado"
+  else ko "[pila] el grupo de TLS 1.3: «$g» | $(grep -E 'Protocol|error|alert' "$Q/s13.txt" | head -3 | paste -sd '|')"; fi
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -groups X25519 > "$Q/s13b.txt" 2>&1
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_2 > "$Q/s12.txt" 2>&1
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_2 -cipher ECDHE-ECDSA-AES128-SHA256 > "$Q/s12cbc.txt" 2>&1
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_1 -cipher 'DEFAULT@SECLEVEL=0' > "$Q/s11.txt" 2>&1
+  c12=$(grep -o "Cipher is [A-Z0-9-]*" "$Q/s12.txt" | head -1)
+  if grep -qE "Negotiated TLS1.3 group: X25519$|(Server|Peer) Temp Key: X25519" "$Q/s13b.txt" && ! grep -q "MLKEM" "$Q/s13b.txt" && grep -qE "Cipher is ECDHE-ECDSA-(AES(128|256)-GCM-SHA(256|384)|CHACHA20-POLY1305)" "$Q/s12.txt" \
+     && ! grep -q "Cipher is ECDHE-ECDSA-AES128-SHA256" "$Q/s12cbc.txt" && grep -qE "alert (protocol version|handshake failure)|no protocols available|wrong version" "$Q/s11.txt" \
+     && grep -q "Cipher is (NONE)" "$Q/s11.txt"; then
+    ok "[pila] TLS: un cliente sin ML-KEM, X25519; TLS 1.2 con AEAD («$c12»); un cifrado CBC, rechazado; TLS 1.1, rechazado ($(grep -oE "alert [a-z ]*" "$Q/s11.txt" | head -1))"
+  else ko "[pila] TLS 1.2/1.1: $(grep -h -E 'group|Cipher is|alert|Protocol' "$Q/s13b.txt" "$Q/s12.txt" "$Q/s12cbc.txt" "$Q/s11.txt" | head -8 | paste -sd '|')"; fi
+  # HTTP/2
+  v=$(timeout 20 curl -s --http2 -o /dev/null -w '%{http_version}' --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/" 2> /dev/null)
+  if [ "$v" = 2 ]; then ok "[pila] HTTP/2 por TLS (ALPN)"; else ko "[pila] HTTP/2: «$v»"; fi
+  # muchas a la vez (poll: 1.024 descriptores; el epoll del núcleo, 64)
+  python3 -I - "$P80" > "$Q/muchas.txt" 2>&1 <<'PY'
+import socket, sys, time
+p = int(sys.argv[1]); ss = []
+for i in range(150):
+    s = socket.create_connection(('127.0.0.1', p), timeout=10); ss.append(s)
+ok = 0; mal = {}
+for s in ss:
+    s.sendall(b'GET / HTTP/1.1\r\nHost: prueba.hispa\r\nConnection: close\r\n\r\n')
+for s in ss:
+    d = b''; e = ''
+    try:
+        while True:
+            x = s.recv(65536)
+            if not x: break
+            d += x
+    except Exception as x: e = type(x).__name__
+    if b'200 OK' in d and 'Hola desde nginx'.encode() in d: ok += 1
+    else:
+        k = e or ('vacío' if not d else d[:12].decode('latin-1')); mal[k] = mal.get(k, 0) + 1
+    s.close()
+print('mal', mal)
+print('bien', ok)
+PY
+  if grep -q "^bien 150$" "$Q/muchas.txt"; then ok "[pila] 150 conexiones abiertas a la vez, y luego cada una su petición: las 150 contestadas"
+  else ko "[pila] 150 a la vez: $(tail -3 "$Q/muchas.txt" | paste -sd ' ' | cut -c1-300) | $(sh_ "SEGURIDAD cortafuegos" | grep -E '^(galletas|tirad)' | paste -sd ' ')"; fi
+  # PHP por PHP-FPM
+  if [ $HAYPHP = 1 ]; then
+    if esperas "«php-fpm» arranca" 5 && sh_ SERVICIO | grep -q "^php-fpm  *en marcha"; then
+      ok "[pila] «php-fpm» en marcha (usuario web, 127.0.0.1:9000)"
+    else ko "[pila] php-fpm: $(serie "$Q/serie.txt" | grep -E 'php-fpm' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+    h=$(timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/hola.php" 2> /dev/null)
+    if grep -q "^hola desde PHP 8\.3\.[0-9]* en Hispa-64$" <<< "$h" && grep -q "^suma: 5$" <<< "$h"; then
+      ok "[pila] PHP por PHP-FPM (por HTTPS): «$(head -1 <<< "$h")», «suma: 5»"
+    else ko "[pila] PHP: «$(head -c 300 <<< "$h" | paste -sd '|')»"; fi
+    h=$(timeout 20 curl -s $RS "http://prueba.hispa:$P80/info.php" 2> /dev/null)
+    fm=""
+    for m in ctype json mbstring openssl pdo_mysql mysqli mysqlnd session filter zlib fileinfo curl; do grep -qi "\"module_$m\"" <<< "$h" || fm="$fm $m"; done
+    if [ -z "$fm" ]; then ok "[pila] las extensiones de PHP: ctype, json, mbstring, openssl, PDO (pdo_mysql), mysqli, mysqlnd, session, filter, zlib, fileinfo y curl"
+    else ko "[pila] faltan extensiones de PHP:$fm"; fi
+    c=$(timeout 20 curl -s -o /dev/null -w '%{http_code}' $RS "http://prueba.hispa:$P80/no-esta.php" 2> /dev/null)
+    if [ "$c" = 404 ]; then ok "[pila] un .php que no está: 404 (de nginx, sin pasar a PHP)"; else ko "[pila] un .php que no está: $c"; fi
+  fi
+  # acme.sh contra pebble: pedir el certificado de prueba2.hispa (HTTP-01 por
+  # nginx), dejarlo en webs/prueba2.hispa/certificado y servirlo sin reiniciar
+  if [ $HAYACME = 1 ]; then
+    PA=$((P22 + 3)); PM=$((P22 + 4)); PD=$((P22 + 5))
+    lanza "$Q/dns.txt" python3 -I -c '
+import select, socket, struct, sys
+def contesta(q):
+    i = 12
+    while q[i]: i += q[i] + 1
+    qt = struct.unpack(">H", q[i + 1:i + 3])[0]; qd = q[12:i + 5]
+    an = (b"\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04" + bytes([127, 0, 0, 1])) if qt == 1 else b""
+    return q[:2] + b"\x81\x80\x00\x01" + struct.pack(">H", 1 if an else 0) + b"\x00\x00\x00\x00" + qd + an
+p = int(sys.argv[1])
+u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind(("127.0.0.1", p))
+t = socket.socket(); t.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); t.bind(("127.0.0.1", p)); t.listen(8)
+print("listo", flush=True)
+while True:
+    r, _, _ = select.select([u, t], [], [])
+    if u in r:
+        q, a = u.recvfrom(512); u.sendto(contesta(q), a)
+    if t in r:
+        c, _ = t.accept(); c.settimeout(5)
+        try:
+            n = struct.unpack(">H", c.recv(2))[0]; q = b""
+            while len(q) < n: q += c.recv(n - len(q))
+            x = contesta(q); c.sendall(struct.pack(">H", len(x)) + x)
+        except Exception: pass
+        c.close()' "$PD"
+    printf '{"pebble":{"listenAddress":"127.0.0.1:%s","managementListenAddress":"127.0.0.1:%s","certificate":"%s","privateKey":"%s","httpPort":%s,"tlsPort":%s,"ocspResponderURL":"","externalAccountBindingRequired":false}}\n' \
+      "$PA" "$PM" "$Q/peb/c.pem" "$Q/peb/k.pem" "$P80" "$P443" > "$Q/peb/cfg.json"
+    PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0 lanza "$Q/pebble.txt" "$Q/peb/pebble" -config "$Q/peb/cfg.json" -dnsserver "127.0.0.1:$PD"
+    espera "$Q/pebble.txt" "ACME directory available|Listening on" 20
+    if esperas "«acme» arranca" 5 && sh_ SERVICIO | grep -q "^acme  *en marcha"; then
+      ok "[pila] el servicio «acme» (BUSYBOX sh /acme-renueva.sh, usuario web) en marcha: acme.sh --cron cada día"
+    else ko "[pila] el servicio acme: $(serie "$Q/serie.txt" | grep -E 'acme' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+    AH="--home /casa/.servicios/acme --config-home /casa/.servicios/acme"
+    sh_ 'BUSYBOX sh -c "type curl openssl; touch /casa/.servicios/acme/prueba-touch && echo touch-bien; echo PATH=$PATH"' > "$Q/acme0.txt" 2>&1
+    timeout 300 ssh $SO -i "$Q/k" root@127.0.0.1 "BUSYBOX sh /acme.sh $AH --issue -d prueba2.hispa -w /casa/.servicios/nginx/webs/prueba2.hispa/publico --server https://10.0.2.2.sslip.io:$PA/dir --ca-bundle /casa/.servicios/acme/pebble-ca.pem --keylength ec-256 --useragent hispa-prueba --debug" > "$Q/acme1.txt" 2>&1; c1=$?
+    sh_ "BUSYBOX sh /acme.sh $AH --install-cert -d prueba2.hispa --ecc --key-file /casa/.servicios/nginx/webs/prueba2.hispa/certificado/clave.pem --fullchain-file /casa/.servicios/nginx/webs/prueba2.hispa/certificado/fullchain.pem" > "$Q/acme2.txt" 2>&1; c2=$?
+    timeout 10 curl -sk "https://127.0.0.1:$PM/roots/0" > "$Q/peb/raiz.pem"
+    timeout 10 curl -sk "https://127.0.0.1:$PM/intermediates/0" > "$Q/peb/inter.pem"
+    cat "$Q/peb/raiz.pem" "$Q/peb/inter.pem" > "$Q/peb/cadena.pem"
+    echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba2.hispa -CAfile "$Q/peb/raiz.pem" > "$Q/s-acme.txt" 2>&1
+    h=$(timeout 20 curl -s --cacert "$Q/peb/raiz.pem" $RS --resolve prueba2.hispa:$P443:127.0.0.1 "https://prueba2.hispa:$P443/" 2> /dev/null)
+    if [ $c1 = 0 ] && [ $c2 = 0 ] && grep -q "Verify return code: 0" "$Q/s-acme.txt" && grep -q "prueba2 con Let's Encrypt" <<< "$h" \
+       && grep -q "Negotiated TLS1.3 group: X25519MLKEM768" "$Q/s-acme.txt"; then
+      ok "[pila] acme.sh (con BUSYBOX, OPENSSL y CURL de Hispa-64) contra pebble $(basename "$PEB" | cut -d- -f1): pide el certificado de prueba2.hispa (ECDSA P-256, HTTP-01 servido por nginx), lo instala en webs/prueba2.hispa/certificado y nginx lo sirve sin reiniciar (la cadena de pebble, comprobada; X25519MLKEM768)"
+    else ko "[pila] acme.sh: $c1 $c2 | $(paste -sd '|' "$Q/acme0.txt" | cut -c1-200) | $(grep -vE '^\s*$' "$Q/acme1.txt" | tail -4 | paste -sd '|' | cut -c1-500) | $(grep -E 'Verify return|verify error' "$Q/s-acme.txt" | head -2 | paste -sd '|')"; fi
+  fi
+  # SERVICIO: reinicia, para y arranca; los registros
+  n0=$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")
+  sh_ SERVICIO reinicia nginx > /dev/null
+  for _ in $(seq 1 40); do [ "$(serie "$Q/serie.txt" | grep -c "«nginx» arranca")" -gt "$n0" ] && break; sleep 0.5; done
+  sleep 2
+  h1=$(timeout 20 curl -s $RS "http://prueba.hispa:$P80/" 2> /dev/null)
+  sh_ SERVICIO para nginx > /dev/null; sleep 1
+  e1=$(sh_ SERVICIO estado nginx | grep 'Estado:')
+  timeout 8 curl -s $RS "http://prueba.hispa:$P80/" > /dev/null 2>&1; cpar=$?
+  sh_ SERVICIO arranca nginx > /dev/null; sleep 3
+  h2=$(timeout 20 curl -s $RS "http://prueba.hispa:$P80/" 2> /dev/null)
+  if grep -q "Hola desde nginx" <<< "$h1" && grep -q "parado" <<< "$e1" && [ $cpar != 0 ] && grep -q "Hola desde nginx" <<< "$h2" && ! hay "«nginx» no se ha parado en"; then
+    ok "[pila] SERVICIO reinicia, para (y entonces no contesta) y arranca nginx; se para con SIGTERM (sin SIGKILL)"
+  else ko "[pila] reinicia/para/arranca: «$e1» $cpar | $(serie "$Q/serie.txt" | grep -E '«nginx»' | tail -4 | paste -sd '|')"; fi
+  r=$(sh_ SERVICIO registro nginx 40)
+  if grep -q "nginx/1\.[0-9]*\.[0-9]*" <<< "$r" && grep -q "using the \"poll\" event method" <<< "$r"; then
+    ok "[pila] «SERVICIO registro nginx»: lo que dice nginx (los errores y avisos van al registro del servicio)"
+  else ko "[pila] el registro de nginx: $(tail -3 <<< "$r" | paste -sd '|' | cut -c1-300)"; fi
+  # apagar: todo en orden, la casa bien; y lo de la casa: el registro de acceso
+  sh_ SERVICIO apagar > "$Q/apagar.txt"
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
+  v=$(serie "$Q/serie.txt")
+  dd if="$D" of="$Q/casa2.part" bs=512 skip="$i" count=$((f - i + 1)) status=none
+  acc=$(mtype -i "$Q/casa2.part" ::/.servicios/nginx/registros/acceso.log 2> /dev/null)
+  nacc=$(grep -c '"GET / HTTP/' <<< "$acc")
+  if grep -q "^Casa: cerrada bien" <<< "$v" && ! kill -0 "$QP" 2> /dev/null && [ "$nacc" -ge 150 ] && fsck.fat -n "$Q/casa2.part" > "$Q/fsck.txt" 2>&1; then
+    ok "[pila] «SERVICIO apagar»: nginx$([ $HAYPHP = 1 ] && echo " y php-fpm") parados, la casa cerrada bien; registros/acceso.log con $nacc peticiones «GET /»; fsck.fat, sin quejas"
+  else ko "[pila] apagar: $nacc en acceso.log | $(grep -E '^Servidor|^Casa|se para' <<< "$v" | tail -5 | paste -sd '|' | cut -c1-400) | $(tail -2 "$Q/fsck.txt" | paste -sd ' ')"; fi
+  if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then ko "[pila] algo raro en la consola: $(grep -E 'MAL:|\*\*\* Hispa-64 se ha parado' <<< "$v" | head -3 | paste -sd '|')"; fi
+  fi
+  para_grupos
+fi
+
 echo "servidor: $BIEN bien, $MAL mal"
 [ $MAL = 0 ]

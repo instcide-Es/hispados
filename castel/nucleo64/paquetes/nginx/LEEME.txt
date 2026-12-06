@@ -1,0 +1,31 @@
+nginx para Hispa-64 (Hispa-Servidor, fase 1)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (lo de
+Hispa: la receta, el parche, la configuración y el .servicio).
+
+nginx es un programa aparte (paquete «nginx»), con su licencia (BSD-2), y
+lleva dentro OpenSSL 3.5 (Apache-2.0), PCRE2 (BSD-3) y zlib (zlib): sus
+licencias van en el paquete (licencias/). Nada de su código entra en Hispa.
+
+  receta.sh               baja nginx (la versión exacta, con su SHA-256),
+                          PCRE2, y OpenSSL (../openssl/receta.sh), y lo
+                          compila estático con musl (build/cruzado)
+  01-hispa-carpetas.patch al arrancar, crea webs/, registros/ y tmp/ en la
+                          carpeta del servicio si no están
+  nginx.conf              la configuración por omisión (en la unidad:
+                          /nginx.conf)
+  nginx.servicio          el servicio (usuario web, su carpeta)
+
+Lo de Hispa-64:
+- en primer plano (daemon off, master_process on): lo lleva SERVICIO;
+- los errores van al registro del servicio (SERVICIO registro nginx); las
+  peticiones, a registros/acceso.log;
+- TLS 1.2 y 1.3 solo; el intercambio de claves, X25519MLKEM768 (poscuántico)
+  primero, luego X25519 y P-256; solo cifrados AEAD;
+- cada web, una carpeta: webs/DOMINIO/publico; su certificado,
+  webs/DOMINIO/certificado/fullchain.pem y clave.pem (se carga por el nombre
+  que pide el navegador, SNI); lo propio de un dominio, webs/DOMINIO/sitio.conf;
+- PHP por PHP-FPM en 127.0.0.1:9000 (el paquete «php»);
+- «use poll»: el epoll de Hispa-64 avisa siempre que algo está listo (como
+  el modo por niveles); nginx pide el modo por flancos (EPOLLET) y con eso
+  su trabajador no dormiría (toda conexión está lista para escribir). Cuando
+  el núcleo tenga EPOLLET de verdad, se puede quitar.

@@ -1420,6 +1420,10 @@ módulo Vfs64
             p64(k + 16, 2)
         sino
             modo := 0x8000 ob 0x1A4            ; S_IFREG, 0644
+            ; [servidor, pila web] los de la unidad en memoria son los
+            ; programas: 0755 (0555, de solo leer). Un intérprete (el ash de
+            ; BusyBox: acme.sh) no ejecuta lo que no tiene el bit x
+            si mm(n.montaje).clase = FS_UNIDAD entonces modo := 0x8000 ob 0x1ED fin
         fin
         si mm(n.montaje).solo_leer <> 0 entonces modo := modo yb (nob nat64(0x92)) fin
         ; [etapa 13] lo de un usuario: suyo (uid y gid), 0700 las carpetas y 0600 los archivos

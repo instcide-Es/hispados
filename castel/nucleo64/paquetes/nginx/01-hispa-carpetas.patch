@@ -1,0 +1,38 @@
+Hispa-64: las carpetas de la carpeta del servicio (el prefijo, -p), si no
+estaban: webs (las webs, una por dominio), registros (los de acceso) y tmp
+(los temporales de nginx, que nginx crea dentro pero no la de arriba). Antes
+de ngx_create_paths, que crea las de los temporales.
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (el
+parche; nginx, BSD-2).
+--- a/src/core/ngx_cycle.c
++++ b/src/core/ngx_cycle.c
+@@ -351,6 +351,29 @@
+         goto failed;
+     }
+ 
++    /* Hispa-64: las carpetas de la carpeta del servicio, si no estaban */
++    {
++        static const char  *hispa_c[] = { "webs", "registros", "tmp", NULL };
++        u_char               hispa_r[NGX_MAX_PATH];
++        size_t               hispa_n;
++        ngx_uint_t           hispa_i;
++
++        for (hispa_i = 0; hispa_c[hispa_i]; hispa_i++) {
++            hispa_n = ngx_strlen(hispa_c[hispa_i]);
++            if (cycle->prefix.len + hispa_n + 1 > NGX_MAX_PATH) {
++                continue;
++            }
++            (void) ngx_cpymem(ngx_cpymem(hispa_r, cycle->prefix.data, cycle->prefix.len),
++                              hispa_c[hispa_i], hispa_n + 1);
++            if (ngx_create_dir(hispa_r, 0750) == NGX_FILE_ERROR
++                && ngx_errno != NGX_EEXIST)
++            {
++                ngx_log_error(NGX_LOG_WARN, log, ngx_errno,
++                              ngx_create_dir_n " \"%s\" failed", hispa_r);
++            }
++        }
++    }
++
+     if (ngx_create_paths(cycle, ccf->user) != NGX_OK) {
+         goto failed;
+     }

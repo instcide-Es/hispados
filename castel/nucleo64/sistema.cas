@@ -844,6 +844,13 @@ módulo Sistema
             si clase_fd(p, nat64(fd)) <> F_SHM entonces devolver EINVAL fin
             devolver sellos_shm(obj_fd(p, nat64(fd)), orden, arg)
         fin
+        ; [servidor, pila web] F_SETOWN y F_GETOWN (de quién son las SIGIO):
+        ; de un socket, se aceptan (SIGIO no se manda; nginx los pone en el
+        ; canal con sus trabajadores junto con FIOASYNC); el dueño, 0
+        si orden = 8 o orden = 9 entonces
+            si clase_fd(p, nat64(fd)) <> F_SOCKET y clase_fd(p, nat64(fd)) <> F_UNIX entonces devolver EINVAL fin
+            devolver 0
+        fin
         si orden = 3 entonces                                                            ; F_GETFL
             si clase_fd(p, nat64(fd)) = F_CONSOLA entonces devolver 2 fin
             si clase_fd(p, nat64(fd)) = F_TUBO_L entonces devolver ent64(nat64(p.fd_nobloq[nat32(fd)]) << 11) fin
@@ -3261,6 +3268,23 @@ módulo Sistema
             caso 91:
                 si fd_bien(p, a1) entonces r := 0 sino r := EBADF fin
             caso 268: r := con_ruta(p, ent64(a1), a2, 3)
+            ; [servidor, pila web] utimensat (y futimens: sin ruta), utime y
+            ; utimes: como chmod, la hora no se guarda (lo que está, 0; lo que
+            ; no, ENOENT). «touch» de BusyBox (acme.sh) crea el archivo solo si
+            ; utimensat dice ENOENT: con ENOSYS, no lo creaba
+            caso 280:
+                si a2 = 0 entonces
+                    si fd_bien(p, a1) entonces r := 0 sino r := EBADF fin
+                sino
+                    r := con_ruta(p, ent64(ent32(nat32(a1 yb 0xFFFFFFFF))), a2, 3)
+                fin
+            caso 132, 235: r := con_ruta(p, -100, a1, 3)
+            ; [servidor, pila web] chown, lchown y fchownat: de quién es cada
+            ; cosa lo dice su ruta (la casa de cada uno, las carpetas de cada
+            ; servicio), no el sistema de archivos (FAT no lo guarda): como
+            ; chmod, lo que está, 0. (BusyBox: «cp -p», «install», acme.sh)
+            caso 92, 94: r := con_ruta(p, -100, a1, 3)
+            caso 260: r := con_ruta(p, ent64(ent32(nat32(a1 yb 0xFFFFFFFF))), a2, 3)
             caso 95: r := 18                                 ; umask: 022
             caso 98: r := uso_(p, a1, a2)
             caso 100: r := times_(p, a1)                      ; [servidor] times (MariaDB)

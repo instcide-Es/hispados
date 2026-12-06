@@ -99,7 +99,7 @@ módulo Redcom64
     público constante T_ESPERA_CIERRE = 8       ; CLOSE_WAIT
     público constante T_ÚLTIMO_ACK = 9
     público constante T_ESPERA_TIEMPO = 10      ; TIME_WAIT
-    público constante COLA_ESCUCHA = 32
+    público constante COLA_ESCUCHA = 128         ; ([servidor, pila web] 32 hasta la fase 1: con 150 conexiones de golpe a nginx, la cola se llenaba y el ACK de la galleta se tiraba)
     público constante MAX_OOO = 8               ; [etapa 10] los trozos desordenados que se guardan
     público constante MAX_SB = 8                ; [etapa 11] los trozos de SACK de la otra punta que se apuntan
 
