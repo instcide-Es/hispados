@@ -389,21 +389,16 @@ except Exception: sys.exit(1)" "$P70"; }
   if grep -q "^Hispa-Servidor: aún no hay ninguna cuenta" <<< "$v" && ! grep -q "^ORDENES, el intérprete de órdenes" <<< "$v"; then
     ok "[QEMU] sin cuentas, la consola no da el intérprete como uid 0: pide crear la primera cuenta"
   else ko "[QEMU] la consola sin cuentas: $(grep -E 'ninguna cuenta|^ORDENES' <<< "$v" | head -2 | paste -sd '|')"; fi
-  # otra vez, con la consola por un socket: se crea la primera cuenta y se entra
-  rm -f "$Q/serie2.txt" "$Q/con.sock"
+  # otra vez, tecleando en la consola (el teclado de QEMU, el mapa español): se crea la primera cuenta y se entra
+  rm -f "$Q/serie2.txt" "$Q/mon2.sock"
   # shellcheck disable=SC2086
   lanza "$Q/qemu2.txt" timeout 300 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
-    -append "servidor rapido casa=nvme0p1" -display none -chardev socket,id=s0,path="$Q/con.sock",server=on,wait=off,logfile="$Q/serie2.txt" -serial chardev:s0 \
+    -append "servidor rapido casa=nvme0p1" -display none -serial file:"$Q/serie2.txt" \
     -monitor unix:"$Q/mon2.sock",server,nowait -machine q35 -rtc base=utc -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa -nic none
   QP2=$PG
   hay2() { serie "$Q/serie2.txt" | grep -qE -- "$1"; }
   esp2() { local k; for k in $(seq 1 $(($2 * 2))); do hay2 "$1" && return 0; sleep 0.5; done; return 1; }
-  teclea() { python3 -I -c "
-import socket, sys, time
-s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])
-for t in sys.argv[2:]:
-    s.sendall(t.encode() + b'\r'); time.sleep(1.5)
-s.close()" "$Q/con.sock" "$@"; }
+  teclea() { local t; for t in "$@"; do python3 -I "$N64/programas/teclas.py" "$Q/mon2.sock" "$t{intro}" > /dev/null 2>&1; sleep 1; done; }
   CL='Clave-ñ€9x'
   if esp2 "aún no hay ninguna cuenta" 120 && esp2 "Nombre \(por ejemplo" 10; then
     teclea "Ana María" "corta" "corta"
