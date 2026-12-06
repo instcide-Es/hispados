@@ -17,7 +17,7 @@
 ; =============================================================================
 módulo Discos
 
-    importar Ata, Ahci, Usbalm, Cdrom, Tareas, Textos32, Mem32, Pozo, Sdhci, Multiboot
+    importar Ata, Ahci, Usbalm, Cdrom, Tareas, Textos32, Mem32, Pozo, Sdhci, Multiboot, Pccard
 
     público constante SECTOR = 512
     público constante MAX_DISCOS = 8
@@ -30,6 +30,7 @@ módulo Discos
     público constante DE_IMAGEN = 5             ; (CD) una imagen de disco (.ISO, .IMG, .BIN) montada: un archivo de otro disco
     público constante DE_SD = 6                 ; (SDHCI) una tarjeta SD, por una controladora SDHCI (sdhci.cas)
     público constante DE_EMMC = 7               ; (SDHCI) un eMMC, por una controladora SDHCI
+    público constante DE_PCCARD = 8             ; (TRAVELMATE-2) una tarjeta PC Card ATA de 16 bits (una CF con su adaptador): pccard.cas
 
     ; ---- los permisos de escritura ----
     público constante SIN_PERMISO = 0           ; no se escribe en ningún disco
@@ -80,6 +81,7 @@ módulo Discos
         Ata.escritura := el_permiso = PERMISO_TODOS o el_permiso = PERMISO_INTERNOS
         Ahci.escritura := Ata.escritura
         Sdhci.escritura := Ata.escritura                ; (SDHCI) las tarjetas SD y el eMMC, como los de dentro
+        Pccard.escritura := Ata.escritura               ; (TRAVELMATE-2) y las tarjetas PC Card de disco
         Usbalm.escritura := el_permiso = PERMISO_USB o el_permiso = PERMISO_TODOS
         para d desde 0 hasta MAX_DISCOS - 1 hacer
             discos[d].escribible := discos[d].hay y discos[d].clase <> DE_CD y discos[d].clase <> DE_IMAGEN y (el_permiso = PERMISO_TODOS o (el_permiso = PERMISO_USB y discos[d].clase = DE_USB) o (el_permiso = PERMISO_INTERNOS y discos[d].clase <> DE_USB))
@@ -135,6 +137,18 @@ módulo Discos
         c := DE_SD
         si Sdhci.es_emmc(s) entonces c := DE_EMMC fin
         d := añade(c, s, Sdhci.tarjetas[s].sectores, dirección(Sdhci.tarjetas[s].modelo[0]))
+        reparte_permiso()
+        devolver d
+    fin
+
+    ; (TRAVELMATE-2) la tarjeta PC Card de disco del zócalo z (pccard.cas),
+    ; ya identificada: un disco más (como los de dentro: se escribe en él
+    ; con «escritura»). Da su número, o 0xFFFFFFFF.
+    público función añade_pccard(z: nat32): nat32
+        variable d: nat32
+        si z >= MAX_T16 entonces devolver 0xFFFFFFFF fin
+        si no Pccard.t16[z].hay entonces devolver 0xFFFFFFFF fin
+        d := añade(DE_PCCARD, z, Pccard.t16[z].sectores, dirección(Pccard.t16[z].modelo[0]))
         reparte_permiso()
         devolver d
     fin
@@ -367,6 +381,7 @@ módulo Discos
             caso DE_AHCI: devolver Ahci.leer_sectores(discos[d].cuál, lba, n, destino)
             caso DE_USB: devolver Usbalm.leer_sectores(discos[d].cuál, lba, n, destino)
             caso DE_SD, DE_EMMC: devolver Sdhci.leer_sectores(discos[d].cuál, lba, n, destino)    ; (SDHCI)
+            caso DE_PCCARD: devolver Pccard.leer_sectores(discos[d].cuál, lba, n, destino)        ; (TRAVELMATE-2)
             caso DE_CD: devolver leer_bloques(discos[d].cuál, lba, n, destino)     ; (CD) de 2048
             caso DE_IMAGEN: devolver leer_imagen(discos[d].cuál, lba, n, destino)  ; (CD)
         fin
@@ -388,6 +403,7 @@ módulo Discos
             caso DE_AHCI: devolver Ahci.escribir_sectores(discos[d].cuál, lba, n, origen)
             caso DE_USB: devolver Usbalm.escribir_sectores(discos[d].cuál, lba, n, origen)
             caso DE_SD, DE_EMMC: devolver Sdhci.escribir_sectores(discos[d].cuál, lba, n, origen)  ; (SDHCI)
+            caso DE_PCCARD: devolver Pccard.escribir_sectores(discos[d].cuál, lba, n, origen)      ; (TRAVELMATE-2)
         fin
         devolver falso
     fin
@@ -401,16 +417,17 @@ módulo Discos
             caso DE_AHCI: devolver Ahci.asentar(discos[d].cuál)
             caso DE_USB: devolver Usbalm.asentar(discos[d].cuál)
             caso DE_SD, DE_EMMC: devolver Sdhci.asentar(discos[d].cuál)                           ; (SDHCI)
+            caso DE_PCCARD: devolver Pccard.asentar(discos[d].cuál)                               ; (TRAVELMATE-2)
         fin
         devolver falso
     fin
 
     público función sectores_leídos(): nat32
-        devolver Ata.sectores_leídos + Ahci.sectores_leídos + Usbalm.sectores_leídos + Sdhci.sectores_leídos
+        devolver Ata.sectores_leídos + Ahci.sectores_leídos + Usbalm.sectores_leídos + Sdhci.sectores_leídos + Pccard.sectores_leídos
     fin
 
     público función sectores_escritos(): nat32
-        devolver Ata.sectores_escritos + Ahci.sectores_escritos + Usbalm.sectores_escritos + Sdhci.sectores_escritos
+        devolver Ata.sectores_escritos + Ahci.sectores_escritos + Usbalm.sectores_escritos + Sdhci.sectores_escritos + Pccard.sectores_escritos
     fin
 
     público función se_puede_escribir(d: nat32): bool
@@ -438,6 +455,7 @@ módulo Discos
             caso DE_IMAGEN: devolver "imagen"
             caso DE_SD: devolver "SD"
             caso DE_EMMC: devolver "eMMC"
+            caso DE_PCCARD: devolver "PC Card"
         fin
         devolver "?"
     fin

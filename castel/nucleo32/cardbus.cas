@@ -49,9 +49,31 @@
 ;  zócalo que ha mirado mal, y no se enciende); si la corriente no queda
 ;  bien (sin ciclo, o «Vcc mal»), si la tarjeta se saca a medias o si no
 ;  contesta en su bus, fuera la corriente y el reinicio puesto.
-;  Las tarjetas de 16 bits (las PC Card de antes: una CF con su adaptador,
-;  la NE2000) se reconocen y se dicen, pero no se encienden: en
-;  Hispa-Pentium aún no se llevan (en Hispa-DOS, sí: HSPPCM).
+;  (TRAVELMATE-2) LAS TARJETAS DE 16 BITS (las PC Card de antes): las que
+;  son un DISCO (PC Card ATA: una CompactFlash con su adaptador, como la CF
+;  de 1 GB del TravelMate) se encienden y salen como un disco más (lo de la
+;  tarjeta, en pccard.cas: el CIS, la configuración y el disco ATA; aquí,
+;  la corriente y el orden de las cosas: enciende16). Con el mismo cuidado:
+;   - la tensión, la que dice el zócalo de esa tarjeta: 3,3 V si la admite
+;     (3VCARD; las CF admiten las dos); 5 V solo si dice que es de 5 V y NO
+;     de 3,3, y el zócalo dice que da 5 V (5VSOCKET); las de X,X y Y,Y V no
+;     se llevan. Vpp igual que Vcc (nunca 12 V);
+;   - primero todo apagado y la tarjeta en reinicio; corriente; se espera
+;     el ciclo de corriente y 300 ms; si no queda bien («Vcc mal», sin
+;     ciclo) o la tarjeta ya no está del todo metida, fuera;
+;   - las salidas hacia la tarjeta, se suelta el reinicio y se espera a
+;     que diga «lista» (hasta 5 s);
+;   - se lee su CIS: si no se lee, o no dice «disco fijo» (FUNCID 4: una de
+;     red, un módem...), se apaga otra vez y se dice qué es (aún no se
+;     llevan; en Hispa-DOS, sí: HSPPCM);
+;   - 16 puertos libres (de FCF0h abajo, donde no hay nadie del PCI ni
+;     contesta nadie, y que no caigan sobre los de la placa si alguien
+;     mirase solo 10 bits), la tarjeta en modo E/S SIN interrupción, y el
+;     disco; si el disco no contesta, fuera la corriente;
+;   - una tarea mira el zócalo cada 200 ms: si la tarjeta se saca, fuera la
+;     corriente en el acto y el disco se da por ido (no se vuelve a
+;     encender nada en marcha).
+;  Con «sinpccard16», las de 16 bits ni se encienden (como antes).
 ;  Sin «en caliente»: lo que esté puesto al arrancar.
 ;  El bus de un zócalo solo se recorre (pci.cas: pci_busca) cuando aquí se
 ;  ha encendido en él una tarjeta CardBus (pci_tarjeta_en_bus), y solo su
@@ -66,7 +88,7 @@
 ; =============================================================================
 módulo Cardbus
 
-    importar Pci, Paginas, Marcos, Tareas, Registro, Multiboot, Textos32, Mem32
+    importar Pci, Paginas, Marcos, Tareas, Registro, Multiboot, Textos32, Mem32, Pccard, Discos
 
     público constante MAX_ZÓCALOS = 4
     constante VENTANA_MEM = 0x400000            ; 4 MB
@@ -91,6 +113,9 @@ módulo Cardbus
     constante E_YV = 0x2000
     ; el control: Vpp (bits 0-2: 1, 12 V; 2, 5 V; 3, 3,3 V) y Vcc (bits 4-6: 2, 5 V; 3, 3,3 V)
     constante CORRIENTE_3V = 0x33               ; Vcc 3,3 V y Vpp 3,3 V
+    constante CORRIENTE_5V = 0x22               ; (TRAVELMATE-2) Vcc 5 V y Vpp 5 V (solo tarjetas de 16 bits de 5 V)
+    constante E_ZÓCALO_5V = 0x10000000          ; el zócalo puede dar 5 V
+    constante EXCA = 0x800                      ; los registros ExCA (del 82365), en la BAR0
 
     público tipo Zócalo = estructura
         pci: nat32                              ; la función del puente
@@ -104,6 +129,15 @@ módulo Cardbus
         qué: nat32                              ; 0 vacío, 1 CardBus, 2 de 16 bits, 3 no se sabe, 4 CardBus que no contesta,
                                                 ; 5 los registros del zócalo no contestan, 6 CardBus que no es de 3,3 V,
                                                 ; 7 la corriente no queda bien
+                                                ; (TRAVELMATE-2) de 16 bits: 8 un disco (PC Card ATA), en marcha;
+                                                ; 9 no es un disco (apagada); 10 su CIS no se lee (apagada); 11 de una
+                                                ; tensión que no se le da; 12 el disco no contesta (apagada); 13 sin
+                                                ; puertos o sin sitio para su memoria (apagada); 14 la corriente no
+                                                ; queda bien (apagada); 15 se ha sacado en marcha (apagada); 16 no
+                                                ; dice «lista» (apagada)
+        funcid: nat32                           ; (16 bits) lo que dice ser (FUNCID: 4 disco, 6 red, 2 módem...)
+        puertos16: nat32                        ; (16 bits) los 16 puertos de su disco
+        disco: nat32                            ; (16 bits) su número en discos.cas
         control: nat32                          ; el control del zócalo (la corriente) como queda
         funciones: nat32                        ; las de la tarjeta que se han montado
         tarjeta: nat32                          ; su identificador (fabricante y aparato)
@@ -115,6 +149,10 @@ módulo Cardbus
 
     público variable zócalos: arreglo [MAX_ZÓCALOS] de Zócalo
     público variable cuántos: nat32
+    ; (las pruebas, «cardbusprueba=ata...»: pci.cas) la memoria de atributos
+    ; de la tarjeta de mentira es una página de la RAM, con un CIS de CF
+    variable sim_atributos: nat32
+    variable vigía_hay: bool
 
     función lee(z: nat32, d: nat32): nat32
         variable r: puntero a nat32
@@ -380,6 +418,210 @@ módulo Cardbus
         fin
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (TRAVELMATE-2) Las tarjetas de 16 bits que son un disco (PC Card ATA)
+    ; -------------------------------------------------------------------------
+    ; 16 puertos libres para el disco de una tarjeta: de FCF0h hacia abajo,
+    ; solo donde los bits 8 y 9 son 0 (x0xxh..., como reparte el PCI: lo que
+    ; un aparato viejo de la placa que mire solo 10 bits no confunde con
+    ; los suyos, 100h-3FFh), donde no hay ninguna zona del PCI y donde,
+    ; leídos, no contesta nadie (FFh los 16). 0: no hay.
+    función busca_puertos16(): nat32
+        variable b, k: nat32
+        variable libre: bool
+        b := 0xFCF0
+        mientras b >= 0x1000 hacer
+            si (b yb 0x0300) = 0 entonces
+                si puertos_libres(b, 16) entonces
+                    libre := cierto
+                    si no sim_cb entonces
+                        para k desde 0 hasta 15 hacer
+                            si meter_puerto(b + k) <> 0xFF entonces libre := falso fin
+                        fin
+                    fin
+                    si libre entonces devolver b fin
+                fin
+            fin
+            b := b - 16
+        fin
+        devolver 0
+    fin
+
+    ; la tarjeta de 16 bits del zócalo z, sin corriente: las ventanas
+    ; cerradas, en reinicio, las salidas quitadas y Vcc a 0
+    función apaga16(z: nat32)
+        variable x: puntero a byte
+        Pccard.cierra_todo(z)
+        x := puntero(zócalos[z].reg + EXCA)
+        x[6] := 0
+        x[3] := 0
+        x[2] := 0
+        pon(z, Z_CONTROL, 0)
+        zócalos[z].voltios := 0
+    fin
+
+    ; mira cada 200 ms los zócalos con un disco de 16 bits: si la tarjeta
+    ; ya no está del todo metida, fuera la corriente y el disco se da por ido
+    función vigía(nada: nat32)
+        variable z, e: nat32
+        mientras cierto hacer
+            dormir(20)
+            para z desde 1 hasta cuántos hacer
+                si zócalos[z - 1].qué = 8 entonces
+                    e := lee(z - 1, Z_ESTADO)
+                    si e = 0xFFFFFFFF o e yb E_CD <> 0 o e yb E_16 = 0 entonces
+                        Pccard.se_va(z - 1)
+                        apaga16(z - 1)
+                        zócalos[z - 1].qué := 15
+                        zócalos[z - 1].control := 0
+                        apunta2("cardbus: zócalo %u: la tarjeta de disco se ha sacado (estado del zócalo %08Xh): sin corriente; su disco ya no está\n", z - 1, e)
+                    fin
+                fin
+            fin
+        fin
+    fin
+
+    ; enciende la tarjeta de 16 bits del zócalo z y, si es un disco, lo
+    ; pone en marcha
+    función enciende16(z: nat32)
+        variable e, i, v, f, a, ctl, p: nat32
+        variable x: puntero a byte
+        variable lista: bool
+        e := zócalos[z].estado
+        ; la tensión: 3,3 V si la tarjeta la admite; 5 V solo si dice 5 V y
+        ; no 3,3, y el zócalo da 5 V; las de X,X y Y,Y V, no
+        v := 0
+        si e yb (E_XV ob E_YV) = 0 entonces
+            si e yb E_3V <> 0 entonces
+                v := 33
+            sino si e yb E_5V <> 0 y e yb E_ZÓCALO_5V <> 0 entonces
+                v := 50
+            fin
+        fin
+        si v = 0 entonces
+            zócalos[z].qué := 11
+            si lee(z, Z_CONTROL) yb 0x77 <> 0 entonces apaga16(z) fin
+            devolver
+        fin
+        x := puntero(zócalos[z].reg + EXCA)
+        ; primero todo apagado y en reinicio (si la BIOS le había dado
+        ; corriente, que se descargue), sin avisos y sin ventanas
+        x[6] := 0
+        x[5] := 0
+        x[3] := 0
+        x[2] := 0
+        pon(z, Z_CONTROL, 0)
+        espera_ms(100)
+        ; (el reinicio de CardBus del puente no es para estas; ni su IRQ
+        ; por ISA: no se usa ninguna)
+        ctl := pci_leer16(zócalos[z].pci, 0x3E)
+        pci_escribir16(zócalos[z].pci, 0x3E, ctl yb nob 0xC0)
+        ; la corriente: Vcc, y Vpp igual que Vcc (nunca 12 V)
+        zócalos[z].voltios := v
+        si v = 33 entonces pon(z, Z_CONTROL, CORRIENTE_3V) sino pon(z, Z_CONTROL, CORRIENTE_5V) fin
+        i := 0
+        mientras lee(z, Z_ESTADO) yb E_CICLO = 0 y i < 50 hacer
+            espera_ms(10)
+            i := i + 1
+        fin
+        espera_ms(300)                          ; (que la tensión se asiente)
+        e := lee(z, Z_ESTADO)
+        ; (y que el control diga lo que se le ha pedido, ni más ni menos:
+        ; si el puente ha puesto otra cosa, fuera)
+        i := CORRIENTE_5V
+        si v = 33 entonces i := CORRIENTE_3V fin
+        ctl := lee(z, Z_CONTROL)
+        si (ctl yb 0x70) <> (i yb 0x70) o (ctl yb 0x07) = 1 entonces
+            apunta2("cardbus: zócalo %u: el control del zócalo no dice la corriente pedida (%02Xh)\n", z, ctl yb 0xFF)
+            e := e ob E_VCC_MAL
+        fin
+        si e = 0xFFFFFFFF o e yb E_CICLO = 0 o e yb E_VCC_MAL <> 0 o e yb E_CD <> 0 o e yb E_16 = 0 entonces
+            apunta2("cardbus: zócalo %u: la corriente no queda bien (estado del zócalo %08Xh): la tarjeta de 16 bits, apagada\n", z, e)
+            apaga16(z)
+            zócalos[z].qué := 14
+            devolver
+        fin
+        ; las salidas hacia la tarjeta (lo demás del registro, como lo
+        ; tenga el puente), aún en reinicio; y se suelta
+        x[2] := byte((nat32(x[2]) yb 0x1F) ob 0x80)
+        espera_ms(20)
+        ; (ese registro y el control del zócalo llevan la misma corriente:
+        ; si al escribirlo se ha ido, o ha cambiado, fuera)
+        e := lee(z, Z_ESTADO)
+        ctl := lee(z, Z_CONTROL)
+        si (ctl yb 0x70) <> (i yb 0x70) o (ctl yb 0x07) = 1 o e yb E_CICLO = 0 o e yb E_VCC_MAL <> 0 o e yb E_CD <> 0 entonces
+            apunta3("cardbus: zócalo %u: al dar las salidas la corriente ya no es la pedida (control %02Xh, estado %08Xh): la tarjeta de 16 bits, apagada\n", z, ctl yb 0xFF, e)
+            apaga16(z)
+            zócalos[z].qué := 14
+            devolver
+        fin
+        x[3] := 0x40
+        espera_ms(50)
+        ; hasta 5 s a que diga «lista»
+        i := 0
+        mientras nat32(x[1]) yb 0x20 = 0 y i < 100 y lee(z, Z_ESTADO) yb E_CD = 0 hacer
+            espera_ms(50)
+            i := i + 1
+        fin
+        si lee(z, Z_ESTADO) yb E_CD <> 0 entonces
+            apaga16(z)
+            zócalos[z].qué := 16
+            devolver
+        fin
+        ; (si no lo dice pero su CIS se lee, se sigue: lo que cuenta es el
+        ; CIS; si tampoco se lee, «no dice lista»)
+        lista := nat32(x[1]) yb 0x20 <> 0
+        si no lista entonces apunta2("cardbus: zócalo %u: la tarjeta de 16 bits no dice «lista» en 5 s (ExCA 01h: %02Xh): se prueba a leer su CIS\n", z, nat32(x[1])) fin
+        ; su memoria de atributos: una ventana de 4 K en un hueco libre
+        f := sim_atributos
+        si f = 0 entonces f := pci_hueco(0x1000) fin
+        a := 0
+        si f <> 0 entonces a := mapear_aparato(f, 0x1000) fin
+        si a = 0 entonces
+            apaga16(z)
+            zócalos[z].qué := 13
+            devolver
+        fin
+        Pccard.pon_zócalo(z, zócalos[z].reg + EXCA, f, a)
+        si no Pccard.lee_cis(z) entonces
+            apaga16(z)
+            zócalos[z].qué := 10
+            si no lista entonces zócalos[z].qué := 16 fin
+            devolver
+        fin
+        zócalos[z].funcid := Pccard.t16[z].funcid
+        si Pccard.t16[z].funcid <> 4 entonces
+            ; no es un disco: no se lleva; apagada otra vez
+            apaga16(z)
+            zócalos[z].qué := 9
+            devolver
+        fin
+        p := busca_puertos16()
+        si p = 0 entonces
+            apaga16(z)
+            zócalos[z].qué := 13
+            devolver
+        fin
+        zócalos[z].puertos16 := p
+        si no Pccard.configura(z, p) entonces
+            apaga16(z)
+            zócalos[z].qué := 10
+            devolver
+        fin
+        si no Pccard.identifica(z) o lee(z, Z_ESTADO) yb E_CD <> 0 entonces
+            apunta3("cardbus: zócalo %u: el disco de la tarjeta no contesta (su estado %02Xh, su error %02Xh): apagada\n", z, Pccard.t16[z].est_ata, Pccard.t16[z].err_ata)
+            apaga16(z)
+            zócalos[z].qué := 12
+            devolver
+        fin
+        zócalos[z].disco := Discos.añade_pccard(z)
+        zócalos[z].qué := 8
+        si no vigía_hay entonces
+            vigía_hay := cierto
+            crear_tarea("pccard", nat32(dirección(vigía)), 0)
+        fin
+    fin
+
     ; ¿lo tiene ya otro zócalo de los preparados (los z primeros)?
     función bus_usado(z: nat32, sec: nat32, sub: nat32): bool
         variable k: nat32
@@ -506,8 +748,8 @@ módulo Cardbus
     ; busca los puentes CardBus, los prepara y enciende las tarjetas de 32
     ; bits que haya (y lo dice en el registro)
     público función prepara()
-        variable a, z, siguiente, e: nat32
-        variable t: puntero a byte
+        variable a, z, siguiente, e, m0, m1: nat32
+        variable t, x: puntero a byte
         si buscar(línea_del_cargador(), "sincardbus") <> nulo entonces devolver fin
         t := buscar(línea_del_cargador(), "cardbusprueba")
         si t <> nulo y no sim_cb entonces
@@ -522,8 +764,34 @@ módulo Cardbus
                 si t[14] = 0x6D y t[15] = 0x61 entonces e := 3 fin
                 si t[14] = 0x6D y t[15] = 0x75 entonces e := 4 fin
                 si t[14] = 0x65 entonces e := 5 fin
+                ; (TRAVELMATE-2) las de 16 bits: «=ata», una CF (admite 3,3
+                ; y 5 V) con su CIS; «=ata5», una tarjeta ATA solo de 5 V;
+                ; «=ata5s3», la misma en un zócalo que no da 5 V; «=atamala»,
+                ; la CF cuya corriente no queda bien; «=red», una de red
+                si t[14] = 0x61 y t[15] = 0x74 y t[16] = 0x61 entonces
+                    e := 6
+                    si t[17] = 0x35 entonces
+                        e := 7
+                        si t[18] = 0x73 entonces e := 9 fin
+                    fin
+                    si t[17] = 0x6D entonces e := 10 fin
+                fin
+                si t[14] = 0x72 entonces e := 8 fin
             fin
-            sim_prepara(reservar_marco(), reservar_marco(), e)
+            m0 := reservar_marco()
+            m1 := reservar_marco()
+            sim_prepara(m0, m1, e)
+            si (e = 1 o e >= 6) y m0 <> 0 entonces
+                ; el estado ExCA de una tarjeta metida, con corriente y
+                ; lista; y su memoria de atributos, con el CIS (la «=16» no
+                ; lo tiene: su ventana cae en un hueco donde no hay nada)
+                x := puntero(m0 + EXCA)
+                x[1] := 0x6C
+                si e >= 6 entonces
+                    sim_atributos := reservar_marco()
+                    si sim_atributos <> 0 entonces sim_cis(sim_atributos, e = 8) fin
+                fin
+            fin
         fin
         si pci_busca(0x060700, 0xFFFF00, NO_HAY_PCI) = NO_HAY_PCI entonces devolver fin
         siguiente := pci_último_bus() + 1
@@ -549,6 +817,8 @@ módulo Cardbus
                     enciende(z)
                 sino si e yb E_16 <> 0 entonces
                     zócalos[z].qué := 2
+                    ; (TRAVELMATE-2) si es un disco (PC Card ATA), en marcha
+                    si buscar(línea_del_cargador(), "sinpccard16") = nulo entonces enciende16(z) fin
                 sino
                     zócalos[z].qué := 3
                 fin
@@ -560,6 +830,32 @@ módulo Cardbus
             a := pci_busca(0x060700, 0xFFFF00, a)
         fin
         enseña()
+    fin
+
+    ; (las pruebas) el CIS de una CompactFlash (el de las SanDisk de los
+    ; 2000: DEVICE, DEVICE_OC, JEDEC, MANFID, VERS_1, FUNCID 4, FUNCE,
+    ; CONFIG con el COR en 200h y sus cuatro configuraciones: 0 memoria, 1
+    ; E/S en cualquier sitio, 2 en 1F0h y 3 en 170h), o el de una tarjeta de
+    ; red (FUNCID 6), en las direcciones pares de esa página
+    constante CIS_CF = "\x01\x03\xD9\x01\xFF\x1C\x04\x03\xD9\x01\xFF\x18\x02\xDF\x01\x20\x04\x45\x00\x01\x04\x15\x17\x04\x01SanDisk\x00SDP\x005/3 0.6\x00\xFF\x21\x02\x04\x01\x22\x02\x01\x01\x22\x03\x02\x0C\x0F\x1A\x05\x01\x03\x00\x02\x0F\x1B\x08\xC0\xC0\xA1\x01\x55\x08\x00\x20\x1B\x06\x00\x01\x21\xB5\x1E\x4D\x1B\x0A\xC1\x41\x99\x01\x55\x64\xF0\xFF\xFF\x20\x1B\x06\x01\x01\x21\xB5\x1E\x4D\x1B\x0F\xC2\x41\x99\x01\x55\xEA\x61\xF0\x01\x07\xF6\x03\x01\xEE\x20\x1B\x06\x02\x01\x21\xB5\x1E\x4D\x1B\x0F\xC3\x41\x99\x01\x55\xEA\x61\x70\x01\x07\x76\x03\x01\xEE\x20\x1B\x06\x03\x01\x21\xB5\x1E\x4D\x14"
+    constante CIS_CF_LARGO = 155
+    constante CIS_RED = "\x01\x03\xDC\x00\xFF\x15\x11\x04\x01ACCTON\x00EN2216\x00\xFF\x21\x02\x06\x00\x1A\x05\x01\x20\xF8\x03\x03\x1B\x07\xE0\x81\x18\x69\x30\xBC\x86\x14"
+    constante CIS_RED_LARGO = 45
+
+    función sim_cis(página: nat32, de_red: bool)
+        variable p, de: puntero a byte
+        variable i, n: nat32
+        p := puntero(página)
+        llenar(p, 0x1000, 0xFF)
+        de := CIS_CF
+        n := CIS_CF_LARGO
+        si de_red entonces
+            de := CIS_RED
+            n := CIS_RED_LARGO
+        fin
+        para i desde 0 hasta n - 1 hacer p[i * 2] := de[i] fin
+        p[n * 2] := 0x00                        ; (NO_LINK, sin datos)
+        p[n * 2 + 2] := 0xFF                    ; (y el fin)
     fin
 
     función nombre_puente(id: nat32): puntero a byte
@@ -583,6 +879,39 @@ módulo Cardbus
             caso 0x11001071: devolver "Toshiba ToPIC95"
         fin
         devolver "puente CardBus"
+    fin
+
+    ; (16 bits) qué dice ser la tarjeta (CISTPL_FUNCID)
+    público función nombre_funcid(f: nat32): puntero a byte
+        según f
+            caso 0: devolver "varias funciones"
+            caso 1: devolver "memoria"
+            caso 2: devolver "puerto serie o módem"
+            caso 3: devolver "puerto paralelo"
+            caso 4: devolver "disco"
+            caso 5: devolver "vídeo"
+            caso 6: devolver "red"
+            caso 7: devolver "AIMS"
+            caso 8: devolver "SCSI"
+        fin
+        devolver "no lo dice"
+    fin
+
+    ; (16 bits) cómo quedan los registros ExCA del zócalo z (para saber, en
+    ; el equipo de verdad, qué se le ha puesto al puente)
+    función enseña_exca(z: nat32)
+        variable x: puntero a byte
+        variable d: arreglo [4] de nat32
+        x := puntero(zócalos[z].reg + EXCA)
+        d[0] := x[1]
+        d[1] := x[2]
+        d[2] := x[3]
+        d[3] := x[6]
+        apunta("; ExCA: estado %02Xh, corriente %02Xh, control %02Xh, ventanas %02Xh", d)
+        d[0] := nat32(x[8]) ob (nat32(x[9]) << 8)
+        d[1] := nat32(x[10]) ob (nat32(x[11]) << 8)
+        d[2] := x[7]
+        apunta(", E/S %04Xh-%04Xh (07h: %02Xh)", d)
     fin
 
     público función enseña()
@@ -623,7 +952,34 @@ módulo Cardbus
                     d[1] := zócalos[z - 1].funciones
                     d[2] := zócalos[z - 1].zona
                     apunta(", clase %06Xh, %u funciones; su zona, en %08Xh", d)
-                caso 2: apunta0("tarjeta de 16 bits (PC Card): aún no se lleva en Hispa-Pentium (no se enciende)")
+                caso 2: apunta0("tarjeta de 16 bits (PC Card): no se enciende («sinpccard16»)")
+                caso 8:
+                    d[0] := zócalos[z - 1].voltios div 10
+                    d[1] := zócalos[z - 1].voltios mod 10
+                    d[2] := nat32(dirección(Pccard.t16[z - 1].nombre[0]))
+                    d[3] := zócalos[z - 1].puertos16
+                    apunta("tarjeta ATA de 16 bits a %u,%u V (%s): un disco, en los puertos %04Xh", d)
+                    d[0] := Pccard.t16[z - 1].índice
+                    d[1] := Pccard.t16[z - 1].cor_dir
+                    d[2] := Pccard.t16[z - 1].cor
+                    d[3] := zócalos[z - 1].disco
+                    apunta(" (configuración %u; su COR, en %Xh, dice %02Xh); disco %u", d)
+                    d[0] := nat32(dirección(Pccard.t16[z - 1].modelo[0]))
+                    d[1] := Pccard.t16[z - 1].sectores div 2048
+                    apunta(": %s, %u MB", d)
+                    enseña_exca(z - 1)
+                caso 9:
+                    d[0] := zócalos[z - 1].funcid
+                    d[1] := nat32(nombre_funcid(zócalos[z - 1].funcid))
+                    d[2] := nat32(dirección(Pccard.t16[z - 1].nombre[0]))
+                    apunta("tarjeta de 16 bits que no es un disco (FUNCID %u: %s; %s): aún no se lleva en Hispa-Pentium; apagada", d)
+                caso 10: apunta0("tarjeta de 16 bits: su CIS no se lee (o no dice dónde se configura); apagada")
+                caso 11: apunta0("tarjeta de 16 bits de una tensión que no se le da (5 V en un zócalo que no los da, o X,X/Y,Y V): no se enciende")
+                caso 12: apunta0("tarjeta ATA de 16 bits: su disco no contesta; apagada")
+                caso 13: apunta0("tarjeta de 16 bits: no hay puertos libres (o sitio para ver su memoria); apagada")
+                caso 14: apunta0("tarjeta de 16 bits: la corriente no queda bien; apagada")
+                caso 15: apunta0("tarjeta de 16 bits: se ha sacado en marcha; sin corriente")
+                caso 16: apunta0("tarjeta de 16 bits: no dice «lista»; apagada")
                 caso 4:
                     d[0] := zócalos[z - 1].voltios div 10
                     d[1] := zócalos[z - 1].voltios mod 10
