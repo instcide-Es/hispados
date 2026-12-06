@@ -1,0 +1,174 @@
+#!/bin/bash
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# nucleo64/programas/servidor/panel/pruebas/pruebas_panel.sh SALIDA - el Panel
+# Hispa en el anfitrión (Linux, sin root; docs/64/PANEL.md):
+#   - las piezas (prueba_unidad.c): SHA-1, HMAC-SHA1, base32, TOTP con los
+#     vectores del RFC 6238, la ventana y la repetición, el analizador de HTTP
+#     con peticiones malas, las rutas de Archivos, el crontab, los dominios;
+#   - de punta a punta (prueba_panel.py): el gestor (SERVICIO), el ayudante y
+#     PANELD de verdad: entrar (contraseña, alta del 2FA con el código de la
+#     consola, QR leído con zbarimg, TOTP), CSRF, Origin, sesiones, Inicio,
+#     Servicios, Registros, Cortafuegos (de mentira: archivos), Webs,
+#     Archivos, Tareas, el 2FA reciente, los códigos de recuperación, salir y
+#     los vetos (con la marca de nginx);
+#   - CRON (una tarea de verdad), una copia de una web (tar), las bases de
+#     datos con un MARIADB de mentira (lo que se le pide) e importar de un
+#     aaPanel (su default.db hecho con sqlite3).
+# Lo que arranca, en su grupo (setsid) y se para con kill -- -PGID.
+# Última línea: «panel-anfitrion: N bien, M mal».
+set -u
+AQUI=$(cd "$(dirname "$0")" && pwd)
+P=$(dirname "$AQUI")
+SRV=$(dirname "$P")
+R=$(cd "$SRV/../../../.." && pwd)
+A=${1:?uso: pruebas_panel.sh SALIDA}
+rm -rf "$A"; mkdir -p "$A"; A=$(cd "$A" && pwd)
+BIEN=0; MAL=0
+ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
+ko() { echo "  MAL:  $*"; MAL=$((MAL + 1)); }
+GRUPOS=""
+para_grupos() { local g; for g in $GRUPOS; do [ "$g" -gt 1 ] 2> /dev/null && kill -- -"$g" 2> /dev/null; done; GRUPOS=""; }
+trap para_grupos EXIT
+lanza() { local l=$1; shift; setsid "$@" > "$l" 2>&1 < /dev/null & PG=$!; GRUPOS="$GRUPOS $PG"; }
+espera() { local i; for i in $(seq 1 $(($3 * 5))); do grep -aqE -- "$2" "$1" 2> /dev/null && return 0; sleep 0.2; done; return 1; }
+echo "== el Panel Hispa, en el anfitrión =="
+
+# ---- compilar ----
+U=$R/castel/nucleo64/programas/usuarios; MC=$R/terceros/monocypher; SQ=$R/terceros/sqlite
+W="-Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -Wno-format-zero-length -Wno-sign-compare"
+mkdir -p "$A/bin" "$A/o"
+python3 -I "$P/haz_estatico.py" "$P/estatico" "$A/o/estatico.c"
+nice gcc -O1 -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DQS=0 -c "$SQ/sqlite3.c" -o "$A/o/sqlite3.o"
+# shellcheck disable=SC2086
+if nice gcc -std=gnu11 -O2 $W -I"$P" -I"$U" -I"$MC" -I"$SQ" -DCU_BASE="\"$A/casa/.hispa/usuarios\"" -o "$A/bin/PANEL" \
+     "$P"/panel.c "$P"/paneld.c "$P"/ayudante.c "$P"/ayu_sis.c "$P"/ayu_webs.c "$P"/ayu_mas.c "$P"/util.c "$P"/totp.c "$P"/qr.c "$A/o/estatico.c" \
+     "$U/cuentas.c" "$MC/monocypher.c" "$A/o/sqlite3.o" -lm 2> "$A/cc.txt" \
+   && nice gcc -std=gnu11 -O2 $W -I"$P" -o "$A/unidad" "$AQUI/prueba_unidad.c" "$P/util.c" "$P/totp.c" "$P/qr.c" 2>> "$A/cc.txt" \
+   && nice gcc -std=gnu11 -O2 -I"$U" -I"$MC" -o "$A/haz_phc" "$AQUI/haz_phc.c" "$U/cuentas.c" "$MC/monocypher.c" 2>> "$A/cc.txt" \
+   && nice gcc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -o "$A/bin/SERVICIO" "$SRV/servicio.c" 2>> "$A/cc.txt"; then
+  if grep -qE "servidor/(panel/[a-z_/]*|servicio)\.c:.*warning" "$A/cc.txt"; then ko "[compilar] avisos: $(grep -E 'servidor/(panel/[a-z_/]*|servicio)\.c:.*warning' "$A/cc.txt" | head -3 | paste -sd ' ')"
+  else ok "[compilar] PANEL (y las piezas de la prueba) sin avisos (gcc $W)"; fi
+else ko "[compilar] $(grep -m3 error "$A/cc.txt" | paste -sd ' ')"; echo "panel-anfitrion: $BIEN bien, $((MAL)) mal"; exit 1; fi
+
+# ---- las piezas ----
+u=$("$A/unidad"); echo "$u" | grep "MAL" ; nu=$(echo "$u" | tail -1)
+if [ "$nu" = "$(echo "$nu" | grep -E '^unidad: [0-9]+ bien, 0 mal$')" ]; then ok "[piezas] $nu (SHA-1, HMAC-SHA1, base32, TOTP del RFC 6238, la ventana y la repetición, 30 peticiones HTTP, rutas, crontab, dominios, QR)"
+else ko "[piezas] $nu"; fi
+
+# ---- la casa de la prueba ----
+C=$A/casa
+mkdir -p "$C/.hispa/servicios" "$C/.servicios/panel" "$A/reg" "$A/webs" "$A/srv"
+CL='Clave-ñ€9x'
+{ echo "anamaria:1000:1:Ana María:$("$A/haz_phc" "$CL")"; echo "pepe:1001:0:Pepe:$("$A/haz_phc" "$CL")"; } > "$C/.hispa/usuarios"
+printf 'orden=/bin/sleep 100000\ndescripcion=El eco de la prueba\n' > "$A/srv/eco.servicio"
+printf 'orden=/bin/sleep 100000\ndescripcion=Otro\n' > "$A/srv/otro.servicio"
+printf 'activo=si\nping=si\ntunel=confia\nabrir=22/tcp:todos\nvetos=0\n' > "$A/cf-lee.txt"
+export HISPA_PANEL_PRUEBA=1 HISPA_CASA=$C HISPA_PANEL_SOCK=$C/.servicios/panel/ayudante.sock HISPA_PANEL_WEBS=$A/webs HISPA_SERV_REGISTRO=$A/reg \
+  HISPA_PROGS=$A/bin HISPA_PANEL_CORTAFUEGOS=$A/cf.txt HISPA_PANEL_CORTAFUEGOS_LEE=$A/cf-lee.txt HISPA_PANEL_CRON=$A/cron.txt \
+  HISPA_PANEL_FRESCO_S=3 HISPA_PANEL_MARIADB_CNF=$A/root.cnf
+export HISPA_SERV_DIRS=$A/srv HISPA_SERV_ESTADO=$A/estado HISPA_SERV_CONTROL=$A/ctl HISPA_SERV_PUBLICO=$A/pub HISPA_SERV_SIN_SERIE=1 HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u)
+mkdir -p "$A/estado"
+lanza "$A/gestor.txt" "$A/bin/SERVICIO" --gestor
+espera "$A/gestor.txt" "«otro» arranca" 15
+lanza "$A/ayudante.txt" "$A/bin/PANEL" --ayudante
+espera "$A/ayudante.txt" "el ayudante del panel, en" 30
+P1=$((20000 + RANDOM % 20000)); P2=$((P1 + 1))
+lanza "$A/paneld.txt" "$A/bin/PANEL" --servicio --puerto "$P1" --directo "127.0.0.1:$P2"
+if espera "$A/paneld.txt" "el panel, en 127.0.0.1:$P1 .*con la marca de nginx" 15 && grep -q "solo para el uid" "$A/ayudante.txt"; then
+  ok "[arranque] el gestor, el ayudante (su socket, solo para un uid) y PANELD (127.0.0.1:$P1 y, con --directo, :$P2; con la marca de nginx)"
+else ko "[arranque] $(tail -2 "$A/ayudante.txt" "$A/paneld.txt" | paste -sd ' ')"; fi
+
+# ---- de punta a punta ----
+timeout 600 python3 -I "$AQUI/prueba_panel.py" anfitrion "http://127.0.0.1:$P2" "$A" "$A/bin/PANEL" > "$A/py.txt" 2>&1
+grep -E "^  (bien|MAL)" "$A/py.txt"
+BIEN=$((BIEN + $(grep -c "^  bien" "$A/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$A/py.txt")))
+grep -q "^panel: " "$A/py.txt" || { ko "[punta a punta] no acaba: $(tail -5 "$A/py.txt" | paste -sd ' ' | cut -c1-600)"; }
+S2=$(sed -n 's/^anamaria:\([A-Z2-7]*\):.*/\1/p' "$C/.hispa/panel/2fa.txt")
+if grep -qF -e "$CL" -e "mala-mala" "$A/ayudante.txt" "$A/paneld.txt" || { [ -n "$S2" ] && grep -qF "$S2" "$A/ayudante.txt" "$A/paneld.txt"; }; then ko "[registro] una contraseña o el secreto del 2FA salen en el registro"
+else ok "[registro] ni las contraseñas ni los códigos salen en los registros del ayudante y de PANELD ($(wc -l < "$A/ayudante.txt") líneas)"; fi
+
+# ---- CRON: la tarea de cada minuto ----
+lanza "$A/cron.log" "$A/bin/PANEL" --cron
+for _ in $(seq 1 70); do [ -f "$A/cron-hecho" ] && break; sleep 1; done
+if [ -f "$A/cron-hecho" ] && grep -q "tarea (proceso [0-9]*, como root): \* \* \* \* \* root /usr/bin/touch" "$A/cron.log"; then
+  ok "[CRON] la tarea «* * * * * root /usr/bin/touch ...» (puesta desde el panel) se hace en el minuto"
+else ko "[CRON] $(tail -3 "$A/cron.log" | paste -sd ' ')"; fi
+
+# ---- una copia de una web ----
+printf '# copias\nweb-diaria|web:ejemplo.es|15 3 * * *|2\n' > "$C/.hispa/panel/copias.txt"
+for i in 1 2 3; do "$A/bin/PANEL" --copia web-diaria > "$A/copia$i.txt" 2>&1; sleep 1.1; done
+n=$(ls "$C/copias" 2> /dev/null | grep -c '^web-diaria-.*\.tar$')
+t=$(ls "$C/copias"/web-diaria-*.tar 2> /dev/null | tail -1)
+if [ "$n" = 2 ] && tar tf "$t" 2> /dev/null | grep -q "^publico/index.html$" && tar tf "$t" | grep -q "^sitio.conf$" && tar xOf "$t" publico/binario.bin | cmp -s - "$A/webs/ejemplo.es/publico/binario.bin"; then
+  ok "[copias] «PANEL --copia web-diaria» tres veces: un tar de la web (tar lo lee; el binario, igual) y se guardan 2 (guardar=2)"
+else ko "[copias] $n | $(cat "$A/copia3.txt" | paste -sd ' ')"; fi
+
+# ---- bases de datos: lo que se le pide a MARIADB ----
+cat > "$A/bin/MARIADB" <<E
+#!/bin/sh
+for a in "\$@"; do printf '%s\n' "\$a"; done >> "$A/mariadb.txt"
+echo ---- >> "$A/mariadb.txt"
+case "\$*" in *schemata*) printf 'tienda\t16384\n';; esac
+exit 0
+E
+chmod +x "$A/bin/MARIADB"
+# (las bases y la importación, por un navegador que entra con un código de recuperación nuevo)
+CODS=$(timeout 30 "$A/bin/PANEL" 2fa anamaria 2>&1 | grep -E '^  [a-z0-9]{5}-[a-z0-9]{5}$' | tr -d ' ')
+SEC=$(sed -n 's/^anamaria:\([A-Z2-7]*\):.*/\1/p' "$C/.hispa/panel/2fa.txt")
+c1=$(echo "$CODS" | sed -n 1p); c2=$(echo "$CODS" | sed -n 2p)
+if [ "$(echo "$CODS" | wc -l)" = 10 ] && [ -n "$SEC" ]; then ok "[consola] «PANEL 2fa anamaria»: el secreto nuevo, el QR en texto y 10 códigos de recuperación"
+else ko "[consola] PANEL 2fa: $(echo "$CODS" | wc -l) códigos"; fi
+cat > "$A/mas.py" <<'E'
+import sys, os, json, http.client, urllib.parse, sqlite3
+B, A, cod = sys.argv[1], sys.argv[2], sys.argv[3]
+u = urllib.parse.urlparse(B)
+gal = ''; csrf = ''
+def api(acc, datos=None, cuerpo=None, consulta=None):
+    global gal
+    c = http.client.HTTPConnection(u.hostname, u.port, timeout=60)
+    h = {'Host': '%s:%d' % (u.hostname, u.port), 'Origin': B, 'X-Hispa-CSRF': csrf}
+    if gal: h['Cookie'] = '__Host-hispa=' + gal
+    if cuerpo is not None:
+        h['Content-Type'] = 'application/octet-stream'; ruta = '/api/' + acc + '?' + urllib.parse.urlencode(consulta or {}); b = cuerpo
+    else:
+        h['Content-Type'] = 'application/x-www-form-urlencoded'; ruta = '/api/' + acc; b = urllib.parse.urlencode(datos or {}).encode()
+    c.request('POST', ruta, body=b, headers=h); r = c.getresponse(); d = r.read()
+    sc = r.getheader('Set-Cookie') or ''
+    if sc.startswith('__Host-hispa=') and len(sc.split(';')[0]) == 13 + 64: gal = sc.split(';')[0][13:]
+    return json.loads(d)
+j = api('entra', {'usuario': 'anamaria', 'clave': 'Clave-ñ€9x'})
+j = api('entra-2fa', {'pend': j['datos']['pend'], 'codigo': cod})
+csrf = j['datos']['csrf']
+print('entra', j['estado'])
+j = api('bases'); print('bases', j['estado'], json.dumps(j['datos']))
+j = api('base-crea', {'nombre': 'tienda', 'usuario': 'tendero'}); print('crea', j['estado'], j['datos'].get('clave', ''))
+j = api('base-crea', {'nombre': "x`; DROP DATABASE mysql; --", 'usuario': 'a'}); print('crea-mala', j['estado'])
+# un aaPanel de mentira
+db = A + '/default.db'
+if os.path.exists(db): os.unlink(db)
+s = sqlite3.connect(db)
+s.executescript("""CREATE TABLE sites (id INTEGER PRIMARY KEY, name TEXT, path TEXT, status TEXT);
+CREATE TABLE domain (id INTEGER PRIMARY KEY, pid INTEGER, name TEXT, port INTEGER);
+CREATE TABLE databases (id INTEGER PRIMARY KEY, name TEXT, username TEXT, password TEXT);
+INSERT INTO sites VALUES (1, 'tienda.es', '/www/wwwroot/tienda.es', '1'), (2, 'mala;include /etc', '/x', '1'), (3, 'blog.com', '/www/wwwroot/blog.com', '1');
+INSERT INTO domain VALUES (1, 1, 'tienda.es', 80), (2, 1, 'www.tienda.es', 80), (3, 3, 'blog.com', 80);
+INSERT INTO databases VALUES (1, 'tienda_db', 'tienda_u', 'secreto'), (2, 'mal`db', 'x', 'y');""")
+s.commit(); s.close()
+d = open(db, 'rb').read()
+j = api('importa', cuerpo=d, consulta={'aplica': 'no'}); print('mira', j['estado'], json.dumps(j['datos'], ensure_ascii=False))
+j = api('importa', cuerpo=d, consulta={'aplica': 'si'}); print('importa', j['estado'], j['texto'])
+j = api('importa', cuerpo=b'no soy sqlite' * 20, consulta={'aplica': 'no'}); print('basura', j['estado'], j['texto'])
+E
+timeout 120 python3 -I "$A/mas.py" "http://127.0.0.1:$P2" "$A" "$c1" > "$A/mas.txt" 2>&1
+if grep -q "^bases bien .*\"tienda\"" "$A/mas.txt" && grep -q "^crea bien [0-9a-f]\{32\}$" "$A/mas.txt" && grep -q "^crea-mala mal" "$A/mas.txt" \
+   && grep -q 'CREATE DATABASE `tienda` CHARACTER SET utf8mb4' "$A/mariadb.txt" && grep -q "^--defaults-extra-file=$A/root.cnf$" "$A/mariadb.txt" && ! grep -q "DROP DATABASE mysql" "$A/mariadb.txt"; then
+  ok "[bases] la lista, crear «tienda» (usuario «tendero», contraseña al azar de 128 bits) con el cliente y su root.cnf; un nombre con «\`; DROP ...», no"
+else ko "[bases] $(head -4 "$A/mas.txt" | paste -sd '|' | cut -c1-400)"; fi
+if grep -q '^mira bien .*"nombre": "tienda.es".*"dominio": "tienda.es", "www": 1' "$A/mas.txt" && grep -q '"nombre": "mala;include /etc", "no"' "$A/mas.txt" \
+   && grep -q '^importa bien Importado: 2 webs' "$A/mas.txt" && [ -f "$A/webs/tienda.es/sitio.conf" ] && grep -q "server_name tienda.es www.tienda.es;" "$A/webs/tienda.es/sitio.conf" \
+   && [ -f "$A/webs/blog.com/publico/index.html" ] && grep -q '^basura mal' "$A/mas.txt" && grep -q 'CREATE DATABASE `tienda_db`' "$A/mariadb.txt"; then
+  ok "[importar] un default.db de aaPanel (SQLite, leído en memoria por un hijo de solo leer): 3 webs (una con un nombre malo, fuera) y 2 bases (una mala, fuera); importadas tienda.es (con www) y blog.com, y la base tienda_db; algo que no es SQLite, no"
+else ko "[importar] $(grep -E '^(mira|importa|basura)' "$A/mas.txt" | cut -c1-300 | paste -sd '|')"; fi
+para_grupos
+echo "panel-anfitrion: $BIEN bien, $MAL mal"
+[ $MAL = 0 ]

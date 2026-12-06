@@ -1,0 +1,75 @@
+<!doctype html>
+<!-- Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+     El Panel Hispa (docs/64/PANEL.md): la página. Todo lo de dentro, propio. -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Panel Hispa</title>
+<link rel="icon" href="/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/panel.css">
+<script src="/panel.js" defer></script>
+</head>
+<body>
+<a class="saltar" href="#contenido">Ir al contenido</a>
+<header class="cabecera">
+  <button id="b-menu" class="boton menu" type="button" aria-expanded="false" aria-controls="menu" hidden><span aria-hidden="true">☰</span> Menú</button>
+  <div class="marca"><span class="logo" aria-hidden="true">◆</span> <strong>Panel Hispa</strong> <span id="equipo" class="equipo"></span></div>
+  <div class="acciones-cab">
+    <button id="b-tema" class="boton" type="button"><span aria-hidden="true">◐</span> <span id="t-tema">Modo oscuro</span></button>
+    <button id="b-salir" class="boton" type="button" hidden><span aria-hidden="true">⎋</span> Salir</button>
+  </div>
+</header>
+<div class="cuerpo">
+  <nav id="menu" class="menu-lateral" aria-label="Apartados" hidden>
+    <ul>
+      <li><button type="button" data-ir="inicio"><span aria-hidden="true">⌂</span> Inicio</button></li>
+      <li><button type="button" data-ir="servicios"><span aria-hidden="true">⚙</span> Servicios</button></li>
+      <li><button type="button" data-ir="cortafuegos"><span aria-hidden="true">⛨</span> Cortafuegos</button></li>
+      <li><button type="button" data-ir="registros"><span aria-hidden="true">☰</span> Registros</button></li>
+      <li><button type="button" data-ir="webs"><span aria-hidden="true">🌐</span> Webs</button></li>
+      <li><button type="button" data-ir="bases"><span aria-hidden="true">⛁</span> Bases de datos</button></li>
+      <li><button type="button" data-ir="archivos"><span aria-hidden="true">🗀</span> Archivos</button></li>
+      <li><button type="button" data-ir="tareas"><span aria-hidden="true">⏲</span> Tareas programadas</button></li>
+      <li><button type="button" data-ir="copias"><span aria-hidden="true">⧉</span> Copias</button></li>
+      <li><button type="button" data-ir="actualizaciones"><span aria-hidden="true">⟳</span> Actualizaciones</button></li>
+      <li><button type="button" data-ir="seguridad"><span aria-hidden="true">🔒</span> Seguridad</button></li>
+      <li><button type="button" data-ir="importar"><span aria-hidden="true">⇩</span> Importar de aaPanel</button></li>
+    </ul>
+  </nav>
+  <main id="contenido" tabindex="-1">
+    <p class="cargando">Cargando…</p>
+  </main>
+</div>
+<div id="avisos" class="avisos" role="status" aria-live="polite"></div>
+<dialog id="d-2fa" aria-labelledby="d-2fa-t">
+  <form method="dialog" id="f-2fa">
+    <h2 id="d-2fa-t"><span aria-hidden="true">🔒</span> Confirma que eres tú</h2>
+    <p>Para esto hace falta el código de 6 cifras de tu aplicación (vale para los próximos 10 minutos).</p>
+    <label for="d-2fa-c">Código</label>
+    <input id="d-2fa-c" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+    <p id="d-2fa-e" class="error" hidden></p>
+    <div class="fila">
+      <button class="boton primario" type="submit" value="si"><span aria-hidden="true">✔</span> Confirmar</button>
+      <button class="boton" type="button" id="d-2fa-no"><span aria-hidden="true">✖</span> Cancelar</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="d-pregunta" aria-labelledby="d-pregunta-t">
+  <form method="dialog">
+    <h2 id="d-pregunta-t">¿Seguro?</h2>
+    <p id="d-pregunta-x"></p>
+    <div id="d-pregunta-campo" hidden>
+      <label for="d-pregunta-c" id="d-pregunta-l"></label>
+      <input id="d-pregunta-c" autocomplete="off">
+    </div>
+    <div class="fila">
+      <button class="boton peligro" type="submit" value="si" id="d-pregunta-si">Sí</button>
+      <button class="boton" type="submit" value="no">Cancelar</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>
