@@ -534,6 +534,8 @@ módulo Reloj64
 
     público función prepara_reloj()
         variable m0, m1, m2, mín, máx: nat64
+        variable i: nat32
+        variable pit_bien: bool
         si pon_hpet() entonces
             fuente := HPET
             hpet_antes := m32(hpet + 0xF0)
@@ -563,6 +565,20 @@ módulo Reloj64
             si m2 > máx entonces máx := m2 fin
             tsc_hz := m0 + m1 + m2 - mín - máx
             tsc_medida_fiable := máx - mín <= tsc_hz div 500
+        sino
+            ; (auditoría 05/12/2026) sin HPET ni reloj de ACPI (un equipo sin
+            ; ACPI, o acpi=off): el TSC, con 5 veces 10 ms del canal 2 del 8254
+            ; (sin interrupciones). Antes tsc_hz quedaba a 0, ahora_ns() no
+            ; pasaba de 0 y el primer espera_ns() colgaba el arranque
+            m0 := tsc()
+            pit_bien := cierto
+            i := 0
+            mientras i < 5 y pit_bien hacer
+                pit_bien := diez_ms_pit()
+                i := i + 1
+            fin
+            m1 := tsc()
+            si pit_bien y m1 > m0 entonces tsc_hz := (m1 - m0) * 20 fin
         fin
         ; [etapa 10 f] ¿vale el TSC para el reloj del núcleo?
         mira_kvm()
@@ -595,6 +611,12 @@ módulo Reloj64
             sino si tsc_forzado entonces tsc_vale := TSC_FORZADO
             sino si pv_msr <> 0 entonces tsc_vale := TSC_PV
             fin
+        fin
+        ; (auditoría 05/12/2026) sin otro reloj, el TSC (aunque no sea
+        ; invariante: mejor que ninguno), y ya: sin él no avanza la hora
+        si fuente = NINGUNO y tsc_hz > 0 y no tsc_prohibido entonces
+            si tsc_vale = TSC_NO entonces tsc_vale := TSC_FORZADO fin
+            pasa_a_tsc()
         fin
     fin
 

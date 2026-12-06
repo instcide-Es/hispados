@@ -84,6 +84,11 @@ módulo Acpica64
     variable entrada: nat64
     variable ini: Inicio
     variable m: Mutex
+    ; (auditoría 05/12/2026) lo que se hace con lo leído (al_día, política,
+    ; avisos_11a: est, tapa_vista, aviso_bat...): el hilo «acpi» y lee_ya (de
+    ; /dev/energia e informe64) a la vez lo hacían dos veces (el brillo, dos
+    ; pasos; el apagado, pedido dos). Siempre antes que m: sin abrazos
+    variable m_pol: Mutex
     variable rutas_: Rutas
     variable botones_vistos: nat32
     ; [etapa 11 a] lo que se hace con la batería, la tapa y las teclas del brillo
@@ -322,6 +327,7 @@ módulo Acpica64
                 llama(H64_LEE, 0, 0)
                 n := 0
             fin
+            cierra_mutex(dirección(m_pol))
             al_día()
             si est.botones <> botones_vistos entonces
                 botones_vistos := est.botones
@@ -330,6 +336,7 @@ módulo Acpica64
             fin
             política()
             avisos_11a()
+            abre_mutex(dirección(m_pol))
         fin
     fin
 
@@ -430,9 +437,11 @@ módulo Acpica64
     público función lee_ya()
         si no en_marcha_acpica entonces devolver fin
         si no sin_baterías entonces llama(H64_LEE, 0, 0) fin
+        cierra_mutex(dirección(m_pol))
         al_día()
         política()
         avisos_11a()
+        abre_mutex(dirección(m_pol))
     fin
 
     ; las rutas del _PRT del dispositivo de esa ruta, resueltas por ACPICA: cuántas (-1: no)
