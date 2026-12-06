@@ -17,6 +17,10 @@ u32 v_tam_zona(u32 base);
 extern const Exp exp_kernel32[], exp_user32[], exp_gdi32[], exp_comdlg32[], exp_advapi32[], exp_shell32[], exp_wsock32[], exp_version[], exp_winspool[], exp_wininet[];
 extern const u32 n_kernel32, n_user32, n_gdi32, n_comdlg32, n_advapi32, n_shell32, n_wsock32, n_version, n_winspool, n_wininet;
 extern const Ord ord_wsock32[], ord_ws2_32[];      /* (HL) red.c: los números de Winsock */
+/* (HL-ANTOLOGÍA) las que pedían SDL2, vgui2 y steamclient del Half-Life 1 de Carlos */
+extern const Exp exp_shlwapi[], exp_imm32[], exp_oleaut32[], exp_iphlpapi[], exp_xinput9_1_0[], exp_dwmapi[];
+extern const u32 n_shlwapi, n_imm32, n_oleaut32, n_iphlpapi, n_xinput9_1_0, n_dwmapi;
+extern const Ord ord_oleaut32[];                   /* pequenas.c: los números de OLEAUT32 */
 static const struct { const char *nombre; const Exp *t; const u32 *n; const Ord *o; } propias[] = {
 	{ "KERNEL32.DLL", exp_kernel32, &n_kernel32, 0 },
 	{ "USER32.DLL", exp_user32, &n_user32, 0 },
@@ -31,6 +35,15 @@ static const struct { const char *nombre; const Exp *t; const u32 *n; const Ord 
 	{ "WININET.DLL", exp_wininet, &n_wininet, 0 },       /* (HL) */
 	{ "KERNELBASE.DLL", exp_kernel32, &n_kernel32, 0 },
 	{ "NTDLL.DLL", exp_kernel32, &n_kernel32, 0 },
+	/* (HL-ANTOLOGÍA) */
+	{ "SHLWAPI.DLL", exp_shlwapi, &n_shlwapi, 0 },
+	{ "IMM32.DLL", exp_imm32, &n_imm32, 0 },
+	{ "OLEAUT32.DLL", exp_oleaut32, &n_oleaut32, ord_oleaut32 },
+	{ "IPHLPAPI.DLL", exp_iphlpapi, &n_iphlpapi, 0 },
+	{ "XINPUT9_1_0.DLL", exp_xinput9_1_0, &n_xinput9_1_0, 0 },
+	{ "XINPUT1_3.DLL", exp_xinput9_1_0, &n_xinput9_1_0, 0 },
+	{ "XINPUT1_4.DLL", exp_xinput9_1_0, &n_xinput9_1_0, 0 },
+	{ "DWMAPI.DLL", exp_dwmapi, &n_dwmapi, 0 },
 };
 
 /* (HL) el nombre de la función número «n» de una DLL de dentro (0 si no lo tiene) */

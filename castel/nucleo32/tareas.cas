@@ -1160,6 +1160,17 @@ módulo Tareas
         devolver "libre"
     fin
 
+    ; (HL-ANTOLOGÍA) los tics que han corrido el proceso «l» y los hilos suyos
+    ; que siguen (GetProcessTimes de WIN32.BIN, la 183, 10)
+    público función tics_de_proceso(l: puntero a Tarea): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_TAREAS - 1 hacer
+            si tareas[i].estado <> LIBRE y (dirección(tareas[i]) = l o tareas[i].líder = l) entonces n := n + tareas[i].tics_usados fin
+        fin
+        devolver n
+    fin
+
     ; (TERMO) los tics que ha corrido la ociosa (el Termómetro: lo ocupado
     ; que está el procesador)
     público función tics_de_la_ociosa(): nat32

@@ -700,3 +700,458 @@ const Ord ord_wsock32[] = {
 const Ord ord_ws2_32[] = {
 	{ 10, "ioctlsocket" }, { 11, "inet_addr" }, { 12, "inet_ntoa" }, ORD_COMUN, { 0, 0 }
 };
+
+/* ===========================================================================
+ *  (HL-ANTOLOGÍA) Lo de WS2_32 que pedía el steamclient del Half-Life 1 de
+ *  Carlos: getaddrinfo y freeaddrinfo (y las W), inet_pton e inet_ntop (IPv4
+ *  e IPv6: escribir y leer las direcciones, aunque la red solo hable IPv4),
+ *  InetPtonW, InetNtopW y WSAConnect. Con la documentación pública de
+ *  Winsock 2 (sala limpia).
+ * ========================================================================= */
+void de_w(char *d, const WCHAR *s, u32 cabe);
+void a_w(WCHAR *d, const char *s, u32 cabe);
+typedef struct AI { i32 fl, fam, tipo, prot; u32 largo; char *canon; SOCKADDR_IN *dir; struct AI *sig; } ADDRINFOA_;
+#define EAI_AGAIN 11002
+#define EAI_BADFLAGS 10022
+#define EAI_FAMILY 10047
+#define EAI_MEMORY 8
+#define EAI_NONAME 11001
+#define EAI_SERVICE 10109
+#define EAI_SOCKTYPE 10044
+static i32 puerto_de(const char *s, i32 numerico, u16 *p)
+{
+	u32 v = 0;
+	const char *q = s;
+	if (!s) {
+		*p = 0;
+		return 0;
+	}
+	while (*q >= '0' && *q <= '9')
+		v = v * 10 + (u32)(*q++ - '0');
+	if (q != s && !*q && v < 65536) {
+		*p = (u16)v;
+		return 0;
+	}
+	if (numerico)
+		return EAI_NONAME;
+	{
+		struct { char *n; char **a; i16 puerto; char *pr; } *se_ = getservbyname(s, 0);
+		if (!se_)
+			return EAI_SERVICE;
+		*p = vuelta16((u16)se_->puerto);
+	}
+	return 0;
+}
+API(i32) getaddrinfo(const char *nodo, const char *serv, const ADDRINFOA_ *pista, ADDRINFOA_ **res)
+{
+	i32 fl = pista ? pista->fl : 0, fam = pista ? pista->fam : 0, tipo = pista ? pista->tipo : 0, prot = pista ? pista->prot : 0, e;
+	u32 ip;
+	u16 puerto;
+	ADDRINFOA_ *a;
+	if (!res)
+		return ultimo = 10022;
+	*res = 0;
+	if (!nodo && !serv)
+		return ultimo = EAI_NONAME;
+	if (pista && (pista->largo || pista->canon || pista->dir || pista->sig))
+		return ultimo = EAI_BADFLAGS;
+	if ((fl & 2) && !nodo)                        /* AI_CANONNAME sin nombre */
+		return ultimo = EAI_BADFLAGS;
+	if (fam != 0 && fam != 2)                     /* (solo IPv4: la red no habla IPv6) */
+		return ultimo = EAI_FAMILY;
+	if (tipo < 0 || tipo > 5)
+		return ultimo = EAI_SOCKTYPE;
+	e = puerto_de(serv, fl & 8, &puerto);         /* AI_NUMERICSERV */
+	if (e)
+		return ultimo = e;
+	if (!nodo)
+		ip = (fl & 1) ? 0 : 0x0100007F;           /* AI_PASSIVE: cualquiera; si no, este mismo */
+	else if (!texto_ip(nodo, &ip)) {
+		struct { char *n; char **al; i16 t, l; char **lista; } *h;
+		if (fl & 4)                               /* AI_NUMERICHOST */
+			return ultimo = EAI_NONAME;
+		h = gethostbyname(nodo);
+		if (!h)
+			return ultimo = (ultimo == 10050 || ultimo == 10060) ? EAI_AGAIN : EAI_NONAME;
+		memcpy(&ip, h->lista[0], 4);
+	}
+	a = m_cero(sizeof *a + sizeof(SOCKADDR_IN) + (nodo && (fl & 2) ? strlen(nodo) + 1 : 0));
+	if (!a)
+		return ultimo = EAI_MEMORY;
+	a->fl = fl;
+	a->fam = 2;
+	a->tipo = tipo;
+	a->prot = prot ? prot : tipo == 1 ? 6 : tipo == 2 ? 17 : 0;
+	a->largo = sizeof(SOCKADDR_IN);
+	a->dir = (SOCKADDR_IN *)(a + 1);
+	a->dir->fam = 2;
+	a->dir->puerto = vuelta16(puerto);
+	a->dir->ip = ip;
+	if (nodo && (fl & 2)) {
+		a->canon = (char *)(a->dir + 1);
+		strcpy(a->canon, nodo);
+	}
+	*res = a;
+	return 0;
+}
+API(void) freeaddrinfo(ADDRINFOA_ *a)
+{
+	while (a) {
+		ADDRINFOA_ *s = a->sig;
+		m_soltar(a);
+		a = s;
+	}
+}
+/* las W: el mismo ADDRINFO, con el nombre en Unicode */
+API(i32) GetAddrInfoW(const WCHAR *nodo, const WCHAR *serv, const ADDRINFOA_ *pista, ADDRINFOA_ **res)
+{
+	char n[256], s[64];
+	i32 r;
+	if (nodo) de_w(n, nodo, sizeof n);
+	if (serv) de_w(s, serv, sizeof s);
+	r = getaddrinfo(nodo ? n : 0, serv ? s : 0, pista, res);
+	if (!r && *res && (*res)->canon) {
+		/* el nombre, en Unicode (en su propio trozo: FreeAddrInfoW lo suelta) */
+		WCHAR *w = m_pedir((strlen((*res)->canon) + 1) * 2);
+		if (w)
+			a_w(w, (*res)->canon, strlen((*res)->canon) + 1);
+		(*res)->canon = (char *)w;
+		(*res)->fl |= 0x40000000;                 /* (marca: el nombre va aparte) */
+	}
+	return r;
+}
+API(void) FreeAddrInfoW(ADDRINFOA_ *a)
+{
+	ADDRINFOA_ *x;
+	for (x = a; x; x = x->sig)
+		if ((x->fl & 0x40000000) && x->canon) {
+			m_soltar(x->canon);
+			x->canon = 0;
+		}
+	freeaddrinfo(a);
+}
+/* las direcciones IPv6 en texto (RFC 4291: los ocho grupos, «::», y la IPv4
+ * del final) */
+static int texto_ip6(const char *s, u8 *d)
+{
+	u16 g[8];
+	int n = 0, hueco = -1, k;
+	if (s[0] == ':' && s[1] == ':') {
+		hueco = 0;
+		s += 2;
+		if (!*s)
+			goto fin;
+	}
+	for (;;) {
+		u32 v = 0, cifras = 0;
+		const char *ini = s;
+		while (cifras < 5) {
+			char c = *s;
+			int x = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+			if (x < 0)
+				break;
+			v = v * 16 + (u32)x;
+			s++;
+			cifras++;
+		}
+		if (*s == '.' && n <= 6) {
+			/* la IPv4 del final */
+			u32 ip;
+			if (!texto_ip(ini, &ip))
+				return 0;
+			g[n++] = (u16)((ip & 0xFF) << 8 | (ip >> 8 & 0xFF));
+			g[n++] = (u16)((ip >> 16 & 0xFF) << 8 | ip >> 24);
+			break;
+		}
+		if (!cifras || cifras > 4 || n >= 8)
+			return 0;
+		g[n++] = (u16)v;
+		if (!*s)
+			break;
+		if (*s != ':')
+			return 0;
+		s++;
+		if (*s == ':') {
+			if (hueco >= 0)
+				return 0;
+			hueco = n;
+			s++;
+			if (!*s)
+				break;
+		}
+	}
+fin:
+	if (hueco < 0 && n != 8)
+		return 0;
+	if (hueco >= 0 && n > 7)
+		return 0;
+	memset(d, 0, 16);
+	if (hueco < 0)
+		hueco = n;
+	for (k = 0; k < hueco; k++) {
+		d[2 * k] = (u8)(g[k] >> 8);
+		d[2 * k + 1] = (u8)g[k];
+	}
+	for (k = hueco; k < n; k++) {
+		int j = 8 - (n - k);
+		d[2 * j] = (u8)(g[k] >> 8);
+		d[2 * j + 1] = (u8)g[k];
+	}
+	return 1;
+}
+API(i32) inet_pton(i32 fam, const char *s, void *d)
+{
+	if (!s || !d) {
+		ultimo = 10014;                           /* WSAEFAULT */
+		return -1;
+	}
+	if (fam == 2) {
+		u32 ip;
+		if (!texto_ip(s, &ip))
+			return 0;
+		memcpy(d, &ip, 4);
+		return 1;
+	}
+	if (fam == 23)
+		return texto_ip6(s, d);
+	ultimo = 10047;                               /* WSAEAFNOSUPPORT */
+	return -1;
+}
+API(i32) InetPtonW(i32 fam, const WCHAR *s, void *d)
+{
+	char b[64];
+	u32 k;
+	if (!s)
+		return inet_pton(fam, 0, d);
+	for (k = 0; s[k] && k + 1 < sizeof b; k++) {
+		if (s[k] > 0x7F)
+			return 0;                             /* (una letra que no es de una dirección) */
+		b[k] = (char)s[k];
+	}
+	if (s[k])
+		return 0;
+	b[k] = 0;
+	return inet_pton(fam, b, d);
+}
+API(const char *) inet_ntop(i32 fam, const void *a, char *d, u32 cabe)
+{
+	char t[48];
+	const u8 *b = a;
+	if (!a || !d) {
+		ultimo = 87;
+		return 0;
+	}
+	if (fam == 2)
+		fmt(t, sizeof t, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+	else if (fam == 23) {
+		/* RFC 5952: en minúsculas, sin ceros delante, «::» en el trozo de
+		 * ceros más largo (de dos o más) */
+		u16 g[8];
+		int k, mejor = -1, largo = 0, o = 0;
+		for (k = 0; k < 8; k++)
+			g[k] = (u16)(b[2 * k] << 8 | b[2 * k + 1]);
+		for (k = 0; k < 8; ) {
+			int j = k;
+			while (j < 8 && !g[j])
+				j++;
+			if (j - k > largo && j - k >= 2) {
+				largo = j - k;
+				mejor = k;
+			}
+			k = j > k ? j : k + 1;
+		}
+		for (k = 0; k < 8; k++) {
+			if (k == mejor) {
+				t[o++] = ':';
+				if (!k)
+					t[o++] = ':';
+				k += largo - 1;
+				continue;
+			}
+			o += fmt(t + o, sizeof t - o, "%x", g[k]);
+			if (k < 7)
+				t[o++] = ':';
+		}
+		if (mejor >= 0 && mejor + largo == 8 && o >= 2 && t[o - 1] == ':' && t[o - 2] == ':')
+			;                                     /* («...::» al final: bien) */
+		t[o] = 0;
+	} else {
+		ultimo = 10047;
+		return 0;
+	}
+	if (strlen(t) + 1 > cabe) {
+		ultimo = 87;                              /* ERROR_INVALID_PARAMETER: no cabe */
+		return 0;
+	}
+	strcpy(d, t);
+	return d;
+}
+API(const WCHAR *) InetNtopW(i32 fam, const void *a, WCHAR *d, u32 cabe)
+{
+	char t[48];
+	if (!d || !inet_ntop(fam, a, t, sizeof t))
+		return 0;
+	if (strlen(t) + 1 > cabe) {
+		ultimo = 87;
+		return 0;
+	}
+	a_w(d, t, cabe);
+	return d;
+}
+/* WSAConnect: connect; los datos de la conexión y la calidad de servicio no
+ * los tiene TCP/IP (WSAEOPNOTSUPP, como dice MSDN) */
+typedef struct { u32 largo; char *datos; } WSABUF_;
+API(i32) WSAConnect(u32 s, const SOCKADDR_IN *a, i32 n, WSABUF_ *dlla, WSABUF_ *vuel, void *qos, void *gqos)
+{
+	if ((dlla && dlla->largo) || qos || gqos) {
+		ultimo = 10045;
+		return -1;
+	}
+	if (vuel)
+		vuel->largo = 0;
+	if (!a || n < (i32)sizeof(SOCKADDR_IN)) {
+		ultimo = 10014;                           /* WSAEFAULT */
+		return -1;
+	}
+	return connect(s, a, n);
+}
+
+/* ===========================================================================
+ *  (HL-ANTOLOGÍA) IPHLPAPI.DLL: los datos de la tarjeta de red (la del
+ *  servicio de red: su MAC, su IP, la máscara, la puerta y el DNS), con
+ *  GetAdaptersInfo y GetAdaptersAddresses. Sin red, ERROR_NO_DATA.
+ * ========================================================================= */
+/* == IPHLPAPI == */
+static int red_datos(u8 *c, u8 *mac)
+{
+	u32 ip = 0;
+	if (sc(97, LIN(&ip), 0, 0) != 4)        /* RED_CONECTADA */
+		return 0;
+	return HispaRedConfig(c, mac);
+}
+static void ip_texto(char *d, const u8 *ip) { fmt(d, 16, "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]); }
+#define TAM_AI 648      /* IP_ADAPTER_INFO de 32 bits (con los time_t de 64) */
+API(u32) GetAdaptersInfo(u8 *d, u32 *n)
+{
+	u8 c[16], mac[6];
+	if (!n)
+		return 87;
+	if (!red_datos(c, mac))
+		return 232;                               /* ERROR_NO_DATA */
+	if (!d || *n < TAM_AI) {
+		*n = TAM_AI;
+		return 111;                               /* ERROR_BUFFER_OVERFLOW */
+	}
+	memset(d, 0, TAM_AI);
+	*(u32 *)(d + 4) = 1;                          /* ComboIndex */
+	strcpy((char *)d + 8, "{48495350-4E54-4955-4D00-000000000001}");
+	strcpy((char *)d + 268, "Tarjeta de red de Hispa-Pentium");
+	*(u32 *)(d + 400) = 6;
+	memcpy(d + 404, mac, 6);
+	*(u32 *)(d + 412) = 1;                        /* Index */
+	*(u32 *)(d + 416) = 6;                        /* MIB_IF_TYPE_ETHERNET */
+	*(u32 *)(d + 420) = 1;                        /* con DHCP */
+	*(u32 *)(d + 424) = (u32)(d + 428);           /* CurrentIpAddress */
+	ip_texto((char *)d + 432, c);                 /* IpAddressList */
+	ip_texto((char *)d + 448, c + 4);
+	ip_texto((char *)d + 472, c + 8);             /* GatewayList */
+	strcpy((char *)d + 488, "255.255.255.255");
+	strcpy((char *)d + 512, "0.0.0.0");           /* DhcpServer (no se sabe) */
+	strcpy((char *)d + 528, "0.0.0.0");
+	strcpy((char *)d + 556, "0.0.0.0");           /* sin WINS */
+	strcpy((char *)d + 572, "0.0.0.0");
+	strcpy((char *)d + 596, "0.0.0.0");
+	strcpy((char *)d + 612, "0.0.0.0");
+	*n = TAM_AI;
+	return 0;
+}
+/* IP_ADAPTER_ADDRESSES (376 octetos en 32 bits) con su dirección
+ * (IP_ADAPTER_UNICAST_ADDRESS, 48), su DNS y su puerta (24 cada una), sus
+ * sockaddr_in y sus textos, todo en el búfer que se da */
+API(u32) GetAdaptersAddresses(u32 fam, u32 fl, void *r, u8 *d, u32 *n)
+{
+	u8 c[16], mac[6];
+	u32 hace = 376 + 48 + 24 + 24 + 3 * 16 + 40 + 2 * 2 + 64 + 64, o;
+	(void)r;
+	if (!n)
+		return 87;
+	if (fam != 0 && fam != 2 && fam != 23)
+		return 87;
+	if (fam == 23 || !red_datos(c, mac))
+		return 232;                               /* ERROR_NO_DATA: sin IPv6, o sin red */
+	if (!d || *n < hace) {
+		*n = hace;
+		return 111;
+	}
+	memset(d, 0, hace);
+	o = 376;
+	*(u32 *)d = 376;                              /* Length */
+	*(u32 *)(d + 4) = 1;                          /* IfIndex */
+	{
+		char *nombre = (char *)d + o + 48 + 48 + 3 * 16;
+		WCHAR *vacio, *desc, *amigo;
+		u8 *uni = d + o, *dns = d + o + 48, *pta = d + o + 72;
+		u8 *s1 = d + o + 96, *s2 = s1 + 16, *s3 = s2 + 16;
+		strcpy(nombre, "{48495350-4E54-4955-4D00-000000000001}");
+		vacio = (WCHAR *)(nombre + 40);
+		desc = vacio + 2;
+		amigo = desc + 32;
+		a_w(desc, "Tarjeta de red de Hispa-Pentium", 32);
+		a_w(amigo, "Red", 32);
+		*(u32 *)(d + 12) = (u32)nombre;           /* AdapterName */
+		/* la dirección: 48 octetos y su sockaddr_in */
+		*(u32 *)uni = 48;
+		*(u32 *)(uni + 12) = (u32)s1;
+		*(u32 *)(uni + 16) = 16;
+		*(u32 *)(uni + 20) = 3;                   /* IpPrefixOriginDhcp */
+		*(u32 *)(uni + 24) = 3;                   /* IpSuffixOriginDhcp */
+		*(u32 *)(uni + 28) = 4;                   /* IpDadStatePreferred */
+		*(u32 *)(uni + 32) = *(u32 *)(uni + 36) = *(u32 *)(uni + 40) = 0xFFFFFFFFu;
+		{
+			u32 m = *(u32 *)(c + 4), b = 0;
+			while (m) { b += m & 1; m >>= 1; }
+			uni[44] = (u8)b;                      /* OnLinkPrefixLength */
+		}
+		s1[0] = 2; memcpy(s1 + 4, c, 4);
+		if (!(fl & 2))                            /* GAA_FLAG_SKIP_UNICAST */
+			*(u32 *)(d + 16) = (u32)uni;
+		/* el DNS */
+		*(u32 *)dns = 24;
+		*(u32 *)(dns + 12) = (u32)s2;
+		*(u32 *)(dns + 16) = 16;
+		s2[0] = 2; memcpy(s2 + 4, c + 12, 4);
+		if (!(fl & 8) && *(u32 *)(c + 12))       /* GAA_FLAG_SKIP_DNS_SERVER */
+			*(u32 *)(d + 28) = (u32)dns;
+		/* la puerta (solo con GAA_FLAG_INCLUDE_GATEWAYS) */
+		*(u32 *)pta = 24;
+		*(u32 *)(pta + 12) = (u32)s3;
+		*(u32 *)(pta + 16) = 16;
+		s3[0] = 2; memcpy(s3 + 4, c + 8, 4);
+		if ((fl & 0x80) && *(u32 *)(c + 8))
+			*(u32 *)(d + 164) = (u32)pta;
+		*(u32 *)(d + 32) = (u32)vacio;            /* DnsSuffix */
+		*(u32 *)(d + 36) = (u32)desc;
+		*(u32 *)(d + 40) = (u32)amigo;
+	}
+	memcpy(d + 44, mac, 6);
+	*(u32 *)(d + 52) = 6;
+	*(u32 *)(d + 56) = 1 | 4 | 0x10;              /* DDNS, DHCP, IPV4_ENABLED */
+	*(u32 *)(d + 60) = 1500;                      /* Mtu */
+	*(u32 *)(d + 64) = 6;                         /* IF_TYPE_ETHERNET_CSMACD */
+	*(u32 *)(d + 68) = 1;                         /* IfOperStatusUp */
+	*(u32 *)(d + 168) = 10;                       /* Ipv4Metric */
+	*n = hace;
+	return 0;
+}
+/* GetNetworkParams y GetBestInterface, que suelen ir con ellas */
+API(u32) GetBestInterface(u32 ip, u32 *i)
+{
+	u8 c[16], mac[6];
+	(void)ip;
+	if (!i)
+		return 87;
+	if (!red_datos(c, mac))
+		return 1231;                              /* ERROR_NETWORK_UNREACHABLE */
+	*i = 1;
+	return 0;
+}

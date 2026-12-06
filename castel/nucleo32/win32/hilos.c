@@ -39,6 +39,9 @@
 #define WAIT_FAILED 0xFFFFFFFFu
 
 int k_hilos;                     /* el núcleo da hilos (la 183) */
+int k32_tics_de(u32 tid, u32 *tics);    /* (HL-ANTOLOGÍA) k32mas.c */
+u64 k32_inicio_ft(void);                /* (HL-ANTOLOGÍA) kernel32.c */
+u64 k32_hora_ft(void);
 typedef u32 (WINAPI *HILO)(void *);
 
 static inline u32 teb_lee(u32 o) { u32 v; __asm__ volatile("movl %%fs:(%1), %0" : "=r"(v) : "r"(o)); return v; }
@@ -194,6 +197,8 @@ typedef struct Hilo {
 	int refs;                /* los HANDLE y él mismo, mientras corre */
 	int prio;
 	int dormido;             /* CREATE_SUSPENDED: aún no ha empezado */
+	u64 creado, acabo;       /* (HL-ANTOLOGÍA) cuándo se creó y cuándo acabó (FILETIME) */
+	u32 tics_al_acabar;      /* (HL-ANTOLOGÍA) lo que había corrido al acabar */
 	struct Hilo *sig;
 } Hilo;
 static Hilo principal_h, *hilos;
@@ -278,6 +283,8 @@ static void __attribute__((noreturn)) hilo_acaba(u32 c)
 	dll_hilos(3);
 	tls_de_imagen(teb_lee(0x18), 3);
 	if (h) {
+		k32_tics_de(0, &h->tics_al_acabar);   /* (HL-ANTOLOGÍA) GetThreadTimes */
+		h->acabo = k32_hora_ft();
 		h->codigo = c;
 		h->hecho = 1;
 		h->refs--;
@@ -398,6 +405,7 @@ API(HANDLE) CreateThread(void *s, u32 pila, HILO f, void *arg, u32 fl, u32 *id)
 	h->codigo = STILL_ACTIVE;
 	h->refs = 1;
 	h->dormido = 1;
+	h->creado = k32_hora_ft();         /* (HL-ANTOLOGÍA) GetThreadTimes */
 	h->tam_pila = pila ? pila : tam_pila_exe;
 	if (h->tam_pila < 0x10000)
 		h->tam_pila = 0x10000;
@@ -461,8 +469,14 @@ API(void) ExitThread(u32 c)
 API(u32) ResumeThread(HANDLE hd)
 {
 	Hilo *h = hilo_de_handle(hd);
-	if (!h)
+	if (!h) {
+		Obj *o = obj(hd);
+		u32 proceso_reanuda(Obj *o);
+		if (o && o->tipo == O_HILO_FUERA)
+			return proceso_reanuda(o);   /* (HL-ANTOLOGÍA) CREATE_SUSPENDED */
+		pon_error(6);
 		return 0xFFFFFFFF;
+	}
 	if (!h->dormido)
 		return 0;
 	if (!k_hilos)
@@ -471,7 +485,15 @@ API(u32) ResumeThread(HANDLE hd)
 		arranca(h);
 	return 1;
 }
-API(u32) SuspendThread(HANDLE h) { (void)h; return 0; }
+API(u32) SuspendThread(HANDLE h)
+{
+	Obj *o = obj(h);
+	if (o && o->tipo == O_HILO_FUERA) {
+		pon_error(5);                    /* (HL-ANTOLOGÍA) el de otro proceso, no */
+		return 0xFFFFFFFF;
+	}
+	return 0;
+}
 API(BOOL) TerminateThread(HANDLE hd, u32 c)
 {
 	Hilo *h = hilo_de_handle(hd);
@@ -497,6 +519,97 @@ API(BOOL) GetExitCodeThread(HANDLE hd, u32 *c)
 	*c = h->hecho ? h->codigo : STILL_ACTIVE;
 	return TRUE;
 }
+/* (HL-ANTOLOGÍA) GetThreadTimes: cuándo se creó, cuándo acabó (si ha
+ * acabado: la hora en que se miró por primera vez acabado) y lo que ha
+ * corrido (la 183, 10 del núcleo; todo como tiempo de usuario: el núcleo no
+ * separa el suyo). De un hilo que ya no está en el núcleo, lo último que se
+ * supo */
+typedef struct { u32 lo, hi; } FILETIME_;
+API(BOOL) GetThreadTimes(HANDLE hd, FILETIME_ *c, FILETIME_ *e, FILETIME_ *k, FILETIME_ *u)
+{
+	Hilo *h = hilo_de_handle(hd);
+	u32 t = 0;
+	u64 ct;
+	if (!h) {
+		Obj *o = obj(hd);
+		pon_error(o && (o->tipo == O_PROCESO || o->tipo == O_HILO_FUERA) ? 5 : 6);
+		return FALSE;
+	}
+	if (!c || !e || !k || !u) {
+		pon_error(998);
+		return FALSE;
+	}
+	ct = h == &principal_h ? k32_inicio_ft() : h->creado;
+	if (h->hecho)
+		t = h->tics_al_acabar;          /* (lo que corrió, apuntado al acabar) */
+	else if (!h->dormido && !k32_tics_de(h == hilo_actual() ? 0 : h->tid, &t)) {
+		pon_error(50);                  /* ERROR_NOT_SUPPORTED: un núcleo sin la 183, 10 */
+		return FALSE;
+	}
+	if (h->hecho && !h->acabo)
+		h->acabo = k32_hora_ft();
+	c->lo = (u32)ct; c->hi = (u32)(ct >> 32);
+	e->lo = h->hecho ? (u32)h->acabo : 0; e->hi = h->hecho ? (u32)(h->acabo >> 32) : 0;
+	k->lo = k->hi = 0;
+	ct = (u64)t * 100000u;
+	u->lo = (u32)ct; u->hi = (u32)(ct >> 32);
+	return TRUE;
+}
+/* (HL-ANTOLOGÍA) GetThreadContext y SetThreadContext. Del hilo que corre,
+ * GetThreadContext da lo de ahora (como Windows, que avisa de que el de un
+ * hilo que corre no sirve de mucho). De otro hilo, el núcleo no da sus
+ * registros (SuspendThread no lo para: ERROR_NOT_SUPPORTED); y de los de
+ * otro proceso, nada (ERROR_ACCESS_DENIED). SetThreadContext no se puede. */
+void WINAPI RtlCaptureContext(void *c);
+API(BOOL) GetThreadContext(HANDLE hd, u32 *c)
+{
+	Hilo *h = hilo_de_handle(hd);
+	if (!c) {
+		pon_error(998);
+		return FALSE;
+	}
+	if (!h) {
+		Obj *o = obj(hd);
+		pon_error(o && (o->tipo == O_PROCESO || o->tipo == O_HILO_FUERA) ? 5 : 6);
+		return FALSE;
+	}
+	if (h != hilo_actual()) {
+		pon_error(50);
+		return FALSE;
+	}
+	{
+		u32 pide = c[0];
+		u16 sg;
+		RtlCaptureContext(c);
+		c[0] = pide;
+		/* (gs, fs, es, ds: 0x8C..; cs 0xBC, ss 0xC8, eflags 0xC0, esp 0xC4) */
+		__asm__ volatile("movw %%gs, %0" : "=r"(sg)); c[0x8C / 4] = sg;
+		__asm__ volatile("movw %%fs, %0" : "=r"(sg)); c[0x90 / 4] = sg;
+		__asm__ volatile("movw %%es, %0" : "=r"(sg)); c[0x94 / 4] = sg;
+		__asm__ volatile("movw %%ds, %0" : "=r"(sg)); c[0x98 / 4] = sg;
+		__asm__ volatile("movw %%cs, %0" : "=r"(sg)); c[0xBC / 4] = sg;
+		__asm__ volatile("movw %%ss, %0" : "=r"(sg)); c[0xC8 / 4] = sg;
+		{ u32 fl; __asm__ volatile("pushfl\n popl %0" : "=r"(fl)); c[0xC0 / 4] = fl; }
+		c[0xC4 / 4] = (u32)__builtin_frame_address(0);
+	}
+	return TRUE;
+}
+API(BOOL) SetThreadContext(HANDLE hd, const u32 *c)
+{
+	Hilo *h = hilo_de_handle(hd);
+	if (!c) {
+		pon_error(998);
+		return FALSE;
+	}
+	if (!h) {
+		Obj *o = obj(hd);
+		pon_error(o && (o->tipo == O_PROCESO || o->tipo == O_HILO_FUERA) ? 5 : 6);
+		return FALSE;
+	}
+	pon_error(50);
+	return FALSE;
+}
+
 /* las prioridades: se guardan (el núcleo reparte igual entre todas las
  * tareas); la más baja (THREAD_PRIORITY_IDLE) cede el procesador al dormir */
 API(BOOL) SetThreadPriority(HANDLE hd, i32 p)
@@ -801,6 +914,7 @@ static u32 deja(HANDLE hd, int tomar, u32 pulsos)
 			return 0;
 		}
 		return 1;
+	case O_HILO_FUERA:               /* (HL-ANTOLOGÍA) acaba con su proceso */
 	case O_PROCESO:
 		if (!o->hecho) {
 			u32 r = sys_esperar(o->a, 1);
@@ -808,6 +922,10 @@ static u32 deja(HANDLE hd, int tomar, u32 pulsos)
 				return 1;
 			o->codigo = r;
 			o->hecho = 1;
+			{
+				void proceso_acabado(u32 pid, u32 c);
+				proceso_acabado(o->a, r);   /* (HL-ANTOLOGÍA) su hilo y su proceso, los dos */
+			}
 		}
 		return 0;
 	case O_ARCHIVO: case O_CONSOLA_ENT: case O_CONSOLA_SAL: case O_CAMBIOS:
@@ -864,7 +982,7 @@ u32 espera_objetos(u32 n, const HANDLE *hs, BOOL todos, u32 ms)
 			int procesos = 0;
 			for (k = 0; k < n; k++) {
 				Obj *o = obj(hs[k]);
-				if (o && o->tipo == O_PROCESO)
+				if (o && (o->tipo == O_PROCESO || o->tipo == O_HILO_FUERA))
 					procesos = 1;
 			}
 			if (ms != 0xFFFFFFFFu) {

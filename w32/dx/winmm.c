@@ -626,6 +626,30 @@ u32 WINAPI waveOutGetErrorTextA(u32 e, char *s, u32 n) {
   s[k] = 0;
   return 0;
 }
+/* (HL-ANTOLOGÍA) las W, que pedía SDL2.dll: lo mismo, con el nombre y el texto en Unicode */
+typedef struct { u16 wMid, wPid; u32 vDriverVersion; u16 szPname[32]; u32 dwFormats; u16 wChannels, wReserved1; u32 dwSupport; } WAVEOUTCAPSW;
+u32 WINAPI waveOutGetDevCapsW(u32 id, WAVEOUTCAPSW *c, u32 n) {
+  WAVEOUTCAPSA a;
+  u32 r, k;
+  if (!c || n < sizeof(WAVEOUTCAPSW)) { mez_ini(); return snd_tarjeta <= 0 ? 2 : 11; }
+  r = waveOutGetDevCapsA(id, &a, sizeof a);
+  if (r) return r;
+  hx_cero(c, sizeof *c);
+  c->wMid = a.wMid; c->wPid = a.wPid; c->vDriverVersion = a.vDriverVersion;
+  for (k = 0; k < 31 && a.szPname[k]; k++) c->szPname[k] = (u8)a.szPname[k];
+  c->dwFormats = a.dwFormats; c->wChannels = a.wChannels; c->dwSupport = a.dwSupport;
+  return 0;
+}
+u32 WINAPI waveOutGetErrorTextW(u32 e, u16 *s, u32 n) {
+  char t[96];
+  u32 k, r;
+  if (!s || !n) return 11;
+  r = waveOutGetErrorTextA(e, t, sizeof t);
+  if (r) return r;
+  for (k = 0; t[k] && k + 1 < n; k++) s[k] = (u8)t[k];   /* (la 1252 de estos textos es Latin-1) */
+  s[k] = 0;
+  return 0;
+}
 /* ======================= (HL) lo que pide un juego de 1998-2000 =======================
  * waveIn: no hay micrófono (la voz de los juegos dice «no hay dispositivo»);
  * midiOut y aux: no hay (MIDI, aún no): MMSYSERR_NODRIVER, limpio. */
