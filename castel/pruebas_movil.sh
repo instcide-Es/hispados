@@ -114,7 +114,7 @@ for hc in ehci xhci; do
   mcopy -i $K/mem.img $K/AZAR.BIN ::AZAR.BIN
   cp $K/d.img $K/asi.img
   ESCRIBE=1 DISCO=$K/asi.img ARRANQUE="ordenes usbasinc" MODULOS= QEMU_MAS="-device $dev -drive if=none,id=mm,file=$K/mem.img,format=raw -device usb-storage,bus=u.0,drive=mm" $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN \
-    ":pausa 1" "copy x:\\azar.bin c:\\azar.bin" ":pausa 3" "copy c:\\azar.bin x:\\copia.bin" ":pausa 3" "dir x:" ":pausa 1" > $K/asi$hc.sal 2>&1
+    ":pausa 1" "copy e:\\azar.bin c:\\azar.bin" ":pausa 3" "copy c:\\azar.bin e:\\copia.bin" ":pausa 3" "dir e:" ":pausa 1" > $K/asi$hc.sal 2>&1
   tr -d '\r' < $K/asi$hc.sal > $K/asi$hc.txt
   S=$K/asi$hc.txt
   if saca $K/asi.img AZAR.BIN $K/a1.bin && cmp -s $K/a1.bin $K/AZAR.BIN && saca $K/mem.img COPIA.BIN $K/a2.bin && cmp -s $K/a2.bin $K/AZAR.BIN && sano $K/mem.img && grep -q "velocidad [a-zú]*, en el puerto [0-9]* ($nom); almacenamiento" $S; then

@@ -46,14 +46,14 @@ trozo() { dd if=$1 of=$2 bs=512 skip=$3 count=$4 status=none; }
 # ---- 1. FORMATEAR ----
 vieja $X/u1.img
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/u1.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-  "formatear x: /fat32 /etiqueta:nueva" ":pausa 2" "borrar" ":pausa 1" ":escribe s" ":pausa 8" "dir x:" "echo despues > x:\\luego.txt" "type x:\\luego.txt" salir apagar > $X/f1.sal 2>&1
+  "formatear e: /fat32 /etiqueta:nueva" ":pausa 2" "borrar" ":pausa 1" ":escribe s" ":pausa 8" "dir e:" "echo despues > e:\\luego.txt" "type e:\\luego.txt" salir apagar > $X/f1.sal 2>&1
 S=$X/f1.sal
-mira "FORMATEAR X: (una memoria USB con archivos): dice qué es y que se borrará todo, pide BORRAR y el modo administrador, y formatea con su cuenta" \
-  "^Unidad X: «VIEJA», USB .*, 64 MB\.$" "^Formato: FAT32, con la etiqueta «NUEVA» (rápido)\.$" "^ATENCION: se borrará todo lo que hay en X: (64 MB)\. No se puede deshacer\.$" \
+mira "FORMATEAR E: (una memoria USB con archivos): dice qué es y que se borrará todo, pide BORRAR y el modo administrador, y formatea con su cuenta" \
+  "^Unidad E: «VIEJA», USB .*, 64 MB\.$" "^Formato: FAT32, con la etiqueta «NUEVA» (rápido)\.$" "^ATENCION: se borrará todo lo que hay en E: (64 MB)\. No se puede deshacer\.$" \
   "^Para seguir, escriba la palabra BORRAR" "^El núcleo pregunta: FORMATEA.BIN pide el MODO ADMINISTRADOR" "^discos: el disco 1, para FORMATEA.BIN: se va a formatear o particionar$" \
   "^Formateando: 10 % 20 % .* 100 %$"
-mira "y la unidad vuelve sola, con su letra (X:), sin reiniciar: vacía y se escribe en ella" \
-  "^discos: el disco 1, suelto: 1 unidades$" "^Hecho: X: tiene formato FAT32, con [0-9]* K libres\.$" "^ *0 archivos" "^despues$"
+mira "y la unidad vuelve sola, con su letra (E:), sin reiniciar: vacía y se escribe en ella" \
+  "^discos: el disco 1, suelto: 1 unidades$" "^Hecho: E: tiene formato FAT32, con [0-9]* K libres\.$" "^ *0 archivos" "^despues$"
 if sano $X/u1.img && [ "$(clase_de $X/u1.img)" = FAT32 ] && [ "$(etiqueta_de $X/u1.img)" = NUEVA ] && ! mdir -i $X/u1.img ::HOLA.TXT > /dev/null 2>&1 && saca $X/u1.img LUEGO.TXT $X/luego.txt; then
   ok "desde fuera: la memoria es FAT32 sana (fsck.fat), con la etiqueta NUEVA, sin HOLA.TXT y con lo escrito después"
 else ko "la memoria formateada no está bien:"; sed 's/^/        /' $P/fsck.txt | head -5; fi
@@ -87,7 +87,7 @@ mira "la unidad del sistema y su disco no se tocan; ni la memoria de arranque (c
 if ! grep -q "^discos: el disco" $S && cmp -s $X/u2.img $X/u2.antes; then ok "y el núcleo no ha tomado ningún disco: la memoria, idéntica"; else ko "se ha tocado un disco protegido"; fi
 vieja $X/u3.img; cp $X/u3.img $X/u3.antes
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/u3.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-  "formatear x:" ":pausa 2" "borrar" ":pausa 1" ":escribe n" ":pausa 2" "formatear x:" ":pausa 2" "no" ":pausa 1" salir apagar > $X/n2.sal 2>&1
+  "formatear e:" ":pausa 2" "borrar" ":pausa 1" ":escribe n" ":pausa 2" "formatear e:" ":pausa 2" "no" ":pausa 1" salir apagar > $X/n2.sal 2>&1
 S=$X/n2.sal
 mira "sin el modo administrador (el núcleo lo pregunta y se dice que no), no; y sin escribir BORRAR, tampoco" \
   "^Para formatear o particionar un disco hace falta el modo administrador" "^No se ha tocado nada\.$"
@@ -100,7 +100,7 @@ printf 'HISPA-USUARIOS 1\r\nu=1|N|0|1|BIBLIO|Biblio|\r\nu=2|A|0|0|CARLOS|Carlos|
 mcopy -o -i $X/d3.img $X/USUARIOS.TXT ::HISPA/USUARIOS.TXT
 vieja $X/u4.img; cp $X/u4.img $X/u4.antes
 ESCRIBE=1 DISCO=$X/d3.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/u4.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 4" \
-  "formatear x:" ":pausa 2" "borrar" ":pausa 2" "particiones 2 tabla mbr" ":pausa 2" "borrar" ":pausa 2" salir apagar > $X/n3.sal 2>&1
+  "formatear e:" ":pausa 2" "borrar" ":pausa 2" "particiones 2 tabla mbr" ":pausa 2" "borrar" ":pausa 2" salir apagar > $X/n3.sal 2>&1
 S=$X/n3.sal
 mira "con usuarios, un usuario normal: el modo administrador es solo de un administrador, y no se formatea ni se cambia la tabla" \
   "^Entra Biblio (sin contraseña)\.$" "^permisos: el modo administrador es solo para un administrador (FORMATEA.BIN" \
@@ -112,16 +112,16 @@ rm -f $X/m.img; truncate -s 128M $X/m.img
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/m.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "particiones" \
   "particiones 2 crear 40 /fat16 /etiqueta:uno" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 8" \
   "particiones 2 crear /fat32 /etiqueta:dos" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 10" \
-  "particiones 2 activa 2" ":pausa 1" ":escribe s" ":pausa 4" "echo en la segunda > v:\\dos.txt" \
-  "particiones 2 borrar 1" ":pausa 1" "borrar" ":pausa 1" ":escribe s" ":pausa 4" "type v:\\dos.txt" "particiones 2 tabla gpt" salir apagar > $X/m1.sal 2>&1
+  "particiones 2 activa 2" ":pausa 1" ":escribe s" ":pausa 4" "echo en la segunda > f:\\dos.txt" \
+  "particiones 2 borrar 1" ":pausa 1" "borrar" ":pausa 1" ":escribe s" ":pausa 4" "type f:\\dos.txt" "particiones 2 tabla gpt" salir apagar > $X/m1.sal 2>&1
 S=$X/m1.sal
 mira "PARTICIONES: los discos (el del sistema, sin tabla: un volumen FAT32 entero; la memoria, en blanco, con lo que queda sin usar)" \
   "^Disco 1  IDE .*(el del sistema: no se toca)$" "^  Sin tabla de particiones: el disco entero es un volumen FAT32 HISPA$" "^  En blanco: sin tabla de particiones\.$" "^     sin usar desde  *1 MB  *127 MB$"
 mira "PARTICIONES n CREAR en un disco en blanco (con su tabla MBR), con FAT16 y FAT32 y su etiqueta; las unidades salen sin reiniciar" \
-  "^Una partición nueva de 40 MB en el espacio sin usar del disco 2, con formato FAT16\.$" "^   1 \* desde  *1 MB  *40 MB  FAT16  *UNO  *W:$" \
-  "^Una partición nueva de 87 MB en el espacio sin usar del disco 2, con formato FAT32\.$" "^   2   desde  *41 MB  *87 MB  FAT32  *DOS  *V:$"
+  "^Una partición nueva de 40 MB en el espacio sin usar del disco 2, con formato FAT16\.$" "^   1 \* desde  *1 MB  *40 MB  FAT16  *UNO  *E:$" \
+  "^Una partición nueva de 87 MB en el espacio sin usar del disco 2, con formato FAT32\.$" "^   2   desde  *41 MB  *87 MB  FAT32  *DOS  *F:$"
 mira "ACTIVA y BORRAR (con BORRAR escrito): la otra sigue con su letra y lo suyo" \
-  "^   1   desde  *1 MB  *40 MB  FAT16  *UNO  *W:$" "^   2 \* desde  *41 MB  *87 MB  FAT32  *DOS  *V:$" "^ATENCION: se va a borrar la partición 1 del disco 2" \
+  "^   1   desde  *1 MB  *40 MB  FAT16  *UNO  *E:$" "^   2 \* desde  *41 MB  *87 MB  FAT32  *DOS  *F:$" "^ATENCION: se va a borrar la partición 1 del disco 2" \
   "^     sin usar desde  *1 MB  *40 MB$" "^en la segunda$" "^El disco tiene particiones: la tabla solo se cambia en un disco sin ninguna"
 trozo $X/m.img $X/p2.img 83968 178176
 if sfdisk -d $X/m.img 2> /dev/null | grep -q "start= *83968, size= *178176, type=c, bootable" && [ "$(sfdisk -d $X/m.img 2> /dev/null | grep -c 'start=')" = 1 ] \
@@ -132,10 +132,10 @@ rm -f $X/g.img; truncate -s 256M $X/g.img
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/g.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
   "particiones 2 tabla gpt" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 4" \
   "particiones 2 crear 100 /fat32 /etiqueta:gpt1" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 10" \
-  "particiones 2 crear /fat16 /etiqueta:gpt2" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 10" "dir w:" "dir v:" salir apagar > $X/g1.sal 2>&1
+  "particiones 2 crear /fat16 /etiqueta:gpt2" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 10" "dir e:" "dir f:" salir apagar > $X/g1.sal 2>&1
 S=$X/g1.sal
 mira "PARTICIONES con GPT: la tabla nueva en un disco vacío, y dos particiones (FAT32 y FAT16), montadas sin reiniciar" \
-  "^  Tabla GPT, 2 particiones$" "^   1   desde  *1 MB  *100 MB  FAT32  *GPT1  *W:$" "^   2   desde  *101 MB  *[0-9]* MB  FAT16  *GPT2  *V:$"
+  "^  Tabla GPT, 2 particiones$" "^   1   desde  *1 MB  *100 MB  FAT32  *GPT1  *E:$" "^   2   desde  *101 MB  *[0-9]* MB  FAT16  *GPT2  *F:$"
 if sgdisk -v $X/g.img 2>&1 | grep -q "No problems found" && [ "$(sgdisk -p $X/g.img 2> /dev/null | grep -c ' 0700 ')" = 2 ]; then
   ok "desde fuera: sgdisk -v no encuentra nada mal (las dos cabeceras, sus CRC y las entradas) y ve las dos, de «datos básicos»"
 else ko "la GPT no está bien según sgdisk:"; sgdisk -v $X/g.img 2>&1 | head -6 | sed 's/^/        /'; fi
@@ -145,19 +145,19 @@ ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/g.img)" 
   "particiones 2 borrar 1" ":pausa 1" "borrar" ":pausa 1" ":escribe s" ":pausa 4" "particiones 2 activa 1" salir apagar > $X/g2.sal 2>&1
 S=$X/g2.sal
 mira "y con GPT, BORRAR la primera (la otra, con su letra); en GPT no hay activa" "^  Tabla GPT, 1 partición$" "^     sin usar desde  *1 MB  *100 MB$" \
-  "^   1   desde  *101 MB  *[0-9]* MB  FAT16  *GPT2  *W:$" "^En una tabla GPT no hay partición activa\.$"
+  "^   1   desde  *101 MB  *[0-9]* MB  FAT16  *GPT2  *D:$" "^En una tabla GPT no hay partición activa\.$"
 if sgdisk -v $X/g.img 2>&1 | grep -q "No problems found" && [ "$(sgdisk -p $X/g.img 2> /dev/null | grep -c ' 0700 ')" = 1 ]; then ok "sgdisk: la GPT sigue bien, con una"; else ko "la GPT, tras borrar, no está bien según sgdisk"; fi
 
 # ---- 4. el cerrojo del núcleo ----
 vieja $X/u5.img
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/u5.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
-  "dprueba x:" ":pausa 1" ":escribe s" ":pausa 6" "type x:\\hola.txt" salir apagar > $X/c1.sal 2>&1
+  "dprueba e:" ":pausa 1" ":escribe s" ":pausa 6" "type e:\\hola.txt" salir apagar > $X/c1.sal 2>&1
 S=$X/c1.sal
-mira "el cerrojo: con un archivo abierto en X:, el disco no se toma; tomado, X: no está, y otro programa (en modo administrador) ni lo toma ni escribe en él" \
+mira "el cerrojo: con un archivo abierto en E:, el disco no se toma; tomado, E: no está, y otro programa (en modo administrador) ni lo toma ni escribe en él" \
   "^dprueba: con un archivo abierto, tomar el disco: hay archivos abiertos en él: ciérrelos antes$" "^dprueba: sin archivos abiertos, tomar el disco: 0$" \
   "^dprueba: crear un archivo en la unidad mientras tanto: no hay disco" "^dprueba (el otro): tomar el disco: lo está formateando o particionando otro programa$" \
   "^dprueba (el otro): escribir en el disco tomado: no$" "^dprueba: el que lo tiene, escribir en el disco: SE PUEDE$"
-mira "y al soltarlo, X: vuelve con lo suyo" "^dprueba: suelto, 1 unidades; X:.HOLA.TXT se lee otra vez$" "^hola$"
+mira "y al soltarlo, E: vuelve con lo suyo" "^dprueba: suelto, 1 unidades; E:.HOLA.TXT se lee otra vez$" "^hola$"
 if sano $X/u5.img; then ok "y la memoria, sana"; else ko "la memoria del cerrojo no está sana"; fi
 
 # ---- 5. Mi equipo ----
@@ -168,10 +168,10 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$(
   ":tecla up" ":tecla tab" ":escribe GRAFICA" ":tecla tab tab" ":escribe borrar" ":pausa 1" ":captura d3" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla down" ":tecla ret" ":pausa 8" ":captura d4" > $X/e1.sal 2>&1
 miracap "Mi equipo: el botón secundario en una unidad lleva «Formatear...» y «Particiones...»" d1 texto 200 150 500 320 "Formatear..." texto 200 150 500 340 "Particiones..."
 miracap "el cuadro de formatear: la unidad, el sistema de archivos, la etiqueta, rápido, y que se borrará todo lo que hay (con BORRAR para seguir)" d2 \
-  negrita 80 60 400 100 "Formatear X:" negrita 80 80 700 160 "Sistema de archivos" texto 80 200 700 330 "Formato r" texto 80 200 700 330 "exFAT y NTFS no" \
-  negrita 80 250 700 420 "todo lo que hay en X:" negrita 80 280 700 440 "Para seguir, escriba BORRAR"
+  negrita 80 60 400 100 "Formatear E:" negrita 80 80 700 160 "Sistema de archivos" texto 80 200 700 330 "Formato r" texto 80 200 700 330 "exFAT y NTFS no" \
+  negrita 80 250 700 420 "todo lo que hay en E:" negrita 80 280 700 440 "Para seguir, escriba BORRAR"
 miracap "con BORRAR escrito, se puede «Empezar»; la etiqueta nueva sustituye a la de antes" d3 texto 80 180 500 240 "GRAFICA" texto 80 300 700 460 "borrar"
-miracap "hecho (tras preguntar el núcleo el modo administrador): la unidad, con su etiqueta nueva, y el aviso abajo" d4 negrita 200 140 700 260 "GRAFICA (X:)" texto 100 470 700 500 "Hecho: X: tiene formato FAT32."
+miracap "hecho (tras preguntar el núcleo el modo administrador): la unidad, con su etiqueta nueva, y el aviso abajo" d4 negrita 200 140 700 260 "GRAFICA (E:)" texto 100 470 700 500 "Hecho: E: tiene formato FAT32."
 if sano $X/u6.img && [ "$(clase_de $X/u6.img)" = FAT32 ] && [ "$(etiqueta_de $X/u6.img)" = GRAFICA ] && ! mdir -i $X/u6.img ::HOLA.TXT > /dev/null 2>&1; then
   ok "desde fuera: lo formateado en Mi equipo es FAT32 sana, con la etiqueta GRAFICA y sin lo de antes"
 else ko "lo formateado en Mi equipo no está bien"; fi
@@ -181,7 +181,7 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$(
 miracap "Particiones: el disco (USB), sin tabla: un volumen FAT32 entero, con su letra" d5 negrita 70 40 300 70 "Particiones" texto 80 90 720 130 "Disco 2: USB" negrita 80 125 720 160 "Sin tabla de particiones: el disco entero es un volumen FAT32."
 miracap "«Tabla MBR nueva» sobre él (con BORRAR escrito y el modo administrador): la tabla vacía, todo sin usar" d6 negrita 80 125 720 160 "Tabla MBR, con 0 particiones" negrita 80 190 720 260 "(sin usar)"
 miracap "«Crear...» en lo que queda sin usar: el tamaño (todo), el sistema de archivos y la etiqueta" d7 texto 80 100 700 250 "Espacio sin usar: 63 MB" negrita 80 150 700 300 "Sistema de archivos" texto 80 150 700 300 "FAT16 (hasta 2 GB)"
-miracap "creada y con formato: la partición 1 (activa), con su unidad, y el aviso" d8 negrita 80 190 720 240 "FAT16" negrita 80 190 720 240 "W:" negrita 80 370 720 410 "Hecho: una"
+miracap "creada y con formato: la partición 1 (activa), con su unidad, y el aviso" d8 negrita 80 190 720 240 "FAT16" negrita 80 190 720 240 "E:" negrita 80 370 720 410 "Hecho: una"
 if sfdisk -d $X/u6.img 2> /dev/null | grep -q "start= *2048, size= *129024, type=e, bootable" && trozo $X/u6.img $X/pg.img 2048 129024 && sano $X/pg.img && [ "$(clase_de $X/pg.img)" = FAT16 ]; then
   ok "desde fuera (sfdisk): la tabla MBR con una partición de todo el disco (FAT16, la que va con 63 MB; activa), sana"
 else ko "la partición hecha en Mi equipo no está bien:"; sfdisk -d $X/u6.img 2>&1 | tail -2 | sed 's/^/        /'; fi

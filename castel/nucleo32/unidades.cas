@@ -112,7 +112,7 @@ módulo Unidades
         ; siempre (D:, E:...): la de un disco de dentro que se monte después
         ; (uno recién particionado, una tarjeta SD) es la siguiente LIBRE
         si l = 0 entonces
-            mientras letra_interna < 'M' y (por_letra(letra_interna) <> NINGUNA o letra_de_lector(letra_interna)) hacer letra_interna := letra_interna + 1 fin
+            mientras letra_interna < 'M' y por_letra(letra_interna) <> NINGUNA hacer letra_interna := letra_interna + 1 fin
         fin
         si l = 0 y letra_interna >= 'M' entonces devolver falso fin
         si no montar(u, d, inicio) entonces devolver falso fin
@@ -133,18 +133,35 @@ módulo Unidades
     ; la letra para una memoria USB: al arrancar, la X: si está libre; si
     ; no (o enchufada en marcha), la primera libre de la W: hacia abajo
     ; (hasta la N:). 0: no queda ninguna.
-    ; (TRAVELMATE-2) Ya no: la X: es solo para la memoria de ARRANQUE (la
-    ; primera que se ve al arrancar; si luego resulta que no lleva el
-    ; sistema, arranque_a_x le da una letra normal). Las demás, y las que se
-    ; enchufan en marcha, la primera letra libre detrás de los discos de
-    ; dentro y de los lectores de CD (D:, E:, F:...), como en cualquier PC:
-    ; en el TravelMate 632XV la memoria salía como W:. De la W: hacia abajo,
-    ; solo si no queda ninguna antes de la M:.
+    ; (TRAVELMATE-2) Eso, mientras se arranca (y siempre, instalando). Al
+    ; acabar de montar lo del arranque (arranque_a_x, cuando los discos de
+    ; dentro y los lectores de CD ya tienen su letra), las memorias que no
+    ; son la de arranque con el sistema pasan a letras normales (D:, E:,
+    ; F:...), y las que se enchufan después las reciben ya así: la primera
+    ; libre detrás de los discos de dentro y de los lectores, como en
+    ; cualquier PC (en el TravelMate 632XV la memoria salía como W:). Nunca
+    ; la C: (es del disco de dentro, aunque llegue tarde: un eMMC de ACPI).
+    ; De la W: hacia abajo, solo si no queda ninguna antes de la M:.
+    variable arrancado: bool                    ; ya se ha montado lo del arranque (y no se está instalando)
+
+    función letra_normal_usb(): nat32
+        variable l: nat32
+        l := letra_libre_cd()
+        si l = 0 entonces devolver 0 fin
+        si l < 'D' entonces l := 'D' fin
+        mientras l < 'M' y (por_letra(l) <> NINGUNA o letra_de_lector(l)) hacer l := l + 1 fin
+        si l >= 'M' entonces devolver 0 fin
+        devolver l
+    fin
+
     función letra_usb(): nat32
         variable l: nat32
-        si no en_caliente y por_letra('X') = NINGUNA entonces devolver 'X' fin
-        l := letra_libre_cd()
-        si l <> 0 entonces devolver l fin
+        si arrancado entonces
+            l := letra_normal_usb()
+            si l <> 0 entonces devolver l fin
+        sino
+            si no en_caliente y por_letra('X') = NINGUNA entonces devolver 'X' fin
+        fin
         l := 'W'
         mientras l >= 'N' hacer
             si por_letra(l) = NINGUNA entonces devolver l fin
@@ -342,33 +359,45 @@ módulo Unidades
     ; la memoria USB de arranque es X:: si hay varias memorias y la que lleva
     ; el sistema no es la primera, se cambian las letras
     público función arranque_a_x()
-        variable x, u, letra: nat32
+        variable x, u, letra, l: nat32
         x := por_letra('X')
-        si x = NINGUNA entonces devolver fin
-        si tiene_sistema(x) entonces devolver fin
-        ; (TRAVELMATE-2) las otras memorias llevan ahora letras normales:
-        ; se miran todas las que estén en un disco USB
-        para u desde 0 hasta MAX_UNIDADES - 2 hacer
-            si u <> x y unidades[u].hay y unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB entonces
-                si tiene_sistema(u) entonces
-                    letra := unidades[u].letra
-                    unidades[u].letra := 'X'
-                    unidades[x].letra := letra
-                    devolver
+        si x <> NINGUNA entonces
+            si no tiene_sistema(x) entonces
+                letra := 'N'
+                mientras letra <= 'W' hacer
+                    u := por_letra(letra)
+                    si u <> NINGUNA entonces
+                        si tiene_sistema(u) entonces
+                            unidades[u].letra := 'X'
+                            unidades[x].letra := letra
+                            letra := 'W'
+                        fin
+                    fin
+                    letra := letra + 1
                 fin
             fin
         fin
-        ; (TRAVELMATE-2) ninguna memoria lleva el sistema (se ha arrancado
-        ; del disco de dentro o del CD): la que se había quedado la X: pasa a
-        ; una letra normal (E:, F:...)
-        ; (instalando no: INSTALAR busca en X: lo de la memoria de arranque,
-        ; las redes Wi-Fi, el firmware y lo aprendido de ACPI, aunque la
-        ; memoria no lleve el intérprete de órdenes en su raíz)
+        ; (TRAVELMATE-2) instalando, todo como siempre: INSTALAR busca en X:
+        ; lo de la memoria de arranque (las redes Wi-Fi, el firmware, lo
+        ; aprendido de ACPI), lleve o no el intérprete de órdenes en su raíz
         si buscar(línea_del_cargador(), "instalar") <> nulo entonces devolver fin
-        unidades[x].letra := 0
-        letra := letra_libre_cd()
-        si letra = 0 entonces letra := 'X' fin
-        unidades[x].letra := letra
+        ; (TRAVELMATE-2) y las memorias que no son la de arranque con el
+        ; sistema, a letras normales, por el orden en que se vieron (X:, W:,
+        ; V:...): ya están puestas las de los discos de dentro y los lectores
+        arrancado := cierto
+        l := 'X'
+        mientras l >= 'N' hacer
+            u := por_letra(l)
+            si u <> NINGUNA entonces
+                si unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB y no (l = 'X' y tiene_sistema(u)) entonces
+                    unidades[u].letra := 0
+                    letra := letra_normal_usb()
+                    si letra = 0 entonces letra := l fin
+                    unidades[u].letra := letra
+                fin
+            fin
+            l := l - 1
+        fin
     fin
 
     ; ¿es de solo lectura la unidad u?

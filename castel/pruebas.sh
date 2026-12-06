@@ -76,7 +76,7 @@
 #      desde el menú Inicio y desde Mi equipo.
 #  11. El USB en caliente (usbcal.cas): con el monitor de QEMU (device_add y
 #      device_del), en xHCI y EHCI (y un teclado por las UHCI compañeras):
-#      una memoria que se enchufa sale como W: y se lee; escribir y «quitar
+#      una memoria que se enchufa sale como E: y se lee; escribir y «quitar
 #      con seguridad» la deja sana (fsck.fat); quitarla a lo bruto con un
 #      archivo abierto no cuelga nada (el programa ve errores y sigue);
 #      teclados, ratones y un concentrador enchufados y quitados en marcha;
@@ -2949,19 +2949,19 @@ for hc in xhci ehci; do
   ESCRIBE=1 DISCO=$Q/c$hc.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE=ordenes QEMU_MAS="-device $dev" \
     $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 1" ":monitor device_add usb-kbd,bus=u.0,id=k1" ":pausa 2" "eco uno" \
     ":monitor drive_add 0 if=none,id=ma,file=$Q/a$hc.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=ma,id=mema" ":pausa 3" \
-    "type w:\\hola.txt" "prueba abierto w:\\hola.txt" ":pausa 1" ":monitor device_del mema" ":pausa 2" ":tecla ret" ":pausa 1" "dir w:" \
+    "type e:\\hola.txt" "prueba abierto e:\\hola.txt" ":pausa 1" ":monitor device_del mema" ":pausa 2" ":tecla ret" ":pausa 1" "dir e:" \
     "${CONC[@]}" ":monitor drive_add 0 if=none,id=mb,file=$Q/b$hc.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=mb,id=memb" ":pausa 3" \
-    "copy textos\\largo.txt w:\\largo.txt" "md w:\\nueva" "copy leeme.txt w:\\nueva\\leeme.txt" "eco tres" salir "quitar w" "disco" \
+    "copy textos\\largo.txt e:\\largo.txt" "md e:\\nueva" "copy leeme.txt e:\\nueva\\leeme.txt" "eco tres" salir "quitar e" "disco" \
     ":monitor device_del memb" ":pausa 2" usb apagar > $Q/$hc.sal 2>&1
   S=$Q/$hc.sal
   mira "$que: un teclado USB enchufado con el intérprete en marcha teclea al momento" \
     "usb: se enchufa el aparato 0, 0627:0001, velocidad [a-z]*, en el puerto [0-9] ($que); teclado$" "eco uno$" "^uno$"
-  mira "$que: una memoria enchufada en marcha sale como W: (y el aviso) y se lee" \
-    "($que); almacenamiento$" "^disco 2: QEMU    QEMU HARDDISK, 16 MB (USB), recién enchufado, W: (FAT16)\.$" "usb: aviso: Memoria USB conectada: W:$" \
+  mira "$que: una memoria enchufada en marcha sale como E: (y el aviso) y se lee" \
+    "($que); almacenamiento$" "^disco 2: QEMU    QEMU HARDDISK, 16 MB (USB), recién enchufado, E: (FAT16)\.$" "usb: aviso: Memoria USB conectada: E:$" \
     "^hola desde la memoria enchufada$"
   mira "$que: quitada a lo bruto con un archivo abierto: el programa ve errores y sigue, y la unidad ya no está" \
-    "^abierto: leídos 16 octetos; pulse una tecla$" "usb: aviso: Memoria USB desconectada sin «quitar con seguridad»: W:$" "^abierto: al leer otra vez: el disco falla$" \
-    "^abierto: al escribir: el disco falla$" "^abierto: al abrirlo otra vez: no hay disco" "^abierto: sigo en marcha, y acabo$" "^No puedo abrir w:: no hay disco"
+    "^abierto: leídos 16 octetos; pulse una tecla$" "usb: aviso: Memoria USB desconectada sin «quitar con seguridad»: E:$" "^abierto: al leer otra vez: el disco falla$" \
+    "^abierto: al escribir: el disco falla$" "^abierto: al abrirlo otra vez: no hay disco" "^abierto: sigo en marcha, y acabo$" "^No puedo abrir e:: no hay disco"
   if [ $hc = xhci ]; then
     mira "$que: un concentrador enchufado en marcha, con un teclado y un ratón detrás: el teclado teclea; y al quitarlo se va todo, y otro teclado vuelve a ir" \
       "usb: se desenchufa el aparato 0$" ": concentrador de 8 puertos$" "en el puerto 1 del concentrador [0-9]*; teclado$" "en el puerto 2 del concentrador [0-9]*; ratón$" \
@@ -2969,8 +2969,8 @@ for hc in xhci ehci; do
   else
     mira "$que: el teclado sigue tecleando después de quitar y enchufar memorias" "^tres$"
   fi
-  mira "$que: la otra memoria (W: otra vez) se escribe y se quita con seguridad: «Ya puede quitar la memoria W:»" \
-    "^ *1 archivo(s) copiado(s)\.$" "^> quitar w$" "^disco 2: quitado con seguridad\.$" "usb: aviso: Ya puede quitar la memoria W:$"
+  mira "$que: la otra memoria (E: otra vez) se escribe y se quita con seguridad: «Ya puede quitar la memoria E:»" \
+    "^ *1 archivo(s) copiado(s)\.$" "^> quitar e$" "^disco 2: quitado con seguridad\.$" "usb: aviso: Ya puede quitar la memoria E:$"
   saca $Q/b$hc.img LARGO.TXT $Q/largo$hc.txt; saca $Q/b$hc.img NUEVA/LEEME.TXT $Q/leeme$hc.txt
   if sano $Q/b$hc.img && sano $Q/a$hc.img && [ "$(wc -c < $Q/largo$hc.txt 2> /dev/null)" = 17600 ] && [ -s $Q/leeme$hc.txt ] && [ "$(grep -c "sin «quitar con seguridad»" $S)" = 1 ]; then
     ok "$que: lo escrito está en la memoria quitada con seguridad, y las dos quedan sanas (fsck.fat)"
@@ -3006,14 +3006,14 @@ S=$Q/escritorio.sal
 mira "escritorio: un ratón USB enchufado en marcha mueve la flecha y abre Mi equipo con dos clics" \
   "usb: se enchufa el aparato 1, 0627:0001, velocidad alta, en el puerto 2 (EHCI); ratón$" "^escritorio: lanzo .EQUIPO.BIN"
 miracap "escritorio: la memoria que llega sale en el globo de los avisos, en la bandeja (su icono) y en Mi equipo, que se pone al día solo" u1 \
-  texto 570 532 590 548 "Memoria USB conectada: W:" negrita 570 510 590 526 "USB" negrita 216 190 460 212 "(W:)" rgb 721 585 2463C2 40
+  texto 570 532 590 548 "Memoria USB conectada: E:" negrita 570 510 590 526 "USB" negrita 216 190 460 212 "(E:)" rgb 721 585 2463C2 40
 miracap "escritorio: Mi equipo, botón secundario en la memoria: «Abrir» y «Quitar con seguridad»" u2 texto 335 242 355 267 "Quitar con seguridad"
-miracap "escritorio: quitada con seguridad desde Mi equipo: el globo «Ya puede quitar la memoria W:», y en Mi equipo ya no está" u3 \
-  texto 540 532 600 548 "Ya puede quitar la memoria W:" texto 100 474 130 490 "Ya puede quitar la memoria W:." notexto 216 190 460 212 "(W:)"
-miracap "escritorio: el icono de la bandeja saca «Quitar con seguridad W:» de la otra memoria" u4 texto 580 535 600 560 "Quitar con seguridad W:"
+miracap "escritorio: quitada con seguridad desde Mi equipo: el globo «Ya puede quitar la memoria E:», y en Mi equipo ya no está" u3 \
+  texto 540 532 600 548 "Ya puede quitar la memoria E:" texto 100 474 130 490 "Ya puede quitar la memoria E:." notexto 216 190 460 212 "(E:)"
+miracap "escritorio: el icono de la bandeja saca «Quitar con seguridad E:» de la otra memoria" u4 texto 580 535 600 560 "Quitar con seguridad E:"
 mira "escritorio: y desde la bandeja también se quita con seguridad; las dos memorias quedan sanas" \
-  "^escritorio: globo: Ya puede quitar la memoria W:$" "^disco 2: quitado con seguridad\.$"
-if [ "$(grep -c "^escritorio: globo: Ya puede quitar la memoria W:$" $S)" = 2 ] && ! grep -q "sin «quitar con seguridad»" $S && sano $Q/ea.img && sano $Q/eb.img; then
+  "^escritorio: globo: Ya puede quitar la memoria E:$" "^disco 2: quitado con seguridad\.$"
+if [ "$(grep -c "^escritorio: globo: Ya puede quitar la memoria E:$" $S)" = 2 ] && ! grep -q "sin «quitar con seguridad»" $S && sano $Q/ea.img && sano $Q/eb.img; then
   ok "escritorio: las dos memorias se han quitado con seguridad (ninguna «a lo bruto») y quedan sanas (fsck.fat)"
 else ko "escritorio: las memorias no se han quitado con seguridad, o no quedan sanas:"; grep "globo\|aviso" $S | sed 's/^/        /' | head -8; fi
 else
@@ -3047,7 +3047,7 @@ for p in uordenes:ORDENES upaquete:PAQUETES uactual:ACTUALIZ uhola:HOLA; do
   python3 -I $AQUI/ccastel.py $fu -o $Q/${p%%:*}.asm -I $AQUI/nucleo32 > /dev/null 2>&1 && nasm -f bin $Q/${p%%:*}.asm -o $Q/f/${p##*:}.BIN || hechos=0
 done
 # un DESCARGA de mentira, para el gancho de la red: «DESCARGA http://prueba/ARCHIVO
-# DESTINO» copia X:\PAQUETES\ARCHIVO a DESTINO (el de verdad lo trae por HTTP)
+# DESTINO» copia D:\PAQUETES\ARCHIVO a DESTINO (el de verdad lo trae por HTTP)
 cat > $Q/udescar.cas <<'CAS'
 módulo UDescar
     modelo usuario
@@ -3062,7 +3062,7 @@ módulo UDescar
         argumentos(a, 400)
         si no palabra(a, 0, url, 200) o no palabra(a, 1, destino, 200) entonces devolver 2 fin
         si no empieza_por(url, "http://prueba/") entonces devolver 3 fin
-        copiar(origen, "X:\\PAQUETES\\")
+        copiar(origen, "D:\\PAQUETES\\")
         concatenar(origen, dirección(url[14]))
         m := abrir(origen)
         si es_error(m) entonces devolver 4 fin
@@ -3134,19 +3134,19 @@ igual_en() { rm -f $Q/x.bin; mcopy -n -i $1 "::$2" $Q/x.bin > /dev/null 2>&1 && 
 # «Actualizar todo» instalaba lo suyo); pedida con /DESDE=, sí
 cp $Q/usb.img $Q/usbsin.img; mdel -i $Q/usbsin.img ::PAQUETES/CATALOGO.FIR 2> /dev/null
 cp $Q/sis.img $Q/s0.img
-USB_IMG=$Q/usbsin.img paq $Q/s0.img sinfirma "paquetes catalogo" 'paquetes catalogo /desde=x:\paquetes'
+USB_IMG=$Q/usbsin.img paq $Q/s0.img sinfirma "paquetes catalogo" 'paquetes catalogo /desde=d:\paquetes'
 mira "(auditoría P1) una memoria USB sin CATALOGO.FIR no se usa sola (va a Internet); pedida con /DESDE=, sí" \
-  "^Trayendo http://.*/CATALOGO.TXT\.\.\.$" "^Paquetes que hay en X:.paquetes.:$" "^  saludo    2\.0  *Un programa que saluda (la 2)$"
-[ "$(grep -ci '^Paquetes que hay en X:.paquetes.:$' $S)" = 1 ] && ok "(auditoría P1) sola, la memoria sin firmar no sale: solo la de /DESDE=" || ko "(auditoría P1) la memoria sin firmar se usa sola: $(grep -ci '^Paquetes que hay en X:' $S) veces"
+  "^Trayendo http://.*/CATALOGO.TXT\.\.\.$" "^Paquetes que hay en D:.paquetes.:$" "^  saludo    2\.0  *Un programa que saluda (la 2)$"
+[ "$(grep -ci '^Paquetes que hay en D:.paquetes.:$' $S)" = 1 ] && ok "(auditoría P1) sola, la memoria sin firmar no sale: solo la de /DESDE=" || ko "(auditoría P1) la memoria sin firmar se usa sola: $(grep -ci '^Paquetes que hay en D:' $S) veces"
 
-# 1. lo instalado, el catálogo de la memoria USB (lo encuentra solo: X:\PAQUETES)
+# 1. lo instalado, el catálogo de la memoria USB (lo encuentra solo: D:\PAQUETES)
 # e instalar un archivo de paquete de la memoria, con lo que necesita (del catálogo)
 cp $Q/sis.img $Q/s1.img
-paq $Q/s1.img uno "paquetes lista" "paquetes catalogo" 'paquetes instala x:\paquetes\saludo1.hpq' ":pausa 3" "paquetes lista" saludo
-mira "PAQUETES LISTA: lo apuntado en C:\\HISPA\\PAQUETES (base 0.7); CATALOGO: lo de la memoria USB (X:\\PAQUETES, que encuentra solo), cada uno con su versión más nueva" \
-  "^  base      0.7     El sistema base (de prueba)$" "^1 paquetes\.$" "^Paquetes que hay en X:.PAQUETES.:$" "^  letras    1\.1  *Unas letras, mejores$" \
+paq $Q/s1.img uno "paquetes lista" "paquetes catalogo" 'paquetes instala d:\paquetes\saludo1.hpq' ":pausa 3" "paquetes lista" saludo
+mira "PAQUETES LISTA: lo apuntado en C:\\HISPA\\PAQUETES (base 0.7); CATALOGO: lo de la memoria USB (D:\\PAQUETES, que encuentra solo), cada uno con su versión más nueva" \
+  "^  base      0.7     El sistema base (de prueba)$" "^1 paquetes\.$" "^Paquetes que hay en D:.PAQUETES.:$" "^  letras    1\.1  *Unas letras, mejores$" \
   "^  saludo    2\.0  *Un programa que saluda (la 2)$"
-mira "PAQUETES INSTALA X:\\PAQUETES\\SALUDO1.HPQ: antes, lo que necesita (letras, la más nueva del catálogo; base y el núcleo ya están), comprobando las sumas de todo; y el programa nuevo se lanza por su nombre (PATH con C:\\HISPA)" \
+mira "PAQUETES INSTALA D:\\PAQUETES\\SALUDO1.HPQ: antes, lo que necesita (letras, la más nueva del catálogo; base y el núcleo ya están), comprobando las sumas de todo; y el programa nuevo se lanza por su nombre (PATH con C:\\HISPA)" \
   "^Se va a instalar: letras 1\.1, saludo 1\.0$" "^Las sumas (SHA-256) de todos los archivos están bien\.$" "^  instalado letras 1\.1$" "^  instalado saludo 1\.0$" "^Hecho\.$" \
   "^  saludo    1\.0     Un programa que saluda$" "^3 paquetes\.$" "^hola desde el anillo 3" "^(C:.HISPA.SALUDO.BIN ha acabado con el código 3)$"
 if sano $Q/s1.img && sin_restos $Q/s1.img && igual_en $Q/s1.img HISPA/SALUDO.BIN $F/HOLA.BIN && igual_en $Q/s1.img HISPA/SALUDO.DAT $F/GRANDE.DAT \
@@ -3210,9 +3210,9 @@ else ko "INSTALA no olvida lo quitado:"; cat $Q/quitados.txt 2> /dev/null | sed 
 cp $Q/s1.img $Q/s4.img
 printf 'cambiado a mano\r\n' > $Q/cambiado.txt; mcopy -o -i $Q/s4.img $Q/cambiado.txt ::DOCS/LETRAS/A.TXT
 cp $Q/s4.img $Q/s40.img
-paq $Q/s4.img malo 'paquetes instala x:\paquetes\malo.hpq' "paquetes instala choque" "paquetes quita letras" 'paquetes mira x:\paquetes\malo.hpq' "paquetes comprueba" "paquetes quita nadie" "paquetes instala nadie"
+paq $Q/s4.img malo 'paquetes instala d:\paquetes\malo.hpq' "paquetes instala choque" "paquetes quita letras" 'paquetes mira d:\paquetes\malo.hpq' "paquetes comprueba" "paquetes quita nadie" "paquetes instala nadie"
 mira "una suma mala (MALO.HPQ, un octeto cambiado): se ve antes de copiar nada, y no se instala nada; MIRA dice lo mismo" \
-  "^paquetes: X:.paquetes.malo\.hpq: la suma de .MALO2\.DAT no es la suya: el paquete está estropeado$" "^No se instala nada: el disco queda como estaba\.$" \
+  "^paquetes: D:.paquetes.malo\.hpq: la suma de .MALO2\.DAT no es la suya: el paquete está estropeado$" "^No se instala nada: el disco queda como estaba\.$" \
   "^  .MALO2\.DAT  *70000 octetos$"
 mira "lo que choca (choque no puede estar con saludo), quitar lo que otro necesita (letras, que necesita saludo) y lo que no hay: se dice, y no se hace" \
   "^paquetes: choque no puede estar con saludo, que está instalado: quítelo antes (PAQUETES QUITA saludo)$" "^paquetes: letras no se quita: lo necesita saludo (quite antes saludo, o /FORZAR)$" \
@@ -3294,7 +3294,7 @@ USB_IMG=$Q/usbg.img paq $Q/sg.img grupos "paquetes grupos" "paquetes instala gru
 tr -d '\r' < $Q/grupos.sal > $Q/grupos.txt
 S=$Q/grupos.txt
 mira "PAQUETES GRUPOS: cada grupo, con lo que lleva y cómo está (nadie: no está en el catálogo)" \
-  "^Grupos de paquetes de X:.PAQUETES.:$" "^  textos        Los textos: 0 de 2 instalados (faltan [0-9]* K)$" "^      letras, saludo$" \
+  "^Grupos de paquetes de D:.PAQUETES.:$" "^  textos        Los textos: 0 de 2 instalados (faltan [0-9]* K)$" "^      letras, saludo$" \
   "^      letras, nadie (no está en el catálogo)$" "^  conbase       Con la base: 1 de 2 instalados"
 mira "INSTALA GRUPO=textos: todo, en orden (letras antes, que saludo lo necesita), con las sumas; y el resumen" \
   "^Grupo «Los textos» (textos): letras saludo$" "^Se va a instalar: letras 1\.1, saludo 2\.0$" "^  instalado saludo 2\.0$" "^Grupo textos: 2 instalados, 0 ya estaban, 0 fallos\.$"
@@ -3353,7 +3353,7 @@ CAPTURAS=$G ESCRIBE=1 SATA=$Q/s8.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEM
   ":clic 200 216" ":clic 310 471" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 4" ":captura pq3" ":clic 600 471" ":pausa 4" ":captura pq4" ":clic 661 71" ":pausa 3" ":captura pq5" > $Q/ventana.sal 2>&1
 miracap "el menú Inicio trae «Actualizar» (en la columna de la derecha): abre la ventana «Programas y actualizaciones»" pq0 negrita 256 330 264 338 Actualizar
 miracap "la ventana: lo instalado (base 0.7) y lo del catálogo de la memoria USB, con su firma buena (choque, letras, saludo: «(no)» instalados), cada uno con su versión y lo que es; y el botón «Buscar novedades»" pq1 \
-  negrita 150 90 154 94 "Programas y actualizaciones" texto 150 109 154 113 'Los paquetes, de X:\PAQUETES\' negrita 112 163 116 167 base \
+  negrita 150 90 154 94 "Programas y actualizaciones" texto 150 109 154 113 'Los paquetes, de D:\PAQUETES\' negrita 112 163 116 167 base \
   texto 208 183 212 187 "(no)" negrita 112 223 116 227 saludo texto 304 223 308 227 "2.0" negrita 132 458 136 462 Actualizarlo \
   negrita 536 456 540 462 "Buscar novedades" negrita 576 107 584 113 "(firma buena)"
 miracap "con el botón «Instalarlo», saludo (y antes letras, que lo necesita): lo que dice PAQUETES sale abajo" pq2 \
@@ -3441,14 +3441,14 @@ cp $F/paq/* $Q/u2/; sed -i 's/Unas letras, mejores/Unas letras, peores/' $Q/u2/C
 cp $F/paq/* $Q/u3/; rm $Q/u3/CATALOGO.FIR
 for u in 2 3; do mkfs.fat -F 16 -n MEMORIA -C $Q/usb$u.img 16384 > /dev/null && mmd -i $Q/usb$u.img ::PAQUETES && mcopy -i $Q/usb$u.img $Q/u$u/* ::PAQUETES/; done
 cp $Q/sis.img $Q/s9.img
-paq $Q/s9.img firma 'paquetes firma x:\paquetes\catalogo.txt' ":pausa 3" 'paquetes firma x:\paquetes\letras1.hpq' "paquetes catalogo /desde=http://prueba/" ":pausa 3" "paquetes catalogo /desde=http://prueba/nada/" ":pausa 2"
-USB_IMG=$Q/usb2.img paq $Q/s9.img firma2 'paquetes firma x:\paquetes\catalogo.txt' ":pausa 3" "paquetes instala letras /desde=http://prueba/" ":pausa 3" "paquetes catalogo" ":pausa 3"
+paq $Q/s9.img firma 'paquetes firma d:\paquetes\catalogo.txt' ":pausa 3" 'paquetes firma d:\paquetes\letras1.hpq' "paquetes catalogo /desde=http://prueba/" ":pausa 3" "paquetes catalogo /desde=http://prueba/nada/" ":pausa 2"
+USB_IMG=$Q/usb2.img paq $Q/s9.img firma2 'paquetes firma d:\paquetes\catalogo.txt' ":pausa 3" "paquetes instala letras /desde=http://prueba/" ":pausa 3" "paquetes catalogo" ":pausa 3"
 USB_IMG=$Q/usb3.img paq $Q/s9.img firma3 "paquetes instala letras /desde=http://prueba/" ":pausa 2" "paquetes catalogo" ":pausa 2"
 cat $Q/firma2.sal $Q/firma3.sal >> $Q/firma.sal; S=$Q/firma.sal
 mira "la firma (Ed25519, en Castel): PAQUETES FIRMA dice si es buena; el catálogo de Internet firmado se usa (y lo dice); cambiado una letra, o sin su CATALOGO.FIR, no se usa nada de él; de una carpeta, sin firma, sí; y si el servidor aún no tiene catálogo (404), lo dice en llano" \
-  "^La firma de X:.paquetes.catalogo\.txt es buena (la clave [0-9a-f]\{16\}; [0-9]* tics)\.$" "^paquetes: no está su firma (X:.paquetes.letras1\.FIR), o no se entiende$" \
+  "^La firma de D:.paquetes.catalogo\.txt es buena (la clave [0-9a-f]\{16\}; [0-9]* tics)\.$" "^paquetes: no está su firma (D:.paquetes.letras1\.FIR), o no se entiende$" \
   "^La firma del catálogo es buena (la clave [0-9a-f]\{16\}; [0-9]* tics)\.$" "^  letras    1\.1  *Unas letras, mejores$" \
-  "^La firma de X:.paquetes.catalogo\.txt NO es buena\.$" "^paquetes: la firma del catálogo NO es buena: no se usa nada de él$" \
+  "^La firma de D:.paquetes.catalogo\.txt NO es buena\.$" "^paquetes: la firma del catálogo NO es buena: no se usa nada de él$" \
   "^paquetes: el catálogo de Internet no trae su firma (CATALOGO.FIR): no se usa$" "^  letras    1\.1  *Unas letras, mejores$" \
   "^Todavía no hay actualizaciones publicadas en el servidor\.$"
 if [ "$(grep -c '^paquetes: la firma del catálogo NO es buena' $S)" = 2 ] && ! grep -q '^  instalado' $S && sano $Q/s9.img && [ "$(mdir -/ -b -i $Q/s9.img ::HISPA/PAQUETES 2> /dev/null | grep -v 'BAJADAS\|/SERIE.TXT$' | tr '\n' ' ')" = "::/HISPA/PAQUETES/BASE.PQI " ]; then    # ((USUARIOS) SERIE.TXT: la del catálogo bueno)
@@ -3460,7 +3460,7 @@ else ko "con la firma mala se ha usado algo:"; lista_de $Q/s9.img | sed 's/^/   
 # sin ponerse al día: se va a Internet. Con /DESDE= (pedida), no
 S=$Q/firma2.sal
 mira "(acer-firma) la memoria encontrada sola con la firma mala: no se usa, y se mira en Internet (antes: «Todo está al día» y no instalaba nada)" \
-  "^paquetes: no se usa la carpeta X:.PAQUETES. (su catálogo no lleva la firma buena): se mira en Internet$" "^Trayendo http://actualiza\.hispados\.es/pentium/CATALOGO\.TXT\.\.\.$"
+  "^paquetes: no se usa la carpeta D:.PAQUETES. (su catálogo no lleva la firma buena): se mira en Internet$" "^Trayendo http://actualiza\.hispados\.es/pentium/CATALOGO\.TXT\.\.\.$"
 [ "$(grep -c '^paquetes: no se usa la carpeta' $Q/firma.sal)" = 1 ] && ok "(acer-firma) con /DESDE= (la carpeta pedida) o Internet, no se cambia de origen: solo la encontrada sola" || ko "(acer-firma) se ha cambiado de origen $(grep -c '^paquetes: no se usa la carpeta' $Q/firma.sal) veces (tenía que ser 1)"
 S=$Q/firma.sal
 
@@ -3475,7 +3475,7 @@ cp $F/NUC07.BIN $Q/NUCLEO.BIN
 printf '[hispa]\r\nusuario=Prueba\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $Q/HISPA10.INI
 mcopy -i $Q/s10.img $Q/GRUB.CFG $Q/NUCLEO.BIN ::HISPA/ && mcopy -i $Q/s10.img $Q/HISPA10.INI ::HISPA/HISPA.INI
 # (con HISPA.INI, Prueba es administrador sin contraseña: el núcleo pregunta, «S»)
-paq $Q/s10.img nucleo 'paquetes instala x:\paquetes\base09.hpq' ":pausa 2" "s" ":pausa 3" "paquetes lista" 'paquetes instala x:\paquetes\base091.hpq' ":pausa 2" "s" ":pausa 3"
+paq $Q/s10.img nucleo 'paquetes instala d:\paquetes\base09.hpq' ":pausa 2" "s" ":pausa 3" "paquetes lista" 'paquetes instala d:\paquetes\base091.hpq' ":pausa 2" "s" ":pausa 3"
 mira "PAQUETES con un núcleo nuevo (\\HISPA\\NUCLEO.BIN): lo instala y pide reiniciar; si no arrancara, vuelve el de antes" \
   "^  instalado base 0\.9$" "^reiniciar|Reinicie para usar el núcleo nuevo; si no arranca, vuelve el de antes\.$" "^  base      0\.9 " "^  instalado base 0\.9\.1$"
 saca $Q/s10.img HISPA/GRUB.CFG $Q/grub10.cfg; saca $Q/s10.img HISPA/GRUBENV $Q/grubenv10
@@ -4437,7 +4437,7 @@ rm -f $Y/mem.img $Y/sata.img
 mkfs.fat -C -F 16 -n MEMORIA $Y/mem.img 32768 > /dev/null
 mkfs.fat -C -F 16 -n SATA $Y/sata.img 65536 > /dev/null
 # 1. «pc», en el escritorio: Mi equipo > Propiedades; guardar el informe en la
-# memoria (X:); las propiedades (General, Controlador, Recursos); copiar el
+# memoria (D:); las propiedades (General, Controlador, Recursos); copiar el
 # informe; e Inicio > Configuración > «Administrador de dispositivos...»
 USBS="-device usb-ehci,id=e -device usb-kbd,bus=e.0 -device usb-mouse,bus=e.0 -device usb-tablet,bus=e.0 -drive id=mu,file=$Y/mem.img,format=raw,if=none -device usb-storage,bus=e.0,drive=mu"
 CAPTURAS=$G ESCRIBE=1 SATA=$Y/sata.img SOLO_LECTURA=1 MODULOS=$Y/ACPI.BIN,$Y/DISPOSIT.BIN,$Y/EQUIPO.BIN,$Y/RED.BIN ARRANQUE="escritorio escritura=usb unidad=M acpicada=1" \
@@ -4461,11 +4461,11 @@ miracap "con «*», desplegado todo: el árbol por categorías, con el controlad
   texto 400 120 760 520 RED.BIN texto 400 120 760 520 ahci.cas texto 30 60 700 100 "Guardar informe"
 miracap "las categorías se cierran con la flecha izquierda; la tableta USB, «SIN CONTROLADOR» con su «!», fondo naranja y su franja" dv10 \
   negrita 40 120 400 520 "[+] Discos (2)" negrita 40 120 400 520 "[+] Red (1)" negrita 40 120 760 520 "! QEMU USB Tablet" texto 300 120 720 520 "SIN CONTROLADOR"
-miracap "«Guardar informe»: dónde lo ha dejado (la memoria USB, X:)" dv3 texto 30 520 760 545 "Informe guardado en X:\\DISPOSIT.TXT"
+miracap "«Guardar informe»: dónde lo ha dejado (la memoria USB, D:)" dv3 texto 30 520 760 545 "Informe guardado en D:\\DISPOSIT.TXT"
 mcopy -n -i $Y/mem.img ::DISPOSIT.TXT $Y/disposit.437 > /dev/null 2>&1
 iconv -f CP437 -t UTF-8 < $Y/disposit.437 2> /dev/null | tr -d '\r' > $Y/disposit.txt
 S=$Y/disposit.txt
-mira "el informe (X:\\DISPOSIT.TXT): el equipo, el resumen y, lo primero, lo que no tiene controlador" \
+mira "el informe (D:\\DISPOSIT.TXT): el equipo, el resumen y, lo primero, lo que no tiene controlador" \
   "^Administrador de dispositivos de Hispa-Pentium$" "^Resumen: [0-9]* dispositivos; [0-9]* funcionan, [1-9][0-9]* SIN CONTROLADOR" \
   "^Lo que falta (sin controlador o con error):$" "^  \[!\]  QEMU USB Tablet  \[0627:0001; Teclado y ratón\]$"
 mira "el PCI: cada aparato con su nombre, su identificador, su controlador, sus zonas medidas y su IRQ" \
@@ -4480,13 +4480,13 @@ mira "el USB: el teclado y el ratón (usbhid.cas), la memoria (usbalm.cas), con 
   "^  \[OK\] QEMU USB Keyboard  \[0627:0001\]$" "^  \[OK\] QEMU USB Mouse  \[0627:0001\]$" "^       Controlador: usbhid.cas (en el núcleo)$" \
   "^  \[OK\] QEMU USB HARDDRIVE  \[46F4:0001\]$" "^       Controlador: usbalm.cas (en el núcleo)$" "^       Cuelga de: Intel ICH4: USB 2.0 (EHCI)$"
 mira "los discos: el SATA y la memoria, con su tamaño y sus unidades" "^  \[OK\] QEMU HARDDISK (64 MB)$" "^       Detalle: 64 MB; unidades C:; de solo lectura$" \
-  "^       Detalle: 32 MB; unidades X:; se puede escribir$" "^       Cuelga de: QEMU USB HARDDRIVE$"
+  "^       Detalle: 32 MB; unidades D:; se puede escribir$" "^       Cuelga de: QEMU USB HARDDRIVE$"
 mira "lo de siempre: el teclado y el ratón PS/2, el reloj, el 8253, los 8259 y COM1, con lo que dice ACPI de ellos" \
   "^  \[OK\] Teclado PS/2  \[PNP0303\]$" "^       En ACPI: .*KBD_$" "^  \[OK\] Ratón PS/2  \[PNP0F13\]$" "^  \[OK\] Reloj de la CMOS (fecha y hora)  \[PNP0B00\]$" \
   "^  \[OK\] Puerto serie COM1  \[PNP0501\]$" "^       Puertos: 03F8-03FF (8 octetos)$"
 mira "ACPI: el sistema (ACPI.BIN), la batería con su carga y su salud, el adaptador, y lo que no tiene controlador (la disquetera, el puerto paralelo, el HPET)" \
   "^  \[OK\] Sistema ACPI (apagar, reiniciar y la batería)  \[ACPI\]$" "^  \[OK\] Batería  \[PNP0C0A\]$" "^       Carga: 55 %, cargando$" \
-  "^       Salud: 68 % (guarda 5000 de 7350 mAh" "^  \[OK\] Adaptador de corriente  \[ACPI0003\]$" "^       Corriente: enchufado$" "^  \[!\]  Controladora de disquetes  \[PNP0700\]$" \
+  "^       Salud: 68 % según el equipo (guarda 5000 de 7350 mAh" "^  \[OK\] Adaptador de corriente  \[ACPI0003\]$" "^       Corriente: enchufado$" "^  \[!\]  Controladora de disquetes  \[PNP0700\]$" \
   "^  \[OK\] Bus PCI  \[PNP0A03\]$"
 mira "el procesador (CPUID)" "^== Procesador ==$" "^  \[OK\] QEMU Virtual CPU" "^       Firma: [0-9A-F]* (CPUID 1)$"
 miracap "las propiedades (Intro en la tarjeta gráfica): General, con su signo y su estado" dv4 negrita 100 60 700 100 "Propiedades: QEMU/Bochs" \
@@ -5936,7 +5936,7 @@ if [ $hechos = 1 ]; then
   ESCRIBE=1 SATA=$X/s1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000 -device usb-ehci,id=u -drive id=mu,file=$X/usb.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mu" \
     $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "\\otra\\red" ":pausa 2" "\\otra\\tls" ":pausa 2" \
     "copy \\document\\leeme.txt \\hispa\\nucleo.bin" "del \\hispa\\red.bin" "type \\hispa\\wifi.ini" "md \\hispa\\otra" "type \\hispa\\hispa.ini" \
-    "\\otra\\paquetes instala x:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala x:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
+    "\\otra\\paquetes instala d:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala d:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
     "ipconfig" ":pausa 8" "sshd /encender" ":pausa 25" "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" \
     "admin" ":pausa 1" "s" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
   tr -d '\r' < $X/t.sal > $X/t.txt
@@ -6109,19 +6109,19 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
     ":doble 62 185" ":pausa 3" "escudo /descarga C:\\ARCH\\SUMAZIP.ZIP" ":pausa 4" ":captura es4" ":tecla ret" ":pausa 3" > $E/e.sal 2>&1
   tr -d '\r' < $E/e.sal > $E/e.txt
   S=$E/e.txt
-  mira "el escritorio lanza ESCUDO /VIGILAR, que ve la memoria enchufada y pregunta (ESCUDO /PREGUNTA W:)" \
-    "escudo: vigilando las unidades (memorias USB y CD)$" "^escudo: unidad nueva W: (MEMORIA, medio 3)$" "^escudo: pregunta W: revisar$"
+  mira "el escritorio lanza ESCUDO /VIGILAR, que ve la memoria enchufada y pregunta (ESCUDO /PREGUNTA E:)" \
+    "escudo: vigilando las unidades (memorias USB y CD)$" "^escudo: unidad nueva E: (MEMORIA, medio 3)$" "^escudo: pregunta E: revisar$"
   miracap "el escudo en la bandeja (a la derecha, junto al reloj)" es0 rgb 721 576 3b82f6 rgb 721 581 ffffff
-  miracap "«¿Revisar la memoria USB W: (MEMORIA)?», con «Revisar» y «Ahora no»" es1 negrita 150 180 700 240 "¿Revisar la memoria USB W: (MEMORIA)?" \
+  miracap "«¿Revisar la memoria USB E: (MEMORIA)?», con «Revisar» y «Ahora no»" es1 negrita 150 180 700 240 "¿Revisar la memoria USB E: (MEMORIA)?" \
     negrita 300 340 700 400 "Revisar" texto 300 340 700 400 "Ahora no"
-  mira "la revisión de la memoria: EICAR suelto y en el ZIP, y el aviso de AUTORUN.INF" "^escudo: encontrado: W:.EICAR.COM: Eicar-Test-Signature$" \
-    "^escudo: encontrado: W:.EICAR.ZIP > prueba/eicar.com: Eicar-Test-Signature$" "^escudo: ventana: revisión de W: acabada: 4 archivos, 3 encontrados$"
+  mira "la revisión de la memoria: EICAR suelto y en el ZIP, y el aviso de AUTORUN.INF" "^escudo: encontrado: E:.EICAR.COM: Eicar-Test-Signature$" \
+    "^escudo: encontrado: E:.EICAR.ZIP > prueba/eicar.com: Eicar-Test-Signature$" "^escudo: ventana: revisión de E: acabada: 4 archivos, 3 encontrados$"
   miracap "lo encontrado, con su signo y su palabra ([!], [i]), y qué hacer con cada uno" es2 negrita 80 180 720 260 "[!] Encontrados: 3 (2 con firmas de virus)." \
-    texto 80 230 720 320 "[!] W:\\EICAR.COM: Eicar-Test-Signature" texto 80 230 720 320 "[i] W:\\AUTORUN.INF: aviso: AUTORUN.INF" \
+    texto 80 230 720 320 "[!] E:\\EICAR.COM: Eicar-Test-Signature" texto 80 230 720 320 "[i] E:\\AUTORUN.INF: aviso: AUTORUN.INF" \
     negrita 80 450 300 500 "A cuarentena" texto 80 450 720 500 "Dejarlo"
-  mira "Intro, Intro: los dos a la cuarentena" "^escudo: en cuarentena: W:.EICAR.COM (Eicar-Test-Signature) -> Q0000001.CUA$" \
-    "^escudo: en cuarentena: W:.EICAR.ZIP (Eicar-Test-Signature) -> Q0000002.CUA$"
-  miracap "la pestaña Cuarentena, con lo que ha entrado" es3 negrita 80 130 400 160 "Cuarentena (2)" texto 80 190 720 260 "Eicar-Test-Signature  (de W:\\EICAR.COM)"
+  mira "Intro, Intro: los dos a la cuarentena" "^escudo: en cuarentena: E:.EICAR.COM (Eicar-Test-Signature) -> Q0000001.CUA$" \
+    "^escudo: en cuarentena: E:.EICAR.ZIP (Eicar-Test-Signature) -> Q0000002.CUA$"
+  miracap "la pestaña Cuarentena, con lo que ha entrado" es3 negrita 80 130 400 160 "Cuarentena (2)" texto 80 190 720 260 "Eicar-Test-Signature  (de E:\\EICAR.COM)"
   mira "ESCUDO /DESCARGA (lo que lanza el Navegador): encontrado, se avisa en su cuadro y va a la cuarentena con Intro" \
     "^escudo: descarga C:.ARCH.SUMAZIP.ZIP: Hispa.Prueba.SumaMD5-1$" "^escudo: aviso: C:.ARCH.SUMAZIP.ZIP: Hispa.Prueba.SumaMD5-1$" \
     "^escudo: en cuarentena: C:.ARCH.SUMAZIP.ZIP (Hispa.Prueba.SumaMD5-1) -> Q0000003.CUA$"
@@ -6160,7 +6160,7 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
       rm -f $E/rel.txt
       RELOJ_A=$E/rel.txt CAPTURAS=$G DISCO=$E/r.img MAQUINA=pc ARRANQUE=ordenes MODULOS= MEMORIA=160 \
         QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$E/u.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu -drive id=cd,file=$E/cd.iso,media=cdrom,if=none,readonly=on -device ide-cd,drive=cd,bus=ide.1,unit=0" \
-        $AQUI/nucleo32/probar.sh "" ":pausa 3" ":reloj copia" "copy X:\\GRANDE.BIN X:\\COPIA.BIN" ":hasta 400 2 C:.>" "escudo X:\\COPIA.BIN" ":hasta 200 3 C:.>" \
+        $AQUI/nucleo32/probar.sh "" ":pausa 3" ":reloj copia" "copy E:\\GRANDE.BIN E:\\COPIA.BIN" ":hasta 400 2 C:.>" "escudo E:\\COPIA.BIN" ":hasta 200 3 C:.>" \
         "escudo D:" ":hasta 200 4 C:.>" > $E/rap.sal 2>&1
       tr -d '\r' < $E/rap.sal > $E/rap.txt
       T1=$(sed -n 's/^copia \([0-9.]*\)$/\1/p' $E/rel.txt); T2=$(sed -n 's/^C:\.> 2 \([0-9.]*\)$/\1/p' $E/rel.txt)
