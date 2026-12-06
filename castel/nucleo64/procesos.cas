@@ -2203,6 +2203,53 @@ módulo Procesos
         devolver s
     fin
 
+    ; [servidor, MariaDB] (rt_sigtimedwait) la primera de «conj» que esté
+    ; pendiente (del hilo h o, si no, del proceso p), fuera de las pendientes
+    ; y sin entregarla (0: ninguna); en «info», su código y quién
+    público función saca_de(p: puntero a Proceso, h: puntero a Hilo, conj: nat64, ref info: nat64): nat64
+        variable b, x, s: nat64
+        s := 0
+        info := 0
+        b := toma(dirección(p.h_cerrojo))
+        x := h.s_pend yb conj
+        si x <> 0 entonces
+            s := nat64(bajo(x)) + 1
+            h.s_pend := h.s_pend yb (nob bit_de(s))
+            info := h.s_info[nat32(s) - 1]
+        sino
+            x := p.s_pend yb conj
+            si x <> 0 entonces
+                s := nat64(bajo(x)) + 1
+                p.s_pend := p.s_pend yb (nob bit_de(s))
+                info := p.s_info[nat32(s) - 1]
+            fin
+        fin
+        suelta(dirección(p.h_cerrojo), b)
+        devolver s
+    fin
+
+    ; [servidor] mientras rt_sigtimedwait espera, las de «conj» abiertas en el
+    ; hilo h (como Linux: quien manda una mira la máscara del hilo, con el
+    ; cerrojo de las señales, y le despierta); devuelve la máscara de antes,
+    ; que vuelve con cierra_tras_esperar (las de «conj» no se entregan: las
+    ; saca saca_de antes de volver al programa)
+    público función abre_para_esperar(p: puntero a Proceso, h: puntero a Hilo, conj: nat64): nat64
+        variable b, viejo: nat64
+        b := toma(dirección(p.h_cerrojo))
+        viejo := h.s_másc
+        h.s_másc := viejo yb (nob conj)
+        suelta(dirección(p.h_cerrojo), b)
+        devolver viejo
+    fin
+
+    público función cierra_tras_esperar(p: puntero a Proceso, h: puntero a Hilo, viejo: nat64)
+        variable b: nat64
+        b := toma(dirección(p.h_cerrojo))
+        h.s_másc := viejo yb (nob nat64(NO_BLOQUEABLES))
+        h.s_atiende := h.s_atiende yb h.s_másc
+        suelta(dirección(p.h_cerrojo), b)
+    fin
+
     ; el bit más bajo puesto de x (que no es 0)
     función bajo(x: nat64): nat32
         variable r: nat64

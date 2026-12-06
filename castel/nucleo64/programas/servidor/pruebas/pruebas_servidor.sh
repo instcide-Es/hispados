@@ -34,6 +34,15 @@
 #              DOWNGRD), 1.1 y el SCSV fuera, curl, datos grandes con
 #              KeyUpdate; y en QEMU, Hispa-64 de servidor TLS (el puerto
 #              abierto con SEGURIDAD) y de cliente contra un s_server
+#   datos      (fase 1, etapa 5; no va en las de siempre: «datos» a mano)
+#              MariaDB (el paquete de paquetes/mariadb/receta.sh, en
+#              build/mariadb/paquete/prog o MARIADB_PAQ) en Hispa-64 con
+#              «servidor» y la casa en un NVMe: arranca con SERVICIO y crea su
+#              base la primera vez; una base y una tabla con eñes y acentos
+#              (utf8mb4) por el cliente (MARIADB -e "source ...", por SSH); parar limpio,
+#              arrancar y los datos siguen; SIGKILL a mitad de escrituras e
+#              InnoDB se recupera (lo confirmado sigue; CHECK TABLE bien);
+#              MARIADB-DUMP; «SERVICIO apagar» y fsck.fat de la casa
 # Lo que arranca va en su propio grupo (setsid) y se para con kill -- -PGID;
 # toda espera tiene su plazo. Última línea: «servidor: N bien, M mal».
 set -u
@@ -784,5 +793,147 @@ open('p3m', 'wb').write(b)" ) > "$L/certs.txt" 2>&1
   para_grupos
 fi
 
+if [[ " $PARTES " == *" datos "* ]]; then
+  QD=$W/datos; mkdir -p "$QD"
+  MP=${MARIADB_PAQ:-$R/build/mariadb/paquete/prog}
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys mariadb.servicio; do [ -f "$MP/$p" ] || falta="$falta $p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy mtype ssh ssh-keygen fsck.fat; do command -v $h > /dev/null || falta="$falta $h"; done
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[datos] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN) (el paquete: castel/nucleo64/paquetes/mariadb/receta.sh)"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$QD/disco.img; truncate -s 640M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 8 -R 32832 -n CASA -C "$QD/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$QD/casa.part" > /dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$QD/k" -C prueba
+  mkdir -p "$QD/c/.hispa/servicios" "$QD/c/.ssh" "$QD/c/prueba"
+  cp "$QD/k.pub" "$QD/c/.ssh/authorized_keys"
+  cp "$MP/mariadb.servicio" "$QD/c/.hispa/servicios/mariadb.servicio"
+  printf 'descripcion=Entrar por SSH\norden=SSHD --servicio --por-minuto 500\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$QD/c/.hispa/servicios/sshd.servicio"
+  printf 'arranque=no\norden=HORAD --servicio\nusuario=hora\n' > "$QD/c/.hispa/servicios/hora.servicio"
+  # lo que se le da al cliente (por SSH: «MARIADB ... -e "source ARCHIVO"»), en UTF-8
+  cat > "$QD/c/prueba/crea.sql" <<'SQL'
+CREATE DATABASE prueba CHARACTER SET utf8mb4 COLLATE utf8mb4_uca1400_ai_ci;
+USE prueba;
+CREATE TABLE gente (id INT PRIMARY KEY AUTO_INCREMENT, nombre VARCHAR(100) NOT NULL, ciudad VARCHAR(60)) ENGINE=InnoDB;
+INSERT INTO gente (nombre, ciudad) VALUES ('Íñigo Muñoz', 'Logroño'), ('Begoña Ibáñez', 'Cádiz'), ('José María Peña', 'Ourense'), ('Ñandú Güemes', 'Ávila €');
+CREATE TABLE muchas (id INT PRIMARY KEY AUTO_INCREMENT, n INT NOT NULL, t VARCHAR(400) NOT NULL) ENGINE=InnoDB;
+DELIMITER //
+CREATE PROCEDURE llena(IN cuantas INT)
+BEGIN
+  DECLARE i INT DEFAULT 0;
+  WHILE i < cuantas DO
+    INSERT INTO muchas (n, t) VALUES (i, REPEAT('añadido ñ ', 30));
+    SET i = i + 1;
+  END WHILE;
+END//
+DELIMITER ;
+SQL
+  cat > "$QD/c/prueba/lee.sql" <<'SQL'
+SELECT CONCAT(id, '|', nombre, '|', ciudad, '|', HEX(nombre)) FROM prueba.gente ORDER BY id;
+SQL
+  cat > "$QD/c/prueba/vars.sql" <<'SQL'
+SELECT CONCAT_WS('|', @@version, @@character_set_server, @@collation_server, @@lower_case_table_names, @@bind_address, @@port, @@innodb_buffer_pool_size, @@default_storage_engine, (SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA='prueba' AND TABLE_NAME='gente'), (SELECT GROUP_CONCAT(ENGINE ORDER BY ENGINE) FROM information_schema.ENGINES WHERE SUPPORT IN ('YES','DEFAULT')));
+SQL
+  printf 'CALL prueba.llena(100000);\n' > "$QD/c/prueba/llena.sql"
+  printf 'SELECT COUNT(*) FROM prueba.muchas;\n' > "$QD/c/prueba/cuenta.sql"
+  printf 'CHECK TABLE prueba.muchas, prueba.gente;\nSELECT CONCAT(COUNT(*), "|", COALESCE(MAX(id), 0), "|", COUNT(DISTINCT n)) FROM prueba.muchas;\n' > "$QD/c/prueba/comprueba.sql"
+  (cd "$QD/c" && mcopy -s -i "$QD/casa.part" .hispa .ssh prueba ::/)
+  dd if="$QD/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  P22=$((20000 + RANDOM % 20000))
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
+  for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MP/$p"; done
+  [ -f "$T/prog/ld-musl-x86_64.so.1" ] && MODS="$MODS,$T/prog/ld-musl-x86_64.so.1"
+  # shellcheck disable=SC2086
+  lanza "$QD/qemu.txt" timeout 1500 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$QD/serie.txt" \
+    -monitor unix:"$QD/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw,cache=unsafe -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22
+  QP=$PG
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$QD/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
+  dsh() { timeout 120 ssh $SO -i "$QD/k" root@127.0.0.1 "$@" 2>> "$QD/ssh-err.txt"; }
+  CL="MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306"
+  sql() { dsh "$CL -N -B -e \"source /casa/prueba/$1\""; }     # (SSHD no tiene «<»: source del cliente)
+  dhay() { serie "$QD/serie.txt" | grep -qE -- "$1"; }
+  dcuenta() { serie "$QD/serie.txt" | grep -cE -- "$1"; }
+  desp() { local k; for k in $(seq 1 $(($2 * 2))); do dhay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  despn() { local k; for k in $(seq 1 $(($3 * 2))); do [ "$(dcuenta "$1")" -ge "$2" ] && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  LISTO="\[mariadb\] .*ready for connections"
+  t0=$(date +%s)
+  if desp "«sshd» arranca" 120 && desp "$LISTO" 300; then
+    ok "[datos] MariaDB arranca con SERVICIO: la primera vez crea la base del sistema (MARIADB-SERVICIO) y queda escuchando en 127.0.0.1:3306 ($(( $(date +%s) - t0 )) s desde QEMU)"
+  else ko "[datos] MariaDB no arranca: $(serie "$QD/serie.txt" | grep -E '\[mariadb\]|«mariadb»|ENOSYS|aún no tiene|Hispa-64 se ha parado' | tail -12 | paste -sd '|' | cut -c1-1500)"; fi
+  if dhay "\[mariadb\] mariadb-servicio: la base del sistema, creada; la cuenta «root», con su contraseña en /casa/.servicios/mariadb/root.cnf"; then
+    ok "[datos] la base del sistema, creada la primera vez (en datos.nuevo y renombrada), con la contraseña de root al azar en root.cnf"
+  else ko "[datos] la primera vez: $(serie "$QD/serie.txt" | grep 'mariadb-servicio' | head -4 | paste -sd '|')"; fi
+  st=$(dsh SERVICIO estado mariadb)
+  if grep -q "Estado:      en marcha" <<< "$st"; then ok "[datos] «SERVICIO estado mariadb»: en marcha"; else ko "[datos] SERVICIO estado mariadb: $(paste -sd '|' <<< "$st" | cut -c1-300)"; fi
+  o=$(dsh "$CL -e \"source /casa/prueba/crea.sql\""); c=$?
+  l=$(sql lee.sql)
+  esperado="1|Íñigo Muñoz|Logroño|$(printf 'Íñigo Muñoz' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
+2|Begoña Ibáñez|Cádiz|$(printf 'Begoña Ibáñez' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
+3|José María Peña|Ourense|$(printf 'José María Peña' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
+4|Ñandú Güemes|Ávila €|$(printf 'Ñandú Güemes' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)"
+  if [ $c = 0 ] && [ "$l" = "$esperado" ]; then
+    ok "[datos] una base y una tabla InnoDB con eñes y acentos (utf8mb4), por el cliente MARIADB: se inserta y se lee igual, y guardado en UTF-8 («$(sed -n 1p <<< "$l" | cut -d'|' -f2-3)»)"
+  else ko "[datos] crear y leer: $c «$o» | «$(paste -sd '#' <<< "$l" | cut -c1-500)» | $(tail -2 "$QD/ssh-err.txt" | paste -sd ' ')"; fi
+  v=$(sql vars.sql)
+  IFS='|' read -r vver vcs vcol vlc vbind vport vbp veng vtab vengs <<< "$v"
+  if [ "$vcs" = utf8mb4 ] && [ "$vlc" = 1 ] && [ "$vbind" = 127.0.0.1 ] && [ "$vport" = 3306 ] && [ "$vtab" = InnoDB ] && [ "$veng" = InnoDB ] \
+     && ! grep -qiE "rocksdb|spider|connect|mroonga|performance_schema|federated|archive|blackhole" <<< "$vengs"; then
+    ok "[datos] MariaDB $vver: utf8mb4 ($vcol), lower_case_table_names=1 (la casa es FAT32), 127.0.0.1:3306, buffer pool $((vbp / 1048576)) MB; los motores: $vengs"
+  else ko "[datos] las variables: «$v»"; fi
+  # parar limpio y volver a arrancar: los datos siguen
+  dsh SERVICIO para mariadb > /dev/null
+  if desp "«mariadb» parado" 90 && desp "\[mariadb\] .*Shutdown complete" 5 && ! dhay "«mariadb» no se ha parado en"; then
+    ok "[datos] «SERVICIO para mariadb»: con SIGTERM, «Shutdown complete», sin SIGKILL"
+  else ko "[datos] parar: $(serie "$QD/serie.txt" | grep -E '\[mariadb\]|«mariadb»' | tail -5 | paste -sd '|' | cut -c1-600)"; fi
+  dsh SERVICIO arranca mariadb > /dev/null
+  if despn "$LISTO" 2 120 && [ "$(sql lee.sql)" = "$esperado" ] && ! dhay "\[mariadb\] .*crash recovery"; then
+    ok "[datos] arrancada otra vez: los datos siguen (las 4 filas, iguales), sin recuperación (se paró bien)"
+  else ko "[datos] tras arrancar otra vez: «$(sql lee.sql | paste -sd '#' | cut -c1-300)» | $(serie "$QD/serie.txt" | grep -E '\[mariadb\]' | tail -4 | paste -sd '|' | cut -c1-500)"; fi
+  # SIGKILL a mitad de escrituras: InnoDB se recupera
+  lanza "$QD/llena.txt" timeout 400 ssh $SO -i "$QD/k" root@127.0.0.1 "$CL -e \"source /casa/prueba/llena.sql\""
+  LP=$PG
+  n1=0
+  for _ in $(seq 1 120); do n1=$(sql cuenta.sql); [ "${n1:-0}" -ge 300 ] 2> /dev/null && break; sleep 0.5; done
+  sleep 1
+  n2=$(sql cuenta.sql)
+  m=$(dsh MSERV mata mariadb)
+  sleep 1
+  kill -- -"$LP" 2> /dev/null
+  if [ "${n2:-0}" -ge 300 ] 2> /dev/null && grep -q "^mata: SIGKILL" <<< "$m" && despn "$LISTO" 3 240; then
+    c=$(sql comprueba.sql)
+    n3=$(tail -1 <<< "$c" | cut -d'|' -f1)
+    if [ "$(grep -c "check.*status.*OK" <<< "$c")" = 2 ] && [ "${n3:-0}" -ge "$n2" ] && [ "$(sql lee.sql)" = "$esperado" ] \
+       && dhay "\[mariadb\] .*(crash recovery|Starting final batch to recover|redo log from)" && dhay "«mariadb» .*(señal 9|SIGKILL|matado)"; then
+      ok "[datos] SIGKILL a MariaDB a mitad de escrituras (llevaba $n2 filas confirmadas, una por transacción): el gestor lo vuelve a arrancar, InnoDB se recupera del redo; $n3 filas (ninguna confirmada perdida), CHECK TABLE bien y la tabla de las eñes igual"
+    else ko "[datos] tras el SIGKILL: antes $n2, después «$n3» | $(paste -sd '#' <<< "$c" | cut -c1-300) | $(serie "$QD/serie.txt" | grep -E '\[mariadb\].*(recover|InnoDB)|«mariadb»' | tail -6 | paste -sd '|' | cut -c1-700)"; fi
+  else ko "[datos] el SIGKILL: filas $n1/$n2 «$m» | $(cat "$QD/llena.txt" | head -3 | paste -sd ' ') | $(serie "$QD/serie.txt" | grep -E '\[mariadb\]|«mariadb»' | tail -6 | paste -sd '|' | cut -c1-700)"; fi
+  # MARIADB-DUMP
+  dsh "MARIADB-DUMP --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4 -h 127.0.0.1 --skip-dump-date prueba gente" > "$QD/volcado.sql"
+  if grep -q "^CREATE TABLE \`gente\`" "$QD/volcado.sql" && grep -q "'Begoña Ibáñez','Cádiz'" "$QD/volcado.sql" && grep -q "^-- Dump completed" "$QD/volcado.sql"; then
+    ok "[datos] MARIADB-DUMP saca la tabla (con sus eñes): $(wc -c < "$QD/volcado.sql") octetos"
+  else ko "[datos] MARIADB-DUMP: $(head -c 300 "$QD/volcado.sql" | paste -sd ' ')"; fi
+  # apagar: MariaDB se para bien antes de cerrar la casa
+  dsh SERVICIO apagar > /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
+  v=$(serie "$QD/serie.txt")
+  dd if="$D" of="$QD/casa2.part" bs=512 skip="$i" count=$((f - i + 1)) status=none
+  if [ "$(grep -c '\[mariadb\] .*Shutdown complete' <<< "$v")" -ge 2 ] && grep -q "^Casa: cerrada bien" <<< "$v" && ! kill -0 "$QP" 2> /dev/null \
+     && fsck.fat -n "$QD/casa2.part" > "$QD/fsck.txt" 2>&1 && mdir -i "$QD/casa2.part" ::/.servicios/mariadb/datos/prueba > /dev/null 2>&1; then
+    ok "[datos] «SERVICIO apagar»: MariaDB se para bien («Shutdown complete»), la casa se cierra bien y fsck.fat no se queja ($(mdu -s -i "$QD/casa2.part" ::/.servicios/mariadb/datos 2> /dev/null | awk '{print $NF}' | head -1) bloques en datos/)"
+  else ko "[datos] apagar: $(grep -E '\[mariadb\].*Shutdown|^Casa|^Servidor' <<< "$v" | tail -4 | paste -sd '|' | cut -c1-400) | $(tail -3 "$QD/fsck.txt" | paste -sd ' ')"; fi
+  if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then ko "[datos] algo raro en la consola: $(grep -E 'MAL:|\*\*\* Hispa-64 se ha parado' <<< "$v" | head -3 | paste -sd '|')"; fi
+  u=$(grep -E "^El programa MARIADB.*aún no tiene" <<< "$v" | sed 's/.*la llamada al sistema \([0-9]*\).*/\1/' | sort -un | paste -sd ' ')
+  if [ -z "$u" ]; then ok "[datos] MariaDB no pide ninguna llamada al sistema que Hispa-64 no tenga"
+  else ko "[datos] MariaDB pide llamadas al sistema que Hispa-64 no tiene: $u"; fi
+  fi
+  para_grupos
+fi
 echo "servidor: $BIEN bien, $MAL mal"
 [ $MAL = 0 ]

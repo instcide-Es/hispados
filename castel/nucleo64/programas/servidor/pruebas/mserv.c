@@ -13,6 +13,8 @@
  *   MSERV tcp PUERTO      escucha y devuelve lo que llega (un eco), sin acabar
  *   MSERV mata-gestor     SIGKILL al gestor de servicios (las pruebas de --recupera)
  *   MSERV pid NOMBRE      el pid de un servicio (de servicios.pids)
+ *   MSERV mata NOMBRE     SIGKILL al proceso principal de un servicio (la
+ *                         prueba de MariaDB: que InnoDB se recupere)
  *   MSERV cuenta          cuántos procesos hay (de /proc)
  *   MSERV cf ORDEN...     cada ORDEN a /dev/cortafuegos («bien» o el error) y
  *                         luego lo que dice (las líneas vet*)
@@ -186,6 +188,15 @@ int main(int argc, char **argv)
 		printf("mata-gestor: SIGKILL al %d\n", p);
 		return kill(p, SIGKILL) == 0 ? 0 : 1;
 	}
+	if (argc >= 3 && !strcmp(argv[1], "mata")) {
+		int p = pid_de(argv[2]);
+		if (p < 2) {
+			printf("mata: no se sabe el pid de %s\n", argv[2]);
+			return 1;
+		}
+		printf("mata: SIGKILL al %d (%s)\n", p, argv[2]);
+		return kill(p, SIGKILL) == 0 ? 0 : 1;
+	}
 	if (argc >= 3 && !strcmp(argv[1], "pid")) {
 		int p = pid_de(argv[2]);
 		printf("pid: %s %d\n", argv[2], p);
@@ -325,6 +336,6 @@ int main(int argc, char **argv)
 		printf("cuenta: %d procesos\n", n);
 		return 0;
 	}
-	printf("uso: MSERV eco S | cae C | yo | lento | hora | adj MS | escribe RUTA TEXTO | tcp PUERTO | mata-gestor | pid NOMBRE | cuenta\n");
+	printf("uso: MSERV eco S | cae C | yo | lento | hora | adj MS | escribe RUTA TEXTO | tcp PUERTO | mata-gestor | mata NOMBRE | pid NOMBRE | cuenta\n");
 	return 2;
 }

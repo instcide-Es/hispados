@@ -1,0 +1,64 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# MARIADB.CNF - la configuración de MariaDB en Hispa-Servidor (el paquete
+# «mariadb»; docs/64/SERVIDOR.md, «La base de datos: MariaDB»). Es de solo
+# leer (está en la unidad): lo suyo, el administrador lo pone en
+# /casa/.servicios/mariadb/mariadb.cnf (al final de todo: manda sobre esto).
+
+[mariadbd]
+# dónde: todo en la carpeta del servicio (del usuario «datos», 0700)
+datadir=/casa/.servicios/mariadb/datos
+socket=/casa/.servicios/mariadb/mariadb.sock
+pid-file=/casa/.servicios/mariadb/mariadb.pid
+tmpdir=/casa/.servicios/mariadb/tmp
+# los mensajes: /bin/errmsg.sys (la unidad no tiene carpetas: MariaDB, si no
+# lo encuentra en /bin/english/, lo busca en /bin/)
+lc-messages-dir=/bin
+lc-messages=en_US
+# solo por 127.0.0.1 (PHP con mysqlnd, por TCP), sin nombres (sin DNS)
+bind-address=127.0.0.1
+port=3306
+skip-name-resolve
+# el registro de errores: la salida de errores (el registro del servicio)
+log-warnings=2
+# en español y con eñes: utf8mb4 de serie
+character-set-server=utf8mb4
+collation-server=utf8mb4_uca1400_ai_ci
+# la casa es FAT32: no distingue mayúsculas en los nombres de archivo
+lower_case_table_names=1
+# InnoDB, de serie, con poca memoria (cabe en un QEMU de 1 GB)
+default-storage-engine=InnoDB
+innodb_buffer_pool_size=64M
+innodb_log_file_size=48M
+innodb_log_buffer_size=8M
+# sin O_DIRECT, ni O_DSYNC, ni mmap del redo, ni aio del núcleo: con la
+# caché de la casa y fsync/fdatasync (lo de siempre)
+innodb_log_file_buffering=ON
+innodb_data_file_buffering=ON
+innodb_log_file_write_through=OFF
+innodb_data_file_write_through=OFF
+innodb_log_file_mmap=OFF
+innodb_use_native_aio=0
+innodb_flush_log_at_trx_commit=1
+innodb_doublewrite=1
+innodb_read_io_threads=2
+innodb_write_io_threads=2
+# lo demás, también pequeño
+key_buffer_size=8M
+aria_pagecache_buffer_size=16M
+max_connections=60
+table_open_cache=400
+table_definition_cache=400
+thread_cache_size=8
+max_allowed_packet=64M
+tmp_table_size=16M
+max_heap_table_size=16M
+# sin binlog (no hay réplicas); sin LOAD DATA LOCAL; sin enlaces
+skip-log-bin
+local-infile=0
+symbolic-links=0
+
+[client]
+default-character-set=utf8mb4
+
+# lo del administrador, si está
+!include /casa/.servicios/mariadb/mariadb.cnf
