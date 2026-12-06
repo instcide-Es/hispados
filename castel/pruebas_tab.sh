@@ -127,12 +127,12 @@ else ko "los nombres largos escritos no quedan bien:"; sed 's/^/        /' $X/md
 
 # ---- 3. en la Consola del escritorio (la ventana: Tab y Mayús+Tab llegan por el terminal) ----
 O=(":pausa 3" ":doble 60 186" ":pausa 4" ":escribe cd mis" ":tecla tab" ":tecla ret" ":pausa 1" "cd > c:\\c1.txt" ":pausa 1" "cd \\"
-   ":escribe type car" ":tecla tab" ":tecla tab" ":tecla shift-tab" ":escribe  > c:\\c2.txt" ":tecla ret" ":pausa 1" ":captura tabcon")
+   ":escribe type cart" ":tecla tab" ":tecla tab" ":tecla shift-tab" ":escribe  > c:\\c2.txt" ":tecla ret" ":pausa 1" ":captura tabcon")
 ESCRIBE=1 CAPTURAS=$X DISCO=$C ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${O[@]}" > $X/consola.sal 2>&1
 S=$X/consola.sal
 if grep -q "escritorio: lanzo .CONSOLA.BIN" $S && saca $C C1.TXT $X/c1.txt && [ "$(tr -d '\r' < $X/c1.txt)" = 'C:\MIS JUEGOS' ] \
    && saca $C C2.TXT $X/c2.txt && [ "$(tr -d '\r' < $X/c2.txt)" = "primera carta" ]; then
-  ok "en la ventana de la Consola: Tab completa («cd mis»: C:\\MIS JUEGOS) y Mayús+Tab vuelve al de antes («type car», Tab, Tab, Mayús+Tab: carta 1)"
+  ok "en la ventana de la Consola: Tab completa («cd mis»: C:\\MIS JUEGOS) y Mayús+Tab vuelve al de antes («type cart», Tab, Tab, Mayús+Tab: carta 1)"
 else ko "en la Consola del escritorio: c1 «$(cat $X/c1.txt 2> /dev/null)» c2 «$(cat $X/c2.txt 2> /dev/null)»; $(grep -c 'lanzo .CONSOLA' $S) consolas"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en la Consola, ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
