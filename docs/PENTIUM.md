@@ -515,7 +515,7 @@ lenguaje, y lo demás lo da el módulo **Llamadas** (`llamadas.cas`).
 | 240-248 | (BLUETOOTH) **el Bluetooth**: la 246, de cualquiera, pedir al servicio Bluetooth (`BT.BIN`; si no está y hay adaptador, se pone en marcha); las demás, solo `BT.BIN` por su sello: el transporte por USB, los teclados y ratones y su estado. Las cuenta la sección 14 tricies | — (en C: `bt/bt.h`) | |
 | 190-199 | (SONIDO) **el sonido**: abrir un canal (190), darle muestras (191), el canal (192), el volumen y lo de todos (193), tocar un .WAV (194); y lo del servicio de sonido (195 a 199). Las cuenta la sección 14 decies | `abrir_canal`, `dar_muestras`, `orden_canal`, `tocar_wav`, `volumen_general`, `sonar` | |
 | 180-182 | [WIN32] **los programas de Windows** (`WIN32.BIN`, sección 14 ter): poner y quitar páginas en cualquier sitio de la zona del programa (180), las teclas pulsadas ahora y desde la última vez (181: EBX el búfer, ECX lo que cabe —desde la 0.8.7—: 32 octetos, solo las pulsadas ahora; 64 o más, también las de desde la última vez; 0, los 64 de antes —WIN32 1.1, juegos 1.0 y Pluma 2.0 lo dan así, con un búfer de 64—; menos de 32, `NO_VALE`. Antes escribía siempre 64: un búfer de 32 en la pila se pisaba), y las ventanas: hacerlas sin marco o a pantalla completa, colocarlas, traerlas delante, dónde están, el ratón; (JUEGOS) llevar la flecha, lo movido de verdad y esconderla (182) | — | |
-| 183-185 | (JUEGOS) **lo que pide un juego** (sección 14 quater ter): los hilos de un proceso de Windows, su TEB, el despachador de SEH, ceder y quitar las primeras 64 K (183); esperar mientras en una dirección haya un valor (184) y despertar a los que esperan (185). (El CD de sonido de los juegos es la 134, la del Reproductor, con la letra 0: el primer lector; la 186 queda libre) | `crear_hilo`, `acaba_hilos`, `a_su_despachador` | |
+| 183-185 | (JUEGOS) **lo que pide un juego** (sección 14 quater ter): los hilos de un proceso de Windows, su TEB, el despachador de SEH, ceder, quitar las primeras 64 K y (HL-ANTOLOGÍA) los tics que ha corrido un hilo o el proceso, la 183, 10 (183); esperar mientras en una dirección haya un valor (184) y despertar a los que esperan (185). (El CD de sonido de los juegos es la 134, la del Reproductor, con la letra 0: el primer lector; la 186 queda libre) | `crear_hilo`, `acaba_hilos`, `a_su_despachador` | |
 
 | 150-153 | **solo el servicio de ACPI** (`ACPI.BIN`): puertos, memoria física, configuración PCI, y dar la batería y esperar órdenes (sección 11, «Apagar de verdad y la batería») | — | |
 | 154 | **la batería**: lo último que ha leído el servicio de ACPI (una `Energía`, `energia.cas`) a EBX | — | 1, o 0 si no hay servicio |
@@ -7602,6 +7602,47 @@ C++ 6, OpenGL o DirectDraw), hecho y probado con programas propios
   (HTTP de verdad; HTTPS y FTP, aún no).
 - **Paquete**: `win32` 1.3. **Pruebas**: la parte 33 (`SOLO=win32juegos`),
   con HLK32, HLORD, HLMM, HLNET, HLVEN y el juego de mentira `JUEGO99`.
+
+### 14 quater quinquies. Lo que pedía el Half-Life 1 «Anthology» (HL-ANTOLOGÍA, la rama `pentium-win32-hl`)
+
+*06/12/2026. Carlos pasó `WIN32 COMPRUEBA` en su Acer One 10 sobre su
+«Half-Life 1 Anthology» (la versión de Steam de después de 2013: SDL2,
+vgui2, tier0, vstdlib, avcodec y el steamclient con su cargador): «faltan
+648 funciones», casi todas del desinstalador, de los servidores dedicados y
+del navegador interno (libcef), que no hacen falta. Lo que sí, todo, en
+[pentium/WIN32.md](pentium/WIN32.md), «Lo que pedía el Half-Life 1
+"Anthology"». Hecho con la documentación pública de Win32, sin el juego.*
+
+- **El motor y sus DLL**: `GetProcessTimes` y `GetThreadTimes` con lo que
+  ha corrido de verdad (la 183, 10, nueva: los tics de un hilo o del
+  proceso), `GetGlyphOutlineA` (la letra de 8x16 en grises o de un bit),
+  `GetCharABCWidthsW`, `AddFontResourceEx` (no sabe cargar `.TTF`: 0, como
+  `AddFontResource`), `FoldStringW`, `Encode/DecodePointer`, `CharLowerW`,
+  `DeviceIoControl` (`ERROR_INVALID_FUNCTION`), `HeapWalk` de verdad,
+  `GetModuleHandleExW`, `OutputDebugStringW` y `Get/SetThreadContext` (del
+  hilo que corre; de otro, `ERROR_NOT_SUPPORTED`).
+- **SDL2**: la pantalla en Unicode (`EnumDisplayDevicesW` con
+  `\\.\DISPLAY1` y su monitor, `EnumDisplaySettingsW` con `DM_POSITION`,
+  `ChangeDisplaySettingsExW` sobre el de siempre), **la entrada en crudo**
+  (`RegisterRawInputDevices`, `WM_INPUT` y `GetRawInputData`: el ratón
+  relativo de los juegos, de lo movido de verdad, y el teclado;
+  `RIDEV_NOLEGACY`), `TrackMouseEvent`, las W que faltaban, el número de
+  cambios del portapapeles y DLL nuevas: **IMM32** (sin métodos de entrada),
+  **OLEAUT32** (BSTR y VARIANT, por número), y en OLE32 `RegisterDragDrop`,
+  `ReleaseStgMedium` y `CoSetProxyBlanket`.
+- **steamclient y su cargador**: `CreateProcessW` con **`CREATE_SUSPENDED`**
+  (el hijo espera a `ResumeThread` con una «ficha» en la carpeta del usuario)
+  y `TerminateProcess` de un hijo, la memoria del propio proceso
+  (`ReadProcessMemory`... la de otro, `ERROR_ACCESS_DENIED`), la foto de los
+  módulos, **las colas de temporizadores**, `RegisterWaitForSingleObject`,
+  `QueueUserWorkItem`, **las SList** (con `cmpxchg8b`), `getaddrinfo`,
+  `inet_pton`/`inet_ntop` (IPv4 e IPv6), `SystemFunction036` (del pozo del
+  azar), `SHGetFolderPathW`, `CommandLineToArgvW`, y DLL nuevas: **SHLWAPI**
+  (rutas, textos y registro), **IPHLPAPI** (la tarjeta de red),
+  **XINPUT9_1_0** (sin mandos aún) y **DWMAPI** (sin composición).
+- **Pruebas**: en la parte 33 (`SOLO=win32juegos`), HLAK32, HLASHL, HLARED,
+  HLAVEN y el juego de mentira `HLANTO` con las mismas importaciones que el
+  de Carlos: `WIN32 COMPRUEBA` dice «está todo».
 
 ## 14 sexies. La seguridad: la zona protegida, los secretos y los servicios (PROTEGE)
 

@@ -110,6 +110,9 @@ llama directamente), y al núcleo se le dan las direcciones de verdad (`LIN`,
 | `seh.c` | (JUEGOS) SEH: el despachador de las excepciones, `RaiseException`, `RtlUnwind`, el filtro final, `IsBad*Ptr` |
 | `registro.c` | (JUEGOS) el registro (ADVAPI32: HKCU, HKLM, HKCR) en archivos de texto |
 | `juegos.sh` | (JUEGOS) los programas de prueba de `tests/juegos/` |
+| `k32mas.c`, `procesos.c`, `colas.c` | (HL-ANTOLOGÍA) lo de KERNEL32 que pedía el Half-Life 1 «Anthology»: los tiempos, FoldStringW, la batería, GetModuleHandleEx, FormatMessageW, la versión; los procesos (CreateProcessW con CREATE_SUSPENDED, la memoria y la foto de los módulos); las colas de temporizadores, las esperas con aviso, QueueUserWorkItem y las SList |
+| `user32mas.c` | (HL-ANTOLOGÍA) las W de USER32 que faltaban, la pantalla en Unicode, los avisos de aparatos, el portapapeles, SetWindowRgn; y de SHELL32 (SHGetFolderPathW, CommandLineToArgvW). La entrada en crudo y TrackMouseEvent, en `user32.c` |
+| `pequenas.c`, `shlwapi.c` | (HL-ANTOLOGÍA) las DLL de dentro nuevas: IMM32, OLEAUT32 (con sus números), XINPUT9_1_0 (y XINPUT1_3/1_4), DWMAPI; SHLWAPI. IPHLPAPI, al final de `red.c` |
 | `hazdatos.py`, `hazexp.py` | la letra de 8x16 (de `letra.cas`) y las tablas de letras; las tablas de lo que exporta cada DLL de dentro (de las funciones `API(...)` de cada archivo) |
 | `disco.sh` | el disco de las pruebas |
 
@@ -454,6 +457,169 @@ ventana con su `hostent`), las otras `WSAAsync*` (avisan «no hay»),
 - No hacen falta (lo dice el resumen de Carlos): `GLIDE2X.DLL` (las tarjetas
   3dfx), `LIBMYSQL.DLL` (HLTV), los servidores dedicados y los instaladores.
 
+## Lo que pedía el Half-Life 1 «Anthology» (HL-ANTOLOGÍA)
+
+*06/12/2026, rama `pentium-win32-hl`. Carlos pasó `WIN32 COMPRUEBA` en su Acer
+One 10 sobre su «Half-Life 1 Anthology» (la versión de Steam de después de
+2013, con SDL2, vgui2, tier0, vstdlib, avcodec y el steamclient con su
+cargador): «faltan 648 funciones», casi todas del desinstalador (unins000),
+de los servidores dedicados (hlds, hltv) y del navegador interno (libcef y
+chromehtml), que no hacen falta para jugar. Lo que sí hacía falta, hecho
+con la documentación pública de Win32 (nada de Wine ni de ReactOS, ni del
+juego) y probado con programas propios. El criterio: cada función hace lo
+que dice MSDN con lo que el sistema sabe hacer; si de verdad no se puede,
+falla con el error documentado (nunca un «bien» de mentira).*
+
+**El motor** (`hw.dll`, `sw.dll`, `swds.dll`, `vgui2.dll`, `vstdlib.dll`,
+`tier0.dll`, `avcodec-53.dll`, `hl2.exe`):
+
+- `GetProcessTimes` y `GetThreadTimes`: cuándo empezó (y acabó) y lo que ha
+  corrido de verdad: **la 183, 10 del núcleo** (nueva: los tics de un hilo,
+  o del proceso con sus hilos vivos; `tareas.cas`, `tics_de_proceso`). El
+  núcleo no separa lo suyo de lo del programa: todo va como tiempo de usuario
+  y el del núcleo es 0. Con un núcleo de antes, el del hilo que corre (la
+  15, `DATO_MIS_TICS`); de otro proceso, `ERROR_ACCESS_DENIED`.
+- GDI32: `GetGlyphOutlineA/W` (la letra de 8x16, agrandada como al escribir,
+  en un mapa de un bit o de grises —`GGO_GRAY2/4/8_BITMAP`—, con su caja de
+  verdad y sus medidas; contornos —`GGO_NATIVE`, `GGO_BEZIER`— no tiene una
+  letra de puntos: `GDI_ERROR`, como Windows con las que no son TrueType; y
+  solo con la matriz de identidad), `GetCharABCWidthsW`,
+  `AddFontResourceExA/W` y `RemoveFontResourceExA/W` (los `.TTF` no se saben
+  cargar: 0, como `AddFontResourceA`; vgui2 sigue con la letra del sistema),
+  `CreateDCW`.
+- KERNEL32: `FoldStringW` y la A (las cifras de otras escrituras, la zona de
+  compatibilidad, las ligaduras, las letras con tilde compuestas o
+  separadas; los errores de las banderas), `EncodePointer`/`DecodePointer`
+  (con una llave del proceso, del pozo del azar), `DeviceIoControl` (aquí no
+  se abren aparatos con `CreateFile`: `ERROR_INVALID_FUNCTION`), **`HeapWalk`**
+  de verdad (la región y cada bloque del montón, usado o suelto),
+  `GetModuleHandleExA/W` (por nombre o por dirección, con la cuenta de
+  `LoadLibrary`), `OutputDebugStringW`, `GetThreadContext` (del hilo que
+  corre, sus registros; de otro, `ERROR_NOT_SUPPORTED`: el núcleo no da los
+  registros de otra tarea ni `SuspendThread` la para) y `SetThreadContext`
+  (no se puede: `ERROR_NOT_SUPPORTED`).
+- USER32: `CharLowerW` (y `CharUpperW` y las Buff: latín, griego, cirílico).
+- **SHLWAPI.DLL**, nueva: `WIN32 COMPRUEBA` no dice cuál pedía vgui2 cuando
+  falta la DLL entera, así que están las de siempre: las rutas (`PathFileExists`,
+  `PathRemoveFileSpec`, `PathAppend`, `PathCombine`, `PathCanonicalize`,
+  `PathMatchSpec`...), los textos (`StrStrI`, `StrCmpLogicalW`, `StrToIntEx`,
+  `StrFormatByteSize`, `wnsprintf`...) y el registro (`SHGetValue`,
+  `SHSetValue`, `SHDeleteKey`, `SHDeleteValue`), en A y en W. Si aún falta
+  la suya, ahora `WIN32 COMPRUEBA` dirá su nombre.
+
+**SDL2.dll:**
+
+- La pantalla: `EnumDisplayDevicesW/A` (una tarjeta, `\\.\DISPLAY1`,
+  principal y en el escritorio, con su monitor), `EnumDisplaySettingsW` y
+  `...ExW` (los modos de siempre, con `DM_POSITION`; otra pantalla, no) y
+  `ChangeDisplaySettingsExW`/`W` (el de siempre: el modo del juego con
+  OpenGL). `GetMonitorInfoW` y `EnumDisplayMonitors`, de paso.
+- **La entrada en crudo** (`user32.c`): `RegisterRawInputDevices` apunta el
+  ratón (página 1, uso 2) y el teclado (1, 6); desde ahí, en cada vuelta de
+  mensajes, lo que se ha movido el ratón de verdad (la 182, 9: sin topar con
+  el borde; lo que SDL2 usa para el ratón relativo de los juegos), sus
+  botones y las teclas llegan como `WM_INPUT` a su ventana (o a la del foco),
+  y `GetRawInputData` da el `RAWINPUT` (la cabecera, `RAWMOUSE` o
+  `RAWKEYBOARD`). Con `RIDEV_NOLEGACY`, los mensajes de siempre de ese
+  aparato ya no llegan; con `RIDEV_INPUTSINK`, también sin ser la activa.
+  `GetRegisteredRawInputDevices`, `GetRawInputDeviceList`, `DefRawInputProc`.
+- `TrackMouseEvent`: `WM_MOUSELEAVE` al salir el ratón de la ventana (o al
+  dejar de ser la activa) y `WM_MOUSEHOVER` con el ratón quieto encima.
+- Las W: `GetPropW`/`SetPropW`/`RemovePropW`, `GetClassInfoW`/`ExW`,
+  `UnregisterClassW`, `GetWindowTextLengthW`, `MapVirtualKeyW`.
+  `RegisterDeviceNotificationW` (se apunta de verdad; aquí no llegan avisos
+  de aparatos a un programa de Windows), `GetClipboardSequenceNumber` (cambia
+  cuando cambia el portapapeles del sistema, de este programa o de otro),
+  `SetWindowRgn` (las ventanas son rectángulos: quitar la región o una que
+  cubre la ventana, sí; otra forma, `ERROR_NOT_SUPPORTED`).
+- `GetSystemPowerStatus` (la batería que lee el servicio de ACPI, la 154),
+  `FormatMessageW` (del sistema y de un texto con `%1`, `%2!d!`...),
+  `DragQueryFileW`, WINMM (`waveOutGetErrorTextW`, `waveOutGetDevCapsW`).
+- **IMM32.DLL**, nueva: no hay métodos de entrada (ImmGetContext da nulo;
+  con un contexto hecho con `ImmCreateContext`, «no hay composición»).
+- **OLEAUT32.DLL**, nueva: los BSTR y los VARIANT de verdad; se importan por
+  número (2, 3, 4, 5, 6, 7, 8, 9, 10, 149 y 150, los de Windows).
+- OLE32 (la de `\WIN32`, la misma de Hispa-486): `RegisterDragDrop`/
+  `RevokeDragDrop` (se apuntan de verdad, con su `AddRef`/`Release`; sin
+  `OleInitialize`, `E_OUTOFMEMORY` como dice MSDN; aquí nadie arrastra datos
+  de OLE a un programa de Windows), `ReleaseStgMedium`, `CoSetProxyBlanket`
+  (le pide al objeto su `IClientSecurity`; aquí no hay «proxies» de otros
+  procesos: `E_NOINTERFACE`).
+
+**steamclient.dll y steamclient_loader.exe:**
+
+- `CreateProcessW`, y **`CREATE_SUSPENDED`** de verdad (también en la A): el
+  núcleo lanza un programa y ya corre, así que el padre deja una «ficha»
+  (`W32ESPxxxxxxxx.TMP` en la carpeta del usuario, la de `WIN32.LOG`) y se la
+  dice al hijo delante de sus argumentos; el `WIN32.BIN` del hijo la quita y,
+  antes de cargar el `.EXE` y sus DLL, espera mientras esté. `ResumeThread`
+  del hilo que da `CreateProcess` la borra. Así el cargador puede poner el
+  registro antes de que empiece el juego. El hilo de `PROCESS_INFORMATION`
+  es ahora uno de verdad (espera como el proceso; antes era un mutex).
+  `TerminateProcess` de un hijo (la 11 con ECX = 2), `GetProcessId`.
+  `CreateProcess` deja la carpeta de trabajo del padre como estaba.
+- La memoria de un proceso: la propia, como `VirtualAlloc` y compañía
+  (`VirtualAllocEx`, `VirtualProtectEx`, `VirtualQueryEx`,
+  `ReadProcessMemory`, `WriteProcessMemory`: `ERROR_PARTIAL_COPY` si no hay
+  memoria ahí); la de otro proceso, no (el núcleo no deja tocar otro
+  espacio): `ERROR_ACCESS_DENIED`. `FlushInstructionCache` (en x86 no hay
+  nada que hacer). La foto de los módulos del propio proceso
+  (`CreateToolhelp32Snapshot` con `TH32CS_SNAPMODULE`, `Module32FirstW`...;
+  de otro, `ERROR_ACCESS_DENIED`).
+- **Las colas de temporizadores** (`CreateTimerQueue`,
+  `CreateTimerQueueTimer`, `ChangeTimerQueueTimer`, `DeleteTimerQueueTimer`
+  —sin esperar, esperando o con un evento—, `DeleteTimerQueue/Ex`; la de por
+  defecto), **las esperas con aviso** (`RegisterWaitForSingleObject`,
+  `UnregisterWait/Ex`) y `QueueUserWorkItem`, en `colas.c`: cada cola, su
+  hilo (sus funciones, una detrás de otra); cada espera, el suyo; cada
+  trabajo, uno nuevo. **Las SList** (`InterlockedPush/Pop/FlushSList`,
+  `QueryDepthSList`): la cabeza de 8 octetos se cambia de una vez con
+  `cmpxchg8b`, sin cerrojo.
+- Lo demás de KERNEL32: `GetNumaHighestNodeNumber` y
+  `GetLogicalProcessorInformation` (un núcleo, un paquete, un nodo),
+  `FindFirstFileExW`, `GetDateFormatW`/`GetTimeFormatW` (con su dibujo:
+  `yyyy'-'MM'-'dd`, `dddd`, `HH:mm`, `tt`..., en español),
+  `SystemTimeToTzSpecificLocalTime` (con la zona y el horario de verano que
+  se dan), `PeekNamedPipe` (aquí no hay tuberías: con un archivo,
+  `ERROR_INVALID_FUNCTION`), `CreateFileMappingW`, `MapViewOfFileEx` (en otro
+  sitio que el suyo, `ERROR_INVALID_ADDRESS`), `VerSetConditionMask` y
+  `VerifyVersionInfoA/W` (somos un Windows 98: lo de después,
+  `ERROR_OLD_WIN_VERSION`), `GetSystemDirectoryW`, `GetPrivateProfileStringW`,
+  `FreeLibraryAndExitThread`. ADVAPI32: `SystemFunction036` (`RtlGenRandom`,
+  del pozo del azar del núcleo, la 210).
+- WS2_32: `getaddrinfo`/`freeaddrinfo` (y `GetAddrInfoW`/`FreeAddrInfoW`;
+  IPv4: la red no habla IPv6), `inet_pton`/`inet_ntop` e `InetPtonW`/
+  `InetNtopW` (IPv4 e IPv6, como texto), `WSAConnect` (sin datos de conexión
+  ni calidad de servicio: TCP/IP no los tiene, `WSAEOPNOTSUPP`).
+- USER32 y SHELL32: `SetProcessDPIAware` (aquí no se agranda nada: ya lo
+  son), `UnregisterClassW`, `TrackMouseEvent`, `SHGetFolderPathW` (las
+  carpetas de siempre en la del usuario: `APPDATA`, `APPDATA\LOCAL`...; con
+  `CSIDL_FLAG_CREATE` se hacen), `CommandLineToArgvW` (con las reglas de las
+  comillas y las barras de MSDN).
+- DLL nuevas: **IPHLPAPI** (`GetAdaptersInfo`, `GetAdaptersAddresses` con la
+  tarjeta del servicio de red: su MAC, su IP, la máscara, la puerta y el DNS;
+  sin red, `ERROR_NO_DATA`; `GetBestInterface`), **XINPUT9_1_0** (y
+  `XINPUT1_3`, `XINPUT1_4`: aún ningún mando por XInput,
+  `ERROR_DEVICE_NOT_CONNECTED`; los mandos del sistema van por DirectInput)
+  y **DWMAPI** (no hay composición de escritorio: `DwmIsCompositionEnabled`
+  dice que no y lo que la necesita da `DWM_E_COMPOSITIONDISABLED`; el marco
+  de una ventana es su rectángulo).
+
+**Lo que no hace falta y lo que queda.** El desinstalador, `hlds`/`hltv` y
+el navegador interno (`libcef.dll`, `chromehtml.dll`) no se han tocado. El
+menú de Half-Life es de VGUI2 y no necesita el navegador; lo usan las
+ventanas de HTML (el mensaje del día de un servidor). Una DLL a la que le
+faltan funciones se carga igual (las que faltan tienen su trampolín): solo
+si se llama a una sale el aviso «Falta la función». Si al probar sale ese
+aviso con `LIBCEF.DLL`, se puede apartar `chromehtml.dll` (cambiarle el
+nombre): sin ella el juego no tiene esas ventanas de HTML y sigue. Lo que
+no se puede con este núcleo: tocar la memoria o los registros de **otro**
+proceso (el cargador antiguo de steamclient que inyecta con
+`WriteProcessMemory` y `SetThreadContext` en el hijo no funcionaría; el de
+ahora pone el registro y espera a `ResumeThread`, y eso sí), las regiones
+con forma, los métodos de entrada de Asia, los mandos por XInput y las
+letras `.TTF`.
+
 ## Las pruebas
 
 `castel/pruebas.sh`, parte 18 (`SOLO=win32 ./pruebas.sh`; también en `SOLO=32`
@@ -483,3 +649,19 @@ importando Winsock por número): `WIN32 COMPRUEBA` de su carpeta, con `/CON`
 y con `/MAQUINA` (las sumas, comparadas con las de aquí) dice «está todo»,
 y al correr carga las del mod por su ruta y la del cliente encuentra
 `VGUI.DLL` junto al `.EXE`.
+
+(HL-ANTOLOGÍA) También en la parte 33: HLAK32 (KERNEL32: los tiempos,
+FoldStringW, HeapWalk, las fechas en W, la zona horaria, la versión, la foto
+de los módulos, la memoria propia, `CreateProcessW` con `CREATE_SUSPENDED` y
+su hijo, `TerminateProcess`, las colas de temporizadores, las esperas con
+aviso, las SList con cuatro hilos...), HLASHL (SHLWAPI, IMM32, OLEAUT32 por
+número, XINPUT, DWMAPI, la letra de GDI32, la pantalla en W, el portapapeles,
+SHELL32, WINMM y OLE32), HLARED (con la red de QEMU: `getaddrinfo`,
+`inet_pton`/`inet_ntop` con IPv6, `WSAConnect`, IPHLPAPI), HLAVEN (en el
+escritorio: la ventana en Unicode, `SetWindowRgn`, **la entrada en crudo con
+el ratón de QEMU moviéndose**, `TrackMouseEvent`, arrastrar y soltar de
+OLE32, DWM) y el juego de mentira `HLANTO` (`tests/juegos/hlanto.py`: un
+`.EXE` o una DLL por cada archivo del de Carlos —hw, sw, swds, vgui2,
+vstdlib, tier0, avcodec-53, SDL2, steamclient, su cargador y `BIN\HL2.EXE`—
+con lo que importaban y faltaba): `WIN32 COMPRUEBA C:\JUEGOS\HLANTO` dice
+«está todo».
