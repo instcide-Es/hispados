@@ -1852,8 +1852,11 @@ static int servidor(tls13 *t)
 			return mal(t, A_ILLEGAL, "el segundo ClientHello no es como el primero");
 		if (!c.hay_ks || ks_cuantas(c.ks) != 1 || !ks_de(c.ks, grupo, &ksp, &ksn))
 			return mal(t, A_ILLEGAL, "el segundo ClientHello no trae (solo) la clave de %s", tls13_nombre_grupo(grupo));
-		if (!lista_tiene16(c.suites, suite) || c.comp.n != 1 || c.comp.p[0])
+		if (!lista_tiene16(c.suites, suite) || c.comp.n != 1 || c.comp.p[0] || !c.hay_grupos || !lista_tiene16(c.grupos, grupo) ||
+		    !c.hay_sigalgs || !lista_tiene16(c.sigalgs, 0x0403))
 			return mal(t, A_ILLEGAL, "el segundo ClientHello cambia lo que no puede");
+		if (c.early)
+			return mal(t, A_ILLEGAL, "early_data en el segundo ClientHello (4.1.2)");
 		if (c.hay_alpn && t->alpn[0] && elige_alpn(t, &c) < 0)
 			return -1;
 		tr_pon(t, m, mn);

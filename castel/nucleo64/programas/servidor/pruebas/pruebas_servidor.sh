@@ -4,7 +4,7 @@
 # Hispa-Servidor, fase 0 (docs/64/SERVIDOR.md): las pruebas del servidor.
 # En T: el núcleo (HISPA64.BIN y HISPA64.SIM) y los programas (T/prog, con
 # SERVICIO, HORAD, MSERV, SSHD, SEGURIDAD y ORDENES). PARTES (todas si no se
-# dice): anfitrion pq qemu.
+# dice): anfitrion pq qemu tls.
 #   anfitrion  el gestor (SERVICIO) en Linux, sin root: las dependencias en
 #              orden, la espera que se dobla, FALLIDO tras los intentos, para,
 #              arranca, reinicia, el SIGKILL al que no para, el registro con la
@@ -23,6 +23,12 @@
 #              y la corrección suave (500 ppm), SERVICIO por SSH, el gestor
 #              matado (--recupera), los vetos de SSHD, y apagar con «SERVICIO
 #              apagar»: los servicios en orden y la casa cerrada bien
+#   tls        [fase 1, etapa 3] el TLS 1.3 poscuántico de Hispa-64 (MTLS,
+#              tls13.c) contra OpenSSL 3.5 o más: X25519MLKEM768 de cliente y
+#              de servidor, HRR, las tres suites, RSA-PSS, TLS 1.2 (con EMS y
+#              DOWNGRD), 1.1 y el SCSV fuera, curl, datos grandes con
+#              KeyUpdate; y en QEMU, Hispa-64 de servidor TLS (el puerto
+#              abierto con SEGURIDAD) y de cliente contra un s_server
 # Lo que arranca va en su propio grupo (setsid) y se para con kill -- -PGID;
 # toda espera tiene su plazo. Última línea: «servidor: N bien, M mal».
 set -u
@@ -32,7 +38,7 @@ N64=$(cd "$SRV/../.." && pwd)
 R=$(cd "$N64/../.." && pwd)
 T=${1:?uso: pruebas_servidor.sh T [PARTES]}
 T=$(cd "$T" && pwd)
-PARTES=${2:-anfitrion pq qemu}
+PARTES=${2:-anfitrion pq qemu tls}
 W=$T/servidor; rm -rf "$W"; mkdir -p "$W"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
@@ -430,5 +436,201 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   fi
   para_grupos
 fi
+# ---------------------------------------------------------------------------
+# [fase 1, etapa 3] TLS 1.3 poscuántico (X25519MLKEM768): MTLS (tls13.c)
+# contra OpenSSL 3.5 o más del anfitrión, y en QEMU (Hispa-64 de servidor
+# TLS por el reenvío de puertos; y de cliente contra un s_server del anfitrión)
+if [[ " $PARTES " == *" tls "* ]]; then
+  L=$W/tls; mkdir -p "$L"
+  MT=$T/prog/MTLS
+  ov=$(openssl version 2> /dev/null | awk '{print $2}')
+  if [ ! -x "$MT" ] || ! openssl list -kem-algorithms 2> /dev/null | grep -qi mlkem768 || ! openssl list -tls-groups 2> /dev/null | grep -q X25519MLKEM768; then
+    echo "  (sin MTLS o sin OpenSSL con X25519MLKEM768 (3.5 o más): las pruebas de TLS se saltan; OpenSSL «$ov»)"
+  else
+  ( cd "$L"
+    openssl ecparam -name prime256v1 -genkey -noout -out ca.key
+    openssl req -x509 -new -key ca.key -subj "/CN=Autoridad de prueba" -days 30 -out ca.pem -addext "basicConstraints=critical,CA:true" -addext "keyUsage=critical,keyCertSign"
+    printf 'subjectAltName=DNS:prueba.hispa\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' > ext.txt
+    openssl ecparam -name prime256v1 -genkey -noout -out srv.key
+    openssl req -new -key srv.key -subj "/CN=prueba.hispa" -out srv.csr
+    openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -extfile ext.txt -out srv.pem
+    openssl genrsa -out rsa.key 2048
+    openssl req -new -key rsa.key -subj "/CN=prueba.hispa" -out rsa.csr
+    openssl x509 -req -in rsa.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -extfile ext.txt -out rsa.pem
+    python3 -I -c "
+import sys
+n = 3000000; b = bytearray(n)
+for i in range(n): b[i] = (i * 7 + (i >> 8) * 13 + (i >> 16)) & 255
+open('p3m', 'wb').write(b)" ) > "$L/certs.txt" 2>&1
+  P3=$(sha256sum "$L/p3m" | cut -d' ' -f1)
+  P8=$("$MT" prueba 2>&1)
+  if [ "$P8" = "MTLS: prueba de dentro: bien (0)" ]; then
+    ok "[tls] lo de dentro: HKDF (RFC 5869, A.1), los tres grupos (el híbrido, X25519 y P-256) dan el mismo secreto a los dos lados; una clave ML-KEM con un coeficiente >= q, longitudes que no son y un X25519 de ceros, fuera"
+  else ko "[tls] lo de dentro: $P8"; fi
+  SC="openssl s_client -connect 127.0.0.1"
+  # s_server del anfitrión: PUERTO LOG [opciones]; su grupo en SG
+  ssrv() { local p=$1 l=$2; shift 2; lanza "$l" openssl s_server -accept "$p" -naccept 1 "$@"; SG=$PG; sleep 0.8; }
+  PB=$((20000 + RANDOM % 20000))
+  # (a) el cliente de Hispa contra openssl s_server que solo deja el híbrido
+  ssrv $PB "$L/a.txt" -tls1_3 -groups X25519MLKEM768 -cert "$L/srv.pem" -key "$L/srv.key" -www
+  o=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -H 2>&1)
+  kill -- -"$SG" 2> /dev/null
+  if grep -q "^MTLS: cliente: TLS 1.3, grupo X25519MLKEM768," <<< "$o" && grep -q "^Shared groups: X25519MLKEM768$" <<< "$o" && grep -q "Protocol  : TLSv1.3" <<< "$o"; then
+    ok "[tls] el cliente de Hispa contra openssl s_server $ov que solo deja X25519MLKEM768: TLS 1.3 con el híbrido (s_server: «Shared groups: X25519MLKEM768»), el certificado de prueba.hispa comprobado"
+  else ko "[tls] cliente contra s_server (híbrido): $(grep -E '^MTLS|Shared groups|Protocol' <<< "$o" | head -4 | paste -sd '|')"; fi
+  # HRR: s_server solo con X25519; el cliente manda la clave del híbrido
+  ssrv $PB "$L/a2.txt" -tls1_3 -groups X25519 -cert "$L/srv.pem" -key "$L/srv.key" -www
+  o=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -H 2>&1); kill -- -"$SG" 2> /dev/null
+  if grep -q "^MTLS: cliente: TLS 1.3, grupo X25519, suite TLS_AES_128_GCM_SHA256, HRR sí" <<< "$o"; then
+    ok "[tls] el cliente de Hispa contra un s_server que solo sabe X25519: HelloRetryRequest y X25519"
+  else ko "[tls] cliente con HRR: $(grep -E '^MTLS' <<< "$o" | head -2 | paste -sd '|')"; fi
+  # RSA-PSS (un certificado RSA: CertificateVerify con rsa_pss_rsae_sha256) y ChaCha20
+  ssrv $PB "$L/a3.txt" -tls1_3 -cert "$L/rsa.pem" -key "$L/rsa.key" -www
+  o=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -s chacha -H 2>&1); kill -- -"$SG" 2> /dev/null
+  if grep -q "^MTLS: cliente: TLS 1.3, grupo X25519MLKEM768, suite TLS_CHACHA20_POLY1305_SHA256," <<< "$o"; then
+    ok "[tls] el cliente de Hispa con un certificado RSA (la firma RSA-PSS) y TLS_CHACHA20_POLY1305_SHA256"
+  else ko "[tls] cliente RSA-PSS/ChaCha: $(grep -E '^MTLS' <<< "$o" | head -2 | paste -sd '|')"; fi
+  # que se queje cuando toca: otro nombre, otra autoridad
+  ssrv $PB "$L/a4.txt" -tls1_3 -cert "$L/srv.pem" -key "$L/srv.key" -www
+  o1=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N otro.hispa -c "$L/ca.pem" -H 2>&1); c1=$?; kill -- -"$SG" 2> /dev/null
+  ssrv $PB "$L/a5.txt" -tls1_3 -cert "$L/srv.pem" -key "$L/srv.key" -www
+  o2=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/rsa.pem" -H 2>&1); c2=$?; kill -- -"$SG" 2> /dev/null
+  if [ $c1 != 0 ] && grep -q "no es de ese nombre" <<< "$o1" && [ $c2 != 0 ] && grep -q "autoridad que no se conoce" <<< "$o2"; then
+    ok "[tls] el cliente no entra con un certificado de otro nombre ni de una autoridad que no conoce"
+  else ko "[tls] los certificados que no valen: $c1 $c2 | $(head -1 <<< "$o1") | $(head -1 <<< "$o2")"; fi
+  # datos grandes: 3 MB de s_server al cliente (con KeyUpdate pedido) y 3 MB del cliente a s_server (KeyUpdate cada MB)
+  lanza "$L/a6.txt" sh -c "(sleep 1.5; cat '$L/p3m'; sleep 5) | openssl s_server -accept $PB -naccept 1 -tls1_3 -cert '$L/srv.pem' -key '$L/srv.key' -quiet"; SG=$PG; sleep 0.8
+  o1=$(timeout 60 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -r 3000000 -u 2>&1); kill -- -"$SG" 2> /dev/null
+  lanza "$L/a7.err" sh -c "sleep 40 | openssl s_server -accept $PB -naccept 1 -tls1_3 -cert '$L/srv.pem' -key '$L/srv.key' -quiet > '$L/a7.txt'"; SG=$PG; sleep 0.8
+  o2=$(timeout 60 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -e 3000000 -u 2>&1); sleep 1; kill -- -"$SG" 2> /dev/null
+  h2=$(sha256sum "$L/a7.txt" | cut -d' ' -f1)
+  if grep -q "^MTLS: recibidos 3000000 octetos, sha256 $P3 (1 KeyUpdate del otro)" <<< "$o1" && grep -q "^MTLS: mandados 3000000 octetos, sha256 $P3" <<< "$o2" && [ "$h2" = "$P3" ]; then
+    ok "[tls] 3 MB de s_server al cliente de Hispa (pide KeyUpdate y llega el de OpenSSL) y 3 MB a s_server con un KeyUpdate cada MB: el mismo sha256"
+  else ko "[tls] datos grandes con s_server: $(grep -E '^MTLS: (rec|man|cli)' <<< "$o1$o2" | paste -sd '|') | s_server: ${h2:0:12}"; fi
+  # (b) el servidor de Hispa contra openssl s_client
+  PS=$((PB + 1))
+  lanza "$L/srv.txt" "$MT" servidor $PS "$L/srv.pem" "$L/srv.key" -12 -a http/1.1; MP=$PG
+  espera "$L/srv.txt" "escuchando" 10
+  o=$( (echo hola-hibrido; sleep 1.5) | timeout 15 $SC:$PS -servername prueba.hispa -CAfile "$L/ca.pem" -verify_hostname prueba.hispa -groups X25519MLKEM768 -alpn http/1.1 2>&1)
+  if grep -q "^Negotiated TLS1.3 group: X25519MLKEM768$" <<< "$o" && grep -q "Verification: OK" <<< "$o" && grep -q "^ALPN protocol: http/1.1" <<< "$o" && grep -q "^hola-hibrido" <<< "$o"; then
+    ok "[tls] openssl s_client $ov -groups X25519MLKEM768 contra el servidor de Hispa: «Negotiated TLS1.3 group: X25519MLKEM768», el certificado bien, ALPN http/1.1 y el eco"
+  else ko "[tls] s_client (híbrido) contra Hispa: $(grep -E 'Negotiated|Verif|ALPN|error|alert' <<< "$o" | head -4 | paste -sd '|')"; fi
+  # (c) HRR (el cliente manda solo X25519 pero admite el híbrido) y X25519 sola
+  o=$(echo x | timeout 15 $SC:$PS -CAfile "$L/ca.pem" -groups X25519:X25519MLKEM768 2>&1); sleep 0.3
+  o2=$(echo x | timeout 15 $SC:$PS -CAfile "$L/ca.pem" -groups X25519 2>&1); sleep 0.3
+  # (OpenSSL dice «Negotiated TLS1.3 group» con los híbridos; con los de siempre, «Peer Temp Key»)
+  if grep -q "^Negotiated TLS1.3 group: X25519MLKEM768$" <<< "$o" && grep -q "grupo X25519MLKEM768, suite TLS_AES_128_GCM_SHA256, HRR sí" "$L/srv.txt" \
+     && grep -q "Temp Key: X25519" <<< "$o2" && grep -q "grupo X25519, suite TLS_AES_128_GCM_SHA256, HRR no" "$L/srv.txt"; then
+    ok "[tls] s_client con la clave de X25519 pero admitiendo el híbrido: el servidor pide el híbrido (HelloRetryRequest) y sale X25519MLKEM768; con X25519 sola, X25519 sin HRR"
+  else ko "[tls] HRR / X25519: $(grep -E 'Negotiated|Temp Key' <<< "$o$o2" | paste -sd '|') | $(grep -c 'HRR sí' "$L/srv.txt")"; fi
+  # las suites: AES-256-GCM y ChaCha20-Poly1305 (y P-256)
+  o=$(echo x | timeout 15 $SC:$PS -CAfile "$L/ca.pem" -ciphersuites TLS_AES_256_GCM_SHA384 2>&1); sleep 0.3
+  o2=$(echo x | timeout 15 $SC:$PS -CAfile "$L/ca.pem" -ciphersuites TLS_CHACHA20_POLY1305_SHA256 -groups P-256 2>&1); sleep 0.3
+  if grep -q "Cipher is TLS_AES_256_GCM_SHA384" <<< "$o" && grep -q "^Negotiated TLS1.3 group: X25519MLKEM768$" <<< "$o" \
+     && grep -q "Cipher is TLS_CHACHA20_POLY1305_SHA256" <<< "$o2" && grep -q "Temp Key: ECDH, prime256v1" <<< "$o2"; then
+    ok "[tls] s_client con TLS_AES_256_GCM_SHA384 (y el híbrido) y con TLS_CHACHA20_POLY1305_SHA256 (y P-256)"
+  else ko "[tls] las suites: $(grep -E 'Cipher is|Negotiated|Temp Key' <<< "$o$o2" | paste -sd '|')"; fi
+  # (d) TLS 1.2 (bien, con EMS y DOWNGRD en el azar), 1.1 (fuera) y TLS_FALLBACK_SCSV
+  o=$( (echo hola12; sleep 1.5) | timeout 15 $SC:$PS -CAfile "$L/ca.pem" -tls1_2 -trace 2>&1); sleep 0.3
+  o2=$(echo x | timeout 15 $SC:$PS -CAfile "$L/ca.pem" -tls1_2 -cipher ECDHE-ECDSA-CHACHA20-POLY1305 2>&1); sleep 0.3
+  az=$(awk '/ServerHello/ {s=1} s && /gmt_unix_time|random_bytes/ {print; n++} n==2 {exit}' <<< "$o" | grep -o '[0-9A-F]\{16\}$' | tail -1)
+  if grep -q "Cipher is ECDHE-ECDSA-AES128-GCM-SHA256" <<< "$o" && grep -q "Extended master secret: yes" <<< "$o" && grep -q "^hola12" <<< "$o" \
+     && grep -q "Cipher is ECDHE-ECDSA-CHACHA20-POLY1305" <<< "$o2" && [ "$az" = "444F574E47524401" ]; then
+    ok "[tls] TLS 1.2 contra el servidor de Hispa: ECDHE-ECDSA-AES128-GCM-SHA256 y -CHACHA20-POLY1305, con el secreto maestro extendido y «DOWNGRD\\1» al final del azar del servidor"
+  else ko "[tls] TLS 1.2: $(grep -E 'Cipher is|Extended master' <<< "$o$o2" | paste -sd '|') azar «$az» eco $(grep -c '^hola12' <<< "$o")"; fi
+  o=$(echo x | timeout 15 $SC:$PS -tls1_1 -cipher DEFAULT@SECLEVEL=0 2>&1); sleep 0.3
+  o2=$(echo x | timeout 15 $SC:$PS -tls1_2 -fallback_scsv 2>&1); sleep 0.3
+  if grep -q "alert protocol version" <<< "$o" && grep -q "inappropriate fallback" <<< "$o2" && grep -q "no sabe TLS 1.3 ni TLS 1.2 (versión 0302)" "$L/srv.txt"; then
+    ok "[tls] TLS 1.1, fuera (alerta protocol_version); TLS 1.2 con TLS_FALLBACK_SCSV, fuera (inappropriate_fallback)"
+  else ko "[tls] TLS 1.1 / fallback: $(grep -iE 'alert|error' <<< "$o" | head -1) | $(grep -iE 'alert|error' <<< "$o2" | head -1)"; fi
+  # (e) curl del anfitrión
+  if curl -V 2> /dev/null | grep -q "OpenSSL/3\.[5-9]"; then
+    o=$(timeout 15 curl -sS --cacert "$L/ca.pem" --resolve prueba.hispa:$PS:127.0.0.1 --curves X25519MLKEM768 https://prueba.hispa:$PS/ 2>&1); sleep 0.3
+    o2=$(timeout 15 curl -sS --cacert "$L/ca.pem" --resolve prueba.hispa:$PS:127.0.0.1 --tls-max 1.2 https://prueba.hispa:$PS/ 2>&1); sleep 0.3
+    if grep -q "^Hispa-64 MTLS: TLSv1.3 X25519MLKEM768 TLS_AES_128_GCM_SHA256 ALPN=http/1.1" <<< "$o" && grep -q "^Hispa-64 MTLS: TLSv1.2 " <<< "$o2"; then
+      ok "[tls] curl $(curl -V | head -1 | cut -d' ' -f2) (OpenSSL) contra el servidor de Hispa: con --curves X25519MLKEM768, «$o»; con --tls-max 1.2, TLS 1.2"
+    else ko "[tls] curl: «$o» «$o2»"; fi
+  fi
+  # datos grandes con s_client (3 MB de eco) y entre los de Hispa (8 MB por suite, KeyUpdate cada MB)
+  ( cat "$L/p3m"; sleep 4 ) | timeout 40 $SC:$PS -CAfile "$L/ca.pem" -groups X25519MLKEM768 -quiet -no_ign_eof -nocommands > "$L/sc.bin" 2> /dev/null; sleep 0.5
+  h=$(sha256sum "$L/sc.bin" | cut -d' ' -f1)
+  if [ "$h" = "$P3" ] && grep -q "conexión acabada bien (3000000 octetos de eco, sha256 $P3" "$L/srv.txt"; then
+    ok "[tls] 3 MB de openssl s_client al servidor de Hispa y de vuelta (el eco): el mismo sha256 a los dos lados"
+  else ko "[tls] 3 MB con s_client: ${h:0:16} | $(grep 'acabada' "$L/srv.txt" | tail -1)"; fi
+  r=""
+  for s in aes128 aes256 chacha; do r="$r$(timeout 120 "$MT" cliente 127.0.0.1 $PS -N prueba.hispa -c "$L/ca.pem" -s $s -b 8000000 -u 2>&1 | tail -1)|"; done
+  if [ "$(grep -o 'eco de 8000000 octetos: bien (7 KeyUpdate del otro)' <<< "$r" | wc -l)" = 3 ]; then
+    ok "[tls] el cliente y el servidor de Hispa: 8 MB de eco con cada suite (AES-128-GCM, AES-256-GCM, ChaCha20-Poly1305) y un KeyUpdate pedido cada MB (7 de vuelta)"
+  else ko "[tls] 8 MB entre los de Hispa: $r"; fi
+  kill -- -"$MP" 2> /dev/null
+
+  # ---- en QEMU ----
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR MTLS; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy ssh ssh-keygen; do command -v $h > /dev/null || falta="$falta $h"; done
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[tls QEMU] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN)"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  Q=$L/q; mkdir -p "$Q/c/.hispa/servicios" "$Q/c/.ssh" "$Q/c/tls"
+  D=$Q/disco.img; truncate -s 160M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/k" -C prueba
+  cp "$Q/k.pub" "$Q/c/.ssh/authorized_keys"
+  cp "$L/srv.pem" "$L/srv.key" "$L/ca.pem" "$Q/c/tls/"
+  printf 'descripcion=TLS 1.3 poscuántico (la prueba: MTLS)\norden=MTLS servidor 4433 /casa/tls/srv.pem /casa/tls/srv.key -12 -a http/1.1\nusuario=web\n' > "$Q/c/.hispa/servicios/tls.servicio"
+  (cd "$Q/c" && mcopy -s -i "$Q/casa.part" .hispa .ssh tls ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  P22=$((20000 + RANDOM % 20000)); P44=$((P22 + 1)); PH=$((P22 + 2))
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR MTLS; do MODS="$MODS,$T/prog/$p"; done
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 600 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P44-:4433
+  QP=$PG
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
+  shq() { timeout 120 ssh $SO -i "$Q/k" root@127.0.0.1 "$@" 2>> "$Q/ssh-err.txt"; }
+  hayq() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperq() { local k; for k in $(seq 1 $(($2 * 2))); do hayq "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  if esperq "\[sshd\] sshd: escuchando en el puerto 22" 150 && esperq "\[tls\] MTLS: escuchando en el puerto 4433" 30; then
+    ok "[tls QEMU] Hispa-64 con «servidor»: el servicio «tls» (MTLS servidor, usuario web) escucha en el 4433"
+  else ko "[tls QEMU] no llega a MTLS escuchando: $(serie "$Q/serie.txt" | grep -E 'tls|sshd|MAL' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+  # el cortafuegos de serie no deja llegar al 4433 hasta abrirlo con SEGURIDAD
+  o0=$(echo x | timeout 15 $SC:$P44 -CAfile "$L/ca.pem" -groups X25519MLKEM768 2>&1 | grep -c "^Negotiated")
+  oa=$(shq SEGURIDAD pon cf_abrir=4433/tcp:todos)
+  o=$( (echo hola-desde-el-anfitrion; sleep 2) | timeout 20 $SC:$P44 -servername prueba.hispa -CAfile "$L/ca.pem" -verify_hostname prueba.hispa -groups X25519MLKEM768 2>&1)
+  if [ "$o0" = 0 ] && grep -q "guardado y aplicado" <<< "$oa" && grep -q "^Negotiated TLS1.3 group: X25519MLKEM768$" <<< "$o" && grep -q "Verification: OK" <<< "$o" && grep -q "^hola-desde-el-anfitrion" <<< "$o"; then
+    ok "[tls QEMU] openssl s_client del anfitrión contra Hispa-64 (por el reenvío de QEMU; el 4433 abierto con «SEGURIDAD pon cf_abrir=4433/tcp:todos»; antes, cerrado): «Negotiated TLS1.3 group: X25519MLKEM768», el certificado bien y el eco"
+  else ko "[tls QEMU] s_client contra Hispa-64: antes $o0 | «$oa» | $(grep -E 'Negotiated|Verif|error|alert' <<< "$o" | head -3 | paste -sd '|')"; fi
+  o=$(echo x | timeout 20 $SC:$P44 -CAfile "$L/ca.pem" -groups X25519:X25519MLKEM768 2>&1); o2=$(echo x | timeout 20 $SC:$P44 -CAfile "$L/ca.pem" -tls1_2 2>&1)
+  if grep -q "^Negotiated TLS1.3 group: X25519MLKEM768$" <<< "$o" && grep -q "Cipher is ECDHE-ECDSA-AES128-GCM-SHA256" <<< "$o2"; then
+    ok "[tls QEMU] y con HelloRetryRequest (sale el híbrido) y con TLS 1.2"
+  else ko "[tls QEMU] HRR / TLS 1.2: $(grep -E 'Negotiated|Cipher is' <<< "$o$o2" | paste -sd '|')"; fi
+  o=$(timeout 180 "$MT" cliente 127.0.0.1 $P44 -N prueba.hispa -c "$L/ca.pem" -b 4000000 -u 2>&1)
+  if grep -q "^MTLS: cliente: TLS 1.3, grupo X25519MLKEM768" <<< "$o" && grep -q "^MTLS: eco de 4000000 octetos: bien (3 KeyUpdate del otro)" <<< "$o"; then
+    ok "[tls QEMU] 4 MB de eco con Hispa-64 de servidor (el híbrido; un KeyUpdate pedido cada MB y el suyo de vuelta)"
+  else ko "[tls QEMU] 4 MB de eco: $(paste -sd '|' <<< "$o" | cut -c1-300)"; fi
+  # Hispa-64 de cliente contra un openssl s_server del anfitrión (10.0.2.2)
+  ssrv $PH "$Q/sv.txt" -tls1_3 -groups X25519MLKEM768 -cert "$L/srv.pem" -key "$L/srv.key" -www
+  o=$(shq "MTLS cliente 10.0.2.2 $PH -N prueba.hispa -c /casa/tls/ca.pem -H"); kill -- -"$SG" 2> /dev/null
+  lanza "$Q/sv2.txt" sh -c "(sleep 3; cat '$L/p3m'; sleep 10) | openssl s_server -accept $PH -naccept 1 -tls1_3 -cert '$L/srv.pem' -key '$L/srv.key' -quiet"; SG=$PG; sleep 0.8
+  o2=$(shq "MTLS cliente 10.0.2.2 $PH -N prueba.hispa -c /casa/tls/ca.pem -r 3000000 -u"); kill -- -"$SG" 2> /dev/null
+  if grep -q "^MTLS: cliente: TLS 1.3, grupo X25519MLKEM768," <<< "$o" && grep -q "^Shared groups: X25519MLKEM768$" <<< "$o" \
+     && grep -q "^MTLS: recibidos 3000000 octetos, sha256 $P3 (1 KeyUpdate del otro)" <<< "$o2"; then
+    ok "[tls QEMU] Hispa-64 de cliente (MTLS) contra openssl s_server del anfitrión que solo deja el híbrido: X25519MLKEM768, el certificado comprobado con la hora de Hispa-64, y 3 MB con el mismo sha256"
+  else ko "[tls QEMU] Hispa-64 de cliente: $(grep -E '^MTLS|Shared' <<< "$o$o2" | head -4 | paste -sd '|' | cut -c1-400) $(tail -2 "$Q/ssh-err.txt" | paste -sd ' ')"; fi
+  shq SERVICIO apagar > /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
+  v=$(serie "$Q/serie.txt")
+  if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then ko "[tls QEMU] algo raro en la consola: $(grep -E 'MAL:|\*\*\* Hispa-64 se ha parado' <<< "$v" | head -3 | paste -sd '|')"; fi
+  fi
+  fi
+  para_grupos
+fi
+
 echo "servidor: $BIEN bien, $MAL mal"
 [ $MAL = 0 ]

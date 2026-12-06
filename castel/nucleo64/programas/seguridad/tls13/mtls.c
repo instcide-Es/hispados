@@ -9,9 +9,10 @@
  *	eco de lo que llegue; si empieza por «GET », una respuesta HTTP con lo
  *	negociado (para curl). N conexiones (0: sin fin), una detrás de otra.
  *   MTLS cliente HOST PUERTO [-c CA.pem] [-k] [-N NOMBRE] [-g GRUPOS] [-K n]
- *	      [-s SUITES] [-a ALPN] [-b BYTES] [-e BYTES] [-r BYTES] [-m TEXTO] [-u]
+ *	      [-s SUITES] [-a ALPN] [-b BYTES] [-e BYTES] [-r BYTES] [-m TEXTO] [-H] [-u]
  *	-b  manda BYTES (el patrón) y espera el eco: «eco de BYTES octetos: bien»
  *	-e  solo manda BYTES (y dice su sha256);  -r  solo recibe BYTES (y su sha256)
+ *	-H  pide «GET /» y escribe toda la respuesta (contra openssl s_server -www)
  *	-m  manda TEXTO y escribe lo que vuelva;  -u  KeyUpdate (pidiendo el del
  *	otro) cada 1 MB;  -k  sin mirar el certificado (solo pruebas)
  *   GRUPOS: x25519mlkem768,x25519,p256 (por orden);  SUITES: aes128,aes256,chacha
@@ -259,7 +260,7 @@ static int cliente(int argc, char **argv)
 	size_t nan = 0;
 	long b = -1, e = -1, rr = -1;
 	const char *msg = 0;
-	int i, s, ku = 0, mal = 0, uno = 1;
+	int i, s, ku = 0, mal = 0, uno = 1, http = 0;
 	char err[256];
 	tls13 *t;
 	struct timeval tv = { 60, 0 };
@@ -297,6 +298,8 @@ static int cliente(int argc, char **argv)
 			msg = argv[++i];
 		else if (!strcmp(argv[i], "-u"))
 			ku = 1;
+		else if (!strcmp(argv[i], "-H"))
+			http = 1;
 		else
 			return 2;
 	}
@@ -328,6 +331,20 @@ static int cliente(int argc, char **argv)
 			r[k] = 0;
 			printf("MTLS: vuelve: %s\n", r);
 		} else
+			mal = 1;
+	}
+	if (http) {
+		/* GET / y todo lo que vuelva, hasta el final */
+		static char r[65536];
+		long k, n = 0;
+		const char *q = "GET / HTTP/1.0\r\nHost: x\r\n\r\n";
+		if (tls13_escribe(t, q, strlen(q)) < 0)
+			mal = 1;
+		while (!mal && n < (long)sizeof r - 1 && (k = tls13_lee(t, r + n, sizeof r - 1 - (size_t)n)) > 0)
+			n += k;
+		r[n] = 0;
+		printf("%s\n", r);
+		if (!n)
 			mal = 1;
 	}
 	if (b >= 0) {
@@ -439,6 +456,6 @@ int main(int argc, char **argv)
 		r = cliente(argc, argv);
 	if (r == 2)
 		fprintf(stderr, "uso: MTLS prueba | servidor PUERTO CERT CLAVE [-g G] [-s S] [-a ALPN] [-12] [-n N]\n"
-				"     | cliente HOST PUERTO [-c CA] [-k] [-N NOMBRE] [-g G] [-K n] [-s S] [-a ALPN] [-b N] [-e N] [-r N] [-m T] [-u]\n");
+				"     | cliente HOST PUERTO [-c CA] [-k] [-N NOMBRE] [-g G] [-K n] [-s S] [-a ALPN] [-b N] [-e N] [-r N] [-m T] [-H] [-u]\n");
 	return r;
 }
