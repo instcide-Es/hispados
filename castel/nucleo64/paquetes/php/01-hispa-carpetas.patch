@@ -1,0 +1,41 @@
+Hispa-64: las carpetas de la carpeta del servicio (-p), si no estaban:
+sesiones (las de PHP) y tmp (lo que se sube y los temporales).
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (el
+parche; PHP, licencia de PHP 3.01).
+--- a/sapi/fpm/fpm/fpm.c
++++ b/sapi/fpm/fpm/fpm.c
+@@ -3,6 +3,10 @@
+ #include "fpm_config.h"
+ 
+ #include <stdlib.h> /* for exit */
++#include <stdio.h>
++#include <string.h>
++#include <errno.h>
++#include <sys/stat.h>
+ 
+ #include "fpm.h"
+ #include "fpm_children.h"
+@@ -53,6 +57,23 @@
+ 	fpm_globals.run_as_root = run_as_root;
+ 	fpm_globals.force_stderr = force_stderr;
+ 
++	/* Hispa-64: las carpetas de la carpeta del servicio (-p), si no estaban:
++	 * sesiones (las de PHP) y tmp (lo que se sube y los temporales) */
++	if (prefix && *prefix) {
++		static const char *hispa_c[] = { "sesiones", "tmp", NULL };
++		char hispa_r[1024];
++		int hispa_i;
++
++		for (hispa_i = 0; hispa_c[hispa_i]; hispa_i++) {
++			if (snprintf(hispa_r, sizeof hispa_r, "%s/%s", prefix, hispa_c[hispa_i]) >= (int) sizeof hispa_r) {
++				continue;
++			}
++			if (mkdir(hispa_r, 0700) < 0 && errno != EEXIST) {
++				fprintf(stderr, "php-fpm: no se puede crear %s: %s\n", hispa_r, strerror(errno));
++			}
++		}
++	}
++
+ 	if (0 > fpm_php_init_main()           ||
+ 	    0 > fpm_stdio_init_main()         ||
+ 	    0 > fpm_conf_init_main(test_conf, force_daemon) ||
