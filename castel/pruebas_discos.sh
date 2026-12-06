@@ -145,7 +145,7 @@ ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/g.img)" 
   "particiones 2 borrar 1" ":pausa 1" "borrar" ":pausa 1" ":escribe s" ":pausa 4" "particiones 2 activa 1" salir apagar > $X/g2.sal 2>&1
 S=$X/g2.sal
 mira "y con GPT, BORRAR la primera (la otra, con su letra); en GPT no hay activa" "^  Tabla GPT, 1 partición$" "^     sin usar desde  *1 MB  *100 MB$" \
-  "^   1   desde  *101 MB  *[0-9]* MB  FAT16  *GPT2  *D:$" "^En una tabla GPT no hay partición activa\.$"
+  "^   1   desde  *101 MB  *[0-9]* MB  FAT16  *GPT2  *F:$" "^En una tabla GPT no hay partición activa\.$"
 if sgdisk -v $X/g.img 2>&1 | grep -q "No problems found" && [ "$(sgdisk -p $X/g.img 2> /dev/null | grep -c ' 0700 ')" = 1 ]; then ok "sgdisk: la GPT sigue bien, con una"; else ko "la GPT, tras borrar, no está bien según sgdisk"; fi
 
 # ---- 4. el cerrojo del núcleo ----
