@@ -36,9 +36,13 @@
 ;  y se le espera. Detrás de una orden, «> archivo» manda al archivo lo que
 ;  escriba, y «>> archivo» lo añade al final. Ctrl+C acaba el programa que
 ;  corre (o el archivo de órdenes). La línea se corrige con las flechas, y las
-;  de arriba y abajo traen las órdenes de antes. (VFAT) Los nombres largos,
-;  con espacios, van entre comillas: COPY "Carta a María.txt" "Mis cartas";
-;  COPY con varios (y a una carpeta) copia cada uno con su nombre largo.
+;  de arriba y abajo traen las órdenes de antes. (TAB, 0.8.19) El tabulador
+;  completa nombres de archivos y carpetas (y, en la primera palabra, las
+;  órdenes y los programas del PATH): Tab otra vez, el siguiente; Mayús+Tab,
+;  el de antes (completa.cas). (NOMBRES-LARGOS, 0.8.19) Los nombres largos
+;  valen en todas las órdenes, con espacios entre comillas («CD "Mis
+;  juegos"», «COPY "a b.txt" "D:\Otra carpeta"»), y los cortos (MISJUE~1)
+;  también; los comodines casan con los dos.
 ;  Todo lo hace por las llamadas al sistema (llamadas.cas): no toca nada del
 ;  núcleo. Las órdenes valen en mayúsculas o en minúsculas.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -47,7 +51,7 @@ módulo UOrdenes
 
     modelo usuario
 
-    importar Llamadas, Textos32, Formato
+    importar Llamadas, Textos32, Formato, Completa
 
     constante LÍNEA = 260                     ; (VFAT) 128 hasta la 0.8.17; las rutas con nombres largos, hasta 259
     constante TROZO = 32768                    ; (RÁPIDO) COPY, de 32 K en 32 K (antes 4 K: una orden al disco por cluster)
@@ -56,17 +60,19 @@ módulo UOrdenes
     variable línea: arreglo [LÍNEA] de byte         ; la que se teclea (o la del archivo de órdenes)
     variable cruda: arreglo [LÍNEA] de byte         ; la del archivo de órdenes, sin tocar
     variable trabajo: arreglo [LÍNEA] de byte       ; la que se está haciendo
-    variable orden: arreglo [80] de byte
+    variable orden: arreglo [LÍNEA] de byte
     variable ruta: arreglo [LÍNEA + MAX_LARGO + 16] de byte      ; (NTFS-ESCRITURA) con sitio para un nombre largo
     variable ruta2: arreglo [LÍNEA + MAX_LARGO + 16] de byte
     variable aquí: arreglo [LÍNEA] de byte          ; la carpeta de trabajo
     variable carpeta: arreglo [LÍNEA] de byte
-    variable patrón: arreglo [16] de byte
+    variable patrón: arreglo [LÍNEA] de byte
     variable trozo: arreglo [TROZO] de byte
     variable e: Entrada
     variable largo: arreglo [MAX_LARGO] de byte
 
     variable camino: arreglo [LÍNEA] de byte = "C:\\"   ; el PATH
+    ; (TAB) las órdenes del intérprete, para completar la primera palabra
+    variable internas: arreglo [300] de byte = "ADMIN|AYUDA|CD|CHDIR|CLS|COPY|DEL|DESCARGAR|DESMONTAR|DIR|ECHO|ESCRITORIO|EXPULSAR|FECHA|FORMATEAR|HORA|MD|MKDIR|MONTAR|PARTICIONES|PATH|PAUSE|RD|REM|REN|RENAME|RMDIR|SALIR|TECLADO|TYPE|VER"
     variable acabar: bool                           ; se ha dicho SALIR
     variable cortado: bool                          ; se ha pulsado Ctrl+C mientras se hacía una orden
 
@@ -82,32 +88,45 @@ módulo UOrdenes
         devolver c = '\\' o c = '/'
     fin
 
-    ; (VFAT) la palabra número n de un texto, como palabra() pero con las
-    ; comillas: lo que va entre ellas es una sola palabra (con sus espacios),
-    ; y las comillas no se copian
-    función palabra_c(t: puntero a byte, n: nat32, destino: puntero a byte, cabe: nat32): bool
-        variable i: nat32
+    función tiene_comodín(t: puntero a byte): bool
+        devolver buscar_car(t, '*') <> nulo o buscar_car(t, '?') <> nulo
+    fin
+
+    ; (NOMBRES-LARGOS) dónde acaba la palabra que empieza en t: en el primer
+    ; espacio que no esté entre comillas (o en el final)
+    función fin_de_palabra(t: puntero a byte): puntero a byte
         variable dentro: bool
-        t := saltar_espacios(t)
-        mientras n > 0 hacer
-            dentro := falso
-            mientras valor(t) <> 0 y (dentro o no es_espacio(valor(t))) hacer
-                si valor(t) = '"' entonces dentro := no dentro fin
-                t := t + 1
-            fin
-            t := saltar_espacios(t)
-            n := n - 1
-        fin
-        si valor(t) = 0 o cabe = 0 entonces
-            si cabe > 0 entonces valor(destino) := 0 fin
-            devolver falso
-        fin
-        i := 0
         dentro := falso
         mientras valor(t) <> 0 y (dentro o no es_espacio(valor(t))) hacer
-            si valor(t) = '"' entonces
-                dentro := no dentro
-            sino si i + 1 < cabe entonces
+            si valor(t) = '"' entonces dentro := no dentro fin
+            t := t + 1
+        fin
+        devolver t
+    fin
+
+    ; (NOMBRES-LARGOS) la palabra número n (desde 0) de un texto, como
+    ; palabra(), pero lo que va entre comillas es de la palabra aunque lleve
+    ; espacios (y las comillas no se copian: «"Mis juegos"\x» es «Mis
+    ; juegos\x»). Falso si no hay tantas.
+    función palabra_c(t: puntero a byte, n: nat32, destino: puntero a byte, cabe: nat32): bool
+        devolver palabra_q(t, n, destino, cabe, cierto)
+    fin
+
+    ; lo mismo; con «quitar» falso, con sus comillas (los %1 de un .BAT)
+    función palabra_q(t: puntero a byte, n: nat32, destino: puntero a byte, cabe: nat32, quitar: bool): bool
+        variable i: nat32
+        variable q: puntero a byte
+        t := saltar_espacios(t)
+        mientras n > 0 hacer
+            t := saltar_espacios(fin_de_palabra(t))
+            n := n - 1
+        fin
+        destino[0] := 0
+        si valor(t) = 0 entonces devolver falso fin
+        q := fin_de_palabra(t)
+        i := 0
+        mientras t <> q hacer
+            si (valor(t) <> '"' o no quitar) y i + 1 < cabe entonces
                 destino[i] := valor(t)
                 i := i + 1
             fin
@@ -117,23 +136,42 @@ módulo UOrdenes
         devolver cierto
     fin
 
-    ; (VFAT) quita las comillas de un nombre («MD "Carpeta nueva"»)
-    función sin_comillas(t: puntero a byte)
-        variable i, j: nat32
-        i := 0
-        j := 0
-        mientras t[i] <> 0 hacer
-            si t[i] <> '"' entonces
-                t[j] := t[i]
-                j := j + 1
-            fin
-            i := i + 1
+    ; (NOMBRES-LARGOS) el nombre que se da a CD, DIR, TYPE, DEL, MD y RD: si
+    ; lleva comillas, lo de dentro («CD "Mis juegos"»); si no, todo (como
+    ; CD en Windows: «CD Mis juegos» también vale). Lo deja en «destino».
+    función un_nombre(t: puntero a byte, destino: puntero a byte, cabe: nat32)
+        si buscar_car(t, '"') <> nulo entonces
+            palabra_c(t, 0, destino, cabe)
+        sino
+            copiar_hasta(destino, t, cabe)
         fin
-        t[j] := 0
     fin
 
-    función tiene_comodín(t: puntero a byte): bool
-        devolver buscar_car(t, '*') <> nulo o buscar_car(t, '?') <> nulo
+    ; (NOMBRES-LARGOS) ¿casa el nombre con el patrón, con * (cualquier cosa,
+    ; también nada) y ? (una letra), sin distinguir mayúsculas? Para los
+    ; nombres largos («*.txt» casa con «carta de abril.txt»)
+    función casa_largo(p: puntero a byte, t: puntero a byte): bool
+        variable estrella, vuelta: puntero a byte
+        estrella := nulo
+        vuelta := nulo
+        mientras valor(t) <> 0 hacer
+            si valor(p) = '*' entonces
+                estrella := p
+                p := p + 1
+                vuelta := t
+            sino si valor(p) <> 0 y (valor(p) = '?' o mayúscula(valor(p)) = mayúscula(valor(t))) entonces
+                p := p + 1
+                t := t + 1
+            sino si estrella <> nulo entonces
+                p := estrella + 1
+                vuelta := vuelta + 1
+                t := vuelta
+            sino
+                devolver falso
+            fin
+        fin
+        mientras valor(p) = '*' hacer p := p + 1 fin
+        devolver valor(p) = 0
     fin
 
     ; dónde empieza el nombre de una ruta: detrás de su última barra (o de los dos puntos)
@@ -161,62 +199,22 @@ módulo UOrdenes
         copiar_hasta(su_nombre, n, cabe)
     fin
 
-    ; un nombre (o un patrón con * y ?) en sus once letras: ocho y tres,
-    ; rellenas con espacios (o con ? detrás de un *)
-    función a_once(t: puntero a byte, once: puntero a byte)
-        variable i, j: nat32
-        variable relleno: byte
-        para i desde 0 hasta 10 hacer once[i] := ' ' fin
-        i := 0
-        j := 0
-        relleno := ' '
-        mientras t[i] <> 0 y t[i] <> '.' hacer
-            si t[i] = '*' entonces
-                relleno := '?'
-            sino si j < 8 y relleno = ' ' entonces
-                once[j] := mayúscula(t[i])
-                j := j + 1
-            fin
-            i := i + 1
-        fin
-        mientras j < 8 hacer
-            once[j] := relleno
-            j := j + 1
-        fin
-        si t[i] = '.' y i > 0 entonces
-            i := i + 1
-            relleno := ' '
-            mientras t[i] <> 0 hacer
-                si t[i] = '*' entonces
-                    relleno := '?'
-                sino si j < 11 y relleno = ' ' entonces
-                    once[j] := mayúscula(t[i])
-                    j := j + 1
-                fin
-                i := i + 1
-            fin
-            mientras j < 11 hacer
-                once[j] := relleno
-                j := j + 1
-            fin
-        sino si t[0] = '.' entonces
-            ; «.» y «..»
-            once[0] := '.'
-            si t[1] = '.' entonces once[1] := '.' fin
-        fin
-    fin
-
-    ; ¿casa el nombre con el patrón? (* y ?, como en el DOS; sin patrón, todo casa)
-    función casa(su_patrón: puntero a byte, nombre: puntero a byte): bool
-        variable p, n: arreglo [11] de byte
-        variable i: nat32
+    ; (NOMBRES-LARGOS) ¿casa la entrada «e» (con su nombre largo en «largo»)
+    ; con el patrón? Por el largo o por el corto, como en Windows («*3.txt»
+    ; es lo que acaba en 3, no todo); y «.*» al final vale también sin punto
+    ; («*.*» es todo; «HOLA*.*», también HOLA a secas)
+    función casa_e(su_patrón: puntero a byte): bool
+        variable n: nat32
+        variable sin: arreglo [LÍNEA] de byte
         si su_patrón[0] = 0 entonces devolver cierto fin
-        a_once(su_patrón, p)
-        a_once(nombre, n)
-        para i desde 0 hasta 10 hacer
-            si p[i] <> '?' y p[i] <> n[i] entonces devolver falso fin
+        si casa_largo(su_patrón, largo) o casa_largo(su_patrón, dirección(e.nombre[0])) entonces devolver cierto fin
+        n := longitud(su_patrón)
+        si n >= 2 y su_patrón[n - 2] = '.' y su_patrón[n - 1] = '*' entonces
+            copiar_hasta(sin, su_patrón, LÍNEA)
+            sin[n - 2] := 0
+            devolver casa_largo(sin, largo) o casa_largo(sin, dirección(e.nombre[0]))
         fin
-        devolver cierto
+        devolver falso
     fin
 
     ; ¿es eso una carpeta que está?
@@ -293,6 +291,8 @@ módulo UOrdenes
         escribir("archivo de órdenes (.BAT), con lo que se escriba detrás como sus argumentos.\n")
         escribir("Con «> archivo» detrás, lo que escriba la orden va al archivo (>> lo añade).\n")
         escribir("Ctrl+C acaba el programa que corre. Las flechas traen las órdenes de antes.\n")
+        escribir("Tab completa los nombres de archivos y carpetas (otra vez, el siguiente;\n")
+        escribir("Mayús+Tab, el de antes). Con espacios, entre comillas: CD \"Mis juegos\"\n")
     fin
 
     ; (PROTEGE) ADMIN: el modo administrador (lo pregunta el núcleo, en la
@@ -484,9 +484,9 @@ módulo UOrdenes
         patrón[0] := 0
         copiar_hasta(ruta, dónde, LÍNEA)
         si tiene_comodín(nombre_de(dónde)) entonces
-            parte(dónde, ruta, patrón, 16)
+            parte(dónde, ruta, patrón, LÍNEA)
             ; DIR HOLA* enseña también HOLA.TXT
-            si buscar_car(patrón, '.') = nulo y longitud(patrón) < 12 entonces concatenar(patrón, ".*") fin
+            si buscar_car(patrón, '.') = nulo y longitud(patrón) + 3 < LÍNEA entonces concatenar(patrón, ".*") fin
         fin
         si ruta[0] = 0 entonces copiar(ruta, ".") fin
         m := abrir(ruta)
@@ -513,7 +513,7 @@ módulo UOrdenes
         octetos := 0
         mientras entrada_larga(m, e, largo) y no corte() hacer
             punto := e.nombre[0] = '.' y patrón[0] <> 0
-            si e.atributos yb OCULTO = 0 y no punto y casa(patrón, dirección(e.nombre[0])) entonces
+            si e.atributos yb OCULTO = 0 y no punto y casa_e(patrón) entonces
                 enseña_entrada()
                 si e.atributos yb CARPETA <> 0 entonces
                     carpetas := carpetas + 1
@@ -636,16 +636,15 @@ módulo UOrdenes
                 imprimir1("Para copiar varios archivos, el destino tiene que ser una carpeta: %s no lo es.\n", nat32(dirección(destino[0])))
                 devolver
             fin
-            parte(origen, carpeta, patrón, 16)
+            parte(origen, carpeta, patrón, LÍNEA)
             si carpeta[0] = 0 entonces m := abrir(".") sino m := abrir(carpeta) fin
             si es_error(m) entonces
                 no_puedo("abrir", carpeta, m)
                 devolver
             fin
-            ; (NTFS-ESCRITURA) con el nombre largo: en NTFS el corto (DOCUME~1.TXT)
-            ; no es único y llevaría a otro archivo
+            ; (NOMBRES-LARGOS) por su nombre largo: la copia lo lleva también
             mientras entrada_larga(m, e, largo) hacer
-                si e.atributos yb (CARPETA ob OCULTO) = 0 y casa(patrón, dirección(e.nombre[0])) entonces
+                si e.atributos yb (CARPETA ob OCULTO) = 0 y casa_e(patrón) y longitud(carpeta) + longitud(largo) + 1 < LÍNEA y longitud(destino) + longitud(largo) + 2 < LÍNEA entonces
                     copiar(ruta, carpeta)
                     concatenar(ruta, largo)
                     copiar(ruta2, destino)
@@ -681,17 +680,17 @@ módulo UOrdenes
             si es_error(r) entonces no_puedo("borrar", cuál, r) fin
             devolver
         fin
-        parte(cuál, carpeta, patrón, 16)
+        parte(cuál, carpeta, patrón, LÍNEA)
         si carpeta[0] = 0 entonces m := abrir(".") sino m := abrir(carpeta) fin
         si es_error(m) entonces
             no_puedo("abrir", carpeta, m)
             devolver
         fin
         hechos := 0
-        mientras entrada_larga(m, e, largo) hacer     ; (NTFS-ESCRITURA) con el nombre largo
-            si e.atributos yb (CARPETA ob OCULTO) = 0 y casa(patrón, dirección(e.nombre[0])) entonces
+        mientras entrada_larga(m, e, largo) hacer
+            si e.atributos yb (CARPETA ob OCULTO) = 0 y casa_e(patrón) entonces
                 copiar(ruta, carpeta)
-                concatenar(ruta, largo)
+                concatenar(ruta, largo)              ; (NTFS-ESCRITURA) por el largo: en NTFS el corto no es único
                 r := borrar(ruta)
                 si es_error(r) entonces no_puedo("borrar", ruta, r) sino hechos := hechos + 1 fin
             fin
@@ -709,8 +708,12 @@ módulo UOrdenes
         fin
         ; el nombre nuevo, sin carpeta, es en la misma carpeta que el viejo
         si nombre_de(nuevo) = dirección(nuevo[0]) entonces
-            parte(viejo, ruta, orden, 80)
-            si longitud(ruta) + longitud(nuevo) < LÍNEA + 15 entonces concatenar(ruta, nuevo) fin
+            parte(viejo, ruta, orden, LÍNEA)
+            si longitud(ruta) + longitud(nuevo) + 1 > LÍNEA entonces
+                escribir("El nombre nuevo es demasiado largo.\n")
+                devolver
+            fin
+            concatenar(ruta, nuevo)
         sino
             copiar(ruta, nuevo)
         fin
@@ -809,7 +812,7 @@ módulo UOrdenes
         n := longitud(ruta)
         si punto entonces
             si no es_archivo(ruta) entonces devolver 0 fin
-            si n > 4 y iguales(dirección(ruta[n - 4]), ".BAT") entonces devolver 2 fin
+            si n > 4 y iguales_sin_caja(dirección(ruta[n - 4]), ".BAT") entonces devolver 2 fin
             devolver 1
         fin
         concatenar(ruta, ".BIN")
@@ -932,12 +935,12 @@ módulo UOrdenes
     ; cambiados por los argumentos (y %% por %)
     función con_argumentos(origen: puntero a byte, destino: puntero a byte, cabe: nat32)
         variable i, n, k: nat32
-        variable uno: arreglo [80] de byte
+        variable uno: arreglo [LÍNEA] de byte
         i := 0
         n := 0
         mientras origen[i] <> 0 y n + 1 < cabe hacer
             si origen[i] = '%' y origen[i + 1] >= '0' y origen[i + 1] <= '9' entonces
-                palabra(lote_args, origen[i + 1] - '0', uno, 80)
+                palabra_q(lote_args, origen[i + 1] - '0', uno, LÍNEA, falso)     ; (con sus comillas, como en el DOS)
                 k := 0
                 mientras uno[k] <> 0 y n + 1 < cabe hacer
                     destino[n] := uno[k]
@@ -961,18 +964,19 @@ módulo UOrdenes
     ; hace la orden que hay en «trabajo» (ya sin su «> archivo»)
     función haz_orden()
         variable resto: puntero a byte
-        variable mayús: arreglo [80] de byte
+        variable mayús: arreglo [LÍNEA] de byte
+        variable uno: arreglo [LÍNEA] de byte
         variable n: nat32
-        si no palabra(trabajo, 0, orden, 80) entonces devolver fin
-        ; lo que va detrás de la primera palabra
-        resto := saltar_espacios(trabajo)
-        mientras valor(resto) <> 0 y no es_espacio(valor(resto)) hacer resto := resto + 1 fin
-        resto := saltar_espacios(resto)
+        si no palabra_c(trabajo, 0, orden, LÍNEA) entonces devolver fin
+        ; lo que va detrás de la primera palabra (que puede ir entre comillas:
+        ; «"D:\Mis juegos\X.EXE" -opción»)
+        resto := saltar_espacios(fin_de_palabra(saltar_espacios(trabajo)))
         copiar(mayús, orden)
         a_mayúsculas(mayús)
         ; CD.. y CD\ (y ECHO.), sin espacio en medio
         si mayús[0] = 'C' y mayús[1] = 'D' y (mayús[2] = '.' o es_barra(mayús[2])) entonces
-            orden_cd(saltar_espacios(trabajo) + 2)
+            un_nombre(saltar_espacios(trabajo) + 2, uno, LÍNEA)
+            orden_cd(uno)
             devolver
         fin
         ; «X:» cambia de unidad
@@ -991,10 +995,8 @@ módulo UOrdenes
             n := n - 1
             resto[n] := 0
         fin
-        ; (VFAT) las órdenes de un nombre: sin sus comillas
-        si iguales(mayús, "DIR") o iguales(mayús, "TYPE") o iguales(mayús, "DEL") o iguales(mayús, "ERASE") o iguales(mayús, "BORRAR") o iguales(mayús, "MD") o iguales(mayús, "MKDIR") o iguales(mayús, "RD") o iguales(mayús, "RMDIR") o iguales(mayús, "CD") o iguales(mayús, "CHDIR") entonces
-            sin_comillas(resto)
-        fin
+        ; (NOMBRES-LARGOS) el nombre de las que llevan uno: entre comillas, o todo
+        un_nombre(resto, uno, LÍNEA)
         si iguales(mayús, "AYUDA") o iguales(mayús, "?") o iguales(mayús, "HELP") entonces
             orden_ayuda()
         sino si iguales(mayús, "VER") entonces
@@ -1019,23 +1021,23 @@ módulo UOrdenes
         sino si iguales(mayús, "TECLADO") o iguales(mayús, "KEYB") entonces
             orden_teclado(resto)
         sino si iguales(mayús, "DIR") entonces
-            orden_dir(resto)
+            orden_dir(uno)
         sino si iguales(mayús, "TYPE") entonces
-            orden_type(resto)
+            orden_type(uno)
         sino si iguales(mayús, "COPY") o iguales(mayús, "COPIAR") entonces
             orden_copy(resto)
         sino si iguales(mayús, "DEL") o iguales(mayús, "ERASE") o iguales(mayús, "BORRAR") entonces
-            orden_del(resto)
+            orden_del(uno)
         sino si iguales(mayús, "REN") o iguales(mayús, "RENAME") entonces
             orden_ren(resto)
         sino si iguales(mayús, "MD") o iguales(mayús, "MKDIR") entonces
-            orden_md(resto)
+            orden_md(uno)
         sino si iguales(mayús, "RD") o iguales(mayús, "RMDIR") entonces
-            orden_rd(resto)
+            orden_rd(uno)
         sino si iguales(mayús, "CD") o iguales(mayús, "CHDIR") entonces
-            orden_cd(resto)
+            orden_cd(uno)
         sino si iguales(mayús, "MONTAR") o iguales(mayús, "MOUNT") entonces
-            orden_montar(resto)                         ; (CD)
+            orden_montar(uno)                         ; (CD)
         sino si iguales(mayús, "DESMONTAR") entonces
             orden_expulsar(resto, cierto)
         sino si iguales(mayús, "EXPULSAR") o iguales(mayús, "EJECT") entonces
@@ -1061,23 +1063,29 @@ módulo UOrdenes
     ; la orden va a ese archivo
     función haz(t: puntero a byte)
         variable i, j, k, m: nat32
-        variable añade, comillas: bool
+        variable añade, dentro: bool
         variable archivo: arreglo [LÍNEA] de byte
         copiar_hasta(trabajo, t, LÍNEA)
         m := NINGUNO
+        ; (NOMBRES-LARGOS) el «>» que no va entre comillas
         i := 0
-        mientras trabajo[i] <> 0 y trabajo[i] <> '>' hacer i := i + 1 fin
+        dentro := falso
+        mientras trabajo[i] <> 0 y (trabajo[i] <> '>' o dentro) hacer
+            si trabajo[i] = '"' entonces dentro := no dentro fin
+            i := i + 1
+        fin
         si trabajo[i] = '>' entonces
             j := i + 1
             añade := trabajo[j] = '>'
             si añade entonces j := j + 1 fin
             mientras trabajo[j] = ' ' hacer j := j + 1 fin
+            ; el nombre del archivo: hasta un espacio (o entre comillas)
             k := 0
-            comillas := falso
-            mientras trabajo[j] <> 0 y (comillas o trabajo[j] <> ' ') y k < LÍNEA - 1 hacer
-                si trabajo[j] = '"' entonces             ; (VFAT) > "archivo con espacios"
-                    comillas := no comillas
-                sino
+            dentro := falso
+            mientras trabajo[j] <> 0 y (trabajo[j] <> ' ' o dentro) hacer
+                si trabajo[j] = '"' entonces
+                    dentro := no dentro
+                sino si k + 1 < LÍNEA entonces
                     archivo[k] := trabajo[j]
                     k := k + 1
                 fin
@@ -1163,7 +1171,7 @@ módulo UOrdenes
                 hubo_corte()
                 cortado := falso
                 petición()
-                leer_línea(línea, LÍNEA)
+                leer_orden(línea, LÍNEA, internas, camino)     ; (TAB) con el completado
                 haz(línea)
             fin
         fin

@@ -3975,7 +3975,8 @@ módulo Usuario
     ; «U:\RUTA\PROG.EXE» y los que traía. La tarea lleva el nombre del .EXE.
     función carga_win32(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32, del_núcleo: bool): puntero a Tarea
         variable todo: puntero a byte
-        variable n, k: nat32
+        variable n, k, i: nat32
+        variable hay_espacio: bool
         variable t: puntero a Tarea
         variable nombre, p: puntero a byte
         n := 0
@@ -3984,17 +3985,35 @@ módulo Usuario
         si args <> nulo entonces
             mientras args[k] <> 0 hacer k := k + 1 fin
         fin
-        todo := reservar(n + k + 8)
+        todo := reservar(n + k + 10)
         si todo = nulo entonces
             error := SIN_MEMORIA
             devolver nulo
         fin
-        todo[0] := unidades[u].letra
-        todo[1] := ':'
-        copiar_memoria(todo + 2, ruta, n)
-        todo[n + 2] := ' '
-        si k > 0 entonces copiar_memoria(todo + n + 3, args, k) fin
-        todo[n + 3 + k] := 0
+        ; (NOMBRES-LARGOS, 0.8.19) una ruta con espacios («D:\Mis juegos\X.EXE»),
+        ; entre comillas: WIN32.BIN la separa así de los argumentos
+        i := 0
+        hay_espacio := falso
+        mientras i < n hacer
+            si ruta[i] = ' ' entonces hay_espacio := cierto fin
+            i := i + 1
+        fin
+        i := 0
+        si hay_espacio entonces
+            todo[0] := '"'
+            i := 1
+        fin
+        todo[i] := unidades[u].letra
+        todo[i + 1] := ':'
+        copiar_memoria(todo + i + 2, ruta, n)
+        i := i + n + 2
+        si hay_espacio entonces
+            todo[i] := '"'
+            i := i + 1
+        fin
+        todo[i] := ' '
+        si k > 0 entonces copiar_memoria(todo + i + 1, args, k) fin
+        todo[i + 1 + k] := 0
         t := carga_de_con(del_sistema, "\\WIN32.BIN", todo, error, TEB_PRINCIPAL, del_núcleo)
         liberar(todo)
         si t <> nulo entonces

@@ -322,6 +322,11 @@
 #      un usuario normal conecta y no puede leer WIFI.INI ni WIFI.LLV; reiniciar; «Actualizar
 #      todo» (PAQUETES con un catálogo firmado de prueba) no los toca; un paquete que trae
 #      WIFI.INI no lo pisa (hpq.py tampoco lo hace); cortado al guardar (WIFI.NUE); «Olvidar».
+#  74. (TAB, NOMBRES-LARGOS, SOLO=tab) El tabulador del intérprete de órdenes y los
+#      nombres largos en las órdenes (pruebas_tab.sh): completar carpetas con espacios,
+#      comillas abiertas, ñ y tildes, varias (Tab y Mayús+Tab), otra unidad, la primera
+#      palabra (órdenes y PATH) y lo que no encaja; MD, CD, ECHO >, COPY, REN, TYPE, DIR,
+#      DEL y RD con nombres largos (y los cortos), lanzar de una carpeta larga y un .EXE.
 #  53. (SDHCI, SOLO=sdhci) Las tarjetas SD y el eMMC (pruebas_sdhci.sh): la sdhci-pci de
 #      QEMU con su tarjeta: leer y escribir por ADMA2 y por PIO, SDSC y SDHC, GPT, la
 #      norma 2.00 y la 3.00, sin tarjeta, sin permiso; el modo ACPI con una SSDT de
@@ -573,6 +578,7 @@
 #   SOLO=ntfsexfat ./pruebas.sh   la primera y la 68 (NTFS-EXFAT: NTFS de solo lectura y exFAT; pruebas_ntfsexfat.sh)
 #   SOLO=ntfsescritura ./pruebas.sh  la primera y la 69 (NTFS-ESCRITURA: NTFS de leer y escribir; pruebas_ntfsescritura.sh)
 #   SOLO=vfat ./pruebas.sh        la primera y la 72 (VFAT: los nombres largos al crear, renombrar y borrar en la FAT; pruebas_vfat.sh)
+#   SOLO=tab ./pruebas.sh         la primera y la 74 (TAB: el tabulador y los nombres largos en las órdenes; pruebas_tab.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
 #   SOLO=wifimem ./pruebas.sh     la primera y la 70 (WIFIMEM: las redes Wi-Fi recordadas en un sistema instalado; pruebas_wifimem.sh)
@@ -714,6 +720,7 @@ PY
 . $AQUI/pruebas_ntfsexfat.sh       # (NTFS-EXFAT) la parte 68, como parte_ntfsexfat
 . $AQUI/pruebas_ntfsescritura.sh   # (NTFS-ESCRITURA) la parte 69, como parte_ntfsescritura
 . $AQUI/pruebas_vfat.sh            # (VFAT) la parte 72, como parte_vfat
+. $AQUI/pruebas_tab.sh             # (TAB) la parte 74, como parte_tab
 . $AQUI/pruebas_rtl.sh             # (RTL8723BS) la parte 57, como parte_rtl
 . $AQUI/pruebas_wifimem.sh         # (WIFIMEM) la parte 70, como parte_wifimem
 . $AQUI/pruebas_wifitcp.sh         # (WIFI-TCP) la parte 71, como parte_wifitcp
@@ -752,7 +759,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|sonidobt) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6844,6 +6851,8 @@ if parte08 ntfsexfat; then parte_ntfsexfat; else echo "  (SOLO=${SOLO08:-$SOLO}:
 if parte08 ntfsescritura; then parte_ntfsescritura; else echo "  (SOLO=${SOLO08:-$SOLO}: sin NTFS de escribir)"; fi
 # ------------------------- 72. (VFAT) los nombres largos al crear, renombrar y borrar en la FAT (pruebas_vfat.sh)
 if parte08 vfat; then parte_vfat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los nombres largos al escribir)"; fi
+# ------------------------- 74. (TAB) el tabulador y los nombres largos en las órdenes (pruebas_tab.sh)
+if parte08 tab; then parte_tab; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el tabulador)"; fi
 # ------------------------- 57. (RTL8723BS) el Wi-Fi por SDIO de las tabletas (pruebas_rtl.sh)
 if parte08 rtl; then parte_rtl; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Wi-Fi por SDIO)"; fi
 # ------------------------- 70. (WIFIMEM) las redes Wi-Fi recordadas en un sistema instalado (pruebas_wifimem.sh)

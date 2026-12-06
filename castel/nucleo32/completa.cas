@@ -1,0 +1,493 @@
+; =============================================================================
+;  completa.cas - (TAB, 0.8.19) la línea de órdenes del intérprete de
+;  Hispa-Pentium (ORDENES.BIN, uordenes.cas): leer lo que se teclea, con su
+;  historia (las flechas de arriba y abajo) y el completado con el
+;  tabulador, como en el cmd.exe de Windows.
+;
+;  Tab completa la palabra que hay bajo el cursor con los nombres de los
+;  archivos y las carpetas que empiezan por ella (los largos, con espacios,
+;  tildes y ñ); si es la primera de la línea, también con las órdenes del
+;  intérprete y los programas de la carpeta de trabajo y del PATH (.BIN,
+;  .EXE, .BAT). Tab otra vez da el siguiente que encaje y Mayús+Tab el de
+;  antes, por orden alfabético y sin distinguir mayúsculas. Vale con unidad
+;  y carpetas («D:\Hal» + Tab: «D:\Half-Life\»); a las carpetas se les pone
+;  la barra detrás. Un nombre con espacios va entre comillas («"D:\Mis
+;  juegos\"»), y si la palabra ya llevaba unas abiertas («"D:\Half-Life\val»)
+;  se respetan. Si no encaja nada, la línea no cambia.
+;
+;  Lo demás, como leer_línea de llamadas.cas: Retroceso y Supr, las flechas,
+;  Inicio y Fin; Esc borra la línea; Ctrl+C la deja (da 0).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Completa
+
+    modelo usuario
+
+    importar Llamadas, Textos32
+
+    público constante ANCHO = 260               ; lo más que cabe de una línea (con su 0)
+
+    ; ---- la historia ----
+    constante HISTORIA = 16                     ; las líneas que se recuerdan
+    variable historia: arreglo [HISTORIA * ANCHO] de byte
+    variable guardadas: nat32
+    variable atrás: arreglo [64] de byte
+
+    ; ---- lo que encaja con la palabra que se completa ----
+    constante MAX_NOMBRES = 1024
+    constante MONTÓN = 32768
+    variable montón: arreglo [MONTÓN] de byte   ; los nombres, uno detrás de otro (con su 0)
+    variable lleno: nat32
+    variable sitio: arreglo [MAX_NOMBRES] de nat16      ; dónde empieza cada uno en el montón
+    variable es_carpeta_: arreglo [MAX_NOMBRES] de bool
+    variable n_nombres: nat32
+    variable elegido: ent32                     ; el que se ha puesto (-1: ninguno aún)
+    ; la palabra que se completa: de dónde a dónde va en la línea, lo que
+    ; se había escrito (sin comillas) y su carpeta («D:\Half-Life\»)
+    variable p_ini, p_fin: nat32
+    variable escrito: arreglo [ANCHO] de byte
+    variable su_carpeta: arreglo [ANCHO] de byte
+    variable con_comillas: bool
+    variable ruta: arreglo [ANCHO + 16] de byte
+    variable largo: arreglo [MAX_LARGO] de byte
+    variable e: Entrada
+    variable nueva: arreglo [ANCHO + 8] de byte
+
+    ; -------------------------------------------------------------------------
+    ;  Pintar
+    ; -------------------------------------------------------------------------
+    ; el cursor, n sitios atrás
+    función retrocede(n: nat32)
+        variable i, k: nat32
+        mientras n > 0 hacer
+            k := n
+            si k > 64 entonces k := 64 fin
+            para i desde 0 hasta k - 1 hacer atrás[i] := 8 fin
+            escribir_trozo(atrás, k)
+            n := n - k
+        fin
+    fin
+
+    ; pinta la línea desde «pos» hasta su final, «sobran» espacios más (para
+    ; tapar lo que había) y deja el cursor otra vez en «pos»
+    función pinta_cola(t: puntero a byte, pos: nat32, largo_: nat32, sobran: nat32)
+        variable i: nat32
+        si largo_ > pos entonces escribir_trozo(t + pos, largo_ - pos) fin
+        para i desde 1 hasta sobran hacer escribir_car(' ') fin
+        retrocede(largo_ - pos + sobran)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Los nombres que encajan
+    ; -------------------------------------------------------------------------
+    función es_barra(c: byte): bool
+        devolver c = '\\' o c = '/'
+    fin
+
+    ; compara dos nombres sin distinguir mayúsculas (<0, 0, >0)
+    función compara(a: puntero a byte, b: puntero a byte): ent32
+        variable i: nat32
+        variable ca, cb: byte
+        i := 0
+        mientras cierto hacer
+            ca := mayúscula(a[i])
+            cb := mayúscula(b[i])
+            si ca <> cb o ca = 0 entonces devolver ent32(ca) - ent32(cb) fin
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
+    ; ¿empieza «t» por «principio», sin distinguir mayúsculas?
+    función empieza_sin_caja(t: puntero a byte, principio: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras principio[i] <> 0 hacer
+            si mayúscula(t[i]) <> mayúscula(principio[i]) entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    función nombre(i: nat32): puntero a byte
+        devolver dirección(montón[sitio[i]])
+    fin
+
+    ; apunta un nombre que encaja (si no estaba ya: el mismo nombre, sin
+    ; distinguir mayúsculas, va una vez)
+    función apunta(t: puntero a byte, carpeta: bool)
+        variable n, i: nat32
+        para i desde 0 hasta n_nombres hacer
+            si i < n_nombres y compara(nombre(i), t) = 0 entonces devolver fin
+        fin
+        n := longitud(t)
+        si n_nombres >= MAX_NOMBRES o lleno + n + 1 > MONTÓN entonces devolver fin
+        sitio[n_nombres] := nat16(lleno)
+        es_carpeta_[n_nombres] := carpeta
+        copiar(dirección(montón[lleno]), t)
+        lleno := lleno + n + 1
+        n_nombres := n_nombres + 1
+    fin
+
+    ; los de la carpeta «dónde» («»: la de trabajo) que empiezan por
+    ; «principio». Con «programas», solo los programas (.BIN, .EXE, .BAT), sin
+    ; su extensión (los del PATH)
+    función busca_en(dónde: puntero a byte, principio: puntero a byte, programas: bool)
+        variable m, n: nat32
+        si dónde[0] = 0 entonces m := abrir(".") sino m := abrir(dónde) fin
+        si es_error(m) entonces devolver fin
+        mientras entrada_larga(m, e, largo) hacer
+            si e.atributos yb OCULTO = 0 y largo[0] <> 0 y no (largo[0] = '.' y (largo[1] = 0 o (largo[1] = '.' y largo[2] = 0))) entonces
+                si programas entonces
+                    n := longitud(largo)
+                    si e.atributos yb CARPETA = 0 y n > 4 y (iguales_sin_caja(dirección(largo[n - 4]), ".BIN") o iguales_sin_caja(dirección(largo[n - 4]), ".EXE") o iguales_sin_caja(dirección(largo[n - 4]), ".BAT")) entonces
+                        largo[n - 4] := 0
+                        si empieza_sin_caja(largo, principio) entonces apunta(largo, falso) fin
+                    fin
+                sino si empieza_sin_caja(largo, principio) entonces
+                    apunta(largo, e.atributos yb CARPETA <> 0)
+                fin
+            fin
+        fin
+        cerrar(m)
+    fin
+
+    ; las órdenes del intérprete («internas»: separadas con «|») que empiezan por «principio»
+    función busca_órdenes(internas: puntero a byte, principio: puntero a byte)
+        variable i, k: nat32
+        i := 0
+        mientras internas[i] <> 0 hacer
+            k := 0
+            mientras internas[i] <> 0 y internas[i] <> '|' hacer
+                si k + 1 < ANCHO entonces
+                    ruta[k] := internas[i]
+                    k := k + 1
+                fin
+                i := i + 1
+            fin
+            ruta[k] := 0
+            si internas[i] = '|' entonces i := i + 1 fin
+            si k > 0 y empieza_sin_caja(ruta, principio) entonces apunta(ruta, falso) fin
+        fin
+    fin
+
+    ; los programas de las carpetas del PATH («camino»: separadas con «;»)
+    función busca_en_path(camino: puntero a byte, principio: puntero a byte)
+        variable i, k: nat32
+        variable una: arreglo [ANCHO] de byte
+        i := 0
+        mientras camino[i] <> 0 hacer
+            k := 0
+            mientras camino[i] <> 0 y camino[i] <> ';' hacer
+                si k + 1 < ANCHO entonces
+                    una[k] := camino[i]
+                    k := k + 1
+                fin
+                i := i + 1
+            fin
+            una[k] := 0
+            si camino[i] = ';' entonces i := i + 1 fin
+            si k > 0 entonces busca_en(una, principio, cierto) fin
+        fin
+    fin
+
+    ; por orden alfabético, sin distinguir mayúsculas (por inserción: son pocos)
+    función ordena()
+        variable i, j: nat32
+        variable s: nat16
+        variable c: bool
+        si n_nombres < 2 entonces devolver fin
+        para i desde 1 hasta n_nombres - 1 hacer
+            s := sitio[i]
+            c := es_carpeta_[i]
+            j := i
+            mientras j > 0 y compara(dirección(montón[sitio[j - 1]]), dirección(montón[s])) > 0 hacer
+                sitio[j] := sitio[j - 1]
+                es_carpeta_[j] := es_carpeta_[j - 1]
+                j := j - 1
+            fin
+            sitio[j] := s
+            es_carpeta_[j] := c
+        fin
+    fin
+
+    ; la palabra de la línea que acaba en «pos» (o lo contiene): dónde
+    ; empieza y dónde acaba (sin salirse de las comillas), lo que lleva
+    ; escrito hasta el cursor (sin las comillas) y si es la primera
+    función mira_palabra(t: puntero a byte, largo_: nat32, pos: nat32, ref primera: bool)
+        variable i, k, ini: nat32
+        variable dentro: bool
+        ; dónde empieza: tras el último espacio fuera de comillas antes del cursor
+        ini := 0
+        dentro := falso
+        i := 0
+        mientras i < pos hacer
+            si t[i] = '"' entonces
+                dentro := no dentro
+            sino si t[i] = ' ' y no dentro entonces
+                ini := i + 1
+            fin
+            i := i + 1
+        fin
+        p_ini := ini
+        ; dónde acaba: el primer espacio fuera de comillas desde el cursor
+        i := pos
+        mientras i < largo_ y (t[i] <> ' ' o dentro) hacer
+            si t[i] = '"' entonces dentro := no dentro fin
+            i := i + 1
+        fin
+        p_fin := i
+        ; lo escrito hasta el cursor, sin comillas
+        con_comillas := falso
+        k := 0
+        para i desde ini hasta pos hacer
+            si i < pos entonces
+                si t[i] = '"' entonces
+                    con_comillas := cierto
+                sino si k + 1 < ANCHO entonces
+                    escrito[k] := t[i]
+                    k := k + 1
+                fin
+            fin
+        fin
+        escrito[k] := 0
+        ; ¿la primera? (antes, solo espacios)
+        primera := cierto
+        para i desde 0 hasta ini hacer
+            si i < ini y t[i] <> ' ' entonces primera := falso fin
+        fin
+    fin
+
+    ; busca lo que encaja con la palabra que acaba en «pos» (deja la lista
+    ; en orden); da cuántos
+    función prepara(t: puntero a byte, largo_: nat32, pos: nat32, internas: puntero a byte, camino: puntero a byte): nat32
+        variable primera: bool
+        variable i, corte: nat32
+        variable principio: puntero a byte
+        mira_palabra(t, largo_, pos, primera)
+        ; su carpeta: hasta la última barra (o los dos puntos de la unidad)
+        corte := 0
+        i := 0
+        mientras escrito[i] <> 0 hacer
+            si es_barra(escrito[i]) o escrito[i] = ':' entonces corte := i + 1 fin
+            i := i + 1
+        fin
+        para i desde 0 hasta corte hacer
+            si i < corte entonces su_carpeta[i] := escrito[i] fin
+        fin
+        su_carpeta[corte] := 0
+        principio := dirección(escrito[corte])
+        n_nombres := 0
+        lleno := 0
+        elegido := -1
+        ; «D:» suelto: su carpeta de trabajo (abrir «D:» lo entiende así)
+        busca_en(su_carpeta, principio, falso)
+        si primera y corte = 0 entonces
+            busca_órdenes(internas, principio)
+            busca_en_path(camino, principio)
+        fin
+        ordena()
+        devolver n_nombres
+    fin
+
+    ; pone en la línea el nombre número k de la lista, en lugar de la
+    ; palabra (de p_ini a p_fin); deja el cursor detrás. Da el largo nuevo de
+    ; la línea (el mismo si no cabe).
+    función pon_nombre(t: puntero a byte, largo_: nat32, ref pos: nat32, cabe: nat32, k: nat32): nat32
+        variable n, i, viejo, nuevo_largo, sobran: nat32
+        variable comillas: bool
+        variable q: puntero a byte
+        ; lo que va: [«"»] carpeta nombre [«\»] [«"»]
+        q := nombre(k)
+        comillas := con_comillas o buscar_car(su_carpeta, ' ') <> nulo o buscar_car(q, ' ') <> nulo
+        n := 0
+        si comillas entonces
+            nueva[n] := '"'
+            n := n + 1
+        fin
+        i := 0
+        mientras su_carpeta[i] <> 0 y n + 4 < ANCHO hacer
+            nueva[n] := su_carpeta[i]
+            n := n + 1
+            i := i + 1
+        fin
+        i := 0
+        mientras q[i] <> 0 y n + 4 < ANCHO hacer
+            nueva[n] := q[i]
+            n := n + 1
+            i := i + 1
+        fin
+        si es_carpeta_[k] entonces
+            nueva[n] := '\\'
+            n := n + 1
+        fin
+        si comillas entonces
+            nueva[n] := '"'
+            n := n + 1
+        fin
+        viejo := p_fin - p_ini
+        si largo_ - viejo + n + 1 > cabe entonces devolver largo_ fin
+        ; el cursor, al principio de la palabra
+        retrocede(pos - p_ini)
+        ; lo de detrás de la palabra, a su sitio
+        nuevo_largo := largo_ - viejo + n
+        si n > viejo entonces
+            i := largo_
+            mientras i > p_fin hacer
+                i := i - 1
+                t[i + n - viejo] := t[i]
+            fin
+        sino si n < viejo entonces
+            para i desde p_fin hasta largo_ hacer
+                si i < largo_ entonces t[i - viejo + n] := t[i] fin
+            fin
+        fin
+        para i desde 0 hasta n hacer
+            si i < n entonces t[p_ini + i] := nueva[i] fin
+        fin
+        t[nuevo_largo] := 0
+        sobran := 0
+        si largo_ > nuevo_largo entonces sobran := largo_ - nuevo_largo fin
+        pinta_cola(t, p_ini, nuevo_largo, sobran)
+        escribir_trozo(t + p_ini, n)
+        pos := p_ini + n
+        p_fin := pos
+        devolver nuevo_largo
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Leer una línea
+    ; -------------------------------------------------------------------------
+    ; lee una línea del teclado (hasta Intro), enseñándola; la deja en
+    ; «destino» (donde caben «cabe» octetos, con el 0 del final) y da su
+    ; largo. «internas»: las órdenes del intérprete, separadas con «|»;
+    ; «camino»: el PATH (carpetas separadas con «;»), para completar la
+    ; primera palabra. Con Ctrl+C se deja: da 0.
+    público función leer_orden(destino: puntero a byte, cabe: nat32, internas: puntero a byte, camino: puntero a byte): nat32
+        variable c, largo_, pos, h, i, n, antes: nat32
+        variable vieja: puntero a byte
+        variable completando: bool
+        largo_ := 0
+        pos := 0
+        h := guardadas
+        completando := falso
+        si cabe > ANCHO entonces cabe := ANCHO fin
+        destino[0] := 0
+        mientras cierto hacer
+            c := tecla()
+            si c = '\t' o c = TECLA_MAYÚS_TAB entonces
+                ; (TAB) completar: la primera vez se busca lo que encaja; las
+                ; siguientes, el siguiente (o el de antes, con Mayús)
+                destino[largo_] := 0
+                si no completando entonces
+                    n := prepara(destino, largo_, pos, internas, camino)
+                    completando := n > 0
+                fin
+                si completando entonces
+                    si c = '\t' entonces
+                        elegido := elegido + 1
+                        si elegido >= ent32(n_nombres) entonces elegido := 0 fin
+                    sino
+                        elegido := elegido - 1
+                        si elegido < 0 entonces elegido := ent32(n_nombres) - 1 fin
+                    fin
+                    largo_ := pon_nombre(destino, largo_, pos, cabe, nat32(elegido))
+                fin
+                seguir
+            fin
+            completando := falso
+            si c = '\n' entonces
+                escribir("\n")
+                destino[largo_] := 0
+                ; a la historia, si no es la misma de antes
+                si largo_ > 0 entonces
+                    vieja := dirección(historia[((guardadas + HISTORIA - 1) mod HISTORIA) * ANCHO])
+                    i := 0
+                    si guardadas > 0 entonces
+                        mientras i < largo_ y vieja[i] = destino[i] hacer i := i + 1 fin
+                    fin
+                    si guardadas = 0 o i < largo_ o vieja[i] <> 0 entonces
+                        vieja := dirección(historia[(guardadas mod HISTORIA) * ANCHO])
+                        para i desde 0 hasta largo_ hacer vieja[i] := destino[i] fin
+                        guardadas := guardadas + 1
+                    fin
+                fin
+                devolver largo_
+            sino si c = CTRL_C entonces
+                escribir("^C\n")
+                destino[0] := 0
+                devolver 0
+            sino si c = 8 entonces
+                si pos > 0 entonces
+                    para i desde pos hasta largo_ - 1 hacer destino[i - 1] := destino[i] fin
+                    pos := pos - 1
+                    largo_ := largo_ - 1
+                    retrocede(1)
+                    pinta_cola(destino, pos, largo_, 1)
+                fin
+            sino si c = TECLA_SUPR entonces
+                si pos < largo_ entonces
+                    para i desde pos + 1 hasta largo_ - 1 hacer destino[i - 1] := destino[i] fin
+                    largo_ := largo_ - 1
+                    pinta_cola(destino, pos, largo_, 1)
+                fin
+            sino si c = TECLA_IZQUIERDA entonces
+                si pos > 0 entonces
+                    pos := pos - 1
+                    retrocede(1)
+                fin
+            sino si c = TECLA_DERECHA entonces
+                si pos < largo_ entonces
+                    escribir_car(destino[pos])
+                    pos := pos + 1
+                fin
+            sino si c = TECLA_INICIO entonces
+                retrocede(pos)
+                pos := 0
+            sino si c = TECLA_FIN entonces
+                si largo_ > pos entonces escribir_trozo(destino + pos, largo_ - pos) fin
+                pos := largo_
+            sino si c = TECLA_ARRIBA o c = TECLA_ABAJO o c = 27 entonces
+                ; otra línea de la historia (o ninguna) en lugar de esta
+                antes := largo_
+                n := h
+                si c = TECLA_ARRIBA entonces
+                    si h > 0 y h + HISTORIA > guardadas entonces n := h - 1 fin
+                sino si c = TECLA_ABAJO entonces
+                    si h < guardadas entonces n := h + 1 fin
+                sino
+                    n := guardadas
+                fin
+                si n <> h o c = 27 entonces
+                    h := n
+                    retrocede(pos)
+                    largo_ := 0
+                    si h < guardadas entonces
+                        vieja := dirección(historia[(h mod HISTORIA) * ANCHO])
+                        mientras vieja[largo_] <> 0 y largo_ + 1 < cabe hacer
+                            destino[largo_] := vieja[largo_]
+                            largo_ := largo_ + 1
+                        fin
+                    fin
+                    pos := 0
+                    si antes > largo_ entonces pinta_cola(destino, 0, largo_, antes - largo_) sino pinta_cola(destino, 0, largo_, 0) fin
+                    si largo_ > 0 entonces escribir_trozo(destino, largo_) fin
+                    pos := largo_
+                fin
+            sino si c >= ' ' y c < TECLA_ESPECIAL y largo_ + 1 < cabe entonces
+                i := largo_
+                mientras i > pos hacer
+                    destino[i] := destino[i - 1]
+                    i := i - 1
+                fin
+                destino[pos] := c
+                largo_ := largo_ + 1
+                escribir_car(c)
+                pos := pos + 1
+                si pos < largo_ entonces pinta_cola(destino, pos, largo_, 0) fin
+            fin
+        fin
+        devolver largo_
+    fin
+
+fin Completa.

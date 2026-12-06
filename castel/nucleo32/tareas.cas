@@ -34,7 +34,7 @@ módulo Tareas
     público constante ACABADA = 5               ; ha terminado; falta recogerla
     público constante EN_CERROJO = 6            ; en la cola de un cerrojo, hasta que se lo den
 
-    público constante MAX_CARPETA = 80          ; lo que cabe de la carpeta de trabajo de una tarea
+    público constante MAX_CARPETA = 160         ; lo que cabe de la carpeta de trabajo de una tarea ((NOMBRES-LARGOS, 0.8.19) antes 80)
     público constante SIN_SALIDA = 0xFFFFFFFF   ; la tarea escribe en la pantalla
     público constante CORTADA = 254             ; el código de una tarea acabada con Ctrl+C
 

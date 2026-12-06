@@ -233,8 +233,18 @@ int w32_principal(void)
 	{
 		char r[160];
 		u32 k = 0;
-		while (*p && *p != ' ' && k + 1 < sizeof r)
-			r[k++] = *p++;
+		/* (NOMBRES-LARGOS, 0.8.19) una ruta con espacios llega entre
+		 * comillas («"D:\Mis juegos\X.EXE" resto»): el núcleo las pone */
+		if (*p == '"') {
+			p++;
+			while (*p && *p != '"' && k + 1 < sizeof r)
+				r[k++] = *p++;
+			if (*p == '"')
+				p++;
+		} else {
+			while (*p && *p != ' ' && k + 1 < sizeof r)
+				r[k++] = *p++;
+		}
 		r[k] = 0;
 		a1252(ruta_exe, r, sizeof ruta_exe);
 		memcpy(ruta_437, r, k + 1);	/* (ESCUDO) */

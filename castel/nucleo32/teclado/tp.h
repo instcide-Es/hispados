@@ -28,6 +28,7 @@ u32 tp_ajuste(u32 k);
 #define TP_RETROCESO 8
 #define TP_INTRO 10
 #define TP_TAB 9
+#define TP_MAYUS_TAB 0x10F	/* (TAB, 0.8.19) TECLA_MAYÚS_TAB */
 #define TP_IZQUIERDA 0x14B
 #define TP_DERECHA 0x14D
 

@@ -70,6 +70,8 @@ if python3 -I $OF/haz_letras.py $R/terceros/dejavu $O/letras_dejavu.c && (
   mira "solo las tildes: «telefono,» -> «Teléfono,»" "^campo: «Teléfono,»$"
   S=$X/a8.txt; (cd $O && $K t:num t:1 t:2 t:sim t:izq t:abc t:x) > $S 2>&1
   mira "los números y los signos en sus páginas (123, #+=, ABC)" "^campo: «12X»$\|^campo: «12x»$"
+  S=$X/a9.txt; (cd $O && $K t:c t:d t:num t:sim t:tab t:tab t:tabatras) > $S 2>&1
+  mira "(TAB) en la página de los signos (#+=), Tab y ◀Tab: el tabulador y Mayús+Tab (el completado de la Consola)" "^campo: «[Cc]d⇥⇥⇤»$"
   (cd $O && $K t:q t:u pinta:$G/teclado-letras.ppm m:a pinta:$G/teclado-variantes.ppm) > /dev/null 2>&1
   (cd $O && TECLADO_PANTALLA=800x1280 $K t:num pinta:$G/teclado-vertical.ppm) > /dev/null 2>&1
   if [ -s $G/teclado-letras.ppm ] && [ -s $G/teclado-vertical.ppm ]; then ok "las capturas del teclado: $G/teclado-letras.ppm, teclado-variantes.ppm y teclado-vertical.ppm"; else ko "no hay capturas del teclado"; fi

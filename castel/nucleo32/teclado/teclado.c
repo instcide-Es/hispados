@@ -39,7 +39,7 @@
 const char ofi_programa[] = "TECLADO.BIN";
 
 /* ---- las teclas ---- */
-enum { K_LETRA, K_MAYUS, K_BORRA, K_INTRO, K_ESPACIO, K_NUM, K_ABC, K_SIM, K_IZQ, K_DER };
+enum { K_LETRA, K_MAYUS, K_BORRA, K_INTRO, K_ESPACIO, K_NUM, K_ABC, K_SIM, K_IZQ, K_DER, K_TAB, K_TAB_ATRAS };
 
 typedef struct {
 	const char *et;		/* lo que se ve (UTF-8) */
@@ -96,6 +96,7 @@ static const tecla_def signos_[FILAS][MAX_FILA] = {
 	  { "\xc2\xb0", "grados", K_LETRA, 0xB0, 10, 0 }, { "\xc2\xab", "abrecomillas", K_LETRA, 0xAB, 10, 0 },
 	  { "\xc2\xbb", "cierracomillas", K_LETRA, 0xBB, 10, 0 }, { "=", "igual", K_LETRA, '=', 10, 0 }, { "\xc3\xa7", "cedilla", K_LETRA, 0xE7, 10, 0 }, { 0 } },
 	{ { "123", "num", K_NUM, 0, 15, 0 }, { "\xe2\x97\x80", "izq", K_IZQ, 0, 15, 0 }, { "\xe2\x96\xb6", "der", K_DER, 0, 15, 0 },
+	  { "Tab", "tab", K_TAB, 0, 12, 0 }, { "\xe2\x97\x80Tab", "tabatras", K_TAB_ATRAS, 0, 12, 0 },	/* (TAB, 0.8.19) el completado de la Consola */
 	  { "\xc2\xb7", "punto_medio", K_LETRA, 0xB7, 10, 0 }, { "\xc2\xbd", "medio", K_LETRA, 0xBD, 10, 0 }, { "Borrar", "borra", K_BORRA, 0, 15, 0 }, { 0 } },
 	{ { "ABC", "abc", K_ABC, 0, 14, 0 }, { "@", "arroba", K_LETRA, '@', 10, 0 }, { "\\", "barra", K_LETRA, '\\', 10, 0 },
 	  { "espacio", "esp", K_ESPACIO, ' ', 36, 0 }, { ",", "coma", K_LETRA, ',', 10, 0 }, { ".", "punto", K_LETRA, '.', 10, 0 },
@@ -811,6 +812,16 @@ int tk_toque(int x, int y, int largo_)
 	case K_DER:
 		n_pal = 0;
 		dice_tecla(TP_DERECHA);
+		propone();
+		break;
+	case K_TAB:			/* (TAB, 0.8.19) Tab y Mayús+Tab, como en un teclado de verdad */
+		n_pal = 0;
+		dice_tecla(TP_TAB);
+		propone();
+		break;
+	case K_TAB_ATRAS:
+		n_pal = 0;
+		dice_tecla(TP_MAYUS_TAB);
 		propone();
 		break;
 	}
