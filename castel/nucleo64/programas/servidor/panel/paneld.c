@@ -280,9 +280,9 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 	else if (!strcmp(m.v[0], "2fa"))
 		codigo = 403;
 	if (m.v[3][0] && strlen(m.v[3]) == 64)
-		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=%s; Path=/; %sHttpOnly; SameSite=Strict\r\n", m.v[3], directo ? "" : "Secure; ");
+		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=%s; Path=/; Secure; HttpOnly; SameSite=Strict\r\n", m.v[3]);
 	else if (!strcmp(acc, "sal") || codigo == 401)
-		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=; Path=/; %sHttpOnly; SameSite=Strict; Max-Age=0\r\n", directo ? "" : "Secure; ");
+		snprintf(extra, sizeof extra, "Set-Cookie: __Host-hispa=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0\r\n");
 	jb_ini(&j);
 	jb_txt(&j, "{\"estado\":");
 	jb_cad(&j, m.v[0]);

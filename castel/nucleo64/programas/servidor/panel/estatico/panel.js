@@ -30,7 +30,7 @@
   function estado(e) {
     const m = {
       'en marcha': ['bien', '✔', 'En marcha'], 'parado': ['neutro', '✖', 'Parado'], 'FALLIDO': ['mal', '⚠', 'Fallido'],
-      'esperando': ['aviso', '⏳', 'Esperando'], 'parando': ['aviso', '⏳', 'Parando'], 'hecho': ['bien', '✔', 'Hecho'], 'acabado': ['neutro', '■', 'Acabado'],
+      'esperando': ['aviso', '◔', 'Esperando'], 'parando': ['aviso', '◔', 'Parando'], 'hecho': ['bien', '✔', 'Hecho'], 'acabado': ['neutro', '■', 'Acabado'],
     }[e] || ['neutro', '?', e];
     return el('span', { clase: 'estado ' + m[0] }, el('span', { 'aria-hidden': 'true', texto: m[1] }), m[2]);
   }
@@ -156,7 +156,7 @@
     document.body.classList.add('solo');
     menu.hidden = true; bMenu.hidden = true; $('#b-salir').hidden = true;
     limpia();
-    titulo('Entrar en el panel', '🔒');
+    titulo('Entrar en el panel', '◉');
     const err = el('p', { clase: 'error', role: 'alert', hidden: !texto || paso === 'bien' }, texto ? '✖ ' + texto : '');
     const f = el('form', { clase: 'caja', autocomplete: 'on' },
       el('label', { for: 'e-u', texto: 'Usuario' }), el('input', { id: 'e-u', name: 'usuario', autocomplete: 'username', autocapitalize: 'none', required: true }),
@@ -182,7 +182,7 @@
     limpia();
     const err = el('p', { clase: 'error', role: 'alert', hidden: true });
     if (d.paso === 'alta-codigo') {
-      titulo('Dar de alta el segundo paso', '🔒');
+      titulo('Dar de alta el segundo paso', '◉');
       const f = el('form', { clase: 'caja' }, el('p', { texto: j.texto }),
         el('label', { for: 'a-c', texto: 'Código de alta (de la consola)' }), el('input', { id: 'a-c', name: 'codigo', autocomplete: 'off', required: true, placeholder: 'xxxxx-xxxxx' }),
         err, el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '➜ Seguir'), boton('Volver', '↩', () => pantallaEntrar())));
@@ -196,7 +196,7 @@
       return;
     }
     const alta = d.paso === 'alta';
-    titulo(alta ? 'Dar de alta el segundo paso' : 'El segundo paso', '🔒');
+    titulo(alta ? 'Dar de alta el segundo paso' : 'El segundo paso', '◉');
     const f = el('form', { clase: 'caja' }, el('p', { texto: j.texto }));
     if (alta) {
       if (j.qr) f.append(el('img', { clase: 'qr', alt: 'Código QR para la aplicación del segundo paso (el mismo secreto que sale debajo)', src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(j.qr) }));
@@ -219,7 +219,7 @@
 
   function enseñaCodigos(texto, codigos, luego) {
     limpia();
-    titulo('Los códigos de recuperación', '🔑');
+    titulo('Los códigos de recuperación', '✱');
     main.append(el('div', { clase: 'caja' }, el('p', { texto }), el('ul', { clase: 'codigos' }, codigos.map((c) => el('li', { texto: c }))),
       el('p', { clase: 'ayuda', texto: 'Apúntalos en papel o guárdalos en un sitio seguro. No se vuelven a enseñar.' }),
       el('div', { clase: 'fila' }, boton('Ya los he guardado', '✔', luego, 'primario'))));
@@ -257,8 +257,8 @@
     main.append(fichas, el('h2', { texto: 'Los servicios' }), servs, el('h2', { texto: 'El equipo' }), equipo);
     equipo.append(el('p', { clase: 'ayuda', texto: 'Apagar o reiniciar: los servicios se paran en orden. Hace falta el código de tu aplicación.' }),
       el('div', { clase: 'fila' },
-        boton('Reiniciar el equipo', '⟳', async () => { if (await pregunta('Se reinicia el servidor entero. Las webs no se verán durante un rato.', 'Reiniciar')) haz('equipo', { que: 'reiniciar-equipo' }); }, 'peligro'),
-        boton('Apagar el equipo', '⏻', async () => { if (await pregunta('Se apaga el servidor. Para volver a encenderlo hará falta estar delante.', 'Apagar')) haz('equipo', { que: 'apagar' }); }, 'peligro')));
+        boton('Reiniciar el equipo', '↻', async () => { if (await pregunta('Se reinicia el servidor entero. Las webs no se verán durante un rato.', 'Reiniciar')) haz('equipo', { que: 'reiniciar-equipo' }); }, 'peligro'),
+        boton('Apagar el equipo', '■', async () => { if (await pregunta('Se apaga el servidor. Para volver a encenderlo hará falta estar delante.', 'Apagar')) haz('equipo', { que: 'apagar' }); }, 'peligro')));
     const pinta = async () => {
       const j = await api('estado');
       if (j.estado !== 'bien' || apartado !== 'inicio') return;
@@ -313,7 +313,7 @@
       const acc = el('div', { clase: 'fila' });
       if (s.estado === 'en marcha' || s.estado === 'esperando') {
         if (!mio) acc.append(boton('Parar', '■', () => servicio(s.nombre, 'para'), 'chico', 'Parar ' + s.nombre));
-        if (!mio) acc.append(boton('Reiniciar', '⟳', () => servicio(s.nombre, 'reinicia'), 'chico', 'Reiniciar ' + s.nombre));
+        if (!mio) acc.append(boton('Reiniciar', '↻', () => servicio(s.nombre, 'reinicia'), 'chico', 'Reiniciar ' + s.nombre));
       } else acc.append(boton('Arrancar', '▶', () => servicio(s.nombre, 'arranca'), 'chico primario', 'Arrancar ' + s.nombre));
       acc.append(boton('Registro', '☰', () => verRegistroServicio(s.nombre), 'chico', 'Ver el registro de ' + s.nombre));
       if (!corta && !mio) acc.append(boton(s.al_encender ? 'No arrancar al encender' : 'Arrancar al encender', s.al_encender ? '✖' : '✔', () => servicio(s.nombre, s.al_encender ? 'desactiva' : 'activa'), 'chico'));
@@ -338,7 +338,7 @@
     titulo('Registro de ' + n, '☰');
     const pre = el('pre', { clase: 'registro', tabindex: 0, 'aria-label': 'Registro de ' + n });
     const carga = async () => { const j = await api('registro-servicio', { nombre: n, lineas: 300 }); pre.textContent = j.estado === 'bien' ? (j.datos.texto || '(vacío)') : '✖ ' + j.texto; pre.scrollTop = pre.scrollHeight; };
-    main.append(el('div', { clase: 'fila' }, boton('Volver', '↩', () => ir(apartado)), boton('Otra vez', '⟳', carga)), pre);
+    main.append(el('div', { clase: 'fila' }, boton('Volver', '↩', () => ir(apartado)), boton('Otra vez', '↻', carga)), pre);
     carga();
   }
 
@@ -354,7 +354,7 @@
 
   /* ---- Cortafuegos ---- */
   async function cortafuegos() {
-    titulo('Cortafuegos', '⛨');
+    titulo('Cortafuegos', '◈');
     const j = await api('cortafuegos');
     if (j.estado !== 'bien') return main.append(el('p', { clase: 'error', texto: '✖ ' + j.texto }));
     const d = j.datos;
@@ -392,7 +392,7 @@
     const fv = el('form', { clase: 'caja' }, el('h3', { texto: 'Vetar una IP' }),
       el('label', { for: 'v-i', texto: 'IP (IPv4 o IPv6)' }), el('input', { id: 'v-i', name: 'ip', required: true, autocomplete: 'off' }),
       el('label', { for: 'v-m', texto: 'Durante' }), el('select', { id: 'v-m', name: 'segundos' }, [['3600', '1 hora'], ['86400', '1 día'], ['604800', '7 días'], ['600', '10 minutos']].map(([v, t]) => el('option', { value: v, texto: t }))),
-      el('div', { clase: 'fila' }, el('button', { clase: 'boton peligro', type: 'submit' }, '⛔ Vetar')));
+      el('div', { clase: 'fila' }, el('button', { clase: 'boton peligro', type: 'submit' }, '⊘ Vetar')));
     fv.addEventListener('submit', (ev) => { ev.preventDefault(); haz('veta', { ip: fv.ip.value.trim(), segundos: fv.segundos.value }, cortafuegos2); });
     main.append(fv);
     if (d.galletas) main.append(el('p', { clase: 'ayuda', texto: 'SYN cookies (enviadas, buenas, malas): ' + d.galletas }));
@@ -418,13 +418,13 @@
     sel.addEventListener('change', carga);
     filtro.addEventListener('input', pinta);
     main.append(el('div', { clase: 'caja' }, el('label', { for: 'r-s', texto: 'Registro' }), sel, el('label', { for: 'r-f', texto: 'Buscar (solo las líneas con esto)' }), filtro,
-      el('div', { clase: 'fila' }, boton('Otra vez', '⟳', carga))), pre);
+      el('div', { clase: 'fila' }, boton('Otra vez', '↻', carga))), pre);
     if (lista.length) { const s = lista.find((r) => r.nombre === 'panel-ayudante.log'); if (s) sel.value = s.nombre; carga(); }
   }
 
   /* ---- Webs ---- */
   async function webs() {
-    titulo('Webs', '🌐');
+    titulo('Webs', '◎');
     const j = await api('webs');
     if (j.estado !== 'bien') return;
     const d = j.datos;
@@ -438,7 +438,7 @@
     if (!d.webs.length) main.append(el('p', { texto: 'Aún no hay ninguna web.' }));
     for (const w of d.webs) {
       const f = el('form', { clase: 'caja' },
-        el('h2', null, el('span', { 'aria-hidden': 'true', texto: '🌐 ' }), w.dominio),
+        el('h2', null, el('span', { 'aria-hidden': 'true', texto: '◎ ' }), w.dominio),
         el('div', { clase: 'fila' }, 'PHP: ', siNo(w.php), ' · www: ', siNo(w.www), ' · Certificado: ', siNo(w.cert, 'Sí (https)', 'No'), w.redir ? ' · Redirige a ' + w.redir : ''),
         el('label', { clase: 'opcion' }, el('input', { type: 'checkbox', name: 'php', checked: !!w.php }), 'Con PHP'),
         el('label', { clase: 'opcion' }, el('input', { type: 'checkbox', name: 'www', checked: !!w.www }), 'También con www'),
@@ -446,9 +446,9 @@
         el('label', { for: 'r-' + w.dominio, texto: 'Redirigir toda la web a (vacío: no)' }), el('input', { id: 'r-' + w.dominio, name: 'redir', value: w.redir, placeholder: 'https://otra.es/' }),
         el('div', { clase: 'fila' },
           el('button', { clase: 'boton primario', type: 'submit' }, '✔ Guardar'),
-          boton('Pedir certificado', '🔒', () => tarea('web-ssl', { dominio: w.dominio }), '', 'Pedir el certificado de ' + w.dominio),
-          boton('Archivos', '🗀', () => { rutaArch = w.dominio + '/publico'; ir('archivos'); }, '', 'Archivos de ' + w.dominio),
-          boton('Borrar', '🗑', async () => { const c = await pregunta(`La web ${w.dominio} se quita (sus archivos van a la papelera de las webs).`, 'Borrar', w.dominio); if (c) haz('web-borra', { dominio: w.dominio, confirma: c }, () => ir('webs')); }, 'peligro', 'Borrar ' + w.dominio)));
+          boton('Pedir certificado', '◉', () => tarea('web-ssl', { dominio: w.dominio }), '', 'Pedir el certificado de ' + w.dominio),
+          boton('Archivos', '▧', () => { rutaArch = w.dominio + '/publico'; ir('archivos'); }, '', 'Archivos de ' + w.dominio),
+          boton('Borrar', '✖', async () => { const c = await pregunta(`La web ${w.dominio} se quita (sus archivos van a la papelera de las webs).`, 'Borrar', w.dominio); if (c) haz('web-borra', { dominio: w.dominio, confirma: c }, () => ir('webs')); }, 'peligro', 'Borrar ' + w.dominio)));
       f.addEventListener('submit', (ev) => { ev.preventDefault(); haz('web-cambia', { dominio: w.dominio, php: f.php.checked ? 'si' : 'no', www: f.www.checked ? 'si' : 'no', https: f.https.checked ? 'si' : 'no', redir: f.redir.value.trim() }, () => ir('webs')); });
       main.append(f);
     }
@@ -462,14 +462,14 @@
     const num = j.datos.tarea;
     clearInterval(reloj);
     limpia();
-    titulo('Tarea ' + num, '⏳');
+    titulo('Tarea ' + num, '◔');
     const est = el('p'), pre = el('pre', { clase: 'registro', tabindex: 0 });
     main.append(el('div', { clase: 'fila' }, boton('Volver', '↩', () => ir(apartado))), est, pre);
     const mira = async () => {
       const r = await api('tarea-mira', { num });
       if (r.estado !== 'bien' || !r.datos.tareas.length) return;
       const t = r.datos.tareas[0];
-      est.replaceChildren(el('strong', { texto: t.titulo + ': ' }), t.en_marcha ? el('span', { clase: 'estado aviso' }, '⏳ En marcha') : t.codigo === 0 ? el('span', { clase: 'estado bien' }, '✔ Acabada bien') : el('span', { clase: 'estado mal' }, `⚠ Ha fallado (código ${t.codigo})`));
+      est.replaceChildren(el('strong', { texto: t.titulo + ': ' }), t.en_marcha ? el('span', { clase: 'estado aviso' }, '◔ En marcha') : t.codigo === 0 ? el('span', { clase: 'estado bien' }, '✔ Acabada bien') : el('span', { clase: 'estado mal' }, `⚠ Ha fallado (código ${t.codigo})`));
       pre.textContent = t.texto; pre.scrollTop = pre.scrollHeight;
       if (!t.en_marcha) clearInterval(reloj);
     };
@@ -479,7 +479,7 @@
 
   /* ---- Bases de datos ---- */
   async function bases() {
-    titulo('Bases de datos', '⛁');
+    titulo('Bases de datos', '▤');
     const j = await api('bases');
     if (j.estado !== 'bien') return main.append(el('p', { clase: 'error', texto: '✖ ' + j.texto }));
     const d = j.datos;
@@ -487,8 +487,8 @@
     const t = el('table', null, el('thead', null, el('tr', null, ['Base', 'Tamaño', 'Acciones'].map((x) => el('th', { texto: x })))));
     const tb = el('tbody');
     for (const b of d.bases) tb.append(el('tr', null, el('td', { 'data-t': 'Base' }, el('strong', { texto: b.nombre })), el('td', { 'data-t': 'Tamaño', texto: octetos(b.octetos) }),
-      el('td', { 'data-t': 'Acciones' }, el('div', { clase: 'fila' }, boton('Hacer copia', '⧉', () => tarea('base-copia', { nombre: b.nombre }), 'chico', 'Copia de ' + b.nombre),
-        boton('Borrar', '🗑', async () => { const c = await pregunta(`La base ${b.nombre} se borra con todo lo que tiene. No se puede deshacer.`, 'Borrar', b.nombre); if (c) haz('base-borra', { nombre: b.nombre, confirma: c }, () => ir('bases')); }, 'chico peligro', 'Borrar ' + b.nombre)))));
+      el('td', { 'data-t': 'Acciones' }, el('div', { clase: 'fila' }, boton('Hacer copia', '❐', () => tarea('base-copia', { nombre: b.nombre }), 'chico', 'Copia de ' + b.nombre),
+        boton('Borrar', '✖', async () => { const c = await pregunta(`La base ${b.nombre} se borra con todo lo que tiene. No se puede deshacer.`, 'Borrar', b.nombre); if (c) haz('base-borra', { nombre: b.nombre, confirma: c }, () => ir('bases')); }, 'chico peligro', 'Borrar ' + b.nombre)))));
     if (!d.bases.length) tb.append(el('tr', null, el('td', { colspan: 3, texto: 'Ninguna.' })));
     t.append(tb);
     const salida = el('div');
@@ -503,13 +503,14 @@
         el('p', { texto: `Servidor: ${r.datos.servidor} · Base: ${r.datos.base} · Usuario: ${r.datos.usuario}` }), el('p', null, 'Contraseña: ', el('span', { clase: 'secreto', texto: r.datos.clave }))));
     });
     main.append(t, f);
-    if (d.copias && d.copias.length) main.append(el('h2', { texto: 'Copias hechas (en /casa/.servicios/mariadb/copias)' }), el('ul', null, d.copias.map((c) => el('li', { texto: c }))));
+    if (d.copias && d.copias.length) main.append(el('h2', { texto: 'Copias hechas (en /casa/.servicios/mariadb/copias)' }),
+      el('ul', null, d.copias.sort().reverse().map((c) => el('li', null, c, ' ', boton('Restaurar', '↺', async () => { if (await pregunta(`Se restaura ${c}: lo que tenga ahora esa base se sustituye por lo de la copia.`, 'Restaurar')) tarea('base-restaura', { copia: c }); }, 'chico peligro', 'Restaurar ' + c)))));
   }
 
   /* ---- Archivos ---- */
   let rutaArch = '';
   async function archivos() {
-    titulo('Archivos', '🗀');
+    titulo('Archivos', '▧');
     const j = await api('archivos', { ruta: rutaArch });
     if (j.estado !== 'bien') { rutaArch = ''; return main.append(el('p', { clase: 'error', texto: '✖ ' + j.texto })); }
     const partes = rutaArch ? rutaArch.split('/') : [];
@@ -519,20 +520,20 @@
     const lista = j.datos.archivos.sort((a, b) => (a.tipo === 'carpeta') === (b.tipo === 'carpeta') ? a.nombre.localeCompare(b.nombre) : a.tipo === 'carpeta' ? -1 : 1);
     const t = el('table', null, el('thead', null, el('tr', null, ['Nombre', 'Tamaño', 'Cambiado', 'Acciones'].map((x) => el('th', { texto: x })))));
     const tb = el('tbody');
-    if (partes.length) tb.append(el('tr', null, el('td', { colspan: 4 }, boton('Subir un nivel', '⬑', () => { rutaArch = partes.slice(0, -1).join('/'); ir('archivos'); }, 'chico'))));
+    if (partes.length) tb.append(el('tr', null, el('td', { colspan: 4 }, boton('Subir un nivel', '↑', () => { rutaArch = partes.slice(0, -1).join('/'); ir('archivos'); }, 'chico'))));
     for (const a of lista) {
       const ru = (rutaArch ? rutaArch + '/' : '') + a.nombre;
       const acc = el('div', { clase: 'fila' });
-      if (a.tipo === 'carpeta') acc.append(boton('Abrir', '🗁', () => { rutaArch = ru; ir('archivos'); }, 'chico', 'Abrir ' + a.nombre));
+      if (a.tipo === 'carpeta') acc.append(boton('Abrir', '▧', () => { rutaArch = ru; ir('archivos'); }, 'chico', 'Abrir ' + a.nombre));
       if (a.tipo === 'archivo') {
         acc.append(boton('Editar', '✎', () => editor(ru), 'chico', 'Editar ' + a.nombre));
         acc.append(boton('Bajar', '⇩', () => bajar(ru, a.nombre), 'chico', 'Bajar ' + a.nombre));
       }
       if (partes.length) {
         acc.append(boton('Renombrar', '✎', async () => { const n = prompt('Nombre nuevo para ' + a.nombre, a.nombre); if (n && n !== a.nombre) haz('archivo-renombra', { ruta: ru, nombre: n }, () => ir('archivos')); }, 'chico', 'Renombrar ' + a.nombre));
-        acc.append(boton('Borrar', '🗑', async () => { if (await pregunta(`Borrar «${a.nombre}»` + (a.tipo === 'carpeta' ? ' (una carpeta con cosas va a la papelera de las webs)' : '') + '.', 'Borrar')) haz('archivo-borra', { ruta: ru }, () => ir('archivos')); }, 'chico peligro', 'Borrar ' + a.nombre));
+        acc.append(boton('Borrar', '✖', async () => { if (await pregunta(`Borrar «${a.nombre}»` + (a.tipo === 'carpeta' ? ' (una carpeta con cosas va a la papelera de las webs)' : '') + '.', 'Borrar')) haz('archivo-borra', { ruta: ru }, () => ir('archivos')); }, 'chico peligro', 'Borrar ' + a.nombre));
       }
-      tb.append(el('tr', null, el('td', { 'data-t': 'Nombre' }, el('span', { 'aria-hidden': 'true', texto: a.tipo === 'carpeta' ? '🗀 ' : '🗎 ' }), el('strong', { texto: a.nombre }), a.tipo === 'carpeta' ? ' (carpeta)' : a.tipo === 'enlace' ? ' (enlace)' : ''),
+      tb.append(el('tr', null, el('td', { 'data-t': 'Nombre' }, el('span', { 'aria-hidden': 'true', texto: a.tipo === 'carpeta' ? '▧ ' : '▢ ' }), el('strong', { texto: a.nombre }), a.tipo === 'carpeta' ? ' (carpeta)' : a.tipo === 'enlace' ? ' (enlace)' : ''),
         el('td', { 'data-t': 'Tamaño', texto: a.tipo === 'carpeta' ? '—' : octetos(a.octetos) }), el('td', { 'data-t': 'Cambiado', texto: fecha(a.cambiado) }), el('td', { 'data-t': 'Acciones' }, acc)));
     }
     t.append(tb);
@@ -548,7 +549,7 @@
         ir('archivos');
       });
       const fn = el('form', { clase: 'caja' }, el('h2', { texto: 'Nueva carpeta o archivo' }), el('label', { for: 'a-n', texto: 'Nombre' }), el('input', { id: 'a-n', name: 'nombre', required: true }),
-        el('div', { clase: 'fila' }, el('button', { clase: 'boton', type: 'submit', value: 'carpeta' }, '🗀 Crear carpeta'), el('button', { clase: 'boton', type: 'submit', value: 'archivo' }, '🗎 Crear archivo vacío')));
+        el('div', { clase: 'fila' }, el('button', { clase: 'boton', type: 'submit', value: 'carpeta' }, '▧ Crear carpeta'), el('button', { clase: 'boton', type: 'submit', value: 'archivo' }, '▢ Crear archivo vacío')));
       fn.addEventListener('submit', (ev) => {
         ev.preventDefault();
         const que = ev.submitter ? ev.submitter.value : 'carpeta';
@@ -579,7 +580,7 @@
 
   /* ---- Tareas programadas ---- */
   async function tareas() {
-    titulo('Tareas programadas', '⏲');
+    titulo('Tareas programadas', '◷');
     const j = await api('tareas');
     if (j.estado !== 'bien') return;
     main.append(el('p', { clase: 'ayuda', texto: 'Las hace el servicio «cron», cada minuto: minuto hora día mes día-de-la-semana, el usuario y la orden (sin intérprete de órdenes).' }));
@@ -602,7 +603,7 @@
 
   /* ---- Copias ---- */
   async function copias() {
-    titulo('Copias programadas', '⧉');
+    titulo('Copias programadas', '❐');
     const j = await api('copias');
     if (j.estado !== 'bien') return;
     const d = j.datos;
@@ -627,19 +628,19 @@
 
   /* ---- Actualizaciones ---- */
   async function actualizaciones() {
-    titulo('Actualizaciones', '⟳');
+    titulo('Actualizaciones', '↻');
     main.append(el('p', { clase: 'cargando', texto: 'Mirando el catálogo firmado…' }));
     const j = await api('actualizaciones');
     limpia();
-    titulo('Actualizaciones', '⟳');
+    titulo('Actualizaciones', '↻');
     if (j.estado !== 'bien') return main.append(el('p', { clase: 'error', texto: '✖ ' + j.texto }));
     main.append(el('h2', { texto: 'El sistema' }), el('pre', { texto: j.datos.estado }), el('h2', { texto: 'El catálogo (firmado)' }), el('pre', { texto: j.datos.lista }),
-      el('div', { clase: 'fila' }, boton('Actualizar ahora', '⟳', async () => { if (await pregunta('Se baja e instala lo nuevo (el sistema, en la otra copia: vale al reiniciar).', 'Actualizar')) tarea('actualiza', {}); }, 'primario')));
+      el('div', { clase: 'fila' }, boton('Actualizar ahora', '↻', async () => { if (await pregunta('Se baja e instala lo nuevo (el sistema, en la otra copia: vale al reiniciar).', 'Actualizar')) tarea('actualiza', {}); }, 'primario')));
   }
 
   /* ---- Seguridad ---- */
   async function seguridad() {
-    titulo('Seguridad', '🔒');
+    titulo('Seguridad', '◉');
     const [s, d] = await Promise.all([api('sesiones'), api('dosf')]);
     if (s.estado !== 'bien' || d.estado !== 'bien') return;
     const t = el('table', null, el('thead', null, el('tr', null, ['Cuenta', 'Desde', 'Navegador', 'Última vez', 'Acciones'].map((x) => el('th', { texto: x })))));
@@ -657,13 +658,13 @@
       el('label', { clase: 'opcion' }, el('input', { type: 'radio', name: 'desde', value: 'todos', checked: dd.desde === 'todos' }), 'Desde cualquier sitio (Internet)'),
       el('label', { for: 's-m', texto: 'La sesión caduca tras estos minutos sin usarla' }), el('input', { id: 's-m', name: 'min', inputmode: 'numeric', value: String(dd.sesion_min) }),
       el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '✔ Guardar'),
-        boton('Poner nginx delante (TLS)', '🔒', () => haz('panel-nginx', {}), '')));
+        boton('Poner nginx delante (TLS)', '◉', () => haz('panel-nginx', {}), '')));
     fd.addEventListener('submit', (ev) => { ev.preventDefault(); haz('ajustes', { desde: fd.desde.value, sesion_min: fd.min.value.trim() }, () => ir('seguridad')); });
     main.append(fd);
     main.append(el('h2', { texto: 'El segundo paso (2FA)' }), el('div', { clase: 'caja' },
       el('p', null, siNo(true, 'Activo'), ` · Te quedan ${dd.codigos} códigos de recuperación.`),
       el('p', { clase: 'ayuda', texto: 'Si has perdido el móvil: entra con un código de recuperación y, en la consola, ADMIN PANEL 2fa TU-CUENTA para dar de alta el nuevo.' }),
-      el('div', { clase: 'fila' }, boton('Códigos de recuperación nuevos', '🔑', async () => { const r = await haz('codigos', {}); if (r.estado === 'bien') enseñaCodigos(r.texto, r.datos.codigos, () => ir('seguridad')); }))));
+      el('div', { clase: 'fila' }, boton('Códigos de recuperación nuevos', '✱', async () => { const r = await haz('codigos', {}); if (r.estado === 'bien') enseñaCodigos(r.texto, r.datos.codigos, () => ir('seguridad')); }))));
     const fc = el('form', { clase: 'caja' }, el('h2', { texto: 'Cambiar mi contraseña' }),
       el('label', { for: 'k-a', texto: 'La de ahora' }), el('input', { id: 'k-a', name: 'actual', type: 'password', autocomplete: 'current-password', required: true }),
       el('label', { for: 'k-n', texto: 'La nueva (8 letras o más)' }), el('input', { id: 'k-n', name: 'nueva', type: 'password', autocomplete: 'new-password', required: true, minlength: 8 }),
@@ -682,7 +683,7 @@
       el('p', { texto: 'Trae la lista de webs y de bases de datos de un aaPanel, y crea aquí lo mismo (vacío: los archivos y los datos se pasan aparte). El aaPanel de origen no se toca.' }),
       el('p', { clase: 'ayuda', texto: 'En el servidor de aaPanel, el archivo es /www/server/panel/data/default.db (bájalo con SFTP).' }),
       el('label', { for: 'i-f', texto: 'El archivo default.db' }), fi,
-      el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '🔍 Mirar qué hay')), sal);
+      el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '➜ Mirar qué hay')), sal);
     let datos = null;
     f.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -706,5 +707,7 @@
       aplica ? el('div', { clase: 'fila' }, boton('Importar', '⇩', aplica, 'primario')) : '');
   }
 
+  /* (el apartado, también por la dirección: #webs) */
+  window.addEventListener('hashchange', () => { const a = location.hash.slice(1); if (csrf && APARTADOS[a] && a !== apartado) ir(a); });
   arranca();
 })();

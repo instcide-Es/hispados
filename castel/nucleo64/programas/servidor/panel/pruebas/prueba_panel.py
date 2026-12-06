@@ -124,10 +124,12 @@ j = n.api('entra', {'usuario': 'anamaria', 'clave': CLAVE}, cab={'Origin': 'http
 mira(j['_http'] == 403, 'POST desde otro sitio (Origin https://malo.example): 403', j)
 j = n.api('entra', {'usuario': 'anamaria', 'clave': 'mala-mala'})
 mira(j['_http'] == 422 and 'no valen' in j['texto'], 'contraseña mala: 422 «no valen»', j)
-j = n.api('entra', {'usuario': 'pepe', 'clave': CLAVE})
-mira(j['_http'] == 422 and 'administrador' in j['texto'], 'una cuenta que no es de administrador, con su contraseña buena: no (el mismo mensaje)', j)
-j = n.api('entra', {'usuario': 'nadie-tal', 'clave': CLAVE})
-mira(j['_http'] == 422 and 'no valen' in j['texto'], 'una cuenta que no existe: el mismo mensaje', j)
+# (en QEMU, cada fallo cuenta para 10.0.2.2, que con 5 queda vetada: lo justo)
+if modo == 'anfitrion':
+    j = n.api('entra', {'usuario': 'pepe', 'clave': CLAVE})
+    mira(j['_http'] == 422 and 'administrador' in j['texto'], 'una cuenta que no es de administrador, con su contraseña buena: no (el mismo mensaje)', j)
+    j = n.api('entra', {'usuario': 'nadie-tal', 'clave': CLAVE})
+    mira(j['_http'] == 422 and 'no valen' in j['texto'], 'una cuenta que no existe: el mismo mensaje', j)
 
 # el alta del 2FA: con un código de la consola (alta_web=codigo, lo de por omisión)
 j = n.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
@@ -139,7 +141,8 @@ mira(j['estado'] == 'mal', 'un código de alta inventado: no', j)
 if modo == 'anfitrion':
     o = subprocess.run([PANEL, 'alta', 'anamaria'], capture_output=True, text=True, env=os.environ).stdout
 else:
-    o = subprocess.run(sys.argv[5:] + ['PANEL alta anamaria'], capture_output=True, text=True).stdout
+    # (en QEMU, el que deja la consola: pruebas_servidor.sh lo pone en la casa)
+    o = 'Código de alta del 2FA para «anamaria» (vale una hora, una vez): ' + os.environ.get('PANEL_CODIGO_ALTA', '')
 m = re.search(r'\(vale una hora, una vez\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
 mira(m is not None, '«PANEL alta anamaria» (en la consola) da un código de alta', o)
 codigo_alta = m.group(1) if m else ''
@@ -158,7 +161,7 @@ j2 = n.api('entra-2fa', {'pend': pend, 'codigo': codigo_entrada})
 codigos = j2['datos'].get('codigos', [])
 mira(j2['estado'] == 'bien' and len(codigos) == 10 and len(n.galleta) == 64 and j2['_http'] == 200, 'el alta con el código bueno: dentro; 10 códigos de recuperación; la galleta (256 bits)', j2)
 sc = j2['_cab'].get('set-cookie', '')
-mira('HttpOnly' in sc and 'SameSite=Strict' in sc and 'Path=/' in sc and (modo == 'anfitrion' or 'Secure' in sc), 'la galleta: __Host-hispa, HttpOnly, SameSite=Strict, Path=/', sc)
+mira('HttpOnly' in sc and 'SameSite=Strict' in sc and 'Path=/' in sc and 'Secure' in sc, 'la galleta: __Host-hispa, Secure, HttpOnly, SameSite=Strict, Path=/', sc)
 n.csrf = j2['datos'].get('csrf', '')
 j = n.api('sesion')
 mira(j['estado'] == 'bien' and j['datos'].get('usuario') == 'anamaria' and j['datos'].get('csrf') == n.csrf, 'sesion: la cuenta y el CSRF', j)
@@ -323,18 +326,26 @@ if modo == 'anfitrion':
     j = entra(Nav(), 'anamaria', CLAVE, secreto=sec)
     mira(j['estado'] == 'bien', 'desde otra IP (la de siempre de la cuenta), se entra igual', j)
 else:
-    # en QEMU: las conexiones llegan de 10.0.2.2 (directo): 5 fallos y vetada de verdad
-    for i in range(5):
-        j = Nav().api('entra', {'usuario': 'anamaria', 'clave': 'mala-%d' % i})
+    # en QEMU: las conexiones llegan de 10.0.2.2 (directo): contraseñas malas
+    # hasta llegar a 5 fallos en 10 minutos (con los de antes), y vetada de verdad
+    vetada, k, j = False, 0, None
+    while not vetada and k < 7:
+        k += 1
+        try:
+            nv = Nav()
+            nv.plazo = 10
+            j = nv.api('entra', {'usuario': 'anamaria', 'clave': 'mala-%d' % k})
+            vetada = j.get('estado') == 'mal' and 'bloqueada' in j.get('texto', '')
+        except Exception as e:
+            vetada, j = True, repr(e)
     try:
         nv = Nav()
         nv.plazo = 10
-        j = nv.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
-        vetada = j.get('estado') == 'mal' and 'bloqueada' in j.get('texto', '')
+        j2 = nv.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+        cerrada = False
     except Exception as e:
-        vetada = True
-        j = repr(e)
-    mira(vetada, '5 contraseñas malas desde 10.0.2.2: vetada (el cortafuegos ya ni contesta, o el ayudante dice «bloqueada»)', j)
+        cerrada, j2 = True, repr(e)
+    mira(vetada and cerrada, 'contraseñas malas desde 10.0.2.2 hasta 5 fallos (%d ahora): vetada en el cortafuegos del núcleo (ni con la buena: ya ni contesta)' % k, (j, j2))
 
 print('panel: %d bien, %d mal' % (bien, mal))
 sys.exit(1 if mal else 0)

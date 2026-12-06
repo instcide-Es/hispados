@@ -546,6 +546,7 @@ void a_web_ssl(pet *p, resp *r)
 	argv[k++] = full;
 	argv[k++] = 0;
 	argv[k++] = 0;
+	carpeta_servicio("acme", UID_WEB);
 	n = tarea_lanza("Pedir el certificado de una web (acme.sh, Let's Encrypt)", argv, UID_WEB, "/casa/.servicios/acme", ssl_acaba, dom);
 	if (n < 0) {
 		r_mal(r, "No se puede lanzar: hay demasiadas tareas.");

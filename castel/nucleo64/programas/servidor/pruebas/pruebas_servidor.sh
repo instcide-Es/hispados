@@ -473,10 +473,12 @@ fi
 # [fase 2] el Panel Hispa (docs/64/PANEL.md): en el anfitrión (pruebas_panel.sh) y en QEMU
 if [[ " $PARTES " == *" panel "* ]]; then
   PA=$SRV/panel/pruebas
+  if [ -z "${PANEL_SOLO_QEMU:-}" ]; then
   bash "$PA/pruebas_panel.sh" "$W/panel-anf" > "$W/panel-anf.txt" 2>&1
   grep -E "^  (bien|MAL)" "$W/panel-anf.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel, anfitrión] /'
   BIEN=$((BIEN + $(grep -c "^  bien" "$W/panel-anf.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$W/panel-anf.txt")))
   grep -q "^panel-anfitrion: " "$W/panel-anf.txt" || ko "[panel, anfitrión] no acaba: $(tail -3 "$W/panel-anf.txt" | paste -sd ' ')"
+  fi
   Q=$W/qp; mkdir -p "$Q"
   falta=""
   for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
@@ -498,6 +500,16 @@ if [[ " $PARTES " == *" panel "* ]]; then
   { echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")"; echo "pepe:1001:0:Pepe:$("$Q/haz_phc" "$CL")"; } > "$Q/c/.hispa/usuarios"
   printf 'cf_abrir=8091/tcp:todos\n' > "$Q/c/.hispa/seguridad.txt"
   printf 'descripcion=El eco de la prueba\norden=MSERV eco 30 eco\nusuario=web\n' > "$Q/c/.hispa/servicios/eco.servicio"
+  # el código de alta del 2FA, como lo deja «ADMIN PANEL alta anamaria» en la
+  # consola (con cuentas, root no entra por SSH a pedirlo): BLAKE2b-256 de sal y código
+  mkdir -p "$Q/c/.hispa/panel"
+  CODIGO_ALTA=$(python3 -I -c "
+import hashlib, os, secrets, time, sys
+A = 'abcdefghjkmnpqrstuvwxyz23456789'
+c = ''.join(secrets.choice(A) for _ in range(10)); sal = os.urandom(8)
+h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
+open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 3600, sal.hex(), h))
+print(c[:5] + '-' + c[5:])" "$Q/c/.hispa/panel/2fa.txt")
   for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$Q/c/.hispa/servicios/"; done
   # (PANELD, también directo en el puerto 8091: aquí no hay nginx)
   sed 's|^orden=PANEL --servicio$|orden=PANEL --servicio --directo 0.0.0.0:8091|' "$SRV/panel/servicios/panel.servicio" > "$Q/c/.hispa/servicios/panel.servicio"
@@ -521,7 +533,7 @@ if [[ " $PARTES " == *" panel "* ]]; then
   else ko "[panel, QEMU] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|cron' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
   SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
   # shellcheck disable=SC2086
-  timeout 600 python3 -I "$PA/prueba_panel.py" qemu "http://127.0.0.1:$PX" "$Q" "" timeout 60 ssh $SO -i "$Q/k" root@127.0.0.1 > "$Q/py.txt" 2>&1
+  PANEL_CODIGO_ALTA=$CODIGO_ALTA timeout 600 python3 -I "$PA/prueba_panel.py" qemu "http://127.0.0.1:$PX" "$Q" "" timeout 60 ssh $SO -i "$Q/k" root@127.0.0.1 > "$Q/py.txt" 2>&1
   grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel, QEMU] /'
   BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
   grep -q "^panel: " "$Q/py.txt" || ko "[panel, QEMU] la prueba no acaba: $(tail -4 "$Q/py.txt" | paste -sd ' ' | cut -c1-500)"

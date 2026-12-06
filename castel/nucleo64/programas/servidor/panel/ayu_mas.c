@@ -342,6 +342,49 @@ void a_base_copia(pet *p, resp *r)
 	r_bien(r, "Haciendo la copia de «%s» (tarea %d): queda en %s/copias.", n, t, MDB_CARPETA);
 }
 
+/* restaurar una copia hecha (de MDB_CARPETA/copias): el cliente, como «datos»,
+ * con «source» (el volcado ya dice qué base es: --databases) */
+void a_base_restaura(pet *p, resp *r)
+{
+	const char *f = arg(p, "copia");
+	static char sql[300], cnf[300];
+	const char *argv[12];
+	size_t i, n = strlen(f);
+	int k = 0, t;
+	if (n < 5 || n > 100 || strcmp(f + n - 4, ".sql")) {
+		r_mal(r, "¿Qué copia?");
+		return;
+	}
+	for (i = 0; i < n; i++)
+		if (!((f[i] >= 'a' && f[i] <= 'z') || (f[i] >= '0' && f[i] <= '9') || f[i] == '_' || f[i] == '-' || f[i] == '.') || (f[i] == '.' && i != n - 4)) {
+			r_mal(r, "Ese nombre de copia no vale.");
+			return;
+		}
+	if (!hay_prog("MARIADB")) {
+		r_mal(r, "MariaDB no está instalado (paquete «mariadb»).");
+		return;
+	}
+	snprintf(sql, sizeof sql, "source " MDB_CARPETA "/copias/%s", f);
+	copia(cnf, mdb_cnf(), sizeof cnf);
+	argv[k++] = prog("MARIADB");
+	argv[k++] = cnf;
+	argv[k++] = "--protocol=tcp";
+	argv[k++] = "-h127.0.0.1";
+	argv[k++] = "-P3306";
+	argv[k++] = "-e";
+	argv[k++] = sql;
+	argv[k++] = 0;
+	argv[k++] = 0;
+	t = tarea_lanza("Restaurar una copia de una base de datos", argv, UID_DATOS, MDB_CARPETA, 0, 0);
+	if (t < 0) {
+		r_mal(r, "No se puede lanzar: hay demasiadas tareas.");
+		return;
+	}
+	auditoria(p, "base de datos: restaura %s (tarea %d)", f, t);
+	jb_kn(&r->j, "tarea", t);
+	r_bien(r, "Restaurando %s (tarea %d).", f, t);
+}
+
 /* ---- Copias programadas (copias.txt: «nombre|web:DOMINIO o base:NOMBRE|cuándo|guardar») ---- */
 static const char *ruta_copias(void)
 {

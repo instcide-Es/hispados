@@ -140,6 +140,8 @@ j = api('entra', {'usuario': 'anamaria', 'clave': 'Clave-ñ€9x'})
 j = api('entra-2fa', {'pend': j['datos']['pend'], 'codigo': cod})
 csrf = j['datos']['csrf']
 print('entra', j['estado'])
+j = api('base-restaura', {'copia': 'tienda-20261207-030000.sql'}); print('restaura', j['estado'], j['texto'])
+j = api('base-restaura', {'copia': '../../.hispa/usuarios.sql'}); print('restaura-mala', j['estado'])
 j = api('bases'); print('bases', j['estado'], json.dumps(j['datos']))
 j = api('base-crea', {'nombre': 'tienda', 'usuario': 'tendero'}); print('crea', j['estado'], j['datos'].get('clave', ''))
 j = api('base-crea', {'nombre': "x`; DROP DATABASE mysql; --", 'usuario': 'a'}); print('crea-mala', j['estado'])
@@ -163,6 +165,9 @@ timeout 120 python3 -I "$A/mas.py" "http://127.0.0.1:$P2" "$A" "$c1" > "$A/mas.t
 if grep -q "^bases bien .*\"tienda\"" "$A/mas.txt" && grep -q "^crea bien [0-9a-f]\{32\}$" "$A/mas.txt" && grep -q "^crea-mala mal" "$A/mas.txt" \
    && grep -q 'CREATE DATABASE `tienda` CHARACTER SET utf8mb4' "$A/mariadb.txt" && grep -q "^--defaults-extra-file=$A/root.cnf$" "$A/mariadb.txt" && ! grep -q "DROP DATABASE mysql" "$A/mariadb.txt"; then
   ok "[bases] la lista, crear «tienda» (usuario «tendero», contraseña al azar de 128 bits) con el cliente y su root.cnf; un nombre con «\`; DROP ...», no"
+  if grep -q "^restaura bien" "$A/mas.txt" && grep -q "^restaura-mala mal" "$A/mas.txt" && grep -q "^source /casa/.servicios/mariadb/copias/tienda-20261207-030000.sql$" "$A/mariadb.txt"; then
+    ok "[bases] restaurar una copia (una tarea: «source» con el cliente); una copia con «../» en el nombre, no"
+  else ko "[bases] restaurar: $(grep restaura "$A/mas.txt" | paste -sd '|')"; fi
 else ko "[bases] $(head -4 "$A/mas.txt" | paste -sd '|' | cut -c1-400)"; fi
 if grep -q '^mira bien .*"nombre": "tienda.es".*"dominio": "tienda.es", "www": 1' "$A/mas.txt" && grep -q '"nombre": "mala;include /etc", "no"' "$A/mas.txt" \
    && grep -q '^importa bien Importado: 2 webs' "$A/mas.txt" && [ -f "$A/webs/tienda.es/sitio.conf" ] && grep -q "server_name tienda.es www.tienda.es;" "$A/webs/tienda.es/sitio.conf" \

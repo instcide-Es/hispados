@@ -43,6 +43,7 @@ int ejecuta(const char *const *argv, uid_t uid, const char *carpeta, char *sal, 
 /* hacer fn en un hijo con el uid dado (las pruebas: sin cambiarlo); lo que
  * escribe en «sal» y su texto de error vuelven al padre; el código de fn */
 int en_hijo(uid_t uid, int (*fn)(void *a, jb *sal, char *err, size_t cabe), void *a, jb *sal, char *err, size_t cabe);
+int carpeta_servicio(const char *nombre, uid_t uid);	/* /casa/.servicios/NOMBRE, de su uid */
 const char *prog(const char *nombre);	/* la ruta del programa (HISPA_PROGS/NOMBRE) */
 int hay_prog(const char *nombre);
 /* el gestor de servicios: la orden «linea»; su respuesta (sin BIEN/MAL) en d; 0 BIEN, 1 MAL, -1 no contesta */
@@ -87,6 +88,7 @@ void a_bases(pet *p, resp *r);
 void a_base_crea(pet *p, resp *r);
 void a_base_borra(pet *p, resp *r);
 void a_base_copia(pet *p, resp *r);
+void a_base_restaura(pet *p, resp *r);
 void a_copias(pet *p, resp *r);
 void a_copia_pon(pet *p, resp *r);
 void a_copia_quita(pet *p, resp *r);

@@ -25,6 +25,7 @@
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include "ayudante.h"
@@ -1196,11 +1197,38 @@ int ejecuta(const char *const *argv, uid_t uid, const char *carpeta, char *sal, 
 	return e;
 }
 
+/* la carpeta de un servicio (/casa/.servicios/NOMBRE), como la hace el gestor:
+ * 0700 y, para el núcleo, de su uid (la llamada 640, op 4; en Linux, chown).
+ * Para «web» (nginx y acme.sh): así las webs se pueden preparar antes de
+ * instalar nginx */
+int carpeta_servicio(const char *nombre, uid_t uid)
+{
+	char d[400];
+	struct stat st;
+	snprintf(d, sizeof d, "%s/.servicios", p_casa());
+	mkdir(d, 0755);
+	snprintf(d, sizeof d, "%s/.servicios/%s", p_casa(), nombre);
+	if (p_prueba())
+		return mkdir(d, 0700) < 0 && errno != EEXIST ? -1 : 0;
+	if (lstat(d, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == uid)
+		return 0;
+	if (mkdir(d, 0700) < 0 && errno != EEXIST)
+		return -1;
+	if (syscall(640, 4L, (long)d, (long)uid) < 0 && chown(d, uid, uid) < 0)
+		return -1;
+	snprintf(d, sizeof d, "%s/.servicios/%s/tmp", p_casa(), nombre);
+	if (mkdir(d, 0700) == 0 && geteuid() == 0)
+		(void)!chown(d, uid, uid);
+	return 0;
+}
+
 int en_hijo(uid_t uid, int (*fn)(void *a, jb *sal, char *err, size_t cabe), void *a, jb *sal, char *err, size_t cabe)
 {
 	int t[2], r = -1;
 	pid_t h;
 	msg m;
+	if (uid == UID_WEB)
+		carpeta_servicio("nginx", UID_WEB);
 	if (pipe2(t, O_CLOEXEC) < 0) {
 		snprintf(err, cabe, "%s", strerror(errno));
 		return -1;
@@ -1546,6 +1574,7 @@ static const struct accion {
 	{ "base-crea", F_SES | F_CSRF, a_base_crea },
 	{ "base-borra", F_SES | F_CSRF | F_FRESCO, a_base_borra },
 	{ "base-copia", F_SES | F_CSRF, a_base_copia },
+	{ "base-restaura", F_SES | F_CSRF | F_FRESCO, a_base_restaura },
 	{ "copias", F_SES, a_copias },
 	{ "copia-pon", F_SES | F_CSRF, a_copia_pon },
 	{ "copia-quita", F_SES | F_CSRF, a_copia_quita },

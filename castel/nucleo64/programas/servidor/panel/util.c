@@ -175,7 +175,7 @@ char *lee_archivo(const char *ruta, size_t max, size_t *n)
 	int fd = open(ruta, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	struct stat st;
 	char *d;
-	size_t k = 0;
+	size_t k = 0, cabe;
 	if (fd < 0)
 		return 0;
 	if (fstat(fd, &st) < 0 || !S_ISREG(st.st_mode) || (size_t)st.st_size > max) {
@@ -183,13 +183,26 @@ char *lee_archivo(const char *ruta, size_t max, size_t *n)
 		errno = EFBIG;
 		return 0;
 	}
-	d = malloc((size_t)st.st_size + 1);
+	/* (los de /proc dicen 0 de tamaño: se lee hasta el final, con el tope) */
+	cabe = st.st_size ? (size_t)st.st_size : 65536;
+	d = malloc(cabe + 1);
 	if (!d) {
 		close(fd);
 		return 0;
 	}
-	while (k < (size_t)st.st_size) {
-		ssize_t r = read(fd, d + k, (size_t)st.st_size - k);
+	for (;;) {
+		ssize_t r;
+		if (k == cabe) {
+			char *x;
+			if (st.st_size || cabe >= max)
+				break;
+			cabe = cabe * 2 > max ? max : cabe * 2;
+			x = realloc(d, cabe + 1);
+			if (!x)
+				break;
+			d = x;
+		}
+		r = read(fd, d + k, cabe - k);
 		if (r < 0 && errno == EINTR)
 			continue;
 		if (r <= 0)
