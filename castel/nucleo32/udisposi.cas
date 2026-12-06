@@ -401,6 +401,15 @@ módulo UDisposi
     ; -------------------------------------------------------------------------
     ;  Leer la lista
     ; -------------------------------------------------------------------------
+    ; (TRAVELMATE-2) ¿es ese aparato de ACPI un ratón o un touchpad PS/2?
+    ; Los PNP0Fxx (los ratones de siempre) y los de Synaptics, ALPS y Elan
+    ; (SYN, ALP, ETD) que van por la IRQ 12 (los de I2C no la usan)
+    función es_ratón_acpi(ref a: Dispositivo): bool
+        si empieza_por(a.pnp, "PNP0F") entonces devolver cierto fin
+        si a.irq <> 12 entonces devolver falso fin
+        devolver empieza_por(a.pnp, "SYN") o empieza_por(a.pnp, "ALP") o empieza_por(a.pnp, "ETD")
+    fin
+
     función lee()
         variable i, k, ip: nat32
         n := lista_dispositivos(dirección(lista[0]), MAX)
@@ -423,7 +432,10 @@ módulo UDisposi
                         fin
                     fin
                     ; (el teclado y el ratón PS/2 declarados con otro nombre)
-                    si no oculto[i] y lista[k].bus = BUS_PLACA y acpi_de[k] = SIN_PADRE y empieza_por(lista[i].pnp, "PNP0F") y iguales(lista[k].pnp, "PNP0F13") entonces
+                    ; (TRAVELMATE-2) y el touchpad que ya lleva touchpad.cas (sale
+                    ; como «SYN0002», de la clase 0902h): el «Ratón PS/2 PNP0F13»
+                    ; de ACPI es él mismo, no un aparato sin controlador
+                    si no oculto[i] y lista[k].bus = BUS_PLACA y acpi_de[k] = SIN_PADRE y es_ratón_acpi(lista[i]) y (iguales(lista[k].pnp, "PNP0F13") o (lista[k].clase >> 8) = 0x0902) entonces
                         oculto[i] := cierto
                         acpi_de[k] := i
                     fin
@@ -526,7 +538,7 @@ módulo UDisposi
                     dd[2] := en.diseño
                     dd[3] := nat32("mWh")
                     si en.unidad = 1 entonces dd[3] := nat32("mAh") fin
-                    formatear(v, 200, "%u %% (guarda %u de %u %s de cuando era nueva)", dd)
+                    formatear(v, 200, "%u %% según el equipo (guarda %u de %u %s de cuando era nueva)", dd)
                     línea(d, "Salud", v)
                 fin
                 si en.ciclos1 <> 0xFFFF entonces

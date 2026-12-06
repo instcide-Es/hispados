@@ -77,6 +77,25 @@ módulo Energia
     público variable energía: Energía           ; lo último que ha dado el servicio
     público variable hay_energía: bool
     público variable cambios_energía: nat32     ; sube cuando cambia lo que se ve de la batería
+    ; (TRAVELMATE-2) la batería que no coge carga. La del Acer TravelMate
+    ; 632XV está muerta, pero su ACPI dice «0 %, cargando» y una carga llena
+    ; igual a la de fábrica (salud 100 %): con eso solo no se puede saber. Lo
+    ; que sí se ve es que, enchufada y «cargando», sigue a 0 %: una batería
+    ; sana vacía sube del 0 % en uno o dos minutos. A los 5 minutos se dice
+    ; que no coge carga (y que puede estar agotada: no se afirma más)
+    constante MINUTOS_SIN_COGER = 5
+    variable a_cero: bool
+    variable a_cero_desde: nat32
+
+    ; los minutos que lleva la batería enchufada, «cargando» y a 0 % (0 si
+    ; no es el caso o aún no llega a MINUTOS_SIN_COGER)
+    público función sin_coger_carga(): nat32
+        variable m: nat32
+        si no hay_energía o no a_cero entonces devolver 0 fin
+        m := (tics - a_cero_desde) div 6000
+        si m < MINUTOS_SIN_COGER entonces devolver 0 fin
+        devolver m
+    fin
 
     ; (PANEL) las veces que se ha pulsado el botón de encendido (lo mira el
     ; servicio de ACPI desde su versión 2: con una de antes, siempre 0)
@@ -211,6 +230,15 @@ módulo Energia
                         cambios_energía := cambios_energía + 1
                     fin
                     hay_energía := cierto
+                    ; (TRAVELMATE-2) enchufada, «cargando» y a 0 %: desde cuándo
+                    si energía.nbat > 0 y energía.ca = 1 y energía.cargando = 1 y energía.pct = 0 entonces
+                        si no a_cero entonces
+                            a_cero := cierto
+                            a_cero_desde := tics
+                        fin
+                    sino
+                        a_cero := falso
+                    fin
                 fin
                 si orden = 0 y sin_archivos y energía.sin_archivos = 0 entonces devolver ORDEN_SIN_ARCHIVOS fin
                 ; (la orden se mira cada décima de segundo)
@@ -641,7 +669,10 @@ módulo Energia
             concatenar(destino, "Batería: no se sabe cuánto queda")
         sino si energía.ca = 1 entonces
             d[0] := energía.pct
-            si energía.cargando = 1 entonces
+            si sin_coger_carga() <> 0 entonces
+                ; (TRAVELMATE-2)
+                concatenar(destino, "Enchufado · la batería no coge carga (0 %)")
+            sino si energía.cargando = 1 entonces
                 formatear(destino, 64, "Enchufado · cargando: %u %%", d)
             sino
                 formatear(destino, 64, "Enchufado · cargada (%u %%)", d)
@@ -691,7 +722,12 @@ módulo Energia
                 n := n + 1
             fin
             ; 4. gastada: por debajo de la mitad
-            si energía.salud_pct < 50 entonces
+            si sin_coger_carga() <> 0 entonces
+                ; (TRAVELMATE-2) lo que dice de su salud no cuadra con lo que hace
+                concatenar(destino, "\nLleva minutos enchufada sin pasar del 0 %: puede estar agotada")
+                colores[n] := 0xB5502D
+                n := n + 1
+            sino si energía.salud_pct < 50 entonces
                 concatenar(destino, "\nLa batería está gastada: dura menos de la mitad que nueva")
                 colores[n] := 0xB5502D
                 n := n + 1
