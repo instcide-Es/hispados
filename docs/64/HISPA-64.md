@@ -12965,9 +12965,12 @@ en el PC, sección 70; con la 0.16.3, arreglado: sección 72).
   `limite_procesos=`): con `setrlimit`, cuando el núcleo los cumpla todos.
 - **INSTALAR** no pone aún la entrada «Hispa-Servidor» en lo instalado (es
   de la fase 3: la edición con su instalador y la primera entrada guiada: la
-  contraseña, la llave de SSH, el dominio). Sin cuentas, la consola es uid 0
-  sin contraseña, como en el escritorio: en un servidor, lo primero es
-  `USUARIOS` (o entrar solo con llave).
+  llave de SSH, el dominio). Lo de la consola ya está: **en la edición
+  servidor no hay consola de uid 0 sin cuenta**: sin cuentas, ENTRAR pide
+  crear la primera (administrador, contraseña de 8 letras o más, dos veces;
+  la casa de antes pasa a ser suya) y luego se entra con ella; sin casa en el
+  disco, la consola se queda cerrada (probado en QEMU, tecleando con el mapa
+  español: «Ana María» y una clave con ñ y €).
 - **SSHD**: solo IPv4 (los vetos del núcleo ya saben IPv6); y sin separación
   de privilegios (todo el protocolo corre como uid 0 hasta entrar).
 - **Una cuota para todos los registros** (cada uno tiene su tope; todos

@@ -21,7 +21,10 @@ Con **`servidor`** en la línea del núcleo (en el menú de GRUB de la imagen:
   `HISPA_EDICION=servidor` en su entorno (SEGURIDAD y SSHD cambian lo de por
   omisión: entrar por SSH, encendido y desde cualquier sitio);
 - el núcleo arranca, como uid 0, el **gestor de servicios**
-  (`SERVICIO --gestor`) y la **consola** (ORDENES: con cuentas, pide entrar);
+  (`SERVICIO --gestor`) y la **consola** (ORDENES, que siempre pide entrar:
+  **sin cuentas no hay consola de uid 0**; ENTRAR pide crear antes la primera
+  cuenta, de administrador, con su contraseña de 8 letras o más; sin casa en
+  el disco, donde guardarla, la consola se queda cerrada);
 - si la consola acaba («salir»), vuelve a salir otra vez (como el getty de
   Linux): el servidor no se apaga por salir de la consola;
 - se apaga con el **botón** o con **`ADMIN SERVICIO apagar`** (o
