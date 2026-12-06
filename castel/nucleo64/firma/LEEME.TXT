@@ -222,3 +222,110 @@ GRUB para cargar otra cosa. No protege: lo que hay en /casa ni lo que se
 ejecuta desde los discos una vez en marcha; el arranque por la BIOS; el CD;
 y quien tenga la carpeta de la clave puede firmar lo que quiera (por eso,
 guardarla bien). La lista de revocación del firmware (dbx) no se toca.
+
+
+8. La doble firma del catálogo de las actualizaciones (Ed25519 + ML-DSA-65)
+---------------------------------------------------------------------------
+
+(Esto no es Secure Boot: es lo que comprueba ACTUALIZAR antes de bajar nada
+de http(s)://actualiza.hispados.es/64/. Son otras claves.)
+
+El catálogo (CATALOGO.TXT) va firmado DOS veces, en CATALOGO.FIR:
+
+    ed25519 <128 cifras>        con la clave Ed25519 de la familia (la de
+                                hpq.py; su pública en castel/nucleo32/clave.cas)
+    mldsa65 <6618 cifras>       con la clave ML-DSA-65 (FIPS 204, la
+                                poscuántica; su pública en
+                                castel/nucleo64/firma/clave_mldsa65.h)
+
+ACTUALIZAR solo usa el catálogo si LAS DOS son buenas: si falta una, o una
+no es buena, no usa nada y lo dice («La firma del catálogo no es buena (la
+poscuántica, ML-DSA-65): ...»). Así, para colar un catálogo falso hay que
+romper las dos: Ed25519 (que caería con un ordenador cuántico grande) y
+ML-DSA-65 (que no se sabe romper ni con uno). La Ed25519 va en la primera
+línea: el ACTUALIZAR de antes, el que ya tienen instalado los equipos, solo
+mira esa línea, y sigue actualizando con un CATALOGO.FIR de dos líneas.
+
+Las herramientas (en el anfitrión, desde la carpeta del repositorio):
+
+    castel/nucleo64/programas/instalar/catalogo64.py firma CARPETA PRIVADA_ED PRIVADA_PQ
+        firma CARPETA/CATALOGO.TXT con las dos y deja CATALOGO.FIR (antes,
+        comprueba las dos firmas recién hechas)
+    castel/nucleo64/programas/instalar/catalogo64.py comprueba CARPETA castel/nucleo32/clave.cas
+        comprueba las dos con las públicas de la familia (la ML-DSA-65, de
+        clave_mldsa65.h) y dice cuál falla
+    FIRMAPQ (castel/nucleo64/firma/firmapq.c; catalogo64.py lo compila solo
+    en build/firmapq/FIRMAPQ):
+        FIRMAPQ clave PRIVADA        una clave ML-DSA-65 nueva
+        FIRMAPQ publica|huella CLAVE la pública o su huella
+        FIRMAPQ cabecera CLAVE       la clave_mldsa65.h con su pública
+        FIRMAPQ firma PRIVADA ARCHIVO / comprueba CLAVE ARCHIVO FIRMA
+
+La clave privada ML-DSA-65 es su SEMILLA (ξ, 32 octetos): un archivo de una
+línea, «ML-DSA-65 » y 64 cifras hexadecimales. De ella sale todo el par de
+claves (FIPS 204, algoritmo 6). Es corta a propósito: cabe en un papel.
+
+Para las pruebas, «catalogo64.py clave PRIVADA» hace un par de prueba
+(PRIVADA y PRIVADA.mldsa65) y hazinstalar.sh con CLAVE_PRUEBA= y
+CLAVE_PRUEBA_PQ= hace un ACTUALIZAR con sus públicas (pruebas.sh, etapa 12;
+pruebas_servidor.sh, la parte «firma»).
+
+La clave ML-DSA-65 DE VERDAD (de la familia) AÚN NO EXISTE: la crea Carlos.
+Hasta entonces clave_mldsa65.h está vacía, el ACTUALIZAR de verdad no acepta
+ningún catálogo, e imagen.sh no hace la imagen del usuario (con
+CLAVE_PQ_PENDIENTE=1, sí, solo para probar: lo hacen aguante.sh y
+nvidia/hazmemoria.sh). Cómo se crearía:
+
+  1. En un equipo SIN RED (el Mac Nº3 con Mint, sin Wi-Fi ni cable, o un
+     Linux arrancado de una memoria USB), con gcc, una copia del
+     repositorio y una memoria USB limpia:
+
+         gcc -std=gnu11 -O2 -I castel/nucleo32/ssh -o /tmp/FIRMAPQ \
+             castel/nucleo64/firma/firmapq.c castel/nucleo32/ssh/mldsa65.c
+         /tmp/FIRMAPQ clave /media/USB/hispa64-catalogo.mldsa65
+         /tmp/FIRMAPQ cabecera /media/USB/hispa64-catalogo.mldsa65 > /media/USB/clave_mldsa65.h
+
+     (el azar, de /dev/urandom de ese equipo; la privada queda con
+     permisos 600; FIRMAPQ dice su huella).
+  2. Se guarda FUERA DE LÍNEA, como mínimo en dos sitios: la memoria USB (en
+     el cajón, con COPIAS-CAJON) y un papel con las 64 cifras de la
+     semilla (con eso basta para rehacerla: «ML-DSA-65 » y las cifras en un
+     archivo). Junto a la privada Ed25519 de la familia (la de hpq.py) si
+     esa también se lleva fuera de línea. NUNCA en el repositorio, en la
+     web ni en el VPS (salvo que Carlos decida firmar allí, como hoy con la
+     Ed25519: entonces /root/.claude/Secretos/, 600).
+  3. La pública, al repositorio: se cambia castel/nucleo64/firma/clave_mldsa65.h
+     por la de la memoria USB (la que hace «FIRMAPQ cabecera»: la huella y
+     las 3904 cifras). No hay que cambiar nada más del código: ACTUALIZAR
+     la toma al compilar (hazinstalar.sh) e imagen.sh mira que la lleve.
+  4. Para publicar: CATALOGO.TXT se hace donde siempre (catalogo64.py
+     catalogo CARPETA) y se lleva en la memoria USB al equipo sin red, que
+     firma con las dos (catalogo64.py firma CARPETA PRIVADA_ED
+     PRIVADA_PQ); CATALOGO.FIR vuelve en la memoria USB y se publica junto
+     al catálogo. (catalogo64.py comprueba ... clave.cas, antes de
+     publicar.)
+  5. Si la privada se pierde: no se puede firmar más con ella; hay que hacer
+     otra (1-3) y que los equipos reciban un ACTUALIZAR con la nueva... que
+     solo aceptarán si viene firmado con la vieja. Por eso, dos copias. Si
+     alguien la copia: con la ML-DSA-65 sola no le basta (hace falta
+     también la Ed25519), pero hay que cambiarla igual.
+
+La transición (sin romper a los que ya tienen Hispa-64 instalado):
+
+  - Los equipos ya instalados llevan el ACTUALIZAR de antes, que solo mira
+    la línea «ed25519 » (la primera). Un CATALOGO.FIR con las dos líneas les
+    vale (lo prueba pruebas_servidor.sh). No hay que hacer nada con ellos.
+  - El orden: (1) Carlos crea la clave y su pública entra en
+    clave_mldsa65.h; (2) se publica una versión de Hispa-64 con ese
+    ACTUALIZAR, en un catálogo firmado YA con las dos (los de antes lo
+    aceptan por la Ed25519, y se actualizan); (3) desde ahí, cada catálogo
+    con las dos: los nuevos exigen las dos.
+  - Lo que no se puede hacer: publicar una imagen o una versión cuyo
+    ACTUALIZAR no lleve la clave ML-DSA-65 de verdad (sus equipos no
+    podrían actualizar nunca). imagen.sh no la hace.
+  - PREGUNTA PARA CARLOS: ¿crea ya la clave ML-DSA-65 (y la firma se hace en
+    un equipo sin red, o en el VPS como la Ed25519 de ahora)? Mientras no
+    exista, ¿prefiere (A) lo de ahora: la imagen del usuario no se hace (y
+    no sale ninguna versión nueva de Hispa-64), o (B) un modo de
+    transición: el ACTUALIZAR sin clave ML-DSA-65 acepta solo la Ed25519,
+    diciéndolo, hasta la versión que la traiga?

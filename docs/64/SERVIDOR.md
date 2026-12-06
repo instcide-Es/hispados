@@ -287,3 +287,106 @@ y que al final el gestor acabe con 0 y la casa se cierre bien.
 ## 9. Lo que queda de la fase 0, y lo de la fase 1
 
 Ver la sección 73 de HISPA-64.md (el estado de cada cosa, con fechas).
+
+## La doble firma de las actualizaciones (Ed25519 + ML-DSA-65)
+
+*(Fase 1, etapa 4; rama `h64srv-mldsa`.)* El catálogo de las actualizaciones
+de Hispa-64 (`CATALOGO.TXT`, el que lee ACTUALIZAR) va ahora firmado **dos
+veces**, y ACTUALIZAR **solo lo usa si las dos firmas son buenas**: Ed25519
+(la de siempre, la de la familia) y **ML-DSA-65** (FIPS 204, agosto de 2024:
+la firma poscuántica de la norma). Para colar un catálogo falso habría que
+romper las dos; un ordenador cuántico grande rompería Ed25519, pero no
+ML-DSA.
+
+**ML-DSA-65** (`castel/nucleo32/ssh/mldsa65.c` y `.h`, junto a ML-KEM-768):
+escrito desde la norma (KeyGen, Sign y Verify, y las internas, algoritmos 1
+a 8 y 14 a 42), ML-DSA puro (no HashML-DSA), con contexto (vacío para el
+catálogo), la firma «hedged» por omisión (con 32 octetos del azar) y la
+determinista. Los coeficientes siempre en [0, q) con correcciones por
+máscara y la reducción de Montgomery; Decompose, Power2Round, MakeHint, la
+norma infinito y el cambio de sitio de SampleInBall, sin ramas ni accesos
+que dependan de lo secreto; las comprobaciones de cada vuelta de la firma se
+hacen todas (no se ve cuál rechaza); lo secreto de la pila, borrado. Â no se
+guarda (cada A[r][s] se saca de ρ cuando hace falta): la comprobación usa
+unos 12 KB de pila. El **Keccak** es el de ML-KEM-768, sacado a
+`castel/nucleo32/ssh/keccak.h` (solo cabecera, `static inline`) para los dos:
+`mlkem768.c` lo incluye y ya no lleva su copia (nada más cambia en ML-KEM).
+Compila sin avisos con gcc y con musl (`-Wall -Wextra`).
+
+**Probado con los vectores oficiales de NIST** (ACVP,
+`usnistgov/ACVP-Server`, los de ML-DSA-65 puro, todos: 25 keyGen, 90 sigGen
+—deterministas y «hedged», con la interfaz de fuera, la de dentro y μ ya
+hecho— y 45 sigVer), en `castel/nucleo32/ssh/pruebas/mldsa65/acvp.txt.gz`
+(1,6 MB; de dónde salen, en su LEEME.TXT), con `kat.c`: **172 de 172 bien**
+(los 160 de NIST y 12 propios: SHAKE de nada, la autoprueba —las constantes,
+la NTT contra el producto a mano, Decompose y Power2Round con los 8.380.417
+valores—, la «hedged» da firmas distintas y buenas, la determinista la
+misma, el contexto de 255 y 256 octetos, 27 bits cambiados en la firma y uno
+en la clave). También con `-fsanitize=address,undefined`.
+
+**CATALOGO.FIR** trae dos líneas: `ed25519 <128 cifras>` (primero) y
+`mldsa65 <6618 cifras>`. `programas/instalar/firmacat.c` (lo usa ACTUALIZAR;
+las pruebas lo usan tal cual) exige las dos: si falta una, una está
+repetida o mal hecha, o una no es buena, no vale nada, y dice cuál en
+español («La firma del catálogo no es buena (la poscuántica, ML-DSA-65): o no
+es de la familia, o el catálogo se ha cambiado por el camino. No se usa nada
+de él.»; en el registro, `ACTUALIZAR: MAL: la firma del catálogo no es buena
+(ML-DSA-65)`). Las líneas de otro algoritmo no cuentan (para uno que venga
+después). La Ed25519 va primero porque **el ACTUALIZAR de antes solo mira la
+primera línea**: los equipos que ya tienen Hispa-64 siguen actualizando con
+el CATALOGO.FIR nuevo (probado).
+
+**Las claves.** Las públicas, dentro de ACTUALIZAR: la Ed25519 de
+`castel/nucleo32/clave.cas` (como antes) y la ML-DSA-65 de
+`castel/nucleo64/firma/clave_mldsa65.h` (su huella: las 16 primeras cifras
+de la SHA3-256 de la pública). La privada ML-DSA-65 es su semilla ξ (32
+octetos: «ML-DSA-65 » y 64 cifras; cabe en un papel). **La clave ML-DSA-65
+de verdad no existe todavía (la crea Carlos)**: `clave_mldsa65.h` está
+vacía; ese ACTUALIZAR no acepta ningún catálogo (lo dice) e `imagen.sh` no
+hace la imagen del usuario sin ella (con `CLAVE_PQ_PENDIENTE=1`, sí, para
+probar: lo ponen `aguante/aguante.sh` y `programas/nvidia/hazmemoria.sh`).
+Cómo se crea (en un equipo sin red), cómo se guarda fuera de línea, qué se
+cambia (solo `clave_mldsa65.h`, con `FIRMAPQ cabecera`) y cómo se firma al
+publicar: `castel/nucleo64/firma/LEEME.TXT`, apartado 8. Para las pruebas,
+`catalogo64.py clave PRIVADA` hace un par de prueba (Ed25519 y
+PRIVADA.mldsa65) y `hazinstalar.sh` con `CLAVE_PRUEBA=` y `CLAVE_PRUEBA_PQ=`
+(las dos o ninguna) hace el ACTUALIZAR de prueba, en su objeto aparte.
+
+**Las herramientas.** `castel/nucleo64/firma/firmapq.c` (**FIRMAPQ**, en el
+anfitrión): `clave`, `publica`, `huella`, `cabecera`, `firma` (la «hedged»;
+`--determinista`; comprueba la firma antes de darla) y `comprueba`.
+`catalogo64.py` la compila sola (`build/firmapq/FIRMAPQ`, o la de la
+variable `FIRMAPQ`) y la usa: `firma CARPETA PRIVADA [PRIVADA_PQ]` firma con
+las dos (y las comprueba antes de dejar CATALOGO.FIR); `comprueba CARPETA
+PUBLICA [PUBLICA_PQ]` dice cuál falla; `publicapq PRIVADA`, la pública
+ML-DSA-65.
+
+**La transición** (cómo, sin romper a nadie): (1) Carlos crea la clave y su
+pública entra en `clave_mldsa65.h`; (2) se publica una versión con ese
+ACTUALIZAR en un catálogo ya firmado con las dos (los equipos de antes lo
+aceptan por la Ed25519 y se actualizan); (3) desde ahí, siempre las dos.
+**Pregunta para Carlos**: ¿crea ya la clave (y se firma en un equipo sin red
+o en el VPS, como la Ed25519 de ahora)? Mientras no exista, ¿(A) lo de ahora
+(no sale ninguna imagen del usuario nueva) o (B) un modo de transición (el
+ACTUALIZAR sin clave ML-DSA-65 acepta solo la Ed25519, diciéndolo, hasta la
+versión que la traiga)?
+
+**El Escudo** (`programas/seguridad/escudo/actualiza.c`) también comprueba
+un catálogo con la clave Ed25519 de la familia, pero es **el de Hispa-Pentium**
+(`actualiza.hispados.es/pentium/`, las firmas de ClamAV en paquetes .HPQ), el
+mismo que lee PAQUETES de Pentium (en Castel). No se ha tocado: su lector
+mira el principio de CATALOGO.FIR (`ed25519 ` y 128 cifras), así que seguiría
+valiendo con un CATALOGO.FIR de dos líneas; la doble firma allí pediría
+ML-DSA-65 también en Castel (PAQUETES de Pentium): queda para después.
+
+**Las pruebas.** `pruebas_servidor.sh T firma` (en el anfitrión; está en
+las de siempre): los vectores (172 de 172), sin avisos con musl, FIRMAPQ y
+catalogo64.py firman con las dos, y firmacat.c: las dos buenas, sí; sin la
+ML-DSA-65, sin la Ed25519, un bit cambiado en cada una, el catálogo cambiado,
+la línea repetida, otra clave ML-DSA-65 y sin clave, no; una línea de otro
+algoritmo, no cuenta; el aviso en español; y el ACTUALIZAR de antes con el
+CATALOGO.FIR nuevo, sí (**16 bien** con la parte `pq`). En la batería
+(`pruebas.sh`, etapa 12), ACTUALIZAR en el Hispa-64 instalado en QEMU, con
+servidor.py: solo con la Ed25519, con la ML-DSA-65 mala y con la Ed25519
+mala, rechazado sin bajar nada; con las dos buenas, como antes (y AC-1: la
+pública ML-DSA-65 de prueba va solo en el ACTUALIZAR de prueba).
