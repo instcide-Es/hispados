@@ -3292,6 +3292,31 @@ TravelMate**: el OZ6933 de verdad y la WN511B (cuando llegue de Milán); la
 AR5416 es de las que lleva `WIFI.BIN` (ath9k), pero en un equipo no se ha
 probado nunca (la del Toshiba es una AR9285).
 
+**El Administrador de dispositivos, tras el CD Pentium-1 (06/12/2026,
+«(TRAVELMATE-2)»).** Lo que salió mal en el TravelMate y por qué: (1) el
+lector de DVD del IDE salía como «disco USB» colgando de la memoria USB:
+`mira_discos` (`dispositivos.cas`) daba por USB todo lo que no era IDE, SATA
+ni SD, también los lectores de CD (`DE_CD`) y las imágenes montadas; ahora un
+lector cuelga de por donde va (`atapi.cas` y la controladora IDE, `ahcicd.cas`
+o su aparato USB), dice su canal («canal secundario, maestro») y su tamaño se
+cuenta en sectores de 2048 (salían «9 MB» por 38); (2) la controladora IDE
+dice lo de sus dos canales («primario (1F0h, IRQ 14): 1 discos, 0 CD;
+secundario (170h, IRQ 15): 1 CD»); (3) los puertos «01F0-FFFF (65040
+octetos)»: la ALi M5229 tiene sus registros base 0 a 3 fijos (1F1h, 3F5h,
+171h, 375h) y, al medirlos (escribir unos y leer), devuelven su propia base:
+ahora lo medido solo vale si es una potencia de dos y la base es múltiplo
+suyo (`talla_sana`), y una controladora IDE con un canal en modo compatible
+(bits 0 y 2 de su interfaz) lleva los puertos de siempre (1F0h-1F7h, 3F6h,
+170h-177h, 376h), no los de esos registros; (4) el «Ratón PS/2 PNP0F13» de
+ACPI se junta con el touchpad que ya lleva `touchpad.cas` (y los SYN, ALP y
+ETD con IRQ 12), en vez de salir «sin controlador»; (5) la batería: su ACPI
+dice «0 %, cargando» y una carga llena igual a la de fábrica, y está muerta;
+eso no se puede saber de sus datos, pero sí se ve que lleva 5 minutos
+enchufada, «cargando» y a 0 % (`sin_coger_carga`, `energia.cas`): entonces se
+dice «no coge carga… puede estar agotada» (en la bandeja y en su ficha), y la
+salud se rotula «según el equipo». Probado en QEMU lo de (1) a (3)
+(`pruebas_travelmate.sh`, parte 12); (4) y (5), solo en el TravelMate.
+
 ### El USB en caliente (desde la 0.8)
 
 Lo que se enchufa y se desenchufa con el equipo en marcha lo atiende
