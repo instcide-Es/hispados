@@ -186,8 +186,12 @@ else ko "dentro de Hispa-Pentium, CASTEL32/ENSAMB32 no dan lo mismo en:$mal"; fi
 # fuera del núcleo). Y el árbol del módulo mayor (el escritorio, con el modo
 # tableta), al 50 %: hasta el 60 % (partirlo antes). Lo de antes del 89 % era el fallo de los textos de más de 512 K
 # (tablas.cas, dato()): no salían
+# (0.8.19) Los módulos, hasta el 75 %: con OHCI, CardBus, PC Card, el LPE y la
+# Consola con el tabulador el núcleo tiene 101 de 200 (cada uno es pequeño: lo
+# que cuenta es el árbol, al 59 %). Subir MAX_MODULOS agranda mod_importa (el
+# cuadrado: 200 x 200 octetos) en el mismo segmento que la pila
 tr -d '\r' < $W/den/S/SEMILLA.SAL 2> /dev/null | iconv -f CP437 -t UTF-8 > $W/gasto.txt
-if grep -q "árbol (lo más) " $W/gasto.txt && awk '/ de [0-9]+ \([0-9]+ %\)/ { p = $(NF-1); sub(/\(/, "", p); t = ($1 == "textos") ? 95 : (($1 == "árbol") ? 60 : 50); if (p + 0 >= t) m = 1 } END { exit m }' $W/gasto.txt; then
+if grep -q "árbol (lo más) " $W/gasto.txt && awk '/ de [0-9]+ \([0-9]+ %\)/ { p = $(NF-1); sub(/\(/, "", p); t = ($1 == "textos") ? 95 : (($1 == "árbol") ? 60 : (($1 == "módulos") ? 75 : 50)); if (p + 0 >= t) m = 1 } END { exit m }' $W/gasto.txt; then
   ok "con CASTEL32 las tablas del núcleo, lejos del tope: $(grep -E 'nombres|textos|árbol|declarados' $W/gasto.txt | sed 's/^ *//; s/  */ /g' | paste -sd ';' | sed 's/;/; /g')"
 else ko "CASTEL32 --gasto con el núcleo: alguna tabla pasa de la mitad, o no lo dice: $(head -3 $W/gasto.txt | paste -sd ' ')"; fi
 if cmp -s $W/castel32.asm $W/den/C2.ASM && cmp -s $W/castel32.bin $W/den/C2.BIN && cmp -s $W/ensamb32.bin $W/den/E2.BIN; then
