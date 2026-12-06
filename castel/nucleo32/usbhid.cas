@@ -325,7 +325,7 @@ módulo Usbhid
                 mx := my
                 my := v
         fin
-        toque_de_fuera(x, mx, yy, my, tocando)
+        toque_de_fuera_n(x, mx, yy, my, tocando, dedos)       ; (TOUCHPAD-TÁCTIL) con los dedos
     fin
 
     función informe_ratón(ref h: Hid, p: puntero a byte, n: nat32)

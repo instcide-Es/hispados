@@ -49,6 +49,12 @@ módulo UPanel
     constante N_SECCIONES = 7
     constante S_PUNTERO = 7                     ; (PUNTEROS) Ratón > Puntero (no va en la columna: se llega desde Ratón)
     constante ID_PUNTERO = 90                   ; (PUNTEROS) el botón «Puntero...» de Ratón
+    constante S_TÁCTIL = 8                      ; (TOUCHPAD-TÁCTIL) Ratón > Pantalla táctil (como Puntero: se llega desde Ratón y desde Forma de uso)
+    constante ID_TÁCTIL = 101                   ; (TOUCHPAD-TÁCTIL) el botón «Pantalla táctil...»
+    constante ID_TMODO = 102                    ; 102 y 103: como un touchpad, el toque directo
+    constante ID_TVEL_MENOS = 104
+    constante ID_TVEL_MÁS = 105
+    constante ID_T_VOLVER = 106
 
     ; ---- los controles ----
     constante ID_SECCIÓN = 1                    ; 1 a 6: las de la izquierda
@@ -469,6 +475,7 @@ módulo UPanel
             caso S_ENERGÍA: devolver "Energ\xA1a"
             caso S_PUNTERO: devolver "Rat\xA2n > Puntero"
             caso S_FORMA: devolver "Forma de uso"      ; (TABLETA)
+            caso S_TÁCTIL: devolver "Rat\xA2n > Pantalla t\xA0ctil"     ; (TOUCHPAD-TÁCTIL)
         fin
         devolver "Personalizaci\xA2n"
     fin
@@ -502,12 +509,12 @@ módulo UPanel
         caja(0, 0, sx - LA div 2, abajo, 0xDCE6F2)
         yy := 2 * LA div 2
         para k desde 0 hasta n_secciones() - 1 hacer
-            si k = sección o (k = S_RATÓN y sección = S_PUNTERO) entonces      ; (PUNTEROS) en Puntero, Ratón elegido
+            si k = sección o (k = S_RATÓN y (sección = S_PUNTERO o sección = S_TÁCTIL)) entonces      ; (PUNTEROS) en Puntero (y en Pantalla táctil), Ratón elegido
                 caja(LA div 2, yy, an, al, C_AZUL)
                 caja(LA div 2 + 3 * E + 1, yy + 3 * E + 1, an - 6 * E - 2, al - 6 * E - 2, C_AZUL_CLARO)
             fin
             icono_panel(lz, LA, yy + (al - 2 * LT) div 2, 2 * LT, icono_sección(k))
-            si k = sección o (k = S_RATÓN y sección = S_PUNTERO) entonces
+            si k = sección o (k = S_RATÓN y (sección = S_PUNTERO o sección = S_TÁCTIL)) entonces
                 negrita(LA + 2 * LT + LA div 2, yy + (al - LT) div 2, nombre_sección(k), C_TINTA)
             sino
                 Controles.texto(LA + 2 * LT + LA div 2, yy + (al - LT) div 2, nombre_sección(k), C_TINTA)
@@ -719,15 +726,14 @@ módulo UPanel
         según nat16(f)
             caso 0: Controles.texto(sx, yy, "Escritorio: la barra de tareas, las ventanas y el rat\xA2n (o el touchpad)", C_SUAVE)
             caso 1: Controles.texto(sx, yy, "Tableta: los programas a pantalla completa, iconos grandes y el teclado en pantalla", C_SUAVE)
-            si no: Controles.texto(sx, yy, "Autom\xA0tico: con teclado, el escritorio; sin teclado, pregunta si pasa a tableta", C_SUAVE)
+            si no: Controles.texto(sx, yy, "Autom\xA0tico: con teclado, el escritorio; sin teclado, pasa solo a tableta", C_SUAVE)     ; (TOUCHPAD-TÁCTIL: sin preguntar)
         fin
         yy := yy + LT + 2 * E
         si ajuste(AJ_EN_TABLETA) = 1 entonces Controles.texto(sx, yy, "Ahora: en modo tableta", C_TINTA) sino Controles.texto(sx, yy, "Ahora: en el escritorio", C_TINTA) fin
         yy := yy + LT + 3 * E
-        si f = 2 entonces
-            casilla(ID_PREGUNTAR, sx, yy, "Preguntar al quitar el teclado si pasa a tableta", ajuste(AJ_NO_PREGUNTAR) = 0)
-            yy := yy + LT + 4 * E
-        fin
+        ; (TOUCHPAD-TÁCTIL, 05/12/2026) en Automático ya no se pregunta (Carlos:
+        ; «mejor que no pregunte cuando no detecte el teclado, que simplemente
+        ; cambie a modo tableta»): sin la casilla de preguntar
         caja(sx, yy, ancho - sx - LA, 1, C_BORDE)
         yy := yy + 3 * E
         negrita(sx, yy, "Tama\xA4o de la letra y los iconos en modo tableta", C_TINTA)
@@ -749,6 +755,45 @@ módulo UPanel
             yy := yy + LT + 3 * E
         fin
         Controles.texto(sx, yy, "Las palabras que no deja corregir las aprende (las de Pluma: \\DOCUMENT\\PROPIAS.TXT)", C_SUAVE)
+    fin
+
+    ; (TOUCHPAD-TÁCTIL, 05/12/2026) Ratón > Pantalla táctil: como un touchpad
+    ; (lo de fábrica: la flecha no salta al dedo y el clic va donde está ella)
+    ; o el toque directo; con lo de cada uno explicado y, como touchpad, la
+    ; velocidad (el número y las casillas llenas: no solo el color)
+    función pinta_táctil(yy: ent32, abajo: ent32)
+        variable m, v, k: nat32
+        variable x, an, w: ent32
+        variable t: arreglo [48] de byte
+        variable d: arreglo [1] de nat32
+        an := ancho - sx - LA
+        m := ajuste(AJ_TÁCTIL_MODO)
+        negrita(sx, yy, "\xA8C\xA2mo va el dedo en la pantalla?", C_TINTA)
+        yy := yy + LT + 3 * E
+        x := sx + 3 * E
+        x := x + botón_elegido(ID_TMODO, x, yy, "Como un touchpad", m = 0) + LA + 6 * E
+        botón_elegido(ID_TMODO + 1, x, yy, "Toque directo", m = 1)
+        yy := yy + alto_botón() + 5 * E
+        si m = 0 entonces
+            yy := yy + párrafo(sx, yy, an, "La flecha se queda donde est\xA0: deslice el dedo por cualquier sitio de la pantalla y se mueve. Un toque: clic donde est\xA0 la flecha. Dos toques: doble clic. Toque y medio (tocar, levantar y volver a tocar sin levantar el dedo): agarrar y arrastrar; al levantarlo, suelta. Dos dedos: tocar, el bot\xA2n derecho; moverlos, desplazar.", C_TINTA, falso, cierto) + 2 * E
+            yy := yy + párrafo(sx, yy, an, "Los teclados en pantalla y las barras del modo tableta se tocan directamente, donde est\xA0 el dedo.", C_SUAVE, falso, cierto) + 4 * E
+            v := ajuste(AJ_TÁCTIL_VELOCIDAD)
+            d[0] := v
+            formatear(t, 48, "Velocidad de la flecha con el dedo: %u de 10", d)
+            negrita(sx, yy, t, C_TINTA)
+            yy := yy + LT + 2 * E
+            x := sx + botón(ID_TVEL_MENOS, sx, yy, "- M\xA0s lenta", falso, v <= 1) + LA
+            w := LA
+            para k desde 1 hasta 10 hacer
+                caja(x, yy + 4 * E, w, alto_botón() - 8 * E, C_TINTA)
+                si k <= v entonces caja(x + 2, yy + 4 * E + 2, w - 4, alto_botón() - 8 * E - 4, C_AZUL) sino caja(x + 2, yy + 4 * E + 2, w - 4, alto_botón() - 8 * E - 4, C_PAPEL) fin
+                x := x + w + 2
+            fin
+            x := x + LA div 2
+            botón(ID_TVEL_MÁS, x, yy, "+ M\xA0s r\xA0pida", falso, v >= 10)
+        sino
+            párrafo(sx, yy, an, "La flecha va donde toca el dedo. Tocar: clic ah\xA1. Mantener el dedo quieto: el bot\xA2n derecho. Tocar y mover: arrastrar (en el modo tableta, dentro de un programa, desplaza).", C_TINTA, falso, cierto)
+        fin
     fin
 
     función pinta_red(yy: ent32, abajo: ent32)
@@ -919,11 +964,21 @@ módulo UPanel
                 caso S_ENERGÍA: pinta_energía(yy, abajo)
                 caso S_PUNTERO: pinta_puntero_panel(sx, yy, abajo)      ; (PUNTEROS)
                 caso S_FORMA: pinta_forma(yy, abajo)                    ; (TABLETA)
+                caso S_TÁCTIL: pinta_táctil(yy, abajo)                  ; (TOUCHPAD-TÁCTIL)
                 si no: pinta_personaliza(yy, abajo)
             fin
             ; (PUNTEROS) en Ratón, abajo: «Puntero...»; en Puntero, volver a Ratón
             si sección = S_RATÓN y no pregunta_salto entonces botón(ID_PUNTERO, sx, abajo - alto_botón() - 2 * E, "Puntero: forma, color y tama\xA4o...", falso, falso) fin
             si sección = S_PUNTERO y no pregunta_salto entonces botón(ID_P_VOLVER, sx, abajo - alto_botón() - 2 * E, "< Volver a Rat\xA2n", falso, falso) fin
+            ; (TOUCHPAD-TÁCTIL) con una pantalla táctil, en Ratón y en Forma de uso: «Pantalla táctil...»
+            si (sección = S_RATÓN o sección = S_FORMA) y no pregunta_salto y ajuste(AJ_HAY_TÁCTIL) = 1 entonces
+                si sección = S_RATÓN entonces
+                    botón(ID_TÁCTIL, sx + ancho_botón("Puntero: forma, color y tama\xA4o...") + LA, abajo - alto_botón() - 2 * E, "Pantalla t\xA0ctil...", falso, falso)
+                sino
+                    botón(ID_TÁCTIL, sx, abajo - alto_botón() - 2 * E, "Pantalla t\xA0ctil...", falso, falso)
+                fin
+            fin
+            si sección = S_TÁCTIL y no pregunta_salto entonces botón(ID_T_VOLVER, sx, abajo - alto_botón() - 2 * E, "< Volver a Rat\xA2n", falso, falso) fin
             si pregunta_salto entonces
                 empezar_controles()
                 pinta_pregunta()
@@ -984,6 +1039,17 @@ módulo UPanel
             foco := ID_P_JUEGO
             devolver
         fin
+        ; (TOUCHPAD-TÁCTIL) Ratón > Pantalla táctil
+        si id = ID_TÁCTIL entonces
+            a_sección(S_TÁCTIL)
+            foco := ID_TMODO + ajuste(AJ_TÁCTIL_MODO)
+            devolver
+        fin
+        si id = ID_T_VOLVER entonces
+            a_sección(S_RATÓN)
+            foco := ID_TÁCTIL
+            devolver
+        fin
         si hace_puntero(id, aviso, volver) entonces
             si volver entonces
                 a_sección(S_RATÓN)
@@ -1039,6 +1105,13 @@ módulo UPanel
                 fin
             caso ID_DOCK: pon(AJ_DOCK, 1 - ajuste(AJ_DOCK))
             caso ID_FORMA, ID_FORMA + 1, ID_FORMA + 2: pon(AJ_FORMA, id - ID_FORMA)     ; (TABLETA)
+            caso ID_TMODO, ID_TMODO + 1: pon(AJ_TÁCTIL_MODO, id - ID_TMODO)             ; (TOUCHPAD-TÁCTIL)
+            caso ID_TVEL_MENOS:
+                v := ajuste(AJ_TÁCTIL_VELOCIDAD)
+                si v > 1 entonces pon(AJ_TÁCTIL_VELOCIDAD, v - 1) fin
+            caso ID_TVEL_MÁS:
+                v := ajuste(AJ_TÁCTIL_VELOCIDAD)
+                si v < 10 entonces pon(AJ_TÁCTIL_VELOCIDAD, v + 1) fin
             caso ID_PREGUNTAR: pon(AJ_NO_PREGUNTAR, 1 - ajuste(AJ_NO_PREGUNTAR))
             caso ID_LETRA_T, ID_LETRA_T + 1, ID_LETRA_T + 2: pon(AJ_LETRA_TABLETA, id - ID_LETRA_T)
             caso ID_CORRECTOR: pon(AJ_CORRECTOR, 1 - ajuste(AJ_CORRECTOR))
@@ -1060,7 +1133,7 @@ módulo UPanel
             devolver
         fin
         si c = TECLA_CTRL_TAB o c = TECLA_CTRL_MAYÚS_TAB entonces
-            si sección = S_PUNTERO entonces sección := S_RATÓN fin      ; (PUNTEROS) Puntero va con Ratón
+            si sección = S_PUNTERO o sección = S_TÁCTIL entonces sección := S_RATÓN fin      ; (PUNTEROS) Puntero (y Pantalla táctil) van con Ratón
             si no pregunta_salto entonces a_sección(otra_pestaña(sección, n_secciones(), 0, c = TECLA_CTRL_TAB)) fin
             devolver
         fin
@@ -1133,6 +1206,7 @@ módulo UPanel
             si iguales_sin_caja(p, "/PERSONALIZA") entonces sección := S_PERSONALIZA fin
             si iguales_sin_caja(p, "/PUNTERO") entonces sección := S_PUNTERO fin      ; (PUNTEROS)
             si iguales_sin_caja(p, "/FORMA") entonces sección := S_FORMA fin          ; (TABLETA)
+            si iguales_sin_caja(p, "/TACTIL") entonces sección := S_TÁCTIL fin        ; (TOUCHPAD-TÁCTIL)
         fin
         zonas_texto[0] := 0
         para k desde 0 hasta N_ZONAS - 1 hacer

@@ -251,6 +251,7 @@ cuarta parte, los discos y el USB).
 | `escritorio.cas` (Escritorio) | El **escritorio**: el tapiz y sus **iconos**, la barra de tareas, el menú Inicio, el reloj, los cuadros (apagar, configuración, «Acerca de»), los menús del botón secundario, y la tarea que lo mueve todo. |
 | `tableta.cas` (Tableta) | (TABLETA) **El modo tableta**: la pantalla de inicio con iconos grandes por páginas y carpetas, la barra de arriba (la hora, la batería, el Wi-Fi, el Bluetooth) con sus ajustes rápidos, la de abajo (Atrás, Inicio, Abiertas), las tarjetas de lo abierto y «¿Pasar a modo tableta?» (sección 14 tertricies). |
 | `tecladop.cas` (Tecladop) | (TABLETA) Lo del núcleo para **el teclado en pantalla** (TECLADO.BIN): el campo de texto con el foco, su ventana al pie y las teclas que mete en la cola (las llamadas 260 a 263). |
+| `teclaclave.cas` (Teclaclave) | (TOUCHPAD-TÁCTIL, 05/12) **El teclado en pantalla del núcleo** para las contraseñas: la pantalla de entrada y la ventanita del modo administrador lo pintan en su ventana y el núcleo convierte lo tocado en la letra (ningún programa la ve; ni se propone ni se aprende nada). Español con la Ñ, «123» y «áé+» (sección 14 tertricies, «Tableta-5»). |
 | `letragrande.cas` (LetraGrande) | (TABLETA) La letra «muy grande» del modo tableta (DejaVu, renglón de 44 puntos), ya rasterizada; la hace `hazletrasuave.py`, como `letrasuave.cas`. |
 | `organiza.cas` (Organiza) | (ICONOS) **Dónde van los iconos del tapiz**: la zona de trabajo (sin la barra ni el dock), la rejilla, organizarlos (por nombre, tipo, tamaño o fecha), la organización automática, la cuadrícula, las páginas si no caben, `ICONOS.INI` y los archivos de la carpeta ESCRITOR (sección 10, «Los iconos del tapiz»). |
 | `red.cas` (Red) | **La red**, lo que pone el núcleo (sección 14): el cartero entre los programas y el servicio de red (`RED.BIN`) —y el servicio TLS (`TLS.BIN`), con la llamada 99—, y lo que solo el servicio de red puede pedir: los puertos, memoria física seguida para el DMA, los registros de la tarjeta y su interrupción. |
@@ -3241,6 +3242,25 @@ BIOS no la borra al reiniciar, el arranque siguiente la lee y lo apunta en
 teclado (8042, FEh al 64h)»). La llamada 66 (la que usan INSTALAR y el
 asistente) y la orden `reiniciar` de la consola del núcleo van por aquí
 también. **Apagar (S5) no cambia.**
+
+**La marca solo con una BIOS** (MARCA-BAJA, 05/12/2026). Esa memoria baja solo
+es «del DOS» con una BIOS. Por UEFI es RAM como otra cualquiera y GRUB
+(multiboot2 no le pone suelo a los módulos) reparte los módulos por el primer
+mega: con OVMF el primero cae en 1000h, pero en el **Acer One 10** la página 0
+está libre y `INSTALAR.BIN` quedaba **en la dirección 0**. Al borrar la marca
+al arrancar, el núcleo le ponía a cero 12 octetos (5F0h-5FBh) antes de
+cargarlo: su `call` de 5EFh saltaba a la instrucción siguiente, ya ceros, y
+el instalador se caía nada más pintar el fondo («excepción 14: fallo de
+página en 0x00000000 (escritura, anillo 3, protección) en 0x400005F4»); en el
+arranque normal el pisado era `ORDENES.BIN`, y no se notaba. Ahora la marca
+no se lee, ni se borra, ni se escribe si se ha arrancado por UEFI o si en
+esos octetos hay algo del cargador (un módulo, su nombre, la información de
+multiboot, el mapa de memoria, la línea del núcleo): `Energia.marca_vale`, y
+`ARRANQUE.TXT` lo dice («arranque: la marca del reinicio anterior (5F0h) no
+se usa...»). **Norma: el núcleo no escribe en direcciones fijas del primer
+mega que no haya comprobado que son suyas.** Se prueba con
+`nucleo32/cargabajo.asm`, un cargador de prueba que arranca el núcleo de
+verdad con su primer módulo en la dirección 0 (la parte 10, «MARCA-BAJA»).
 
 **La batería en la bandeja** (`energia.cas`, `pinta_pila` y `ayuda_pila`).
 Si el equipo declara batería (en un sobremesa no hay pila, ni sin ACPI), la
@@ -14341,6 +14361,84 @@ sacado del ARRANQUE.TXT de la Acer: sus 256 primeros octetos de 379, con sus
 colecciones cerradas): le llegan el SET_PROTOCOL, el GET_REPORT de la 8 y el
 SET_REPORT del modo en la 4; un dedo a la derecha mueve
 la flecha y un toque con dos dedos saca el menú del tapiz.
+
+### Tableta-5: la pantalla táctil como un touchpad, el teclado en la entrada y sin preguntar (05/12, «(TOUCHPAD-TÁCTIL)», rama `pentium-tableta`)
+
+Carlos, con la 0.8.18 en la Acer sin su base: «Al iniciar sesión en modo
+tableta no hay teclado. La mitad de pantalla se ve el escritorio. El ratón es
+imposible arrastrar, por ejemplo en el juego de cartas. El ratón pienso que
+sería mejor que conservara su posición X y Y sin independencia del dedo que
+pulsa la pantalla (convertir la pantalla en un touchpad) y respetar los clics
+en la posición del puntero y no la del dedo. Cursor siempre visible.» Y luego:
+«Mejor que no pregunte cuando no detecte el teclado, que simplemente cambie a
+modo tableta».
+
+- **La pantalla táctil, como un touchpad** (lo de fábrica; `raton.cas`,
+  `dedo_tp`, donde se convierte el contacto en puntero: vale para la
+  FocalTech I2C de la Acer, `i2chid.cas`, y para las USB, `usbhid.cas`; ningún
+  programa cambia). La flecha se queda donde está y **deslizar un dedo la
+  mueve** lo que se mueve el dedo (con la velocidad de Configuración y una
+  aceleración suave: más de 4 puntos de una vez, hasta 2,5 veces), esté donde
+  esté el dedo; **un toque, clic donde está la flecha** (se espera 0,22 s por
+  si viene otro toque; lo poco que se mueva el dedo al tocar no la mueve);
+  **dos toques, doble clic**; **toque y medio** (tocar, levantar y volver a
+  tocar sin levantar) **agarra** (el botón principal, pulsado) y mover el dedo
+  **arrastra**: las cartas del Solitario, las ventanas, los iconos; al
+  levantarlo, suelta (con **embrague**: si se levanta al llegar al borde y se
+  vuelve a tocar antes de 0,35 s, sigue arrastrando); **dos dedos**: tocar, el
+  botón secundario; moverlos, la rueda (24 puntos por paso, el contenido sigue
+  a los dedos); y, por si la pantalla no dijera bien los dos dedos, **un dedo
+  quieto 1,2 s**, también el secundario. Los puntos se toman ya girados (el
+  giro de la pantalla), así que en vertical también va bien.
+  **Zonas directas** (`pon_zona_directa`): los teclados en pantalla (el de
+  TECLADO.BIN y el del núcleo), las dos barras del modo tableta y toda la
+  pantalla de entrada se tocan donde está el dedo (y la flecha vuelve a su
+  sitio): escribir moviendo la flecha sería una tortura.
+  **Configuración › Ratón › «Pantalla táctil...»** (y desde Forma de uso;
+  `PANEL /TACTIL`): «Como un touchpad» o «Toque directo» (el de antes: la
+  flecha va al dedo, mantener es el secundario), con lo de cada uno explicado
+  y la velocidad de la flecha con el dedo (casillas llenas y el número: no
+  solo el color). En PANEL.INI, `tactil_modo=0|1` y `tactil_velocidad=1..10`
+  (claves 39 y 40 de la llamada 174; la 41, solo leer, si hay pantalla
+  táctil). «tactildirecto» en la línea del cargador fuerza el toque directo
+  (las pruebas de antes, que tocan los botones donde están).
+- **La flecha, siempre a la vista** (antes, en el modo tableta y con el dedo,
+  se escondía: `construye_piezas`).
+- **El teclado en la entrada** (`teclaclave.cas`): sin teclado de verdad o en
+  el modo tableta, la pantalla de entrada saca abajo el teclado en pantalla
+  DEL NÚCLEO (Reiniciar y Apagar suben arriba a la derecha), y la ventanita
+  del modo administrador lo lleva debajo (con la de Claude 1 de la rama
+  `seg-pentium-0819-segura`, MEDIO 304, traída: Ctrl+Alt+Supr y la barra
+  oscura siguen igual). Lo tocado lo convierte el núcleo en la letra: la
+  contraseña no pasa por ningún programa (TECLADO.BIN aprende palabras: aquí
+  no). Español QWERTY con la Ñ; «123» (números y signos, con ¿ ¡) y «áé+»
+  (á é í ó ú ü ñ ç à è y más); Mayús para una letra (puesta: rellena de
+  blanco, borde grueso y «Mayús sí»). Bloquear (Logo+L) vuelve a esta misma
+  pantalla.
+- **«La mitad de la pantalla se ve el escritorio»**: la pantalla de entrada
+  se hacía a la medida del arranque (la Acer arranca a 800 x 600, apaisada) y
+  el acelerómetro giraba la pantalla un segundo después (de pie, 600 x 800):
+  la ventana seguía de 800 x 600 y no tapaba lo de abajo (y a la derecha se
+  cortaba). Ahora `atiende_entrada` mira cada vuelta la medida (y si hace
+  falta el teclado) y la rehace entera (`recoloca_entrada`). Para probarlo sin
+  acelerómetro: «giroprueba=90:6» en la línea del cargador (6 s después de salir la
+  pantalla de entrada, la pantalla girada 90 grados, como si lo dijera el
+  acelerómetro).
+- **Automático, sin preguntar**: sin teclado, al modo tableta solo («escritorio:
+  no hay teclado: al modo tableta (solo, sin preguntar)»); con teclado (la
+  base), al escritorio, como antes. Ya no sale «¿Pasar a modo tableta?» ni la
+  casilla de preguntar en Forma de uso.
+
+Las pruebas: la parte 65 (`pruebas_tableta.sh`, las de antes con
+«tactildirecto»; la 3, sin pregunta; la 8, nueva: el touchpad en el
+escritorio —la flecha no salta al dedo, un toque es clic donde está, doble
+toque abre un icono, toque y medio arrastra una ventana—, dos dedos con una
+pantalla táctil USB de mentira de dos dedos, `tests/tools/usbmando.py
+pantalla`; la 9, la entrada sin teclado con el teclado del núcleo, girada
+90 grados con «giroprueba», entrando con «año\@1») y la parte 61 (`4b`: la
+FocalTech de mentira por I2C como touchpad). El ayudante del dedo:
+`nucleo32/dedo_qmp.py` (`:dedo` en probar.sh) y `:tocaclave` para el teclado
+del núcleo.
 
 ### Lo que falta
 

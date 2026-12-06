@@ -16,6 +16,9 @@ uso: usbmando.py SOCKET PERFIL orden...
           velocidad, interfaz de ratón de arranque con identificadores en su
           descriptor: el 2 el ratón, el 3 el consumo, el 4 el sistema) o
           receptor0 (el mismo, sin protocolo de arranque: subclase 0, protocolo 0)
+          o pantalla (TOUCHPAD-TÁCTIL: una pantalla táctil USB de dos dedos)
+  dedos X Y N T  (pantalla) N dedos en X, Y (de 0 a 4095; N = 0: levantados)
+                 y espera T segundos
   raton DX DY B  (receptor) un movimiento del ratón, en el formato que toque:
                  el de arranque (3 octetos) tras SET_PROTOCOL 0; si no, el
                  informe 2 (identificador, 16 botones, X e Y de 12 bits, rueda)
@@ -90,6 +93,23 @@ def perfil(nombre):
         dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x06CB, 0x2968, 0x100, 0, 0, 0, 1)
         return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
                 'ifs': [(1, 3, 1, 2)], 'eps': [(0x81, 8, 1, 16)]}
+    if nombre == 'pantalla':
+        # (TOUCHPAD-TÁCTIL) una pantalla táctil USB de dos dedos (como las de
+        # los 2 en 1; QEMU solo tiene la usb-tablet, de un puntero): un
+        # digitalizador 0D:04 con el informe 1: 01 TT ID XXXX YYYY CC (TT, bit
+        # 0 tocando; ID, el dedo; X e Y de 0 a 4095; CC, cuántos dedos)
+        rd = bytes.fromhex(
+            '050D0904A1018501'
+            '0922A102' '0942150025017501950181029507810309511500250A7508950181020501'
+            '150026FF0F751095010930810209318102' 'C0'
+            '050D0954150025047508950181 02'.replace(' ', '') + 'C0')
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0x80, 100)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 0, 0, 1, 3, 0, 0, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 16, 5)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x1209, 0x7A7A, 0x100, 0, 0, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
+                'ifs': [(0, 3, 0, 0)], 'eps': [(0x81, 5, 0, 16)]}
     if nombre in ('receptor', 'receptor0'):
         # (RATÓN-USB) el receptor de un ratón inalámbrico («2.4G Receiver», como
         # el Logitech Unifying), lo del HP Mini 5103 de la biblioteca: el ratón,
@@ -298,6 +318,13 @@ def main():
                 m.informe(bytes([2, b & 0xFF, b >> 8]) + xy.to_bytes(3, 'little') + bytes([0, 0]))
             vivo = m.atender(0.02)
             i += 4
+        elif a[i] == 'dedos':
+            # (pantalla) DEDOS X Y N T: N dedos (0: ninguno) en el punto X, Y
+            # (de 0 a 4095), y espera T segundos
+            x, y, n, t = int(a[i + 1]), int(a[i + 2]), int(a[i + 3]), float(a[i + 4])
+            m.informe(bytes([1, 1 if n else 0, 0]) + struct.pack('<HH', x, y) + bytes([n]))
+            vivo = m.atender(t)
+            i += 5
         elif a[i] == 'wait':
             vivo = m.atender(float(a[i + 1]))
             i += 2

@@ -1183,6 +1183,10 @@ módulo Semilla
             d[0] := nat32(nombre_reinicio(d[0]))
             apunta("arranque: el reinicio anterior, por %s\n", d)
         fin
+        ; (MARCA-BAJA, el Acer One 10) esa memoria (5F0h) no siempre es nuestra
+        si no marca_vale() entonces
+            apunta0("arranque: la marca del reinicio anterior (5F0h) no se usa: por UEFI, o con algo del cargador ahí, esa memoria no es del núcleo (GRUB deja módulos en el primer mega)\n")
+        fin
         ; (TERMO) el paso de línea de la pantalla (el Acer One 10: las frases
         ; salían unas encima de otras): lo que da el cargador
         si hay entonces
