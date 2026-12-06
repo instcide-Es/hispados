@@ -2,7 +2,9 @@
  * nucleo64/firma/firmapq.c - FIRMAPQ: la firma poscuántica ML-DSA-65 (FIPS
  * 204; castel/nucleo32/ssh/mldsa65.c) en el anfitrión, para firmar el
  * catálogo de las actualizaciones de Hispa-64 (catalogo64.py la usa; la otra
- * firma, Ed25519, la hace catalogo64.py). ML-DSA puro, contexto vacío.
+ * firma, Ed25519, la hace catalogo64.py). ML-DSA puro, con el contexto
+ * «hispa64-catalogo-v1» (MLDSA65_CTX_CATALOGO; con --contexto-vacio, sin él:
+ * solo para la prueba de que una firma sin contexto no vale).
  *
  *   FIRMAPQ clave PRIVADA          una clave nueva: la semilla ξ (32 octetos
  *                                  del azar del sistema) a PRIVADA (600; no
@@ -252,10 +254,13 @@ int main(int argc, char **argv)
 			}
 			printf("#endif\n");
 		}
-	} else if (!strcmp(o, "firma") && (argc == 4 || (argc == 5 && !strcmp(argv[4], "--determinista")))) {
+	} else if (!strcmp(o, "firma") && (argc == 4 || (argc == 5 && (!strcmp(argv[4], "--determinista") || !strcmp(argv[4], "--contexto-vacio"))))) {
 		unsigned char xi[32], rnd[32];
 		size_t n;
 		unsigned char *m;
+		int vacio = argc == 5 && !strcmp(argv[4], "--contexto-vacio");
+		const unsigned char *cx = vacio ? NULL : (const unsigned char *)MLDSA65_CTX_CATALOGO;
+		size_t ncx = vacio ? 0 : sizeof MLDSA65_CTX_CATALOGO - 1;
 
 		if (lee_privada(argv[2], xi))
 			falla("no es una clave privada ML-DSA-65 («ML-DSA-65 <64 cifras>»)", argv[2]);
@@ -265,10 +270,10 @@ int main(int argc, char **argv)
 		mldsa65_claves_de(xi, pk, sk);
 		borra(xi, sizeof xi);
 		azar(rnd, 32);
-		mldsa65_firma(sk, m, n, NULL, 0, argc == 5 ? NULL : rnd, sig);
+		mldsa65_firma(sk, m, n, cx, ncx, argc == 5 && !vacio ? NULL : rnd, sig);
 		borra(sk, sizeof sk);
 		borra(rnd, sizeof rnd);
-		if (mldsa65_comprueba(pk, m, n, NULL, 0, sig))
+		if (mldsa65_comprueba(pk, m, n, cx, ncx, sig))
 			falla("la firma recién hecha no se comprueba bien (¡no se usa!)", argv[3]);
 		di_hex(stdout, sig, MLDSA65_SIG);
 		free(m);
@@ -284,14 +289,14 @@ int main(int argc, char **argv)
 			falla("no se puede leer", !m ? argv[3] : argv[4]);
 		if (saca_hex((char *)f, strstr((char *)f, "mldsa65 ") ? "mldsa65 " : NULL, sig, MLDSA65_SIG))
 			falla("no trae una firma ML-DSA-65 (6618 cifras)", argv[4]);
-		r = mldsa65_comprueba(pk, m, n, NULL, 0, sig) ? 1 : 0;
+		r = mldsa65_comprueba(pk, m, n, (const unsigned char *)MLDSA65_CTX_CATALOGO, sizeof MLDSA65_CTX_CATALOGO - 1, sig) ? 1 : 0;
 		huella(pk, h);
 		printf("%s (ML-DSA-65, con la clave %s)\n", r ? "la firma NO es buena" : "la firma es buena", h);
 		free(m);
 		free(f);
 	} else {
 		fprintf(stderr, "uso: FIRMAPQ clave PRIVADA | publica CLAVE | huella CLAVE | cabecera CLAVE\n"
-				"      | firma PRIVADA ARCHIVO [--determinista] | comprueba CLAVE ARCHIVO FIRMA\n");
+				"      | firma PRIVADA ARCHIVO [--determinista|--contexto-vacio] | comprueba CLAVE ARCHIVO FIRMA\n");
 		return 2;
 	}
 	return r;

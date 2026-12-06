@@ -327,9 +327,16 @@ La transición (sin romper a los que ya tienen Hispa-64 instalado):
   - Lo que no se puede hacer: publicar una imagen o una versión cuyo
     ACTUALIZAR no lleve la clave ML-DSA-65 de verdad (sus equipos no
     podrían actualizar nunca). imagen.sh no la hace.
-  - PREGUNTA PARA CARLOS: ¿crea ya la clave ML-DSA-65 (y la firma se hace en
-    un equipo sin red, o en el VPS como la Ed25519 de ahora)? Mientras no
-    exista, ¿prefiere (A) lo de ahora: la imagen del usuario no se hace (y
-    no sale ninguna versión nueva de Hispa-64), o (B) un modo de
-    transición: el ACTUALIZAR sin clave ML-DSA-65 acepta solo la Ed25519,
-    diciéndolo, hasta la versión que la traiga?
+  - DECIDIDO (07/12/2026): (A). Sin modo de transición que acepte solo la
+    Ed25519: mientras no exista la clave ML-DSA-65, la imagen del usuario no
+    se hace. Las imágenes de prueba, con CLAVE_PQ_PENDIENTE=1 (y las claves
+    de prueba): imagen.sh lo dice con un aviso grande y deja en la salida
+    SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT; no se publican ni se dan a nadie.
+  - DECIDIDO (07/12/2026): el contexto de ML-DSA-65 (FIPS 204, 5.2) de las
+    firmas del catálogo es «hispa64-catalogo-v1» (separación de dominios:
+    MLDSA65_CTX_CATALOGO, en castel/nucleo32/ssh/mldsa65.h). FIRMAPQ firma
+    con él y ACTUALIZAR (firmacat.c) comprueba con él; una firma de la
+    misma clave sin ese contexto no vale (lo prueba pruebas_servidor.sh,
+    parte «firma»). No se cambia sin cambiar de clave.
+  - PENDIENTE DE CARLOS: crear la clave ML-DSA-65 de la familia (con la
+    receta de arriba).

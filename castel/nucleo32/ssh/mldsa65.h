@@ -18,6 +18,14 @@ void mldsa65_claves_de(const uint8_t xi[32], uint8_t pk[MLDSA65_PK], uint8_t sk[
 /* ML-DSA.Sign (algoritmo 2) con el contexto ctx (de 0 a 255 octetos; NULL y
  * 0: vacío). rnd: 32 octetos al azar (la variante «hedged», la de siempre);
  * NULL: la determinista (rnd = 32 ceros). -1 si el contexto es largo */
+/* [Hispa-Servidor] el contexto (FIPS 204, 5.2) de las firmas del catálogo de
+ * las actualizaciones de Hispa-64 (separación de dominios: una firma hecha
+ * para otra cosa con la misma clave no vale como firma del catálogo). Lo
+ * usan FIRMAPQ (al firmar) y firmacat.c (ACTUALIZAR, al comprobar). Fijado
+ * el 07/12/2026, antes de crear la clave de la familia; no se cambia sin
+ * cambiar de clave. */
+#define MLDSA65_CTX_CATALOGO "hispa64-catalogo-v1"
+
 int mldsa65_firma(const uint8_t sk[MLDSA65_SK], const uint8_t *m, size_t n, const uint8_t *ctx, size_t nctx,
 		  const uint8_t rnd[32], uint8_t sig[MLDSA65_SIG]);
 

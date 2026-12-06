@@ -348,6 +348,9 @@ E
     caso "con una línea de otro algoritmo en medio (y \\n al final): no cuenta, se acepta" "$S_/CATALOGO.TXT" "$P/otra.fir" "$PUBQ" "bien"
     caso "sin la clave ML-DSA-65 (la familia aún no tiene): no" "$S_/CATALOGO.TXT" "$S_/CATALOGO.FIR" "-" "MAL: sin la clave ML-DSA-65 de la familia"
     $FIRMAPQ clave "$P/otra.pq" > "$P/otra.pub" 2> /dev/null
+    # [07/12] el contexto «hispa64-catalogo-v1»: firmada con la buena clave pero sin contexto, no vale
+    { head -1 "$S_/CATALOGO.FIR"; printf 'mldsa65 %s\r\n' "$("$FIRMAPQ" firma "$P/k.mldsa65" "$S_/CATALOGO.TXT" --contexto-vacio)"; } > "$P/sinctx.fir"
+    caso "la ML-DSA-65 de la clave buena pero sin el contexto «hispa64-catalogo-v1»: no" "$S_/CATALOGO.TXT" "$P/sinctx.fir" "$PUBQ" "MAL: la firma del catálogo no es buena (ML-DSA-65)"
     caso "con otra clave ML-DSA-65: no" "$S_/CATALOGO.TXT" "$S_/CATALOGO.FIR" "$(cat "$P/otra.pub")" "MAL: la firma del catálogo no es buena (ML-DSA-65)"
     if "$P/fcat" "$S_/CATALOGO.TXT" "$P/pqmala.fir" "$PUB" "$PUBQ" | grep -q "^La firma del catálogo no es buena (la poscuántica, ML-DSA-65): o no es de la familia, o el catálogo se ha cambiado por el camino. No se usa nada de él.$"; then
       ok "[firma] y el aviso, en español llano («La firma del catálogo no es buena (la poscuántica, ML-DSA-65): ...»)"

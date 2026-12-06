@@ -117,7 +117,7 @@ int firmacat_comprueba(const uint8_t *cat, size_t n, const uint8_t *fir, size_t 
 	for (k = 0; k < hay_ed; k++)
 		mal_ed &= crypto_ed25519_check(fed + 64 * k, ed, cat, n) != 0;
 	for (k = 0; k < hay_pq; k++)
-		mal_pq &= mldsa65_comprueba(pq, cat, n, NULL, 0, fpq + (size_t)MLDSA65_SIG * k) != 0;
+		mal_pq &= mldsa65_comprueba(pq, cat, n, (const uint8_t *)MLDSA65_CTX_CATALOGO, sizeof MLDSA65_CTX_CATALOGO - 1, fpq + (size_t)MLDSA65_SIG * k) != 0;
 	if (mal_ed || mal_pq) {
 		snprintf(por, cabe, "La firma del catálogo no es buena (%s): o no es de la familia, o el catálogo se ha cambiado por el camino. No se usa nada de él.",
 			 mal_ed && mal_pq ? "ni la Ed25519 ni la ML-DSA-65" : mal_ed ? "la Ed25519" : "la poscuántica, ML-DSA-65");

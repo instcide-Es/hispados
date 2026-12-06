@@ -187,7 +187,17 @@ if not h:
 sys.exit(0 if len(h) == 3904 and h.encode() in open(sys.argv[2], 'rb').read() else 1)
 PY
   if [ $c = 3 ] && [ "${CLAVE_PQ_PENDIENTE:-0}" = 1 ]; then
-    echo "imagen.sh: AVISO: la familia aún no tiene su clave ML-DSA-65 (firma/clave_mldsa65.h): el ACTUALIZAR de esta imagen no aceptará ningún catálogo (CLAVE_PQ_PENDIENTE=1: solo para probar)" >&2
+    # (07/12/2026: decidido «A»: sin modo de transición que acepte solo
+    # Ed25519; esta imagen es SOLO DE PRUEBAS, y lo dice bien claro)
+    {
+      echo "imagen.sh: ################################################################"
+      echo "imagen.sh: ##  IMAGEN SOLO DE PRUEBAS (CLAVE_PQ_PENDIENTE=1)                ##"
+      echo "imagen.sh: ##  La familia aún no tiene su clave ML-DSA-65: el ACTUALIZAR    ##"
+      echo "imagen.sh: ##  de esta imagen NO aceptará ningún catálogo (hacen falta las  ##"
+      echo "imagen.sh: ##  dos firmas). NO SE PUBLICA NI SE DA A NADIE.                 ##"
+      echo "imagen.sh: ################################################################"
+    } >&2
+    printf 'IMAGEN SOLO DE PRUEBAS (CLAVE_PQ_PENDIENTE=1, %s): la familia aún no tiene su\nclave ML-DSA-65; el ACTUALIZAR de esta imagen no acepta ningún catálogo.\nNo se publica ni se da a nadie.\n' "$(date +%F)" > "$S/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT"
   elif [ $c = 3 ]; then
     echo "imagen.sh: la familia aún no tiene su clave ML-DSA-65 (firma/clave_mldsa65.h, vacía): el ACTUALIZAR de esta imagen no aceptaría ningún catálogo. Se crea con firma/LEEME.TXT (apartado 8); para una imagen de prueba, CLAVE_PQ_PENDIENTE=1" >&2; exit 1
   elif [ $c != 0 ]; then

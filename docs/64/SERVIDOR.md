@@ -549,6 +549,19 @@ por Ed25519** (el primer ACTUALIZAR con ML-DSA-65 les llega firmado solo con
 lo que comprueban); el límite de tamaño de CATALOGO.TXT y el contador de la
 serie son de ACTUALIZAR, no de la firma (sin tocar).
 
+### 11.x Decidido el 07/12/2026
+
+- **El contexto** de las firmas ML-DSA-65 del catálogo es
+  **«hispa64-catalogo-v1»** (`MLDSA65_CTX_CATALOGO` en `mldsa65.h`):
+  separación de dominios; una firma de la misma clave sin él no vale (la
+  prueba «firma» lo comprueba). Lo de «contexto vacío» de arriba queda
+  sustituido por esto.
+- **Sin modo de transición** (la opción A): mientras la familia no tenga su
+  clave ML-DSA-65, no hay imagen del usuario. Las de prueba, con
+  `CLAVE_PQ_PENDIENTE=1`: aviso grande y `SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT` en
+  la salida.
+- **La clave de verdad**: la crea Carlos (firma/LEEME.TXT, apartado 8).
+
 ## 12. TLS 1.3 poscuántico (X25519MLKEM768) (fase 1, etapa 3)
 
 *(Fase 1, etapa 3; rama `h64srv-tls13`.)* El TLS de Hispa-64 era BearSSL
