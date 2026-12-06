@@ -370,9 +370,30 @@ módulo UDisposi
                 fin
             caso BUS_PLACA: Textos32.copiar(d, "en la placa (los puertos de siempre)")
             caso BUS_DISCO:
-                si lista[i].dato2 = 1 entonces Textos32.copiar(d, "disco IDE")
-                sino si lista[i].dato2 = 2 entonces Textos32.copiar(d, "disco SATA (AHCI)")
-                sino Textos32.copiar(d, "disco USB") fin
+                ; (TRAVELMATE-2) cada clase con su nombre (un lector de CD
+                ; del IDE salía como «disco USB»): las DE_... de discos.cas
+                según nat16(lista[i].dato2)
+                    caso 1: Textos32.copiar(d, "disco IDE")
+                    caso 2: Textos32.copiar(d, "disco SATA (AHCI)")
+                    caso 3: Textos32.copiar(d, "disco USB")
+                    caso 4:
+                        ; (dato3: la vía; en el IDE, el canal y si es el esclavo)
+                        según nat16(lista[i].dato3 yb 0xFF)
+                            caso 1:
+                                dd[0] := nat32("primario")
+                                si lista[i].dato3 yb 0x100 <> 0 entonces dd[0] := nat32("secundario") fin
+                                dd[1] := nat32("maestro")
+                                si lista[i].dato3 yb 0x200 <> 0 entonces dd[1] := nat32("esclavo") fin
+                                formatear(d, 120, "lector de CD/DVD IDE (ATAPI), canal %s, %s", dd)
+                            caso 2: Textos32.copiar(d, "lector de CD/DVD SATA")
+                            caso 3: Textos32.copiar(d, "lector de CD/DVD USB")
+                            si no: Textos32.copiar(d, "lector de CD/DVD")
+                        fin
+                    caso 5: Textos32.copiar(d, "imagen de disco montada")
+                    caso 6: Textos32.copiar(d, "tarjeta SD")
+                    caso 7: Textos32.copiar(d, "eMMC")
+                    si no: Textos32.copiar(d, "disco")
+                fin
             si no: Textos32.copiar(d, "el procesador")
         fin
     fin
@@ -569,7 +590,15 @@ módulo UDisposi
                 línea(d, "Modelo", lista[i].nombre)
                 dd[0] := lista[i].dato1
                 dd[1] := lista[i].dato1 div 2048
-                formatear(v, 200, "%u sectores de 512 octetos (%u MB)", dd)
+                si lista[i].dato2 = 4 y lista[i].dato1 = 0 entonces
+                    Textos32.copiar(v, "sin disco dentro")
+                sino si lista[i].dato2 = 4 entonces
+                    ; (TRAVELMATE-2) los CD y DVD, en sus sectores de 2048
+                    dd[0] := lista[i].dato1 div 4
+                    formatear(v, 200, "%u sectores de 2048 octetos (%u MB)", dd)
+                sino
+                    formatear(v, 200, "%u sectores de 512 octetos (%u MB)", dd)
+                fin
                 línea(d, "Tamaño", v)
             sino si lista[i].bus = BUS_CPU entonces
                 línea(d, "Nombre", lista[i].nombre)
