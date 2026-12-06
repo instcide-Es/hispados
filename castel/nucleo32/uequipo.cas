@@ -483,6 +483,7 @@ módulo UEquipo
         según nat16(u.medio)
             caso MEDIO_IDE: devolver "Disco duro (IDE)"
             caso MEDIO_SATA: devolver "Disco duro (SATA)"
+            caso MEDIO_PCCARD: devolver "Tarjeta PC Card (disco)"        ; (TRAVELMATE-2)
             caso MEDIO_USB: devolver "Memoria USB"
             caso MEDIO_CD:
                 ; (CD) lo que hay en el lector
