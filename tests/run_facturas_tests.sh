@@ -325,6 +325,28 @@ if [ "$r" = "2 3 2596 2026-005/1 A1/1 2026-006/1" ]; then
   ok "FACTURAS.DAT de la versión 1: leído como emitido y guardado como versión 2"
 else ko "FACTURAS.DAT de la versión 1: «$r»"; fi
 
+echo "== Facturas: el punto de los millares (auditoría 06/12/2026) =="
+# «1.500» es mil quinientos (antes se guardaba 1,50), «1.234,56» vale (antes,
+# error) y «0.250» y «12.5» siguen siendo decimales
+prepara $HVP
+{ arranca
+  tecla insert; sleep 1.2; tecla tab tab; escribe "Ana Soler"; tecla ret; sleep 2
+  escribe "Mil"; tecla tab; escribe "1"; tecla tab; escribe "1.500"; tecla ret; sleep 1.2
+  tecla insert; sleep 1; escribe "Otro"; tecla tab tab; escribe "1.234,56"; tecla ret; sleep 1.2
+  tecla insert; sleep 1; escribe "Kilo"; tecla tab; escribe "0.250"; tecla tab; escribe "12.5"; tecla ret; sleep 1.2
+  sal; } | run 120 -vga std
+saca; r=$(python3 - $T/sal.dat <<'PY2'
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+n = struct.unpack_from('<I', d, 8)[0] if len(d) > 12 else 0
+f = d[256:256+780] if n else b''
+print(' '.join('%d/%d' % struct.unpack_from('<II', f, 144 + i*48 + 36) for i in range(f[2])) if f else 'nada')
+PY2
+)
+if [ "$r" = "1000/150000 1000/123456 250/1250" ]; then
+  ok "el punto de los millares: 1.500 = mil quinientos, 1.234,56 vale; 0.250 y 12.5, decimales"
+else ko "el punto de los millares: «$r» (cantidad/precio de cada línea; se esperaba «1000/150000 1000/123456 250/1250»)"; fi
+
 echo "== Facturas: un FACTURAS.DAT de una versión más nueva; números repetidos =="
 prepara $HVP
 mkdat $T/fac.dat 3 0:2026-001:20261201:Ana:1

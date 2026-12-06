@@ -2885,7 +2885,11 @@ fmt_dec:
         ret
 
 ; ESI=texto ECX=decimales -> EAX=el número (con esos decimales); CF=1 si no
-; es un número. Vale la coma o el punto; lo que sobra de decimales se redondea
+; es un número. Vale la coma o el punto; lo que sobra de decimales se redondea.
+; (auditoría 06/12/2026) Un punto seguido de justo tres cifras, detrás de una
+; parte entera que no es 0, es el de los millares, como se escribe en España:
+; «1.500» es mil quinientos (antes, 1,50) y «1.234,56» vale (antes, error);
+; «12.5» o «0.250» siguen siendo decimales
 lee_dec:
         push ebx
         push ecx
@@ -2918,6 +2922,29 @@ lee_dec:
         inc ebx
         jmp .il
 .if:
+        cmp byte [esi], '.'         ; ¿el punto de los millares?
+        jne .if2
+        test eax, eax
+        jz .if2
+        mov dl, [esi+1]
+        sub dl, '0'
+        cmp dl, 9
+        ja .if2
+        mov dl, [esi+2]
+        sub dl, '0'
+        cmp dl, 9
+        ja .if2
+        mov dl, [esi+3]
+        sub dl, '0'
+        cmp dl, 9
+        ja .if2
+        mov dl, [esi+4]
+        sub dl, '0'
+        cmp dl, 9
+        jbe .if2
+        inc esi                     ; sí: se salta
+        jmp .il
+.if2:
         cmp byte [esi], ','
         je .fr
         cmp byte [esi], '.'
