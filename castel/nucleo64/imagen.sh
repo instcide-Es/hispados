@@ -139,7 +139,7 @@ if [ "${WEB:-0}" = 1 ]; then
     USUARIO=" ORDENES VENTANAS NOTAS TERMINAL CAPTURA AVISA PLUMA CUENTAS DICCIO.DAT LETRAS.TAR LETRAS2.TAR SINONIM.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
       WIFID WIFI REDWIFI NVIDIAD BTD BT BLUETOOTH
       CALCULADORA RELOJ CARACTERES BLOC LECTOR EQUIPO AJUSTES CORREO AGENDA TERMO PRESENTA PUBLICA DATOS FACTURAS
-      SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD SSH SSHD
+      SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD SSH SSHD SERVICIO HORAD
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
       NAVEGADOR MWEB Hub WebContent RequestServer ImageDecoder Compositor SystemProbe "
     # [multimedia] (con MULTIMEDIA=1) el paquete «multimedia»
@@ -273,6 +273,7 @@ CFG
     [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
+    entrada "Hispa-Servidor (fase 0, de pruebas): sin escritorio; los servicios (SSH, la hora), el cortafuegos encendido; SERVICIO" "servidor rapido"
     entrada "Hispa-64: con escritura en los discos (SOLO en VirtualBox, en discos de prueba o en memorias USB de prueba)" "escribir"
     entrada "Hispa-64: la hora del CMOS en UTC (si la hora sale una o dos horas cambiada)" "cmos=utc"
     entrada "Hispa-64: sin la red (si se queda al poner en marcha la tarjeta de red)" "sinred"

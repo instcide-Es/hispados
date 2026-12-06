@@ -157,6 +157,10 @@ módulo Redcom64
 
     público variable socks: arreglo [MAX_SOCK] de nat64
     público variable socks_vivos, socks_hechos: nat64
+    ; [servidor] las SYN cookies (Tcp64; las cuentas las enseña /dev/cortafuegos)
+    público variable tcp_galletas_tx, tcp_galletas_bien, tcp_galletas_mal: nat64
+    público variable tcp_galletas_siempre: bool     ; «tcp=galletas» (las pruebas: siempre)
+    público variable tcp_sin_galletas: bool         ; «tcp=singalletas» (como antes)
 
     ; ---- el cerrojo y el hilo ----
     público variable red_m: Mutex

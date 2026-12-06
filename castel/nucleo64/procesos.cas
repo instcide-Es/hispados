@@ -217,6 +217,12 @@ módulo Procesos
         ruid, euid, suid, rgid, egid, sgid: nat64
         n_grupos: nat64
         grupos: arreglo [32] de nat32
+        ; [servidor] la marca del servicio (como un cgroup, en sencillo): la
+        ; pone el gestor de servicios (uid 0) antes de bajar de usuario; se
+        ; hereda al bifurcar y al ejecutar, y el proceso no se la puede quitar
+        ; (ni con setsid): así se paran todos los de un servicio, también los
+        ; que se escapan de su grupo
+        servicio: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -3002,9 +3008,11 @@ módulo Procesos
     ; la pila de un programa que arranca el núcleo: los argumentos, las
     ; palabras de su línea (16 como mucho), y el entorno HOME=/ y PATH=/
     público variable casa_home: arreglo [24] de byte     ; [etapa 11 a] HOME de los programas (vacío: «/»)
+    público variable edición_servidor: bool              ; [servidor] «servidor» en la línea: HISPA_EDICION=servidor
 
     función pon_pila(p: puntero a Proceso): bool
-        variable t: arreglo [400] de byte
+        variable t: arreglo [448] de byte
+        variable n_env: nat32
         variable i, k, n: nat32
         variable e: puntero a byte
         n := 0
@@ -3062,7 +3070,87 @@ módulo Procesos
             i := i + 1
         fin
         t[k] := 0
-        devolver pon_pila_v(p, dirección(t[0]), n, 3)
+        k := k + 1
+        n_env := 3
+        ; [servidor] la edición, para los programas (SEGURIDAD, SSHD: lo de por omisión)
+        si edición_servidor entonces
+            e := "HISPA_EDICION=servidor"
+            i := 0
+            mientras e[i] <> 0 hacer
+                t[k] := e[i]
+                k := k + 1
+                i := i + 1
+            fin
+            t[k] := 0
+            n_env := 4
+        fin
+        devolver pon_pila_v(p, dirección(t[0]), n, n_env)
+    fin
+
+    ; [servidor] la llamada 640 (hispa_servicio), solo uid 0:
+    ;   1, a: la marca a (> 0) en uno mismo (la heredan sus hijos)
+    ;   2, a, s: la señal s a todos los vivos con la marca a (0: con cualquiera); cuántos
+    ;   3, a: cuántos vivos con la marca a (0: con cualquiera)
+    público función hispa_servicio(p: puntero a Proceso, op: nat64, a: nat64, s: nat64): ent64
+        si p.euid <> 0 entonces devolver -1 fin           ; EPERM
+        si op = 1 entonces
+            si a = 0 entonces devolver -22 fin
+            p.servicio := a
+            devolver 0
+        fin
+        si op = 2 entonces
+            si s > 64 entonces devolver -22 fin
+            devolver ent64(señala_marca(a, s, p))
+        fin
+        si op = 3 entonces devolver ent64(señala_marca(a, 0, p)) fin
+        devolver -22
+    fin
+
+    ; la señal s (0: ninguna, solo contar) a los vivos con la marca a (0:
+    ; cualquier marca), salvo yo_ (si no es nulo); cuántos
+    público función señala_marca(a: nat64, s: nat64, yo_: puntero a Proceso): nat32
+        variable b: nat64
+        variable i, n: nat32
+        variable q: puntero a Proceso
+        n := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y q <> yo_ y q.servicio <> 0 y (a = 0 o q.servicio = a) entonces
+                    n := n + 1
+                    si s <> 0 entonces señala_proceso_(q, s, 0, 0) fin
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver n
+    fin
+
+    ; [servidor] la señal s al proceso pid (lo que hace el núcleo al apagar
+    ; con el gestor de servicios); falso si no está
+    público función señala_pid(pid: nat64, s: nat64): bool
+        variable b: nat64
+        variable i: nat32
+        variable q: puntero a Proceso
+        variable hay: bool
+        hay := falso
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y q.id = pid entonces
+                    señala_proceso_(q, s, 0, 0)
+                    hay := cierto
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver hay
     fin
 
     ; lo que hace el hilo de un programa: entrar en él (no vuelve)

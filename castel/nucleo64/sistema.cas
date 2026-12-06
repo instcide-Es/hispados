@@ -2576,6 +2576,47 @@ módulo Sistema
         devolver 0
     fin
 
+    ; [servidor] adjtimex (159) y clock_adjtime (305, de CLOCK_REALTIME), lo
+    ; que usan adjtime de musl y HORAD: ADJ_OFFSET_SINGLESHOT (0x8001: corregir
+    ; «offset» µs poco a poco; solo uid 0; da lo que quedaba de la anterior),
+    ; ADJ_OFFSET_SS_READ (0xA001) y 0 (solo mirar: lo que queda). Lo demás del
+    ; PLL de NTP, no (EINVAL; a uid 0) o EPERM. Da TIME_OK (0).
+    función ajusta_hora(p: puntero a Proceso, reloj_: nat64, v: nat64): ent64
+        variable tx: arreglo [26] de nat64     ; struct timex (208 octetos)
+        variable modos: nat64
+        variable off, antes: ent64
+        variable i: nat32
+        si reloj_ <> 0 entonces devolver EINVAL fin
+        si v = 0 entonces devolver EFAULT fin
+        si no copia_de(p, nat64(dirección(tx[0])), v, 208) entonces devolver EFAULT fin
+        modos := tx[0] yb 0xFFFFFFFF
+        si modos = 0x8001 entonces
+            si p.euid <> 0 entonces devolver EPERM fin
+            off := ent64(tx[1])
+            ; (como mucho ±1000 s, lo que deja adjtime de musl)
+            si off > 1000000000 o off < 0 - 1000000000 entonces devolver EINVAL fin
+            antes := pon_desliz(off * 1000)
+        sino si modos = 0xA001 o modos = 0 entonces
+            antes := lee_desliz()
+        sino
+            si p.euid <> 0 entonces devolver EPERM fin
+            devolver EINVAL
+        fin
+        i := 1
+        mientras i < 26 hacer
+            tx[i] := 0
+            i := i + 1
+        fin
+        tx[1] := nat64(antes div 1000)          ; offset (µs)
+        tx[5] := 0                              ; status
+        tx[7] := 1                              ; precision (µs)
+        tx[9] := real_s()                       ; time.tv_sec
+        tx[10] := (real_ns() mod 1000000000) div 1000
+        tx[11] := 10000                         ; tick (µs)
+        si no copia_a(p, v, nat64(dirección(tx[0])), 208) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
     ; [etapa 7] getrandom: RDRAND (o RDSEED), o lo del TSC si no hay
     función azar_(p: puntero a Proceso, v: nat64, n: nat64): ent64
         variable t: arreglo [512] de byte
@@ -2899,6 +2940,7 @@ módulo Sistema
             caso 602: r := hispa_discos(p, a1, a2, a3, a4, a5)         ; [h64-discos] DISCOS: particionar y formatear (Partes64; lo de uid 0 lo mira él)
             caso 610: r := hispa_wifi(p, a1, a2, a3, a4, a5)           ; [etapa 13] hispa_wifi (Wlan64: el servicio WIFID y la orden WIFI)
             caso 620, 621, 622, 623, 624, 625, 626, 627, 628, 629: r := hispa_bt(p, n, a1, a2, a3)     ; [Bluetooth] Usbbt64: el servicio BTD, la orden BT y su ventana
+            caso 640: r := hispa_servicio(p, a1, a2, a3)               ; [servidor] las marcas de los servicios (Procesos)
             caso 630: r := hispa_nvidia(p, a1, a2, a3, a4, a5)         ; [etapa 14] hispa_nvidia ([0.14] la 630: la 620 a 629 son del Bluetooth) (Nvidia64: el servicio NVIDIAD)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)
@@ -3086,6 +3128,8 @@ módulo Sistema
             caso 287: r := con_tempo(p, a1, 0, a2, 0, falso)
             caso 227: r := pon_hora(p, a1, a2, 1)
             caso 164: r := pon_hora(p, 0, a1, 1000)
+            caso 159: r := ajusta_hora(p, 0, a1)                 ; [servidor] adjtimex
+            caso 305: r := ajusta_hora(p, a1, a2)                ; [servidor] clock_adjtime
             caso 230: r := duerme_reloj(p, a1, a2, a3, a4)
             caso 229:
                 si a2 <> 0 entonces

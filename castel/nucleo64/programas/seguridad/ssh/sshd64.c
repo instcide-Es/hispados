@@ -38,6 +38,15 @@
  *   de línea).
  * - El registro, por la salida de errores: «sshd: entra ana (uid 1000) desde
  *   10.0.2.2 con su llave»...
+ * - [servidor] Los vetos (como fail2ban): las conexiones que acaban sin entrar
+ *   por no saber entrar (llave o contraseña que no valen, o el tiempo) se
+ *   cuentan por IP; con 5 en 10 minutos, la IP se veta en el cortafuegos del
+ *   núcleo (/dev/cortafuegos, «veta=IP:S») 10 minutos, y cada vez que vuelve
+ *   a pasar, el doble (hasta 24 h). «--veta N/S» (N fallos, S segundos;
+ *   «--veta no», sin vetos) o «sshd_veta=N/S» en los ajustes.
+ * - [servidor] En la edición servidor (HISPA_EDICION=servidor) lo arranca el
+ *   gestor de servicios (el servicio «sshd») y está encendido si los ajustes
+ *   no dicen «sshd=no».
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -95,10 +104,87 @@ static void lee_ajustes(void)
 		con_contrasena = !(v[0] == 'n' || v[0] == 'N' || v[0] == '0');
 }
 
+static int servidor(void)
+{
+	const char *e = getenv("HISPA_EDICION");
+	return e && !strcmp(e, "servidor");
+}
+
 static int encendido(void)
 {
 	char v[32];
-	return lee_ajuste("sshd", v, sizeof v) && (v[0] == 's' || v[0] == 'S' || v[0] == '1');
+	/* [servidor] en la edición servidor, encendido salvo «sshd=no» */
+	if (!lee_ajuste("sshd", v, sizeof v))
+		return servidor();
+	return v[0] == 's' || v[0] == 'S' || v[0] == '1';
+}
+
+/* ---- [servidor] los vetos ---- */
+static int veta_n = 5, veta_s = 600;
+static struct { u32 ip, n, desde, nivel, ultimo; } malos[64];
+
+static void lee_veta(const char *v)
+{
+	int n, s;
+	if (!strcmp(v, "no") || !strcmp(v, "0")) {
+		veta_n = 0;
+		return;
+	}
+	if (sscanf(v, "%d/%d", &n, &s) == 2 && n >= 1 && n <= 100 && s >= 10 && s <= 86400)
+		veta_n = n, veta_s = s;
+}
+
+static void veta(u32 ip, u32 s)
+{
+	char t[64], l[80];
+	int f, k;
+	h_ip_a_texto(ip, t);
+	k = snprintf(l, sizeof l, "veta=%s:%u\n", t, s);
+	f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
+	if (f < 0 || write(f, l, k) != k)
+		h_apunta("%s: no se puede vetar en el cortafuegos (%s)", t, strerror(errno));
+	if (f >= 0)
+		close(f);
+}
+
+/* una conexión de ip acabada sin entrar */
+static void fallo_de(u32 ip)
+{
+	u32 ahora = h_tics(), i, viejo = 0;
+	char t[16];
+	if (!veta_n)
+		return;
+	for (i = 0; i < 64; i++)
+		if (malos[i].ip == ip)
+			break;
+	if (i == 64) {
+		for (i = 1; i < 64; i++)
+			if (malos[i].ultimo < malos[viejo].ultimo)
+				viejo = i;
+		i = viejo;
+		memset(&malos[i], 0, sizeof malos[i]);
+		malos[i].ip = ip;
+	}
+	/* (la reincidencia se olvida tras un día sin fallos) */
+	if (malos[i].ultimo && ahora - malos[i].ultimo > 86400u * h_hz)
+		malos[i].nivel = 0;
+	malos[i].ultimo = ahora;
+	if (!malos[i].n || ahora - malos[i].desde > (u32)veta_s * h_hz) {
+		malos[i].n = 0;
+		malos[i].desde = ahora;
+	}
+	if (++malos[i].n >= (u32)veta_n) {
+		u32 s = veta_s, k;
+		for (k = 0; k < malos[i].nivel && s < 86400; k++)
+			s *= 2;
+		if (s > 86400)
+			s = 86400;
+		h_ip_a_texto(ip, t);
+		h_apunta("%s: %u intentos fallidos: vetada %u s en el cortafuegos (la %u.ª vez)", t, malos[i].n, s, malos[i].nivel + 1);
+		veta(ip, s);
+		malos[i].nivel++;
+		malos[i].n = 0;
+	}
 }
 
 /* ---- la llave del equipo ---- */
@@ -936,7 +1022,7 @@ static int conexion(u32 s, u32 ip)
 		if (S.error[0])
 			h_apunta("%s: %s", ip_otro, S.error);
 		h_cerrar_red(s);
-		return 1;
+		return 2;	/* [servidor] (no ha sabido entrar: cuenta para los vetos) */
 	}
 	r = sesion();
 	if (pid_hijo > 0 && codigo_hijo < 0) {
@@ -973,6 +1059,7 @@ static int servicio(int una)
 	u32 l = h_escuchar(puerto), s, ip, pu;
 	int hijos = 0;
 	char h[64];
+	static struct { pid_t pid; u32 ip; } de_quien[MAX_A_LA_VEZ * 4];
 
 	if (ES_ERROR(l)) {
 		h_apunta("no se puede escuchar en el puerto %u (¿ya hay otro?)", puerto);
@@ -981,10 +1068,22 @@ static int servicio(int una)
 	huella(h);
 	h_apunta("escuchando en el puerto %u; la llave del equipo: ssh-ed25519 %s%s", puerto, h, con_contrasena && !una ? "" : "");
 	signal(SIGPIPE, SIG_IGN);
+	if (!una && veta_n)
+		h_apunta("vetos: %d intentos fallidos en %d s desde la misma IP la vetan %d s (y el doble si vuelve)", veta_n, veta_s, veta_s);
 	for (;;) {
 		int st;
-		while (hijos > 0 && waitpid(-1, &st, WNOHANG) > 0)
+		pid_t q;
+		while (hijos > 0 && (q = waitpid(-1, &st, WNOHANG)) > 0) {
+			unsigned k;
 			hijos--;
+			for (k = 0; k < sizeof de_quien / sizeof *de_quien; k++)
+				if (de_quien[k].pid == q) {
+					if (WIFEXITED(st) && WEXITSTATUS(st) == 2)
+						fallo_de(de_quien[k].ip);
+					de_quien[k].pid = 0;
+					break;
+				}
+		}
 		s = h_aceptar(l, 100, &ip, &pu);
 		if (s == TIEMPO)
 			continue;
@@ -1007,8 +1106,16 @@ static int servicio(int una)
 				h_cerrar_red(l);
 				_exit(conexion(s, ip));
 			}
-			if (p > 0)
+			if (p > 0) {
+				unsigned k;
 				hijos++;
+				for (k = 0; k < sizeof de_quien / sizeof *de_quien; k++)
+					if (!de_quien[k].pid) {
+						de_quien[k].pid = p;
+						de_quien[k].ip = ip;
+						break;
+					}
+			}
 			h_cerrar_red(s);
 		}
 	}
@@ -1022,6 +1129,7 @@ static void ayuda(void)
 	       "  SSHD --una           atiende una conexión y acaba\n"
 	       "  --puerto N           otro puerto (si no, «sshd_puerto=» de los ajustes, o 22)\n"
 	       "  --llaves ARCHIVO     (sin cuentas) las llaves que entran, de ese archivo\n"
+	       "  --veta N/S           N conexiones sin entrar en S s vetan la IP S s (5/600; «no»: sin vetos)\n"
 	       "Se entra con la contraseña de su cuenta o con una llave de su ~/.ssh/authorized_keys.\n");
 }
 
@@ -1029,7 +1137,7 @@ int main(int argc, char **argv)
 {
 	int i, modo = 0;
 	u32 p_arg = 0;
-	const char *c;
+	const char *c, *veta_arg = 0;
 
 	h_inicia("sshd");
 	setvbuf(stderr, 0, _IOLBF, 0);
@@ -1047,12 +1155,21 @@ int main(int argc, char **argv)
 			p_arg = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "--llaves") && i + 1 < argc)
 			h_copia(llaves_arg, argv[++i], sizeof llaves_arg);
+		else if (!strcmp(argv[i], "--veta") && i + 1 < argc)
+			veta_arg = argv[++i];
 		else {
 			ayuda();
 			return !strcmp(argv[i], "--ayuda") ? 0 : 2;
 		}
 	}
 	lee_ajustes();
+	{
+		char v[32];
+		if (lee_ajuste("sshd_veta", v, sizeof v))
+			lee_veta(v);
+	}
+	if (veta_arg)
+		lee_veta(veta_arg);
 	if (p_arg)
 		puerto = p_arg;
 	if (!modo) {

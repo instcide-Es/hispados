@@ -17,6 +17,7 @@
 #   WIFID, WIFI                   [etapa 13] el servicio Wi-Fi y su orden (wifi/hazwifi.sh)
 #   SEGURIDAD, WG, TAILSCALE,     [tanda 7] la seguridad y la red privada
 #   ESCUDO, ESCUDOD, SSH, SSHD,   (seguridad/hazseguridad.sh)
+#   SERVICIO, HORAD, MSERV        [servidor] (servidor/hazservidor.sh)
 #   MSEG
 #   MMANDOS                       [juegos] la prueba de los mandos de juegos (juegos/mmandos.c)
 #   NVIDIAD                       [etapa 14] el servicio de la NVIDIA (nvidia/haznvidia.sh)
@@ -51,6 +52,8 @@ if [ "${SIN_MUSL:-0}" != 1 ] && [ "${SIN_VENTANAS:-0}" != 1 ]; then MUSL="$MUSL 
 # [tanda 7] la seguridad y la red privada: SEGURIDAD, WG, TAILSCALE, MSEG, el
 # Escudo (ESCUDO, ESCUDOD) y SSH (SSH, SSHD): seguridad/hazseguridad.sh
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/seguridad/hazseguridad.sh" "$S" | tail -1 | cut -d: -f2)"; fi
+# [servidor] Hispa-Servidor: SERVICIO (el gestor de servicios), HORAD (la hora por la red) y MSERV (las pruebas): servidor/hazservidor.sh
+if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/servidor/hazservidor.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [etapa 13] el Wi-Fi: WIFID (el servicio, sin biblioteca) y WIFI (la orden, con musl): wifi/hazwifi.sh
 if command -v gcc > /dev/null && command -v ld > /dev/null; then
   "$AQUI/wifi/hazwifi.sh" "$S" > /dev/null

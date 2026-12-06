@@ -24,6 +24,12 @@
 ;  pone al arrancar SEGURIDAD (lo guardado en /casa/.hispa/seguridad.txt).
 ;  Sin nada, apagado (como hasta ahora); «cortafuegos» en la línea del
 ;  núcleo, encendido (las pruebas).
+;  [servidor] Los vetos (como fail2ban): «veta=IP:SEGUNDOS» (IPv4 o IPv6
+;  enteras; hasta 7 días), «perdona=IP», «perdona=todos». Lo que llega de una
+;  IP vetada no pasa en nada (tampoco lo de las conexiones hechas), con el
+;  cortafuegos encendido o no; caducan solos. Hasta 256 (lleno: se sustituye
+;  el que antes caduca). Los pone SSHD con los intentos fallidos. Leerlo da
+;  «vetos=N» y, de los 40 primeros, «vetada=IP SEGUNDOS_QUE_QUEDAN».
 ;  Todo con el cerrojo de la red (Redcom64.red_m): lo llama la pila con él.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -50,6 +56,11 @@ módulo Cortaf64
         l_puerto, r_id, r_puerto, usada: nat32
         cuándo: nat64
     fin
+    tipo Veto = estructura
+        usada, v6: nat32
+        d: arreglo [16] de byte             ; la IP (IPv4: los 4 primeros, en orden de red)
+        caduca: nat64                       ; ahora_ns() en que caduca
+    fin
     tipo Bloqueo = estructura
         proto, de, de_puerto, a_puerto, ifz_n, v6: nat32
         cuándo: nat64
@@ -64,6 +75,10 @@ módulo Cortaf64
     variable últimos: arreglo [MAX_ÚLT] de Bloqueo
     variable n_últ: nat32
     público variable cf_bloqueados, cf_pasados, cf_cambios: nat64
+    público constante MAX_VETOS = 256
+    variable vetos: arreglo [MAX_VETOS] de Veto
+    variable n_vetos: nat32                     ; los usados (algunos pueden haber caducado)
+    público variable cf_vetados: nat64          ; lo que no ha pasado por un veto
 
     ; ---- lo que sale: la respuesta podrá entrar ----
     ; (r_id: la IP de IPv4, o la ficha de la de IPv6)
@@ -164,7 +179,13 @@ módulo Cortaf64
     ; cabecera de IP
     público función cf_entra(i: nat32, proto: nat32, de: nat32, src: nat64, r_id: nat32, d: nat64, l: nat32): bool
         variable a_p, de_p, t: nat32
-        si no cf_activo o i = 0 entonces devolver cierto fin
+        si i = 0 entonces devolver cierto fin
+        ; [servidor] lo vetado, fuera (con el cortafuegos encendido o no)
+        si n_vetos > 0 y vetada(de, src) entonces
+            cf_vetados := cf_vetados + 1
+            devolver falso
+        fin
+        si no cf_activo entonces devolver cierto fin
         si ifz(i).clase = T_TUN y cf_confía_túnel entonces devolver cierto fin
         si proto = 1 o proto = 58 entonces
             si l < 1 entonces devolver cierto fin
@@ -206,6 +227,249 @@ módulo Cortaf64
             fin
             devolver bloquea_(i, 17, de, src, de_p, a_p)
         fin
+        devolver cierto
+    fin
+
+    ; ---- [servidor] los vetos ----
+    ; ¿la del veto k es esta? (de: IPv4 si src = 0; si no, los 16 octetos en src)
+    función es_esta(k: nat32, de: nat32, src: nat64): bool
+        variable j: nat32
+        si src = 0 entonces
+            si vetos[k].v6 <> 0 entonces devolver falso fin
+            devolver (nat32(vetos[k].d[0]) << 24) ob (nat32(vetos[k].d[1]) << 16) ob (nat32(vetos[k].d[2]) << 8) ob nat32(vetos[k].d[3]) = de
+        fin
+        si vetos[k].v6 = 0 entonces devolver falso fin
+        j := 0
+        mientras j < 16 hacer
+            si nat32(vetos[k].d[j]) <> m8(src + j) entonces devolver falso fin
+            j := j + 1
+        fin
+        devolver cierto
+    fin
+
+    función vetada(de: nat32, src: nat64): bool
+        variable k, usados: nat32
+        variable ahora: nat64
+        ahora := ahora_ns()
+        usados := 0
+        k := 0
+        mientras k < MAX_VETOS y usados < n_vetos hacer
+            si vetos[k].usada <> 0 entonces
+                si vetos[k].caduca <= ahora entonces
+                    vetos[k].usada := 0             ; (caducado)
+                    n_vetos := n_vetos - 1
+                sino
+                    usados := usados + 1
+                    si es_esta(k, de, src) entonces devolver cierto fin
+                fin
+            fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; pon (o alarga) el veto de la IP de ip16 (v6 o no) por s segundos
+    función pon_veto(ip16: puntero a byte, v6: nat32, s: nat64)
+        variable k, libre, viejo, j: nat32
+        variable de: nat32
+        variable fuente: nat64
+        variable ahora: nat64
+        ahora := ahora_ns()
+        de := 0
+        fuente := 0
+        si v6 = 0 entonces de := (nat32(ip16[0]) << 24) ob (nat32(ip16[1]) << 16) ob (nat32(ip16[2]) << 8) ob nat32(ip16[3])
+        sino fuente := nat64(ip16) fin
+        libre := MAX_VETOS
+        viejo := 0
+        k := 0
+        mientras k < MAX_VETOS hacer
+            si vetos[k].usada <> 0 y vetos[k].caduca <= ahora entonces
+                vetos[k].usada := 0
+                n_vetos := n_vetos - 1
+            fin
+            si vetos[k].usada <> 0 y es_esta(k, de, fuente) entonces
+                vetos[k].caduca := ahora + s * 1000000000
+                devolver
+            fin
+            si vetos[k].usada = 0 y libre = MAX_VETOS entonces libre := k fin
+            si vetos[k].usada <> 0 y vetos[k].caduca < vetos[viejo].caduca entonces viejo := k fin
+            k := k + 1
+        fin
+        si libre = MAX_VETOS entonces
+            libre := viejo                      ; (lleno: el que antes caduca)
+            n_vetos := n_vetos - 1
+        fin
+        vetos[libre].usada := 1
+        vetos[libre].v6 := v6
+        j := 0
+        mientras j < 16 hacer
+            vetos[libre].d[j] := ip16[j]
+            j := j + 1
+        fin
+        vetos[libre].caduca := ahora + s * 1000000000
+        n_vetos := n_vetos + 1
+    fin
+
+    función quita_veto(ip16: puntero a byte, v6: nat32): bool
+        variable k: nat32
+        variable de: nat32
+        variable fuente: nat64
+        de := 0
+        fuente := 0
+        si v6 = 0 entonces de := (nat32(ip16[0]) << 24) ob (nat32(ip16[1]) << 16) ob (nat32(ip16[2]) << 8) ob nat32(ip16[3])
+        sino fuente := nat64(ip16) fin
+        k := 0
+        mientras k < MAX_VETOS hacer
+            si vetos[k].usada <> 0 y es_esta(k, de, fuente) entonces
+                vetos[k].usada := 0
+                n_vetos := n_vetos - 1
+                devolver cierto
+            fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    función valor_hex(c: byte): nat32
+        si c >= '0' y c <= '9' entonces devolver nat32(c - '0') fin
+        si c >= 'a' y c <= 'f' entonces devolver nat32(c - 'a') + 10 fin
+        si c >= 'A' y c <= 'F' entonces devolver nat32(c - 'A') + 10 fin
+        devolver 99
+    fin
+
+    ; una IP desde t[i] (IPv4 «1.2.3.4» o IPv6 «2001:db8::1»), hasta «:» seguido
+    ; de una cifra tras la IPv4, o el final; en ip16 (y v6). Falso si no vale.
+    función lee_ip(t: puntero a byte, ref i: nat32, ip16: puntero a byte, ref v6: nat32): bool
+        variable j, k, v, c, n, hueco, g, x: nat32
+        variable grupos: arreglo [8] de nat32
+        j := 0
+        mientras j < 16 hacer
+            ip16[j] := 0
+            j := j + 1
+        fin
+        ; ¿IPv4? (cifras y puntos hasta el «:» o el final)
+        k := i
+        n := 0
+        mientras t[k] >= '0' y t[k] <= '9' o t[k] = '.' hacer
+            si t[k] = '.' entonces n := n + 1 fin
+            k := k + 1
+        fin
+        si n > 0 y (t[k] = ':' o t[k] = 0) entonces
+            n := 0
+            v := 0
+            c := 0
+            mientras i < k hacer
+                si t[i] = '.' entonces
+                    si c = 0 o v > 255 o n >= 3 entonces devolver falso fin
+                    ip16[n] := byte(v)
+                    n := n + 1
+                    v := 0
+                    c := 0
+                sino
+                    v := v * 10 + nat32(t[i] - '0')
+                    c := c + 1
+                    si c > 3 entonces devolver falso fin
+                fin
+                i := i + 1
+            fin
+            si c = 0 o v > 255 o n <> 3 entonces devolver falso fin
+            ip16[3] := byte(v)
+            v6 := 0
+            devolver cierto
+        fin
+        ; IPv6: grupos de hasta 4 cifras de 16, «::» una vez como mucho; acaba
+        ; en el final de la línea o en «/» (sin máscaras: no se usan)
+        g := 0
+        hueco := 9
+        si t[i] = ':' y t[i + 1] = ':' entonces
+            hueco := 0
+            i := i + 2
+        fin
+        mientras t[i] <> 0 y g < 8 hacer
+            v := 0
+            c := 0
+            mientras valor_hex(t[i]) < 16 y c < 5 hacer
+                v := v * 16 + valor_hex(t[i])
+                c := c + 1
+                i := i + 1
+            fin
+            si c = 0 o c > 4 entonces devolver falso fin
+            grupos[g] := v
+            g := g + 1
+            si t[i] = ':' entonces
+                si t[i + 1] = ':' entonces
+                    si hueco <> 9 entonces devolver falso fin
+                    hueco := g
+                    i := i + 2
+                    si t[i] = 0 entonces romper fin
+                sino
+                    i := i + 1
+                    si t[i] = 0 entonces devolver falso fin
+                fin
+            sino si t[i] <> 0 entonces
+                devolver falso
+            fin
+        fin
+        si t[i] <> 0 entonces devolver falso fin
+        si hueco = 9 y g <> 8 entonces devolver falso fin
+        si hueco <> 9 y g > 7 entonces devolver falso fin
+        ; los de antes del hueco, al principio; los de después, al final
+        j := 0
+        mientras j < g hacer
+            x := j
+            si hueco <> 9 y j >= hueco entonces x := 8 - (g - j) fin
+            ip16[x * 2] := byte(grupos[j] >> 8)
+            ip16[x * 2 + 1] := byte(grupos[j] yb 255)
+            j := j + 1
+        fin
+        v6 := 1
+        devolver cierto
+    fin
+
+    ; «veta=IP:SEGUNDOS» (la IPv6, «veta=[IP]:SEGUNDOS»), «perdona=IP», «perdona=todos»
+    función orden_veto(t: puntero a byte, i: nat32, veta: bool): bool
+        variable ip: arreglo [16] de byte
+        variable v6, k: nat32
+        variable s: nat64
+        variable corchete: bool
+        si no veta y tras(t, i, "todos") y t[i] = 0 entonces
+            k := 0
+            mientras k < MAX_VETOS hacer
+                vetos[k].usada := 0
+                k := k + 1
+            fin
+            n_vetos := 0
+            devolver cierto
+        fin
+        corchete := t[i] = '['
+        si corchete entonces
+            ; (cierra el corchete a 0 para leer la IPv6 sola)
+            k := i + 1
+            mientras t[k] <> 0 y t[k] <> ']' hacer k := k + 1 fin
+            si t[k] <> ']' entonces devolver falso fin
+            t[k] := 0
+            i := i + 1
+            si no lee_ip(t, i, dirección(ip[0]), v6) entonces devolver falso fin
+            i := k + 1
+        sino
+            si no lee_ip(t, i, dirección(ip[0]), v6) entonces devolver falso fin
+        fin
+        si no veta entonces
+            si t[i] <> 0 entonces devolver falso fin
+            quita_veto(dirección(ip[0]), v6)
+            devolver cierto
+        fin
+        si t[i] <> ':' entonces devolver falso fin
+        i := i + 1
+        s := 0
+        k := 0
+        mientras t[i] >= '0' y t[i] <= '9' y k < 8 hacer
+            s := s * 10 + nat64(t[i] - '0')
+            i := i + 1
+            k := k + 1
+        fin
+        si k = 0 o t[i] <> 0 o s = 0 o s > 604800 entonces devolver falso fin
+        pon_veto(dirección(ip[0]), v6, s)
         devolver cierto
     fin
 
@@ -326,6 +590,10 @@ módulo Cortaf64
             devolver cierto
         fin
         i := 0
+        si tras(t, i, "veta=") entonces devolver orden_veto(t, i, cierto) fin
+        i := 0
+        si tras(t, i, "perdona=") entonces devolver orden_veto(t, i, falso) fin
+        i := 0
         si tras(t, i, "abrir=") entonces
             si no lee_puerto(t, i, puerto, proto, ámbito) entonces devolver falso fin
             devolver pon_regla(puerto, proto, ámbito)
@@ -444,6 +712,64 @@ módulo Cortaf64
         si b entonces pon_t(t, k, "si") sino pon_t(t, k, "no") fin
     fin
 
+    función cuenta_vetos(ahora: nat64): nat32
+        variable k, n: nat32
+        n := 0
+        k := 0
+        mientras k < MAX_VETOS hacer
+            si vetos[k].usada <> 0 y vetos[k].caduca > ahora entonces n := n + 1 fin
+            k := k + 1
+        fin
+        devolver n
+    fin
+
+    función pon_hex4(t: puntero a byte, ref k: nat32, v: nat32)
+        variable cif: puntero a byte
+        variable s: nat32
+        variable empezado: bool
+        cif := "0123456789abcdef"
+        empezado := falso
+        s := 12
+        mientras cierto hacer
+            si (v >> s) yb 15 <> 0 o empezado o s = 0 entonces
+                si k < 4000 entonces
+                    t[k] := cif[(v >> s) yb 15]
+                    k := k + 1
+                fin
+                empezado := cierto
+            fin
+            si s = 0 entonces romper fin
+            s := s - 4
+        fin
+    fin
+
+    ; los 40 primeros: «vetada=IP SEGUNDOS»
+    función pon_vetos(t: puntero a byte, ref k: nat32, ahora: nat64)
+        variable j, n, g: nat32
+        n := 0
+        j := 0
+        mientras j < MAX_VETOS y n < 40 hacer
+            si vetos[j].usada <> 0 y vetos[j].caduca > ahora entonces
+                pon_t(t, k, "vetada=")
+                si vetos[j].v6 = 0 entonces
+                    pon_ip(t, k, (nat32(vetos[j].d[0]) << 24) ob (nat32(vetos[j].d[1]) << 16) ob (nat32(vetos[j].d[2]) << 8) ob nat32(vetos[j].d[3]))
+                sino
+                    g := 0
+                    mientras g < 8 hacer
+                        si g > 0 entonces pon_t(t, k, ":") fin
+                        pon_hex4(t, k, (nat32(vetos[j].d[g * 2]) << 8) ob nat32(vetos[j].d[g * 2 + 1]))
+                        g := g + 1
+                    fin
+                fin
+                pon_t(t, k, " ")
+                pon_n(t, k, (vetos[j].caduca - ahora + 999999999) div 1000000000)
+                pon_t(t, k, "\n")
+                n := n + 1
+            fin
+            j := j + 1
+        fin
+    fin
+
     público función cf_lee(p: puntero a Proceso, d: nat64, v: nat64, n: nat64): ent64
         variable t: puntero a byte
         variable k, i, j: nat32
@@ -465,7 +791,18 @@ módulo Cortaf64
         pon_n(t, k, cf_bloqueados)
         pon_t(t, k, "\npasados=")
         pon_n(t, k, cf_pasados)
+        pon_t(t, k, "\ngalletas=")
+        pon_n(t, k, tcp_galletas_tx)
+        pon_t(t, k, ",")
+        pon_n(t, k, tcp_galletas_bien)
+        pon_t(t, k, ",")
+        pon_n(t, k, tcp_galletas_mal)
+        pon_t(t, k, "\nvetados=")
+        pon_n(t, k, cf_vetados)
+        pon_t(t, k, "\nvetos=")
+        pon_n(t, k, nat64(cuenta_vetos(ahora)))
         pon_t(t, k, "\n")
+        pon_vetos(t, k, ahora)
         i := 0
         mientras i < n_reglas hacer
             pon_t(t, k, "abrir=")

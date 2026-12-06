@@ -871,6 +871,179 @@ módulo Tcp64
         devolver v
     fin
 
+    ; ---- [servidor] las SYN cookies ----
+    ; Con la cola de la que escucha llena o con muchas a medio abrir en todo el
+    ; sistema (la mitad de MAX_MEDIO), el SYN+ACK no gasta nada: su número de
+    ; secuencia (ISS) es la galleta
+    ;   (t mod 32) << 27 | índice de la MSS << 24 | SipHash-2-4(...) mod 2^24
+    ; con t = segundos / 64 (del reloj que no para) y SipHash de la clave
+    ; secreta (al azar al arrancar), las dos IP, los dos puertos, t y el ISN de
+    ; la otra punta. Su ACK, a la que escucha: ack - 1 se mira con t y t - 1 (de
+    ; 64 a 128 s de vida); si vale, la conexión se hace ya establecida (sin la
+    ; escala de la ventana ni SACK: no caben en la galleta) y va a la cola; lo
+    ; que traiga ese ACK se tira (la otra punta lo repite).
+    variable gall_k0, gall_k1: nat64
+    variable gall_mss: arreglo [4] de nat32
+
+    función rotl(x: nat64, b: nat64): nat64
+        devolver (x << b) ob (x >> (64 - b))
+    fin
+
+    ; SipHash-2-4 de 4 palabras de 64 bits (32 octetos)
+    función sip(m0: nat64, m1: nat64, m2: nat64, m3: nat64): nat64
+        variable v0, v1, v2, v3, mi: nat64
+        variable i, r: nat32
+        v0 := gall_k0 xob 0x736F6D6570736575
+        v1 := gall_k1 xob 0x646F72616E646F6D
+        v2 := gall_k0 xob 0x6C7967656E657261
+        v3 := gall_k1 xob 0x7465646279746573
+        i := 0
+        mientras i < 5 hacer
+            si i = 0 entonces mi := m0
+            sino si i = 1 entonces mi := m1
+            sino si i = 2 entonces mi := m2
+            sino si i = 3 entonces mi := m3
+            sino mi := nat64(32) << 56 fin
+            v3 := v3 xob mi
+            r := 0
+            mientras r < 2 hacer
+                v0 := v0 + v1
+                v1 := rotl(v1, 13)
+                v1 := v1 xob v0
+                v0 := rotl(v0, 32)
+                v2 := v2 + v3
+                v3 := rotl(v3, 16)
+                v3 := v3 xob v2
+                v0 := v0 + v3
+                v3 := rotl(v3, 21)
+                v3 := v3 xob v0
+                v2 := v2 + v1
+                v1 := rotl(v1, 17)
+                v1 := v1 xob v2
+                v2 := rotl(v2, 32)
+                r := r + 1
+            fin
+            v0 := v0 xob mi
+            i := i + 1
+        fin
+        v2 := v2 xob 0xFF
+        r := 0
+        mientras r < 4 hacer
+            v0 := v0 + v1
+            v1 := rotl(v1, 13)
+            v1 := v1 xob v0
+            v0 := rotl(v0, 32)
+            v2 := v2 + v3
+            v3 := rotl(v3, 16)
+            v3 := v3 xob v2
+            v0 := v0 + v3
+            v3 := rotl(v3, 21)
+            v3 := v3 xob v0
+            v2 := v2 + v1
+            v1 := rotl(v1, 17)
+            v1 := v1 xob v2
+            v2 := rotl(v2, 32)
+            r := r + 1
+        fin
+        devolver v0 xob v1 xob v2 xob v3
+    fin
+
+    función gall_t(): nat32
+        devolver nat32((ahora_ns() div 64000000000) yb 0xFFFFFFFF)
+    fin
+
+    función gall_hash(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, t: nat32): nat32
+        devolver nat32(sip((nat64(de) << 32) ob nat64(a), (nat64(de_p) << 16) ob nat64(a_p), nat64(irs), nat64(t)) yb 0xFFFFFF)
+    fin
+
+    función galleta(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, mi: nat32): nat32
+        variable t: nat32
+        t := gall_t()
+        devolver ((t yb 31) << 27) ob (mi << 24) ob gall_hash(de, a, de_p, a_p, irs, t)
+    fin
+
+    ; ¿vale la galleta c (ack - 1) con el ISN irs? en mi, el índice de la MSS
+    función galleta_vale(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, c: nat32, ref mi: nat32): bool
+        variable t, k: nat32
+        mi := (c >> 24) yb 7
+        si mi > 3 entonces devolver falso fin
+        t := gall_t()
+        k := 0
+        mientras k < 2 hacer
+            si (t yb 31) = (c >> 27) y gall_hash(de, a, de_p, a_p, irs, t) = (c yb 0xFFFFFF) entonces devolver cierto fin
+            t := t - 1
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; el SYN+ACK de una galleta, sin socket (como manda_rst): solo la MSS
+    función manda_galleta(de: nat32, a: nat32, d: nat64, iss: nat32, mía: nat32)
+        variable u: nat64
+        u := sitio_datos()
+        pon_be16(u, be16(d + 2))
+        pon_be16(u + 2, be16(d))
+        pon_be32(u + 4, iss)
+        pon_be32(u + 8, be32(d + 4) + 1)
+        pon_m8(u + 12, 6 << 4)
+        pon_m8(u + 13, F_SYN ob F_ACK)
+        pon_be16(u + 14, 65535)
+        pon_be16(u + 16, 0)
+        pon_be16(u + 18, 0)
+        pon_m8(u + 20, 2)
+        pon_m8(u + 21, 4)
+        pon_be16(u + 22, mía)
+        pon_be16(u + 16, plegar(suma(u, 24, suma_falsa(a, de, 6, 24))))
+        tcp_galletas_tx := tcp_galletas_tx + 1
+        ip_envía(a, de, 6, u, 24, 0)
+    fin
+
+    ; el ACK de una galleta buena: la conexión, ya establecida, a la cola
+    función de_galleta(esc: puntero a Sock, de: nat32, a: nat32, d: nat64, mi: nat32)
+        variable c: puntero a Sock
+        variable seq, ack: nat32
+        seq := be32(d + 4)
+        ack := be32(d + 8)
+        si esc.cola_n >= COLA_ESCUCHA entonces
+            ; (la cola, llena: se tira; la otra punta lo repetirá)
+            tcp_tirados := tcp_tirados + 1
+            devolver
+        fin
+        c := nuevo_sock(S_STREAM, 6, TCP_RX, TCP_TX)
+        si c = nulo entonces
+            tcp_tirados := tcp_tirados + 1
+            devolver
+        fin
+        c.l_ip := a
+        c.dom := esc.dom
+        c.v6solo := esc.v6solo
+        c.l_puerto := esc.l_puerto
+        c.r_ip := de
+        c.r_puerto := be16(d)
+        c.marcas := M_LIGADO ob (esc.marcas yb (M_NODELAY ob M_KEEPALIVE))
+        c.padre := nat64(esc)
+        c.irs := seq - 1
+        c.rcv_nxt := seq
+        c.iss := ack - 1
+        c.snd_una := ack
+        c.snd_nxt := ack
+        c.snd_max := ack
+        c.snd_wnd := be16(d + 14)
+        c.snd_wl1 := seq
+        c.snd_wl2 := ack
+        c.mss := gall_mss[mi]
+        si c.mss > MTU - 40 - extra_ip(de) entonces c.mss := MTU - 40 - extra_ip(de) fin
+        c.escala_tx := 0
+        c.escala_rx := 0
+        c.sack_ok := 0
+        c.rto := RTO_INI
+        c.estado := T_ESTABLECIDO
+        c.t_vivo := ahora_ns()
+        tcp_abiertas := tcp_abiertas + 1
+        tcp_galletas_bien := tcp_galletas_bien + 1
+        a_la_cola(c)
+    fin
+
     ; uno que llega a una que escucha: un SYN
     función llega_syn(esc: puntero a Sock, de: nat32, a: nat32, d: nat64, n: nat32, lh: nat32)
         variable c, v: puntero a Sock
@@ -881,6 +1054,19 @@ módulo Tcp64
         mientras i < MAX_SOCK hacer
             si socks[i] <> 0 y sock(i).padre = nat64(esc) entonces pend := pend + 1 fin
             i := i + 1
+        fin
+        ; [servidor] con la cola llena o muchas a medio abrir: una galleta
+        si no tcp_sin_galletas entonces
+            v := más_vieja(nulo, medio)
+            si tcp_galletas_siempre o pend >= esc.cola_máx o medio >= MAX_MEDIO div 2 entonces
+                i := mss_de(d, lh, de)
+                esc_ := 0
+                si i >= 1220 entonces esc_ := 1 fin
+                si i >= 1440 entonces esc_ := 2 fin
+                si i >= 1460 entonces esc_ := 3 fin
+                manda_galleta(de, a, d, galleta(de, a, be16(d), be16(d + 2), be32(d + 4), esc_), MTU - 40 - extra_ip(de))
+                devolver
+            fin
         fin
         si pend >= esc.cola_máx entonces
             ; (auditoría 02/12/2026) la cola llena: si hay alguna a medio abrir,
@@ -1009,6 +1195,14 @@ módulo Tcp64
         si s.estado = T_ESCUCHA entonces
             si f yb F_RST <> 0 entonces devolver fin
             si f yb F_ACK <> 0 entonces
+                ; [servidor] ¿el ACK de una galleta?
+                si f yb F_SYN = 0 y f yb F_FIN = 0 y no tcp_sin_galletas entonces
+                    si galleta_vale(de, a, de_p, a_p, seq - 1, ack - 1, k) entonces
+                        de_galleta(s, de, a, d, k)
+                        devolver
+                    fin
+                    tcp_galletas_mal := tcp_galletas_mal + 1
+                fin
                 manda_rst(de, a, d, n)
                 devolver
             fin
@@ -1384,6 +1578,12 @@ módulo Tcp64
     fin
 
     público función prepara_tcp()
+        gall_k0 := azar64()                     ; [servidor] la clave de las galletas
+        gall_k1 := azar64()
+        gall_mss[0] := 536
+        gall_mss[1] := 1220
+        gall_mss[2] := 1440
+        gall_mss[3] := 1460
         al_tcp_entra := nat64(dirección(tcp_entra))
         al_tcp_tic := nat64(dirección(tcp_tic))
         al_tcp_inalcanzable := nat64(dirección(tcp_inalcanzable))

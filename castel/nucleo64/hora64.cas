@@ -58,6 +58,15 @@ módulo Hora64
     variable suceso_hora: Suceso
     variable hilo_hora_va: bool
     público variable traza_hora: bool           ; «hora=traza»: lo que hace el hilo «hora», por el puerto serie
+    ; [servidor] la corrección suave (adjtime: adjtimex y clock_adjtime con
+    ; ADJ_OFFSET_SINGLESHOT, lo que hace HORAD): lo que queda por corregir se
+    ; aplica de 5 µs en 5 µs cada 10 ms (500 ppm, como Linux y los BSD); al
+    ; acabar, la hora al CMOS (como al ponerla)
+    variable desliz_pend: ent64                 ; ns que quedan (con hora_cerrojo)
+    variable suceso_desliz: Suceso
+    variable hilo_desliz_va: bool
+    público variable desliz_acabados: nat64     ; correcciones acabadas
+    público variable desliz_total: nat64        ; |ns| corregidos en total
     público variable hora_vieja: bool           ; «hora=vieja»: como antes del 0.14.1 (para ver el fallo: suma segundos enteros)
     público variable bordes_bien, bordes_mal: nat64
     público variable último_salto: ent64        ; lo que se adelantó la hora en el último borde (ns)
@@ -353,6 +362,7 @@ módulo Hora64
         variable b: nat64
         b := toma(dirección(hora_cerrojo))
         pon_desfase(ent64(ns) - ent64(ahora_ns()))   ; ([etapa 10 f] y el vDSO)
+        desliz_pend := 0                        ; [servidor] (lo que quedaba por corregir suave, ya no vale)
         puesta_veces := puesta_veces + 1
         ; [0.14.1] la relación con el CMOS ya no vale: el hilo «hora» la mide otra vez
         cambios := cambios + 1
@@ -522,6 +532,70 @@ módulo Hora64
             espera_plazo(dirección(suceso_hora), nat64(300) * SEG)
             rearma(dirección(suceso_hora))
         fin
+    fin
+
+    ; ---- [servidor] la corrección suave ----
+    ; pide corregir ns (positivo: adelantar) poco a poco; antes, lo que quedaba
+    ; de la anterior (que se sustituye, como adjtime)
+    público función pon_desliz(ns: ent64): ent64
+        variable b: nat64
+        variable antes: ent64
+        b := toma(dirección(hora_cerrojo))
+        antes := desliz_pend
+        desliz_pend := ns
+        suelta(dirección(hora_cerrojo), b)
+        si hilo_desliz_va y ns <> 0 entonces señala(dirección(suceso_desliz)) fin
+        devolver antes
+    fin
+
+    público función lee_desliz(): ent64
+        devolver desliz_pend
+    fin
+
+    función hilo_desliz(nada: nat64)
+        variable b: nat64
+        variable trozo: ent64
+        variable acabado: bool
+        mientras cierto hacer
+            si desliz_pend = 0 entonces
+                espera_plazo(dirección(suceso_desliz), nat64(60) * SEG)
+                rearma(dirección(suceso_desliz))
+            sino
+                duerme_ms(10)
+                acabado := falso
+                b := toma(dirección(hora_cerrojo))
+                si desliz_pend <> 0 entonces
+                    trozo := 5000
+                    si desliz_pend > 0 y desliz_pend < trozo entonces trozo := desliz_pend fin
+                    si desliz_pend < 0 entonces
+                        trozo := 0 - 5000
+                        si desliz_pend > trozo entonces trozo := desliz_pend fin
+                    fin
+                    pon_desfase(desfase + trozo)
+                    desliz_pend := desliz_pend - trozo
+                    si trozo < 0 entonces desliz_total := desliz_total + nat64(0 - trozo) sino desliz_total := desliz_total + nat64(trozo) fin
+                    si desliz_pend = 0 entonces
+                        acabado := cierto
+                        ; (como al ponerla: la relación con el CMOS, otra vez)
+                        cambios := cambios + 1
+                        d_vale := falso
+                        borde_pide := B_NUEVA
+                    fin
+                fin
+                suelta(dirección(hora_cerrojo), b)
+                si acabado entonces
+                    desliz_acabados := desliz_acabados + 1
+                    a_cmos()
+                    si hilo_hora_va entonces señala(dirección(suceso_hora)) fin
+                    si traza_hora entonces escribir("Hora: la corrección suave, acabada; la hora, al CMOS\n") fin
+                fin
+            fin
+        fin
+    fin
+
+    público función prepara_hilo_desliz()
+        si hilo_desliz_va entonces devolver fin
+        si crea(nat64(dirección(hilo_desliz)), 0, "desliz", NORMAL, CUALQUIERA) <> nulo entonces hilo_desliz_va := cierto fin
     fin
 
     ; ---- [0.15] el hilo «tsc»: la frecuencia del TSC, afinada contra el HPET ----

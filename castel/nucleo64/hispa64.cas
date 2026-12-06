@@ -1266,6 +1266,7 @@ módulo Hispa64
         Hora64.traza_hora := tiene("hora=traza")
         Hora64.hora_vieja := tiene("hora=vieja")
         si tic_va y va entonces prepara_hilo_hora() fin
+        si tic_va y va entonces prepara_hilo_desliz() fin        ; [servidor] la corrección suave de la hora (adjtime)
         si tic_va y va entonces prepara_hilo_tsc() fin            ; [0.15] la frecuencia del TSC, afinada contra el HPET
     fin
 
@@ -1288,7 +1289,7 @@ módulo Hispa64
         Ip64.sin_ipv6 := tiene("sinipv6")          ; [etapa 10 c]
         Procesos.prueba_salida := tiene("prueba=salida")     ; [etapa 10 c] la tabla de arreglos
         Sistema.traza_rutas := tiene("traza=rutas")         ; [etapa 10 g] lo que buscan los programas y no está
-        prepara_cortafuegos(tiene("cortafuegos"))          ; [tanda 7] (sin nada, apagado: lo enciende SEGURIDAD)
+        prepara_cortafuegos(tiene("cortafuegos") o tiene("servidor"))  ; [tanda 7] (sin nada, apagado: lo enciende SEGURIDAD; [servidor] encendido, sin nada abierto hasta que el servicio «cortafuegos» ponga lo guardado)
         si tiene("sinred") entonces
             ; ([etapa 11] con «lo»: los programas que usan 127.0.0.1 siguen yendo)
             escribir("(sinred: sin las tarjetas de red; solo «lo», 127.0.0.1)\n")
@@ -2073,10 +2074,112 @@ módulo Hispa64
         devolver cierto
     fin
 
+    ; ---- [servidor] la edición servidor (docs/64/SERVIDOR.md) ----
+    ; El gestor de servicios (SERVICIO --gestor, uid 0) y la consola (ORDENES:
+    ; con cuentas, pide entrar), que se vuelve a lanzar si acaba (como getty).
+    ; Se apaga con el botón o con «apagar» en /dev/energia (SERVICIO apagar).
+    ; Si el gestor cae sin que se apague, otra vez con --recupera (como mucho 5
+    ; veces en 10 minutos). Al apagar, SIGTERM al gestor (para los servicios en
+    ; orden) y hasta 120 s; si no, SIGKILL.
+    variable gestor_p: puntero a Proceso
+    variable gestor_caídas: arreglo [5] de nat64
+    variable gestor_n: nat32
+
+    función lanza_gestor(recupera: bool)
+        si busca_archivo("SERVICIO") < 0 entonces
+            escribir("Servidor: no está el gestor de servicios (SERVICIO) en la unidad\n")
+            devolver
+        fin
+        ; («servicios=eco»: lo que dicen los servicios, también por la consola)
+        si recupera y tiene("servicios=eco") entonces gestor_p := lanza("SERVICIO --gestor --recupera --eco")
+        sino si recupera entonces gestor_p := lanza("SERVICIO --gestor --recupera")
+        sino si tiene("servicios=eco") entonces gestor_p := lanza("SERVICIO --gestor --eco")
+        sino gestor_p := lanza("SERVICIO --gestor") fin
+        si gestor_p = nulo entonces
+            escribir("Servidor: no se ha podido arrancar el gestor de servicios: ", motivo, "\n")
+        sino
+            escribir("Servidor: el gestor de servicios, en marcha (proceso ", gestor_p.id, ")\n")
+        fin
+    fin
+
+    ; (al apagar) los servicios, parados en orden por el gestor
+    función para_servicios()
+        variable t0, r: nat64
+        si gestor_p = nulo entonces devolver fin
+        t0 := ahora_ns()
+        si no ha_acabado(gestor_p) entonces
+            escribir("Servidor: se paran los servicios (SIGTERM al gestor; hasta 120 s)\n")
+            señala_pid(gestor_p.id, SIGTERM)
+            mientras no ha_acabado(gestor_p) y ahora_ns() - t0 < nat64(120) * 1000000000 hacer espera_fin(gestor_p, 250) fin
+            si no ha_acabado(gestor_p) entonces
+                escribir("Servidor: el gestor no ha acabado en 120 s: SIGKILL\n")
+                señala_pid(gestor_p.id, SIGKILL)
+                t0 := ahora_ns()
+                mientras no ha_acabado(gestor_p) y ahora_ns() - t0 < nat64(5) * 1000000000 hacer espera_fin(gestor_p, 250) fin
+            fin
+        fin
+        si ha_acabado(gestor_p) entonces
+            r := espera_proceso(gestor_p)
+            escribir("Servidor: el gestor de servicios ha acabado (código ", r, ", en ", (ahora_ns() - t0) div 1000000, " ms)\n")
+        fin
+        gestor_p := nulo
+        ; lo que quede de los servicios (con su marca: también lo que se escapó
+        ; de su grupo, o si el gestor no ha podido), fuera antes de cerrar la casa
+        r := nat64(señala_marca(0, SIGKILL, nulo))
+        si r > 0 entonces
+            escribir("Servidor: quedaban ", r, " procesos de los servicios: SIGKILL\n")
+            t0 := ahora_ns()
+            mientras señala_marca(0, 0, nulo) > 0 y ahora_ns() - t0 < nat64(3) * 1000000000 hacer duerme_ms(50) fin
+        fin
+    fin
+
+    ; hasta el botón: la consola y el gestor, vivos; cierto al acabar (el botón)
+    función servidor_en_marcha(): bool
+        variable c: puntero a Proceso
+        variable r, t_consola, ahora: nat64
+        variable i: nat32
+        escribir("Servidor: Hispa-Servidor (la edición servidor): el cortafuegos, encendido; los servicios, con SERVICIO\n")
+        gestor_n := 0
+        lanza_gestor(falso)
+        c := nulo
+        t_consola := 0
+        mientras no botón hacer
+            ahora := ahora_ns()
+            si c = nulo y ahora >= t_consola y busca_archivo("ORDENES") >= 0 entonces
+                c := lanza("ORDENES")
+                si c = nulo entonces t_consola := ahora + nat64(5) * 1000000000 fin
+            fin
+            si c <> nulo y ha_acabado(c) entonces
+                r := espera_proceso(c)
+                c := nulo
+                escribir("\nLa consola ha acabado (código ", r, "): otra vez (para apagar: el botón o «ADMIN SERVICIO apagar»).\n")
+                t_consola := ahora_ns() + 500000000
+            fin
+            si gestor_p <> nulo y ha_acabado(gestor_p) y no botón entonces
+                r := espera_proceso(gestor_p)
+                gestor_p := nulo
+                escribir("Servidor: el gestor de servicios ha caído (código ", r, ")\n")
+                ; (las caídas de los últimos 10 minutos)
+                i := 0
+                mientras i < 5 y gestor_caídas[i] <> 0 y ahora - gestor_caídas[i] < nat64(600) * 1000000000 hacer i := i + 1 fin
+                si gestor_n >= 5 y i >= 5 entonces
+                    escribir("Servidor: 5 caídas en 10 minutos: no se vuelve a arrancar (los servicios, sin gestor)\n")
+                sino
+                    gestor_caídas[gestor_n mod 5] := ahora
+                    gestor_n := gestor_n + 1
+                    lanza_gestor(cierto)
+                fin
+            fin
+            si c <> nulo entonces espera_fin(c, 250) sino duerme_ms(250) fin
+        fin
+        devolver cierto
+    fin
+
     ; [h64-menu-inicio] «Reiniciar» del menú Inicio (/dev/energia): lo de los
     ; discos, al disco; la casa, cerrada; y a reiniciar (la FADT, el 8042 o 0xCF9)
     función reinicia_si_pedido()
         si no reiniciar_pedido entonces devolver fin
+        para_servicios()                    ; [servidor]
         escribir("\nSe reinicia el equipo (pedido desde el escritorio).\n")
         al_apagar(cierto)
         reinicia()
@@ -2092,8 +2195,9 @@ módulo Hispa64
         escribir("(Hispa-64 en marcha: el intérprete de órdenes; «salir» o el botón de encendido apagan el equipo.)\n")
         pon_color(7, 0)
         si tic_va y va entonces
-            si intérprete() entonces
+            si (edición_servidor y servidor_en_marcha()) o (no edición_servidor y intérprete()) entonces
                 reinicia_si_pedido()            ; [h64-menu-inicio]
+                para_servicios()                ; [servidor]
                 escribir("\nSe apaga el equipo.\n")
                 al_apagar(cierto)
                 apaga_todo()
@@ -2104,6 +2208,7 @@ módulo Hispa64
         mientras cierto hacer
             si botón entonces
                 reinicia_si_pedido()            ; [h64-menu-inicio]
+                para_servicios()                ; [servidor]
                 escribir("\nBotón de encendido pulsado: se apaga el equipo.\n")
                 al_apagar(cierto)
                 apaga_todo()
@@ -2170,6 +2275,9 @@ módulo Hispa64
         prepara()
         si magia = MB2 entonces lee_mb2() sino si magia = MB1 entonces lee_mb1() fin
         apagar_al_fallar := tiene("apagar")
+        edición_servidor := tiene("servidor")       ; [servidor] (Procesos: HISPA_EDICION=servidor)
+        tcp_galletas_siempre := tiene("tcp=galletas")  ; [servidor] las SYN cookies: siempre (las pruebas) o nunca
+        tcp_sin_galletas := tiene("tcp=singalletas")
         lee()
         ; la consola, ya, si la pantalla está en los 64 primeros GB (los de las
         ; tablas del arranque); si no, cuando estén las de verdad

@@ -13,6 +13,13 @@
  *   SEGURIDAD --arranque         (VENTANAS, al arrancar, como uid 0) aplica lo
  *                                guardado: el cortafuegos y los servicios
  *                                (ESCUDOD, SSHD, TAILSCALE, WG)
+ *   SEGURIDAD --cortafuegos      [servidor] solo el cortafuegos (el servicio
+ *                                «cortafuegos» del gestor, al arrancar)
+ *
+ * [servidor] En la edición servidor (HISPA_EDICION=servidor), lo de por
+ * omisión cambia: sshd=si y sshd_desde=todos (el cortafuegos, encendido, deja
+ * entrar solo por SSH y lo que se abra con cf_abrir); y SSHD no lo arranca ni
+ * lo para SEGURIDAD sino el gestor de servicios (SERVICIO arranca|para sshd).
  *
  * Lo guardado: /casa/.hispa/seguridad.txt (solo uid 0; HISPA_SEGURIDAD=ruta
  * para las pruebas), «clave=valor»:
@@ -61,8 +68,18 @@ static const char *conf_ruta(void)
 	(void)r;
 }
 
+static int servidor(void)
+{
+	const char *e = getenv("HISPA_EDICION");
+	return e && !strcmp(e, "servidor");
+}
+
 static const char *pord(const char *c)
 {
+	if (servidor() && !strcmp(c, "sshd"))
+		return "si";
+	if (servidor() && !strcmp(c, "sshd_desde"))
+		return "todos";
 	static const char *d[][2] = { { "cortafuegos", "si" }, { "cf_ping", "si" }, { "cf_tunel", "confia" }, { "cf_abrir", "" },
 		{ "escudo", "si" }, { "sshd", "no" }, { "sshd_puerto", "22" }, { "sshd_desde", "local" }, { "sshd_contrasena", "si" } };
 	unsigned i;
@@ -209,12 +226,67 @@ static const char *ruta_prog(const char *nombre, char *d, int cabe)
 	return d;
 }
 
+/* [servidor] SSHD, por el gestor de servicios: «SERVICIO orden sshd» */
+static int corre(const char *nombre, const char *a1, char *d, int cabe);
+static int por_gestor(const char *nombre, const char *orden)
+{
+	char r[300], t[400];
+	pid_t h;
+	int e, p[2];
+	if (!servidor() || strcmp(nombre, "SSHD"))
+		return -1;
+	ruta_prog("SERVICIO", r, sizeof r);
+	if (access(r, X_OK) < 0 || pipe2(p, O_CLOEXEC) < 0)
+		return -1;
+	h = fork();
+	if (h < 0)
+		return -1;
+	if (!h) {
+		dup2(p[1], 1);
+		execl(r, r, orden, "sshd", (char *)0);
+		_exit(127);
+	}
+	close(p[1]);
+	e = read(p[0], t, sizeof t - 1);
+	close(p[0]);
+	waitpid(h, &e, 0);
+	return WIFEXITED(e) && WEXITSTATUS(e) == 0 ? 0 : 1;
+}
+
+/* [servidor] ¿está en marcha SSHD según el gestor? */
+static int sshd_en_marcha_gestor(void)
+{
+	char r[300], t[2000];
+	pid_t h;
+	int e, p[2], n = 0, k;
+	ruta_prog("SERVICIO", r, sizeof r);
+	if (pipe2(p, O_CLOEXEC) < 0)
+		return 0;
+	h = fork();
+	if (h < 0)
+		return 0;
+	if (!h) {
+		dup2(p[1], 1);
+		execl(r, r, "estado", "sshd", (char *)0);
+		_exit(127);
+	}
+	close(p[1]);
+	while (n < (int)sizeof t - 1 && (k = read(p[0], t + n, sizeof t - 1 - n)) > 0)
+		n += k;
+	t[n] = 0;
+	close(p[0]);
+	waitpid(h, &e, 0);
+	return strstr(t, "Estado:      en marcha") != 0;
+}
+
 /* arranca «nombre args...» suelto (en su sesión), con su pid apuntado */
 static int arranca(const char *nombre, const char *a1, const char *a2)
 {
 	char r[300], pr[200], lg[200];
 	pid_t h;
 	int f;
+	if (por_gestor(nombre, "arranca") >= 0)
+		return 0;
 	if (pid_de(nombre))
 		return 0;	/* (ya está) */
 	ruta_prog(nombre, r, sizeof r);
@@ -251,7 +323,12 @@ static int arranca(const char *nombre, const char *a1, const char *a2)
 static void para(const char *nombre)
 {
 	char pr[200];
-	int p = pid_de(nombre);
+	int p;
+	if (por_gestor(nombre, "para") >= 0) {
+		printf("SEGURIDAD: %s, parado (el gestor de servicios)\n", nombre);
+		return;
+	}
+	p = pid_de(nombre);
 	if (p > 1) {
 		kill(p, SIGTERM);
 		printf("SEGURIDAD: %s, parado (proceso %d)\n", nombre, p);
@@ -414,7 +491,12 @@ static void enseña(void)
 		printf("  Cortafuegos: [!] este núcleo no lo tiene (/dev/cortafuegos)\n");
 	printf("  Escudo al momento: %s\n", si("escudo") ? (pid_de("ESCUDOD") ? "[OK] encendido (ESCUDOD en marcha)" : "[!] encendido, pero ESCUDOD no está en marcha")
 							 : "[!] apagado");
-	printf("  Entrar por SSH: %s\n", si("sshd") ? (pid_de("SSHD") ? "[OK] sí" : "[!] sí, pero SSHD no está en marcha") : "[i] no (apagado)");
+	printf("  Entrar por SSH: %s\n", si("sshd") ? ((servidor() ? sshd_en_marcha_gestor() : pid_de("SSHD")) ? "[OK] sí" : "[!] sí, pero SSHD no está en marcha") : "[i] no (apagado)");
+	if (hay_cf) {
+		campo(t, "vetos", v, sizeof v);
+		if (v[0] && strcmp(v, "0"))
+			printf("    IP vetadas ahora por intentos fallidos: %s (SEGURIDAD cortafuegos: cuáles)\n", v);
+	}
 	if (si("sshd"))
 		printf("    puerto %s, desde %s, %s\n", val("sshd_puerto"), ambito_txt(val("sshd_desde")),
 		       si("sshd_contrasena") ? "con contraseña o con llave" : "solo con llave");
@@ -478,6 +560,35 @@ static int orden(int argc, char **argv)
 		lee_conf();
 		aplica_cortafuegos();
 		aplica_servicios(1);
+		return 0;
+	}
+	if (argc >= 1 && !strcmp(argv[0], "--cortafuegos")) {
+		/* [servidor] el servicio «cortafuegos»: lo guardado, solo el cortafuegos */
+		char t[4096], v[64];
+		if (geteuid() != 0) {
+			printf("SEGURIDAD: hace falta ser administrador\n");
+			return 1;
+		}
+		lee_conf();
+		if (aplica_cortafuegos() < 0)
+			return 1;
+		printf("SEGURIDAD: el cortafuegos, %s", si("cortafuegos") ? "encendido" : "APAGADO");
+		if (lee_cortafuegos(t, sizeof t) >= 0) {
+			const char *p = t;
+			int n = 0;
+			while ((p = strstr(p, "abrir="))) {
+				int k = 0;
+				p += 6;
+				printf("%s", n++ ? ", " : "; abierto: ");
+				while (p[k] && p[k] != '\n' && k < 60)
+					putchar(p[k++]);
+			}
+			if (!n)
+				printf("; nada abierto");
+			campo(t, "ping", v, sizeof v);
+			printf("; ping: %s\n", v);
+		} else
+			printf("\n");
 		return 0;
 	}
 	if (argc >= 1 && !strcmp(argv[0], "pon"))
