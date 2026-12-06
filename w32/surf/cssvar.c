@@ -27,6 +27,7 @@
 #include <strings.h>
 
 #include "cssvar.h"
+void surf_reg(const char *f, ...);
 
 /* ---- un texto que crece ---- */
 typedef struct { char *t; size_t n, cap; int mal; } Txt;
@@ -356,8 +357,8 @@ static int long_px(const char *a, size_t l, double *px) {
   if (!*e) { if (v != 0) return 0; *px = 0; return 1; }
   if (!strcmp(e, "px")) *px = v;
   else if (!strcmp(e, "rem") || !strcmp(e, "em")) *px = v * 16;
-  else if (!strcmp(e, "vw")) *px = v * cssvar_ancho / 100;
-  else if (!strcmp(e, "vh")) *px = v * cssvar_alto / 100;
+  else if (!strcmp(e, "vw") || !strcmp(e, "dvw") || !strcmp(e, "svw") || !strcmp(e, "lvw")) *px = v * cssvar_ancho / 100;
+  else if (!strcmp(e, "vh") || !strcmp(e, "dvh") || !strcmp(e, "svh") || !strcmp(e, "lvh")) *px = v * cssvar_alto / 100;
   else if (!strcmp(e, "pt")) *px = v * 96 / 72;
   else return 0;
   return 1;
@@ -417,7 +418,148 @@ static size_t sin_env(const char *v, size_t l, char *d, size_t cabe) {
   if (k < l) return 0;                          /* (no cabe: tal cual) */
   return n;
 }
+/* ---- calc() (libcss 0.9.2 no lo entiende y tira la declaración: el menú
+ * lateral de ClicGest con su cinta de arriba, «height: calc(100vh - 34px)
+ * !important», se salía por abajo y no se llegaba a «Salir»; el botón ☰,
+ * «top: calc(62px + max(8px, env(...)))», se quedaba debajo de la cinta):
+ * si todo lo de dentro se puede pasar a puntos (como en clamp()), se cambia
+ * por lo que da; con %, que depende de la caja, se queda como está ---- */
+typedef struct { const char *p, *f; int mal; } Calc;
+static double calc_suma(Calc *c, int *dim);
+static void calc_blancos(Calc *c) { while (c->p < c->f && isspace((unsigned char)*c->p)) c->p++; }
+/* un valor: (suma), calc(suma), un número o una longitud */
+static double calc_valor(Calc *c, int *dim) {
+  double r;
+  calc_blancos(c);
+  if (c->p < c->f && *c->p == '(') {
+    c->p++;
+    r = calc_suma(c, dim);
+    calc_blancos(c);
+    if (c->p >= c->f || *c->p != ')') { c->mal = 1; return 0; }
+    c->p++;
+    return r;
+  }
+  if (c->f - c->p >= 5 && !memcmp(c->p, "calc(", 5)) { c->p += 4; return calc_valor(c, dim); }
+  {
+    const char *a = c->p;
+    char *e;
+    char b[40];
+    size_t l;
+    double v;
+    while (c->p < c->f && !isspace((unsigned char)*c->p) && *c->p != ')' && *c->p != '(' && *c->p != '*' && *c->p != '/' &&
+           !(c->p > a && (*c->p == '+' || *c->p == '-') && (c->p[-1] | 32) != 'e')) c->p++;
+    l = c->p - a;
+    if (!l || l >= sizeof b) { c->mal = 1; return 0; }
+    memcpy(b, a, l); b[l] = 0;
+    v = strtod(b, &e);
+    if (e == b) { c->mal = 1; return 0; }
+    if (!*e) { *dim = 0; return v; }                /* (un número: para * y /) */
+    if (!long_px(a, l, &r)) { c->mal = 1; return 0; }
+    *dim = 1;
+    return r;
+  }
+}
+static double calc_producto(Calc *c, int *dim) {
+  double r = calc_valor(c, dim);
+  for (;;) {
+    int d2 = 0;
+    double v;
+    char op;
+    calc_blancos(c);
+    if (c->mal || c->p >= c->f || (*c->p != '*' && *c->p != '/')) return r;
+    op = *c->p++;
+    v = calc_valor(c, &d2);
+    if (op == '*') { if (*dim && d2) c->mal = 1; r *= v; *dim |= d2; }
+    else { if (d2 || v == 0) c->mal = 1; else r /= v; }
+  }
+}
+static double calc_suma(Calc *c, int *dim) {
+  double r = calc_producto(c, dim);
+  for (;;) {
+    int d2 = 0;
+    double v;
+    char op;
+    calc_blancos(c);
+    if (c->mal || c->p >= c->f || (*c->p != '+' && *c->p != '-')) return r;
+    op = *c->p++;
+    /* (el + y el - de calc() van entre blancos) */
+    if (c->p < c->f && !isspace((unsigned char)*c->p)) { c->mal = 1; return r; }
+    v = calc_producto(c, &d2);
+    if (d2 != *dim && !(v == 0 || r == 0)) c->mal = 1;
+    *dim |= d2;
+    r = op == '+' ? r + v : r - v;
+  }
+}
+/* el calc() que empieza en v[k]: lo que da, en puntos, y dónde acaba */
+static int un_calc(const char *v, size_t l, size_t k, size_t *fin, double *res) {
+  Calc c = { v + k + 5, v + l, 0 };
+  int dim = 0;
+  double r = calc_suma(&c, &dim);
+  calc_blancos(&c);
+  if (c.mal || c.p >= c.f || *c.p != ')') return 0;
+  *fin = c.p - v;
+  *res = r;
+  return dim ? 1 : 2;                  /* (2: un número, sin unidad: opacity, line-height...) */
+}
+static int es_calc(const char *v, size_t l, size_t k) {
+  if (k && ((v[k - 1] >= 'a' && v[k - 1] <= 'z') || v[k - 1] == '-')) return 0;   /* (-webkit-calc...) */
+  return k + 5 <= l && !memcmp(v + k, "calc(", 5);
+}
+static void pon_valor_sin_calc(Txt *x, const char *v, size_t l);
+static void pon_calc(Txt *x, const char *v, size_t l);
+/* clamp(), min() y max() de lo de fuera; luego calc(); y, si con eso algún
+ * min() de fuera ya es de puntos («min(60rem, calc(100vw - 4.5rem))»), otra vez */
+/* (los textos de paso: dos, que se guardan de una vez a otra; en un
+ * Pentium con poca memoria, pedir y soltar 4 K por cada valor con calc()
+ * troceaba el montón y la hoja grande, Bootstrap, se quedaba sin sitio para
+ * crecer: sin sus variables, la letra de toda la página salía pequeña) */
+static Txt paso_a, paso_b;
+static void paso_limpio(Txt *t) { t->n = 0; t->mal = 0; if (t->t) t->t[0] = 0; }
+static int tiene_calc(const char *v, size_t l) {
+  size_t k;
+  for (k = 0; k + 5 <= l; k++) if (v[k] == 'c' && es_calc(v, l, k)) return 1;
+  return 0;
+}
+static void pon_calc(Txt *x, const char *v, size_t l);
+/* clamp(), min() y max() de lo de fuera; luego calc(); y, si con eso algún
+ * min() de fuera ya es de puntos («min(60rem, calc(100vw - 4.5rem))»), otra vez */
 static void pon_valor(Txt *x, const char *v, size_t l) {
+  Txt *t = &paso_a;
+  if (!memchr(v, '(', l)) { tx_pon(x, v, l); return; }
+  if (!tiene_calc(v, l)) { pon_valor_sin_calc(x, v, l); return; }
+  paso_limpio(t);
+  pon_calc(t, v, l);
+  if (t->mal || !t->t) { tx_pon(x, v, l); return; }
+  if ((t->n != l || memcmp(t->t, v, l)) && memchr(t->t, '(', t->n)) pon_valor_sin_calc(x, t->t, t->n);
+  else tx_pon(x, t->t, t->n);
+}
+static void pon_calc(Txt *x, const char *v, size_t l) {
+  Txt *t = &paso_b;
+  size_t k, desde = 0;
+  paso_limpio(t);
+  pon_valor_sin_calc(t, v, l);
+  if (t->mal || !t->t) { tx_pon(x, v, l); return; }
+  for (k = 0; k < t->n; k++) {
+    size_t fin;
+    double r;
+    int q;
+    if (t->t[k] == '"' || t->t[k] == '\'') {      /* (lo de dentro de las comillas, tal cual) */
+      char cierra = t->t[k];
+      for (k++; k < t->n && t->t[k] != cierra; k++) if (t->t[k] == '\\') k++;
+      continue;
+    }
+    if (t->t[k] == 'c' && es_calc(t->t, t->n, k) && (q = un_calc(t->t, t->n, k, &fin, &r))) {
+      char b[40];
+      tx_pon(x, t->t + desde, k - desde);
+      snprintf(b, sizeof b, q == 1 ? "%.2fpx" : "%.4g", r);
+      tx_cad(x, b);
+      k = fin;
+      desde = fin + 1;
+    }
+  }
+  tx_pon(x, t->t + desde, t->n - desde);
+}
+static void pon_valor_sin_calc(Txt *x, const char *v, size_t l) {
   size_t k, desde = 0;
   char b0[512];
   if (l < sizeof b0 && memchr(v, '(', l)) {
@@ -491,9 +633,6 @@ static void pon_decl(Txt *x, const char *n, size_t ln, const char *v, size_t lv)
   if (es_fondo(n, ln) && busca_grad(v, lv)) { sin_degradado(x, n, ln, v, lv); return; }
   if (ln == 5 && !memcmp(n, "inset", 5) && pon_inset(x, v, lv)) return;
   tx_pon(x, n, ln); tx_cad(x, ":"); pon_valor(x, v, lv); tx_cad(x, ";");
-  /* lo que se esconde fuera de la pantalla moviéndolo (el menú lateral
-   * «off-canvas»: transform: translateX(-100%)): NetSurf no mueve, así que
-   * se quedaba encima de la página; se esconde */
   /* un brillo de adorno (filter: blur() grande: los «blobs» de colores de
    * clicgest.es): sin desenfoque salía un círculo de color; se esconde */
   if (ln == 6 && !memcmp(n, "filter", 6) && lv > 5 && strstr_n(v, lv, "blur(")) {
@@ -501,9 +640,10 @@ static void pon_decl(Txt *x, const char *n, size_t ln, const char *v, size_t lv)
     while (b + 5 <= v + lv && memcmp(b, "blur(", 5)) b++;
     if (atoi(b + 5) >= 16) tx_cad(x, "visibility:hidden;");
   }
-  if (ln == 9 && !memcmp(n, "transform", 9) &&
-      (strstr_n(v, lv, "translateX(-100%") || strstr_n(v, lv, "translate(-100%") || strstr_n(v, lv, "translate3d(-100%")))
-    tx_cad(x, "visibility:hidden;");
+  /* (transform: translateX(-100%), el menú lateral «off-canvas», lo mueve
+   * ya libcss y el layout: layout.c, layout_hispa_transform; antes se
+   * escondía con visibility: hidden, y al abrirlo, con translateX(0), no
+   * volvía a verse) */
 }
 
 /* ---- la salida ---- */
@@ -632,7 +772,7 @@ char *cssvar_expande(const char *css, size_t n, size_t *sale) {
     int hay = 0;
     for (k = 0; k + 9 <= n && !hay; k++)
       if ((css[k] == 'v' && !memcmp(css + k, "var(", 4)) || (css[k] == '-' && css[k + 1] == '-') || (css[k] == 'g' && !memcmp(css + k, "gradient(", 9)) ||
-          (css[k] == 't' && !memcmp(css + k, "translate", 9)) || (css[k] == 'c' && !memcmp(css + k, "clamp(", 6)) ||
+          (css[k] == 'c' && (!memcmp(css + k, "clamp(", 6) || !memcmp(css + k, "calc(", 5))) ||
           (css[k] == 'e' && !memcmp(css + k, "env(", 4)) || (css[k] == 'i' && !memcmp(css + k, "inset", 5)) ||
           ((css[k] == 'm') && es_mates(css, n, k))) hay = 1;
     if (!hay) return NULL;
@@ -641,7 +781,13 @@ char *cssvar_expande(const char *css, size_t n, size_t *sale) {
   /* (las reglas que ponen variables se buscan en el bloque de fuera) */
   escribe(&x, arbol, arbol);
   suelta(arbol);
-  if (x.mal) { free(x.t); return NULL; }
+  if (x.mal) {
+    /* (sin memoria o demasiado grande: la hoja va tal cual, sin sus
+     * variables; que se sepa en SURF.LOG) */
+    surf_reg("cssvar: la hoja de %u octetos no se ha podido cambiar (%u hechos)", (unsigned)n, (unsigned)x.n);
+    free(x.t);
+    return NULL;
+  }
   *sale = x.n;
   return x.t;
 }

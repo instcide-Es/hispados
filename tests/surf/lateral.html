@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<!-- Un menú lateral como los de las webs de gestión de hoy (el de ClicGest,
+     por ejemplo; escrito aquí desde cero): fijo, bajo una cinta fija de
+     arriba, con su alto en calc(100vh - 50px) y desplazamiento propio
+     (overflow-y: auto), un <details> plegado dentro y «Salir» al final. En
+     una ventana ancha, a la vista, con un tirador centrado en vertical
+     (transform: translateY(-50%)) que lo pliega (translateX(-100%)); en una
+     estrecha (max-width: 1100px), fuera de la ventana (translateX(-100%))
+     hasta que el botón ☰, que pone el guion, lo abre (translateX(0)) con un
+     fondo oscuro detrás (rgba) que lo cierra al pulsarlo; el botón y el
+     contenido bajan lo que mide la cinta con body:has(.cinta) y calc().
+     Lo usan tests/run_surf_pintado_tests.sh (surfppm, sin JavaScript) y la
+     parte «navegador» de castel/pruebas.sh (navega/servidor_pruebas.py,
+     /lateral, con JavaScript).
+     Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. -->
+<html lang="es"><head><meta charset="utf-8"><title>Menú lateral</title><style>
+body { margin: 0; font-family: sans-serif; background: #f4f6f8; }
+.cinta { position: fixed; top: 0; left: 0; right: 0; height: 50px; background: #f59e0b; z-index: 3000; }
+.lado { position: fixed; left: 0; top: 0; width: 220px; height: 100vh; overflow-y: auto; background: #0f172a; z-index: 1100;
+  border-bottom: 6px solid #ff00ff; box-sizing: border-box; }
+.lado { top: 50px !important; height: calc(100vh - 50px) !important; }
+.lado a, .lado summary { display: block; height: 40px; line-height: 40px; padding-left: 16px; color: #cbd5e1; text-decoration: none; }
+.lado summary { background: #334155; cursor: pointer; }
+.lado details a { background: #1e5f3a; color: #fff; }
+.lado a.ultimo { background: #c0306a; color: #fff; }
+.main { margin-left: 220px; padding: 70px 20px 20px; }
+.bloque { height: 300px; background: #dfe6ee; margin-bottom: 10px; }
+.tirador { position: fixed; top: 50%; left: 220px; width: 18px; height: 64px; transform: translateY(-50%); background: #22c55e; border: 0; padding: 0; z-index: 99; }
+html.plegado .lado { transform: translateX(-100%); }
+html.plegado .tirador { left: 0; }
+html.plegado .main { margin-left: 0; }
+.boton { display: none; }
+#fondo { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, .5); z-index: 1098; }
+@media screen and (max-width: 1100px) {
+  .tirador { display: none; }
+  .lado { transform: translateX(-100%); }
+  .lado.abierto { transform: translateX(0); }
+  #fondo.abierto { display: block; }
+  .boton { display: block; position: fixed; top: 8px; left: 8px; width: 44px; height: 44px; background: #1e3a8a; color: #fff; border: 0; font-size: 22px; z-index: 1101; }
+  body:has(.cinta) .boton { top: calc(50px + max(8px, env(safe-area-inset-top))); }
+  .main { margin-left: 0; }
+  html:not(.otra) body:has(.cinta) .main { padding-top: calc(50px + max(60px, env(safe-area-inset-top))); }
+}
+</style></head><body>
+<div class="cinta"></div>
+<aside class="lado">
+<a href="/eco?lateral-1">Inicio</a><a href="/eco?lateral-2">Personas</a><a href="/eco?lateral-3">Carnés</a><a href="/eco?lateral-4">Cuotas</a>
+<a href="/eco?lateral-5">Libros</a><a href="/eco?lateral-6">Juegos</a><a href="/eco?lateral-7">Salidas</a><a href="/eco?lateral-8">Reservas</a>
+<details><summary>Más cosas</summary><a href="/eco?lateral-dentro">Dentro</a></details>
+<a href="/eco?lateral-9">Tienda</a><a href="/eco?lateral-10">Bar</a><a href="/eco?lateral-11">Caja</a><a href="/eco?lateral-12">Avisos</a>
+<a href="/eco?lateral-13">Juntas</a><a href="/eco?lateral-14">Papeles</a><a href="/eco?lateral-15">Lotería</a><a href="/eco?lateral-16">Ajustes</a>
+<a href="/eco?lateral-17">Equipo</a><a href="/eco?lateral-18">Seguridad</a><a href="/eco?lateral-19">Ayuda</a>
+<a class="ultimo" href="/eco?lateral-ultimo">Salir</a>
+</aside>
+<button type="button" class="tirador" onclick="document.documentElement.classList.toggle('plegado')"></button>
+<main class="main"><div class="bloque"></div><div class="bloque"></div><div class="bloque"></div></main>
+<script>
+(function () {
+  var lado = document.querySelector('.lado');
+  var boton = document.createElement('button');
+  boton.className = 'boton';
+  boton.innerHTML = '☰';
+  document.body.prepend(boton);
+  var fondo = document.createElement('div');
+  fondo.id = 'fondo';
+  document.body.prepend(fondo);
+  boton.onclick = function () {
+    if (window.innerWidth <= 1100) { lado.classList.toggle('abierto'); fondo.classList.toggle('abierto'); }
+    else document.documentElement.classList.toggle('plegado');
+  };
+  fondo.onclick = function () { lado.classList.remove('abierto'); fondo.classList.remove('abierto'); };
+})();
+</script>
+</body></html>

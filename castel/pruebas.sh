@@ -5700,6 +5700,38 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   if saca $Q/m.img NAVEGA/NAVEGA2.INI $Q/n2.ini && [ "$(tr -d '\r' < $Q/n2.ini)" = "Movil=10.0.2.2" ]; then
     ok "lo elegido se guarda por sitio en NAVEGA2.INI («Movil=10.0.2.2»)"
   else ko "NAVEGA2.INI no tiene «Movil=10.0.2.2»: $(cat -A $Q/n2.ini 2> /dev/null | head -3)"; fi
+  # (navega 0.2.6) el menú lateral de clicgest.es («no reconoce la barra del
+  # menú lateral», Carlos 06/12/2026): /lateral (tests/surf/lateral.html) a
+  # 1024x600, con su ventana de 970 x 420 (la página empieza en (20, 108)):
+  # el menú, fuera (transform: translateX(-100%)); el botón ☰ que pone el
+  # guion, bajo la cinta (body:has(.cinta) y calc()); abrirlo (translateX(0),
+  # con el fondo rgba() debajo del menú), desplazarlo con la rueda, abrir su
+  # <details> y pulsar lo de dentro; otra vez, hasta abajo, y «Salir»; y
+  # cerrarlo pulsando el fondo
+  printf 'Inicio=http://10.0.2.2:%s/lateral\r\n' $HP > $Q/NAVEGA.INI
+  cp $Q/d.img $Q/l.img
+  mcopy -o -i $Q/l.img $Q/NAVEGA.INI ::NAVEGA/
+  : > $Q/srv/pedidos.txt
+  RU=":monitor mouse_move 0 0 -1"
+  CAPTURAS=$G DISCO=$Q/l.img ARRANQUE="escritorio modo=1024x600" PANTALLA=1024x600 MODULOS= MEMORIA=128 QEMU_MAS="-nic user,model=e1000" \
+    $AQUI/nucleo32/probar.sh "" ":pausa 3" ":doble 62 260" ":pausa 14" ":captura nvl0" \
+    ":clic 50 188" ":pausa 3" ":captura nvl1" \
+    ":raton 120 308" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 2" ":clic 120 318" ":pausa 3" ":captura nvl2" ":clic 120 358" ":pausa 4" \
+    ":tecla f6" ":escribe http://10.0.2.2:$HP/lateral" ":tecla ret" ":pausa 4" ":clic 50 188" ":pausa 3" ":raton 120 308" \
+    "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 2" \
+    ":captura nvl3" ":clic 120 500" ":pausa 4" \
+    ":tecla f6" ":escribe http://10.0.2.2:$HP/lateral" ":tecla ret" ":pausa 4" ":clic 50 188" ":pausa 3" ":clic 620 408" ":pausa 3" ":captura nvl4" \
+    ":clic 990 26" ":pausa 3" > $Q/l.sal 2>&1
+  miracap "el menú lateral, cerrado en una ventana estrecha: fuera de ella (translateX(-100%)); el botón ☰ del guion, bajo la cinta (:has(.cinta) y calc()), y el contenido, 110 más abajo" nvl0 \
+    nrgb 120 308 0f172a 10 rgb 50 188 1e3a8a 10 rgb 420 208 f4f6f8 6 rgb 420 225 dfe6ee 6
+  miracap "el ☰ lo abre (translateX(0)): a la vista bajo la cinta, sin oscurecer, y el fondo rgba() oscurece lo de detrás" nvl1 \
+    rgb 120 308 0f172a 10 rgb 120 520 ff00ff 10 rgb 620 408 6f7377 16
+  miracap "la rueda desplaza el menú (y no la página) y su <details> se abre al pulsar «Más cosas»" nvl2 rgb 120 358 1e5f3a 12
+  miracap "con la rueda, hasta abajo: «Salir», a la vista" nvl3 rgb 120 500 c0306a 12
+  miracap "el fondo, pulsado, lo cierra" nvl4 nrgb 120 308 0f172a 10 rgb 620 408 dfe6ee 8
+  S=$Q/srv/pedidos.txt
+  mira "los enlaces del menú responden: el de dentro del <details> y «Salir», al final, con el menú desplazado" \
+    "^GET /eco?lateral-dentro |" "^GET /eco?lateral-ultimo |"
   # el x87: dos programas con coma flotante a la vez
   DISCO=$Q/d.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh "" "x87" ":pausa 6" > $Q/x.sal 2>&1
   tr -d '\r' < $Q/x.sal > $Q/x.txt

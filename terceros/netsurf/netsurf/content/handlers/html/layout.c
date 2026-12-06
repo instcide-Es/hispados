@@ -5433,6 +5433,47 @@ static void layout_compute_relative_offset(
 
 
 /**
+ * [HISPA] transform: translate(x, y) (y translateX, translateY, translate3d):
+ * mueve la caja (y lo de dentro) al pintarla y al pulsarla, sin cambiar lo de
+ * alrededor; lo mismo que position: relative, sumado a él. Los % son del
+ * borde de la propia caja (translateX(-100%): el menú lateral «off-canvas»,
+ * fuera de la ventana por la izquierda hasta que se abre).
+ *
+ * \return true si la mueve
+ */
+static bool layout_hispa_transform(const css_unit_ctx *unit_len_ctx,
+		struct box *box, int *x, int *y)
+{
+	css_fixed l[2];
+	css_unit u[2];
+	int borde[2], d[2], i;
+
+	/* (no va con las cajas en línea: CSS no las transforma) */
+	if (box->style == NULL || box->type == BOX_INLINE ||
+			box->type == BOX_INLINE_END ||
+			css_computed_transform(box->style,
+			&l[0], &u[0], &l[1], &u[1]) != CSS_TRANSFORM_SET)
+		return false;
+	borde[0] = box->width + box->padding[LEFT] + box->padding[RIGHT] +
+			box->border[LEFT].width + box->border[RIGHT].width;
+	borde[1] = box->height + box->padding[TOP] + box->padding[BOTTOM] +
+			box->border[TOP].width + box->border[BOTTOM].width;
+	for (i = 0; i < 2; i++) {
+		if (u[i] == CSS_UNIT_PCT)
+			/* (los % son de lo que mide: si no se sabe, nada) */
+			d[i] = (box->width == UNKNOWN_WIDTH || box->height == AUTO) ?
+					0 : FPCT_OF_INT_TOINT(l[i], borde[i]);
+		else
+			d[i] = FIXTOINT(css_unit_len2device_px(box->style,
+					unit_len_ctx, l[i], u[i]));
+	}
+	*x += d[0];
+	*y += d[1];
+	return d[0] != 0 || d[1] != 0;
+}
+
+
+/**
  * Adjust positions of relatively positioned boxes.
  *
  * \param  unit_len_ctx  Length conversion context
@@ -5462,6 +5503,7 @@ layout_position_relative(
 	int x, y;	 /* for the offsets resulting from any relative
 			  * positioning on the current block */
 	int fnx, fny;    /* for affsets which apply to flat children of "box" */
+	bool mueve;	 /* [HISPA] la mueve transform */
 
 	/**\todo ensure containing box is large enough after moving boxes */
 
@@ -5480,6 +5522,8 @@ layout_position_relative(
 					unit_len_ctx, box, &x, &y);
 		else
 			x = y = 0;
+		/* [HISPA] y lo que lo mueve transform (translate) */
+		mueve = layout_hispa_transform(unit_len_ctx, box, &x, &y);
 
 		/* Adjust float coordinates.
 		 * (note float x and y are relative to their block formatting
@@ -5518,7 +5562,7 @@ layout_position_relative(
 		/* Ignore things we're not interested in. */
 		if (!box->style || (box->style &&
 				css_computed_position(box->style) !=
-				CSS_POSITION_RELATIVE))
+				CSS_POSITION_RELATIVE && !mueve))
 			continue;
 
 		box->x += x;

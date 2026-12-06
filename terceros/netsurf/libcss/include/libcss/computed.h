@@ -540,6 +540,12 @@ uint8_t css_computed_grid_column(
 		const css_computed_style *style,
 		lwc_string **text);
 
+/* [HISPA] transform: lo que se mueve en x y en y (CSS_TRANSFORM_SET) */
+uint8_t css_computed_transform(
+		const css_computed_style *style,
+		css_fixed *x, css_unit *x_unit,
+		css_fixed *y, css_unit *y_unit);
+
 #ifdef __cplusplus
 }
 #endif

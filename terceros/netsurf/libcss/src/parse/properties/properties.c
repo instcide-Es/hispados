@@ -170,7 +170,8 @@ const css_prop_handler property_handlers[LAST_PROP + 1 - FIRST_PROP] =
 	css__parse_border_bottom_left_radius,
 	css__parse_box_shadow,
 	css__parse_grid_template_columns,
-	css__parse_grid_column
+	css__parse_grid_column,
+	css__parse_transform
 };
 
 /** Mapping from property bytecode index to bytecode unit class mask. */
@@ -283,6 +284,7 @@ const uint32_t property_unit_mask[CSS_N_PROPERTIES] = {
 	[CSS_PROP_BOX_SHADOW]            = UNIT_LENGTH,
 	[CSS_PROP_GRID_TEMPLATE_COLUMNS] = 0,
 	[CSS_PROP_GRID_COLUMN]           = 0,
+	[CSS_PROP_TRANSFORM]             = UNIT_LENGTH | UNIT_PCT,
 	[CSS_PROP_OPACITY]               = UNIT_MASK_OPACITY,
 	[CSS_PROP_FILL_OPACITY]          = UNIT_MASK_FILL_OPACITY,
 	[CSS_PROP_STROKE_OPACITY]        = UNIT_MASK_STROKE_OPACITY,

@@ -82,6 +82,7 @@ const stringmap_entry stringmap[LAST_KNOWN] = {
 	SMAP("not"),
 	SMAP("focus-within"), /* [HISPA] */
 	SMAP("focus-visible"),
+	SMAP("has"),
 
 	SMAP("first-line"),
 	SMAP("first-letter"),
@@ -247,6 +248,7 @@ const stringmap_entry stringmap[LAST_KNOWN] = {
 	SMAP("box-shadow"),
 	SMAP("grid-template-columns"),
 	SMAP("grid-column"),
+	SMAP("transform"),
 
 	SMAP("inherit"),
 	SMAP("unset"),
@@ -505,6 +507,10 @@ const stringmap_entry stringmap[LAST_KNOWN] = {
 	SMAP("grid"),
 	SMAP("inline-grid"),
 	SMAP("sticky"),
+	SMAP("translate"),
+	SMAP("translatex"),
+	SMAP("translatey"),
+	SMAP("translate3d"),
 
 	SMAP("aliceblue"),
 	SMAP("antiquewhite"),

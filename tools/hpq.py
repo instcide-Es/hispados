@@ -847,7 +847,9 @@ OPCIONALES = [
     # X:\USUARIOS\<c>\AJUSTES\NAVEGA (su dueño Y el Navegador); pide la base 0.8.15 (la que las muda)
     # (0.8.17) 0.2.6: (auditoría del 02/12/2026) la caché de guiones, por su CONTENIDO (w32/surf y w32/navega)
     # (0.8.18) 0.2.7: (auditoría del 02/12/2026) nada activo por http en una página https; el candado, solo con todo cifrado
-    ('navega', '0.2.7', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+    # (0.8.19) 0.2.8: el menú lateral de clicgest.es (transform: translate, :has() y calc() en
+    # libcss/NetSurf/cssvar.c: docs/PENTIUM.md, «navega 0.2.8»; se hizo como «0.2.6» sobre la 0.8.16)
+    ('navega', '0.2.8', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
      'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]

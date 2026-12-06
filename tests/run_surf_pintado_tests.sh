@@ -144,5 +144,53 @@ chk('con la página desplazada (300), lo fijo sigue llevándose el clic donde se
 sys.exit(fallo)
 EOP
 else echo "  FAIL surfppm no pinta tests/surf/movil.html"; r=1; fi
+# (navega 0.2.3) un menú lateral como el de ClicGest (tests/surf/lateral.html):
+# transform (translateX(-100%) fuera de la ventana hasta que se abre con
+# translateX(0); translateY(-50%) del tirador), calc() con vh, max() y env()
+# (el alto bajo la cinta: hasta abajo, ni más ni menos), :has() (el botón y el
+# contenido bajan lo que mide la cinta) y el fondo rgba() debajo del menú
+sed 's/<aside class="lado">/<aside class="lado abierto">/; s/<div class="cinta"><\/div>/<div class="cinta"><\/div><div id="fondo" class="abierto"><\/div><button class="boton">X<\/button>/' \
+  tests/surf/lateral.html > $T/lat_abierto.html
+sed 's/<html lang="es">/<html lang="es" class="plegado">/' tests/surf/lateral.html > $T/lat_plegado.html
+if build/anf/surfppm -w 1200 -h 420 -o $T/l1.ppm tests/surf/lateral.html > /dev/null 2>&1 \
+   && build/anf/surfppm -w 1200 -h 420 -o $T/l2.ppm $T/lat_plegado.html > /dev/null 2>&1 \
+   && build/anf/surfppm -w 800 -h 420 -o $T/l3.ppm -enlace 100 330 tests/surf/lateral.html > $T/l3.txt 2>&1 \
+   && build/anf/surfppm -w 800 -h 420 -o $T/l4.ppm -enlace 100 330 -enlace 100 70 $T/lat_abierto.html > $T/l4.txt 2>&1; then
+  python3 -I - $T/l1.ppm $T/l2.ppm $T/l3.ppm $T/l4.ppm $T/l3.txt $T/l4.txt <<'EOP' || r=1
+import sys
+def lee(f):
+    d = open(f, 'rb').read().split(b'\n', 3)
+    w, h = map(int, d[1].split())
+    return lambda x, y: tuple(d[3][(y * w + x) * 3:(y * w + x) * 3 + 3])
+def cerca(c, r, tol=12):
+    return all(abs(a - b) <= tol for a, b in zip(c, r))
+def enlaces(f):
+    e = {}
+    for l in open(f):
+        if l.startswith('enlace '):
+            _, x, y, u = l.split()
+            e[(int(x), int(y))] = u.split('?')[-1]
+    return e
+fallo = 0
+def chk(nombre, ok):
+    global fallo
+    print('  %s %s' % ('OK  ' if ok else 'FAIL', nombre))
+    if not ok: fallo = 1
+l1, l2, l3, l4 = (lee(f) for f in sys.argv[1:5])
+e3, e4 = enlaces(sys.argv[5]), enlaces(sys.argv[6])
+MENU, BORDE, TIRADOR, FONDO, BLOQUE, BOTON = (15, 23, 42), (255, 0, 255), (34, 197, 94), (244, 246, 248), (223, 230, 238), (30, 58, 138)
+chk('menú lateral fijo bajo la cinta, a la vista en una ventana ancha', cerca(l1(100, 60), MENU) and cerca(l1(100, 45), (245, 158, 11)))
+chk('calc(100vh - 50px) !important: el menú llega justo abajo (su borde de abajo, a la vista)', cerca(l1(100, 417), BORDE) and cerca(l1(100, 412), MENU))
+chk('transform: translateY(-50%): el tirador, centrado en vertical (de 178 a 242)', cerca(l1(228, 185), TIRADOR) and cerca(l1(228, 238), TIRADOR) and not cerca(l1(228, 250), TIRADOR) and not cerca(l1(228, 172), TIRADOR))
+chk('plegado (translateX(-100%)): fuera de la ventana, y el tirador a la izquierda', not cerca(l2(100, 200), MENU) and cerca(l2(9, 210), TIRADOR))
+chk('ventana estrecha: el menú, fuera (translateX(-100%)), y sus enlaces no se pulsan', not cerca(l3(100, 200), MENU) and not cerca(l3(100, 60), MENU) and e3.get((100, 330)) == '-')
+chk(':has(.cinta) y calc(50px + max(60px, env(...))): el contenido baja lo que mide la cinta (110)', cerca(l3(400, 100), FONDO) and cerca(l3(400, 115), BLOQUE))
+chk('abierto (translateX(0)): el menú a la vista, entero y sin oscurecer', cerca(l4(100, 200), MENU) and cerca(l4(100, 417), BORDE))
+chk('el fondo rgba(0, 0, 0, .5) oscurece lo de detrás, pero no el menú (z-index)', cerca(l4(600, 300), (111, 115, 119), 16))
+chk(':has(.cinta): el botón ☰, bajo la cinta (de 58 a 102)', cerca(l4(30, 62), BOTON) and cerca(l4(30, 98), BOTON) and not cerca(l4(30, 54), BOTON))
+chk('abierto: sus enlaces se pulsan (el menú está encima del fondo)', e4.get((100, 330)) == 'lateral-8')
+sys.exit(fallo)
+EOP
+else echo "  FAIL surfppm no pinta tests/surf/lateral.html"; r=1; fi
 [ -n "${GUARDAR:-}" ] && { mkdir -p "$GUARDAR"; python3 -I tests/tools/ppm2png.py $T/p.ppm "$GUARDAR"/pintado.png; }
 exit $r

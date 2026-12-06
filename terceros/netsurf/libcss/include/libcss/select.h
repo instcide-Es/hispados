@@ -45,7 +45,9 @@ typedef struct css_select_results {
 } css_select_results;
 
 typedef enum css_select_handler_version {
-	CSS_SELECT_HANDLER_VERSION_1 = 1
+	CSS_SELECT_HANDLER_VERSION_1 = 1,
+	/* [HISPA] con node_has_selector (:has()) al final */
+	CSS_SELECT_HANDLER_VERSION_HISPA_HAS = 2
 } css_select_handler_version;
 
 typedef struct css_select_handler {
@@ -148,6 +150,14 @@ typedef struct css_select_handler {
 	 */
 	css_error (*get_libcss_node_data)(void *pw, void *node,
 			void **libcss_node_data);
+
+	/**
+	 * [HISPA] :has(): ¿hay, dentro de node, algo que case con el
+	 * selector (relativo: «.a», «> .a», «+ .a», «~ .a»)? (desde
+	 * CSS_SELECT_HANDLER_VERSION_HISPA_HAS)
+	 */
+	css_error (*node_has_selector)(void *pw, void *node,
+			lwc_string *selector, bool *match);
 } css_select_handler;
 
 /**

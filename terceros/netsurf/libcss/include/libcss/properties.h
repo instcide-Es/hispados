@@ -150,6 +150,8 @@ enum css_properties_e {
 	CSS_PROP_BOX_SHADOW			= 0x083,
 	CSS_PROP_GRID_TEMPLATE_COLUMNS		= 0x084,
 	CSS_PROP_GRID_COLUMN			= 0x085,
+	/* [HISPA] transform: lo que mueve (translate), como position: relative */
+	CSS_PROP_TRANSFORM			= 0x086,
 
 	CSS_N_PROPERTIES
 };
@@ -948,6 +950,16 @@ enum css_grid_column_e {
 	CSS_GRID_COLUMN_INHERIT			= 0x0,
 	CSS_GRID_COLUMN_AUTO			= 0x1,
 	CSS_GRID_COLUMN_SET			= 0x1
+};
+
+/* [HISPA] transform: solo lo que mueve (translate, translateX, translateY,
+ * translate3d: x e y, en longitud o en % del propio borde); lo demás
+ * (rotate, scale...) se lee y no se guarda. El layout de NetSurf lo suma como
+ * un position: relative (layout.c, layout_position_relative) */
+enum css_transform_e {
+	CSS_TRANSFORM_INHERIT			= 0x0,
+	CSS_TRANSFORM_NONE			= 0x1,
+	CSS_TRANSFORM_SET			= 0x2
 };
 
 #ifdef __cplusplus

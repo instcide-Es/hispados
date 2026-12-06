@@ -422,3 +422,78 @@ css_error css__compose_grid_column(const css_computed_style *parent,
 	return css__copy_grid_column(type == CSS_GRID_COLUMN_INHERIT ? parent : child,
 			result);
 }
+
+/* ---- transform: lo que mueve (x e y) ---- */
+
+css_error css__cascade_transform(uint32_t opv, css_style *style,
+		css_select_state *state)
+{
+	uint16_t value = CSS_TRANSFORM_INHERIT;
+	css_fixed len[2] = { 0, 0 };
+	uint32_t unit[2] = { UNIT_PX, UNIT_PX };
+	int i;
+
+	if (hasFlagValue(opv) == false) {
+		switch (getValue(opv)) {
+		case TRANSFORM_NONE:
+			value = CSS_TRANSFORM_NONE;
+			break;
+		case TRANSFORM_SET:
+			value = CSS_TRANSFORM_SET;
+			for (i = 0; i < 2; i++) {
+				len[i] = *((css_fixed *) style->bytecode);
+				advance_bytecode(style, sizeof(css_fixed));
+				unit[i] = *((uint32_t *) style->bytecode);
+				advance_bytecode(style, sizeof(uint32_t));
+			}
+			break;
+		}
+	}
+	for (i = 0; i < 2; i++)
+		unit[i] = css__to_css_unit(unit[i]);
+
+	if (css__outranks_existing(getOpcode(opv), isImportant(opv), state,
+			getFlagValue(opv))) {
+		return set_transform(state->computed, value,
+				len[0], unit[0], len[1], unit[1]);
+	}
+	return CSS_OK;
+}
+
+css_error css__set_transform_from_hint(const css_hint *hint,
+		css_computed_style *style)
+{
+	(void) hint;
+	return set_transform(style, CSS_TRANSFORM_NONE, 0, CSS_UNIT_PX,
+			0, CSS_UNIT_PX);
+}
+
+css_error css__initial_transform(css_select_state *state)
+{
+	return set_transform(state->computed, CSS_TRANSFORM_NONE,
+			0, CSS_UNIT_PX, 0, CSS_UNIT_PX);
+}
+
+css_error css__copy_transform(const css_computed_style *from,
+		css_computed_style *to)
+{
+	css_fixed l[2] = { 0, 0 };
+	css_unit u[2] = { CSS_UNIT_PX, CSS_UNIT_PX };
+	uint8_t type = get_transform(from, &l[0], &u[0], &l[1], &u[1]);
+
+	if (from == to)
+		return CSS_OK;
+	return set_transform(to, type, l[0], u[0], l[1], u[1]);
+}
+
+css_error css__compose_transform(const css_computed_style *parent,
+		const css_computed_style *child,
+		css_computed_style *result)
+{
+	css_fixed l[2];
+	css_unit u[2];
+	uint8_t type = get_transform(child, &l[0], &u[0], &l[1], &u[1]);
+
+	return css__copy_transform(
+			type == CSS_TRANSFORM_INHERIT ? parent : child, result);
+}
