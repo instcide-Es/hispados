@@ -253,6 +253,52 @@ mcopy -o -i "$D13@@$s13o" "$E13/local.env.sig" ::boot/grub/local.env.sig
 mtype -i "$D13@@$s13o" ::boot/A/prog/HOLA > "$E13/hola.bin"; mtype -i "$D13@@$s13o" ::boot/A/prog/HOLA.sig > "$E13/hola.sig"
 mcopy -o -i "$D13@@$s13o" "$E13/hola.bin" ::boot/A/prog/ADMIN; mcopy -o -i "$D13@@$s13o" "$E13/hola.sig" ::boot/A/prog/ADMIN.sig
 arr13 "$E13/a1.txt" "$NV13" "$SB_C" "$SB_V" "^/> " 'salir{intro}' 300; c=$?
+# ---- 7 b. [SB-1] el sistema en OTRO disco que el del arranque: no se arranca ----
+# (0.16.3) Dos NVMe con lo mismo instalado; en el del arranque (bootindex=0)
+# el FAT del sistema (gpt3) con otro número de serie: la búsqueda de efi.cfg
+# solo lo encuentra en el otro disco. Lo esperado: el aviso «el sistema no
+# está en el disco del arranque» y nada más (ni el núcleo ni firmado.cfg).
+# Y, para ver que la prueba lo coge, lo mismo con el efi.cfg de antes de la
+# 0.16.3 (con «exit», que no está en nuestro GRUB), firmado con la misma
+# clave: ese SÍ arrancaba el sistema del otro disco.
+D13B=$E13/otro.img; cp --sparse=always "$D13" "$D13B"
+lab13=$(mlabel -i "$D13@@$s13o" -s :: 2> /dev/null | sed 's/^ *Volume label is *//; s/ *$//; s/.*has no label.*//')
+mlabel -i "$D13@@$s13o" -N 0BADF00D "::$lab13" > /dev/null 2>&1
+NV13B="-drive file=$D13,if=none,id=n0,format=raw -device nvme,drive=n0,serial=hispa13,addr=0x6,bootindex=0 -drive file=$D13B,if=none,id=n1,format=raw -device nvme,drive=n1,serial=otro13,addr=0x7,bootindex=1"
+arr13 "$E13/o1.txt" "$NV13B" "$SB_C" "$SB_V" "" "" 60; co1=$?
+mtype -i "$D13@@$e13" ::EFI/HISPA64/grub.cfg > "$E13/efi-nuevo.cfg"; mtype -i "$D13@@$e13" ::EFI/HISPA64/grub.cfg.sig > "$E13/efi-nuevo.cfg.sig"
+cat > "$E13/efi-viejo.cfg" <<'VIEJO'
+set serie=
+set disco=
+regexp --set=1:disco '^\(([^,)]+)' "$cmdpath"
+if [ -f $prefix/grubenv ]; then load_env --skip-sig --file $prefix/grubenv serie; fi
+if regexp '^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$' "$serie"; then
+  search --no-floppy --fs-uuid --set=root --hint=$disco,gpt3 $serie
+else
+  search --no-floppy --file --set=root --hint=$disco,gpt3 /HISPA64.ID
+fi
+set rd=
+regexp --set=1:rd '^\(?([^,)]+)' "$root"
+if [ "$rd" != "$disco" ]; then
+  echo "Hispa-64: el sistema no está en el disco del arranque ($disco; sale $root): no se arranca."
+  sleep 10
+  exit
+fi
+set prefix=($root)/boot/grub
+configfile ($root)/boot/grub/firmado.cfg
+VIEJO
+"$FD13/firma.sh" "$K13" sig "$E13/efi-viejo.cfg" > /dev/null 2>&1
+mcopy -o -i "$D13@@$e13" "$E13/efi-viejo.cfg" ::EFI/HISPA64/grub.cfg; mcopy -o -i "$D13@@$e13" "$E13/efi-viejo.cfg.sig" ::EFI/HISPA64/grub.cfg.sig
+arr13 "$E13/o2.txt" "$NV13B" "$SB_C" "$SB_V" "^/> " 'salir{intro}' 300; co2=$?
+# (lo de antes, otra vez en su sitio: el efi.cfg nuevo y el número de serie)
+mcopy -o -i "$D13@@$e13" "$E13/efi-nuevo.cfg" ::EFI/HISPA64/grub.cfg; mcopy -o -i "$D13@@$e13" "$E13/efi-nuevo.cfg.sig" ::EFI/HISPA64/grub.cfg.sig
+mlabel -i "$D13@@$s13o" -N "$(mtype -i "$D13@@$e13" ::EFI/HISPA64/grubenv | sed -n 's/^serie=\([0-9A-F]*\)-\([0-9A-F]*\)$/\1\2/p')" "::$lab13" > /dev/null 2>&1
+rm -f "$D13B" "$E13/efi-viejo.cfg"*
+if [ $co1 != 85 ] && hay13 "$E13/o1.txt" "Hispa-64: el sistema no est.* en el disco del arranque (hd[0-9]; sale hd[0-9],gpt3): no se arranca." \
+   && ! hay13 "$E13/o1.txt" "Hispa-64 0.16.3 ─ Copyright" && ! hay13 "$E13/o1.txt" "^Cargador: GRUB" \
+   && hay13 "$E13/o2.txt" "Hispa-64: el sistema no est.* en el disco del arranque" && hay13 "$E13/o2.txt" "Hispa-64 0.16.3 ─ Copyright" && hay13 "$E13/o2.txt" "^Cargador: GRUB"; then
+  ok "[etapa 13] [SB-1] con el sistema en otro disco que el del arranque, no se arranca y lo dice («el sistema no está $(s13 "$E13/o1.txt" | grep -ao 'en el disco del arranque ([^)]*)' | head -1)»), y nada más; con el efi.cfg de antes de la 0.16.3 («exit», que no está en nuestro GRUB) se arrancaba el del otro disco (el aviso salía, pero se seguía: «$(s13 "$E13/o2.txt" | grep -a '^Sistema: ' | head -1 | cut -c1-80)»)"
+else ko "[etapa 13] [SB-1] con el sistema en otro disco (códigos $co1 y $co2): $(s13 "$E13/o1.txt" | grep -aE 'Hispa-64|error|Cargador|Sistema' | head -3 | cut -c1-120 | paste -sd '|') || $(s13 "$E13/o2.txt" | grep -aE 'Hispa-64|error|^Sistema|Cargador' | head -4 | cut -c1-120 | paste -sd '|')"; fi
 # y con el núcleo de la copia A cambiado
 mtype -i "$D13@@$s13o" ::boot/A/HISPA64.BIN > "$E13/n.bin"
 printf '\x5a' | dd of="$E13/n.bin" bs=1 seek=4096 conv=notrunc status=none
