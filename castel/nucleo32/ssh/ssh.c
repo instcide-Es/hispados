@@ -524,6 +524,21 @@ static int espera_kex(struct ssh *s, const u8 **pl, u32 *n)
 	}
 }
 
+/* [Hispa-Servidor, fase 1] la firma del resumen con la llave del equipo: aquí,
+ * o fuera (el monitor de SSHD, con la separación de privilegios) */
+static int firma_servidor(struct ssh *s, const u8 h[32], u8 firma[64])
+{
+	if (s->firma_fuera) {
+		if (s->firma_fuera(s, h, firma) < 0) {
+			formatear(s->error, sizeof s->error, "el monitor no firma");
+			return -1;
+		}
+		return 0;
+	}
+	crypto_ed25519_sign(firma, s->host_secreta, h, 32);
+	return 0;
+}
+
 static int intercambio(struct ssh *s)
 {
 	u8 xs[32], xp[32], suya[32], k[32], kmp[40], h[32], m[1400];
@@ -563,7 +578,8 @@ static int intercambio(struct ssh *s)
 				return -1;
 			ssh_blob_ed25519(s->host_publica, blob);
 			resumen_n(s, blob, 51, qc, MLKEM_EK + 32, qs, MLKEM_CT + 32, kmp, nk, h);
-			crypto_ed25519_sign(firma, s->host_secreta, h, 32);
+			if (firma_servidor(s, h, firma) < 0)
+				return -1;
 			sb_inicia(&b, m, sizeof m);
 			sb_u8(&b, SSH_KEX_ECDH_REPLY);
 			sb_cad(&b, blob, 51);
@@ -672,7 +688,8 @@ static int intercambio(struct ssh *s)
 		nk = km.n;
 		ssh_blob_ed25519(s->host_publica, blob);
 		resumen(s, blob, 51, suya, xp, kmp, nk, h);
-		crypto_ed25519_sign(firma, s->host_secreta, h, 32);
+		if (firma_servidor(s, h, firma) < 0)
+			return -1;
 		sb_inicia(&b, m, sizeof m);
 		sb_u8(&b, SSH_KEX_ECDH_REPLY);
 		sb_cad(&b, blob, 51);

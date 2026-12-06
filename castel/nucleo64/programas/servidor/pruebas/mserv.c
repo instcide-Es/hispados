@@ -18,8 +18,19 @@
  *   MSERV cuenta          cuántos procesos hay (de /proc)
  *   MSERV cf ORDEN...     cada ORDEN a /dev/cortafuegos («bien» o el error) y
  *                         luego lo que dice (las líneas vet*)
+ *   MSERV carpeta OTRA    [fase 1] dónde puede escribir un servicio: en su
+ *                         carpeta (HISPA_CARPETA) y su TMPDIR sí; en /tmp, en
+ *                         la casa, en /casa/.servicios/OTRA y en su alias 8.3,
+ *                         no; ni leer OTRA; y lo que dice stat de la suya
+ *   MSERV banner6 PUERTO  [fase 1] el saludo de lo que escucha en [::1]:PUERTO
+ *   MSERV limites         [fase 1] sus límites (getrlimit) y que se cumplen:
+ *                         un mmap más grande que RLIMIT_AS, abrir hasta
+ *                         RLIMIT_NOFILE y bifurcar hasta RLIMIT_NPROC
  */
 #define _GNU_SOURCE
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -212,6 +223,102 @@ int main(int argc, char **argv)
 				if (!strncmp(l, "vet", 3))
 					printf("cf: %s\n", l);
 		}
+		return 0;
+	}
+	if (argc >= 3 && !strcmp(argv[1], "carpeta")) {
+		const char *c = getenv("HISPA_CARPETA"), *td = getenv("TMPDIR");
+		char r[600];
+		struct stat st;
+		DIR *d;
+		int fd;
+#define PRUEBA(nombre, ruta) do { fd = open(ruta, O_WRONLY | O_CREAT | O_TRUNC, 0600); \
+		printf("carpeta: %s=%s\n", nombre, fd >= 0 ? "bien" : strerror(errno)); if (fd >= 0) { if (write(fd, "x\n", 2) != 2) printf("carpeta: write mal\n"); close(fd); } } while (0)
+		if (!c || !td) {
+			printf("carpeta: sin HISPA_CARPETA o TMPDIR\n");
+			return 1;
+		}
+		printf("carpeta: HOME=%s TMPDIR=%s\n", getenv("HOME") ? getenv("HOME") : "-", td);
+		snprintf(r, sizeof r, "%s/datos.txt", c);
+		PRUEBA("propia", r);
+		snprintf(r, sizeof r, "%s/sub", c);
+		printf("carpeta: mkdir=%s\n", mkdir(r, 0700) == 0 || errno == EEXIST ? "bien" : strerror(errno));
+		snprintf(r, sizeof r, "%s/x.txt", td);
+		PRUEBA("tmpdir", r);
+		PRUEBA("tmp", "/tmp/de-un-servicio.txt");
+		PRUEBA("casa", "/casa/de-un-servicio.txt");
+		snprintf(r, sizeof r, "/casa/.servicios/%s/intruso.txt", argv[2]);
+		PRUEBA("otra", r);
+		PRUEBA("alias", "/casa/.servicios/CARPET~1/intruso.txt");
+		snprintf(r, sizeof r, "/casa/.servicios/%s", argv[2]);
+		d = opendir(r);
+		printf("carpeta: leer_otra=%s\n", d ? "bien" : strerror(errno));
+		if (d)
+			closedir(d);
+		printf("carpeta: borrar_la_suya=%s\n", rmdir(c) == 0 ? "bien" : strerror(errno));
+		if (stat(c, &st) == 0)
+			printf("carpeta: stat uid %u modo %o\n", (unsigned)st.st_uid, (unsigned)(st.st_mode & 07777));
+		printf("carpeta: fin\n");
+		return 0;
+	}
+	if (argc >= 3 && !strcmp(argv[1], "banner6")) {
+		struct sockaddr_in6 a;
+		char b[256];
+		int fd = socket(AF_INET6, SOCK_STREAM, 0), n;
+		memset(&a, 0, sizeof a);
+		a.sin6_family = AF_INET6;
+		a.sin6_port = htons(atoi(argv[2]));
+		a.sin6_addr = in6addr_loopback;
+		if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+			printf("banner6: %s\n", strerror(errno));
+			return 1;
+		}
+		n = read(fd, b, sizeof b - 1);
+		b[n > 0 ? n : 0] = 0;
+		b[strcspn(b, "\r\n")] = 0;
+		printf("banner6: %s\n", b);
+		close(fd);
+		return 0;
+	}
+	if (argc >= 2 && !strcmp(argv[1], "limites")) {
+		struct rlimit a, f, n;
+		void *m;
+		int k, abiertos = 0, hijos = 0, e_fork = 0;
+		pid_t ps[64];
+		getrlimit(RLIMIT_AS, &a);
+		getrlimit(RLIMIT_NOFILE, &f);
+		getrlimit(RLIMIT_NPROC, &n);
+		printf("limites: as=%lld nofile=%lld nproc=%lld\n", (long long)a.rlim_cur, (long long)f.rlim_cur, (long long)n.rlim_cur);
+		m = mmap(0, a.rlim_cur != RLIM_INFINITY ? a.rlim_cur + 4096 : 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		printf("limites: mmap_grande=%s\n", m == MAP_FAILED ? strerror(errno) : "bien");
+		m = mmap(0, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+		printf("limites: mmap_1MB=%s\n", m == MAP_FAILED ? strerror(errno) : "bien");
+		for (k = 0; k < 70000; k++) {
+			if (open("/dev/null", O_RDONLY) < 0) {
+				printf("limites: abiertos=%d (%s)\n", abiertos + 3, strerror(errno));
+				break;
+			}
+			abiertos++;
+		}
+		for (k = 3; k < abiertos + 3; k++)
+			close(k);
+		for (k = 0; k < 64; k++) {
+			pid_t p = fork();
+			if (p == 0) {
+				sleep(30);
+				_exit(0);
+			}
+			if (p < 0) {
+				e_fork = errno;
+				break;
+			}
+			ps[hijos++] = p;
+		}
+		printf("limites: hijos=%d (%s)\n", hijos, e_fork ? strerror(e_fork) : "sin tope");
+		for (k = 0; k < hijos; k++) {
+			kill(ps[k], SIGKILL);
+			waitpid(ps[k], 0, 0);
+		}
+		printf("limites: fin\n");
 		return 0;
 	}
 	if (argc >= 2 && !strcmp(argv[1], "cuenta")) {
