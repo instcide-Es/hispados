@@ -98,6 +98,14 @@ if grep -q '^importadas 1 filas' <<< "$h1" && ! grep -q -E 'AddressSanitizer|run
    && grep -q 'rc=0' <<< "$h3" && grep -q "^'=HYPERLINK" hostil4-sal.csv && grep -q -- ';-5' hostil4-sal.csv; then
   ok "(auditoría) lo hostil: 300 «0x80», 1e300, dos columnas de 70 letras iguales y una fórmula (al exportar, con apóstrofo; el -5, como número)"
 else ko "(auditoría) lo hostil: «$(head -c 200 <<< "$h1")» «$(head -c 200 <<< "$h2")» «$(tail -c 100 <<< "$h3")» $(head -3 hostil4-sal.csv 2>/dev/null | paste -sd '|')"; fi
+# (auditoría 06/12/2026) unas comillas sin cerrar: antes se importaba la fila
+# 1 y se perdía en silencio lo demás (desde las comillas hasta el final)
+printf 'Nombre;Nota\nAna;"buena\nLuis;mala\nEva;regular\n' > comillas.csv
+cs=$(lim "$D" --csv-a-base comillas.csv hostil.sqlite C1 2>&1; echo "rc=$?")
+if grep -q 'comillas sin cerrar (en la fila 2): no se ha importado nada' <<< "$cs" && ! grep -q '^importadas' <<< "$cs" \
+   && ! grep -q -E 'AddressSanitizer|runtime error' <<< "$cs"; then
+  ok "(auditoría) unas comillas sin cerrar: no se importa nada y se dice en qué fila"
+else ko "(auditoría) comillas sin cerrar: «$(head -c 300 <<< "$cs")»"; fi
 inf=$(lim "$D" --informe socios.sqlite Socios informe.pdf --agrupa Población --totales --titulo "Socios por población" 2>&1)
 lim "$D" --informe socios.sqlite Socios largo.pdf --apaisado "Nombre!=" > /dev/null 2>&1
 if command -v pdftotext > /dev/null; then

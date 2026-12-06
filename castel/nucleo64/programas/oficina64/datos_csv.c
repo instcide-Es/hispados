@@ -58,6 +58,7 @@ typedef struct {
 typedef struct {
 	fila_t *f;
 	int n, cabe;
+	int com_fila;	/* la fila (desde 1) de unas comillas sin cerrar; 0 si no */
 } csv_t;
 
 static void csv_suelta(csv_t *t)
@@ -131,8 +132,13 @@ static int lee_csv(const char *s, char sep, csv_t *t)
 		char c = *s;
 
 		if (com) {
-			if (!c)
-				break;
+			/* (auditoría 06/12/2026) unas comillas sin cerrar hasta el final:
+			 * antes se salía sin más y se perdía en silencio todo lo que
+			 * venía detrás de ellas; ahora no se importa nada y se dice */
+			if (!c) {
+				t->com_fila = t->n + 1;
+				goto mal;
+			}
 			if (c == '"') {
 				if (s[1] == '"') {
 					buf_c(&b, '"');
@@ -193,6 +199,13 @@ static int lee_csv(const char *s, char sep, csv_t *t)
 	return b.mal ? -1 : 0;
 mal:
 	buf_suelta(&b);
+	if (f.c) {
+		int j;
+
+		for (j = 0; j < f.n; j++)
+			free(f.c[j]);
+		free(f.c);
+	}
 	return -1;
 }
 
@@ -324,7 +337,10 @@ int dm_importa_csv(const char *ruta, const char *tabla, int *filas, const char *
 	}
 	sep = adivina_sep(txt);
 	if (lee_csv(txt, sep, &t) || t.n < 1) {
-		fmt(err, sizeof err, "«%s» está vacío o no se entiende", sin_carpeta(ruta));
+		if (t.com_fila)
+			fmt(err, sizeof err, "«%s» tiene unas comillas sin cerrar (en la fila %d): no se ha importado nada", sin_carpeta(ruta), t.com_fila);
+		else
+			fmt(err, sizeof err, "«%s» está vacío o no se entiende", sin_carpeta(ruta));
 		goto fin;
 	}
 	for (i = 0; i < t.n; i++)
