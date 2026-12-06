@@ -82,6 +82,10 @@ struct ssh {
 	u32 plazo_saludo;		/* (0.8.15, R5) los segundos para el saludo y el intercambio (0: 60) */
 	int a_destiempo;		/* (0.8.15, R5) ssh_empieza ha fallado por el plazo (no porque la otra punta cierre) */
 	int pq;				/* [Hispa-Servidor] el intercambio es mlkem768x25519-sha256 (con SSH_MLKEM) */
+	/* [Hispa-Servidor, fase 1] la separación de privilegios de SSHD: si no es
+	 * nulo, el servidor no firma con host_secreta (que no tiene) sino con
+	 * esto (lo firma el monitor, con la llave del equipo); 0 bien, -1 mal */
+	int (*firma_fuera)(struct ssh *s, const u8 h[32], u8 firma[64]);
 };
 
 /* lo pone el programa: el cliente comprueba la llave del servidor (blob: el
