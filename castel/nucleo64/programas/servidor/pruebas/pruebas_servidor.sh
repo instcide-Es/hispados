@@ -4,7 +4,7 @@
 # Hispa-Servidor, fase 0 (docs/64/SERVIDOR.md): las pruebas del servidor.
 # En T: el núcleo (HISPA64.BIN y HISPA64.SIM) y los programas (T/prog, con
 # SERVICIO, HORAD, MSERV, SSHD, SEGURIDAD y ORDENES). PARTES (todas si no se
-# dice): anfitrion pq qemu.
+# dice): anfitrion pq firma qemu.
 #   anfitrion  el gestor (SERVICIO) en Linux, sin root: las dependencias en
 #              orden, la espera que se dobla, FALLIDO tras los intentos, para,
 #              arranca, reinicia, el SIGKILL al que no para, el registro con la
@@ -15,6 +15,11 @@
 #              (una vuelta y el rechazo implícito) y el SSH de Hispa-64 contra
 #              el sshd de OpenSSH del anfitrión que solo deja ese intercambio
 #              (OpenSSH 9.9 o más; sin root: entra como el usuario de la prueba)
+#   firma      [etapa 4] la doble firma de las actualizaciones: ML-DSA-65
+#              (FIPS 204) contra los vectores de NIST ACVP; catalogo64.py y
+#              FIRMAPQ firman con Ed25519 y ML-DSA-65; firmacat.c (el de
+#              ACTUALIZAR) solo acepta las dos buenas (sin una, con un bit
+#              cambiado en cada una, el catálogo cambiado, sin clave...)
 #   qemu       Hispa-64 con «servidor» (y «tcp=galletas»: todas las
 #              conexiones, con SYN cookies) por multiboot, con la casa en un
 #              NVMe: los servicios de serie y los de la casa, sus usuarios, el
@@ -32,7 +37,7 @@ N64=$(cd "$SRV/../.." && pwd)
 R=$(cd "$N64/../.." && pwd)
 T=${1:?uso: pruebas_servidor.sh T [PARTES]}
 T=$(cd "$T" && pwd)
-PARTES=${2:-anfitrion pq qemu}
+PARTES=${2:-anfitrion pq firma qemu}
 W=$T/servidor; rm -rf "$W"; mkdir -p "$W"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
@@ -215,6 +220,115 @@ E
     else ko "[pq] SSH contra OpenSSH (mlkem): $c «$out» | $(paste -sd ' ' "$P/s.txt" | cut -c1-200) | $(grep -iE 'kex|error|fatal' "$P/sshd.log" | head -3 | paste -sd '|')"; fi
     para_grupos
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# [Hispa-Servidor, etapa 4] la doble firma de las actualizaciones: ML-DSA-65
+# (FIPS 204) contra los vectores de NIST; FIRMAPQ y catalogo64.py firman el
+# catálogo con las dos (Ed25519 y ML-DSA-65); y firmacat.c (lo mismo que usa
+# ACTUALIZAR) solo lo acepta con las dos buenas
+if [[ " $PARTES " == *" firma "* ]]; then
+  P=$W/firma; mkdir -p "$P/srv"
+  SSHD_=$R/castel/nucleo32/ssh
+  INS=$N64/programas/instalar
+  MC_=$R/terceros/monocypher
+  KD=$SSHD_/pruebas/mldsa65
+  if gcc -std=gnu11 -O2 -Wall -Wextra -I"$SSHD_" -o "$P/kat" "$KD/kat.c" "$SSHD_/mldsa65.c" 2> "$P/cc.txt" && [ ! -s "$P/cc.txt" ]; then
+    gzip -dc "$KD/acvp.txt.gz" | timeout 300 "$P/kat" > "$P/kat.txt" 2>&1
+    if [ $? = 0 ] && grep -q "^vectores de ACVP: 25 de keyGen, 90 de sigGen y 45 de sigVer$" "$P/kat.txt" && grep -q "^172 de 172 bien$" "$P/kat.txt"; then
+      ok "[firma] ML-DSA-65 contra los vectores de NIST ACVP (25 keyGen, 90 sigGen deterministas y «hedged», 45 sigVer) y 12 propias: $(tail -1 "$P/kat.txt")"
+    else ko "[firma] ML-DSA-65 y los vectores de NIST: $(grep -E '^MAL|bien$' "$P/kat.txt" | head -5 | paste -sd '|')"; fi
+  else ko "[firma] kat.c y mldsa65.c no se compilan sin avisos: $(head -3 "$P/cc.txt" | paste -sd ' ')"; fi
+  # sin avisos también con musl (estático, como ACTUALIZAR)
+  MU=$R/build/musl/bin/musl-gcc
+  if [ -x "$MU" ]; then
+    : > "$P/ccm.txt"
+    for f in "$SSHD_/mldsa65.c" "$INS/firmacat.c" "$SSHD_/mlkem768.c"; do
+      "$MU" -std=gnu11 -O2 -Wall -Wextra -I"$SSHD_" -I"$INS" -I"$MC_" -c "$f" -o "$P/$(basename "$f" .c).o" 2>> "$P/ccm.txt" || echo "no se compila $f" >> "$P/ccm.txt"
+    done
+    if [ ! -s "$P/ccm.txt" ]; then ok "[firma] mldsa65.c, firmacat.c y mlkem768.c (con keccak.h) se compilan con musl sin avisos (-Wall -Wextra)"
+    else ko "[firma] con musl: $(head -3 "$P/ccm.txt" | paste -sd ' ')"; fi
+  else echo "  (sin musl: la compilación con musl se salta)"; fi
+  # el par de claves de prueba (Ed25519 y ML-DSA-65) y un catálogo firmado con las dos
+  CT="python3 -I $INS/catalogo64.py"
+  export FIRMAPQ=$P/FIRMAPQ
+  gcc -std=gnu11 -O2 -Wall -Wextra -I"$SSHD_" -o "$FIRMAPQ" "$N64/firma/firmapq.c" "$SSHD_/mldsa65.c" 2> "$P/ccf.txt"
+  printf 'hola\n' > "$P/HOLA"
+  if [ ! -s "$P/ccf.txt" ] && PUB=$($CT clave "$P/k" 2> "$P/clave.txt") && PUBQ=$($CT publicapq "$P/k") && [ ${#PUB} = 64 ] && [ ${#PUBQ} = 3904 ] \
+     && [ "$(stat -c %a "$P/k.mldsa65")" = 600 ] && $CT paquete "$P/srv/hola-1.0.H64P" hola 1.0 "Prueba" "$P/HOLA" && $CT catalogo "$P/srv" --serie 7 > /dev/null \
+     && $CT firma "$P/srv" "$P/k" 2> "$P/firma.txt" && [ "$(wc -l < "$P/srv/CATALOGO.FIR")" = 2 ] \
+     && grep -qE $'^ed25519 [0-9a-f]{128}\r$' "$P/srv/CATALOGO.FIR" && grep -qE $'^mldsa65 [0-9a-f]{6618}\r$' "$P/srv/CATALOGO.FIR" \
+     && [ "$(head -c 8 "$P/srv/CATALOGO.FIR")" = "ed25519 " ] && $CT comprueba "$P/srv" "$PUB" "$PUBQ" > /dev/null; then
+    ok "[firma] FIRMAPQ se compila sin avisos; catalogo64.py hace el par de claves (la ML-DSA-65 en k.mldsa65, 600; su huella $($FIRMAPQ huella "$P/k.mldsa65")), firma con las dos (CATALOGO.FIR: «ed25519 » primero y «mldsa65 », 6618 cifras) y las comprueba"
+  else ko "[firma] catalogo64.py y FIRMAPQ no firman con las dos: $(cat "$P/ccf.txt" "$P/clave.txt" "$P/firma.txt" 2> /dev/null | head -3 | paste -sd ' ')"; fi
+  # firmacat.c, tal cual lo usa ACTUALIZAR (con monocypher y mldsa65.c)
+  cat > "$P/fcat.c" <<'E'
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "firmacat.h"
+static unsigned char *lee(const char *r, size_t *n) {
+  FILE *f = fopen(r, "rb"); unsigned char *d = malloc(1 << 20); *n = f ? fread(d, 1, 1 << 20, f) : 0; if (f) fclose(f); return d; }
+int main(int c, char **v) {   /* CATALOGO.TXT CATALOGO.FIR ED_HEX PQ_HEX|- */
+  size_t n, nf; unsigned char *cat = lee(v[1], &n), *fir = lee(v[2], &nf), ed[32], pq[MLDSA65_PK];
+  char por[400], corto[200]; int r;
+  (void)c; firmacat_hex(v[3], ed, 32);
+  if (strcmp(v[4], "-")) firmacat_hex(v[4], pq, MLDSA65_PK);
+  r = firmacat_comprueba(cat, n, fir, nf, ed, strcmp(v[4], "-") ? pq : NULL, por, sizeof por, corto, sizeof corto);
+  if (r) printf("MAL: %s\n%s\n", corto, por); else printf("bien\n");
+  return r ? 1 : 0; }
+E
+  if gcc -std=gnu11 -O2 -Wall -Wextra -I"$SSHD_" -I"$INS" -I"$MC_" -o "$P/fcat" "$P/fcat.c" "$INS/firmacat.c" "$SSHD_/mldsa65.c" "$MC_/monocypher.c" "$MC_/monocypher-ed25519.c" 2> "$P/ccc.txt"; then
+    S_=$P/srv
+    caso() {   # NOMBRE CATALOGO FIR CLAVE_PQ «lo que tiene que decir» (bien, o la línea «MAL: ...»)
+      local o; o=$("$P/fcat" "$2" "$3" "$PUB" "$4" 2>&1 | head -1)
+      if [ "$o" = "$5" ]; then ok "[firma] firmacat: $1: «$o»"; else ko "[firma] firmacat: $1: sale «$o» y no «$5»"; fi
+    }
+    caso "las dos firmas buenas: se acepta" "$S_/CATALOGO.TXT" "$S_/CATALOGO.FIR" "$PUBQ" "bien"
+    head -1 "$S_/CATALOGO.FIR" > "$P/sinpq.fir"
+    caso "sin la línea ML-DSA-65 (solo la Ed25519, buena): no" "$S_/CATALOGO.TXT" "$P/sinpq.fir" "$PUBQ" "MAL: al catálogo le falta la firma ML-DSA-65"
+    tail -1 "$S_/CATALOGO.FIR" > "$P/sined.fir"
+    caso "sin la línea Ed25519 (solo la ML-DSA-65, buena): no" "$S_/CATALOGO.TXT" "$P/sined.fir" "$PUBQ" "MAL: al catálogo le falta la firma Ed25519"
+    # un bit cambiado en la ML-DSA-65 (en medio de z) y en la Ed25519
+    python3 -I - "$S_/CATALOGO.FIR" "$P" <<'E'
+import sys
+l = open(sys.argv[1], 'rb').read().split(b'\r\n')
+def bit(h, i):
+    b = bytearray(bytes.fromhex(h.decode())); b[i] ^= 0x10; return b.hex().encode()
+q = l[1].split(b' '); e = l[0].split(b' ')
+open(sys.argv[2] + '/pqmala.fir', 'wb').write(l[0] + b'\r\n' + q[0] + b' ' + bit(q[1], 1700) + b'\r\n')
+open(sys.argv[2] + '/edmala.fir', 'wb').write(e[0] + b' ' + bit(e[1], 40) + b'\r\n' + l[1] + b'\r\n')
+open(sys.argv[2] + '/doble.fir', 'wb').write(l[0] + b'\r\n' + l[1] + b'\r\n' + l[1] + b'\r\n')
+open(sys.argv[2] + '/otra.fir', 'wb').write(l[0] + b'\r\nsphincs ' + b'ab' * 40 + b'\r\n' + l[1] + b'\n')
+E
+    caso "la ML-DSA-65 con un bit cambiado: no" "$S_/CATALOGO.TXT" "$P/pqmala.fir" "$PUBQ" "MAL: la firma del catálogo no es buena (ML-DSA-65)"
+    caso "la Ed25519 con un bit cambiado: no" "$S_/CATALOGO.TXT" "$P/edmala.fir" "$PUBQ" "MAL: la firma del catálogo no es buena (Ed25519)"
+    sed 's/^serie=7/serie=8/' "$S_/CATALOGO.TXT" > "$P/cambiado.txt"
+    caso "el catálogo cambiado después de firmar: no" "$P/cambiado.txt" "$S_/CATALOGO.FIR" "$PUBQ" "MAL: la firma del catálogo no es buena (ni Ed25519 ni ML-DSA-65)"
+    caso "la línea ML-DSA-65 dos veces: no" "$S_/CATALOGO.TXT" "$P/doble.fir" "$PUBQ" "MAL: CATALOGO.FIR mal hecho (mldsa65)"
+    caso "con una línea de otro algoritmo en medio (y \\n al final): no cuenta, se acepta" "$S_/CATALOGO.TXT" "$P/otra.fir" "$PUBQ" "bien"
+    caso "sin la clave ML-DSA-65 (la familia aún no tiene): no" "$S_/CATALOGO.TXT" "$S_/CATALOGO.FIR" "-" "MAL: sin la clave ML-DSA-65 de la familia"
+    $FIRMAPQ clave "$P/otra.pq" > "$P/otra.pub" 2> /dev/null
+    caso "con otra clave ML-DSA-65: no" "$S_/CATALOGO.TXT" "$S_/CATALOGO.FIR" "$(cat "$P/otra.pub")" "MAL: la firma del catálogo no es buena (ML-DSA-65)"
+    if "$P/fcat" "$S_/CATALOGO.TXT" "$P/pqmala.fir" "$PUB" "$PUBQ" | grep -q "^La firma del catálogo no es buena (la poscuántica, ML-DSA-65): o no es de la familia, o el catálogo se ha cambiado por el camino. No se usa nada de él.$"; then
+      ok "[firma] y el aviso, en español llano («La firma del catálogo no es buena (la poscuántica, ML-DSA-65): ...»)"
+    else ko "[firma] el aviso de la ML-DSA-65 mala no es el que toca"; fi
+  else ko "[firma] firmacat.c no se compila: $(head -3 "$P/ccc.txt" | paste -sd ' ')"; fi
+  # catalogo64.py comprueba dice cuál falla; y el ACTUALIZAR de antes (que solo
+  # mira la primera línea, «ed25519 ») sigue aceptando un CATALOGO.FIR con las dos
+  cp "$S_/CATALOGO.TXT" "$P/srv2.txt"; mkdir -p "$P/srv2"; cp "$S_/CATALOGO.TXT" "$P/srv2/"; cp "$P/pqmala.fir" "$P/srv2/CATALOGO.FIR"
+  o=$($CT comprueba "$P/srv2" "$PUB" "$PUBQ"); c=$?
+  if [ $c = 1 ] && [ "$o" = "la firma NO es buena (Ed25519 buena, ML-DSA-65 MALA o no está)" ] \
+     && python3 -I -c '
+import sys
+from cryptography.hazmat.primitives.asymmetric import ed25519
+fir = open(sys.argv[1], "rb").read(); cat = open(sys.argv[2], "rb").read()
+assert len(fir) >= 136 and fir[:8] == b"ed25519 "
+ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(sys.argv[3])).verify(bytes.fromhex(fir[8:136].decode()), cat)' "$S_/CATALOGO.FIR" "$S_/CATALOGO.TXT" "$PUB" 2> /dev/null; then
+    ok "[firma] catalogo64.py comprueba dice cuál falla («$o»); el ACTUALIZAR de antes (solo «ed25519 » de la primera línea) acepta el CATALOGO.FIR nuevo: los ya instalados siguen actualizando"
+  else ko "[firma] catalogo64.py comprueba («$o», $c) o el CATALOGO.FIR nuevo con el ACTUALIZAR de antes"; fi
+  unset FIRMAPQ
+  rm -f "$P/k" "$P/k.mldsa65" "$P/otra.pq"
 fi
 
 # ---------------------------------------------------------------------------

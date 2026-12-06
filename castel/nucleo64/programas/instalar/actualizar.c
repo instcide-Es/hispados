@@ -3,12 +3,15 @@
  * las actualizaciones y los paquetes del sistema instalado (docs/64/HISPA-64.md,
  * sección 29), como PAQUETES de Hispa-Pentium:
  *
- *  - **El catálogo firmado**: CATALOGO.TXT y CATALOGO.FIR (Ed25519, RFC
- *    8032; con monocypher) de http(s)://actualiza.hispados.es/64/ (o lo que
- *    diga /sistema/ACTUALIZA.URL, o --desde). La firma, con la clave pública
- *    de la familia (la de castel/nucleo32/clave.cas, aquí dentro; con
- *    CLAVE_PRUEBA al compilar, otra: la de las pruebas); sin firma buena no
- *    se usa nada. «serie=» no puede bajar (contra la vuelta atrás a versiones
+ *  - **El catálogo firmado, dos veces**: CATALOGO.TXT y CATALOGO.FIR de
+ *    http(s)://actualiza.hispados.es/64/ (o lo que diga
+ *    /sistema/ACTUALIZA.URL, o --desde). [Hispa-Servidor] CATALOGO.FIR trae
+ *    DOS firmas: Ed25519 (RFC 8032; con monocypher) y la poscuántica
+ *    ML-DSA-65 (FIPS 204; castel/nucleo32/ssh/mldsa65.c), con las dos
+ *    claves públicas de la familia (la de castel/nucleo32/clave.cas y la de
+ *    nucleo64/firma/clave_mldsa65.h, aquí dentro; con CLAVE_PRUEBA y
+ *    CLAVE_PRUEBA_PQ al compilar, otras: las de las pruebas). Si falta una o
+ *    una no es buena, no se usa nada (firmacat.c). «serie=» no puede bajar (contra la vuelta atrás a versiones
  *    viejas): la última vista, en /sistema/ACTUALIZA.SER.
  *        HISPA64-CATALOGO 1
  *        serie=N
@@ -48,6 +51,8 @@
 #include <curl/curl.h>
 #include "bearssl.h"
 #include "monocypher-ed25519.h"
+#include "firmacat.h"
+#include "firma/clave_mldsa65.h"
 #include "so.h"
 #include "disco.h"
 #include "ui.h"
@@ -62,7 +67,11 @@ static const uint8_t CLAVE_FAMILIA[32] __attribute__((unused)) = {
 	0x3A, 0xE4, 0xB4, 0xB9, 0x44, 0x7D, 0xC1, 0xC4, 0xCC, 0x04, 0xA7, 0x57, 0x63, 0x37, 0x56, 0x9A,
 	0x30, 0x59, 0xA5, 0xB9, 0xB5, 0x19, 0x59, 0x10, 0x09, 0xF9, 0xF6, 0x20, 0x6E, 0xAF, 0x5F, 0xA3 };
 static uint8_t clave[32];
-static const char *nombre_clave = "la de la familia Hispa-DOS";
+/* [Hispa-Servidor] la ML-DSA-65 (la de firma/clave_mldsa65.h; vacía: aún no
+ * hay, y no vale ningún catálogo) */
+static uint8_t clave_pq[MLDSA65_PK];
+static int hay_clave_pq;
+static const char *nombre_clave = "las de la familia Hispa-DOS";
 
 extern const unsigned char curl_ca_embed[];
 
@@ -106,20 +115,6 @@ static void hex_de(const uint8_t *d, int n, char *t)
 	for (i = 0; i < n; i++)
 		sprintf(t + i * 2, "%02x", d[i]);
 	t[n * 2] = 0;
-}
-
-static int de_hex(const char *t, uint8_t *d, int n)
-{
-	int i;
-
-	for (i = 0; i < n; i++) {
-		unsigned x;
-
-		if (sscanf(t + i * 2, "%2x", &x) != 1)
-			return -1;
-		d[i] = (uint8_t)x;
-	}
-	return 0;
 }
 
 static int sha256_archivo(const char *ruta, char *hex)
@@ -418,7 +413,7 @@ static int baja_archivo(const char *archivo, uint64_t tam, const char *sha)
 static int lee_catalogo(void)
 {
 	size_t n, nf;
-	uint8_t *cat, *fir, firma[64];
+	uint8_t *cat, *fir;
 	char *p, *q;
 	uint64_t vista = 0;
 
@@ -434,16 +429,21 @@ static int lee_catalogo(void)
 		free(cat);
 		return -1;
 	}
-	if (nf < 8 + 128 || strncmp((char *)fir, "ed25519 ", 8) || de_hex((char *)fir + 8, firma, 64) ||
-	    crypto_ed25519_check(firma, clave, cat, n)) {
-		ui_aviso("La firma del catálogo no es buena (con %s): no se usa nada de él.", nombre_clave);
-		ui_dice("MAL: la firma del catálogo no es buena");
-		free(cat);
-		free(fir);
-		return -1;
+	/* [Hispa-Servidor] las dos firmas, Ed25519 y ML-DSA-65: si falta una o
+	 * una es mala, nada */
+	{
+		char por[400], corto[200];
+
+		if (firmacat_comprueba(cat, n, fir, nf, clave, hay_clave_pq ? clave_pq : NULL, por, sizeof por, corto, sizeof corto)) {
+			ui_aviso("%s (Con %s.)", por, nombre_clave);
+			ui_dice("MAL: %s", corto);
+			free(cat);
+			free(fir);
+			return -1;
+		}
 	}
 	free(fir);
-	ui_dice("el catálogo, con su firma buena (Ed25519, %s): %zu octetos", nombre_clave, n);
+	ui_dice("el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, %s): %zu octetos", nombre_clave, n);
 	if (strncmp((char *)cat, "HISPA64-CATALOGO 1", 18)) {
 		ui_aviso("El catálogo no es de Hispa-64 («HISPA64-CATALOGO 1»).");
 		free(cat);
@@ -887,10 +887,13 @@ int ofi_principal(const char *args)
 		}
 	}
 #ifdef CLAVE_PRUEBA
-	de_hex(CLAVE_PRUEBA, clave, 32);
-	nombre_clave = "la de PRUEBA (no la de la familia)";
+	firmacat_hex(CLAVE_PRUEBA, clave, 32);
+	hay_clave_pq = !firmacat_hex(CLAVE_PRUEBA_PQ, clave_pq, MLDSA65_PK);
+	nombre_clave = "las de PRUEBA (no las de la familia)";
 #else
 	memcpy(clave, CLAVE_FAMILIA, 32);
+	/* (vacía: hay_clave_pq = 0; con la de verdad, sus 3904 cifras) */
+	hay_clave_pq = sizeof CLAVE_PQ_FAMILIA_HEX == 2 * MLDSA65_PK + 1 && !firmacat_hex(CLAVE_PQ_FAMILIA_HEX, clave_pq, MLDSA65_PK);
 #endif
 	ui_inicia("ACTUALIZAR", "Actualizar Hispa-64", ventana);
 	ui_pantalla("Actualizar Hispa-64");

@@ -3,13 +3,19 @@
 # nucleo64/programas/instalar/catalogo64.py - Hispa-64, etapa 12
 # (docs/64/HISPA-64.md, sección 29): hacer lo que se publica en
 # http(s)://actualiza.hispados.es/64/ para ACTUALIZAR: el sistema (.H64), los
-# paquetes (.H64P), el catálogo (CATALOGO.TXT) y su firma (CATALOGO.FIR,
-# Ed25519 como hpq.py de Hispa-Pentium: con la misma clave de la familia; la
-# privada NO está en el repositorio).
+# paquetes (.H64P), el catálogo (CATALOGO.TXT) y sus DOS firmas
+# (CATALOGO.FIR: Ed25519 como hpq.py de Hispa-Pentium, con la misma clave de
+# la familia, y [Hispa-Servidor] la poscuántica ML-DSA-65, con FIRMAPQ:
+# nucleo64/firma/firmapq.c; ACTUALIZAR quiere las dos). Las privadas NO
+# están en el repositorio.
 #
-#   catalogo64.py clave PRIVADA          una clave nueva (las pruebas): la privada
-#                                        al archivo (600), y dice la pública
-#   catalogo64.py publica PRIVADA        la pública (64 cifras)
+#   catalogo64.py clave PRIVADA          un par de claves nuevo (las pruebas): la
+#                                        Ed25519 a PRIVADA y la ML-DSA-65 a
+#                                        PRIVADA.mldsa65 (600 las dos); dice la
+#                                        pública Ed25519
+#   catalogo64.py publica PRIVADA        la pública Ed25519 (64 cifras)
+#   catalogo64.py publicapq PRIVADA      la pública ML-DSA-65 (3904 cifras; de
+#                                        PRIVADA.mldsa65, o de PRIVADA si ya lo es)
 #   catalogo64.py sistema SALIDA.H64 VERSIÓN HISPA64.BIN HISPA64.SIM CARPETA
 #       el sistema: un tar (ustar) con VERSION, HISPA64.BIN, HISPA64.SIM,
 #       prog/ (los archivos de CARPETA: los programas de la unidad, sin
@@ -22,17 +28,28 @@
 #   catalogo64.py catalogo CARPETA [--serie N]
 #       CATALOGO.TXT con los .H64 (el más nuevo) y los .H64P de CARPETA;
 #       «serie=»: N, o la de antes más uno (y como poco los segundos desde 1970)
-#   catalogo64.py firma CARPETA PRIVADA  CATALOGO.FIR («ed25519 » y 128 cifras)
-#   catalogo64.py comprueba CARPETA PUBLICA   (las 64 cifras, o un clave.cas)
-# El formato de la clave privada: el de hpq.py (64 cifras hexadecimales: la
-# semilla de Ed25519).
+#   catalogo64.py firma CARPETA PRIVADA [PRIVADA_PQ]
+#       CATALOGO.FIR, dos líneas: «ed25519 » y 128 cifras, y «mldsa65 » y 6618
+#       (la «hedged»); PRIVADA_PQ, si no se dice, PRIVADA.mldsa65. Antes de
+#       dejarlo, comprueba las dos
+#   catalogo64.py comprueba CARPETA PUBLICA [PUBLICA_PQ]
+#       las dos firmas: PUBLICA, las 64 cifras o un clave.cas; PUBLICA_PQ, las
+#       3904 cifras o un archivo con ellas (o una clave_mldsa65.h); si no se
+#       dice y PUBLICA es un clave.cas, la de nucleo64/firma/clave_mldsa65.h
+# El formato de la clave privada Ed25519: el de hpq.py (64 cifras
+# hexadecimales: la semilla); el de la ML-DSA-65, el de FIRMAPQ («ML-DSA-65 »
+# y 64 cifras: la semilla ξ). FIRMAPQ: el de la variable FIRMAPQ o, si no,
+# se compila solo (gcc) en build/firmapq/FIRMAPQ.
 import hashlib
 import io
 import os
 import re
+import subprocess
 import sys
 import tarfile
 import time
+
+RAIZ = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '..'))
 
 
 def falla(t):
@@ -60,6 +77,47 @@ def lee_privada(ruta):
 def publica_de(k):
     _, s = _ed()
     return k.public_key().public_bytes(s.Encoding.Raw, s.PublicFormat.Raw)
+
+
+def firmapq():
+    """la ruta de FIRMAPQ (se compila si no está o es más viejo que sus fuentes)"""
+    if os.environ.get('FIRMAPQ'):
+        return os.environ['FIRMAPQ']
+    ssh = os.path.join(RAIZ, 'castel', 'nucleo32', 'ssh')
+    fuentes = [os.path.join(RAIZ, 'castel', 'nucleo64', 'firma', 'firmapq.c')] + \
+        [os.path.join(ssh, x) for x in ('mldsa65.c', 'mldsa65.h', 'keccak.h')]
+    b = os.path.join(RAIZ, 'build', 'firmapq')
+    x = os.path.join(b, 'FIRMAPQ')
+    if not os.path.exists(x) or any(os.path.getmtime(f) > os.path.getmtime(x) for f in fuentes):
+        os.makedirs(b, exist_ok=True)
+        r = subprocess.run(['gcc', '-std=gnu11', '-O2', '-Wall', '-Wextra', '-I', ssh, '-o', x + '.nuevo', fuentes[0], fuentes[1]],
+                           capture_output=True, text=True)
+        if r.returncode:
+            falla('no se puede compilar FIRMAPQ: ' + r.stderr.strip()[:400])
+        os.replace(x + '.nuevo', x)
+    return x
+
+
+def pq(*a):
+    r = subprocess.run([firmapq()] + list(a), capture_output=True, text=True)
+    if r.returncode not in (0, 1) or (r.returncode == 1 and a[0] != 'comprueba'):
+        falla('FIRMAPQ %s: %s' % (a[0], r.stderr.strip()))
+    return r
+
+
+def privada_pq(privada):
+    """la privada ML-DSA-65 que va con PRIVADA (la Ed25519): PRIVADA.mldsa65, o PRIVADA si ya lo es"""
+    try:
+        if open(privada).read(10) == 'ML-DSA-65 ':
+            return privada
+    except OSError:
+        pass
+    return privada + '.mldsa65'
+
+
+def publica_pq(x):
+    """las 3904 cifras de la pública ML-DSA-65 (de cifras, de un archivo o de una privada)"""
+    return pq('publica', x).stdout.strip()
 
 
 def sha(d):
@@ -157,27 +215,56 @@ def catalogo(carpeta, serie=None):
     return serie
 
 
-def firma(carpeta, privada):
+def firma(carpeta, privada, privada_q=None):
     k = lee_privada(privada)
-    d = open(os.path.join(carpeta, 'CATALOGO.TXT'), 'rb').read()
-    with open(os.path.join(carpeta, 'CATALOGO.FIR'), 'wb') as f:
-        f.write(b'ed25519 ' + k.sign(d).hex().encode() + b'\r\n')
+    kq = privada_q or privada_pq(privada)
+    if not os.path.isfile(kq):
+        falla('falta la clave ML-DSA-65 (%s): hacen falta las dos firmas' % kq)
+    cat = os.path.join(carpeta, 'CATALOGO.TXT')
+    d = open(cat, 'rb').read()
+    fq = pq('firma', kq, cat).stdout.strip()
+    if not re.fullmatch(r'[0-9a-f]{6618}', fq):
+        falla('FIRMAPQ no ha dado una firma ML-DSA-65')
+    fir = os.path.join(carpeta, 'CATALOGO.FIR')
+    with open(fir + '.nuevo', 'wb') as f:
+        # (la Ed25519 primero: el ACTUALIZAR de antes solo mira la primera línea)
+        f.write(b'ed25519 ' + k.sign(d).hex().encode() + b'\r\n' + b'mldsa65 ' + fq.encode() + b'\r\n')
+    os.replace(fir + '.nuevo', fir)
+    bien_ed, bien_pq = comprueba(carpeta, publica_de(k).hex(), publica_pq(kq))
+    if not (bien_ed and bien_pq):
+        os.unlink(fir)
+        falla('la firma recién hecha no se comprueba (Ed25519 %s, ML-DSA-65 %s): no se deja' % (bien_ed, bien_pq))
 
 
-def comprueba(carpeta, publica):
+def linea_fir(fir, nombre):
+    """las cifras de la línea «nombre ...» de CATALOGO.FIR (None si no está o está repetida)"""
+    v = [x.split(b' ', 1)[1].strip() for x in fir.splitlines() if x.startswith(nombre.encode() + b' ')]
+    return v[0].decode() if len(v) == 1 else None
+
+
+def comprueba(carpeta, publica, publica_q=None):
+    """(Ed25519 buena, ML-DSA-65 buena)"""
     ed25519, _ = _ed()
     if os.path.isfile(publica):
         t = open(publica, encoding='utf-8').read()
         pub = bytes(int(x, 16) for x in re.findall(r'0x([0-9A-Fa-f]{2})', t.split('pública')[-1])[:32])
+        if publica_q is None:
+            publica_q = os.path.join(RAIZ, 'castel', 'nucleo64', 'firma', 'clave_mldsa65.h')
     else:
         pub = bytes.fromhex(publica)
-    d = open(os.path.join(carpeta, 'CATALOGO.TXT'), 'rb').read()
-    f = open(os.path.join(carpeta, 'CATALOGO.FIR'), 'rb').read().split()
+    cat = os.path.join(carpeta, 'CATALOGO.TXT')
+    d = open(cat, 'rb').read()
+    fir = open(os.path.join(carpeta, 'CATALOGO.FIR'), 'rb').read()
+    bien_ed = False
     try:
-        ed25519.Ed25519PublicKey.from_public_bytes(pub).verify(bytes.fromhex(f[1].decode()), d)
-        return True
+        ed25519.Ed25519PublicKey.from_public_bytes(pub).verify(bytes.fromhex(linea_fir(fir, 'ed25519')), d)
+        bien_ed = True
     except Exception:
-        return False
+        pass
+    bien_pq = False
+    if publica_q and linea_fir(fir, 'mldsa65'):
+        bien_pq = pq('comprueba', publica_q, cat, os.path.join(carpeta, 'CATALOGO.FIR')).returncode == 0
+    return bien_ed, bien_pq
 
 
 def main(a):
@@ -189,13 +276,18 @@ def main(a):
         ed25519, s = _ed()
         if os.path.exists(a[2]):
             falla('%s ya existe: no se pisa una clave' % a[2])
+        if os.path.exists(a[2] + '.mldsa65'):
+            falla('%s ya existe: no se pisa una clave' % (a[2] + '.mldsa65'))
         k = ed25519.Ed25519PrivateKey.generate()
         fd = os.open(a[2], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, 'w') as f:
             f.write(k.private_bytes(s.Encoding.Raw, s.PrivateFormat.Raw, s.NoEncryption()).hex() + '\n')
+        pq('clave', a[2] + '.mldsa65')
         print(publica_de(k).hex())
     elif o == 'publica':
         print(publica_de(lee_privada(a[2])).hex())
+    elif o == 'publicapq':
+        print(publica_pq(privada_pq(a[2])))
     elif o == 'sistema':
         sistema(a[2], a[3], a[4], a[5], a[6])
     elif o == 'paquete':
@@ -203,11 +295,13 @@ def main(a):
     elif o == 'catalogo':
         print('serie=%d' % catalogo(a[2], int(a[4]) if len(a) > 4 and a[3] == '--serie' else None))
     elif o == 'firma':
-        firma(a[2], a[3])
+        firma(a[2], a[3], a[4] if len(a) > 4 else None)
     elif o == 'comprueba':
-        bien = comprueba(a[2], a[3])
-        print('la firma es buena' if bien else 'la firma NO es buena')
-        return 0 if bien else 1
+        bien_ed, bien_pq = comprueba(a[2], a[3], a[4] if len(a) > 4 else None)
+        print('las dos firmas son buenas (Ed25519 y ML-DSA-65)' if bien_ed and bien_pq else
+              'la firma NO es buena (Ed25519 %s, ML-DSA-65 %s)' % ('buena' if bien_ed else 'MALA o no está',
+                                                                   'buena' if bien_pq else 'MALA o no está'))
+        return 0 if bien_ed and bien_pq else 1
     else:
         falla('no sé «%s»' % o)
     return 0

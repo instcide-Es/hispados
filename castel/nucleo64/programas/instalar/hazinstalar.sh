@@ -4,9 +4,12 @@
 # (docs/64/HISPA-64.md, sección 29): INSTALAR y ACTUALIZAR, con musl
 # (estáticos) y la capa «so» de la oficina (las ventanas; los objetos de
 # hazventanas.sh, en build/ventanas-obj, que lo llama al acabar); ACTUALIZAR
-# con libcurl y BearSSL (los de hazcurl.sh) y monocypher (Ed25519).
-#   CLAVE_PRUEBA=64 cifras hexadecimales: ACTUALIZAR con esa clave pública
-#   en vez de la de la familia (solo para las pruebas: pruebas.sh)
+# con libcurl y BearSSL (los de hazcurl.sh), monocypher (Ed25519) y
+# [Hispa-Servidor] ML-DSA-65 (nucleo32/ssh/mldsa65.c) para la doble firma
+# del catálogo (firmacat.c).
+#   CLAVE_PRUEBA=64 cifras hexadecimales y CLAVE_PRUEBA_PQ=3904 (la pública
+#   ML-DSA-65): ACTUALIZAR con esas claves públicas en vez de las de la
+#   familia (solo para las pruebas: pruebas.sh; las dos o ninguna)
 # Sin «make -j».
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -26,7 +29,7 @@ COMUN="$O/comun_texto.o $O/comun_ttf.o $O/comun_letras.o $O/comun_lienzo.o $O/le
 for f in $COMUN "$O/cuentas.o" "$O/monocypher_cu.o"; do [ -f "$f" ] || { echo "hazinstalar: falta $f (hazventanas.sh)" >&2; exit 1; }; done
 compila() {   # FUENTE OBJETO [opciones]
   local c=$1 o=$2; shift 2
-  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" -name '*.h' -newer "$o" | head -1)" ] || [ "$AQUI/hazinstalar.sh" -nt "$o" ]; then
+  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" "$R/castel/nucleo32/ssh" "$R/castel/nucleo64/firma" -maxdepth 1 -name '*.h' -newer "$o" | head -1)" ] || [ "$AQUI/hazinstalar.sh" -nt "$o" ]; then
     # shellcheck disable=SC2086
     "$M" $CF $W $INC "$@" -c "$c" -o "$o"
   fi
@@ -46,19 +49,26 @@ if [ -f "$AQUI/actualizar.c" ]; then
   if [ -f "$OC/libcurl.a" ] && [ -f "$OB/libbearssl.a" ] && [ -f "$OC/src/ca_embed.o" ]; then
     compila "$MC/monocypher.c" "$I/monocypher.o" -w
     compila "$MC/monocypher-ed25519.c" "$I/monocypher-ed25519.o" -w
+    SSHD=$R/castel/nucleo32/ssh
+    compila "$SSHD/mldsa65.c" "$I/mldsa65.o"
+    compila "$AQUI/firmacat.c" "$I/firmacat.o" -I"$SSHD" -I"$MC"
+    PQINC="-I$SSHD -I$R/castel/nucleo64"
     # [etapa 13, AC-1] con la clave de prueba, en otro objeto (que se hace
     # siempre y se borra al acabar): el de verdad, actualizar.o, nunca la
     # lleva, aunque las pruebas se corten o vayan a la vez que imagen.sh
     AO=$I/actualizar.o
     rm -f "$I/actualizar.prueba"
     if [ -n "${CLAVE_PRUEBA:-}" ]; then
+      [ ${#CLAVE_PRUEBA_PQ} -eq 3904 ] 2> /dev/null || { echo "hazinstalar: con CLAVE_PRUEBA hace falta también CLAVE_PRUEBA_PQ (la pública ML-DSA-65 de prueba: 3904 cifras)" >&2; exit 1; }
       AO=$(mktemp --suffix=.o "$I/actualizar-prueba.XXXXXX")
-      "$M" $CF $W $INC -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB "-DCLAVE_PRUEBA=\"$CLAVE_PRUEBA\"" -c "$AQUI/actualizar.c" -o "$AO"
+      # shellcheck disable=SC2086
+      "$M" $CF $W $INC $PQINC -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB "-DCLAVE_PRUEBA=\"$CLAVE_PRUEBA\"" "-DCLAVE_PRUEBA_PQ=\"$CLAVE_PRUEBA_PQ\"" -c "$AQUI/actualizar.c" -o "$AO"
     else
-      compila "$AQUI/actualizar.c" "$AO" -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB
+      # shellcheck disable=SC2086
+      compila "$AQUI/actualizar.c" "$AO" $PQINC -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB
     fi
     # shellcheck disable=SC2086
-    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
+    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/disco.o" "$I/ui.o" "$I/firmacat.o" "$I/mldsa65.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
     HECHOS="$HECHOS ACTUALIZAR"
     [ "$AO" = "$I/actualizar.o" ] || rm -f "$AO"
   fi
