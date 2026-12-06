@@ -1287,7 +1287,10 @@ u32 fa_csv(const fa_libro *b, int ano, char **t)
 		if (b->f[i].emitida && (!ano || atoi(b->f[i].fecha) == ano))
 			v[n++] = &b->f[i];
 	qsort(v, (size_t)n, sizeof *v, cmp_fecha);
-	buf_txt(&o, "Fecha;Número;Rectifica a;Cliente;NIF;Base imponible;Cuota de IVA;Recargo de equivalencia;Retención de IRPF;Total;Estado\n");
+	/* (06/12/2026, decisión de Claude 2) la fecha de la operación, detrás de
+	 * la de expedición: vacía si es la misma (el libro registro la pide
+	 * cuando es otra) */
+	buf_txt(&o, "Fecha;Fecha de la operación;Número;Rectifica a;Cliente;NIF;Base imponible;Cuota de IVA;Recargo de equivalencia;Retención de IRPF;Total;Estado\n");
 	for (i = 0; i < n; i++) {
 		const fa_factura *f = v[i];
 		fa_totales tt;
@@ -1296,6 +1299,11 @@ u32 fa_csv(const fa_libro *b, int ano, char **t)
 		fa_totales_de(f, &tt);
 		fa_fecha_txt(f->fecha, a, sizeof a);
 		buf_fmt(&o, "%s;", a);
+		if (f->operacion[0] && strcmp(f->operacion, f->fecha)) {
+			fa_fecha_txt(f->operacion, a, sizeof a);
+			buf_txt(&o, a);
+		}
+		buf_c(&o, ';');
 		csv_campo(&o, f->numero);
 		buf_c(&o, ';');
 		csv_campo(&o, f->rectifica);

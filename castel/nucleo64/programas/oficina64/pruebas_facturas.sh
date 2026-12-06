@@ -208,12 +208,12 @@ if [ -s f2.pdf ] && { ! command -v qpdf > /dev/null || qpdf --check f2.pdf > /de
   else ok "el PDF: $(cat p.txt) (sin pdftotext para leerlo)"; fi
 else ko "el PDF: $(cat p.txt)$(asan p.txt)"; fi
 "$F" --csv n.fac l.csv 2026 > c.txt 2>&1
-if [ "$(head -1 l.csv)" = "Fecha;Número;Rectifica a;Cliente;NIF;Base imponible;Cuota de IVA;Recargo de equivalencia;Retención de IRPF;Total;Estado" ] \
-   && grep -q "^02/11/2026;2026-0001;;Begoña Fernández Muñoz;12345678Z;216,00;45,36;0,00;32,40;228,96;Cobrada 10/11/2026$" l.csv \
-   && grep -q "^20/11/2026;2026-0003;;Comercio Peña;X1234567L;168,51;7,87;1,15;0,00;177,53;Pendiente$" l.csv \
-   && grep -q "^23/11/2026;R2026-0001;2026-0002;Librería La Eñe, S.L.;B98765431;-315,30;-35,40;0,00;0,00;-350,70;Pendiente$" l.csv \
-   && grep -q "^22/11/2026;2026-0004;;Begoña Fernández Muñoz;12345678Z;20,00;4,20;0,00;0,00;24,20;Cobrada 25/11/2026$" l.csv \
-   && [ "$(wc -l < l.csv)" = 6 ] && ! grep -q ";;;Comercio Peña;" l.csv; then
+if [ "$(head -1 l.csv)" = "Fecha;Fecha de la operación;Número;Rectifica a;Cliente;NIF;Base imponible;Cuota de IVA;Recargo de equivalencia;Retención de IRPF;Total;Estado" ] \
+   && grep -q "^02/11/2026;;2026-0001;;Begoña Fernández Muñoz;12345678Z;216,00;45,36;0,00;32,40;228,96;Cobrada 10/11/2026$" l.csv \
+   && grep -q "^20/11/2026;;2026-0003;;Comercio Peña;X1234567L;168,51;7,87;1,15;0,00;177,53;Pendiente$" l.csv \
+   && grep -q "^23/11/2026;;R2026-0001;2026-0002;Librería La Eñe, S.L.;B98765431;-315,30;-35,40;0,00;0,00;-350,70;Pendiente$" l.csv \
+   && grep -q "^22/11/2026;;2026-0004;;Begoña Fernández Muñoz;12345678Z;20,00;4,20;0,00;0,00;24,20;Cobrada 25/11/2026$" l.csv \
+   && [ "$(wc -l < l.csv)" = 6 ] && ! grep -q ";;;;Comercio Peña;" l.csv; then
   # (auditoría 06/12/2026) solo las emitidas: el borrador (sin número) no sale
   ok "el CSV del libro de facturas emitidas: «;», la coma decimal, la ñ y la rectificativa en negativo; solo las 5 emitidas, el borrador no ($(wc -l < l.csv) renglones)"
 else ko "el CSV: $(head -7 l.csv | paste -sd '|')"; fi
