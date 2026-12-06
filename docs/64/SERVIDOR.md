@@ -396,17 +396,17 @@ tuberías, SSH contra SSHD).
 
 | Etapa | Estado | Dónde |
 |---|---|---|
-| 1. Usuarios de servicio, carpetas, límites, cuota | **hecha** | `hispa64-servidor` 8b8f3bb6, fd07ed1f |
-| 2. SSHD separado e IPv6 | **hecha** | `hispa64-servidor` 5014992f |
-| 3. TLS 1.3 poscuántico (X25519MLKEM768) | en marcha | rama `h64srv-tls13` |
-| 4. Doble firma Ed25519 + ML-DSA-65 | en marcha | rama `h64srv-mldsa` |
-| 5. La pila: nginx + OpenSSL 3.5, PHP-FPM, acme.sh | en marcha | rama `h64srv-pila` |
-| 5. La pila: MariaDB | en marcha | rama `h64srv-mariadb` |
+| 1. Usuarios de servicio, carpetas, límites, cuota | **hecha** | 8b8f3bb6, fd07ed1f (apartados 10.1-10.3) |
+| 2. SSHD separado e IPv6 | **hecha** | 5014992f (10.4) |
+| 3. TLS 1.3 poscuántico (X25519MLKEM768) | **hecha** | rama `h64srv-tls13`, fusionada (apartado 12) |
+| 4. Doble firma Ed25519 + ML-DSA-65 | **hecha** (falta la clave de verdad: decide Carlos) | rama `h64srv-mldsa`, fusionada (apartado 11) |
+| 5. La pila: nginx + OpenSSL 3.5, PHP-FPM, acme.sh | **hecha** | rama `h64srv-pila`, fusionada (apartado 14) |
+| 5. La pila: MariaDB 12.3 | **hecha** | rama `h64srv-mariadb`, fusionada (apartado 13) |
 | Fase 2: el Panel Hispa | en marcha | rama `h64srv-panel` |
 
 Cada rama sale de `hispa64-servidor` y se fusiona en ella al acabar.
 
-## La doble firma de las actualizaciones (Ed25519 + ML-DSA-65)
+## 11. La doble firma de las actualizaciones (Ed25519 + ML-DSA-65) (fase 1, etapa 4)
 
 *(Fase 1, etapa 4; rama `h64srv-mldsa`.)* El catálogo de las actualizaciones
 de Hispa-64 (`CATALOGO.TXT`, el que lee ACTUALIZAR) va ahora firmado **dos
@@ -541,7 +541,7 @@ por Ed25519** (el primer ACTUALIZAR con ML-DSA-65 les llega firmado solo con
 lo que comprueban); el límite de tamaño de CATALOGO.TXT y el contador de la
 serie son de ACTUALIZAR, no de la firma (sin tocar).
 
-## TLS 1.3 poscuántico (X25519MLKEM768)
+## 12. TLS 1.3 poscuántico (X25519MLKEM768) (fase 1, etapa 3)
 
 *(Fase 1, etapa 3; rama `h64srv-tls13`.)* El TLS de Hispa-64 era BearSSL
 0.6, que solo llega a TLS 1.2; el intercambio híbrido poscuántico solo existe
@@ -681,7 +681,7 @@ dice que no se use para negociar).
   con Ed25519 (br_x509_minimal no entiende esas claves).
 - El nginx de la pila va con OpenSSL 3.5 (programa aparte), que ya trae el
   híbrido; este TLS es el de los programas de Hispa-64.
-## La base de datos: MariaDB (fase 1, etapa 5; rama `h64srv-mariadb`)
+## 13. La base de datos: MariaDB (fase 1, etapa 5)
 
 MariaDB **12.3.4** (la LTS más nueva, con soporte hasta 06/2029; GPL-2.0) es
 un **paquete aparte**, `mariadb`, con el formato de ACTUALIZAR (INFO.TXT,
@@ -833,7 +833,7 @@ MariaDB).
 
     castel/nucleo64/paquetes/mariadb/receta.sh                       (el paquete; ~15 min con HILOS=10)
     bash castel/nucleo64/programas/servidor/pruebas/pruebas_servidor.sh T datos
-## La pila web: nginx, PHP-FPM y acme.sh
+## 14. La pila web: nginx, PHP-FPM y acme.sh (fase 1, etapa 5)
 
 (Fase 1, etapa 5; rama `h64srv-pila`. Claude 2 lo integrará y numerará.)
 
