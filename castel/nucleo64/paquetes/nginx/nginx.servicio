@@ -1,0 +1,14 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# nginx.servicio - Hispa-Servidor, fase 1: el servidor web (paquete «nginx»).
+# Su carpeta: /casa/.servicios/nginx (las webs en webs/DOMINIO/publico).
+# Abrir los puertos: ADMIN SEGURIDAD pon cf_abrir=80/tcp:todos
+#                    ADMIN SEGURIDAD pon cf_abrir=443/tcp:todos
+descripcion=El servidor web (nginx, con TLS poscuántico)
+orden=NGINX -p /casa/.servicios/nginx/ -c /nginx.conf
+usuario=web
+necesita=cortafuegos
+reinicio=siempre
+espera=2
+espera_max=60
+parada=15
+# limite_archivos=4096   (con la etapa 1 de la fase 1)
