@@ -1,0 +1,631 @@
+; =============================================================================
+;  pccard.cas - (TRAVELMATE-2) las tarjetas PC Card de 16 bits que son un
+;  DISCO (PC Card ATA: una CompactFlash con su adaptador pasivo, los discos
+;  de tarjeta de los 90), en el zócalo de un puente CardBus: la CF de 1 GB
+;  del Acer TravelMate 632XV (O2Micro OZ6933). El puente y la corriente son
+;  de cardbus.cas; aquí está lo de la tarjeta, por los registros «ExCA» del
+;  puente (los del Intel 82365, que los puentes CardBus llevan en la
+;  memoria, en BAR0 + 800h):
+;
+;   1. el CIS (lo que la tarjeta dice de sí misma), leído de su MEMORIA DE
+;      ATRIBUTOS por la ventana de memoria 0 del puente (4 K, de 8 bits, con
+;      REG): las tuplas VERS_1 (15h: quién es), FUNCID (21h: 4 = disco fijo),
+;      CONFIG (1Ah: dónde está el registro de configuración, el COR) y las
+;      CFTABLE_ENTRY (1Bh): se elige la primera que da E/S de 16 puertos «en
+;      cualquier sitio» (4 líneas de dirección, sin rangos fijos); en las
+;      tarjetas ATA es la 1. Las de 1F0h y 170h NO se usan: ahí están el
+;      disco y el lector de CD del portátil;
+;   2. la configuración: la ventana de E/S 0 del puente sobre 16 puertos
+;      libres (los elige cardbus.cas), la tarjeta en modo E/S (ExCA 03h) SIN
+;      interrupción (ni en el puente ni en el disco: nIEN), y el índice
+;      elegido en el COR (por la memoria de atributos); la ventana de
+;      memoria se cierra: solo hace falta para esto;
+;   3. el disco: ATA en PIO sobre esos puertos (los ocho de siempre en +0 a
+;      +7 y el control en +0Eh), mirando el estado, con LBA de 28 bits:
+;      IDENTIFY, leer, escribir y asentar, como ata.cas (que es del canal
+;      primario de la placa y de sus puertos fijos).
+;
+;  Un estado FFh es que la tarjeta ya no está: el disco se da por ido y no
+;  se le manda nada más (cardbus.cas le quita la corriente al zócalo).
+;  Escrito con el estándar PC Card (el CIS y sus tuplas, los registros del
+;  82365) y la norma ATA; el mismo criterio que HSPPCM en Hispa-DOS
+;  (lib/pcic.inc, docs/PCMCIA.md). Nada copiado de otros sistemas.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Pccard
+
+    importar Tareas, Registro, Mem32, Textos32
+
+    público constante MAX_T16 = 4               ; (una por zócalo: MAX_ZÓCALOS de cardbus.cas)
+    público constante SECTOR = 512
+
+    ; ---- los registros ExCA (del 82365) ----
+    constante X_ESTADO = 0x01                   ; bit 5: la tarjeta, lista; bits 2-3: metida
+    constante X_CORRIENTE = 0x02                ; bit 7: las salidas hacia la tarjeta
+    constante X_CONTROL = 0x03                  ; bit 6: SIN reinicio; bit 5: tarjeta de E/S; bits 0-3: su IRQ (0: ninguna)
+    constante X_VENTANAS = 0x06                 ; bit 0: la de memoria 0; bit 6: la de E/S 0
+    constante X_ES_CONTROL = 0x07               ; bit 1: el ancho (8 o 16), el que diga la tarjeta (IOIS16)
+    constante X_ES0 = 0x08                      ; la ventana de E/S 0: inicio (2) y final (2)
+    constante X_MEM0 = 0x10                     ; la de memoria 0: inicio (2), final (2) y desplazamiento (2)
+    constante X_ES0_DESPL = 0x36                ; (puentes CardBus) el desplazamiento de la de E/S 0: a 0
+    constante X_MEM0_ALTA = 0x40                ; (puentes CardBus) los 8 bits de arriba de la dirección
+
+    ; ---- el disco ----
+    constante OCUPADO = 0x80
+    constante FALLO_DISCO = 0x20
+    constante PIDE_DATOS = 0x08
+    constante ERROR = 0x01
+    constante ORDEN_LEER = 0x20
+    constante ORDEN_ESCRIBIR = 0x30
+    constante ORDEN_ASENTAR = 0xE7
+    constante ORDEN_IDENTIFICAR = 0xEC
+
+    público tipo Tarjeta16 = estructura
+        hay: bool                               ; un disco listo
+        ida: bool                               ; se ha sacado (o ha dejado de contestar)
+        exca: nat32                             ; los registros ExCA de su zócalo (a la vista)
+        física: nat32                           ; la ventana de la memoria de atributos (dirección física)
+        atrib: nat32                            ; y a la vista
+        página: nat32                           ; qué página de la memoria de atributos se ve por ella (0xFFFFFFFF: ninguna)
+        cis_n: nat32                            ; los octetos del CIS que se han leído
+        funcid: nat32                           ; FUNCID (4: disco; 6: red; 2: módem...; 0xFF: no lo dice)
+        ata: bool                               ; FUNCE dice «interfaz ATA»
+        cor_dir: nat32                          ; dónde está el COR (CONFIG; 0x200 en las CF)
+        índice: nat32                           ; la configuración elegida
+        líneas: nat32                           ; las líneas de dirección de E/S que decodifica en ella
+        cor: nat32                              ; lo que se lee del COR después de escribirlo
+        base: nat32                             ; sus puertos (16)
+        lba: bool
+        sectores: nat32
+        modelo: arreglo [41] de byte
+        nombre: arreglo [48] de byte            ; de VERS_1: el fabricante y el producto
+        est_ata, err_ata: nat32                 ; el último estado y el último error del disco (para decirlo)
+    fin
+
+    público variable t16: arreglo [MAX_T16] de Tarjeta16
+    público variable cis: arreglo [256] de byte         ; el CIS de la última que se ha leído
+    público variable escritura: bool            ; ¿se puede escribir? (discos.cas: como los discos de dentro)
+    público variable sectores_leídos, sectores_escritos, fallos_de_disco: nat32
+    ; (las pruebas) los puertos del disco contestan aunque la ventana del
+    ; puente sea de mentira (un disco de QEMU puesto ahí)
+    variable cerrojo: Cerrojo
+    variable identidad: arreglo [256] de nat16
+
+    función espera_ms(ms: nat32)
+        dormir((ms + 9) div 10 + 1)
+    fin
+
+    función x_lee(z: nat32, r: nat32): nat32
+        variable x: puntero a byte
+        x := puntero(t16[z].exca)
+        devolver nat32(x[r])
+    fin
+
+    función x_pon(z: nat32, r: nat32, v: nat32)
+        variable x: puntero a byte
+        x := puntero(t16[z].exca)
+        x[r] := byte(v)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  La memoria de atributos
+    ; -------------------------------------------------------------------------
+    ; la ventana de memoria 0 del puente, 4 K en «física», sobre la página
+    ; «pág» (múltiplo de 4 K) de la memoria de ATRIBUTOS de la tarjeta: de 8
+    ; bits y con todas las esperas (es lenta)
+    función abre_atributos(z: nat32, pág: nat32)
+        variable f, d: nat32
+        f := t16[z].física
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) yb nob 0x01)
+        x_pon(z, X_MEM0_ALTA, f >> 24)
+        x_pon(z, X_MEM0 + 0, f >> 12)
+        x_pon(z, X_MEM0 + 1, (f >> 20) yb 0x0F)                 ; (bit 7 a 0: datos de 8 bits)
+        x_pon(z, X_MEM0 + 2, f >> 12)                           ; (el final: la misma página)
+        x_pon(z, X_MEM0 + 3, ((f >> 20) yb 0x0F) ob 0xC0)       ; (las esperas)
+        d := ((pág - f) >> 12) yb 0x3FFF
+        x_pon(z, X_MEM0 + 4, d)
+        x_pon(z, X_MEM0 + 5, (d >> 8) ob 0x40)                  ; (bit 6: REG, la memoria de atributos)
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) ob 0x01)
+        t16[z].página := pág
+    fin
+
+    función cierra_atributos(z: nat32)
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) yb nob 0x01)
+        t16[z].página := 0xFFFFFFFF
+    fin
+
+    ; el octeto «dir» de la memoria de atributos (hasta 64 K)
+    función atributo(z: nat32, dir: nat32): nat32
+        variable p: puntero a byte
+        si dir >= 0x10000 entonces devolver 0xFF fin
+        si t16[z].página <> (dir yb 0xF000) entonces abre_atributos(z, dir yb 0xF000) fin
+        p := puntero(t16[z].atrib)
+        devolver nat32(p[dir yb 0xFFF])
+    fin
+
+    función pon_atributo(z: nat32, dir: nat32, v: nat32)
+        variable p: puntero a byte
+        si dir >= 0x10000 entonces devolver fin
+        si t16[z].página <> (dir yb 0xF000) entonces abre_atributos(z, dir yb 0xF000) fin
+        p := puntero(t16[z].atrib)
+        p[dir yb 0xFFF] := byte(v)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El CIS
+    ; -------------------------------------------------------------------------
+    ; salta una descripción de la corriente de una CFTABLE_ENTRY (un octeto
+    ; que dice qué datos trae y, por cada uno, un octeto y los de extensión
+    ; que tengan el bit 7). Da dónde sigue (o «fin_» si se sale)
+    función salta_corriente(p: nat32, fin_: nat32): nat32
+        variable s, k: nat32
+        si p >= fin_ entonces devolver fin_ fin
+        s := cis[p]
+        p := p + 1
+        para k desde 0 hasta 7 hacer
+            si s yb (nat32(1) << k) <> 0 entonces
+                mientras p < fin_ y cis[p] yb 0x80 <> 0 hacer p := p + 1 fin
+                p := p + 1
+            fin
+        fin
+        si p > fin_ entonces p := fin_ fin
+        devolver p
+    fin
+
+    ; una CFTABLE_ENTRY (sus datos, de «p» a «fin_»): su índice y, si da
+    ; E/S, las líneas de dirección que decodifica (bits 0-4) y si trae
+    ; rangos fijos (bit 7). Da cierto si da E/S; «por_omisión», si es la que
+    ; heredan las siguientes
+    función entrada(p: nat32, fin_: nat32, ref índice: nat32, ref es: nat32, ref por_omisión: bool): bool
+        variable c, rasgos, k, t, n: nat32
+        si p >= fin_ entonces devolver falso fin
+        c := cis[p]
+        p := p + 1
+        índice := c yb 0x3F
+        por_omisión := c yb 0x40 <> 0
+        si c yb 0x80 <> 0 entonces p := p + 1 fin              ; (la interfaz)
+        si p >= fin_ entonces devolver falso fin
+        rasgos := cis[p]
+        p := p + 1
+        ; la corriente: 0 a 3 descripciones (Vcc, Vpp1, Vpp2)
+        n := rasgos yb 0x03
+        para k desde 1 hasta n hacer p := salta_corriente(p, fin_) fin
+        ; los tiempos
+        si rasgos yb 0x04 <> 0 entonces
+            si p >= fin_ entonces devolver falso fin
+            t := cis[p]
+            p := p + 1
+            si (t yb 0x03) <> 0x03 entonces
+                mientras p < fin_ y cis[p] yb 0x80 <> 0 hacer p := p + 1 fin
+                p := p + 1
+            fin
+            si ((t >> 2) yb 0x07) <> 0x07 entonces
+                mientras p < fin_ y cis[p] yb 0x80 <> 0 hacer p := p + 1 fin
+                p := p + 1
+            fin
+            si ((t >> 5) yb 0x07) <> 0x07 entonces
+                mientras p < fin_ y cis[p] yb 0x80 <> 0 hacer p := p + 1 fin
+                p := p + 1
+            fin
+        fin
+        ; la E/S
+        si rasgos yb 0x08 = 0 entonces devolver falso fin
+        si p >= fin_ entonces devolver falso fin
+        es := cis[p]
+        devolver cierto
+    fin
+
+    ; lee el CIS de la tarjeta del zócalo z (ya con corriente y lista) y
+    ; saca lo que hace falta. Falso si no se lee (no empieza como un CIS o
+    ; sus tuplas no cuadran)
+    público función lee_cis(z: nat32): bool
+        variable i, p, c, l, k, n, sz, idx, es, por_om_es: nat32
+        variable om, da_es, hay_om_es: bool
+        t16[z].cis_n := 0
+        t16[z].funcid := 0xFF
+        t16[z].ata := falso
+        t16[z].cor_dir := 0
+        t16[z].índice := 0
+        t16[z].líneas := 0
+        t16[z].nombre[0] := 0
+        ; el CIS está en las direcciones pares
+        para i desde 0 hasta 255 hacer cis[i] := byte(atributo(z, i * 2)) fin
+        ; la primera tupla es la de la memoria de la tarjeta (DEVICE, 01h);
+        ; sin tarjeta que conteste se lee FFh (o 00h)
+        si cis[0] <> 0x01 y cis[0] <> 0x17 entonces devolver falso fin
+        hay_om_es := falso
+        por_om_es := 0
+        p := 0
+        mientras p < 254 hacer
+            c := cis[p]
+            si c = 0xFF entonces romper fin
+            l := cis[p + 1]
+            si l = 0xFF entonces romper fin                 ; (fin de la cadena)
+            si p + 2 + l > 256 entonces romper fin
+            según c
+                caso 0x15:
+                    ; VERS_1: dos octetos de versión, y el fabricante y el
+                    ; producto (dos textos acabados en 0)
+                    n := 0
+                    k := p + 4
+                    mientras k < p + 2 + l y cis[k] <> 0xFF y n < 46 hacer
+                        si cis[k] = 0 entonces
+                            si n > 0 y t16[z].nombre[n - 1] <> ' ' entonces
+                                t16[z].nombre[n] := ' '
+                                n := n + 1
+                            fin
+                        sino si cis[k] >= 0x20 y cis[k] < 0x7F entonces
+                            t16[z].nombre[n] := cis[k]
+                            n := n + 1
+                        fin
+                        k := k + 1
+                    fin
+                    mientras n > 0 y t16[z].nombre[n - 1] = ' ' hacer n := n - 1 fin
+                    t16[z].nombre[n] := 0
+                caso 0x21:
+                    si l >= 1 entonces t16[z].funcid := cis[p + 2] fin
+                caso 0x22:
+                    si l >= 2 y cis[p + 2] = 0x01 y cis[p + 3] = 0x01 entonces t16[z].ata := cierto fin
+                caso 0x1A:
+                    ; CONFIG: cuántos octetos mide la dirección, la última
+                    ; entrada, y la dirección de los registros de configuración
+                    si l >= 3 entonces
+                        sz := (cis[p + 2] yb 0x03) + 1
+                        n := 0
+                        para k desde 1 hasta sz hacer
+                            si p + 3 + k <= p + 1 + l y k <= 4 entonces n := n ob (nat32(cis[p + 3 + k]) << ((k - 1) * 8)) fin
+                        fin
+                        t16[z].cor_dir := n
+                    fin
+                caso 0x1B:
+                    es := 0
+                    om := falso
+                    da_es := entrada(p + 2, p + 2 + l, idx, es, om)
+                    si da_es y om entonces
+                        hay_om_es := cierto
+                        por_om_es := es
+                    fin
+                    si no da_es y hay_om_es y no om entonces
+                        ; (sin E/S propia: la de la entrada por omisión)
+                        da_es := cierto
+                        es := por_om_es
+                    fin
+                    ; la primera (que no sea la 0, la de memoria) con 16
+                    ; puertos en cualquier sitio: 4 líneas y sin rangos
+                    si da_es y idx <> 0 y t16[z].índice = 0 y (es yb 0x1F) = 4 y es yb 0x80 = 0 entonces
+                        t16[z].índice := idx
+                        t16[z].líneas := es yb 0x1F
+                    fin
+            fin
+            p := p + 2 + l
+        fin
+        t16[z].cis_n := p
+        devolver p > 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Configurarla como disco
+    ; -------------------------------------------------------------------------
+    ; la tarjeta del zócalo z, con su CIS ya leído (lee_cis), como disco en
+    ; los 16 puertos «base»: la ventana de E/S, el modo E/S sin IRQ y el COR.
+    ; Falso si el CIS no dice dónde está el COR.
+    público función configura(z: nat32, base: nat32): bool
+        si t16[z].cor_dir = 0 o t16[z].cor_dir >= 0x10000 entonces devolver falso fin
+        ; (sin ninguna entrada de «E/S en cualquier sitio»: la 1, que es la
+        ; de todas las tarjetas ATA)
+        si t16[z].índice = 0 entonces
+            t16[z].índice := 1
+            t16[z].líneas := 4
+        fin
+        t16[z].base := base
+        ; la ventana de E/S 0: los 16 puertos, el ancho el que diga la tarjeta
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) yb nob 0xC0)
+        x_pon(z, X_ES0 + 0, base)
+        x_pon(z, X_ES0 + 1, base >> 8)
+        x_pon(z, X_ES0 + 2, base + 15)
+        x_pon(z, X_ES0 + 3, (base + 15) >> 8)
+        x_pon(z, X_ES0_DESPL, 0)
+        x_pon(z, X_ES0_DESPL + 1, 0)
+        x_pon(z, X_ES_CONTROL, 0x02)
+        ; tarjeta de E/S, sin reinicio y SIN interrupción (bits 0-3 a 0)
+        x_pon(z, X_CONTROL, 0x60)
+        ; el COR: la configuración elegida (y la interrupción por nivel,
+        ; aunque no se usa)
+        pon_atributo(z, t16[z].cor_dir, (t16[z].índice yb 0x3F) ob 0x40)
+        espera_ms(20)
+        t16[z].cor := atributo(z, t16[z].cor_dir)
+        cierra_atributos(z)
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) ob 0x40)
+        espera_ms(50)
+        devolver cierto
+    fin
+
+    ; todo cerrado (antes de quitar la corriente): las ventanas, y la
+    ; tarjeta en reinicio
+    público función cierra_todo(z: nat32)
+        si z >= MAX_T16 entonces devolver fin
+        t16[z].hay := falso
+        si t16[z].exca = 0 entonces devolver fin
+        x_pon(z, X_VENTANAS, 0)
+        x_pon(z, X_CONTROL, 0)
+        t16[z].página := 0xFFFFFFFF
+    fin
+
+    ; la tarjeta del zócalo z: dónde están sus registros ExCA y la ventana
+    ; (4 K, física y a la vista) por la que se verá su memoria de atributos
+    público función pon_zócalo(z: nat32, exca: nat32, física: nat32, atrib: nat32)
+        si z >= MAX_T16 entonces devolver fin
+        llenar(puntero(nat32(dirección(t16[z]))), tamaño(Tarjeta16), 0)
+        t16[z].exca := exca
+        t16[z].física := física
+        t16[z].atrib := atrib
+        t16[z].página := 0xFFFFFFFF
+        t16[z].funcid := 0xFF
+    fin
+
+    ; la tarjeta se ha sacado: ni una orden más
+    público función se_va(z: nat32)
+        si z >= MAX_T16 entonces devolver fin
+        t16[z].ida := cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El disco (ATA, PIO, mirando el estado)
+    ; -------------------------------------------------------------------------
+    función estado(z: nat32): nat32
+        devolver nat32(meter_puerto(t16[z].base + 7))
+    fin
+
+    ; lo que tarda el disco en poner su estado al día: cuatro lecturas del
+    ; otro estado (el de +0Eh, que no borra nada)
+    función pausa(z: nat32)
+        variable i: nat32
+        variable e: byte
+        para i desde 1 hasta 4 hacer e := meter_puerto(t16[z].base + 0x0E) fin
+    fin
+
+    ; espera (hasta «cs» centésimas) a que el disco no esté ocupado. Un
+    ; estado FFh: la tarjeta ya no está
+    función espera_libre(z: nat32, cs: nat32): bool
+        variable tope, i, e: nat32
+        tope := tics + cs + 1
+        i := 0
+        mientras tics <= tope y i < 400000000 hacer
+            e := estado(z)
+            si e = 0xFF entonces
+                t16[z].ida := cierto
+                devolver falso
+            fin
+            si e yb OCUPADO = 0 entonces devolver cierto fin
+            i := i + 1
+            espera_cediendo(i)
+        fin
+        t16[z].est_ata := estado(z)
+        devolver falso
+    fin
+
+    ; espera a que tenga (o quiera) un sector; falso si da un error
+    función espera_datos(z: nat32, cs: nat32): bool
+        variable tope, i, e: nat32
+        tope := tics + cs + 1
+        i := 0
+        mientras tics <= tope y i < 400000000 hacer
+            e := estado(z)
+            si e = 0xFF entonces
+                t16[z].ida := cierto
+                devolver falso
+            fin
+            si e yb OCUPADO = 0 entonces
+                si e yb (ERROR ob FALLO_DISCO) <> 0 entonces
+                    t16[z].est_ata := e
+                    t16[z].err_ata := nat32(meter_puerto(t16[z].base + 1))
+                    devolver falso
+                fin
+                si e yb PIDE_DATOS <> 0 entonces devolver cierto fin
+            fin
+            i := i + 1
+            espera_cediendo(i)
+        fin
+        t16[z].est_ata := estado(z)
+        devolver falso
+    fin
+
+    ; espera a que acabe lo que está haciendo; falso si da un error
+    función espera_hecho(z: nat32, cs: nat32): bool
+        variable e: nat32
+        si no espera_libre(z, cs) entonces devolver falso fin
+        e := estado(z)
+        si e yb (ERROR ob FALLO_DISCO) <> 0 entonces
+            t16[z].est_ata := e
+            t16[z].err_ata := nat32(meter_puerto(t16[z].base + 1))
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    función trae_sector(puerto: nat32, destino: puntero a byte)
+        ensamblador
+            mov edi, {destino}
+            mov ecx, 256
+            mov edx, {puerto}
+        .otra:
+            in ax, dx
+            stosw
+            loop .otra
+        fin
+    fin
+
+    función lleva_sector(puerto: nat32, origen: puntero a byte)
+        ensamblador
+            mov esi, {origen}
+            mov ecx, 256
+            mov edx, {puerto}
+        .otra:
+            lodsw
+            out dx, ax
+            loop .otra
+        fin
+    fin
+
+    ; pregunta al disco de la tarjeta del zócalo z quién es (ya configurada:
+    ; configura). Falso si no contesta como un disco con LBA.
+    público función identifica(z: nat32): bool
+        variable i, b, e: nat32
+        si z >= MAX_T16 entonces devolver falso fin
+        t16[z].hay := falso
+        b := t16[z].base
+        si b = 0 entonces devolver falso fin
+        tomar(cerrojo)
+        ; sin interrupciones del disco (nIEN), y un reinicio de los suyos
+        sacar_puerto(b + 0x0E, 0x06)
+        espera_ms(10)
+        sacar_puerto(b + 0x0E, 0x02)
+        espera_ms(20)
+        e := estado(z)
+        t16[z].est_ata := e
+        si e = 0xFF o no espera_libre(z, 1000) entonces
+            soltar(cerrojo)
+            devolver falso
+        fin
+        sacar_puerto(b + 6, 0xA0)
+        pausa(z)
+        sacar_puerto(b + 2, 0)
+        sacar_puerto(b + 3, 0)
+        sacar_puerto(b + 4, 0)
+        sacar_puerto(b + 5, 0)
+        sacar_puerto(b + 7, ORDEN_IDENTIFICAR)
+        pausa(z)
+        e := estado(z)
+        t16[z].est_ata := e
+        si e = 0 o e = 0xFF o no espera_datos(z, 1000) entonces
+            soltar(cerrojo)
+            devolver falso
+        fin
+        trae_sector(b, puntero(dirección(identidad)))
+        t16[z].lba := identidad[49] yb 0x200 <> 0
+        t16[z].sectores := nat32(identidad[60]) ob (nat32(identidad[61]) << 16)
+        para i desde 0 hasta 19 hacer
+            t16[z].modelo[i * 2] := identidad[27 + i] >> 8
+            t16[z].modelo[i * 2 + 1] := identidad[27 + i]
+        fin
+        i := 40
+        mientras i > 0 y (t16[z].modelo[i - 1] = ' ' o t16[z].modelo[i - 1] = 0) hacer i := i - 1 fin
+        t16[z].modelo[i] := 0
+        t16[z].hay := t16[z].lba y t16[z].sectores <> 0 y no t16[z].ida
+        soltar(cerrojo)
+        devolver t16[z].hay
+    fin
+
+    función vale(z: nat32, lba: nat32, n: nat32): bool
+        si z >= MAX_T16 entonces devolver falso fin
+        si no t16[z].hay o t16[z].ida entonces devolver falso fin
+        devolver lba < t16[z].sectores y n <= t16[z].sectores - lba
+    fin
+
+    ; trae n sectores del disco de la tarjeta z, desde el sector lba
+    público función leer_sectores(z: nat32, lba: nat32, n: nat32, destino: puntero a byte): bool
+        variable k, i, b: nat32
+        variable bien: bool
+        si no vale(z, lba, n) entonces devolver falso fin
+        b := t16[z].base
+        tomar(cerrojo)
+        bien := cierto
+        mientras bien y n > 0 hacer
+            k := n
+            si k > 128 entonces k := 128 fin
+            bien := no t16[z].ida y espera_libre(z, 1000)
+            si bien entonces
+                sacar_puerto(b + 6, 0xE0 ob ((lba >> 24) yb 0x0F))
+                sacar_puerto(b + 2, k)
+                sacar_puerto(b + 3, lba)
+                sacar_puerto(b + 4, lba >> 8)
+                sacar_puerto(b + 5, lba >> 16)
+                sacar_puerto(b + 7, ORDEN_LEER)
+                i := 0
+                mientras bien y i < k hacer
+                    pausa(z)
+                    bien := espera_datos(z, 1000)
+                    si bien entonces
+                        trae_sector(b, destino)
+                        destino := destino + SECTOR
+                        sectores_leídos := sectores_leídos + 1
+                        i := i + 1
+                    fin
+                fin
+            fin
+            lba := lba + k
+            n := n - k
+        fin
+        si no bien entonces fallos_de_disco := fallos_de_disco + 1 fin
+        soltar(cerrojo)
+        devolver bien
+    fin
+
+    ; lleva n sectores al disco de la tarjeta z, desde el sector lba
+    público función escribir_sectores(z: nat32, lba: nat32, n: nat32, origen: puntero a byte): bool
+        variable k, i, b: nat32
+        variable bien: bool
+        si no escritura entonces devolver falso fin             ; (sin permiso, ni una orden de escribir)
+        si no vale(z, lba, n) entonces devolver falso fin
+        b := t16[z].base
+        tomar(cerrojo)
+        bien := cierto
+        mientras bien y n > 0 hacer
+            k := n
+            si k > 128 entonces k := 128 fin
+            bien := no t16[z].ida y espera_libre(z, 1000)
+            si bien entonces
+                sacar_puerto(b + 6, 0xE0 ob ((lba >> 24) yb 0x0F))
+                sacar_puerto(b + 2, k)
+                sacar_puerto(b + 3, lba)
+                sacar_puerto(b + 4, lba >> 8)
+                sacar_puerto(b + 5, lba >> 16)
+                sacar_puerto(b + 7, ORDEN_ESCRIBIR)
+                i := 0
+                mientras bien y i < k hacer
+                    pausa(z)
+                    bien := espera_datos(z, 1000)
+                    si bien entonces
+                        lleva_sector(b, origen)
+                        origen := origen + SECTOR
+                        sectores_escritos := sectores_escritos + 1
+                        i := i + 1
+                    fin
+                fin
+                ; el último sector: hasta que el disco lo ha tomado (una
+                ; CF borra antes de escribir: puede tardar)
+                si bien entonces
+                    pausa(z)
+                    bien := espera_hecho(z, 1000)
+                fin
+            fin
+            lba := lba + k
+            n := n - k
+        fin
+        si no bien entonces fallos_de_disco := fallos_de_disco + 1 fin
+        soltar(cerrojo)
+        devolver bien
+    fin
+
+    ; le dice al disco que pase a la tarjeta lo que tenga guardado
+    público función asentar(z: nat32): bool
+        variable bien: bool
+        variable b: nat32
+        si no escritura entonces devolver falso fin
+        si no vale(z, 0, 0) entonces devolver falso fin
+        b := t16[z].base
+        tomar(cerrojo)
+        bien := espera_libre(z, 1000)
+        si bien entonces
+            sacar_puerto(b + 6, 0xE0)
+            sacar_puerto(b + 7, ORDEN_ASENTAR)
+            pausa(z)
+            ; (las CF de antes no la tienen y dan «orden abortada»: no pasa
+            ; nada, escriben cada sector cuando llega)
+            espera_hecho(z, 1000)
+        fin
+        soltar(cerrojo)
+        devolver bien
+    fin
+
+fin Pccard.

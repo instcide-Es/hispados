@@ -595,6 +595,11 @@ módulo Pci
     ;  2, una «CardBus» que dice 5 V; 3, una CardBus de 3,3 V cuya corriente
     ;  no queda bien («Vcc mal», sin ciclo); 4, una que no contesta en su bus;
     ;  5, la buena, con una zona de 256 puertos además (su registro base 1).
+    ;  (TRAVELMATE-2) Y de 16 bits: 6, una CompactFlash (admite 3,3 y 5 V); 7,
+    ;  una tarjeta ATA solo de 5 V; 8, una de red; 9, la de 5 V en un zócalo que
+    ;  no da 5 V; 10, la CF cuya corriente no queda bien. Su CIS (en una página
+    ;  de la RAM que hace de memoria de atributos) lo pone cardbus.cas; el disco
+    ;  es uno de QEMU en los puertos que se le dan (FCF0h: -device isa-ide).
     ; -------------------------------------------------------------------------
     público variable sim_cb: bool
     variable sim_cfg: arreglo [192] de nat32
@@ -623,6 +628,11 @@ módulo Pci
             caso 3: p[2] := 0x30000A20          ; CardBus de 3,3 V, «Vcc mal» y sin ciclo de corriente
             caso 4: sim_muda := cierto
             caso 5: sim_es := cierto
+            ; (TRAVELMATE-2) las de 16 bits (cardbus.cas: enciende16; pccard.cas)
+            caso 6, 8: p[2] := 0x30000C18       ; de 16 bits, que admite 3,3 y 5 V (una CF; el 8, una de red)
+            caso 7: p[2] := 0x30000418          ; de 16 bits, solo de 5 V
+            caso 9: p[2] := 0x20000418          ; de 16 bits, solo de 5 V, en un zócalo que solo da 3,3 V
+            caso 10: p[2] := 0x30000E10         ; de 16 bits, «Vcc mal» y sin ciclo de corriente
         fin
         p := puntero(página1)
         p[2] := 0x30000006                      ; vacío (CD1 y CD2 a 1)
