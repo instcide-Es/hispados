@@ -3,8 +3,8 @@
 # nucleo64/programas/servidor/pruebas/pruebas_servidor.sh T [PARTES]
 # Hispa-Servidor, fase 0 (docs/64/SERVIDOR.md): las pruebas del servidor.
 # En T: el núcleo (HISPA64.BIN y HISPA64.SIM) y los programas (T/prog, con
-# SERVICIO, HORAD, MSERV, SSHD, SEGURIDAD y ORDENES). PARTES (todas si no se
-# dice): anfitrion pq qemu.
+# SERVICIO, HORAD, MSERV, SSHD, SEGURIDAD, ORDENES y PANEL). PARTES (todas si no se
+# dice): anfitrion pq qemu panel.
 #   anfitrion  el gestor (SERVICIO) en Linux, sin root: las dependencias en
 #              orden, la espera que se dobla, FALLIDO tras los intentos, para,
 #              arranca, reinicia, el SIGKILL al que no para, el registro con la
@@ -23,6 +23,12 @@
 #              y la corrección suave (500 ppm), SERVICIO por SSH, el gestor
 #              matado (--recupera), los vetos de SSHD, y apagar con «SERVICIO
 #              apagar»: los servicios en orden y la casa cerrada bien
+#   panel      [fase 2] el Panel Hispa: en el anfitrión (panel/pruebas/
+#              pruebas_panel.sh) y en QEMU (SERVICIO arranca el ayudante,
+#              PANELD y CRON; entrar con contraseña, alta del 2FA y TOTP,
+#              Inicio con la CPU de /proc/stat, parar y arrancar un servicio,
+#              abrir y cerrar un puerto, vetar, un registro, Webs, Archivos;
+#              sin 2FA no se entra; con 5 fallos, vetada)
 # Lo que arranca va en su propio grupo (setsid) y se para con kill -- -PGID;
 # toda espera tiene su plazo. Última línea: «servidor: N bien, M mal».
 set -u
@@ -32,7 +38,7 @@ N64=$(cd "$SRV/../.." && pwd)
 R=$(cd "$N64/../.." && pwd)
 T=${1:?uso: pruebas_servidor.sh T [PARTES]}
 T=$(cd "$T" && pwd)
-PARTES=${2:-anfitrion pq qemu}
+PARTES=${2:-anfitrion pq qemu panel}
 W=$T/servidor; rm -rf "$W"; mkdir -p "$W"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
@@ -460,6 +466,78 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   else ko "[QEMU] sin líneas ESTADO ($ne)"; fi
   if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then ko "[QEMU] algo raro en la consola: $(grep -E 'MAL:|\*\*\* Hispa-64 se ha parado' <<< "$v" | head -3 | paste -sd '|')"; fi
   if grep -q "«sshd» no se ha parado en" <<< "$v"; then ko "[QEMU] SSHD no se para con SIGTERM (hace falta SIGKILL)"; fi
+  fi
+  para_grupos
+fi
+# ---------------------------------------------------------------------------
+# [fase 2] el Panel Hispa (docs/64/PANEL.md): en el anfitrión (pruebas_panel.sh) y en QEMU
+if [[ " $PARTES " == *" panel "* ]]; then
+  PA=$SRV/panel/pruebas
+  bash "$PA/pruebas_panel.sh" "$W/panel-anf" > "$W/panel-anf.txt" 2>&1
+  grep -E "^  (bien|MAL)" "$W/panel-anf.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel, anfitrión] /'
+  BIEN=$((BIEN + $(grep -c "^  bien" "$W/panel-anf.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$W/panel-anf.txt")))
+  grep -q "^panel-anfitrion: " "$W/panel-anf.txt" || ko "[panel, anfitrión] no acaba: $(tail -3 "$W/panel-anf.txt" | paste -sd ' ')"
+  Q=$W/qp; mkdir -p "$Q"
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy ssh ssh-keygen gcc; do command -v $h > /dev/null || falta="$falta $h"; done
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[panel, QEMU] falta:$falta"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$Q/disco.img; truncate -s 160M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/k" -C prueba
+  U=$N64/programas/usuarios
+  gcc -O2 -I"$U" -I"$R/terceros/monocypher" -o "$Q/haz_phc" "$PA/haz_phc.c" "$U/cuentas.c" "$R/terceros/monocypher/monocypher.c" 2> /dev/null
+  CL='Clave-ñ€9x'
+  mkdir -p "$Q/c/.hispa/servicios" "$Q/c/.ssh"
+  cp "$Q/k.pub" "$Q/c/.ssh/authorized_keys"
+  { echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")"; echo "pepe:1001:0:Pepe:$("$Q/haz_phc" "$CL")"; } > "$Q/c/.hispa/usuarios"
+  printf 'cf_abrir=8091/tcp:todos\n' > "$Q/c/.hispa/seguridad.txt"
+  printf 'descripcion=El eco de la prueba\norden=MSERV eco 30 eco\nusuario=web\n' > "$Q/c/.hispa/servicios/eco.servicio"
+  for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$Q/c/.hispa/servicios/"; done
+  # (PANELD, también directo en el puerto 8091: aquí no hay nginx)
+  sed 's|^orden=PANEL --servicio$|orden=PANEL --servicio --directo 0.0.0.0:8091|' "$SRV/panel/servicios/panel.servicio" > "$Q/c/.hispa/servicios/panel.servicio"
+  (cd "$Q/c" && mcopy -s -i "$Q/casa.part" .hispa .ssh ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  P22=$((20000 + RANDOM % 20000)); PX=$((P22 + 1))
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do MODS="$MODS,$T/prog/$p"; done
+  [ -f "$T/prog/ld-musl-x86_64.so.1" ] && MODS="$MODS,$T/prog/ld-musl-x86_64.so.1"
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$PX-:8091
+  QP=$PG
+  hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  if esperas "\[panel-ayudante\] el ayudante del panel, en /casa/.servicios/panel/ayudante.sock \(solo para el uid 150\)" 120 \
+     && esperas "\[panel\] el panel, en 127.0.0.1:8090 \(uid 150" 60 && esperas "\[panel\] \[!\] --directo: también en 0.0.0.0:8091" 10 && esperas "«cron» arranca" 30; then
+    ok "[panel, QEMU] con SERVICIO: el ayudante (uid 0; su socket en la carpeta del panel, solo para el uid 150), PANELD como «panel» (uid 150; 127.0.0.1:8090 y, para la prueba, directo en 8091) y CRON"
+  else ko "[panel, QEMU] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|cron' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
+  # shellcheck disable=SC2086
+  timeout 600 python3 -I "$PA/prueba_panel.py" qemu "http://127.0.0.1:$PX" "$Q" "" timeout 60 ssh $SO -i "$Q/k" root@127.0.0.1 > "$Q/py.txt" 2>&1
+  grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel, QEMU] /'
+  BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
+  grep -q "^panel: " "$Q/py.txt" || ko "[panel, QEMU] la prueba no acaba: $(tail -4 "$Q/py.txt" | paste -sd ' ' | cut -c1-500)"
+  if hay "\[panel-ayudante\] anamaria \(desde 10\.0\.2\.2\): entra \(sesión [0-9a-f]{8}\)" && hay "\[panel-ayudante\] 10\.0\.2\.2: 5 intentos fallidos en 10 minutos: vetada 600 s" \
+     && ! serie "$Q/serie.txt" | grep -qF "$CL"; then
+    ok "[panel, QEMU] el registro del ayudante: quién entra y desde dónde, y el veto; ninguna contraseña"
+  else ko "[panel, QEMU] el registro del ayudante: $(serie "$Q/serie.txt" | grep -a 'panel-ayudante' | tail -4 | paste -sd '|' | cut -c1-500)"; fi
+  # apagar (por el monitor: 10.0.2.2 está vetada y ni SSH entra)
+  python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall(b'system_powerdown\n'); time.sleep(0.5)" "$Q/mon.sock" 2> /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
+  v=$(serie "$Q/serie.txt")
+  if grep -q "^Casa: cerrada bien" <<< "$v" && grep -q "\[panel-ayudante\] el ayudante acaba" <<< "$v" && ! grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then
+    ok "[panel, QEMU] al apagar: el panel y su ayudante acaban bien; la casa, cerrada bien"
+  else ko "[panel, QEMU] al apagar: $(grep -E '^Casa|panel|se ha parado|MAL:' <<< "$v" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
   fi
   para_grupos
 fi
