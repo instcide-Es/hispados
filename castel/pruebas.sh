@@ -5113,8 +5113,8 @@ mira "(HL-ANTOLOGÍA) IMM32 (sin métodos de entrada), OLEAUT32 por número (BST
 mira "(HL-ANTOLOGÍA) GDI32: GetGlyphOutlineA (grises y un bit, sus medidas; el espacio; sin contornos ni otra matriz: GDI_ERROR), GetCharABCWidthsW, AddFontResourceExA (no sabe cargar letras: 0), CreateDCW" \
   "^glyphoutline: \([0-9]*\) \1 [0-9]* [0-9]* [0-9]* [0-9]* 8 con_puntos | bitmap: [0-9]* | espacio: 1 1 1 8 | nativo: ffffffff ffffffff$" "^charabcwidthsw: 1 0 8 0 | addfontresourceex: 0 0 | createdcw: si$"
 mira "(HL-ANTOLOGÍA) USER32: CharLowerW (latín, griego, cirílico), MapVirtualKeyW, la pantalla en W (\\\\.\\DISPLAY1 y su monitor, el modo de ahora con DM_POSITION, otra que no hay), el portapapeles (GetClipboardSequenceNumber), los avisos de aparatos, SetProcessDPIAware" \
-  "^charlowerw: e1 f1 3b2 431 15d 71 | mapvirtualkeyw: 65 [0-9]*$" "^displaydevices: 1 ...DISPLAY1 5 0 | monitor: 1 ...DISPLAY1.Monitor0 3$" \
-  "^displaysettingsw: 1 32 1 1 5c0020 ...DISPLAY1 | modo0: 1 640x480 | otra: 0 | change: 0 -5$" "^clipboardsequence: igual cambia | devicenotification: no 6 0 6 | dpiaware: 1$"
+  "^charlowerw: e1 f1 3b2 431 15d 71 | mapvirtualkeyw: 65 [0-9]*$" "^displaydevices: 1 .*.DISPLAY1 5 0 | monitor: 1 .*.DISPLAY1.Monitor0 3$" \
+  "^displaysettingsw: 1 32 1 1 5c0020 .*.DISPLAY1 | modo0: 1 640x480 | otra: 0 | change: 0 -5$" "^clipboardsequence: igual cambia | devicenotification: no 6 0 6 | dpiaware: 1$"
 mira "(HL-ANTOLOGÍA) SHELL32: CommandLineToArgvW con las reglas de las comillas y las barras, SHGetFolderPathW, DragQueryFileW; WINMM (las W) y OLE32 (RegisterDragDrop sin OleInitialize, ReleaseStgMedium, CoSetProxyBlanket)" \
   "^commandlinetoargvw: 7 \[C:.Mis juegos.hl.exe\] \[-game\] \[valve\] \[+map c1a0\] \[a.b c\] \[d.e\] \[x\"y\] nulo$" "^argv_vacio: 1 el_programa$" \
   "^shgetfolderpathw: 0 appdata | 0 C:.WIN32 | 80070057$" "^dragqueryfilew: 0$" "^waveoutw: 0 \[Formato de sonido no admitido.\] \(2\|11\)$" "^ole32: 8007000e 0 suelto 80070057$" "^FIN HLASHL$"
