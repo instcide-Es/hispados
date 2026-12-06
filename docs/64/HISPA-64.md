@@ -12864,3 +12864,106 @@ probado. Sobre la 0.16.2 (`hispa64` = 2c6a10de).
 | `castel/nucleo32/ssh/ssh.c`, `mlkem768.c` (nuevo) | el intercambio híbrido poscuántico (con SSH_MLKEM) |
 | `aguante/servidor.py` (nuevo) | el aguante del servidor |
 | `imagen.sh`, `programas/hazlos.sh`, `pruebas.sh` | SERVICIO y HORAD en la imagen; la entrada de GRUB; la prueba en la batería |
+
+### Cómo se ha probado
+
+En el PC de Albinyana (WSL, KVM, QEMU 10.2, OpenSSH 10.2), con
+`programas/servidor/pruebas/pruebas_servidor.sh` (en la batería): **32 de
+32** (la última vuelta: 31 y una de la prueba —el desfase de la hora pedía
+«+30,0x s» y el CMOS de QEMU, en segundos enteros, da hasta +30,9—,
+arreglada en la prueba):
+
+- **El gestor en el anfitrión** (Linux, sin root): el orden de las
+  dependencias (base, medio, arriba, cada uno cuando el anterior lleva 1 s),
+  la espera de 1, 2 y 4 s y FALLIDO, «para» y «arranca» con lo que depende,
+  «reinicia» con SIGKILL a los 2 s al que no hace caso, el FALLIDO que vuelve,
+  el registro con la hora y rotado a 16 KB, el socket de mirar, «desactiva»
+  guardado y «lee» (uno nuevo, uno quitado), `--comprueba`, y SIGTERM: todos
+  parados en orden.
+- **Lo poscuántico**: ML-KEM-768 (una vuelta, el rechazo implícito, una
+  clave pública con un coeficiente >= q rechazada) y **el SSH de Hispa-64
+  contra el sshd de OpenSSH 10.2 que solo deja `mlkem768x25519-sha256`**:
+  entra; OpenSSH dice «kex: algorithm: mlkem768x25519-sha256».
+- **En QEMU** (`servidor rapido casa=nvme0p1 servicios=eco tcp=galletas
+  estado=20`, la casa en un NVMe con los servicios de la prueba): arranca con
+  el cortafuegos encendido y solo SSH abierto; **SSHD de Hispa-64 con el ssh
+  de OpenSSH 10.2: sale `mlkem768x25519-sha256` sin pedirlo**, y con solo
+  ese, entra; SERVICIO por SSH; un servicio con `usuario=web` es uid 130 en
+  las tres, sin grupos y sin poder volver a 0; el registro en la casa con la
+  hora; FALLIDO a la 3.ª; **la hora**: el SNTP del anfitrión da +30 s, la
+  primera ronda no basta y la segunda (10 s después) la pone de golpe (30 s
+  por delante del anfitrión, como debe); **adjtime**: de 200 ms pedidos
+  quedan, 6 s después, 2.055-2.175 µs menos (500 ppm); un puerto (7000) no se
+  ve hasta `SEGURIDAD pon cf_abrir=7000/tcp:todos`; **las SYN cookies**: 13
+  SYN+ACK con galleta y 13 conexiones hechas (todas las de la prueba); para,
+  arranca, reinicia y desactiva por SSH; **el gestor matado con SIGKILL**: el
+  núcleo lo vuelve a arrancar con `--recupera`, que para lo de antes por las
+  marcas y arranca todo; **los vetos**: 3 conexiones con una llave mala vetan
+  10.0.2.2 20 s (ni con la buena se entra) y luego se entra; **`SERVICIO
+  apagar`**: los servicios en orden (arriba antes que base), el gestor acaba
+  con 0, la casa se cierra bien y QEMU se apaga; en la casa, `activos.txt` y
+  los 11 registros, y fsck.fat sin quejas; las líneas ESTADO.
+- Lo que salió en las vueltas y está arreglado: **SSHD no se paraba con
+  SIGTERM** (de antes: `h_inicia` deja SIGTERM en una marca que SSHD no
+  miraba; tampoco lo paraba SEGURIDAD en el escritorio); su tope de 10
+  conexiones por minuto desde una IP cortaba las pruebas (ahora
+  `--por-minuto N`); y **`SEGURIDAD pon` por SSH cerraba el puerto de SSH**:
+  la sesión de SSH no llevaba HISPA_EDICION y SEGURIDAD creía estar en el
+  escritorio (sshd=no). Por eso la edición la dice el núcleo
+  (`/etc/hispa-edicion`), y SSHD pasa a las sesiones TZ y HISPA_EDICION.
+- **DeepSeek de abogado del diablo** (el diseño y luego el código): del
+  diseño se hizo caso de lo de verdad (las marcas de servicio en el núcleo en
+  vez de fiarse de los grupos de procesos y de un archivo de pid en /tmp; el
+  control de uid 0 fuera de /tmp; el salto de la hora solo con dos rondas;
+  `umask` en los servicios); de las galletas y los vetos: la MSS dentro del
+  SipHash, la galleta también con FIN, y un veto que nunca acorta otro más
+  largo. Lo que no (con su porqué): «el cortafuegos rompe DNS y NTP» (tiene
+  estado: las respuestas entran; probado), «falta seqlock en el vDSO» (ya
+  lo tiene), «el hijo de HORAD no lee hora.txt» (lo lee el padre antes de
+  bajar), y de ML-KEM nada de verdad (lo de fuera del contrato de FIPS 203).
+
+### El aguante
+
+`aguante/servidor.py` en el E14 (KVM, QEMU 8.2, 2 procesadores, 1 GB):
+una pasada corta de 6 minutos (85 acciones, 0 fallos; la alarma saltó con los
+descriptores del gestor de 6 a 19 —los registros y las tuberías, que se
+abren una vez: arreglado, sin el principio como en lo demás—) y la de 3 horas
+(abajo).
+
+### Lo que queda de la fase 0
+
+- **El aguante de semanas**, en el E14: `python3 -I
+  castel/nucleo64/aguante/servidor.py T SALIDA --horas 336 --cada 300` (dos
+  semanas; T, la carpeta de la batería con el núcleo y los programas).
+- **La batería entera** con esto, en el E14 (el juez).
+- **Carpetas propias de los usuarios de servicio**: hoy un servicio con
+  `usuario=web` puede leer lo de todos y escribir en /tmp, pero en la casa
+  solo escribe uid 0 o el dueño de una cuenta. MariaDB y PHP (fase 1)
+  necesitan su carpeta de datos: el núcleo tendría que dar
+  `/casa/.servicios/NOMBRE` al uid del servicio (como `/casa/NOMBRE` a una
+  cuenta).
+- **Límites por servicio** (`limite_archivos=`, `limite_memoria=`,
+  `limite_procesos=`): con `setrlimit`, cuando el núcleo los cumpla todos.
+- **INSTALAR** no pone aún la entrada «Hispa-Servidor» en lo instalado (es
+  de la fase 3: la edición con su instalador y la primera entrada guiada: la
+  contraseña, la llave de SSH, el dominio). Sin cuentas, la consola es uid 0
+  sin contraseña, como en el escritorio: en un servidor, lo primero es
+  `USUARIOS` (o entrar solo con llave).
+- **SSHD**: solo IPv4 (los vetos del núcleo ya saben IPv6); y sin separación
+  de privilegios (todo el protocolo corre como uid 0 hasta entrar).
+- **Una cuota para todos los registros** (cada uno tiene su tope; todos
+  juntos, no).
+
+### Lo que se propone para la fase 1
+
+1. **Los usuarios de servicio con su carpeta** (lo de arriba) y los límites:
+   es lo que piden MariaDB y PHP-FPM antes que nada.
+2. **TLS poscuántico** en la pila: X25519+ML-KEM-768 por omisión, solo TLS
+   1.2 y 1.3. BearSSL no lo trae: o se le añade el grupo híbrido (ya está
+   ML-KEM-768 en `mlkem768.c`), o el TLS de nginx va con otra biblioteca
+   (OpenSSL 3.5, como programa aparte).
+3. **La doble firma de las actualizaciones** (Ed25519 + ML-DSA-65, válida
+   solo con las dos): ML-DSA escrito desde FIPS 204, como ML-KEM.
+4. **La pila, como programas aparte** (musl): nginx, PHP-FPM 8.3, MariaDB,
+   acme.sh; cada uno, un `.servicio` con su usuario (`web`, `datos`).
+5. **SSHD con separación de privilegios** y con IPv6.

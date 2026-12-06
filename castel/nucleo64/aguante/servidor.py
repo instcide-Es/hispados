@@ -294,6 +294,9 @@ def main():
                 a_[0] = max(a_[0], rss)
                 a_[1] = max(a_[1], fds)
             ns = sorted(por_n)
+            # (sin lo del principio, como arriba: los registros y las tuberías se abren una vez)
+            ini = min(600, (ns[-1] - ns[0]) * args.cada / 3)
+            ns = [nn for nn in ns if (nn - ns[0]) * args.cada >= ini] or ns
             x2 = [(nn - ns[0]) * args.cada / 3600 for nn in ns]
             for i, (k, lim) in enumerate((('rss_kb', 256.0), ('fds', 1.0))):
                 ys = [por_n[nn][i] for nn in ns]
