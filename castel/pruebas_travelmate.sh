@@ -16,7 +16,7 @@
 #      fsck.fat la da por sana);
 #   2. OHCI: detrás de un concentrador (teclado, ratón y memoria), y la
 #      tableta de QEMU (usb-tablet);
-#   3. OHCI en caliente: una memoria que se enchufa (W:) y se lee, y se
+#   3. OHCI en caliente: una memoria que se enchufa (E:) y se lee, y se
 #      quita; un teclado que se enchufa y teclea;
 #   4. un EHCI con sus compañeras OHCI (como los de NVIDIA, SiS y AMD): el
 #      teclado de USB 1.1, cedido a la OHCI; la memoria, por el EHCI;
@@ -86,12 +86,12 @@ mira "OHCI: y detrás del concentrador se teclea y se lee la memoria" "^X:.>type
 cp $P/d16.img $X/cal.img
 DISCO=$P/d16.img MODULOS= MAQUINA=pc ARRANQUE="ordenes" \
   QEMU_MAS="-device pci-ohci,id=o -drive id=mc,file=$X/cal.img,format=raw,if=none,snapshot=on" \
-  nice $N/probar.sh $BIN "" ":pausa 2" ":monitor device_add usb-storage,id=m1,bus=o.0,port=2,drive=mc" ":hasta 20 1 Memoria USB conectada" ":pausa 1" "dir w:\\textos" \
-  ":monitor device_del m1" ":hasta 20 1 se desenchufa" ":pausa 1" "dir w:" ":monitor device_add usb-kbd,id=k1,bus=o.0,port=3" ":hasta 20 1 teclado" ":pausa 1" salir apagar > $X/cal.sal 2>&1
+  nice $N/probar.sh $BIN "" ":pausa 2" ":monitor device_add usb-storage,id=m1,bus=o.0,port=2,drive=mc" ":hasta 20 1 Memoria USB conectada" ":pausa 1" "dir e:\\textos" \
+  ":monitor device_del m1" ":hasta 20 1 se desenchufa" ":pausa 1" "dir e:" ":monitor device_add usb-kbd,id=k1,bus=o.0,port=3" ":hasta 20 1 teclado" ":pausa 1" salir apagar > $X/cal.sal 2>&1
 tr -d '\r' < $X/cal.sal > $X/cal.txt; S=$X/cal.txt
-mira "OHCI en caliente: una memoria que se enchufa sale como W: y se lee; se quita y W: ya no está; un teclado que se enchufa se ve" \
-  "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "se desenchufa" "usb: se enchufa el aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 3 (OHCI); teclado$"
-if grep -q "^ Directorio de W:.$" $S; then ko "OHCI en caliente: W: sigue estando después de quitar la memoria"; else ok "OHCI en caliente: tras quitarla, «dir w:» ya no la ve"; fi
+mira "OHCI en caliente: una memoria que se enchufa sale como E: y se lee; se quita y E: ya no está; un teclado que se enchufa se ve" \
+  "^usb: aviso: Memoria USB conectada: E:" "^ Directorio de E:.TEXTOS$" "se desenchufa" "usb: se enchufa el aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 3 (OHCI); teclado$"
+if grep -q "^ Directorio de E:.$" $S; then ko "OHCI en caliente: E: sigue estando después de quitar la memoria"; else ok "OHCI en caliente: tras quitarla, «dir e:» ya no la ve"; fi
 # ---- 11. (AUDITORÍA) en caliente: el teclado se quita y se vuelve a poner; un concentrador entero ----
 cp $P/d16.img $X/cal2.img
 DISCO=$P/d16.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes" \
@@ -99,14 +99,14 @@ DISCO=$P/d16.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes" \
   nice $N/probar.sh $BIN "" ":pausa 2" "echo antes: ñ\\@" ":pausa 1" ":monitor device_del k0" ":hasta 20 1 se desenchufa" ":pausa 2" \
   ":monitor device_add usb-kbd,id=k1,bus=o.0,port=1" ":hasta 20 1 se enchufa el aparato" ":pausa 2" "echo despues: ñ\\@" ":pausa 1" \
   ":monitor device_add usb-hub,id=h1,bus=o.0,port=2" ":hasta 20 1 concentrador" ":pausa 2" \
-  ":monitor device_add usb-storage,id=m1,bus=o.0,port=2.1,drive=mc" ":hasta 20 1 Memoria USB conectada" ":pausa 1" "dir w:\\textos" \
-  ":monitor device_del h1" ":hasta 20 2 se desenchufa" ":pausa 2" "dir w:" "echo al final: ñ\\@" salir apagar > $X/cal2.sal 2>&1
+  ":monitor device_add usb-storage,id=m1,bus=o.0,port=2.1,drive=mc" ":hasta 20 1 Memoria USB conectada" ":pausa 1" "dir e:\\textos" \
+  ":monitor device_del h1" ":hasta 20 2 se desenchufa" ":pausa 2" "dir e:" "echo al final: ñ\\@" salir apagar > $X/cal2.sal 2>&1
 tr -d '\r' < $X/cal2.sal > $X/cal2.txt; S=$X/cal2.txt
 mira "OHCI en caliente: el teclado con el que se teclea (sin PS/2) se quita y se vuelve a poner en el mismo puerto, y sigue tecleando (ñ, \\ y @)" \
   "^antes: ñ\\\\@$" "se desenchufa" "usb: se enchufa el aparato [0-9]*, 0627:0001, velocidad plena, en el puerto 1 (OHCI); teclado$" "^despues: ñ\\\\@$"
-mira "OHCI en caliente: un concentrador que se enchufa, una memoria detrás (W:, se lee), y el concentrador se quita entero: el teclado sigue" \
-  "en el puerto 2 (OHCI): concentrador de 8 puertos$" "^usb: aviso: Memoria USB conectada: W:" "^ Directorio de W:.TEXTOS$" "^al final: ñ\\\\@$" "^\[código 5\]"
-if [ "$(grep -a -c "^ Directorio de W:" $S)" = 1 ]; then ok "OHCI en caliente: quitado el concentrador, W: ya no está"; else ko "OHCI en caliente: tras quitar el concentrador W: sigue (o no se llegó a ver)"; fi
+mira "OHCI en caliente: un concentrador que se enchufa, una memoria detrás (E:, se lee), y el concentrador se quita entero: el teclado sigue" \
+  "en el puerto 2 (OHCI): concentrador de 8 puertos$" "^usb: aviso: Memoria USB conectada: E:" "^ Directorio de E:.TEXTOS$" "^al final: ñ\\\\@$" "^\[código 5\]"
+if [ "$(grep -a -c "^ Directorio de E:" $S)" = 1 ]; then ok "OHCI en caliente: quitado el concentrador, E: ya no está"; else ko "OHCI en caliente: tras quitar el concentrador E: sigue (o no se llegó a ver)"; fi
 # ---- 4. un EHCI con sus compañeras OHCI ----
 cp $P/d16.img $X/comp.img
 ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura" \
@@ -122,7 +122,7 @@ head -c 300000 /dev/urandom > $X/AZAR.BIN
 rm -f $X/mem.img; mkfs.fat -C -F 16 -n MEMORIA $X/mem.img 16384 > /dev/null; mcopy -i $X/mem.img $X/AZAR.BIN ::AZAR.BIN
 cp $P/d16.img $X/asi.img
 ESCRIBE=1 DISCO=$X/asi.img ARRANQUE="ordenes usbasinc" MODULOS= QEMU_MAS="-device pci-ohci,id=o -drive if=none,id=mm,file=$X/mem.img,format=raw -device usb-storage,bus=o.0,drive=mm" \
-  nice $N/probar.sh $BIN ":pausa 1" "copy x:\\azar.bin c:\\azar.bin" ":pausa 3" "copy c:\\azar.bin x:\\copia.bin" ":pausa 3" "dir x:" ":pausa 1" > $X/asi.sal 2>&1
+  nice $N/probar.sh $BIN ":pausa 1" "copy e:\\azar.bin c:\\azar.bin" ":pausa 3" "copy c:\\azar.bin e:\\copia.bin" ":pausa 3" "dir e:" ":pausa 1" > $X/asi.sal 2>&1
 if saca $X/asi.img AZAR.BIN $X/a1.bin && cmp -s $X/a1.bin $X/AZAR.BIN && saca $X/mem.img COPIA.BIN $X/a2.bin && cmp -s $X/a2.bin $X/AZAR.BIN && sano $X/mem.img; then
   ok "OHCI, recibir a granel sin esperar («usbasinc»): 300 K leídos y escritos, iguales, y la memoria sana"
 else ko "OHCI con «usbasinc» no va:"; grep -a -i "usb\|copia" $X/asi.sal | head -8 | sed 's/^/        /'; fi
@@ -233,7 +233,7 @@ MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes usbprueba=intrusa" \
   nice $N/probar.sh $BIN "" "echo antes de la intrusa: ñ\\@" ":hasta 30 1 la ha vuelto a tocar alguien" ":pausa 2" "echo tras la intrusa: ñ\\@" "dir" salir apagar > $X/intrusa.sal 2>&1
 tr -d '\r' < $X/intrusa.sal > $X/intrusa.txt; S=$X/intrusa.txt
 mira "(TRAVELMATE-2) OHCI: si alguien le habilita avisos (la SMM de una BIOS que no la ha soltado de verdad), se apunta, se le quita otra vez y el teclado y la memoria siguen" \
-  "^usb: la OHCI 0 la ha vuelto a tocar alguien (¿la BIOS, por SMM?) 1 veces: se le quita otra vez\. La primera: HcControl [0-9A-F]*h, HcInterruptEnable 80000002h" \
+  "usb: la OHCI 0 la ha vuelto a tocar alguien (¿la BIOS, por SMM?) 1 veces: se le quita otra vez\. La primera: HcControl [0-9A-F]*h, HcInterruptEnable 80000002h" \
   "^antes de la intrusa: ñ\\\\@$" "^tras la intrusa: ñ\\\\@$" "^ Directorio de X:"
 # ---- 43. lo que no se deja enumerar: una ficha por puerto, con sus datos, en el registro y en el informe ----
 if [ -f $X/DISPOSIT.BIN ]; then
@@ -262,6 +262,16 @@ if [ -f $X/ORDENES.BIN ]; then
     ok "(TRAVELMATE-2) y en la memoria que llegó tarde está ARRANQUE.TXT entero (desde el principio hasta su propia llegada), y queda sana"
   else ko "(TRAVELMATE-2) ARRANQUE.TXT no ha llegado a la memoria USB que se enchufó después"; fi
 fi
+# ---- 45. INSTALAR: se sale con ESC y se confirma con INTRO, sin teclear letras (la S rota del TravelMate) ----
+if [ -f $X/ORDENES.BIN ] && python3 -I $AQUI/ccastel.py $N/uinstala.cas -o $X/uinstala.asm -I $N > /dev/null 2>&1 && nice nasm -f bin $X/uinstala.asm -o $X/INSTALAR.BIN; then
+  rm -f $X/blanco.img; truncate -s 100M $X/blanco.img; mkdir -p $X/cap
+  CAPTURAS=$X/cap SATA=$X/blanco.img MODULOS=$X/INSTALAR.BIN,$X/ORDENES.BIN ARRANQUE="instalar unidad=M" \
+    nice $N/probar.sh $BIN ":pausa 2" ":texto i1" ":tecla esc" ":pausa 1" ":texto i2" ":tecla esc" ":pausa 1" ":texto i3" ":tecla esc" ":pausa 1" ":tecla ret" ":pausa 2" > $X/inst.sal 2>&1
+  if grep -q "F3 o ESC=Salir" $X/cap/i1.txt && grep -q "INTRO o S=Salir y reiniciar   ESC o N=Seguir con la instalación" $X/cap/i2.txt && grep -q "Bienvenido a la instalación" $X/cap/i3.txt \
+     && [ "$(grep -a -c "instalar: bienvenida" $X/inst.sal)" = 2 ] && grep -a -q "instalar: se sale" $X/inst.sal && ! grep -q . <(tr -d '\0' < $X/blanco.img | head -c 1); then
+    ok "(TRAVELMATE-2) INSTALAR: ESC en la bienvenida pregunta; ESC otra vez vuelve; ESC e INTRO sale y reinicia, sin teclear ninguna letra y sin tocar el disco"
+  else ko "(TRAVELMATE-2) de INSTALAR no se sale con ESC e INTRO: $(grep -a "instalar:" $X/inst.sal | tr '\n' ' ')"; fi
+else ko "(TRAVELMATE-2) INSTALAR.BIN no compila"; fi
 if ! grep -a -q "excepción\|\*\*\*" $X/*.sal; then ok "OHCI: ni una excepción del núcleo en todas las arrancadas"
 else ko "hay excepciones: $(grep -a -l 'excepción\|\*\*\*' $X/*.sal | head -3)"; fi
 # ---- 8. el sonido ALi M5451, en el anfitrión ----
