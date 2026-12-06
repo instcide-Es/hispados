@@ -106,6 +106,12 @@ módulo Unidades
             l := letra_de_cd(d)                         ; (CD)
             si l = 0 entonces devolver falso fin
         fin
+        ; (TRAVELMATE-2) las memorias USB llevan ya letras de las de
+        ; siempre (D:, E:...): la de un disco de dentro que se monte después
+        ; (uno recién particionado, una tarjeta SD) es la siguiente LIBRE
+        si l = 0 entonces
+            mientras letra_interna < 'M' y (por_letra(letra_interna) <> NINGUNA o letra_de_lector(letra_interna)) hacer letra_interna := letra_interna + 1 fin
+        fin
         si l = 0 y letra_interna >= 'M' entonces devolver falso fin
         si no montar(u, d, inicio) entonces devolver falso fin
         unidades[u].hay := cierto
@@ -125,9 +131,18 @@ módulo Unidades
     ; la letra para una memoria USB: al arrancar, la X: si está libre; si
     ; no (o enchufada en marcha), la primera libre de la W: hacia abajo
     ; (hasta la N:). 0: no queda ninguna.
+    ; (TRAVELMATE-2) Ya no: la X: es solo para la memoria de ARRANQUE (la
+    ; primera que se ve al arrancar; si luego resulta que no lleva el
+    ; sistema, arranque_a_x le da una letra normal). Las demás, y las que se
+    ; enchufan en marcha, la primera letra libre detrás de los discos de
+    ; dentro y de los lectores de CD (D:, E:, F:...), como en cualquier PC:
+    ; en el TravelMate 632XV la memoria salía como W:. De la W: hacia abajo,
+    ; solo si no queda ninguna antes de la M:.
     función letra_usb(): nat32
         variable l: nat32
         si no en_caliente y por_letra('X') = NINGUNA entonces devolver 'X' fin
+        l := letra_libre_cd()
+        si l <> 0 entonces devolver l fin
         l := 'W'
         mientras l >= 'N' hacer
             si por_letra(l) = NINGUNA entonces devolver l fin
@@ -329,16 +344,25 @@ módulo Unidades
         x := por_letra('X')
         si x = NINGUNA entonces devolver fin
         si tiene_sistema(x) entonces devolver fin
-        para letra desde 'N' hasta 'W' hacer
-            u := por_letra(letra)
-            si u <> NINGUNA entonces
+        ; (TRAVELMATE-2) las otras memorias llevan ahora letras normales:
+        ; se miran todas las que estén en un disco USB
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si u <> x y unidades[u].hay y unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB entonces
                 si tiene_sistema(u) entonces
+                    letra := unidades[u].letra
                     unidades[u].letra := 'X'
                     unidades[x].letra := letra
                     devolver
                 fin
             fin
         fin
+        ; (TRAVELMATE-2) ninguna memoria lleva el sistema (se ha arrancado
+        ; del disco de dentro o del CD): la que se había quedado la X: pasa a
+        ; una letra normal (E:, F:...)
+        unidades[x].letra := 0
+        letra := letra_libre_cd()
+        si letra = 0 entonces letra := 'X' fin
+        unidades[x].letra := letra
     fin
 
     ; ¿es de solo lectura la unidad u?

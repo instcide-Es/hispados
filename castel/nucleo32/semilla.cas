@@ -697,7 +697,8 @@ módulo Semilla
             unidad_registro := del_sistema
             devolver cierto
         fin
-        si unidad_registro <> NINGUNA y unidad_registro <> del_sistema y unidades[unidad_registro].hay y escribible(unidad_registro) entonces devolver cierto fin
+        si unidad_registro <> NINGUNA y unidad_registro <> del_sistema y unidades[unidad_registro].hay y unidades[unidad_registro].clase = U_FAT y discos[unidades[unidad_registro].disco].clase = DE_USB y escribible(unidad_registro) entonces devolver cierto fin
+        unidad_registro := NINGUNA
         si no unidad_en_memoria() entonces devolver falso fin
         para u desde 0 hasta MAX_UNIDADES - 1 hacer
             si unidades[u].hay y unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB y escribible(u) entonces
@@ -711,15 +712,26 @@ módulo Semilla
 
     ; lo apuntado en el registro del arranque, a ARRANQUE.TXT, en la unidad
     ; del sistema (o donde diga elige_registro)
+    variable registro_guardado: bool            ; (TRAVELMATE-2) la última vez se pudo escribir
+
     función guarda_registro()
         variable m, u: nat32
         u := del_sistema
         si unidad_registro <> NINGUNA y unidades[unidad_registro].hay entonces u := unidad_registro fin
+        registro_guardado := falso
         m := abrir_archivo(u, "\\ARRANQUE.TXT", PARA_CREAR)
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
             cerrar_archivo(m)
+            registro_guardado := cierto
         fin
+    fin
+
+    ; (TRAVELMATE-2) ¿sigue ahí la unidad en la que se guardaba?
+    función registro_cabe(): bool
+        si del_sistema = NINGUNA entonces devolver falso fin
+        si unidad_registro = NINGUNA entonces devolver falso fin
+        devolver unidades[unidad_registro].hay y escribible(unidad_registro)
     fin
 
     ; (0.8.18, TRASLADO-FW) el firmware que el INSTALAR de la 0.8.17 dejó en
@@ -914,21 +926,39 @@ módulo Semilla
     ; (TERMO) y, los dos primeros minutos, cada segundo que haya algo nuevo:
     ; si el equipo se queda congelado (el Acer One 10), la última línea de
     ; ARRANQUE.TXT dice hasta dónde llegó
+    ; (TRAVELMATE-2) Si al arrancar no había dónde guardarlo (arrancado del
+    ; CD y la memoria USB aún sin ver: las hay que tardan en contestar, o se
+    ; pone después), se sigue mirando: en cuanto aparezca una unidad en la
+    ; que se pueda escribir, ARRANQUE.TXT va a ella entero; y si esa se quita
+    ; y se pone otra, a la otra. En el TravelMate 632XV el CD Pentium-1 no
+    ; dejó ARRANQUE.TXT: solo se probaba dos veces, al arrancar. Los dos
+    ; primeros minutos, cada segundo; luego, hasta la media hora, cada 5 s.
     función registro_luego(nada: nat32)
         variable s, visto: nat32
+        variable había: bool
         visto := registro_largo
+        había := registro_guardado
         s := 0
-        mientras s < 120 hacer
-            dormir(HZ)
-            s := s + 1
+        mientras s < 1800 hacer
+            si s < 120 entonces
+                dormir(HZ)
+                s := s + 1
+            sino
+                dormir(5 * HZ)
+                s := s + 5
+            fin
             si s = 30 y teclados + ratones + I2c.cuántas <> 0 entonces
                 Usbhid.enseña_estado()
                 I2chid.enseña_estado()          ; (I2CHID)
             fin
             si s = 40 entonces resumen_equipo() fin     ; (BAY-TRAIL)
-            si registro_largo <> visto entonces
-                visto := registro_largo
-                guarda_registro()
+            si no registro_cabe() entonces había := falso fin      ; (la unidad se ha ido, o aún no ha llegado: a la que llegue, entero)
+            si registro_largo <> visto o no había entonces
+                si elige_registro() entonces
+                    visto := registro_largo
+                    guarda_registro()
+                    había := registro_guardado
+                fin
             fin
         fin
     fin
@@ -1140,9 +1170,12 @@ módulo Semilla
         si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
             si elige_registro() entonces
                 guarda_registro()
-                ; y, al medio minuto, otra vez, con cómo van el teclado y el ratón
-                crear_tarea("registro", nat32(dirección(registro_luego)), 0)
+            sino si unidad_en_memoria() entonces
+                apunta0("arranque: aún no hay dónde guardar ARRANQUE.TXT: irá a la primera memoria USB en la que se pueda escribir, en cuanto llegue\n")
             fin
+            ; y, al medio minuto, otra vez, con cómo van el teclado y el
+            ; ratón; (TRAVELMATE-2) y si no había dónde, cuando lo haya
+            crear_tarea("registro", nat32(dirección(registro_luego)), 0)
         fin
     fin
 
