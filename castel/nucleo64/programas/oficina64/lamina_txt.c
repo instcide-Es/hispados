@@ -412,6 +412,7 @@ lam_doc *lam_lee(const u8 *datos, u32 n, const char **error)
 		}
 		free(t);
 		repasa_imagenes(d);
+		lam_sanea(d);
 		return d;
 	}
 	t = (char *)zip_saca(z, "lamina.txt", &tn);
@@ -454,6 +455,7 @@ lam_doc *lam_lee(const u8 *datos, u32 n, const char **error)
 	}
 	zip_cierra(z);
 	repasa_imagenes(d);
+	lam_sanea(d);
 	return d;
 }
 

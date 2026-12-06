@@ -148,5 +148,24 @@ OFI_GUION=g7.txt OFI_VENTANA=1920x1080 OFI_TEMA=claro "$P" "$M/muestra.pptx" > "
 if [ -s "$T/cap/oscuro-1280.ppm" ] && [ -s "$T/cap/claro-1920.ppm" ] && [ -s "$T/cap/oscuro-1920.ppm" ] && [ -z "$(asan "$T/g6.txt")$(asan "$T/g7.txt")$(asan "$T/g8.txt")" ]; then
   ok "las capturas: claro y oscuro, 1280×800 y 1920×1080 (en $T/cap)"
 else ko "las capturas$(asan "$T/g6.txt")$(asan "$T/g7.txt")"; fi
+# (auditoría 06/12/2026) lo hostil: un .HPRE con solo la cabecera (sin ninguna
+# diapositiva: al pintarla, D->p nulo) y un .ODP con un borde de 100000 cm (el
+# pintado recorría un cuadrado de ese radio: un cuelgue al abrir)
+printf 'HISPA-LAMINA 1\n' > hostil-vacia.hpre
+python3 -I - "$M/muestra.odp" hostil-borde.odp <<'PYZ'
+import sys, zipfile, re
+zi = zipfile.ZipFile(sys.argv[1]); zo = zipfile.ZipFile(sys.argv[2], 'w')
+for i in zi.infolist():
+    d = zi.read(i.filename)
+    if i.filename == 'content.xml':
+        d = re.sub(rb'svg:stroke-width="[^"]*"', b'svg:stroke-width="100000cm"', d)
+    zo.writestr(i, d)
+zo.close()
+PYZ
+h1=$(timeout 30 "$P" --pinta hostil-vacia.hpre 1 hv.ppm 320 2>&1; echo "rc=$?")
+h2=$(timeout 30 "$P" --pinta hostil-borde.odp 1 hb.ppm 320 2>&1; echo "rc=$?")
+if grep -q 'rc=0' <<< "$h1" && grep -q 'rc=0' <<< "$h2" && ! grep -q -E "Sanitizer|runtime error" <<< "$h1$h2"; then
+  ok "(auditoría) lo hostil: un .HPRE sin diapositivas se pinta (una en blanco) y un borde de 100000 cm en un .ODP no cuelga"
+else ko "(auditoría) lo hostil: «$(tail -c 150 <<< "$h1")» «$(tail -c 150 <<< "$h2")»"; fi
 echo "== Presentaciones: $nok bien, $fail mal"
 [ $fail = 0 ]

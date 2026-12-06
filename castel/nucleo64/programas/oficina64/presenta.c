@@ -184,7 +184,7 @@ static const struct {
 #define N_COLORES NP(colores)
 
 static void avisa_cambio(void);
-static void abre(const char *r);
+static int abre(const char *r);
 
 /* ---- el título de la ventana ---- */
 static void pon_titulo(void)
@@ -428,7 +428,7 @@ static void pide_dejar(int que)
 	ap_pregunta("Presentaciones", "¿Guardar los cambios de la presentación antes?", "&Guardar|&No guardar|Cancelar", al_preguntar);
 }
 
-static void abre(const char *r)
+static int abre(const char *r)
 {
 	u32 n;
 	u8 *dt = o64_lee(r, &n, 256u * 1024 * 1024);
@@ -437,7 +437,7 @@ static void abre(const char *r)
 
 	if (!dt) {
 		ap_avisa("No se puede abrir %s", sin_carpeta(r));
-		return;
+		return -1;
 	}
 	d = lam_abre(dt, n, r, &e);
 	{
@@ -446,20 +446,33 @@ static void abre(const char *r)
 		so_suelta(dt);
 		if (!d) {
 			ap_aviso_cuadro("No se puede abrir", e);
-			return;
+			return -1;
 		}
 		nuevo_doc(d);
 		copia(ruta, r, sizeof ruta);
 		formato = f == LFMT_PDF ? LFMT_PROPIO : f;
+		/* (auditoría 06/12/2026) un .ODP o .PPTX: «Guardar» va a un .HPRE al
+		 * lado, sin pisar el original (lo que Presenta no lee -tablas,
+		 * gráficos, animaciones- se perdería de él); «Guardar como» lo
+		 * vuelve a escribir en su formato, si se quiere */
+		if (formato == LFMT_ODP || formato == LFMT_PPTX) {
+			o64_otra_ext(r, "hpre", ruta, sizeof ruta);
+			formato = LFMT_PROPIO;
+		}
 	}
-	ap_avisa("Abierta: %s (%d diapositivas)", sin_carpeta(r), D->np);
+	ap_avisa("Abierta: %s (%d diapositivas)%s", sin_carpeta(r), D->np,
+		 strcmp(ruta, r) ? "; «Guardar» la guarda como .HPRE, sin tocar la original" : "");
 	dice("presenta: abierto %s: %d diapositivas", r, D->np);
 	pon_titulo();
+	return 0;
 }
 
 static void abre_copia(const char *c, const char *original, int f)
 {
-	abre(c);
+	/* (auditoría 06/12/2026) si la copia no se abre, nada más: antes se ponía
+	 * el nombre del original a la presentación en blanco, y «Guardar» lo pisaba */
+	if (abre(c))
+		return;
 	copia(ruta, original, sizeof ruta);
 	formato = f;
 	guardada = E.version - 1;	/* (sin guardar con su nombre todavía) */

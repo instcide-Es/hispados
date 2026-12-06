@@ -485,8 +485,7 @@ lam_doc *lam_lee_odp(const u8 *datos, u32 n, const char **error)
 		xml_suelta(xs);
 	xml_suelta(xc);
 	zip_cierra(z);
-	if (!d->np)
-		lam_pag_nueva(d, -1);
+	lam_sanea(d);
 	return d;
 }
 
