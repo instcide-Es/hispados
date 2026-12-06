@@ -326,13 +326,16 @@ en la clave). También con `-fsanitize=address,undefined`.
 
 **CATALOGO.FIR** trae dos líneas: `ed25519 <128 cifras>` (primero) y
 `mldsa65 <6618 cifras>`. `programas/instalar/firmacat.c` (lo usa ACTUALIZAR;
-las pruebas lo usan tal cual) exige las dos: si falta una, una está
-repetida o mal hecha, o una no es buena, no vale nada, y dice cuál en
+las pruebas lo usan tal cual) exige las dos: si falta una, una está mal
+hecha, o una no es buena, no vale nada, y dice cuál en
 español («La firma del catálogo no es buena (la poscuántica, ML-DSA-65): o no
 es de la familia, o el catálogo se ha cambiado por el camino. No se usa nada
 de él.»; en el registro, `ACTUALIZAR: MAL: la firma del catálogo no es buena
-(ML-DSA-65)`). Las líneas de otro algoritmo no cuentan (para uno que venga
-después). La Ed25519 va primero porque **el ACTUALIZAR de antes solo mira la
+(ML-DSA-65)`). De cada algoritmo puede haber hasta 3 líneas y vale la que
+case con la clave de dentro: así, el día que haya que **cambiar de clave**,
+el catálogo va firmado con la vieja y con la nueva y lo aceptan los equipos
+de las dos (más de 3, o una cortada: mal hecho). Las líneas de otro
+algoritmo no cuentan (para uno que venga después). La Ed25519 va primero porque **el ACTUALIZAR de antes solo mira la
 primera línea**: los equipos que ya tienen Hispa-64 siguen actualizando con
 el CATALOGO.FIR nuevo (probado).
 
@@ -383,10 +386,34 @@ ML-DSA-65 también en Castel (PAQUETES de Pentium): queda para después.
 las de siempre): los vectores (172 de 172), sin avisos con musl, FIRMAPQ y
 catalogo64.py firman con las dos, y firmacat.c: las dos buenas, sí; sin la
 ML-DSA-65, sin la Ed25519, un bit cambiado en cada una, el catálogo cambiado,
-la línea repetida, otra clave ML-DSA-65 y sin clave, no; una línea de otro
-algoritmo, no cuenta; el aviso en español; y el ACTUALIZAR de antes con el
+4 líneas ML-DSA-65 o una cortada, otra clave ML-DSA-65 y sin clave, no; dos
+ML-DSA-65 (de otra clave y la buena: el cambio de clave), sí; una línea de
+otro algoritmo, no cuenta; el aviso en español; y el ACTUALIZAR de antes con el
 CATALOGO.FIR nuevo, sí (**16 bien** con la parte `pq`). En la batería
 (`pruebas.sh`, etapa 12), ACTUALIZAR en el Hispa-64 instalado en QEMU, con
 servidor.py: solo con la Ed25519, con la ML-DSA-65 mala y con la Ed25519
 mala, rechazado sin bajar nada; con las dos buenas, como antes (y AC-1: la
 pública ML-DSA-65 de prueba va solo en el ACTUALIZAR de prueba).
+
+**DeepSeek de abogado del diablo** (el código de `mldsa65.c` y el diseño;
+`/root/.claude/jobs/h64srv/mldsa-ds/`). Hecho caso: **el cambio de clave**
+(hasta 3 líneas de cada algoritmo; antes, una repetida se rechazaba y no se
+podía firmar con la vieja y la nueva a la vez) y lo de **guardar las dos
+privadas por separado** (LEEME.TXT). No, y por qué: que el número de vueltas
+de la firma y el muestreo de s1/s2 (RejBoundedPoly) dependan de lo secreto
+es lo que la norma deja ver (lo descartado no dice nada de la clave; todas
+las implementaciones de referencia lo hacen igual); `>>` de negativos es
+«definido por la implementación» y gcc (gnu11, el único compilador de
+Hispa) lo define aritmético; `prepara()` sin cerrojo: ACTUALIZAR y FIRMAPQ
+tienen un solo hilo (escriben los mismos valores; si un día se usa con
+hilos, llamar antes a `mldsa65_autoprueba()` o poner `pthread_once`); un
+`#error` con la cabecera vacía rompería las pruebas y la batería (lo
+para `imagen.sh`, que es lo que llega al usuario); el contexto ML-DSA no
+vacío («hispa64-catalogo-v1») sería mejor separación de dominios, pero el
+encargo pide contexto vacío y la clave será solo para el catálogo (otra
+**pregunta para Carlos**: si la clave ML-DSA-65 fuera a firmar otras cosas,
+poner contexto antes de crearla). Lo que dice y es verdad pero ya se sabe:
+**mientras dure la transición, los equipos de antes solo están protegidos
+por Ed25519** (el primer ACTUALIZAR con ML-DSA-65 les llega firmado solo con
+lo que comprueban); el límite de tamaño de CATALOGO.TXT y el contador de la
+serie son de ACTUALIZAR, no de la firma (sin tocar).

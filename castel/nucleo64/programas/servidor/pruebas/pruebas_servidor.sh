@@ -298,14 +298,19 @@ def bit(h, i):
 q = l[1].split(b' '); e = l[0].split(b' ')
 open(sys.argv[2] + '/pqmala.fir', 'wb').write(l[0] + b'\r\n' + q[0] + b' ' + bit(q[1], 1700) + b'\r\n')
 open(sys.argv[2] + '/edmala.fir', 'wb').write(e[0] + b' ' + bit(e[1], 40) + b'\r\n' + l[1] + b'\r\n')
-open(sys.argv[2] + '/doble.fir', 'wb').write(l[0] + b'\r\n' + l[1] + b'\r\n' + l[1] + b'\r\n')
+open(sys.argv[2] + '/cuatro.fir', 'wb').write(l[0] + b'\r\n' + (l[1] + b'\r\n') * 4)
+open(sys.argv[2] + '/corta.fir', 'wb').write(l[0] + b'\r\n' + l[1][:-2] + b'\r\n')
+# (el cambio de clave: una ML-DSA-65 de otra clave delante, y la buena detrás)
+open(sys.argv[2] + '/rota.fir', 'wb').write(l[0] + b'\r\n' + q[0] + b' ' + bit(q[1], 1700) + b'\r\n' + l[1] + b'\r\n')
 open(sys.argv[2] + '/otra.fir', 'wb').write(l[0] + b'\r\nsphincs ' + b'ab' * 40 + b'\r\n' + l[1] + b'\n')
 E
     caso "la ML-DSA-65 con un bit cambiado: no" "$S_/CATALOGO.TXT" "$P/pqmala.fir" "$PUBQ" "MAL: la firma del catálogo no es buena (ML-DSA-65)"
     caso "la Ed25519 con un bit cambiado: no" "$S_/CATALOGO.TXT" "$P/edmala.fir" "$PUBQ" "MAL: la firma del catálogo no es buena (Ed25519)"
     sed 's/^serie=7/serie=8/' "$S_/CATALOGO.TXT" > "$P/cambiado.txt"
     caso "el catálogo cambiado después de firmar: no" "$P/cambiado.txt" "$S_/CATALOGO.FIR" "$PUBQ" "MAL: la firma del catálogo no es buena (ni Ed25519 ni ML-DSA-65)"
-    caso "la línea ML-DSA-65 dos veces: no" "$S_/CATALOGO.TXT" "$P/doble.fir" "$PUBQ" "MAL: CATALOGO.FIR mal hecho (mldsa65)"
+    caso "la línea ML-DSA-65 cuatro veces (más de 3): no" "$S_/CATALOGO.TXT" "$P/cuatro.fir" "$PUBQ" "MAL: CATALOGO.FIR mal hecho (mldsa65)"
+    caso "la línea ML-DSA-65 cortada: no" "$S_/CATALOGO.TXT" "$P/corta.fir" "$PUBQ" "MAL: CATALOGO.FIR mal hecho (mldsa65)"
+    caso "dos ML-DSA-65 (una de otra clave y la buena: el cambio de clave): se acepta" "$S_/CATALOGO.TXT" "$P/rota.fir" "$PUBQ" "bien"
     caso "con una línea de otro algoritmo en medio (y \\n al final): no cuenta, se acepta" "$S_/CATALOGO.TXT" "$P/otra.fir" "$PUBQ" "bien"
     caso "sin la clave ML-DSA-65 (la familia aún no tiene): no" "$S_/CATALOGO.TXT" "$S_/CATALOGO.FIR" "-" "MAL: sin la clave ML-DSA-65 de la familia"
     $FIRMAPQ clave "$P/otra.pq" > "$P/otra.pub" 2> /dev/null

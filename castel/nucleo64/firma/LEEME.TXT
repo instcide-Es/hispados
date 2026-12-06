@@ -239,7 +239,9 @@ El catálogo (CATALOGO.TXT) va firmado DOS veces, en CATALOGO.FIR:
                                 castel/nucleo64/firma/clave_mldsa65.h)
 
 ACTUALIZAR solo usa el catálogo si LAS DOS son buenas: si falta una, o una
-no es buena, no usa nada y lo dice («La firma del catálogo no es buena (la
+no es buena, no usa nada y lo dice. (De cada una puede haber hasta 3
+líneas, y vale la que case con su clave: para cambiar de clave, se firma
+con la vieja y con la nueva) («La firma del catálogo no es buena (la
 poscuántica, ML-DSA-65): ...»). Así, para colar un catálogo falso hay que
 romper las dos: Ed25519 (que caería con un ordenador cuántico grande) y
 ML-DSA-65 (que no se sabe romper ni con uno). La Ed25519 va en la primera
@@ -291,7 +293,9 @@ nvidia/hazmemoria.sh). Cómo se crearía:
      el cajón, con COPIAS-CAJON) y un papel con las 64 cifras de la
      semilla (con eso basta para rehacerla: «ML-DSA-65 » y las cifras en un
      archivo). Junto a la privada Ed25519 de la familia (la de hpq.py) si
-     esa también se lleva fuera de línea. NUNCA en el repositorio, en la
+     esa también se lleva fuera de línea, pero mejor en otro sitio (si
+     las dos están juntas, quien se lleve una se lleva las dos, y la doble
+     firma ya no protege de nada). NUNCA en el repositorio, en la
      web ni en el VPS (salvo que Carlos decida firmar allí, como hoy con la
      Ed25519: entonces /root/.claude/Secretos/, 600).
   3. La pública, al repositorio: se cambia castel/nucleo64/firma/clave_mldsa65.h
