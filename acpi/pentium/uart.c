@@ -362,7 +362,10 @@ int uart_texto(char *t, int cabe)
 		k += snprintf(t + k, cabe - k, "bt=%u %s %u %u %u %08X %08X %08X %X %s\r\n", bu[i].uid, bu[i].hid, bu[i].baudios, bu[i].paridad,
 			      bu[i].flujo, bu[i].ngpio > 0 ? bu[i].pad[0] : 0, bu[i].ngpio > 1 ? bu[i].pad[1] : 0,
 			      bu[i].ngpio > 2 ? bu[i].pad[2] : 0, bu[i].modo, bu[i].ruta);
-	return k;
+	/* (auditoría 05/12/2026) snprintf da lo que habría escrito: una línea
+	 * más larga que el margen dejaba k por encima de cabe, y uart_aprende
+	 * escribía en \UART.TXT lo que hubiera detrás del búfer */
+	return k < cabe ? k : cabe - 1;
 }
 
 #ifndef ANFITRION

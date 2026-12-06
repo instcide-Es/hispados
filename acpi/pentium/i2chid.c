@@ -91,15 +91,23 @@ static void crudo(const u8 *b, u32 n, struct pe_i2chid *f)
 			f->velocidad = d[9] | d[10] << 8 | d[11] << 16 | (u32)d[12] << 24;
 			f->esclavo = d[13] | d[14] << 8;
 			f->diez = (d[4] & 1) != 0;
-			if (9 + ln < l)
-				copia(f->fuente, (const char *)d + 9 + ln, sizeof f->fuente);
+			if (9 + ln < l) {
+				/* (auditoría 05/12/2026) el nombre, sin pasar del descriptor:
+				 * si no acaba en 0 dentro, se leían hasta 47 octetos de más */
+				u32 m = l - 9 - ln;
+
+				copia(f->fuente, (const char *)d + 9 + ln, m + 1 < sizeof f->fuente ? m + 1 : sizeof f->fuente);
+			}
 		} else if (b[p] == 0x8C && l >= 20 && b[p + 4] == 0 && f->gpio_pin == 0xFFFFFFFFu) {
 			const u8 *d = b + p;
 
-			l = d[14] | d[15] << 8;		/* (la tabla de patillas, desde el principio del descriptor) */
+			u32 tp = d[14] | d[15] << 8;	/* (la tabla de patillas, desde el principio del descriptor;
+							 * auditoría 05/12/2026: en «tp», no en «l», que es lo que
+							 * mide el descriptor y lo que se avanza: antes se seguía
+							 * desde el medio) */
 			so = d[17] | d[18] << 8;
-			if (l + 2 <= so && p + so <= n) {
-				f->gpio_pin = d[l] | d[l + 1] << 8;
+			if (tp + 2 <= so && p + so <= n) {
+				f->gpio_pin = d[tp] | d[tp + 1] << 8;
 				f->gpio_modo = (d[7] & 1) | ((d[7] >> 1) & 3) << 8;
 			}
 		}
