@@ -132,13 +132,20 @@ static u64 ciclos(void)
 #define TX_EN 0x200u			/* SSCR3: la transmisión I2S */
 #define RX_EN 0x400u
 /* el DMA DesignWare (el canal 0) */
-#define D_SAR 0x00
-#define D_DAR 0x08
-#define D_LLP 0x10
-#define D_CTL_LO 0x18
-#define D_CTL_HI 0x1C
-#define D_CFG_LO 0x40
-#define D_CFG_HI 0x44
+/* ((SONIDO-6) los registros de cada canal, de 58h en 58h: en el Acer el canal
+ * 0, una vez parado tras su primera vuelta, no se dejaba apagar ni apagando
+ * el DMAC entero; si pasa, se sigue con el canal siguiente) */
+static u32 canal;
+#define D_SAR (0x00 + canal * 0x58)
+#define D_DAR (0x08 + canal * 0x58)
+#define D_LLP (0x10 + canal * 0x58)
+#define D_CTL_LO (0x18 + canal * 0x58)
+#define D_CTL_HI (0x1C + canal * 0x58)
+#define D_CFG_LO (0x40 + canal * 0x58)
+#define D_CFG_HI (0x44 + canal * 0x58)
+#define CH_BIT (1u << canal)
+#define CH_ON (0x0101u << canal)
+#define CH_OFF (0x0100u << canal)
 #define D_MASK(k) (0x310 + (k) * 8)
 #define D_RAW(k) (0x2C0 + (k) * 8)	/* lo pendiente sin tapar: 0 fin de la transferencia, 1 fin de un trozo, 2 y 3 origen y destino, 4 error */
 #define D_CLEAR(k) (0x338 + (k) * 8)	/* y para borrarlo */
@@ -607,6 +614,8 @@ static void dma_dice(const char *cuando)
 		   LEE(Z_DMA, D_CFG), LEE(Z_DMA, D_CH_EN), LEE(Z_SSP, S(SSSR)));
 }
 
+static void dma_borrado(void);
+
 static void dma_para(void)
 {
 	u32 k;
@@ -616,17 +625,21 @@ static void dma_para(void)
 	 * medias de su última transferencia. Ahora se para con el SSP aún
 	 * pidiendo; y si ni así, se apaga el DMAC entero (DMA_CFG a 0), que
 	 * suelta todos sus canales */
-	if (LEE(Z_DMA, D_CH_EN) & 1) {
+	/* ((SONIDO-6) y antes, los avisos borrados: en el Acer el canal estaba
+	 * esperando a que se le borrase el de «fin de trozo» (sin tapar: 1h), y
+	 * así no se dejaba ni parar) */
+	dma_borrado();
+	if (LEE(Z_DMA, D_CH_EN) & CH_BIT) {
 		ESC(Z_DMA, D_CFG_LO, LEE(Z_DMA, D_CFG_LO) | 0x100);	/* suspender */
 		for (k = 0; k < 20 && !(LEE(Z_DMA, D_CFG_LO) & 0x200); k++)
 			lpe_espera_ms(1);
 	}
-	ESC(Z_DMA, D_CH_EN, 0x0100);
-	for (k = 0; k < 20 && (LEE(Z_DMA, D_CH_EN) & 1); k++)
+	ESC(Z_DMA, D_CH_EN, CH_OFF);
+	for (k = 0; k < 20 && (LEE(Z_DMA, D_CH_EN) & CH_BIT); k++)
 		lpe_espera_ms(1);
-	if (LEE(Z_DMA, D_CH_EN) & 1) {
+	if (LEE(Z_DMA, D_CH_EN) & CH_BIT) {
 		ESC(Z_DMA, D_CFG, 0);
-		for (k = 0; k < 20 && ((LEE(Z_DMA, D_CH_EN) & 1) || (LEE(Z_DMA, D_CFG) & 1)); k++)
+		for (k = 0; k < 20 && ((LEE(Z_DMA, D_CH_EN) & CH_BIT) || (LEE(Z_DMA, D_CFG) & 1)); k++)
 			lpe_espera_ms(1);
 		lpe_apunta("DMA: el canal no se paraba: apagado el DMAC entero (ahora DMA_CFG %Xh, CH_EN %Xh)", LEE(Z_DMA, D_CFG), LEE(Z_DMA, D_CH_EN));
 	}
@@ -642,12 +655,14 @@ static void dma_para(void)
  * esté tapado). El modo 2, «recarga con borrado», se lo borra cada vez que
  * el servicio pasa (cada 10 ms): sigue dando vueltas, con un hueco de hasta
  * 10 ms por vuelta (cada 0,34 s). Lo fino es la lista enlazada */
+static void dma_foto(const char *cuando);
+
 static void dma_borrado(void)
 {
 	int k;
 
 	for (k = 0; k < 5; k++)
-		ESC(Z_DMA, D_CLEAR(k), 1);
+		ESC(Z_DMA, D_CLEAR(k), 0xFF);	/* (los de todos los canales) */
 }
 
 /* el canal 0 y el SSP, en marcha sobre el anillo de «mem», en ese modo. 0 si
@@ -659,13 +674,30 @@ static int dma_arranca(int mem, int modo, u32 hs)
 	u32 dar = DSP(0xA0000 + puerto * 0x1000 + SSDR), i;
 
 	ssp_pon();
-	if (LEE(Z_DMA, D_CH_EN) & 1) {
-		ESC(Z_DMA, D_CH_EN, 0x0100);
-		for (i = 0; i < 30 && (LEE(Z_DMA, D_CH_EN) & 1); i++)
+	if (LEE(Z_DMA, D_CH_EN) & CH_BIT) {
+		dma_borrado();
+		ESC(Z_DMA, D_CH_EN, CH_OFF);
+		for (i = 0; i < 30 && (LEE(Z_DMA, D_CH_EN) & CH_BIT); i++)
 			lpe_espera_ms(1);
-		if (LEE(Z_DMA, D_CH_EN) & 1) {
-			lpe_apunta("DMA: el canal 0 sigue en marcha y no se deja parar (CH_EN %Xh): no se toca", LEE(Z_DMA, D_CH_EN));
-			return 0;
+		if (LEE(Z_DMA, D_CH_EN) & CH_BIT) {
+			/* ni así: el DMAC entero, apagado y encendido */
+			ESC(Z_DMA, D_CFG, 0);
+			lpe_espera_ms(5);
+			ESC(Z_DMA, D_CFG, 1);
+			lpe_espera_ms(2);
+			dma_borrado();
+			ESC(Z_DMA, D_CH_EN, CH_OFF);
+			lpe_espera_ms(5);
+		}
+		if (LEE(Z_DMA, D_CH_EN) & CH_BIT) {
+			lpe_apunta("DMA: el canal %u sigue en marcha y no se deja parar (CH_EN %Xh)", canal, LEE(Z_DMA, D_CH_EN));
+			dma_foto("el canal no se deja parar");
+			if (canal >= 3) {
+				lpe_apunta("DMA: ni con el canal 3: no se toca más");
+				return 0;
+			}
+			canal++;
+			lpe_apunta("DMA: se sigue con el canal %u", canal);
 		}
 	}
 	/* el DMAC: de cero, encendido, sin interrupciones, y sus colas repartidas */
@@ -714,7 +746,7 @@ static int dma_arranca(int mem, int modo, u32 hs)
 	}
 	ESC(Z_DMA, D_CFG_HI, hs << 4);
 	ESC(Z_SSP, S(SFIFOTT), 0x00030003);	/* (el umbral de las colas del SSP para pedir al DMA) */
-	ESC(Z_DMA, D_CH_EN, 0x0101);
+	ESC(Z_DMA, D_CH_EN, CH_ON);
 	ESC(Z_SSP, S(SSCR0), LEE(Z_SSP, S(SSCR0)) | SSE);
 	ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) | TSRE);
 	ESC(Z_SSP, S(SSCR3), LEE(Z_SSP, S(SSCR3)) | TX_EN);
@@ -766,11 +798,15 @@ static void peldano(int n)
 		dma_borrado();
 		break;
 	case 2:
-		ESC(Z_DMA, D_CH_EN, 0x0101);
+		ESC(Z_DMA, D_CH_EN, CH_ON);
 		break;
 	case 3:
 		ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) & ~TSRE);
 		ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) | TSRE);
+		break;
+	case 4:
+		/* (CTL con «hecho» puesto, C0020080h en el Acer: se escribe otra vez el largo, sin «hecho») */
+		ESC(Z_DMA, D_CTL_HI, 0xC0000000 | (ANILLO / ts_div));
 		break;
 	default:
 		dma_para();
@@ -782,11 +818,11 @@ static void peldano(int n)
 static int escalera(u32 base)
 {
 	static const char *const que[] = { "", "borrar los avisos del DMA", "escribir otra vez «en marcha» en el canal", "quitar y dar al SSP el pedir datos (TSRE)",
-					   "parar el canal y arrancarlo otra vez desde el principio" };
+					   "escribir otra vez el largo del trozo en CTL (quitar «hecho»)", "parar el canal y arrancarlo otra vez desde el principio" };
 	u32 a, d;
 	int n, vale = 0;
 
-	for (n = 1; n <= 4; n++) {
+	for (n = 1; n <= 5; n++) {
 		a = LEE(Z_DMA, D_SAR);
 		peldano(n);
 		lpe_espera_ms(30);
@@ -882,7 +918,7 @@ static int dma_prueba(int mem, int modo, u32 hs)
 	}
 	t = ahora_us();
 	ritmo = (u32)(t - t0) ? divide64((u64)avance * 1000000, (u32)(t - t0)) : 0;
-	bien = !escalado && vueltas >= 2 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 130000 && ritmo < 230000 && mas_quieto <= (modo == 3 ? 6u : 3u);
+	bien = !escalado && vueltas >= 2 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & CH_BIT) && ritmo > 130000 && ritmo < 230000 && mas_quieto <= (modo == 3 ? 6u : 3u);
 	lpe_apunta("DMA: el anillo en %s, con %s, handshake %u, los trozos contados en %s: %s (la lectura avanza %u octetos por segundo; hacen falta 192000; vueltas: %u; fuera del anillo: %u veces; hacia atrás: %u)",
 		   nm[mem], nd[modo], hs, ts_div == 1 ? "octetos" : "transferencias", bien ? "VA" : "no va", ritmo, vueltas, fuera, atras);
 	lpe_apunta("  (lo más que ha estado quieta la lectura: %u ms, en la posición %u del anillo; lo más que avanza en 10 ms: %u octetos; avisos sin tapar vistos: fin %Xh, trozo %Xh; ahora la lectura en %u; reanimada %u veces)",
@@ -935,7 +971,7 @@ static int lpe_empezar(void)
 	dma_dice("en marcha");
 	vigiladas = 0;
 	lpe_paso(P_SONANDO, "sonando (los tres primeros segundos)");
-	return (LEE(Z_DMA, D_CH_EN) & 1) != 0;
+	return (LEE(Z_DMA, D_CH_EN) & CH_BIT) != 0;
 }
 
 static u32 lpe_posicion(void)
@@ -1012,7 +1048,7 @@ static void lpe_vigilar(void)
 		guarda_registro();
 		return;
 	}
-	if (dma_va && !(LEE(Z_DMA, D_CH_EN) & 1)) {
+	if (dma_va && !(LEE(Z_DMA, D_CH_EN) & CH_BIT)) {
 		rearranques++;
 		if (rearranques <= 5) {
 			dma_dice("se había parado");
@@ -1229,6 +1265,7 @@ int lpe_buscar(struct tarjeta *t)
 	limite = ahora_us() + PLAZO_US;
 	rearranques = vacios = 0;
 	reanima_con = 0;
+	canal = 0;
 	jack_visto = -2;
 	alt_puesto = 1;
 	dma_va = 0;

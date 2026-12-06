@@ -54,7 +54,7 @@ mira "(SONIDO-5) el DMA del Acer: con la recarga da UNA vuelta y se para (espera
 S=$X/separa4.txt
 mira "(SONIDO-6) el DMA que se para tras cada vuelta y solo vuelve parándolo y arrancándolo: la foto del DMA parado, la escalera (qué lo mueve), y suena con la recarga reanimada" \
   "^FOTO del DMA (parada): SAR " "^ESCALERA 1 (borrar los avisos del DMA): la lectura, de [0-9]* a [0-9]* del anillo: sigue parada" \
-  "^ESCALERA 4 (parar el canal y arrancarlo otra vez desde el principio): la lectura, de [0-9]* a [0-9]* del anillo: SE MUEVE" \
+  "^ESCALERA 5 (parar el canal y arrancarlo otra vez desde el principio): la lectura, de [0-9]* a [0-9]* del anillo: SE MUEVE" \
   "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga reanimada, handshake 1$" "^PRUEBA: un tono largo por el DMA"
 S=$X/sindma.txt
 mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^DMA (al no ir): SAR "
