@@ -70,7 +70,8 @@ int main(void)
 		printf("imm32: %s %d", ImmGetContext(0) ? "MAL" : "sin_ime", ImmGetCompositionStringW(0, 8, 0, 0));
 		r = ImmSetConversionStatus(h, 9, 3);
 		ImmGetConversionStatus(h, &cv, &fr);
-		printf(" | contexto: %s %d %u %u %d %d\n", h ? "si" : "MAL", r, cv, fr, ImmGetCompositionStringW(h, 8, 0, 0), ImmDestroyContext(h));
+		n = ImmGetCompositionStringW(h, 8, 0, 0);
+		printf(" | contexto: %s %d %u %u %d %d\n", h ? "si" : "MAL", r, cv, fr, n, ImmDestroyContext(h));
 	}
 	/* ---- OLEAUT32 (por número) ---- */
 	{
@@ -83,7 +84,7 @@ int main(void)
 		v.u.b = s;
 		r = VariantCopy(&v2, &v);
 		printf(" | variantcopy: %u %u %s", r, v2.vt, v2.u.b != s && !strcmp(aa(v2.u.b), "BSTR de prueba") ? "copia" : "MAL");
-		printf(" | clear: %u %u %u\n", VariantClear(&v), VariantClear(&v2), v.vt);
+		{ u32 c1 = VariantClear(&v), c2 = VariantClear(&v2); printf(" | clear: %u %u %u\n", c1, c2, v.vt); }
 		SysFreeString(0);
 	}
 	/* ---- XINPUT9_1_0 y DWMAPI ---- */
@@ -91,7 +92,8 @@ int main(void)
 		u8 st[16];
 		BOOL comp = 7;
 		printf("xinput: %u %u %u", XInputGetState(0, st), XInputGetState(4, st), XInputGetCapabilities(0, 1, st));
-		printf(" | dwm: %x %d %x %x\n", DwmIsCompositionEnabled(&comp), comp, DwmGetWindowAttribute((HWND)0x5555, 9, b, 16), DwmSetWindowAttribute((HWND)0x5555, 2, b, 4));
+		u32 d1 = DwmIsCompositionEnabled(&comp), d2 = DwmGetWindowAttribute((HWND)0x5555, 9, b, 16), d3 = DwmSetWindowAttribute((HWND)0x5555, 2, b, 4);
+		printf(" | dwm: %x %d %x %x\n", d1, comp, d2, d3);
 	}
 	/* ---- GDI32: la letra ---- */
 	{
@@ -157,7 +159,8 @@ int main(void)
 		u32 filtro[8] = { 32, 5, 0 };
 		HANDLE h = RegisterDeviceNotificationW((HANDLE)0x5555, filtro, 0);
 		printf(" | devicenotification: %s %u", h ? "MAL" : "no", GetLastError());
-		printf(" %d %u", UnregisterDeviceNotification((HANDLE)0x1234), GetLastError());
+		r = UnregisterDeviceNotification((HANDLE)0x1234);
+		printf(" %d %u", r, GetLastError());
 		printf(" | dpiaware: %d\n", SetProcessDPIAware());
 	}
 	/* ---- SHELL32 ---- */
