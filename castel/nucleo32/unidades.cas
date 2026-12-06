@@ -2,9 +2,11 @@
 ;  unidades.cas - las unidades de Hispa-Pentium, con sus letras, como en
 ;  Hispa-DOS:
 ;     C: D: ...   los volúmenes FAT de los discos de dentro (IDE y SATA);
-;     X: W: V:... los de las memorias USB, de la X: hacia abajo (X: es la
-;                 memoria de arranque; las que se enchufan en marcha, desde
-;                 la W:, la primera libre hacia abajo);
+;     X:          la memoria USB de arranque (la que lleva el sistema);
+;     E: F: ...   (TRAVELMATE-2) las demás memorias USB, al arrancar o
+;                 enchufadas en marcha: la primera letra libre tras los
+;                 discos de dentro y los lectores de CD (antes, de la W:
+;                 hacia abajo);
 ;     M:          la unidad en memoria: los archivos que ha traído el
 ;                 cargador (los módulos de multiboot), de solo lectura;
 ;     (CD) D: E:...  los lectores de CD y DVD (ISO 9660: iso.cas), la primera

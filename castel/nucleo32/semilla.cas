@@ -550,7 +550,7 @@ módulo Semilla
         devolver falso
     fin
 
-    ; «quitar W»: quitar con seguridad la memoria USB de la unidad W:
+    ; «quitar E»: quitar con seguridad la memoria USB de la unidad E:
     ; (MÓVIL) una tarea del núcleo (usbmovil.cas la crea al llegar un móvil
     ; por USB): pone en marcha el servicio de red si no lo está
     función lanza_red_movil(nada: nat32)
@@ -559,7 +559,7 @@ módulo Semilla
 
     función orden_quitar()
         si no palabra(línea, 1, palabra1, 40) entonces
-            escribir("¿qué unidad? (quitar W: quitar con seguridad la memoria USB de la unidad W:)\n")
+            escribir("¿qué unidad? (quitar E: quitar con seguridad la memoria USB de la unidad E:)\n")
             devolver
         fin
         Usbcal.quitar(palabra1[0])
