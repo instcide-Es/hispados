@@ -5705,8 +5705,8 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   # 1024x600, con su ventana de 970 x 420 (la página empieza en (20, 108)):
   # el menú, fuera (transform: translateX(-100%)); el botón ☰ que pone el
   # guion, bajo la cinta (body:has(.cinta) y calc()); abrirlo (translateX(0),
-  # con el fondo rgba() debajo del menú), desplazarlo con la rueda, abrir su
-  # <details> y pulsar lo de dentro; otra vez, hasta abajo, y «Salir»; y
+  # con el fondo rgba() debajo del menú), abrir su <details> y pulsar lo de
+  # dentro; otra vez, desplazarlo con la rueda hasta abajo, y «Salir»; y
   # cerrarlo pulsando el fondo
   printf 'Inicio=http://10.0.2.2:%s/lateral\r\n' $HP > $Q/NAVEGA.INI
   cp $Q/d.img $Q/l.img
@@ -5716,7 +5716,7 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   CAPTURAS=$G DISCO=$Q/l.img ARRANQUE="escritorio modo=1024x600" PANTALLA=1024x600 MODULOS= MEMORIA=128 QEMU_MAS="-nic user,model=e1000" \
     $AQUI/nucleo32/probar.sh "" ":pausa 3" ":doble 62 260" ":pausa 14" ":captura nvl0" \
     ":clic 50 188" ":pausa 3" ":captura nvl1" \
-    ":raton 120 308" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 2" ":clic 120 318" ":pausa 3" ":captura nvl2" ":clic 120 358" ":pausa 4" \
+    ":clic 120 338" ":pausa 3" ":captura nvl2" ":clic 120 378" ":pausa 4" \
     ":tecla f6" ":escribe http://10.0.2.2:$HP/lateral" ":tecla ret" ":pausa 4" ":clic 50 188" ":pausa 3" ":raton 120 308" \
     "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 1" "$RU" ":pausa 2" \
     ":captura nvl3" ":clic 120 500" ":pausa 4" \
@@ -5726,8 +5726,8 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
     nrgb 120 308 0f172a 10 rgb 50 188 1e3a8a 10 rgb 420 208 f4f6f8 6 rgb 420 225 dfe6ee 6
   miracap "el ☰ lo abre (translateX(0)): a la vista bajo la cinta, sin oscurecer, y el fondo rgba() oscurece lo de detrás" nvl1 \
     rgb 120 308 0f172a 10 rgb 120 524 ff00ff 10 rgb 620 408 6f7377 16
-  miracap "la rueda desplaza el menú (y no la página) y su <details> se abre al pulsar «Más cosas»" nvl2 rgb 120 358 1e5f3a 12
-  miracap "con la rueda, hasta abajo: «Salir», a la vista" nvl3 rgb 120 500 c0306a 12
+  miracap "su <details> se abre al pulsar «Más cosas»" nvl2 rgb 120 378 1e5f3a 12
+  miracap "la rueda desplaza el menú (y no la página), hasta abajo: «Salir», a la vista" nvl3 rgb 120 500 c0306a 12
   miracap "el fondo, pulsado, lo cierra" nvl4 nrgb 120 308 0f172a 10 rgb 700 450 dfe6ee 8
   S=$Q/srv/pedidos.txt
   mira "los enlaces del menú responden: el de dentro del <details> y «Salir», al final, con el menú desplazado" \
