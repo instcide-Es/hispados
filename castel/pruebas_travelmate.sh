@@ -255,8 +255,9 @@ if [ -f $X/DISPOSIT.BIN ]; then
   tr -d '\r' < $X/falla.sal > $X/falla.txt; S=$X/falla.txt
   mira "(TRAVELMATE-2) lo que no se deja enumerar queda en el registro con la controladora, las veces, la manera, el código y el puerto" \
     "^usb: lo que hay en el puerto 2 (velocidad plena) no se deja enumerar (paso 3) en la OHCI 0, [0-9]* veces (la última, de la manera 2); código [0-9]* (.*), HcRhPortStatus [0-9A-F]*h"
+  # (0.8.19, con el INFORME-TODO) la ficha del puerto se quita cuando se queda vacío (device_del): cuentan solo los 3 intentos del ratón nuevo
   mira "(TRAVELMATE-2) y en el informe de dispositivos, UNA ficha (aunque se haya probado dos veces), con el puerto, la velocidad, el paso y las veces" \
-    "^  \[X\]  Aparato USB que no se deja enumerar$" "^       Detalle: puerto 2 (OHCI 0), plena (12 Mbit/s): paso 3, 6 veces, cód\. [0-9]*, [0-9A-F]*h$"
+    "^  \[X\]  Aparato USB que no se deja enumerar$" "^       Detalle: puerto 2 (OHCI 0), plena (12 Mbit/s): paso 3, 3 veces, cód\. [0-9]*, [0-9A-F]*h$"
   if [ "$(grep -a -c "^  \[X\]  Aparato USB que no se deja enumerar$" $S)" = 1 ]; then ok "(TRAVELMATE-2) una sola ficha para el puerto que falla (antes, una por intento, hasta 8)"
   else ko "(TRAVELMATE-2) el aparato que no se deja sale $(grep -a -c "^  \[X\]  Aparato USB que no se deja enumerar$" $S) veces en el informe"; fi
 fi
