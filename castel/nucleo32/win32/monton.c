@@ -290,3 +290,55 @@ void *m_cambiar(void *p, u32 n)
 	m_soltar(p);
 	return q;
 }
+
+/* (HL-ANTOLOGÍA) HeapWalk (KERNEL32, lo pedía tier0.dll): los bloques del
+ * montón, de abajo arriba. Todos los montones de WIN32.BIN son el mismo
+ * (GetProcessHeap y los de HeapCreate): se recorre ese. Primero la región
+ * (PROCESS_HEAP_REGION) y luego cada bloque, usado (PROCESS_HEAP_ENTRY_BUSY)
+ * o suelto; al acabar, ERROR_NO_MORE_ITEMS. Con PROCESS_HEAP_ENTRY de la
+ * documentación pública de Win32. */
+typedef struct { u32 dato, tam; u8 sobra, region; u16 banderas; u32 u[4]; } PHE;
+#define API(t) t WINAPI
+void pon_error(u32 e);
+API(BOOL) HeapWalk(HANDLE h, PHE *e)
+{
+	u32 b;
+	(void)h;
+	if (!e) {
+		pon_error(87);
+		return FALSE;
+	}
+	if (!e->dato) {
+		/* la región: lo que hay de páginas puestas */
+		memset(e, 0, sizeof *e);
+		e->dato = M_INI;
+		e->tam = cima ? puesto - M_INI : 0;
+		e->banderas = 1;                       /* PROCESS_HEAP_REGION */
+		e->u[0] = cima ? puesto - M_INI : 0;   /* dwCommittedSize */
+		e->u[1] = M_FIN - (cima ? puesto : M_INI);
+		e->u[2] = M_INI;                       /* lpFirstBlock */
+		e->u[3] = cima ? cima : M_INI;         /* lpLastBlock */
+		return TRUE;
+	}
+	if (e->banderas & 1)
+		b = M_INI;                             /* (después de la región, el primero) */
+	else {
+		b = e->dato - 8;
+		if (b < M_INI || b >= cima || (b & 7)) {
+			pon_error(87);
+			return FALSE;
+		}
+		b += TAM(CAB(b));
+	}
+	if (!cima || b >= cima) {
+		pon_error(259);                        /* ERROR_NO_MORE_ITEMS */
+		return FALSE;
+	}
+	e->dato = b + 8;
+	e->region = 0;
+	e->banderas = (CAB(b) & USADO) ? 4 : 0;   /* PROCESS_HEAP_ENTRY_BUSY */
+	e->tam = (CAB(b) & USADO) ? CAB(b + 4) : TAM(CAB(b)) - 8;
+	e->sobra = (u8)((TAM(CAB(b)) - e->tam) > 255 ? 255 : TAM(CAB(b)) - e->tam);
+	memset(e->u, 0, sizeof e->u);
+	return TRUE;
+}

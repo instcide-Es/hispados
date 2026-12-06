@@ -43,7 +43,9 @@
 ;          del proceso, como la 2); 5 acabar otro hilo del proceso (ECX su
 ;          número); 6 ¿sigue vivo el hilo ECX? (1 o 0); 7 la TEB del que corre
 ;          (ECX: su dirección en el programa); 8 acabar los otros hilos del
-;          proceso (no el que corre ni el principal) y esperar a que acaben.
+;          proceso (no el que corre ni el principal) y esperar a que acaben;
+;          (HL-ANTOLOGÍA) 10 los tics que ha corrido el hilo ECX (0: el que
+;          corre; 0xFFFFFFFF: el proceso con sus hilos vivos).
 ;   - 184  (JUEGOS) esperar en una dirección (como un «futex»): EBX la
 ;          dirección (de verdad), ECX lo que tiene que haber, EDX los
 ;          milisegundos (0xFFFFFFFF: sin fin). Si ya no está ese valor -> 2;
@@ -289,6 +291,14 @@ módulo Win32
                 si actual.teb = 0 entonces devolver NO_VALE fin
                 quita_principio()
                 devolver 0
+            caso 10:
+                ; (HL-ANTOLOGÍA) los tics que ha corrido el hilo «b» (0: el que
+                ; corre; 0xFFFFFFFF: el proceso entero, con los hilos que siguen)
+                si b = 0 entonces devolver actual.tics_usados fin
+                si b = 0xFFFFFFFF entonces devolver tics_de_proceso(l) fin
+                t := hilo_de(b)
+                si t = nulo entonces devolver NO_VALE fin
+                devolver t.tics_usados
             caso 7:
                 si b yb (PÁGINA - 1) <> 0 o b >= 0x7FFFF000 entonces devolver NO_VALE fin
                 pon_mi_teb(b + BASE_WIN32)

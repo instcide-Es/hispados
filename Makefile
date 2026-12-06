@@ -192,7 +192,7 @@ $(B)/DINPUT.DLL: w32/dx/dinput.c w32/dx/dx.h tools/elf2pe.py ventanas/win32.inc 
 	python3 tools/elf2pe.py --dll --exp $(call DXEXP,$(B)/dinput.o) -l $(B)/WINMM.DLL -t ventanas/win32.inc -o $@ $(B)/dinput.o
 $(B)/OLE32.DLL: w32/dx/ole32.c w32/dx/dx.h tools/elf2pe.py | $(B)
 	$(CC32) -c $< -o $(B)/ole32.o
-	python3 tools/elf2pe.py --dll -o $@ $(B)/ole32.o
+	python3 tools/elf2pe.py --dll -t ventanas/win32.inc -o $@ $(B)/ole32.o
 DXDLL = $(B)/WINMM.DLL $(B)/DDRAW.DLL $(B)/DSOUND.DLL $(B)/DINPUT.DLL $(B)/OLE32.DLL
 # [GL] OPENGL32.DLL (HispaGL, w32/gl/; docs/486/OPENGL.md): OpenGL 1.1 por
 # programa, la misma para Hispa-486 e Hispa-Pentium. Para 486 (-march=i486:

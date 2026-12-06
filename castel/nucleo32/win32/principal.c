@@ -195,7 +195,7 @@ static u32 __attribute__((used)) llama_entrada(void)
 int w32_principal(void)
 {
 	char args[400], *p;
-	u32 n, pila, tam_pila, pe;
+	u32 n, pila, tam_pila, pe, ficha_espera = 0;
 	int falta = 0;
 	__asm__ volatile("fninit");
 	sc(183, 9, 0, 0);                   /* (JUEGOS) sin las primeras 64 K: el puntero nulo falla */
@@ -211,6 +211,10 @@ int w32_principal(void)
 		seh_prepara();              /* (JUEGOS) las excepciones del procesador, a seh.c */
 	}
 	prepara_objs();
+	{
+		void k32_hora_inicio(void);
+		k32_hora_inicio();              /* (HL-ANTOLOGÍA) GetProcessTimes */
+	}
 	n = sys_argumentos(args, sizeof args);
 	if (ES_ERROR(n) || !n || !args[0]) {
 		static const char t[] = "WIN32: corre los programas de Windows de 32 bits (lo lanza el sistema solo).\n";
@@ -240,6 +244,10 @@ int w32_principal(void)
 			p++;
 	}
 	{
+		u32 proceso_ficha_de_args(char *p);
+		ficha_espera = proceso_ficha_de_args(p);   /* (HL-ANTOLOGÍA) CREATE_SUSPENDED */
+	}
+	{
 		char resto[300];
 		a1252(resto, p, sizeof resto);
 		if (strchr(ruta_exe, ' '))
@@ -258,6 +266,10 @@ int w32_principal(void)
 	traza("WIN32: %s (Win32 en %s)", linea_ordenes, carpeta_w32);
 	/* (ESCUDO) antes de cargarlo, que lo mire Escudo (si está y con su opción
 	 * puesta): si encuentra algo y no se pide abrirlo igual, no se abre */
+	{
+		void proceso_espera_ficha(u32 f);
+		proceso_espera_ficha(ficha_espera);   /* (HL-ANTOLOGÍA) hasta ResumeThread */
+	}
 	if (escudo_antes(ruta_437)) {
 		traza("WIN32: Escudo dice que %s no se abra", ruta_437);
 		sys_salir(255);

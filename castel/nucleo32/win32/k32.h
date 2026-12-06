@@ -3,7 +3,10 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifndef K32_H
 #define K32_H
-enum { O_LIBRE, O_ARCHIVO, O_CONSOLA_ENT, O_CONSOLA_SAL, O_BUSQUEDA, O_EVENTO, O_MUTEX, O_SEMAFORO, O_HILO, O_PROCESO, O_MAPA, O_CAMBIOS };
+enum { O_LIBRE, O_ARCHIVO, O_CONSOLA_ENT, O_CONSOLA_SAL, O_BUSQUEDA, O_EVENTO, O_MUTEX, O_SEMAFORO, O_HILO, O_PROCESO, O_MAPA, O_CAMBIOS,
+	O_HILO_FUERA,           /* (HL-ANTOLOGÍA) el hilo principal de un proceso lanzado (CreateProcess) */
+	O_INSTANTANEA,          /* (HL-ANTOLOGÍA) CreateToolhelp32Snapshot */
+	O_COLA_TEMP };          /* (HL-ANTOLOGÍA) CreateTimerQueue */
 typedef struct {
 	int tipo;
 	u32 fd;                 /* el manejador del núcleo */

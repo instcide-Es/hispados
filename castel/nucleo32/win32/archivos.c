@@ -132,6 +132,8 @@ API(BOOL) CloseHandle(HANDLE h)
 		m_soltar(o->f);
 	if (o->tipo == O_HILO)          /* (JUEGOS) */
 		hilo_cierra(o);
+	if (o->tipo == O_INSTANTANEA && o->f)   /* (HL-ANTOLOGÍA) la foto de los módulos */
+		m_soltar(o->f);
 	if ((o->tipo == O_EVENTO || o->tipo == O_MUTEX || o->tipo == O_SEMAFORO) && !sinc_cierra(o))
 		return TRUE;            /* (abierto otra vez por su nombre: sigue) */
 	o->tipo = 0;

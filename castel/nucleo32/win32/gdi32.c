@@ -2308,6 +2308,100 @@ API(i32) EnumFontFamiliesA(HDC h, const char *c, FONTPROC f, LPARAM lp)
 API(i32) EnumFontsA(HDC h, const char *c, FONTPROC f, LPARAM lp) { return EnumFontFamiliesA(h, c, f, lp); }
 API(i32) AddFontResourceA(const char *n) { (void)n; return 0; }
 API(BOOL) RemoveFontResourceA(const char *n) { (void)n; return FALSE; }
+/* (HL-ANTOLOGÍA) lo que pedían hw.dll, sw.dll y vgui2.dll del Half-Life 1
+ * de Carlos. Las letras de los archivos (.TTF, .FON) no se saben cargar:
+ * AddFontResourceEx da 0 (no se ha añadido ninguna), como AddFontResource */
+API(i32) AddFontResourceExA(const char *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return 0; }
+API(i32) AddFontResourceExW(const WCHAR *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return 0; }
+API(BOOL) RemoveFontResourceExA(const char *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return FALSE; }
+API(BOOL) RemoveFontResourceExW(const WCHAR *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return FALSE; }
+API(BOOL) GetCharABCWidthsW(HDC h, u32 a, u32 b, i32 *w)
+{
+	if (!dc(h) || !w || b < a) {
+		pon_error(87);
+		return FALSE;
+	}
+	return GetCharABCWidthsA(h, a, b, w);
+}
+API(BOOL) GetCharWidth32W(HDC h, u32 a, u32 b, i32 *w) { return GetCharWidthA(h, a, b, w); }
+API(BOOL) GetCharWidthW(HDC h, u32 a, u32 b, i32 *w) { return GetCharWidthA(h, a, b, w); }
+/* GetGlyphOutline: la letra de 8x16 (agrandada como al escribir) dibujada
+ * en un mapa de 1 bit (GGO_BITMAP) o de grises (GGO_GRAY2/4/8_BITMAP),
+ * con su caja (solo lo que tiene puntos) y sus medidas (GGO_METRICS). Los
+ * contornos (GGO_NATIVE, GGO_BEZIER) no los tiene una letra de puntos:
+ * GDI_ERROR, como Windows con las que no son TrueType. Solo con la matriz
+ * de identidad (lo que pide un juego); otra, GDI_ERROR. */
+typedef struct { u32 bx, by; i32 ox, oy; i16 incx, incy; } GLYPHMETRICS_;
+typedef struct { u16 f11; i16 v11; u16 f12; i16 v12; u16 f21; i16 v21; u16 f22; i16 v22; } MAT2_;
+#define GDI_ERROR 0xFFFFFFFFu
+static u32 glifo(HDC h, u32 c, u32 forma, GLYPHMETRICS_ *gm, u32 cabe, u8 *d, const MAT2_ *m)
+{
+	Dc *x = dc(h);
+	u32 f = forma & 0x7F, k, gx0 = 8, gx1 = 0, gy0 = 16, gy1 = 0, gx, gy, paso, tam, niveles;
+	const u8 *g;
+	if (!x || !gm || !m) {
+		pon_error(87);
+		return GDI_ERROR;
+	}
+	if (m->f11 || m->v11 != 1 || m->f12 || m->v12 || m->f21 || m->v21 || m->f22 || m->v22 != 1)
+		return GDI_ERROR;
+	if (f == 2 || f == 3 || f > 6)
+		return GDI_ERROR;
+	k = veces_de(x->letra);
+	g = letra8x16 + a437c((u8)c) * 16;
+	for (gy = 0; gy < 16; gy++)
+		for (gx = 0; gx < 8; gx++)
+			if (g[gy] & (0x80 >> gx)) {
+				if (gx < gx0) gx0 = gx;
+				if (gx > gx1) gx1 = gx;
+				if (gy < gy0) gy0 = gy;
+				if (gy > gy1) gy1 = gy;
+			}
+	memset(gm, 0, sizeof *gm);
+	gm->incx = (i16)(8 * k);
+	if (gx0 > gx1) {
+		/* sin puntos (el espacio): una caja de 1 x 1 y nada que dibujar */
+		gm->bx = gm->by = 1;
+		gm->ox = 0;
+		gm->oy = 0;
+		return f == 0 ? 1 : 0;
+	}
+	gm->bx = (gx1 - gx0 + 1) * k;
+	gm->by = (gy1 - gy0 + 1) * k;
+	gm->ox = (i32)(gx0 * k);
+	gm->oy = (i32)(12 * k) - (i32)(gy0 * k);  /* (de la línea de base hacia arriba) */
+	if (f == 0)
+		return 1;
+	paso = f == 1 ? (gm->bx + 31) / 32 * 4 : (gm->bx + 3) & ~3u;
+	tam = paso * gm->by;
+	if (!cabe || !d)
+		return tam;
+	if (cabe < tam)
+		return GDI_ERROR;
+	niveles = f == 4 ? 4 : f == 5 ? 16 : 64;
+	memset(d, 0, tam);
+	for (gy = 0; gy < gm->by; gy++)
+		for (gx = 0; gx < gm->bx; gx++) {
+			u32 sy = gy0 + gy / k, sx = gx0 + gx / k;
+			if (!(g[sy] & (0x80 >> sx)))
+				continue;
+			if (f == 1)
+				d[gy * paso + gx / 8] |= 0x80 >> (gx & 7);
+			else
+				d[gy * paso + gx] = (u8)niveles;
+		}
+	return tam;
+}
+API(u32) GetGlyphOutlineA(HDC h, u32 c, u32 f, GLYPHMETRICS_ *gm, u32 cabe, void *d, const MAT2_ *m) { return glifo(h, c & 0xFF, f, gm, cabe, d, m); }
+API(u32) GetGlyphOutlineW(HDC h, u32 c, u32 f, GLYPHMETRICS_ *gm, u32 cabe, void *d, const MAT2_ *m) { return glifo(h, (f & 0x80) ? c & 0xFF : de_uni((u16)c), f, gm, cabe, d, m); }
+API(HDC) CreateDCW(const WCHAR *dr, const WCHAR *dev, const WCHAR *o, const void *m)
+{
+	char a[64], b[64];
+	if (dr) de_w(a, dr, sizeof a);
+	if (dev) de_w(b, dev, sizeof b);
+	(void)o;
+	return CreateDCA(dr ? a : 0, dev ? b : 0, 0, m);
+}
 
 /* ---- el borde en relieve (DrawEdge, de USER32, aquí por el dibujo) ---- */
 /* == USER32 == */

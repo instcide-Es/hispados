@@ -1348,6 +1348,11 @@ int teclas_mayus(void) { return (vk_pulsada[0x10] & 0x80) != 0; }
 int teclas_control(void) { return (vk_pulsada[0x11] & 0x80) != 0; }
 int teclas_alt(void) { return (vk_pulsada[0x12] & 0x80) != 0; }
 static int modal_activo(void);
+/* (HL-ANTOLOGÍA) la entrada en crudo (RawInput) y TrackMouseEvent: abajo */
+static int ri_tecla(u32 k, u32 vk, int baja, u32 m);
+static int ri_raton_botones(u32 b);
+static void ri_bomba(void);
+static void tme_bomba(void);
 static Wnd *destino_teclas(void)
 {
 	Wnd *r = activa;
@@ -1378,6 +1383,8 @@ static void tecla_msg(u32 k, int baja, int repite)
 	m = baja ? WM_KEYDOWN : WM_KEYUP;
 	if (vk == 0x12 || vk == 0x79 || (teclas_alt() && !teclas_control()))
 		m = baja ? WM_SYSKEYDOWN : WM_SYSKEYUP;
+	if (ri_tecla(k, vk, baja, m))
+		return;                          /* (HL-ANTOLOGÍA) RIDEV_NOLEGACY: solo la cruda */
 	if (d)
 		poner_mensaje(d, m, vk, lp);
 }
@@ -1523,6 +1530,10 @@ static void suceso_raton(Wnd *raiz, Suceso *s)
 	} else {
 		raton_px = raiz->r.left + x;
 		raton_py = raiz->r.top + y;
+	}
+	if (ri_raton_botones(b) && !bloqueada(raiz) && !menu_abierto()) {
+		botones_ahora = b;               /* (HL-ANTOLOGÍA) RIDEV_NOLEGACY: solo la cruda */
+		return;
 	}
 	if (bloqueada(raiz) || menu_abierto())
 		return;
@@ -1739,6 +1750,8 @@ void bomba(int esperar)
 				break;
 		}
 	}
+	ri_bomba();                          /* (HL-ANTOLOGÍA) lo movido, en crudo */
+	tme_bomba();                         /* (HL-ANTOLOGÍA) WM_MOUSELEAVE, WM_MOUSEHOVER */
 }
 
 /* ---------------------------------------------------------------------------
@@ -2946,7 +2959,8 @@ static HGLOBAL pp_dato;
 static HWND pp_dueno;
 API(BOOL) OpenClipboard(HWND h) { pp_abierto = 1; pp_dueno = h; return TRUE; }
 API(BOOL) CloseClipboard(void) { pp_abierto = 0; return TRUE; }
-API(BOOL) EmptyClipboard(void) { sys_portapapeles(0, "", 0); return TRUE; }
+extern u32 pp_cambios_propios;       /* (HL-ANTOLOGÍA) GetClipboardSequenceNumber */
+API(BOOL) EmptyClipboard(void) { sys_portapapeles(0, "", 0); pp_cambios_propios++; return TRUE; }
 API(HANDLE) SetClipboardData(u32 f, HANDLE h)
 {
 	if ((f == 1 || f == 7) && h) {          /* CF_TEXT, CF_OEMTEXT */
@@ -2958,6 +2972,7 @@ API(HANDLE) SetClipboardData(u32 f, HANDLE h)
 				b[o++] = f == 1 ? a437c((u8)t[k]) : t[k];
 		sys_portapapeles(0, b, o);
 		m_soltar(b);
+		pp_cambios_propios++;
 	}
 	return h;
 }
@@ -3160,6 +3175,303 @@ API(BOOL) HispaRatonMovido(i32 *dx, i32 *dy)
 	*dy = d[1] - antes[1];
 	antes[0] = d[0];
 	antes[1] = d[1];
+	return TRUE;
+}
+
+/* ===========================================================================
+ *  (HL-ANTOLOGÍA) La entrada en crudo (RawInput: lo pedía SDL2.dll, para el
+ *  ratón relativo de los juegos): RegisterRawInputDevices apunta el ratón
+ *  (página 1, uso 2) y el teclado (1, 6); desde ahí, en cada vuelta de
+ *  mensajes, lo que se ha movido el ratón de verdad (la 182, 9: sin topar
+ *  con el borde), sus botones y las teclas llegan como WM_INPUT a su
+ *  ventana (o a la del foco), y GetRawInputData los da (RAWINPUT: la
+ *  cabecera, RAWMOUSE o RAWKEYBOARD). Con RIDEV_NOLEGACY, los mensajes de
+ *  siempre de ese aparato ya no llegan. Solo mientras la ventana activa es
+ *  del programa (con RIDEV_INPUTSINK, también si no: RIM_INPUTSINK).
+ * ========================================================================= */
+#define WM_INPUT 0x00FF
+#define RI_RATON ((HANDLE)0x00010003)       /* (los «aparatos»: uno de cada) */
+#define RI_TECLADO ((HANDLE)0x00010005)
+typedef struct { u16 pagina, uso; u32 fl; HWND dest; } RAWINPUTDEVICE_;
+static struct { int si; u32 fl; HWND dest; } ri_r, ri_t;
+#define RI_N 128
+typedef struct { u32 serie; u32 d[10]; } Crudo;   /* RAWINPUT: 16 de cabecera + 24 */
+static Crudo ri_cola[RI_N];
+static u32 ri_serie;
+static u32 ri_botones_antes;
+static int ri_nuestra(void) { return sys_ventana_op(7, 0, 0) == 1; }
+/* lo apunta y lo manda: da 1 si se ha mandado */
+static int ri_manda(u32 tipo, const u32 *datos, u32 n, HWND dest, u32 fl)
+{
+	Crudo *c;
+	Wnd *w;
+	int nuestra = ri_nuestra();
+	if (!nuestra && !(fl & 0x100))             /* RIDEV_INPUTSINK */
+		return 0;
+	w = dest ? wnd(dest) : destino_teclas();
+	if (!w)
+		return 0;
+	ri_serie = (ri_serie + 1) & 0xFFFFF;
+	if (!ri_serie)
+		ri_serie = 1;
+	c = &ri_cola[ri_serie % RI_N];
+	memset(c, 0, sizeof *c);
+	c->serie = ri_serie;
+	c->d[0] = tipo;                            /* RIM_TYPEMOUSE 0, RIM_TYPEKEYBOARD 1 */
+	c->d[1] = 16 + n * 4;
+	c->d[2] = (u32)(tipo ? RI_TECLADO : RI_RATON);
+	c->d[3] = nuestra ? 0 : 1;                 /* RIM_INPUT, RIM_INPUTSINK */
+	memcpy(c->d + 4, datos, n * 4);
+	poner_mensaje(w, WM_INPUT, nuestra ? 0 : 1, (LPARAM)(0x00F00000u | ri_serie));
+	return 1;
+}
+static int ri_raton_botones(u32 b)
+{
+	u32 m[6], cambio = b ^ ri_botones_antes, bf = 0;
+	if (!ri_r.si) {
+		ri_botones_antes = b;
+		return 0;
+	}
+	if (cambio & 1) bf |= (b & 1) ? 0x01 : 0x02;     /* RI_MOUSE_LEFT_BUTTON_DOWN/UP */
+	if (cambio & 2) bf |= (b & 2) ? 0x04 : 0x08;     /* derecho */
+	if (cambio & 4) bf |= (b & 4) ? 0x10 : 0x20;     /* el de en medio */
+	ri_botones_antes = b;
+	if (bf) {
+		memset(m, 0, sizeof m);
+		m[1] = bf;                               /* usButtonFlags (usButtonData 0) */
+		m[2] = b;                                /* ulRawButtons */
+		ri_manda(0, m, 6, ri_r.dest, ri_r.fl);
+	}
+	return (ri_r.fl & 0x30) == 0x30;             /* RIDEV_NOLEGACY */
+}
+static int ri_tecla(u32 k, u32 vk, int baja, u32 msg)
+{
+	u32 m[4];
+	if (!ri_t.si)
+		return 0;
+	m[0] = (k & 0x7F) | (u32)(((baja ? 0 : 1) | (k >= 128 ? 2 : 0)) << 16);   /* MakeCode, Flags (RI_KEY_BREAK, RI_KEY_E0) */
+	m[1] = vk << 16;                         /* Reserved, VKey */
+	m[2] = msg;
+	m[3] = 0;
+	ri_manda(1, m, 4, ri_t.dest, ri_t.fl);
+	return (ri_t.fl & 0x30) == 0x30;
+}
+static void ri_bomba(void)
+{
+	static i32 antes[2];
+	static int visto;
+	i32 d[2];
+	if (!ri_r.si || ES_ERROR(sys_ventana_op(9, 0, LIN(d))))
+		return;
+	if (!visto) {
+		antes[0] = d[0];
+		antes[1] = d[1];
+		visto = 1;
+		return;
+	}
+	if (d[0] != antes[0] || d[1] != antes[1]) {
+		u32 m[6];
+		memset(m, 0, sizeof m);
+		m[0] = 0;                                /* MOUSE_MOVE_RELATIVE */
+		m[2] = ri_botones_antes;
+		m[3] = (u32)(d[0] - antes[0]);           /* lLastX */
+		m[4] = (u32)(d[1] - antes[1]);           /* lLastY */
+		if (ri_manda(0, m, 6, ri_r.dest, ri_r.fl) || !ri_nuestra()) {
+			antes[0] = d[0];
+			antes[1] = d[1];
+		}
+	}
+}
+API(BOOL) RegisterRawInputDevices(const RAWINPUTDEVICE_ *d, u32 n, u32 cb)
+{
+	u32 k;
+	if (!d || !n || cb != sizeof(RAWINPUTDEVICE_)) {
+		pon_error(87);
+		return FALSE;
+	}
+	for (k = 0; k < n; k++) {
+		if ((d[k].fl & 1) && d[k].dest) {          /* RIDEV_REMOVE, con ventana: no */
+			pon_error(87);
+			return FALSE;
+		}
+		if ((d[k].fl & 0x100) && !d[k].dest) {     /* RIDEV_INPUTSINK, sin ventana: no */
+			pon_error(87);
+			return FALSE;
+		}
+		if (d[k].dest && !wnd(d[k].dest)) {
+			pon_error(1400);
+			return FALSE;
+		}
+	}
+	for (k = 0; k < n; k++) {
+		if (d[k].pagina != 1 || (d[k].uso != 2 && d[k].uso != 6))
+			continue;                              /* (otros aparatos: no hay; se apuntan sin más) */
+		if (d[k].uso == 2) {
+			ri_r.si = !(d[k].fl & 1);
+			ri_r.fl = d[k].fl;
+			ri_r.dest = d[k].dest;
+			ri_botones_antes = botones_ahora;
+		} else {
+			ri_t.si = !(d[k].fl & 1);
+			ri_t.fl = d[k].fl;
+			ri_t.dest = d[k].dest;
+		}
+	}
+	return TRUE;
+}
+API(u32) GetRegisteredRawInputDevices(RAWINPUTDEVICE_ *d, u32 *n, u32 cb)
+{
+	u32 hay = (ri_r.si ? 1 : 0) + (ri_t.si ? 1 : 0), k = 0;
+	if (!n || cb != sizeof(RAWINPUTDEVICE_)) {
+		pon_error(87);
+		return (u32)-1;
+	}
+	if (!d || *n < hay) {
+		*n = hay;
+		if (d) {
+			pon_error(122);
+			return (u32)-1;
+		}
+		return 0;
+	}
+	if (ri_r.si) { d[k].pagina = 1; d[k].uso = 2; d[k].fl = ri_r.fl; d[k].dest = ri_r.dest; k++; }
+	if (ri_t.si) { d[k].pagina = 1; d[k].uso = 6; d[k].fl = ri_t.fl; d[k].dest = ri_t.dest; k++; }
+	return k;
+}
+API(u32) GetRawInputData(HANDLE h, u32 orden, void *d, u32 *tam, u32 cab)
+{
+	u32 v = (u32)h, serie = v & 0xFFFFF, hace;
+	Crudo *c = &ri_cola[serie % RI_N];
+	if (cab != 16 || !tam || (orden != 0x10000003 && orden != 0x10000005)) {
+		pon_error(87);
+		return (u32)-1;
+	}
+	if ((v & 0xFFF00000u) != 0x00F00000u || !serie || c->serie != serie) {
+		pon_error(6);
+		return (u32)-1;
+	}
+	hace = orden == 0x10000005 ? 16 : c->d[1];   /* RID_HEADER: la cabecera; RID_INPUT: todo */
+	if (!d) {
+		*tam = hace;
+		return 0;
+	}
+	if (*tam < hace) {
+		pon_error(122);
+		return (u32)-1;
+	}
+	memcpy(d, c->d, hace);
+	return hace;
+}
+/* la lista de aparatos: un ratón y un teclado */
+API(u32) GetRawInputDeviceList(u32 *l, u32 *n, u32 cb)
+{
+	if (!n || cb != 8) {
+		pon_error(87);
+		return (u32)-1;
+	}
+	if (!l) {
+		*n = 2;
+		return 0;
+	}
+	if (*n < 2) {
+		*n = 2;
+		pon_error(122);
+		return (u32)-1;
+	}
+	l[0] = (u32)RI_RATON; l[1] = 0;
+	l[2] = (u32)RI_TECLADO; l[3] = 1;
+	return 2;
+}
+API(LRESULT) DefRawInputProc(void *r, i32 n, u32 cab) { (void)r; (void)n; return cab == 16 ? 0 : -1; }
+
+/* ===========================================================================
+ *  (HL-ANTOLOGÍA) TrackMouseEvent: WM_MOUSELEAVE cuando el ratón sale de la
+ *  ventana (o pasa a otra, o la activa ya no es del programa) y
+ *  WM_MOUSEHOVER cuando se queda quieto encima el tiempo pedido (se mira en
+ *  cada vuelta de mensajes)
+ * ========================================================================= */
+#define TME_HOVER 1
+#define TME_LEAVE 2
+#define TME_NONCLIENT 0x10
+#define TME_QUERY 0x40000000u
+#define TME_CANCEL 0x80000000u
+typedef struct { u32 tam, fl; HWND w; u32 espera; } TRACKMOUSEEVENT_;
+static struct { Wnd *w; u32 fl, espera, desde; i32 x, y; } tme;
+static int tme_encima(void)
+{
+	POINT p;
+	raton_pantalla();
+	p.x = raton_px;
+	p.y = raton_py;
+	return tme.w && ri_nuestra() && wnd(WindowFromPoint(p)) == tme.w;
+}
+static void tme_bomba(void)
+{
+	if (!tme.w || !(tme.fl & (TME_HOVER | TME_LEAVE)))
+		return;
+	if (!wnd((HWND)tme.w)) {
+		tme.w = 0;
+		tme.fl = 0;
+		return;
+	}
+	if (!tme_encima()) {
+		if (tme.fl & TME_LEAVE)
+			poner_mensaje(tme.w, (tme.fl & TME_NONCLIENT) ? 0x2A2 : 0x2A3, 0, 0);
+		tme.fl &= ~(u32)(TME_HOVER | TME_LEAVE);   /* (al salir se acaba todo, como Windows) */
+		return;
+	}
+	if (tme.fl & TME_HOVER) {
+		i32 dx = raton_px - tme.x, dy = raton_py - tme.y;
+		if (dx < -2 || dx > 2 || dy < -2 || dy > 2) {
+			tme.x = raton_px;
+			tme.y = raton_py;
+			tme.desde = GetTickCount();
+		} else if (GetTickCount() - tme.desde >= tme.espera) {
+			POINT p = { raton_px, raton_py };
+			ScreenToClient((HWND)tme.w, &p);
+			poner_mensaje(tme.w, (tme.fl & TME_NONCLIENT) ? 0x2A0 : 0x2A1, mk_de(botones_ahora), MAKELONG(p.x, p.y));
+			tme.fl &= ~(u32)TME_HOVER;
+		}
+	}
+}
+API(BOOL) TrackMouseEvent(TRACKMOUSEEVENT_ *t)
+{
+	Wnd *w;
+	if (!t || t->tam != sizeof *t) {
+		pon_error(87);
+		return FALSE;
+	}
+	if (t->fl & TME_QUERY) {
+		t->fl = tme.w ? tme.fl : 0;
+		t->w = (HWND)tme.w;
+		t->espera = tme.espera;
+		return TRUE;
+	}
+	w = wnd(t->w);
+	if (!w) {
+		pon_error(1400);
+		return FALSE;
+	}
+	if (t->fl & TME_CANCEL) {
+		if (tme.w == w)
+			tme.fl &= ~(t->fl & (TME_HOVER | TME_LEAVE));
+		return TRUE;
+	}
+	if (tme.w != w) {
+		tme.w = w;
+		tme.fl = 0;
+	}
+	tme.fl |= t->fl & (TME_HOVER | TME_LEAVE | TME_NONCLIENT);
+	tme.espera = t->espera == 0xFFFFFFFFu ? 400 : t->espera;   /* HOVER_DEFAULT */
+	raton_pantalla();
+	tme.x = raton_px;
+	tme.y = raton_py;
+	tme.desde = GetTickCount();
+	if ((t->fl & TME_LEAVE) && !tme_encima()) {
+		/* ya no está encima: el aviso, ya */
+		poner_mensaje(w, (t->fl & TME_NONCLIENT) ? 0x2A2 : 0x2A3, 0, 0);
+		tme.fl &= ~(u32)(TME_HOVER | TME_LEAVE);
+	}
 	return TRUE;
 }
 API(HCURSOR) SetCursor(HCURSOR c) { static HCURSOR v; HCURSOR a = v; v = c; return a; }

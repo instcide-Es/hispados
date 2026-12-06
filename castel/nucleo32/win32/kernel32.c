@@ -419,10 +419,10 @@ void w32_salir(u32 c)
 API(void) ExitProcess(u32 c) { traza("ExitProcess(%u)", c); w32_salir(c); }
 API(BOOL) TerminateProcess(HANDLE h, u32 c)
 {
+	BOOL proceso_acaba(HANDLE h, u32 c);
 	if (h == (HANDLE)-1)
 		w32_salir(c);
-	pon_error(5);
-	return FALSE;
+	return proceso_acaba(h, c);      /* (HL-ANTOLOGÍA) un hijo: procesos.c */
 }
 API(HANDLE) GetCurrentProcess(void) { return (HANDLE)-1; }
 API(u32) GetCurrentProcessId(void) { return sys_tarea(); }
@@ -1145,11 +1145,11 @@ API(i32) GetLocaleInfoW(u32 lc, u32 t, WCHAR *d, i32 cabe)
 typedef struct { HANDLE proc, hilo; u32 pid, tid; } PROCESS_INFORMATION;
 API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL her, u32 fl, void *ent, const char *dir, void *si, PROCESS_INFORMATION *pi)
 {
-	char prog[200], args[300], c1[200], c2[300];
+	char prog[200], args[300], c1[200], c2[300], antes[200];
 	const char *p;
-	u32 t;
+	u32 t, ficha = 0;
 	HANDLE h;
-	(void)a; (void)b; (void)her; (void)fl; (void)ent; (void)si;
+	(void)a; (void)b; (void)her; (void)ent; (void)si;
 	args[0] = 0;
 	p = linea ? linea : "";
 	/* el programa: «app» o lo primero de la línea */
@@ -1193,24 +1193,50 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 		a437(c1, e, sizeof c1);
 	}
 	a437(c2, args, sizeof c2);
+	/* (HL-ANTOLOGÍA) CREATE_SUSPENDED: la ficha que hace esperar al nuevo
+	 * hasta ResumeThread (procesos.c) */
+	{
+		u32 proceso_ficha_nueva(void);
+		if (fl & 4) {
+			char c3[300];
+			ficha = proceso_ficha_nueva();
+			if (!ficha) {
+				pon_error(5);
+				return FALSE;
+			}
+			fmt(c3, sizeof c3, "{HISPA-ESPERA:%08X}%s%s", ficha, c2[0] ? " " : "", c2);
+			copia_n(c2, c3, sizeof c2);
+		}
+	}
+	antes[0] = 0;
 	if (dir) {
 		char d[200];
+		u32 WINAPI GetCurrentDirectoryA(u32 n, char *d);
+		GetCurrentDirectoryA(sizeof antes, antes);
 		ruta_entera(dir, d, sizeof d);
 		SetCurrentDirectoryA(d);
 	}
 	t = sys_lanzar(c1, c2[0] ? c2 : 0, 0);
+	if (antes[0])
+		SetCurrentDirectoryA(antes);     /* (HL-ANTOLOGÍA) la del padre, como estaba */
 	traza("CreateProcessA(%s, %s) = %x", c1, c2, t);
 	if (ES_ERROR(t)) {
+		void proceso_ficha_quita(u32 f);
+		proceso_ficha_quita(ficha);
 		pon_error(error_de(t));
 		return FALSE;
 	}
 	h = nuevo_obj(O_PROCESO);
 	obj(h)->a = t;
 	if (pi) {
+		HANDLE proceso_hilo_de(u32 pid, u32 ficha);
 		pi->proc = h;
-		pi->hilo = nuevo_obj(O_MUTEX);
+		pi->hilo = proceso_hilo_de(t, ficha);   /* (HL-ANTOLOGÍA) su hilo principal */
 		pi->pid = t;
 		pi->tid = t;
+	} else if (ficha) {
+		void proceso_ficha_quita(u32 f);
+		proceso_ficha_quita(ficha);      /* (sin dónde dar el hilo: no se podría reanudar) */
 	}
 	return TRUE;
 }
@@ -1228,6 +1254,10 @@ API(BOOL) GetExitCodeProcess(HANDLE h, u32 *c)
 		}
 		o->hecho = 1;
 		o->codigo = r;
+		{
+			void proceso_acabado(u32 pid, u32 c);
+			proceso_acabado(o->a, r);   /* (HL-ANTOLOGÍA) también su hilo (y otros HANDLE suyos) */
+		}
 	}
 	*c = o->codigo;
 	return TRUE;
@@ -1908,4 +1938,193 @@ API(BOOL) EnumSystemLocalesW(LOCALE_W f, u32 fl)
 			break;
 	}
 	return TRUE;
+}
+
+/* =========================================================================
+ *  (HL-ANTOLOGÍA) Lo que pedía el Half-Life 1 de Carlos (la «Anthology», con
+ *  SDL2 y steamclient; WIN32 COMPRUEBA en el Acer One 10, 06/12/2026): lo de
+ *  la hora, que usa lo de arriba. El resto, en k32mas.c, procesos.c y
+ *  colas.c. Con la documentación pública de Win32 (sala limpia).
+ * ========================================================================= */
+static u64 hora_inicio;           /* cuándo empezó el proceso (FILETIME) */
+void k32_hora_inicio(void) { SYSTEMTIME s; ahora(&s); hora_inicio = st_a_v(&s); }
+u64 k32_hora_ft(void) { SYSTEMTIME s; ahora(&s); return st_a_v(&s); }
+u64 k32_inicio_ft(void) { if (!hora_inicio) k32_hora_inicio(); return hora_inicio; }
+
+/* SystemTimeToTzSpecificLocalTime: con la zona que se da (o la del sistema:
+ * GetTimeZoneInformation, sin husos: la misma hora). Bias y, si la zona
+ * tiene horario de verano, sus reglas («el n-ésimo día d del mes m a las
+ * h», n = 5: el último), como dice MSDN */
+typedef struct { i32 bias; WCHAR n1[32]; SYSTEMTIME f1; i32 b1; WCHAR n2[32]; SYSTEMTIME f2; i32 b2; } TZI;
+static u64 cambio_de(const SYSTEMTIME *r, u32 a)
+{
+	/* r: wMonth el mes, wDayOfWeek el día, wDay la semana (1-5), la hora */
+	SYSTEMTIME s;
+	u32 d, ultimo;
+	static const u8 dm[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	memset(&s, 0, sizeof s);
+	s.a = a; s.m = r->m; s.d = 1;
+	ultimo = dm[r->m - 1] + (r->m == 2 && ((a % 4 == 0 && a % 100) || a % 400 == 0));
+	d = 1 + (7 + r->ds - (dias_de(a, r->m, 1) + 1) % 7) % 7;   /* el primer «ds» del mes */
+	d += 7 * ((r->d ? r->d : 1) - 1);
+	while (d > ultimo)
+		d -= 7;
+	s.d = d; s.h = r->h; s.mi = r->mi; s.s = r->s;
+	return st_a_v(&s);
+}
+API(BOOL) SystemTimeToTzSpecificLocalTime(const TZI *z, const SYSTEMTIME *u, SYSTEMTIME *l)
+{
+	TZI propia;
+	u64 v;
+	i64 sesgo;
+	if (!u || !l || !u->m || u->m > 12 || !u->d || u->d > 31 || u->h > 23 || u->mi > 59 || u->s > 59 || u->a < 1601) {
+		pon_error(87);
+		return FALSE;
+	}
+	if (!z) {
+		GetTimeZoneInformation(&propia);
+		z = &propia;
+	}
+	v = st_a_v(u);
+	sesgo = z->bias + z->b1;               /* la hora normal */
+	if (z->f1.m && z->f2.m) {
+		/* con horario de verano: f2 es cuándo empieza (en la hora normal) y
+		 * f1 cuándo acaba (en la de verano) */
+		i64 norm = (i64)v - (i64)(z->bias + z->b1) * 600000000LL;
+		u64 ini = cambio_de(&z->f2, u->a), fin = cambio_de(&z->f1, u->a);
+		i64 fin_norm = (i64)fin - (i64)(z->b2 - z->b1) * 600000000LL;
+		int verano = ini < (u64)fin_norm ? (norm >= (i64)ini && norm < fin_norm) : (norm >= (i64)ini || norm < fin_norm);
+		if (verano)
+			sesgo = z->bias + z->b2;
+	}
+	v = (u64)((i64)v - sesgo * 600000000LL);
+	v_a_st(v, l);
+	return TRUE;
+}
+
+/* GetDateFormat y GetTimeFormat con su dibujo («dd/MM/yyyy», «HH:mm»...), en
+ * español; sin dibujo, los de siempre (los de las A) */
+static const char *const dia_es[7] = { "domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado" };
+static const char *const mes_es[12] = { "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre" };
+static void pon_num(char *d, u32 *o, u32 cabe, u32 v, u32 cifras)
+{
+	char t[12];
+	fmt(t, sizeof t, cifras == 4 ? "%04u" : cifras == 2 ? "%02u" : "%u", v);
+	for (u32 k = 0; t[k] && *o + 1 < cabe; k++)
+		d[(*o)++] = t[k];
+}
+static void pon_txt(char *d, u32 *o, u32 cabe, const char *t, u32 n)
+{
+	for (u32 k = 0; t[k] && k < n && *o + 1 < cabe; k++)
+		d[(*o)++] = t[k];
+}
+/* da 0 si el dibujo no vale */
+static int dibuja_fecha(const char *f, const SYSTEMTIME *s, int es_hora, u32 fl, char *d, u32 cabe)
+{
+	u32 o = 0;
+	while (*f) {
+		char c = *f;
+		u32 n = 1;
+		if (c == '\'') {
+			f++;
+			while (*f && !(*f == '\'' && f[1] != '\'')) {
+				if (*f == '\'')
+					f++;
+				if (o + 1 < cabe)
+					d[o++] = *f;
+				f++;
+			}
+			if (*f)
+				f++;
+			continue;
+		}
+		while (f[n] == c)
+			n++;
+		if (!es_hora && c == 'd') {
+			if (n <= 2) pon_num(d, &o, cabe, s->d, n);
+			else pon_txt(d, &o, cabe, dia_es[s->ds % 7], n == 3 ? 3 : 99);
+		} else if (!es_hora && c == 'M') {
+			if (n <= 2) pon_num(d, &o, cabe, s->m, n);
+			else pon_txt(d, &o, cabe, mes_es[(s->m + 11) % 12], n == 3 ? 3 : 99);
+		} else if (!es_hora && c == 'y') {
+			if (n <= 2) pon_num(d, &o, cabe, s->a % 100, n);
+			else pon_num(d, &o, cabe, s->a, 4);
+		} else if (!es_hora && c == 'g') {
+			pon_txt(d, &o, cabe, "d. C.", 99);
+		} else if (es_hora && (c == 'h' || c == 'H')) {
+			u32 h = c == 'h' ? (s->h % 12 ? s->h % 12 : 12) : s->h;
+			pon_num(d, &o, cabe, h, n >= 2 ? 2 : 1);
+		} else if (es_hora && c == 'm') {
+			if (fl & 1) { f += n; continue; }        /* TIME_NOMINUTESORSECONDS */
+			pon_num(d, &o, cabe, s->mi, n >= 2 ? 2 : 1);
+		} else if (es_hora && c == 's') {
+			if (fl & 3) { f += n; continue; }        /* TIME_NOSECONDS */
+			pon_num(d, &o, cabe, s->s, n >= 2 ? 2 : 1);
+		} else if (es_hora && c == 't') {
+			if (!(fl & 8))                           /* TIME_NOTIMEMARKER */
+				pon_txt(d, &o, cabe, s->h < 12 ? "a. m." : "p. m.", n == 1 ? 1 : 99);
+		} else {
+			/* lo demás, tal cual (y los separadores de detrás de lo quitado) */
+			if ((es_hora && (fl & 3) && (c == ':') && (f[n] == 's' || ((fl & 1) && f[n] == 'm'))))
+				{ f += n; continue; }
+			for (u32 k = 0; k < n; k++)
+				if (o + 1 < cabe)
+					d[o++] = c;
+		}
+		f += n;
+	}
+	d[o] = 0;
+	return 1;
+}
+static i32 fecha_w(u32 fl, const SYSTEMTIME *s, const WCHAR *fw, WCHAR *d, i32 n, int es_hora)
+{
+	SYSTEMTIME h;
+	char f[80], t[160];
+	WCHAR w[160];
+	u32 l;
+	if (n < 0 || (n && !d)) {
+		pon_error(87);
+		return 0;
+	}
+	if (!s) {
+		ahora(&h);
+		s = &h;
+	} else if (es_hora ? (s->h > 23 || s->mi > 59 || s->s > 59) : (!s->m || s->m > 12 || !s->d || s->d > 31)) {
+		pon_error(87);
+		return 0;
+	}
+	if (!es_hora) {
+		h = *s;                          /* el día de la semana, el de verdad */
+		h.ds = (dias_de(h.a < 1601 ? 1601 : h.a, h.m, h.d) + 1) % 7;
+		s = &h;
+	}
+	if (fw)
+		de_w(f, fw, sizeof f);
+	else
+		strcpy(f, es_hora ? ((fl & 3) ? ((fl & 1) ? "HH" : "HH:mm") : "HH:mm:ss") : ((fl & 2) ? "dddd, d' de 'MMMM' de 'yyyy" : "dd/MM/yyyy"));
+	dibuja_fecha(f, s, es_hora, es_hora ? fl : 0, t, sizeof t);
+	a_w(w, t, 160);
+	l = strlen(t) + 1;
+	if (!n)
+		return l;
+	if ((u32)n < l) {
+		pon_error(122);                  /* ERROR_INSUFFICIENT_BUFFER */
+		return 0;
+	}
+	memcpy(d, w, l * 2);
+	return l;
+}
+API(i32) GetDateFormatW(u32 lc, u32 fl, const SYSTEMTIME *s, const WCHAR *f, WCHAR *d, i32 n)
+{
+	(void)lc;
+	if (f && (fl & 3)) {                 /* (con dibujo no se puede pedir corto ni largo) */
+		pon_error(1004);                 /* ERROR_INVALID_FLAGS */
+		return 0;
+	}
+	return fecha_w(fl, s, f, d, n, 0);
+}
+API(i32) GetTimeFormatW(u32 lc, u32 fl, const SYSTEMTIME *s, const WCHAR *f, WCHAR *d, i32 n)
+{
+	(void)lc;
+	return fecha_w(fl, s, f, d, n, 1);
 }
