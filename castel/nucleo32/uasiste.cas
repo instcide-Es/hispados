@@ -390,7 +390,7 @@ módulo Asiste
         si hecho entonces devolver c = '\n' o c = ' ' o c = 27 fin
         si c = '\t' o c = TECLA_ABAJO entonces
             a_casilla((casilla + 1) mod CASILLAS)
-        sino si c = TECLA_ARRIBA entonces
+        sino si c = TECLA_ARRIBA o c = TECLA_MAYÚS_TAB entonces
             a_casilla((casilla + CASILLAS - 1) mod CASILLAS)
         sino si c = '\n' entonces
             aviso[0] := 0

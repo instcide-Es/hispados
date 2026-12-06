@@ -824,9 +824,17 @@ al menos el intérprete, el Bloc de notas y la Consola.
   igual que se leen.)
 - **La fecha y la hora** de lo que se crea o se escribe son las del reloj del PC
   (`fecha.cas`); al escribir se marca además el atributo «por archivar».
-- **Nombres**: al crear, **8+3** (en mayúsculas, sin las letras que la FAT no
-  admite; la ñ y la ç valen; `CON`, `PRN`, `AUX`, `NUL`, `COM1`... no, que son
-  de los dispositivos del DOS). No se crean nombres largos.
+- **Nombres**: al crear, **8+3** si el nombre cabe sin perder nada (en
+  mayúsculas: `hola.txt` queda `HOLA.TXT`; la ñ y la ç valen; `CON`, `PRN`,
+  `AUX`, `NUL`, `COM1`... no, que son de los dispositivos del DOS). (0.8.19)
+  Si no cabe (`Half-Life`, `Mis documentos`, `carta de abril.txt`) o perdería
+  algo (una tilde: `Canción`), **con su nombre largo**, como Windows: los trozos
+  de nombre largo (VFAT, 13 letras en UTF-16 cada uno) delante de la entrada,
+  que lleva un nombre corto inventado que no tenga nadie en la carpeta
+  (`HALF-L~1`, `MISDOC~1`, `CARTAD~1.TXT`, `CANCIO~1`). Hasta 255 letras; no
+  valen `\ / : * ? " < > |` ni acabar en espacio o en punto. Por los dos se
+  abre; al borrar o cambiar de nombre, los trozos se van con su entrada. Así en
+  `MD`, al crear un archivo, en `REN` y al mover (`fat.cas`, `entrada_nombrada`).
 - **Cuándo llega al disco**: los datos, en el momento (cada sector se escribe
   según se llena; no hay nada esperando en la memoria más que el sector de la FAT
   que se está tocando, que se escribe al acabar cada llamada). La **entrada del
@@ -1180,6 +1188,34 @@ carpeta de trabajo (`C:\TEXTOS>`, o `X:\>` arrancando de la memoria USB). **`X:`
 delante (`COPY C:\LEEME.TXT X:\`, `DIR D:\TEXTOS`), y `CD X:\CARTAS` cambia a la
 vez de unidad y de carpeta.
 
+**Los nombres largos** (0.8.19) valen en todas las órdenes y al lanzar
+programas, con ñ y tildes; con espacios, **entre comillas**, como en Windows:
+`CD "Mis juegos"`, `COPY "carta de abril.txt" "D:\Otra carpeta"`, `DIR
+"D:\Half-Life\valve"`, `"C:\Mis juegos\Juego.exe" -opción`. `CD`, `DIR`, `TYPE`,
+`DEL`, `MD` y `RD` también lo toman todo sin comillas (`CD Mis juegos`). Los
+nombres cortos siguen valiendo (`CD MISJUE~1`). Los comodines casan con el
+nombre largo y con el corto (`DEL *3.txt` es lo que acaba en 3; `*.*`, todo), y
+`COPY` con comodines lleva a la copia el nombre largo. Lo nuevo con un nombre
+que no cabe en 8+3 se guarda con su nombre largo (sección 7). Un `.EXE` de una
+carpeta con espacios recibe su ruta entre comillas (`GetCommandLine`). La línea
+es de hasta 259 letras; la carpeta de trabajo, de hasta 159.
+
+**El tabulador** (0.8.19, `completa.cas`), como en el `cmd.exe` de Windows:
+**Tab** completa la palabra que hay bajo el cursor con los nombres (largos) de
+los archivos y las carpetas que empiezan por ella; si es la primera de la
+línea, también con las órdenes del intérprete (`AYUDA`, `DIR`...) y los
+programas de la carpeta de trabajo y del PATH (`.BIN`, `.EXE`, `.BAT`, sin la
+extensión). **Tab otra vez** pasa al siguiente que encaje y **Mayús+Tab** al
+de antes, por orden alfabético y sin distinguir mayúsculas (al final, vuelta a
+empezar). Con unidad y carpetas: `D:\Hal` + Tab da `D:\Half-Life\`; a las
+carpetas se les pone la barra detrás, para seguir con la de dentro. Un nombre
+con espacios sale **entre comillas** (`"Mis juegos\"`), y si la palabra ya
+llevaba unas abiertas (`"D:\Half-Life\val`) se respetan (lo que se escriba
+detrás de las comillas sigue siendo de la misma palabra). Si no encaja nada,
+la línea no cambia. Vale en la pantalla de texto, en la Consola del escritorio,
+por SSH (Mayús+Tab llega como `ESC [ Z`) y con el teclado en pantalla del modo
+tableta (las teclas `Tab` y `◀Tab` de la página de símbolos, `#+=`).
+
 | Orden | Qué hace |
 |---|---|
 | `AYUDA` (o `?`) | las órdenes |
@@ -1217,9 +1253,11 @@ vez de unidad y de carpeta.
   Un archivo de órdenes que llama a otro pasa a él (no vuelve). No hay `IF`,
   `GOTO`, `FOR` ni variables.
 - **La línea se corrige** con Retroceso y Supr, moviéndose con las flechas, Inicio
-  y Fin; Esc la borra. **La historia**: las flechas de arriba y abajo traen las
-  ocho últimas líneas. (Está en `leer_línea`, de `llamadas.cas`: la tiene cualquier
-  programa que lea líneas.)
+  y Fin; Esc la borra; **Tab** completa (arriba). **La historia**: las flechas de
+  arriba y abajo traen las dieciséis últimas líneas. (En el intérprete, desde la
+  0.8.19, es `leer_orden` de `completa.cas`; los demás programas que leen líneas
+  tienen `leer_línea`, de `llamadas.cas`, con lo mismo menos el tabulador y con
+  ocho líneas de historia.)
 - **Ctrl+C** acaba el programa que corre (sale `^C` y vuelve la petición de
   órdenes) y, si lo había lanzado un archivo de órdenes, también el archivo. Sin
   programa en marcha, deja la línea que se estaba escribiendo. En `PAUSE`, acaba
@@ -1386,7 +1424,9 @@ propio, con sus tildes y su eñe).
   (el menú Edición, el del botón secundario, o Ctrl+C si hay algo seleccionado);
   **Pegar** teclea lo del portapapeles. Lo seleccionado se suelta en cuanto se
   escribe algo en la pantalla. Menús: Archivo (Cerrar), Edición (Copiar, Pegar,
-  Seleccionar todo) y Ayuda (las órdenes: teclea `AYUDA`).
+  Seleccionar todo) y Ayuda (las órdenes: teclea `AYUDA`). (0.8.19) **Tab**
+  completa los nombres de archivos y carpetas (y Mayús+Tab, hacia atrás), y los
+  nombres largos valen en todas las órdenes (sección 8).
 - **Mi equipo** (`EQUIPO.BIN`, `uequipo.cas`), desde el 21/11/2026 **el
   explorador de archivos**: el árbol de las unidades y las carpetas, cuatro
   vistas, copiar, cortar y pegar, la Papelera, buscar, Propiedades, Abrir
@@ -1911,9 +1951,9 @@ carpeta hace `NOMBRE~1.EXT`. Una carpeta no se lleva dentro de sí misma.
 Lo que no ha ido bien sale en la barra de estado.
 
 **Cambiar el nombre** (F2) y **Carpeta nueva** (F7, Ctrl+N): un cuadro con
-el nombre (lo primero que se escribe sustituye al que había). De momento,
-**8 letras, un punto y 3 más** (la FAT de Hispa-Pentium aún no escribe
-nombres largos; los lee y los enseña). **Propiedades**: el nombre (y el
+el nombre (lo primero que se escribe sustituye al que había). (0.8.19) Puede
+ser **largo, con espacios y tildes** (`Fotos de verano`): la FAT de
+Hispa-Pentium ya los escribe; no valen `\ / : * ? " < > |`. **Propiedades**: el nombre (y el
 corto), el tipo, dónde está, el tamaño (de una carpeta, todo lo de dentro:
 cuántos archivos y carpetas), cuándo se hizo, cuándo se cambió y el último
 acceso, y **los atributos** (solo lectura, oculto, archivo: casillas que se
@@ -6384,7 +6424,7 @@ DISCO=/tmp/d.img ARRANQUE=escritorio MODULOS= MEMORIA=128 QEMU_MAS="-nic user,mo
   occidental), imprimir, la forma de la flecha (el núcleo no deja cambiarla),
   arrastrar y soltar, el historial y los marcadores guardados, y preguntar
   dónde guardar una descarga.
-- Nombres largos al descargar (el núcleo aún crea solo 8+3).
+- Nombres largos al descargar (el núcleo ya los escribe desde la 0.8.19; DESCARGAR aún hace el 8+3).
 
 ### La rueda del ratón en los programas (RUEDA)
 
@@ -6791,8 +6831,8 @@ entra en el equipo desde la red.
   `ESCUDO /LISTA`, `/CUARENTENA`, `/ESTADO`, `/ACTUALIZA`, `/RESTAURA n`,
   `/BORRA n`, `/CORTAFUEGOS [PUERTO DE | SI | NO]`. Da 0 si no hay nada y 1 si
   encuentra algo.
-- La **cuarentena** es `C:\HISPA\CUARENTE` (la FAT de Hispa-Pentium solo
-  escribe nombres de 8+3: «CUARENTENA» queda así; si ya hay una
+- La **cuarentena** es `C:\HISPA\CUARENTE` (hecha cuando la FAT de Hispa-Pentium
+  solo escribía nombres de 8+3: «CUARENTENA» quedó así; si ya hay una
   `CUARENTENA` con su nombre largo, se usa esa): cada archivo con sus octetos
   cambiados (XOR) para que no se pueda abrir ni lo «encuentre» otro antivirus,
   e `INDICE.TXT` (de dónde salió, qué firma, cuándo). Lo que se hace queda en
@@ -8301,8 +8341,8 @@ base.)
   6; 0 a 9 en ZIP), guardado si no se gana, ZIP64 cuando hace falta, nombres
   en UTF-8 con su marca y «hecho en Unix» (así el `unzip` de Linux no los pasa
   de la página 437), carpetas con su fecha. Sin cifrar al escribir (no se pidió).
-- **Los nombres de lo que se saca**, de **8+3** (el núcleo aún no escribe
-  nombres largos): «Informe largo ñandú.txt» queda `INFORM~1.TXT` (como
+- **Los nombres de lo que se saca**, de **8+3** (hecho antes de que el núcleo
+  escribiera nombres largos, en la 0.8.19): «Informe largo ñandú.txt» queda `INFORM~1.TXT` (como
   Windows, sin pisar ninguno que ya esté); los que ya son de 8+3 (`LEEME.TXT`,
   `NIÑO.TXT`) se quedan, y una carpeta que ya está se aprovecha. Las letras con
   tilde que la página 437 no tiene en mayúscula pierden la tilde; las fechas,
@@ -9093,7 +9133,7 @@ BLOC.BIN** (`blocdef.cas`, hecho por `hazblocdef.py`: así colorea aunque no
 estén los archivos), y se leen antes los de **`\HISPA\BLOC\LENGUAJE\`** (los
 del sistema) y **`\BLOC\LENGUAJE\`** (los que añada cada uno, fuera de la zona
 protegida): si uno se llama igual que otro, vale el primero. (`LENGUAJES` no
-cabe en un nombre 8+3, que es lo único que sabe hacer el FAT de Hispa-Pentium:
+cabe en un nombre 8+3, que era lo único que sabía hacer el FAT de Hispa-Pentium antes de la 0.8.19:
 de ahí `LENGUAJE`; un `\HISPA\BLOC\LENGUAJES` hecho desde otro sistema, con su
 nombre largo, también se lee.) **Para añadir uno**: copiar un `.LEN` y
 cambiarlo. El formato (`bloclen.cas`; viene explicado entero en la cabecera de
@@ -9198,7 +9238,7 @@ arriba, la sesión otra vez, soltar desde Mi equipo y abrir 11 MB.
 ### Lo que falta
 
 - Imprimir (cuando haya impresoras: el menú ya tiene su sitio).
-- Los nombres largos al guardar (el FAT de Hispa-Pentium solo hace 8+3).
+- Los nombres largos al guardar (el FAT de Hispa-Pentium ya los escribe desde la 0.8.19; falta que el Bloc los use).
 - Una sola ventana para todo (abrir un archivo desde Mi equipo con el Bloc ya
   abierto abre otro Bloc; arrastrarlo encima, una pestaña).
 - Colorear JS y CSS dentro de un HTML; las expresiones regulares literales de
@@ -10073,7 +10113,8 @@ igual para la pantalla que para el PDF.
 | `.TXT` | 437 o UTF-8 | 437 con CR LF |
 | `.PDF` | (no: Hispa-PDF) | **exportar**, con las TrueType incrustadas (subconjunto, CIDFontType2 con ToUnicode: se busca y se copia), marcadores con los títulos, imágenes JPEG tal cual |
 
-El núcleo aún crea solo nombres 8+3: «Guardar como carta.docx» queda
+Pluma aún guarda en 8+3 (el núcleo ya escribe nombres largos desde la 0.8.19;
+Pluma no los usa todavía: `so_nombres_largos`): «Guardar como carta.docx» queda
 `CARTA.DOC` (Pluma lo vuelve a abrir como DOCX, por lo de dentro) y lo dice
 en la barra de estado. Los `.DOC` binarios de Word 97-2003 no se abren (se
 dice por qué). **Imprimir**: aún no hay impresoras; Archivo > Imprimir lo
@@ -10864,8 +10905,8 @@ guarda, y rehacer es lo mismo al revés; también las hojas y los nombres).
 | `.PDF` | (no: Hispa-PDF) | **exportar**: papel (A4, carta, A3, A5, legal), apaisado, márgenes, escala o en N páginas, centrar, cuadrícula, encabezado y pie (&P, &N, &A, &F, &D), el **área de impresión** y los **saltos de página** puestos a mano, primero hacia abajo y luego a la derecha; las celdas y los gráficos pintados con lo mismo que la pantalla (`cuentas/pintor.c`, `celdas.c`), las TrueType incrustadas |
 
 La **vista preliminar** (Archivo) enseña las páginas del PDF en la ventana.
-Los `.XLS` binarios de Excel 97-2003 no se abren (se dice por qué). El núcleo
-aún crea solo nombres 8+3: «Guardar como ventas.xlsx» queda `VENTAS.XLS`
+Los `.XLS` binarios de Excel 97-2003 no se abren (se dice por qué). Cuentas
+aún guarda en 8+3 (el núcleo ya escribe nombres largos desde la 0.8.19): «Guardar como ventas.xlsx» queda `VENTAS.XLS`
 (se vuelve a abrir como XLSX, por lo de dentro). **Imprimir**: aún no hay
 impresoras; Archivo > Imprimir lo explica y lleva al PDF.
 

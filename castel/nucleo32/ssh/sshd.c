@@ -650,6 +650,7 @@ static void secuencia(void)
 	case 'Q': tecla(T_F1 + 1); return;
 	case 'R': tecla(T_F1 + 2); return;
 	case 'S': tecla(T_F1 + 3); return;
+	case 'Z': tecla(0x10F); return;		/* (TAB, 0.8.19) Mayús+Tab: TECLA_MAYÚS_TAB (el completado del intérprete, hacia atrás) */
 	case '~':
 		switch (n) {
 		case 1: case 7: tecla(T_INICIO); return;

@@ -359,8 +359,10 @@ módulo Consola
             ; Alt+letra: los menús de las ventanas (controles-erp, 21/11)
             muerta := 0
             a_la_cola(TECLA_ALT + nat32(us_normal[código]) - 'a')
-        sino si código = 0x0F y mayúsculas y desviado entonces
-            ; Mayús+Tab, para el escritorio: el control de antes (clicgest-pentium, 20/11)
+        sino si código = 0x0F y mayúsculas entonces
+            ; Mayús+Tab, para el escritorio: el control de antes (clicgest-pentium, 20/11);
+            ; (TAB, 0.8.19) y en la pantalla de texto: el intérprete de órdenes
+            ; completa con el nombre de antes
             muerta := 0
             a_la_cola(TECLA_MAYÚS_TAB)
         sino si código < 0x80 entonces

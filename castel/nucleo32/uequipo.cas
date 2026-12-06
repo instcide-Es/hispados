@@ -183,7 +183,7 @@ módulo UEquipo
     constante D_BORRAR_ESCRITO = 12             ; (DISCOS) borrar una partición: escribir BORRAR
     variable cuadro: nat32
     variable cuadro_título: arreglo [80] de byte
-    variable nombre_nuevo: arreglo [16] de byte
+    variable nombre_nuevo: arreglo [MAX_LARGO] de byte   ; ((NOMBRES-LARGOS, 0.8.19) antes 16: 8+3)
     variable es_nueva: bool                     ; (D_NOMBRE) carpeta nueva, no cambiar el nombre
     variable reemplaza: bool                    ; (D_NOMBRE) lo primero que se escriba sustituye al nombre
     variable de_quién: ent32                    ; (D_NOMBRE, D_PROPIEDADES) el item
@@ -2070,8 +2070,8 @@ módulo UEquipo
         marco_cuadro(440, 200)
         yy := dy + 38
         yy := yy + campo(ID_D, dx + 16, yy, dan - 32, "El nombre", nombre_nuevo, falso) + 6
-        corto_en(dx + 16, yy, "Hasta 8 letras, un punto y 3 m\xA0s (CARTA.TXT).", dan - 32, C_SUAVE, falso)
-        corto_en(dx + 16, yy + 18, "Los nombres largos a\xA3n no se pueden poner.", dan - 32, C_SUAVE, falso)
+        corto_en(dx + 16, yy, "Puede ser largo, con espacios y tildes (Fotos de verano).", dan - 32, C_SUAVE, falso)
+        corto_en(dx + 16, yy + 18, "No valen estas letras: \\ / : * ? \" < > |", dan - 32, C_SUAVE, falso)
         yy := dy + dal - alto_botón() - 14
         botón(ID_D + 1, dx + dan - ancho_botón("Aceptar") - ancho_botón("Cancelar") - 24, yy, "Aceptar", cierto, nombre_nuevo[0] = 0)
         botón(ID_D + 2, dx + dan - ancho_botón("Cancelar") - 16, yy, "Cancelar", falso, falso)
@@ -2716,7 +2716,7 @@ módulo UEquipo
             k := primero_marcado()
             si k < 0 entonces devolver fin
             de_quién := k
-            copiar_hasta(nombre_nuevo, dirección(item(k).corto[0]), 13)
+            copiar_hasta(nombre_nuevo, dirección(item(k).largo[0]), MAX_LARGO)     ; (NOMBRES-LARGOS) el que se ve
             abre_cuadro(D_NOMBRE, "Cambiar el nombre")
         fin
         Controles.cursor := longitud(nombre_nuevo)
@@ -2737,7 +2737,7 @@ módulo UEquipo
         si es_error(e) entonces
             copiar(aviso, "No se puede: ")
             concatenar(aviso, texto_error(e))
-            si e = NOMBRE_MALO entonces concatenar(aviso, " (8 letras, un punto y 3 m\xA0s)") fin
+            si e = NOMBRE_MALO entonces concatenar(aviso, " (no valen \\ / : * ? \" < > |)") fin
             devolver
         fin
         cuadro := D_NADA
@@ -4298,7 +4298,7 @@ módulo UEquipo
                 Controles.cursor := 0
             fin
             reemplaza := falso
-            si c = '\n' entonces acepta_nombre() sino campo_tecla(nombre_nuevo, 13, c) fin
+            si c = '\n' entonces acepta_nombre() sino campo_tecla(nombre_nuevo, 200, c) fin
             devolver
         fin
         si cuadro = D_ABRIR_CON y foco = ID_D + 1 entonces

@@ -26,6 +26,10 @@ int tp_teclea(u32 k)
 	if (k == TP_RETROCESO) {
 		if (tp_n)
 			tp_n--;
+	} else if (k == TP_TAB && tp_n < 1023) {
+		tp_campo[tp_n++] = 0x21E5;	/* (TAB, 0.8.19) ⇥ y ⇤, para verlos en la prueba */
+	} else if (k == TP_MAYUS_TAB && tp_n < 1023) {
+		tp_campo[tp_n++] = 0x21E4;
 	} else if (k < 0x100 && tp_n < 1023)
 		tp_campo[tp_n++] = k == TP_INTRO ? '\n' : de437((u8)k);
 	tp_campo[tp_n] = 0;
