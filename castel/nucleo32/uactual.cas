@@ -449,7 +449,13 @@ módulo UActual
         redondeado(v, 15, barra_y + 1, barra_an - 2, 16, 3, 0xFFFFFF, 0xE9EFF7)
         si av_total > 0 entonces
             si av_hecho > av_total entonces av_hecho := av_total fin
-            an := ent32(((barra_an - 4) * (av_hecho div 16)) div ((av_total div 16) + 1))
+            ; (06/12/2026, Acer One 10: con «Actualizar todo» de unos 270 MB la
+            ; barra desaparecía al 24 % y volvía a empezar al 50 %: (barra_an - 4)
+            ; por los octetos/16 se pasaba de 2^31 y luego de 2^32.) Primero las
+            ; milésimas (0..1000), y la cuenta con el ancho ya no puede desbordar.
+            p := ent32(av_hecho div ((av_total div 1000) + 1))
+            si p > 1000 entonces p := 1000 fin
+            an := ((barra_an - 4) * p) div 1000
             si an > 4 entonces degradado(v, 16, barra_y + 2, an, 14, 0x7CC77A, 0x2E9A3C) fin
         sino
             p := ent32((tics() div 3) mod 100)
