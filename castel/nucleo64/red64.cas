@@ -1253,6 +1253,7 @@ módulo Red64
         variable err: ent64
         variable x, l: nat32
         variable tv: arreglo [2] de nat64
+        variable ti: arreglo [13] de nat64
         s := de_fd(p, fd, err)
         si s = nulo entonces devolver err fin
         si no copia_de(p, nat64(dirección(l)), vl, 4) entonces devolver EFAULT fin
@@ -1285,6 +1286,36 @@ módulo Red64
                 caso 13, 10, 5, 1: x := 0
                 si no: devolver ENOPROTOOPT
             fin
+        sino si nivel = 6 y nombre = 11 entonces
+            ; [servidor, pila web] TCP_INFO (struct tcp_info de Linux, sus
+            ; primeros 104 octetos): el estado con los números de Linux, el
+            ; MSS y, de uno que escucha, las que esperan accept (tcpi_unacked)
+            ; y cuántas caben (tcpi_sacked), como Linux: lo mira PHP-FPM
+            ; (su cola de escucha); lo demás, a cero
+            ceros_k(nat64(dirección(ti[0])), 104)
+            según s.estado
+                caso T_ESTABLECIDO: ti[0] := 1
+                caso T_SYN_ENVIADO: ti[0] := 2
+                caso T_SYN_RECIBIDO: ti[0] := 3
+                caso T_FIN_ESPERA1: ti[0] := 4
+                caso T_FIN_ESPERA2: ti[0] := 5
+                caso T_ESPERA_TIEMPO: ti[0] := 6
+                caso T_ESPERA_CIERRE: ti[0] := 8
+                caso T_ÚLTIMO_ACK: ti[0] := 9
+                caso T_ESCUCHA: ti[0] := 10
+                caso T_CERRANDO: ti[0] := 11
+                si no: ti[0] := 7
+            fin
+            ti[2] := nat64(s.mss) ob (nat64(s.mss) << 32)
+            si s.estado = T_ESCUCHA entonces
+                bloquea()
+                ti[3] := nat64(s.cola_n) ob (nat64(s.cola_máx) << 32)
+                suelta_()
+            fin
+            si l > 104 entonces l := 104 fin
+            si no copia_a(p, v, nat64(dirección(ti[0])), nat64(l)) entonces devolver EFAULT fin
+            si no copia_a(p, vl, nat64(dirección(l)), 4) entonces devolver EFAULT fin
+            devolver 0
         sino si nivel = 6 entonces
             según nat16(nombre)
                 caso 1: si s.marcas yb M_NODELAY <> 0 entonces x := 1 fin
@@ -1407,6 +1438,11 @@ módulo Red64
         si orden = 0x541B entonces                                  ; FIONREAD
             x := cuánto(s)
             si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        si orden = 0x5452 entonces                                  ; FIOASYNC ([servidor, pila web] se acepta; sin SIGIO)
+            err := entero_de(p, arg, 4, x)
+            si err < 0 entonces devolver err fin
             devolver 0
         fin
         si orden = 0x5421 entonces                                  ; FIONBIO

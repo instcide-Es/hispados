@@ -844,6 +844,13 @@ módulo Sistema
             si clase_fd(p, nat64(fd)) <> F_SHM entonces devolver EINVAL fin
             devolver sellos_shm(obj_fd(p, nat64(fd)), orden, arg)
         fin
+        ; [servidor, pila web] F_SETOWN y F_GETOWN (de quién son las SIGIO):
+        ; de un socket, se aceptan (SIGIO no se manda; nginx los pone en el
+        ; canal con sus trabajadores junto con FIOASYNC); el dueño, 0
+        si orden = 8 o orden = 9 entonces
+            si clase_fd(p, nat64(fd)) <> F_SOCKET y clase_fd(p, nat64(fd)) <> F_UNIX entonces devolver EINVAL fin
+            devolver 0
+        fin
         si orden = 3 entonces                                                            ; F_GETFL
             si clase_fd(p, nat64(fd)) = F_CONSOLA entonces devolver 2 fin
             si clase_fd(p, nat64(fd)) = F_TUBO_L entonces devolver ent64(nat64(p.fd_nobloq[nat32(fd)]) << 11) fin

@@ -1752,6 +1752,13 @@ módulo Unix64
             si x <> 0 entonces p.fd_nobloq[nat32(fd)] := 1 fin
             devolver 0
         fin
+        si orden = 0x5452 entonces
+            ; [servidor, pila web] FIOASYNC: se acepta (nginx lo pone en el
+            ; canal con sus trabajadores y, si falla, no los arranca); SIGIO no
+            ; se manda: el canal se lee por poll/epoll
+            si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
+            devolver 0
+        fin
         si orden = 0x541B o orden = 0x5411 entonces
             ; FIONREAD (lo que hay que leer: en los de flujo, todo; en los
             ; demás, el próximo mensaje) y TIOCOUTQ (lo mandado sin leer: 0)
