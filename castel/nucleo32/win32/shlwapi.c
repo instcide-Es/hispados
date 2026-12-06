@@ -789,12 +789,16 @@ API(BOOL) ChrCmpIW(W a, W b) { return minus_w(a) != minus_w(b); }
 /* wnsprintf: wsprintf con lo que cabe (la A, la de USER32; la W, aquí) */
 API(i32) wvnsprintfA(char *d, i32 n, const char *f, va_list va)
 {
-	i32 r;
+	char t[2048];
+	va_list c;
+	i32 r, todo;
 	if (!d || n <= 0)
 		return -1;
+	va_copy(c, va);
+	todo = formato_win(t, sizeof t, f, c);       /* (lo que mediría entero) */
+	va_end(c);
 	r = formato_win(d, (u32)n, f, va);
-	d[n - 1] = 0;
-	return r >= n ? -1 : r;
+	return todo >= n ? -1 : r;
 }
 EXPC(i32) wnsprintfA(char *d, i32 n, const char *f, ...)
 {
@@ -847,7 +851,7 @@ API(i32) wvnsprintfW(W *d, i32 n, const W *f, va_list va)
 		case 'x': fmt(t, sizeof t, "%x", va_arg(va, u32)); sa = t; break;
 		case 'X': fmt(t, sizeof t, "%X", va_arg(va, u32)); sa = t; break;
 		case 'p': fmt(t, sizeof t, "%08X", va_arg(va, u32)); sa = t; break;
-		case 'c': { W c = (W)va_arg(va, u32); if (corto) c = a_uni((u8)c); t[0] = 0; sw = 0; PON(c); continue; }
+		case 'c': { static W cc[2]; cc[0] = (W)va_arg(va, u32); if (corto) cc[0] = a_uni((u8)cc[0]); cc[1] = 0; sw = cc; break; }
 		case 's':
 			if (corto) { sa = va_arg(va, const char *); if (!sa) sa = "(null)"; }
 			else { sw = va_arg(va, const W *); if (!sw) sa = "(null)"; }
@@ -858,6 +862,8 @@ API(i32) wvnsprintfW(W *d, i32 n, const W *f, va_list va)
 		default: PON(*f); continue;
 		}
 		largo = sw ? (i32)wl(sw) : (i32)strlen(sa);
+		if (*f == 'c')
+			largo = 1;                      /* (también la letra 0) */
 		if (prec >= 0 && (*f == 's' || *f == 'S') && largo > prec)
 			largo = prec;
 		if (!izq)
