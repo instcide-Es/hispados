@@ -158,6 +158,7 @@ módulo Particiones
             caso MEDIO_USB: devolver "USB"
             caso MEDIO_SD: devolver "SD"                ; (SDHCI)
             caso MEDIO_EMMC: devolver "eMMC"
+            caso MEDIO_PCCARD: devolver "PC Card"          ; (TRAVELMATE-2)
         fin
         devolver "?"
     fin
