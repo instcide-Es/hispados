@@ -287,3 +287,144 @@ y que al final el gestor acabe con 0 y la casa se cierre bien.
 ## 9. Lo que queda de la fase 0, y lo de la fase 1
 
 Ver la sección 73 de HISPA-64.md (el estado de cada cosa, con fechas).
+
+## TLS 1.3 poscuántico (X25519MLKEM768)
+
+*(Fase 1, etapa 3; rama `h64srv-tls13`.)* El TLS de Hispa-64 era BearSSL
+0.6, que solo llega a TLS 1.2; el intercambio híbrido poscuántico solo existe
+en TLS 1.3. Ahora Hispa-64 tiene **su propio TLS 1.3**, escrito desde la RFC
+8446 (sin copiar ninguna implementación), en
+`castel/nucleo64/programas/seguridad/tls13/` (GPL-2.0 o posterior):
+
+- `tls13.c` — el protocolo: el registro, el saludo del cliente y del
+  servidor, el programa de claves, KeyUpdate y las alertas. Y el servidor de
+  TLS 1.2 para los clientes viejos (abajo).
+- `tls13_cripto.c` — lo que no trae BearSSL 0.6: HKDF (RFC 5869) y
+  HKDF-Expand-Label, el PRF de TLS 1.2, la comprobación de RSASSA-PSS (RFC
+  8017, con MGF1) y la firma ECDSA de r‖s a DER.
+- `tls13_pem.c` — leer PEM: las autoridades, la cadena y la clave EC.
+- `mtls.c` — **MTLS**, la prueba: servidor (eco, y HTTP si llega `GET `) y
+  cliente (eco grande, mandar, recibir, `GET /`, KeyUpdate).
+- `haztls13.sh` — lo construye con musl (lo llama `hazseguridad.sh`):
+  `build/tls13-obj/libtls13.a`, `libbearssl13.a` y `MTLS`.
+
+Debajo: las primitivas de BearSSL (AES-GCM con AES-NI y PCLMUL si hay,
+ChaCha20-Poly1305, SHA-256/384/512, HMAC, X25519, P-256, ECDSA, RSA y X.509
+con `br_x509_minimal`) y **ML-KEM-768 de Hispa** (`castel/nucleo32/ssh/
+mlkem768.c`, FIPS 203, el mismo del SSH). De BearSSL hace falta además
+`x509/skey_decoder.c` (en `terceros/bearssl/src64t/`, sin cambiar; MIT).
+
+**Qué sabe.**
+- Grupos: **X25519MLKEM768** (0x11EC; el primero y el de por omisión),
+  X25519 y secp256r1. El híbrido como dice draft-ietf-tls-ecdhe-mlkem: la
+  clave del cliente es la de encapsular de ML-KEM-768 (1184 octetos) y luego
+  la de X25519 (32); la del servidor, el texto cifrado (1088) y luego su
+  X25519 (32); el secreto, el de ML-KEM (32) y luego el de X25519 (32).
+- HelloRetryRequest (con `message_hash` en el resumen y la cookie si la
+  manda el servidor). El servidor **prefiere el híbrido**: si el cliente lo
+  admite pero solo ha mandado la clave de X25519, le pide la del híbrido.
+- Suites: TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384 y
+  TLS_CHACHA20_POLY1305_SHA256. SNI, ALPN (`h2,http/1.1`...), KeyUpdate
+  (y una clave nueva sola antes de 2^24 registros con AES-GCM), el modo de
+  compatibilidad con los cortafuegos (legacy_session_id y ChangeCipherSpec).
+- Firmas que acepta el cliente: ECDSA P-256/384/521 y RSA-PSS (rsae) con
+  SHA-256/384/512 (y PKCS#1 solo en la cadena). El servidor firma con
+  ECDSA P-256 (su certificado tiene que ser P-256).
+- Lo que comprueba (las de la RFC): las longitudes exactas de cada clave
+  (1216/1120 el híbrido, 32 X25519, 65 P-256), **la clave ML-KEM del
+  cliente** (todos los coeficientes < q, FIPS 203 7.2), X25519 que da ceros,
+  puntos de P-256 fuera de la curva, el aviso de rebaja (`DOWNGRD` en el
+  azar del servidor), legacy_session_id devuelto, suite y grupo ofrecidos,
+  sin compresión, extensiones repetidas, extensiones que no se han pedido,
+  pre_shared_key la última, ALPN de la lista, los Finished y la firma de
+  CertificateVerify, los mensajes que cruzan un cambio de claves, registros
+  demasiado largos, datos antes de acabar el saludo, y el certificado
+  (`br_x509_minimal`: la cadena, el nombre y las fechas, con la hora del
+  sistema).
+- Lo que no hace, a propósito: 0-RTT, PSK y reanudar (no da billetes y tira
+  los que le dan), certificados de cliente (a un CertificateRequest contesta
+  con un Certificate vacío). El cliente solo habla TLS 1.3.
+
+**El servidor y TLS 1.2.** Con `tls12 = 1`, a un cliente que no sabe TLS 1.3
+lo atiende el mismo `tls13.c` con TLS 1.2 (RFC 5246): solo
+ECDHE_ECDSA con AES-128/256-GCM o ChaCha20-Poly1305 (RFC 5289 y 7905),
+X25519 o P-256, con el secreto maestro extendido (RFC 7627), sin
+renegociar (RFC 5746: `renegotiation_info` vacía y `no_renegotiation`), y
+**con `DOWNGRD\1` al final de su azar** (RFC 8446, 4.1.3). TLS 1.0 y 1.1,
+fuera (`protocol_version`); y TLS_FALLBACK_SCSV (RFC 7507), fuera
+(`inappropriate_fallback`). *Por qué no el motor de servidor de BearSSL:*
+BearSSL saca el azar del servidor de su generador por dentro, sin dejar
+poner el aviso de rebaja, que TLS 1.3 obliga a poner; con ECDHE y AEAD
+solamente, el TLS 1.2 propio son unas 250 líneas sobre lo mismo.
+
+**Cómo se usa** (`tls13.h`): bloqueante, sobre un descriptor conectado (o
+con `leer`/`escribir` propios):
+
+    tls13_conf c = { 0 };
+    c.nombre = "ejemplo.es"; c.anclas = anclas; c.n_anclas = n;   /* cliente */
+    /* servidor: c.servidor = 1; c.cadena, c.n_cadena, c.clave (P-256); c.tls12 = 1 */
+    char e[240];
+    tls13 *t = tls13_abre(fd, &c, e, sizeof e);    /* NULL: e dice por qué */
+    tls13_escribe(t, datos, n);  tls13_lee(t, b, sizeof b);  /* 0: close_notify */
+    tls13_actualiza(t, 1);       /* KeyUpdate pidiendo el del otro */
+    tls13_cierra(t);             /* close_notify; el descriptor, no */
+
+**MTLS:**
+
+    MTLS prueba
+    MTLS servidor 4433 /casa/tls/srv.pem /casa/tls/srv.key -12 -a h2,http/1.1
+    MTLS cliente ejemplo.es 443 -c autoridades.pem -H
+    MTLS cliente 10.0.2.2 4433 -N prueba.hispa -c ca.pem -b 8000000 -u
+
+**Las pruebas:** la parte `tls` de `pruebas_servidor.sh` (con OpenSSL 3.5 o
+más en el anfitrión; en el PC, 3.5.5): el cliente de Hispa contra `openssl
+s_server -groups X25519MLKEM768` (s_server: «Shared groups:
+X25519MLKEM768»), con HRR (s_server solo X25519), con un certificado RSA
+(RSA-PSS) y ChaCha20; los certificados que no valen (otro nombre, otra
+autoridad); `openssl s_client -groups X25519MLKEM768` contra el servidor de
+Hispa («Negotiated TLS1.3 group: X25519MLKEM768»), HRR (s_client con la clave
+de X25519 que admite el híbrido), X25519 sola, AES-256 y ChaCha20+P-256;
+TLS 1.2 (con EMS y `DOWNGRD\1` en el azar), TLS 1.1 y el SCSV, fuera; curl
+(OpenSSL) con `--curves X25519MLKEM768` y con `--tls-max 1.2`; y datos
+grandes: 3 MB en cada sentido con s_server y con s_client, y 8 MB de eco por
+suite entre los de Hispa con un KeyUpdate cada MB. En QEMU: Hispa-64 con
+`servidor`, el servicio `tls` (MTLS servidor, usuario web), el 4433 cerrado
+por el cortafuegos de serie hasta `SEGURIDAD pon cf_abrir=4433/tcp:todos`;
+`openssl s_client` desde el anfitrión por el reenvío de QEMU con el híbrido,
+con HRR y con TLS 1.2; 4 MB de eco; y Hispa-64 de cliente contra un
+`openssl s_server` del anfitrión (10.0.2.2) con el híbrido y 3 MB.
+
+**La revisión de DeepSeek** (abogado del diablo, en dos partes: la máquina
+de estados con el programa de claves, y el registro con el híbrido y TLS
+1.2). Hecho caso: el segundo ClientHello tras HRR se mira más (los grupos y
+las firmas siguen, y sin `early_data`). No hecho caso, y por qué: «HKDF con
+la sal y la salida en el mismo sitio» (BearSSL copia la clave en el contexto
+de HMAC antes de escribir: no se pisa); «el CCS de TLS 1.2 se acepta antes
+de tiempo» (solo se deja tras el ClientKeyExchange, `ccs_ok`); «renegociación
+insegura» (no se renegocia nunca); «no se mira lo que devuelve
+mlkem_desencapsula» (no devuelve nada: con el rechazo implícito siempre da
+un secreto); «registros de TLS 1.2 de hasta 2^14+2048» (es lo que dice la
+RFC 5246); «KeyUpdate sin límite» (cada uno cuesta un registro al otro y dos
+HMAC aquí); «legacy_version del ClientHello» (con supported_versions la RFC
+dice que no se use para negociar).
+
+**Lo que queda.**
+- *curl y ACTUALIZAR.* Los dos usan libcurl con el vtls de BearSSL (TLS
+  1.2). Para que vayan poscuánticos: un vtls nuevo, `hispatls.c`, en el
+  lugar de `bearssl.c` (la misma forma: `Curl_ssl_hispatls` con connect,
+  recv, send, shutdown, close, data_pending, random y sha256sum), con la E/S
+  de `tls13_conf.leer/escribir` sobre `Curl_conn_cf_recv/send(cf->next)`.
+  Para eso `tls13.c` necesita una vuelta: que la lectura no bloquee (que
+  `leer` pueda decir «aún no» y el registro a medias se guarde en `t->in`
+  para seguir después) y que `tls13_lee` devuelva «aún no» en vez de
+  esperar, que es lo que curl quiere de su recv; el saludo puede seguir de
+  una vez dentro de connect (esperando con `SOCKET_READABLE` y el plazo de
+  curl). Con eso CURL, DESCARGA, ACTUALIZAR y el navegador irían con
+  X25519MLKEM768 contra los servidores que lo tengan (actualiza.hispados.es
+  lo tendrá cuando su nginx vaya con OpenSSL 3.5 o más). Para los servidores
+  que solo saben TLS 1.2, el cliente tendría que volver a BearSSL (o
+  aprender TLS 1.2 de cliente) **sin** quitar el aviso de rebaja.
+- El servidor con certificado RSA (firmar con RSA-PSS) y Ed25519; el cliente
+  con Ed25519 (br_x509_minimal no entiende esas claves).
+- El nginx de la pila va con OpenSSL 3.5 (programa aparte), que ya trae el
+  híbrido; este TLS es el de los programas de Hispa-64.
