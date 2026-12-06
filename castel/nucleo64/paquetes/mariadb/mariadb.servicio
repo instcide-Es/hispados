@@ -1,0 +1,7 @@
+descripcion=MariaDB, la base de datos (127.0.0.1:3306)
+orden=MARIADB-SERVICIO
+usuario=root
+reinicio=si-falla
+espera=2
+espera_max=60
+parada=60
