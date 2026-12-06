@@ -134,6 +134,13 @@ css_error css_select_strings_intern(css_select_strings *str)
 	if (error != lwc_error_ok)
 		return css_error_from_lwc_error(error);
 
+	/* [HISPA] :has() */
+	error = lwc_intern_string(
+			"has", SLEN("has"),
+			&str->has);
+	if (error != lwc_error_ok)
+		return css_error_from_lwc_error(error);
+
 	error = lwc_intern_string(
 			"enabled", SLEN("enabled"),
 			&str->enabled);
@@ -240,6 +247,8 @@ void css_select_strings_unref(css_select_strings *str)
 		lwc_string_unref(str->target);
 	if (str->lang != NULL)
 		lwc_string_unref(str->lang);
+	if (str->has != NULL)
+		lwc_string_unref(str->has);
 	if (str->enabled != NULL)
 		lwc_string_unref(str->enabled);
 	if (str->disabled != NULL)

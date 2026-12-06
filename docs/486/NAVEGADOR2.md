@@ -289,8 +289,9 @@ este mismo NetSurf con otra ventana; lo arreglado allí vale aquí:
 4. **Las letras**: Plus Jakarta Sans variable en su peso normal (la negrita,
    engordada); sin `letter-spacing` (NetSurf no lo hace): los títulos un poco
    más anchos; los emojis (👋, 🟡) no salen.
-5. **`position: fixed`** (el botón del menú lateral del móvil), `opacity`,
-   `transform` (salvo esconder lo de fuera de la pantalla) y las animaciones.
+5. `opacity` y las animaciones; de `transform`, solo lo que mueve
+   (`translate`, desde el 06/12/2026: ver «transform, :has() y calc()»);
+   `calc()` con % (el de puntos, desde el 06/12).
 6. Los colores, en los 256 de Hispa Ventanas (el más cercano, sin tramado):
    los grises claros, los pasteles y las sombras suaves se parecen, pero no
    son.
@@ -376,9 +377,8 @@ Lo que no hay o es distinto:
   none)')` dice que no hay ratón que pase por encima (como en el Navegador
   propio) y ClicGest no los arranca (ni baja Bootstrap para ellos).
 - Las **ventanas** de Bootstrap (`modal`, `offcanvas`: «Columnas...» de
-  socios) se abren, pero NetSurf no tiene `opacity`, `transform` ni
-  `position: fixed` de verdad: salen arriba de la página o cortadas por la
-  izquierda.
+  socios) se abren; `position: fixed` (navega 0.2) y `transform: translate`
+  (06/12/2026) ya van; `opacity` a medias (0 o del todo).
 - `<details>`, `mouseover`, arrastrar, `canvas`, los `iframe` con JavaScript.
 
 ### Cómo está hecho
@@ -484,11 +484,38 @@ sola para todos los pesos). Al decodificar un WOFF2 grande (Brotli) el pico
 es de ~1,3 MB más, un momento. El programa crece 72 KB (Brotli y WOFF 40 KB;
 grid, letras, esquinas y lo demás, 32 KB). Con 16 MB sigue justo: ver abajo.
 
+### transform, :has() y calc() (06/12/2026)
+
+Lo que hacía falta para el menú lateral de ClicGest (docs/PENTIUM.md, «navega
+0.2.6»), en libcss y NetSurf (marcado `[HISPA]`), para los dos Navegadores:
+
+- **`transform`** (`CSS_PROP_TRANSFORM`, `libcss/src/parse/properties/hispa.c`
+  y `select/properties/hispa.c`): `none` o lo que mueve (`translate(x[, y])`,
+  `translateX`, `translateY`, `translate3d`; sumados, en longitud o en % de
+  la propia caja); `rotate`, `scale`, `matrix` y las demás se leen y no se
+  guardan. `layout.c` (`layout_hispa_transform`) lo suma, como un
+  `position: relative`, al acabar: se pinta y se pulsa donde está, sin
+  mover lo de alrededor. `cssvar.c` ya no lo cambia por `visibility: hidden`.
+- **`:has()`** (`HAS` en `language.c`): se guarda el texto de dentro y
+  NetSurf lo mira con su `node_has_selector` (`css/select.c`, el selector de
+  `querySelector`: `w32/surf/selector.c`). La versión del manejador es
+  `CSS_SELECT_HANDLER_VERSION_HISPA_HAS`.
+- **`calc()`** (`cssvar.c`): si todo lo de dentro se puede pasar a puntos
+  (px, rem, em, pt, vw, vh y sus d/s/l, con + - * /, paréntesis, `min()`,
+  `max()`, `clamp()` y `env()`), se cambia por lo que da, con las medidas de
+  la ventana de ahora (como `clamp()`); con %, se queda (y libcss lo tira).
+  Con dos textos de paso que se guardan (no se pide memoria por cada valor:
+  en el Pentium, a 1280x800, trocear el montón dejaba Bootstrap sin sus
+  variables y la letra de la página salía pequeña).
+
+Pruebas: `tests/run_surf_pintado_tests.sh` (`tests/surf/lateral.html`).
+
 ## Lo que falta (el plan)
 
 1. ~~**JavaScript (fase 5)**~~: hecho el 20/11/2026 con QuickJS (ver
-   «JavaScript»). Queda: `opacity` y `position: fixed` de verdad (las
-   ventanas de Bootstrap), rehacer solo la parte de las cajas que cambia (en
+   «JavaScript»). Queda: `opacity` de verdad (las ventanas de
+   Bootstrap), `transform` que no es mover (`rotate`, `scale`), `calc()`
+   con %, rehacer solo la parte de las cajas que cambia (en
    un 486, las páginas grandes tardan en cada clic), los eventos del ratón
    que pasa por encima (`mouseover`: los globos de ayuda).
 2. **SVG**: el XML de libdom con expat (o un lector XML pequeño propio).

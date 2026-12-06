@@ -48,6 +48,14 @@ Lo que sirve:
                  rayas con stroke en rgba(), como el de Bootstrap), a 90 x 90
   /ua            una página que dice (con el color) si el User-Agent de la
                  petición y el de navigator.userAgent llevan «Mobile»
+  /lateral       (navega 0.2.3) un menú lateral como el de ClicGest
+                 (tests/surf/lateral.html): fijo bajo una cinta fija, con
+                 calc(100vh - 50px), desplazamiento propio y «Salir» al final;
+                 en una ventana de 1100 puntos o menos, fuera de la ventana
+                 (translateX(-100%)) hasta que el botón ☰ que pone el guion lo
+                 abre (translateX(0)), con un fondo rgba() que lo cierra; el
+                 botón, bajo la cinta con body:has(.cinta) y calc(); sus
+                 enlaces van a /eco?lateral-N
 Lo pone en marcha pruebas.sh y lo para por su PID.
 """
 import http.server
@@ -66,6 +74,10 @@ import struct
 CARPETA = sys.argv[1]
 rnd = random.Random(20261121)
 DESCARGA = bytes(rnd.getrandbits(8) for _ in range(50000))
+
+
+# (navega 0.2.3) el menú lateral: la misma página que tests/surf/lateral.html
+LATERAL = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'tests', 'surf', 'lateral.html'), 'rb').read()
 
 
 def png(r, g, b, an=80, al=60):
@@ -339,6 +351,11 @@ class Pedidos(http.server.BaseHTTPRequestHandler):
             self.da(200, 'text/html; charset=utf-8',
                     (UA_PAGINA % (('#daa520', 'movil') if movil else ('#008b8b', 'escritorio'))).encode(),
                     [('Cache-Control', 'no-store')])
+        elif camino == '/lateral':
+            self.da(200, 'text/html; charset=utf-8', LATERAL, [('Cache-Control', 'no-store')])
+        elif camino == '/eco' and self.path.startswith('/eco?lateral'):
+            self.da(200, 'text/html; charset=utf-8', ('<!DOCTYPE html><html><body style="margin:0;background:#6a5acd">'
+                    '<p>%s</p></body></html>' % self.path[5:]).encode())
         elif camino == '/descarga':
             self.da(200, 'application/zip', DESCARGA, [('Content-Disposition', 'attachment; filename="Informe anual 2026.zip"')])
         else:

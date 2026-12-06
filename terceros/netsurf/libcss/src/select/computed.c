@@ -940,6 +940,13 @@ uint8_t css_computed_grid_column(const css_computed_style *style,
 	return get_grid_column(style, text);
 }
 
+uint8_t css_computed_transform(const css_computed_style *style,
+		css_fixed *x, css_unit *x_unit,
+		css_fixed *y, css_unit *y_unit)
+{
+	return get_transform(style, x, x_unit, y, y_unit);
+}
+
 uint8_t css_computed_column_rule_color(const css_computed_style *style,
 		css_color *color)
 {
@@ -1463,6 +1470,24 @@ css_error css__compute_absolute_values(const css_computed_style *parent,
 			set_border_bottom_left_radius);
 	if (error != CSS_OK)
 		return error;
+	/* [HISPA] transform: los «ex» a lo que mide la letra */
+	{
+		css_fixed l[2];
+		css_unit u[2];
+		uint8_t t = get_transform(style, &l[0], &u[0], &l[1], &u[1]);
+		if (t == CSS_TRANSFORM_SET && (u[0] == CSS_UNIT_EX ||
+				u[1] == CSS_UNIT_EX)) {
+			int i;
+			for (i = 0; i < 2; i++)
+				if (u[i] == CSS_UNIT_EX) {
+					l[i] = FMUL(l[i], ex_size.data.length.value);
+					u[i] = ex_size.data.length.unit;
+				}
+			error = set_transform(style, t, l[0], u[0], l[1], u[1]);
+			if (error != CSS_OK)
+				return error;
+		}
+	}
 
 	return CSS_OK;
 }

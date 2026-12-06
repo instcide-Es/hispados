@@ -772,7 +772,9 @@ OPCIONALES = [
     # cual: CORS en fetch y XMLHttpRequest, SameSite, localStorage por origen, pushState, HSPTLS, WSOCK32)
     # (0.8.15) 0.2.5: (AUDITORÍA P6) las galletas, NAVEGA2.ALM y SURFJS.LOG en
     # X:\USUARIOS\<c>\AJUSTES\NAVEGA (su dueño Y el Navegador); pide la base 0.8.15 (la que las muda)
-    ('navega', '0.2.5', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+    # (0.8.19) 0.2.6: el menú lateral de clicgest.es (transform: translate, :has() y calc() en
+    # libcss/NetSurf/cssvar.c: docs/PENTIUM.md, «navega 0.2.6»)
+    ('navega', '0.2.6', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
      'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]

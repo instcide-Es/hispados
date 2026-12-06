@@ -157,6 +157,7 @@ PROPERTY_FUNCS(border_bottom_left_radius);
 PROPERTY_FUNCS(box_shadow);
 PROPERTY_FUNCS(grid_template_columns);
 PROPERTY_FUNCS(grid_column);
+PROPERTY_FUNCS(transform);
 
 #undef PROPERTY_FUNCS
 

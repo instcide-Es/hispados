@@ -1278,6 +1278,115 @@ css_error parseNth(css_language *c,
 	return CSS_OK;
 }
 
+/* [HISPA] :has(): lo de dentro de los paréntesis, como texto («> .a, .b
+ * c»), hasta la «)» que lo cierra (que se lee); lo guarda la hoja */
+static css_error hispa_texto_has(css_language *c,
+		const parserutils_vector *vector, int32_t *ctx,
+		lwc_string **sale)
+{
+	char buf[512];
+	size_t n = 0;
+	int prof = 1;
+	const css_token *token;
+	lwc_string *texto;
+	uint32_t num;
+	css_error error;
+
+	while ((token = parserutils_vector_iterate(vector, ctx)) != NULL) {
+		const char *p = NULL, *antes = "", *despues = "";
+		size_t l = 0;
+
+		switch (token->type) {
+		case CSS_TOKEN_S:
+			p = " ";
+			l = 1;
+			break;
+		case CSS_TOKEN_IDENT:
+		case CSS_TOKEN_NUMBER:
+		case CSS_TOKEN_DIMENSION:
+			p = lwc_string_data(token->idata);
+			l = lwc_string_length(token->idata);
+			break;
+		case CSS_TOKEN_PERCENTAGE:
+			p = lwc_string_data(token->idata);
+			l = lwc_string_length(token->idata);
+			despues = "%";
+			break;
+		case CSS_TOKEN_HASH:
+			p = lwc_string_data(token->idata);
+			l = lwc_string_length(token->idata);
+			antes = "#";
+			break;
+		case CSS_TOKEN_STRING:
+			p = lwc_string_data(token->idata);
+			l = lwc_string_length(token->idata);
+			if (memchr(p, '"', l) != NULL)
+				return CSS_INVALID;
+			antes = "\"";
+			despues = "\"";
+			break;
+		case CSS_TOKEN_FUNCTION:
+			p = lwc_string_data(token->idata);
+			l = lwc_string_length(token->idata);
+			despues = "(";
+			prof++;
+			break;
+		case CSS_TOKEN_CHAR:
+		case CSS_TOKEN_INCLUDES:
+		case CSS_TOKEN_DASHMATCH:
+		case CSS_TOKEN_PREFIXMATCH:
+		case CSS_TOKEN_SUFFIXMATCH:
+		case CSS_TOKEN_SUBSTRINGMATCH:
+			p = (const char *) token->data.data;
+			l = token->data.len;
+			if (token->type == CSS_TOKEN_CHAR && l == 1 &&
+					p[0] == '(')
+				prof++;
+			else if (token->type == CSS_TOKEN_CHAR && l == 1 &&
+					p[0] == ')' && --prof == 0)
+				goto hecho;
+			break;
+		default:
+			return CSS_INVALID;
+		}
+		if (n + strlen(antes) + 2 * l + strlen(despues) + 1 >= sizeof buf)
+			return CSS_INVALID;
+		memcpy(buf + n, antes, strlen(antes));
+		n += strlen(antes);
+		if (token->type == CSS_TOKEN_IDENT || token->type == CSS_TOKEN_HASH) {
+			/* (los nombres, otra vez con sus «\»: «.sm\:flex») */
+			size_t i;
+			for (i = 0; i < l; i++) {
+				unsigned char ch = (unsigned char) p[i];
+				if (!(ch >= 0x80 || ch == '-' || ch == '_' ||
+						(ch >= '0' && ch <= '9') ||
+						((ch | 32) >= 'a' && (ch | 32) <= 'z')))
+					buf[n++] = '\\';
+				buf[n++] = p[i];
+			}
+		} else {
+			memcpy(buf + n, p, l);
+			n += l;
+		}
+		memcpy(buf + n, despues, strlen(despues));
+		n += strlen(despues);
+	}
+	return CSS_INVALID;
+hecho:
+	while (n > 0 && buf[n - 1] == ' ')
+		n--;
+	if (n == 0)
+		return CSS_INVALID;
+	if (lwc_intern_string(buf, n, &texto) != lwc_error_ok)
+		return CSS_NOMEM;
+	/* (la hoja se queda con él y lo suelta al final) */
+	error = css__stylesheet_string_add(c->sheet, texto, &num);
+	if (error != CSS_OK)
+		return error;
+	*sale = texto;
+	return CSS_OK;
+}
+
 css_error parsePseudo(css_language *c, const parserutils_vector *vector,
 		int32_t *ctx, bool in_not, css_selector_detail *specific)
 {
@@ -1316,6 +1425,9 @@ css_error parsePseudo(css_language *c, const parserutils_vector *vector,
 		 * sin entenderlas, se perdía la regla entera de .visually-hidden) */
 		{ FOCUS_WITHIN, CSS_SELECTOR_PSEUDO_CLASS },
 		{ FOCUS_VISIBLE, CSS_SELECTOR_PSEUDO_CLASS },
+		/* [HISPA] :has(...): el texto de dentro, para NetSurf
+		 * (node_has_selector) */
+		{ HAS, CSS_SELECTOR_PSEUDO_CLASS },
 
 		{ FIRST_LINE, CSS_SELECTOR_PSEUDO_ELEMENT },
 		{ FIRST_LETTER, CSS_SELECTOR_PSEUDO_ELEMENT },
@@ -1378,7 +1490,13 @@ css_error parsePseudo(css_language *c, const parserutils_vector *vector,
 
 	/* :not() and pseudo elements are not permitted in :not() */
 	if (in_not && (type == CSS_SELECTOR_PSEUDO_ELEMENT ||
-			pseudo_lut[lut_idx].index == NOT))
+			pseudo_lut[lut_idx].index == NOT ||
+			pseudo_lut[lut_idx].index == HAS))
+		return CSS_INVALID;
+
+	/* [HISPA] :has sin paréntesis no es nada */
+	if (pseudo_lut[lut_idx].index == HAS &&
+			token->type != CSS_TOKEN_FUNCTION)
 		return CSS_INVALID;
 
 	if (token->type == CSS_TOKEN_FUNCTION) {
@@ -1450,6 +1568,17 @@ css_error parsePseudo(css_language *c, const parserutils_vector *vector,
 			negate = true;
 
 			consumeWhitespace(vector, ctx);
+		} else if (fun_type == HAS) {
+			/* [HISPA] el texto hasta su «)»: lo lee NetSurf */
+			error = hispa_texto_has(c, vector, ctx,
+					&detail_value.string);
+			if (error != CSS_OK)
+				return error;
+			value_type = CSS_SELECTOR_DETAIL_VALUE_STRING;
+			/* (la «)» ya se ha leído) */
+			return css__stylesheet_selector_detail_init(c->sheet,
+					type, &qname, detail_value, value_type,
+					false, specific);
 		}
 
 		token = parserutils_vector_iterate(vector, ctx);

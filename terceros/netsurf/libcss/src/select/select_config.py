@@ -116,6 +116,8 @@ style = {
         ('color',)), None, 'CSS_BOX_SHADOW_NONE'),
     ('grid_template_columns', 1, 'string'),
     ('grid_column', 1, 'string'),
+    ('transform', 2, (('length',), ('length',)), 'CSS_TRANSFORM_SET',
+        'CSS_TRANSFORM_NONE'),
     # Style group, arrays
     ('font_family', 3, 'string_arr', None, None,
         'Encode font family as an array of string objects, terminated with a '

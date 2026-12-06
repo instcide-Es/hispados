@@ -555,5 +555,9 @@ struct prop_table prop_dispatch[CSS_N_PROPERTIES] = {
 	{
 		PROPERTY_FUNCS(grid_column),
 		0,
+	},
+	{
+		PROPERTY_FUNCS(transform),
+		0,
 	}
 };

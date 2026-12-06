@@ -457,6 +457,11 @@ void css__make_style_important(css_style *style)
 					offset += 9; /* 4 x (length + units) + colour */
 				break;
 
+			case CSS_PROP_TRANSFORM:
+				if (value == TRANSFORM_SET)
+					offset += 4; /* 2 x (length + units) */
+				break;
+
 			case CSS_PROP_GRID_TEMPLATE_COLUMNS:
 			case CSS_PROP_GRID_COLUMN:
 				if (value == GRID_COLUMN_SET)

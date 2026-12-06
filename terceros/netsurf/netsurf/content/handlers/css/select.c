@@ -33,6 +33,7 @@
 #include "css/select.h"
 #ifdef nshispa
 #include "cssvar.h" /* [HISPA] */
+#include "guion.h" /* [HISPA] sel_casa(), para :has() */
 #endif
 
 static css_error node_name(void *pw, void *node, css_qname *qname);
@@ -97,8 +98,24 @@ static css_error get_libcss_node_data(void *pw, void *node,
 /**
  * Selection callback table for libcss
  */
+/* [HISPA] :has(): con el selector de querySelector (w32/surf/selector.c),
+ * que ya entiende «.a», «> .a», «+ .a», «~ .a» y las listas */
+static css_error node_has_selector(void *pw, void *node, lwc_string *sel,
+		bool *match)
+{
+	char b[540];
+	(void) pw;
+	*match = false;
+	if (lwc_string_length(sel) > sizeof b - 8)
+		return CSS_OK;
+	snprintf(b, sizeof b, ":has(%.*s)", (int) lwc_string_length(sel),
+			lwc_string_data(sel));
+	*match = sel_casa(node, b, NULL) == 1;
+	return CSS_OK;
+}
+
 static css_select_handler selection_handler = {
-	CSS_SELECT_HANDLER_VERSION_1,
+	CSS_SELECT_HANDLER_VERSION_HISPA_HAS,
 
 	node_name,
 	node_classes,
@@ -136,6 +153,7 @@ static css_select_handler selection_handler = {
 	ua_default_for_property,
 	set_libcss_node_data,
 	get_libcss_node_data,
+	node_has_selector,	/* [HISPA] */
 };
 
 /**

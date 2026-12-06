@@ -882,4 +882,10 @@ enum op_grid_column {
 	GRID_COLUMN_SET			= 0x0080
 };
 
+/* [HISPA] transform: x e y (longitud + unidad) */
+enum op_transform {
+	TRANSFORM_NONE			= 0x0000,
+	TRANSFORM_SET			= 0x0080
+};
+
 #endif

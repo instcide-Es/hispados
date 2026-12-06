@@ -7,7 +7,9 @@
  *     se guarda),
  *   box-shadow (la primera sombra: x, y, difuminado, extensión, color, inset),
  *   grid-template-columns y grid-column (se guarda el texto del valor, con
- *     un espacio entre cada parte: lo lee layout_grid.c de NetSurf).
+ *     un espacio entre cada parte: lo lee layout_grid.c de NetSurf),
+ *   transform (lo que mueve: translate, translateX, translateY y translate3d,
+ *     sumados; rotate, scale y los demás se leen y no se guardan).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  */
 
@@ -68,6 +70,15 @@ static bool es_ident(css_language *c, const css_token *t, int cual)
 {
 	bool match;
 	return t != NULL && t->type == CSS_TOKEN_IDENT &&
+		lwc_string_caseless_isequal(t->idata, c->strings[cual],
+				&match) == lwc_error_ok && match;
+}
+
+/* (el nombre de una función: «translateX(» -> translatex) */
+static bool es_ident_f(css_language *c, const css_token *t, int cual)
+{
+	bool match;
+	return t != NULL && t->type == CSS_TOKEN_FUNCTION &&
 		lwc_string_caseless_isequal(t->idata, c->strings[cual],
 				&match) == lwc_error_ok && match;
 }
@@ -504,4 +515,139 @@ css_error css__parse_grid_column(css_language *c,
 {
 	return texto_del_valor(c, vector, ctx, CSS_PROP_GRID_COLUMN,
 			AUTO, GRID_COLUMN_AUTO, GRID_COLUMN_SET, result);
+}
+
+/* ---- transform: lo que mueve ---- */
+
+/* salta lo de dentro de una función, hasta su «)» (con las de dentro) */
+static bool salta_funcion(const parserutils_vector *vector, int32_t *ctx)
+{
+	const css_token *token;
+	int prof = 1;
+	while ((token = parserutils_vector_iterate(vector, ctx)) != NULL) {
+		if (token->type == CSS_TOKEN_FUNCTION || tokenIsChar(token, '('))
+			prof++;
+		else if (tokenIsChar(token, ')') && --prof == 0)
+			return true;
+	}
+	return false;
+}
+
+/* suma un desplazamiento al de ese eje (con unidades distintas, «50% +
+ * 10px» no cabe en uno: se queda el primero que no es cero) */
+static void suma_eje(css_fixed *len, uint32_t *unit, css_fixed l, uint32_t u)
+{
+	if (l == 0)
+		return;
+	if (*len == 0) {
+		*len = l;
+		*unit = u;
+	} else if (*unit == u) {
+		*len += l;
+	}
+}
+
+/* none | <función>+ (translate(x[, y]), translateX(x), translateY(y),
+ * translate3d(x, y, z); las demás funciones se leen y no se guardan) */
+css_error css__parse_transform(css_language *c,
+		const parserutils_vector *vector, int32_t *ctx,
+		css_style *result)
+{
+	static const opcode_t ops[] = { CSS_PROP_TRANSFORM };
+	int32_t orig_ctx = *ctx;
+	css_fixed len[2] = { 0, 0 };
+	uint32_t unit[2] = { UNIT_PX, UNIT_PX };
+	const css_token *token;
+	bool hecho;
+	int n_func = 0;
+	css_error error = flag_todas(c, vector, ctx, result, ops, 1, &hecho);
+
+	if (hecho || error != CSS_OK)
+		return error;
+	consumeWhitespace(vector, ctx);
+	token = parserutils_vector_peek(vector, *ctx);
+	if (es_ident(c, token, NONE)) {
+		parserutils_vector_iterate(vector, ctx);
+		return css__stylesheet_style_appendOPV(result,
+				CSS_PROP_TRANSFORM, 0, TRANSFORM_NONE);
+	}
+	for (;;) {
+		int cual, max, i, k;
+		css_fixed l[3];
+		uint32_t u[3];
+
+		consumeWhitespace(vector, ctx);
+		token = parserutils_vector_peek(vector, *ctx);
+		if (token == NULL || tokenIsChar(token, '!'))
+			break;
+		if (token->type != CSS_TOKEN_FUNCTION) {
+			*ctx = orig_ctx;
+			return CSS_INVALID;
+		}
+		parserutils_vector_iterate(vector, ctx);
+		n_func++;
+		if (es_ident_f(c, token, TRANSLATE))
+			cual = 0, max = 2;
+		else if (es_ident_f(c, token, TRANSLATEX))
+			cual = 1, max = 1;
+		else if (es_ident_f(c, token, TRANSLATEY))
+			cual = 2, max = 1;
+		else if (es_ident_f(c, token, TRANSLATE3D))
+			cual = 0, max = 3;
+		else {
+			/* rotate, scale, matrix...: no mueven la caja de sitio */
+			if (!salta_funcion(vector, ctx)) {
+				*ctx = orig_ctx;
+				return CSS_INVALID;
+			}
+			continue;
+		}
+		for (k = 0; k < max; k++) {
+			consumeWhitespace(vector, ctx);
+			token = parserutils_vector_peek(vector, *ctx);
+			if (token == NULL || tokenIsChar(token, ')'))
+				break;
+			if (k > 0) {
+				if (!tokenIsChar(token, ','))
+					break;
+				parserutils_vector_iterate(vector, ctx);
+				consumeWhitespace(vector, ctx);
+			}
+			error = css__parse_unit_specifier(c, vector, ctx, UNIT_PX,
+					&l[k], &u[k]);
+			if (error != CSS_OK || (u[k] & (UNIT_LENGTH | UNIT_PCT)) == 0
+					|| (k == 2 && (u[k] & UNIT_PCT) != 0))
+				break;
+		}
+		consumeWhitespace(vector, ctx);
+		token = parserutils_vector_peek(vector, *ctx);
+		if (k == 0 || (max == 3 && k < 3) || token == NULL ||
+				!tokenIsChar(token, ')')) {
+			/* (algo que no se entiende, o un calc() con % que
+			 * cssvar.c no ha podido hacer: la declaración no vale,
+			 * como en CSS, y se queda la de antes) */
+			*ctx = orig_ctx;
+			return CSS_INVALID;
+		}
+		parserutils_vector_iterate(vector, ctx);
+		for (i = 0; i < k && i < 2; i++) {
+			int eje = cual == 0 ? i : cual - 1;
+			suma_eje(&len[eje], &unit[eje], l[i], u[i]);
+		}
+	}
+	if (n_func == 0) {
+		*ctx = orig_ctx;
+		return CSS_INVALID;
+	}
+	if (len[0] == 0 && len[1] == 0)
+		return css__stylesheet_style_appendOPV(result,
+				CSS_PROP_TRANSFORM, 0, TRANSFORM_NONE);
+	error = css__stylesheet_style_appendOPV(result, CSS_PROP_TRANSFORM, 0,
+			TRANSFORM_SET);
+	if (error == CSS_OK)
+		error = css__stylesheet_style_vappend(result, 4, len[0], unit[0],
+				len[1], unit[1]);
+	if (error != CSS_OK)
+		*ctx = orig_ctx;
+	return error;
 }

@@ -5169,6 +5169,65 @@ punto) y la parte `navegador` de `castel/pruebas.sh` a 1024x600
 (`servidor_pruebas.py`: `/portada`, `/panel`, `/vista`, `/ua`, `/svg.html`).
 Probado también contra clicgest.es y su demo, solo mirando.
 
+### navega 0.2.6: el menú lateral de clicgest.es
+
+*06/12/2026, rama `pentium-navega-lateral` (va a la 0.8.19).* Carlos: «El
+explorador web de Hispa-Pentium no es capaz de reconocer la barra del menú
+lateral de la web clicgest.es». ClicGest no se toca: lo arregla el Navegador.
+El Navegador recibe la versión de ordenador (su User-Agent no lleva
+«Mobile»), y en ella el menú lateral es una barra fija (`position: fixed`)
+que, con una ventana de 1024 puntos o menos (la del HP Mini, la del Acer One
+10 de pie), se esconde fuera de la ventana y se abre con el botón ☰. Las
+causas, todas del Navegador:
+
+- **`transform`**: libcss no lo conocía. El menú se esconde con
+  `transform: translateX(-100%)` y se abre con `translateX(0)`; `cssvar.c` lo
+  cambiaba por `visibility: hidden` y, al abrirlo, nada lo volvía a enseñar:
+  el botón ☰ no hacía nada. Ahora libcss lee `transform` (lo que mueve:
+  `translate`, `translateX`, `translateY` y `translate3d`, sumados, en
+  longitud o en % del borde de la propia caja; `rotate`, `scale` y lo demás
+  se leen y no se guardan: `hispa.c`) y el layout lo suma como un
+  `position: relative` (`layout.c`, `layout_hispa_transform`): se pinta y se
+  pulsa donde está. También el tirador de plegar el menú en el ordenador
+  (`top: 50%` con `translateY(-50%)`), que salía 32 puntos más abajo, y todo
+  lo de la web que se centra con `translate(-50%, -50%)`.
+- **`:has()`**: libcss no lo conocía y tiraba la regla entera. Con la cinta
+  de arriba (la de la demo o la de «Entrar como»), ClicGest baja el botón ☰ y
+  el contenido con `body:has(.demo-ribbon) ...`: sin eso, el botón quedaba
+  debajo de la cinta, tapado, y no se podía pulsar. Ahora libcss lo lee (el
+  texto de dentro) y NetSurf lo mira con el selector de `querySelector`
+  (`w32/surf/selector.c`, que ya entendía `:has(> .a)`, `+`, `~` y las
+  listas): `node_has_selector` en `css/select.c`.
+- **`calc()`**: libcss 0.9.2 no lo conoce y tira la declaración. Con la
+  cinta, el menú mide `calc(100vh - 34px) !important`: se quedaba en `100vh`,
+  34 puntos más largo que la ventana, y lo último («Salir», «Soporte») no se
+  alcanzaba ni desplazándolo. Ahora `cssvar.c` cambia cada `calc()` por lo
+  que da si todo lo de dentro se puede pasar a puntos (px, rem, em, pt, vw,
+  vh, dvh..., con +, -, * y /, paréntesis y `min()`, `max()`, `clamp()` y
+  `env()` dentro), como ya hacía con `clamp()`; con %, que depende de la
+  caja, se queda como estaba.
+
+Con eso, el menú lateral de la demo (copiada, en QEMU a 1024x600 y a
+1280x800) sale como en Chrome: a la vista y desplazable en una ventana
+ancha; en una estrecha, el ☰ bajo la cinta, que lo abre y lo cierra, con el
+fondo oscuro detrás.
+
+**Lo que queda de ClicGest (no del Navegador).** En Chrome, con una ventana
+de 1024 puntos o menos, el menú abierto queda **debajo** de su fondo oscuro
+(el `z-index: 1100` de `mobile.css` lo pisa el `z-index: 100` de
+`layout.css`, que se carga después): un clic en un enlace del menú cae en el
+fondo, que cierra el menú. El Navegador hace lo mismo que Chrome. Si Carlos
+quiere, se arregla en ClicGest con una línea (o, mientras, «Ver la versión
+para móvil» del botón derecho, o una ventana más ancha de 1024).
+
+Pruebas: `tests/run_surf_pintado_tests.sh` (en el anfitrión,
+`tests/surf/lateral.html`: un menú lateral del mismo tipo, escrito desde
+cero: 10 comprobaciones nuevas; con el NetSurf de antes fallan 8) y la parte
+`navegador` de `castel/pruebas.sh` (`servidor_pruebas.py`, `/lateral`, a
+1024x600 y con JavaScript: el ☰ bajo la cinta, abrir, desplazar el menú con
+la rueda hasta «Salir» y pulsarlo, el `<details>` de dentro, y cerrar con el
+fondo).
+
 **La 0.8.5** (21/11, rama `pentium-085`: las ramas `pentium-programas` —con
 `pentium-menu` y `pentium-rueda`—, `pentium-letras` —por `menu-letras`—,
 `pentium-protege`, `pentium-escudo`, `pentium-wifi`, `opengl`,
@@ -6313,7 +6372,7 @@ conoce su página sencilla de siempre (a Chrome, que sale de un servidor en
 Alemania, el aviso de las galletas): sin el icono de las aplicaciones (SVG).
 Wikipedia, entera, con su JavaScript (el buscador y los menús de arriba, en
 SVG, no salen). Lo que queda distinto es lo de NAVEGADOR2.md («Lo que queda
-distinto»): sin SVG, sin `transform` ni animaciones (`position: fixed` y `sticky`, desde navega 0.2); aquí, en cambio, los colores son los de verdad (32 bits, no la
+distinto»): sin animaciones y, de `transform`, solo `translate` (`position: fixed` y `sticky`, desde navega 0.2; SVG, desde la 0.2.2; `translate`, `:has()` y `calc()`, desde la 0.2.6); aquí, en cambio, los colores son los de verdad (32 bits, no la
 paleta de 256 de Hispa Ventanas).
 
 ### Medidas
@@ -6375,9 +6434,10 @@ DISCO=/tmp/d.img ARRANQUE=escritorio MODULOS= MEMORIA=128 QEMU_MAS="-nic user,mo
 - **Que la ventana no espere** al apretón de manos de TLS (hoy se queda quieta
   ese momento: unos 3 s la primera vez en un Pentium 133); pedir varias cosas
   a la vez (hoy, una petición cada vez, como en Hispa-486).
-- Lo de NetSurf que queda (NAVEGADOR2.md, «Lo que falta»): **SVG** (los iconos
-  de Google, de Wikipedia, de Bootstrap), `transform`,
-  `<details>`, la cursiva de verdad, los pesos de las letras variables, rehacer
+- Lo de NetSurf que queda (NAVEGADOR2.md, «Lo que falta»): de `transform`,
+  lo que no es mover (`rotate`, `scale`: navega 0.2.6 hace `translate`);
+  `calc()` con % (navega 0.2.6 hace el que se puede pasar a puntos);
+  `opacity` a medias y las animaciones; la cursiva de verdad, los pesos de las letras variables, rehacer
   solo la parte de las cajas que cambia (en las páginas grandes, cada clic que
   cambia el árbol tarda).
 - Letras de más escrituras (las DejaVu van recortadas a las de Europa

@@ -180,7 +180,8 @@ css_error css_libcss_node_data_handler(css_select_handler *handler,
 	UNUSED(clone_node);
 
 	if (handler == NULL || libcss_node_data == NULL ||
-	    handler->handler_version != CSS_SELECT_HANDLER_VERSION_1) {
+	    (handler->handler_version != CSS_SELECT_HANDLER_VERSION_1 &&
+	     handler->handler_version != CSS_SELECT_HANDLER_VERSION_HISPA_HAS)) {
 		return CSS_BADPARM;
 	}
 
@@ -491,8 +492,10 @@ css_error css_select_default_style(css_select_ctx *ctx,
 	css_error error;
 
 	if (ctx == NULL || style == NULL || handler == NULL ||
-			handler->handler_version !=
-					CSS_SELECT_HANDLER_VERSION_1)
+			(handler->handler_version !=
+					CSS_SELECT_HANDLER_VERSION_1 &&
+			 handler->handler_version !=
+					CSS_SELECT_HANDLER_VERSION_HISPA_HAS))
 		return CSS_BADPARM;
 
 	/* Ensure the ctx has a default style */
@@ -1256,7 +1259,8 @@ css_error css_select_style(css_select_ctx *ctx, void *node,
 	struct css_node_data *share;
 
 	if (ctx == NULL || node == NULL || result == NULL || handler == NULL ||
-	    handler->handler_version != CSS_SELECT_HANDLER_VERSION_1)
+	    (handler->handler_version != CSS_SELECT_HANDLER_VERSION_1 &&
+	     handler->handler_version != CSS_SELECT_HANDLER_VERSION_HISPA_HAS))
 		return CSS_BADPARM;
 
 	error = handler->parent_node(pw, node, &parent);
@@ -2649,6 +2653,17 @@ css_error match_detail(css_select_ctx *ctx, void *node,
 		} else if (detail->qname.name == ctx->str.lang) {
 			error = state->handler->node_is_lang(state->pw,
 					node, detail->value.string, match);
+		} else if (detail->qname.name == ctx->str.has) {
+			/* [HISPA] :has(): lo de dentro lo mira quien tiene
+			 * el árbol (NetSurf: el selector de querySelector) */
+			if (state->handler->handler_version >=
+					CSS_SELECT_HANDLER_VERSION_HISPA_HAS &&
+					state->handler->node_has_selector != NULL)
+				error = state->handler->node_has_selector(
+						state->pw, node,
+						detail->value.string, match);
+			else
+				*match = false;
 		} else if (detail->qname.name == ctx->str.enabled) {
 			error = state->handler->node_is_enabled(state->pw,
 					node, match);
