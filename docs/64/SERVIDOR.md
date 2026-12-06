@@ -367,7 +367,7 @@ acme.sh es un guion POSIX, y **Hispa-64 no tiene intérprete POSIX** (ORDENES
 es el suyo, y Lua). El paquete `acme` lleva lo que le falta, todo aparte:
 **BusyBox** (ash y las órdenes de siempre en un programa; con
 `FEATURE_SH_STANDALONE` y `FEATURE_PREFER_APPLETS`, «sed» dentro de un guion es
-el de BusyBox sin enlaces en /bin; se vuelve a ejecutar por /proc/self/exe) y
+el de BusyBox sin enlaces en /bin; se vuelve a ejecutar como /BUSYBOX) y
 la orden **openssl** 3.5; para HTTP usa **CURL**, el de Hispa-64. Pedir uno
 (HTTP-01, nginx sirve el reto desde `publico/.well-known`):
 

@@ -577,7 +577,7 @@ if [[ " $PARTES " == *" pila "* ]]; then
   echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_2 -cipher ECDHE-ECDSA-AES128-SHA256 > "$Q/s12cbc.txt" 2>&1
   echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$P443 -servername prueba.hispa -tls1_1 -cipher 'DEFAULT@SECLEVEL=0' > "$Q/s11.txt" 2>&1
   c12=$(grep -o "Cipher is [A-Z0-9-]*" "$Q/s12.txt" | head -1)
-  if grep -q "Negotiated TLS1.3 group: X25519$" "$Q/s13b.txt" && grep -qE "Cipher is ECDHE-ECDSA-(AES(128|256)-GCM-SHA(256|384)|CHACHA20-POLY1305)" "$Q/s12.txt" \
+  if grep -qE "Negotiated TLS1.3 group: X25519$|Server Temp Key: X25519" "$Q/s13b.txt" && ! grep -q "MLKEM" "$Q/s13b.txt" && grep -qE "Cipher is ECDHE-ECDSA-(AES(128|256)-GCM-SHA(256|384)|CHACHA20-POLY1305)" "$Q/s12.txt" \
      && ! grep -q "Cipher is ECDHE-ECDSA-AES128-SHA256" "$Q/s12cbc.txt" && grep -qE "alert (protocol version|handshake failure)|no protocols available|wrong version" "$Q/s11.txt" \
      && ! grep -q "Protocol: TLSv1.1$" "$Q/s11.txt"; then
     ok "[pila] TLS: un cliente sin ML-KEM, X25519; TLS 1.2 con AEAD («$c12»); un cifrado CBC, rechazado; TLS 1.1, rechazado ($(grep -oE "alert [a-z ]*" "$Q/s11.txt" | head -1))"
@@ -591,35 +591,38 @@ import socket, sys, time
 p = int(sys.argv[1]); ss = []
 for i in range(150):
     s = socket.create_connection(('127.0.0.1', p), timeout=10); ss.append(s)
-ok = 0
+ok = 0; mal = {}
 for s in ss:
     s.sendall(b'GET / HTTP/1.1\r\nHost: prueba.hispa\r\nConnection: close\r\n\r\n')
 for s in ss:
-    d = b''
+    d = b''; e = ''
     try:
         while True:
             x = s.recv(65536)
             if not x: break
             d += x
-    except Exception: pass
+    except Exception as x: e = type(x).__name__
     if b'200 OK' in d and 'Hola desde nginx'.encode() in d: ok += 1
+    else:
+        k = e or ('vacío' if not d else d[:12].decode('latin-1')); mal[k] = mal.get(k, 0) + 1
     s.close()
+print('mal', mal)
 print('bien', ok)
 PY
   if grep -q "^bien 150$" "$Q/muchas.txt"; then ok "[pila] 150 conexiones abiertas a la vez, y luego cada una su petición: las 150 contestadas"
-  else ko "[pila] 150 a la vez: $(tail -2 "$Q/muchas.txt" | paste -sd ' ')"; fi
+  else ko "[pila] 150 a la vez: $(tail -3 "$Q/muchas.txt" | paste -sd ' ' | cut -c1-300)"; fi
   # PHP por PHP-FPM
   if [ $HAYPHP = 1 ]; then
     if esperas "«php-fpm» arranca" 5 && sh_ SERVICIO | grep -q "^php-fpm  *en marcha"; then
       ok "[pila] «php-fpm» en marcha (usuario web, 127.0.0.1:9000)"
     else ko "[pila] php-fpm: $(serie "$Q/serie.txt" | grep -E 'php-fpm' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
     h=$(timeout 20 curl -s --cacert "$Q/ca.pem" $RS "https://prueba.hispa:$P443/hola.php" 2> /dev/null)
-    if grep -q "^hola desde PHP 8\.3\.[0-9]* en Linux$" <<< "$h" && grep -q "^suma: 5$" <<< "$h"; then
+    if grep -q "^hola desde PHP 8\.3\.[0-9]* en Hispa-64$" <<< "$h" && grep -q "^suma: 5$" <<< "$h"; then
       ok "[pila] PHP por PHP-FPM (por HTTPS): «$(head -1 <<< "$h")», «suma: 5»"
     else ko "[pila] PHP: «$(head -c 300 <<< "$h" | paste -sd '|')»"; fi
     h=$(timeout 20 curl -s $RS "http://prueba.hispa:$P80/info.php" 2> /dev/null)
     fm=""
-    for m in ctype json mbstring openssl pdo_mysql mysqli mysqlnd session filter zlib fileinfo curl; do grep -qi "id=\"module_$m\"" <<< "$h" || fm="$fm $m"; done
+    for m in ctype json mbstring openssl pdo_mysql mysqli mysqlnd session filter zlib fileinfo curl; do grep -qi "\"module_$m\"" <<< "$h" || fm="$fm $m"; done
     if [ -z "$fm" ]; then ok "[pila] las extensiones de PHP: ctype, json, mbstring, openssl, PDO (pdo_mysql), mysqli, mysqlnd, session, filter, zlib, fileinfo y curl"
     else ko "[pila] faltan extensiones de PHP:$fm"; fi
     c=$(timeout 20 curl -s -o /dev/null -w '%{http_code}' $RS "http://prueba.hispa:$P80/no-esta.php" 2> /dev/null)

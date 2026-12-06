@@ -32,12 +32,14 @@ if [ ! -f "$O/bb/.hecho-$VB" ] || [ "$O/bb/.hecho-$VB" -ot "$0" ]; then
   cd "$O/bb"
   make defconfig > /dev/null
   # estático; el intérprete usa sus órdenes de dentro (sin enlaces en /bin);
-  # para volver a ejecutarse, /proc/self/exe (Hispa-64 lo tiene); fuera lo que
+  # para volver a ejecutarse, /BUSYBOX (el programa de la unidad: execve de
+  # /proc/self/exe no va en Hispa-64); fuera lo que
   # no compila con musl o no hace falta (tc, la red de bajo nivel)
   sed -i \
     -e 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/' \
     -e 's/^# CONFIG_FEATURE_SH_STANDALONE is not set/CONFIG_FEATURE_SH_STANDALONE=y/' \
     -e 's/^# CONFIG_FEATURE_PREFER_APPLETS is not set/CONFIG_FEATURE_PREFER_APPLETS=y/' \
+    -e 's|^CONFIG_BUSYBOX_EXEC_PATH=.*|CONFIG_BUSYBOX_EXEC_PATH="/BUSYBOX"|' \
     -e 's/^CONFIG_TC=y/# CONFIG_TC is not set/' \
     -e 's/^CONFIG_FEATURE_TC_INGRESS=y/# CONFIG_FEATURE_TC_INGRESS is not set/' \
     -e 's/^CONFIG_SHA1_HWACCEL=y/# CONFIG_SHA1_HWACCEL is not set/' \
