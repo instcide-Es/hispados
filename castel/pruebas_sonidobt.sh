@@ -11,6 +11,12 @@
 #      el reloj de 19,2 MHz con una trama por entrada y sin lista enlazada;
 #      sin la DRAM del DSP; con el «handshake» al revés; sin DMA; sin códec;
 #      con otro códec; sin reloj; con los pitidos de prueba; con el jack; forzando las patillas; con un DMA que cuenta en transferencias; y con uno que empieza por sus registros;
+#      (SONIDO-3) y el equipo que NO CONTESTA, para que el sonido no pueda
+#      parar el equipo: todos los registros a FFh; todos a 0 (lo que da
+#      QEMU); el SSP mil veces más lento con el divisor de 19,2 MHz (con la
+#      Sonido-2, 3 minutos seguidos con las interrupciones tapadas por
+#      pitido); el SSP que se frena al pitar; el códec que deja de contestar;
+#      y la caja negra: el equipo clavado en un paso y el arranque siguiente;
 #   2. build/acpi_sim con la SSDT de lo del sonido de la DSDT de verdad
 #      (tests/acpi/acer-sonido.asl): \LPE.TXT (acpi/pentium/lpe.c) y todo lo
 #      de ACPI en texto (acpi/pentium/todos.c: las tablas, y todos los
@@ -22,7 +28,7 @@ local X=$P/sonidobt R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S e
 rm -rf $X; mkdir -p $X
 if ! make -s -C $R build/lpe_sim build/acpi_sim > $X/make.txt 2>&1; then ko "no se hacen build/lpe_sim y build/acpi_sim: $(tail -2 $X/make.txt)"; return; fi
 # ---- 1. el LPE y el códec de mentira ----
-for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros; do
+for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros ff ceros despacio sefrena i2cmuere; do
   $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
     ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*detalle //'))"
@@ -44,6 +50,57 @@ S=$X/prueba.txt
 mira "con lpe_prueba=1 (la memoria de prueba): 1 y 2 pitidos por el SSP0 (altavoces, auriculares), 3 y 4 por el SSP2" \
   "^PRUEBA: 1 pitido(s) por el SSP0 y los ALTAVOCES$" "^PRUEBA: 2 pitido(s) por el SSP0 y los AURICULARES$" "^PRUEBA: 3 pitido(s) por el SSP2 y los ALTAVOCES$" \
   "^PRUEBA: 4 pitido(s) por el SSP2 y los AURICULARES$"
+# (SONIDO-3) el equipo que no contesta: ni una espera sin tope, ni las interrupciones tapadas más de 10 ms (un tic)
+for e in acer lento ram alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros ff ceros despacio sefrena i2cmuere; do
+  grep -q "^prueba: BIEN: las interrupciones no están tapadas nunca más de 10 ms seguidos (un tic del reloj)$" $X/$e.txt && grep -q "^prueba: BIEN: lpe_buscar acaba dentro de su plazo" $X/$e.txt || ko "lpe_sim $e: las interrupciones tapadas de más, o fuera de plazo: $(grep -m1 '^tiempos:' $X/$e.txt)"
+done
+S=$X/prueba.txt
+mira "(SONIDO-3) los pitidos a mano, en tramos de 8 ms con las interrupciones abiertas entre uno y otro (no 180 ms seguidos, como en la Sonido-2)" \
+  "^tiempos: lpe_buscar ha tardado [0-9.]* s; las interrupciones, tapadas [0-9][0-9][0-9]* veces, [0-9]\.[0-9]* ms la que más$"
+S=$X/ff.txt
+mira "(SONIDO-3) los registros del LPE a FFh (sin corriente o fuera del bus): lo dice y lo deja, sin tocar nada más" "^NO VA: los registros del LPE no contestan (todo FFh): sin corriente o sin reloj$"
+S=$X/ceros.txt
+mira "(SONIDO-3) los registros a 0 y sin guardar lo escrito (lo que da QEMU): el SSP no corre, sin pitidos, y se deja" \
+  "^SSP0: no corre (o no se entiende su ritmo): sin pitidos por él$" "^NO VA: el SSP del LPE no corre (su cola no se vacía): sin reloj$"
+S=$X/despacio.txt
+mira "(SONIDO-3) el SSP mil veces más lento con el divisor de 19,2 MHz: se mide ANTES de pitar y no se pita (la Sonido-2 pitaba a ciegas: 3 minutos clavada por pitido)" \
+  "^SSP0: con el divisor de 19200000 Hz, [0-9]* entradas por segundo (hacen falta 96000)$" "^SSP0: con ese divisor no va al ritmo de 48 kHz: sin pitidos por él$"
+if ! grep -q "^PRUEBA: [0-9] pitido" $S; then ok "(y no ha pitado por ningún puerto)"; else ko "con el SSP lento ha pitado: $(grep -m1 '^PRUEBA:' $S)"; fi
+S=$X/sefrena.txt
+mira "(SONIDO-3) el SSP que corre al medirlo y se frena a medio pitido: el pitido se deja (con tope cada espera y cada tramo) y no se pita más" \
+  "^SSP0: el pitido a mano se ha quedado sin sitio en la cola a las [0-9]* tramas de 8640 (el SSP no corre, o corre más despacio de lo medido): se deja$"
+S=$X/i2cmuere.txt
+mira "(SONIDO-3) el códec que deja de contestar a medias (cada transferencia, 300 ms): a las tres se da por perdido" \
+  "^códec: 3 transferencias I2C seguidas han fallado (la última, fallo 5): se da por perdido y ya no se le habla$" "^prueba: BIEN: el códec que deja de contestar: a las 3 transferencias fallidas ya no se le habla$"
+# la caja negra: clavado en el paso 22 (los 2 pitidos); el arranque siguiente no lo hace y sigue; y luego en el 40 (un DMA)
+rm -rf $X/caja; mkdir -p $X/caja
+LPE_SIM_DIR=$X/caja $R/build/lpe_sim clava 22 > $X/clava1.txt 2>&1; e=$?
+if [ $e = 77 ] && grep -q "^curso=22 2 pitido(s) a mano por el SSP0 y los auriculares" $X/caja/SONIDO.PAS && grep -q "PASO 22: 2 pitido" $X/caja/SONIDO.LOG; then
+  ok "(SONIDO-3) la caja negra: el equipo clavado en el paso 22: \\SONIDO.PAS dice «curso=22 ...» y \\SONIDO.LOG llega hasta ahí"
+else ko "la caja negra no deja dicho el paso (salida $e): $(cat $X/caja/SONIDO.PAS 2> /dev/null | tr '\r\n' '  ')"; fi
+LPE_SIM_DIR=$X/caja $R/build/lpe_sim clava 40 > $X/clava2.txt 2>&1; e=$?
+S=$X/clava2.txt
+mira "(SONIDO-3) el arranque siguiente: dice dónde se clavó, guarda el registro de esa vez (\\SONIDO.CLV), NO repite ese paso y sigue con lo demás" \
+  "^CAJA NEGRA: la vez anterior el equipo se quedó CLAVADO en el paso 22 2 pitido(s) a mano por el SSP0 y los auriculares\. Ese paso ya no se hace" \
+  "^PASO 22 (2 pitido(s) a mano por el SSP0 y los auriculares): NO SE HACE: el equipo se quedó clavado ahí otra vez" "^PRUEBA: 3 pitido(s) por el SSP2 y los ALTAVOCES$"
+if [ $e = 77 ] && grep -q "PASO 22: 2 pitido" $X/caja/SONIDO.CLV && grep -q "^clavado=22 " $X/caja/SONIDO.PAS && grep -q "^curso=40 " $X/caja/SONIDO.PAS; then
+  ok "(y, clavado ahora en el paso 40, el DMA: \\SONIDO.PAS lleva «clavado=22» y «curso=40»)"
+else ko "la segunda vez (salida $e): $(cat $X/caja/SONIDO.PAS 2> /dev/null | tr '\r\n' '  ')"; fi
+LPE_SIM_DIR=$X/caja $R/build/lpe_sim otravez > $X/clava3.txt 2>&1; e=$?
+S=$X/clava3.txt
+mira "(SONIDO-3) y a la tercera: ni el paso 22 ni el 40; el DMA sale con otro modo y el sonido queda en marcha" \
+  "^PASO 40 (probar el DMA con el anillo en la DRAM del DSP, lista enlazada, handshake 1): NO SE HACE" "^EN MARCHA: SSP0, DMA con el anillo en la DRAM del DSP y recarga automática, handshake 1$" \
+  "^resultado: 1; "
+if grep -q "^clavado=22 " $X/caja/SONIDO.PAS && grep -q "^clavado=40 " $X/caja/SONIDO.PAS && grep -q "^sin nada a medias" $X/caja/SONIDO.PAS; then ok "(\\SONIDO.PAS: los dos pasos clavados y nada a medias)"
+else ko "\\SONIDO.PAS tras la tercera: $(cat $X/caja/SONIDO.PAS | tr '\r\n' '  ')"; fi
+# con cuatro pasos clavados, el LPE ya no se intenta
+printf 'clavado=22 a\r\nclavado=40 b\r\nclavado=41 c\r\ncurso=44 d\r\n' > $X/caja/SONIDO.PAS
+LPE_SIM_DIR=$X/caja $R/build/lpe_sim otravez 0 > $X/clava4.txt 2>&1
+S=$X/clava4.txt
+mira "(SONIDO-3) con cuatro pasos clavados, el LPE ya no se intenta (y lo dice): no se puede entrar en un bucle de apagones" \
+  "^NO VA: el equipo se ha quedado clavado ya cuatro veces con el sonido: no se intenta más (borre SONIDO.PAS para probar otra vez)$" "^prueba: 0 fallos$"
+if ! grep -q "^PASO " $S; then ok "(sin tocar un solo registro)"; else ko "con cuatro clavados ha hecho pasos: $(grep -m1 '^PASO ' $S)"; fi
+
 # ---- 2. ACPI.BIN con acpi_sim: \LPE.TXT y todo lo de ACPI ----
 if [ -n "${IASL:-}" ]; then
   cp $R/tests/acpi/acer-sonido.asl $X/ && (cd $X && $IASL -p acer-sonido acer-sonido.asl > iasl.txt 2>&1)
@@ -137,4 +194,51 @@ S=$X/m.txt
 mira "(auditoría) un \\LPE.TXT con las zonas del LPE y de la I2C en la memoria (la del núcleo): ni el LPE ni el códec se usan, y el núcleo sigue" \
   "^lpe: (.LPE\.TXT) ._SB_\.LPEA (80860F28), _STA Fh: sus zonas (00200000h, 00300000h) no son las de un aparato: no se usa$" \
   "^lpe: (.LPE\.TXT) el códec ._SB_\.I2C2\.RTEK (10EC5640) en la I2C2, 1Ch a 400 kHz: su I2C (00400000h) no vale: no se usa$" "^Hispa-Pentium 0\.8"
+
+# ---- 5. (SONIDO-3) en QEMU, SONIDO.BIN entero contra un LPE que NO CONTESTA: el códec de mentira del núcleo
+# («tactilsim lpesim»: un RT5640 en 1Ch de la I2C2) y los registros del LPE, que en QEMU leen 0 ----
+cp $X/e.img $X/s.img
+ESCRIBE=1 DISCO=$X/s.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim lpesim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" "sonido" ":pausa 14" "ver" ":pausa 2" "disposit /enviar" ":pausa 6" "n" ":pausa 1" salir apagar > $X/s.sal 2>&1
+tr -d '\r' < $X/s.sal > $X/s.txt
+S=$X/s.txt
+mira "(SONIDO-3) QEMU, el LPE que no contesta: el códec (de mentira) se enciende, el SSP no corre por ningún puerto, SONIDO.BIN lo dice y acaba; el sistema sigue" \
+  "^sonido: PASO 6: preguntar al códec quién es (I2C2, 1Ch)$" "^sonido: códec: FEh (fabricante) = 10ECh, FFh (modelo) = 6231h" "^sonido: códec: encendido: PLL1 desde MCLK" \
+  "^sonido: PASO 10: medir a qué ritmo corre el SSP0$" "^sonido: NO VA: el SSP del LPE no corre (su cola no se vacía): sin reloj$" "^Hispa-Pentium 0\.8"
+mira "(SONIDO-3) y el informe lleva la caja negra y el registro del sonido, aunque el sonido no vaya" \
+  "^== La caja negra del sonido (SONIDO\.PAS) ==$" "^  sin nada a medias$" "^== El registro del sonido (SONIDO\.LOG) ==$" "^NO ENVIADO: cancelado (no se ha mandado nada)$"
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+# el códec que deja de contestar a medias: el núcleo deja su I2C a las tres transferencias que no acaban
+cp $X/e.img $X/u.img
+ESCRIBE=1 DISCO=$X/u.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim lpesim=mudo" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" "sonido" ":pausa 14" "ver" salir apagar > $X/u.sal 2>&1
+tr -d '\r' < $X/u.sal > $X/u.txt
+S=$X/u.txt
+mira "(SONIDO-3) QEMU, el códec que deja de contestar a medias: SONIDO.BIN lo da por perdido, el núcleo deja su I2C, y el sistema sigue" \
+  "^sonido: códec: 3 transferencias I2C seguidas han fallado (la última, fallo 5): se da por perdido y ya no se le habla$" \
+  "^lpe: 3 transferencias seguidas con el códec no acaban (la I2C2; van [0-9]*): su I2C se deja hasta arrancar otra vez" "^sonido: NO VA: el códec no se deja programar por I2C$" "^Hispa-Pentium 0\.8"
+# la caja negra: el equipo CLAVADO de verdad (las interrupciones tapadas y un bucle sin fin) en el paso 10; y el arranque siguiente
+cp $X/e.img $X/c.img
+printf 'volumen=70\r\nlpe_clava=10\r\n' > $X/SONIDO.INI
+mcopy -o -i $X/c.img $X/SONIDO.INI ::SONIDO.INI
+ESCRIBE=1 DISCO=$X/c.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim lpesim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" "sonido" ":pausa 14" "ver" ":pausa 3" > $X/c1.sal 2>&1
+tr -d '\r' < $X/c1.sal > $X/c1.txt
+S=$X/c1.txt
+mira "(SONIDO-3) QEMU, el equipo clavado a propósito en el paso 10 (como el Acer con la Sonido-2: sin error, sin contestar)" "^sonido: PRUEBA: lpe_clava=10: el equipo se queda clavado aquí, a propósito$"
+if ! grep -q "^Hispa-Pentium 0\.8" $S; then ok "(clavado de verdad: ya no contesta a «ver»)"; else ko "con lpe_clava el equipo sigue contestando"; fi
+if saca $X/c.img SONIDO.PAS $X/pas1.txt && tr -d '\r' < $X/pas1.txt | iconv -f CP437 -t UTF-8 | grep -q "^curso=10 medir a qué ritmo corre el SSP0$"; then
+  ok "(SONIDO-3) y en el disco queda \\SONIDO.PAS con «curso=10 medir a qué ritmo corre el SSP0» (escrito antes de clavarse)"
+else ko "\\SONIDO.PAS no dice el paso: $(tr -d '\r' < $X/pas1.txt 2> /dev/null | iconv -f CP437 -t UTF-8 | head -c 300)"; fi
+ESCRIBE=1 DISCO=$X/c.img MODULOS= ARRANQUE="ordenes escritura registro sinacpi tactilsim lpesim" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+  ":pausa 6" "sonido" ":pausa 14" "ver" ":pausa 2" "disposit /enviar" ":pausa 6" "n" ":pausa 1" salir apagar > $X/c2.sal 2>&1
+tr -d '\r' < $X/c2.sal > $X/c2.txt
+S=$X/c2.txt
+mira "(SONIDO-3) el arranque siguiente: SONIDO.BIN dice dónde se clavó, NO repite ese paso, y el sistema llega y sigue vivo" \
+  "^sonido: CAJA NEGRA: la vez anterior el equipo se quedó CLAVADO en el paso 10 medir a qué ritmo corre el SSP0\. Ese paso ya no se hace" \
+  "^sonido: PASO 10 (medir a qué ritmo corre el SSP0): NO SE HACE: el equipo se quedó clavado ahí otra vez" "^sonido: NO VA: " "^Hispa-Pentium 0\.8"
+mira "(SONIDO-3) y el informe se puede mandar: lleva la caja negra (el paso clavado) y el registro de la vez que se clavó" \
+  "^== La caja negra del sonido (SONIDO\.PAS) ==$" "^  clavado=10 medir a qué ritmo corre el SSP0$" \
+  "^== El registro del sonido de la vez que el equipo se quedó clavado (SONIDO\.CLV) ==$" "PRUEBA: lpe_clava=10: el equipo se queda clavado aquí, a propósito$" "^NO ENVIADO: cancelado (no se ha mandado nada)$"
+if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 }

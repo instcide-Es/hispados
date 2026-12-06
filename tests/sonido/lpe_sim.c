@@ -10,6 +10,16 @@
  *
  *   lpe_sim ESCENARIO   (castel/pruebas_sonidobt.sh): acer, lento, ram,
  *                       alreves, sindma, sincodec, otrocodec, sinreloj, prueba, jack, patillas, transferencias, registros
+ * (SONIDO-3) y los del equipo que no contesta, para que el sonido no pueda
+ * parar el equipo: ff (todos los registros leen FFh), ceros (leen 0 y no
+ * guardan lo escrito: lo que da QEMU), despacio (el divisor de 19,2 MHz deja
+ * el SSP mil veces más lento), sefrena (el SSP corre al medirlo y se frena al
+ * pitar), i2cmuere (el códec deja de contestar a medias y cada transferencia
+ * tarda 300 ms), clava N (el equipo se queda clavado en el paso N de la caja
+ * negra: sale con 77) y, después, otravez (el arranque siguiente: ese paso
+ * no se hace). Los archivos (SONIDO.PAS, SONIDO.LOG, SONIDO.CLV), en la
+ * carpeta de LPE_SIM_DIR. Se mide lo más que están tapadas las
+ * interrupciones (menos de 10 ms: un tic) y lo que tarda todo.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdio.h>
 #include <stdarg.h>
@@ -32,11 +42,63 @@ static u16 codec_id = 0x6231;
 static int ssp_del_codec = 0;		/* a qué SSP está cableado el códec */
 static int jack_bit = 1;
 
+/* (SONIDO-3) el equipo que no contesta */
+static int todo_ff, todo_ceros;	/* los registros leen FFh, o 0 (y no guardan lo escrito) */
+static int divisor_lento;		/* con el divisor 4/25, el SSP va mil veces más despacio */
+static int se_frena;			/* el SSP corre hasta que han salido tantas entradas a mano; luego, mil veces más despacio */
+static int i2c_muere = -1;		/* a las tantas transferencias, el códec ya no contesta (y cada una tarda 300 ms) */
+static int ficha_sim;			/* la ficha dice «de mentira» (hay, bit 2): vale lpe_clava */
+
 /* ---- el reloj ---- */
 static double ahora;			/* microsegundos */
 static void avanza(double us);
 u64 sim_us(void) { avanza(0.2); return (u64)ahora; }
 void sim_espera_us(u32 us) { avanza(us); }
+/* (SONIDO-3) las interrupciones tapadas: lo más que lo están de una vez */
+static double tapado_desde = -1, tapado_max;
+static int tapadas;
+void sim_tapa(int si)
+{
+	if (si)
+		tapado_desde = ahora;
+	else if (tapado_desde >= 0) {
+		if (ahora - tapado_desde > tapado_max)
+			tapado_max = ahora - tapado_desde;
+		tapado_desde = -1;
+		tapadas++;
+	}
+}
+u64 sim_ciclos(void) { avanza(0.02); return (u64)(ahora * 1333.0); }	/* un procesador de 1,33 GHz */
+
+/* los archivos de la unidad del sistema, en la carpeta de LPE_SIM_DIR */
+int sim_archivo(const char *nombre, char *d, u32 n, int escribir)
+{
+	const char *c = getenv("LPE_SIM_DIR");
+	char r[512];
+	FILE *f;
+	int k;
+
+	avanza(escribir ? 30000 : 5000);	/* (lo que tarda una memoria USB) */
+	if (!c)
+		return escribir ? 0 : -1;
+	snprintf(r, sizeof r, "%s/%s", c, nombre);
+	f = fopen(r, escribir ? "wb" : "rb");
+	if (!f)
+		return -1;
+	if (escribir)
+		k = fwrite(d, 1, n, f) == n ? 0 : -1;
+	else
+		k = (int)fread(d, 1, n, f);
+	fclose(f);
+	return k;
+}
+
+void sim_clavado(void)
+{
+	printf("CLAVADO (a propósito, por lpe_clava)\n");
+	fflush(stdout);
+	exit(77);
+}
 
 /* ---- la memoria ---- */
 static u8 dram[ANILLO], dram_l[4096], ram[ANILLO], ram_l[4096];
@@ -93,6 +155,10 @@ static double ritmo_ssp(int p)		/* entradas por segundo que se lleva */
 		bclk = reloj_base;
 	else
 		bclk = (double)reloj_base * (h & 0xFFFFF) / (l & 0xFFFFF);
+	if (divisor_lento && (h & 0xFFFFF) == 4 && (l & 0xFFFFF) == 25)
+		bclk /= 1000;
+	if (se_frena && escritas[p] > (u32)se_frena)
+		bclk /= 1000;
 	return bclk / 64 * (por_trama ? 1 : 2);
 }
 
@@ -168,6 +234,10 @@ static void avanza(double us)
 u32 sim_lee(int z, u32 off)
 {
 	avanza(0.3);
+	if (todo_ff)
+		return 0xFFFFFFFF;
+	if (todo_ceros)
+		return 0;
 	switch (z) {
 	case Z_SHIM: return shim[(off & 0xFF) / 4];
 	case Z_SSP: {
@@ -191,6 +261,8 @@ u32 sim_lee(int z, u32 off)
 void sim_escribe(int z, u32 off, u32 v)
 {
 	avanza(0.3);
+	if (todo_ff || todo_ceros)
+		return;
 	switch (z) {
 	case Z_SHIM: shim[(off & 0xFF) / 4] = v; break;
 	case Z_SSP: {
@@ -249,11 +321,19 @@ void sim_escribe(int z, u32 off, u32 v)
 static u16 rt[256], pr[256];
 static int rt_escrituras;
 
+static int i2c_n, i2c_fallidas;
+
 int sim_i2c(const u8 *w, int nw, u8 *r, int nr)
 {
 	avanza(120);
 	if (!codec_esta)
 		return 1;		/* nadie en esa dirección */
+	if (i2c_muere >= 0 && ++i2c_n > i2c_muere) {
+		/* (el códec ha dejado de contestar: la transferencia no acaba, y el núcleo tarda en dejarla) */
+		avanza(300000);
+		i2c_fallidas++;
+		return 5;
+	}
 	if (nw == 1 && nr == 2) {
 		u16 v = rt[w[0]];
 
@@ -328,7 +408,7 @@ int sim_ficha(struct lpe_ficha *f)
 {
 	memset(f, 0, sizeof *f);
 	f->version = 1;
-	f->hay = 3;
+	f->hay = ficha_sim ? 7 : 3;
 	f->base0 = 0x90A00000, f->base1 = 0x9094B000;
 	f->n_irq = 5, f->irq0 = 29, f->cr = 1;
 	f->i2c_uid = 2, f->esclavo = 0x1C, f->hz = 400000;
@@ -390,8 +470,42 @@ int main(int argc, char **argv)
 		empieza_por_registros = 1;
 	else if (!strcmp(e, "patillas"))
 		strcpy(ini_texto, "lpe_patillas=1\r\n");
+	/* (SONIDO-3) el equipo que no contesta */
+	else if (!strcmp(e, "ff"))
+		todo_ff = 1, espera = 0;
+	else if (!strcmp(e, "ceros"))
+		todo_ceros = 1, espera = 0, strcpy(ini_texto, "lpe_prueba=1\r\n");
+	else if (!strcmp(e, "despacio"))
+		reloj_base = 19200000, divisor_lento = 1, espera = 0, strcpy(ini_texto, "lpe_prueba=1\r\n");
+	else if (!strcmp(e, "sefrena"))
+		se_frena = 40000, strcpy(ini_texto, "lpe_prueba=1\r\n");
+	else if (!strcmp(e, "i2cmuere"))
+		i2c_muere = 30, espera = 0;
+	else if (!strcmp(e, "clava")) {
+		ficha_sim = 1;
+		snprintf(ini_texto, sizeof ini_texto, "lpe_prueba=1\r\nlpe_clava=%d\r\n", argc > 2 ? atoi(argv[2]) : 21);
+	} else if (!strcmp(e, "otravez")) {
+		ficha_sim = 1;
+		strcpy(ini_texto, "lpe_prueba=1\r\n");
+		if (argc > 2)
+			espera = atoi(argv[2]);
+	}
 	rt[0xFF] = codec_id;
 	r = lpe_buscar(&t);
+	/* (SONIDO-3) lo que ha tardado y lo más que han estado tapadas las interrupciones */
+	printf("tiempos: lpe_buscar ha tardado %.1f s; las interrupciones, tapadas %d veces, %.2f ms la que más\n", ahora / 1e6, tapadas, tapado_max / 1000);
+	mira(tapado_max < 10000, "las interrupciones no están tapadas nunca más de 10 ms seguidos (un tic del reloj)");
+	mira(ahora < 50e6, "lpe_buscar acaba dentro de su plazo (45 s, y lo que dure el último paso)");
+	if (!strcmp(e, "i2cmuere"))
+		mira(i2c_fallidas == 3, "el códec que deja de contestar: a las 3 transferencias fallidas ya no se le habla");
+	if (!strcmp(e, "sefrena")) {
+		/* (el SSP0 se ha frenado a medio pitido: lo que importa es que no ha parado el equipo; luego sigue con lo que quede) */
+		mira(escritas[0] > 40000 && escritas[0] < 60000, "el SSP que se frena a medio pitido: se deja de escribir en su cola (no se insiste)");
+		mira(mal == 0, "el LPE de mentira no ha visto nada mal hecho");
+		printf("resultado: %d; detalle «%s»\n", r, estado.detalle);
+		printf("prueba: %d fallos\n", fallos);
+		return fallos != 0;
+	}
 	printf("resultado: %d; tarjeta %u; nombre «%s»; códec «%s»; detalle «%s»\n", r, estado.tarjeta, estado.nombre, estado.codec, estado.detalle);
 	mira(r == espera, espera ? "lpe_buscar lo pone en marcha" : "lpe_buscar dice que no va (y por qué)");
 	if (!espera) {
@@ -433,7 +547,7 @@ int main(int argc, char **argv)
 		mira(strstr(estado.detalle, "la DRAM, recarga") != 0 && shim[0xEC / 4] == 0x60000004 && shim[0xE8 / 4] == 25,
 		     "reloj de 19,2 MHz (divisor 4/25), una trama por entrada (DMA de 32 bits) y recarga automática, porque la lista no va");
 	if (!strcmp(e, "ram"))
-		mira(strstr(estado.detalle, "RAM, lista") != 0, "sin la DRAM del DSP: el anillo en la memoria del equipo");
+		mira(strstr(estado.detalle, "RAM, recarga") != 0, "sin la DRAM del DSP: el anillo en la memoria del equipo, con la recarga automática (sin lista enlazada: el DMA solo lee)");
 	if (!strcmp(e, "alreves"))
 		mira(strstr(estado.detalle, "RAM, recarga") != 0, "con el «handshake» al revés y sin lista: lo encuentra");
 	mira(anillo != 0, "el anillo, para servicio.c");
@@ -449,7 +563,8 @@ int main(int argc, char **argv)
 		t.vigilar();
 	}
 	mira(t.posicion() < ANILLO && (dmac[0x3A0 / 4] & 1), "sigue dando vueltas al anillo tras 1,3 s (4 vueltas)");
-	mira(sonado[0] - s0 > 61000 && sonado[0] - s0 < 64000 && sonado[2] == 0 ? 1 : !strcmp(e, "prueba") && sonado[0] - s0 > 61000,
+	/* ((SONIDO-3) hasta 68000: a los tres segundos la caja negra escribe en el disco, y mientras sigue sonando) */
+	mira(sonado[0] - s0 > 61000 && sonado[0] - s0 < 68000 && sonado[2] == 0 ? 1 : (!strcmp(e, "prueba") || !strcmp(e, "otravez")) && sonado[0] - s0 > 61000,
 	     "por el SSP0 salen 48000 tramas por segundo");
 	if (!strcmp(e, "prueba")) {
 		mira(escritas[0] > 20000 && escritas[2] > 20000, "con lpe_prueba=1: pitidos a mano por el SSP0 y por el SSP2");

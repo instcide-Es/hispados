@@ -366,6 +366,10 @@
 #      lpe.c y rt5640.c de SONIDO.BIN contra un LPE y un RT5640 de mentira (build/lpe_sim, trece
 #      escenarios), y acpi_sim con lo del sonido de la DSDT de verdad del Acer One 10: \LPE.TXT y
 #      todo lo de ACPI en texto para el informe de los dispositivos (todos.c).
+#      (SONIDO-3) Y que el sonido no pueda parar el equipo: el LPE que no contesta (FFh, ceros, el
+#      SSP mil veces más lento, el códec que deja de contestar), lo más que se tapan las
+#      interrupciones, y la caja negra (\SONIDO.PAS): clavado a propósito en un paso (en el
+#      anfitrión y en QEMU, con «tactilsim lpesim» y lpe_clava), el arranque siguiente no lo repite.
 #  64. (BT-UART, SOLO=btuart) El Bluetooth de la UART del Acer One 10 (pruebas_btuart.sh): la
 #      RTL8723BS por la HSUART de LPSS con el H5 y su firmware (de mentira): la pila en el
 #      anfitrión contra tests/bt/h5_sim.c, \UART.TXT con acpi_sim y en QEMU (la SSDT

@@ -8778,6 +8778,113 @@ contra un LPE y un RT5640 de mentira (`tests/sonido/lpe_sim.c`, trece
 escenarios) y lo de ACPI con `acpi_sim` y lo del sonido de la DSDT de verdad
 (`tests/acpi/acer-sonido.asl`). La memoria de prueba: `Acer-One-10/Sonido-1`.
 
+### El sonido no puede parar el equipo: la caja negra y los topes (06/12, «(SONIDO-3)»)
+
+**Lo que pasó (Sonido-2, el Acer One 10, 06/12).** Arrancó, llegó al
+escritorio y ahí se quedó clavada del todo: la flecha quieta, sin error, un
+chasquido por el altavoz y ninguno de los pitidos de prueba. El registro no
+llegó al disco (`SONIDO.LOG` se guardaba al acabar los pitidos), así que no
+se sabe en qué paso fue.
+
+**Lo que se ha visto en el código (deducido, no comprobado en el equipo).**
+No había ninguna espera estrictamente sin fin, pero sí una que podía durar
+lo que durase: el pitido a mano (`pio_tono`) se hacía ENTERO con las
+interrupciones tapadas (180 ms cada uno si todo iba bien) y su tope era por
+muestra (200.000 lecturas del estado del SSP), no de tiempo. El ritmo del
+SSP se medía con el divisor de 25 MHz; si salía que su reloj era de 19,2
+MHz, el pitido estrenaba el divisor 4/25 sin haberlo medido. Si con él (o
+por lo que fuera) el SSP vaciaba su cola más despacio, cada espera cabía en
+su tope y el pitido duraba lo que tardasen en salir sus 17.280 muestras:
+con el SSP mil veces más lento, TRES MINUTOS seguidos con el equipo sordo y
+ciego por pitido (y eran diez: media hora), y un «pitido» de menos de 1 Hz,
+que no se oye. Eso es lo visto: el chasquido (los altavoces del códec se
+encienden justo antes), ningún pitido, la flecha clavada y ningún error. El
+modelo lo reproduce (`lpe_sim despacio` con el código de la Sonido-2:
+179.989 ms seguidos con las interrupciones tapadas, diez veces). Otras
+causas que no se pueden descartar sin el equipo: el DMA del LPE con el
+anillo en la memoria del equipo, o algo del propio hardware al tocarlo.
+Por eso lo de abajo no arregla «una» espera: hace que, sea lo que sea, el
+equipo siga, y que quede escrito.
+
+**La caja negra (`\SONIDO.PAS`).** Antes de cada paso que toca el equipo,
+`lpe.c` escribe en el disco qué paso es («curso=22 2 pitido(s) a mano por el
+SSP0 y los auriculares») y el registro hasta ahí (`\SONIDO.LOG`). Si el
+equipo se queda clavado, al arrancar otra vez la caja lo dice: el paso pasa
+a «clavado=22 ...», el registro de esa vez se guarda aparte (`\SONIDO.CLV`)
+y **ese paso ya no se hace** (lo aprende solo, sin preguntar): si es de los
+que se pueden saltar (un pitido, medir un puerto, un modo del DMA, el reloj
+del códec), se sigue con lo demás; si no (encender el LPE, hablar con el
+códec), el LPE se deja y se dice por qué en Configuración > Sonido y en el
+Administrador de dispositivos. A los cuatro pasos clavados no se intenta
+más. Borrar `\SONIDO.PAS` lo olvida todo. Los pasos: 1, buscar las tarjetas
+de siempre (en un equipo con LPE); 2, poner a la vista sus registros; 3, a
+D0; 4, leer el SHIM; 5, el reloj del códec; 6 y 7, el códec; 8, el jack; 10
+y 12, medir el SSP0 y el SSP2; 21 a 24, los pitidos; 30, las salidas del
+códec; 31 y 32, la DRAM del DSP; 40 a 71, cada modo del DMA (40 + trozos x
+16 + memoria x 4 + «handshake» x 2 + modo); 80 y 81, en marcha y los tres
+primeros segundos sonando. El informe de los dispositivos lleva la caja
+negra, el registro de la vez que se clavó y el de ahora.
+
+**Los topes.**
+
+- Los pitidos a mano, en tramos de 8 ms como mucho con las interrupciones
+  tapadas (menos que un tic; medidos con el contador de ciclos del
+  procesador, que no depende de las interrupciones: el reloj del núcleo no
+  anda con ellas tapadas), y con ellas abiertas entre tramo y tramo (si
+  otra tarea se cuela ahí el pitido sale a trozos, que para contarlos
+  vale); cada espera a la cola, con tope de lecturas y de ciclos; el pitido
+  entero, con plazo (diez veces lo que dura, y medio segundo). Antes de pitar se mide el ritmo con el divisor que se va
+  a usar: si no es el de 48 kHz, por ese puerto no se pita. Si un pitido se
+  queda a medias, no se pita más.
+- `ssp_mide`, con tope de vueltas además del de tiempo; todo `lpe_buscar`,
+  con un plazo de 45 s.
+- El códec que deja de contestar: a las tres transferencias seguidas que
+  fallan se da por perdido (`rt5640.c`) y ya no se le habla (tampoco para
+  mirar el jack cada medio segundo). El núcleo hace lo mismo por su cuenta
+  (`lpe.cas`: a las tres que no acaban, la I2C del códec se deja hasta
+  arrancar otra vez).
+- `transfiere` de `i2c.cas` (las interrupciones tapadas): además del tope
+  de vueltas, uno de tiempo por el contador de ciclos (80 ms y 0,2 ms por
+  octeto): una controladora que contesta despacio ya no tiene el equipo
+  parado segundos.
+- Si los registros del LPE leen FFh (sin corriente o fuera del bus), al
+  principio o sonando, se deja. Si el canal del DMA se para una y otra vez,
+  también. Las interrupciones del SHIM, tapadas todas (IMRX con 3Bh).
+- El DMA con el anillo en la memoria del equipo, solo con la recarga
+  automática: ahí el DMA no hace más que leer del anillo. Con la lista
+  enlazada lee la lista de la memoria y escribe en ella lo hecho; si no
+  viera la memoria donde se cree, haría lo que dijese lo que encontrara
+  (también escribir donde fuera): la lista, solo en la DRAM del DSP. Y un
+  canal que no se deja parar no se reprograma.
+- `SONIDO.INI`: `lpe_ram=0` (no probar el DMA con el anillo en la memoria
+  del equipo; `2`, también con la lista enlazada) y `lpe_dma=0` (no probar
+  el DMA: solo los pitidos).
+
+**MARCA-BAJA** (4901e673 y 4d01afc1, de la rama pentium-tableta) va también
+en esta rama: por UEFI la marca del reinicio de 5F0h no se toca (en el Acer
+caía dentro de ORDENES.BIN, el primer módulo de GRUB, que queda en la
+dirección 0). No era la causa de esto (el sistema de la memoria se lee de
+X:, no de los módulos), pero era un pisado de verdad.
+
+**Las pruebas.** En el anfitrión (`lpe_sim`, parte 73): los registros a FFh;
+a 0 (lo que da QEMU); el SSP mil veces más lento con el divisor de 19,2 MHz;
+el SSP que se frena a medio pitido; el códec que deja de contestar; la caja
+negra (clavado en el paso 22, luego en el 40, y a la tercera suena con otro
+modo del DMA; con cuatro, no se intenta); y en todos los escenarios se mide
+lo más que están tapadas las interrupciones (8 ms) y lo que tarda todo. En
+QEMU, con el núcleo de verdad y SONIDO.BIN de verdad: «tactilsim lpesim»
+pone un RT5640 de mentira en 1Ch de la I2C2 (`tactilsim.cas`) y los
+registros del LPE, que allí leen 0, hacen de equipo que no contesta: el
+servicio llega hasta medir el SSP, lo dice y acaba, y el sistema sigue;
+«lpesim=mudo», el códec que deja de contestar; y con `lpe_clava=10` en
+`SONIDO.INI` (solo vale con «lpesim») el equipo se queda clavado de verdad
+(las interrupciones tapadas y un bucle sin fin) en ese paso, como el Acer:
+en el disco queda «curso=10 ...», y el arranque siguiente lo dice, no lo
+repite, llega y deja mandar el informe. `tests/sonido/acer-qemu.sh` lo hace
+con la memoria entera imitando al Acer (UEFI de 32 bits, aprendiendo ACPI),
+y mira si el equipo está vivo moviendo un ratón USB. La memoria de prueba:
+`Acer-One-10/Sonido-3`.
+
 ## 14 undecies. Hispa-PDF (PDF.BIN y su ventana, rama pentium-pdf)
 
 *21/11/2026. Pedido de Carlos («herramienta de PDF propia», en lugar de

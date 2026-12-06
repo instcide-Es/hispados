@@ -36,17 +36,40 @@
 #endif
 
 static int fallos_i2c;
+/* (SONIDO-3) el códec que deja de contestar: cada transferencia que no acaba
+ * es un rato con las interrupciones tapadas en el núcleo (i2c.cas). A las
+ * tres seguidas que fallan se da por perdido y ya no se le habla (hasta
+ * arrancar otra vez): ni al encenderlo ni al mirar el jack cada medio segundo */
+#define SEGUIDOS_PERDIDO 3
+static int seguidos, perdido;
+
+static int cuenta(int e)
+{
+	if (!e) {
+		seguidos = 0;
+		return 0;
+	}
+	fallos_i2c++;
+	if (++seguidos >= SEGUIDOS_PERDIDO && !perdido) {
+		perdido = 1;
+		lpe_apunta("códec: %d transferencias I2C seguidas han fallado (la última, fallo %d): se da por perdido y ya no se le habla", seguidos, e);
+	}
+	return e;
+}
+
+int rt5640_perdido(void) { return perdido; }
 
 int rt_lee(u8 reg, u16 *v)
 {
 	u8 w[1] = { reg }, r[2] = { 0, 0 };
-	int e = lpe_i2c(w, 1, r, 2);
+	int e;
 
-	if (e) {
-		fallos_i2c++;
-		*v = 0xFFFF;
+	*v = 0xFFFF;
+	if (perdido)
+		return 98;
+	e = cuenta(lpe_i2c(w, 1, r, 2));
+	if (e)
 		return e;
-	}
 	*v = (u16)(r[0] << 8 | r[1]);
 	return 0;
 }
@@ -54,11 +77,10 @@ int rt_lee(u8 reg, u16 *v)
 int rt_escribe(u8 reg, u16 v)
 {
 	u8 w[3] = { reg, (u8)(v >> 8), (u8)v };
-	int e = lpe_i2c(w, 3, 0, 0);
 
-	if (e)
-		fallos_i2c++;
-	return e;
+	if (perdido)
+		return 98;
+	return cuenta(lpe_i2c(w, 3, 0, 0));
 }
 
 /* los bits de «mascara», a «v» (lo demás, como estaba) */
@@ -97,6 +119,7 @@ int rt5640_identifica(char *d, int cabe)
 	u16 fab = 0, id = 0, r0 = 0;
 	int e;
 
+	seguidos = perdido = 0;
 	if ((e = rt_lee(0xFE, &fab)) || (e = rt_lee(0xFF, &id))) {
 		formatear(d, cabe, "no contesta por I2C (fallo %d)", e);
 		lpe_apunta("códec: no contesta por I2C (fallo %d: 1 nadie en esa dirección, 5 no acaba, 6 la I2C no está en marcha)", e);

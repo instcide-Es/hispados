@@ -38,6 +38,35 @@
  * SONIDO.INI: lpe_ssp=0|2 (el puerto; si no, el 0 en Bay Trail-CR y el 2 en
  * los demás), lpe_prueba=1, lpe_jack=1|2 (cambiar solo entre altavoces y
  * auriculares: 1, enchufado es el bit a 0; 2, a 1; sin poner, los dos a la vez).
+ *
+ * (SONIDO-3, 06/12/2026) QUE EL SONIDO NO PUEDA PARAR EL EQUIPO. La Sonido-2
+ * dejó el Acer One 10 clavado al salir el escritorio (un chasquido, ningún
+ * pitido, la flecha quieta) y no quedó escrito dónde. Desde ahora:
+ *  - LA CAJA NEGRA (\SONIDO.PAS): antes de cada paso que toca el equipo se
+ *    escribe en el disco cuál es («curso=...») y el registro hasta ahí
+ *    (\SONIDO.LOG). Si el equipo se queda clavado, al arrancar otra vez se ve
+ *    el paso que estaba a medias: se apunta («clavado=...»), el registro de
+ *    esa vez se guarda aparte (\SONIDO.CLV) y ESE PASO YA NO SE HACE (si es
+ *    de los que no se pueden saltar, el LPE se deja y se dice): el equipo
+ *    llega al escritorio y el informe se puede mandar. A los cuatro pasos
+ *    clavados, el LPE no se intenta más. Borrar \SONIDO.PAS lo olvida todo;
+ *  - ninguna espera sin tope: lo que se mide, con tope de tiempo Y de
+ *    vueltas; todo lpe_buscar, con un plazo (45 s); el códec que deja de
+ *    contestar tres veces seguidas se da por perdido (rt5640.c);
+ *  - los pitidos a mano ya no tapan las interrupciones 180 ms cada uno: van
+ *    en tramos de 8 ms como mucho (menos que un tic del reloj; medidos con
+ *    el contador de ciclos, que no depende de las interrupciones), con las
+ *    interrupciones abiertas entre tramo y tramo, y con plazo. Antes, si el SSP se llevaba la cola más
+ *    despacio de lo medido (el divisor de 19,2 MHz se estrenaba ahí, sin
+ *    medir), el equipo se quedaba sordo y ciego minutos u horas;
+ *  - si los registros dejan de contestar (todo FFh), se deja.
+ *  - el DMA con el anillo en la memoria del equipo, solo con la recarga
+ *    automática (ahí solo LEE del anillo): la lista enlazada, que el DMA lee
+ *    y escribe, solo en la DRAM del DSP; y no se reprograma un canal que no
+ *    se ha parado.
+ * SONIDO.INI: lpe_ram=0 (no probar el DMA con el anillo en la memoria del
+ * equipo; 2: también con la lista enlazada), lpe_dma=0 (no probar el DMA:
+ * solo los pitidos a mano).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifdef LPE_SIM
 #include "lpe_sim.h"
@@ -52,8 +81,9 @@ enum { Z_SHIM, Z_SSP, Z_DMA, Z_CFG, Z_PMC, Z_SCORE, Z_SUS, N_ZONAS };
 #define LEE(z, o) sim_lee(z, o)
 #define ESC(z, o, v) sim_escribe(z, o, v)
 #define ahora_us() sim_us()
-static u32 tapa(void) { return 0; }
-static void destapa(u32 f) { (void)f; }
+static u32 tapa(void) { sim_tapa(1); return 0; }
+static void destapa(u32 f) { (void)f; sim_tapa(0); }
+static u64 ciclos(void) { return sim_ciclos(); }
 #else
 static volatile u8 *zona[N_ZONAS];
 #define LEE(z, o) (*(volatile u32 *)(zona[z] + (o)))
@@ -61,6 +91,14 @@ static volatile u8 *zona[N_ZONAS];
 #define ahora_us() h_reloj_us()
 static u32 tapa(void) { return cli_(); }
 static void destapa(u32 f) { sti_(f); }
+/* el contador de ciclos del procesador: corre también con las interrupciones tapadas (el reloj del núcleo, no) */
+static u64 ciclos(void)
+{
+	u32 a, d;
+
+	__asm__ __volatile__("rdtsc" : "=a"(a), "=d"(d));
+	return (u64)d << 32 | a;
+}
 #endif
 
 /* el SHIM */
@@ -110,6 +148,22 @@ static void destapa(u32 f) { sti_(f); }
 #define BLOQUE 2048u			/* los trozos de la lista enlazada */
 #define N_BLOQUES (ANILLO / BLOQUE)
 
+/* (SONIDO-3) los pasos de la caja negra (su número queda en \SONIDO.PAS) */
+enum {
+	P_ZONAS = 2, P_D0 = 3, P_SHIM = 4, P_RELOJ = 5, P_CODEC = 6, P_CODEC_ENCIENDE = 7, P_JACK = 8,
+	P_SSP = 10,		/* + el puerto: medir a qué ritmo corre */
+	P_PITIDO = 20,		/* + el número de pitidos (1 a 4) */
+	P_SALIDAS = 30, P_DRAM = 31, P_DSP = 32,
+	P_DMA = 40,		/* + trozos * 16 + memoria * 4 + handshake * 2 + modo */
+	P_MARCHA = 80,		/* el DMA y el SSP, ya para sonar */
+	P_SONANDO = 81		/* los tres primeros segundos sonando */
+};
+#define PLAZO_US 45000000u		/* lo más que tarda lpe_buscar */
+
+static u64 limite;			/* la hora en que se acaba el plazo */
+static int vigiladas;			/* las veces que se ha vigilado desde que suena */
+static int lpe_dejado;			/* el LPE ha dejado de contestar: no se toca más */
+
 static struct lpe_ficha ficha;
 static int puerto;			/* el SSP: 0 o 2 */
 static int por_trama;			/* cada entrada de la cola del SSP es una trama (L y R); si no, una muestra */
@@ -157,17 +211,174 @@ void lpe_apunta(const char *f, ...)
 #endif
 }
 
+static int arch_escribe(const char *nombre, const char *d, u32 n);
+
 static void guarda_registro(void)
 {
-#ifndef LPE_SIM
-	char r[64];
-
 	if (reg_n == reg_guardado)
 		return;
-	h_ruta(r, sizeof r, "SONIDO.LOG");
-	if (h_escribe_archivo(r, reg_t, reg_n) == 0)
+	if (arch_escribe("SONIDO.LOG", reg_t, reg_n) == 0)
 		reg_guardado = reg_n;
+}
+
+/* ---- (SONIDO-3) la caja negra: \SONIDO.PAS ----
+ * Un texto corto, de líneas «clavado=N lo que era» (los pasos en los que el
+ * equipo se quedó clavado otras veces: no se repiten) y, mientras se hace
+ * un paso, «curso=N lo que es». Se escribe ANTES de cada paso. */
+#define MAX_CLAVADOS 4			/* con tantos, el LPE no se intenta más */
+#define N_PASOS 128
+static u8 vetado[N_PASOS];
+static char pas_t[1400];		/* las líneas «clavado=» (lo que se conserva) */
+static u32 pas_n, clavados;
+static int caja_abierta, paso_en_curso, clava_en = -1, ultimo_clavado = -1;
+static char ultimo_que[100];
+
+static int arch_lee(const char *nombre, char *d, u32 cabe)
+{
+#ifdef LPE_SIM
+	return sim_archivo(nombre, d, cabe, 0);
+#else
+	char r[64];
+
+	h_ruta(r, sizeof r, nombre);
+	return h_lee_archivo(r, d, cabe);
 #endif
+}
+
+static int arch_escribe(const char *nombre, const char *d, u32 n)
+{
+#ifdef LPE_SIM
+	return sim_archivo(nombre, (char *)d, n, 1);
+#else
+	char r[64];
+
+	h_ruta(r, sizeof r, nombre);
+	return h_escribe_archivo(r, d, n);
+#endif
+}
+
+static void caja_guarda(const char *curso)
+{
+	static char t[1700];
+	u32 n;
+
+	n = formatear(t, sizeof t, "Hispa-Pentium: la caja negra del sonido (SONIDO.BIN). Dice en qué paso estaba; si el equipo se queda clavado, al arrancar otra vez ese paso se salta. Borrarla lo olvida.\r\n");
+	if (pas_n) {
+		memcpy(t + n, pas_t, pas_n);
+		n += pas_n;
+	}
+	if (curso)
+		n += formatear(t + n, sizeof t - n, "curso=%s\r\n", curso);
+	else
+		n += formatear(t + n, sizeof t - n, "sin nada a medias\r\n");
+	arch_escribe("SONIDO.PAS", t, n);
+}
+
+/* al empezar: lo que dice la caja de las otras veces. Se puede llamar más de una vez */
+void lpe_caja_abre(void)
+{
+	static char t[1700], viejo[28000];
+	char *p, *f;
+	int n, id, i, k;
+
+	if (caja_abierta)
+		return;
+	caja_abierta = 1;
+	pas_n = clavados = 0;
+	memset(vetado, 0, sizeof vetado);
+	n = arch_lee("SONIDO.PAS", t, sizeof t - 1);
+	if (n <= 0)
+		return;
+	t[n] = 0;
+	for (p = t; *p; p = f) {
+		int curso;
+
+		for (f = p; *f && *f != '\n'; f++)
+			;
+		if (*f)
+			*f++ = 0;
+		curso = !memcmp(p, "curso=", 6);
+		if (!curso && memcmp(p, "clavado=", 8))
+			continue;
+		p += curso ? 6 : 8;
+		for (id = 0, i = 0; p[i] >= '0' && p[i] <= '9' && i < 4; i++)
+			id = id * 10 + p[i] - '0';
+		if (!i || id <= 0 || id >= N_PASOS)
+			continue;
+		for (k = 0; p[k] >= ' ' || (u8)p[k] >= 0x80; k++)
+			;
+		p[k] = 0;
+		if (vetado[id])
+			continue;
+		vetado[id] = 1;
+		clavados++;
+		if (pas_n + k + 12 < sizeof pas_t)
+			pas_n += formatear(pas_t + pas_n, sizeof pas_t - pas_n, "clavado=%s\r\n", p);
+		if (curso) {
+			ultimo_clavado = id;
+			formatear(ultimo_que, sizeof ultimo_que, "%s", p);
+		}
+	}
+	if (ultimo_clavado >= 0) {
+		/* el registro de la vez que se clavó, aparte (el de ahora lo pisa) */
+		n = arch_lee("SONIDO.LOG", viejo, sizeof viejo);
+		if (n > 0)
+			arch_escribe("SONIDO.CLV", viejo, n);
+		caja_guarda(0);
+	}
+}
+
+/* ¿se quedó clavado el equipo otra vez en el paso «id»? */
+int lpe_vetado(int id)
+{
+	return id > 0 && id < N_PASOS && vetado[id];
+}
+
+/* antes de un paso que toca el equipo: se dice y se escribe en el disco. 0
+ * si ese paso clavó el equipo otra vez (no se hace) */
+int lpe_paso(int id, const char *f, ...)
+{
+	char que[100], l[120];
+	__builtin_va_list va;
+
+	__builtin_va_start(va, f);
+	vformatear(que, sizeof que, f, va);
+	__builtin_va_end(va);
+	if (lpe_vetado(id)) {
+		lpe_apunta("PASO %d (%s): NO SE HACE: el equipo se quedó clavado ahí otra vez (lo dice SONIDO.PAS)", id, que);
+		return 0;
+	}
+	lpe_apunta("PASO %d: %s", id, que);
+	if (!caja_abierta)
+		return 1;
+	formatear(l, sizeof l, "%d %s", id, que);
+	guarda_registro();
+	caja_guarda(l);
+	paso_en_curso = id;
+	if (id == clava_en) {
+		/* (solo en las pruebas, con el LPE de mentira del núcleo: «lpe_clava=N»
+		 * en SONIDO.INI) el equipo clavado en este paso, como el Acer */
+		lpe_apunta("PRUEBA: lpe_clava=%d: el equipo se queda clavado aquí, a propósito", id);
+		guarda_registro();
+#ifdef LPE_SIM
+		sim_clavado();
+#else
+		tapa();
+		for (;;)
+			;
+#endif
+	}
+	return 1;
+}
+
+/* ya no hay nada a medias (acabado, bien o mal) */
+void lpe_paso_fin(void)
+{
+	if (!caja_abierta || !paso_en_curso)
+		return;
+	paso_en_curso = 0;
+	guarda_registro();
+	caja_guarda(0);
 }
 
 void lpe_espera_ms(u32 ms)
@@ -259,13 +470,14 @@ static void pio_arranca(void)
  * mejor de cinco medidas de 4 ms (si otra tarea se cuela, la medida sale baja) */
 static u32 ssp_mide(void)
 {
-	u32 mejor = 0, n, k, v;
+	u32 mejor = 0, n, k, v, vueltas;
 	u64 t0, t;
 
 	ssp_pon();
 	pio_arranca();
 	for (v = 0; v < 5; v++) {
 		n = 0;
+		vueltas = 0;
 		t0 = ahora_us();
 		do {
 			for (k = 0; k < 64; k++)
@@ -274,7 +486,10 @@ static u32 ssp_mide(void)
 					n++;
 				}
 			t = ahora_us();
-		} while (t - t0 < 4000);
+			/* ((SONIDO-3) y con tope de vueltas: por si el reloj no anduviera) */
+		} while (t - t0 < 4000 && ++vueltas < 20000);
+		if (t == t0)
+			break;
 		k = divide64((u64)n * 1000000, (u32)(t - t0));
 		if (k > mejor)
 			mejor = k;
@@ -299,34 +514,86 @@ static int ssp_clasifica(u32 ritmo)
 	return 1;
 }
 
-/* un pitido a mano por el SSP (las interrupciones tapadas mientras: la cola
- * solo guarda 167 microsegundos). Solo para probar */
-static void pio_tono(u32 hz, u32 ms)
+/* (SONIDO-3) los ciclos del procesador que caben en un milisegundo (0: no se
+ * sabe): para medir los tramos con las interrupciones tapadas, en los que
+ * el reloj del núcleo no anda */
+static u32 ciclos_ms;
+
+static void mide_ciclos(void)
 {
-	u32 tramas = 48 * ms, i, f, espera;
+	u64 c0, c1, t0, t1;
+	u32 k;
+
+	ciclos_ms = 0;
+	t0 = ahora_us();
+	c0 = ciclos();
+	lpe_espera_ms(20);
+	c1 = ciclos();
+	t1 = ahora_us();
+	if (t1 <= t0 || c1 <= c0 || t1 - t0 > 2000000 || c1 - c0 > 0xFFFFFFFFu)
+		return;
+	k = divide64((c1 - c0) * 1000, (u32)(t1 - t0));
+	if (k >= 20000 && k <= 20000000)	/* de 20 MHz a 20 GHz */
+		ciclos_ms = k;
+}
+
+/* un pitido a mano por el SSP. Solo para probar. La cola del SSP solo guarda
+ * 167 microsegundos: hay que llenarla sin que nadie se cuele. (SONIDO-3)
+ * Pero NUNCA más de 8 ms seguidos con las interrupciones tapadas (menos que
+ * un tic del reloj, que no se pierde ninguno; por el contador de ciclos, y
+ * sin él, por la cuenta de vueltas), y con ellas abiertas entre tramo y
+ * tramo (si otra tarea se cuela ahí, el pitido sale a trozos: vale para
+ * contarlos); cada espera a la cola, con tope; y el pitido entero, con
+ * plazo (diez veces lo que dura, y medio segundo más). 0 si ha sonado
+ * entero; 1 si el SSP ha dejado de llevarse la cola; 2 si se acaba el plazo */
+static int pio_tono(u32 hz, u32 ms)
+{
+	u32 tramas = 48 * ms, i = 0, f, espera, tope_espera;
+	u64 c0, c_ini, tramo, plazo;
 	int mal = 0;
 
 	ssp_pon();
 	pio_arranca();
-	f = tapa();
-	for (i = 0; i < tramas && !mal; i++) {
-		u32 s = (((i * hz * 2) / 48000) & 1) ? 5000u : (u32)(u16)-5000;
-		int veces = por_trama ? 1 : 2;
+	/* lo que se espera un sitio en la cola: un milisegundo; sin ciclos, 4000 lecturas */
+	tope_espera = ciclos_ms ? 4000 : 400;
+	plazo = ahora_us() + (u64)ms * 10000 + 500000;
+	c_ini = ciclos();
+	while (i < tramas && !mal) {
+		u32 en_tramo = 0;
 
-		while (veces--) {
-			for (espera = 0; !(LEE(Z_SSP, S(SSSR)) & TNF); espera++)
-				if (espera > 200000) {
-					mal = 1;
-					break;
-				}
-			ESC(Z_SSP, S(SSDR), por_trama ? (s | s << 16) : s);
+		c0 = ciclos();
+		tramo = ciclos_ms ? (u64)ciclos_ms * 8 : 0;
+		f = tapa();
+		for (; i < tramas && !mal && en_tramo < 384; i++, en_tramo++) {
+			u32 s = (((i * hz * 2) / 48000) & 1) ? 5000u : (u32)(u16)-5000;
+			int veces = por_trama ? 1 : 2;
+
+			while (veces-- && !mal) {
+				for (espera = 0; !(LEE(Z_SSP, S(SSSR)) & TNF); espera++)
+					if (espera > tope_espera || (tramo && (espera & 3) == 3 && ciclos() - c0 > tramo + (u64)ciclos_ms)) {
+						mal = 1;
+						break;
+					}
+				if (!mal)
+					ESC(Z_SSP, S(SSDR), por_trama ? (s | s << 16) : s);
+			}
+			if (tramo && ciclos() - c0 > tramo) {
+				i++;
+				break;
+			}
 		}
+		destapa(f);
+		/* (el plazo, por el reloj del núcleo y por los ciclos: por si el reloj no anduviera) */
+		if (!mal && (ahora_us() > plazo || (ciclos_ms && ciclos() - c_ini > (u64)ciclos_ms * (ms * 10 + 500))))
+			mal = 2;
 	}
-	destapa(f);
 	lpe_espera_ms(2);
 	ssp_para();
-	if (mal)
-		lpe_apunta("SSP%d: el pitido a mano se ha quedado sin sitio en la cola (el SSP no corre)", puerto);
+	if (mal == 1)
+		lpe_apunta("SSP%d: el pitido a mano se ha quedado sin sitio en la cola a las %u tramas de %u (el SSP no corre, o corre más despacio de lo medido): se deja", puerto, i, tramas);
+	else if (mal)
+		lpe_apunta("SSP%d: el pitido a mano tarda más de diez veces lo que dura (iba por la trama %u de %u; otras tareas ocupan el procesador): se deja este", puerto, i, tramas);
+	return mal;
 }
 
 /* ---- el DMA ---- */
@@ -353,13 +620,24 @@ static void dma_para(void)
 	ssp_para();
 }
 
-/* el canal 0 y el SSP, en marcha sobre el anillo de «mem», en ese modo */
-static void dma_arranca(int mem, int modo, u32 hs)
+/* el canal 0 y el SSP, en marcha sobre el anillo de «mem», en ese modo. 0 si
+ * no se puede: (SONIDO-3) el canal sigue en marcha y no se deja parar (no
+ * se le cambian las direcciones a un DMA que está moviendo datos) */
+static int dma_arranca(int mem, int modo, u32 hs)
 {
 	u32 ctl = por_trama ? 0x00104924u : 0x00104912u;	/* de memoria (subiendo) a periférico (fijo), de 32 o de 16 bits */
 	u32 dar = DSP(0xA0000 + puerto * 0x1000 + SSDR), i;
 
 	ssp_pon();
+	if (LEE(Z_DMA, D_CH_EN) & 1) {
+		ESC(Z_DMA, D_CH_EN, 0x0100);
+		for (i = 0; i < 30 && (LEE(Z_DMA, D_CH_EN) & 1); i++)
+			lpe_espera_ms(1);
+		if (LEE(Z_DMA, D_CH_EN) & 1) {
+			lpe_apunta("DMA: el canal 0 sigue en marcha y no se deja parar (CH_EN %Xh): no se toca", LEE(Z_DMA, D_CH_EN));
+			return 0;
+		}
+	}
 	/* el DMAC: de cero, encendido, sin interrupciones, y sus colas repartidas */
 	if (LEE(Z_DMA, D_CFG)) {
 		ESC(Z_DMA, D_CH_EN, 0xFF00);
@@ -410,6 +688,7 @@ static void dma_arranca(int mem, int modo, u32 hs)
 	ESC(Z_SSP, S(SSCR0), LEE(Z_SSP, S(SSCR0)) | SSE);
 	ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) | TSRE);
 	ESC(Z_SSP, S(SSCR3), LEE(Z_SSP, S(SSCR3)) | TX_EN);
+	return 1;
 }
 
 /* ¿va? Con el anillo en silencio: la lectura (SAR) tiene que avanzar dentro
@@ -424,7 +703,8 @@ static int dma_prueba(int mem, int modo, u32 hs)
 	if (!an[mem] || (modo == 0 && !lista[mem]))
 		return 0;
 	memset(an[mem], 0, ANILLO);
-	dma_arranca(mem, modo, hs);
+	if (!dma_arranca(mem, modo, hs))
+		return 0;
 	t0 = ahora_us();
 	antes = LEE(Z_DMA, D_SAR);
 	for (k = 0; k < 60; k++) {
@@ -463,22 +743,45 @@ static int dma_prueba(int mem, int modo, u32 hs)
 	return bien;
 }
 
+/* (SONIDO-3) ¿han dejado de contestar los registros del LPE? (todo FFh: sin
+ * corriente, sin reloj o fuera del bus) */
+static int no_contesta(void)
+{
+	return LEE(Z_SHIM, SH_CSR) == 0xFFFFFFFF && LEE(Z_SSP, SSCR0) == 0xFFFFFFFF && LEE(Z_DMA, D_CFG) == 0xFFFFFFFF;
+}
+
+static int fuera_de_plazo(void)
+{
+	return ahora_us() > limite;
+}
+
 /* ---- la tarjeta, para servicio.c ---- */
 static int lpe_empezar(void)
 {
-	if (!dma_va)
+	if (!dma_va || lpe_dejado)
 		return 0;
-	dma_arranca(dma_mem, dma_modo, dma_hs);
+	if (!lpe_paso(P_MARCHA, "el DMA y el SSP%d en marcha, para sonar", puerto)) {
+		dma_va = 0;
+		return 0;
+	}
+	if (!dma_arranca(dma_mem, dma_modo, dma_hs)) {
+		lpe_paso_fin();
+		return 0;
+	}
 	lpe_espera_ms(2);
 	dma_dice("en marcha");
-	guarda_registro();
+	vigiladas = 0;
+	lpe_paso(P_SONANDO, "sonando (los tres primeros segundos)");
 	return (LEE(Z_DMA, D_CH_EN) & 1) != 0;
 }
 
 static u32 lpe_posicion(void)
 {
-	u32 sar = LEE(Z_DMA, D_SAR), base = an_dma[dma_mem];
+	u32 sar, base = an_dma[dma_mem];
 
+	if (lpe_dejado)
+		return 0;
+	sar = LEE(Z_DMA, D_SAR);
 	if (sar < base || sar >= base + ANILLO)
 		return 0;
 	return sar - base;
@@ -518,14 +821,36 @@ static void lpe_vigilar(void)
 {
 	static u32 dichos;
 
+	if (lpe_dejado)
+		return;
+	/* (SONIDO-3) a los tres segundos de sonar sin novedad, la caja negra ya no tiene nada a medias */
+	if (vigiladas < 7 && ++vigiladas == 7)
+		lpe_paso_fin();
+	if (no_contesta()) {
+		lpe_dejado = 1;
+		lpe_apunta("LPE: sus registros han dejado de contestar (todo FFh): no se toca más (sin sonido hasta arrancar otra vez)");
+		formatear(estado.detalle, sizeof estado.detalle, "el LPE ha dejado de contestar: sin sonido");
+		estado_cambiado = 1;
+		guarda_registro();
+		return;
+	}
 	if (dma_va && !(LEE(Z_DMA, D_CH_EN) & 1)) {
 		rearranques++;
 		if (rearranques <= 5) {
 			dma_dice("se había parado");
 			lpe_apunta("DMA: el canal se había parado: en marcha otra vez (%u veces)", rearranques);
 		}
+		if (rearranques > 200) {
+			/* (ni arrancándolo cada medio segundo: se deja) */
+			lpe_dejado = 1;
+			lpe_apunta("DMA: el canal se para una y otra vez: se deja (sin sonido hasta arrancar otra vez)");
+			dma_para();
+			guarda_registro();
+			return;
+		}
 		dma_para();
-		dma_arranca(dma_mem, dma_modo, dma_hs);
+		if (!dma_arranca(dma_mem, dma_modo, dma_hs))
+			rearranques += 50;	/* (no se deja parar: a la cuarta, se deja) */
 	}
 	if (LEE(Z_SSP, S(SSSR)) & TUR) {
 		ESC(Z_SSP, S(SSSR), TUR);
@@ -543,6 +868,8 @@ static void lpe_vigilar(void)
 static void lpe_callar(void)
 {
 	rt5640_apaga();
+	if (lpe_dejado)
+		return;
 	if (dma_va)
 		dma_para();
 	else
@@ -559,6 +886,19 @@ static int ini_n(const char *clave, int si_no)
 	if (!h_ini(ini_texto, clave, v, sizeof v) || v[0] < '0' || v[0] > '9')
 		return si_no;
 	return v[0] - '0';
+}
+
+/* un número entero de SONIDO.INI (-1: no está) */
+static int ini_num_(const char *clave)
+{
+	char v[16];
+	int n = 0, i;
+
+	if (!h_ini(ini_texto, clave, v, sizeof v) || v[0] < '0' || v[0] > '9')
+		return -1;
+	for (i = 0; v[i] >= '0' && v[i] <= '9' && i < 6; i++)
+		n = n * 10 + v[i] - '0';
+	return n;
 }
 
 /* la función de una patilla de GPSCORE (los 3 bits bajos de su CONF0): se
@@ -648,6 +988,30 @@ static void error_(const char *que)
 	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail)");
 	lpe_apunta("NO VA: %s", que);
 	guarda_registro();
+	lpe_paso_fin();
+}
+
+/* (SONIDO-3) el LPE de este equipo, para servicio.c: 1 si el núcleo dice que
+ * lo hay (con o sin su códec). Abre la caja negra */
+int lpe_hay(void)
+{
+	static int visto = -1;
+	int r;
+
+	if (visto >= 0)
+		return visto;
+#ifdef LPE_SIM
+	r = sim_ficha(&ficha);
+#else
+	r = (int)sc(SC_LPE, 0, (u32)&ficha, sizeof ficha);
+#endif
+	visto = (r == 1 || (r == 0 && (ficha.hay & 1))) && ficha.version == 1;
+	if (visto) {
+		reg_n = 0;
+		reg_t0 = ahora_us();
+		lpe_caja_abre();
+	}
+	return visto;
 }
 
 int lpe_buscar(struct tarjeta *t)
@@ -655,8 +1019,10 @@ int lpe_buscar(struct tarjeta *t)
 	static const u32 hs_de[3][2] = { { 1, 0 }, { 3, 2 }, { 5, 4 } };	/* la transmisión de cada SSP, y la otra por si van al revés */
 	char codec[48];
 	u32 v, ritmo, k;
-	int r, prueba, mem, modo, h, dram, i, u;
+	int r, prueba, mem, modo, h, dram, i, u, con_ram, con_dma, pitidos_mal = 0;
 
+	if (!lpe_hay())
+		return 0;
 #ifdef LPE_SIM
 	r = sim_ficha(&ficha);
 #else
@@ -665,77 +1031,126 @@ int lpe_buscar(struct tarjeta *t)
 	if (r != 1 || ficha.version != 1) {
 		if (r == 0 && (ficha.hay & 1))
 			h_apunta("LPE: hay LPE, pero no su códec por I2C (mire ARRANQUE.TXT: «lpe:»)");
+		lpe_paso_fin();
 		return 0;
 	}
-	reg_n = 0;
-	reg_t0 = ahora_us();
+	limite = ahora_us() + PLAZO_US;
 	rearranques = vacios = 0;
 	jack_visto = -2;
 	alt_puesto = 1;
 	dma_va = 0;
+	lpe_dejado = 0;
 	lpe_apunta("LPE: %s en %08Xh (configuración PCI en %08Xh), %u interrupciones%s; códec %s en la I2C%u, %02Xh; PMC en %08Xh", ficha.hid_lpe, ficha.base0,
 		   ficha.base1, ficha.n_irq, ficha.cr ? " (Bay Trail-CR)" : "", ficha.hid_codec, ficha.i2c_uid, ficha.esclavo, ficha.pmc);
-	if (!pon_zonas()) {
-		error_("no se pueden poner a la vista los registros del LPE");
+	if (ultimo_clavado >= 0)
+		lpe_apunta("CAJA NEGRA: la vez anterior el equipo se quedó CLAVADO en el paso %s. Ese paso ya no se hace; el registro de esa vez está en SONIDO.CLV. Clavados hasta ahora: %u",
+			   ultimo_que, clavados);
+	else if (clavados)
+		lpe_apunta("CAJA NEGRA: pasos que clavaron el equipo otras veces y no se hacen: %u (SONIDO.PAS)", clavados);
+	if (clavados >= MAX_CLAVADOS) {
+		error_("el equipo se ha quedado clavado ya cuatro veces con el sonido: no se intenta más (borre SONIDO.PAS para probar otra vez)");
 		return 0;
 	}
 	prueba = ini_n("lpe_prueba", 0);
 	forzar_patillas = ini_n("lpe_patillas", 0);
 	con_jack = ini_n("lpe_jack", 0);
+	con_ram = ini_n("lpe_ram", 1);
+	con_dma = ini_n("lpe_dma", 1);
+	/* (solo con el LPE de mentira del núcleo, «lpesim»: las pruebas de la caja negra) */
+	clava_en = (ficha.hay & 4) ? ini_num_("lpe_clava") : -1;
+	if (!lpe_paso(P_ZONAS, "poner a la vista los registros del LPE, del PMC y de las patillas")) {
+		error_("el equipo se quedó clavado al poner a la vista los registros del LPE: no se intenta");
+		return 0;
+	}
+	if (!pon_zonas()) {
+		error_("no se pueden poner a la vista los registros del LPE");
+		return 0;
+	}
+	mide_ciclos();
+	lpe_apunta("procesador: %u ciclos por milisegundo%s", ciclos_ms, ciclos_ms ? "" : " (no se sabe: los tramos de los pitidos, por la cuenta)");
 	puerto = ficha.cr ? 0 : 2;
 	if ((i = ini_n("lpe_ssp", 9)) == 0 || i == 2)
 		puerto = i;
 	/* 1. el LPE, a D0, con la memoria y el DMA permitidos */
+	if (!lpe_paso(P_D0, "el LPE, a D0 (el PMCSR de su configuración PCI)")) {
+		error_("el equipo se quedó clavado al encender el LPE (D0): no se intenta");
+		return 0;
+	}
 #ifndef LPE_SIM
 	if (zona[Z_CFG])
 #endif
 	{
 		v = LEE(Z_CFG, 0x84);
 		lpe_apunta("LPE: PMCSR %08Xh (D%u), orden PCI %04Xh, identificador %08Xh", v, v & 3, LEE(Z_CFG, 0x04) & 0xFFFF, LEE(Z_CFG, 0x00));
-		if (v & 3) {
-			ESC(Z_CFG, 0x84, v & ~3u);
-			lpe_espera_ms(10);
-			lpe_apunta("LPE: estaba dormido: a D0 (PMCSR ahora %08Xh)", LEE(Z_CFG, 0x84));
+		if (v == 0xFFFFFFFF)
+			lpe_apunta("LPE: su configuración PCI no contesta (todo FFh): no se toca");
+		else {
+			if (v & 3) {
+				ESC(Z_CFG, 0x84, v & ~3u);
+				lpe_espera_ms(10);
+				lpe_apunta("LPE: estaba dormido: a D0 (PMCSR ahora %08Xh)", LEE(Z_CFG, 0x84));
+				/* (lo que tarda en despertar del todo, antes de tocar sus registros) */
+				lpe_espera_ms(40);
+			}
+			v = LEE(Z_CFG, 0x04);
+			if ((v & 6) != 6) {
+				ESC(Z_CFG, 0x04, v | 6);
+				lpe_apunta("LPE: orden PCI: se permiten la memoria y el DMA (ahora %04Xh)", LEE(Z_CFG, 0x04) & 0xFFFF);
+			}
 		}
-		v = LEE(Z_CFG, 0x04);
-		if ((v & 6) != 6) {
-			ESC(Z_CFG, 0x04, v | 6);
-			lpe_apunta("LPE: orden PCI: se permiten la memoria y el DMA (ahora %04Xh)", LEE(Z_CFG, 0x04) & 0xFFFF);
-		}
+	}
+	if (!lpe_paso(P_SHIM, "leer el SHIM del LPE (sus primeros registros)")) {
+		error_("el equipo se quedó clavado al leer los registros del LPE: no se intenta");
+		return 0;
 	}
 	lpe_apunta("SHIM: CSR %08Xh PISR %08Xh PIMR %08Xh ISRX %08Xh IMRX %08Xh CLKCTL %08Xh; M/N del SSP0 %08Xh/%08Xh, del SSP2 %08Xh/%08Xh", LEE(Z_SHIM, SH_CSR),
 		   LEE(Z_SHIM, SH_PISR), LEE(Z_SHIM, SH_PIMR), LEE(Z_SHIM, SH_ISRX), LEE(Z_SHIM, SH_IMRX), LEE(Z_SHIM, SH_CLKCTL), LEE(Z_SHIM, SH_DIVH(0)),
 		   LEE(Z_SHIM, SH_DIVL(0)), LEE(Z_SHIM, SH_DIVH(2)), LEE(Z_SHIM, SH_DIVL(2)));
+	lpe_apunta("SHIM (más): ISRD %08Xh IMRD %08Xh FR_LAT_REQ %08Xh MISC %08Xh; M/N del SSP1 %08Xh/%08Xh", LEE(Z_SHIM, 0x20), LEE(Z_SHIM, 0x30), LEE(Z_SHIM, 0x80),
+		   LEE(Z_SHIM, 0x88), LEE(Z_SHIM, SH_DIVH(1)), LEE(Z_SHIM, SH_DIVL(1)));
 	if (LEE(Z_SHIM, SH_CSR) == 0xFFFFFFFF && LEE(Z_SSP, SSCR0) == 0xFFFFFFFF) {
 		error_("los registros del LPE no contestan (todo FFh): sin corriente o sin reloj");
 		return 0;
 	}
-	/* (sus interrupciones del SSP no se usan: tapadas) */
-	ESC(Z_SHIM, SH_IMRX, LEE(Z_SHIM, SH_IMRX) | 0x38);
+	/* (sus interrupciones no se usan: tapadas todas, las del SSP y las de los mensajes del DSP) */
+	ESC(Z_SHIM, SH_IMRX, LEE(Z_SHIM, SH_IMRX) | 0x3B);
 	/* 2. el reloj del códec: PLT_CLK3 del PMC, forzado y a 19,2 MHz */
 #ifndef LPE_SIM
 	if (zona[Z_PMC])
 #endif
-	{
+	if (lpe_paso(P_RELOJ, "el reloj del códec (PLT_CLK3 del PMC), forzado y a 19,2 MHz")) {
 		v = LEE(Z_PMC, 0x6C);
-		ESC(Z_PMC, 0x6C, (v & ~7u) | 5);
-		lpe_apunta("PMC: los relojes PLT_CLK0 a 5: %Xh %Xh %Xh %Xh %Xh %Xh; el 3 (MCLK del códec) estaba en %Xh: forzado a 19,2 MHz (ahora %Xh)", LEE(Z_PMC, 0x60),
-			   LEE(Z_PMC, 0x64), LEE(Z_PMC, 0x68), v, LEE(Z_PMC, 0x70), LEE(Z_PMC, 0x74), v, LEE(Z_PMC, 0x6C));
+		if (v == 0xFFFFFFFF)
+			lpe_apunta("PMC: no contesta (todo FFh): el reloj del códec no se toca");
+		else {
+			ESC(Z_PMC, 0x6C, (v & ~7u) | 5);
+			lpe_apunta("PMC: los relojes PLT_CLK0 a 5: %Xh %Xh %Xh %Xh %Xh %Xh; el 3 (MCLK del códec) estaba en %Xh: forzado a 19,2 MHz (ahora %Xh)", LEE(Z_PMC, 0x60),
+				   LEE(Z_PMC, 0x64), LEE(Z_PMC, 0x68), v, LEE(Z_PMC, 0x70), LEE(Z_PMC, 0x74), v, LEE(Z_PMC, 0x6C));
+		}
 	}
 	patilla("PLT_CLK3 (MCLK)", 0x680);
 	lpe_espera_ms(20);
 	/* 3. el códec */
+	if (!lpe_paso(P_CODEC, "preguntar al códec quién es (I2C%u, %02Xh)", ficha.i2c_uid, ficha.esclavo)) {
+		error_("el equipo se quedó clavado al hablar con el códec por I2C: no se intenta");
+		return 0;
+	}
 	if (!rt5640_identifica(codec, sizeof codec)) {
 		formatear(estado.codec, sizeof estado.codec, "%s", codec);
 		error_(codec);
 		return 0;
 	}
 	formatear(estado.codec, sizeof estado.codec, "%s (I2C%u, %02Xh)", codec, ficha.i2c_uid, ficha.esclavo);
+	if (!lpe_paso(P_CODEC_ENCIENDE, "reiniciar y encender el códec (su reloj, sus interfaces y sus DAC)")) {
+		error_("el equipo se quedó clavado al encender el códec: no se intenta");
+		return 0;
+	}
 	if (rt5640_enciende(19200000, 1)) {
 		error_("el códec no se deja programar por I2C");
 		return 0;
 	}
-	rt5640_jack_prepara();
+	if (lpe_paso(P_JACK, "el jack de los auriculares (JD2 del códec) y las patillas, que solo se dicen"))
+		rt5640_jack_prepara();
 	/* (las patillas de la interrupción del códec y de los auriculares: solo se dicen) */
 	lpe_apunta("patillas (GPSUS): la del códec %08Xh = %08Xh; las del AMCR: %08Xh = %08Xh y %08Xh = %08Xh", ficha.pad_int,
 		   ficha.pad_int ? LEE(Z_SUS, ficha.pad_int & 0xFFF) : 0, ficha.am_pad[0], ficha.am_pad[0] ? LEE(Z_SUS, ficha.am_pad[0] & 0xFFF) : 0,
@@ -750,6 +1165,10 @@ int lpe_buscar(struct tarjeta *t)
 
 		for (i = 0; i < 2; i++) {
 			puerto = i ? 2 : 0;
+			if (!lpe_paso(P_SSP + puerto, "medir a qué ritmo corre el SSP%d (a mano, con silencio)", puerto)) {
+				n += 2;
+				continue;
+			}
 			patillas_ssp(puerto);
 			reloj_ssp = 25000000;
 			ritmo = ssp_mide();
@@ -760,14 +1179,31 @@ int lpe_buscar(struct tarjeta *t)
 				n += 2;
 				continue;
 			}
+			/* (SONIDO-3) el ritmo con el divisor que se va a usar, medido ANTES
+			 * de pitar: tiene que ser el de 48 kHz (96000 muestras o 48000 tramas) */
+			ritmo = ssp_mide();
+			k = por_trama ? 48000 : 96000;
+			lpe_apunta("SSP%d: con el divisor de %u Hz, %u entradas por segundo (hacen falta %u)", puerto, reloj_ssp, ritmo, k);
+			if (ritmo < k - k / 6 || ritmo > k + k / 6) {
+				lpe_apunta("SSP%d: con ese divisor no va al ritmo de 48 kHz: sin pitidos por él", puerto);
+				ssp_dice("mal ritmo");
+				n += 2;
+				continue;
+			}
 			for (h = 0; h < 2; h++) {
 				n++;
+				if (pitidos_mal || fuera_de_plazo() || !lpe_paso(P_PITIDO + n, "%d pitido(s) a mano por el SSP%d y %s", n, puerto, h ? "los auriculares" : "los altavoces"))
+					continue;
 				rt5640_altavoces(h == 0);
 				rt5640_auriculares(h == 1);
 				lpe_espera_ms(300);
 				lpe_apunta("PRUEBA: %d pitido(s) por el SSP%d y %s", n, puerto, h ? "los AURICULARES" : "los ALTAVOCES");
 				for (k = 0; k < (u32)n; k++) {
-					pio_tono(880, 180);
+					if (pio_tono(880, 180) == 1) {
+						/* (el SSP ha dejado de correr: ni este pitido ni los de después) */
+						pitidos_mal = 1;
+						break;
+					}
 					lpe_espera_ms(180);
 				}
 				rt5640_altavoces(0);
@@ -778,21 +1214,35 @@ int lpe_buscar(struct tarjeta *t)
 		puerto = mio;
 		guarda_registro();
 	}
-	patillas_ssp(puerto);
-	reloj_ssp = 25000000;
-	ritmo = ssp_mide();
-	lpe_apunta("SSP%d: su cola se vacía a %u entradas por segundo", puerto, ritmo);
-	if (!ssp_clasifica(ritmo)) {
-		/* ese puerto no corre: el otro (el SSP0 y el SSP2 son los que se usan para el códec) */
-		ssp_dice("no corre");
-		puerto = puerto ? 0 : 2;
+	if (rt5640_perdido()) {
+		error_("el códec ha dejado de contestar por I2C");
+		return 0;
+	}
+	r = lpe_paso(P_SSP + puerto, "medir a qué ritmo corre el SSP%d", puerto);
+	ritmo = 0;
+	if (r) {
 		patillas_ssp(puerto);
 		reloj_ssp = 25000000;
 		ritmo = ssp_mide();
-		lpe_apunta("SSP%d (el otro): su cola se vacía a %u entradas por segundo", puerto, ritmo);
-		if (!ssp_clasifica(ritmo)) {
+		lpe_apunta("SSP%d: su cola se vacía a %u entradas por segundo", puerto, ritmo);
+	}
+	if (!r || !ssp_clasifica(ritmo)) {
+		/* ese puerto no corre: el otro (el SSP0 y el SSP2 son los que se usan para el códec) */
+		if (r)
 			ssp_dice("no corre");
+		puerto = puerto ? 0 : 2;
+		ritmo = 0;
+		if ((r = lpe_paso(P_SSP + puerto, "medir a qué ritmo corre el SSP%d (el otro)", puerto))) {
+			patillas_ssp(puerto);
+			reloj_ssp = 25000000;
+			ritmo = ssp_mide();
+			lpe_apunta("SSP%d (el otro): su cola se vacía a %u entradas por segundo", puerto, ritmo);
+		}
+		if (!r || !ssp_clasifica(ritmo)) {
+			if (r)
+				ssp_dice("no corre");
 			error_("el SSP del LPE no corre (su cola no se vacía): sin reloj");
+			rt5640_apaga();
 			return 0;
 		}
 	}
@@ -804,13 +1254,28 @@ int lpe_buscar(struct tarjeta *t)
 	lpe_apunta("SSP%d: reloj de %u Hz; cada entrada de la cola es %s", puerto, reloj_ssp, por_trama ? "una trama (los dos canales)" : "una muestra");
 	ssp_dice("listo");
 	/* 5. el códec, sonando por las dos salidas (hasta saber cómo dice lo del jack) */
-	r = rt5640_altavoces(1) | rt5640_auriculares(1);
-	if (r || rt5640_fallos())
-		lpe_apunta("códec: %d transferencias I2C han fallado al encender las salidas", rt5640_fallos());
-	rt5640_vuelca("listo");
+	if (lpe_paso(P_SALIDAS, "encender las dos salidas del códec (altavoces y auriculares)")) {
+		r = rt5640_altavoces(1) | rt5640_auriculares(1);
+		if (r || rt5640_fallos())
+			lpe_apunta("códec: %d transferencias I2C han fallado al encender las salidas", rt5640_fallos());
+		rt5640_vuelca("listo");
+	}
+	if (rt5640_perdido()) {
+		error_("el códec ha dejado de contestar por I2C");
+		return 0;
+	}
+	if (!con_dma) {
+		error_("«lpe_dma=0» en SONIDO.INI: el DMA no se prueba (sin él no hay sonido: solo los pitidos a mano)");
+		rt5640_apaga();
+		return 0;
+	}
 	/* 6. el DMA: se prueba hasta dar con un modo que dé vueltas */
-	dram = dram_va();
+	dram = lpe_paso(P_DRAM, "probar si se puede escribir en la DRAM del DSP") ? dram_va() : 0;
 	lpe_apunta("DRAM del DSP: %s desde aquí (CSR %08Xh)", dram ? "se puede escribir y leer" : "NO se puede escribir", LEE(Z_SHIM, SH_CSR));
+	if (!con_ram)
+		lpe_apunta("«lpe_ram=0» en SONIDO.INI: el DMA no se prueba con el anillo en la memoria del equipo");
+	else if (con_ram < 2)
+		lpe_apunta("DMA: con el anillo en la memoria del equipo solo se prueba la recarga automática (el DMA solo lee de ella); la lista enlazada, solo en la DRAM del DSP («lpe_ram=2» la prueba también)");
 	visto_raro = 0;
 	for (u = 0; u < 2 && !dma_va; u++) {
 	/* (la segunda vuelta, solo si la lectura se salía del anillo o iba hacia
@@ -822,18 +1287,32 @@ int lpe_buscar(struct tarjeta *t)
 		for (mem = 0; mem < 2 && !dma_va; mem++) {
 			if (mem == 0 && !dram)
 				continue;
-			if (mem == 1 && i == 1)
-				continue;	/* (la del equipo ya se ha probado) */
+			if (mem == 1 && (i == 1 || !con_ram))
+				continue;	/* (la del equipo ya se ha probado, o no se quiere) */
 			for (h = 0; h < 2 && !dma_va; h++)
-				for (modo = 0; modo < 2 && !dma_va; modo++)
+				for (modo = 0; modo < 2 && !dma_va; modo++) {
+					if (fuera_de_plazo() || no_contesta())
+						continue;
+					/* (SONIDO-3) con el anillo en la memoria del equipo, SOLO la recarga
+					 * automática: ahí el DMA no hace más que LEER del anillo. Con la
+					 * lista enlazada lee la lista de la memoria y escribe en ella lo
+					 * hecho: si no viera la memoria donde se cree, haría lo que dijera
+					 * lo que encontrase (también escribir donde fuera). Con «lpe_ram=2»
+					 * en SONIDO.INI se prueba también */
+					if (mem == 1 && modo == 0 && con_ram < 2)
+						continue;
+					if (!lpe_paso(P_DMA + u * 16 + mem * 4 + h * 2 + modo, "probar el DMA con el anillo en %s, %s, handshake %u%s", mem ? "la memoria del equipo" : "la DRAM del DSP",
+						      modo ? "recarga automática" : "lista enlazada", hs_de[puerto][h], u ? ", los trozos en transferencias" : ""))
+						continue;
 					if (dma_prueba(mem, modo, hs_de[puerto][h])) {
 						dma_va = 1;
 						dma_mem = mem;
 						dma_modo = modo;
 						dma_hs = hs_de[puerto][h];
 					}
+				}
 		}
-		if (!dma_va && i == 0 && !dram) {
+		if (!dma_va && i == 0 && !dram && !lpe_vetado(P_DRAM) && lpe_paso(P_DSP, "sacar el DSP del reinicio, parado (para poder escribir en su DRAM)")) {
 			/* la DRAM, con el DSP fuera del reinicio y parado (como para cargarle su programa) */
 			v = LEE(Z_SHIM, SH_CSR);
 			ESC(Z_SHIM, SH_CSR, v | 7);
@@ -851,7 +1330,12 @@ int lpe_buscar(struct tarjeta *t)
 	}
 	guarda_registro();
 	if (!dma_va) {
-		error_("el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)");
+		if (no_contesta())
+			error_("los registros del LPE han dejado de contestar (todo FFh) al probar el DMA");
+		else if (fuera_de_plazo())
+			error_("el sonido tarda demasiado en arrancar (más de 45 s): se deja (mire SONIDO.LOG)");
+		else
+			error_("el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)");
 		rt5640_apaga();
 		return 0;
 	}
@@ -874,5 +1358,6 @@ int lpe_buscar(struct tarjeta *t)
 	t->vigilar = lpe_vigilar;
 	t->callar = lpe_callar;
 	guarda_registro();
+	lpe_paso_fin();
 	return 1;
 }

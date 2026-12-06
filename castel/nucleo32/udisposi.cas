@@ -1932,17 +1932,27 @@ módulo UDisposi
 
     ; (SONIDO-BT) el registro del servicio de sonido, si lo hay (\SONIDO.LOG:
     ; lo escribe SONIDO.BIN con el LPE de las tabletas Bay Trail: lo que ha
-    ; visto en el LPE y en su códec, paso a paso)
+    ; visto en el LPE y en su códec, paso a paso). (SONIDO-3) Y, delante, su
+    ; caja negra (\SONIDO.PAS: los pasos en los que el equipo se quedó
+    ; clavado) y el registro de la última vez que se clavó (\SONIDO.CLV)
     función env_sonido()
+        env_un_sonido("SONIDO.PAS", "== La caja negra del sonido (SONIDO.PAS) ==")
+        env_un_sonido("SONIDO.CLV", "== El registro del sonido de la vez que el equipo se quedó clavado (SONIDO.CLV) ==")
+        env_un_sonido("SONIDO.LOG", "== El registro del sonido (SONIDO.LOG) ==")
+    fin
+
+    función env_un_sonido(nombre: puntero a byte, título: puntero a byte)
         variable ruta: arreglo [40] de byte
         variable letras: nat32
-        en_sistema(ruta, "\\HISPA\\SONIDO.LOG")
+        en_sistema(ruta, "\\HISPA\\")
+        concatenar(ruta, nombre)
         si no rf_abre(ruta) entonces
-            en_sistema(ruta, "\\SONIDO.LOG")
+            en_sistema(ruta, "\\")
+            concatenar(ruta, nombre)
             si no rf_abre(ruta) entonces devolver fin
         fin
         env_pon("\r\n")
-        env_fijo("== El registro del sonido (SONIDO.LOG) ==")
+        env_fijo(título)
         letras := 0
         mientras rf_línea() hacer
             si letras >= 16000 entonces

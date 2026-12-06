@@ -11,7 +11,7 @@
 #define TARJETA_LPE 5
 
 struct lpe_ficha {			/* 112 octetos */
-	u32 version, hay, base0, base1, base2, n_irq, irq0;
+	u32 version, hay, base0, base1, base2, n_irq, irq0;	/* hay: bit 0, el LPE; 1, su códec; 2, (SONIDO-3) el de mentira de las pruebas («lpesim») */
 	u32 i2c_uid, esclavo, hz, pad_int, modo;
 	u32 am_n, am_pad[4];
 	u32 pmc, cr;
@@ -27,6 +27,15 @@ int lpe_buscar(struct tarjeta *t);	/* 1 si hay LPE con su códec y suena */
 int lpe_i2c(const u8 *w, int nw, u8 *r, int nr);	/* con el códec: 0 si va */
 void lpe_apunta(const char *f, ...);	/* a SONIDO.LOG (y al puerto serie) */
 void lpe_espera_ms(u32 ms);
+/* (SONIDO-3) la caja negra (\SONIDO.PAS): el paso que se va a hacer, escrito
+ * en el disco antes de hacerlo; si el equipo se queda clavado, al arrancar
+ * otra vez ese paso no se repite */
+#define LPE_P_SONDAS 1			/* (servicio.c) buscar las tarjetas de siempre: HD Audio, AC'97 y Sound Blaster */
+int lpe_hay(void);			/* 1 si el núcleo dice que este equipo tiene LPE (y abre la caja negra) */
+void lpe_caja_abre(void);
+int lpe_paso(int id, const char *f, ...);	/* 0: ese paso clavó el equipo otra vez: no se hace */
+int lpe_vetado(int id);
+void lpe_paso_fin(void);
 
 /* ---- rt5640.c ---- */
 int rt_lee(u8 reg, u16 *v);
@@ -39,6 +48,7 @@ int rt5640_auriculares(int si);
 int rt5640_jack_prepara(void);
 int rt5640_jack(void);
 int rt5640_fallos(void);
+int rt5640_perdido(void);		/* (SONIDO-3) ha dejado de contestar: ya no se le habla */
 void rt5640_apaga(void);
 void rt5640_vuelca(const char *cuando);
 
@@ -53,6 +63,10 @@ int sim_i2c(const u8 *w, int nw, u8 *r, int nr);
 int sim_ficha(struct lpe_ficha *f);
 u8 *sim_memoria(int cual, u32 *dir_dma);	/* 0: el anillo en la DRAM; 1: su lista; 2 y 3: en la RAM del anfitrión */
 void sim_registro(const char *t);
+void sim_tapa(int si);			/* (SONIDO-3) las interrupciones tapadas (para medir cuánto) */
+u64 sim_ciclos(void);
+int sim_archivo(const char *nombre, char *d, u32 n, int escribir);	/* lee (los octetos, o -1) o escribe (0 si va) */
+void sim_clavado(void);			/* el equipo, clavado a propósito (lpe_clava) */
 #endif
 
 #endif
