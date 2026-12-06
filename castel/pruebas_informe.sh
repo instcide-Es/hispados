@@ -26,6 +26,10 @@
 #      (413). Lo que llega y lo que se enseña antes: sin ninguno de esos datos
 #      (se buscan a propósito); la copia en sus Documentos
 #      (\USUARIOS\BIBLIO2\DOCUMENT\INFDISP.TXT), igual que lo que ha llegado.
+#   2 bis. (TRAVELMATE-2) Con la RTL8139 (la del Acer TravelMate 632XV): el
+#      informe sale; si no sale, dice dónde se queda (la puerta de enlace, el
+#      DNS, el servidor por TCP, el TLS) y lo deja al final de la copia; y con
+#      «RealtekSorda=SI» (no le llega nada «para ella»), el respaldo.
 #   3. Sin red: «NO ENVIADO: no hay red» y la copia, igual.
 #   4. En el escritorio: el botón abajo de la ventana (Mi equipo >
 #      Propiedades), la vista de lo que se manda con «Enviar» y «Cancelar»,
@@ -196,6 +200,83 @@ PY
   if [ -z "$malo" ] && [ -s $Y/vista.txt ]; then
     ok "buscados a propósito, ni en la vista ni en lo que llega: el número de serie (del equipo y de la placa), la etiqueta de inventario, el SKU, el UUID, la MSDM, las claves, la red (SSID), el BSSID y la MAC enteros, la IP pública, el documento, los nombres de los usuarios y del equipo, «<»"
   else ko "sale lo que no debe:$malo"; fi
+  # ---- 2 bis. (TRAVELMATE-2) con la RTL8139, la tarjeta del Acer TravelMate 632XV ----
+  # En el equipo de verdad cogía IP y luego «NO ENVIADO: el servidor no
+  # contesta a tiempo», sin decir más. Aquí: (a) con la RTL8139 de QEMU el
+  # informe sale por HTTPS (tramas grandes de ida y de vuelta); (b) cuando no
+  # sale, dice DÓNDE se queda (la puerta, el DNS, el servidor por TCP, el
+  # TLS) y lo deja al final de la copia; (c) con «RealtekSorda=SI» (la
+  # tarjeta no reconoce su dirección: llega lo de difusión, como el DHCP, y
+  # nada «para ella»), el respaldo: pasa a aceptarlas todas y el informe sale.
+  local PPC PT2 PM PID_C PID_T2 PID_M
+  PPC=$(libre)
+  mkdir -p $I/c/www/informe $I/c/datos/registro; cp $T/informe.php $I/c/www/informe/enviar.php
+  INFORME_DATOS=$I/c/datos INFORME_POR_IP=50 INFORME_POR_DIA=50 php -S 127.0.0.1:$PPC -t $I/c/www > $I/c/php.log 2>&1 &
+  PID_C=$!
+  python3 -I $AQUI/nucleo32/termo/pruebas/tls_delante.py $Y/tls2 $PPC > $Y/tls2.err 2>&1 &
+  PID_T2=$!
+  # el servidor mudo: deja abrir la conexión (TCP) y no dice nada
+  python3 -I -c '
+import socket, sys, time
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(8)
+open(sys.argv[1], "w").write(str(s.getsockname()[1]))
+time.sleep(600)' $Y/mudo.puerto > /dev/null 2>&1 &
+  PID_M=$!
+  for _ in $(seq 50); do [ -s $Y/tls2/puerto ] && [ -s $Y/mudo.puerto ] && break; sleep 0.2; done
+  PT2=$(cat $Y/tls2/puerto 2> /dev/null); PM=$(cat $Y/mudo.puerto 2> /dev/null)
+  local UC="https://10.0.2.2:$PT2/informe/enviar.php"
+  cp $Y/d.img $Y/t.img
+  mcopy -i $Y/t.img $Y/tls2/RAIZ.CER ::HISPA/RAICES/PRUEBA2.CER 2> /dev/null || ko "(TRAVELMATE-2) sin la segunda raíz de prueba: $(tail -n 2 $Y/tls2.err)"
+  cp $Y/t.img $Y/t2.img
+  # (la RTL8139 y una OHCI con el teclado USB, en la misma línea de interrupción, como en el TravelMate: allí, la IRQ 11)
+  ESCRIBE=1 DISCO=$Y/t.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes conred acpicada=1" \
+    QEMU_MAS="$SM -netdev user,id=n0 -device rtl8139,netdev=n0,addr=3 -device pci-ohci,id=o,addr=7 -device usb-kbd,bus=o.0,port=1" \
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 8" "m:\\disposit /enviar /si /servidor=$UC" ":hasta 60 1 disposit: informe: [EN]" \
+    "m:\\disposit /enviar /si /servidor=https://nombre.que.no.existe.invalid/informe/enviar.php" ":hasta 90 3 disposit: informe: [EN]" \
+    "m:\\disposit /enviar /si /servidor=https://10.0.2.2:$PM/informe/enviar.php" ":hasta 120 5 disposit: informe: [EN]" ":pausa 22" > $Y/t.sal 2>&1
+  tr -d '\r' < $Y/t.sal > $Y/t.txt
+  S=$Y/t.txt
+  mira "(TRAVELMATE-2) con la RTL8139: la tarjeta dice quién es y cómo queda; el informe sale por HTTPS (ENVIADO, con su número)" \
+    "^red: rtl8139: RTL8139C+ (TxConfig [0-9A-F]*, revisión PCI 20), puertos [0-9A-F]*$" "^red: rtl8139: en marcha (RxConfig 0000E78E, TxConfig 77800600, estado del enlace [0-9A-F]*)$" \
+    "^disposit: informe: ENVIADO (número de informe 20[0-9]\{6\}-[0-9]\{6\}-[0-9A-F]\{4\})$"
+  mira "(TRAVELMATE-2) si el nombre del servidor no sale: «NO ENVIADO», y dónde se queda: la puerta de enlace contesta y el DNS dice que ese nombre no existe" \
+    "^disposit: informe: NO ENVIADO: no se encuentra el servidor (hispados\.es): ¿hay salida a Internet?$" \
+    "^disposit: informe: diagnóstico: Tarjeta: Realtek RTL8139, a 100 Mbit/s\. IP 10\.0\.2\.15, puerta de enlace 10\.0\.2\.2, DNS 10\.0\.2\.3\.$" \
+    "^disposit: informe: diagnóstico: 1\. La puerta de enlace (10\.0\.2\.2) contesta al ping: sí\.$" \
+    "^disposit: informe: diagnóstico: 2\. El DNS (10\.0\.2\.3) da la dirección de nombre\.que\.no\.existe\.invalid: NO (ese nombre no existe)\.$" \
+    "^disposit: informe: NO ENVIADO: no se encuentra el servidor (hispados\.es): ¿hay salida a Internet?\. Dónde se queda: el DNS (10\.0\.2\.3) contesta, pero dice que el nombre del servidor no existe\.$"
+  mira "(TRAVELMATE-2) si el servidor abre la conexión y calla (como un TLS que no acaba): «no contesta a tiempo», y dónde: el DNS y el TCP van, la conexión segura no; las cuentas de la tarjeta; y la copia lo lleva al final" \
+    "^disposit: informe: NO ENVIADO: el servidor no contesta a tiempo$" \
+    "^disposit: informe: diagnóstico: 3\. Se abre una conexión con el servidor (10\.0\.2\.2, puerto $PM): sí\.$" \
+    "^disposit: informe: diagnóstico: Tramas de la tarjeta: [0-9]* enviadas, [0-9]* recibidas, 0 con error\.$" \
+    "^disposit: informe: NO ENVIADO: el servidor no contesta a tiempo\. Dónde se queda: se llega al servidor (la conexión TCP se abre), pero la conexión segura (TLS) o su respuesta no llegan\.$" \
+    "^Copia guardada en C:.USUARIOS.BIBLIO2.DOCUMENT.INFDISP.TXT, con el diagnóstico de la red al final (para mandarla a mano)\.$" \
+    "red: rtl8139: tramas: [0-9]* enviadas; recibidas, [1-9][0-9]* para esta tarjeta, [0-9]* de difusión y [0-9]* de las demás$" \
+    "^red: rtl8139: envíos abortados 0, sin acabar 0; recepción reiniciada 0 veces, tramas a medias 0$"
+  local i1 i2
+  i1=$(sed -n 's/^usb: controladora OHCI .*, IRQ \([0-9]*\) .*$/\1/p' $S | head -n 1); i2=$(sed -n 's/^red:   función 0, IRQ \([0-9]*\)$/\1/p' $S | head -n 1)
+  if [ -n "$i1" ] && [ "$i1" = "$i2" ] && grep -q "en el puerto 1 (OHCI); teclado$" $S; then ok "(TRAVELMATE-2) todo eso, con la RTL8139 y la OHCI del teclado USB (con el que se ha tecleado) en la misma interrupción (IRQ $i1)"
+  else ko "(TRAVELMATE-2) la RTL8139 y la OHCI no comparten la interrupción (OHCI «$i1», red «$i2»), o no está el teclado USB"; fi
+  if grep -q "rtl8139: (!)" $S; then ko "(TRAVELMATE-2) la RTL8139 de QEMU se queja:"; grep "rtl8139: (!)" $S | head -3 | sed 's/^/        /'; else ok "(TRAVELMATE-2) y la RTL8139 no se queja de nada (ni respaldo, ni reinicios)"; fi
+  if saca $Y/t.img USUARIOS/BIBLIO2/DOCUMENT/INFDISP.TXT $Y/copia3.txt && iconv -f UTF-8 -t UTF-8 $Y/copia3.txt > /dev/null 2>&1 && grep -q '^== Fin del informe ==.$' $Y/copia3.txt \
+     && grep -q '^== El envío no ha salido: dónde se queda (esto NO se ha mandado; está solo en esta copia) ==.$' $Y/copia3.txt \
+     && grep -q "^3\. Se abre una conexión con el servidor (10\.0\.2\.2, puerto $PM): sí\." $Y/copia3.txt && grep -q '^Lo último que ha apuntado el servicio de red:.$' $Y/copia3.txt \
+     && grep -q '^  rtl8139: en marcha' $Y/copia3.txt && ! grep -q 'MAC' <(sed -n '/^== El envío no ha salido/,$p' $Y/copia3.txt); then
+    ok "(TRAVELMATE-2) la copia (INFDISP.TXT): el informe entero y, detrás, dónde se queda el envío y lo último del registro de la red (sin la MAC)"
+  else ko "(TRAVELMATE-2) la copia no lleva el diagnóstico:"; tail -n 12 $Y/copia3.txt 2> /dev/null | sed 's/^/        /'; fi
+  # (c) la tarjeta «sorda»: el respaldo
+  printf 'RealtekSorda=SI\r\n' > $Y/RED.INI
+  mcopy -o -i $Y/t2.img $Y/RED.INI ::HISPA/RED.INI; mcopy -o -i $Y/t2.img $Y/RED.INI ::RED.INI
+  ESCRIBE=1 DISCO=$Y/t2.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes conred acpicada=1" QEMU_MAS="$SM -nic user,model=rtl8139" \
+    $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 8" "m:\\disposit /enviar /si /servidor=$UC" ":hasta 120 1 disposit: informe: \(ENVIADO\|NO ENVIADO.*Dónde\)" ":pausa 2" \
+    "m:\\disposit /enviar /si /servidor=$UC" ":hasta 90 1 disposit: informe: ENVIADO" ":pausa 1" > $Y/t2.sal 2>&1
+  tr -d '\r' < $Y/t2.sal > $Y/t2.txt
+  S=$Y/t2.txt
+  mira "(TRAVELMATE-2) la RTL8139 que no reconoce su dirección (RealtekSorda=SI: coge IP por DHCP, que llega de difusión, y nada más): lo nota, pasa a aceptar todas las tramas, y el informe sale" \
+    "^red: RED.INI: RealtekSorda=SI" "^red: DHCP: IP 10\.0\.2\.15, máscara 255\.255\.255\.0, puerta 10\.0\.2\.2, DNS 10\.0\.2\.3$" \
+    "^red: rtl8139: (!) [0-9]* tramas enviadas y [0-9]* recibidas, pero ninguna para esta tarjeta: se aceptan todas (modo promiscuo) por si no reconoce su dirección$" \
+    "^disposit: informe: ENVIADO (número de informe 20[0-9]\{6\}-[0-9]\{6\}-[0-9A-F]\{4\})$"
+  kill $PID_C $PID_T2 $PID_M 2> /dev/null; wait $PID_C $PID_T2 $PID_M 2> /dev/null
   # ---- 3. sin red ----
   cp $Y/d.img $Y/s.img
   ESCRIBE=1 DISCO=$Y/s.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes acpicada=1" QEMU_MAS="-device usb-ehci,id=e -device usb-tablet,bus=e.0" \
@@ -231,6 +312,6 @@ PY
   miracap "y de vuelta a la lista" id6 texto 500 520 790 545 "Informe NO enviado"
   mira "en el escritorio: la vista, Cancelar (nada) y Enviar (sin red)" "^disposit: informe: la vista de lo que se manda ([0-9]* letras)$" \
     "^disposit: informe: cancelado (no se ha mandado nada)$" "^disposit: informe: NO ENVIADO: no hay red"
-  if ! cat $Y/a.sal $Y/s.sal $Y/w.sal | grep -q "excepción\|\*\*\*"; then ok "y ni una excepción del núcleo"
-  else ko "el núcleo se ha quejado:"; cat $Y/a.sal $Y/s.sal $Y/w.sal | grep "excepción\|\*\*\*" | head -3 | sed 's/^/        /'; fi
+  if ! cat $Y/a.sal $Y/t.sal $Y/t2.sal $Y/s.sal $Y/w.sal | grep -q "excepción\|\*\*\*"; then ok "y ni una excepción del núcleo"
+  else ko "el núcleo se ha quejado:"; cat $Y/a.sal $Y/t.sal $Y/t2.sal $Y/s.sal $Y/w.sal | grep "excepción\|\*\*\*" | head -3 | sed 's/^/        /'; fi
 }

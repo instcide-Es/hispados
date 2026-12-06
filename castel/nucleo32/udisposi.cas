@@ -1917,12 +1917,12 @@ módulo UDisposi
         r := resolver(host, ip)
         dns_bien := no es_error_red(r)
         dns_no_existe := r = NO_RESUELVE
+        si dns_bien entonces ip_a_texto(ip, ta) fin
         d[0] := nat32(dirección(tc[0]))
         d[1] := nat32(dirección(host[0]))
         si texto_a_ip(host, s) entonces
             formatear(l, 300, "2. El servidor va por su dirección (%s): no hace falta el DNS.", dirección(d[1]))
         sino si dns_bien entonces
-            ip_a_texto(ip, ta)
             d[2] := nat32(dirección(ta[0]))
             formatear(l, 300, "2. El DNS (%s) da la dirección de %s: sí (%s).", d)
         sino
