@@ -75,7 +75,7 @@ for c in ${VFAT_CLASES:-12 16 32}; do
     "^borrar: 1000 archivos de nombre largo; la carpeta: 0; vuelven los clusters: cierto$" "^borrar: LEEME2.TXT: 0 y ╢rbol.txt: 0$" "^vfat: hecho"
   mira "$que: el intérprete, con nombres largos entre comillas: MD, «>», COPY (uno, a una carpeta y varios con su nombre largo), REN, TYPE, DIR, DEL, CD y RD" \
     "^ *2 archivo(s) copiado(s)\.$" "^Querida María, ¿qué tal?$" "^CARTAN~1 TXT  *2[0-9]  .*  Carta número 1\.txt$" "^SEGUND~1 TXT  *2[0-9]  .*  Segunda carta, más larga\.txt$" \
-    "^C:.CARTAS DE LA ABUELA$" "; archivos abiertos: 0$" "^\[código 5\]"
+    "^C:.Cartas de la abuela$" "; archivos abiertos: 0$" "^\[código 5\]"
   if grep -q "^No puedo" $S; then ko "$que: alguna orden no ha podido: $(grep '^No puedo' $S | head -3 | tr '\n' ' ')"; fi
   # 3. los jueces de fuera
   if sano $I; then ok "$que: fsck.fat da el disco por sano (sin nombres largos sueltos ni nada) ($(tail -n 1 $P/fsck.txt | sed 's/^[^:]*: //'))"
