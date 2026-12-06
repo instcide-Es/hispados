@@ -345,9 +345,12 @@ int main(int argc, char **argv)
 		Sleep(500);
 		r = TerminateProcess(pi.proc, 7);
 		GetExitCodeProcess(pi.proc, &cod);
-		printf("terminateprocess: %d %u %u", r, cod, WaitForSingleObject(pi.proc, 5000));
-		Sleep(1000);
-		printf(" %s\n", GetFileAttributesA("C:\\JUEGOS\\HLAHIJO.TXT") == 0xFFFFFFFF ? "no_corrio" : "MAL");
+		{
+			u32 w = WaitForSingleObject(pi.proc, 5000);
+			Sleep(1000);
+			/* (el núcleo escribe «^C» en la consola al acabar al hijo: la línea, aparte) */
+			printf("\nterminateprocess: %d %u %u %s\n", r, cod, w, GetFileAttributesA("C:\\JUEGOS\\HLAHIJO.TXT") == 0xFFFFFFFF ? "no_corrio" : "MAL");
+		}
 		CloseHandle(pi.proc);
 		CloseHandle(pi.hilo);
 	}

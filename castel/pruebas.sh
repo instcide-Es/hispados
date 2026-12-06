@@ -4831,7 +4831,7 @@ mira "(HL-ANTOLOGÍA) KERNEL32: VerSetConditionMask y VerifyVersionInfoW (un Win
   "^versetconditionmask: 1b | 4.10: 1 | 6.1: 0 1150$" "^processid: igual | 0 6$" "^toolhelp: HLAK32.EXE varios kernel32 msvcrt 18 | otro: no 5$" "^systemdirectoryw: igual 1 | [0-9]*$" \
   "^privateprofilestringw: 5 \[valor\] \[defecto\] secciones [0-9]* \[seccion\] 0$" "^processmemory: si 1 5 \[hola\] 1 | sin_memoria: 0 299 0 | 1000 1$"
 mira "(HL-ANTOLOGÍA) CreateProcessW con CREATE_SUSPENDED (el hijo no corre hasta ResumeThread; su memoria, no; su código de salida), y TerminateProcess de un hijo que esperaba" \
-  "^createprocessw: 1 espera | memoria_del_hijo: 0 5 | pid: el_suyo | resume: 1 | 0 42 ha_corrido 0$" "^terminateprocess: 1 7 0 no_corrio$"
+  "^createprocessw: 1 espera | memoria_del_hijo: 0 5 | pid: el_suyo | resume: 1 | 0 42 ha_corrido 0$" "terminateprocess: 1 7 0 no_corrio$"
 mira "(HL-ANTOLOGÍA) las colas de temporizadores (periódico, cambiarlo, quitarlo esperando, la cola de por defecto), las esperas con aviso (dos veces, una con tiempo, quitarlas), QueueUserWorkItem, las SList (también con cuatro hilos a la vez), SystemFunction036, FreeLibraryAndExitThread" \
   "^timerqueue: 1 periodico | change: 1 parado | delete: 1 ya_no | por_defecto: 1 0 | deletequeue: 1 | otra_vez: 0 6$" "^registerwait: 1 2 0 | una_vez: 1 2 1 | unregister: 1 1 | ya_no: 2$" \
   "^queueuserworkitem: 1 0$" "^slist: 3 el_ultimo 2 la_lista 0 vacia | cuatro_hilos: 4000 4000$" "^rtlgenrandom: 1 azar$" "^freelibraryandexitthread: 77$" "^FIN HLAK32$"

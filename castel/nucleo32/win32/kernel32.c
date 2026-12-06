@@ -1192,7 +1192,16 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 		}
 		a437(c1, e, sizeof c1);
 	}
-	a437(c2, args, sizeof c2);
+	{
+		/* (HL-ANTOLOGÍA) los argumentos, a la del núcleo sin tocar las «/»
+		 * (a437 las vuelve «\»: «/HIJO» llegaba como «\HIJO») */
+		u32 k;
+		for (k = 0; args[k] && k + 1 < sizeof c2; k++) {
+			u8 c = args[k];
+			c2[k] = c < 128 ? c : t1252_437[c - 128];
+		}
+		c2[k] = 0;
+	}
 	/* (HL-ANTOLOGÍA) CREATE_SUSPENDED: la ficha que hace esperar al nuevo
 	 * hasta ResumeThread (procesos.c) */
 	{
