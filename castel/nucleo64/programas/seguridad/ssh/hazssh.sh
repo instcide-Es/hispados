@@ -29,14 +29,16 @@ CF="-std=gnu11 -O2 -g0 -fno-stack-protector -Wall -Wno-unused-result -Wno-format
 INC="-include $SEG/comun/hispa.h -I$SEG/comun -I$N/hispac -I$N/ssh -I$MC -I$R/terceros/bearssl/inc -I$R/w32/tls -I$U -I$AQUI"
 compila() {   # FUENTE OBJETO [más]
   local c=$1 o=$2; shift 2
-  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" "$SEG/comun" -name '*.h' -newer "$o" 2> /dev/null | head -1)" ]; then
+  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$AQUI" "$SEG/comun" "$N/ssh" -name '*.h' -newer "$o" 2> /dev/null | head -1)" ]; then
     # shellcheck disable=SC2086
     nice "$M" $CF $INC "$@" -c "$c" -o "$o"
   fi
 }
 compila "$SEG/comun/hispa_posix.c" "$O/hispa_posix.o"
 compila "$N/hispac/cripto.c" "$O/cripto.o"
-compila "$N/ssh/ssh.c" "$O/ssh.o" '-DVERSION="SSH-2.0-Hispa64_1.0"'
+# [Hispa-Servidor] con el intercambio poscuántico mlkem768x25519-sha256 (ML-KEM-768: mlkem768.c)
+compila "$N/ssh/ssh.c" "$O/ssh.o" '-DVERSION="SSH-2.0-Hispa64_1.0"' -DSSH_MLKEM
+compila "$N/ssh/mlkem768.c" "$O/mlkem768.o"
 compila "$MC/monocypher.c" "$O/monocypher.o" -w
 compila "$MC/monocypher-ed25519.c" "$O/monocypher-ed25519.o" -w
 compila "$AQUI/llaves.c" "$O/llaves.o"
@@ -50,7 +52,7 @@ if [ -n "${CU_BASE:-}" ]; then
 else
   compila "$U/cuentas.c" "$O/cuentas.o" -w
 fi
-COMUN="$O/hispa_posix.o $O/cripto.o $O/ssh.o $O/llaves.o $O/monocypher.o $O/monocypher-ed25519.o"
+COMUN="$O/hispa_posix.o $O/cripto.o $O/ssh.o $O/mlkem768.o $O/llaves.o $O/monocypher.o $O/monocypher-ed25519.o"
 # shellcheck disable=SC2086
 nice "$M" -static -o "$S/SSH" "$O/ssh64.o" $COMUN "$BS"
 # shellcheck disable=SC2086

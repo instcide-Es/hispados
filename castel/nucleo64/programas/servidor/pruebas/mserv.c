@@ -4,6 +4,7 @@
  * Hispa-64, como servicios o por SSH:
  *   MSERV eco S [TEXTO]   una línea cada S segundos («eco N TEXTO»), sin acabar
  *   MSERV cae CÓDIGO      dice «me caigo» y acaba con ese código
+ *   MSERV dura S CÓDIGO   vive S segundos y acaba con ese código
  *   MSERV yo              quién es (uid, gid, grupos, carpeta, HISPA_*) y se queda
  *   MSERV lento           no hace caso de SIGTERM (para probar el SIGKILL)
  *   MSERV hora            la hora real (ns) y lo que queda de la corrección suave
@@ -67,6 +68,11 @@ int main(int argc, char **argv)
 		printf("me caigo con el código %s\n", argv[2]);
 		usleep(300000);
 		return atoi(argv[2]);
+	}
+	if (argc >= 4 && !strcmp(argv[1], "dura")) {
+		printf("dura: %s s y acabo con %s\n", argv[2], argv[3]);
+		sleep(atoi(argv[2]));
+		return atoi(argv[3]);
 	}
 	if (argc >= 2 && !strcmp(argv[1], "yo")) {
 		gid_t g[40];

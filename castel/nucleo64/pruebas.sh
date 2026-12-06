@@ -3810,6 +3810,17 @@ t7 SEGURIDAD bash "$SEGP/capturas_seguridad.sh" "$T/capseg"
 t7 Escudo bash "$SEGP/escudo.sh" "$T/escudo"
 t7 Escudo bash "$SEGP/escudo_qemu.sh" "$T/escudoq" "$T"
 t7 SSH env HISPA64="$T" bash "$SEGP/ssh.sh" "$T/ssh"
+# ---- [servidor] Hispa-Servidor, fase 0 (docs/64/SERVIDOR.md) ----
+# programas/servidor/pruebas/pruebas_servidor.sh: el gestor de servicios en el
+# anfitrión; ML-KEM y SSH poscuántico contra OpenSSH; y Hispa-64 con
+# «servidor» en QEMU (los servicios, el cortafuegos de serie, la hora por la
+# red, SYN cookies, --recupera, los vetos y apagar en orden)
+while IFS= read -r l; do
+  case "$l" in
+    "  bien: "*) ok "[servidor] ${l#  bien: }" ;;
+    "  MAL:  "*) ko "[servidor] ${l#  MAL:  }" ;;
+  esac
+done < <(nice bash "$AQUI/programas/servidor/pruebas/pruebas_servidor.sh" "$T" 2>&1)
 # ---- [juegos] los juegos (docs/64/HISPA-64.md, «Los juegos») ----
 # La imagen con el paquete «juegos» (JUEGOS=1: SDL 2, las consolas, los
 # juegos; y, en la de las pruebas, MSDL, MJUEGOS, los guiones y la ROM FALSA
