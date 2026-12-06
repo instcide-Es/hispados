@@ -135,13 +135,26 @@ static void cabecera_tabla(double y)
 	txt(C_IMP, y + 14, "Importe", 8.5, 1, TINTA, DCHA);
 }
 
+/* (auditoría 06/12/2026) el borrador: arriba, en cada página, una banda bien
+ * visible (en la ventana se puede ver cómo queda antes de emitirla, pero ese
+ * papel no vale como factura) */
+#define BORRADOR "BORRADOR — sin validez como factura"
+static void banda_borrador(void)
+{
+	if (F->emitida)
+		return;
+	pdf_rect(S, M, 8, AN - 2 * M, 22, 0xFFE9A8u);
+	pdf_raya(S, M, 30, AN - M, 30, 1.2, TINTA);
+	txt(AN / 2, 24, BORRADOR, 13, 1, TINTA, CENTRO);
+}
+
 static void pie_pagina(const fa_libro *b)
 {
 	char t[80];
 
 	if (b->e.pie[0])
 		parte(M, AL - 46, AN - 2 * M, b->e.pie, 7, 0, GRIS, 9, 1);
-	snprintf(t, sizeof t, "%s · página %d", F->numero, pagina);
+	snprintf(t, sizeof t, "%s · página %d", F->emitida ? F->numero : BORRADOR, pagina);
 	txt(AN - M, AL - 22, t, 7.5, 0, GRIS, DCHA);
 }
 
@@ -151,7 +164,8 @@ static double pagina_nueva(const fa_libro *b)
 
 	pdf_pagina(S, AN, AL);
 	pagina++;
-	snprintf(t, sizeof t, "%s %s (sigue)", F->rectifica[0] ? "Factura rectificativa" : "Factura", F->numero);
+	banda_borrador();
+	snprintf(t, sizeof t, "%s %s (sigue)", F->rectifica[0] ? "Factura rectificativa" : "Factura", F->emitida ? F->numero : "(borrador, sin número)");
 	txt(M, 50, t, 11, 1, TINTA, IZQ);
 	cabecera_tabla(66);
 	return 66 + 20;
@@ -200,11 +214,12 @@ int fa_pdf(const fa_libro *b, int i, bufer *sal)
 	S = pdf_nuevo();
 	if (!S)
 		return -1;
-	snprintf(t, sizeof t, "Factura %s", F->numero);
+	snprintf(t, sizeof t, "%s %s", F->emitida ? "Factura" : "Borrador de factura", F->numero);
 	pdf_datos(S, t, e->nombre, F->c_nombre);
 	pdf_productor(S, "Hispa-64, Facturas (la Oficina 64)");
 	pdf_pagina(S, AN, AL);
 	pagina = 1;
+	banda_borrador();
 	/* arriba: el logotipo a la izquierda y la empresa a la derecha */
 	logotipo(e->logo, M, 36, 160, 72);
 	y = 46;
@@ -230,9 +245,9 @@ int fa_pdf(const fa_libro *b, int i, bufer *sal)
 	}
 	/* el título, el número y la fecha */
 	y = y < 128 ? 128 : y + 12;
-	txt(M, y + 14, F->rectifica[0] ? "FACTURA RECTIFICATIVA" : "FACTURA", 20, 1, TINTA, IZQ);
+	txt(M, y + 14, F->emitida ? (F->rectifica[0] ? "FACTURA RECTIFICATIVA" : "FACTURA") : (F->rectifica[0] ? "BORRADOR DE RECTIFICATIVA" : "BORRADOR"), 20, 1, TINTA, IZQ);
 	pdf_rect(S, M, y + 22, 60, 3, ACENTO);
-	snprintf(t, sizeof t, "Número: %s", F->numero);
+	snprintf(t, sizeof t, "Número: %s", F->emitida ? F->numero : "sin número (borrador)");
 	txt(AN - M, y + 4, t, 10.5, 1, TINTA, DCHA);
 	fa_fecha_txt(F->fecha, a, sizeof a);
 	snprintf(t, sizeof t, "Fecha: %s", a);
@@ -311,6 +326,7 @@ int fa_pdf(const fa_libro *b, int i, bufer *sal)
 		pie_pagina(b);
 		pdf_pagina(S, AN, AL);
 		pagina++;
+		banda_borrador();
 		y = 50;
 	}
 	y += 22;

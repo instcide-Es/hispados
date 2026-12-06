@@ -52,8 +52,15 @@ typedef struct {
 	char exento[120];	/* (IVA 0) el porqué: «Exenta por el art. 20.Uno.9.º LIVA» */
 } fa_linea;
 
+/* (auditoría 06/12/2026) el estado de una factura (RD 1619/2012, art. 6):
+ * nace en BORRADOR (sin número: numero vacío y num 0; se cambia y se quita
+ * libremente); al EMITIRLA (fa_emite) se le pone el número, el siguiente
+ * de su serie, y desde entonces no se cambia ni se quita: solo su cobro
+ * (cobrada, cobro). Se corrige con una rectificativa. En el archivo,
+ * «estado=borrador» o «estado=emitida»; sin estado (un .FAC de antes), emitida */
 typedef struct {
-	char numero[40];	/* «2026-0001» */
+	int emitida;		/* 0 borrador, 1 emitida */
+	char numero[40];	/* «2026-0001» (el borrador, vacío) */
 	int serie, num;
 	char fecha[11];		/* «2026-11-22» */
 	int cliente;		/* el id (los datos, copiados abajo: lo emitido no cambia) */
@@ -65,7 +72,7 @@ typedef struct {
 	int cobrada;
 	char cobro[11];
 	char pago[120];
-	char nota[260];
+	char nota[260];		/* (sale en el PDF: de una emitida, tampoco se cambia) */
 	fa_linea *l;
 	int nl;
 } fa_factura;
@@ -99,7 +106,11 @@ typedef struct {
 void fa_libro_nuevo(fa_libro *b, int ano);	/* vacío, con las series «AÑO-» y «RAÑO-» */
 void fa_libro_suelta(fa_libro *b);
 /* el archivo: a texto (en *t, de malloc; da el largo) y de texto (0 si va
- * bien; en *error, por qué) */
+ * bien; en *error, por qué). (auditoría 06/12/2026) fa_lee no abre (y no
+ * arregla a ciegas) un libro con dos series del mismo prefijo, una factura
+ * de una serie que no está, una emitida cuyo número no casa con el prefijo
+ * y el num de su serie, dos emitidas con el mismo número o un borrador con
+ * número */
 u32 fa_escribe(const fa_libro *b, char **t);
 int fa_lee(fa_libro *b, const char *t, u32 n, const char **error);
 int fa_lee_archivo(fa_libro *b, const char *ruta, const char **error);
@@ -107,25 +118,39 @@ int fa_lee_archivo(fa_libro *b, const char *ruta, const char **error);
 /* ---- lo de dentro ---- */
 fa_cliente *fa_cliente_id(fa_libro *b, int id);
 fa_producto *fa_producto_id(fa_libro *b, int id);
-int fa_factura_num(const fa_libro *b, const char *numero);	/* el índice, o -1 */
+int fa_factura_num(const fa_libro *b, const char *numero);	/* el índice (de una emitida), o -1 */
 fa_cliente *fa_cliente_nuevo(fa_libro *b);
 fa_producto *fa_producto_nuevo(fa_libro *b);
-/* una factura nueva en la serie, la siguiente de su numeración (sin huecos):
- * da su índice (o -1). Si la fecha es anterior a la de la última de la
- * serie, *aviso lo dice (no se impide: se avisa) */
-int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente, const char **aviso);
-/* la rectificativa de la factura i (en la primera serie rectificativa;
- * si no hay, se crea «R» + la de la original): con las líneas en negativo */
+/* (auditoría 06/12/2026) una factura nueva en la serie, en BORRADOR (sin
+ * número: se lo pone fa_emite): da su índice (o -1) */
+int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente);
+/* (auditoría 06/12/2026) emitir el borrador i: le pone el número siguiente
+ * de las emitidas de su serie (sin huecos) y lo deja fijo. No se emite (da
+ * -1 y en *por, por qué, en español llano) si ya está emitida, si no tiene
+ * líneas, si su fecha es anterior a la de la última emitida de la serie, o
+ * si es una rectificativa sin la original emitida o sin motivo. 0 si va bien */
+int fa_emite(fa_libro *b, int i, const char **por);
+/* el número que le tocaría al emitir en la serie (num: 1, 2...) y la última
+ * emitida de la serie (su índice, o -1) */
+int fa_siguiente(const fa_libro *b, int serie);
+int fa_ultima_emitida(const fa_libro *b, int serie);
+/* ¿se puede cambiar? (solo los borradores; de una emitida, solo el cobro) */
+#define fa_editable(f) (!(f)->emitida)
+/* (auditoría 06/12/2026) la rectificativa de la factura i, que tiene que
+ * estar emitida: un BORRADOR en la serie rectificativa «R» + la de la
+ * original (o la primera rectificativa; si no hay, se crea), que la cita
+ * (rectifica) con su motivo; con las líneas en negativo (anula el total:
+ * se cambian si solo se rectifica una parte). Da su índice, o -1 */
 int fa_rectificativa(fa_libro *b, int i, const char *fecha, const char *motivo);
-/* quitar la factura i: solo la última de su serie (si no, quedaría un
- * hueco). 0 si se ha quitado */
+/* (auditoría 06/12/2026) quitar la factura i: solo un borrador (no tiene
+ * número: no deja hueco). Una emitida no se quita nunca (-1) */
 int fa_factura_quita(fa_libro *b, int i);
-fa_linea *fa_linea_nueva(fa_factura *f);
-void fa_linea_quita(fa_factura *f, int k);
-/* los datos del cliente, copiados a la factura */
+fa_linea *fa_linea_nueva(fa_factura *f);	/* (NULL si está emitida) */
+void fa_linea_quita(fa_factura *f, int k);	/* (nada si está emitida) */
+/* los datos del cliente, copiados a la factura (nada si está emitida) */
 void fa_factura_cliente(fa_libro *b, fa_factura *f, int cliente);
-/* ¿la numeración de cada serie es correlativa, sin huecos, y las fechas
- * van en orden? 0 si todo bien; si no, en d lo que pasa */
+/* ¿la numeración de las emitidas de cada serie es correlativa, sin huecos,
+ * y las fechas van en orden? 0 si todo bien; si no, en d lo que pasa */
 int fa_comprueba(const fa_libro *b, char *d, u32 cabe);
 
 /* ---- las cuentas ---- */
@@ -153,10 +178,12 @@ void fa_fecha_txt(const char *iso, char *d, u32 cabe);
 int fa_nif_valido(const char *nif, const char **por);
 
 /* ---- el libro de facturas emitidas, en CSV (con «;» y la coma
- * decimal; del año, o todas con 0) ---- */
+ * decimal; del año, o todas con 0; solo las emitidas) ---- */
 u32 fa_csv(const fa_libro *b, int ano, char **t);
 
-/* ---- el PDF de una factura (facturas_pdf.c): 0 si va bien ---- */
+/* ---- el PDF de una factura (facturas_pdf.c): 0 si va bien. (auditoría
+ * 06/12/2026) el de un borrador lleva en cada página, bien visible,
+ * «BORRADOR — sin validez como factura» ---- */
 int fa_pdf(const fa_libro *b, int i, bufer *sal);
 
 #endif

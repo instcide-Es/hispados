@@ -132,7 +132,8 @@ u32 fa_escribe(const fa_libro *b, char **t)
 	int i, k;
 
 	buf_txt(&o, "HISPA-FACTURAS 1\n# Facturas de Hispa-64 (la Oficina 64). Texto UTF-8: «clave=valor» por secciones;\n"
-		"# los importes, en euros con punto decimal; los porcentajes, en %; las cantidades, con punto.\n");
+		"# los importes, en euros con punto decimal; los porcentajes, en %; las cantidades, con punto.\n"
+		"# Cada factura, «estado=borrador» (sin número) o «estado=emitida» (sin estado: emitida).\n");
 	buf_txt(&o, "\n[empresa]\n");
 	kv(&o, "nombre", b->e.nombre);
 	kv(&o, "nif", b->e.nif);
@@ -176,9 +177,13 @@ u32 fa_escribe(const fa_libro *b, char **t)
 		const fa_factura *f = &b->f[i];
 
 		buf_txt(&o, "\n[factura]\n");
-		kv(&o, "numero", f->numero);
+		/* (auditoría 06/12/2026) el estado; el borrador, sin número */
+		kv(&o, "estado", f->emitida ? "emitida" : "borrador");
+		if (f->emitida)
+			kv(&o, "numero", f->numero);
 		kv(&o, "serie", b->s[f->serie].prefijo);
-		kvn(&o, "num", f->num, 0);
+		if (f->emitida)
+			kvn(&o, "num", f->num, 0);
 		kv(&o, "fecha", f->fecha);
 		kvn(&o, "cliente", f->cliente, 0);
 		kv(&o, "c_nombre", f->c_nombre);
@@ -255,24 +260,97 @@ static void sin_esc(const char *s, u32 n, char *d, u32 cabe)
 	d[k] = 0;
 }
 
-static int serie_de(fa_libro *b, const char *pre)
+/* (auditoría 06/12/2026) la serie de ese prefijo, o -1: ya no se crea a
+ * ciegas (una factura que cita una serie que no está es un error al abrir) */
+static int serie_de(const fa_libro *b, const char *pre)
 {
 	int i;
 
 	for (i = 0; i < b->ns; i++)
 		if (iguales(b->s[i].prefijo, pre))
 			return i;
-	if (b->ns >= FA_SERIES)
-		return 0;
-	CP(b->s[b->ns].prefijo, pre);
-	CP(b->s[b->ns].nombre, pre);
-	b->s[b->ns].rectificativa = pre[0] == 'R';
-	return b->ns++;
+	return -1;
+}
+
+/* una línea más (sin mirar el estado: para leer el archivo) */
+static fa_linea *linea_mas(fa_factura *f)
+{
+	fa_linea *l = realloc(f->l, (size_t)(f->nl + 1) * sizeof *l);
+
+	if (!l)
+		return NULL;
+	f->l = l;
+	l = &f->l[f->nl++];
+	memset(l, 0, sizeof *l);
+	l->cant = 1000;
+	l->iva = 2100;
+	return l;
+}
+
+static int cmp_numero(const void *a, const void *b)
+{
+	const fa_factura *x = *(fa_factura *const *)a, *y = *(fa_factura *const *)b;
+
+	return strcmp(x->numero, y->numero);
+}
+
+/* (auditoría 06/12/2026) lo leído, ¿vale? 0 si sí; si no, en m (de cabe) por
+ * qué. No se arregla nada: el libro no se abre */
+static int libro_valido(const fa_libro *b, char *m, u32 cabe)
+{
+	const fa_factura **v;
+	int i, k, n = 0;
+
+	for (i = 0; i < b->ns; i++)
+		for (k = i + 1; k < b->ns; k++)
+			if (iguales(b->s[i].prefijo, b->s[k].prefijo)) {
+				snprintf(m, cabe, "hay dos series con el mismo principio de número, «%s»: el libro está mal y no se abre (no se sabría de qué serie es cada factura)", b->s[i].prefijo);
+				return -1;
+			}
+	for (i = 0; i < b->nf; i++) {
+		const fa_factura *f = &b->f[i];
+		char d[64];
+
+		if (f->serie < 0 || f->serie >= b->ns) {
+			snprintf(m, cabe, "la factura %d del archivo no dice de qué serie es, o es de una serie que no está en el libro", i + 1);
+			return -1;
+		}
+		if (!f->emitida) {
+			if (f->numero[0] || f->num) {
+				snprintf(m, cabe, "el borrador %d del archivo tiene número (%s): los borradores no tienen número; el libro está mal y no se abre", i + 1, f->numero[0] ? f->numero : "sin el texto");
+				return -1;
+			}
+			continue;
+		}
+		snprintf(d, sizeof d, "%s%04d", b->s[f->serie].prefijo, f->num);
+		if (f->num < 1 || !iguales(d, f->numero)) {
+			snprintf(m, cabe, "la factura emitida «%s» no casa con su serie «%s» y su número %d (tendría que ser «%s»): el libro está mal y no se abre", f->numero, b->s[f->serie].prefijo, f->num, d);
+			return -1;
+		}
+	}
+	v = malloc((size_t)(b->nf ? b->nf : 1) * sizeof *v);
+	if (!v) {
+		snprintf(m, cabe, "no hay memoria");
+		return -1;
+	}
+	for (i = 0; i < b->nf; i++)
+		if (b->f[i].emitida)
+			v[n++] = &b->f[i];
+	qsort(v, (size_t)n, sizeof *v, cmp_numero);
+	for (i = 1; i < n; i++)
+		if (iguales(v[i]->numero, v[i - 1]->numero)) {
+			snprintf(m, cabe, "hay dos facturas emitidas con el mismo número, %s: el libro está mal y no se abre", v[i]->numero);
+			free(v);
+			return -1;
+		}
+	free(v);
+	return 0;
 }
 
 int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 {
 	enum { NADA, EMP, SER, CLI, PRO, FAC } sec = NADA;
+	static char por[400];
 	u32 i = 0;
 	char v[700];
 	long long x;
@@ -330,6 +408,9 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 					goto sin_memoria;
 				b->f = f;
 				memset(&b->f[b->nf++], 0, sizeof *f);
+				/* (sin «estado=»: un .FAC de antes; emitida, al final) */
+				b->f[b->nf - 1].emitida = -1;
+				b->f[b->nf - 1].serie = -1;
 				sec = FAC;
 			} else
 				sec = NADA;
@@ -347,7 +428,7 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 			clave[lc] = 0;
 			if (sec == FAC && iguales(clave, "linea")) {
 				fa_factura *f = &b->f[b->nf - 1];
-				fa_linea *l = fa_linea_nueva(f);
+				fa_linea *l = linea_mas(f);
 				u32 c0 = k + 1, c;
 				int campo = 0;
 
@@ -413,8 +494,28 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 				fa_factura *f = &b->f[b->nf - 1];
 
 				if (ES("numero")) CP(f->numero, v);
-				else if (ES("serie")) f->serie = serie_de(b, v);
-				else if (ES("num")) NUM(0, f->num);
+				else if (ES("estado")) {
+					/* (auditoría 06/12/2026) */
+					if (iguales(v, "emitida"))
+						f->emitida = 1;
+					else if (iguales(v, "borrador"))
+						f->emitida = 0;
+					else {
+						snprintf(por, sizeof por, "la factura %d del archivo tiene un estado que no se entiende («%.80s»; vale «borrador» o «emitida»): no se abre", b->nf, v);
+						*error = por;
+						fa_libro_suelta(b);
+						return -1;
+					}
+				} else if (ES("serie")) {
+					/* (auditoría 06/12/2026) sin crear series a ciegas */
+					f->serie = serie_de(b, v);
+					if (f->serie < 0) {
+						snprintf(por, sizeof por, "la factura %s%sdice que es de la serie «%.40s», que no está en el libro: el libro está mal y no se abre", f->numero, f->numero[0] ? " " : "", v);
+						*error = por;
+						fa_libro_suelta(b);
+						return -1;
+					}
+				} else if (ES("num")) NUM(0, f->num);
 				else if (ES("fecha")) CP(f->fecha, v);
 				else if (ES("cliente")) NUM(0, f->cliente);
 				else if (ES("c_nombre")) CP(f->c_nombre, v);
@@ -442,6 +543,23 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 		b->ns = 1;
 		CP(b->s[0].prefijo, "F-");
 		CP(b->s[0].nombre, "Facturas");
+	}
+	/* (auditoría 06/12/2026) sin «estado=», emitida (un .FAC de antes); sin
+	 * «serie=», la primera (como antes); y que todo case */
+	{
+		int k;
+
+		for (k = 0; k < b->nf; k++) {
+			if (b->f[k].emitida < 0)
+				b->f[k].emitida = 1;
+			if (b->f[k].serie < 0)
+				b->f[k].serie = 0;
+		}
+	}
+	if (libro_valido(b, por, sizeof por)) {
+		*error = por;
+		fa_libro_suelta(b);
+		return -1;
 	}
 	return 0;
 sin_memoria:
@@ -489,7 +607,7 @@ int fa_factura_num(const fa_libro *b, const char *num)
 	int i;
 
 	for (i = 0; i < b->nf; i++)
-		if (iguales(b->f[i].numero, num))
+		if (b->f[i].emitida && iguales(b->f[i].numero, num))
 			return i;
 	return -1;
 }
@@ -531,21 +649,13 @@ fa_producto *fa_producto_nuevo(fa_libro *b)
 
 fa_linea *fa_linea_nueva(fa_factura *f)
 {
-	fa_linea *l = realloc(f->l, (size_t)(f->nl + 1) * sizeof *l);
-
-	if (!l)
-		return NULL;
-	f->l = l;
-	l = &f->l[f->nl++];
-	memset(l, 0, sizeof *l);
-	l->cant = 1000;
-	l->iva = 2100;
-	return l;
+	/* (auditoría 06/12/2026) a una emitida, no */
+	return fa_editable(f) ? linea_mas(f) : NULL;
 }
 
 void fa_linea_quita(fa_factura *f, int k)
 {
-	if (k < 0 || k >= f->nl)
+	if (k < 0 || k >= f->nl || !fa_editable(f))
 		return;
 	memmove(&f->l[k], &f->l[k + 1], (size_t)(f->nl - k - 1) * sizeof *f->l);
 	f->nl--;
@@ -555,6 +665,8 @@ void fa_factura_cliente(fa_libro *b, fa_factura *f, int cliente)
 {
 	fa_cliente *c = fa_cliente_id(b, cliente);
 
+	if (!fa_editable(f))
+		return;
 	f->cliente = cliente;
 	if (!c)
 		return;
@@ -565,21 +677,28 @@ void fa_factura_cliente(fa_libro *b, fa_factura *f, int cliente)
 	f->recargo = c->recargo;
 }
 
-/* la última de la serie (la de número más alto); -1 si no hay */
-static int ultima_de(const fa_libro *b, int serie)
+/* (auditoría 06/12/2026) la última EMITIDA de la serie (la de número más
+ * alto); -1 si no hay. Los borradores no cuentan */
+int fa_ultima_emitida(const fa_libro *b, int serie)
 {
 	int i, u = -1;
 
 	for (i = 0; i < b->nf; i++)
-		if (b->f[i].serie == serie && (u < 0 || b->f[i].num > b->f[u].num))
+		if (b->f[i].emitida && b->f[i].serie == serie && (u < 0 || b->f[i].num > b->f[u].num))
 			u = i;
 	return u;
 }
 
-int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente, const char **aviso)
+int fa_siguiente(const fa_libro *b, int serie)
+{
+	int u = fa_ultima_emitida(b, serie);
+
+	return u >= 0 ? b->f[u].num + 1 : 1;
+}
+
+int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente)
 {
 	fa_factura *f;
-	int u = ultima_de(b, serie);
 
 	if (serie < 0 || serie >= b->ns)
 		return -1;
@@ -589,37 +708,122 @@ int fa_factura_nueva(fa_libro *b, int serie, const char *fecha, int cliente, con
 	b->f = f;
 	f = &b->f[b->nf];
 	memset(f, 0, sizeof *f);
+	/* (auditoría 06/12/2026) en borrador: sin número (se lo pone fa_emite) */
 	f->serie = serie;
-	f->num = u >= 0 ? b->f[u].num + 1 : 1;
-	snprintf(f->numero, sizeof f->numero, "%s%04d", b->s[serie].prefijo, f->num);
 	CP(f->fecha, fecha);
-	if (aviso)
-		*aviso = u >= 0 && strcmp(fecha, b->f[u].fecha) < 0 ? "la fecha es anterior a la de la última factura de la serie: las facturas tienen que ir en orden" : NULL;
 	f->irpf = b->e.irpf;
 	CP(f->pago, b->e.pago);
 	fa_factura_cliente(b, f, cliente);
 	return b->nf++;
 }
 
+int fa_emite(fa_libro *b, int i, const char **por)
+{
+	static char m[400];
+	fa_factura *f;
+	char iso[11], a[16], c[16];
+	int u, n;
+
+	*por = m;
+	if (i < 0 || i >= b->nf) {
+		snprintf(m, sizeof m, "no hay esa factura");
+		return -1;
+	}
+	f = &b->f[i];
+	if (f->emitida) {
+		snprintf(m, sizeof m, "la factura %s ya está emitida", f->numero);
+		return -1;
+	}
+	if (f->serie < 0 || f->serie >= b->ns) {
+		snprintf(m, sizeof m, "el borrador no tiene serie");
+		return -1;
+	}
+	if (fa_fecha_lee(f->fecha, iso) || !iguales(iso, f->fecha)) {
+		snprintf(m, sizeof m, "la fecha del borrador no vale: póngale una fecha (como 22/11/2026)");
+		return -1;
+	}
+	if (!f->nl) {
+		snprintf(m, sizeof m, "el borrador no tiene líneas: añada lo que se factura antes de emitirlo");
+		return -1;
+	}
+	if (b->s[f->serie].rectificativa && !f->rectifica[0]) {
+		snprintf(m, sizeof m, "es de la serie de rectificativas «%s», pero no dice qué factura rectifica: hágala con «Rectificar» desde la factura que se corrige", b->s[f->serie].prefijo);
+		return -1;
+	}
+	if (f->rectifica[0]) {
+		int o = fa_factura_num(b, f->rectifica);
+
+		if (!b->s[f->serie].rectificativa) {
+			snprintf(m, sizeof m, "una rectificativa tiene que ir en una serie de rectificativas, y «%s» no lo es", b->s[f->serie].prefijo);
+			return -1;
+		}
+		if (o < 0) {
+			snprintf(m, sizeof m, "la factura que rectifica, %s, no está emitida en el libro", f->rectifica);
+			return -1;
+		}
+		if (!f->motivo[0]) {
+			snprintf(m, sizeof m, "falta el motivo de la rectificación (lo pide la ley)");
+			return -1;
+		}
+		if (strcmp(f->fecha, b->f[o].fecha) < 0) {
+			fa_fecha_txt(f->fecha, a, sizeof a);
+			fa_fecha_txt(b->f[o].fecha, c, sizeof c);
+			snprintf(m, sizeof m, "la fecha, %s, es anterior a la de la factura que rectifica (%s, del %s)", a, f->rectifica, c);
+			return -1;
+		}
+	}
+	/* correlativa también en las fechas: no antes que la última emitida */
+	u = fa_ultima_emitida(b, f->serie);
+	if (u >= 0 && strcmp(f->fecha, b->f[u].fecha) < 0) {
+		fa_fecha_txt(f->fecha, a, sizeof a);
+		fa_fecha_txt(b->f[u].fecha, c, sizeof c);
+		snprintf(m, sizeof m, "la fecha, %s, es anterior a la de la última factura emitida de la serie (%s, del %s); las facturas tienen que ir en orden de fecha: póngale el %s o una fecha posterior", a, b->f[u].numero, c, c);
+		return -1;
+	}
+	n = fa_siguiente(b, f->serie);
+	{
+		char d[64];
+
+		snprintf(d, sizeof d, "%s%04d", b->s[f->serie].prefijo, n);
+		if (largo(d) >= sizeof f->numero || fa_factura_num(b, d) >= 0) {
+			snprintf(m, sizeof m, "el número %s ya lo tiene otra factura del libro", d);
+			return -1;
+		}
+		CP(f->numero, d);
+	}
+	f->num = n;
+	f->emitida = 1;
+	*por = NULL;
+	return 0;
+}
+
 int fa_rectificativa(fa_libro *b, int i, const char *fecha, const char *motivo)
 {
 	int s, k, r;
 	fa_factura *o, *f;
+	char p[24];
 
-	if (i < 0 || i >= b->nf)
+	/* (auditoría 06/12/2026) solo de una emitida */
+	if (i < 0 || i >= b->nf || !b->f[i].emitida)
 		return -1;
-	for (s = 0; s < b->ns && !b->s[s].rectificativa; s++)
-		;
+	/* la serie: «R» + la de la original, si la hay y es de rectificativas;
+	 * si no, la primera de rectificativas; si no hay, se hace «R» + la de
+	 * la original */
+	snprintf(p, sizeof p, "R%s", b->s[b->f[i].serie].prefijo);
+	s = serie_de(b, p);
+	if (s < 0 || !b->s[s].rectificativa)
+		for (s = 0; s < b->ns && !b->s[s].rectificativa; s++)
+			;
 	if (s == b->ns) {
-		char p[24];
-
-		if (b->ns >= FA_SERIES)
+		if (b->ns >= FA_SERIES || serie_de(b, p) >= 0)
 			return -1;
-		snprintf(p, sizeof p, "R%s", b->s[b->f[i].serie].prefijo);
-		s = serie_de(b, p);
+		s = b->ns++;
+		memset(&b->s[s], 0, sizeof b->s[s]);
+		CP(b->s[s].prefijo, p);
+		snprintf(b->s[s].nombre, sizeof b->s[s].nombre, "Rectificativas %s", b->s[b->f[i].serie].prefijo);
 		b->s[s].rectificativa = 1;
 	}
-	r = fa_factura_nueva(b, s, fecha, b->f[i].cliente, NULL);
+	r = fa_factura_nueva(b, s, fecha, b->f[i].cliente);
 	if (r < 0)
 		return -1;
 	o = &b->f[i];
@@ -647,7 +851,8 @@ int fa_rectificativa(fa_libro *b, int i, const char *fecha, const char *motivo)
 
 int fa_factura_quita(fa_libro *b, int i)
 {
-	if (i < 0 || i >= b->nf || ultima_de(b, b->f[i].serie) != i)
+	/* (auditoría 06/12/2026) solo un borrador: una emitida, nunca */
+	if (i < 0 || i >= b->nf || b->f[i].emitida)
 		return -1;
 	free(b->f[i].l);
 	memmove(&b->f[i], &b->f[i + 1], (size_t)(b->nf - i - 1) * sizeof *b->f);
@@ -671,8 +876,9 @@ int fa_comprueba(const fa_libro *b, char *d, u32 cabe)
 	if (!v)
 		return -1;
 	for (s = 0; s < b->ns; s++) {
+		/* (auditoría 06/12/2026) solo las emitidas: los borradores no tienen número */
 		for (n = i = 0; i < b->nf; i++)
-			if (b->f[i].serie == s)
+			if (b->f[i].emitida && b->f[i].serie == s)
 				v[n++] = &b->f[i];
 		qsort(v, (size_t)n, sizeof *v, cmp_num);
 		for (i = 0; i < n; i++) {
@@ -1017,8 +1223,9 @@ u32 fa_csv(const fa_libro *b, int ano, char **t)
 	*t = NULL;
 	if (!v)
 		return 0;
+	/* (auditoría 06/12/2026) solo las emitidas: un borrador no es una factura */
 	for (i = 0; i < b->nf; i++)
-		if (!ano || atoi(b->f[i].fecha) == ano)
+		if (b->f[i].emitida && (!ano || atoi(b->f[i].fecha) == ano))
 			v[n++] = &b->f[i];
 	qsort(v, (size_t)n, sizeof *v, cmp_fecha);
 	buf_txt(&o, "Fecha;Número;Rectifica a;Cliente;NIF;Base imponible;Cuota de IVA;Recargo de equivalencia;Retención de IRPF;Total;Estado\n");

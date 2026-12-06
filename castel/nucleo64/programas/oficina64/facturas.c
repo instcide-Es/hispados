@@ -7,7 +7,10 @@
  * sus líneas y sus totales. Deshacer sin límite, el guardado automático con
  * la recuperación, el PDF al momento, imprimir y el libro en CSV.
  * Sin ventana (las pruebas y los guiones): --muestra, --totales, --pdf,
- * --csv, --comprueba, --nif, --nueva, --quita, --rectifica, --vuelca. */
+ * --csv, --comprueba, --nif, --nueva, --quita, --rectifica, --vuelca; y
+ * (auditoría 06/12/2026) --linea, --fecha, --cobrada y --emite. Las
+ * facturas nacen en borrador («Borrador N», sin número) y se emiten
+ * («Emitir», Ctrl+E): entonces se les pone el número y ya no se cambian. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -34,16 +37,18 @@ enum {
 	O_CLI_NUEVO, O_CLI_CAMBIA, O_CLI_QUITA, O_CLI_FACTURA,
 	O_PRO_NUEVO, O_PRO_CAMBIA, O_PRO_QUITA,
 	O_EMPRESA, O_LOGO, O_LOGO_QUITA, O_SERIE, O_COMPRUEBA,
-	O_VER_TODAS, O_VER_PEND, O_VER_COBR, O_NUEVO_LIBRO
+	O_VER_TODAS, O_VER_PEND, O_VER_COBR, O_NUEVO_LIBRO, O_EMITIR
 };
 enum { P_FACTURAS, P_CLIENTES, P_PRODUCTOS, P_EMPRESA, P_VER };
 
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define SEP { .tipo = UB_SEPARA }
 static ui_boton c_fact[] = {
-	B(O_NUEVA, UB_BOTON, IC_NUEVO, "Una factura nueva, la siguiente de la serie (Ctrl+U)", "Nueva"),
-	B(O_CAMBIA_F, UB_BOTON, IC_NADA, "Cambiar la fecha, el cliente, la retención o la forma de pago (Intro)", "Datos"),
-	B(O_RECTIFICA, UB_BOTON, IC_NADA, "Hacer la factura rectificativa de la elegida", "Rectificar"),
+	B(O_NUEVA, UB_BOTON, IC_NUEVO, "Una factura nueva, en borrador: el número se le pone al emitirla (Ctrl+U)", "Nueva"),
+	B(O_CAMBIA_F, UB_BOTON, IC_NADA, "Cambiar la fecha, el cliente, la retención o la forma de pago del borrador; de una emitida, solo el cobro (Intro)", "Datos"),
+	/* (auditoría 06/12/2026) */
+	B(O_EMITIR, UB_BOTON, IC_NADA, "Emitir el borrador: se le pone su número y ya no se podrá cambiar (Ctrl+E)", "Emitir"),
+	B(O_RECTIFICA, UB_BOTON, IC_NADA, "Corregir o anular la factura emitida: se hace una rectificativa", "Rectificar"),
 	SEP,
 	B(O_LINEA_NUEVA, UB_BOTON, IC_TABLA, "Añadir una línea (un producto o lo que sea) (Ctrl+L)", "Añadir línea"),
 	B(O_LINEA_CAMBIA, UB_BOTON, IC_NADA, "Cambiar la línea elegida", "Cambiar línea"),
@@ -55,7 +60,7 @@ static ui_boton c_fact[] = {
 	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir la factura", "Imprimir"),
 	B(O_CSV, UB_BOTON, IC_NADA, "El libro de facturas emitidas del año, en CSV (para la gestoría o Cuentas)", "Libro CSV"),
 	SEP,
-	B(O_QUITA_F, UB_BOTON, IC_NADA, "Quitar la factura (solo la última de su serie: no se dejan huecos)", "Quitar"),
+	B(O_QUITA_F, UB_BOTON, IC_NADA, "Quitar el borrador (una factura emitida no se quita: se corrige con una rectificativa)", "Quitar"),
 };
 static ui_boton c_cli[] = {
 	B(O_CLI_NUEVO, UB_BOTON, IC_NUEVO, "Un cliente nuevo (Ctrl+U)", "Nuevo cliente"),
@@ -124,6 +129,43 @@ static int ano_de_hoy(void)
 static fa_factura *factura(void)
 {
 	return sel_f >= 0 && sel_f < L.nf ? &L.f[sel_f] : NULL;
+}
+
+/* (auditoría 06/12/2026) los borradores no tienen número: «Borrador N» (N,
+ * el orden entre los borradores del libro); y de vuelta, el N-ésimo */
+static int borrador_n(const fa_libro *b, int i)
+{
+	int k, n = 0;
+
+	for (k = 0; k <= i && k < b->nf; k++)
+		if (!b->f[k].emitida)
+			n++;
+	return n;
+}
+
+static int borrador_i(const fa_libro *b, int n)
+{
+	int k;
+
+	for (k = 0; k < b->nf; k++)
+		if (!b->f[k].emitida && --n == 0)
+			return k;
+	return -1;
+}
+
+static const char *nombre_f(const fa_libro *b, int i, char *d, u32 cabe)
+{
+	if (b->f[i].emitida)
+		copia(d, b->f[i].numero, cabe);
+	else
+		fmt(d, cabe, "Borrador %d", borrador_n(b, i));
+	return d;
+}
+
+/* lo que se dice al querer cambiar una emitida */
+static void no_se_cambia(const fa_factura *f)
+{
+	ap_avisa("La factura %s ya está emitida: no se puede cambiar. Para corregirla, haga una rectificativa (botón «Rectificar»)", f->numero);
 }
 
 static void rehaz_vista(void)
@@ -261,7 +303,14 @@ static int abre(const char *r)
 	const char *e = NULL;
 
 	if (fa_lee_archivo(&nl, r, &e)) {
-		ap_avisa("No se ha podido abrir %s: %s", sin_carpeta(r), e ? e : "?");
+		char t[900];
+
+		/* (auditoría 06/12/2026) un libro que no casa no se abre: dicho en
+		 * un cuadro, que no se pase por alto (abajo, solo que no se ha abierto) */
+		ap_avisa("No se ha abierto %s", sin_carpeta(r));
+		dice("facturas: no se abre %s: %s", sin_carpeta(r), e ? e : "?");
+		fmt(t, sizeof t, "No se ha abierto «%s»: %s.\n\nEl archivo no se ha tocado.", sin_carpeta(r), e ? e : "?");
+		ap_aviso_cuadro("No se puede abrir el libro", t);
 		return -1;
 	}
 	pon_libro(&nl);
@@ -406,11 +455,15 @@ static void ruta_pdf(const fa_factura *f, char *d, u32 cabe)
 
 	copia(c, ruta, sizeof c);
 	*(char *)sin_carpeta(c) = 0;
-	copia(n, f->numero, sizeof n);
+	nombre_f(&L, (int)(f - L.f), n, sizeof n);
 	for (k = 0; n[k]; k++)
 		if (n[k] == '/' || n[k] == '\\' || n[k] == ':')
 			n[k] = '-';
-	fmt(d, cabe, "%s%s %s.pdf", c, f->rectifica[0] ? "Factura rectificativa" : "Factura", n);
+	/* (auditoría 06/12/2026) el de un borrador: «Borrador 2 (sin validez).pdf» */
+	if (!f->emitida)
+		fmt(d, cabe, "%s%s (sin validez).pdf", c, n);
+	else
+		fmt(d, cabe, "%s%s %s.pdf", c, f->rectifica[0] ? "Factura rectificativa" : "Factura", n);
 }
 
 /* ---- los cuadros ---- */
@@ -572,15 +625,32 @@ static int lee_irpf(const char *s, int *v)
 	return fa_lee_pct(s, v) || *v < 0 || *v > 10000 ? -1 : 0;
 }
 
+static int df_emitida, df_serie;	/* (auditoría 06/12/2026) la de una emitida: solo el cobro; ¿con la serie? */
+
 static void al_factura(int id)
 {
-	char iso[11], cob[11] = "";
+	char iso[11], cob[11] = "", n[40];
 	int irpf, cl, i;
 	fa_factura *f;
-	const char *aviso = NULL;
 
 	if (id != D_OK)
 		return;
+	/* (auditoría 06/12/2026) de una emitida, solo el cobro */
+	if (df_emitida) {
+		f = factura();
+		if (!f)
+			return;
+		if (ui_control_id(&dq, D_COBRADA)->marcado && fa_fecha_lee(val(D_COBRO), cob)) {
+			ap_avisa("La fecha de cobro «%s» no vale: escríbala como 22/11/2026", val(D_COBRO));
+			d_otra_vez();
+			return;
+		}
+		f->cobrada = ui_control_id(&dq, D_COBRADA)->marcado;
+		copia(f->cobro, f->cobrada ? cob : "", sizeof f->cobro);
+		cambio("cobro de la factura");
+		ap_avisa("%s: %s", f->numero, f->cobrada ? "cobrada" : "pendiente de cobro");
+		return;
+	}
 	if (fa_fecha_lee(val(D_FECHA), iso)) {
 		ap_avisa("La fecha «%s» no vale: escríbala como 22/11/2026", val(D_FECHA));
 		d_otra_vez();
@@ -591,8 +661,8 @@ static void al_factura(int id)
 		d_otra_vez();
 		return;
 	}
-	if (!df_nueva && ui_control_id(&dq, D_COBRADA)->marcado && fa_fecha_lee(val(D_COBRO), cob)) {
-		ap_avisa("La fecha de cobro «%s» no vale", val(D_COBRO));
+	if (!df_nueva && factura() && factura()->rectifica[0] && !val(D_MOTIVO)[0]) {
+		ap_avisa("Diga el motivo de la rectificación (lo pide la ley)");
 		d_otra_vez();
 		return;
 	}
@@ -601,7 +671,8 @@ static void al_factura(int id)
 	if (df_nueva) {
 		int s = ser_de[eleg(D_SERIE) < n_ser_op ? eleg(D_SERIE) : 0];
 
-		i = fa_factura_nueva(&L, s, iso, cl, &aviso);
+		/* (auditoría 06/12/2026) en borrador: el número, al emitirla */
+		i = fa_factura_nueva(&L, s, iso, cl);
 		if (i < 0)
 			return;
 		sel_f = i;
@@ -610,22 +681,27 @@ static void al_factura(int id)
 		f = factura();
 		if (!f)
 			return;
+		if (!fa_editable(f)) {
+			no_se_cambia(f);
+			return;
+		}
 		if (cl != df_cliente0 || !f->c_nombre[0])
 			fa_factura_cliente(&L, f, cl);
 		copia(f->fecha, iso, sizeof f->fecha);
+		if (df_serie)
+			f->serie = ser_de[eleg(D_SERIE) < n_ser_op ? eleg(D_SERIE) : 0];
+		if (f->rectifica[0])
+			copia(f->motivo, val(D_MOTIVO), sizeof f->motivo);
 	}
 	f = &L.f[sel_f];
 	f->irpf = irpf;
 	copia(f->pago, val(D_PAGO), sizeof f->pago);
 	copia(f->nota, val(D_NOTA), sizeof f->nota);
-	if (!df_nueva) {
-		f->cobrada = ui_control_id(&dq, D_COBRADA)->marcado;
-		copia(f->cobro, f->cobrada ? cob : "", sizeof f->cobro);
-	}
-	cambio(df_nueva ? "factura nueva" : "datos de la factura");
+	cambio(df_nueva ? "factura nueva" : "datos del borrador");
+	nombre_f(&L, sel_f, n, sizeof n);
 	if (df_nueva) {
-		ap_avisa("Factura %s: ahora, sus líneas (Añadir línea)%s%s", f->numero, aviso ? "; ojo: " : "", aviso ? aviso : "");
-		dice("facturas: nueva %s", f->numero);
+		ap_avisa("%s hecho: ahora, sus líneas (Añadir línea). Cuando esté bien, «Emitir»", n);
+		dice("facturas: nueva %s", n);
 	}
 }
 
@@ -638,6 +714,23 @@ static void dlg_factura(int nueva, int cliente)
 	if (!nueva && !f)
 		return;
 	df_nueva = nueva;
+	df_emitida = f && f->emitida;
+	df_serie = 0;
+	/* (auditoría 06/12/2026) la emitida: solo el cobro */
+	if (df_emitida) {
+		static char t1[160];
+
+		d_empieza("El cobro de la factura", 620);
+		fmt(t1, sizeof t1, "Factura %s, emitida: ya no se puede cambiar.", f->numero);
+		d_nota(t1);
+		d_nota("Aquí solo se apunta si está cobrada.");
+		hoy_iso(hoy);
+		d_casilla("&Cobrada", D_COBRADA, f->cobrada);
+		fa_fecha_txt(f->cobro[0] ? f->cobro : hoy, co, sizeof co);
+		d_campo("Fecha de c&obro:", D_COBRO, co);
+		d_abre("&Aceptar", al_factura);
+		return;
+	}
 	haz_ops_cli();
 	ops_ser[0] = 0;
 	n_ser_op = 0;
@@ -661,8 +754,8 @@ static void dlg_factura(int nueva, int cliente)
 	for (i = 0; i < L.nc; i++)
 		if (L.c[i].id == df_cliente0)
 			cl = i + 1;
-	d_empieza(nueva ? "Factura nueva" : "Los datos de la factura", 620);
-	if (nueva) {
+	d_empieza(nueva ? "Factura nueva (borrador)" : "Los datos del borrador", 620);
+	if (nueva || !f->rectifica[0]) {
 		int el = 0, k;
 
 		/* (la serie de la elegida, si es de las normales) */
@@ -670,27 +763,94 @@ static void dlg_factura(int nueva, int cliente)
 			if (factura() && ser_de[k] == factura()->serie)
 				el = k;
 		d_lista("&Serie:", D_SERIE, ops_ser, el);
+		df_serie = 1;
 	} else {
-		char t[120];
+		static char t[160];
+		char n[40];
 
-		fmt(t, sizeof t, "Factura %s", f->numero);
+		/* (el borrador de una rectificativa: su serie no se cambia) */
+		fmt(t, sizeof t, "%s, rectificativa de %s", nombre_f(&L, sel_f, n, sizeof n), f->rectifica);
 		d_nota(t);
+		d_campo("&Motivo:", D_MOTIVO, f->motivo);
 	}
 	d_campo("&Fecha:", D_FECHA, fe);
 	d_lista("C&liente:", D_CLIENTE, ops_cli, cl);
 	d_campo("&Retención de IRPF (%):", D_IRPF, irpf);
 	d_campo("Forma de &pago:", D_PAGO, f ? f->pago : L.e.pago);
 	d_campo("&Nota:", D_NOTA, f ? f->nota : "");
-	if (!nueva) {
-		d_casilla("&Cobrada", D_COBRADA, f->cobrada);
-		if (f->cobro[0])
-			fa_fecha_txt(f->cobro, co, sizeof co);
-		else
-			fa_fecha_txt(hoy, co, sizeof co);
-		d_campo("Fecha de c&obro:", D_COBRO, co);
-	} else
-		d_nota("(el número lo pone el programa: el siguiente de la serie, sin huecos)");
+	/* (auditoría 06/12/2026) el número, al emitirla; el cobro, después */
+	d_nota("(es un borrador: el número se le pone al emitirla, con «Emitir»)");
 	d_abre(nueva ? "&Hacerla" : "&Aceptar", al_factura);
+}
+
+/* -- emitir (auditoría 06/12/2026) -- */
+static void al_emitir(int id)
+{
+	fa_factura *f = factura();
+	char iso[11], antes[11];
+	const char *por;
+
+	if (id != D_OK || !f || f->emitida)
+		return;
+	if (fa_fecha_lee(val(D_FECHA), iso)) {
+		ap_avisa("La fecha «%s» no vale: escríbala como 22/11/2026", val(D_FECHA));
+		d_otra_vez();
+		return;
+	}
+	copia(antes, f->fecha, sizeof antes);
+	copia(f->fecha, iso, sizeof f->fecha);
+	if (fa_emite(&L, sel_f, &por)) {
+		/* no se emite: se dice por qué, en un cuadro que hay que leer y
+		 * aceptar (no en la barra de abajo), y el borrador sigue como estaba */
+		char t[600];
+
+		copia(f->fecha, antes, sizeof f->fecha);
+		fmt(t, sizeof t, "No se puede emitir: %s.\n\nSigue en borrador: cámbielo y vuelva a pulsar «Emitir».", por);
+		ap_aviso_cuadro("No se puede emitir", t);
+		dice("facturas: no se emite: %s", por);
+		return;
+	}
+	/* lo emitido no se deshace (si no, el número se podría volver a dar):
+	 * la pila de deshacer empieza aquí; y se guarda en el acto */
+	foto_inicial();
+	version++;
+	rehaz_vista();
+	titulo();
+	dice("facturas: emitida %s", f->numero);
+	A.sucio = 1;
+	if (guarda() == 0)
+		ap_avisa("Factura %s emitida y guardada. Ya no se puede cambiar", f->numero);
+}
+
+static void dlg_emitir(void)
+{
+	fa_factura *f = factura();
+	static char t1[200], t2[160];
+	char fe[16], n[40], a[48];
+	fa_totales tt;
+
+	if (!f)
+		return;
+	if (f->emitida) {
+		ap_avisa("La factura %s ya está emitida", f->numero);
+		return;
+	}
+	if (!f->nl) {
+		ap_avisa("El borrador no tiene líneas: añada lo que se factura antes de emitirlo (Añadir línea)");
+		return;
+	}
+	fa_totales_de(f, &tt);
+	fa_importe(tt.total, a, sizeof a, 1);
+	fmt(t1, sizeof t1, "%s · %s · %s €", nombre_f(&L, sel_f, n, sizeof n), f->c_nombre[0] ? f->c_nombre : "(sin cliente)", a);
+	fmt(t2, sizeof t2, "Se le pondrá el número %s%04d.", L.s[f->serie].prefijo, fa_siguiente(&L, f->serie));
+	fa_fecha_txt(f->fecha, fe, sizeof fe);
+	d_empieza("Emitir la factura", 640);
+	d_nota(t1);
+	d_nota(t2);
+	d_campo("&Fecha:", D_FECHA, fe);
+	d_nota("Después NO se podrá cambiar ni quitar.");
+	d_nota("Si tiene un error, se corrige con una rectificativa.");
+	d_abre("&Emitir", al_emitir);
 }
 
 /* -- la rectificativa -- */
@@ -713,22 +873,37 @@ static void al_rectifica(int id)
 		return;
 	}
 	r = fa_rectificativa(&L, sel_f, iso, val(D_MOTIVO));
-	if (r < 0)
+	if (r < 0) {
+		ap_avisa("No se ha podido hacer la rectificativa (¿no caben más series?)");
 		return;
+	}
 	sel_f = r;
 	sel_l = -1;
 	f = &L.f[r];
 	cambio("rectificativa");
-	ap_avisa("Rectificativa %s de %s, con las líneas en negativo: cámbielas si solo se rectifica una parte", f->numero, f->rectifica);
+	/* (auditoría 06/12/2026) nace en borrador */
+	{
+		char n[40];
+
+		nombre_f(&L, r, n, sizeof n);
+		ap_avisa("%s: la rectificativa de %s, con las líneas en negativo (la anula entera). Cámbielas si solo se corrige una parte; luego, «Emitir»", n, f->rectifica);
+		dice("facturas: rectificativa %s de %s", n, f->rectifica);
+	}
 }
 
 static void dlg_rectifica(void)
 {
 	fa_factura *f = factura();
-	char hoy[11], fe[16], t[200];
+	char hoy[11], fe[16];
+	static char t[200];
 
 	if (!f)
 		return;
+	/* (auditoría 06/12/2026) solo se rectifica lo emitido */
+	if (!f->emitida) {
+		ap_avisa("Es un borrador: no hace falta rectificarlo; cámbielo («Datos», las líneas) o quítelo");
+		return;
+	}
 	if (f->rectifica[0]) {
 		ap_avisa("%s ya es una rectificativa: rectifique la original", f->numero);
 		return;
@@ -740,7 +915,7 @@ static void dlg_rectifica(void)
 	d_nota(t);
 	d_campo("&Fecha:", D_FECHA, fe);
 	d_campo("&Motivo:", D_MOTIVO, "");
-	d_nota("(sale con las mismas líneas en negativo: la anula entera)");
+	d_nota("(sale en borrador, con las mismas líneas en negativo: la anula entera)");
 	d_abre("&Hacerla", al_rectifica);
 }
 
@@ -773,6 +948,10 @@ static void al_linea(int id)
 	A.al_cambiar = NULL;
 	if (id != D_OK || !f)
 		return;
+	if (!fa_editable(f)) {
+		no_se_cambia(f);
+		return;
+	}
 	memset(&l, 0, sizeof l);
 	copia(l.desc, val(D_DESC), sizeof l.desc);
 	if (fa_lee_cant(val(D_CANT), &l.cant)) {
@@ -826,6 +1005,10 @@ static void dlg_linea(int nueva)
 
 	if (!f) {
 		ap_avisa("Primero, una factura (Nueva)");
+		return;
+	}
+	if (!fa_editable(f)) {
+		no_se_cambia(f);
 		return;
 	}
 	if (!nueva && (sel_l < 0 || sel_l >= f->nl)) {
@@ -1192,9 +1375,14 @@ static void orden(int id)
 	case O_NUEVA: dlg_factura(1, 0); break;
 	case O_CAMBIA_F: if (f) dlg_factura(0, 0); else ap_avisa("Elija antes una factura"); break;
 	case O_RECTIFICA: if (f) dlg_rectifica(); else ap_avisa("Elija antes la factura que se rectifica"); break;
+	case O_EMITIR: if (f) dlg_emitir(); else ap_avisa("Elija antes el borrador que se emite"); break;
 	case O_LINEA_NUEVA: dlg_linea(1); break;
 	case O_LINEA_CAMBIA: dlg_linea(0); break;
 	case O_LINEA_QUITA:
+		if (f && !fa_editable(f)) {
+			no_se_cambia(f);
+			break;
+		}
 		if (!f || sel_l < 0 || sel_l >= f->nl) {
 			ap_avisa("Elija antes una línea");
 			break;
@@ -1208,6 +1396,11 @@ static void orden(int id)
 	case O_COBRADA:
 		if (!f)
 			break;
+		/* (auditoría 06/12/2026) un borrador no es una factura: no se cobra */
+		if (!f->emitida) {
+			ap_avisa("Es un borrador: emítalo antes de apuntar el cobro");
+			break;
+		}
 		f->cobrada = !f->cobrada;
 		if (f->cobrada)
 			hoy_iso(f->cobro);
@@ -1227,7 +1420,7 @@ static void orden(int id)
 		}
 		ruta_pdf(f, t, sizeof t);
 		if (pdf_de(sel_f, t) == 0) {
-			ap_avisa("Hecho el PDF: %s", sin_carpeta(t));
+			ap_avisa(f->emitida ? "Hecho el PDF: %s" : "Hecho el PDF del borrador (dice «BORRADOR — sin validez como factura»): %s", sin_carpeta(t));
 			dice("facturas: pdf %s", t);
 		}
 		break;
@@ -1235,8 +1428,11 @@ static void orden(int id)
 		if (!f)
 			break;
 		fmt(t, sizeof t, "%s/facturas-%s.pdf", hoy_carpeta(), "imprimir");
-		if (pdf_de(sel_f, t) == 0)
-			o64_imprime(t, f->numero);
+		if (pdf_de(sel_f, t) == 0) {
+			char n[40];
+
+			o64_imprime(t, nombre_f(&L, sel_f, n, sizeof n));
+		}
 		break;
 	case O_CSV: pide_csv(); break;
 	case O_QUITA_F:
@@ -1245,16 +1441,20 @@ static void orden(int id)
 		{
 			char n[40];
 
-			copia(n, f->numero, sizeof n);
+			nombre_f(&L, sel_f, n, sizeof n);
+			/* (auditoría 06/12/2026) solo los borradores */
 			if (fa_factura_quita(&L, sel_f)) {
-				ap_avisa("%s no es la última de su serie: no se puede quitar (quedaría un hueco); haga una rectificativa", n);
+				ap_aviso_cuadro("Quitar la factura", f->emitida ?
+					"Esta factura ya está emitida: no se puede quitar (la ley pide que los números vayan seguidos, sin huecos). Para corregirla o anularla, haga una rectificativa: botón «Rectificar»." :
+					"No se ha podido quitar.");
+				dice("facturas: no se quita %s", n);
 				break;
 			}
 			sel_f = -1;
 			rehaz_vista();
 			sel_f = n_vis ? vis[0] : -1;
-			cambio("factura quitada");
-			ap_avisa("Factura %s quitada (Ctrl+Z la devuelve)", n);
+			cambio("borrador quitado");
+			ap_avisa("%s quitado (Ctrl+Z lo devuelve)", n);
 		}
 		break;
 	case O_ABRIR: antes_guardar(pide_abrir); break;
@@ -1338,7 +1538,10 @@ static void estado_cinta(void)
 				b->apagado = !f;
 				break;
 			case O_LINEA_CAMBIA: case O_LINEA_QUITA: b->apagado = !f || sel_l < 0 || sel_l >= f->nl; break;
-			case O_COBRADA: b->apagado = !f; b->activo = f && f->cobrada; break;
+			case O_COBRADA: b->apagado = !f || !f->emitida; b->activo = f && f->cobrada; break;
+			/* (auditoría 06/12/2026) emitir, solo un borrador; las demás siguen
+			 * encendidas: con una emitida, dicen por qué no se puede */
+			case O_EMITIR: b->apagado = !f || f->emitida; break;
 			case O_DESHACER: b->apagado = !o64_pila_puede_atras(&pila); break;
 			case O_REHACER: b->apagado = !o64_pila_puede_adelante(&pila); break;
 			case O_CLI_CAMBIA: case O_CLI_QUITA: case O_CLI_FACTURA: b->apagado = sel_c < 0 || sel_c >= L.nc; break;
@@ -1413,11 +1616,17 @@ static void fila_elegida(int x, int y, int an, int al)
 	lz_rect(&A.l, x, y, ui_esc(4), al, ui_t->acento);
 }
 
-/* cobrada: un círculo lleno; pendiente: un aro (la forma, no el color) */
+/* cobrada: un círculo lleno; pendiente: un aro (la forma, no el color);
+ * (auditoría 06/12/2026) borrador (cobrada < 0): un cuadrado hueco */
 static void marca_estado(int x, int cy, int cobrada)
 {
 	int r = ui_esc(5);
 
+	if (cobrada < 0) {
+		lz_rect(&A.l, x - r, cy - r, 2 * r, 2 * r, UI_TINTA);
+		lz_rect(&A.l, x - r + ui_esc(2), cy - r + ui_esc(2), 2 * r - 2 * ui_esc(2), 2 * r - 2 * ui_esc(2), ui_t->campo);
+		return;
+	}
 	lz_circulo(&A.l, x * 16, cy * 16, r * 16, UI_TINTA);
 	if (!cobrada)
 		lz_circulo(&A.l, x * 16, cy * 16, (r - ui_esc(2)) * 16, ui_t->campo);
@@ -1477,7 +1686,9 @@ static void pinta_facturas(int y0, int y1)
 		fa_totales_de(f, &tt);
 		if (el)
 			fila_elegida(x + 1, yy, an - 2, fila);
-		texto(x + pad, by, c_fe - x - pad - 4, f->numero, UI_TINTA, el, 0);
+		/* (auditoría 06/12/2026) el borrador: «Borrador N», en negrita, y en
+		 * Estado la palabra «Borrador» con su marca (un cuadrado hueco) */
+		texto(x + pad, by, c_fe - x - pad - 4, nombre_f(&L, vis[k], t, sizeof t), UI_TINTA, el || !f->emitida, 0);
 		fa_fecha_txt(f->fecha, a, sizeof a);
 		texto(c_fe, by, c_cl - c_fe - 4, a, UI_TINTA, el, 0);
 		fa_importe(tt.total, a, sizeof a, 1);
@@ -1488,8 +1699,8 @@ static void pinta_facturas(int y0, int y1)
 			texto(c_cl, by, c_to - c_cl - (wt > w_to ? wt : w_to) - ui_esc(10), f->c_nombre[0] ? f->c_nombre : "(sin cliente)", UI_TINTA, el, 0);
 		}
 		texto(c_to, by, 0, a, UI_TINTA, el, 1);
-		marca_estado(c_es + ui_esc(6), yy + fila / 2, f->cobrada);
-		texto(c_es + ui_esc(16), by, x + an - c_es - ui_esc(20), f->cobrada ? "Cobrada" : "Pendiente", UI_TINTA, el || !f->cobrada, 0);
+		marca_estado(c_es + ui_esc(6), yy + fila / 2, f->emitida ? f->cobrada : -1);
+		texto(c_es + ui_esc(16), by, x + an - c_es - ui_esc(20), !f->emitida ? "Borrador" : f->cobrada ? "Cobrada" : "Pendiente", UI_TINTA, el || !f->cobrada, 0);
 		lz_raya_h(&A.l, x + 1, yy + fila - 1, an - 2, ui_t->rejilla);
 	}
 	lz_sin_recorte(&A.l);
@@ -1513,9 +1724,15 @@ static void pinta_facturas(int y0, int y1)
 		int gt = hoy_letra_actual() * 3 / 2;
 
 		fa_totales_de(f, &tt);
-		fmt(t, sizeof t, "%s %s", f->rectifica[0] ? "Rectificativa" : "Factura", f->numero);
+		if (f->emitida)
+			fmt(t, sizeof t, "%s %s", f->rectifica[0] ? "Rectificativa" : "Factura", f->numero);
+		else
+			nombre_f(&L, sel_f, t, sizeof t);
 		ap_texto_grande(&A.l, cx, yy + gt, t, gt, UI_TINTA, 1);
-		if (f->cobrada) {
+		if (!f->emitida) {
+			/* (auditoría 06/12/2026) */
+			copia(t, "Borrador: sin número", sizeof t);
+		} else if (f->cobrada) {
 			char c[16];
 
 			fa_fecha_txt(f->cobro, c, sizeof c);
@@ -1525,12 +1742,16 @@ static void pinta_facturas(int y0, int y1)
 		{
 			int wt = !f->cobrada ? lz_ui_ancho_negrita(t) : lz_ui_ancho(t);
 
-			marca_estado(k_im - wt - ui_esc(12), yy + gt * 2 / 3, f->cobrada);
+			marca_estado(k_im - wt - ui_esc(12), yy + gt * 2 / 3, f->emitida ? f->cobrada : -1);
 			texto(k_im, yy + gt * 2 / 3 - U / 2 + B, 0, t, UI_TINTA, !f->cobrada, 1);
 		}
 		yy += gt + ui_esc(12);
 		lz_rect(&A.l, cx, yy, ui_esc(48), ui_esc(3), ui_t->acento);
 		yy += ui_esc(10);
+		/* (auditoría 06/12/2026) qué se puede hacer con ella, dicho llano */
+		texto(cx, yy + B, cw, f->emitida ? "Emitida: ya no se puede cambiar. Para corregirla, «Rectificar»." :
+			"BORRADOR: aún se puede cambiar. Cuando esté bien, «Emitir» (Ctrl+E).", UI_TINTA, 1, 0);
+		yy += U + ui_esc(4);
 		fa_fecha_txt(f->fecha, a, sizeof a);
 		fmt(t, sizeof t, "Fecha: %s", a);
 		texto(cx, yy + B, cw, t, UI_TINTA, 0, 0);
@@ -1843,7 +2064,7 @@ static void pinta_empresa(int y0, int y1)
 			int n = 0, k;
 
 			for (k = 0; k < L.nf; k++)
-				if (L.f[k].serie == i)
+				if (L.f[k].emitida && L.f[k].serie == i)
 					n++;
 			fmt(t, sizeof t, "%s0001…  %s%s — %d", L.s[i].prefijo, L.s[i].nombre, L.s[i].rectificativa && !strstr(L.s[i].nombre, "ectificativ") ? " (rectificativas)" : "", n);
 			texto(rx, ry + B, rw, t, UI_TINTA, 0, 0);
@@ -1855,9 +2076,9 @@ static void pinta_empresa(int y0, int y1)
 static void pinta(void)
 {
 	int y0, y1, p = A.cinta.activa;
-	char est[400], a[48], b[48];
+	char est[400], a[48], b[48], nbt[40];
 	fa_cent pend = 0, ano = 0;
-	int i, na = ano_de_hoy();
+	int i, na = ano_de_hoy(), nb = 0;
 
 	estado_cinta();
 	lz_rect(&A.l, 0, 0, A.l.an, A.l.al, ui_t->mesa);
@@ -1869,9 +2090,14 @@ static void pinta(void)
 		pinta_empresa(y0, y1);
 	else
 		pinta_facturas(y0, y1);
+	/* (auditoría 06/12/2026) las cuentas, solo con las emitidas */
 	for (i = 0; i < L.nf; i++) {
 		fa_totales tt;
 
+		if (!L.f[i].emitida) {
+			nb++;
+			continue;
+		}
 		fa_totales_de(&L.f[i], &tt);
 		if (!L.f[i].cobrada)
 			pend += tt.total;
@@ -1880,7 +2106,11 @@ static void pinta(void)
 	}
 	fa_importe(pend, a, sizeof a, 1);
 	fa_importe(ano, b, sizeof b, 1);
-	fmt(est, sizeof est, "%d facturas · %d clientes · %d productos|Por cobrar: %s € · Base facturada en %d: %s €%s", L.nf, L.nc, L.np, a, na, b, version != guardada ? " · sin guardar" : "");
+	if (nb)
+		fmt(nbt, sizeof nbt, " (y %d borrador%s)", nb, nb == 1 ? "" : "es");
+	else
+		nbt[0] = 0;
+	fmt(est, sizeof est, "%d facturas%s · %d clientes · %d productos|Por cobrar: %s € · Base facturada en %d: %s €%s", L.nf - nb, nbt, L.nc, L.np, a, na, b, version != guardada ? " · sin guardar" : "");
 	ap_estado_pinta(est);
 	ap_cuadro_pinta();
 	ap_muestra();
@@ -1901,7 +2131,7 @@ static void raton(const so_suceso *s)
 
 	if (ap_raton_cinta(s, &id)) {
 		if (id == AP_AYUDA)
-			ap_aviso_cuadro("Facturas", "Facturas: Ctrl+U una nueva (o un cliente, o un producto, según la pestaña), Intro cambia la elegida, Ctrl+L añade una línea, Supr la quita, Ctrl+P el PDF, Ctrl+G guarda, Ctrl+A abre otro libro, Ctrl+Z y Ctrl+Y deshacen y rehacen sin límite. Las flechas eligen. Los números van seguidos en cada serie, sin huecos: solo se puede quitar la última; lo demás, con una rectificativa. Los importes se cuentan en céntimos exactos. Se guarda una copia sola cada pocos segundos: si se va la luz, se recupera.");
+			ap_aviso_cuadro("Facturas", "Facturas: Ctrl+U una nueva (o un cliente, o un producto, según la pestaña), Intro cambia la elegida, Ctrl+L añade una línea, Supr la quita, Ctrl+P el PDF, Ctrl+G guarda, Ctrl+A abre otro libro, Ctrl+Z y Ctrl+Y deshacen y rehacen sin límite. Las flechas eligen. Una factura nueva es un borrador: se cambia y se quita libremente. Con «Emitir» (Ctrl+E) se le pone su número, el siguiente de la serie, y ya no se puede cambiar ni quitar (solo apuntar el cobro): si tiene un error, se corrige con una rectificativa. Los importes se cuentan en céntimos exactos. Se guarda una copia sola cada pocos segundos: si se va la luz, se recupera.");
 		else if (id >= 0 && !ap_orden_comun(id) && id != AP_PESTANA)
 			orden(id);
 		A.sucio = 1;
@@ -1974,7 +2204,11 @@ static void mueve(int d)
 			sel_l = -1;
 		sel_f = vis[k];
 		rehaz_vista();
-		dice("facturas: elegida %s", L.f[sel_f].numero);
+		{
+			char n[40];
+
+			dice("facturas: elegida %s", nombre_f(&L, sel_f, n, sizeof n));
+		}
 	}
 	A.sucio = 1;
 }
@@ -1996,6 +2230,7 @@ static void tecla(const so_suceso *s)
 		case 25: orden(O_REHACER); break;		/* Y */
 		case 16: orden(O_PDF); break;			/* P */
 		case 12: orden(O_LINEA_NUEVA); break;		/* L */
+		case 5: orden(O_EMITIR); break;			/* E (auditoría 06/12/2026) */
 		}
 		return;
 	}
@@ -2028,7 +2263,7 @@ static void tecla(const so_suceso *s)
 			orden(O_LINEA_QUITA);
 		break;
 	case SO_T_F1:
-		ap_aviso_cuadro("Facturas", "Ctrl+U nueva, Intro cambiar, Ctrl+L añadir una línea, Supr quitarla, ← y → elegir la línea, Ctrl+P el PDF, Ctrl+G guardar, Ctrl+A abrir, Ctrl+Z y Ctrl+Y deshacer y rehacer (sin límite). Ctrl+Tab la pestaña siguiente.");
+		ap_aviso_cuadro("Facturas", "Ctrl+U nueva (en borrador), Ctrl+E emitirla (después ya no se cambia), Intro cambiar, Ctrl+L añadir una línea, Supr quitarla, ← y → elegir la línea, Ctrl+P el PDF, Ctrl+G guardar, Ctrl+A abrir, Ctrl+Z y Ctrl+Y deshacer y rehacer (sin límite). Ctrl+Tab la pestaña siguiente.");
 		break;
 	}
 }
@@ -2132,27 +2367,45 @@ static void muestra(fa_libro *b)
 	p = fa_producto_nuevo(b); copia(p->nombre, "Clase de formación reglada", sizeof p->nombre); p->precio = 3000; p->iva = 0;
 	p = fa_producto_nuevo(b); copia(p->nombre, "Tornillería (kg)", sizeof p->nombre); p->precio = 199; p->iva = 2100;
 	/* 2026-0001: 2 carteles con el 10 % de descuento y la retención del 15 % */
-	i = fa_factura_nueva(b, 0, "2026-11-02", 1, &av);
+	/* ((auditoría 06/12/2026) cada una, en borrador y luego emitida) */
+	i = fa_factura_nueva(b, 0, "2026-11-02", 1);
 	b->f[i].irpf = 1500;
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Diseño de cartel para las fiestas de la Mare de Déu", sizeof l->desc); l->cant = 2000; l->precio = 12000; l->dto = 1000;
+	fa_emite(b, i, &av);
 	b->f[i].cobrada = 1;
 	copia(b->f[i].cobro, "2026-11-10", sizeof b->f[i].cobro);
 	/* 2026-0002: los cuatro tipos (21, 10, 4 y exento) */
-	i = fa_factura_nueva(b, 0, "2026-11-15", 2, &av);
+	i = fa_factura_nueva(b, 0, "2026-11-15", 2);
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Diseño de cartel", sizeof l->desc); l->cant = 1000; l->precio = 12000; l->iva = 2100;
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Libro de texto", sizeof l->desc); l->cant = 3000; l->precio = 1850; l->iva = 400;
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Comida de grupo (7 personas)", sizeof l->desc); l->cant = 7000; l->precio = 1200; l->dto = 500; l->iva = 1000;
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Clase de formación reglada", sizeof l->desc); l->cant = 2000; l->precio = 3000; l->iva = 0;
 	copia(l->exento, "Exenta por el art. 20.Uno.9.º de la Ley 37/1992 del IVA", sizeof l->exento);
+	fa_emite(b, i, &av);
 	/* 2026-0003: con recargo de equivalencia y redondeos */
-	i = fa_factura_nueva(b, 0, "2026-11-20", 3, &av);
+	i = fa_factura_nueva(b, 0, "2026-11-20", 3);
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Tornillería (kg)", sizeof l->desc); l->cant = 3333; l->precio = 199; l->iva = 2100;
 	l = fa_linea_nueva(&b->f[i]); copia(l->desc, "Libro de texto", sizeof l->desc); l->cant = 10000; l->precio = 1850; l->dto = 1250; l->iva = 400;
+	fa_emite(b, i, &av);
+}
+
+/* (auditoría 06/12/2026) la factura de las órdenes: su número («2026-0001»)
+ * o, un borrador, «Borrador N» (o «borrador-N»); -1 si no está */
+static int busca_f(const fa_libro *b, const char *s)
+{
+	if ((s[0] == 'B' || s[0] == 'b') && empieza(s + 1, "orrador")) {
+		const char *p = s + 8;
+
+		while (*p == ' ' || *p == '-')
+			p++;
+		return *p >= '1' && *p <= '9' ? borrador_i(b, atoi(p)) : -1;
+	}
+	return s[0] ? fa_factura_num(b, s) : -1;
 }
 
 static int sin_ventana(const char *args, int *hecho)
 {
-	char op[40], a1[900], a2[900], a3[900], a4[900];
+	char op[40], a1[900], a2[900], a3[900], a4[900], a5[900];
 	fa_libro b;
 	const char *e = NULL;
 	int i;
@@ -2161,11 +2414,18 @@ static int sin_ventana(const char *args, int *hecho)
 	if (!o64_arg(args, 0, op, sizeof op) || !empieza(op, "--") || iguales(op, "--oscuro") || iguales(op, "--claro"))
 		return 0;
 	*hecho = 1;
-	a1[0] = a2[0] = a3[0] = a4[0] = 0;
-	o64_arg(args, 1, a1, sizeof a1);
-	o64_arg(args, 2, a2, sizeof a2);
-	o64_arg(args, 3, a3, sizeof a3);
-	o64_arg(args, 4, a4, sizeof a4);
+	/* ((auditoría 06/12/2026) o64_arg deja en d el último que ha leído
+	 * cuando no hay tantos: el que falta, vacío) */
+	if (!o64_arg(args, 1, a1, sizeof a1))
+		a1[0] = 0;
+	if (!o64_arg(args, 2, a2, sizeof a2))
+		a2[0] = 0;
+	if (!o64_arg(args, 3, a3, sizeof a3))
+		a3[0] = 0;
+	if (!o64_arg(args, 4, a4, sizeof a4))
+		a4[0] = 0;
+	if (!o64_arg(args, 5, a5, sizeof a5))
+		a5[0] = 0;
 	letras_inicia();
 	if (iguales(op, "--nif")) {
 		const char *por;
@@ -2195,7 +2455,7 @@ static int sin_ventana(const char *args, int *hecho)
 		printf("facturas: no se puede abrir %s: %s\n", a1, e ? e : "?");
 		return 2;
 	}
-	i = a2[0] ? fa_factura_num(&b, a2) : -1;
+	i = busca_f(&b, a2);
 	if (iguales(op, "--totales") || iguales(op, "--pdf")) {
 		if (i < 0) {
 			printf("facturas: no hay la factura %s\n", a2);
@@ -2264,26 +2524,102 @@ static int sin_ventana(const char *args, int *hecho)
 		if (t)
 			fputs(t, stdout);
 		free(t);
-	} else if (iguales(op, "--nueva") || iguales(op, "--rectifica") || iguales(op, "--quita")) {
-		char iso[11], *t;
+	} else if (iguales(op, "--nueva") || iguales(op, "--rectifica") || iguales(op, "--quita") || iguales(op, "--emite")
+		   || iguales(op, "--linea") || iguales(op, "--fecha") || iguales(op, "--cobrada")) {
+		char iso[11], *t, nom[40];
 		int r = -1, s;
 		u32 n;
 
+		/* (auditoría 06/12/2026) las de una factura que ya está: si no está, se dice */
+		if (!iguales(op, "--nueva") && i < 0) {
+			printf("%s: no hay la factura %s\n", op + 2, a2);
+			fa_libro_suelta(&b);
+			return 1;
+		}
+		if (i >= 0)
+			nombre_f(&b, i, nom, sizeof nom);
 		if (iguales(op, "--nueva")) {
+			/* (auditoría 06/12/2026) en borrador: «nueva: Borrador N» */
 			for (s = 0; s < b.ns && !iguales(b.s[s].prefijo, a2); s++)
 				;
 			if (s < b.ns && !fa_fecha_lee(a3, iso))
-				r = fa_factura_nueva(&b, s, iso, atoi(a4), &e);
+				r = fa_factura_nueva(&b, s, iso, atoi(a4));
 			if (r >= 0)
-				printf("nueva: %s%s%s\n", b.f[r].numero, e ? " (aviso: " : "", e ? e : "");
+				printf("nueva: %s\n", nombre_f(&b, r, nom, sizeof nom));
+			else
+				printf("nueva: no (¿la serie «%s» o la fecha «%s»?)\n", a2, a3);
 		} else if (iguales(op, "--rectifica")) {
-			if (i >= 0 && !fa_fecha_lee(a3, iso))
+			if (!b.f[i].emitida)
+				printf("rectificativa: no (%s es un borrador: se cambia o se quita, no se rectifica)\n", nom);
+			else if (!fa_fecha_lee(a3, iso))
 				r = fa_rectificativa(&b, i, iso, a4);
 			if (r >= 0)
-				printf("rectificativa: %s de %s\n", b.f[r].numero, b.f[r].rectifica);
+				printf("rectificativa: %s de %s\n", nombre_f(&b, r, nom, sizeof nom), b.f[r].rectifica);
+		} else if (iguales(op, "--emite")) {
+			/* --emite FAC BORRADOR [FECHA] */
+			if (a3[0] && !b.f[i].emitida) {
+				if (fa_fecha_lee(a3, iso)) {
+					printf("emite: no (la fecha «%s» no vale)\n", a3);
+					fa_libro_suelta(&b);
+					return 1;
+				}
+				copia(b.f[i].fecha, iso, sizeof b.f[i].fecha);
+			}
+			r = fa_emite(&b, i, &e);
+			if (r)
+				printf("emite: no (%s)\n", e);
+			else
+				printf("emite: %s es %s\n", nom, b.f[i].numero);
+		} else if (iguales(op, "--linea")) {
+			/* --linea FAC BORRADOR DESC CANT PRECIO (con el 21 %) */
+			fa_linea l;
+
+			memset(&l, 0, sizeof l);
+			copia(l.desc, a3, sizeof l.desc);
+			l.iva = 2100;
+			if (!fa_editable(&b.f[i]))
+				printf("linea: no (%s ya está emitida: no se puede cambiar; se corrige con una rectificativa)\n", nom);
+			else if (fa_lee_cant(a4, &l.cant) || fa_lee_importe(a5, &l.precio))
+				printf("linea: no (la cantidad «%s» o el precio «%s» no valen)\n", a4, a5);
+			else {
+				fa_linea *d = fa_linea_nueva(&b.f[i]);
+
+				if (d) {
+					*d = l;
+					r = 0;
+					printf("linea: %s, %d líneas\n", nom, b.f[i].nl);
+				}
+			}
+		} else if (iguales(op, "--fecha")) {
+			/* --fecha FAC BORRADOR FECHA (lo de un borrador; de una emitida, no) */
+			if (!fa_editable(&b.f[i]))
+				printf("fecha: no (%s ya está emitida: no se puede cambiar; se corrige con una rectificativa)\n", nom);
+			else if (fa_fecha_lee(a3, iso))
+				printf("fecha: no (la fecha «%s» no vale)\n", a3);
+			else {
+				copia(b.f[i].fecha, iso, sizeof b.f[i].fecha);
+				r = 0;
+				printf("fecha: %s, %s\n", nom, iso);
+			}
+		} else if (iguales(op, "--cobrada")) {
+			/* --cobrada FAC NUMERO FECHA (el cobro: lo único de una emitida que se cambia) */
+			if (!b.f[i].emitida)
+				printf("cobrada: no (%s es un borrador: emítalo antes)\n", nom);
+			else if (fa_fecha_lee(a3, iso))
+				printf("cobrada: no (la fecha «%s» no vale)\n", a3);
+			else {
+				b.f[i].cobrada = 1;
+				copia(b.f[i].cobro, iso, sizeof b.f[i].cobro);
+				r = 0;
+				printf("cobrada: %s, el %s\n", nom, iso);
+			}
 		} else {
+			/* (auditoría 06/12/2026) solo un borrador */
 			r = fa_factura_quita(&b, i);
-			printf(r ? "quita: no (no es la última de su serie)\n" : "quita: %s\n", a2);
+			if (r)
+				printf("quita: no (%s ya está emitida: no se puede quitar; para anularla, una rectificativa)\n", nom);
+			else
+				printf("quita: %s\n", nom);
 			r = r ? -1 : 0;
 		}
 		if (r < 0) {
@@ -2295,7 +2631,7 @@ static int sin_ventana(const char *args, int *hecho)
 			o64_escribe(a1, t, n, &e);
 		free(t);
 	} else {
-		printf("facturas: ¿%s? (--muestra --totales --pdf --csv --comprueba --nif --nueva --rectifica --quita --vuelca)\n", op);
+		printf("facturas: ¿%s? (--muestra --totales --pdf --csv --comprueba --nif --nueva --linea --fecha --emite --cobrada --rectifica --quita --vuelca)\n", op);
 		fa_libro_suelta(&b);
 		return 2;
 	}
@@ -2336,8 +2672,17 @@ int ofi_principal(const char *args)
 		fmt(ruta, sizeof ruta, "%s%sFacturas.fac", d, strchr(d, '/') ? "/" : "\\");
 	}
 	if (so_existe(ruta) == 1) {
-		if (abre(ruta))
+		if (abre(ruta)) {
+			/* (auditoría 06/12/2026) el que no se abre no se pisa al guardar:
+			 * el libro vacío, con otro nombre al lado */
+			char d[900];
+
 			fa_libro_nuevo(&L, ano_de_hoy());
+			copia(d, ruta, sizeof d);
+			*(char *)sin_carpeta(d) = 0;
+			fmt(ruta, sizeof ruta, "%sLibro nuevo.fac", d);
+			foto_inicial();
+		}
 	} else {
 		fa_libro_nuevo(&L, ano_de_hoy());
 		foto_inicial();
