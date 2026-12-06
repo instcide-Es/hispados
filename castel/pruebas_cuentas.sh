@@ -335,6 +335,10 @@ if [ -x "$HCU" ]; then
         *) ko "PRUEBA.$f: «$t» «$x»" ;; esac
     else ko "no está PRUEBA.$f en el disco de QEMU"; fi
   done
+  # (NOMBRES-LARGOS, 0.8.19) PRUEBA.XLSX, con su nombre largo; PRUEBA.HOJ, de 8+3, como siempre (sin nombre largo)
+  MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: > $V/mdir.txt 2>&1
+  if grep -q " PRUEBA\.XLSX$" $V/mdir.txt && grep -q "^PRUEBA  *HOJ .*[0-9]$" $V/mdir.txt; then ok "el nombre largo en el disco: PRUEBA.XLSX (como Windows); y PRUEBA.HOJ, de 8+3, sigue igual"
+  else ko "los nombres en el disco: $(grep -i prueba $V/mdir.txt | tr '\n' '|')"; fi
   if saca $V/v.img PRUEBA.PDF $V/a/qemu.pdf && command -v pdftotext > /dev/null; then
     t=$(pdftotext $V/a/qemu.pdf - 2> /dev/null | tr '\n' ' ')
     case "$t" in *"Gastos de QEMU"*"130,25 €"*) ok "PRUEBA.PDF (hecho en QEMU): pdftotext saca sus celdas" ;; *) ko "PRUEBA.PDF da «$t»" ;; esac

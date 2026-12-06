@@ -146,6 +146,7 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$V/v.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $A
   ":tecla ctrl-g" ":pausa 3" ":escribe PRUEBA.PLU" ":tecla ret" ":hasta 60 1 pluma: guardado" \
   ":clic 531 72" ":pausa 3" ":tecla ret" ":hasta 180 1 pluma: pdf" ":pausa 2" ":captura pl2" \
   ":tecla ctrl-home" ":tecla f7" ":pausa 4" ":captura pl3" ":tecla esc" ":pausa 1" \
+  ":tecla f12" ":pausa 3" ":escribe Informe de diciembre.plu" ":tecla ret" ":hasta 60 2 pluma: guardado" ":pausa 1" \
   ":clic 787 13" ":hasta 30 1 pluma: adiós" ":pausa 2" ":escribe PLUMA PRUEBA.PLU" ":tecla ret" ":hasta 180 1 pluma: abierto" ":pausa 3" ":captura pl4" \
   ":tecla alt-f" ":pausa 2" ":captura pl5" ":tecla down" ":tecla ret" ":pausa 3" ":captura pl6" ":tecla esc" ":pausa 1" > $V/qemu.sal 2>&1
 S=$V/qemu.sal
@@ -156,6 +157,7 @@ mira_pl "en QEMU: la tabla (el cuadro Insertar tabla)" "cuadro «Insertar tabla�
 mira_pl "en QEMU: la imagen (C:\\FOTO.PNG)" "Imagen insertada"
 mira_pl "en QEMU: guardado como PRUEBA.PLU" "pluma: guardado .*PRUEBA.PLU"
 mira_pl "en QEMU: exportado a PDF" "pluma: pdf .*PRUEBA.PDF"
+mira_pl "en QEMU: Guardar como (F12) con un nombre largo: «Informe de diciembre.plu» (0.8.19)" "pluma: guardado .*Informe de diciembre.plu"
 mira_pl "en QEMU: cerrar y volver a abrir PRUEBA.PLU" "pluma: abierto PRUEBA.PLU"
 mira_pl "en QEMU: la ortografía (F7: la primera falta, con sus propuestas)" "cuadro «Ortografía: español»"
 mira_pl "en QEMU: el menú Formato (Alt+F) y su primera, el cuadro Fuentes" "cuadro «Fuentes»"
@@ -167,6 +169,11 @@ if saca $V/v.img PRUEBA.PLU $V/a/qemu.plu; then
   case "$t$x" in *"1 tablas, 1 imágenes"*"Informe de QEMU"*ortografia*Uno*Dos*Tres*) ok "PRUEBA.PLU (hecho en QEMU), mirado desde fuera: su texto, la tabla y la imagen" ;;
     *) ko "PRUEBA.PLU: «$t» «$x»" ;; esac
 else ko "no está PRUEBA.PLU en el disco de QEMU"; fi
+# (NOMBRES-LARGOS, 0.8.19) el de nombre largo, en el disco con su nombre y con lo mismo; PRUEBA.PLU, de 8+3, sin nombre largo
+MTOOLS_SKIP_CHECK=1 mdir -i $V/v.img :: > $V/mdir.txt 2>&1
+if saca $V/v.img "Informe de diciembre.plu" $V/a/largo.plu && [ "$($HPL --texto $V/a/largo.plu 2>&1 | tr '\n' ' ')" = "$($HPL --texto $V/a/qemu.plu 2>&1 | tr '\n' ' ')" ] \
+   && grep -q "^PRUEBA  *PLU .*[0-9]$" $V/mdir.txt; then ok "«Informe de diciembre.plu» está en el disco con su nombre largo (y lo de dentro, igual); PRUEBA.PLU, de 8+3, sigue igual"
+else ko "los nombres en el disco: $(grep -i 'prueba\|informe' $V/mdir.txt | tr '\n' '|')"; fi
 if saca $V/v.img PRUEBA.PDF $V/a/qemu.pdf && command -v pdftotext > /dev/null; then
   t=$(pdftotext $V/a/qemu.pdf - 2> /dev/null | tr '\n' ' ')
   case "$t" in *"Informe de QEMU"*Tres*) ok "PRUEBA.PDF (hecho en QEMU): pdftotext saca su texto" ;; *) ko "PRUEBA.PDF da «$t»" ;; esac

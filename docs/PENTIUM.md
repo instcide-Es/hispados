@@ -1325,7 +1325,10 @@ nombre largo y con el corto (`DEL *3.txt` es lo que acaba en 3; `*.*`, todo), y
 `COPY` con comodines lleva a la copia el nombre largo. Lo nuevo con un nombre
 que no cabe en 8+3 se guarda con su nombre largo (sección 7). Un `.EXE` de una
 carpeta con espacios recibe su ruta entre comillas (`GetCommandLine`). La línea
-es de hasta 259 letras; la carpeta de trabajo, de hasta 159.
+es de hasta 259 letras; la carpeta de trabajo, de hasta 159, y la petición
+la enseña con el nombre de verdad de cada carpeta, con sus mayúsculas y
+minúsculas (`C:\Mis juegos\Half-Life>`), aunque se haya entrado con `CD
+MISJUE~1` o `cd mis JUEGOS` (en un CD, exFAT o NTFS, en mayúsculas, como antes).
 
 **El tabulador** (0.8.19, `completa.cas`), como en el `cmd.exe` de Windows:
 **Tab** completa la palabra que hay bajo el cursor con los nombres (largos) de
@@ -11425,10 +11428,8 @@ igual para la pantalla que para el PDF.
 | `.TXT` | 437 o UTF-8 | 437 con CR LF |
 | `.PDF` | (no: Hispa-PDF) | **exportar**, con las TrueType incrustadas (subconjunto, CIDFontType2 con ToUnicode: se busca y se copia), marcadores con los títulos, imágenes JPEG tal cual |
 
-Pluma aún guarda en 8+3 (el núcleo ya escribe nombres largos desde la 0.8.19;
-Pluma no los usa todavía: `so_nombres_largos`): «Guardar como carta.docx» queda
-`CARTA.DOC` (Pluma lo vuelve a abrir como DOCX, por lo de dentro) y lo dice
-en la barra de estado. Los `.DOC` binarios de Word 97-2003 no se abren (se
+(0.8.19) Pluma guarda con el nombre que se le dice, largo si hace falta,
+como Windows: «Guardar como carta de abril.docx» queda así (antes, `CARTA.DOC`). Los `.DOC` binarios de Word 97-2003 no se abren (se
 dice por qué). **Imprimir**: aún no hay impresoras; Archivo > Imprimir lo
 explica y lleva a Exportar a PDF.
 
@@ -12217,9 +12218,8 @@ guarda, y rehacer es lo mismo al revés; también las hojas y los nombres).
 | `.PDF` | (no: Hispa-PDF) | **exportar**: papel (A4, carta, A3, A5, legal), apaisado, márgenes, escala o en N páginas, centrar, cuadrícula, encabezado y pie (&P, &N, &A, &F, &D), el **área de impresión** y los **saltos de página** puestos a mano, primero hacia abajo y luego a la derecha; las celdas y los gráficos pintados con lo mismo que la pantalla (`cuentas/pintor.c`, `celdas.c`), las TrueType incrustadas |
 
 La **vista preliminar** (Archivo) enseña las páginas del PDF en la ventana.
-Los `.XLS` binarios de Excel 97-2003 no se abren (se dice por qué). Cuentas
-aún guarda en 8+3 (el núcleo ya escribe nombres largos desde la 0.8.19): «Guardar como ventas.xlsx» queda `VENTAS.XLS`
-(se vuelve a abrir como XLSX, por lo de dentro). **Imprimir**: aún no hay
+Los `.XLS` binarios de Excel 97-2003 no se abren (se dice por qué). (0.8.19) Cuentas
+guarda con el nombre que se le dice: «Guardar como ventas.xlsx» queda `ventas.xlsx` (antes, `VENTAS.XLS`). **Imprimir**: aún no hay
 impresoras; Archivo > Imprimir lo explica y lleva al PDF.
 
 **Lo añadido a la biblioteca común** (marcado «(CUENTAS32)»): 15 iconos en

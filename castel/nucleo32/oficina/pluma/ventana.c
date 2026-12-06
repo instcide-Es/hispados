@@ -659,7 +659,7 @@ int pl_guarda(const char *ruta, int formato)
 	if (e[0])
 		pl_aviso("%s", e);
 	else if (!iguales_sin_caja(sin_carpeta(real), sin_carpeta(ruta)))
-		pl_aviso("Guardado como %s (el sistema aún crea solo nombres 8+3)", sin_carpeta(real));
+		pl_aviso("Guardado como %s", sin_carpeta(real));
 	else
 		pl_aviso("Guardado: %s", sin_carpeta(real));
 	dice("pluma: guardado %s (%s)", real, arch_extension(formato));

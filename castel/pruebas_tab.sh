@@ -69,9 +69,9 @@ S=$X/tab.sal
 linea() { grep -a -i -- "$2" $X/$1.txt > /dev/null 2>&1; }     # (la pantalla ya viene en UTF-8)
 bien=1
 linea t1 '^|C:\\>cd "Mis juegos\\"$' || { bien=0; echo "        t1: $(grep -a 'C:' $X/t1.txt | tail -1)"; }
-linea t2 '^|C:\\MIS JUEGOS>cd Half-Life\\valve\\$' || { bien=0; echo "        t2: $(grep -a '>' $X/t2.txt | tail -1)"; }
+linea t2 '^|C:\\Mis juegos>cd Half-Life\\valve\\$' || { bien=0; echo "        t2: $(grep -a '>' $X/t2.txt | tail -1)"; }
 [ $bien = 1 ] && mira "Tab completa una carpeta con espacios (entre comillas y con la barra detrás) y, dentro, otra («hal» y «val»)" \
-  "^C:.MIS JUEGOS$" "^C:.MIS JUEGOS.HALF-LIFE.VALVE$" || ko "Tab no completa las carpetas como debe (lo de la pantalla, arriba)"
+  "^C:.Mis juegos$" "^C:.Mis juegos.Half-Life.\(valve\|VALVE\)$" || ko "Tab no completa las carpetas como debe (lo de la pantalla, arriba)"
 if linea t3 '^|C:\\>type "c:\\Mis juegos\\Half-Life\\valve\\liblist.gam"$' && grep -q "^gamedir valve$" $S; then
   ok "Tab respeta unas comillas ya abiertas («\"c:\\Mis juegos\\Half-Life\\val» + Tab: valve\\, y luego liblist.gam): TYPE lo enseña"
 else ko "Tab con comillas abiertas: $(grep -a 'C:' $X/t3.txt | tail -1)"; fi
@@ -83,7 +83,7 @@ if linea t5 '>type "Canción de cuna.txt"$' && grep -q "^Duerme, niño\.$" $S; t
 else ko "con tildes: $(grep -a '>type' $X/t5.txt | tail -1)"; fi
 if linea t6 '>type "Año nuevo\\Fotos de ñandú.txt"$' && grep -q "^Fotos del ñandú$" $S; then ok "con ñ: «año» + Tab da «\"Año nuevo\\\"», y detrás «fo» + Tab, «Fotos de ñandú.txt»"
 else ko "con ñ: $(grep -a '>type' $X/t6.txt | tail -1)"; fi
-mira "otra unidad: «cd d:\\hal» + Tab y «v» + Tab: D:\\HALF-LIFE\\VALVE" "^D:.HALF-LIFE.VALVE$" "^otra unidad$"
+mira "otra unidad: «cd d:\\hal» + Tab y «v» + Tab: D:\\Half-Life\\valve" "^D:.Half-Life.\(valve\|VALVE\)$" "^otra unidad$"
 if linea t7 '^|C:\\>AYUDA$' && grep -q "^Las órdenes de Hispa-Pentium:$" $S && linea t8 '^|C:\\>ECO desde el path$' && grep -q "^desde el path$" $S; then
   ok "la primera palabra: las órdenes del intérprete («ayu» + Tab: AYUDA) y los programas del PATH («ec» + Tab: ECO)"
 else ko "la primera palabra: t7 $(grep -a 'C:' $X/t7.txt | tail -1); t8 $(grep -a 'C:' $X/t8.txt | tail -1)"; fi
@@ -101,7 +101,8 @@ O=(
   "ren \"Copia del informe.txt\" \"Otra copia más.txt\"" "type \"Otra copia más.txt\"" "echo canción > Canción.txt" "type canción.txt"
   "md Subcarpeta de fotos" "cd Subcarpeta de fotos" "cd" "cd .." "rd \"Subcarpeta de fotos\""
   "copy c:\\carta*.txt ." "dir *.txt" "del \"Informe de diciembre.txt\"" "del *3.txt"
-  "md \"Año 2026 ñandú\"" "dir" "cd \\" "cd $corto" "cd" "cd \\"
+  "md \"Año 2026 ñandú\"" "dir" "cd \\" "cd $corto" "cd" "cd Half-Life" "cd" "type valve\\liblist.gam"
+  "echo @echo lote desde una carpeta larga > \"lote largo.bat\"" "\"lote largo\"" "cd .." "cd .." "cd" "cd \\Mis juegos\\Half-Life" "cd \\"
   "\"c:\\Mis juegos\\Programa de prueba\" uno \"dos tres\"" "cd Mis juegos" "\"Programa de prueba\" cuatro" "cd \\"
   "copy \"Canción de cuna.txt\" \"c:\\Mis juegos\\Half-Life\\Canción copiada al juego.txt\"" "type \"c:\\Mis juegos\\Half-Life\\Canción copiada al juego.txt\""
   "echo \"a > b\" > \"Con comillas.txt\"" "echo una \" suelta > suelta.txt"
@@ -109,11 +110,13 @@ O=(
 ESCRIBE=1 CAPTURAS=$X DISCO=$C ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${O[@]}" > $X/largos.sal 2>&1
 S=$X/largos.sal
 mira "MD y CD con un nombre largo entre comillas; ECHO > a un archivo de nombre largo; COPY y REN con nombres largos (y con tilde); TYPE" \
-  "^C:.CARPETA DE PRUEBA CON NOMBRE LARGO$" "^ *1 archivo(s) copiado(s)\.$" "^hola desde un nombre largo$" "^canción$"
-mira "CD sin comillas con espacios (como en Windows); RD con un nombre largo" "^C:.CARPETA DE PRUEBA CON NOMBRE LARGO.SUBCARPETA DE FOTOS$"
+  "^C:.Carpeta de prueba con nombre largo$" "^ *1 archivo(s) copiado(s)\.$" "^hola desde un nombre largo$" "^canción$"
+mira "CD sin comillas con espacios (como en Windows); RD con un nombre largo" "^C:.Carpeta de prueba con nombre largo.Subcarpeta de fotos$"
 mira "COPY con comodines por el nombre largo (y la copia lo lleva); DIR *.txt los enseña con su nombre largo" \
   "^ *3 archivo(s) copiado(s)\.$" "  carta 1\.txt$" "  Carta 2\.txt$" "  Otra copia más\.txt$" "  Informe de diciembre\.txt$" "  Canción\.txt$"
-mira "los nombres cortos siguen valiendo (CD $corto)" "^C:.$corto$"
+mira "los nombres cortos siguen valiendo (CD $corto), y la carpeta de trabajo se ve con su nombre de verdad: C:\\Mis juegos" "^C:.Mis juegos$"
+mira "dentro de una carpeta larga: CD relativo (C:\\Mis juegos\\Half-Life), TYPE relativo, un .BAT de nombre largo, CD .. dos veces (la raíz) y CD \\" \
+  "^C:.Mis juegos.Half-Life$" "^gamedir valve$" "^lote desde una carpeta larga$" "^C:.$"
 mira "lanzar un programa de una carpeta de nombre largo, con la ruta entre comillas (y sin ellas) y argumentos entre comillas" "^uno \"dos tres\"$" "^cuatro$"
 mira "COPY de un nombre largo a otra carpeta con un nombre largo nuevo, y TYPE de ahí" "^Duerme, niño\.$"
 mira "lo que no vale como nombre, no: una barra, dos puntos, «<»" "^No puedo hacer la carpeta nombre/malo: " "^No puedo hacer la carpeta con:dos puntos: el nombre no vale" "^No puedo hacer la carpeta con<menor: el nombre no vale"
@@ -133,9 +136,9 @@ O=(":pausa 3" ":doble 60 186" ":pausa 4" ":escribe cd mis" ":tecla tab" ":tecla 
    ":escribe type cart" ":tecla tab" ":tecla tab" ":tecla shift-tab" ":escribe  > c:\\c2.txt" ":tecla ret" ":pausa 1" ":captura tabcon")
 ESCRIBE=1 CAPTURAS=$X DISCO=$C ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${O[@]}" > $X/consola.sal 2>&1
 S=$X/consola.sal
-if grep -q "escritorio: lanzo .CONSOLA.BIN" $S && saca $C C1.TXT $X/c1.txt && [ "$(tr -d '\r' < $X/c1.txt)" = 'C:\MIS JUEGOS' ] \
+if grep -q "escritorio: lanzo .CONSOLA.BIN" $S && saca $C C1.TXT $X/c1.txt && [ "$(tr -d '\r' < $X/c1.txt)" = 'C:\Mis juegos' ] \
    && saca $C C2.TXT $X/c2.txt && [ "$(tr -d '\r' < $X/c2.txt)" = "primera carta" ]; then
-  ok "en la ventana de la Consola: Tab completa («cd mis»: C:\\MIS JUEGOS) y Mayús+Tab vuelve al de antes («type cart», Tab, Tab, Mayús+Tab: carta 1)"
+  ok "en la ventana de la Consola: Tab completa («cd mis»: C:\\Mis juegos) y Mayús+Tab vuelve al de antes («type cart», Tab, Tab, Mayús+Tab: carta 1)"
 else ko "en la Consola del escritorio: c1 «$(cat $X/c1.txt 2> /dev/null)» c2 «$(cat $X/c2.txt 2> /dev/null)»; $(grep -c 'lanzo .CONSOLA' $S) consolas"; fi
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en la Consola, ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 
@@ -147,7 +150,7 @@ if bash $AQUI/nucleo32/win32/disco.sh $X/w.img > $X/w32.txt 2>&1; then
   ESCRIBE=1 DISCO=$X/w.img ARRANQUE=ordenes MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${O[@]}" > $X/exe.sal 2>&1
   S=$X/exe.sal
   mira "un .EXE de Windows en una carpeta con espacios: se lanza (con la ruta entre comillas, y por su nombre desde su carpeta) y su línea de órdenes lleva la ruta entera" \
-    "^Linea: \"C:.MIS JUEGOS.HALF-LIFE.HL.EXE\" uno dos$" "^Linea: \"C:.MIS JUEGOS.HALF-LIFE.HL.EXE\" tres$"
+    "^Linea: \"C:.MIS JUEGOS.HALF-LIFE.HL.EXE\" uno dos$" "^Linea: \"C:.Mis juegos.Half-Life.HL.EXE\" tres$"
 else
   echo "  (sin WIN32.BIN: no se prueba el .EXE: $(tail -1 $X/w32.txt))"
 fi

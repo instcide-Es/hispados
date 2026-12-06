@@ -2334,6 +2334,70 @@ módulo Fat
         devolver bien
     fin
 
+    ; (NOMBRES-LARGOS, 0.8.19) la ruta «ruta» (entera: «\UNA\OTRA», sin «.»
+    ; ni «..») del volumen v con el nombre de verdad de cada trozo: el largo,
+    ; con sus mayúsculas y minúsculas («\Mis juegos\Half-Life»), o el corto si
+    ; no tiene; aunque se haya escrito de otra forma (MISJUE~1, «mis JUEGOS»).
+    ; Para la carpeta de trabajo (la petición de órdenes). Falso si algún
+    ; trozo no está, si no cabe o si no es un volumen FAT.
+    público función nombre_de_ruta(v: nat32, ruta: puntero a byte, destino: puntero a byte, cabe: nat32): bool
+        variable d: Abierto
+        variable h: Hallazgo
+        variable p, t: puntero a byte
+        variable k, n, i: nat32
+        variable trozo: arreglo [13] de byte
+        variable bien: bool
+        si v >= VOLÚMENES o cabe < 2 entonces devolver falso fin
+        si no volúmenes[v].montado o volúmenes[v].iso o volúmenes[v].ext <> 0 entonces devolver falso fin
+        tomar(cerrojo)
+        elige(v)
+        fallo := falso
+        pon_raíz(d)
+        bien := cierto
+        n := 0
+        p := ruta
+        si p[0] <> 0 y p[1] = ':' entonces p := p + 2 fin
+        mientras bien hacer
+            mientras es_barra(valor(p)) hacer p := p + 1 fin
+            si valor(p) = 0 entonces romper fin
+            k := 0
+            mientras p[k] <> 0 y no es_barra(p[k]) hacer k := k + 1 fin
+            si no busca_en(d, p, k, h) o h.c.atributos yb CARPETA = 0 entonces
+                bien := falso
+            sino
+                si largo_hay entonces
+                    t := dirección(largo[0])
+                sino
+                    de_once(dirección(h.c.nombre[0]), trozo)
+                    si trozo[0] = 0x05 entonces trozo[0] := 0xE5 fin
+                    t := dirección(trozo[0])
+                fin
+                si n + 1 >= cabe entonces bien := falso fin
+                si bien entonces
+                    destino[n] := '\\'
+                    n := n + 1
+                    i := 0
+                    mientras t[i] <> 0 y n + 1 < cabe hacer
+                        destino[n] := t[i]
+                        n := n + 1
+                        i := i + 1
+                    fin
+                    si t[i] <> 0 entonces bien := falso fin
+                    entra(d, h)
+                fin
+                p := p + k
+            fin
+        fin
+        si fallo entonces bien := falso fin
+        soltar(cerrojo)
+        si n = 0 entonces
+            destino[0] := '\\'
+            n := 1
+        fin
+        destino[n] := 0
+        devolver bien
+    fin
+
     ; ¿se puede escribir en el volumen v? (lo dice su disco: discos.cas)
     público función escribible(v: nat32): bool
         si v >= VOLÚMENES entonces devolver falso fin
