@@ -80,6 +80,24 @@ if head -c 3 ida.csv | od -An -tx1 | grep -q "ef bb bf" && grep -q "^María;Nú�
    && grep -q "Código (Texto), Ciudad (Texto), Teléfono (Texto), Importe (Moneda), Pagado (Sí/No)" <<< "$l1" && [ "$l2" = "46001	Valencia; capital	963 000 000	12,50 €	No" ]; then
   ok "el CSV: con «;» (BOM, coma decimal, «€») y con «,» (punto, fechas ISO); de ida y vuelta, igual; uno de Windows en Latin-1 con «;» entre comillas: el 03001 y el teléfono, texto; los «€», moneda"
 else ko "el CSV: «$im» «$l1» «$l2» $( [ "$v1" = "$v2" ] || echo "(la vuelta no es igual)")"; fi
+# (auditoría 06/12/2026) lo hostil: un CSV con 300 «0x80» (el «€» de Windows,
+# 3 octetos en UTF-8: con 2 por octeto se desbordaba el montón), 1e300 (66
+# octetos en un búfer de 64 en la pila al ponerle los puntos), dos columnas
+# con el mismo nombre de 70 letras (el bucle de «Nombre 2» no acababa) y una
+# celda con una fórmula, que al exportar lleva un apóstrofo delante (y un
+# número negativo, no)
+{ printf 'Nombre\n'; head -c 300 /dev/zero | tr '\0' '\200'; printf 'ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ\n'; } > hostil1.csv
+printf 'Importe\n1e300\n' > hostil2.csv
+a70=$(printf 'A%.0s' $(seq 70)); printf '%s;%s\n1;2\n' "$a70" "$a70" > hostil3.csv
+printf 'Nombre;Saldo\n=HYPERLINK("http://x/?"&A1);-5\n' > hostil4.csv
+h1=$(lim "$D" --csv-a-base hostil1.csv hostil.sqlite H1 2>&1)
+h2=$(lim "$D" --csv-a-base hostil2.csv hostil.sqlite H2 2>&1; lim "$D" --consulta hostil.sqlite H2 2>&1)
+h3=$(timeout 20 "$D" --csv-a-base hostil3.csv hostil.sqlite H3 2>&1; echo "rc=$?")
+lim "$D" --csv-a-base hostil4.csv hostil.sqlite H4 > /dev/null 2>&1; lim "$D" --exporta hostil.sqlite H4 hostil4-sal.csv > /dev/null 2>&1
+if grep -q '^importadas 1 filas' <<< "$h1" && ! grep -q -E 'AddressSanitizer|runtime error' <<< "$h1$h2$h3" && grep -q '^importadas 1 filas' <<< "$h2" \
+   && grep -q 'rc=0' <<< "$h3" && grep -q "^'=HYPERLINK" hostil4-sal.csv && grep -q -- ';-5' hostil4-sal.csv; then
+  ok "(auditoría) lo hostil: 300 «0x80», 1e300, dos columnas de 70 letras iguales y una fórmula (al exportar, con apóstrofo; el -5, como número)"
+else ko "(auditoría) lo hostil: «$(head -c 200 <<< "$h1")» «$(head -c 200 <<< "$h2")» «$(tail -c 100 <<< "$h3")» $(head -3 hostil4-sal.csv 2>/dev/null | paste -sd '|')"; fi
 inf=$(lim "$D" --informe socios.sqlite Socios informe.pdf --agrupa Población --totales --titulo "Socios por población" 2>&1)
 lim "$D" --informe socios.sqlite Socios largo.pdf --apaisado "Nombre!=" > /dev/null 2>&1
 if command -v pdftotext > /dev/null; then

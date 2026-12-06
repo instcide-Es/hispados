@@ -982,7 +982,13 @@ int fa_nif_valido(const char *nif, const char **por)
 /* ---- el CSV ---- */
 static void csv_campo(bufer *b, const char *s)
 {
-	if (strpbrk(s, ";\"\n")) {
+	/* (auditoría 06/12/2026) textos (número, nombre, NIF): lo que empieza por
+	 * = + - @, tabulador o retorno, con un apóstrofo delante (si no, la hoja
+	 * de cálculo de la gestoría lo ejecuta como fórmula); y el retorno, entre
+	 * comillas */
+	if (s[0] && strchr("=+-@\t\r", s[0]))
+		buf_c(b, '\'');
+	if (strpbrk(s, ";\"\n\r")) {
 		buf_c(b, '"');
 		for (; *s; s++) {
 			if (*s == '"')
