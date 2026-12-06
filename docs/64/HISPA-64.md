@@ -12949,12 +12949,20 @@ vDSO y la llamada: lo intermitente de antes, sección 27; no toca nada de
 esto); y (3) las dos de Secure Boot con el GRUB 2.14 del PC (las de siempre
 en el PC, sección 70; con la 0.16.3, arreglado: sección 72).
 
+**La batería entera en el E14 (el juez), rebasada sobre la 0.16.3**: **368
+bien y 3 mal**, los 3 del entorno del E14 de siempre (el Mirador y el
+Reproductor sin `ffmpeg`, `haz_fotos.py`, y `hazntfs64.py`): la 0.16.3 dio
+345 y esos 3; con esto, 23 más, todas bien (las del servidor, 32 en el E14:
+su OpenSSH 9.6 no tiene `mlkem768x25519-sha256` y esas 3 se saltan).
+
+**El aguante de 2 semanas**, lanzado en el E14 el 06/12/2026 a las 21:20
+(336 h, el estado cada 300 s), con el núcleo y los programas de esa
+batería: cómo verlo y cómo pararlo, en `~/h64-servidor-aguante/
+LEEME-AGUANTE-2-SEMANAS.txt` del E14.
+
 ### Lo que queda de la fase 0
 
-- **El aguante de semanas**, en el E14: `python3 -I
-  castel/nucleo64/aguante/servidor.py T SALIDA --horas 336 --cada 300` (dos
-  semanas; T, la carpeta de la batería con el núcleo y los programas).
-- **La batería entera** con esto, en el E14 (el juez).
+- **El juicio del aguante de 2 semanas** (el 20/12/2026, en el E14).
 - **Carpetas propias de los usuarios de servicio**: hoy un servicio con
   `usuario=web` puede leer lo de todos y escribir en /tmp, pero en la casa
   solo escribe uid 0 o el dueño de una cuenta. MariaDB y PHP (fase 1)
