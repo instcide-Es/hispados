@@ -22,7 +22,7 @@
 #      (ufsmira.cas) lo lee todo y cuadra; escribir en NTFS va (desde
 #      NTFS-ESCRITURA); COPY, MD, REN, DEL y ECHO en exFAT, y
 #      exfat.py lo da por sano y con lo escrito;
-#   3. una memoria USB exFAT enchufada en marcha: su letra (W:), y se lee;
+#   3. una memoria USB exFAT enchufada en marcha: su letra (D:), y se lee;
 #   4. un disco estropeado: el núcleo sigue;
 #   5. sin «escritura»: en exFAT no se escribe ni un sector.
 parte_ntfsexfat() {
@@ -217,9 +217,9 @@ python3 -I $F/exfat.py haz $X/u.img 32 $T/Documentos --etiqueta "USB" > /dev/nul
 python3 -I $F/exfat.py mira $X/u.img --arbol > $X/espu.txt
 ESCRIBE=1 ARRANQUE="ordenes escritura=usb" MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN QEMU_MAS="-device usb-ehci,id=u" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 M:\\\\>" \
   ":monitor drive_add 0 if=none,id=ma,file=$X/u.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=ma,id=mema" ":pausa 4" \
-  "fsmira arbol w:\\" ":hasta 60 2 M:\\\\>" "echo hola > w:\\Señal-de-la-USB.txt" ":hasta 60 3 M:\\\\>" salir "quitar w" ":pausa 1" apagar > $X/u.sal 2>&1
+  "fsmira arbol d:\\" ":hasta 60 2 M:\\\\>" "echo hola > d:\\Señal-de-la-USB.txt" ":hasta 60 3 M:\\\\>" salir "quitar d" ":pausa 1" apagar > $X/u.sal 2>&1
 S=$X/u.sal
-mira "una memoria USB exFAT enchufada en marcha: se monta sola, con su letra (W:), y se lee y se escribe" "recién enchufado, W: (exFAT)" "^fsmira: 1 archivos, 0 errores$"
+mira "una memoria USB exFAT enchufada en marcha: se monta sola, con su letra (D:), y se lee y se escribe" "recién enchufado, D: (exFAT)" "^fsmira: 1 archivos, 0 errores$"
 if python3 -I $F/exfat.py mira $X/u.img --arbol > $X/u.mira && grep -q "^A .Señal-de-la-USB.txt|" $X/u.mira; then ok "la memoria USB exFAT, quitada con seguridad: sana y con lo escrito"
 else ko "la memoria USB exFAT no está bien:"; grep MAL $X/u.mira | head -4 | sed 's/^/        /'; fi
 

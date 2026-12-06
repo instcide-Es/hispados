@@ -29,7 +29,7 @@
 ; =============================================================================
 módulo Usbcal
 
-    importar Tareas, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Usbmovil, Usbbt, Discos, Fat, Unidades, Ventanas, Registro, Textos32, Formato, Cdcal
+    importar Tareas, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Usbhid, Usbalm, Usbmovil, Usbbt, Discos, Fat, Unidades, Ventanas, Registro, Textos32, Formato, Cdcal
 
     ; ---- lo que da quitar() ----
     público constante Q_BIEN = 0                ; ya se puede quitar
@@ -262,7 +262,7 @@ módulo Usbcal
                         ha_llegado(a)
                     sino si estado_raíz(hc_clase, hc, p) yb 1 <> 0 entonces
                         apunta1("usb: lo enchufado en el puerto %u no se deja enumerar\n", p)
-                        dice_último_fallo()        ; (INFORME-TODO) en qué paso y qué ha contestado
+                        Usb.enseña_fallos()             ; (TRAVELMATE-2) con todo lo que se sabe
                     fin
                 fin
             fin
@@ -284,7 +284,7 @@ módulo Usbcal
                             ha_llegado(a)
                         sino
                             apunta2("usb: lo enchufado en el puerto %u del concentrador %u no se deja enumerar\n", p, c)
-                            dice_último_fallo()
+                            Usb.enseña_fallos()
                         fin
                     fin
                 fin
@@ -315,12 +315,22 @@ módulo Usbcal
                 mira_controladora(HC_UHCI, c, uhcis[c].puertos)
                 c := c + 1
             fin
+            c := 0
+            mientras c < Ohci.cuántas hacer
+                mira_controladora(HC_OHCI, c, ohcis[c].puertos)
+                c := c + 1
+            fin
             si n yb 1 = 1 entonces mira_concentradores() fin
             ; (USB-PIIX4) ¿alguna UHCI parada? (la de un teclado sin teclear no
             ; hace transferencias: se mira aquí también) y, si ha pasado, al registro
             c := 0
             mientras c < Uhci.cuántas hacer
                 Uhci.vigila(c)
+                c := c + 1
+            fin
+            c := 0
+            mientras c < Ohci.cuántas hacer
+                Ohci.vigila(c)
                 c := c + 1
             fin
             Usb.dice_rearranques()

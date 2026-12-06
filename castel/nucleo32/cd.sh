@@ -24,6 +24,15 @@
 # CLAVE_PRIVADA, firmado: CATALOGO.FIR), por si se quieren copiar a otro sitio.
 # Con GUARDA_PAQ=carpeta, deja ahí también los paquetes (para las pruebas).
 # Con PAQ_TODOS=carpeta, en \PAQUETES va esa carpeta (la de una publicación).
+# (TRAVELMATE) Para un CD de pruebas de un equipo: ARRANQUE_EXTRA="registro
+# escritura=usb" (se añade a las entradas que no instalan: ARRANQUE.TXT, a la
+# memoria USB), MODO_FIJO=1024x768 (una entrada más a esa medida) y
+# ENTRADAS_SIN="sincardbus sinsonido sinusb sinred sindisco sinacpi" (una por cada una,
+# con solo eso quitado, para saber cuál es si la primera se cuelga).
+# (TRAVELMATE-2) INSTALAR_AL_FINAL=1 (un CD de pruebas «sin instalar»): la
+# entrada de instalar va la penúltima, lejos de la primera (en el TravelMate
+# se entró en ella sin querer); la primera, y la de por omisión, es siempre
+# «sin instalar».
 # (UEFI) Desde la 0.8.9 arranca también por UEFI (x64 y, si está su GRUB,
 # ia32): grub-mkrescue pone, junto al El Torito de la BIOS, otro para EFI (una
 # imagen FAT con \EFI\BOOT\BOOTX64.EFI y BOOTIA32.EFI) y la tabla de la
@@ -75,8 +84,13 @@ else
   insmod all_video
 fi
 G
+  # (TRAVELMATE) con ARRANQUE_EXTRA="registro escritura=usb" (un CD de
+  # pruebas), eso se añade a las entradas que no instalan: ARRANQUE.TXT va a
+  # la memoria USB que esté puesta (la unidad del sistema, M:, no se escribe)
   entrada() {
-    printf 'menuentry "%s" {\n  multiboot /%s %s\n%s' "$1" "$2" "$3" "$4"
+    local l=$3
+    case "$l" in *instalar*) ;; *) [ -n "${ARRANQUE_EXTRA:-}" ] && l="$l $ARRANQUE_EXTRA" ;; esac
+    printf 'menuentry "%s" {\n  multiboot /%s %s\n%s' "$1" "$2" "$l" "$4"
     [ -n "${5:-}" ] && printf '  set gfxpayload=%s\n' "$5"
     printf '  boot\n}\n'
   }
@@ -131,10 +145,38 @@ else
 G
   fi
   entrada "Arrancar Hispa-Pentium 0.8 sin instalar (desde el CD)" ESCRIT8.BIN "escritorio unidad=M" "$MODULOS"
-  entrada "Instalar Hispa-Pentium 0.8 en el disco duro" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
+  [ -z "${INSTALAR_AL_FINAL:-}" ] && entrada "Instalar Hispa-Pentium 0.8 en el disco duro" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
   entrada "Sin instalar, a la medida de la pantalla" ESCRIT8.BIN "escritorio unidad=M amedida" "$MODULOS" auto
-  entrada "Sin instalar, sin USB, discos, red ni ACPI (por si no arranca)" ESCRIT8.BIN "escritorio unidad=M sindisco sinusb sinred sinacpi" "$MODULOS"
+  # (TRAVELMATE) con MODO_FIJO=1024x768 (un CD de pruebas para un equipo cuya
+  # pantalla no dice su medida por la BIOS: los portátiles con la del panel
+  # sin EDID), una entrada más a esa medida (32, 24 o 16 bits; si no la da la
+  # BIOS, la que haya)
+  if [ -n "${MODO_FIJO:-}" ]; then
+    entrada "Sin instalar, a ${MODO_FIJO/x/ x } (la pantalla de este portatil)" ESCRIT8.BIN "escritorio unidad=M amedida" "$MODULOS" "${MODO_FIJO}x32;${MODO_FIJO}x24;${MODO_FIJO}x16;auto"
+  fi
+  # (TRAVELMATE) la de «por si no arranca», también sin tocar los puentes
+  # CardBus ni el sonido (lo último que se ha añadido: que haya por dónde entrar)
+  entrada "Sin instalar, sin USB, discos, red ni ACPI (por si no arranca)" ESCRIT8.BIN "escritorio unidad=M sindisco sinusb sinred sinacpi sincardbus sinsonido" "$MODULOS"
+  # (TRAVELMATE) con ENTRADAS_SIN="sincardbus sinsonido sinusb" (un CD de
+  # pruebas para un equipo con controladores nuevos), una entrada más por
+  # cada una, sin instalar y con solo eso quitado: si la primera se queda
+  # colgada, probándolas se sabe en el momento cuál de ellos es
+  for sin in ${ENTRADAS_SIN:-}; do
+    case $sin in
+      sincardbus) que="sin tocar las ranuras PC Card" ;;
+      sinpccard16) que="sin encender las tarjetas PC Card de 16 bits (la CF)" ;;
+      sinsonido) que="sin sonido" ;;
+      sinusb) que="sin USB" ;;
+      sinred) que="sin red" ;;
+      sinacpi) que="sin ACPI" ;;
+      sindisco) que="sin los discos" ;;
+      *) que="con $sin" ;;
+    esac
+    entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"
+  done
   entrada "El interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes unidad=M" "$MODULOS"
+  # (TRAVELMATE-2) en un CD de pruebas, instalar va aquí abajo
+  [ -n "${INSTALAR_AL_FINAL:-}" ] && entrada "INSTALAR Hispa-Pentium 0.8 en el disco duro (NO es para las pruebas)" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
   cat <<'G'
 menuentry "Ver los modos de video que da la BIOS de este equipo" {
   insmod videoinfo

@@ -24,6 +24,25 @@ módulo Pci
 
     variable mirado, hay: bool
     variable último_bus: nat32
+    ; (TRAVELMATE) los buses que están detrás de un puente CardBus (un bit
+    ; cada uno, hasta el 31), y los que tienen una tarjeta CardBus encendida
+    ; (lo dice cardbus.cas: pci_tarjeta_en_bus). Un bus de zócalo NO se mira
+    ; si no tiene una tarjeta CardBus con corriente (como Linux, que no
+    ; recorre el bus de un puente CardBus hasta que enciende una: con el
+    ; zócalo vacío, apagado o con una tarjeta de 16 bits, la CF con su
+    ; adaptador, no se le manda ni un ciclo de configuración); y, con ella,
+    ; solo el aparato 0: una tarjeta CardBus no tiene IDSEL y contesta en
+    ; los 32 números de aparato (se vería 32 veces)
+    variable buses_cardbus, buses_tarjeta: nat32
+
+    público función pci_tarjeta_en_bus(bus: nat32, hay_tarjeta: bool)
+        si bus = 0 o bus > 31 entonces devolver fin
+        si hay_tarjeta entonces
+            buses_tarjeta := buses_tarjeta ob (nat32(1) << bus)
+        sino
+            buses_tarjeta := buses_tarjeta yb nob (nat32(1) << bus)
+        fin
+    fin
 
     función entra32(puerto: nat32): nat32
         ensamblador
@@ -43,6 +62,7 @@ módulo Pci
     ; el registro de 32 bits «reg» (múltiplo de 4) del aparato «a»
     público función pci_leer(a: nat32, reg: nat32): nat32
         variable b, v: nat32
+        si sim_cb y es_sim(a) entonces devolver sim_leer(a, reg) fin       ; (TRAVELMATE) las pruebas
         b := sin_interrupciones()
         saca32(DIRECCIÓN, 0x80000000 ob a ob (reg yb 0xFC))
         v := entra32(DATOS)
@@ -52,6 +72,10 @@ módulo Pci
 
     público función pci_escribir(a: nat32, reg: nat32, v: nat32)
         variable b: nat32
+        si sim_cb y es_sim(a) entonces
+            sim_escribir(a, reg, v)
+            devolver
+        fin
         b := sin_interrupciones()
         saca32(DIRECCIÓN, 0x80000000 ob a ob (reg yb 0xFC))
         saca32(DATOS, v)
@@ -80,6 +104,21 @@ módulo Pci
         pci_escribir(a, reg, d ob ((v yb 0xFFFF) << s))
     fin
 
+    ; (TRAVELMATE) un octeto solo, de verdad: pci_escribir8 lee los cuatro del
+    ; registro y los reescribe, y en los registros propios de un fabricante
+    ; (los 94h y D4h de los puentes O2Micro) no se sabe qué hacen los de al lado
+    público función pci_escribir_octeto(a: nat32, reg: nat32, v: nat32)
+        variable b: nat32
+        si sim_cb y es_sim(a) entonces
+            pci_escribir8(a, reg, v)
+            devolver
+        fin
+        b := sin_interrupciones()
+        saca32(DIRECCIÓN, 0x80000000 ob a ob (reg yb 0xFC))
+        sacar_puerto(DATOS + (reg yb 3), byte(v))
+        reponer(b)
+    fin
+
     ; ¿hay bus PCI? (el puerto de la dirección guarda lo que se le escribe)
     público función hay_pci(): bool
         variable antes, v, b: nat32
@@ -93,6 +132,8 @@ módulo Pci
         reponer(b)
         hay := v = 0x80000000
         último_bus := 0                         ; (los de detrás de los puentes se ven al buscar)
+        buses_cardbus := 0
+        buses_tarjeta := 0
         devolver hay
     fin
 
@@ -101,7 +142,7 @@ módulo Pci
     ; los bits de «máscara» (0xFFFF00: cualquier interfaz). Da su número, o
     ; NO_HAY_PCI si no quedan.
     público función pci_busca(clase: nat32, máscara: nat32, tras: nat32): nat32
-        variable bus, ap, fu, a, v, cab, hallado: nat32
+        variable bus, ap, fu, a, v, cab, cab_fin, hallado: nat32
         variable salta: bool
         si no hay_pci() entonces devolver NO_HAY_PCI fin
         bus := 0
@@ -122,6 +163,14 @@ módulo Pci
             fin
         fin
         mientras bus <= último_bus hacer
+            ; (TRAVELMATE) el bus de un zócalo CardBus: solo si tiene una
+            ; tarjeta CardBus encendida, y solo el aparato 0
+            si bus < 32 y buses_cardbus yb (nat32(1) << bus) <> 0 y (ap <> 0 o buses_tarjeta yb (nat32(1) << bus) = 0) entonces
+                ap := 0
+                fu := 0
+                bus := bus + 1
+                seguir
+            fin
             a := (bus << 16) ob (ap << 11) ob (fu << 8)
             v := pci_leer(a, 0) yb 0xFFFF
             salta := falso
@@ -132,10 +181,22 @@ módulo Pci
                 cab := pci_leer8(a, 0x0E)
                 ; un puente PCI-PCI: detrás hay más buses (como mucho se
                 ; miran 32: los portátiles con Thunderbolt dicen tener cien)
-                si (cab yb 0x7F) = 1 entonces
+                ; (TRAVELMATE) y un puente CardBus (cabecera 2): su
+                ; subordinado está en el mismo sitio (1Ah)
+                si (cab yb 0x7F) = 1 o (cab yb 0x7F) = 2 entonces
                     v := pci_leer8(a, 0x1A)
                     si v > 31 entonces v := 31 fin
                     si v > último_bus entonces último_bus := v fin
+                    si (cab yb 0x7F) = 2 entonces
+                        ; (todos los suyos, del secundario al subordinado)
+                        v := pci_leer8(a, 0x19)
+                        cab_fin := pci_leer8(a, 0x1A)
+                        si cab_fin > 31 entonces cab_fin := 31 fin
+                        mientras v > bus y v <= cab_fin hacer
+                            buses_cardbus := buses_cardbus ob (nat32(1) << v)
+                            v := v + 1
+                        fin
+                    fin
                 fin
                 si ((pci_leer(a, PCI_CLASE) >> 8) yb máscara) = (clase yb máscara) entonces hallado := a fin
                 salta := fu = 0 y cab yb 0x80 = 0
@@ -316,6 +377,15 @@ módulo Pci
                     l := (v yb 0xFFF00000) ob 0xFFFFF
                     si l > b entonces ocupa_aparato(b, l + 1) fin
                 fin
+            sino si cab = 2 entonces
+                ; (TRAVELMATE) un puente CardBus: sus registros (BAR0) y sus
+                ; dos ventanas de memoria (base y límite, de 4 K en 4 K)
+                n := 1
+                para k desde 0 hasta 1 hacer
+                    b := pci_leer(a, 0x1C + k * 8) yb 0xFFFFF000
+                    l := pci_leer(a, 0x20 + k * 8) ob 0xFFF
+                    si l > b y b <> 0 entonces ocupa_aparato(b, l + 1) fin
+                fin
             sino si cab <> 0 entonces
                 n := 0
             fin
@@ -345,13 +415,10 @@ módulo Pci
         devolver cierto
     fin
 
-    ; un hueco libre debajo de los 4 GB para una zona de «t» octetos (ya
-    ; redondeado a 4 K o más) del registro «reg» del aparato a; 0 si no hay
-    función busca_hueco(a: nat32, reg: nat32, t: nat32): nat32
-        variable c, i, techo_ram, f: nat32
+    ; lo más alto de la memoria libre (la RAM) por debajo de los 4 GB
+    público función pci_techo_ram(): nat32
+        variable i, techo_ram, f: nat32
         variable r: puntero a Región
-        mira_ocupadas(a, reg)
-        ; lo más alto de la memoria libre por debajo de los 4 GB
         techo_ram := 0
         para i desde 0 hasta regiones() hacer
             si i < regiones() entonces
@@ -362,6 +429,15 @@ módulo Pci
                 fin
             fin
         fin
+        devolver techo_ram
+    fin
+
+    ; un hueco libre debajo de los 4 GB para una zona de «t» octetos (ya
+    ; redondeado a 4 K o más) del registro «reg» del aparato a; 0 si no hay
+    función busca_hueco(a: nat32, reg: nat32, t: nat32): nat32
+        variable c, techo_ram, f: nat32
+        mira_ocupadas(a, reg)
+        techo_ram := pci_techo_ram()
         c := 0
         ; 1. en un hueco entre las zonas que ha repartido el firmware: ahí
         ; seguro que llega (está dentro de la ventana del puente raíz)
@@ -488,6 +564,140 @@ módulo Pci
         asignada_a := c
         asignada_tam := t
         devolver c
+    fin
+
+    ; (TRAVELMATE) un hueco libre de «t» octetos (potencia de 2, 4 K o más)
+    ; para la ventana de memoria de un puente CardBus; 0 si no hay
+    público función pci_hueco(t: nat32): nat32
+        devolver busca_hueco(NO_HAY_PCI, 0, t)
+    fin
+
+    ; (TRAVELMATE) el último bus que se ve (recorriendo todo el PCI)
+    público función pci_último_bus(): nat32
+        variable a: nat32
+        a := pci_busca(0, 0, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer a := pci_busca(0, 0, a) fin
+        devolver último_bus
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (TRAVELMATE) Las pruebas del CardBus: con «cardbusprueba» en la línea
+    ;  del cargador, un puente O2Micro OZ6933 DE MENTIRA en 00:1E (funciones 0
+    ;  y 1, una por zócalo) y, detrás del de la función 0, una tarjeta CardBus
+    ;  Atheros AR5416 (168C:0023, la Wi-Fi Netgear WN511B), para probar en
+    ;  QEMU (que no tiene CardBus) lo que hace cardbus.cas: los buses, las
+    ;  ventanas, la corriente, el reinicio y las zonas de la tarjeta. Los
+    ;  registros del zócalo (la BAR0 del puente) son una página de la RAM:
+    ;  el estado (08h) dice «tarjeta CardBus de 3,3 V» en el zócalo 0 y
+    ;  «vacío» en el 1. La tarjeta solo contesta con corriente (10h) y sin
+    ;  el reinicio (3Eh, bit 6), como una de verdad. Variantes (para probar
+    ;  que la corriente se da con cuidado): 1, una tarjeta de 16 bits de 5 V;
+    ;  2, una «CardBus» que dice 5 V; 3, una CardBus de 3,3 V cuya corriente
+    ;  no queda bien («Vcc mal», sin ciclo); 4, una que no contesta en su bus;
+    ;  5, la buena, con una zona de 256 puertos además (su registro base 1).
+    ;  (TRAVELMATE-2) Y de 16 bits: 6, una CompactFlash (admite 3,3 y 5 V); 7,
+    ;  una tarjeta ATA solo de 5 V; 8, una de red; 9, la de 5 V en un zócalo que
+    ;  no da 5 V; 10, la CF cuya corriente no queda bien. Su CIS (en una página
+    ;  de la RAM que hace de memoria de atributos) lo pone cardbus.cas; el disco
+    ;  es uno de QEMU en los puertos que se le dan (FCF0h: -device isa-ide).
+    ; -------------------------------------------------------------------------
+    público variable sim_cb: bool
+    variable sim_cfg: arreglo [192] de nat32
+    variable sim_regs: arreglo [2] de nat32       ; las páginas de los registros de los dos zócalos
+    variable sim_muda, sim_es: bool
+
+    público función sim_prepara(página0: nat32, página1: nat32, variante: nat32)
+        variable p: puntero a nat32
+        variable f: nat32
+        para f desde 0 hasta 1 hacer
+            sim_cfg[f * 64 + 0] := 0x69331217
+            sim_cfg[f * 64 + 1] := 0x02100000
+            sim_cfg[f * 64 + 2] := 0x06070000
+            sim_cfg[f * 64 + 3] := 0x00820000
+            sim_cfg[f * 64 + 15] := 0x0100010A + f * 0x100     ; IRQ 10, patilla A/B
+        fin
+        sim_regs[0] := página0
+        sim_regs[1] := página1
+        sim_cfg[0 * 64 + 4] := página0
+        sim_cfg[1 * 64 + 4] := página1
+        p := puntero(página0)
+        p[2] := 0x30000828                      ; 3,3 V (zócalo y tarjeta), CardBus (bit 5), ciclo de corriente (bit 3)
+        según variante
+            caso 1: p[2] := 0x30000418          ; de 16 bits (bit 4), de 5 V
+            caso 2: p[2] := 0x30000428          ; «CardBus» de 5 V
+            caso 3: p[2] := 0x30000A20          ; CardBus de 3,3 V, «Vcc mal» y sin ciclo de corriente
+            caso 4: sim_muda := cierto
+            caso 5: sim_es := cierto
+            ; (TRAVELMATE-2) las de 16 bits (cardbus.cas: enciende16; pccard.cas)
+            caso 6, 8: p[2] := 0x30000C18       ; de 16 bits, que admite 3,3 y 5 V (una CF; el 8, una de red)
+            caso 7: p[2] := 0x30000418          ; de 16 bits, solo de 5 V
+            caso 9: p[2] := 0x20000418          ; de 16 bits, solo de 5 V, en un zócalo que solo da 3,3 V
+            caso 10: p[2] := 0x30000E10         ; de 16 bits, «Vcc mal» y sin ciclo de corriente
+        fin
+        p := puntero(página1)
+        p[2] := 0x30000006                      ; vacío (CD1 y CD2 a 1)
+        ; la tarjeta: 168C:0023, red, una zona de 64 K
+        sim_cfg[2 * 64 + 0] := 0x0023168C
+        sim_cfg[2 * 64 + 2] := 0x02000001
+        sim_cfg[2 * 64 + 15] := 0x00000100
+        si sim_es entonces sim_cfg[2 * 64 + 5] := 1 fin
+        sim_cb := cierto
+    fin
+
+    función sim_cual(a: nat32): nat32
+        variable bus: nat32
+        si a = 0xF000 entonces devolver 0 fin
+        si a = 0xF100 entonces devolver 1 fin
+        bus := (sim_cfg[0 * 64 + 6] >> 8) yb 0xFF
+        ; (la tarjeta no tiene IDSEL: contesta, su función 0, en los 32
+        ; números de aparato de su bus, como una de verdad)
+        si bus <> 0 y (a yb 0xFF0700) = (bus << 16) entonces devolver 2 fin
+        devolver 3                              ; (otra cosa del bus de un zócalo: no hay nada)
+    fin
+
+    función es_sim(a: nat32): bool
+        variable b0, b1, bus: nat32
+        si a = 0xF000 o a = 0xF100 entonces devolver cierto fin
+        bus := (a >> 16) yb 0xFF
+        b0 := (sim_cfg[0 * 64 + 6] >> 8) yb 0xFF
+        b1 := (sim_cfg[1 * 64 + 6] >> 8) yb 0xFF
+        devolver bus <> 0 y (bus = b0 o bus = b1)
+    fin
+
+    función sim_leer(a: nat32, reg: nat32): nat32
+        variable c: nat32
+        variable p: puntero a nat32
+        c := sim_cual(a)
+        si c = 3 entonces devolver 0xFFFFFFFF fin
+        si c = 2 entonces
+            ; la tarjeta: solo con corriente y sin el reinicio
+            p := puntero(sim_regs[0])
+            si sim_muda o p[4] yb 0x70 = 0 o sim_cfg[0 * 64 + 15] yb 0x400000 <> 0 entonces devolver 0xFFFFFFFF fin
+        fin
+        devolver sim_cfg[c * 64 + ((reg yb 0xFC) >> 2)]
+    fin
+
+    función sim_escribir(a: nat32, reg: nat32, v: nat32)
+        variable c, r: nat32
+        c := sim_cual(a)
+        si c = 3 entonces devolver fin
+        r := (reg yb 0xFC) >> 2
+        si r = 0 o r = 2 entonces devolver fin            ; (quién es y su clase: no se escriben)
+        si c < 2 y r = 4 entonces v := (v yb 0xFFFFF000) ob (sim_cfg[c * 64 + 4] yb 0xFFF) fin   ; (BAR0: 4 K)
+        si c < 2 y r = 4 y v = 0xFFFFF000 entonces
+            sim_cfg[c * 64 + 4] := v
+            devolver
+        fin
+        si c = 2 y r = 4 entonces v := v yb 0xFFFF0000 fin         ; (la zona de la tarjeta: 64 K)
+        si c = 2 y r = 5 y sim_es entonces
+            v := (v yb 0xFF00) ob 1                                 ; (su zona de 256 puertos)
+        sino si c = 2 y r > 4 y r < 10 entonces
+            v := 0                                                  ; (no tiene más)
+        fin
+        si c = 2 entonces
+            si sim_leer(a, 0) = 0xFFFFFFFF entonces devolver fin
+        fin
+        sim_cfg[c * 64 + r] := v
     fin
 
     ; (pruebas) «pci=cero»: la zona 0 de las controladoras USB (clase 0C03),

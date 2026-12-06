@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe
+    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Atapi, Cdrom, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe, Pccard
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -106,7 +106,7 @@ módulo Dispositivos
     variable destino: puntero a Dispositivo
     variable cabe, n: nat32
     variable uno: Dispositivo                   ; la que se está llenando
-    variable dd: arreglo [6] de nat32
+    variable dd: arreglo [8] de nat32
     variable cpu_r: arreglo [4] de nat32
     variable buf: arreglo [256] de byte
     variable vga_vista: bool
@@ -237,6 +237,17 @@ módulo Dispositivos
     ; -------------------------------------------------------------------------
     ;  El PCI
     ; -------------------------------------------------------------------------
+    ; (TRAVELMATE-2) lo medido solo vale si es una potencia de dos y la base
+    ; es múltiplo suyo: un registro que no se deja escribir (los de una
+    ; controladora IDE en modo compatible, que la ALi M5229 del TravelMate
+    ; tiene fijos en 1F1h, 3F5h, 171h y 375h) devuelve su propia base, y la
+    ; cuenta daba «01F0-FFFF (65040 octetos)». Si no, 0: no se sabe
+    función talla_sana(talla: nat32, base: nat32): nat32
+        si talla = 0 o talla yb (talla - 1) <> 0 entonces devolver 0 fin
+        si base yb (talla - 1) <> 0 entonces devolver 0 fin
+        devolver talla
+    fin
+
     ; lo que mide la zona del registro «reg» (0x10, 0x14...) del aparato a:
     ; se escriben unos y se lee lo que queda (con el aparato sin atender en
     ; la memoria ni en los puertos, y las interrupciones cerradas: nadie lo
@@ -263,17 +274,17 @@ módulo Dispositivos
         si m = 0 o m = 0xFFFFFFFF y v = 0xFFFFFFFF entonces devolver 0 fin
         si v yb 1 <> 0 entonces
             m := (m yb 0xFFFFFFFC) ob 0xFFFF0000
-            devolver (nob m) + 1
+            devolver talla_sana((nob m) + 1, v yb 0xFFFC)
         fin
         m := m yb 0xFFFFFFF0
         si m = 0 entonces devolver 0 fin            ; (de 4 GB o más: no cabe en 32 bits)
         si alto_m <> 0xFFFFFFFF entonces devolver 0 fin
-        devolver (nob m) + 1
+        devolver talla_sana((nob m) + 1, v yb 0xFFFFFFF0)
     fin
 
     ; las zonas del aparato a, a la ficha (medidas la primera vez)
     función zonas(a: nat32, cuántas: nat32)
-        variable i, k, reg, v, libre: nat32
+        variable i, k, reg, v, libre, ide: nat32
         k := MAX_PCI
         libre := MAX_PCI
         para i desde 0 hasta MAX_PCI - 1 hacer
@@ -297,11 +308,32 @@ módulo Dispositivos
                 i := i + 1
             fin
         fin
+        ; (TRAVELMATE-2) una controladora IDE (clase 0101h) con un canal en
+        ; modo compatible (los bits 0 y 2 de su interfaz a 0) lo tiene en los
+        ; puertos de siempre, diga lo que diga en sus registros 0 a 3 (0, o
+        ; lo que tenga fijo): 1F0h-1F7h y 3F6h, 170h-177h y 376h. El 4, los
+        ; del «bus master», sí es suyo
+        ide := 0
+        si cuántas = 6 y (pci_leer(a, PCI_CLASE) >> 16) = 0x0101 entonces
+            v := pci_leer(a, PCI_CLASE) >> 8
+            si v yb 1 = 0 entonces
+                recurso(REC_PUERTOS, 0x1F0, 8)
+                recurso(REC_PUERTOS, 0x3F6, 1)
+                ide := ide ob 1
+            fin
+            si v yb 4 = 0 entonces
+                recurso(REC_PUERTOS, 0x170, 8)
+                recurso(REC_PUERTOS, 0x376, 1)
+                ide := ide ob 2
+            fin
+        fin
         i := 0
         mientras i < cuántas hacer
             reg := PCI_BAR0 + i * 4
             v := pci_leer(a, reg)
-            si v yb 1 <> 0 entonces
+            si (i < 2 y ide yb 1 <> 0) o (i >= 2 y i < 4 y ide yb 2 <> 0) entonces
+                ; (el canal va por los puertos de siempre: ya están)
+            sino si v yb 1 <> 0 entonces
                 si v yb 0xFFFC <> 0 entonces
                     si k < MAX_PCI entonces recurso(REC_PUERTOS, v yb 0xFFFC, tallas[k][i]) sino recurso(REC_PUERTOS, v yb 0xFFFC, 0) fin
                 fin
@@ -341,6 +373,51 @@ módulo Dispositivos
         variable c, k, sub: nat32
         c := uno.clase >> 8
         sub := uno.clase >> 16
+        ; (TRAVELMATE) los puentes CardBus (clase 06 07): cardbus.cas
+        si c = 0x0607 entonces
+            k := 0
+            mientras k < Cardbus.cuántos y zócalos[k].pci <> a hacer k := k + 1 fin
+            si k >= Cardbus.cuántos entonces
+                si pedido("sincardbus") entonces
+                    lleva(EST_APAGADO, "cardbus.cas")
+                    Textos32.copiar(uno.detalle, "«sincardbus» en la línea del cargador")
+                sino
+                    lleva(EST_ERROR, "cardbus.cas")
+                    Textos32.copiar(uno.detalle, "el puente no se ha dejado preparar")
+                fin
+                devolver
+            fin
+            lleva(EST_FUNCIONA, "cardbus.cas")
+            dd[0] := zócalos[k].bus
+            dd[1] := zócalos[k].tarjeta yb 0xFFFF
+            dd[2] := zócalos[k].tarjeta >> 16
+            según zócalos[k].qué
+                caso 0: formatear(uno.detalle, 80, "zócalo vacío (bus %u)", dd)
+                caso 1: formatear(uno.detalle, 80, "bus %u: tarjeta CardBus %04X:%04X", dd)
+                caso 2: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: no se enciende («sinpccard16»)")
+                ; (TRAVELMATE-2) las de 16 bits: el disco (PC Card ATA) y lo que no se lleva
+                caso 8:
+                    dd[0] := nat32(dirección(Pccard.t16[k].modelo[0]))
+                    dd[1] := Pccard.t16[k].sectores div 2048
+                    formatear(uno.detalle, 80, "tarjeta ATA de 16 bits: %s, %u MB", dd)
+                caso 9:
+                    dd[0] := nat32(Cardbus.nombre_funcid(zócalos[k].funcid))
+                    formatear(uno.detalle, 80, "tarjeta de 16 bits (%s): aún no se lleva; apagada", dd)
+                caso 10: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: su CIS no se lee; apagada")
+                caso 11: Textos32.copiar(uno.detalle, "tarjeta de 16 bits de una tensión que no se le da: no se enciende")
+                caso 12: Textos32.copiar(uno.detalle, "tarjeta ATA de 16 bits: su disco no contesta; apagada")
+                caso 13: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: sin puertos libres; apagada")
+                caso 14: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: la corriente no queda bien; apagada")
+                caso 15: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: se ha sacado; sin corriente")
+                caso 16: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: no dice «lista»; apagada")
+                caso 4: formatear(uno.detalle, 80, "bus %u: la tarjeta CardBus no contesta", dd)
+                caso 5: Textos32.copiar(uno.detalle, "los registros del zócalo no contestan")
+                caso 6: Textos32.copiar(uno.detalle, "tarjeta CardBus que no es de 3,3 V: no se enciende")
+                caso 7: Textos32.copiar(uno.detalle, "tarjeta CardBus: la corriente no queda bien")
+                si no: Textos32.copiar(uno.detalle, "hay algo que no se sabe qué es")
+            fin
+            devolver
+        fin
         ; los puentes (al procesador, ISA/LPC, PCI): los lleva el propio bus
         si sub = 0x06 entonces
             lleva(EST_FUNCIONA, "pci.cas")
@@ -395,22 +472,30 @@ módulo Dispositivos
             fin
             devolver
         fin
-        ; IDE: ata.cas lleva el canal primario, por sus puertos de siempre
+        ; IDE: ata.cas lleva los discos del canal primario, por sus puertos
+        ; de siempre; atapi.cas, los lectores de CD y DVD de los dos canales
+        ; (TRAVELMATE-2: se dice lo que hay en cada uno)
         si c = 0x0101 entonces
             si pedido("sindisco") entonces
                 lleva(EST_APAGADO, "ata.cas")
             sino
                 lleva(EST_FUNCIONA, "ata.cas")
-                k := 0
-                si Ata.discos[0].hay entonces k := k + 1 fin
-                si Ata.discos[1].hay entonces k := k + 1 fin
-                dd[0] := k
-                formatear(uno.detalle, 80, "el canal primario (1F0h, IRQ 14): %u discos", dd)
+                dd[0] := 0
+                si Ata.discos[0].hay entonces dd[0] := dd[0] + 1 fin
+                si Ata.discos[1].hay entonces dd[0] := dd[0] + 1 fin
+                dd[1] := 0
+                dd[2] := 0
+                para k desde 1 hasta cuántos_ide hacer
+                    si lectores_ide[k - 1].hay entonces
+                        si lectores_ide[k - 1].canal = 0 entonces dd[1] := dd[1] + 1 sino dd[2] := dd[2] + 1 fin
+                    fin
+                fin
+                formatear(uno.detalle, 80, "primario (1F0h, IRQ 14): %u discos, %u CD; secundario (170h, IRQ 15): %u CD", dd)
             fin
             devolver
         fin
         ; USB
-        si uno.clase = 0x0C0330 o uno.clase = 0x0C0320 o uno.clase = 0x0C0300 entonces
+        si uno.clase = 0x0C0330 o uno.clase = 0x0C0320 o uno.clase = 0x0C0300 o uno.clase = 0x0C0310 entonces
             k := 0
             si uno.clase = 0x0C0330 entonces
                 mientras k < Xhci.cuántas y xhcis[k].pci <> a hacer k := k + 1 fin
@@ -435,6 +520,15 @@ módulo Dispositivos
                     devolver
                 fin
                 Textos32.copiar(uno.controlador, "ehci.cas")
+            sino si uno.clase = 0x0C0310 entonces
+                mientras k < Ohci.cuántas y ohcis[k].pci <> a hacer k := k + 1 fin
+                si k < Ohci.cuántas entonces
+                    lleva(EST_FUNCIONA, "ohci.cas")
+                    dd[0] := ohcis[k].puertos
+                    formatear(uno.detalle, 80, "USB 1.1 (OHCI), %u puertos", dd)
+                    devolver
+                fin
+                Textos32.copiar(uno.controlador, "ohci.cas")
             sino
                 mientras k < Uhci.cuántas y uhcis[k].pci <> a hacer k := k + 1 fin
                 si k < Uhci.cuántas entonces
@@ -661,6 +755,7 @@ módulo Dispositivos
         si aparatos[i].hc_clase = HC_XHCI y hc < Xhci.cuántas entonces devolver de_pci(xhcis[hc].pci) fin
         si aparatos[i].hc_clase = HC_EHCI y hc < Ehci.cuántas entonces devolver de_pci(ehcis[hc].pci) fin
         si aparatos[i].hc_clase = HC_UHCI y hc < Uhci.cuántas entonces devolver de_pci(uhcis[hc].pci) fin
+        si aparatos[i].hc_clase = HC_OHCI y hc < Ohci.cuántas entonces devolver de_pci(ohcis[hc].pci) fin
         devolver SIN_PADRE
     fin
 
@@ -668,6 +763,7 @@ módulo Dispositivos
         según nat16(c)
             caso HC_XHCI: devolver "xHCI"
             caso HC_EHCI: devolver "EHCI"
+            caso HC_OHCI: devolver "OHCI"
         fin
         devolver "UHCI"
     fin
@@ -774,16 +870,31 @@ módulo Dispositivos
             fin
         fin
         ; y lo que no se ha dejado enumerar
-        ; (INFORME-TODO) uno por sitio (antes, uno por intento: el Acer One 10
-        ; enseñaba ocho), solo los que siguen sin ir, y con dónde y qué pasa
-        i := 0
-        mientras Usb.fallo_texto(i, buf, 80) hacer
-            empieza(BUS_USB, 0x100 + i + 1)
-            lleva(EST_ERROR, "usb.cas")
-            Textos32.copiar(uno.nombre, "Aparato USB que no se deja enumerar")
-            copiar_hasta(uno.detalle, buf, 80)
-            añade()
-            i := i + 1
+        ; (TRAVELMATE-2) una ficha por puerto (no una por intento), sin los
+        ; que luego sí se han dejado, y diciendo dónde, a qué velocidad, en
+        ; qué paso y cómo acabó: que el informe sirva sin ARRANQUE.TXT
+        para i desde 1 hasta n_fallos hacer
+            si Usb.fallo_sigue(i - 1) entonces
+                empieza(BUS_USB, 0x100 + i)
+                lleva(EST_ERROR, "usb.cas")
+                Textos32.copiar(uno.nombre, "Aparato USB que no se deja enumerar")
+                dd[0] := Usb.fallo_dato(i - 1, 2)
+                dd[1] := nat32(nombre_hc(Usb.fallo_dato(i - 1, 0)))
+                dd[2] := Usb.fallo_dato(i - 1, 1)
+                dd[3] := nat32(nombre_velocidad(Usb.fallo_dato(i - 1, 4)))
+                dd[4] := Usb.fallo_dato(i - 1, 5)
+                dd[5] := Usb.fallo_dato(i - 1, 6)
+                dd[6] := Usb.fallo_dato(i - 1, 7)
+                dd[7] := Usb.fallo_dato(i - 1, 8)
+                si Usb.fallo_dato(i - 1, 3) <> SIN_APARATO entonces
+                    dd[2] := Usb.fallo_dato(i - 1, 3)
+                    formatear(buf, 200, "puerto %u del concentrador (%s) %u, %s: paso %u, %u veces, cód. %u", dd)
+                sino
+                    formatear(buf, 200, "puerto %u (%s %u), %s: paso %u, %u veces, cód. %u, %08Xh", dd)
+                fin
+                copiar_hasta(uno.detalle, buf, 80)
+                añade()
+            fin
         fin
     fin
 
@@ -791,7 +902,7 @@ módulo Dispositivos
     ;  Los discos
     ; -------------------------------------------------------------------------
     función mira_discos()
-        variable d, u, k, p: nat32
+        variable d, u, k, p, l: nat32
         variable f: puntero a Dispositivo
         para d desde 0 hasta MAX_DISCOS - 1 hacer
             si Discos.discos[d].hay entonces
@@ -811,9 +922,47 @@ módulo Dispositivos
                 sino si Discos.discos[d].clase = DE_AHCI entonces
                     lleva(EST_FUNCIONA, "ahci.cas")
                     p := de_pci(Ahci.aparato)
+                sino si Discos.discos[d].clase = DE_PCCARD entonces
+                    ; (TRAVELMATE-2) el disco de una tarjeta PC Card: cuelga de su zócalo
+                    lleva(EST_FUNCIONA, "pccard.cas")
+                    si Discos.discos[d].cuál < Cardbus.cuántos entonces p := de_pci(zócalos[Discos.discos[d].cuál].pci) fin
                 sino si Discos.discos[d].clase = DE_SD o Discos.discos[d].clase = DE_EMMC entonces
                     lleva(EST_FUNCIONA, "sdhci.cas")                    ; (SDHCI)
                     si Discos.discos[d].cuál < MAX_TARJETAS y Sdhci.tarjetas[Discos.discos[d].cuál].pci <> NO_HAY_PCI entonces p := de_pci(Sdhci.tarjetas[Discos.discos[d].cuál].pci) fin
+                sino si Discos.discos[d].clase = DE_CD entonces
+                    ; (TRAVELMATE-2) un lector de CD o DVD: cuelga de por
+                    ; donde va (el IDE, el SATA o su aparato USB), no de la
+                    ; primera memoria USB; en dato3, la vía (L_IDE, L_SATA o
+                    ; L_USB) y, en el IDE, el canal (bit 8) y si es el
+                    ; esclavo (bit 9); sus sectores, contados de 512
+                    l := Discos.discos[d].cuál
+                    uno.dato1 := Discos.discos[d].sectores * 4
+                    lleva(EST_FUNCIONA, "cdrom.cas")
+                    si l < MAX_LECTORES y lectores[l].hay entonces
+                        uno.dato3 := lectores[l].clase
+                        si lectores[l].clase = L_IDE entonces
+                            lleva(EST_FUNCIONA, "atapi.cas")
+                            si lectores[l].cuál < MAX_IDE_CD entonces
+                                uno.dato3 := L_IDE ob (lectores_ide[lectores[l].cuál].canal << 8) ob (lectores_ide[lectores[l].cuál].unidad << 9)
+                            fin
+                            para k desde 0 hasta n - 1 hacer
+                                f := ficha(k)
+                                si p = SIN_PADRE y f <> nulo entonces
+                                    si f.bus = BUS_PCI y (f.clase >> 8) = 0x0101 entonces p := k fin
+                                fin
+                            fin
+                        sino si lectores[l].clase = L_SATA entonces
+                            lleva(EST_FUNCIONA, "ahcicd.cas")
+                            p := de_pci(Ahci.aparato)
+                        sino
+                            lleva(EST_FUNCIONA, "usbalm.cas")
+                            si lectores[l].cuál < MAX_MEMORIAS entonces p := de_bus(BUS_USB, memorias[lectores[l].cuál].aparato) fin
+                        fin
+                    fin
+                sino si Discos.discos[d].clase = DE_IMAGEN entonces
+                    ; (una imagen montada: un archivo de otro disco; de 2048 si es de CD)
+                    lleva(EST_FUNCIONA, "discos.cas")
+                    si Discos.discos[d].bloque = 2048 entonces uno.dato1 := Discos.discos[d].sectores * 4 fin
                 sino
                     lleva(EST_FUNCIONA, "usbalm.cas")
                     si Discos.discos[d].cuál < MAX_MEMORIAS entonces p := de_bus(BUS_USB, memorias[Discos.discos[d].cuál].aparato) fin
@@ -828,12 +977,16 @@ módulo Dispositivos
                         añadir_car(buf, ':')
                     fin
                 fin
-                dd[0] := Discos.discos[d].sectores div 2048
+                dd[0] := uno.dato1 div 2048
                 dd[1] := nat32(dirección(buf[0]))
                 dd[2] := nat32("de solo lectura")
                 si Discos.discos[d].escribible entonces dd[2] := nat32("se puede escribir") fin
                 si buf[0] <> 0 entonces
                     formatear(uno.detalle, 80, "%u MB; unidades %s; %s", dd)
+                sino si Discos.discos[d].clase = DE_CD y Discos.discos[d].sectores = 0 entonces
+                    Textos32.copiar(uno.detalle, "sin disco dentro")
+                sino si Discos.discos[d].clase = DE_CD entonces
+                    formatear(uno.detalle, 80, "%u MB; sin unidad (no es un disco de datos); de solo lectura", dd)
                 sino
                     dd[1] := dd[2]
                     formatear(uno.detalle, 80, "%u MB; sin ninguna unidad FAT; %s", dd)
@@ -1219,6 +1372,12 @@ módulo Dispositivos
                 sino si k = SIN_PADRE entonces
                     copiar_memoria(puntero(dirección(uno)), puntero(dirección(apuntados[i])), tamaño(Dispositivo))
                     uno.padre := SIN_PADRE
+                    ; (TRAVELMATE-2) la batería que lleva minutos enchufada,
+                    ; «cargando» y a 0 % (energia.cas): se dice
+                    si uno.bus = BUS_ACPI y iguales(uno.pnp, "PNP0C0A") y sin_coger_carga() <> 0 entonces
+                        dd[0] := sin_coger_carga()
+                        formatear(uno.detalle, 80, "no coge carga: %u min enchufada y a 0 %%; puede estar agotada", dd)
+                    fin
                     añade()
                 fin
             fin

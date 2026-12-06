@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -550,7 +550,7 @@ módulo Semilla
         devolver falso
     fin
 
-    ; «quitar W»: quitar con seguridad la memoria USB de la unidad W:
+    ; «quitar E»: quitar con seguridad la memoria USB de la unidad E:
     ; (MÓVIL) una tarea del núcleo (usbmovil.cas la crea al llegar un móvil
     ; por USB): pone en marcha el servicio de red si no lo está
     función lanza_red_movil(nada: nat32)
@@ -559,7 +559,7 @@ módulo Semilla
 
     función orden_quitar()
         si no palabra(línea, 1, palabra1, 40) entonces
-            escribir("¿qué unidad? (quitar W: quitar con seguridad la memoria USB de la unidad W:)\n")
+            escribir("¿qué unidad? (quitar E: quitar con seguridad la memoria USB de la unidad E:)\n")
             devolver
         fin
         Usbcal.quitar(palabra1[0])
@@ -683,15 +683,55 @@ módulo Semilla
         devolver p[longitud(nombre)]
     fin
 
+    ; (TRAVELMATE) dónde va ARRANQUE.TXT: la unidad del sistema; o, arrancado
+    ; del CD (la unidad del sistema está en la memoria y no se escribe), la
+    ; primera memoria USB con FAT en la que se pueda escribir (con
+    ; «escritura=usb»: la entrada del CD de pruebas). NINGUNA: aún no se sabe
+    variable unidad_registro: nat32 = 0xFFFFFFFF
+
+    ; ¿se puede guardar ARRANQUE.TXT? Y dónde (unidad_registro)
+    función elige_registro(): bool
+        variable u: nat32
+        si del_sistema = NINGUNA entonces devolver falso fin
+        si escribible(del_sistema) y tiene_sistema(del_sistema) entonces
+            unidad_registro := del_sistema
+            devolver cierto
+        fin
+        si unidad_registro <> NINGUNA y unidad_registro <> del_sistema y unidades[unidad_registro].hay y unidades[unidad_registro].clase = U_FAT y discos[unidades[unidad_registro].disco].clase = DE_USB y escribible(unidad_registro) entonces devolver cierto fin
+        unidad_registro := NINGUNA
+        si no unidad_en_memoria() entonces devolver falso fin
+        para u desde 0 hasta MAX_UNIDADES - 1 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB y escribible(u) entonces
+                unidad_registro := u
+                apunta1("arranque: la unidad del sistema está en la memoria (el CD): ARRANQUE.TXT, en la memoria USB %c:\n", unidades[u].letra)
+                devolver cierto
+            fin
+        fin
+        devolver falso
+    fin
+
     ; lo apuntado en el registro del arranque, a ARRANQUE.TXT, en la unidad
-    ; del sistema
+    ; del sistema (o donde diga elige_registro)
+    variable registro_guardado: bool            ; (TRAVELMATE-2) la última vez se pudo escribir
+
     función guarda_registro()
-        variable m: nat32
-        m := abrir_archivo(del_sistema, "\\ARRANQUE.TXT", PARA_CREAR)
+        variable m, u: nat32
+        u := del_sistema
+        si unidad_registro <> NINGUNA y unidades[unidad_registro].hay entonces u := unidad_registro fin
+        registro_guardado := falso
+        m := abrir_archivo(u, "\\ARRANQUE.TXT", PARA_CREAR)
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
             cerrar_archivo(m)
+            registro_guardado := cierto
         fin
+    fin
+
+    ; (TRAVELMATE-2) ¿sigue ahí la unidad en la que se guardaba?
+    función registro_cabe(): bool
+        si del_sistema = NINGUNA entonces devolver falso fin
+        si unidad_registro = NINGUNA entonces devolver falso fin
+        devolver unidades[unidad_registro].hay y escribible(unidad_registro)
     fin
 
     ; (0.8.18, TRASLADO-FW) el firmware que el INSTALAR de la 0.8.17 dejó en
@@ -886,21 +926,39 @@ módulo Semilla
     ; (TERMO) y, los dos primeros minutos, cada segundo que haya algo nuevo:
     ; si el equipo se queda congelado (el Acer One 10), la última línea de
     ; ARRANQUE.TXT dice hasta dónde llegó
+    ; (TRAVELMATE-2) Si al arrancar no había dónde guardarlo (arrancado del
+    ; CD y la memoria USB aún sin ver: las hay que tardan en contestar, o se
+    ; pone después), se sigue mirando: en cuanto aparezca una unidad en la
+    ; que se pueda escribir, ARRANQUE.TXT va a ella entero; y si esa se quita
+    ; y se pone otra, a la otra. En el TravelMate 632XV el CD Pentium-1 no
+    ; dejó ARRANQUE.TXT: solo se probaba dos veces, al arrancar. Los dos
+    ; primeros minutos, cada segundo; luego, hasta la media hora, cada 5 s.
     función registro_luego(nada: nat32)
         variable s, visto: nat32
+        variable había: bool
         visto := registro_largo
+        había := registro_guardado
         s := 0
-        mientras s < 120 hacer
-            dormir(HZ)
-            s := s + 1
+        mientras s < 1800 hacer
+            si s < 120 entonces
+                dormir(HZ)
+                s := s + 1
+            sino
+                dormir(5 * HZ)
+                s := s + 5
+            fin
             si s = 30 y teclados + ratones + I2c.cuántas <> 0 entonces
                 Usbhid.enseña_estado()
                 I2chid.enseña_estado()          ; (I2CHID)
             fin
             si s = 40 entonces resumen_equipo() fin     ; (BAY-TRAIL)
-            si registro_largo <> visto entonces
-                visto := registro_largo
-                guarda_registro()
+            si no registro_cabe() entonces había := falso fin      ; (la unidad se ha ido, o aún no ha llegado: a la que llegue, entero)
+            si registro_largo <> visto o no había entonces
+                si elige_registro() entonces
+                    visto := registro_largo
+                    guarda_registro()
+                    había := registro_guardado
+                fin
             fin
         fin
     fin
@@ -1002,6 +1060,9 @@ módulo Semilla
         fin
         ; con «sindisco», ni se miran los discos de dentro del PC
         si buscar(línea_del_cargador(), "sindisco") = nulo entonces busca_internos() fin
+        ; (TRAVELMATE) los puentes CardBus: las tarjetas de 32 bits, PCI
+        ; detrás del puente (la Wi-Fi), antes de que las busquen los servicios
+        Cardbus.prepara()
         ; el USB: las controladoras, lo que hay enchufado, los teclados y
         ; ratones y las memorias (con «sinusb», se queda como lo dejó la BIOS)
         si buscar(línea_del_cargador(), "sinusb") = nulo entonces
@@ -1009,6 +1070,12 @@ módulo Semilla
             Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
             Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
             Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
+            Usb.prueba_smm_ohci := buscar(línea_del_cargador(), "usbprueba=smm") <> nulo   ; (TRAVELMATE) la OHCI, «de la BIOS» y sin soltarla
+            Usb.prueba_baja_ohci := buscar(línea_del_cargador(), "usbprueba=baja") <> nulo   ; (TRAVELMATE-2) la OHCI: todo, como de baja velocidad
+            Usb.prueba_intrusa_ohci := buscar(línea_del_cargador(), "usbprueba=intrusa") <> nulo   ; (TRAVELMATE-2) alguien le habilita avisos a la OHCI
+            Usb.prueba_falla := buscar(línea_del_cargador(), "usbprueba=falla") <> nulo   ; (TRAVELMATE-2) lo del puerto 2 de la OHCI no se deja
+            si buscar(línea_del_cargador(), "usbprueba=manera1") <> nulo entonces Usb.prueba_manera := 1 fin    ; (TRAVELMATE-2) enumerar como Windows
+            si buscar(línea_del_cargador(), "usbprueba=manera2") <> nulo entonces Usb.prueba_manera := 2 fin    ; (TRAVELMATE-2) y despacio
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
@@ -1107,11 +1174,14 @@ módulo Semilla
         ; con «registro», lo dicho hasta aquí queda en ARRANQUE.TXT, en la
         ; unidad del sistema (si se puede escribir en ella)
         si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
-            si escribible(del_sistema) y tiene_sistema(del_sistema) entonces
+            si elige_registro() entonces
                 guarda_registro()
-                ; y, al medio minuto, otra vez, con cómo van el teclado y el ratón
-                crear_tarea("registro", nat32(dirección(registro_luego)), 0)
+            sino si unidad_en_memoria() entonces
+                apunta0("arranque: aún no hay dónde guardar ARRANQUE.TXT: irá a la primera memoria USB en la que se pueda escribir, en cuanto llegue\n")
             fin
+            ; y, al medio minuto, otra vez, con cómo van el teclado y el
+            ; ratón; (TRAVELMATE-2) y si no había dónde, cuando lo haya
+            crear_tarea("registro", nat32(dirección(registro_luego)), 0)
         fin
     fin
 
@@ -1566,7 +1636,7 @@ módulo Semilla
             apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
         fin
         si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
-            si escribible(del_sistema) y tiene_sistema(del_sistema) entonces guarda_registro() fin
+            si elige_registro() entonces guarda_registro() fin
         fin
     fin
 

@@ -201,6 +201,8 @@ int ac97_buscar(struct tarjeta *t)
 		desde = pci;
 		id = pci_lee(pci, 0, 4);
 		clase = 0;
+		if (id == 0x545110B9)		/* (TRAVELMATE) el ALi M5451 no es de estas: ali5451.c */
+			continue;
 		if ((id & 0xFFFF) == 0x1039)
 			clase = 1;
 		if ((id & 0xFFFF) == 0x1106) {

@@ -3152,6 +3152,308 @@ controladoras se miran); lo que se enchufa y se desenchufa después, desde la
    de la clase si se atasca. Ocho sectores por orden. La memoria es un disco
    más de `discos.cas`, y su FAT, la unidad `X:`.
 
+### Las OHCI (rama `pentium-travelmate`, 05/12/2026, marca «(TRAVELMATE)»)
+
+Las controladoras USB 1.1 que no son de Intel ni de VIA son **OHCI**
+(«Open Host Controller Interface»): las de ALi, SiS, NVIDIA, AMD, OPTi, NEC,
+las compañeras de los EHCI de esos chipsets y la de VirtualBox. El **Acer
+TravelMate 632XV** (Pentium 4-M, ALi M1671/M1533, 2002) solo tiene dos, ALi
+M5237 (10B9:5237, sin USB 2.0): sin ellas no hay ni teclado ni memoria USB.
+`ohci.cas`, escrito desde la norma (OpenHCI 1.0a):
+
+- **Sus registros, en la memoria** (la BAR0, 4 K). Cada extremo es un
+  descriptor (ED: dirección, extremo, velocidad, paquete máximo y, en los que
+  no son de control, hacia dónde) con una fila de descriptores de
+  transferencia (TD) colgando, que acaba en un TD «de cola» vacío: la
+  controladora trabaja mientras la cabeza del ED no llegue a él, y hace ella
+  los paquetes de cada TD (hasta dos páginas). Control y «a granel» van por
+  dos ED fijos (lista de control y lista a granel) que se rellenan en cada
+  transferencia; las tuberías de interrupción (teclados, ratones,
+  concentradores), cada una con su ED en la cadena a la que apuntan las 32
+  entradas del HCCA (se pregunta en cada trama, como en la UHCI); y (MÓVIL)
+  un ED a granel que no espera. La alternancia DATA0/DATA1 la lleva el ED.
+  Sin interrupciones: todo se mira.
+- **El traspaso desde la BIOS** (norma, 5.1.1.3.3): con `HcControl.IR` a 1
+  la controladora es de la BIOS por SMM (la que imita un teclado PS/2 con el
+  USB: «USB legacy» en el SETUP): se pide con `OwnershipChangeRequest` (con
+  el aviso OC habilitado para que salte su SMI; **solo OC**: el interruptor
+  general, MIE, se deja como lo tenga la BIOS, que es lo que hacen Linux y
+  los BSD) y se espera hasta 2 s a que IR baje. Si no, **se le quita**: su imitación del teclado
+  (`HceControl`, si la tiene) apagada, IR a 0 y reinicio. Si IR es 0 pero no
+  está en reinicio, la usaba la BIOS sin SMM. Luego, siempre: 50 ms de
+  reinicio del bus, el reinicio de la controladora (HCR) y, en menos de 2 ms
+  (sin interrupciones entre uno y otra: que el reloj no dé paso a otra tarea),
+  «operativa» con su HCCA, sus listas, `HcFmInterval` (con su FSMPS y el bit
+  FIT cambiado), `HcPeriodicStart` (90 %) y `HcLSThreshold`. Corriente a los
+  puertos (global y, si es por puerto, a cada uno) y la espera que pida
+  (POTPGT).
+- **La ALi/ULi M5237 cuelga el equipo entero si se lee `HcFmInterval` en el
+  estado de reinicio** (lo sabe Linux: `pci-quirks.c`, «wedges solid»). Aquí
+  **a la M5237 no se le lee nunca**: solo se le escribe, tras el HCR, como
+  hace el controlador de Linux (el bit FIT se lleva en la cuenta: el HCR lo
+  deja a 0, así que se escribe a 1, sin leer); el intervalo, 11999, el de la
+  norma. A las demás solo se les lee «operativas» (el que ajustó la BIOS, y
+  la comprobación de las SiS, que lo pierden).
+- **Los puertos** (HcRhPortStatus): reiniciar (cada reinicio lo cronometra
+  la controladora, 10 ms; un puerto raíz tiene que dar **50 ms** (USB 2.0,
+  7.1.7.5): cinco seguidos, cada uno en cuanto acaba el anterior, como Linux:
+  hay aparatos que con 10 ms no se enteran), habilitado solo, la velocidad
+  (LSDA), los avisos de cambio para `usbcal.cas`. Nunca se escribe lo leído:
+  un 1 en el bit 0 deshabilita el puerto.
+- **Vigilada**: si se para (un error que no se recupera, o ya no está
+  «operativa»), se pone en marcha otra vez con sus listas y ARRANQUE.TXT lo
+  dice («usb: la OHCI 0 se había parado...»). Si una petición no sale, cómo
+  estaba todo: el código del TD (CRC, STALL, «el aparato no contesta»,
+  búfer...), HcControl, HcInterruptStatus, la trama y a los 5 ms (¿corre?),
+  el puerto y la cabeza del ED.
+- **ARRANQUE.TXT** dice de cada una: «usb: controladora OHCI 10B9:5237, 2
+  puertos; revisión 1.0, registros en ...h, IRQ 11 (sin interrupciones: se
+  mira); era de la BIOS (SMM) y la ha soltado | no la soltaba: se le ha
+  quitado | la usaba la BIOS (sin SMM) | la BIOS no la usaba; HcControl de la
+  BIOS ...h; páginas en ...h». Y la que no se deja preparar, con su porqué:
+  «usb: la controladora OHCI 10B9:5237 no se usa: no sale del reinicio (HCR)
+  | dice que no tiene puertos | sus registros no contestan...». En el
+  Administrador de dispositivos, «USB 1.1 (OHCI), n puertos», con `ohci.cas`.
+
+**Arrancado del CD** (la unidad del sistema, M:, en la memoria: no se
+escribe), con «registro» y «escritura=usb» (las entradas del CD de pruebas
+del TravelMate: `cd.sh` con `ARRANQUE_EXTRA`), ARRANQUE.TXT va a la primera
+memoria USB con FAT en la que se pueda escribir (`elige_registro`, en
+`semilla.cas`). `cd.sh` con `MODO_FIJO=1024x768` añade una entrada a esa
+medida (la pantalla de un portátil que no da su EDID por la VBE).
+
+**Probado en QEMU** (`pruebas_travelmate.sh`, `SOLO=travelmate`, con la
+`pci-ohci` de QEMU, la de VirtualBox, y sin teclado ni ratón PS/2): el
+teclado USB (el español: ñ, \ y @), una memoria que se lee y se escribe
+(fsck.fat la da por sana), un concentrador con teclado, ratón y memoria
+detrás, la tableta, en caliente (una memoria que llega como W: y se va, un
+teclado que llega), un EHCI con dos compañeras OHCI (el teclado de USB 1.1
+cedido a una OHCI, la memoria por el EHCI), «usbasinc» (a granel sin esperar:
+300 K de ida y vuelta, iguales), «usbprueba=smm» (como si la BIOS no la
+soltara: se le quita y el teclado va) y «usbprueba=paro» (se suspende sola
+justo después de ponerla en marcha: vuelve y el teclado va), y el informe de
+dispositivos; y (auditoría del 05/12) el teclado con el que se teclea, sin
+PS/2, quitado y vuelto a poner en su puerto, y un concentrador que llega con
+una memoria detrás y se va entero. **Lo que QEMU no puede probar**: la SMM de verdad (el traspaso
+de una BIOS que sí contesta) y la propia M5237; eso, en el TravelMate.
+
+### Lo que enseñó el TravelMate de verdad (rama `pentium-travelmate-2`, 06/12/2026, «(TRAVELMATE-2)»)
+
+El CD Pentium-1, en el equipo: la memoria USB iba por la OHCI, pero el
+teclado y el ratón USB (que la BIOS sí lleva en el menú de GRUB: «USB legacy»)
+salían como 8 «aparatos que no se dejan enumerar»; el ratón, cuando llegó a
+enumerarse, solo se movía en vertical; y ARRANQUE.TXT no apareció en la
+memoria. Sin el registro, la causa de lo primero no se sabe: se ha arreglado
+todo lo que podía serlo y el CD siguiente lo dirá. Lo cambiado:
+
+- **El traspaso desde la BIOS.** Se piden **todas** las OHCI antes de poner
+  en marcha ninguna (`Ohci.pide_bios`; antes, una detrás de otra: si la BIOS,
+  al soltar la segunda, paraba «su USB» entero, se llevaba la primera, ya en
+  marcha); se esperan hasta **5 s** (como Linux; antes, 1); la imitación del
+  teclado (`HceControl`) se apaga también en la M5237 aunque `HcRevision` no
+  la anuncie; y después se **vigila** (`intrusa`, en cada tic de una espera y
+  cada medio segundo): si alguien vuelve a poner IR, habilita avisos, cambia
+  el HCCA o las listas o enciende la imitación, se apunta («usb: la OHCI n la
+  ha vuelto a tocar alguien», con lo visto) y se le quita otra vez.
+- **Carreras con la controladora** (QEMU lo hace todo de golpe y no se
+  veían). Al acabar un TD la controladora mueve la cabeza del ED y *después*
+  escribe en el TD (su «siguiente» pasa a la cola de hechos). Se esperaba
+  mirando la cabeza y se rellenaba **el mismo TD** enseguida para la petición
+  siguiente: esa escritura tardía podía caer encima. Ahora los 12 TD de
+  trabajo van **por turno** (`toma_td`), las tuberías de interrupción turnan
+  sus dos TD **moviendo la cola** del ED (lo que manda la norma; la cabeza es
+  de la controladora), el ED de control y el de a granel se rellenan
+  «saltados» (sKip) hasta que están enteros, y un TD acabado se da por bueno
+  cuando ya tiene apuntado cómo acabó.
+- **Enumerar, de tres maneras** (solo en las OHCI y solo al reintentar): la de
+  siempre (la dirección lo primero); **como Windows** (64 octetos del
+  descriptor en la dirección 0, otro reinicio del puerto y entonces la
+  dirección: hay teclados que solo conocen eso); y la de siempre **despacio**.
+  En el registro, con cuál ha ido.
+- **Lo que no se deja enumerar**: una ficha **por puerto** (antes una por
+  intento: un teclado probado en varios puertos llenaba las 8), que desaparece
+  si luego sí; en el registro y en el Administrador de dispositivos, con la
+  controladora, la velocidad, el paso, las veces, el código de la OHCI y el
+  `HcRhPortStatus`, para que el informe sirva aunque no haya ARRANQUE.TXT.
+- **El ratón USB, por su descriptor de informe y en el protocolo de
+  informes** (como Windows y Linux, y como HSPUSB en Hispa-DOS): el de
+  arranque, solo si el descriptor no se entiende. Hay ratones que dicen que sí
+  a SET_PROTOCOL 0 y siguen con su informe: con un identificador delante, la X
+  leída era siempre 0 y la Y era su X (la flecha solo en vertical). El
+  descriptor se vuelca en el registro.
+- **ARRANQUE.TXT**: la tarea del registro mira media hora; en cuanto hay una
+  memoria USB en la que escribir (aunque llegue tarde o se cambie), va entero.
+- **Las letras**: las memorias USB que no son la de arranque con el sistema
+  (que sigue siendo X:) llevan la primera letra libre tras los discos de
+  dentro y los lectores (E:, F:...), no W:.
+- **INSTALAR**: se sale también con ESC (y se confirma con INTRO: en el
+  equipo de las pruebas la S está rota); `cd.sh` con `INSTALAR_AL_FINAL=1`
+  deja esa entrada la penúltima.
+
+Para las pruebas (QEMU no tiene ni baja velocidad ni SMM): `usbprueba=baja`
+(todo como de baja velocidad), `=manera1` y `=manera2` (esas maneras de
+enumerar, a la primera), `=intrusa` (alguien habilita avisos a los 3 s) y
+`=falla` (lo del puerto 2 no se deja); `pruebas_travelmate.sh`, 40 a 44.
+**Sigue sin poderse probar fuera del equipo**: la baja velocidad de verdad en
+la M5237 y lo que haga su SMM.
+
+### El CardBus (rama `pentium-travelmate`, 05/12/2026, «(TRAVELMATE)»)
+
+Los portátiles de 1997 a 2007 tienen ranuras PC Card con un **puente
+CardBus** en el PCI (clase 0607h). Una tarjeta **CardBus** (de 32 bits: la
+Wi-Fi Netgear WN511B, Atheros AR5416, 168C:0023) es un aparato PCI de
+verdad detrás del puente; para que se vea, hay que preparar el puente como
+un puente PCI y darle corriente. Lo hace `cardbus.cas` al arrancar (antes del
+USB y de los servicios: `WIFI.BIN` la encuentra luego como si estuviera en la
+placa), en cada función del puente (una por zócalo):
+
+1. la orden PCI (puertos, memoria, bus master) y la BAR0 (los registros del
+   zócalo; si la BIOS no la puso, un hueco libre, como `pci.cas` hace con las
+   zonas sin poner);
+2. los números de bus (18h) si la BIOS no los puso: uno nuevo detrás del
+   último (`pci_último_bus`); `pci_busca` cuenta ya los buses de los puentes
+   de cabecera 2, pero **el bus de un zócalo solo se recorre cuando
+   `cardbus.cas` ha encendido en él una tarjeta CardBus**
+   (`pci_tarjeta_en_bus`), y solo su aparato 0 (una CardBus no tiene IDSEL:
+   contestaría en los 32). A un zócalo vacío, apagado o con una tarjeta de 16
+   bits no se le manda ni un ciclo de configuración (lo mismo hace Linux, que
+   no recorre el bus de un puente CardBus hasta que enciende una);
+3. las ventanas (memoria y puertos): las de la BIOS si las puso bien y, si
+   no, **cerradas**: solo se abren cuando una tarjeta CardBus ya encendida
+   tiene zonas de esa clase (4 MB de memoria en un hueco libre, `pci_hueco`;
+   256 puertos, de FD00h hacia abajo, donde no haya nadie de los que se ven;
+   la Wi-Fi no tiene puertos). Con el zócalo vacío o con una de 16 bits no
+   se abre nada. En la placa hay puertos que no salen en ningún registro base
+   (los de ACPI y del SMBus del ALi M7101 están en sus E0h y E2h; el
+   msinfo32 del TravelMate da «recursos de la placa» en FE10h-FE11h,
+   8000h-805Fh y 3810h-381Fh, y su Windows XP pone los zócalos de FD00h
+   abajo): las ventanas puestas a ciegas en FF00h y FE00h, como al
+   principio, caían encima del FE10h. Por eso tampoco se da nunca lo de
+   FE00h arriba. La segunda de cada, cerrada
+   (base por encima del límite: 0/0 abriría los primeros 4 K);
+4. el control del puente (3Eh): interrupciones por PCI, sin «prefetch», sin
+   «ISA» ni «VGA» (con el de ISA el puente no pasaría los puertos
+   x100h-x3FFh de su ventana); el reinicio de la tarjeta (CRST) se pone
+   solo antes de dar corriente a una CardBus (a una de 16 bits no se le
+   toca); los puertos del modo de 16 bits de antes (44h), a 0;
+5. O2Micro (como el OZ6933 del TravelMate, 1217:6933): sin lectura
+   adelantada ni escritura en ráfaga (94h y D4h, bits 1 y 3): en el OZ6933 y
+   los de antes fallan con algunas tarjetas (lo que hace Linux, `o2micro.h`);
+6. el zócalo (BAR0: 00h sucesos, 04h máscara, 08h estado, 0Ch forzar, 10h
+   control), sin interrupciones (tampoco las de cambio de tarjeta del modo
+   de 16 bits: ExCA 05h, en 805h, a 0; su IRQ la comparte con el sonido): si
+   lo que dice no cuadra (sin tensión, a
+   medio meter, las dos clases a la vez), que lo vuelva a mirar (CVSTEST, y
+   hasta 1 s); si hay tarjeta (CD1 y CD2 a 0) y es CardBus **de 3,3 V**,
+   corriente: **Vcc a 3,3 V y Vpp igual que Vcc** (control 33h: lo que manda
+   la norma PC Card al encender, y lo que hace Linux), esperar el ciclo de
+   corriente, soltar CRST y, a los 200 ms, recorrer su bus: cada función recibe sus zonas dentro de las
+   ventanas, la orden, la IRQ del puente, la línea de caché y su latencia.
+   Con cuidado (lo pidió la segunda revisión de DeepSeek): si la BIOS ya le
+   había dado corriente, fuera y 100 ms antes; sin el ciclo de corriente o
+   con «Vcc mal», la tarjeta queda apagada y en reinicio (no se mira su
+   bus); la que no contesta, otra vez apagada; la orden PCI del puente, solo
+   con la BAR0, los buses y las ventanas ya puestos; y lo que dejó la BIOS
+   (buses, ventana) solo vale si está en su sitio (la ventana, de 1 MB o
+   más, por encima de 256 MB y de toda la RAM, y sin pisar a otro zócalo).
+   **La corriente, con cuidado** (auditoría del 05/12: que no se estropee
+   una tarjeta): nunca 12 V; nunca 5 V a una CardBus (todas son de 3,3 V: si
+   el zócalo dice «CardBus de 5 V» ha mirado mal, y no se enciende); si la
+   tarjeta se saca a medias mientras se enciende, fuera; un zócalo cuyos
+   registros no contestan (todo a unos) no se toca; y la orden PCI de la
+   tarjeta lleva solo lo que se le ha dado (memoria o puertos).
+
+Las tarjetas de 16 bits que no son un disco (la NE2000) se reconocen y se
+dicen, pero no se llevan (en Hispa-DOS sí: HSPPCM); las de disco, abajo. Sin «en caliente»:
+lo que esté puesto al arrancar. Con «sincardbus» no se toca nada.
+ARRANQUE.TXT: «cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:0A.0;
+registros en ...h; bus 2, ventanas ...h-...h y puertos ...h (puesto aquí ...;
+la BIOS: buses ..., memoria ..., 3Ch ...); estado del zócalo ...h, control
+(la corriente) 33h: tarjeta CardBus a 3,3 V: 168C:0023, clase 020000h, 1 funciones; su zona, en ...h».
+En el Administrador de dispositivos, el puente con `cardbus.cas` y la
+tarjeta como un aparato más.
+
+**QEMU no tiene CardBus.** Con «cardbusprueba», `pci.cas` pone un OZ6933 de
+mentira en 00:1E (dos funciones; los registros del zócalo son una página de
+la RAM) con una AR5416 detrás del zócalo 0, que solo contesta con corriente
+y sin CRST, como una de verdad: `pruebas_travelmate.sh` mira los buses, las
+ventanas, la tensión, que la zona de 64 K de la tarjeta caiga en la ventana,
+el zócalo vacío, el informe de dispositivos y «sincardbus»; y, con
+«cardbusprueba=16», «=5v», «=mala» y «=muda» (una de 16 bits, una «CardBus de
+5 V», una cuya corriente no queda bien y una que no contesta en su bus), que
+todas acaban sin corriente (control 00h) y sin aparecer en el PCI. La entrada
+«por si no arranca» del CD lleva también «sincardbus» y «sinsonido», y un CD
+de pruebas (`cd.sh` con `ENTRADAS_SIN`) lleva además una entrada con cada cosa
+quitada por separado, para saber cuál es si la primera se cuelga. **Falta en el
+TravelMate**: el OZ6933 de verdad y la WN511B (cuando llegue de Milán); la
+AR5416 es de las que lleva `WIFI.BIN` (ath9k), pero en un equipo no se ha
+probado nunca (la del Toshiba es una AR9285).
+
+**Las tarjetas de 16 bits que son un disco** (rama `pentium-travelmate-2`,
+06/12/2026, «(TRAVELMATE-2)»): una **PC Card ATA** (una CompactFlash con su
+adaptador pasivo, como la CF de 1 GB del TravelMate; `CISTPL_FUNCID` 4) se
+enciende y sale como **un disco más** (clase «PC Card», con su letra detrás
+de los de dentro, de solo lectura salvo con «escritura», como ellos; en el
+Administrador de dispositivos, «tarjeta ATA de 16 bits: MODELO, N MB» en su
+zócalo y el disco con `pccard.cas`). `cardbus.cas` (`enciende16`) lleva la
+corriente y el orden; `pccard.cas`, la tarjeta, por los registros ExCA del
+puente (BAR0 + 800h), con el criterio de HSPPCM en Hispa-DOS
+(docs/PCMCIA.md): **la tensión** que diga el zócalo de esa tarjeta (3,3 V
+si la admite, y las CF la admiten; 5 V solo si dice 5 V y no 3,3 y el zócalo
+da 5 V; Vpp igual que Vcc, nunca 12 V; las de X,X/Y,Y V, no); todo apagado y
+en reinicio, corriente, el ciclo de corriente y 300 ms (si no queda bien o
+la tarjeta ya no está metida del todo, fuera), las salidas, se suelta el
+reinicio y hasta 5 s a que diga «lista»; **el CIS**, por la ventana de
+memoria 0 (4 K en un hueco libre, con REG: la memoria de atributos): quién
+es (VERS_1), qué es (FUNCID), dónde se configura (CONFIG) y la primera
+configuración con 16 puertos «en cualquier sitio» (la 1 en las ATA; las de
+1F0h y 170h no: son las de la placa); si no se lee o **no es un disco** (una
+de red, un módem), se dice qué es y **se apaga otra vez**; 16 puertos libres
+(de FCF0h abajo, solo donde los bits 8 y 9 son 0, sin nadie del PCI y que no
+contesten), la ventana de E/S 0, la tarjeta en modo E/S **sin interrupción**
+y el índice en el COR; y el disco, ATA en PIO mirando el estado (nIEN), LBA
+de 28 bits. Una tarea mira el zócalo cada 200 ms: **si la tarjeta se saca,
+fuera la corriente** y el disco se da por ido (no se enciende nada en
+marcha: sin «en caliente»). Con «sinpccard16» no se encienden (como antes);
+con «sincardbus», nada. ARRANQUE.TXT: «... control (la corriente) 33h:
+tarjeta ATA de 16 bits a 3,3 V (NOMBRE del CIS): un disco, en los puertos
+FCF0h (configuración 1; su COR, en 200h, dice 41h); disco N: MODELO, M MB;
+ExCA: estado ..h, corriente ..h, control 60h, ventanas 40h, E/S
+FCF0h-FCFFh». **En QEMU** (`pruebas_travelmate.sh`, 30): «cardbusprueba=ata»
+(una CF de mentira: su CIS, el de una SanDisk, en una página de la RAM; su
+disco, uno de QEMU en FCF0h, `-device isa-ide`): la corriente, el CIS, el
+COR, los ExCA, leer, escribir y `fsck.fat`; «=ata5» (solo de 5 V: control
+22h), y lo que acaba sin corriente y sin disco: «=red», «=ata5s3» (5 V en un
+zócalo que no los da), «=atamala», la CF sin disco que conteste, «=16» (sin
+CIS) y «sinpccard16». **Lo que QEMU no prueba** (solo el TravelMate): que el
+OZ6933 dé de verdad la corriente por su registro de control, sus ventanas
+ExCA de memoria y de E/S, y la CF de verdad.
+
+**El Administrador de dispositivos, tras el CD Pentium-1 (06/12/2026,
+«(TRAVELMATE-2)»).** Lo que salió mal en el TravelMate y por qué: (1) el
+lector de DVD del IDE salía como «disco USB» colgando de la memoria USB:
+`mira_discos` (`dispositivos.cas`) daba por USB todo lo que no era IDE, SATA
+ni SD, también los lectores de CD (`DE_CD`) y las imágenes montadas; ahora un
+lector cuelga de por donde va (`atapi.cas` y la controladora IDE, `ahcicd.cas`
+o su aparato USB), dice su canal («canal secundario, maestro») y su tamaño se
+cuenta en sectores de 2048 (salían «9 MB» por 38); (2) la controladora IDE
+dice lo de sus dos canales («primario (1F0h, IRQ 14): 1 discos, 0 CD;
+secundario (170h, IRQ 15): 1 CD»); (3) los puertos «01F0-FFFF (65040
+octetos)»: la ALi M5229 tiene sus registros base 0 a 3 fijos (1F1h, 3F5h,
+171h, 375h) y, al medirlos (escribir unos y leer), devuelven su propia base:
+ahora lo medido solo vale si es una potencia de dos y la base es múltiplo
+suyo (`talla_sana`), y una controladora IDE con un canal en modo compatible
+(bits 0 y 2 de su interfaz) lleva los puertos de siempre (1F0h-1F7h, 3F6h,
+170h-177h, 376h), no los de esos registros; (4) el «Ratón PS/2 PNP0F13» de
+ACPI se junta con el touchpad que ya lleva `touchpad.cas` (y los SYN, ALP y
+ETD con IRQ 12), en vez de salir «sin controlador»; (5) la batería: su ACPI
+dice «0 %, cargando» y una carga llena igual a la de fábrica, y está muerta;
+eso no se puede saber de sus datos, pero sí se ve que lleva 5 minutos
+enchufada, «cargando» y a 0 % (`sin_coger_carga`, `energia.cas`): entonces se
+dice «no coge carga… puede estar agotada» (en la bandeja y en su ficha), y la
+salud se rotula «según el equipo». Probado en QEMU lo de (1) a (3)
+(`pruebas_travelmate.sh`, parte 12); (4) y (5), solo en el TravelMate.
+
 ### El USB en caliente (desde la 0.8)
 
 Lo que se enchufa y se desenchufa con el equipo en marcha lo atiende
@@ -3208,9 +3510,7 @@ el programa ve los errores y sigue; un concentrador con un teclado y un ratón
 detrás, enchufado y quitado entero; y en el escritorio, un ratón que llega
 abre Mi equipo. **En un PC de verdad, por probar** (el HP Mini y el Toshiba).
 
-**Lo que no hace** (todavía): las controladoras **OHCI** (las de USB 1.1 que no
-son de Intel ni de VIA: las compañeras de los EHCI de NVIDIA, SiS y de algunos
-AMD); pasar al xHCI los puertos que los Intel de las series 7 a 9 dejan en
+**Lo que no hace** (todavía): pasar al xHCI los puertos que los Intel de las series 7 a 9 dejan en
 el EHCI (no hace falta: van por el EHCI con su concentrador); las tabletas (ejes
 absolutos); las luces del teclado; los discos USB con sectores que no sean de 512.
 
@@ -3839,7 +4139,7 @@ como siempre.
 | el disco | SATA AHCI (ICH9) o IDE (PIIX3/PIIX4) | los dos (`ahci.cas`, `ata.cas`); el CD en AHCI (ATAPI) se ve y no se toca |
 | el CD/DVD | en el mismo SATA o en el IDE secundario | GRUB lo carga para arrancar (M:); desde el 21/11 el núcleo lo lee también: es D: (`atapi.cas`, `ahcicd.cas`, sección 7) |
 | la red | Intel PRO/1000 MT Desktop (82540EM, `8086:100E`) | la e1000 de `RED.BIN` (ya estaba en la lista) |
-| el USB | OHCI (USB 1.1), con la tableta USB si se elige | OHCI no lo lleva: se deja quieto; teclado y ratón, por PS/2 (el ratón «PS/2» de VirtualBox) |
+| el USB | OHCI (USB 1.1), con la tableta USB si se elige | desde la rama `pentium-travelmate` (05/12/2026), `ohci.cas` (sección 11, «Las OHCI»): el teclado, el ratón, la tableta y las memorias USB; antes se dejaba quieto (teclado y ratón, por PS/2) |
 | la gráfica | VMSVGA o VBoxVGA, con VBE | el modo lo pone GRUB por la VBE; desde Configuración se cambia **en marcha** (las dos llevan la VBE de Bochs: sección 10) |
 | ACPI | sí | `ACPI.BIN`: apagar de verdad |
 
@@ -4569,7 +4869,7 @@ no hay tarjeta, sigue en marcha para contestarlo (y no se relanza).
 | Tarjeta | PCI | Cómo |
 |---|---|---|
 | Intel PRO/1000 (la familia 8254x, «e1000»: la 82540EM de QEMU y VirtualBox; y la 82574L) | `8086:100E` y otras 30 | registros en memoria (BAR0, 128 K); 32 descriptores de recepción con búferes de 2 K y 8 de envío; la MAC de `RAL`/`RAH` (o de la EEPROM). **Probada en QEMU.** |
-| Realtek RTL8139 (y la D-Link DFE-538TX) | `10EC:8139`, `1186:1300` | por los puertos; anillo de recepción de 8 K (con WRAP) y cuatro búferes de envío. **Probada en QEMU.** |
+| Realtek RTL8139 (y la D-Link DFE-538TX) | `10EC:8139`, `1186:1300` | por los puertos; anillo de recepción de 8 K (con WRAP) y cuatro búferes de envío. **Probada en QEMU**; en el Acer TravelMate 632XV de verdad (06/12/2026) cogía IP y nada más: ver «La RTL8139 en un equipo de verdad», abajo. |
 | Marvell Yukon 2 «Optima» 88E8059 (la del HP Mini 5103; y la 88E8079) | `11AB:4381`, `11AB:4382` | pasada de la de Hispa-DOS (`drivers/hspred.asm`, docs/RED.md «Marvell Yukon 88E8059»): el mismo orden de registros y los mismos valores, por memoria; tres anillos (estado, recepción, envío) en páginas propias. **Sin probar en el equipo**: QEMU no la emula (y la de Hispa-DOS tampoco se ha probado aún allí). Cada paso de su puesta en marcha se apunta. |
 | Realtek RTL8111/8168 y su familia, «r8169» (la RTL8111H del ASUS GL553VD, 10EC:8168 rev. 15h; la RTL810xE del Toshiba NB250, 10EC:8136; 8169, 8101/8102/8105/8106, 8411, 8117; y la D-Link DGE-528T) | `10EC:8168`, `8169`, `8136`, `8167`, `8161`, `2502`, `2600`; `1186:4300` | `rrtl.cas` (23/11, marcado «(RTL8168)»): pasada de la de Hispa-DOS (`r68_*` de `drivers/hspred.asm`, la que va en el Toshiba) con lo que docs/RED.md, «RTL8168: lo que falta para las revisiones modernas», dice que hace r8169 en las 8111E-VL/F/G/H/EP. Registros por la memoria (el BAR de memoria por debajo de 4 GB: el BAR2 de 64 bits en la 8168) o por los puertos (BAR0; `RealtekPuertos=SI` en `RED.INI` lo obliga); 16 descriptores de recepción con búferes de 2 K y 8 de envío. **Probada en QEMU** contra la RTL8139 en modo C+ (abajo); **sin probar en la 8168 de verdad** (el ASUS). |
 
@@ -4635,6 +4935,35 @@ de nuevo.
   lleva).
 - La interrupción, si su línea está entre la 3 y la 11 (con el APIC de los
   equipos de ahora suele ser 16 o más: entonces se mira en cada vuelta).
+
+**La RTL8139 en un equipo de verdad** (marcado «(TRAVELMATE-2)», 06/12/2026).
+En el Acer TravelMate 632XV cogía IP por DHCP y luego no salía ni entraba
+nada: ni DNS, ni la hora, ni «Enviar informe» («el servidor no contesta a
+tiempo»). El DHCP pide las contestaciones «a todos» (de difusión), así que
+tener IP no prueba que lleguen las tramas «para mí». En QEMU iba todo; lo que
+se ha puesto como manda la hoja de datos (deducido: falta verlo en el equipo):
+la **MAC se vuelve a escribir en IDR0-5** tras el reinicio (con Cfg9346
+desbloqueado, de cuatro en cuatro octetos); TxConfig con el **hueco entre
+tramas normal** (IFG = 11b; estaba a 00b); cada envío con **umbral de 256
+octetos** (estaba a 0: 8 octetos); un envío **abortado** (TABT) se reanuda
+(CLRABT) y, si un descriptor no se suelta, la tarjeta se reinicia en vez de
+quedarse muda; una trama **a medias** en el anillo (largo FFF0h) se deja para
+la vuelta siguiente; y las viejas (8139, 8139A) salen del bajo consumo
+(HltClk). **El respaldo**: si se han enviado tramas, llegan de difusión y
+ninguna «para esta tarjeta» en 8 s, pasa a **aceptarlas todas** (la pila ya
+mira la IP) y lo apunta. Cada 2 s, si hay novedad (y una vez a los 20 s), las
+cuentas van al registro: «rtl8139: tramas: N enviadas; recibidas, P para esta
+tarjeta, D de difusión...» y «envíos abortados..., recepción reiniciada...».
+La interrupción (la IRQ 11, compartida allí con las dos OHCI, el módem y el
+FireWire) no es imprescindible: el servicio mira la tarjeta en cada tic
+(10 ms) y la línea se tapa hasta que él la atiende, así que otro aparato que
+la pida sin controlador no la deja sorda ni colgada. `RealtekSorda=SI` en
+`RED.INI` (las pruebas) le pone otra dirección en sus registros para probar el
+respaldo en QEMU. Y **«Enviar informe»**, cuando no sale por la red, dice
+**dónde se queda** (la puerta de enlace por ping, el DNS, el servidor por TCP,
+el TLS) con las cuentas de la tarjeta, y lo deja, con lo último del registro
+de la red, al final de la copia (`INFDISP.TXT`, en los Documentos o en la
+memoria USB).
 
 **Probarlo sin la tarjeta**: QEMU no emula la 8168, pero su RTL8139 tiene el
 **modo C+** (el de la RTL8139C+), con **los mismos descriptores** (OWN, EOR,
@@ -8966,6 +9295,54 @@ repite, llega y deja mandar el informe. `tests/sonido/acer-qemu.sh` lo hace
 con la memoria entera imitando al Acer (UEFI de 32 bits, aprendiendo ACPI),
 y mira si el equipo está vivo moviendo un ratón USB. La memoria de prueba:
 `Acer-One-10/Sonido-3`.
+
+### El ALi M5451 (rama `pentium-travelmate`, 05/12/2026, «(TRAVELMATE)»)
+
+El sonido del **Acer TravelMate 632XV**: el «Audio Accelerator» ALi M5451
+(10B9:5451, rev. 02h) de los puentes sur ALi M1533/M1535, de la familia del
+Trident 4DWave, con un códec AC'97. No es una AC'97 de Intel (`ac97.c` lo
+salta): es un motor de 32 «voces» que leen cada una de la memoria por su
+cuenta, las mezcla él y lo manda al códec a 48 kHz. `sonido/ali5451.c`,
+escrito desde cero con lo que se sabe del aparato (lo publicado de
+ALi/Trident y lo que hace `snd-ali5451` de Linux, GPL-2.0, estudiado, no
+copiado):
+
+- **El reinicio**, en su orden: el del códec por el puente sur (registro PCI
+  7Ch del M1533, bit 27, arriba y abajo, 5 ms), el del M5451 (su 44h, bits
+  18-19 arriba y el 18 abajo); a que el códec esté listo (26h, los cuatro
+  bits de abajo; hasta 1 s, y si no, se dice y se sigue); en la revisión
+  02h, el 59h del M1533 (bit 7) y el B8h del M7101 (bit 5), escritos de un
+  solo octeto (sin reescribir los de al lado); el 44h queda en
+  ...0800AAh; GLOBAL_CONTROL (D4h) a 80000001h, sin avisos, volumen 0 y
+  todas las voces quietas.
+- **El códec**, por el registro 40h del M5451 (en la rev. 02h también para
+  leer; antes, por el 44h): esperar a que no esté ocupado (bit 15) y a que
+  avance su reloj (STIMER, C8h), con tope (un códec que no contesta no
+  cuelga nada: se cuenta y se dice; y a las 6 esperas seguidas de 250 ms se
+  le da por mudo y no se le espera más: antes, el servicio se quedaba un
+  minuto dando vueltas al arrancar). Reiniciado, el maestro y los
+  auriculares a 0 dB y el PCM a 0808h (el volumen va en la mezcla), EAPD como
+  en `ac97.c`.
+- **Una voz, la 0, en bucle sobre el anillo de 64 K** del servicio: LBA = el
+  anillo, ESO = 16383 muestras, el paso 1000h (48 kHz, sin cambio), CTRL Fh
+  (16 bits, estéreo, con signo, en bucle), GVSEL 1, sin atenuar, al centro.
+  Por dónde va: su CSO (E2h, tras elegirla en A0h) por 4. Sin
+  interrupciones, como lo demás (AINTEN a 0 y los bits 12 y 13 de GC_CIR, fin
+  y mitad de bucle, a 0: su IRQ la comparte con los zócalos CardBus). El
+  M5451 solo llega a los 2 GB de abajo (31 bits): un anillo más arriba no se
+  pone en marcha. Si la mezcla se queda corta o se pasa
+  (MISCINT), se dice una vez.
+- En ARRANQUE.TXT: «sonido: ALi M5451 545110b9 rev. 2: puertos ..., códec
+  ... (SCTRL ...); puente sur M1533, energía M7101» y «en marcha: ALi M5451
+  (AC'97), <códec>; 48000 Hz».
+
+**QEMU no tiene el M5451.** La prueba es en el anfitrión
+(`sonido/prueba_ali.c`, con ASan, en `pruebas_travelmate.sh`): el aparato
+imitado (sus puertos, el códec detrás del 40h, STIMER, las voces y el PCI
+del M5451, el M1533 y el M7101) y se mira el reinicio en su orden, el códec,
+la voz y su posición (también al dar la vuelta), MISCINT, callar, la rev. 01h,
+un códec mudo (y que no se le espera más de segundo y medio), los registros
+de un octeto y el anillo fuera de alcance. **Falta oírlo en el TravelMate.**
 
 ## 14 undecies. Hispa-PDF (PDF.BIN y su ventana, rama pentium-pdf)
 

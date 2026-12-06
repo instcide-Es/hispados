@@ -355,10 +355,10 @@ static int servicio(int arranque)
 	/* ((SONIDO-3) en un equipo con LPE, la caja negra también cuenta el paso de
 	 * buscar las tarjetas de siempre: si el equipo se quedó clavado ahí otra
 	 * vez, no se buscan) */
-	if (lpe_hay() && !lpe_paso(LPE_P_SONDAS, "buscar las tarjetas de siempre (HD Audio, AC'97, Sound Blaster 16)"))
+	if (lpe_hay() && !lpe_paso(LPE_P_SONDAS, "buscar las tarjetas de siempre (HD Audio, ALi M5451, AC'97, Sound Blaster 16)"))
 		r = 0;
 	else
-		r = hda_buscar(&tarjeta) || ac97_buscar(&tarjeta) || sb16_buscar(&tarjeta);
+		r = hda_buscar(&tarjeta) || ali5451_buscar(&tarjeta) || ac97_buscar(&tarjeta) || sb16_buscar(&tarjeta);
 	if (r)
 		lpe_paso_fin();
 	if (!r && !lpe_buscar(&tarjeta)) {

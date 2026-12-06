@@ -92,6 +92,8 @@ módulo UDisposi
     constante MOD_PCI4 = "\n8086:1C26 Intel serie 6: USB 2.0 (EHCI 1)\n8086:1C2D Intel serie 6: USB 2.0 (EHCI 2)\n8086:1C20 Intel serie 6: sonido HD Audio\n8086:1C03 Intel serie 6: SATA (AHCI)\n8086:1C3A Intel serie 6: motor de gestión (MEI)\n8086:1E31 Intel serie 7: USB 3 (xHCI)\n8086:1E26 Intel serie 7: USB 2.0 (EHCI 1)\n8086:1E2D Intel serie 7: USB 2.0 (EHCI 2)\n8086:1E20 Intel serie 7: sonido HD Audio\n8086:1E03 Intel serie 7: SATA (AHCI)\n8086:1E3A Intel serie 7: motor de gestión (MEI)\n8086:8C31 Intel serie 8: USB 3 (xHCI)\n8086:9C31 Intel serie 8 (portátil): USB 3 (xHCI)\n8086:9C03 Intel serie 8 (portátil): SATA (AHCI)\n8086:9D2F Intel serie 100: USB 3 (xHCI)\n8086:A12F Intel serie 100: USB 3 (xHCI)\n8086:3B64 Intel serie 5: motor de gestión (MEI)\n8086:3B34 Intel serie 5: USB 2.0 (EHCI)\n8086:3B56 Intel serie 5: sonido HD Audio\n8086:4222 Intel PRO/Wireless 3945ABG (Wi-Fi)\n8086:4227 Intel PRO/Wireless 3945ABG (Wi-Fi)\n8086:4229 Intel Wireless 4965AGN (Wi-Fi)\n8086:4230 Intel Wireless 4965AGN (Wi-Fi)\n8086:4232 Intel WiFi Link 5100\n8086:4237 Intel WiFi Link 5100\n8086:4235 Intel WiFi Link 5300\n8086:4236 Intel WiFi Link 5300\n8086:0083 Intel Centrino Wireless-N 1000\n8086:0084 Intel Centrino Wireless-N 1000\n8086:0082 Intel Centrino Advanced-N 6205\n8086:0085 Intel Centrino Advanced-N 6205\n8086:008A Intel Centrino Wireless-N 1030\n8086:0887 Intel Centrino Wireless-N 2230\n8086:0888 Intel Centrino Wireless-N 2230\n8086:08B1 Intel Wireless 7260 (Wi-Fi)\n8086:08B2 Intel Wireless 7260 (Wi-Fi)\n8086:095A Intel Wireless 7265 (Wi-Fi)\n8086:095B Intel Wireless 7265 (Wi-Fi)\n8086:24F3 Intel Wireless 8260 (Wi-Fi)\n8086:24FD Intel Wireless 8265 (Wi-Fi)\n8086:2723 Intel Wi-Fi 6 AX200\n"
     constante MOD_PCI5 = "\n10EC:8139 Realtek RTL8139 (Fast Ethernet)\n10EC:8168 Realtek RTL8111/8168 (Gigabit)\n10EC:8136 Realtek RTL8101E/8102E (Fast Ethernet)\n10EC:8169 Realtek RTL8169 (Gigabit)\n10EC:8167 Realtek RTL8169SC (Gigabit)\n10EC:5209 Realtek RTS5209: lector de tarjetas\n10EC:5227 Realtek RTS5227: lector de tarjetas\n10EC:5229 Realtek RTS5229: lector de tarjetas\n10EC:522A Realtek RTS522A: lector de tarjetas\n10EC:8176 Realtek RTL8188CE (Wi-Fi)\n10EC:8172 Realtek RTL8191SE (Wi-Fi)\n10EC:8179 Realtek RTL8188EE (Wi-Fi)\n10EC:B723 Realtek RTL8723BE (Wi-Fi)\n10EC:C821 Realtek RTL8821CE (Wi-Fi)\n11AB:4380 Marvell Yukon 88E8057 (Gigabit)\n11AB:4381 Marvell Yukon Optima 88E8059 (Gigabit)\n11AB:436C Marvell Yukon 88E8072 (Gigabit)\n11AB:436A Marvell Yukon 88E8058 (Gigabit)\n11AB:4364 Marvell Yukon 88E8056 (Gigabit)\n11AB:4362 Marvell Yukon 88E8053 (Gigabit)\n11AB:4353 Marvell Yukon 88E8039 (Fast Ethernet)\n11AB:4354 Marvell Yukon 88E8040 (Fast Ethernet)\n11AB:4355 Marvell Yukon 88E8040T (Fast Ethernet)\n11AB:4357 Marvell Yukon 88E8042 (Fast Ethernet)\n14E4:4311 Broadcom BCM4311 (Wi-Fi)\n14E4:4312 Broadcom BCM4311 (Wi-Fi)\n14E4:4315 Broadcom BCM4312 (Wi-Fi)\n14E4:4727 Broadcom BCM4313 (Wi-Fi)\n14E4:4328 Broadcom BCM4321 (Wi-Fi)\n14E4:432B Broadcom BCM4322 (Wi-Fi)\n14E4:4353 Broadcom BCM43224 (Wi-Fi)\n14E4:4357 Broadcom BCM43225 (Wi-Fi)\n14E4:4331 Broadcom BCM4331 (Wi-Fi)\n14E4:43A0 Broadcom BCM4360 (Wi-Fi)\n14E4:43B1 Broadcom BCM4352 (Wi-Fi)\n14E4:43BA Broadcom BCM43602 (Wi-Fi)\n14E4:1692 Broadcom NetLink BCM57780 (Gigabit)\n14E4:16B4 Broadcom BCM57765 (Gigabit)\n14E4:16BC Broadcom BCM57765: lector de tarjetas\n14E4:1693 Broadcom NetLink BCM5787M (Gigabit)\n14E4:1713 Broadcom NetLink BCM5906M (Fast Ethernet)\n14E4:1684 Broadcom BCM5764M (Gigabit)\n"
     constante MOD_PCI6 = "\n168C:0013 Atheros AR5212 (Wi-Fi)\n168C:001A Atheros AR2413 (Wi-Fi)\n168C:001C Atheros AR242x/AR542x (Wi-Fi)\n168C:0024 Atheros AR5418 (Wi-Fi)\n168C:0027 Atheros AR9160 (Wi-Fi)\n168C:0029 Atheros AR922X (Wi-Fi)\n168C:002A Atheros AR928X (Wi-Fi)\n168C:002B Atheros AR9285 (Wi-Fi)\n168C:002E Atheros AR9287 (Wi-Fi)\n168C:0030 Atheros AR93xx (Wi-Fi)\n168C:0032 Atheros AR9485 (Wi-Fi)\n168C:0034 Atheros AR9462 (Wi-Fi)\n168C:0036 Qualcomm Atheros QCA9565 (Wi-Fi)\n168C:003E Qualcomm Atheros QCA6174 (Wi-Fi)\n1969:1062 Atheros AR8132 (Fast Ethernet)\n1969:1063 Atheros AR8131 (Gigabit)\n1969:1073 Atheros AR8151 (Gigabit)\n1969:1083 Atheros AR8151 v2 (Gigabit)\n1969:2060 Atheros AR8152 v1.1 (Fast Ethernet)\n1969:2062 Atheros AR8152 v2 (Fast Ethernet)\n1969:1091 Atheros AR8161 (Gigabit)\n1969:1048 Attansic L1 (Gigabit)\n1969:E091 Killer E220x (Gigabit)\n1106:3038 VIA: USB 1.1 (UHCI)\n1106:3104 VIA: USB 2.0 (EHCI)\n1106:3065 VIA Rhine-II (Fast Ethernet)\n1106:3106 VIA Rhine-III (Fast Ethernet)\n1106:3119 VIA Velocity (Gigabit)\n1106:0571 VIA: controladora IDE\n1106:3149 VIA: SATA\n1106:3058 VIA: sonido AC'97\n1106:3059 VIA: sonido AC'97\n1106:3288 VIA: sonido HD Audio\n1039:0900 SiS900 (Fast Ethernet)\n1039:0191 SiS191 (Gigabit)\n1039:7001 SiS: USB 1.1 (OHCI)\n1039:7002 SiS: USB 2.0 (EHCI)\n1039:5513 SiS: controladora IDE\n1039:7012 SiS: sonido AC'97\n"
+    ; (TRAVELMATE) el Acer TravelMate 632XV (ALi M1671/M1533) y su Wi-Fi CardBus
+    constante MOD_PCI7 = "\n10B9:1671 ALi M1671: puente al procesador\n10B9:5247 ALi M5247: puente AGP\n10B9:1533 ALi M1533: puente ISA\n10B9:7101 ALi M7101: energía y SMBus\n10B9:5229 ALi M5229: controladora IDE\n10B9:5237 ALi M5237: USB 1.1 (OHCI)\n10B9:5451 ALi M5451: sonido (AC'97)\n10B9:5457 ALi M5457: módem (AC'97)\n1217:6933 O2Micro OZ6933: puente CardBus\n1217:6972 O2Micro OZ6912: puente CardBus\n1217:7110 O2Micro OZ711M1: puente CardBus\n10DE:0112 NVIDIA GeForce2 Go\n1106:3044 VIA VT6306: FireWire\n168C:0023 Atheros AR5416 (Wi-Fi, PCI o CardBus)\n"
     constante CLASES6 = "\n010601 Controladora SATA (AHCI)\n010802 Controladora de discos NVMe\n0C0300 Controladora USB 1.1 (UHCI)\n0C0310 Controladora USB 1.1 (OHCI)\n0C0320 Controladora USB 2.0 (EHCI)\n0C0330 Controladora USB 3 (xHCI)\n"
     constante CLASES4 = "\n0000 Aparato antiguo\n0001 Tarjeta gráfica antigua\n0100 Controladora SCSI\n0101 Controladora IDE\n0102 Controladora de disquetes\n0104 Controladora RAID\n0105 Controladora ATA\n0106 Controladora SATA\n0107 Controladora SAS\n0108 Controladora de memoria (NVMe)\n0180 Controladora de discos\n0200 Tarjeta de red (Ethernet)\n0280 Tarjeta de red inalámbrica (Wi-Fi)\n0300 Tarjeta gráfica (VGA)\n0302 Tarjeta gráfica 3D\n0380 Tarjeta gráfica\n0400 Vídeo\n0401 Tarjeta de sonido (AC'97)\n0403 Sonido HD Audio\n0480 Sonido\n0500 Controladora de memoria RAM\n0580 Controladora de memoria\n0600 Puente al procesador\n0601 Puente ISA (LPC)\n0602 Puente EISA\n0604 Puente PCI a PCI\n0607 Puente CardBus\n0609 Puente PCI\n0680 Puente\n0700 Puerto serie\n0701 Puerto paralelo\n0703 Módem\n0780 Comunicaciones (motor de gestión)\n0800 Controladora de interrupciones\n0801 Controladora de DMA\n0802 Temporizador\n0803 Reloj\n0805 Lector de tarjetas SD\n0806 IOMMU\n0880 Periférico del sistema\n0900 Teclado\n0902 Ratón\n0B40 Coprocesador\n0C00 FireWire (IEEE 1394)\n0C03 Controladora USB\n0C05 Controladora SMBus\n0C80 Bus serie\n0D11 Bluetooth\n0D80 Aparato inalámbrico\n1080 Cifrado\n1180 Sensores\n1101 Medida de rendimiento\n"
     constante FAB_USB = "\n1D6B Linux Foundation\n0627 QEMU\n46F4 QEMU\n0409 NEC\n80EE VirtualBox\n0E0F VMware\n8087 Intel\n0781 SanDisk\n090C Silicon Motion\n058F Alcor Micro\n0951 Kingston\n13FE Phison\n8564 Transcend\n054C Sony\n0930 Toshiba\n125F A-DATA\n18A5 Verbatim\n1F75 Innostor\n046D Logitech\n045E Microsoft\n413C Dell\n04F2 Chicony\n05AC Apple\n0BDA Realtek\n1A40 Terminus\n05E3 Genesys Logic\n0424 Microchip (SMSC)\n0B95 ASIX\n0CF3 Atheros\n04CA Lite-On\n03F0 HP\n04A9 Canon\n04B8 Epson\n04E8 Samsung\n0BC2 Seagate\n1058 Western Digital\n152D JMicron\n174C ASMedia\n2109 VIA Labs\n1532 Razer\n0C45 Microdia\n05C8 Cheng Uei\n064E Suyin\n04F3 Elan\n06CB Synaptics\n0A5C Broadcom\n0A12 Cambridge Silicon Radio\n2001 D-Link\n148F Ralink\n067B Prolific\n0403 FTDI\n10C4 Silicon Labs\n1A86 QinHeng\n093A Pixart\n09DA A4Tech\n1C4F SiGma Micro\n258A Sinowealth\n0458 Genius (KYE)\n17EF Lenovo\n0D8C C-Media\n04D9 Holtek\n"
@@ -202,7 +204,7 @@ módulo UDisposi
         d[0] := 0
         si lista[i].bus = BUS_PCI entonces
             clave_id(lista[i].fabricante, lista[i].producto, k)
-            si en_tabla(MOD_PCI1, k, d, cabe) o en_tabla(MOD_PCI2, k, d, cabe) o en_tabla(MOD_PCI3, k, d, cabe) o en_tabla(MOD_PCI4, k, d, cabe) o en_tabla(MOD_PCI5, k, d, cabe) o en_tabla(MOD_PCI6, k, d, cabe) entonces devolver fin
+            si en_tabla(MOD_PCI1, k, d, cabe) o en_tabla(MOD_PCI2, k, d, cabe) o en_tabla(MOD_PCI3, k, d, cabe) o en_tabla(MOD_PCI4, k, d, cabe) o en_tabla(MOD_PCI5, k, d, cabe) o en_tabla(MOD_PCI6, k, d, cabe) o en_tabla(MOD_PCI7, k, d, cabe) entonces devolver fin
             si lista[i].nombre[0] <> 0 entonces
                 copiar_hasta(d, lista[i].nombre, cabe)
                 devolver
@@ -368,9 +370,30 @@ módulo UDisposi
                 fin
             caso BUS_PLACA: Textos32.copiar(d, "en la placa (los puertos de siempre)")
             caso BUS_DISCO:
-                si lista[i].dato2 = 1 entonces Textos32.copiar(d, "disco IDE")
-                sino si lista[i].dato2 = 2 entonces Textos32.copiar(d, "disco SATA (AHCI)")
-                sino Textos32.copiar(d, "disco USB") fin
+                ; (TRAVELMATE-2) cada clase con su nombre (un lector de CD
+                ; del IDE salía como «disco USB»): las DE_... de discos.cas
+                según nat16(lista[i].dato2)
+                    caso 1: Textos32.copiar(d, "disco IDE")
+                    caso 2: Textos32.copiar(d, "disco SATA (AHCI)")
+                    caso 3: Textos32.copiar(d, "disco USB")
+                    caso 4:
+                        ; (dato3: la vía; en el IDE, el canal y si es el esclavo)
+                        según nat16(lista[i].dato3 yb 0xFF)
+                            caso 1:
+                                dd[0] := nat32("primario")
+                                si lista[i].dato3 yb 0x100 <> 0 entonces dd[0] := nat32("secundario") fin
+                                dd[1] := nat32("maestro")
+                                si lista[i].dato3 yb 0x200 <> 0 entonces dd[1] := nat32("esclavo") fin
+                                formatear(d, 120, "lector de CD/DVD IDE (ATAPI), canal %s, %s", dd)
+                            caso 2: Textos32.copiar(d, "lector de CD/DVD SATA")
+                            caso 3: Textos32.copiar(d, "lector de CD/DVD USB")
+                            si no: Textos32.copiar(d, "lector de CD/DVD")
+                        fin
+                    caso 5: Textos32.copiar(d, "imagen de disco montada")
+                    caso 6: Textos32.copiar(d, "tarjeta SD")
+                    caso 7: Textos32.copiar(d, "eMMC")
+                    si no: Textos32.copiar(d, "disco")
+                fin
             si no: Textos32.copiar(d, "el procesador")
         fin
     fin
@@ -378,6 +401,15 @@ módulo UDisposi
     ; -------------------------------------------------------------------------
     ;  Leer la lista
     ; -------------------------------------------------------------------------
+    ; (TRAVELMATE-2) ¿es ese aparato de ACPI un ratón o un touchpad PS/2?
+    ; Los PNP0Fxx (los ratones de siempre) y los de Synaptics, ALPS y Elan
+    ; (SYN, ALP, ETD) que van por la IRQ 12 (los de I2C no la usan)
+    función es_ratón_acpi(ref a: Dispositivo): bool
+        si empieza_por(a.pnp, "PNP0F") entonces devolver cierto fin
+        si a.irq <> 12 entonces devolver falso fin
+        devolver empieza_por(a.pnp, "SYN") o empieza_por(a.pnp, "ALP") o empieza_por(a.pnp, "ETD")
+    fin
+
     función lee()
         variable i, k, ip: nat32
         n := lista_dispositivos(dirección(lista[0]), MAX)
@@ -400,7 +432,10 @@ módulo UDisposi
                         fin
                     fin
                     ; (el teclado y el ratón PS/2 declarados con otro nombre)
-                    si no oculto[i] y lista[k].bus = BUS_PLACA y acpi_de[k] = SIN_PADRE y empieza_por(lista[i].pnp, "PNP0F") y iguales(lista[k].pnp, "PNP0F13") entonces
+                    ; (TRAVELMATE-2) y el touchpad que ya lleva touchpad.cas (sale
+                    ; como «SYN0002», de la clase 0902h): el «Ratón PS/2 PNP0F13»
+                    ; de ACPI es él mismo, no un aparato sin controlador
+                    si no oculto[i] y lista[k].bus = BUS_PLACA y acpi_de[k] = SIN_PADRE y es_ratón_acpi(lista[i]) y (iguales(lista[k].pnp, "PNP0F13") o (lista[k].clase >> 8) = 0x0902) entonces
                         oculto[i] := cierto
                         acpi_de[k] := i
                     fin
@@ -503,7 +538,7 @@ módulo UDisposi
                     dd[2] := en.diseño
                     dd[3] := nat32("mWh")
                     si en.unidad = 1 entonces dd[3] := nat32("mAh") fin
-                    formatear(v, 200, "%u %% (guarda %u de %u %s de cuando era nueva)", dd)
+                    formatear(v, 200, "%u %% según el equipo (guarda %u de %u %s de cuando era nueva)", dd)
                     línea(d, "Salud", v)
                 fin
                 si en.ciclos1 <> 0xFFFF entonces
@@ -567,7 +602,15 @@ módulo UDisposi
                 línea(d, "Modelo", lista[i].nombre)
                 dd[0] := lista[i].dato1
                 dd[1] := lista[i].dato1 div 2048
-                formatear(v, 200, "%u sectores de 512 octetos (%u MB)", dd)
+                si lista[i].dato2 = 4 y lista[i].dato1 = 0 entonces
+                    Textos32.copiar(v, "sin disco dentro")
+                sino si lista[i].dato2 = 4 entonces
+                    ; (TRAVELMATE-2) los CD y DVD, en sus sectores de 2048
+                    dd[0] := lista[i].dato1 div 4
+                    formatear(v, 200, "%u sectores de 2048 octetos (%u MB)", dd)
+                sino
+                    formatear(v, 200, "%u sectores de 512 octetos (%u MB)", dd)
+                fin
                 línea(d, "Tamaño", v)
             sino si lista[i].bus = BUS_CPU entonces
                 línea(d, "Nombre", lista[i].nombre)
@@ -880,7 +923,10 @@ módulo UDisposi
     variable lín_ini: arreglo [MAX_LÍN] de nat32           ; (la vista) dónde empieza cada renglón
     variable lín_n: arreglo [MAX_LÍN] de nat32             ; y cuánto lleva
     variable n_lín, primera, cols_vista: nat32
-    variable resultado: arreglo [300] de byte
+    variable resultado: arreglo [700] de byte
+    variable diag: arreglo [1600] de byte                  ; (TRAVELMATE-2) dónde se queda el envío, paso a paso
+    variable diag_paso: arreglo [300] de byte              ; y en una frase
+    variable diag_reg: arreglo [8192] de byte              ; lo último del registro de la red
     variable resultado2: arreglo [300] de byte
     variable fue_enviado: bool
     variable copia_en: arreglo [120] de byte
@@ -2092,6 +2138,193 @@ módulo UDisposi
         fin
     fin
 
+    ; (TRAVELMATE-2) el envío no ha salido: se mira paso a paso dónde se
+    ; queda (la tarjeta y sus cuentas, la puerta de enlace, el DNS y el
+    ; servidor por TCP, sin cifrar), para decirlo en la pantalla y dejarlo
+    ; apuntado al final de la copia (INFDISP.TXT): así el equipo que no puede
+    ; mandar el informe dice por qué. En «diag», línea a línea (437, \r\n);
+    ; en «diag_paso», la frase
+    función nombre_del_servidor(d: puntero a byte, cabe: nat32): nat32
+        variable i, k, puerto: nat32
+        puerto := 443
+        si servidor[0] = 'h' y servidor[4] = ':' entonces puerto := 80 fin     ; «http:»
+        i := 0
+        mientras servidor[i] <> 0 y no (servidor[i] = ':' y servidor[i + 1] = '/' y servidor[i + 2] = '/') hacer i := i + 1 fin
+        si servidor[i] = 0 entonces i := 0 sino i := i + 3 fin
+        k := 0
+        mientras servidor[i] <> 0 y servidor[i] <> '/' y servidor[i] <> ':' y k + 1 < cabe hacer
+            d[k] := servidor[i]
+            k := k + 1
+            i := i + 1
+        fin
+        d[k] := 0
+        si servidor[i] = ':' entonces
+            puerto := 0
+            i := i + 1
+            mientras servidor[i] >= '0' y servidor[i] <= '9' y puerto < 65536 hacer
+                puerto := puerto * 10 + (servidor[i] - '0')
+                i := i + 1
+            fin
+        fin
+        devolver puerto
+    fin
+
+    función diag_línea(l: puntero a byte)
+        si longitud(diag) + longitud(l) + 3 < 1600 entonces
+            concatenar(diag, l)
+            concatenar(diag, "\r\n")
+        fin
+        imprimir1("disposit: informe: diagnóstico: %s\n", nat32(l))
+    fin
+
+    función diagnostica()
+        variable info: Info_red
+        variable ip, r, ttl, s, puerto: nat32
+        variable ta, tb, tc: arreglo [16] de byte
+        variable host: arreglo [100] de byte
+        variable l: arreglo [300] de byte
+        variable d: arreglo [6] de nat32
+        variable puerta_bien, dns_bien, dns_no_existe, tcp_bien: bool
+        diag[0] := 0
+        diag_paso[0] := 0
+        puerto := nombre_del_servidor(host, 100)
+        si estado_red(info) <> 0 entonces
+            Textos32.copiar(diag_paso, "el servicio de red no contesta")
+            diag_línea("El servicio de red (RED.BIN) no contesta.")
+            devolver
+        fin
+        ip_a_texto(info.ip, ta)
+        ip_a_texto(info.puerta, tb)
+        ip_a_texto(info.dns, tc)
+        d[0] := nat32(dirección(info.tarjeta[0]))
+        d[1] := info.velocidad
+        d[2] := nat32(dirección(ta[0]))
+        d[3] := nat32(dirección(tb[0]))
+        d[4] := nat32(dirección(tc[0]))
+        formatear(l, 300, "Tarjeta: %s, a %u Mbit/s. IP %s, puerta de enlace %s, DNS %s.", d)
+        diag_línea(l)
+        ; la puerta de enlace (hay encaminadores que no contestan al ping: no es prueba de nada si luego lo demás va)
+        puerta_bien := falso
+        si info.puerta <> 0 entonces
+            r := ping(info.puerta, 1, 200, 32, ttl)
+            si es_error_red(r) entonces r := ping(info.puerta, 2, 200, 32, ttl) fin
+            puerta_bien := no es_error_red(r)
+            d[0] := nat32(dirección(tb[0]))
+            si puerta_bien entonces
+                formatear(l, 300, "1. La puerta de enlace (%s) contesta al ping: sí.", d)
+            sino
+                formatear(l, 300, "1. La puerta de enlace (%s) contesta al ping: NO.", d)
+            fin
+            diag_línea(l)
+        sino
+            diag_línea("1. No hay puerta de enlace (el DHCP no la ha dado).")
+        fin
+        ; el DNS
+        ip := 0
+        r := resolver(host, ip)
+        dns_bien := no es_error_red(r)
+        dns_no_existe := r = NO_RESUELVE
+        si dns_bien entonces ip_a_texto(ip, ta) fin
+        d[0] := nat32(dirección(tc[0]))
+        d[1] := nat32(dirección(host[0]))
+        si texto_a_ip(host, s) entonces
+            formatear(l, 300, "2. El servidor va por su dirección (%s): no hace falta el DNS.", dirección(d[1]))
+        sino si dns_bien entonces
+            d[2] := nat32(dirección(ta[0]))
+            formatear(l, 300, "2. El DNS (%s) da la dirección de %s: sí (%s).", d)
+        sino
+            d[2] := nat32(texto_error_red(r))
+            formatear(l, 300, "2. El DNS (%s) da la dirección de %s: NO (%s).", d)
+        fin
+        diag_línea(l)
+        ; el servidor, por TCP (sin cifrar: solo abrir y cerrar)
+        tcp_bien := falso
+        si dns_bien entonces
+            s := conectar(ip, puerto, 800)
+            tcp_bien := no es_error_red(s)
+            d[0] := nat32(dirección(ta[0]))
+            d[1] := puerto
+            si tcp_bien entonces
+                cerrar_conexión(s)
+                formatear(l, 300, "3. Se abre una conexión con el servidor (%s, puerto %u): sí.", d)
+            sino
+                d[2] := nat32(texto_error_red(s))
+                formatear(l, 300, "3. Se abre una conexión con el servidor (%s, puerto %u): NO (%s).", d)
+            fin
+            diag_línea(l)
+        fin
+        ; las cuentas de la tarjeta, después de probar
+        si estado_red(info) = 0 entonces
+            d[0] := info.enviadas
+            d[1] := info.recibidas
+            d[2] := info.errores
+            formatear(l, 300, "Tramas de la tarjeta: %u enviadas, %u recibidas, %u con error.", d)
+            diag_línea(l)
+        fin
+        ; y la frase
+        si tcp_bien entonces
+            Textos32.copiar(diag_paso, "se llega al servidor (la conexión TCP se abre), pero la conexión segura (TLS) o su respuesta no llegan")
+        sino si dns_bien entonces
+            Textos32.copiar(diag_paso, "el DNS contesta, pero no se abre la conexión con el servidor (TCP)")
+        sino si dns_no_existe entonces
+            d[0] := nat32(dirección(tc[0]))
+            formatear(diag_paso, 300, "el DNS (%s) contesta, pero dice que el nombre del servidor no existe", d)
+        sino si puerta_bien entonces
+            d[0] := nat32(dirección(tc[0]))
+            formatear(diag_paso, 300, "la puerta de enlace contesta, pero el DNS (%s) no", d)
+        sino
+            d[0] := nat32(dirección(tb[0]))
+            formatear(diag_paso, 300, "hay IP, pero de la red local no vuelve nada: ni la puerta de enlace (%s) contesta al ping ni el DNS responde (¿la tarjeta de red recibe?)", d)
+        fin
+    fin
+
+    ; lo último del registro de la red (sin las líneas con la MAC), en UTF-8,
+    ; detrás del diagnóstico, al final de la copia; y la copia, otra vez
+    función copia_con_diagnóstico()
+        variable n, i, ini, k, j: nat32
+        variable con_mac: bool
+        variable cab: arreglo [200] de byte
+        si diag[0] = 0 entonces devolver fin
+        Textos32.copiar(cab, "\r\n== El envío no ha salido: dónde se queda (esto NO se ha mandado; está solo en esta copia) ==\r\n")
+        n_utf8 := n_utf8 + pag_437_a_utf8(cab, longitud(cab), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+        n_utf8 := n_utf8 + pag_437_a_utf8(diag, longitud(diag), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+        n := registro_red(diag_reg, 8192)
+        si no es_error_red(n) y n > 0 y n <= 8192 entonces
+            Textos32.copiar(cab, "Lo último que ha apuntado el servicio de red:\r\n")
+            n_utf8 := n_utf8 + pag_437_a_utf8(cab, longitud(cab), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+            ; (como mucho, los últimos 3.000 octetos; desde un principio de línea)
+            i := 0
+            si n > 3000 entonces
+                i := n - 3000
+                mientras i < n y diag_reg[i] <> '\n' hacer i := i + 1 fin
+                si i < n entonces i := i + 1 fin
+            fin
+            mientras i < n hacer
+                ini := i
+                con_mac := falso
+                mientras i < n y diag_reg[i] <> '\n' hacer
+                    si i + 2 < n y diag_reg[i] = 'M' y diag_reg[i + 1] = 'A' y diag_reg[i + 2] = 'C' entonces con_mac := cierto fin
+                    i := i + 1
+                fin
+                k := i - ini
+                si k > 0 y diag_reg[ini + k - 1] = '\r' entonces k := k - 1 fin
+                si no con_mac y k > 0 y n_utf8 + 2 * k + 8 < CABE_UTF8 entonces
+                    envío_utf8[n_utf8] := ' '
+                    envío_utf8[n_utf8 + 1] := ' '
+                    n_utf8 := n_utf8 + 2
+                    j := pag_437_a_utf8(dirección(diag_reg[ini]), k, dirección(envío_utf8[n_utf8]), CABE_UTF8 - 3 - n_utf8)
+                    n_utf8 := n_utf8 + j
+                    envío_utf8[n_utf8] := '\r'
+                    envío_utf8[n_utf8 + 1] := '\n'
+                    n_utf8 := n_utf8 + 2
+                fin
+                si i < n entonces i := i + 1 fin
+            fin
+        fin
+        envío_utf8[n_utf8] := 0
+        guarda_copia()
+    fin
+
     ; ¿«OK AAAAMMDD-HHMMSS-XXXX»? el número, a d
     función número_de(d: puntero a byte): bool
         variable i: nat32
@@ -2148,8 +2381,24 @@ módulo UDisposi
             si e = 0 entonces e := HTTPS_NO_VALE fin
             motivo_red(e, mot)
             dd[0] := nat32(dirección(mot[0]))
-            formatear(resultado, 300, "NO ENVIADO: %s", dd)
+            formatear(resultado, 700, "NO ENVIADO: %s", dd)
             imprimir1("disposit: informe: %s\n", nat32(dirección(resultado[0])))
+            ; (TRAVELMATE-2) si es de la red (no del reloj ni de que falte TLS.BIN),
+            ; dónde se queda: en la pantalla y al final de la copia
+            si e = TIEMPO o e = NO_RESUELVE o e = RECHAZADA o e = INALCANZABLE o e = CORTADA_RED o e = RED_CAMBIADA o e = TLS_FALLO entonces
+                diagnostica()
+                si diag_paso[0] <> 0 entonces
+                    dd[0] := nat32(dirección(mot[0]))
+                    dd[1] := nat32(dirección(diag_paso[0]))
+                    formatear(resultado, 700, "NO ENVIADO: %s. Dónde se queda: %s.", dd)
+                    imprimir1("disposit: informe: %s\n", nat32(dirección(resultado[0])))
+                fin
+                copia_con_diagnóstico()
+                si copia_en[0] <> 0 entonces
+                    dd[0] := nat32(dirección(copia_en[0]))
+                    formatear(resultado2, 300, "Copia guardada en %s, con el diagnóstico de la red al final (para mandarla a mano).", dd)
+                fin
+            fin
             devolver
         fin
         si r.largo < 1000 entonces respuesta[r.largo] := 0 sino respuesta[999] := 0 fin

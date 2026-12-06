@@ -547,7 +547,7 @@ módulo Usbhid
     función mira(a: nat32, k: nat32)
         variable i, e, interfaz, n: nat32
         variable r: ent32
-        variable arranque, ratón_sin_arranque: bool
+        variable arranque, ratón_sin_arranque, por_desc: bool
         variable d: arreglo [4] de nat32
         ratón_sin_arranque := falso
         ; un sitio libre
@@ -646,14 +646,47 @@ módulo Usbhid
             ; un ratón de arranque: botones, X e Y, un octeto cada uno
             ; (RATÓN-USB) desde cero: prepara_ptp ya ha mirado su descriptor de
             ; informe y en hids[n].dis estaba lo suyo (el identificador...)
-            diseño_de_arranque(hids[n].dis)
-            si no arranque entonces
-                ; sin protocolo de arranque: lo que diga su descriptor de informe
-                r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)
-                descriptor_largo := 0
-                si r > 0 entonces descriptor_largo := nat32(r) fin
-                ratón_por_descriptor := cierto
-                si no mira_descriptor(hids[n]) entonces devolver fin
+            ; (TRAVELMATE-2) Como Windows y Linux (y como HSPUSB en Hispa-DOS
+            ; desde el HP OmniBook 4100): si su descriptor de informe se
+            ; entiende (X e Y relativos), el protocolo de INFORMES y lo que
+            ; diga el descriptor; el de arranque, solo si no. Hay ratones (y
+            ; receptores) que dicen que sí a SET_PROTOCOL 0 y siguen mandando
+            ; su informe de siempre: con un identificador o dos octetos de
+            ; botones delante, la X leída era siempre 0 y la Y era su X: la
+            ; flecha solo se movía en vertical (el ratón USB del TravelMate
+            ; 632XV). El descriptor ya lo ha leído prepara_ptp.
+            por_desc := falso
+            si aparatos[a].interfaces[k].protocolo = 2 y descriptor_largo <> 0 entonces
+                absoluto_con_botón := falso
+                si mira_descriptor(hids[n]) entonces
+                    si hids[n].dis.ratón y no hids[n].dis.táctil entonces
+                        r := control(a, 0x21, 0x0B, 1, interfaz, nulo, 0)
+                        por_desc := r >= 0 o no arranque
+                    fin
+                fin
+            fin
+            si por_desc entonces
+                d[0] := a
+                d[1] := hids[n].dis.x_bit
+                d[2] := hids[n].dis.y_bit
+                d[3] := hids[n].dis.eje_bits
+                apunta("usb: ratón (aparato %u): en el protocolo de informes, por su descriptor (X en el bit %u, Y en el %u, de %u bits", d)
+                si hids[n].dis.con_id entonces apunta1("; con el identificador %u delante", hids[n].dis.id) fin
+                apunta0(")\n")
+                vuelca_descriptor()
+            sino
+                diseño_de_arranque(hids[n].dis)
+                si no arranque entonces
+                    ; sin protocolo de arranque: lo que diga su descriptor de informe
+                    r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)
+                    descriptor_largo := 0
+                    si r > 0 entonces descriptor_largo := nat32(r) fin
+                    ratón_por_descriptor := cierto
+                    si no mira_descriptor(hids[n]) entonces devolver fin
+                sino
+                    apunta1("usb: ratón (aparato %u): su descriptor de informe no se entiende (o no deja el protocolo de informes): va con el de arranque\n", a)
+                    vuelca_descriptor()
+                fin
             fin
             ratones := ratones + 1
             hay_ratón_usb := cierto
@@ -1338,6 +1371,19 @@ módulo Usbhid
 
     ; lo que da el descriptor de informe del último ratón sin protocolo de
     ; arranque (un panel táctil): sus octetos, para apuntarlos
+    ; (TRAVELMATE-2) el descriptor de informe recién leído, al registro
+    función vuelca_descriptor()
+        variable i: nat32
+        apunta1("usb: su descriptor de informe, %u octetos:", descriptor_largo)
+        i := 0
+        mientras i < descriptor_largo y i < 160 hacer
+            si i mod 24 = 0 entonces apunta0("\n  ") fin
+            apunta1("%02X ", descriptor[i])
+            i := i + 1
+        fin
+        apunta0("\n")
+    fin
+
     público función enseña_descriptor()
         variable i: nat32
         si no ratón_por_descriptor entonces devolver fin
