@@ -2366,6 +2366,49 @@ módulo Sistema
         devolver ERESTARTNOHAND
     fin
 
+    ; [servidor, MariaDB] rt_sigtimedwait (sigwait, sigwaitinfo y
+    ; sigtimedwait de musl: el hilo de las señales de MariaDB espera así
+    ; SIGTERM y SIGHUP): espera una de «conj» (que el hilo tiene bloqueadas)
+    ; hasta el plazo (sin plazo si no se da), y la saca sin entregarla: su
+    ; número, y su siginfo en v_info. EAGAIN si se acaba el plazo; EINTR si le
+    ; despierta otra señal (que se entrega al volver)
+    función sigtimedwait_(p: puntero a Proceso, v_conj: nat64, v_info: nat64, v_plazo: nat64, tam: nat64): ent64
+        variable h: puntero a Hilo
+        variable conj, info, viejo, lím, s: nat64
+        variable t: arreglo [16] de nat64
+        variable r: ent64
+        variable i: nat32
+        si tam <> 8 entonces devolver EINVAL fin
+        si no copia_de(p, nat64(dirección(conj)), v_conj, 8) entonces devolver EFAULT fin
+        conj := conj yb (nob nat64(NO_BLOQUEABLES))
+        lím := límite_de(p, v_plazo, 1, r)
+        si r <> 0 entonces devolver r fin
+        h := actual()
+        s := saca_de(p, h, conj, info)
+        si s = 0 entonces
+            viejo := abre_para_esperar(p, h, conj)
+            duerme_hasta(p, lím)
+            cierra_tras_esperar(p, h, viejo)
+            s := saca_de(p, h, conj, info)
+        fin
+        si s = 0 entonces
+            si lím <> nob nat64(0) y ahora_ns() >= lím entonces devolver EAGAIN fin
+            devolver EINTR
+        fin
+        si v_info <> 0 entonces
+            i := 0
+            mientras i < 16 hacer
+                t[i] := 0
+                i := i + 1
+            fin
+            t[0] := s                                    ; si_signo (si_errno: 0)
+            t[1] := info yb 0xFFFFFFFF                   ; si_code
+            t[2] := info >> 32                           ; si_pid (si_uid: 0)
+            si no copia_a(p, v_info, nat64(dirección(t[0])), 128) entonces devolver EFAULT fin
+        fin
+        devolver ent64(s)
+    fin
+
     ; [0.14.1] ppoll, pselect6 y epoll_pwait: la máscara de señales que vale
     ; mientras dura la llamada (v: dónde está, 0 si no se da; tam: su tamaño,
     ; 8). Como rt_sigsuspend: la de antes se guarda (s_guardada) y vuelve
@@ -3071,6 +3114,7 @@ módulo Sistema
             caso 234: r := mata_hilo(p, a1, a2, a3)
             caso 127: r := sigpending_(p, a1, a2)
             caso 130: r := sigsuspend_(p, a1, a2)
+            caso 128: r := sigtimedwait_(p, a1, a2, a3, a4)    ; [servidor] rt_sigtimedwait (MariaDB)
             caso 131: r := sigaltstack_(p, m, a1, a2)
             caso 202: r := futex_(p, a1, a2, a3 yb 0xFFFFFFFF, a4, a5, a6)
             caso 273:
@@ -3185,6 +3229,17 @@ módulo Sistema
                 sino r := flock_(p, abierto(p, a1), a2)
                 fin
             caso 74, 75: r := fsync_(p, a1)
+            ; [servidor, MariaDB] fallocate: FAT y exFAT no reservan sin escribir;
+            ; EOPNOTSUPP, como un sistema de archivos que no sabe (InnoDB, y
+            ; posix_fallocate de musl, escriben entonces los ceros ellos)
+            caso 285:
+                si no fd_bien(p, a1) entonces r := EBADF
+                sino si clase_fd(p, nat64(a1)) <> F_ARCHIVO entonces r := -19     ; ENODEV
+                sino r := -95                                                    ; EOPNOTSUPP
+                fin
+            ; [servidor, MariaDB] fadvise64: un consejo; nada que hacer
+            caso 221:
+                si no fd_bien(p, a1) entonces r := EBADF sino r := 0 fin
             caso 76: r := trunca_ruta(p, a1, ent64(a2))
             caso 77: r := trunca_(p, a1, ent64(a2))
             caso 79: r := getcwd_(p, a1, a2)
