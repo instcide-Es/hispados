@@ -3266,8 +3266,8 @@ placa), en cada función del puente (una por zócalo):
    registros no contestan (todo a unos) no se toca; y la orden PCI de la
    tarjeta lleva solo lo que se le ha dado (memoria o puertos).
 
-Las tarjetas de 16 bits (una CF con su adaptador, la NE2000) se reconocen y
-se dicen, pero no se encienden (en Hispa-DOS sí: HSPPCM). Sin «en caliente»:
+Las tarjetas de 16 bits que no son un disco (la NE2000) se reconocen y se
+dicen, pero no se llevan (en Hispa-DOS sí: HSPPCM); las de disco, abajo. Sin «en caliente»:
 lo que esté puesto al arrancar. Con «sincardbus» no se toca nada.
 ARRANQUE.TXT: «cardbus: zócalo 0: O2Micro OZ6933 (1217:6933) en 00:0A.0;
 registros en ...h; bus 2, ventanas ...h-...h y puertos ...h (puesto aquí ...;
@@ -3291,6 +3291,46 @@ quitada por separado, para saber cuál es si la primera se cuelga. **Falta en el
 TravelMate**: el OZ6933 de verdad y la WN511B (cuando llegue de Milán); la
 AR5416 es de las que lleva `WIFI.BIN` (ath9k), pero en un equipo no se ha
 probado nunca (la del Toshiba es una AR9285).
+
+**Las tarjetas de 16 bits que son un disco** (rama `pentium-travelmate-2`,
+06/12/2026, «(TRAVELMATE-2)»): una **PC Card ATA** (una CompactFlash con su
+adaptador pasivo, como la CF de 1 GB del TravelMate; `CISTPL_FUNCID` 4) se
+enciende y sale como **un disco más** (clase «PC Card», con su letra detrás
+de los de dentro, de solo lectura salvo con «escritura», como ellos; en el
+Administrador de dispositivos, «tarjeta ATA de 16 bits: MODELO, N MB» en su
+zócalo y el disco con `pccard.cas`). `cardbus.cas` (`enciende16`) lleva la
+corriente y el orden; `pccard.cas`, la tarjeta, por los registros ExCA del
+puente (BAR0 + 800h), con el criterio de HSPPCM en Hispa-DOS
+(docs/PCMCIA.md): **la tensión** que diga el zócalo de esa tarjeta (3,3 V
+si la admite, y las CF la admiten; 5 V solo si dice 5 V y no 3,3 y el zócalo
+da 5 V; Vpp igual que Vcc, nunca 12 V; las de X,X/Y,Y V, no); todo apagado y
+en reinicio, corriente, el ciclo de corriente y 300 ms (si no queda bien o
+la tarjeta ya no está metida del todo, fuera), las salidas, se suelta el
+reinicio y hasta 5 s a que diga «lista»; **el CIS**, por la ventana de
+memoria 0 (4 K en un hueco libre, con REG: la memoria de atributos): quién
+es (VERS_1), qué es (FUNCID), dónde se configura (CONFIG) y la primera
+configuración con 16 puertos «en cualquier sitio» (la 1 en las ATA; las de
+1F0h y 170h no: son las de la placa); si no se lee o **no es un disco** (una
+de red, un módem), se dice qué es y **se apaga otra vez**; 16 puertos libres
+(de FCF0h abajo, solo donde los bits 8 y 9 son 0, sin nadie del PCI y que no
+contesten), la ventana de E/S 0, la tarjeta en modo E/S **sin interrupción**
+y el índice en el COR; y el disco, ATA en PIO mirando el estado (nIEN), LBA
+de 28 bits. Una tarea mira el zócalo cada 200 ms: **si la tarjeta se saca,
+fuera la corriente** y el disco se da por ido (no se enciende nada en
+marcha: sin «en caliente»). Con «sinpccard16» no se encienden (como antes);
+con «sincardbus», nada. ARRANQUE.TXT: «... control (la corriente) 33h:
+tarjeta ATA de 16 bits a 3,3 V (NOMBRE del CIS): un disco, en los puertos
+FCF0h (configuración 1; su COR, en 200h, dice 41h); disco N: MODELO, M MB;
+ExCA: estado ..h, corriente ..h, control 60h, ventanas 40h, E/S
+FCF0h-FCFFh». **En QEMU** (`pruebas_travelmate.sh`, 30): «cardbusprueba=ata»
+(una CF de mentira: su CIS, el de una SanDisk, en una página de la RAM; su
+disco, uno de QEMU en FCF0h, `-device isa-ide`): la corriente, el CIS, el
+COR, los ExCA, leer, escribir y `fsck.fat`; «=ata5» (solo de 5 V: control
+22h), y lo que acaba sin corriente y sin disco: «=red», «=ata5s3» (5 V en un
+zócalo que no los da), «=atamala», la CF sin disco que conteste, «=16» (sin
+CIS) y «sinpccard16». **Lo que QEMU no prueba** (solo el TravelMate): que el
+OZ6933 dé de verdad la corriente por su registro de control, sus ventanas
+ExCA de memoria y de E/S, y la CF de verdad.
 
 **El Administrador de dispositivos, tras el CD Pentium-1 (06/12/2026,
 «(TRAVELMATE-2)»).** Lo que salió mal en el TravelMate y por qué: (1) el
