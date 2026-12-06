@@ -3913,6 +3913,15 @@ módulo Usuario
             u := del_sistema
             m := abrir_archivo(u, en_hispa, PARA_LEER)
             de_dónde := dirección(en_hispa[0])
+            ; (0.8.19) y en la memoria de arranque, sin instalar, están en su
+            ; raíz: «\COMPAT.BIN» pedido desde otra unidad (Mi equipo mirando
+            ; D:, «Comprobar compatibilidad») no se encontraba y se decía que
+            ; faltaba el Asistente (lo mismo con COMPRIM, PINTURA...)
+            si m = NO_HAY entonces
+                en_hispa[0] := '\\'
+                copiar_hasta(dirección(en_hispa[1]), nombre, 13)
+                m := abrir_archivo(u, en_hispa, PARA_LEER)
+            fin
         fin
         si m >= PRIMER_ERROR entonces
             error := m

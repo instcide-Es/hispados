@@ -13,8 +13,15 @@
  * (de la 437 tal cual). Mientras, llama a «espera» (para repintar), si no es
  * NULL. 0 si ha acabado (*codigo, el suyo); -1 si no se puede (*error) */
 int plat_comprueba(const char *args, const char *salida, int *codigo, void (*espera)(void *), void *u, char *error, u32 cabe);
-/* la carpeta del usuario: «C:\USUARIOS\CARLOS» (UTF-8, sin «\» detrás) */
+/* la carpeta del usuario: «C:\USUARIOS\CARLOS» (UTF-8, sin «\» detrás),
+ * hecha y en la que se puede escribir. (0.8.19) Si en la suya no se puede
+ * (la unidad del sistema de solo lectura, en memoria...), una temporal en
+ * otra unidad («D:\TEMP\CARLOS») y plat_aviso_carpeta() dice, en llano, cuál
+ * y por qué (NULL si es la suya). -1 si no hay ninguna: plat_motivo_carpeta()
+ * dice la carpeta y el motivo */
 int plat_carpeta_usuario(char *d, u32 cabe);
+const char *plat_aviso_carpeta(void);
+const char *plat_motivo_carpeta(void);
 /* WIN32.LOG (la misma que usa WIN32.BIN) */
 int plat_ruta_log(char *d, u32 cabe);
 /* la carpeta de lo del sistema del Asistente («C:\HISPA\COMPAT») y la de las DLL («C:\WIN32») */

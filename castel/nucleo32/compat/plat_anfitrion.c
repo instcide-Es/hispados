@@ -74,6 +74,9 @@ int plat_carpeta_usuario(char *d, u32 cabe)
 	return 0;
 }
 
+const char *plat_aviso_carpeta(void) { return getenv("COMPAT_AVISO_CARPETA"); }
+const char *plat_motivo_carpeta(void) { return NULL; }
+
 int plat_ruta_log(char *d, u32 cabe)
 {
 	char u[512];

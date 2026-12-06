@@ -3,7 +3,7 @@
 # compat-mover.sh - (COMPAT) los informes del Asistente de compatibilidad que
 # ha recibido informe.php (como el usuario hispacompat, en
 # /www/hispados-compat-datos/entrantes/<AAAAMMDD>/) pasan al FTP:
-# /root/FTP/HispaDOS/Compatibilidad/<AAAAMMDD>/, de root y 0644, y se rehace
+# /root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat/<AAAAMMDD>/, de root y 0644, y se rehace
 # el resumen (compat-resumen.py: resumen.csv y resumen.json). Solo lo que
 # lleva quieto más de 1 minuto. Lo pone en marcha cron (root), cada 5 min:
 #   */5 * * * * root /root/hispados-tareas/compat-mover.sh >> /root/hispados-tareas/compat-mover.log 2>&1
@@ -11,7 +11,7 @@
 # Con argumentos (pruebas): ORIGEN DESTINO [DATOS].
 set -eu
 ORIGEN=${1:-/www/hispados-compat-datos/entrantes}
-DESTINO=${2:-/root/FTP/HispaDOS/Compatibilidad}
+DESTINO=${2:-/root/FTP/HispaDOS/Pruebas/Pendientes/Informes-compat}
 DATOS=${3:-/www/hispados-compat-datos}
 AQUI=$(dirname "$(readlink -f "$0")")
 [ -d "$ORIGEN" ] || exit 0

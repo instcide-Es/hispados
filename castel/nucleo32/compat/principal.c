@@ -137,6 +137,8 @@ static int orden(const char *a)
 			vista_suelta(&v);
 			hist_apunta(r, nombre, w, &i);
 			di("(apuntado en la lista del usuario: win32 %s)\n", w);
+			if (plat_aviso_carpeta())
+				di("AVISO: %s\n", plat_aviso_carpeta());
 		} else {
 			char *t = env_texto(&i, w, h), pq[300];
 
