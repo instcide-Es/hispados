@@ -1305,6 +1305,16 @@ oculto(G, '__evento', function (el, tipo, vk, ch) {
   ev.isTrusted = true;
   el = el || documento.body || documento;
   el.dispatchEvent(ev);
+  /* lo que hace el clic de la persona si la página no lo impide: en el
+   * <summary> de un <details> (o en lo de dentro), abrirlo o cerrarlo (los
+   * menús plegables, como «Papeles, banco y más» del menú lateral de
+   * ClicGest) */
+  if (tipo === 'click' && !ev.defaultPrevented && el.closest) {
+    const s = el.closest('summary');
+    const d = s && N.padre(s);
+    const ab = s && el.closest('a,button');
+    if (d && N.nombre(d) === 'details' && d.querySelector(':scope > summary') === s && !(ab && s.contains(ab))) d.open = !d.open;
+  }
   return ev.defaultPrevented;
 });
 /* el foco va a otro sitio: blur y focusout del de antes (y change si se

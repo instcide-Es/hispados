@@ -5907,6 +5907,19 @@ causas, todas del Navegador:
   `env()` dentro), como ya hacía con `clamp()`; con %, que depende de la
   caja, se queda como estaba.
 
+- **El clic en un botón fijo con `z-index`** (el ☰ es `position: fixed`
+  con `z-index: 1101`): `box_hispa_arriba` (`box_inspect.c`) se quedaba con
+  la caja de más dentro del mismo `z-index`, que era la del texto del botón
+  (lleva su mismo estilo) y no tiene nodo: el clic iba a `<html>` y el
+  `onclick` del botón no llegaba nunca. Ahora, con el mismo `z-index`, no
+  cambia a una caja de dentro de la que ya tiene.
+
+- **Abrir y cerrar un `<details>` con el clic** (el «Papeles, banco y más»
+  plegable del menú): el clic de la persona en su `<summary>` no hacía nada
+  (solo `summary.click()` desde un guion). Ahora `__evento` (`dom.js`), si la
+  página no lo impide, abre o cierra el `<details>`. Y un `<button>` fuera de
+  un formulario ya no dice «el formulario no se puede enviar».
+
 Con eso, el menú lateral de la demo (copiada, en QEMU a 1024x600 y a
 1280x800) sale como en Chrome: a la vista y desplazable en una ventana
 ancha; en una estrecha, el ☰ bajo la cinta, que lo abre y lo cierra, con el
