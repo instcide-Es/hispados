@@ -9,6 +9,7 @@
 #   MSEG           la prueba de lo del núcleo (/dev/net/tun, /dev/cortafuegos, /dev/escudo)
 #   ESCUDO ESCUDOD el antivirus (escudo/hazescudo.sh, si está)
 #   SSH SSHD       SSH (ssh/hazssh.sh, si está)
+#   MTLS           [Hispa-Servidor] el TLS 1.3 poscuántico (tls13/haztls13.sh)
 # Uso: hazseguridad.sh SALIDA   (la última línea dice los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -79,4 +80,5 @@ for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done
 # el Escudo y SSH (sus carpetas)
 [ -x "$AQUI/escudo/hazescudo.sh" ] && HECHOS="$HECHOS $("$AQUI/escudo/hazescudo.sh" "$S" | tail -1 | cut -d: -f2)"
 [ -x "$AQUI/ssh/hazssh.sh" ] && HECHOS="$HECHOS $("$AQUI/ssh/hazssh.sh" "$S" | tail -1 | cut -d: -f2)"
+[ -x "$AQUI/tls13/haztls13.sh" ] && HECHOS="$HECHOS $("$AQUI/tls13/haztls13.sh" "$S" | tail -1 | cut -d: -f2)"
 echo "hechos: $HECHOS"
