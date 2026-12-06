@@ -161,7 +161,7 @@ enum {
 	P_MARCHA = 80,		/* el DMA y el SSP, ya para sonar */
 	P_SONANDO = 81		/* los tres primeros segundos sonando */
 };
-#define PLAZO_US 45000000u		/* lo más que tarda lpe_buscar */
+#define PLAZO_US 75000000u		/* lo más que tarda lpe_buscar */
 
 static u64 limite;			/* la hora en que se acaba el plazo */
 static int vigiladas;			/* las veces que se ha vigilado desde que suena */
@@ -721,21 +721,113 @@ static int dma_arranca(int mem, int modo, u32 hs)
 	return 1;
 }
 
-/* ¿va? Con el anillo en silencio: la lectura (SAR) tiene que avanzar dentro
- * del anillo al ritmo de 48 kHz y dar la vuelta, con el canal aún en marcha */
+/* (SONIDO-6) un tono suave en el anillo (triangular, 750 Hz: 64 tramas por
+ * ciclo, 256 ciclos justos en el anillo): lo que toque el DMA SE OYE */
+static void anillo_tono(int mem)
+{
+	i16 *m = (i16 *)an[mem];
+	u32 k;
+
+	for (k = 0; k < ANILLO / 4; k++) {
+		int f = (int)(k & 63), val = f < 32 ? f * 250 - 4000 : (63 - f) * 250 - 4000;
+
+		m[k * 2] = m[k * 2 + 1] = (i16)val;
+	}
+}
+
+/* (SONIDO-6) la foto entera del DMA y del SSP, para el registro */
+static void dma_foto(const char *cuando)
+{
+	lpe_apunta("FOTO del DMA (%s): SAR %08Xh DAR %08Xh LLP %08Xh CTL %08Xh:%08Xh CFG %08Xh:%08Xh SSTAT %08Xh DSTAT %08Xh", cuando, LEE(Z_DMA, D_SAR), LEE(Z_DMA, D_DAR),
+		   LEE(Z_DMA, D_LLP), LEE(Z_DMA, D_CTL_HI), LEE(Z_DMA, D_CTL_LO), LEE(Z_DMA, D_CFG_HI), LEE(Z_DMA, D_CFG_LO), LEE(Z_DMA, 0x20), LEE(Z_DMA, 0x28));
+	lpe_apunta("  avisos sin tapar: fin %Xh trozo %Xh origen %Xh destino %Xh error %Xh; tapados: %Xh %Xh %Xh %Xh %Xh; máscaras %Xh %Xh %Xh %Xh %Xh; StatusInt %Xh", LEE(Z_DMA, D_RAW(0)),
+		   LEE(Z_DMA, D_RAW(1)), LEE(Z_DMA, D_RAW(2)), LEE(Z_DMA, D_RAW(3)), LEE(Z_DMA, D_RAW(4)), LEE(Z_DMA, 0x2E8), LEE(Z_DMA, 0x2F0), LEE(Z_DMA, 0x2F8), LEE(Z_DMA, 0x300),
+		   LEE(Z_DMA, 0x308), LEE(Z_DMA, D_MASK(0)), LEE(Z_DMA, D_MASK(1)), LEE(Z_DMA, D_MASK(2)), LEE(Z_DMA, D_MASK(3)), LEE(Z_DMA, D_MASK(4)), LEE(Z_DMA, 0x360));
+	lpe_apunta("  DMA_CFG %Xh CH_EN %Xh; peticiones (ReqSrc %Xh ReqDst %Xh SglReqSrc %Xh SglReqDst %Xh LstSrc %Xh LstDst %Xh); SSP%d: SSCR0 %08Xh SSCR1 %08Xh SSSR %08Xh cola %08Xh SFIFOTT %08Xh",
+		   LEE(Z_DMA, D_CFG), LEE(Z_DMA, D_CH_EN), LEE(Z_DMA, 0x368), LEE(Z_DMA, 0x370), LEE(Z_DMA, 0x378), LEE(Z_DMA, 0x380), LEE(Z_DMA, 0x388), LEE(Z_DMA, 0x390), puerto,
+		   LEE(Z_SSP, S(SSCR0)), LEE(Z_SSP, S(SSCR1)), LEE(Z_SSP, S(SSSR)), LEE(Z_SSP, S(SFIFOL)), LEE(Z_SSP, S(SFIFOTT)));
+}
+
+/* (SONIDO-6) LA ESCALERA: con la lectura del DMA parada, qué la vuelve a
+ * mover. Cada peldaño se prueba y se apunta. Da el primero que la mueve (1 a
+ * 4), o 0:
+ *   1  borrar los avisos del DMA (fin de trozo y los demás)
+ *   2  escribir otra vez «en marcha» en el canal (CH_EN)
+ *   3  quitarle y volver a darle al SSP el pedir datos (TSRE)
+ *   4  parar el canal y arrancarlo otra vez desde el principio del anillo */
+static int reanima_con;			/* el peldaño que vale (0: ninguno, o sin probar) */
+static int rea_mem;
+static u32 rea_hs;
+
+static void peldano(int n)
+{
+	switch (n) {
+	case 1:
+		dma_borrado();
+		break;
+	case 2:
+		ESC(Z_DMA, D_CH_EN, 0x0101);
+		break;
+	case 3:
+		ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) & ~TSRE);
+		ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) | TSRE);
+		break;
+	default:
+		dma_para();
+		dma_arranca(rea_mem, 1, rea_hs);
+		break;
+	}
+}
+
+static int escalera(u32 base)
+{
+	static const char *const que[] = { "", "borrar los avisos del DMA", "escribir otra vez «en marcha» en el canal", "quitar y dar al SSP el pedir datos (TSRE)",
+					   "parar el canal y arrancarlo otra vez desde el principio" };
+	u32 a, d;
+	int n, vale = 0;
+
+	for (n = 1; n <= 4; n++) {
+		a = LEE(Z_DMA, D_SAR);
+		peldano(n);
+		lpe_espera_ms(30);
+		d = LEE(Z_DMA, D_SAR);
+		lpe_apunta("ESCALERA %d (%s): la lectura, de %u a %u del anillo: %s; CH_EN %Xh, avisos fin %Xh trozo %Xh, SSSR %08Xh", n, que[n], a - base, d - base,
+			   d != a ? "SE MUEVE" : "sigue parada", LEE(Z_DMA, D_CH_EN), LEE(Z_DMA, D_RAW(0)), LEE(Z_DMA, D_RAW(1)), LEE(Z_SSP, S(SSSR)));
+		if (d != a) {
+			vale = n;
+			break;
+		}
+	}
+	return vale;
+}
+
+/* ¿va? (SONIDO-6) Con un TONO en el anillo (se oye lo que el DMA toque): la
+ * lectura (SAR) tiene que avanzar dentro del anillo al ritmo de 48 kHz y dar
+ * DOS vueltas, con el canal aún en marcha. Modos: 0 lista enlazada, 1
+ * recarga automática, 2 recarga con borrado (los avisos, borrados cada 10
+ * ms), 3 recarga reanimada (cuando la lectura se para, el peldaño de la
+ * escalera que valió). Todo lo que pasa, al registro */
 static int dma_prueba(int mem, int modo, u32 hs)
 {
-	static const char *const nm[] = { "la DRAM del DSP", "la memoria del equipo" }, *const nd[] = { "lista enlazada", "recarga automática", "recarga con borrado" };
-	u32 crudo_t = 0, crudo_b = 0;
+	static const char *const nm[] = { "la DRAM del DSP", "la memoria del equipo" },
+			  *const nd[] = { "lista enlazada", "recarga automática", "recarga con borrado", "recarga reanimada" };
+	u32 crudo_t = 0, crudo_b = 0, reanimadas = 0;
 	u32 sar, antes, base = an_dma[mem], avance = 0, vueltas = 0, fuera = 0, quieto = 0, atras = 0, k, ritmo, mas_quieto = 0, quieto_en = 0, paso_max = 0;
 	u64 t0, t;
-	int bien;
+	int bien, fotos = 0, escalado = 0;
 
 	if (!an[mem] || (modo == 0 && !lista[mem]))
 		return 0;
-	memset(an[mem], 0, ANILLO);
-	if (!dma_arranca(mem, modo, hs))
+	if (modo == 3 && !reanima_con)
 		return 0;
+	anillo_tono(mem);
+	rea_mem = mem;
+	rea_hs = hs;
+	if (!dma_arranca(mem, modo, hs)) {
+		memset(an[mem], 0, ANILLO);
+		return 0;
+	}
+	dma_foto("recién arrancado");
 	t0 = ahora_us();
 	antes = LEE(Z_DMA, D_SAR);
 	for (k = 0; k < 110; k++) {
@@ -750,9 +842,12 @@ static int dma_prueba(int mem, int modo, u32 hs)
 				   LEE(Z_SSP, S(SFIFOL)));
 		if (sar < base || sar >= base + ANILLO)
 			fuera++;
-		else if (sar < antes && antes >= base + ANILLO * 3 / 4 && sar < base + ANILLO / 4)
+		else if (sar < antes && antes >= base + ANILLO * 3 / 4 && sar < base + ANILLO / 4) {
 			vueltas++, avance += ANILLO + sar - antes;	/* del final al principio: una vuelta */
-		else if (sar < antes)
+			if (vueltas <= 2)
+				lpe_apunta("  vuelta %u a los %u ms: la lectura, de %u a %u; avisos fin %Xh trozo %Xh; CTL %08Xh:%08Xh LLP %08Xh", vueltas, (k + 1) * 10, antes - base, sar - base,
+					   LEE(Z_DMA, D_RAW(0)), LEE(Z_DMA, D_RAW(1)), LEE(Z_DMA, D_CTL_HI), LEE(Z_DMA, D_CTL_LO), LEE(Z_DMA, D_LLP));
+		} else if (sar < antes)
 			atras++;				/* hacia atrás por en medio: eso no es dar vueltas */
 		else
 			avance += sar - antes;
@@ -760,30 +855,54 @@ static int dma_prueba(int mem, int modo, u32 hs)
 			paso_max = sar - antes;
 		if (sar == antes && ++quieto > mas_quieto)
 			mas_quieto = quieto, quieto_en = sar - base;
+		if (sar == antes && quieto == 2 && fotos < 2) {
+			/* parada (20 ms): la foto, y qué la mueve */
+			fotos++;
+			lpe_apunta("  a los %u ms la lectura lleva 20 ms parada en %u del anillo (vueltas: %u)", (k + 1) * 10, sar - base, vueltas);
+			dma_foto("parada");
+			if (modo == 1 && !escalado && !reanima_con) {
+				escalado = 1;
+				reanima_con = escalera(base);
+				lpe_apunta("ESCALERA: %s (peldaño %d)", reanima_con ? "hay con qué volver a moverla" : "nada la vuelve a mover", reanima_con);
+				break;		/* (esta prueba ya no cuenta: sigue el modo siguiente) */
+			}
+		}
+		if (sar == antes && modo == 3 && quieto >= 1) {
+			peldano(reanima_con);
+			reanimadas++;
+		}
 		if (sar == antes && quieto >= 8)
 			break;			/* 80 ms sin moverse: no va */
 		if (sar != antes)
 			quieto = 0;
-		antes = sar;
+		antes = LEE(Z_DMA, D_SAR);
 		/* ((SONIDO-5) DOS vueltas: en el Acer, con la recarga, daba una y se paraba) */
 		if (vueltas >= 2 && k >= 40)
 			break;
 	}
 	t = ahora_us();
 	ritmo = (u32)(t - t0) ? divide64((u64)avance * 1000000, (u32)(t - t0)) : 0;
-	/* ((SONIDO-4) desde 130000: en el Acer daba vueltas bien, a 1984 octetos cada
-	 * 10 ms, y la cuenta entera salió en 159598 por un rato quieto: se dice cuál) */
-	bien = vueltas >= 2 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 130000 && ritmo < 230000 && mas_quieto <= 3;
+	bien = !escalado && vueltas >= 2 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 130000 && ritmo < 230000 && mas_quieto <= (modo == 3 ? 6u : 3u);
 	lpe_apunta("DMA: el anillo en %s, con %s, handshake %u, los trozos contados en %s: %s (la lectura avanza %u octetos por segundo; hacen falta 192000; vueltas: %u; fuera del anillo: %u veces; hacia atrás: %u)",
 		   nm[mem], nd[modo], hs, ts_div == 1 ? "octetos" : "transferencias", bien ? "VA" : "no va", ritmo, vueltas, fuera, atras);
-	lpe_apunta("  (lo más que ha estado quieta la lectura: %u ms, en la posición %u del anillo; lo más que avanza en 10 ms: %u octetos; avisos sin tapar vistos: fin %Xh, trozo %Xh; ahora la lectura en %u)",
-		   mas_quieto * 10, quieto_en, paso_max, crudo_t, crudo_b, LEE(Z_DMA, D_SAR) - base);
+	lpe_apunta("  (lo más que ha estado quieta la lectura: %u ms, en la posición %u del anillo; lo más que avanza en 10 ms: %u octetos; avisos sin tapar vistos: fin %Xh, trozo %Xh; ahora la lectura en %u; reanimada %u veces)",
+		   mas_quieto * 10, quieto_en, paso_max, crudo_t, crudo_b, LEE(Z_DMA, D_SAR) - base, reanimadas);
 	visto_raro |= fuera || atras;
 	if (!bien)
-		dma_dice("al no ir");
+		dma_foto("al no ir");
+	if (modo == 0 && lista[mem]) {
+		/* lo que el DMA ha escrito de vuelta en la lista (si escribe en ella, ve esta memoria) */
+		u32 *l = lista[mem];
+
+		lpe_apunta("  la lista, después: trozo 0 CTL %08Xh:%08Xh, trozo 1 %08Xh:%08Xh, trozo 31 %08Xh:%08Xh (se escribió %08Xh:%08Xh)", l[4], l[3], l[12], l[11], l[31 * 8 + 4],
+			   l[31 * 8 + 3], 0xC0000000 | (BLOQUE / ts_div), (por_trama ? 0x00104924u : 0x00104912u) | 0x18000000);
+	}
 	if (LEE(Z_SSP, S(SSSR)) & TUR)
 		lpe_apunta("  (la cola del SSP se ha quedado vacía alguna vez: TUR)");
 	dma_para();
+	memset(an[mem], 0, ANILLO);
+	lpe_espera_ms(250);
+	guarda_registro();
 	return bien;
 }
 
@@ -836,6 +955,18 @@ static void lpe_cada_vez(void)
 	/* (SONIDO-5) la recarga con borrado: el aviso de fin de trozo, borrado en cada pasada */
 	if (dma_va && dma_modo == 2 && !lpe_dejado)
 		dma_borrado();
+	/* (SONIDO-6) la recarga reanimada: si la lectura no se ha movido desde la pasada anterior, el peldaño que valió */
+	if (dma_va && dma_modo == 3 && !lpe_dejado) {
+		static u32 ultima;
+		u32 sar = LEE(Z_DMA, D_SAR);
+
+		if (sar == ultima) {
+			rea_mem = dma_mem;
+			rea_hs = dma_hs;
+			peldano(reanima_con);
+		}
+		ultima = LEE(Z_DMA, D_SAR);
+	}
 }
 
 static void salidas(void)
@@ -1097,6 +1228,7 @@ int lpe_buscar(struct tarjeta *t)
 	}
 	limite = ahora_us() + PLAZO_US;
 	rearranques = vacios = 0;
+	reanima_con = 0;
 	jack_visto = -2;
 	alt_puesto = 1;
 	dma_va = 0;
@@ -1410,13 +1542,16 @@ int lpe_buscar(struct tarjeta *t)
 				continue;	/* (la del equipo ya se ha probado, o no se quiere) */
 			/* ((SONIDO-5) en la memoria del equipo, por este orden: la recarga, la
 			 * recarga con borrado y, lo último, la lista enlazada) */
-			for (k = 0; k < 6 && !dma_va; k++) {
-					static const u8 orden_ram[6][2] = { { 0, 1 }, { 0, 2 }, { 1, 1 }, { 1, 2 }, { 0, 0 }, { 1, 0 } };
-					static const u8 orden_dram[6][2] = { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 1, 0 }, { 1, 1 }, { 1, 2 } };
+			for (k = 0; k < 8 && !dma_va; k++) {
+					/* (el otro «handshake» solo se prueba con la recarga: si con él tampoco anda, no es el del SSP) */
+					static const u8 orden_ram[8][2] = { { 0, 1 }, { 0, 2 }, { 0, 3 }, { 0, 0 }, { 1, 1 }, { 1, 2 }, { 1, 3 }, { 1, 0 } };
+					static const u8 orden_dram[8][2] = { { 0, 0 }, { 0, 1 }, { 0, 2 }, { 0, 3 }, { 1, 0 }, { 1, 1 }, { 1, 2 }, { 1, 3 } };
 
 					h = mem ? orden_ram[k][0] : orden_dram[k][0];
 					modo = mem ? orden_ram[k][1] : orden_dram[k][1];
 					if (fuera_de_plazo() || no_contesta())
+						continue;
+					if (modo == 3 && !reanima_con)
 						continue;
 					/* (SONIDO-3) con el anillo en la memoria del equipo, SOLO la recarga
 					 * automática: ahí el DMA no hace más que LEER del anillo. Con la
@@ -1427,7 +1562,7 @@ int lpe_buscar(struct tarjeta *t)
 					if (mem == 1 && modo == 0 && con_ram < 2)
 						continue;
 					if (!lpe_paso(P_DMA + u * 16 + mem * 8 + h * 4 + modo, "probar el DMA con el anillo en %s, %s, handshake %u%s", mem ? "la memoria del equipo" : "la DRAM del DSP",
-						      modo == 2 ? "recarga con borrado" : modo ? "recarga automática" : "lista enlazada", hs_de[puerto][h], u ? ", los trozos en transferencias" : ""))
+						      modo == 3 ? "recarga reanimada" : modo == 2 ? "recarga con borrado" : modo ? "recarga automática" : "lista enlazada", hs_de[puerto][h], u ? ", los trozos en transferencias" : ""))
 						continue;
 					if (dma_prueba(mem, modo, hs_de[puerto][h])) {
 						dma_va = 1;
@@ -1471,15 +1606,9 @@ int lpe_buscar(struct tarjeta *t)
 	 * elegido: si se oye limpio, el DMA lee de aquí y no hay huecos; si se oye
 	 * con chasquidos, hay huecos al dar la vuelta; si no se oye, lee de otro sitio */
 	if (lpe_paso(P_TONO, "un tono largo (0,8 s) por el DMA: lo que hay en el anillo, tocado con el modo elegido")) {
-		i16 *m = (i16 *)an[dma_mem];
 		u32 antes, vueltas = 0, quieto = 0, mas = 0;
 
-		for (k = 0; k < ANILLO / 4; k++) {
-			/* (triangular, de 64 tramas: 256 ciclos justos en el anillo) */
-			int f = (int)(k & 63), val = f < 32 ? f * 250 - 4000 : (63 - f) * 250 - 4000;
-
-			m[k * 2] = m[k * 2 + 1] = (i16)val;
-		}
+		anillo_tono(dma_mem);
 		lpe_apunta("PRUEBA: un tono largo por el DMA (SSP%d, las dos salidas): debe oírse un pitido suave y seguido de casi un segundo", puerto);
 		if (dma_arranca(dma_mem, dma_modo, dma_hs)) {
 			antes = LEE(Z_DMA, D_SAR);
@@ -1488,6 +1617,8 @@ int lpe_buscar(struct tarjeta *t)
 				if (dma_modo == 2)
 					dma_borrado();
 				v = LEE(Z_DMA, D_SAR);
+				if (v == antes && dma_modo == 3)
+					peldano(reanima_con);
 				if (v < antes)
 					vueltas++;
 				if (v == antes) {
@@ -1514,9 +1645,9 @@ int lpe_buscar(struct tarjeta *t)
 	estado.salida = SALIDA_ALTAVOZ;
 	estado.detecta = 0;
 	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail), SSP%d", puerto);
-	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; sin firmware: DMA en %s, %s", dma_mem ? "RAM" : "la DRAM", dma_modo == 2 ? "recarga con borrado" : dma_modo ? "recarga" : "lista");
+	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; sin firmware: DMA en %s, %s", dma_mem ? "RAM" : "la DRAM", dma_modo == 3 ? "recarga reanimada" : dma_modo == 2 ? "recarga con borrado" : dma_modo ? "recarga" : "lista");
 	lpe_apunta("EN MARCHA: SSP%d, DMA con el anillo en %s y %s, handshake %u%s", puerto, dma_mem ? "la memoria del equipo" : "la DRAM del DSP",
-		   dma_modo == 2 ? "recarga con borrado" : dma_modo ? "recarga automática" : "lista enlazada", dma_hs, ts_div == 1 ? "" : " (los trozos, en transferencias)");
+		   dma_modo == 3 ? "recarga reanimada" : dma_modo == 2 ? "recarga con borrado" : dma_modo ? "recarga automática" : "lista enlazada", dma_hs, ts_div == 1 ? "" : " (los trozos, en transferencias)");
 	t->empezar = lpe_empezar;
 	t->posicion = lpe_posicion;
 	t->cada_vez = lpe_cada_vez;

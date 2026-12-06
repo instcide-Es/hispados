@@ -28,7 +28,7 @@ local X=$P/sonidobt R=$AQUI/.. TB=$AQUI/../tests/acpi/toshiba-nb250 S e
 rm -rf $X; mkdir -p $X
 if ! make -s -C $R build/lpe_sim build/acpi_sim > $X/make.txt 2>&1; then ko "no se hacen build/lpe_sim y build/acpi_sim: $(tail -2 $X/make.txt)"; return; fi
 # ---- 1. el LPE y el códec de mentira ----
-for e in acer lento ram separa alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros ff ceros despacio sefrena i2cmuere; do
+for e in acer lento ram separa separa2 separa4 alreves sindma sincodec otrocodec sinreloj prueba jack patillas transferencias registros ff ceros despacio sefrena i2cmuere; do
   $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
     ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*detalle //'))"
@@ -51,6 +51,11 @@ S=$X/separa.txt
 mira "(SONIDO-5) el DMA del Acer: con la recarga da UNA vuelta y se para (espera a que le borren el aviso de fin de trozo): ya no se da por bueno (hacen falta dos vueltas); con la recarga con borrado, sigue" \
   "con recarga automática, handshake 1, los trozos contados en octetos: no va (la lectura avanza [0-9]* octetos por segundo; hacen falta 192000; vueltas: 1;" \
   "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga con borrado, handshake 1$"
+S=$X/separa4.txt
+mira "(SONIDO-6) el DMA que se para tras cada vuelta y solo vuelve parándolo y arrancándolo: la foto del DMA parado, la escalera (qué lo mueve), y suena con la recarga reanimada" \
+  "^FOTO del DMA (parada): SAR " "^ESCALERA 1 (borrar los avisos del DMA): la lectura, de [0-9]* a [0-9]* del anillo: sigue parada" \
+  "^ESCALERA 4 (parar el canal y arrancarlo otra vez desde el principio): la lectura, de [0-9]* a [0-9]* del anillo: SE MUEVE" \
+  "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga reanimada, handshake 1$" "^PRUEBA: un tono largo por el DMA"
 S=$X/sindma.txt
 mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^DMA (al no ir): SAR "
 S=$X/prueba.txt

@@ -8860,6 +8860,20 @@ cada pasada, cada 10 ms: hasta 10 ms de hueco por vuelta); y, lo último, la
 lista enlazada en la memoria del equipo (lo fino; `lpe_ram=1` la quita). Se
 apuntan los avisos sin tapar que se ven y dónde queda la lectura.
 
+**La Sonido-5 en el Acer: ningún modo pasó («(SONIDO-6)»).** Sin melodía y
+con el códec apagado al final: el LPE se rindió. La Sonido-6 es para SABER
+qué hace el DMA: en cada prueba el anillo lleva un tono suave (750 Hz), así
+que lo que el DMA toque se oye; al arrancar, en cada vuelta y cuando la
+lectura se para se apunta la foto entera (SAR, DAR, LLP, CTL, CFG, los
+avisos sin tapar y tapados, las máscaras, las peticiones, el SSP); con la
+lectura parada se prueba «la escalera» (borrar los avisos; escribir otra
+vez «en marcha»; quitar y dar al SSP el pedir datos; parar y arrancar el
+canal) y se apunta qué la mueve; si algo la mueve, hay un cuarto modo, la
+«recarga reanimada», que lo hace cada vez que la lectura se para (a
+tirones, pero suena); de la lista enlazada se apunta lo que el DMA ha
+escrito de vuelta en ella (si escribe, ve esta memoria); y, elegido un
+modo, un tono largo de 0,8 s antes del sonido de inicio.
+
 **La caja negra (`\SONIDO.PAS`).** Antes de cada paso que toca el equipo,
 `lpe.c` escribe en el disco qué paso es («curso=22 2 pitido(s) a mano por el
 SSP0 y los auriculares») y el registro hasta ahí (`\SONIDO.LOG`). Si el
