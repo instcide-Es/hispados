@@ -8826,7 +8826,25 @@ se forzó a 5h. Desde la Sonido-4: el puerto se elige por sus patillas (el
 que tiene las cuatro puestas), el códec se vuelca antes de pitar, y hay dos
 tandas más, de 5 y 6 pitidos, con el reloj del códec sacado del BCLK del
 propio I2S (el de la AIF1 y el de la AIF2; N = 62, K = 2, M = 0), por si
-no le llega MCLK.
+no le llega MCLK (solo con `lpe_prueba=2`: al final no hizo falta).
+
+**La causa del clavado, COMPROBADA (06/12, la Sonido-3 en el Acer).** La
+caja negra lo dijo a la primera: «clavado=31 probar si se puede escribir en
+la DRAM del DSP». Escribir en la DRAM del DSP del LPE (su zona 0 + 100000h)
+con el DSP en reinicio (CSR 01E40001h) deja el equipo clavado, sin error:
+era lo primero que se hacía tras los pitidos, también en la Sonido-2. En el
+arranque siguiente el paso se saltó solo y el equipo siguió. Desde la
+Sonido-4 la DRAM del DSP NO SE TOCA (solo con `lpe_dram=1`). Lo demás que
+dijo ese registro: los pitidos SÍ se oyen por los altavoces (sin
+auriculares; Carlos los oye como «interferencias» de 0,1 s), así que el
+camino SSP0 -> códec -> altavoces va; el DMA con el anillo en la memoria
+del equipo y recarga automática SÍ da vueltas (1984 octetos cada 10 ms, sin
+salirse), pero se dio por malo por poco (159598 octetos por segundo; el
+mínimo era 160000) y por el SSP2, que no es el cableado; y el canal no se
+dejaba parar (se le quitaba antes al SSP el pedir datos). Arreglado: el
+puerto por las patillas (el SSP0), la ventana del ritmo desde 130000 (y se
+dice lo más que la lectura ha estado quieta y dónde), y el canal se para
+con el SSP aún pidiendo (y, si no, apagando el DMAC entero).
 
 **La caja negra (`\SONIDO.PAS`).** Antes de cada paso que toca el equipo,
 `lpe.c` escribe en el disco qué paso es («curso=22 2 pitido(s) a mano por el

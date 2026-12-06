@@ -44,6 +44,9 @@ S=$X/lento.txt
 mira "con el reloj de 19,2 MHz: lo ve por el ritmo (36864), pone el divisor 4/25 y sigue; y sin lista enlazada, la recarga automática" \
   "^SSP0: su reloj es de 19,2 MHz: con el divisor 4/25, 4[78][0-9][0-9][0-9] entradas por segundo$" "^SSP0: reloj de 19200000 Hz; cada entrada de la cola es una trama" \
   "con lista enlazada, handshake 1, los trozos contados en octetos: no va" "con recarga automática, handshake 1, los trozos contados en octetos: VA "
+if ! grep -q "^PASO 3[12]" $X/ram.txt && grep -q "^DRAM del DSP: no se toca" $X/ram.txt && grep -q "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga automática, handshake 1$" $X/ram.txt; then
+  ok "(SONIDO-4) la DRAM del DSP no se toca si no se pide (en el Acer, escribir en ella con el DSP en reinicio clava el equipo): el anillo, en la memoria del equipo con recarga, y por el SSP0 (el de las patillas puestas)"
+else ko "lpe_sim ram: toca la DRAM del DSP, o no acaba en la memoria del equipo por el SSP0: $(grep -m1 '^EN MARCHA\|^PASO 3[12]' $X/ram.txt)"; fi
 S=$X/sindma.txt
 mira "sin DMA que dé vueltas: lo dice, con los registros, y no se queda a medias" "^NO VA: el DMA del LPE no da vueltas en ningún modo" "^DMA (al no ir): SAR "
 S=$X/prueba.txt

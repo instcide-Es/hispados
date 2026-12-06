@@ -465,7 +465,7 @@ int main(int argc, char **argv)
 	else if (!strcmp(e, "sinreloj"))
 		reloj_base = 0, espera = 0;
 	else if (!strcmp(e, "prueba"))
-		strcpy(ini_texto, "lpe_prueba=1\r\n");
+		strcpy(ini_texto, "lpe_prueba=2\r\n");
 	else if (!strcmp(e, "jack"))
 		strcpy(ini_texto, "lpe_jack=1\r\n");
 	else if (!strcmp(e, "transferencias"))
@@ -498,6 +498,9 @@ int main(int argc, char **argv)
 		if (argc > 2)
 			espera = atoi(argv[2]);
 	}
+	/* (SONIDO-4) la DRAM del DSP ya no se toca si no se pide: aquí se pide, menos en «ram» (lo del Acer de verdad) */
+	if (strcmp(e, "ram"))
+		strcat(ini_texto, "lpe_dram=1\r\n");
 	rt[0xFF] = codec_id;
 	r = lpe_buscar(&t);
 	/* (SONIDO-3) lo que ha tardado y lo más que han estado tapadas las interrupciones */

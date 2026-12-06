@@ -608,15 +608,26 @@ static void dma_para(void)
 {
 	u32 k;
 
-	ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) & ~TSRE);
+	/* (SONIDO-4) En el Acer (06/12) el canal no se dejaba parar: se le quitaba
+	 * antes al SSP el pedir datos (TSRE), y el DMA se quedaba para siempre a
+	 * medias de su última transferencia. Ahora se para con el SSP aún
+	 * pidiendo; y si ni así, se apaga el DMAC entero (DMA_CFG a 0), que
+	 * suelta todos sus canales */
 	if (LEE(Z_DMA, D_CH_EN) & 1) {
-		ESC(Z_DMA, D_CFG_LO, LEE(Z_DMA, D_CFG_LO) | 0x500);	/* suspender y vaciar */
+		ESC(Z_DMA, D_CFG_LO, LEE(Z_DMA, D_CFG_LO) | 0x100);	/* suspender */
 		for (k = 0; k < 20 && !(LEE(Z_DMA, D_CFG_LO) & 0x200); k++)
 			lpe_espera_ms(1);
 	}
 	ESC(Z_DMA, D_CH_EN, 0x0100);
 	for (k = 0; k < 20 && (LEE(Z_DMA, D_CH_EN) & 1); k++)
 		lpe_espera_ms(1);
+	if (LEE(Z_DMA, D_CH_EN) & 1) {
+		ESC(Z_DMA, D_CFG, 0);
+		for (k = 0; k < 20 && ((LEE(Z_DMA, D_CH_EN) & 1) || (LEE(Z_DMA, D_CFG) & 1)); k++)
+			lpe_espera_ms(1);
+		lpe_apunta("DMA: el canal no se paraba: apagado el DMAC entero (ahora DMA_CFG %Xh, CH_EN %Xh)", LEE(Z_DMA, D_CFG), LEE(Z_DMA, D_CH_EN));
+	}
+	ESC(Z_SSP, S(SSCR1), LEE(Z_SSP, S(SSCR1)) & ~TSRE);
 	ssp_para();
 }
 
@@ -696,7 +707,7 @@ static int dma_arranca(int mem, int modo, u32 hs)
 static int dma_prueba(int mem, int modo, u32 hs)
 {
 	static const char *const nm[] = { "la DRAM del DSP", "la memoria del equipo" }, *const nd[] = { "lista enlazada", "recarga automática" };
-	u32 sar, antes, base = an_dma[mem], avance = 0, vueltas = 0, fuera = 0, quieto = 0, atras = 0, k, ritmo;
+	u32 sar, antes, base = an_dma[mem], avance = 0, vueltas = 0, fuera = 0, quieto = 0, atras = 0, k, ritmo, mas_quieto = 0, quieto_en = 0, paso_max = 0;
 	u64 t0, t;
 	int bien;
 
@@ -721,7 +732,11 @@ static int dma_prueba(int mem, int modo, u32 hs)
 			atras++;				/* hacia atrás por en medio: eso no es dar vueltas */
 		else
 			avance += sar - antes;
-		if (sar == antes && ++quieto >= 8)
+		if (sar >= antes && sar - antes > paso_max)
+			paso_max = sar - antes;
+		if (sar == antes && ++quieto > mas_quieto)
+			mas_quieto = quieto, quieto_en = sar - base;
+		if (sar == antes && quieto >= 8)
 			break;			/* 80 ms sin moverse: no va */
 		if (sar != antes)
 			quieto = 0;
@@ -731,9 +746,12 @@ static int dma_prueba(int mem, int modo, u32 hs)
 	}
 	t = ahora_us();
 	ritmo = (u32)(t - t0) ? divide64((u64)avance * 1000000, (u32)(t - t0)) : 0;
-	bien = vueltas >= 1 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 160000 && ritmo < 225000;
+	/* ((SONIDO-4) desde 130000: en el Acer daba vueltas bien, a 1984 octetos cada
+	 * 10 ms, y la cuenta entera salió en 159598 por un rato quieto: se dice cuál) */
+	bien = vueltas >= 1 && !fuera && !atras && (LEE(Z_DMA, D_CH_EN) & 1) && ritmo > 130000 && ritmo < 230000;
 	lpe_apunta("DMA: el anillo en %s, con %s, handshake %u, los trozos contados en %s: %s (la lectura avanza %u octetos por segundo; hacen falta 192000; vueltas: %u; fuera del anillo: %u veces; hacia atrás: %u)",
 		   nm[mem], nd[modo], hs, ts_div == 1 ? "octetos" : "transferencias", bien ? "VA" : "no va", ritmo, vueltas, fuera, atras);
+	lpe_apunta("  (lo más que ha estado quieta la lectura: %u ms, en la posición %u del anillo; lo más que avanza en 10 ms: %u octetos)", mas_quieto * 10, quieto_en, paso_max);
 	visto_raro |= fuera || atras;
 	if (!bien)
 		dma_dice("al no ir");
@@ -1033,7 +1051,7 @@ int lpe_buscar(struct tarjeta *t)
 	static const u32 hs_de[3][2] = { { 1, 0 }, { 3, 2 }, { 5, 4 } };	/* la transmisión de cada SSP, y la otra por si van al revés */
 	char codec[48];
 	u32 v, ritmo, k;
-	int r, prueba, mem, modo, h, dram, i, u, con_ram, con_dma, pitidos_mal = 0;
+	int r, prueba, mem, modo, h, dram, i, u, con_ram, con_dma, con_dram, pitidos_mal = 0;
 
 	if (!lpe_hay())
 		return 0;
@@ -1245,7 +1263,8 @@ int lpe_buscar(struct tarjeta *t)
 		 * AIF1; 6, del de la AIF2. Lo que se oiga dice qué falla */
 		reloj_ssp = 25000000;
 		ritmo = lpe_vetado(P_SSP + puerto) ? 0 : ssp_mide();
-		if (ssp_clasifica(ritmo) && reloj_ssp == 25000000) {
+		/* (solo con «lpe_prueba=2»: en el Acer los pitidos sí se oyen, sin auriculares) */
+		if (prueba >= 2 && ssp_clasifica(ritmo) && reloj_ssp == 25000000) {
 			for (h = 1; h <= 2; h++) {
 				n = 4 + h;
 				if (pitidos_mal || fuera_de_plazo() || rt5640_perdido() ||
@@ -1330,8 +1349,17 @@ int lpe_buscar(struct tarjeta *t)
 		return 0;
 	}
 	/* 6. el DMA: se prueba hasta dar con un modo que dé vueltas */
-	dram = lpe_paso(P_DRAM, "probar si se puede escribir en la DRAM del DSP") ? dram_va() : 0;
-	lpe_apunta("DRAM del DSP: %s desde aquí (CSR %08Xh)", dram ? "se puede escribir y leer" : "NO se puede escribir", LEE(Z_SHIM, SH_CSR));
+	/* (SONIDO-4) LA DRAM DEL DSP NO SE TOCA: escribir en ella con el DSP en
+	 * reinicio (CSR 01E40001h) es lo que dejó clavado el Acer One 10 con la
+	 * Sonido-2 y con la Sonido-3 (el paso 31 de la caja negra, 06/12; al
+	 * saltárselo, el equipo siguió). El anillo va en la memoria del equipo.
+	 * Solo con «lpe_dram=1» en SONIDO.INI se prueba (otros equipos) */
+	con_dram = ini_n("lpe_dram", 0);
+	dram = con_dram && lpe_paso(P_DRAM, "probar si se puede escribir en la DRAM del DSP") ? dram_va() : 0;
+	if (con_dram)
+		lpe_apunta("DRAM del DSP: %s desde aquí (CSR %08Xh)", dram ? "se puede escribir y leer" : "NO se puede escribir", LEE(Z_SHIM, SH_CSR));
+	else
+		lpe_apunta("DRAM del DSP: no se toca (en el Acer One 10, escribir en ella con el DSP en reinicio deja el equipo clavado); CSR %08Xh", LEE(Z_SHIM, SH_CSR));
 	if (!con_ram)
 		lpe_apunta("«lpe_ram=0» en SONIDO.INI: el DMA no se prueba con el anillo en la memoria del equipo");
 	else if (con_ram < 2)
@@ -1372,7 +1400,7 @@ int lpe_buscar(struct tarjeta *t)
 					}
 				}
 		}
-		if (!dma_va && i == 0 && !dram && !lpe_vetado(P_DRAM) && lpe_paso(P_DSP, "sacar el DSP del reinicio, parado (para poder escribir en su DRAM)")) {
+		if (!dma_va && i == 0 && con_dram && !dram && !lpe_vetado(P_DRAM) && lpe_paso(P_DSP, "sacar el DSP del reinicio, parado (para poder escribir en su DRAM)")) {
 			/* la DRAM, con el DSP fuera del reinicio y parado (como para cargarle su programa) */
 			v = LEE(Z_SHIM, SH_CSR);
 			ESC(Z_SHIM, SH_CSR, v | 7);
