@@ -412,6 +412,11 @@ pila con MariaDB en la misma máquina: **PHP habla con MariaDB** por
 las 150 conexiones a la vez, todas (la que se perdía a veces, apartado 14,
 sigue apuntada como pendiente hasta verlo varias vueltas seguidas).
 
+**Con el Panel fusionado** (07/12/2026, todas las partes: anfitrion pq firma
+qemu tls datos pila panel): **214 bien, 1 mal**; el mal, otra vez «150 a la
+vez: 149 bien, 1 TimeoutError» (sin galletas): un fallo del TCP del núcleo con
+muchas conexiones a la vez, que se investiga aparte (rama `h64srv-tcp150`).
+
 Cada rama sale de `hispa64-servidor` y se fusiona en ella al acabar.
 
 ## 11. La doble firma de las actualizaciones (Ed25519 + ML-DSA-65) (fase 1, etapa 4)
