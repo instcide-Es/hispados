@@ -50,18 +50,18 @@ int main(void)
 	/* ---- SHLWAPI: el registro ---- */
 	{
 		u32 t = 0, l = sizeof b, d = 0x1234, ld = 4;
-		r = SHSetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam\\ActiveProcess", "SteamClientDll", 1, "C:\\JUEGOS\\steamclient.dll", 26);
+		r = SHSetValueA(HKEY_CURRENT_USER, "Software\\HLAPrueba\\Steam\\ActiveProcess", "SteamClientDll", 1, "C:\\JUEGOS\\steamclient.dll", 26);
 		printf("shsetvalue: %u", r);
-		r = SHSetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam\\ActiveProcess", "pid", 4, &d, 4);
+		r = SHSetValueA(HKEY_CURRENT_USER, "Software\\HLAPrueba\\Steam\\ActiveProcess", "pid", 4, &d, 4);
 		d = 0;
 		memset(b, 0, sizeof b);
-		r = SHGetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam\\ActiveProcess", "SteamClientDll", &t, b, &l);
+		r = SHGetValueA(HKEY_CURRENT_USER, "Software\\HLAPrueba\\Steam\\ActiveProcess", "SteamClientDll", &t, b, &l);
 		printf(" | shgetvalue: %u %u %u [%s]", r, t, l, b);
-		r = SHGetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam\\ActiveProcess", "pid", &t, &d, &ld);
+		r = SHGetValueA(HKEY_CURRENT_USER, "Software\\HLAPrueba\\Steam\\ActiveProcess", "pid", &t, &d, &ld);
 		printf(" %u %u %x", r, t, d);
-		r = SHDeleteKeyA(HKEY_CURRENT_USER, "Software\\Valve");
+		r = SHDeleteKeyA(HKEY_CURRENT_USER, "Software\\HLAPrueba");
 		l = sizeof b;
-		printf(" | shdeletekey: %u %u\n", r, SHGetValueA(HKEY_CURRENT_USER, "Software\\Valve\\Steam\\ActiveProcess", "pid", &t, b, &l));
+		printf(" | shdeletekey: %u %u\n", r, SHGetValueA(HKEY_CURRENT_USER, "Software\\HLAPrueba\\Steam\\ActiveProcess", "pid", &t, b, &l));
 	}
 	/* ---- IMM32 ---- */
 	{
