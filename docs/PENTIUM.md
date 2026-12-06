@@ -3140,6 +3140,66 @@ PS/2, quitado y vuelto a poner en su puerto, y un concentrador que llega con
 una memoria detrás y se va entero. **Lo que QEMU no puede probar**: la SMM de verdad (el traspaso
 de una BIOS que sí contesta) y la propia M5237; eso, en el TravelMate.
 
+### Lo que enseñó el TravelMate de verdad (rama `pentium-travelmate-2`, 06/12/2026, «(TRAVELMATE-2)»)
+
+El CD Pentium-1, en el equipo: la memoria USB iba por la OHCI, pero el
+teclado y el ratón USB (que la BIOS sí lleva en el menú de GRUB: «USB legacy»)
+salían como 8 «aparatos que no se dejan enumerar»; el ratón, cuando llegó a
+enumerarse, solo se movía en vertical; y ARRANQUE.TXT no apareció en la
+memoria. Sin el registro, la causa de lo primero no se sabe: se ha arreglado
+todo lo que podía serlo y el CD siguiente lo dirá. Lo cambiado:
+
+- **El traspaso desde la BIOS.** Se piden **todas** las OHCI antes de poner
+  en marcha ninguna (`Ohci.pide_bios`; antes, una detrás de otra: si la BIOS,
+  al soltar la segunda, paraba «su USB» entero, se llevaba la primera, ya en
+  marcha); se esperan hasta **5 s** (como Linux; antes, 1); la imitación del
+  teclado (`HceControl`) se apaga también en la M5237 aunque `HcRevision` no
+  la anuncie; y después se **vigila** (`intrusa`, en cada tic de una espera y
+  cada medio segundo): si alguien vuelve a poner IR, habilita avisos, cambia
+  el HCCA o las listas o enciende la imitación, se apunta («usb: la OHCI n la
+  ha vuelto a tocar alguien», con lo visto) y se le quita otra vez.
+- **Carreras con la controladora** (QEMU lo hace todo de golpe y no se
+  veían). Al acabar un TD la controladora mueve la cabeza del ED y *después*
+  escribe en el TD (su «siguiente» pasa a la cola de hechos). Se esperaba
+  mirando la cabeza y se rellenaba **el mismo TD** enseguida para la petición
+  siguiente: esa escritura tardía podía caer encima. Ahora los 12 TD de
+  trabajo van **por turno** (`toma_td`), las tuberías de interrupción turnan
+  sus dos TD **moviendo la cola** del ED (lo que manda la norma; la cabeza es
+  de la controladora), el ED de control y el de a granel se rellenan
+  «saltados» (sKip) hasta que están enteros, y un TD acabado se da por bueno
+  cuando ya tiene apuntado cómo acabó.
+- **Enumerar, de tres maneras** (solo en las OHCI y solo al reintentar): la de
+  siempre (la dirección lo primero); **como Windows** (64 octetos del
+  descriptor en la dirección 0, otro reinicio del puerto y entonces la
+  dirección: hay teclados que solo conocen eso); y la de siempre **despacio**.
+  En el registro, con cuál ha ido.
+- **Lo que no se deja enumerar**: una ficha **por puerto** (antes una por
+  intento: un teclado probado en varios puertos llenaba las 8), que desaparece
+  si luego sí; en el registro y en el Administrador de dispositivos, con la
+  controladora, la velocidad, el paso, las veces, el código de la OHCI y el
+  `HcRhPortStatus`, para que el informe sirva aunque no haya ARRANQUE.TXT.
+- **El ratón USB, por su descriptor de informe y en el protocolo de
+  informes** (como Windows y Linux, y como HSPUSB en Hispa-DOS): el de
+  arranque, solo si el descriptor no se entiende. Hay ratones que dicen que sí
+  a SET_PROTOCOL 0 y siguen con su informe: con un identificador delante, la X
+  leída era siempre 0 y la Y era su X (la flecha solo en vertical). El
+  descriptor se vuelca en el registro.
+- **ARRANQUE.TXT**: la tarea del registro mira media hora; en cuanto hay una
+  memoria USB en la que escribir (aunque llegue tarde o se cambie), va entero.
+- **Las letras**: las memorias USB que no son la de arranque con el sistema
+  (que sigue siendo X:) llevan la primera letra libre tras los discos de
+  dentro y los lectores (E:, F:...), no W:.
+- **INSTALAR**: se sale también con ESC (y se confirma con INTRO: en el
+  equipo de las pruebas la S está rota); `cd.sh` con `INSTALAR_AL_FINAL=1`
+  deja esa entrada la penúltima.
+
+Para las pruebas (QEMU no tiene ni baja velocidad ni SMM): `usbprueba=baja`
+(todo como de baja velocidad), `=manera1` y `=manera2` (esas maneras de
+enumerar, a la primera), `=intrusa` (alguien habilita avisos a los 3 s) y
+`=falla` (lo del puerto 2 no se deja); `pruebas_travelmate.sh`, 40 a 44.
+**Sigue sin poderse probar fuera del equipo**: la baja velocidad de verdad en
+la M5237 y lo que haga su SMM.
+
 ### El CardBus (rama `pentium-travelmate`, 05/12/2026, «(TRAVELMATE)»)
 
 Los portátiles de 1997 a 2007 tienen ranuras PC Card con un **puente

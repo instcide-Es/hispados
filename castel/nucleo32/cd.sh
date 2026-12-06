@@ -29,6 +29,10 @@
 # memoria USB), MODO_FIJO=1024x768 (una entrada más a esa medida) y
 # ENTRADAS_SIN="sincardbus sinsonido sinusb sinred sindisco sinacpi" (una por cada una,
 # con solo eso quitado, para saber cuál es si la primera se cuelga).
+# (TRAVELMATE-2) INSTALAR_AL_FINAL=1 (un CD de pruebas «sin instalar»): la
+# entrada de instalar va la penúltima, lejos de la primera (en el TravelMate
+# se entró en ella sin querer); la primera, y la de por omisión, es siempre
+# «sin instalar».
 # (UEFI) Desde la 0.8.9 arranca también por UEFI (x64 y, si está su GRUB,
 # ia32): grub-mkrescue pone, junto al El Torito de la BIOS, otro para EFI (una
 # imagen FAT con \EFI\BOOT\BOOTX64.EFI y BOOTIA32.EFI) y la tabla de la
@@ -141,7 +145,7 @@ else
 G
   fi
   entrada "Arrancar Hispa-Pentium 0.8 sin instalar (desde el CD)" ESCRIT8.BIN "escritorio unidad=M" "$MODULOS"
-  entrada "Instalar Hispa-Pentium 0.8 en el disco duro" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
+  [ -z "${INSTALAR_AL_FINAL:-}" ] && entrada "Instalar Hispa-Pentium 0.8 en el disco duro" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
   entrada "Sin instalar, a la medida de la pantalla" ESCRIT8.BIN "escritorio unidad=M amedida" "$MODULOS" auto
   # (TRAVELMATE) con MODO_FIJO=1024x768 (un CD de pruebas para un equipo cuya
   # pantalla no dice su medida por la BIOS: los portátiles con la del panel
@@ -170,6 +174,8 @@ G
     entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"
   done
   entrada "El interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes unidad=M" "$MODULOS"
+  # (TRAVELMATE-2) en un CD de pruebas, instalar va aquí abajo
+  [ -n "${INSTALAR_AL_FINAL:-}" ] && entrada "INSTALAR Hispa-Pentium 0.8 en el disco duro (NO es para las pruebas)" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
   cat <<'G'
 menuentry "Ver los modos de video que da la BIOS de este equipo" {
   insmod videoinfo

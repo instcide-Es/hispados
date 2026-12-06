@@ -129,11 +129,11 @@ else ko "OHCI con «usbasinc» no va:"; grep -a -i "usb\|copia" $X/asi.sal | hea
 # ---- 6. el traspaso desde la BIOS, y una OHCI que se para ----
 for pr in smm paro; do
   DISCO=$P/d16.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes usbprueba=$pr" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
-    nice $N/probar.sh $BIN "" ":pausa 1" "echo tecleado tras $pr: ñ\\@" salir apagar > $X/$pr.sal 2>&1
+    nice $N/probar.sh $BIN "" ":pausa 8" "echo tecleado tras $pr: ñ\\@" salir apagar > $X/$pr.sal 2>&1
   tr -d '\r' < $X/$pr.sal > $X/$pr.txt; S=$X/$pr.txt
   if [ $pr = smm ]; then
-    mira "OHCI «de la BIOS» que no la suelta (IR a 1 y OwnershipChangeRequest sin respuesta en 2 s): se le quita, y el teclado USB va" \
-      "; era de la BIOS (SMM) y no la soltaba: se le ha quitado; HcControl de la BIOS 00000[13]..h" "^tecleado tras smm: ñ\\\\@$"
+    mira "OHCI «de la BIOS» que no la suelta (IR a 1 y OwnershipChangeRequest sin respuesta en 5 s): se le quita, y el teclado USB va" \
+      "; era de la BIOS (SMM) y no la soltaba ([0-9]* ms esperando): se le ha quitado; HcControl de la BIOS 00000[13]..h" "^tecleado tras smm: ñ\\\\@$"
   else
     mira "OHCI que se para sola justo después de ponerla en marcha: se pone en marcha otra vez (y se dice), y el teclado USB va" \
       "^usb: la OHCI 0 se había parado (la primera vez: HcInterruptStatus [0-9A-F]*h, HcControl 000000C0h); puesta en marcha otra vez" "^tecleado tras paro: ñ\\\\@$"
@@ -204,6 +204,63 @@ if [ -f $X/ORDENES.BIN ]; then
   mira "arrancado del CD (M:, en la memoria) con «registro escritura=usb»: ARRANQUE.TXT va a la memoria USB" "^arranque: la unidad del sistema está en la memoria (el CD): ARRANQUE.TXT, en la memoria USB [A-Z]:$"
   if saca $X/reg.img ARRANQUE.TXT $X/arr.txt && grep -a -q "usb: controladora OHCI 106B:003F" $X/arr.txt && sano $X/reg.img; then ok "y en la memoria está ARRANQUE.TXT (con la línea de la OHCI), y la memoria queda sana"
   else ko "ARRANQUE.TXT no ha llegado a la memoria USB"; fi
+fi
+# ==== (TRAVELMATE-2) lo del CD Pentium-2: lo que falló en el equipo de verdad con el Pentium-1 ====
+# ---- 40. todo «de baja velocidad» (QEMU no tiene aparatos de baja velocidad: «usbprueba=baja») ----
+cp $P/d16.img $X/baja.img
+ESCRIBE=1 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes escritura usbprueba=baja" \
+  QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -device usb-mouse,bus=o.0,port=2 -drive id=mu,file=$X/baja.img,format=raw,if=none -device usb-storage,bus=o.0,port=3,drive=mu" \
+  nice $N/probar.sh $BIN "" "echo baja: ñ\\@" salir apagar > $X/baja.sal 2>&1
+tr -d '\r' < $X/baja.sal > $X/baja.txt; S=$X/baja.txt
+mira "(TRAVELMATE-2) OHCI, todo tratado como de baja velocidad (el bit S del ED, el paquete de 8): se enumeran el teclado, el ratón y la memoria, y se teclea" \
+  "velocidad baja, en el puerto 1 (OHCI); teclado$" "velocidad baja, en el puerto 2 (OHCI); ratón$" "velocidad baja, en el puerto 3 (OHCI); almacenamiento$" "^baja: ñ\\\\@$"
+mira "(TRAVELMATE-2) el ratón USB va en el protocolo de informes, por su descriptor (como Windows y Linux), y el descriptor queda en el registro" \
+  "^usb: ratón (aparato [0-9]*): en el protocolo de informes, por su descriptor (X en el bit [0-9]*, Y en el [0-9]*, de [0-9]* bits" "^usb: su descriptor de informe, [0-9]* octetos:$"
+# ---- 41. las otras maneras de enumerar (las de los reintentos en las OHCI), a la primera ----
+for pr in manera1 manera2; do
+  cp $P/d16.img $X/$pr.img
+  MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes usbprueba=$pr" \
+    QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -device usb-mouse,bus=o.0,port=2 -drive id=mu,file=$X/$pr.img,format=raw,if=none,snapshot=on -device usb-storage,bus=o.0,port=3,drive=mu" \
+    nice $N/probar.sh $BIN "" "echo $pr: ñ\\@" salir apagar > $X/$pr.sal 2>&1
+  tr -d '\r' < $X/$pr.sal > $X/$pr.txt; S=$X/$pr.txt
+  mira "(TRAVELMATE-2) OHCI, enumerar de la ${pr#manera}.ª manera (1: como Windows, el descriptor antes que la dirección y otro reinicio; 2: despacio): teclado, ratón y memoria, y se teclea" \
+    "^usb: lo del puerto 1 se ha enumerado de la manera ${pr#manera} " "^usb: lo del puerto 3 se ha enumerado de la manera ${pr#manera} " \
+    "velocidad plena, en el puerto 1 (OHCI); teclado$" "velocidad plena, en el puerto 2 (OHCI); ratón$" "velocidad plena, en el puerto 3 (OHCI); almacenamiento$" "^$pr: ñ\\\\@$"
+done
+# ---- 42. alguien vuelve a tocar la controladora (una BIOS que se cree la dueña): se ve y se le quita ----
+MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes usbprueba=intrusa" \
+  QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -drive id=mu,file=$P/d16.img,format=raw,if=none,snapshot=on -device usb-storage,bus=o.0,port=3,drive=mu" \
+  nice $N/probar.sh $BIN "" "echo antes de la intrusa: ñ\\@" ":hasta 30 1 la ha vuelto a tocar alguien" ":pausa 2" "echo tras la intrusa: ñ\\@" "dir" salir apagar > $X/intrusa.sal 2>&1
+tr -d '\r' < $X/intrusa.sal > $X/intrusa.txt; S=$X/intrusa.txt
+mira "(TRAVELMATE-2) OHCI: si alguien le habilita avisos (la SMM de una BIOS que no la ha soltado de verdad), se apunta, se le quita otra vez y el teclado y la memoria siguen" \
+  "^usb: la OHCI 0 la ha vuelto a tocar alguien (¿la BIOS, por SMM?) 1 veces: se le quita otra vez\. La primera: HcControl [0-9A-F]*h, HcInterruptEnable 80000002h" \
+  "^antes de la intrusa: ñ\\\\@$" "^tras la intrusa: ñ\\\\@$" "^ Directorio de X:"
+# ---- 43. lo que no se deja enumerar: una ficha por puerto, con sus datos, en el registro y en el informe ----
+if [ -f $X/DISPOSIT.BIN ]; then
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes usbprueba=falla" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -device usb-mouse,id=r1,bus=o.0,port=2" \
+    nice $N/probar.sh $BIN ":pausa 3" ":monitor device_del r1" ":pausa 2" ":monitor device_add usb-mouse,id=r2,bus=o.0,port=2" ":hasta 30 1 no se deja enumerar\$" ":pausa 12" "disposit /informe" ":pausa 6" > $X/falla.sal 2>&1
+  tr -d '\r' < $X/falla.sal > $X/falla.txt; S=$X/falla.txt
+  mira "(TRAVELMATE-2) lo que no se deja enumerar queda en el registro con la controladora, las veces, la manera, el código y el puerto" \
+    "^usb: lo que hay en el puerto 2 (velocidad plena) no se deja enumerar (paso 3) en la OHCI 0, [0-9]* veces (la última, de la manera 2); código [0-9]* (.*), HcRhPortStatus [0-9A-F]*h"
+  mira "(TRAVELMATE-2) y en el informe de dispositivos, UNA ficha (aunque se haya probado dos veces), con el puerto, la velocidad, el paso y las veces" \
+    "^  \[X\]  Aparato USB que no se deja enumerar$" "^       Detalle: puerto 2 (OHCI 0), plena (12 Mbit/s): paso 3, 6 veces, cód\. [0-9]*, [0-9A-F]*h$"
+  if [ "$(grep -a -c "^  \[X\]  Aparato USB que no se deja enumerar$" $S)" = 1 ]; then ok "(TRAVELMATE-2) una sola ficha para el puerto que falla (antes, una por intento, hasta 8)"
+  else ko "(TRAVELMATE-2) el aparato que no se deja sale $(grep -a -c "^  \[X\]  Aparato USB que no se deja enumerar$" $S) veces en el informe"; fi
+fi
+# ---- 44. arrancado del CD, con un lector de CD en el canal secundario y la memoria USB que llega TARDE: ARRANQUE.TXT, a ella; y con letra normal ----
+if [ -f $X/ORDENES.BIN ]; then
+  rm -f $X/reg2.img; mkfs.fat -C -F 16 -n REGISTRO $X/reg2.img 16384 > /dev/null
+  rm -f $X/cd.iso; mkdir -p $X/cdr; echo hola > $X/cdr/HOLA.TXT; xorriso -as mkisofs -quiet -o $X/cd.iso $X/cdr 2> /dev/null
+  DISCO=$P/d16.img SOLO_LECTURA=1 ESCRIBE=1 MODULOS=$X/ORDENES.BIN ARRANQUE="ordenes unidad=M registro escritura=usb" \
+    QEMU_MAS="-drive file=$X/cd.iso,if=ide,index=2,media=cdrom,readonly=on -device pci-ohci,id=o -device usb-kbd,bus=o.0,port=1 -drive id=mr,file=$X/reg2.img,format=raw,if=none" \
+    nice $N/probar.sh $BIN ":pausa 6" ":monitor device_add usb-storage,id=m1,bus=o.0,port=2,drive=mr" ":hasta 20 1 Memoria USB conectada" ":pausa 4" "ver" "dir e:" ":pausa 2" salir apagar > $X/reg2.sal 2>&1
+  tr -d '\r' < $X/reg2.sal > $X/reg2.txt; S=$X/reg2.txt
+  mira "(TRAVELMATE-2) arrancado del CD sin memoria USB: se dice que ARRANQUE.TXT irá a la primera que llegue; llega, con letra normal (E:, tras el disco C: y el lector D:), y va a ella" \
+    "^arranque: aún no hay dónde guardar ARRANQUE.TXT: irá a la primera memoria USB" "^usb: aviso: Memoria USB conectada: E:" \
+    "^arranque: la unidad del sistema está en la memoria (el CD): ARRANQUE.TXT, en la memoria USB E:$" "^ARRANQUE TXT"
+  if saca $X/reg2.img ARRANQUE.TXT $X/arr2.txt && grep -a -q "usb: controladora OHCI 106B:003F" $X/arr2.txt && grep -a -q "Memoria USB conectada: E:" $X/arr2.txt && sano $X/reg2.img; then
+    ok "(TRAVELMATE-2) y en la memoria que llegó tarde está ARRANQUE.TXT entero (desde el principio hasta su propia llegada), y queda sana"
+  else ko "(TRAVELMATE-2) ARRANQUE.TXT no ha llegado a la memoria USB que se enchufó después"; fi
 fi
 if ! grep -a -q "excepción\|\*\*\*" $X/*.sal; then ok "OHCI: ni una excepción del núcleo en todas las arrancadas"
 else ko "hay excepciones: $(grep -a -l 'excepción\|\*\*\*' $X/*.sal | head -3)"; fi

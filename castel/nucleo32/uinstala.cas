@@ -235,10 +235,13 @@ módulo Instala
         recuadro(9, 6, ROJO)
         pon(11, 11, ROJO, "Hispa-Pentium no se ha instalado todavía.")
         pon(11, 12, ROJO, "¿Salir de la instalación y reiniciar el equipo?  (S/N)")
-        pie("S=Salir y reiniciar   N=Seguir con la instalación")
+        ; (TRAVELMATE-2) también con INTRO: en el TravelMate 632XV de las
+        ; pruebas la S del teclado está rota y no había manera de salir
+        pon(11, 13, ROJO, "INTRO o S: salir.   ESC o N: seguir instalando.")
+        pie("INTRO o S=Salir y reiniciar   ESC o N=Seguir con la instalación")
         mientras cierto hacer
             c := tecla()
-            si c = 's' o c = 'S' entonces fuera() fin
+            si c = 's' o c = 'S' o c = '\n' entonces fuera() fin
             si c = 'n' o c = 'N' o c = 27 entonces devolver fin
         fin
     fin
@@ -307,15 +310,15 @@ módulo Instala
             si es_cd entonces pon(3, 7, AZUL, "para que arranque de él, sin el CD.") sino pon(3, 7, AZUL, "para que arranque de él, sin la memoria USB.") fin
             pon(5, 10, AZUL, "\x07  Para instalar Hispa-Pentium ahora, pulse INTRO.")
             pon(5, 12, AZUL, "\x07  Para saber antes lo que va a hacer, pulse F1.")
-            pon(5, 14, AZUL, "\x07  Para salir sin instalar nada, pulse F3.")
+            pon(5, 14, AZUL, "\x07  Para salir sin instalar nada, pulse F3 o ESC (y luego INTRO).")
             pon(3, 18, AMARILLO, "No se escribe nada en ningún disco hasta que usted lo confirme.")
             si es_cd entonces pon(3, 19, AMARILLO, "Las memorias USB no se tocan.") sino pon(3, 19, AMARILLO, "La memoria USB de arranque no se toca.") fin
-            pie("INTRO=Continuar   F1=Ayuda   F3=Salir")
+            pie("INTRO=Continuar   F1=Ayuda   F3 o ESC=Salir")
             al_serie("instalar: bienvenida\n")
             c := tecla()
             si c = '\n' entonces devolver fin
             si c = TECLA_F1 entonces ayuda() fin
-            si c = TECLA_F3 entonces quiere_salir() fin
+            si c = TECLA_F3 o c = 27 entonces quiere_salir() fin       ; (TRAVELMATE-2) ESC también
         fin
     fin
 

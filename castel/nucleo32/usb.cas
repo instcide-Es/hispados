@@ -61,9 +61,21 @@ módulo Usb
         datos: arreglo [8] de byte              ; (UEFI) los 8 primeros de lo leído
         luego_bien: bool                        ; (UEFI) al reintentarlo (otro reinicio del puerto), sí
         paquete0, tt: nat32                     ; (UEFI) el paquete del extremo 0 con que se iba; el traductor (dir. y puerto)
+        ; (TRAVELMATE-2) cuál de las controladoras de su clase; las veces que
+        ; ha fallado ahí (una sola ficha por puerto: antes, una por intento, y
+        ; un teclado que se probaba en varios puertos llenaba las 8); cómo
+        ; acabó la última petición en la OHCI (su código) y cómo estaba el
+        ; puerto; con qué manera de enumerar se iba, y con cuál ha ido (+1)
+        hc, veces, cc, crudo, esquema, bien_con: nat32
     fin
     variable fallos: arreglo [MAX_FALLOS] de Fallo
     público variable n_fallos: nat32
+    variable fallos_vistos: nat32               ; (TRAVELMATE-2) sube con cada fallo (aunque sea de una ficha que ya estaba)
+    variable pausa_control: nat32               ; (TRAVELMATE-2) ms de respiro antes de cada petición de control (el intento «despacio»)
+    público variable prueba_baja_ohci: bool     ; (TRAVELMATE-2) «usbprueba=baja»: las pruebas (ohci.cas: prueba_baja)
+    público variable prueba_intrusa_ohci: bool  ; (TRAVELMATE-2) «usbprueba=intrusa»: las pruebas (ohci.cas: prueba_intrusa)
+    público variable prueba_falla: bool         ; (TRAVELMATE-2) «usbprueba=falla»: lo del puerto 2 de una OHCI «no se deja» (paso 3), para ver cómo se dice
+    público variable prueba_manera: nat32       ; (TRAVELMATE-2) «usbprueba=manera1» o «manera2»: en las OHCI, esa manera de enumerar ya a la primera
     ; (RTL8153) la red por USB de cable (CDC-ECM): con «sinredusb» en la línea
     ; del cargador, no se busca otra configuración (la de siempre, la primera);
     ; con «usbecm» (las pruebas: el usb-net de QEMU, que da RNDIS en la
@@ -95,6 +107,7 @@ módulo Usb
         p[7] := n >> 8
         r := T_FALLO
         intentos := 0
+        si pausa_control <> 0 entonces espera_ms(pausa_control) fin
         si n <> 0 y pide yb 0x80 <> 0 entonces llenar(puntero(página + DATOS), 8, 0) fin      ; (UEFI) para ver luego lo que llega (solo si entra: si sale, son los datos)
         mientras r = T_FALLO y intentos < 3 hacer
             si a.hc_clase = HC_XHCI entonces
@@ -505,9 +518,22 @@ módulo Usb
     ; (1: la dirección; 2 y 3: su descriptor; 4 y 5: su configuración; 6:
     ; los extremos; 7: ponerle la configuración). Da NINGUNO.
     variable último_r: ent32                    ; (UEFI) lo que dio la última petición de enumera (para el registro)
+    variable esquema_ahora: nat32               ; (TRAVELMATE-2) la manera de enumerar del intento en marcha
+
+    ; (TRAVELMATE-2) la ficha de fallo de ese sitio (controladora y puerto,
+    ; o concentrador y puerto), o NINGUNO
+    función busca_fallo(ref a: Aparato): nat32
+        variable f: nat32
+        f := 0
+        mientras f < n_fallos hacer
+            si fallos[f].hc_clase = a.hc_clase y fallos[f].hc = a.hc y fallos[f].puerto_raíz = a.puerto_raíz y fallos[f].padre = a.padre y fallos[f].puerto = a.puerto entonces devolver f fin
+            f := f + 1
+        fin
+        devolver NINGUNO
+    fin
 
     función no_se_deja(i: nat32, punto: nat32): nat32
-        variable k: nat32
+        variable k, f: nat32
         variable p: puntero a byte
         ; (lo que se le haya dado, se suelta: la ranura del xHCI, la dirección)
         si aparatos[i].hc_clase = HC_XHCI entonces
@@ -516,26 +542,77 @@ módulo Usb
             suelta_dir(aparatos[i].dir)
         fin
         aparatos[i].dir := 0
-        si n_fallos < MAX_FALLOS entonces
-            fallos[n_fallos].hc_clase := aparatos[i].hc_clase
-            fallos[n_fallos].puerto_raíz := aparatos[i].puerto_raíz
-            fallos[n_fallos].padre := aparatos[i].padre
-            fallos[n_fallos].puerto := aparatos[i].puerto
-            fallos[n_fallos].velocidad := aparatos[i].velocidad
-            fallos[n_fallos].punto := punto
-            ; (UEFI) cómo ha acabado (el código del xHCI), cuánto ha llegado y lo primero
-            fallos[n_fallos].código := 0
-            si aparatos[i].hc_clase = HC_XHCI entonces fallos[n_fallos].código := Xhci.último_código fin
-            fallos[n_fallos].leídos := nat32(último_r)
-            p := puntero(página + DATOS)
-            para k desde 0 hasta 7 hacer fallos[n_fallos].datos[k] := p[k] fin
-            fallos[n_fallos].luego_bien := falso
-            fallos[n_fallos].paquete0 := aparatos[i].paquete0
-            fallos[n_fallos].tt := (aparatos[i].tt_dir << 8) ob aparatos[i].tt_puerto
-            si aparatos[i].hc_clase = HC_XHCI entonces fallos[n_fallos].tt := (aparatos[i].tt_ranura << 8) ob aparatos[i].tt_puerto fin
-            n_fallos := n_fallos + 1
+        ; (TRAVELMATE-2) una ficha por sitio: la que ya tenga, o una nueva
+        ; (si no quedan, la última)
+        f := busca_fallo(aparatos[i])
+        si f = NINGUNO entonces
+            si n_fallos < MAX_FALLOS entonces n_fallos := n_fallos + 1 fin
+            f := n_fallos - 1
+            fallos[f].veces := 0
         fin
+        fallos_vistos := fallos_vistos + 1
+        fallos[f].veces := fallos[f].veces + 1
+        fallos[f].hc_clase := aparatos[i].hc_clase
+        fallos[f].hc := aparatos[i].hc
+        fallos[f].puerto_raíz := aparatos[i].puerto_raíz
+        fallos[f].padre := aparatos[i].padre
+        fallos[f].puerto := aparatos[i].puerto
+        fallos[f].velocidad := aparatos[i].velocidad
+        fallos[f].punto := punto
+        fallos[f].esquema := esquema_ahora
+        fallos[f].bien_con := 0
+        ; (UEFI) cómo ha acabado (el código del xHCI), cuánto ha llegado y lo primero
+        fallos[f].código := 0
+        si aparatos[i].hc_clase = HC_XHCI entonces fallos[f].código := Xhci.último_código fin
+        fallos[f].leídos := nat32(último_r)
+        ; (TRAVELMATE-2) en la OHCI, el código con que acabó el TD y el puerto
+        fallos[f].cc := 0
+        fallos[f].crudo := 0
+        si aparatos[i].hc_clase = HC_OHCI entonces
+            si último_r = T_PARADA entonces
+                fallos[f].cc := 4
+            sino si último_r = T_FALLO y Ohci.diag_hay entonces
+                fallos[f].cc := Ohci.diag_cc
+            fin
+            fallos[f].crudo := Ohci.puerto_crudo(aparatos[i].hc, aparatos[i].puerto_raíz)
+        fin
+        p := puntero(página + DATOS)
+        para k desde 0 hasta 7 hacer fallos[f].datos[k] := p[k] fin
+        fallos[f].luego_bien := falso
+        fallos[f].paquete0 := aparatos[i].paquete0
+        fallos[f].tt := (aparatos[i].tt_dir << 8) ob aparatos[i].tt_puerto
+        si aparatos[i].hc_clase = HC_XHCI entonces fallos[f].tt := (aparatos[i].tt_ranura << 8) ob aparatos[i].tt_puerto fin
         devolver NINGUNO
+    fin
+
+    ; (TRAVELMATE-2) para el Administrador de dispositivos: los datos del
+    ; fallo i (desde 0): 0, la clase de controladora; 1, cuál; 2, el puerto
+    ; (el de la controladora, o el del concentrador); 3, el concentrador (o
+    ; SIN_APARATO); 4, la velocidad; 5, el paso; 6, las veces; 7, el código
+    ; de la OHCI; 8, el puerto tal cual; 9, lo que dio la última petición.
+    ; Los que luego sí se han dejado ya no cuentan (fallo_sigue).
+    público función fallo_sigue(i: nat32): bool
+        si i >= n_fallos entonces devolver falso fin
+        devolver no fallos[i].luego_bien
+    fin
+
+    público función fallo_dato(i: nat32, cuál: nat32): nat32
+        si i >= n_fallos entonces devolver 0 fin
+        según cuál
+            caso 0: devolver fallos[i].hc_clase
+            caso 1: devolver fallos[i].hc
+            caso 2:
+                si fallos[i].padre <> SIN_APARATO entonces devolver fallos[i].puerto fin
+                devolver fallos[i].puerto_raíz
+            caso 3: devolver fallos[i].padre
+            caso 4: devolver fallos[i].velocidad
+            caso 5: devolver fallos[i].punto
+            caso 6: devolver fallos[i].veces
+            caso 7: devolver fallos[i].cc
+            caso 8: devolver fallos[i].crudo
+            caso 9: devolver fallos[i].leídos
+        fin
+        devolver 0
     fin
 
     ; una ficha libre para un aparato nuevo (NINGUNO: no quedan)
@@ -551,13 +628,22 @@ módulo Usb
     ; del concentrador «padre»): darle dirección, leer quién es y ponerle su
     ; configuración. Si es un concentrador, se sigue por sus puertos. Da su
     ; número, o NINGUNO si no se deja.
-    función enumera(hc_clase: nat32, hc: nat32, puerto_raíz: nat32, padre: nat32, puerto: nat32, velocidad: nat32): nat32
-        variable i, largo: nat32
+    ; (TRAVELMATE-2) «esquema», la manera (solo cambia en las OHCI, y solo al
+    ; reintentar): 0, la de siempre (la dirección lo primero, como la manera
+    ; «vieja» de Linux); 1, la de Windows (y la «nueva» de Linux): antes de
+    ; nada se le piden 64 octetos de su descriptor en la dirección 0, se
+    ; reinicia el puerto otra vez y entonces la dirección: hay teclados y
+    ; ratones que solo se han probado con Windows y no contestan a otra
+    ; cosa; 2, la de siempre pero despacio (un respiro antes de cada
+    ; petición y más rato tras la dirección). Paso 8: ese segundo reinicio.
+    función enumera(hc_clase: nat32, hc: nat32, puerto_raíz: nat32, padre: nat32, puerto: nat32, velocidad: nat32, esquema: nat32): nat32
+        variable i, largo, f: nat32
         variable p: puntero a byte
         variable r: ent32
         i := ficha_libre()
         si i = NINGUNO entonces devolver NINGUNO fin
         llenar(puntero(nat32(dirección(aparatos[i]))), tamaño(Aparato), 0)
+        esquema_ahora := esquema
         aparatos[i].hc_clase := hc_clase
         aparatos[i].hc := hc
         aparatos[i].velocidad := velocidad
@@ -601,6 +687,23 @@ módulo Usb
             ; y hay ratones y teclados de velocidad plena que no contestaban)
             espera_ms(10)
         sino
+            si esquema = 1 y hc_clase = HC_OHCI entonces
+                ; (TRAVELMATE-2) como Windows: lo primero, su descriptor en
+                ; la dirección 0 (64 octetos pedidos; uno de velocidad plena
+                ; puede mandarlos en un solo paquete: su extremo 0, de 64
+                ; mientras no diga otra cosa), y otro reinicio del puerto
+                si velocidad = V_PLENA entonces aparatos[i].paquete0 := 64 fin
+                r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0100, 0, 64)
+                si r >= 8 y (p[7] = 8 o p[7] = 16 o p[7] = 32 o p[7] = 64) entonces
+                    aparatos[i].paquete0 := p[7]
+                sino
+                    aparatos[i].paquete0 := 8
+                fin
+                si padre = SIN_APARATO entonces
+                    si Ohci.puerto_reinicia(hc, puerto_raíz) = 0 entonces devolver no_se_deja(i, 8) fin
+                    espera_ms(50)
+                fin
+            fin
             largo := toma_dir()
             si largo = 0 entonces devolver NINGUNO fin
             r := haz_control(aparatos[i], 0x00, PON_DIRECCIÓN, largo, 0, 0)
@@ -610,6 +713,7 @@ módulo Usb
             fin
             aparatos[i].dir := largo
             espera_ms(10)
+            si esquema = 2 entonces espera_ms(40) fin
         fin
         ; lo primero de su descriptor: el paquete máximo de su extremo 0
         r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0100, 0, 8)
@@ -622,6 +726,7 @@ módulo Usb
         fin
         r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0100, 0, 18)
         si r < 18 entonces devolver no_se_deja(i, 3) fin
+        si prueba_falla y hc_clase = HC_OHCI y puerto_raíz = 2 y padre = SIN_APARATO entonces devolver no_se_deja(i, 3) fin
         aparatos[i].clase := p[4]
         aparatos[i].fabricante := dato16(dirección(p[8]))
         aparatos[i].producto := dato16(dirección(p[10]))
@@ -647,6 +752,13 @@ módulo Usb
         si r < 0 entonces devolver no_se_deja(i, 7) fin
         aparatos[i].usado := cierto
         n_aparatos := n_aparatos + 1
+        ; (TRAVELMATE-2) si en este sitio había un fallo apuntado, ya no lo es
+        f := busca_fallo(aparatos[i])
+        si f <> NINGUNO entonces
+            fallos[f].luego_bien := cierto
+            fallos[f].bien_con := esquema + 1
+        fin
+        si esquema <> 0 entonces apunta2("usb: lo del puerto %u se ha enumerado de la manera %u (1: como Windows, su descriptor antes que la dirección; 2: despacio)\n", puerto_raíz, esquema) fin
         si aparatos[i].clase = 9 o (aparatos[i].n_interfaces > 0 y aparatos[i].interfaces[0].clase = 9) entonces
             concentrador(i)
         fin
@@ -695,13 +807,11 @@ módulo Usb
     ; su concentrador, tardan en estar listos), otro reinicio del puerto y otra vez
     función puerto_de_concentrador(i: nat32, puerto: nat32): nat32
         variable r, n0: nat32
-        n0 := n_fallos
+        n0 := fallos_vistos
         r := puerto_de_concentrador_una(i, puerto)
-        si r <> NINGUNO o n_fallos = n0 entonces devolver r fin
+        si r <> NINGUNO o fallos_vistos = n0 entonces devolver r fin
         espera_ms(100)
         r := puerto_de_concentrador_una(i, puerto)
-        si r <> NINGUNO entonces fallos[n0].luego_bien := cierto fin
-        si r = NINGUNO y n_fallos > n0 + 1 entonces n_fallos := n0 + 1 fin
         devolver r
     fin
 
@@ -734,7 +844,7 @@ módulo Usb
         sino si estado yb 0x400 <> 0 entonces
             v := V_ALTA
         fin
-        devolver enumera(aparatos[i].hc_clase, aparatos[i].hc, aparatos[i].puerto_raíz, i, puerto, v)
+        devolver enumera(aparatos[i].hc_clase, aparatos[i].hc, aparatos[i].puerto_raíz, i, puerto, v, 0)
     fin
 
     ; enumera lo que hay en los puertos de una controladora
@@ -769,10 +879,14 @@ módulo Usb
     ; que da tiempo a los aparatos lentos (como los dos esquemas y los
     ; reintentos de hub_port_init de Linux)
     función enumera_o_reintenta(hc_clase: nat32, hc: nat32, p: nat32, v: nat32): nat32
-        variable r, n0, vez: nat32
-        n0 := n_fallos
-        r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v)
-        si r <> NINGUNO o n_fallos = n0 entonces devolver r fin
+        variable r, n0, vez, esq: nat32
+        n0 := fallos_vistos
+        esq := 0
+        si hc_clase = HC_OHCI entonces esq := prueba_manera fin
+        si esq = 2 entonces pausa_control := 3 fin
+        r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v, esq)
+        pausa_control := 0
+        si r <> NINGUNO o fallos_vistos = n0 entonces devolver r fin
         vez := 1
         mientras vez <= 2 hacer
             si vez = 1 entonces espera_ms(100) sino espera_ms(500) fin
@@ -784,15 +898,17 @@ módulo Usb
             fin
             si v = 0 entonces romper fin
             si vez = 1 entonces espera_ms(50) sino espera_ms(200) fin
-            r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v)
-            si r <> NINGUNO entonces
-                si n_fallos > n0 entonces fallos[n0].luego_bien := cierto fin
-                romper
-            fin
+            ; (TRAVELMATE-2) en las OHCI, cada reintento de otra manera: el
+            ; primero, como Windows; el segundo, como siempre pero despacio
+            esq := 0
+            si hc_clase = HC_OHCI entonces esq := vez fin
+            si esq = 2 entonces pausa_control := 3 fin
+            r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v, esq)
+            pausa_control := 0
+            si r <> NINGUNO entonces romper fin
             vez := vez + 1
         fin
-        ; (el mismo fallo, una vez; si a la segunda o la tercera ha ido, «luego sí»)
-        si n_fallos > n0 + 1 entonces n_fallos := n0 + 1 fin
+        ; (el mismo fallo, una ficha; si a la segunda o la tercera ha ido, «luego sí»)
         si r <> NINGUNO entonces devolver r fin
         devolver NINGUNO
     fin
@@ -818,12 +934,21 @@ módulo Usb
         Uhci.prueba_paro := prueba_paro_uhci
         Ohci.prueba_paro := prueba_paro_uhci
         Ohci.prueba_smm := prueba_smm_ohci
+        Ohci.prueba_baja := prueba_baja_ohci
+        Ohci.prueba_intrusa := prueba_intrusa_ohci
         a := pci_busca(0x0C0300, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
             si Uhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
             a := pci_busca(0x0C0300, 0xFFFFFF, a)
         fin
         ; (TRAVELMATE) y las OHCI: las otras de USB 1.1 (ALi, SiS, NVIDIA, AMD...)
+        ; (TRAVELMATE-2) primero se le piden TODAS a la BIOS (las que sean
+        ; suyas), y luego se prepara cada una
+        a := pci_busca(0x0C0310, 0xFFFFFF, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            Ohci.pide_bios(a)
+            a := pci_busca(0x0C0310, 0xFFFFFF, a)
+        fin
         a := pci_busca(0x0C0310, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
             si Ohci.prepara(a) <> 0xFFFFFFFF entonces
@@ -1275,13 +1400,13 @@ módulo Usb
             d[3] := pci_leer8(ohcis[c].pci, PCI_IRQ)
             apunta("; revisión %u.%u, registros en %08Xh, IRQ %u (sin interrupciones: se mira)", d)
             según Ohci.traspaso[c]
-                caso 1: apunta0("; era de la BIOS (SMM) y la ha soltado")
-                caso 2: apunta0("; era de la BIOS (SMM) y no la soltaba: se le ha quitado")
+                caso 1: apunta1("; era de la BIOS (SMM) y la ha soltado (en %u ms)", Ohci.espera_bios[c])
+                caso 2: apunta1("; era de la BIOS (SMM) y no la soltaba (%u ms esperando): se le ha quitado", Ohci.espera_bios[c])
                 caso 3: apunta0("; la usaba la BIOS (sin SMM): parada")
                 si no: apunta0("; la BIOS no la usaba")
             fin
             apunta1("; HcControl de la BIOS %08Xh", Ohci.control_bios[c])
-            si Ohci.revisión[c] yb 0x100 <> 0 entonces apunta1(", imitación del teclado (HceControl) %08Xh, apagada", Ohci.hce_bios[c]) fin
+            si Ohci.revisión[c] yb 0x100 <> 0 o Ohci.hce_bios[c] <> 0 entonces apunta1(", imitación del teclado (HceControl) %08Xh, apagada", Ohci.hce_bios[c]) fin
             apunta1("; páginas en %08Xh", ohcis[c].mem)
             ; el concentrador raíz: cómo da la corriente y cómo está cada puerto
             apunta1("; HcRhDescriptorA %08Xh, puertos:", Ohci.raíz_a[c])
@@ -1297,11 +1422,35 @@ módulo Usb
         para i desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[i].usado entonces enseña_aparato(i, "aparato") fin
         fin
+        enseña_fallos()
+    fin
+
+    ; (TRAVELMATE-2) lo que no se ha dejado enumerar, con todo lo que se
+    ; sabe, al registro: al arrancar (enseña), cada vez que algo enchufado en
+    ; marcha no se deja (usbcal.cas) y a los 30 s (semilla.cas)
+    público función enseña_fallos()
+        variable i, k: nat32
+        variable hay_uhci, hay_ohci: bool
+        variable d: arreglo [4] de nat32
+        hay_uhci := falso
+        hay_ohci := falso
         para i desde 1 hasta n_fallos hacer
             d[0] := fallos[i - 1].puerto_raíz
             d[1] := nat32(nombre_velocidad(fallos[i - 1].velocidad))
             d[2] := fallos[i - 1].punto
             apunta("usb: lo que hay en el puerto %u (velocidad %s) no se deja enumerar (paso %u)", d)
+            ; (TRAVELMATE-2) en cuál, cuántas veces y cómo acabó
+            d[0] := nat32(nombre_hc(fallos[i - 1].hc_clase))
+            d[1] := fallos[i - 1].hc
+            d[2] := fallos[i - 1].veces
+            d[3] := fallos[i - 1].esquema
+            apunta(" en la %s %u, %u veces (la última, de la manera %u)", d)
+            si fallos[i - 1].hc_clase = HC_OHCI entonces
+                d[0] := fallos[i - 1].cc
+                d[1] := nat32(nombre_cc(fallos[i - 1].cc))
+                d[2] := fallos[i - 1].crudo
+                apunta("; código %u (%s), HcRhPortStatus %08Xh", d)
+            fin
             si fallos[i - 1].padre <> SIN_APARATO entonces
                 apunta2(": puerto %u del concentrador %u", fallos[i - 1].puerto, fallos[i - 1].padre)
             fin
@@ -1320,7 +1469,7 @@ módulo Usb
                 d[0] := fallos[i - 1].datos[k]
                 si k = 0 entonces apunta("; lo leído: %02X", d) sino apunta(" %02X", d) fin
             fin
-            si fallos[i - 1].luego_bien entonces apunta0("; al reintentarlo, sí") fin
+            si fallos[i - 1].luego_bien entonces apunta1("; al reintentarlo, sí (de la manera %u)", fallos[i - 1].bien_con - 1) fin
             apunta0("\n")
             si fallos[i - 1].hc_clase = HC_UHCI entonces hay_uhci := cierto fin
             si fallos[i - 1].hc_clase = HC_OHCI entonces hay_ohci := cierto fin
@@ -1385,6 +1534,21 @@ módulo Usb
                 d[3] := Ohci.rearranques[c]
                 apunta("usb: la OHCI %u se había parado (la primera vez: HcInterruptStatus %08Xh, HcControl %08Xh); puesta en marcha otra vez (en total, %u)\n", d)
                 Ohci.rearranques_dichos[c] := Ohci.rearranques[c]
+            fin
+            ; (TRAVELMATE-2) y las veces que alguien la ha vuelto a tocar
+            si Ohci.intrusiones[c] > Ohci.intrusiones_dichas[c] entonces
+                d[0] := c
+                d[1] := Ohci.intrusiones[c]
+                d[2] := Ohci.intrusión_control[c]
+                d[3] := Ohci.intrusión_avisos[c]
+                apunta("usb: la OHCI %u la ha vuelto a tocar alguien (¿la BIOS, por SMM?) %u veces: se le quita otra vez. La primera: HcControl %08Xh, HcInterruptEnable %08Xh", d)
+                d[0] := Ohci.intrusión_hcca[c]
+                d[1] := ohcis[c].mem
+                d[2] := Ohci.intrusión_cabeza[c]
+                d[3] := Ohci.intrusión_hce[c]
+                apunta(", HcHCCA %08Xh (el nuestro, %08Xh), HcControlHeadED %08Xh, HceControl %08Xh\n", d)
+                si Ohci.intrusiones[c] >= 4 entonces apunta1("usb: la OHCI %u: van cuatro; ya no se vigila más\n", c) fin
+                Ohci.intrusiones_dichas[c] := Ohci.intrusiones[c]
             fin
             c := c + 1
         fin

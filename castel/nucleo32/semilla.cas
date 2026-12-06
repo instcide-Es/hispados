@@ -1071,6 +1071,11 @@ módulo Semilla
             Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
             Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
             Usb.prueba_smm_ohci := buscar(línea_del_cargador(), "usbprueba=smm") <> nulo   ; (TRAVELMATE) la OHCI, «de la BIOS» y sin soltarla
+            Usb.prueba_baja_ohci := buscar(línea_del_cargador(), "usbprueba=baja") <> nulo   ; (TRAVELMATE-2) la OHCI: todo, como de baja velocidad
+            Usb.prueba_intrusa_ohci := buscar(línea_del_cargador(), "usbprueba=intrusa") <> nulo   ; (TRAVELMATE-2) alguien le habilita avisos a la OHCI
+            Usb.prueba_falla := buscar(línea_del_cargador(), "usbprueba=falla") <> nulo   ; (TRAVELMATE-2) lo del puerto 2 de la OHCI no se deja
+            si buscar(línea_del_cargador(), "usbprueba=manera1") <> nulo entonces Usb.prueba_manera := 1 fin    ; (TRAVELMATE-2) enumerar como Windows
+            si buscar(línea_del_cargador(), "usbprueba=manera2") <> nulo entonces Usb.prueba_manera := 2 fin    ; (TRAVELMATE-2) y despacio
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()

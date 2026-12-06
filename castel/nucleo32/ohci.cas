@@ -138,6 +138,8 @@ módulo Ohci
         tubos: nat32                            ; las que están en uso: un bit cada una
         pedidos: nat32                          ; las que tienen algo pedido: un bit cada una
         fi: nat32                               ; el intervalo de la trama (11999)
+        td: nat32                               ; (TRAVELMATE-2) el primero de los 12 TD de trabajo que toca usar
+        sin_ver: arreglo [MAX_TUBOS] de nat32   ; (TRAVELMATE-2) veces que una tubería acabada aún no tenía su TD apuntado
         m5237: bool                             ; es una ALi/ULi M5237: HcFmInterval no se le lee nunca
         asinc: bool                             ; (MÓVIL) el ED a granel que no espera, en uso
         an: nat32                               ; (MÓVIL) cuántos TD tiene pedidos
@@ -153,12 +155,43 @@ módulo Ohci
     ; BIOS no la soltaba y se le ha quitado; 3, la usaba la BIOS sin SMM
     público variable traspaso: arreglo [MAX_OHCI] de nat32
     público variable rearranques, rearranques_dichos, rearranque_avisos, rearranque_control: arreglo [MAX_OHCI] de nat32
+    ; (TRAVELMATE-2) El traspaso, bien hecho. En el TravelMate 632XV la BIOS
+    ; lleva el teclado USB (va en el menú de GRUB) y con Hispa dejaba de ir:
+    ;  - se pide a TODAS las OHCI antes de poner en marcha ninguna (pide_bios:
+    ;    lo que hace Linux, que las pide todas al recorrer el PCI). Antes se
+    ;    pedía y se arrancaba una y luego la otra: si la BIOS, al soltar la
+    ;    segunda, paraba «su USB» entero, se llevaba por delante la primera,
+    ;    ya en marcha;
+    ;  - se espera hasta 5 s (como Linux), no 1;
+    ;  - la imitación del teclado (HceControl) se apaga también en la M5237
+    ;    aunque HcRevision no diga que la tiene;
+    ;  - y después se VIGILA: si alguien (la SMM de la BIOS, que se cree aún
+    ;    la dueña) vuelve a poner IR, habilita avisos o cambia el HCCA o la
+    ;    lista de control, se apunta (intrusiones, y lo visto la primera vez)
+    ;    y se le vuelve a quitar.
+    constante MAX_PEDIDAS = 8
+    variable pedidas_pci, pedidas_ctl: arreglo [MAX_PEDIDAS] de nat32
+    variable n_pedidas, pedido_en: nat32
+    público variable espera_bios: arreglo [MAX_OHCI] de nat32         ; los ms que tardó en soltarla
+    público variable intrusiones, intrusión_control, intrusión_avisos, intrusión_hcca, intrusión_cabeza, intrusión_hce: arreglo [MAX_OHCI] de nat32
+    público variable intrusiones_dichas: arreglo [MAX_OHCI] de nat32
+    variable hay_hce: arreglo [MAX_OHCI] de bool
     variable paradas: arreglo [MAX_OHCI] de bool
     ; (pruebas) «usbprueba=smm»: como si la BIOS (SMM) la tuviera y no la
     ; soltara (IR a 1: QEMU no imita la SMM), para el camino de quitársela;
     ; «usbprueba=paro»: se suspende justo después de ponerla en marcha, como
     ; si se hubiera parado sola (vigila la pone en marcha otra vez)
     público variable prueba_smm, prueba_paro: bool
+    ; (TRAVELMATE-2) (pruebas) «usbprueba=baja»: todo lo enchufado se trata
+    ; como de baja velocidad (el bit S del ED, el paquete de 8 al empezar):
+    ; QEMU no tiene aparatos de baja velocidad (su teclado y su ratón son de
+    ; velocidad plena) y no mira el bit S, así que el camino se puede andar
+    público variable prueba_baja: bool
+    ; (TRAVELMATE-2) (pruebas) «usbprueba=intrusa»: a los pocos segundos se
+    ; habilitan avisos en la controladora, como haría una BIOS que se cree
+    ; aún la dueña: vigila tiene que verlo y quitársela otra vez
+    público variable prueba_intrusa: bool
+    variable cuenta_intrusa: nat32
     ; por qué no se ha dejado preparar la última que no (para ARRANQUE.TXT):
     ; 1, no sale del reinicio (HCR); 2, dice que no tiene puertos; 3, sin
     ; sitio para sus registros (BAR0); 4, sus registros no contestan; 5, no
@@ -233,8 +266,46 @@ módulo Ohci
     ; toma la controladora OHCI que está en ese sitio del bus PCI: se la
     ; quita a la BIOS, la reinicia, la pone en marcha y da corriente a sus
     ; puertos. Da su número, o NINGUNA.
+    ; ¿tiene la imitación del teclado (HceControl, en 100h)? Si lo dice
+    ; HcRevision; y la ALi M5237 (su zona es de 4 K), si lo que hay ahí tiene
+    ; cara de serlo (los bits de arriba a 0)
+    función mira_hce(c: nat32): bool
+        variable v: nat32
+        si revisión[c] yb 0x100 <> 0 entonces devolver cierto fin
+        si no ohcis[c].m5237 entonces devolver falso fin
+        v := lee(c, HCE_CONTROL)
+        devolver v <> 0xFFFFFFFF y v yb 0xFFFFFE00 = 0
+    fin
+
+    ; (TRAVELMATE-2) pide a la BIOS la OHCI de ese sitio del PCI, si es suya
+    ; (HcControl.IR), sin esperar: se llama con todas antes de preparar
+    ; ninguna, y prepara espera luego a que la suelte
+    público función pide_bios(pci: nat32)
+        variable base, v, ctl: nat32
+        variable r: puntero a nat32
+        si n_pedidas >= MAX_PEDIDAS entonces devolver fin
+        base := pci_memoria(pci, 0)
+        si base = 0 entonces devolver fin
+        pci_enciende(pci)
+        v := mapear_aparato(base, 0x1000)
+        si v = 0 entonces devolver fin
+        r := puntero(v + CONTROL)
+        ctl := valor(r)
+        si ctl = 0xFFFFFFFF entonces devolver fin
+        pedidas_pci[n_pedidas] := pci
+        pedidas_ctl[n_pedidas] := ctl
+        n_pedidas := n_pedidas + 1
+        si ctl yb C_IR <> 0 entonces
+            r := puntero(v + AVISOS_SÍ)
+            valor(r) := 0x40000000
+            r := puntero(v + ÓRDENES)
+            valor(r) := O_OCR
+            si pedido_en = 0 entonces pedido_en := tics fin
+        fin
+    fin
+
     público función prepara(pci: nat32): nat32
-        variable c, base, v, ctl, i, a, espera: nat32
+        variable c, base, v, ctl, i, a, espera, tope: nat32
         variable q: puntero a nat32
         fallo_prepara := 6
         si cuántas >= MAX_OHCI entonces devolver NINGUNA fin
@@ -254,9 +325,25 @@ módulo Ohci
         si revisión[c] = 0xFFFFFFFF entonces devolver NINGUNA fin
         si prueba_smm entonces pon(c, CONTROL, lee(c, CONTROL) ob C_IR) fin
         ctl := lee(c, CONTROL)
+        ; (TRAVELMATE-2) lo que tenía cuando se le pidió (pide_bios): si era
+        ; de la BIOS, lo era aunque ya la haya soltado
+        tope := tics + 500
+        para i desde 1 hasta n_pedidas hacer
+            si pedidas_pci[i - 1] = pci entonces
+                si pedidas_ctl[i - 1] yb C_IR <> 0 y no prueba_smm entonces
+                    ctl := pedidas_ctl[i - 1]
+                    tope := pedido_en + 500
+                fin
+            fin
+        fin
         control_bios[c] := ctl
+        ohcis[c].m5237 := pci_leer(pci, 0) = 0x523710B9
         hce_bios[c] := 0
-        si revisión[c] yb 0x100 <> 0 entonces hce_bios[c] := lee(c, HCE_CONTROL) fin
+        hay_hce[c] := mira_hce(c)
+        si hay_hce[c] entonces hce_bios[c] := lee(c, HCE_CONTROL) fin
+        espera_bios[c] := 0
+        intrusiones[c] := 0
+        intrusiones_dichas[c] := 0
         traspaso[c] := 0
         rearranques[c] := 0
         rearranques_dichos[c] := 0
@@ -267,18 +354,23 @@ módulo Ohci
             ; toca: si la BIOS lo tuviera a 0 con otros avisos habilitados,
             ; encenderlo aquí le daría SMI que no espera. En cuanto la
             ; suelte, todo apagado)
-            pon(c, AVISOS_SÍ, 0x40000000)
-            pon(c, ÓRDENES, O_OCR)
+            ; (TRAVELMATE-2) hasta 5 s desde que se pidió (pide_bios, a
+            ; todas a la vez): las BIOS con muchos aparatos tardan
             i := 0
-            mientras lee(c, CONTROL) yb C_IR <> 0 y i < 100 hacer
+            si lee(c, CONTROL) yb C_IR <> 0 entonces
+                pon(c, AVISOS_SÍ, 0x40000000)
+                pon(c, ÓRDENES, O_OCR)
+            fin
+            mientras lee(c, CONTROL) yb C_IR <> 0 y tics < tope y i < 500 hacer
                 espera_ms(10)
                 i := i + 1
             fin
+            espera_bios[c] := (tics + 500 - tope) * 10          ; (desde que se pidió)
             traspaso[c] := 1
             si lee(c, CONTROL) yb C_IR <> 0 entonces
                 ; no la suelta: se le quita (su teclado de mentira, apagado)
                 traspaso[c] := 2
-                si revisión[c] yb 0x100 <> 0 entonces pon(c, HCE_CONTROL, 0) fin
+                si hay_hce[c] entonces pon(c, HCE_CONTROL, 0) fin
                 pon(c, CONTROL, 0)
             fin
         sino si ctl yb C_ESTADO <> 0 entonces
@@ -286,7 +378,7 @@ módulo Ohci
             traspaso[c] := 3
         fin
         ; (lo que quede de la imitación del teclado, apagado)
-        si revisión[c] yb 0x100 <> 0 entonces
+        si hay_hce[c] entonces
             si lee(c, HCE_CONTROL) yb 1 <> 0 entonces pon(c, HCE_CONTROL, 0) fin
         fin
         pon(c, AVISOS_NO, 0xFFFFFFFF)
@@ -298,7 +390,6 @@ módulo Ohci
         ; pci-quirks.c, «wedges solid»). A ella no se le lee NUNCA (solo se
         ; le escribe, tras el HCR, como hace el controlador de Linux): el
         ; de la norma, 11999
-        ohcis[c].m5237 := pci_leer(pci, 0) = 0x523710B9
         ohcis[c].fi := 11999
         si lee(c, CONTROL) yb C_ESTADO = C_OPERATIVA y no ohcis[c].m5237 entonces
             ohcis[c].fi := lee(c, INTERVALO) yb 0x3FFF
@@ -321,6 +412,7 @@ módulo Ohci
         q[1] := ohcis[c].mem + D_COLA_GRANEL
         q[2] := ohcis[c].mem + D_COLA_GRANEL
         ohcis[c].primera := 0
+        ohcis[c].td := 0
         ohcis[c].tubos := 0
         ohcis[c].pedidos := 0
         ohcis[c].asinc := falso
@@ -375,6 +467,23 @@ módulo Ohci
         fin
     fin
 
+    ; (TRAVELMATE-2) ¿ha tocado alguien la controladora c? («m», su HcControl)
+    función intrusa(c: nat32, m: nat32): bool
+        ; (a la cuarta ya no se mira más: si fuera una rareza de la
+        ; controladora al leer sus registros, no se la estaría reiniciando
+        ; para siempre; queda dicho en el registro)
+        si intrusiones[c] >= 4 entonces devolver falso fin
+        si m yb C_IR <> 0 entonces devolver cierto fin
+        si lee(c, AVISOS_SÍ) <> 0 entonces devolver cierto fin
+        si lee(c, HCCA) <> ohcis[c].mem + D_HCCA entonces devolver cierto fin
+        si lee(c, CABEZA_CONTROL) <> ohcis[c].mem + D_ED_CONTROL entonces devolver cierto fin
+        si lee(c, CABEZA_GRANEL) <> ohcis[c].mem + D_ED_GRANEL entonces devolver cierto fin
+        si hay_hce[c] entonces
+            si lee(c, HCE_CONTROL) yb 1 <> 0 entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+
     ; ¿está en marcha? Si se ha parado (un error que no se recupera, UE, o ya
     ; no está operativa), se apunta lo visto y se pone en marcha otra vez con
     ; sus listas. Y los avisos que se van acumulando (la cola de hechos, el
@@ -386,6 +495,25 @@ módulo Ohci
         s := lee(c, AVISOS)
         si s = 0xFFFFFFFF entonces devolver falso fin
         m := lee(c, CONTROL)
+        ; (TRAVELMATE-2) ¿la ha vuelto a tocar alguien? (la SMM de la BIOS,
+        ; que se cree la dueña: IR otra vez, avisos habilitados, otro HCCA u
+        ; otra lista de control, su teclado de mentira encendido). Se apunta
+        ; lo visto la primera vez y se le quita otra vez
+        si intrusa(c, m) entonces
+            si intrusiones[c] = 0 entonces
+                intrusión_control[c] := m
+                intrusión_avisos[c] := lee(c, AVISOS_SÍ)
+                intrusión_hcca[c] := lee(c, HCCA)
+                intrusión_cabeza[c] := lee(c, CABEZA_CONTROL)
+                intrusión_hce[c] := 0
+                si hay_hce[c] entonces intrusión_hce[c] := lee(c, HCE_CONTROL) fin
+            fin
+            intrusiones[c] := intrusiones[c] + 1
+            si hay_hce[c] entonces pon(c, HCE_CONTROL, 0) fin
+            pon(c, AVISOS_NO, 0xFFFFFFFF)
+            arranca(c)
+            devolver cierto
+        fin
         si s yb 0x10 = 0 y m yb C_ESTADO = C_OPERATIVA entonces
             si s yb 0x26 <> 0 entonces pon(c, AVISOS, s yb 0x26) fin
             devolver falso
@@ -438,6 +566,13 @@ módulo Ohci
     público función puerto_cambio(c: nat32, p: nat32): bool
         variable d, v: nat32
         si p = 0 o p > ohcis[c].puertos entonces devolver falso fin
+        si p = 1 entonces
+            si prueba_intrusa y c = 0 entonces
+                cuenta_intrusa := cuenta_intrusa + 1
+                si cuenta_intrusa = 6 entonces pon(c, AVISOS_SÍ, 0x80000002) fin
+            fin
+            vigila(c)                           ; (TRAVELMATE-2) aunque no haya nada enumerado
+        fin
         d := PUERTO + (p - 1) * 4
         v := lee(c, d)
         si v = 0xFFFFFFFF o v yb (P_CSC ob P_PESC) = 0 entonces devolver falso fin
@@ -497,7 +632,7 @@ módulo Ohci
             si v yb P_CCS = 0 entonces devolver 0 fin
             si v yb P_PES <> 0 entonces
                 espera_ms(20)                   ; (el aparato se repone del reinicio)
-                si lee(c, d) yb P_LSDA <> 0 entonces devolver V_BAJA fin
+                si lee(c, d) yb P_LSDA <> 0 o prueba_baja entonces devolver V_BAJA fin
                 devolver V_PLENA
             fin
             vez := vez + 1
@@ -547,6 +682,23 @@ módulo Ohci
         devolver t[1] - ini
     fin
 
+    ; (TRAVELMATE-2) k TD de trabajo seguidos, por turno entre los 12 que
+    ; hay. Al acabar un TD la controladora mueve primero la cabeza del ED y
+    ; DESPUÉS escribe en el propio TD (su «siguiente» pasa a ser la cola de
+    ; hechos: norma, 4.3.1.3.5 y 5.2.9): si el mismo TD se rellenara
+    ; enseguida para la petición siguiente (lo que se hacía: siempre los
+    ; mismos), esa escritura tardía podía caerle encima y dejar la fila
+    ; apuntando a un TD viejo. QEMU lo hace todo de golpe y no se ve; una
+    ; controladora de verdad con un procesador rápido, sí. Con el turno, un
+    ; TD no se vuelve a usar hasta varias peticiones después.
+    función toma_td(c: nat32, k: nat32): nat32
+        variable b: nat32
+        si ohcis[c].td + k > 12 entonces ohcis[c].td := 0 fin
+        b := ohcis[c].mem + D_TD + ohcis[c].td * 0x10
+        ohcis[c].td := ohcis[c].td + k
+        devolver b
+    fin
+
     ; quita de en medio lo que cuelga de un ED que no acaba: se salta, se
     ; espera a que la controladora deje de mirarlo (una trama) y se vacía
     ; (la alternancia se queda)
@@ -564,6 +716,10 @@ módulo Ohci
         variable t: puntero a nat32
         variable tope, tic, h, i, cc, vueltas: nat32
         ed[2] := primero ob (ed[2] yb 2)
+        ; (TRAVELMATE-2) el ED se ha rellenado «saltado» (que la controladora
+        ; no lo coja a medio escribir, con el aparato de antes y la fila
+        ; nueva): ya está entero
+        ed[0] := ed[0] yb nob ED_SALTA
         pon(c, ÓRDENES, orden)
         tope := tics + cs + 1
         tic := tics - 1
@@ -588,7 +744,14 @@ módulo Ohci
                 apunta_diag(c, a, cc, ed)
                 devolver T_FALLO
             fin
-            si (h yb 0xFFFFFFF0) = ed[1] entonces devolver 0 fin
+            si (h yb 0xFFFFFFF0) = ed[1] entonces
+                ; (TRAVELMATE-2) la cabeza ya está en la cola: que el último
+                ; TD tenga apuntado cómo ha acabado (un instante, si acaso)
+                t := puntero(primero + (n - 1) * 0x10)
+                i := 0
+                mientras (t[0] >> 28) >= 0xE y i < 20000 hacer i := i + 1 fin
+                devolver 0
+            fin
             si tics <> tic entonces
                 tic := tics
                 si vigila(c) entonces pon(c, ÓRDENES, orden) fin
@@ -610,8 +773,8 @@ módulo Ohci
         variable r: ent32
         ed := puntero(ohcis[c].mem + D_ED_CONTROL)
         si (ed[2] yb 0xFFFFFFF0) <> ed[1] entonces vacía_ed(ed) fin
-        ed[0] := info_ed(a, 0, a.paquete0)
-        base := ohcis[c].mem + D_TD
+        ed[0] := info_ed(a, 0, a.paquete0) ob ED_SALTA
+        base := toma_td(c, 3)
         k := 0
         pon_td(puntero(base), TD_SETUP, T_DATA0, petición, 8, falso, base + 0x10)
         k := 1
@@ -642,10 +805,9 @@ módulo Ohci
         si e.paquete = 0 entonces devolver T_FALLO fin
         ed := puntero(ohcis[c].mem + D_ED_GRANEL)
         si (ed[2] yb 0xFFFFFFF0) <> ed[1] entonces vacía_ed(ed) fin
-        ed[0] := info_ed(a, e.número, e.paquete)
+        ed[0] := info_ed(a, e.número, e.paquete) ob ED_SALTA
         qué := TD_SALE
         si e.número yb 0x80 <> 0 entonces qué := TD_ENTRA fin
-        t := puntero(ohcis[c].mem + D_TD)
         total := 0
         queda := n
         mientras queda > 0 hacer
@@ -657,6 +819,7 @@ módulo Ohci
                 k := k - (k mod e.paquete)
                 si k = 0 entonces k := queda fin       ; (no pasa: k pasa de 4 K y el paquete no llega a 1 K)
             fin
+            t := puntero(toma_td(c, 1))
             pon_td(t, qué, T_ACARREO, dir, k, cierto, ohcis[c].mem + D_COLA_GRANEL)
             ed[2] := (ed[2] yb nob 2) ob ((e.alterna yb 1) << 1)
             r := ejecuta(c, a, ed, nat32(t), 1, O_BLF, cs)
@@ -701,6 +864,7 @@ módulo Ohci
         q[1] := b + 0x20                        ; la cola
         q[2] := b + 0x20                        ; (vacía; la alternancia, DATA0)
         q[3] := ohcis[c].primera
+        ohcis[c].sin_ver[i] := 0
         ohcis[c].primera := b
         pon_tabla(c)
         ohcis[c].tubos := ohcis[c].tubos ob (nat32(1) << i)
@@ -737,20 +901,47 @@ módulo Ohci
         devolver puntero(ohcis[c].mem + D_BÚFERES + t * 0x40)
     fin
 
+    ; (TRAVELMATE-2) Los dos TD de una tubería (+0x10 y +0x20) se turnan:
+    ; uno lleva lo pedido y el otro hace de cola. Para pedir, se rellena el
+    ; que hace de cola y la cola pasa a ser el otro (se mueve la cola del
+    ; ED, que es lo que manda la norma; la cabeza es de la controladora). Así
+    ; el TD que acaba de terminar, en el que la controladora aún puede
+    ; escribir (su «siguiente»: la cola de hechos), no se toca hasta la
+    ; petición de después. Antes se rellenaba el mismo TD nada más acabar y
+    ; se le cambiaba la cabeza al ED.
+    función td_cola(c: nat32, t: nat32): nat32
+        variable q: puntero a nat32
+        q := puntero(ed_tubo(c, t))
+        devolver q[1] yb 0xFFFFFFF0
+    fin
+
+    función td_otro(c: nat32, t: nat32): nat32
+        variable b: nat32
+        b := ed_tubo(c, t)
+        si td_cola(c, t) = b + 0x10 entonces devolver b + 0x20 fin
+        devolver b + 0x10
+    fin
+
     ; pide n octetos (hasta 64) por la tubería t (si ya hay algo pedido que
     ; no ha llegado, sigue pidiéndose eso)
     público función tubo_pide(c: nat32, t: nat32, n: nat32)
         variable q: puntero a nat32
-        variable b: nat32
+        variable b, cola, otro: nat32
         si t >= MAX_TUBOS entonces devolver fin
         b := ed_tubo(c, t)
         q := puntero(b)
         si q[2] yb 1 = 0 y (q[2] yb 0xFFFFFFF0) <> q[1] entonces devolver fin
         si n > 64 entonces n := 64 fin
         si n = 0 entonces n := 1 fin
-        pon_td(puntero(b + 0x10), TD_ENTRA, T_ACARREO, ohcis[c].mem + D_BÚFERES + t * 0x40, n, cierto, b + 0x20)
+        cola := td_cola(c, t)
+        otro := td_otro(c, t)
+        ; (si estaba parado por un error, deja de estarlo: vacío, y la
+        ; alternancia como iba)
+        si q[2] yb 1 <> 0 entonces q[2] := cola ob (q[2] yb 2) fin
+        pon_td(puntero(cola), TD_ENTRA, T_ACARREO, ohcis[c].mem + D_BÚFERES + t * 0x40, n, cierto, otro)
         ohcis[c].pedidos := ohcis[c].pedidos ob (nat32(1) << t)
-        q[2] := (b + 0x10) ob (q[2] yb 2)       ; (y si estaba parado, deja de estarlo)
+        ohcis[c].sin_ver[t] := 0
+        q[1] := otro                            ; (la cola, al otro: ya hay algo que hacer)
     fin
 
     público función tubo_mira(c: nat32, t: nat32, n: nat32): ent32
@@ -760,7 +951,7 @@ módulo Ohci
         si ohcis[c].pedidos yb (nat32(1) << t) = 0 entonces devolver T_ESPERA fin
         b := ed_tubo(c, t)
         q := puntero(b)
-        d := puntero(b + 0x10)
+        d := puntero(td_otro(c, t))             ; (el que lleva lo pedido)
         h := q[2]
         si h yb 1 <> 0 entonces
             ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)
@@ -768,6 +959,12 @@ módulo Ohci
         fin
         si (h yb 0xFFFFFFF0) <> q[1] entonces
             vigila(c)
+            devolver T_ESPERA
+        fin
+        ; (la cabeza ya está en la cola; si el TD aún no tiene apuntado cómo
+        ; ha acabado, a la próxima: hasta tres veces)
+        si (d[0] >> 28) >= 0xE y ohcis[c].sin_ver[t] < 3 entonces
+            ohcis[c].sin_ver[t] := ohcis[c].sin_ver[t] + 1
             devolver T_ESPERA
         fin
         ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)

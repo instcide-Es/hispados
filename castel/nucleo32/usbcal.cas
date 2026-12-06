@@ -258,6 +258,7 @@ módulo Usbcal
                         ha_llegado(a)
                     sino si estado_raíz(hc_clase, hc, p) yb 1 <> 0 entonces
                         apunta1("usb: lo enchufado en el puerto %u no se deja enumerar\n", p)
+                        Usb.enseña_fallos()             ; (TRAVELMATE-2) con todo lo que se sabe
                     fin
                 fin
             fin
