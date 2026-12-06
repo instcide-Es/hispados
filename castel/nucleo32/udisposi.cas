@@ -920,7 +920,10 @@ módulo UDisposi
     variable lín_ini: arreglo [MAX_LÍN] de nat32           ; (la vista) dónde empieza cada renglón
     variable lín_n: arreglo [MAX_LÍN] de nat32             ; y cuánto lleva
     variable n_lín, primera, cols_vista: nat32
-    variable resultado: arreglo [300] de byte
+    variable resultado: arreglo [700] de byte
+    variable diag: arreglo [1600] de byte                  ; (TRAVELMATE-2) dónde se queda el envío, paso a paso
+    variable diag_paso: arreglo [300] de byte              ; y en una frase
+    variable diag_reg: arreglo [8192] de byte              ; lo último del registro de la red
     variable resultado2: arreglo [300] de byte
     variable fue_enviado: bool
     variable copia_en: arreglo [120] de byte
@@ -1828,6 +1831,193 @@ módulo UDisposi
         fin
     fin
 
+    ; (TRAVELMATE-2) el envío no ha salido: se mira paso a paso dónde se
+    ; queda (la tarjeta y sus cuentas, la puerta de enlace, el DNS y el
+    ; servidor por TCP, sin cifrar), para decirlo en la pantalla y dejarlo
+    ; apuntado al final de la copia (INFDISP.TXT): así el equipo que no puede
+    ; mandar el informe dice por qué. En «diag», línea a línea (437, \r\n);
+    ; en «diag_paso», la frase
+    función nombre_del_servidor(d: puntero a byte, cabe: nat32): nat32
+        variable i, k, puerto: nat32
+        puerto := 443
+        si servidor[0] = 'h' y servidor[4] = ':' entonces puerto := 80 fin     ; «http:»
+        i := 0
+        mientras servidor[i] <> 0 y no (servidor[i] = ':' y servidor[i + 1] = '/' y servidor[i + 2] = '/') hacer i := i + 1 fin
+        si servidor[i] = 0 entonces i := 0 sino i := i + 3 fin
+        k := 0
+        mientras servidor[i] <> 0 y servidor[i] <> '/' y servidor[i] <> ':' y k + 1 < cabe hacer
+            d[k] := servidor[i]
+            k := k + 1
+            i := i + 1
+        fin
+        d[k] := 0
+        si servidor[i] = ':' entonces
+            puerto := 0
+            i := i + 1
+            mientras servidor[i] >= '0' y servidor[i] <= '9' y puerto < 65536 hacer
+                puerto := puerto * 10 + (servidor[i] - '0')
+                i := i + 1
+            fin
+        fin
+        devolver puerto
+    fin
+
+    función diag_línea(l: puntero a byte)
+        si longitud(diag) + longitud(l) + 3 < 1600 entonces
+            concatenar(diag, l)
+            concatenar(diag, "\r\n")
+        fin
+        imprimir1("disposit: informe: diagnóstico: %s\n", nat32(l))
+    fin
+
+    función diagnostica()
+        variable info: Info_red
+        variable ip, r, ttl, s, puerto: nat32
+        variable ta, tb, tc: arreglo [16] de byte
+        variable host: arreglo [100] de byte
+        variable l: arreglo [300] de byte
+        variable d: arreglo [6] de nat32
+        variable puerta_bien, dns_bien, dns_no_existe, tcp_bien: bool
+        diag[0] := 0
+        diag_paso[0] := 0
+        puerto := nombre_del_servidor(host, 100)
+        si estado_red(info) <> 0 entonces
+            Textos32.copiar(diag_paso, "el servicio de red no contesta")
+            diag_línea("El servicio de red (RED.BIN) no contesta.")
+            devolver
+        fin
+        ip_a_texto(info.ip, ta)
+        ip_a_texto(info.puerta, tb)
+        ip_a_texto(info.dns, tc)
+        d[0] := nat32(dirección(info.tarjeta[0]))
+        d[1] := info.velocidad
+        d[2] := nat32(dirección(ta[0]))
+        d[3] := nat32(dirección(tb[0]))
+        d[4] := nat32(dirección(tc[0]))
+        formatear(l, 300, "Tarjeta: %s, a %u Mbit/s. IP %s, puerta de enlace %s, DNS %s.", d)
+        diag_línea(l)
+        ; la puerta de enlace (hay encaminadores que no contestan al ping: no es prueba de nada si luego lo demás va)
+        puerta_bien := falso
+        si info.puerta <> 0 entonces
+            r := ping(info.puerta, 1, 200, 32, ttl)
+            si es_error_red(r) entonces r := ping(info.puerta, 2, 200, 32, ttl) fin
+            puerta_bien := no es_error_red(r)
+            d[0] := nat32(dirección(tb[0]))
+            si puerta_bien entonces
+                formatear(l, 300, "1. La puerta de enlace (%s) contesta al ping: sí.", d)
+            sino
+                formatear(l, 300, "1. La puerta de enlace (%s) contesta al ping: NO.", d)
+            fin
+            diag_línea(l)
+        sino
+            diag_línea("1. No hay puerta de enlace (el DHCP no la ha dado).")
+        fin
+        ; el DNS
+        ip := 0
+        r := resolver(host, ip)
+        dns_bien := no es_error_red(r)
+        dns_no_existe := r = NO_RESUELVE
+        d[0] := nat32(dirección(tc[0]))
+        d[1] := nat32(dirección(host[0]))
+        si texto_a_ip(host, s) entonces
+            formatear(l, 300, "2. El servidor va por su dirección (%s): no hace falta el DNS.", dirección(d[1]))
+        sino si dns_bien entonces
+            ip_a_texto(ip, ta)
+            d[2] := nat32(dirección(ta[0]))
+            formatear(l, 300, "2. El DNS (%s) da la dirección de %s: sí (%s).", d)
+        sino
+            d[2] := nat32(texto_error_red(r))
+            formatear(l, 300, "2. El DNS (%s) da la dirección de %s: NO (%s).", d)
+        fin
+        diag_línea(l)
+        ; el servidor, por TCP (sin cifrar: solo abrir y cerrar)
+        tcp_bien := falso
+        si dns_bien entonces
+            s := conectar(ip, puerto, 800)
+            tcp_bien := no es_error_red(s)
+            d[0] := nat32(dirección(ta[0]))
+            d[1] := puerto
+            si tcp_bien entonces
+                cerrar_conexión(s)
+                formatear(l, 300, "3. Se abre una conexión con el servidor (%s, puerto %u): sí.", d)
+            sino
+                d[2] := nat32(texto_error_red(s))
+                formatear(l, 300, "3. Se abre una conexión con el servidor (%s, puerto %u): NO (%s).", d)
+            fin
+            diag_línea(l)
+        fin
+        ; las cuentas de la tarjeta, después de probar
+        si estado_red(info) = 0 entonces
+            d[0] := info.enviadas
+            d[1] := info.recibidas
+            d[2] := info.errores
+            formatear(l, 300, "Tramas de la tarjeta: %u enviadas, %u recibidas, %u con error.", d)
+            diag_línea(l)
+        fin
+        ; y la frase
+        si tcp_bien entonces
+            Textos32.copiar(diag_paso, "se llega al servidor (la conexión TCP se abre), pero la conexión segura (TLS) o su respuesta no llegan")
+        sino si dns_bien entonces
+            Textos32.copiar(diag_paso, "el DNS contesta, pero no se abre la conexión con el servidor (TCP)")
+        sino si dns_no_existe entonces
+            d[0] := nat32(dirección(tc[0]))
+            formatear(diag_paso, 300, "el DNS (%s) contesta, pero dice que el nombre del servidor no existe", d)
+        sino si puerta_bien entonces
+            d[0] := nat32(dirección(tc[0]))
+            formatear(diag_paso, 300, "la puerta de enlace contesta, pero el DNS (%s) no", d)
+        sino
+            d[0] := nat32(dirección(tb[0]))
+            formatear(diag_paso, 300, "hay IP, pero de la red local no vuelve nada: ni la puerta de enlace (%s) contesta al ping ni el DNS responde (¿la tarjeta de red recibe?)", d)
+        fin
+    fin
+
+    ; lo último del registro de la red (sin las líneas con la MAC), en UTF-8,
+    ; detrás del diagnóstico, al final de la copia; y la copia, otra vez
+    función copia_con_diagnóstico()
+        variable n, i, ini, k, j: nat32
+        variable con_mac: bool
+        variable cab: arreglo [200] de byte
+        si diag[0] = 0 entonces devolver fin
+        Textos32.copiar(cab, "\r\n== El envío no ha salido: dónde se queda (esto NO se ha mandado; está solo en esta copia) ==\r\n")
+        n_utf8 := n_utf8 + pag_437_a_utf8(cab, longitud(cab), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+        n_utf8 := n_utf8 + pag_437_a_utf8(diag, longitud(diag), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+        n := registro_red(diag_reg, 8192)
+        si no es_error_red(n) y n > 0 y n <= 8192 entonces
+            Textos32.copiar(cab, "Lo último que ha apuntado el servicio de red:\r\n")
+            n_utf8 := n_utf8 + pag_437_a_utf8(cab, longitud(cab), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+            ; (como mucho, los últimos 3.000 octetos; desde un principio de línea)
+            i := 0
+            si n > 3000 entonces
+                i := n - 3000
+                mientras i < n y diag_reg[i] <> '\n' hacer i := i + 1 fin
+                si i < n entonces i := i + 1 fin
+            fin
+            mientras i < n hacer
+                ini := i
+                con_mac := falso
+                mientras i < n y diag_reg[i] <> '\n' hacer
+                    si i + 2 < n y diag_reg[i] = 'M' y diag_reg[i + 1] = 'A' y diag_reg[i + 2] = 'C' entonces con_mac := cierto fin
+                    i := i + 1
+                fin
+                k := i - ini
+                si k > 0 y diag_reg[ini + k - 1] = '\r' entonces k := k - 1 fin
+                si no con_mac y k > 0 y n_utf8 + 2 * k + 8 < CABE_UTF8 entonces
+                    envío_utf8[n_utf8] := ' '
+                    envío_utf8[n_utf8 + 1] := ' '
+                    n_utf8 := n_utf8 + 2
+                    j := pag_437_a_utf8(dirección(diag_reg[ini]), k, dirección(envío_utf8[n_utf8]), CABE_UTF8 - 3 - n_utf8)
+                    n_utf8 := n_utf8 + j
+                    envío_utf8[n_utf8] := '\r'
+                    envío_utf8[n_utf8 + 1] := '\n'
+                    n_utf8 := n_utf8 + 2
+                fin
+                si i < n entonces i := i + 1 fin
+            fin
+        fin
+        envío_utf8[n_utf8] := 0
+        guarda_copia()
+    fin
+
     ; ¿«OK AAAAMMDD-HHMMSS-XXXX»? el número, a d
     función número_de(d: puntero a byte): bool
         variable i: nat32
@@ -1884,8 +2074,24 @@ módulo UDisposi
             si e = 0 entonces e := HTTPS_NO_VALE fin
             motivo_red(e, mot)
             dd[0] := nat32(dirección(mot[0]))
-            formatear(resultado, 300, "NO ENVIADO: %s", dd)
+            formatear(resultado, 700, "NO ENVIADO: %s", dd)
             imprimir1("disposit: informe: %s\n", nat32(dirección(resultado[0])))
+            ; (TRAVELMATE-2) si es de la red (no del reloj ni de que falte TLS.BIN),
+            ; dónde se queda: en la pantalla y al final de la copia
+            si e = TIEMPO o e = NO_RESUELVE o e = RECHAZADA o e = INALCANZABLE o e = CORTADA_RED o e = RED_CAMBIADA o e = TLS_FALLO entonces
+                diagnostica()
+                si diag_paso[0] <> 0 entonces
+                    dd[0] := nat32(dirección(mot[0]))
+                    dd[1] := nat32(dirección(diag_paso[0]))
+                    formatear(resultado, 700, "NO ENVIADO: %s. Dónde se queda: %s.", dd)
+                    imprimir1("disposit: informe: %s\n", nat32(dirección(resultado[0])))
+                fin
+                copia_con_diagnóstico()
+                si copia_en[0] <> 0 entonces
+                    dd[0] := nat32(dirección(copia_en[0]))
+                    formatear(resultado2, 300, "Copia guardada en %s, con el diagnóstico de la red al final (para mandarla a mano).", dd)
+                fin
+            fin
             devolver
         fin
         si r.largo < 1000 entonces respuesta[r.largo] := 0 sino respuesta[999] := 0 fin
