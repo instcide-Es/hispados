@@ -5700,7 +5700,7 @@ if [ -n "$HS" ] && $AQUI/nucleo32/disco.sh $Q/d.img 32 red tls navegador > $Q/di
   if saca $Q/m.img NAVEGA/NAVEGA2.INI $Q/n2.ini && [ "$(tr -d '\r' < $Q/n2.ini)" = "Movil=10.0.2.2" ]; then
     ok "lo elegido se guarda por sitio en NAVEGA2.INI («Movil=10.0.2.2»)"
   else ko "NAVEGA2.INI no tiene «Movil=10.0.2.2»: $(cat -A $Q/n2.ini 2> /dev/null | head -3)"; fi
-  # (navega 0.2.6) el menú lateral de clicgest.es («no reconoce la barra del
+  # (navega 0.2.8; hecho como 0.2.6) el menú lateral de clicgest.es («no reconoce la barra del
   # menú lateral», Carlos 06/12/2026): /lateral (tests/surf/lateral.html) a
   # 1024x600, con su ventana de 970 x 420 (la página empieza en (20, 108)):
   # el menú, fuera (transform: translateX(-100%)); el botón ☰ que pone el

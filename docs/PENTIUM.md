@@ -5869,7 +5869,7 @@ punto) y la parte `navegador` de `castel/pruebas.sh` a 1024x600
 (`servidor_pruebas.py`: `/portada`, `/panel`, `/vista`, `/ua`, `/svg.html`).
 Probado también contra clicgest.es y su demo, solo mirando.
 
-### navega 0.2.6: el menú lateral de clicgest.es
+### navega 0.2.8 (hecho como 0.2.6 sobre la 0.8.16): el menú lateral de clicgest.es
 
 *06/12/2026, rama `pentium-navega-lateral` (va a la 0.8.19).* Carlos: «El
 explorador web de Hispa-Pentium no es capaz de reconocer la barra del menú

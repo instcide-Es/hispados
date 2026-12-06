@@ -74,7 +74,7 @@ struct box *html_get_box_tree(struct hlcache_handle *h);   /* (html/html_save.h)
 typedef uint32_t u32;
 typedef uint8_t u8;
 
-#define VERSION_NAVEGADOR "0.2.6"
+#define VERSION_NAVEGADOR "0.2.8"
 
 /* ---- medidas (puntos) ---- */
 #define PEST_H 30              /* las pestañas */
