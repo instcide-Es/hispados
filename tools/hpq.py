@@ -446,6 +446,13 @@ VERSION_0817 = '0.8.17'
 # reproduc 1.2 («Copiar el CD», con Música\Artista\Disco\NN - Título), red y
 # wifi 0.8.18 y bloc 1.0.3 (dice por qué un NTFS no se deja cambiar)
 VERSION_0818 = '0.8.18'
+# (0.8.19, 06/12/2026) la auditoría del 02/12 (Claude 1) y el pegamento de ACPICA,
+# la tableta sin teclado (MARCA-BAJA, el teclado de la entrada, el táctil como
+# touchpad), el sonido del Bay Trail (LPE, con caja negra), el TravelMate 632XV
+# (OHCI, ALi M5451, CardBus, CF por PC Card, letras de unidad, DVD IDE, RTL8139),
+# la barra de «Actualizar todo», COMPAT con la carpeta del usuario, el tabulador
+# de la Consola, lo de Half-Life 1 «Anthology» en WIN32 y el menú lateral (navega 0.2.8)
+VERSION_0819 = '0.8.19'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -455,7 +462,8 @@ SISTEMA = [
     # (0.8.17) y NTFS de escribir, la PAT, Bay Trail sin ACPI e INSTALAR con clics
     # (0.8.18) y los nombres largos al escribir en la FAT (VFAT), el CD-Text, las esperas que ceden y el reloj en µs
     # (0.8.18, TRASLADO-FW) y, al arrancar, una vez, el firmware de \FIRMWARE a \HISPA\FIRMWARE (semilla.cas)
-    ('base', VERSION_0818, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.19) y la tableta sin teclado, el TravelMate, el sonido del Bay Trail y el tabulador
+    ('base', VERSION_0819, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
