@@ -536,7 +536,7 @@ SQL
   QP=$PG
   SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$QD/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
   dsh() { timeout 120 ssh $SO -i "$QD/k" root@127.0.0.1 "$@" 2>> "$QD/ssh-err.txt"; }
-  CL="MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4"
+  CL="MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4 -h 127.0.0.1 -P 3306"
   sql() { dsh "$CL -N -B < /casa/prueba/$1"; }
   dhay() { serie "$QD/serie.txt" | grep -qE -- "$1"; }
   dcuenta() { serie "$QD/serie.txt" | grep -cE -- "$1"; }
@@ -595,7 +595,7 @@ SQL
     else ko "[datos] tras el SIGKILL: antes $n2, después «$n3» | $(paste -sd '#' <<< "$c" | cut -c1-300) | $(serie "$QD/serie.txt" | grep -E '\[mariadb\].*(recover|InnoDB)|«mariadb»' | tail -6 | paste -sd '|' | cut -c1-700)"; fi
   else ko "[datos] el SIGKILL: filas $n1/$n2 «$m» | $(cat "$QD/llena.txt" | head -3 | paste -sd ' ') | $(serie "$QD/serie.txt" | grep -E '\[mariadb\]|«mariadb»' | tail -6 | paste -sd '|' | cut -c1-700)"; fi
   # MARIADB-DUMP
-  dsh "MARIADB-DUMP --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4 --skip-dump-date prueba gente" > "$QD/volcado.sql"
+  dsh "MARIADB-DUMP --defaults-extra-file=/casa/.servicios/mariadb/root.cnf --default-character-set=utf8mb4 -h 127.0.0.1 --skip-dump-date prueba gente" > "$QD/volcado.sql"
   if grep -q "^CREATE TABLE \`gente\`" "$QD/volcado.sql" && grep -q "'Begoña Ibáñez','Cádiz'" "$QD/volcado.sql" && grep -q "^-- Dump completed" "$QD/volcado.sql"; then
     ok "[datos] MARIADB-DUMP saca la tabla (con sus eñes): $(wc -c < "$QD/volcado.sql") octetos"
   else ko "[datos] MARIADB-DUMP: $(head -c 300 "$QD/volcado.sql" | paste -sd ' ')"; fi

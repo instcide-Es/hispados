@@ -57,3 +57,26 @@ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  #include <mysql/client_plugin.h>
  
  typedef struct st_mysql_client_plugin_AUTHENTICATION auth_plugin_t;
+--- a/libmariadb/include/ma_common.h
++++ b/libmariadb/include/ma_common.h
+@@ -140,4 +140,7 @@
+   do {                         \
+     mysql->net.tls_verify_status= 0; \
+   } while(0)
++#else
++/* Hispa-64: sin TLS */
++#define reset_tls_error(mysql) do { } while(0)
+ #endif
+--- a/libmariadb/libmariadb/mariadb_lib.c
++++ b/libmariadb/libmariadb/mariadb_lib.c
+@@ -74,6 +74,10 @@
+ #include <ma_tls.h>
+ #endif
+ #include <mysql/client_plugin.h>
++#ifndef HAVE_TLS
++/* Hispa-64: sin TLS no hay certificado que comprobar */
++#define ma_pvio_tls_verify_server_cert NULL
++#endif
+ #ifdef _WIN32
+ #include "shlwapi.h"
+ #include "ws2tcpip.h"

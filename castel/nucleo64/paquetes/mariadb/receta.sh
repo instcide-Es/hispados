@@ -142,7 +142,7 @@ if [ ! -f "$H/build.ninja" ]; then
      -DHISPA64_CRUZADO="$CR" -DIMPORT_EXECUTABLES="$B/anfitrion/import_executables.cmake" \
      -DCURSES_LIBRARY="$NC/lib/libncurses.a" -DCURSES_INCLUDE_PATH="$NC/include" \
      -DCMAKE_C_FLAGS="-fno-stack-protector" -DCMAKE_CXX_FLAGS="-fno-stack-protector" \
-     -DSTACK_DIRECTION=-1 -DHAVE_IB_GCC_ATOMIC_BUILTINS=1 -DHAVE_IB_GCC_ATOMIC_BUILTINS_64=1 \
+     -DSTACK_DIRECTION=-1 -DHAVE_IB_GCC_ATOMIC_BUILTINS=1 -DHAVE_IB_GCC_ATOMIC_BUILTINS_64=1 -DHAVE_TERM_H=1 \
      > cmake.log 2>&1) || { echo "receta: cmake para Hispa-64 falla (mira $H/cmake.log)" >&2; grep -B2 -A8 "CMake Error" "$H/cmake.log" | head -40 >&2; exit 1; }
 fi
 log "MariaDB para Hispa-64: ninja -j$J (mariadbd, mariadb, mariadb-dump, errmsg.sys)"

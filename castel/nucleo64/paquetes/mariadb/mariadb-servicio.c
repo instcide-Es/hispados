@@ -119,7 +119,7 @@ static int escribe_todo(int fd, const char *d, size_t n)
 /* escribir aparte, fsync y renombrar */
 static int guarda(const char *r, const char *d, mode_t modo)
 {
-	char t[512];
+	char t[1200];
 	int fd;
 
 	snprintf(t, sizeof t, "%s.nuevo", r);
@@ -137,7 +137,7 @@ static int guarda(const char *r, const char *d, mode_t modo)
 
 static int pon_opciones(const char **v, int n, int primera, const char *datadir)
 {
-	static char o_dd[600], o_sock[600], o_pid[600], o_tmp[600];
+	static char o_dd[1100], o_sock[1100], o_pid[1100], o_tmp[1100];
 
 	v[n++] = "MARIADBD";
 	v[n++] = "--defaults-file=" CNF;
@@ -161,7 +161,7 @@ static int pon_opciones(const char **v, int n, int primera, const char *datadir)
 /* la primera vez: la base del sistema en datos.nuevo, y luego datos */
 static int crea_base(const char *datos)
 {
-	char nuevo[512], cnf[512], clave[25], sql[600], cuerpo[400];
+	char nuevo[1100], cnf[1100], clave[25], sql[600], cuerpo[1400];
 	const char *v[MAX_OPC];
 	int n, tubo[2], fd, est;
 	pid_t p;
@@ -258,7 +258,7 @@ static int crea_base(const char *datos)
 
 int main(int argc, char **argv)
 {
-	char datos[512], tmp[512], mysql[600];
+	char datos[1024], tmp[1024], mysql[1100];
 	const char *v[MAX_OPC];
 	int i, n;
 	struct stat st;

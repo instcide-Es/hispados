@@ -287,3 +287,99 @@ y que al final el gestor acabe con 0 y la casa se cierre bien.
 ## 9. Lo que queda de la fase 0, y lo de la fase 1
 
 Ver la sección 73 de HISPA-64.md (el estado de cada cosa, con fechas).
+
+## La base de datos: MariaDB (fase 1, etapa 5; rama `h64srv-mariadb`)
+
+MariaDB **12.3.4** (la LTS más nueva, con soporte hasta 06/2029; GPL-2.0) es
+un **paquete aparte**, `mariadb`, con el formato de ACTUALIZAR (INFO.TXT,
+`prog/...` y SUMAS.TXT): sus fuentes no están en el repositorio.
+
+### La receta
+
+`castel/nucleo64/paquetes/mariadb/receta.sh` (en el PC; `HILOS=10`):
+
+1. baja MariaDB 12.3.4, PCRE2 10.49 y {fmt} 12.2.0 (lo que el CMake de
+   MariaDB bajaría él solo; aquí, de lo ya bajado) y ncurses 6.5, y
+   **comprueba la SHA-256 de cada uno** (en la receta);
+2. ncurses estático para Hispa-64, sin base de terminfo (linux, vt100,
+   xterm, xterm-256color y screen, dentro): lo pide readline del cliente;
+3. MariaDB para el anfitrión, solo sus programas de hacer
+   (`import_executables`: comp_err, gen_lex_hash...);
+4. MariaDB para Hispa-64 con el compilador cruzado (`programas/cxx/hispa64.cmake`,
+   estático): **InnoDB y Aria** (y lo que MariaDB no deja quitar: MyISAM,
+   MEMORY, CSV, MRG_MyISAM; y particiones), **sin** Galera, performance_schema,
+   RocksDB, Spider, CONNECT, Mroonga, ColumnStore, S3, OQGraph, plugins
+   dinámicos, systemd, jemalloc, NUMA, io_uring ni libaio; TLS en el servidor
+   con wolfSSL (el de dentro);
+5. el paquete: `build/mariadb/mariadb-12.3.4-hispa1.H64P` (y
+   `build/mariadb/paquete/prog`, para las pruebas).
+
+El parche `parches/01-conector-sin-tls.patch`: con wolfSSL de dentro, el
+conector de C (el de `MARIADB` y `MARIADB-DUMP`) pedía GnuTLS; ahora va **sin
+TLS** (habla con 127.0.0.1) y hace los resúmenes (SHA-1 de
+`mysql_native_password`) con wolfCrypt. Por eso el cliente de Hispa-64 solo
+entra con `mysql_native_password` (y `mysql_clear_password`, `dialog`): las
+cuentas, con `IDENTIFIED BY` de siempre. PHP (mysqlnd) no usa este conector.
+
+### Lo que lleva el paquete
+
+| En la unidad | Qué |
+|---|---|
+| `MARIADBD` | el servidor |
+| `MARIADB` | el cliente (`-e`, `< ARCHIVO`, y con su línea de órdenes) |
+| `MARIADB-DUMP` | las copias en SQL |
+| `MARIADB-SERVICIO` | lo que arranca el servicio (nuestro, `mariadb-servicio.c`) |
+| `MARIADB.CNF` | la configuración de Hispa |
+| `MARIADB-SISTEMA.SQL` | la base del sistema (`mysql`), como mariadb-install-db, sin las tablas de la ayuda, sin `sys` y sin `test` |
+| `errmsg.sys` | los mensajes (en inglés) |
+| `mariadb.servicio`, `MARIADB-LICENCIA.TXT` | el servicio y las licencias (GPL-2.0 y las de lo de dentro) |
+
+### El servicio
+
+    descripcion=MariaDB, la base de datos (127.0.0.1:3306)
+    orden=MARIADB-SERVICIO
+    usuario=datos
+    reinicio=si-falla
+    parada=60
+    limite_archivos=2048
+
+`MARIADB-SERVICIO` (sin intérprete de órdenes, que Hispa-64 no tiene para
+esto): en la carpeta del servicio, `/casa/.servicios/mariadb` (del usuario
+`datos`, uid 140, 0700), crea `tmp/` y, **la primera vez** (sin
+`datos/mysql`), la base del sistema: en `datos.nuevo`, con `MARIADBD
+--bootstrap` y por su entrada `MARIADB-SISTEMA.SQL` y la contraseña de
+`root` (24 letras al azar, de getrandom; `mysql_native_password` en
+`localhost`, `127.0.0.1` y `::1`), que antes se guarda en
+`/casa/.servicios/mariadb/root.cnf` (0600, `[client]`). Si todo va bien,
+`datos.nuevo` pasa a `datos` (renombrar: si se corta a medias, la vez
+siguiente se empieza otra vez; un `datos` sin `mysql` no se toca). Luego se
+**convierte** (execve) en `MARIADBD --defaults-file=/bin/MARIADB.CNF`, en
+primer plano: el gestor lo para con SIGTERM (MariaDB acaba bien,
+«Shutdown complete»; 60 s antes del SIGKILL).
+
+`MARIADB.CNF`, lo principal: todo en la carpeta del servicio (`datadir`,
+`socket`, `pid-file`, `tmpdir`), **`bind-address=127.0.0.1`**, puerto 3306,
+`skip-name-resolve`, **utf8mb4** (`utf8mb4_uca1400_ai_ci`),
+**`lower_case_table_names=1`** (la casa es FAT32: no distingue mayúsculas en
+los nombres), InnoDB de serie con **64 MB** de buffer pool y 48 MB de redo
+(cabe en un QEMU de 1 GB), sin O_DIRECT, O_DSYNC, mmap del redo ni aio del
+núcleo (`innodb_*_buffering=ON`, `*_write_through=OFF`,
+`innodb_log_file_mmap=OFF`, `innodb_use_native_aio=0`: la caché de la casa y
+fsync), `innodb_flush_log_at_trx_commit=1`, doublewrite, sin binlog, sin
+`LOAD DATA LOCAL`. Los mensajes van al registro del servicio (`SERVICIO
+registro mariadb`). Lo del administrador, en
+`/casa/.servicios/mariadb/mariadb.cnf` (se lee al final: manda).
+
+Para entrar, como administrador:
+
+    ADMIN MARIADB --defaults-extra-file=/casa/.servicios/mariadb/root.cnf -h 127.0.0.1
+
+y desde PHP, `mysqli`/PDO a `127.0.0.1:3306` con una cuenta propia
+(`CREATE USER 'web'@'127.0.0.1' IDENTIFIED BY '...'`).
+
+### Lo que le faltaba al núcleo
+
+| Archivo | Qué |
+|---|---|
+| `sistema.cas` | **rt_sigtimedwait** (128, `sigtimedwait_`): sigwait, sigwaitinfo y sigtimedwait de musl (el hilo de las señales de MariaDB espera así SIGTERM y SIGHUP); **fallocate** (285): EOPNOTSUPP en archivos (FAT y exFAT no reservan sin escribir; InnoDB escribe entonces los ceros); **fadvise64** (221): nada, 0 |
+| `procesos.cas` | `saca_de`, `abre_para_esperar` y `cierra_tras_esperar` (para rt_sigtimedwait: como Linux, las señales esperadas, abiertas mientras duerme, y sacadas sin entregarlas) |

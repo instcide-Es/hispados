@@ -1,0 +1,14 @@
+Hispa-64: el cliente «mariadb» ve las cabeceras de ncurses (curses.h, term.h) de
+CURSES_INCLUDE_PATH (las de ncurses para Hispa-64, fuera del sistema).
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+--- a/client/CMakeLists.txt
++++ b/client/CMakeLists.txt
+@@ -23,6 +23,7 @@
+   ${CMAKE_SOURCE_DIR}/sql
+   ${CMAKE_SOURCE_DIR}/strings
+   ${MY_READLINE_INCLUDE_DIR}
++  ${CURSES_INCLUDE_PATH}
+   ${CMAKE_CURRENT_BINARY_DIR}
+ )
+ 
