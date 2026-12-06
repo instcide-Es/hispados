@@ -1250,7 +1250,7 @@ if python3 -I "$I2/comossdt.py" "$I2/asus-gl553vd/DSDT.BIN" "$T/asusd"; then
     mb1 "apagar sinpruebas" "$T/e6a.txt" 256 -machine q35 $AT; c=$?
     ASUS_MENOS=" (sin SSDT3 ni SSDT5: el tope de SeaBIOS para las tablas)"
   fi
-  if [ $c = 85 ] && hay $S "^I2C-HID: en las tablas de ACPI (buscado sin AML, en 16 tablas: [0-9]* dispositivos): 2 dispositivos HID sobre I2C (PNP0C50)$" \
+  if [ $c = 85 ] && hay $S "^I2C-HID: en las tablas de ACPI (buscado sin AML, en [0-9]* tablas: [0-9]* dispositivos): 2 dispositivos HID sobre I2C (PNP0C50)$" \
      && hay $S "^  ._SB.PCI0.I2C0.TPD0: XXXX0000 (_CID PNP0C50), _STA: lo decide un método$" \
      && hay $S "^    I2cSerialBus 20h a 400 kHz por ._SB.PCI0.I2C0, de su plantilla SBFB (su _CRS no es fijo); la controladora: ._SB.PCI0.I2C0, _ADR 00150000h: 00:15.0$" \
      && hay $S "_DSM: el descriptor HID, en HID2 (lo pone su _INI) (con el GUID de HID sobre I2C)$" \
