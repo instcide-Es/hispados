@@ -47,7 +47,8 @@ static int todo_ff, todo_ceros;	/* los registros leen FFh, o 0 (y no guardan lo 
 static int divisor_lento;		/* con el divisor 4/25, el SSP va mil veces más despacio */
 static int se_frena;			/* el SSP corre hasta que han salido tantas entradas a mano; luego, mil veces más despacio */
 static int i2c_muere = -1;		/* a las tantas transferencias, el códec ya no contesta (y cada una tarda 300 ms) */
-static int ficha_sim;			/* la ficha dice «de mentira» (hay, bit 2): vale lpe_clava */
+static int ficha_sim;
+static int cr_sim;			/* (SONIDO-4) ACPI da 5 interrupciones (Bay Trail-CR) */			/* la ficha dice «de mentira» (hay, bit 2): vale lpe_clava */
 
 /* ---- el reloj ---- */
 static double ahora;			/* microsegundos */
@@ -410,7 +411,8 @@ int sim_ficha(struct lpe_ficha *f)
 	f->version = 1;
 	f->hay = ficha_sim ? 7 : 3;
 	f->base0 = 0x90A00000, f->base1 = 0x9094B000;
-	f->n_irq = 5, f->irq0 = 29, f->cr = 1;
+	/* (SONIDO-4) como el Acer de verdad (06/12): 6 interrupciones, no las 5 de «Bay Trail-CR» */
+	f->n_irq = cr_sim ? 5 : 6, f->irq0 = 29, f->cr = cr_sim;
 	f->i2c_uid = 2, f->esclavo = 0x1C, f->hz = 400000;
 	f->pad_int = 0xFED0E258, f->am_n = 2, f->am_pad[0] = 0xFED0E208, f->am_pad[1] = 0xFED0E158;
 	f->pmc = 0xFED03000;
@@ -440,8 +442,10 @@ int main(int argc, char **argv)
 	cfg[0x84 / 4] = 3;
 	cfg[0] = 0x0F288086;
 	pmc[0x6C / 4] = 2;
-	score[0x220 / 4] = score[0x250 / 4] = score[0x240 / 4] = score[0x260 / 4] = 0x2003CC80;
-	score[0x0D0 / 4] = score[0x0C0 / 4] = score[0x0F0 / 4] = score[0x0E0 / 4] = 0x2003CC81;
+	/* (SONIDO-4) las patillas, como en el Acer de verdad: las del SSP0, en su función; del SSP2, solo la salida */
+	score[0x220 / 4] = score[0x250 / 4] = score[0x240 / 4] = score[0x260 / 4] = 0x2003ED01;
+	score[0x0D0 / 4] = score[0x0C0 / 4] = score[0x0F0 / 4] = 0x2003CD00;
+	score[0x0E0 / 4] = 0x2083CC01;
 	score[0x680 / 4] = 0x2003CC81;
 	shim[0] = 0x7;
 	rt[0xFE] = 0x10EC;
@@ -468,8 +472,12 @@ int main(int argc, char **argv)
 		en_transferencias = 1;
 	else if (!strcmp(e, "registros"))
 		empieza_por_registros = 1;
-	else if (!strcmp(e, "patillas"))
+	else if (!strcmp(e, "patillas")) {
+		/* (un equipo con las del SSP0 sin poner y ACPI diciendo Bay Trail-CR) */
 		strcpy(ini_texto, "lpe_patillas=1\r\n");
+		cr_sim = 1;
+		score[0x220 / 4] = score[0x250 / 4] = score[0x240 / 4] = score[0x260 / 4] = 0x2003CC80;
+	}
 	/* (SONIDO-3) el equipo que no contesta */
 	else if (!strcmp(e, "ff"))
 		todo_ff = 1, espera = 0;
@@ -519,7 +527,7 @@ int main(int argc, char **argv)
 	if (!strcmp(e, "patillas"))
 		mira((score[0x220 / 4] & 7) == 1 && (score[0x260 / 4] & 7) == 1 && (score[0x680 / 4] & 7) == 1, "con lpe_patillas=1: las patillas del SSP0, a su función (la 1)");
 	else
-		mira((score[0x220 / 4] & 7) == 0 && (score[0x260 / 4] & 7) == 0, "las patillas del SSP0, como las dejó la BIOS (se dicen, no se tocan)");
+		mira(score[0x220 / 4] == 0x2003ED01 && score[0x0D0 / 4] == 0x2003CD00, "las patillas, como las dejó la BIOS (se dicen, no se tocan); y el puerto, el que las tiene puestas (el SSP0), aunque ACPI no diga Bay Trail-CR");
 	mira(shim[0] == 0x7, "el CSR del DSP no se toca si no hace falta (el DSP sigue parado)");
 	/* el códec, como tiene que quedar */
 	mira(rt[0x80] == 0x4000 && rt[0x81] == 0x0F03 && rt[0x82] == 0x3000 && (rt[0x64] & 0x0200),
@@ -568,6 +576,7 @@ int main(int argc, char **argv)
 	     "por el SSP0 salen 48000 tramas por segundo");
 	if (!strcmp(e, "prueba")) {
 		mira(escritas[0] > 20000 && escritas[2] > 20000, "con lpe_prueba=1: pitidos a mano por el SSP0 y por el SSP2");
+		mira(rt[0x81] == 0x0F03 && rt[0x82] == 0x3000 && !(rt[0x80] & 0x3000), "y tras los pitidos 5 y 6 (el reloj del códec, del BCLK), el reloj vuelve a MCLK");
 	}
 	if (!strcmp(e, "jack")) {
 		/* enchufado es el bit a 0 */

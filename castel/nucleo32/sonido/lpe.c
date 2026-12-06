@@ -936,6 +936,18 @@ static void patillas_ssp(int p)
 	}
 }
 
+/* (SONIDO-4) ¿están las cuatro patillas de ese SSP en su función (la 1)? */
+static int patillas_puestas(int p)
+{
+	static const u16 de[2][4] = { { 0x220, 0x250, 0x240, 0x260 }, { 0x0D0, 0x0C0, 0x0F0, 0x0E0 } };
+	int k;
+
+	for (k = 0; k < 4; k++)
+		if ((LEE(Z_SCORE, de[p ? 1 : 0][k]) & 7) != 1)
+			return 0;
+	return 1;
+}
+
 #ifndef LPE_SIM
 static int pon_zonas(void)
 {
@@ -1071,6 +1083,16 @@ int lpe_buscar(struct tarjeta *t)
 	mide_ciclos();
 	lpe_apunta("procesador: %u ciclos por milisegundo%s", ciclos_ms, ciclos_ms ? "" : " (no se sabe: los tramos de los pitidos, por la cuenta)");
 	puerto = ficha.cr ? 0 : 2;
+	/* (SONIDO-4) El puerto, por sus patillas: en el Acer One 10 (06/12) ACPI da
+	 * 6 interrupciones (no las 5 de «Bay Trail-CR») y se elegía el SSP2, que
+	 * corre por dentro pero tiene el reloj y la trama sin sacar (función 0);
+	 * el que la BIOS deja cableado al códec es el SSP0 (sus cuatro, en la 1).
+	 * Si solo uno de los dos tiene sus cuatro patillas puestas, ese */
+	if (patillas_puestas(0) != patillas_puestas(2)) {
+		puerto = patillas_puestas(0) ? 0 : 2;
+		lpe_apunta("SSP: el puerto del códec es el SSP%d: es el que tiene sus cuatro patillas en su función (el otro, no)", puerto);
+	} else
+		lpe_apunta("SSP: por las patillas no se sabe el puerto (los dos, o ninguno): el SSP%d, por las interrupciones de ACPI", puerto);
 	if ((i = ini_n("lpe_ssp", 9)) == 0 || i == 2)
 		puerto = i;
 	/* 1. el LPE, a D0, con la memoria y el DMA permitidos */
@@ -1199,6 +1221,8 @@ int lpe_buscar(struct tarjeta *t)
 				rt5640_altavoces(h == 0);
 				rt5640_auriculares(h == 1);
 				lpe_espera_ms(300);
+				if (n == 1 || n == 3)
+					rt5640_vuelca(n == 1 ? "antes de pitar por el SSP0" : "antes de pitar por el SSP2");
 				lpe_apunta("PRUEBA: %d pitido(s) por el SSP%d y %s", n, puerto, h ? "los AURICULARES" : "los ALTAVOCES");
 				for (k = 0; k < (u32)n; k++) {
 					if (pio_tono(880, 180) == 1) {
@@ -1214,6 +1238,40 @@ int lpe_buscar(struct tarjeta *t)
 			}
 		}
 		puerto = mio;
+		/* (SONIDO-4) En el Acer los cuatro pitidos salieron del SSP a su ritmo y no
+		 * se oyó ninguno. Por si al códec no le llega su reloj (MCLK, del PMC):
+		 * 5 y 6 pitidos por el puerto del códec y las DOS salidas a la vez, con
+		 * el reloj del códec sacado del propio I2S (su BCLK): 5, del de la
+		 * AIF1; 6, del de la AIF2. Lo que se oiga dice qué falla */
+		reloj_ssp = 25000000;
+		ritmo = lpe_vetado(P_SSP + puerto) ? 0 : ssp_mide();
+		if (ssp_clasifica(ritmo) && reloj_ssp == 25000000) {
+			for (h = 1; h <= 2; h++) {
+				n = 4 + h;
+				if (pitidos_mal || fuera_de_plazo() || rt5640_perdido() ||
+				    !lpe_paso(P_PITIDO + n, "%d pitidos por el SSP%d y las dos salidas, con el reloj del códec sacado del BCLK de la AIF%d", n, puerto, h))
+					continue;
+				rt5640_reloj(h);
+				rt5640_altavoces(1);
+				rt5640_auriculares(1);
+				lpe_espera_ms(300);
+				lpe_apunta("PRUEBA: %d pitido(s) por el SSP%d, altavoces y auriculares, con el reloj del códec del BCLK de la AIF%d", n, puerto, h);
+				for (k = 0; k < (u32)n; k++) {
+					if (pio_tono(880, 180) == 1) {
+						pitidos_mal = 1;
+						break;
+					}
+					lpe_espera_ms(180);
+				}
+				if (h == 1)
+					rt5640_vuelca("con el reloj del BCLK");
+				rt5640_altavoces(0);
+				rt5640_auriculares(0);
+				lpe_espera_ms(400);
+			}
+			rt5640_reloj(0);
+			lpe_espera_ms(20);
+		}
 		guarda_registro();
 	}
 	if (rt5640_perdido()) {

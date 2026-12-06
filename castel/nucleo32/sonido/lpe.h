@@ -48,6 +48,7 @@ int rt5640_auriculares(int si);
 int rt5640_jack_prepara(void);
 int rt5640_jack(void);
 int rt5640_fallos(void);
+int rt5640_reloj(int de);		/* (SONIDO-4) el PLL del códec: 0, de MCLK (19,2 MHz); 1 o 2, del BCLK de la AIF1 o de la AIF2 (3,072 MHz) */
 int rt5640_perdido(void);		/* (SONIDO-3) ha dejado de contestar: ya no se le habla */
 void rt5640_apaga(void);
 void rt5640_vuelca(const char *cuando);

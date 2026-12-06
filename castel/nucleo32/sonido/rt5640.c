@@ -209,6 +209,28 @@ int rt5640_enciende(u32 mclk, int bclk64)
 	return 0;
 }
 
+/* (SONIDO-4) de dónde saca el códec su reloj: el PLL1 desde MCLK (19,2 MHz:
+ * N = 30, K = 3, M = 3) o, sin fiarse de MCLK, desde el BCLK del propio I2S
+ * (3,072 MHz, 64 por trama a 48 kHz: N = 62, K = 2, M = 0: x 8 = 24,576 MHz),
+ * el de la AIF1 o el de la AIF2. Es lo que hace el controlador de Linux
+ * cuando no tiene MCLK */
+int rt5640_reloj(int de)
+{
+	int e = 0;
+
+	if (de == 0) {
+		e |= rt_cambia(0x80, 0x3000, 0x0000);
+		e |= rt_escribe(0x81, 0x0F03);
+		e |= rt_escribe(0x82, 0x3000);
+	} else {
+		e |= rt_cambia(0x80, 0x3000, de == 1 ? 0x1000 : 0x2000);
+		e |= rt_escribe(0x81, 0x1F02);
+		e |= rt_escribe(0x82, 0x0000);
+	}
+	lpe_apunta("códec: su reloj, del PLL1 desde %s%s", de == 0 ? "MCLK (19,2 MHz)" : de == 1 ? "el BCLK de la AIF1" : "el BCLK de la AIF2", e ? " (con fallos de I2C)" : "");
+	return e;
+}
+
 /* los altavoces (la clase D): encendidos o apagados */
 int rt5640_altavoces(int si)
 {
