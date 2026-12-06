@@ -5,6 +5,7 @@
 #   SERVICIO   el gestor de servicios y su orden
 #   HORAD      la hora por la red (el servicio «hora»)
 #   MSERV      lo de las pruebas (pruebas/mserv.c)
+#   PANEL      [fase 2] el Panel Hispa (panel/hazpanel.sh; docs/64/PANEL.md)
 # Uso: hazservidor.sh SALIDA   (la última línea dice los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -22,4 +23,6 @@ nice "$M" $CF -o "$S/HORAD" "$AQUI/horad.c"
 # shellcheck disable=SC2086
 nice "$M" $CF -o "$S/MSERV" "$AQUI/pruebas/mserv.c"
 strip --strip-unneeded "$S/SERVICIO" "$S/HORAD" "$S/MSERV"
-echo "hechos: SERVICIO HORAD MSERV"
+# [fase 2] el Panel Hispa (panel/hazpanel.sh)
+P=$("$AQUI/panel/hazpanel.sh" "$S" | tail -1 | cut -d: -f2)
+echo "hechos: SERVICIO HORAD MSERV$P"

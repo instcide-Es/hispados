@@ -1,0 +1,8 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# cron.servicio - las tareas programadas (PANEL --cron; docs/64/PANEL.md, CRON):
+# /casa/.hispa/servicios/cron.txt, cada minuto, cada tarea con su usuario.
+descripcion=Las tareas programadas (CRON: /casa/.hispa/servicios/cron.txt)
+orden=PANEL --cron
+reinicio=siempre
+espera=5
+espera_max=120

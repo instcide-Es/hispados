@@ -1,0 +1,9 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# panel-ayudante.servicio - el ayudante del Panel Hispa (uid 0; docs/64/PANEL.md):
+# una lista cerrada de acciones, solo para el uid del panel (150).
+descripcion=El ayudante del Panel Hispa (uid 0: lo que el panel puede pedir, y nada más)
+orden=PANEL --ayudante
+necesita=cortafuegos
+reinicio=siempre
+espera=2
+espera_max=60

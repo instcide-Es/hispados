@@ -23,7 +23,7 @@
 ; =============================================================================
 módulo Red64
 
-    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Hora64, Hilos64, Sinc64, Procesos, Sondeo64, Chacha64, Objet64, Redcom64, Ip64, Tcp64, Tun64
+    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Hora64, Hilos64, Sinc64, Procesos, Sondeo64, Chacha64, Objet64, Redcom64, Ip64, Tcp64, Tun64, PorCpu64
 
     constante EPERM = -1
     constante EINTR = -4
@@ -1635,7 +1635,7 @@ módulo Red64
 
     ; ¿es una de las rutas de texto de la red?
     público función es_texto_red(t: puntero a byte): bool
-        devolver igual(t, "/etc/resolv.conf") o igual(t, "/etc/hosts") o igual(t, "/etc/hostname") o igual(t, "/etc/hispa-edicion") o igual(t, "/etc/services") o igual(t, "/proc/net/route") o igual(t, "/proc/net/dev") o igual(t, "/etc/protocols") o igual(t, "/etc/localtime") o ruta_zona(t) = 2
+        devolver igual(t, "/etc/resolv.conf") o igual(t, "/etc/hosts") o igual(t, "/etc/hostname") o igual(t, "/etc/hispa-edicion") o igual(t, "/etc/services") o igual(t, "/proc/net/route") o igual(t, "/proc/net/dev") o igual(t, "/proc/stat") o igual(t, "/etc/protocols") o igual(t, "/etc/localtime") o ruta_zona(t) = 2
     fin
 
     ; hace el texto de la ruta t: el objeto (Objet64.nuevo_texto), o 0
@@ -1643,6 +1643,8 @@ módulo Red64
         variable e: Escrito
         variable i, k: nat32
         variable f: puntero a Ifz
+        variable ah, oc, so, sr: nat64
+        variable cp: puntero a Cpu
         e.cabe := 8192
         e.n := 0
         e.d := nat64(reserva(e.cabe))
@@ -1734,6 +1736,47 @@ módulo Red64
                     pon(e, "\t0\t0\t0\n")
                 fin
                 i := i + 1
+            fin
+        sino si igual(t, "/proc/stat") entonces
+            ; [Hispa-Servidor, el Panel Hispa] el uso de los procesadores, con la
+            ; forma de Linux (lo leen el panel y top): «cpu  ocupado 0 0 reposo
+            ; 0 0 0 0 0 0», la suma, y una línea por procesador; en unidades de
+            ; 2^20 ciclos del TSC desde que arrancó (lo que vale es la proporción
+            ; entre dos lecturas)
+            ah := tsc() >> 20
+            so := 0
+            sr := 0
+            k := 0
+            mientras k < 2 hacer
+                si k = 1 entonces
+                    pon(e, "cpu  ")
+                    pon_n(e, so, 0)
+                    pon(e, " 0 0 ")
+                    pon_n(e, sr, 0)
+                    pon(e, " 0 0 0 0 0 0\n")
+                fin
+                i := 0
+                mientras i < n_cpus y i < 64 hacer
+                    cp := cpu(i)
+                    si cp <> nulo entonces
+                        oc := cp.tsc_ocioso >> 20
+                        si oc > ah entonces oc := ah fin
+                        si k = 0 entonces
+                            so := so + (ah - oc)
+                            sr := sr + oc
+                        sino
+                            pon(e, "cpu")
+                            pon_n(e, nat64(i), 0)
+                            pon_c(e, ' ')
+                            pon_n(e, ah - oc, 0)
+                            pon(e, " 0 0 ")
+                            pon_n(e, oc, 0)
+                            pon(e, " 0 0 0 0 0 0\n")
+                        fin
+                    fin
+                    i := i + 1
+                fin
+                k := k + 1
             fin
         sino si igual(t, "/proc/net/dev") entonces
             pon(e, "Inter-|   Receive                                                |  Transmit\n")

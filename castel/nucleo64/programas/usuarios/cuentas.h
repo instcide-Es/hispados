@@ -16,7 +16,9 @@
 #define CUENTAS_H
 #include <stddef.h>
 
+#ifndef CU_BASE		/* (las pruebas del panel en el anfitrión la cambian al compilar) */
 #define CU_BASE "/casa/.hispa/usuarios"
+#endif
 #define CU_MAX 32
 #define CU_PRIMER_UID 1000
 #define CU_GRUPO_ADMIN 10

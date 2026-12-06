@@ -973,3 +973,32 @@ queda sin contestar** (casi siempre; sin galletas: el núcleo no las usa ahí;
 nginx no llega a ver su petición: 149 en `acceso.log`), por mirar en la red
 del núcleo. El resultado de `pruebas_servidor.sh T pila` el 07/12/2026: 17
 bien y esa mal; `anfitrion qemu` con estos cambios del núcleo, 38 bien.
+## 15. [fase 2] El Panel Hispa
+
+El panel web de administración (como aaPanel, pero propio, en español y
+accesible). Todo, en **`docs/64/PANEL.md`**; aquí, lo corto:
+
+- **PANEL** (`programas/servidor/panel/`, C, musl estático; sin PHP ni nada
+  de fuera), en tres servicios: **`panel-ayudante`** (`PANEL --ayudante`, uid
+  0: la autoridad, con una lista cerrada de acciones por un socket de Unix en
+  `/casa/.servicios/panel/`, solo para el uid 150), **`panel`** (`PANEL
+  --servicio`, usuario `panel` = uid 150, nuevo de serie en SERVICIO: HTTP/1.1
+  en 127.0.0.1:8090, con nginx delante en el 8443 con TLS poscuántico) y
+  **`cron`** (`PANEL --cron`, uid 0: las tareas programadas de
+  `/casa/.hispa/servicios/cron.txt`, crontab de 5 campos con su usuario).
+- **Entrar**: una cuenta de administrador de Hispa (Argon2id) **y siempre el
+  2FA** (TOTP del RFC 6238; el alta, con un código de la consola: `ADMIN
+  PANEL alta CUENTA`; o entera en la consola: `ADMIN PANEL 2fa CUENTA`);
+  códigos de recuperación; sesión en una galleta HttpOnly, Secure y
+  SameSite=Strict; CSRF; el 2FA reciente para lo delicado; 5 fallos desde una
+  IP la vetan en el cortafuegos del núcleo; «solo por Tailscale» (el puerto
+  del panel con `:tunel`).
+- **Apartados**: Inicio (CPU, memoria, discos, red, servicios, en vivo),
+  Servicios, Cortafuegos (puertos y vetos), Registros, Webs (nginx: un server
+  por web, PHP, redirecciones, SSL con acme.sh), Bases de datos (MariaDB),
+  Archivos, Tareas programadas, Copias, Actualizaciones, Seguridad e
+  Importar de aaPanel.
+- **En el núcleo**: `/proc/stat` (el uso de los procesadores; `red64.cas`).
+- **En SERVICIO**: el usuario `panel` (150) y la orden `lista` (una línea por
+  servicio, con tabuladores, para los programas).
+- **Pruebas**: `pruebas_servidor.sh T panel` (el anfitrión y QEMU).

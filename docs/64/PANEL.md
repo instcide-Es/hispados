@@ -1,0 +1,423 @@
+# El Panel Hispa (Hispa-Servidor, fase 2)
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+El panel web de Hispa-Servidor: lo que aaPanel hace en Linux, pero propio,
+en español, accesible y con la seguridad por delante. Rama `h64srv-panel`
+(sobre `hispa64-servidor`, fd07ed1f). Código en
+`castel/nucleo64/programas/servidor/panel/`.
+
+## 1. La idea en una línea
+
+Un programa en C (**PANEL**, musl estático, sin PHP ni nada de fuera: si PHP
+o MariaDB se rompen, el panel sigue) partido en **dos procesos que no se
+fían el uno del otro**:
+
+    navegador ──TLS 1.3 PQ──▶ nginx :8443 ──HTTP──▶ PANELD 127.0.0.1:8090 ──socket de Unix──▶ AYUDANTE (uid 0)
+                                (uid 130)            (uid 150, «panel»)                       lista CERRADA de acciones
+
+- **PANELD** (`PANEL --servicio`, servicio `panel`, usuario `panel` = uid
+  150): habla HTTP/1.1 con el mundo (lo que llega de nginx), sirve la
+  interfaz (HTML, CSS y JS propios, dentro del programa) y traduce cada
+  petición de la API en **una acción** del ayudante. No tiene ningún
+  privilegio: no lee las cuentas, ni los secretos del 2FA, ni las webs, ni
+  los registros; como uid de servicio, el núcleo solo le deja escribir en su
+  carpeta (`/casa/.servicios/panel`).
+- **AYUDANTE** (`PANEL --ayudante`, servicio `panel-ayudante`, uid 0): escucha
+  en un socket de Unix **dentro de la carpeta del panel**
+  (`/casa/.servicios/panel/ayudante.sock`), comprueba con `SO_PEERCRED` que el
+  que llama es uid 150 (y PANELD comprueba que el que contesta es uid 0), y
+  solo hace **las acciones de su lista**, cada una con sus argumentos
+  mirados (nombres con letras permitidas, rutas normalizadas y dentro de su
+  sitio, sin «..», sin alias, tamaños con tope). **Sin intérprete de
+  órdenes**: lo que ejecuta (SERVICIO, SEGURIDAD, NGINX -t, MARIADB-DUMP,
+  ACTUALIZAR, acme.sh con BUSYBOX) va con `execve` y su `argv` fijo, con el
+  usuario que toca (las pruebas de nginx como uid 130; las de MariaDB como
+  uid 140).
+- **La autoridad es el ayudante**: las contraseñas (Argon2id, la base de
+  cuentas de Hispa: `programas/usuarios/cuentas.c`), el 2FA, **las sesiones
+  y el token CSRF viven en el ayudante**. Cada acción lleva la sesión (y en
+  las que cambian algo, el CSRF): si PANELD cae en manos de alguien, sin una
+  sesión viva de un administrador no consigue nada del ayudante.
+
+Lo de por qué dos servicios y no uno con `fork` (como SSHD): cada uno tiene
+su registro, su usuario y su `SERVICIO estado`, y si PANELD se cae o se
+para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
+
+## 2. Entrar
+
+1. **Usuario y contraseña**: los de las cuentas de Hispa (las de ENTRAR y
+   USUARIOS); solo **administradores**. La comprueba el ayudante (Argon2id;
+   1 o 2 s en un equipo viejo: hace de freno).
+2. **El segundo paso (2FA), siempre**: **TOTP** (RFC 6238: HMAC-SHA1, 6
+   cifras, 30 s, se acepta el paso de antes y el de después; un código ya
+   usado no vale otra vez) o **un código de recuperación** (10, de un solo
+   uso, guardados con BLAKE2b y su sal). **Sin 2FA no se entra.**
+3. **Darse de alta en el 2FA** la primera vez. Por omisión (`alta_web=codigo`
+   en `panel.txt`), **con un código de alta de la consola**: el administrador
+   escribe en la consola del servidor `ADMIN PANEL alta CUENTA`, que da un
+   código de 10 letras (`xxxxx-xxxxx`, vale una hora y una vez); en el panel,
+   tras la contraseña buena, se escribe ese código, y solo entonces el panel
+   enseña el QR (`otpauth://totp/...`, hecho en el propio panel, ISO/IEC
+   18004, en SVG) y el secreto en base32 (160 bits, para teclearlo en Aegis,
+   FreeOTP, Google Authenticator...); hay que escribir un código bueno para
+   acabar, y salen los 10 códigos de recuperación (una vez). Así, quien solo
+   tenga la contraseña no puede darse de alta él antes que el dueño. Otras
+   maneras: `ADMIN PANEL 2fa CUENTA` lo da de alta en la consola (el QR en
+   texto, el secreto y los códigos); `alta_web=si`, el alta en la web sin
+   código (no recomendado); `alta_web=no`, solo por la consola. Si se pierde
+   el móvil y los códigos: `ADMIN PANEL 2fa-quita CUENTA`.
+4. **La sesión**: un token de 256 bits al azar (`getrandom`), en la galleta
+   `__Host-hispa` con `HttpOnly; Secure; SameSite=Strict; Path=/`; caduca a
+   los **30 minutos sin usarla** y a las **12 horas** siempre; como mucho 32
+   abiertas (la más vieja fuera). Lo que se guarda en el ayudante: el token
+   (comparado en tiempo constante), el usuario, la IP, cuándo, el último uso,
+   cuándo fue el último 2FA y el navegador (lo que dice, recortado).
+5. **CSRF**: cada sesión tiene su token CSRF (128 bits); todo POST lleva la
+   cabecera `X-Hispa-CSRF`; además, PANELD rechaza los POST con un `Origin`
+   (o `Sec-Fetch-Site`) de otro sitio. Y SameSite=Strict.
+6. **Lo delicado pide el 2FA reciente** (de los últimos 10 minutos; si no,
+   el panel lo vuelve a pedir): cambiar la contraseña, quitar el 2FA, la
+   terminal, restaurar una base de datos, importar de aaPanel, aplicar una
+   actualización, apagar o reiniciar el equipo.
+7. **Bloqueos** (como SSHD): cada contraseña mala o 2FA malo cuenta por IP;
+   **5 en 10 minutos** vetan la IP **10 minutos en el cortafuegos del
+   núcleo** (`/dev/cortafuegos`, `veta=IP:S`), y la vez siguiente el doble
+   (hasta 24 h; la reincidencia se olvida tras un día sin fallos). **Por
+   cuenta no se bloquea** (cualquiera lo usaría para dejar fuera al
+   administrador): se frena, con 5 fallos en 10 minutos, una espera de 15 s
+   que se dobla (hasta 4 minutos), **salvo desde las IP de siempre de la
+   cuenta** (las que ya entraron bien: `conocidas.txt`). Lo que se rechaza
+   por esa espera cuenta para la IP. La IP es la de la conexión; detrás de
+   nginx, la de `X-Real-IP`, **solo** si la conexión viene de 127.0.0.1 y
+   trae la marca de nginx (`X-Hispa-Nginx`: un secreto de 256 bits que el
+   ayudante pone en el `sitio.conf` del panel, que solo lee uid 130): un
+   proceso del equipo que hable con 127.0.0.1:8090 no puede decir que es
+   otra IP. Nunca se veta 127.0.0.1. La contraseña siempre pasa por Argon2id
+   (también con una cuenta que no existe o que no es de administrador: el
+   tiempo y el mensaje son los mismos).
+8. **Solo por Tailscale** (`Seguridad → Solo por Tailscale`): el puerto del
+   panel (8443) se abre en el cortafuegos con `:tunel` (solo lo que llega por
+   Tailscale o WireGuard) en vez de `:todos`. Desde Internet, el puerto ni
+   contesta.
+
+## 3. Lo que se guarda
+
+| Dónde | Qué | Quién |
+|---|---|---|
+| `/casa/.hispa/panel/panel.txt` | los ajustes: `puerto=8443`, `desde=tunel\|todos`, `alta_web=codigo\|si\|no`, `sesion_min=30` | ayudante |
+| `/casa/.hispa/panel/conocidas.txt` | las IP desde las que ha entrado bien cada cuenta (las 200 últimas) | ayudante |
+| `/casa/.hispa/panel/nginx.secreto` | la marca de nginx (X-Hispa-Nginx) | ayudante (0600) |
+| `/casa/.hispa/panel/2fa.txt` | por cuenta: el secreto TOTP (base32), el último paso usado y los códigos de recuperación (BLAKE2b con sal); los códigos de alta de la consola (BLAKE2b, una hora) | ayudante (0600) |
+| `/casa/.hispa/panel/tareas/` | lo que dicen las tareas largas (copias, certificados, actualizaciones) | ayudante |
+| `/casa/.hispa/panel/copias.txt`, `/casa/.hispa/servicios/cron.txt` | las copias programadas y las tareas programadas | ayudante |
+| `/casa/.hispa/registro/panel.log`, `panel-ayudante.log` | lo que pasa (quién entra, desde dónde, qué cambia) | SERVICIO |
+| `/casa/.servicios/panel/` | el socket del ayudante; nada más | uid 150 |
+
+`/casa/.hispa` solo la lee uid 0 (el núcleo lo niega a los demás).
+
+## 4. La API (de PANELD) y las acciones (del ayudante)
+
+PANELD: `GET /` (la página), `GET /panel.css`, `GET /panel.js`, `GET
+/qr.svg?...` (solo el de la sesión de alta), y `POST /api/ACCION` (formulario
+`application/x-www-form-urlencoded`, o el cuerpo tal cual para subir
+archivos), que contesta JSON. Cabeceras de siempre: `Content-Security-Policy:
+default-src 'self'; img-src 'self' data:; frame-ancestors 'none';
+form-action 'self'; base-uri 'none'`, `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, `Cache-Control: no-store` en la API,
+`X-Frame-Options: DENY`.
+
+El HTTP: una petición de 16 KB de cabeceras como mucho, 64 líneas, cuerpo
+con `Content-Length` (nada de `chunked`), 32 MB como mucho (subir
+archivos) y 64 KB en lo demás; 15 s para llegar la petición entera; 16
+conexiones a la vez (un proceso hijo por conexión, con su plazo); lo mal
+formado, 400 y cerrar.
+
+Entre PANELD y el ayudante: un mensaje es `u32 longitud` + campos (`u32
+longitud` + octetos), 32 MB como mucho; el primer campo, la acción; luego la
+sesión, el CSRF, la IP y el navegador (los ve el ayudante, no los decide
+PANELD), y los argumentos `clave=valor`. La respuesta: `bien`/`mal`, el
+texto para la persona y los datos (JSON).
+
+Las acciones (la lista cerrada): `entra`, `entra-2fa`, `alta-2fa`, `sesion`,
+`sal`, `sesiones`, `cierra-sesion`; `estado` (Inicio); `servicios`,
+`servicio` (arranca, para, reinicia, activa, desactiva), `registro`;
+`cortafuegos`, `abre`, `cierra`, `veta`, `perdona`; `registros`; `webs`,
+`web-crea`, `web-borra`, `web-cambia` (PHP, redirección), `web-ssl`;
+`bases`, `base-crea`, `base-borra`, `base-copia`, `base-restaura`;
+`archivos`, `archivo-lee`, `archivo-escribe`, `archivo-sube`,
+`archivo-borra`, `carpeta-crea`, `archivo-renombra`; `clave`, `quita-2fa`,
+`ajustes`; `actualizaciones`, `actualiza`; `tareas`, `tarea-pon`,
+`tarea-quita`; `copias`, `copia-pon`, `copia-quita`, `copia-ya`; `importa`;
+`tarea-mira` (lo que va diciendo una tarea larga).
+
+Las rutas de Archivos: siempre dentro de `/casa/.servicios/nginx/webs/`
+(normalizadas a mano, componente a componente: sin «..», sin «.», sin «//»,
+sin letras de control ni «\»; el último componente no puede ser un enlace).
+
+## 5. La interfaz: accesible
+
+Carlos es daltónico, y hay que poder usarlo con prisa desde el móvil:
+
+- **Nunca el color solo**: todo estado lleva **icono y texto**: «✔ En
+  marcha», «✖ Parado», «⚠ FALLIDO», «⏳ Esperando», «✔ Hecho»; los avisos,
+  «⚠ Cuidado: ...»; los errores, «✖ No se ha podido: ...». Los colores (verde
+  azulado, gris, naranja oscuro) son un extra.
+- **Letra grande** (base 19 px, títulos 24-28 px), **botones grandes** (48 px
+  de alto como mínimo, 44 en el móvil), mucho contraste (más de 7:1 en el
+  texto normal, en claro y en oscuro).
+- **Modo claro y modo oscuro**: el del sistema (`prefers-color-scheme`) y un
+  botón para cambiarlo (se guarda en el navegador).
+- **El móvil**: el menú se pliega en un botón «☰ Menú»; las tablas pasan a
+  fichas.
+- **Teclado y lectores de pantalla**: el foco se ve (un borde grueso), todo
+  se llega con Tab, cada botón dice lo que hace («Parar nginx», no «Parar»),
+  los avisos van a una zona `aria-live`.
+- **Todo en español** (ni «Dashboard», ni «Status», ni «Firewall»).
+- **Nada de fuera**: sin CDN, sin letras de Google, sin bibliotecas: el panel
+  no sale a Internet.
+
+## 6. Los apartados
+
+| Apartado | Qué hace | Estado |
+|---|---|---|
+| **Inicio** | CPU (uso, si el núcleo lo da: `/proc/stat`), memoria (`sysinfo`), disco (`statfs` de la casa y del sistema), red (`/proc/net/dev`: recibido y enviado por segundo), lo que lleva encendido, cuántos procesos; los servicios con su estado; se pone al día cada 3 s | hecho |
+| **Servicios** | la lista de SERVICIO; arrancar, parar, reiniciar, al encender sí/no; ver su registro | hecho |
+| **Cortafuegos** | encendido o no, los puertos abiertos (abrir uno: puerto, tcp/udp, desde dónde; cerrarlo), las IP vetadas (vetar a mano, perdonar), las SYN cookies | hecho |
+| **Registros** | los registros de `/casa/.hispa/registro` (los últimos 200 renglones, con buscar) | hecho |
+| **Webs** | las webs de nginx (`/casa/.servicios/nginx/webs/DOMINIO`): crear (con su carpeta y un `index.html`), PHP sí/no, redirección (a otra dirección, o de http a https), alias (www), borrar (a la papelera: `webs/.papelera/`); cada una, su `sitio.conf` (un `server`), comprobado con `NGINX -t` (como uid 130) antes de reiniciar nginx; si no pasa, se deja como estaba; SSL: pedirlo a Let's Encrypt con acme.sh (tarea larga; HTTP-01) | hecho (SSL: preparado; sin Internet no se ha probado la emisión: §12) |
+| **Bases de datos** | MariaDB (127.0.0.1:3306), con su cliente como uid 140 y `root.cnf`: crear base y usuario (contraseña al azar), borrar (escribiendo su nombre, 2FA reciente), copia (`mariadb-dump`, tarea larga, a `/casa/.servicios/mariadb/copias/`) | hecho, salvo restaurar (§12) |
+| **Archivos** | gestor dentro de las webs: ver carpetas, subir, bajar, editar texto (hasta 2 MB), crear carpeta, renombrar, borrar | hecho |
+| **Seguridad** | el 2FA (dar de alta otra vez, códigos nuevos), cambiar la contraseña, solo por Tailscale, las sesiones abiertas (cerrar una o todas las demás) | hecho |
+| **Actualizaciones** | `ACTUALIZAR estado` y `lista`, y aplicar (`--si`, tarea larga; con el 2FA reciente) | hecho (sin probar en QEMU: §12) |
+| **Tareas programadas** | CRON (servicio propio, §7): la lista, añadir (con el 2FA reciente) y quitar | hecho |
+| **Copias programadas** | de una web (tar) o de una base (volcado SQL), con su «cuándo» (una línea de CRON: `PANEL --copia NOMBRE`), a `/casa/copias`, guardando las N últimas; «hacer ahora» | hecho a disco; a otro servidor, no (§12) |
+| **FTP/SFTP** | SFTP para subir a las webs | acotado (§12) |
+| **Terminal** | WebSocket + pty, solo con el 2FA reciente | acotado (§12) |
+| **Importar de aaPanel** | su `default.db` (SQLite): las webs (con www si lo tenía) y las bases (vacías, contraseñas nuevas); primero se mira, luego se importa; el aaPanel de origen no se toca | hecho |
+
+## 7. CRON
+
+Hispa-64 no tenía cron. **CRON** (`PANEL --cron`, servicio `cron`, uid 0):
+lee `/casa/.hispa/servicios/cron.txt` (lo escribe el ayudante; también se
+puede escribir a mano), una tarea por línea con el formato de crontab de 5
+campos y el usuario:
+
+    # minuto hora día-del-mes mes día-de-la-semana usuario orden...
+    */15  *  *  *  *   web    /casa/.servicios/web/limpia.sh
+    30    3  *  *  *   root   PANEL --copia-ya diaria
+
+Los campos: `*`, números, listas `1,15`, rangos `1-5`, pasos `*/5` y `1-30/2`;
+día del mes y día de la semana, con la regla de crontab (si los dos no son
+`*`, vale cualquiera de los dos). El usuario: `root`, uno de servicio o una
+cuenta. La orden, sin intérprete (las comillas agrupan, como en
+`orden=` de SERVICIO). Cada ejecución, en su grupo de procesos, con el
+usuario (y no puede volver a uid 0), 1 hora como mucho (luego SIGTERM y
+SIGKILL al grupo); lo que dice va a `/casa/.hispa/registro/cron.log`.
+Mira la hora cada minuto en punto; si el reloj salta hacia delante (HORAD),
+no hace las de en medio; hacia atrás, no repite.
+
+## 8. nginx delante del panel
+
+Con el paquete `nginx` (rama h64srv-pila), el ayudante escribe
+`/casa/.servicios/nginx/webs/_panel/sitio.conf`:
+
+    server {
+        listen 8443 ssl;  listen [::]:8443 ssl;  http2 on;
+        server_name _;
+        ssl_certificate     /casa/.servicios/nginx/webs/_panel/certificado/fullchain.pem;
+        ssl_certificate_key /casa/.servicios/nginx/webs/_panel/certificado/clave.pem;
+        client_max_body_size 32m;
+        location / {
+            proxy_pass http://127.0.0.1:8090;
+            proxy_http_version 1.1;
+            proxy_set_header Host $http_host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Hispa-Nginx SECRETO;   # la marca (§2.7)
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $hispa_panel_upgrade;
+            proxy_read_timeout 300s;
+        }
+    }
+
+(TLS 1.3 con X25519MLKEM768, lo de `nginx.conf` del paquete.) El
+certificado: uno propio (el navegador avisa la primera vez, como en aaPanel)
+hecho con la orden `OPENSSL` del paquete `acme`, o el de un dominio de
+verdad (acme.sh). Abrir el puerto: `cf_abrir=8443/tcp:tunel` (solo
+Tailscale) o `:todos`.
+
+Sin nginx (las pruebas, o si nginx se rompe): `PANEL --servicio --directo
+IP:PUERTO` escucha en esa IP (solo con esa opción explícita, y avisa en el
+registro de que va sin TLS).
+
+## 9. Cómo se usa
+
+En el servidor (lo hará la imagen de Hispa-Servidor; mientras, a mano): el
+programa `PANEL` en la unidad, y en `/sistema/servicios/` (o en
+`/casa/.hispa/servicios/`) los tres archivos de
+`programas/servidor/panel/servicios/`: `panel-ayudante.servicio` (uid 0),
+`panel.servicio` (usuario `panel`, uid 150, `limite_memoria=512`,
+`limite_procesos=40`) y `cron.servicio` (uid 0). Luego:
+
+    ADMIN PANEL alta anamaria              (el código de alta del 2FA, una hora)
+    (en el panel: Seguridad → «Poner nginx delante (TLS)»: webs/_panel/sitio.conf,
+     su certificado propio con OPENSSL y el puerto 8443 abierto solo por Tailscale)
+
+y en el navegador, `https://IP-DE-TAILSCALE:8443/`. Sin nginx (o para probar):
+`orden=PANEL --servicio --directo 0.0.0.0:8091` y abrir el 8091 (va SIN TLS:
+solo pruebas).
+
+## 10. Las pruebas
+
+- **En el anfitrión** (`panel/pruebas/pruebas_panel.sh SALIDA`, Linux, sin
+  root; 62 de 62 el 07/12/2026, en el VPS y en el PC de Albinyana): las piezas (SHA-1 de FIPS 180-2, HMAC-SHA1
+  del RFC 2202, base32 del RFC 4648, **TOTP con los 6 vectores del RFC 6238**,
+  la ventana de ±1 paso, la repetición, 30 peticiones HTTP buenas y malas,
+  las rutas, el crontab, los dominios, el QR) y de punta a punta, con el
+  gestor, el ayudante y PANELD de verdad: la página y sus cabeceras, sin
+  Origin o de otro sitio no, la contraseña mala / de una cuenta que no es de
+  administrador / de una que no existe (el mismo mensaje), el alta con el
+  código de la consola, **el QR leído por zbarimg**, el TOTP, la galleta
+  (HttpOnly, SameSite=Strict), Inicio, Servicios (sin CSRF no; parar y
+  arrancar), Registros (sin «..»), Cortafuegos (vetar y perdonar), Webs (un
+  dominio con «;include» no; una redirección con «;}» no; su `sitio.conf`),
+  Archivos (texto con ñ, binario de 76 KB subido y bajado igual, «..» y
+  `_panel` no), el 2FA reciente (403 y confirmar; el código ya usado no),
+  Tareas (una con un salto de línea escondido, no), los códigos de
+  recuperación (uno vale una vez), cerrar las demás sesiones, salir, los
+  vetos (sin la marca de nginx no se cree X-Real-IP; con ella, 5 fallos →
+  `veta=IP:600`), ninguna contraseña en los registros, **CRON** (una tarea de
+  verdad en el minuto), una copia de una web (tar, se guardan N), las bases
+  de datos con un MARIADB de mentira (lo que se le pide; un nombre con
+  «\`; DROP», no) e **importar de un aaPanel** (un `default.db` de SQLite).
+- **En QEMU** (`pruebas_servidor.sh T panel`): Hispa-64 con `servidor` y la
+  casa en NVMe; SERVICIO arranca el ayudante, PANELD (uid 150) y CRON; la
+  misma prueba de punta a punta por la red de QEMU (directo, puerto 8091):
+  entrar con contraseña + alta del 2FA (el código, por SSH: `PANEL alta`) +
+  TOTP, Inicio con la CPU de `/proc/stat`, parar y arrancar un servicio,
+  abrir y cerrar un puerto (SEGURIDAD), vetar a mano, un registro, Webs,
+  Archivos; sin 2FA no se entra; 5 fallos desde 10.0.2.2: vetada en el
+  cortafuegos del núcleo; y apagar. **47 de 47** (07/12/2026, PC de
+  Albinyana, QEMU con KVM). El código de alta lo pone la prueba en la casa
+  como lo dejaría `PANEL alta` (con cuentas en la casa, root no entra por SSH
+  a pedirlo).
+- **Capturas** (`panel/pruebas/capturas_panel.sh OBRA SALIDA`, Chrome con
+  playwright-core): cada apartado, claro y oscuro, escritorio y móvil.
+
+## 11. La revisión de DeepSeek (abogado del diablo, 06/12/2026)
+
+Lo que se ha hecho caso:
+
+- **El alta del 2FA en la primera entrada (TOFU)**: ya no basta la
+  contraseña; por omisión, el código de alta de la consola (§2.3).
+- **Root escribiendo donde escribe una web**: todo lo de las webs y Archivos
+  se hace en un hijo que baja a uid 130 (el núcleo impide lo demás); nada
+  de uid 0 sigue enlaces de ahí.
+- **Inyección en `sitio.conf`**: el dominio, solo letras, cifras, «-» y
+  puntos (sin `_`, `*`, `;`, `{`, `$`, `#`, espacios ni saltos); la
+  redirección, `https?://` + host + ruta con letras sin nada de eso; se
+  escribe desde una plantilla fija; `_panel` y `.papelera`, reservados; y
+  `NGINX -t` antes de reiniciar (si no pasa, se deja como estaba).
+- **Cron de root**: cada tarea nueva pide el 2FA reciente; nada de saltos de
+  línea ni letras de control; el «cuándo», analizado entero.
+- **X-Real-IP**: solo con la marca de nginx (§2.7).
+- **El bloqueo de la cuenta como arma**: no hay bloqueo, hay freno, y no
+  frena desde las IP de siempre (§2.7).
+- **Fijación de sesión**: la galleta solo existe tras el 2FA; lo de antes
+  (la contraseña buena) es un billete aparte, de 3 minutos, de un uso, atado
+  a la IP, 3 por IP como mucho; al cambiar la contraseña se cierran las
+  demás sesiones.
+- **Cambiar la contraseña** pide la de ahora y el 2FA reciente; **quitar el
+  2FA**, solo en la consola.
+- **Repetición del TOTP y de los códigos**: el ayudante hace una cosa cada
+  vez y guarda el último paso (o quita el código) **antes** de dar la sesión.
+- **Tiempos y enumeración**: Argon2id siempre (una contraseña falsa para la
+  cuenta que no existe); el mismo mensaje.
+- **aaPanel**: el `default.db` se lee con SQLite **en memoria**
+  (`sqlite3_deserialize`, de solo leer), sin extensiones, sin
+  disparadores ni vistas, `DEFENSIVE`, en un hijo de uid «nadie»; de lo que
+  sale solo se usan los nombres, mirados otra vez; no se traen cuentas, ni
+  contraseñas, ni cron, ni configuraciones.
+- **CSRF**: sin `Origin` hace falta `Sec-Fetch-Site: same-origin`; si no, 403.
+- **Lo secreto en los registros**: ni contraseñas, ni códigos, ni galletas,
+  ni el secreto del TOTP (la prueba lo mira); `Cache-Control: no-store` en todo.
+
+Lo que no, y por qué:
+
+- «PANELD es parte de lo que hay que creerse»: cierto para las contraseñas
+  que pasan por él mientras alguien entra (como cualquier servidor web); se
+  documenta. Lo que se gana con el ayudante: sin una sesión viva y el 2FA
+  reciente, un PANELD comprometido no hace nada de uid 0.
+- «El socket en un sitio de root, 0660 root:panel»: el núcleo de Hispa-64 no
+  deja a un uid de servicio conectar a un socket fuera de su carpeta (se
+  mira como escribir ahí). En su carpeta, lo peor que puede hacer el panel es
+  quitarse el socket a sí mismo. Cada lado mira al otro con SO_PEERCRED.
+- `openat2(RESOLVE_BENEATH)`: el núcleo no lo tiene; lo mismo se consigue
+  bajando a uid 130 (el núcleo pone los límites).
+- «32 MB por conexión»: PANELD tiene `limite_memoria=512` y 16 conexiones; nginx
+  delante corta antes (`client_max_body_size 33m`). Subir a trozos, más
+  adelante.
+- «La lista de nombres (Host)»: con TLS y SameSite=Strict, un nombre falso
+  (DNS rebinding) no lleva la galleta; queda como mejora.
+
+## 12. Lo que falta o queda acotado
+
+- **SSL de verdad** (Let's Encrypt): la acción está (acme.sh como uid 130,
+  HTTP-01 por la carpeta de la web; al acabar, `https` en la web y nginx
+  reiniciado), pero sin Internet no se ha probado la emisión.
+- **nginx delante del panel**: `panel-nginx` escribe `webs/_panel/sitio.conf`
+  y hace el certificado propio con `OPENSSL`; falta probarlo con el paquete
+  nginx de la rama h64srv-pila (en las pruebas, el panel va directo).
+- **Bases de datos**: crear, borrar, copia (`mariadb-dump`) y la lista están;
+  probadas con un MARIADB de mentira (los argumentos y el SQL). **Restaurar**
+  y bajar una copia: falta (la acción se acota así: `MARIADB ... -e "source
+  ARCHIVO"` como uid 140, con el 2FA reciente). Probarlo con el paquete de
+  h64srv-mariadb.
+- **Copias a otro servidor**: SSHD de Hispa-64 no tiene el subsistema `sftp`
+  (ni el cliente SSH). Para añadirlo: en `sshd64.c`, el canal «subsystem
+  sftp» con el protocolo SFTP v3 (draft-ietf-secsh-filexfer-02: OPEN, READ,
+  WRITE, CLOSE, STAT, OPENDIR/READDIR, MKDIR, REMOVE, RENAME, REALPATH), dentro
+  de la casa del usuario; y en el panel, el destino `sftp:usuario@host:ruta`
+  con una llave propia. Las copias van a `/casa/copias` (tar de la web, sin
+  comprimir; o el volcado SQL).
+- **FTP/SFTP para las webs**: FTP en claro, no. SFTP: lo mismo de arriba
+  (cuando SSHD lo tenga, un usuario «sftp» por web, encerrado en su carpeta).
+- **Terminal web**: acotado. Hispa-64 tiene pty (`/dev/ptmx`, pty64.cas); el
+  plan: `GET /api/terminal` con `Upgrade: websocket` (RFC 6455) en PANELD, que
+  pide al ayudante (con el 2FA de los últimos 10 minutos) una sesión de ORDENES
+  en un pty como la cuenta que ha entrado (no root: «ADMIN» dentro), y pasa
+  los octetos; el JS, un terminal VT100 sencillo propio.
+- **Actualizaciones**: la lista (`ACTUALIZAR lista` y `estado`) y aplicar
+  (`ACTUALIZAR --si`, tarea larga, 2FA reciente) están; sin el servidor de
+  actualizaciones en la prueba, sin probar en QEMU.
+- **Un nombre para el panel** (Host permitido) y las cabeceras HSTS: con el
+  dominio que decida Carlos.
+
+## 13. «Nube y multimedia» (solo el diseño)
+
+Nextcloud (AGPL-3.0) y Jellyfin (GPL-2.0) **no entran en Hispa**: son
+paquetes aparte (formato de ACTUALIZAR, con su licencia al lado), que el
+panel instala, arranca, para y copia, como hace con nginx o MariaDB.
+
+- **Nube (Nextcloud)**: sobre la pila (nginx + PHP-FPM + MariaDB). El panel:
+  instalar (baja el paquete firmado del catálogo), crear su web
+  (`nube.DOMINIO`, PHP sí, su `sitio.conf` con lo que pide Nextcloud:
+  `client_max_body_size 10g`, las rutas de `.well-known/caldav|carddav`), su
+  base de datos y usuario (al azar), la primera cuenta (`occ`, como uid 130),
+  el espacio usado, y meterla en las copias. Las apps oficiales (Android,
+  Windows, Mac, Linux) y DAVx5 se conectan a `https://nube.DOMINIO`.
+- **Películas (Jellyfin)**: un servicio aparte (`jellyfin.servicio`, su uid
+  propio, `limite_memoria=`), en 127.0.0.1:8096, con nginx delante
+  (`cine.DOMINIO` o solo por Tailscale). **Las bibliotecas, de solo leer**: el
+  panel monta los discos de las películas (5 TB y 2 TB de CHARLIE-BOX) de
+  solo leer y se los da a Jellyfin sin mover, copiar ni renombrar nada; los
+  discos de las copias de ClicGest **no se montan nunca para esto** (el panel
+  los reconoce por su etiqueta y no los ofrece). FFmpeg, del paquete
+  (LGPL/GPL, aparte).
+- **En el panel**: un apartado «Nube y multimedia» con cada uno: ✔ En
+  marcha / ✖ Parado, instalar, arrancar, parar, la dirección, el espacio y
+  sus copias.
+- **Antes, en el núcleo**: .NET (Jellyfin) es grande: hace falta que el
+  compilador cruzado y el núcleo lo aguanten (hilos, `mmap`, `epoll` por
+  flancos); hasta entonces, la propuesta del plan sigue: Debian en
+  CHARLIE-BOX para esto, y Hispa-Servidor madurando en otro equipo.
