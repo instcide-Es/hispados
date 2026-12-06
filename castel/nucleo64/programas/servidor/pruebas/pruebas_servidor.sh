@@ -221,7 +221,7 @@ fi
 if [[ " $PARTES " == *" qemu "* ]]; then
   Q=$W/q; mkdir -p "$Q"
   falta=""
-  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
   for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy mtype ssh ssh-keygen; do command -v $h > /dev/null || falta="$falta $h"; done
   if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
     ko "[QEMU] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN)"
@@ -250,7 +250,7 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   (cd "$Q/c" && mcopy -s -i "$Q/casa.part" .hispa .ssh ::/)
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
   P22=$((20000 + RANDOM % 20000)); P70=$((P22 + 1))
-  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES; do MODS="$MODS,$T/prog/$p"; done
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
   [ -f "$T/prog/ld-musl-x86_64.so.1" ] && MODS="$MODS,$T/prog/ld-musl-x86_64.so.1"
   # shellcheck disable=SC2086
   lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
@@ -385,6 +385,48 @@ except Exception: sys.exit(1)" "$P70"; }
      && fsck.fat -n "$Q/casa2.part" > "$Q/fsck.txt" 2>&1; then
     ok "[QEMU] en la casa: activos.txt («yo=no») y los registros ($regs); fsck.fat, sin quejas"
   else ko "[QEMU] la casa: «$act» «$regs» | $(tail -3 "$Q/fsck.txt" | paste -sd ' ')"; fi
+  # sin cuentas, la consola no es de root: pide crear la primera
+  if grep -q "^Hispa-Servidor: aún no hay ninguna cuenta" <<< "$v" && ! grep -q "^ORDENES, el intérprete de órdenes" <<< "$v"; then
+    ok "[QEMU] sin cuentas, la consola no da el intérprete como uid 0: pide crear la primera cuenta"
+  else ko "[QEMU] la consola sin cuentas: $(grep -E 'ninguna cuenta|^ORDENES' <<< "$v" | head -2 | paste -sd '|')"; fi
+  # otra vez, con la consola por un socket: se crea la primera cuenta y se entra
+  rm -f "$Q/serie2.txt" "$Q/con.sock"
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu2.txt" timeout 300 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1" -display none -chardev socket,id=s0,path="$Q/con.sock",server=on,wait=off,logfile="$Q/serie2.txt" -serial chardev:s0 \
+    -monitor unix:"$Q/mon2.sock",server,nowait -machine q35 -rtc base=utc -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa -nic none
+  QP2=$PG
+  hay2() { serie "$Q/serie2.txt" | grep -qE -- "$1"; }
+  esp2() { local k; for k in $(seq 1 $(($2 * 2))); do hay2 "$1" && return 0; sleep 0.5; done; return 1; }
+  teclea() { python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1])
+for t in sys.argv[2:]:
+    s.sendall(t.encode() + b'\r'); time.sleep(1.5)
+s.close()" "$Q/con.sock" "$@"; }
+  CL='Clave-ñ€9x'
+  if esp2 "aún no hay ninguna cuenta" 120 && esp2 "Nombre \(por ejemplo" 10; then
+    teclea "Ana María" "corta" "corta"
+    esp2 "8 letras o más" 15
+    esp2 "Nombre \(por ejemplo" 15
+    teclea "Ana María" "$CL" "$CL"
+    esp2 "ENTRAR: la primera cuenta" 30
+    esp2 "Usuario: " 15
+    teclea "anamaria" "$CL"
+    esp2 "ENTRAR: entra" 30
+  fi
+  python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall(b'system_powerdown\n'); time.sleep(0.5)" "$Q/mon2.sock" 2> /dev/null
+  for _ in $(seq 1 120); do kill -0 "$QP2" 2> /dev/null || break; sleep 0.5; done
+  v2=$(serie "$Q/serie2.txt")
+  dd if="$D" of="$Q/casa3.part" bs=512 skip="$i" count=$((f - i + 1)) status=none
+  base=$(mtype -i "$Q/casa3.part" ::/.hispa/usuarios 2> /dev/null | cut -d: -f1-4)
+  if grep -q "Tiene que tener 8 letras o más" <<< "$v2" && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$v2" \
+     && grep -q "^ENTRAR: entra «anamaria» (uid 1000, administrador), su casa /casa/anamaria" <<< "$v2" && [ "$base" = "anamaria:1000:1:Ana María" ] \
+     && grep -q "^Casa: cerrada bien" <<< "$v2"; then
+    ok "[QEMU] la primera cuenta desde la consola: una contraseña corta, no; «Ana María» con «$CL» (dos veces), creada como administrador; luego se entra con ella; la base, en la casa"
+  else ko "[QEMU] la primera cuenta: «$base» | $(grep -E 'ENTRAR|cuenta|letras|Casa: cerrada' <<< "$v2" | tail -5 | paste -sd '|' | cut -c1-500)"; fi
   ne=$(grep -c "^ESTADO " <<< "$v")
   if [ "$ne" -ge 3 ]; then ok "[QEMU] el estado del sistema cada 20 s por el puerto serie (estado=20): $ne líneas ESTADO"
   else ko "[QEMU] sin líneas ESTADO ($ne)"; fi

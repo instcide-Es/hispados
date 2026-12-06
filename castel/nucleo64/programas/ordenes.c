@@ -581,12 +581,17 @@ int principal(i64 *sp)
 	{
 		u64 st[18];
 		char **e;
-		int sin = 0;
+		int sin = 0, servidor = 0;
 
-		for (e = entorno; *e; e++)
+		for (e = entorno; *e; e++) {
 			if (igual(*e, "HISPA_SIN_ENTRADA=1"))
 				sin = 1;
-		if (!sin && sis(S_GETUID_, 0, 0, 0) == 0 && sis(S_STAT_, "/casa/.hispa/usuarios", st, 0) == 0 && sis(S_STAT_, "/ENTRAR", st, 0) == 0) {
+			if (igual(*e, "HISPA_EDICION=servidor"))
+				servidor = 1;
+		}
+		/* [servidor] en la edición servidor, siempre ENTRAR: sin cuentas, pide
+		 * crear la primera (no hay consola de uid 0 sin cuenta) */
+		if (!sin && sis(S_GETUID_, 0, 0, 0) == 0 && (servidor || sis(S_STAT_, "/casa/.hispa/usuarios", st, 0) == 0) && sis(S_STAT_, "/ENTRAR", st, 0) == 0) {
 			char *a[2];
 
 			a[0] = "/ENTRAR";

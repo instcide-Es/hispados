@@ -154,7 +154,7 @@ def main():
         disco = haz_casa(q, prog, pn)
         p22 = 20000 + random.randrange(20000)
         p70 = p22 + 1
-        mods = ','.join([os.path.join(t_dir, 'HISPA64.SIM')] + [os.path.join(prog, p) for p in ('SERVICIO', 'HORAD', 'MSERV', 'SSHD', 'SEGURIDAD', 'ORDENES')])
+        mods = ','.join([os.path.join(t_dir, 'HISPA64.SIM')] + [os.path.join(prog, p) for p in ('SERVICIO', 'HORAD', 'MSERV', 'SSHD', 'SEGURIDAD', 'ORDENES', 'ENTRAR')])
         serie = os.path.join(q, 'serie.txt')
         kvm = ['-enable-kvm', '-cpu', 'host'] if os.access('/dev/kvm', os.W_OK) else []
         limite = int(args.horas * 3600) + 900
