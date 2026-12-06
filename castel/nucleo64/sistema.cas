@@ -3133,6 +3133,10 @@ módulo Sistema
             ; exFAT): vale, sin cambiar nada, como en un FAT de Linux (lo pide sqlite)
             caso 93:
                 si no fd_bien(p, a1) entonces r := EBADF sino r := 0 fin
+            ; [servidor, MariaDB] chown, lchown y fchownat: lo mismo, por la ruta
+            ; (MariaDB copia el dueño de sus registros al rotarlos)
+            caso 92, 94: r := con_ruta(p, -100, a1, 3)
+            caso 260: r := con_ruta(p, ent64(a1), a2, 3)
             caso 21: r := con_ruta(p, -100, a1, 3)
             caso 24:
                 cede()
@@ -3259,6 +3263,7 @@ módulo Sistema
             caso 268: r := con_ruta(p, ent64(a1), a2, 3)
             caso 95: r := 18                                 ; umask: 022
             caso 98: r := uso_(p, a1, a2)
+            caso 100: r := times_(p, a1)                      ; [servidor] times (MariaDB)
             caso 213:
                 si ent64(ent32(nat32(a1 yb 0xFFFFFFFF))) <= 0 entonces r := EINVAL sino r := epoll_crea(p, 0) fin
             caso 291: r := epoll_crea(p, a1)
@@ -3810,6 +3815,21 @@ módulo Sistema
         fin
         si no copia_a(p, v, nat64(dirección(ru[0])), 144) entonces devolver EFAULT fin
         devolver 0
+    fin
+
+    ; [servidor, MariaDB] times: el tiempo de procesador del proceso y de sus
+    ; hijos, en tics de 100 por segundo (sysconf(_SC_CLK_TCK) de musl), y los
+    ; tics desde el arranque
+    función times_(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [4] de nat64
+        si v <> 0 entonces
+            t[0] := p.cpu_u div 10000000
+            t[1] := p.cpu_s div 10000000
+            t[2] := p.hijos_u div 10000000
+            t[3] := p.hijos_s div 10000000
+            si no copia_a(p, v, nat64(dirección(t[0])), 32) entonces devolver EFAULT fin
+        fin
+        devolver ent64(ahora_ns() div 10000000)
     fin
 
     ; las llamadas al sistema, en marcha (después de Procesos.prepara_procesos)
