@@ -26,10 +26,11 @@ módulo Programa
     variable temporal: ent16
     variable todo: bool                         ; no dejar fuera lo que no se usa
     variable prog: nat16                        ; el módulo del programa
-    variable más_árbol: nat16                   ; lo más que ha ocupado el árbol
+    variable más_árbol: RefNudo                   ; lo más que ha ocupado el árbol
     ; y, en ese momento, lo que era de lo declarado (en todos los módulos: se
     ; queda) y de qué función era el cuerpo (su módulo y su nombre)
-    variable más_decl, más_mod, más_func: nat16
+    variable más_decl: RefNudo
+    variable más_mod, más_func: nat16
 
     ; a dónde van los trozos de una línea de datos
     constante A_NADA = 0                        ; a ningún sitio (solo se comprueba)
@@ -292,7 +293,7 @@ módulo Programa
         dp(t)
     fin
 
-    función valor_inicial(t: nat16, e: nat16)
+    función valor_inicial(t: nat16, e: RefNudo)
         variable c: N64
         variable im: arreglo [TXT] de byte
         si nk(e) = K_LISTA entonces
@@ -349,8 +350,10 @@ módulo Programa
         fin
     fin
 
-    función dato_inicial(t: nat16, ini: nat16)
-        variable tx, r, n, i, e, base: nat16
+    función dato_inicial(t: nat16, ini: RefNudo)
+        variable tx, r, n, i: nat16
+        variable e: RefNudo
+        variable base: nat16
         si tk(t) = TK_ARR entonces
             tx := 0
             si nk(ini) = K_CAD entonces
@@ -440,8 +443,10 @@ módulo Programa
     ; -------------------------------------------------------------------------
     ;  Lo que declara un módulo (antes de generar nada)
     ; -------------------------------------------------------------------------
-    función decl_global(d: nat16)
-        variable t, nm, r: nat16
+    función decl_global(d: RefNudo)
+        variable t: nat16
+        variable nm: RefNudo
+        variable r: nat16
         t := resuelve(nb(d))
         nm := na(d)
         mientras nm <> 0 hacer
@@ -461,20 +466,21 @@ módulo Programa
         fin
     fin
 
-    función publica(d: nat16, a: nat16)
+    función publica(d: RefNudo, a: nat16)
         si nmarcas(d) yb M_PUBLICO <> 0 entonces s_marca(sim_propio(el_mod, a), SM_PUBLICO) fin
     fin
 
     ; la ficha de una función por su nudo K_FUNC (CASTEL32-ÁRBOL: su campo t; nace al leerla)
-    función ficha(d: nat16): nat16
+    función ficha(d: RefNudo): nat16
         devolver nt(d)
     fin
 
     ; los parámetros de una función de 32 bits: cuatro octetos cada uno, desde
     ; [ebp+8]. La que atiende una interrupción no devuelve nada y lleva como mucho
     ; uno, el código de error que deja el procesador (en [ebp+32], tras pushad)
-    función declara_func32(d: nat16, f: nat16, m_: nat16)
-        variable p, off, n: nat16
+    función declara_func32(d: RefNudo, f: nat16, m_: nat16)
+        variable p: RefNudo
+        variable off, n: nat16
         si es_programa(m_) entonces f_marca(f, FM_VIVO) fin
         off := 8
         n := f_nparams(f)
@@ -507,8 +513,9 @@ módulo Programa
     ; [CASTEL64] los de una función de 64 bits: ocho octetos cada uno, desde
     ; [rbp+16]. La de una interrupción, como mucho uno: el número de error que
     ; deja el procesador (en [rbp+120], detrás de los quince registros)
-    función declara_func64(d: nat16, f: nat16, m_: nat16)
-        variable p, off, n: nat16
+    función declara_func64(d: RefNudo, f: nat16, m_: nat16)
+        variable p: RefNudo
+        variable off, n: nat16
         si es_programa(m_) entonces f_marca(f, FM_VIVO) fin
         off := 16
         n := f_nparams(f)
@@ -539,7 +546,10 @@ módulo Programa
     fin
 
     función declara(m_: nat16)
-        variable d, nm, t, r, f, p, off, n: nat16
+        variable d, nm: RefNudo
+        variable t, r, f: nat16
+        variable p: RefNudo
+        variable off, n: nat16
         variable lejos: bool
         ; lo que el módulo declara (aunque no se haya llegado aún a ello): manda
         ; sobre lo que traigan los módulos importados
@@ -769,16 +779,20 @@ módulo Programa
     ; -------------------------------------------------------------------------
     ;  Qué va al programa: lo fijo y, de lo demás, lo que alguien nombre
     ; -------------------------------------------------------------------------
-    función aux_dónde(x: nat16): nat32
+    función aux_dónde(x: RefNudo): nat32
         devolver nat32(nb(x)) << 16 ob na(x)
     fin
 
-    función aux_cuánto(x: nat16): nat32
+    función aux_cuánto(x: RefNudo): nat32
         devolver nat32(nt(x)) << 16 ob nc(x)
     fin
 
     función vive()
-        variable m_, d, f, r, i, k, nm, v: nat16
+        variable m_: nat16
+        variable d: RefNudo
+        variable f, r, i, k: nat16
+        variable nm: RefNudo
+        variable v: nat16
         si plano entonces ap_vivo[1][i_salir()] := cierto fin
         ; con --todo, todo va al programa
         si todo entonces
@@ -891,7 +905,8 @@ módulo Programa
     ; -------------------------------------------------------------------------
     ; el código vivo de un módulo (sus funciones y bloques de ensamblador, por orden)
     función código_de(m_: nat16)
-        variable d, f: nat16
+        variable d: RefNudo
+        variable f: nat16
         d := nb(mod_arbol[m_])
         mientras d <> 0 hacer
             si nk(d) = K_FUNC entonces
@@ -943,7 +958,9 @@ módulo Programa
 
     ; ¿hay alguna variable sin valor inicial (o R_xx) viva?
     función hay_vacío(): bool
-        variable m_, d, nm, r, i: nat16
+        variable m_: nat16
+        variable d, nm: RefNudo
+        variable r, i: nat16
         para i desde 0 hasta N_R - 1 hacer
             si r_vivo[i] entonces devolver cierto fin
         fin
@@ -970,7 +987,8 @@ módulo Programa
     ; núcleo y los programas de usuario son binarios planos con su cabecera y su
     ; pila; los de hispa32, un PE
     función escribe32(pr: nat16)
-        variable k, i, n, v, r, m_, d, nm: nat16
+        variable k, i, n, v, r, m_: nat16
+        variable d, nm: RefNudo
         variable t: arreglo [TXT] de byte
         variable vacío, plano_bin: bool
         vacío := hay_vacío()
@@ -1088,7 +1106,8 @@ módulo Programa
     ; [CASTEL64] escribir el programa de 64 bits (modelo linux64: un ELF de Linux;
     ; modelo núcleo64: el núcleo de Hispa-64, multiboot)
     función escribe64(pr: nat16)
-        variable k, i, n, v, r, m_, d, nm: nat16
+        variable k, i, n, v, r, m_: nat16
+        variable d, nm: RefNudo
         variable t: arreglo [TXT] de byte
         sl("; -----------------------------------------------------------------")
         s("; Generado por ccastel desde el m\xC3\xB3dulo ")
@@ -1158,7 +1177,8 @@ módulo Programa
     fin
 
     función escribe(pr: nat16)
-        variable k, i, n, v, r, m_, d, nm: nat16
+        variable k, i, n, v, r, m_: nat16
+        variable d, nm: RefNudo
         variable t: arreglo [TXT] de byte
         variable vacío, hay_datos: bool
         si en64 entonces
@@ -1366,7 +1386,11 @@ módulo Programa
     ;  El programa entero. Los módulos ya están cargados (Sintactico)
     ; -------------------------------------------------------------------------
     público función compila(entrada: puntero a byte, salida: puntero a byte, con_todo: bool, con_gasto: bool)
-        variable m_, d, f, r, cuerpo, marca, aux, ms, orden: nat16
+        variable m_: nat16
+        variable d: RefNudo
+        variable f, r: nat16
+        variable cuerpo, marca, aux: RefNudo
+        variable ms, orden: nat16
         variable sitio, cuánto: nat32
         todo := con_todo
         prog := n_modulos - 1

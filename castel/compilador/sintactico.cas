@@ -50,8 +50,8 @@ módulo Sintactico
     variable importados: arreglo [MAX_MODULOS + 8] de nat16     ; los módulos de «importar» del archivo
     variable n_importados: nat16
     variable nombre_modulo: nat16
-    variable raíz: nat16                        ; el K_MODULO que se está haciendo
-    variable cola_consts: nat16                 ; el último K_NOMBRE de su lista de constantes
+    variable raíz: RefNudo                        ; el K_MODULO que se está haciendo
+    variable cola_consts: RefNudo                 ; el último K_NOMBRE de su lista de constantes
     variable en_función: bool
     variable consts_fn: arreglo [MAX_CONSTS] de nat16
     variable n_consts_fn: nat16
@@ -71,7 +71,7 @@ módulo Sintactico
     ; no dan errores en su sitio (los de 64 bits sí, «falla_64»: no se
     ; comparten), salvo lo que devuelve una función de interrupción («no
     ; devuelve nada», en la posición de su tipo): ese tampoco (sin_compartir)
-    variable tnom_básico: arreglo [7] de nat16
+    variable tnom_básico: arreglo [7] de RefNudo
     variable regenerando: bool                  ; ya se está generando (cuerpo_de): los cuerpos se sueltan
     variable atiende_fn: bool                   ; se lee una «interrupción función»
     variable sin_compartir: bool                ; el tipo que se lee, con su propio nudo
@@ -145,7 +145,7 @@ módulo Sintactico
     fin
 
     ; un nudo nuevo en la posición de la pieza que toca
-    función nudo_aquí(k: byte): nat16
+    función nudo_aquí(k: byte): RefNudo
         devolver nudo(k, plin(), pcol())
     fin
 
@@ -282,8 +282,10 @@ módulo Sintactico
     ; -------------------------------------------------------------------------
     ;  El módulo y sus declaraciones
     ; -------------------------------------------------------------------------
-    función módulo_(): nat16
-        variable l, c, nombre, d, último, fin_nombre: nat16
+    función módulo_(): RefNudo
+        variable l, c, nombre: nat16
+        variable d, último: RefNudo
+        variable fin_nombre: nat16
         salta_nl()
         l := plin()
         c := pcol()
@@ -327,8 +329,8 @@ módulo Sintactico
         devolver raíz
     fin
 
-    función declaración_módulo(): nat16
-        variable d: nat16
+    función declaración_módulo(): RefNudo
+        variable d: RefNudo
         si es_pal(P_IMPORTAR, 0) entonces devolver importar_() fin
         si es_pal(P_PUBLICO, 0) entonces
             pp := pp + 1
@@ -365,8 +367,8 @@ módulo Sintactico
         devolver 0
     fin
 
-    función importar_(): nat16
-        variable d, n, último: nat16
+    función importar_(): RefNudo
+        variable d, n, último: RefNudo
         d := nudo_aquí(K_IMPORTAR)
         come_pal(P_IMPORTAR)
         último := 0
@@ -381,8 +383,9 @@ módulo Sintactico
         devolver d
     fin
 
-    función constante_(): nat16
-        variable d, nombre: nat16
+    función constante_(): RefNudo
+        variable d: RefNudo
+        variable nombre: nat16
         d := nudo_aquí(K_CONST)
         come_pal(P_CONSTANTE)
         nombre := come_id("el nombre de la constante")
@@ -400,8 +403,8 @@ módulo Sintactico
         devolver d
     fin
 
-    función decl_tipo(): nat16
-        variable d: nat16
+    función decl_tipo(): RefNudo
+        variable d: RefNudo
         d := nudo_aquí(K_TIPO)
         come_pal(P_TIPO)
         pon_a(d, come_id("el nombre del tipo"))
@@ -412,16 +415,18 @@ módulo Sintactico
 
     ; un K_NOMBRE con el nombre que viene, en la posición de la pieza que le sigue
     ; (así lo hace ccastel.py con los campos)
-    función campo_nombre(): nat16
-        variable a, n: nat16
+    función campo_nombre(): RefNudo
+        variable a: nat16
+        variable n: RefNudo
         a := come_id("el nombre de un campo")
         n := nudo_aquí(K_NOMBRE)
         pon_a(n, a)
         devolver n
     fin
 
-    función tipo_(): nat16
-        variable t, grupo, n, último, últ_grupo, i: nat16
+    función tipo_(): RefNudo
+        variable t, grupo, n, último, últ_grupo: RefNudo
+        variable i: nat16
         ; (CASTEL32-ÁRBOL) un tipo de siempre: su nudo compartido (ver tnom_básico)
         si es_cl(T_ID, 0) y no sin_compartir entonces
             i := at_interna(val(0))
@@ -495,12 +500,12 @@ módulo Sintactico
     fin
 
     ; cambia la clase de un nudo recién hecho
-    función pon_k(n: nat16, k: byte)
+    función pon_k(n: RefNudo, k: byte)
         poner_byte(seg_ar + n, 0, k)
     fin
 
-    función variable_(global_: bool): nat16
-        variable d, n, último: nat16
+    función variable_(global_: bool): RefNudo
+        variable d, n, último: RefNudo
         d := nudo_aquí(K_VAR)
         si global_ entonces pon_marca(d, M_GLOBAL) fin
         come_pal(P_VARIABLE)
@@ -523,8 +528,12 @@ módulo Sintactico
     fin
 
     ; una expresión, o una lista entre paréntesis para un arreglo
-    función inicial(): nat16
-        variable marca, marca_ar, l, c, primero, último, e, n: nat16
+    función inicial(): RefNudo
+        variable marca: nat16
+        variable marca_ar: RefNudo
+        variable l, c: nat16
+        variable primero, último, e: RefNudo
+        variable n: nat16
         si es_op(O_PAR_A, 0) entonces
             marca := pp
             marca_ar := marca_árbol()
@@ -561,8 +570,12 @@ módulo Sintactico
         devolver expr()
     fin
 
-    función función_(): nat16
-        variable f, fi, p, último, marca, i, n: nat16
+    función función_(): RefNudo
+        variable f: RefNudo
+        variable fi: nat16
+        variable p, último, marca: RefNudo
+        variable i: nat16
+        variable n: RefNudo
         variable s: Segmento
         f := nudo_aquí(K_FUNC)
         come_pal(P_FUNCION)
@@ -611,8 +624,8 @@ módulo Sintactico
         devolver f
     fin
 
-    función parámetro(): nat16
-        variable p: nat16
+    función parámetro(): RefNudo
+        variable p: RefNudo
         p := nudo_aquí(K_PARAM)
         si es_id(a_ref, 0) y es_cl(T_ID, 1) entonces
             pp := pp + 1
@@ -637,8 +650,8 @@ módulo Sintactico
     fin
 
     ; un bloque de sentencias: hasta fin, sino, caso o «si no:». Devuelve la primera (o 0)
-    función bloque(): nat16
-        variable primera, última, s: nat16
+    función bloque(): RefNudo
+        variable primera, última, s: RefNudo
         primera := 0
         última := 0
         salta_nl()
@@ -657,8 +670,9 @@ módulo Sintactico
         devolver primera
     fin
 
-    función sentencia(): nat16
-        variable s, e, l, c: nat16
+    función sentencia(): RefNudo
+        variable s, e: RefNudo
+        variable l, c: nat16
         si es_pal(P_VARIABLE, 0) entonces devolver variable_(falso) fin
         si es_pal(P_CONSTANTE, 0) entonces devolver constante_() fin
         si es_pal(P_SI, 0) entonces devolver si_() fin
@@ -708,8 +722,8 @@ módulo Sintactico
         devolver 0
     fin
 
-    función si_(): nat16
-        variable s: nat16
+    función si_(): RefNudo
+        variable s: RefNudo
         s := nudo_aquí(K_SI)
         come_pal(P_SI)
         pon_a(s, expr())
@@ -727,8 +741,8 @@ módulo Sintactico
         devolver s
     fin
 
-    función mientras_(): nat16
-        variable s: nat16
+    función mientras_(): RefNudo
+        variable s: RefNudo
         s := nudo_aquí(K_MIENTRAS)
         come_pal(P_MIENTRAS)
         pon_a(s, expr())
@@ -738,8 +752,8 @@ módulo Sintactico
         devolver s
     fin
 
-    función para_(): nat16
-        variable s, s2, v: nat16
+    función para_(): RefNudo
+        variable s, s2, v: RefNudo
         s := nudo_aquí(K_PARA)
         come_pal(P_PARA)
         v := nudo_aquí(K_REF)
@@ -761,8 +775,8 @@ módulo Sintactico
         devolver s
     fin
 
-    función según_(): nat16
-        variable s, k, último, v, últ_val: nat16
+    función según_(): RefNudo
+        variable s, k, último, v, últ_val: RefNudo
         variable hay_otro: bool
         s := nudo_aquí(K_SEGUN)
         come_pal(P_SEGUN)
@@ -819,8 +833,8 @@ módulo Sintactico
         devolver s
     fin
 
-    función ensamblador_(): nat16
-        variable s: nat16
+    función ensamblador_(): RefNudo
+        variable s: RefNudo
         variable r: Segmento
         s := nudo_aquí(K_ASM)
         come_pal(P_ENSAMBLADOR)
@@ -837,8 +851,8 @@ módulo Sintactico
     fin
 
     ; los argumentos de una llamada, con sus paréntesis: el primer K_ARG (o 0)
-    función argumentos(): nat16
-        variable primero, último, g: nat16
+    función argumentos(): RefNudo
+        variable primero, último, g: RefNudo
         come_op(O_PAR_A)
         primero := 0
         último := 0
@@ -868,16 +882,16 @@ módulo Sintactico
     ;  o | y | no | comparaciones | + - ob xob | * div mod yb << >> | unarios
     ; -------------------------------------------------------------------------
     ; un K_BIN con la posición de su operando izquierdo
-    función binario(op: byte, izq: nat16): nat16
-        variable n: nat16
+    función binario(op: byte, izq: RefNudo): RefNudo
+        variable n: RefNudo
         n := nudo(K_BIN, nlin(izq), ncol(izq))
         pon_op(n, op)
         pon_a(n, izq)
         devolver n
     fin
 
-    función expr(): nat16
-        variable izq, n: nat16
+    función expr(): RefNudo
+        variable izq, n: RefNudo
         izq := e_y()
         mientras es_pal(P_O, 0) hacer
             pp := pp + 1
@@ -888,8 +902,8 @@ módulo Sintactico
         devolver izq
     fin
 
-    función e_y(): nat16
-        variable izq, n: nat16
+    función e_y(): RefNudo
+        variable izq, n: RefNudo
         izq := e_no()
         mientras es_pal(P_Y, 0) hacer
             pp := pp + 1
@@ -900,8 +914,8 @@ módulo Sintactico
         devolver izq
     fin
 
-    función e_no(): nat16
-        variable n: nat16
+    función e_no(): RefNudo
+        variable n: RefNudo
         si es_pal(P_NO, 0) entonces
             n := nudo_aquí(K_UN)
             pon_op(n, O_NO)
@@ -921,8 +935,8 @@ módulo Sintactico
         devolver 0
     fin
 
-    función e_cmp(): nat16
-        variable izq, n: nat16
+    función e_cmp(): RefNudo
+        variable izq, n: RefNudo
         variable op: byte
         izq := e_suma()
         op := comparación()
@@ -939,8 +953,8 @@ módulo Sintactico
         devolver izq
     fin
 
-    función e_suma(): nat16
-        variable izq, n: nat16
+    función e_suma(): RefNudo
+        variable izq, n: RefNudo
         variable op: byte
         izq := e_mul()
         mientras cierto hacer
@@ -956,8 +970,8 @@ módulo Sintactico
         devolver izq
     fin
 
-    función e_mul(): nat16
-        variable izq, n: nat16
+    función e_mul(): RefNudo
+        variable izq, n: RefNudo
         variable op: byte
         izq := e_unario()
         mientras cierto hacer
@@ -973,8 +987,8 @@ módulo Sintactico
         devolver izq
     fin
 
-    función e_unario(): nat16
-        variable n: nat16
+    función e_unario(): RefNudo
+        variable n: RefNudo
         si es_op(O_MENOS, 0) entonces
             n := nudo_aquí(K_UN)
             pon_op(n, O_MENOS)
@@ -992,8 +1006,8 @@ módulo Sintactico
         devolver postfijo()
     fin
 
-    función postfijo(): nat16
-        variable e, n: nat16
+    función postfijo(): RefNudo
+        variable e, n: RefNudo
         e := primario()
         mientras cierto hacer
             si es_op(O_COR_A, 0) entonces
@@ -1017,8 +1031,9 @@ módulo Sintactico
         devolver e
     fin
 
-    función primario(): nat16
-        variable n, nombre: nat16
+    función primario(): RefNudo
+        variable n: RefNudo
+        variable nombre: nat16
         variable s: Segmento
         variable cl: byte
         s := ranura(0)
@@ -1077,9 +1092,9 @@ módulo Sintactico
     ;  Los archivos: el programa y los módulos que importa (el Cargador)
     ; -------------------------------------------------------------------------
     ; lee un archivo entero: devuelve su K_MODULO
-    función lee(ruta: puntero a byte): nat16
+    función lee(ruta: puntero a byte): RefNudo
         variable estado: byte
-        variable r: nat16
+        variable r: RefNudo
         copiar_hasta(archivo_error, ruta, MAX_RUTA)
         si no lex_abre(ruta) entonces
             m("no puedo leer ")
@@ -1193,8 +1208,8 @@ módulo Sintactico
         m(".cas")
     fin
 
-    función tiene_principal(árbol: nat16): bool
-        variable d: nat16
+    función tiene_principal(árbol: RefNudo): bool
+        variable d: RefNudo
         d := nb(árbol)
         mientras d <> 0 hacer
             si nk(d) = K_FUNC y na(d) = a_principal entonces devolver cierto fin
@@ -1206,10 +1221,11 @@ módulo Sintactico
     ; el archivo del módulo que se importa (desde el archivo ruta_m, en esa
     ; línea y columna): deja su ruta y devuelve su árbol. Un archivo que se
     ; llame así pero sea un programa (con principal()) no vale: se sigue buscando
-    función busca(nombre: nat16, ruta_m: puntero a byte, lin: nat16, col: nat16, ruta: puntero a byte): nat16
+    función busca(nombre: nat16, ruta_m: puntero a byte, lin: nat16, col: nat16, ruta: puntero a byte): RefNudo
         variable programas: arreglo [200] de byte
         variable archivo: arreglo [14] de byte
-        variable i, n, árbol: nat16
+        variable i, n: nat16
+        variable árbol: RefNudo
         carpeta_de(ruta_m, carpetas[0])
         carpeta_propia(carpetas[n_carpetas])
         n := n_carpetas
@@ -1275,10 +1291,14 @@ módulo Sintactico
 
     ; carga un módulo (si no se da su árbol, lo lee) y, antes, los que
     ; importa. Devuelve su número en la tabla de módulos de Base
-    función carga(ruta: puntero a byte, árbol: nat16): nat16
+    función carga(ruta: puntero a byte, árbol: RefNudo): nat16
         variable importa: arreglo [MAX_MODULOS] de byte
         variable ruta2: arreglo [MAX_RUTA] de byte
-        variable n_importa, nombre, d, n, nm, i, j, otro: nat16
+        variable n_importa, nombre: nat16
+        variable d, n: RefNudo
+        variable nm, i: nat16
+        variable j: RefNudo
+        variable otro: nat16
         variable repetido: bool
         si árbol = 0 entonces árbol := lee(ruta) fin
         nombre := na(árbol)
@@ -1355,8 +1375,9 @@ módulo Sintactico
     ; vuelve a analizar el cuerpo de una función (su K_FUNC, del módulo de ese
     ; número) y devuelve su primera sentencia (0 si está vacío). Los nudos se
     ; crean donde vaya el árbol: quien llama pone la marca y lo suelta
-    público función cuerpo_de(func: nat16, mód: nat16): nat16
-        variable fi, d, n: nat16
+    público función cuerpo_de(func: RefNudo, mód: nat16): RefNudo
+        variable fi: nat16
+        variable d, n: RefNudo
         si abierto <> mód entonces
             si no lex_abre(mod_ruta[mód]) entonces
                 m("no puedo leer ")

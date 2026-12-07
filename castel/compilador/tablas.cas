@@ -575,7 +575,7 @@ módulo Tablas
     ; -------------------------------------------------------------------------
     ;  Fichas de las funciones
     ; -------------------------------------------------------------------------
-    público función func_nueva(nudo_: nat16, m_: nat16): nat16
+    público función func_nueva(nudo_: RefNudo, m_: nat16): nat16
         variable f: nat16
         f := sim_párrafos(2)
         poner_palabra(seg_sim + f, 0, nudo_)
@@ -584,7 +584,7 @@ módulo Tablas
         devolver f
     fin
 
-    público función f_nudo(f: nat16): nat16
+    público función f_nudo(f: nat16): RefNudo
         devolver leer_palabra(seg_sim + f, 0)
     fin
 

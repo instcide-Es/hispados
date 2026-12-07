@@ -11,6 +11,9 @@
 ; =============================================================================
 módulo Medidas
 
+    ; (CASTEL32-REF32) la referencia a un nudo del árbol
+    público tipo RefNudo = nat16
+
     ; ---- Base: los nombres, los textos y el árbol (en párrafos de 16 octetos) ----
     público constante PARRAFOS_AT = 0xF000      ; 960 K de nombres
     público constante PARRAFOS_CAD = 0xF000     ; 960 K de textos

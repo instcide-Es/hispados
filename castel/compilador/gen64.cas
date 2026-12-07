@@ -10,7 +10,7 @@
 ; =============================================================================
 módulo Gen64
 
-    importar Base, Tablas, Cuentas
+    importar Medidas, Base, Tablas, Cuentas
 
     público variable l64_principal: nat16
 
@@ -50,47 +50,47 @@ módulo Gen64
         t[0] := 0
     fin
 
-    público función l64_lugar_de(e: nat16, emitir: bool, ref r: Lugar): bool
+    público función l64_lugar_de(e: RefNudo, emitir: bool, ref r: Lugar): bool
         devolver falso
     fin
 
-    público función l64_lugar(e: nat16, t: puntero a byte)
+    público función l64_lugar(e: RefNudo, t: puntero a byte)
         t[0] := 0
     fin
 
-    público función l64_lugar_fijo(e: nat16, t: puntero a byte): bool
+    público función l64_lugar_fijo(e: RefNudo, t: puntero a byte): bool
         devolver falso
     fin
 
-    público función l64_limpio(e: nat16): bool
+    público función l64_limpio(e: RefNudo): bool
         devolver falso
     fin
 
-    público función l64_inmediato(e: nat16, t: puntero a byte): bool
+    público función l64_inmediato(e: RefNudo, t: puntero a byte): bool
         devolver falso
     fin
 
-    público función l64_inm64(e: nat16, t: puntero a byte): bool
+    público función l64_inm64(e: RefNudo, t: puntero a byte): bool
         devolver falso
     fin
 
-    público función l64_opnd(e: nat16, t: puntero a byte): ent16
+    público función l64_opnd(e: RefNudo, t: puntero a byte): ent16
         devolver -1
     fin
 
     público función l64_ajusta(te: nat16, t: nat16)
     fin
 
-    público función l64_salta(e: nat16, destino: nat16, si_: bool)
+    público función l64_salta(e: RefNudo, destino: nat16, si_: bool)
     fin
 
-    público función l64_expr(e: nat16)
+    público función l64_expr(e: RefNudo)
     fin
 
-    público función l64_expr64(e: nat16)
+    público función l64_expr64(e: RefNudo)
     fin
 
-    público función l64_llamada(e: nat16)
+    público función l64_llamada(e: RefNudo)
     fin
 
     público función l64_napoyo(): nat16

@@ -228,7 +228,8 @@ módulo Base
     ; ---- los bloques de memoria lejana ----
     ; (cuántos: PARRAFOS_AT, PARRAFOS_CAD y PARRAFOS_AR, de Medidas)
     público variable seg_at, seg_cad, seg_ar: Segmento
-    variable libre_at, libre_cad, libre_ar: nat16
+    variable libre_at, libre_cad: nat16
+    variable libre_ar: RefNudo                  ; (CASTEL32-REF32)
     variable cubos_at: arreglo [CUBOS_AT] de nat16
     variable cubos_cad: arreglo [CUBOS_CAD] de nat16
 
@@ -244,7 +245,7 @@ módulo Base
     público constante MAX_RUTA = 64
     público variable n_modulos: nat16
     público variable mod_nombre: arreglo [MAX_MODULOS] de nat16         ; el átomo
-    público variable mod_arbol: arreglo [MAX_MODULOS] de nat16          ; su K_MODULO
+    público variable mod_arbol: arreglo [MAX_MODULOS] de RefNudo          ; su K_MODULO
     público variable mod_ruta: arreglo [MAX_MODULOS] de arreglo [MAX_RUTA] de byte
     público variable mod_n_importa: arreglo [MAX_MODULOS] de byte       ; cuántos importa
     público variable mod_importa: arreglo [MAX_MODULOS] de arreglo [MAX_MODULOS] de byte
@@ -457,8 +458,8 @@ módulo Base
     ;  El árbol
     ; -------------------------------------------------------------------------
     ; un nudo nuevo de esa clase, con su posición y todo lo demás a cero
-    público función nudo(k: byte, lin: nat16, col: nat16): nat16
-        variable r: nat16
+    público función nudo(k: byte, lin: nat16, col: nat16): RefNudo
+        variable r: RefNudo
         variable s: Segmento
         r := libre_ar
         ; (lo llenan lo declarado en todos los módulos, que se queda, y el cuerpo
@@ -479,99 +480,99 @@ módulo Base
     fin
 
     ; por dónde va el árbol, para soltar luego lo que se añada (el cuerpo de una función)
-    público función marca_árbol(): nat16
+    público función marca_árbol(): RefNudo
         devolver libre_ar
     fin
 
-    público función suelta_árbol(marca: nat16)
+    público función suelta_árbol(marca: RefNudo)
         libre_ar := marca
     fin
 
-    público función nk(n: nat16): byte
+    público función nk(n: RefNudo): byte
         devolver leer_byte(seg_ar + n, 0)
     fin
 
-    público función nop(n: nat16): byte
+    público función nop(n: RefNudo): byte
         devolver leer_byte(seg_ar + n, 1)
     fin
 
-    público función nlin(n: nat16): nat16
+    público función nlin(n: RefNudo): nat16
         devolver leer_palabra(seg_ar + n, 2)
     fin
 
-    público función ncol(n: nat16): nat16
+    público función ncol(n: RefNudo): nat16
         devolver leer_byte(seg_ar + n, 4)
     fin
 
-    público función nmarcas(n: nat16): byte
+    público función nmarcas(n: RefNudo): byte
         devolver leer_byte(seg_ar + n, 5)
     fin
 
-    público función na(n: nat16): nat16
+    público función na(n: RefNudo): RefNudo
         devolver leer_palabra(seg_ar + n, 6)
     fin
 
-    público función nb(n: nat16): nat16
+    público función nb(n: RefNudo): RefNudo
         devolver leer_palabra(seg_ar + n, 8)
     fin
 
-    público función nc(n: nat16): nat16
+    público función nc(n: RefNudo): RefNudo
         devolver leer_palabra(seg_ar + n, 10)
     fin
 
-    público función nsig(n: nat16): nat16
+    público función nsig(n: RefNudo): RefNudo
         devolver leer_palabra(seg_ar + n, 12)
     fin
 
-    público función nt(n: nat16): nat16
+    público función nt(n: RefNudo): nat16
         devolver leer_palabra(seg_ar + n, 14)
     fin
 
     ; el número de un K_NUM
-    público función nv(n: nat16): nat32
+    público función nv(n: RefNudo): nat32
         devolver nat32(leer_palabra(seg_ar + n, 8)) << 16 ob leer_palabra(seg_ar + n, 6)
     fin
 
-    público función pon_op(n: nat16, op: byte)
+    público función pon_op(n: RefNudo, op: byte)
         poner_byte(seg_ar + n, 1, op)
     fin
 
-    público función pon_marca(n: nat16, marca: byte)
+    público función pon_marca(n: RefNudo, marca: byte)
         poner_byte(seg_ar + n, 5, leer_byte(seg_ar + n, 5) ob marca)
     fin
 
-    público función quita_marca(n: nat16, marca: byte)
+    público función quita_marca(n: RefNudo, marca: byte)
         poner_byte(seg_ar + n, 5, leer_byte(seg_ar + n, 5) yb nob marca)
     fin
 
-    público función pon_a(n: nat16, v: nat16)
+    público función pon_a(n: RefNudo, v: RefNudo)
         poner_palabra(seg_ar + n, 6, v)
     fin
 
-    público función pon_b(n: nat16, v: nat16)
+    público función pon_b(n: RefNudo, v: RefNudo)
         poner_palabra(seg_ar + n, 8, v)
     fin
 
-    público función pon_c(n: nat16, v: nat16)
+    público función pon_c(n: RefNudo, v: RefNudo)
         poner_palabra(seg_ar + n, 10, v)
     fin
 
-    público función pon_sig(n: nat16, v: nat16)
+    público función pon_sig(n: RefNudo, v: RefNudo)
         poner_palabra(seg_ar + n, 12, v)
     fin
 
-    público función pon_t(n: nat16, v: nat16)
+    público función pon_t(n: RefNudo, v: nat16)
         poner_palabra(seg_ar + n, 14, v)
     fin
 
-    público función pon_v(n: nat16, v: nat32)
+    público función pon_v(n: RefNudo, v: nat32)
         poner_palabra(seg_ar + n, 6, nat16(v))
         poner_palabra(seg_ar + n, 8, nat16(v >> 16))
     fin
 
     ; un K_NUM nuevo con ese valor
-    público función nudo_num(v: nat32, lin: nat16, col: nat16): nat16
-        variable n: nat16
+    público función nudo_num(v: nat32, lin: nat16, col: nat16): RefNudo
+        variable n: RefNudo
         n := nudo(K_NUM, lin, col)
         pon_v(n, v)
         devolver n
@@ -840,7 +841,7 @@ módulo Base
         devolver libre_cad
     fin
 
-    público función gasto_árbol(): nat16
+    público función gasto_árbol(): RefNudo
         devolver libre_ar
     fin
 

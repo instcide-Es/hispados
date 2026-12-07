@@ -11,6 +11,10 @@
 ; =============================================================================
 módulo Medidas
 
+    ; (CASTEL32-REF32) la referencia a un nudo del árbol: aquí, de 16 bits
+    ; (en 32 y 64 bits, compilador/32/medidas.cas y 64/medidas.cas)
+    público tipo RefNudo = nat16
+
     ; ---- Base: los nombres, los textos y el árbol (en párrafos de 16 octetos) ----
     público constante PARRAFOS_AT = 0x0D00      ; 52 K de nombres (el núcleo de Hispa-Pentium 0.6 pasa de 40; el de la 0.8, todo junto, de 48)
     público constante PARRAFOS_CAD = 0x0F00     ; 60 K de textos (el núcleo de Hispa-Pentium pasa de 40; el de la 0.8 usa 50: los 4 K que faltaban a los nombres)

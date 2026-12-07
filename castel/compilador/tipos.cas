@@ -9,7 +9,7 @@
 ; =============================================================================
 módulo Tipos
 
-    importar Base, Tablas, Cuentas, Textos
+    importar Medidas, Base, Tablas, Cuentas, Textos
 
     ; -------------------------------------------------------------------------
     ;  Tipos: su base, si son iguales y cómo se dicen
@@ -158,8 +158,10 @@ módulo Tipos
         falla(lin, col)
     fin
 
-    público función resuelve(t: nat16): nat16
-        variable r, base, c, nm, tt, off, off2, tipo2: nat16
+    público función resuelve(t: RefNudo): nat16
+        variable r, base: nat16
+        variable c, nm: RefNudo
+        variable tt, off, off2, tipo2: nat16
         variable n: N64
         según nk(t)
             caso K_TNOM:
@@ -224,7 +226,7 @@ módulo Tipos
     ; -------------------------------------------------------------------------
     ;  Lugares y variables
     ; -------------------------------------------------------------------------
-    público función es_lugar(e: nat16): bool
+    público función es_lugar(e: RefNudo): bool
         variable k: byte
         k := nk(e)
         si k = K_REF entonces devolver es_var(na(e)) fin
@@ -235,7 +237,7 @@ módulo Tipos
     ; -------------------------------------------------------------------------
     ;  Constantes: el valor de e si se sabe al compilar
     ; -------------------------------------------------------------------------
-    función no_cabe(e: nat16)
+    función no_cabe(e: RefNudo)
         m("la cuenta con constantes no cabe en 32 bits")
         falla(nlin(e), ncol(e))
     fin
@@ -259,7 +261,7 @@ módulo Tipos
         fin
     fin
 
-    función const_bin(e: nat16, ref v: N64): bool
+    función const_bin(e: RefNudo, ref v: N64): bool
         variable a, b: N64
         variable ca, cb, largo_, signo: bool
         variable op: byte
@@ -351,9 +353,10 @@ módulo Tipos
         devolver cierto
     fin
 
-    función const_cruda(e: nat16, ref v: N64): bool
+    función const_cruda(e: RefNudo, ref v: N64): bool
         variable k, i: byte
-        variable r, x: nat16
+        variable r: nat16
+        variable x: RefNudo
         variable ancho32: bool
         variable uno: N64
         k := nk(e)
@@ -420,7 +423,7 @@ módulo Tipos
     fin
 
     ; el valor de e si es una constante. (De un nudo que no lo es, se recuerda.)
-    público función const(e: nat16, ref v: N64): bool
+    público función const(e: RefNudo, ref v: N64): bool
         si nmarcas(e) yb M_NO_CONST <> 0 entonces devolver falso fin
         si const_cruda(e, v) entonces devolver cierto fin
         pon_marca(e, M_NO_CONST)
@@ -428,7 +431,7 @@ módulo Tipos
     fin
 
     ; ¿es e una constante? (sin querer su valor)
-    público función es_const(e: nat16): bool
+    público función es_const(e: RefNudo): bool
         variable v: N64
         devolver const(e, v)
     fin
@@ -450,8 +453,9 @@ módulo Tipos
         si es_lit(t) y no n_cabe32(v) entonces falla_rango(v, " no cabe en 32 bits", lin, col) fin
     fin
 
-    público función tipo_de_tamaño(e: nat16): nat16
-        variable x, a, t: nat16
+    público función tipo_de_tamaño(e: RefNudo): nat16
+        variable x, a: RefNudo
+        variable t: nat16
         x := nb(e)
         si x = 0 o nsig(x) <> 0 o na(x) <> 0 entonces
             m("tamaño() lleva un tipo o una variable")
@@ -472,7 +476,7 @@ módulo Tipos
     ; -------------------------------------------------------------------------
     ;  El tipo de una expresión (con sus comprobaciones)
     ; -------------------------------------------------------------------------
-    público función tipo_de(e: nat16): nat16
+    público función tipo_de(e: RefNudo): nat16
         variable t: nat16
         t := nt(e)
         si t = 0 entonces
@@ -484,11 +488,11 @@ módulo Tipos
     fin
 
     ; las comprobaciones de tipos de e, si no se están haciendo ya
-    público función comprueba(e: nat16)
+    público función comprueba(e: RefNudo)
         si nt(e) = 0 y nmarcas(e) yb M_TIPANDO = 0 entonces tipo_de(e) fin
     fin
 
-    público función valor_tipo(e: nat16): nat16
+    público función valor_tipo(e: RefNudo): nat16
         variable t: nat16
         t := tipo_de(e)
         si tk(t) = TK_NADA entonces
@@ -502,7 +506,7 @@ módulo Tipos
         devolver t
     fin
 
-    función tipo_crudo(e: nat16): nat16
+    función tipo_crudo(e: RefNudo): nat16
         variable k: byte
         variable t, to, ti, r, off, tc: nat16
         variable v: N64
@@ -625,7 +629,7 @@ módulo Tipos
         devolver 0
     fin
 
-    función falla_bool_op(op: byte, t: nat16, x: nat16)
+    función falla_bool_op(op: byte, t: nat16, x: RefNudo)
         m("«")
         m_op(op)
         m("» une condiciones (bool), no un ")
@@ -637,7 +641,7 @@ módulo Tipos
     fin
 
     ; el operando x (de tipo t) de una cuenta: tiene que ser un número
-    función cuenta_con(op: byte, t: nat16, x: nat16)
+    función cuenta_con(op: byte, t: nat16, x: RefNudo)
         variable txt: arreglo [8] de byte
         variable n: nat16
         si es_num(t) entonces devolver fin
@@ -659,7 +663,7 @@ módulo Tipos
         falla(nlin(x), ncol(x))
     fin
 
-    función tipo_bin(e: nat16): nat16
+    función tipo_bin(e: RefNudo): nat16
         variable op: byte
         variable ta, tb: nat16
         variable pa, pb, signo: bool
@@ -742,8 +746,9 @@ módulo Tipos
     ;  Llamadas
     ; -------------------------------------------------------------------------
     ; cuántos argumentos lleva la llamada
-    público función n_args(e: nat16): nat16
-        variable x, n: nat16
+    público función n_args(e: RefNudo): nat16
+        variable x: RefNudo
+        variable n: nat16
         n := 0
         x := nb(e)
         mientras x <> 0 hacer
@@ -754,8 +759,8 @@ módulo Tipos
     fin
 
     ; el argumento número i (desde 0): su expresión
-    público función arg(e: nat16, i: nat16): nat16
-        variable x: nat16
+    público función arg(e: RefNudo, i: nat16): RefNudo
+        variable x: RefNudo
         x := nb(e)
         mientras i > 0 hacer
             x := nsig(x)
@@ -765,8 +770,9 @@ módulo Tipos
     fin
 
     ; comprueba que la llamada lleva de n a nmax argumentos, y ninguno con nombre
-    función args_simples(e: nat16, n: nat16, nmax: nat16)
-        variable x, hay: nat16
+    función args_simples(e: RefNudo, n: nat16, nmax: nat16)
+        variable x: RefNudo
+        variable hay: nat16
         x := nb(e)
         mientras x <> 0 hacer
             si na(x) <> 0 entonces
@@ -798,7 +804,7 @@ módulo Tipos
     fin
 
     ; «qué» (y, si hay átomo, «nombre()») es un número
-    público función número(a: nat16, qué: puntero a byte, at: nat16)
+    público función número(a: RefNudo, qué: puntero a byte, at: nat16)
         variable t: nat16
         t := valor_tipo(a)
         si no es_num(t) entonces
@@ -830,8 +836,9 @@ módulo Tipos
     fin
 
     ; interrupción(n, reg: valor, ...): las comprobaciones
-    función prepara_int(e: nat16)
-        variable x, otro, a, t: nat16
+    función prepara_int(e: RefNudo)
+        variable x, otro, a: RefNudo
+        variable t: nat16
         variable v: N64
         variable r, s: arreglo [3] de byte
         variable cr, cs: byte
@@ -898,8 +905,10 @@ módulo Tipos
         fin
     fin
 
-    función tipo_llamada(e: nat16): nat16
-        variable nm, r, f, x, p, a, t, ta, n: nat16
+    función tipo_llamada(e: RefNudo): nat16
+        variable nm, r, f: nat16
+        variable x, p, a: RefNudo
+        variable t, ta, n: nat16
         variable i: byte
         nm := na(e)
         si es_var(nm) entonces
@@ -1081,7 +1090,7 @@ módulo Tipos
     ;  ¿Se puede guardar e en algo de tipo dest? Si no, error. «qué» y, si
     ;  hay átomo, «nombre» dicen de qué se habla
     ; -------------------------------------------------------------------------
-    público función compatible(dest: nat16, e: nat16, qué: puntero a byte, at: nat16)
+    público función compatible(dest: nat16, e: RefNudo, qué: puntero a byte, at: nat16)
         variable t: nat16
         variable v: N64
         variable c: bool
@@ -1151,8 +1160,9 @@ módulo Tipos
     ; -------------------------------------------------------------------------
     ;  constante NOMBRE = cuenta o texto
     ; -------------------------------------------------------------------------
-    público función decl_const(d: nat16)
-        variable r, e: nat16
+    público función decl_const(d: RefNudo)
+        variable r: nat16
+        variable e: RefNudo
         variable v: N64
         declarado(na(d), nlin(d), ncol(d), falso)
         e := nb(d)
