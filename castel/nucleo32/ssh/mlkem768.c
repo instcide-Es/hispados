@@ -10,6 +10,8 @@
  *    entre la clave buena y la del «rechazo implícito», por máscara.
  *  - El encapsulado mira la clave pública como pide la norma (7.2: que
  *    ByteEncode12(ByteDecode12(ek)) sea ek: todos los coeficientes < q).
+ *  - Lo secreto que queda en la pila (m, K‖r, la clave del rechazo, s, los
+ *    ruidos y las esponjas) se borra al acabar con borra(), que no se quita.
  *  - mlkem_prueba(): una vuelta entera (clave, encapsular, desencapsular, la
  *    misma clave; y con el texto cifrado cambiado, otra: la del rechazo).
  */
@@ -26,6 +28,16 @@
 #define DU 10
 #define DV 4
 
+/* borrar lo secreto: por un puntero volatile, para que el compilador no lo
+ * quite (un memset de algo que ya no se lee es un almacenamiento muerto, y
+ * con -O2 desaparece); como borra() de mldsa65.c */
+static void borra(void *p, size_t n)
+{
+	volatile uint8_t *v = (volatile uint8_t *)p;
+	while (n--)
+		*v++ = 0;
+}
+
 static void sha3(unsigned bits, const uint8_t *a, size_t na, const uint8_t *b, size_t nb, uint8_t *h)
 {
 	esponja e;
@@ -35,6 +47,7 @@ static void sha3(unsigned bits, const uint8_t *a, size_t na, const uint8_t *b, s
 		esp_absorbe(&e, b, nb);
 	esp_cierra(&e, 0x06);
 	esp_exprime(&e, h, bits / 8);
+	borra(&e, sizeof e);
 }
 
 /* H (SHA3-256), G (SHA3-512), J y PRF (SHAKE256) */
@@ -50,6 +63,7 @@ static void shake256(const uint8_t *a, size_t na, const uint8_t *b, size_t nb, u
 		esp_absorbe(&e, b, nb);
 	esp_cierra(&e, 0x1f);
 	esp_exprime(&e, s, ns);
+	borra(&e, sizeof e);
 }
 
 /* ---- la aritmética módulo q ---- */
@@ -190,6 +204,7 @@ static void cbd2(poli f, const uint8_t sigma[32], uint8_t n)
 		int r = x - y;
 		f[i] = (int16_t)(r + ((r >> 31) & Q));
 	}
+	borra(b, sizeof b);
 }
 
 /* ---- codificar ---- */
@@ -262,8 +277,9 @@ static void pke_claves(const uint8_t d[32], uint8_t ek[MLKEM_EK], uint8_t dk[384
 		codifica(dk + 384 * i, s[i], 12);
 	}
 	memcpy(ek + 384 * K, rho, 32);
-	memset(s, 0, sizeof s);
-	memset(g, 0, sizeof g);
+	borra(s, sizeof s);
+	borra(e, sizeof e);
+	borra(g, sizeof g);
 }
 
 static void pke_cifra(const uint8_t ek[MLKEM_EK], const uint8_t m[32], const uint8_t r[32], uint8_t c[MLKEM_CT])
@@ -308,9 +324,10 @@ static void pke_cifra(const uint8_t ek[MLKEM_EK], const uint8_t m[32], const uin
 	for (j = 0; j < N; j++)
 		v[j] = comprime(v[j], DV);
 	codifica(c + 32 * DU * K, v, DV);
-	memset(y, 0, sizeof y);
-	memset(e1, 0, sizeof e1);
-	memset(e2, 0, sizeof e2);
+	borra(y, sizeof y);
+	borra(e1, sizeof e1);
+	borra(e2, sizeof e2);
+	borra(mu, sizeof mu);
 }
 
 static void pke_descifra(const uint8_t dk[384 * K], const uint8_t c[MLKEM_CT], uint8_t m[32])
@@ -337,8 +354,8 @@ static void pke_descifra(const uint8_t dk[384 * K], const uint8_t c[MLKEM_CT], u
 	for (j = 0; j < N; j++)
 		w[j] = comprime(resta(v[j], w[j]), 1);
 	codifica(m, w, 1);
-	memset(s, 0, sizeof s);
-	memset(w, 0, sizeof w);
+	borra(s, sizeof s);
+	borra(w, sizeof w);
 }
 
 /* ---- ML-KEM (algoritmos 16 a 18 y 19 a 21) ---- */
@@ -362,6 +379,17 @@ int mlkem_ek_vale(const uint8_t ek[MLKEM_EK])
 	return !mal;
 }
 
+int mlkem_dk_vale(const uint8_t dk[MLKEM_DK])
+{
+	/* (7.3, la comprobación de la clave secreta) H(ek) de dentro, la de su ek */
+	uint8_t h[32];
+	unsigned i, dif = 0;
+	H(dk + 384 * K, MLKEM_EK, h);
+	for (i = 0; i < 32; i++)
+		dif |= h[i] ^ dk[384 * K + MLKEM_EK + i];
+	return !dif;
+}
+
 int mlkem_encapsula_de(const uint8_t ek[MLKEM_EK], const uint8_t m[32], uint8_t c[MLKEM_CT], uint8_t ss[32])
 {
 	uint8_t h[32], g[64];
@@ -372,7 +400,7 @@ int mlkem_encapsula_de(const uint8_t ek[MLKEM_EK], const uint8_t m[32], uint8_t 
 	G(m, 32, h, 32, g);
 	pke_cifra(ek, m, g + 32, c);
 	memcpy(ss, g, 32);
-	memset(g, 0, sizeof g);
+	borra(g, sizeof g);
 	return 0;
 }
 
@@ -393,9 +421,10 @@ void mlkem_desencapsula(const uint8_t dk[MLKEM_DK], const uint8_t c[MLKEM_CT], u
 	masc = (uint8_t)(((dif | (0u - dif)) >> 31) - 1);
 	for (i = 0; i < 32; i++)
 		ss[i] = (uint8_t)((g[i] & masc) | (kb[i] & ~masc));
-	memset(m, 0, sizeof m);
-	memset(g, 0, sizeof g);
-	memset(kb, 0, sizeof kb);
+	borra(m, sizeof m);
+	borra(g, sizeof g);
+	borra(kb, sizeof kb);
+	borra(c2, sizeof c2);
 }
 
 /* ---- la prueba ---- */

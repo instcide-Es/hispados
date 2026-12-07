@@ -16,6 +16,18 @@
 int firmacat_comprueba(const uint8_t *cat, size_t n, const uint8_t *fir, size_t nf, const uint8_t ed[32],
 		       const uint8_t *pq, char *por, size_t cabe, char *corto, size_t cabe_corto);
 
+/* [contra el catálogo congelado] ¿vale aún el catálogo (cat, n; ya
+ * comprobado con firmacat_comprueba)? Tiene que traer una línea, y solo
+ * una, «caduca=AAAA-MM-DDThh:mm:ssZ» (UTC; la pone catalogo64.py al firmar:
+ * va firmada), y «ahora» (segundos desde 1970, UTC) no puede pasar de ella
+ * más de FIRMACAT_MARGEN (por los relojes que van mal). 0 vale; 1 vale, pero
+ * ya ha pasado la fecha (dentro del margen: en «por», el aviso); -1 no vale
+ * (sin caduca=, mal escrita, repetida o caducado), con «por» y «corto» como
+ * en firmacat_comprueba. En «caduca» (si no es NULL), la fecha (0 si no hay). */
+#define FIRMACAT_MARGEN (3 * 86400)
+int firmacat_vigente(const uint8_t *cat, size_t n, int64_t ahora, int64_t *caduca, char *por, size_t cabe, char *corto,
+		     size_t cabe_corto);
+
 /* las cifras hexadecimales de «t» (2·n) a «d»: 0 bien, -1 si no lo son */
 int firmacat_hex(const char *t, uint8_t *d, size_t n);
 

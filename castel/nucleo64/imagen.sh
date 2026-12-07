@@ -222,6 +222,23 @@ if [ "$EDICION" = servidor ]; then
   done
   [ $np -gt 0 ] || echo "imagen.sh: [servidor] sin paquetes de la pila (PAQUETES_DE: ${PAQUETES_DE:-$R0/build/paquetes $R0/build/mariadb}): el CD irá sin ellos" >&2
 fi
+# [contra la vuelta atrás] la serie del catálogo publicado cuando se hace la
+# imagen, en la unidad (/ACTUALIZA.SER): ACTUALIZAR no acepta ninguno de serie
+# más baja, aunque aún no haya /sistema/ACTUALIZA.SER (recién instalado).
+# SERIE_CATALOGO=N, o CATALOGO_PUBLICADO=ruta de su CATALOGO.TXT (su «serie=»).
+# Sin ninguna de las dos, no va (vale lo de «caduca=»: los viejos ya caducaron)
+rm -f "$S/prog/ACTUALIZA.SER"
+SERIE0=${SERIE_CATALOGO:-}
+if [ -z "$SERIE0" ] && [ -n "${CATALOGO_PUBLICADO:-}" ]; then
+  SERIE0=$(tr -d '\r' < "$CATALOGO_PUBLICADO" | sed -n 's/^serie=\([0-9][0-9]*\)$/\1/p' | head -1)
+  [ -n "$SERIE0" ] || { echo "imagen.sh: CATALOGO_PUBLICADO=$CATALOGO_PUBLICADO no trae «serie=»" >&2; exit 1; }
+fi
+if [ -n "$SERIE0" ]; then
+  case "$SERIE0" in *[!0-9]*) echo "imagen.sh: SERIE_CATALOGO=$SERIE0 no es un número" >&2; exit 1 ;; esac
+  if [ -f "$S/prog/ACTUALIZAR" ]; then printf '%s\n' "$SERIE0" > "$S/prog/ACTUALIZA.SER"; fi
+elif [ "$MODO" != prueba ] && [ -f "$S/prog/ACTUALIZAR" ]; then
+  echo "imagen.sh: sin SERIE_CATALOGO ni CATALOGO_PUBLICADO: la imagen va sin /ACTUALIZA.SER (la serie del catálogo de ahora)" >&2
+fi
 # [0.13.0, SB-2] con FIRMA=, la lista de la unidad (el nombre y el SHA-256 de
 # cada archivo, y de HISPA64.SIM), dentro de HISPA64.BIN: antes de hacer
 # HISPA64.INS (lleva el núcleo) y de firmarlo. El núcleo no deja entrar en la
