@@ -1021,7 +1021,7 @@ accesible). Todo, en **`docs/64/PANEL.md`**; aquí, lo corto:
   servicio, con tabuladores, para los programas).
 - **Pruebas**: `pruebas_servidor.sh T panel` (el anfitrión y QEMU).
 
-## 16. El TCP con muchas conexiones a la vez
+## 17. El TCP con muchas conexiones a la vez
 
 **El fallo.** En la parte «pila» de la prueba, el anfitrión abre 150
 conexiones a nginx (por el reenvío de slirp, con la tarjeta e1000 de QEMU) y
