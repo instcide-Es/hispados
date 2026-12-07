@@ -56,7 +56,7 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
 3. **Darse de alta en el 2FA** la primera vez. Por omisión (`alta_web=codigo`
    en `panel.txt`), **con un código de alta de la consola**: el administrador
    escribe en la consola del servidor `ADMIN PANEL alta CUENTA`, que da un
-   código de 10 letras (`xxxxx-xxxxx`, vale una hora y una vez); en el panel,
+   código de 10 letras (`xxxxx-xxxxx`; **vale 15 minutos y una sola vez**: se borra al usarlo); en el panel,
    tras la contraseña buena, se escribe ese código, y solo entonces el panel
    enseña el QR (`otpauth://totp/...`, hecho en el propio panel, ISO/IEC
    18004, en SVG) y el secreto en base32 (160 bits, para teclearlo en Aegis,
@@ -304,7 +304,7 @@ solo pruebas).
   Albinyana, QEMU con KVM). El código de alta lo pone la prueba en la casa
   como lo dejaría `PANEL alta` (con cuentas en la casa, root no entra por SSH
   a pedirlo).
-- **Capturas** (`panel/pruebas/capturas_panel.sh OBRA SALIDA`, Chrome con
+- **Capturas** (`panel/pruebas/capturas_qemu.sh` en QEMU y `capturas.js`, Chrome con
   playwright-core): cada apartado, claro y oscuro, escritorio y móvil.
 
 ## 11. La revisión de DeepSeek (abogado del diablo, 06/12/2026)
@@ -413,6 +413,39 @@ Lo que no, y por qué:
   lado maestro a PANELD por el socket (`SCM_RIGHTS`); PANELD une los dos.
   Media hora sin nada, se cierra. La página: una línea para escribir y lo que
   sale (sin colores: `TERM=dumb`), Ctrl+C.
+
+## 12 bis. La tercera vuelta (07/12/2026): lo de por omisión
+
+- **Por omisión, el panel solo se ve por Tailscale (o WireGuard) y en el
+  propio equipo**: `panel.txt` dice `desde=tunel` si no hay nada; **al
+  arrancar**, el ayudante mira lo guardado en `seguridad.txt` y, si el puerto
+  del panel (8443) está abierto de otra manera (por ejemplo `:todos`), lo
+  deja en `8443/tcp:tunel` (con SEGURIDAD) y lo dice en su registro; lo mismo
+  al poner nginx delante. PANELD, en 127.0.0.1:8090. **Abrirlo a Internet**
+  es una casilla de Seguridad, con un aviso claro, una pregunta y el 2FA
+  reciente. Probado en QEMU: con «8443/tcp:todos» en la casa al instalar,
+  tras arrancar queda «:tunel»; con nginx delante, desde fuera de Tailscale
+  el 8443 ni contesta, y tras «abrir a Internet», sí.
+- **El código de alta del 2FA**: de un solo uso (se borra de `2fa.txt` al
+  usarlo) y **15 minutos** (antes, una hora). Probado: usado, no vale otra vez;
+  pasado su tiempo, no vale (en el anfitrión, con un tiempo más corto solo en
+  modo de prueba: `HISPA_PANEL_ALTA_S`).
+- **El certificado propio** (P-256, el de por omisión) y **su huella SHA-256**
+  (SHA-256 escrito desde FIPS 180-4): sale al hacerlo (en la respuesta y en el
+  registro del ayudante, que es la consola con `servicios=eco`), en Seguridad,
+  y con **`ADMIN PANEL huella`** en la consola. Probado: es la misma que da
+  `openssl x509 -fingerprint -sha256` del certificado que sirve nginx.
+- **Un dominio** (Seguridad → «Un dominio para el panel»): la acción
+  `panel-dominio` pide **panel.DOMINIO** a Let's Encrypt (acme.sh como «web»,
+  HTTP-01 por `webs/panel.DOMINIO/publico`) y lo pone en vez del propio. Sin
+  probar contra pebble (queda acotado).
+- **Las capturas**, desde **Hispa-64 en QEMU** con datos de ejemplo
+  (`panel/pruebas/capturas_qemu.sh` en el PC y `capturas.js` con Chrome):
+  nada del equipo donde se hacen. Se quita `capturas_panel.sh` (las sacaba
+  en el anfitrión). Las pruebas del anfitrión no escriben nada del equipo en
+  el repositorio (lo que dicen va a su carpeta de salida, fuera).
+- **Pruebas** (07/12/2026): anfitrión 71 de 71; QEMU `panel` + `panel-pila`
+  (con el anfitrión dentro) 138 de 138, en el PC de Albinyana.
 
 ## 13. Lo que falta o queda acotado
 

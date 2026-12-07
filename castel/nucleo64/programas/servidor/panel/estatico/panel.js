@@ -47,7 +47,7 @@
     if (n == null) return '—';
     const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let x = Number(n);
     while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; }
-    return (i ? x.toFixed(x < 10 ? 1 : 0) : x) .toString().replace('.', ',') + ' ' + u[i];
+    return (i ? x.toFixed(x < 10 ? 1 : 0) : Math.round(x).toString()).replace('.', ',') + ' ' + u[i];
   };
   const duracion = (s) => {
     if (s < 0) return '';
@@ -280,7 +280,7 @@
       const usada = d.mem_total - d.mem_libre, pm = d.mem_total ? 100 * usada / d.mem_total : 0;
       f.push(el('section', { clase: 'ficha' }, el('h2', { texto: 'Memoria' }), el('div', { clase: 'cifra', texto: Math.round(pm) + ' %' }), barra(pm, 'Memoria usada'),
         el('p', { clase: 'detalle', texto: `${octetos(usada)} usados de ${octetos(d.mem_total)}` })));
-      for (const k of d.discos || []) {
+      for (const k of (d.discos || []).filter((x) => x.total > 0)) {
         const u = k.total - k.libre, p = k.total ? 100 * u / k.total : 0;
         f.push(el('section', { clase: 'ficha' }, el('h2', { texto: 'Disco: ' + k.nombre }), el('div', { clase: 'cifra', texto: Math.round(p) + ' %' }), barra(p, 'Disco ' + k.nombre),
           el('p', { clase: 'detalle', texto: `${octetos(k.libre)} libres de ${octetos(k.total)} (${k.ruta})` })));
