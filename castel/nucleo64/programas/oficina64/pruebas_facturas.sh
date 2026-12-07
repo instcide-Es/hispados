@@ -369,6 +369,25 @@ for f in sorted(os.listdir(d)):
     open(os.path.join(d, f[:-4] + '.png'), 'wb').write(b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw, 6)) + ch(b'IEND', b''))
 PY
 fi
+# (auditoría 06/12/2026) un borrador con más de 8 tipos de IVA (la base del
+# 9.º se sumaba al 8.º, con otro tipo: la cuota salía mal) y otro con un precio
+# fuera de los topes (el producto se salía de 64 bits, y de 128): no se emiten
+( cd "$T/w" && cp m.fac topes.fac
+  "$F" --nueva topes.fac 2026- - 1 > /dev/null 2>&1; "$F" --nueva topes.fac 2026- - 1 > /dev/null 2>&1
+  python3 -I - topes.fac << 'PY2'
+import sys
+p = sys.argv[1]; t = open(p, encoding='utf-8').read().split('\n\n')
+b = [i for i, s in enumerate(t) if 'estado=borrador' in s]
+t[b[-2]] = t[b[-2]].rstrip('\n') + '\n' + '\n'.join('linea=Cosa %d\t1\t10\t0\t%d\t' % (k, k) for k in range(1, 10))
+t[b[-1]] = t[b[-1]].rstrip('\n') + '\nlinea=Isla\t1\t1000000000000\t0\t21\t'
+open(p, 'w', encoding='utf-8').write('\n\n'.join(t))
+PY2
+  ) 
+tp1=$(cd "$T/w" && "$F" --emite topes.fac "Borrador 1" 2>&1); tp2=$(cd "$T/w" && "$F" --emite topes.fac "Borrador 2" 2>&1)
+if grep -q 'más de 8 tipos de IVA distintos' <<< "$tp1" && grep -q 'fuera de lo que se puede facturar' <<< "$tp2" \
+   && ! grep -q -E 'Sanitizer|runtime error' <<< "$tp1$tp2"; then
+  ok "(auditoría) no se emite un borrador con más de 8 tipos de IVA ni uno con un precio fuera de los topes"
+else ko "(auditoría) los topes: «$(head -c 300 <<< "$tp1")» «$(head -c 300 <<< "$tp2")»"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]

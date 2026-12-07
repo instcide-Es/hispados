@@ -1195,7 +1195,7 @@ Hola desde el anillo 3: soy HOLA, un programa en C (ELF64 estático, sin bibliot
   argc = 4: HOLA uno dos tres
   el vector auxiliar: AT_PAGESZ 4096, AT_ENTRY 0x0000000000401000, AT_PHDR con 6 segmentos, AT_RANDOM sí
   ...
-HOLA: todo bien (28 pruebas)
+HOLA: todo bien (33 pruebas)
 Programa «HOLA uno dos tres»: acaba con el código 0, como debe (en 37 ms)
 Hola desde el anillo 3: soy HOLACAS, un programa de Castel (modelo linux64)
 ...
@@ -12997,6 +12997,42 @@ LEEME-AGUANTE-2-SEMANAS.txt` del E14.
 4. **La pila, como programas aparte** (musl): nginx, PHP-FPM 8.3, MariaDB,
    acme.sh; cada uno, un `.servicio` con su usuario (`web`, `datos`).
 5. **SSHD con separación de privilegios** y con IPv6.
+
+
+## 74. Hispa-64 0.16.4 (07/12/2026): los BAJOS de la auditoría (red, relojes, AF_UNIX) y la oficina
+
+(La sección 73 es la de Hispa-Servidor, en su rama `hispa64-servidor`; aquí
+se salta para no chocar al juntarlas.)
+
+La 0.16.4 (de pruebas; rama `hispa64-0.16.4`, sobre la 0.16.3 publicada,
+1ce77dea) junta dos ramas de la auditoría de Claude 1, las dos hechas sobre
+1ce77dea:
+
+| De dónde | Lo que trae |
+|---|---|
+| `seg-oficina64` (75559f28) | Presenta y Publica borran el PDF de imprimir al acabar, como Pluma (antes se quedaba en /tmp); Facturas con topes en las líneas (cantidad, precio, descuento e IVA: el producto se salía de 64 bits, y de 128) y en la base; un borrador con una línea fuera de ellos o con más de 8 tipos de IVA (la base del 9.º se sumaba al 8.º, con otro tipo) no se emite y se dice por qué |
+| `seg-hispa64-bajos` (6107403b) | Red (`ip64.cas`): de fuera se tira lo que tiene origen 127/8, de 224 para arriba, 0 (salvo UDP, por DHCP) o la difusión de la subred; ni eco ni «inalcanzable» a la difusión de la subred ni a la multidifusión. Opciones de TCP (`tcp64.cas`) y de DHCP medidas antes de leerlas. `timerfd` con tope antes de multiplicar. Futex (`futex64.cas`): el tope de 10^6 s solo al plazo relativo, los absolutos ya no vencen en el acto, y `FUTEX_CLOCK_REALTIME` con la hora del sistema. `epoll_pwait` con `sigsetsize` distinto de 8: EINVAL, como Linux. `TERMO_MSR_LISTA` a cero lo no pedido (salían 124 octetos de la pila del núcleo). AF_UNIX (`unix64.cas`): tope global de lo guardado en las colas (la octava parte de la RAM). `sis.h`/`hijos.c` (EACCES y ETIMEDOUT) y la prueba de FUTEX_WAIT_BITSET con REALTIME, que se repite una vez si la hora se afina en medio |
+
+La versión, 0.16.4 en los mismos sitios que la 0.16.3 (`hispa64.cas`, el
+`uname` de `sistema.cas`, `imagen.sh`, `avisos_prueba.c`, `pruebas.sh`,
+`firma/pruebas13.sh`; fuera del repositorio, `haz-imagen-web.sh`). Las
+etiquetas «[0.16.3]» que Claude 1 puso a las pruebas nuevas de la red
+(`pruebas.sh`, `opciones_ip.py`) pasan a «[0.16.4]», que es la versión en la
+que salen.
+
+### Cómo se ha probado
+
+| Dónde | Qué | Resultado |
+|---|---|---|
+| PC de Albinyana (GRUB 2.14), Claude 1, sobre 6107403b | la batería entera | **348 bien, 0 mal** (con la etapa 13 entera) |
+| PC de Albinyana (GRUB 2.14, QEMU sin pantalla, con nice), sobre la fusión (797d2216) | la batería entera | **348 bien, 0 mal** (2 h 50 min, a la vez que las baterías de Pentium) |
+| Servidor, en el anfitrión (ASan y UBSan) | la oficina | `pruebas_facturas.sh` 23 bien (antes 22 y 1 mal: emitía la de 9 tipos), `pruebas_datos.sh` 18, `pruebas_presenta.sh` 14, `pruebas_publica.sh` 5; ninguna mal |
+| Servidor (GRUB 2.12), sobre la fusión | la etapa 13 sola (`firma/pruebas13.sh`) | **10 bien, 0 mal** (con la 7 b, el caso negativo de [SB-1]) |
+| Servidor, el CD de la publicación por UEFI (q35, TCG, `-cpu qemu64,vendor=GenuineIntel`, xHCI y tableta) | GRUB 2.12 | hasta el escritorio, «versión 0.16.4» (la BAR del xHCI en 0x800000000) |
+| Servidor, la imagen del navegador por la BIOS (q35, TCG, 256 MB) | GRUB 2.12 | 210,9 MB libres y el escritorio con «versión 0.16.4» |
+
+El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
+Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
 
 ## 75. Hispa-Servidor, fase 1 (07/12/2026, rama `hispa64-servidor`): usuarios de servicio, SSHD separado, TLS poscuántico, doble firma y la pila
 

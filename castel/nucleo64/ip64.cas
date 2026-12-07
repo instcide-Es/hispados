@@ -527,8 +527,21 @@ módulo Ip64
         ip_envía(de, a, 1, u, n + 8, 0)
     fin
 
+    ; ¿va «a» (que ha llegado por i) a muchos? la difusión de todos, la de la
+    ; subred de i, o la multidifusión (y la clase E). (auditoría 02/12/2026,
+    ; BAJO) a esos no se contesta ni el eco ni «inalcanzable»: antes, solo se
+    ; miraba 255.255.255.255, y un ping a la de la subred tenía respuesta
+    ; (el equipo servía para multiplicar un ataque)
+    función a_muchos(i: nat32, a: nat32): bool
+        variable x: puntero a Ifz
+        si a = DIFUSIÓN o a >> 28 >= 0xE entonces devolver cierto fin
+        si i = 0 entonces devolver falso fin
+        x := ifz(i)
+        devolver x.ip <> 0 y x.máscara <> DIFUSIÓN y a = (x.ip ob (nob x.máscara))
+    fin
+
     ; (de UDP) «puerto inalcanzable» a quien mandó lo de h (la cabecera de IP y 8 más)
-    función inalcanzable(h: nat64, lh: nat32, de: nat32, a: nat32)
+    función inalcanzable(i: nat32, h: nat64, lh: nat32, de: nat32, a: nat32)
         ; (auditoría 02/12/2026, CRÍTICO) lh + 8 llega a 68 (IHL de 15: 60 de
         ; cabecera): con [64], un UDP con opciones a un puerto cerrado pisaba
         ; 4 octetos de la pila del núcleo
@@ -539,7 +552,7 @@ módulo Ip64
             icmp6_envía(a, de, 1, 4, 0, nat64(dirección(c[0])), 48, 0)
             devolver
         fin
-        si a = DIFUSIÓN o a >> 28 = 0xE entonces devolver fin
+        si a_muchos(i, a) entonces devolver fin
         copia_k(nat64(dirección(c[0])), h, nat64(lh + 8))
         icmp_envía(a, de, 3, 3, 0, nat64(dirección(c[0])), lh + 8)
     fin
@@ -566,8 +579,8 @@ módulo Ip64
             k := k + 1
         fin
         si t = 8 entonces
-            ; un ping: se contesta con lo mismo
-            si a = DIFUSIÓN entonces devolver fin
+            ; un ping: se contesta con lo mismo (no al que va a muchos)
+            si a_muchos(i, a) entonces devolver fin
             cuerpo := sitio_datos() + 8
             copia_k(cuerpo, d + 8, nat64(n) - 8)
             icmp_envía(a, de, 0, 0, be32(d + 4), cuerpo, n - 8)
@@ -615,7 +628,7 @@ módulo Ip64
         s := sock_dgram(17, a, a_p, de, de_p)
         si s = nulo entonces
             udp_sin_puerto := udp_sin_puerto + 1
-            inalcanzable(h, lh, de, a)
+            inalcanzable(i, h, lh, de, a)
             devolver
         fin
         a_socket(s, de, de_p, d + 8, l - 8)
@@ -644,6 +657,15 @@ módulo Ip64
         a := be32(h + 16)
         x := ifz(i)
         si i > 0 entonces
+            ; (auditoría 02/12/2026, BAJO) de fuera no vale un origen que no
+            ; puede ser de nadie: 127/8 (el de este equipo: un UDP «de
+            ; localhost» llegaba a los servicios), la difusión (la de todos y
+            ; la de la subred), la multidifusión y la clase E, ni 0 (salvo en
+            ; UDP: DHCP). Se tira, como Linux (martian source)
+            si de >> 24 = 127 o de >> 28 >= 0xE o (de = 0 y m8(h + 9) <> 17) o (x.ip <> 0 y x.máscara <> DIFUSIÓN y de = (x.ip ob (nob x.máscara))) entonces
+                ip_malos := ip_malos + 1
+                devolver
+            fin
             ; ¿es para nosotros? (la IP propia, la difusión, o DHCP antes de tener IP)
             si no (a = x.ip o a = DIFUSIÓN o (x.ip <> 0 y a = (x.ip ob (nob x.máscara))) o (x.ip = 0 y m8(h + 9) = 17)) entonces devolver fin
         fin
@@ -1447,15 +1469,20 @@ módulo Ip64
             si q + 1 >= fin_ entonces romper fin
             l := m8(q + 1)
             si q + 2 + l > fin_ entonces romper fin
-            según nat16(op)
-                caso 53: clase_ := m8(q + 2)
-                caso 1: máscara := be32(q + 2)
-                caso 3: puerta := be32(q + 2)
-                caso 6:
-                    dns := be32(q + 2)
-                    si l >= 8 entonces dns2 := be32(q + 6) fin
-                caso 51: concesión := nat64(be32(q + 2))
-                caso 54: servidor := be32(q + 2)
+            ; ((auditoría 02/12/2026, BAJO) solo si su largo da para lo que se
+            ; lee: la 53, 1 octeto; las demás, 4. Antes, una corta al final se
+            ; leía hasta 3 octetos más allá)
+            si (op = 53 y l >= 1) o (op <> 53 y l >= 4) entonces
+                según nat16(op)
+                    caso 53: clase_ := m8(q + 2)
+                    caso 1: máscara := be32(q + 2)
+                    caso 3: puerta := be32(q + 2)
+                    caso 6:
+                        dns := be32(q + 2)
+                        si l >= 8 entonces dns2 := be32(q + 6) fin
+                    caso 51: concesión := nat64(be32(q + 2))
+                    caso 54: servidor := be32(q + 2)
+                fin
             fin
             q := q + 2 + l
         fin
