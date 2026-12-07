@@ -15594,6 +15594,37 @@ ACPI, el intérprete de órdenes y el escritorio sin mirar el eMMC ni la SD. Va 
 - NTFS: los flujos con nombre (ADS), los puntos de reanálisis (los enlaces y las
   uniones de Windows se ven como lo que son, sin seguirlos) y las cuotas.
 
+## 14 sextricies. La 0.8.19: lo que se juntó y la batería (rama pentium-0819, 06-07/12/2026)
+
+Desde la 0.8.18 publicada (c422f020): se fusionaron `seg-pentium-0819-segura`
+(auditoría del 02/12 y el pegamento de ACPICA), `pentium-tableta`,
+`pentium-sonido-baytrail` (Sonido-6), `pentium-travelmate-2` y, al final,
+`seg-pentium-clave8` (BAJOS y contraseñas nuevas de 8 letras); y se
+escogieron commit a commit (estaban sobre la 0.8.16) `pentium-barra`,
+`pentium-compat-usuario`, `pentium-consola-tab` (salvo 0a3fd36f y 284d2703,
+pruebas que la 0.8.18 ya cubría con su VFAT), `pentium-win32-hl` y
+`pentium-navega-lateral` (que sale como navega 0.2.8). Choques y arreglos al juntar:
+
+- `usb.cas`: las fichas de lo que no se deja enumerar, de TRAVELMATE-2 con
+  lo del INFORME-TODO (12 fichas, se quitan al vaciarse el puerto,
+  `fallo_largo` con el código de la OHCI). El sonido busca HD Audio, ALi
+  M5451, AC'97 y SB16 antes del LPE.
+- `fat.cas`: el de la 0.8.18 (VFAT) más `nombre_de_ruta` de consola-tab. Y
+  un nombre largo que empieza por CON, NUL... seguido de espacio («Con
+  comillas.txt») ya vale, como en Windows.
+- El CASTEL de 16 bits, 36 módulos por programa (eran 40): con el
+  `castel_pon_car` con tope de SONIDO-2 la pila pisaba los datos (parte 16).
+- Pruebas: MARCA-BAJA con el pie nuevo de INSTALAR, HLAVEN espera a que el
+  ratón de QEMU se calle (TrackMouseEvent fallaba ya en la rama sola), VFAT y
+  TAB con la carpeta de trabajo por su nombre real, la ficha USB del
+  TravelMate (3 veces), CASTEL32 con 101 de 200 módulos (tope de la prueba,
+  75 %; el árbol, al 59 %: partir el escritorio antes de crecer).
+
+La batería entera (73 partes, PC de Albinyana): 7489 bien y 4 mal, los
+cuatro de carga (la cadena de Let's Encrypt de termo, el sonido del
+reproductor con otro programa gastando el procesador y el paso del Wi-Fi al
+cable); repetidas solas, 0 mal. La 0.8.18 daba lo mismo en lo que tenía.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
