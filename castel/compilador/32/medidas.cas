@@ -13,6 +13,16 @@ módulo Medidas
 
     ; (CASTEL32-REF32) la referencia a un nudo del árbol
     público tipo RefNudo = nat16
+    ; (CASTEL32-REF32) el nudo del árbol: NUDO_PÁRRAFOS párrafos; sus referencias
+    ; a otros nudos (a, b, c y sig), de NUDO_ANCHO octetos, en NU_A, NU_B, NU_C y
+    ; NU_SIG; t (de 16 bits) en NU_T (Base, «El árbol»)
+    público constante NUDO_ANCHO = 2
+    público constante NUDO_PÁRRAFOS = 1
+    público constante NU_A = 6
+    público constante NU_B = 8
+    público constante NU_C = 10
+    público constante NU_SIG = 12
+    público constante NU_T = 14
 
     ; ---- Base: los nombres, los textos y el árbol (en párrafos de 16 octetos) ----
     público constante PARRAFOS_AT = 0xF000      ; 960 K de nombres
@@ -24,7 +34,8 @@ módulo Medidas
     ; nat32 (no da la vuelta a los 64 K); y no se cuenta con ellas más que
     ; «libre_ar + 1». Probado con un programa de 63.000 nudos declarados: el
     ; mismo ensamblador que ccastel.py (y con más, el error, sin romperse)
-    público constante PARRAFOS_AR = 0xFFF0      ; 1 MB menos 256 de árbol: 65.520 nudos
+    público constante NUDOS = 0xFFF0      ; 1 MB menos 256 de árbol: 65.520 nudos
+    público constante PARRAFOS_AR = NUDOS * NUDO_PÁRRAFOS
     público constante CUBOS_AT = 4096
     público constante CUBOS_CAD = 4096
     público constante MÓDULOS = 200             ; por programa (lo más: 255, se guardan en un octeto)

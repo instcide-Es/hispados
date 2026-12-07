@@ -435,7 +435,7 @@ módulo Programa
         etq_nombre('G', s_mod(r), s_nombre(r), t)
         dp(t)
         dp(": ")
-        dato_inicial(s_a(r), nc(s_b(r)))
+        dato_inicial(s_a(r), nc(s_nudo(r)))
         dp("\n")
         usa(antes)
     fin
@@ -453,7 +453,7 @@ módulo Programa
             declarado(na(nm), nlin(d), ncol(d), falso)
             r := sim_alta(el_mod, na(nm))
             s_pon_a(r, t)
-            s_pon_b(r, d)
+            s_pon_nudo(r, d)
             s_pon_clase(r, S_GLOBAL)
             si es_programa(el_mod) entonces s_marca(r, SM_VIVO) fin
             si nc(d) <> 0 entonces
@@ -1523,15 +1523,15 @@ módulo Programa
             escribir("  gasto de las tablas, de lo que hay (en párrafos de 16 octetos; los módulos, uno a uno):\r\n")
             escribe_gasto("nombres", gasto_nombres(), PARRAFOS_AT)
             escribe_gasto("textos", gasto_textos(), PARRAFOS_CAD)
-            escribe_gasto("árbol (lo más)", más_árbol, PARRAFOS_AR)
+            escribe_gasto("árbol (lo más)", más_árbol, NUDOS)
             ; (lo más del árbol es lo declarado en todos los módulos, que se queda,
             ; más el cuerpo de la función que se genera: aquí, por separado)
             si más_func <> 0 entonces
-                escribir("      = lo declarado en todos los módulos, ", más_decl, " (", nat32(más_decl) * 100 div PARRAFOS_AR, " %), y el cuerpo de ")
+                escribir("      = lo declarado en todos los módulos, ", más_decl, " (", nat32(más_decl) * 100 div NUDOS, " %), y el cuerpo de ")
                 escribe_at(mod_nombre[más_mod])
                 escribir_car('.')
                 escribe_at(más_func)
-                escribir(", ", más_árbol - más_decl, " (", nat32(más_árbol - más_decl) * 100 div PARRAFOS_AR, " %)\r\n")
+                escribir(", ", más_árbol - más_decl, " (", nat32(más_árbol - más_decl) * 100 div NUDOS, " %)\r\n")
             fin
             escribe_gasto("tipos", gasto_tipos(), PARRAFOS_TIP)
             escribe_gasto("declarados", gasto_declarados(), PARRAFOS_SIM)
@@ -1542,7 +1542,7 @@ módulo Programa
     fin
 
     ; una línea del gasto: cuánto de cuánto, y el tanto por ciento
-    función escribe_gasto(qué: puntero a byte, n: nat16, hay: nat16)
+    función escribe_gasto(qué: puntero a byte, n: nat32, hay: nat32)
         variable i: nat16
         escribir("    ", qué)
         para i desde longitud(qué) hasta 15 hacer escribir_car(' ') fin

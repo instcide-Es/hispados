@@ -22,6 +22,10 @@
 ;  EL ÁRBOL. Cada nudo ocupa un párrafo (16 octetos) de seg_ar:
 ;      0 k (clase, K_...)   1 op (O_...)    2 línea (2)   4 columna (1)
 ;      5 marcas (1)         6 a   8 b   10 c   12 sig   14 t
+;  (CASTEL32-REF32) Así en el CASTEL de 16 bits. Con las referencias a los
+;  nudos de 32 bits (RefNudo, de Medidas: CASTEL32 y CASTEL64), dos párrafos:
+;      6 a (4)   10 b (4)   14 c (4)   18 sig (4)   22 t (2)
+;  (NUDO_PÁRRAFOS, NUDO_ANCHO, NU_A... de Medidas).
 ;  «sig» encadena los nudos de una lista (las sentencias de un bloque, los
 ;  argumentos, las declaraciones...). Qué lleva cada clase en a, b, c y t,
 ;  más abajo, junto a las constantes K_.
@@ -457,25 +461,48 @@ módulo Base
     ; -------------------------------------------------------------------------
     ;  El árbol
     ; -------------------------------------------------------------------------
+    ; (CASTEL32-REF32) Un nudo ocupa NUDO_PÁRRAFOS párrafos desde seg_ar + n *
+    ; NUDO_PÁRRAFOS, y sus referencias a otros nudos (a, b, c y sig), NUDO_ANCHO
+    ; octetos en NU_A, NU_B, NU_C y NU_SIG (de Medidas): de 16 bits en el CASTEL
+    ; de 16 (un párrafo, como siempre); de 32 en CASTEL32 y CASTEL64 (dos). Lo
+    ; demás (k, op, la línea, la columna, las marcas y t, que nunca es un nudo)
+    ; va igual en los dos. «si NUDO_ANCHO = 2» es una constante: el CASTEL de 16
+    ; bits hace lo de siempre (lo otro no se ejecuta nunca)
+    función lee32(s: Segmento, d: nat16): nat32
+        devolver nat32(leer_palabra(s, d)) ob (nat32(leer_palabra(s, d + 2)) << 16)
+    fin
+
+    función pon32(s: Segmento, d: nat16, v: nat32)
+        poner_palabra(s, d, nat16(v))
+        poner_palabra(s, d + 2, nat16(v >> 16))
+    fin
+
     ; un nudo nuevo de esa clase, con su posición y todo lo demás a cero
     público función nudo(k: byte, lin: nat16, col: nat16): RefNudo
         variable r: RefNudo
         variable s: Segmento
+        variable i: nat16
         r := libre_ar
         ; (lo llenan lo declarado en todos los módulos, que se queda, y el cuerpo
         ; de la función que se analiza: --gasto dice cuánto es cada cosa)
-        si r >= PARRAFOS_AR - 1 entonces sin_memoria("el árbol no cabe: lo declarado en los módulos y el cuerpo de una función") fin
+        si r >= NUDOS - 1 entonces sin_memoria("el árbol no cabe: lo declarado en los módulos y el cuerpo de una función") fin
         libre_ar := r + 1
-        s := seg_ar + r
+        s := seg_ar + r * NUDO_PÁRRAFOS
         si col > 255 entonces col := 255 fin
         poner_palabra(s, 0, k)
         poner_palabra(s, 2, lin)
         poner_palabra(s, 4, col)
-        poner_palabra(s, 6, 0)
-        poner_palabra(s, 8, 0)
-        poner_palabra(s, 10, 0)
-        poner_palabra(s, 12, 0)
-        poner_palabra(s, 14, 0)
+        si NUDO_ANCHO = 2 entonces
+            poner_palabra(s, 6, 0)
+            poner_palabra(s, 8, 0)
+            poner_palabra(s, 10, 0)
+            poner_palabra(s, 12, 0)
+            poner_palabra(s, 14, 0)
+        sino
+            para i desde 6 hasta NU_T paso 2 hacer
+                poner_palabra(s, i, 0)
+            fin
+        fin
         devolver r
     fin
 
@@ -488,86 +515,96 @@ módulo Base
         libre_ar := marca
     fin
 
+    ; (CASTEL32-REF32) dónde empieza el nudo n
+    público función seg_nudo(n: RefNudo): Segmento
+        devolver seg_ar + n * NUDO_PÁRRAFOS
+    fin
+
     público función nk(n: RefNudo): byte
-        devolver leer_byte(seg_ar + n, 0)
+        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 0)
     fin
 
     público función nop(n: RefNudo): byte
-        devolver leer_byte(seg_ar + n, 1)
+        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 1)
     fin
 
     público función nlin(n: RefNudo): nat16
-        devolver leer_palabra(seg_ar + n, 2)
+        devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, 2)
     fin
 
     público función ncol(n: RefNudo): nat16
-        devolver leer_byte(seg_ar + n, 4)
+        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 4)
     fin
 
     público función nmarcas(n: RefNudo): byte
-        devolver leer_byte(seg_ar + n, 5)
+        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 5)
     fin
 
     público función na(n: RefNudo): RefNudo
-        devolver leer_palabra(seg_ar + n, 6)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A) fin
+        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_A)
     fin
 
     público función nb(n: RefNudo): RefNudo
-        devolver leer_palabra(seg_ar + n, 8)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B) fin
+        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_B)
     fin
 
     público función nc(n: RefNudo): RefNudo
-        devolver leer_palabra(seg_ar + n, 10)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_C) fin
+        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_C)
     fin
 
     público función nsig(n: RefNudo): RefNudo
-        devolver leer_palabra(seg_ar + n, 12)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG) fin
+        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG)
     fin
 
     público función nt(n: RefNudo): nat16
-        devolver leer_palabra(seg_ar + n, 14)
+        devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_T)
     fin
 
-    ; el número de un K_NUM
+    ; el número de un K_NUM (la palabra baja en a, la alta en b: de 16 bits
+    ; cada una, también con los nudos de 32)
     público función nv(n: RefNudo): nat32
-        devolver nat32(leer_palabra(seg_ar + n, 8)) << 16 ob leer_palabra(seg_ar + n, 6)
+        devolver nat32(leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B)) << 16 ob leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A)
     fin
 
     público función pon_op(n: RefNudo, op: byte)
-        poner_byte(seg_ar + n, 1, op)
+        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 1, op)
     fin
 
     público función pon_marca(n: RefNudo, marca: byte)
-        poner_byte(seg_ar + n, 5, leer_byte(seg_ar + n, 5) ob marca)
+        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 5, leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 5) ob marca)
     fin
 
     público función quita_marca(n: RefNudo, marca: byte)
-        poner_byte(seg_ar + n, 5, leer_byte(seg_ar + n, 5) yb nob marca)
+        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 5, leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 5) yb nob marca)
     fin
 
     público función pon_a(n: RefNudo, v: RefNudo)
-        poner_palabra(seg_ar + n, 6, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_A, v) fin
     fin
 
     público función pon_b(n: RefNudo, v: RefNudo)
-        poner_palabra(seg_ar + n, 8, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_B, v) fin
     fin
 
     público función pon_c(n: RefNudo, v: RefNudo)
-        poner_palabra(seg_ar + n, 10, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_C, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_C, v) fin
     fin
 
     público función pon_sig(n: RefNudo, v: RefNudo)
-        poner_palabra(seg_ar + n, 12, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG, v) fin
     fin
 
     público función pon_t(n: RefNudo, v: nat16)
-        poner_palabra(seg_ar + n, 14, v)
+        poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_T, v)
     fin
 
     público función pon_v(n: RefNudo, v: nat32)
-        poner_palabra(seg_ar + n, 6, nat16(v))
-        poner_palabra(seg_ar + n, 8, nat16(v >> 16))
+        poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A, nat16(v))
+        poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B, nat16(v >> 16))
     fin
 
     ; un K_NUM nuevo con ese valor

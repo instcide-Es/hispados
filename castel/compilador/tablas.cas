@@ -11,6 +11,7 @@
 ;      2 tamaño       4 base (un tipo, o el nudo del tipo escrito si aún no
 ;      se ha mirado)  6 n (elementos de un arreglo)   8 el primer campo
 ;      10 nombre (átomo, de una estructura)   12 módulo donde se escribió
+;      14 (CASTEL32-REF32) la palabra alta del nudo de la base sin mirar
 ;  y cada campo de una estructura, otro: 0 siguiente, 2 átomo, 4 dónde, 6 tipo.
 ;  Los tipos que nacen mientras se genera una función (los de sus locales)
 ;  se sueltan al acabarla: van por arriba del bloque; los demás, por abajo.
@@ -21,13 +22,15 @@
 ;  S_PROPIO: el módulo lo declara, pero aún no se ha llegado a él (así lo de
 ;  otro módulo que se llame igual no se ve: lo propio manda). S_NUM y S_BOOL:
 ;  a, b el valor (y SM_NEG si es negativo). S_CAD: a el texto. S_TIPO: a el
-;  tipo. S_GLOBAL: a el tipo; b el nudo K_VAR. S_FUNC: a su ficha.
+;  tipo. S_GLOBAL: a el tipo; b el nudo K_VAR (CASTEL32-REF32: y c, su palabra
+;  alta). S_FUNC: a su ficha.
 ;  La ficha de una función, dos párrafos de seg_sim:
 ;      0 nudo K_FUNC   2 átomo   4 módulo   5 marcas (FM_...)   6 tipo que
 ;      devuelve   8 octetos de parámetros   10 parámetros   11 lo que usa de
 ;      interrupción   12 dónde está su código en el archivo temporal (4)
 ;      16 cuánto ocupa (4)   20 dónde empieza su cuerpo en el archivo (4)
-;      24 su línea   26 su columna. (CASTEL32-ÁRBOL) Nace al leer la función
+;      24 su línea   26 su columna   28 (CASTEL32-REF32) la palabra alta del
+;      nudo K_FUNC. (CASTEL32-ÁRBOL) Nace al leer la función
 ;      (Sintactico), y el campo t de su K_FUNC la apunta
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -217,6 +220,19 @@ módulo Tablas
     público función t_pon_base(t: nat16, estado: byte, base: nat16)
         poner_byte(seg_tip + t, 1, estado)
         poner_palabra(seg_tip + t, 4, base)
+    fin
+
+    ; (CASTEL32-REF32) la base aún sin mirar (estado 1): el nudo del tipo
+    ; escrito, en 4 y, si las referencias son de 32 bits, su palabra alta en 14
+    público función t_pon_base_nudo(t: nat16, n: RefNudo)
+        poner_byte(seg_tip + t, 1, 1)
+        poner_palabra(seg_tip + t, 4, nat16(n))
+        si NUDO_ANCHO <> 2 entonces poner_palabra(seg_tip + t, 14, nat16(nat32(n) >> 16)) fin
+    fin
+
+    público función t_base_nudo(t: nat16): RefNudo
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 4) fin
+        devolver nat32(leer_palabra(seg_tip + t, 4)) ob (nat32(leer_palabra(seg_tip + t, 14)) << 16)
     fin
 
     público función tn(t: nat16): nat16
@@ -433,6 +449,18 @@ módulo Tablas
         poner_palabra(seg_sim + r, 10, v)
     fin
 
+    ; (CASTEL32-REF32) el nudo K_VAR de una global (S_GLOBAL): en b y, si las
+    ; referencias son de 32 bits, su palabra alta en c
+    público función s_pon_nudo(r: nat16, v: RefNudo)
+        poner_palabra(seg_sim + r, 10, nat16(v))
+        si NUDO_ANCHO <> 2 entonces poner_palabra(seg_sim + r, 12, nat16(nat32(v) >> 16)) fin
+    fin
+
+    público función s_nudo(r: nat16): RefNudo
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + r, 10) fin
+        devolver nat32(leer_palabra(seg_sim + r, 10)) ob (nat32(leer_palabra(seg_sim + r, 12)) << 16)
+    fin
+
     ; si el nombre es «Módulo.nombre», parte sus dos átomos (si existen)
     función calificado(a: nat16, ref am: nat16, ref an: nat16): bool
         variable t: arreglo [256] de byte
@@ -579,13 +607,15 @@ módulo Tablas
         variable f: nat16
         f := sim_párrafos(2)
         poner_palabra(seg_sim + f, 0, nudo_)
+        si NUDO_ANCHO <> 2 entonces poner_palabra(seg_sim + f, 28, nat16(nat32(nudo_) >> 16)) fin     ; (CASTEL32-REF32)
         poner_palabra(seg_sim + f, 2, na(nudo_))
         poner_byte(seg_sim + f, 4, m_)
         devolver f
     fin
 
     público función f_nudo(f: nat16): RefNudo
-        devolver leer_palabra(seg_sim + f, 0)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 0) fin
+        devolver nat32(leer_palabra(seg_sim + f, 0)) ob (nat32(leer_palabra(seg_sim + f, 28)) << 16)
     fin
 
     ; (CASTEL32-ÁRBOL) la ficha nace al leer la función (Sintactico), antes de

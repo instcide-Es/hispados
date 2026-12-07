@@ -24,7 +24,7 @@ módulo Tipos
             temp := tip_temporal
             tip_temporal := no tip_fijo(t)
             usa(t_mod(t))
-            b := resuelve(t_base_cruda(t))
+            b := resuelve(t_base_nudo(t))
             usa(antes)
             tip_temporal := temp
             t_pon_base(t, 2, b)
@@ -174,7 +174,7 @@ módulo Tipos
                 devolver r
             caso K_TPUNT:
                 r := tip_nuevo(TK_PUNT, tam_punt())     ; lo apuntado se mira más tarde, pero en este módulo
-                t_pon_base(r, 1, na(t))
+                t_pon_base_nudo(r, na(t))
                 t_pon_mod(r, el_mod)
                 devolver r
             caso K_TARR:
