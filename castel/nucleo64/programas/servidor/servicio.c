@@ -28,6 +28,7 @@
  *   HISPA_SERV_ESTADO=dir   activos.txt, usuarios.txt y servicios.pids
  *   HISPA_SERV_REGISTRO=dir los registros
  *   HISPA_SERV_CONTROL=ruta el socket de control
+ *   HISPA_SERV_PUBLICO=ruta el de mirar («@nombre»: un nombre abstracto; vacío: ninguno)
  *   HISPA_PROGS=dir         dónde están los programas (si no, «/»)
  *   HISPA_CASA=dir          la casa (para la base de usuarios)
  *   HISPA_SERV_SIN_SERIE=1  sin los servicios de serie
@@ -42,6 +43,20 @@
  * de bajar de usuario. Todos los registros juntos, como mucho
  * registros_max_mb= (de /casa/.hispa/servicios/servicios.txt; 64 MB): si se
  * pasa, se borran los rotados más viejos.
+ *
+ * (auditoría 07/12/2026, M5 y B1-B8) El de mirar ya no está en /tmp (ahí
+ * cualquier cuenta lo quitaba): es un nombre abstracto,
+ * «\0hispa-servicios-estado» (no está en ninguna carpeta: nadie lo puede
+ * quitar ni cambiar; quien conecta comprueba que contesta uid 0). Los huecos
+ * de los clientes: 16, y 4 solo para el de control (el de mirar, como mucho
+ * 12; 3 por uid; 1 s para mandar la orden): llenar el de mirar no deja al
+ * administrador sin gestor. «estado NOMBRE» por el de mirar, sin la orden ni
+ * el archivo. Las carpetas propias se apuntan con su uid
+ * (servicios/carpetas.txt): si el mismo nombre vuelve con otro usuario, la de
+ * antes se aparta (servicios/viejas/NOMBRE.UID.FECHA, solo root) y se empieza
+ * de cero; la de un servicio quitado sigue siendo de su uid (no se queda a la
+ * vista de todos). --recupera no mata lo de los servicios con «matar=proceso»
+ * (las sesiones de SSH): solo su proceso principal.
  */
 #define _GNU_SOURCE
 #include <sys/resource.h>
@@ -54,6 +69,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,7 +87,11 @@
 #define MAX_SERV 48
 #define MAX_NEC 8
 #define MAX_ENT 8
-#define MAX_CLI 8
+#define MAX_CLI 16
+#define CLI_SOLO_CONTROL 4	/* (M5) huecos que el de mirar no puede ocupar */
+#define CLI_POR_UID 3		/* (M5) en el de mirar, a la vez por uid */
+#define MAX_REIN 64		/* (B2) los arranques que se recuerdan: intentos= cuenta hasta 63 */
+#define PUBLICO_ABSTRACTO "@hispa-servicios-estado"
 #define LINEA_MAX 1000
 #define SEG 1000000000LL
 
@@ -100,7 +120,7 @@ struct serv {
 	int64_t desde, prox, hasta, fin;
 	int matado;
 	int seguidos;		/* reinicios seguidos (la espera se dobla) */
-	int64_t reinicios[16];
+	int64_t reinicios[MAX_REIN];
 	int n_rein;
 	int veces;		/* cuántas veces ha arrancado */
 	int codigo;		/* el último: código (0-255) o 128+señal; -1 aún nada */
@@ -661,6 +681,7 @@ static int en_ciclo(struct serv *s, struct serv *desde, int prof)
 }
 
 static int prepara_carpeta(const struct serv *s, long uid);
+static void protege_huerfanas(void);
 
 static void lee_todos(int al_arrancar)
 {
@@ -744,6 +765,8 @@ static void lee_todos(int al_arrancar)
 		if (prepara_carpeta(&S[i], u) < 0)
 			apunta("«%s»: no se puede preparar su carpeta (%s)", S[i].nombre, strerror(errno));
 	}
+	if (al_arrancar)
+		protege_huerfanas();
 }
 
 /* ---- arrancar ---- */
@@ -786,12 +809,110 @@ static void carpeta_de(const struct serv *s, char *d, size_t cabe)
 	snprintf(d, cabe, "%s/%s", dir_carpetas, s->nombre);
 }
 
+/* (B8) de quién es cada carpeta propia: servicios/carpetas.txt, «nombre uid»
+ * (solo lo escribe el gestor; en la casa, solo uid 0 llega) */
+static long uid_carpeta(const char *n)
+{
+	char r[340], l[200];
+	FILE *f;
+	long v = -1;
+	snprintf(r, sizeof r, "%s/carpetas.txt", dir_estado);
+	f = fopen(r, "re");
+	if (!f)
+		return -1;
+	while (fgets(l, sizeof l, f)) {
+		char nom[64];
+		long u;
+		if (sscanf(l, "%63s %ld", nom, &u) == 2 && !strcmp(nom, n) && u > 0)
+			v = u;
+	}
+	fclose(f);
+	return v;
+}
+
+static int apunta_carpeta(const char *n, long uid)
+{
+	char r[340], nue[360], l[200];
+	FILE *f;
+	int fd;
+	crea_dir(dir_estado);
+	snprintf(r, sizeof r, "%s/carpetas.txt", dir_estado);
+	snprintf(nue, sizeof nue, "%s/carpetas.nue", dir_estado);
+	fd = open(nue, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0)
+		return -1;
+	f = fopen(r, "re");
+	if (f) {
+		while (fgets(l, sizeof l, f)) {
+			char nom[64];
+			if (sscanf(l, "%63s", nom) == 1 && !strcmp(nom, n))
+				continue;
+			dprintf(fd, "%s", l);
+		}
+		fclose(f);
+	}
+	dprintf(fd, "%s %ld\n", n, uid);
+	if (fsync(fd) < 0) {
+		close(fd);
+		return -1;
+	}
+	close(fd);
+	return rename(nue, r);
+}
+
+/* (B8) las carpetas de los servicios que ya no están (tras encender): que
+ * sigan siendo de su uid (sin registrar, el núcleo las dejaría leer a todas
+ * las cuentas) */
+static void protege_huerfanas(void)
+{
+	char r[340], l[200], d[400];
+	FILE *f;
+	if (!con_marcas)
+		return;		/* (en Linux, el dueño ya lo dice el disco) */
+	snprintf(r, sizeof r, "%s/carpetas.txt", dir_estado);
+	f = fopen(r, "re");
+	if (!f)
+		return;
+	while (fgets(l, sizeof l, f)) {
+		char nom[64];
+		long u;
+		int i, esta = 0;
+		struct stat st;
+		if (sscanf(l, "%63s %ld", nom, &u) != 2 || u <= 0 || u > 65534 || !nombre_valido(nom))
+			continue;
+		for (i = 0; i < n_serv; i++)
+			if (!S[i].quitado && !strcmp(S[i].nombre, nom))
+				esta = 1;
+		snprintf(d, sizeof d, "%s/%s", dir_carpetas, nom);
+		if (!esta && lstat(d, &st) == 0 && S_ISDIR(st.st_mode))
+			syscall(640, 4L, (long)d, u);
+	}
+	fclose(f);
+}
+
 /* la carpeta propia de s (y su tmp), de su uid para el núcleo; 0 bien */
 static int prepara_carpeta(const struct serv *s, long uid)
 {
 	char d[400], t[420];
 	struct stat st;
+	long antes;
 	carpeta_de(s, d, sizeof d);
+	/* (B8) el mismo nombre con otro usuario no hereda lo del de antes (sus
+	 * llaves...): la de antes se aparta, en la carpeta del gestor (solo root) */
+	antes = uid_carpeta(s->nombre);
+	if (antes > 0 && antes != uid) {
+		if (s->pid > 0)
+			return 0;	/* (en marcha aún con el de antes: al volver a arrancarlo) */
+		if (lstat(d, &st) == 0) {
+			char v[400], a[460];
+			snprintf(v, sizeof v, "%s/viejas", dir_estado);
+			snprintf(a, sizeof a, "%s/%s.%ld.%lld", v, s->nombre, antes, (long long)time(0));
+			if (crea_dir(v) < 0 || rename(d, a) < 0)
+				return -1;
+			apunta("«%s»: su carpeta era de uid %ld y ahora es de uid %ld: la de antes, apartada en %s (solo root); se empieza de cero",
+			       s->nombre, antes, uid, a);
+		}
+	}
 	if (crea_dir(d) < 0)
 		return -1;
 	/* (en Hispa-64, el núcleo decide el dueño por la ruta; en Linux, chown) */
@@ -806,6 +927,8 @@ static int prepara_carpeta(const struct serv *s, long uid)
 	else if (mkdir(t, 0700) == 0 && chown(t, (uid_t)uid, (gid_t)uid) < 0)
 		return -1;
 	if (lstat(d, &st) < 0 || !S_ISDIR(st.st_mode))
+		return -1;
+	if (antes != uid && apunta_carpeta(s->nombre, uid) < 0)
 		return -1;
 	return 0;
 }
@@ -1096,6 +1219,12 @@ static void ha_acabado(struct serv *s, int st, int64_t t)
 	if (estaba_parando) {
 		s->estado = E_PARADO;
 		apunta("«%s» parado (%s %d)", s->nombre, WIFSIGNALED(st) ? "señal" : "código", WIFSIGNALED(st) ? WTERMSIG(st) : cod);
+		/* (B1) un «arranca» o «activa» que llegó mientras se paraba: ahora */
+		if (s->quiere && !apagando && !s->quitado && s->prox != -1) {
+			s->estado = E_ESPERANDO;
+			s->prox = 0;
+			apunta("«%s»: se pidió arrancarlo mientras se paraba: se arranca", s->nombre);
+		}
 		return;
 	}
 	if (s->tipo == T_UNA_VEZ && !fallo) {
@@ -1118,13 +1247,17 @@ static void ha_acabado(struct serv *s, int st, int64_t t)
 	if (t - s->desde >= 60 * SEG)
 		s->seguidos = 0;
 	s->seguidos++;
-	s->reinicios[s->n_rein++ % 16] = t;
+	s->reinicios[s->n_rein++ % MAX_REIN] = t;
 	if (s->intentos > 0) {
 		int k, n = 0;
-		for (k = 0; k < 16 && k < s->n_rein; k++)
+		/* (B2) con un arreglo de 16, n no pasaba de 16 y con intentos=16 o
+		 * más nunca llegaba a FALLIDO: ahora se recuerdan 64, y intentos= de
+		 * más de 63 cuenta como 63 */
+		int tope = s->intentos < MAX_REIN - 1 ? s->intentos : MAX_REIN - 1;
+		for (k = 0; k < MAX_REIN && k < s->n_rein; k++)
 			if (t - s->reinicios[k] < 600 * SEG)
 				n++;
-		if (n > s->intentos) {
+		if (n > tope) {
 			s->estado = E_FALLIDO;
 			s->quiere = 0;
 			snprintf(s->motivo + strlen(s->motivo), sizeof s->motivo - strlen(s->motivo), "; %d veces en 10 minutos: no se vuelve a arrancar solo", n);
@@ -1221,8 +1354,9 @@ static void paso(int64_t t)
 			continue;
 		if (apagando || s->quitado)
 			s->quiere = 0;
-		/* parar */
-		if (!s->quiere && s->pid > 0) {
+		/* parar (y, si ya se estaba parando, el SIGKILL a su hora aunque
+		 * mientras tanto se haya pedido arrancarlo: B1) */
+		if (s->pid > 0 && (!s->quiere || s->estado == E_PARANDO)) {
 			if (s->estado != E_PARANDO) {
 				if (alguien_lo_necesita_vivo(s))
 					continue;	/* primero los que lo necesitan */
@@ -1312,11 +1446,79 @@ static void guarda_pids(void)
 	if (fd < 0)
 		return;
 	dprintf(fd, "gestor %d\n", (int)getpid());
+	/* nombre, pid, si se para todo el grupo y la marca (para --recupera) */
 	for (i = 0; i < n_serv; i++)
 		if (S[i].pid > 0)
-			dprintf(fd, "%s %d %d\n", S[i].nombre, (int)S[i].pid, S[i].matar_grupo);
+			dprintf(fd, "%s %d %d %d\n", S[i].nombre, (int)S[i].pid, S[i].matar_grupo, i + 1);
 	close(fd);
 	rename(nue, r);
+}
+
+/* (B7) con marcas: los de «matar=proceso» (sshd: las sesiones abiertas son
+ * suyas y tienen su marca) se quedan; de ellos, solo su proceso principal
+ * (de servicios.pids, si está en la casa; los pid de Hispa-64 no se repiten) */
+static int recupera_con_marcas(void)
+{
+	char r[340], l[200];
+	FILE *f;
+	int queda[MAX_SERV + 1], pid_p[MAX_SERV + 1], k, i, n_q = 0;
+	long total = 0;
+	memset(queda, 0, sizeof queda);
+	memset(pid_p, 0, sizeof pid_p);
+	snprintf(r, sizeof r, "%s/servicios.pids", dir_estado);
+	if (!pids_protegidos() || !(f = fopen(r, "re")))
+		return -1;
+	while (fgets(l, sizeof l, f)) {
+		char nom[64];
+		int pid, grupo, m;
+		if (sscanf(l, "%63s %d %d %d", nom, &pid, &grupo, &m) == 4 && !grupo && m >= 1 && m <= MAX_SERV && pid > 1 && pid != getpid()) {
+			queda[m] = 1;
+			pid_p[m] = pid;
+			n_q++;
+		}
+	}
+	fclose(f);
+	if (!n_q)
+		return -1;
+	for (k = 1; k <= MAX_SERV; k++)
+		if (!queda[k])
+			total += marca(3, k, 0) > 0 ? marca(3, k, 0) : 0;
+	apunta("--recupera: %ld procesos de los servicios de antes: SIGTERM (en 3 s, SIGKILL); de los de «matar=proceso», solo el principal "
+	       "(sus sesiones siguen)", total);
+	for (k = 1; k <= MAX_SERV; k++) {
+		if (!queda[k])
+			marca(2, k, SIGTERM);
+		else
+			kill(pid_p[k], SIGTERM);
+	}
+	for (i = 0; i < 30; i++) {
+		long v = 0;
+		for (k = 1; k <= MAX_SERV; k++)
+			if (!queda[k])
+				v += marca(3, k, 0) > 0 ? marca(3, k, 0) : 0;
+			else if (kill(pid_p[k], 0) == 0)
+				v++;
+		if (!v)
+			break;
+		usleep(100000);
+	}
+	for (k = 1; k <= MAX_SERV; k++) {
+		if (!queda[k])
+			marca(2, k, SIGKILL);
+		else if (kill(pid_p[k], 0) == 0)
+			kill(pid_p[k], SIGKILL);
+	}
+	for (i = 0; i < 30; i++) {
+		long v = 0;
+		for (k = 1; k <= MAX_SERV; k++)
+			if (!queda[k])
+				v += marca(3, k, 0) > 0 ? marca(3, k, 0) : 0;
+		if (!v)
+			break;
+		usleep(100000);
+	}
+	apunta("--recupera: quedan %ld (con las sesiones de los de «matar=proceso»)", marca(3, 0, 0));
+	return 0;
 }
 
 static void recupera_viejos(void)
@@ -1325,9 +1527,9 @@ static void recupera_viejos(void)
 	FILE *f;
 	int n = 0;
 	if (con_marcas) {
-		/* todo lo que lleve una marca de servicio es de antes: fuera */
+		/* todo lo que lleve una marca de servicio es de antes: fuera (salvo B7) */
 		long k = marca(3, 0, 0), i;
-		if (k > 0) {
+		if (k > 0 && recupera_con_marcas() < 0) {
 			apunta("--recupera: %ld procesos de los servicios de antes: SIGTERM (en 3 s, SIGKILL)", k);
 			marca(2, 0, SIGTERM);
 			for (i = 0; i < 30 && marca(3, 0, 0) > 0; i++)
@@ -1473,7 +1675,10 @@ static void estado_de(struct cliente *c, struct serv *s, int largo, int64_t t)
 	if (s->cambiado)
 		cli_pon(c, "  [i] El archivo ha cambiado: lo nuevo vale al reiniciarlo.\n");
 	cli_pon(c, "  Al encender: %s\n", s->arranque ? "sí" : "no");
-	cli_pon(c, "  Orden:       %s\n", s->orden);
+	/* (B4) la orden (puede llevar contraseñas) y los archivos, solo a uid 0:
+	 * por el de mirar, a los demás no */
+	if (!c->publico || c->uid == 0)
+		cli_pon(c, "  Orden:       %s\n", s->orden);
 	cli_pon(c, "  Usuario:     %s\n", s->usuario);
 	if (s->n_nec) {
 		int k;
@@ -1488,6 +1693,10 @@ static void estado_de(struct cliente *c, struct serv *s, int largo, int64_t t)
 	if (s->codigo >= 0)
 		cli_pon(c, "; la última vez acabó con %s %d", s->codigo > 128 ? "la señal" : "el código", s->codigo > 128 ? s->codigo - 128 : s->codigo);
 	cli_pon(c, "\n");
+	if (c->publico && c->uid != 0) {
+		cli_pon(c, "  [i] La orden y los archivos, solo al administrador: ADMIN SERVICIO estado %s\n", s->nombre);
+		return;
+	}
 	cli_pon(c, "  Archivo:     %s\n", s->origen);
 	cli_pon(c, "  Registro:    %s/%s.log\n", dir_reg, s->nombre);
 }
@@ -1716,6 +1925,22 @@ static void acepta(int lfd, int publico, int64_t t)
 		close(fd);
 		return;
 	}
+	/* (M5) el de mirar: no los huecos del de control, y pocos por uid; si no,
+	 * cualquier cuenta dejaba al administrador sin gestor (8 conexiones
+	 * calladas cada 5 s) */
+	if (publico) {
+		int libres = 0, suyos = 0;
+		for (i = 0; i < MAX_CLI; i++) {
+			if (C[i].fd < 0)
+				libres++;
+			else if (C[i].publico && C[i].uid == u.uid)
+				suyos++;
+		}
+		if (libres <= CLI_SOLO_CONTROL || suyos >= CLI_POR_UID) {
+			close(fd);
+			return;
+		}
+	}
 	for (i = 0; i < MAX_CLI; i++)
 		if (C[i].fd < 0) {
 			memset(&C[i], 0, sizeof C[i]);
@@ -1766,12 +1991,41 @@ static void escribe_cli(struct cliente *c)
 		cierra_cli(c);
 }
 
+/* la dirección de ruta: una ruta, o «@nombre» (abstracto: «\0nombre»); su largo */
+static socklen_t direccion(struct sockaddr_un *a, const char *ruta)
+{
+	memset(a, 0, sizeof *a);
+	a->sun_family = AF_UNIX;
+	if (ruta[0] == '@') {
+		size_t n = strlen(ruta + 1);
+		if (n > sizeof a->sun_path - 1)
+			n = sizeof a->sun_path - 1;
+		memcpy(a->sun_path + 1, ruta + 1, n);
+		return (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + n);
+	}
+	copia(a->sun_path, ruta, sizeof a->sun_path);
+	return sizeof *a;
+}
+
 static int abre_socket(const char *ruta, mode_t modo)
 {
 	struct sockaddr_un a;
 	char dir[300], *b;
 	struct stat st;
 	int fd;
+	socklen_t la;
+	if (ruta[0] == '@') {
+		/* (abstracto: sin carpeta ni archivo que nadie pueda quitar o poner antes) */
+		fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+		if (fd < 0)
+			return -1;
+		la = direccion(&a, ruta);
+		if (bind(fd, (struct sockaddr *)&a, la) < 0 || listen(fd, 8) < 0) {
+			close(fd);
+			return -1;
+		}
+		return fd;
+	}
 	copia(dir, ruta, sizeof dir);
 	b = strrchr(dir, '/');
 	if (b && b != dir) {
@@ -1796,11 +2050,27 @@ static int abre_socket(const char *ruta, mode_t modo)
 	return fd;
 }
 
+static int64_t prox_pub;
+
+/* el de mirar (y otra vez cada minuto si no se pudo: el nombre abstracto lo
+ * podría tener otro, p. ej. tras --recupera; quien conecta no le habla) */
+static void abre_publico(int64_t t)
+{
+	if (!ruta_pub[0] || fd_pub >= 0 || t < prox_pub)
+		return;
+	fd_pub = abre_socket(ruta_pub, 0666);
+	if (fd_pub < 0) {
+		if (!prox_pub)
+			apunta("no se puede abrir el socket de mirar (%s): %s; se intenta cada minuto", ruta_pub, strerror(errno));
+		prox_pub = t + 60 * SEG;
+	} else if (prox_pub)
+		apunta("el socket de mirar (%s), abierto", ruta_pub);
+}
+
 static int abre_control(void)
 {
 	fd_ctl = abre_socket(ruta_ctl, 0600);
-	if (ruta_pub[0])
-		fd_pub = abre_socket(ruta_pub, 0666);
+	abre_publico(ahora());
 	return fd_ctl < 0 ? -1 : 0;
 }
 
@@ -1848,11 +2118,16 @@ static void prepara_rutas(void)
 		copia(dir_carpetas, e, sizeof dir_carpetas);
 	else
 		snprintf(dir_carpetas, sizeof dir_carpetas, con_casa ? "%s/.servicios" : "/tmp/.hispa-servicios/carpetas", casa);
+	/* (M5) el de mirar, con casa: un nombre abstracto (antes,
+	 * /tmp/.hispa-servicios/estado, que cualquier cuenta podía quitar). En
+	 * Hispa-64, conectar a una ruta pide poder escribir en ella (lo mismo que
+	 * quitarla): una carpeta de root no serviría para las cuentas. Sin casa
+	 * no hay cuentas: el de control ya lo ve todo el mundo */
 	e = getenv("HISPA_SERV_PUBLICO");
 	if (e)
 		copia(ruta_pub, e, sizeof ruta_pub);
 	else if (con_casa)
-		copia(ruta_pub, "/tmp/.hispa-servicios/estado", sizeof ruta_pub);
+		copia(ruta_pub, PUBLICO_ABSTRACTO, sizeof ruta_pub);
 }
 
 static int gestor(void)
@@ -1930,6 +2205,7 @@ static int gestor(void)
 		}
 		t = ahora();
 		paso(t);
+		abre_publico(t);
 		/* lo que hay en marcha, apuntado (si ha cambiado) */
 		n_pids = 0;
 		for (i = 0; i < n_serv; i++)
@@ -1947,7 +2223,7 @@ static int gestor(void)
 			if (!vivos) {
 				apunta("todos los servicios parados: el gestor acaba");
 				unlink(ruta_ctl);
-				if (ruta_pub[0])
+				if (ruta_pub[0] && ruta_pub[0] != '@')
 					unlink(ruta_pub);
 				return 0;
 			}
@@ -1964,7 +2240,8 @@ static int gestor(void)
 		}
 		for (i = 0; i < MAX_CLI; i++)
 			if (C[i].fd >= 0) {
-				if (t - C[i].desde > 5 * SEG) {
+				/* (M5) 5 s para todo; por el de mirar, 1 s para mandar la orden */
+				if (t - C[i].desde > 5 * SEG || (C[i].publico && !C[i].n_sal && t - C[i].desde > SEG)) {
 					cierra_cli(&C[i]);
 					continue;
 				}
@@ -2015,12 +2292,11 @@ static int conecta(const char *ruta)
 {
 	struct sockaddr_un a;
 	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	socklen_t la;
 	if (fd < 0)
 		return -1;
-	memset(&a, 0, sizeof a);
-	a.sun_family = AF_UNIX;
-	copia(a.sun_path, ruta, sizeof a.sun_path);
-	if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
+	la = direccion(&a, ruta);
+	if (connect(fd, (struct sockaddr *)&a, la) < 0) {
 		close(fd);
 		return -1;
 	}
@@ -2047,24 +2323,40 @@ static int orden(int argc, char **argv)
 		strcat(l, argv[i]);
 	}
 	strcat(l, "\n");
-	/* (el de uid 0, si se llega; si no, el de mirar) */
-	fd = conecta(ruta_ctl);
-	if (fd < 0 && ruta_pub[0])
-		fd = conecta(ruta_pub);
-	/* [fase 3] una cuenta que no es uid 0 no ve /casa/.hispa (lo niega el
-	 * núcleo): rutas() cree que no hay casa, busca el control en /tmp y se
-	 * queda sin el de mirar («el gestor no está en marcha», con el gestor en
-	 * marcha; y SEGURIDAD, «SSHD no está en marcha»). El de mirar del gestor
-	 * con casa está siempre aquí; que sea de uid 0 se comprueba abajo */
-	if (fd < 0 && !getenv("HISPA_SERV_PUBLICO") && !getenv("HISPA_SERV_CONTROL"))
-		fd = conecta("/tmp/.hispa-servicios/estado");
+	/* (el de uid 0, si se llega; si no, el de mirar) [fase 3] una cuenta que
+	 * no es uid 0 no ve /casa/.hispa (lo niega el núcleo): rutas() cree que
+	 * no hay casa y busca el control en /tmp; el de mirar del gestor con casa
+	 * es siempre el nombre abstracto. (auditoría 07/12/2026) De cada uno, solo
+	 * si el del otro lado es de verdad el gestor (uid 0, SO_PEERCRED): lo que
+	 * haya puesto otro en /tmp (o en el nombre) no se lee, se pasa al
+	 * siguiente */
+	{
+		const char *cand[3];
+		int nc = 0, j, impostor = 0;
+		cand[nc++] = ruta_ctl;
+		if (ruta_pub[0])
+			cand[nc++] = ruta_pub;
+		if (!getenv("HISPA_SERV_PUBLICO") && !getenv("HISPA_SERV_CONTROL") && strcmp(ruta_pub, PUBLICO_ABSTRACTO))
+			cand[nc++] = PUBLICO_ABSTRACTO;
+		fd = -1;
+		for (j = 0; j < nc && fd < 0; j++) {
+			fd = conecta(cand[j]);
+			if (fd < 0)
+				continue;
+			lu = sizeof u;
+			if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &u, &lu) < 0 || (u.uid != 0 && !getenv("HISPA_SERV_PRUEBA"))) {
+				close(fd);
+				fd = -1;
+				impostor = 1;
+			}
+		}
+		if (fd < 0 && impostor) {
+			printf("SERVICIO: el que contesta no es el gestor (no es uid 0): no se le habla.\n");
+			return 3;
+		}
+	}
 	if (fd < 0) {
 		printf("SERVICIO: el gestor de servicios no está en marcha (va con la edición servidor: «servidor» en la línea del núcleo).\n");
-		return 3;
-	}
-	/* (que el del otro lado sea de verdad el gestor: uid 0) */
-	if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &u, &lu) < 0 || (u.uid != 0 && !getenv("HISPA_SERV_PRUEBA"))) {
-		printf("SERVICIO: el que contesta en %s no es el gestor (no es uid 0): no se le habla.\n", ruta_ctl);
 		return 3;
 	}
 	if (write(fd, l, strlen(l)) != (ssize_t)strlen(l)) {
