@@ -66,7 +66,7 @@ módulo Redcom64
     público variable n_ifz: nat32
 
     ; ---- los sockets ----
-    público constante MAX_SOCK = 256
+    público constante MAX_SOCK = 1024           ; ([servidor] 256 hasta la fase 1: con más conexiones a la vez que sockets, los SYN de más se tiraban)
     público constante S_STREAM = 1
     público constante S_DGRAM = 2
     público constante S_RAW = 3
@@ -99,7 +99,7 @@ módulo Redcom64
     público constante T_ESPERA_CIERRE = 8       ; CLOSE_WAIT
     público constante T_ÚLTIMO_ACK = 9
     público constante T_ESPERA_TIEMPO = 10      ; TIME_WAIT
-    público constante COLA_ESCUCHA = 128         ; ([servidor, pila web] 32 hasta la fase 1: con 150 conexiones de golpe a nginx, la cola se llenaba y el ACK de la galleta se tiraba)
+    público constante COLA_ESCUCHA = 512         ; ([servidor, pila web] 32 hasta la fase 1 y 128 después: nginx pide 511; con 300 conexiones de golpe la cola se llenaba y el ACK del saludo se tiraba)
     público constante MAX_OOO = 8               ; [etapa 10] los trozos desordenados que se guardan
     público constante MAX_SB = 8                ; [etapa 11] los trozos de SACK de la otra punta que se apuntan
 

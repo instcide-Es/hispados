@@ -1020,3 +1020,74 @@ accesible). Todo, en **`docs/64/PANEL.md`**; aquí, lo corto:
 - **En SERVICIO**: el usuario `panel` (150) y la orden `lista` (una línea por
   servicio, con tabuladores, para los programas).
 - **Pruebas**: `pruebas_servidor.sh T panel` (el anfitrión y QEMU).
+
+## 16. El TCP con muchas conexiones a la vez
+
+**El fallo.** En la parte «pila» de la prueba, el anfitrión abre 150
+conexiones a nginx (por el reenvío de slirp, con la tarjeta e1000 de QEMU) y
+luego manda las 150 peticiones de golpe. Casi siempre una se quedaba sin
+respuesta (`TimeoutError` a los 10 s) y nginx no llegaba a verla.
+
+**La causa**, medida con un pcap de lo que pasa entre slirp y la tarjeta
+(`-object filter-dump`) y con `red=traza`: no era la pila TCP ni poll, sino
+el **driver de la tarjeta** (`intel64.cas`). El anillo de recibir tenía 64
+descriptores y el hilo «red» lo vaciaba trama a trama, haciendo todo el
+trabajo de TCP entre una y otra. Las 150 peticiones llegan en 4 ms: el
+anillo se desborda y la tarjeta tira lo que no cabe (en QEMU,
+`e1000_receive_iov` devuelve −1 sin descriptor libre y, al vaciar su cola,
+lo encolado se pierde; en una tarjeta de verdad es su cuenta de «missed
+packets»). Nadie lo veía: el driver no leía esa cuenta. En cada vuelta se
+perdían unas 110 de las 150 peticiones, y slirp las repetía a los 1,5 s: por
+eso «149 bien», pero tarde.
+
+La que no volvía es la que perdía **el ACK del saludo y su petición** (una
+de las últimas en abrirse, cuyo saludo coincide con la ráfaga): Hispa-64
+la tiene aún a medio abrir y, como manda la norma, repite el SYN+ACK al
+segundo. Y ahí slirp tiene un defecto: con un SYN+ACK repetido vuelve a
+tratar su opción MSS (`tcp_dooptions` → `tcp_mss` → `sbreserve`) y **vacía
+su búfer de envío**: la petición, sin confirmar, desaparece y no la repite
+nunca. Con un TCP de verdad al otro lado (Linux), la petición se repetiría
+sola; por eso el TCP de Hispa-64 no se toca para esto.
+
+**El arreglo** (en el núcleo):
+
+- `intel64.cas`: el anillo de recibir, de **1024** descriptores (cuatro
+  páginas seguidas; 2 MB de búferes) y el de enviar, de 256; el sitio se
+  devuelve a la tarjeta (RDT) **cada 16 tramas y al vaciar el anillo**, no
+  trama a trama (cada escritura es una salida de la máquina virtual); y lo
+  que la tarjeta tira por no tener sitio (RXO → la cuenta MPC) se suma a
+  **`rx_tirados`**, la columna «drop» de `/proc/net/dev` (que ahora separa
+  sus columnas con un blanco: una cuenta larga se pegaba a la de al lado).
+  `red=anillo64` deja el anillo como antes, para ver la diferencia.
+- `redcom64.cas`: `MAX_SOCK`, de 256 a **1024** sockets (con 300 conexiones
+  a la vez no cabían), y `COLA_ESCUCHA`, de 128 a **512** (nginx pide 511).
+- `tcp64.cas` (`tcp_entra`): el ACK de una galleta **con datos** hace la
+  conexión y los datos entran (antes se tiraban y había que repetirlos:
+  con 300 de golpe, 1 de cada 12 peticiones llegaba un segundo tarde). Y,
+  con `red=traza`, una línea `TCPC` con las cuentas (sockets, lo tirado al
+  abrir y por qué, repeticiones, RST, galletas, lo tirado por la tarjeta).
+
+**Las cifras** (QEMU/KVM, 2 procesadores, e1000, slirp):
+
+| | antes (anillo de 64) | después |
+|---|---|---|
+| 150 a la vez, vueltas con alguna petición perdida | 14 de 24 | 0 de 20 |
+| peticiones que slirp tiene que repetir | 2.384 de 3.302 | 0 de 3.001 |
+| tiempo de las 150 peticiones | 1,5 s o más | 0,2 s |
+| 300 abiertas de golpe (0,2 s), 20 vueltas | — | 6.000 de 6.000, 0 repetidas, 0,6 s por vuelta |
+| tramas tiradas por la tarjeta (`drop`), en 12 vueltas de 150 | 1.494 | 0 |
+
+**La prueba**: `programas/servidor/pruebas/prueba_muchas.sh T SALIDA
+[VUELTAS] [N] [red=anillo64]` (con `NP=7`, ocho reenvíos al puerto 80: slirp
+escucha con backlog 1 y por uno solo entran 2 o 3 conexiones por segundo;
+con ocho, las 300 entran en 0,2 s). La parte «pila» de `pruebas_servidor.sh`
+sigue con sus 150, y con las partes «qemu» (las SYN cookies con
+`tcp=galletas`) y «pila» enteras: 44 bien, 0 mal.
+
+**Lo que queda**: una ráfaga de más de 1024 tramas sin vaciar seguiría
+desbordando el anillo (ahora se ve en `drop`, y TCP lo repone); los
+drivers de Realtek (`rtl64.cas`, 64) y virtio (`virtio64.cas`, 64 búferes)
+tienen el mismo tamaño de antes y no se han tocado (virtio en QEMU no tira:
+espera); y cada socket TCP reserva de entrada sus dos búferes de 256 KB:
+con 1024 sockets son 512 MB (si no hay memoria, la conexión no se hace y
+el otro lado reintenta).
