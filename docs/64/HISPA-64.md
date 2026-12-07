@@ -13130,3 +13130,17 @@ Lo entero, en `docs/64/SERVIDOR.md` (apartados 15 a 18) y `docs/64/PANEL.md`.
   `/proc/hispa/estado` (la línea ESTADO para leer, solo uid 0: en un equipo sin
   puerto serie).
 
+### La batería entera, con todo (07/12/2026, en el PC de Albinyana)
+
+Sobre `hispa64-servidor` = aac02069 (las fases 0 a 4, el arreglo del TCP y la
+0.16.4): **564 bien y 1 mal** (la 0.16.4 sola dio 348/0 en el PC; aquí van
+además todas las del servidor). El mal: la etapa 5 por UEFI desde SATA, en
+MPOSIX, «MONOTONIC» con unos 10 ms entre el vDSO y la llamada (sin KVM, con el
+PC cargado): lo intermitente de siempre (sección 27 y sección 73); en la
+vuelta de antes (sobre e4c7171e) esa misma prueba salió bien. Esa vuelta de
+antes dio 562/3, los tres de las pruebas y arreglados en aac02069: con 128 MB
+lo libre baja a 58,7 MB porque PANEL, MTLS y SFTPD van en la unidad en memoria
+(la prueba pide ahora 55 MB o más); INSTALAR dice ya «edición escritorio»; y
+una línea de «Se reinicia el equipo» mezclada en el puerto serie. De paso, la
+e1000 con menos de 512 MB usa 256 búferes de recibir y no 1024.
+
