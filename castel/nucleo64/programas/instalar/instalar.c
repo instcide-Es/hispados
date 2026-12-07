@@ -779,6 +779,15 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 	haz_carpetas(r);
 	snprintf(r, sizeof r, "%s/.config", C);
 	haz_carpetas(r);
+	if (ed_servidor) {
+		/* [fase 3] /casa/.hispa ya desde el principio: sin ella, el gestor de
+		 * servicios guarda su estado (activos.txt), su control y sus registros
+		 * en /tmp (y no duran) */
+		snprintf(r, sizeof r, "%s/.hispa/servicios", C);
+		haz_carpetas(r);
+		snprintf(r, sizeof r, "%s/.hispa/registro", C);
+		haz_carpetas(r);
+	}
 	snprintf(r, sizeof r, "%s/LEEME.TXT", C);
 	escribe_texto(r, "Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\n"
 		     "Descargas, lo del navegador...) queda aquí, en esta partición.\r\n");

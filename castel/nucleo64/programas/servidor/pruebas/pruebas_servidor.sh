@@ -1343,21 +1343,28 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   NUCLEO_DE=$T EDICION=servidor CLAVE_PQ_PENDIENTE=1 bash "$N64/imagen.sh" "$Q/img" > "$Q/img.txt" 2>&1; c=$?
   ISO=$Q/img/hispa64-servidor.iso
   G=$Q/img/grub.cfg
-  pq=$(grep -oE 'module2 /boot/prog/[a-z]+\.H64P' "$G" 2> /dev/null | sed 's|.*/||' | sort | paste -sd ' ')
+  pq=$(grep -oE 'module2 /boot/prog/[a-z]+\.H64P' "$G" 2> /dev/null | sed 's|.*/||' | sort -u | paste -sd ' ')
   pe1=$(grep -m1 'multiboot2 /boot/HISPA64.BIN' "$G" 2> /dev/null | awk '{print $3, $4}')
   if [ $c = 0 ] && [ -s "$ISO" ] && [ -s "$Q/img/hispa64-servidor.img" ] && [ ! -e "$Q/img/hispa64.vdi" ] && [ "$pe1" = "servidor rapido" ] \
-     && grep -q 'menuentry "Hispa-Servidor: el escritorio (opcional' "$G" && grep -q 'module2 /boot/prog/PANEL ' "$G" && grep -q 'module2 /boot/prog/INSTALAR ' "$G" \
-     && ! grep -qE 'module2 /boot/prog/(PLUMA|CUENTAS|NAVEGADOR|JUEGOS|MHOLA) ' "$G" && [ -f "$Q/img/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && grep -q 'nginx.H64P' <<< "$pq" && grep -q 'php.H64P' <<< "$pq"; then
+     && grep -q 'menuentry "Hispa-Servidor: el escritorio (opcional' "$G" && grep -qE 'module2 /boot/prog/PANEL(\.xz)? ' "$G" && grep -qE 'module2 /boot/prog/INSTALAR(\.xz)? ' "$G" \
+     && ! grep -qE 'module2 /boot/prog/(PLUMA|CUENTAS|NAVEGADOR|JUEGOS|MHOLA)(\.xz)? ' "$G" && [ -f "$Q/img/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && grep -q 'nginx.H64P' <<< "$pq" && grep -q 'php.H64P' <<< "$pq"; then
     ok "[edición] la ISO de Hispa-Servidor ($(( $(stat -c %s "$ISO") / 1048576 )) MB, BIOS y UEFI; en $(( $(date +%s) - t0 )) s): la primera entrada del menú, «servidor rapido»; el escritorio, aparte; PANEL e INSTALAR sí, la oficina y lo de prueba no; los paquetes de la pila en la unidad ($pq); solo de pruebas (CLAVE_PQ_PENDIENTE=1)"
   else ko "[edición] la ISO: código $c, «$pe1», «$pq» | $(tail -4 "$Q/img.txt" | paste -sd ' ' | cut -c1-400)"; fi
   if [ -s "$ISO" ]; then
   # 2. por UEFI, sin discos: la entrada de servidor y el menú del CD
+  # (OVMF con las variables nuevas, a veces, se queda la primera vez antes de
+  # mirar el CD: una vez más, si no llega)
+  for vez in 1 2; do
   MQ=$Q/mon1.sock; rm -f "$Q/s1.txt" "$MQ"; cp $OVMF_V "$Q/vars1.fd"
   # shellcheck disable=SC2086
   lanza "$Q/q1.txt" timeout 600 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars1.fd" \
     -cdrom "$ISO" -m 2048 -smp 2 -display none -serial file:"$Q/s1.txt" -monitor unix:"$MQ",server,nowait -nic none
   QPQ=$PG
-  if esperaq "$Q/s1.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 300 && hayq "$Q/s1.txt" "^Línea de órdenes: servidor rapido" \
+  esperaq "$Q/s1.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 180 && break
+  hayq "$Q/s1.txt" "BdsDxe: starting" && break
+  kill -- -"$QPQ" 2> /dev/null; sleep 1
+  done
+  if esperaq "$Q/s1.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 180 && hayq "$Q/s1.txt" "^Línea de órdenes: servidor rapido" \
      && hayq "$Q/s1.txt" "^Cargador: GRUB .*con UEFI de 64 bits"; then
     tecla 2
     if esperaq "$Q/s1.txt" "ENTRAR: apagar" 20 && acabaq 120; then

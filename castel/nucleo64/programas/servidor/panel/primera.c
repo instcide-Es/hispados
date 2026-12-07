@@ -820,6 +820,9 @@ int primera_main(int argc, char **argv)
 	printf("Hecho. Hispa-Servidor está preparado.\n");
 	printf("  Cuenta: %s.  SSH: %s.\n", cuenta, solo_llave ? "solo con llave" : "con contraseña o llave");
 	printf("  Panel: https://IP-DEL-SERVIDOR:%d/ (%s).\n", panel_puerto_publico(), desde_todos ? "desde cualquier sitio" : "solo por Tailscale");
+	if (con_nginx)
+		printf("  El Panel lleva un certificado propio: el navegador avisa la primera vez.\n"
+		       "  Compare su huella (SHA-256) con la de «ADMIN PANEL huella» antes de seguir.\n");
 	if (dominio[0])
 		printf("  Web: http://%s/\n", dominio);
 	printf("\nTodo se puede cambiar después, en el Panel o con órdenes:\n");
@@ -830,6 +833,7 @@ int primera_main(int argc, char **argv)
 	printf("  - las webs y su certificado: Panel, Webs\n");
 	printf("  - desde dónde, el Panel: ADMIN PANEL desde tunel   (o todos; Panel: Seguridad)\n");
 	printf("  - nginx delante del Panel: ADMIN PANEL nginx\n");
+	printf("  - la huella del certificado del Panel: ADMIN PANEL huella\n");
 	printf("  - repetir esta guía:    ADMIN PANEL primera\n");
 	if (reiniciar) {
 		printf("\nAhora se reinicia el equipo, para poner en marcha lo instalado.\n");
