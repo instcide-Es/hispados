@@ -53,6 +53,16 @@ módulo Usbhid
         ptp: bool                               ; (TABLETA-4) un touchpad de precisión: sus dedos (el modo de entrada a 3)
         de_ptp, de_ratón: nat32                 ; (TABLETA-4) los informes de cada clase que han llegado
         seg, en_seg, máx_seg: nat32             ; (TABLETA-4) los de los dedos en el segundo de ahora y los más en uno
+        ; (TECLADO-INFORMES) el teclado por su descriptor de informe (los receptores inalámbricos)
+        k_desc: bool                            ; va en el protocolo de informes, con lo de aquí
+        k_con_id: bool                          ; sus informes llevan delante el identificador
+        k_id: nat32                             ; el del informe de las teclas
+        k_mods: nat32                           ; el octeto de los modificadores (NINGUNO: no lo lleva)
+        k_teclas, k_n: nat32                    ; el primer octeto de las teclas pulsadas y cuántos son (0: no hay)
+        k_mapa, k_mapa_min, k_mapa_n: nat32     ; o un bit por tecla: su primer octeto, la primera tecla y cuántas (0: no hay)
+        k_largo: nat32                          ; los octetos de ese informe
+        k_dichos: nat32                         ; los informes ya apuntados en el registro (los 12 primeros)
+        sordo: bool                             ; una interfaz que solo se lee (lo que llega no se usa)
     fin
 
     ; (MULTIMEDIA) los mandos de juegos USB (HID genéricos: joystick, mando,
@@ -199,6 +209,342 @@ módulo Usbhid
             fin
         fin
         para i desde 0 hasta 7 hacer h.anterior[i] := p[i] fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (TECLADO-INFORMES) El teclado por su descriptor de informe, en el
+    ;  protocolo de informes, como hacen Windows y Linux (y como ya iba el
+    ;  ratón). Los receptores de los teclados inalámbricos son aparatos
+    ;  compuestos (el teclado en una interfaz; el ratón y las teclas de
+    ;  multimedia en otra) y muchos dicen que sí al protocolo de arranque y
+    ;  siguen mandando su informe de siempre, con su identificador delante:
+    ;  leído como de arranque, el identificador (01h) pasaba por «Control
+    ;  pulsado» y las teclas no escribían nada (el teclado inalámbrico del
+    ;  Acer TravelMate 632XV: se enlazaba y no escribía).
+    ;  Del descriptor se saca, del informe de entrada con teclas (la página
+    ;  de usos 07h): su identificador, dónde van los ocho modificadores (los
+    ;  usos E0h a E7h, un bit cada uno), dónde las teclas pulsadas (una fila
+    ;  de octetos) o, en los teclados que dan un bit por tecla, ese mapa. Con
+    ;  eso, cada informe se pasa a los ocho octetos de siempre.
+    ;  Con «tecladoarranque» en la línea del cargador, como antes: siempre el
+    ;  protocolo de arranque.
+    ; -------------------------------------------------------------------------
+    función analiza_teclado(p: puntero a byte, n: nat32, ref h: Hid): bool
+        variable i, pre, largo, clase_e, etiq, v, k: nat32
+        variable página, tam, cuenta, id, pos, uso_min, uso_pág, usos: nat32
+        variable hay_id, hay_min, mío: bool
+        h.k_con_id := falso
+        h.k_id := 0
+        h.k_mods := NINGUNO
+        h.k_teclas := 0
+        h.k_n := 0
+        h.k_mapa := 0
+        h.k_mapa_n := 0
+        h.k_largo := 0
+        página := 0
+        tam := 0
+        cuenta := 0
+        id := 0
+        pos := 0
+        uso_min := 0
+        uso_pág := 0
+        usos := 0
+        hay_id := falso
+        hay_min := falso
+        mío := falso
+        i := 0
+        mientras i < n hacer
+            pre := p[i]
+            si pre = 0xFE entonces
+                ; un elemento largo: se salta
+                si i + 2 >= n entonces romper fin
+                i := i + 3 + p[i + 1]
+                seguir
+            fin
+            largo := pre yb 3
+            si largo = 3 entonces largo := 4 fin
+            clase_e := (pre >> 2) yb 3
+            etiq := pre >> 4
+            si i + 1 + largo > n entonces romper fin
+            v := 0
+            k := 0
+            mientras k < largo hacer
+                v := v ob (nat32(p[i + 1 + k]) << (k * 8))
+                k := k + 1
+            fin
+            i := i + 1 + largo
+            si clase_e = 1 entonces
+                ; los generales
+                si etiq = 0 entonces página := v
+                sino si etiq = 7 entonces tam := v
+                sino si etiq = 9 entonces cuenta := v
+                sino si etiq = 8 entonces
+                    ; otro informe: empieza de cero (si era el de las teclas, ya está entero)
+                    si mío entonces
+                        h.k_largo := (pos + 7) div 8
+                        mío := falso
+                    fin
+                    id := v
+                    hay_id := cierto
+                    pos := 0
+                fin
+            sino si clase_e = 2 entonces
+                ; los locales: los usos (con su página si viene con ellos)
+                si etiq = 0 entonces
+                    usos := usos + 1
+                sino si etiq = 1 entonces
+                    hay_min := cierto
+                    uso_min := v yb 0xFFFF
+                    uso_pág := página
+                    si largo = 4 entonces uso_pág := v >> 16 fin
+                fin
+            sino si clase_e = 0 entonces
+                si etiq = 8 entonces
+                    ; una entrada: tam bits, cuenta veces
+                    si no hay_min entonces uso_pág := página fin
+                    si uso_pág = 7 y v yb 1 = 0 y h.k_largo = 0 y (h.k_n = 0 y h.k_mapa_n = 0 o (mío y h.k_id = id)) entonces
+                        si v yb 2 <> 0 y tam = 1 y hay_min y uso_min = 0xE0 y cuenta >= 8 y pos mod 8 = 0 entonces
+                            ; los modificadores
+                            si h.k_mods = NINGUNO entonces
+                                h.k_mods := pos div 8
+                                h.k_id := id
+                                mío := cierto
+                            fin
+                        sino si v yb 2 <> 0 y tam = 1 y hay_min y uso_min < 0xE0 y pos mod 8 = 0 y h.k_mapa_n = 0 entonces
+                            ; un bit por tecla
+                            h.k_mapa := pos div 8
+                            h.k_mapa_min := uso_min
+                            h.k_mapa_n := cuenta
+                            h.k_id := id
+                            mío := cierto
+                        sino si v yb 2 = 0 y tam = 8 y cuenta >= 1 y pos mod 8 = 0 y h.k_n = 0 entonces
+                            ; las teclas pulsadas, una en cada octeto
+                            h.k_teclas := pos div 8
+                            h.k_n := cuenta
+                            h.k_id := id
+                            mío := cierto
+                        fin
+                    fin
+                    pos := pos + tam * cuenta
+                fin
+                ; (tras cada elemento principal, los locales se olvidan)
+                hay_min := falso
+                usos := 0
+            fin
+        fin
+        si mío entonces h.k_largo := (pos + 7) div 8 fin
+        si h.k_n = 0 y h.k_mapa_n = 0 entonces devolver falso fin
+        ; (los modificadores tienen que ser del mismo informe que las teclas)
+        h.k_con_id := hay_id
+        si hay_id entonces
+            ; con identificador, todo va un octeto más allá
+            si h.k_mods <> NINGUNO entonces h.k_mods := h.k_mods + 1 fin
+            h.k_teclas := h.k_teclas + 1
+            h.k_mapa := h.k_mapa + 1
+            h.k_largo := h.k_largo + 1
+        fin
+        si h.k_largo = 0 o h.k_largo > 64 entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; un informe de un teclado, tal como llega (r octetos): los primeros, al
+    ; registro; y, con lo de su descriptor, a los ocho octetos de siempre
+    variable ocho: arreglo [8] de byte
+    variable solo_pasar: bool                   ; (pruebas) el informe se pasa a «ocho» y no se dan sus teclas
+    función informe_teclado_crudo(ref h: Hid, p: puntero a byte, r: nat32)
+        variable i, k, u, b: nat32
+        si h.k_dichos < 12 entonces
+            h.k_dichos := h.k_dichos + 1
+            apunta2("usb: informe de un teclado (aparato %u, %u octetos):", h.aparato, r)
+            i := 0
+            mientras i < r y i < 16 hacer
+                apunta1(" %02X", p[i])
+                i := i + 1
+            fin
+            apunta0("\n")
+        fin
+        si no h.k_desc entonces
+            si r >= 8 entonces informe_teclado(h, p) fin
+            devolver
+        fin
+        si h.k_con_id entonces
+            si r < 1 o p[0] <> h.k_id entonces devolver fin    ; (otro informe de la misma interfaz)
+        fin
+        para i desde 0 hasta 7 hacer ocho[i] := 0 fin
+        si h.k_mods <> NINGUNO y h.k_mods < r entonces ocho[0] := p[h.k_mods] fin
+        k := 2
+        i := 0
+        mientras i < h.k_n y h.k_teclas + i < r hacer
+            si p[h.k_teclas + i] <> 0 y k < 8 entonces
+                ocho[k] := p[h.k_teclas + i]
+                k := k + 1
+            fin
+            i := i + 1
+        fin
+        ; (una fila de más de seis teclas con «demasiadas» (01h) en todas)
+        i := 0
+        mientras i < h.k_mapa_n y h.k_mapa + i div 8 < r hacer
+            si p[h.k_mapa + i div 8] yb (nat32(1) << (i mod 8)) <> 0 entonces
+                u := h.k_mapa_min + i
+                si u >= 0xE0 y u <= 0xE7 entonces
+                    b := nat32(1) << (u - 0xE0)
+                    ocho[0] := ocho[0] ob byte(b)
+                sino si u > 3 y u < 0xE0 y k < 8 entonces
+                    ocho[k] := byte(u)
+                    k := k + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        si no solo_pasar entonces informe_teclado(h, ocho) fin
+    fin
+
+    ; (TECLADO-INFORMES) la interfaz del teclado n: si su descriptor se
+    ; entiende, al protocolo de informes («arranque»: aceptó el de arranque)
+    función prepara_teclado(n: nat32, a: nat32, interfaz: nat32, arranque: bool)
+        variable r: ent32
+        variable d: arreglo [6] de nat32
+        si buscar(línea_del_cargador(), "tecladoarranque") <> nulo entonces
+            apunta1("usb: teclado (aparato %u): «tecladoarranque» en la línea del cargador: con el protocolo de arranque\n", a)
+            devolver
+        fin
+        r := control(a, 0x81, PIDE_DESCRIPTOR, 0x2200, interfaz, descriptor, 512)
+        descriptor_largo := 0
+        si r > 0 entonces descriptor_largo := nat32(r) fin
+        si descriptor_largo = 0 o no analiza_teclado(descriptor, descriptor_largo, hids[n]) entonces
+            apunta1("usb: teclado (aparato %u): su descriptor de informe no se da o no se entiende: va con el protocolo de arranque\n", a)
+            devolver
+        fin
+        r := control(a, 0x21, 0x0B, 1, interfaz, nulo, 0)
+        si r < 0 y arranque entonces
+            apunta1("usb: teclado (aparato %u): no deja el protocolo de informes: va con el de arranque\n", a)
+            devolver
+        fin
+        hids[n].k_desc := cierto
+        si hids[n].largo < hids[n].k_largo entonces hids[n].largo := hids[n].k_largo fin
+        si hids[n].largo > 64 entonces hids[n].largo := 64 fin
+        d[0] := a
+        d[1] := hids[n].k_largo
+        d[2] := hids[n].k_mods
+        d[3] := hids[n].k_teclas
+        d[4] := hids[n].k_n
+        d[5] := hids[n].k_mapa_n
+        apunta("usb: teclado (aparato %u): en el protocolo de informes, por su descriptor (informes de %u octetos; los modificadores en el octeto %u; las teclas desde el %u, %u; teclas de un bit: %u", d)
+        si hids[n].k_con_id entonces apunta1("; con el identificador %u delante", hids[n].k_id) fin
+        apunta0(")\n")
+    fin
+
+    ; (pruebas, «usbprueba=tecladoid») el descriptor de un receptor
+    ; inalámbrico de los que llevan identificador (01h: el teclado; 02h: las
+    ; teclas de multimedia) y dos informes suyos (la «a» con Mayús izquierda,
+    ; y todo suelto), por el analizador: lo que sale, al registro
+    función prueba_teclado_id()
+        variable h: Hid
+        variable q: arreglo [80] de byte
+        variable inf: arreglo [12] de byte
+        variable d: arreglo [6] de nat32
+        variable i: nat32
+        variable ok: bool
+        llenar(puntero(nat32(dirección(h))), tamaño(Hid), 0)
+        ; 05 01 09 06 A1 01 85 01 05 07 19 E0 29 E7 15 00 25 01 75 01 95 08 81 02
+        ; 95 01 75 08 81 01 95 06 75 08 15 00 25 65 05 07 19 00 29 65 81 00 C0
+        ; 05 0C 09 01 A1 01 85 02 15 00 25 01 75 01 95 10 0A 23 02 81 02 C0
+        q[0] := 0x05
+        q[1] := 0x01
+        q[2] := 0x09
+        q[3] := 0x06
+        q[4] := 0xA1
+        q[5] := 0x01
+        q[6] := 0x85
+        q[7] := 0x01
+        q[8] := 0x05
+        q[9] := 0x07
+        q[10] := 0x19
+        q[11] := 0xE0
+        q[12] := 0x29
+        q[13] := 0xE7
+        q[14] := 0x15
+        q[15] := 0
+        q[16] := 0x25
+        q[17] := 1
+        q[18] := 0x75
+        q[19] := 1
+        q[20] := 0x95
+        q[21] := 8
+        q[22] := 0x81
+        q[23] := 2
+        q[24] := 0x95
+        q[25] := 1
+        q[26] := 0x75
+        q[27] := 8
+        q[28] := 0x81
+        q[29] := 1
+        q[30] := 0x95
+        q[31] := 6
+        q[32] := 0x75
+        q[33] := 8
+        q[34] := 0x15
+        q[35] := 0
+        q[36] := 0x25
+        q[37] := 0x65
+        q[38] := 0x05
+        q[39] := 7
+        q[40] := 0x19
+        q[41] := 0
+        q[42] := 0x29
+        q[43] := 0x65
+        q[44] := 0x81
+        q[45] := 0
+        q[46] := 0xC0
+        q[47] := 0x05
+        q[48] := 0x0C
+        q[49] := 0x09
+        q[50] := 1
+        q[51] := 0xA1
+        q[52] := 1
+        q[53] := 0x85
+        q[54] := 2
+        q[55] := 0x15
+        q[56] := 0
+        q[57] := 0x25
+        q[58] := 1
+        q[59] := 0x75
+        q[60] := 1
+        q[61] := 0x95
+        q[62] := 0x10
+        q[63] := 0x0A
+        q[64] := 0x23
+        q[65] := 2
+        q[66] := 0x81
+        q[67] := 2
+        q[68] := 0xC0
+        ok := analiza_teclado(q, 69, h)
+        d[0] := 0
+        si ok entonces d[0] := 1 fin
+        d[1] := h.k_id
+        d[2] := h.k_mods
+        d[3] := h.k_teclas
+        d[4] := h.k_n
+        d[5] := h.k_largo
+        apunta("usb: prueba del teclado con identificador: entendido %u; identificador %u; modificadores en el octeto %u; teclas desde el %u, %u; informe de %u octetos\n", d)
+        h.k_desc := cierto
+        h.k_dichos := 100
+        solo_pasar := cierto
+        para i desde 0 hasta 11 hacer inf[i] := 0 fin
+        inf[0] := 1
+        inf[1] := 2                             ; Mayús izquierda
+        inf[3] := 4                             ; la «a»
+        informe_teclado_crudo(h, inf, 9)
+        d[0] := ocho[0]
+        d[1] := ocho[2]
+        d[2] := ocho[3]
+        apunta("usb: prueba del teclado con identificador: el informe 01 02 00 04 da modificadores %02X y teclas %02X %02X\n", d)
+        inf[0] := 2                             ; (el de multimedia: no es del teclado)
+        inf[1] := 0xFF
+        ocho[0] := 0xEE
+        informe_teclado_crudo(h, inf, 3)
+        apunta1("usb: prueba del teclado con identificador: el informe 02 (multimedia) se deja pasar: %02X\n", ocho[0])
+        solo_pasar := falso
     fin
 
     ; -------------------------------------------------------------------------
@@ -609,6 +955,13 @@ módulo Usbhid
                 ratón_sin_arranque := cierto
                 ratón_por_descriptor := cierto
                 apunta1("usb: ratón sin protocolo de arranque (aparato %u): va por su descriptor de informe\n", a)
+            sino si aparatos[a].n_interfaces > 1 entonces
+                ; (TECLADO-INFORMES) otra interfaz de un aparato compuesto (las
+                ; teclas de multimedia de un receptor inalámbrico): se lee
+                ; también, aunque lo que llegue no se use (hay receptores que
+                ; no mandan nada si no se les leen todas)
+                hids[n].sordo := cierto
+                apunta2("usb: aparato %u, interfaz %u: ni teclado ni ratón ni mando: se lee y no se usa\n", a, interfaz)
             sino
                 devolver
             fin
@@ -629,6 +982,7 @@ módulo Usbhid
             ; (se pide el paquete entero: hay teclados que mandan algún octeto
             ; más detrás de los ocho de siempre)
             si hids[n].largo < 8 entonces hids[n].largo := 8 fin
+            prepara_teclado(n, a, interfaz, arranque)       ; (TECLADO-INFORMES)
             teclados := teclados + 1
             ; (0.8.10) las luces, las del núcleo (Bloq Num apagado al
             ; arrancar): el firmware puede dejar Bloq Num encendido y los
@@ -697,6 +1051,8 @@ módulo Usbhid
                 pantallas_táctiles := pantallas_táctiles - 1
             sino si hids[n].mando <> 0 entonces
                 mandos[hids[n].mando - 1].presente := falso
+            sino si hids[n].sordo entonces
+                ; (nada que descontar)
             sino si hids[n].teclado entonces teclados := teclados - 1 sino ratones := ratones - 1 fin
             devolver
         fin
@@ -752,14 +1108,20 @@ módulo Usbhid
                         si r > 0 entonces
                             hids[i].seguidos := 0       ; (TABLETA-3) era un fallo de paso: cuenta
                             informes := informes + 1
-                            si hids[i].ptp entonces
+                            si hids[i].sordo entonces
+                                ; (TECLADO-INFORMES) solo se lee; los 4 primeros, al registro
+                                si hids[i].k_dichos < 4 entonces
+                                    hids[i].k_dichos := hids[i].k_dichos + 1
+                                    apunta3("usb: informe de la interfaz que solo se lee (aparato %u, %u octetos), empieza por %02X\n", hids[i].aparato, nat32(r), valor(tubo_datos(hids[i].tubo)))
+                                fin
+                            sino si hids[i].ptp entonces
                                 informe_ptp(hids[i], tubo_datos(hids[i].tubo), nat32(r))       ; (TABLETA-4)
                             sino si hids[i].táctil entonces
                                 informe_táctil(hids[i], tubo_datos(hids[i].tubo), nat32(r))    ; (TABLETA)
                             sino si hids[i].mando <> 0 entonces
                                 informe_mando(hids[i], tubo_datos(hids[i].tubo), nat32(r))     ; (MULTIMEDIA)
                             sino si hids[i].teclado entonces
-                                si r >= 8 entonces informe_teclado(hids[i], tubo_datos(hids[i].tubo)) fin
+                                informe_teclado_crudo(hids[i], tubo_datos(hids[i].tubo), nat32(r))    ; (TECLADO-INFORMES)
                             sino
                                 guarda_último(tubo_datos(hids[i].tubo), nat32(r))
                                 informe_ratón(hids[i], tubo_datos(hids[i].tubo), nat32(r))
@@ -824,6 +1186,7 @@ módulo Usbhid
 
     público función prepara(): nat32
         variable a, k: nat32
+        si buscar(línea_del_cargador(), "usbprueba=tecladoid") <> nulo entonces prueba_teclado_id() fin
         para a desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[a].usado entonces
                 para k desde 1 hasta aparatos[a].n_interfaces hacer
@@ -901,6 +1264,8 @@ módulo Usbhid
                     hids[i].táctil := falso
                 sino si hids[i].mando <> 0 entonces
                     suelta_mando(hids[i].mando - 1)     ; (MULTIMEDIA)
+                sino si hids[i].sordo entonces
+                    hids[i].sordo := falso              ; (TECLADO-INFORMES) solo se leía
                 sino
                     ratón_de_fuera(0, 0, 0)
                     ratones := ratones - 1
