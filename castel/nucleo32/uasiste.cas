@@ -13,7 +13,7 @@
 ;  (CLAVES, 0.8.17) EL PRIMER USUARIO ES EL ADMINISTRADOR, CON CONTRASEÑA.
 ;  Antes solo se preguntaba el nombre y quedaba administrador sin contraseña
 ;  y entrando solo (Carlos, en el Acer: «nunca me preguntó la contraseña de
-;  la cuenta de administración»). Ahora: la contraseña dos veces (al menos 6
+;  la cuenta de administración»). Ahora: la contraseña dos veces (al menos 8
 ;  letras; avisa si no son iguales), «Mostrar la contraseña» (una casilla con
 ;  su aspa: no depende del color), el aviso de Bloq Mayús, Ctrl+V pega, y el
 ;  teclado en pantalla sale en las casillas de escribir (la tableta). Sin
@@ -48,7 +48,7 @@ módulo Asiste
     constante X_CASILLA = 196
     constante X_HORA = 316                      ; la hora, en la fila de la fecha
     constante ALTO_CASILLA = 24
-    constante MIN_CLAVE = 6                     ; (como Usuario.MIN_CLAVE_PRIMERO)
+    constante MIN_CLAVE = 8                     ; (como Usuario.MIN_CLAVE_PRIMERO)
 
     ; ---- las casillas (en el orden del tabulador) ----
     constante C_NOMBRE = 0
@@ -544,7 +544,7 @@ módulo Asiste
         fin
         según r
             caso YA_EXISTE: Textos32.copiar(aviso, "Ese nombre no vale (sin «|», «\\» ni «/»).")
-            caso NOMBRE_MALO: Textos32.copiar(aviso, "La contraseña es demasiado corta (al menos 6).")
+            caso NOMBRE_MALO: Textos32.copiar(aviso, "La contraseña es demasiado corta (al menos 8).")
             caso MAL: Textos32.copiar(aviso, "No se puede resumir la contraseña (ARGON2.BIN).")
             caso PROTEGIDO: Textos32.copiar(aviso, "No se puede guardar en el disco (C:\\HISPA).")
             si no: Textos32.copiar(aviso, "No se ha podido crear el usuario.")
@@ -579,7 +579,7 @@ módulo Asiste
                 devolver falso
             fin
             si longitud(clave1) < MIN_CLAVE entonces
-                Textos32.copiar(aviso, "La contraseña es demasiado corta (al menos 6 letras).")
+                Textos32.copiar(aviso, "La contraseña es demasiado corta (al menos 8 letras).")
                 casilla := C_CLAVE1
                 devolver falso
             fin

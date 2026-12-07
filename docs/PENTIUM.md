@@ -5677,7 +5677,7 @@ publicados.
 en el Acer, instalado con clics: «Nunca me preguntó la contraseña de la
 cuenta de administración. Solo el nombre de usuario»). El asistente del
 primer arranque (`uasiste.cas`) crea el primer usuario como
-**administrador** y le pide la **contraseña dos veces** (al menos 6 letras;
+**administrador** y le pide la **contraseña dos veces** (al menos 8 letras;
 «Las dos contraseñas no son iguales»), con «Mostrar la contraseña», el aviso
 de Bloq Mayús, Ctrl+V y el teclado en pantalla en sus casillas (la tableta:
 dice su casilla al núcleo con la llamada 260). Sin contraseña se puede, a
@@ -8797,7 +8797,7 @@ encender SSHD.*
   administrador con el que se pueda entrar, **nadie entra solo** y la
   pantalla de entrada pone arriba «Este equipo no tiene ningún
   administrador» con dos botones: **«Crear un administrador (F2)»** (el
-  nombre y la contraseña dos veces, al menos 4 letras; Tab, Intro, Esc) y,
+  nombre y la contraseña dos veces, al menos 8 letras; Tab, Intro, Esc) y,
   si el usuario elegido tiene contraseña, **«Hacer administrador a X
   (F3)»** escribiendo antes su contraseña. Al acabar, entra él. Sin
   escritorio, lo mismo en la consola de texto («1 crear un administrador

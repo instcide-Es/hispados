@@ -2778,14 +2778,14 @@ for hc in xhci ehci; do
   espera_a "asistente: el primer arranque" 50 $Z/a$hc.sal; sleep 1.5
   monz "screendump $G/a1$hc.ppm" 0.6
   if [ $hc = xhci ]; then
-    # el nombre, (CLAVES) la contraseña dos veces («clave12»), Tab por «Mostrar», «Sin contraseña» y
+    # el nombre, (CLAVES) la contraseña dos veces («clave123»: (CLAVE8) al menos 8 letras), Tab por «Mostrar», «Sin contraseña» y
     # «Entrar solo», el del equipo, la hora (las 07:45), el teclado como está y la pantalla a 1024 x 600
-    teclas shift-c a r l o s tab c l a v e 1 2 tab c l a v e 1 2 tab tab tab tab backspace backspace backspace backspace backspace shift-t o s h i b a tab tab backspace backspace backspace backspace backspace 0 7 shift-dot 4 5 tab tab right
+    teclas shift-c a r l o s tab c l a v e 1 2 3 tab c l a v e 1 2 3 tab tab tab tab backspace backspace backspace backspace backspace shift-t o s h i b a tab tab backspace backspace backspace backspace backspace 0 7 shift-dot 4 5 tab tab right
     monz "screendump $G/a2$hc.ppm" 0.6
     teclas ret; sleep 8
     # la pantalla de entrada pide la contraseña que se acaba de poner: una mala no, la buena sí
     monz "screendump $G/a5$hc.ppm" 0.6
-    teclas m a l a ret; sleep 6; teclas c l a v e 1 2 ret; sleep 6
+    teclas m a l a ret; sleep 6; teclas c l a v e 1 2 3 ret; sleep 6
     monz "screendump $G/a3$hc.ppm" 0.6
     teclas ret; sleep 1
     monz "mouse_move -360 285" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 1
@@ -2839,7 +2839,7 @@ for hc in xhci ehci; do
     desde_disco $Z/d$hc.img $Z/b$hc.sal
     espera_a "escritorio: en marcha" 50 $Z/b$hc.sal; sleep 3
     # ((CLAVES) la pantalla de entrada: su contraseña)
-    espera_a "entrada: la pantalla de entrada" 20 $Z/b$hc.sal; sleep 1; teclas c l a v e 1 2 ret; sleep 6
+    espera_a "entrada: la pantalla de entrada" 20 $Z/b$hc.sal; sleep 1; teclas c l a v e 1 2 3 ret; sleep 6
     monz "mouse_move -472 285" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 1
     monz "screendump $G/b1$hc.ppm" 0.6
     monz quit 0.5; wait $QPID 2> /dev/null; QPID=
@@ -4542,7 +4542,8 @@ rm -f $R/a.viva
   echo "código $?" >> $R/tty.txt ) &
 FUERA=$!
 SERIE_VIVA=$R/a.viva ESCRIBE=1 DISCO=$R/a.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PH-:22 -device e1000,netdev=n0" \
-  $AQUI/nucleo32/probar.sh "" ":pausa 3" "sshd /encender" ":pausa 75" "sshd" ":pausa 2" > $R/a.sal 2>&1
+  $AQUI/nucleo32/probar.sh "" ":pausa 3" "sshd /encender" ":pausa 75" "sshd" ":pausa 2" \
+  "sshd /clave" ":pausa 1" "siete77" "siete77" ":pausa 2" "sshd /clave" ":pausa 1" "ocho8888" "ocho8888" ":pausa 8" > $R/a.sal 2>&1
 wait $FUERA
 tr -d '\r' < $R/a.sal > $R/a.txt
 S=$R/a.txt
@@ -4552,6 +4553,14 @@ mira "SSHD: apagado hasta que se enciende; con /ENCENDER escucha en el puerto 22
 mira "SSHD con el cliente OpenSSH: curve25519-sha256, chacha20-poly1305 y kex-strict; entra con la llave de AUTORIZA.TXT" \
   "sshd: la otra punta: SSH-2.0-OpenSSH" "sshd: kex-strict: sí (contra Terrapin)$" "sshd: cifrado: curve25519-sha256, ssh-ed25519, chacha20-poly1305@openssh.com$" \
   "sshd: entra prueba con su llave$" "sshd: orden: echo hola desde hispa$" "^El servidor SSH de Hispa-Pentium: encendido (puerto 22)"
+# (CLAVE8, 07/12/2026) SSHD /CLAVE: la contraseña nueva, al menos 8 letras
+mira "(CLAVE8) SSHD /CLAVE: con 7 letras, «Es demasiado corta: no se cambia»; con 8, se pone (CLAVE.TXT, resumida con PBKDF2)" \
+  "^La contraseña para entrar por SSH (al menos 8 letras): \*\*\*\*\*\*\*$" "^Es demasiado corta: no se cambia\.$" \
+  "^La contraseña para entrar por SSH (al menos 8 letras): \*\*\*\*\*\*\*\*$" "^Contraseña puesta (guardada resumida, no en claro)\.$"
+if mcopy -n -i $R/a.img ::SSH/CLAVE.TXT - 2> /dev/null | grep -q '^pbkdf2-sha256\$10000\$[0-9a-f]\{32\}\$[0-9a-f]\{64\}' \
+   && [ "$(grep -c '^Contraseña puesta' $R/a.txt)" = 1 ]; then
+  ok "(CLAVE8) y en el disco, \\SSH\\CLAVE.TXT con la de 8 (sal y resumen); la de 7 no se ha puesto"
+else ko "(CLAVE8) SSHD /CLAVE no deja CLAVE.TXT como debe: $(mcopy -n -i $R/a.img ::SSH/CLAVE.TXT - 2> /dev/null | head -c 80)"; fi
 S=$R/orden.txt
 mira "ssh equipo orden: la orden se hace en Hispa-Pentium (ORDENES /C) y vuelve lo que escribe, con el código 0" "^hola desde hispa$" "^código 0$"
 if grep -q "hola desde hispa.$(printf '\r')" $R/orden.txt; then ko "sin terminal, los finales de línea tienen que ir como en Unix (sin CR)"; else ok "sin terminal (una orden), los finales de línea van como en Unix"; fi
@@ -4616,8 +4625,9 @@ if [ "$(id -u)" = 0 ] && [ -x "${HEADSCALE:-}" ] && command -v tailscaled > /dev
   mira "y desde el otro equipo (tailscaled), SSH al SSHD de Hispa-Pentium por la red de Tailscale" "hispa-pentium" "^hola por tailscale$" "^código 0$"
   mira "lo que el servidor de control guarda del equipo (la actualización ligera del MapRequest): la clave del disco, y el otro equipo la ve con el relevo de casa" "^nodo hispa-pentium disco sí" "^par hispa-pentium disco sí derp 999$"
 else echo "  (Tailscale: hace falta root, ip netns, tailscaled y HEADSCALE=el binario de Headscale: se salta)"; fi
-if ! cat $R/*.txt | grep -q "excepción\|\*\*\*"; then ok "en todos esos arranques, ni una excepción ni una queja del núcleo"
-else ko "el núcleo se ha quejado:"; cat $R/*.txt | grep "excepción\|\*\*\*" | head -3 | sed 's/^/        /'; fi
+# ((CLAVE8) los asteriscos de SSHD /CLAVE no son quejas)
+if ! cat $R/*.txt | grep -v "^La contraseña para entrar por SSH\|^Otra vez, para comprobarla: " | grep -q "excepción\|\*\*\*"; then ok "en todos esos arranques, ni una excepción ni una queja del núcleo"
+else ko "el núcleo se ha quejado:"; cat $R/*.txt | grep -v "^La contraseña para entrar por SSH\|^Otra vez, para comprobarla: " | grep "excepción\|\*\*\*" | head -3 | sed 's/^/        /'; fi
 else ko "no se ha podido hacer el disco de las pruebas de SSH: $(tail -n 1 $R/disco.txt)"; fi
 mata_sshd $R/sshd/sshd.pid $R/sshd/config
 else

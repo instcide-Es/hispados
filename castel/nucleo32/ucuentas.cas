@@ -110,7 +110,7 @@ módulo UCuentas
             caso YA_EXISTE: devolver "Ese nombre no vale o ya lo tiene otro (de 1 a 20 letras, sin «|»)."
             caso EN_USO: devolver "No se puede: es usted, el que está dentro o el único administrador (tiene que quedar uno; o espere un poco)."
             caso MAL: devolver "La contraseña de antes no es esa (o no se ha podido resumir)."
-            caso NOMBRE_MALO: devolver "La contraseña es demasiado corta (al menos 4 letras)."
+            caso NOMBRE_MALO: devolver "La contraseña es demasiado corta (al menos 8 letras)."
             caso PROTEGIDO: devolver "No se puede guardar en el disco (¿arrancado sin escritura?)."
             caso LLENO: devolver "No caben más usuarios (16)."
             caso NO_VALE: devolver "No hay usuarios: el sistema no está instalado en el disco."
