@@ -29,6 +29,37 @@ def literal(texto):
     return sal
 
 
+# (CASTEL16-AIRE) Los textos de las rutinas (y el arranque de 32 bits) van en
+# el módulo Apoyotx, que hay de dos maneras: compilador/apoyotx.cas, la del
+# CASTEL de 16 bits, con los textos en su SEGMENTO DE CÓDIGO (bloques
+# «ensamblador» con «db»: no gastan el segmento de datos, que comparte sitio
+# con la pila) y texto_de(i), que copia el texto i a un búfer y lo da; y
+# compilador/32/apoyotx.cas, la de CASTEL32, CASTELW y CASTEL64 (la buscan
+# antes, como Medidas), con los textos de siempre. Apoyo da los nombres y, por
+# su número, los textos (texto_de).
+NUCLEO = dict(ccastel.APOYO32)
+NUCLEO.update(ccastel.APOYO_NUCLEO)
+HISPA32 = dict(ccastel.APOYO32)
+HISPA32.update(ccastel.APOYO_HISPA32)
+USUARIO = dict(ccastel.APOYO32)
+USUARIO.update(ccastel.APOYO_USUARIO)
+CLAVES = {'núcleo': 'NUCLEO', 'núcleo2': 'NUCLEO2', 'hispa32': 'HISPA32', 'hispa32_2': 'HISPA32_2',
+          'hispa32_imp': 'HISPA32_IMP', 'usuario': 'USUARIO', 'usuario2': 'USUARIO2'}
+# los textos, por su número: los de 16 bits, los del núcleo, los de hispa32,
+# los del usuario y el arranque de 32 bits
+TEXTOS = []
+for tabla in (ccastel.APOYO, NUCLEO, HISPA32, USUARIO):
+    TEXTOS += [txt.strip('\n') + '\n' for txt in tabla.values()]
+B_NUCLEO = len(ccastel.APOYO)
+B_HISPA32 = B_NUCLEO + len(NUCLEO)
+B_USUARIO = B_HISPA32 + len(HISPA32)
+B_ARRANQUE = B_USUARIO + len(USUARIO)
+ARRANQUES = []
+for nombre, txt in ccastel.ARRANQUE32.items():
+    ARRANQUES.append((CLAVES[nombre], len(TEXTOS)))
+    TEXTOS.append(txt.strip('\n') + '\n')
+MAYOR = max(len(t.encode('utf-8')) for t in TEXTOS)
+
 lineas = [
     "; =============================================================================",
     ";  apoyo.cas - las rutinas de apoyo en ensamblador que el compilador añade a",
@@ -36,45 +67,35 @@ lineas = [
     ";  multiplicar, dividir y desplazar en 32 bits; y las de los programas de",
     ";  32 bits (modelo núcleo, hispa32 y usuario), con su arranque. NO editar a mano: lo escribe",
     ";  compilador/haz_apoyo.py con el texto de APOYO de ccastel.py, para que los",
-    ";  dos compiladores pongan lo mismo, letra a letra.",
+    ";  dos compiladores pongan lo mismo, letra a letra. (CASTEL16-AIRE) Aquí, los",
+    ";  nombres; los textos, en Apoyotx (apoyotx.cas: en el CASTEL de 16 bits, en",
+    ";  su segmento de código; 32/apoyotx.cas: en 32 y 64 bits), por su número.",
     ";  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.",
     "; =============================================================================",
     "módulo Apoyo",
     "",
+    "    importar Apoyotx",
+    "",
     "    público constante N_APOYO = %d" % len(ccastel.APOYO),
     "",
 ]
-for i, (nombre, txt) in enumerate(ccastel.APOYO.items()):
+for i, nombre in enumerate(ccastel.APOYO):
     lineas.append('    constante N_%d = "%s"' % (i, nombre))
-    lineas.append('    constante T_%d = "%s"' % (i, literal(txt.strip('\n') + '\n')))
-# las de 32 bits: las de escribir y las de cada modelo (núcleo y hispa32)
-NUCLEO = dict(ccastel.APOYO32)
-NUCLEO.update(ccastel.APOYO_NUCLEO)
-HISPA32 = dict(ccastel.APOYO32)
-HISPA32.update(ccastel.APOYO_HISPA32)
-USUARIO = dict(ccastel.APOYO32)
-USUARIO.update(ccastel.APOYO_USUARIO)
 lineas.append("    público constante N_APOYO_NÚCLEO = %d" % len(NUCLEO))
 lineas.append("    público constante N_APOYO_HISPA32 = %d" % len(HISPA32))
 lineas.append("    público constante N_APOYO_USUARIO = %d" % len(USUARIO))
 for letra, tabla in (('N', NUCLEO), ('H', HISPA32), ('U', USUARIO)):
-    for i, (nombre, txt) in enumerate(tabla.items()):
+    for i, nombre in enumerate(tabla):
         lineas.append('    constante %sN_%d = "%s"' % (letra, i, nombre))
-        lineas.append('    constante %sT_%d = "%s"' % (letra, i, literal(txt.strip('\n') + '\n')))
-# y el arranque de 32 bits (lo que va delante del programa, y la tabla de lo
-# que importa un programa hispa32)
-for nombre, txt in ccastel.ARRANQUE32.items():
-    clave = {'núcleo': 'NUCLEO', 'núcleo2': 'NUCLEO2', 'hispa32': 'HISPA32', 'hispa32_2': 'HISPA32_2',
-             'hispa32_imp': 'HISPA32_IMP', 'usuario': 'USUARIO', 'usuario2': 'USUARIO2'}[nombre]
-    lineas.append('    público constante ARRANQUE_%s = "%s"' % (clave, literal(txt.strip('\n') + '\n')))
+lineas.append("    ; el arranque de 32 bits (lo que va delante del programa, y la tabla de lo")
+lineas.append("    ; que importa un programa hispa32): el número de su texto, para texto_apoyo()")
+for clave, n in ARRANQUES:
+    lineas.append('    público constante ARRANQUE_%s = %d' % (clave, n))
 lineas += [
     "",
     "    variable nombres_n: arreglo [N_APOYO_NÚCLEO] de puntero a byte = (%s)" % ', '.join('NN_%d' % i for i in range(len(NUCLEO))),
-    "    variable textos_n: arreglo [N_APOYO_NÚCLEO] de puntero a byte = (%s)" % ', '.join('NT_%d' % i for i in range(len(NUCLEO))),
     "    variable nombres_h: arreglo [N_APOYO_HISPA32] de puntero a byte = (%s)" % ', '.join('HN_%d' % i for i in range(len(HISPA32))),
-    "    variable textos_h: arreglo [N_APOYO_HISPA32] de puntero a byte = (%s)" % ', '.join('HT_%d' % i for i in range(len(HISPA32))),
     "    variable nombres_u: arreglo [N_APOYO_USUARIO] de puntero a byte = (%s)" % ', '.join('UN_%d' % i for i in range(len(USUARIO))),
-    "    variable textos_u: arreglo [N_APOYO_USUARIO] de puntero a byte = (%s)" % ', '.join('UT_%d' % i for i in range(len(USUARIO))),
     "",
     "    ; las de 32 bits: las del modelo núcleo (núcleo = cierto), las del usuario",
     "    ; (usuario = cierto) o las del hispa32",
@@ -84,25 +105,29 @@ lineas += [
     "        devolver nombres_h[i]",
     "    fin",
     "",
+    "    ; (su texto: lo da Apoyotx en un búfer, que vale hasta el siguiente)",
     "    público función apoyo32_texto(núcleo: bool, usuario: bool, i: nat16): puntero a byte",
-    "        si núcleo entonces devolver textos_n[i] fin",
-    "        si usuario entonces devolver textos_u[i] fin",
-    "        devolver textos_h[i]",
+    "        si núcleo entonces devolver texto_de(%d + i) fin" % B_NUCLEO,
+    "        si usuario entonces devolver texto_de(%d + i) fin" % B_USUARIO,
+    "        devolver texto_de(%d + i)" % B_HISPA32,
     "    fin",
-]
-lineas += [
     "",
     "    variable nombres: arreglo [N_APOYO] de puntero a byte = (%s)" % ', '.join('N_%d' % i for i in range(len(ccastel.APOYO))),
-    "    variable textos: arreglo [N_APOYO] de puntero a byte = (%s)" % ', '.join('T_%d' % i for i in range(len(ccastel.APOYO))),
     "",
     "    ; el nombre de la rutina número i (desde 0)",
     "    público función apoyo_nombre(i: nat16): puntero a byte",
     "        devolver nombres[i]",
     "    fin",
     "",
-    "    ; su texto: sus líneas, cada una acabada en un salto de línea",
+    "    ; su texto: sus líneas, cada una acabada en un salto de línea (en un",
+    "    ; búfer de Apoyotx, que vale hasta el siguiente)",
     "    público función apoyo_texto(i: nat16): puntero a byte",
-    "        devolver textos[i]",
+    "        devolver texto_de(i)",
+    "    fin",
+    "",
+    "    ; un texto de Apoyotx por su número (los ARRANQUE_...)",
+    "    público función texto_apoyo(n: nat16): puntero a byte",
+    "        devolver texto_de(n)",
     "    fin",
     "",
     "fin Apoyo.",
@@ -110,6 +135,157 @@ lineas += [
 ]
 with open(os.path.join(AQUI, 'apoyo.cas'), 'w', encoding='utf-8') as f:
     f.write('\n'.join(lineas))
+
+CAB = [
+    "; =============================================================================",
+    ";  apoyotx.cas - (CASTEL16-AIRE) los textos de las rutinas de apoyo y del",
+    ";  arranque de 32 bits, por su número (Apoyo). NO editar a mano: lo escribe",
+    ";  compilador/haz_apoyo.py con los textos de ccastel.py.",
+]
+# la de 16 bits: los textos en el segmento de código, con «db»
+DIF = 'APTX_aqui'
+únicos = []
+for x in TEXTOS:
+    if x not in únicos:
+        únicos.append(x)
+TABLA = ['        dw ' + ', '.join('APTX_%d-%s' % (únicos.index(x), DIF) for x in TEXTOS[i:i + 8]) for i in range(0, len(TEXTOS), 8)]
+t16 = CAB + [
+    ";  Esta es la del CASTEL de 16 bits: los textos van en el segmento de código",
+    ";  de este módulo (modelo grande), no en el de datos, que comparte sus 64 K",
+    ";  con la pila y va muy justo (CASTEL32.md, «riesgo conocido»). texto_de(i)",
+    ";  copia el texto i (acabado en 0) a un búfer y lo da. Dónde está cada uno:",
+    ";  una tabla (APTX_tabla) de lo que hay de APTX_aqui a cada texto, y CS:BX en",
+    ";  APTX_aqui (un call y un pop), así no hace falta saber el número del segmento.",
+    ";  La de 32 y 64 bits es compilador/32/apoyotx.cas.",
+    ";  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.",
+    "; =============================================================================",
+    "módulo Apoyotx",
+    "",
+    "    público constante N_TEXTOS = %d" % len(TEXTOS),
+    "    variable búfer: arreglo [%d] de byte       ; (el texto mayor, y su 0)" % (MAYOR + 1),
+    "",
+    "    ; (la tabla; en texto_de, sus cuentas con etiquetas van solo en un «mov di,»",
+    "    ; y en «dw», que no tienen forma corta: NASM y ENSAMBLA ponen lo mismo)",
+    "    ensamblador",
+    "    APTX_tabla:",
+] + TABLA + [
+    "    fin",
+    "",
+    "    ; el texto número n, acabado en 0, en el búfer (vale hasta la siguiente vez)",
+    "    público función texto_de(n: nat16): puntero a byte",
+    "        variable p: puntero a byte",
+    "        p := dirección(búfer[0])",
+    "        ensamblador",
+    "            call %s" % DIF,
+    "        %s:" % DIF,
+    "            pop bx",
+    "            mov si, {n}",
+    "            shl si, 1",
+    "            add si, bx",
+    "            mov di, APTX_tabla-%s" % DIF,
+    "            add si, di",
+    "            mov si, [cs:si]",
+    "            add si, bx",
+    "            mov di, {p}",
+    "        .otro:",
+    "            mov al, [cs:si]",
+    "            mov [di], al",
+    "            inc si",
+    "            inc di",
+    "            or al, al",
+    "            jnz .otro",
+    "        fin",
+    "        devolver p",
+    "    fin",
+    "",
+]
+
+
+def piezas_db(datos, ancho=72):
+    """los octetos en líneas «db»: lo imprimible entre comillas (así ocupa poco
+    en la tabla de los textos del compilador, que guarda cada bloque
+    «ensamblador» como un texto) y lo demás (y las comillas, «;», «{», «}»,
+    la barra y «_») como números. El «_», porque los dos compiladores ponen en
+    el programa las rutinas de apoyo cuyo nombre aparece en el ensamblador
+    (palabra a palabra): partidos por él, «escribir_num» y los demás no se
+    leen en los textos, y no se añaden a CASTEL.EXE sin hacer falta"""
+    filas, fila, actual, n = [], [], '', 0
+    def cierra_texto():
+        nonlocal actual
+        if actual:
+            fila.append('"%s"' % actual)
+            actual = ''
+    for b in datos:
+        if 32 <= b < 127 and chr(b) not in '"\'\\;{}_':
+            actual += chr(b)
+            n += 1
+        else:
+            cierra_texto()
+            fila.append(str(b))
+            n += len(str(b)) + 1
+        if n >= ancho:
+            cierra_texto()
+            filas.append('        db ' + ', '.join(fila))
+            fila, n = [], 0
+    cierra_texto()
+    if fila:
+        filas.append('        db ' + ', '.join(fila))
+    return filas
+
+
+def bloques(s, etiqueta, datos, largo=5000):
+    """los octetos en «db», en bloques «ensamblador» que no pasen de «largo»
+    letras (CASTEL no admite un bloque de más de 6000)"""
+    n = largo
+    primero = True
+    for l in piezas_db(datos):
+        if n + len(l) + 1 > largo:
+            if not primero:
+                s.append('    fin')
+            s.append('    ensamblador')
+            if primero:
+                s.append('    %s:' % etiqueta)
+            primero = False
+            n = 0
+        s.append(l)
+        n += len(l) + 1
+    s.append('    fin')
+
+
+# los textos (uno repetido va una sola vez)
+for i, t in enumerate(únicos):
+    bloques(t16, 'APTX_%d' % i, list(t.encode('utf-8')) + [0])
+t16 += ["", "fin Apoyotx.", ""]
+with open(os.path.join(AQUI, 'apoyotx.cas'), 'w', encoding='utf-8') as f:
+    f.write('\n'.join(t16))
+
+# la de 32 y 64 bits: los textos de siempre
+t32 = CAB + [
+    ";  Esta es la de CASTEL32, CASTELW y CASTEL64 (la buscan antes que la de",
+    ";  compilador/, como Medidas): los textos, como siempre, en los datos. La del",
+    ";  CASTEL de 16 bits es compilador/apoyotx.cas.",
+    ";  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.",
+    "; =============================================================================",
+    "módulo Apoyotx",
+    "",
+    "    público constante N_TEXTOS = %d" % len(TEXTOS),
+]
+for i, t in enumerate(TEXTOS):
+    t32.append('    constante X_%d = "%s"' % (i, literal(t)))
+t32 += [
+    "",
+    "    variable textos: arreglo [N_TEXTOS] de puntero a byte = (%s)" % ', '.join('X_%d' % i for i in range(len(TEXTOS))),
+    "",
+    "    ; el texto número n",
+    "    público función texto_de(n: nat16): puntero a byte",
+    "        devolver textos[n]",
+    "    fin",
+    "",
+    "fin Apoyotx.",
+    "",
+]
+with open(os.path.join(AQUI, '32', 'apoyotx.cas'), 'w', encoding='utf-8') as f:
+    f.write('\n'.join(t32))
 
 # [CASTEL64] las de 64 bits van aparte, en compilador/32/apoyo64.cas (el módulo
 # Apoyo64, que solo importa la parte de atrás de 64 bits de verdad,

@@ -19,7 +19,7 @@ módulo Castelw
 
     modelo hispa32
 
-    importar Medidas, Lejos, Archivos, Argumentos, Gen64, Mando
+    importar Medidas, Apoyotx, Lejos, Archivos, Argumentos, Gen64, Mando     ; (CASTEL16-AIRE) Apoyotx, el suyo (de 32/), antes que el de 16 bits
 
     función principal(): byte
         devolver mandar()
