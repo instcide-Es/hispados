@@ -1326,6 +1326,16 @@ if [[ " $PARTES " == *" edicion "* ]]; then
     ko "[edición] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN)"
   else
   KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  # Las máquinas con OVMF, con el irqchip partido (el APIC local en KVM; el
+  # PIC, el IOAPIC y el PIT, en QEMU). Con todo en KVM, en el PC de las
+  # pruebas (KVM anidado: WSL2 sobre Hyper-V), OVMF se queda casi siempre
+  # (5 de cada 6 veces) ANTES de arrancar del CD, esperando una interrupción
+  # que no le llega: no dice «BdsDxe: loading», el menú de GRUB no cuenta, y
+  # con una sola tecla (hasta Mayús) sigue todo como si nada. No es de la ISO
+  # ni de Hispa-64 (pasa antes de GRUB, con cualquier CD por SATA, IDE o USB;
+  # ni la memoria, ni -smp, ni el teclado, ni el vídeo lo cambian). Con el
+  # irqchip partido, 22 arranques de 22 (docs/64/SERVIDOR.md, 16.5).
+  MAQ="-machine q35"; [ -n "$KV" ] && MAQ="-machine q35,kernel-irqchip=split"
   SQ() { iconv -f CP437 -t UTF-8 "$1" 2> /dev/null | tr -d '\r'; }
   hayq() { SQ "$1" | grep -qE -- "$2"; }
   esperaq() { local k; for k in $(seq 1 $(($3 * 2))); do hayq "$1" "$2" && return 0; [ -n "${QPQ:-}" ] && ! kill -0 "$QPQ" 2> /dev/null && return 1; sleep 0.5; done; return 1; }
@@ -1375,25 +1385,18 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   else ko "[edición] la ISO: ${fi1#; } | «$pe1», «$pq»"; fi
   if [ -s "$ISO" ]; then
   # 2. por UEFI, sin discos: la entrada de servidor y el menú del CD
-  # (OVMF con las variables nuevas, a veces, se queda la primera vez antes de
-  # mirar el CD: una vez más, si no llega)
-  for vez in 1 2; do
   MQ=$Q/mon1.sock; rm -f "$Q/s1.txt" "$MQ"; cp $OVMF_V "$Q/vars1.fd"
   # shellcheck disable=SC2086
-  lanza "$Q/q1.txt" timeout 600 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars1.fd" \
+  lanza "$Q/q1.txt" timeout 600 qemu-system-x86_64 $KV $MAQ -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars1.fd" \
     -cdrom "$ISO" -m 2048 -smp 2 -display none -serial file:"$Q/s1.txt" -monitor unix:"$MQ",server,nowait -nic none
   QPQ=$PG
-  esperaq "$Q/s1.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 180 && break
-  hayq "$Q/s1.txt" "BdsDxe: starting" && break
-  kill -- -"$QPQ" 2> /dev/null; sleep 1
-  done
   if esperaq "$Q/s1.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 180 && hayq "$Q/s1.txt" "^Línea de órdenes: servidor rapido" \
      && hayq "$Q/s1.txt" "^Cargador: GRUB .*con UEFI de 64 bits"; then
     tecla 2
     if esperaq "$Q/s1.txt" "ENTRAR: apagar" 20 && acabaq 120; then
       ok "[edición] el CD por UEFI (OVMF): por omisión, «servidor rapido»; sin consola, el menú del CD (instalar, apagar, reiniciar); «2» apaga"
     else ko "[edición] el CD por UEFI: «2» no apaga: $(SQ "$Q/s1.txt" | tail -3 | paste -sd '|' | cut -c1-300)"; fi
-  else ko "[edición] el CD por UEFI: $(SQ "$Q/s1.txt" | grep -aE '^Cargador|^Línea|CD|MAL|parado' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+  else ko "[edición] el CD por UEFI: $(hayq "$Q/s1.txt" "BdsDxe: (loading|starting)" || echo "OVMF no llega a arrancar del CD (ni «BdsDxe: loading»); ")$(SQ "$Q/s1.txt" | grep -aE '^Cargador|^Línea|CD|MAL|parado' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
   kill -- -"$QPQ" 2> /dev/null; QPQ=""
   # 3. por la BIOS, con un NVMe vacío: INSTALAR desde el menú del CD
   NV=$Q/nvme.img; rm -f "$NV"; truncate -s 3G "$NV"
@@ -1437,7 +1440,7 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   P22=$((20000 + RANDOM % 20000)); P80=$((P22 + 1)); P84=$((P22 + 2))
   MQ=$Q/mon3.sock; rm -f "$Q/s3.txt" "$MQ"; cp $OVMF_V "$Q/vars3.fd"
   # shellcheck disable=SC2086
-  lanza "$Q/q3.txt" timeout 2400 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars3.fd" \
+  lanza "$Q/q3.txt" timeout 2400 qemu-system-x86_64 $KV $MAQ -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars3.fd" \
     -m 2048 -smp 2 -display none -serial file:"$Q/s3.txt" -monitor unix:"$MQ",server,nowait -rtc base=utc \
     -drive file="$NV",if=none,id=n0,format=raw -device nvme,drive=n0,serial=disco \
     -netdev user,id=r0,restrict=on,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P84-:8443 \
@@ -1500,15 +1503,19 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
     for _ in $(seq 1 60); do
       st=$(shq SERVICIO)
       grep -q "^nginx  *en marcha" <<< "$st" && grep -q "^php-fpm  *en marcha" <<< "$st" && grep -q "^panel  *en marcha" <<< "$st" && hayq "$Q/s3.txt" "pendiente: nginx delante del panel: bien" && break
-      sleep 5
+      sleep 7     # (SSHD no atiende más de 10 conexiones por minuto de la misma IP)
     done
     if grep -q "^nginx  *en marcha" <<< "$st" && grep -q "^php-fpm  *en marcha" <<< "$st" && grep -q "^panel  *en marcha" <<< "$st" && grep -q "^panel-ayudante  *en marcha" <<< "$st" \
        && grep -q "^cron  *en marcha" <<< "$st" && grep -q "^sshd  *en marcha" <<< "$st"; then
-      ok "[edición] tras reiniciar: SSH como «anamaria» con la llave pegada; SERVICIO: nginx, php-fpm (de los paquetes del CD), panel, panel-ayudante y cron (activados por la primera entrada) y sshd, en marcha"
+      ok "[edición] tras reiniciar: SSH como «anamaria» con la llave pegada; SERVICIO (sin ser administrador: el estado, por el socket de mirar): nginx, php-fpm (de los paquetes del CD), panel, panel-ayudante y cron (activados por la primera entrada) y sshd, en marcha"
     else ko "[edición] tras reiniciar, SSH y los servicios: $(paste -sd '|' <<< "$st" | cut -c1-500) | $(tail -2 "$Q/ssh-err.txt" | paste -sd ' ')"; fi
-    sg=$(shq SEGURIDAD)
-    if grep -q "solo con llave" <<< "$sg"; then ok "[edición] SSH solo con llave (SEGURIDAD: «$(grep -m1 'solo con llave' <<< "$sg" | sed 's/^ *//')»)"
-    else ko "[edición] SSH solo con llave: $(grep -iE 'ssh|puerto' <<< "$sg" | head -3 | paste -sd '|')"; fi
+    # SEGURIDAD: lo guardado (/casa/.hispa) solo lo lee uid 0; sin ADMIN dice lo
+    # que ve (SSHD en marcha) y que lo demás es con ADMIN, sin inventarse nada
+    sg=$(shq "ADMIN SEGURIDAD" <<< "$CL"); sg1=$(shq SEGURIDAD)
+    if grep -q "puerto 22, .*solo con llave" <<< "$sg" && grep -q "Entrar por SSH: \[OK\] sí" <<< "$sg" && grep -q "sin ser administrador" <<< "$sg1" \
+       && grep -q "Entrar por SSH: \[OK\] sí" <<< "$sg1" && ! grep -q "con contraseña" <<< "$sg1"; then
+      ok "[edición] SSH solo con llave (ADMIN SEGURIDAD: «$(grep -m1 'solo con llave' <<< "$sg" | sed 's/^ *//')»); SEGURIDAD sin ser administrador dice lo que ve (SSHD en marcha) y no lo de por omisión"
+    else ko "[edición] SSH solo con llave: $(grep -iE 'ssh|puerto' <<< "$sg" | head -3 | paste -sd '|') | sin ADMIN: $(grep -iE 'ssh|puerto|Seguridad' <<< "$sg1" | head -3 | paste -sd '|' | cut -c1-300)"; fi
     # el nombre del equipo: el núcleo lo toma de /casa/.hispa/equipo.txt al
     # montar la casa (aquí, tras reiniciar); antes, con sethostname desde la guía
     hn=$(shq "mostrar /etc/hostname" | tr -d '\r'); hs=$(shq "mostrar /etc/hosts" | tr -d '\r')
@@ -1526,7 +1533,7 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
     else ko "[edición] el Panel solo por Tailscale: $(SQ "$Q/s3.txt" | grep -a 'pendiente' | tail -2 | paste -sd '|' | cut -c1-300) | $(head -3 "$Q/tls0.txt" | paste -sd ' ')"; fi
     o=$(shq "ADMIN PANEL desde todos" <<< "$CL")
     if grep -q "abierto desde cualquier sitio" <<< "$o"; then
-      ok "[edición] «ADMIN PANEL desde todos» (por SSH, con la contraseña): «$(grep -m1 'PANEL' <<< "$o")»"
+      ok "[edición] «ADMIN PANEL desde todos» (por SSH, con la contraseña): «$(grep -m1 'abierto desde' <<< "$o" | sed 's/^ *//')»"
       python3 -I "$AQUI/prueba_edicion.py" panel "https://127.0.0.1:$P84" "$SEC" "$CL" > "$Q/py.txt" 2>&1
       grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [edición] /'
       BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
@@ -1540,11 +1547,9 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
     # panel.prueba.hispa con Let's Encrypt: lo dejó pendiente la guía; el
     # ayudante lo intenta al minuto de arrancar (acme.sh, como «web»); sin
     # salida a Internet no sale, y sigue pendiente (y el Panel, con el propio)
-    if esperaq "$Q/s3.txt" "pendiente: el certificado de panel\.prueba\.hispa \(Let's Encrypt\), intento 1: bien" 150 \
-       && esperaq "$Q/s3.txt" "panel\.prueba\.hispa: el certificado no se ha podido pedir" 300 \
-       && [ "$(shq "ADMIN mostrar /casa/.hispa/panel/pendiente.txt" <<< "$CL" | tr -d '\r' | grep -c '^panel_dominio=prueba.hispa$')" = 1 ]; then
-      ok "[edición] panel.prueba.hispa con Let's Encrypt: el ayudante lo pide solo al minuto de arrancar (acme.sh, tarea del Panel); sin red de fuera no sale: sigue pendiente (pendiente.txt) y el Panel, con su certificado propio"
-    else ko "[edición] panel.DOMINIO con Let's Encrypt: $(SQ "$Q/s3.txt" | grep -aE 'pendiente: el cert|certificado no se ha|Let.s Encrypt' | tail -3 | paste -sd '|' | cut -c1-500)"; fi
+    le=0
+    esperaq "$Q/s3.txt" "pendiente: el certificado de panel\.prueba\.hispa \(Let's Encrypt\), intento 1: bien" 150 \
+       && esperaq "$Q/s3.txt" "panel\.prueba\.hispa: el certificado no se ha podido pedir" 300 && le=1
     # en la consola: se entra, sin la guía
     n0=$(cuentaq "$Q/s3.txt" "PANEL --primera")
     if esperaq "$Q/s3.txt" "Usuario: " 30; then sleep 1; tecla anamaria "$CL"; fi
@@ -1557,6 +1562,11 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   QPQ=""
   read -r ci cf2 <<< "$(sgdisk -i 4 "$NV" 2> /dev/null | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
   if [ -n "$ci" ]; then dd if="$NV" of="$Q/casa.part" bs=512 skip="$ci" count=$((cf2 - ci + 1)) status=none; fi
+  # (lo pendiente, de la casa ya cerrada: /casa/.hispa solo la lee uid 0)
+  pt=$(mtype -i "$Q/casa.part" ::.hispa/panel/pendiente.txt 2> /dev/null | tr -d '\r')
+  if [ "${le:-0}" = 1 ] && grep -q '^panel_dominio=prueba.hispa$' <<< "$pt" && ! grep -q '^panel_nginx=' <<< "$pt"; then
+    ok "[edición] panel.prueba.hispa con Let's Encrypt: el ayudante lo pide solo al minuto de arrancar (acme.sh, tarea del Panel); sin red de fuera no sale: sigue pendiente (pendiente.txt: solo panel_dominio; nginx delante del Panel, ya hecho) y el Panel, con su certificado propio"
+  elif [ $guia = 1 ]; then ko "[edición] panel.DOMINIO con Let's Encrypt: pendiente.txt «$(paste -sd '|' <<< "$pt")» | $(SQ "$Q/s3.txt" | grep -aE 'pendiente: el cert|certificado no se ha' | tail -3 | paste -sd '|' | cut -c1-500)"; fi
   mq=$(mtype -i "$Q/casa.part" ::.hispa/primera-entrada.txt 2> /dev/null | tr -d '\r')
   if grep -q "^cuenta=anamaria$" <<< "$mq" && grep -q "^dominio=prueba.hispa$" <<< "$mq" && grep -q "^equipo=servidor-prueba$" <<< "$mq" && grep -q "^panel=tunel$" <<< "$mq" \
      && grep -q "^panel_dominio=panel.prueba.hispa$" <<< "$mq" && [ "$(mtype -i "$Q/casa.part" ::.hispa/equipo.txt 2> /dev/null | tr -d '\r' | grep -c '^nombre=servidor-prueba$')" = 1 ] \

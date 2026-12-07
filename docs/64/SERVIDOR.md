@@ -1219,31 +1219,87 @@ En la consola del núcleo: «Equipo: se llama «NOMBRE» (de
 
 `pruebas_servidor.sh T edicion` (no va en las de siempre: hace la ISO con
 `imagen.sh`, `NUCLEO_DE=T`, y pide los paquetes en `build/paquetes` y
-`build/mariadb`), en QEMU con KVM y el teclado español (`teclas.py`):
+`build/mariadb`), en QEMU con KVM y el teclado español (`teclas.py`).
+**22 comprobaciones; 22 bien y 0 mal** (07/12/2026, en el PC, unos 8 minutos):
 
-1. la ISO (menú, unidad, paquetes, solo de pruebas);
+1. **la ISO**: la primera entrada del menú; **la unidad de verdad** (los
+   módulos del `grub.cfg` y lo de dentro de `HISPA64.PAQ`): PANEL, INSTALAR,
+   ENTRAR, SERVICIO, SSHD, ACTUALIZAR, los `.servicio`, `EDICION.TXT`,
+   `PAQUETES.TXT` y los paquetes, sí; la oficina y lo de prueba, no; y el
+   aviso de `CLAVE_PQ_PENDIENTE=1` con `SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT`. Si
+   algo falla, dice qué;
 2. por **UEFI** (OVMF), sin discos: la entrada de servidor y el menú del CD;
    «2» apaga;
 3. por la **BIOS** (SeaBIOS, `-cdrom`) con un NVMe vacío de 3 GB: «1»,
    INSTALAR (el disco, todo, «BORRAR»), y lo instalado (grub.cfg, paquetes-cd,
    `arranque=no`);
-4. **lo instalado por UEFI**: arranca en `servidor rapido sistema=… ranura=A`
-   y empieza la guía; **entera**: «Ana María» con una contraseña con **ñ, \ y
-   @**; el 2FA (un código malo, no; **el calculado en la prueba del secreto
-   que sale en la consola**, sí); la llave pegada (con «@» en el
-   comentario), solo con llave; «Servidor-Prueba» y **prueba.hispa**; **nginx
-   y php** (acme con ellos; mariadb no); el Panel solo por Tailscale; el
-   resumen y el reinicio;
-5. después: **SSH con la llave** (SERVICIO: nginx, php-fpm, panel,
-   panel-ayudante, cron y sshd en marcha; SEGURIDAD: solo con llave);
+4. **lo instalado por UEFI** (la máquina **no sale a Internet**:
+   `restrict=on`): arranca en `servidor rapido sistema=… ranura=A` y empieza
+   la guía; **entera**: «Ana María» con una contraseña con **ñ, \ y @**; el
+   2FA (un código malo, no; **el calculado en la prueba del secreto que sale
+   en la consola**, sí); **la llave de `ssh-keygen` pegada** (con «@» en el
+   comentario), solo con llave; «Servidor-Prueba» y **prueba.hispa**; **el
+   Panel también en panel.prueba.hispa con Let's Encrypt** (sí); **nginx y
+   php** (acme con ellos; mariadb no); el Panel solo por Tailscale; el
+   resumen; la huella; **y reinicia** (sin que nginx ni php-fpm arranquen
+   antes para nada);
+5. después: **SSH con la llave**; `SERVICIO` **como cuenta normal** (nginx,
+   php-fpm, panel, panel-ayudante, cron y sshd en marcha); `ADMIN SEGURIDAD`:
+   solo con llave (y `SEGURIDAD` sin ADMIN no dice lo de por omisión); **el
+   nombre del equipo** (antes de reiniciar, con `sethostname`; después, de
+   `equipo.txt`: `/etc/hostname`, `/etc/hosts` y **la opción 12 del DHCP**,
+   mirada en lo que manda por la red: «hispa-64» y luego «servidor-prueba»);
    **nginx sirve la web de prueba.hispa**; el 8443 **no contesta** desde
    fuera del túnel; `ADMIN PANEL desde todos` por SSH; **el Panel por nginx
    (HTTPS, TLS 1.3) con la contraseña y el 2FA** (con un código malo, no);
-   Webs tiene prueba.hispa; **en la consola se entra sin la guía** (no
-   pregunta otra vez); la marca en la casa y fsck.fat sin quejas.
+   Webs tiene prueba.hispa; **`ADMIN PANEL huella` = la huella del
+   certificado que enseña nginx en el 8443**; **panel.prueba.hispa**: el
+   ayudante lo pide al minuto (acme.sh), sin red no sale y sigue pendiente;
+   **en la consola se entra sin la guía** (no pregunta otra vez); la marca en
+   la casa y fsck.fat sin quejas.
 
 (La línea `servicios=eco`, para ver los servicios en el puerto serie, se pone
 en `/boot/grub/local.cfg` de lo instalado: lo de este equipo.)
+
+**OVMF en el PC de las pruebas: el irqchip partido.** Las máquinas con OVMF
+van con `-machine q35,kernel-irqchip=split` (el APIC local en KVM; el PIC, el
+IOAPIC y el PIT, en QEMU). Con todo en KVM (lo de por omisión), en ese PC
+(KVM anidado: WSL2 sobre Hyper-V; QEMU 10.2.1, OVMF 2025.11) **OVMF se queda
+antes de arrancar del CD** 5 de cada 6 veces con varias máquinas a la vez (4
+de 8, de una en una): no llega a decir «BdsDxe: loading», el menú de GRUB sale
+en la pantalla pero no cuenta, y lo del puerto serie se queda guardado. **Con
+una sola tecla (hasta Mayús) sigue todo como si nada**, desde «BdsDxe» y con
+la cuenta atrás entera: el firmware espera una interrupción que no le llega.
+No es de la ISO ni de Hispa-64 (es antes de GRUB; igual con el CD por SATA,
+IDE o USB, con 1 o 2 procesadores, sin teclado PS/2, sin vídeo, sin HPET).
+Con el irqchip partido: 22 arranques de 22. Qué pieza de KVM anidado pierde
+la interrupción, no se ha llegado a ver (los registros del APIC, el PIC y el
+puerto serie son iguales en las que van y en las que no). A mano «sí iba»
+porque de una en una va la mitad de las veces; el reintento que tenía la
+prueba se ha quitado.
+
+**Lo que ha sacado la prueba al pasar entera** (todo arreglado):
+
+- la prueba de la ISO buscaba INSTALAR como módulo suelto del `grub.cfg`, y va
+  dentro de `HISPA64.PAQ`: daba MAL con la ISO bien hecha;
+- **ninguna llave SSH de verdad valía**: la guía pedía 68 letras de base64
+  «con un = al final» (de la revisión de DeepSeek), y los 51 octetos de una
+  llave ed25519 son 68 letras justas, sin relleno;
+- **la guía no reiniciaba** («falta el nombre del servicio»): pedía
+  `reiniciar-equipo` al control del gestor, que no sabe de eso. Tampoco iban
+  «Apagar» y «Reiniciar» del Panel. Ahora, `equipo_energia()`
+  (`/dev/energia`, como `SERVICIO reiniciar-equipo`);
+- al acabar, la guía mandaba «lee» al gestor y **nginx y php-fpm arrancaban
+  antes de reiniciar**, sin sus programas en la unidad, hasta quedar
+  «FALLIDO»;
+- **`SERVICIO` como cuenta normal decía «el gestor no está en marcha»** (y
+  `SEGURIDAD`, «SSHD no está en marcha» y «con contraseña o con llave» con
+  SSH solo con llave): sin ser uid 0 no se ve `/casa/.hispa`, y los dos
+  creían que no había casa. `SERVICIO` va ahora al socket de mirar del gestor
+  (`/tmp/.hispa-servicios/estado`); `SEGURIDAD`, sin ADMIN, dice lo que ve y
+  que lo guardado es con `ADMIN SEGURIDAD`;
+- en la tabla de `SERVICIO`, «panel-ayudante» (14 letras) salía pegado al
+  estado.
 
 ### 16.6 La revisión de DeepSeek (abogado del diablo, 07/12/2026)
 
@@ -1255,8 +1311,10 @@ Sobre la primera entrada (`primera.c`, el 2FA y `entrar.c`). **Hecho caso**:
 - *El paso 7 no es de una pieza*: al empezar sin marca, el Panel se para
   (`desactiva`) por si una vez anterior llegó a ponerlo en marcha; si algo del
   paso 7 sale mal, **no hay marca** y el Panel se para otra vez.
-- *El base64 de la llave, laxo*: ahora, exactamente 68 letras con un «=» al
-  final y solo ahí (la llave ed25519 entera, nada detrás).
+- *El base64 de la llave, laxo*: ahora, exactamente 68 letras (la llave
+  ed25519 entera, nada detrás). **Sin «=»**: DeepSeek pedía «un = al final», y
+  con eso no valía ninguna llave de verdad (51 octetos son 68 letras justas;
+  lo vio la prueba, 16.5).
 - *Seguir con un 2FA que ya había sin probarlo*: solo con un código bueno de
   ahora.
 - *Nombres de archivo de la memoria con secuencias de la consola*: lo que no
@@ -1280,22 +1338,24 @@ Sobre la primera entrada (`primera.c`, el 2FA y `entrar.c`). **Hecho caso**:
 
 ### 16.7 Lo que queda, y las preguntas para Carlos
 
-- **Los valores del Panel decididos el 07/12** (puerto 8443; solo Tailscale y
-  127.0.0.1; el alta del 2FA en la web con un código de la consola de 15
-  minutos; certificado propio con su huella SHA-256; con dominio,
-  `panel.DOMINIO` con Let's Encrypt): la guía ya usa 8443 y Tailscale por
-  omisión, da el 2FA en la consola (comprobado) y dice que se compare la
-  huella con `ADMIN PANEL huella` (la orden la trae la rama del Panel). Al
-  fusionar `hispa64-servidor` con eso: ofrecer `panel.DOMINIO` en el paso 4.
-- **El nombre del equipo** se guarda en `/casa/.hispa/equipo.txt`, pero el
-  núcleo dice siempre «hispa-64» (`/etc/hostname`, `uname` y el DHCP):
-  falta en el núcleo (red64.cas, ip64.cas, sistema.cas) tomarlo de ahí.
+- Hecho (07/12): los valores del Panel decididos (8443, solo Tailscale, el
+  código de alta de 15 minutos, la huella, `panel.DOMINIO`) y el nombre del
+  equipo en el núcleo.
+- **`panel.DOMINIO` con Let's Encrypt, de verdad**: la prueba llega hasta
+  pedirlo sin red (no sale, y sigue pendiente). Con un dominio de verdad
+  apuntando al servidor, no se ha probado en esta rama.
+- **`link` (la llamada 86)** no está en el núcleo: al crear una web, el Panel
+  la intenta para guardar el `sitio.conf` de antes y sigue por la otra vía
+  (copiar); en la consola sale el aviso de «llamada que Hispa-64 aún no
+  tiene». No rompe nada.
 - **ACTUALIZAR del sistema** baja la imagen de siempre (con el escritorio
   entero) también en un Hispa-Servidor: falta un catálogo por edición.
 - Preguntas (con la propuesta): ¿**dominio de verdad** para la imagen de
   prueba? (propuesta: ninguno; el que ponga cada uno en el paso 4); ¿**el
   puerto del panel**? (8443, lo decidido); ¿**abrirlo a Internet**? (no por
-  omisión: solo Tailscale; abrirlo es una opción aparte con «SI»).
+  omisión: solo Tailscale; abrirlo es una opción aparte con «SI»);
+  ¿**panel.DOMINIO**, sí o no por omisión? (propuesta: no; con el Panel solo
+  por Tailscale, el nombre público no llega al 8443).
 
 ## 17. El TCP con muchas conexiones a la vez
 

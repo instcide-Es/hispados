@@ -1424,8 +1424,11 @@ static void col(struct cliente *c, const char *t, int ancho)
 		if (((unsigned char)*p & 0xC0) != 0x80)
 			n++;
 	cli_pon(c, "%s", t);
-	while (n++ < ancho)
+	/* (siempre un espacio al menos: «panel-ayudante» llena la columna de 14
+	 * y salía pegado al estado, «panel-ayudanteen marcha») */
+	do
 		cli_pon(c, " ");
+	while (++n < ancho);
 }
 
 static void dura(char *d, size_t cabe, int64_t ns)
@@ -2048,6 +2051,13 @@ static int orden(int argc, char **argv)
 	fd = conecta(ruta_ctl);
 	if (fd < 0 && ruta_pub[0])
 		fd = conecta(ruta_pub);
+	/* [fase 3] una cuenta que no es uid 0 no ve /casa/.hispa (lo niega el
+	 * núcleo): rutas() cree que no hay casa, busca el control en /tmp y se
+	 * queda sin el de mirar («el gestor no está en marcha», con el gestor en
+	 * marcha; y SEGURIDAD, «SSHD no está en marcha»). El de mirar del gestor
+	 * con casa está siempre aquí; que sea de uid 0 se comprueba abajo */
+	if (fd < 0 && !getenv("HISPA_SERV_PUBLICO") && !getenv("HISPA_SERV_CONTROL"))
+		fd = conecta("/tmp/.hispa-servicios/estado");
 	if (fd < 0) {
 		printf("SERVICIO: el gestor de servicios no está en marcha (va con la edición servidor: «servidor» en la línea del núcleo).\n");
 		return 3;
