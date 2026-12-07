@@ -2499,6 +2499,7 @@ módulo Hispa64
         si tiene("prueba=bateriabaja") entonces crea(nat64(dirección(hilo_batería_baja)), 0, "prueba-bateria", NORMAL, CUALQUIERA) fin
         ; [estable] «estado=N»: el estado del sistema cada N s por el puerto serie (Estado64)
         si tic_va entonces prepara_estado(número_de("estado=")) fin
+        prepara_proc()                          ; [Hispa-Servidor, fase 4] /proc/hispa/estado (Estado64)
         en_marcha()
         devolver 0
     fin

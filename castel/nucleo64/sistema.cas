@@ -84,6 +84,7 @@ módulo Sistema
     ; con write o writev (musl manda una línea en dos trozos: lo que tenía y lo
     ; nuevo) sale entero, sin que se meta en medio lo de otro programa
     público variable consola_m: Mutex          ; ([estable] también Estado64: sus líneas enteras)
+    público variable texto_estado_f: nat64      ; [Hispa-Servidor, fase 4] Estado64.texto_estado (lo pone Estado64.prepara_proc): /proc/hispa/estado
     público variable traza_rutas: bool          ; [etapa 10 g] «traza=rutas»
     público variable traza_prog: arreglo [32] de byte   ; [etapa 10 h] «trazaprog=NOMBRE» (vacío: ninguno)
 
@@ -583,6 +584,14 @@ módulo Sistema
         devolver ent64(fd)
     fin
 
+    ; [Hispa-Servidor, fase 4] llama a una función sin argumentos que devuelve un nat64 (Estado64.texto_estado: Sistema no puede importar Estado64)
+    función llama_texto(f: nat64): nat64
+        ensamblador
+            mov rax, {f}
+            call rax
+        fin
+    fin
+
     función abre(p: puntero a Proceso, dirfd: ent64, ruta: nat64, marcas_: nat64): ent64
         variable t, base: puntero a byte
         variable err: ent64
@@ -649,6 +658,25 @@ módulo Sistema
             si marcas_ yb O_CLOEXEC <> 0 entonces p.fd_cloexec[nat32(fd)] := 1 sino p.fd_cloexec[nat32(fd)] := 0 fin
             si marcas_ yb O_NONBLOCK <> 0 entonces p.fd_nobloq[nat32(fd)] := 1 sino p.fd_nobloq[nat32(fd)] := 0 fin
             llena_fd(p, fd, dc, dob)
+            devolver ent64(fd)
+        fin
+        ; [Hispa-Servidor, fase 4] /proc/hispa/estado: lo de la línea ESTADO
+        ; (Estado64.texto_estado), solo para uid 0 (lo lee el aguante de 30 días
+        ; por SSH, con ADMIN, en un equipo sin puerto serie)
+        si mismo(t, "/proc/hispa/estado") entonces
+            libera(t)
+            si p.euid <> 0 entonces devolver EACCES fin
+            si texto_estado_f = 0 entonces devolver ENOENT fin
+            fd := fd_libre(p, 0)
+            si fd < 0 entonces devolver EMFILE fin
+            dob := llama_texto(texto_estado_f)
+            si dob = 0 entonces
+                devuelve_fd(p, fd)
+                devolver ENOMEM
+            fin
+            si marcas_ yb O_CLOEXEC <> 0 entonces p.fd_cloexec[nat32(fd)] := 1 sino p.fd_cloexec[nat32(fd)] := 0 fin
+            p.fd_nobloq[nat32(fd)] := 0
+            llena_fd(p, fd, F_TEXTO, dob)
             devolver ent64(fd)
         fin
         ; [etapa 10 g] /proc/self/status (y /proc/PID/status con el suyo): lo
