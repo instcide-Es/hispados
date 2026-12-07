@@ -1532,6 +1532,8 @@ módulo Programa
                 escribir_car('.')
                 escribe_at(más_func)
                 escribir(", ", más_árbol - más_decl, " (", nat32(más_árbol - más_decl) * 100 div NUDOS, " %)\r\n")
+                ; (CASTEL32-REF32) con las referencias de 32 bits, el árbol se pide por trozos
+                si NUDO_ANCHO <> 2 entonces escribir(TXT_PEDIDO_ÁRBOL, memoria_árbol() div 64, TXT_PEDIDO_TABLAS, memoria_tablas() div 64, TXT_PEDIDO_FIN) fin
             fin
             escribe_gasto("tipos", gasto_tipos(), PARRAFOS_TIP)
             escribe_gasto("declarados", gasto_declarados(), PARRAFOS_SIM)

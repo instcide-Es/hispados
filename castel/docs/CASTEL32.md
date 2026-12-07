@@ -552,7 +552,7 @@ y los parámetros de Sintactico, Tipos, Expr, Sent, Programa y los Gen64, y lo
 que se guarda en otras tablas: la ficha de una función (su nudo, con la palabra
 alta en el octeto 28), el `K_VAR` de una global (b y c de su nombre declarado) y
 el tipo escrito de un puntero sin mirar (los octetos 4 y 14 de su tipo). En 32
-y 64 bits el árbol tiene **131.072 nudos** (4 MB; `Lejos.pedir` toma un `nat32`
+y 64 bits el árbol llega a **131.072 nudos** (4 MB; `Lejos.pedir` toma un `nat32`
 de párrafos), y se puede subir más. Lo demás (nombres, textos, tipos, lo
 declarado) sigue con referencias de 16 bits: están lejos de su tope. El CASTEL
 de 16 bits hace lo mismo que antes (las ramas de 32 bits son de una constante y
@@ -561,6 +561,17 @@ copia de ccastel.py que avisa de cada número de 32 bits guardado en uno de 16
 (lo que queda son nombres, textos, números y tipos sacados de a o b), y una
 prueba con el árbol empezando en el nudo 0x10011 (todos por encima de 64 K):
 el núcleo y todo lo de la parte 15, igual que con ccastel.py.
+
+(CASTEL32-REF32, memoria) En 32 y 64 bits **nada se pide entero al empezar**:
+el árbol va por trozos de 8.192 nudos (256 K) y los nombres, los textos, los
+tipos y lo declarado por trozos de 64 K (`Trozos`, `en_trozo`), que se piden la
+primera vez que hacen falta (una entrada nunca cruza de un trozo a otro). Si no
+hay más: «no hay memoria para compilar esto (el árbol ya tiene N nudos, K, y no
+se puede pedir más)», sin colgarse. `--gasto` dice lo pedido. Así CASTELW cabe
+en un 486 pequeño: un programa corto pide 256 K de árbol y 320 K de tablas; el
+núcleo de Hispa-Pentium, 768 K y 832 K, y se compila con HW32 en Hispa-DOS con
+5 MB (con 4, no: el error de arriba). Los textos de esto van en `Medidas` y en
+el de 16 bits están vacíos: su segmento de datos comparte sitio con la pila.
 
 ### El arranque y el punto fijo
 

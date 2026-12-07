@@ -237,6 +237,16 @@ módulo Base
     variable cubos_at: arreglo [CUBOS_AT] de nat16
     variable cubos_cad: arreglo [CUBOS_CAD] de nat16
 
+    ; (CASTEL32-REF32) en 32 y 64 bits (NUDO_ANCHO = 4), los nombres y los textos
+    ; (y en Tablas los tipos y lo declarado) no son un bloque fijo: van por
+    ; trozos de TROZO_T párrafos, que se piden la primera vez que se tocan
+    ; (en_trozo). La referencia sigue siendo el párrafo dentro de la tabla; una
+    ; entrada nunca cruza de un trozo a otro (quien da el sitio salta al trozo
+    ; siguiente si no cabe). En el CASTEL de 16 bits, un bloque fijo, como siempre
+    público tipo Trozos = arreglo [TROZOS_T] de Segmento
+    variable trozos_at, trozos_cad: Trozos
+    variable n_trozos_t: nat16                  ; cuántos trozos de tablas se han pedido (para --gasto)
+
     ; los átomos de las palabras, de las internas y de otros nombres con significado
     público variable at_palabra: arreglo [N_PALABRAS + 1] de nat16
     variable at_simbolo: arreglo [N_SIMBOLOS + 1] de nat16
@@ -323,7 +333,7 @@ módulo Base
         variable s: Segmento
         r := cubos_at[dispersa(p, n) yb (CUBOS_AT - 1)]
         mientras r <> 0 hacer
-            s := seg_at + r
+            si NUDO_ANCHO = 2 entonces s := seg_at + r sino s := sat(r) fin
             si leer_byte(s, 2) = n entonces
                 i := 0
                 mientras i < n y leer_byte(s, 6 + i) = p[i] hacer
@@ -342,10 +352,11 @@ módulo Base
         variable s: Segmento
         r := busca_átomo(p, n)
         si r <> 0 entonces devolver r fin
+        si NUDO_ANCHO <> 2 y n < 250 y (libre_at mod TROZO_T) + (6 + n + 15) div 16 > TROZO_T entonces libre_at := libre_at - libre_at mod TROZO_T + TROZO_T fin
         r := libre_at
         libre_at := libre_at + (6 + n + 15) div 16
         si libre_at >= PARRAFOS_AT o n >= 250 entonces sin_memoria("demasiados nombres") fin
-        s := seg_at + r
+        si NUDO_ANCHO = 2 entonces s := seg_at + r sino s := sat(r) fin
         h := dispersa(p, n) yb (CUBOS_AT - 1)
         poner_palabra(s, 0, cubos_at[h])
         cubos_at[h] := r
@@ -363,24 +374,27 @@ módulo Base
     fin
 
     público función at_largo(a: nat16): nat16
-        devolver leer_byte(seg_at + a, 2)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_at + a, 2) fin
+        devolver leer_byte(sat(a), 2)
     fin
 
     ; P_... si el nombre es una palabra del lenguaje; si no, 0
     público función at_pal(a: nat16): byte
-        devolver leer_byte(seg_at + a, 3)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_at + a, 3) fin
+        devolver leer_byte(sat(a), 3)
     fin
 
     ; I_... si es una función propia del lenguaje o un tipo básico; si no, 0
     público función at_interna(a: nat16): byte
-        devolver leer_byte(seg_at + a, 4)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_at + a, 4) fin
+        devolver leer_byte(sat(a), 4)
     fin
 
     ; copia el nombre (acabado en 0) en destino; devuelve su largo
     público función at_texto(a: nat16, destino: puntero a byte): nat16
         variable n, i: nat16
         variable s: Segmento
-        s := seg_at + a
+        si NUDO_ANCHO = 2 entonces s := seg_at + a sino s := sat(a) fin
         n := leer_byte(s, 2)
         i := 0
         mientras i < n hacer
@@ -393,7 +407,8 @@ módulo Base
 
     ; la letra número i (desde 0) del nombre
     público función at_letra(a: nat16, i: nat16): byte
-        devolver leer_byte(seg_at + a, 6 + i)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_at + a, 6 + i) fin
+        devolver leer_byte(sat(a), 6 + i)
     fin
 
     ; -------------------------------------------------------------------------
@@ -406,7 +421,7 @@ módulo Base
         h := dispersa(p, n) yb (CUBOS_CAD - 1)
         r := cubos_cad[h]
         mientras r <> 0 hacer
-            s := seg_cad + r
+            si NUDO_ANCHO = 2 entonces s := seg_cad + r sino s := scad(r) fin
             si leer_palabra(s, 2) = n entonces
                 i := 0
                 mientras i < n y leer_byte(s, 8 + i) = p[i] hacer
@@ -416,10 +431,11 @@ módulo Base
             fin
             r := leer_palabra(s, 0)
         fin
+        si NUDO_ANCHO <> 2 y n <= 0xFF00 y (libre_cad mod TROZO_T) + (8 + n + 15) div 16 > TROZO_T entonces libre_cad := libre_cad - libre_cad mod TROZO_T + TROZO_T fin
         r := libre_cad
         si n > 0xFF00 o (8 + n + 15) div 16 >= PARRAFOS_CAD - libre_cad entonces sin_memoria("demasiados textos") fin
         libre_cad := libre_cad + (8 + n + 15) div 16
-        s := seg_cad + r
+        si NUDO_ANCHO = 2 entonces s := seg_cad + r sino s := scad(r) fin
         poner_palabra(s, 0, cubos_cad[h])
         cubos_cad[h] := r
         poner_palabra(s, 2, n)
@@ -434,40 +450,49 @@ módulo Base
     fin
 
     público función tx_largo(t: nat16): nat16
-        devolver leer_palabra(seg_cad + t, 2)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_cad + t, 2) fin
+        devolver leer_palabra(scad(t), 2)
     fin
 
     público función tx_byte(t: nat16, i: nat16): byte
-        devolver leer_byte(seg_cad + t, 8 + i)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_cad + t, 8 + i) fin
+        devolver leer_byte(scad(t), 8 + i)
     fin
 
     ; el número de su etiqueta T_n (0: aún no tiene)
     público función tx_etiqueta(t: nat16): nat16
-        devolver leer_palabra(seg_cad + t, 4)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_cad + t, 4) fin
+        devolver leer_palabra(scad(t), 4)
     fin
 
     público función tx_pon_etiqueta(t: nat16, n: nat16)
-        poner_palabra(seg_cad + t, 4, n)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_cad + t, 4, n) sino poner_palabra(scad(t), 4, n) fin
     fin
 
     público función tx_vivo(t: nat16): bool
-        devolver leer_byte(seg_cad + t, 6) <> 0
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_cad + t, 6) <> 0 fin
+        devolver leer_byte(scad(t), 6) <> 0
     fin
 
     público función tx_pon_vivo(t: nat16)
-        poner_byte(seg_cad + t, 6, 1)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_cad + t, 6, 1) sino poner_byte(scad(t), 6, 1) fin
     fin
 
     ; -------------------------------------------------------------------------
     ;  El árbol
     ; -------------------------------------------------------------------------
-    ; (CASTEL32-REF32) Un nudo ocupa NUDO_PÁRRAFOS párrafos desde seg_ar + n *
-    ; NUDO_PÁRRAFOS, y sus referencias a otros nudos (a, b, c y sig), NUDO_ANCHO
-    ; octetos en NU_A, NU_B, NU_C y NU_SIG (de Medidas): de 16 bits en el CASTEL
-    ; de 16 (un párrafo, como siempre); de 32 en CASTEL32 y CASTEL64 (dos). Lo
-    ; demás (k, op, la línea, la columna, las marcas y t, que nunca es un nudo)
-    ; va igual en los dos. «si NUDO_ANCHO = 2» es una constante: el CASTEL de 16
-    ; bits hace lo de siempre (lo otro no se ejecuta nunca)
+    ; (CASTEL32-REF32) En el CASTEL de 16 bits, el nudo n es el párrafo seg_ar
+    ; + n de un bloque fijo (PARRAFOS_AR), y sus referencias a otros nudos (a, b,
+    ; c y sig), de 16 bits. Con las de 32 (RefNudo, NUDO_ANCHO = 4: CASTEL32,
+    ; CASTELW y CASTEL64), un nudo son NUDO_PÁRRAFOS = 2 párrafos y el árbol va
+    ; por TROZOS de TROZO_NUDOS nudos que se piden según hace falta (el primero
+    ; al empezar): así un programa pequeño gasta poco (CASTELW, en un 486 con 4
+    ; u 8 MB) y uno grande llega hasta NUDOS. Los campos van en NU_A, NU_B...
+    ; (de Medidas). «si NUDO_ANCHO = 2» es una constante: el CASTEL de 16 bits
+    ; hace lo de siempre (lo otro no se ejecuta nunca)
+    variable trozos_ar: arreglo [TROZOS] de Segmento
+    variable n_trozos_ar: nat16
+
     función lee32(s: Segmento, d: nat16): nat32
         devolver nat32(leer_palabra(s, d)) ob (nat32(leer_palabra(s, d + 2)) << 16)
     fin
@@ -475,6 +500,58 @@ módulo Base
     función pon32(s: Segmento, d: nat16, v: nat32)
         poner_palabra(s, d, nat16(v))
         poner_palabra(s, d + 2, nat16(v >> 16))
+    fin
+
+    ; (CASTEL32-REF32) el párrafo r de una tabla por trozos (ver Trozos): el
+    ; trozo se pide la primera vez; si no hay memoria, se dice y se acaba
+    público función en_trozo(ref tr: Trozos, r: nat16): Segmento
+        variable c: nat16
+        c := r div TROZO_T
+        si tr[c] = 0 entonces
+            tr[c] := pedir(TROZO_T)
+            si tr[c] = 0 entonces
+                n_mens := 0
+                m(TXT_MEM_TABLAS)
+                m_nat(nat32(n_trozos_t) * TROZO_T div 64)
+                m(TXT_MEM_K)
+                falla_sin_más()
+            fin
+            n_trozos_t := n_trozos_t + 1
+        fin
+        devolver tr[c] + r mod TROZO_T
+    fin
+
+    función sat(r: nat16): Segmento
+        si NUDO_ANCHO = 2 entonces devolver seg_at + r fin       ; (16 bits: el bloque fijo)
+        devolver en_trozo(trozos_at, r)
+    fin
+
+    función scad(r: nat16): Segmento
+        si NUDO_ANCHO = 2 entonces devolver seg_cad + r fin       ; (16 bits: el bloque fijo)
+        devolver en_trozo(trozos_cad, r)
+    fin
+
+    ; dónde empieza el nudo n
+    público función seg_nudo(n: RefNudo): Segmento
+        si NUDO_ANCHO = 2 entonces devolver seg_ar + n fin
+        devolver trozos_ar[n >> TROZO_BITS] + (n yb (TROZO_NUDOS - 1)) * NUDO_PÁRRAFOS
+    fin
+
+    ; un trozo más del árbol (32 bits); si no hay memoria, se dice y se acaba
+    función otro_trozo()
+        variable s: Segmento
+        s := pedir(TROZO_NUDOS * NUDO_PÁRRAFOS)
+        si s = 0 entonces
+            n_mens := 0
+            m(TXT_MEM_ÁRBOL)
+            m_nat(nat32(n_trozos_ar) * TROZO_NUDOS)
+            m(TXT_MEM_NUDOS)
+            m_nat(nat32(n_trozos_ar) * TROZO_NUDOS * NUDO_PÁRRAFOS div 64)
+            m(TXT_MEM_K)
+            falla_sin_más()
+        fin
+        trozos_ar[n_trozos_ar] := s
+        n_trozos_ar := n_trozos_ar + 1
     fin
 
     ; un nudo nuevo de esa clase, con su posición y todo lo demás a cero
@@ -487,18 +564,23 @@ módulo Base
         ; de la función que se analiza: --gasto dice cuánto es cada cosa)
         si r >= NUDOS - 1 entonces sin_memoria("el árbol no cabe: lo declarado en los módulos y el cuerpo de una función") fin
         libre_ar := r + 1
-        s := seg_ar + r * NUDO_PÁRRAFOS
         si col > 255 entonces col := 255 fin
-        poner_palabra(s, 0, k)
-        poner_palabra(s, 2, lin)
-        poner_palabra(s, 4, col)
         si NUDO_ANCHO = 2 entonces
+            s := seg_ar + r
+            poner_palabra(s, 0, k)
+            poner_palabra(s, 2, lin)
+            poner_palabra(s, 4, col)
             poner_palabra(s, 6, 0)
             poner_palabra(s, 8, 0)
             poner_palabra(s, 10, 0)
             poner_palabra(s, 12, 0)
             poner_palabra(s, 14, 0)
         sino
+            mientras (r >> TROZO_BITS) >= n_trozos_ar hacer otro_trozo() fin
+            s := seg_nudo(r)
+            poner_palabra(s, 0, k)
+            poner_palabra(s, 2, lin)
+            poner_palabra(s, 4, col)
             para i desde 6 hasta NU_T paso 2 hacer
                 poner_palabra(s, i, 0)
             fin
@@ -515,96 +597,111 @@ módulo Base
         libre_ar := marca
     fin
 
-    ; (CASTEL32-REF32) dónde empieza el nudo n
-    público función seg_nudo(n: RefNudo): Segmento
-        devolver seg_ar + n * NUDO_PÁRRAFOS
-    fin
-
     público función nk(n: RefNudo): byte
-        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 0)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_ar + n, 0) fin
+        devolver leer_byte(seg_nudo(n), 0)
     fin
 
     público función nop(n: RefNudo): byte
-        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 1)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_ar + n, 1) fin
+        devolver leer_byte(seg_nudo(n), 1)
     fin
 
     público función nlin(n: RefNudo): nat16
-        devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, 2)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n, 2) fin
+        devolver leer_palabra(seg_nudo(n), 2)
     fin
 
     público función ncol(n: RefNudo): nat16
-        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 4)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_ar + n, 4) fin
+        devolver leer_byte(seg_nudo(n), 4)
     fin
 
     público función nmarcas(n: RefNudo): byte
-        devolver leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 5)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_ar + n, 5) fin
+        devolver leer_byte(seg_nudo(n), 5)
     fin
 
     público función na(n: RefNudo): RefNudo
-        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A) fin
-        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_A)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n, NU_A) fin
+        devolver lee32(seg_nudo(n), NU_A)
     fin
 
     público función nb(n: RefNudo): RefNudo
-        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B) fin
-        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_B)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n, NU_B) fin
+        devolver lee32(seg_nudo(n), NU_B)
     fin
 
     público función nc(n: RefNudo): RefNudo
-        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_C) fin
-        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_C)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n, NU_C) fin
+        devolver lee32(seg_nudo(n), NU_C)
     fin
 
     público función nsig(n: RefNudo): RefNudo
-        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG) fin
-        devolver lee32(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n, NU_SIG) fin
+        devolver lee32(seg_nudo(n), NU_SIG)
     fin
 
     público función nt(n: RefNudo): nat16
-        devolver leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_T)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_ar + n, NU_T) fin
+        devolver leer_palabra(seg_nudo(n), NU_T)
     fin
 
     ; el número de un K_NUM (la palabra baja en a, la alta en b: de 16 bits
     ; cada una, también con los nudos de 32)
     público función nv(n: RefNudo): nat32
-        devolver nat32(leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B)) << 16 ob leer_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A)
+        si NUDO_ANCHO = 2 entonces devolver nat32(leer_palabra(seg_ar + n, NU_B)) << 16 ob leer_palabra(seg_ar + n, NU_A) fin
+        devolver nat32(leer_palabra(seg_nudo(n), NU_B)) << 16 ob leer_palabra(seg_nudo(n), NU_A)
     fin
 
     público función pon_op(n: RefNudo, op: byte)
-        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 1, op)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_ar + n, 1, op) sino poner_byte(seg_nudo(n), 1, op) fin
     fin
 
     público función pon_marca(n: RefNudo, marca: byte)
-        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 5, leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 5) ob marca)
+        si NUDO_ANCHO = 2 entonces
+            poner_byte(seg_ar + n, 5, leer_byte(seg_ar + n, 5) ob marca)
+        sino
+            poner_byte(seg_nudo(n), 5, leer_byte(seg_nudo(n), 5) ob marca)
+        fin
     fin
 
     público función quita_marca(n: RefNudo, marca: byte)
-        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 5, leer_byte(seg_ar + n * NUDO_PÁRRAFOS, 5) yb nob marca)
+        si NUDO_ANCHO = 2 entonces
+            poner_byte(seg_ar + n, 5, leer_byte(seg_ar + n, 5) yb nob marca)
+        sino
+            poner_byte(seg_nudo(n), 5, leer_byte(seg_nudo(n), 5) yb nob marca)
+        fin
     fin
 
     público función pon_a(n: RefNudo, v: RefNudo)
-        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_A, v) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n, NU_A, v) sino pon32(seg_nudo(n), NU_A, v) fin
     fin
 
     público función pon_b(n: RefNudo, v: RefNudo)
-        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_B, v) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n, NU_B, v) sino pon32(seg_nudo(n), NU_B, v) fin
     fin
 
     público función pon_c(n: RefNudo, v: RefNudo)
-        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_C, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_C, v) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n, NU_C, v) sino pon32(seg_nudo(n), NU_C, v) fin
     fin
 
     público función pon_sig(n: RefNudo, v: RefNudo)
-        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG, v) sino pon32(seg_ar + n * NUDO_PÁRRAFOS, NU_SIG, v) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n, NU_SIG, v) sino pon32(seg_nudo(n), NU_SIG, v) fin
     fin
 
     público función pon_t(n: RefNudo, v: nat16)
-        poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_T, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_ar + n, NU_T, v) sino poner_palabra(seg_nudo(n), NU_T, v) fin
     fin
 
     público función pon_v(n: RefNudo, v: nat32)
-        poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_A, nat16(v))
-        poner_palabra(seg_ar + n * NUDO_PÁRRAFOS, NU_B, nat16(v >> 16))
+        si NUDO_ANCHO = 2 entonces
+            poner_palabra(seg_ar + n, NU_A, nat16(v))
+            poner_palabra(seg_ar + n, NU_B, nat16(v >> 16))
+        sino
+            poner_palabra(seg_nudo(n), NU_A, nat16(v))
+            poner_palabra(seg_nudo(n), NU_B, nat16(v >> 16))
+        fin
     fin
 
     ; un K_NUM nuevo con ese valor
@@ -836,7 +933,7 @@ módulo Base
             si campo = 0 entonces
                 at_simbolo[i] := a
             sino
-                poner_byte(seg_at + a, campo, i)
+                si NUDO_ANCHO = 2 entonces poner_byte(seg_at + a, campo, i) sino poner_byte(sat(a), campo, i) fin
                 si campo = 3 entonces at_palabra[i] := a fin
             fin
             i := i + 1
@@ -846,9 +943,16 @@ módulo Base
     fin
 
     público función prepara_base()
-        seg_at := bloque(PARRAFOS_AT)
-        seg_cad := bloque(PARRAFOS_CAD)
-        seg_ar := bloque(PARRAFOS_AR)
+        si NUDO_ANCHO = 2 entonces
+            seg_at := bloque(PARRAFOS_AT)
+            seg_cad := bloque(PARRAFOS_CAD)
+        fin
+        si NUDO_ANCHO = 2 entonces
+            seg_ar := bloque(PARRAFOS_AR)
+        sino
+            trozos_ar[0] := bloque(TROZO_NUDOS * NUDO_PÁRRAFOS)      ; (CASTEL32-REF32) el primer trozo; los demás, según hagan falta
+            n_trozos_ar := 1
+        fin
         libre_at := 1
         libre_cad := 1
         libre_ar := 1
@@ -876,6 +980,19 @@ módulo Base
 
     público función gasto_textos(): nat16
         devolver libre_cad
+    fin
+
+    ; (CASTEL32-REF32) los párrafos pedidos para las tablas de nombres, textos,
+    ; tipos y lo declarado (32 bits: sus trozos)
+    público función memoria_tablas(): nat32
+        si NUDO_ANCHO = 2 entonces devolver nat32(PARRAFOS_AT) + PARRAFOS_CAD + PARRAFOS_TIP + PARRAFOS_SIM fin
+        devolver nat32(n_trozos_t) * TROZO_T
+    fin
+
+    ; (CASTEL32-REF32) los párrafos pedidos para el árbol (32 bits: sus trozos)
+    público función memoria_árbol(): nat32
+        si NUDO_ANCHO = 2 entonces devolver PARRAFOS_AR fin
+        devolver nat32(n_trozos_ar) * TROZO_NUDOS * NUDO_PÁRRAFOS
     fin
 
     público función gasto_árbol(): RefNudo

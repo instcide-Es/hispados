@@ -217,7 +217,7 @@ módulo Tipos
                     m("una estructura sin campos")
                     falla(nlin(t), ncol(t))
                 fin
-                poner_palabra(seg_tip + r, 2, off)
+                si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + r, 2, off) sino poner_palabra(stip(r), 2, off) fin
                 devolver r
         fin
         devolver 0

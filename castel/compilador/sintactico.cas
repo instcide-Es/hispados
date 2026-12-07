@@ -501,7 +501,7 @@ módulo Sintactico
 
     ; cambia la clase de un nudo recién hecho
     función pon_k(n: RefNudo, k: byte)
-        poner_byte(seg_ar + n * NUDO_PÁRRAFOS, 0, k)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_ar + n, 0, k) sino poner_byte(seg_nudo(n), 0, k) fin
     fin
 
     función variable_(global_: bool): RefNudo

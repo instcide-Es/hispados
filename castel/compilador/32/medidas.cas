@@ -34,6 +34,23 @@ módulo Medidas
     ; octetos: 4 MB (y se puede subir: ya no hay tope de 16 bits)
     público constante NUDOS = 0x20000           ; 131.072 nudos (4 MB)
     público constante PARRAFOS_AR = NUDOS * NUDO_PÁRRAFOS
+    ; (CASTEL32-REF32) el árbol se pide por trozos de TROZO_NUDOS nudos (256 K),
+    ; según hacen falta (el primero, al empezar), hasta NUDOS (TROZOS trozos)
+    público constante TROZO_BITS = 13
+    público constante TROZO_NUDOS = 0x2000
+    público constante TROZOS = 16
+    ; (CASTEL32-REF32) los nombres, los textos, los tipos y lo declarado, por
+    ; trozos de TROZO_T párrafos (64 K), que se piden según hacen falta
+    público constante TROZO_T = 0x1000
+    público constante TROZOS_T = 15             ; (0xF000 párrafos cada una, como antes)
+    ; (CASTEL32-REF32) los textos de la memoria por trozos (Base y --gasto)
+    público constante TXT_MEM_ÁRBOL = "no hay memoria para compilar esto (el árbol ya tiene "
+    público constante TXT_MEM_NUDOS = " nudos, "
+    público constante TXT_MEM_K = " K, y no se puede pedir más)"
+    público constante TXT_MEM_TABLAS = "no hay memoria para compilar esto (las tablas del compilador ya tienen "
+    público constante TXT_PEDIDO_ÁRBOL = "      (pedido para el árbol: "
+    público constante TXT_PEDIDO_TABLAS = " K; para las otras tablas: "
+    público constante TXT_PEDIDO_FIN = " K)\r\n"
     público constante CUBOS_AT = 4096
     público constante CUBOS_CAD = 4096
     público constante MÓDULOS = 200             ; por programa (lo más: 255, se guardan en un octeto)
