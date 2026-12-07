@@ -13098,3 +13098,35 @@ batería entera de Hispa-64 está en la fase 4.
 - EPOLLET de verdad (nginx y PHP-FPM van con poll); instalar los `.servicio` de un paquete en `/sistema/servicios` al instalarlo; `limite_memoria` para MariaDB.
 - `mkdir` de algo que ya existe en una carpeta sin permiso: EACCES (Linux: EEXIST).
 
+### Las fases 2, 3 y 4 (07/12/2026, en la misma rama)
+
+Lo entero, en `docs/64/SERVIDOR.md` (apartados 15 a 18) y `docs/64/PANEL.md`.
+
+- **Fase 2, el Panel Hispa** (`programas/servidor/panel/`): un programa en C en
+  tres servicios (el panel web, uid 150, en 127.0.0.1:8090; el ayudante de
+  uid 0, con una lista cerrada de acciones; CRON), con nginx delante en el
+  8443 (TLS poscuántico), la entrada con contraseña y 2FA (TOTP), y los
+  apartados de aaPanel (Inicio, Servicios, Cortafuegos, Registros, Webs,
+  Bases de datos, Archivos, Seguridad, Actualizaciones, Tareas, Copias, SFTP,
+  Terminal e Importar desde aaPanel). Por omisión, solo por Tailscale y
+  127.0.0.1; el código de alta del 2FA, de un solo uso y 15 minutos; la huella
+  del certificado propio con `ADMIN PANEL huella`. Nuevo de paso: SFTPD (el
+  subsistema sftp de SSHD), `SSH -s`, `/proc/stat`.
+- **Fase 3, la edición**: `EDICION=servidor imagen.sh` hace
+  `hispa64-servidor.iso` (BIOS y UEFI, sin escritorio por omisión; los
+  paquetes de la pila, como `.H64P` en la unidad); INSTALAR con la edición
+  servidor; la primera entrada guiada (`PANEL --primera`, 7 pasos: la cuenta,
+  el 2FA, la llave SSH, el nombre y el dominio, los paquetes, desde dónde se
+  abre el Panel, y el resumen); el nombre del equipo en el núcleo
+  (`sethostname`, 170; `/casa/.hispa/equipo.txt`; uname, `/etc/hostname`,
+  `/etc/hosts` y el DHCP). En el PC, OVMF con `kernel-irqchip=split` (con el
+  irqchip entero, en KVM anidado, OVMF se quedaba a veces sin arrancar del CD).
+- **El TCP con muchas conexiones a la vez**: la e1000 (`intel64.cas`) con un
+  anillo de recibir de 1024 (con 512 MB o más; si no, 256) y RDT por lotes;
+  las tramas que tira la tarjeta, en `/proc/net/dev`; `MAX_SOCK` 1024 y
+  `COLA_ESCUCHA` 512; el ACK de una galleta con datos.
+- **Fase 4, el aguante de 30 días**: `aguante/servidor30.py` (desde otro
+  equipo, por la red), `aguante/LEEME-AGUANTE-30-DIAS.txt` (para Carlos) y
+  `/proc/hispa/estado` (la línea ESTADO para leer, solo uid 0: en un equipo sin
+  puerto serie).
+
