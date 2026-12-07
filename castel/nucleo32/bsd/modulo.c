@@ -172,7 +172,8 @@ static int en_carpeta(const char *carpeta)
 		l = strlen(e.nombre);
 		if (l <= 4 || strcmp(e.nombre + l - 4, ".HBD") || (e.atributos & 0x10))
 			continue;
-		formatear(ruta, sizeof ruta, "%s\\%s", carpeta, e.nombre);
+		l = strlen(carpeta);
+		formatear(ruta, sizeof ruta, "%s%s%s", carpeta, l && carpeta[l - 1] == '\\' ? "" : "\\", e.nombre);
 		if (!lee_ficha(ruta, &f)) {
 			bsd_printf("capa: %s no es un modulo de controlador que valga\n", ruta);
 			continue;

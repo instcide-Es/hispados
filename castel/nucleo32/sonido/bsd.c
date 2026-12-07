@@ -175,8 +175,8 @@ int bsd_buscar(struct tarjeta *t)
 		  bsd_ultimo.id >> 16);
 	di_codec();
 	formatear(estado.detalle, sizeof estado.detalle, "driver de BSD %s (capa BSD); %u Hz; posición %s", bsd_ultimo.de->ficha.nombre, hz, bsd_audio_como());
-	di("%s en marcha con %s (%s; licencia %s); anillo en %x, bloque de %u octetos; la posición, %s", bsd_ultimo.nombre,
-		 bsd_ultimo.de->ruta, bsd_ultimo.de->ficha.origen, bsd_ultimo.de->ficha.licencia, fis, bsd_audio_bloque(), bsd_audio_como());
+	di("%s en marcha con %s (%s; licencia %s)", bsd_ultimo.nombre, bsd_ultimo.de->ruta, bsd_ultimo.de->ficha.origen, bsd_ultimo.de->ficha.licencia);
+	di("%s: anillo en %x, bloque de %u octetos; la posición, %s", bsd_ultimo.nombre, fis, bsd_audio_bloque(), bsd_audio_como());
 	t->empezar = empezar;
 	t->posicion = posicion;
 	t->cada_vez = cada_vez;

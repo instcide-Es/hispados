@@ -153,7 +153,7 @@ mira "un .HBD roto y uno cortado: se dice que no valen, y no pasa nada" "^sonido
 mira "un .HBD que pide un nombre que la capa no tiene: no se carga, y se dice cuál falta" "^sonido: bsd: capa: auich pide «no_esta_en_la_capa», que la capa no tiene$" \
   "^sonido: bsd: capa: el controlador auich (M:.*FALTA\.HBD) no se ha podido cargar$"
 mira "y entonces la tarjeta la lleva el nuestro («sonido=bsd»: si los de BSD no pueden, los nuestros)" "^Tarjeta:   Intel AC'97 (ICH) (AC'97)$"
-cumple $Y/malos.oye 0 'hz >= 420 && hz <= 460 && dura >= 1100 && izq > 3000' "y suena"
+cumple $Y/malos.oye 0 'dura >= 1100 && dura <= 1400 && izq > 3000 && der < 200' "y suena"
 if grep -a -q "excepción\|\*\*\*" $S; then ko "con módulos que no valen, el núcleo se queja"; else ok "con módulos que no valen: ni una excepción ni una queja del núcleo"; fi
 }
 
