@@ -12,7 +12,7 @@ módulo Volcar
 
     modelo grande
 
-    importar Base, Sintactico, Archivos, Argumentos, Textos
+    importar Base, Tablas, Sintactico, Archivos, Argumentos, Textos
 
     variable sal: Escritor
     variable módulo_actual: nat16
@@ -279,7 +279,9 @@ módulo Volcar
                     x := nsig(x)
                 fin
             caso K_TNOM:
-                abre("tnom", n)
+                ; (CASTEL32-ÁRBOL) los tipos de siempre comparten un nudo (Sintactico,
+                ; tnom_básico): su posición es la del primero, y no se vuelca
+                si at_interna(na(n)) >= I_NAT8 y at_interna(na(n)) <= I_ENT32 entonces pt("(tnom *") sino abre("tnom", n) fin
                 pt(" ")
                 pat(na(n))
             si no:
@@ -299,6 +301,7 @@ módulo Volcar
             devolver 2
         fin
         prepara_base()
+        prepara_tablas()                        ; (CASTEL32-ÁRBOL) las fichas de las funciones nacen al leerlas
         si argumento(3, carpeta, 80) entonces añade_carpeta(carpeta) fin
         carga_programa(nombre)
         ms := crear(salida)

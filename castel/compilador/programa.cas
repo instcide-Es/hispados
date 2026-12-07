@@ -465,9 +465,9 @@ módulo Programa
         si nmarcas(d) yb M_PUBLICO <> 0 entonces s_marca(sim_propio(el_mod, a), SM_PUBLICO) fin
     fin
 
-    ; la ficha de una función por su nudo K_FUNC
+    ; la ficha de una función por su nudo K_FUNC (CASTEL32-ÁRBOL: su campo t; nace al leerla)
     función ficha(d: nat16): nat16
-        devolver nsig(nt(d))
+        devolver nt(d)
     fin
 
     ; los parámetros de una función de 32 bits: cuatro octetos cada uno, desde
@@ -587,8 +587,8 @@ módulo Programa
                         m("las funciones de interrupción son de 32 bits (modelo núcleo)")
                         falla(nlin(d), ncol(d))
                     fin
-                    f := func_nueva(d, m_)
-                    pon_sig(nt(d), f)
+                    f := ficha(d)                       ; (CASTEL32-ÁRBOL) ya hecha por Sintactico: su módulo
+                    f_pon_mod(f, m_)
                     n := 0
                     p := nb(d)
                     mientras p <> 0 hacer

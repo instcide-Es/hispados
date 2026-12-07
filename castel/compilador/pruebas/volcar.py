@@ -113,6 +113,10 @@ def v(n):
     if k == 'test':
         return a + ''.join(" (campos" + nombres(ns) + f" {v(t)})" for ns, t in n.campos) + ")"
     if k == 'tnom':
+        # (CASTEL32-ÁRBOL) los tipos de siempre: en CASTEL comparten un nudo
+        # (su posición es la del primero): sin posición
+        if n.nombre in ('nat8', 'byte', 'nat16', 'ent16', 'bool', 'nat32', 'ent32'):
+            return f"(tnom * {n.nombre})"
         return a + f" {n.nombre})"
     raise AssertionError(k)
 

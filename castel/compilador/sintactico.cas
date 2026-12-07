@@ -14,7 +14,8 @@
 ;     y la del análisis.
 ;   - El cuerpo de cada función se analiza al cargar (para decir sus errores
 ;     en su sitio) pero su árbol se suelta: queda apuntado dónde empieza en
-;     el archivo (K_FUNC2) y se vuelve a analizar, con cuerpo_de, cuando el
+;     el archivo (en la ficha de la función, de Tablas, que nace al leerla:
+;     el campo t del K_FUNC) y se vuelve a analizar, con cuerpo_de, cuando el
 ;     generador lo pide. Las constantes declaradas dentro de las funciones
 ;     quedan apuntadas en el campo c del K_MODULO.
 ;   - Un bloque «ensamblador» es un texto de Base: sus líneas, tal cual,
@@ -30,7 +31,7 @@
 ; =============================================================================
 módulo Sintactico
 
-    importar Medidas, Base, Lexico, Textos, Archivos, Lejos, Argumentos
+    importar Medidas, Base, Lexico, Textos, Archivos, Lejos, Argumentos, Tablas     ; (CASTEL32-ÁRBOL) Tablas: la ficha de cada función
 
     ; (VENTANA, las piezas a la vista, de Medidas)
     constante MAX_CONSTS = 64                   ; constantes declaradas dentro de una función
@@ -60,6 +61,20 @@ módulo Sintactico
     variable en_curso: arreglo [MAX_MODULOS] de nat16           ; los módulos que se están leyendo
     variable n_en_curso: nat16
     variable abierto: nat16 = NINGUNO           ; el módulo cuyo archivo está abierto para cuerpo_de
+
+    ; (CASTEL32-ÁRBOL) los tipos de siempre (nat8, byte, nat16, ent16, bool,
+    ; nat32 y ent32: de I_NAT8 a I_ENT32) tienen un solo nudo K_TNOM en todo el
+    ; programa, que comparten todos sus usos (antes, uno por uso: el 27 % de lo
+    ; declarado). Nace con el primero que se lee fuera de un cuerpo de función
+    ; (así se queda en el árbol: los cuerpos se sueltan); en los cuerpos, si
+    ; aún no lo hay, uno suyo, como antes. Su posición no se usa: estos tipos
+    ; no dan errores en su sitio (los de 64 bits sí, «falla_64»: no se
+    ; comparten), salvo lo que devuelve una función de interrupción («no
+    ; devuelve nada», en la posición de su tipo): ese tampoco (sin_compartir)
+    variable tnom_básico: arreglo [7] de nat16
+    variable regenerando: bool                  ; ya se está generando (cuerpo_de): los cuerpos se sueltan
+    variable atiende_fn: bool                   ; se lee una «interrupción función»
+    variable sin_compartir: bool                ; el tipo que se lee, con su propio nudo
 
     ; -------------------------------------------------------------------------
     ;  Las piezas
@@ -330,7 +345,9 @@ módulo Sintactico
         si es_pal(P_FUNCION, 0) entonces devolver función_() fin
         si es_id(a_interrupción, 0) y es_pal(P_FUNCION, 1) entonces
             pp := pp + 1                        ; una función que atiende una interrupción (32 bits)
+            atiende_fn := cierto
             d := función_()
+            atiende_fn := falso
             pon_marca(d, M_ATIENDE)
             devolver d
         fin
@@ -404,7 +421,21 @@ módulo Sintactico
     fin
 
     función tipo_(): nat16
-        variable t, grupo, n, último, últ_grupo: nat16
+        variable t, grupo, n, último, últ_grupo, i: nat16
+        ; (CASTEL32-ÁRBOL) un tipo de siempre: su nudo compartido (ver tnom_básico)
+        si es_cl(T_ID, 0) y no sin_compartir entonces
+            i := at_interna(val(0))
+            si i >= I_NAT8 y i <= I_ENT32 y no calificado() entonces
+                t := tnom_básico[i - I_NAT8]
+                si t = 0 entonces
+                    t := nudo_aquí(K_TNOM)
+                    pon_a(t, val(0))
+                    si no en_función y no regenerando entonces tnom_básico[i - I_NAT8] := t fin
+                fin
+                pp := pp + 1
+                devolver t
+            fin
+        fin
         t := nudo_aquí(K_TARR)
         si es_pal(P_ARREGLO, 0) entonces
             pp := pp + 1
@@ -531,7 +562,7 @@ módulo Sintactico
     fin
 
     función función_(): nat16
-        variable f, f2, p, último, marca, i, n: nat16
+        variable f, fi, p, último, marca, i, n: nat16
         variable s: Segmento
         f := nudo_aquí(K_FUNC)
         come_pal(P_FUNCION)
@@ -551,16 +582,18 @@ módulo Sintactico
         come_op(O_PAR_C)
         si es_op(O_DOSP, 0) entonces
             pp := pp + 1
+            sin_compartir := atiende_fn         ; (CASTEL32-ÁRBOL) ver tnom_básico
             pon_c(f, tipo_())
+            sin_compartir := falso
         fin
-        ; dónde empieza el cuerpo: la pieza que toca
+        ; dónde empieza el cuerpo (la pieza que toca): en la ficha de la función
+        ; (Tablas), que nace aquí, y no en el árbol. (CASTEL32-ÁRBOL) Antes era un
+        ; nudo K_FUNC2 por función, que se quedaba en el árbol (el 8 % de lo
+        ; declarado), y la ficha nacía en declara()
         s := ranura(0)
-        f2 := nudo(K_FUNC2, leer_palabra(s, 8), leer_palabra(s, 10))
-        pon_a(f2, leer_palabra(s, 12))
-        pon_b(f2, leer_palabra(s, 14))
-        pon_c(f2, leer_palabra(s, 8))
-        pon_t(f2, leer_palabra(s, 10))
-        pon_t(f, f2)
+        fi := func_nueva(f, 0)
+        f_pon_cuerpo(fi, nat32(leer_palabra(s, 14)) << 16 ob leer_palabra(s, 12), leer_palabra(s, 8), leer_palabra(s, 10))
+        pon_t(f, fi)
         ; el cuerpo se analiza (por sus errores) y se suelta
         marca := marca_árbol()
         n_consts_fn := 0
@@ -1323,7 +1356,7 @@ módulo Sintactico
     ; número) y devuelve su primera sentencia (0 si está vacío). Los nudos se
     ; crean donde vaya el árbol: quien llama pone la marca y lo suelta
     público función cuerpo_de(func: nat16, mód: nat16): nat16
-        variable f2, d, n: nat16
+        variable fi, d, n: nat16
         si abierto <> mód entonces
             si no lex_abre(mod_ruta[mód]) entonces
                 m("no puedo leer ")
@@ -1348,10 +1381,11 @@ módulo Sintactico
                 d := nsig(d)
             fin
         fin
-        f2 := nt(func)
-        lex_situar(nat32(nb(f2)) << 16 ob na(f2), nc(f2), nt(f2))
+        fi := nt(func)                          ; (CASTEL32-ÁRBOL) su ficha: dónde empieza el cuerpo
+        lex_situar(f_cuerpo_pos(fi), f_cuerpo_lin(fi), f_cuerpo_col(fi))
         vacía_ventana()
         en_función := falso
+        regenerando := cierto                   ; (CASTEL32-ÁRBOL) ver tnom_básico
         devolver bloque()
     fin
 

@@ -26,7 +26,9 @@
 ;      0 nudo K_FUNC   2 átomo   4 módulo   5 marcas (FM_...)   6 tipo que
 ;      devuelve   8 octetos de parámetros   10 parámetros   11 lo que usa de
 ;      interrupción   12 dónde está su código en el archivo temporal (4)
-;      16 cuánto ocupa (4)
+;      16 cuánto ocupa (4)   20 dónde empieza su cuerpo en el archivo (4)
+;      24 su línea   26 su columna. (CASTEL32-ÁRBOL) Nace al leer la función
+;      (Sintactico), y el campo t de su K_FUNC la apunta
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Tablas
@@ -584,6 +586,33 @@ módulo Tablas
 
     público función f_nudo(f: nat16): nat16
         devolver leer_palabra(seg_sim + f, 0)
+    fin
+
+    ; (CASTEL32-ÁRBOL) la ficha nace al leer la función (Sintactico), antes de
+    ; saber el número de su módulo: se pone en declara()
+    público función f_pon_mod(f: nat16, m_: nat16)
+        poner_byte(seg_sim + f, 4, m_)
+    fin
+
+    ; (CASTEL32-ÁRBOL) dónde empieza su cuerpo en el archivo (lo que guardaba
+    ; el nudo K_FUNC2): la posición, la línea y la columna
+    público función f_pon_cuerpo(f: nat16, pos: nat32, lin: nat16, col: nat16)
+        poner_palabra(seg_sim + f, 20, nat16(pos))
+        poner_palabra(seg_sim + f, 22, nat16(pos >> 16))
+        poner_palabra(seg_sim + f, 24, lin)
+        poner_palabra(seg_sim + f, 26, col)
+    fin
+
+    público función f_cuerpo_pos(f: nat16): nat32
+        devolver nat32(leer_palabra(seg_sim + f, 22)) << 16 ob leer_palabra(seg_sim + f, 20)
+    fin
+
+    público función f_cuerpo_lin(f: nat16): nat16
+        devolver leer_palabra(seg_sim + f, 24)
+    fin
+
+    público función f_cuerpo_col(f: nat16): nat16
+        devolver leer_palabra(seg_sim + f, 26)
     fin
 
     público función f_nombre(f: nat16): nat16

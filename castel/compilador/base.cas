@@ -200,9 +200,9 @@ módulo Base
     público constante K_MODULO = 40             ; a: el átomo del nombre; b: la primera declaración;
                                                 ;   c: K_NOMBRE de las constantes declaradas dentro de funciones
     público constante K_FUNC = 41               ; a: el átomo; b: el primer K_PARAM; c: el tipo que
-                                                ;   devuelve (o 0); t: un K_FUNC2
-    público constante K_FUNC2 = 42              ; dónde empieza el cuerpo en el archivo (justo detrás de la
-                                                ;   cabecera): a, b: la posición (a la baja); c: la línea; t: la columna
+                                                ;   devuelve (o 0); t: su ficha (Tablas), con dónde
+                                                ;   empieza el cuerpo en el archivo (CASTEL32-ÁRBOL:
+                                                ;   antes, un nudo K_FUNC2 = 42, que ya no hay)
     público constante K_PARAM = 43              ; a: el átomo; b: el tipo escrito; marca M_REF;
                                                 ;   t: el tipo resuelto; c: dónde cae ([bp+c])
     público constante K_TIPO = 44               ; a: el átomo; b: el tipo escrito

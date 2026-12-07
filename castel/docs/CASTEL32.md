@@ -523,6 +523,20 @@ acabarla. Así que el árbol es el de **todo el programa**, no el de un módulo:
 partir un módulo en varios no lo baja. Si no cabe, CASTEL dice «no hay memoria:
 el árbol no cabe: lo declarado en los módulos y el cuerpo de una función».
 
+(CASTEL32-ÁRBOL) Tres cosas lo han apretado, sin tocar lo que sale: (1) los
+tipos de siempre (`nat8`, `byte`, `nat16`, `ent16`, `bool`, `nat32` y `ent32`)
+tienen un solo nudo `K_TNOM` en todo el programa (`Sintactico.tnom_básico`), en
+vez de uno por uso; no los de 64 bits (su error, «es de 64 bits», va en la
+posición del tipo) ni lo que devuelve una `interrupción función` (lo mismo,
+«no devuelve nada»); (2) ya no hay `K_FUNC2`: dónde empieza el cuerpo de cada
+función va en su **ficha** (Tablas, octetos 20 a 27), que nace al leer la
+función, y el campo t del `K_FUNC` la apunta; (3) en 32 bits el árbol tiene
+**65.520 nudos** (`PARRAFOS_AR = 0xFFF0`, eran 61.440): las referencias siguen
+siendo `nat16`, nunca pasan de 0xFFEE y no llevan marcas en sus bits. Con el
+núcleo de la 0.8.19 (y las letras del modo tableta ya fuera), lo más del árbol
+pasa de 36.515 nudos (el 59 %) a unos 24.500 (el 37 %). `volcar.cas` y
+`volcar.py` (`prueba_frente.sh`) vuelcan esos tipos sin posición.
+
 (El de 16 bits, con el mismo núcleo: árbol 10.153 de 10.240, el 99 %.) El árbol,
 lo que más gasta, tiene sitio para un núcleo **seis veces** mayor; lo demás, para
 uno veinte veces mayor. Si algún día hace falta más, el camino está claro y no
