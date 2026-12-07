@@ -1474,7 +1474,8 @@ if [ $hechos = 1 ]; then
 # lo que tiene que sumar TEXTOS\LARGO.TXT (el mismo que escribe disco.sh)
 suma=$(python3 -c "print(sum(sum(('linea %03d de un archivo de varios clusters\r\n' % i).encode()) for i in range(1, 401)))")
 # 1. desde la consola del núcleo, con FAT16 (en la raíz, también AZAR.SEM: la
-# semilla del azar, que el núcleo escribe en el primer arranque desde la 0.8.7)
+# semilla del azar, que el núcleo escribe en el primer arranque desde la 0.8.7;
+# y (LETRAS-FUERA) LETRAS.HLS, las letras del modo tableta, que pone disco.sh)
 DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" disco dir "dir textos" "dir nada" "lanzar hola.bin" "lanzar eco.bin uno dos tres" \
   "lanzar noprog.bin" "lanzar nada.bin" disco apagar > $P/disco.sal 2>&1
 S=$P/disco.sal
@@ -1482,7 +1483,7 @@ mira "el controlador ATA (PIO): IDENTIFY dice qué disco hay en el canal primari
   "^disco 0: QEMU HARDDISK, 16 MB, FAT16\.$" "^disco 0: QEMU HARDDISK, 32768 sectores (16 MB), LBA" "^disco 1: QEMU DVD-ROM, lector de CD o DVD (IDE), sin disco$"
 mira "la FAT16 se monta y se lee su raíz (los nombres largos se saltan; queda el corto)" \
   "^sistema de archivos: FAT16, desde el sector 0, [0-9]* clusters de 2048 octetos, [0-9]* libres" \
-  "^ORDENES.BIN  *[0-9]*$" "^LEEME.TXT  *118$" "^NOMBRE~1.TXT  *32$" "^TEXTOS  *<carpeta>" "^AZAR.SEM  *32$" "^21 entradas"
+  "^ORDENES.BIN  *[0-9]*$" "^LEEME.TXT  *118$" "^NOMBRE~1.TXT  *32$" "^TEXTOS  *<carpeta>" "^AZAR.SEM  *32$" "^22 entradas"
 mira "una carpeta dentro de otra, y una que no está" "^LARGO.TXT  *17600$" "^PIRATA.TXT  *110$" "^5 entradas" "^no puedo abrir «nada»: no existe"
 m1=$(grep "^hola.bin ha acabado" $S | awk '{print $10, $13}')
 mira "un programa del anillo 3 cargado del disco (no de multiboot): corre y acaba con su código" \
@@ -2430,8 +2431,9 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     S=$N/gsin.txt
     # (0.8.7) 43: los de la 0.8.6 y USUARIOS, ARGON2, PANEL y HORARED; (TOUCHPAD) 44, con RATON; (BLUETOOTH) 45, con BT;
     # (0.8.16) 48, con FORMATEA y PARTICIO (DISCOS) y TECLADO (TABLETA); (0.8.17) 49, con
-    # INSTALAR.ICP (BAY-TRAIL: el icono «Instalar Hispa-Pentium» del tapiz de la memoria y del CD)
-    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 49 archivos que ha traído el cargador hacen de unidad M:" $S \
+    # INSTALAR.ICP (BAY-TRAIL: el icono «Instalar Hispa-Pentium» del tapiz de la memoria y del CD);
+    # (LETRAS-FUERA) 50, con LETRAS.HLS (las letras del modo tableta, fuera del núcleo)
+    if ! grep -q "^usb:" $S && ! grep -q "^disco " $S && grep -q "^sin disco: los 50 archivos que ha traído el cargador hacen de unidad M:" $S \
       && grep -q "escritorio: lanzo .BLOC.BIN" $S; then
       ok "la entrada «sin tocar el USB, los discos ni la red»: ni una línea de USB ni de discos, la unidad del sistema es M: (en memoria) y de ella se lanza el Bloc de notas"
     else ko "la entrada «sin tocar el USB ni los discos» no arranca como la 0.5:"; sed 's/^/        /' $S | head -10; fi
