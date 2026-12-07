@@ -9,6 +9,15 @@ static inline size_t t13_hlen(const br_hash_class *h)
 {
 	return (h->desc >> BR_HASHDESC_OUT_OFF) & BR_HASHDESC_OUT_MASK;
 }
+/* borrar lo secreto sin que el compilador lo quite: un memset de algo que ya
+ * no se lee (o que se libera justo después) es un almacenamiento muerto, y
+ * con -O2 desaparece; escribiendo por un puntero volatile, no */
+static inline void t13_borra(void *p, size_t n)
+{
+	volatile unsigned char *v = (volatile unsigned char *)p;
+	while (n--)
+		*v++ = 0;
+}
 int t13_azar(void *d, size_t n);
 int t13_distintos(const void *a, const void *b, size_t n);
 void t13_hmac(const br_hash_class *h, const void *k, size_t kn,

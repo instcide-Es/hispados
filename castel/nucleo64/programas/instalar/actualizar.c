@@ -12,9 +12,15 @@
  *    nucleo64/firma/clave_mldsa65.h, aquí dentro; con CLAVE_PRUEBA y
  *    CLAVE_PRUEBA_PQ al compilar, otras: las de las pruebas). Si falta una o
  *    una no es buena, no se usa nada (firmacat.c). «serie=» no puede bajar (contra la vuelta atrás a versiones
- *    viejas): la última vista, en /sistema/ACTUALIZA.SER.
+ *    viejas): la última vista, en /sistema/ACTUALIZA.SER (y, como poco, la
+ *    de la unidad, /ACTUALIZA.SER: la del catálogo de cuando se hizo la
+ *    imagen). «caduca=» (UTC; la pone catalogo64.py al firmar): pasada
+ *    (con 3 días de margen) o sin ella, el catálogo no vale (contra el que
+ *    sirve siempre el mismo catálogo viejo para esconder las actualizaciones).
+ *    Lo que se baja a la memoria (el catálogo y su firma), 4 MB como mucho.
  *        HISPA64-CATALOGO 1
  *        serie=N
+ *        caduca=AAAA-MM-DDThh:mm:ssZ
  *        sistema=VERSIÓN ARCHIVO OCTETOS SHA256
  *        paquete=NOMBRE VERSIÓN ARCHIVO OCTETOS SHA256 DESCRIPCIÓN
  *  - **Las descargas siguen donde se cortaron**: lo bajado va a
@@ -165,9 +171,10 @@ typedef struct {
 	uint64_t desde, recibidos, total;
 	long codigo;
 	char etag[200], modif[200];
-	int vista_cabecera, truncado;
+	int vista_cabecera, truncado, demasiado;
 	time_t ultimo;
 } bajada;
+#define MAX_MEM (4u << 20)	/* lo que se baja a la memoria: 4 MB como mucho */
 
 static size_t al_escribir(char *d, size_t t, size_t n, void *u)
 {
@@ -175,6 +182,12 @@ static size_t al_escribir(char *d, size_t t, size_t n, void *u)
 	size_t k = t * n;
 
 	if (b->fd < 0) {
+		/* (a la memoria solo va el catálogo y su firma: con un tope, que un
+		 * espejo malo no se coma la memoria) */
+		if (b->n + k > MAX_MEM) {
+			b->demasiado = 1;
+			return 0;
+		}
 		if (b->n + k + 1 > b->cabe) {
 			size_t c = (b->n + k + 1) * 2;
 			uint8_t *m = realloc(b->mem, c);
@@ -309,6 +322,11 @@ static uint8_t *baja_mem(const char *archivo, size_t *n)
 			return b.mem ? b.mem : calloc(1, 1);
 		}
 		free(b.mem);
+		if (b.demasiado) {
+			ui_aviso("%s es demasiado grande (más de %u MB): no se usa.", archivo, MAX_MEM >> 20);
+			ui_dice("MAL: %s de más de %u octetos", archivo, MAX_MEM);
+			break;
+		}
 	}
 	return NULL;
 }
@@ -456,6 +474,30 @@ static int lee_catalogo(void)
 	}
 	free(fir);
 	ui_dice("el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, %s): %zu octetos", nombre_clave, n);
+	/* [contra el catálogo congelado] su «caduca=» (firmada): uno viejo no vale */
+	{
+		char por[500], corto[200];
+		int64_t cad;
+		int r = firmacat_vigente(cat, n, (int64_t)time(NULL), &cad, por, sizeof por, corto, sizeof corto);
+
+		if (r < 0) {
+			ui_aviso("%s", por);
+			ui_dice("MAL: %s", corto);
+			free(cat);
+			return -1;
+		}
+		if (r > 0)
+			ui_dice("aviso: %s", por);
+		else {
+			time_t tc = (time_t)cad;
+			struct tm g;
+			char f[40] = "?";
+
+			if (gmtime_r(&tc, &g))
+				strftime(f, sizeof f, "%Y-%m-%d %H:%M UTC", &g);
+			ui_dice("el catálogo vale hasta el %s", f);
+		}
+	}
 	if (strncmp((char *)cat, "HISPA64-CATALOGO 1", 18)) {
 		ui_aviso("El catálogo no es de Hispa-64 («HISPA64-CATALOGO 1»).");
 		free(cat);
@@ -489,13 +531,23 @@ static int lee_catalogo(void)
 		}
 	}
 	free(cat);
-	/* la serie: nunca más baja que la última vista */
+	/* la serie: nunca más baja que la última vista (/sistema/ACTUALIZA.SER) ni
+	 * que la del catálogo de cuando se hizo este sistema (/ACTUALIZA.SER, de
+	 * la unidad: lo pone imagen.sh; así, recién instalado, no vale uno de antes) */
 	{
 		size_t m;
 		uint8_t *s = lee_todo(SIS "/ACTUALIZA.SER", &m);
 
 		if (s) {
 			vista = strtoull((char *)s, NULL, 10);
+			free(s);
+		}
+		s = lee_todo("/ACTUALIZA.SER", &m);
+		if (s) {
+			uint64_t v = strtoull((char *)s, NULL, 10);
+
+			if (v > vista)
+				vista = v;
 			free(s);
 		}
 		if (serie < vista) {

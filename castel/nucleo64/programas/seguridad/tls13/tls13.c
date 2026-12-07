@@ -600,7 +600,9 @@ static int entra_registro(tls13 *t)
 		return mal(t, A_DECODE, "lo que llega no es TLS (versión del registro %02x%02x)", h[1], h[2]);
 	if (tipo < R_CCS || tipo > R_APP)
 		return mal(t, A_UNEXPECTED, "un registro de tipo %d", tipo);
-	if (n > MAXREG + 2048 || (t->version == 0x0304 && t->rd.on && n > MAXREG + 256))
+	/* (5.1 y 5.2: en claro, hasta 2^14; cifrado, 2^14 + 256 en TLS 1.3 y
+	 * 2^14 + 2048 en TLS 1.2) */
+	if (n > MAXREG + 2048 || (t->version == 0x0304 && t->rd.on && n > MAXREG + 256) || (!t->rd.on && n > MAXREG))
 		return mal(t, A_OVERFLOW, "un registro de %zu octetos (demasiado)", n);
 	if (lee_n(t, d, n) < 0)
 		return -1;
@@ -609,6 +611,10 @@ static int entra_registro(tls13 *t)
 		 * TLS 1.2: el de verdad, que enciende la lectura) */
 		if (n != 1 || d[0] != 1 || t->hs_hecho || t->hn > t->hcons)
 			return mal(t, A_UNEXPECTED, "un ChangeCipherSpec donde no toca");
+		/* (5: solo después del primer ClientHello; el servidor, sin haber
+		 * recibido aún nada del saludo, no) */
+		if (t->c.servidor && !t->hn)
+			return mal(t, A_UNEXPECTED, "un ChangeCipherSpec antes del ClientHello");
 		if (t->version == 0x0303) {
 			if (!t->ccs_ok)
 				return mal(t, A_UNEXPECTED, "un ChangeCipherSpec donde no toca");
@@ -643,6 +649,9 @@ static int entra_registro(tls13 *t)
 				return mal(t, A_OVERFLOW, "un registro con %zu octetos de datos", n);
 			if (tipo == R_CCS)
 				return mal(t, A_UNEXPECTED, "un ChangeCipherSpec cifrado");
+			/* (5.2: dentro solo alerta, saludo o datos) */
+			if (tipo != R_ALERT && tipo != R_HS && tipo != R_APP)
+				return mal(t, A_UNEXPECTED, "un registro cifrado con el tipo de dentro %d", tipo);
 		} else {
 			size_t ex = r->chacha ? 0 : 8;
 			if (n < ex + 16)
@@ -776,7 +785,8 @@ static void clave_trafico(tls13 *t, struct dir *d, const uint8_t *sec)
 	t13_expand_label(t->h, sec, "key", 0, 0, k, kn);
 	t13_expand_label(t->h, sec, "iv", 0, 0, iv, 12);
 	pon_clave(d, ch, k, kn, iv, 12);
-	memset(k, 0, sizeof k);
+	t13_borra(k, sizeof k);
+	t13_borra(iv, sizeof iv);
 }
 
 /* verify_data = HMAC(finished_key, resumen) */
@@ -785,7 +795,7 @@ static void finished(tls13 *t, const uint8_t *base, const uint8_t *resumen, uint
 	uint8_t fk[48];
 	t13_expand_label(t->h, base, "finished", 0, 0, fk, t->hl);
 	t13_hmac(t->h, fk, t->hl, resumen, t->hl, 0, 0, o);
-	memset(fk, 0, sizeof fk);
+	t13_borra(fk, sizeof fk);
 }
 
 /* ======================================================================
@@ -817,8 +827,8 @@ static int p256_nueva(struct ks *k)
 		return -1;
 	br_hmac_drbg_init(&rng, &br_sha256_vtable, sem, sizeof sem);
 	k->pn = br_ec_keygen(&rng.vtable, &br_ec_p256_m31, &sk, k->p, BR_EC_secp256r1);
-	memset(sem, 0, sizeof sem);
-	memset(&rng, 0, sizeof rng);
+	t13_borra(sem, sizeof sem);
+	t13_borra(&rng, sizeof rng);
 	if (!k->pn)
 		return -1;
 	k->pubn = br_ec_p256_m31.mulgen(k->pub, k->p, k->pn, BR_EC_secp256r1);
@@ -843,7 +853,7 @@ static int ks_nueva(struct ks *k, uint16_t g)
 	if (t13_azar(dz, 64) < 0)
 		return -1;
 	mlkem_claves_de(dz, dz + 32, k->pub, k->dk);
-	memset(dz, 0, sizeof dz);
+	t13_borra(dz, sizeof dz);
 	x25519_pub(k->x, k->pub + MLKEM_EK);
 	k->pubn = HYB_C;
 	return 0;
@@ -862,12 +872,15 @@ static int ks_cliente(tls13 *t, struct ks *k, const uint8_t *s, size_t sn, uint8
 	}
 	if (k->g == TLS13_SECP256R1) {
 		uint8_t p[65];
+		uint32_t bien;
 		if (sn != 65 || s[0] != 4)
 			return mal(t, A_ILLEGAL, "la clave P-256 del servidor no vale (mide %zu)", sn);
 		memcpy(p, s, 65);
-		if (!br_ec_p256_m31.mul(p, 65, k->p, k->pn, BR_EC_secp256r1))
-			return mal(t, A_ILLEGAL, "la clave P-256 del servidor no es un punto de la curva");
+		bien = br_ec_p256_m31.mul(p, 65, k->p, k->pn, BR_EC_secp256r1);
 		memcpy(ss, p + 1, 32);
+		t13_borra(p, sizeof p);
+		if (!bien)
+			return mal(t, A_ILLEGAL, "la clave P-256 del servidor no es un punto de la curva");
 		*ssn = 32;
 		return 0;
 	}
@@ -885,6 +898,7 @@ static int ks_cliente(tls13 *t, struct ks *k, const uint8_t *s, size_t sn, uint8
 static int ks_servidor(tls13 *t, uint16_t g, const uint8_t *c, size_t cn, struct ks *k, uint8_t *ss, size_t *ssn)
 {
 	uint8_t m[32];
+	int i;
 	if (g == TLS13_X25519) {
 		if (cn != 32)
 			return mal(t, A_ILLEGAL, "la clave X25519 del cliente mide %zu (tiene que ser 32)", cn);
@@ -897,14 +911,17 @@ static int ks_servidor(tls13 *t, uint16_t g, const uint8_t *c, size_t cn, struct
 	}
 	if (g == TLS13_SECP256R1) {
 		uint8_t p[65];
+		uint32_t bien;
 		if (cn != 65 || c[0] != 4)
 			return mal(t, A_ILLEGAL, "la clave P-256 del cliente no vale (mide %zu)", cn);
 		if (ks_nueva(k, g) < 0)
 			return mal(t, A_INTERNAL, "sin azar");
 		memcpy(p, c, 65);
-		if (!br_ec_p256_m31.mul(p, 65, k->p, k->pn, BR_EC_secp256r1))
-			return mal(t, A_ILLEGAL, "la clave P-256 del cliente no es un punto de la curva");
+		bien = br_ec_p256_m31.mul(p, 65, k->p, k->pn, BR_EC_secp256r1);
 		memcpy(ss, p + 1, 32);
+		t13_borra(p, sizeof p);
+		if (!bien)
+			return mal(t, A_ILLEGAL, "la clave P-256 del cliente no es un punto de la curva");
 		*ssn = 32;
 		return 0;
 	}
@@ -915,11 +932,14 @@ static int ks_servidor(tls13 *t, uint16_t g, const uint8_t *c, size_t cn, struct
 		return mal(t, A_ILLEGAL, "la clave ML-KEM-768 del cliente no vale (un coeficiente >= q)");
 	memset(k, 0, sizeof *k);
 	k->g = g;
-	if (t13_azar(m, 32) < 0 || t13_azar(k->x, 32) < 0)
+	if (t13_azar(m, 32) < 0 || t13_azar(k->x, 32) < 0) {
+		t13_borra(m, sizeof m);
 		return mal(t, A_INTERNAL, "sin azar");
-	if (mlkem_encapsula_de(c, m, k->pub, ss) < 0)
+	}
+	i = mlkem_encapsula_de(c, m, k->pub, ss);
+	t13_borra(m, sizeof m);
+	if (i < 0)
 		return mal(t, A_ILLEGAL, "la clave ML-KEM-768 del cliente no vale");
-	memset(m, 0, sizeof m);
 	if (x25519(k->x, c + MLKEM_EK, ss + 32) < 0)
 		return mal(t, A_ILLEGAL, "la parte X25519 del cliente da un secreto de ceros");
 	x25519_pub(k->x, k->pub + MLKEM_CT);
@@ -1173,11 +1193,98 @@ struct cert_srv {
 
 static void x509_tira(void *c, const void *b, size_t n) { (void)c; (void)b; (void)n; }
 
+/* un elemento DER (etiqueta de un octeto, longitud definida de hasta 4
+ * octetos): en *v y *vn lo de dentro; *p y *n, después del elemento. -1 mal */
+static int der_uno(const uint8_t **p, size_t *n, unsigned *tag, const uint8_t **v, size_t *vn)
+{
+	const uint8_t *q = *p;
+	size_t r = *n, l;
+	if (r < 2 || (q[0] & 0x1F) == 0x1F)
+		return -1;
+	*tag = q[0];
+	l = q[1];
+	q += 2;
+	r -= 2;
+	if (l & 0x80) {
+		unsigned k = l & 0x7F;
+		if (!k || k > 4 || k > r)
+			return -1;
+		for (l = 0; k; k--, r--)
+			l = l << 8 | *q++;
+	}
+	if (l > r)
+		return -1;
+	*v = q;
+	*vn = l;
+	*p = q + l;
+	*n = r - l;
+	return 0;
+}
+
+/* la hoja, ¿vale para servidor? (RFC 5280, 4.2.1.12): sin extendedKeyUsage,
+ * sí; con ella, solo si trae id-kp-serverAuth o anyExtendedKeyUsage.
+ * 1 sí, 0 no, -1 la DER no se entiende */
+static int eku_servidor(const uint8_t *der, size_t n)
+{
+	static const uint8_t EKU[] = { 0x55, 0x1D, 0x25 };				/* 2.5.29.37 */
+	static const uint8_t SERVER_AUTH[] = { 0x2B, 6, 1, 5, 5, 7, 3, 1 };	/* 1.3.6.1.5.5.7.3.1 */
+	static const uint8_t CUALQUIERA[] = { 0x55, 0x1D, 0x25, 0x00 };		/* 2.5.29.37.0 */
+	const uint8_t *v, *tbs;
+	size_t vn, tn;
+	unsigned tag;
+	if (der_uno(&der, &n, &tag, &v, &vn) < 0 || tag != 0x30)
+		return -1;
+	if (der_uno(&v, &vn, &tag, &tbs, &tn) < 0 || tag != 0x30)
+		return -1;
+	/* los campos de tbsCertificate, hasta [3] (las extensiones) */
+	while (tn) {
+		const uint8_t *e, *ex;
+		size_t en, exn;
+		if (der_uno(&tbs, &tn, &tag, &ex, &exn) < 0)
+			return -1;
+		if (tag != 0xA3)
+			continue;
+		if (der_uno(&ex, &exn, &tag, &e, &en) < 0 || tag != 0x30 || exn)
+			return -1;
+		while (en) {
+			const uint8_t *x, *oid, *val;
+			size_t xn, on, valn;
+			if (der_uno(&e, &en, &tag, &x, &xn) < 0 || tag != 0x30)
+				return -1;
+			if (der_uno(&x, &xn, &tag, &oid, &on) < 0 || tag != 0x06)
+				return -1;
+			if (on != sizeof EKU || memcmp(oid, EKU, sizeof EKU))
+				continue;
+			if (der_uno(&x, &xn, &tag, &val, &valn) < 0)
+				return -1;
+			if (tag == 0x01 && der_uno(&x, &xn, &tag, &val, &valn) < 0)	/* (critical) */
+				return -1;
+			if (tag != 0x04 || xn)
+				return -1;
+			/* el OCTET STRING: SEQUENCE OF KeyPurposeId */
+			if (der_uno(&val, &valn, &tag, &x, &xn) < 0 || tag != 0x30 || valn || !xn)
+				return -1;
+			while (xn) {
+				if (der_uno(&x, &xn, &tag, &oid, &on) < 0 || tag != 0x06)
+					return -1;
+				if ((on == sizeof SERVER_AUTH && !memcmp(oid, SERVER_AUTH, on)) ||
+				    (on == sizeof CUALQUIERA && !memcmp(oid, CUALQUIERA, on)))
+					return 1;
+			}
+			return 0;
+		}
+		return 1;
+	}
+	return 1;
+}
+
 static int lee_cert(tls13 *t, const uint8_t *m, size_t mn, struct cert_srv *cs)
 {
 	rd r = { m + 4, mn - 4, 0 }, ctx, lista;
 	int primero = 1;
 	unsigned err;
+	const uint8_t *hoja = 0;
+	size_t hojan = 0;
 	ctx = r_vec(&r, 1);
 	lista = r_vec(&r, 3);
 	if (r.mal || r.n || ctx.n)
@@ -1186,7 +1293,9 @@ static int lee_cert(tls13 *t, const uint8_t *m, size_t mn, struct cert_srv *cs)
 		return mal(t, A_DECODE, "el servidor no manda certificado");
 	if (!t->c.no_verifica) {
 		br_x509_minimal_init(&cs->xc, &br_sha256_vtable, t->c.anclas, t->c.n_anclas);
-		br_x509_minimal_set_hash(&cs->xc, br_sha1_ID, &br_sha1_vtable);
+		/* SHA-1, no: una firma con SHA-1 en la cadena (de la hoja o de una
+		 * intermedia) hace que no valga (error 49, «no se sabe»). La de la
+		 * raíz no se mira (es un ancla: vale su clave, no su firma). */
 		br_x509_minimal_set_hash(&cs->xc, br_sha224_ID, &br_sha224_vtable);
 		br_x509_minimal_set_hash(&cs->xc, br_sha256_ID, &br_sha256_vtable);
 		br_x509_minimal_set_hash(&cs->xc, br_sha384_ID, &br_sha384_vtable);
@@ -1201,6 +1310,10 @@ static int lee_cert(tls13 *t, const uint8_t *m, size_t mn, struct cert_srv *cs)
 			return mal(t, A_DECODE, "un Certificate mal hecho");
 		if (e.n)
 			return mal(t, A_UNSUPPORTED_EXT, "extensiones en el certificado que no se han pedido");
+		if (primero) {
+			hoja = c.p;
+			hojan = c.n;
+		}
 		if (!t->c.no_verifica) {
 			cs->xc.vtable->start_cert(&cs->xc.vtable, (uint32_t)c.n);
 			cs->xc.vtable->append(&cs->xc.vtable, c.p, c.n);
@@ -1224,10 +1337,20 @@ static int lee_cert(tls13 *t, const uint8_t *m, size_t mn, struct cert_srv *cs)
 				   "el certificado del servidor no vale (error de X.509 de BearSSL %u%s)", err,
 				   err == BR_ERR_X509_NOT_TRUSTED ? ": de una autoridad que no se conoce" :
 				   err == BR_ERR_X509_BAD_SERVER_NAME ? ": no es de ese nombre" :
-				   err == BR_ERR_X509_EXPIRED ? ": caducado o aún no vale" : "");
+				   err == BR_ERR_X509_EXPIRED ? ": caducado o aún no vale" :
+				   err == BR_ERR_X509_UNSUPPORTED ? ": un algoritmo que aquí no vale (¿firmado con SHA-1?)" : "");
 		cs->pk = cs->xc.vtable->get_pkey(&cs->xc.vtable, &uso);
 		if (!cs->pk || !(uso & BR_KEYTYPE_SIGN))
 			return mal(t, A_BAD_CERT, "la clave del certificado no vale para firmar");
+		/* el uso extendido (BearSSL no lo mira): que sea de servidor */
+		switch (eku_servidor(hoja, hojan)) {
+		case 1:
+			break;
+		case 0:
+			return mal(t, A_BAD_CERT, "el certificado no es de servidor (extendedKeyUsage sin serverAuth)");
+		default:
+			return mal(t, A_BAD_CERT, "el certificado del servidor no se entiende (las extensiones)");
+		}
 	}
 	return 0;
 }
@@ -1270,12 +1393,19 @@ static int cv_vale(tls13 *t, const struct cert_srv *cs, unsigned alg, const uint
 	return 0;
 }
 
-static int cliente(tls13 *t)
+/* los secretos del saludo, fuera de cliente_() y servidor_(): así se borran
+ * también cuando el saludo falla a la mitad (en cliente() y servidor()) */
+struct secretos {
+	uint8_t ss[64], sec[48], hs_sec[48], c_hs[48], s_hs[48];
+};
+
+static int cliente_(tls13 *t, struct secretos *S)
 {
 	const uint8_t *m;
 	size_t mn, ssn = 0, i;
 	struct sh s;
-	uint8_t ss[64], sec[48], hs_sec[48], c_hs[48], s_hs[48], res[64], fin[64], z[48];
+	uint8_t *ss = S->ss, *sec = S->sec, *hs_sec = S->hs_sec, *c_hs = S->c_hs, *s_hs = S->s_hs;
+	uint8_t res[64], fin[64], z[48];
 	uint8_t *cookie = 0;
 	int n_ks = t->c.n_ks > 0 ? t->c.n_ks : 1, k, ccs_hecho = 0, cert_pedido = 0;
 	uint8_t cr_ctx[256];
@@ -1284,6 +1414,9 @@ static int cliente(tls13 *t)
 
 	if (!t->c.no_verifica && !t->c.n_anclas)
 		return mal(t, A_INTERNAL, "no hay autoridades con las que mirar el certificado");
+	/* sin nombre, BearSSL no lo comprueba y valdría cualquier certificado de esas autoridades */
+	if (!t->c.no_verifica && (!t->c.nombre || !*t->c.nombre))
+		return mal(t, A_INTERNAL, "falta el nombre del servidor con el que mirar el certificado");
 	if (t13_azar(t->azar_c, 32) < 0 || t13_azar(t->sid, 32) < 0)
 		return mal(t, A_INTERNAL, "sin azar");
 	t->sidn = 32;			/* el modo de compatibilidad (D.4) */
@@ -1362,7 +1495,7 @@ static int cliente(tls13 *t)
 	hash_vacio(t, res);
 	derive(t, sec, "derived", res, sec);
 	t13_extract(t->h, sec, t->hl, ss, ssn, hs_sec);		/* Handshake Secret */
-	memset(ss, 0, sizeof ss);
+	t13_borra(ss, sizeof S->ss);
 	tr_resumen(t, res);
 	derive(t, hs_sec, "c hs traffic", res, c_hs);
 	derive(t, hs_sec, "s hs traffic", res, s_hs);
@@ -1410,6 +1543,9 @@ static int cliente(tls13 *t)
 		rd r = { m + 4, mn - 4, 0 }, c = r_vec(&r, 1), ex = r_vec(&r, 2);
 		if (r.mal || r.n || c.mal || ex.mal)
 			return mal(t, A_DECODE, "CertificateRequest mal hecho");
+		/* (4.3.2: en el saludo, certificate_request_context vacío) */
+		if (c.n)
+			return mal(t, A_ILLEGAL, "CertificateRequest con un contexto que no está vacío (en el saludo tiene que estarlo)");
 		memcpy(cr_ctx, c.p, c.n);
 		cr_ctxn = c.n;
 		cert_pedido = 1;
@@ -1492,12 +1628,16 @@ static int cliente(tls13 *t)
 	clave_trafico(t, &t->wr, t->sec_wr);
 	clave_trafico(t, &t->rd, t->sec_rd);
 	for (i = 0; i < 3; i++)
-		memset(&t->ks[i], 0, sizeof t->ks[i]);
-	memset(sec, 0, sizeof sec);
-	memset(hs_sec, 0, sizeof hs_sec);
-	memset(c_hs, 0, sizeof c_hs);
-	memset(s_hs, 0, sizeof s_hs);
+		t13_borra(&t->ks[i], sizeof t->ks[i]);
 	return 0;
+}
+
+static int cliente(tls13 *t)
+{
+	struct secretos S;
+	int r = cliente_(t, &S);
+	t13_borra(&S, sizeof S);
+	return r;
 }
 
 /* ======================================================================
@@ -1769,14 +1909,15 @@ static void manda_cadena13(buf *b, const tls13_conf *c)
 	b_cierra(b, l, 3);
 }
 
-static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn);
+static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn, struct secretos *S);
 
-static int servidor(tls13 *t)
+static int servidor_(tls13 *t, struct secretos *S)
 {
 	const uint8_t *m;
 	size_t mn, ssn = 0, ksn = 0, i;
 	struct ch c;
-	uint8_t ss[64], sec[48], hs_sec[48], c_hs[48], s_hs[48], res[64], fin[64], z[48];
+	uint8_t *ss = S->ss, *sec = S->sec, *hs_sec = S->hs_sec, *c_hs = S->c_hs, *s_hs = S->s_hs;
+	uint8_t res[64], fin[64], z[48];
 	uint8_t azar1[32], sid1[32];
 	const uint8_t *ksp = 0;
 	uint16_t grupo = 0, suite = 0;
@@ -1789,7 +1930,7 @@ static int servidor(tls13 *t)
 	/* la versión: con supported_versions manda ella; si no, legacy_version */
 	if (c.sv ? !c.v13 : 1) {
 		if (t->c.tls12 && (c.sv ? c.v12 : c.ver >= 0x0303))
-			return servidor12(t, &c, m, mn);
+			return servidor12(t, &c, m, mn, S);
 		return mal(t, A_VERSION, "el cliente no sabe TLS 1.3%s (versión %04x)", t->c.tls12 ? " ni TLS 1.2" : "", c.ver);
 	}
 	t->version = 0x0304;
@@ -1898,7 +2039,7 @@ static int servidor(tls13 *t)
 	hash_vacio(t, res);
 	derive(t, sec, "derived", res, sec);
 	t13_extract(t->h, sec, t->hl, ss, ssn, hs_sec);
-	memset(ss, 0, sizeof ss);
+	t13_borra(ss, sizeof S->ss);
 	tr_resumen(t, res);
 	derive(t, hs_sec, "c hs traffic", res, c_hs);
 	derive(t, hs_sec, "s hs traffic", res, s_hs);
@@ -1975,17 +2116,21 @@ static int servidor(tls13 *t)
 	if (hs_limpio(t) < 0)
 		return -1;
 	clave_trafico(t, &t->rd, t->sec_rd);
-	memset(k, 0, sizeof *k);
-	memset(sec, 0, sizeof sec);
-	memset(hs_sec, 0, sizeof hs_sec);
-	memset(c_hs, 0, sizeof c_hs);
-	memset(s_hs, 0, sizeof s_hs);
+	t13_borra(k, sizeof *k);
 	return 0;
+}
+
+static int servidor(tls13 *t)
+{
+	struct secretos S;
+	int r = servidor_(t, &S);
+	t13_borra(&S, sizeof S);
+	return r;
 }
 
 /* ======================================================================
  * el SERVIDOR con un cliente de TLS 1.2 (RFC 5246; ECDHE_ECDSA con AEAD) */
-static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn)
+static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn, struct secretos *S)
 {
 	static const uint16_t S12[3] = { TLS12_ECDHE_ECDSA_AES_128_GCM_SHA256, TLS12_ECDHE_ECDSA_AES_256_GCM_SHA384,
 					 TLS12_ECDHE_ECDSA_CHACHA20_POLY1305 };
@@ -1993,7 +2138,9 @@ static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn)
 	size_t i, l, e, x;
 	buf b = { 0 };
 	struct ks *k = &t->ks[0];
-	uint8_t pms[32], ms[48], kb[2 * 32 + 2 * 12], res[64], fin[12], skp[4 + 65], sig[80];
+	/* (el pre-master y el maestro, en S: servidor() los borra pase lo que pase) */
+	uint8_t *pms = S->ss, *ms = S->sec;
+	uint8_t kb[2 * 32 + 2 * 12], res[64], fin[12], skp[4 + 65], sig[80];
 	size_t sn, kn, ivn;
 	int ch;
 
@@ -2119,12 +2266,15 @@ static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn)
 				return mal(t, A_ILLEGAL, "la clave X25519 del cliente no vale");
 		} else {
 			uint8_t q[65];
+			uint32_t bien;
 			if (p.n != 65 || p.p[0] != 4)
 				return mal(t, A_ILLEGAL, "la clave P-256 del cliente no vale");
 			memcpy(q, p.p, 65);
-			if (!br_ec_p256_m31.mul(q, 65, k->p, k->pn, BR_EC_secp256r1))
-				return mal(t, A_ILLEGAL, "la clave P-256 del cliente no es un punto de la curva");
+			bien = br_ec_p256_m31.mul(q, 65, k->p, k->pn, BR_EC_secp256r1);
 			memcpy(pms, q + 1, 32);
+			t13_borra(q, sizeof q);
+			if (!bien)
+				return mal(t, A_ILLEGAL, "la clave P-256 del cliente no es un punto de la curva");
 		}
 		ssn = 32;
 		tr_pon(t, m, mn);
@@ -2134,7 +2284,7 @@ static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn)
 			t12_prf(t->h, pms, ssn, "extended master secret", res, t->hl, 0, 0, ms, 48);
 		} else
 			t12_prf(t->h, pms, ssn, "master secret", t->azar_c, 32, t->azar_s, 32, ms, 48);
-		memset(pms, 0, sizeof pms);
+		t13_borra(pms, 32);
 	}
 	ch = suite == TLS12_ECDHE_ECDSA_CHACHA20_POLY1305;
 	kn = suite == TLS12_ECDHE_ECDSA_AES_128_GCM_SHA256 ? 16 : 32;
@@ -2142,7 +2292,7 @@ static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn)
 	t12_prf(t->h, ms, 48, "key expansion", t->azar_s, 32, t->azar_c, 32, kb, 2 * kn + 2 * ivn);
 	pon_clave(&t->rd_pend, ch, kb, kn, kb + 2 * kn, ivn);
 	pon_clave(&t->wr_pend, ch, kb + kn, kn, kb + 2 * kn + ivn, ivn);
-	memset(kb, 0, sizeof kb);
+	t13_borra(kb, sizeof kb);
 	t->rd_pend.on = 1;
 	if (hs_limpio(t) < 0)
 		return -1;
@@ -2165,15 +2315,15 @@ static int servidor12(tls13 *t, const struct ch *c, const uint8_t *m, size_t mn)
 	dir_copia(&t->wr, &t->wr_pend);
 	tr_resumen(t, res);
 	t12_prf(t->h, ms, 48, "server finished", res, t->hl, 0, 0, fin, 12);
-	memset(ms, 0, sizeof ms);
+	t13_borra(ms, 48);
 	b_u8(&b, M_FIN);
 	b_u24(&b, 12);
 	b_mem(&b, fin, 12);
 	if (manda_hs(t, &b) < 0)
 		return -1;
-	memset(k, 0, sizeof *k);
-	memset(&t->rd_pend, 0, sizeof t->rd_pend);
-	memset(&t->wr_pend, 0, sizeof t->wr_pend);
+	t13_borra(k, sizeof *k);
+	t13_borra(&t->rd_pend, sizeof t->rd_pend);
+	t13_borra(&t->wr_pend, sizeof t->wr_pend);
 	return 0;
 }
 
@@ -2275,6 +2425,18 @@ long tls13_escribe(tls13 *t, const void *b, size_t n)
 	return (long)n;
 }
 
+/* liberar una conexión: antes, borrar las claves (las de tráfico, las de AES
+ * o ChaCha, las de intercambio, ML-KEM incluida) y lo que se ha leído */
+static void libera(tls13 *t)
+{
+	if (t->hs) {
+		t13_borra(t->hs, t->hcap);
+		free(t->hs);
+	}
+	t13_borra(t, sizeof *t);
+	free(t);
+}
+
 void tls13_cierra(tls13 *t)
 {
 	if (!t)
@@ -2283,9 +2445,7 @@ void tls13_cierra(tls13 *t)
 		uint8_t a[2] = { 1, A_CLOSE };
 		manda_uno(t, R_ALERT, a, 2);
 	}
-	free(t->hs);
-	memset(t, 0, sizeof *t);
-	free(t);
+	libera(t);
 }
 
 const char *tls13_error(const tls13 *t)
@@ -2349,9 +2509,7 @@ tls13 *tls13_abre(int fd, const tls13_conf *c, char *err, size_t nerr)
 			manda_alerta(t, t->alerta);
 		if (err)
 			snprintf(err, nerr, "%s", t->err[0] ? t->err : "no se sabe qué ha fallado");
-		free(t->hs);
-		memset(t, 0, sizeof *t);
-		free(t);
+		libera(t);
 		return 0;
 	}
 	if (!t->version)
