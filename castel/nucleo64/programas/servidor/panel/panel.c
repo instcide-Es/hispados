@@ -536,7 +536,7 @@ int sftp_sube(const char *local, const char *nombre, const char *destino)
 	uint32_t n, id = 1, hl = 0, k;
 	uint8_t t, man[256];
 	uint64_t of = 0;
-	const char *prueba = p_prueba() ? getenv("HISPA_PANEL_SFTP") : 0;
+	const char *prueba = p_prueba() ? p_env("HISPA_PANEL_SFTP") : 0;
 	if (!destino_valido(destino, us, eq, &pu, ru) || !nombre_valido_archivo(nombre))
 		return -1;
 	snprintf(rr, sizeof rr, "%s%s%s", ru, ru[strlen(ru) - 1] == '/' ? "" : "/", nombre);
@@ -558,7 +558,7 @@ int sftp_sube(const char *local, const char *nombre, const char *destino)
 		env[2] = 0;
 		if (prueba) {
 			/* (las pruebas: el SFTPD de la prueba, con la carpeta de «destino» como casa) */
-			snprintf(e0, sizeof e0, "HOME=%s", getenv("HISPA_PANEL_SFTP_CASA") ? getenv("HISPA_PANEL_SFTP_CASA") : "/tmp");
+			snprintf(e0, sizeof e0, "HOME=%s", p_env("HISPA_PANEL_SFTP_CASA") ? p_env("HISPA_PANEL_SFTP_CASA") : "/tmp");
 			argv[0] = prueba;
 			argv[1] = 0;
 		} else {

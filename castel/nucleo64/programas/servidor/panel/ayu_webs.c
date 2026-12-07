@@ -14,10 +14,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include "ayudante.h"
+#include "monocypher.h"
 
 #define MAX_TEXTO (2u << 20)
 
@@ -105,7 +107,9 @@ static int escribe_sitio(const struct web *w, char *err, size_t cabe)
 	if (w->cert)
 		jb_fmt(&j, "    ssl_certificate     %s/%s/certificado/fullchain.pem;\n    ssl_certificate_key %s/%s/certificado/clave.pem;\n", W, D, W, D);
 	jb_fmt(&j, "    root %s/%s/publico;\n    index index.html index.htm%s;\n", W, D, w->php ? " index.php" : "");
-	jb_txt(&j, "    location ^~ /.well-known/acme-challenge/ {\n        default_type text/plain;\n        try_files $uri =404;\n    }\n");
+	/* (el reto que no está aquí, al nginx del panel: el de panel.DOMINIO) */
+	jb_fmt(&j, "    location ^~ /.well-known/acme-challenge/ {\n        default_type text/plain;\n        try_files $uri @hispa_reto_panel;\n    }\n"
+		   "    location @hispa_reto_panel {\n        proxy_pass http://127.0.0.1:%d;\n    }\n", 8089);
 	jb_txt(&j, "    location ~ /\\.(?!well-known/) {\n        return 404;\n    }\n");
 	if (w->redir[0])
 		jb_fmt(&j, "    location / {\n        return 301 %s;\n    }\n", w->redir);
@@ -326,6 +330,7 @@ void a_web_crea(pet *p, resp *r)
 		return;
 	}
 	auditoria(p, "web: crea %s (php=%d www=%d)", w.dom, w.php, w.www);
+	php_webs_ini();
 	r_bien(r, "Web «%s» creada. %s", w.dom, m);
 }
 
@@ -475,6 +480,7 @@ void a_web_borra(pet *p, resp *r)
 		return;
 	}
 	nginx_comprueba(m, sizeof m);
+	php_webs_ini();
 	auditoria(p, "web: borra %s (a la papelera)", dom);
 	r_bien(r, "Web «%s» quitada (está en la papelera de las webs, por si acaso). %s", dom, m);
 }
@@ -595,7 +601,8 @@ static int ruta_arch(const char *rel, char *d, size_t cabe)
 {
 	while (*rel == '/')
 		rel++;
-	if (!strncmp(rel, "_panel", 6) && (rel[6] == 0 || rel[6] == '/'))
+	/* ([auditoría B3] sin mirar las mayúsculas: la casa es FAT) */
+	if (!strncasecmp(rel, "_panel", 6) && (rel[6] == 0 || rel[6] == '/'))
 		return -1;
 	return ruta_dentro(p_webs(), rel, d, cabe);
 }
@@ -616,7 +623,7 @@ static int h_lista_arch(void *a, jb *s, char *err, size_t cabe)
 		struct stat st;
 		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
 			continue;
-		if (!strcmp(o->ruta, p_webs()) && !strcmp(e->d_name, "_panel"))
+		if (!strcmp(o->ruta, p_webs()) && !strcasecmp(e->d_name, "_panel"))
 			continue;
 		snprintf(r, sizeof r, "%s/%s", o->ruta, e->d_name);
 		if (lstat(r, &st) < 0)
@@ -909,101 +916,333 @@ void a_archivo_renombra(pet *p, resp *r)
 	corre(p, r, h_renombra, &o, 0, "renombra");
 }
 
-/* ---- nginx delante del panel (webs/_panel/sitio.conf y su certificado) ---- */
-static const char *secreto_nginx(void)
+/* ---- [auditoría A1] el nginx del panel: otro nginx, como «panel» (uid 150) ----
+ * Antes, el «server» del panel, su certificado y su clave iban en
+ * webs/_panel/, del uid «web» (130), el mismo que PHP-FPM y dentro de su
+ * open_basedir: cualquier web PHP comprometida leía la clave TLS y la marca de
+ * nginx, y podía reescribir el «server» del panel (y, con la galleta de quien
+ * entrara, llegar a root). Con los permisos no se arregla: el núcleo decide el
+ * dueño por la ruta (docs/64/SERVIDOR.md §10.1): una carpeta es de un solo uid
+ * y los demás ni la ven; nginx y PHP tienen que compartir las webs (los dos
+ * leen, PHP escribe), así que tienen que ser el mismo uid. Lo que se separa es
+ * el panel:
+ *   /casa/.conf/nginx-panel/nginx.conf   su configuración (y openssl.cnf): la
+ *                                       escribe root, la leen todos (no lleva
+ *                                       secretos), no la cambia nadie más; el
+ *                                       ayudante la compara con la suya antes
+ *                                       de cada recarga
+ *   /casa/.servicios/nginx-panel/        su carpeta (del uid 150: ni el nginx
+ *                                       de las webs ni PHP la ven): clave.pem,
+ *                                       fullchain.pem, acme/ (acme.sh del
+ *                                       panel), reto/ (HTTP-01), tmp/, nginx.pid
+ *   /casa/.hispa/servicios/nginx-panel.servicio   «usuario=panel»
+ * El nginx del panel pasa a PANELD por /casa/.servicios/panel/nginx.sock (el
+ * uid del otro lado, con SO_PEERCRED). Para el certificado de panel.DOMINIO
+ * (HTTP-01), el nginx de las webs, en el 80, pasa lo de
+ * /.well-known/acme-challenge/ que no tiene al 127.0.0.1:8089 del nginx del
+ * panel, que solo sirve eso, de su carpeta reto/. */
+#define PANEL_PUERTO_RETO 8089
+
+const char *panel_cert(void)
 {
-	static char s[65];
-	char r[400], *t;
-	if (s[0])
-		return s;
-	snprintf(r, sizeof r, "%s/nginx.secreto", p_dir_panel());
-	t = lee_archivo(r, 200, 0);
-	if (t && strlen(t) >= 64) {
-		memcpy(s, t, 64);
-		s[64] = 0;
-	} else {
-		azar_hex(s, 32);
-		escribe_archivo(r, s, 64, 0600);
-	}
-	free(t);
-	return s;
+	static char r[400];
+	if (!r[0])
+		snprintf(r, sizeof r, "%s/fullchain.pem", p_nginx_panel());
+	return r;
 }
 
-const char *panel_secreto_nginx(void)
+const char *panel_clave(void)
 {
-	return secreto_nginx();
+	static char r[400];
+	if (!r[0])
+		snprintf(r, sizeof r, "%s/clave.pem", p_nginx_panel());
+	return r;
 }
 
-struct front {
-	int puerto;
-	char secreto[65];
-};
-
-static int h_front(void *a, jb *s, char *err, size_t cabe)
+static const char *panel_conf(void)
 {
-	struct front *f = a;
-	char r[600];
-	const char *W = p_webs();
+	static char r[400];
+	if (!r[0])
+		snprintf(r, sizeof r, "%s/nginx-panel/nginx.conf", p_conf());
+	return r;
+}
+
+/* una carpeta de dentro de la del nginx del panel (de su uid) */
+static void sub_panel(const char *nombre, char *d, size_t cabe)
+{
+	snprintf(d, cabe, "%s/%s", p_nginx_panel(), nombre);
+	if (mkdir(d, 0700) == 0 && !p_prueba() && geteuid() == 0)
+		(void)!chown(d, PANEL_UID, PANEL_UID);	/* (en Linux; en Hispa-64 lo dice la ruta) */
+}
+
+/* la configuración del nginx del panel, entera (solo con números y rutas fijas) */
+static void panel_conf_texto(jb *j, int puerto)
+{
+	const char *P = p_nginx_panel();
+	jb_fmt(j, "# El nginx del Panel Hispa (uid «panel»). Lo escribe el ayudante del panel\n"
+		  "# (uid 0) y lo rehace si no es el suyo antes de cada recarga: no cambiar a mano.\n"
+		  "# docs/64/PANEL.md §2.7\n"
+		  "daemon off;\nmaster_process on;\nworker_processes 1;\npid nginx.pid;\nerror_log stderr notice;\n\n"
+		  "events {\n    use poll;\n    worker_connections 256;\n}\n\n"
+		  "http {\n"
+		  "    types {\n        text/html html;\n        text/css css;\n        text/javascript js;\n        image/svg+xml svg;\n"
+		  "        application/json json;\n        text/plain txt;\n    }\n"
+		  "    default_type application/octet-stream;\n    charset utf-8;\n    server_tokens off;\n"
+		  "    access_log registros/acceso.log;\n"
+		  "    client_body_temp_path tmp/cuerpos;\n    proxy_temp_path tmp/proxy;\n    fastcgi_temp_path tmp/fastcgi;\n"
+		  "    ssl_protocols TLSv1.2 TLSv1.3;\n    ssl_ecdh_curve X25519MLKEM768:X25519:prime256v1;\n"
+		  "    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;\n"
+		  "    ssl_prefer_server_ciphers off;\n    ssl_session_cache shared:PANEL:1m;\n    ssl_session_timeout 1h;\n    ssl_session_tickets off;\n\n"
+		  "    map $http_upgrade $hispa_panel_upgrade {\n        default upgrade;\n        ''      close;\n    }\n\n"
+		  "    # el panel: TLS aquí, y a PANELD por su socket de Unix (la IP, en X-Real-IP)\n"
+		  "    server {\n        listen %d ssl;\n        listen [::]:%d ssl;\n        http2 on;\n        server_name _;\n"
+		  "        ssl_certificate     %s/fullchain.pem;\n        ssl_certificate_key %s/clave.pem;\n"
+		  "        client_max_body_size 33m;\n        add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
+		  "        location / {\n            proxy_pass http://unix:%s:;\n            proxy_http_version 1.1;\n"
+		  "            proxy_set_header Host $http_host;\n            proxy_set_header X-Real-IP $remote_addr;\n"
+		  "            proxy_set_header Upgrade $http_upgrade;\n            proxy_set_header Connection $hispa_panel_upgrade;\n"
+		  "            proxy_read_timeout 300s;\n            proxy_request_buffering on;\n        }\n    }\n\n"
+		  "    # el reto HTTP-01 de panel.DOMINIO (acme.sh del panel): solo eso, y solo\n"
+		  "    # en 127.0.0.1 (lo pasa aquí el nginx de las webs, en el 80)\n"
+		  "    server {\n        listen 127.0.0.1:%d;\n        server_name _;\n"
+		  "        location ^~ /.well-known/acme-challenge/ {\n            root %s/reto;\n            default_type text/plain;\n"
+		  "            try_files $uri =404;\n        }\n        location / {\n            return 404;\n        }\n    }\n}\n",
+		  puerto, puerto, P, P, p_sock_nginx(), PANEL_PUERTO_RETO, P);
+}
+
+static void hex32(const uint8_t h[32], char *d)
+{
+	int i;
+	for (i = 0; i < 32; i++)
+		sprintf(d + 2 * i, "%02x", h[i]);
+}
+
+/* escribe la configuración del nginx del panel (como root: /casa/.conf es de
+ * root y la leen todos) y apunta su BLAKE2b; 0 o -1 */
+static int panel_conf_pon(char *err, size_t cabe)
+{
+	char d[400], h[65];
+	uint8_t x[32];
 	jb j;
-	int x;
-	(void)s;
-	mkdir(W, 0755);
-	snprintf(r, sizeof r, "%s/_panel", W);
-	mkdir(r, 0700);
-	snprintf(r, sizeof r, "%s/_panel/certificado", W);
-	mkdir(r, 0700);
+	int r;
+	static const char C[] = "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Panel Hispa\n";
+	mkdir(p_conf(), 0755);
+	chmod(p_conf(), 0755);
+	snprintf(d, sizeof d, "%s/nginx-panel", p_conf());
+	mkdir(d, 0755);
+	chmod(d, 0755);
+	snprintf(d, sizeof d, "%s/nginx-panel/openssl.cnf", p_conf());
+	escribe_archivo(d, C, sizeof C - 1, 0644);
+	chmod(d, 0644);
 	jb_ini(&j);
-	jb_fmt(&j, "# El Panel Hispa, detrás de nginx (lo escribe el panel). docs/64/PANEL.md\n"
-		   "map $http_upgrade $hispa_panel_upgrade {\n    default upgrade;\n    ''      close;\n}\n"
-		   "server {\n    listen %d ssl;\n    listen [::]:%d ssl;\n    http2 on;\n    server_name _;\n"
-		   "    ssl_certificate     %s/_panel/certificado/fullchain.pem;\n    ssl_certificate_key %s/_panel/certificado/clave.pem;\n"
-		   "    client_max_body_size 33m;\n    add_header Strict-Transport-Security \"max-age=31536000\" always;\n"
-		   "    location / {\n        proxy_pass http://127.0.0.1:%d;\n        proxy_http_version 1.1;\n        proxy_set_header Host $http_host;\n"
-		   "        proxy_set_header X-Real-IP $remote_addr;\n        proxy_set_header X-Hispa-Nginx %s;\n"
-		   "        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $hispa_panel_upgrade;\n"
-		   "        proxy_read_timeout 300s;\n        proxy_request_buffering on;\n    }\n}\n",
-		   f->puerto, f->puerto, W, W, PANEL_PUERTO, f->secreto);
-	/* (lo que pide «openssl req» para el certificado propio) */
-	snprintf(r, sizeof r, "%s/_panel/certificado/openssl.cnf", W);
-	{
-		static const char C[] = "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Panel Hispa\n";
-		escribe_archivo(r, C, sizeof C - 1, 0600);
+	panel_conf_texto(&j, panel_puerto_publico());
+	r = j.mal ? -1 : escribe_archivo(panel_conf(), j.d, j.n, 0644);
+	if (r == 0)
+		chmod(panel_conf(), 0644);	/* (el ayudante tiene umask 077: que la lea el nginx del panel) */
+	if (r < 0)
+		snprintf(err, cabe, "no se puede escribir %s: %s", panel_conf(), strerror(errno));
+	else {
+		crypto_blake2b(x, 32, (const uint8_t *)j.d, j.n);
+		hex32(x, h);
+		snprintf(d, sizeof d, "%s/nginx-panel.hash", p_dir_panel());
+		escribe_archivo(d, h, 64, 0600);
 	}
-	snprintf(r, sizeof r, "%s/_panel/sitio.conf", W);
-	x = j.mal ? -1 : escribe_archivo(r, j.d, j.n, 0600);
-	if (x < 0)
-		snprintf(err, cabe, "no se puede escribir %s: %s", r, strerror(errno));
 	jb_lib(&j);
-	return x;
+	return r;
+}
+
+/* antes de cada recarga: ¿es la configuración la que escribió el ayudante?
+ * (su BLAKE2b, el apuntado en /casa/.hispa/panel, y el de la que haría
+ * ahora). Si no, se rehace y se apunta en el registro. 0 bien, -1 no se puede */
+static int panel_conf_mira(char *err, size_t cabe)
+{
+	char d[400], h[65], *apuntado;
+	size_t n = 0;
+	char *t = lee_archivo(panel_conf(), 1 << 16, &n);
+	uint8_t x[32], y[32];
+	jb j;
+	int igual;
+	jb_ini(&j);
+	panel_conf_texto(&j, panel_puerto_publico());
+	crypto_blake2b(y, 32, (const uint8_t *)j.d, j.n);
+	jb_lib(&j);
+	snprintf(d, sizeof d, "%s/nginx-panel.hash", p_dir_panel());
+	apuntado = lee_archivo(d, 200, 0);
+	if (t)
+		crypto_blake2b(x, 32, (const uint8_t *)t, n);
+	hex32(y, h);
+	igual = t && !memcmp(x, y, 32) && apuntado && !strncmp(apuntado, h, 64);
+	free(apuntado);
+	if (igual) {
+		free(t);
+		return 0;
+	}
+	if (t)
+		p_apunta("%s: no es la que escribió el ayudante (su BLAKE2b no es el apuntado): se rehace", panel_conf());
+	free(t);
+	return panel_conf_pon(err, cabe);
+}
+
+/* el .servicio del nginx del panel (en /casa/.hispa/servicios: el gestor lo lee) */
+static int panel_servicio_pon(char *err, size_t cabe)
+{
+	char r[400], t[900];
+	const char *dir = p_env("HISPA_PANEL_SERVICIOS");
+	int n;
+	if (dir && dir[0])
+		snprintf(r, sizeof r, "%s/nginx-panel.servicio", dir);
+	else
+		snprintf(r, sizeof r, "%s/.hispa/servicios/nginx-panel.servicio", p_casa());
+	n = snprintf(t, sizeof t,
+		     "# nginx-panel.servicio - el nginx del Panel Hispa (lo escribe el ayudante del\n"
+		     "# panel; docs/64/PANEL.md §2.7): TLS en el puerto del panel y a PANELD por su\n"
+		     "# socket de Unix. Otro nginx que el de las webs, con el uid del panel: ni las\n"
+		     "# webs ni PHP ven su carpeta (la clave) ni le cambian la configuración.\n"
+		     "descripcion=El nginx del Panel Hispa (TLS en el %d; la clave, fuera de las webs)\n"
+		     "orden=NGINX -p %s/ -c %s\n"
+		     "usuario=panel\nreinicio=siempre\nespera=2\nespera_max=60\nparada=15\nlimite_archivos=512\n",
+		     panel_puerto_publico(), p_nginx_panel(), panel_conf());
+	if (escribe_archivo(r, t, n, 0644) < 0) {
+		snprintf(err, cabe, "no se puede escribir %s: %s", r, strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* recargar el nginx del panel con lo suyo: mira la configuración, nginx -t y
+ * -s reload (como «panel»); si no estaba en marcha, el gestor lo activa (y
+ * arranca). 0 bien, 1 sin nginx, -1 mal (msg dice) */
+static int panel_nginx_recarga(char *msg, size_t cabe)
+{
+	const char *argv[8];
+	char s[4000], pre[420];
+	int c;
+	if (!hay_prog("NGINX")) {
+		snprintf(msg, cabe, "nginx no está instalado en este equipo.");
+		return 1;
+	}
+	if (panel_conf_mira(s, sizeof s) < 0) {
+		snprintf(msg, cabe, "%s", s);
+		return -1;
+	}
+	snprintf(pre, sizeof pre, "%s/", p_nginx_panel());
+	argv[0] = prog("NGINX");
+	argv[1] = "-t";
+	argv[2] = "-p";
+	argv[3] = pre;
+	argv[4] = "-c";
+	argv[5] = panel_conf();
+	argv[6] = 0;
+	c = ejecuta(argv, PANEL_UID, p_nginx_panel(), s, sizeof s, 30);
+	if (c != 0) {
+		snprintf(msg, cabe, "nginx no acepta la configuración del panel: %s", s);
+		return -1;
+	}
+	argv[1] = "-s";
+	argv[2] = "reload";
+	argv[3] = "-p";
+	argv[4] = pre;
+	argv[5] = "-c";
+	argv[6] = panel_conf();
+	argv[7] = 0;
+	if (ejecuta(argv, PANEL_UID, p_nginx_panel(), s, sizeof s, 30) == 0) {
+		snprintf(msg, cabe, "el nginx del panel, recargado con lo nuevo (sin cortar las conexiones).");
+		return 0;
+	}
+	/* (no estaba en marcha: que el gestor lo active, y así arranca también al encender) */
+	if (gestor("lee", s, sizeof s) != 0 || gestor("activa nginx-panel", s, sizeof s) != 0) {
+		snprintf(msg, cabe, "la configuración del panel está bien, pero el servicio nginx-panel no arranca: %s", s);
+		return -1;
+	}
+	snprintf(msg, cabe, "el nginx del panel (el servicio nginx-panel), activado y en marcha.");
+	return 0;
+}
+
+/* ---- lo de antes: webs/_panel (del uid de PHP) ---- */
+static int h_panel_viejo(void *a, jb *s, char *err, size_t cabe)
+{
+	char r[600], d[700], f[32];
+	(void)a;
+	(void)s;
+	/* la clave de antes la ha podido leer PHP: se borra (hay otra, nueva) */
+	snprintf(r, sizeof r, "%s/_panel/certificado/clave.pem", p_webs());
+	unlink(r);
+	snprintf(r, sizeof r, "%s/.papelera", p_webs());
+	mkdir(r, 0700);
+	fecha_hora(f, sizeof f);
+	snprintf(r, sizeof r, "%s/_panel", p_webs());
+	snprintf(d, sizeof d, "%s/.papelera/_panel-%s", p_webs(), f);
+	if (rename(r, d) < 0) {
+		snprintf(err, cabe, "%s", strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+/* al arrancar el ayudante: si hay webs/_panel (lo de antes), fuera (a la
+ * papelera de las webs, sin la clave), el nginx de las webs sin él, y el
+ * nginx del panel, pendiente de hacerse en su sitio (con un certificado nuevo:
+ * la huella cambia) */
+void panel_viejo_fuera(void)
+{
+	char r[600], err[300], m[4300];
+	struct stat st;
+	jb s;
+	snprintf(r, sizeof r, "%s/_panel", p_webs());
+	if (lstat(r, &st) < 0)
+		return;
+	jb_ini(&s);
+	if (en_hijo(UID_WEB, h_panel_viejo, 0, &s, err, sizeof err) < 0) {
+		jb_lib(&s);
+		p_apunta("webs/_panel (lo de antes del nginx del panel): no se puede quitar: %s", err);
+		return;
+	}
+	jb_lib(&s);
+	nginx_comprueba(m, sizeof m);
+	pendiente_pon("panel_nginx", "si");
+	p_apunta("webs/_panel (el nginx del panel de antes, que podía leer y cambiar PHP): a la papelera de las webs, sin la clave; "
+		 "el nginx del panel se rehace en %s con un certificado nuevo (la huella cambia: ADMIN PANEL huella). %s", p_nginx_panel(), m);
 }
 
 void a_panel_nginx(pet *p, resp *r)
 {
-	struct front f;
-	char err[600], m[4300], s[4000], fc[600], kc[600], cnf[600];
-	jb sal;
+	char err[600], m[4300], s[4000], cnf[600];
 	struct stat st;
-	memset(&f, 0, sizeof f);
-	f.puerto = panel_puerto_publico();
-	copia(f.secreto, secreto_nginx(), sizeof f.secreto);
-	jb_ini(&sal);
-	if (en_hijo(UID_WEB, h_front, &f, &sal, err, sizeof err) < 0) {
-		jb_lib(&sal);
+	int puerto = panel_puerto_publico();
+	if (!hay_prog("NGINX")) {
+		r_mal(r, "nginx no está instalado en este equipo (paquete «nginx»).");
+		return;
+	}
+	/* su .servicio y su carpeta (la crea el gestor al leerlo; si no, aquí) */
+	if (panel_servicio_pon(err, sizeof err) < 0) {
 		r_mal(r, "No se puede: %s", err);
 		return;
 	}
-	jb_lib(&sal);
-	snprintf(fc, sizeof fc, "%s/_panel/certificado/fullchain.pem", p_webs());
-	snprintf(kc, sizeof kc, "%s/_panel/certificado/clave.pem", p_webs());
-	if (stat(fc, &st) < 0) {
-		/* un certificado propio (el navegador avisa la primera vez) con la orden openssl del paquete acme */
+	gestor("lee", s, sizeof s);
+	if (carpeta_servicio("nginx-panel", PANEL_UID) < 0) {
+		r_mal(r, "No se puede preparar %s: %s", p_nginx_panel(), strerror(errno));
+		return;
+	}
+	sub_panel("reto", cnf, sizeof cnf);
+	sub_panel("acme", cnf, sizeof cnf);
+	if (panel_conf_mira(err, sizeof err) < 0) {
+		r_mal(r, "No se puede: %s", err);
+		return;
+	}
+	if (stat(panel_cert(), &st) < 0) {
+		/* un certificado propio (el navegador avisa la primera vez) con la
+		 * orden openssl del paquete acme, como «panel»: la clave nace en su
+		 * carpeta y no pasa por ningún otro sitio */
 		const char *argv[20];
 		int k = 0;
 		if (!hay_prog("OPENSSL")) {
-			r_mal(r, "La configuración de nginx está preparada, pero falta el certificado: hace falta la orden OPENSSL (paquete «acme»), o pon uno en %s.", fc);
+			r_mal(r, "La configuración del nginx del panel está preparada, pero falta el certificado: hace falta la orden OPENSSL (paquete «acme»).");
 			return;
 		}
-		snprintf(cnf, sizeof cnf, "%s/_panel/certificado/openssl.cnf", p_webs());
+		static const char C[] = "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Panel Hispa\n";
+		snprintf(cnf, sizeof cnf, "%s/nginx-panel/openssl.cnf", p_conf());
+		escribe_archivo(cnf, C, sizeof C - 1, 0644);
+		chmod(cnf, 0644);
 		argv[k++] = prog("OPENSSL");
 		argv[k++] = "req";
 		argv[k++] = "-config";
@@ -1017,51 +1256,39 @@ void a_panel_nginx(pet *p, resp *r)
 		argv[k++] = "-days";
 		argv[k++] = "3650";
 		argv[k++] = "-keyout";
-		argv[k++] = kc;
+		argv[k++] = panel_clave();
 		argv[k++] = "-out";
-		argv[k++] = fc;
+		argv[k++] = panel_cert();
 		argv[k++] = 0;
-		if (ejecuta(argv, UID_WEB, "/casa/.servicios/nginx", s, sizeof s, 60) != 0) {
+		if (ejecuta(argv, PANEL_UID, p_nginx_panel(), s, sizeof s, 60) != 0) {
 			r_mal(r, "No se puede hacer el certificado: %s", s);
 			return;
 		}
 	}
-	if (nginx_comprueba(m, sizeof m) < 0) {
+	if (panel_nginx_recarga(m, sizeof m) < 0) {
 		r_mal(r, "%s", m);
 		return;
 	}
 	asegura_puerto(0);
 	{
-		char *t = lee_archivo(fc, 1 << 20, 0), h[100] = "?";
+		char *t = lee_archivo(panel_cert(), 1 << 20, 0), h[100] = "?";
 		if (t)
 			huella_pem(t, h, sizeof h);
 		free(t);
 		jb_kc(&r->j, "huella", h);
 		/* (y en la consola: el registro del ayudante; ADMIN PANEL huella la repite) */
 		p_apunta("el certificado del panel: huella SHA-256 %s", h);
-		auditoria(p, "nginx delante del panel, en el puerto %d", f.puerto);
-		r_bien(r, "El panel, detrás de nginx con TLS en el puerto %d (%s). La huella del certificado: %s. Compárala con la que enseña el navegador y con «ADMIN PANEL huella» en la consola. %s",
-		       f.puerto, strcmp(panel_desde(), "todos") ? "solo por Tailscale" : "abierto a Internet", h, m);
+		auditoria(p, "nginx delante del panel, en el puerto %d", puerto);
+		r_bien(r, "El panel, detrás de su nginx con TLS en el puerto %d (%s). La huella del certificado: %s. Compárala con la que enseña el navegador y con «ADMIN PANEL huella» en la consola. %s",
+		       puerto, strcmp(panel_desde(), "todos") ? "solo por Tailscale" : "abierto a Internet", h, m);
 	}
 }
 
-/* un dominio para el panel: panel.DOMINIO con Let's Encrypt (acme.sh, HTTP-01
- * por la carpeta webs/panel.DOMINIO/publico, que sirve nginx en el 80); el
- * certificado, en webs/_panel/certificado (sustituye al propio) */
-static int h_carpeta_panel_dom(void *a, jb *s, char *err, size_t cabe)
-{
-	char r[600];
-	(void)s;
-	snprintf(r, sizeof r, "%s/%s", p_webs(), (const char *)a);
-	mkdir(r, 0755);
-	snprintf(r, sizeof r, "%s/%s/publico", p_webs(), (const char *)a);
-	if (mkdir(r, 0755) < 0 && errno != EEXIST) {
-		snprintf(err, cabe, "%s", strerror(errno));
-		return -1;
-	}
-	return 0;
-}
-
+/* un dominio para el panel: panel.DOMINIO con Let's Encrypt. acme.sh corre
+ * como «panel», con su casa en la carpeta del nginx del panel (la clave no
+ * sale de ahí); el reto HTTP-01, en reto/, lo sirve el nginx del panel en
+ * 127.0.0.1:8089 y el de las webs se lo pasa desde el 80 (nginx.conf). El
+ * certificado sustituye al propio. */
 static void panel_dom_acaba(int codigo, const char *dom)
 {
 	char m[4300];
@@ -1070,17 +1297,15 @@ static void panel_dom_acaba(int codigo, const char *dom)
 		return;
 	}
 	pendiente_pon("panel_dominio", 0);	/* [fase 3] (si lo dejó pendiente la primera entrada) */
-	nginx_comprueba(m, sizeof m);
+	panel_nginx_recarga(m, sizeof m);
 	p_apunta("el panel, con el certificado de Let's Encrypt de %s; %s", dom, m);
 }
 
 void a_panel_dominio(pet *p, resp *r)
 {
 	const char *d = arg(p, "dominio");
-	static char dom[260], pub[600], key[600], full[600];
-	char err[300];
+	static char dom[260], reto[600], casa[600], key[600], full[600];
 	const char *argv[40];
-	jb s;
 	int k = 0, n;
 	if (!dominio_web(d)) {
 		r_mal(r, "Ese dominio no vale (ejemplo.es: el panel será panel.ejemplo.es).");
@@ -1095,24 +1320,21 @@ void a_panel_dominio(pet *p, resp *r)
 		r_mal(r, "Ese dominio es demasiado largo.");
 		return;
 	}
-	jb_ini(&s);
-	if (en_hijo(UID_WEB, h_carpeta_panel_dom, dom, &s, err, sizeof err) < 0) {
-		jb_lib(&s);
-		r_mal(r, "No se puede preparar la carpeta: %s", err);
+	if (carpeta_servicio("nginx-panel", PANEL_UID) < 0) {
+		r_mal(r, "No se puede preparar %s: %s", p_nginx_panel(), strerror(errno));
 		return;
 	}
-	jb_lib(&s);
-	snprintf(pub, sizeof pub, "%s/%s/publico", p_webs(), dom);
-	snprintf(key, sizeof key, "%s/_panel/certificado/clave.pem", p_webs());
-	snprintf(full, sizeof full, "%s/_panel/certificado/fullchain.pem", p_webs());
-	carpeta_servicio("acme", UID_WEB);
-	argv[k++] = prog("BUSYBOX"); argv[k++] = "sh"; argv[k++] = "/acme.sh"; argv[k++] = "--home"; argv[k++] = "/casa/.servicios/acme";
-	argv[k++] = "--issue"; argv[k++] = "-d"; argv[k++] = dom; argv[k++] = "-w"; argv[k++] = pub; argv[k++] = "--keylength"; argv[k++] = "ec-256";
+	sub_panel("reto", reto, sizeof reto);
+	sub_panel("acme", casa, sizeof casa);
+	copia(key, panel_clave(), sizeof key);
+	copia(full, panel_cert(), sizeof full);
+	argv[k++] = prog("BUSYBOX"); argv[k++] = "sh"; argv[k++] = "/acme.sh"; argv[k++] = "--home"; argv[k++] = casa;
+	argv[k++] = "--issue"; argv[k++] = "-d"; argv[k++] = dom; argv[k++] = "-w"; argv[k++] = reto; argv[k++] = "--keylength"; argv[k++] = "ec-256";
 	argv[k++] = "--server"; argv[k++] = "letsencrypt"; argv[k++] = 0;
-	argv[k++] = prog("BUSYBOX"); argv[k++] = "sh"; argv[k++] = "/acme.sh"; argv[k++] = "--home"; argv[k++] = "/casa/.servicios/acme";
+	argv[k++] = prog("BUSYBOX"); argv[k++] = "sh"; argv[k++] = "/acme.sh"; argv[k++] = "--home"; argv[k++] = casa;
 	argv[k++] = "--install-cert"; argv[k++] = "-d"; argv[k++] = dom; argv[k++] = "--ecc"; argv[k++] = "--key-file"; argv[k++] = key;
 	argv[k++] = "--fullchain-file"; argv[k++] = full; argv[k++] = 0; argv[k++] = 0;
-	n = tarea_lanza("El certificado del panel (Let's Encrypt)", argv, UID_WEB, "/casa/.servicios/acme", panel_dom_acaba, dom);
+	n = tarea_lanza("El certificado del panel (Let's Encrypt)", argv, PANEL_UID, casa, panel_dom_acaba, dom);
 	if (n < 0) {
 		r_mal(r, "No se puede lanzar: hay demasiadas tareas.");
 		return;
@@ -1120,4 +1342,91 @@ void a_panel_dominio(pet *p, resp *r)
 	auditoria(p, "pide el certificado de %s para el panel (tarea %d)", dom, n);
 	jb_kn(&r->j, "tarea", n);
 	r_bien(r, "Pidiendo el certificado de %s (tarea %d). Hace falta que %s apunte a este servidor y que el puerto 80 esté abierto. Luego: https://%s:%d/", dom, n, dom, dom, panel_puerto_publico());
+}
+
+/* ---- [auditoría A1] el open_basedir de cada web: PHP-FPM lee
+ * /casa/.conf/php/webs.ini (PHP_INI_SCAN_DIR en php-fpm.servicio; de root, lo
+ * leen todos) con una sección [PATH=] por web: su open_basedir es su carpeta
+ * (webs/DOMINIO/), y sus sesiones y temporales, dentro (webs/DOMINIO/.sesiones,
+ * .tmp: nginx solo sirve publico/). Lo de php-fpm.conf (webs/ entero) queda
+ * como el límite de fuera. Una web comprometida no ve las otras (ni sus
+ * sesiones) desde PHP, ni puede cambiar este archivo. ---- */
+static int h_webs_php(void *a, jb *s, char *err, size_t cabe)
+{
+	DIR *d = opendir(p_webs());
+	struct dirent *e;
+	int n = 0;
+	(void)a;
+	(void)err;
+	(void)cabe;
+	while (d && (e = readdir(d)) && n < 2000) {
+		char r[600];
+		struct stat st;
+		if (!dominio_valido(e->d_name))
+			continue;
+		snprintf(r, sizeof r, "%s/%s", p_webs(), e->d_name);
+		if (lstat(r, &st) < 0 || !S_ISDIR(st.st_mode))
+			continue;
+		snprintf(r, sizeof r, "%s/%s/.sesiones", p_webs(), e->d_name);
+		mkdir(r, 0700);
+		snprintf(r, sizeof r, "%s/%s/.tmp", p_webs(), e->d_name);
+		mkdir(r, 0700);
+		jb_fmt(s, "%s\n", e->d_name);
+		n++;
+	}
+	if (d)
+		closedir(d);
+	return 0;
+}
+
+void php_webs_ini(void)
+{
+	char r[400], *l, *q;
+	const char *W = p_webs();
+	jb s, j;
+	char err[300];
+	jb_ini(&s);
+	if (en_hijo(UID_WEB, h_webs_php, 0, &s, err, sizeof err) < 0) {
+		jb_lib(&s);
+		p_apunta("el open_basedir de las webs: no se pueden mirar las webs: %s", err);
+		return;
+	}
+	jb_ini(&j);
+	jb_txt(&j, "; El open_basedir de cada web (lo escribe el ayudante del Panel Hispa, uid 0,\n"
+		   "; al cambiar las webs y al arrancar: no cambiar a mano). docs/64/PANEL.md\n");
+	if (s.d)
+		for (l = strtok_r(s.d, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
+			if (!dominio_valido(l))
+				continue;
+			jb_fmt(&j, "\n[PATH=%s/%s]\nopen_basedir = \"%s/%s/:/autoridades.pem\"\n"
+				   "session.save_path = \"%s/%s/.sesiones\"\nupload_tmp_dir = \"%s/%s/.tmp\"\nsys_temp_dir = \"%s/%s/.tmp\"\n",
+			       W, l, W, l, W, l, W, l, W, l);
+		}
+	jb_lib(&s);
+	mkdir(p_conf(), 0755);
+	chmod(p_conf(), 0755);
+	snprintf(r, sizeof r, "%s/php", p_conf());
+	mkdir(r, 0755);
+	chmod(r, 0755);
+	snprintf(r, sizeof r, "%s/php/webs.ini", p_conf());
+	{
+		/* (si no ha cambiado, no se toca: PHP-FPM solo lo lee al arrancar) */
+		char *antes = lee_archivo(r, 1 << 20, 0);
+		int igual = antes && !j.mal && strlen(antes) == j.n && !memcmp(antes, j.d, j.n);
+		free(antes);
+		if (!igual && !j.mal) {
+			int e = escribe_archivo(r, j.d, j.n, 0644);
+			if (e < 0)
+				p_apunta("no se puede escribir %s: %s", r, strerror(errno));
+			else
+				chmod(r, 0644);
+			if (e == 0 && hay_prog("PHP-FPM")) {
+				char m[2000];
+				/* (PHP-FPM lo lee al arrancar: se reinicia, si está en marcha) */
+				if (gestor("estado php-fpm", m, sizeof m) == 0 && strstr(m, "en marcha") && gestor("reinicia php-fpm", m, sizeof m) != 0)
+					p_apunta("%s, nuevo; php-fpm no se reinicia: %s", r, m);
+			}
+		}
+	}
+	jb_lib(&j);
 }

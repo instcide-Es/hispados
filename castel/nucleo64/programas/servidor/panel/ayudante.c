@@ -24,6 +24,7 @@
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -44,14 +45,14 @@
 /* el 2FA reciente: 10 minutos (las pruebas en el anfitrión lo acortan) */
 static int fresco_s(void)
 {
-	const char *e = getenv("HISPA_PANEL_FRESCO_S");
+	const char *e = p_env("HISPA_PANEL_FRESCO_S");
 	return p_prueba() && e && atoi(e) > 0 ? atoi(e) : 600;
 }
 
 /* lo que dura el código de alta del 2FA: 15 minutos (las pruebas lo acortan) */
 static int alta_s(void)
 {
-	const char *e = getenv("HISPA_PANEL_ALTA_S");
+	const char *e = p_env("HISPA_PANEL_ALTA_S");
 	return p_prueba() && e && atoi(e) > 0 ? atoi(e) : 900;
 }
 
@@ -128,8 +129,60 @@ struct sesion {
 	char tok[65], csrf[33], id[9];
 	char usuario[24], ip[64], nav[100];
 	int64_t creada, usada, t2fa;
+	int fallos2fa;		/* [auditoría M4] códigos malos en «reconfirma» */
 };
 static struct sesion SES[MAX_SES];
+
+/* las terminales abiertas (como mucho 4) y la sesión de cada una: [auditoría
+ * M6] al cerrarse la sesión (salir, caducar, cerrarla desde Seguridad, cambiar
+ * la contraseña, dejar de ser administrador) se mata su terminal */
+static pid_t TERM_PID[4];
+static char TERM_SES[4][9];
+
+static void term_mata_de(const struct sesion *s, const char *por)
+{
+	int i;
+	for (i = 0; i < 4; i++)
+		if (TERM_PID[i] > 1 && TERM_SES[i][0] && !strcmp(TERM_SES[i], s->id)) {
+			kill(-TERM_PID[i], SIGKILL);
+			kill(TERM_PID[i], SIGKILL);
+			p_apunta("%s: la terminal de la sesión %s (proceso %d), cerrada: %s", s->usuario, s->id, (int)TERM_PID[i], por);
+			TERM_SES[i][0] = 0;
+		}
+}
+
+/* [auditoría B1] un hijo recogido (por quien sea): si era una terminal, su sitio queda libre */
+static void term_acaba(pid_t pid)
+{
+	int i;
+	for (i = 0; i < 4; i++)
+		if (TERM_PID[i] == pid) {
+			TERM_PID[i] = 0;
+			TERM_SES[i][0] = 0;
+		}
+}
+
+static void ses_borra(struct sesion *s, const char *por)
+{
+	if (!s->vivo)
+		return;
+	term_mata_de(s, por);
+	memset(s, 0, sizeof *s);
+}
+
+/* las que han caducado, fuera (también sin peticiones: cada segundo, en el bucle) */
+static void ses_barre(void)
+{
+	int i;
+	int64_t t = ahora_s();
+	for (i = 0; i < MAX_SES; i++) {
+		struct sesion *s = &SES[i];
+		if (s->vivo && (t - s->usada > aj_sesion_min * 60 || t - s->creada > SES_MAX_S)) {
+			p_apunta("%s: la sesión %s caduca", s->usuario, s->id);
+			ses_borra(s, "la sesión caduca");
+		}
+	}
+}
 
 struct pend {
 	int vivo, alta, revelado, intentos;
@@ -162,19 +215,14 @@ void auditoria(const pet *p, const char *fmt, ...)
 static struct sesion *busca_ses(const char *tok)
 {
 	int i;
-	int64_t t = ahora_s();
 	struct sesion *r = 0;
+	ses_barre();
 	if (strlen(tok) != 64)
 		return 0;
 	for (i = 0; i < MAX_SES; i++) {
 		struct sesion *s = &SES[i];
 		if (!s->vivo)
 			continue;
-		if (t - s->usada > aj_sesion_min * 60 || t - s->creada > SES_MAX_S) {
-			p_apunta("%s: la sesión %s caduca", s->usuario, s->id);
-			memset(s, 0, sizeof *s);
-			continue;
-		}
 		/* (todas se miran: el tiempo no dice cuál era) */
 		if (iguales_ct(s->tok, tok) && !r)
 			r = s;
@@ -195,6 +243,7 @@ static struct sesion *nueva_ses(const char *usuario, const char *ip, const char 
 	}
 	if (SES[viejo].vivo)
 		p_apunta("%s: hay %d sesiones: la menos usada (%s) se cierra", usuario, MAX_SES, SES[viejo].id);
+	ses_borra(&SES[viejo], "hay demasiadas sesiones");
 	memset(&SES[viejo], 0, sizeof SES[viejo]);
 	SES[viejo].vivo = 1;
 	azar_hex(SES[viejo].tok, 32);
@@ -207,12 +256,12 @@ static struct sesion *nueva_ses(const char *usuario, const char *ip, const char 
 	return &SES[viejo];
 }
 
-static void cierra_ses_de(const char *usuario, const struct sesion *menos)
+static void cierra_ses_de(const char *usuario, const struct sesion *menos, const char *por)
 {
 	int i;
 	for (i = 0; i < MAX_SES; i++)
 		if (SES[i].vivo && &SES[i] != menos && !strcmp(SES[i].usuario, usuario))
-			memset(&SES[i], 0, sizeof SES[i]);
+			ses_borra(&SES[i], por);
 }
 
 /* ---- los fallos y los vetos (como SSHD) ---- */
@@ -225,40 +274,149 @@ static struct fallo FAL[MAX_IP];
 
 static struct fallo *fallo_de(const char *clave, int crea)
 {
-	int i, libre = -1, viejo = 0;
+	int i, libre = -1, viejo = -1, viejo_todo = 0;
 	int64_t t = ahora_s();
 	for (i = 0; i < MAX_IP; i++) {
 		if (FAL[i].clave[0] && !strcmp(FAL[i].clave, clave))
 			return &FAL[i];
 		if (!FAL[i].clave[0] && libre < 0)
 			libre = i;
-		if (FAL[i].ultimo < FAL[viejo].ultimo)
+		if (FAL[i].ultimo < FAL[viejo_todo].ultimo)
+			viejo_todo = i;
+		/* [auditoría M3, B9] la que tiene una espera o un veto en marcha no se olvida (si hay otra) */
+		if (FAL[i].hasta <= t && (viejo < 0 || FAL[i].ultimo < FAL[viejo].ultimo))
 			viejo = i;
 	}
 	if (!crea)
 		return 0;
 	if (libre < 0)
-		libre = viejo;
+		libre = viejo >= 0 ? viejo : viejo_todo;
 	memset(&FAL[libre], 0, sizeof FAL[libre]);
 	copia(FAL[libre].clave, clave, sizeof FAL[libre].clave);
 	FAL[libre].desde = FAL[libre].ultimo = t;
 	return &FAL[libre];
 }
 
+/* una línea al cortafuegos del núcleo (/dev/cortafuegos); 0 bien, -1 (errno) */
+static int cf_orden(const char *l)
+{
+	const char *dev = p_env("HISPA_PANEL_CORTAFUEGOS");
+	int f, n = (int)strlen(l), r = 0, e = 0;
+	/* (las pruebas: un núcleo que aún no sabe vetar un /64) */
+	if (strstr(l, "]/64:") && p_env("HISPA_PANEL_CORTAFUEGOS_SIN64")) {
+		errno = EINVAL;
+		return -1;
+	}
+	f = open(dev && dev[0] ? dev : "/dev/cortafuegos", O_WRONLY | O_CLOEXEC | (dev && dev[0] ? O_APPEND | O_CREAT : 0), 0600);
+	if (f < 0 || write(f, l, n) != n) {
+		r = -1;
+		e = errno;
+	}
+	if (f >= 0)
+		close(f);
+	errno = e;
+	return r;
+}
+
 static void veta_nucleo(const char *ip, int s)
 {
 	char l[120];
-	const char *dev = getenv("HISPA_PANEL_CORTAFUEGOS");
-	int f, n;
 	if (strchr(ip, ':'))
-		n = snprintf(l, sizeof l, "veta=[%s]:%d\n", ip, s);
+		snprintf(l, sizeof l, "veta=[%s]:%d\n", ip, s);
 	else
-		n = snprintf(l, sizeof l, "veta=%s:%d\n", ip, s);
-	f = open(dev && dev[0] ? dev : "/dev/cortafuegos", O_WRONLY | O_CLOEXEC | (dev && dev[0] ? O_APPEND | O_CREAT : 0), 0600);
-	if (f < 0 || write(f, l, n) != n)
+		snprintf(l, sizeof l, "veta=%s:%d\n", ip, s);
+	if (cf_orden(l) < 0)
 		p_apunta("%s: no se puede vetar en el cortafuegos (%s)", ip, strerror(errno));
-	if (f >= 0)
-		close(f);
+}
+
+/* ¿se puede vetar en el cortafuegos? [auditoría M2] ni 0.0.0.0 ni ::, ni las
+ * del propio equipo (127/8, ::1: esas, solo una espera en el ayudante, M3),
+ * ni las de multidifusión o 255.255.255.255; ni «?» */
+static int es_local(const char *ip)
+{
+	return !strncmp(ip, "127.", 4) || !strcmp(ip, "::1");
+}
+static int vetable(const char *ip)
+{
+	unsigned char b[16];
+	static const unsigned char cero[16];
+	if (inet_pton(AF_INET, ip, b) == 1)
+		return b[0] != 0 && b[0] != 127 && b[0] < 224;
+	if (inet_pton(AF_INET6, ip, b) == 1)
+		return memcmp(b, cero, 16) && !(memcmp(b, cero, 15) == 0 && b[15] == 1) && b[0] != 0xff;
+	return 0;
+}
+
+/* ---- [auditoría B6; la orden «veta=[PREFIJO::]/64:S» del núcleo] los /64 de
+ * IPv6: cuando 3 direcciones distintas del mismo /64 han acabado vetadas, se
+ * veta el /64 entero. Si el núcleo aún no sabe esa orden (da error), se queda
+ * en vetar cada dirección. ---- */
+#define MAX_RED6 64
+#define RED6_N 3
+static struct red6 {
+	int vivo, avisado;
+	unsigned char pref[8];
+	unsigned char ips[RED6_N][16];
+	int n;
+	int64_t hasta, ultimo;
+} R6[MAX_RED6];
+
+static struct red6 *red6_de(const unsigned char b[16], int crea)
+{
+	int i, libre = -1, viejo = 0;
+	int64_t t = ahora_s();
+	for (i = 0; i < MAX_RED6; i++) {
+		if (R6[i].vivo && t - R6[i].ultimo > 86400 && R6[i].hasta <= t)
+			memset(&R6[i], 0, sizeof R6[i]);	/* (un día sin nada: se olvida) */
+		if (R6[i].vivo && !memcmp(R6[i].pref, b, 8))
+			return &R6[i];
+		if (!R6[i].vivo && libre < 0)
+			libre = i;
+		if (R6[i].ultimo < R6[viejo].ultimo)
+			viejo = i;
+	}
+	if (!crea)
+		return 0;
+	if (libre < 0)
+		libre = viejo;
+	memset(&R6[libre], 0, sizeof R6[libre]);
+	R6[libre].vivo = 1;
+	memcpy(R6[libre].pref, b, 8);
+	return &R6[libre];
+}
+
+/* una dirección IPv6 acaba de quedar vetada s segundos */
+static void red6_vetada(const char *ip, int s)
+{
+	unsigned char b[16], p[16];
+	char pt[64], l[120];
+	struct red6 *r;
+	int i, ya = 0;
+	int64_t t = ahora_s();
+	if (inet_pton(AF_INET6, ip, b) != 1)
+		return;
+	r = red6_de(b, 1);
+	r->ultimo = t;
+	for (i = 0; i < r->n; i++)
+		if (!memcmp(r->ips[i], b, 16))
+			ya = 1;
+	if (!ya && r->n < RED6_N)
+		memcpy(r->ips[r->n++], b, 16);
+	if (r->n < RED6_N || r->hasta > t)
+		return;
+	memset(p, 0, sizeof p);
+	memcpy(p, b, 8);
+	if (!inet_ntop(AF_INET6, p, pt, sizeof pt))
+		return;
+	snprintf(l, sizeof l, "veta=[%s]/64:%d\n", pt, s);
+	if (cf_orden(l) == 0) {
+		r->hasta = t + s;
+		r->n = 0;
+		p_apunta("%s/64: %d direcciones distintas de esta red, vetadas: vetada la red entera %d s en el cortafuegos", pt, RED6_N, s);
+	} else if (!r->avisado) {
+		r->avisado = 1;
+		p_apunta("%s/64: %d direcciones vetadas, pero el cortafuegos no sabe vetar la red entera (%s): se sigue vetando cada dirección", pt, RED6_N, strerror(errno));
+	}
 }
 
 /* ¿vetada ahora (lo que sabe el ayudante)? los segundos que quedan, o 0 */
@@ -266,7 +424,15 @@ static int vetada(const char *ip)
 {
 	struct fallo *f = fallo_de(ip, 0);
 	int64_t t = ahora_s();
-	return f && f->hasta > t ? (int)(f->hasta - t) : 0;
+	unsigned char b[16];
+	if (f && f->hasta > t)
+		return (int)(f->hasta - t);
+	if (strchr(ip, ':') && inet_pton(AF_INET6, ip, b) == 1) {
+		struct red6 *r = red6_de(b, 0);
+		if (r && r->hasta > t)
+			return (int)(r->hasta - t);
+	}
+	return 0;
 }
 
 static void cuenta_fallo(const char *ip, const char *usuario)
@@ -281,7 +447,7 @@ static void cuenta_fallo(const char *ip, const char *usuario)
 		f->desde = t;
 	}
 	f->ultimo = t;
-	if (++f->n >= 5 && strcmp(ip, "127.0.0.1") && strcmp(ip, "::1")) {
+	if (++f->n >= 5 && vetable(ip)) {
 		int s = 600 << (f->nivel < 7 ? f->nivel : 7);
 		if (s > 86400)
 			s = 86400;
@@ -291,6 +457,19 @@ static void cuenta_fallo(const char *ip, const char *usuario)
 		f->desde = t;
 		p_apunta("%s: 5 intentos fallidos en 10 minutos: vetada %d s en el cortafuegos (la %d.ª vez)", ip, s, f->nivel);
 		veta_nucleo(ip, s);
+		if (strchr(ip, ':'))
+			red6_vetada(ip, s);
+	} else if (f->n >= 5) {
+		/* [auditoría M3] desde el propio equipo (127.0.0.1, ::1: cualquier
+		 * proceso que hable con PANELD por TCP) o una IP que no se puede
+		 * vetar: sin cortafuegos, pero con una espera en el ayudante, que se
+		 * dobla (30 s, 1 min... hasta 15 min) */
+		int s = 30 << (f->nivel < 5 ? f->nivel : 5);
+		f->hasta = t + s;
+		f->nivel++;
+		f->n = 0;
+		f->desde = t;
+		p_apunta("%s: 5 intentos fallidos en 10 minutos: espera %d s (desde el propio equipo: sin cortafuegos)", ip, s);
 	}
 	/* por cuenta: no se bloquea (lo usaría cualquiera para dejar fuera al
 	 * administrador); se frena: tras 5 fallos en 10 minutos, una espera que
@@ -319,6 +498,10 @@ static int conocida(const char *usuario, const char *ip)
 	char r[400], l[200];
 	FILE *f;
 	int si = 0;
+	/* [auditoría M3] 127.0.0.1 y ::1 no son «de siempre» de nadie (son
+	 * cualquier proceso del equipo, o un túnel) */
+	if (es_local(ip) || !vetable(ip))
+		return 0;
 	snprintf(r, sizeof r, "%s/conocidas.txt", p_dir_panel());
 	f = fopen(r, "re");
 	if (!f)
@@ -341,7 +524,7 @@ static void apunta_conocida(const char *usuario, const char *ip)
 	char r[400], *t;
 	size_t n = 0;
 	jb j;
-	if (conocida(usuario, ip))
+	if (es_local(ip) || !vetable(ip) || conocida(usuario, ip))
 		return;
 	snprintf(r, sizeof r, "%s/conocidas.txt", p_dir_panel());
 	t = lee_archivo(r, 1 << 20, &n);
@@ -592,6 +775,23 @@ static int comprueba_cuenta(const char *usuario, const char *clave, char *visibl
 	}
 	cu_comprueba(clave, phc_falso);
 	return 0;
+}
+
+/* [auditoría B5] ¿sigue siendo una cuenta de administrador, con su 2FA? (si
+ * la base de cuentas no se puede leer, se deja como está) */
+static int cuenta_sigue(const char *usuario)
+{
+	cu_usuario u[CU_MAX];
+	int n = cu_lee(u, CU_MAX), k;
+	struct dosf *d;
+	if (n < 0)
+		return 1;
+	k = cu_busca(u, n, usuario);
+	if (k < 0 || !u[k].admin)
+		return 0;
+	lee_2fa();
+	d = df_de(usuario, 0);
+	return d && d->secreto[0];
 }
 
 /* ---- entrar ---- */
@@ -882,7 +1082,7 @@ static void a_sesion(pet *p, resp *r)
 static void a_sal(pet *p, resp *r)
 {
 	auditoria(p, "sale (sesión %s)", p->s->id);
-	memset(p->s, 0, sizeof *p->s);
+	ses_borra(p->s, "sale");
 	p->s = 0;
 	r_bien(r, "Has salido.");
 }
@@ -920,7 +1120,7 @@ static void a_cierra_sesion(pet *p, resp *r)
 		if (!s->vivo || s == p->s)
 			continue;
 		if ((!strcmp(id, "todas") && !strcmp(s->usuario, p->s->usuario)) || !strcmp(s->id, id)) {
-			memset(s, 0, sizeof *s);
+			ses_borra(s, "la ha cerrado otra sesión");
 			n++;
 		}
 	}
@@ -932,8 +1132,12 @@ static void a_reconfirma(pet *p, resp *r)
 {
 	struct dosf *d;
 	uint8_t k[40];
-	int nk;
+	int nk, v = vetada(p->ip);
 	int64_t paso;
+	if (v) {
+		r_mal(r, "Esta dirección está bloqueada por intentos fallidos: prueba dentro de %d minutos.", (v + 59) / 60);
+		return;
+	}
 	lee_2fa();
 	d = df_de(p->s->usuario, 0);
 	if (!d || !d->secreto[0]) {
@@ -945,9 +1149,20 @@ static void a_reconfirma(pet *p, resp *r)
 	crypto_wipe(k, sizeof k);
 	if (paso < 0) {
 		cuenta_fallo(p->ip, p->s->usuario);
+		/* [auditoría M4] con 5 códigos malos, la sesión se cierra: para
+		 * seguir hace falta entrar otra vez (contraseña y 2FA) */
+		if (++p->s->fallos2fa >= 5) {
+			auditoria(p, "5 códigos malos al confirmar: la sesión %s se cierra", p->s->id);
+			ses_borra(p->s, "5 códigos malos al confirmar");
+			p->s = 0;
+			r->estado = "entra";
+			copia(r->texto, "Demasiados códigos malos: la sesión se ha cerrado. Vuelve a entrar.", sizeof r->texto);
+			return;
+		}
 		r_mal(r, "Ese código no vale (o ya se ha usado). Espera al siguiente.");
 		return;
 	}
+	p->s->fallos2fa = 0;
 	d->ultimo = paso;
 	guarda_2fa();
 	p->s->t2fa = ahora_s();
@@ -979,7 +1194,9 @@ static void a_clave(pet *p, resp *r)
 		r_mal(r, "No se puede guardar: %s", strerror(errno));
 		return;
 	}
-	cierra_ses_de(p->s->usuario, p->s);
+	cierra_ses_de(p->s->usuario, p->s, "la contraseña ha cambiado");
+	/* (y las terminales de esta sesión también: la galleta podía ser robada) */
+	term_mata_de(p->s, "la contraseña ha cambiado");
 	auditoria(p, "cambia su contraseña (las otras sesiones de la cuenta, cerradas)");
 	r_bien(r, "Contraseña cambiada. Las otras sesiones de tu cuenta se han cerrado.");
 }
@@ -1013,9 +1230,8 @@ static void a_dosf(pet *p, resp *r)
 	jb_kn(&r->j, "puerto", aj_puerto);
 	jb_kn(&r->j, "sesion_min", aj_sesion_min);
 	{
-		char rr[600], h[100], *t;
-		snprintf(rr, sizeof rr, "%s/_panel/certificado/fullchain.pem", p_webs());
-		t = lee_archivo(rr, 1 << 20, 0);
+		char h[100], *t;
+		t = lee_archivo(panel_cert(), 1 << 20, 0);
 		if (t && huella_pem(t, h, sizeof h) == 0)
 			jb_kc(&r->j, "huella", h);
 		free(t);
@@ -1065,7 +1281,7 @@ static void a_ajustes(pet *p, resp *r)
 int equipo_energia(const char *q, char *d, size_t cabe)
 {
 	const char *que = !strcmp(q, "apagar") ? "apagar" : "reiniciar";
-	const char *ru = p_prueba() ? getenv("HISPA_PANEL_ENERGIA") : "/dev/energia";
+	const char *ru = p_prueba() ? p_env("HISPA_PANEL_ENERGIA") : "/dev/energia";
 	int f;
 	if (!ru || !ru[0]) {
 		snprintf(d, cabe, "en las pruebas, sin HISPA_PANEL_ENERGIA no se apaga nada");
@@ -1272,7 +1488,21 @@ int en_hijo(uid_t uid, int (*fn)(void *a, jb *sal, char *err, size_t cabe), void
 		int c;
 		close(t[0]);
 		signal(SIGPIPE, SIG_DFL);
+		/* [auditoría M5] el hijo no se lleva nada del ayudante: ni sus
+		 * descriptores (el socket donde escucha, la conexión de PANELD), ni
+		 * las sesiones, los códigos del 2FA o lo pendiente de entrar; no se
+		 * deja mirar (dumpable 0) y tiene un tope de CPU */
+		cierra_resto(t[1]);
+		crypto_wipe(SES, sizeof SES);
+		crypto_wipe(PEND, sizeof PEND);
+		crypto_wipe(DF, sizeof DF);
+		crypto_wipe(phc_falso, sizeof phc_falso);
+		{
+			struct rlimit rl = { 120, 120 };
+			setrlimit(RLIMIT_CPU, &rl);
+		}
 		baja_usuario(uid);
+		prctl(PR_SET_DUMPABLE, 0, 0, 0, 0);
 		umask(022);
 		jb_ini(&s);
 		c = fn(a, &s, e, sizeof e);
@@ -1307,7 +1537,7 @@ int en_hijo(uid_t uid, int (*fn)(void *a, jb *sal, char *err, size_t cabe), void
 int gestor(const char *linea, char *d, size_t cabe)
 {
 	char ruta[400], b[65536];
-	const char *e = getenv("HISPA_SERV_CONTROL");
+	const char *e = p_env("HISPA_SERV_CONTROL");
 	struct sockaddr_un a;
 	struct ucred u;
 	socklen_t lu = sizeof u;
@@ -1498,9 +1728,13 @@ void tareas_mira(void)
 					TA[i].al_acabar(TA[i].codigo, TA[i].dato);
 			}
 		}
-	/* (lo de CRON y las copias, que no son tareas: que no queden zombis) */
-	while (waitpid(-1, &st, WNOHANG) > 0)
-		;
+	/* (lo de CRON y las copias, que no son tareas: que no queden zombis; y
+	 * [auditoría B1] si es una terminal, su sitio queda libre) */
+	{
+		pid_t w;
+		while ((w = waitpid(-1, &st, WNOHANG)) > 0)
+			term_acaba(w);
+	}
 }
 
 void a_tarea_mira(pet *p, resp *r)
@@ -1535,20 +1769,11 @@ void a_tarea_mira(pet *p, resp *r)
 	r_bien(r, "");
 }
 
-/* PANELD, al arrancar: la marca que pone nginx (X-Hispa-Nginx) para fiarse de X-Real-IP */
-static void a_nginx_secreto(pet *p, resp *r)
-{
-	extern const char *panel_secreto_nginx(void);
-	(void)p;
-	jb_kc(&r->j, "secreto", panel_secreto_nginx());
-	r_bien(r, "");
-}
-
 /* ---- la terminal: ORDENES en un pty, como la cuenta que ha entrado (no
  * root: para lo de administrador, ADMIN dentro); el lado maestro va a PANELD
- * por el socket (SCM_RIGHTS), que lo une al WebSocket. Como mucho 4. ---- */
+ * por el socket (SCM_RIGHTS), que lo une al WebSocket. Como mucho 4; cada
+ * una, con su sesión (TERM_PID, TERM_SES: arriba). ---- */
 static int term_fd = -1;
-static pid_t TERM_PID[4];
 
 static void a_terminal(pet *p, resp *r)
 {
@@ -1558,7 +1783,7 @@ static void a_terminal(pet *p, resp *r)
 	pid_t h;
 	for (i = 0; i < 4; i++) {
 		if (TERM_PID[i] > 1 && waitpid(TERM_PID[i], 0, WNOHANG) == TERM_PID[i])
-			TERM_PID[i] = 0;
+			term_acaba(TERM_PID[i]);
 		if (!TERM_PID[i] && libre < 0)
 			libre = i;
 	}
@@ -1584,7 +1809,7 @@ static void a_terminal(pet *p, resp *r)
 	h = fork();
 	if (h == 0) {
 		char e[8][300], *env[9], casa[300];
-		const char *sh = p_prueba() && getenv("HISPA_PANEL_SHELL") ? getenv("HISPA_PANEL_SHELL") : prog("ORDENES");
+		const char *sh = p_prueba() && p_env("HISPA_PANEL_SHELL") ? p_env("HISPA_PANEL_SHELL") : prog("ORDENES");
 		char *argv[2];
 		int s, j;
 		setsid();
@@ -1629,6 +1854,7 @@ static void a_terminal(pet *p, resp *r)
 		return;
 	}
 	TERM_PID[libre] = h;
+	copia(TERM_SES[libre], p->s->id, sizeof TERM_SES[libre]);
 	term_fd = mae;
 	auditoria(p, "abre una terminal (proceso %d)", (int)h);
 	r_bien(r, "");
@@ -1697,7 +1923,6 @@ static const struct accion {
 	{ "importa", F_SES | F_CSRF | F_FRESCO, a_importa },
 	{ "panel-nginx", F_SES | F_CSRF | F_FRESCO, a_panel_nginx },
 	{ "panel-dominio", F_SES | F_CSRF | F_FRESCO, a_panel_dominio },
-	{ "nginx-secreto", 0, a_nginx_secreto },
 	{ "terminal", F_SES | F_CSRF | F_FRESCO, a_terminal },
 };
 
@@ -1749,6 +1974,14 @@ static void atiende(int fd)
 	}
 	if (a->f & F_SES) {
 		p.s = busca_ses(m.v[1]);
+		if (p.s && !cuenta_sigue(p.s->usuario)) {
+			/* [auditoría B5] la cuenta ya no es de administrador, se ha
+			 * borrado o le han quitado el 2FA (ADMIN PANEL 2fa-quita): sus
+			 * sesiones, fuera */
+			p_apunta("«%s» ya no es una cuenta de administrador con 2FA: sus sesiones se cierran", p.s->usuario);
+			cierra_ses_de(p.s->usuario, 0, "la cuenta ya no es de administrador (o no tiene 2FA)");
+			p.s = 0;
+		}
 		if (!p.s) {
 			r.estado = "entra";
 			copia(r.texto, "Tienes que entrar (o la sesión ha caducado).", sizeof r.texto);
@@ -1957,8 +2190,8 @@ int ayudante_consola(int argc, char **argv)
 	int n, k;
 	struct dosf *d;
 	if (argc >= 1 && !strcmp(argv[0], "huella")) {
-		char r[600], h[100], *t;
-		snprintf(r, sizeof r, "%s/_panel/certificado/fullchain.pem", p_webs());
+		char h[100], *t;
+		const char *r = panel_cert();
 		t = lee_archivo(r, 1 << 20, 0);
 		if (!t || huella_pem(t, h, sizeof h) < 0) {
 			printf("PANEL: aún no hay certificado del panel (%s): en el panel, Seguridad → «Poner nginx delante»\n", r);
@@ -2087,7 +2320,7 @@ void asegura_puerto(int al_arrancar)
 	const char *argv[4];
 	size_t k = 0;
 	int esta = 0, otro = 0;
-	const char *seg = getenv("HISPA_SEGURIDAD");
+	const char *seg = p_env("HISPA_SEGURIDAD");
 	char rs[400];
 	if (seg && seg[0])
 		copia(rs, seg, sizeof rs);
@@ -2167,6 +2400,16 @@ int ayudante_main(void)
 	chmod(p_dir_panel(), 0700);
 	lee_ajustes();
 	lee_2fa();
+	/* [auditoría A1, M1] lo de antes: la marca de nginx (ya no hay) y
+	 * webs/_panel (el nginx del panel ya no está en las webs: se rehace en
+	 * su carpeta, con un certificado nuevo); y el open_basedir de cada web */
+	{
+		char r[400];
+		snprintf(r, sizeof r, "%s/nginx.secreto", p_dir_panel());
+		unlink(r);
+	}
+	panel_viejo_fuera();
+	php_webs_ini();
 	/* [fase 3] lo que dejó la primera entrada (nginx delante del panel) */
 	ayudante_pendiente();
 	/* (la contraseña falsa: para que una cuenta que no existe tarde lo mismo) */
@@ -2195,6 +2438,7 @@ int ayudante_main(void)
 		struct pollfd q = { lfd, POLLIN, 0 };
 		int r = poll(&q, 1, 1000);
 		tareas_mira();
+		ses_barre();
 		ayudante_pendiente_tic();
 		if (r > 0 && (q.revents & POLLIN)) {
 			int fd = accept4(lfd, 0, 0, SOCK_CLOEXEC);

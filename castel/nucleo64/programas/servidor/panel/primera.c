@@ -323,30 +323,50 @@ static int llave_valida(const char *l, char *d, size_t cabe)
 static int pon_llave(const char *cuenta, const char *linea)
 {
 	char r[300], *t, cuerpo[120];
-	FILE *f;
 	const char *b = linea + 12;
 	size_t nb = strcspn(b, " ");
+	struct stat st;
+	cu_usuario u[CU_MAX];
+	int n = cu_lee(u, CU_MAX), k = n > 0 ? cu_busca(u, n, cuenta) : -1, fd, x = 0;
+	uid_t uid = k >= 0 ? (uid_t)u[k].uid : 0;
 	snprintf(cuerpo, sizeof cuerpo, "%.*s", (int)nb, b);
+	/* [auditoría B7] como root en la casa de la cuenta: sin seguir enlaces
+	 * (.ssh, una carpeta de verdad; authorized_keys, un archivo de verdad), y
+	 * .ssh y la llave, de la cuenta (en Linux; en Hispa-64 lo dice la ruta) */
 	snprintf(r, sizeof r, "%s/%s/.ssh", p_casa(), cuenta);
-	mkdir(r, 0700);
+	if (lstat(r, &st) < 0) {
+		if (mkdir(r, 0700) < 0 || lstat(r, &st) < 0)
+			return -1;
+	}
+	if (!S_ISDIR(st.st_mode))
+		return -1;
+	if (uid && geteuid() == 0)
+		(void)!chown(r, uid, uid);
 	snprintf(r, sizeof r, "%s/%s/.ssh/authorized_keys", p_casa(), cuenta);
 	t = lee_archivo(r, 1 << 20, 0);
 	if (t && strstr(t, cuerpo)) {
 		free(t);
 		return 0;
 	}
-	f = fopen(r, "a");
-	if (!f) {
+	fd = open(r, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0 || fstat(fd, &st) < 0 || !S_ISREG(st.st_mode)) {
+		if (fd >= 0)
+			close(fd);
 		free(t);
 		return -1;
 	}
 	if (t && t[0] && t[strlen(t) - 1] != '\n')
-		fputc('\n', f);
+		x |= escribe_todo(fd, "\n", 1);
 	free(t);
-	fprintf(f, "%s\n", linea);
-	if (fflush(f) || fsync(fileno(f)) || fclose(f))
+	x |= escribe_todo(fd, linea, strlen(linea));
+	x |= escribe_todo(fd, "\n", 1);
+	if (uid && geteuid() == 0)
+		(void)!fchown(fd, uid, uid);
+	if (x || fsync(fd) < 0) {
+		close(fd);
 		return -1;
-	return 1;
+	}
+	return close(fd) < 0 ? -1 : 1;
 }
 
 static int cuantas_llaves(const char *cuenta)

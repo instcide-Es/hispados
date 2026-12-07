@@ -10,7 +10,10 @@
 #     consola, QR leído con zbarimg, TOTP), CSRF, Origin, sesiones, Inicio,
 #     Servicios, Registros, Cortafuegos (de mentira: archivos), Webs,
 #     Archivos, Tareas, el 2FA reciente, los códigos de recuperación, salir y
-#     los vetos (con la marca de nginx);
+#     los vetos (por el socket del nginx del panel, con su IP; también IPv6
+#     por /64); y lo de la auditoría del panel (srv-c): A1 (el nginx del
+#     panel aparte, el webs/_panel de antes fuera, el open_basedir de cada
+#     web), M1, M3, M4, M6, B1, B3, B5 y B8;
 #   - CRON (una tarea de verdad), una copia de una web (tar), las bases de
 #     datos con un MARIADB de mentira (lo que se le pide) e importar de un
 #     aaPanel (su default.db hecho con sqlite3).
@@ -65,7 +68,12 @@ printf 'orden=/bin/sleep 100000\ndescripcion=Otro\n' > "$A/srv/otro.servicio"
 printf 'activo=si\nping=si\ntunel=confia\nabrir=22/tcp:todos\nvetos=0\n' > "$A/cf-lee.txt"
 export HISPA_PANEL_PRUEBA=1 HISPA_CASA=$C HISPA_PANEL_SOCK=$C/.servicios/panel/ayudante.sock HISPA_PANEL_WEBS=$A/webs HISPA_SERV_REGISTRO=$A/reg \
   HISPA_PROGS=$A/bin HISPA_PANEL_CORTAFUEGOS=$A/cf.txt HISPA_PANEL_CORTAFUEGOS_LEE=$A/cf-lee.txt HISPA_PANEL_CRON=$A/cron.txt \
-  HISPA_PANEL_FRESCO_S=3 HISPA_PANEL_MARIADB_CNF=$A/root.cnf HISPA_PANEL_SHELL=/bin/sh
+  HISPA_PANEL_FRESCO_S=12 HISPA_PANEL_MARIADB_CNF=$A/root.cnf HISPA_PANEL_SHELL=/bin/sh HISPA_PANEL_SERVICIOS=$A/srv
+# [auditoría A1] lo de antes: webs/_panel (del uid de PHP), con su clave; al
+# arrancar, el ayudante lo quita (a la papelera de las webs, sin la clave)
+mkdir -p "$A/webs/_panel/certificado"
+printf 'server { listen 8443 ssl; }\n' > "$A/webs/_panel/sitio.conf"
+printf 'clave-vieja\n' > "$A/webs/_panel/certificado/clave.pem"
 export HISPA_SERV_DIRS=$A/srv HISPA_SERV_ESTADO=$A/estado HISPA_SERV_CONTROL=$A/ctl HISPA_SERV_PUBLICO=$A/pub HISPA_SERV_SIN_SERIE=1 HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u)
 mkdir -p "$A/estado"
 lanza "$A/gestor.txt" "$A/bin/SERVICIO" --gestor
@@ -74,9 +82,15 @@ lanza "$A/ayudante.txt" "$A/bin/PANEL" --ayudante
 espera "$A/ayudante.txt" "el ayudante del panel, en" 30
 P1=$((20000 + RANDOM % 20000)); P2=$((P1 + 1))
 lanza "$A/paneld.txt" "$A/bin/PANEL" --servicio --puerto "$P1" --directo "127.0.0.1:$P2"
-if espera "$A/paneld.txt" "el panel, en 127.0.0.1:$P1 .*con la marca de nginx" 15 && grep -q "solo para el uid" "$A/ayudante.txt"; then
-  ok "[arranque] el gestor, el ayudante (su socket, solo para un uid) y PANELD (127.0.0.1:$P1 y, con --directo, :$P2; con la marca de nginx)"
+if espera "$A/paneld.txt" "el panel, en 127.0.0.1:$P1 .*nginx por $C/.servicios/panel/nginx.sock, solo del uid $(id -u)" 15 && grep -q "solo para el uid" "$A/ayudante.txt" \
+   && [ -S "$C/.servicios/panel/nginx.sock" ] && [ "$(stat -c %a "$C/.servicios/panel/nginx.sock")" = 600 ]; then
+  ok "[arranque] el gestor, el ayudante (su socket, solo para un uid) y PANELD (127.0.0.1:$P1 y, con --directo, :$P2; el nginx del panel, por su socket de Unix 0600, solo de su uid)"
 else ko "[arranque] $(tail -2 "$A/ayudante.txt" "$A/paneld.txt" | paste -sd ' ')"; fi
+pv=$(ls -d "$A/webs/.papelera/_panel-"* 2> /dev/null | head -1)
+if [ ! -e "$A/webs/_panel" ] && [ -n "$pv" ] && [ -f "$pv/sitio.conf" ] && [ ! -e "$pv/certificado/clave.pem" ] && grep -q "^panel_nginx=si" "$C/.hispa/panel/pendiente.txt" \
+   && grep -q "webs/_panel (el nginx del panel de antes" "$A/ayudante.txt"; then
+  ok "[auditoría A1] al arrancar, el webs/_panel de antes (del uid de PHP), fuera: a la papelera de las webs sin su clave; el nginx del panel, pendiente de hacerse en su sitio"
+else ko "[auditoría A1] webs/_panel: $(ls -la "$A/webs" "$pv" 2>&1 | paste -sd ' ' | cut -c1-300)"; fi
 
 # ---- de punta a punta ----
 timeout 600 python3 -I "$AQUI/prueba_panel.py" anfitrion "http://127.0.0.1:$P2" "$A" "$A/bin/PANEL" > "$A/py.txt" 2>&1
@@ -103,13 +117,54 @@ if [ "$n" = 2 ] && tar tf "$t" 2> /dev/null | grep -q "^publico/index.html$" && 
   ok "[copias] «PANEL --copia web-diaria» tres veces: un tar de la web (tar lo lee; el binario, igual) y se guardan 2 (guardar=2)"
 else ko "[copias] $n | $(cat "$A/copia3.txt" | paste -sd ' ')"; fi
 
-# ---- la huella del certificado del panel (PANEL huella): la de openssl ----
-mkdir -p "$A/webs/_panel/certificado"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=Panel Hispa" \
-  -keyout "$A/webs/_panel/certificado/clave.pem" -out "$A/webs/_panel/certificado/fullchain.pem" 2> /dev/null
-h1=$("$A/bin/PANEL" huella | sed -n 's/^  //p'); h2=$(openssl x509 -noout -fingerprint -sha256 -in "$A/webs/_panel/certificado/fullchain.pem" | cut -d= -f2)
-if [ -n "$h1" ] && [ "$h1" = "$h2" ]; then ok "[huella] «PANEL huella»: la SHA-256 del certificado, la misma que da openssl ($h1)"
+# ---- [auditoría A1] el nginx del panel: «PANEL nginx» (la acción panel-nginx)
+# con un NGINX de mentira (apunta lo que se le pide; como servicio, duerme) y
+# el openssl del anfitrión ----
+NP=$C/.servicios/nginx-panel; NC=$C/.conf/nginx-panel/nginx.conf
+cat > "$A/bin/NGINX" <<E
+#!/bin/sh
+printf '%s\n' "\$*" >> "$A/nginx-llamadas.txt"
+case " \$* " in *" -t "*|*" -s "*) exit 0 ;; esac
+exec /bin/sleep 600
+E
+printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v openssl)" > "$A/bin/OPENSSL"
+chmod +x "$A/bin/NGINX" "$A/bin/OPENSSL"
+"$A/bin/PANEL" nginx > "$A/nginx1.txt" 2>&1
+sv=$("$A/bin/SERVICIO" estado nginx-panel 2>&1)
+if grep -q "El panel, detrás de su nginx" "$A/nginx1.txt" && [ -f "$NC" ] && grep -qF "proxy_pass http://unix:$C/.servicios/panel/nginx.sock:;" "$NC" \
+   && grep -qF "ssl_certificate_key $NP/clave.pem;" "$NC" && grep -qF "proxy_set_header X-Real-IP \$remote_addr;" "$NC" && ! grep -q "X-Hispa-Nginx\|webs" "$NC" \
+   && openssl pkey -in "$NP/clave.pem" -noout 2> /dev/null && [ "$(openssl x509 -in "$NP/fullchain.pem" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$NP/clave.pem" -pubout | sha256sum)" ] \
+   && grep -q "^usuario=panel$" "$A/srv/nginx-panel.servicio" && grep -qF "orden=NGINX -p $NP/ -c $NC" "$A/srv/nginx-panel.servicio" \
+   && grep -qF -- "-t -p $NP/ -c $NC" "$A/nginx-llamadas.txt" && grep -qF -- "-s reload -p $NP/ -c $NC" "$A/nginx-llamadas.txt" && grep -q "en marcha" <<< "$sv"; then
+  ok "[auditoría A1] el nginx del panel, aparte: su configuración en $C/.conf/nginx-panel (de root; sin secretos: a PANELD por el socket de Unix y X-Real-IP), su clave y su certificado (EC, el par bueno) en su carpeta (del uid «panel»), su .servicio (usuario=panel), nginx -t y -s reload, y el gestor lo tiene en marcha"
+else ko "[auditoría A1] el nginx del panel: $(tail -3 "$A/nginx1.txt" | paste -sd ' ' | cut -c1-300) | $(head -3 "$A/nginx-llamadas.txt" 2> /dev/null | paste -sd '|') | $sv"; fi
+# lo que PHP (uid «web») puede tocar: las webs, su open_basedir de fuera, y las carpetas de «web»
+# (nginx, php-fpm, acme); el núcleo decide el dueño por la ruta: nada del panel puede estar ahí
+fuera=1
+for f in "$NC" "$NP/clave.pem" "$NP/fullchain.pem"; do
+  for d in "$A/webs/" "$C/.servicios/nginx/" "$C/.servicios/php-fpm/" "$C/.servicios/acme/"; do case "$f" in "$d"*) fuera=0 ;; esac; done
+done
+if [ $fuera = 1 ] && [ -z "$(find "$A/webs" -name 'clave.pem' -o -name 'nginx.secreto' 2> /dev/null)" ] && [ ! -e "$C/.hispa/panel/nginx.secreto" ] \
+   && [ "$(stat -c %a "$C/.conf/nginx-panel")" = 755 ] && [ "$(stat -c %a "$NC")" = 644 ] && [ "$(stat -c %a "$NP/clave.pem")" = 600 ]; then
+  ok "[auditoría A1] ni la configuración ni la clave ni el certificado del panel están donde llega PHP (las webs, nginx, php-fpm, acme: el uid «web»); ninguna clave ni marca en las webs; la configuración, 0644 en una carpeta 0755 de root; la clave, 0600"
+else ko "[auditoría A1] dónde está lo del panel: $fuera | $(find "$A/webs" -name 'clave.pem' 2> /dev/null | head -2)"; fi
+# antes de cada recarga, el ayudante mira que la configuración sea la suya (su BLAKE2b)
+printf '    # cambiada por otro\n' >> "$NC"
+"$A/bin/PANEL" nginx > "$A/nginx2.txt" 2>&1
+if grep -q "no es la que escribió el ayudante" "$A/nginx2.txt" && ! grep -q "cambiada por otro" "$NC" && grep -q "El panel, detrás de su nginx" "$A/nginx2.txt"; then
+  ok "[auditoría A1] la configuración del nginx del panel cambiada por otro: antes de recargar, el ayudante lo ve (su BLAKE2b no es el apuntado) y la rehace"
+else ko "[auditoría A1] el hash de la configuración: $(paste -sd ' ' "$A/nginx2.txt" | cut -c1-300)"; fi
+# la huella del certificado del panel (PANEL huella): la de openssl
+h1=$("$A/bin/PANEL" huella | sed -n 's/^  //p'); h2=$(openssl x509 -noout -fingerprint -sha256 -in "$NP/fullchain.pem" | cut -d= -f2)
+if [ -n "$h1" ] && [ "$h1" = "$h2" ]; then ok "[huella] «PANEL huella»: la SHA-256 del certificado del nginx del panel, la misma que da openssl ($h1)"
 else ko "[huella] «$h1» y openssl «$h2»"; fi
+# [auditoría A1] el open_basedir de cada web: /casa/.conf/php/webs.ini, una sección [PATH=] por web
+WI=$C/.conf/php/webs.ini
+if [ -f "$WI" ] && grep -qF "[PATH=$A/webs/ejemplo.es]" "$WI" && grep -qF "open_basedir = \"$A/webs/ejemplo.es/:/autoridades.pem\"" "$WI" \
+   && grep -qF "session.save_path = \"$A/webs/ejemplo.es/.sesiones\"" "$WI" && [ -d "$A/webs/ejemplo.es/.sesiones" ] && ! grep -q "_panel\|papelera" "$WI" \
+   && [ "$(stat -c %a "$C/.conf/php")" = 755 ] && [ "$(stat -c %a "$WI")" = 644 ]; then
+  ok "[auditoría A1] el open_basedir de cada web: webs.ini (de root, 0644) con [PATH=webs/DOMINIO]: solo su carpeta, y sus sesiones y temporales dentro"
+else ko "[auditoría A1] webs.ini: $(head -12 "$WI" 2> /dev/null | paste -sd '|' | cut -c1-400)"; fi
 
 # ---- SFTPD (el subsistema sftp de SSHD) con el sftp de OpenSSH; y una copia mandada por SFTP ----
 SSHD_DIR=$R/castel/nucleo64/programas/seguridad/ssh
@@ -173,8 +228,10 @@ u = urllib.parse.urlparse(B)
 gal = ''; csrf = ''
 def api(acc, datos=None, cuerpo=None, consulta=None):
     global gal
-    c = http.client.HTTPConnection(u.hostname, u.port, timeout=60)
-    h = {'Host': '%s:%d' % (u.hostname, u.port), 'Origin': B, 'X-Hispa-CSRF': csrf}
+    # (como el nginx del panel: por su socket de Unix, con TLS y la IP de siempre de la cuenta)
+    c = http.client.HTTPConnection('localhost', timeout=60)
+    c.sock = __import__('socket').socket(1, 1); c.sock.settimeout(60); c.sock.connect(A + '/casa/.servicios/panel/nginx.sock')
+    h = {'Host': '%s:%d' % (u.hostname, u.port), 'Origin': 'https://%s:%d' % (u.hostname, u.port), 'X-Hispa-CSRF': csrf, 'X-Real-IP': '192.0.2.10'}
     if gal: h['Cookie'] = '__Host-hispa=' + gal
     if cuerpo is not None:
         h['Content-Type'] = 'application/octet-stream'; ruta = '/api/' + acc + '?' + urllib.parse.urlencode(consulta or {}); b = cuerpo

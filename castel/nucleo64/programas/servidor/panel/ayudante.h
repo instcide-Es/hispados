@@ -97,6 +97,11 @@ void a_copia_llave(pet *p, resp *r);
 void a_importa(pet *p, resp *r);
 void a_panel_nginx(pet *p, resp *r);
 void a_panel_dominio(pet *p, resp *r);
+/* [auditoría A1] el nginx del panel (fuera de las webs) y el open_basedir de cada web */
+const char *panel_cert(void);		/* /casa/.servicios/nginx-panel/fullchain.pem */
+const char *panel_clave(void);		/* /casa/.servicios/nginx-panel/clave.pem */
+void panel_viejo_fuera(void);		/* webs/_panel (lo de antes), fuera */
+void php_webs_ini(void);		/* /casa/.conf/php/webs.ini: [PATH=] con el open_basedir de cada web */
 void asegura_puerto(int al_arrancar);
 int panel_puerto_publico(void);		/* el de nginx (8443) */
 /* [fase 3] abrir un puerto en el cortafuegos (cf_abrir, con SEGURIDAD): 0 bien (sal: lo que dice) */

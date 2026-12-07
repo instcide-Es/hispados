@@ -18,10 +18,16 @@
 #include <sys/stat.h>
 #include "comun.h"
 
-/* ---- las rutas ---- */
+/* ---- las rutas ----
+ * [auditoría B10] Las variables HISPA_* (rutas de mentira, la consola de
+ * prueba, los plazos cortos...) solo valen en el modo de prueba, y el modo de
+ * prueba nunca con uid 0: el ayudante de verdad y «ADMIN PANEL ...» no hacen
+ * caso del entorno. */
+int p_prueba(void) { return getenv("HISPA_PANEL_PRUEBA") != 0 && getuid() != 0 && geteuid() != 0; }
+const char *p_env(const char *e) { return p_prueba() ? getenv(e) : 0; }
 static const char *env_o(const char *e, const char *o)
 {
-	const char *v = getenv(e);
+	const char *v = p_env(e);
 	return v && v[0] ? v : o;
 }
 const char *p_casa(void) { return env_o("HISPA_CASA", "/casa"); }
@@ -52,6 +58,28 @@ const char *p_webs(void)
 		snprintf(r, sizeof r, "%s/.servicios/nginx/webs", p_casa());
 	return r;
 }
+/* [auditoría A1] lo del nginx del panel, fuera de las webs (docs/64/PANEL.md §2.7) */
+const char *p_sock_nginx(void)
+{
+	static char r[300];
+	if (!r[0])
+		snprintf(r, sizeof r, "%s/.servicios/panel/nginx.sock", p_casa());
+	return r;
+}
+const char *p_nginx_panel(void)
+{
+	static char r[300];
+	if (!r[0])
+		snprintf(r, sizeof r, "%s/.servicios/nginx-panel", p_casa());
+	return r;
+}
+const char *p_conf(void)
+{
+	static char r[300];
+	if (!r[0])
+		snprintf(r, sizeof r, "%s/.conf", p_casa());
+	return r;
+}
 const char *p_registros(void)
 {
 	static char r[300];
@@ -62,7 +90,6 @@ const char *p_registros(void)
 	return r;
 }
 const char *p_progs(void) { return env_o("HISPA_PROGS", "/"); }
-int p_prueba(void) { return getenv("HISPA_PANEL_PRUEBA") != 0; }
 
 void p_apunta(const char *fmt, ...)
 {
@@ -789,8 +816,8 @@ int http_analiza(const char *cab, size_t n, http_pet *p, size_t max_cuerpo)
 		} else if (cab_es(l, ln, "Sec-WebSocket-Version", &v, &nv)) {
 			if (pon_cab(p->ws_version, sizeof p->ws_version, v, nv) < 0)
 				return 400;
-		} else if (cab_es(l, ln, "X-Hispa-Nginx", &v, &nv)) {
-			if (pon_cab(p->nginx, sizeof p->nginx, v, nv) < 0)
+		} else if (cab_es(l, ln, "Sec-WebSocket-Protocol", &v, &nv)) {
+			if (pon_cab(p->ws_proto, sizeof p->ws_proto, v, nv) < 0)
 				return 400;
 		} else if (cab_es(l, ln, "User-Agent", &v, &nv)) {
 			if (nv >= sizeof p->navegador)
