@@ -4232,7 +4232,7 @@ módulo Procesos
         ; red de SSHD comprometidos no tienen camino a uid 0 (ADMIN les daba
         ; el efectivo 0 y pedía la contraseña de un administrador: un oráculo
         ; de contraseñas, en paralelo)
-        si de_unidad y elevado_abierto(buf) y p.sin_privs = 0 y no es_uid_servicio(p.ruid) entonces q.euid := 0 fin
+        si de_unidad y elevado_abierto(buf) y p.sin_privs = 0 y no es_uid_servicio(p.ruid) y no es_uid_servicio(p.euid) entonces q.euid := 0 fin   ; (tras DeepSeek: también el efectivo)
         q.suid := q.euid
         q.sgid := q.egid
         r := 0

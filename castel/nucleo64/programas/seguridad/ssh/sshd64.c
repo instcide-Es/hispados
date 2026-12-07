@@ -243,7 +243,30 @@ static void veta(const dirip *ip, u32 s)
  * de una IP (y el doble cada vez que vuelve, hasta 24 h). Las de enlace
  * (fe80::/10) no: son de todos los de la red (también del router) */
 #define VETA64_N 3
+#define VETA64_MAX_S 3600	/* (tras DeepSeek) un /64 puede ser de mucha gente: como mucho 1 h, sin doblar */
 static struct { u8 p[8], ids[VETA64_N][8]; u32 usada, n, desde, nivel, ultimo; } red64[32];
+/* (tras DeepSeek) los /64 por los que se llega a este equipo (getsockname de
+ * cada conexión aceptada): nunca se vetan (serían su propia red, y la de su
+ * router) */
+static u8 mis64[8][8];
+static u32 n_mis64;
+
+static void apunta_mi64(int s)
+{
+	struct sockaddr_in6 a;
+	socklen_t la = sizeof a;
+	u32 k;
+	if (getsockname(s, (struct sockaddr *)&a, &la) < 0 || a.sin6_family != AF_INET6)
+		return;
+	if (IN6_IS_ADDR_V4MAPPED(&a.sin6_addr))
+		return;
+	for (k = 0; k < n_mis64; k++)
+		if (!memcmp(mis64[k], a.sin6_addr.s6_addr, 8))
+			return;
+	memcpy(mis64[n_mis64 % 8], a.sin6_addr.s6_addr, 8);
+	if (n_mis64 < 8)
+		n_mis64++;
+}
 
 static void cuenta_64(const dirip *ip)
 {
@@ -257,6 +280,9 @@ static void cuenta_64(const dirip *ip)
 		;
 	if (k == 8)
 		return;	/* (::/64: ::1 y las de IPv4 de dentro) */
+	for (k = 0; k < n_mis64; k++)
+		if (!memcmp(mis64[k], ip->a, 8))
+			return;	/* (la red de este equipo: nunca entera) */
 	for (i = 0; i < 32; i++)
 		if (red64[i].usada && !memcmp(red64[i].p, ip->a, 8))
 			break;
@@ -287,10 +313,8 @@ static void cuenta_64(const dirip *ip)
 	if (red64[i].n < VETA64_N)
 		return;
 	s = veta_s;
-	for (k = 0; k < red64[i].nivel && s < 86400; k++)
-		s *= 2;
-	if (s > 86400)
-		s = 86400;
+	if (s > VETA64_MAX_S)
+		s = VETA64_MAX_S;	/* (tras DeepSeek: sin doblar y como mucho 1 h) */
 	p = *ip;
 	memset(p.a + 8, 0, 8);
 	inet_ntop(AF_INET6, p.a, t, sizeof t);
@@ -1791,6 +1815,7 @@ static int servicio(int una)
 		s = acepta(l, 1000, &ip);
 		if (s < 0)
 			continue;
+		apunta_mi64(s);	/* (tras DeepSeek: la red de este equipo, nunca entera) */
 		if (una) {
 			close(l);
 			return conexion(s, &ip);
