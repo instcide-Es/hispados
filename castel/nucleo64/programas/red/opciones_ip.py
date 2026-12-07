@@ -8,9 +8,15 @@
 #  que el invitado conteste «puerto inalcanzable» (ICMP 3/3) con los 68
 #  octetos (la cabecera entera y 8 más) y que, después, siga vivo (un eco de
 #  ICMP con respuesta).
+#  [0.16.4] Y los BAJOS n.º 3 y 4 de esa auditoría: después, 4 paquetes con un
+#  origen que no puede venir de fuera (127.0.0.1, 224.0.0.5, 255.255.255.255
+#  y la difusión de la subred: el invitado los tira y los cuenta como malos;
+#  pruebas.sh lo mira en «Después de la red»), un eco y un UDP a un puerto
+#  cerrado a la difusión de la subred (10.0.2.255), que no tienen respuesta, y
+#  otro eco al invitado, que sí.
 #  Uso: opciones_ip.py PUERTO_QEMU PUERTO_NUESTRO [PLAZO_S]
-#  Dice «OPCIONES_IP: bien (N respuestas de 68 octetos; el eco, contestado)»
-#  o «OPCIONES_IP: MAL (...)».
+#  Dice «OPCIONES_IP: bien (N respuestas de 68 octetos; el eco, contestado;
+#  4 orígenes falsos; a la difusión, sin respuesta)» o «OPCIONES_IP: MAL (...)».
 #  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # =============================================================================
 import socket
@@ -33,11 +39,66 @@ def suma(d):
     return (~s) & 0xFFFF
 
 
-def ip(proto, cuerpo, opciones=b"", ident=1):
+def ip(proto, cuerpo, opciones=b"", ident=1, de=IP_NOS, a=IP_INV, mac=MAC_INV):
     ihl = 5 + len(opciones) // 4
-    c = struct.pack("!BBHHHBBH4s4s", 0x40 | ihl, 0, ihl * 4 + len(cuerpo), ident, 0, 64, proto, 0, IP_NOS, IP_INV) + opciones
+    c = struct.pack("!BBHHHBBH4s4s", 0x40 | ihl, 0, ihl * 4 + len(cuerpo), ident, 0, 64, proto, 0, de, a) + opciones
     c = c[:10] + struct.pack("!H", suma(c)) + c[12:]
-    return MAC_INV + MAC_NOS + b"\x08\x00" + c + cuerpo
+    return mac + MAC_NOS + b"\x08\x00" + c + cuerpo
+
+
+# [0.16.4] los BAJOS n.º 3 y 4 de la auditoría del 02/12/2026
+DIF_SUBRED = socket.inet_aton("10.0.2.255")
+TODOS = b"\xff" * 6
+
+
+def udp_de(de, puerto, a=IP_INV, mac=MAC_INV):
+    datos = b"origen-falso"
+    u = struct.pack("!HHHH", 40001, puerto, 8 + len(datos), 0) + datos
+    return ip(17, u, b"", 2000, de, a, mac)
+
+
+def eco_a(a, mac, ident, datos):
+    c = struct.pack("!BBHHH", 8, 0, 0, 0x4864, ident) + datos
+    c = c[:2] + struct.pack("!H", suma(c)) + c[4:]
+    return ip(1, c, b"", 3000 + ident, IP_NOS, a, mac)
+
+
+def falsos(s, destino):
+    """los 4 orígenes falsos, el eco y el UDP a la difusión de la subred y,
+    1 s después, un eco al invitado; lo que contesta: (a la difusión, el eco final)"""
+    for de in ("127.0.0.1", "224.0.0.5", "255.255.255.255", "10.0.2.255"):
+        s.sendto(udp_de(socket.inet_aton(de), 9), destino)
+    s.sendto(eco_a(DIF_SUBRED, TODOS, 1, b"a-la-difusion"), destino)
+    s.sendto(udp_de(IP_NOS, 9, DIF_SUBRED, TODOS), destino)
+    a_la_dif, final = [], False
+    fin = time.time() + 6
+    otro = time.time() + 1
+    while time.time() < fin:
+        if otro and time.time() >= otro:
+            s.sendto(eco_a(IP_INV, MAC_INV, 2, b"despues"), destino)
+            otro = 0
+        try:
+            t = s.recv(4096)
+        except socket.timeout:
+            continue
+        if len(t) < 14 or t[6:12] != MAC_INV:
+            continue
+        if t[12:14] == b"\x08\x06" and len(t) >= 42 and t[20:22] == b"\x00\x01" and t[38:42] == IP_NOS:
+            s.sendto(arp_respuesta(t), destino)
+            continue
+        if t[12:14] != b"\x08\x00" or len(t) < 34 or t[23] != 1 or t[30:34] != IP_NOS:
+            continue
+        lh = (t[14] & 15) * 4
+        icmp = t[14 + lh:14 + struct.unpack("!H", t[16:18])[0]]
+        if icmp[0] == 0 and icmp[8:] == b"a-la-difusion":
+            a_la_dif.append("el eco")
+        elif icmp[0] == 3 and icmp[8 + 16:8 + 20] == DIF_SUBRED:
+            a_la_dif.append("inalcanzable")
+        elif icmp[0] == 0 and icmp[8:] == b"despues":
+            final = True
+            if time.time() < fin - 3:
+                fin = time.time() + 2       # (lo que llegue tarde de lo de la difusión)
+    return a_la_dif, final
 
 
 def udp_cerrado(ident):
@@ -100,10 +161,12 @@ def main():
         elif icmp[0] == 0 and icmp[8:] == b"sigue-vivo":
             ecos += 1
             break
-    if len(largos) >= 1 and ecos and not malos:
-        print("OPCIONES_IP: bien (%d respuestas de 68 octetos; el eco, contestado)" % len(largos))
+    a_la_dif, final = falsos(s, destino) if ecos else ([], False)
+    if len(largos) >= 1 and ecos and not malos and not a_la_dif and final:
+        print("OPCIONES_IP: bien (%d respuestas de 68 octetos; el eco, contestado; 4 orígenes falsos; a la difusión, sin respuesta)" % len(largos))
         return 0
-    print("OPCIONES_IP: MAL (%d mandados, %d tramas del invitado, %d respuestas de 68 octetos, otras: %s; el eco: %s)" % (mandados, vistas, len(largos), malos[:5], "sí" if ecos else "no"))
+    print("OPCIONES_IP: MAL (%d mandados, %d tramas del invitado, %d respuestas de 68 octetos, otras: %s; el eco: %s; a la difusión de la subred contesta: %s; el eco de después: %s)"
+          % (mandados, vistas, len(largos), malos[:5], "sí" if ecos else "no", ", ".join(a_la_dif) or "nada", "sí" if final else "no"))
     return 1
 
 

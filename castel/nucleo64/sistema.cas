@@ -2011,7 +2011,7 @@ módulo Sistema
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
         pon_texto(dirección(t[0]), 65, "hispa64")
-        pon_texto(dirección(t[0]), 130, "0.16.3")
+        pon_texto(dirección(t[0]), 130, "0.16.4")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
@@ -3317,9 +3317,9 @@ módulo Sistema
                 si ent64(ent32(nat32(a1 yb 0xFFFFFFFF))) <= 0 entonces r := EINVAL sino r := epoll_crea(p, 0) fin
             caso 291: r := epoll_crea(p, a1)
             caso 233: r := epoll_ctl_(p, a1, a2, a3, a4)
-            caso 232: r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), 0)
+            caso 232: r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), 0, 8)
             caso 281:
-                r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), a5)
+                r := epoll_espera(p, a1, a2, a3, límite_ms(ent64(ent32(nat32(a4 yb 0xFFFFFFFF)))), a5, a6)
                 fin_másc_llamada(r)                                     ; ([0.14.1] su máscara: másc_llamada)
             caso 324, 334, 435, 439: r := ENOSYS             ; membarrier, rseq, clone3, faccessat2 (musl se las arregla sin ellas)
             caso 63: r := nombre_(p, a1)
@@ -3728,8 +3728,10 @@ módulo Sistema
         devolver 0
     fin
 
-    ; epoll_wait y epoll_pwait (con la máscara de señales de mientras, si la da)
-    función epoll_espera(p: puntero a Proceso, epfd: nat64, v_evs: nat64, máx: nat64, límite: nat64, v_másc: nat64): ent64
+    ; epoll_wait y epoll_pwait (con la máscara de señales de mientras, si la
+    ; da, y su tamaño: (auditoría 02/12/2026, BAJO) si no es 8, EINVAL, como
+    ; Linux; antes no se miraba)
+    función epoll_espera(p: puntero a Proceso, epfd: nat64, v_evs: nat64, máx: nat64, límite: nat64, v_másc: nat64, tam_másc: nat64): ent64
         variable e: puntero a Epoll
         variable err, n: ent64
         variable i: nat32
@@ -3744,7 +3746,7 @@ módulo Sistema
         ; después de entregar la señal que la interrumpe: másc_llamada)
         buf := puntero(nat64(reserva(máx * 12 + 16)))
         si buf = nulo entonces devolver ENOMEM fin
-        err := másc_llamada(p, v_másc, 8)
+        err := másc_llamada(p, v_másc, tam_másc)
         si err <> 0 entonces
             libera(puntero(nat64(buf)))
             devolver err

@@ -794,6 +794,19 @@ int fa_emite(fa_libro *b, int i, const char *hoy, const char **por)
 		snprintf(m, sizeof m, "la fecha de la operación, %s, es posterior a hoy (%s): no puede ser posterior a la fecha de la factura", a, c);
 		return -1;
 	}
+	{
+		fa_totales tt;
+
+		fa_totales_de(f, &tt);
+		if (tt.mal & 2) {
+			snprintf(m, sizeof m, "el borrador tiene más de %d tipos de IVA distintos: así las cuotas no salen bien; repártalo en dos facturas", FA_TRAMOS);
+			return -1;
+		}
+		if (tt.mal) {
+			snprintf(m, sizeof m, "el borrador tiene una línea con una cantidad, un precio, un descuento o un IVA fuera de lo que se puede facturar: revíselo");
+			return -1;
+		}
+	}
 	if (!f->nl) {
 		snprintf(m, sizeof m, "el borrador no tiene líneas: añada lo que se factura antes de emitirlo");
 		return -1;
@@ -976,9 +989,20 @@ fa_cent fa_redondea(__int128 num, __int128 den)
 	return (fa_cent)(neg ? -q : q);
 }
 
+int fa_linea_cabe(const fa_linea *l)
+{
+	return l->cant >= -FA_CANT_MAX && l->cant <= FA_CANT_MAX
+	       && l->precio >= -FA_PRECIO_MAX && l->precio <= FA_PRECIO_MAX
+	       && l->dto >= 0 && l->dto <= 10000 && l->iva >= 0 && l->iva <= 10000;
+}
+
 fa_cent fa_linea_importe(const fa_linea *l)
 {
 	/* cantidad (milésimas) × precio (céntimos) × (100 % − descuento) */
+	/* (auditoría 06/12/2026) fuera de los topes (de un .FAC de fuera o
+	 * escrito así), 0: el producto podía salirse incluso de 128 bits */
+	if (!fa_linea_cabe(l))
+		return 0;
 	return fa_redondea((__int128)l->cant * l->precio * (10000 - l->dto), (__int128)1000 * 10000);
 }
 
@@ -1002,16 +1026,24 @@ void fa_totales_de(const fa_factura *f, fa_totales *t)
 		const fa_linea *l = &f->l[k];
 		fa_cent im = fa_linea_importe(l);
 
+		if (!fa_linea_cabe(l))
+			t->mal |= 1;
 		for (j = 0; j < t->nt && t->t[j].iva != l->iva; j++)
 			;
 		if (j == t->nt) {
-			if (t->nt == FA_TRAMOS)
+			if (t->nt == FA_TRAMOS) {
 				j = FA_TRAMOS - 1;
+				t->mal |= 2;
+			}
 			else {
 				t->t[j].iva = l->iva;
 				t->t[j].rrec = f->recargo ? fa_recargo_de(l->iva) : 0;
 				t->nt++;
 			}
+		}
+		if ((t->base > 0 && im > FA_BASE_MAX - t->base) || (t->base < 0 && im < -FA_BASE_MAX - t->base)) {
+			t->mal |= 1;	/* (no se suma: la base no pasa del tope) */
+			continue;
 		}
 		t->t[j].base += im;
 		t->base += im;

@@ -45,7 +45,7 @@
 ; =============================================================================
 módulo Unix64
 
-    importar Es64, Cerrojo, Monton64, Reloj64, Hilos64, Sinc64, Procesos, Sondeo64, Vfs64
+    importar Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Procesos, Sondeo64, Vfs64
 
     público constante F_UNIX = 17               ; la clase de archivo abierto (las 11 a 15, de Objet64; la 16, /dev/dsp)
     constante S_STREAM = 1
@@ -143,6 +143,23 @@ módulo Unix64
     variable todos: nat64
     variable auto_n: nat64
     público variable unix_vivos, unix_hechos, unix_mensajes, unix_fds_pasados: nat64
+
+    ; (auditoría 02/12/2026, BAJO) lo que hay en las colas de todos (sus
+    ; octetos y 256 por mensaje, como cuenta «cabe»), con tope: la octava parte
+    ; de la memoria. Antes solo había tope por socket (LÍMITE, 256 KB): con
+    ; 65.536 descriptores, cualquiera llenaba unos 16 GB del montón del núcleo.
+    ; Lleno, es como la cola del otro llena: EAGAIN o a esperar
+    público variable unix_en_colas: nat64
+    público variable unix_sin_sitio: nat64      ; las veces que no ha cabido por ese tope
+
+    función tope_colas(): nat64
+        devolver (marcos * 4096) div 8
+    fin
+
+    ; (con el cerrojo o sin él) un mensaje de n octetos, fuera de las colas
+    función colas_menos(n: nat64)
+        suma_atómica(dirección(unix_en_colas), nob (n + 256) + 1)
+    fin
 
     función ux(d: nat64): puntero a Unix
         devolver puntero(d)
@@ -249,6 +266,7 @@ módulo Unix64
             sig := mj(m).sig
             fds := mj(m).fds
             n := mj(m).n_fd
+            colas_menos(mj(m).n)
             libera(puntero(m))
             si fds <> 0 entonces
                 en_vuelo_menos(n)
@@ -317,8 +335,9 @@ módulo Unix64
             sig := mj(m).sig
             si mj(m).n_fd > 0 entonces
                 mj(m).sig := aparte
-                aparte := m
+                aparte := m                     ; (se descuenta en cierra_aparte)
             sino
+                colas_menos(mj(m).n)
                 libera(puntero(m))
             fin
             m := sig
@@ -875,6 +894,10 @@ módulo Unix64
     ; ---- mandar ----
     ; (con el cerrojo) ¿cabe en la cola de o un mensaje de n octetos?
     función cabe(ot: puntero a Unix, n: nat64): bool
+        si unix_en_colas + n + 256 > tope_colas() entonces
+            unix_sin_sitio := unix_sin_sitio + 1
+            devolver falso
+        fin
         si ot.n_msj = 0 entonces devolver cierto fin
         si ot.tipo_ = S_DGRAM y ot.n_msj >= MÁX_COLA_DG entonces devolver falso fin
         devolver ot.bytes + n + 256 * (ot.n_msj + 1) <= LÍMITE
@@ -884,6 +907,7 @@ módulo Unix64
     ; (unix_writable), con la mitad libre: así quien espera a POLLOUT no
     ; vuelve para escribir un poco y quedarse otra vez sin sitio
     función escribible(ot: puntero a Unix): bool
+        si unix_en_colas + 256 > tope_colas() entonces devolver falso fin
         si ot.n_msj = 0 entonces devolver cierto fin
         si ot.tipo_ = S_DGRAM y ot.n_msj >= MÁX_COLA_DG entonces devolver falso fin
         devolver (ot.bytes + 256 * ot.n_msj) * 2 <= LÍMITE
@@ -994,6 +1018,7 @@ módulo Unix64
                         ot.último := nat64(m)
                         ot.bytes := ot.bytes + trozo
                         ot.n_msj := ot.n_msj + 1
+                        suma_atómica(dirección(unix_en_colas), trozo + 256)
                         unix_mensajes := unix_mensajes + 1
                         m := nulo
                         hecho := hecho + trozo
@@ -1321,6 +1346,7 @@ módulo Unix64
                                 u.primero := m.sig
                                 si u.primero = 0 entonces u.último := 0 fin
                                 u.n_msj := u.n_msj - 1
+                                colas_menos(m.n)
                                 libera(puntero(nat64(m)))
                                 cur := u.primero
                             fin
@@ -1349,6 +1375,7 @@ módulo Unix64
                     si u.primero = 0 entonces u.último := 0 fin
                     u.bytes := u.bytes - m.n
                     u.n_msj := u.n_msj - 1
+                    colas_menos(m.n)
                     libera(puntero(nat64(m)))
                 fin
                 suelta_u()

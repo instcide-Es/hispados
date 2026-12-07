@@ -276,7 +276,12 @@ módulo Intel64
             k := k + 1
         fin
         ; los anillos: el de recibir, páginas seguidas; el de enviar, una; los búferes, de 2 KB
-        si in_n_rx = 0 o in_n_rx > N_RX o in_n_rx yb 7 <> 0 entonces in_n_rx := N_RX fin     ; (RDLEN, en múltiplos de 128 octetos)
+        ; ([servidor] con poca memoria, menos: en un equipo de 128 MB, 2 MB de
+        ; búferes de recibir son mucho; con menos de 512 MB, 256: 512 KB)
+        si in_n_rx = 0 entonces
+            si disponible >= nat64(512) << 20 entonces in_n_rx := N_RX sino in_n_rx := 256 fin
+        fin
+        si in_n_rx > N_RX o in_n_rx yb 7 <> 0 entonces in_n_rx := N_RX fin     ; (RDLEN, en múltiplos de 128 octetos)
         t.rx_anillo := pide_seguidos(N_RX * 16 div 4096, 1)
         t.tx_anillo := pide()
         si t.rx_anillo = 0 o t.tx_anillo = 0 entonces
@@ -286,7 +291,7 @@ módulo Intel64
         ceros_mem_(virt(t.rx_anillo), N_RX * 16)
         ceros_mem_(virt(t.tx_anillo), 4096)
         k := 0
-        mientras k < N_RX hacer
+        mientras k < in_n_rx hacer         ; ([servidor] los búferes, solo de los que se usan)
             si k yb 1 = 0 entonces
                 f := pide()
                 si f = 0 entonces
@@ -404,7 +409,7 @@ módulo Intel64
             ceros_mem_(virt(t.rx_anillo), N_RX * 16)
             ceros_mem_(virt(t.tx_anillo), 4096)
             k := 0
-            mientras k < N_RX hacer
+            mientras k < in_n_rx hacer
                 d := virt(t.rx_anillo) + nat64(k) * 16
                 pon_m64(d, t.rx_buf[k])
                 k := k + 1

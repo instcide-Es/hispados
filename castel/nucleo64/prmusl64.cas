@@ -280,6 +280,7 @@ módulo PrMusl64
         si en_uso <> montón0 entonces mal("se han perdido bloques del montón") fin
         si shm_vivos <> 0 o shm_páginas <> 0 entonces mal("queda memoria compartida (/dev/shm)") fin
         si unix_vivos <> 0 entonces mal("quedan sockets de Unix") fin
+        si unix_en_colas <> 0 entonces mal("quedan octetos contados en las colas de Unix") fin      ; (auditoría 02/12/2026: la cuenta de todos, a cero)
         si nat64(n_pilas) <> pilas0 entonces mal("se han perdido pilas") fin
     fin
 

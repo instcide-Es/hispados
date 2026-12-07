@@ -544,6 +544,8 @@ static void imprime(void)
 	fmt(r, sizeof r, "/tmp/presenta-%d.pdf", (int)getpid());
 	pdf_a(r, 0);
 	o64_imprime(r, D->titulo[0] ? D->titulo : "Presentación");
+	so_borra(r);	/* (auditoría 06/12/2026) como Pluma: antes el PDF de cada
+			 * impresión se quedaba en /tmp, a la vista */
 }
 
 /* ---- las diapositivas ---- */
