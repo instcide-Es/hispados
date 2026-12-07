@@ -124,6 +124,11 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
    panel (8443) se abre en el cortafuegos con `:tunel` (solo lo que llega por
    Tailscale o WireGuard) en vez de `:todos`. Desde Internet, el puerto ni
    contesta.
+   **O solo desde la red de casa** (07/12/2026): `desde=local` en `panel.txt`,
+   el puerto con `:local` (las redes privadas y la misma subred; también una
+   máquina virtual con reenvío de puertos, que llega de 10.0.2.2). En
+   Seguridad, una lista con las tres (antes, una casilla «abrir a Internet»);
+   en la consola, `ADMIN PANEL desde tunel|local|todos`.
 
 ## 3. Lo que se guarda
 

@@ -1194,7 +1194,16 @@ la consola, en español, **un paso cada vez y con frases cortas**:
    omisión; **acme va con nginx** (el certificado del Panel y el de la web).
    Se instalan ya, sin red (`ACTUALIZAR instala-cd`).
 6. **Desde dónde se abre el Panel**: **1) solo por Tailscale** (por omisión:
-   la propuesta pendiente) o 2) desde cualquier sitio (hay que escribir «SI»).
+   la propuesta pendiente), **2) solo desde la red de casa** (`:local` del
+   cortafuegos: 10/8, 172.16/12, 192.168/16, la misma subred...; desde
+   Internet, no) o 3) desde cualquier sitio (hay que escribir «SI»). La 2 es
+   también la de una **máquina virtual con reenvío de puertos** (VirtualBox
+   en NAT, QEMU con `hostfwd`: lo que llega al invitado viene de 10.0.2.2) o
+   con adaptador puente (la IP del router de casa). *(07/12/2026, imagen de
+   prueba para Carlos: antes solo había 1 y 2, y en VirtualBox con NAT la
+   única que dejaba entrar era «Internet»; y en el Panel, Seguridad, una
+   casilla «abrir a Internet» que, con `desde=local`, al guardar lo pasaba a
+   Tailscale. Ahora una lista con las tres; `ADMIN PANEL desde local`.)*
 7. **El resumen** («esto es lo que se hace ahora… ¿Lo hago?») y se aplica:
    SSH como se ha dicho, la web y sus puertos, `panel.txt` (`desde=`) y el
    puerto del Panel en el cortafuegos (`8443/tcp:tunel` o `:todos`),
@@ -1206,7 +1215,7 @@ la consola, en español, **un paso cada vez y con frases cortas**:
         SSH solo con llave:     ADMIN SEGURIDAD pon sshd_contrasena=no   (o =si)
         los paquetes:           ADMIN ACTUALIZAR instala-cd NOMBRE   (Panel: Actualizaciones)
         las webs y su certificado: Panel, Webs
-        desde dónde, el Panel:  ADMIN PANEL desde tunel|todos   (Panel: Seguridad)
+        desde dónde, el Panel:  ADMIN PANEL desde tunel|local|todos   (Panel: Seguridad)
         nginx delante del Panel: ADMIN PANEL nginx
         repetir esta guía:      ADMIN PANEL primera
 
@@ -1238,7 +1247,7 @@ del propio, para compararla con la del navegador: **`ADMIN PANEL huella`**
 (la guía lo dice al acabar).
 
 **Órdenes nuevas de PANEL** (con ADMIN): `PANEL primera [CUENTA]` (repetir la
-guía), `PANEL desde tunel|todos` (el ajuste del Panel y su puerto en el
+guía), `PANEL desde tunel|local|todos` (el ajuste del Panel y su puerto en el
 cortafuegos, sin el navegador) y `PANEL nginx` (nginx delante del Panel).
 
 ### 16.4 bis El nombre del equipo, en el núcleo
@@ -1348,6 +1357,34 @@ prueba se ha quitado.
   que lo guardado es con `ADMIN SEGURIDAD`;
 - en la tabla de `SERVICIO`, «panel-ayudante» (14 letras) salía pegado al
   estado.
+
+### 16.5 bis La imagen de prueba para Carlos (VirtualBox), 07/12/2026
+
+Un disco ya instalado (`Pruebas/Pendientes/Hispa-Servidor-prueba/`, con
+`CLAVE_PQ_PENDIENTE=1`): la ISO hecha en el VPS (GRUB 2.12) e instalada en
+QEMU (UEFI, el disco en SATA AHCI, e1000, el reenvío 8443 y 22 de la
+opción A); arranca en la primera entrada guiada. El recorrido entero, en
+QEMU y con Chrome de verdad por el reenvío (`https://localhost:8443`):
+la guía, el Panel con la contraseña y el TOTP, y el alta por la web con el
+código de la consola. Lo que salió (arreglado):
+
+- **El QR de la consola salía en cajitas**: la letra 8x16 de Hispa no
+  trae «█», «▄» ni «▀» (0xDB, 0xDC, 0xDF de la 437): `pant64.cas` los
+  dibuja aparte (como la «─»). Ahora el QR se lee (zbarimg, de la captura).
+- **En VirtualBox con NAT (y en QEMU con `hostfwd`) el paso 6 no tenía
+  opción buena**: lo que llega viene de 10.0.2.2, no del túnel; solo
+  servía «Internet». Ahora «2) solo desde la red de casa» (`:local`).
+- **El alta del 2FA por la web no acababa** («Ha pasado demasiado tiempo»):
+  la respuesta de `alta-2fa` no traía el `pend` y la página mandaba
+  «undefined»; la prueba de Python reutilizaba el de antes. Ahora lo trae
+  (y la página guarda el de antes si falta; la prueba lo mira).
+- Los paquetes de `build/paquetes` del PC (del 06/12) llevaban la
+  configuración vieja (`nginx.conf`, `php.ini`, `php-fpm.conf` y los
+  `.servicio`): para la imagen se han rehecho los `.H64P` con la de ahora,
+  sin recompilar.
+
+Queda: al crear la primera cuenta, SSHD no se para en 10 s y el gestor le
+manda SIGKILL (sale en la consola, en medio del paso 2; no rompe nada).
 
 ### 16.6 La revisión de DeepSeek (abogado del diablo, 07/12/2026)
 

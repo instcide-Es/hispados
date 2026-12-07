@@ -15,7 +15,9 @@
  *   4. el nombre del equipo y el dominio (los dos, opcionales); con dominio,
  *      si el Panel va también en panel.DOMINIO con Let's Encrypt;
  *   5. qué paquetes de la pila se instalan (los del CD: ACTUALIZAR instala-cd);
- *   6. desde dónde se abre el Panel: solo Tailscale (por omisión) o Internet;
+ *   6. desde dónde se abre el Panel: solo Tailscale (por omisión), la red de
+ *      casa (sin Internet: también una máquina virtual con reenvío de
+ *      puertos) o Internet;
  *   7. el resumen; se aplica lo que abre algo y se pone la marca
  *      (/casa/.hispa/primera-entrada.txt): no se vuelve a preguntar.
  *
@@ -48,6 +50,7 @@
 
 int ayudante_2fa_primera(const char *cuenta);
 int ayudante_desde(const char *desde, char *msg, size_t cabe);
+const char *desde_texto(const char *d);
 
 #define PASOS 7
 
@@ -517,8 +520,9 @@ int primera_main(int argc, char **argv)
 	int n, k, i, r;
 	char cuenta[24] = "", t[600], sal[8192];
 	/* lo que se va a hacer */
-	int solo_llave = 0, n_llaves, n_paq, desde_todos = 0, reiniciar = 0, con_nginx, fallos = 0, panel_le = 0;
+	int solo_llave = 0, n_llaves, n_paq, reiniciar = 0, con_nginx, fallos = 0, panel_le = 0;
 	char equipo[64] = "", dominio[254] = "";
+	const char *desde = "tunel";
 	struct paq P[16];
 	resp rr;
 
@@ -789,15 +793,20 @@ int primera_main(int argc, char **argv)
 	paso(6, "desde dónde se abre el Panel (la web de administración)");
 	printf("  El Panel va en el puerto %d, con contraseña y 2FA.\n", panel_puerto_publico());
 	printf("    1) Solo por Tailscale (lo recomendado: desde Internet, el puerto ni contesta)\n");
-	printf("    2) Desde cualquier sitio (Internet)\n");
-	r = elige("Escriba 1 o 2 [1]: ", 2, 1);
+	printf("    2) Solo desde la red de casa (los ordenadores de su red; desde Internet, no)\n");
+	printf("       (también si este servidor es una máquina virtual: VirtualBox, QEMU...)\n");
+	printf("    3) Desde cualquier sitio (Internet)\n");
+	r = elige("Escriba 1, 2 o 3 [1]: ", 3, 1);
 	if (r < 0)
 		goto corta;
-	if (r == 2) {
+	if (r == 2)
+		desde = "local";
+	if (r == 3) {
 		printf("  El Panel quedará a la vista de todo Internet (con contraseña y 2FA).\n");
 		if (pregunta("Para confirmarlo, escriba SI (en mayúsculas); otra cosa, solo Tailscale: ", t, sizeof t))
 			goto corta;
-		desde_todos = !strcmp(t, "SI") || !strcmp(t, "SÍ");
+		if (!strcmp(t, "SI") || !strcmp(t, "SÍ"))
+			desde = "todos";
 	}
 	if (!con_nginx)
 		printf("  Ojo: sin nginx, el Panel no se puede abrir (nginx va delante, con TLS).\n");
@@ -809,7 +818,7 @@ int primera_main(int argc, char **argv)
 	if (dominio[0])
 		printf("   - La web de %s, con nginx%s; los puertos 80 y 443, abiertos a Internet.\n", dominio,
 		       paq_de(P, n_paq, "php") && paq_de(P, n_paq, "php")->instalado ? " y PHP" : "");
-	printf("   - El Panel: %s.\n", desde_todos ? "desde cualquier sitio (Internet)" : "solo por Tailscale");
+	printf("   - El Panel: %s.\n", desde_texto(desde));
 	if (panel_le)
 		printf("   - El Panel, también en panel.%s: se pide su certificado a Let's Encrypt.\n", dominio);
 	printf("   - Se pone en marcha el Panel (y su ayudante, y las tareas programadas).\n");
@@ -872,8 +881,8 @@ int primera_main(int argc, char **argv)
 		printf("  El certificado de %s, cuando el dominio apunte aquí: en el Panel, Webs, «Pedir certificado».\n", dominio);
 	}
 	/* el Panel */
-	r = ayudante_desde(desde_todos ? "todos" : "tunel", t, sizeof t);
-	printf("  El Panel, %s: %s\n", desde_todos ? "desde cualquier sitio" : "solo por Tailscale", r == 0 ? "hecho." : t);
+	r = ayudante_desde(desde, t, sizeof t);
+	printf("  El Panel, %s: %s\n", desde_texto(desde), r == 0 ? "hecho." : t);
 	if (r != 0)
 		fallos++;
 	if (con_nginx)
@@ -921,7 +930,7 @@ int primera_main(int argc, char **argv)
 		nm = snprintf(m, sizeof m,
 			      "# Hispa-Servidor: la primera entrada guiada, hecha (no se vuelve a preguntar;\n"
 			      "# para repetirla: ADMIN PANEL primera)\nhecha=%s\ncuenta=%s\nssh=%s\nllaves=%d\nequipo=%s\ndominio=%s\npanel=%s\npanel_dominio=%s%s\npaquetes=",
-			      f, cuenta, solo_llave ? "solo-llave" : "contrasena", n_llaves, equipo, dominio, desde_todos ? "todos" : "tunel",
+			      f, cuenta, solo_llave ? "solo-llave" : "contrasena", n_llaves, equipo, dominio, desde,
 			      panel_le ? "panel." : "", panel_le ? dominio : "");
 		for (i = 0; i < n_paq; i++)
 			if (P[i].instalado)
@@ -935,7 +944,7 @@ int primera_main(int argc, char **argv)
 	printf("\n===============================================================\n");
 	printf("Hecho. Hispa-Servidor está preparado.\n");
 	printf("  Cuenta: %s.  SSH: %s.\n", cuenta, solo_llave ? "solo con llave" : "con contraseña o llave");
-	printf("  Panel: https://IP-DEL-SERVIDOR:%d/ (%s).\n", panel_puerto_publico(), desde_todos ? "desde cualquier sitio" : "solo por Tailscale");
+	printf("  Panel: https://IP-DEL-SERVIDOR:%d/ (%s).\n", panel_puerto_publico(), desde_texto(desde));
 	if (con_nginx)
 		printf("  El Panel lleva un certificado propio: el navegador avisa la primera vez.\n"
 		       "  Compare su huella (SHA-256) con la de «ADMIN PANEL huella» antes de seguir.\n");
@@ -949,7 +958,7 @@ int primera_main(int argc, char **argv)
 	printf("  - SSH solo con llave:   ADMIN SEGURIDAD pon sshd_contrasena=no   (o =si)\n");
 	printf("  - los paquetes:         ADMIN ACTUALIZAR instala-cd NOMBRE   (Panel: Actualizaciones)\n");
 	printf("  - las webs y su certificado: Panel, Webs\n");
-	printf("  - desde dónde, el Panel: ADMIN PANEL desde tunel   (o todos; Panel: Seguridad)\n");
+	printf("  - desde dónde, el Panel: ADMIN PANEL desde tunel   (o local, o todos; Panel: Seguridad)\n");
 	printf("  - nginx delante del Panel: ADMIN PANEL nginx\n");
 	printf("  - la huella del certificado del Panel: ADMIN PANEL huella\n");
 	printf("  - el Panel en panel.DOMINIO (Let's Encrypt): Panel, Seguridad\n");

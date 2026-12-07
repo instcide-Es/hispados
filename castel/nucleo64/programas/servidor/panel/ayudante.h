@@ -116,5 +116,7 @@ void ayudante_pendiente_tic(void);
 void pendiente_pon(const char *clave, const char *valor);	/* valor nulo: la quita */
 int ayudante_2fa_primera(const char *cuenta);
 int ayudante_desde(const char *desde, char *msg, size_t cabe);
-const char *panel_desde(void);		/* tunel|todos */
+const char *panel_desde(void);		/* tunel|local|todos */
+int desde_valido(const char *d);	/* tunel, local o todos */
+const char *desde_texto(const char *d);	/* «solo por Tailscale (o WireGuard)»... */
 #endif

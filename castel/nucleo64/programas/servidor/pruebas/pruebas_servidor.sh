@@ -1835,7 +1835,7 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
         && esperaq "$Q/s3.txt" "Paso 5 de 7" 20 && esperaq "$Q/s3.txt" "  nginx [^,]*, el servidor web" 20 && tecla "" \
         && esperaq "$Q/s3.txt" "  php [^,]*, PHP para las webs" 10 && tecla "" \
         && { esperaq "$Q/s3.txt" "  mariadb [^,]*, la base de datos" 10 && tecla "" || true; } \
-        && esperaq "$Q/s3.txt" "Paso 6 de 7" 900 && esperaq "$Q/s3.txt" "Escriba 1 o 2 \[1\]" 10 && tecla "" \
+        && esperaq "$Q/s3.txt" "Paso 6 de 7" 900 && esperaq "$Q/s3.txt" "Escriba 1, 2 o 3 \[1\]" 10 && tecla "" \
         && esperaq "$Q/s3.txt" "¿Lo hago\?" 20 && tecla "" \
         && esperaq "$Q/s3.txt" "Pulse Intro para reiniciar" 120 && guia=1
     fi
@@ -1854,7 +1854,7 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   if [ $guia = 1 ] && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$v3" && grep -q "Ese código no vale" <<< "$v3" \
      && grep -q "El código vale: 2FA dado de alta" <<< "$v3" && [ "$(grep -cE "Instalando (nginx|php|acme)\.\.\. " <<< "$v3")" = 3 ] && ! grep -q "no se ha podido" <<< "$v3" \
      && ! grep -q "No se puede reiniciar" <<< "$v3" && ! grep -qE "servicios: «(nginx|php-fpm)» (ha acabado|FALLIDO)" <<< "$v3" && grep -q "acme va con nginx" <<< "$v3" && grep -q "La web de prueba.hispa: Web «prueba.hispa» creada" <<< "$v3" \
-     && grep -q "El Panel, solo por Tailscale: hecho" <<< "$v3" && grep -q "Todo se puede cambiar después" <<< "$v3" && ! grep -q "Instalando mariadb" <<< "$v3" \
+     && grep -q "El Panel, solo por Tailscale (o WireGuard): hecho" <<< "$v3" && grep -q "Todo se puede cambiar después" <<< "$v3" && ! grep -q "Instalando mariadb" <<< "$v3" \
      && grep -q "El equipo se llama «servidor-prueba»" <<< "$v3" && grep -q "El certificado de panel.prueba.hispa (Let's Encrypt): se pide solo" <<< "$v3" \
      && grep -q "Compare su huella (SHA-256) con la de «ADMIN PANEL huella»" <<< "$v3"; then
     ok "[edición] la primera entrada guiada, entera, con el teclado español: la cuenta («Ana María», contraseña con ñ, \\ y @), el 2FA (un código malo, no; el calculado aquí del secreto, sí; los códigos de recuperación), la llave pegada (la de ssh-keygen, comentario con @), solo con llave, «Servidor-Prueba» y prueba.hispa, el Panel también en panel.prueba.hispa con Let's Encrypt, nginx y php (acme con nginx; mariadb, no), el Panel solo por Tailscale, el resumen y la huella (ADMIN PANEL huella)"

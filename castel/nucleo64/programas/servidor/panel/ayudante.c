@@ -76,7 +76,7 @@ static void lee_ajustes(void)
 			aj_puerto = atoi(v);
 		else if (!strcmp(l, "sesion_min") && atoi(v) >= 5 && atoi(v) <= 720)
 			aj_sesion_min = atoi(v);
-		else if (!strcmp(l, "desde") && (!strcmp(v, "tunel") || !strcmp(v, "todos")))
+		else if (!strcmp(l, "desde") && desde_valido(v))
 			copia(aj_desde, v, sizeof aj_desde);
 		else if (!strcmp(l, "alta_web") && (!strcmp(v, "si") || !strcmp(v, "no") || !strcmp(v, "codigo")))
 			copia(aj_alta, v, sizeof aj_alta);
@@ -94,6 +94,25 @@ static int guarda_ajustes(void)
 
 int panel_puerto_publico(void) { return aj_puerto; }
 const char *panel_desde(void) { return aj_desde; }
+
+/* (07/12/2026) desde dónde se abre el panel: «tunel» (solo Tailscale o
+ * WireGuard; lo de por omisión), «local» (la red de casa: lo que el
+ * cortafuegos del núcleo llama local, 10/8, 172.16/12, 192.168/16, la misma
+ * subred...; también el reenvío de puertos de VirtualBox o QEMU, que llega de
+ * 10.0.2.2) o «todos» (Internet) */
+int desde_valido(const char *d)
+{
+	return !strcmp(d, "tunel") || !strcmp(d, "local") || !strcmp(d, "todos");
+}
+
+const char *desde_texto(const char *d)
+{
+	if (!strcmp(d, "todos"))
+		return "desde cualquier sitio (Internet)";
+	if (!strcmp(d, "local"))
+		return "solo desde la red de casa, no desde Internet";
+	return "solo por Tailscale (o WireGuard)";
+}
 
 /* ---- la respuesta ---- */
 void r_bien(resp *r, const char *fmt, ...)
@@ -952,6 +971,11 @@ static void a_alta_2fa(pet *p, resp *r)
 		base32_cod(pe->secreto, sizeof pe->secreto, sec, sizeof sec);
 		uri_otp(pe->usuario, sec, uri, sizeof uri);
 		jb_kc(&r->j, "paso", "alta");
+		/* (07/12/2026) el mismo «pend», otra vez: la página lo toma de esta
+		 * respuesta para el paso siguiente; sin él, el navegador mandaba
+		 * «undefined» y el alta por la web acababa en «Ha pasado demasiado
+		 * tiempo» (la prueba de Python reutilizaba el de antes y no lo veía) */
+		jb_kc(&r->j, "pend", pe->tok);
 		jb_kc(&r->j, "secreto", sec);
 		jb_kc(&r->j, "uri", uri);
 	}
@@ -1245,8 +1269,8 @@ static void a_ajustes(pet *p, resp *r)
 	const char *d = arg(p, "desde"), *m = arg(p, "sesion_min");
 	char vieja[8];
 	copia(vieja, aj_desde, sizeof vieja);
-	if (d[0] && strcmp(d, "tunel") && strcmp(d, "todos")) {
-		r_mal(r, "«desde» tiene que ser tunel o todos.");
+	if (d[0] && !desde_valido(d)) {
+		r_mal(r, "«desde» tiene que ser tunel, local o todos.");
 		return;
 	}
 	if (m[0] && (atoi(m) < 5 || atoi(m) > 720)) {
@@ -1266,7 +1290,9 @@ static void a_ajustes(pet *p, resp *r)
 	if (strcmp(vieja, aj_desde)) {
 		asegura_puerto(0);
 		r_bien(r, "Guardado. El panel (puerto %d) ahora se ve %s.", aj_puerto,
-		       strcmp(aj_desde, "tunel") ? "DESDE INTERNET (cualquiera puede intentar entrar: con contraseña y 2FA)" : "solo por Tailscale o WireGuard (y en el propio equipo)");
+		       !strcmp(aj_desde, "todos") ? "DESDE INTERNET (cualquiera puede intentar entrar: con contraseña y 2FA)"
+		       : !strcmp(aj_desde, "local") ? "solo desde la red de casa (y en el propio equipo; desde Internet, no)"
+						     : "solo por Tailscale o WireGuard (y en el propio equipo)");
 		return;
 	}
 	r_bien(r, "Guardado.");
@@ -2163,8 +2189,8 @@ int ayudante_2fa_primera(const char *cuenta)
 int ayudante_desde(const char *de, char *m, size_t cabe)
 {
 	char sal[2000];
-	if (strcmp(de, "tunel") && strcmp(de, "todos")) {
-		snprintf(m, cabe, "tunel o todos");
+	if (!desde_valido(de)) {
+		snprintf(m, cabe, "tunel, local o todos");
 		return -1;
 	}
 	mkdir(p_dir_panel(), 0700);
@@ -2178,8 +2204,8 @@ int ayudante_desde(const char *de, char *m, size_t cabe)
 		snprintf(m, cabe, "SEGURIDAD dice: %s", sal);
 		return -1;
 	}
-	p_apunta("consola: el panel (puerto %d), %s", aj_puerto, strcmp(de, "tunel") ? "desde cualquier sitio" : "solo por Tailscale");
-	snprintf(m, cabe, "el puerto %d, abierto %s", aj_puerto, strcmp(de, "tunel") ? "desde cualquier sitio" : "solo por Tailscale (o WireGuard)");
+	p_apunta("consola: el panel (puerto %d), %s", aj_puerto, desde_texto(de));
+	snprintf(m, cabe, "el puerto %d, abierto %s", aj_puerto, desde_texto(de));
 	return 0;
 }
 
@@ -2410,7 +2436,7 @@ void asegura_puerto(int al_arrancar)
 	argv[3] = 0;
 	if (ejecuta(argv, 0, "/", sal, sizeof sal, 30) == 0)
 		p_apunta("%sel puerto del panel, %s (%s)%s", al_arrancar ? "al arrancar: " : "", quiere,
-			 strcmp(aj_desde, "todos") ? "solo Tailscale o WireGuard, y 127.0.0.1" : "abierto a Internet",
+			 !strcmp(aj_desde, "todos") ? "abierto a Internet" : !strcmp(aj_desde, "local") ? "solo la red de casa, y 127.0.0.1" : "solo Tailscale o WireGuard, y 127.0.0.1",
 			 otro ? ": estaba de otra manera en el cortafuegos y se ha arreglado" : "");
 	else
 		p_apunta("el puerto del panel: SEGURIDAD dice: %s", sal);

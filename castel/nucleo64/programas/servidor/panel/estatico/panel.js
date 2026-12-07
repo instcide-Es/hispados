@@ -177,8 +177,9 @@
     f.usuario.focus();
   }
 
-  function paso2(j) {
-    const d = j.datos, pend = d.pend;
+  function paso2(j, antes) {
+    // (el «pend» de la respuesta; si no lo trae, el de antes: alta-2fa)
+    const d = j.datos, pend = d.pend || antes;
     limpia();
     const err = el('p', { clase: 'error', role: 'alert', hidden: true });
     if (d.paso === 'alta-codigo') {
@@ -190,7 +191,7 @@
         ev.preventDefault();
         const r = await api('alta-2fa', { pend, codigo: f.codigo.value.trim() });
         if (r.estado !== 'bien') { err.textContent = '✖ ' + r.texto; err.hidden = false; return; }
-        paso2(r);
+        paso2(r, pend);
       });
       main.append(f); f.codigo.focus();
       return;
@@ -692,17 +693,24 @@
     const dd = d.datos;
     main.append(el('h2', { texto: 'Desde dónde se entra al panel' }));
     const internet = dd.desde === 'todos';
+    // (07/12/2026) tres: solo Tailscale, la red de casa (también una máquina
+    // virtual con reenvío de puertos) o Internet; antes una casilla, y con
+    // «la red de casa» guardar otra cosa (los minutos) lo pasaba a Tailscale
+    const ahora = internet ? el('span', { clase: 'estado mal' }, '⚠ DESDE INTERNET')
+      : dd.desde === 'local' ? el('span', { clase: 'estado bien' }, '✔ Solo desde la red de casa (y en el propio equipo)')
+        : el('span', { clase: 'estado bien' }, '✔ Solo por Tailscale (y en el propio equipo)');
+    const opc = (v, t) => el('option', { value: v, texto: t, selected: dd.desde === v });
     const fd = el('form', { clase: 'caja' },
-      el('p', null, 'El panel está en el puerto ', el('strong', { texto: String(dd.puerto) }), ' (con nginx y TLS delante). Ahora se ve: ',
-        internet ? el('span', { clase: 'estado mal' }, '⚠ DESDE INTERNET') : el('span', { clase: 'estado bien' }, '✔ Solo por Tailscale (y en el propio equipo)')),
-      el('label', { clase: 'opcion' }, el('input', { type: 'checkbox', name: 'internet', checked: internet }), 'Abrir el panel a Internet'),
+      el('p', null, 'El panel está en el puerto ', el('strong', { texto: String(dd.puerto) }), ' (con nginx y TLS delante). Ahora se ve: ', ahora),
+      el('label', { for: 's-de', texto: 'Desde dónde se abre el panel' }),
+      el('select', { id: 's-de', name: 'desde' }, opc('tunel', 'Solo por Tailscale o WireGuard (lo recomendado)'), opc('local', 'Solo desde la red de casa (no desde Internet)'), opc('todos', 'Desde cualquier sitio (Internet)')),
       el('p', { clase: 'ayuda', texto: '⚠ Abierto a Internet, cualquiera puede intentar entrar (con la contraseña y el 2FA de por medio, y los vetos). Lo recomendado: solo por Tailscale. Cambiarlo pide el código de tu aplicación.' }),
       el('label', { for: 's-m', texto: 'La sesión caduca tras estos minutos sin usarla' }), el('input', { id: 's-m', name: 'min', inputmode: 'numeric', value: String(dd.sesion_min) }),
       el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '✔ Guardar'),
         boton('Poner nginx delante (TLS)', '◉', async () => { const r = await haz('panel-nginx', {}); if (r.estado === 'bien') ir('seguridad'); }, '')));
     fd.addEventListener('submit', async (ev) => {
       ev.preventDefault();
-      const quiere = fd.internet.checked ? 'todos' : 'tunel';
+      const quiere = fd.desde.value;
       if (quiere === 'todos' && !internet && !(await pregunta('El panel se verá desde todo Internet: cualquiera podrá intentar entrar. ¿Seguro? (Lo recomendado es dejarlo solo por Tailscale.)', 'Abrir a Internet'))) return;
       haz('ajustes', { desde: quiere, sesion_min: fd.min.value.trim() }, () => ir('seguridad'));
     });

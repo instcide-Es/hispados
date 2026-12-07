@@ -188,8 +188,9 @@ mira(m is not None, '«PANEL alta anamaria» (en la consola) da un código de al
 codigo_alta = m.group(1) if m else ''
 j = n.api('alta-2fa', {'pend': pend, 'codigo': codigo_alta})
 sec = j['datos'].get('secreto', '')
-mira(j['estado'] == 'bien' and j['datos'].get('paso') == 'alta' and len(sec) == 32 and j['datos'].get('uri', '').startswith('otpauth://totp/') and j.get('qr', '').startswith('<svg'),
-     'con el código de alta: el secreto (32 letras de base32: 160 bits), la dirección otpauth y el QR en SVG', j)
+mira(j['estado'] == 'bien' and j['datos'].get('paso') == 'alta' and len(sec) == 32 and j['datos'].get('uri', '').startswith('otpauth://totp/') and j.get('qr', '').startswith('<svg')
+     and j['datos'].get('pend') == pend,
+     'con el código de alta: el secreto (32 letras de base32: 160 bits), la dirección otpauth, el QR en SVG y el mismo «pend» (la página lo toma de aquí)', j)
 if modo == 'anfitrion':
     # de un solo uso: otra entrada con el mismo código de alta, no
     nx = Nav(ip=ip_nueva())
@@ -231,6 +232,14 @@ if modo == 'qemu':
     ab3 = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
     mira(j['estado'] == 'bien' and 'INTERNET' in j['texto'] and ab2 and ab2[0]['desde'] == 'todos' and j2['estado'] == 'bien' and ab3 and ab3[0]['desde'] == 'tunel',
          'Seguridad: «abrir a Internet» (8443/tcp:todos) y volver a solo Tailscale', (j, ab2, j2, ab3))
+    # (07/12/2026) la red de casa (8443/tcp:local): lo de una máquina virtual con reenvío de puertos
+    j = n.api('ajustes', {'desde': 'local'})
+    ab4 = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    dl = n.api('dosf')['datos'].get('desde')
+    j2 = n.api('ajustes', {'desde': 'tunel'})
+    jm = n.api('ajustes', {'desde': 'casa'})
+    mira(j['estado'] == 'bien' and 'red de casa' in j['texto'] and ab4 and ab4[0]['desde'] == 'local' and dl == 'local' and j2['estado'] == 'bien' and jm['estado'] != 'bien',
+         'Seguridad: «solo desde la red de casa» (8443/tcp:local) y volver a solo Tailscale; «casa», no vale', (j, ab4, dl, j2, jm))
 
 # Servicios: sin CSRF, no; con él, parar y arrancar
 servs = {x['nombre']: x for x in d.get('servicios', [])}

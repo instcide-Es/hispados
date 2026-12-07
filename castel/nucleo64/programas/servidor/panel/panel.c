@@ -12,7 +12,7 @@
  *   [fase 3, Hispa-Servidor]
  *   PANEL --primera [CUENTA]         la primera entrada guiada (uid 0; la arranca ENTRAR)
  *   PANEL primera [CUENTA]           (administrador) repetirla
- *   PANEL desde tunel|todos          (administrador) desde dónde se abre el panel
+ *   PANEL desde tunel|local|todos    (administrador) desde dónde se abre el panel
  *   PANEL nginx                      (administrador) nginx delante del panel (TLS, 8443)
  */
 #define _GNU_SOURCE
@@ -823,7 +823,8 @@ int main(int argc, char **argv)
 	       "  ADMIN PANEL 2fa CUENTA        dar de alta el segundo paso (2FA) aquí, en la consola\n"
 	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (15 minutos, una vez)\n"
 	       "  ADMIN PANEL 2fa-quita CUENTA  quitarlo (si se ha perdido el móvil y los códigos)\n"
-	       "  ADMIN PANEL desde tunel|todos desde dónde se abre el panel (solo Tailscale, o Internet)\n"
+	       "  ADMIN PANEL desde tunel|local|todos  desde dónde se abre el panel\n"
+	       "                                (solo Tailscale, la red de casa, o Internet)\n"
 	       "  ADMIN PANEL nginx             nginx delante del panel (TLS en el puerto 8443)\n"
 	       "  ADMIN PANEL primera           repetir la primera entrada guiada\n"
 	       "  PANEL huella                  la huella SHA-256 del certificado del panel\n"
