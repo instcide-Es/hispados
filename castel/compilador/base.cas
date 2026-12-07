@@ -910,7 +910,15 @@ módulo Base
     público función bloque(párrafos: Párrafos): Segmento
         variable s: Segmento
         s := pedir(párrafos)
-        si s = 0 entonces sin_memoria("no queda memoria libre para las tablas del compilador") fin
+        si s = 0 entonces
+            ; (CASTEL32-REF32) y, en 32 y 64 bits, cuánta hace falta (TXT_MEM_SISTEMA,
+            ; vacío en el de 16 bits: los mismos textos que antes)
+            n_mens := 0
+            m("no hay memoria: ")
+            m("no queda memoria libre para las tablas del compilador")
+            m(TXT_MEM_SISTEMA)
+            falla_sin_más()
+        fin
         devolver s
     fin
 

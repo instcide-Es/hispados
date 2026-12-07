@@ -43,11 +43,12 @@ módulo Medidas
     ; (CASTEL32-REF32) los textos de la memoria por trozos (Base y --gasto)
     público constante TXT_MEM_ÁRBOL = "no hay memoria para compilar esto (el árbol ya tiene "
     público constante TXT_MEM_NUDOS = " nudos, "
-    público constante TXT_MEM_K = " K, y no se puede pedir más)"
+    público constante TXT_MEM_K = " K, y no se puede pedir más). Para compilar el sistema hacen falta 8 MB"
     público constante TXT_MEM_TABLAS = "no hay memoria para compilar esto (las tablas del compilador ya tienen "
     público constante TXT_PEDIDO_ÁRBOL = "      (pedido para el árbol: "
     público constante TXT_PEDIDO_TABLAS = " K; para las otras tablas: "
     público constante TXT_PEDIDO_FIN = " K)\r\n"
+    público constante TXT_MEM_SISTEMA = ". Para compilar el sistema hacen falta 8 MB"
     público constante CUBOS_AT = 4096
     público constante CUBOS_CAD = 4096
     público constante MÓDULOS = 200             ; por programa (lo más: 255, se guardan en un octeto)
