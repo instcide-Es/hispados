@@ -44,7 +44,9 @@
  *   núcleo (/dev/cortafuegos, «veta=IP:S») 10 minutos, y cada vez que vuelve
  *   a pasar, el doble (hasta 24 h). «--veta N/S» (N fallos, S segundos;
  *   «--veta no», sin vetos) o «sshd_veta=N/S» en los ajustes. Y el tope de
- *   conexiones por minuto desde una IP (10): «--por-minuto N».
+ *   conexiones por minuto desde una IP (10): «--por-minuto N». En IPv6, con
+ *   3 direcciones vetadas del mismo /64 en la ventana, el /64 entero
+ *   («veta=[PREFIJO::]/64:S»).
  * - [servidor] En la edición servidor (HISPA_EDICION=servidor) lo arranca el
  *   gestor de servicios (el servicio «sshd») y está encendido si los ajustes
  *   no dicen «sshd=no».
@@ -76,6 +78,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <grp.h>
 #include <poll.h>
 #include <signal.h>
@@ -93,12 +96,30 @@
 
 #define VENTANA 262144
 #define MAX_TROZO 32768
-#define MAX_A_LA_VEZ 4
+/* (auditoría 07/12/2026, ALTO) antes, 4 para todo el equipo, y una IP los
+ * ocupaba sin mandar nada (60 s cada vez) sin que contara para los vetos:
+ * nadie más entraba. Ahora 8 en total (cada entrada hace un Argon2id de
+ * 64 MB: 8 son 512 MB como mucho), 2 por IP, y lo que se queda callado
+ * cuenta para los vetos (monitor) */
+#define MAX_A_LA_VEZ 8	/* sin haber entrado todavía */
+#define MAX_POR_IP 2	/* sin haber entrado, de la misma IP (IPv6: del mismo /64) */
+#define MAX_POR_IP_TODAS 16	/* con las sesiones ya dentro, de la misma IP (o /64) */
+#define MAX_TOTAL 64	/* con las sesiones ya dentro */
+/* (tras DeepSeek) los Argon2id de 64 MB, de uno en uno en todo el equipo
+ * (un candado con flock): 8 a la vez eran 512 MB */
 
 extern char **environ;
 
 static struct ssh S;
 static u8 m[SSH_CABE];
+static int fd_dentro = -1;	/* (auditoría 07/12/2026) al padre: «ya ha entrado» */
+static void avisa_dentro(void);
+/* (auditoría 07/12/2026, MEDIO) una contraseña de mentira, hecha una vez al
+ * arrancar: con un usuario que no existe (o sin contraseña) se comprueba
+ * contra ella, para que tarde lo mismo (antes no se hacía el Argon2id y se
+ * sabía por el tiempo qué cuentas hay) */
+static char phc_falso[200];
+static int comprueba_en_fila(const char *clave, const char *hash);
 static char casa_raiz[200] = "/casa", ruta_seg[300], ruta_llave[300], ip_otro[64], llaves_arg[300];
 
 /* [fase 1] una dirección, IPv4 (como ::ffff:a.b.c.d) o IPv6 */
@@ -185,17 +206,99 @@ static void lee_veta(const char *v)
 		veta_n = n, veta_s = s;
 }
 
-static void veta(const dirip *ip, u32 s)
+/* la orden l (de k octetos) a /dev/cortafuegos; t, lo vetado (para decirlo).
+ * (auditoría 07/12/2026) Las pruebas en el anfitrión (sin separar), con
+ * HISPA_SSHD_CORTAFUEGOS=ARCHIVO, la apuntan ahí en vez de mandarla */
+static void orden_cf(const char *l, int k, const char *t)
 {
-	char t[64], l[100];
-	int f, k;
-	dir_a_texto(ip, t, sizeof t);
-	k = snprintf(l, sizeof l, "veta=%s:%u\n", t, s);
-	f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
+	const char *e = getenv("HISPA_SSHD_CORTAFUEGOS");
+	int f;
+	if (e && e[0] && getenv("HISPA_SSHD_SIN_SEPARAR"))
+		f = open(e, O_WRONLY | O_CLOEXEC | O_APPEND | O_CREAT, 0600);
+	else
+		f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
 	if (f < 0 || write(f, l, k) != k)
 		h_apunta("%s: no se puede vetar en el cortafuegos (%s)", t, strerror(errno));
 	if (f >= 0)
 		close(f);
+}
+
+static void veta(const dirip *ip, u32 s)
+{
+	char t[64], l[100];
+	int k;
+	dir_a_texto(ip, t, sizeof t);
+	/* (auditoría 07/12/2026, ALTO) la IPv6, entre corchetes: es lo que
+	 * entiende /dev/cortafuegos (cortaf64.cas, orden_veto); sin ellos, los
+	 * segundos se leían como un grupo más de la dirección, la orden daba
+	 * EINVAL y una IPv6 no se vetaba nunca */
+	k = snprintf(l, sizeof l, es_v4(ip) ? "veta=%s:%u\n" : "veta=[%s]:%u\n", t, s);
+	orden_cf(l, k, t);
+}
+
+/* (auditoría 07/12/2026, M4) en IPv6, quien tiene una dirección tiene su /64
+ * entero (2^64), y vetarlas una a una no le frena: con VETA64_N direcciones
+ * distintas del mismo /64 vetadas en la ventana de los vetos (veta_s), el /64
+ * entero, «veta=[PREFIJO::]/64:S» (cortaf64.cas), lo mismo de tiempo que el
+ * de una IP (y el doble cada vez que vuelve, hasta 24 h). Las de enlace
+ * (fe80::/10) no: son de todos los de la red (también del router) */
+#define VETA64_N 3
+static struct { u8 p[8], ids[VETA64_N][8]; u32 usada, n, desde, nivel, ultimo; } red64[32];
+
+static void cuenta_64(const dirip *ip)
+{
+	u32 ahora = h_tics(), i, viejo = 0, k, s;
+	dirip p;
+	char t[64], l[100];
+	int n;
+	if (es_v4(ip) || (ip->a[0] == 0xFE && (ip->a[1] & 0xC0) == 0x80))
+		return;
+	for (k = 0; k < 8 && !ip->a[k]; k++)
+		;
+	if (k == 8)
+		return;	/* (::/64: ::1 y las de IPv4 de dentro) */
+	for (i = 0; i < 32; i++)
+		if (red64[i].usada && !memcmp(red64[i].p, ip->a, 8))
+			break;
+	if (i == 32) {
+		for (i = 0; i < 32 && red64[i].usada; i++)
+			;
+		if (i == 32) {
+			for (i = 1; i < 32; i++)
+				if (red64[i].ultimo < red64[viejo].ultimo)
+					viejo = i;
+			i = viejo;
+		}
+		memset(&red64[i], 0, sizeof red64[i]);
+		red64[i].usada = 1;
+		memcpy(red64[i].p, ip->a, 8);
+	}
+	if (red64[i].ultimo && ahora - red64[i].ultimo > 86400u * h_hz)
+		red64[i].nivel = 0;
+	red64[i].ultimo = ahora;
+	if (!red64[i].n || ahora - red64[i].desde > (u32)veta_s * h_hz) {
+		red64[i].n = 0;
+		red64[i].desde = ahora;
+	}
+	for (k = 0; k < red64[i].n; k++)
+		if (!memcmp(red64[i].ids[k], ip->a + 8, 8))
+			return;	/* (la misma otra vez: no suma) */
+	memcpy(red64[i].ids[red64[i].n++], ip->a + 8, 8);
+	if (red64[i].n < VETA64_N)
+		return;
+	s = veta_s;
+	for (k = 0; k < red64[i].nivel && s < 86400; k++)
+		s *= 2;
+	if (s > 86400)
+		s = 86400;
+	p = *ip;
+	memset(p.a + 8, 0, 8);
+	inet_ntop(AF_INET6, p.a, t, sizeof t);
+	h_apunta("[%s]/64: %u direcciones distintas vetadas en %u s: el /64 entero, vetado %u s en el cortafuegos (la %u.ª vez)", t, red64[i].n, (u32)veta_s, s, red64[i].nivel + 1);
+	n = snprintf(l, sizeof l, "veta=[%s]/64:%u\n", t, s);
+	orden_cf(l, n, t);
+	red64[i].nivel++;
+	red64[i].n = 0;
 }
 
 /* una conexión de ip acabada sin entrar */
@@ -235,6 +338,7 @@ static void fallo_de(const dirip *ip)
 		veta(ip, s);
 		malos[i].nivel++;
 		malos[i].n = 0;
+		cuenta_64(ip);
 	}
 }
 
@@ -443,10 +547,13 @@ static int clave_ok(const char *usuario, const u8 *c, u32 nc, int *k_)
 		return r[0];
 	}
 	k = cu_busca(U, n_usuarios, usuario);
-	if (k >= 0 && U[k].clave[0] && nc < sizeof clave) {
+	if (nc < sizeof clave) {
 		memcpy(clave, c, nc);
 		clave[nc] = 0;
-		bien = cu_comprueba(clave, U[k].clave) == 1;
+		if (k >= 0 && U[k].clave[0])
+			bien = comprueba_en_fila(clave, U[k].clave) == 1;
+		else if (phc_falso[0])
+			comprueba_en_fila(clave, phc_falso);	/* (lo mismo de tiempo) */
 		cu_borra(clave, sizeof clave);
 	}
 	*k_ = k;
@@ -1233,8 +1340,12 @@ static int baja_a(int k, unsigned uid)
 		return -1;
 	if (uid != 0 && (setuid(0) == 0 || seteuid(0) == 0))
 		return -1;
-	if (uid != 0)
-		prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+	/* (auditoría 07/12/2026) el hijo de la red, PR_SET_NO_NEW_PRIVS, y
+	 * comprobado: con él, el núcleo no eleva al ejecutar (ADMIN, USUARIOS);
+	 * antes lo aceptaba sin guardarlo. La sesión de un usuario, no: ahora que
+	 * vale, le quitaría ADMIN (como sudo por SSH) */
+	if (k < 0 && uid != 0 && (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1))
+		return -1;
 	return 0;
 }
 
@@ -1329,12 +1440,13 @@ static int monitor(int mfd, pid_t red, u32 s)
 				break;
 			r = 0;
 			ku = n_usuarios >= 0 && con_contrasena ? cu_busca(U, n_usuarios, u) : -1;
-			if (ku >= 0 && U[ku].clave[0]) {
-				memcpy(clave, d + k, n - k);
-				clave[n - k] = 0;
-				r = cu_comprueba(clave, U[ku].clave) == 1;
-				cu_borra(clave, sizeof clave);
-			}
+			memcpy(clave, d + k, n - k);
+			clave[n - k] = 0;
+			if (ku >= 0 && U[ku].clave[0])
+				r = comprueba_en_fila(clave, U[ku].clave) == 1;
+			else if (phc_falso[0])
+				comprueba_en_fila(clave, phc_falso);	/* (lo mismo de tiempo) */
+			cu_borra(clave, sizeof clave);
 			cu_borra(d, n);
 			if (r) {
 				entra = ku;
@@ -1364,8 +1476,12 @@ static int monitor(int mfd, pid_t red, u32 s)
 		h_cerrar_red(s);
 		close(mfd);
 		cu_borra(U, sizeof U);
-		/* sin entrar: cuenta para los vetos si ya se hablaba (no si ni el intercambio) */
-		return hay_sesion ? 2 : 1;
+		/* (auditoría 07/12/2026, tras DeepSeek) sin entrar: SIEMPRE cuenta
+		 * para los vetos. Antes no contaba si no llegaba al intercambio (y
+		 * así una IP ocupaba los huecos callada, gratis, cerrando antes de
+		 * cualquier plazo) */
+		(void)hay_sesion;
+		return 2;
 	}
 	waitpid(red, &st, 0);
 	quien = entra;
@@ -1388,6 +1504,8 @@ static int monitor(int mfd, pid_t red, u32 s)
 		}
 		mon_fd = mfd;
 		S.firma_fuera = firma_por_monitor;
+		if (fd_dentro >= 0)
+			close(fd_dentro), fd_dentro = -1;
 		_exit(dentro_sesion(s));
 	}
 	h_cerrar_red(s);
@@ -1396,6 +1514,7 @@ static int monitor(int mfd, pid_t red, u32 s)
 		close(mfd);
 		return 1;
 	}
+	avisa_dentro();	/* (auditoría 07/12/2026) ya no ocupa un hueco de «sin entrar» */
 	/* (el monitor, mientras dure: solo firma, y como mucho una vez por minuto) */
 	{
 		u32 ultima = 0;
@@ -1437,6 +1556,7 @@ static int conexion(u32 s, const dirip *ip)
 			h_cerrar_red(s);
 			return 2;	/* [servidor] (no ha sabido entrar: cuenta para los vetos) */
 		}
+		avisa_dentro();
 		return dentro_sesion(s);
 	}
 	/* [fase 1] la separación de privilegios */
@@ -1449,6 +1569,8 @@ static int conexion(u32 s, const dirip *ip)
 	if (red == 0) {
 		/* el hijo de la red: sin la llave del equipo, sin las contraseñas, uid 110 */
 		close(par[0]);
+		if (fd_dentro >= 0)	/* (que no pueda decir «ya ha entrado») */
+			close(fd_dentro), fd_dentro = -1;
 		mon_fd = par[1];
 		crypto_wipe(S.host_secreta, 64);
 		cu_borra(U, sizeof U);
@@ -1561,13 +1683,78 @@ static int acepta(int l, int ms, dirip *ip)
 	return s;
 }
 
+/* (auditoría 07/12/2026) cada conexión viva: de qué IP, y si ya ha entrado
+ * (lo dice el monitor por la tubería fd: «S»); las que han entrado no
+ * cuentan para MAX_A_LA_VEZ ni MAX_POR_IP (un administrador con varias
+ * sesiones), como MaxStartups de OpenSSH */
+struct hueco { pid_t pid; dirip ip; int fd; int dentro; };
+
+static void avisa_dentro(void)
+{
+	if (fd_dentro >= 0) {
+		if (write(fd_dentro, "S", 1) < 0) {}
+		close(fd_dentro);
+		fd_dentro = -1;
+	}
+}
+
+/* (tras DeepSeek) la misma IPv4, o el mismo /64 de IPv6 (quien tiene una
+ * IPv6 suele tener el /64 entero) */
+static int misma_red(const dirip *a, const dirip *b)
+{
+	if (es_v4(a) || es_v4(b))
+		return !memcmp(a, b, sizeof *a);
+	return !memcmp(a->a, b->a, 8);
+}
+
+/* cuántas hay de esa red (ip NULL: de todas); solo_fuera: solo las que no
+ * han entrado */
+static int cuantas(const struct hueco *q, unsigned n, const dirip *ip, int solo_fuera)
+{
+	unsigned k;
+	int c = 0;
+	for (k = 0; k < n; k++)
+		if (q[k].pid && (!solo_fuera || !q[k].dentro) && (!ip || misma_red(&q[k].ip, ip)))
+			c++;
+	return c;
+}
+
+/* un Argon2id, con el candado de todo el equipo */
+static int comprueba_en_fila(const char *clave, const char *hash)
+{
+	char r[320];
+	int f, b;
+	snprintf(r, sizeof r, "%s/.hispa/ssh/argon2.candado", casa_raiz);
+	f = open(r, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (f >= 0 && flock(f, LOCK_EX) < 0) {
+		close(f);
+		f = -1;
+	}
+	b = cu_comprueba(clave, hash);
+	if (f >= 0)
+		close(f);	/* (suelta el candado) */
+	return b;
+}
+
 static int servicio(int una)
 {
 	int l = escucha(puerto), s;
 	dirip ip;
 	int hijos = 0;
 	char h[64];
-	static struct { pid_t pid; dirip ip; } de_quien[MAX_A_LA_VEZ * 4];
+	static struct hueco de_quien[MAX_TOTAL];
+	{	/* la contraseña de mentira (ver phc_falso), con una clave al azar */
+		u8 az[16];
+		char c[33];
+		int i;
+		h_azar(az, sizeof az);
+		for (i = 0; i < 16; i++)
+			snprintf(c + 2 * i, 3, "%02x", az[i]);
+		if (cu_hash(c, phc_falso, sizeof phc_falso))
+			phc_falso[0] = 0;
+		cu_borra(c, sizeof c);
+		cu_borra(az, sizeof az);
+	}
 
 	if (l < 0) {
 		h_apunta("no se puede escuchar en el puerto %u (¿ya hay otro?)", puerto);
@@ -1594,6 +1781,10 @@ static int servicio(int una)
 					if (WIFEXITED(st) && WEXITSTATUS(st) == 2)
 						fallo_de(&de_quien[k].ip);
 					de_quien[k].pid = 0;
+					if (de_quien[k].fd >= 0)
+						close(de_quien[k].fd);
+					de_quien[k].fd = -1;
+					de_quien[k].dentro = 0;
 					break;
 				}
 		}
@@ -1604,32 +1795,82 @@ static int servicio(int una)
 			close(l);
 			return conexion(s, &ip);
 		}
-		if (demasiadas(&ip) || hijos >= MAX_A_LA_VEZ) {
+		/* (auditoría 07/12/2026) primero los huecos (si no, los reintentos
+		 * rechazados contaban para el límite por minuto de esa IP) */
+		{	/* las que ya han entrado (el monitor lo ha dicho) */
+			unsigned k;
+			for (k = 0; k < MAX_TOTAL; k++)
+				if (de_quien[k].pid && !de_quien[k].dentro && de_quien[k].fd >= 0) {
+					char c;
+					if (read(de_quien[k].fd, &c, 1) == 1) {
+						de_quien[k].dentro = 1;
+						close(de_quien[k].fd);
+						de_quien[k].fd = -1;
+					}
+				}
+		}
+		/* (tras DeepSeek) el límite por minuto cuenta SIEMPRE (también las
+		 * rechazadas por los huecos), y el registro de rechazos, como mucho
+		 * uno por segundo */
+		int mucho = demasiadas(&ip);
+		if (hijos >= MAX_TOTAL || cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ
+		    || cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP
+		    || cuantas(de_quien, MAX_TOTAL, &ip, 0) >= MAX_POR_IP_TODAS || mucho) {
+			static u32 ultimo_dicho;
 			char t[64];
 			dir_a_texto(&ip, t, sizeof t);
-			if (hijos >= MAX_A_LA_VEZ)
-				h_apunta("%s: ya hay 4 a la vez: no se atiende", t);
-			else
-				h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
+			if (h_tics() - ultimo_dicho >= h_hz) {
+				ultimo_dicho = h_tics();
+				if (hijos >= MAX_TOTAL)
+					h_apunta("%s: ya hay %d a la vez: no se atiende", t, MAX_TOTAL);
+				else if (cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ)
+					h_apunta("%s: ya hay %d sin entrar: no se atiende", t, MAX_A_LA_VEZ);
+				else if (cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP)
+					h_apunta("%s: ya tiene %d sin entrar: no se atiende", t, MAX_POR_IP);
+				else if (cuantas(de_quien, MAX_TOTAL, &ip, 0) >= MAX_POR_IP_TODAS)
+					h_apunta("%s: ya tiene %d a la vez: no se atiende", t, MAX_POR_IP_TODAS);
+				else
+					h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
+			}
 			h_cerrar_red(s);
 			continue;
 		}
 		{
-			pid_t p = fork();
+			int pd[2] = { -1, -1 };
+			pid_t p;
+			if (pipe2(pd, O_CLOEXEC | O_NONBLOCK))
+				pd[0] = pd[1] = -1;
+			p = fork();
 			if (p == 0) {
+				unsigned k;
 				close(l);
+				if (pd[0] >= 0)
+					close(pd[0]);
+				/* (tras DeepSeek) las tuberías de las otras conexiones, fuera:
+				 * O_CLOEXEC no hace nada sin exec */
+				for (k = 0; k < MAX_TOTAL; k++)
+					if (de_quien[k].fd >= 0 && de_quien[k].pid)
+						close(de_quien[k].fd);
+				fd_dentro = pd[1];
 				_exit(conexion(s, &ip));
 			}
+			if (pd[1] >= 0)
+				close(pd[1]);
 			if (p > 0) {
 				unsigned k;
 				hijos++;
-				for (k = 0; k < sizeof de_quien / sizeof *de_quien; k++)
+				for (k = 0; k < MAX_TOTAL; k++)
 					if (!de_quien[k].pid) {
 						de_quien[k].pid = p;
 						de_quien[k].ip = ip;
+						de_quien[k].fd = pd[0];
+						de_quien[k].dentro = 0;
+						pd[0] = -1;
 						break;
 					}
 			}
+			if (pd[0] >= 0)
+				close(pd[0]);
 			h_cerrar_red(s);
 		}
 	}

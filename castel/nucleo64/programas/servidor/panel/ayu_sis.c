@@ -227,7 +227,7 @@ void a_registro_servicio(pet *p, resp *r)
 static const char *ruta_seguridad(void)
 {
 	static char r[400];
-	const char *e = getenv("HISPA_SEGURIDAD");
+	const char *e = p_env("HISPA_SEGURIDAD");
 	if (e && e[0])
 		copia(r, e, sizeof r);
 	else
@@ -251,7 +251,7 @@ static void val_seguridad(const char *clave, char *d, size_t cabe)
 
 static char *lee_cf(void)
 {
-	const char *e = getenv("HISPA_PANEL_CORTAFUEGOS_LEE");
+	const char *e = p_env("HISPA_PANEL_CORTAFUEGOS_LEE");
 	char *b = malloc(16384);
 	int f, n = 0, k;
 	if (!b)
@@ -477,7 +477,7 @@ static int ip_valida(const char *s, char *d, size_t cabe)
 
 static int escribe_cf(const char *l)
 {
-	const char *dev = getenv("HISPA_PANEL_CORTAFUEGOS");
+	const char *dev = p_env("HISPA_PANEL_CORTAFUEGOS");
 	int f = open(dev && dev[0] ? dev : "/dev/cortafuegos", O_WRONLY | O_CLOEXEC | (dev && dev[0] ? O_APPEND | O_CREAT : 0), 0600), n = strlen(l), k;
 	if (f < 0)
 		return -1;

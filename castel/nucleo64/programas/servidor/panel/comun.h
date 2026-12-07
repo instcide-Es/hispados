@@ -20,7 +20,12 @@ const char *p_sock(void);		/* /casa/.servicios/panel/ayudante.sock (HISPA_PANEL_
 const char *p_webs(void);		/* /casa/.servicios/nginx/webs (HISPA_PANEL_WEBS) */
 const char *p_registros(void);		/* /casa/.hispa/registro (HISPA_SERV_REGISTRO) */
 const char *p_progs(void);		/* HISPA_PROGS o «/» */
-int p_prueba(void);			/* HISPA_PANEL_PRUEBA=1: sin uid 0 (el anfitrión) */
+/* [auditoría A1] el nginx del panel (otro nginx, uid 150), fuera de las webs */
+const char *p_sock_nginx(void);		/* /casa/.servicios/panel/nginx.sock: nginx del panel → PANELD */
+const char *p_nginx_panel(void);	/* /casa/.servicios/nginx-panel: su carpeta (uid 150): la clave, el certificado */
+const char *p_conf(void);		/* /casa/.conf: lo que escribe root y leen los servicios */
+int p_prueba(void);			/* HISPA_PANEL_PRUEBA=1 y sin uid 0 (el anfitrión) */
+const char *p_env(const char *e);	/* getenv, solo en el modo de prueba (si no, NULL) */
 void p_apunta(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* ---- lo de siempre ---- */
@@ -94,7 +99,7 @@ char *qr_texto(const char *texto);					/* con ▀▄█ (la consola) */
 /* ---- HTTP ---- */
 typedef struct {
 	char metodo[8], ruta[1024], consulta[2048];
-	char galleta[160], csrf[80], origen[200], sitio[32], real_ip[64], navegador[160], host[200], tipo[100], upgrade[32], nginx[80], ws_clave[64], ws_version[8];
+	char galleta[160], csrf[80], origen[200], sitio[32], real_ip[64], navegador[160], host[200], tipo[100], upgrade[32], ws_proto[200], ws_clave[64], ws_version[8];
 	size_t largo;			/* Content-Length */
 	int cerrar;			/* Connection: close (o HTTP/1.0) */
 	int hay_largo;

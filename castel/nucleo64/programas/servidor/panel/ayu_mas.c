@@ -21,7 +21,7 @@
 const char *ruta_cron(void)
 {
 	static char r[400];
-	const char *e = getenv("HISPA_PANEL_CRON");
+	const char *e = p_env("HISPA_PANEL_CRON");
 	if (e && e[0])
 		copia(r, e, sizeof r);
 	else
@@ -148,7 +148,7 @@ void a_tarea_quita(pet *p, resp *r)
 static const char *mdb_cnf(void)
 {
 	static char r[300];
-	const char *e = getenv("HISPA_PANEL_MARIADB_CNF");
+	const char *e = p_env("HISPA_PANEL_MARIADB_CNF");
 	snprintf(r, sizeof r, "--defaults-extra-file=%s", e && e[0] ? e : MDB_CARPETA "/root.cnf");
 	return r;
 }

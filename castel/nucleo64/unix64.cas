@@ -637,7 +637,9 @@ módulo Unix64
         variable a, t: puntero a byte
         variable i: nat64
         variable r: ent64
-        si nl = 0 o n[0] = 0 o us_n = 0 entonces devolver 0 fin
+        ; ((auditoría 07/12/2026) sin cuentas también: vfs_permiso lo mira, y a
+        ; un uid de servicio no le deja tampoco entonces)
+        si nl = 0 o n[0] = 0 entonces devolver 0 fin
         a := puntero(nat64(reserva(2 * 1024 + 8)))
         si a = nulo entonces devolver ENOMEM fin
         t := puntero(nat64(a) + 1024)

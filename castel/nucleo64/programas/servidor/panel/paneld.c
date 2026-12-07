@@ -2,12 +2,22 @@
  * nucleo64/programas/servidor/panel/paneld.c - el Panel Hispa: PANELD
  * (PANEL --servicio, el servicio «panel», uid 150; docs/64/PANEL.md).
  *
- * HTTP/1.1 en 127.0.0.1:8090 (nginx delante, con TLS); un proceso hijo por
- * conexión (16 a la vez como mucho), con sus plazos. Sirve la interfaz (que va
- * dentro del programa) y pasa cada POST /api/ACCION al ayudante como un
- * mensaje: la acción, la galleta, el CSRF, la IP y el navegador, y los
- * argumentos. No decide nada de seguridad que no sea del HTTP: eso es del
- * ayudante. */
+ * HTTP/1.1 en un socket de Unix (/casa/.servicios/panel/nginx.sock: el nginx
+ * del panel, con TLS, delante) y en 127.0.0.1:8090 (desde el propio equipo);
+ * un proceso hijo por conexión (16 a la vez como mucho), con sus plazos. Sirve
+ * la interfaz (que va dentro del programa) y pasa cada POST /api/ACCION al
+ * ayudante como un mensaje: la acción, la galleta, el CSRF, la IP y el
+ * navegador, y los argumentos. No decide nada de seguridad que no sea del
+ * HTTP: eso es del ayudante.
+ *
+ * [auditoría A1, M1, M2] La IP: por el socket de Unix, la de X-Real-IP (la
+ * pone el nginx del panel), y solo si el otro lado es de nuestro uid
+ * (SO_PEERCRED: el nginx del panel corre como «panel»; las webs y PHP, como
+ * «web», ni ven la carpeta). Por TCP, la de la conexión (127.0.0.1), diga lo
+ * que diga X-Real-IP. Ya no hay marca X-Hispa-Nginx (un secreto que PHP podía
+ * leer), ni acción «nginx-secreto». nginx no sabe mandar el PROXY protocol en
+ * proxy_pass (solo en «stream», que no va compilado): por eso la cabecera,
+ * de la que solo se fía por el socket. */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <errno.h>
@@ -22,6 +32,7 @@
 #include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include "comun.h"
@@ -38,7 +49,6 @@ struct estatico {
 };
 extern const struct estatico ESTATICO[];
 
-static char secreto[80];
 static int directo;		/* --directo: sin nginx (las pruebas), Origin «http://» */
 
 /* ---- hablar con el ayudante ---- */
@@ -70,26 +80,6 @@ static int al_ayudante(int n, const char **v, const uint32_t *l, msg *m)
 	r = msg_lee(fd, m, PANEL_MAX_MSG, 180000);
 	close(fd);
 	return r < 0 || m->n < 4 ? -1 : 0;
-}
-
-static void pide_secreto(void)
-{
-	const char *v[5] = { "nginx-secreto", "", "", "127.0.0.1", "" };
-	msg m;
-	if (secreto[0] || al_ayudante(5, v, 0, &m) < 0)
-		return;
-	{
-		const char *x = strstr(m.v[2], "\"secreto\":\"");
-		if (x) {
-			x += 11;
-			size_t n = strcspn(x, "\"");
-			if (n == 64) {
-				memcpy(secreto, x, 64);
-				secreto[64] = 0;
-			}
-		}
-	}
-	msg_lib(&m);
 }
 
 /* ---- responder ---- */
@@ -333,14 +323,21 @@ static int ws_manda(int fd, uint8_t op, const uint8_t *d, size_t n)
 {
 	uint8_t c[10];
 	size_t k = 2;
+	int i;
 	c[0] = 0x80 | op;
 	if (n < 126)
 		c[1] = (uint8_t)n;
-	else {
+	else if (n < 65536) {
 		c[1] = 126;
 		c[2] = (uint8_t)(n >> 8);
 		c[3] = (uint8_t)n;
 		k = 4;
+	} else {
+		/* (el pong de un ping de 65536: 64 bits; antes salía la longitud 0) */
+		c[1] = 127;
+		for (i = 0; i < 8; i++)
+			c[2 + i] = (uint8_t)((uint64_t)n >> (56 - 8 * i));
+		k = 10;
 	}
 	return escribe_todo(fd, c, k) < 0 || (n && escribe_todo(fd, d, n) < 0) ? -1 : 0;
 }
@@ -365,7 +362,23 @@ static void terminal(int fd, const http_pet *p, const char *ip, int tls)
 		error_json(fd, 400, "WebSocket mal pedido.", 1);
 		return;
 	}
-	form_val(p->consulta, strlen(p->consulta), "csrf", csrf, sizeof csrf);
+	/* [auditoría B8] el CSRF, en Sec-WebSocket-Protocol («hispa-terminal,
+	 * csrf-XXXX»: lo que deja poner el navegador), no en la dirección (que
+	 * queda en los registros de nginx) */
+	{
+		const char *x = p->ws_proto;
+		while (*x) {
+			size_t e;
+			while (*x == ' ' || *x == ',')
+				x++;
+			e = strcspn(x, " ,");
+			if (e > 5 && e - 5 < sizeof csrf && !strncmp(x, "csrf-", 5)) {
+				memcpy(csrf, x + 5, e - 5);
+				csrf[e - 5] = 0;
+			}
+			x += e;
+		}
+	}
 	v[0] = "terminal";
 	v[1] = p->galleta;
 	v[2] = csrf;
@@ -400,7 +413,8 @@ static void terminal(int fd, const http_pet *p, const char *ip, int tls)
 	snprintf(t, sizeof t, "%s%s", p->ws_clave, GUID);
 	sha1(t, strlen(t), h);
 	base64_cod(h, 20, acc, sizeof acc);
-	snprintf(cab, sizeof cab, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", acc);
+	snprintf(cab, sizeof cab, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n%s\r\n", acc,
+		 strstr(p->ws_proto, "hispa-terminal") ? "Sec-WebSocket-Protocol: hispa-terminal\r\n" : "");
 	if (escribe_todo(fd, cab, strlen(cab)) < 0) {
 		close(pty);
 		return;
@@ -491,7 +505,20 @@ static int lee_hasta(int fd, char *b, size_t cabe, size_t *n, int64_t fin, const
 	}
 }
 
-static void conexion(int fd, const char *ip_par)
+/* la IP que dice el nginx del panel (X-Real-IP): una de verdad, o nada */
+static int ip_de_nginx(const char *s, char *d, size_t cabe)
+{
+	unsigned char b[16];
+	if (inet_pton(AF_INET, s, b) == 1)
+		return inet_ntop(AF_INET, b, d, cabe) ? 0 : -1;
+	if (inet_pton(AF_INET6, s, b) == 1)
+		return inet_ntop(AF_INET6, b, d, cabe) ? 0 : -1;
+	return -1;
+}
+
+/* por_nginx: la conexión llega por el socket de Unix del nginx del panel
+ * (SO_PEERCRED ya mirado): con TLS, y su X-Real-IP vale */
+static void conexion(int fd, const char *ip_par, int por_nginx)
 {
 	static char cab[MAX_CAB + 1];
 	size_t n = 0;
@@ -500,7 +527,7 @@ static void conexion(int fd, const char *ip_par)
 		http_pet p;
 		size_t fin_cab = 0, max;
 		char *cuerpo = 0, ip[64];
-		int e, r, cabeza, por_nginx;
+		int e, r, cabeza;
 		e = lee_hasta(fd, cab, MAX_CAB, &n, ahora_mono_ms() + (veces ? 15000 : 10000), "\r\n\r\n", &fin_cab);
 		if (e == -2) {
 			error_json(fd, 431, "Cabeceras demasiado grandes.", 1);
@@ -516,12 +543,14 @@ static void conexion(int fd, const char *ip_par)
 			return;
 		}
 		cabeza = !strcmp(p.metodo, "HEAD");
-		/* la IP: la de la conexión; detrás de nginx (127.0.0.1 con su marca), la que dice nginx */
-		/* (y si viene de nginx, ha venido con TLS: el Origin es https://) */
+		/* la IP: por TCP, la de la conexión (X-Real-IP no se cree); por el
+		 * socket del nginx del panel, la que dice nginx (y ha venido con TLS:
+		 * el Origin es https://); sin una IP buena, no */
 		copia(ip, ip_par, sizeof ip);
-		por_nginx = (!strcmp(ip_par, "127.0.0.1") || !strcmp(ip_par, "::1")) && secreto[0] && iguales_ct(p.nginx, secreto);
-		if (por_nginx && p.real_ip[0])
-			copia(ip, p.real_ip, sizeof ip);
+		if (por_nginx && ip_de_nginx(p.real_ip, ip, sizeof ip) < 0) {
+			error_json(fd, 400, "Falta la IP (X-Real-IP) del nginx del panel.", 1);
+			return;
+		}
 		if (p.largo) {
 			size_t ya = n - fin_cab, k;
 			cuerpo = malloc(p.largo + 1);
@@ -545,12 +574,12 @@ static void conexion(int fd, const char *ip_par)
 		} else
 			cuerpo = 0;
 		if (!strcmp(p.metodo, "GET") && !strcmp(p.ruta, "/api/terminal") && !strcasecmp(p.upgrade, "websocket")) {
-			terminal(fd, &p, ip, por_nginx || !directo);
+			terminal(fd, &p, ip, por_nginx);
 			free(cuerpo);
 			return;
 		}
 		if (!strcmp(p.metodo, "POST") && !strncmp(p.ruta, "/api/", 5))
-			r = api(fd, &p, ip, cuerpo ? cuerpo : (char *)"", p.largo, 0, por_nginx || !directo);
+			r = api(fd, &p, ip, cuerpo ? cuerpo : (char *)"", p.largo, 0, por_nginx);
 		else if (!strcmp(p.metodo, "POST"))
 			r = error_json(fd, 404, "No hay nada aquí.", 0);
 		else {
@@ -637,9 +666,38 @@ static int escucha(const char *ip, int puerto)
 	return -1;
 }
 
+/* el socket de Unix del nginx del panel (en la carpeta del panel: en Hispa-64
+ * solo la ven los procesos del uid «panel»; aquí, además, 0600) */
+static int escucha_unix(const char *ruta)
+{
+	struct sockaddr_un a;
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	mode_t m;
+	if (fd < 0)
+		return -1;
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	if (strlen(ruta) >= sizeof a.sun_path) {
+		close(fd);
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	copia(a.sun_path, ruta, sizeof a.sun_path);
+	unlink(ruta);
+	m = umask(077);
+	if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 32) < 0) {
+		umask(m);
+		close(fd);
+		return -1;
+	}
+	umask(m);
+	chmod(ruta, 0600);
+	return fd;
+}
+
 int paneld_main(int argc, char **argv)
 {
-	int puerto = PANEL_PUERTO, i, fds[2], nf = 0;
+	int puerto = PANEL_PUERTO, i, fds[3], nf = 0, fu;
 	const char *dir = 0;
 	struct sigaction sa;
 	for (i = 0; i < argc; i++) {
@@ -664,6 +722,13 @@ int paneld_main(int argc, char **argv)
 	sa.sa_handler = al_hijo;
 	sa.sa_flags = SA_RESTART | SA_NOCLDSTOP;
 	sigaction(SIGCHLD, &sa, 0);
+	/* (el primero, el socket del nginx del panel) */
+	fu = escucha_unix(p_sock_nginx());
+	if (fu < 0) {
+		p_apunta("no se puede escuchar en %s: %s", p_sock_nginx(), strerror(errno));
+		return 1;
+	}
+	fds[nf++] = fu;
 	fds[nf] = escucha("127.0.0.1", puerto);
 	if (fds[nf] < 0) {
 		p_apunta("no se puede escuchar en 127.0.0.1:%d: %s", puerto, strerror(errno));
@@ -689,11 +754,10 @@ int paneld_main(int argc, char **argv)
 		directo = 1;
 		p_apunta("[!] --directo: también en %s, SIN TLS (solo para pruebas)", dir);
 	}
-	pide_secreto();
-	p_apunta("el panel, en 127.0.0.1:%d (uid %u; el ayudante en %s; %s)", puerto, (unsigned)geteuid(), p_sock(),
-		 secreto[0] ? "con la marca de nginx" : "aún sin la marca de nginx");
+	p_apunta("el panel, en 127.0.0.1:%d (uid %u; el ayudante en %s; nginx por %s, solo del uid %u)", puerto, (unsigned)geteuid(), p_sock(),
+		 p_sock_nginx(), (unsigned)geteuid());
 	while (!acaba) {
-		struct pollfd q[2];
+		struct pollfd q[3];
 		int k;
 		for (k = 0; k < nf; k++) {
 			q[k].fd = fds[k];
@@ -706,14 +770,24 @@ int paneld_main(int argc, char **argv)
 			struct sockaddr_storage a;
 			socklen_t la = sizeof a;
 			char ip[64] = "?";
-			int fd;
+			int fd, por_nginx = fds[k] == fu;
 			pid_t h;
 			if (!(q[k].revents & POLLIN))
 				continue;
 			fd = accept4(fds[k], (struct sockaddr *)&a, &la, SOCK_CLOEXEC);
 			if (fd < 0)
 				continue;
-			if (a.ss_family == AF_INET)
+			if (por_nginx) {
+				/* solo el nginx del panel (nuestro uid): nadie más dice la IP */
+				struct ucred u;
+				socklen_t lu = sizeof u;
+				if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &u, &lu) < 0 || u.uid != geteuid()) {
+					p_apunta("%s: una conexión del uid %u (no es el nginx del panel): fuera", p_sock_nginx(), lu == sizeof u ? (unsigned)u.uid : 0u);
+					close(fd);
+					continue;
+				}
+				copia(ip, "nginx", sizeof ip);
+			} else if (a.ss_family == AF_INET)
 				inet_ntop(AF_INET, &((struct sockaddr_in *)&a)->sin_addr, ip, sizeof ip);
 			else if (a.ss_family == AF_INET6)
 				inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&a)->sin6_addr, ip, sizeof ip);
@@ -722,8 +796,6 @@ int paneld_main(int argc, char **argv)
 				close(fd);
 				continue;
 			}
-			if (!secreto[0])
-				pide_secreto();
 			h = fork();
 			if (h == 0) {
 				int j;
@@ -732,7 +804,7 @@ int paneld_main(int argc, char **argv)
 				signal(SIGCHLD, SIG_DFL);
 				signal(SIGTERM, SIG_DFL);
 				alarm(600);	/* (una conexión, 10 minutos como mucho en todo) */
-				conexion(fd, ip);
+				conexion(fd, ip, por_nginx);
 				shutdown(fd, SHUT_WR);
 				close(fd);
 				_exit(0);
@@ -742,6 +814,7 @@ int paneld_main(int argc, char **argv)
 			close(fd);
 		}
 	}
+	unlink(p_sock_nginx());
 	p_apunta("el panel acaba");
 	return 0;
 }

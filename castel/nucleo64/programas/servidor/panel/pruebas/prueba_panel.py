@@ -41,19 +41,54 @@ def totp(sec, t=None, d=0):
     return '%06d' % ((struct.unpack('>I', h[o:o + 4])[0] & 0x7fffffff) % 1000000)
 
 
+# [auditoría A1, M2] en el anfitrión, lo normal es llegar como el nginx del
+# panel: por su socket de Unix (PANELD mira con SO_PEERCRED que sea su uid),
+# con TLS (Origin https://) y la IP en X-Real-IP. Cada navegador con su IP
+# (los fallos y los vetos van por IP); ip='tcp': directo por TCP (127.0.0.1).
+SOCK = A + '/casa/.servicios/panel/nginx.sock' if modo == 'anfitrion' else ''
+IP_A = '192.0.2.10'
+_ips = [0]
+
+
+def ip_nueva():
+    _ips[0] += 1
+    return '198.51.100.%d' % _ips[0]
+
+
+class UConn(http.client.HTTPConnection):
+    def __init__(self, ruta, timeout):
+        super().__init__('localhost', timeout=timeout)
+        self.ruta = ruta
+
+    def connect(self):
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(self.timeout)
+        s.connect(self.ruta)
+        self.sock = s
+
+
 class Nav:
-    """un navegador: la galleta, el CSRF y Origin"""
-    def __init__(self, extra=None):
+    """un navegador: la galleta, el CSRF y Origin (y, en el anfitrión, su IP)"""
+    def __init__(self, extra=None, ip=None):
         self.galleta = ''
         self.csrf = ''
         self.extra = extra or {}
         self.plazo = 120
+        self.ip = ip if ip is not None else (IP_A if modo == 'anfitrion' else 'tcp')
 
-    def pide(self, metodo, ruta, cuerpo=None, cab=None, origen=True, tipo='application/x-www-form-urlencoded'):
-        c = http.client.HTTPConnection(HOST, PUERTO, timeout=self.plazo)
+    def conecta(self, ip=None):
+        """la conexión, el Origin bueno y las cabeceras de nginx"""
+        ip = ip or self.ip
+        if ip != 'tcp' and SOCK:
+            return UConn(SOCK, self.plazo), 'https://%s:%d' % (HOST, PUERTO), {'X-Real-IP': ip}
+        return http.client.HTTPConnection(HOST, PUERTO, timeout=self.plazo), ORIGEN, {}
+
+    def pide(self, metodo, ruta, cuerpo=None, cab=None, origen=True, tipo='application/x-www-form-urlencoded', ip=None):
+        c, org, hn = self.conecta(ip)
         h = {'Host': '%s:%d' % (HOST, PUERTO), 'User-Agent': 'prueba-panel'}
+        h.update(hn)
         if origen:
-            h['Origin'] = ORIGEN
+            h['Origin'] = org
         if self.galleta:
             h['Cookie'] = '__Host-hispa=' + self.galleta
         if self.csrf:
@@ -122,14 +157,19 @@ j = n.api('entra', {'usuario': 'anamaria', 'clave': CLAVE}, origen=False)
 mira(j['_http'] == 403, 'POST sin Origin ni Sec-Fetch-Site: 403', j)
 j = n.api('entra', {'usuario': 'anamaria', 'clave': CLAVE}, cab={'Origin': 'https://malo.example'})
 mira(j['_http'] == 403, 'POST desde otro sitio (Origin https://malo.example): 403', j)
-j = n.api('entra', {'usuario': 'anamaria', 'clave': 'mala-mala'})
+j = n.api('entra', {'usuario': 'anamaria', 'clave': 'mala-mala'}, ip=ip_nueva() if SOCK else None)
 mira(j['_http'] == 422 and 'no valen' in j['texto'], 'contraseña mala: 422 «no valen»', j)
 # (en QEMU, cada fallo cuenta para 10.0.2.2, que con 5 queda vetada: lo justo)
 if modo == 'anfitrion':
-    j = n.api('entra', {'usuario': 'pepe', 'clave': CLAVE})
+    j = n.api('entra', {'usuario': 'pepe', 'clave': CLAVE}, ip=ip_nueva())
     mira(j['_http'] == 422 and 'administrador' in j['texto'], 'una cuenta que no es de administrador, con su contraseña buena: no (el mismo mensaje)', j)
-    j = n.api('entra', {'usuario': 'nadie-tal', 'clave': CLAVE})
+    j = n.api('entra', {'usuario': 'nadie-tal', 'clave': CLAVE}, ip=ip_nueva())
     mira(j['_http'] == 422 and 'no valen' in j['texto'], 'una cuenta que no existe: el mismo mensaje', j)
+    # [auditoría M1] la marca de nginx ya no existe: ni por TCP ni por el socket
+    j = Nav(ip='tcp').api('nginx-secreto')
+    j2 = Nav().api('nginx-secreto')
+    mira(j['estado'] == 'mal' and 'ninguna acción' in j['texto'] and 'secreto' not in json.dumps(j['datos']) and j2['estado'] == 'mal',
+         'POST /api/nginx-secreto sin sesión (por TCP y por el socket de nginx): «no hay ninguna acción» (antes daba la marca de nginx)', (j, j2))
 
 # el alta del 2FA: con un código de la consola (alta_web=codigo, lo de por omisión)
 j = n.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
@@ -152,8 +192,9 @@ mira(j['estado'] == 'bien' and j['datos'].get('paso') == 'alta' and len(sec) == 
      'con el código de alta: el secreto (32 letras de base32: 160 bits), la dirección otpauth y el QR en SVG', j)
 if modo == 'anfitrion':
     # de un solo uso: otra entrada con el mismo código de alta, no
-    jx = Nav().api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
-    jy = Nav().api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': codigo_alta})
+    nx = Nav(ip=ip_nueva())
+    jx = nx.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    jy = nx.api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': codigo_alta})
     al = open(A + '/casa/.hispa/panel/2fa.txt').read()
     mira(jx['datos'].get('paso') == 'alta-codigo' and jy['estado'] == 'mal' and 'ya se ha usado' in jy['texto'] and 'alta:anamaria' not in al,
          'el código de alta, de un solo uso: usado, se borra de 2fa.txt y otra vez no vale', (jy, al))
@@ -267,9 +308,11 @@ if modo == 'anfitrion':
 j = n.api('archivo-escribe', {'ruta': 'ejemplo.es/publico/hola.txt', 'texto': 'hola, ñandú\n'})
 j2 = n.api('archivo-lee', {'ruta': 'ejemplo.es/publico/hola.txt'})
 mira(j['estado'] == 'bien' and j2['datos'].get('texto') == 'hola, ñandú\n', 'Archivos: escribir y leer un texto (con ñ)', (j, j2))
-malos = ['ejemplo.es/../../.hispa/usuarios', '../usuarios', 'ejemplo.es/publico/../../../x', '_panel/sitio.conf', 'ejemplo.es//publico', 'ejemplo.es/./publico']
+malos = ['ejemplo.es/../../.hispa/usuarios', '../usuarios', 'ejemplo.es/publico/../../../x', '_panel/sitio.conf', '_PANEL/sitio.conf', 'ejemplo.es//publico', 'ejemplo.es/./publico']
 r = [n.api('archivo-lee', {'ruta': x})['estado'] for x in malos]
 mira(all(x == 'mal' for x in r), 'Archivos: rutas con «..», «//», «.» o _panel: ninguna', list(zip(malos, r)))
+j = n.api('archivos', {'ruta': '_Panel'})
+mira(j['estado'] == 'mal' and 'ruta no vale' in j['texto'], '[auditoría B3] «_Panel» (con mayúsculas: la casa es FAT): reservado igual', j)
 datos = bytes(range(256)) * 300 + 'ñ'.encode()
 s, h, dd = n.pide('POST', '/api/archivo-sube?' + urllib.parse.urlencode({'ruta': 'ejemplo.es/publico', 'nombre': 'binario.bin'}), datos, tipo='application/octet-stream')
 s2, h2, d2 = n.pide('POST', '/api/archivo-baja', urllib.parse.urlencode({'ruta': 'ejemplo.es/publico/binario.bin'}).encode())
@@ -282,12 +325,12 @@ j = n.api('archivo-borra', {'ruta': 'ejemplo.es/publico/hola.txt'})
 j2 = n.api('archivo-lee', {'ruta': 'ejemplo.es/publico/hola.txt'})
 mira(j['estado'] == 'bien' and j2['estado'] == 'mal', 'Archivos: borrar', (j, j2))
 
-# lo delicado pide el 2FA reciente (en las pruebas, 3 s)
+# lo delicado pide el 2FA reciente (en las pruebas, 12 s)
 if modo == 'anfitrion':
-    time.sleep(4)
+    time.sleep(13)
     j = n.api('tarea-pon', {'cuando': '* * * * *', 'usuario': 'root', 'orden': '/bin/true'})
     mira(j['_http'] == 403 and j['estado'] == '2fa', 'una tarea programada sin el 2FA reciente: 403 «2fa»', j)
-    j = n.api('reconfirma', {'codigo': codigo_entrada})
+    j = n.api('reconfirma', {'codigo': codigo_entrada}, ip=ip_nueva())
     mira(j['estado'] == 'mal', 'confirmar con el código ya usado al entrar: no (no se repite)', j)
     espera_paso_nuevo()
     j = n.api('reconfirma', {'codigo': totp(sec)})
@@ -302,11 +345,20 @@ if modo == 'anfitrion':
     mira(cr.count('\n* * * * * root') == 1, 'cron.txt: una sola tarea nueva', cr)
 
 # la terminal (WebSocket): sin el 2FA reciente, no; con él, una orden y su salida
-def ws_abre(nav, csrf, origen=None):
+def ws_abre(nav, csrf, origen=None, en_url=False):
+    """[auditoría B8] el CSRF, en Sec-WebSocket-Protocol (en_url: como antes, en la dirección)"""
     k = base64.b64encode(os.urandom(16)).decode()
-    s = socket.create_connection((HOST, PUERTO), timeout=15)
-    s.sendall(('GET /api/terminal?csrf=%s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
-               'Sec-WebSocket-Version: 13\r\nOrigin: %s\r\nCookie: __Host-hispa=%s\r\n\r\n' % (csrf, HOST, PUERTO, k, origen or ORIGEN, nav.galleta)).encode())
+    if nav.ip != 'tcp' and SOCK:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(15)
+        s.connect(SOCK)
+        org, xr = 'https://%s:%d' % (HOST, PUERTO), 'X-Real-IP: %s\r\n' % nav.ip
+    else:
+        s = socket.create_connection((HOST, PUERTO), timeout=15)
+        org, xr = ORIGEN, ''
+    pro = '' if en_url else 'Sec-WebSocket-Protocol: hispa-terminal, csrf-%s\r\n' % csrf
+    s.sendall(('GET /api/terminal%s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+               'Sec-WebSocket-Version: 13\r\nOrigin: %s\r\nCookie: __Host-hispa=%s\r\n%s%s\r\n' % ('?csrf=' + csrf if en_url else '', HOST, PUERTO, k, origen or org, nav.galleta, pro, xr)).encode())
     d = b''
     while b'\r\n\r\n' not in d:
         x = s.recv(4096)
@@ -345,7 +397,7 @@ def ws_lee(s, busca, plazo=20):
 
 
 if modo == 'anfitrion':
-    time.sleep(4)
+    time.sleep(13)
     s, l1, _ = ws_abre(n, n.csrf)
     s.close()
     s, l2, _ = ws_abre(n, n.csrf, 'https://malo.example')
@@ -353,12 +405,25 @@ if modo == 'anfitrion':
     mira(' 403 ' in l1 and ' 403 ' in l2, 'la terminal sin el 2FA reciente: 403; desde otro sitio: 403', (l1, l2))
     espera_paso_nuevo()
     j = n.api('reconfirma', {'codigo': totp(sec)})
+    su, lu, _ = ws_abre(n, n.csrf, en_url=True)
+    su.close()
     s, l, acc = ws_abre(n, n.csrf)
     ws_manda(s, 'echo hola-de-la-terminal-$((40+2))\n')
     t = ws_lee(s, 'hola-de-la-terminal-42')
     s.close()
     mira(j['estado'] == 'bien' and ' 101 ' in l and acc and 'hola-de-la-terminal-42' in t,
-         'la terminal: con el 2FA reciente, 101 (WebSocket, Sec-WebSocket-Accept bueno); una orden por el pty y su salida', (l, t[-300:]))
+         'la terminal: con el 2FA reciente, 101 (WebSocket, Sec-WebSocket-Accept bueno; el CSRF en Sec-WebSocket-Protocol); una orden por el pty y su salida', (l, t[-300:]))
+    mira(' 101 ' not in lu and ' 422 ' in lu, '[auditoría B8] el CSRF en la dirección (?csrf=, que queda en los registros): ya no vale', lu)
+    # [auditoría B1] 5 terminales una tras otra (cada una, cerrada): antes, la 5.ª ya no se abría
+    ls = []
+    for _ in range(5):
+        s, l, _ = ws_abre(n, n.csrf)
+        ws_manda(s, 'exit\n')
+        ws_lee(s, 'nada', 3)
+        s.close()
+        ls.append(l)
+        time.sleep(0.5)
+    mira(all(' 101 ' in x for x in ls), '[auditoría B1] 5 terminales seguidas (cada una cerrada): todas se abren (el sitio de la que acaba queda libre)', ls)
 else:
     s, l, acc = ws_abre(n, n.csrf)
     ws_manda(s, 'MSERV yo\n')
@@ -375,14 +440,28 @@ if modo == 'anfitrion':
     espera_paso_nuevo()
 j = entra(n2, 'anamaria', CLAVE, codigo=codigos[0])
 mira(j['estado'] == 'bien' and j['datos'].get('quedan') == 9, 'entrar con un código de recuperación: dentro (quedan 9)', j)
-n3 = Nav()
+n3 = Nav(ip=ip_nueva() if SOCK else None)
 j = entra(n3, 'anamaria', CLAVE, codigo=codigos[0])
 mira(j['estado'] == 'mal', 'el mismo código de recuperación otra vez: no', j)
 j = n.api('sesiones')
 mira(j['estado'] == 'bien' and len(j['datos'].get('sesiones', [])) >= 2 and all('tok' not in json.dumps(x) for x in j['datos']['sesiones']), 'Seguridad: las sesiones abiertas (sin sus galletas)', j)
+if modo == 'anfitrion':
+    # [auditoría M6] la otra sesión (recién entrada: con el 2FA reciente) abre una terminal
+    st, lt, _ = ws_abre(n2, n2.csrf)
+    ws_manda(st, 'echo antes-de-cerrar\n')
+    t1 = ws_lee(st, 'antes-de-cerrar', 10)
 j = n.api('cierra-sesion', {'id': 'todas'})
 j2 = n2.api('estado')
 mira(j['estado'] == 'bien' and j2['_http'] == 401, 'cerrar las demás sesiones: la otra ya no entra', (j, j2))
+if modo == 'anfitrion':
+    try:
+        ws_manda(st, 'echo sigue-viva\n')
+    except Exception:
+        pass
+    t2 = ws_lee(st, 'sigue-viva', 5)
+    st.close()
+    mira(' 101 ' in lt and 'antes-de-cerrar' in t1 and 'sigue-viva' not in t2,
+         '[auditoría M6] la terminal de una sesión cerrada desde otra (Seguridad → Cerrar): se cierra con ella (antes seguía abierta)', (lt, t1[-200:], t2[-200:]))
 
 # salir
 j = n.api('sal')
@@ -392,31 +471,63 @@ mira(j['estado'] == 'bien' and 'Max-Age=0' in sc and j2['_http'] == 401, 'salir:
 
 # los vetos: 5 fallos desde la misma IP
 if modo == 'anfitrion':
-    sec_nginx = open(A + '/casa/.hispa/panel/nginx.secreto').read().strip()
-    falsa = Nav({'X-Real-IP': '203.0.113.9'})
-    for _ in range(6):
-        falsa.api('entra', {'usuario': 'anamaria', 'clave': 'mala'})
-    cf = open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''
-    mira('203.0.113.9' not in cf, 'X-Real-IP sin la marca de nginx: no se cree (los fallos son de 127.0.0.1, que no se veta)', cf)
-    nx = Nav({'X-Real-IP': '203.0.113.9', 'X-Hispa-Nginx': sec_nginx, 'Origin': 'https://%s:%d' % (HOST, PUERTO)})  # (lo que llega por nginx ha venido con TLS)
+    cfl = lambda: open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''
+    # [auditoría M2, M3] por TCP (cualquier proceso del equipo): X-Real-IP no se
+    # cree; los fallos son de 127.0.0.1, que no se veta en el cortafuegos, pero
+    # con 5 hay una espera en el ayudante (antes, intentos sin fin)
+    falsa = Nav({'X-Real-IP': '203.0.113.9'}, ip='tcp')
+    rs = [falsa.api('entra', {'usuario': 'nadie-local', 'clave': 'mala'}) for _ in range(6)]
+    cf = cfl()
+    mira('203.0.113.9' not in cf and '127.0.0.1' not in cf and rs[5]['estado'] == 'mal' and 'bloqueada' in rs[5]['texto'] and 'bloqueada' not in rs[3]['texto'],
+         'por TCP, X-Real-IP no se cree; 5 fallos desde 127.0.0.1: sin veto en el cortafuegos, pero el 6.º espera («bloqueada»)', (cf, rs[5]))
+    # por el socket del nginx del panel (SO_PEERCRED: su uid), la IP que dice nginx
+    nx = Nav(ip='203.0.113.9')
     for i in range(5):
         j = nx.api('entra', {'usuario': 'anamaria', 'clave': 'mala-%d' % i})
-    cf = open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''
+    cf = cfl()
     j = nx.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
     mira('veta=203.0.113.9:600' in cf and j['estado'] == 'mal' and 'bloqueada' in j['texto'],
-         'con la marca de nginx, 5 fallos desde 203.0.113.9: vetada 600 s en el cortafuegos (veta=203.0.113.9:600) y ni con la contraseña buena', (cf, j))
+         'por el socket del nginx del panel, 5 fallos desde 203.0.113.9: vetada 600 s en el cortafuegos (veta=203.0.113.9:600) y ni con la contraseña buena', (cf, j))
+    # IPv6: 3 direcciones vetadas del mismo /64, y se veta el /64 entero
+    for x in ('a', 'b', 'c'):
+        nv6 = Nav(ip='2001:db8:1:2::' + x)
+        for i in range(5):
+            nv6.api('entra', {'usuario': 'nadie-seis', 'clave': 'mala'})
+    j = Nav(ip='2001:db8:1:2::d').api('entra', {'usuario': 'nadie-seis', 'clave': 'mala'})
+    j2 = Nav(ip='2001:db8:1:3::a').api('entra', {'usuario': 'nadie-seis', 'clave': 'mala'})
+    cf = cfl()
+    mira(all('veta=[2001:db8:1:2::%s]:600' % x in cf for x in 'abc') and cf.count('veta=[2001:db8:1:2::]/64:600') == 1 and 'bloqueada' in j['texto'] and 'bloqueada' not in j2['texto'],
+         'IPv6: 3 direcciones distintas del mismo /64 vetadas: «veta=[2001:db8:1:2::]/64:600» (una vez); una 4.ª del /64, bloqueada sin fallar; otro /64, no', (cf[-400:], j, j2))
     # y desde otra IP se entra igual (la cuenta no se bloquea; desde las IP de siempre, ni se frena)
     espera_paso_nuevo()
-    j = entra(Nav(), 'anamaria', CLAVE, secreto=sec)
+    nb = Nav()
+    j = entra(nb, 'anamaria', CLAVE, secreto=sec)
     mira(j['estado'] == 'bien', 'desde otra IP (la de siempre de la cuenta), se entra igual', j)
+    # [auditoría M4] 5 códigos malos al confirmar: la sesión se cierra
+    rs = [nb.api('reconfirma', {'codigo': '000000' if totp(sec) != '000000' else '111111'}, ip=ip_nueva()) for _ in range(5)]
+    j = nb.api('estado')
+    mira(all(x['estado'] == 'mal' for x in rs[:4]) and rs[4]['_http'] == 401 and j['_http'] == 401,
+         '[auditoría M4] 5 códigos malos en «reconfirma»: al 5.º la sesión se cierra (401; antes, sin tope)', (rs[4], j))
+    # [auditoría B5] una cuenta que deja de ser de administrador: sus sesiones, fuera
+    nc = Nav()
+    j = entra(nc, 'anamaria', CLAVE, codigo=codigos[1])
+    ub = A + '/casa/.hispa/usuarios'
+    u0 = open(ub, encoding='utf-8').read()
+    open(ub, 'w', encoding='utf-8').write(u0.replace('anamaria:1000:1:', 'anamaria:1000:0:'))
+    j2 = nc.api('estado')
+    open(ub, 'w', encoding='utf-8').write(u0)
+    j3 = nc.api('estado')
+    mira(j['estado'] == 'bien' and j2['_http'] == 401 and j3['_http'] == 401,
+         '[auditoría B5] la cuenta deja de ser de administrador: su sesión se cierra (y no vuelve aunque lo sea otra vez)', (j, j2, j3))
     # el código de alta caduca (aquí, con la consola en modo prueba, a los 2 s; de verdad, 15 minutos)
     subprocess.run([PANEL, '2fa-quita', 'anamaria'], capture_output=True, env=os.environ)
     e2 = dict(os.environ, HISPA_PANEL_ALTA_S='2')
     o = subprocess.run([PANEL, 'alta', 'anamaria'], capture_output=True, text=True, env=e2).stdout
     m = re.search(r'\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
     time.sleep(3)
-    jx = Nav().api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
-    jy = Nav().api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': m.group(1) if m else ''})
+    nx = Nav()
+    jx = nx.api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    jy = nx.api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': m.group(1) if m else ''})
     mira(m and jx['datos'].get('paso') == 'alta-codigo' and jy['estado'] == 'mal' and 'caducado' in jy['texto'], 'el código de alta, pasado su tiempo, no vale', (o, jy))
 else:
     # en QEMU: las conexiones llegan de 10.0.2.2 (directo): contraseñas malas

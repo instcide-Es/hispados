@@ -32,9 +32,10 @@
  *   sshd_puerto=22
  *   sshd_desde=local|tunel|todos (local)  desde dónde (el cortafuegos)
  *   sshd_contrasena=si|no (si)   con contraseña (si no, solo con llave)
- * Los servicios que arranca, con su pid en /tmp/.hispa-seg/NOMBRE.pid (los
- * pid de Hispa-64 no se repiten: parar es mandar SIGTERM a ese, y nada más)
- * y lo que dicen en /tmp/.hispa-seg/NOMBRE.txt.
+ * Los servicios que arranca, con su pid en /casa/.hispa/seg/NOMBRE.pid (sin
+ * casa, /tmp/.hispa-seg; solo si la carpeta es de uid 0 y nadie más escribe;
+ * los pid de Hispa-64 no se repiten: parar es mandar SIGTERM a ese, si es de
+ * ese programa, y nada más) y lo que dicen en .../NOMBRE.txt.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -206,22 +207,80 @@ static int vale(const char *c, const char *v)
 }
 
 /* ---- los servicios ---- */
-#define CARPETA_SERV "/tmp/.hispa-seg"
+/* (07/12/2026, MEDIO) Los pid, donde solo llega uid 0: antes, en
+ * /tmp/.hispa-seg, que cualquier cuenta podía crear antes o escribir (en
+ * Hispa-64 los permisos van por la ruta, y /tmp lo escribe cualquiera): una
+ * cuenta ponía en ESCUDOD.pid el pid del gestor de servicios y, al apagar el
+ * Escudo, SEGURIDAD (uid 0) le mandaba SIGTERM. Ahora, con casa,
+ * /casa/.hispa/seg (el núcleo no deja ni verla a las cuentas); sin casa no hay
+ * cuentas y sigue en /tmp. En los dos casos, antes de fiarse: una carpeta de
+ * verdad, del mismo uid y sin escritura para el grupo ni los demás (si no,
+ * no se usa); y antes de mandar una señal, que el pid sea de ese programa
+ * (/proc/PID/exe, si el sistema lo dice; si no, que sea el primero de su
+ * sesión, como los arranca SEGURIDAD). */
+static const char *carpeta_serv(void)
+{
+	return access("/casa/.hispa", F_OK) == 0 ? "/casa/.hispa/seg" : "/tmp/.hispa-seg";
+}
 
-static void prepara_carpeta(void)
+/* ¿se puede fiar uno de la carpeta? (crear: la crea si no está) */
+static int carpeta_buena(int crear)
 {
 	struct stat s;
-	mkdir(CARPETA_SERV, 0700);
-	/* (que sea una carpeta de verdad, no un enlace de otro) */
-	if (lstat(CARPETA_SERV, &s) < 0 || !S_ISDIR(s.st_mode))
-		fprintf(stderr, "SEGURIDAD: %s no es una carpeta\n", CARPETA_SERV);
+	const char *c = carpeta_serv();
+	if (crear)
+		mkdir(c, 0700);
+	/* (una carpeta de verdad, no un enlace; nuestra y que nadie más escriba) */
+	if (lstat(c, &s) < 0)
+		return 0;
+	if (!S_ISDIR(s.st_mode) || s.st_uid != geteuid() || (s.st_mode & 022)) {
+		if (crear)
+			fprintf(stderr, "SEGURIDAD: %s no es una carpeta de uid %d solo suya (dueño %d, modo %o): no se usa\n", c, (int)geteuid(),
+				(int)s.st_uid, (unsigned)(s.st_mode & 07777));
+		return 0;
+	}
+	return 1;
+}
+
+static const char *ruta_prog(const char *nombre, char *d, int cabe)
+{
+	const char *b = getenv("HISPA_PROGS");
+	snprintf(d, cabe, "%s/%s", b && b[0] ? b : "", nombre);
+	return d;
+}
+
+/* ¿es p de verdad «nombre» (el que arrancó SEGURIDAD)? */
+static int es_el_programa(int p, const char *nombre)
+{
+	char e[64], r[300], v[300];
+	ssize_t n;
+	pid_t s;
+	snprintf(e, sizeof e, "/proc/%d/exe", p);
+	n = readlink(e, v, sizeof v - 1);
+	if (n > 0) {
+		const char *b;
+		v[n] = 0;
+		/* (Linux: « (deleted)» si se ha cambiado el programa debajo) */
+		if (n > 10 && !strcmp(v + n - 10, " (deleted)"))
+			v[n - 10] = 0;
+		ruta_prog(nombre, r, sizeof r);
+		b = strrchr(v, '/');
+		return !strcmp(v, r) || !strcmp(b ? b + 1 : v, nombre);
+	}
+	/* (Hispa-64: /proc/PID/exe y getsid de otro proceso no se pueden mirar
+	 * hoy; ahí vale la carpeta, de solo uid 0, y que los pid no se repiten)
+	 * el primero de su sesión: SEGURIDAD los arranca con setsid */
+	s = getsid(p);
+	return s < 0 || s == p;
 }
 
 static int pid_de(const char *nombre)
 {
 	char r[200], t[32];
 	int f, n;
-	snprintf(r, sizeof r, CARPETA_SERV "/%s.pid", nombre);
+	if (!carpeta_buena(0))
+		return 0;
+	snprintf(r, sizeof r, "%s/%s.pid", carpeta_serv(), nombre);
 	f = open(r, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
 	if (f < 0)
 		return 0;
@@ -231,16 +290,9 @@ static int pid_de(const char *nombre)
 		return 0;
 	t[n] = 0;
 	n = atoi(t);
-	if (n > 1 && kill(n, 0) == 0)
+	if (n > 1 && kill(n, 0) == 0 && es_el_programa(n, nombre))
 		return n;
 	return 0;
-}
-
-static const char *ruta_prog(const char *nombre, char *d, int cabe)
-{
-	const char *b = getenv("HISPA_PROGS");
-	snprintf(d, cabe, "%s/%s", b && b[0] ? b : "", nombre);
-	return d;
 }
 
 /* [servidor] SSHD, por el gestor de servicios: «SERVICIO orden sshd» */
@@ -309,8 +361,12 @@ static int arranca(const char *nombre, const char *a1, const char *a2)
 	ruta_prog(nombre, r, sizeof r);
 	if (access(r, X_OK) < 0)
 		return -1;
-	prepara_carpeta();
-	snprintf(lg, sizeof lg, CARPETA_SERV "/%s.txt", nombre);
+	/* (sin una carpeta de fiar, no se arranca: luego no se podría parar) */
+	if (!carpeta_buena(1)) {
+		printf("SEGURIDAD: %s no se arranca: la carpeta de los pid (%s) no es de fiar\n", nombre, carpeta_serv());
+		return -1;
+	}
+	snprintf(lg, sizeof lg, "%s/%s.txt", carpeta_serv(), nombre);
 	h = fork();
 	if (h < 0)
 		return -1;
@@ -327,7 +383,7 @@ static int arranca(const char *nombre, const char *a1, const char *a2)
 		execl(r, r, a1, a2, (char *)0);
 		_exit(127);
 	}
-	snprintf(pr, sizeof pr, CARPETA_SERV "/%s.pid", nombre);
+	snprintf(pr, sizeof pr, "%s/%s.pid", carpeta_serv(), nombre);
 	f = open(pr, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (f >= 0) {
 		dprintf(f, "%d\n", (int)h);
@@ -345,13 +401,16 @@ static void para(const char *nombre)
 		printf("SEGURIDAD: %s, parado (el gestor de servicios)\n", nombre);
 		return;
 	}
+	/* (pid_de: solo de una carpeta de fiar y si el pid es de ese programa) */
 	p = pid_de(nombre);
 	if (p > 1) {
 		kill(p, SIGTERM);
 		printf("SEGURIDAD: %s, parado (proceso %d)\n", nombre, p);
 	}
-	snprintf(pr, sizeof pr, CARPETA_SERV "/%s.pid", nombre);
-	unlink(pr);
+	if (carpeta_buena(0)) {
+		snprintf(pr, sizeof pr, "%s/%s.pid", carpeta_serv(), nombre);
+		unlink(pr);
+	}
 }
 
 /* una orden y su salida (para TAILSCALE ...): lo que dice, en d */
@@ -514,9 +573,16 @@ static void enseña(void)
 		}
 	} else
 		printf("  Cortafuegos: [!] este núcleo no lo tiene (/dev/cortafuegos)\n");
-	printf("  Escudo al momento: %s\n", si("escudo") ? (pid_de("ESCUDOD") ? "[OK] encendido (ESCUDOD en marcha)" : "[!] encendido, pero ESCUDOD no está en marcha")
-							 : "[!] apagado");
-	printf("  Entrar por SSH: %s\n", si("sshd") ? ((servidor() ? sshd_en_marcha_gestor() : pid_de("SSHD")) ? "[OK] sí" : "[!] sí, pero SSHD no está en marcha") : "[i] no (apagado)");
+	/* (los pid están en /casa/.hispa/seg: sin ser uid 0, no se ven) */
+	if (a_ciegas)
+		printf("  Escudo al momento: [i] sin ser administrador no se ve (ADMIN SEGURIDAD)\n");
+	else
+		printf("  Escudo al momento: %s\n", si("escudo") ? (pid_de("ESCUDOD") ? "[OK] encendido (ESCUDOD en marcha)" : "[!] encendido, pero ESCUDOD no está en marcha")
+								 : "[!] apagado");
+	if (a_ciegas && !servidor())
+		printf("  Entrar por SSH: [i] sin ser administrador no se ve (ADMIN SEGURIDAD)\n");
+	else
+		printf("  Entrar por SSH: %s\n", si("sshd") ? ((servidor() ? sshd_en_marcha_gestor() : pid_de("SSHD")) ? "[OK] sí" : "[!] sí, pero SSHD no está en marcha") : "[i] no (apagado)");
 	if (hay_cf) {
 		campo(t, "vetos", v, sizeof v);
 		if (v[0] && strcmp(v, "0"))

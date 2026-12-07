@@ -70,6 +70,8 @@ void t13_hmac(const br_hash_class *h, const void *k, size_t kn,
 	if (n2)
 		br_hmac_update(&hc, d2, n2);
 	br_hmac_out(&hc, out);
+	t13_borra(&kc, sizeof kc);	/* (los estados con la clave dentro) */
+	t13_borra(&hc, sizeof hc);
 }
 
 /* PRK = HMAC-Hash(salt, IKM); sin salt, HashLen ceros */
@@ -111,7 +113,9 @@ void t13_expand(const br_hash_class *h, const uint8_t *prk, size_t pn,
 		out += k;
 		on -= k;
 	}
-	memset(t, 0, sizeof t);
+	t13_borra(t, sizeof t);
+	t13_borra(&kc, sizeof kc);
+	t13_borra(&hc, sizeof hc);
 }
 
 /* HKDF-Expand-Label(Secret, Label, Context, Length): HkdfLabel =
@@ -167,8 +171,10 @@ void t12_prf(const br_hash_class *h, const uint8_t *sec, size_t sn, const char *
 		br_hmac_update(&hc, a, hl);
 		br_hmac_out(&hc, a);
 	}
-	memset(t, 0, sizeof t);
-	memset(a, 0, sizeof a);
+	t13_borra(t, sizeof t);
+	t13_borra(a, sizeof a);
+	t13_borra(&kc, sizeof kc);
+	t13_borra(&hc, sizeof hc);
 }
 
 /* ---- RSASSA-PSS: comprobar (RFC 8017, 8.1.2 y EMSA-PSS-VERIFY, 9.1.2) ----

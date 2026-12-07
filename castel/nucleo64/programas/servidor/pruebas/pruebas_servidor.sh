@@ -19,7 +19,9 @@
 #              (FIPS 204) contra los vectores de NIST ACVP; catalogo64.py y
 #              FIRMAPQ firman con Ed25519 y ML-DSA-65; firmacat.c (el de
 #              ACTUALIZAR) solo acepta las dos buenas (sin una, con un bit
-#              cambiado en cada una, el catálogo cambiado, sin clave...)
+#              cambiado en cada una, el catálogo cambiado, sin clave...);
+#              «caduca=» (la pone catalogo64.py; caducado o sin ella, no
+#              vale); ML-KEM-768 contra los vectores de NIST ACVP
 #   qemu       Hispa-64 con «servidor» (y «tcp=galletas»: todas las
 #              conexiones, con SYN cookies) por multiboot, con la casa en un
 #              NVMe: los servicios de serie y los de la casa, sus usuarios, el
@@ -32,7 +34,8 @@
 #              tls13.c) contra OpenSSL 3.5 o más: X25519MLKEM768 de cliente y
 #              de servidor, HRR, las tres suites, RSA-PSS, TLS 1.2 (con EMS y
 #              DOWNGRD), 1.1 y el SCSV fuera, curl, datos grandes con
-#              KeyUpdate; y en QEMU, Hispa-64 de servidor TLS (el puerto
+#              KeyUpdate; certificados de cliente (EKU) y con SHA-1, fuera; el
+#              CCS antes del ClientHello y registros de más de 2^14, fuera; y en QEMU, Hispa-64 de servidor TLS (el puerto
 #              abierto con SEGURIDAD) y de cliente contra un s_server
 #   datos      (fase 1, etapa 5; no va en las de siempre: «datos» a mano)
 #              MariaDB (el paquete de paquetes/mariadb/receta.sh, en
@@ -96,8 +99,9 @@ echo "== Hispa-Servidor, fase 0 =="
 if [[ " $PARTES " == *" anfitrion "* ]]; then
   A=$W/anf; mkdir -p "$A/srv" "$A/bin"
   if gcc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -o "$A/bin/SERVICIO" "$SRV/servicio.c" 2> "$A/cc.txt" \
+     && gcc -std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -o "$A/bin/HORAD" "$SRV/horad.c" 2>> "$A/cc.txt" \
      && gcc -std=gnu11 -O2 -o "$A/bin/MSERV" "$SRV/pruebas/mserv.c" 2>> "$A/cc.txt"; then
-    ok "[anfitrión] SERVICIO y MSERV se compilan sin avisos (gcc -Wall -Wextra)"
+    ok "[anfitrión] SERVICIO, HORAD y MSERV se compilan sin avisos (gcc -Wall -Wextra)"
   else ko "[anfitrión] no se compilan: $(head -3 "$A/cc.txt" | paste -sd ' ')"; fi
   S="$A/bin/SERVICIO"
   cat > "$A/srv/base.servicio" <<E
@@ -131,8 +135,20 @@ orden=/bin/sh -c "i=0; while [ \$i -lt 3000 ]; do echo linea-larga-\$i-xxxxxxxxx
 registro_max=16
 entorno=PATH=/usr/bin:/bin
 E
+  # (auditoría 07/12/2026, B2) intentos=16: antes no llegaba nunca a FALLIDO
+  cat > "$A/srv/cae16.servicio" <<E
+orden=$A/bin/MSERV cae 3
+espera=1
+espera_max=1
+intentos=16
+E
+  # (B8) uno con su carpeta propia (usuario=web) que guarda una «llave» en ella
+  cat > "$A/srv/guarda.servicio" <<E
+orden=/bin/sh -c "if [ -e \$HOME/llave ]; then echo guarda: hereda; else echo guarda: limpia; fi; echo secreto > \$HOME/llave; exec /bin/sleep 1000"
+usuario=web
+E
   export HISPA_SERV_DIRS=$A/srv HISPA_SERV_ESTADO=$A/estado HISPA_SERV_REGISTRO=$A/reg HISPA_SERV_CONTROL=$A/ctl HISPA_SERV_PUBLICO=$A/pub \
-    HISPA_SERV_SIN_SERIE=1 HISPA_CASA=$A/casa HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u)
+    HISPA_SERV_SIN_SERIE=1 HISPA_CASA=$A/casa HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u) HISPA_SERV_CARPETAS=$A/carpetas
   # [fase 1] la cuota de todos los registros: 1 MB, y un rotado viejo de 2 MB
   mkdir -p "$A/estado" "$A/reg"; echo "registros_max_mb=1" > "$A/estado/servicios.txt"
   head -c 2097152 /dev/zero > "$A/reg/viejo.log.3"; touch -d '2 days ago' "$A/reg/viejo.log.3"
@@ -178,6 +194,27 @@ E
   if grep -q "«cae»: reiniciar" "$A/g.txt" && [ "$(grep -c '«cae» arranca' "$A/g.txt")" -ge 5 ]; then
     ok "[anfitrión] «reinicia cae»: el FALLIDO vuelve a arrancar"
   else ko "[anfitrión] reinicia cae: $(grep -c '«cae» arranca' "$A/g.txt")"; fi
+  # (auditoría 07/12/2026, B1) «arranca» mientras se para: antes se perdía (y ni el SIGKILL llegaba)
+  nl0=$(grep -c '«lento» arranca' "$A/g.txt")
+  "$S" para lento > /dev/null; "$S" arranca lento > /dev/null
+  espera "$A/g.txt" "«lento»: se pidió arrancarlo mientras se paraba" 8
+  for _ in $(seq 1 20); do [ "$(grep -c '«lento» arranca' "$A/g.txt")" -gt "$nl0" ] && break; sleep 0.2; done
+  if [ "$(grep -c '«lento» arranca' "$A/g.txt")" -gt "$nl0" ] && [ "$(grep -c '«lento» no se ha parado en 2 s: SIGKILL' "$A/g.txt")" -ge 2 ] \
+     && "$S" | grep -q "^lento  *en marcha"; then
+    ok "[anfitrión] (B1) «para lento» y enseguida «arranca lento»: el SIGKILL a los 2 s y vuelve a arrancar (antes se quedaba parando o parado)"
+  else ko "[anfitrión] (B1) arranca mientras se para: $(grep lento "$A/g.txt" | tail -3 | paste -sd '|') | $("$S" | grep '^lento')"; fi
+  # (B8) la carpeta propia de «guarda» (web, uid 130) no pasa a otro usuario con el mismo nombre
+  espera "$A/reg/guarda.log" "guarda: limpia" 5
+  "$S" para guarda > /dev/null; espera "$A/g.txt" "«guarda» parado" 10
+  sed -i 's/^usuario=web$/usuario=datos/' "$A/srv/guarda.servicio"
+  "$S" lee > /dev/null; "$S" arranca guarda > /dev/null
+  for _ in $(seq 1 25); do [ "$(grep -c 'guarda: ' "$A/reg/guarda.log" 2> /dev/null)" -ge 2 ] && break; sleep 0.2; done
+  gv=$(ls "$A/estado/viejas" 2> /dev/null | head -1)
+  if [ "$(grep -c 'guarda: limpia' "$A/reg/guarda.log")" = 2 ] && ! grep -q "guarda: hereda" "$A/reg/guarda.log" && [ -f "$A/estado/viejas/$gv/llave" ] \
+     && [[ "$gv" == guarda.130.* ]] && grep -q "^guarda 140$" "$A/estado/carpetas.txt" && grep -q "«guarda»: su carpeta era de uid 130 y ahora es de uid 140" "$A/g.txt"; then
+    ok "[anfitrión] (B8) el mismo servicio con otro usuario (web → datos) empieza con la carpeta vacía; la de antes, apartada ($gv, con su llave) y apuntada en carpetas.txt"
+  else ko "[anfitrión] (B8) la carpeta heredada: $(grep 'guarda: ' "$A/reg/guarda.log" 2> /dev/null | paste -sd '|') | «$gv» | $(cat "$A/estado/carpetas.txt" 2> /dev/null | paste -sd ' ')"; fi
+  "$S" para guarda > /dev/null
   # el registro: con la hora; partido y rotado
   sleep 1
   r=$("$S" registro base 3)
@@ -193,8 +230,43 @@ E
   o=$(HISPA_SERV_ADMIN_UID=999999 HISPA_SERV_CONTROL=$A/no-llega "$S" para base); c=$?
   o2=$(HISPA_SERV_CONTROL=$A/no-llega "$S" estado base | head -2 | tail -1)
   if [ $c = 1 ] && grep -q "hace falta ser administrador" <<< "$o" && grep -q "Estado:      en marcha" <<< "$o2"; then
-    ok "[anfitrión] por el socket de todos (/tmp en Hispa-64): mirar sí; parar, no («hace falta ser administrador»)"
+    ok "[anfitrión] por el socket de todos (en Hispa-64, un nombre abstracto): mirar sí; parar, no («hace falta ser administrador»)"
   else ko "[anfitrión] el socket de todos: $c «$o» «$o2»"; fi
+  # (auditoría 07/12/2026, B4) por el de mirar, sin la orden ni el archivo (la orden puede llevar contraseñas)
+  o=$(HISPA_SERV_CONTROL=$A/no-llega "$S" estado base); o2=$("$S" estado base)
+  if grep -q "Estado:      en marcha" <<< "$o" && ! grep -q "Orden:" <<< "$o" && ! grep -q "Archivo:" <<< "$o" && grep -q "solo al administrador" <<< "$o" \
+     && grep -q "Orden:       $A/bin/MSERV eco 1 base" <<< "$o2"; then
+    ok "[anfitrión] (B4) «estado base» por el de mirar: sin «Orden:» ni «Archivo:»; por el de control (administrador), con ellos"
+  else ko "[anfitrión] (B4) lo que enseña el de mirar: $(paste -sd '|' <<< "$o" | cut -c1-400)"; fi
+  # (M5) una cuenta que abre conexiones calladas al de mirar sin parar no deja al administrador sin gestor
+  lanza "$A/ocupa.txt" timeout 20 python3 -I -c "
+import socket, sys, time
+fin = time.time() + float(sys.argv[2]); cs = []; n = 0
+while time.time() < fin:
+    cs = [c for c in cs if c.fileno() >= 0]
+    vivas = []
+    for c in cs:
+        try:
+            c.setblocking(False)
+            if c.recv(1) == b'': c.close(); continue
+        except BlockingIOError: pass
+        except OSError: c.close(); continue
+        vivas.append(c)
+    cs = vivas
+    while len(cs) < 16:
+        c = socket.socket(socket.AF_UNIX)
+        try: c.connect(sys.argv[1]); cs.append(c); n += 1
+        except OSError: c.close(); break
+    time.sleep(0.05)
+print('ocupa: %d conexiones' % n, flush=True)" "$A/pub" 12
+  sleep 2
+  t0=$(date +%s%N); o=$("$S" estado base); c=$?; t1=$(date +%s%N)
+  o3=$("$S" para nuevo-no-existe); c3=$?
+  sleep 0.5; o4=$(HISPA_SERV_CONTROL=$A/no-llega "$S" estado base); c4=$?
+  kill -- -"$PG" 2> /dev/null
+  if [ $c = 0 ] && grep -q "Estado:      en marcha" <<< "$o" && [ $(((t1 - t0) / 1000000)) -lt 3000 ] && grep -q "no hay ningún servicio" <<< "$o3"; then
+    ok "[anfitrión] (M5) con 16 conexiones calladas al de mirar abiertas sin parar (3 por uid, 1 s para la orden, 4 huecos solo para el de control): el administrador sigue mandando ($(((t1 - t0) / 1000000)) ms; el de mirar, para ese uid: código $c4)"
+  else ko "[anfitrión] (M5) el de mirar, lleno: código $c «$(paste -sd '|' <<< "$o" | cut -c1-200)» «$o3» ($(((t1 - t0) / 1000000)) ms)"; fi
   # activa / desactiva (guardado), lee (uno nuevo, uno quitado)
   "$S" desactiva medio > /dev/null
   cat > "$A/srv/nuevo.servicio" <<E
@@ -214,6 +286,11 @@ E
   if [ $c = 1 ] && grep -q "línea 2: «reinicio=a-veces» no vale" <<< "$o" && [ $c2 = 0 ] && grep -q "bien" <<< "$o2"; then
     ok "[anfitrión] --comprueba: «línea 2: «reinicio=a-veces» no vale»; el bueno, bien"
   else ko "[anfitrión] --comprueba: $c «$o» $c2 «$o2»"; fi
+  # (auditoría 07/12/2026, B2) intentos=16 también acaba en FALLIDO (al 17.º arranque en 10 minutos)
+  espera "$A/g.txt" "«cae16» FALLIDO" 40
+  if grep -q "«cae16» FALLIDO: ha acabado con el código 3; 17 veces en 10 minutos" "$A/g.txt" && [ "$(grep -c '«cae16» arranca' "$A/g.txt")" = 17 ]; then
+    ok "[anfitrión] (B2) con intentos=16: FALLIDO a los 17 arranques en 10 minutos (antes el bucle no se cortaba nunca)"
+  else ko "[anfitrión] (B2) intentos=16: $(grep -c '«cae16» arranca' "$A/g.txt") arranques | $(grep cae16 "$A/g.txt" | tail -1)"; fi
   # la parada en orden
   kill -TERM "$GP" 2> /dev/null
   espera "$A/g.txt" "el gestor acaba" 20
@@ -222,8 +299,138 @@ E
   if grep -q "todos los servicios parados: el gestor acaba" "$A/g.txt" && [ -n "$oa" ] && [ -n "$ob" ] && [ "$oa" -lt "$ob" ] && ! kill -0 "$GP" 2> /dev/null; then
     ok "[anfitrión] SIGTERM al gestor: los para en orden (arriba antes que base) y acaba"
   else ko "[anfitrión] la parada: $(tail -4 "$A/g.txt" | paste -sd '|')"; fi
+  unset HISPA_SERV_DIRS HISPA_SERV_ESTADO HISPA_SERV_REGISTRO HISPA_SERV_CONTROL HISPA_SERV_PUBLICO HISPA_SERV_SIN_SERIE HISPA_CASA HISPA_SERV_PRUEBA HISPA_SERV_ADMIN_UID \
+    HISPA_SERV_CARPETAS
+  para_grupos
+  # (auditoría 07/12/2026, M5) el de mirar con un nombre abstracto («@…»: sin archivo en ninguna carpeta)
+  A2=$W/anf2; mkdir -p "$A2/srv"
+  printf 'orden=%s eco 1 a2\n' "$A/bin/MSERV" > "$A2/srv/a2.servicio"
+  AB="@hispa-prueba-$$-$RANDOM"
+  export HISPA_SERV_DIRS=$A2/srv HISPA_SERV_ESTADO=$A2/estado HISPA_SERV_REGISTRO=$A2/reg HISPA_SERV_CONTROL=$A2/ctl HISPA_SERV_PUBLICO=$AB \
+    HISPA_SERV_SIN_SERIE=1 HISPA_CASA=$A2/casa HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=999999
+  lanza "$A2/g.txt" "$S" --gestor
+  espera "$A2/g.txt" "«a2» arranca" 10
+  o=$(HISPA_SERV_CONTROL=$A2/no-llega "$S" estado a2); c=$?
+  o2=$(timeout 5 python3 -I -c "
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect('\0' + sys.argv[1][1:]); s.sendall(b'estado\n'); s.settimeout(3); print(s.recv(100).decode().split('\n')[0])" "$AB" 2>&1)
+  kill -TERM "$PG" 2> /dev/null; espera "$A2/g.txt" "el gestor acaba" 10
+  if [ $c = 0 ] && grep -q "Estado:      en marcha" <<< "$o" && [ "$o2" = "BIEN" ] && [ -z "$(find . "$A2" -maxdepth 1 -name '@hispa-prueba-*' 2> /dev/null)" ]; then
+    ok "[anfitrión] (M5) el de mirar, un nombre abstracto ($AB): SERVICIO y un cliente cualquiera llegan; no hay archivo que quitar"
+  else ko "[anfitrión] (M5) el de mirar abstracto: $c «$(paste -sd '|' <<< "$o" | cut -c1-200)» «$o2»"; fi
   unset HISPA_SERV_DIRS HISPA_SERV_ESTADO HISPA_SERV_REGISTRO HISPA_SERV_CONTROL HISPA_SERV_PUBLICO HISPA_SERV_SIN_SERIE HISPA_CASA HISPA_SERV_PRUEBA HISPA_SERV_ADMIN_UID
   para_grupos
+  # ---- (auditoría 07/12/2026, M4 y B5) HORAD contra un SNTP falso en el anfitrión (127.0.0.x), sin tocar el reloj (HISPA_HORA_PRUEBA) ----
+  cat > "$A/sntp.py" <<'PY'
+import select, socket, struct, sys, time
+DE_1900 = 2208988800
+def marca(t):
+    s = int(t // 1)
+    return struct.pack("!II", (s + DE_1900) & 0xffffffff, int((t - s) * 4294967296) & 0xffffffff)
+puerto, conf, socks = int(sys.argv[1]), {}, []
+for a in sys.argv[2:]:
+    ip, modo = a.split("=", 1)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind((ip, puerto))
+    puerto = s.getsockname()[1]
+    conf[s] = modo
+    socks.append(s)
+print("listo %d" % puerto, flush=True)
+fin = time.time() + 300
+while time.time() < fin:
+    for s in select.select(socks, [], [], 1)[0]:
+        p, quien = s.recvfrom(512)
+        if len(p) < 48 or (p[0] & 7) != 3:
+            continue
+        modo, vn = conf[s], (p[0] >> 3) & 7
+        if modo.startswith("kod:"):     # estrato 0 y el código en la referencia
+            s.sendto(bytes([(3 << 6) | (vn << 3) | 4, 0, p[2], 0xec]) + bytes(8) + modo[4:8].encode() + bytes(8) + p[40:48] + bytes(16), quien)
+            continue
+        disp = 0
+        if modo.startswith("raiz:"):    # dispersión raíz en s
+            d, modo = modo[5:].split(":", 1)
+            disp = int(float(d) * 65536)
+        d = float(modo)
+        llega = time.time() + d
+        s.sendto(bytes([(vn << 3) | 4, 2, p[2], 0xec]) + struct.pack("!II", 0, disp) + b"HISP" + marca(llega - 10) + p[40:48] + marca(llega) + marca(time.time() + d), quien)
+PY
+  ANO=$((365 * 86400))
+  lanza "$A/sntp.txt" python3 -I "$A/sntp.py" 0 127.0.0.11=30 127.0.0.12=30.01 127.0.0.13=29.99 127.0.0.21=7200 \
+    127.0.0.31=7200 127.0.0.32=7200.1 127.0.0.33=7199.9 127.0.0.41=$((3 * ANO)) 127.0.0.42=$((3 * ANO)) 127.0.0.43=$((3 * ANO)) \
+    127.0.0.51=-$((3 * ANO)) 127.0.0.52=-$((3 * ANO)) 127.0.0.53=-$((3 * ANO)) 127.0.0.61=kod:RATE 127.0.0.62=0.002 127.0.0.63=0.002 \
+    127.0.0.71=raiz:3:3600 127.0.0.72=0.002 127.0.0.73=0.002
+  espera "$A/sntp.txt" "^listo" 10; PN=$(grep -o '^listo [0-9]*' "$A/sntp.txt" | cut -d' ' -f2)
+  # hora ARCHIVO SERVIDORES... : la configuración de una prueba
+  hora() { local f=$1; shift; printf 'servidores=%s\npuerto=%s\nsondeo_min=1\nsondeo_max=4\n' "$(echo "$@" | tr ' ' ',')" "${PN:-1}" > "$A/$f"; }
+  horad() { local f=$1; shift; HISPA_HORA_PRUEBA=1 HISPA_HORA=$A/$f timeout --foreground 60 "$A/bin/HORAD" "$@"; }
+  hora h1.txt 127.0.0.11 127.0.0.12 127.0.0.13; o=$(horad h1.txt --una); c=$?
+  if [ $c = 0 ] && grep -q "se va más de 0,5 s: otra ronda" <<< "$o" && grep -qE "desfase \+(29|30),[0-9]{2} s, ida y vuelta .*; coinciden 3 de 3; puesta en hora de golpe \(dos rondas seguidas lo dicen\)" <<< "$o"; then
+    ok "[anfitrión] HORAD: 3 servidores con +30 s: la primera ronda no basta y la segunda pone la hora (coinciden 3 de 3)"
+  else ko "[anfitrión] HORAD, +30 s: $c | $(paste -sd '|' <<< "$o" | cut -c1-500)"; fi
+  hora h2.txt 127.0.0.21 127.0.0.22 127.0.0.23; o=$(horad h2.txt --una); c=$?
+  if [ $c = 4 ] && grep -q "NO SE TOCA: más de 1 h y solo lo dicen 1 de 3 servidores (hace falta la mayoría, 2)" <<< "$o" && ! grep -q "de golpe" <<< "$o"; then
+    ok "[anfitrión] HORAD (M4): +2 h de un servidor de 3 (los otros no contestan): no se salta (hace falta la mayoría)"
+  else ko "[anfitrión] HORAD, +2 h de 1 de 3: $c | $(paste -sd '|' <<< "$o" | cut -c1-500)"; fi
+  hora h3.txt 127.0.0.31 127.0.0.32 127.0.0.33; o=$(horad h3.txt --una); c=$?
+  if [ $c = 0 ] && grep -q "coinciden 3 de 3; puesta en hora de golpe" <<< "$o"; then
+    ok "[anfitrión] HORAD (M4): +2 h de los 3: sí (la mayoría, en dos rondas)"
+  else ko "[anfitrión] HORAD, +2 h de 3 de 3: $c | $(paste -sd '|' <<< "$o" | cut -c1-500)"; fi
+  hora h4.txt 127.0.0.41 127.0.0.42 127.0.0.43; o=$(horad h4.txt --una); c=$?; o2=$(horad h4.txt --una --confirma); c2=$?
+  if [ $c = 4 ] && grep -q "desfase +1095 días, .*NO SE TOCA: más de 30 días con el reloj del equipo en una fecha razonable" <<< "$o" \
+     && [ $c2 = 0 ] && grep -q "puesta en hora de golpe (dos rondas seguidas lo dicen; confirmado en la consola)" <<< "$o2"; then
+    ok "[anfitrión] HORAD (M4): +3 años de los 3 con el reloj en fecha razonable: no sin confirmarlo; con «--una --confirma» (la consola), sí"
+  else ko "[anfitrión] HORAD, +3 años: $c $c2 | $(paste -sd '|' <<< "$o" | cut -c1-300) | $(paste -sd '|' <<< "$o2" | cut -c1-300)"; fi
+  hora h5.txt 127.0.0.51 127.0.0.52 127.0.0.53; o=$(horad h5.txt --una --confirma); c=$?
+  o2=$(HISPA_HORA_COMPILADO=$(($(date +%s) + 400 * 86400)) horad h4.txt --una); c2=$?
+  if [ $c = 4 ] && grep -q "NO SE TOCA: sería antes de la fecha en que se compiló HORAD" <<< "$o" && [ $c2 = 0 ] && grep -q "coinciden 3 de 3; puesta en hora de golpe" <<< "$o2"; then
+    ok "[anfitrión] HORAD (M4): -3 años, nunca (antes de la fecha de compilación, ni con --confirma); con el reloj antes de la compilación (CMOS sin pila), +3 años de los 3, sí"
+  else ko "[anfitrión] HORAD, -3 años o CMOS sin pila: $c $c2 | $(paste -sd '|' <<< "$o" | cut -c1-300) | $(paste -sd '|' <<< "$o2" | cut -c1-300)"; fi
+  hora h6.txt 127.0.0.61 127.0.0.62 127.0.0.63; o=$(horad h6.txt --una); c=$?
+  hora h7.txt 127.0.0.71 127.0.0.72 127.0.0.73; o2=$(horad h7.txt --una); c2=$?
+  if [ $c = 0 ] && grep -q "KoD (el servidor no quiere contestar): 127.0.0.61 «RATE»; se le pregunta menos" <<< "$o" && grep -q "coinciden 2 de 2; corrección suave" <<< "$o" \
+     && [ $c2 = 0 ] && grep -q "coinciden 2 de 2; corrección suave" <<< "$o2"; then
+    ok "[anfitrión] HORAD (B5): un KoD RATE se lee y se dice (y se le pregunta menos); el de 3 s de dispersión raíz (y +1 h) no cuenta"
+  else ko "[anfitrión] HORAD, KoD o raíz: $c $c2 | $(paste -sd '|' <<< "$o" | cut -c1-300) | $(paste -sd '|' <<< "$o2" | cut -c1-300)"; fi
+  # (B5) 6 servidores que no contestan: una ronda corta (antes, 4 consultas de 2 s a cada uno: 48 s)
+  hora h8.txt 127.0.0.81 127.0.0.82 127.0.0.83 127.0.0.84 127.0.0.85 127.0.0.86
+  t0=$(date +%s); o=$(HISPA_HORA=$A/h8.txt timeout --foreground 100 "$A/bin/HORAD" --una -n); c=$?; dt=$(($(date +%s) - t0))
+  if [ $c = 3 ] && grep -q "sin hora de la red" <<< "$o" && [ $dt -lt 30 ]; then
+    ok "[anfitrión] HORAD (B5): con 6 servidores que no contestan, la ronda dura $dt s (antes, unos 48; el padre espera 120)"
+  else ko "[anfitrión] HORAD, 6 que no contestan: $c en $dt s | $(paste -sd '|' <<< "$o" | cut -c1-300)"; fi
+  para_grupos
+  # ---- (07/12/2026, MEDIO) SEGURIDAD: los pid de lo que arranca, en una carpeta de fiar, y solo se para lo suyo ----
+  # (con T/prog/SEGURIDAD, en un espacio de nombres de usuario y de montaje con su /tmp: el anfitrión, sin tocar)
+  if [ -x "$T/prog/SEGURIDAD" ] && unshare -r -m true 2> /dev/null; then
+    mkdir -p "$A/segp"
+    printf '#include <unistd.h>\nint main(void){for(;;)pause();}\n' > "$A/segp/e.c"
+    gcc -O2 -o "$A/segp/ESCUDOD" "$A/segp/e.c"
+    cat > "$A/seg.sh" <<'SH'
+set -u
+A=$1; SEG=$2
+mount -t tmpfs tmpfs /tmp || { echo "seg: sin tmpfs"; exit 1; }
+export HISPA_SEGURIDAD=$A/seg.txt HISPA_PROGS=$A/segp
+# 1: la carpeta la ha puesto otro (0777) con el pid de otro proceso (el «gestor»)
+mkdir /tmp/.hispa-seg; chmod 777 /tmp/.hispa-seg
+sleep 300 & v=$!; echo $v > /tmp/.hispa-seg/ESCUDOD.pid
+"$SEG" pon escudo=no > /dev/null 2>&1
+kill -0 $v 2> /dev/null && echo "seg1: vivo" || echo "seg1: matado"
+# 2: la carpeta, buena (0700), pero el pid no es de ESCUDOD
+rm -rf /tmp/.hispa-seg; mkdir -m 700 /tmp/.hispa-seg; echo $v > /tmp/.hispa-seg/ESCUDOD.pid
+"$SEG" pon escudo=no > /dev/null 2>&1
+kill -0 $v 2> /dev/null && echo "seg2: vivo" || echo "seg2: matado"
+kill $v 2> /dev/null
+# 3: lo de verdad: se arranca ESCUDOD y se para
+rm -rf /tmp/.hispa-seg
+"$SEG" pon escudo=si > /dev/null 2>&1; sleep 0.5
+e=$(cat /tmp/.hispa-seg/ESCUDOD.pid 2> /dev/null)
+"$SEG" pon escudo=no > /dev/null 2>&1; sleep 0.5
+if [ -n "$e" ] && ! kill -0 "$e" 2> /dev/null; then echo "seg3: arrancado y parado"; else echo "seg3: mal ($e)"; [ -n "$e" ] && kill "$e"; fi
+SH
+    o=$(timeout --foreground 60 unshare -r -m bash "$A/seg.sh" "$A" "$T/prog/SEGURIDAD" 2>&1)
+    if grep -q "^seg1: vivo$" <<< "$o" && grep -q "^seg2: vivo$" <<< "$o" && grep -q "^seg3: arrancado y parado$" <<< "$o"; then
+      ok "[anfitrión] SEGURIDAD: con la carpeta de los pid puesta por otro (0777), no se fía; con un pid que no es de ESCUDOD, no lo mata; el ESCUDOD de verdad, sí"
+    else ko "[anfitrión] SEGURIDAD y sus pid: $(paste -sd '|' <<< "$o" | cut -c1-300)"; fi
+  else echo "  (sin T/prog/SEGURIDAD o sin unshare -r -m: la prueba de los pid de SEGURIDAD se salta)"; fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -282,6 +489,14 @@ if [[ " $PARTES " == *" firma "* ]]; then
       ok "[firma] ML-DSA-65 contra los vectores de NIST ACVP (25 keyGen, 90 sigGen deterministas y «hedged», 45 sigVer) y 12 propias: $(tail -1 "$P/kat.txt")"
     else ko "[firma] ML-DSA-65 y los vectores de NIST: $(grep -E '^MAL|bien$' "$P/kat.txt" | head -5 | paste -sd '|')"; fi
   else ko "[firma] kat.c y mldsa65.c no se compilan sin avisos: $(head -3 "$P/cc.txt" | paste -sd ' ')"; fi
+  # [srv-b, B7] ML-KEM-768 (el de TLS y SSH) contra los vectores de NIST ACVP
+  KK=$SSHD_/pruebas/mlkem768
+  if gcc -std=gnu11 -O2 -Wall -Wextra -I"$SSHD_" -o "$P/katk" "$KK/kat.c" "$SSHD_/mlkem768.c" 2> "$P/cck.txt" && [ ! -s "$P/cck.txt" ]; then
+    gzip -dc "$KK/acvp.txt.gz" | timeout 300 "$P/katk" > "$P/katk.txt" 2>&1
+    if [ $? = 0 ] && grep -q "^vectores de ACVP: 25 de keyGen, 25 de encapsular, 10 de desencapsular, 10 de comprobar ek y 10 de comprobar dk$" "$P/katk.txt" && grep -q "^81 de 81 bien$" "$P/katk.txt"; then
+      ok "[firma] ML-KEM-768 contra los vectores de NIST ACVP (25 keyGen, 25 encapsular, 10 desencapsular con 5 rechazos implícitos, 10 comprobar ek y 10 dk) y la propia: $(tail -1 "$P/katk.txt")"
+    else ko "[firma] ML-KEM-768 y los vectores de NIST: $(grep -E '^MAL|bien$' "$P/katk.txt" | head -5 | paste -sd '|')"; fi
+  else ko "[firma] kat.c y mlkem768.c no se compilan sin avisos: $(head -3 "$P/cck.txt" | paste -sd ' ')"; fi
   # sin avisos también con musl (estático, como ACTUALIZAR)
   MU=$R/build/musl/bin/musl-gcc
   if [ -x "$MU" ]; then
@@ -299,7 +514,7 @@ if [[ " $PARTES " == *" firma "* ]]; then
   printf 'hola\n' > "$P/HOLA"
   if [ ! -s "$P/ccf.txt" ] && PUB=$($CT clave "$P/k" 2> "$P/clave.txt") && PUBQ=$($CT publicapq "$P/k") && [ ${#PUB} = 64 ] && [ ${#PUBQ} = 3904 ] \
      && [ "$(stat -c %a "$P/k.mldsa65")" = 600 ] && $CT paquete "$P/srv/hola-1.0.H64P" hola 1.0 "Prueba" "$P/HOLA" && $CT catalogo "$P/srv" --serie 7 > /dev/null \
-     && $CT firma "$P/srv" "$P/k" 2> "$P/firma.txt" && [ "$(wc -l < "$P/srv/CATALOGO.FIR")" = 2 ] \
+     && $CT firma "$P/srv" "$P/k" > "$P/firma_o.txt" 2> "$P/firma.txt" && [ "$(wc -l < "$P/srv/CATALOGO.FIR")" = 2 ] \
      && grep -qE $'^ed25519 [0-9a-f]{128}\r$' "$P/srv/CATALOGO.FIR" && grep -qE $'^mldsa65 [0-9a-f]{6618}\r$' "$P/srv/CATALOGO.FIR" \
      && [ "$(head -c 8 "$P/srv/CATALOGO.FIR")" = "ed25519 " ] && $CT comprueba "$P/srv" "$PUB" "$PUBQ" > /dev/null; then
     ok "[firma] FIRMAPQ se compila sin avisos; catalogo64.py hace el par de claves (la ML-DSA-65 en k.mldsa65, 600; su huella $($FIRMAPQ huella "$P/k.mldsa65")), firma con las dos (CATALOGO.FIR: «ed25519 » primero y «mldsa65 », 6618 cifras) y las comprueba"
@@ -312,10 +527,17 @@ if [[ " $PARTES " == *" firma "* ]]; then
 #include "firmacat.h"
 static unsigned char *lee(const char *r, size_t *n) {
   FILE *f = fopen(r, "rb"); unsigned char *d = malloc(1 << 20); *n = f ? fread(d, 1, 1 << 20, f) : 0; if (f) fclose(f); return d; }
-int main(int c, char **v) {   /* CATALOGO.TXT CATALOGO.FIR ED_HEX PQ_HEX|- */
-  size_t n, nf; unsigned char *cat = lee(v[1], &n), *fir = lee(v[2], &nf), ed[32], pq[MLDSA65_PK];
-  char por[400], corto[200]; int r;
-  (void)c; firmacat_hex(v[3], ed, 32);
+int main(int c, char **v) {   /* CATALOGO.TXT CATALOGO.FIR ED_HEX PQ_HEX|-   o   vigente CATALOGO.TXT AHORA */
+  size_t n, nf; unsigned char *cat, *fir, ed[32], pq[MLDSA65_PK];
+  char por[500], corto[200]; int r;
+  if (c == 4 && !strcmp(v[1], "vigente")) {
+    int64_t cad;
+    cat = lee(v[2], &n);
+    r = firmacat_vigente(cat, n, strtoll(v[3], NULL, 10), &cad, por, sizeof por, corto, sizeof corto);
+    if (r < 0) printf("MAL: %s\n%s\n", corto, por); else if (r) printf("aviso: %s\n%s\n", corto, por); else printf("bien %lld\n", (long long)cad);
+    return r < 0; }
+  cat = lee(v[1], &n); fir = lee(v[2], &nf);
+  firmacat_hex(v[3], ed, 32);
   if (strcmp(v[4], "-")) firmacat_hex(v[4], pq, MLDSA65_PK);
   r = firmacat_comprueba(cat, n, fir, nf, ed, strcmp(v[4], "-") ? pq : NULL, por, sizeof por, corto, sizeof corto);
   if (r) printf("MAL: %s\n%s\n", corto, por); else printf("bien\n");
@@ -364,6 +586,40 @@ E
     if "$P/fcat" "$S_/CATALOGO.TXT" "$P/pqmala.fir" "$PUB" "$PUBQ" | grep -q "^La firma del catálogo no es buena (la poscuántica, ML-DSA-65): o no es de la familia, o el catálogo se ha cambiado por el camino. No se usa nada de él.$"; then
       ok "[firma] y el aviso, en español llano («La firma del catálogo no es buena (la poscuántica, ML-DSA-65): ...»)"
     else ko "[firma] el aviso de la ML-DSA-65 mala no es el que toca"; fi
+    # [srv-b, M3] «caduca=»: catalogo64.py la pone al firmar (dentro de lo firmado,
+    # detrás de «serie=»; 30 días) y firmacat_vigente (la de ACTUALIZAR) no deja
+    # uno caducado (3 días de margen) ni uno sin ella
+    CAD=$(sed -n 's/^caduca=\([0-9TZ:-]*\)\r$/\1/p' "$S_/CATALOGO.TXT")
+    CADS=$(date -u -d "$(sed 's/T/ /; s/Z$//' <<< "$CAD")" +%s 2> /dev/null)
+    if [ "$(grep -c '^caduca=' "$S_/CATALOGO.TXT")" = 1 ] && [ "$(sed -n 3p "$S_/CATALOGO.TXT")" = $'caduca='"$CAD"$'\r' ] && [ -n "$CADS" ] \
+       && [ $((CADS - $(date +%s))) -gt $((30 * 86400 - 600)) ] && [ $((CADS - $(date +%s))) -le $((30 * 86400)) ] && grep -q "^caduca=$CAD$" "$P/firma_o.txt"; then
+      ok "[firma] catalogo64.py firma pone «caduca=$CAD» en CATALOGO.TXT (detrás de «serie=», firmada; dentro de 30 días)"
+    else ko "[firma] catalogo64.py y caduca=: «$CAD» $(grep -c '^caduca=' "$S_/CATALOGO.TXT") $(sed -n 3p "$S_/CATALOGO.TXT" | tr -d '\r')"; fi
+    vig() {   # NOMBRE CATALOGO AHORA «lo que tiene que decir» (la primera línea)
+      local o; o=$("$P/fcat" vigente "$2" "$3" 2>&1 | head -1)
+      if [ "$o" = "$4" ]; then ok "[firma] caduca=: $1: «$o»"; else ko "[firma] caduca=: $1: sale «$o» y no «$4»"; fi
+    }
+    if [ -n "$CADS" ]; then
+      vig "el recién firmado, hoy: vale" "$S_/CATALOGO.TXT" "$(date +%s)" "bien $CADS"
+      vig "2 días después de caducar (el margen de los relojes): vale, con aviso" "$S_/CATALOGO.TXT" $((CADS + 2 * 86400)) "aviso: el catálogo ha caducado hace menos de 3 días (se usa)"
+      vig "4 días después de caducar: no" "$S_/CATALOGO.TXT" $((CADS + 4 * 86400)) "MAL: el catálogo caducó hace 4 días"
+      grep -v '^caduca=' "$S_/CATALOGO.TXT" > "$P/sincad.txt"
+      vig "sin caduca= (uno de antes): no" "$P/sincad.txt" "$(date +%s)" "MAL: el catálogo no trae caduca="
+      { cat "$S_/CATALOGO.TXT"; printf 'caduca=2099-01-01T00:00:00Z\r\n'; } > "$P/doscad.txt"
+      vig "con dos caduca=: no" "$P/doscad.txt" "$(date +%s)" "MAL: el catálogo trae caduca= repetida"
+      sed 's/^caduca=.*/caduca=2026-02-29T00:00:00Z\r/' "$S_/CATALOGO.TXT" > "$P/malcad.txt"
+      vig "con caduca=2026-02-29 (no existe): no" "$P/malcad.txt" "$(date +%s)" "MAL: el catálogo trae caduca= mal escrita"
+      if "$P/fcat" vigente "$S_/CATALOGO.TXT" $((CADS + 4 * 86400)) | grep -q "^El catálogo caducó hace 4 días (vale hasta la fecha que trae firmada): no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo"; then
+        ok "[firma] y el aviso del caducado, en español llano («El catálogo caducó hace 4 días ...: no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo ...»)"
+      else ko "[firma] el aviso del catálogo caducado no es el que toca"; fi
+    fi
+    # volver a firmar (--dias 1) cambia la fecha (una sola caduca=, la serie igual) y las dos firmas siguen buenas
+    rm -rf "$P/srv3"; cp -r "$S_" "$P/srv3"
+    if $CT firma "$P/srv3" "$P/k" --dias 1 > /dev/null 2>&1 && [ "$(grep -c '^caduca=' "$P/srv3/CATALOGO.TXT")" = 1 ] && grep -q $'^serie=7\r$' "$P/srv3/CATALOGO.TXT" \
+       && ! cmp -s "$S_/CATALOGO.TXT" "$P/srv3/CATALOGO.TXT" && [ "$("$P/fcat" "$P/srv3/CATALOGO.TXT" "$P/srv3/CATALOGO.FIR" "$PUB" "$PUBQ")" = bien ] \
+       && ! $CT firma "$P/srv3" "$P/k" --dias 0 > /dev/null 2>&1; then
+      ok "[firma] volver a firmar (--dias 1) pone otra caduca= (una sola; la serie, igual) y las dos firmas son buenas; --dias 0, no"
+    else ko "[firma] volver a firmar con --dias: $(grep -E '^(serie|caduca)=' "$P/srv3/CATALOGO.TXT" | tr -d '\r' | paste -sd ' ')"; fi
   else ko "[firma] firmacat.c no se compila: $(head -3 "$P/ccc.txt" | paste -sd ' ')"; fi
   # catalogo64.py comprueba dice cuál falla; y el ACTUALIZAR de antes (que solo
   # mira la primera línea, «ed25519 ») sigue aceptando un CATALOGO.FIR con las dos
@@ -383,10 +639,45 @@ ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(sys.argv[3])).verify(by
 fi
 
 # ---------------------------------------------------------------------------
+# (auditoría 07/12/2026) SSHD en el anfitrión (el de $T/prog, estático: corre
+# en Linux), sin separar, en su espacio de red (unshare -r -n) con IPv6 de
+# prueba en «lo»: cada IP que falla una vez se veta (--veta 1/60) y, con 3
+# distintas del mismo /64, el /64 entero; de dos de otro /64 o de tres de
+# enlace (fe80::), no. Las órdenes, a un archivo (HISPA_SSHD_CORTAFUEGOS)
+if [[ " $PARTES " == *" anfitrion "* ]] && [ -x "$T/prog/SSHD" ] && command -v ip > /dev/null && unshare -r -n true 2> /dev/null; then
+  V6=$W/veto64; mkdir -p "$V6/casa"
+  ssh-keygen -q -t ed25519 -N '' -f "$V6/mala" -C mala; ssh-keygen -q -t ed25519 -N '' -f "$V6/buena" -C buena
+  cp "$V6/buena.pub" "$V6/ak"; printf 'sshd=si\n' > "$V6/seg.txt"
+  timeout 240 unshare -r -n bash -c '
+V6=$1; SSHD=$2
+ip link set lo up
+for a in 2001:db8:1:2::a 2001:db8:1:2::b 2001:db8:1:2::c 2001:db8:7:7::a 2001:db8:7:7::b 2001:db8:9:9::1 fe80::a fe80::b fe80::c fe80::d; do ip -6 addr add $a/64 dev lo nodad; done
+sleep 1
+HISPA_SSHD_SIN_SEPARAR=1 HISPA_SSHD_CORTAFUEGOS=$V6/cf.txt HISPA_CASA=$V6/casa HISPA_SEGURIDAD=$V6/seg.txt HISPA_EDICION=servidor \
+  timeout 200 "$SSHD" --servicio --puerto 2222 --veta 1/60 --por-minuto 200 --llaves "$V6/ak" > "$V6/sshd.txt" 2>&1 &
+P=$!
+for i in $(seq 1 50); do grep -q "escuchando" "$V6/sshd.txt" 2> /dev/null && break; sleep 0.2; done
+SO="-F /dev/null -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o PasswordAuthentication=no -o ConnectTimeout=10 -p 2222 -i $V6/mala"
+intenta() { timeout 30 ssh $SO -b "$1" "root@$2" true > /dev/null 2>> "$V6/ssh.txt"; sleep 0.5; }
+intenta 2001:db8:1:2::a 2001:db8:9:9::1; intenta 2001:db8:1:2::b 2001:db8:9:9::1
+cp "$V6/cf.txt" "$V6/cf2.txt" 2> /dev/null
+intenta 2001:db8:7:7::a 2001:db8:9:9::1; intenta 2001:db8:7:7::b 2001:db8:9:9::1
+intenta 2001:db8:1:2::c 2001:db8:9:9::1
+for a in fe80::b fe80::c fe80::d; do intenta "$a%lo" "fe80::a%lo"; done
+sleep 1
+kill $P 2> /dev/null; wait $P 2> /dev/null' _ "$V6" "$T/prog/SSHD"
+  cf=$(paste -sd '|' "$V6/cf.txt" 2> /dev/null)
+  if [ "$cf" = "veta=[2001:db8:1:2::a]:60|veta=[2001:db8:1:2::b]:60|veta=[2001:db8:7:7::a]:60|veta=[2001:db8:7:7::b]:60|veta=[2001:db8:1:2::c]:60|veta=[2001:db8:1:2::]/64:60|veta=[fe80::b]:60|veta=[fe80::c]:60|veta=[fe80::d]:60" ] \
+     && ! grep -q "/64" "$V6/cf2.txt" && grep -q "sshd: \[2001:db8:1:2::\]/64: 3 direcciones distintas vetadas en 60 s: el /64 entero, vetado 60 s" "$V6/sshd.txt"; then
+    ok "[anfitrión] SSHD veta cada IPv6 entre corchetes («veta=[2001:db8:1:2::a]:60») y, con 3 distintas del mismo /64, el /64 entero («veta=[2001:db8:1:2::]/64:60»); con 2, o con 2 de otro /64, o con 3 de enlace (fe80::), no"
+  else ko "[anfitrión] los vetos de SSHD por /64: «$cf» | $(grep -a 'vet\|/64' "$V6/sshd.txt" | tail -3 | paste -sd '|') | $(tail -2 "$V6/ssh.txt" 2> /dev/null | paste -sd ' ')"; fi
+fi
+
+# ---------------------------------------------------------------------------
 if [[ " $PARTES " == *" qemu "* ]]; then
   Q=$W/q; mkdir -p "$Q"
   falta=""
-  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR ADMIN; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
   for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy mtype ssh ssh-keygen; do command -v $h > /dev/null || falta="$falta $h"; done
   if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
     ko "[QEMU] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN)"
@@ -420,7 +711,8 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   (cd "$Q/c" && mcopy -s -i "$Q/casa.part" .hispa .ssh ::/)
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
   P22=$((20000 + RANDOM % 20000)); P70=$((P22 + 1))
-  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
+  # ((auditoría 07/12/2026) y ADMIN: que no eleve con PR_SET_NO_NEW_PRIVS ni a un uid de servicio)
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR ADMIN; do MODS="$MODS,$T/prog/$p"; done
   [ -f "$T/prog/ld-musl-x86_64.so.1" ] && MODS="$MODS,$T/prog/ld-musl-x86_64.so.1"
   # shellcheck disable=SC2086
   lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
@@ -474,8 +766,8 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   else ko "[QEMU] la carpeta propia: no acaba: $(serie "$Q/serie.txt" | grep -a 'carpeta' | tail -4 | paste -sd '|')"; fi
   if esperas "\[limites\] limites: fin" 60; then
     ls_=$(serie "$Q/serie.txt" | grep -a '^\[limites\] limites: ' | sed 's/^\[limites\] limites: //' | paste -sd '|')
-    if [ "$ls_" = "as=67108864 nofile=40 nproc=5|mmap_grande=Out of memory|mmap_1MB=bien|abiertos=40 (No file descriptors available)|hijos=4 (Resource temporarily unavailable)|fin" ]; then
-      ok "[QEMU] los límites de un servicio (limite_memoria=64, limite_archivos=40, limite_procesos=5, usuario de usuarios.txt): un mmap de más de 64 MB, ENOMEM; 40 descriptores; 5 procesos de su uid (4 hijos y EAGAIN)"
+    if [ "$ls_" = "as=67108864 nofile=40 nproc=5|subir_nofile=Operation not permitted|nofile_ahora=40/40|mmap_grande=Out of memory|mmap_1MB=bien|abiertos=40 (No file descriptors available)|hijos=4 (Resource temporarily unavailable)|fin" ]; then
+      ok "[QEMU] los límites de un servicio (limite_memoria=64, limite_archivos=40, limite_procesos=5, usuario de usuarios.txt): un mmap de más de 64 MB, ENOMEM; 40 descriptores (y subirse el máximo, EPERM); 5 procesos de su uid (4 hijos y EAGAIN)"
     else ko "[QEMU] los límites: $ls_"; fi
   else ko "[QEMU] los límites: no acaba: $(serie "$Q/serie.txt" | grep -a 'limites' | tail -4 | paste -sd '|')"; fi
   r=$(sh_ SERVICIO registro eco 2)
@@ -539,6 +831,20 @@ except Exception: sys.exit(1)" "$P70"; }
      && grep -q "«veta=9.9.9.9:999999»: Invalid argument" <<< "$o" && ! grep -q "^cf: vetada=" <<< "$o2" && grep -q "^cf: vetos=0$" <<< "$o2"; then
     ok "[QEMU] los vetos a mano en /dev/cortafuegos: IPv6 ([2001:db8::1]) e IPv4; uno más corto no acorta el de antes; lo mal escrito (1.2.3, ::ffff:1.2.3.4, más de 7 días), EINVAL; perdonar los quita"
   else ko "[QEMU] los vetos a mano: $(paste -sd '|' <<< "$o") || $(paste -sd '|' <<< "$o2")"; fi
+  # (auditoría 07/12/2026) un /64 de IPv6 entero: «veta=[PREFIJO::]/64:S» (lo que manda SSHD con 3 del mismo /64) y «perdona=[PREFIJO::]/64»
+  o=$(sh_ "MSERV cf veta=[2001:db8:1:2::77]/64:600 veta=[2001:db8:1:2::]/64:5 veta=[2001:db8:1:2::9]:300 veta=1.2.3.4/64:5 veta=[1.2.3.4]/64:5 veta=[2001:db8::]/48:5 veta=[2001:db8::]/640:5")
+  o2=$(sh_ "MSERV cf perdona=[2001:db8:1:2::]/64"); o3=$(sh_ "MSERV cf perdona=[2001:db8:1:2::9]")
+  if grep -q "^cf: vetada=2001:db8:1:2:0:0:0:0/64 60[0-9]$" <<< "$o" && grep -qE "^cf: vetada=2001:db8:1:2:0:0:0:9 (29[0-9]|300)$" <<< "$o" \
+     && grep -q "«veta=1.2.3.4/64:5»: Invalid argument" <<< "$o" && grep -q "«veta=\[1.2.3.4\]/64:5»: Invalid argument" <<< "$o" \
+     && grep -q "«veta=\[2001:db8::\]/48:5»: Invalid argument" <<< "$o" && grep -q "«veta=\[2001:db8::\]/640:5»: Invalid argument" <<< "$o" \
+     && ! grep -q "/64 " <<< "$o2" && grep -q "^cf: vetada=2001:db8:1:2:0:0:0:9 " <<< "$o2" && grep -q "^cf: vetos=0$" <<< "$o3"; then
+    ok "[QEMU] los vetos de un /64 de IPv6 en /dev/cortafuegos («veta=[2001:db8:1:2::77]/64:600»: el /64, sin lo de detrás; uno más corto no lo acorta; una IP de dentro es otro veto); /64 de una IPv4, /48 y /640, EINVAL; «perdona=[…]/64» quita el /64 y no la IP"
+  else ko "[QEMU] los vetos de un /64: $(paste -sd '|' <<< "$o") || $(paste -sd '|' <<< "$o2") || $(paste -sd '|' <<< "$o3")"; fi
+  # (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS de verdad, y sin cuentas un uid de servicio no lee nada fuera de lo suyo
+  pv=$(sh_ "MSERV privs" | sed 's/^privs: //' | paste -sd '|')
+  if [ "$pv" = "get=0|set2=Invalid argument|hereda=privs-get: 1|sin=privs-get: 0|admin_1000=eleva|admin_1000_nnp=no eleva|admin_130=no eleva|servicio_hispa=Permission denied|servicio_consola=Permission denied|servicio_teclado=Permission denied|servicio_energia=Permission denied|normal_hispa=bien|fin" ]; then
+    ok "[QEMU] PR_SET_NO_NEW_PRIVS: se guarda (PR_GET_NO_NEW_PRIVS, 1; con 2, EINVAL), se hereda al bifurcar y al ejecutar; con él, /ADMIN no eleva (uid 1000; sin él, sí); a un uid de servicio (130) no eleva nunca; sin cuentas, un uid de servicio (110) no abre /casa/.hispa, la consola, el teclado ni /dev/energia (uno normal, /casa/.hispa sí)"
+  else ko "[QEMU] PR_SET_NO_NEW_PRIVS y los uid de servicio sin cuentas: $pv"; fi
   # el gestor, matado: el núcleo lo vuelve a arrancar con --recupera
   n0=$(serie "$Q/serie.txt" | grep -c "«eco» arranca")
   sh_ MSERV mata-gestor > /dev/null 2>&1
@@ -560,6 +866,32 @@ except Exception: sys.exit(1)" "$P70"; }
       ok "[QEMU] los vetos: 3 conexiones con una llave que no vale vetan 10.0.2.2 20 s (ni con la buena se entra); pasados, se entra ($(grep '^vetados=' <<< "$o"))"
     else ko "[QEMU] los vetos: con la buena durante el veto $c1, después $c2 | $(grep -E '^vet' <<< "$o" | paste -sd ' ')"; fi
   else ko "[QEMU] los vetos: $(serie "$Q/serie.txt" | grep '\[sshd\]' | tail -4 | paste -sd '|' | cut -c1-400)"; fi
+  # (auditoría 07/12/2026) los vetos de IPv6 bloquean de verdad (después de lo
+  # de SSHD, que mira «vetados=»): lo que viene de fec0::2 (el anfitrión por
+  # IPv6 en la red de QEMU, su ::1) con su IP o su /64 vetados no llega; con
+  # otro /64 vetado, sí
+  lanza "$Q/eco6.txt" python3 -I -c "
+import socket, threading
+s = socket.socket(socket.AF_INET6); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); s.bind(('::1', 0)); s.listen(8)
+print('listo', s.getsockname()[1], flush=True)
+def uno(c):
+    try:
+        c.settimeout(10); c.sendall(c.recv(100))
+    except Exception: pass
+    c.close()
+while True:
+    c, _ = s.accept(); threading.Thread(target=uno, args=(c,), daemon=True).start()"
+  espera "$Q/eco6.txt" "^listo" 10; P6=$(grep -o '^listo [0-9]*' "$Q/eco6.txt" | cut -d' ' -f2)
+  c6() { sh_ "MSERV con6 fec0::2 ${P6:-1}" | tail -1; }
+  b0=$(c6)
+  sh_ "MSERV cf veta=[fec0::2]:120" > /dev/null; b1=$(c6)
+  sh_ "MSERV cf perdona=[fec0::2] veta=[fec0:0:0:1::]/64:120" > /dev/null; b2=$(c6)
+  sh_ "MSERV cf veta=[fec0::]/64:120" > /dev/null; b3=$(c6)
+  o=$(sh_ "MSERV cf perdona=[fec0::]/64 perdona=[fec0:0:0:1::]/64"); b4=$(c6)
+  if [ "$b0" = "con6: bien (hola6)" ] && [ "$b1" = "con6: no contesta (4 s)" ] && [ "$b2" = "con6: bien (hola6)" ] && [ "$b3" = "con6: no contesta (4 s)" ] \
+     && [ "$b4" = "con6: bien (hola6)" ] && grep -q "^cf: vetos=0$" <<< "$o"; then
+    ok "[QEMU] los vetos de IPv6 bloquean: una conexión a [fec0::2] llega; con «veta=[fec0::2]:S», no; perdonada y con otro /64 vetado, sí; con «veta=[fec0::]/64:S», no; perdonado, sí"
+  else ko "[QEMU] los vetos de IPv6 no bloquean bien: «$b0» «$b1» «$b2» «$b3» «$b4» (eco6: $(head -1 "$Q/eco6.txt"))"; fi
   # apagar: los servicios en orden, la casa cerrada bien
   sh_ SERVICIO apagar > "$Q/apagar.txt"
   for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
@@ -643,6 +975,10 @@ if [[ " $PARTES " == *" tls "* ]]; then
     openssl genrsa -out rsa.key 2048
     openssl req -new -key rsa.key -subj "/CN=prueba.hispa" -out rsa.csr
     openssl x509 -req -in rsa.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -extfile ext.txt -out rsa.pem
+    # [srv-b] uno de cliente (EKU solo clientAuth) y uno firmado con SHA-1: no valen para servidor
+    printf 'subjectAltName=DNS:prueba.hispa\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n' > ext_cli.txt
+    openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -extfile ext_cli.txt -out srv_cli.pem
+    openssl x509 -req -in srv.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 30 -sha1 -extfile ext.txt -out srv_sha1.pem
     python3 -I -c "
 import sys
 n = 3000000; b = bytearray(n)
@@ -684,6 +1020,14 @@ open('p3m', 'wb').write(b)" ) > "$L/certs.txt" 2>&1
   if [ $c1 != 0 ] && grep -q "no es de ese nombre" <<< "$o1" && [ $c2 != 0 ] && grep -q "autoridad que no se conoce" <<< "$o2"; then
     ok "[tls] el cliente no entra con un certificado de otro nombre ni de una autoridad que no conoce"
   else ko "[tls] los certificados que no valen: $c1 $c2 | $(head -1 <<< "$o1") | $(head -1 <<< "$o2")"; fi
+  # [srv-b, M2 y B1] ni uno de cliente (extendedKeyUsage solo clientAuth) ni uno firmado con SHA-1
+  ssrv $PB "$L/a4b.txt" -tls1_3 -cert "$L/srv_cli.pem" -key "$L/srv.key" -www
+  o1=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -H 2>&1); c1=$?; kill -- -"$SG" 2> /dev/null
+  ssrv $PB "$L/a5b.txt" -tls1_3 -cert "$L/srv_sha1.pem" -key "$L/srv.key" -cipher DEFAULT@SECLEVEL=0 -www
+  o2=$(timeout 20 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -H 2>&1); c2=$?; kill -- -"$SG" 2> /dev/null
+  if [ $c1 != 0 ] && grep -q "el certificado no es de servidor (extendedKeyUsage sin serverAuth)" <<< "$o1" && [ $c2 != 0 ] && grep -q "BearSSL 49: un algoritmo que aquí no vale" <<< "$o2"; then
+    ok "[tls] el cliente no entra con un certificado de cliente (EKU solo clientAuth) ni con uno firmado con SHA-1"
+  else ko "[tls] EKU / SHA-1: $c1 $c2 | $(head -1 <<< "$o1") | $(head -1 <<< "$o2")"; fi
   # datos grandes: 3 MB de s_server al cliente (con KeyUpdate pedido) y 3 MB del cliente a s_server (KeyUpdate cada MB)
   lanza "$L/a6.txt" sh -c "(sleep 1.5; cat '$L/p3m'; sleep 5) | openssl s_server -accept $PB -naccept 1 -tls1_3 -cert '$L/srv.pem' -key '$L/srv.key' -quiet"; SG=$PG; sleep 0.8
   o1=$(timeout 60 "$MT" cliente 127.0.0.1 $PB -N prueba.hispa -c "$L/ca.pem" -r 3000000 -u 2>&1); kill -- -"$SG" 2> /dev/null
@@ -729,6 +1073,20 @@ open('p3m', 'wb').write(b)" ) > "$L/certs.txt" 2>&1
   if grep -q "alert protocol version" <<< "$o" && grep -q "inappropriate fallback" <<< "$o2" && grep -q "no sabe TLS 1.3 ni TLS 1.2 (versión 0302)" "$L/srv.txt"; then
     ok "[tls] TLS 1.1, fuera (alerta protocol_version); TLS 1.2 con TLS_FALLBACK_SCSV, fuera (inappropriate_fallback)"
   else ko "[tls] TLS 1.1 / fallback: $(grep -iE 'alert|error' <<< "$o" | head -1) | $(grep -iE 'alert|error' <<< "$o2" | head -1)"; fi
+  # [srv-b, B4 y B5] un ChangeCipherSpec antes del ClientHello y un registro en claro de 2^14 + 1: fuera
+  python3 -I - $PS <<'E' > /dev/null 2>&1
+import socket, sys, time
+for d in (b'\x14\x03\x01\x00\x01\x01', b'\x16\x03\x01\x40\x01' + bytes(16385)):
+    s = socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=5)
+    try:
+        s.sendall(d); s.settimeout(2); s.recv(100)
+    except OSError:
+        pass
+    s.close(); time.sleep(0.3)
+E
+  if grep -q "un ChangeCipherSpec antes del ClientHello" "$L/srv.txt" && grep -q "un registro de 16385 octetos (demasiado)" "$L/srv.txt"; then
+    ok "[tls] el servidor no deja un ChangeCipherSpec antes del ClientHello ni un registro en claro de más de 2^14 (16385: record_overflow)"
+  else ko "[tls] CCS antes del ClientHello / registro de 16385: $(grep -E 'ChangeCipherSpec|demasiado' "$L/srv.txt" | tail -2 | paste -sd '|')"; fi
   # (e) curl del anfitrión
   if curl -V 2> /dev/null | grep -q "OpenSSL/3\.[5-9]"; then
     o=$(timeout 15 curl -sS --cacert "$L/ca.pem" --resolve prueba.hispa:$PS:127.0.0.1 --curves X25519MLKEM768 https://prueba.hispa:$PS/ 2>&1); sleep 0.3

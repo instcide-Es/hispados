@@ -28,10 +28,14 @@
 #   catalogo64.py catalogo CARPETA [--serie N]
 #       CATALOGO.TXT con los .H64 (el más nuevo) y los .H64P de CARPETA;
 #       «serie=»: N, o la de antes más uno (y como poco los segundos desde 1970)
-#   catalogo64.py firma CARPETA PRIVADA [PRIVADA_PQ]
+#   catalogo64.py firma CARPETA PRIVADA [PRIVADA_PQ] [--dias N]
 #       CATALOGO.FIR, dos líneas: «ed25519 » y 128 cifras, y «mldsa65 » y 6618
 #       (la «hedged»); PRIVADA_PQ, si no se dice, PRIVADA.mldsa65. Antes de
-#       dejarlo, comprueba las dos
+#       dejarlo, comprueba las dos. Antes de firmar pone en CATALOGO.TXT
+#       «caduca=» (UTC: dentro de N días, 30 si no se dice; dice cuál):
+#       ACTUALIZAR no usa un catálogo caducado (con 3 días de margen) ni uno
+#       sin ella. Hay que volver a firmar antes de que caduque (aunque no
+#       cambie nada): si no, los equipos dejan de actualizar
 #   catalogo64.py comprueba CARPETA PUBLICA [PUBLICA_PQ]
 #       las dos firmas: PUBLICA, las 64 cifras o un clave.cas; PUBLICA_PQ, las
 #       3904 cifras o un archivo con ellas (o una clave_mldsa65.h); si no se
@@ -215,12 +219,34 @@ def catalogo(carpeta, serie=None):
     return serie
 
 
-def firma(carpeta, privada, privada_q=None):
+CADUCA_DIAS = 30
+
+
+def pon_caduca(cat, dias):
+    """«caduca=AAAA-MM-DDThh:mm:ssZ» (UTC, dentro de «dias») en CATALOGO.TXT,
+    detrás de «serie=» (la de antes, si había, se quita): va dentro de lo
+    firmado, y ACTUALIZAR no usa un catálogo que haya pasado de ella (con 3 días
+    de margen) ni uno sin ella. Así, volver a firmar (aunque no cambie nada más)
+    es lo que lo mantiene vivo"""
+    filas = [x for x in re.split(r'\r?\n', open(cat, 'rb').read().decode('utf-8')) if x and not x.startswith('caduca=')]
+    fecha = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + dias * 86400))
+    i = next((j + 1 for j, x in enumerate(filas) if x.startswith('serie=')), 1)
+    filas.insert(i, 'caduca=' + fecha)
+    with open(cat + '.nuevo', 'w', newline='') as f:
+        f.write(''.join(x + '\r\n' for x in filas))
+    os.replace(cat + '.nuevo', cat)
+    return fecha
+
+
+def firma(carpeta, privada, privada_q=None, dias=CADUCA_DIAS):
     k = lee_privada(privada)
     kq = privada_q or privada_pq(privada)
     if not os.path.isfile(kq):
         falla('falta la clave ML-DSA-65 (%s): hacen falta las dos firmas' % kq)
+    if not 1 <= dias <= 366:
+        falla('--dias: de 1 a 366')
     cat = os.path.join(carpeta, 'CATALOGO.TXT')
+    print('caduca=%s' % pon_caduca(cat, dias))
     d = open(cat, 'rb').read()
     fq = pq('firma', kq, cat).stdout.strip()
     if not re.fullmatch(r'[0-9a-f]{6618}', fq):
@@ -295,7 +321,14 @@ def main(a):
     elif o == 'catalogo':
         print('serie=%d' % catalogo(a[2], int(a[4]) if len(a) > 4 and a[3] == '--serie' else None))
     elif o == 'firma':
-        firma(a[2], a[3], a[4] if len(a) > 4 else None)
+        dias = CADUCA_DIAS
+        if '--dias' in a:
+            i = a.index('--dias')
+            if i + 1 >= len(a) or not a[i + 1].isdigit():
+                falla('--dias N (los días que vale el catálogo)')
+            dias = int(a[i + 1])
+            a = a[:i] + a[i + 2:]
+        firma(a[2], a[3], a[4] if len(a) > 4 else None, dias)
     elif o == 'comprueba':
         bien_ed, bien_pq = comprueba(a[2], a[3], a[4] if len(a) > 4 else None)
         print('las dos firmas son buenas (Ed25519 y ML-DSA-65)' if bien_ed and bien_pq else

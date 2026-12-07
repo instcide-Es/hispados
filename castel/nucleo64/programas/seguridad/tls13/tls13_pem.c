@@ -5,56 +5,93 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "tls13.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include "tls13_dentro.h"
+
+/* Lo que se lee puede ser la clave privada (en PEM y en DER): nada de
+ * realloc, que dejaría la copia vieja sin borrar; se crece a mano, borrando,
+ * y todo se borra antes de liberarlo (t13_borra). */
+static unsigned char *crece(unsigned char *p, size_t usado, size_t nuevo)
+{
+	unsigned char *q = malloc(nuevo);
+	if (!q)
+		return 0;
+	if (p) {
+		memcpy(q, p, usado);
+		t13_borra(p, usado);
+		free(p);
+	}
+	return q;
+}
 
 struct trozo {
 	unsigned char *p;
-	size_t n;
+	size_t n, cap;
 };
 
 static void junta(void *c, const void *b, size_t n)
 {
 	struct trozo *t = c;
-	unsigned char *q = realloc(t->p, t->n + n);
-	if (!q)
-		return;
-	t->p = q;
+	if (t->n + n > t->cap) {
+		size_t cap = t->cap ? t->cap : 1024;
+		unsigned char *q;
+		while (cap < t->n + n)
+			cap *= 2;
+		q = crece(t->p, t->cap, cap);
+		if (!q)
+			return;
+		t->p = q;
+		t->cap = cap;
+	}
 	memcpy(t->p + t->n, b, n);
 	t->n += n;
 }
 
-static unsigned char *lee_archivo(const char *ruta, size_t *n)
+/* (con read y sin stdio: el búfer de un FILE se liberaría sin borrar) */
+static unsigned char *lee_archivo(const char *ruta, size_t *n, size_t *cap)
 {
-	FILE *f = fopen(ruta, "rb");
+	int f = open(ruta, O_RDONLY | O_CLOEXEC);
 	unsigned char *b = 0, *q;
-	size_t k;
+	ssize_t k;
 	*n = 0;
-	if (!f)
+	*cap = 0;
+	if (f < 0)
 		return 0;
 	for (;;) {
-		q = realloc(b, *n + 65536);
-		if (!q) {
-			free(b);
-			fclose(f);
-			return 0;
-		}
+		q = crece(b, *cap, *n + 65536);
+		if (!q)
+			goto mal;
 		b = q;
-		k = fread(b + *n, 1, 65536, f);
+		*cap = *n + 65536;
+		k = read(f, b + *n, 65536);
+		if (k < 0 && errno == EINTR)
+			continue;
+		if (k < 0)
+			goto mal;
 		if (!k)
 			break;
-		*n += k;
+		*n += (size_t)k;
 	}
-	fclose(f);
+	close(f);
 	return b;
+mal:
+	if (b)
+		t13_borra(b, *cap);
+	free(b);
+	close(f);
+	*n = *cap = 0;
+	return 0;
 }
 
 /* recorre los objetos PEM: cb(nombre, der, n, ctx) por cada uno; -1 si está mal */
 static int recorre(const char *ruta, int (*cb)(const char *, unsigned char *, size_t, void *), void *ctx)
 {
 	br_pem_decoder_context pc;
-	size_t n, p = 0;
-	unsigned char *b = lee_archivo(ruta, &n);
-	struct trozo t = { 0, 0 };
+	size_t n, bcap, p = 0;
+	unsigned char *b = lee_archivo(ruta, &n, &bcap);
+	struct trozo t = { 0, 0, 0 };
 	char nombre[128] = "";
 	int dentro = 0, r = 0;
 	if (!b)
@@ -92,8 +129,12 @@ static int recorre(const char *ruta, int (*cb)(const char *, unsigned char *, si
 			}
 		}
 	}
+	if (t.p)
+		t13_borra(t.p, t.cap);
 	free(t.p);
+	t13_borra(b, bcap);
 	free(b);
+	t13_borra(&pc, sizeof pc);
 	return r;
 }
 
@@ -114,7 +155,7 @@ static int una_ancla(const char *nombre, unsigned char *der, size_t n, void *ctx
 {
 	struct anclas *A = ctx;
 	br_x509_decoder_context dc;
-	struct trozo dn = { 0, 0 };
+	struct trozo dn = { 0, 0, 0 };
 	br_x509_pkey *pk;
 	br_x509_trust_anchor *ta, *q;
 	if (strcmp(nombre, "CERTIFICATE") && strcmp(nombre, "TRUSTED CERTIFICATE"))
@@ -199,13 +240,20 @@ static int una_clave(const char *nombre, unsigned char *der, size_t n, void *ctx
 		return 0;
 	br_skey_decoder_init(&sk);
 	br_skey_decoder_push(&sk, der, n);
-	if (br_skey_decoder_last_error(&sk) || br_skey_decoder_key_type(&sk) != BR_KEYTYPE_EC)
+	if (br_skey_decoder_last_error(&sk) || br_skey_decoder_key_type(&sk) != BR_KEYTYPE_EC) {
+		t13_borra(&sk, sizeof sk);
 		return -1;
+	}
 	e = br_skey_decoder_get_ec(&sk);
 	k->curve = e->curve;
+	if (k->x) {
+		/* (otra clave en el mismo archivo: vale la última; la de antes, borrada) */
+		t13_borra(k->x, k->xlen);
+		free(k->x);
+	}
 	k->x = copia(e->x, e->xlen);
 	k->xlen = e->xlen;
-	memset(&sk, 0, sizeof sk);
+	t13_borra(&sk, sizeof sk);
 	return 0;
 }
 
