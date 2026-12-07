@@ -36,6 +36,9 @@ char *lee_archivo(const char *ruta, size_t max, size_t *n);	/* malloc, con 0 al 
 int escribe_archivo(const char *ruta, const void *d, size_t n, int modo);	/* aparte y renombrar, con fsync */
 int nombre_valido(const char *s, size_t max);	/* a-z 0-9 - _ */
 int dominio_valido(const char *s);		/* ejemplo.es, sub.ejemplo.es */
+int nombre_valido_archivo(const char *s);	/* sin «/», «..» ni control */
+/* «sftp:USUARIO@EQUIPO:PUERTO:/ruta» (panel.c); us, eq, ru pueden ser NULL */
+int destino_valido(const char *d, char *us, char *eq, int *pu, char *ru);
 
 /* ---- texto JSON ---- */
 typedef struct { char *d; size_t n, cabe; int mal; } jb;
@@ -62,12 +65,15 @@ typedef struct {
 } msg;
 int msg_manda(int fd, int n, const char **v, const uint32_t *l);
 int msg_lee(int fd, msg *m, uint32_t max, int plazo_ms);	/* 0, o -1 */
+int manda_fd(int sock, int fd);			/* SCM_RIGHTS; 0 o -1 */
+int recibe_fd(int sock, int plazo_ms);		/* el descriptor, o -1 */
 void msg_lib(msg *m);
 const char *msg_arg(const msg *m, int desde, const char *clave, uint32_t *l);	/* «clave=valor»: el valor */
 
 /* ---- TOTP (RFC 6238), HMAC-SHA1 (RFC 2104), SHA-1 (FIPS 180-4), base32 (RFC 4648) ---- */
 void sha1(const void *d, size_t n, uint8_t r[20]);
 void hmac_sha1(const uint8_t *k, size_t nk, const void *d, size_t n, uint8_t r[20]);
+int base64_cod(const uint8_t *d, size_t n, char *s, size_t cabe);	/* RFC 4648, con «=» */
 int base32_cod(const uint8_t *d, size_t n, char *s, size_t cabe);	/* sin «=» */
 int base32_dec(const char *s, uint8_t *d, size_t cabe);			/* octetos o -1 */
 uint32_t hotp(const uint8_t *k, size_t nk, uint64_t c, int cifras);
@@ -84,7 +90,7 @@ char *qr_texto(const char *texto);					/* con ▀▄█ (la consola) */
 /* ---- HTTP ---- */
 typedef struct {
 	char metodo[8], ruta[1024], consulta[2048];
-	char galleta[160], csrf[80], origen[200], sitio[32], real_ip[64], navegador[160], host[200], tipo[100], upgrade[32], nginx[80];
+	char galleta[160], csrf[80], origen[200], sitio[32], real_ip[64], navegador[160], host[200], tipo[100], upgrade[32], nginx[80], ws_clave[64], ws_version[8];
 	size_t largo;			/* Content-Length */
 	int cerrar;			/* Connection: close (o HTTP/1.0) */
 	int hay_largo;

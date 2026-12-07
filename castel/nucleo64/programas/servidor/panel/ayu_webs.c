@@ -949,6 +949,12 @@ static int h_front(void *a, jb *s, char *err, size_t cabe)
 		   "        proxy_set_header Upgrade $http_upgrade;\n        proxy_set_header Connection $hispa_panel_upgrade;\n"
 		   "        proxy_read_timeout 300s;\n        proxy_request_buffering on;\n    }\n}\n",
 		   f->puerto, f->puerto, W, W, PANEL_PUERTO, f->secreto);
+	/* (lo que pide «openssl req» para el certificado propio) */
+	snprintf(r, sizeof r, "%s/_panel/certificado/openssl.cnf", W);
+	{
+		static const char C[] = "[req]\ndistinguished_name=dn\nprompt=no\n[dn]\nCN=Panel Hispa\n";
+		escribe_archivo(r, C, sizeof C - 1, 0600);
+	}
 	snprintf(r, sizeof r, "%s/_panel/sitio.conf", W);
 	x = j.mal ? -1 : escribe_archivo(r, j.d, j.n, 0600);
 	if (x < 0)
@@ -960,7 +966,7 @@ static int h_front(void *a, jb *s, char *err, size_t cabe)
 void a_panel_nginx(pet *p, resp *r)
 {
 	struct front f;
-	char err[600], m[4300], s[4000], fc[600], kc[600];
+	char err[600], m[4300], s[4000], fc[600], kc[600], cnf[600];
 	jb sal;
 	struct stat st;
 	memset(&f, 0, sizeof f);
@@ -983,8 +989,11 @@ void a_panel_nginx(pet *p, resp *r)
 			r_mal(r, "La configuración de nginx está preparada, pero falta el certificado: hace falta la orden OPENSSL (paquete «acme»), o pon uno en %s.", fc);
 			return;
 		}
+		snprintf(cnf, sizeof cnf, "%s/_panel/certificado/openssl.cnf", p_webs());
 		argv[k++] = prog("OPENSSL");
 		argv[k++] = "req";
+		argv[k++] = "-config";
+		argv[k++] = cnf;
 		argv[k++] = "-x509";
 		argv[k++] = "-newkey";
 		argv[k++] = "ec";
@@ -993,8 +1002,6 @@ void a_panel_nginx(pet *p, resp *r)
 		argv[k++] = "-nodes";
 		argv[k++] = "-days";
 		argv[k++] = "3650";
-		argv[k++] = "-subj";
-		argv[k++] = "/CN=Panel Hispa";
 		argv[k++] = "-keyout";
 		argv[k++] = kc;
 		argv[k++] = "-out";

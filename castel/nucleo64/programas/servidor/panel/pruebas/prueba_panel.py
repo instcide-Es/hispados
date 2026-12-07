@@ -6,7 +6,7 @@
 #   prueba_panel.py anfitrion BASE CARPETA PANEL   (lo lanza pruebas_panel.sh)
 #   prueba_panel.py qemu BASE                       (lo lanza pruebas_servidor.sh)
 # Lo de en medio sale como «  bien: ...» o «  MAL:  ...».
-import sys, os, shutil, json, time, hmac, hashlib, base64, struct, subprocess, http.client, urllib.parse, re
+import sys, os, shutil, socket, json, time, hmac, hashlib, base64, struct, subprocess, http.client, urllib.parse, re
 
 modo, BASE = sys.argv[1], sys.argv[2]
 A = sys.argv[3] if len(sys.argv) > 3 else ''
@@ -285,6 +285,65 @@ if modo == 'anfitrion':
     cr = open(A + '/cron.txt').read()
     mira(cr.count('\n* * * * * root') == 1, 'cron.txt: una sola tarea nueva', cr)
 
+# la terminal (WebSocket): sin el 2FA reciente, no; con él, una orden y su salida
+def ws_abre(nav, csrf, origen=None):
+    k = base64.b64encode(os.urandom(16)).decode()
+    s = socket.create_connection((HOST, PUERTO), timeout=15)
+    s.sendall(('GET /api/terminal?csrf=%s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+               'Sec-WebSocket-Version: 13\r\nOrigin: %s\r\nCookie: __Host-hispa=%s\r\n\r\n' % (csrf, HOST, PUERTO, k, origen or ORIGEN, nav.galleta)).encode())
+    d = b''
+    while b'\r\n\r\n' not in d:
+        x = s.recv(4096)
+        if not x:
+            break
+        d += x
+    acc = base64.b64encode(hashlib.sha1((k + '258EAFA5-E914-47DA-95CA-C5AB0DC11B65').encode()).digest()).decode()
+    return s, d.split(b'\r\n')[0].decode('latin-1'), ('Sec-WebSocket-Accept: ' + acc).encode() in d
+
+
+def ws_manda(s, t):
+    b = t.encode()
+    mk = os.urandom(4)
+    s.sendall(bytes([0x81, 0x80 | len(b)]) + mk + bytes(c ^ mk[i & 3] for i, c in enumerate(b)))
+
+
+def ws_lee(s, busca, plazo=20):
+    s.settimeout(plazo)
+    t = b''
+    fin = time.time() + plazo
+    try:
+        while busca.encode() not in t and time.time() < fin:
+            c = s.recv(2)
+            if len(c) < 2:
+                break
+            n = c[1] & 127
+            if n == 126:
+                n = struct.unpack('>H', s.recv(2))[0]
+            p = b''
+            while len(p) < n:
+                p += s.recv(n - len(p))
+            t += p
+    except Exception:
+        pass
+    return t.decode('utf-8', 'replace')
+
+
+if modo == 'anfitrion':
+    time.sleep(4)
+    s, l1, _ = ws_abre(n, n.csrf)
+    s.close()
+    s, l2, _ = ws_abre(n, n.csrf, 'https://malo.example')
+    s.close()
+    mira(' 403 ' in l1 and ' 403 ' in l2, 'la terminal sin el 2FA reciente: 403; desde otro sitio: 403', (l1, l2))
+    espera_paso_nuevo()
+    j = n.api('reconfirma', {'codigo': totp(sec)})
+    s, l, acc = ws_abre(n, n.csrf)
+    ws_manda(s, 'echo hola-de-la-terminal-$((40+2))\n')
+    t = ws_lee(s, 'hola-de-la-terminal-42')
+    s.close()
+    mira(j['estado'] == 'bien' and ' 101 ' in l and acc and 'hola-de-la-terminal-42' in t,
+         'la terminal: con el 2FA reciente, 101 (WebSocket, Sec-WebSocket-Accept bueno); una orden por el pty y su salida', (l, t[-300:]))
+
 # más de una sesión; cerrar las demás
 n2 = Nav()
 if modo == 'anfitrion':
@@ -314,7 +373,7 @@ if modo == 'anfitrion':
         falsa.api('entra', {'usuario': 'anamaria', 'clave': 'mala'})
     cf = open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''
     mira('203.0.113.9' not in cf, 'X-Real-IP sin la marca de nginx: no se cree (los fallos son de 127.0.0.1, que no se veta)', cf)
-    nx = Nav({'X-Real-IP': '203.0.113.9', 'X-Hispa-Nginx': sec_nginx})
+    nx = Nav({'X-Real-IP': '203.0.113.9', 'X-Hispa-Nginx': sec_nginx, 'Origin': 'https://%s:%d' % (HOST, PUERTO)})  # (lo que llega por nginx ha venido con TLS)
     for i in range(5):
         j = nx.api('entra', {'usuario': 'anamaria', 'clave': 'mala-%d' % i})
     cf = open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''

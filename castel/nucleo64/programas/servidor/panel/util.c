@@ -14,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/random.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include "comun.h"
 
@@ -249,6 +250,18 @@ int nombre_valido(const char *s, size_t max)
 		return 0;
 	for (i = 0; s[i]; i++)
 		if (!((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= '0' && s[i] <= '9') || s[i] == '-' || s[i] == '_'))
+			return 0;
+	return 1;
+}
+
+/* un nombre de archivo (sin «/», ni «..», ni letras de control) */
+int nombre_valido_archivo(const char *s)
+{
+	size_t i;
+	if (!s[0] || strlen(s) > 255 || !strcmp(s, ".") || !strcmp(s, ".."))
+		return 0;
+	for (i = 0; s[i]; i++)
+		if ((unsigned char)s[i] < 0x20 || s[i] == '/' || s[i] == '\\' || s[i] == 0x7f)
 			return 0;
 	return 1;
 }
@@ -770,6 +783,12 @@ int http_analiza(const char *cab, size_t n, http_pet *p, size_t max_cuerpo)
 		} else if (cab_es(l, ln, "X-Real-IP", &v, &nv)) {
 			if (pon_cab(p->real_ip, sizeof p->real_ip, v, nv) < 0)
 				return 400;
+		} else if (cab_es(l, ln, "Sec-WebSocket-Key", &v, &nv)) {
+			if (pon_cab(p->ws_clave, sizeof p->ws_clave, v, nv) < 0)
+				return 400;
+		} else if (cab_es(l, ln, "Sec-WebSocket-Version", &v, &nv)) {
+			if (pon_cab(p->ws_version, sizeof p->ws_version, v, nv) < 0)
+				return 400;
 		} else if (cab_es(l, ln, "X-Hispa-Nginx", &v, &nv)) {
 			if (pon_cab(p->nginx, sizeof p->nginx, v, nv) < 0)
 				return 400;
@@ -950,4 +969,48 @@ int cron_toca(const cron_cuando *c, int min, int hora, int dia, int mes, int sem
 	if (!c->dia_todos && !c->sem_todos)
 		return d_ok || s_ok;
 	return d_ok && s_ok;
+}
+
+/* ---- pasar un descriptor por un socket de Unix (la terminal) ---- */
+int manda_fd(int sock, int fd)
+{
+	char b = 'T', c[CMSG_SPACE(sizeof(int))];
+	struct iovec io = { &b, 1 };
+	struct msghdr m;
+	struct cmsghdr *cm;
+	memset(&m, 0, sizeof m);
+	memset(c, 0, sizeof c);
+	m.msg_iov = &io;
+	m.msg_iovlen = 1;
+	m.msg_control = c;
+	m.msg_controllen = sizeof c;
+	cm = CMSG_FIRSTHDR(&m);
+	cm->cmsg_level = SOL_SOCKET;
+	cm->cmsg_type = SCM_RIGHTS;
+	cm->cmsg_len = CMSG_LEN(sizeof(int));
+	memcpy(CMSG_DATA(cm), &fd, sizeof(int));
+	return sendmsg(sock, &m, MSG_NOSIGNAL) == 1 ? 0 : -1;
+}
+
+int recibe_fd(int sock, int plazo_ms)
+{
+	char b, c[CMSG_SPACE(sizeof(int))];
+	struct iovec io = { &b, 1 };
+	struct msghdr m;
+	struct cmsghdr *cm;
+	struct pollfd q = { sock, POLLIN, 0 };
+	int fd = -1;
+	if (poll(&q, 1, plazo_ms) <= 0)
+		return -1;
+	memset(&m, 0, sizeof m);
+	m.msg_iov = &io;
+	m.msg_iovlen = 1;
+	m.msg_control = c;
+	m.msg_controllen = sizeof c;
+	if (recvmsg(sock, &m, MSG_CMSG_CLOEXEC) != 1)
+		return -1;
+	for (cm = CMSG_FIRSTHDR(&m); cm; cm = CMSG_NXTHDR(&m, cm))
+		if (cm->cmsg_level == SOL_SOCKET && cm->cmsg_type == SCM_RIGHTS && cm->cmsg_len == CMSG_LEN(sizeof(int)))
+			memcpy(&fd, CMSG_DATA(cm), sizeof(int));
+	return fd;
 }

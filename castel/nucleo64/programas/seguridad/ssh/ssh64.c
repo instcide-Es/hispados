@@ -5,6 +5,8 @@
  * (seguridad/comun); esto es el programa, nuevo:
  *
  *   SSH [-p PUERTO] [-i LLAVE] [-l USUARIO] [-t|-T] [USUARIO@]EQUIPO [ORDEN...]
+ *   SSH -s [...] EQUIPO sftp   [Panel Hispa] un subsistema (sftp), por la entrada y la salida
+ *   SSH --acepta-nuevo ...     un equipo nuevo, se recuerda sin preguntar
  *   SSH --llave        la llave propia (se hace si no la hay) y su línea pública
  *   SSH --ayuda
  *
@@ -46,6 +48,7 @@ static u32 puerto = 22;
 static int con_terminal = -1, crudo;
 static struct termios antes;
 static int salir_con = 255;
+static int subsistema, acepta_nuevo;	/* [Panel Hispa] -s (ORDEN es un subsistema: sftp) y --acepta-nuevo */
 
 static void aviso(const char *f, ...)
 {
@@ -170,7 +173,9 @@ int ssh_comprueba_servidor(struct ssh *s, const u8 *blob, u32 n)
 	fprintf(stderr, "Es la primera vez que se entra en %s.\n"
 		"Su llave: ssh-ed25519 %s\n"
 		"(Si puede, compruebe esa huella en el otro equipo antes de seguir.)\n", quien, huella);
-	if (!si_no("¿Seguir y recordar este equipo? (s/n) ")) {
+	if (acepta_nuevo)
+		fprintf(stderr, "(--acepta-nuevo: se recuerda sin preguntar)\n");
+	else if (!si_no("¿Seguir y recordar este equipo? (s/n) ")) {
 		formatear(s->error, sizeof s->error, "no se sigue: el equipo no se ha dado por bueno");
 		return -1;
 	}
@@ -480,7 +485,11 @@ static int abre_sesion(void)
 	sb_inicia(&b, m, sizeof m);
 	sb_u8(&b, SSH_CHANNEL_REQUEST);
 	sb_u32(&b, suyo);
-	if (orden[0]) {
+	if (orden[0] && subsistema) {
+		sb_texto(&b, "subsystem");
+		sb_u8(&b, 1);
+		sb_texto(&b, orden);
+	} else if (orden[0]) {
 		sb_texto(&b, "exec");
 		sb_u8(&b, 1);
 		sb_texto(&b, orden);
@@ -646,6 +655,8 @@ static void ayuda(void)
 	       "  SSH [-p PUERTO] [-i LLAVE] [-l USUARIO] [-t|-T] [USUARIO@]EQUIPO [ORDEN...]\n"
 	       "      sin ORDEN, la terminal del otro equipo («~.» al principio de una línea la corta);\n"
 	       "      con ORDEN, la hace allí y acaba con su código.\n"
+	       "  SSH -s [...] EQUIPO sftp   el subsistema (sftp) en vez de una orden, por la entrada y la salida\n"
+	       "  --acepta-nuevo  un equipo que aún no se conoce, se recuerda sin preguntar (si cambia, no se entra)\n"
 	       "  SSH --llave     la llave propia (se hace si no la hay) y su línea pública\n"
 	       "La llave, en $HOME/.ssh/id_ed25519; los equipos conocidos, en $HOME/.ssh/known_hosts.\n");
 }
@@ -678,6 +689,10 @@ int main(int argc, char **argv)
 			con_terminal = 1;
 		else if (!strcmp(argv[i], "-T"))
 			con_terminal = 0;
+		else if (!strcmp(argv[i], "-s"))
+			subsistema = 1;
+		else if (!strcmp(argv[i], "--acepta-nuevo"))
+			acepta_nuevo = 1;
 		else if (argv[i][0] == '-' && !dest) {
 			aviso("no se entiende «%s» (SSH --ayuda)", argv[i]);
 			return 255;

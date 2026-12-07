@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1520,6 +1521,96 @@ static void a_nginx_secreto(pet *p, resp *r)
 	r_bien(r, "");
 }
 
+/* ---- la terminal: ORDENES en un pty, como la cuenta que ha entrado (no
+ * root: para lo de administrador, ADMIN dentro); el lado maestro va a PANELD
+ * por el socket (SCM_RIGHTS), que lo une al WebSocket. Como mucho 4. ---- */
+static int term_fd = -1;
+static pid_t TERM_PID[4];
+
+static void a_terminal(pet *p, resp *r)
+{
+	cu_usuario u[CU_MAX];
+	int n = cu_lee(u, CU_MAX), k = n > 0 ? cu_busca(u, n, p->s->usuario) : -1, i, libre = -1, mae;
+	char *esc;
+	pid_t h;
+	for (i = 0; i < 4; i++) {
+		if (TERM_PID[i] > 1 && waitpid(TERM_PID[i], 0, WNOHANG) == TERM_PID[i])
+			TERM_PID[i] = 0;
+		if (!TERM_PID[i] && libre < 0)
+			libre = i;
+	}
+	if (k < 0) {
+		r_mal(r, "Tu cuenta no está.");
+		return;
+	}
+	if (libre < 0) {
+		r_mal(r, "Ya hay 4 terminales abiertas: cierra alguna.");
+		return;
+	}
+	mae = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+	if (mae < 0 || grantpt(mae) || unlockpt(mae) || !(esc = ptsname(mae))) {
+		if (mae >= 0)
+			close(mae);
+		r_mal(r, "No hay terminales libres (pty): %s", strerror(errno));
+		return;
+	}
+	{
+		struct winsize w = { 30, 100, 0, 0 };
+		ioctl(mae, TIOCSWINSZ, &w);
+	}
+	h = fork();
+	if (h == 0) {
+		char e[8][300], *env[9], casa[300];
+		const char *sh = p_prueba() && getenv("HISPA_PANEL_SHELL") ? getenv("HISPA_PANEL_SHELL") : prog("ORDENES");
+		char *argv[2];
+		int s, j;
+		setsid();
+		signal(SIGPIPE, SIG_DFL);
+		signal(SIGCHLD, SIG_DFL);
+		signal(SIGTERM, SIG_DFL);
+		s = open(esc, O_RDWR);
+		if (s < 0)
+			_exit(126);
+		ioctl(s, TIOCSCTTY, 0);
+		dup2(s, 0);
+		dup2(s, 1);
+		dup2(s, 2);
+		cierra_resto(-1);
+		if (!p_prueba()) {
+			gid_t g[2] = { u[k].uid, CU_GRUPO_ADMIN };
+			if (setgroups(u[k].admin ? 2 : 1, g) < 0 || setresgid(u[k].uid, u[k].uid, u[k].uid) < 0 || setresuid(u[k].uid, u[k].uid, u[k].uid) < 0 || geteuid() == 0)
+				_exit(126);
+		}
+		snprintf(casa, sizeof casa, "%s/%s", p_casa(), u[k].nombre);
+		if (chdir(casa) < 0 && chdir("/") < 0)
+			_exit(126);
+		snprintf(e[0], 300, "HOME=%s", casa);
+		snprintf(e[1], 300, "USER=%s", u[k].nombre);
+		snprintf(e[2], 300, "LOGNAME=%s", u[k].nombre);
+		snprintf(e[3], 300, "PATH=%s", p_prueba() ? "/usr/bin:/bin" : "/");
+		snprintf(e[4], 300, "TERM=dumb");
+		snprintf(e[5], 300, "LANG=es_ES.UTF-8");
+		snprintf(e[6], 300, "TZ=%s", getenv("TZ") ? getenv("TZ") : "Europe/Madrid");
+		snprintf(e[7], 300, "HISPA_EDICION=servidor");
+		for (j = 0; j < 8; j++)
+			env[j] = e[j];
+		env[8] = 0;
+		argv[0] = (char *)sh;
+		argv[1] = 0;
+		execve(sh, argv, env);
+		_exit(127);
+	}
+	if (h < 0) {
+		close(mae);
+		r_mal(r, "No se puede: %s", strerror(errno));
+		return;
+	}
+	TERM_PID[libre] = h;
+	term_fd = mae;
+	auditoria(p, "abre una terminal (proceso %d)", (int)h);
+	r_bien(r, "");
+}
+
 /* ---- la lista cerrada ---- */
 enum { F_SES = 1, F_CSRF = 2, F_FRESCO = 4 };
 static const struct accion {
@@ -1579,9 +1670,11 @@ static const struct accion {
 	{ "copia-pon", F_SES | F_CSRF, a_copia_pon },
 	{ "copia-quita", F_SES | F_CSRF, a_copia_quita },
 	{ "copia-ya", F_SES | F_CSRF, a_copia_ya },
+	{ "copia-llave", F_SES, a_copia_llave },
 	{ "importa", F_SES | F_CSRF | F_FRESCO, a_importa },
 	{ "panel-nginx", F_SES | F_CSRF | F_FRESCO, a_panel_nginx },
 	{ "nginx-secreto", 0, a_nginx_secreto },
+	{ "terminal", F_SES | F_CSRF | F_FRESCO, a_terminal },
 };
 
 /* la IP que dice PANELD: una de verdad (si no, «?») */
@@ -1674,6 +1767,12 @@ fin:
 			l[i] = strlen(v[i]);
 		l[5] = (uint32_t)r.n_cuerpo;
 		msg_manda(fd, n, v, l);
+		/* (la terminal: su lado maestro, a PANELD) */
+		if (term_fd >= 0) {
+			manda_fd(fd, term_fd);
+			close(term_fd);
+			term_fd = -1;
+		}
 		jb_lib(&w);
 	}
 	msg_lib(&m);

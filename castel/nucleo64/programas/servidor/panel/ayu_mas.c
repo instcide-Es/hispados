@@ -294,6 +294,17 @@ void a_base_borra(pet *p, resp *r)
 	r_bien(r, "Base «%s» borrada.", n);
 }
 
+static int h_carpeta_copias(void *a, jb *s, char *err, size_t cabe)
+{
+	(void)a;
+	(void)s;
+	if (mkdir(MDB_CARPETA "/copias", 0700) < 0 && errno != EEXIST) {
+		snprintf(err, cabe, "%s", strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
 void a_base_copia(pet *p, resp *r)
 {
 	const char *n = arg(p, "nombre");
@@ -315,10 +326,13 @@ void a_base_copia(pet *p, resp *r)
 	strftime(f, sizeof f, "%Y%m%d-%H%M%S", &tm);
 	snprintf(res, sizeof res, "--result-file=" MDB_CARPETA "/copias/%s-%s.sql", n, f);
 	copia(cnf, mdb_cnf(), sizeof cnf);
-	mkdir(MDB_CARPETA "/copias", 0700);
-	if (!p_prueba() && chown(MDB_CARPETA "/copias", UID_DATOS, UID_DATOS) < 0) {
-		r_mal(r, "No se puede preparar la carpeta de las copias: %s", strerror(errno));
-		return;
+	{
+		/* (la carpeta de las copias, como «datos»: es de su carpeta) */
+		jb sj;
+		char e[300];
+		jb_ini(&sj);
+		en_hijo(UID_DATOS, h_carpeta_copias, 0, &sj, e, sizeof e);
+		jb_lib(&sj);
 	}
 	argv[k++] = prog("MARIADB-DUMP");
 	argv[k++] = cnf;
@@ -422,6 +436,7 @@ void a_copias(pet *p, resp *r)
 			jb_kc(&r->j, "que", c[1]);
 			jb_kc(&r->j, "cuando", c[2]);
 			jb_kn(&r->j, "guardar", atoi(c[3]));
+			jb_kc(&r->j, "destino", strchr(c[3], '|') ? strchr(c[3], '|') + 1 : "");
 			jb_cierra(&r->j, '}');
 		}
 	jb_cierra(&r->j, ']');
@@ -500,6 +515,14 @@ void a_copia_pon(pet *p, resp *r)
 	}
 	if (g < 1 || g > 365)
 		g = 7;
+	{
+		const char *de = arg(p, "destino");
+		int pu;
+		if (de[0] && !destino_valido(de, 0, 0, &pu, 0)) {
+			r_mal(r, "El destino no vale: sftp:usuario@equipo:22:/carpeta (letras sin acentos, cifras, «.», «-», «_» y «/»).");
+			return;
+		}
+	}
 	t = lee_archivo(ruta_copias(), 1 << 20, &len);
 	jb_ini(&j);
 	if (t) {
@@ -510,7 +533,10 @@ void a_copia_pon(pet *p, resp *r)
 		free(t);
 	} else
 		jb_txt(&j, "# las copias programadas del Panel Hispa: nombre|qué|cuándo|cuántas se guardan\n");
-	jb_fmt(&j, "%s|%s|%s|%d\n", n, que, cu, g);
+	if (arg(p, "destino")[0])
+		jb_fmt(&j, "%s|%s|%s|%d|%s\n", n, que, cu, g, arg(p, "destino"));
+	else
+		jb_fmt(&j, "%s|%s|%s|%d\n", n, que, cu, g);
 	if (j.mal || escribe_archivo(ruta_copias(), j.d, j.n, 0600) < 0 || pon_cron_copia(n, cu, 0) < 0) {
 		jb_lib(&j);
 		r_mal(r, "No se puede guardar: %s", strerror(errno));
@@ -570,6 +596,30 @@ void a_copia_ya(pet *p, resp *r)
 	auditoria(p, "copia %s ahora (tarea %d)", n, t);
 	jb_kn(&r->j, "tarea", t);
 	r_bien(r, "Haciendo la copia «%s» (tarea %d).", n, t);
+}
+
+/* la llave del panel para mandar las copias (SSH --llave, como uid 0, con
+ * HOME=/casa/.hispa/panel: se hace la primera vez) */
+void a_copia_llave(pet *p, resp *r)
+{
+	const char *argv[3];
+	char s[2000], *l, *q;
+	(void)p;
+	if (!hay_prog("SSH")) {
+		r_mal(r, "No está SSH.");
+		return;
+	}
+	argv[0] = prog("SSH");
+	argv[1] = "--llave";
+	argv[2] = 0;
+	ejecuta(argv, 0, "/", s, sizeof s, 30);
+	for (l = strtok_r(s, "\n", &q); l; l = strtok_r(0, "\n", &q))
+		if (!strncmp(l, "ssh-ed25519 ", 12)) {
+			jb_kc(&r->j, "llave", l);
+			r_bien(r, "Pon esta línea en el archivo .ssh/authorized_keys del usuario del otro servidor.");
+			return;
+		}
+	r_mal(r, "SSH no ha dado la llave: %.200s", s);
 }
 
 /* ---- Importar de aaPanel ---- */
