@@ -607,6 +607,10 @@ compila el núcleo; se compila a sí mismo hasta el punto fijo con 8 y con 4 MB
 > la pila), así que el programa entero crece lo que crece el código (~13 K), y
 > en 640 K ya no quedaba para las tablas: el árbol del CASTEL de 16 bits pasa
 > de 160 K a 128 K (8.192 nudos; compilándose a sí mismo gasta 4.647, el 57 %).
+> Lo grande se compila con CASTEL32, y el de 16 bits lo dice: cuando no le
+> caben el árbol, los nombres, los textos o lo declarado, sale «programa
+> demasiado grande para CASTEL de 16 bits: compílelo con CASTEL32 (no hay
+> memoria: …)» (Medidas, `TXT_GRANDE`; en 32 y 64 bits, vacío: lo de siempre).
 > Y en `texto_de` las cuentas con etiquetas van solo donde no hay forma corta
 > (`mov di, APTX_tabla-APTX_aqui` y los `dw`): con `[cs:si+APTX_tabla-...]`,
 > NASM ponía el desplazamiento de un octeto y ENSAMBLA de dos. Los `db` van

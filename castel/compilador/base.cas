@@ -899,11 +899,22 @@ módulo Base
         salir(1)
     fin
 
+    ; (CASTEL16-AIRE) en el CASTEL de 16 bits, entre «programa demasiado grande
+    ; para CASTEL de 16 bits: compílelo con CASTEL32 (» y «)» (Medidas,
+    ; TXT_GRANDE: en 32 y 64 bits, vacíos, y sale lo de siempre)
     función sin_memoria(qué: puntero a byte)
         n_mens := 0
+        m_sin_memoria(qué)
+        falla_sin_más()
+    fin
+
+    ; (CASTEL16-AIRE) el texto de un «no hay memoria» por lo grande del programa
+    ; (Tablas: sin dejar de decir dónde)
+    público función m_sin_memoria(qué: puntero a byte)
+        m(TXT_GRANDE)
         m("no hay memoria: ")
         m(qué)
-        falla_sin_más()
+        m(TXT_GRANDE_FIN)
     fin
 
     ; pide un bloque de memoria lejana; si no hay, lo dice y acaba

@@ -54,6 +54,11 @@ módulo Medidas
     público constante TXT_PEDIDO_TABLAS = ""
     público constante TXT_PEDIDO_FIN = ""
     público constante TXT_MEM_SISTEMA = ""
+    ; (CASTEL16-AIRE) un «no hay memoria» por lo grande del programa (el árbol,
+    ; con 8.192 nudos; los nombres, los textos, los declarados...: Base,
+    ; sin_memoria) dice con qué compilarlo; en 32 y 64 bits, vacíos
+    público constante TXT_GRANDE = "programa demasiado grande para CASTEL de 16 bits: compílelo con CASTEL32 ("
+    público constante TXT_GRANDE_FIN = ")"
     público constante CUBOS_AT = 1024
     público constante CUBOS_CAD = 512
     público constante MÓDULOS = 36              ; por programa (era 48, por el núcleo de Hispa-Pentium, que desde el 20/11 compila CASTEL32: con 40, más pila para las cuentas hondas —la pila va en el mismo segmento que los datos—; 36 desde la 0.8.19: el castel_pon_car con tope (SONIDO-2) son ~500 octetos más de textos y la pila ya no llegaba: AZAR32P salía con el nombre pisado)
