@@ -73,6 +73,8 @@ módulo Tcp64
     variable pierde_cuenta: nat32
 
     público variable tcp_rst_rx, tcp_rst_tx, tcp_retx, tcp_rápidas, tcp_tirados, tcp_abiertas: nat64
+    ; (el porqué de lo tirado al abrir: sin socket libre, la cola de la que escucha llena, una a medio abrir soltada)
+    público variable tcp_tir_sock, tcp_tir_cola, tcp_tir_medio: nat64
     ; [etapa 11] los ACK que han traído SACK, los huecos repetidos por ellos y
     ; las recuperaciones rápidas acabadas (con todo confirmado)
     público variable tcp_sack_rx, tcp_huecos, tcp_recup_hechas, tcp_cwnd_máx: nat64
@@ -848,6 +850,7 @@ módulo Tcp64
         s.marcas := s.marcas ob M_HUÉRFANO
         suelta_si(s)
         tcp_tirados := tcp_tirados + 1
+        tcp_tir_medio := tcp_tir_medio + 1
     fin
 
     ; la más vieja a medio abrir (de esa que escucha, o de cualquiera si esc
@@ -1008,11 +1011,13 @@ módulo Tcp64
         si esc.cola_n >= COLA_ESCUCHA entonces
             ; (la cola, llena: se tira; la otra punta lo repetirá)
             tcp_tirados := tcp_tirados + 1
+            tcp_tir_cola := tcp_tir_cola + 1
             devolver
         fin
         c := nuevo_sock(S_STREAM, 6, TCP_RX, TCP_TX)
         si c = nulo entonces
             tcp_tirados := tcp_tirados + 1
+            tcp_tir_sock := tcp_tir_sock + 1
             devolver
         fin
         c.l_ip := a
@@ -1075,6 +1080,7 @@ módulo Tcp64
             v := más_vieja(esc, medio)
             si v = nulo entonces
                 tcp_tirados := tcp_tirados + 1
+                tcp_tir_cola := tcp_tir_cola + 1
                 devolver
             fin
             tira_medio(v)
@@ -1093,6 +1099,7 @@ módulo Tcp64
         fin
         si c = nulo entonces
             tcp_tirados := tcp_tirados + 1
+            tcp_tir_sock := tcp_tir_sock + 1
             devolver
         fin
         c.l_ip := a
@@ -1135,6 +1142,7 @@ módulo Tcp64
         esc := puntero(c.padre)
         si esc = nulo entonces devolver fin
         si esc.cola_n >= COLA_ESCUCHA entonces
+            tcp_tir_cola := tcp_tir_cola + 1
             manda_rst_de(c)
             c.padre := 0
             c.marcas := c.marcas ob M_HUÉRFANO
@@ -1197,19 +1205,34 @@ módulo Tcp64
             si f yb F_RST <> 0 entonces devolver fin
             si f yb F_ACK <> 0 entonces
                 ; [servidor] ¿el ACK de una galleta?
-                ; (con FIN o datos: se hace la conexión y se tira lo que traiga; la otra punta lo repite)
+                ; ([muchas a la vez] con datos o FIN: se hace la conexión y se
+                ; sigue con ella, que este mismo segmento es ya suyo: sus datos
+                ; entran. Antes se tiraban y la otra punta tenía que repetirlos
+                ; a su plazo: con 300 conexiones de golpe, 1 de cada 12
+                ; peticiones llegaba más de un segundo tarde, porque el ACK
+                ; del saludo se había tirado con la cola llena y la conexión
+                ; la hacía el segmento de la petición)
                 si f yb F_SYN = 0 y no tcp_sin_galletas entonces
-                    si galleta_vale(de, a, de_p, a_p, seq - 1, ack - 1, k) entonces
-                        de_galleta(s, de, a, d, k)
+                    si no galleta_vale(de, a, de_p, a_p, seq - 1, ack - 1, k) entonces
+                        tcp_galletas_mal := tcp_galletas_mal + 1
+                        manda_rst(de, a, d, n)
                         devolver
                     fin
-                    tcp_galletas_mal := tcp_galletas_mal + 1
+                    de_galleta(s, de, a, d, k)
+                    si lon = 0 y f yb F_FIN = 0 entonces devolver fin
+                    s := busca(de, de_p, a, a_p)
+                    ; (si no se ha hecho —la cola llena, sin sockets—, sigue siendo la que escucha: fuera)
+                    si s = nulo o s.estado <> T_ESTABLECIDO entonces devolver fin
+                    s.segs_rx := s.segs_rx + 1
+                    s.t_vivo := ahora_ns()
+                sino
+                    manda_rst(de, a, d, n)
+                    devolver
                 fin
-                manda_rst(de, a, d, n)
+            sino
+                si f yb F_SYN <> 0 entonces llega_syn(s, de, a, d, n, lh) fin
                 devolver
             fin
-            si f yb F_SYN <> 0 entonces llega_syn(s, de, a, d, n, lh) fin
-            devolver
         fin
         ; ---- el SYN mandado: esperando el SYN+ACK ----
         si s.estado = T_SYN_ENVIADO entonces
@@ -1521,6 +1544,7 @@ módulo Tcp64
     función escribe_traza()
         variable i: nat32
         variable s: puntero a Sock
+        escribir("TCPC vivos=", socks_vivos, " abiertas=", tcp_abiertas, " tirados=", tcp_tirados, " (sock=", tcp_tir_sock, " cola=", tcp_tir_cola, " medio=", tcp_tir_medio, ") retx=", tcp_retx, " rst_tx=", tcp_rst_tx, " rst_rx=", tcp_rst_rx, " galletas=", tcp_galletas_tx, " avisos=", Sondeo64.avisos, " rx_tiradas=", ifz(1).rx_tirados, " tx_err=", ifz(1).tx_err, "\n")
         i := 0
         mientras i < MAX_SOCK hacer
             si socks[i] <> 0 entonces

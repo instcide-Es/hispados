@@ -12,9 +12,14 @@
 ;    - las de los chipsets (ICH8 a ICH10 y PCH: 82566, 82567, 82577, 82578,
 ;      82579, I217, I218, I219: la de muchos portátiles), con los mismos
 ;      descriptores.
-;  Todas, con los descriptores de siempre («legacy»: 16 octetos), 64 para
-;  recibir y 64 para enviar, cada uno con su búfer de 2 KB (dos por
-;  página). Las interrupciones: MSI si la tarjeta lo tiene (las e1000e y
+;  Todas, con los descriptores de siempre («legacy»: 16 octetos), 1024 para
+;  recibir y 256 para enviar, cada uno con su búfer de 2 KB (dos por
+;  página). ([servidor] Eran 64 y 64, y el sitio se devolvía a la tarjeta
+;  trama a trama: una ráfaga de más de 64 tramas —150 peticiones a la vez—
+;  desbordaba el anillo, la tarjeta tiraba las que no cabían y nadie lo
+;  contaba. Ahora el anillo aguanta la ráfaga, el sitio se devuelve por
+;  lotes y lo que la tarjeta tire por no tener sitio —su cuenta MPC— va a
+;  rx_tirados, la columna «drop» de /proc/net/dev.) Las interrupciones: MSI si la tarjeta lo tiene (las e1000e y
 ;  las de los chipsets); si no (la 82540EM), la patilla INTx por la línea que
 ;  dejó el firmware (en QEMU llega al IOAPIC por esa misma), y además el
 ;  hilo «red» mira las colas cada 10 ms: así va aunque la interrupción no
@@ -28,8 +33,9 @@ módulo Intel64
     importar Cifras64, Es64, Fisica64, Pagina64, Monton64, Reloj64, Apic64, Excep64, Hilos64, Pci64, Msi64, Redcom64, Prt64
 
     público constante MAX_INTEL = 2
-    constante N_RX = 64
-    constante N_TX = 64
+    constante N_RX = 1024                       ; (cuatro páginas seguidas de anillo; 2 MB de búferes)
+    constante N_TX = 256                        ; (una página de anillo)
+    constante LOTE_RX = 16                      ; cada cuántas tramas recogidas se devuelve el sitio (RDT); con «red=anillo64», cada una, como antes
     ; los registros
     constante CTRL = 0x0000
     constante STATUS = 0x0008
@@ -52,6 +58,7 @@ módulo Intel64
     constante RDTR = 0x2820
     constante RXDCTL = 0x2828
     constante RADV = 0x282C
+    constante MPC = 0x4010                      ; las tramas tiradas por no tener sitio (se borra al leerla; en QEMU, no)
     constante TDBAL = 0x3800
     constante TDBAH = 0x3804
     constante TDLEN = 0x3808
@@ -76,6 +83,10 @@ módulo Intel64
         rx_buf: arreglo [N_RX] de nat64     ; (física)
         tx_buf: arreglo [N_TX] de nat64
         rx_sig, tx_sig, tx_limpio: nat32
+        rx_pend: nat32                      ; las recogidas cuyo sitio aún no se ha devuelto (RDT)
+        rxo: nat32                          ; la tarjeta ha dicho que se ha quedado sin sitio (RXO): hay que leer MPC
+        rx_lote: nat32
+        mpc_antes: nat32                    ; (donde MPC no se borra al leerla) lo ya contado
         gsi: nat32
         mac: arreglo [8] de byte
     fin
@@ -85,6 +96,11 @@ módulo Intel64
     variable vector: nat32
     público variable in_interrupciones, in_sin_sitio: nat64
     público variable in_motivo: puntero a byte
+    ; («red=anillo64», para las pruebas) los descriptores de recibir que se
+    ; usan: 0, todos (N_RX); 64, como hasta la fase 1 (para ver que lo
+    ; que se tira se cuenta y que TCP lo repone)
+    público variable in_n_rx: nat32
+    público variable in_rx_tiradas: nat64       ; las de todas las tarjetas (MPC)
 
     función tj(i: nat32): puntero a Tarjeta
         devolver puntero(tarjetas[i])
@@ -106,6 +122,7 @@ módulo Intel64
         i := 0
         mientras i < in_n hacer
             c := r(tj(i), ICR)                  ; (leerla la borra y baja la patilla)
+            si c yb 0x40 <> 0 entonces tj(i).rxo := 1 fin       ; RXO: sin sitio; in_recoge lee cuántas (MPC)
             si c <> 0 entonces ifz(tj(i).ifz_n).interrupciones := ifz(tj(i).ifz_n).interrupciones + 1 fin
             i := i + 1
         fin
@@ -258,14 +275,15 @@ módulo Intel64
             w(t, MTA + k * 4, 0)
             k := k + 1
         fin
-        ; los anillos: una página cada uno; los búferes, de 2 KB
-        t.rx_anillo := pide()
+        ; los anillos: el de recibir, páginas seguidas; el de enviar, una; los búferes, de 2 KB
+        si in_n_rx = 0 o in_n_rx > N_RX o in_n_rx yb 7 <> 0 entonces in_n_rx := N_RX fin     ; (RDLEN, en múltiplos de 128 octetos)
+        t.rx_anillo := pide_seguidos(N_RX * 16 div 4096, 1)
         t.tx_anillo := pide()
         si t.rx_anillo = 0 o t.tx_anillo = 0 entonces
             in_motivo := "no queda memoria"
             devolver falso
         fin
-        ceros_mem_(virt(t.rx_anillo), 4096)
+        ceros_mem_(virt(t.rx_anillo), N_RX * 16)
         ceros_mem_(virt(t.tx_anillo), 4096)
         k := 0
         mientras k < N_RX hacer
@@ -298,12 +316,16 @@ módulo Intel64
         si fam <> CLÁSICA entonces w(t, RFCTL, r(t, RFCTL) yb (nob nat32(0x8000))) fin     ; (sin EXSTEN: los descriptores de siempre)
         w(t, RDBAL, nat32(t.rx_anillo yb 0xFFFFFFFF))
         w(t, RDBAH, nat32(t.rx_anillo >> 32))
-        w(t, RDLEN, N_RX * 16)
+        w(t, RDLEN, in_n_rx * 16)
         w(t, RDH, 0)
-        w(t, RDT, N_RX - 1)
+        w(t, RDT, in_n_rx - 1)
         w(t, RDTR, 0)
         w(t, RADV, 0)
         t.rx_sig := 0
+        t.rx_pend := 0
+        t.rxo := 0
+        t.rx_lote := LOTE_RX
+        si in_n_rx < 16 * LOTE_RX entonces t.rx_lote := 1 fin
         w(t, RCTL, 0x04008012)                  ; EN, MPE ([etapa 10 c] toda la multidifusión: la de IPv6), BAM, SECRC (y BSIZE 00: 2048)
         ; enviar
         w(t, TDBAL, nat32(t.tx_anillo yb 0xFFFFFFFF))
@@ -379,7 +401,7 @@ módulo Intel64
                 w(t, MTA + k * 4, 0)
                 k := k + 1
             fin
-            ceros_mem_(virt(t.rx_anillo), 4096)
+            ceros_mem_(virt(t.rx_anillo), N_RX * 16)
             ceros_mem_(virt(t.tx_anillo), 4096)
             k := 0
             mientras k < N_RX hacer
@@ -391,12 +413,15 @@ módulo Intel64
             si t.familia <> CLÁSICA entonces w(t, RFCTL, r(t, RFCTL) yb (nob nat32(0x8000))) fin
             w(t, RDBAL, nat32(t.rx_anillo yb 0xFFFFFFFF))
             w(t, RDBAH, nat32(t.rx_anillo >> 32))
-            w(t, RDLEN, N_RX * 16)
+            w(t, RDLEN, in_n_rx * 16)
             w(t, RDH, 0)
-            w(t, RDT, N_RX - 1)
+            w(t, RDT, in_n_rx - 1)
             w(t, RDTR, 0)
             w(t, RADV, 0)
             t.rx_sig := 0
+            t.rx_pend := 0
+            t.rxo := 0
+            t.mpc_antes := 0
             w(t, RCTL, 0x04008012)
             w(t, TDBAL, nat32(t.tx_anillo yb 0xFFFFFFFF))
             w(t, TDBAH, nat32(t.tx_anillo >> 32))
@@ -476,7 +501,41 @@ módulo Intel64
         fin
     fin
 
+    ; devuelve a la tarjeta el sitio de las tramas ya recogidas: RDT, el
+    ; último descriptor libre (el de antes del que toca mirar)
+    función da_sitio(t: puntero a Tarjeta)
+        variable v, v2: nat32
+        si t.rx_pend <> 0 entonces
+            t.rx_pend := 0
+            w(t, RDT, (t.rx_sig + in_n_rx - 1) mod in_n_rx)
+        fin
+        si t.rxo <> 0 entonces
+            ; (se ha quedado sin sitio: cuántas ha tirado. MPC, según el
+            ; manual, se borra al leerla; la 82540EM de QEMU no la borra y
+            ; da la cuenta desde el arranque: se lee dos veces, y si la
+            ; segunda no ha bajado es que no se borra y vale la diferencia
+            ; con lo ya contado)
+            t.rxo := 0
+            v := r(t, MPC)
+            si v <> 0 entonces
+                v2 := r(t, MPC)
+                si v2 >= v entonces
+                    v := v2 - t.mpc_antes
+                    t.mpc_antes := v2
+                sino
+                    v := v + v2
+                fin
+                ifz(t.ifz_n).rx_tirados := ifz(t.ifz_n).rx_tirados + v
+                in_rx_tiradas := in_rx_tiradas + v
+            fin
+        fin
+    fin
+
     ; recoge una trama que haya llegado (a d, 1536 octetos como mucho): su largo, o 0
+    ; ([servidor] el sitio se devuelve cada LOTE_RX tramas y al vaciar el
+    ; anillo, no trama a trama: cada escritura de RDT es una salida de la
+    ; máquina virtual, y con el anillo casi lleno la tarjeta solo veía un
+    ; hueco cada vez)
     público función in_recoge(n: nat32, d: nat64): nat32
         variable t: puntero a Tarjeta
         variable x: nat64
@@ -486,7 +545,10 @@ módulo Intel64
             k := t.rx_sig
             x := virt(t.rx_anillo) + nat64(k) * 16
             st := m8(x + 12)
-            si st yb 1 = 0 entonces devolver 0 fin
+            si st yb 1 = 0 entonces
+                da_sitio(t)
+                devolver 0
+            fin
             l := m16(x + 8)
             ; (las que traen error o no acaban en este búfer, fuera)
             si st yb 2 <> 0 y m8(x + 13) = 0 y l <= TRAMA y l >= 14 entonces
@@ -497,8 +559,9 @@ módulo Intel64
             fin
             pon_m8(x + 12, 0)
             pon_m64(x, t.rx_buf[k])
-            t.rx_sig := (k + 1) mod N_RX
-            w(t, RDT, k)
+            t.rx_sig := (k + 1) mod in_n_rx
+            t.rx_pend := t.rx_pend + 1
+            si t.rx_pend >= t.rx_lote entonces da_sitio(t) fin
             si l > 0 entonces devolver l fin
         fin
         devolver 0
