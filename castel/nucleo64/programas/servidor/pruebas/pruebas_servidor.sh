@@ -56,6 +56,15 @@
 #              Inicio con la CPU de /proc/stat, parar y arrancar un servicio,
 #              abrir y cerrar un puerto, vetar, un registro, Webs, Archivos;
 #              sin 2FA no se entra; con 5 fallos, vetada)
+#   edicion    [fase 3] (no va en las de siempre: hace la ISO con imagen.sh,
+#              con NUCLEO_DE=T, y pide los paquetes en build/paquetes y
+#              build/mariadb) la edición Hispa-Servidor: la ISO; por UEFI y
+#              por BIOS en «servidor» (el menú del CD); INSTALAR a un NVMe;
+#              lo instalado arranca en servidor; la primera entrada guiada
+#              entera con el teclado español (cuenta, 2FA, llave pegada,
+#              dominio prueba.hispa, nginx y php); después SSH con la llave,
+#              nginx con la web, el Panel por nginx con 2FA y no pregunta
+#              otra vez
 # Lo que arranca va en su propio grupo (setsid) y se para con kill -- -PGID;
 # toda espera tiene su plazo. Última línea: «servidor: N bien, M mal».
 set -u
@@ -1296,6 +1305,198 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   if grep -q "^Casa: cerrada bien" <<< "$v" && grep -q "\[panel-ayudante\] el ayudante acaba" <<< "$v" && ! grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then
     ok "[panel, QEMU] al apagar: el panel y su ayudante acaban bien; la casa, cerrada bien"
   else ko "[panel, QEMU] al apagar: $(grep -E '^Casa|panel|se ha parado|MAL:' <<< "$v" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
+  fi
+  para_grupos
+fi
+# ---------------------------------------------------------------------------
+# [fase 3] la edición Hispa-Servidor (docs/64/SERVIDOR.md, apartado 16): la
+# ISO (imagen.sh EDICION=servidor, con NUCLEO_DE=T y CLAVE_PQ_PENDIENTE=1),
+# por UEFI y por BIOS en la entrada de servidor (el menú del CD), INSTALAR a
+# un NVMe, el arranque instalado en servidor, la primera entrada guiada entera
+# con el teclado español (cuenta, 2FA con el código calculado aquí, llave
+# pegada, dominio prueba.hispa, nginx y php), y después SSH con la llave,
+# nginx sirviendo la web, el Panel por nginx con 2FA, y que no se pregunta otra vez
+if [[ " $PARTES " == *" edicion "* ]]; then
+  Q=$W/ed; mkdir -p "$Q"
+  OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd; OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
+  falta=""
+  for h in qemu-system-x86_64 grub-mkrescue xorriso sgdisk mkfs.fat mcopy mtype mdir ssh ssh-keygen curl openssl python3; do command -v $h > /dev/null || falta="$falta $h"; done
+  [ -f $OVMF_C ] || falta="$falta OVMF"
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[edición] falta:$falta $([ -f "$T/HISPA64.BIN" ] || echo HISPA64.BIN)"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  SQ() { iconv -f CP437 -t UTF-8 "$1" 2> /dev/null | tr -d '\r'; }
+  hayq() { SQ "$1" | grep -qE -- "$2"; }
+  esperaq() { local k; for k in $(seq 1 $(($3 * 2))); do hayq "$1" "$2" && return 0; [ -n "${QPQ:-}" ] && ! kill -0 "$QPQ" 2> /dev/null && return 1; sleep 0.5; done; return 1; }
+  cuentaq() { SQ "$1" | grep -cE -- "$2"; }
+  # espera a que «TEXTO» salga N veces
+  esperan() { local k; for k in $(seq 1 $(($4 * 2))); do [ "$(cuentaq "$1" "$2")" -ge "$3" ] && return 0; [ -n "${QPQ:-}" ] && ! kill -0 "$QPQ" 2> /dev/null && return 1; sleep 0.5; done; return 1; }
+  tecla() { local t; for t in "$@"; do python3 -I "$N64/programas/teclas.py" "$MQ" "$t{intro}" > /dev/null 2>&1; sleep 0.7; done; }
+  monq() { python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall((sys.argv[2] + '\n').encode()); time.sleep(0.5)" "$MQ" "$1" 2> /dev/null; }
+  acabaq() { local k; for k in $(seq 1 $(($1 * 2))); do kill -0 "$QPQ" 2> /dev/null || return 0; sleep 0.5; done; return 1; }
+  # 1. la ISO
+  rm -rf "$Q/img"
+  t0=$(date +%s)
+  NUCLEO_DE=$T EDICION=servidor CLAVE_PQ_PENDIENTE=1 bash "$N64/imagen.sh" "$Q/img" > "$Q/img.txt" 2>&1; c=$?
+  ISO=$Q/img/hispa64-servidor.iso
+  G=$Q/img/grub.cfg
+  pq=$(grep -oE 'module2 /boot/prog/[a-z]+\.H64P' "$G" 2> /dev/null | sed 's|.*/||' | sort | paste -sd ' ')
+  pe1=$(grep -m1 'multiboot2 /boot/HISPA64.BIN' "$G" 2> /dev/null | awk '{print $3, $4}')
+  if [ $c = 0 ] && [ -s "$ISO" ] && [ -s "$Q/img/hispa64-servidor.img" ] && [ ! -e "$Q/img/hispa64.vdi" ] && [ "$pe1" = "servidor rapido" ] \
+     && grep -q 'menuentry "Hispa-Servidor: el escritorio (opcional' "$G" && grep -q 'module2 /boot/prog/PANEL ' "$G" && grep -q 'module2 /boot/prog/INSTALAR ' "$G" \
+     && ! grep -qE 'module2 /boot/prog/(PLUMA|CUENTAS|NAVEGADOR|JUEGOS|MHOLA) ' "$G" && [ -f "$Q/img/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && grep -q 'nginx.H64P' <<< "$pq" && grep -q 'php.H64P' <<< "$pq"; then
+    ok "[edición] la ISO de Hispa-Servidor ($(( $(stat -c %s "$ISO") / 1048576 )) MB, BIOS y UEFI; en $(( $(date +%s) - t0 )) s): la primera entrada del menú, «servidor rapido»; el escritorio, aparte; PANEL e INSTALAR sí, la oficina y lo de prueba no; los paquetes de la pila en la unidad ($pq); solo de pruebas (CLAVE_PQ_PENDIENTE=1)"
+  else ko "[edición] la ISO: código $c, «$pe1», «$pq» | $(tail -4 "$Q/img.txt" | paste -sd ' ' | cut -c1-400)"; fi
+  if [ -s "$ISO" ]; then
+  # 2. por UEFI, sin discos: la entrada de servidor y el menú del CD
+  MQ=$Q/mon1.sock; rm -f "$Q/s1.txt" "$MQ"; cp $OVMF_V "$Q/vars1.fd"
+  # shellcheck disable=SC2086
+  lanza "$Q/q1.txt" timeout 600 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars1.fd" \
+    -cdrom "$ISO" -m 2048 -smp 2 -display none -serial file:"$Q/s1.txt" -monitor unix:"$MQ",server,nowait -nic none
+  QPQ=$PG
+  if esperaq "$Q/s1.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 300 && hayq "$Q/s1.txt" "^Línea de órdenes: servidor rapido" \
+     && hayq "$Q/s1.txt" "^Cargador: GRUB .*con UEFI de 64 bits"; then
+    tecla 2
+    if esperaq "$Q/s1.txt" "ENTRAR: apagar" 20 && acabaq 120; then
+      ok "[edición] el CD por UEFI (OVMF): por omisión, «servidor rapido»; sin consola, el menú del CD (instalar, apagar, reiniciar); «2» apaga"
+    else ko "[edición] el CD por UEFI: «2» no apaga: $(SQ "$Q/s1.txt" | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+  else ko "[edición] el CD por UEFI: $(SQ "$Q/s1.txt" | grep -aE '^Cargador|^Línea|CD|MAL|parado' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+  kill -- -"$QPQ" 2> /dev/null; QPQ=""
+  # 3. por la BIOS, con un NVMe vacío: INSTALAR desde el menú del CD
+  NV=$Q/nvme.img; rm -f "$NV"; truncate -s 3G "$NV"
+  MQ=$Q/mon2.sock; rm -f "$Q/s2.txt" "$MQ"
+  # shellcheck disable=SC2086
+  lanza "$Q/q2.txt" timeout 1200 qemu-system-x86_64 $KV -machine q35 -cdrom "$ISO" -m 2048 -smp 2 -display none -serial file:"$Q/s2.txt" \
+    -monitor unix:"$MQ",server,nowait -drive file="$NV",if=none,id=n0,format=raw -device nvme,drive=n0,serial=disco -nic none -boot d
+  QPQ=$PG
+  bios=0
+  if esperaq "$Q/s2.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 300 && hayq "$Q/s2.txt" "^Línea de órdenes: servidor rapido" && hayq "$Q/s2.txt" "^Cargador: GRUB .*con la BIOS"; then
+    bios=1
+    tecla 1
+    esperaq "$Q/s2.txt" "^INSTALAR: elegir: ¿En qué disco" 60 && sleep 1 && tecla 1 \
+      && esperaq "$Q/s2.txt" "^INSTALAR: elegir: ¿Qué se hace" 30 && sleep 1 && tecla 1 \
+      && esperaq "$Q/s2.txt" "^INSTALAR: pregunta: Para seguir" 30 && sleep 1 && tecla BORRAR \
+      && esperaq "$Q/s2.txt" "^INSTALAR: espera: Pulse Intro para acabar" 900 && sleep 1 && tecla "" \
+      && esperan "$Q/s2.txt" "ha arrancado del CD \(o de la memoria USB\) de instalación" 2 30 && tecla 2 && acabaq 120
+  fi
+  kill -- -"$QPQ" 2> /dev/null; QPQ=""
+  v2=$(SQ "$Q/s2.txt")
+  [ $bios = 1 ] && ok "[edición] el CD por la BIOS (SeaBIOS, -cdrom): por omisión, «servidor rapido», y el menú del CD"
+  [ $bios = 1 ] || ko "[edición] el CD por la BIOS: $(grep -aE '^Cargador|^Línea|CD|MAL|parado' <<< "$v2" | tail -4 | paste -sd '|' | cut -c1-400)"
+  # lo instalado: las particiones, el grub.cfg, los paquetes del CD y los servicios
+  read -r si sf <<< "$(sgdisk -i 3 "$NV" 2> /dev/null | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  if [ -n "$si" ]; then dd if="$NV" of="$Q/sis.part" bs=512 skip="$si" count=$((sf - si + 1)) status=none; fi
+  gi=$(mtype -i "$Q/sis.part" ::boot/grub/grub.cfg 2> /dev/null | tr -d '\r')
+  pcd=$(mdir -b -i "$Q/sis.part" ::paquetes-cd 2> /dev/null | xargs -n1 basename 2> /dev/null | sort | paste -sd ' ')
+  spa=$(mtype -i "$Q/sis.part" ::servicios/panel.servicio 2> /dev/null | tr -d '\r')
+  e1=$(grep -m1 'multiboot2 /boot/\$ranura/HISPA64.BIN' <<< "$gi" | awk '{print $3, $4}')
+  if grep -q "^INSTALAR: edición servidor: [0-9]* paquetes en /nvme0p3/paquetes-cd" <<< "$v2" && grep -q "^INSTALAR: instalado en nvme0: .*edición servidor" <<< "$v2" \
+     && [ "$e1" = "servidor rapido" ] && grep -q 'menuentry "Hispa-Servidor: el escritorio (opcional)"' <<< "$gi" && grep -q 'nginx.H64P' <<< "$pcd" \
+     && grep -q '^arranque=no$' <<< "$spa" && ! grep -q '^INSTALAR: pregunta: ¿Cómo se llama' <<< "$v2"; then
+    ok "[edición] INSTALAR desde el menú del CD (por la BIOS) a un NVMe vacío: el grub.cfg arranca por omisión en «servidor rapido» (el escritorio, aparte); los paquetes en /sistema/paquetes-cd ($pcd); los .servicio del Panel con arranque=no; sin preguntar el primer usuario"
+  else ko "[edición] INSTALAR: «$e1» «$pcd» | $(grep -aE '^INSTALAR: (MAL|edición|instalado|la edición)' <<< "$v2" | tail -4 | paste -sd '|' | cut -c1-500)"; fi
+  # (lo que dicen los servicios, también por la consola: en local.cfg, lo de este equipo)
+  printf 'set local_args="servicios=eco"\n' > "$Q/local.cfg"
+  if [ -s "$Q/sis.part" ]; then mcopy -o -i "$Q/sis.part" "$Q/local.cfg" ::boot/grub/local.cfg && dd if="$Q/sis.part" of="$NV" bs=512 seek="$si" conv=notrunc status=none; fi
+  # 4. el arranque instalado (por UEFI): la primera entrada guiada
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/k" -C 'prueba@hispa' <<< y > /dev/null 2>&1
+  CL='Cla\ve-ñ@9x'
+  P22=$((20000 + RANDOM % 20000)); P80=$((P22 + 1)); P84=$((P22 + 2))
+  MQ=$Q/mon3.sock; rm -f "$Q/s3.txt" "$MQ"; cp $OVMF_V "$Q/vars3.fd"
+  # shellcheck disable=SC2086
+  lanza "$Q/q3.txt" timeout 2400 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars3.fd" \
+    -m 2048 -smp 2 -display none -serial file:"$Q/s3.txt" -monitor unix:"$MQ",server,nowait -rtc base=utc \
+    -drive file="$NV",if=none,id=n0,format=raw -device nvme,drive=n0,serial=disco \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P84-:8443
+  QPQ=$PG
+  if esperaq "$Q/s3.txt" "Bienvenido a Hispa-Servidor" 300 && hayq "$Q/s3.txt" "^Línea de órdenes: servidor rapido sistema=[0-9A-F]+ ranura=A"; then
+    ok "[edición] el arranque instalado (por UEFI, del NVMe): «servidor rapido sistema=… ranura=A»; la consola empieza la primera entrada guiada (Paso 1 de 7: la cuenta)"
+  else ko "[edición] el arranque instalado: $(SQ "$Q/s3.txt" | grep -aE '^Cargador|^Línea|Sistema:|Bienvenido|MAL|parado' | tail -5 | paste -sd '|' | cut -c1-500)"; fi
+  SEC=""; guia=0
+  if esperaq "$Q/s3.txt" "Nombre \(por ejemplo" 30; then
+    tecla "Ana María" "$CL" "$CL"
+    esperaq "$Q/s3.txt" "O escriba a mano este secreto: " 120
+    SEC=$(SQ "$Q/s3.txt" | grep -a "O escriba a mano este secreto: " | tail -1 | sed 's/.*secreto: //' | tr -d ' ')
+    if [ ${#SEC} = 32 ] && esperaq "$Q/s3.txt" "3\. Escriba el código de 6 cifras" 10; then
+      tecla 123456
+      esperaq "$Q/s3.txt" "Ese código no vale" 20
+      tecla "$(python3 -I "$AQUI/prueba_edicion.py" totp "$SEC")"
+      esperaq "$Q/s3.txt" "Pulse Intro cuando los tenga apuntados" 30 && tecla "" \
+        && esperaq "$Q/s3.txt" "Paso 3 de 7" 20 && esperaq "$Q/s3.txt" "Escriba 1, 2 o 3: " 10 && tecla 1 \
+        && esperaq "$Q/s3.txt" "Pegue la llave" 10 && tecla "$(cat "$Q/k.pub")" \
+        && esperaq "$Q/s3.txt" "Llave guardada" 30 && esperaq "$Q/s3.txt" "¿Añadir otra llave\?" 10 && tecla "" \
+        && esperaq "$Q/s3.txt" "¿Solo con llave\?" 10 && tecla "" \
+        && esperaq "$Q/s3.txt" "Paso 4 de 7" 10 && esperaq "$Q/s3.txt" "Nombre del equipo" 10 && tecla "Servidor-Prueba" \
+        && esperaq "$Q/s3.txt" "Dominio de la web" 10 && tecla "prueba.hispa" \
+        && esperaq "$Q/s3.txt" "Paso 5 de 7" 20 && esperaq "$Q/s3.txt" "  nginx [^,]*, el servidor web" 20 && tecla "" \
+        && esperaq "$Q/s3.txt" "  php [^,]*, PHP para las webs" 10 && tecla "" \
+        && { esperaq "$Q/s3.txt" "  mariadb [^,]*, la base de datos" 10 && tecla "" || true; } \
+        && esperaq "$Q/s3.txt" "Paso 6 de 7" 900 && esperaq "$Q/s3.txt" "Escriba 1 o 2 \[1\]" 10 && tecla "" \
+        && esperaq "$Q/s3.txt" "¿Lo hago\?" 20 && tecla "" \
+        && esperaq "$Q/s3.txt" "Pulse Intro para reiniciar" 120 && guia=1 && tecla ""
+    fi
+  fi
+  v3=$(SQ "$Q/s3.txt")
+  if [ $guia = 1 ] && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$v3" && grep -q "Ese código no vale" <<< "$v3" \
+     && grep -q "El código vale: 2FA dado de alta" <<< "$v3" && grep -q "Instalando nginx... hecho" <<< "$v3" && grep -q "Instalando php... hecho" <<< "$v3" \
+     && grep -q "Instalando acme... hecho" <<< "$v3" && grep -q "acme va con nginx" <<< "$v3" && grep -q "La web de prueba.hispa: Web «prueba.hispa» creada" <<< "$v3" \
+     && grep -q "El Panel, solo por Tailscale: hecho" <<< "$v3" && grep -q "Todo se puede cambiar después" <<< "$v3" && ! grep -q "Instalando mariadb" <<< "$v3"; then
+    ok "[edición] la primera entrada guiada, entera, con el teclado español: la cuenta («Ana María», contraseña con ñ, \\ y @), el 2FA (un código malo, no; el calculado aquí del secreto, sí; los códigos de recuperación), la llave pegada (comentario con @), solo con llave, «Servidor-Prueba» y prueba.hispa, nginx y php (acme con nginx; mariadb, no), el Panel solo por Tailscale y el resumen"
+  else ko "[edición] la primera entrada guiada: secreto «${#SEC}» | $(grep -aE 'Paso|Instalando|vale|Web|Panel|MAL|ENTRAR' <<< "$v3" | tail -8 | paste -sd '|' | cut -c1-700)"; fi
+  # 5. tras el reinicio: SSH con la llave, la web, el Panel con 2FA; y no pregunta otra vez
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
+  shq() { timeout 120 ssh $SO -i "$Q/k" anamaria@127.0.0.1 "$@" 2>> "$Q/ssh-err.txt"; }
+  if [ $guia = 1 ] && esperan "$Q/s3.txt" "^Línea de órdenes: servidor rapido sistema=" 2 300; then
+    st=""
+    for _ in $(seq 1 60); do
+      st=$(shq SERVICIO)
+      grep -q "^nginx  *en marcha" <<< "$st" && grep -q "^php-fpm  *en marcha" <<< "$st" && grep -q "^panel  *en marcha" <<< "$st" && hayq "$Q/s3.txt" "pendiente: nginx delante del panel: bien" && break
+      sleep 5
+    done
+    if grep -q "^nginx  *en marcha" <<< "$st" && grep -q "^php-fpm  *en marcha" <<< "$st" && grep -q "^panel  *en marcha" <<< "$st" && grep -q "^panel-ayudante  *en marcha" <<< "$st" \
+       && grep -q "^cron  *en marcha" <<< "$st" && grep -q "^sshd  *en marcha" <<< "$st"; then
+      ok "[edición] tras reiniciar: SSH como «anamaria» con la llave pegada; SERVICIO: nginx, php-fpm (de los paquetes del CD), panel, panel-ayudante y cron (activados por la primera entrada) y sshd, en marcha"
+    else ko "[edición] tras reiniciar, SSH y los servicios: $(paste -sd '|' <<< "$st" | cut -c1-500) | $(tail -2 "$Q/ssh-err.txt" | paste -sd ' ')"; fi
+    sg=$(shq SEGURIDAD)
+    if grep -q "solo con llave" <<< "$sg"; then ok "[edición] SSH solo con llave (SEGURIDAD: «$(grep -m1 'solo con llave' <<< "$sg" | sed 's/^ *//')»)"
+    else ko "[edición] SSH solo con llave: $(grep -iE 'ssh|puerto' <<< "$sg" | head -3 | paste -sd '|')"; fi
+    w=$(curl -s -m 20 -H 'Host: prueba.hispa' "http://127.0.0.1:$P80/")
+    if grep -q "<h1>prueba.hispa</h1>" <<< "$w" && grep -q "La web funciona" <<< "$w"; then
+      ok "[edición] nginx sirve la web del dominio (Host: prueba.hispa, por el puerto 80 abierto a Internet): «La web funciona»"
+    else ko "[edición] la web de prueba.hispa: «$(head -c 300 <<< "$w")»"; fi
+    if hayq "$Q/s3.txt" "pendiente: nginx delante del panel: bien" && ! timeout 15 openssl s_client -connect 127.0.0.1:$P84 -brief < /dev/null > "$Q/tls0.txt" 2>&1; then
+      ok "[edición] el Panel, solo por Tailscale: el ayudante ha puesto nginx delante al arrancar (pendiente.txt), pero desde fuera del túnel el puerto 8443 ni contesta"
+    else ko "[edición] el Panel solo por Tailscale: $(SQ "$Q/s3.txt" | grep -a 'pendiente' | tail -2 | paste -sd '|' | cut -c1-300) | $(head -3 "$Q/tls0.txt" | paste -sd ' ')"; fi
+    o=$(shq "ADMIN PANEL desde todos" <<< "$CL")
+    if grep -q "abierto desde cualquier sitio" <<< "$o"; then
+      ok "[edición] «ADMIN PANEL desde todos» (por SSH, con la contraseña): «$(grep -m1 'PANEL' <<< "$o")»"
+      python3 -I "$AQUI/prueba_edicion.py" panel "https://127.0.0.1:$P84" "$SEC" "$CL" > "$Q/py.txt" 2>&1
+      grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [edición] /'
+      BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
+      grep -q "^edicion-panel: " "$Q/py.txt" || ko "[edición] la prueba del Panel no acaba: $(tail -3 "$Q/py.txt" | paste -sd ' ' | cut -c1-400)"
+    else ko "[edición] ADMIN PANEL desde todos: «$(paste -sd '|' <<< "$o" | cut -c1-300)»"; fi
+    # en la consola: se entra, sin la guía
+    n0=$(cuentaq "$Q/s3.txt" "PANEL --primera")
+    if esperaq "$Q/s3.txt" "Usuario: " 30; then sleep 1; tecla anamaria "$CL"; fi
+    if esperan "$Q/s3.txt" "^ENTRAR: entra «anamaria» \(uid 1000, administrador\)" 1 60 && sleep 3 && [ "$(cuentaq "$Q/s3.txt" "PANEL --primera")" = "$n0" ] \
+       && [ "$(cuentaq "$Q/s3.txt" "Bienvenido a Hispa-Servidor")" = 1 ]; then
+      ok "[edición] al volver a arrancar no pregunta otra vez: en la consola se entra como «anamaria» sin la guía (la marca, /casa/.hispa/primera-entrada.txt)"
+    else ko "[edición] al volver a arrancar: $(SQ "$Q/s3.txt" | grep -aE 'ENTRAR|primera|Bienvenido' | tail -4 | paste -sd '|' | cut -c1-400)"; fi
+  else ko "[edición] no vuelve a arrancar tras la primera entrada: $(SQ "$Q/s3.txt" | grep -aE '^Línea|Reinici|MAL|parado' | tail -4 | paste -sd '|')"; fi
+  monq system_powerdown; acabaq 180 || kill -- -"$QPQ" 2> /dev/null
+  QPQ=""
+  read -r ci cf2 <<< "$(sgdisk -i 4 "$NV" 2> /dev/null | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  if [ -n "$ci" ]; then dd if="$NV" of="$Q/casa.part" bs=512 skip="$ci" count=$((cf2 - ci + 1)) status=none; fi
+  mq=$(mtype -i "$Q/casa.part" ::.hispa/primera-entrada.txt 2> /dev/null | tr -d '\r')
+  if grep -q "^cuenta=anamaria$" <<< "$mq" && grep -q "^dominio=prueba.hispa$" <<< "$mq" && grep -q "^equipo=servidor-prueba$" <<< "$mq" && grep -q "^panel=tunel$" <<< "$mq" \
+     && grep -q "^ssh=solo-llave$" <<< "$mq" && fsck.fat -n "$Q/casa.part" > "$Q/fsck.txt" 2>&1; then
+    ok "[edición] la marca en la casa ($(grep '^paquetes=' <<< "$mq")); fsck.fat de la casa, sin quejas"
+  else ko "[edición] la marca: «$(paste -sd '|' <<< "$mq")» | $(tail -2 "$Q/fsck.txt" | paste -sd ' ')"; fi
+  if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$(SQ "$Q/s3.txt")"; then ko "[edición] algo raro en la consola: $(SQ "$Q/s3.txt" | grep -aE 'MAL:|se ha parado' | head -3 | paste -sd '|' | cut -c1-300)"; fi
+  fi
   fi
   para_grupos
 fi
