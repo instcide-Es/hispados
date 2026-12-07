@@ -14,8 +14,8 @@ Hispa-Pentium, la de siempre, tal cual: no hay que prepararla.
  3. Lo que hay en la memoria manda: si se cambian programas de la memoria,
     se usan los nuevos sin grabar otro CD.
  4. Si el nucleo de la memoria no es el del CD, lo dice en la pantalla
-    ("el nucleo del CD es ...; la memoria USB trae ...: grabe el CD nuevo"),
-    en ARRANQUE.TXT y en un aviso del escritorio, y sigue con el del CD.
+    ("el nucleo del CD es ...; la memoria USB trae ...: GRABE EL CD NUEVO",
+    12 segundos) y en ARRANQUE.TXT, y sigue con el del CD.
 
 SI NO VE LA MEMORIA
 Lo dice ("NO SE VE la memoria USB con Hispa-Pentium") y espera 90 segundos:

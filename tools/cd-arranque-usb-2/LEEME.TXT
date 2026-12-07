@@ -27,15 +27,19 @@ CÓMO VA
      sistema, en la que se escribe (ARRANQUE.TXT);
    - si aún no se ve, lo dice claro y la espera 90 segundos (vale enchufarla
      entonces: unidades.cas, espera_sistema_usb; la que llega con el sistema
-     es la X:). Si no llega, sigue con la M: (lo de socorro) y un aviso en el
-     escritorio; y si llega después, pasa a ser la X: igual;
+     es la X:). Si no llega, sigue con la M: (lo de socorro); y si llega
+     después, pasa a ser la X: igual. Para que esto se vea, con «sistema=usb»
+     lo que dice el núcleo se pinta en la pantalla gráfica hasta que llega
+     el escritorio (textouefi.cas; antes, por la BIOS, la pantalla estaba en
+     negro hasta el escritorio);
    - mira el núcleo que trae la memoria (\ESCRIT8.BIN): su versión, por la
      marca «HISPA-PENTIUM-NUCLEO=0.8.19 SELLO» (usuario.cas, MARCA_NÚCLEO;
      el sello lo pone nucleo32/sello_nucleo.py al compilar: sistema.sh) o,
      en los núcleos de antes de la marca (la 0.8.19 publicada), por el texto
      suelto de la versión. Si no es la del CD: «el núcleo del CD es 0.8.19;
-     la memoria USB trae 0.8.20. GRABE EL CD NUEVO» en la pantalla (12 s),
-     en ARRANQUE.TXT y en un globo del escritorio; y sigue con el del CD. Si
+     la memoria USB trae 0.8.20. GRABE EL CD NUEVO» en la pantalla (12 s)
+     y en ARRANQUE.TXT (y deja un aviso para el globo del escritorio, que
+     en las pruebas no se ha llegado a ver); y sigue con el del CD. Si
      es la misma versión pero otra compilación (otro sello), también lo
      dice. No se carga otro núcleo en marcha.
 3. Lo que hay en la memoria manda: los programas y los servicios se cargan
