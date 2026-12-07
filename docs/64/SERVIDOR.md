@@ -35,7 +35,10 @@ Con **`servidor`** en la línea del núcleo (en el menú de GRUB de la imagen:
   cierra la casa;
 - si el gestor cae sin que se esté apagando, el núcleo lo vuelve a arrancar
   con `--recupera` (como mucho 5 veces en 10 minutos): para todo lo de antes
-  (por las marcas) y vuelve a arrancar los servicios.
+  (por las marcas) y vuelve a arrancar los servicios. De los de
+  `matar=proceso` (SSHD), solo el proceso principal (su pid, de
+  `servicios.pids` en la casa, con la marca de cada uno): las sesiones de SSH
+  abiertas siguen (auditoría 07/12/2026, B7).
 
 Otras palabras de la línea: `servicios=eco` (lo que dicen los servicios sale
 también por la consola, con su nombre delante: para el taller y las
@@ -102,7 +105,7 @@ y `desactiva` (lo escribe solo el gestor, entero y con `fsync`).
 | `reinicio=` | `si-falla` | `si-falla` (código que no es 0, o una señal), `siempre` o `nunca` |
 | `espera=` | 1 | segundos antes de volverlo a arrancar; se dobla cada vez seguida... |
 | `espera_max=` | 60 | ...hasta esto. Si ha durado un minuto en marcha, vuelve a empezar |
-| `intentos=` | 5 | más de tantos arranques en 10 minutos: **FALLIDO** (0: sin límite) |
+| `intentos=` | 5 | más de tantos arranques en 10 minutos: **FALLIDO** (0: sin límite; de 63 para arriba cuenta como 63) |
 | `parada=` | 10 | segundos entre SIGTERM y SIGKILL al pararlo |
 | `matar=` | `grupo` | `grupo`: al pararlo o al acabar, todos sus procesos; `proceso`: solo el principal (SSHD: las sesiones abiertas siguen) |
 | `carpeta=` | `/` | dónde corre (y su HOME) |
@@ -160,35 +163,77 @@ deja sin turno a los demás). El del gestor, `servicios.log` (1 MB y rotado).
 ### El control
 
 Dos sockets de Unix: `/casa/.hispa/servicios/control` (solo uid 0 llega: todas
-las órdenes) y `/tmp/.hispa-servicios/estado` (para que cualquiera pueda
-mirar; solo `estado`). En /tmp cualquiera podría quitarlo y poner otro: la
-orden SERVICIO comprueba con `SO_PEERCRED` que el que contesta es uid 0, y el
-gestor mira con `SO_PEERCRED` quién pide cada cosa. Una orden por conexión,
-como mucho 8 a la vez, 5 s para acabar, sin bloquear al gestor.
+las órdenes) y el de mirar, para que cualquiera vea `estado` (y `lista`): un
+**nombre abstracto**, `\0hispa-servicios-estado` (auditoría 07/12/2026, M5;
+antes era `/tmp/.hispa-servicios/estado`, que cualquier cuenta podía quitar).
+No está en ninguna carpeta: nadie lo quita ni lo pone antes en un sitio; en
+Hispa-64 conectar a una ruta pide poder escribir en ella (lo mismo que
+quitarla), así que una carpeta de root no serviría para las cuentas. La orden
+SERVICIO comprueba con `SO_PEERCRED` que el que contesta es uid 0 (si otro
+cogiera el nombre antes, p. ej. tras `--recupera`, no se le habla, y el
+gestor lo vuelve a intentar cada minuto), y el gestor mira con `SO_PEERCRED`
+quién pide cada cosa. Por el de mirar, `estado NOMBRE` no enseña la orden ni
+el archivo (B4: la orden puede llevar contraseñas). Una orden por conexión,
+como mucho 16 a la vez, 5 s para acabar, sin bloquear al gestor; 4 huecos son
+solo del de control, y por el de mirar, 3 a la vez por uid y 1 s para mandar
+la orden: llenar el de mirar no deja al administrador sin gestor.
+
+Las carpetas propias se apuntan con su uid en
+`/casa/.hispa/servicios/carpetas.txt` (B8): si un servicio vuelve con el mismo
+nombre y otro `usuario=`, la carpeta de antes se aparta a
+`/casa/.hispa/servicios/viejas/NOMBRE.UID.FECHA` (solo root) y el nuevo
+empieza de cero; la de un servicio quitado sigue siendo de su uid (también
+tras encender: el gestor se la vuelve a dar), no queda a la vista de todos.
+Un `arranca` o `activa` que llega mientras el servicio se está parando ya no
+se pierde: al acabar, vuelve a arrancar (B1).
 
 ## 3. La hora por la red: HORAD (el servicio «hora»)
 
-    HORAD --servicio     el servicio
-    HORAD --una -n       una consulta, sin tocar la hora (cualquiera)
-    HORAD                lo configurado
+    HORAD --servicio               el servicio
+    HORAD --una -n                 una consulta, sin tocar la hora (cualquiera)
+    ADMIN HORAD --una --confirma   ponerla aunque sea un salto de más de 30 días
+    HORAD                          lo configurado
 
-`/casa/.hispa/hora.txt`: `servidores=es.pool.ntp.org` (por omisión; hasta 6,
-separados por comas), `puerto=123`, `sondeo_min=64`, `sondeo_max=1024`.
+`/casa/.hispa/hora.txt`: `servidores=` (hasta 6, separados por comas; por
+omisión, `0.es.pool.ntp.org,1.es.pool.ntp.org,2.es.pool.ntp.org,time.cloudflare.com`:
+con uno solo, la mayoría no protege de nada), `puerto=123`, `sondeo_min=64`,
+`sondeo_max=1024`.
 
 - **SNTP** (RFC 4330) con lo que se mira en cada respuesta: la marca de
   transmisión que se manda es al azar y tiene que volver como «origen»; de esa
   IP y de su puerto; modo 4, versión 3 o 4, estrato de 1 a 15, sin «sin
-  sincronizar» ni KoD. 4 consultas por dirección (la de menor ida y vuelta) y,
-  entre servidores, la mediana.
+  sincronizar», y la **distancia a la raíz** (retardo raíz / 2 + dispersión
+  raíz) de menos de 1 s. La primera ronda, hasta 4 consultas a cada servidor
+  (la de menor ida y vuelta); luego, una por ronda; la segunda dirección de un
+  nombre, solo si la primera no contesta. Una ronda, como mucho 60 s (el padre
+  espera 120).
+- **KoD** (estrato 0): se lee el código. `DENY` y `RSTR`: a ese servidor no se
+  le pregunta más en un día; `RATE`: 15 minutos sin preguntarle y el sondeo,
+  el más largo. Se dice en el registro.
 - **Separación de privilegios**: un hijo baja a `hora` (uid 120) y es el único
-  que habla con la red; al padre (uid 0) solo le manda una línea por ronda,
-  que el padre mira que tenga sentido.
+  que habla con la red; al padre (uid 0) le manda, por ronda, una línea por
+  servidor que ha contestado (y los KoD); el padre mira que tenga sentido (y
+  que cada servidor sea de los configurados, una vez).
+- **Lo que se cree** (auditoría 07/12/2026, M4): el grupo más grande de
+  servidores que coinciden (a menos de 1 s), no la mediana.
 - **Corrección suave**: hasta 0,5 s, con `adjtime` (el núcleo corrige 5 µs
   cada 10 ms: 500 ppm, como Linux y los BSD; la hora nunca salta). Más de
   0,5 s: de golpe, pero **solo si lo dicen dos rondas seguidas** (al
-  arrancar, la segunda a los 10 s): una respuesta falsa sola no mueve el
-  reloj.
-- El sondeo, de 64 s, se dobla hasta 1024 s mientras se vaya menos de 50 ms.
+  arrancar, la segunda a los 10 s) y al menos la mitad de los que contestan:
+  una respuesta falsa sola no mueve el reloj.
+- **Los saltos grandes**: más de 1 h, solo si coincide **la mayoría de los
+  servidores configurados** (3 de 4 por omisión); **nunca a antes de la fecha
+  en que se compiló HORAD**; y más de 30 días con el reloj del equipo en una
+  fecha razonable (entre la de compilación y 20 años después), no: hay que
+  confirmarlo en la consola (`ADMIN HORAD --una --confirma`). Con el reloj
+  CMOS sin pila (antes de la fecha de compilación), sí se salta (con la
+  mayoría): es lo que hace falta al encender. Lo que no se hace se dice en el
+  registro («NO SE TOCA: ...»).
+- El sondeo, de 64 s, se dobla hasta 1024 s mientras se vaya menos de 50 ms;
+  sin respuesta, también se dobla (no se insiste cada 64 s).
+- Las pruebas en el anfitrión (sin root): `HISPA_HORA_PRUEBA=1` (el reloj no
+  se toca; `sondeo_min` desde 1 s; `HISPA_HORA_COMPILADO` hace de fecha de
+  compilación) y un SNTP falso en 127.0.0.x.
 - **El reloj CMOS, al día**: el núcleo lo escribe al poner la hora de golpe y
   al acabar cada corrección suave.
 
@@ -431,8 +476,8 @@ ML-DSA.
 
 **ML-DSA-65** (`castel/nucleo32/ssh/mldsa65.c` y `.h`, junto a ML-KEM-768):
 escrito desde la norma (KeyGen, Sign y Verify, y las internas, algoritmos 1
-a 8 y 14 a 42), ML-DSA puro (no HashML-DSA), con contexto (vacío para el
-catálogo), la firma «hedged» por omisión (con 32 octetos del azar) y la
+a 8 y 14 a 42), ML-DSA puro (no HashML-DSA), con contexto («hispa64-catalogo-v1»
+para el catálogo), la firma «hedged» por omisión (con 32 octetos del azar) y la
 determinista. Los coeficientes siempre en [0, q) con correcciones por
 máscara y la reducción de Montgomery; Decompose, Power2Round, MakeHint, la
 norma infinito y el cambio de sitio de SampleInBall, sin ramas ni accesos
