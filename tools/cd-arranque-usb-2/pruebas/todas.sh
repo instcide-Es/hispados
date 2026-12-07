@@ -66,24 +66,24 @@ TRAS=2 $P otro 180 -device pci-ohci,id=o -drive if=none,id=m,file=otro.img,forma
 mira otro "el núcleo del CD es 0.8.19; la memoria USB trae 0.8.20" "lo dice"; mira otro "GRABE EL CD NUEVO" "manda grabar el CD nuevo"; mira otro "escritorio: en marcha" "y sigue"
 echo "-- 7b. Lo que se ve en la pantalla con el aviso del núcleo (a los 19 s): aviso.png --"
 foto aviso 19 -device pci-ohci,id=o -drive if=none,id=m,file=otro.img,format=raw -device usb-storage,bus=o.0,drive=m
-echo "-- 7c. La entrada de reserva (como el CD 2.0) --"
-ENTRADA=4 $P reserva 150 -device pci-ohci,id=o $(mem reserva) -device usb-storage,bus=o.0,drive=m
-mira reserva "usbcomo20" "la entrada de reserva"; mira reserva "escritorio: en marcha" "llega al escritorio"; escribible reserva
-echo "-- 7d. Como en el TravelMate de verdad: la memoria no contesta a la manera 0 y se suelta 1 s (usbprueba=sorda0) --"
-echo "   con el CD 2.1 (la manera 1 primero): tiene que verla al arrancar"
+echo "-- 7c. La entrada de reserva (como el CD 2.1) --"
+ENTRADA=4 $P reserva 150 -device pci-ohci,id=o $(mem reserva) -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0 -device usb-mouse,bus=o.0
+mira reserva "usbcomo21" "la entrada de reserva"; mira reserva "como en el CD 2.1" "el modo de antes, dicho"; mira reserva "escritorio: en marcha" "llega al escritorio"; escribible reserva
+echo "-- 7d. La memoria que no contesta a la manera 0 y se suelta 1 s (usbprueba=sorda0): la ve al arrancar --"
 CD=cdusb2-s.iso $P sorda 150 -device pci-ohci,id=o $(mem sorda) -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0
 mira sorda "se ha enumerado de la manera 1" "enumerada como Windows"; mira sorda "escritorio: en marcha" "llega al escritorio"; escribible sorda
 if serie sorda | grep -qF "NO SE VE la memoria USB"; then mal "sorda: ha tenido que esperarla"; else ok "sorda: sin esperas (la ve al arrancar)"; fi
-echo "   con la entrada de reserva (como el 2.0): se reproduce lo del TravelMate (no la ve)"
-CD=cdusb2-s.iso ENTRADA=4 TRAS=1 $P sorda20 60 -device pci-ohci,id=o $(mem sorda20) -device usb-storage,bus=o.0,drive=m
-mira sorda20 "NO SE VE la memoria USB" "reproducido: como el 2.0, no la ve"
+echo "-- 7e. Como en el TravelMate: lo enchufado se suelta al reiniciar el puerto (usbprueba=rebota, 3 veces): se le espera y entra al arrancar --"
+CD=cdusb2-r.iso $P rebota 150 -device pci-ohci,id=o $(mem rebota) -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0
+mira rebota "se suelta al reiniciar el puerto" "lo dice"; mira rebota "escritorio: en marcha" "llega al escritorio"; escribible rebota
+if serie rebota | grep -qF "NO SE VE la memoria USB"; then mal "rebota: ha tenido que esperarla"; else ok "rebota: sin la espera de 90 s (la ve al arrancar)"; fi
 prueba_teclado() {    # NOMBRE CD: las órdenes de la memoria con un teclado USB en la OHCI (junto a la memoria), y el teclado español
 local N=$1
 cp --sparse=always mem.img $N.img
 CD=$2 setsid bash $AQUI/q.sh $N 200 -device pci-ohci,id=o -drive if=none,id=m,file=$N.img,format=raw -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0 &
 Q=$!
 sleep 5
-for k in $(seq 1 14); do python3 -I $AQUI/mon.py $N.mon "sendkey down" > /dev/null 2>&1; done
+for k in $(seq 1 12); do python3 -I $AQUI/mon.py $N.mon "sendkey down" > /dev/null 2>&1; done
 python3 -I $AQUI/mon.py $N.mon "screendump $N-menu.ppm" "sendkey ret" > /dev/null 2>&1
 for i in $(seq 1 120); do grep -aq 'X:\\>' $N.sal 2> /dev/null && break; sleep 1; done
 sleep 4
@@ -111,7 +111,19 @@ N=teclado
 mira $N "entendido 1; identificador 1; modificadores en el octeto 1; teclas desde el 3, 6; informe de 9 octetos" "el analizador, con un receptor con identificador"
 mira $N "da modificadores 02 y teclas 04 00" "su informe, bien pasado"
 mira $N "se deja pasar: EE" "el informe de multimedia no se toma por teclas"
-echo "-- 9. Lo mismo con «tubosgranel» (el teclado, por la lista a granel, a la vez que la memoria) --"
-prueba_teclado granel cdusb2-g.iso
-mira granel "se leen por la lista a granel" "«tubosgranel» dicho"
+mira teclado "los teclados y los ratones, como Windows" "el modo de Windows, dicho"
+if grep -q "se le pregunta cada 8 tramas" teclado.arr8; then ok "teclado: se le pregunta cada 8 tramas (su bInterval; QEMU dice 10 ms)"; else mal "teclado: el ritmo ($(grep -o 'se le pregunta cada [0-9]* tramas' teclado.arr8 | head -1))"; fi
+if grep -q "descriptor de configuración de lo del puerto" teclado.arr8 && grep -q "descriptor de aparato de lo del puerto" teclado.arr8; then ok "teclado: los descriptores de aparato y de configuración, en ARRANQUE.TXT"; else mal "teclado: faltan los descriptores en ARRANQUE.TXT"; fi
+if grep -q "luces 0[0-7]" teclado.arr8; then ok "teclado: las luces, puestas después ($(grep -o 'luces [0-9A-F]*' teclado.arr8 | sort | uniq -c | tr '\n' ' '))"; else mal "teclado: las luces no se han puesto"; fi
+echo "-- 9. El ratón USB (con el teclado y la memoria) en el escritorio: se mueve la flecha --"
+cp --sparse=always mem.img raton.img
+setsid bash $AQUI/q.sh raton 120 -device pci-ohci,id=o -drive if=none,id=m,file=raton.img,format=raw -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0 -device usb-mouse,bus=o.0 &
+Q=$!
+for i in $(seq 1 90); do grep -aq "escritorio: en marcha" raton.sal 2> /dev/null && break; sleep 1; done
+sleep 6
+python3 -I $AQUI/mon.py raton.mon "mouse_move 60 40" espera:0.5 "mouse_move 60 40" espera:0.5 "mouse_move -30 20" espera:12 quit > /dev/null 2>&1
+wait $Q 2> /dev/null
+mcopy -n -i raton.img@@1048576 ::ARRANQUE.TXT raton.arr 2> /dev/null; iconv -f CP437 -t UTF-8 raton.arr > raton.arr8 2> /dev/null
+if grep -q "informe de un ratón" raton.arr8; then ok "raton: llegan los informes del ratón USB ($(grep -c 'informe de un ratón' raton.arr8))"; else mal "raton: no llegan informes del ratón"; fi
+grep -m1 "ratón (aparato" raton.arr8 | cut -c1-200
 } 2>&1 | tee RESULTADO.txt

@@ -94,6 +94,8 @@ módulo Usb
     ; pillaba enchufada: 50 intentos y minuto y medio para verla.
     público variable manera_ohci: nat32 = 1
     público variable tubos_granel: bool         ; (CD-USB-2.1) «tubosgranel»: en las OHCI, los teclados y ratones por la lista a granel (ohci.cas)
+    público variable prueba_rebota: nat32       ; (CD-USB-2.2) «usbprueba=rebota» (ohci.cas)
+    público variable como_21: bool              ; (CD-USB-2.2) «usbcomo21»: el reinicio de los puertos de las OHCI y sus tuberías, como en el CD 2.1
     público variable como_20: bool              ; (CD-USB-2.1) «usbcomo20»: el USB, como en el CD 2.0 (la entrada de reserva)
     público variable prueba_sorda0: bool        ; (CD-USB-2.1) «usbprueba=sorda0»: en las OHCI, lo enchufado no contesta a la manera 0 y se suelta 1 s
     público variable solo_usb1: bool            ; («solousb1») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
@@ -451,6 +453,7 @@ módulo Usb
                     a.interfaces[n].subclase := p[d + 6]
                     a.interfaces[n].protocolo := p[d + 7]
                     a.interfaces[n].alterna := 0
+                    a.interfaces[n].largo_informe := 0
                     interfaz := n
                     a.n_interfaces := n + 1
                     ext_ini := a.n_extremos
@@ -465,6 +468,10 @@ módulo Usb
                         interfaz := n
                     fin
                 fin
+            sino si p[d + 1] = 0x21 y p[d] >= 9 y vale y a.n_interfaces > 0 entonces
+                ; (CD-USB-2.2) el descriptor HID de la interfaz: lo que mide su
+                ; descriptor de informe (el primero de los suyos, de la clase 22h)
+                si p[d + 6] = 0x22 entonces a.interfaces[interfaz].largo_informe := dato16(dirección(p[d + 7])) fin
             sino si p[d + 1] = 5 y p[d] >= 7 y vale y a.n_extremos < MAX_EXTREMOS entonces
                 clase := p[d + 3] yb 3
                 si clase = 2 o clase = 3 entonces
@@ -1016,6 +1023,21 @@ módulo Usb
         devolver enumera(aparatos[i].hc_clase, aparatos[i].hc, aparatos[i].puerto_raíz, i, puerto, v, 0)
     fin
 
+    ; (CD-USB-2.2) si al reiniciar ese puerto (de una OHCI) lo enchufado se ha
+    ; soltado y ha habido que esperarlo, se dice (las 12 primeras veces)
+    variable rebotes_dichos, rebotes_líneas: nat32
+    función dice_rebotes(p: nat32)
+        variable d: arreglo [3] de nat32
+        si Ohci.rebotes = rebotes_dichos entonces devolver fin
+        d[0] := p
+        d[1] := Ohci.rebotes - rebotes_dichos
+        d[2] := Ohci.último_rebote
+        rebotes_dichos := Ohci.rebotes
+        si rebotes_líneas >= 12 entonces devolver fin
+        rebotes_líneas := rebotes_líneas + 1
+        apunta("usb: lo del puerto %u se suelta al reiniciar el puerto (%u veces; HcRhPortStatus %08Xh): se le espera a que vuelva y se quede quieto, y se repite\n", d)
+    fin
+
     ; enumera lo que hay en los puertos de una controladora
     función mira_puertos(hc_clase: nat32, hc: nat32, puertos: nat32)
         variable p, v, e: nat32
@@ -1033,6 +1055,7 @@ módulo Usb
                     caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
                     si no: v := Uhci.puerto_reinicia(hc, p)
                 fin
+                dice_rebotes(p)
                 si v <> 0 entonces enumera_o_reintenta(hc_clase, hc, p, v) fin       ; (UEFI)
             fin
         fin
@@ -1126,6 +1149,8 @@ módulo Usb
         Ehci.solo_usb1 := solo_usb1
         Ohci.como_20 := como_20
         Ohci.tubos_granel := tubos_granel
+        Ohci.como_21 := como_21 o como_20
+        Ohci.prueba_rebota := prueba_rebota
         si como_20 entonces manera_ohci := 0 fin
         a := pci_busca(0x0C0330, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
@@ -1253,6 +1278,7 @@ módulo Usb
             caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
             si no: v := Uhci.puerto_reinicia(hc, p)
         fin
+        dice_rebotes(p)
         r := NINGUNO
         si v <> 0 entonces r := enumera_o_reintenta(hc_clase, hc, p, v) fin        ; (UEFI)
         soltar(cerrojo)
