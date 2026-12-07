@@ -810,7 +810,7 @@ módulo Base
     fin
 
     ; pide un bloque de memoria lejana; si no hay, lo dice y acaba
-    público función bloque(párrafos: nat16): Segmento
+    público función bloque(párrafos: Párrafos): Segmento
         variable s: Segmento
         s := pedir(párrafos)
         si s = 0 entonces sin_memoria("no queda memoria libre para las tablas del compilador") fin

@@ -14,6 +14,7 @@ módulo Medidas
     ; (CASTEL32-REF32) la referencia a un nudo del árbol: aquí, de 16 bits
     ; (en 32 y 64 bits, compilador/32/medidas.cas y 64/medidas.cas)
     público tipo RefNudo = nat16
+    público tipo Párrafos = nat16               ; lo que mide un bloque de memoria lejana
     ; (CASTEL32-REF32) el nudo del árbol: NUDO_PÁRRAFOS párrafos; sus referencias
     ; a otros nudos (a, b, c y sig), de NUDO_ANCHO octetos, en NU_A, NU_B, NU_C y
     ; NU_SIG; t (de 16 bits) en NU_T (Base, «El árbol»)

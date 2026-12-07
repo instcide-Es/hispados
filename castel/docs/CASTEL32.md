@@ -543,6 +543,25 @@ uno veinte veces mayor. Si algún día hace falta más, el camino está claro y 
 toca el lenguaje: referencias de 32 bits (un tipo `Ref` que sea `nat16` en 16 bits
 y `nat32` en 32, como `Segmento`, y nudos de 32 octetos en vez de 16).
 
+(CASTEL32-REF32, 07/12/2026) **Hecho para el árbol.** Cada `Medidas` dice
+`tipo RefNudo` (`nat16` en el CASTEL de 16 bits; `nat32` en CASTEL32, CASTELW y
+CASTEL64) y cómo es un nudo: `NUDO_PÁRRAFOS` (1 o 2), `NUDO_ANCHO` (2 o 4 octetos
+por referencia) y dónde van a, b, c, sig y t (`NU_A`...; ver Base, «El árbol»).
+Todo lo que guarda un nudo lleva `RefNudo`: los accesores de Base, las variables
+y los parámetros de Sintactico, Tipos, Expr, Sent, Programa y los Gen64, y lo
+que se guarda en otras tablas: la ficha de una función (su nudo, con la palabra
+alta en el octeto 28), el `K_VAR` de una global (b y c de su nombre declarado) y
+el tipo escrito de un puntero sin mirar (los octetos 4 y 14 de su tipo). En 32
+y 64 bits el árbol tiene **131.072 nudos** (4 MB; `Lejos.pedir` toma un `nat32`
+de párrafos), y se puede subir más. Lo demás (nombres, textos, tipos, lo
+declarado) sigue con referencias de 16 bits: están lejos de su tope. El CASTEL
+de 16 bits hace lo mismo que antes (las ramas de 32 bits son de una constante y
+no se ejecutan). Para buscar dónde un nudo iba a parar a algo de 16 bits: una
+copia de ccastel.py que avisa de cada número de 32 bits guardado en uno de 16
+(lo que queda son nombres, textos, números y tipos sacados de a o b), y una
+prueba con el árbol empezando en el nudo 0x10011 (todos por encima de 64 K):
+el núcleo y todo lo de la parte 15, igual que con ccastel.py.
+
 ### El arranque y el punto fijo
 
 ```
