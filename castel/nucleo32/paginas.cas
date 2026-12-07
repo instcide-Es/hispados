@@ -259,7 +259,7 @@ módulo Paginas
                 tablas := tablas + 1
                 tabla := puntero(de[i] yb DIRECCIÓN)
                 para j desde 0 hasta 1023 hacer
-                    si tabla[j] yb PRESENTE <> 0 entonces n := n + 1 fin
+                    si tabla[j] yb (PRESENTE ob AJENO) = PRESENTE entonces n := n + 1 fin    ; (LETRAS-ANILLO3) sin las ajenas: no son suyas
                 fin
             fin
         fin

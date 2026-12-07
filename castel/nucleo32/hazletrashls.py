@@ -5,11 +5,12 @@
 # (LETRAS-FUERA) Hace LETRAS.HLS, el archivo de las letras suavizadas del modo
 # tableta, con las caras de letrasuave.cas (las 4: renglones de 24 y 32,
 # normal y negrita) y de letragrande.cas (las 2: renglón de 44). Las lee de
-# esos dos módulos (los hace hazletrasuave.py; siguen siendo la letra grande
-# de los programas, controles.cas): así no hay dos fuentes de verdad. El
-# núcleo (caras.cas) lo lee al entrar en el modo tableta, en vez de llevar
-# las letras dentro (eran ~700 K de bloques «ensamblador» que CASTEL32
-# guarda como textos: la tabla de los textos, al 92 %).
+# esos dos módulos (los hace hazletrasuave.py): así no hay dos fuentes de
+# verdad. El núcleo (caras.cas) lo lee al entrar en el modo tableta, en vez
+# de llevar las letras dentro (eran ~700 K de bloques «ensamblador» que
+# CASTEL32 guarda como textos: la tabla de los textos, al 92 %); y
+# (LETRAS-ANILLO3) se lo deja ver a los programas (controles.cas, la llamada
+# 264), que tampoco las llevan ya dentro.
 #
 # La forma (todo en palabras de 32 bits, el octeto bajo primero):
 #     0  «HLS1»
@@ -93,7 +94,7 @@ def hace():
 
 
 def mira(d):
-    """lo mismo que mira el núcleo (caras.cas, vale()): da el motivo, o None"""
+    """lo mismo que mira el núcleo (hls.cas, hls_mira()): da el motivo, o None"""
     if len(d) < CABEZA or d[:4] != b'HLS1':
         return 'no empieza por HLS1'
     n, total, s = struct.unpack('<III', d[4:16])
