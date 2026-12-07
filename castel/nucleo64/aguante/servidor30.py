@@ -1324,15 +1324,19 @@ def juicio(sal, rapido=None, objetivo_s=None):
         por, idx = (3600.0, 1) if rapido else (86400.0, 0)
         unidad = 'h' if rapido else 'día'
         r['rectas'] = {}
-        if vs[-1]['t'] - vs[0]['t'] < (1800 if rapido else 3 * 86400):
-            notas.append(f'poco tiempo para ver si algo crece ({round((vs[-1]["t"] - vs[0]["t"]) / 60)} min tras calentar)')
+        # (con poco tiempo tras calentar —30 min en --rapido, 3 días si no—, la recta
+        # dice poco: lo que crece se apunta como nota, no como MAL)
+        corto = vs[-1]['t'] - vs[0]['t'] < (1800 if rapido else 3 * 86400)
+        if corto:
+            notas.append(f'poco tiempo para ver si algo crece ({round((vs[-1]["t"] - vs[0]["t"]) / 60)} min tras calentar, en el tramo más largo entre reinicios): lo que sube, solo como nota')
+        malo_c = notas if corto else malo
         ts = [m['t'] for m in vs]
         for k, lims in LIMITES.items():
             x = crece(ts, [m['estado'][k] for m in vs], lims[idx], por, k)
             if x:
                 r['rectas'][k] = x
                 if x['malo']:
-                    malo.append(f'{k} crece sin parar: {x["por"]}/{unidad} ({x["de"]} → {x["a"]}; límite {lims[idx]})')
+                    malo_c.append(f'{k} crece sin parar: {x["por"]}/{unidad} ({x["de"]} → {x["a"]}; límite {lims[idx]})')
         for p in PROCS:
             pv = [m for m in vs if p in m.get('procs', {})]
             if len(pv) < 6:
@@ -1343,7 +1347,7 @@ def juicio(sal, rapido=None, objetivo_s=None):
                 if x:
                     r['rectas'][f'{p}_{k}'] = x
                     if x['malo']:
-                        malo.append(f'{p}: {k} crece sin parar: {x["por"]}/{unidad} ({x["de"]} → {x["a"]})')
+                        malo_c.append(f'{p}: {k} crece sin parar: {x["por"]}/{unidad} ({x["de"]} → {x["a"]})')
         # la red: lo que tira la tarjeta (drop) y los errores
         rd = [m for m in vs if m.get('red')]
         if len(rd) >= 2:

@@ -1091,3 +1091,177 @@ tienen el mismo tamaño de antes y no se han tocado (virtio en QEMU no tira:
 espera); y cada socket TCP reserva de entrada sus dos búferes de 256 KB:
 con 1024 sockets son 512 MB (si no hay memoria, la conexión no se hace y
 el otro lado reintenta).
+
+## 18. El aguante de 30 días (fase 4)
+
+*(Fase 4; rama `h64srv-aguante30`, sobre `hispa64-servidor` = 2b6678e8. Claude 2
+lo integrará y numerará.)* El aguante del apartado 8 corre en QEMU y mira el
+puerto serie. Este es el de verdad: **un Hispa-Servidor instalado en un PC del
+taller (la ISO de la fase 3), 30 días seguidos con trabajo de servidor, medido
+desde otro equipo por la red**. La prueba la lanza Carlos; los pasos, en
+llano, en `castel/nucleo64/aguante/LEEME-AGUANTE-30-DIAS.txt`.
+
+### 18.1 El guion: `aguante/servidor30.py`
+
+    servidor30.py CONFIG SALIDA [--dias 30 | --horas H] [--rapido]
+    servidor30.py CONFIG SALIDA --informe       (el juicio de lo que haya, en cualquier momento)
+    servidor30.py --ejemplo                     (un CONFIG de ejemplo)
+
+Corre en otro equipo (Linux o WSL; solo python3, ssh, sftp y openssl).
+`CONFIG` («clave=valor», 0600): la IP del servidor, la cuenta de prueba
+(usuario y contraseña, para ADMIN y el Panel), **el secreto TOTP** de su 2FA
+(el de la primera entrada), la llave SSH, el dominio de prueba y la dirección
+del Panel; `puerto_ssh`, `puerto_http`, `puerto_https` y `puertos_rafaga` si se
+llega por otros puertos (QEMU).
+
+**La preparación** (la primera vez, sola, por el Panel; si ya está, nada): la
+web del dominio (`web-crea`, con PHP), su certificado propio (lo hace con
+openssl y lo sube a `certificado/`: el guion lo comprueba en cada HTTPS), la
+base `aguante30` (`base-crea`), `index.html`, `grande.txt` (≈150 KB),
+`aguante.php` y `cae.php` (con `archivo-sube`), los puertos 80 y 443 abiertos
+a todos, y la **copia programada** de la base (`copia-pon`: CRON, cada 4 h;
+`--rapido`, cada 5 min). `web-crea` y `web-cambia` reinician nginx: con el
+Panel detrás de nginx, la respuesta se pierde con la conexión; el guion entra
+otra vez y mira lo hecho.
+
+**El trabajo** (normal / `--rapido`):
+
+| Qué | Cada | Qué se mira |
+|---|---|---|
+| HTTP y HTTPS a la web estática (`/`, `grande.txt`), PHP que lee de MariaDB | 2 s / 1 s | el código, el sha256 de lo estático; que la última fila confirmada siga ahí |
+| PHP que escribe una fila (500 octetos al azar, eñes) | 4 / 12 por minuto | la tabla crece despacio (≈170.000 filas, ≈100 MB en 30 días) |
+| una ráfaga de 100 a 300 conexiones a la vez | 2 h / 7 min | todas, con su sha256; mediana, p99 y lo que tarda |
+| `ADMIN SERVICIO lista` y `ADMIN LUA aguante30.lua` por SSH | 5 min / 1 min | los servicios (FALLIDO), `/proc/hispa/estado`, `/proc/stat`, `/proc/net/dev` |
+| SFTP: subir y bajar 64-512 KB al azar | 15 min / 3 min | el sha256 |
+| el Panel: entrar (contraseña + TOTP), Inicio, Copias, salir | 30 min / 5 min | la memoria, los discos (la casa), las copias hechas |
+| PHP-FPM se cae (`cae.php`: SIGKILL a su proceso principal) | 6 h / 12 min | que el gestor lo levante, y en cuánto |
+| la hora (`microtime` de PHP, con la ida y vuelta) | 1 min / 20 s | lo que se separa de la de este equipo |
+
+SSHD deja 10 conexiones por minuto desde una IP: el guion no pasa de 6. El
+TOTP, un paso cada vez (un código ya usado no vale). Con la contraseña mal,
+el Panel vetaría la IP: la preparación lo vuelve a intentar a los 5 minutos,
+no antes.
+
+**Lo que guarda** (en SALIDA): `medidas.jsonl` (cada medida), `horas/
+AAAAMMDD-HH.json` (las latencias de cada clase, su mediana y su p99, los
+fallos con su hora, las ráfagas, las copias, las caídas, la hora), `dias/
+AAAAMMDD.json` y `resumen.txt` (una línea por día), `sucesos.jsonl` (cortes,
+reinicios, caídas, FALLIDO, filas perdidas), `panel.jsonl`, `registro.txt` y
+`juicio.json`. Todo se escribe con fsync (o «escribir aparte y renombrar»):
+tras un apagón del equipo que mide, se lanza igual con la misma SALIDA y
+**sigue** (los 30 días cuentan desde el principio).
+
+**Los cortes y los reinicios**: sin respuesta de nada en 60 s, un «corte»
+(hasta que vuelve, con lo que ha durado). Un **reinicio** del servidor se ve
+en su hora de arranque (`real - t` de `/proc/hispa/estado`) que cambia,
+también si el guion estaba parado entonces. Los fallos dentro de un corte o
+alrededor de un reinicio (de 4 minutos antes a 5 después del arranque) no
+cuentan como fallos de la web; un reinicio o un corte largo sí cuenta en
+contra **salvo que esté apuntado** en `SALIDA/explicados.txt` («AAAA-MM-DD
+HH:MM qué pasó»: la luz, uno a mano).
+
+### 18.2 El juicio: «AGUANTE-30 bien|MAL»
+
+Al acabar, o con `--informe`. MAL si:
+
+- la web (HTTP, HTTPS, grande, PHP, escribir): más del **0,1 %** de fallos
+  (sin los de cortes, reinicios y la caída a propósito); SSH, la medida, SFTP
+  o el Panel: más del **1 %**; **un archivo de SFTP distinto**; **una fila
+  confirmada que falta**;
+- por hora, la **mediana** pasa de 200 ms (HTTPS 300, PHP 500, escribir 800)
+  o el **p99** de 2 s (PHP 3 s, escribir 4 s) en más del 1 % de las horas; o
+  va a peor (la mediana del último tercio de las horas, más del doble de la
+  del primero);
+- las ráfagas: más del 0,1 % mal;
+- las copias: menos del 90 % de las que tocaban, una vacía, o la última de
+  hace más de dos periodos;
+- PHP-FPM no vuelve en 60 s; algún servicio FALLIDO;
+- la hora: más de 1 s de la de este equipo en más del 1 % de las veces, o
+  más de 5 s alguna vez;
+- **algo crece sin parar** (por tramos entre reinicios, sin el primer día):
+  la recta de mínimos cuadrados **por día** pasa de su límite, el final está
+  por encima del principio y el último tercio, de media, por encima del
+  primero. Los límites por día: la memoria sin la caché 24 MB, el montón
+  2 MB, los hilos 2, los descriptores 4, los procesos 1, los sockets 2,
+  unix 1, las tuberías 1, las pilas 2, las tablas de páginas 128, la zona de
+  los grandes 64 MB; de cada programa (SERVICIO, SSHD —el principal—, HORAD,
+  NGINX, PHP-FPM, MARIADBD, PANEL), su memoria 4 MB y sus descriptores 2.
+  Con `--rapido`, por hora y con los límites de aguante.py;
+- la tarjeta tira más de 1.000 tramas al día (`drop` de `/proc/net/dev`); la
+  casa baja del 10 % libre;
+- reinicios sin explicar, o cortes de más de 10 minutos sin explicar.
+
+### 18.3 En el núcleo: `/proc/hispa/estado`
+
+En un equipo de verdad no hay puerto serie: las líneas ESTADO (`estado=N`) no
+se ven. Por eso, **`/proc/hispa/estado`**: lo mismo que la línea ESTADO y una
+línea ESTADO-P por proceso (hasta 160), con la misma forma (las lee el mismo
+analizador), **solo para uid 0** (EACCES a los demás: dice los procesos de
+todos), sin hilo ni `estado=`: se hace al abrirlo. Sin lo que es «desde la
+última vez» (el reposo, los cambios de hilo, futex, sondeo: el reposo ya está
+en `/proc/stat`); con `cpus=`. El guion lo lee con `ADMIN LUA aguante30.lua`
+(la contraseña por la entrada de ADMIN; el guioncito lo sube por SFTP).
+
+| Archivo | Qué |
+|---|---|
+| `estado64.cas` | `texto_estado()` (con su mutex y sus propias tablas: no se pisa con el hilo de `estado=N`) y `prepara_proc()` |
+| `sistema.cas` (`abre`) | `/proc/hispa/estado`: EACCES si `euid` no es 0; `texto_estado_f` y `llama_texto` (Sistema no puede importar Estado64, que lo importa a él: se llama por su dirección, como `llama0` de apic64) |
+| `hispa64.cas` | `prepara_proc()` al arrancar, siempre |
+
+En un commit aparte (25c3af66).
+
+### 18.4 La prueba corta en QEMU: `aguante/prueba_servidor30.sh`
+
+    bash castel/nucleo64/aguante/prueba_servidor30.sh T SALIDA [MINUTOS] [REINICIO_MIN]
+
+Hispa-Servidor en QEMU (KVM, 2 procesadores, 2 GB, e1000) con los paquetes de
+verdad (nginx, PHP-FPM, MariaDB, OPENSSL de acme), el Panel y CRON, la casa
+(1 GB) en un NVMe con una cuenta de administrador y su llave; lo de la primera
+entrada a mano (el alta del 2FA con el código de la consola, nginx delante del
+Panel y abierto a todos); `/proc/hispa/estado` sin ADMIN (no) y con ADMIN
+(sí); luego `servidor30.py --rapido` MINUTOS, con `ADMIN SERVICIO
+reiniciar-equipo` a los REINICIO_MIN (apuntado en `explicados.txt`); al final,
+su juicio y apagar. Con ocho reenvíos al 80 para las ráfagas (`puertos_rafaga`:
+slirp deja entrar 2 o 3 conexiones por segundo por cada uno).
+
+**Las cifras** (07/12/2026, PC de Albinyana, KVM; el núcleo de 2b6678e8 con
+/proc/hispa/estado; 44 minutos con `--rapido` y un reinicio a los 17):
+`prueba_servidor30.sh`, **7 bien, 1 mal**; el mal es el juicio del guion.
+
+| | |
+|---|---|
+| web (HTTP, HTTPS, grande, PHP, escribir) | 2.409 peticiones, 0 fallos fuera de las ventanas; estática, mediana 7 ms y p99 43 ms; HTTPS 11/31 ms; PHP+MariaDB 12/213 ms; escribir 26/190 ms |
+| SSH / la medida (ADMIN LUA) / SFTP / Panel | 48/48, 44/44, 15/15 (sha256 igual), 9/9 |
+| copias de la base por CRON (cada 5 min) | 8 hechas, tocaban 7; ninguna vacía |
+| PHP-FPM tirado con SIGKILL | 4 veces; el gestor lo levanta en 2,1-2,5 s |
+| el reinicio | lo nota (la hora de arranque cambia), sin cortes de más de 60 s; la casa cerrada bien al reiniciar y al apagar |
+| la hora | de −218 a +734 ms de la del PC (126 veces; lo grande, al arrancar) |
+| `/proc/hispa/estado` | uid 1000 sin ADMIN: no; con ADMIN LUA: sí, 17 procesos |
+| ráfagas | 7 (de 114 a 299 a la vez): **1.452 bien y 14 mal** |
+
+**Lo que ha encontrado** (para mirar aparte):
+
+1. **Ráfagas**: en 3 de las 7, de 1 a 8 conexiones vuelven **vacías** (0
+   octetos, cerradas sin respuesta) y la ráfaga tarda 12 s en vez de 2; sin
+   nada tirado por la tarjeta (`drop` 0). Pasa con la misma receta de
+   `prueba_muchas.sh` (ocho reenvíos de slirp), pero con la web, PHP y SSH
+   trabajando a la vez. Sin aclarar si es slirp o el TCP de Hispa-64: en el
+   PC del taller (sin slirp) se verá. Por eso el juicio de la prueba corta
+   sale «MAL».
+2. **SERVICIO como cuenta** (sin ADMIN): «el gestor de servicios no está en
+   marcha». El socket de mirar (`/tmp/.hispa-servicios/estado`) solo se
+   busca «con casa», y una cuenta no puede mirar `/casa/.hispa` (el núcleo
+   se lo niega): parece que decide que no hay casa. El guion usa `ADMIN
+   SERVICIO lista`.
+3. **El Panel detrás de nginx**: `web-crea` y `web-cambia` reinician nginx y
+   la respuesta se pierde (la conexión del propio panel va por ese nginx);
+   el navegador vería un error aunque se ha hecho. Mejor `nginx -s reload`.
+4. Lo que «crece» en la prueba corta (la memoria sin caché +7 MB, NGINX
+   +600 KB en 16 minutos tras el reinicio) es lo de calentar (MariaDB llena
+   su buffer pool): con menos de 30 min (`--rapido`) o 3 días, el juicio lo
+   deja como nota.
+
+**Lo que queda**: la prueba de verdad, 30 días en un PC del taller (Carlos);
+una vuelta corta con la ISO de la fase 3 en vez de multiboot, cuando esté
+fusionada; y con el núcleo de 3167e155 (fusionado en la rama, compila; sin
+pasar aún la prueba corta).
