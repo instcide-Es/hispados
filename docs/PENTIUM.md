@@ -253,7 +253,8 @@ cuarta parte, los discos y el USB).
 | `tecladop.cas` (Tecladop) | (TABLETA) Lo del núcleo para **el teclado en pantalla** (TECLADO.BIN): el campo de texto con el foco, su ventana al pie y las teclas que mete en la cola (las llamadas 260 a 263). |
 | `teclaclave.cas` (Teclaclave) | (TOUCHPAD-TÁCTIL, 05/12) **El teclado en pantalla del núcleo** para las contraseñas: la pantalla de entrada y la ventanita del modo administrador lo pintan en su ventana y el núcleo convierte lo tocado en la letra (ningún programa la ve; ni se propone ni se aprende nada). Español con la Ñ, «123» y «áé+» (sección 14 tertricies, «Tableta-5»). |
 | `letragrande.cas` (LetraGrande) | (TABLETA) La letra «muy grande» del modo tableta (DejaVu, renglón de 44 puntos), ya rasterizada; la hace `hazletrasuave.py`, como `letrasuave.cas`. (LETRAS-FUERA) Ya no va en el núcleo: de ella y de `letrasuave.cas` sale `LETRAS.HLS` (abajo, `caras.cas`). |
-| `caras.cas` (Caras) | (LETRAS-FUERA, 07/12) **Las letras del modo tableta, fuera del núcleo**: lee `LETRAS.HLS` (las seis caras de `letrasuave.cas` y `letragrande.cas`; lo hace `hazletrashls.py`) de la carpeta del sistema (o de M:) la primera vez que hace falta, y lo mira entero antes de usarlo (lo que mide, su suma, que cada parte y los puntos de cada letra caigan dentro). Si no está o está mal, el modo tableta va con la letra del sistema (8x16) y el escritorio lo avisa. Eran ~700 K de bloques «ensamblador» en el núcleo, que CASTEL32 guarda como textos (la tabla de los textos, del 92 % al 21 %). |
+| `caras.cas` (Caras) | (LETRAS-FUERA, 07/12) **Las letras del modo tableta, fuera del núcleo**: lee `LETRAS.HLS` (las seis caras de `letrasuave.cas` y `letragrande.cas`; lo hace `hazletrashls.py`) de la carpeta del sistema (o de M:) la primera vez que hace falta, y lo mira entero antes de usarlo (lo que mide, su suma, que cada parte y los puntos de cada letra caigan dentro). Si no está o está mal, el modo tableta va con la letra del sistema (8x16) y el escritorio lo avisa. Eran ~700 K de bloques «ensamblador» en el núcleo, que CASTEL32 guarda como textos (la tabla de los textos, del 92 % al 21 %). (LETRAS-ANILLO3) Los programas (`controles.cas`) tampoco las llevan ya: con la **llamada 264** el núcleo les deja ver esa misma copia, **de solo lectura** y AJENA, en 0xBF000000 (una sola en la memoria para el núcleo y todos los programas; se lee en páginas que son solo suyas y no se suelta). Sin ella, la letra del sistema. |
+| `hls.cas` (Hls) | (LETRAS-ANILLO3) **La forma de `LETRAS.HLS`**, sin importar nada: mirarlo entero (`hls_mira`) y las seis palabras de cada cara (`hls_palabras`). Lo usan el núcleo (`caras.cas`) y los programas (`controles.cas`): una sola copia de las reglas. |
 | `organiza.cas` (Organiza) | (ICONOS) **Dónde van los iconos del tapiz**: la zona de trabajo (sin la barra ni el dock), la rejilla, organizarlos (por nombre, tipo, tamaño o fecha), la organización automática, la cuadrícula, las páginas si no caben, `ICONOS.INI` y los archivos de la carpeta ESCRITOR (sección 10, «Los iconos del tapiz»). |
 | `red.cas` (Red) | **La red**, lo que pone el núcleo (sección 14): el cartero entre los programas y el servicio de red (`RED.BIN`) —y el servicio TLS (`TLS.BIN`), con la llamada 99—, y lo que solo el servicio de red puede pedir: los puertos, memoria física seguida para el DMA, los registros de la tarjeta y su interrupción. |
 
@@ -1742,6 +1743,31 @@ los campos va donde acaba la letra de verdad. La letra normal (8x16) sigue
 siendo la del sistema. `mira_captura.py` busca la letra grande con la letra
 ya rasterizada (`texto15`/`negrita15`, renglón de 24; `texto2`/`negrita2`,
 de 32).
+
+(LETRAS-ANILLO3, 07/12/2026) **La letra grande ya no va dentro de cada
+programa** (eran unos 100 K de `letrasuave.cas` en cada uno de los que usan
+`controles.cas`): son las caras 0 a 3 de `LETRAS.HLS`, el mismo archivo que
+lee el núcleo para el modo tableta (`caras.cas`). El núcleo lo lee una vez
+(de la carpeta del sistema o de M:), lo mira entero (`hls.cas`) y, con la
+**llamada 264** (`letras_del_sistema()` de `llamadas.cas`), deja ver **esa
+misma copia** al programa en 0xBF000000, **de solo lectura**: una sola en
+la memoria para el núcleo y todos los programas, sin leer el disco al
+arrancar cada uno. Por qué así y no que cada programa lea el archivo: cada
+uno gastaría otros ~210 K y tendría que encontrar la carpeta del sistema y
+mirarlo entero al arrancar; y lo que se le deja ver ya está mirado y no lo
+puede cambiar. Seguridad: el archivo se lee en páginas que son solo suyas
+(lo que sobra de la última, a cero: el programa no ve nada del montón del
+núcleo); las páginas van sin el bit de escribir y con AJENO (al acabar el
+programa no se sueltan; su memoria, `mover_quiebre`, no crece por encima ni
+las devuelve; la 180 no las quita; y no cuentan como suyas); el núcleo
+enciende **CR0.WP**, así que tampoco él escribe en ellas por un programa
+(además de lo que miran las llamadas: `leer()` a ellas da NO_VALE).
+Escribir en ellas acaba el programa (fallo de página de protección). Si
+`LETRAS.HLS` no está o está mal, la 264 da 0 y el programa sigue con la
+letra del sistema a su escala (`letra_m`), como antes de la letra suavizada;
+se vuelve a intentar con el programa siguiente. Las pruebas: la parte 8
+(`PRUEBA LETRAS` y `LETRASMAL`, también sin `LETRAS.HLS`) y la de la
+tableta (la Prueba del teclado con y sin él).
 
 ![La letra grande, antes y después](pentium/letras-antes-despues.png)
 
