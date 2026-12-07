@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop     ; (TABLETA) el modo tableta y el teclado en pantalla
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras     ; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -4544,7 +4544,14 @@ módulo Escritorio
         tomar_consola()
         escribir("escritorio: modo tableta\n")
         soltar_consola()
+        ; (LETRAS-FUERA) sin LETRAS.HLS (o si está mal) va con la letra del
+        ; sistema (caras.cas): se dice, una vez
+        si de_respaldo() y no letras_avisadas entonces
+            letras_avisadas := cierto
+            aviso("Faltan las letras del modo tableta (LETRAS.HLS): se usa la letra normal.")
+        fin
     fin
+    variable letras_avisadas: bool              ; (LETRAS-FUERA) ya se ha dicho que faltan
 
     función pasa_a_escritorio()
         si no puesta entonces devolver fin

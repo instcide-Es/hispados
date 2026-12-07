@@ -179,12 +179,13 @@ for f in $NUCS; do
 done
 if [ -z "$mal" ]; then ok "dentro de Hispa-Pentium: CASTEL32 compila el núcleo entero y sus $((bien - 1)) programas ($(seg $t0 compilado)) y ENSAMB32 los ensambla ($(seg ${cuando[compilado]:-0} ensamblado)): el mismo ensamblador que ccastel.py y los mismos octetos que NASM (NUCLEO: $(stat -c %s $W/den/S/SEMILLA.BIN 2> /dev/null) octetos)"
 else ko "dentro de Hispa-Pentium, CASTEL32/ENSAMB32 no dan lo mismo en:$mal"; fi
-# el gasto del núcleo: lejos del tope. (0.8.16) Salvo los textos: con las letras
-# suaves y las grandes del modo tableta en el núcleo (tableta.cas: unos 700 K de
-# bloques «ensamblador», que CASTEL32 guarda como textos) van al 89 %; hasta el 95 %
-# vale (lo que falta: las referencias de 32 bits, CASTEL32.md §11, o las letras
-# fuera del núcleo). Lo de antes del 89 % era el fallo de los textos de más de 512 K
-# (tablas.cas, dato()): no salían.
+# el gasto del núcleo: lejos del tope (la mitad). (0.8.16) Los textos llegaron al
+# 89 % (y al 92 % en la 0.8.19) con las letras suaves y las grandes del modo
+# tableta en el núcleo (unos 700 K de bloques «ensamblador», que CASTEL32 guarda
+# como textos), y se dejó hasta el 95 %. (LETRAS-FUERA, 07/12) Ya no van en el
+# núcleo: las lee caras.cas de LETRAS.HLS al entrar en el modo tableta; los
+# textos bajan al 21 %, y vuelven a tener el tope de los demás, la mitad. Lo de
+# antes del 89 % era el fallo de los textos de más de 512 K (tablas.cas, dato()): no salían.
 # El árbol, hasta el 60 %. No es el de un módulo (ni el del escritorio): es lo
 # declarado en TODOS los módulos del núcleo (se queda en el árbol mientras se
 # compila) más el cuerpo de la función que se genera (se suelta al acabarla);
@@ -197,7 +198,7 @@ else ko "dentro de Hispa-Pentium, CASTEL32/ENSAMB32 no dan lo mismo en:$mal"; fi
 # que cuenta es el árbol, al 59 %). Subir MAX_MODULOS agranda mod_importa (el
 # cuadrado: 200 x 200 octetos) en el mismo segmento que la pila
 tr -d '\r' < $W/den/S/SEMILLA.SAL 2> /dev/null | iconv -f CP437 -t UTF-8 > $W/gasto.txt
-if grep -q "árbol (lo más) " $W/gasto.txt && awk '/ de [0-9]+ \([0-9]+ %\)/ { p = $(NF-1); sub(/\(/, "", p); t = ($1 == "textos") ? 95 : (($1 == "árbol") ? 60 : (($1 == "módulos") ? 75 : 50)); if (p + 0 >= t) m = 1 } END { exit m }' $W/gasto.txt; then
+if grep -q "árbol (lo más) " $W/gasto.txt && awk '/ de [0-9]+ \([0-9]+ %\)/ { p = $(NF-1); sub(/\(/, "", p); t = ($1 == "árbol") ? 60 : (($1 == "módulos") ? 75 : 50); if (p + 0 >= t) m = 1 } END { exit m }' $W/gasto.txt; then
   ok "con CASTEL32 las tablas del núcleo, lejos del tope: $(grep -E 'nombres|textos|árbol|declarad' $W/gasto.txt | sed 's/^ *//; s/  */ /g' | paste -sd ';' | sed 's/;/; /g')"
 else ko "CASTEL32 --gasto con el núcleo: alguna tabla pasa de la mitad, o no lo dice: $(head -3 $W/gasto.txt | paste -sd ' ')"; fi
 if cmp -s $W/castel32.asm $W/den/C2.ASM && cmp -s $W/castel32.bin $W/den/C2.BIN && cmp -s $W/ensamb32.bin $W/den/E2.BIN; then

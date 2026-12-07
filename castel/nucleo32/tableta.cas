@@ -33,7 +33,9 @@
 ;  Nada depende solo del color (Carlos es daltónico): lo activo va relleno
 ;  de blanco con la letra oscura, con un borde grueso y con su texto («Sí»,
 ;  «Bloqueado»); la letra es grande (DejaVu, letrasuave.cas y la «muy
-;  grande» de letragrande.cas) y tiene tres tamaños.
+;  grande» de letragrande.cas) y tiene tres tamaños. (LETRAS-FUERA) Esas
+;  letras no van dentro del núcleo: las lee caras.cas de LETRAS.HLS (si no
+;  está o está mal, la letra del sistema y un aviso).
 ;
 ;  Lo que pide al escritorio (lanzar, apagar, girar, volver al escritorio)
 ;  lo deja en «pedido» (como inicio.cas): el escritorio lo hace.
@@ -41,7 +43,7 @@
 ; =============================================================================
 módulo Tableta
 
-    importar Tareas, Monton, Grafico, Letra, LetraSuave, LetraGrande, Video, Raton, Ventanas, Iconos, Inicio, Fecha, Formato, Textos32, Consola, Energia, Red, Usbbt, Sonido, Mem32, Tecladop
+    importar Tareas, Monton, Grafico, Letra, Caras, Video, Raton, Ventanas, Iconos, Inicio, Fecha, Formato, Textos32, Consola, Energia, Red, Usbbt, Sonido, Mem32, Tecladop     ; (LETRAS-FUERA) Caras: las letras, de LETRAS.HLS
 
     ; ---- los colores (los de la casa: azules y verdes) ----
     constante FONDO_ARRIBA = 0x0E3554
@@ -330,36 +332,39 @@ módulo Tableta
         ; la unidad: lo corto de una pantalla de 10 pulgadas mide unos 136 mm
         u := corto * 15 div 136
         si u < 48 entonces u := 48 fin
+        ; (LETRAS-FUERA) las caras, de LETRAS.HLS (caras.cas): de la 0 a la 3,
+        ; las de letrasuave.cas (renglón de 24 y de 32, normal y negrita); la 4
+        ; y la 5, las de letragrande.cas (renglón de 44)
         según nat16(letra_t)
             caso 1:
-                cara_t := cara_suave(2)
-                cara_n := cara_suave(3)
-                cara_g := cara_grande(1)
+                cara_t := cara_tableta(2)
+                cara_n := cara_tableta(3)
+                cara_g := cara_tableta(5)
                 renglón_t := 32
                 renglón_g := 44
                 lado_icono := u * 5 div 4
-                cara_b := cara_suave(3)
-                cara_b2 := cara_suave(2)
+                cara_b := cara_tableta(3)
+                cara_b2 := cara_tableta(2)
                 renglón_b := 32
             caso 2:
-                cara_t := cara_grande(0)
-                cara_n := cara_grande(1)
-                cara_g := cara_grande(1)
+                cara_t := cara_tableta(4)
+                cara_n := cara_tableta(5)
+                cara_g := cara_tableta(5)
                 renglón_t := 44
                 renglón_g := 44
                 lado_icono := u * 3 div 2
-                cara_b := cara_suave(3)
-                cara_b2 := cara_suave(2)
+                cara_b := cara_tableta(3)
+                cara_b2 := cara_tableta(2)
                 renglón_b := 32
             si no:
-                cara_t := cara_suave(0)
-                cara_n := cara_suave(1)
-                cara_g := cara_suave(3)
+                cara_t := cara_tableta(0)
+                cara_n := cara_tableta(1)
+                cara_g := cara_tableta(3)
                 renglón_t := 24
                 renglón_g := 32
                 lado_icono := u
-                cara_b := cara_suave(1)
-                cara_b2 := cara_suave(0)
+                cara_b := cara_tableta(1)
+                cara_b2 := cara_tableta(0)
                 renglón_b := 24
         fin
         alto_arriba := renglón_t + 16
@@ -1415,6 +1420,7 @@ módulo Tableta
 
     público función entra()
         si puesta entonces devolver fin
+        otra_vez()                              ; (LETRAS-FUERA) si faltaba LETRAS.HLS, se mira otra vez
         medidas()
         puesta := cierto
         cierra_pregunta()

@@ -105,6 +105,8 @@ mira "la tableta de QEMU, como pantalla táctil (tabletausb)" "^usb: pantalla t�
 mira "Forma de uso = Tableta: en marcha al arrancar, con las barras y los iconos grandes (a 800 x 600: la unidad de 66 puntos, unos 15 mm)" \
   "escritorio: la forma de uso: Tableta" "^tableta: en marcha (800 x 600, letra 0)$" "^tableta: barra de arriba 44, de abajo 78, iconos de 66, la unidad 66$" \
   "^tableta: icono Bloc de notas en (" "^tableta: icono Prueba del teclado en ("
+mira "(LETRAS-FUERA) las letras suavizadas no van en el núcleo: se leen de LETRAS.HLS (en la raíz del disco) al entrar en el modo tableta" \
+  "^tableta: las letras, de LETRAS.HLS ([0-9]* octetos)$"
 miracap "la pantalla de inicio: «Accesorios», los iconos con su nombre, «Inicio» arriba y Atrás, Inicio y Abiertas abajo" tab-inicio \
   negrita2 0 44 300 100 "Accesorios" texto15 100 150 600 230 "Consola" negrita15 0 0 300 44 "Inicio" negrita15 0 520 800 600 "Abiertas"
 mira "tocar el icono: el Bloc de notas, a pantalla completa (entre las dos barras)" "^tableta: abro Bloc de notas$" "^escritorio: lanzo .BLOC.BIN"
@@ -118,6 +120,48 @@ mira "la barra de arriba: los ajustes rápidos; «Girar ya»: la pantalla, 90 gr
 mira "girada: «Pasar a escritorio» (en caliente): vuelve el escritorio, con la forma de uso a Escritorio" "^tableta: fuera (el escritorio)$" "^escritorio: modo escritorio$"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "sin una excepción del núcleo"; else ko "hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 if saca $X/t.img PANEL.INI $X/p2.ini && grep -q "^forma_de_uso=0" $X/p2.ini; then ok "PANEL.INI: forma_de_uso=0 (se guarda la elección)"; else ko "PANEL.INI no dice forma_de_uso=0: $(cat $X/p2.ini 2> /dev/null | head -c 300)"; fi
+
+# ---- 2 bis. (LETRAS-FUERA) sin LETRAS.HLS, y con uno estropeado o hecho para engañar al
+# núcleo: el modo tableta va con la letra del sistema, se dice por qué (y el escritorio
+# lo avisa) y no se cae nada ----
+local L
+for L in falta suma puntos; do
+  cp $X/d.img $X/l.img
+  printf 'forma_de_uso=1\r\n' > $X/P.INI; mcopy -o -i $X/l.img $X/P.INI ::PANEL.INI
+  mdel -i $X/l.img ::LETRAS.HLS
+  if [ $L != falta ]; then
+    # suma: un octeto cambiado; puntos: los puntos de la «A» de la cara 0, muy lejos (con su suma bien hecha)
+    python3 -I - $N $X/LETRAS-$L.HLS $L <<'PY'
+import struct, sys
+sys.path.insert(0, sys.argv[1])
+import hazletrashls as h
+d = bytearray(h.hace())
+if sys.argv[3] == 'suma':
+    d[len(d) // 2] ^= 0x55
+else:
+    t = struct.unpack('<I', d[16:20])[0]
+    d[t + (ord('A') - 32) * 8 + 6:t + (ord('A') - 32) * 8 + 8] = b'\xff\xff'
+    d[12:16] = struct.pack('<I', h.suma(bytes(d[16:])))
+open(sys.argv[2], 'wb').write(d)
+PY
+    mcopy -o -i $X/l.img $X/LETRAS-$L.HLS ::LETRAS.HLS
+  fi
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/l.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
+    ":pausa 9" ":captura tab-letras-$L" > $X/l-$L.sal 2>&1
+  tr -d '\r' < $X/l-$L.sal > $X/l-$L.txt
+  S=$X/l-$L.txt
+  case $L in
+    falta) mira "(LETRAS-FUERA) sin LETRAS.HLS: el modo tableta, con la letra del sistema; el escritorio lo avisa" \
+             "^tableta: sin las letras de LETRAS.HLS (no está): la letra del sistema$" "^tableta: en marcha (800 x 600, letra 0)$" \
+             "^escritorio: aviso: Faltan las letras del modo tableta (LETRAS.HLS)" ;;
+    suma) mira "(LETRAS-FUERA) LETRAS.HLS estropeado (un octeto cambiado): no se usa (su suma no cuadra)" \
+             "^tableta: sin las letras de LETRAS.HLS (su suma no cuadra: está estropeado): la letra del sistema$" "^tableta: en marcha (800 x 600, letra 0)$" ;;
+    puntos) mira "(LETRAS-FUERA) LETRAS.HLS hecho para engañar (la suma bien, pero los puntos de una letra fuera de los suyos): el núcleo lo mira entero y no lo usa" \
+             "^tableta: sin las letras de LETRAS.HLS (los puntos de una letra se salen de los suyos): la letra del sistema$" "^tableta: en marcha (800 x 600, letra 0)$" ;;
+  esac
+  if ! grep -q "excepción\|\*\*\*" $S; then ok "(LETRAS-FUERA, $L) sin una excepción del núcleo"; else ko "($L) hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+done
+miracap "(LETRAS-FUERA) sin LETRAS.HLS, la pantalla de inicio sale con la letra del sistema («Accesorios» arriba)" tab-letras-falta texto 0 44 300 100 "Accesorios"
 
 # ---- 3. Automático, sin teclado (sin 8042): (TOUCHPAD-TÁCTIL, 05/12/2026) al modo tableta SOLO,
 # sin preguntar (Carlos: «mejor que no pregunte cuando no detecte el teclado, que simplemente
@@ -282,6 +326,8 @@ if gcc -O2 -DARGON2_LINUX -I$HC -I$R/terceros/monocypher $HC/argon2_prueba.c $HC
   mmd -i $X/ins.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT ::USUARIOS ::USUARIOS/ANA ::USUARIOS/ANA/DOCUMENT ::USUARIOS/ANA/ESCRITOR ::USUARIOS/ANA/AJUSTES ::USUARIOS/BIBLIOTE ::USUARIOS/BIBLIOTE/DOCUMENT ::USUARIOS/BIBLIOTE/ESCRITOR ::USUARIOS/BIBLIOTE/AJUSTES
   mcopy -i $X/ins.img $X/v/ORDENES.BIN $X/v/ARGON2.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/v/BLOC.BIN $X/v/PANEL.BIN $X/TECLADO.BIN $X/HISPA.INI $X/USUARIOS.TXT ::HISPA/
   mcopy -i $X/ins.img $X/PANEL9.INI ::HISPA/PANEL.INI && mcopy -i $X/ins.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN
+  # (LETRAS-FUERA) las letras del modo tableta, donde las deja INSTALAR: \HISPA\LETRAS.HLS
+  python3 -I $N/hazletrashls.py $X/LETRAS.HLS && mcopy -i $X/ins.img $X/LETRAS.HLS ::HISPA/LETRAS.HLS
   # (sin girar: la entrada y su teclado, apaisados)
   cp $X/ins.img $X/ins0.img
   CAPTURAS=$G SATA=$X/ins0.img MEMORIA=128 MODULOS= MAQUINA=pc,i8042=off ARRANQUE="escritorio tabletausb" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
@@ -292,6 +338,7 @@ if gcc -O2 -DARGON2_LINUX -I$HC -I$R/terceros/monocypher $HC/argon2_prueba.c $HC
   S=$X/en.txt
   mira "sin teclado de verdad: la pantalla de entrada saca abajo el teclado del núcleo (y al modo tableta, sin preguntar)" \
     "^entrada: a la medida de la pantalla (800 x 600), con el teclado en pantalla del núcleo$" "^escritorio: no hay teclado: al modo tableta (solo, sin preguntar)$"
+  mira "(LETRAS-FUERA) en lo instalado, las letras del modo tableta se leen de \\HISPA\\LETRAS.HLS" "^tableta: las letras, de LETRAS.HLS ([0-9]* octetos)$"
   miracap "la entrada con su teclado: la ñ, la @ y la \\, Reiniciar y Apagar arriba" en-0 negrita 700 440 800 480 "ñ" negrita 130 550 190 590 "@" negrita 650 0 800 60 "Apagar"
   mira "la pantalla, girada 90 grados con la entrada delante: la entrada, a la medida nueva (600 x 800), entera" \
     "^escritorio: la pantalla, girada 90 grados (600 x 800)$" "^entrada: a la medida de la pantalla (600 x 800), con el teclado en pantalla del núcleo$"

@@ -6,7 +6,8 @@
 # ECO.BIN, MALO.BIN, CLI.BIN, ESCRIBE.BIN, BUCLE.BIN), los del escritorio
 # (BLOC.BIN, el Bloc de notas, CONSOLA.BIN, la Consola, y EQUIPO.BIN, Mi equipo), unos archivos de órdenes
 # (LOTE.BAT, SINFIN.BAT, VISTO.BAT) y unos archivos de texto (LEEME.TXT, la
-# carpeta TEXTOS y la carpeta LARGOS, con nombres largos). Sin más: FAT16 (16 MB). Con 12, FAT12 (4 MB); con 32, FAT32 (40 MB);
+# carpeta TEXTOS y la carpeta LARGOS, con nombres largos), y (LETRAS-FUERA)
+# LETRAS.HLS, las letras del modo tableta. Sin más: FAT16 (16 MB). Con 12, FAT12 (4 MB); con 32, FAT32 (40 MB);
 # con mbr, un disco con tabla de particiones y la FAT16 en su primera
 # partición (desde el sector 63). Con «oficina» detrás, también HVPRUN.BIN (el
 # ejecutor de los programas de Hispa Ventanas) y la carpeta OFICINA con los de
@@ -89,6 +90,11 @@ mcopy -i $V $T/ESCRIBE.BIN $T/BUCLE.BIN $T/LOTE.BAT $T/SINFIN.BAT $T/VISTO.BAT $
 mcopy -i $V "$T/cancion_del_pirata.txt" "$T/Año nuevo.txt" ::LARGOS/
 mcopy -i $V $T/LARGO.TXT $T/PIRATA.TXT ::TEXTOS/
 mcopy -i $V $T/ECO.BIN ::TEXTOS/ECO2.BIN
+# (LETRAS-FUERA) las letras del modo tableta (LETRAS.HLS: nucleo32/hazletrashls.py,
+# de letrasuave.cas y letragrande.cas), en la raíz, como en la memoria USB: el
+# núcleo (caras.cas) las lee al entrar en el modo tableta
+python3 -I $AQUI/hazletrashls.py $T/LETRAS.HLS
+mcopy -i $V $T/LETRAS.HLS ::
 if [ "$RED" = red ]; then
   for p in ured:RED uipconf:IPCONFIG uping:PING udescarg:DESCARGA; do
     f=${p%%:*}; N=${p##*:}

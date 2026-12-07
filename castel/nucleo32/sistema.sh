@@ -96,6 +96,14 @@ MODULOS="$MODULOS  module /BT.BIN BT.BIN
 bash $AQUI/teclado/hacer.sh $W/f/TECLADO.BIN > /dev/null
 MODULOS="$MODULOS  module /TECLADO.BIN TECLADO.BIN
 "
+# (LETRAS-FUERA) las letras suavizadas del modo tableta (LETRAS.HLS, de
+# letrasuave.cas y letragrande.cas: hazletrashls.py), fuera del núcleo: el
+# núcleo (caras.cas) las lee de la carpeta del sistema al entrar en el modo
+# tableta. Igual: en la raíz, como módulo (M:) y, al instalar, a \HISPA (y en
+# el paquete «base», para ACTUALIZAR)
+python3 -I $AQUI/hazletrashls.py $W/f/LETRAS.HLS
+MODULOS="$MODULOS  module /LETRAS.HLS LETRAS.HLS
+"
 # lo que se instala en el disco: el núcleo (con el nombre que tendrá allí), los
 # programas, los textos del sistema instalado y el arranque del disco
 INSTALA="  module /ESCRIT8.BIN NUCLEO.BIN
@@ -377,6 +385,8 @@ LA CARPETA \HISPA
                pantalla (por ejemplo 1024x768x32, o auto)
   PANTALLA.ENV la medida elegida en Configuración (Cambiar...): la lee
                GRUB.CFG y va por delante de «set modo=»; no tocar a mano
+  LETRAS.HLS   las letras grandes del modo tableta (sin él, el modo tableta
+               va con la letra normal)
   PAQUETES     lo instalado (un .PQI por paquete): no tocar a mano
   ASISTE.BIN   el asistente del primer arranque: si se borra HISPA.INI,
                vuelve a salir al arrancar
