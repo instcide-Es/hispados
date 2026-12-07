@@ -1,0 +1,15 @@
+ARRANQUE DESDE USB (familia Hispa-DOS) - el CD
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Para los PC viejos cuya BIOS solo arranca del CD. Este CD arranca, pone en
+marcha el USB con los controladores de GRUB, busca una memoria USB que tenga
+\boot\grub\grub.cfg (las de Hispa-Pentium lo llevan) y enseña SU menu, el
+mismo que si el PC arrancara de la memoria. Se graba una vez; las pruebas
+siguientes se hacen cambiando lo que hay en la memoria.
+
+- ESC en los 3 primeros segundos: arrancar del disco duro sin tocar el USB.
+- Si no encuentra la memoria: "Volver a buscar", "Ver que discos y memorias
+  se ven" o "Arrancar del disco duro".
+- Una memoria puede llevar \boot\grub\desde-cd.cfg: si esta, se usa ese menu
+  en vez de \boot\grub\grub.cfg (para un menu solo para cuando se arranca
+  desde este CD).

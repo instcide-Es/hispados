@@ -1,0 +1,12 @@
+Las pruebas del CD «Arranque desde USB» en QEMU (en el PC de Albinyana, en
+~/cd-usb, con -display none). Hacen falta ahí: el CD de prueba (hacer.sh ISO 1:
+GRUB escribe también por el puerto serie), hispa-pentium-0.8.19-usb.img, la
+memoria del TravelMate (memoria-travelmate.sh: tm-usb.img) y una memoria con
+\ARRANQUE\HISPADOS.IMG (img-dos.img).
+  todas.sh ISO    UHCI, concentrador, EHCI, enchufada en caliente + «Volver a
+                  buscar», ESC + disco duro por la BIOS, disco duro por el IDE
+                  de GRUB  -> resumen.txt
+  todas2.sh ISO   imagen de disquete con MEMDISK, dos memorias, la del
+                  TravelMate y la velocidad (1 y 0,5 MB/s)  -> resumen2.txt
+  teclado-cd.sh   el teclado USB en el menú (GRUB) y el español en Hispa
+  prueba.sh       una prueba hasta el escritorio, con los tiempos

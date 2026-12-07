@@ -1,0 +1,27 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Los textos de GRUB que salen en los menus, en español y sin acentos (la
+# pantalla de texto de la BIOS no los tiene). hacer.sh lo pasa a es.mo.
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Use the %C and %C keys to select which entry is highlighted."
+msgstr "Use las teclas %C y %C para elegir una entrada."
+
+msgid "Press enter to boot the selected OS, `e' to edit the commands before booting or `c' for a command-line."
+msgstr "INTRO arranca la entrada elegida; `e' cambia sus ordenes y `c' abre la linea de ordenes."
+
+msgid "Press enter to boot the selected OS, `e' to edit the commands before booting or `c' for a command-line. ESC to return previous menu."
+msgstr "INTRO arranca la entrada elegida; `e' cambia sus ordenes y `c' abre la linea de ordenes. ESC vuelve al menu anterior."
+
+msgid "The highlighted entry will be executed automatically in %ds."
+msgstr "La entrada elegida arranca sola dentro de %d s."
+
+msgid "Press any key to continue..."
+msgstr "Pulse una tecla para seguir..."
+
+msgid "Failed to boot both default and fallback entries.\n"
+msgstr "No ha podido arrancar ninguna entrada.\n"
+
+msgid "GNU GRUB  version %s"
+msgstr "GNU GRUB  version %s"
