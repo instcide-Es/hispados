@@ -112,6 +112,11 @@ static struct ssh S;
 static u8 m[SSH_CABE];
 static int fd_dentro = -1;	/* (auditoría 07/12/2026) al padre: «ya ha entrado» */
 static void avisa_dentro(void);
+/* (auditoría 07/12/2026, MEDIO) una contraseña de mentira, hecha una vez al
+ * arrancar: con un usuario que no existe (o sin contraseña) se comprueba
+ * contra ella, para que tarde lo mismo (antes no se hacía el Argon2id y se
+ * sabía por el tiempo qué cuentas hay) */
+static char phc_falso[200];
 static int comprueba_en_fila(const char *clave, const char *hash);
 static char casa_raiz[200] = "/casa", ruta_seg[300], ruta_llave[300], ip_otro[64], llaves_arg[300];
 
@@ -461,10 +466,13 @@ static int clave_ok(const char *usuario, const u8 *c, u32 nc, int *k_)
 		return r[0];
 	}
 	k = cu_busca(U, n_usuarios, usuario);
-	if (k >= 0 && U[k].clave[0] && nc < sizeof clave) {
+	if (nc < sizeof clave) {
 		memcpy(clave, c, nc);
 		clave[nc] = 0;
-		bien = comprueba_en_fila(clave, U[k].clave) == 1;
+		if (k >= 0 && U[k].clave[0])
+			bien = comprueba_en_fila(clave, U[k].clave) == 1;
+		else if (phc_falso[0])
+			comprueba_en_fila(clave, phc_falso);	/* (lo mismo de tiempo) */
 		cu_borra(clave, sizeof clave);
 	}
 	*k_ = k;
@@ -1347,12 +1355,13 @@ static int monitor(int mfd, pid_t red, u32 s)
 				break;
 			r = 0;
 			ku = n_usuarios >= 0 && con_contrasena ? cu_busca(U, n_usuarios, u) : -1;
-			if (ku >= 0 && U[ku].clave[0]) {
-				memcpy(clave, d + k, n - k);
-				clave[n - k] = 0;
+			memcpy(clave, d + k, n - k);
+			clave[n - k] = 0;
+			if (ku >= 0 && U[ku].clave[0])
 				r = comprueba_en_fila(clave, U[ku].clave) == 1;
-				cu_borra(clave, sizeof clave);
-			}
+			else if (phc_falso[0])
+				comprueba_en_fila(clave, phc_falso);	/* (lo mismo de tiempo) */
+			cu_borra(clave, sizeof clave);
 			cu_borra(d, n);
 			if (r) {
 				entra = ku;
@@ -1649,6 +1658,18 @@ static int servicio(int una)
 	int hijos = 0;
 	char h[64];
 	static struct hueco de_quien[MAX_TOTAL];
+	{	/* la contraseña de mentira (ver phc_falso), con una clave al azar */
+		u8 az[16];
+		char c[33];
+		int i;
+		h_azar(az, sizeof az);
+		for (i = 0; i < 16; i++)
+			snprintf(c + 2 * i, 3, "%02x", az[i]);
+		if (cu_hash(c, phc_falso, sizeof phc_falso))
+			phc_falso[0] = 0;
+		cu_borra(c, sizeof c);
+		cu_borra(az, sizeof az);
+	}
 
 	if (l < 0) {
 		h_apunta("no se puede escuchar en el puerto %u (¿ya hay otro?)", puerto);
