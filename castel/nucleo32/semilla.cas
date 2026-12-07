@@ -1762,6 +1762,17 @@ módulo Semilla
         ; (por el icono de la bandeja); si no, cuando un programa la pida
         ; (SONIDO) con «sinsonido», el servicio de sonido no se pone nunca
         si buscar(línea_del_cargador(), "sinsonido") <> nulo entonces sin_sonido := cierto fin
+        ; (CAPA-BSD) «sonido=bsd», «sonido=solobsd», «sonido=bsdreloj» o «sonido=nuestro»: qué
+        ; controladores prueba el servicio (los traídos de BSD o los nuestros)
+        si buscar(línea_del_cargador(), "sonido=solobsd") <> nulo entonces
+            driver_pedido := 2
+        sino si buscar(línea_del_cargador(), "sonido=bsdreloj") <> nulo entonces
+            driver_pedido := 4
+        sino si buscar(línea_del_cargador(), "sonido=bsd") <> nulo entonces
+            driver_pedido := 1
+        sino si buscar(línea_del_cargador(), "sonido=nuestro") <> nulo entonces
+            driver_pedido := 3
+        fin
         si buscar(línea_del_cargador(), "pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
         si buscar(línea_del_cargador(), "sinred") <> nulo entonces
             apagada := cierto

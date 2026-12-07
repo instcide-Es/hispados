@@ -54,6 +54,8 @@ typedef int64_t i64;
 #define G_SUBIR 6
 #define G_VOLUMEN_CANAL 7
 #define G_CANALES 8
+#define G_APUNTA 10			/* (CAPA-BSD) solo el servicio: un texto (ECX, EDX octetos, hasta 200) al registro del arranque (ARRANQUE.TXT) */
+#define G_DRIVER 9			/* (CAPA-BSD) «sonido=» de la línea del cargador: 0 nada, 1 bsd, 2 solobsd, 3 nuestro, 4 bsdreloj */
 
 #define O_SISTEMA 1
 #define O_PROBAR 2
@@ -132,6 +134,7 @@ struct tarjeta {
 	void (*cada_vez)(void);		/* en cada vuelta del servicio */
 	void (*vigilar)(void);		/* cada medio segundo: los auriculares */
 	void (*callar)(void);		/* para apagar: parada y sin ruido */
+	int siempre;			/* (CAPA-BSD) hay que llamar a cada_vez en cada tic, también sin nada que tocar */
 };
 extern u8 *anillo;			/* el anillo de la DMA, a la vista */
 extern u32 anillo_fis;
@@ -140,6 +143,8 @@ int hda_buscar(struct tarjeta *t);	/* 1 si hay y está en marcha */
 int ac97_buscar(struct tarjeta *t);
 int ali5451_buscar(struct tarjeta *t);	/* (TRAVELMATE) ALi M5451 */
 int sb16_buscar(struct tarjeta *t);
+int bsd_buscar(struct tarjeta *t);	/* (CAPA-BSD) un controlador traído de BSD (bsd.c) */
+void bsd_por_reloj(void);		/* (CAPA-BSD) antes de bsd_buscar: la posición, por el reloj */
 
 /* ---- mezcla.c ---- */
 #define MAX_VOCES 16

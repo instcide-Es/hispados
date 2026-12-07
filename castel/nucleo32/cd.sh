@@ -33,6 +33,12 @@
 # entrada de instalar va la penúltima, lejos de la primera (en el TravelMate
 # se entró en ella sin querer); la primera, y la de por omisión, es siempre
 # «sin instalar».
+# (CAPA-BSD) CAPA_BSD=1 (un CD para comparar en un equipo nuestro controlador
+# de sonido con el traído de BSD): lleva en M: los módulos de controlador
+# (.HBD: bsd/hacer.sh; no se instalan ni van en ningún paquete) y las dos
+# primeras entradas del menú son «sonido: NUESTRO driver» («sonido=nuestro»)
+# y «sonido: driver de BSD» («sonido=solobsd»: si el de BSD no va, no suena),
+# y una tercera con el de BSD y la posición por el reloj («sonido=bsdreloj»).
 # (UEFI) Desde la 0.8.9 arranca también por UEFI (x64 y, si está su GRUB,
 # ia32): grub-mkrescue pone, junto al El Torito de la BIOS, otro para EFI (una
 # imagen FAT con \EFI\BOOT\BOOTX64.EFI y BOOTIA32.EFI) y la tabla de la
@@ -56,6 +62,18 @@ instala_efi $W/i                # (SDHCI) y el del disco instalado
 # lo que va en el CD: lo de M: en la raíz; lo de instalar en \INSTALA; la
 # oficina; y los paquetes
 cp $W/f/* $W/m/
+# (CAPA-BSD) los módulos de controlador de BSD, solo en M: (sin instalar)
+MODULOS_BSD=
+if [ -n "${CAPA_BSD:-}" ]; then
+  mkdir $W/bsd
+  bash $AQUI/bsd/hacer.sh $W/bsd
+  for f in $W/bsd/*.HBD; do
+    n=$(basename $f)
+    cp $f $W/m/
+    MODULOS_BSD="$MODULOS_BSD  module /$n $n
+"
+  done
+fi
 mkdir $W/m/INSTALA
 cp -r $W/i/* $W/m/INSTALA/
 cp $W/of/HVPRUN.BIN $W/m/
@@ -143,6 +161,14 @@ menuentry "Volver a la configuracion del firmware (UEFI)" {
 }
 else
 G
+  fi
+  # (CAPA-BSD) las de comparar el sonido, las primeras (como la de siempre,
+  # a 800 x 600): con nuestro controlador, con el de BSD y, por si se quiere
+  # probar también, con el de BSD llevando la posición por el reloj
+  if [ -n "${CAPA_BSD:-}" ]; then
+    entrada "1. Sonido: NUESTRO driver (sin instalar)" ESCRIT8.BIN "escritorio unidad=M sonido=nuestro" "$MODULOS$MODULOS_BSD"
+    entrada "2. Sonido: driver de BSD (sin instalar)" ESCRIT8.BIN "escritorio unidad=M sonido=solobsd" "$MODULOS$MODULOS_BSD"
+    entrada "3. Sonido: driver de BSD, la posicion por el reloj (prueba de mas)" ESCRIT8.BIN "escritorio unidad=M sonido=bsdreloj" "$MODULOS$MODULOS_BSD"
   fi
   entrada "Arrancar Hispa-Pentium 0.8 sin instalar (desde el CD)" ESCRIT8.BIN "escritorio unidad=M" "$MODULOS"
   [ -z "${INSTALAR_AL_FINAL:-}" ] && entrada "Instalar Hispa-Pentium 0.8 en el disco duro" SEMILLA.BIN "instalar unidad=M" "$INSTALA"

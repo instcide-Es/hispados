@@ -42,7 +42,11 @@
 ;         silencio, 2: cambiarlo), G_SISTEMA (EDX, el sonido), G_PROBAR (EDX:
 ;         1 izquierda, 2 derecha, 3 los dos), G_SONIDOS (EDX: 0 no, 1 sí, 2
 ;         preguntar), G_SUBIR (EDX, con signo), G_VOLUMEN_CANAL (ECX el
-;         canal, EDX el volumen), G_CANALES (ECX: MAX_CANALES Info_canal))
+;         canal, EDX el volumen), G_CANALES (ECX: MAX_CANALES Info_canal),
+;         (CAPA-BSD) G_DRIVER: «sonido=» de la línea del cargador (0 nada,
+;         1 bsd, 2 solobsd, 3 nuestro, 4 bsdreloj); (CAPA-BSD) G_APUNTA (solo
+;         el servicio): ECX un texto y EDX sus octetos (hasta 200), al
+;         registro del arranque (ARRANQUE.TXT))
 ;    194  (usuario.cas, con la ruta ya entera, «C:\...») tocar un .WAV: lo
 ;         abre y lo toca el servicio_sonido, sin que el programa espere
 ;                                      -> el número de su voz (0x100 + n)
@@ -65,7 +69,7 @@
 ; =============================================================================
 módulo Sonido
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj, Lpe     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj, Lpe, Registro     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
 
     constante NO_HAY = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9
@@ -107,6 +111,9 @@ módulo Sonido
     público constante G_SUBIR = 6
     público constante G_VOLUMEN_CANAL = 7
     público constante G_CANALES = 8
+    público constante G_DRIVER = 9             ; (CAPA-BSD) «sonido=» de la línea del cargador (driver_pedido)
+    público constante G_APUNTA = 10            ; (CAPA-BSD) el servicio apunta un texto en el registro del arranque (ARRANQUE.TXT)
+    constante CABE_APUNTADO = 8000              ; lo más que apunta el servicio en el registro, entre todo
 
     ; las órdenes para el servicio_sonido
     constante O_SISTEMA = 1                     ; a: el sonido
@@ -190,6 +197,13 @@ módulo Sonido
     público variable sonidos_sistema: bool = cierto
     público variable cambios_sonido: nat32      ; sube cuando cambia lo que enseña la bandeja
     público variable sin_sonido: bool              ; «sinsonido» en la línea del cargador
+    ; (CAPA-BSD) qué controladores quiere la línea del cargador que pruebe el
+    ; servicio (sonido/bsd.c): 0, nada dicho; 1, «sonido=bsd» (primero los
+    ; traídos de BSD); 2, «sonido=solobsd»; 3, «sonido=nuestro»; 4,
+    ; «sonido=bsdreloj» (como solobsd, con la posición por el reloj)
+    público variable driver_pedido: nat32
+    variable apuntado_servicio: nat32           ; (CAPA-BSD) lo que lleva apuntado el servicio en el registro (G_APUNTA)
+    variable renglón_servicio: arreglo [204] de byte
     público variable sonido_listo: bool                ; el servicio ya ha dicho qué tarjeta lleva
     público variable sin_tarjeta_sonido: bool          ; el servicio_sonido ya dijo que no hay tarjeta: no se vuelve a lanzar
 
@@ -559,6 +573,21 @@ módulo Sonido
                 si no puede(a, MAX_CANALES * tamaño(Info_canal), cierto) entonces devolver NO_VALE fin
                 da_canales(puntero(a))
                 devolver MAX_CANALES
+            caso G_DRIVER:
+                devolver driver_pedido
+            caso G_APUNTA:
+                ; (CAPA-BSD) lo que dice un controlador traído de BSD al ponerse
+                ; (su «dmesg») y cómo ha ido, al registro del arranque: en un PC
+                ; de verdad es lo único que queda de ello (ARRANQUE.TXT). Solo el
+                ; servicio; ECX el texto, EDX sus octetos (hasta 200), y con tope
+                si no actual.servicio o no es_servicio() entonces devolver NO_VALE fin
+                si v = 0 o v > 200 o no puede(a, v, falso) entonces devolver NO_VALE fin
+                si apuntado_servicio + v > CABE_APUNTADO entonces devolver NO_HAY fin
+                copiar_memoria(dirección(renglón_servicio[0]), puntero(a), v)
+                renglón_servicio[v] := 0
+                apuntado_servicio := apuntado_servicio + v
+                Registro.apunta_solo(dirección(renglón_servicio[0]))
+                devolver 0
         fin
         devolver NO_VALE
     fin

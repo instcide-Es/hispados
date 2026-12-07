@@ -43,6 +43,21 @@ for f in servicio mezcla hda ac97 ali5451 sb16 lpe rt5640 ventana; do
   objeto $S/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done
+# (CAPA-BSD) la capa BSD (nucleo32/bsd/: lo que un controlador de BSD espera
+# de su núcleo, lo de audio(4) y el cargador de módulos) y lo que la une al
+# servicio (sonido/bsd.c). Las cabeceras de audio de OpenBSD (audio_if.h,
+# audioio.h: licencia BSD), de terceros/bsd/openbsd/. Los controladores no
+# van dentro de SONIDO.BIN: son módulos aparte (.HBD, bsd/hacer.sh)
+BSD=$N/bsd
+BSDT=terceros/bsd/openbsd/b7eb02e1/sys
+BSDI="-I$BSD -I$BSD/include -I$BSDT"
+CABECERAS="$CABECERAS $BSD/capa.h $BSD/include/hispa/modulo.h $BSD/include/machine/bus.h $BSD/include/dev/pci/pcivar.h $BSD/include/sys/systm.h $BSD/include/sys/device.h"
+objeto $S/bsd.c $O/bsd.o -fexec-charset=CP437 $BSDI
+OBJ="$OBJ $O/bsd.o"
+for f in nucleo audio modulo exporta div64; do
+  objeto $BSD/$f.c $O/bsd_$f.o -fexec-charset=CP437 $BSDI
+  OBJ="$OBJ $O/bsd_$f.o"
+done
 nasm -f elf32 $HC/entrada.asm -o $O/entrada.o
 LIBGCC=$(gcc -m32 -print-libgcc-file-name)
 # shellcheck disable=SC2086
