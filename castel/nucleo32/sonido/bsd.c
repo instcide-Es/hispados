@@ -101,6 +101,14 @@ static void vigilar(void)
 		bsd_audio_cuenta(&aj, &ta, &ps);
 		di("%s: %u avisos de bloque en %u s; posición %s (%u ajustes, %u sondeos tardíos; la tarjeta va a %u Hz del reloj)", bsd_ultimo.nombre, a,
 		   vueltas / 2, bsd_audio_como(), aj, ta, ps / 4);
+		/* (tres miradas seguidas a la posición, con 2 ms entre una y otra: en
+		 * un equipo de verdad, para ver que anda y a qué paso) */
+		ps = bsd_audio_posicion();
+		h_dormir_us(2000);
+		aj = bsd_audio_posicion();
+		h_dormir_us(2000);
+		ta = bsd_audio_posicion();
+		di("%s: la posición, tres veces con 2 ms entre ellas: %u, %u y %u (de %u; 2 ms son 384 octetos)", bsd_ultimo.nombre, ps, aj, ta, (u32)ANILLO);
 	}
 	if (bsd_candados_tomados())
 		di("hay %u candados tomados fuera del controlador", (u32)bsd_candados_tomados());
