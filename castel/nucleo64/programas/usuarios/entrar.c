@@ -25,6 +25,7 @@
  *    /casa/.hispa/primera-entrada.txt). */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -158,7 +159,30 @@ static int primera_cuenta(void)
 	cu_usuario U[CU_MAX];
 	char vis[64], nom[24], c[200], c2[200];
 	int n;
-	if (toca_primera() || es_instalador()) {
+	if (toca_primera()) {
+		/* [fase 3, DeepSeek 1] antes de que haya ninguna cuenta: SSH solo con
+		 * llave (sin llaves, nadie entra por SSH) hasta que acabe la guía; si
+		 * no se puede, no se crea la cuenta */
+		char *a[] = { "/SEGURIDAD", "pon", "sshd_contrasena=no", NULL };
+		int fd = open("/dev/null", O_WRONLY | O_CLOEXEC), o = dup(1), x;
+
+		fflush(stdout);
+		if (fd >= 0 && o >= 0)
+			dup2(fd, 1);
+		x = corre(a);
+		if (o >= 0) {
+			dup2(o, 1);
+			close(o);
+		}
+		if (fd >= 0)
+			close(fd);
+		if (x != 0) {
+			printf("\nHispa-Servidor: no se puede cerrar SSH a las contraseñas (SEGURIDAD: %d). La cuenta no se crea.\n", x);
+			sleep(5);
+			return 1;
+		}
+	}
+	if (toca_primera()) {
 		/* [fase 3] el principio de la primera entrada guiada */
 		printf("\nBienvenido a Hispa-Servidor.\n"
 		       "Vamos a prepararlo en 7 pasos cortos. Primero, la cuenta del administrador.\n"

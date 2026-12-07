@@ -241,9 +241,10 @@ static int llave_valida(const char *l, char *d, size_t cabe)
 	while (*e && *e != ' ' && *e != '\r' && *e != '\n')
 		e++;
 	fb = e;
-	if (e - b < 60 || e - b > 80)
+	/* (32 octetos de llave: 51 en total, 68 letras con un «=» al final y solo ahí: DeepSeek 6) */
+	if (e - b != 68 || b[67] != '=' || memchr(b, '=', 67))
 		return 0;
-	n = b64_dec(b, (size_t)(e - b), blob, sizeof blob);
+	n = b64_dec(b, 67, blob, sizeof blob);
 	if (n != 51 || memcmp(blob, "\0\0\0\x0bssh-ed25519\0\0\0\x20", 19))
 		return 0;
 	/* el comentario: solo lo imprimible, sin «:» raros (va en una línea) */
@@ -435,7 +436,7 @@ int primera_main(int argc, char **argv)
 	int n, k, i, r;
 	char cuenta[24] = "", t[600], sal[8192];
 	/* lo que se va a hacer */
-	int solo_llave = 0, n_llaves, n_paq, desde_todos = 0, reiniciar = 0, con_nginx;
+	int solo_llave = 0, n_llaves, n_paq, desde_todos = 0, reiniciar = 0, con_nginx, fallos = 0;
 	char equipo[64] = "", dominio[254] = "";
 	struct paq P[16];
 	resp rr;
@@ -480,6 +481,18 @@ int primera_main(int argc, char **argv)
 	/* lo primero: SSH, solo con llave mientras tanto (si se corta, nadie entra por SSH sin llave) */
 	r = orden("SEGURIDAD", "pon", "sshd_contrasena=no", 0, sal, sizeof sal, 60);
 	p_apunta("mientras tanto, SSH solo con llave: %s", r == 0 ? "bien" : sal);
+	if (r != 0) {
+		printf("No se puede cerrar SSH a las contraseñas (%s). Sin eso no se sigue.\n", ultima(sal));
+		return 1;
+	}
+	/* [DeepSeek 3] si una vez anterior llegó a ponerlo en marcha y no acabó: el Panel, parado */
+	if (!existe(ruta_marca())) {
+		static const char *sv[] = { "cron", "panel", "panel-ayudante" };
+		for (i = 0; i < 3; i++) {
+			snprintf(t, sizeof t, "desactiva %s", sv[i]);
+			gestor(t, sal, sizeof sal);
+		}
+	}
 
 	printf("\nHispa-Servidor: la primera entrada, paso a paso.\n");
 	printf("Para parar: Ctrl+D. Lo que falte se pregunta la próxima vez que entre.\n");
@@ -530,8 +543,16 @@ int primera_main(int argc, char **argv)
 					continue;
 			} else {
 				printf("  He encontrado:\n");
-				for (j = 0; j < m; j++)
-					printf("    %d) %s\n", j + 1, lista[j]);
+				for (j = 0; j < m; j++) {
+					char vis[300];
+					size_t z;
+					/* (lo que no se imprime, «?»: nada de secuencias de la consola desde una memoria) */
+					copia(vis, lista[j], sizeof vis);
+					for (z = 0; vis[z]; z++)
+						if ((unsigned char)vis[z] < 32 || vis[z] == 127)
+							vis[z] = '?';
+					printf("    %d) %s\n", j + 1, vis);
+				}
 				printf("    %d) Otra (escribir la ruta)\n", m + 1);
 				j = elige("¿Cuál? ", m + 1, 0);
 				if (j < 0)
@@ -702,6 +723,8 @@ int primera_main(int argc, char **argv)
 	snprintf(t, sizeof t, "sshd_contrasena=%s", solo_llave ? "no" : "si");
 	r = orden("SEGURIDAD", "pon", t, 0, sal, sizeof sal, 60);
 	printf("  SSH, %s: %s\n", solo_llave ? "solo con llave" : "con contraseña o llave", r == 0 ? "hecho." : ultima(sal));
+	if (r != 0)
+		fallos++;
 	/* el nombre y el dominio */
 	{
 		char e[600], re[300];
@@ -733,11 +756,15 @@ int primera_main(int argc, char **argv)
 		if (r == 0)
 			r = cortafuegos_abre(443, "tcp", "todos", sal, sizeof sal);
 		printf("  Los puertos 80 y 443 (la web), abiertos a Internet: %s\n", r == 0 ? "hecho." : ultima(sal));
+		if (r != 0)
+			fallos++;
 		printf("  El certificado de %s, cuando el dominio apunte aquí: en el Panel, Webs, «Pedir certificado».\n", dominio);
 	}
 	/* el Panel */
 	r = ayudante_desde(desde_todos ? "todos" : "tunel", t, sizeof t);
 	printf("  El Panel, %s: %s\n", desde_todos ? "desde cualquier sitio" : "solo por Tailscale", r == 0 ? "hecho." : t);
+	if (r != 0)
+		fallos++;
 	if (con_nginx) {
 		char rp[300];
 		snprintf(rp, sizeof rp, "%s/pendiente.txt", p_dir_panel());
@@ -751,10 +778,25 @@ int primera_main(int argc, char **argv)
 			snprintf(t, sizeof t, "activa %s", sv[i]);
 			r = gestor(t, sal, sizeof sal);
 			p_apunta("SERVICIO activa %s: %s", sv[i], r == 0 ? "bien" : sal);
-			if (r != 0)
+			if (r != 0) {
 				printf("  «%s» no se pone en marcha: %s\n", sv[i], sal);
+				fallos++;
+			}
 		}
-		printf("  El Panel, en marcha.\n");
+		if (!fallos)
+			printf("  El Panel, en marcha.\n");
+	}
+	/* [DeepSeek 3] con algo mal, sin marca: el Panel, parado otra vez, y se repite la próxima vez */
+	if (fallos) {
+		static const char *sv[] = { "cron", "panel", "panel-ayudante" };
+		for (i = 0; i < 3; i++) {
+			snprintf(t, sizeof t, "desactiva %s", sv[i]);
+			gestor(t, sal, sizeof sal);
+		}
+		printf("\nAlgo no ha salido bien (%d cosa%s; lo de arriba). El Panel se queda parado.\n"
+		       "La próxima vez que entre (o con «ADMIN PANEL primera») se repite la guía.\n", fallos, fallos == 1 ? "" : "s");
+		p_apunta("la primera entrada guiada: %d fallos en el paso 7: sin marca", fallos);
+		return 3;
 	}
 	/* la marca */
 	{

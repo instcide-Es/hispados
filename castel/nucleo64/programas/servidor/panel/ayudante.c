@@ -1711,8 +1711,28 @@ int ayudante_2fa_primera(const char *cuenta)
 		printf("  «%s» ya tiene el 2FA dado de alta.\n", cuenta);
 		if (cu_lee_linea("  ¿Hacerlo otra vez, con un secreto nuevo? [s/N]: ", t, sizeof t))
 			return -1;
-		if (t[0] != 's' && t[0] != 'S')
+		if (t[0] != 's' && t[0] != 'S') {
+			/* [DeepSeek 7] seguir con el de antes, solo con un código bueno de ahora */
+			uint8_t k2[40];
+			int nk = base32_dec(d->secreto, k2, sizeof k2);
+			for (;;) {
+				if (cu_lee_linea("  Escriba el código de 6 cifras de ahora (de la aplicación): ", c, sizeof c))
+					return -1;
+				for (i = 0, k = 0; c[i] && k < 7; i++)
+					if (c[i] != ' ' && c[i] != '-')
+						cod[k++] = c[i];
+				cod[k] = 0;
+				paso = nk > 0 && k == 6 ? totp_comprueba(k2, (size_t)nk, cod, ahora_s(), d->ultimo) : -1;
+				if (paso >= 0)
+					break;
+				printf("  Ese código no vale. Si ya no tiene el de antes, pulse Ctrl+D y empiece otra vez diciendo «s».\n");
+			}
+			crypto_wipe(k2, sizeof k2);
+			d->ultimo = paso;
+			guarda_2fa();
+			printf("  El código vale: se sigue con el 2FA de antes.\n");
 			return 0;
+		}
 	}
 	if (azar(s, sizeof s) < 0)
 		return -1;
