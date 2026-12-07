@@ -1372,9 +1372,9 @@ módulo Ip64
         fin
         ; el nombre del equipo
         pon_m8(q, 12)
-        pon_m8(q + 1, 8)
-        copia_k(q + 2, nat64("hispa-64"), 8)
-        q := q + 10
+        pon_m8(q + 1, largo_equipo())
+        copia_k(q + 2, nat64(nombre_equipo()), nat64(largo_equipo()))
+        q := q + 2 + nat64(largo_equipo())
         ; lo que se pide: máscara, puerta, DNS, nombre de dominio, concesión, servidor
         pon_m8(q, 55)
         pon_m8(q + 1, 6)

@@ -1982,12 +1982,25 @@ módulo Sistema
             i := i + 1
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
-        pon_texto(dirección(t[0]), 65, "hispa64")
+        pon_texto(dirección(t[0]), 65, nombre_equipo())      ; [Hispa-Servidor, fase 3] el del equipo (era «hispa64»)
         pon_texto(dirección(t[0]), 130, "0.16.3")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
         si no copia_a(p, v, nat64(dirección(t[0])), 390) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; [Hispa-Servidor, fase 3] sethostname (170): el nombre del equipo, solo
+    ; uid 0 (la primera entrada guiada, al guardarlo en
+    ; /casa/.hispa/equipo.txt, de donde lo toma Casa64 al arrancar)
+    función pon_equipo_(p: puntero a Proceso, v: nat64, n: nat64): ent64
+        variable t: arreglo [64] de byte
+        si p.euid <> 0 entonces devolver EPERM fin
+        si n = 0 o n > 63 entonces devolver EINVAL fin
+        si no copia_de(p, nat64(dirección(t[0])), v, n) entonces devolver EFAULT fin
+        si no pon_nombre_equipo(dirección(t[0]), nat32(n)) entonces devolver EINVAL fin
+        escribir("Equipo: se llama «", nombre_equipo(), "» (sethostname, del proceso ", p.id, ")\n")
         devolver 0
     fin
 
@@ -3295,6 +3308,7 @@ módulo Sistema
                 fin_másc_llamada(r)                                     ; ([0.14.1] su máscara: másc_llamada)
             caso 324, 334, 435, 439: r := ENOSYS             ; membarrier, rseq, clone3, faccessat2 (musl se las arregla sin ellas)
             caso 63: r := nombre_(p, a1)
+            caso 170: r := pon_equipo_(p, a1, a2)              ; [Hispa-Servidor, fase 3] sethostname
             caso 72: r := fcntl_(p, a1, a2, a3)
             caso 73:                                          ; [etapa 10 g] flock
                 si no fd_bien(p, a1) entonces r := EBADF
