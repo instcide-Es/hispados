@@ -746,6 +746,8 @@ static void orden(int id)
 		fmt(r, sizeof r, "/tmp/publica-%d.pdf", (int)getpid());
 		pdf_a(r);
 		o64_imprime(r, D->titulo[0] ? D->titulo : "Publicación");
+		so_borra(r);	/* (auditoría 06/12/2026) como Pluma: antes se
+				 * quedaba en /tmp */
 		break;
 	}
 	case O_PROPIEDADES: propiedades(); break;

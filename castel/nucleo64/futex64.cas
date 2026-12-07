@@ -22,9 +22,12 @@
 ; =============================================================================
 módulo Futex64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Espacios, Procesos
+    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Reloj64, Hilos64, Espacios, Procesos, Hora64
 
     constante N_CUBOS = 64
+    constante TOPE_S = 1000000                  ; (s) lo más que se espera de una vez (11,5 días)
+    constante TOPE_NS = 1000000000000000        ; (ns) lo mismo
+    constante TOPE_ABS_S = 9223372036           ; (s) KTIME_MAX / 10^9: un absoluto, sin dar la vuelta
     constante EAGAIN = -11
     constante EINVAL = -22
     constante EFAULT = -14
@@ -317,7 +320,7 @@ módulo Futex64
         variable cmd: nat64
         variable privado: bool
         variable ts: arreglo [2] de nat64
-        variable límite, ahora: nat64
+        variable límite, ahora, absoluto, falta: nat64
         cmd := op yb 127
         privado := op yb 128 <> 0
         según cmd
@@ -327,15 +330,28 @@ módulo Futex64
                 si v_plazo <> 0 entonces
                     si no copia_de(p, nat64(dirección(ts[0])), v_plazo, 16) entonces devolver EFAULT fin
                     si ent64(ts[0]) < 0 o ts[1] >= 1000000000 entonces devolver EINVAL fin
-                    si ts[0] > 1000000 entonces ts[0] := 1000000 fin
+                    ; (auditoría 02/12/2026, BAJO) el tope de 10^6 s, solo al
+                    ; plazo relativo; en los absolutos, a lo que falta. Antes se
+                    ; recortaba también el absoluto: con CLOCK_REALTIME (unos
+                    ; 1,8 · 10^9 s) y con CLOCK_MONOTONIC pasados 11,5 días
+                    ; encendido, vencía siempre en el acto (espera activa)
                     si cmd = 0 entonces
+                        si ts[0] > TOPE_S entonces ts[0] := TOPE_S fin
                         límite := ahora_ns() + ts[0] * 1000000000 + ts[1]
-                    sino si op yb 256 <> 0 entonces
-                        ; (FUTEX_CLOCK_REALTIME: de CLOCK_REALTIME a ahora_ns)
-                        ahora := reloj_real_ns()
-                        si ts[0] * 1000000000 + ts[1] <= ahora entonces límite := ahora_ns() sino límite := ahora_ns() + (ts[0] * 1000000000 + ts[1] - ahora) fin
                     sino
-                        límite := ts[0] * 1000000000 + ts[1]
+                        si ts[0] > TOPE_ABS_S entonces ts[0] := TOPE_ABS_S fin   ; (que no dé la vuelta al multiplicar)
+                        absoluto := ts[0] * 1000000000 + ts[1]
+                        ; (FUTEX_CLOCK_REALTIME: de CLOCK_REALTIME a ahora_ns, con
+                        ; la hora del sistema, la de clock_gettime; antes, la del
+                        ; CMOS, al segundo)
+                        si op yb 256 <> 0 entonces absoluto := real_a_mono(absoluto) fin
+                        ahora := ahora_ns()
+                        límite := ahora
+                        si absoluto > ahora entonces
+                            falta := absoluto - ahora
+                            si falta > TOPE_NS entonces falta := TOPE_NS fin
+                            límite := ahora + falta
+                        fin
                     fin
                 fin
                 si cmd = 0 entonces devolver espera(p, uaddr, nat32(val), límite, privado, nob nat64(0)) fin
@@ -347,11 +363,6 @@ módulo Futex64
             si no: devolver ENOSYS
         fin
         devolver ENOSYS
-    fin
-
-    ; CLOCK_REALTIME en ns (con la hora del CMOS: al segundo)
-    función reloj_real_ns(): nat64
-        devolver segundos_unix() * 1000000000
     fin
 
     público función prepara_futex()
