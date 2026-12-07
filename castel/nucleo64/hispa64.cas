@@ -1298,6 +1298,7 @@ módulo Hispa64
             devolver
         fin
         escribe_prt(tiene("prueba=prt"))        ; [etapa 10] las rutas de las INTx (_PRT), antes de las tarjetas
+        si tiene("red=anillo64") entonces Intel64.in_n_rx := 64 fin     ; [servidor] (la prueba: el anillo de recibir de antes, que se desborda)
         prepara_red(dirección(v[0]), tiene("sindhcp"), tiene("realtek=ensayo"), falso)
         prepara_sockets(dirección(h[0]))
         Tcp64.traza := tiene("red=traza")
