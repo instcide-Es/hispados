@@ -1083,7 +1083,10 @@ INSTALAR instala la edición servidor si la unidad trae `EDICION.TXT` con
 - `/sistema/EDICION.TXT`; el tamaño de la partición del sistema cuenta los
   paquetes (tres veces: la copia del CD, lo instalado y lo que se baje);
 - **no pregunta el primer usuario**: la cuenta la crea la consola del
-  servidor (la primera entrada).
+  servidor (la primera entrada);
+- crea `/casa/.hispa/servicios` y `/casa/.hispa/registro` (sin
+  `/casa/.hispa`, el gestor de servicios deja su control, `activos.txt` y
+  los registros en `/tmp`, y no duran).
 
 **Las dos copias (A y B) y ACTUALIZAR, igual que siempre.** Lo nuevo de
 **ACTUALIZAR**:
@@ -1198,3 +1201,55 @@ cortafuegos, sin el navegador) y `PANEL nginx` (nginx delante del Panel).
 
 (La línea `servicios=eco`, para ver los servicios en el puerto serie, se pone
 en `/boot/grub/local.cfg` de lo instalado: lo de este equipo.)
+
+### 16.6 La revisión de DeepSeek (abogado del diablo, 07/12/2026)
+
+Sobre la primera entrada (`primera.c`, el 2FA y `entrar.c`). **Hecho caso**:
+
+- *La ventana entre crear la cuenta y cerrar SSH a las contraseñas*: ahora
+  ENTRAR pone `sshd_contrasena=no` **antes** de crear la primera cuenta (si no
+  se puede, no la crea).
+- *El paso 7 no es de una pieza*: al empezar sin marca, el Panel se para
+  (`desactiva`) por si una vez anterior llegó a ponerlo en marcha; si algo del
+  paso 7 sale mal, **no hay marca** y el Panel se para otra vez.
+- *El base64 de la llave, laxo*: ahora, exactamente 68 letras con un «=» al
+  final y solo ahí (la llave ed25519 entera, nada detrás).
+- *Seguir con un 2FA que ya había sin probarlo*: solo con un código bueno de
+  ahora.
+- *Nombres de archivo de la memoria con secuencias de la consola*: lo que no
+  se imprime sale como «?».
+
+**No hecho caso, y por qué**:
+
+- *La llave se guarda en el paso 3 (antes de acabar)*: es la del que está
+  delante de la consola; con ella entra él. No abre nada a nadie más.
+- *Sin nginx se abre igual el puerto del Panel*: PANELD solo escucha en
+  127.0.0.1:8090; sin nginx, en el 8443 no hay nada (el cortafuegos lo deja
+  pasar y nadie contesta).
+- *Enlaces simbólicos y TOCTOU en authorized_keys, la marca, pendiente.txt y
+  las memorias USB*: la casa y las memorias son FAT (sin enlaces), y
+  `/casa/.hispa` solo la lee y la escribe uid 0 (lo niega el núcleo).
+- *Los paquetes sin SHA-256*: `ACTUALIZAR instala-cd` sí lo mira (contra
+  `/PAQUETES.TXT`, del sistema).
+- *El secreto en la pantalla*: es lo que hay que hacer para darlo de alta; no
+  va al registro (la guía manda lo de dentro a `primera.log`, y el secreto
+  va solo a la pantalla).
+
+### 16.7 Lo que queda, y las preguntas para Carlos
+
+- **Los valores del Panel decididos el 07/12** (puerto 8443; solo Tailscale y
+  127.0.0.1; el alta del 2FA en la web con un código de la consola de 15
+  minutos; certificado propio con su huella SHA-256; con dominio,
+  `panel.DOMINIO` con Let's Encrypt): la guía ya usa 8443 y Tailscale por
+  omisión, da el 2FA en la consola (comprobado) y dice que se compare la
+  huella con `ADMIN PANEL huella` (la orden la trae la rama del Panel). Al
+  fusionar `hispa64-servidor` con eso: ofrecer `panel.DOMINIO` en el paso 4.
+- **El nombre del equipo** se guarda en `/casa/.hispa/equipo.txt`, pero el
+  núcleo dice siempre «hispa-64» (`/etc/hostname`, `uname` y el DHCP):
+  falta en el núcleo (red64.cas, ip64.cas, sistema.cas) tomarlo de ahí.
+- **ACTUALIZAR del sistema** baja la imagen de siempre (con el escritorio
+  entero) también en un Hispa-Servidor: falta un catálogo por edición.
+- Preguntas (con la propuesta): ¿**dominio de verdad** para la imagen de
+  prueba? (propuesta: ninguno; el que ponga cada uno en el paso 4); ¿**el
+  puerto del panel**? (8443, lo decidido); ¿**abrirlo a Internet**? (no por
+  omisión: solo Tailscale; abrirlo es una opción aparte con «SI»).
