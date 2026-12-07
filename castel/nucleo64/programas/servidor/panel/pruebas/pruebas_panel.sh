@@ -103,6 +103,14 @@ if [ "$n" = 2 ] && tar tf "$t" 2> /dev/null | grep -q "^publico/index.html$" && 
   ok "[copias] «PANEL --copia web-diaria» tres veces: un tar de la web (tar lo lee; el binario, igual) y se guardan 2 (guardar=2)"
 else ko "[copias] $n | $(cat "$A/copia3.txt" | paste -sd ' ')"; fi
 
+# ---- la huella del certificado del panel (PANEL huella): la de openssl ----
+mkdir -p "$A/webs/_panel/certificado"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=Panel Hispa" \
+  -keyout "$A/webs/_panel/certificado/clave.pem" -out "$A/webs/_panel/certificado/fullchain.pem" 2> /dev/null
+h1=$("$A/bin/PANEL" huella | sed -n 's/^  //p'); h2=$(openssl x509 -noout -fingerprint -sha256 -in "$A/webs/_panel/certificado/fullchain.pem" | cut -d= -f2)
+if [ -n "$h1" ] && [ "$h1" = "$h2" ]; then ok "[huella] «PANEL huella»: la SHA-256 del certificado, la misma que da openssl ($h1)"
+else ko "[huella] «$h1» y openssl «$h2»"; fi
+
 # ---- SFTPD (el subsistema sftp de SSHD) con el sftp de OpenSSH; y una copia mandada por SFTP ----
 SSHD_DIR=$R/castel/nucleo64/programas/seguridad/ssh
 if gcc -std=gnu11 -O2 -Wall -Wextra -o "$A/bin/SFTPD" "$SSHD_DIR/sftpd.c" 2> "$A/cc-sftpd.txt" && ! grep -q warning "$A/cc-sftpd.txt"; then

@@ -690,15 +690,31 @@
     main.append(el('h2', { texto: 'Sesiones abiertas' }), t, el('div', { clase: 'fila' }, boton('Cerrar todas las demás de mi cuenta', '✖', () => haz('cierra-sesion', { id: 'todas' }, () => ir('seguridad')))));
     const dd = d.datos;
     main.append(el('h2', { texto: 'Desde dónde se entra al panel' }));
+    const internet = dd.desde === 'todos';
     const fd = el('form', { clase: 'caja' },
-      el('p', null, 'El panel está en el puerto ', el('strong', { texto: String(dd.puerto) }), ' (con nginx y TLS delante).'),
-      el('label', { clase: 'opcion' }, el('input', { type: 'radio', name: 'desde', value: 'tunel', checked: dd.desde === 'tunel' }), 'Solo por Tailscale o WireGuard (lo recomendado: desde Internet ni se ve)'),
-      el('label', { clase: 'opcion' }, el('input', { type: 'radio', name: 'desde', value: 'todos', checked: dd.desde === 'todos' }), 'Desde cualquier sitio (Internet)'),
+      el('p', null, 'El panel está en el puerto ', el('strong', { texto: String(dd.puerto) }), ' (con nginx y TLS delante). Ahora se ve: ',
+        internet ? el('span', { clase: 'estado mal' }, '⚠ DESDE INTERNET') : el('span', { clase: 'estado bien' }, '✔ Solo por Tailscale (y en el propio equipo)')),
+      el('label', { clase: 'opcion' }, el('input', { type: 'checkbox', name: 'internet', checked: internet }), 'Abrir el panel a Internet'),
+      el('p', { clase: 'ayuda', texto: '⚠ Abierto a Internet, cualquiera puede intentar entrar (con la contraseña y el 2FA de por medio, y los vetos). Lo recomendado: solo por Tailscale. Cambiarlo pide el código de tu aplicación.' }),
       el('label', { for: 's-m', texto: 'La sesión caduca tras estos minutos sin usarla' }), el('input', { id: 's-m', name: 'min', inputmode: 'numeric', value: String(dd.sesion_min) }),
       el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '✔ Guardar'),
-        boton('Poner nginx delante (TLS)', '◉', () => haz('panel-nginx', {}), '')));
-    fd.addEventListener('submit', (ev) => { ev.preventDefault(); haz('ajustes', { desde: fd.desde.value, sesion_min: fd.min.value.trim() }, () => ir('seguridad')); });
+        boton('Poner nginx delante (TLS)', '◉', async () => { const r = await haz('panel-nginx', {}); if (r.estado === 'bien') ir('seguridad'); }, '')));
+    fd.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const quiere = fd.internet.checked ? 'todos' : 'tunel';
+      if (quiere === 'todos' && !internet && !(await pregunta('El panel se verá desde todo Internet: cualquiera podrá intentar entrar. ¿Seguro? (Lo recomendado es dejarlo solo por Tailscale.)', 'Abrir a Internet'))) return;
+      haz('ajustes', { desde: quiere, sesion_min: fd.min.value.trim() }, () => ir('seguridad'));
+    });
     main.append(fd);
+    main.append(el('h2', { texto: 'El certificado del panel' }), el('div', { clase: 'caja' },
+      dd.huella ? el('p', null, 'Huella SHA-256 (la que enseña el navegador la primera vez; en la consola: ADMIN PANEL huella):', el('br'), el('code', { clase: 'secreto', texto: dd.huella }))
+        : el('p', { texto: 'Aún no hay: pulsa «Poner nginx delante».' })));
+    const fdom = el('form', { clase: 'caja' }, el('h3', { texto: 'Un dominio para el panel (opcional)' }),
+      el('p', { clase: 'ayuda', texto: 'Con un dominio que apunte a este servidor, el panel puede estar en panel.DOMINIO con un certificado de Let\'s Encrypt (hace falta el puerto 80 abierto).' }),
+      el('label', { for: 's-d', texto: 'Dominio' }), el('input', { id: 's-d', name: 'dominio', placeholder: 'ejemplo.es', autocapitalize: 'none' }),
+      el('div', { clase: 'fila' }, el('button', { clase: 'boton', type: 'submit' }, '◉ Pedir el certificado de panel.DOMINIO')));
+    fdom.addEventListener('submit', (ev) => { ev.preventDefault(); tarea('panel-dominio', { dominio: fdom.dominio.value.trim().toLowerCase() }); });
+    main.append(fdom);
     main.append(el('h2', { texto: 'El segundo paso (2FA)' }), el('div', { clase: 'caja' },
       el('p', null, siNo(true, 'Activo'), ` · Te quedan ${dd.codigos} códigos de recuperación.`),
       el('p', { clase: 'ayuda', texto: 'Si has perdido el móvil: entra con un código de recuperación y, en la consola, ADMIN PANEL 2fa TU-CUENTA para dar de alta el nuevo.' }),

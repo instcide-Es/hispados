@@ -6,7 +6,8 @@
  *   PANEL --cron                     CRON, las tareas programadas (uid 0)
  *   PANEL --copia NOMBRE             hacer la copia programada NOMBRE (uid 0)
  *   PANEL 2fa CUENTA                 (administrador) dar de alta el 2FA aquí
- *   PANEL alta CUENTA                (administrador) un código para darlo de alta en la web
+ *   PANEL alta CUENTA                (administrador) un código para darlo de alta en la web (15 minutos, una vez)
+ *   PANEL huella                     la huella SHA-256 del certificado del panel
  *   PANEL 2fa-quita CUENTA           (administrador) quitar el 2FA (se perdió el móvil)
  */
 #define _GNU_SOURCE
@@ -798,12 +799,15 @@ int main(int argc, char **argv)
 		}
 		return copia_main(argv[2]);
 	}
+	if (argc >= 2 && !strcmp(argv[1], "huella"))
+		return ayudante_consola(argc - 1, argv + 1);
 	if (argc >= 3 && (!strcmp(argv[1], "2fa") || !strcmp(argv[1], "alta") || !strcmp(argv[1], "2fa-quita")))
 		return ayudante_consola(argc - 1, argv + 1);
 	printf("PANEL, el Panel Hispa (la administración del servidor por la web).\n"
 	       "  ADMIN PANEL 2fa CUENTA        dar de alta el segundo paso (2FA) aquí, en la consola\n"
 	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (una hora)\n"
 	       "  ADMIN PANEL 2fa-quita CUENTA  quitarlo (si se ha perdido el móvil y los códigos)\n"
+	       "  PANEL huella                  la huella SHA-256 del certificado del panel\n"
 	       "Los servicios: «panel» (PANEL --servicio), «panel-ayudante» (PANEL --ayudante) y «cron» (PANEL --cron).\n");
 	return argc >= 2 && strcmp(argv[1], "--ayuda") ? 2 : 0;
 }

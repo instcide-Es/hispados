@@ -48,6 +48,13 @@ static int fresco_s(void)
 	return p_prueba() && e && atoi(e) > 0 ? atoi(e) : 600;
 }
 
+/* lo que dura el código de alta del 2FA: 15 minutos (las pruebas lo acortan) */
+static int alta_s(void)
+{
+	const char *e = getenv("HISPA_PANEL_ALTA_S");
+	return p_prueba() && e && atoi(e) > 0 ? atoi(e) : 900;
+}
+
 /* ---- los ajustes (panel.txt) ---- */
 static int aj_puerto = 8443, aj_sesion_min = 30;
 static char aj_desde[8] = "tunel", aj_alta[8] = "codigo";
@@ -727,9 +734,17 @@ static void a_alta_2fa(pet *p, resp *r)
 		cuenta_fallo(p->ip, pe->usuario);
 		if (++pe->intentos >= 5)
 			memset(pe, 0, sizeof *pe);
-		r_mal(r, "Ese código de alta no vale (o ha caducado: dura una hora). Pide otro en la consola: ADMIN PANEL alta CUENTA.");
+		r_mal(r, "Ese código de alta no vale (ya se ha usado, o ha caducado: dura 15 minutos). Pide otro en la consola: ADMIN PANEL alta CUENTA.");
 		return;
 	}
+	/* de un solo uso: se borra ya (si luego no se acaba, hace falta otro) */
+	d->alta[0] = 0;
+	d->alta_hasta = 0;
+	if (guarda_2fa() < 0) {
+		r_mal(r, "No se puede guardar el 2FA: %s", strerror(errno));
+		return;
+	}
+	p_apunta("«%s»: el código de alta del 2FA, usado (desde %s)", pe->usuario, p->ip);
 	pe->revelado = 1;
 	pe->hasta = ahora_s() + PEND_S;
 	{
@@ -997,6 +1012,14 @@ static void a_dosf(pet *p, resp *r)
 	jb_kc(&r->j, "desde", aj_desde);
 	jb_kn(&r->j, "puerto", aj_puerto);
 	jb_kn(&r->j, "sesion_min", aj_sesion_min);
+	{
+		char rr[600], h[100], *t;
+		snprintf(rr, sizeof rr, "%s/_panel/certificado/fullchain.pem", p_webs());
+		t = lee_archivo(rr, 1 << 20, 0);
+		if (t && huella_pem(t, h, sizeof h) == 0)
+			jb_kc(&r->j, "huella", h);
+		free(t);
+	}
 	r_bien(r, "");
 }
 
@@ -1025,36 +1048,9 @@ static void a_ajustes(pet *p, resp *r)
 	auditoria(p, "ajustes: desde=%s sesion_min=%d", aj_desde, aj_sesion_min);
 	/* el puerto del panel en el cortafuegos, con lo nuevo */
 	if (strcmp(vieja, aj_desde)) {
-		pet q = *p;
-		resp rr;
-		char pu[16];
-		const char *vv[PANEL_MAX_CAMPOS];
-		uint32_t ll[PANEL_MAX_CAMPOS];
-		msg m2;
-		int i;
-		memset(&rr, 0, sizeof rr);
-		jb_ini(&rr.j);
-		memset(&m2, 0, sizeof m2);
-		for (i = 0; i < 5; i++) {
-			vv[i] = p->m->v[i];
-			ll[i] = p->m->l[i];
-		}
-		snprintf(pu, sizeof pu, "puerto=%d", aj_puerto);
-		vv[5] = pu;
-		vv[6] = "proto=tcp";
-		vv[7] = strcmp(aj_desde, "tunel") ? "desde=todos" : "desde=tunel";
-		vv[8] = "panel=1";
-		for (i = 5; i < 9; i++)
-			ll[i] = strlen(vv[i]);
-		for (i = 0; i < 9; i++) {
-			m2.v[i] = vv[i];
-			m2.l[i] = ll[i];
-		}
-		m2.n = 9;
-		q.m = &m2;
-		a_abre(&q, &rr);
-		r_bien(r, "Guardado. El puerto del panel (%d), abierto %s: %s", aj_puerto, strcmp(aj_desde, "tunel") ? "desde cualquier sitio" : "solo por Tailscale", rr.texto);
-		jb_lib(&rr.j);
+		asegura_puerto(0);
+		r_bien(r, "Guardado. El panel (puerto %d) ahora se ve %s.", aj_puerto,
+		       strcmp(aj_desde, "tunel") ? "DESDE INTERNET (cualquiera puede intentar entrar: con contraseña y 2FA)" : "solo por Tailscale o WireGuard (y en el propio equipo)");
 		return;
 	}
 	r_bien(r, "Guardado.");
@@ -1673,6 +1669,7 @@ static const struct accion {
 	{ "copia-llave", F_SES, a_copia_llave },
 	{ "importa", F_SES | F_CSRF | F_FRESCO, a_importa },
 	{ "panel-nginx", F_SES | F_CSRF | F_FRESCO, a_panel_nginx },
+	{ "panel-dominio", F_SES | F_CSRF | F_FRESCO, a_panel_dominio },
 	{ "nginx-secreto", 0, a_nginx_secreto },
 	{ "terminal", F_SES | F_CSRF | F_FRESCO, a_terminal },
 };
@@ -1788,8 +1785,21 @@ int ayudante_consola(int argc, char **argv)
 	cu_usuario u[CU_MAX];
 	int n, k;
 	struct dosf *d;
+	if (argc >= 1 && !strcmp(argv[0], "huella")) {
+		char r[600], h[100], *t;
+		snprintf(r, sizeof r, "%s/_panel/certificado/fullchain.pem", p_webs());
+		t = lee_archivo(r, 1 << 20, 0);
+		if (!t || huella_pem(t, h, sizeof h) < 0) {
+			printf("PANEL: aún no hay certificado del panel (%s): en el panel, Seguridad → «Poner nginx delante»\n", r);
+			free(t);
+			return 1;
+		}
+		free(t);
+		printf("La huella SHA-256 del certificado del panel (compárala con la que enseña el navegador la primera vez):\n  %s\n", h);
+		return 0;
+	}
 	if (argc < 2) {
-		printf("uso: PANEL 2fa|alta|2fa-quita CUENTA\n");
+		printf("uso: PANEL 2fa|alta|2fa-quita CUENTA | PANEL huella\n");
 		return 2;
 	}
 	if (geteuid() != 0 && !p_prueba()) {
@@ -1833,12 +1843,12 @@ int ayudante_consola(int argc, char **argv)
 		if (azar(sal, 8) < 0)
 			return 1;
 		hash_codigo(c, sal, d->alta);
-		d->alta_hasta = ahora_s() + 3600;
+		d->alta_hasta = ahora_s() + alta_s();
 		if (guarda_2fa() < 0) {
 			printf("PANEL: no se puede guardar: %s\n", strerror(errno));
 			return 1;
 		}
-		printf("Código de alta del 2FA para «%s» (vale una hora, una vez): %s\n"
+		printf("Código de alta del 2FA para «%s» (vale 15 minutos, una vez): %s\n"
 		       "En el panel: entra con tu usuario y contraseña, y escribe este código cuando te lo pida.\n", argv[1], c);
 		fflush(stdout);
 		p_apunta("consola: código de alta del 2FA para «%s»", argv[1]);
@@ -1885,6 +1895,68 @@ int ayudante_consola(int argc, char **argv)
 	return 2;
 }
 
+/* ---- el puerto del panel en el cortafuegos: como dice panel.txt (desde=tunel,
+ * lo de por omisión: solo Tailscale o WireGuard, y 127.0.0.1; desde=todos, la
+ * casilla de Seguridad). Al arrancar (y al poner nginx delante) se mira lo
+ * guardado en seguridad.txt y se arregla si dice otra cosa. ---- */
+void asegura_puerto(int al_arrancar)
+{
+	char g[400], quiere[40], n[600], sal[2000], *e, *q, t[400];
+	const char *argv[4];
+	size_t k = 0;
+	int esta = 0, otro = 0;
+	const char *seg = getenv("HISPA_SEGURIDAD");
+	char rs[400];
+	if (seg && seg[0])
+		copia(rs, seg, sizeof rs);
+	else
+		snprintf(rs, sizeof rs, "%s/.hispa/seguridad.txt", p_casa());
+	g[0] = 0;
+	{
+		char *x = lee_archivo(rs, 1 << 16, 0), *l, *qq;
+		if (x) {
+			for (l = strtok_r(x, "\n", &qq); l; l = strtok_r(0, "\n", &qq))
+				if (!strncmp(l, "cf_abrir=", 9))
+					copia(g, l + 9, sizeof g);
+			free(x);
+		}
+	}
+	snprintf(quiere, sizeof quiere, "%d/tcp:%s", aj_puerto, aj_desde);
+	n[0] = 0;
+	copia(t, g, sizeof t);
+	for (e = strtok_r(t, ",", &q); e; e = strtok_r(0, ",", &q)) {
+		int pu = 0;
+		char pr[8] = "";
+		if (sscanf(e, "%d/%7[a-z]", &pu, pr) == 2 && pu == aj_puerto && !strcmp(pr, "tcp")) {
+			if (!strcmp(e, quiere))
+				esta = 1;
+			else
+				otro = 1;
+			continue;
+		}
+		if (e[0])
+			k += snprintf(n + k, sizeof n - k, "%s%s", k ? "," : "", e);
+	}
+	if (esta && !otro)
+		return;
+	snprintf(n + k, sizeof n - k, "%s%s", k ? "," : "", quiere);
+	if (!hay_prog("SEGURIDAD")) {
+		p_apunta("el puerto del panel: falta SEGURIDAD para ponerlo «%s»", quiere);
+		return;
+	}
+	snprintf(t, sizeof t, "cf_abrir=%s", n);
+	argv[0] = prog("SEGURIDAD");
+	argv[1] = "pon";
+	argv[2] = t;
+	argv[3] = 0;
+	if (ejecuta(argv, 0, "/", sal, sizeof sal, 30) == 0)
+		p_apunta("%sel puerto del panel, %s (%s)%s", al_arrancar ? "al arrancar: " : "", quiere,
+			 strcmp(aj_desde, "todos") ? "solo Tailscale o WireGuard, y 127.0.0.1" : "abierto a Internet",
+			 otro ? ": estaba de otra manera en el cortafuegos y se ha arreglado" : "");
+	else
+		p_apunta("el puerto del panel: SEGURIDAD dice: %s", sal);
+}
+
 /* ---- el servicio ---- */
 static volatile sig_atomic_t acaba;
 static void al_acabar(int s)
@@ -1920,6 +1992,7 @@ int ayudante_main(void)
 		if (cu_hash(c, phc_falso, sizeof phc_falso) < 0)
 			copia(phc_falso, "$argon2id$v=19$m=65536,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", sizeof phc_falso);
 	}
+	asegura_puerto(1);
 	lfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 	if (lfd < 0)
 		return 1;

@@ -1014,3 +1014,37 @@ int recibe_fd(int sock, int plazo_ms)
 			memcpy(&fd, CMSG_DATA(cm), sizeof(int));
 	return fd;
 }
+
+/* ---- la huella del certificado (la que enseñan los navegadores) ---- */
+int huella_pem(const char *pem, char *d, size_t cabe)
+{
+	const char *a = strstr(pem, "-----BEGIN CERTIFICATE-----"), *b;
+	char *t;
+	uint8_t *der, h[32];
+	int n, i;
+	if (!a || cabe < 96)
+		return -1;
+	a += 27;
+	b = strstr(a, "-----END CERTIFICATE-----");
+	if (!b || b - a > 65536)
+		return -1;
+	t = malloc((size_t)(b - a) + 1);
+	der = malloc((size_t)(b - a));
+	if (!t || !der) {
+		free(t);
+		free(der);
+		return -1;
+	}
+	memcpy(t, a, (size_t)(b - a));
+	t[b - a] = 0;
+	n = base64_dec(t, der, (size_t)(b - a));
+	if (n > 0)
+		sha256(der, (size_t)n, h);
+	free(t);
+	free(der);
+	if (n <= 0)
+		return -1;
+	for (i = 0; i < 32; i++)
+		snprintf(d + 3 * i, cabe - 3 * i, i < 31 ? "%02X:" : "%02X", h[i]);
+	return 0;
+}

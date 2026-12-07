@@ -1016,6 +1016,93 @@ void a_panel_nginx(pet *p, resp *r)
 		r_mal(r, "%s", m);
 		return;
 	}
-	auditoria(p, "nginx delante del panel, en el puerto %d", f.puerto);
-	r_bien(r, "El panel, detrás de nginx con TLS en el puerto %d. %s", f.puerto, m);
+	asegura_puerto(0);
+	{
+		char *t = lee_archivo(fc, 1 << 20, 0), h[100] = "?";
+		if (t)
+			huella_pem(t, h, sizeof h);
+		free(t);
+		jb_kc(&r->j, "huella", h);
+		/* (y en la consola: el registro del ayudante; ADMIN PANEL huella la repite) */
+		p_apunta("el certificado del panel: huella SHA-256 %s", h);
+		auditoria(p, "nginx delante del panel, en el puerto %d", f.puerto);
+		r_bien(r, "El panel, detrás de nginx con TLS en el puerto %d (%s). La huella del certificado: %s. Compárala con la que enseña el navegador y con «ADMIN PANEL huella» en la consola. %s",
+		       f.puerto, strcmp(panel_desde(), "todos") ? "solo por Tailscale" : "abierto a Internet", h, m);
+	}
+}
+
+/* un dominio para el panel: panel.DOMINIO con Let's Encrypt (acme.sh, HTTP-01
+ * por la carpeta webs/panel.DOMINIO/publico, que sirve nginx en el 80); el
+ * certificado, en webs/_panel/certificado (sustituye al propio) */
+static int h_carpeta_panel_dom(void *a, jb *s, char *err, size_t cabe)
+{
+	char r[600];
+	(void)s;
+	snprintf(r, sizeof r, "%s/%s", p_webs(), (const char *)a);
+	mkdir(r, 0755);
+	snprintf(r, sizeof r, "%s/%s/publico", p_webs(), (const char *)a);
+	if (mkdir(r, 0755) < 0 && errno != EEXIST) {
+		snprintf(err, cabe, "%s", strerror(errno));
+		return -1;
+	}
+	return 0;
+}
+
+static void panel_dom_acaba(int codigo, const char *dom)
+{
+	char m[4300];
+	if (codigo) {
+		p_apunta("panel.%s: el certificado no se ha podido pedir (código %d); sigue el propio", dom, codigo);
+		return;
+	}
+	nginx_comprueba(m, sizeof m);
+	p_apunta("el panel, con el certificado de Let's Encrypt de %s; %s", dom, m);
+}
+
+void a_panel_dominio(pet *p, resp *r)
+{
+	const char *d = arg(p, "dominio");
+	static char dom[260], pub[600], key[600], full[600];
+	char err[300];
+	const char *argv[40];
+	jb s;
+	int k = 0, n;
+	if (!dominio_web(d)) {
+		r_mal(r, "Ese dominio no vale (ejemplo.es: el panel será panel.ejemplo.es).");
+		return;
+	}
+	if (!hay_prog("BUSYBOX") || access("/acme.sh", R_OK) != 0) {
+		r_mal(r, "No está el paquete «acme» (acme.sh con BUSYBOX).");
+		return;
+	}
+	snprintf(dom, sizeof dom, "panel.%s", d);
+	if (!dominio_valido(dom)) {
+		r_mal(r, "Ese dominio es demasiado largo.");
+		return;
+	}
+	jb_ini(&s);
+	if (en_hijo(UID_WEB, h_carpeta_panel_dom, dom, &s, err, sizeof err) < 0) {
+		jb_lib(&s);
+		r_mal(r, "No se puede preparar la carpeta: %s", err);
+		return;
+	}
+	jb_lib(&s);
+	snprintf(pub, sizeof pub, "%s/%s/publico", p_webs(), dom);
+	snprintf(key, sizeof key, "%s/_panel/certificado/clave.pem", p_webs());
+	snprintf(full, sizeof full, "%s/_panel/certificado/fullchain.pem", p_webs());
+	carpeta_servicio("acme", UID_WEB);
+	argv[k++] = prog("BUSYBOX"); argv[k++] = "sh"; argv[k++] = "/acme.sh"; argv[k++] = "--home"; argv[k++] = "/casa/.servicios/acme";
+	argv[k++] = "--issue"; argv[k++] = "-d"; argv[k++] = dom; argv[k++] = "-w"; argv[k++] = pub; argv[k++] = "--keylength"; argv[k++] = "ec-256";
+	argv[k++] = "--server"; argv[k++] = "letsencrypt"; argv[k++] = 0;
+	argv[k++] = prog("BUSYBOX"); argv[k++] = "sh"; argv[k++] = "/acme.sh"; argv[k++] = "--home"; argv[k++] = "/casa/.servicios/acme";
+	argv[k++] = "--install-cert"; argv[k++] = "-d"; argv[k++] = dom; argv[k++] = "--ecc"; argv[k++] = "--key-file"; argv[k++] = key;
+	argv[k++] = "--fullchain-file"; argv[k++] = full; argv[k++] = 0; argv[k++] = 0;
+	n = tarea_lanza("El certificado del panel (Let's Encrypt)", argv, UID_WEB, "/casa/.servicios/acme", panel_dom_acaba, dom);
+	if (n < 0) {
+		r_mal(r, "No se puede lanzar: hay demasiadas tareas.");
+		return;
+	}
+	auditoria(p, "pide el certificado de %s para el panel (tarea %d)", dom, n);
+	jb_kn(&r->j, "tarea", n);
+	r_bien(r, "Pidiendo el certificado de %s (tarea %d). Hace falta que %s apunte a este servidor y que el puerto 80 esté abierto. Luego: https://%s:%d/", dom, n, dom, dom, panel_puerto_publico());
 }

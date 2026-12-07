@@ -142,14 +142,21 @@ if modo == 'anfitrion':
     o = subprocess.run([PANEL, 'alta', 'anamaria'], capture_output=True, text=True, env=os.environ).stdout
 else:
     # (en QEMU, el que deja la consola: pruebas_servidor.sh lo pone en la casa)
-    o = 'Código de alta del 2FA para «anamaria» (vale una hora, una vez): ' + os.environ.get('PANEL_CODIGO_ALTA', '')
-m = re.search(r'\(vale una hora, una vez\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
+    o = 'Código de alta del 2FA para «anamaria» (vale 15 minutos, una vez): ' + os.environ.get('PANEL_CODIGO_ALTA', '')
+m = re.search(r'\(vale 15 minutos, una vez\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
 mira(m is not None, '«PANEL alta anamaria» (en la consola) da un código de alta', o)
 codigo_alta = m.group(1) if m else ''
 j = n.api('alta-2fa', {'pend': pend, 'codigo': codigo_alta})
 sec = j['datos'].get('secreto', '')
 mira(j['estado'] == 'bien' and j['datos'].get('paso') == 'alta' and len(sec) == 32 and j['datos'].get('uri', '').startswith('otpauth://totp/') and j.get('qr', '').startswith('<svg'),
      'con el código de alta: el secreto (32 letras de base32: 160 bits), la dirección otpauth y el QR en SVG', j)
+if modo == 'anfitrion':
+    # de un solo uso: otra entrada con el mismo código de alta, no
+    jx = Nav().api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    jy = Nav().api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': codigo_alta})
+    al = open(A + '/casa/.hispa/panel/2fa.txt').read()
+    mira(jx['datos'].get('paso') == 'alta-codigo' and jy['estado'] == 'mal' and 'ya se ha usado' in jy['texto'] and 'alta:anamaria' not in al,
+         'el código de alta, de un solo uso: usado, se borra de 2fa.txt y otra vez no vale', (jy, al))
 if j.get('qr') and modo == 'anfitrion' and shutil.which('zbarimg'):
     open(A + '/qr.svg', 'w').write(j['qr'])
     z = subprocess.run(['zbarimg', '-q', '--raw', A + '/qr.svg'], capture_output=True, text=True).stdout.strip()
@@ -174,6 +181,15 @@ mira(j['estado'] == 'bien' and d.get('mem_total', 0) > 0 and d.get('cpus', 0) >=
                                                                                        len(d.get('servicios') or []), ', CPU por /proc/stat' if 'cpu_total' in d else ''), j)
 if modo == 'qemu':
     mira('cpu_total' in d and 'cpu_ocioso' in d, 'Inicio: el uso de la CPU (el núcleo da /proc/stat)', d)
+    # lo de por omisión: el puerto del panel (8443), solo por Tailscale, aunque al instalar estuviera abierto a todos
+    ab = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    mira(len(ab) == 1 and ab[0]['desde'] == 'tunel', 'al arrancar, el puerto del panel (8443) queda solo para Tailscale o WireGuard (en la casa estaba «8443/tcp:todos»: arreglado)', ab)
+    j = n.api('ajustes', {'desde': 'todos'})
+    ab2 = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    j2 = n.api('ajustes', {'desde': 'tunel'})
+    ab3 = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    mira(j['estado'] == 'bien' and 'INTERNET' in j['texto'] and ab2 and ab2[0]['desde'] == 'todos' and j2['estado'] == 'bien' and ab3 and ab3[0]['desde'] == 'tunel',
+         'Seguridad: «abrir a Internet» (8443/tcp:todos) y volver a solo Tailscale', (j, ab2, j2, ab3))
 
 # Servicios: sin CSRF, no; con él, parar y arrancar
 servs = {x['nombre']: x for x in d.get('servicios', [])}
@@ -393,6 +409,15 @@ if modo == 'anfitrion':
     espera_paso_nuevo()
     j = entra(Nav(), 'anamaria', CLAVE, secreto=sec)
     mira(j['estado'] == 'bien', 'desde otra IP (la de siempre de la cuenta), se entra igual', j)
+    # el código de alta caduca (aquí, con la consola en modo prueba, a los 2 s; de verdad, 15 minutos)
+    subprocess.run([PANEL, '2fa-quita', 'anamaria'], capture_output=True, env=os.environ)
+    e2 = dict(os.environ, HISPA_PANEL_ALTA_S='2')
+    o = subprocess.run([PANEL, 'alta', 'anamaria'], capture_output=True, text=True, env=e2).stdout
+    m = re.search(r'\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
+    time.sleep(3)
+    jx = Nav().api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    jy = Nav().api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': m.group(1) if m else ''})
+    mira(m and jx['datos'].get('paso') == 'alta-codigo' and jy['estado'] == 'mal' and 'caducado' in jy['texto'], 'el código de alta, pasado su tiempo, no vale', (o, jy))
 else:
     # en QEMU: las conexiones llegan de 10.0.2.2 (directo): contraseñas malas
     # hasta llegar a 5 fallos en 10 minutos (con los de antes), y vetada de verdad

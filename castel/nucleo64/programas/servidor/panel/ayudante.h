@@ -96,6 +96,8 @@ void a_copia_ya(pet *p, resp *r);
 void a_copia_llave(pet *p, resp *r);
 void a_importa(pet *p, resp *r);
 void a_panel_nginx(pet *p, resp *r);
+void a_panel_dominio(pet *p, resp *r);
+void asegura_puerto(int al_arrancar);
 int panel_puerto_publico(void);		/* el de nginx (8443) */
 const char *panel_desde(void);		/* tunel|todos */
 #endif

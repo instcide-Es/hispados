@@ -74,6 +74,10 @@ const char *msg_arg(const msg *m, int desde, const char *clave, uint32_t *l);	/*
 void sha1(const void *d, size_t n, uint8_t r[20]);
 void hmac_sha1(const uint8_t *k, size_t nk, const void *d, size_t n, uint8_t r[20]);
 int base64_cod(const uint8_t *d, size_t n, char *s, size_t cabe);	/* RFC 4648, con «=» */
+int base64_dec(const char *s, uint8_t *d, size_t cabe);			/* octetos o -1 */
+void sha256(const void *d, size_t n, uint8_t r[32]);
+/* la huella SHA-256 del primer certificado de un PEM («AB:CD:...», 96 letras); 0 o -1 */
+int huella_pem(const char *pem, char *d, size_t cabe);
 int base32_cod(const uint8_t *d, size_t n, char *s, size_t cabe);	/* sin «=» */
 int base32_dec(const char *s, uint8_t *d, size_t cabe);			/* octetos o -1 */
 uint32_t hotp(const uint8_t *k, size_t nk, uint64_t c, int cifras);

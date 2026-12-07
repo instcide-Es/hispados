@@ -106,9 +106,23 @@ mira(sec and j['estado'] == 'bien', 'directo: entrar (alta del 2FA con el códig
 codigos = j['datos'].get('codigos', [])
 d.csrf = j['datos'].get('csrf', '')
 j = d.api('panel-nginx')
-mira(j['estado'] == 'bien' and '8443' in j['texto'] and 'reiniciado' in j['texto'],
-     'panel-nginx: webs/_panel/sitio.conf, el certificado propio (OPENSSL del paquete acme), NGINX -t como «web» y nginx reiniciado', j)
+huella = j['datos'].get('huella', '')
+open(sys.argv[4], 'w').write(huella)
+mira(j['estado'] == 'bien' and '8443' in j['texto'] and 'reiniciado' in j['texto'] and 'solo por Tailscale' in j['texto'] and re.fullmatch(r'([0-9A-F]{2}:){31}[0-9A-F]{2}', huella),
+     'panel-nginx: webs/_panel/sitio.conf, el certificado propio (OPENSSL del paquete acme), NGINX -t como «web», nginx reiniciado; solo por Tailscale; y la huella SHA-256', j)
 time.sleep(3)
+# lo de por omisión: desde fuera de Tailscale (la red de QEMU), el 8443 ni contesta
+try:
+    c = http.client.HTTPSConnection(urllib.parse.urlparse(TLS).hostname, urllib.parse.urlparse(TLS).port, timeout=8, context=ssl._create_unverified_context())
+    c.request('GET', '/')
+    c.getresponse().read()
+    cerrado = False
+except Exception:
+    cerrado = True
+mira(cerrado, 'por omisión, el 8443 no se ve desde fuera de Tailscale (el cortafuegos: 8443/tcp:tunel)')
+j = d.api('ajustes', {'desde': 'todos'})
+mira(j['estado'] == 'bien' and 'INTERNET' in j['texto'], 'Seguridad: abrir el panel a Internet (con el 2FA reciente)', j)
+time.sleep(2)
 
 # 2. por nginx con TLS
 n = Nav(TLS)

@@ -1244,7 +1244,7 @@ if [[ " $PARTES " == *" panel "* ]]; then
   mkdir -p "$Q/c/.hispa/servicios" "$Q/c/.ssh"
   cp "$Q/k.pub" "$Q/c/.ssh/authorized_keys"
   { echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")"; echo "pepe:1001:0:Pepe:$("$Q/haz_phc" "$CL")"; } > "$Q/c/.hispa/usuarios"
-  printf 'cf_abrir=8091/tcp:todos\n' > "$Q/c/.hispa/seguridad.txt"
+  printf 'cf_abrir=8091/tcp:todos,8443/tcp:todos\n' > "$Q/c/.hispa/seguridad.txt"
   printf 'descripcion=El eco de la prueba\norden=MSERV eco 30 eco\nusuario=web\n' > "$Q/c/.hispa/servicios/eco.servicio"
   # el código de alta del 2FA, como lo deja «ADMIN PANEL alta anamaria» en la
   # consola (con cuentas, root no entra por SSH a pedirlo): BLAKE2b-256 de sal y código
@@ -1254,7 +1254,7 @@ import hashlib, os, secrets, time, sys
 A = 'abcdefghjkmnpqrstuvwxyz23456789'
 c = ''.join(secrets.choice(A) for _ in range(10)); sal = os.urandom(8)
 h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
-open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 3600, sal.hex(), h))
+open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 900, sal.hex(), h))
 print(c[:5] + '-' + c[5:])" "$Q/c/.hispa/panel/2fa.txt")
   for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$Q/c/.hispa/servicios/"; done
   # (PANELD, también directo en el puerto 8091: aquí no hay nginx)
@@ -1325,14 +1325,13 @@ if [[ " $PARTES " == *" panel-pila "* ]]; then
   CL='Clave-ñ€9x'
   C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.hispa/panel"
   echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")" > "$C/.hispa/usuarios"
-  printf 'cf_abrir=8091/tcp:todos,8443/tcp:todos\n' > "$C/.hispa/seguridad.txt"
-  printf 'puerto=8443\ndesde=todos\nalta_web=codigo\nsesion_min=30\n' > "$C/.hispa/panel/panel.txt"
+  printf 'cf_abrir=8091/tcp:todos\n' > "$C/.hispa/seguridad.txt"
   CODIGO_ALTA=$(python3 -I -c "
 import hashlib, os, secrets, time, sys
 A = 'abcdefghjkmnpqrstuvwxyz23456789'
 c = ''.join(secrets.choice(A) for _ in range(10)); sal = os.urandom(8)
 h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
-open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 3600, sal.hex(), h))
+open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 900, sal.hex(), h))
 print(c[:5] + '-' + c[5:])" "$C/.hispa/panel/2fa.txt")
   cp "$BP/nginx/paq/servicios/nginx.servicio" "$MPQ/mariadb.servicio" "$C/.hispa/servicios/"
   for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$C/.hispa/servicios/"; done
@@ -1355,12 +1354,18 @@ print(c[:5] + '-' + c[5:])" "$C/.hispa/panel/2fa.txt")
   if esperas "\[panel\] el panel, en 127.0.0.1:8090" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60; then
     ok "[panel-pila] arrancan el panel, su ayudante, nginx y MariaDB (paquetes de verdad)"
   else ko "[panel-pila] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|nginx|mariadb' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
-  timeout 1200 python3 -I "$PA/prueba_panel_pila.py" "http://127.0.0.1:$PX" "https://127.0.0.1:$PS" "$CODIGO_ALTA" > "$Q/py.txt" 2>&1
+  timeout 1200 python3 -I "$PA/prueba_panel_pila.py" "http://127.0.0.1:$PX" "https://127.0.0.1:$PS" "$CODIGO_ALTA" "$Q/huella.txt" > "$Q/py.txt" 2>&1
   grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel-pila] /'
   BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
   grep -q "^panel-pila: " "$Q/py.txt" || ko "[panel-pila] la prueba no acaba: $(tail -4 "$Q/py.txt" | paste -sd ' ' | cut -c1-500)"
   echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$PS -servername panel.hispa > "$Q/s13.txt" 2>&1
   g=$(grep -o "Negotiated TLS1.3 group: [A-Za-z0-9]*" "$Q/s13.txt")
+  hu=$(openssl x509 -noout -fingerprint -sha256 < "$Q/s13.txt" 2> /dev/null | cut -d= -f2)
+  if [ -n "$hu" ] && [ "$hu" = "$(cat "$Q/huella.txt" 2> /dev/null)" ]; then
+    ok "[panel-pila] la huella SHA-256 que da el panel es la del certificado que sirve nginx (openssl x509 -fingerprint -sha256)"
+  else ko "[panel-pila] la huella: «$hu» y el panel «$(cat "$Q/huella.txt" 2> /dev/null)»"; fi
+  if hay "\[panel-ayudante\] el certificado del panel: huella SHA-256 ([0-9A-F]{2}:){31}[0-9A-F]{2}"; then ok "[panel-pila] la huella, también en la consola (el registro del ayudante)"
+  else ko "[panel-pila] la huella no sale en la consola"; fi
   if [ "$g" = "Negotiated TLS1.3 group: X25519MLKEM768" ] && grep -q "subject=CN *= *Panel Hispa" "$Q/s13.txt"; then
     ok "[panel-pila] openssl s_client $(openssl version | cut -d' ' -f2) al 8443: «$g» (poscuántico), con el certificado propio del panel (CN=Panel Hispa)"
   else ko "[panel-pila] TLS del 8443: «$g» | $(grep -E 'subject|Protocol|error|alert' "$Q/s13.txt" | head -3 | paste -sd '|')"; fi
