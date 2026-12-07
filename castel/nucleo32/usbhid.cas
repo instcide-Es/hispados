@@ -1113,7 +1113,7 @@ módulo Usbhid
     ; cola, la cabeza —bit 0: parada; bit 1: la alternancia— y el siguiente),
     ; el TD pedido (sus 4 bits altos: cómo acabó; F: aún sin hacer) y la
     ; lista periódica de la controladora. Solo al registro.
-    variable dt: arreglo [12] de nat32
+    variable dt: arreglo [20] de nat32
     variable renglón_t: arreglo [200] de byte
     función dice_tubería(ref h: Hid)
         variable d: arreglo [4] de nat32
@@ -1135,7 +1135,18 @@ módulo Usbhid
         d[0] := dt[7]
         d[1] := dt[8]
         d[2] := dt[9]
-        formatear(renglón_t, 200, " HcPeriodCurrentED %08X, trama %u, tabla %08X\n", d)
+        formatear(renglón_t, 200, " HcPeriodCurrentED %08X, trama %u, tabla %08X;", d)
+        apunta_solo(renglón_t)
+        d[0] := dt[11]
+        d[1] := dt[12]
+        d[2] := dt[13]
+        d[3] := dt[14]
+        formatear(renglón_t, 200, " a granel sigue %08X; puertos %08X %08X; HcCommandStatus %08X,", d)
+        apunta_solo(renglón_t)
+        d[0] := dt[15]
+        d[1] := dt[16]
+        d[2] := dt[17]
+        formatear(renglón_t, 200, " HcBulkCurrentED %08X; tocada %u veces, rearrancada %u\n", d)
         apunta_solo(renglón_t)
     fin
 

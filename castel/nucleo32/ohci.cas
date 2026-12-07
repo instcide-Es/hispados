@@ -1001,6 +1001,17 @@ módulo Ohci
         d[8] := w[32] yb 0xFFFF                 ; HccaFrameNumber
         d[9] := w[0]
         d[10] := inicio_leído[c]
+        ; (CD-USB-2.2) el «siguiente» del ED de trabajo a granel (con
+        ; «tubosgranel», la cadena de las tuberías), los puertos, las órdenes
+        ; (BLF, CLF), HcBulkCurrentED y las veces que la han tocado o se ha rearrancado
+        w := puntero(ohcis[c].mem + D_ED_GRANEL)
+        d[11] := w[3]
+        d[12] := lee(c, PUERTO)
+        d[13] := lee(c, PUERTO + 4)
+        d[14] := lee(c, ÓRDENES)
+        d[15] := lee(c, ACTUAL_GRANEL)
+        d[16] := intrusiones[c]
+        d[17] := rearranques[c]
     fin
 
     ; (TRAVELMATE-2) Los dos TD de una tubería (+0x10 y +0x20) se turnan:

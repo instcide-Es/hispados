@@ -559,6 +559,30 @@ módulo Usb
         devolver NINGUNO
     fin
 
+    ; (CD-USB-2.2) un descriptor tal como ha llegado, en hexadecimal, solo al
+    ; registro (ARRANQUE.TXT): el de aparato y el de configuración de cada
+    ; aparato que se enumera, para ver desde fuera lo que dice de sí (las
+    ; interfaces, los extremos, sus paquetes y sus intervalos)
+    variable renglón_c: arreglo [96] de byte
+    función vuelca_crudo(qué: puntero a byte, puerto_raíz: nat32, p: puntero a byte, n: nat32)
+        variable d: arreglo [3] de nat32
+        variable k: nat32
+        d[0] := nat32(qué)
+        d[1] := puerto_raíz
+        d[2] := n
+        formatear(renglón_c, 96, "usb: descriptor %s de lo del puerto %u, %u octetos:", d)
+        apunta_solo(renglón_c)
+        k := 0
+        mientras k < n y k < 192 hacer
+            si k mod 32 = 0 entonces apunta_solo("\n  ") fin
+            d[0] := p[k]
+            formatear(renglón_c, 96, "%02X ", d)
+            apunta_solo(renglón_c)
+            k := k + 1
+        fin
+        apunta_solo("\n")
+    fin
+
     función no_se_deja(i: nat32, punto: nat32): nat32
         variable k, f: nat32
         variable p: puntero a byte
@@ -869,6 +893,7 @@ módulo Usb
         fin
         r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0100, 0, 18)
         si r < 18 entonces devolver no_se_deja(i, 3) fin
+        vuelca_crudo("de aparato", puerto_raíz, p, 18)      ; (CD-USB-2.2) entero, al registro
         si prueba_falla y hc_clase = HC_OHCI y puerto_raíz = 2 y padre = SIN_APARATO entonces devolver no_se_deja(i, 3) fin
         aparatos[i].clase := p[4]
         aparatos[i].fabricante := dato16(dirección(p[8]))
@@ -887,6 +912,7 @@ módulo Usb
             r := busca_ecm(aparatos[i], nat32(r))
             si r < 9 entonces devolver no_se_deja(i, 5) fin
         fin
+        vuelca_crudo("de configuración", puerto_raíz, p, nat32(r))       ; (CD-USB-2.2) entero (hasta 192 octetos), al registro
         lee_configuración(aparatos[i], nat32(r))
         si hc_clase = HC_XHCI entonces
             si no Xhci.configura(hc, aparatos[i]) entonces devolver no_se_deja(i, 6) fin
