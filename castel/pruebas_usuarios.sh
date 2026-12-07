@@ -50,6 +50,10 @@
 #      también; una copia de la ventana fuera de \HISPA no se lo queda. Con
 #      el escritorio: la franja «Modo administrador» con el candado abierto,
 #      la segunda instalación sin ventanita y el botón para salir.
+#   8. (CLAVE8, 07/12/2026) las contraseñas nuevas, al menos 8 letras (en
+#      5 y 6 también: la de 7 letras no vale): una de 4 letras de antes (en
+#      USUARIOS.TXT) sigue valiendo para entrar y para ADMIN; USUARIOS /NUEVO
+#      y USUARIOS /CLAVE, con 7 letras no y con 8 sí.
 
 parte_usuarios() {
 echo "== Hispa-Pentium: los usuarios (la entrada, Argon2id, las carpetas), la serie del catálogo, el azar del núcleo y SSH con los usuarios =="
@@ -126,6 +130,7 @@ módulo UEspia
         si soy_administrador() entonces escribir("sí\n") sino escribir("no\n") fin
         abre("leer el secreto de Ana", abrir("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         abre("ver la carpeta de Ana", abrir("\\USUARIOS\\ANA"))
+        dice("los atributos del secreto de Ana (la 170)", atributos_de("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         abre("escribir en la carpeta de Ana", crear("\\USUARIOS\\ANA\\DOCUMENT\\MALO.TXT"))
         dice("borrar el secreto de Ana", borrar("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT"))
         dice("llevarse el secreto de Ana", renombrar("\\USUARIOS\\ANA\\DOCUMENT\\SECRETO.TXT", "\\DOCUMENT\\S.TXT"))
@@ -241,7 +246,7 @@ mmd -i $X/s1.img ::HISPA/NAVEGA ::HISPA/SSH ::HISPA/CORREO && mcopy -i $X/s1.img
   && mcopy -i $X/s1.img $X/CUENTAS.INI ::HISPA/CORREO/ || ko "(auditoría P6) no se han podido poner los secretos de antes en el disco"
 ESCRIBE=1 SATA=$X/s1.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "usuarios" ":pausa 1" "usuarios /clave Ana" ":pausa 1" "uno2tres" "uno2tres" ":pausa 12" \
-  "usuarios /nuevo Bea" ":pausa 1" "secreta" "secreta" ":pausa 2" "uno2tres" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 2" "uno2tres" ":pausa 8" \
+  "usuarios /nuevo Bea" ":pausa 1" "secretas" "secretas" ":pausa 2" "uno2tres" ":pausa 12" "usuarios /nuevo Biblioteca /solo" ":pausa 1" "" ":pausa 2" "uno2tres" ":pausa 8" \
   "echo secreto de Ana > \\usuarios\\ana\\document\\secreto.txt" "copy \\hispa\\hola.bin \\usuarios\\ana\\hola.bin" "dir \\usuarios" ":pausa 1" "ren \\usuarios\\ana\\ajustes otro" ":pausa 1" \
   "ipconfig" ":pausa 8" "paquetes catalogo /desde=$U/nuevo/" ":pausa 8" "paquetes catalogo /desde=$U/viejo/" ":pausa 8" > $X/t1.sal 2>&1
 tr -d '\r' < $X/t1.sal > $X/t1.txt
@@ -259,7 +264,7 @@ mira "PAQUETES por Internet: el catálogo firmado con la serie 100 se usa (y se 
   "^La firma del catálogo es buena" \
   "^paquetes: el catálogo de Internet es más viejo (serie 50) que el último que se ha usado (serie 100): no se usa$"
 if sano $X/s1.img && saca $X/s1.img HISPA/USUARIOS.TXT $X/U1.TXT && [ "$(grep -c '^u=.*|argon2id\$12288\$3\$[0-9a-f]\{32\}\$[0-9a-f]\{64\}' $X/U1.TXT)" = 2 ] \
-   && grep -q '^u=3|N|0|1|BIBLIOTE|Biblioteca|' $X/U1.TXT && python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(1 if b'uno2tres' in d or b'secreta' in d else 0)" $X/s1.img; then
+   && grep -q '^u=3|N|0|1|BIBLIOTE|Biblioteca|' $X/U1.TXT && python3 -c "import sys; d=open(sys.argv[1],'rb').read(); sys.exit(1 if b'uno2tres' in d or b'secretas' in d else 0)" $X/s1.img; then
   ok "desde fuera: el disco sano; USUARIOS.TXT con Ana y Bea resumidas con Argon2id (su sal y su resumen) y Biblioteca sin contraseña; ni rastro de las contraseñas en todo el disco"
 else ko "USUARIOS.TXT o el disco no están como tienen que estar:"; sed 's/^/        /' $X/U1.TXT 2> /dev/null | head -5; fi
 local lin; lin=$(grep '^u=1|' $X/U1.TXT | tr -d '\r' | sed 's/^.*|//')
@@ -283,6 +288,8 @@ mira "Biblioteca no lee ni ve la carpeta de Ana, ni escribe en ella, ni borra ni
   "^espia: leer el secreto de Ana: no (acceso denegado" "^espia: ver la carpeta de Ana: no (acceso denegado" "^espia: escribir en la carpeta de Ana: no (acceso denegado" \
   "^espia: borrar el secreto de Ana: no (acceso denegado" "^espia: llevarse el secreto de Ana: no (acceso denegado" "^espia: hacer una carpeta en .USUARIOS: no (acceso denegado" \
   "^espia: lanzar un programa de la carpeta de Ana: no (acceso denegado" "^espia: escribir en su carpeta: SE PUEDE$"
+# (auditoría 02/12/2026, BAJO) la 170 (los atributos): antes, solo se le negaba a la visita
+mira "ni sabe si existe un archivo en la carpeta de Ana, ni sus atributos (la 170): acceso denegado" "^espia: los atributos del secreto de Ana (la 170): no (acceso denegado"
 mira "ni lee USUARIOS.TXT ni AZAR.SEM, ni el disco en crudo, ni pone la hora, ni el modo administrador, ni las llamadas de USUARIOS.BIN, SSHD y ARGON2.BIN" \
   "^espia: leer USUARIOS.TXT: no (acceso denegado" "^espia: leer AZAR.SEM: no (acceso denegado" "^espia: leer el disco en crudo (la 64): no (acceso denegado" \
   "^espia: poner el reloj (la 67): no (acceso denegado" "^espia: el modo administrador (la 157): no (acceso denegado" "^espia: crear un usuario (la 201): no (" \
@@ -342,7 +349,7 @@ saca $X/e.img HISPA/USUARIOS.TXT $X/U2.TXT && sed 's/|1|BIBLIOTE/|0|BIBLIOTE/' $
 CAPTURAS=$X ESCRIBE=1 SATA=$X/e.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 1" ":captura ue0a" ":pausa 1" ":captura ue0b" ":pausa 5" ":tecla ctrl-alt-delete" ":tecla meta_l" ":pausa 1" ":captura ue1" ":escribe nopuede" ":tecla ret" ":pausa 5" ":captura ue2" \
   ":escribe uno2tres" ":tecla ret" ":pausa 6" ":doble 60 186" ":pausa 4" "\\falsa" ":pausa 6" ":captura ue5" ":tecla ctrl-alt-delete" ":pausa 2" ":captura ue7" ":escribe uno2tres" ":tecla ret" ":pausa 5" \
-  ":tecla meta_l-l" ":pausa 1" ":captura ue3a" ":pausa 6" ":captura ue3" ":tecla right" ":escribe secreta" ":tecla ret" ":pausa 6" ":tecla meta_l" ":pausa 2" ":captura ue4" \
+  ":tecla meta_l-l" ":pausa 1" ":captura ue3a" ":pausa 6" ":captura ue3" ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 6" ":tecla meta_l" ":pausa 2" ":captura ue4" \
   ":tecla esc" ":tecla meta_l-r" ":pausa 1" ":escribe usuarios" ":tecla ret" ":pausa 6" ":captura ue6" > $X/e.sal 2>&1
 tr -d '\r' < $X/e.sal > $X/e.txt
 S=$X/e.txt
@@ -390,7 +397,7 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   ssh-keygen -q -t ed25519 -N '' -f $X/clave -C ana
   cp $X/clave.pub $X/AUTORIZA.TXT
   cp $X/s2.img $X/h.img && mcopy -o -i $X/h.img $X/AUTORIZA.TXT ::USUARIOS/ANA/AJUSTES/AUTORIZA.TXT
-  printf '#!/bin/sh\necho secreta\n' > $X/bea.sh; printf '#!/bin/sh\necho otra\n' > $X/mala.sh; printf '#!/bin/sh\necho\n' > $X/vacia.sh; chmod +x $X/bea.sh $X/mala.sh $X/vacia.sh
+  printf '#!/bin/sh\necho secretas\n' > $X/bea.sh; printf '#!/bin/sh\necho otra\n' > $X/mala.sh; printf '#!/bin/sh\necho\n' > $X/vacia.sh; chmod +x $X/bea.sh $X/mala.sh $X/vacia.sh
   PS=$((30000 + RANDOM % 10000))
   local O="-p $PS -o StrictHostKeyChecking=no -o UserKnownHostsFile=$X/conocidos -o UpdateHostKeys=no -o ConnectTimeout=30 -o NumberOfPasswordPrompts=1"
   ( sleep 70
@@ -408,10 +415,19 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
       'ver' < /dev/null > $X/s_bib.txt 2>&1; echo "código $?" >> $X/s_bib.txt
     # shellcheck disable=SC2086
     timeout 60 ssh $O -o IdentitiesOnly=yes -o BatchMode=yes -i $X/clave Ana@127.0.0.1 'type \usuarios\ana\document\secreto.txt' < /dev/null > $X/s_ana.txt 2>&1; echo "código $?" >> $X/s_ana.txt
+    # (auditoría 02/12/2026, BAJO) seis contraseñas malas más por SSH (siete
+    # en total con la de arriba; la de Biblioteca, sin contraseña, no llega al
+    # núcleo): el freno de la red espera 16 s, pero el de delante no
+    for k in 3 4 5 6 7 8; do
+      # shellcheck disable=SC2086
+      SSH_ASKPASS=$X/mala.sh SSH_ASKPASS_REQUIRE=force DISPLAY=:0 setsid timeout 60 ssh $O -o PreferredAuthentications=password -o PubkeyAuthentication=no Bea@127.0.0.1 \
+        'ver' < /dev/null > $X/s_mx$k.txt 2>&1; echo "código $?" >> $X/s_mx$k.txt
+    done
   ) &
   FUERA=$!
   ESCRIBE=1 SATA=$X/h.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PS-:22 -device e1000,netdev=n0" \
-    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "sshd /encender" ":pausa 150" > $X/h.sal 2>&1
+    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "sshd /encender" \
+    ":hasta 300 1 7 intentos seguidos que no valen" "salir" ":pausa 2" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 8" > $X/h.sal 2>&1
   wait $FUERA
   tr -d '\r' < $X/h.sal > $X/h.txt
   # (TYPE da el archivo tal cual: con sus CR LF)
@@ -425,6 +441,14 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   mira "SSHD: Bea entra con su contraseña (la comprueba el núcleo: Argon2id con UTF-8) y Ana con la llave de su carpeta; la contraseña mala y Biblioteca (sin contraseña), no" \
     "^cuentas: SSH: entra Bea (con su contraseña)$" "^sshd: entra Bea con la contraseña$" "^sshd: contraseña que no vale (Bea)$" "^sshd: contraseña que no vale (Biblioteca)$" \
     "^cuentas: SSH: entra Ana (con su llave)$" "^sshd: entra Ana con su llave$"
+  # (auditoría 02/12/2026, BAJO) siete contraseñas malas por SSH frenan a SSH,
+  # no a quien está delante: justo después, Ana entra en la consola sin esperar
+  # (antes, un freno para todo: «Demasiados intentos: un momento...»)
+  mira "siete contraseñas malas por SSH: se frena a SSH (su propia cuenta de intentos)" "^cuentas: 7 intentos seguidos que no valen por SSH: el siguiente, dentro de 16 s$"
+  if ! grep -q "7 intentos seguidos que no valen" $X/h.txt; then ko "no se ha llegado a siete contraseñas malas por SSH: no se puede ver si se frena a quien está delante"
+  elif grep -q "^Demasiados intentos" $X/h.txt; then ko "las contraseñas malas por SSH hacen esperar a quien está delante: $(grep -m1 '^Demasiados intentos' $X/h.txt)"
+  elif [ "$(grep -c 'Contraseña: ' $X/h.txt)" -ge 2 ]; then ok "y quien está delante entra en la consola justo después, sin esperar (el freno de la pantalla es otro)"
+  else ko "no se ha vuelto a pedir la contraseña en la consola: $(grep -c 'Contraseña: ' $X/h.txt)"; fi
   S=$X/s_bea.txt
   mira "por SSH, el intérprete es de Bea («(usted)» en su renglón)" "^  Bea  normal, con contraseña, carpeta .USUARIOS.BEA  (usted)$" "^código 0$"
   S=$X/s_bea2.txt
@@ -448,7 +472,7 @@ mira "(SIN-ADMIN) solo Biblio2, normal: el núcleo ve que no hay administrador, 
   "^cuentas: 1 usuarios (USUARIOS.TXT); administradores: 0$" "^cuentas: este equipo no tiene ningún administrador con el que se pueda entrar" \
   "^Este equipo no tiene ningún administrador: nadie puede cambiar el sistema" "^  1  crear un administrador nuevo$"
 mira "(SIN-ADMIN) se crea «Carlos» (la contraseña dos veces, con asteriscos; Argon2id) y entra; queda en el registro" \
-  "^Nombre del administrador: Carlos$" "^Su contraseña (al menos 4 letras): \*\*\*\*\*\*\*\*\*$" "^Otra vez: \*\*\*\*\*\*\*\*\*$" \
+  "^Nombre del administrador: Carlos$" "^Su contraseña (al menos 8 letras): \*\*\*\*\*\*\*\*\*$" "^Otra vez: \*\*\*\*\*\*\*\*\*$" \
   "^cuentas: no había ningún administrador: se crea «Carlos» (administrador, con contraseña) en la consola$" "^cuentas: entra Carlos (el usuario 2)$"
 mira "(SIN-ADMIN) C:\\HISPA: sin el modo administrador, no; con ADMIN y la contraseña de Carlos, sí (RED.INI con Registro=SI)" \
   "permisos: acceso denegado a .*[Rr][Ee][Dd]\.[Ii][Nn][Ii] para escribir" "^permisos: modo administrador para ORDENES.BIN" "^Registro=SI$"
@@ -484,10 +508,14 @@ else ko "(SIN-ADMIN) la puesta al día del usuario normal no ha dejado el disco 
 cp $X/sis.img $X/rot.img
 printf 'esto no es un archivo de usuarios\r\n' > $X/UROT.TXT
 mdel -i $X/rot.img ::HISPA/USUARIOS.TXT 2> /dev/null; mcopy -o -i $X/rot.img $X/UROT.TXT ::HISPA/USUARIOS.TXT
+# ((CLAVE8, 07/12/2026) antes, una de 7 letras: no vale, se vuelve a preguntar)
 ESCRIBE=1 SATA=$X/rot.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "1" "Carlos" "clave1234" "clave1234" ":pausa 12" "usuarios /lista" ":pausa 1" > $X/rot.sal 2>&1
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "1" "Carlos" "corta77" "corta77" ":pausa 2" "1" "Carlos" "clave1234" "clave1234" ":pausa 12" "usuarios /lista" ":pausa 1" > $X/rot.sal 2>&1
 tr -d '\r' < $X/rot.sal > $X/rot.txt
 S=$X/rot.txt
+mira "(CLAVE8) crear el administrador en la consola con una contraseña de 7 letras: «al menos 8 letras», no se crea y se vuelve a preguntar" \
+  "^Su contraseña (al menos 8 letras): \*\*\*\*\*\*\*$" "^La contraseña es demasiado corta (al menos 8 letras)\.$"
+[ "$(grep -c '^¿Qué hacemos? ' $S)" -ge 2 ] && ok "(CLAVE8) (y vuelve el menú: «¿Qué hacemos?» otra vez)" || ko "(CLAVE8) tras la corta no vuelve el menú: $(grep -c '^¿Qué hacemos? ' $S)"
 mira "(USUARIOS.TXT estropeado) nadie entra solo (ni como administrador sin contraseña): se ofrece crear un administrador, y se crea" \
   "^cuentas: hubo usuarios, pero USUARIOS.TXT no se puede leer" "^Este equipo no tiene ningún administrador: nadie puede cambiar el sistema" \
   "^cuentas: no había ningún administrador: se crea «Carlos» (administrador, con contraseña) en la consola$"
@@ -541,10 +569,12 @@ printf 'set timeout=1\n' > $X/GRUB.CFG; mcopy -i $X/pt.img $X/GRUB.CFG ::HISPA/ 
 if [ $hechos != 1 ]; then ko "(CLAVES) no se han podido hacer ASISTE.BIN, TECLADO.BIN o el disco del primer arranque: $(tail -n 2 $X/teclado.txt)"
 else
 # 6a. con el escritorio y el teclado de verdad: el nombre, Bloq Mayús, dos contraseñas distintas,
-# «Mostrar la contraseña», la buena (con ñ, \ y @: el teclado español), y la pantalla de entrada
+# «Mostrar la contraseña», la buena (con ñ, \ y @: el teclado español), y la pantalla de entrada.
+# ((CLAVE8, 07/12/2026) antes, las dos iguales pero de 7 letras: «al menos 8 letras»; se borran)
 CAPTURAS=$X ESCRIBE=1 SATA=$X/pa.img MEMORIA=128 MODULOS= ARRANQUE=escritorio \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 8" ":raton 790 590" ":pausa 1" ":captura pa1" ":escribe Toñi" ":tecla tab" ":tecla caps_lock" ":pausa 1" ":captura pa2" ":tecla caps_lock" \
-  ":escribe ñ\\@clave1" ":tecla tab" ":escribe ñ\\@clave2" ":tecla ret" ":pausa 2" ":captura pa3" ":escribe ñ\\@clave1" ":tecla tab" ":tecla spc" ":pausa 1" ":captura pa4" \
+  ":escribe ñ\\@clav" ":tecla tab" ":escribe ñ\\@clav" ":tecla ret" ":pausa 2" ":captura pa3c" ":tecla backspace backspace backspace backspace backspace backspace backspace" \
+  ":escribe ñ\\@clave1" ":tecla tab" ":tecla backspace backspace backspace backspace backspace backspace backspace" ":escribe ñ\\@clave2" ":tecla ret" ":pausa 2" ":captura pa3" ":escribe ñ\\@clave1" ":tecla tab" ":tecla spc" ":pausa 1" ":captura pa4" \
   ":tecla ret" ":pausa 12" ":captura pa5" ":escribe mala" ":tecla ret" ":pausa 8" ":escribe ñ\\@clave1" ":tecla ret" ":pausa 8" ":captura pa6" > $X/pa.sal 2>&1
 tr -d '\r' < $X/pa.sal > $X/pa.txt
 S=$X/pa.txt
@@ -552,6 +582,7 @@ miracap "(CLAVES) el asistente del primer arranque: el nombre, la contraseña do
   negrita 100 60 700 120 "Bienvenido a Hispa-Pentium" texto 80 150 200 300 "Contraseña:" texto 80 150 200 300 "Otra vez:" texto 250 230 450 290 "Mostrar la contraseña" \
   texto 100 250 300 330 "Sin contraseña: cualquiera que encienda el equipo" texto 100 250 300 330 "podrá cambiarlo todo (no se aconseja)" texto 100 300 300 360 "Entrar solo al encender (solo sin contraseña)"
 miracap "(CLAVES) con Bloq Mayús puesto, en la contraseña: «Bloq Mayús está puesto» (en palabras, con su borde)" pa2 texto 400 230 750 290 "Bloq Mayús está puesto"
+miracap "(CLAVE8) dos contraseñas iguales de 7 letras: «demasiado corta (al menos 8 letras)» (y no se acepta)" pa3c texto 80 480 600 560 "La contraseña es demasiado corta (al menos 8 letras)."
 miracap "(CLAVES) las dos contraseñas distintas: «Las dos contraseñas no son iguales.» (y no se acepta)" pa3 texto 80 480 600 560 "Las dos contraseñas no son iguales."
 miracap "(CLAVES) «Mostrar la contraseña»: se ve en claro, con la ñ, la \\ y la @ del teclado español" pa4 texto 250 170 500 240 "@clave1"
 miracap "(CLAVES) al aceptar, la pantalla de entrada pide la contraseña del administrador recién creado" pa5 negrita 100 150 700 400 "Contraseña de Toñi:"
@@ -608,13 +639,13 @@ mira "(CLAVES) en la tableta (sin teclado de verdad): el asistente dice su casil
 miracap "(CLAVES) el asistente, con el teclado en pantalla debajo" pk0 texto 0 0 800 600 "Contraseña:" texto 0 0 800 600 "Mostrar la contraseña"
 miracap "(CLAVES) y con él se escribe el nombre (con la ñ, la @ y la \\)" pk1 texto 0 0 800 600 "toñi@\\"
 # 6d. sin escritorio: el primer arranque en la consola de texto (lo instalado, arrancado en modo texto)
-ESCRIBE=1 SATA=$X/pt.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Luis" ":pausa 1" "abc" ":pausa 1" \
+ESCRIBE=1 SATA=$X/pt.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Luis" ":pausa 1" "abcdefg" ":pausa 1" \
   "Luis" ":pausa 1" "" ":pausa 1" "n" ":pausa 1" "Luis" ":pausa 1" "cl@ve\\ñ9" ":pausa 1" "otra1234" ":pausa 1" \
   "Luis" ":pausa 1" "cl@ve\\ñ9" ":pausa 1" "cl@ve\\ñ9" ":pausa 10" "usuarios /lista" ":pausa 2" "type \\hispa\\hispa.ini" ":pausa 1" > $X/pt.sal 2>&1
 tr -d '\r' < $X/pt.sal > $X/pt.txt
 S=$X/pt.txt
-mira "(CLAVES) sin escritorio, el primer arranque en la consola: el nombre y la contraseña dos veces (la corta no, sin contraseña solo a sabiendas, distintas no)" \
-  "^entrada: el primer arranque de lo instalado, en la consola de texto: el primer usuario$" "^La contraseña es demasiado corta (al menos 6 letras)\.$" \
+mira "(CLAVES) sin escritorio, el primer arranque en la consola: el nombre y la contraseña dos veces (la corta, de 7 letras, no; sin contraseña solo a sabiendas, distintas no; la de 8, sí)" \
+  "^entrada: el primer arranque de lo instalado, en la consola de texto: el primer usuario$" "^Su contraseña (al menos 8 letras; Intro sola: sin contraseña): \*\*\*\*\*\*\*$" "^La contraseña es demasiado corta (al menos 8 letras)\.$" \
   "^SIN contraseña, cualquiera que encienda el equipo podrá cambiarlo todo$" "^Las dos contraseñas no son iguales\. Otra vez\.$"
 mira "(CLAVES) y crea a Luis, administrador, con contraseña, y HISPA.INI; entra: USUARIOS /LISTA" \
   "cuentas: primer usuario: «Luis», administrador, con contraseña (en la consola de texto)$" "^Hecho: Luis es el administrador de este equipo\.$" \
@@ -795,8 +826,37 @@ mira "(ADMIN-VENTANA) en el registro: la contraseña una vez, la ventana en modo
 n=$(grep -c "^permisos: modo administrador para PAQUETES.BIN" $S)
 if [ "$n" = 1 ]; then ok "(ADMIN-VENTANA) con el escritorio: dos instalaciones, una sola contraseña"; else ko "(ADMIN-VENTANA) con el escritorio: $n contraseñas para dos instalaciones (tiene que ser 1)"; fi
 fi
+# ---- 8. (CLAVE8, 07/12/2026) las contraseñas NUEVAS, al menos 8 letras; las de antes siguen valiendo ----
+# Ana, administradora, con una contraseña de 4 letras («hola») en USUARIOS.TXT, como la
+# habría dejado una versión de antes (Argon2id, hecho aquí): al entrar no se mira el largo
+local l8 la8 le8
+l8=$($X/argon2_prueba --resume hola 00112233445566778899aabbccddeeff 12288 3)
+printf 'HISPA-USUARIOS 1\r\nu=1|A|0|0|ANA|Ana|%s\r\n' "$l8" > $X/U8.TXT
+cp $X/sis.img $X/c8.img && mcopy -o -i $X/c8.img $X/U8.TXT ::HISPA/USUARIOS.TXT || ko "(CLAVE8) no se ha podido hacer el disco con la contraseña de antes"
+ESCRIBE=1 SATA=$X/c8.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "Ana" ":pausa 1" "hola" ":pausa 8" "ordenes" ":pausa 2" \
+  "admin" ":pausa 1" "hola" ":pausa 6" "usuarios /nuevo Eva" ":pausa 1" "siete77" "siete77" ":pausa 3" "usuarios /nuevo Eva" ":pausa 1" "ocho8888" "ocho8888" ":pausa 12" \
+  "usuarios /clave Ana" ":pausa 1" "hola" "siete77" "siete77" ":pausa 8" "usuarios /clave Ana" ":pausa 1" "hola" "nueva888" "nueva888" ":pausa 14" "admin no" ":pausa 1" \
+  "salir" ":pausa 2" "salir" ":pausa 2" "Ana" ":pausa 1" "hola" ":pausa 8" "Ana" ":pausa 1" "nueva888" ":pausa 8" "usuarios /lista" ":pausa 2" > $X/c8.sal 2>&1
+tr -d '\r' < $X/c8.sal > $X/c8.txt
+S=$X/c8.txt
+mira "(CLAVE8) una contraseña de antes de 4 letras (USUARIOS.TXT de una versión anterior) sigue valiendo: Ana entra con ella y con ella tiene ADMIN" \
+  "^cuentas: entra Ana (el usuario 1)$" "^permisos: modo administrador para ORDENES.BIN"
+mira "(CLAVE8) USUARIOS /NUEVO con una contraseña de 7 letras: «al menos 8 letras» y no se crea; con 8, sí" \
+  "^usuarios: La contraseña es demasiado corta (al menos 8 letras)\.$" "^cuentas: USUARIOS.BIN da de alta a Eva$" "^  Eva  normal, con contraseña, carpeta .USUARIOS.EVA$"
+mira "(CLAVE8) USUARIOS /CLAVE (la suya, dando la de antes, de 4 letras): con 7 letras no; con 8, sí; la de antes ya no vale y la nueva sí" \
+  "^cuentas: contraseña de Ana cambiada (por USUARIOS.BIN)$" "^La contraseña no es esa\.$"
+[ "$(grep -c '^usuarios: La contraseña es demasiado corta (al menos 8 letras)\.$' $S)" = 2 ] && [ "$(grep -c '^cuentas: entra Ana (el usuario 1)$' $S)" = 2 ] \
+  && [ "$(grep -c '^cuentas: USUARIOS.BIN da de alta a Eva$' $S)" = 1 ] && [ "$(grep -c '^cuentas: contraseña de Ana cambiada' $S)" = 1 ] \
+  && ok "(CLAVE8) las dos de 7 letras rechazadas (la cuenta nueva y la contraseña nueva), una sola Eva y un solo cambio; Ana entra con la de antes y luego con la nueva" \
+  || ko "(CLAVE8) cortas rechazadas: $(grep -c 'demasiado corta' $S) (2); entradas de Ana: $(grep -c '^cuentas: entra Ana' $S) (2); altas de Eva: $(grep -c 'da de alta a Eva' $S) (1)"
+if saca $X/c8.img HISPA/USUARIOS.TXT $X/U8b.TXT && la8=$(tr -d '\r' < $X/U8b.TXT | grep '^u=1|A|0|0|ANA|Ana|argon2id' | sed 's/^.*|//') \
+   && le8=$(tr -d '\r' < $X/U8b.TXT | grep '|EVA|Eva|argon2id' | sed 's/^.*|//') && [ -n "$la8" ] && [ -n "$le8" ] && [ "$la8" != "$l8" ] \
+   && [ "$($X/argon2_prueba --resume nueva888 "$(echo "$la8" | cut -d'$' -f4)" 12288 3)" = "$la8" ] \
+   && [ "$($X/argon2_prueba --resume ocho8888 "$(echo "$le8" | cut -d'$' -f4)" 12288 3)" = "$le8" ] && sano $X/c8.img; then
+  ok "(CLAVE8) desde fuera: Ana con el resumen de «nueva888» (ya no el de «hola») y Eva con el de «ocho8888»; el disco sano"
+else ko "(CLAVE8) USUARIOS.TXT no queda como debe:"; sed 's/^/        /' $X/U8b.TXT 2> /dev/null | head -4; fi
 kill $SPID 2> /dev/null
 # (las quejas del núcleo empiezan por «*** »; los asteriscos de las contraseñas, no)
-if ! cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt $X/pa.txt $X/pb.txt $X/pk.txt $X/pt.txt $X/pu.txt $X/av.txt $X/ae.txt 2> /dev/null | grep -q "excepción\|^\*\*\* "; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
+if ! cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt $X/pa.txt $X/pb.txt $X/pk.txt $X/pt.txt $X/pu.txt $X/av.txt $X/ae.txt $X/rot.txt $X/c8.txt 2> /dev/null | grep -q "excepción\|^\*\*\* "; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; cat $X/t1.txt $X/t2.txt $X/t3.sal $X/e.txt $X/n1.txt $X/n2.txt $X/ne.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
 }

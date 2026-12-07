@@ -206,7 +206,7 @@ static int pon_clave(void)
 	u8 sal[16], h[32], u8c[240];
 	int na, nb, i, k;
 
-	h_escribe("La contraseña para entrar por SSH (al menos 6 letras): ");
+	h_escribe("La contraseña para entrar por SSH (al menos 8 letras): ");
 	na = lee_secreto(a, sizeof a);
 	if (na < 0)
 		return 1;
@@ -219,7 +219,7 @@ static int pon_clave(void)
 		return 1;
 	}
 	crypto_wipe(b, sizeof b);
-	if (na < 6) {
+	if (na < 8) {
 		h_escribe("Es demasiado corta: no se cambia.\n");
 		crypto_wipe(a, sizeof a);
 		return 1;

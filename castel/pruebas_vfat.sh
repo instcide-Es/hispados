@@ -51,7 +51,8 @@ for c in ${VFAT_CLASES:-12 16 32}; do
     "md Copias" "copy \"Cartas de la abuela\\*.txt\" Copias" "copy \"Cartas de la abuela\\Carta número 1.txt\" Copias\\" \
     "ren \"Copias\\Carta número 1.txt\" \"Primera carta de todas.txt\"" "type \"Copias\\Primera carta de todas.txt\"" \
     "dir \"Cartas de la abuela\"" "del \"Copias\\Segunda carta, más larga.txt\"" "cd \"Cartas de la abuela\"" cd "cd \\" \
-    "md \"Carpeta que se va\"" "rd \"Carpeta que se va\"" salir disco apagar > $X/v$c.sal 2>&1
+    "md \"Carpeta que se va\"" "rd \"Carpeta que se va\"" \
+    "md \\abue" "md \\abue\\hija" "md \\abue\\hija\\nieta" "ren \\abue \\abue\\hija\\nieta\\x" "dir \\abue" salir disco apagar > $X/v$c.sal 2>&1
   S=$X/v$c.sal
   mira "$que: carpetas y archivos con acentos, eñes y espacios (Música\\Orquesta Hispa\\01 - La primera.flac): se crean, se abren por su nombre (sin distinguir mayúsculas) y salen en la lista" \
     "^vfat: md Música: 0; md Orquesta Hispa: 0; 01 - La primera.flac: 0$" "^vfat: se abre por su nombre: cierto y dice uno; en la lista: cierto con el corto 01-LAP~1.FLA$" \
@@ -76,7 +77,12 @@ for c in ${VFAT_CLASES:-12 16 32}; do
   mira "$que: el intérprete, con nombres largos entre comillas: MD, «>», COPY (uno, a una carpeta y varios con su nombre largo), REN, TYPE, DIR, DEL, CD y RD" \
     "^ *2 archivo(s) copiado(s)\.$" "^Querida María, ¿qué tal?$" "^CARTAN~1 TXT  *2[0-9]  .*  Carta número 1\.txt$" "^SEGUND~1 TXT  *2[0-9]  .*  Segunda carta, más larga\.txt$" \
     "^C:.Cartas de la abuela$" "; archivos abiertos: 0$" "^\[código 5\]"
-  if grep -q "^No puedo" $S; then ko "$que: alguna orden no ha podido: $(grep '^No puedo' $S | head -3 | tr '\n' ' ')"; fi
+  # (auditoría 02/12/2026, BAJO) una carpeta no se mueve dentro de su nieta:
+  # antes solo se miraba la hija, y \abue y su árbol quedaban sin padre (en un
+  # ciclo: fsck.fat lo ve abajo)
+  mira "$que: una carpeta no se mueve dentro de su nieta (REN \\abue \\abue\\hija\\nieta\\x: no se puede, y sigue con su HIJA)" \
+    "^No puedo llamar .*nieta.x a .abue: " "^[Hh][Ii][Jj][Aa] "
+  if grep "^No puedo" $S | grep -v -q "nieta.x a .abue: "; then ko "$que: alguna orden no ha podido: $(grep '^No puedo' $S | grep -v 'nieta.x a .abue: ' | head -3 | tr '\n' ' ')"; fi
   # 3. los jueces de fuera
   if sano $I; then ok "$que: fsck.fat da el disco por sano (sin nombres largos sueltos ni nada) ($(tail -n 1 $P/fsck.txt | sed 's/^[^:]*: //'))"
   else ko "$que: fsck.fat encuentra el disco mal:"; sed 's/^/        /' $P/fsck.txt | head -12; fi

@@ -1890,17 +1890,17 @@ módulo Usuario
                 si e.clase = EV_CERRAR o (e.clase = EV_TECLA y e.a = 27) entonces
                     fuera := cierto
                 sino si (e.clase = EV_TECLA y e.a = '\n') o (e.clase = EV_RATÓN_BAJA y ent32(e.a) >= 200 y ent32(e.a) < 304 y ent32(e.b) >= 146 y ent32(e.b) < 182) entonces
-                    si espera_por_fallos() > 0 entonces
+                    si espera_por_fallos(actual.remota) > 0 entonces
                         aviso := "Demasiados intentos: espere un poco."
                     sino
                         texto_negrita(valor(lienzo_de(cl_v)), 70, 116, "Comprobando la contraseña...", 0x14294A)
                         repintada(cl_v, 0, 0, CL_AN, CL_AL)
                         si comprueba_clave(c, cl_clave, cl_n, falso) entonces
-                            apunta_acierto()
+                            apunta_acierto(actual.remota)
                             sí := cierto
                             fuera := cierto
                         sino
-                            apunta_fallo()
+                            apunta_fallo(actual.remota)
                             intentos := intentos + 1
                             aviso := "La contraseña no es esa."
                             si intentos >= 3 entonces fuera := cierto fin
@@ -1960,16 +1960,16 @@ módulo Usuario
                 escribir(r)
                 soltar_consola()
             fin
-            si espera_por_fallos() > 0 entonces dormir(espera_por_fallos()) fin
+            si espera_por_fallos(actual.remota) > 0 entonces dormir(espera_por_fallos(actual.remota)) fin
             si no lee_clave_texto(term, cl_clave, 128, n) entonces
                 llenar(cl_clave, 128, 0)
                 devolver falso
             fin
             si comprueba_clave(c, cl_clave, n, falso) entonces
-                apunta_acierto()
+                apunta_acierto(actual.remota)
                 sí := cierto
             sino
-                apunta_fallo()
+                apunta_fallo(actual.remota)
                 intentos := intentos + 1
                 si term <> 0 entonces escribir_terminal(term, "No es esa.\r\n", 12) sino escribir("No es esa.\n") fin
             fin
@@ -2093,6 +2093,9 @@ módulo Usuario
             caso PU_CREA:
                 si no elevado entonces devolver DENEGADO fin
                 si no nombre_vale(dirección(pu.nombre[0]), 0) entonces devolver YA_EXISTE fin
+                ; (07/12/2026) la contraseña de una cuenta nueva, también al menos 8
+                ; letras (MIN_CLAVE; antes, al crearla no se miraba el largo)
+                si pu.n_clave > 0 y pu.n_clave < 8 entonces devolver NOMBRE_MALO fin
                 id := Cuentas.nueva(dirección(pu.nombre[0]), pu.admin <> 0, pu.imagen, pu.entra_solo <> 0)
                 si id = 0 entonces devolver LLENO fin
                 c := de_id(id)
@@ -2157,17 +2160,17 @@ módulo Usuario
                 si pu.id = actual.uid entonces
                     ; la suya: con la de antes, si la tenía
                     si c.clave[0] <> 0 entonces
-                        si espera_por_fallos() > 0 entonces devolver EN_USO fin
+                        si espera_por_fallos(actual.remota) > 0 entonces devolver EN_USO fin
                         si no comprueba_clave(c, dirección(pu.vieja[0]), pu.n_vieja, falso) entonces
-                            apunta_fallo()
+                            apunta_fallo(actual.remota)
                             devolver MAL
                         fin
-                        apunta_acierto()
+                        apunta_acierto(actual.remota)
                     fin
                 sino si no elevado entonces
                     devolver DENEGADO
                 fin
-                si pu.n_clave > 0 y pu.n_clave < 4 entonces devolver NOMBRE_MALO fin     ; (demasiado corta)
+                si pu.n_clave > 0 y pu.n_clave < 8 entonces devolver NOMBRE_MALO fin     ; (demasiado corta)
                 si no pon_clave(c, dirección(pu.clave[0]), pu.n_clave, falso) entonces devolver MAL fin
                 si no guarda_cuentas() entonces
                     carga_cuentas()
@@ -2186,7 +2189,7 @@ módulo Usuario
     ;  la pantalla de verdad (entrada.cas: la pantalla de entrada o la
     ;  entrada en texto; NUNCA por SSH ni por la red: no hay llamada al
     ;  sistema para esto), y solo mientras no haya ninguno:
-    ;   - crear uno nuevo, con nombre y contraseña (dos veces; al menos 4
+    ;   - crear uno nuevo, con nombre y contraseña (dos veces; al menos 8
     ;     letras): el que entra solo sigue entrando solo, normal;
     ;   - o hacer administrador a un usuario QUE TIENE contraseña,
     ;     escribiéndola (la prueba de que es él). A uno sin contraseña no:
@@ -2198,7 +2201,10 @@ módulo Usuario
     público constante RA_HECHO = 0
     público constante RA_NO_HACE_FALTA = 1      ; ya hay un administrador
     público constante RA_NOMBRE = 2             ; el nombre no vale o ya lo tiene otro
-    público constante RA_CORTA = 3              ; la contraseña, demasiado corta (al menos 4)
+    ; (07/12/2026, decisión de Claude 2) las contraseñas NUEVAS, al menos 8
+    ; letras (como Hispa-Servidor); las que ya hay siguen valiendo al entrar
+    público constante MIN_CLAVE = 8
+    público constante RA_CORTA = 3              ; la contraseña, demasiado corta (al menos MIN_CLAVE)
     público constante RA_DISTINTAS = 4          ; las dos no son iguales
     público constante RA_LLENO = 5
     público constante RA_ARGON = 6              ; sin ARGON2.BIN
@@ -2236,7 +2242,7 @@ módulo Usuario
         variable c: puntero a Cuenta
         variable t: arreglo [160] de byte
         si no sin_administrador() entonces devolver RA_NO_HACE_FALTA fin
-        si n < 4 entonces devolver RA_CORTA fin
+        si n < MIN_CLAVE entonces devolver RA_CORTA fin
         tomar(cerrojo_cuentas)
         si no nombre_vale(nombre, 0) entonces
             soltar(cerrojo_cuentas)
@@ -2275,13 +2281,13 @@ módulo Usuario
         c := de_id(id)
         si c = nulo entonces devolver RA_NOMBRE fin
         si c.clave[0] = 0 entonces devolver RA_SIN_CLAVE fin
-        si espera_por_fallos() > 0 entonces devolver RA_ESPERA fin
+        si espera_por_fallos(actual.remota) > 0 entonces devolver RA_ESPERA fin
         si no comprueba_clave(c, clave, n, falso) entonces
-            apunta_fallo()
+            apunta_fallo(actual.remota)
             si falta_argon entonces devolver RA_ARGON fin
             devolver RA_CLAVE_MALA
         fin
-        apunta_acierto()
+        apunta_acierto(actual.remota)
         tomar(cerrojo_cuentas)
         c.admin := cierto
         si no guarda_cuentas() entonces
@@ -2309,7 +2315,7 @@ módulo Usuario
     ;  (Carlos, en el Acer: «nunca me preguntó la contraseña»).
     ;  Solo si aún no hay USUARIOS.TXT: después, Configuración › Usuarios.
     ; =========================================================================
-    público constante MIN_CLAVE_PRIMERO = 6
+    público constante MIN_CLAVE_PRIMERO = 8                ; (= MIN_CLAVE)
     público constante RP_HECHO = 0
     público constante RP_YA_HAY = 1             ; ya hay usuarios (USUARIOS.TXT)
     público constante RP_NOMBRE = 2
@@ -2377,7 +2383,7 @@ módulo Usuario
             caso RP_HECHO: devolver "Hecho."
             caso RP_YA_HAY: devolver "Este equipo ya tiene usuarios: se cambian en Configuración, Usuarios."
             caso RP_NOMBRE: devolver "Ese nombre no vale (de 1 a 20 letras, sin «|», «\\» ni «/»)."
-            caso RP_CORTA: devolver "La contraseña es demasiado corta (al menos 6 letras)."
+            caso RP_CORTA: devolver "La contraseña es demasiado corta (al menos 8 letras)."
             caso RP_ARGON: devolver "No se puede resumir la contraseña: falta ARGON2.BIN."
             caso RP_DISCO: devolver "No se puede guardar en el disco (¿arrancado sin escritura?)."
             caso RP_SIN_SISTEMA: devolver "El sistema no está instalado en el disco."
@@ -2391,7 +2397,7 @@ módulo Usuario
             caso RA_HECHO: devolver "Hecho."
             caso RA_NO_HACE_FALTA: devolver "Ya hay un administrador."
             caso RA_NOMBRE: devolver "Ese nombre no vale o ya lo tiene otro (de 1 a 20 letras, sin «|»)."
-            caso RA_CORTA: devolver "La contraseña es demasiado corta (al menos 4 letras)."
+            caso RA_CORTA: devolver "La contraseña es demasiado corta (al menos 8 letras)."
             caso RA_DISTINTAS: devolver "Las dos contraseñas no son iguales."
             caso RA_LLENO: devolver "No caben más usuarios (16)."
             caso RA_ARGON: devolver "No se puede resumir la contraseña: falta ARGON2.BIN."
@@ -2422,13 +2428,13 @@ módulo Usuario
             devolver c.id
         fin
         si a <> 0 entonces devolver NO_VALE fin
-        si espera_por_fallos() > 0 entonces dormir(espera_por_fallos()) fin
+        si espera_por_fallos(cierto) > 0 entonces dormir(espera_por_fallos(cierto)) fin
         si c = nulo o c.clave[0] = 0 o no comprueba_clave(c, dirección(pu.clave[0]), pu.n_clave, cierto) entonces
-            apunta_fallo()
+            apunta_fallo(cierto)
             actual.uid_hijo := 0
             devolver DENEGADO
         fin
-        apunta_acierto()
+        apunta_acierto(cierto)
         actual.uid_hijo := c.id
         imprimir1("cuentas: SSH: entra %s (con su contraseña)\n", nat32(dirección(c.nombre[0])))
         devolver c.id
@@ -2909,6 +2915,7 @@ módulo Usuario
                     si no se_lee_sin_admin(a, pd.lba, pd.n) entonces devolver DENEGADO fin
                 fin
                 si pd.n = 0 o pd.n > 128 o no puede(pd.datos, pd.n * SECTOR, n = 64) entonces devolver NO_VALE fin
+                si a >= MAX_DISCOS entonces devolver NO_VALE fin     ; (auditoría 02/12/2026, BAJO) también para el administrador
                 si discos[a].bloque <> SECTOR entonces devolver NO_VALE fin   ; (CD)
                 si n = 64 entonces
                     si no leer_sectores(a, pd.lba, pd.n, puntero(pd.datos)) entonces devolver MAL fin
@@ -3100,7 +3107,10 @@ módulo Usuario
                 devolver SOLO_LECTURA
             fin
             si b <> 0xFFFFFFFF y no puede_escribir(u, ruta) entonces devolver DENEGADO fin     ; (PROTEGE)
-            si b = 0xFFFFFFFF y actual.visita <> 0 y no puede_leer(u, ruta) entonces devolver DENEGADO fin    ; (AUDITORÍA V3) la visita: ni si existe
+            ; (AUDITORÍA V3) la visita: ni si existe. (auditoría 02/12/2026,
+            ; BAJO) ni otro usuario: si un archivo está en la carpeta privada de
+            ; otro, y sus atributos (antes, solo a la visita)
+            si b = 0xFFFFFFFF y no puede_leer(u, ruta) entonces devolver DENEGADO fin
             devolver poner_atributos(u, ruta, b)
         fin
         si no del_escritorio() entonces devolver DENEGADO fin     ; (AUDITORÍA FABLE A2) soltar archivos en el escritorio del dueño

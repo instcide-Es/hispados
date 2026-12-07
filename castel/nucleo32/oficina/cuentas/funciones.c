@@ -2525,7 +2525,9 @@ void fn_llama(ctx *x, int id, ev *a, int n, ev *r)
 
 		TXT(0, s, sn);
 		NUM(1, 0, v);
-		if (v < 0 || v * sn > 32767) {
+		/* (auditoría 02/12/2026, BAJO) también v solo: con un texto vacío,
+		 * v * sn es 0 y REPETIR("";1E15) daba unos 2^31 pasos */
+		if (v < 0 || v > 32767 || v * sn > 32767) {
 			ev_err(r, ER_VALOR);
 			return;
 		}

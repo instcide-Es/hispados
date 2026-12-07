@@ -95,10 +95,21 @@ int guion_memoria_kb = 8192;            /* lo más que puede usar el JavaScript 
 static char reg_buf[8192];
 static u32 n_reg;
 static char reg_ruta[300];
+/* (auditoría 02/12/2026, BAJO) lo escrito en SURFJS.LOG en esta vez: hasta
+ * 1 MB, y luego un renglón que lo dice (una página con console.log en un
+ * bucle llenaba el disco) */
+#define REG_TOPE (1u << 20)
+static u32 reg_escrito;
 static void reg_vacia(void) {
   FILE *f;
+  static const char corte[] = "[registro] SURFJS.LOG llega a 1 MB: lo que sigue no se apunta\r\n";
   if (!n_reg || !reg_ruta[0]) { n_reg = 0; return; }
-  if ((f = fopen(reg_ruta, "ab"))) { fwrite(reg_buf, 1, n_reg, f); fclose(f); }
+  if (reg_escrito < REG_TOPE && (f = fopen(reg_ruta, "ab"))) {
+    if (reg_escrito + n_reg <= REG_TOPE) fwrite(reg_buf, 1, n_reg, f);
+    else fwrite(corte, 1, sizeof corte - 1, f);
+    fclose(f);
+  }
+  reg_escrito = reg_escrito + n_reg > REG_TOPE ? REG_TOPE : reg_escrito + n_reg;
   n_reg = 0;
 }
 static void reg(const char *pre, const char *t, u32 n) {
@@ -1696,6 +1707,7 @@ void js_initialise(void) {
   snprintf(reg_ruta, sizeof reg_ruta, "%s\\SURFJS.LOG", surf_datos[0] ? surf_datos : surf_carpeta);     /* (AUDITORÍA P6) */
   snprintf(alm_ruta, sizeof alm_ruta, "%s\\NAVEGA2.ALM", surf_datos[0] ? surf_datos : surf_carpeta);
   if ((f = fopen(reg_ruta, "wb"))) fclose(f);    /* el registro, nuevo cada vez */
+  reg_escrito = 0;
   preludio_bc = compila_interno(dom_js, sizeof dom_js - 1, "dom.js", &n_preludio_bc);
   surf_bc = compila_interno(surf_js, sizeof surf_js - 1, "surf.js", &n_surf_bc);
   if (!preludio_bc || !surf_bc) {

@@ -2314,6 +2314,7 @@ typedef struct mirado {
 	u32 nsec;
 	pe_sec sec[96];
 	int pasos;			/* lo que queda para los huecos largos */
+	int agotado;			/* (auditoría 02/12/2026) se acabaron los pasos: no se ha mirado todo */
 } mirado;
 
 static int casa_seg(const tok *t, u32 largo, const u8 *b, u32 n, u32 p)
@@ -2389,8 +2390,10 @@ static int adelante(const patron *pt, u32 k, u32 fin, mirado *m)
 	if (hi > m->n - sig->largo)
 		hi = m->n - sig->largo;
 	for (p = lo; p <= hi; p++) {
-		if (--m->pasos < 0)
+		if (--m->pasos < 0) {
+			m->agotado = 1;
 			return 0;
+		}
 		if (casa_seg(toks + sig->ini, sig->largo, m->b, m->n, p) && adelante(pt, k + 1, p + sig->largo, m))
 			return 1;
 	}
@@ -2418,8 +2421,10 @@ static int atras(const patron *pt, u32 k, u32 ini, mirado *m)
 	hi = ini - ant->largo - ant->gmin;
 	lo = (ant->gmax == INF || ant->gmax > ini - ant->largo) ? 0 : ini - ant->largo - ant->gmax;
 	for (p = hi + 1; p-- > lo;) {
-		if (--m->pasos < 0)
+		if (--m->pasos < 0) {
+			m->agotado = 1;
 			return 0;
+		}
 		if (casa_seg(toks + ant->ini, ant->largo, m->b, m->n, p) && atras(pt, k - 1, p, m))
 			return 1;
 	}
@@ -3319,6 +3324,11 @@ static int revisa(const fuente *f, const char *nombre, int prof, int contenedor,
 		r->cortado = 1;
 		return 0;
 	}
+	/* (auditoría 02/12/2026, BAJO) si se acabaron los pasos de los huecos
+	 * largos, alguna firma no se ha mirado entera: que se diga (antes salía
+	 * «limpio», y con /ANTES se apuntaba así en REVISADO.TXT) */
+	if (m.agotado)
+		r->sin_mirar++;
 	/* dentro de un ZIP (también con algo delante: lleva «PK\5\6» al final) */
 	if (motor_zip && m.n >= 22 && ((m.n >= 4 && m.b[0] == 'P' && m.b[1] == 'K' && m.b[2] == 3 && m.b[3] == 4) || fin_de_zip(m.b, m.n))) {
 		if (prof >= MAX_PROF) {

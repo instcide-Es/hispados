@@ -186,8 +186,11 @@ módulo Iso
         fin_ := reg[0]
         hay := falso
         k := 0
-        mientras i + 4 <= fin_ hacer
-            si reg[i + 2] < 4 entonces romper fin
+        ; (auditoría 02/12/2026, BAJO) cada entrada del SUSP, entera dentro
+        ; del registro (reg[0]): antes se leía hasta i + reg[i + 2], unos 250
+        ; octetos más allá de reg
+        mientras i + 5 <= fin_ hacer
+            si reg[i + 2] < 4 o i + reg[i + 2] > fin_ entonces romper fin
             si reg[i] = 'N' y reg[i + 1] = 'M' y reg[i + 4] yb 0x06 = 0 entonces
                 j := i + 5
                 mientras j < i + reg[i + 2] y k + 1 < MAX_LARGO hacer
@@ -216,6 +219,9 @@ módulo Iso
     función nombra(v: nat32)
         variable n, i, k, u: nat32
         n := reg[32]
+        ; (auditoría 02/12/2026, BAJO) el nombre, dentro del registro (reg[0],
+        ; de 34 o más: siguiente_registro): antes, hasta 33 + 255
+        si 33 + n > reg[0] entonces n := reg[0] - 33 fin
         k := 0
         si vols[v].joliet entonces
             i := 0

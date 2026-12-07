@@ -385,6 +385,12 @@ pon T15 =REEMPLAZAR("abcdef";2;3;"X")
 txt T15 aXef
 pon T16 =REPETIR("ab";3)
 txt T16 ababab
+# (auditoría 02/12/2026, BAJO) con un texto vacío también hay tope: antes,
+# unos 2^31 pasos y sin error
+pon AZ90 =REPETIR("";1E15)
+err AZ90 #¡VALOR!
+pon AZ90 =LARGO(REPETIR("";32767))
+num AZ90 0
 pon T17 =TEXTO(1234,5;"#.##0,00")
 txt T17 1.234,50
 pon T18 =TEXTO(0,256;"0,0%")

@@ -361,7 +361,7 @@ módulo Entrada
         texto_negrita(l, form_x, form_y, "Crear un administrador", BLANCO)
         texto(l, form_x, form_y + 20, "Tab: el campo siguiente. Intro: crearlo. Esc: volver.", 0xD3E7FD)
         pinta_campo(l, form_x, form_y + 44, "Nombre:", nuevo_n, 0, falso, foco = 0)
-        pinta_campo(l, form_x, form_y + 108, "Contraseña (al menos 4 letras):", nulo, n1, cierto, foco = 1)
+        pinta_campo(l, form_x, form_y + 108, "Contraseña (al menos 8 letras):", nulo, n1, cierto, foco = 1)
         pinta_campo(l, form_x, form_y + 172, "La misma, otra vez:", nulo, n2, cierto, foco = 2)
         pinta_botón(l, form_x, form_y + 240, 104, "Crear", 0x5CC45E, 0x2A8A3C)
         pinta_botón(l, form_x + 120, form_y + 240, 104, "Volver", 0x8FA6C4, 0x5F7699)
@@ -546,7 +546,7 @@ módulo Entrada
         c := de_id(ids[elegido])
         si c = nulo entonces devolver falso fin
         si c.clave[0] <> 0 entonces
-            si espera_por_fallos() > 0 entonces
+            si espera_por_fallos(falso) > 0 entonces
                 aviso := "Demasiados intentos: espere un poco y pruebe otra vez."
                 llenar(clave, 128, 0)
                 n_clave := 0
@@ -561,14 +561,14 @@ módulo Entrada
                 pulso()
             fin
             si no comprueba_clave(c, clave, n_clave, falso) entonces
-                apunta_fallo()
+                apunta_fallo(falso)
                 llenar(clave, 128, 0)
                 n_clave := 0
                 si falta_argon entonces aviso := "No se puede comprobar: falta ARGON2.BIN." sino aviso := "La contraseña no es esa. Pruebe otra vez." fin
                 escribir("entrada: contraseña que no vale\n")
                 devolver falso
             fin
-            apunta_acierto()
+            apunta_acierto(falso)
         fin
         cierra_entrada()
         abre_sesión(c.id)
@@ -790,7 +790,7 @@ módulo Entrada
             si w[0] = '1' entonces
                 escribir("Nombre del administrador: ")
                 lee_línea_texto(nombre, MAX_NOMBRE_C)
-                escribir("Su contraseña (al menos 4 letras): ")
+                escribir("Su contraseña (al menos 8 letras): ")
                 si lee_clave_texto(0, c1, 128, n1) entonces
                     escribir("Otra vez: ")
                     si lee_clave_texto(0, c2, 128, n2) entonces
@@ -819,7 +819,7 @@ módulo Entrada
                 sino si cu.clave[0] = 0 entonces
                     imprimir1("%s\n", nat32(texto_ra(RA_SIN_CLAVE)))
                 sino
-                    si espera_por_fallos() > 0 entonces dormir(espera_por_fallos()) fin
+                    si espera_por_fallos(falso) > 0 entonces dormir(espera_por_fallos(falso)) fin
                     escribir("Su contraseña: ")
                     si lee_clave_texto(0, clave, 128, n_clave) entonces
                         escribir("Comprobando...\n")
@@ -846,7 +846,7 @@ módulo Entrada
     ; (CLAVES, 0.8.17) EL PRIMER ARRANQUE EN LA CONSOLA DE TEXTO: lo instalado
     ; sin HISPA.INI ni usuarios, arrancado sin escritorio (la entrada de
     ; modo texto del menú del disco). Lo mismo que el asistente del
-    ; escritorio, en texto: el nombre y la contraseña dos veces (al menos 6
+    ; escritorio, en texto: el nombre y la contraseña dos veces (al menos 8
     ; letras; el teclado español: ñ, \, @...), o sin contraseña si se dice
     ; que sí a sabiendas, y entonces si entra solo al encender. Crea HISPA.INI
     ; y el primer usuario, ADMINISTRADOR (Usuario.crea_primer_usuario), y
@@ -880,7 +880,7 @@ módulo Entrada
             fin
             solo := falso
             si bloq_mayús() entonces escribir("(Ojo: Bloq Mayús está puesto.)\n") fin
-            escribir("Su contraseña (al menos 6 letras; Intro sola: sin contraseña): ")
+            escribir("Su contraseña (al menos 8 letras; Intro sola: sin contraseña): ")
             si no lee_clave_texto(0, c1, 128, n1) entonces
                 limpia_formulario()
                 seguir
@@ -973,25 +973,25 @@ módulo Entrada
             cu := por_nombre(nombre)
             si cu = nulo entonces
                 escribir("No hay ningún usuario que se llame así.\n")
-                apunta_fallo()
+                apunta_fallo(falso)
             sino si cu.clave[0] = 0 entonces
                 abre_sesión(cu.id)
                 devolver cu.id
             sino
-                si espera_por_fallos() > 0 entonces
+                si espera_por_fallos(falso) > 0 entonces
                     escribir("Demasiados intentos: un momento...\n")
-                    dormir(espera_por_fallos())
+                    dormir(espera_por_fallos(falso))
                 fin
                 escribir("Contraseña: ")
                 si lee_clave_texto(0, clave, 128, n_clave) entonces
                     escribir("Comprobando...\n")
                     si comprueba_clave(cu, clave, n_clave, falso) entonces
                         llenar(clave, 128, 0)
-                        apunta_acierto()
+                        apunta_acierto(falso)
                         abre_sesión(cu.id)
                         devolver cu.id
                     fin
-                    apunta_fallo()
+                    apunta_fallo(falso)
                     si falta_argon entonces escribir("No se puede comprobar: falta ARGON2.BIN.\n") sino escribir("La contraseña no es esa.\n") fin
                 fin
                 llenar(clave, 128, 0)

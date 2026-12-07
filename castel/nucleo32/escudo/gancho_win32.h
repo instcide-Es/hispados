@@ -28,13 +28,19 @@ static inline unsigned escudo_llamada(unsigned n, unsigned a, unsigned b, unsign
 	return r;
 }
 
+extern char letra_sistema;	/* (principal.c) la unidad del sistema */
+
 /* 1: no abrirlo (Escudo ha encontrado algo y no se ha pedido abrirlo igual) */
 static int escudo_antes(const char *ruta)
 {
-	static const char *const sitios[2] = { "\\HISPA\\ESCUDO.BIN", "\\ESCUDO.BIN" };
+	/* (auditoría 02/12/2026, BAJO) solo el de \HISPA de la unidad del
+	 * sistema (letra_sistema, de busca_carpeta en principal.c): antes se
+	 * buscaba en la unidad de trabajo (42), y un USB con su propio
+	 * ESCUDO.BIN (en \HISPA o en la raíz) se saltaba la revisión */
+	static const char *const sitios[1] = { "\\HISPA\\ESCUDO.BIN" };
 	char prog[32], args[300];
-	unsigned u = escudo_llamada(42, 0, 0, 0), t, m, i, k, j;	/* 42: la unidad de trabajo */
-	for (k = 0; k < 2; k++) {
+	unsigned u = (unsigned char)letra_sistema, t, m, i, k, j;
+	for (k = 0; k < 1; k++) {
 		const char *s = sitios[k];
 		prog[0] = (char)(u >= 'a' && u <= 'z' ? u - 32 : u >= 'A' && u <= 'Z' ? u : 'C');
 		prog[1] = ':';

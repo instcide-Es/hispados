@@ -111,7 +111,12 @@ int main(int argc, char **argv)
 		if (c->cargar(archivo, (c_u32)n, error, sizeof error)) {
 			fprintf(stderr, "zx_nativo: %s\n", error);
 			free(archivo);
-			return 3;
+			if (!getenv("ZX_TRAS_ERROR"))
+				return 3;
+			/* (auditoría 02/12/2026) como frontal.c: suelta el archivo y
+			 * sigue (el «reset» y los cuadros, sin lo que no ha cargado) */
+			archivo = 0;
+			c->reiniciar();
 		}
 	} else
 		c->reiniciar();
