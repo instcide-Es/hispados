@@ -648,7 +648,8 @@ SISTEMA = [
     # llamada 172, el fondo de escritorio). Con ella, el menú (PINTURA.MNU,
     # tipo=Multimedia) y Mi equipo («Editar con Pintura», los .PCX) la usan
     # (VFAT, 0.8.18) 2.0.2: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
-    ('pintura', '2.0.2', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
+    # (0.8.19) 2.0.3: (auditoría del 02/12, BAJOS) la oficina común y stb_truetype con sus topes
+    ('pintura', '2.0.3', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
         ('PINTURA.BIN', r'\HISPA\PINTURA.BIN'), ('PINTURA.TXT', r'\HISPA\PINTURA.TXT'),
         ('PINTURA.MNU', r'\HISPA\MENU\PINTURA.MNU'), ('PINTURA.ICP', r'\HISPA\MENU\PINTURA.ICP')]),
     # [WIN32] los programas de Windows de 32 bits y DirectX (docs/pentium/WIN32.md)
@@ -886,7 +887,8 @@ OPCIONALES = [
     # (0.8.17) 1.0.1: AES-256 (R6) con la norma: el «hash 2.B» se paraba una ronda tarde a veces y uno de
     # cada veinte PDF cifrados no se abría fuera (qpdf: «invalid password»); lo cifrado así se sigue abriendo
     # (VFAT, 0.8.18) 1.0.2: los nombres largos al guardar («\\DOCUMENT\\Nuevo documento.pdf»): pide la base 0.8.18
-    ('pdf', '1.0.2', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
+    # (0.8.19) 1.0.3: (auditoría del 02/12, BAJOS) stb_truetype con sus topes
+    ('pdf', '1.0.3', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
      'base >= ' + VERSION_0818, [
         ('PDF.BIN', r'\HISPA\PDF.BIN'), ('HISPAPDF.BIN', r'\HISPA\HISPAPDF.BIN'), ('PDF/LEEME.TXT', r'\HISPA\PDF\LEEME.TXT'),
         ('MENU/HISPAPDF.MNU', r'\HISPA\MENU\HISPAPDF.MNU'), ('MENU/HISPAPDF.ICP', r'\HISPA\MENU\HISPAPDF.ICP')]),
@@ -905,7 +907,8 @@ OPCIONALES = [
     # (CUENTAS32) Cuentas 2, la hoja de cálculo de 32 bits (castel/nucleo32/oficina/cuentas/paquete.sh;
     # tipo «oficina»): con ella instalada, el menú y Mi equipo la usan en lugar del Cuentas de Hispa-386
     # (VFAT, 0.8.18) 2.0.1: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
-    ('cuentas', '2.0.1', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
+    # (0.8.19) 2.0.2: (auditoría del 02/12, BAJOS) las funciones con sus topes
+    ('cuentas', '2.0.2', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
      'base >= ' + VERSION_0818, [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
