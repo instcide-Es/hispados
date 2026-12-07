@@ -1152,6 +1152,17 @@ mkdir $A $A/ref $A/sal
 if python3 -I $AQUI/ccastel.py $AQUI/compilador/castel.cas -o $A/c1.asm > $T/comp.txt 2>&1 && nasm -f bin $A/c1.asm -o $A/CASTEL.EXE 2>> $T/comp.txt; then
   ok "paso 1: ccastel.py compila el compilador (castel.cas -> CASTEL.EXE, $(stat -c %s $A/CASTEL.EXE) octetos)"
 else ko "el compilador en Castel no compila: $(head -1 $T/comp.txt)"; fi
+# (CASTEL16-AIRE) el segmento de datos de CASTEL.EXE (modelo grande) comparte sus
+# 64 K con la pila, y nadie avisa si se acaba: la cabecera del .EXE dice cuánto
+# ocupan los datos (64 K menos lo que pide de más, en párrafos) y lo que queda es
+# la pila. La cuenta más honda de las pruebas, AZAR32P, necesitaba unos 38,1 K de
+# pila (con 38.048 octetos salía mal y con 38.176, bien); se pide que queden al
+# menos 40 K (40.960 octetos): unos 2 K por encima de eso. Con los textos de las
+# rutinas de apoyo en el segmento de código (apoyotx.cas) quedan unos 49,7 K
+PILA16=$(python3 -I -c "import struct, sys; d = open(sys.argv[1], 'rb').read(); print(65536 - (0x1000 - struct.unpack('<H', d[10:12])[0]) * 16)" $A/CASTEL.EXE 2> /dev/null)
+if [ -n "$PILA16" ] && [ "$PILA16" -ge 40960 ]; then
+  ok "CASTEL.EXE: el segmento de datos deja $PILA16 octetos para la pila (hacen falta al menos 40.960: AZAR32P necesita unos 38,1 K)"
+else ko "CASTEL.EXE: el segmento de datos solo deja ${PILA16:-?} octetos para la pila (hacen falta al menos 40.960: AZAR32P necesita unos 38,1 K); ver CASTEL32.md, «riesgo conocido»"; fi
 # dos disquetes: en A: la biblioteca en \BIB (la de 32 bits en \BIB32), los
 # módulos de ejemplo en \PARTES, los de la semilla de Hispa-Pentium,
 # los ejemplos, la biblioteca entera (--todo), ENSAMBLA, los errores y el
