@@ -13,3 +13,7 @@ siguientes se hacen cambiando lo que hay en la memoria.
 - Una memoria puede llevar \boot\grub\desde-cd.cfg: si esta, se usa ese menu
   en vez de \boot\grub\grub.cfg (para un menu solo para cuando se arranca
   desde este CD).
+- Las imagenes de disquete (*.IMG) que haya en la carpeta \ARRANQUE de una
+  memoria salen en el menu y se arrancan con MEMDISK (se cargan en la
+  memoria y hacen de disquete A: para la BIOS): Hispa-DOS, Hispa-8086...
+  Lo que se escriba en ese disquete se pierde al apagar.
