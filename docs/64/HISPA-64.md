@@ -13171,3 +13171,24 @@ lo libre baja a 58,7 MB porque PANEL, MTLS y SFTPD van en la unidad en memoria
 una línea de «Se reinicia el equipo» mezclada en el puerto serie. De paso, la
 e1000 con menos de 512 MB usa 256 búferes de recibir y no 1024.
 
+**Otra vez, sobre la fusión con lo de Claude 1** (f54aeaae: `seg-servidor`,
+`seg-servidor-r` con cb9e6e85 y dfdc5c28, lo abierto del P1 y la revisión del
+Panel; 07/12/2026, en el PC): **622 bien y 3 mal** (más pruebas que en la
+vuelta de 564/1: las del Panel con nginx-panel y PHP-FPM de verdad, la
+reserva de puertos, caduca= a 90 días...). Los 3 mal no son de lo nuevo:
+
+- «el registro» (`eco 0`) de la parte qemu: viejo, sale igual con el núcleo
+  de 2edbc396 (lo comprobó Claude 1); no se cuenta.
+- «los vetos» de la parte qemu (con la llave buena se entró durante el veto
+  de 20 s): de tiempo, con el PC cargado (Claude 1 pasaba pruebas a la vez).
+  La parte qemu, repetida dos veces sobre lo mismo: **28 bien, 0 mal** las
+  dos (también «el registro»).
+- la etapa 13, el escritorio con cuentas: se paró al escribir la contraseña
+  de la cuenta nueva tras «pantalla de entrada: 3 cuentas» (teclas por el
+  monitor de QEMU con el PC cargado); VENTANAS no cambia en esta rama.
+
+Una vuelta anterior (sobre b727c895, parada a medias para probar la fusión)
+dio un mal en la prueba de 128 MB: MLIBS, sqlite en /tmp (`cerrado y abierto
+otra vez: -1`); seis arranques sueltos de 128 MB (con el núcleo nuevo y el de
+antes) y esta vuelta, bien. Con 128 MB quedan 58,6 MB libres: va justo.
+

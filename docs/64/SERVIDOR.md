@@ -1661,6 +1661,16 @@ ML-KEM, el catálogo, el núcleo y el Panel P1 + M1-M6) va fusionada en
 panel solo tras comprobar su BLAKE2b. El SSHD nuevo necesita el núcleo nuevo
 (PR_SET_NO_NEW_PRIVS de verdad): van juntos en la rama.
 
+Después, `seg-servidor-r` (los mismos 9 arreglos rebasados sobre aac02069,
+más cb9e6e85 y dfdc5c28) va fusionada también (abf53350 y f54aeaae). Lo de
+cb9e6e85 (caduca= a 90 días, la serie inicial obligatoria, HORAD +1094/+1095)
+ya estaba hecho aquí de forma equivalente: los conflictos eran esas mismas
+líneas y se quedó lo de esta rama, sin cambiar el árbol. dfdc5c28 entra
+limpio: **execve no eleva si el uid efectivo es de servicio** (antes solo
+miraba el real; A3), **SSHD nunca veta el /64 por el que se llega a este
+equipo** (getsockname: su red y la de su router; B4) y **un veto de /64 dura
+como mucho 1 h y no se dobla** (B6).
+
 ### 19.1 Decisiones de Carlos, en el código
 
 - **`caduca=` del catálogo: 90 días** por omisión (`catalogo64.py firma ...
@@ -1698,6 +1708,13 @@ configuraciones); el `open_basedir` de cada web por `[PATH=]`; que desde PHP
 no se lee otra web ni su `server`; y que **desde PHP, escuchar en el 8443 o
 el 8089 da EACCES** (en otro puerto, sí). Las pruebas cogen el `nginx.conf`
 del repositorio, no el del paquete construido.
+
+### 19.4 La batería entera sobre la fusión (f54aeaae)
+
+En el PC de Albinyana: **622 bien, 3 mal** (antes, 564/1). Ninguno de lo
+nuevo: «el registro» (viejo, igual con 2edbc396), «los vetos» (de tiempo:
+la parte qemu repetida dos veces da 28/0) y el escritorio con cuentas de la
+etapa 13 (las teclas con el PC cargado). Detalle en HISPA-64.md §75.
 
 **El fallo que solo se veía en QEMU**: la configuración del nginx del panel
 salía **cortada** (`jb_fmt` cortaba en silencio a 2047 octetos y ese texto es
