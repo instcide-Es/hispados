@@ -13,8 +13,9 @@ Un programa en C (**PANEL**, musl estático, sin PHP ni nada de fuera: si PHP
 o MariaDB se rompen, el panel sigue) partido en **dos procesos que no se
 fían el uno del otro**:
 
-    navegador ──TLS 1.3 PQ──▶ nginx :8443 ──HTTP──▶ PANELD 127.0.0.1:8090 ──socket de Unix──▶ AYUDANTE (uid 0)
-                                (uid 130)            (uid 150, «panel»)                       lista CERRADA de acciones
+    navegador ──TLS 1.3 PQ──▶ nginx del panel :8443 ──socket de Unix──▶ PANELD ──socket de Unix──▶ AYUDANTE (uid 0)
+                              (servicio nginx-panel,    (SO_PEERCRED)      (uid 150)                lista CERRADA de acciones
+                               uid 150, NO el de las webs)
 
 - **PANELD** (`PANEL --servicio`, servicio `panel`, usuario `panel` = uid
   150): habla HTTP/1.1 con el mundo (lo que llega de nginx), sirve la
@@ -88,14 +89,37 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
    administrador): se frena, con 5 fallos en 10 minutos, una espera de 15 s
    que se dobla (hasta 4 minutos), **salvo desde las IP de siempre de la
    cuenta** (las que ya entraron bien: `conocidas.txt`). Lo que se rechaza
-   por esa espera cuenta para la IP. La IP es la de la conexión; detrás de
-   nginx, la de `X-Real-IP`, **solo** si la conexión viene de 127.0.0.1 y
-   trae la marca de nginx (`X-Hispa-Nginx`: un secreto de 256 bits que el
-   ayudante pone en el `sitio.conf` del panel, que solo lee uid 130): un
-   proceso del equipo que hable con 127.0.0.1:8090 no puede decir que es
-   otra IP. Nunca se veta 127.0.0.1. La contraseña siempre pasa por Argon2id
-   (también con una cuenta que no existe o que no es de administrador: el
-   tiempo y el mensaje son los mismos).
+   por esa espera cuenta para la IP. **La IP** [auditoría srv-c, A1/M2]: el
+   nginx del panel habla con PANELD por un socket de Unix
+   (`/casa/.servicios/panel/nginx.sock`, en la carpeta del panel: en
+   Hispa-64 solo la ven los procesos del uid 150) y PANELD mira con
+   `SO_PEERCRED` que el otro lado sea su uid; solo por ahí se cree
+   `X-Real-IP` (que pone nginx con `$remote_addr`). Por TCP (127.0.0.1:8090,
+   cualquier proceso del equipo) la IP es la de la conexión, diga lo que diga
+   `X-Real-IP`. No hay marca secreta (la de antes, `X-Hispa-Nginx`, la podía
+   leer PHP, y `/api/nginx-secreto` la daba sin sesión: fuera). nginx no sabe
+   mandar el PROXY protocol en `proxy_pass` de HTTP (solo en `stream`, que no
+   va compilado): por eso la cabecera, y la confianza, por el socket.
+   **127.0.0.1 y ::1** no se vetan en el cortafuegos ni son «de siempre» de
+   nadie, pero con 5 fallos en 10 minutos esperan en el ayudante (30 s que se
+   doblan, hasta 15 min) [M3]. Tampoco se vetan 0.0.0.0, ::, multidifusión
+   ni 255.255.255.255 [M2]. **IPv6**: cuando 3 direcciones distintas del
+   mismo /64 han acabado vetadas, se veta el /64 entero
+   (`veta=[PREFIJO::]/64:S`); si el núcleo aún no sabe esa orden (da error),
+   se sigue vetando dirección a dirección. La tabla de fallos no olvida las
+   que tienen una espera o un veto en marcha. La contraseña siempre pasa por
+   Argon2id (también con una cuenta que no existe o que no es de
+   administrador: el tiempo y el mensaje son los mismos).
+   **Confirmar con el código** (`reconfirma`, el 2FA reciente): mira los
+   vetos, y con 5 códigos malos la sesión se cierra [M4].
+   **Las sesiones** se cierran (y con ellas, sus terminales: el ayudante mata
+   el grupo de la shell) al salir, al caducar (lo mira cada segundo, aunque
+   no haya peticiones), al cerrarlas desde Seguridad, al cambiar la
+   contraseña (todas las terminales de la cuenta, también la de esta
+   sesión) y si la cuenta deja de ser de administrador, se borra o pierde el
+   2FA (se mira en cada petición) [M6, B5]. La terminal lleva el CSRF en
+   `Sec-WebSocket-Protocol` (`hispa-terminal, csrf-…`), no en la dirección
+   (que queda en los registros) [B8].
 8. **Solo por Tailscale** (`Seguridad → Solo por Tailscale`): el puerto del
    panel (8443) se abre en el cortafuegos con `:tunel` (solo lo que llega por
    Tailscale o WireGuard) en vez de `:todos`. Desde Internet, el puerto ni
@@ -107,7 +131,11 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
 |---|---|---|
 | `/casa/.hispa/panel/panel.txt` | los ajustes: `puerto=8443`, `desde=tunel\|todos`, `alta_web=codigo\|si\|no`, `sesion_min=30` | ayudante |
 | `/casa/.hispa/panel/conocidas.txt` | las IP desde las que ha entrado bien cada cuenta (las 200 últimas) | ayudante |
-| `/casa/.hispa/panel/nginx.secreto` | la marca de nginx (X-Hispa-Nginx) | ayudante (0600) |
+| `/casa/.hispa/panel/nginx-panel.hash` | el BLAKE2b de la configuración del nginx del panel (se mira antes de cada recarga) | ayudante (0600) |
+| `/casa/.conf/nginx-panel/nginx.conf`, `openssl.cnf` | la configuración del nginx del panel (sin secretos) | ayudante (root; la leen todos) |
+| `/casa/.conf/php/webs.ini` | el `open_basedir` de cada web (`[PATH=webs/DOMINIO]`) | ayudante (root; lo lee PHP-FPM) |
+| `/casa/.servicios/nginx-panel/` | la clave y el certificado del panel, acme.sh del panel (`acme/`), el reto HTTP-01 (`reto/`) | uid 150 (ni nginx de las webs ni PHP la ven) |
+| `/casa/.hispa/servicios/nginx-panel.servicio` | el nginx del panel (`usuario=panel`) | ayudante |
 | `/casa/.hispa/panel/2fa.txt` | por cuenta: el secreto TOTP (base32), el último paso usado y los códigos de recuperación (BLAKE2b con sal); los códigos de alta de la consola (BLAKE2b, una hora) | ayudante (0600) |
 | `/casa/.hispa/panel/tareas/` | lo que dicen las tareas largas (copias, certificados, actualizaciones) | ayudante |
 | `/casa/.hispa/panel/copias.txt`, `/casa/.hispa/servicios/cron.txt` | las copias programadas y las tareas programadas | ayudante |
@@ -219,32 +247,61 @@ no hace las de en medio; hacia atrás, no repite.
 
 ## 8. nginx delante del panel
 
-Con el paquete `nginx` (rama h64srv-pila), el ayudante escribe
-`/casa/.servicios/nginx/webs/_panel/sitio.conf`:
+[auditoría srv-c, A1] **El panel tiene su propio nginx** (otro proceso del
+mismo programa `NGINX`, el servicio `nginx-panel`, como `panel`, uid 150),
+no el de las webs. Antes iba en `webs/_panel/` del nginx de las webs, del uid
+`web` (130), que es también el de PHP-FPM: cualquier web PHP comprometida
+leía la clave TLS y la marca, y podía reescribir el `server` del panel. Con
+los permisos no se arregla: el núcleo decide el dueño por la ruta (una
+carpeta es de un solo uid y los demás ni la ven, SERVIDOR.md §10.1), y nginx
+y PHP tienen que compartir las webs, así que tienen el mismo uid. Lo que se
+separa es el panel:
 
-    server {
-        listen 8443 ssl;  listen [::]:8443 ssl;  http2 on;
-        server_name _;
-        ssl_certificate     /casa/.servicios/nginx/webs/_panel/certificado/fullchain.pem;
-        ssl_certificate_key /casa/.servicios/nginx/webs/_panel/certificado/clave.pem;
-        client_max_body_size 32m;
-        location / {
-            proxy_pass http://127.0.0.1:8090;
-            proxy_http_version 1.1;
-            proxy_set_header Host $http_host;
-            proxy_set_header X-Real-IP $remote_addr;
-            proxy_set_header X-Hispa-Nginx SECRETO;   # la marca (§2.7)
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection $hispa_panel_upgrade;
-            proxy_read_timeout 300s;
-        }
-    }
+- `/casa/.conf/nginx-panel/nginx.conf`: su configuración entera. La escribe
+  el ayudante (root), la leen todos (no tiene secretos), nadie más la
+  cambia; antes de cada recarga el ayudante la compara (BLAKE2b) con la que
+  escribiría y con el apuntado, y si no es la suya, la rehace y lo apunta.
+- `/casa/.servicios/nginx-panel/`: su carpeta (uid 150): `clave.pem` y
+  `fullchain.pem` (la clave nace aquí: el certificado propio lo hace
+  `OPENSSL` como `panel`; el de Let's Encrypt, acme.sh como `panel` con su
+  casa en `acme/`), `reto/`, `tmp/`, `registros/`, `nginx.pid`.
+- `/casa/.hispa/servicios/nginx-panel.servicio`: lo escribe el ayudante al
+  poner nginx delante; el gestor lo lee (`lee`) y lo arranca (o
+  `activa nginx-panel` si no estaba en marcha); las recargas, `NGINX -t` y
+  `-s reload` como `panel`.
 
-(TLS 1.3 con X25519MLKEM768, lo de `nginx.conf` del paquete.) El
+Su `server`: `listen 8443 ssl` (y `[::]`), `proxy_pass
+http://unix:/casa/.servicios/panel/nginx.sock:;`, `X-Real-IP $remote_addr`,
+`Upgrade`/`Connection` para la terminal, HSTS, 33 MB de cuerpo; y otro en
+`127.0.0.1:8089` que solo sirve `/.well-known/acme-challenge/` de `reto/`: el
+nginx de las webs, en el 80, le pasa los retos que no tiene
+(`location @hispa_reto_panel` en `nginx.conf` del paquete y en cada
+`sitio.conf`), y así acme.sh del panel no escribe en las webs. El nginx de
+las webs ya solo incluye `webs/*.*/sitio.conf` (dominios). Al arrancar, si el
+ayudante encuentra el `webs/_panel` de antes, lo pasa a la papelera de las
+webs **sin la clave** y deja pendiente rehacer el nginx del panel con un
+certificado nuevo (**la huella cambia**: `ADMIN PANEL huella`).
+
+**El `open_basedir` de cada web**: `/casa/.conf/php/webs.ini` (del ayudante;
+PHP-FPM lo lee por `PHP_INI_SCAN_DIR`, en `php-fpm.servicio`), una sección
+`[PATH=…/webs/DOMINIO]` por web con `open_basedir` = su carpeta (y
+`/autoridades.pem`), y sus sesiones y temporales dentro
+(`webs/DOMINIO/.sesiones`, `.tmp`: nginx solo sirve `publico/`). Se rehace al
+crear o borrar una web y al arrancar (y si cambia, se reinicia php-fpm si
+estaba en marcha). Lo de `php-fpm.conf` (las webs enteras) queda como el
+límite de fuera.
+
+Lo que queda: PHP y el nginx de las webs siguen siendo el mismo uid y
+`webs/DOMINIO/sitio.conf` es suyo: una web comprometida puede cambiar la
+configuración del nginx de las webs (p. ej. ponerle un `listen 8443` para
+quitarle el puerto al del panel cuando este no esté en marcha). Lo bueno
+sería que los `sitio.conf` también los escribiera root fuera de las webs.
+
+(TLS 1.3 con X25519MLKEM768, como en `nginx.conf` del paquete.) El
 certificado: uno propio (el navegador avisa la primera vez, como en aaPanel)
-hecho con la orden `OPENSSL` del paquete `acme`, o el de un dominio de
-verdad (acme.sh). Abrir el puerto: `cf_abrir=8443/tcp:tunel` (solo
-Tailscale) o `:todos`.
+hecho con la orden `OPENSSL` del paquete `acme`, o el de panel.DOMINIO con
+Let's Encrypt. Abrir el puerto: `cf_abrir=8443/tcp:tunel` (solo Tailscale) o
+`:todos`.
 
 Sin nginx (las pruebas, o si nginx se rompe): `PANEL --servicio --directo
 IP:PUERTO` escucha en esa IP (solo con esa opción explícita, y avisa en el
@@ -260,7 +317,7 @@ programa `PANEL` en la unidad, y en `/sistema/servicios/` (o en
 `limite_procesos=40`) y `cron.servicio` (uid 0). Luego:
 
     ADMIN PANEL alta anamaria              (el código de alta del 2FA, una hora)
-    (en el panel: Seguridad → «Poner nginx delante (TLS)»: webs/_panel/sitio.conf,
+    (en el panel: Seguridad → «Poner nginx delante (TLS)»: el nginx del panel,
      su certificado propio con OPENSSL y el puerto 8443 abierto solo por Tailscale)
 
 y en el navegador, `https://IP-DE-TAILSCALE:8443/`. Sin nginx (o para probar):
@@ -285,8 +342,11 @@ solo pruebas).
   `_panel` no), el 2FA reciente (403 y confirmar; el código ya usado no),
   Tareas (una con un salto de línea escondido, no), los códigos de
   recuperación (uno vale una vez), cerrar las demás sesiones, salir, los
-  vetos (sin la marca de nginx no se cree X-Real-IP; con ella, 5 fallos →
-  `veta=IP:600`), ninguna contraseña en los registros, **CRON** (una tarea de
+  vetos (por TCP no se cree X-Real-IP y 127.0.0.1 espera tras 5 fallos; por
+  el socket del nginx del panel, 5 fallos → `veta=IP:600`; 3 direcciones de un
+  /64 → `veta=[PREFIJO::]/64:600`), lo de la auditoría srv-c (el nginx del
+  panel aparte y su hash, el `webs/_panel` de antes fuera, `webs.ini`,
+  M1, M4, M6, B1, B3, B5, B8), ninguna contraseña en los registros, **CRON** (una tarea de
   verdad en el minuto), una copia de una web (tar, se guardan N), las bases
   de datos con un MARIADB de mentira (lo que se le pide; un nombre con
   «\`; DROP», no) e **importar de un aaPanel** (un `default.db` de SQLite).
@@ -323,7 +383,7 @@ Lo que se ha hecho caso:
   `NGINX -t` antes de reiniciar (si no pasa, se deja como estaba).
 - **Cron de root**: cada tarea nueva pide el 2FA reciente; nada de saltos de
   línea ni letras de control; el «cuándo», analizado entero.
-- **X-Real-IP**: solo con la marca de nginx (§2.7).
+- **X-Real-IP**: solo por el socket del nginx del panel, con su uid (§2.7).
 - **El bloqueo de la cuenta como arma**: no hay bloqueo, hay freno, y no
   frena desde las IP de siempre (§2.7).
 - **Fijación de sesión**: la galleta solo existe tras el 2FA; lo de antes
@@ -367,7 +427,7 @@ Lo que no, y por qué:
 
 - **Detrás del nginx real** (paquete de h64srv-pila): `Seguridad → Poner nginx
   delante` (la acción `panel-nginx`, con el 2FA reciente) escribe
-  `webs/_panel/sitio.conf` (como uid 130), hace el certificado propio con la
+  (antes) `webs/_panel/sitio.conf` (como uid 130; ahora, el nginx del panel: §8), hace el certificado propio con la
   orden `OPENSSL` del paquete `acme` (P-256, 10 años, con su `openssl.cnf`),
   pasa `NGINX -t` como «web» y reinicia nginx. El panel queda en
   `https://…:8443` con **TLS 1.3 y X25519MLKEM768** (openssl s_client 3.5 lo

@@ -108,8 +108,8 @@ d.csrf = j['datos'].get('csrf', '')
 j = d.api('panel-nginx')
 huella = j['datos'].get('huella', '')
 open(sys.argv[4], 'w').write(huella)
-mira(j['estado'] == 'bien' and '8443' in j['texto'] and 'reiniciado' in j['texto'] and 'solo por Tailscale' in j['texto'] and re.fullmatch(r'([0-9A-F]{2}:){31}[0-9A-F]{2}', huella),
-     'panel-nginx: webs/_panel/sitio.conf, el certificado propio (OPENSSL del paquete acme), NGINX -t como «web», nginx reiniciado; solo por Tailscale; y la huella SHA-256', j)
+mira(j['estado'] == 'bien' and '8443' in j['texto'] and 'el nginx del panel' in j['texto'] and 'solo por Tailscale' in j['texto'] and re.fullmatch(r'([0-9A-F]{2}:){31}[0-9A-F]{2}', huella),
+     'panel-nginx: el nginx del panel aparte (servicio nginx-panel, uid «panel»; /casa/.conf/nginx-panel/nginx.conf), el certificado propio (OPENSSL del paquete acme, como «panel»), NGINX -t; solo por Tailscale; y la huella SHA-256', j)
 time.sleep(3)
 # lo de por omisión: desde fuera de Tailscale (la red de QEMU), el 8443 ni contesta
 try:

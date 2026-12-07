@@ -2,8 +2,12 @@
 # php-fpm.servicio - Hispa-Servidor, fase 1: PHP-FPM (paquete «php»), para
 # las webs de nginx: en 127.0.0.1:9000 (solo desde el propio equipo).
 # Su carpeta: /casa/.servicios/php-fpm (sesiones/ y tmp/).
+# El open_basedir de cada web (su carpeta, webs/DOMINIO/; sus sesiones y
+# temporales, dentro): /casa/.conf/php/webs.ini, secciones [PATH=] que escribe
+# el ayudante del Panel (uid 0; PHP no lo puede cambiar). docs/64/PANEL.md
 descripcion=PHP para las webs (PHP-FPM, en 127.0.0.1:9000)
 orden=PHP-FPM -F -O -p /casa/.servicios/php-fpm -y /php-fpm.conf -c /php.ini
+entorno=PHP_INI_SCAN_DIR=/casa/.conf/php
 usuario=web
 limite_procesos=64
 reinicio=siempre

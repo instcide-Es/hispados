@@ -660,7 +660,8 @@
       const j = await api('sesion');
       if (j.estado !== 'bien') return;
       if (!j.datos.fresco && !(await pide2fa())) return;
-      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/terminal?csrf=' + encodeURIComponent(csrf));
+      // (el CSRF va en Sec-WebSocket-Protocol, no en la dirección: no queda en los registros)
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/terminal', ['hispa-terminal', 'csrf-' + csrf]);
       ws.binaryType = 'arraybuffer';
       ws.onopen = () => { est.className = 'estado bien'; est.textContent = '✔ Conectada'; lin.disabled = false; lin.focus(); };
       ws.onmessage = (e) => pon(dec.decode(e.data, { stream: true }));
