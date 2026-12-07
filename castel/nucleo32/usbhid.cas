@@ -63,6 +63,8 @@ módulo Usbhid
         k_largo: nat32                          ; los octetos de ese informe
         k_dichos: nat32                         ; los informes ya apuntados en el registro (los 12 primeros)
         sordo: bool                             ; una interfaz que solo se lee (lo que llega no se usa)
+        llegados, fallados: nat32               ; (CD-USB-2.1) los informes que han llegado y las veces que su tubería ha fallado
+        diag_dichos, diag_cuándo: nat32         ; (CD-USB-2.1) las veces que se ha apuntado cómo va su tubería (12, cada 5 s) y cuándo toca
     fin
 
     ; (MULTIMEDIA) los mandos de juegos USB (HID genéricos: joystick, mando,
@@ -428,6 +430,7 @@ módulo Usbhid
             apunta1("usb: teclado (aparato %u): no deja el protocolo de informes: va con el de arranque\n", a)
             devolver
         fin
+        vuelca_descriptor()                     ; (CD-USB-2.1) el de la interfaz del teclado, al registro
         hids[n].k_desc := cierto
         si hids[n].largo < hids[n].k_largo entonces hids[n].largo := hids[n].k_largo fin
         si hids[n].largo > 64 entonces hids[n].largo := 64 fin
@@ -919,6 +922,7 @@ módulo Usbhid
         interfaz := aparatos[a].interfaces[k].número
         llenar(puntero(nat32(dirección(hids[n]))), tamaño(Hid), 0)
         hids[n].aparato := a
+        hids[n].interfaz := interfaz
         hids[n].teclado := aparatos[a].interfaces[k].protocolo = 1
         hids[n].largo := aparatos[a].extremos[e].paquete
         si hids[n].largo > 64 entonces hids[n].largo := 64 fin
@@ -1104,6 +1108,37 @@ módulo Usbhid
         fin
     fin
 
+    ; (CD-USB-2.1) cómo va la tubería de interrupción de ese teclado o ratón
+    ; (en una OHCI): los informes llegados y los fallos; su ED (a quién, la
+    ; cola, la cabeza —bit 0: parada; bit 1: la alternancia— y el siguiente),
+    ; el TD pedido (sus 4 bits altos: cómo acabó; F: aún sin hacer) y la
+    ; lista periódica de la controladora. Solo al registro.
+    variable dt: arreglo [12] de nat32
+    variable renglón_t: arreglo [200] de byte
+    función dice_tubería(ref h: Hid)
+        variable d: arreglo [4] de nat32
+        si no tubo_diag(h.tubo, dt) entonces devolver fin
+        d[0] := h.aparato
+        d[1] := h.interfaz
+        d[2] := h.llegados
+        d[3] := h.fallados
+        formatear(renglón_t, 200, "usb: tubería de interrupción (aparato %u, interfaz %u): %u informes, %u fallos;", d)
+        apunta_solo(renglón_t)
+        formatear(renglón_t, 200, " ED %08X %08X %08X %08X;", dt)
+        apunta_solo(renglón_t)
+        d[0] := dt[4]
+        d[1] := dt[5]
+        d[2] := dt[6]
+        d[3] := dt[10]
+        formatear(renglón_t, 200, " TD %08X; HcControl %08X, HcPeriodicStart %u (al arrancar %u),", d)
+        apunta_solo(renglón_t)
+        d[0] := dt[7]
+        d[1] := dt[8]
+        d[2] := dt[9]
+        formatear(renglón_t, 200, " HcPeriodCurrentED %08X, trama %u, tabla %08X\n", d)
+        apunta_solo(renglón_t)
+    fin
+
     ; la tarea que recoge los informes: cada centésima mira las tuberías
     función atiende(nada: nat32)
         variable i: nat32
@@ -1114,6 +1149,7 @@ módulo Usbhid
                     r := tubo_mira(hids[i].tubo, hids[i].largo)
                     si r <> T_ESPERA entonces
                         si r > 0 entonces
+                            hids[i].llegados := hids[i].llegados + 1
                             hids[i].seguidos := 0       ; (TABLETA-3) era un fallo de paso: cuenta
                             informes := informes + 1
                             si hids[i].sordo entonces
@@ -1139,10 +1175,20 @@ módulo Usbhid
                             fin
                         sino si r < 0 entonces
                             fallos_tubo := fallos_tubo + 1
+                            hids[i].fallados := hids[i].fallados + 1
                             hids[i].seguidos := hids[i].seguidos + 1
                         fin
                         tubo_pide(hids[i].tubo, hids[i].largo)
                     fin
+                fin
+            fin
+            ; (CD-USB-2.1) cómo va la tubería de cada uno, al registro: cada 5 s
+            ; durante su primer minuto (solo las de las OHCI)
+            para i desde 0 hasta MAX_HID - 1 hacer
+                si hids[i].usado y hids[i].bt = 0 y hids[i].diag_dichos < 12 y tics >= hids[i].diag_cuándo entonces
+                    hids[i].diag_cuándo := tics + 500
+                    hids[i].diag_dichos := hids[i].diag_dichos + 1
+                    dice_tubería(hids[i])
                 fin
             fin
             ; (0.8.10) las luces, si han cambiado (Bloq Num, Bloq Mayús)

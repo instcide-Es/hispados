@@ -1,4 +1,4 @@
-CD «ARRANQUE DESDE USB 2.0» (Hispa-Pentium) - tools/cd-arranque-usb-2
+CD «ARRANQUE DESDE USB 2.1» (Hispa-Pentium) - tools/cd-arranque-usb-2
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
 QUÉ ES
@@ -45,6 +45,55 @@ CÓMO VA
 3. Lo que hay en la memoria manda: los programas y los servicios se cargan
    de X:. Para probar programas o servicios nuevos basta copiarlos a la
    memoria; solo si cambia el NÚCLEO hay que grabar otro CD.
+
+EL CD 2.1: LO QUE DIJO EL TRAVELMATE DE VERDAD CON EL 2.0 (07/12/2026)
+(su ARRANQUE.TXT: Pruebas/Pendientes/Acer-TravelMate-632XV/CD-Arranque-USB-2/
+resultados/ARRANQUE-1.TXT)
+1. La memoria (346D:5678, velocidad plena, en la OHCI 0) no se vio en los
+   90 s y sí después: «no se deja enumerar (paso 1), 50 veces (la última, de
+   la manera 0); código 5 (no contesta), HcRhPortStatus 00130101h; al
+   reintentarlo, sí (de la manera 1)». Esa memoria no contesta si lo primero
+   es SET_ADDRESS (la manera 0) y se suelta del puerto (CSC y PESC); con el
+   descriptor antes (la manera 1, la de Windows) va a la primera. Pero tras
+   fallar la 0, el reinicio del puerto la pillaba suelta y las otras maneras
+   ni se probaban; al volver, el puerto avisaba, y otra vez la 0... hasta
+   que una vez el reinicio la pilló enchufada. Arreglado (usb.cas, usbcal.cas):
+   - en las OHCI se empieza por la manera 1 (Usb.manera_ohci; la que vaya
+     se queda la primera); luego la 0 y la 2;
+   - si tras un fallo el aparato no está, se le espera hasta 2 s (OHCI y
+     UHCI) antes de dejar las otras maneras sin probar;
+   - lo enchufado y sin enumerar se reintenta por tiempo (cada 2 s, 8 veces)
+     también en las OHCI y las UHCI, no solo cuando el puerto avisa;
+   - y tras cada rearranque de una OHCI en marcha (vigila), corriente a los
+     puertos otra vez (el HCR deja el concentrador raíz como recién encendido).
+   Se reproduce en QEMU con «usbprueba=sorda0» (lo enchufado en una OHCI no
+   contesta a la manera 0 y «no está» durante 1 s): con «usbcomo20» no se
+   ve nunca; sin él, al arrancar.
+2. El teclado inalámbrico (receptor compuesto 1997:2433, velocidad plena,
+   teclado en la interfaz 0 y ratón y multimedia en la 1): se enumera, pasa
+   al protocolo de informes (8 octetos, sin identificador), acepta sus luces
+   (el control va)... y no llega NI UN informe. No era lo del identificador:
+   las transferencias de interrupción no acaban. Como a granel y control sí
+   van en esa misma OHCI, lo que falla es la lista periódica. Dos remedios:
+   - (por omisión) ya operativa, se escriben OTRA VEZ HcFmInterval,
+     HcPeriodicStart y HcLSThreshold, siempre (como los BSD): hay
+     controladoras que no hacen caso de ellos mientras están suspendidas tras
+     el HCR, y con HcPeriodicStart a 0 la lista periódica no se atiende
+     nunca. Antes solo se reponía FmInterval si se leía a 0, y a la M5237 ni
+     eso. HIPÓTESIS: QEMU no lo imita (atiende la lista periódica valga lo
+     que valga HcPeriodicStart) y no se puede comprobar sin el equipo;
+   - «tubosgranel» (una entrada del menú): las tuberías de interrupción van
+     en la lista a granel, detrás del ED de trabajo, que en ese equipo sí
+     funciona. Probado en QEMU (se teclea a la vez que se lee la memoria).
+   Y el diagnóstico, en ARRANQUE.TXT: el descriptor de la interfaz del
+   teclado, sus 12 primeros informes y, cada 5 s durante el primer minuto de
+   cada teclado o ratón de una OHCI, «usb: tubería de interrupción (aparato,
+   interfaz): N informes, F fallos; ED...; TD...; HcControl, HcPeriodicStart
+   (y cómo estaba al arrancar: 0 = perdido), HcPeriodCurrentED, la trama y
+   la tabla del HCCA».
+3. «usbcomo20» (la entrada de reserva, con «tecladoarranque»): el USB como
+   en el CD 2.0 (la manera 0 primero, sin esperas ni reintentos por tiempo,
+   sin reponer HcPeriodicStart ni la corriente).
 
 OTRAS OPCIONES NUEVAS DE LA LÍNEA DEL NÚCLEO
   solousb1           solo USB 1.1: las xHCI no se tocan y las EHCI se apartan

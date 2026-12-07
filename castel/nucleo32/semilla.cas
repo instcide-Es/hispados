@@ -1307,6 +1307,10 @@ módulo Semilla
             Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
             Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
             Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
+            Usb.como_20 := buscar(línea_del_cargador(), "usbcomo20") <> nulo             ; (CD-USB-2.1) la entrada de reserva: el USB como en el CD 2.0
+            Usb.tubos_granel := buscar(línea_del_cargador(), "tubosgranel") <> nulo        ; (CD-USB-2.1) los teclados y ratones de las OHCI, por la lista a granel
+            si Usb.tubos_granel entonces apunta0("usb: «tubosgranel» en la línea del cargador: en las OHCI, los teclados y los ratones se leen por la lista a granel (no por la periódica)\n") fin
+            Usb.prueba_sorda0 := buscar(línea_del_cargador(), "usbprueba=sorda0") <> nulo   ; (CD-USB-2.1) las pruebas
             Usb.solo_usb1 := buscar(línea_del_cargador(), "solousb1") <> nulo            ; («CD Arranque desde USB 2») solo OHCI y UHCI
             si Usb.solo_usb1 entonces apunta0("usb: «solousb1» en la línea del cargador: solo USB 1.1 (OHCI y UHCI); las xHCI no se tocan y las EHCI se apartan (sus puertos, para las UHCI y las OHCI)\n") fin
             Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar

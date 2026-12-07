@@ -1,4 +1,4 @@
-ARRANQUE DESDE USB 2.0 - Hispa-Pentium @VERSION@ (nucleo: sello @SELLO@)
+ARRANQUE DESDE USB 2.1 - Hispa-Pentium @VERSION@ (nucleo: sello @SELLO@)
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
 Para los PC cuya BIOS solo arranca del CD (el Acer TravelMate 632XV).
@@ -27,6 +27,9 @@ EL MENU
  - la primera entrada (sola a los 10 segundos): 800 x 600;
  - a 1024 x 768 (la pantalla del TravelMate) y a la medida de la pantalla;
  - sin USB 2 ni 3: solo USB 1.1 (OHCI y UHCI);
+ - DE RESERVA: como el CD 2.0 (el USB y el teclado, como antes);
+ - SI EL TECLADO USB NO ESCRIBE: el teclado y el raton USB, leidos por la
+   lista a granel de la controladora (no por la periodica);
  - las de pruebas: el teclado USB como antes, sin PC Card, sin sonido, sin
    red, sin discos, sin ACPI;
  - el interprete de ordenes y la consola del nucleo (modo texto);

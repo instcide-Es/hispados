@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # tools/cd-arranque-usb-2/hacer.sh ISO
-# Hace el CD «Arranque desde USB 2.0»: el NÚCLEO de Hispa-Pentium en el CD y
+# Hace el CD «Arranque desde USB 2.1» (el 2.0 con lo aprendido en el TravelMate): el NÚCLEO de Hispa-Pentium en el CD y
 # todo lo demás en la memoria USB. Para los PC cuya BIOS solo arranca del CD
 # (el Acer TravelMate 632XV: Phoenix de 2002, USB 1.1 OHCI de ALi).
 #
@@ -87,7 +87,7 @@ entrada() {     # rótulo, núcleo, línea, [gfxpayload]
 {
   cat <<G
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# CD «Arranque desde USB 2.0» (Hispa-Pentium $VERSION): el nucleo, del CD
+# CD «Arranque desde USB 2.1» (Hispa-Pentium $VERSION): el nucleo, del CD
 # (GRUB lo lee por la BIOS, sin tocar el USB); lo demas, de la memoria USB,
 # que la lee el nucleo con sus controladores (tools/cd-arranque-usb-2).
 set timeout=10
@@ -98,6 +98,8 @@ G
   entrada "Lo mismo, a 1024 x 768 (la pantalla del TravelMate)" ESCRIT10.BIN "escritorio $U amedida" "1024x768x32;1024x768x24;1024x768x16;auto"
   entrada "Lo mismo, a la medida de la pantalla" ESCRIT8.BIN "escritorio $U amedida" auto
   entrada "Lo mismo, sin USB 2 ni 3: solo USB 1.1 (OHCI y UHCI)" ESCRIT8.BIN "escritorio $U solousb1"
+  entrada "DE RESERVA: como el CD 2.0 (el USB y el teclado, como antes)" ESCRIT8.BIN "escritorio $U usbcomo20 tecladoarranque"
+  entrada "SI EL TECLADO USB NO ESCRIBE: el teclado y el raton USB, leidos de otra manera" ESCRIT8.BIN "escritorio $U tubosgranel"
   entrada "Pruebas: el teclado USB con el protocolo de arranque (como hasta la 0.8.19)" ESCRIT8.BIN "escritorio $U tecladoarranque"
   entrada "Pruebas: sin encender las tarjetas PC Card de 16 bits (la CF)" ESCRIT8.BIN "escritorio $U sinpccard16"
   entrada "Pruebas: sin tocar las ranuras PC Card" ESCRIT8.BIN "escritorio $U sincardbus"
@@ -142,5 +144,5 @@ TXT
 cp /usr/share/common-licenses/GPL-3 $W/cd/GPL-3.TXT
 cp $RAIZ/LICENSE $W/cd/GPL-2.TXT
 rm -f "$ISO"
-grub-mkrescue -d /usr/lib/grub/i386-pc -o "$ISO" $W/cd -- -volid ARRANQUE_USB_2 > $W/mkrescue.txt 2>&1 || { cat $W/mkrescue.txt; exit 1; }
+grub-mkrescue -d /usr/lib/grub/i386-pc -o "$ISO" $W/cd -- -volid ARRANQUE_USB_21 > $W/mkrescue.txt 2>&1 || { cat $W/mkrescue.txt; exit 1; }
 echo "hacer.sh: $ISO, $(($(stat -c %s "$ISO") / 1024)) KB; núcleo $VERSION, sello ${SELLO##* }"

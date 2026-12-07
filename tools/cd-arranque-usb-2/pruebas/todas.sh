@@ -66,13 +66,24 @@ TRAS=2 $P otro 180 -device pci-ohci,id=o -drive if=none,id=m,file=otro.img,forma
 mira otro "el núcleo del CD es 0.8.19; la memoria USB trae 0.8.20" "lo dice"; mira otro "GRABE EL CD NUEVO" "manda grabar el CD nuevo"; mira otro "escritorio: en marcha" "y sigue"
 echo "-- 7b. Lo que se ve en la pantalla con el aviso del núcleo (a los 19 s): aviso.png --"
 foto aviso 19 -device pci-ohci,id=o -drive if=none,id=m,file=otro.img,format=raw -device usb-storage,bus=o.0,drive=m
-echo "-- 8. El intérprete de órdenes de la memoria y el teclado español, por un teclado USB en la OHCI --"
-N=teclado
+echo "-- 7c. La entrada de reserva (como el CD 2.0) --"
+ENTRADA=4 $P reserva 150 -device pci-ohci,id=o $(mem reserva) -device usb-storage,bus=o.0,drive=m
+mira reserva "usbcomo20" "la entrada de reserva"; mira reserva "escritorio: en marcha" "llega al escritorio"; escribible reserva
+echo "-- 7d. Como en el TravelMate de verdad: la memoria no contesta a la manera 0 y se suelta 1 s (usbprueba=sorda0) --"
+echo "   con el CD 2.1 (la manera 1 primero): tiene que verla al arrancar"
+CD=cdusb2-s.iso $P sorda 150 -device pci-ohci,id=o $(mem sorda) -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0
+mira sorda "se ha enumerado de la manera 1" "enumerada como Windows"; mira sorda "escritorio: en marcha" "llega al escritorio"; escribible sorda
+if serie sorda | grep -qF "NO SE VE la memoria USB"; then mal "sorda: ha tenido que esperarla"; else ok "sorda: sin esperas (la ve al arrancar)"; fi
+echo "   con la entrada de reserva (como el 2.0): se reproduce lo del TravelMate (no la ve)"
+CD=cdusb2-s.iso ENTRADA=4 TRAS=1 $P sorda20 60 -device pci-ohci,id=o $(mem sorda20) -device usb-storage,bus=o.0,drive=m
+mira sorda20 "NO SE VE la memoria USB" "reproducido: como el 2.0, no la ve"
+prueba_teclado() {    # NOMBRE CD: las órdenes de la memoria con un teclado USB en la OHCI (junto a la memoria), y el teclado español
+local N=$1
 cp --sparse=always mem.img $N.img
-CD=cdusb2-p.iso setsid bash $AQUI/q.sh $N 200 -device pci-ohci,id=o -drive if=none,id=m,file=$N.img,format=raw -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0 &
+CD=$2 setsid bash $AQUI/q.sh $N 200 -device pci-ohci,id=o -drive if=none,id=m,file=$N.img,format=raw -device usb-storage,bus=o.0,drive=m -device usb-kbd,bus=o.0 &
 Q=$!
 sleep 5
-for k in $(seq 1 12); do python3 -I $AQUI/mon.py $N.mon "sendkey down" > /dev/null 2>&1; done
+for k in $(seq 1 14); do python3 -I $AQUI/mon.py $N.mon "sendkey down" > /dev/null 2>&1; done
 python3 -I $AQUI/mon.py $N.mon "screendump $N-menu.ppm" "sendkey ret" > /dev/null 2>&1
 for i in $(seq 1 120); do grep -aq 'X:\\>' $N.sal 2> /dev/null && break; sleep 1; done
 sleep 4
@@ -81,7 +92,7 @@ import socket, sys, time
 s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(.3); s.recv(4096)
 for k in ['e', 'c', 'h', 'o', 'spc', 'semicolon', 'alt_r-grave_accent', 'alt_r-2', 'spc', 'shift-semicolon', 'ret']:
     s.send(('sendkey %s\n' % k).encode()); time.sleep(.4)
-time.sleep(3)
+time.sleep(9)
 s.send(b'screendump teclado.ppm\n'); time.sleep(1)
 s.send(b'quit\n'); time.sleep(.5)
 PY
@@ -89,8 +100,18 @@ wait $Q 2> /dev/null
 for f in $N-menu teclado; do convert $f.ppm $f.png 2> /dev/null; rm -f $f.ppm; done
 mira $N "X:\\>" "el intérprete de órdenes, de X:"
 mira $N "en el protocolo de informes, por su descriptor" "el teclado USB, por su descriptor"
+mcopy -n -i $N.img@@1048576 ::ARRANQUE.TXT $N.arr 2> /dev/null; iconv -f CP437 -t UTF-8 $N.arr > $N.arr8 2> /dev/null
+if grep -q "tubería de interrupción (aparato 1, interfaz 0): [1-9][0-9]* informes, 0 fallos" $N.arr8; then ok "$N: el diagnóstico de la tubería, en ARRANQUE.TXT ($(grep -c 'tubería de interrupción' $N.arr8) veces)"; else mal "$N: el diagnóstico de la tubería"; fi
+grep -m2 "tubería de interrupción" $N.arr8 | cut -c1-330
 if serie $N | grep -a -A2 'echo ' | grep -qxF 'ñ\@ Ñ'; then ok "$N: TECLADO ESPAÑOL (ñ, \\ y @) por el teclado USB"; else mal "$N: el teclado español"; fi
+}
+echo "-- 8. El intérprete de órdenes de la memoria y el teclado español, por un teclado USB en la OHCI (la lista periódica) --"
+prueba_teclado teclado cdusb2-p.iso
+N=teclado
 mira $N "entendido 1; identificador 1; modificadores en el octeto 1; teclas desde el 3, 6; informe de 9 octetos" "el analizador, con un receptor con identificador"
 mira $N "da modificadores 02 y teclas 04 00" "su informe, bien pasado"
 mira $N "se deja pasar: EE" "el informe de multimedia no se toma por teclas"
+echo "-- 9. Lo mismo con «tubosgranel» (el teclado, por la lista a granel, a la vez que la memoria) --"
+prueba_teclado granel cdusb2-g.iso
+mira granel "se leen por la lista a granel" "«tubosgranel» dicho"
 } 2>&1 | tee RESULTADO.txt

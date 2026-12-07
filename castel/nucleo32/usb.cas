@@ -86,6 +86,16 @@ módulo Usb
     ; primera), la de ECM aunque la primera sea de una clase que se atiende
     público variable sin_red_usb: bool
     público variable prefiere_ecm: bool
+    ; (CD-USB-2.1) la manera de enumerar que se prueba PRIMERO en las OHCI: 1,
+    ; como Windows (su descriptor antes que la dirección); si otra va, pasa a
+    ; ser ella. En el TravelMate 632XV la memoria USB (346D:5678) no contestaba
+    ; nunca a la manera 0 (la dirección lo primero) y se soltaba del puerto;
+    ; a la 1 sí, pero solo se llegaba a probar si el reinicio de después la
+    ; pillaba enchufada: 50 intentos y minuto y medio para verla.
+    público variable manera_ohci: nat32 = 1
+    público variable tubos_granel: bool         ; (CD-USB-2.1) «tubosgranel»: en las OHCI, los teclados y ratones por la lista a granel (ohci.cas)
+    público variable como_20: bool              ; (CD-USB-2.1) «usbcomo20»: el USB, como en el CD 2.0 (la entrada de reserva)
+    público variable prueba_sorda0: bool        ; (CD-USB-2.1) «usbprueba=sorda0»: en las OHCI, lo enchufado no contesta a la manera 0 y se suelta 1 s
     público variable solo_usb1: bool            ; («solousb1») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
     público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
     público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
@@ -253,6 +263,18 @@ módulo Usb
         fin
         soltar(cerrojo)
         devolver r
+    fin
+
+    ; (CD-USB-2.1) cómo está la tubería t (solo las de las OHCI: diez
+    ; palabras, Ohci.tubo_diag); falso si no es de una OHCI
+    público función tubo_diag(t: nat32, d: puntero a nat32): bool
+        variable i: nat32
+        si t >= n_tubos entonces devolver falso fin
+        si no tubos[t].usado entonces devolver falso fin
+        i := tubos[t].aparato
+        si aparatos[i].ido o aparatos[i].hc_clase <> HC_OHCI entonces devolver falso fin
+        Ohci.tubo_diag(aparatos[i].hc, tubos[t].suyo, d)
+        devolver cierto
     fin
 
     ; dónde quedan los octetos que llegan por la tubería t
@@ -819,6 +841,12 @@ módulo Usb
                     espera_ms(50)
                 fin
             fin
+            ; (CD-USB-2.1) (pruebas) el aparato que no contesta si lo primero es
+            ; la dirección, y se suelta del puerto un segundo (la memoria del TravelMate)
+            si prueba_sorda0 y esquema = 0 y hc_clase = HC_OHCI y padre = SIN_APARATO entonces
+                Ohci.prueba_ausente := tics + 100
+                devolver no_se_deja(i, 1)
+            fin
             largo := toma_dir()
             si largo = 0 entonces devolver NINGUNO fin
             r := haz_control(aparatos[i], 0x00, PON_DIRECCIÓN, largo, 0, 0)
@@ -873,7 +901,7 @@ módulo Usb
             fallos[f].luego_bien := cierto
             fallos[f].bien_con := esquema + 1
         fin
-        si esquema <> 0 entonces apunta2("usb: lo del puerto %u se ha enumerado de la manera %u (1: como Windows, su descriptor antes que la dirección; 2: despacio)\n", puerto_raíz, esquema) fin
+        si esquema <> 0 o hc_clase = HC_OHCI entonces apunta2("usb: lo del puerto %u se ha enumerado de la manera %u (0: la dirección lo primero; 1: como Windows, su descriptor antes que la dirección; 2: despacio)\n", puerto_raíz, esquema) fin
         si aparatos[i].clase = 9 o (aparatos[i].n_interfaces > 0 y aparatos[i].interfaces[0].clase = 9) entonces
             concentrador(i)
         fin
@@ -994,10 +1022,29 @@ módulo Usb
     ; que da tiempo a los aparatos lentos (como los dos esquemas y los
     ; reintentos de hub_port_init de Linux)
     función enumera_o_reintenta(hc_clase: nat32, hc: nat32, p: nat32, v: nat32): nat32
-        variable r, n0, vez, esq: nat32
+        variable r, n0, vez, esq, k: nat32
+        variable orden: arreglo [3] de nat32
         n0 := fallos_vistos
-        esq := 0
-        si hc_clase = HC_OHCI entonces esq := prueba_manera fin
+        ; (CD-USB-2.1) en las OHCI, las tres maneras por este orden: la que
+        ; va (manera_ohci: de fábrica la 1, la de Windows; o la de
+        ; «usbprueba=maneraN») y luego las otras dos
+        orden[0] := 0
+        orden[1] := 0
+        orden[2] := 0
+        si hc_clase = HC_OHCI entonces
+            orden[0] := manera_ohci
+            si prueba_manera <> 0 entonces orden[0] := prueba_manera fin
+            si orden[0] > 2 entonces orden[0] := 1 fin
+            k := 1
+            para esq desde 0 hasta 2 hacer
+                si esq <> orden[0] y k < 3 entonces
+                    ; (tras la 1, la 0; tras la 0, la 1; la 2, despacio, la última)
+                    orden[k] := esq
+                    k := k + 1
+                fin
+            fin
+        fin
+        esq := orden[0]
         si esq = 2 entonces pausa_control := 3 fin
         r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v, esq)
         pausa_control := 0
@@ -1011,16 +1058,28 @@ módulo Usb
                 caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
                 si no: v := Uhci.puerto_reinicia(hc, p)
             fin
+            ; (CD-USB-2.1) hay aparatos que, si lo primero no les gusta, se
+            ; sueltan del puerto y vuelven al rato (la memoria del TravelMate):
+            ; en USB 1.1 se les espera hasta 2 s antes de darlo por perdido
+            ; (antes, sin esperar, las otras maneras ni se probaban)
+            k := 0
+            mientras v = 0 y k < 10 y no como_20 y (hc_clase = HC_OHCI o hc_clase = HC_UHCI) hacer
+                espera_ms(200)
+                si hc_clase = HC_OHCI entonces v := Ohci.puerto_reinicia(hc, p) sino v := Uhci.puerto_reinicia(hc, p) fin
+                k := k + 1
+            fin
             si v = 0 entonces romper fin
             si vez = 1 entonces espera_ms(50) sino espera_ms(200) fin
-            ; (TRAVELMATE-2) en las OHCI, cada reintento de otra manera: el
-            ; primero, como Windows; el segundo, como siempre pero despacio
-            esq := 0
-            si hc_clase = HC_OHCI entonces esq := vez fin
+            ; (TRAVELMATE-2) en las OHCI, cada reintento de otra manera
+            esq := orden[vez]
             si esq = 2 entonces pausa_control := 3 fin
             r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v, esq)
             pausa_control := 0
-            si r <> NINGUNO entonces romper fin
+            si r <> NINGUNO entonces
+                ; (la que ha ido, la primera de ahora en adelante)
+                si hc_clase = HC_OHCI y prueba_manera = 0 entonces manera_ohci := esq fin
+                romper
+            fin
             vez := vez + 1
         fin
         ; (el mismo fallo, una ficha; si a la segunda o la tercera ha ido, «luego sí»)
@@ -1039,6 +1098,9 @@ módulo Usb
         ; («solousb1») solo USB 1.1: las xHCI ni se tocan y las EHCI se
         ; apartan (ehci.cas), con sus puertos para las UHCI y las OHCI
         Ehci.solo_usb1 := solo_usb1
+        Ohci.como_20 := como_20
+        Ohci.tubos_granel := tubos_granel
+        si como_20 entonces manera_ohci := 0 fin
         a := pci_busca(0x0C0330, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
             si no solo_usb1 entonces
