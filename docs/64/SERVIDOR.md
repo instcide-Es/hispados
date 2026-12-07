@@ -1220,7 +1220,10 @@ En la consola del núcleo: «Equipo: se llama «NOMBRE» (de
 `pruebas_servidor.sh T edicion` (no va en las de siempre: hace la ISO con
 `imagen.sh`, `NUCLEO_DE=T`, y pide los paquetes en `build/paquetes` y
 `build/mariadb`), en QEMU con KVM y el teclado español (`teclas.py`).
-**22 comprobaciones; 22 bien y 0 mal** (07/12/2026, en el PC, unos 8 minutos):
+**22 comprobaciones; 22 bien y 0 mal**, dos vueltas seguidas (07/12/2026, en
+el PC, unos 8 minutos cada una; con esta rama, las demás partes: «anfitrion pq
+firma qemu tls panel», 197 bien y 0 mal; «pila datos», 30 y 0; «panel-pila
+panel-sftp», 20 y 0):
 
 1. **la ISO**: la primera entrada del menú; **la unidad de verdad** (los
    módulos del `grub.cfg` y lo de dentro de `HISPA64.PAQ`): PANEL, INSTALAR,
