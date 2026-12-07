@@ -138,6 +138,37 @@ void hmac_sha1(const uint8_t *k, size_t nk, const void *d, size_t n, uint8_t r[2
 	memset(op, 0, sizeof op);
 }
 
+/* ---- base64 (RFC 4648, sección 4; el saludo del WebSocket) ---- */
+int base64_cod(const uint8_t *d, size_t n, char *s, size_t cabe)
+{
+	static const char A[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	size_t i, k = 0;
+	if ((n + 2) / 3 * 4 + 1 > cabe)
+		return -1;
+	for (i = 0; i + 2 < n; i += 3) {
+		uint32_t v = (uint32_t)d[i] << 16 | (uint32_t)d[i + 1] << 8 | d[i + 2];
+		s[k++] = A[v >> 18];
+		s[k++] = A[(v >> 12) & 63];
+		s[k++] = A[(v >> 6) & 63];
+		s[k++] = A[v & 63];
+	}
+	if (n - i == 1) {
+		uint32_t v = (uint32_t)d[i] << 16;
+		s[k++] = A[v >> 18];
+		s[k++] = A[(v >> 12) & 63];
+		s[k++] = '=';
+		s[k++] = '=';
+	} else if (n - i == 2) {
+		uint32_t v = (uint32_t)d[i] << 16 | (uint32_t)d[i + 1] << 8;
+		s[k++] = A[v >> 18];
+		s[k++] = A[(v >> 12) & 63];
+		s[k++] = A[(v >> 6) & 63];
+		s[k++] = '=';
+	}
+	s[k] = 0;
+	return (int)k;
+}
+
 /* ---- base32 ---- */
 static const char B32[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 

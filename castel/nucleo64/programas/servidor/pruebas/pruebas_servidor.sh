@@ -65,7 +65,7 @@ N64=$(cd "$SRV/../.." && pwd)
 R=$(cd "$N64/../.." && pwd)
 T=${1:?uso: pruebas_servidor.sh T [PARTES]}
 T=$(cd "$T" && pwd)
-PARTES=${2:-anfitrion pq firma qemu tls panel}
+PARTES=${2:-anfitrion pq firma qemu tls panel panel-pila panel-sftp}
 W=$T/servidor; rm -rf "$W"; mkdir -p "$W"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
@@ -1296,6 +1296,175 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   if grep -q "^Casa: cerrada bien" <<< "$v" && grep -q "\[panel-ayudante\] el ayudante acaba" <<< "$v" && ! grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$v"; then
     ok "[panel, QEMU] al apagar: el panel y su ayudante acaban bien; la casa, cerrada bien"
   else ko "[panel, QEMU] al apagar: $(grep -E '^Casa|panel|se ha parado|MAL:' <<< "$v" | tail -4 | paste -sd '|' | cut -c1-400)"; fi
+  fi
+  para_grupos
+fi
+# ---------------------------------------------------------------------------
+# [fase 2, 2.ª vuelta] el Panel Hispa con la pila de verdad: detrás de nginx
+# (panel-nginx: TLS 1.3 poscuántico en 8443) y con MariaDB (crear, copia,
+# borrar y restaurar)
+if [[ " $PARTES " == *" panel-pila "* ]]; then
+  PA=$SRV/panel/pruebas
+  Q=$W/qpp; mkdir -p "$Q"
+  BP=$R/build/paquetes; MPQ=${MARIADB_PAQ:-$R/build/mariadb/paquete/prog}
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for p in nginx/prog/NGINX nginx/prog/nginx.conf acme/prog/OPENSSL; do [ -f "$BP/$p" ] || falta="$falta $p"; done
+  for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO mariadb.servicio; do [ -f "$MPQ/$p" ] || falta="$falta mariadb/$p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy openssl gcc; do command -v $h > /dev/null || falta="$falta $h"; done
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[panel-pila] falta:$falta"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$Q/disco.img; truncate -s 640M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  U=$N64/programas/usuarios
+  gcc -O2 -I"$U" -I"$R/terceros/monocypher" -o "$Q/haz_phc" "$PA/haz_phc.c" "$U/cuentas.c" "$R/terceros/monocypher/monocypher.c" 2> /dev/null
+  CL='Clave-ñ€9x'
+  C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.hispa/panel"
+  echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")" > "$C/.hispa/usuarios"
+  printf 'cf_abrir=8091/tcp:todos,8443/tcp:todos\n' > "$C/.hispa/seguridad.txt"
+  printf 'puerto=8443\ndesde=todos\nalta_web=codigo\nsesion_min=30\n' > "$C/.hispa/panel/panel.txt"
+  CODIGO_ALTA=$(python3 -I -c "
+import hashlib, os, secrets, time, sys
+A = 'abcdefghjkmnpqrstuvwxyz23456789'
+c = ''.join(secrets.choice(A) for _ in range(10)); sal = os.urandom(8)
+h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
+open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 3600, sal.hex(), h))
+print(c[:5] + '-' + c[5:])" "$C/.hispa/panel/2fa.txt")
+  cp "$BP/nginx/paq/servicios/nginx.servicio" "$MPQ/mariadb.servicio" "$C/.hispa/servicios/"
+  for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$C/.hispa/servicios/"; done
+  sed 's|^orden=PANEL --servicio$|orden=PANEL --servicio --directo 0.0.0.0:8091|' "$SRV/panel/servicios/panel.servicio" > "$C/.hispa/servicios/panel.servicio"
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  PX=$((20000 + RANDOM % 20000)); PS=$((PX + 1))
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do MODS="$MODS,$T/prog/$p"; done
+  for p in "$BP"/nginx/prog/* "$BP/acme/prog/OPENSSL"; do MODS="$MODS,$p"; done
+  for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MPQ/$p"; done
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 1500 qemu-system-x86_64 $KV -smp 2 -m 1536 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$PX-:8091,hostfwd=tcp:127.0.0.1:$PS-:8443
+  QP=$PG
+  hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  if esperas "\[panel\] el panel, en 127.0.0.1:8090" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60; then
+    ok "[panel-pila] arrancan el panel, su ayudante, nginx y MariaDB (paquetes de verdad)"
+  else ko "[panel-pila] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|nginx|mariadb' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
+  timeout 1200 python3 -I "$PA/prueba_panel_pila.py" "http://127.0.0.1:$PX" "https://127.0.0.1:$PS" "$CODIGO_ALTA" > "$Q/py.txt" 2>&1
+  grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel-pila] /'
+  BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
+  grep -q "^panel-pila: " "$Q/py.txt" || ko "[panel-pila] la prueba no acaba: $(tail -4 "$Q/py.txt" | paste -sd ' ' | cut -c1-500)"
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$PS -servername panel.hispa > "$Q/s13.txt" 2>&1
+  g=$(grep -o "Negotiated TLS1.3 group: [A-Za-z0-9]*" "$Q/s13.txt")
+  if [ "$g" = "Negotiated TLS1.3 group: X25519MLKEM768" ] && grep -q "subject=CN *= *Panel Hispa" "$Q/s13.txt"; then
+    ok "[panel-pila] openssl s_client $(openssl version | cut -d' ' -f2) al 8443: «$g» (poscuántico), con el certificado propio del panel (CN=Panel Hispa)"
+  else ko "[panel-pila] TLS del 8443: «$g» | $(grep -E 'subject|Protocol|error|alert' "$Q/s13.txt" | head -3 | paste -sd '|')"; fi
+  python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall(b'system_powerdown\n'); time.sleep(0.5)" "$Q/mon.sock" 2> /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
+  if serie "$Q/serie.txt" | grep -q "^Casa: cerrada bien" && ! serie "$Q/serie.txt" | grep -qF "$CL"; then ok "[panel-pila] al apagar, la casa cerrada bien; ninguna contraseña en la consola"
+  else ko "[panel-pila] al apagar: $(serie "$Q/serie.txt" | grep -E '^Casa|MAL' | tail -3 | paste -sd '|')"; fi
+  fi
+  para_grupos
+fi
+# ---------------------------------------------------------------------------
+# [fase 2, 2.ª vuelta] SFTP: SFTPD (el subsistema de SSHD) con el sftp de
+# OpenSSH del anfitrión; y una copia del panel mandada por SFTP (SSH -s) al
+# sshd de OpenSSH del anfitrión
+if [[ " $PARTES " == *" panel-sftp "* ]]; then
+  Q=$W/qps; mkdir -p "$Q"
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SSH SFTPD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy ssh ssh-keygen sftp; do command -v $h > /dev/null || falta="$falta $h"; done
+  SFS=""; for x in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server; do [ -x "$x" ] && SFS=$x && break; done
+  [ -x /usr/sbin/sshd ] && [ -n "$SFS" ] || falta="$falta sshd/sftp-server"
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[panel-sftp] falta:$falta"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$Q/disco.img; truncate -s 160M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/k" -C prueba; ssh-keygen -q -t ed25519 -N '' -f "$Q/kp" -C panel
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/hk"
+  C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.ssh" "$C/.hispa/panel/.ssh" "$C/.servicios/nginx/webs/ejemplo.es/publico" "$C/dentro"
+  cp "$Q/k.pub" "$C/.ssh/authorized_keys"
+  cp "$Q/kp" "$C/.hispa/panel/.ssh/id_ed25519"; cp "$Q/kp.pub" "$C/.hispa/panel/.ssh/id_ed25519.pub"
+  head -c 200000 /dev/urandom > "$C/.servicios/nginx/webs/ejemplo.es/publico/foto.bin"
+  echo "hola (ñ)" > "$C/dentro/hola.txt"
+  printf 'descripcion=Entrar por SSH (la prueba)\norden=SSHD --servicio --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$C/.hispa/servicios/sshd.servicio"
+  # el «otro servidor»: el sshd de OpenSSH del anfitrión, sin root, con sftp-server
+  PO=$((20000 + RANDOM % 20000)); P22=$((PO + 1))
+  mkdir -p "$Q/otro/copias"
+  cp "$Q/kp.pub" "$Q/otro/ak"
+  cat > "$Q/otro/config" <<E
+Port $PO
+ListenAddress 127.0.0.1
+HostKey $Q/hk
+PidFile $Q/otro/sshd.pid
+AuthorizedKeysFile $Q/otro/ak
+StrictModes no
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+Subsystem sftp $SFS
+LogLevel VERBOSE
+E
+  lanza "$Q/otro/sshd.txt" /usr/sbin/sshd -D -f "$Q/otro/config" -E "$Q/otro/sshd.log"
+  printf '# copias\nweb-fuera|web:ejemplo.es|15 3 * * *|2|sftp:%s@10.0.2.2:%s:%s\n' "$(id -un)" "$PO" "$Q/otro/copias" > "$C/.hispa/panel/copias.txt"
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .ssh .servicios dentro ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SSH SFTPD SEGURIDAD ORDENES ENTRAR PANEL; do MODS="$MODS,$T/prog/$p"; done
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22
+  QP=$PG
+  hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -P $P22"
+  esperas "\[sshd\] sshd: escuchando en el puerto 22" 120
+  head -c 300000 /dev/urandom > "$Q/grande.bin"
+  cat > "$Q/b.txt" <<E
+pwd
+ls dentro
+get dentro/hola.txt $Q/hola.txt
+put $Q/grande.bin dentro/grande.bin
+get dentro/grande.bin $Q/vuelto.bin
+mkdir dentro/nueva
+rename dentro/hola.txt dentro/nueva/hola2.txt
+ls dentro/nueva
+-get ../../sistema/HISPA64.BIN $Q/robado1.bin
+-get /../usuarios $Q/robado2.txt
+cd ..
+pwd
+rm dentro/grande.bin
+E
+  # shellcheck disable=SC2086
+  timeout 120 sftp $SO -i "$Q/k" -b "$Q/b.txt" root@127.0.0.1 > "$Q/sftp.txt" 2>&1; c=$?
+  if [ $c = 0 ] && cmp -s "$Q/grande.bin" "$Q/vuelto.bin" && grep -q "hola (ñ)" "$Q/hola.txt" && grep -q "dentro/nueva/hola2.txt" "$Q/sftp.txt" \
+     && ! ls "$Q"/robado* > /dev/null 2>&1 && [ "$(grep -c 'Remote working directory: /$' "$Q/sftp.txt")" = 2 ] && hay "\[sshd\] sshd: 10\.0\.2\.2: sftp"; then
+    ok "[panel-sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) con SSHD de Hispa-64 (el subsistema sftp: SFTPD): bajar, subir y bajar 300 KB iguales, mkdir, rename, rm; «/» es la casa; con «..» no se sale"
+  else ko "[panel-sftp] sftp: $c | $(grep -vE '^sftp>' "$Q/sftp.txt" | head -5 | paste -sd '|' | cut -c1-400) | $(serie "$Q/serie.txt" | grep -a sshd | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+  # la copia programada, mandada por SFTP al otro servidor
+  timeout 120 ssh ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 "PANEL --copia web-fuera" > "$Q/copia.txt" 2>&1; c=$?
+  l=$(ls "$Q/otro/copias"/web-fuera-*.tar 2> /dev/null | head -1)
+  if [ $c = 0 ] && [ -n "$l" ] && tar xOf "$l" publico/foto.bin | cmp -s - "$C/.servicios/nginx/webs/ejemplo.es/publico/foto.bin" && grep -q "por SFTP" "$Q/copia.txt"; then
+    ok "[panel-sftp] «PANEL --copia» en Hispa-64 manda el tar de la web, por SFTP (SSH -s con la llave del panel), al sshd de OpenSSH del anfitrión: llega entero ($(stat -c %s "$l") octetos; la foto, igual)"
+  else ko "[panel-sftp] la copia por SFTP: $c | $(cat "$Q/copia.txt" | paste -sd '|' | cut -c1-400) | $(grep -iE 'error|refused|Accepted|sftp' "$Q/otro/sshd.log" | tail -3 | paste -sd '|')"; fi
+  python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall(b'system_powerdown\n'); time.sleep(0.5)" "$Q/mon.sock" 2> /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
   fi
   para_grupos
 fi

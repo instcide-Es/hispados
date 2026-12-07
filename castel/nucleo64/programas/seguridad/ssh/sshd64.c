@@ -31,7 +31,7 @@
  *   fuera sin hablar.
  * - Dentro: un proceso del usuario (setgroups, setresgid, setresuid; HOME=
  *   /casa/NOMBRE, USER, LOGNAME, HISPA_SIN_ENTRADA=1, SSH_CONNECTION) con el
- *   intérprete ORDENES («shell») o la orden («exec»: un programa de la unidad o
+ *   intérprete ORDENES («shell»), el subsistema «sftp» (SFTPD) o la orden («exec»: un programa de la unidad o
  *   una orden del intérprete). Con /dev/ptmx (las terminales virtuales, que
  *   trae otra rama), en una terminal de verdad; sin ella, por tuberías: SSHD
  *   hace de terminal (el eco, Retroceso, Ctrl+C al grupo, Ctrl+D, los saltos
@@ -1089,6 +1089,24 @@ static int sesion(void)
 					if (lanza(es_exec) < 0) {
 						static const char t[] = "SSHD: no se ha podido arrancar\r\n";
 						envia_datos(1, (const u8 *)t, sizeof t - 1);
+						codigo_hijo = 127 << 8;
+						return termina();
+					}
+					bien = 1;
+				} else if (sl_cad_es(q, nq, "subsystem") && pid_hijo < 0 && abierto) {
+					/* [Panel Hispa] el subsistema «sftp»: SFTPD (sftpd.c), como el usuario,
+					 * en su casa y solo dentro de ella; sin terminal */
+					char sub[32];
+					sl_texto(&l, sub, sizeof sub);
+					if (l.mal || strcmp(sub, "sftp"))
+						goto no_vale;
+					h_copia(orden_exec, "SFTPD", sizeof orden_exec);
+					quiere_pty = 0;
+					if (quiere && envia_canal(SSH_CHANNEL_SUCCESS) < 0)
+						return -1;
+					quiere = 0;
+					h_apunta("%s: sftp", ip_otro);
+					if (lanza(1) < 0) {
 						codigo_hijo = 127 << 8;
 						return termina();
 					}

@@ -93,6 +93,7 @@ void a_copias(pet *p, resp *r);
 void a_copia_pon(pet *p, resp *r);
 void a_copia_quita(pet *p, resp *r);
 void a_copia_ya(pet *p, resp *r);
+void a_copia_llave(pet *p, resp *r);
 void a_importa(pet *p, resp *r);
 void a_panel_nginx(pet *p, resp *r);
 int panel_puerto_publico(void);		/* el de nginx (8443) */
