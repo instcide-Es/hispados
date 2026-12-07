@@ -98,14 +98,17 @@
  * nadie más entraba. Ahora 8 en total (cada entrada hace un Argon2id de
  * 64 MB: 8 son 512 MB como mucho), 2 por IP, y lo que se queda callado
  * cuenta para los vetos (monitor) */
-#define MAX_A_LA_VEZ 8
-#define MAX_POR_IP 2
+#define MAX_A_LA_VEZ 8	/* sin haber entrado todavía */
+#define MAX_POR_IP 2	/* sin haber entrado, de la misma IP */
+#define MAX_TOTAL 40	/* con las sesiones ya dentro (esas no cuentan para los otros dos) */
 #define CALLADA_S 10	/* s: una conexión que dura esto sin intercambio, a los vetos */
 
 extern char **environ;
 
 static struct ssh S;
 static u8 m[SSH_CABE];
+static int fd_dentro = -1;	/* (auditoría 07/12/2026) al padre: «ya ha entrado» */
+static void avisa_dentro(void);
 static char casa_raiz[200] = "/casa", ruta_seg[300], ruta_llave[300], ip_otro[64], llaves_arg[300];
 
 /* [fase 1] una dirección, IPv4 (como ::ffff:a.b.c.d) o IPv6 */
@@ -1406,6 +1409,8 @@ static int monitor(int mfd, pid_t red, u32 s)
 		}
 		mon_fd = mfd;
 		S.firma_fuera = firma_por_monitor;
+		if (fd_dentro >= 0)
+			close(fd_dentro), fd_dentro = -1;
 		_exit(dentro_sesion(s));
 	}
 	h_cerrar_red(s);
@@ -1414,6 +1419,7 @@ static int monitor(int mfd, pid_t red, u32 s)
 		close(mfd);
 		return 1;
 	}
+	avisa_dentro();	/* (auditoría 07/12/2026) ya no ocupa un hueco de «sin entrar» */
 	/* (el monitor, mientras dure: solo firma, y como mucho una vez por minuto) */
 	{
 		u32 ultima = 0;
@@ -1455,6 +1461,7 @@ static int conexion(u32 s, const dirip *ip)
 			h_cerrar_red(s);
 			return 2;	/* [servidor] (no ha sabido entrar: cuenta para los vetos) */
 		}
+		avisa_dentro();
 		return dentro_sesion(s);
 	}
 	/* [fase 1] la separación de privilegios */
@@ -1467,6 +1474,8 @@ static int conexion(u32 s, const dirip *ip)
 	if (red == 0) {
 		/* el hijo de la red: sin la llave del equipo, sin las contraseñas, uid 110 */
 		close(par[0]);
+		if (fd_dentro >= 0)	/* (que no pueda decir «ya ha entrado») */
+			close(fd_dentro), fd_dentro = -1;
 		mon_fd = par[1];
 		crypto_wipe(S.host_secreta, 64);
 		cu_borra(U, sizeof U);
@@ -1579,14 +1588,28 @@ static int acepta(int l, int ms, dirip *ip)
 	return s;
 }
 
-/* cuántas conexiones vivas hay de esa IP */
-static int de_esa(const void *tabla, unsigned n, const dirip *ip)
+/* (auditoría 07/12/2026) cada conexión viva: de qué IP, y si ya ha entrado
+ * (lo dice el monitor por la tubería fd: «S»); las que han entrado no
+ * cuentan para MAX_A_LA_VEZ ni MAX_POR_IP (un administrador con varias
+ * sesiones), como MaxStartups de OpenSSH */
+struct hueco { pid_t pid; dirip ip; int fd; int dentro; };
+
+static void avisa_dentro(void)
 {
-	const struct { pid_t pid; dirip ip; } *q = tabla;
+	if (fd_dentro >= 0) {
+		if (write(fd_dentro, "S", 1) < 0) {}
+		close(fd_dentro);
+		fd_dentro = -1;
+	}
+}
+
+/* cuántas sin entrar hay de esa IP (ip NULL: de todas) */
+static int sin_entrar(const struct hueco *q, unsigned n, const dirip *ip)
+{
 	unsigned k;
 	int c = 0;
 	for (k = 0; k < n; k++)
-		if (q[k].pid && !memcmp(&q[k].ip, ip, sizeof *ip))
+		if (q[k].pid && !q[k].dentro && (!ip || !memcmp(&q[k].ip, ip, sizeof *ip)))
 			c++;
 	return c;
 }
@@ -1597,7 +1620,7 @@ static int servicio(int una)
 	dirip ip;
 	int hijos = 0;
 	char h[64];
-	static struct { pid_t pid; dirip ip; } de_quien[MAX_A_LA_VEZ * 4];
+	static struct hueco de_quien[MAX_TOTAL];
 
 	if (l < 0) {
 		h_apunta("no se puede escuchar en el puerto %u (¿ya hay otro?)", puerto);
@@ -1624,6 +1647,10 @@ static int servicio(int una)
 					if (WIFEXITED(st) && WEXITSTATUS(st) == 2)
 						fallo_de(&de_quien[k].ip);
 					de_quien[k].pid = 0;
+					if (de_quien[k].fd >= 0)
+						close(de_quien[k].fd);
+					de_quien[k].fd = -1;
+					de_quien[k].dentro = 0;
 					break;
 				}
 		}
@@ -1636,34 +1663,63 @@ static int servicio(int una)
 		}
 		/* (auditoría 07/12/2026) primero los huecos (si no, los reintentos
 		 * rechazados contaban para el límite por minuto de esa IP) */
-		if (hijos >= MAX_A_LA_VEZ || de_esa(de_quien, sizeof de_quien / sizeof *de_quien, &ip) >= MAX_POR_IP || demasiadas(&ip)) {
+		{	/* las que ya han entrado (el monitor lo ha dicho) */
+			unsigned k;
+			for (k = 0; k < MAX_TOTAL; k++)
+				if (de_quien[k].pid && !de_quien[k].dentro && de_quien[k].fd >= 0) {
+					char c;
+					if (read(de_quien[k].fd, &c, 1) == 1) {
+						de_quien[k].dentro = 1;
+						close(de_quien[k].fd);
+						de_quien[k].fd = -1;
+					}
+				}
+		}
+		if (hijos >= MAX_TOTAL || sin_entrar(de_quien, MAX_TOTAL, NULL) >= MAX_A_LA_VEZ
+		    || sin_entrar(de_quien, MAX_TOTAL, &ip) >= MAX_POR_IP || demasiadas(&ip)) {
 			char t[64];
 			dir_a_texto(&ip, t, sizeof t);
-			if (hijos >= MAX_A_LA_VEZ)
-				h_apunta("%s: ya hay %d a la vez: no se atiende", t, MAX_A_LA_VEZ);
-			else if (de_esa(de_quien, sizeof de_quien / sizeof *de_quien, &ip) >= MAX_POR_IP)
-				h_apunta("%s: ya tiene %d a la vez: no se atiende", t, MAX_POR_IP);
+			if (hijos >= MAX_TOTAL)
+				h_apunta("%s: ya hay %d a la vez: no se atiende", t, MAX_TOTAL);
+			else if (sin_entrar(de_quien, MAX_TOTAL, NULL) >= MAX_A_LA_VEZ)
+				h_apunta("%s: ya hay %d sin entrar: no se atiende", t, MAX_A_LA_VEZ);
+			else if (sin_entrar(de_quien, MAX_TOTAL, &ip) >= MAX_POR_IP)
+				h_apunta("%s: ya tiene %d sin entrar: no se atiende", t, MAX_POR_IP);
 			else
 				h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
 			h_cerrar_red(s);
 			continue;
 		}
 		{
-			pid_t p = fork();
+			int pd[2] = { -1, -1 };
+			pid_t p;
+			if (pipe2(pd, O_CLOEXEC | O_NONBLOCK))
+				pd[0] = pd[1] = -1;
+			p = fork();
 			if (p == 0) {
 				close(l);
+				if (pd[0] >= 0)
+					close(pd[0]);
+				fd_dentro = pd[1];
 				_exit(conexion(s, &ip));
 			}
+			if (pd[1] >= 0)
+				close(pd[1]);
 			if (p > 0) {
 				unsigned k;
 				hijos++;
-				for (k = 0; k < sizeof de_quien / sizeof *de_quien; k++)
+				for (k = 0; k < MAX_TOTAL; k++)
 					if (!de_quien[k].pid) {
 						de_quien[k].pid = p;
 						de_quien[k].ip = ip;
+						de_quien[k].fd = pd[0];
+						de_quien[k].dentro = 0;
+						pd[0] = -1;
 						break;
 					}
 			}
+			if (pd[0] >= 0)
+				close(pd[0]);
 			h_cerrar_red(s);
 		}
 	}
