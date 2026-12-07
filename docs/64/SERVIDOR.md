@@ -1383,6 +1383,14 @@ código de la consola. Lo que salió (arreglado):
   `.servicio`): para la imagen se han rehecho los `.H64P` con la de ahora,
   sin recompilar.
 
+DeepSeek (abogado del diablo) sobre lo de `local`: *hecho caso* a que «la
+misma subred» de un VPS con IP pública son otros clientes de Internet: el
+paso 6 lo dice («en un VPS, NO; ahí, la 1»). *No aplica*: el reenvío de
+VirtualBox va a 127.0.0.1 (lo dice el LEEME: solo este ordenador); el
+prototipo de `desde_valido` está en `ayudante.h`; `arg()` nunca da NULL; el
+Panel no va por el 443. *Queda, como antes*: `a_ajustes` no mira si
+`asegura_puerto` pudo cambiar el cortafuegos (lo apunta en el registro).
+
 Queda: al crear la primera cuenta, SSHD no se para en 10 s y el gestor le
 manda SIGKILL (sale en la consola, en medio del paso 2; no rompe nada).
 

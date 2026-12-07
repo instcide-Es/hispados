@@ -795,6 +795,8 @@ int primera_main(int argc, char **argv)
 	printf("    1) Solo por Tailscale (lo recomendado: desde Internet, el puerto ni contesta)\n");
 	printf("    2) Solo desde la red de casa (los ordenadores de su red; desde Internet, no)\n");
 	printf("       (también si este servidor es una máquina virtual: VirtualBox, QEMU...)\n");
+	printf("       (en un servidor alquilado en Internet, un VPS, NO: sus vecinos de red\n"
+	       "        también contarían como «de casa»; ahí, la 1)\n");
 	printf("    3) Desde cualquier sitio (Internet)\n");
 	r = elige("Escriba 1, 2 o 3 [1]: ", 3, 1);
 	if (r < 0)
