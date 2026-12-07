@@ -64,6 +64,10 @@ módulo Usbcal
         soltar(cerrojo_avisos)
     fin
 
+    ; (CD-USB-2.1) mientras se espera a la memoria USB del sistema, lo
+    ; enchufado sin enumerar se reintenta por tiempo también en OHCI y UHCI
+    público variable insiste: bool
+
     ; («sistema=usb») un aviso del arranque para el globo del escritorio
     público función aviso_del_arranque(t: puntero a byte)
         avisa(t)
@@ -234,12 +238,17 @@ módulo Usbcal
     ; enchufado y sin aparato (y hasta 8 veces, cada 3 s)
     función perdido(hc_clase: nat32, hc: nat32, p: nat32, e: nat32): bool
         variable k: nat32
-        ; (CD-USB-2.1) también en las OHCI y las UHCI: lo que está enchufado y
-        ; no se dejó enumerar se vuelve a intentar por tiempo, sin esperar a
-        ; que el puerto avise de un cambio (antes solo en las xHCI: en el
-        ; TravelMate la memoria solo se reintentaba si se soltaba y volvía)
+        ; (CD-USB-2.1) también en las OHCI y las UHCI, pero solo mientras se
+        ; espera a la memoria del sistema («sistema=usb»: «insiste», lo pone
+        ; semilla.cas): lo que está enchufado y no se dejó enumerar se vuelve
+        ; a intentar por tiempo, sin esperar a que el puerto avise de un cambio
+        ; (en el TravelMate la memoria solo se reintentaba si se soltaba y
+        ; volvía). Fuera de esa espera no: cada intento ocupa el USB un par
+        ; de segundos y, en las pruebas, un aparato que no se deja nunca,
+        ; reintentado mientras se teclea, dejó una vez el teclado USB sin
+        ; contestar (pruebas_travelmate.sh, la 43).
         si hc_clase = HC_EHCI entonces devolver falso fin     ; (el EHCI deja lo lento a sus compañeras: no se mira)
-        si Usb.como_20 y hc_clase <> HC_XHCI entonces devolver falso fin
+        si hc_clase <> HC_XHCI y (Usb.como_20 o no insiste) entonces devolver falso fin
         k := (hc_clase * 32 + hc * 16 + p) yb 127
         si e yb 1 = 0 o en_raíz(hc_clase, hc, p) <> NINGUNO entonces
             sin_ver[k] := 0

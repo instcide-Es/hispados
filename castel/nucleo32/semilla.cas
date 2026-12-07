@@ -1255,6 +1255,7 @@ módulo Semilla
             imprimir1("*** Se espera %u segundos; si no llega, se arranca con lo poco que trae el\n*** CD (sin los programas) y, si llega después, se usa igual.\n", ESPERA_USB)
             pinta_ahora()
             s := 0
+            Usbcal.insiste := cierto            ; (CD-USB-2.1) lo enchufado sin enumerar, otra vez cada poco
             mientras s < ESPERA_USB y no hay_sistema_usb() hacer
                 dormir(HZ)
                 s := s + 1
@@ -1263,6 +1264,7 @@ módulo Semilla
                     pinta_ahora()
                 fin
             fin
+            Usbcal.insiste := falso
             si no hay_sistema_usb() entonces
                 apunta1("\n*** La memoria USB con Hispa-Pentium no ha aparecido en %u segundos:\n*** se sigue con lo que trae el CD.\n", ESPERA_USB)
                 apunta0("*** Qué mirar: que la memoria lleve Hispa-Pentium (la imagen de la memoria\n*** USB grabada entera en ella), otro puerto USB, otra memoria; y más\n*** arriba, lo que dicen las líneas «usb:» (haga una foto).\n\n")

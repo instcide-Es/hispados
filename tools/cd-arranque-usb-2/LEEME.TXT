@@ -62,8 +62,13 @@ resultados/ARRANQUE-1.TXT)
      se queda la primera); luego la 0 y la 2;
    - si tras un fallo el aparato no está, se le espera hasta 2 s (OHCI y
      UHCI) antes de dejar las otras maneras sin probar;
-   - lo enchufado y sin enumerar se reintenta por tiempo (cada 2 s, 8 veces)
-     también en las OHCI y las UHCI, no solo cuando el puerto avisa;
+   - mientras se espera a la memoria del sistema («sistema=usb»), lo
+     enchufado y sin enumerar se reintenta por tiempo (cada 2 s, 8 veces)
+     también en las OHCI y las UHCI, no solo cuando el puerto avisa. Fuera
+     de esa espera no (PENDIENTE DE MIRAR: en QEMU, con un aparato que no se
+     deja nunca reintentado así mientras se tecleaba, el teclado USB de la
+     misma OHCI dejó una vez de dar informes: pruebas_travelmate.sh, la 43;
+     no se sabe aún si es del núcleo o de QEMU);
    - y tras cada rearranque de una OHCI en marcha (vigila), corriente a los
      puertos otra vez (el HCR deja el concentrador raíz como recién encendido).
    Se reproduce en QEMU con «usbprueba=sorda0» (lo enchufado en una OHCI no
