@@ -170,6 +170,20 @@ static int nginx_comprueba(char *msg, size_t cabe)
 		snprintf(msg, cabe, "nginx no acepta la configuración: %s", s);
 		return -1;
 	}
+	/* recargar sin cortar (nginx -s reload, como web: el maestro es de web);
+	 * así no se pierde la respuesta del panel, que va por el mismo nginx. Si
+	 * no se puede (no estaba en marcha), reiniciar el servicio */
+	argv[1] = "-s";
+	argv[2] = "reload";
+	argv[3] = "-p";
+	argv[4] = "/casa/.servicios/nginx/";
+	argv[5] = "-c";
+	argv[6] = "/nginx.conf";
+	argv[7] = 0;
+	if (ejecuta(argv, UID_WEB, "/casa/.servicios/nginx", s, sizeof s, 30) == 0) {
+		snprintf(msg, cabe, "nginx, recargado con lo nuevo (sin cortar las conexiones).");
+		return 0;
+	}
 	if (gestor("reinicia nginx", s, sizeof s) != 0) {
 		snprintf(msg, cabe, "La configuración está bien, pero el servicio nginx no se reinicia: %s", s);
 		return 1;

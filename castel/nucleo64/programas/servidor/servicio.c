@@ -2048,6 +2048,10 @@ static int orden(int argc, char **argv)
 	fd = conecta(ruta_ctl);
 	if (fd < 0 && ruta_pub[0])
 		fd = conecta(ruta_pub);
+	/* (una cuenta sin ADMIN no ve /casa/.hispa y cree que no hay casa: el
+	 * socket de mirar está igual en /tmp) */
+	if (fd < 0 && !ruta_pub[0] && !getenv("HISPA_SERV_PUBLICO"))
+		fd = conecta("/tmp/.hispa-servicios/estado");
 	if (fd < 0) {
 		printf("SERVICIO: el gestor de servicios no está en marcha (va con la edición servidor: «servidor» en la línea del núcleo).\n");
 		return 3;
