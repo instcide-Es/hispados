@@ -22,6 +22,8 @@
 #   $INSTALA los de la entrada de instalar
 python3 -I $AQUI/../ccastel.py $AQUI/semilla.cas -o $W/semilla.asm > /dev/null
 nasm -f bin $W/semilla.asm -o $W/f/SEMILLA.BIN
+# («sistema=usb») el sello de la compilación, en la marca del núcleo
+python3 -I $AQUI/sello_nucleo.py $W/f/SEMILLA.BIN > /dev/null
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT8.BIN 800 600 32 > /dev/null
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT10.BIN 1024 768 32 > /dev/null
 python3 -I $AQUI/modo_grafico.py $W/f/SEMILLA.BIN $W/f/ESCRIT6.BIN 1024 600 32 > /dev/null

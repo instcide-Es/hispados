@@ -400,6 +400,14 @@ módulo Unidades
         fin
     fin
 
+    ; («sistema=usb», el «CD Arranque desde USB 2») el núcleo ha arrancado de
+    ; un CD y el sistema está en una memoria USB que aún no se ve: como si la
+    ; unidad del sistema se hubiera desenchufado. En cuanto llegue una memoria
+    ; con el sistema (monta_caliente), es la X: y la del sistema.
+    público función espera_sistema_usb()
+        sistema_ido := cierto
+    fin
+
     ; ¿es de solo lectura la unidad u?
     público función protegida(u: nat32): bool
         si u >= MAX_UNIDADES entonces devolver cierto fin

@@ -86,6 +86,7 @@ módulo Usb
     ; primera), la de ECM aunque la primera sea de una clase que se atiende
     público variable sin_red_usb: bool
     público variable prefiere_ecm: bool
+    público variable solo_usb1: bool            ; («sinusb2») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
     público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
     público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
     constante DATOS = 0x400
@@ -1035,9 +1036,14 @@ módulo Usb
         si página = 0 entonces devolver 0 fin
         tomar(cerrojo)
         ; primero las xHCI, luego las EHCI y, al final, sus compañeras (UHCI)
+        ; («sinusb2») solo USB 1.1: las xHCI ni se tocan y las EHCI se
+        ; apartan (ehci.cas), con sus puertos para las UHCI y las OHCI
+        Ehci.solo_usb1 := solo_usb1
         a := pci_busca(0x0C0330, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
-            si Xhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
+            si no solo_usb1 entonces
+                si Xhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
+            fin
             a := pci_busca(0x0C0330, 0xFFFFFF, a)
         fin
         a := pci_busca(0x0C0320, 0xFFFFFF, NO_HAY_PCI)
