@@ -288,7 +288,14 @@ PHP-FPM lo lee por `PHP_INI_SCAN_DIR`, en `php-fpm.servicio`), una sección
 (`webs/DOMINIO/.sesiones`, `.tmp`: nginx solo sirve `publico/`). Se rehace al
 crear o borrar una web y al arrancar (y si cambia, se reinicia php-fpm si
 estaba en marcha). Lo de `php-fpm.conf` (las webs enteras) queda como el
-límite de fuera.
+límite de fuera. **Ojo: no es aislamiento entre webs.** Todas son del
+mismo uid (130): una web comprometida que consiga ejecutar fuera de PHP (o un
+fallo de PHP) ve las demás. Por eso `php.ini` quita `system`, `exec`,
+`proc_open`, `passthru`, `shell_exec`, `popen` y `pcntl_exec` (07/12/2026):
+sin ellas, el `open_basedir` aguanta lo que hace PHP, pero sigue siendo un
+freno, no una pared. Con más de 2000 webs, `webs.ini` no se rehace (falla
+cerrado: no se escribe uno al que le falten); y si PHP-FPM no coge el nuevo
+(no se reinicia), la web nueva se crea **sin PHP** y el Panel lo dice.
 
 ### 8.1 Lo que quedaba abierto del P1, cerrado (07/12/2026, Claude 2)
 
@@ -358,6 +365,29 @@ cierra por los dos lados:
   tocar el panel); `--puerto`/`--directo` siguen en el programa (solo los
   pone quien escribe el `.servicio`, que es root); si `cf_reserva` se vacía
   a mano, el ayudante lo vuelve a reservar al arrancar.
+
+**La revisión del PANEL que comprobó Claude 1 (DeepSeek, 07/12/2026)**, en
+QEMU de verdad (parte `panel-pila`):
+
+- (1) `registros/` y `tmp/` del nginx del panel: los hace ya el ayudante.
+  Y la configuración se escribe **antes** del `.servicio`, y el gestor lo lee
+  al final (con el certificado hecho): antes, el primer arranque fallaba
+  («nginx.conf: No such file»).
+- (2) La migración de `webs/_panel` deja el pendiente «nginx delante del
+  panel», que el ayudante hace al arrancar: en QEMU sale «bien» y nginx-panel
+  queda en marcha (el que no arrancaba era por `jb_fmt`, SERVIDOR.md §19.3).
+- (3) y (9): el 8090 y el `sitio.conf` de las webs, §8.1.
+- (5) `disable_functions` en `php.ini` (y la prueba lo mira desde PHP); el
+  aviso de que no es aislamiento, arriba.
+- (6) Más de 2000 webs: `webs.ini` no se rehace (falla cerrado).
+- (8) Si php-fpm no coge el `webs.ini` nuevo, la web se crea sin PHP (y se
+  escribe el `webs.ini` antes de que nginx la sirva).
+- (10) PANELD crea la carpeta de su socket si falta (0700).
+- (11) X25519MLKEM768 y `http2 on`: `nginx -t` del nginx de Hispa-64 los
+  acepta y `openssl s_client` negocia X25519MLKEM768 con el 8443.
+- (12) Si no se puede borrar la clave del `webs/_panel` de antes, no se
+  mueve a la papelera (se apunta y se reintenta al arrancar).
+- (4) y (7): falsos (lo comprobó Claude 1).
 
 (TLS 1.3 con X25519MLKEM768, como en `nginx.conf` del paquete.) El
 certificado: uno propio (el navegador avisa la primera vez, como en aaPanel)

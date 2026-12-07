@@ -549,7 +549,7 @@ void a_web_crea(pet *p, resp *r)
 	struct web w;
 	char err[600], m[4300];
 	jb s;
-	int c;
+	int c, sin_php = 0;
 	memset(&w, 0, sizeof w);
 	copia(w.dom, arg(p, "dominio"), sizeof w.dom);
 	{
@@ -571,6 +571,12 @@ void a_web_crea(pet *p, resp *r)
 		r_mal(r, "No se puede crear: %s", err);
 		return;
 	}
+	/* (07/12/2026) su open_basedir ANTES de que nginx la sirva; si no se
+	 * puede (o php-fpm no se reinicia), falla cerrado: la web, sin PHP */
+	if (php_webs_ini() < 0 && w.php) {
+		w.php = 0;
+		sin_php = 1;
+	}
 	if (sitio_pon(&w, err, sizeof err) < 0) {
 		r_mal(r, "%s (la carpeta está creada; el «server», no)", err);
 		return;
@@ -582,7 +588,10 @@ void a_web_crea(pet *p, resp *r)
 		return;
 	}
 	auditoria(p, "web: crea %s (php=%d www=%d)", w.dom, w.php, w.www);
-	php_webs_ini();
+	if (sin_php) {
+		r_mal(r, "Web «%s» creada, pero SIN PHP: PHP-FPM no ha cogido su open_basedir (mira el registro del panel); cuando esté arreglado, actívale PHP. %s", w.dom, m);
+		return;
+	}
 	r_bien(r, "Web «%s» creada. %s", w.dom, m);
 }
 
@@ -1413,6 +1422,9 @@ static int panel_nginx_recarga(char *msg, size_t cabe)
 	argv[6] = panel_conf();
 	argv[7] = 0;
 	if (ejecuta(argv, PANEL_UID, p_nginx_panel(), s, sizeof s, 30) == 0) {
+		/* (que el gestor lo conozca: si el .servicio es nuevo, lo arranca y
+		 * lo arrancará al encender; si ya lo conocía, nada) */
+		gestor("lee", s, sizeof s);
 		snprintf(msg, cabe, "el nginx del panel, recargado con lo nuevo (sin cortar las conexiones).");
 		return 0;
 	}
@@ -1433,7 +1445,11 @@ static int h_panel_viejo(void *a, jb *s, char *err, size_t cabe)
 	(void)s;
 	/* la clave de antes la ha podido leer PHP: se borra (hay otra, nueva) */
 	snprintf(r, sizeof r, "%s/_panel/certificado/clave.pem", p_webs());
-	unlink(r);
+	if (unlink(r) < 0 && errno != ENOENT) {
+		/* (07/12/2026) si no se puede quitar, no se mueve con ella a la papelera */
+		snprintf(err, cabe, "no se puede quitar la clave de antes (%s): %s", r, strerror(errno));
+		return -1;
+	}
 	snprintf(r, sizeof r, "%s/.papelera", p_webs());
 	mkdir(r, 0700);
 	fecha_hora(f, sizeof f);
@@ -1566,22 +1582,27 @@ void a_panel_nginx(pet *p, resp *r)
 		r_mal(r, "nginx no está instalado en este equipo (paquete «nginx»).");
 		return;
 	}
+	/* (07/12/2026) primero su configuración: si no, el gestor lo arranca al
+	 * leer el .servicio y la primera vez no la encuentra */
+	if (panel_conf_mira(err, sizeof err) < 0) {
+		r_mal(r, "No se puede: %s", err);
+		return;
+	}
 	/* su .servicio y su carpeta (la crea el gestor al leerlo; si no, aquí) */
 	if (panel_servicio_pon(err, sizeof err) < 0) {
 		r_mal(r, "No se puede: %s", err);
 		return;
 	}
-	gestor("lee", s, sizeof s);
+	/* (el gestor lo lee al final, en panel_nginx_recarga, con la configuración,
+	 * las carpetas y el certificado ya hechos: así arranca a la primera) */
 	if (carpeta_servicio("nginx-panel", PANEL_UID) < 0) {
 		r_mal(r, "No se puede preparar %s: %s", p_nginx_panel(), strerror(errno));
 		return;
 	}
 	sub_panel("reto", cnf, sizeof cnf);
 	sub_panel("acme", cnf, sizeof cnf);
-	if (panel_conf_mira(err, sizeof err) < 0) {
-		r_mal(r, "No se puede: %s", err);
-		return;
-	}
+	sub_panel("registros", cnf, sizeof cnf);
+	sub_panel("tmp", cnf, sizeof cnf);
 	if (stat(panel_cert(), &st) < 0) {
 		/* un certificado propio (el navegador avisa la primera vez) con la
 		 * orden openssl del paquete acme, como «panel»: la clave nace en su
@@ -1710,11 +1731,16 @@ static int h_webs_php(void *a, jb *s, char *err, size_t cabe)
 	struct dirent *e;
 	int n = 0;
 	(void)a;
-	(void)err;
-	(void)cabe;
-	while (d && (e = readdir(d)) && n < 2000) {
+	while (d && (e = readdir(d))) {
 		char r[600];
 		struct stat st;
+		if (n >= 2000) {
+			/* (07/12/2026) falla cerrado: con más, no se escribe un
+			 * webs.ini al que le falten webs (las de más, sin su [PATH=]) */
+			closedir(d);
+			snprintf(err, cabe, "hay más de 2000 webs: el open_basedir de cada una no se rehace");
+			return -1;
+		}
 		if (!dominio_valido(e->d_name))
 			continue;
 		snprintf(r, sizeof r, "%s/%s", p_webs(), e->d_name);
@@ -1732,8 +1758,9 @@ static int h_webs_php(void *a, jb *s, char *err, size_t cabe)
 	return 0;
 }
 
-void php_webs_ini(void)
+int php_webs_ini(void)
 {
+	int bien = 0;
 	char r[400], *l, *q;
 	const char *W = p_webs();
 	jb s, j;
@@ -1742,7 +1769,7 @@ void php_webs_ini(void)
 	if (en_hijo(UID_WEB, h_webs_php, 0, &s, err, sizeof err) < 0) {
 		jb_lib(&s);
 		p_apunta("el open_basedir de las webs: no se pueden mirar las webs: %s", err);
-		return;
+		return -1;
 	}
 	jb_ini(&j);
 	jb_txt(&j, "; El open_basedir de cada web (lo escribe el ayudante del Panel Hispa, uid 0,\n"
@@ -1769,17 +1796,22 @@ void php_webs_ini(void)
 		free(antes);
 		if (!igual && !j.mal) {
 			int e = escribe_archivo(r, j.d, j.n, 0644);
-			if (e < 0)
+			if (e < 0) {
 				p_apunta("no se puede escribir %s: %s", r, strerror(errno));
-			else
+				bien = -1;
+			} else
 				chmod(r, 0644);
 			if (e == 0 && hay_prog("PHP-FPM")) {
 				char m[2000];
 				/* (PHP-FPM lo lee al arrancar: se reinicia, si está en marcha) */
-				if (gestor("estado php-fpm", m, sizeof m) == 0 && strstr(m, "en marcha") && gestor("reinicia php-fpm", m, sizeof m) != 0)
+				if (gestor("estado php-fpm", m, sizeof m) == 0 && strstr(m, "en marcha") && gestor("reinicia php-fpm", m, sizeof m) != 0) {
 					p_apunta("%s, nuevo; php-fpm no se reinicia: %s", r, m);
+					bien = -1;
+				}
 			}
-		}
+		} else if (j.mal)
+			bien = -1;
 	}
 	jb_lib(&j);
+	return bien;
 }

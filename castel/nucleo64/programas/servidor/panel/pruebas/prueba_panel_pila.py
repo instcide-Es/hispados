@@ -220,6 +220,7 @@ echo "otra=", $x === false ? "no" : "si", "\n";
 $y = @file_get_contents('/casa/.conf/nginx-webs/otra.hispa.conf');
 echo "conf=", $y === false ? "no" : "si", "\n";
 echo "basedir=", ini_get('open_basedir'), "\n";
+echo "exec=", (function_exists('exec') || function_exists('system') || function_exists('proc_open') || function_exists('shell_exec')) ? "si" : "no", "\n";
 foreach ([8443, 8089, 8095] as $p) {
     $s = @stream_socket_server("tcp://127.0.0.1:$p", $en, $es);
     echo "puerto$p=", $s ? "si" : "no $en $es", "\n";
@@ -252,7 +253,8 @@ if W80 and RETO:
     v = dict(x.split('=', 1) for x in b.decode('utf-8', 'replace').splitlines() if '=' in x)
     mira(s == 200 and v.get('propio') == 'si' and v.get('basedir') == '/casa/.servicios/nginx/webs/php.hispa/:/autoridades.pem',
          'PHP-FPM de verdad: el open_basedir de php.hispa es el suyo (%s), el de su [PATH=] en /casa/.conf/php/webs.ini (PHP_INI_SCAN_DIR)' % v.get('basedir'), (s, b[:400]))
-    mira(v.get('otra') == 'no' and v.get('conf') == 'no', 'desde PHP de php.hispa: ni lo de otra.hispa ni su «server» (en /casa/.conf)', v)
+    mira(v.get('otra') == 'no' and v.get('conf') == 'no' and v.get('exec') == 'no',
+         'desde PHP de php.hispa: ni lo de otra.hispa ni su «server» (en /casa/.conf); y sin exec, system, proc_open ni shell_exec (disable_functions)', v)
     deniega = lambda x: (x or '').startswith('no') and ('Permission denied' in x or ' 13 ' in x + ' ')
     mira(deniega(v.get('puerto8443')) and deniega(v.get('puerto8089')) and v.get('puerto8095') == 'si',
          'desde PHP (uid 130): escuchar en el 8443 o el 8089 (los del panel), EACCES (reservados en el núcleo para el uid 150); en el 8095, sí', v)

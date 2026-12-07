@@ -101,7 +101,7 @@ void a_panel_dominio(pet *p, resp *r);
 const char *panel_cert(void);		/* /casa/.servicios/nginx-panel/fullchain.pem */
 const char *panel_clave(void);		/* /casa/.servicios/nginx-panel/clave.pem */
 void panel_viejo_fuera(void);		/* webs/_panel (lo de antes), fuera */
-void php_webs_ini(void);		/* /casa/.conf/php/webs.ini: [PATH=] con el open_basedir de cada web */
+int php_webs_ini(void);	/* 0 bien; -1 si no se ha podido (o php-fpm no se reinicia) */		/* /casa/.conf/php/webs.ini: [PATH=] con el open_basedir de cada web */
 void asegura_puerto(int al_arrancar);
 void webs_sitios_al_arrancar(void);	/* (ayu_webs.c) las webs de antes, y sus «server» mirados */
 int panel_puerto_publico(void);		/* el de nginx (8443) */

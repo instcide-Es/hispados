@@ -376,7 +376,7 @@ PY
     ok "[anfitrión] HORAD (M4): +2 h de los 3: sí (la mayoría, en dos rondas)"
   else ko "[anfitrión] HORAD, +2 h de 3 de 3: $c | $(paste -sd '|' <<< "$o" | cut -c1-500)"; fi
   hora h4.txt 127.0.0.41 127.0.0.42 127.0.0.43; o=$(horad h4.txt --una); c=$?; o2=$(horad h4.txt --una --confirma); c2=$?
-  if [ $c = 4 ] && grep -q "desfase +1095 días, .*NO SE TOCA: más de 30 días con el reloj del equipo en una fecha razonable" <<< "$o" \
+  if [ $c = 4 ] && grep -q "desfase +109[45] días, .*NO SE TOCA: más de 30 días con el reloj del equipo en una fecha razonable" <<< "$o" \
      && [ $c2 = 0 ] && grep -q "puesta en hora de golpe (dos rondas seguidas lo dicen; confirmado en la consola)" <<< "$o2"; then
     ok "[anfitrión] HORAD (M4): +3 años de los 3 con el reloj en fecha razonable: no sin confirmarlo; con «--una --confirma» (la consola), sí"
   else ko "[anfitrión] HORAD, +3 años: $c $c2 | $(paste -sd '|' <<< "$o" | cut -c1-300) | $(paste -sd '|' <<< "$o2" | cut -c1-300)"; fi

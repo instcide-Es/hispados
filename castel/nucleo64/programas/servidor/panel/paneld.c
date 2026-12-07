@@ -685,6 +685,16 @@ static int escucha_unix(const char *ruta)
 		return -1;
 	}
 	copia(a.sun_path, ruta, sizeof a.sun_path);
+	{
+		/* (07/12/2026) su carpeta, si falta (0700: solo el uid del panel) */
+		char d[sizeof a.sun_path], *b;
+		copia(d, ruta, sizeof d);
+		b = strrchr(d, '/');
+		if (b && b != d) {
+			*b = 0;
+			mkdir(d, 0700);
+		}
+	}
 	unlink(ruta);
 	m = umask(077);
 	if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 32) < 0) {
