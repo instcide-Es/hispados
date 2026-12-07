@@ -6,7 +6,8 @@
  *   PANEL --cron                     CRON, las tareas programadas (uid 0)
  *   PANEL --copia NOMBRE             hacer la copia programada NOMBRE (uid 0)
  *   PANEL 2fa CUENTA                 (administrador) dar de alta el 2FA aquí
- *   PANEL alta CUENTA                (administrador) un código para darlo de alta en la web
+ *   PANEL alta CUENTA                (administrador) un código para darlo de alta en la web (15 minutos, una vez)
+ *   PANEL huella                     la huella SHA-256 del certificado del panel
  *   PANEL 2fa-quita CUENTA           (administrador) quitar el 2FA (se perdió el móvil)
  *   [fase 3, Hispa-Servidor]
  *   PANEL --primera [CUENTA]         la primera entrada guiada (uid 0; la arranca ENTRAR)
@@ -19,6 +20,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <stdint.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -37,6 +39,7 @@ int ayudante_main(void);
 int ayudante_consola(int argc, char **argv);
 int primera_main(int argc, char **argv);
 const char *ruta_cron(void);
+int nombre_valido_archivo(const char *s);
 
 /* ---- los usuarios (como SERVICIO) ---- */
 static long uid_de(const char *n, char *casa, size_t cabe)
@@ -437,10 +440,227 @@ static int poda(const char *dir, const char *nombre, int guardar)
 	return 0;
 }
 
+/* ---- mandar una copia a otro servidor por SFTP (protocolo 3) ----
+ * destino: «sftp:USUARIO@EQUIPO:PUERTO:/ruta». Por SSH -s (el cliente de
+ * Hispa-64, con la llave del panel: /casa/.hispa/panel/.ssh/id_ed25519);
+ * HISPA_PANEL_SFTP=programa, para las pruebas (un SFTPD directamente) */
+int destino_valido(const char *d, char *us, char *eq, int *pu, char *ru)
+{
+	const char *a, *b, *c;
+	size_t i;
+	if (strncmp(d, "sftp:", 5) || strlen(d) > 290)
+		return 0;
+	d += 5;
+	a = strchr(d, '@');
+	if (!a || a == d || a - d > 31)
+		return 0;
+	b = strchr(a + 1, ':');
+	if (!b || b == a + 1 || b - a - 1 > 200)
+		return 0;
+	c = strchr(b + 1, ':');
+	if (!c || c[1] != '/')
+		return 0;
+	for (i = 0; d + i < a; i++)
+		if (!((d[i] >= 'a' && d[i] <= 'z') || (d[i] >= 'A' && d[i] <= 'Z') || (d[i] >= '0' && d[i] <= '9') || d[i] == '.' || d[i] == '-' || d[i] == '_'))
+			return 0;
+	for (i = 1; a + i < b; i++)
+		if (!((a[i] >= 'a' && a[i] <= 'z') || (a[i] >= 'A' && a[i] <= 'Z') || (a[i] >= '0' && a[i] <= '9') || a[i] == '.' || a[i] == '-'))
+			return 0;
+	if (a[1] == '-' || d[0] == '-')
+		return 0;
+	*pu = atoi(b + 1);
+	if (*pu < 1 || *pu > 65535)
+		return 0;
+	for (i = 1; c[i]; i++)
+		if (!((c[i] >= 'a' && c[i] <= 'z') || (c[i] >= 'A' && c[i] <= 'Z') || (c[i] >= '0' && c[i] <= '9') || c[i] == '.' || c[i] == '-' || c[i] == '_' || c[i] == '/'))
+			return 0;
+	if (strstr(c, "/..") || strstr(c, "//"))
+		return 0;
+	if (us) {
+		memcpy(us, d, a - d);
+		us[a - d] = 0;
+		memcpy(eq, a + 1, b - a - 1);
+		eq[b - a - 1] = 0;
+		strcpy(ru, c + 1);
+	}
+	return 1;
+}
+
+static int sf_lee(int fd, uint8_t *t, uint8_t *b, uint32_t cabe, uint32_t *n)
+{
+	uint8_t c[4];
+	uint32_t l;
+	if (lee_todo(fd, c, 4) < 0)
+		return -1;
+	l = (uint32_t)c[0] << 24 | (uint32_t)c[1] << 16 | (uint32_t)c[2] << 8 | c[3];
+	if (l < 1 || l > cabe + 1 || lee_todo(fd, t, 1) < 0 || (l > 1 && lee_todo(fd, b, l - 1) < 0))
+		return -1;
+	*n = l - 1;
+	return 0;
+}
+
+static void p32(uint8_t *p, uint32_t v)
+{
+	p[0] = v >> 24;
+	p[1] = v >> 16;
+	p[2] = v >> 8;
+	p[3] = v;
+}
+
+static uint32_t g32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* espera el STATUS de id; 0 si es FX_OK */
+static int sf_estado(int fd, uint32_t id, uint8_t *b, uint32_t cabe)
+{
+	uint8_t t;
+	uint32_t n;
+	if (sf_lee(fd, &t, b, cabe, &n) < 0 || t != 101 || n < 8 || g32(b) != id)
+		return -1;
+	if (g32(b + 4)) {
+		uint32_t ml = n >= 12 ? g32(b + 8) : 0;
+		printf("SFTP: el otro dice %u: %.*s\n", g32(b + 4), (int)(ml < n - 12 ? ml : 0), (char *)b + 12);
+		return -1;
+	}
+	return 0;
+}
+
+int sftp_sube(const char *local, const char *nombre, const char *destino)
+{
+	char us[40], eq[210], ru[300], rr[700], pu_t[16], ud[260];
+	int pu, a[2], b[2], fl, r = -1;
+	pid_t h;
+	static uint8_t m[70000];
+	uint32_t n, id = 1, hl = 0, k;
+	uint8_t t, man[256];
+	uint64_t of = 0;
+	const char *prueba = p_prueba() ? getenv("HISPA_PANEL_SFTP") : 0;
+	if (!destino_valido(destino, us, eq, &pu, ru) || !nombre_valido_archivo(nombre))
+		return -1;
+	snprintf(rr, sizeof rr, "%s%s%s", ru, ru[strlen(ru) - 1] == '/' ? "" : "/", nombre);
+	fl = open(local, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+	if (fl < 0 || pipe2(a, O_CLOEXEC) < 0 || pipe2(b, O_CLOEXEC) < 0)
+		return -1;
+	snprintf(pu_t, sizeof pu_t, "%d", pu);
+	snprintf(ud, sizeof ud, "%s@%s", us, eq);
+	h = fork();
+	if (h == 0) {
+		char e0[300], *env[3];
+		const char *argv[12];
+		int k2 = 0;
+		dup2(a[0], 0);
+		dup2(b[1], 1);
+		snprintf(e0, sizeof e0, "HOME=%s", p_dir_panel());
+		env[0] = e0;
+		env[1] = "PATH=/";
+		env[2] = 0;
+		if (prueba) {
+			/* (las pruebas: el SFTPD de la prueba, con la carpeta de «destino» como casa) */
+			snprintf(e0, sizeof e0, "HOME=%s", getenv("HISPA_PANEL_SFTP_CASA") ? getenv("HISPA_PANEL_SFTP_CASA") : "/tmp");
+			argv[0] = prueba;
+			argv[1] = 0;
+		} else {
+			static char ssh[400];
+			snprintf(ssh, sizeof ssh, "%s%sSSH", p_progs(), p_progs()[strlen(p_progs()) - 1] == '/' ? "" : "/");
+			argv[k2++] = ssh;
+			argv[k2++] = "-s";
+			argv[k2++] = "-T";
+			argv[k2++] = "--acepta-nuevo";
+			argv[k2++] = "-p";
+			argv[k2++] = pu_t;
+			argv[k2++] = ud;
+			argv[k2++] = "sftp";
+			argv[k2] = 0;
+		}
+		execve(argv[0], (char *const *)argv, env);
+		_exit(127);
+	}
+	close(a[0]);
+	close(b[1]);
+	if (h < 0)
+		goto fin;
+	/* INIT, VERSION */
+	p32(m, 5);
+	m[4] = 1;
+	p32(m + 5, 3);
+	if (escribe_todo(a[1], m, 9) < 0 || sf_lee(b[0], &t, m, sizeof m, &n) < 0 || t != 2) {
+		printf("SFTP: %s no contesta como un servidor de SFTP\n", ud);
+		goto fin;
+	}
+	/* OPEN (escribir, crear, vaciar) */
+	{
+		uint32_t lr = (uint32_t)strlen(rr), l = 1 + 4 + 4 + lr + 4 + 4;
+		p32(m, l);
+		m[4] = 3;
+		p32(m + 5, id);
+		p32(m + 9, lr);
+		memcpy(m + 13, rr, lr);
+		p32(m + 13 + lr, 0x02 | 0x08 | 0x10);
+		p32(m + 17 + lr, 0);
+		if (escribe_todo(a[1], m, 4 + l) < 0 || sf_lee(b[0], &t, m, sizeof m, &n) < 0)
+			goto fin;
+		if (t != 102 || n < 8 || g32(m) != id || (hl = g32(m + 4)) > sizeof man || hl + 8 > n) {
+			printf("SFTP: no se puede crear %s en %s\n", rr, ud);
+			goto fin;
+		}
+		memcpy(man, m + 8, hl);
+	}
+	/* WRITE, a trozos de 32 KB */
+	for (;;) {
+		static uint8_t d[32768];
+		ssize_t c = read(fl, d, sizeof d);
+		uint32_t l;
+		if (c < 0)
+			goto fin;
+		if (c == 0)
+			break;
+		id++;
+		l = 1 + 4 + 4 + hl + 8 + 4 + (uint32_t)c;
+		p32(m, l);
+		m[4] = 6;
+		p32(m + 5, id);
+		p32(m + 9, hl);
+		memcpy(m + 13, man, hl);
+		k = 13 + hl;
+		p32(m + k, (uint32_t)(of >> 32));
+		p32(m + k + 4, (uint32_t)of);
+		p32(m + k + 8, (uint32_t)c);
+		memcpy(m + k + 12, d, c);
+		if (escribe_todo(a[1], m, 4 + l) < 0 || sf_estado(b[0], id, m, sizeof m) < 0)
+			goto fin;
+		of += c;
+	}
+	/* CLOSE */
+	id++;
+	p32(m, 1 + 4 + 4 + hl);
+	m[4] = 4;
+	p32(m + 5, id);
+	p32(m + 9, hl);
+	memcpy(m + 13, man, hl);
+	if (escribe_todo(a[1], m, 13 + hl) < 0 || sf_estado(b[0], id, m, sizeof m) < 0)
+		goto fin;
+	printf("copia mandada a %s:%s (%llu octetos, por SFTP)\n", ud, rr, (unsigned long long)of);
+	r = 0;
+fin:
+	close(fl);
+	close(a[1]);
+	close(b[0]);
+	if (h > 1) {
+		int st;
+		if (r < 0)
+			kill(h, SIGTERM);
+		waitpid(h, &st, 0);
+	}
+	return r;
+}
+
 static int copia_main(const char *nombre)
 {
 	char r[400], *t, *l, *q, que[300] = "", dir[400], f[32], dest[700];
 	int guardar = 7, hay = 0;
+	char destino[300] = "";
 	time_t ti = time(0);
 	struct tm tm;
 	if (!nombre_valido(nombre, 31)) {
@@ -461,7 +681,11 @@ static int copia_main(const char *nombre)
 				c[k] = x + 1;
 			}
 			if (k == 4 && !strcmp(c[0], nombre)) {
+				char *x = strchr(c[3], '|');
 				copia(que, c[1], sizeof que);
+				destino[0] = 0;
+				if (x)
+					copia(destino, x + 1, sizeof destino);
 				guardar = atoi(c[3]) > 0 ? atoi(c[3]) : 7;
 				hay = 1;
 			}
@@ -513,9 +737,7 @@ static int copia_main(const char *nombre)
 		snprintf(tmp, sizeof tmp, "/casa/.servicios/mariadb/copias/%s-%s.sql", nombre, f);
 		snprintf(res, sizeof res, "--result-file=%s", tmp);
 		snprintf(cnf, sizeof cnf, "--defaults-extra-file=/casa/.servicios/mariadb/root.cnf");
-		mkdir("/casa/.servicios/mariadb/copias", 0700);
-		if (!p_prueba() && chown("/casa/.servicios/mariadb/copias", 140, 140) < 0)
-			return 1;
+
 		snprintf(r, sizeof r, "%s%sMARIADB-DUMP", p_progs(), p_progs()[strlen(p_progs()) - 1] == '/' ? "" : "/");
 		argv[0] = r;
 		argv[1] = cnf;
@@ -532,6 +754,7 @@ static int copia_main(const char *nombre)
 		if (h == 0) {
 			if (!p_prueba() && (setgroups(0, 0) < 0 || setresgid(140, 140, 140) < 0 || setresuid(140, 140, 140) < 0))
 				_exit(126);
+			mkdir("/casa/.servicios/mariadb/copias", 0700);	/* (como «datos»: es de su carpeta) */
 			execv(argv[0], (char *const *)argv);
 			_exit(127);
 		}
@@ -557,6 +780,13 @@ static int copia_main(const char *nombre)
 		return 1;
 	}
 	poda(dir, nombre, guardar);
+	if (destino[0]) {
+		const char *b = strrchr(dest, '/');
+		if (sftp_sube(dest, b ? b + 1 : dest, destino) < 0) {
+			printf("PANEL: la copia está en %s, pero no se ha podido mandar a %s\n", dest, destino);
+			return 1;
+		}
+	}
 	return 0;
 }
 
@@ -575,6 +805,8 @@ int main(int argc, char **argv)
 		}
 		return copia_main(argv[2]);
 	}
+	if (argc >= 2 && !strcmp(argv[1], "huella"))
+		return ayudante_consola(argc - 1, argv + 1);
 	if (argc >= 3 && (!strcmp(argv[1], "2fa") || !strcmp(argv[1], "alta") || !strcmp(argv[1], "2fa-quita") || !strcmp(argv[1], "desde")))
 		return ayudante_consola(argc - 1, argv + 1);
 	/* [fase 3] la primera entrada guiada y nginx delante del panel */
@@ -589,11 +821,12 @@ int main(int argc, char **argv)
 		return ayudante_consola(argc - 1, argv + 1);
 	printf("PANEL, el Panel Hispa (la administración del servidor por la web).\n"
 	       "  ADMIN PANEL 2fa CUENTA        dar de alta el segundo paso (2FA) aquí, en la consola\n"
-	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (una hora)\n"
+	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (15 minutos, una vez)\n"
 	       "  ADMIN PANEL 2fa-quita CUENTA  quitarlo (si se ha perdido el móvil y los códigos)\n"
 	       "  ADMIN PANEL desde tunel|todos desde dónde se abre el panel (solo Tailscale, o Internet)\n"
 	       "  ADMIN PANEL nginx             nginx delante del panel (TLS en el puerto 8443)\n"
 	       "  ADMIN PANEL primera           repetir la primera entrada guiada\n"
+	       "  PANEL huella                  la huella SHA-256 del certificado del panel\n"
 	       "Los servicios: «panel» (PANEL --servicio), «panel-ayudante» (PANEL --ayudante) y «cron» (PANEL --cron).\n");
 	return argc >= 2 && strcmp(argv[1], "--ayuda") ? 2 : 0;
 }

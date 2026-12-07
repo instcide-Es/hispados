@@ -47,7 +47,7 @@
     if (n == null) return '—';
     const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let x = Number(n);
     while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; }
-    return (i ? x.toFixed(x < 10 ? 1 : 0) : x) .toString().replace('.', ',') + ' ' + u[i];
+    return (i ? x.toFixed(x < 10 ? 1 : 0) : Math.round(x).toString()).replace('.', ',') + ' ' + u[i];
   };
   const duracion = (s) => {
     if (s < 0) return '';
@@ -237,10 +237,11 @@
     ir(location.hash.slice(1) || 'inicio');
   }
 
-  const APARTADOS = { inicio, servicios, cortafuegos, registros, webs, bases, archivos, tareas, copias, actualizaciones, seguridad, importar };
+  const APARTADOS = { inicio, servicios, cortafuegos, registros, webs, bases, archivos, tareas, copias, actualizaciones, terminal, seguridad, importar };
   function ir(a) {
     if (!APARTADOS[a]) a = 'inicio';
     clearInterval(reloj); reloj = null; anterior = null;
+    if (typeof ws !== 'undefined' && ws && a !== 'terminal') { ws.close(); ws = null; }
     apartado = a;
     history.replaceState(null, '', '#' + a);
     for (const b of menu.querySelectorAll('button[data-ir]')) b.removeAttribute('aria-current');
@@ -279,7 +280,7 @@
       const usada = d.mem_total - d.mem_libre, pm = d.mem_total ? 100 * usada / d.mem_total : 0;
       f.push(el('section', { clase: 'ficha' }, el('h2', { texto: 'Memoria' }), el('div', { clase: 'cifra', texto: Math.round(pm) + ' %' }), barra(pm, 'Memoria usada'),
         el('p', { clase: 'detalle', texto: `${octetos(usada)} usados de ${octetos(d.mem_total)}` })));
-      for (const k of d.discos || []) {
+      for (const k of (d.discos || []).filter((x) => x.total > 0)) {
         const u = k.total - k.libre, p = k.total ? 100 * u / k.total : 0;
         f.push(el('section', { clase: 'ficha' }, el('h2', { texto: 'Disco: ' + k.nombre }), el('div', { clase: 'cifra', texto: Math.round(p) + ' %' }), barra(p, 'Disco ' + k.nombre),
           el('p', { clase: 'detalle', texto: `${octetos(k.libre)} libres de ${octetos(k.total)} (${k.ruta})` })));
@@ -609,21 +610,24 @@
     const d = j.datos;
     const t = el('table', null, el('thead', null, el('tr', null, ['Copia', 'Qué', 'Cuándo', 'Se guardan', 'Acciones'].map((x) => el('th', { texto: x })))));
     const tb = el('tbody');
-    for (const c of d.copias) tb.append(el('tr', null, el('td', { 'data-t': 'Copia' }, el('strong', { texto: c.nombre })), el('td', { 'data-t': 'Qué', texto: c.que }), el('td', { 'data-t': 'Cuándo' }, el('code', { texto: c.cuando })),
+    for (const c of d.copias) tb.append(el('tr', null, el('td', { 'data-t': 'Copia' }, el('strong', { texto: c.nombre })), el('td', { 'data-t': 'Qué', texto: c.que + (c.destino ? ' → ' + c.destino : '') }), el('td', { 'data-t': 'Cuándo' }, el('code', { texto: c.cuando })),
       el('td', { 'data-t': 'Se guardan', texto: String(c.guardar) }), el('td', { 'data-t': 'Acciones' }, el('div', { clase: 'fila' }, boton('Hacer ahora', '▶', () => tarea('copia-ya', { nombre: c.nombre }), 'chico', 'Hacer ahora la copia ' + c.nombre),
         boton('Quitar', '✖', () => haz('copia-quita', { nombre: c.nombre }, () => ir('copias')), 'chico peligro', 'Quitar la copia ' + c.nombre)))));
     if (!d.copias.length) tb.append(el('tr', null, el('td', { colspan: 5, texto: 'Ninguna.' })));
     t.append(tb);
+    const llave = el('pre', { clase: 'secreto', texto: '…' });
     const f = el('form', { clase: 'caja' }, el('h2', { texto: 'Nueva copia programada' }),
       el('label', { for: 'c-n', texto: 'Nombre' }), el('input', { id: 'c-n', name: 'nombre', required: true, placeholder: 'web-diaria' }),
       el('label', { for: 'c-q', texto: 'Qué (web:DOMINIO o base:NOMBRE)' }), el('input', { id: 'c-q', name: 'que', required: true, placeholder: 'web:ejemplo.es' }),
       el('label', { for: 'c-c', texto: 'Cuándo (como en las tareas programadas)' }), el('input', { id: 'c-c', name: 'cuando', required: true, value: '15 3 * * *' }),
       el('label', { for: 'c-g', texto: 'Cuántas se guardan' }), el('input', { id: 'c-g', name: 'guardar', inputmode: 'numeric', value: '7' }),
+      el('label', { for: 'c-d', texto: 'Mandarla también a otro servidor por SFTP (vacío: no)' }), el('input', { id: 'c-d', name: 'destino', placeholder: 'sftp:copias@otro.ejemplo.es:22:/copias', autocapitalize: 'none' }),
       el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '✚ Programar')));
-    f.addEventListener('submit', (ev) => { ev.preventDefault(); haz('copia-pon', { nombre: f.nombre.value.trim(), que: f.que.value.trim(), cuando: f.cuando.value.trim(), guardar: f.guardar.value.trim() }, () => ir('copias')); });
+    f.addEventListener('submit', (ev) => { ev.preventDefault(); haz('copia-pon', { nombre: f.nombre.value.trim(), que: f.que.value.trim(), cuando: f.cuando.value.trim(), guardar: f.guardar.value.trim(), destino: f.destino.value.trim() }, () => ir('copias')); });
     main.append(t, f, el('h2', { texto: 'Copias hechas (en ' + d.carpeta + ')' }),
       d.hechas.length ? el('ul', null, d.hechas.sort((a, b) => b.nombre.localeCompare(a.nombre)).map((h) => el('li', { texto: `${h.nombre} · ${octetos(h.octetos)} · ${fecha(h.cambiado)}` }))) : el('p', { texto: 'Aún ninguna.' }),
-      el('p', { clase: 'ayuda', texto: 'A otro servidor (por SFTP): aún no (ver docs/64/PANEL.md).' }));
+      el('h2', { texto: 'A otro servidor (SFTP)' }), el('p', { clase: 'ayuda', texto: 'El panel entra en el otro servidor con su propia llave: pon esta línea en el .ssh/authorized_keys del usuario de allí.' }),
+      llave, el('div', { clase: 'fila' }, boton('Ver la llave del panel', '✱', async () => { const r = await api('copia-llave'); llave.textContent = r.estado === 'bien' ? r.datos.llave : '✖ ' + r.texto; })));
   }
 
   /* ---- Actualizaciones ---- */
@@ -636,6 +640,40 @@
     if (j.estado !== 'bien') return main.append(el('p', { clase: 'error', texto: '✖ ' + j.texto }));
     main.append(el('h2', { texto: 'El sistema' }), el('pre', { texto: j.datos.estado }), el('h2', { texto: 'El catálogo (firmado)' }), el('pre', { texto: j.datos.lista }),
       el('div', { clase: 'fila' }, boton('Actualizar ahora', '↻', async () => { if (await pregunta('Se baja e instala lo nuevo (el sistema, en la otra copia: vale al reiniciar).', 'Actualizar')) tarea('actualiza', {}); }, 'primario')));
+  }
+
+  /* ---- Terminal (WebSocket: la consola de Hispa como tu cuenta) ---- */
+  let ws = null;
+  function terminal() {
+    titulo('Terminal', '▮');
+    const est = el('p', { clase: 'estado neutro', role: 'status' }, '✖ Sin conectar');
+    const pre = el('pre', { clase: 'registro', tabindex: 0, 'aria-label': 'Lo que dice la terminal', 'aria-live': 'off' });
+    const lin = el('input', { id: 't-l', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', placeholder: 'una orden y Intro', disabled: true });
+    const dec = new TextDecoder();
+    const pon = (t) => {
+      pre.textContent = (pre.textContent + t.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\r/g, '')).slice(-200000);
+      pre.scrollTop = pre.scrollHeight;
+    };
+    const cierra = () => { if (ws) { ws.close(); ws = null; } };
+    const abre = async () => {
+      cierra();
+      const j = await api('sesion');
+      if (j.estado !== 'bien') return;
+      if (!j.datos.fresco && !(await pide2fa())) return;
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/terminal?csrf=' + encodeURIComponent(csrf));
+      ws.binaryType = 'arraybuffer';
+      ws.onopen = () => { est.className = 'estado bien'; est.textContent = '✔ Conectada'; lin.disabled = false; lin.focus(); };
+      ws.onmessage = (e) => pon(dec.decode(e.data, { stream: true }));
+      ws.onclose = () => { est.className = 'estado neutro'; est.textContent = '✖ Cerrada'; lin.disabled = true; };
+      ws.onerror = () => aviso('No se ha podido abrir la terminal (¿el código de tu aplicación?).', false);
+    };
+    lin.addEventListener('keydown', (e) => {
+      if (!ws || ws.readyState !== 1) return;
+      if (e.key === 'Enter') { ws.send(lin.value + '\n'); lin.value = ''; e.preventDefault(); }
+    });
+    main.append(el('p', { clase: 'ayuda', texto: 'La consola de Hispa (ORDENES) como tu cuenta, no como root: lo de administrador, con ADMIN delante. Pide el código de tu aplicación (2FA). Se cierra sola tras media hora sin usarla.' }),
+      el('div', { clase: 'fila' }, est, boton('Conectar', '▶', abre, 'primario'), boton('Ctrl+C', '■', () => ws && ws.readyState === 1 && ws.send('\x03')), boton('Cerrar', '✖', cierra)),
+      pre, el('label', { for: 't-l', texto: 'Orden' }), lin);
   }
 
   /* ---- Seguridad ---- */
@@ -652,15 +690,31 @@
     main.append(el('h2', { texto: 'Sesiones abiertas' }), t, el('div', { clase: 'fila' }, boton('Cerrar todas las demás de mi cuenta', '✖', () => haz('cierra-sesion', { id: 'todas' }, () => ir('seguridad')))));
     const dd = d.datos;
     main.append(el('h2', { texto: 'Desde dónde se entra al panel' }));
+    const internet = dd.desde === 'todos';
     const fd = el('form', { clase: 'caja' },
-      el('p', null, 'El panel está en el puerto ', el('strong', { texto: String(dd.puerto) }), ' (con nginx y TLS delante).'),
-      el('label', { clase: 'opcion' }, el('input', { type: 'radio', name: 'desde', value: 'tunel', checked: dd.desde === 'tunel' }), 'Solo por Tailscale o WireGuard (lo recomendado: desde Internet ni se ve)'),
-      el('label', { clase: 'opcion' }, el('input', { type: 'radio', name: 'desde', value: 'todos', checked: dd.desde === 'todos' }), 'Desde cualquier sitio (Internet)'),
+      el('p', null, 'El panel está en el puerto ', el('strong', { texto: String(dd.puerto) }), ' (con nginx y TLS delante). Ahora se ve: ',
+        internet ? el('span', { clase: 'estado mal' }, '⚠ DESDE INTERNET') : el('span', { clase: 'estado bien' }, '✔ Solo por Tailscale (y en el propio equipo)')),
+      el('label', { clase: 'opcion' }, el('input', { type: 'checkbox', name: 'internet', checked: internet }), 'Abrir el panel a Internet'),
+      el('p', { clase: 'ayuda', texto: '⚠ Abierto a Internet, cualquiera puede intentar entrar (con la contraseña y el 2FA de por medio, y los vetos). Lo recomendado: solo por Tailscale. Cambiarlo pide el código de tu aplicación.' }),
       el('label', { for: 's-m', texto: 'La sesión caduca tras estos minutos sin usarla' }), el('input', { id: 's-m', name: 'min', inputmode: 'numeric', value: String(dd.sesion_min) }),
       el('div', { clase: 'fila' }, el('button', { clase: 'boton primario', type: 'submit' }, '✔ Guardar'),
-        boton('Poner nginx delante (TLS)', '◉', () => haz('panel-nginx', {}), '')));
-    fd.addEventListener('submit', (ev) => { ev.preventDefault(); haz('ajustes', { desde: fd.desde.value, sesion_min: fd.min.value.trim() }, () => ir('seguridad')); });
+        boton('Poner nginx delante (TLS)', '◉', async () => { const r = await haz('panel-nginx', {}); if (r.estado === 'bien') ir('seguridad'); }, '')));
+    fd.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const quiere = fd.internet.checked ? 'todos' : 'tunel';
+      if (quiere === 'todos' && !internet && !(await pregunta('El panel se verá desde todo Internet: cualquiera podrá intentar entrar. ¿Seguro? (Lo recomendado es dejarlo solo por Tailscale.)', 'Abrir a Internet'))) return;
+      haz('ajustes', { desde: quiere, sesion_min: fd.min.value.trim() }, () => ir('seguridad'));
+    });
     main.append(fd);
+    main.append(el('h2', { texto: 'El certificado del panel' }), el('div', { clase: 'caja' },
+      dd.huella ? el('p', null, 'Huella SHA-256 (la que enseña el navegador la primera vez; en la consola: ADMIN PANEL huella):', el('br'), el('code', { clase: 'secreto', texto: dd.huella }))
+        : el('p', { texto: 'Aún no hay: pulsa «Poner nginx delante».' })));
+    const fdom = el('form', { clase: 'caja' }, el('h3', { texto: 'Un dominio para el panel (opcional)' }),
+      el('p', { clase: 'ayuda', texto: 'Con un dominio que apunte a este servidor, el panel puede estar en panel.DOMINIO con un certificado de Let\'s Encrypt (hace falta el puerto 80 abierto).' }),
+      el('label', { for: 's-d', texto: 'Dominio' }), el('input', { id: 's-d', name: 'dominio', placeholder: 'ejemplo.es', autocapitalize: 'none' }),
+      el('div', { clase: 'fila' }, el('button', { clase: 'boton', type: 'submit' }, '◉ Pedir el certificado de panel.DOMINIO')));
+    fdom.addEventListener('submit', (ev) => { ev.preventDefault(); tarea('panel-dominio', { dominio: fdom.dominio.value.trim().toLowerCase() }); });
+    main.append(fdom);
     main.append(el('h2', { texto: 'El segundo paso (2FA)' }), el('div', { clase: 'caja' },
       el('p', null, siNo(true, 'Activo'), ` · Te quedan ${dd.codigos} códigos de recuperación.`),
       el('p', { clase: 'ayuda', texto: 'Si has perdido el móvil: entra con un código de recuperación y, en la consola, ADMIN PANEL 2fa TU-CUENTA para dar de alta el nuevo.' }),

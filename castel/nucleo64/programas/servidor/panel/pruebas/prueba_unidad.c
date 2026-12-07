@@ -47,6 +47,23 @@ int main(void)
 		hex(h, 20, s);
 		MIRA(!strcmp(s, "34aa973cd4c4daa4f61eeb2bdbad27316534016f"), "SHA-1(un millón de a) = %s", s);
 	}
+	/* SHA-256 (FIPS 180-2, apéndice B) */
+	{
+		uint8_t h2[32];
+		char t[80];
+		char *m = malloc(1000000);
+		sha256("abc", 3, h2);
+		hex(h2, 32, t);
+		MIRA(!strcmp(t, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "SHA-256(abc) = %s", t);
+		sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", 56, h2);
+		hex(h2, 32, t);
+		MIRA(!strcmp(t, "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"), "SHA-256(448 bits) = %s", t);
+		memset(m, 'a', 1000000);
+		sha256(m, 1000000, h2);
+		free(m);
+		hex(h2, 32, t);
+		MIRA(!strcmp(t, "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"), "SHA-256(un millón de a) = %s", t);
+	}
 	/* HMAC-SHA1 (RFC 2202: casos 1, 2, 6) */
 	{
 		uint8_t k[80];

@@ -6,7 +6,7 @@
 #   prueba_panel.py anfitrion BASE CARPETA PANEL   (lo lanza pruebas_panel.sh)
 #   prueba_panel.py qemu BASE                       (lo lanza pruebas_servidor.sh)
 # Lo de en medio sale como «  bien: ...» o «  MAL:  ...».
-import sys, os, shutil, json, time, hmac, hashlib, base64, struct, subprocess, http.client, urllib.parse, re
+import sys, os, shutil, socket, json, time, hmac, hashlib, base64, struct, subprocess, http.client, urllib.parse, re
 
 modo, BASE = sys.argv[1], sys.argv[2]
 A = sys.argv[3] if len(sys.argv) > 3 else ''
@@ -142,14 +142,21 @@ if modo == 'anfitrion':
     o = subprocess.run([PANEL, 'alta', 'anamaria'], capture_output=True, text=True, env=os.environ).stdout
 else:
     # (en QEMU, el que deja la consola: pruebas_servidor.sh lo pone en la casa)
-    o = 'Código de alta del 2FA para «anamaria» (vale una hora, una vez): ' + os.environ.get('PANEL_CODIGO_ALTA', '')
-m = re.search(r'\(vale una hora, una vez\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
+    o = 'Código de alta del 2FA para «anamaria» (vale 15 minutos, una vez): ' + os.environ.get('PANEL_CODIGO_ALTA', '')
+m = re.search(r'\(vale 15 minutos, una vez\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
 mira(m is not None, '«PANEL alta anamaria» (en la consola) da un código de alta', o)
 codigo_alta = m.group(1) if m else ''
 j = n.api('alta-2fa', {'pend': pend, 'codigo': codigo_alta})
 sec = j['datos'].get('secreto', '')
 mira(j['estado'] == 'bien' and j['datos'].get('paso') == 'alta' and len(sec) == 32 and j['datos'].get('uri', '').startswith('otpauth://totp/') and j.get('qr', '').startswith('<svg'),
      'con el código de alta: el secreto (32 letras de base32: 160 bits), la dirección otpauth y el QR en SVG', j)
+if modo == 'anfitrion':
+    # de un solo uso: otra entrada con el mismo código de alta, no
+    jx = Nav().api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    jy = Nav().api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': codigo_alta})
+    al = open(A + '/casa/.hispa/panel/2fa.txt').read()
+    mira(jx['datos'].get('paso') == 'alta-codigo' and jy['estado'] == 'mal' and 'ya se ha usado' in jy['texto'] and 'alta:anamaria' not in al,
+         'el código de alta, de un solo uso: usado, se borra de 2fa.txt y otra vez no vale', (jy, al))
 if j.get('qr') and modo == 'anfitrion' and shutil.which('zbarimg'):
     open(A + '/qr.svg', 'w').write(j['qr'])
     z = subprocess.run(['zbarimg', '-q', '--raw', A + '/qr.svg'], capture_output=True, text=True).stdout.strip()
@@ -174,6 +181,15 @@ mira(j['estado'] == 'bien' and d.get('mem_total', 0) > 0 and d.get('cpus', 0) >=
                                                                                        len(d.get('servicios') or []), ', CPU por /proc/stat' if 'cpu_total' in d else ''), j)
 if modo == 'qemu':
     mira('cpu_total' in d and 'cpu_ocioso' in d, 'Inicio: el uso de la CPU (el núcleo da /proc/stat)', d)
+    # lo de por omisión: el puerto del panel (8443), solo por Tailscale, aunque al instalar estuviera abierto a todos
+    ab = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    mira(len(ab) == 1 and ab[0]['desde'] == 'tunel', 'al arrancar, el puerto del panel (8443) queda solo para Tailscale o WireGuard (en la casa estaba «8443/tcp:todos»: arreglado)', ab)
+    j = n.api('ajustes', {'desde': 'todos'})
+    ab2 = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    j2 = n.api('ajustes', {'desde': 'tunel'})
+    ab3 = [x for x in n.api('cortafuegos')['datos'].get('abiertos', []) if x['puerto'] == 8443]
+    mira(j['estado'] == 'bien' and 'INTERNET' in j['texto'] and ab2 and ab2[0]['desde'] == 'todos' and j2['estado'] == 'bien' and ab3 and ab3[0]['desde'] == 'tunel',
+         'Seguridad: «abrir a Internet» (8443/tcp:todos) y volver a solo Tailscale', (j, ab2, j2, ab3))
 
 # Servicios: sin CSRF, no; con él, parar y arrancar
 servs = {x['nombre']: x for x in d.get('servicios', [])}
@@ -285,6 +301,74 @@ if modo == 'anfitrion':
     cr = open(A + '/cron.txt').read()
     mira(cr.count('\n* * * * * root') == 1, 'cron.txt: una sola tarea nueva', cr)
 
+# la terminal (WebSocket): sin el 2FA reciente, no; con él, una orden y su salida
+def ws_abre(nav, csrf, origen=None):
+    k = base64.b64encode(os.urandom(16)).decode()
+    s = socket.create_connection((HOST, PUERTO), timeout=15)
+    s.sendall(('GET /api/terminal?csrf=%s HTTP/1.1\r\nHost: %s:%d\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\n'
+               'Sec-WebSocket-Version: 13\r\nOrigin: %s\r\nCookie: __Host-hispa=%s\r\n\r\n' % (csrf, HOST, PUERTO, k, origen or ORIGEN, nav.galleta)).encode())
+    d = b''
+    while b'\r\n\r\n' not in d:
+        x = s.recv(4096)
+        if not x:
+            break
+        d += x
+    acc = base64.b64encode(hashlib.sha1((k + '258EAFA5-E914-47DA-95CA-C5AB0DC11B65').encode()).digest()).decode()
+    return s, d.split(b'\r\n')[0].decode('latin-1'), ('Sec-WebSocket-Accept: ' + acc).encode() in d
+
+
+def ws_manda(s, t):
+    b = t.encode()
+    mk = os.urandom(4)
+    s.sendall(bytes([0x81, 0x80 | len(b)]) + mk + bytes(c ^ mk[i & 3] for i, c in enumerate(b)))
+
+
+def ws_lee(s, busca, plazo=20):
+    s.settimeout(plazo)
+    t = b''
+    fin = time.time() + plazo
+    try:
+        while busca.encode() not in t and time.time() < fin:
+            c = s.recv(2)
+            if len(c) < 2:
+                break
+            n = c[1] & 127
+            if n == 126:
+                n = struct.unpack('>H', s.recv(2))[0]
+            p = b''
+            while len(p) < n:
+                p += s.recv(n - len(p))
+            t += p
+    except Exception:
+        pass
+    return t.decode('utf-8', 'replace')
+
+
+if modo == 'anfitrion':
+    time.sleep(4)
+    s, l1, _ = ws_abre(n, n.csrf)
+    s.close()
+    s, l2, _ = ws_abre(n, n.csrf, 'https://malo.example')
+    s.close()
+    mira(' 403 ' in l1 and ' 403 ' in l2, 'la terminal sin el 2FA reciente: 403; desde otro sitio: 403', (l1, l2))
+    espera_paso_nuevo()
+    j = n.api('reconfirma', {'codigo': totp(sec)})
+    s, l, acc = ws_abre(n, n.csrf)
+    ws_manda(s, 'echo hola-de-la-terminal-$((40+2))\n')
+    t = ws_lee(s, 'hola-de-la-terminal-42')
+    s.close()
+    mira(j['estado'] == 'bien' and ' 101 ' in l and acc and 'hola-de-la-terminal-42' in t,
+         'la terminal: con el 2FA reciente, 101 (WebSocket, Sec-WebSocket-Accept bueno); una orden por el pty y su salida', (l, t[-300:]))
+else:
+    s, l, acc = ws_abre(n, n.csrf)
+    ws_manda(s, 'MSERV yo\n')
+    t = ws_lee(s, 'volver a uid 0', 40)
+    ws_manda(s, '\x03')
+    time.sleep(1)
+    s.close()
+    mira(' 101 ' in l and acc and re.search(r'yo: uid 1000/1000/1000', t) is not None and 'volver a uid 0: no' in t,
+         'la terminal en Hispa-64 (WebSocket + pty): ORDENES como la cuenta que ha entrado («MSERV yo»: uid 1000, no puede volver a uid 0)', (l, t[-400:]))
+
 # más de una sesión; cerrar las demás
 n2 = Nav()
 if modo == 'anfitrion':
@@ -314,7 +398,7 @@ if modo == 'anfitrion':
         falsa.api('entra', {'usuario': 'anamaria', 'clave': 'mala'})
     cf = open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''
     mira('203.0.113.9' not in cf, 'X-Real-IP sin la marca de nginx: no se cree (los fallos son de 127.0.0.1, que no se veta)', cf)
-    nx = Nav({'X-Real-IP': '203.0.113.9', 'X-Hispa-Nginx': sec_nginx})
+    nx = Nav({'X-Real-IP': '203.0.113.9', 'X-Hispa-Nginx': sec_nginx, 'Origin': 'https://%s:%d' % (HOST, PUERTO)})  # (lo que llega por nginx ha venido con TLS)
     for i in range(5):
         j = nx.api('entra', {'usuario': 'anamaria', 'clave': 'mala-%d' % i})
     cf = open(A + '/cf.txt').read() if os.path.exists(A + '/cf.txt') else ''
@@ -325,6 +409,15 @@ if modo == 'anfitrion':
     espera_paso_nuevo()
     j = entra(Nav(), 'anamaria', CLAVE, secreto=sec)
     mira(j['estado'] == 'bien', 'desde otra IP (la de siempre de la cuenta), se entra igual', j)
+    # el código de alta caduca (aquí, con la consola en modo prueba, a los 2 s; de verdad, 15 minutos)
+    subprocess.run([PANEL, '2fa-quita', 'anamaria'], capture_output=True, env=os.environ)
+    e2 = dict(os.environ, HISPA_PANEL_ALTA_S='2')
+    o = subprocess.run([PANEL, 'alta', 'anamaria'], capture_output=True, text=True, env=e2).stdout
+    m = re.search(r'\): ([a-z0-9]{5}-[a-z0-9]{5})', o)
+    time.sleep(3)
+    jx = Nav().api('entra', {'usuario': 'anamaria', 'clave': CLAVE})
+    jy = Nav().api('alta-2fa', {'pend': jx['datos'].get('pend', ''), 'codigo': m.group(1) if m else ''})
+    mira(m and jx['datos'].get('paso') == 'alta-codigo' and jy['estado'] == 'mal' and 'caducado' in jy['texto'], 'el código de alta, pasado su tiempo, no vale', (o, jy))
 else:
     # en QEMU: las conexiones llegan de 10.0.2.2 (directo): contraseñas malas
     # hasta llegar a 5 fallos en 10 minutos (con los de antes), y vetada de verdad

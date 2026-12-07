@@ -12,7 +12,8 @@
  *      escribe un código bueno no se sigue; los códigos de recuperación;
  *   3. la llave SSH (ed25519): pegarla, o de un archivo .pub de una memoria
  *      USB; y si se entra por SSH solo con llave;
- *   4. el nombre del equipo y el dominio (los dos, opcionales);
+ *   4. el nombre del equipo y el dominio (los dos, opcionales); con dominio,
+ *      si el Panel va también en panel.DOMINIO con Let's Encrypt;
  *   5. qué paquetes de la pila se instalan (los del CD: ACTUALIZAR instala-cd);
  *   6. desde dónde se abre el Panel: solo Tailscale (por omisión) o Internet;
  *   7. el resumen; se aplica lo que abre algo y se pone la marca
@@ -26,9 +27,11 @@
  * administrador, se sigue (lo hecho se ve como hecho).
  *
  * Lo que necesita un paquete instalado (nginx delante del Panel, con su
- * certificado propio hecho con OPENSSL) se apunta en
- * /casa/.hispa/panel/pendiente.txt y lo hace el ayudante al arrancar
- * (ayudante_pendiente), tras el reinicio que pone en marcha los paquetes. */
+ * certificado propio hecho con OPENSSL; y el certificado de Let's Encrypt de
+ * panel.DOMINIO, con acme.sh) se apunta en /casa/.hispa/panel/pendiente.txt
+ * («clave=valor») y lo hace el ayudante: al arrancar (ayudante_pendiente),
+ * tras el reinicio que pone en marcha los paquetes, y, lo de Let's Encrypt,
+ * al minuto y luego cada hora hasta que salga (ayudante_pendiente_tic). */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -47,6 +50,61 @@ int ayudante_2fa_primera(const char *cuenta);
 int ayudante_desde(const char *desde, char *msg, size_t cabe);
 
 #define PASOS 7
+
+/* ---- lo pendiente (/casa/.hispa/panel/pendiente.txt: «clave=valor») ---- */
+static const char *ruta_pendiente(void)
+{
+	static char r[300];
+	snprintf(r, sizeof r, "%s/pendiente.txt", p_dir_panel());
+	return r;
+}
+
+/* 1 si está (su valor en d) */
+static int pendiente_valor(const char *clave, char *d, size_t cabe)
+{
+	char *t = lee_archivo(ruta_pendiente(), 4096, 0), *l, *q;
+	size_t n = strlen(clave);
+	int r = 0;
+	if (d && cabe)
+		d[0] = 0;
+	for (l = t ? strtok_r(t, "\n", &q) : 0; l && !r; l = strtok_r(0, "\n", &q)) {
+		l[strcspn(l, "\r")] = 0;
+		if (!strncmp(l, clave, n) && l[n] == '=') {
+			if (d && cabe)
+				copia(d, l + n + 1, cabe);
+			r = 1;
+		}
+	}
+	free(t);
+	return r;
+}
+
+/* pone clave=valor (valor nulo: la quita); sin nada pendiente, sin archivo */
+void pendiente_pon(const char *clave, const char *valor)
+{
+	char *t = lee_archivo(ruta_pendiente(), 4096, 0), *l, *q, n[4600];
+	size_t nc = strlen(clave), k = 0;
+	int quedan = 0;
+	k += snprintf(n + k, sizeof n - k, "# lo que el ayudante del Panel tiene pendiente (la primera entrada)\n");
+	for (l = t ? strtok_r(t, "\n", &q) : 0; l; l = strtok_r(0, "\n", &q)) {
+		l[strcspn(l, "\r")] = 0;
+		if (l[0] == '#' || !l[0] || (!strncmp(l, clave, nc) && l[nc] == '='))
+			continue;
+		if (k + strlen(l) + 2 < sizeof n) {
+			k += snprintf(n + k, sizeof n - k, "%s\n", l);
+			quedan++;
+		}
+	}
+	free(t);
+	if (valor && k + nc + strlen(valor) + 3 < sizeof n) {
+		k += snprintf(n + k, sizeof n - k, "%s=%s\n", clave, valor);
+		quedan++;
+	}
+	if (!quedan)
+		unlink(ruta_pendiente());
+	else
+		escribe_archivo(ruta_pendiente(), n, k, 0600);
+}
 
 /* ---- preguntar ---- */
 static int parado;
@@ -241,10 +299,13 @@ static int llave_valida(const char *l, char *d, size_t cabe)
 	while (*e && *e != ' ' && *e != '\r' && *e != '\n')
 		e++;
 	fb = e;
-	/* (32 octetos de llave: 51 en total, 68 letras con un «=» al final y solo ahí: DeepSeek 6) */
-	if (e - b != 68 || b[67] != '=' || memchr(b, '=', 67))
+	/* (la llave ed25519 entera, y nada detrás: 19 octetos de cabecera y 32 de
+	 * llave son 51, que en base64 son 68 letras justas, SIN «=» de relleno
+	 * (51 es múltiplo de 3). [DeepSeek 6] pedía «un = al final»: con eso no
+	 * valía ninguna llave de verdad (lo vio la prueba al pegar la de ssh-keygen) */
+	if (e - b != 68 || memchr(b, '=', 68))
 		return 0;
-	n = b64_dec(b, 67, blob, sizeof blob);
+	n = b64_dec(b, 68, blob, sizeof blob);
 	if (n != 51 || memcmp(blob, "\0\0\0\x0bssh-ed25519\0\0\0\x20", 19))
 		return 0;
 	/* el comentario: solo lo imprimible, sin «:» raros (va en una línea) */
@@ -436,7 +497,7 @@ int primera_main(int argc, char **argv)
 	int n, k, i, r;
 	char cuenta[24] = "", t[600], sal[8192];
 	/* lo que se va a hacer */
-	int solo_llave = 0, n_llaves, n_paq, desde_todos = 0, reiniciar = 0, con_nginx, fallos = 0;
+	int solo_llave = 0, n_llaves, n_paq, desde_todos = 0, reiniciar = 0, con_nginx, fallos = 0, panel_le = 0;
 	char equipo[64] = "", dominio[254] = "";
 	struct paq P[16];
 	resp rr;
@@ -619,9 +680,22 @@ int primera_main(int argc, char **argv)
 			break;
 		printf("  Ese dominio no vale (por ejemplo: ejemplo.es o web.ejemplo.es).\n");
 	}
-	if (dominio[0])
+	if (dominio[0]) {
 		printf("  Se prepara la web de %s (nginx) y acme.sh para pedir su certificado.\n"
 		       "  Hace falta que el dominio apunte a la IP de este servidor.\n", dominio);
+		/* el Panel, también en panel.DOMINIO con Let's Encrypt (lo decidido el 07/12) */
+		snprintf(t, sizeof t, "panel.%s", dominio);
+		if (dominio_valido(t)) {
+			printf("  El Panel lleva un certificado propio (el navegador avisa la primera vez).\n"
+			       "  Con panel.%s puede llevar uno de Let's Encrypt, sin aviso.\n"
+			       "  Hace falta que panel.%s apunte también a este servidor.\n", dominio, dominio);
+			snprintf(t, sizeof t, "¿El Panel en panel.%s, con Let's Encrypt?", dominio);
+			r = si_no(t, 0);
+			if (r < 0)
+				goto corta;
+			panel_le = r;
+		}
+	}
 
 	/* ---- 5. los paquetes ---- */
 	paso(5, "los programas del servidor (vienen en el CD: sin Internet)");
@@ -684,6 +758,11 @@ int primera_main(int argc, char **argv)
 		con_nginx = (ng && ng->instalado) || hay_prog("NGINX");
 		if (con_nginx && !((ac && ac->instalado) || hay_prog("OPENSSL")))
 			printf("  (Sin acme no hay OPENSSL para el certificado del Panel: se pone luego.)\n");
+		if (panel_le && !(con_nginx && ((ac && ac->instalado) || hay_prog("BUSYBOX")))) {
+			printf("  (Sin nginx y acme no se puede pedir el certificado de panel.%s:\n"
+			       "   luego, en el Panel, Seguridad.)\n", dominio);
+			panel_le = 0;
+		}
 	}
 
 	/* ---- 6. el Panel ---- */
@@ -711,6 +790,8 @@ int primera_main(int argc, char **argv)
 		printf("   - La web de %s, con nginx%s; los puertos 80 y 443, abiertos a Internet.\n", dominio,
 		       paq_de(P, n_paq, "php") && paq_de(P, n_paq, "php")->instalado ? " y PHP" : "");
 	printf("   - El Panel: %s.\n", desde_todos ? "desde cualquier sitio (Internet)" : "solo por Tailscale");
+	if (panel_le)
+		printf("   - El Panel, también en panel.%s: se pide su certificado a Let's Encrypt.\n", dominio);
 	printf("   - Se pone en marcha el Panel (y su ayudante, y las tareas programadas).\n");
 	if (reiniciar)
 		printf("   - Al acabar, el equipo se reinicia (para poner en marcha lo instalado).\n");
@@ -730,7 +811,17 @@ int primera_main(int argc, char **argv)
 		char e[600], re[300];
 		int ne = snprintf(e, sizeof e, "# lo del equipo (la primera entrada; se cambia aquí o en el Panel)\nnombre=%s\ndominio=%s\n", equipo, dominio);
 		snprintf(re, sizeof re, "%s/.hispa/equipo.txt", p_casa());
-		escribe_archivo(re, e, ne, 0644);
+		if (escribe_archivo(re, e, ne, 0644) < 0) {
+			printf("  El nombre y el dominio no se pueden guardar: %s\n", strerror(errno));
+			fallos++;
+		} else if (equipo[0]) {
+			/* el núcleo lo toma de equipo.txt al montar la casa (al reiniciar); y ya, con sethostname */
+			if (sethostname(equipo, strlen(equipo)) < 0 && !p_prueba())
+				printf("  El equipo se llamará «%s» al reiniciar (ahora no se puede: %s).\n", equipo, strerror(errno));
+			else
+				printf("  El equipo se llama «%s».\n", equipo);
+			p_apunta("el equipo se llama «%s»", equipo);
+		}
 	}
 	if (dominio[0]) {
 		struct paq *ph = paq_de(P, n_paq, "php");
@@ -765,12 +856,12 @@ int primera_main(int argc, char **argv)
 	printf("  El Panel, %s: %s\n", desde_todos ? "desde cualquier sitio" : "solo por Tailscale", r == 0 ? "hecho." : t);
 	if (r != 0)
 		fallos++;
-	if (con_nginx) {
-		char rp[300];
-		snprintf(rp, sizeof rp, "%s/pendiente.txt", p_dir_panel());
-		const char *pt = "# lo que el ayudante hace al arrancar (la primera entrada)\npanel_nginx=si\n";
-		escribe_archivo(rp, pt, strlen(pt), 0600);
-	}
+	if (con_nginx)
+		pendiente_pon("panel_nginx", "si");
+	pendiente_pon("panel_dominio", panel_le ? dominio : 0);
+	if (panel_le)
+		printf("  El certificado de panel.%s (Let's Encrypt): se pide solo, en cuanto\n"
+		       "  panel.%s apunte aquí (se prueba cada hora). Mientras, el propio.\n", dominio, dominio);
 	{
 		static const char *sv[] = { "panel-ayudante", "panel", "cron" };
 		gestor("lee", sal, sizeof sal);
@@ -805,8 +896,9 @@ int primera_main(int argc, char **argv)
 		fecha(f, sizeof f);
 		nm = snprintf(m, sizeof m,
 			      "# Hispa-Servidor: la primera entrada guiada, hecha (no se vuelve a preguntar;\n"
-			      "# para repetirla: ADMIN PANEL primera)\nhecha=%s\ncuenta=%s\nssh=%s\nllaves=%d\nequipo=%s\ndominio=%s\npanel=%s\npaquetes=",
-			      f, cuenta, solo_llave ? "solo-llave" : "contrasena", n_llaves, equipo, dominio, desde_todos ? "todos" : "tunel");
+			      "# para repetirla: ADMIN PANEL primera)\nhecha=%s\ncuenta=%s\nssh=%s\nllaves=%d\nequipo=%s\ndominio=%s\npanel=%s\npanel_dominio=%s%s\npaquetes=",
+			      f, cuenta, solo_llave ? "solo-llave" : "contrasena", n_llaves, equipo, dominio, desde_todos ? "todos" : "tunel",
+			      panel_le ? "panel." : "", panel_le ? dominio : "");
 		for (i = 0; i < n_paq; i++)
 			if (P[i].instalado)
 				nm += snprintf(m + nm, sizeof m - nm, "%s ", P[i].nombre);
@@ -823,6 +915,8 @@ int primera_main(int argc, char **argv)
 	if (con_nginx)
 		printf("  El Panel lleva un certificado propio: el navegador avisa la primera vez.\n"
 		       "  Compare su huella (SHA-256) con la de «ADMIN PANEL huella» antes de seguir.\n");
+	if (panel_le)
+		printf("  Con el certificado de Let's Encrypt: https://panel.%s:%d/\n", dominio, panel_puerto_publico());
 	if (dominio[0])
 		printf("  Web: http://%s/\n", dominio);
 	printf("\nTodo se puede cambiar después, en el Panel o con órdenes:\n");
@@ -834,6 +928,7 @@ int primera_main(int argc, char **argv)
 	printf("  - desde dónde, el Panel: ADMIN PANEL desde tunel   (o todos; Panel: Seguridad)\n");
 	printf("  - nginx delante del Panel: ADMIN PANEL nginx\n");
 	printf("  - la huella del certificado del Panel: ADMIN PANEL huella\n");
+	printf("  - el Panel en panel.DOMINIO (Let's Encrypt): Panel, Seguridad\n");
 	printf("  - repetir esta guía:    ADMIN PANEL primera\n");
 	if (reiniciar) {
 		printf("\nAhora se reinicia el equipo, para poner en marcha lo instalado.\n");
@@ -863,24 +958,51 @@ corta:
 /* ---- lo pendiente: al arrancar el ayudante ---- */
 void ayudante_pendiente(void)
 {
-	char r[300], *t;
 	resp rr;
-	snprintf(r, sizeof r, "%s/pendiente.txt", p_dir_panel());
-	t = lee_archivo(r, 4096, 0);
-	if (!t)
+	if (!pendiente_valor("panel_nginx", 0, 0))
 		return;
-	if (strstr(t, "panel_nginx=si")) {
-		if (!hay_prog("NGINX") || !hay_prog("OPENSSL")) {
-			p_apunta("pendiente: nginx delante del panel, cuando estén NGINX y OPENSSL (aún no)");
-		} else {
-			accion(a_panel_nginx, &rr, 0);
-			p_apunta("pendiente: nginx delante del panel: %s (%s)", rr.estado, rr.texto);
-			if (!strcmp(rr.estado, "bien"))
-				unlink(r);
-			accion_lib(&rr);
-		}
+	if (!hay_prog("NGINX") || !hay_prog("OPENSSL")) {
+		p_apunta("pendiente: nginx delante del panel, cuando estén NGINX y OPENSSL (aún no)");
+		return;
 	}
-	free(t);
+	accion(a_panel_nginx, &rr, 0);
+	p_apunta("pendiente: nginx delante del panel: %s (%s)", rr.estado, rr.texto);
+	if (!strcmp(rr.estado, "bien"))
+		pendiente_pon("panel_nginx", 0);
+	accion_lib(&rr);
+}
+
+/* ---- lo pendiente que pide la red: el certificado de Let's Encrypt de
+ * panel.DOMINIO (panel_dominio=DOMINIO). En el bucle del ayudante: la primera
+ * vez al minuto de arrancar (la red, antes) y luego cada hora, hasta 24 veces
+ * por arranque (Let's Encrypt deja 5 fallos por hora y nombre). Cuando sale
+ * (panel_dom_acaba, también si se pide desde la web), se quita. ---- */
+void ayudante_pendiente_tic(void)
+{
+	static int64_t proxima;
+	static int veces;
+	char dom[260], a1[300];
+	const char *kv[2] = { a1, 0 };
+	resp rr;
+	int64_t ah = ahora_s();
+	if (!proxima)
+		proxima = ah + 60;
+	if (ah < proxima || veces >= 24)
+		return;
+	proxima = ah + 3600;
+	if (!pendiente_valor("panel_dominio", dom, sizeof dom))
+		return;
+	if (!dominio_valido(dom)) {
+		pendiente_pon("panel_dominio", 0);
+		return;
+	}
+	if (pendiente_valor("panel_nginx", 0, 0))
+		return;		/* (antes, nginx delante del panel) */
+	veces++;
+	snprintf(a1, sizeof a1, "dominio=%s", dom);
+	accion(a_panel_dominio, &rr, kv);
+	p_apunta("pendiente: el certificado de panel.%s (Let's Encrypt), intento %d: %s (%s)", dom, veces, rr.estado, rr.texto);
+	accion_lib(&rr);
 }
 
 /* ---- ADMIN PANEL nginx: nginx delante del panel, desde la consola ---- */

@@ -57,5 +57,8 @@ COMUN="$O/hispa_posix.o $O/cripto.o $O/ssh.o $O/mlkem768.o $O/llaves.o $O/monocy
 nice "$M" -static -o "$S/SSH" "$O/ssh64.o" $COMUN "$BS"
 # shellcheck disable=SC2086
 nice "$M" -static -o "$S/SSHD" "$O/sshd64.o" "$O/cuentas.o" $COMUN "$BS"
-strip --strip-unneeded "$S/SSH" "$S/SSHD"
-echo "hechos: SSH SSHD"
+# [Panel Hispa] SFTPD, el subsistema «sftp» de SSHD (protocolo 3)
+# shellcheck disable=SC2086
+nice "$M" $CF -Wall -Wextra -static -o "$S/SFTPD" "$AQUI/sftpd.c"
+strip --strip-unneeded "$S/SSH" "$S/SSHD" "$S/SFTPD"
+echo "hechos: SSH SSHD SFTPD"

@@ -65,7 +65,7 @@ printf 'orden=/bin/sleep 100000\ndescripcion=Otro\n' > "$A/srv/otro.servicio"
 printf 'activo=si\nping=si\ntunel=confia\nabrir=22/tcp:todos\nvetos=0\n' > "$A/cf-lee.txt"
 export HISPA_PANEL_PRUEBA=1 HISPA_CASA=$C HISPA_PANEL_SOCK=$C/.servicios/panel/ayudante.sock HISPA_PANEL_WEBS=$A/webs HISPA_SERV_REGISTRO=$A/reg \
   HISPA_PROGS=$A/bin HISPA_PANEL_CORTAFUEGOS=$A/cf.txt HISPA_PANEL_CORTAFUEGOS_LEE=$A/cf-lee.txt HISPA_PANEL_CRON=$A/cron.txt \
-  HISPA_PANEL_FRESCO_S=3 HISPA_PANEL_MARIADB_CNF=$A/root.cnf
+  HISPA_PANEL_FRESCO_S=3 HISPA_PANEL_MARIADB_CNF=$A/root.cnf HISPA_PANEL_SHELL=/bin/sh
 export HISPA_SERV_DIRS=$A/srv HISPA_SERV_ESTADO=$A/estado HISPA_SERV_CONTROL=$A/ctl HISPA_SERV_PUBLICO=$A/pub HISPA_SERV_SIN_SERIE=1 HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u)
 mkdir -p "$A/estado"
 lanza "$A/gestor.txt" "$A/bin/SERVICIO" --gestor
@@ -102,6 +102,54 @@ t=$(ls "$C/copias"/web-diaria-*.tar 2> /dev/null | tail -1)
 if [ "$n" = 2 ] && tar tf "$t" 2> /dev/null | grep -q "^publico/index.html$" && tar tf "$t" | grep -q "^sitio.conf$" && tar xOf "$t" publico/binario.bin | cmp -s - "$A/webs/ejemplo.es/publico/binario.bin"; then
   ok "[copias] «PANEL --copia web-diaria» tres veces: un tar de la web (tar lo lee; el binario, igual) y se guardan 2 (guardar=2)"
 else ko "[copias] $n | $(cat "$A/copia3.txt" | paste -sd ' ')"; fi
+
+# ---- la huella del certificado del panel (PANEL huella): la de openssl ----
+mkdir -p "$A/webs/_panel/certificado"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=Panel Hispa" \
+  -keyout "$A/webs/_panel/certificado/clave.pem" -out "$A/webs/_panel/certificado/fullchain.pem" 2> /dev/null
+h1=$("$A/bin/PANEL" huella | sed -n 's/^  //p'); h2=$(openssl x509 -noout -fingerprint -sha256 -in "$A/webs/_panel/certificado/fullchain.pem" | cut -d= -f2)
+if [ -n "$h1" ] && [ "$h1" = "$h2" ]; then ok "[huella] «PANEL huella»: la SHA-256 del certificado, la misma que da openssl ($h1)"
+else ko "[huella] «$h1» y openssl «$h2»"; fi
+
+# ---- SFTPD (el subsistema sftp de SSHD) con el sftp de OpenSSH; y una copia mandada por SFTP ----
+SSHD_DIR=$R/castel/nucleo64/programas/seguridad/ssh
+if gcc -std=gnu11 -O2 -Wall -Wextra -o "$A/bin/SFTPD" "$SSHD_DIR/sftpd.c" 2> "$A/cc-sftpd.txt" && ! grep -q warning "$A/cc-sftpd.txt"; then
+  ok "[sftp] SFTPD se compila sin avisos (gcc -Wall -Wextra)"
+else ko "[sftp] SFTPD: $(head -3 "$A/cc-sftpd.txt" | paste -sd ' ')"; fi
+if command -v sftp > /dev/null; then
+  S=$A/sftp; mkdir -p "$S/casa/sub" "$S/fuera"; echo secreto > "$S/fuera/no.txt"; echo hola > "$S/casa/hola.txt"; ln -s ../fuera "$S/casa/enlace"
+  head -c 300000 /dev/urandom > "$S/grande.bin"
+  cat > "$S/b.txt" <<E
+pwd
+put $S/grande.bin
+get grande.bin $S/vuelto.bin
+mkdir nueva
+rename hola.txt nueva/hola2.txt
+ls nueva
+-get ../fuera/no.txt $S/robado1.txt
+-get /../../fuera/no.txt $S/robado2.txt
+-get enlace/no.txt $S/robado3.txt
+cd ..
+pwd
+rm grande.bin
+rmdir sub
+-symlink nueva x
+ls -l
+E
+  timeout 60 sftp -D "env HOME=$S/casa $A/bin/SFTPD" -b "$S/b.txt" > "$S/sal.txt" 2>&1
+  if cmp -s "$S/grande.bin" "$S/vuelto.bin" && [ -f "$S/casa/nueva/hola2.txt" ] && [ ! -e "$S/casa/grande.bin" ] && [ ! -d "$S/casa/sub" ] \
+     && ! ls "$S"/robado* > /dev/null 2>&1 && [ "$(grep -c 'Remote working directory: /$' "$S/sal.txt")" = 2 ] \
+     && grep -q "Operation unsupported" "$S/sal.txt"; then
+    ok "[sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) contra SFTPD: subir y bajar 300 KB iguales, mkdir, rename, rm, rmdir; «/» es la casa («cd ..» no sale); con «..», «/../..» o un enlace hacia fuera, nada; symlink, no"
+  else ko "[sftp] $(grep -vE '^sftp>' "$S/sal.txt" | head -6 | paste -sd '|' | cut -c1-400) | $(ls "$S"/robado* 2>&1 | head -2)"; fi
+  mkdir -p "$A/remoto/copias"
+  printf '# copias\nweb-fuera|web:ejemplo.es|15 3 * * *|2|sftp:copias@otro.ejemplo.es:22:/copias\n' > "$C/.hispa/panel/copias.txt"
+  HISPA_PANEL_SFTP=$A/bin/SFTPD HISPA_PANEL_SFTP_CASA=$A/remoto "$A/bin/PANEL" --copia web-fuera > "$A/copia-sftp.txt" 2>&1
+  l=$(ls "$C/copias"/web-fuera-*.tar 2> /dev/null | tail -1)
+  if [ -n "$l" ] && cmp -s "$l" "$A/remoto/copias/$(basename "$l")" && grep -q "por SFTP" "$A/copia-sftp.txt"; then
+    ok "[copias] a otro servidor: «PANEL --copia» manda el tar por SFTP (el cliente del panel, protocolo 3) y llega igual ($(stat -c %s "$l") octetos)"
+  else ko "[copias] por SFTP: $(cat "$A/copia-sftp.txt" | paste -sd ' ' | cut -c1-300)"; fi
+else echo "  (sin el sftp de OpenSSH: la prueba de SFTPD se salta)"; fi
 
 # ---- bases de datos: lo que se le pide a MARIADB ----
 cat > "$A/bin/MARIADB" <<E
@@ -143,6 +191,8 @@ print('entra', j['estado'])
 j = api('base-restaura', {'copia': 'tienda-20261207-030000.sql'}); print('restaura', j['estado'], j['texto'])
 j = api('base-restaura', {'copia': '../../.hispa/usuarios.sql'}); print('restaura-mala', j['estado'])
 j = api('bases'); print('bases', j['estado'], json.dumps(j['datos']))
+j = api('copia-pon', {'nombre': 'mala', 'que': 'web:ejemplo.es', 'cuando': '1 2 * * *', 'destino': 'sftp:a@b.es:22:/x;rm'}); print('destino-malo', j['estado'])
+j = api('copia-pon', {'nombre': 'buena', 'que': 'web:ejemplo.es', 'cuando': '1 2 * * *', 'destino': 'sftp:copias@b.es:2222:/copias/hispa'}); print('destino-bueno', j['estado'])
 j = api('base-crea', {'nombre': 'tienda', 'usuario': 'tendero'}); print('crea', j['estado'], j['datos'].get('clave', ''))
 j = api('base-crea', {'nombre': "x`; DROP DATABASE mysql; --", 'usuario': 'a'}); print('crea-mala', j['estado'])
 # un aaPanel de mentira
@@ -164,6 +214,9 @@ E
 timeout 120 python3 -I "$A/mas.py" "http://127.0.0.1:$P2" "$A" "$c1" > "$A/mas.txt" 2>&1
 if grep -q "^bases bien .*\"tienda\"" "$A/mas.txt" && grep -q "^crea bien [0-9a-f]\{32\}$" "$A/mas.txt" && grep -q "^crea-mala mal" "$A/mas.txt" \
    && grep -q 'CREATE DATABASE `tienda` CHARACTER SET utf8mb4' "$A/mariadb.txt" && grep -q "^--defaults-extra-file=$A/root.cnf$" "$A/mariadb.txt" && ! grep -q "DROP DATABASE mysql" "$A/mariadb.txt"; then
+  if grep -q "^destino-malo mal" "$A/mas.txt" && grep -q "^destino-bueno bien" "$A/mas.txt" && grep -q "^buena|web:ejemplo.es|1 2 \* \* \*|7|sftp:copias@b.es:2222:/copias/hispa$" "$C/.hispa/panel/copias.txt"; then
+    ok "[copias] un destino SFTP bueno, guardado; uno con «;rm», no"
+  else ko "[copias] destino: $(grep destino "$A/mas.txt" | paste -sd '|')"; fi
   ok "[bases] la lista, crear «tienda» (usuario «tendero», contraseña al azar de 128 bits) con el cliente y su root.cnf; un nombre con «\`; DROP ...», no"
   if grep -q "^restaura bien" "$A/mas.txt" && grep -q "^restaura-mala mal" "$A/mas.txt" && grep -q "^source /casa/.servicios/mariadb/copias/tienda-20261207-030000.sql$" "$A/mariadb.txt"; then
     ok "[bases] restaurar una copia (una tarea: «source» con el cliente); una copia con «../» en el nombre, no"

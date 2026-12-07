@@ -74,7 +74,7 @@ N64=$(cd "$SRV/../.." && pwd)
 R=$(cd "$N64/../.." && pwd)
 T=${1:?uso: pruebas_servidor.sh T [PARTES]}
 T=$(cd "$T" && pwd)
-PARTES=${2:-anfitrion pq firma qemu tls panel}
+PARTES=${2:-anfitrion pq firma qemu tls panel panel-pila panel-sftp}
 W=$T/servidor; rm -rf "$W"; mkdir -p "$W"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
@@ -1253,7 +1253,7 @@ if [[ " $PARTES " == *" panel "* ]]; then
   mkdir -p "$Q/c/.hispa/servicios" "$Q/c/.ssh"
   cp "$Q/k.pub" "$Q/c/.ssh/authorized_keys"
   { echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")"; echo "pepe:1001:0:Pepe:$("$Q/haz_phc" "$CL")"; } > "$Q/c/.hispa/usuarios"
-  printf 'cf_abrir=8091/tcp:todos\n' > "$Q/c/.hispa/seguridad.txt"
+  printf 'cf_abrir=8091/tcp:todos,8443/tcp:todos\n' > "$Q/c/.hispa/seguridad.txt"
   printf 'descripcion=El eco de la prueba\norden=MSERV eco 30 eco\nusuario=web\n' > "$Q/c/.hispa/servicios/eco.servicio"
   # el código de alta del 2FA, como lo deja «ADMIN PANEL alta anamaria» en la
   # consola (con cuentas, root no entra por SSH a pedirlo): BLAKE2b-256 de sal y código
@@ -1263,7 +1263,7 @@ import hashlib, os, secrets, time, sys
 A = 'abcdefghjkmnpqrstuvwxyz23456789'
 c = ''.join(secrets.choice(A) for _ in range(10)); sal = os.urandom(8)
 h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
-open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 3600, sal.hex(), h))
+open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 900, sal.hex(), h))
 print(c[:5] + '-' + c[5:])" "$Q/c/.hispa/panel/2fa.txt")
   for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$Q/c/.hispa/servicios/"; done
   # (PANELD, también directo en el puerto 8091: aquí no hay nginx)
@@ -1343,13 +1343,36 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   NUCLEO_DE=$T EDICION=servidor CLAVE_PQ_PENDIENTE=1 bash "$N64/imagen.sh" "$Q/img" > "$Q/img.txt" 2>&1; c=$?
   ISO=$Q/img/hispa64-servidor.iso
   G=$Q/img/grub.cfg
-  pq=$(grep -oE 'module2 /boot/prog/[a-z]+\.H64P' "$G" 2> /dev/null | sed 's|.*/||' | sort -u | paste -sd ' ')
+  # lo que lleva la unidad: los módulos del grub.cfg (sin el .xz: GRUB los
+  # abre) y lo que va dentro de HISPA64.PAQ (los de menos de 1 MB, juntos:
+  # INSTALAR, ENTRAR... no salen sueltos en el grub.cfg)
+  un=$( { grep -oE 'module2 /boot/prog/[^ ]+ [^ ]+' "$G" 2> /dev/null | awk '{print $3}'
+          for f in "$Q/img/prog/HISPA64.PAQ.xz" "$Q/img/prog/HISPA64.PAQ"; do
+            [ -f "$f" ] || continue
+            case "$f" in *.xz) xz -dc "$f" > "$Q/paq.bin" ;; *) cp "$f" "$Q/paq.bin" ;; esac
+            python3 -I "$N64/paquete.py" --lista "$Q/paq.bin"; break
+          done; } | sort -u)
+  rm -f "$Q/paq.bin"
+  enun() { grep -qxF -- "$1" <<< "$un"; }
+  pq=$(grep -E '^[a-z0-9_-]+\.H64P$' <<< "$un" | paste -sd ' ')
   pe1=$(grep -m1 'multiboot2 /boot/HISPA64.BIN' "$G" 2> /dev/null | awk '{print $3, $4}')
-  if [ $c = 0 ] && [ -s "$ISO" ] && [ -s "$Q/img/hispa64-servidor.img" ] && [ ! -e "$Q/img/hispa64.vdi" ] && [ "$pe1" = "servidor rapido" ] \
-     && grep -q 'menuentry "Hispa-Servidor: el escritorio (opcional' "$G" && grep -qE 'module2 /boot/prog/PANEL(\.xz)? ' "$G" && grep -qE 'module2 /boot/prog/INSTALAR(\.xz)? ' "$G" \
-     && ! grep -qE 'module2 /boot/prog/(PLUMA|CUENTAS|NAVEGADOR|JUEGOS|MHOLA)(\.xz)? ' "$G" && [ -f "$Q/img/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && grep -q 'nginx.H64P' <<< "$pq" && grep -q 'php.H64P' <<< "$pq"; then
-    ok "[edición] la ISO de Hispa-Servidor ($(( $(stat -c %s "$ISO") / 1048576 )) MB, BIOS y UEFI; en $(( $(date +%s) - t0 )) s): la primera entrada del menú, «servidor rapido»; el escritorio, aparte; PANEL e INSTALAR sí, la oficina y lo de prueba no; los paquetes de la pila en la unidad ($pq); solo de pruebas (CLAVE_PQ_PENDIENTE=1)"
-  else ko "[edición] la ISO: código $c, «$pe1», «$pq» | $(tail -4 "$Q/img.txt" | paste -sd ' ' | cut -c1-400)"; fi
+  # (lo que no se cumple, con su nombre: así el fallo dice cuál es)
+  fi1=""
+  [ $c = 0 ] || fi1="$fi1; imagen.sh acaba con $c"
+  [ -s "$ISO" ] || fi1="$fi1; sin hispa64-servidor.iso"
+  [ -s "$Q/img/hispa64-servidor.img" ] || fi1="$fi1; sin hispa64-servidor.img"
+  [ ! -e "$Q/img/hispa64.vdi" ] && [ ! -e "$Q/img/hispa64-servidor.vdi" ] || fi1="$fi1; con el disco de VirtualBox (sin VDI=1)"
+  [ "$pe1" = "servidor rapido" ] || fi1="$fi1; la primera entrada del menú es «$pe1»"
+  grep -q 'menuentry "Hispa-Servidor: el escritorio (opcional' "$G" 2> /dev/null || fi1="$fi1; sin la entrada del escritorio"
+  for f in PANEL INSTALAR ENTRAR SERVICIO SSHD ACTUALIZAR EDICION.TXT PAQUETES.TXT HISPA64.INS panel.servicio panel-ayudante.servicio cron.servicio nginx.H64P php.H64P acme.H64P; do
+    enun $f || fi1="$fi1; falta $f en la unidad"; done
+  for f in PLUMA CUENTAS NAVEGADOR JUEGOS MHOLA; do enun $f && fi1="$fi1; sobra $f en la unidad"; done
+  # (lo decidido el 07/12: sin la clave ML-DSA-65, solo de pruebas, con el
+  # aviso grande por la salida de errores y el archivo que lo dice)
+  [ -f "$Q/img/SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT" ] && grep -q "IMAGEN SOLO DE PRUEBAS (CLAVE_PQ_PENDIENTE=1)" "$Q/img.txt" || fi1="$fi1; sin el aviso de imagen solo de pruebas"
+  if [ -z "$fi1" ]; then
+    ok "[edición] la ISO de Hispa-Servidor ($(( $(stat -c %s "$ISO") / 1048576 )) MB, BIOS y UEFI; en $(( $(date +%s) - t0 )) s): la primera entrada del menú, «servidor rapido»; el escritorio, aparte; en la unidad ($(wc -l <<< "$un") archivos), PANEL, INSTALAR, ENTRAR, SERVICIO, SSHD y ACTUALIZAR sí, la oficina y lo de prueba no; los paquetes de la pila ($pq) con PAQUETES.TXT; solo de pruebas (CLAVE_PQ_PENDIENTE=1: el aviso grande y SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT)"
+  else ko "[edición] la ISO: ${fi1#; } | «$pe1», «$pq»"; fi
   if [ -s "$ISO" ]; then
   # 2. por UEFI, sin discos: la entrada de servidor y el menú del CD
   # (OVMF con las variables nuevas, a veces, se queda la primera vez antes de
@@ -1417,7 +1440,12 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   lanza "$Q/q3.txt" timeout 2400 qemu-system-x86_64 $KV -machine q35 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/vars3.fd" \
     -m 2048 -smp 2 -display none -serial file:"$Q/s3.txt" -monitor unix:"$MQ",server,nowait -rtc base=utc \
     -drive file="$NV",if=none,id=n0,format=raw -device nvme,drive=n0,serial=disco \
-    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P84-:8443
+    -netdev user,id=r0,restrict=on,hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P80-:80,hostfwd=tcp:127.0.0.1:$P84-:8443 \
+    -device e1000,netdev=r0 -object filter-dump,id=v0,netdev=r0,file="$Q/red.pcap"
+  # (restrict=on: la máquina no sale a Internet, ni al anfitrión: la prueba no
+  # depende de la red de fuera, y lo de Let's Encrypt de panel.prueba.hispa se
+  # queda en el intento, sin llegar a sus servidores; filter-dump: lo que
+  # manda por la red, para ver el nombre del equipo en el DHCP)
   QPQ=$PG
   if esperaq "$Q/s3.txt" "Bienvenido a Hispa-Servidor" 300 && hayq "$Q/s3.txt" "^Línea de órdenes: servidor rapido sistema=[0-9A-F]+ ranura=A"; then
     ok "[edición] el arranque instalado (por UEFI, del NVMe): «servidor rapido sistema=… ranura=A»; la consola empieza la primera entrada guiada (Paso 1 de 7: la cuenta)"
@@ -1438,6 +1466,7 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
         && esperaq "$Q/s3.txt" "¿Solo con llave\?" 10 && tecla "" \
         && esperaq "$Q/s3.txt" "Paso 4 de 7" 10 && esperaq "$Q/s3.txt" "Nombre del equipo" 10 && tecla "Servidor-Prueba" \
         && esperaq "$Q/s3.txt" "Dominio de la web" 10 && tecla "prueba.hispa" \
+        && esperaq "$Q/s3.txt" "¿El Panel en panel.prueba.hispa, con Let's Encrypt\?" 10 && tecla "s" \
         && esperaq "$Q/s3.txt" "Paso 5 de 7" 20 && esperaq "$Q/s3.txt" "  nginx [^,]*, el servidor web" 20 && tecla "" \
         && esperaq "$Q/s3.txt" "  php [^,]*, PHP para las webs" 10 && tecla "" \
         && { esperaq "$Q/s3.txt" "  mariadb [^,]*, la base de datos" 10 && tecla "" || true; } \
@@ -1450,8 +1479,10 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   if [ $guia = 1 ] && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$v3" && grep -q "Ese código no vale" <<< "$v3" \
      && grep -q "El código vale: 2FA dado de alta" <<< "$v3" && grep -q "Instalando nginx... hecho" <<< "$v3" && grep -q "Instalando php... hecho" <<< "$v3" \
      && grep -q "Instalando acme... hecho" <<< "$v3" && grep -q "acme va con nginx" <<< "$v3" && grep -q "La web de prueba.hispa: Web «prueba.hispa» creada" <<< "$v3" \
-     && grep -q "El Panel, solo por Tailscale: hecho" <<< "$v3" && grep -q "Todo se puede cambiar después" <<< "$v3" && ! grep -q "Instalando mariadb" <<< "$v3"; then
-    ok "[edición] la primera entrada guiada, entera, con el teclado español: la cuenta («Ana María», contraseña con ñ, \\ y @), el 2FA (un código malo, no; el calculado aquí del secreto, sí; los códigos de recuperación), la llave pegada (comentario con @), solo con llave, «Servidor-Prueba» y prueba.hispa, nginx y php (acme con nginx; mariadb, no), el Panel solo por Tailscale y el resumen"
+     && grep -q "El Panel, solo por Tailscale: hecho" <<< "$v3" && grep -q "Todo se puede cambiar después" <<< "$v3" && ! grep -q "Instalando mariadb" <<< "$v3" \
+     && grep -q "El equipo se llama «servidor-prueba»" <<< "$v3" && grep -q "El certificado de panel.prueba.hispa (Let's Encrypt): se pide solo" <<< "$v3" \
+     && grep -q "Compare su huella (SHA-256) con la de «ADMIN PANEL huella»" <<< "$v3"; then
+    ok "[edición] la primera entrada guiada, entera, con el teclado español: la cuenta («Ana María», contraseña con ñ, \\ y @), el 2FA (un código malo, no; el calculado aquí del secreto, sí; los códigos de recuperación), la llave pegada (la de ssh-keygen, comentario con @), solo con llave, «Servidor-Prueba» y prueba.hispa, el Panel también en panel.prueba.hispa con Let's Encrypt, nginx y php (acme con nginx; mariadb, no), el Panel solo por Tailscale, el resumen y la huella (ADMIN PANEL huella)"
   else ko "[edición] la primera entrada guiada: secreto «${#SEC}» | $(grep -aE 'Paso|Instalando|vale|Web|Panel|MAL|ENTRAR' <<< "$v3" | tail -8 | paste -sd '|' | cut -c1-700)"; fi
   # 5. tras el reinicio: SSH con la llave, la web, el Panel con 2FA; y no pregunta otra vez
   SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
@@ -1470,6 +1501,14 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
     sg=$(shq SEGURIDAD)
     if grep -q "solo con llave" <<< "$sg"; then ok "[edición] SSH solo con llave (SEGURIDAD: «$(grep -m1 'solo con llave' <<< "$sg" | sed 's/^ *//')»)"
     else ko "[edición] SSH solo con llave: $(grep -iE 'ssh|puerto' <<< "$sg" | head -3 | paste -sd '|')"; fi
+    # el nombre del equipo: el núcleo lo toma de /casa/.hispa/equipo.txt al
+    # montar la casa (aquí, tras reiniciar); antes, con sethostname desde la guía
+    hn=$(shq "mostrar /etc/hostname" | tr -d '\r'); hs=$(shq "mostrar /etc/hosts" | tr -d '\r')
+    if [ "$hn" = "servidor-prueba" ] && grep -qE "^127\.0\.0\.1[[:space:]]+localhost servidor-prueba\.localdomain$" <<< "$hs" && grep -qE "^10\.0\.2\.15[[:space:]]+servidor-prueba$" <<< "$hs" \
+       && hayq "$Q/s3.txt" "^Equipo: se llama «servidor-prueba» \(sethostname, del proceso [0-9]+\)" && hayq "$Q/s3.txt" "^Equipo: se llama «servidor-prueba» \(de /casa/\.hispa/equipo\.txt\)" \
+       && [ "$(python3 -I "$AQUI/prueba_edicion.py" dhcp "$Q/red.pcap")" = "hispa-64 servidor-prueba" ]; then
+      ok "[edición] el nombre del equipo, en el núcleo: «servidor-prueba» con sethostname desde la guía y, tras reiniciar, de /casa/.hispa/equipo.txt (/etc/hostname, /etc/hosts); en el DHCP (la opción 12): «hispa-64» antes de la guía y «servidor-prueba» después"
+    else ko "[edición] el nombre del equipo: /etc/hostname «$hn» | $(paste -sd '|' <<< "$hs" | cut -c1-200) | $(SQ "$Q/s3.txt" | grep -a '^Equipo:' | paste -sd '|' | cut -c1-300) | DHCP: $(python3 -I "$AQUI/prueba_edicion.py" dhcp "$Q/red.pcap" 2>&1 | tail -1)"; fi
     w=$(curl -s -m 20 -H 'Host: prueba.hispa' "http://127.0.0.1:$P80/")
     if grep -q "<h1>prueba.hispa</h1>" <<< "$w" && grep -q "La web funciona" <<< "$w"; then
       ok "[edición] nginx sirve la web del dominio (Host: prueba.hispa, por el puerto 80 abierto a Internet): «La web funciona»"
@@ -1484,7 +1523,20 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
       grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [edición] /'
       BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
       grep -q "^edicion-panel: " "$Q/py.txt" || ko "[edición] la prueba del Panel no acaba: $(tail -3 "$Q/py.txt" | paste -sd ' ' | cut -c1-400)"
+      # la huella: la de «ADMIN PANEL huella» (la consola) es la del certificado que enseña nginx en el 8443
+      hu=$(shq "ADMIN PANEL huella" <<< "$CL" | grep -oE '([0-9A-F]{2}:){31}[0-9A-F]{2}' | head -1)
+      hc=$(timeout 20 openssl s_client -connect 127.0.0.1:$P84 < /dev/null 2> /dev/null | openssl x509 -noout -fingerprint -sha256 2> /dev/null | sed 's/.*=//')
+      if [ -n "$hu" ] && [ "$hu" = "$hc" ]; then ok "[edición] «ADMIN PANEL huella» da la huella SHA-256 del certificado propio del Panel, la misma que enseña nginx en el 8443 (${hu:0:23}…)"
+      else ko "[edición] la huella: la consola «$hu», el certificado «$hc»"; fi
     else ko "[edición] ADMIN PANEL desde todos: «$(paste -sd '|' <<< "$o" | cut -c1-300)»"; fi
+    # panel.prueba.hispa con Let's Encrypt: lo dejó pendiente la guía; el
+    # ayudante lo intenta al minuto de arrancar (acme.sh, como «web»); sin
+    # salida a Internet no sale, y sigue pendiente (y el Panel, con el propio)
+    if esperaq "$Q/s3.txt" "pendiente: el certificado de panel\.prueba\.hispa \(Let's Encrypt\), intento 1: bien" 150 \
+       && esperaq "$Q/s3.txt" "panel\.prueba\.hispa: el certificado no se ha podido pedir" 300 \
+       && [ "$(shq "ADMIN mostrar /casa/.hispa/panel/pendiente.txt" <<< "$CL" | tr -d '\r' | grep -c '^panel_dominio=prueba.hispa$')" = 1 ]; then
+      ok "[edición] panel.prueba.hispa con Let's Encrypt: el ayudante lo pide solo al minuto de arrancar (acme.sh, tarea del Panel); sin red de fuera no sale: sigue pendiente (pendiente.txt) y el Panel, con su certificado propio"
+    else ko "[edición] panel.DOMINIO con Let's Encrypt: $(SQ "$Q/s3.txt" | grep -aE 'pendiente: el cert|certificado no se ha|Let.s Encrypt' | tail -3 | paste -sd '|' | cut -c1-500)"; fi
     # en la consola: se entra, sin la guía
     n0=$(cuentaq "$Q/s3.txt" "PANEL --primera")
     if esperaq "$Q/s3.txt" "Usuario: " 30; then sleep 1; tecla anamaria "$CL"; fi
@@ -1499,11 +1551,186 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
   if [ -n "$ci" ]; then dd if="$NV" of="$Q/casa.part" bs=512 skip="$ci" count=$((cf2 - ci + 1)) status=none; fi
   mq=$(mtype -i "$Q/casa.part" ::.hispa/primera-entrada.txt 2> /dev/null | tr -d '\r')
   if grep -q "^cuenta=anamaria$" <<< "$mq" && grep -q "^dominio=prueba.hispa$" <<< "$mq" && grep -q "^equipo=servidor-prueba$" <<< "$mq" && grep -q "^panel=tunel$" <<< "$mq" \
+     && grep -q "^panel_dominio=panel.prueba.hispa$" <<< "$mq" && [ "$(mtype -i "$Q/casa.part" ::.hispa/equipo.txt 2> /dev/null | tr -d '\r' | grep -c '^nombre=servidor-prueba$')" = 1 ] \
      && grep -q "^ssh=solo-llave$" <<< "$mq" && fsck.fat -n "$Q/casa.part" > "$Q/fsck.txt" 2>&1; then
     ok "[edición] la marca en la casa ($(grep '^paquetes=' <<< "$mq")); fsck.fat de la casa, sin quejas"
   else ko "[edición] la marca: «$(paste -sd '|' <<< "$mq")» | $(tail -2 "$Q/fsck.txt" | paste -sd ' ')"; fi
   if grep -qE "MAL:|\*\*\* Hispa-64 se ha parado" <<< "$(SQ "$Q/s3.txt")"; then ko "[edición] algo raro en la consola: $(SQ "$Q/s3.txt" | grep -aE 'MAL:|se ha parado' | head -3 | paste -sd '|' | cut -c1-300)"; fi
   fi
+  fi
+  para_grupos
+fi
+# ---------------------------------------------------------------------------
+# [fase 2, 2.ª vuelta] el Panel Hispa con la pila de verdad: detrás de nginx
+# (panel-nginx: TLS 1.3 poscuántico en 8443) y con MariaDB (crear, copia,
+# borrar y restaurar)
+if [[ " $PARTES " == *" panel-pila "* ]]; then
+  PA=$SRV/panel/pruebas
+  Q=$W/qpp; mkdir -p "$Q"
+  BP=$R/build/paquetes; MPQ=${MARIADB_PAQ:-$R/build/mariadb/paquete/prog}
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for p in nginx/prog/NGINX nginx/prog/nginx.conf acme/prog/OPENSSL; do [ -f "$BP/$p" ] || falta="$falta $p"; done
+  for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO mariadb.servicio; do [ -f "$MPQ/$p" ] || falta="$falta mariadb/$p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy openssl gcc; do command -v $h > /dev/null || falta="$falta $h"; done
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[panel-pila] falta:$falta"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$Q/disco.img; truncate -s 640M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  U=$N64/programas/usuarios
+  gcc -O2 -I"$U" -I"$R/terceros/monocypher" -o "$Q/haz_phc" "$PA/haz_phc.c" "$U/cuentas.c" "$R/terceros/monocypher/monocypher.c" 2> /dev/null
+  CL='Clave-ñ€9x'
+  C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.hispa/panel"
+  echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")" > "$C/.hispa/usuarios"
+  printf 'cf_abrir=8091/tcp:todos\n' > "$C/.hispa/seguridad.txt"
+  CODIGO_ALTA=$(python3 -I -c "
+import hashlib, os, secrets, time, sys
+A = 'abcdefghjkmnpqrstuvwxyz23456789'
+c = ''.join(secrets.choice(A) for _ in range(10)); sal = os.urandom(8)
+h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
+open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 900, sal.hex(), h))
+print(c[:5] + '-' + c[5:])" "$C/.hispa/panel/2fa.txt")
+  cp "$BP/nginx/paq/servicios/nginx.servicio" "$MPQ/mariadb.servicio" "$C/.hispa/servicios/"
+  for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$C/.hispa/servicios/"; done
+  sed 's|^orden=PANEL --servicio$|orden=PANEL --servicio --directo 0.0.0.0:8091|' "$SRV/panel/servicios/panel.servicio" > "$C/.hispa/servicios/panel.servicio"
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  PX=$((20000 + RANDOM % 20000)); PS=$((PX + 1))
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do MODS="$MODS,$T/prog/$p"; done
+  for p in "$BP"/nginx/prog/* "$BP/acme/prog/OPENSSL"; do MODS="$MODS,$p"; done
+  for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MPQ/$p"; done
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 1500 qemu-system-x86_64 $KV -smp 2 -m 1536 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$PX-:8091,hostfwd=tcp:127.0.0.1:$PS-:8443
+  QP=$PG
+  hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  if esperas "\[panel\] el panel, en 127.0.0.1:8090" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60; then
+    ok "[panel-pila] arrancan el panel, su ayudante, nginx y MariaDB (paquetes de verdad)"
+  else ko "[panel-pila] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|nginx|mariadb' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
+  timeout 1200 python3 -I "$PA/prueba_panel_pila.py" "http://127.0.0.1:$PX" "https://127.0.0.1:$PS" "$CODIGO_ALTA" "$Q/huella.txt" > "$Q/py.txt" 2>&1
+  grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel-pila] /'
+  BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
+  grep -q "^panel-pila: " "$Q/py.txt" || ko "[panel-pila] la prueba no acaba: $(tail -4 "$Q/py.txt" | paste -sd ' ' | cut -c1-500)"
+  echo Q | timeout 20 openssl s_client -connect 127.0.0.1:$PS -servername panel.hispa > "$Q/s13.txt" 2>&1
+  g=$(grep -o "Negotiated TLS1.3 group: [A-Za-z0-9]*" "$Q/s13.txt")
+  hu=$(openssl x509 -noout -fingerprint -sha256 < "$Q/s13.txt" 2> /dev/null | cut -d= -f2)
+  if [ -n "$hu" ] && [ "$hu" = "$(cat "$Q/huella.txt" 2> /dev/null)" ]; then
+    ok "[panel-pila] la huella SHA-256 que da el panel es la del certificado que sirve nginx (openssl x509 -fingerprint -sha256)"
+  else ko "[panel-pila] la huella: «$hu» y el panel «$(cat "$Q/huella.txt" 2> /dev/null)»"; fi
+  if hay "\[panel-ayudante\] el certificado del panel: huella SHA-256 ([0-9A-F]{2}:){31}[0-9A-F]{2}"; then ok "[panel-pila] la huella, también en la consola (el registro del ayudante)"
+  else ko "[panel-pila] la huella no sale en la consola"; fi
+  if [ "$g" = "Negotiated TLS1.3 group: X25519MLKEM768" ] && grep -q "subject=CN *= *Panel Hispa" "$Q/s13.txt"; then
+    ok "[panel-pila] openssl s_client $(openssl version | cut -d' ' -f2) al 8443: «$g» (poscuántico), con el certificado propio del panel (CN=Panel Hispa)"
+  else ko "[panel-pila] TLS del 8443: «$g» | $(grep -E 'subject|Protocol|error|alert' "$Q/s13.txt" | head -3 | paste -sd '|')"; fi
+  python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall(b'system_powerdown\n'); time.sleep(0.5)" "$Q/mon.sock" 2> /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
+  if serie "$Q/serie.txt" | grep -q "^Casa: cerrada bien" && ! serie "$Q/serie.txt" | grep -qF "$CL"; then ok "[panel-pila] al apagar, la casa cerrada bien; ninguna contraseña en la consola"
+  else ko "[panel-pila] al apagar: $(serie "$Q/serie.txt" | grep -E '^Casa|MAL' | tail -3 | paste -sd '|')"; fi
+  fi
+  para_grupos
+fi
+# ---------------------------------------------------------------------------
+# [fase 2, 2.ª vuelta] SFTP: SFTPD (el subsistema de SSHD) con el sftp de
+# OpenSSH del anfitrión; y una copia del panel mandada por SFTP (SSH -s) al
+# sshd de OpenSSH del anfitrión
+if [[ " $PARTES " == *" panel-sftp "* ]]; then
+  Q=$W/qps; mkdir -p "$Q"
+  falta=""
+  for p in SERVICIO HORAD MSERV SSHD SSH SFTPD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
+  for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy ssh ssh-keygen sftp; do command -v $h > /dev/null || falta="$falta $h"; done
+  SFS=""; for x in /usr/lib/openssh/sftp-server /usr/libexec/openssh/sftp-server /usr/lib/ssh/sftp-server; do [ -x "$x" ] && SFS=$x && break; done
+  [ -x /usr/sbin/sshd ] && [ -n "$SFS" ] || falta="$falta sshd/sftp-server"
+  if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
+    ko "[panel-sftp] falta:$falta"
+  else
+  KV=""; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
+  D=$Q/disco.img; truncate -s 160M "$D"
+  sgdisk -n 1:2048:0 -t 1:0700 -c 1:CASA "$D" > /dev/null
+  read -r i f <<< "$(sgdisk -i 1 "$D" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
+  mkfs.fat -F 32 -s 1 -R 32832 -n CASA -C "$Q/casa.part" $(( (f - i + 1) / 2 )) > /dev/null && python3 -I "$N64/programas/hazcasa.py" "$Q/casa.part" > /dev/null
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/k" -C prueba; ssh-keygen -q -t ed25519 -N '' -f "$Q/kp" -C panel
+  ssh-keygen -q -t ed25519 -N '' -f "$Q/hk"
+  C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.ssh" "$C/.hispa/panel/.ssh" "$C/.servicios/nginx/webs/ejemplo.es/publico" "$C/dentro"
+  cp "$Q/k.pub" "$C/.ssh/authorized_keys"
+  cp "$Q/kp" "$C/.hispa/panel/.ssh/id_ed25519"; cp "$Q/kp.pub" "$C/.hispa/panel/.ssh/id_ed25519.pub"
+  head -c 200000 /dev/urandom > "$C/.servicios/nginx/webs/ejemplo.es/publico/foto.bin"
+  echo "hola (ñ)" > "$C/dentro/hola.txt"
+  printf 'descripcion=Entrar por SSH (la prueba)\norden=SSHD --servicio --por-minuto 200\nnecesita=cortafuegos\nreinicio=siempre\nmatar=proceso\n' > "$C/.hispa/servicios/sshd.servicio"
+  # el «otro servidor»: el sshd de OpenSSH del anfitrión, sin root, con sftp-server
+  PO=$((20000 + RANDOM % 20000)); P22=$((PO + 1))
+  mkdir -p "$Q/otro/copias"
+  cp "$Q/kp.pub" "$Q/otro/ak"
+  cat > "$Q/otro/config" <<E
+Port $PO
+ListenAddress 127.0.0.1
+HostKey $Q/hk
+PidFile $Q/otro/sshd.pid
+AuthorizedKeysFile $Q/otro/ak
+StrictModes no
+UsePAM no
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+Subsystem sftp $SFS
+LogLevel VERBOSE
+E
+  lanza "$Q/otro/sshd.txt" /usr/sbin/sshd -D -f "$Q/otro/config" -E "$Q/otro/sshd.log"
+  printf '# copias\nweb-fuera|web:ejemplo.es|15 3 * * *|2|sftp:%s@10.0.2.2:%s:%s\n' "$(id -un)" "$PO" "$Q/otro/copias" > "$C/.hispa/panel/copias.txt"
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .ssh .servicios dentro ::/)
+  dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
+  MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SSH SFTPD SEGURIDAD ORDENES ENTRAR PANEL; do MODS="$MODS,$T/prog/$p"; done
+  # shellcheck disable=SC2086
+  lanza "$Q/qemu.txt" timeout 900 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
+    -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
+    -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
+    -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$P22-:22
+  QP=$PG
+  hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
+  esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -P $P22"
+  esperas "\[sshd\] sshd: escuchando en el puerto 22" 120
+  head -c 300000 /dev/urandom > "$Q/grande.bin"
+  cat > "$Q/b.txt" <<E
+pwd
+ls dentro
+get dentro/hola.txt $Q/hola.txt
+put $Q/grande.bin dentro/grande.bin
+get dentro/grande.bin $Q/vuelto.bin
+mkdir dentro/nueva
+rename dentro/hola.txt dentro/nueva/hola2.txt
+ls dentro/nueva
+-get ../../sistema/HISPA64.BIN $Q/robado1.bin
+-get /../usuarios $Q/robado2.txt
+cd ..
+pwd
+rm dentro/grande.bin
+E
+  # shellcheck disable=SC2086
+  timeout 120 sftp $SO -i "$Q/k" -b "$Q/b.txt" root@127.0.0.1 > "$Q/sftp.txt" 2>&1; c=$?
+  if [ $c = 0 ] && cmp -s "$Q/grande.bin" "$Q/vuelto.bin" && grep -q "hola (ñ)" "$Q/hola.txt" && grep -q "dentro/nueva/hola2.txt" "$Q/sftp.txt" \
+     && ! ls "$Q"/robado* > /dev/null 2>&1 && [ "$(grep -c 'Remote working directory: /$' "$Q/sftp.txt")" = 2 ] && hay "\[sshd\] sshd: 10\.0\.2\.2: sftp"; then
+    ok "[panel-sftp] el sftp de OpenSSH $(ssh -V 2>&1 | cut -d, -f1 | cut -d_ -f2) con SSHD de Hispa-64 (el subsistema sftp: SFTPD): bajar, subir y bajar 300 KB iguales, mkdir, rename, rm; «/» es la casa; con «..» no se sale"
+  else ko "[panel-sftp] sftp: $c | $(grep -vE '^sftp>' "$Q/sftp.txt" | head -5 | paste -sd '|' | cut -c1-400) | $(serie "$Q/serie.txt" | grep -a sshd | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+  # la copia programada, mandada por SFTP al otro servidor
+  timeout 120 ssh ${SO/-P /-p } -i "$Q/k" root@127.0.0.1 "PANEL --copia web-fuera" > "$Q/copia.txt" 2>&1; c=$?
+  l=$(ls "$Q/otro/copias"/web-fuera-*.tar 2> /dev/null | head -1)
+  if [ $c = 0 ] && [ -n "$l" ] && tar xOf "$l" publico/foto.bin | cmp -s - "$C/.servicios/nginx/webs/ejemplo.es/publico/foto.bin" && grep -q "por SFTP" "$Q/copia.txt"; then
+    ok "[panel-sftp] «PANEL --copia» en Hispa-64 manda el tar de la web, por SFTP (SSH -s con la llave del panel), al sshd de OpenSSH del anfitrión: llega entero ($(stat -c %s "$l") octetos; la foto, igual)"
+  else ko "[panel-sftp] la copia por SFTP: $c | $(cat "$Q/copia.txt" | paste -sd '|' | cut -c1-400) | $(grep -iE 'error|refused|Accepted|sftp' "$Q/otro/sshd.log" | tail -3 | paste -sd '|')"; fi
+  python3 -I -c "
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.recv(4096); s.sendall(b'system_powerdown\n'); time.sleep(0.5)" "$Q/mon.sock" 2> /dev/null
+  for _ in $(seq 1 240); do kill -0 "$QP" 2> /dev/null || break; sleep 0.5; done
   fi
   para_grupos
 fi

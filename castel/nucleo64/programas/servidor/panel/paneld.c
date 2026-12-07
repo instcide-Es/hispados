@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -160,17 +161,17 @@ static int nombre_accion(const char *s)
 }
 
 /* ¿del mismo sitio? (Origin exacto; o, sin Origin, Sec-Fetch-Site: same-origin) */
-static int mismo_sitio(const http_pet *p)
+static int mismo_sitio(const http_pet *p, int tls)
 {
 	char o[260];
 	if (p->origen[0]) {
-		snprintf(o, sizeof o, "%s://%s", directo ? "http" : "https", p->host);
+		snprintf(o, sizeof o, "%s://%s", tls ? "https" : "http", p->host);
 		return p->host[0] && !strcmp(p->origen, o);
 	}
 	return !strcmp(p->sitio, "same-origin");
 }
 
-static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n, int cabeza)
+static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n, int cabeza, int tls)
 {
 	const char *acc = p->ruta + 5, *v[PANEL_MAX_CAMPOS];
 	uint32_t l[PANEL_MAX_CAMPOS];
@@ -180,7 +181,7 @@ static int api(int fd, const http_pet *p, const char *ip, char *cuerpo, size_t n
 	jb j;
 	if (!nombre_accion(acc))
 		return error_json(fd, 404, "No hay esa acción.", 0);
-	if (!mismo_sitio(p)) {
+	if (!mismo_sitio(p, tls)) {
 		p_apunta("%s: POST /api/%s de otro sitio (Origin «%s», Sec-Fetch-Site «%s»): no", ip, acc, p->origen, p->sitio);
 		return error_json(fd, 403, "La petición no viene de esta página.", 0);
 	}
@@ -327,6 +328,139 @@ malo:
 	return error_json(fd, 400, "El formulario no vale.", 1);
 }
 
+/* ---- la terminal: WebSocket (RFC 6455) unido al pty que da el ayudante ---- */
+static int ws_manda(int fd, uint8_t op, const uint8_t *d, size_t n)
+{
+	uint8_t c[10];
+	size_t k = 2;
+	c[0] = 0x80 | op;
+	if (n < 126)
+		c[1] = (uint8_t)n;
+	else {
+		c[1] = 126;
+		c[2] = (uint8_t)(n >> 8);
+		c[3] = (uint8_t)n;
+		k = 4;
+	}
+	return escribe_todo(fd, c, k) < 0 || (n && escribe_todo(fd, d, n) < 0) ? -1 : 0;
+}
+
+static void terminal(int fd, const http_pet *p, const char *ip, int tls)
+{
+	static const char GUID[] = "258EAFA5-E914-47DA-95CA-C5AB0DC11B65";
+	const char *v[5];
+	char csrf[80] = "", t[200], acc[64], cab[400];
+	uint8_t h[20];
+	struct sockaddr_un a;
+	struct ucred u;
+	socklen_t lu = sizeof u;
+	msg m;
+	int s, pty, codigo;
+	int64_t ultimo;
+	if (!mismo_sitio(p, tls) || !p->origen[0]) {
+		error_json(fd, 403, "La petición no viene de esta página.", 1);
+		return;
+	}
+	if (strcmp(p->ws_version, "13") || strlen(p->ws_clave) < 16 || strlen(p->ws_clave) > 40) {
+		error_json(fd, 400, "WebSocket mal pedido.", 1);
+		return;
+	}
+	form_val(p->consulta, strlen(p->consulta), "csrf", csrf, sizeof csrf);
+	v[0] = "terminal";
+	v[1] = p->galleta;
+	v[2] = csrf;
+	v[3] = ip;
+	v[4] = p->navegador;
+	/* (como al_ayudante, pero sin cerrar: detrás del mensaje llega el pty) */
+	s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	copia(a.sun_path, p_sock(), sizeof a.sun_path);
+	if (s < 0 || connect(s, (struct sockaddr *)&a, sizeof a) < 0 || getsockopt(s, SOL_SOCKET, SO_PEERCRED, &u, &lu) < 0 || (u.uid != 0 && !p_prueba())
+	    || msg_manda(s, 5, v, 0) < 0 || msg_lee(s, &m, PANEL_MAX_MSG, 30000) < 0 || m.n < 4) {
+		if (s >= 0)
+			close(s);
+		error_json(fd, 502, "El ayudante del panel no contesta.", 1);
+		return;
+	}
+	if (strcmp(m.v[0], "bien")) {
+		codigo = !strcmp(m.v[0], "entra") ? 401 : !strcmp(m.v[0], "2fa") ? 403 : 422;
+		error_json(fd, codigo, m.v[1], 1);
+		msg_lib(&m);
+		close(s);
+		return;
+	}
+	msg_lib(&m);
+	pty = recibe_fd(s, 10000);
+	close(s);
+	if (pty < 0) {
+		error_json(fd, 502, "No llega la terminal.", 1);
+		return;
+	}
+	snprintf(t, sizeof t, "%s%s", p->ws_clave, GUID);
+	sha1(t, strlen(t), h);
+	base64_cod(h, 20, acc, sizeof acc);
+	snprintf(cab, sizeof cab, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n", acc);
+	if (escribe_todo(fd, cab, strlen(cab)) < 0) {
+		close(pty);
+		return;
+	}
+	alarm(0);
+	p_apunta("%s: terminal abierta", ip);
+	ultimo = ahora_mono_ms();
+	for (;;) {
+		struct pollfd q[2] = { { fd, POLLIN, 0 }, { pty, POLLIN, 0 } };
+		static uint8_t b[65536 + 16];
+		int r = poll(q, 2, 60000);
+		if (ahora_mono_ms() - ultimo > 30 * 60000)
+			break;	/* (media hora sin nada: se cierra) */
+		if (r <= 0)
+			continue;
+		if (q[1].revents & (POLLIN | POLLHUP | POLLERR)) {
+			ssize_t k = read(pty, b, 4096);
+			if (k <= 0)
+				break;	/* (la orden ha acabado) */
+			if (ws_manda(fd, 2, b, (size_t)k) < 0)
+				break;
+		}
+		if (q[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+			uint8_t c[2], x[8], mk[4];
+			uint64_t n;
+			int op, i;
+			if (lee_todo(fd, c, 2) < 0)
+				break;
+			op = c[0] & 15;
+			n = c[1] & 127;
+			if (!(c[1] & 0x80))
+				break;	/* (lo del navegador va siempre enmascarado) */
+			if (n == 126) {
+				if (lee_todo(fd, x, 2) < 0)
+					break;
+				n = (uint64_t)x[0] << 8 | x[1];
+			} else if (n == 127) {
+				if (lee_todo(fd, x, 8) < 0)
+					break;
+				for (n = 0, i = 0; i < 8; i++)
+					n = n << 8 | x[i];
+			}
+			if (n > 65536 || lee_todo(fd, mk, 4) < 0 || (n && lee_todo(fd, b, (size_t)n) < 0))
+				break;
+			for (i = 0; i < (int)n; i++)
+				b[i] ^= mk[i & 3];
+			ultimo = ahora_mono_ms();
+			if (op == 8) {
+				ws_manda(fd, 8, 0, 0);
+				break;
+			} else if (op == 9)
+				ws_manda(fd, 10, b, (size_t)n);
+			else if (op <= 2 && n && escribe_todo(pty, b, (size_t)n) < 0)
+				break;
+		}
+	}
+	close(pty);
+	p_apunta("%s: terminal cerrada", ip);
+}
+
 /* ---- una conexión ---- */
 static int lee_hasta(int fd, char *b, size_t cabe, size_t *n, int64_t fin, const char *busca, size_t *pos)
 {
@@ -366,7 +500,7 @@ static void conexion(int fd, const char *ip_par)
 		http_pet p;
 		size_t fin_cab = 0, max;
 		char *cuerpo = 0, ip[64];
-		int e, r, cabeza;
+		int e, r, cabeza, por_nginx;
 		e = lee_hasta(fd, cab, MAX_CAB, &n, ahora_mono_ms() + (veces ? 15000 : 10000), "\r\n\r\n", &fin_cab);
 		if (e == -2) {
 			error_json(fd, 431, "Cabeceras demasiado grandes.", 1);
@@ -383,8 +517,10 @@ static void conexion(int fd, const char *ip_par)
 		}
 		cabeza = !strcmp(p.metodo, "HEAD");
 		/* la IP: la de la conexión; detrás de nginx (127.0.0.1 con su marca), la que dice nginx */
+		/* (y si viene de nginx, ha venido con TLS: el Origin es https://) */
 		copia(ip, ip_par, sizeof ip);
-		if (p.real_ip[0] && (!strcmp(ip_par, "127.0.0.1") || !strcmp(ip_par, "::1")) && secreto[0] && iguales_ct(p.nginx, secreto))
+		por_nginx = (!strcmp(ip_par, "127.0.0.1") || !strcmp(ip_par, "::1")) && secreto[0] && iguales_ct(p.nginx, secreto);
+		if (por_nginx && p.real_ip[0])
 			copia(ip, p.real_ip, sizeof ip);
 		if (p.largo) {
 			size_t ya = n - fin_cab, k;
@@ -408,8 +544,13 @@ static void conexion(int fd, const char *ip_par)
 			cuerpo[p.largo] = 0;
 		} else
 			cuerpo = 0;
+		if (!strcmp(p.metodo, "GET") && !strcmp(p.ruta, "/api/terminal") && !strcasecmp(p.upgrade, "websocket")) {
+			terminal(fd, &p, ip, por_nginx || !directo);
+			free(cuerpo);
+			return;
+		}
 		if (!strcmp(p.metodo, "POST") && !strncmp(p.ruta, "/api/", 5))
-			r = api(fd, &p, ip, cuerpo ? cuerpo : (char *)"", p.largo, 0);
+			r = api(fd, &p, ip, cuerpo ? cuerpo : (char *)"", p.largo, 0, por_nginx || !directo);
 		else if (!strcmp(p.metodo, "POST"))
 			r = error_json(fd, 404, "No hay nada aquí.", 0);
 		else {
