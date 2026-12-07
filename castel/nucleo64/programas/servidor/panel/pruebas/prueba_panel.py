@@ -343,6 +343,15 @@ if modo == 'anfitrion':
     s.close()
     mira(j['estado'] == 'bien' and ' 101 ' in l and acc and 'hola-de-la-terminal-42' in t,
          'la terminal: con el 2FA reciente, 101 (WebSocket, Sec-WebSocket-Accept bueno); una orden por el pty y su salida', (l, t[-300:]))
+else:
+    s, l, acc = ws_abre(n, n.csrf)
+    ws_manda(s, 'MSERV yo\n')
+    t = ws_lee(s, 'volver a uid 0', 40)
+    ws_manda(s, '\x03')
+    time.sleep(1)
+    s.close()
+    mira(' 101 ' in l and acc and re.search(r'yo: uid 1000/1000/1000', t) is not None and 'volver a uid 0: no' in t,
+         'la terminal en Hispa-64 (WebSocket + pty): ORDENES como la cuenta que ha entrado («MSERV yo»: uid 1000, no puede volver a uid 0)', (l, t[-400:]))
 
 # más de una sesión; cerrar las demás
 n2 = Nav()

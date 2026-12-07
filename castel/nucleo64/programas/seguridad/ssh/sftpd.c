@@ -10,7 +10,9 @@
  * El usuario, solo dentro de lo suyo: «/» es su casa ($HOME); las rutas se
  * normalizan a mano (un «..» no pasa de «/»), sin enlaces (O_NOFOLLOW,
  * lstat, sin SYMLINK ni READLINK), y lo demás lo pone el núcleo (los permisos
- * del usuario). Paquetes de 256 KB como mucho; READ, 64 KB cada vez; 64
+ * del usuario: SFTPD corre como él, así que una carrera con un enlace no le da
+ * nada que no pudiera ya). Solo se abren archivos de verdad (O_NONBLOCK y
+ * S_ISREG: una tubería con nombre no lo cuelga). (DeepSeek, 07/12/2026.) Paquetes de 256 KB como mucho; READ, 64 KB cada vez; 64
  * manejadores abiertos. */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -452,16 +454,18 @@ static int atiende(const uint8_t *p, uint32_t n)
 		h = man_nuevo();
 		if (h < 0)
 			return estado(id, FX_FAILURE, "demasiados abiertos");
-		M[h].fd = open(d, fl, perm >= 0 ? perm & 0777 : 0644);
+		/* (sin esperar: una tubería con nombre no cuelga al servidor; y solo archivos de verdad) */
+		M[h].fd = open(d, fl | O_NONBLOCK, perm >= 0 ? perm & 0777 : 0644);
 		if (M[h].fd < 0) {
 			M[h].uso = 0;
 			return estado_errno(id);
 		}
-		if (fstat(M[h].fd, &st) == 0 && S_ISDIR(st.st_mode)) {
+		if (fstat(M[h].fd, &st) < 0 || !S_ISREG(st.st_mode)) {
 			close(M[h].fd);
 			M[h].uso = 0;
-			return estado(id, FX_FAILURE, "es una carpeta");
+			return estado(id, FX_FAILURE, "no es un archivo");
 		}
+		fcntl(M[h].fd, F_SETFL, fcntl(M[h].fd, F_GETFL) & ~O_NONBLOCK);
 		return da_man(id, h);
 	}
 	case FXP_CLOSE: {
@@ -562,17 +566,18 @@ static int atiende(const uint8_t *p, uint32_t n)
 	}
 	case FXP_READDIR: {
 		int h = man_de(&r), k = 0;
-		struct dirent *e;
+		struct dirent *e = 0;
 		uint32_t pos;
 		if (h < 0 || !M[h].d)
 			return estado(id, FX_FAILURE, "manejador malo");
 		empieza(FXP_NAME, id);
 		pos = sn;
 		w32(0);
-		while (k < 64 && (e = readdir(M[h].d))) {
-			char ru[8500], l[600];
-			snprintf(ru, sizeof ru, "%s/%s", M[h].ruta, e->d_name);
-			if (lstat(ru, &st) < 0)
+		int vistos = 0;
+		while (k < 64 && vistos++ < 256 && (e = readdir(M[h].d))) {
+			char l[600];
+			/* (desde la carpeta abierta: sin volver a mirar la ruta) */
+			if (fstatat(dirfd(M[h].d), e->d_name, &st, AT_SYMLINK_NOFOLLOW) < 0)
 				continue;
 			wtexto(e->d_name);
 			larga(l, sizeof l, e->d_name, &st);
@@ -580,7 +585,7 @@ static int atiende(const uint8_t *p, uint32_t n)
 			atributos(&st);
 			k++;
 		}
-		if (!k)
+		if (!k && !e)
 			return estado(id, FX_EOF, "fin");
 		sb[pos] = (uint8_t)(k >> 24);
 		sb[pos + 1] = (uint8_t)(k >> 16);

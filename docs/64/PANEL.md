@@ -186,14 +186,14 @@ Carlos es daltónico, y hay que poder usarlo con prisa desde el móvil:
 | **Cortafuegos** | encendido o no, los puertos abiertos (abrir uno: puerto, tcp/udp, desde dónde; cerrarlo), las IP vetadas (vetar a mano, perdonar), las SYN cookies | hecho |
 | **Registros** | los registros de `/casa/.hispa/registro` (los últimos 200 renglones, con buscar) | hecho |
 | **Webs** | las webs de nginx (`/casa/.servicios/nginx/webs/DOMINIO`): crear (con su carpeta y un `index.html`), PHP sí/no, redirección (a otra dirección, o de http a https), alias (www), borrar (a la papelera: `webs/.papelera/`); cada una, su `sitio.conf` (un `server`), comprobado con `NGINX -t` (como uid 130) antes de reiniciar nginx; si no pasa, se deja como estaba; SSL: pedirlo a Let's Encrypt con acme.sh (tarea larga; HTTP-01) | hecho (SSL: preparado; sin Internet no se ha probado la emisión: §12) |
-| **Bases de datos** | MariaDB (127.0.0.1:3306), con su cliente como uid 140 y `root.cnf`: crear base y usuario (contraseña al azar), borrar (escribiendo su nombre, 2FA reciente), copia (`mariadb-dump`, tarea larga, a `/casa/.servicios/mariadb/copias/`) | hecho, salvo restaurar (§12) |
+| **Bases de datos** | MariaDB (127.0.0.1:3306), con su cliente como uid 140 y `root.cnf`: crear base y usuario (contraseña al azar), borrar (escribiendo su nombre, 2FA reciente), copia (`mariadb-dump`, tarea larga, a `/casa/.servicios/mariadb/copias/`) | hecho, también restaurar (§12) |
 | **Archivos** | gestor dentro de las webs: ver carpetas, subir, bajar, editar texto (hasta 2 MB), crear carpeta, renombrar, borrar | hecho |
 | **Seguridad** | el 2FA (dar de alta otra vez, códigos nuevos), cambiar la contraseña, solo por Tailscale, las sesiones abiertas (cerrar una o todas las demás) | hecho |
 | **Actualizaciones** | `ACTUALIZAR estado` y `lista`, y aplicar (`--si`, tarea larga; con el 2FA reciente) | hecho (sin probar en QEMU: §12) |
 | **Tareas programadas** | CRON (servicio propio, §7): la lista, añadir (con el 2FA reciente) y quitar | hecho |
-| **Copias programadas** | de una web (tar) o de una base (volcado SQL), con su «cuándo» (una línea de CRON: `PANEL --copia NOMBRE`), a `/casa/copias`, guardando las N últimas; «hacer ahora» | hecho a disco; a otro servidor, no (§12) |
-| **FTP/SFTP** | SFTP para subir a las webs | acotado (§12) |
-| **Terminal** | WebSocket + pty, solo con el 2FA reciente | acotado (§12) |
+| **Copias programadas** | de una web (tar) o de una base (volcado SQL), con su «cuándo» (una línea de CRON: `PANEL --copia NOMBRE`), a `/casa/copias`, guardando las N últimas; «hacer ahora» | hecho, a disco y a otro servidor por SFTP (§12) |
+| **FTP/SFTP** | SFTP (SFTPD, el subsistema de SSHD), con las cuentas de Hispa; FTP en claro, no | hecho (§12); por web, falta |
+| **Terminal** | WebSocket + pty, ORDENES como la cuenta, solo con el 2FA reciente | hecho (§12) |
 | **Importar de aaPanel** | su `default.db` (SQLite): las webs (con www si lo tenía) y las bases (vacías, contraseñas nuevas); primero se mira, luego se importa; el aaPanel de origen no se toca | hecho |
 
 ## 7. CRON
@@ -290,6 +290,9 @@ solo pruebas).
   verdad en el minuto), una copia de una web (tar, se guardan N), las bases
   de datos con un MARIADB de mentira (lo que se le pide; un nombre con
   «\`; DROP», no) e **importar de un aaPanel** (un `default.db` de SQLite).
+- **Segunda vuelta, en QEMU**: `panel-pila` 14 de 14 (nginx y MariaDB de
+  verdad), `panel-sftp` 2 de 2, `panel` 48 de 48 (con la terminal: «MSERV
+  yo» por el WebSocket dice uid 1000); en el anfitrión, 68 de 68.
 - **En QEMU** (`pruebas_servidor.sh T panel`): Hispa-64 con `servidor` y la
   casa en NVMe; SERVICIO arranca el ayudante, PANELD (uid 150) y CRON; la
   misma prueba de punta a punta por la red de QEMU (directo, puerto 8091):
@@ -360,40 +363,73 @@ Lo que no, y por qué:
 - «La lista de nombres (Host)»: con TLS y SameSite=Strict, un nombre falso
   (DNS rebinding) no lleva la galleta; queda como mejora.
 
-## 12. Lo que falta o queda acotado
+## 12. La segunda vuelta (07/12/2026): la pila de verdad, SFTP y la terminal
 
-- **SSL de verdad** (Let's Encrypt): la acción está (acme.sh como uid 130,
-  HTTP-01 por la carpeta de la web; al acabar, `https` en la web y nginx
-  reiniciado), pero sin Internet no se ha probado la emisión.
-- **nginx delante del panel**: `panel-nginx` escribe `webs/_panel/sitio.conf`
-  y hace el certificado propio con `OPENSSL`; falta probarlo con el paquete
-  nginx de la rama h64srv-pila (en las pruebas, el panel va directo).
-- **Bases de datos**: crear, borrar, copia (`mariadb-dump`) y la lista están;
-  probadas con un MARIADB de mentira (los argumentos y el SQL). **Restaurar**
-  y bajar una copia: falta (la acción se acota así: `MARIADB ... -e "source
-  ARCHIVO"` como uid 140, con el 2FA reciente). Probarlo con el paquete de
-  h64srv-mariadb.
-- **Copias a otro servidor**: SSHD de Hispa-64 no tiene el subsistema `sftp`
-  (ni el cliente SSH). Para añadirlo: en `sshd64.c`, el canal «subsystem
-  sftp» con el protocolo SFTP v3 (draft-ietf-secsh-filexfer-02: OPEN, READ,
-  WRITE, CLOSE, STAT, OPENDIR/READDIR, MKDIR, REMOVE, RENAME, REALPATH), dentro
-  de la casa del usuario; y en el panel, el destino `sftp:usuario@host:ruta`
-  con una llave propia. Las copias van a `/casa/copias` (tar de la web, sin
-  comprimir; o el volcado SQL).
-- **FTP/SFTP para las webs**: FTP en claro, no. SFTP: lo mismo de arriba
-  (cuando SSHD lo tenga, un usuario «sftp» por web, encerrado en su carpeta).
-- **Terminal web**: acotado. Hispa-64 tiene pty (`/dev/ptmx`, pty64.cas); el
-  plan: `GET /api/terminal` con `Upgrade: websocket` (RFC 6455) en PANELD, que
-  pide al ayudante (con el 2FA de los últimos 10 minutos) una sesión de ORDENES
-  en un pty como la cuenta que ha entrado (no root: «ADMIN» dentro), y pasa
-  los octetos; el JS, un terminal VT100 sencillo propio.
-- **Actualizaciones**: la lista (`ACTUALIZAR lista` y `estado`) y aplicar
-  (`ACTUALIZAR --si`, tarea larga, 2FA reciente) están; sin el servidor de
-  actualizaciones en la prueba, sin probar en QEMU.
-- **Un nombre para el panel** (Host permitido) y las cabeceras HSTS: con el
-  dominio que decida Carlos.
+- **Detrás del nginx real** (paquete de h64srv-pila): `Seguridad → Poner nginx
+  delante` (la acción `panel-nginx`, con el 2FA reciente) escribe
+  `webs/_panel/sitio.conf` (como uid 130), hace el certificado propio con la
+  orden `OPENSSL` del paquete `acme` (P-256, 10 años, con su `openssl.cnf`),
+  pasa `NGINX -t` como «web» y reinicia nginx. El panel queda en
+  `https://…:8443` con **TLS 1.3 y X25519MLKEM768** (openssl s_client 3.5 lo
+  dice), HSTS y la CSP del panel. PANELD sabe que una petición ha llegado por
+  nginx (desde 127.0.0.1 y con la marca) y entonces pide `Origin: https://`;
+  `X-Real-IP` la pone nginx (la del cliente, si la manda, se pisa) y sin la
+  marca no se cree. Probado en QEMU con los paquetes de verdad
+  (`pruebas_servidor.sh T panel-pila`).
+- **MariaDB de verdad** (paquete de h64srv-mariadb, usuario «datos»): crear
+  base y usuario, la lista y su tamaño, copia (`MARIADB-DUMP` como uid 140, a
+  `/casa/.servicios/mariadb/copias/`; la carpeta la hace «datos», que el núcleo
+  pone el dueño por la ruta), borrar (con el 2FA reciente) y **restaurar**
+  (`MARIADB -e "source …"` como uid 140, con el 2FA reciente): la base vuelve.
+- **SFTP**: **SFTPD** (`programas/seguridad/ssh/sftpd.c`), un servidor de
+  SFTP propio, protocolo 3 escrito desde draft-ietf-secsh-filexfer-02 (INIT,
+  OPEN, CLOSE, READ, WRITE, LSTAT, FSTAT, SETSTAT, FSETSTAT, OPENDIR, READDIR,
+  REMOVE, MKDIR, RMDIR, REALPATH, STAT, RENAME; READLINK y SYMLINK, no): **«/»
+  es la casa del usuario** (un «..» no pasa de ahí), sin enlaces (lstat de
+  cada parte y O_NOFOLLOW), y lo demás lo pone el núcleo (corre como el
+  usuario). **SSHD** lo arranca con `subsystem sftp` (como el usuario que ha
+  entrado, en su casa, sin terminal). Probado con el `sftp` de OpenSSH:
+  directo (`sftp -D`) en el anfitrión y contra SSHD de Hispa-64 en QEMU.
+  Para las webs (el apartado FTP/SFTP): FTP en claro, no; SFTP, sí, con una
+  cuenta de Hispa (su casa). Una cuenta de SFTP encerrada en la carpeta de
+  una web (uid 130) queda para más adelante.
+- **Copias a otro servidor**: el destino `sftp:USUARIO@EQUIPO:PUERTO:/ruta` en
+  cada copia programada; `PANEL --copia` manda el archivo con un cliente de
+  SFTP propio (OPEN, WRITE a trozos de 32 KB, CLOSE) por **`SSH -s`** (el
+  cliente de Hispa-64, nuevo: `-s` pide un subsistema y `--acepta-nuevo`
+  recuerda un equipo nuevo sin preguntar; si su llave cambia, no se entra),
+  con la llave del panel (`/casa/.hispa/panel/.ssh/id_ed25519`; la pública,
+  en Copias → «Ver la llave del panel», para el `authorized_keys` de allí).
+  Probado en QEMU contra el sshd de OpenSSH del anfitrión (con sftp-server).
+  DeepSeek revisó SFTPD: abrir solo archivos de verdad (O_NONBLOCK y S_ISREG:
+  una tubería con nombre ya no lo cuelga), READDIR con fstatat desde la
+  carpeta abierta y con tope de entradas por vuelta; la carrera con un enlace
+  no da nada (SFTPD corre como el usuario).
+- **La terminal web** (apartado «Terminal»): WebSocket (RFC 6455, el saludo
+  con SHA-1 y base64 propios) en `GET /api/terminal?csrf=…` (Origin
+  exacto, la galleta, el CSRF y el **2FA de los últimos 10 minutos**); el
+  ayudante abre **ORDENES en un pty como la cuenta que ha entrado** (no root:
+  lo de administrador, con `ADMIN` delante), 4 a la vez como mucho, y pasa el
+  lado maestro a PANELD por el socket (`SCM_RIGHTS`); PANELD une los dos.
+  Media hora sin nada, se cierra. La página: una línea para escribir y lo que
+  sale (sin colores: `TERM=dumb`), Ctrl+C.
 
-## 13. «Nube y multimedia» (solo el diseño)
+## 13. Lo que falta o queda acotado
+
+- **SSL de verdad** (Let's Encrypt) desde el panel: la acción está y el
+  paquete acme.sh ya funciona contra pebble (parte «pila»), pero la acción
+  del panel no se ha probado contra pebble.
+- **Una cuenta de SFTP por web** (encerrada en `webs/DOMINIO`, como uid 130):
+  falta (hoy, SFTP con las cuentas de Hispa, en su casa).
+- **Copias**: a otro servidor se manda la última; las viejas de allí no se
+  podan. Sin comprimir.
+- **La terminal**: sin colores ni programas de pantalla completa (un VT100 en
+  la página, más adelante).
+- **Actualizaciones**: sin probar en QEMU (hace falta el servidor de
+  actualizaciones de la prueba).
+- **Un nombre para el panel** (Host permitido): con el dominio que decida Carlos.
+
+## 14. «Nube y multimedia» (solo el diseño)
 
 Nextcloud (AGPL-3.0) y Jellyfin (GPL-2.0) **no entran en Hispa**: son
 paquetes aparte (formato de ACTUALIZAR, con su licencia al lado), que el
