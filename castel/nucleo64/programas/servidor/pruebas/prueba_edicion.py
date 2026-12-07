@@ -4,6 +4,9 @@
 # (docs/64/SERVIDOR.md, apartado 16): lo que necesita pruebas_servidor.sh
 # (PARTES «edicion») de Python:
 #   prueba_edicion.py totp SECRETO            el código TOTP de ahora (RFC 6238)
+#   prueba_edicion.py dhcp RED.pcap           los nombres de equipo (la opción
+#                                              12) que ha dicho por DHCP, en
+#                                              orden y sin repetir seguidos
 #   prueba_edicion.py panel URL SECRETO CLAVE  entrar en el Panel (por nginx,
 #                                              HTTPS) con la contraseña y el
 #                                              2FA; antes, con un código malo
@@ -26,6 +29,34 @@ if sys.argv[1] == 'totp':
     if 30 - t % 30 < 4:
         time.sleep(30 - t % 30 + 0.5)
     print(totp(sys.argv[2]))
+    sys.exit(0)
+
+if sys.argv[1] == 'dhcp':
+    # el pcap de filter-dump de QEMU: cabecera de 24 y, de cada trama, 16 y sus octetos
+    b = open(sys.argv[2], 'rb').read()
+    orden = '<' if b[:4] == b'\xd4\xc3\xb2\xa1' else '>'
+    p, nombres = 24, []
+    while p + 16 <= len(b):
+        n = struct.unpack_from(orden + 'I', b, p + 8)[0]
+        t = b[p + 16:p + 16 + n]
+        p += 16 + n
+        # Ethernet (IPv4), IP (UDP), UDP del 68 al 67, BOOTP (236) y la galleta de DHCP
+        if len(t) < 14 + 20 + 8 + 240 or t[12:14] != b'\x08\x00' or t[23] != 17:
+            continue
+        ip = 14 + (t[14] & 15) * 4
+        if struct.unpack_from('>HH', t, ip) != (68, 67) or t[ip + 8 + 236:ip + 8 + 240] != b'\x63\x82\x53\x63':
+            continue
+        o = ip + 8 + 240
+        while o + 1 < len(t) and t[o] != 255:
+            if t[o] == 0:
+                o += 1
+                continue
+            if t[o] == 12:
+                x = t[o + 2:o + 2 + t[o + 1]].decode('ascii', 'replace')
+                if not nombres or nombres[-1] != x:
+                    nombres.append(x)
+            o += 2 + t[o + 1]
+    print(' '.join(nombres))
     sys.exit(0)
 
 URL, SECRETO, CLAVE = sys.argv[2], sys.argv[3], sys.argv[4]
