@@ -153,6 +153,10 @@ módulo Redcom64
         ; [etapa 10 c] la familia del socket (2, AF_INET; 10, AF_INET6: las
         ; de IPv4 se le dan como ::ffff:a.b.c.d) e IPV6_V6ONLY
         dom, v6solo: nat32
+        ; [servidor] (auditoría 07/12/2026) en una que escucha, cuándo mandó
+        ; la última SYN cookie (ahora_ns; 0: nunca): sus ACK solo se miran
+        ; si ha sido hace poco (Tcp64)
+        gall_últ: nat64
     fin
 
     público variable socks: arreglo [MAX_SOCK] de nat64

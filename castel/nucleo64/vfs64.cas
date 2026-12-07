@@ -737,9 +737,12 @@ módulo Vfs64
         variable c: nat32
         variable oculta: bool
         variable r: ent64
-        si us_n = 0 y sv_n = 0 entonces devolver 0 fin
         u := uid_actual()
         si u = 0 entonces devolver 0 fin
+        ; ((auditoría 07/12/2026) sin cuentas todavía, nada que mirar... salvo
+        ; a un uid de servicio, que tampoco entonces lee ni escribe fuera de
+        ; lo suyo: antes el hijo de la red de SSHD leía la llave del equipo)
+        si us_n = 0 y sv_n = 0 y no es_uid_servicio(u) entonces devolver 0 fin
         r := 0
         ; [servidor] las carpetas de los servicios, y lo que escribe un servicio
         c := clase_servicio(t, dueño)
@@ -756,7 +759,7 @@ módulo Vfs64
             vfs_negados := vfs_negados + 1
             devolver EACCES
         fin
-        si us_n = 0 entonces devolver 0 fin
+        si us_n = 0 y no es_uid_servicio(u) entonces devolver 0 fin
         c := clase_casa(t, dueño, oculta)
         si c = 0 entonces
             si qué = P_ESCRIBIR y prefijo_ruta("/sistema", t) > 0 entonces r := EACCES fin
@@ -1557,7 +1560,7 @@ módulo Vfs64
                 si n <> nulo entonces
                     err := EEXIST
                     suelta(n)
-                sino si us_n > 0 y uid_actual() <> 0 entonces
+                sino si (us_n > 0 o es_uid_servicio(uid_actual())) y uid_actual() <> 0 entonces
                     ; ([etapa 13] con usuarios, en «/» solo uid 0: un enlace ahí
                     ; haría pasar un programa suyo por uno del sistema)
                     err := EACCES

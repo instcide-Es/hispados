@@ -174,7 +174,10 @@ módulo Sistema
     ; [etapa 10 d] prctl: PR_SET_NAME y PR_GET_NAME (el nombre del hilo, 16
     ; octetos con el 0: pthread_setname_np y getname), PR_SET_PDEATHSIG y
     ; PR_GET_PDEATHSIG (se acepta; 0), PR_GET_DUMPABLE (1) y PR_SET_DUMPABLE,
-    ; PR_SET_NO_NEW_PRIVS (se acepta); lo demás, EINVAL
+    ; (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS de verdad: se guarda en el
+    ; proceso (sin vuelta atrás; se hereda al bifurcar y al ejecutar) y con
+    ; él execve no eleva (ADMIN y USUARIOS, Procesos.ejecuta);
+    ; PR_GET_NO_NEW_PRIVS lo dice; lo demás, EINVAL
     función prctl_(p: puntero a Proceso, h: puntero a Hilo, op: nat64, a2: nat64): ent64
         variable t: arreglo [16] de byte
         variable i: nat32
@@ -201,9 +204,16 @@ módulo Sistema
                 si op > 0xFFFF entonces devolver EINVAL fin
                 si no copia_a(p, a2, nat64(dirección(h.comm[0])), 16) entonces devolver EFAULT fin
                 devolver 0
-            caso 1, 4, 38:
+            caso 1, 4:
                 si op > 0xFFFF entonces devolver EINVAL fin
                 devolver 0
+            caso 38:                                ; PR_SET_NO_NEW_PRIVS (solo con 1, como Linux)
+                si op > 0xFFFF o a2 <> 1 entonces devolver EINVAL fin
+                p.sin_privs := 1
+                devolver 0
+            caso 39:                                ; PR_GET_NO_NEW_PRIVS
+                si op > 0xFFFF entonces devolver EINVAL fin
+                devolver ent64(p.sin_privs)
             caso 2:
                 cero := 0
                 si no copia_a(p, a2, nat64(dirección(cero)), 4) entonces devolver EFAULT fin
@@ -618,7 +628,9 @@ módulo Sistema
             ; (0.15.3) /dev/tty, también al que ya tiene la consola abierta (el
             ; que entra con ENTRAR en la consola: getpass de musl, PASSWD, MAS):
             ; no lee nada que no leyera ya por su descriptor
-            si us_n > 0 y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) y no (mismo(t, "/dev/tty") y tiene_consola(p)) entonces
+            ; ((auditoría 07/12/2026) a un uid de servicio, también sin cuentas
+            ; todavía: el hijo de la red de SSHD leía la primera contraseña)
+            si (us_n > 0 o es_uid_servicio(p.euid)) y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) y no (mismo(t, "/dev/tty") y tiene_consola(p)) entonces
                 libera(t)
                 devolver EACCES
             fin
@@ -633,13 +645,14 @@ módulo Sistema
         dc := es_disp(t)
         ; [etapa 13] con cuentas, la pantalla y el teclado (todo lo que se
         ; teclea: también las contraseñas) solo los abre uid 0 (VENTANAS): F1
-        si (dc = F_SUCESOS o dc = F_FB) y us_n > 0 y p.euid <> 0 entonces
+        ; ((auditoría 07/12/2026) a un uid de servicio, también sin cuentas)
+        si (dc = F_SUCESOS o dc = F_FB) y (us_n > 0 o es_uid_servicio(p.euid)) y p.euid <> 0 entonces
             libera(t)
             devolver EACCES
         fin
         ; [0.13.2, F18 de la revisión] y /dev/energia, de escribir (apagar,
         ; suspender, el brillo): solo uid 0 (VENTANAS); leer, todos
-        si dc = F_ENERGIA y us_n > 0 y p.euid <> 0 y marcas_ yb O_ACCESO <> 0 entonces
+        si dc = F_ENERGIA y (us_n > 0 o es_uid_servicio(p.euid)) y p.euid <> 0 y marcas_ yb O_ACCESO <> 0 entonces
             libera(t)
             devolver EACCES
         fin
@@ -2767,8 +2780,9 @@ módulo Sistema
 
     ; [etapa 7] prlimit64, getrlimit: los límites (los de siempre); [etapa
     ; 10 g] y setrlimit; de verdad, RLIMIT_NOFILE (el del proceso: fd_lím, y
-    ; lo más, fd_lím_máx, hasta 65.536: más, EPERM; lo de ahora más que lo
-    ; más, EINVAL; se hereda al bifurcar); los demás se aceptan sin más
+    ; lo más, fd_lím_máx, hasta 65.536: más, EPERM, y subirlo sin ser uid 0,
+    ; también EPERM; lo de ahora más que lo más, EINVAL; se hereda al
+    ; bifurcar); los demás se aceptan sin más
     función límite_rec(p: puntero a Proceso, pid: nat64, rec: nat64, v_nuevo: nat64, v_viejo: nat64): ent64
         variable l, n: arreglo [2] de nat64
         variable b: nat64
@@ -2810,7 +2824,9 @@ módulo Sistema
             fin
         fin
         si v_nuevo <> 0 y rec = 7 entonces
-            si n[1] > FD_MÁX entonces
+            ; ((auditoría 07/12/2026) y, como con AS y NPROC, subir lo más
+            ; solo uid 0: si no, «limite_archivos=» de un servicio no servía)
+            si n[1] > FD_MÁX o (p.euid <> 0 y n[1] > l[1]) entonces
                 suelta(dirección(p.fd_cerrojo), b)
                 devolver -1                                              ; EPERM
             fin

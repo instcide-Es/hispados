@@ -25,7 +25,18 @@
  *   MSERV banner6 PUERTO  [fase 1] el saludo de lo que escucha en [::1]:PUERTO
  *   MSERV limites         [fase 1] sus límites (getrlimit) y que se cumplen:
  *                         un mmap más grande que RLIMIT_AS, abrir hasta
- *                         RLIMIT_NOFILE y bifurcar hasta RLIMIT_NPROC
+ *                         RLIMIT_NOFILE y bifurcar hasta RLIMIT_NPROC; y
+ *                         (auditoría 07/12/2026) que no puede subir el
+ *                         máximo de RLIMIT_NOFILE (EPERM)
+ *   MSERV privs           (auditoría 07/12/2026; como uid 0) PR_SET_NO_NEW_PRIVS
+ *                         y PR_GET_NO_NEW_PRIVS, heredado al bifurcar y al
+ *                         ejecutar; /ADMIN como uid 1000 con y sin él, y como
+ *                         uid de servicio (130); sin cuentas, lo que abre un
+ *                         uid de servicio (110): /casa/.hispa, la consola, el
+ *                         teclado, /dev/energia; y uno normal (1000)
+ *   MSERV privs-get       lo que dice PR_GET_NO_NEW_PRIVS
+ *   MSERV con6 IP PUERTO  (auditoría 07/12/2026) una conexión TCP por IPv6
+ *                         (4 s de plazo), manda «hola6» y espera lo mismo
  */
 #define _GNU_SOURCE
 #include <sys/mman.h>
@@ -41,7 +52,10 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <arpa/inet.h>
 #include <netinet/in.h>
+#include <poll.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/timex.h>
@@ -67,6 +81,94 @@ static int pid_de(const char *n)
 		fclose(f);
 	}
 	return -1;
+}
+
+/* (auditoría 07/12/2026) en un hijo, como uid «uid» (0: el que es) y con
+ * PR_SET_NO_NEW_PRIVS o no: si «admin», /ADMIN MSERV cuenta (¿corre con el
+ * efectivo 0?); si no, /MSERV privs-get. Lo que dice, en t (15 s como mucho) */
+static void hijo_como(unsigned uid, int nnp, int admin, char *t, int cabe)
+{
+	int p[2], n = 0, r;
+	pid_t h;
+	t[0] = 0;
+	if (pipe(p) < 0) {
+		snprintf(t, cabe, "pipe: %s", strerror(errno));
+		return;
+	}
+	h = fork();
+	if (h == 0) {
+		char *aa[] = { "/ADMIN", "MSERV", "cuenta", 0 }, *ag[] = { "/MSERV", "privs-get", 0 }, *e[] = { "PATH=/", 0 };
+		dup2(p[1], 1);
+		dup2(p[1], 2);
+		close(p[0]);
+		close(p[1]);
+		close(0);
+		open("/dev/null", O_RDONLY);
+		if (uid && (setgroups(0, 0) || setresgid(uid, uid, uid) || setresuid(uid, uid, uid))) {
+			dprintf(1, "setresuid: %s\n", strerror(errno));
+			_exit(1);
+		}
+		if (nnp && prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) {
+			dprintf(1, "prctl: %s\n", strerror(errno));
+			_exit(1);
+		}
+		execve(admin ? aa[0] : ag[0], admin ? aa : ag, e);
+		dprintf(1, "execve: %s\n", strerror(errno));
+		_exit(1);
+	}
+	close(p[1]);
+	for (;;) {
+		struct pollfd q = { p[0], POLLIN, 0 };
+		if (n >= cabe - 1 || poll(&q, 1, 15000) <= 0 || (r = read(p[0], t + n, cabe - 1 - n)) <= 0)
+			break;
+		n += r;
+	}
+	t[n] = 0;
+	if (h > 0) {
+		kill(h, SIGKILL);
+		waitpid(h, 0, 0);
+	}
+	close(p[0]);
+}
+
+/* ¿eleva ADMIN? (si no corre con el efectivo 0, lo dice y acaba) */
+static const char *eleva(const char *t)
+{
+	if (strstr(t, "no corre como uid 0"))
+		return "no eleva";
+	if (strstr(t, "execve:") || strstr(t, "setresuid:") || strstr(t, "prctl:") || !t[0])
+		return "error";
+	return "eleva";
+}
+
+/* como uid «uid» (en un hijo), abrir ruta con «marcas»: «bien» o el error */
+static void abre_como(unsigned uid, const char *nombre, const char *ruta, int marcas)
+{
+	int p[2];
+	char t[200];
+	ssize_t n;
+	pid_t h;
+	if (pipe(p) < 0)
+		return;
+	h = fork();
+	if (h == 0) {
+		int f;
+		close(p[0]);
+		if (setgroups(0, 0) || setresgid(uid, uid, uid) || setresuid(uid, uid, uid)) {
+			dprintf(p[1], "setresuid: %s", strerror(errno));
+			_exit(1);
+		}
+		f = open(ruta, marcas | O_NONBLOCK);
+		dprintf(p[1], "%s", f >= 0 ? "bien" : strerror(errno));
+		_exit(0);
+	}
+	close(p[1]);
+	n = read(p[0], t, sizeof t - 1);
+	t[n > 0 ? n : 0] = 0;
+	close(p[0]);
+	if (h > 0)
+		waitpid(h, 0, 0);
+	printf("privs: %s=%s\n", nombre, t);
 }
 
 int main(int argc, char **argv)
@@ -288,6 +390,18 @@ int main(int argc, char **argv)
 		getrlimit(RLIMIT_NOFILE, &f);
 		getrlimit(RLIMIT_NPROC, &n);
 		printf("limites: as=%lld nofile=%lld nproc=%lld\n", (long long)a.rlim_cur, (long long)f.rlim_cur, (long long)n.rlim_cur);
+		/* (auditoría 07/12/2026) subir el máximo de RLIMIT_NOFILE, sin ser uid 0: EPERM */
+		{
+			struct rlimit s = { 65536, 65536 }, d;
+			int r = setrlimit(RLIMIT_NOFILE, &s);
+			printf("limites: subir_nofile=%s\n", r == 0 ? "bien (MAL)" : strerror(errno));
+			getrlimit(RLIMIT_NOFILE, &d);
+			if (r == 0) {
+				/* (lo de antes: que lo de abajo pruebe con el de antes, si se puede) */
+				setrlimit(RLIMIT_NOFILE, &f);
+			}
+			printf("limites: nofile_ahora=%lld/%lld\n", (long long)d.rlim_cur, (long long)d.rlim_max);
+		}
 		m = mmap(0, a.rlim_cur != RLIM_INFINITY ? a.rlim_cur + 4096 : 1, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 		printf("limites: mmap_grande=%s\n", m == MAP_FAILED ? strerror(errno) : "bien");
 		m = mmap(0, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -320,6 +434,89 @@ int main(int argc, char **argv)
 		}
 		printf("limites: fin\n");
 		return 0;
+	}
+	if (argc >= 2 && !strcmp(argv[1], "privs-get")) {
+		printf("privs-get: %d\n", prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0));
+		return 0;
+	}
+	if (argc >= 2 && !strcmp(argv[1], "privs")) {
+		char t[2000];
+		pid_t h;
+		printf("privs: get=%d\n", prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0));
+		printf("privs: set2=%s\n", prctl(PR_SET_NO_NEW_PRIVS, 2, 0, 0, 0) == 0 ? "bien" : strerror(errno));
+		/* heredado: en un hijo con él, su hijo (fork) ejecuta /MSERV privs-get */
+		h = fork();
+		if (h == 0) {
+			if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) {
+				printf("privs: hereda=prctl %s\n", strerror(errno));
+				_exit(1);
+			}
+			hijo_como(0, 0, 0, t, sizeof t);
+			t[strcspn(t, "\n")] = 0;
+			printf("privs: hereda=%s\n", t);
+			_exit(0);
+		}
+		waitpid(h, 0, 0);
+		hijo_como(0, 0, 0, t, sizeof t);
+		t[strcspn(t, "\n")] = 0;
+		printf("privs: sin=%s\n", t);
+		hijo_como(1000, 0, 1, t, sizeof t);
+		printf("privs: admin_1000=%s\n", eleva(t));
+		hijo_como(1000, 1, 1, t, sizeof t);
+		printf("privs: admin_1000_nnp=%s\n", eleva(t));
+		hijo_como(130, 0, 1, t, sizeof t);
+		printf("privs: admin_130=%s\n", eleva(t));
+		/* sin cuentas (us_n = 0): un uid de servicio, nada fuera de lo suyo */
+		abre_como(110, "servicio_hispa", "/casa/.hispa/servicios/eco.servicio", O_RDONLY);
+		abre_como(110, "servicio_consola", "/dev/console", O_RDONLY);
+		abre_como(110, "servicio_teclado", "/dev/input/event0", O_RDONLY);
+		abre_como(110, "servicio_energia", "/dev/energia", O_WRONLY);
+		abre_como(1000, "normal_hispa", "/casa/.hispa/servicios/eco.servicio", O_RDONLY);
+		printf("privs: fin\n");
+		return 0;
+	}
+	if (argc >= 4 && !strcmp(argv[1], "con6")) {
+		struct sockaddr_in6 a;
+		char b[16];
+		int fd = socket(AF_INET6, SOCK_STREAM | SOCK_NONBLOCK, 0), n = 0, e = 0;
+		struct pollfd q;
+		socklen_t l = sizeof e;
+		memset(&a, 0, sizeof a);
+		a.sin6_family = AF_INET6;
+		a.sin6_port = htons(atoi(argv[3]));
+		if (fd < 0 || inet_pton(AF_INET6, argv[2], &a.sin6_addr) != 1) {
+			printf("con6: %s\n", fd < 0 ? strerror(errno) : "dirección mala");
+			return 1;
+		}
+		if (connect(fd, (struct sockaddr *)&a, sizeof a) < 0 && errno != EINPROGRESS) {
+			printf("con6: connect: %s\n", strerror(errno));
+			return 1;
+		}
+		q.fd = fd;
+		q.events = POLLOUT;
+		if (poll(&q, 1, 4000) <= 0) {
+			printf("con6: no contesta (4 s)\n");
+			return 1;
+		}
+		if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &l) < 0 || e) {
+			printf("con6: connect: %s\n", strerror(e ? e : errno));
+			return 1;
+		}
+		if (write(fd, "hola6", 5) != 5) {
+			printf("con6: write: %s\n", strerror(errno));
+			return 1;
+		}
+		q.events = POLLIN;
+		while (n < 5 && poll(&q, 1, 4000) > 0) {
+			int r = read(fd, b + n, 5 - n);
+			if (r <= 0)
+				break;
+			n += r;
+		}
+		b[n] = 0;
+		printf("con6: %s\n", n == 5 && !memcmp(b, "hola6", 5) ? "bien (hola6)" : "sin eco");
+		close(fd);
+		return n == 5 ? 0 : 1;
 	}
 	if (argc >= 2 && !strcmp(argv[1], "cuenta")) {
 		DIR *d = opendir("/proc");
