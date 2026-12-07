@@ -76,6 +76,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <grp.h>
 #include <poll.h>
 #include <signal.h>
@@ -99,9 +100,11 @@
  * 64 MB: 8 son 512 MB como mucho), 2 por IP, y lo que se queda callado
  * cuenta para los vetos (monitor) */
 #define MAX_A_LA_VEZ 8	/* sin haber entrado todavía */
-#define MAX_POR_IP 2	/* sin haber entrado, de la misma IP */
-#define MAX_TOTAL 40	/* con las sesiones ya dentro (esas no cuentan para los otros dos) */
-#define CALLADA_S 10	/* s: una conexión que dura esto sin intercambio, a los vetos */
+#define MAX_POR_IP 2	/* sin haber entrado, de la misma IP (IPv6: del mismo /64) */
+#define MAX_POR_IP_TODAS 16	/* con las sesiones ya dentro, de la misma IP (o /64) */
+#define MAX_TOTAL 64	/* con las sesiones ya dentro */
+/* (tras DeepSeek) los Argon2id de 64 MB, de uno en uno en todo el equipo
+ * (un candado con flock): 8 a la vez eran 512 MB */
 
 extern char **environ;
 
@@ -109,6 +112,7 @@ static struct ssh S;
 static u8 m[SSH_CABE];
 static int fd_dentro = -1;	/* (auditoría 07/12/2026) al padre: «ya ha entrado» */
 static void avisa_dentro(void);
+static int comprueba_en_fila(const char *clave, const char *hash);
 static char casa_raiz[200] = "/casa", ruta_seg[300], ruta_llave[300], ip_otro[64], llaves_arg[300];
 
 /* [fase 1] una dirección, IPv4 (como ::ffff:a.b.c.d) o IPv6 */
@@ -460,7 +464,7 @@ static int clave_ok(const char *usuario, const u8 *c, u32 nc, int *k_)
 	if (k >= 0 && U[k].clave[0] && nc < sizeof clave) {
 		memcpy(clave, c, nc);
 		clave[nc] = 0;
-		bien = cu_comprueba(clave, U[k].clave) == 1;
+		bien = comprueba_en_fila(clave, U[k].clave) == 1;
 		cu_borra(clave, sizeof clave);
 	}
 	*k_ = k;
@@ -1286,7 +1290,7 @@ static int monitor(int mfd, pid_t red, u32 s)
 	static u8 d[MP_MAX];
 	static struct ssh T;
 	u8 t, sesion_id[32], hs[64], firma[64], r;
-	u32 n, desde = h_tics(), limite = desde + 60 * h_hz;	/* (antes, 125 s) */
+	u32 n, limite = h_tics() + 125 * h_hz;
 	int hay_sesion = 0, entra = -2, malas = 0, firmas = 0, st;
 	char u[64];
 	pid_t ses;
@@ -1346,7 +1350,7 @@ static int monitor(int mfd, pid_t red, u32 s)
 			if (ku >= 0 && U[ku].clave[0]) {
 				memcpy(clave, d + k, n - k);
 				clave[n - k] = 0;
-				r = cu_comprueba(clave, U[ku].clave) == 1;
+				r = comprueba_en_fila(clave, U[ku].clave) == 1;
 				cu_borra(clave, sizeof clave);
 			}
 			cu_borra(d, n);
@@ -1372,21 +1376,18 @@ static int monitor(int mfd, pid_t red, u32 s)
 		} else
 			break;
 	}
-	/* (auditoría 07/12/2026) callada CALLADA_S s o más sin llegar al
-	 * intercambio: también cuenta para los vetos (antes no contaba nada que
-	 * no llegara al intercambio, y así se ocupaban los huecos gratis) */
-	if (!hay_sesion && entra == -2 && h_tics() - desde >= CALLADA_S * h_hz) {
-		h_apunta("%s: %u s sin hablar: cuenta como intento", ip_otro, (h_tics() - desde) / h_hz);
-		hay_sesion = 1;
-	}
 	if (entra == -2 || t != 'S') {
 		kill(red, SIGKILL);
 		waitpid(red, &st, 0);
 		h_cerrar_red(s);
 		close(mfd);
 		cu_borra(U, sizeof U);
-		/* sin entrar: cuenta para los vetos si ya se hablaba (no si ni el intercambio) */
-		return hay_sesion ? 2 : 1;
+		/* (auditoría 07/12/2026, tras DeepSeek) sin entrar: SIEMPRE cuenta
+		 * para los vetos. Antes no contaba si no llegaba al intercambio (y
+		 * así una IP ocupaba los huecos callada, gratis, cerrando antes de
+		 * cualquier plazo) */
+		(void)hay_sesion;
+		return 2;
 	}
 	waitpid(red, &st, 0);
 	quien = entra;
@@ -1603,15 +1604,42 @@ static void avisa_dentro(void)
 	}
 }
 
-/* cuántas sin entrar hay de esa IP (ip NULL: de todas) */
-static int sin_entrar(const struct hueco *q, unsigned n, const dirip *ip)
+/* (tras DeepSeek) la misma IPv4, o el mismo /64 de IPv6 (quien tiene una
+ * IPv6 suele tener el /64 entero) */
+static int misma_red(const dirip *a, const dirip *b)
+{
+	if (es_v4(a) || es_v4(b))
+		return !memcmp(a, b, sizeof *a);
+	return !memcmp(a->a, b->a, 8);
+}
+
+/* cuántas hay de esa red (ip NULL: de todas); solo_fuera: solo las que no
+ * han entrado */
+static int cuantas(const struct hueco *q, unsigned n, const dirip *ip, int solo_fuera)
 {
 	unsigned k;
 	int c = 0;
 	for (k = 0; k < n; k++)
-		if (q[k].pid && !q[k].dentro && (!ip || !memcmp(&q[k].ip, ip, sizeof *ip)))
+		if (q[k].pid && (!solo_fuera || !q[k].dentro) && (!ip || misma_red(&q[k].ip, ip)))
 			c++;
 	return c;
+}
+
+/* un Argon2id, con el candado de todo el equipo */
+static int comprueba_en_fila(const char *clave, const char *hash)
+{
+	char r[320];
+	int f, b;
+	snprintf(r, sizeof r, "%s/.hispa/ssh/argon2.candado", casa_raiz);
+	f = open(r, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+	if (f >= 0 && flock(f, LOCK_EX) < 0) {
+		close(f);
+		f = -1;
+	}
+	b = cu_comprueba(clave, hash);
+	if (f >= 0)
+		close(f);	/* (suelta el candado) */
+	return b;
 }
 
 static int servicio(int una)
@@ -1675,18 +1703,29 @@ static int servicio(int una)
 					}
 				}
 		}
-		if (hijos >= MAX_TOTAL || sin_entrar(de_quien, MAX_TOTAL, NULL) >= MAX_A_LA_VEZ
-		    || sin_entrar(de_quien, MAX_TOTAL, &ip) >= MAX_POR_IP || demasiadas(&ip)) {
+		/* (tras DeepSeek) el límite por minuto cuenta SIEMPRE (también las
+		 * rechazadas por los huecos), y el registro de rechazos, como mucho
+		 * uno por segundo */
+		int mucho = demasiadas(&ip);
+		if (hijos >= MAX_TOTAL || cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ
+		    || cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP
+		    || cuantas(de_quien, MAX_TOTAL, &ip, 0) >= MAX_POR_IP_TODAS || mucho) {
+			static u32 ultimo_dicho;
 			char t[64];
 			dir_a_texto(&ip, t, sizeof t);
-			if (hijos >= MAX_TOTAL)
-				h_apunta("%s: ya hay %d a la vez: no se atiende", t, MAX_TOTAL);
-			else if (sin_entrar(de_quien, MAX_TOTAL, NULL) >= MAX_A_LA_VEZ)
-				h_apunta("%s: ya hay %d sin entrar: no se atiende", t, MAX_A_LA_VEZ);
-			else if (sin_entrar(de_quien, MAX_TOTAL, &ip) >= MAX_POR_IP)
-				h_apunta("%s: ya tiene %d sin entrar: no se atiende", t, MAX_POR_IP);
-			else
-				h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
+			if (h_tics() - ultimo_dicho >= h_hz) {
+				ultimo_dicho = h_tics();
+				if (hijos >= MAX_TOTAL)
+					h_apunta("%s: ya hay %d a la vez: no se atiende", t, MAX_TOTAL);
+				else if (cuantas(de_quien, MAX_TOTAL, NULL, 1) >= MAX_A_LA_VEZ)
+					h_apunta("%s: ya hay %d sin entrar: no se atiende", t, MAX_A_LA_VEZ);
+				else if (cuantas(de_quien, MAX_TOTAL, &ip, 1) >= MAX_POR_IP)
+					h_apunta("%s: ya tiene %d sin entrar: no se atiende", t, MAX_POR_IP);
+				else if (cuantas(de_quien, MAX_TOTAL, &ip, 0) >= MAX_POR_IP_TODAS)
+					h_apunta("%s: ya tiene %d a la vez: no se atiende", t, MAX_POR_IP_TODAS);
+				else
+					h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
+			}
 			h_cerrar_red(s);
 			continue;
 		}
@@ -1697,9 +1736,15 @@ static int servicio(int una)
 				pd[0] = pd[1] = -1;
 			p = fork();
 			if (p == 0) {
+				unsigned k;
 				close(l);
 				if (pd[0] >= 0)
 					close(pd[0]);
+				/* (tras DeepSeek) las tuberías de las otras conexiones, fuera:
+				 * O_CLOEXEC no hace nada sin exec */
+				for (k = 0; k < MAX_TOTAL; k++)
+					if (de_quien[k].fd >= 0 && de_quien[k].pid)
+						close(de_quien[k].fd);
 				fd_dentro = pd[1];
 				_exit(conexion(s, &ip));
 			}
