@@ -3,8 +3,8 @@
 ;  programas del anillo 3 que quieren una ventana de aplicación de las de
 ;  siempre (un programa de gestión, un ERP de escritorio): un lienzo propio
 ;  del tamaño de la ventana, la letra del sistema a su tamaño o la «letra
-;  grande» (DejaVu Sans suavizada, proporcional: letrasuave.cas, en renglones
-;  de 24 o de 32 puntos), y los controles:
+;  grande» (DejaVu Sans suavizada, proporcional, en renglones de 24 o de 32
+;  puntos: la de LETRAS.HLS, que deja ver el núcleo), y los controles:
 ;
 ;    botón, campo (con su cursor), campo de fecha, casilla, lista
 ;    desplegable, recuadro con título, pestañas, rejilla (una tabla con
@@ -31,7 +31,7 @@
 ; =============================================================================
 módulo Controles
 
-    importar Llamadas, Grafico, Letra, LetraSuave, Textos32, Iconos, CampoClave
+    importar Llamadas, Grafico, Letra, Hls, Textos32, Iconos, CampoClave     ; (LETRAS-ANILLO3) Hls: las letras suavizadas, de LETRAS.HLS (no LetraSuave)
 
     ; ---- los colores ----
     público constante C_FONDO = 0xE9EDF2
@@ -265,15 +265,36 @@ módulo Controles
     ;  debajo, y su kerning; en negrita, DejaVu Sans Bold. Ya viene
     ;  rasterizada para cada tamaño (no se escala): pintarla es mezclar.
     ;  La normal (8x16) sigue siendo la del sistema (letra.cas).
+    ;  (LETRAS-ANILLO3) Ya no va dentro de cada programa (unos 100 K de
+    ;  letrasuave.cas en cada uno): son las caras 0 a 3 de LETRAS.HLS, las
+    ;  que ha leído y mirado el núcleo, que se las deja ver de solo lectura
+    ;  (la llamada 264; una sola copia para todos). Si no están (falta el
+    ;  archivo o está mal), la letra del sistema, a la escala (letra_m).
     ; -------------------------------------------------------------------------
+    variable caras_p: arreglo [24] de nat32     ; las 6 palabras de las caras 0 a 3
+    variable letras_pedidas, con_letras: bool
+
+    función pide_letras()
+        variable d: puntero a byte
+        variable c: nat32
+        d := letras_del_sistema()
+        si d <> nulo entonces
+            para c desde 0 hasta 3 hacer hls_palabras(d, c, dirección(caras_p[c * 6])) fin
+            con_letras := cierto
+        fin
+        letras_pedidas := cierto
+    fin
+
     ; la cara de la escala «m» (nulo: la letra del sistema, 8x16)
     público función cara_de(m: ent32, negrita_: bool): puntero a nat32
         variable n: nat32
         si m < 3 entonces devolver nulo fin
+        si no letras_pedidas entonces pide_letras() fin
+        si no con_letras entonces devolver nulo fin
         n := 0
         si m >= 4 entonces n := 2 fin
         si negrita_ entonces n := n + 1 fin
-        devolver cara_suave(n)
+        devolver dirección(caras_p[n * 6])
     fin
 
     función con_signo(b: byte): ent32
