@@ -1056,7 +1056,34 @@ static void a_ajustes(pet *p, resp *r)
 	r_bien(r, "Guardado.");
 }
 
-/* ---- apagar y reiniciar el equipo ---- */
+/* ---- apagar y reiniciar el equipo ----
+ * Como «SERVICIO apagar|reiniciar-equipo»: se le dice al núcleo
+ * (/dev/energia: «apagar» o «reiniciar»), que para los servicios en orden y
+ * luego el equipo. [fase 3] Antes se le pedía al control del gestor, que no
+ * sabe de eso («falta el nombre del servicio»): ni el botón del Panel ni el
+ * reinicio del final de la primera entrada hacían nada. */
+int equipo_energia(const char *q, char *d, size_t cabe)
+{
+	const char *que = !strcmp(q, "apagar") ? "apagar" : "reiniciar";
+	const char *ru = p_prueba() ? getenv("HISPA_PANEL_ENERGIA") : "/dev/energia";
+	int f;
+	if (!ru || !ru[0]) {
+		snprintf(d, cabe, "en las pruebas, sin HISPA_PANEL_ENERGIA no se apaga nada");
+		return -1;
+	}
+	f = open(ru, O_WRONLY | O_CLOEXEC | (p_prueba() ? O_CREAT | O_TRUNC : 0), 0600);
+	if (f < 0 || write(f, que, strlen(que)) < 0) {
+		snprintf(d, cabe, "%s: %s", ru, strerror(errno));
+		if (f >= 0)
+			close(f);
+		return -1;
+	}
+	close(f);
+	if (cabe)
+		d[0] = 0;
+	return 0;
+}
+
 static void a_equipo(pet *p, resp *r)
 {
 	const char *q = arg(p, "que");
@@ -1066,8 +1093,8 @@ static void a_equipo(pet *p, resp *r)
 		return;
 	}
 	auditoria(p, "%s el equipo", q);
-	if (gestor(q, d, sizeof d) != 0) {
-		r_mal(r, "El gestor de servicios dice: %s", d);
+	if (equipo_energia(q, d, sizeof d) != 0) {
+		r_mal(r, "No se puede: %s", d);
 		return;
 	}
 	r_bien(r, "%s", !strcmp(q, "apagar") ? "El equipo se apaga (los servicios, en orden)." : "El equipo se reinicia.");

@@ -38,7 +38,7 @@ def saca(paq, nombre):
     return 1
 
 
-def lista(paq):
+def nombres_de(paq):
     b = open(paq, 'rb').read()
     if b[:8] != b'H64PAQ1\n':
         return 1
@@ -52,7 +52,7 @@ def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--saca':
         return saca(sys.argv[2], sys.argv[3])
     if len(sys.argv) == 3 and sys.argv[1] == '--lista':
-        return lista(sys.argv[2])
+        return nombres_de(sys.argv[2])
     if len(sys.argv) < 2:
         print(__doc__ or 'uso: paquete.py CARPETA [LÍMITE]', file=sys.stderr)
         return 2

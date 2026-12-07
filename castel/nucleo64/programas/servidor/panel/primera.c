@@ -864,7 +864,11 @@ int primera_main(int argc, char **argv)
 		       "  panel.%s apunte aquí (se prueba cada hora). Mientras, el propio.\n", dominio, dominio);
 	{
 		static const char *sv[] = { "panel-ayudante", "panel", "cron" };
-		gestor("lee", sal, sizeof sal);
+		/* (con paquetes recién instalados, sin «lee»: sus programas no están en la
+		 * unidad hasta reiniciar, y el gestor arrancaría nginx y php-fpm para
+		 * nada, seis veces, hasta darlos por fallidos; al reiniciar los lee) */
+		if (!reiniciar)
+			gestor("lee", sal, sizeof sal);
 		for (i = 0; i < 3; i++) {
 			snprintf(t, sizeof t, "activa %s", sv[i]);
 			r = gestor(t, sal, sizeof sal);
@@ -936,7 +940,7 @@ int primera_main(int argc, char **argv)
 			printf("Reiniciando...\n");
 			fflush(stdout);
 			p_apunta("se reinicia el equipo (lo instalado)");
-			if (gestor("reiniciar-equipo", sal, sizeof sal) != 0)
+			if (equipo_energia("reiniciar-equipo", sal, sizeof sal) != 0)
 				printf("No se puede reiniciar: %s. Hágalo con «ADMIN SERVICIO reiniciar-equipo».\n", sal);
 			else
 				sleep(120);

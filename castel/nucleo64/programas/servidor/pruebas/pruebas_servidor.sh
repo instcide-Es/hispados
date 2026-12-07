@@ -1472,21 +1472,29 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
         && { esperaq "$Q/s3.txt" "  mariadb [^,]*, la base de datos" 10 && tecla "" || true; } \
         && esperaq "$Q/s3.txt" "Paso 6 de 7" 900 && esperaq "$Q/s3.txt" "Escriba 1 o 2 \[1\]" 10 && tecla "" \
         && esperaq "$Q/s3.txt" "¿Lo hago\?" 20 && tecla "" \
-        && esperaq "$Q/s3.txt" "Pulse Intro para reiniciar" 120 && guia=1 && tecla ""
+        && esperaq "$Q/s3.txt" "Pulse Intro para reiniciar" 120 && guia=1
     fi
+  fi
+  # (antes de reiniciar: el nombre del equipo ya es el nuevo, con sethostname;
+  # por SSH, con la llave recién pegada)
+  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
+  shq() { timeout 120 ssh $SO -i "$Q/k" anamaria@127.0.0.1 "$@" 2>> "$Q/ssh-err.txt"; }
+  hn0=""
+  if [ $guia = 1 ]; then
+    hn0=$(shq "mostrar /etc/hostname" | tr -d '\r')
+    tecla ""
+    if ! esperaq "$Q/s3.txt" "^Reiniciando\.\.\." 20; then guia=0; fi
   fi
   v3=$(SQ "$Q/s3.txt")
   if [ $guia = 1 ] && grep -q "^ENTRAR: la primera cuenta, «anamaria» (administrador), creada" <<< "$v3" && grep -q "Ese código no vale" <<< "$v3" \
-     && grep -q "El código vale: 2FA dado de alta" <<< "$v3" && grep -q "Instalando nginx... hecho" <<< "$v3" && grep -q "Instalando php... hecho" <<< "$v3" \
-     && grep -q "Instalando acme... hecho" <<< "$v3" && grep -q "acme va con nginx" <<< "$v3" && grep -q "La web de prueba.hispa: Web «prueba.hispa» creada" <<< "$v3" \
+     && grep -q "El código vale: 2FA dado de alta" <<< "$v3" && [ "$(grep -cE "Instalando (nginx|php|acme)\.\.\. " <<< "$v3")" = 3 ] && ! grep -q "no se ha podido" <<< "$v3" \
+     && ! grep -q "No se puede reiniciar" <<< "$v3" && ! grep -qE "servicios: «(nginx|php-fpm)» (ha acabado|FALLIDO)" <<< "$v3" && grep -q "acme va con nginx" <<< "$v3" && grep -q "La web de prueba.hispa: Web «prueba.hispa» creada" <<< "$v3" \
      && grep -q "El Panel, solo por Tailscale: hecho" <<< "$v3" && grep -q "Todo se puede cambiar después" <<< "$v3" && ! grep -q "Instalando mariadb" <<< "$v3" \
      && grep -q "El equipo se llama «servidor-prueba»" <<< "$v3" && grep -q "El certificado de panel.prueba.hispa (Let's Encrypt): se pide solo" <<< "$v3" \
      && grep -q "Compare su huella (SHA-256) con la de «ADMIN PANEL huella»" <<< "$v3"; then
     ok "[edición] la primera entrada guiada, entera, con el teclado español: la cuenta («Ana María», contraseña con ñ, \\ y @), el 2FA (un código malo, no; el calculado aquí del secreto, sí; los códigos de recuperación), la llave pegada (la de ssh-keygen, comentario con @), solo con llave, «Servidor-Prueba» y prueba.hispa, el Panel también en panel.prueba.hispa con Let's Encrypt, nginx y php (acme con nginx; mariadb, no), el Panel solo por Tailscale, el resumen y la huella (ADMIN PANEL huella)"
   else ko "[edición] la primera entrada guiada: secreto «${#SEC}» | $(grep -aE 'Paso|Instalando|vale|Web|Panel|MAL|ENTRAR' <<< "$v3" | tail -8 | paste -sd '|' | cut -c1-700)"; fi
   # 5. tras el reinicio: SSH con la llave, la web, el Panel con 2FA; y no pregunta otra vez
-  SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
-  shq() { timeout 120 ssh $SO -i "$Q/k" anamaria@127.0.0.1 "$@" 2>> "$Q/ssh-err.txt"; }
   if [ $guia = 1 ] && esperan "$Q/s3.txt" "^Línea de órdenes: servidor rapido sistema=" 2 300; then
     st=""
     for _ in $(seq 1 60); do
@@ -1504,11 +1512,11 @@ s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(0.3); s.re
     # el nombre del equipo: el núcleo lo toma de /casa/.hispa/equipo.txt al
     # montar la casa (aquí, tras reiniciar); antes, con sethostname desde la guía
     hn=$(shq "mostrar /etc/hostname" | tr -d '\r'); hs=$(shq "mostrar /etc/hosts" | tr -d '\r')
-    if [ "$hn" = "servidor-prueba" ] && grep -qE "^127\.0\.0\.1[[:space:]]+localhost servidor-prueba\.localdomain$" <<< "$hs" && grep -qE "^10\.0\.2\.15[[:space:]]+servidor-prueba$" <<< "$hs" \
-       && hayq "$Q/s3.txt" "^Equipo: se llama «servidor-prueba» \(sethostname, del proceso [0-9]+\)" && hayq "$Q/s3.txt" "^Equipo: se llama «servidor-prueba» \(de /casa/\.hispa/equipo\.txt\)" \
+    if [ "$hn0" = "servidor-prueba" ] && [ "$hn" = "servidor-prueba" ] && grep -qE "^127\.0\.0\.1[[:space:]]+localhost servidor-prueba\.localdomain$" <<< "$hs" && grep -qE "^10\.0\.2\.15[[:space:]]+servidor-prueba$" <<< "$hs" \
+       && hayq "$Q/s3.txt" "^Equipo: se llama «servidor-prueba» \(de /casa/\.hispa/equipo\.txt\)" \
        && [ "$(python3 -I "$AQUI/prueba_edicion.py" dhcp "$Q/red.pcap")" = "hispa-64 servidor-prueba" ]; then
       ok "[edición] el nombre del equipo, en el núcleo: «servidor-prueba» con sethostname desde la guía y, tras reiniciar, de /casa/.hispa/equipo.txt (/etc/hostname, /etc/hosts); en el DHCP (la opción 12): «hispa-64» antes de la guía y «servidor-prueba» después"
-    else ko "[edición] el nombre del equipo: /etc/hostname «$hn» | $(paste -sd '|' <<< "$hs" | cut -c1-200) | $(SQ "$Q/s3.txt" | grep -a '^Equipo:' | paste -sd '|' | cut -c1-300) | DHCP: $(python3 -I "$AQUI/prueba_edicion.py" dhcp "$Q/red.pcap" 2>&1 | tail -1)"; fi
+    else ko "[edición] el nombre del equipo: /etc/hostname «$hn0» antes de reiniciar y «$hn» después | $(paste -sd '|' <<< "$hs" | cut -c1-200) | $(SQ "$Q/s3.txt" | grep -a '^Equipo:' | paste -sd '|' | cut -c1-300) | DHCP: $(python3 -I "$AQUI/prueba_edicion.py" dhcp "$Q/red.pcap" 2>&1 | tail -1)"; fi
     w=$(curl -s -m 20 -H 'Host: prueba.hispa' "http://127.0.0.1:$P80/")
     if grep -q "<h1>prueba.hispa</h1>" <<< "$w" && grep -q "La web funciona" <<< "$w"; then
       ok "[edición] nginx sirve la web del dominio (Host: prueba.hispa, por el puerto 80 abierto a Internet): «La web funciona»"

@@ -104,6 +104,7 @@ int cortafuegos_abre(int puerto, const char *proto, const char *desde, char *sal
 /* [fase 3] la primera entrada guiada (primera.c) y lo que deja pendiente para el ayudante */
 int primera_main(int argc, char **argv);
 int primera_nginx(void);
+int equipo_energia(const char *que, char *d, size_t cabe);	/* «apagar» o «reiniciar-equipo»: /dev/energia */
 void ayudante_pendiente(void);
 void ayudante_pendiente_tic(void);
 void pendiente_pon(const char *clave, const char *valor);	/* valor nulo: la quita */

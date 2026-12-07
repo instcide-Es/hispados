@@ -1023,8 +1023,8 @@ accesible). Todo, en **`docs/64/PANEL.md`**; aquí, lo corto:
 
 ## 16. La edición Hispa-Servidor (fase 3)
 
-*(Fase 3; rama `h64srv-edicion`, sobre `hispa64-servidor` = d8404887. Claude 2
-lo integrará y numerará.)* La edición propia: un CD (y una memoria USB) que
+*(Fase 3; rama `h64srv-edicion`, con `hispa64-servidor` = 2b6678e8 fusionada:
+el Panel con su 3.ª vuelta y el arreglo del TCP.)* La edición propia: un CD (y una memoria USB) que
 arranca en servidor, se instala en un disco y, la primera vez, guía paso a
 paso en la consola.
 
@@ -1063,6 +1063,11 @@ paquetes pesan; GRUB los abre al cargarlos).
 - **La clave ML-DSA-65** (decidido el 07/12/2026): mientras la familia no la
   tenga, solo imágenes de prueba con `CLAVE_PQ_PENDIENTE=1` (el aviso grande y
   `SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT`); sin eso, `imagen.sh` no la hace.
+- **En el `grub.cfg` no salen todos**: los archivos de menos de 1 MB (ENTRAR,
+  INSTALAR, SERVICIO, los `.servicio`, `EDICION.TXT`, `PAQUETES.TXT`...) van
+  juntos en **`HISPA64.PAQ`** (sección 33 de HISPA-64.md); sueltos, solo los
+  grandes (PANEL, ACTUALIZAR, `HISPA64.INS` y los `.H64P`). Para ver lo que
+  lleva la unidad: `paquete.py --lista HISPA64.PAQ`.
 
 ### 16.2 El CD en marcha: solo instalar
 
@@ -1124,17 +1129,22 @@ la consola, en español, **un paso cada vez y con frases cortas**:
    usado; los 10 códigos de recuperación («apúntelos en un papel»). Si ya
    tenía 2FA: «¿hacerlo otra vez?» (no, por omisión).
 3. **La llave SSH** (solo ed25519: lo único que sabe SSHD): **pegarla** (se
-   mira entera: el tipo, el base64 y los 51 octetos), o **de un archivo `.pub`
+   mira entera: el tipo, las 68 letras de base64, sin «=», y los 51 octetos), o **de un archivo `.pub`
    de una memoria USB** (busca en la raíz, `ssh/` y `.ssh/` de lo montado, y
    los enseña en una lista; o la ruta a mano). Va a
    `/casa/CUENTA/.ssh/authorized_keys` (si no estaba). Con llave: **«¿Solo con
    llave?»** (sí, por omisión); sin llave, con contraseña.
 4. **El nombre del equipo y el dominio**, los dos opcionales (en
-   `/casa/.hispa/equipo.txt`). Con dominio: **la web en nginx** (como el
+   `/casa/.hispa/equipo.txt`). **El nombre es el del equipo de verdad**: la
+   guía lo pone con `sethostname` y el núcleo lo toma de `equipo.txt` al
+   montar la casa (16.4 bis). Con dominio: **la web en nginx** (como el
    Panel: `webs/DOMINIO/publico`, su `sitio.conf`, con PHP si está) y
    **acme.sh listo** (su carpeta): el certificado se pide desde el Panel
    cuando el dominio apunte al servidor; los puertos **80 y 443, abiertos a
-   Internet** (en el paso 7).
+   Internet** (en el paso 7). Y, con dominio, **«¿El Panel en panel.DOMINIO,
+   con Let's Encrypt?»** (no, por omisión: el Panel lleva su certificado
+   propio; con el de Let's Encrypt el navegador no avisa, pero hace falta que
+   `panel.DOMINIO` apunte al servidor).
 5. **Los paquetes** del CD: nginx (sí), php (sí) y mariadb (no), por
    omisión; **acme va con nginx** (el certificado del Panel y el de la web).
    Se instalan ya, sin red (`ACTUALIZAR instala-cd`).
@@ -1173,9 +1183,37 @@ estén en la unidad (al reiniciar): la guía lo apunta en
 al arrancar** (`ayudante_pendiente`): `webs/_panel/sitio.conf`, el
 certificado, `nginx -t` y reiniciar nginx; si sale bien, borra el pendiente.
 
+Y **`panel.DOMINIO` con Let's Encrypt** (`panel_dominio=DOMINIO` en el mismo
+`pendiente.txt`, que es «clave=valor»): el ayudante lo pide **al minuto de
+arrancar** (la red, antes) **y luego cada hora**, hasta 24 veces por arranque
+(`ayudante_pendiente_tic`: la misma acción `panel-dominio` de la web, con
+acme.sh); cuando sale, se quita (también si se pide desde el Panel,
+Seguridad). Mientras, el Panel sigue con el certificado propio. La **huella**
+del propio, para compararla con la del navegador: **`ADMIN PANEL huella`**
+(la guía lo dice al acabar).
+
 **Órdenes nuevas de PANEL** (con ADMIN): `PANEL primera [CUENTA]` (repetir la
 guía), `PANEL desde tunel|todos` (el ajuste del Panel y su puerto en el
 cortafuegos, sin el navegador) y `PANEL nginx` (nginx delante del Panel).
+
+### 16.4 bis El nombre del equipo, en el núcleo
+
+Antes era siempre «hispa-64». Ahora (cambio en el núcleo, pequeño):
+
+- `redcom64.cas`: `nombre_equipo()`, `largo_equipo()` y
+  `pon_nombre_equipo(s, n)`: a-z, 0-9 y «-» (ni al principio ni al final),
+  hasta 63; mientras no se diga otro, «hispa-64»;
+- `casa64.cas`, `carga_equipo()` (al final de montar la casa): la línea
+  `nombre=` de `/casa/.hispa/equipo.txt`. Así **dura al reiniciar**; y la casa
+  se monta antes de que la red pida el DHCP;
+- `sistema.cas`: **`sethostname`** (la llamada 170, `pon_equipo_`; solo uid 0;
+  `EINVAL` si el nombre no vale), y `uname` da el nombre en `nodename` (era
+  «hispa64»: `gethostname` de musl sale de ahí);
+- `red64.cas`: `/etc/hostname` y `/etc/hosts`;
+- `ip64.cas`: la opción 12 del DHCP.
+
+En la consola del núcleo: «Equipo: se llama «NOMBRE» (de
+/casa/.hispa/equipo.txt)» o «(sethostname, del proceso N)».
 
 ### 16.5 La prueba
 
