@@ -461,7 +461,9 @@ módulo Base
         variable r: nat16
         variable s: Segmento
         r := libre_ar
-        si r >= PARRAFOS_AR - 1 entonces sin_memoria("la función es demasiado grande (el árbol no cabe)") fin
+        ; (lo llenan lo declarado en todos los módulos, que se queda, y el cuerpo
+        ; de la función que se analiza: --gasto dice cuánto es cada cosa)
+        si r >= PARRAFOS_AR - 1 entonces sin_memoria("el árbol no cabe: lo declarado en los módulos y el cuerpo de una función") fin
         libre_ar := r + 1
         s := seg_ar + r
         si col > 255 entonces col := 255 fin
@@ -612,6 +614,22 @@ módulo Base
         variable t: arreglo [256] de byte
         at_texto(a, t)
         m_utf8(t)
+    fin
+
+    ; escribe un nombre (átomo) en la salida, en la página 437 (para --gasto)
+    público función escribe_at(a: nat16)
+        variable t: arreglo [256] de byte
+        variable p: puntero a byte
+        variable letra: nat32
+        variable c: ent16
+        at_texto(a, t)
+        p := dirección(t[0])
+        mientras valor(p) <> 0 hacer
+            p := p + letra_utf8(p, letra)
+            c := a_437(letra)
+            si c < 0 entonces c := '?' fin
+            escribir_car(byte(c))
+        fin
     fin
 
     ; añade un número, en decimal

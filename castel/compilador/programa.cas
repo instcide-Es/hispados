@@ -27,6 +27,9 @@ módulo Programa
     variable todo: bool                         ; no dejar fuera lo que no se usa
     variable prog: nat16                        ; el módulo del programa
     variable más_árbol: nat16                   ; lo más que ha ocupado el árbol
+    ; y, en ese momento, lo que era de lo declarado (en todos los módulos: se
+    ; queda) y de qué función era el cuerpo (su módulo y su nombre)
+    variable más_decl, más_mod, más_func: nat16
 
     ; a dónde van los trozos de una línea de datos
     constante A_NADA = 0                        ; a ningún sitio (solo se comprueba)
@@ -1431,7 +1434,12 @@ módulo Programa
                     tip_temporal := cierto
                     cuerpo := cuerpo_de(d, m_)
                     gen_función(ficha(d), cuerpo)
-                    si gasto_árbol() > más_árbol entonces más_árbol := gasto_árbol() fin
+                    si gasto_árbol() > más_árbol entonces
+                        más_árbol := gasto_árbol()
+                        más_decl := marca
+                        más_mod := m_
+                        más_func := na(d)
+                    fin
                     limpia()
                     vuelca(sitio, cuánto)
                     f_pon_sitio(ficha(d), sitio, cuánto)
@@ -1492,6 +1500,15 @@ módulo Programa
             escribe_gasto("nombres", gasto_nombres(), PARRAFOS_AT)
             escribe_gasto("textos", gasto_textos(), PARRAFOS_CAD)
             escribe_gasto("árbol (lo más)", más_árbol, PARRAFOS_AR)
+            ; (lo más del árbol es lo declarado en todos los módulos, que se queda,
+            ; más el cuerpo de la función que se genera: aquí, por separado)
+            si más_func <> 0 entonces
+                escribir("      = lo declarado en todos los módulos, ", más_decl, " (", nat32(más_decl) * 100 div PARRAFOS_AR, " %), y el cuerpo de ")
+                escribe_at(mod_nombre[más_mod])
+                escribir_car('.')
+                escribe_at(más_func)
+                escribir(", ", más_árbol - más_decl, " (", nat32(más_árbol - más_decl) * 100 div PARRAFOS_AR, " %)\r\n")
+            fin
             escribe_gasto("tipos", gasto_tipos(), PARRAFOS_TIP)
             escribe_gasto("declarados", gasto_declarados(), PARRAFOS_SIM)
             escribe_gasto("módulos", n_modulos, MAX_MODULOS)

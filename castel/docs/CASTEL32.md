@@ -514,6 +514,15 @@ locales por función; 64 K y 16.000 líneas de ensamblador por función; bloques
     módulos         39 de 200 (19 %)
 ```
 
+(CASTEL32-ÁRBOL, 07/12/2026) Debajo de «árbol (lo más)», `--gasto` dice ahora de
+qué es: `= lo declarado en todos los módulos, N (P %), y el cuerpo de
+Módulo.función, M (Q %)`. Lo declarado (funciones con sus parámetros y tipos,
+constantes, variables, tipos, `importar`) se queda en el árbol mientras se
+compila; el cuerpo de cada función se vuelve a leer al generarla y se suelta al
+acabarla. Así que el árbol es el de **todo el programa**, no el de un módulo:
+partir un módulo en varios no lo baja. Si no cabe, CASTEL dice «no hay memoria:
+el árbol no cabe: lo declarado en los módulos y el cuerpo de una función».
+
 (El de 16 bits, con el mismo núcleo: árbol 10.153 de 10.240, el 99 %.) El árbol,
 lo que más gasta, tiene sitio para un núcleo **seis veces** mayor; lo demás, para
 uno veinte veces mayor. Si algún día hace falta más, el camino está claro y no
