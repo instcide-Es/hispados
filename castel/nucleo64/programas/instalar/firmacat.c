@@ -219,6 +219,14 @@ int firmacat_vigente(const uint8_t *cat, size_t n, int64_t ahora, int64_t *caduc
 		snprintf(corto, cabe_corto, "el catálogo ha caducado hace menos de %d días (se usa)", FIRMACAT_MARGEN / 86400);
 		return 1;
 	}
+	if (c - ahora < FIRMACAT_AVISO) {
+		int64_t d = (c - ahora + 86399) / 86400;
+
+		snprintf(por, cabe, "El catálogo caduca dentro de %lld día%s: se usa, pero el servidor tendría que haberlo renovado ya (se vuelve a firmar cada 90 días; si no, los equipos dejan de actualizar).",
+			 (long long)d, d == 1 ? "" : "s");
+		snprintf(corto, cabe_corto, "el catálogo caduca dentro de %lld días (se usa)", (long long)d);
+		return 1;
+	}
 	por[0] = corto[0] = 0;
 	return 0;
 }

@@ -376,7 +376,7 @@ PY
     ok "[anfitrión] HORAD (M4): +2 h de los 3: sí (la mayoría, en dos rondas)"
   else ko "[anfitrión] HORAD, +2 h de 3 de 3: $c | $(paste -sd '|' <<< "$o" | cut -c1-500)"; fi
   hora h4.txt 127.0.0.41 127.0.0.42 127.0.0.43; o=$(horad h4.txt --una); c=$?; o2=$(horad h4.txt --una --confirma); c2=$?
-  if [ $c = 4 ] && grep -q "desfase +1095 días, .*NO SE TOCA: más de 30 días con el reloj del equipo en una fecha razonable" <<< "$o" \
+  if [ $c = 4 ] && grep -q "desfase +109[45] días, .*NO SE TOCA: más de 30 días con el reloj del equipo en una fecha razonable" <<< "$o" \
      && [ $c2 = 0 ] && grep -q "puesta en hora de golpe (dos rondas seguidas lo dicen; confirmado en la consola)" <<< "$o2"; then
     ok "[anfitrión] HORAD (M4): +3 años de los 3 con el reloj en fecha razonable: no sin confirmarlo; con «--una --confirma» (la consola), sí"
   else ko "[anfitrión] HORAD, +3 años: $c $c2 | $(paste -sd '|' <<< "$o" | cut -c1-300) | $(paste -sd '|' <<< "$o2" | cut -c1-300)"; fi
@@ -592,8 +592,8 @@ E
     CAD=$(sed -n 's/^caduca=\([0-9TZ:-]*\)\r$/\1/p' "$S_/CATALOGO.TXT")
     CADS=$(date -u -d "$(sed 's/T/ /; s/Z$//' <<< "$CAD")" +%s 2> /dev/null)
     if [ "$(grep -c '^caduca=' "$S_/CATALOGO.TXT")" = 1 ] && [ "$(sed -n 3p "$S_/CATALOGO.TXT")" = $'caduca='"$CAD"$'\r' ] && [ -n "$CADS" ] \
-       && [ $((CADS - $(date +%s))) -gt $((30 * 86400 - 600)) ] && [ $((CADS - $(date +%s))) -le $((30 * 86400)) ] && grep -q "^caduca=$CAD$" "$P/firma_o.txt"; then
-      ok "[firma] catalogo64.py firma pone «caduca=$CAD» en CATALOGO.TXT (detrás de «serie=», firmada; dentro de 30 días)"
+       && [ $((CADS - $(date +%s))) -gt $((90 * 86400 - 600)) ] && [ $((CADS - $(date +%s))) -le $((90 * 86400)) ] && grep -q "^caduca=$CAD$" "$P/firma_o.txt"; then
+      ok "[firma] catalogo64.py firma pone «caduca=$CAD» en CATALOGO.TXT (detrás de «serie=», firmada; dentro de 90 días)"
     else ko "[firma] catalogo64.py y caduca=: «$CAD» $(grep -c '^caduca=' "$S_/CATALOGO.TXT") $(sed -n 3p "$S_/CATALOGO.TXT" | tr -d '\r')"; fi
     vig() {   # NOMBRE CATALOGO AHORA «lo que tiene que decir» (la primera línea)
       local o; o=$("$P/fcat" vigente "$2" "$3" 2>&1 | head -1)
@@ -601,16 +601,17 @@ E
     }
     if [ -n "$CADS" ]; then
       vig "el recién firmado, hoy: vale" "$S_/CATALOGO.TXT" "$(date +%s)" "bien $CADS"
-      vig "2 días después de caducar (el margen de los relojes): vale, con aviso" "$S_/CATALOGO.TXT" $((CADS + 2 * 86400)) "aviso: el catálogo ha caducado hace menos de 3 días (se usa)"
-      vig "4 días después de caducar: no" "$S_/CATALOGO.TXT" $((CADS + 4 * 86400)) "MAL: el catálogo caducó hace 4 días"
+      vig "a 20 días de caducar (desde el día 60): vale, con aviso" "$S_/CATALOGO.TXT" $((CADS - 20 * 86400)) "aviso: el catálogo caduca dentro de 20 días (se usa)"
+      vig "2 días después de caducar (el margen de los relojes): vale, con aviso" "$S_/CATALOGO.TXT" $((CADS + 2 * 86400)) "aviso: el catálogo ha caducado hace menos de 7 días (se usa)"
+      vig "8 días después de caducar: no" "$S_/CATALOGO.TXT" $((CADS + 8 * 86400)) "MAL: el catálogo caducó hace 8 días"
       grep -v '^caduca=' "$S_/CATALOGO.TXT" > "$P/sincad.txt"
       vig "sin caduca= (uno de antes): no" "$P/sincad.txt" "$(date +%s)" "MAL: el catálogo no trae caduca="
       { cat "$S_/CATALOGO.TXT"; printf 'caduca=2099-01-01T00:00:00Z\r\n'; } > "$P/doscad.txt"
       vig "con dos caduca=: no" "$P/doscad.txt" "$(date +%s)" "MAL: el catálogo trae caduca= repetida"
       sed 's/^caduca=.*/caduca=2026-02-29T00:00:00Z\r/' "$S_/CATALOGO.TXT" > "$P/malcad.txt"
       vig "con caduca=2026-02-29 (no existe): no" "$P/malcad.txt" "$(date +%s)" "MAL: el catálogo trae caduca= mal escrita"
-      if "$P/fcat" vigente "$S_/CATALOGO.TXT" $((CADS + 4 * 86400)) | grep -q "^El catálogo caducó hace 4 días (vale hasta la fecha que trae firmada): no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo"; then
-        ok "[firma] y el aviso del caducado, en español llano («El catálogo caducó hace 4 días ...: no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo ...»)"
+      if "$P/fcat" vigente "$S_/CATALOGO.TXT" $((CADS + 8 * 86400)) | grep -q "^El catálogo caducó hace 8 días (vale hasta la fecha que trae firmada): no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo"; then
+        ok "[firma] y el aviso del caducado, en español llano («El catálogo caducó hace 8 días ...: no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo ...»)"
       else ko "[firma] el aviso del catálogo caducado no es el que toca"; fi
     fi
     # volver a firmar (--dias 1) cambia la fecha (una sola caduca=, la serie igual) y las dos firmas siguen buenas

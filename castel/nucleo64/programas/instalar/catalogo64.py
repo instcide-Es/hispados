@@ -32,7 +32,7 @@
 #       CATALOGO.FIR, dos líneas: «ed25519 » y 128 cifras, y «mldsa65 » y 6618
 #       (la «hedged»); PRIVADA_PQ, si no se dice, PRIVADA.mldsa65. Antes de
 #       dejarlo, comprueba las dos. Antes de firmar pone en CATALOGO.TXT
-#       «caduca=» (UTC: dentro de N días, 30 si no se dice; dice cuál):
+#       «caduca=» (UTC: dentro de N días, 90 si no se dice; dice cuál):
 #       ACTUALIZAR no usa un catálogo caducado (con 3 días de margen) ni uno
 #       sin ella. Hay que volver a firmar antes de que caduque (aunque no
 #       cambie nada): si no, los equipos dejan de actualizar
@@ -219,7 +219,7 @@ def catalogo(carpeta, serie=None):
     return serie
 
 
-CADUCA_DIAS = 30
+CADUCA_DIAS = 90  # (decisión de Claude 2: 90 días, 7 de margen, aviso desde el 60)
 
 
 def pon_caduca(cat, dias):

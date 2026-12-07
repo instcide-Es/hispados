@@ -226,7 +226,9 @@ fi
 # imagen, en la unidad (/ACTUALIZA.SER): ACTUALIZAR no acepta ninguno de serie
 # más baja, aunque aún no haya /sistema/ACTUALIZA.SER (recién instalado).
 # SERIE_CATALOGO=N, o CATALOGO_PUBLICADO=ruta de su CATALOGO.TXT (su «serie=»).
-# Sin ninguna de las dos, no va (vale lo de «caduca=»: los viejos ya caducaron)
+# (decisión de Claude 2) obligatoria en la imagen del usuario: sin ninguna de
+# las dos no se hace (salvo en modo prueba y con CLAVE_PQ_PENDIENTE=1, que ya
+# es una imagen solo de pruebas: hazmemoria.sh, aguante.sh)
 rm -f "$S/prog/ACTUALIZA.SER"
 SERIE0=${SERIE_CATALOGO:-}
 if [ -z "$SERIE0" ] && [ -n "${CATALOGO_PUBLICADO:-}" ]; then
@@ -236,8 +238,9 @@ fi
 if [ -n "$SERIE0" ]; then
   case "$SERIE0" in *[!0-9]*) echo "imagen.sh: SERIE_CATALOGO=$SERIE0 no es un número" >&2; exit 1 ;; esac
   if [ -f "$S/prog/ACTUALIZAR" ]; then printf '%s\n' "$SERIE0" > "$S/prog/ACTUALIZA.SER"; fi
-elif [ "$MODO" != prueba ] && [ -f "$S/prog/ACTUALIZAR" ]; then
-  echo "imagen.sh: sin SERIE_CATALOGO ni CATALOGO_PUBLICADO: la imagen va sin /ACTUALIZA.SER (la serie del catálogo de ahora)" >&2
+elif [ "$MODO" != prueba ] && [ "${CLAVE_PQ_PENDIENTE:-0}" != 1 ] && [ -f "$S/prog/ACTUALIZAR" ]; then
+  echo "imagen.sh: falta SERIE_CATALOGO=N o CATALOGO_PUBLICADO=ruta de su CATALOGO.TXT (la serie del catálogo de ahora, para /ACTUALIZA.SER): sin ella un equipo recién instalado aceptaría un catálogo viejo; no se hace la imagen" >&2
+  exit 1
 fi
 # [0.13.0, SB-2] con FIRMA=, la lista de la unidad (el nombre y el SHA-256 de
 # cada archivo, y de HISPA64.SIM), dentro de HISPA64.BIN: antes de hacer

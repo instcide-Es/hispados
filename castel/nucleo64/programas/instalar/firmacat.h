@@ -21,10 +21,15 @@ int firmacat_comprueba(const uint8_t *cat, size_t n, const uint8_t *fir, size_t 
  * una, «caduca=AAAA-MM-DDThh:mm:ssZ» (UTC; la pone catalogo64.py al firmar:
  * va firmada), y «ahora» (segundos desde 1970, UTC) no puede pasar de ella
  * más de FIRMACAT_MARGEN (por los relojes que van mal). 0 vale; 1 vale, pero
- * ya ha pasado la fecha (dentro del margen: en «por», el aviso); -1 no vale
+ * ya ha pasado la fecha (dentro del margen) o le queda menos de FIRMACAT_AVISO
+ * (en «por», el aviso); -1 no vale
  * (sin caduca=, mal escrita, repetida o caducado), con «por» y «corto» como
  * en firmacat_comprueba. En «caduca» (si no es NULL), la fecha (0 si no hay). */
-#define FIRMACAT_MARGEN (3 * 86400)
+/* (decisión de Claude 2, 07/12/2026) el catálogo vale 90 días (catalogo64.py),
+ * 7 de margen después, y desde el día 60 (a FIRMACAT_AVISO de caducar) vale
+ * pero con aviso: el servidor tendría que renovarlo ya */
+#define FIRMACAT_MARGEN (7 * 86400)
+#define FIRMACAT_AVISO (30 * 86400)
 int firmacat_vigente(const uint8_t *cat, size_t n, int64_t ahora, int64_t *caduca, char *por, size_t cabe, char *corto,
 		     size_t cabe_corto);
 
