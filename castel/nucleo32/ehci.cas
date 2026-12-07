@@ -109,7 +109,7 @@ módulo Ehci
         devolver cierto
     fin
 
-    ; («sinusb2» en la línea del cargador) las EHCI no se usan: se apartan
+    ; («solousb1» en la línea del cargador) las EHCI no se usan: se apartan
     público variable solo_usb1: bool
 
     ; toma la controladora EHCI que está en ese sitio del bus PCI: se la
@@ -165,7 +165,7 @@ módulo Ehci
         si no espera(c, USBCMD, 2, 0, 60) entonces devolver NINGUNA fin
         pon(c, USBINTR, 0)
         si hcc yb 1 <> 0 entonces pon(c, CTRLDSSEGMENT, 0) fin
-        ; («sinusb2») solo USB 1.1: la EHCI se queda reiniciada y parada, con
+        ; («solousb1») solo USB 1.1: la EHCI se queda reiniciada y parada, con
         ; todos sus puertos para las compañeras (UHCI u OHCI) y con corriente
         si solo_usb1 entonces
             pon(c, CONFIGFLAG, 0)

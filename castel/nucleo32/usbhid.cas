@@ -350,18 +350,26 @@ módulo Usbhid
     ; un informe de un teclado, tal como llega (r octetos): los primeros, al
     ; registro; y, con lo de su descriptor, a los ocho octetos de siempre
     variable ocho: arreglo [8] de byte
+    variable renglón_k: arreglo [80] de byte
+    variable dk: arreglo [2] de nat32
     variable solo_pasar: bool                   ; (pruebas) el informe se pasa a «ocho» y no se dan sus teclas
     función informe_teclado_crudo(ref h: Hid, p: puntero a byte, r: nat32)
         variable i, k, u, b: nat32
+        ; (solo al registro, sin escribirlo: la pantalla de texto es del que teclea)
         si h.k_dichos < 12 entonces
             h.k_dichos := h.k_dichos + 1
-            apunta2("usb: informe de un teclado (aparato %u, %u octetos):", h.aparato, r)
+            dk[0] := h.aparato
+            dk[1] := r
+            formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos):", dk)
+            apunta_solo(renglón_k)
             i := 0
             mientras i < r y i < 16 hacer
-                apunta1(" %02X", p[i])
+                dk[0] := p[i]
+                formatear(renglón_k, 80, " %02X", dk)
+                apunta_solo(renglón_k)
                 i := i + 1
             fin
-            apunta0("\n")
+            apunta_solo("\n")
         fin
         si no h.k_desc entonces
             si r >= 8 entonces informe_teclado(h, p) fin
@@ -1112,7 +1120,10 @@ módulo Usbhid
                                 ; (TECLADO-INFORMES) solo se lee; los 4 primeros, al registro
                                 si hids[i].k_dichos < 4 entonces
                                     hids[i].k_dichos := hids[i].k_dichos + 1
-                                    apunta3("usb: informe de la interfaz que solo se lee (aparato %u, %u octetos), empieza por %02X\n", hids[i].aparato, nat32(r), valor(tubo_datos(hids[i].tubo)))
+                                    dk[0] := hids[i].aparato
+                                    dk[1] := nat32(r)
+                                    formatear(renglón_k, 80, "usb: informe de la interfaz que solo se lee (aparato %u, %u octetos)\n", dk)
+                                    apunta_solo(renglón_k)
                                 fin
                             sino si hids[i].ptp entonces
                                 informe_ptp(hids[i], tubo_datos(hids[i].tubo), nat32(r))       ; (TABLETA-4)

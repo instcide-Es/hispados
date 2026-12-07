@@ -1,0 +1,111 @@
+CD «ARRANQUE DESDE USB 2.0» (Hispa-Pentium) - tools/cd-arranque-usb-2
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+QUÉ ES
+Un CD para los PC cuya BIOS solo arranca del CD (el Acer TravelMate 632XV:
+Phoenix de 2002; USB 1.1, dos OHCI ALi M5237). Lleva el NÚCLEO de
+Hispa-Pentium; todo lo demás sale de la memoria USB de Hispa-Pentium, la de
+siempre, tal cual (la imagen publicada grabada entera): no se prepara.
+
+  hacer.sh ISO            hace el CD (MEMORIA=imagen.img: lo de socorro, de
+                          esa imagen; NUCLEO=SEMILLA.BIN: ese núcleo ya hecho)
+  LEEME-CD.TXT            el LEEME.TXT que va en el CD
+  SOCORRO.TXT             el LEEME.TXT de la unidad M: (lo de socorro)
+  pruebas/                las pruebas en QEMU (pruebas/LEEME.TXT)
+
+CÓMO VA
+1. GRUB (i386-pc, El Torito, grub-mkrescue, como los CD de Hispa-Pentium)
+   arranca del CD y lo lee por la BIOS. No carga ningún controlador USB.
+   Carga el núcleo (ESCRIT8.BIN, ESCRIT10.BIN o SEMILLA.BIN) y, como
+   módulos, lo de socorro (\SOCORRO: el intérprete de órdenes, la Consola,
+   Mi equipo, Dispositivos, el Bloc, la red y ACPI.BIN; menos de 1,5 MB),
+   que es la unidad M: si no hay memoria.
+2. La línea del núcleo: «sistema=usb unidad=X escritura=usb registro».
+   Con «sistema=usb» (semilla.cas, sistema_de_usb):
+   - el núcleo pone en marcha el USB con sus controladores (xHCI, EHCI, UHCI
+     y OHCI) y monta la memoria con el sistema como X:, la unidad del
+     sistema, en la que se escribe (ARRANQUE.TXT);
+   - si aún no se ve, lo dice claro y la espera 90 segundos (vale enchufarla
+     entonces: unidades.cas, espera_sistema_usb; la que llega con el sistema
+     es la X:). Si no llega, sigue con la M: (lo de socorro) y un aviso en el
+     escritorio; y si llega después, pasa a ser la X: igual;
+   - mira el núcleo que trae la memoria (\ESCRIT8.BIN): su versión, por la
+     marca «HISPA-PENTIUM-NUCLEO=0.8.19 SELLO» (usuario.cas, MARCA_NÚCLEO;
+     el sello lo pone nucleo32/sello_nucleo.py al compilar: sistema.sh) o,
+     en los núcleos de antes de la marca (la 0.8.19 publicada), por el texto
+     suelto de la versión. Si no es la del CD: «el núcleo del CD es 0.8.19;
+     la memoria USB trae 0.8.20. GRABE EL CD NUEVO» en la pantalla (12 s),
+     en ARRANQUE.TXT y en un globo del escritorio; y sigue con el del CD. Si
+     es la misma versión pero otra compilación (otro sello), también lo
+     dice. No se carga otro núcleo en marcha.
+3. Lo que hay en la memoria manda: los programas y los servicios se cargan
+   de X:. Para probar programas o servicios nuevos basta copiarlos a la
+   memoria; solo si cambia el NÚCLEO hay que grabar otro CD.
+
+OTRAS OPCIONES NUEVAS DE LA LÍNEA DEL NÚCLEO
+  solousb1           solo USB 1.1: las xHCI no se tocan y las EHCI se apartan
+                    (reinicio, CONFIGFLAG a 0 y corriente: sus puertos, para
+                    las UHCI y las OHCI compañeras)
+  tecladoarranque   el teclado USB, siempre con el protocolo de arranque
+                    (como hasta la 0.8.19)
+  usbprueba=tecladoid   (pruebas) el analizador del teclado, con el
+                    descriptor de un receptor inalámbrico con identificador
+
+EL TECLADO USB INALÁMBRICO (TECLADO-INFORMES, usbhid.cas)
+En el TravelMate, el teclado inalámbrico (con su receptor USB) se enlazaba y
+no escribía. Los receptores son aparatos compuestos y muchos dicen que sí
+al protocolo de arranque y siguen mandando su informe de siempre, con el
+identificador delante: leído como de arranque, el 01h del identificador era
+«Control pulsado» y nada escribía. Ahora, como Windows y Linux: si el
+descriptor de informe del teclado se entiende, protocolo de INFORMES y lo
+que diga el descriptor (el identificador, los modificadores, las teclas, o
+un bit por tecla); el de arranque, solo si no. Las demás interfaces HID de
+un aparato compuesto (las teclas de multimedia) se leen también, sin usar
+lo que llega. Los 12 primeros informes de cada teclado van a ARRANQUE.TXT
+(«usb: informe de un teclado...»), con lo que ya iba (cada interfaz HID con
+su descriptor). ES UNA HIPÓTESIS RAZONADA, sin el registro del equipo: si
+sigue sin escribir, ARRANQUE.TXT dirá ahora qué manda el receptor.
+
+POR QUÉ EL OHCI DE GRUB NO VE NADA EN LAS ALi M5237 Y EL DE HISPA SÍ (dato)
+(Leído el ohci.c de GRUB 2.12 solo para entenderlo; es GPL-3: aquí no hay
+nada copiado. Es un razonamiento, no una medida en el equipo.)
+En el TravelMate, con el CD 1.0, «ls» solo daba (memdisk) y «usb» no
+listaba ningún aparato, con «USB BIOS Legacy Support» puesto o quitado; en
+QEMU (pci-ohci) sí iba. Con el CD Pentium-1, el ohci.cas de Hispa-Pentium
+vio la memoria en ese mismo equipo (USB Disk 2.0, puerto 2, velocidad
+plena). Lo que hace distinto cada uno, por orden de lo que más explica un
+«no hay nada enchufado» en las dos controladoras:
+ 1. LA CORRIENTE DE LOS PUERTOS. Tras reiniciar la controladora (HCR), los
+    puertos del concentrador raíz se quedan sin corriente si la placa la
+    conmuta. GRUB solo escribe HcRhDescriptorA para decir «sin conmutación:
+    todos con corriente» (el bit NPS); nunca da la orden de dar corriente
+    (SetGlobalPower en HcRhStatus, ni SetPortPower en cada puerto). En las
+    controladoras en las que ese bit lo fija la placa y no se deja escribir
+    (es lo normal en las de verdad con conmutación), los puertos siguen
+    apagados: nunca hay «algo enchufado» y la lista sale vacía. QEMU no
+    imita la corriente: allí siempre hay. Hispa lee HcRhDescriptorA y, si
+    hay conmutación, da SetGlobalPower y SetPortPower puerto a puerto, y
+    espera lo que la controladora dice que tarda (POTPGT); y al reiniciar
+    un puerto, si no tiene corriente, se la da.
+ 2. EL REINICIO. La norma pide un reinicio del bus de 50 ms (los aparatos
+    lo ven) y, tras el HCR, pasar a «operativa» en menos de 2 ms. Hispa
+    hace las dos cosas (lo segundo, sin interrupciones). GRUB no hace el
+    reinicio del bus y espera 1 ms tras el HCR antes de programar todo.
+ 3. EL TRASPASO DESDE LA BIOS. GRUB pide la controladora (OCR) sin habilitar
+    el aviso que hace saltar la SMI de la BIOS y, si en 1 s no la suelta,
+    solo borra el bit; no apaga la imitación del teclado si HcRevision no
+    la anuncia. Hispa habilita el aviso, espera, se la quita si hace falta,
+    apaga la imitación (en la M5237 mira si está aunque no lo diga) y, desde
+    la 0.8.19, se la pide a TODAS las OHCI antes de preparar ninguna. Esto
+    no lo explica todo: con el Legacy quitado también fallaba.
+ 4. LA REVISIÓN. GRUB solo acepta HcRevision 10h justo y descarta sin decir
+    nada cualquier otra; Hispa no descarta por eso.
+ 5. HcFmInterval. GRUB lo escribe fijo; Hispa conserva el de la BIOS si es
+    razonable y a la M5237 no se lo relee después (hay controladoras que
+    lo pierden).
+Sea cual sea, el remedio es el mismo: no usar el USB de GRUB.
+
+EL «ARRANQUE DESDE USB 1.0» (tools/cd-arranque-usb, rama cd-arranque-usb)
+Sigue valiendo en los PC en los que el USB de GRUB funcione (y arranca
+también memorias con otros sistemas y las imágenes de disquete con
+MEMDISK); en el TravelMate, no.

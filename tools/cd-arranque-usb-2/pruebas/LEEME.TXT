@@ -1,0 +1,19 @@
+LAS PRUEBAS DEL CD «ARRANQUE DESDE USB 2.0» (QEMU, sin pantalla)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+En pruebas/trabajo/: cdusb2.iso (el CD) y mem.img (la imagen de la memoria
+USB publicada; cada prueba usa una copia). QEMU imita al TravelMate 632XV:
+256 MB, el CD en el IDE secundario, RTL8139, SeaBIOS arrancando del CD (no
+de la memoria) y la memoria en una pci-ohci.
+
+  q.sh       QEMU (con tope de tiempo, en su grupo)
+  prueba.sh  una prueba: los tiempos de cada paso por la serie y la captura
+  todas.sh   todas: OHCI, UHCI, EHCI (y «solousb1»), la memoria tardía (a los
+             20 s), sin memoria, el núcleo distinto, las órdenes con el
+             teclado español (ñ, \ y @) por un teclado USB en la OHCI, y el
+             analizador del teclado con identificador
+  mon.py     órdenes al monitor de QEMU
+
+El OHCI de QEMU no es el de la ALi M5237 (no imita la corriente de los
+puertos ni la BIOS con SMM): lo que estas pruebas dicen es que el camino
+entero funciona; lo del equipo de verdad lo dice ARRANQUE.TXT.

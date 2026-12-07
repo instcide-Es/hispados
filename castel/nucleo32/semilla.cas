@@ -1212,8 +1212,8 @@ módulo Semilla
                 ; la misma versión, otra compilación (una memoria de pruebas)
                 d[1] := d[2]
                 d[2] := d[3]
-                apunta("\n*** OJO: el núcleo del CD y el de la memoria USB son los dos de la %s, pero de compilaciones distintas (CD: %s; memoria: %s).\n", d)
-                apunta0("*** Se usa el del CD. Si lo que se prueba cambia el núcleo mismo, hay que grabar el CD nuevo; si solo cambian programas o servicios, vale este CD.\n\n")
+                apunta("\n*** OJO: el núcleo del CD y el de la memoria USB son los dos de la %s,\n*** pero de compilaciones distintas (CD: %s; memoria: %s).\n", d)
+                apunta0("*** Se usa el del CD. Si lo que se prueba cambia el núcleo mismo, hay que\n*** grabar el CD nuevo; si solo cambian programas o servicios, vale este CD.\n\n")
                 Textos32.copiar(aviso_núcleo, "El núcleo del CD y el de la memoria son de compilaciones distintas")
                 aviso_del_arranque(aviso_núcleo)
                 pinta_ahora()
@@ -1227,9 +1227,9 @@ módulo Semilla
         si número_de_versión(versión_usb) > número_de_versión(Usuario.VERSIÓN_TEXTO) entonces
             apunta1("*** GRABE EL CD NUEVO (el «CD Arranque desde USB» de la %s).\n", d[1])
         sino
-            apunta1("*** Este CD es más nuevo que la memoria: ponga en la memoria la %s, o use el CD de la versión de la memoria.\n", d[0])
+            apunta1("*** Este CD es más nuevo que la memoria: ponga en la memoria la %s,\n*** o use el CD de la versión de la memoria.\n", d[0])
         fin
-        apunta0("*** Se sigue con el núcleo del CD y los programas de la memoria: puede que algo no funcione.\n\n")
+        apunta0("*** Se sigue con el núcleo del CD y los programas de la memoria: puede que\n*** algo no funcione.\n\n")
         formatear(aviso_núcleo, 80, "El núcleo del CD es %s; la memoria trae %s: grabe el CD nuevo", d)
         aviso_del_arranque(aviso_núcleo)
         pinta_ahora()
@@ -1238,21 +1238,21 @@ módulo Semilla
 
     función sistema_de_usb()
         variable s: nat32
-        si buscar(línea_del_cargador(), "sinusb") <> nulo y buscar(línea_del_cargador(), "sinusb2") = nulo entonces
+        si buscar(línea_del_cargador(), "sinusb") <> nulo entonces
             apunta0("arranque: «sistema=usb» con «sinusb»: sin USB no hay memoria; se sigue con lo que trae el CD (la M:)\n")
             devolver
         fin
         si no hay_sistema_usb() entonces
             espera_sistema_usb()                ; (unidades.cas) la que llegue con el sistema será la X:
             si controladoras = 0 entonces
-                apunta0("\n*** No se ha podido poner en marcha ninguna controladora USB de este equipo: no se puede leer la memoria USB.\n*** Se sigue con lo poco que trae el CD (sin los programas ni el escritorio completo).\n\n")
+                apunta0("\n*** No se ha podido poner en marcha ninguna controladora USB de este equipo:\n*** no se puede leer la memoria USB. Se sigue con lo poco que trae el CD\n*** (sin los programas ni el escritorio completo).\n\n")
                 pinta_ahora()
                 dormir(8 * HZ)
                 devolver
             fin
             apunta0("\n*** NO SE VE la memoria USB con Hispa-Pentium (la del sistema).\n")
-            escribir("*** Enchúfela AHORA, o cámbiela a otro puerto USB del equipo (sin concentrador).\n")
-            imprimir1("*** Se sigue solo en cuanto aparezca. Se espera %u segundos; si no llega, se arranca\n*** con lo poco que trae el CD (sin los programas) y, si llega después, se usa igual.\n", ESPERA_USB)
+            escribir("*** Enchúfela AHORA, o cámbiela a otro puerto USB del equipo (sin\n*** concentrador). Se sigue solo en cuanto aparezca.\n")
+            imprimir1("*** Se espera %u segundos; si no llega, se arranca con lo poco que trae el\n*** CD (sin los programas) y, si llega después, se usa igual.\n", ESPERA_USB)
             pinta_ahora()
             s := 0
             mientras s < ESPERA_USB y no hay_sistema_usb() hacer
@@ -1264,8 +1264,8 @@ módulo Semilla
                 fin
             fin
             si no hay_sistema_usb() entonces
-                apunta1("\n*** La memoria USB con Hispa-Pentium no ha aparecido en %u segundos: se sigue con lo que trae el CD.\n", ESPERA_USB)
-                apunta0("*** Qué mirar: que la memoria lleve Hispa-Pentium (la imagen de la memoria USB grabada entera en ella), otro puerto USB, otra memoria; y más arriba, lo que dicen las líneas «usb:» (si son muchas, haga una foto).\n\n")
+                apunta1("\n*** La memoria USB con Hispa-Pentium no ha aparecido en %u segundos:\n*** se sigue con lo que trae el CD.\n", ESPERA_USB)
+                apunta0("*** Qué mirar: que la memoria lleve Hispa-Pentium (la imagen de la memoria\n*** USB grabada entera en ella), otro puerto USB, otra memoria; y más\n*** arriba, lo que dicen las líneas «usb:» (haga una foto).\n\n")
                 aviso_del_arranque("No se ve la memoria USB con Hispa-Pentium: enchúfela")
                 pinta_ahora()
                 dormir(8 * HZ)
@@ -1307,8 +1307,8 @@ módulo Semilla
             Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
             Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
             Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
-            Usb.solo_usb1 := buscar(línea_del_cargador(), "sinusb2") <> nulo            ; («CD Arranque desde USB 2») solo OHCI y UHCI
-            si Usb.solo_usb1 entonces apunta0("usb: «sinusb2» en la línea del cargador: solo USB 1.1 (OHCI y UHCI); las xHCI no se tocan y las EHCI se apartan (sus puertos, para las UHCI y las OHCI)\n") fin
+            Usb.solo_usb1 := buscar(línea_del_cargador(), "solousb1") <> nulo            ; («CD Arranque desde USB 2») solo OHCI y UHCI
+            si Usb.solo_usb1 entonces apunta0("usb: «solousb1» en la línea del cargador: solo USB 1.1 (OHCI y UHCI); las xHCI no se tocan y las EHCI se apartan (sus puertos, para las UHCI y las OHCI)\n") fin
             Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
             Usb.prueba_smm_ohci := buscar(línea_del_cargador(), "usbprueba=smm") <> nulo   ; (TRAVELMATE) la OHCI, «de la BIOS» y sin soltarla
             Usb.prueba_baja_ohci := buscar(línea_del_cargador(), "usbprueba=baja") <> nulo   ; (TRAVELMATE-2) la OHCI: todo, como de baja velocidad
