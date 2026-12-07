@@ -517,10 +517,13 @@ pci_igual() {   # SALIDA opciones de QEMU
   local s=$1; shift
   [ -n "$(pci_nucleo "$s")" ] && [ "$(pci_nucleo "$s")" = "$(pci_qemu "$@")" ]
 }
+# ([Hispa-Servidor] lo libre con 128 MB depende de lo que va en la unidad en
+# memoria ($MODS): con PANEL, MTLS y SFTPD (1,8 MB más) queda en unos 58,7 MB;
+# por eso 55 o más, y no 60)
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
 if [ $c = 85 ] && hay $S "^Hispa-64 0.16.4 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
-   && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
+   && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: (5[5-9]|[6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
    && hay $S "^Páginas: de 4 KB, puesta, leída, quitada y puesta en otro marco (la TLB, al día); de 2 MB, también; de 1 GB, no (el procesador no las tiene)$" \
@@ -2946,7 +2949,7 @@ mb12 "$E12/i1.txt" 'INSTALAR{intro}{pausa}{pausa}1{intro}{pausa}1{intro}{pausa}b
 saca12 "$D12" 3 "$E12/s3.part"; saca12 "$D12" 4 "$E12/c4.part"; saca12 "$D12" 2 "$E12/e2.part"
 n12=$(sgdisk -p "$D12" 2> /dev/null | awk '/^ +[0-9]/ {print $1 ":" $6 ":" $7}' | paste -sd ' ')
 if [ $c = 85 ] && hay "$E12/i1.txt" "^INSTALAR: sin confirmar («borrar»): nada tocado$" && [ "$(s12 "$E12/i1.txt" | grep -c '^Instalar: nvme0 abierto para instalar (entero: se borra)$')" = 1 ] \
-   && hay "$E12/i1.txt" "^INSTALAR: el primer usuario: «Ana»" && hay "$E12/i1.txt" "^INSTALAR: instalado en nvme0: sistema /nvme0p3, casa /nvme0p4, id [0-9A-F]*$" \
+   && hay "$E12/i1.txt" "^INSTALAR: el primer usuario: «Ana»" && hay "$E12/i1.txt" "^INSTALAR: instalado en nvme0: sistema /nvme0p3, casa /nvme0p4, id [0-9A-F]*, edición escritorio$" \
    && [ "$n12" = "1:EF02:BIOS 2:EF00:EFI 3:0700:HISPA64 4:0700:CASA" ] && fsck12 "$D12" 2 && fsck12 "$D12" 3 && fsck12 "$D12" 4 \
    && mtype -i "$E12/s3.part" ::boot/A/HISPA64.BIN > "$E12/n.bin" && cmp -s "$E12/n.bin" "$T/HISPA64.BIN" && mtype -i "$E12/s3.part" ::boot/grubenv | grep -q '^actual=A$' \
    && [ "$(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l)" = "$(cd "$P12" && stat -c '%s %n' * | awk '$2 != "HISPA64.SIM" { if ($1 >= 1048576 || length($2) > 47) g++; else p = 1 } END { print g + p }')" ] \
