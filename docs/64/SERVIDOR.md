@@ -1015,3 +1015,186 @@ accesible). Todo, en **`docs/64/PANEL.md`**; aquí, lo corto:
 - **En SERVICIO**: el usuario `panel` (150) y la orden `lista` (una línea por
   servicio, con tabuladores, para los programas).
 - **Pruebas**: `pruebas_servidor.sh T panel` (el anfitrión y QEMU).
+
+## 16. La edición Hispa-Servidor (fase 3)
+
+*(Fase 3; rama `h64srv-edicion`, sobre `hispa64-servidor` = d8404887. Claude 2
+lo integrará y numerará.)* La edición propia: un CD (y una memoria USB) que
+arranca en servidor, se instala en un disco y, la primera vez, guía paso a
+paso en la consola.
+
+### 16.1 La ISO: `imagen.sh` con `EDICION=servidor`
+
+    EDICION=servidor CLAVE_PQ_PENDIENTE=1 castel/nucleo64/imagen.sh SALIDA
+
+deja en SALIDA **`hispa64-servidor.iso`** (BIOS y UEFI, con grub-mkrescue,
+como el CD de siempre) y **`hispa64-servidor.img`** (la memoria USB); sin el
+disco de VirtualBox (con `VDI=1`, sí). Con `COMPRIMIR=1` por omisión (los
+paquetes pesan; GRUB los abre al cargarlos).
+
+- **El menú**: la primera entrada, y la de por omisión, es **el servidor**
+  (`servidor rapido`); **el escritorio va aparte** («Hispa-Servidor: el
+  escritorio (opcional)»), y las de siempre para equipos difíciles (sin red,
+  cmos=utc, sin USB, sin MSI, un procesador, el latido, con las pruebas del
+  arranque) con `servidor`.
+- **Lo que lleva la unidad**: el servidor (ORDENES, ENTRAR, ADMIN, USUARIOS,
+  INSTALAR, ACTUALIZAR, SERVICIO, HORAD, SSHD, SSH, SEGURIDAD, WG,
+  TAILSCALE, ESCUDO, ESCUDOD, **PANEL**, CURL, PING, IFCONFIG, NTP,
+  DESCARGA, ECO, LUA, ACPICA, el Wi-Fi) y lo justo del escritorio (VENTANAS,
+  TERMINAL, NOTAS, BLOC, EQUIPO, AJUSTES, DISCOS, CAPTURA, AVISA, DejaVu y
+  los sonidos). **Fuera**: la oficina (Pluma, Cuentas, Presentaciones...),
+  el multimedia, los juegos, el navegador, Bluetooth, NVIDIA y los programas
+  de prueba. Y `EDICION.TXT` («servidor»), que miran ENTRAR e INSTALAR.
+- **Los tres `.servicio` del Panel** (`panel-ayudante`, `panel` y `cron`) van
+  en la unidad (en todas las ediciones, si está PANEL); INSTALAR los pone en
+  `/sistema/servicios` con **`arranque=no`**: no arrancan hasta la primera
+  entrada (que los activa con `SERVICIO activa`).
+- **Los paquetes de la pila** (nginx, php, acme y mariadb: los `.H64P` de
+  `PAQUETES_DE`, por omisión `build/paquetes` y `build/mariadb`) van en la
+  unidad como archivos (`nginx.H64P`...), **no metidos en el sistema**, con
+  **`PAQUETES.TXT`**: una línea por paquete, la misma que el catálogo
+  (`paquete=NOMBRE VERSIÓN ARCHIVO OCTETOS SHA256 DESCRIPCIÓN`). En el CD
+  en marcha ocupan memoria (unos 110 MB): el CD pide 2 GB.
+- **La clave ML-DSA-65** (decidido el 07/12/2026): mientras la familia no la
+  tenga, solo imágenes de prueba con `CLAVE_PQ_PENDIENTE=1` (el aviso grande y
+  `SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT`); sin eso, `imagen.sh` no la hace.
+
+### 16.2 El CD en marcha: solo instalar
+
+Arrancado del CD (o la memoria) de Hispa-Servidor (en la unidad, `EDICION.TXT`
+y `HISPA64.INS`; sin `/sistema`), **ENTRAR no da consola** (ni pide cuentas):
+un menú con «1) Instalar Hispa-Servidor en un disco de este equipo» (INSTALAR),
+«2) Apagar» y «3) Reiniciar». Al acabar INSTALAR, vuelve al menú.
+
+### 16.3 INSTALAR con la edición servidor
+
+INSTALAR instala la edición servidor si la unidad trae `EDICION.TXT` con
+«servidor» (el CD de Hispa-Servidor), si se ha arrancado con `servidor`
+(`/etc/hispa-edicion`) o con `--edicion servidor`. Entonces:
+
+- el **grub.cfg** instalado arranca por omisión con **`servidor rapido`**; el
+  escritorio, como entrada aparte; las de los equipos difíciles, en servidor;
+  y «la otra copia» (la de antes de actualizar), también en servidor;
+- los **paquetes del CD**, a **`/sistema/paquetes-cd/`** (no a la unidad: no
+  se cargan al arrancar); `PAQUETES.TXT` va con el sistema (en la unidad de
+  lo instalado, `/PAQUETES.TXT`);
+- los **`.servicio`** de la unidad, a **`/sistema/servicios/`** con
+  `arranque=no`;
+- `/sistema/EDICION.TXT`; el tamaño de la partición del sistema cuenta los
+  paquetes (tres veces: la copia del CD, lo instalado y lo que se baje);
+- **no pregunta el primer usuario**: la cuenta la crea la consola del
+  servidor (la primera entrada).
+
+**Las dos copias (A y B) y ACTUALIZAR, igual que siempre.** Lo nuevo de
+**ACTUALIZAR**:
+
+    ADMIN ACTUALIZAR lista-cd              los paquetes que trajo el CD
+    ADMIN ACTUALIZAR instala-cd NOMBRE     instalar uno, sin red
+
+`instala-cd` mira el tamaño y el **SHA-256** del archivo de
+`/sistema/paquetes-cd` contra `/PAQUETES.TXT` (que es parte del sistema: la
+copia A o B, que solo escribe uid 0; con Secure Boot, firmada) y lo instala
+como uno del catálogo (`/sistema/paquetes/NOMBRE`, `modulos.cfg`). Y, ahora,
+**al instalar un paquete** (del catálogo o del CD), **sus `.servicio`**
+(`servicios/` y `prog/`) **van a `/sistema/servicios`**; al quitarlo, fuera.
+Sus programas están en la unidad al reiniciar (como siempre).
+
+### 16.4 La primera entrada guiada
+
+En lo instalado (con `/sistema` y PANEL), ENTRAR la empieza al crear la
+primera cuenta y, **si se cortó**, al entrar otra vez un administrador,
+**hasta que se acaba** (la marca `/casa/.hispa/primera-entrada.txt`). Es
+`PANEL --primera CUENTA` (uid 0; `programas/servidor/panel/primera.c`), en
+la consola, en español, **un paso cada vez y con frases cortas**:
+
+1. **La cuenta del administrador** (la crea ENTRAR: nombre, y la contraseña
+   dos veces, de 8 o más). «Es la cuenta para la consola, SSH y el Panel.»
+2. **El 2FA del Panel**: el QR en texto (ISO/IEC 18004, el de PANEL), el
+   secreto en grupos de 4; **no se sigue hasta escribir un código bueno** (si
+   no vale: «Mire que sea el de Panel Hispa y que la hora del móvil esté
+   bien»; a la tercera, el secreto otra vez); el paso del código queda como
+   usado; los 10 códigos de recuperación («apúntelos en un papel»). Si ya
+   tenía 2FA: «¿hacerlo otra vez?» (no, por omisión).
+3. **La llave SSH** (solo ed25519: lo único que sabe SSHD): **pegarla** (se
+   mira entera: el tipo, el base64 y los 51 octetos), o **de un archivo `.pub`
+   de una memoria USB** (busca en la raíz, `ssh/` y `.ssh/` de lo montado, y
+   los enseña en una lista; o la ruta a mano). Va a
+   `/casa/CUENTA/.ssh/authorized_keys` (si no estaba). Con llave: **«¿Solo con
+   llave?»** (sí, por omisión); sin llave, con contraseña.
+4. **El nombre del equipo y el dominio**, los dos opcionales (en
+   `/casa/.hispa/equipo.txt`). Con dominio: **la web en nginx** (como el
+   Panel: `webs/DOMINIO/publico`, su `sitio.conf`, con PHP si está) y
+   **acme.sh listo** (su carpeta): el certificado se pide desde el Panel
+   cuando el dominio apunte al servidor; los puertos **80 y 443, abiertos a
+   Internet** (en el paso 7).
+5. **Los paquetes** del CD: nginx (sí), php (sí) y mariadb (no), por
+   omisión; **acme va con nginx** (el certificado del Panel y el de la web).
+   Se instalan ya, sin red (`ACTUALIZAR instala-cd`).
+6. **Desde dónde se abre el Panel**: **1) solo por Tailscale** (por omisión:
+   la propuesta pendiente) o 2) desde cualquier sitio (hay que escribir «SI»).
+7. **El resumen** («esto es lo que se hace ahora… ¿Lo hago?») y se aplica:
+   SSH como se ha dicho, la web y sus puertos, `panel.txt` (`desde=`) y el
+   puerto del Panel en el cortafuegos (`8443/tcp:tunel` o `:todos`),
+   `pendiente.txt`, `SERVICIO activa` el Panel, su ayudante y CRON, y la
+   **marca**. Al final, **lo hecho y cómo cambiarlo después**:
+
+        el 2FA:                 ADMIN PANEL 2fa CUENTA        (Panel: Seguridad)
+        las llaves SSH:         /casa/CUENTA/.ssh/authorized_keys
+        SSH solo con llave:     ADMIN SEGURIDAD pon sshd_contrasena=no   (o =si)
+        los paquetes:           ADMIN ACTUALIZAR instala-cd NOMBRE   (Panel: Actualizaciones)
+        las webs y su certificado: Panel, Webs
+        desde dónde, el Panel:  ADMIN PANEL desde tunel|todos   (Panel: Seguridad)
+        nginx delante del Panel: ADMIN PANEL nginx
+        repetir esta guía:      ADMIN PANEL primera
+
+   Si se ha instalado algún paquete, **se reinicia** (Intro; o «luego»).
+
+**Si se corta a medias** (Ctrl+D, la luz; Ctrl+C no hace nada), **el equipo
+no queda abierto**: lo primero que hace la guía es poner SSH **solo con
+llave** (sin llaves, nadie entra por SSH: solo la consola); el Panel y su
+ayudante no arrancan (`arranque=no`) hasta el paso 7; los puertos de la web y
+del Panel se abren en el paso 7. Lo de antes (el 2FA, la llave, los
+paquetes) no abre nada. La próxima vez que entre un administrador se sigue
+(lo ya hecho se ve como hecho). Lo que dicen las acciones por dentro va a
+`/casa/.hispa/registro/primera.log`, no a la pantalla.
+
+**Lo que pide los paquetes** (nginx delante del Panel, con su certificado
+propio hecho con `OPENSSL` del paquete acme) no se puede hacer hasta que
+estén en la unidad (al reiniciar): la guía lo apunta en
+`/casa/.hispa/panel/pendiente.txt` (`panel_nginx=si`) y **el ayudante lo hace
+al arrancar** (`ayudante_pendiente`): `webs/_panel/sitio.conf`, el
+certificado, `nginx -t` y reiniciar nginx; si sale bien, borra el pendiente.
+
+**Órdenes nuevas de PANEL** (con ADMIN): `PANEL primera [CUENTA]` (repetir la
+guía), `PANEL desde tunel|todos` (el ajuste del Panel y su puerto en el
+cortafuegos, sin el navegador) y `PANEL nginx` (nginx delante del Panel).
+
+### 16.5 La prueba
+
+`pruebas_servidor.sh T edicion` (no va en las de siempre: hace la ISO con
+`imagen.sh`, `NUCLEO_DE=T`, y pide los paquetes en `build/paquetes` y
+`build/mariadb`), en QEMU con KVM y el teclado español (`teclas.py`):
+
+1. la ISO (menú, unidad, paquetes, solo de pruebas);
+2. por **UEFI** (OVMF), sin discos: la entrada de servidor y el menú del CD;
+   «2» apaga;
+3. por la **BIOS** (SeaBIOS, `-cdrom`) con un NVMe vacío de 3 GB: «1»,
+   INSTALAR (el disco, todo, «BORRAR»), y lo instalado (grub.cfg, paquetes-cd,
+   `arranque=no`);
+4. **lo instalado por UEFI**: arranca en `servidor rapido sistema=… ranura=A`
+   y empieza la guía; **entera**: «Ana María» con una contraseña con **ñ, \ y
+   @**; el 2FA (un código malo, no; **el calculado en la prueba del secreto
+   que sale en la consola**, sí); la llave pegada (con «@» en el
+   comentario), solo con llave; «Servidor-Prueba» y **prueba.hispa**; **nginx
+   y php** (acme con ellos; mariadb no); el Panel solo por Tailscale; el
+   resumen y el reinicio;
+5. después: **SSH con la llave** (SERVICIO: nginx, php-fpm, panel,
+   panel-ayudante, cron y sshd en marcha; SEGURIDAD: solo con llave);
+   **nginx sirve la web de prueba.hispa**; el 8443 **no contesta** desde
+   fuera del túnel; `ADMIN PANEL desde todos` por SSH; **el Panel por nginx
+   (HTTPS, TLS 1.3) con la contraseña y el 2FA** (con un código malo, no);
+   Webs tiene prueba.hispa; **en la consola se entra sin la guía** (no
+   pregunta otra vez); la marca en la casa y fsck.fat sin quejas.
+
+(La línea `servicios=eco`, para ver los servicios en el puerto serie, se pone
+en `/boot/grub/local.cfg` de lo instalado: lo de este equipo.)

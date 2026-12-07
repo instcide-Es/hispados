@@ -25,6 +25,7 @@
  *    /casa/.hispa/primera-entrada.txt). */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,20 +52,30 @@ static int es_servidor(void)
 static int corre(char *const a[])
 {
 	pid_t h;
-	int st;
+	int st, r;
+	void (*si)(int), (*sq)(int);
 
 	fflush(stdout);
+	/* (como system(): mientras, Ctrl+C no mata a ENTRAR, solo al hijo, si no lo ignora) */
+	si = signal(SIGINT, SIG_IGN);
+	sq = signal(SIGQUIT, SIG_IGN);
 	h = fork();
 	if (h == 0) {
+		signal(SIGINT, SIG_DFL);
+		signal(SIGQUIT, SIG_DFL);
 		execve(a[0], a, environ);
 		_exit(127);
 	}
-	if (h < 0)
-		return -1;
-	while (waitpid(h, &st, 0) < 0)
-		if (errno != EINTR)
-			return -1;
-	return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+	r = -1;
+	if (h > 0) {
+		while ((r = (int)waitpid(h, &st, 0)) < 0 && errno == EINTR)
+			;
+		if (r >= 0)
+			r = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+	}
+	signal(SIGINT, si);
+	signal(SIGQUIT, sq);
+	return r;
 }
 
 static int existe(const char *r)
