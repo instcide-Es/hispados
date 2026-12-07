@@ -890,13 +890,14 @@ módulo Tcp64
     ; que traiga ese ACK se tira (la otra punta lo repite).
     variable gall_k0, gall_k1: nat64
     variable gall_mss: arreglo [4] de nat32
+    constante GALL_VIDA = 128000000000          ; (ns) lo más que vale una galleta (t y t - 1, de 64 s)
 
     función rotl(x: nat64, b: nat64): nat64
         devolver (x << b) ob (x >> (64 - b))
     fin
 
-    ; SipHash-2-4 de 4 palabras de 64 bits (32 octetos)
-    función sip(m0: nat64, m1: nat64, m2: nat64, m3: nat64): nat64
+    ; SipHash-2-4 de n palabras de 64 bits (8 * n octetos)
+    función sip_n(m: puntero a nat64, n: nat32): nat64
         variable v0, v1, v2, v3, mi: nat64
         variable i, r: nat32
         v0 := gall_k0 xob 0x736F6D6570736575
@@ -904,12 +905,9 @@ módulo Tcp64
         v2 := gall_k0 xob 0x6C7967656E657261
         v3 := gall_k1 xob 0x7465646279746573
         i := 0
-        mientras i < 5 hacer
-            si i = 0 entonces mi := m0
-            sino si i = 1 entonces mi := m1
-            sino si i = 2 entonces mi := m2
-            sino si i = 3 entonces mi := m3
-            sino mi := nat64(32) << 56 fin
+        mientras i <= n hacer
+            si i < n entonces mi := m[i]
+            sino mi := nat64(n * 8) << 56 fin
             v3 := v3 xob mi
             r := 0
             mientras r < 2 hacer
@@ -959,8 +957,40 @@ módulo Tcp64
     fin
 
     ; (el índice de la MSS también va dentro: que no se pueda cambiar sin que se note)
+    ; (auditoría 07/12/2026, MEDIO) en IPv6, de y a son fichas (índices de la
+    ; tabla de Redcom64, que se reciclan al segundo): van las direcciones de
+    ; verdad, los 16 octetos de cada una. Antes una galleta hecha para una
+    ; IPv6 valía para otra que se quedara con su ficha (una conexión a ciegas
+    ; con el origen falseado)
     función gall_hash(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, t: nat32, mi: nat32): nat32
-        devolver nat32(sip((nat64(de) << 32) ob nat64(a), (nat64(de_p) << 16) ob nat64(a_p), nat64(irs), nat64(t) ob (nat64(mi) << 32)) yb 0xFFFFFF)
+        variable w: arreglo [8] de nat64
+        variable n: nat32
+        w[1] := (nat64(de_p) << 16) ob nat64(a_p)
+        w[2] := nat64(irs)
+        w[3] := nat64(t) ob (nat64(mi) << 32)
+        si es_ficha(de) o es_ficha(a) entonces
+            ; (8 palabras: el largo, que va en la última, no es el de IPv4)
+            w[0] := mitad_ip(de, 0)
+            w[4] := mitad_ip(de, 1)
+            w[5] := mitad_ip(a, 0)
+            w[6] := mitad_ip(a, 1)
+            w[7] := 6
+            n := 8
+        sino
+            w[0] := (nat64(de) << 32) ob nat64(a)
+            n := 4
+        fin
+        devolver nat32(sip_n(dirección(w[0]), n) yb 0xFFFFFF)
+    fin
+
+    ; la mitad k (0 o 1) de los 16 octetos de la IPv6 de la ficha ip (si no
+    ; es una ficha, una IPv4: ella misma y 0)
+    función mitad_ip(ip: nat32, k: nat32): nat64
+        si no es_ficha(ip) entonces
+            si k = 0 entonces devolver nat64(ip) fin
+            devolver 0
+        fin
+        devolver m64(dir_de(ip) + nat64(k) * 8)
     fin
 
     función galleta(de: nat32, a: nat32, de_p: nat32, a_p: nat32, irs: nat32, mi: nat32): nat32
@@ -1011,7 +1041,9 @@ módulo Tcp64
         variable seq, ack: nat32
         seq := be32(d + 4)
         ack := be32(d + 8)
-        si esc.cola_n >= COLA_ESCUCHA entonces
+        ; ((auditoría 07/12/2026, B3) la cola que pidió listen, no la más
+        ; grande que hay: antes, con galletas, SSHD —que pide 8— llegaba a 512)
+        si esc.cola_n >= esc.cola_máx entonces
             ; (la cola, llena: se tira; la otra punta lo repetirá)
             tcp_tirados := tcp_tirados + 1
             tcp_tir_cola := tcp_tir_cola + 1
@@ -1073,6 +1105,7 @@ módulo Tcp64
                 si i >= 1220 entonces esc_ := 1 fin
                 si i >= 1440 entonces esc_ := 2 fin
                 si i >= 1460 entonces esc_ := 3 fin
+                esc.gall_últ := ahora_ns()          ; (auditoría 07/12/2026: B1)
                 manda_galleta(de, a, d, galleta(de, a, be16(d), be16(d + 2), be32(d + 4), esc_), MTU - 40 - extra_ip(de))
                 devolver
             fin
@@ -1215,7 +1248,11 @@ módulo Tcp64
                 ; peticiones llegaba más de un segundo tarde, porque el ACK
                 ; del saludo se había tirado con la cola llena y la conexión
                 ; la hacía el segmento de la petición)
-                si f yb F_SYN = 0 y no tcp_sin_galletas entonces
+                ; ((auditoría 07/12/2026, B1) solo si esta ha mandado alguna
+                ; galleta hace poco —lo que vive una: 128 s—, como Linux: si
+                ; no, un ACK cualquiera se probaba siempre como galleta, y el
+                ; del saludo de una conexión ya cerrada se podía repetir)
+                si f yb F_SYN = 0 y no tcp_sin_galletas y s.gall_últ <> 0 y ahora_ns() - s.gall_últ < GALL_VIDA entonces
                     si no galleta_vale(de, a, de_p, a_p, seq - 1, ack - 1, k) entonces
                         tcp_galletas_mal := tcp_galletas_mal + 1
                         manda_rst(de, a, d, n)

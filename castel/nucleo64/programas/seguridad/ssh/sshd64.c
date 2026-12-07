@@ -44,7 +44,9 @@
  *   núcleo (/dev/cortafuegos, «veta=IP:S») 10 minutos, y cada vez que vuelve
  *   a pasar, el doble (hasta 24 h). «--veta N/S» (N fallos, S segundos;
  *   «--veta no», sin vetos) o «sshd_veta=N/S» en los ajustes. Y el tope de
- *   conexiones por minuto desde una IP (10): «--por-minuto N».
+ *   conexiones por minuto desde una IP (10): «--por-minuto N». En IPv6, con
+ *   3 direcciones vetadas del mismo /64 en la ventana, el /64 entero
+ *   («veta=[PREFIJO::]/64:S»).
  * - [servidor] En la edición servidor (HISPA_EDICION=servidor) lo arranca el
  *   gestor de servicios (el servicio «sshd») y está encendido si los ajustes
  *   no dicen «sshd=no».
@@ -204,21 +206,99 @@ static void lee_veta(const char *v)
 		veta_n = n, veta_s = s;
 }
 
+/* la orden l (de k octetos) a /dev/cortafuegos; t, lo vetado (para decirlo).
+ * (auditoría 07/12/2026) Las pruebas en el anfitrión (sin separar), con
+ * HISPA_SSHD_CORTAFUEGOS=ARCHIVO, la apuntan ahí en vez de mandarla */
+static void orden_cf(const char *l, int k, const char *t)
+{
+	const char *e = getenv("HISPA_SSHD_CORTAFUEGOS");
+	int f;
+	if (e && e[0] && getenv("HISPA_SSHD_SIN_SEPARAR"))
+		f = open(e, O_WRONLY | O_CLOEXEC | O_APPEND | O_CREAT, 0600);
+	else
+		f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
+	if (f < 0 || write(f, l, k) != k)
+		h_apunta("%s: no se puede vetar en el cortafuegos (%s)", t, strerror(errno));
+	if (f >= 0)
+		close(f);
+}
+
 static void veta(const dirip *ip, u32 s)
 {
 	char t[64], l[100];
-	int f, k;
+	int k;
 	dir_a_texto(ip, t, sizeof t);
 	/* (auditoría 07/12/2026, ALTO) la IPv6, entre corchetes: es lo que
 	 * entiende /dev/cortafuegos (cortaf64.cas, orden_veto); sin ellos, los
 	 * segundos se leían como un grupo más de la dirección, la orden daba
 	 * EINVAL y una IPv6 no se vetaba nunca */
 	k = snprintf(l, sizeof l, es_v4(ip) ? "veta=%s:%u\n" : "veta=[%s]:%u\n", t, s);
-	f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
-	if (f < 0 || write(f, l, k) != k)
-		h_apunta("%s: no se puede vetar en el cortafuegos (%s)", t, strerror(errno));
-	if (f >= 0)
-		close(f);
+	orden_cf(l, k, t);
+}
+
+/* (auditoría 07/12/2026, M4) en IPv6, quien tiene una dirección tiene su /64
+ * entero (2^64), y vetarlas una a una no le frena: con VETA64_N direcciones
+ * distintas del mismo /64 vetadas en la ventana de los vetos (veta_s), el /64
+ * entero, «veta=[PREFIJO::]/64:S» (cortaf64.cas), lo mismo de tiempo que el
+ * de una IP (y el doble cada vez que vuelve, hasta 24 h). Las de enlace
+ * (fe80::/10) no: son de todos los de la red (también del router) */
+#define VETA64_N 3
+static struct { u8 p[8], ids[VETA64_N][8]; u32 usada, n, desde, nivel, ultimo; } red64[32];
+
+static void cuenta_64(const dirip *ip)
+{
+	u32 ahora = h_tics(), i, viejo = 0, k, s;
+	dirip p;
+	char t[64], l[100];
+	int n;
+	if (es_v4(ip) || (ip->a[0] == 0xFE && (ip->a[1] & 0xC0) == 0x80))
+		return;
+	for (k = 0; k < 8 && !ip->a[k]; k++)
+		;
+	if (k == 8)
+		return;	/* (::/64: ::1 y las de IPv4 de dentro) */
+	for (i = 0; i < 32; i++)
+		if (red64[i].usada && !memcmp(red64[i].p, ip->a, 8))
+			break;
+	if (i == 32) {
+		for (i = 0; i < 32 && red64[i].usada; i++)
+			;
+		if (i == 32) {
+			for (i = 1; i < 32; i++)
+				if (red64[i].ultimo < red64[viejo].ultimo)
+					viejo = i;
+			i = viejo;
+		}
+		memset(&red64[i], 0, sizeof red64[i]);
+		red64[i].usada = 1;
+		memcpy(red64[i].p, ip->a, 8);
+	}
+	if (red64[i].ultimo && ahora - red64[i].ultimo > 86400u * h_hz)
+		red64[i].nivel = 0;
+	red64[i].ultimo = ahora;
+	if (!red64[i].n || ahora - red64[i].desde > (u32)veta_s * h_hz) {
+		red64[i].n = 0;
+		red64[i].desde = ahora;
+	}
+	for (k = 0; k < red64[i].n; k++)
+		if (!memcmp(red64[i].ids[k], ip->a + 8, 8))
+			return;	/* (la misma otra vez: no suma) */
+	memcpy(red64[i].ids[red64[i].n++], ip->a + 8, 8);
+	if (red64[i].n < VETA64_N)
+		return;
+	s = veta_s;
+	for (k = 0; k < red64[i].nivel && s < 86400; k++)
+		s *= 2;
+	if (s > 86400)
+		s = 86400;
+	p = *ip;
+	memset(p.a + 8, 0, 8);
+	inet_ntop(AF_INET6, p.a, t, sizeof t);
+	h_apunta("[%s]/64: %u direcciones distintas vetadas en %u s: el /64 entero, vetado %u s en el cortafuegos (la %u.ª vez)", t, red64[i].n, (u32)veta_s, s, red64[i].nivel + 1);
+	n = snprintf(l, sizeof l, "veta=[%s]/64:%u\n", t, s);
+	orden_cf(l, n, t);
+	red64[i].nivel++;
+	red64[i].n = 0;
 }
 
 /* una conexión de ip acabada sin entrar */
@@ -258,6 +338,7 @@ static void fallo_de(const dirip *ip)
 		veta(ip, s);
 		malos[i].nivel++;
 		malos[i].n = 0;
+		cuenta_64(ip);
 	}
 }
 
@@ -1259,8 +1340,12 @@ static int baja_a(int k, unsigned uid)
 		return -1;
 	if (uid != 0 && (setuid(0) == 0 || seteuid(0) == 0))
 		return -1;
-	if (uid != 0)
-		prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
+	/* (auditoría 07/12/2026) el hijo de la red, PR_SET_NO_NEW_PRIVS, y
+	 * comprobado: con él, el núcleo no eleva al ejecutar (ADMIN, USUARIOS);
+	 * antes lo aceptaba sin guardarlo. La sesión de un usuario, no: ahora que
+	 * vale, le quitaría ADMIN (como sudo por SSH) */
+	if (k < 0 && uid != 0 && (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 || prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1))
+		return -1;
 	return 0;
 }
 

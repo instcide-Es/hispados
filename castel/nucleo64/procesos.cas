@@ -228,6 +228,10 @@ módulo Procesos
         ; su uid real: fork da EAGAIN; uid 0, sin tope): lo de ahora y lo más
         ; (nob 0: sin límite); se heredan al bifurcar y al ejecutar
         lím_as, lím_as_máx, lím_nproc, lím_nproc_máx: nat64
+        ; (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS (prctl 38): 1, execve ya no
+        ; eleva (ADMIN, USUARIOS); sin vuelta atrás, se hereda al bifurcar (la
+        ; copia entera) y al ejecutar (es el mismo proceso)
+        sin_privs: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -4223,7 +4227,12 @@ módulo Procesos
         q.egid := p.egid
         ; ([etapa 13, U1] por el archivo que se ha abierto, no por el nombre de
         ; la ruta: un enlace de /tmp cambiado entre mirar y abrir no cuela)
-        si de_unidad y elevado_abierto(buf) entonces q.euid := 0 fin
+        ; (auditoría 07/12/2026) pero no con PR_SET_NO_NEW_PRIVS, ni si el uid
+        ; real es de servicio (100 a 999, nadie): un servicio o el hijo de la
+        ; red de SSHD comprometidos no tienen camino a uid 0 (ADMIN les daba
+        ; el efectivo 0 y pedía la contraseña de un administrador: un oráculo
+        ; de contraseñas, en paralelo)
+        si de_unidad y elevado_abierto(buf) y p.sin_privs = 0 y no es_uid_servicio(p.ruid) entonces q.euid := 0 fin
         q.suid := q.euid
         q.sgid := q.egid
         r := 0
