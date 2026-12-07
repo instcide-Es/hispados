@@ -8,7 +8,8 @@
 #include <sys/types.h>
 
 #define PANEL_UID 150			/* «panel» (fijo en SERVICIO, como web o datos) */
-#define PANEL_PUERTO 8090		/* PANELD, en 127.0.0.1 (nginx delante, en 8443) */
+#define PANEL_PUERTO 8090		/* PANELD por TCP en 127.0.0.1: SOLO en las pruebas (--puerto); en la edición de verdad, solo el socket de Unix */
+#define PANEL_PUERTO_RETO 8089		/* el reto de acme de panel.DOMINIO (el nginx del panel, en 127.0.0.1) */
 #define PANEL_MAX_MSG (34u << 20)	/* un mensaje entre PANELD y el ayudante */
 #define PANEL_MAX_SUBIDA (32u << 20)	/* un archivo que se sube */
 #define PANEL_MAX_CAMPOS 64

@@ -6,7 +6,20 @@
  * Todo lo que toca las carpetas de las webs se hace en un proceso hijo que
  * baja antes a «web» (uid 130, el de nginx y PHP-FPM): así, un enlace o lo
  * que haya dejado allí una web comprometida no da más de lo que «web» ya
- * puede (el núcleo lo impide), y nada de lo de uid 0 pasa por esas rutas. */
+ * puede (el núcleo lo impide), y nada de lo de uid 0 pasa por esas rutas.
+ *
+ * (07/12/2026, lo abierto del P1) Lo que lee nginx de cada web, FUERA del
+ * alcance de PHP: antes, webs/DOMINIO/sitio.conf (del uid de las webs: una web
+ * comprometida podía cambiar el nginx de todas). Ahora:
+ *   /casa/.hispa/panel/webs/DOMINIO.txt   sus ajustes (php, www, https,
+ *                                         redir): solo uid 0; lo que vale
+ *   /casa/.conf/nginx-webs/DOMINIO.conf   su «server»: lo escribe el ayudante
+ *                                         (uid 0); nginx (uid 130) solo lo lee
+ *   /casa/.hispa/panel/nginx-webs.hash    el BLAKE2b de cada .conf
+ * Antes de cada recarga del nginx de las webs se comparan (sitios_mira): si
+ * uno no es el que escribió el ayudante, sobra o falta, se rehacen todos
+ * desde los ajustes. webs/DOMINIO/panel.txt sigue (una copia, para las copias
+ * de la web), pero ya no manda. */
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <errno.h>
@@ -88,53 +101,158 @@ static void lee_web(const char *dom, struct web *w)
 		w->cert = stat(r, &st) == 0 && S_ISREG(st.st_mode);
 }
 
-/* el «server» de la web: solo con lo ya mirado (dominio_valido, redir_valida) */
-static int escribe_sitio(const struct web *w, char *err, size_t cabe)
+/* ---- los ajustes de cada web (uid 0) y su «server» (/casa/.conf/nginx-webs) ---- */
+static void lee_ajustes_txt(char *t, struct web *w)
 {
-	char r[600], b[600];
+	char *l, *q;
+	for (l = strtok_r(t, "\n", &q); l; l = strtok_r(0, "\n", &q)) {
+		char *v = strchr(l, '=');
+		if (!v)
+			continue;
+		*v++ = 0;
+		if (!strcmp(l, "php"))
+			w->php = !strcmp(v, "si");
+		else if (!strcmp(l, "www"))
+			w->www = !strcmp(v, "si");
+		else if (!strcmp(l, "https"))
+			w->https = !strcmp(v, "si");
+		else if (!strcmp(l, "redir") && redir_valida(v))
+			copia(w->redir, v, sizeof w->redir);
+	}
+}
+
+static void ruta_ajustes(const char *dom, char *d, size_t cabe)
+{
+	snprintf(d, cabe, "%s/webs/%s.txt", p_dir_panel(), dom);
+}
+
+static const char *dir_sitios(void)
+{
+	static char r[400];
+	snprintf(r, sizeof r, "%s/nginx-webs", p_conf());
+	return r;
+}
+
+/* (uid 0) los ajustes guardados: 0 si los hay (php/www/https/redir a w) */
+static int ajustes_lee(const char *dom, struct web *w)
+{
+	char r[600], *t;
+	ruta_ajustes(dom, r, sizeof r);
+	t = lee_archivo(r, 8192, 0);
+	if (!t)
+		return -1;
+	w->php = w->www = w->https = 0;
+	w->redir[0] = 0;
+	lee_ajustes_txt(t, w);
+	free(t);
+	return 0;
+}
+
+static int ajustes_pon(const struct web *w)
+{
+	char r[600], t[600];
+	int n;
+	snprintf(r, sizeof r, "%s/webs", p_dir_panel());
+	mkdir(r, 0700);
+	ruta_ajustes(w->dom, r, sizeof r);
+	n = snprintf(t, sizeof t, "# la web %s en el Panel Hispa (lo escribe el ayudante; lo que vale)\nphp=%s\nwww=%s\nhttps=%s\nredir=%s\n", w->dom,
+		     w->php ? "si" : "no", w->www ? "si" : "no", w->https ? "si" : "no", w->redir);
+	return escribe_archivo(r, t, n, 0600);
+}
+
+static void sitio_ruta(const char *dom, char *d, size_t cabe)
+{
+	snprintf(d, cabe, "%s/%s.conf", dir_sitios(), dom);
+}
+
+/* el «server» de la web: solo con lo ya mirado (dominio_valido, redir_valida) */
+static void sitio_texto(const struct web *w, jb *j)
+{
 	const char *W = p_webs(), *D = w->dom;
-	jb j;
-	int x;
-	jb_ini(&j);
-	jb_fmt(&j, "# %s: lo escribe el Panel Hispa (se rehace al cambiar la web en el panel;\n# lo propio, mejor en otro archivo). docs/64/PANEL.md\n", D);
-	jb_txt(&j, "server {\n    listen 80;\n    listen [::]:80;\n");
+	jb_fmt(j, "# %s: lo escribe el ayudante del Panel Hispa (uid 0). No se cambia a mano:\n# si su BLAKE2b no es el apuntado, se rehace. docs/64/PANEL.md §2.8\n", D);
+	jb_txt(j, "server {\n    listen 80;\n    listen [::]:80;\n");
 	if (w->cert)
-		jb_txt(&j, "    listen 443 ssl;\n    listen [::]:443 ssl;\n    http2 on;\n");
-	jb_fmt(&j, "    server_name %s", D);
+		jb_txt(j, "    listen 443 ssl;\n    listen [::]:443 ssl;\n    http2 on;\n");
+	jb_fmt(j, "    server_name %s", D);
 	if (w->www)
-		jb_fmt(&j, " www.%s", D);
-	jb_txt(&j, ";\n");
+		jb_fmt(j, " www.%s", D);
+	jb_txt(j, ";\n");
 	if (w->cert)
-		jb_fmt(&j, "    ssl_certificate     %s/%s/certificado/fullchain.pem;\n    ssl_certificate_key %s/%s/certificado/clave.pem;\n", W, D, W, D);
-	jb_fmt(&j, "    root %s/%s/publico;\n    index index.html index.htm%s;\n", W, D, w->php ? " index.php" : "");
+		jb_fmt(j, "    ssl_certificate     %s/%s/certificado/fullchain.pem;\n    ssl_certificate_key %s/%s/certificado/clave.pem;\n", W, D, W, D);
+	jb_fmt(j, "    root %s/%s/publico;\n    index index.html index.htm%s;\n", W, D, w->php ? " index.php" : "");
 	/* (el reto que no está aquí, al nginx del panel: el de panel.DOMINIO) */
-	jb_fmt(&j, "    location ^~ /.well-known/acme-challenge/ {\n        default_type text/plain;\n        try_files $uri @hispa_reto_panel;\n    }\n"
-		   "    location @hispa_reto_panel {\n        proxy_pass http://127.0.0.1:%d;\n    }\n", 8089);
-	jb_txt(&j, "    location ~ /\\.(?!well-known/) {\n        return 404;\n    }\n");
+	jb_fmt(j, "    location ^~ /.well-known/acme-challenge/ {\n        default_type text/plain;\n        try_files $uri @hispa_reto_panel;\n    }\n"
+		   "    location @hispa_reto_panel {\n        proxy_pass http://127.0.0.1:%d;\n    }\n", PANEL_PUERTO_RETO);
+	jb_txt(j, "    location ~ /\\.(?!well-known/) {\n        return 404;\n    }\n");
 	if (w->redir[0])
-		jb_fmt(&j, "    location / {\n        return 301 %s;\n    }\n", w->redir);
+		jb_fmt(j, "    location / {\n        return 301 %s;\n    }\n", w->redir);
 	else if (w->https && w->cert)
-		jb_txt(&j, "    if ($scheme = http) {\n        return 301 https://$host$request_uri;\n    }\n");
+		jb_txt(j, "    if ($scheme = http) {\n        return 301 https://$host$request_uri;\n    }\n");
 	if (w->php)
-		jb_txt(&j, "    location ~ [^/]\\.php(/|$) {\n        fastcgi_split_path_info ^(.+?\\.php)(/.*)$;\n        try_files $fastcgi_script_name =404;\n"
+		jb_txt(j, "    location ~ [^/]\\.php(/|$) {\n        fastcgi_split_path_info ^(.+?\\.php)(/.*)$;\n        try_files $fastcgi_script_name =404;\n"
 			   "        fastcgi_pass 127.0.0.1:9000;\n        fastcgi_index index.php;\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n"
 			   "        fastcgi_param PATH_INFO $fastcgi_path_info;\n        include /fastcgi_params;\n    }\n");
 	else
-		jb_txt(&j, "    # sin PHP: el código de un .php no se enseña\n    location ~ \\.php(/|$) {\n        return 403;\n    }\n");
-	jb_txt(&j, "}\n");
-	snprintf(r, sizeof r, "%s/%s/sitio.conf", W, D);
-	/* (la de antes, por si nginx -t no la quiere) */
-	snprintf(b, sizeof b, "%s/%s/sitio.conf.antes", W, D);
-	unlink(b);
-	if (link(r, b) < 0 && errno != ENOENT) {
-		char *t = lee_archivo(r, 1 << 16, 0);
-		if (t) {
-			escribe_archivo(b, t, strlen(t), 0644);
-			free(t);
-		}
+		jb_txt(j, "    # sin PHP: el código de un .php no se enseña\n    location ~ \\.php(/|$) {\n        return 403;\n    }\n");
+	jb_txt(j, "}\n");
+}
+
+static void hex32(const uint8_t h[32], char *d);
+static int nombre_de(const char *n, const char *ext, char *dom, size_t cabe);
+
+/* (uid 0) apunta el BLAKE2b de cada .conf de la carpeta de los sitios que
+ * es de una web con ajustes (lo demás no se apunta: sitios_mira lo quita) */
+static void sitios_hash_pon(void)
+{
+	DIR *d = opendir(dir_sitios());
+	struct dirent *e;
+	char r[700], h[65];
+	jb j;
+	jb_ini(&j);
+	while (d && (e = readdir(d))) {
+		size_t n = 0;
+		char *x;
+		uint8_t b[32];
+		char dom[254];
+		if (!nombre_de(e->d_name, ".conf", dom, sizeof dom))
+			continue;
+		ruta_ajustes(dom, r, sizeof r);
+		if (access(r, F_OK) != 0)
+			continue;
+		snprintf(r, sizeof r, "%s/%s", dir_sitios(), e->d_name);
+		x = lee_archivo(r, 1 << 16, &n);
+		if (!x)
+			continue;
+		crypto_blake2b(b, 32, (const uint8_t *)x, n);
+		free(x);
+		hex32(b, h);
+		jb_fmt(&j, "%s %s\n", e->d_name, h);
 	}
+	if (d)
+		closedir(d);
+	snprintf(r, sizeof r, "%s/nginx-webs.hash", p_dir_panel());
+	if (j.mal || escribe_archivo(r, j.d ? j.d : "", j.n, 0600) < 0)
+		p_apunta("no se puede escribir %s: %s", r, strerror(errno));
+	jb_lib(&j);
+}
+
+/* (uid 0) escribe el «server» de la web en /casa/.conf/nginx-webs (sin apuntar el hash) */
+static int sitio_escribe(const struct web *w, char *err, size_t cabe)
+{
+	char r[600];
+	jb j;
+	int x;
+	mkdir(p_conf(), 0755);
+	chmod(p_conf(), 0755);
+	mkdir(dir_sitios(), 0755);
+	chmod(dir_sitios(), 0755);
+	jb_ini(&j);
+	sitio_texto(w, &j);
+	sitio_ruta(w->dom, r, sizeof r);
 	x = j.mal ? -1 : escribe_archivo(r, j.d, j.n, 0644);
-	if (x < 0)
+	if (x == 0)
+		chmod(r, 0644);	/* (el ayudante tiene umask 077: que lo lea nginx) */
+	else
 		snprintf(err, cabe, "no se puede escribir %s: %s", r, strerror(errno));
 	jb_lib(&j);
 	return x;
@@ -152,12 +270,142 @@ static int escribe_panel_txt(const struct web *w, char *err, size_t cabe)
 	return 0;
 }
 
-/* nginx -t (como web) y, si vale, reiniciar nginx; si no, lo de antes */
+static int carga_web(const char *dom, struct web *w, char *err, size_t cabe);
+
+/* (uid 0) la web, con sus ajustes: su «server», sus ajustes y el hash; 0 o -1 */
+static int sitios_mira(void);
+
+static int sitio_pon(const struct web *w, char *err, size_t cabe)
+{
+	/* (DeepSeek, 07/12) antes, que los demás sean los apuntados: si no, el
+	 * hash de abajo los daría por buenos */
+	sitios_mira();
+	if (ajustes_pon(w) < 0) {
+		snprintf(err, cabe, "no se pueden guardar los ajustes de %s: %s", w->dom, strerror(errno));
+		return -1;
+	}
+	if (sitio_escribe(w, err, cabe) < 0)
+		return -1;
+	sitios_hash_pon();
+	return 0;
+}
+
+/* (uid 0) sin la web: fuera su «server» y sus ajustes */
+static void sitio_quita(const char *dom)
+{
+	char r[600];
+	sitios_mira();
+	sitio_ruta(dom, r, sizeof r);
+	unlink(r);
+	ruta_ajustes(dom, r, sizeof r);
+	unlink(r);
+	sitios_hash_pon();
+}
+
+/* ¿es «n» un nombre de los de la carpeta de ajustes o de sitios? (DOMINIO.ext) */
+static int nombre_de(const char *n, const char *ext, char *dom, size_t cabe)
+{
+	size_t l = strlen(n), le = strlen(ext);
+	if (l <= le || strcmp(n + l - le, ext) || l - le >= cabe)
+		return 0;
+	memcpy(dom, n, l - le);
+	dom[l - le] = 0;
+	return dominio_valido(dom) && strncmp(dom, "www.", 4) != 0;
+}
+
+/* (uid 0) antes de cada recarga del nginx de las webs: ¿son los .conf de
+ * /casa/.conf/nginx-webs los que escribió el ayudante (su BLAKE2b, el
+ * apuntado), uno por cada web con ajustes, y nada más? Si no, se rehacen
+ * todos desde los ajustes (lo que sobra, fuera) y se apunta en el registro.
+ * (Allí solo escribe uid 0; esto es por si algo se cuela igual, como con la
+ * configuración del nginx del panel.) */
+static int sitios_mira(void)
+{
+	char r[700], h[65], dom[254], *apuntado, *x, err[300];
+	DIR *d;
+	struct dirent *e;
+	int mal = 0, n_conf = 0, n_aj = 0;
+	snprintf(r, sizeof r, "%s/nginx-webs.hash", p_dir_panel());
+	apuntado = lee_archivo(r, 1 << 20, 0);
+	d = opendir(dir_sitios());
+	while (d && (e = readdir(d))) {
+		size_t n = 0;
+		uint8_t b[32];
+		char l[400];
+		if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+			continue;
+		snprintf(r, sizeof r, "%s/%s", dir_sitios(), e->d_name);
+		x = nombre_de(e->d_name, ".conf", dom, sizeof dom) ? lee_archivo(r, 1 << 16, &n) : 0;
+		if (!x) {
+			p_apunta("%s: no es de una web (o no se lee): fuera", r);
+			unlink(r);
+			mal = 1;
+			continue;
+		}
+		crypto_blake2b(b, 32, (const uint8_t *)x, n);
+		free(x);
+		hex32(b, h);
+		snprintf(l, sizeof l, "%s %s\n", e->d_name, h);
+		/* (al principio del archivo o de una línea) */
+		if (!apuntado || !(strncmp(apuntado, l, strlen(l)) == 0 || (strstr(apuntado, l) && strstr(apuntado, l)[-1] == '\n'))) {
+			p_apunta("%s: no es el que escribió el ayudante (su BLAKE2b no es el apuntado): se rehacen", r);
+			mal = 1;
+		}
+		ruta_ajustes(dom, r, sizeof r);
+		if (access(r, F_OK) != 0) {
+			p_apunta("%s/%s: sin ajustes de esa web: fuera", dir_sitios(), e->d_name);
+			snprintf(r, sizeof r, "%s/%s", dir_sitios(), e->d_name);
+			unlink(r);
+			mal = 1;
+			continue;
+		}
+		n_conf++;
+	}
+	if (d)
+		closedir(d);
+	free(apuntado);
+	snprintf(r, sizeof r, "%s/webs", p_dir_panel());
+	d = opendir(r);
+	while (d && (e = readdir(d)))
+		if (nombre_de(e->d_name, ".txt", dom, sizeof dom))
+			n_aj++;
+	if (n_aj != n_conf)
+		mal = 1;
+	if (!mal) {
+		if (d)
+			closedir(d);
+		return 0;
+	}
+	/* rehacer: cada web con ajustes, su «server» (con lo de ahora de su certificado) */
+	if (d)
+		rewinddir(d);
+	while (d && (e = readdir(d))) {
+		struct web w;
+		if (!nombre_de(e->d_name, ".txt", dom, sizeof dom))
+			continue;
+		if (carga_web(dom, &w, err, sizeof err) < 0) {
+			/* (la carpeta de la web ya no está: sin «server») */
+			sitio_ruta(dom, r, sizeof r);
+			unlink(r);
+			continue;
+		}
+		if (sitio_escribe(&w, err, sizeof err) < 0)
+			p_apunta("%s", err);
+	}
+	if (d)
+		closedir(d);
+	sitios_hash_pon();
+	return 1;
+}
+
+/* nginx -t (como web) y, si vale, recargar nginx; si no, lo de antes. Antes,
+ * que los «server» de las webs sean los que escribió el ayudante */
 static int nginx_comprueba(char *msg, size_t cabe)
 {
 	const char *argv[8];
 	char s[4000];
 	int c;
+	sitios_mira();
 	if (!hay_prog("NGINX")) {
 		snprintf(msg, cabe, "nginx no está instalado en este equipo: la web queda preparada para cuando lo esté.");
 		return 1;
@@ -196,51 +444,32 @@ static int nginx_comprueba(char *msg, size_t cabe)
 	return 0;
 }
 
-static int vuelve_sitio(void *a, jb *s, char *err, size_t cabe)
-{
-	const char *dom = a;
-	char r[600], b[600];
-	(void)s;
-	snprintf(r, sizeof r, "%s/%s/sitio.conf", p_webs(), dom);
-	snprintf(b, sizeof b, "%s/%s/sitio.conf.antes", p_webs(), dom);
-	if (rename(b, r) < 0)
-		unlink(r);	/* (no había antes: sin la suya) */
-	(void)err;
-	(void)cabe;
-	return 0;
-}
-
 static int dominio_web(const char *d)
 {
 	return dominio_valido(d) && strncmp(d, "www.", 4) != 0;
 }
 
 /* ---- la lista ---- */
+/* (como «web») las webs que hay, cada una como su struct web (lo de su
+ * panel.txt y si tiene certificado); los ajustes buenos los pone el padre */
 static int h_lista(void *a, jb *s, char *err, size_t cabe)
 {
 	DIR *d = opendir(p_webs());
 	struct dirent *e;
+	int n = 0;
 	(void)a;
 	(void)err;
 	(void)cabe;
-	jb_abre(s, '[');
-	while (d && (e = readdir(d))) {
+	while (d && (e = readdir(d)) && n < 2000) {
 		struct web w;
 		if (e->d_name[0] == '.' || e->d_name[0] == '_' || !dominio_valido(e->d_name))
 			continue;
 		lee_web(e->d_name, &w);
-		jb_abre(s, '{');
-		jb_kc(s, "dominio", w.dom);
-		jb_kn(s, "php", w.php);
-		jb_kn(s, "www", w.www);
-		jb_kn(s, "https", w.https);
-		jb_kc(s, "redir", w.redir);
-		jb_kn(s, "cert", w.cert);
-		jb_cierra(s, '}');
+		jb_pon(s, (const char *)&w, sizeof w);
+		n++;
 	}
 	if (d)
 		closedir(d);
-	jb_cierra(s, ']');
 	return 0;
 }
 
@@ -248,14 +477,35 @@ void a_webs(pet *p, resp *r)
 {
 	jb s;
 	char err[300];
+	size_t i;
 	(void)p;
 	jb_ini(&s);
 	en_hijo(UID_WEB, h_lista, 0, &s, err, sizeof err);
 	jb_clave(&r->j, "webs");
-	if (s.n)
-		jb_pon(&r->j, s.d, s.n);
-	else
-		jb_txt(&r->j, "[]");
+	jb_abre(&r->j, '[');
+	for (i = 0; s.d && i + sizeof(struct web) <= s.n; i += sizeof(struct web)) {
+		struct web w;
+		memcpy(&w, s.d + i, sizeof w);
+		w.dom[sizeof w.dom - 1] = 0;
+		w.redir[sizeof w.redir - 1] = 0;
+		if (!dominio_valido(w.dom))
+			continue;
+		if (!redir_valida(w.redir))
+			w.redir[0] = 0;
+		/* (lo que vale: los ajustes del ayudante; una carpeta sin ellos no es
+		 * una web del Panel: la puede haber hecho PHP) */
+		if (ajustes_lee(w.dom, &w) < 0)
+			continue;
+		jb_abre(&r->j, '{');
+		jb_kc(&r->j, "dominio", w.dom);
+		jb_kn(&r->j, "php", w.php);
+		jb_kn(&r->j, "www", w.www);
+		jb_kn(&r->j, "https", w.https);
+		jb_kc(&r->j, "redir", w.redir);
+		jb_kn(&r->j, "cert", w.cert);
+		jb_cierra(&r->j, '}');
+	}
+	jb_cierra(&r->j, ']');
 	jb_lib(&s);
 	jb_kn(&r->j, "nginx", hay_prog("NGINX"));
 	jb_kn(&r->j, "php", hay_prog("PHP-FPM"));
@@ -289,8 +539,8 @@ static int h_crea(void *a, jb *s, char *err, size_t cabe)
 				 w->dom, w->dom, w->dom);
 		escribe_archivo(r, t, n, 0644);
 	}
-	if (escribe_panel_txt(w, err, cabe) < 0 || escribe_sitio(w, err, cabe) < 0)
-		return -1;
+	/* (panel.txt: una copia para las copias de la web; lo que vale, en los ajustes del ayudante) */
+	escribe_panel_txt(w, err, cabe);
 	return 0;
 }
 
@@ -321,12 +571,14 @@ void a_web_crea(pet *p, resp *r)
 		r_mal(r, "No se puede crear: %s", err);
 		return;
 	}
+	if (sitio_pon(&w, err, sizeof err) < 0) {
+		r_mal(r, "%s (la carpeta está creada; el «server», no)", err);
+		return;
+	}
 	c = nginx_comprueba(m, sizeof m);
 	if (c < 0) {
 		r_mal(r, "%s (la carpeta está creada; el «server», no)", m);
-		jb_ini(&s);
-		en_hijo(UID_WEB, vuelve_sitio, w.dom, &s, err, sizeof err);
-		jb_lib(&s);
+		sitio_quita(w.dom);
 		return;
 	}
 	auditoria(p, "web: crea %s (php=%d www=%d)", w.dom, w.php, w.www);
@@ -345,8 +597,8 @@ static int h_cambia(void *a, jb *s, char *err, size_t cabe)
 		snprintf(err, cabe, "no hay ninguna web «%s»", w->dom);
 		return -1;
 	}
-	if (escribe_panel_txt(w, err, cabe) < 0 || escribe_sitio(w, err, cabe) < 0)
-		return -1;
+	/* (panel.txt: una copia para las copias de la web; lo que vale, en los ajustes del ayudante) */
+	escribe_panel_txt(w, err, cabe);
 	return 0;
 }
 
@@ -378,6 +630,14 @@ static int carga_web(const char *dom, struct web *w, char *err, size_t cabe)
 		if (!redir_valida(w->redir))
 			w->redir[0] = 0;
 		copia(w->dom, dom, sizeof w->dom);
+		/* lo que vale: los ajustes del ayudante (uid 0). Sin ellos (una web
+		 * de antes), los de su panel.txt, ya mirados, y se guardan */
+		if (ajustes_lee(dom, w) < 0) {
+			/* (DeepSeek, 07/12) una carpeta que crea PHP no se da de alta
+			 * sola: las webs de antes se pasaron una vez, al arrancar */
+			snprintf(err, cabe, "«%s» no es una web del Panel (sin sus ajustes)", dom);
+			c = -1;
+		}
 	} else if (c == 0)
 		c = -1;
 	jb_lib(&s);
@@ -386,7 +646,7 @@ static int carga_web(const char *dom, struct web *w, char *err, size_t cabe)
 
 void a_web_cambia(pet *p, resp *r)
 {
-	struct web w;
+	struct web w, ant;
 	char err[600], m[4300];
 	const char *dom = arg(p, "dominio"), *x;
 	jb s;
@@ -399,6 +659,7 @@ void a_web_cambia(pet *p, resp *r)
 		r_mal(r, "%s", err);
 		return;
 	}
+	ant = w;
 	if ((x = arg(p, "php"))[0])
 		w.php = !strcmp(x, "si");
 	if ((x = arg(p, "www"))[0])
@@ -420,14 +681,15 @@ void a_web_cambia(pet *p, resp *r)
 	jb_ini(&s);
 	c = en_hijo(UID_WEB, h_cambia, &w, &s, err, sizeof err);
 	jb_lib(&s);
-	if (c < 0) {
+	if (c < 0 || sitio_pon(&w, err, sizeof err) < 0) {
 		r_mal(r, "No se puede cambiar: %s", err);
 		return;
 	}
 	c = nginx_comprueba(m, sizeof m);
 	if (c < 0) {
+		sitio_pon(&ant, err, sizeof err);
 		jb_ini(&s);
-		en_hijo(UID_WEB, vuelve_sitio, w.dom, &s, err, sizeof err);
+		en_hijo(UID_WEB, h_cambia, &ant, &s, err, sizeof err);
 		jb_lib(&s);
 		r_mal(r, "%s (se deja como estaba)", m);
 		return;
@@ -458,7 +720,7 @@ static int h_borra(void *a, jb *s, char *err, size_t cabe)
 		snprintf(err, cabe, "%s", strerror(errno));
 		return -1;
 	}
-	/* (nginx ya no lee su «server»: en la papelera no está en webs/DOMINIO/sitio.conf) */
+	/* (su «server», fuera: lo quita el ayudante, sitio_quita) */
 	return 0;
 }
 
@@ -479,6 +741,7 @@ void a_web_borra(pet *p, resp *r)
 		r_mal(r, "No se puede: %s", err);
 		return;
 	}
+	sitio_quita(dom);
 	nginx_comprueba(m, sizeof m);
 	php_webs_ini();
 	auditoria(p, "web: borra %s (a la papelera)", dom);
@@ -495,14 +758,19 @@ static void ssl_acaba(int codigo, const char *dom)
 		p_apunta("web %s: el certificado no se ha podido pedir (código %d)", dom, codigo);
 		return;
 	}
-	w.https = 1;
-	jb_ini(&s);
-	en_hijo(UID_WEB, h_cambia, &w, &s, err, sizeof err);
-	jb_lib(&s);
-	if (nginx_comprueba(m, sizeof m) < 0) {
+	{
+		struct web ant = w;
+		w.https = 1;
 		jb_ini(&s);
-		en_hijo(UID_WEB, vuelve_sitio, (void *)dom, &s, err, sizeof err);
+		en_hijo(UID_WEB, h_cambia, &w, &s, err, sizeof err);
 		jb_lib(&s);
+		sitio_pon(&w, err, sizeof err);
+		if (nginx_comprueba(m, sizeof m) < 0) {
+			sitio_pon(&ant, err, sizeof err);
+			jb_ini(&s);
+			en_hijo(UID_WEB, h_cambia, &ant, &s, err, sizeof err);
+			jb_lib(&s);
+		}
 	}
 	p_apunta("web %s: certificado puesto; %s", dom, m);
 }
@@ -941,7 +1209,6 @@ void a_archivo_renombra(pet *p, resp *r)
  * (HTTP-01), el nginx de las webs, en el 80, pasa lo de
  * /.well-known/acme-challenge/ que no tiene al 127.0.0.1:8089 del nginx del
  * panel, que solo sirve eso, de su carpeta reto/. */
-#define PANEL_PUERTO_RETO 8089
 
 const char *panel_cert(void)
 {
@@ -1177,6 +1444,92 @@ static int h_panel_viejo(void *a, jb *s, char *err, size_t cabe)
 		return -1;
 	}
 	return 0;
+}
+
+/* ---- al arrancar: las webs de antes (con webs/DOMINIO/sitio.conf) ---- */
+static int h_sitio_viejo(void *a, jb *s, char *err, size_t cabe)
+{
+	DIR *d = opendir(p_webs());
+	struct dirent *e;
+	int n = 0;
+	(void)a;
+	(void)err;
+	(void)cabe;
+	while (d && (e = readdir(d))) {
+		char r[600];
+		if (e->d_name[0] == '.' || !dominio_valido(e->d_name))
+			continue;
+		snprintf(r, sizeof r, "%s/%s/sitio.conf", p_webs(), e->d_name);
+		if (unlink(r) == 0)
+			n++;
+		snprintf(r, sizeof r, "%s/%s/sitio.conf.antes", p_webs(), e->d_name);
+		unlink(r);
+	}
+	if (d)
+		closedir(d);
+	jb_fmt(s, "%d", n);
+	return 0;
+}
+
+/* los ajustes de cada web, fuera de ella (desde su panel.txt, si aún no los
+ * hay); el sitio.conf de dentro de la web, fuera (nginx ya no lo lee); y
+ * los «server» de /casa/.conf/nginx-webs, mirados (y nginx, recargado si se
+ * ha cambiado algo) */
+void webs_sitios_al_arrancar(void)
+{
+	jb s;
+	char err[300], m[4300];
+	size_t i;
+	int cambios = 0;
+	char marca[600];
+	snprintf(marca, sizeof marca, "%s/webs/.pasadas", p_dir_panel());
+	jb_ini(&s);
+	/* (DeepSeek, 07/12) las webs de antes se pasan UNA vez (la primera vez
+	 * que arranca este ayudante): después, una carpeta nueva en webs/ (la
+	 * puede hacer PHP) no se da de alta sola */
+	if (access(marca, F_OK) == 0)
+		;
+	else if (en_hijo(UID_WEB, h_lista, 0, &s, err, sizeof err) < 0) {
+		jb_lib(&s);
+		p_apunta("al arrancar: no se pueden mirar las webs: %s", err);
+		return;
+	}
+	for (i = 0; s.d && i + sizeof(struct web) <= s.n; i += sizeof(struct web)) {
+		struct web w;
+		memcpy(&w, s.d + i, sizeof w);
+		w.dom[sizeof w.dom - 1] = 0;
+		w.redir[sizeof w.redir - 1] = 0;
+		if (!dominio_valido(w.dom) || ajustes_lee(w.dom, &w) == 0)
+			continue;
+		if (!redir_valida(w.redir))
+			w.redir[0] = 0;
+		if (ajustes_pon(&w) == 0) {
+			p_apunta("web %s: sus ajustes, guardados fuera de la web (desde su panel.txt); su «server», en %s", w.dom, dir_sitios());
+			cambios++;
+		}
+	}
+	jb_lib(&s);
+	if (access(marca, F_OK) != 0) {
+		char d[600];
+		snprintf(d, sizeof d, "%s/webs", p_dir_panel());
+		mkdir(d, 0700);
+		escribe_archivo(marca, "", 0, 0600);
+	}
+	jb_ini(&s);
+	if (en_hijo(UID_WEB, h_sitio_viejo, 0, &s, err, sizeof err) == 0 && s.d && s.n && s.n < 12) {
+		char c[12];
+		memcpy(c, s.d, s.n);
+		c[s.n] = 0;
+		if (atoi(c) > 0) {
+			p_apunta("al arrancar: %d sitio.conf de dentro de las webs, quitados (nginx ya no los lee: ahora, %s)", atoi(c), dir_sitios());
+			cambios++;
+		}
+	}
+	jb_lib(&s);
+	if (sitios_mira() || cambios) {
+		nginx_comprueba(m, sizeof m);
+		p_apunta("al arrancar: los «server» de las webs, rehechos; %s", m);
+	}
 }
 
 /* al arrancar el ayudante: si hay webs/_panel (lo de antes), fuera (a la

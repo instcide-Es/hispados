@@ -94,8 +94,8 @@ para, el ayudante sigue (y al revés: PANELD dice «el ayudante no contesta»).
    (`/casa/.servicios/panel/nginx.sock`, en la carpeta del panel: en
    Hispa-64 solo la ven los procesos del uid 150) y PANELD mira con
    `SO_PEERCRED` que el otro lado sea su uid; solo por ahí se cree
-   `X-Real-IP` (que pone nginx con `$remote_addr`). Por TCP (127.0.0.1:8090,
-   cualquier proceso del equipo) la IP es la de la conexión, diga lo que diga
+   `X-Real-IP` (que pone nginx con `$remote_addr`). Por TCP (127.0.0.1:PUERTO, solo con
+   `--puerto`, en las pruebas; desde el 07/12 no hay TCP en la edición de verdad) la IP es la de la conexión, diga lo que diga
    `X-Real-IP`. No hay marca secreta (la de antes, `X-Hispa-Nginx`, la podía
    leer PHP, y `/api/nginx-secreto` la daba sin sesión: fuera). nginx no sabe
    mandar el PROXY protocol en `proxy_pass` de HTTP (solo en `stream`, que no
@@ -275,9 +275,8 @@ http://unix:/casa/.servicios/panel/nginx.sock:;`, `X-Real-IP $remote_addr`,
 `Upgrade`/`Connection` para la terminal, HSTS, 33 MB de cuerpo; y otro en
 `127.0.0.1:8089` que solo sirve `/.well-known/acme-challenge/` de `reto/`: el
 nginx de las webs, en el 80, le pasa los retos que no tiene
-(`location @hispa_reto_panel` en `nginx.conf` del paquete y en cada
-`sitio.conf`), y así acme.sh del panel no escribe en las webs. El nginx de
-las webs ya solo incluye `webs/*.*/sitio.conf` (dominios). Al arrancar, si el
+(`location @hispa_reto_panel` en `nginx.conf` del paquete y en el `server`
+de cada web), y así acme.sh del panel no escribe en las webs. Al arrancar, si el
 ayudante encuentra el `webs/_panel` de antes, lo pasa a la papelera de las
 webs **sin la clave** y deja pendiente rehacer el nginx del panel con un
 certificado nuevo (**la huella cambia**: `ADMIN PANEL huella`).
@@ -291,11 +290,74 @@ crear o borrar una web y al arrancar (y si cambia, se reinicia php-fpm si
 estaba en marcha). Lo de `php-fpm.conf` (las webs enteras) queda como el
 límite de fuera.
 
-Lo que queda: PHP y el nginx de las webs siguen siendo el mismo uid y
-`webs/DOMINIO/sitio.conf` es suyo: una web comprometida puede cambiar la
-configuración del nginx de las webs (p. ej. ponerle un `listen 8443` para
-quitarle el puerto al del panel cuando este no esté en marcha). Lo bueno
-sería que los `sitio.conf` también los escribiera root fuera de las webs.
+### 8.1 Lo que quedaba abierto del P1, cerrado (07/12/2026, Claude 2)
+
+PHP y el nginx de las webs siguen siendo el mismo uid (130), y antes el
+`server` de cada web era `webs/DOMINIO/sitio.conf`, suyo: una web comprometida
+cambiaba el nginx de todas (p. ej. un `listen 8443` para quitarle el puerto
+al del panel cuando este estuviera parado). Y aunque no tocara nginx, PHP
+mismo podía escuchar en el 8443 (el núcleo no tenía puertos «de nadie»). Se
+cierra por los dos lados:
+
+1. **Los `server` de las webs, fuera de su alcance.** Lo escribe el ayudante
+   (uid 0) y nginx solo lo lee:
+   - `/casa/.hispa/panel/webs/DOMINIO.txt` (600, solo uid 0): sus ajustes
+     (`php`, `www`, `https`, `redir`). Es lo que vale; `webs/DOMINIO/panel.txt`
+     sigue (una copia, para que la copia de la web los lleve), pero si una
+     web lo cambia no pasa nada.
+   - `/casa/.conf/nginx-webs/DOMINIO.conf` (755/644): su `server`, hecho de
+     esos ajustes (y de si hay certificado). `nginx.conf` del paquete incluye
+     `/casa/.conf/nginx-webs/*.conf` (ya no `webs/*.*/sitio.conf`).
+   - `/casa/.hispa/panel/nginx-webs.hash` (600): el BLAKE2b de cada `.conf`.
+     **Antes de cada `nginx -t` y recarga** del nginx de las webs, el ayudante
+     los compara (`sitios_mira`): si uno no es el apuntado, sobra (sin
+     ajustes, o un nombre que no es de una web) o falta, los rehace todos
+     desde los ajustes, quita lo que sobra y lo apunta en el registro. Igual
+     que con la configuración del nginx del panel.
+   - **Las webs de antes**: al arrancar, el ayudante pasa los ajustes de su
+     `panel.txt` (mirados: la redirección con `redir_valida`) a
+     `.hispa/panel/webs/`, quita los `webs/*/sitio.conf` (nginx ya no los
+     lee), rehace los `server` y recarga nginx.
+2. **El puerto del panel, reservado en el núcleo para el uid 150.**
+   `/dev/cortafuegos` sabe `reserva=PUERTO/tcp:UID` y `libera=PUERTO/tcp`
+   (hasta 8): un puerto reservado solo lo liga (bind) ese uid efectivo o
+   uid 0; los demás, **EACCES** (y no sale nunca como puerto de salida).
+   SEGURIDAD lo pone al arrancar, antes que nginx y PHP (`cf_reserva`; en la
+   edición servidor, por omisión, `8443/tcp:150,8089/tcp:150`); el ayudante,
+   otra vez al arrancar (con el puerto que diga su `panel.txt`; si no es el
+   8443, lo guarda en `cf_reserva`). `borrar` no las quita. Leer
+   `/dev/cortafuegos` da `reservado=8443/tcp:150` y `reservas_negadas=N`.
+   Así, aunque el nginx del panel esté parado, ni PHP ni el nginx de las
+   webs pueden escuchar en el 8443 ni en el 8089 (el reto de acme del panel:
+   quien lo tuviera podría pedir un certificado de panel.DOMINIO).
+3. **PANELD ya no escucha por TCP.** Antes, también en `127.0.0.1:8090`
+   (desde el propio equipo, y por tanto desde PHP). Ahora solo su socket de
+   Unix (el del nginx del panel, con SO_PEERCRED); por TCP solo con
+   `--puerto PUERTO`, que es de las pruebas (avisa en el registro).
+
+**DeepSeek de abogado del diablo (07/12/2026) sobre 1-3**, 12 puntos:
+
+- *Arreglado*: (a) una carpeta nueva en `webs/` (la puede hacer PHP) con su
+  `panel.txt` se daba de alta sola al listar o al arrancar: ahora las webs
+  de antes se pasan **una sola vez** (marca `.hispa/panel/webs/.pasadas`) y
+  después una carpeta sin ajustes no es una web del Panel (ni sale en la
+  lista ni se le hace `server`); (b) al escribir un `server` se apuntaba el
+  BLAKE2b de todos los demás tal cual: ahora antes se miran (y se rehacen);
+  (c) la reserva vale también para UDP (nada de QUIC en el 8443); (d)
+  php-fpm `necesita=cortafuegos` (como nginx): arrancan después de que
+  SEGURIDAD haya reservado los puertos (lo que ya estuviera ligado antes de
+  reservar, sigue: el núcleo no lo echa); (e) en SEGURIDAD, la línea para el
+  cortafuegos con su tope comprobado.
+- *No aplica*: la carrera entre reservar y `bind` (los dos van con el
+  cerrojo de la red); dominios con mayúsculas (`dominio_valido` solo deja
+  minúsculas).
+- *Queda (BAJO, a sabiendas)*: la pasada única de las webs de antes se fía
+  de su `panel.txt` (valores mirados; la redirección, sin `;{}` ni
+  espacios); los certificados de cada web siguen en su carpeta (uid 130: una
+  web comprometida puede romper el `nginx -t` de todas, como antes, pero no
+  tocar el panel); `--puerto`/`--directo` siguen en el programa (solo los
+  pone quien escribe el `.servicio`, que es root); si `cf_reserva` se vacía
+  a mano, el ayudante lo vuelve a reservar al arrancar.
 
 (TLS 1.3 con X25519MLKEM768, como en `nginx.conf` del paquete.) El
 certificado: uno propio (el navegador avisa la primera vez, como en aaPanel)
@@ -305,7 +367,8 @@ Let's Encrypt. Abrir el puerto: `cf_abrir=8443/tcp:tunel` (solo Tailscale) o
 
 Sin nginx (las pruebas, o si nginx se rompe): `PANEL --servicio --directo
 IP:PUERTO` escucha en esa IP (solo con esa opción explícita, y avisa en el
-registro de que va sin TLS).
+registro de que va sin TLS); `--puerto PUERTO`, en 127.0.0.1 (lo mismo: solo
+pruebas).
 
 ## 9. Cómo se usa
 
@@ -481,7 +544,7 @@ Lo que no, y por qué:
   arrancar**, el ayudante mira lo guardado en `seguridad.txt` y, si el puerto
   del panel (8443) está abierto de otra manera (por ejemplo `:todos`), lo
   deja en `8443/tcp:tunel` (con SEGURIDAD) y lo dice en su registro; lo mismo
-  al poner nginx delante. PANELD, en 127.0.0.1:8090. **Abrirlo a Internet**
+  al poner nginx delante. PANELD, solo por su socket de Unix (antes, también 127.0.0.1:8090; §8.1). **Abrirlo a Internet**
   es una casilla de Seguridad, con un aviso claro, una pregunta y el 2FA
   reciente. Probado en QEMU: con «8443/tcp:todos» en la casa al instalar,
   tras arrancar queda «:tunel»; con nginx delante, desde fuera de Tailscale

@@ -1046,7 +1046,7 @@ accesible). Todo, en **`docs/64/PANEL.md`**; aquí, lo corto:
   0: la autoridad, con una lista cerrada de acciones por un socket de Unix en
   `/casa/.servicios/panel/`, solo para el uid 150), **`panel`** (`PANEL
   --servicio`, usuario `panel` = uid 150, nuevo de serie en SERVICIO: HTTP/1.1
-  en 127.0.0.1:8090, con nginx delante en el 8443 con TLS poscuántico) y
+  por un socket de Unix —antes, 127.0.0.1:8090; ver PANEL.md §8.1—, con su nginx delante en el 8443 con TLS poscuántico) y
   **`cron`** (`PANEL --cron`, uid 0: las tareas programadas de
   `/casa/.hispa/servicios/cron.txt`, crontab de 5 campos con su usuario).
 - **Entrar**: una cuenta de administrador de Hispa (Argon2id) **y siempre el
@@ -1373,7 +1373,7 @@ Sobre la primera entrada (`primera.c`, el 2FA y `entrar.c`). **Hecho caso**:
 - *La llave se guarda en el paso 3 (antes de acabar)*: es la del que está
   delante de la consola; con ella entra él. No abre nada a nadie más.
 - *Sin nginx se abre igual el puerto del Panel*: PANELD solo escucha en
-  127.0.0.1:8090; sin nginx, en el 8443 no hay nada (el cortafuegos lo deja
+  su socket de Unix (desde el 07/12; antes, 127.0.0.1:8090); sin nginx, en el 8443 no hay nada (el cortafuegos lo deja
   pasar y nadie contesta).
 - *Enlaces simbólicos y TOCTOU en authorized_keys, la marca, pendiente.txt y
   las memorias USB*: la casa y las memorias son FAT (sin enlaces), y
@@ -1649,3 +1649,59 @@ slirp deja entrar 2 o 3 conexiones por segundo por cada uno).
 una vuelta corta con la ISO de la fase 3 en vez de multiboot, cuando esté
 fusionada; y con el núcleo de 3167e155 (fusionado en la rama, compila; sin
 pasar aún la prueba corta).
+
+## 19. La auditoría del 07/12/2026, fusionada y probada en QEMU (Claude 2)
+
+`seg-servidor` (Claude 1, 5c9b466b: SSHD, HORAD, el gestor, SEGURIDAD, TLS,
+ML-KEM, el catálogo, el núcleo y el Panel P1 + M1-M6) va fusionada en
+`hispa64-servidor` (a07af9ec). Sin conflictos de texto: el commit fd641ba3
+(«SERVICIO sin ADMIN lee /tmp...» y «nginx -s reload») ya estaba en la base de
+`seg-servidor`, y lo de Claude 1 iba encima: el estado del gestor fuera de
+`/tmp` (nombre abstracto con SO_PEERCRED) y la recarga suave del nginx del
+panel solo tras comprobar su BLAKE2b. El SSHD nuevo necesita el núcleo nuevo
+(PR_SET_NO_NEW_PRIVS de verdad): van juntos en la rama.
+
+### 19.1 Decisiones de Carlos, en el código
+
+- **`caduca=` del catálogo: 90 días** por omisión (`catalogo64.py firma ...
+  --dias N`), **7 de margen** pasada la fecha, y **ACTUALIZAR avisa cuando le
+  quedan menos de 30** (con los 90, desde el día 60). `firmacat_vigente`
+  devuelve 2 para ese aviso. Al firmar, `catalogo64.py` dice el calendario.
+  El calendario para Carlos: `firma/LEEME.TXT` apartado 9 y HISPA-64.md §29.
+- **La serie inicial es obligatoria** en la imagen del usuario
+  (`SERIE_CATALOGO=` o `CATALOGO_PUBLICADO=`); sin ella `imagen.sh` no la hace,
+  salvo las de pruebas (MODO prueba o `CLAVE_PQ_PENDIENTE=1`).
+- **panel.DOMINIO no se ofrece por omisión**: la primera entrada lo pregunta
+  con «no» por omisión (ya era así en el código; queda decidido).
+
+### 19.2 Lo abierto del P1, cerrado
+
+Ver PANEL.md §8.1: los `server` de las webs los escribe el ayudante (uid 0)
+en `/casa/.conf/nginx-webs/` con sus ajustes en `/casa/.hispa/panel/webs/` y
+su BLAKE2b comprobado antes de cada recarga; el núcleo reserva el 8443 y el
+8089 para el uid 150 (`reserva=PUERTO/tcp:UID` en `/dev/cortafuegos`,
+`cf_reserva` en SEGURIDAD; TCP y UDP; EACCES para los demás); PANELD ya no
+escucha en 127.0.0.1:8090 (solo con `--puerto`, en las pruebas). DeepSeek lo
+revisó (PANEL.md §8.1): 5 arreglos más, 2 que no aplican y 4 bajos a
+sabiendas.
+
+### 19.3 Lo que salió al probarlo en QEMU
+
+La parte `panel-pila` ahora lleva **PHP-FPM de verdad** (con el `.servicio`,
+`php-fpm.conf` y `php.ini` del repositorio: `PHP_INI_SCAN_DIR`), el puerto 80,
+el `webs/_panel` de antes y una web de antes con su `sitio.conf` dentro, y un
+reto de acme en la carpeta del nginx del panel. Espera a que el ayudante
+escuche y a que el gestor tenga `nginx-panel` en marcha. Comprueba: el reto
+por el 80 → 127.0.0.1:8089 → nginx del panel; la web de antes servida desde
+`.conf/nginx-webs`; crear webs con PHP (`nginx -t` de las dos
+configuraciones); el `open_basedir` de cada web por `[PATH=]`; que desde PHP
+no se lee otra web ni su `server`; y que **desde PHP, escuchar en el 8443 o
+el 8089 da EACCES** (en otro puerto, sí). Las pruebas cogen el `nginx.conf`
+del repositorio, no el del paquete construido.
+
+**El fallo que solo se veía en QEMU**: la configuración del nginx del panel
+salía **cortada** (`jb_fmt` cortaba en silencio a 2047 octetos y ese texto es
+más largo): nginx-panel no arrancaba nunca («unexpected end of file»). En el
+anfitrión no se veía porque allí NGINX es de mentira. Arreglado en `jb_fmt`
+(sin tope; vale para todo el Panel) y la prueba del anfitrión mira ya que la
+configuración esté entera (acaba en «}», llaves que cuadran, el 8089).

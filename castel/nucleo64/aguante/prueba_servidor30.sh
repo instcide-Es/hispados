@@ -76,7 +76,7 @@ FW="hostfwd=tcp:127.0.0.1:$P22-:22,hostfwd=tcp:127.0.0.1:$P443-:443,hostfwd=tcp:
 RAF=""
 for k in 0 1 2 3 4 5 6 7; do FW="$FW,hostfwd=tcp:127.0.0.1:$((P80 + k))-:80"; RAF="$RAF${RAF:+,}$((P80 + k))"; done
 MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD SSHD SFTPD SEGURIDAD ORDENES ENTRAR ADMIN PANEL LUA; do MODS="$MODS,$T/prog/$p"; done
-for p in "$BP"/nginx/prog/* "$BP/acme/prog/OPENSSL" "$BP/php/prog/PHP-FPM" "$BP/php/prog/php-fpm.conf" "$BP/php/prog/php.ini" "$BP/php/prog/autoridades.pem"; do MODS="$MODS,$p"; done
+for p in $(ls "$BP"/nginx/prog/* | grep -v "/nginx.conf$") "$AQUI/../paquetes/nginx/nginx.conf" "$BP/acme/prog/OPENSSL" "$BP/php/prog/PHP-FPM" "$BP/php/prog/php-fpm.conf" "$BP/php/prog/php.ini" "$BP/php/prog/autoridades.pem"; do MODS="$MODS,$p"; done
 for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MPQ/$p"; done
 # shellcheck disable=SC2086
 lanza "$Q/qemu.txt" timeout $(( (MIN + 30) * 60 )) qemu-system-x86_64 $KV -smp 2 -m 2048 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
@@ -85,7 +85,7 @@ lanza "$Q/qemu.txt" timeout $(( (MIN + 30) * 60 )) qemu-system-x86_64 $KV -smp 2
   -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
   -nic user,model=e1000,$FW
 QP=$PG
-if esperas "\[panel\] el panel, en 127.0.0.1:8090" 180 && esperas "\[nginx\] .*start worker process [0-9]" 60 && esperas "\[mariadb\] .*ready for connections" 180; then
+if esperas "\[panel\] el panel, en marcha" 180 && esperas "\[nginx\] .*start worker process [0-9]" 60 && esperas "\[mariadb\] .*ready for connections" 180; then
   ok "arranca el servidor: el Panel, nginx, PHP-FPM y MariaDB (paquetes de verdad)"
 else ko "no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|nginx|mariadb|php' | tail -6 | paste -sd '|' | cut -c1-600)"; exit 1; fi
 

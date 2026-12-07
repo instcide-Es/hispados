@@ -3,7 +3,9 @@
  * (PANEL --servicio, el servicio «panel», uid 150; docs/64/PANEL.md).
  *
  * HTTP/1.1 en un socket de Unix (/casa/.servicios/panel/nginx.sock: el nginx
- * del panel, con TLS, delante) y en 127.0.0.1:8090 (desde el propio equipo);
+ * del panel, con TLS, delante) y nada más. (07/12/2026) Por TCP
+ * (127.0.0.1:PUERTO), solo con --puerto PUERTO (las pruebas): en la edición de
+ * verdad no hay ningún puerto de PANELD al que pueda llegar PHP;
  * un proceso hijo por conexión (16 a la vez como mucho), con sus plazos. Sirve
  * la interfaz (que va dentro del programa) y pasa cada POST /api/ACCION al
  * ayudante como un mensaje: la acción, la galleta, el CSRF, la IP y el
@@ -697,7 +699,7 @@ static int escucha_unix(const char *ruta)
 
 int paneld_main(int argc, char **argv)
 {
-	int puerto = PANEL_PUERTO, i, fds[3], nf = 0, fu;
+	int puerto = 0, i, fds[3], nf = 0, fu;
 	const char *dir = 0;
 	struct sigaction sa;
 	for (i = 0; i < argc; i++) {
@@ -706,7 +708,7 @@ int paneld_main(int argc, char **argv)
 		else if (!strcmp(argv[i], "--directo") && i + 1 < argc)
 			dir = argv[++i];
 	}
-	if (puerto < 1 || puerto > 65535) {
+	if (puerto < 0 || puerto > 65535) {
 		p_apunta("el puerto no vale");
 		return 2;
 	}
@@ -729,12 +731,15 @@ int paneld_main(int argc, char **argv)
 		return 1;
 	}
 	fds[nf++] = fu;
-	fds[nf] = escucha("127.0.0.1", puerto);
-	if (fds[nf] < 0) {
-		p_apunta("no se puede escuchar en 127.0.0.1:%d: %s", puerto, strerror(errno));
-		return 1;
+	if (puerto) {
+		fds[nf] = escucha("127.0.0.1", puerto);
+		if (fds[nf] < 0) {
+			p_apunta("no se puede escuchar en 127.0.0.1:%d: %s", puerto, strerror(errno));
+			return 1;
+		}
+		nf++;
+		p_apunta("[!] --puerto: también por TCP en 127.0.0.1:%d (solo para pruebas)", puerto);
 	}
-	nf++;
 	if (dir) {
 		char ip[64];
 		const char *dp = strrchr(dir, ':');
@@ -754,8 +759,8 @@ int paneld_main(int argc, char **argv)
 		directo = 1;
 		p_apunta("[!] --directo: también en %s, SIN TLS (solo para pruebas)", dir);
 	}
-	p_apunta("el panel, en 127.0.0.1:%d (uid %u; el ayudante en %s; nginx por %s, solo del uid %u)", puerto, (unsigned)geteuid(), p_sock(),
-		 p_sock_nginx(), (unsigned)geteuid());
+	p_apunta("el panel, en marcha (uid %u; el ayudante en %s; nginx por %s, solo del uid %u)", (unsigned)geteuid(), p_sock(), p_sock_nginx(),
+		 (unsigned)geteuid());
 	while (!acaba) {
 		struct pollfd q[3];
 		int k;

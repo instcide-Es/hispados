@@ -32,9 +32,10 @@
 #       CATALOGO.FIR, dos líneas: «ed25519 » y 128 cifras, y «mldsa65 » y 6618
 #       (la «hedged»); PRIVADA_PQ, si no se dice, PRIVADA.mldsa65. Antes de
 #       dejarlo, comprueba las dos. Antes de firmar pone en CATALOGO.TXT
-#       «caduca=» (UTC: dentro de N días, 30 si no se dice; dice cuál):
-#       ACTUALIZAR no usa un catálogo caducado (con 3 días de margen) ni uno
-#       sin ella. Hay que volver a firmar antes de que caduque (aunque no
+#       «caduca=» (UTC: dentro de N días, 90 si no se dice; dice cuál y
+#       cuándo volver a firmar): ACTUALIZAR avisa cuando le quedan menos de 30
+#       días y no usa un catálogo caducado (con 7 días de margen) ni uno sin
+#       ella. Hay que volver a firmar antes de que caduque (aunque no
 #       cambie nada): si no, los equipos dejan de actualizar
 #   catalogo64.py comprueba CARPETA PUBLICA [PUBLICA_PQ]
 #       las dos firmas: PUBLICA, las 64 cifras o un clave.cas; PUBLICA_PQ, las
@@ -219,13 +220,13 @@ def catalogo(carpeta, serie=None):
     return serie
 
 
-CADUCA_DIAS = 30
+CADUCA_DIAS = 90   # (decidido 07/12/2026: 90 días; ACTUALIZAR avisa cuando quedan 30, y da 7 de margen)
 
 
 def pon_caduca(cat, dias):
     """«caduca=AAAA-MM-DDThh:mm:ssZ» (UTC, dentro de «dias») en CATALOGO.TXT,
     detrás de «serie=» (la de antes, si había, se quita): va dentro de lo
-    firmado, y ACTUALIZAR no usa un catálogo que haya pasado de ella (con 3 días
+    firmado, y ACTUALIZAR no usa un catálogo que haya pasado de ella (con 7 días
     de margen) ni uno sin ella. Así, volver a firmar (aunque no cambie nada más)
     es lo que lo mantiene vivo"""
     filas = [x for x in re.split(r'\r?\n', open(cat, 'rb').read().decode('utf-8')) if x and not x.startswith('caduca=')]
@@ -246,7 +247,13 @@ def firma(carpeta, privada, privada_q=None, dias=CADUCA_DIAS):
     if not 1 <= dias <= 366:
         falla('--dias: de 1 a 366')
     cat = os.path.join(carpeta, 'CATALOGO.TXT')
-    print('caduca=%s' % pon_caduca(cat, dias))
+    fecha = pon_caduca(cat, dias)
+    print('caduca=%s' % fecha)
+    hasta = time.time() + dias * 86400
+    print('calendario: ACTUALIZAR avisa desde el %s (quedan 30 días); vuelva a firmar ANTES del %s; '
+          'después del %s (7 días de margen) los equipos dejan de usarlo'
+          % (time.strftime('%Y-%m-%d', time.gmtime(hasta - 30 * 86400)), fecha[:10],
+             time.strftime('%Y-%m-%d', time.gmtime(hasta + 7 * 86400))))
     d = open(cat, 'rb').read()
     fq = pq('firma', kq, cat).stdout.strip()
     if not re.fullmatch(r'[0-9a-f]{6618}', fq):

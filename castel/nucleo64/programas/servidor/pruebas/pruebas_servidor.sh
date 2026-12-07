@@ -587,13 +587,13 @@ E
       ok "[firma] y el aviso, en español llano («La firma del catálogo no es buena (la poscuántica, ML-DSA-65): ...»)"
     else ko "[firma] el aviso de la ML-DSA-65 mala no es el que toca"; fi
     # [srv-b, M3] «caduca=»: catalogo64.py la pone al firmar (dentro de lo firmado,
-    # detrás de «serie=»; 30 días) y firmacat_vigente (la de ACTUALIZAR) no deja
-    # uno caducado (3 días de margen) ni uno sin ella
+    # detrás de «serie=»; 90 días) y firmacat_vigente (la de ACTUALIZAR) avisa
+    # cuando quedan menos de 30 y no deja uno caducado (7 días de margen) ni uno sin ella
     CAD=$(sed -n 's/^caduca=\([0-9TZ:-]*\)\r$/\1/p' "$S_/CATALOGO.TXT")
     CADS=$(date -u -d "$(sed 's/T/ /; s/Z$//' <<< "$CAD")" +%s 2> /dev/null)
     if [ "$(grep -c '^caduca=' "$S_/CATALOGO.TXT")" = 1 ] && [ "$(sed -n 3p "$S_/CATALOGO.TXT")" = $'caduca='"$CAD"$'\r' ] && [ -n "$CADS" ] \
-       && [ $((CADS - $(date +%s))) -gt $((30 * 86400 - 600)) ] && [ $((CADS - $(date +%s))) -le $((30 * 86400)) ] && grep -q "^caduca=$CAD$" "$P/firma_o.txt"; then
-      ok "[firma] catalogo64.py firma pone «caduca=$CAD» en CATALOGO.TXT (detrás de «serie=», firmada; dentro de 30 días)"
+       && [ $((CADS - $(date +%s))) -gt $((90 * 86400 - 600)) ] && [ $((CADS - $(date +%s))) -le $((90 * 86400)) ] && grep -q '^calendario: ACTUALIZAR avisa desde el ' "$P/firma_o.txt" && grep -q "^caduca=$CAD$" "$P/firma_o.txt"; then
+      ok "[firma] catalogo64.py firma pone «caduca=$CAD» en CATALOGO.TXT (detrás de «serie=», firmada; dentro de 90 días; y el calendario)"
     else ko "[firma] catalogo64.py y caduca=: «$CAD» $(grep -c '^caduca=' "$S_/CATALOGO.TXT") $(sed -n 3p "$S_/CATALOGO.TXT" | tr -d '\r')"; fi
     vig() {   # NOMBRE CATALOGO AHORA «lo que tiene que decir» (la primera línea)
       local o; o=$("$P/fcat" vigente "$2" "$3" 2>&1 | head -1)
@@ -601,16 +601,18 @@ E
     }
     if [ -n "$CADS" ]; then
       vig "el recién firmado, hoy: vale" "$S_/CATALOGO.TXT" "$(date +%s)" "bien $CADS"
-      vig "2 días después de caducar (el margen de los relojes): vale, con aviso" "$S_/CATALOGO.TXT" $((CADS + 2 * 86400)) "aviso: el catálogo ha caducado hace menos de 3 días (se usa)"
-      vig "4 días después de caducar: no" "$S_/CATALOGO.TXT" $((CADS + 4 * 86400)) "MAL: el catálogo caducó hace 4 días"
+      vig "a los 59 días de firmarlo (le quedan 31): vale, sin aviso" "$S_/CATALOGO.TXT" $((CADS - 31 * 86400)) "bien $CADS"
+      vig "a los 61 días de firmarlo (le quedan 29): vale, con el aviso de volver a firmar" "$S_/CATALOGO.TXT" $((CADS - 29 * 86400)) "aviso: el catálogo caduca dentro de 29 días (se usa)"
+      vig "6 días después de caducar (el margen de los relojes): vale, con aviso" "$S_/CATALOGO.TXT" $((CADS + 6 * 86400)) "aviso: el catálogo ha caducado hace menos de 7 días (se usa)"
+      vig "8 días después de caducar: no" "$S_/CATALOGO.TXT" $((CADS + 8 * 86400)) "MAL: el catálogo caducó hace 8 días"
       grep -v '^caduca=' "$S_/CATALOGO.TXT" > "$P/sincad.txt"
       vig "sin caduca= (uno de antes): no" "$P/sincad.txt" "$(date +%s)" "MAL: el catálogo no trae caduca="
       { cat "$S_/CATALOGO.TXT"; printf 'caduca=2099-01-01T00:00:00Z\r\n'; } > "$P/doscad.txt"
       vig "con dos caduca=: no" "$P/doscad.txt" "$(date +%s)" "MAL: el catálogo trae caduca= repetida"
       sed 's/^caduca=.*/caduca=2026-02-29T00:00:00Z\r/' "$S_/CATALOGO.TXT" > "$P/malcad.txt"
       vig "con caduca=2026-02-29 (no existe): no" "$P/malcad.txt" "$(date +%s)" "MAL: el catálogo trae caduca= mal escrita"
-      if "$P/fcat" vigente "$S_/CATALOGO.TXT" $((CADS + 4 * 86400)) | grep -q "^El catálogo caducó hace 4 días (vale hasta la fecha que trae firmada): no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo"; then
-        ok "[firma] y el aviso del caducado, en español llano («El catálogo caducó hace 4 días ...: no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo ...»)"
+      if "$P/fcat" vigente "$S_/CATALOGO.TXT" $((CADS + 8 * 86400)) | grep -q "^El catálogo caducó hace 8 días (vale hasta la fecha que trae firmada): no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo"; then
+        ok "[firma] y el aviso del caducado, en español llano («El catálogo caducó hace 8 días ...: no se usa. O el servidor aún no tiene uno nuevo, o alguien sirve uno viejo ...»)"
       else ko "[firma] el aviso del catálogo caducado no es el que toca"; fi
     fi
     # volver a firmar (--dias 1) cambia la fecha (una sola caduca=, la serie igual) y las dos firmas siguen buenas
@@ -1388,7 +1390,8 @@ if [[ " $PARTES " == *" pila "* ]]; then
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
   P22=$((20000 + RANDOM % 20000)); P80=$((P22 + 1)); P443=$((P22 + 2))
   MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR; do MODS="$MODS,$T/prog/$p"; done
-  for p in "$BP"/nginx/prog/*; do MODS="$MODS,$p"; done
+  # (nginx.conf, la del repositorio: la del paquete puede ser de antes)
+  for p in "$BP"/nginx/prog/*; do [ "${p##*/}" = nginx.conf ] || MODS="$MODS,$p"; done; MODS="$MODS,$N64/paquetes/nginx/nginx.conf"
   [ $HAYPHP = 1 ] && for p in "$BP"/php/prog/*; do MODS="$MODS,$p"; done
   [ $HAYDB = 1 ] && for p in MARIADBD MARIADB MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MPQ/$p"; done
   [ $HAYACME = 1 ] && { MODS="$MODS,$T/prog/CURL"; for p in "$BP"/acme/prog/*; do MODS="$MODS,$p"; done; }
@@ -1641,8 +1644,9 @@ print(c[:5] + '-' + c[5:])" "$Q/c/.hispa/panel/2fa.txt")
   hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
   esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
   if esperas "\[panel-ayudante\] el ayudante del panel, en /casa/.servicios/panel/ayudante.sock \(solo para el uid 150\)" 120 \
-     && esperas "\[panel\] el panel, en 127.0.0.1:8090 \(uid 150" 60 && esperas "\[panel\] \[!\] --directo: también en 0.0.0.0:8091" 10 && esperas "«cron» arranca" 30; then
-    ok "[panel, QEMU] con SERVICIO: el ayudante (uid 0; su socket en la carpeta del panel, solo para el uid 150), PANELD como «panel» (uid 150; 127.0.0.1:8090 y, para la prueba, directo en 8091) y CRON"
+     && esperas "\[panel\] el panel, en marcha \(uid 150" 60 && esperas "\[panel\] \[!\] --directo: también en 0.0.0.0:8091" 10 && esperas "«cron» arranca" 30 \
+     && ! hay "por TCP en 127\.0\.0\.1"; then
+    ok "[panel, QEMU] con SERVICIO: el ayudante (uid 0; su socket en la carpeta del panel, solo para el uid 150), PANELD como «panel» (uid 150; solo su socket de Unix, sin 127.0.0.1:8090; para la prueba, directo en 8091) y CRON"
   else ko "[panel, QEMU] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|cron' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
   SO="-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$Q/kh -o ConnectTimeout=20 -o BatchMode=yes -o PasswordAuthentication=no -p $P22"
   # shellcheck disable=SC2086
@@ -1946,7 +1950,7 @@ if [[ " $PARTES " == *" panel-pila "* ]]; then
   BP=$R/build/paquetes; MPQ=${MARIADB_PAQ:-$R/build/mariadb/paquete/prog}
   falta=""
   for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do [ -f "$T/prog/$p" ] || falta="$falta $p"; done
-  for p in nginx/prog/NGINX nginx/prog/nginx.conf acme/prog/OPENSSL; do [ -f "$BP/$p" ] || falta="$falta $p"; done
+  for p in nginx/prog/NGINX nginx/prog/nginx.conf acme/prog/OPENSSL php/prog/PHP-FPM php/prog/autoridades.pem; do [ -f "$BP/$p" ] || falta="$falta $p"; done
   for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO mariadb.servicio; do [ -f "$MPQ/$p" ] || falta="$falta mariadb/$p"; done
   for h in qemu-system-x86_64 sgdisk mkfs.fat mcopy openssl gcc; do command -v $h > /dev/null || falta="$falta $h"; done
   if [ -n "$falta" ] || [ ! -f "$T/HISPA64.BIN" ]; then
@@ -1962,7 +1966,7 @@ if [[ " $PARTES " == *" panel-pila "* ]]; then
   CL='Clave-ñ€9x'
   C=$Q/c; mkdir -p "$C/.hispa/servicios" "$C/.hispa/panel"
   echo "anamaria:1000:1:Ana María:$("$Q/haz_phc" "$CL")" > "$C/.hispa/usuarios"
-  printf 'cf_abrir=8091/tcp:todos\n' > "$C/.hispa/seguridad.txt"
+  printf 'cf_abrir=8091/tcp:todos,80/tcp:todos\n' > "$C/.hispa/seguridad.txt"
   CODIGO_ALTA=$(python3 -I -c "
 import hashlib, os, secrets, time, sys
 A = 'abcdefghjkmnpqrstuvwxyz23456789'
@@ -1971,27 +1975,54 @@ h = hashlib.blake2b(sal + c.encode(), digest_size=32).hexdigest()
 open(sys.argv[1], 'w').write('alta:anamaria:%d:%s\$%s\n' % (int(time.time()) + 900, sal.hex(), h))
 print(c[:5] + '-' + c[5:])" "$C/.hispa/panel/2fa.txt")
   cp "$BP/nginx/paq/servicios/nginx.servicio" "$MPQ/mariadb.servicio" "$C/.hispa/servicios/"
+  # (07/12/2026) PHP-FPM de verdad, con lo del repositorio (su .servicio con
+  # PHP_INI_SCAN_DIR=/casa/.conf/php: el open_basedir de cada web, [PATH=])
+  cp "$N64/paquetes/php/php-fpm.servicio" "$C/.hispa/servicios/"
   for s in panel-ayudante cron; do cp "$SRV/panel/servicios/$s.servicio" "$C/.hispa/servicios/"; done
   sed 's|^orden=PANEL --servicio$|orden=PANEL --servicio --directo 0.0.0.0:8091|' "$SRV/panel/servicios/panel.servicio" > "$C/.hispa/servicios/panel.servicio"
-  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa ::/)
+  # lo de antes, en la casa: el webs/_panel (del uid de PHP, con su clave) y
+  # una web con su sitio.conf dentro (con un «listen 8089»: el reto del
+  # panel); al arrancar, el ayudante los saca (a la papelera, y los ajustes y
+  # el «server» a donde solo escribe uid 0). Y un reto de acme en la carpeta
+  # del nginx del panel (como lo deja su acme.sh): el nginx de las webs, en el
+  # 80, lo pasa al 127.0.0.1:8089 del nginx del panel
+  WV=$C/.servicios/nginx/webs
+  mkdir -p "$WV/_panel/certificado" "$WV/vieja.hispa/publico" "$WV/vieja.hispa/certificado" "$C/.servicios/nginx-panel/reto/.well-known/acme-challenge"
+  printf 'server { listen 8443 ssl; }\n' > "$WV/_panel/sitio.conf"
+  printf 'clave-vieja\n' > "$WV/_panel/certificado/clave.pem"
+  printf 'php=no\nwww=no\nhttps=no\nredir=\n' > "$WV/vieja.hispa/panel.txt"
+  printf 'server { listen 8089; server_name vieja.hispa; return 200 "robado"; }\n' > "$WV/vieja.hispa/sitio.conf"
+  printf '<!doctype html><title>vieja</title><p>la web de antes (ñ)\n' > "$WV/vieja.hispa/publico/index.html"
+  RETO=reto-de-la-prueba-$RANDOM$RANDOM
+  printf 'reto-del-panel-%s\n' "$RETO" > "$C/.servicios/nginx-panel/reto/.well-known/acme-challenge/$RETO"
+  (cd "$C" && mcopy -s -i "$Q/casa.part" .hispa .servicios ::/)
   dd if="$Q/casa.part" of="$D" bs=512 seek="$i" conv=notrunc status=none
-  PX=$((20000 + RANDOM % 20000)); PS=$((PX + 1))
+  PX=$((20000 + RANDOM % 20000)); PS=$((PX + 1)); PW=$((PX + 2))
   MODS="$T/HISPA64.SIM"; for p in SERVICIO HORAD MSERV SSHD SEGURIDAD ORDENES ENTRAR PANEL; do MODS="$MODS,$T/prog/$p"; done
-  for p in "$BP"/nginx/prog/* "$BP/acme/prog/OPENSSL"; do MODS="$MODS,$p"; done
+  MODS="$MODS,$BP/php/prog/PHP-FPM,$BP/php/prog/autoridades.pem,$N64/paquetes/php/php-fpm.conf,$N64/paquetes/php/php.ini"
+  # (nginx.conf, la del repositorio: la del paquete puede ser de antes)
+  for p in "$BP"/nginx/prog/* "$BP/acme/prog/OPENSSL"; do [ "${p##*/}" = nginx.conf ] || MODS="$MODS,$p"; done; MODS="$MODS,$N64/paquetes/nginx/nginx.conf"
   for p in MARIADBD MARIADB MARIADB-DUMP MARIADB-SERVICIO MARIADB.CNF MARIADB-SISTEMA.SQL errmsg.sys; do MODS="$MODS,$MPQ/$p"; done
   # shellcheck disable=SC2086
   lanza "$Q/qemu.txt" timeout 1500 qemu-system-x86_64 $KV -smp 2 -m 1536 -kernel "$T/HISPA64.BIN" -initrd "$MODS" \
     -append "servidor rapido casa=nvme0p1 servicios=eco" -display none -serial file:"$Q/serie.txt" \
     -monitor unix:"$Q/mon.sock",server,nowait -machine q35 -rtc base=utc \
     -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
-    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$PX-:8091,hostfwd=tcp:127.0.0.1:$PS-:8443
+    -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$PX-:8091,hostfwd=tcp:127.0.0.1:$PS-:8443,hostfwd=tcp:127.0.0.1:$PW-:80
   QP=$PG
   hay() { serie "$Q/serie.txt" | grep -qE -- "$1"; }
   esperas() { local k; for k in $(seq 1 $(($2 * 2))); do hay "$1" && return 0; kill -0 "$QP" 2> /dev/null || return 1; sleep 0.5; done; return 1; }
-  if esperas "\[panel\] el panel, en 127.0.0.1:8090" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60; then
-    ok "[panel-pila] arrancan el panel, su ayudante, nginx y MariaDB (paquetes de verdad)"
-  else ko "[panel-pila] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|nginx|mariadb' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
-  timeout 1200 python3 -I "$PA/prueba_panel_pila.py" "http://127.0.0.1:$PX" "https://127.0.0.1:$PS" "$CODIGO_ALTA" "$Q/huella.txt" > "$Q/py.txt" 2>&1
+  # (el ayudante, escuchando: al arrancar pasa lo de antes y recarga nginx, y hasta entonces PANELD da 502)
+  if esperas "\[panel\] el panel, en marcha" 120 && esperas "\[nginx\] .*start worker process [0-9]" 60 && esperas "«php-fpm» arranca" 60 \
+     && esperas "\[panel-ayudante\] el ayudante del panel, en /casa/.servicios/panel/ayudante.sock" 180; then
+    ok "[panel-pila] arrancan el panel, su ayudante, nginx, PHP-FPM y MariaDB (paquetes de verdad)"
+  else ko "[panel-pila] no arranca: $(serie "$Q/serie.txt" | grep -aE 'panel|nginx|mariadb|php' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
+  # (07/12/2026) lo de antes, al arrancar: fuera de las webs; y los puertos del panel, reservados
+  if hay "\[panel-ayudante\] .*webs/_panel \(el nginx del panel de antes" && hay "\[panel-ayudante\] .*sitio.conf de dentro de las webs, quitados" \
+     && hay "\[panel-ayudante\] .*los puertos 8443 y 8089, reservados para el nginx del panel \(uid 150\)"; then
+    ok "[panel-pila] al arrancar: el webs/_panel de antes, fuera; la web con su sitio.conf dentro (con un «listen 8089»), a .conf/nginx-webs; el 8443 y el 8089, reservados en el núcleo para el uid 150"
+  else ko "[panel-pila] al arrancar, lo de antes: $(serie "$Q/serie.txt" | grep -aE 'panel-ayudante' | tail -6 | paste -sd '|' | cut -c1-600)"; fi
+  timeout 1200 python3 -I "$PA/prueba_panel_pila.py" "http://127.0.0.1:$PX" "https://127.0.0.1:$PS" "$CODIGO_ALTA" "$Q/huella.txt" "http://127.0.0.1:$PW" "$RETO" > "$Q/py.txt" 2>&1
   grep -E "^  (bien|MAL)" "$Q/py.txt" | sed 's/^  \(bien\|MAL\):  */  \1: [panel-pila] /'
   BIEN=$((BIEN + $(grep -c "^  bien" "$Q/py.txt"))); MAL=$((MAL + $(grep -c "^  MAL" "$Q/py.txt")))
   grep -q "^panel-pila: " "$Q/py.txt" || ko "[panel-pila] la prueba no acaba: $(tail -4 "$Q/py.txt" | paste -sd ' ' | cut -c1-500)"

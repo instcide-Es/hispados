@@ -5923,6 +5923,33 @@ esos portátiles).
   otra vez en el PC de Albinyana con las fuentes de la 11 a (el «Imprimir…»
   y el menú de 12 opciones, que la adelgaza no tenía: salía de la 10 i).
 
+### El catálogo caduca (decidido el 07/12/2026, Hispa-Servidor)
+
+Desde la auditoría del 07/12/2026 (`docs/64/SERVIDOR.md`, apartado 19), cada
+`CATALOGO.TXT` lleva firmada `caduca=AAAA-MM-DDThh:mm:ssZ`: **90 días** desde
+que se firma (`catalogo64.py firma ... --dias N` para otra cosa).
+**ACTUALIZAR avisa cuando le quedan menos de 30** (con los 90, desde el día 60),
+lo usa aún **7 días** pasada la fecha y después, o sin la línea, no lo usa (el
+«catálogo congelado»: nadie puede servir para siempre uno viejo para esconder
+las actualizaciones). Y la imagen del usuario lleva **obligatoriamente** la
+serie del catálogo publicado (`/ACTUALIZA.SER`; `imagen.sh` con
+`SERIE_CATALOGO=` o `CATALOGO_PUBLICADO=`; sin ella no se hace, salvo las de
+pruebas).
+
+**Calendario para Carlos** (con los 90 de siempre; lo dice `catalogo64.py`
+al firmar):
+
+| Día | Qué pasa | Qué hacer |
+|---|---|---|
+| 0 | se firma y se publica | — |
+| 60 | ACTUALIZAR empieza a avisar en los equipos | volver a firmar (aunque no haya nada nuevo) y publicar |
+| 90 | caduca | (si no se ha firmado: los equipos avisan) |
+| 97 | los equipos dejan de usarlo | firmar ya |
+
+Lo cómodo: **volver a firmar cada dos meses** (1 de enero, marzo, mayo, julio,
+septiembre y noviembre) y siempre que se publique algo. La receta, en
+`castel/nucleo64/firma/LEEME.TXT`, apartado 9.
+
 ### Lo que queda (y más adelante)
 
 - **Las cuentas**: varios usuarios (`/usuarios/NOMBRE`, con su contraseña);
@@ -13103,7 +13130,7 @@ batería entera de Hispa-64 está en la fase 4.
 Lo entero, en `docs/64/SERVIDOR.md` (apartados 15 a 18) y `docs/64/PANEL.md`.
 
 - **Fase 2, el Panel Hispa** (`programas/servidor/panel/`): un programa en C en
-  tres servicios (el panel web, uid 150, en 127.0.0.1:8090; el ayudante de
+  tres servicios (el panel web, uid 150, por un socket de Unix —antes, 127.0.0.1:8090—; el ayudante de
   uid 0, con una lista cerrada de acciones; CRON), con nginx delante en el
   8443 (TLS poscuántico), la entrada con contraseña y 2FA (TOTP), y los
   apartados de aaPanel (Inicio, Servicios, Cortafuegos, Registros, Webs,

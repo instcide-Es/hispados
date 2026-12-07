@@ -34,6 +34,18 @@
 ;  el que antes caduca). Los pone SSHD con los intentos fallidos. Leerlo da
 ;  «vetos=N» y, de los 40 primeros, «vetada=IP SEGUNDOS_QUE_QUEDAN» (un
 ;  /64, «vetada=2001:db8:1:2:0:0:0:0/64 S»).
+;  [servidor] (07/12/2026, lo abierto del P1 del Panel) Los puertos TCP
+;  RESERVADOS para un uid: «reserva=PUERTO/tcp:UID» y «libera=PUERTO/tcp»
+;  (hasta 8). Un puerto reservado solo lo puede ligar (bind, en TCP y en UDP)
+;  ese uid efectivo o uid 0; los demás, EACCES, y no sale nunca como puerto
+;  de salida. (Lo que ya estaba ligado antes de reservar sigue: por eso lo
+;  pone SEGURIDAD en el servicio «cortafuegos», que nginx y php-fpm necesitan.) Así el
+;  puerto del Panel (8443) y el de su reto de acme (8089) son del uid del
+;  nginx del panel (150) aunque ese nginx esté parado: una web comprometida
+;  (PHP o el nginx de las webs, uid 130) no puede escuchar en ellos para
+;  hacerse pasar por el Panel. Lo pone SEGURIDAD al arrancar («cf_reserva»;
+;  en la edición servidor, 8443 y 8089 para el 150 por omisión) y el ayudante
+;  del Panel; «borrar» no las quita. Leerlo da «reservado=8443/tcp:150».
 ;  Todo con el cerrojo de la red (Redcom64.red_m): lo llama la pila con él.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -84,6 +96,88 @@ módulo Cortaf64
     variable vetos: arreglo [MAX_VETOS] de Veto
     variable n_vetos: nat32                     ; los usados (algunos pueden haber caducado)
     público variable cf_vetados: nat64          ; lo que no ha pasado por un veto
+    ; [servidor] los puertos TCP reservados para un uid (el del Panel)
+    constante MAX_RESERVAS = 8
+    tipo Reserva = estructura
+        puerto, uid: nat32                      ; puerto 0: libre
+    fin
+    variable reservas: arreglo [MAX_RESERVAS] de Reserva
+    público variable cf_reservas_negadas: nat64 ; los bind que no se han dejado
+
+    ; ¿puede el uid efectivo «uid» ligar el puerto TCP «puerto»? (uid 0, siempre;
+    ; con el cerrojo de la red, o sin él: solo se leen dos nat32 por reserva)
+    público función cf_puede_ligar(puerto: nat32, uid: nat64): bool
+        variable i: nat32
+        si uid = 0 o puerto = 0 entonces devolver cierto fin
+        i := 0
+        mientras i < MAX_RESERVAS hacer
+            si reservas[i].puerto = puerto y nat64(reservas[i].uid) <> uid entonces
+                cf_reservas_negadas := cf_reservas_negadas + 1
+                devolver falso
+            fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; ¿está reservado (para quien sea)? (los puertos de salida no lo usan)
+    público función cf_reservado(puerto: nat32): bool
+        variable i: nat32
+        i := 0
+        mientras i < MAX_RESERVAS hacer
+            si reservas[i].puerto = puerto y puerto <> 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; «8443/tcp:150» (reservar) o «8443/tcp» (liberar), desde t[i]
+    función orden_reserva(t: puntero a byte, i: nat32, pon: bool): bool
+        variable v, c, u, k, libre: nat32
+        v := 0
+        c := 0
+        mientras t[i] >= '0' y t[i] <= '9' y c < 5 hacer
+            v := v * 10 + nat32(t[i] - '0')
+            i := i + 1
+            c := c + 1
+        fin
+        si c = 0 o v = 0 o v > 65535 entonces devolver falso fin
+        si no tras(t, i, "/tcp") entonces devolver falso fin
+        si no pon entonces
+            si t[i] <> 0 entonces devolver falso fin
+            k := 0
+            mientras k < MAX_RESERVAS hacer
+                si reservas[k].puerto = v entonces reservas[k].puerto := 0 fin
+                k := k + 1
+            fin
+            devolver cierto
+        fin
+        si t[i] <> ':' entonces devolver falso fin
+        i := i + 1
+        u := 0
+        c := 0
+        mientras t[i] >= '0' y t[i] <= '9' y c < 6 hacer
+            u := u * 10 + nat32(t[i] - '0')
+            i := i + 1
+            c := c + 1
+        fin
+        ; (uid 0 no hace falta: ya puede siempre)
+        si c = 0 o u = 0 o u > 65535 o t[i] <> 0 entonces devolver falso fin
+        libre := MAX_RESERVAS
+        k := 0
+        mientras k < MAX_RESERVAS hacer
+            si reservas[k].puerto = v entonces
+                reservas[k].uid := u
+                devolver cierto
+            fin
+            si reservas[k].puerto = 0 y libre = MAX_RESERVAS entonces libre := k fin
+            k := k + 1
+        fin
+        si libre = MAX_RESERVAS entonces devolver falso fin
+        reservas[libre].uid := u
+        reservas[libre].puerto := v
+        devolver cierto
+    fin
 
     ; ---- lo que sale: la respuesta podrá entrar ----
     ; (r_id: la IP de IPv4, o la ficha de la de IPv6)
@@ -628,6 +722,10 @@ módulo Cortaf64
         i := 0
         si tras(t, i, "perdona=") entonces devolver orden_veto(t, i, falso) fin
         i := 0
+        si tras(t, i, "reserva=") entonces devolver orden_reserva(t, i, cierto) fin
+        i := 0
+        si tras(t, i, "libera=") entonces devolver orden_reserva(t, i, falso) fin
+        i := 0
         si tras(t, i, "abrir=") entonces
             si no lee_puerto(t, i, puerto, proto, ámbito) entonces devolver falso fin
             devolver pon_regla(puerto, proto, ámbito)
@@ -838,6 +936,20 @@ módulo Cortaf64
         pon_n(t, k, nat64(cuenta_vetos(ahora)))
         pon_t(t, k, "\n")
         pon_vetos(t, k, ahora)
+        i := 0
+        mientras i < MAX_RESERVAS hacer
+            si reservas[i].puerto <> 0 entonces
+                pon_t(t, k, "reservado=")
+                pon_n(t, k, nat64(reservas[i].puerto))
+                pon_t(t, k, "/tcp:")
+                pon_n(t, k, nat64(reservas[i].uid))
+                pon_t(t, k, "\n")
+            fin
+            i := i + 1
+        fin
+        pon_t(t, k, "reservas_negadas=")
+        pon_n(t, k, cf_reservas_negadas)
+        pon_t(t, k, "\n")
         i := 0
         mientras i < n_reglas hacer
             pon_t(t, k, "abrir=")

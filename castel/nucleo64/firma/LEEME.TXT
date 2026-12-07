@@ -340,3 +340,57 @@ La transición (sin romper a los que ya tienen Hispa-64 instalado):
     parte «firma»). No se cambia sin cambiar de clave.
   - PENDIENTE DE CARLOS: crear la clave ML-DSA-65 de la familia (con la
     receta de arriba).
+
+
+9. La fecha de caducidad del catálogo («caduca=») y la serie inicial
+--------------------------------------------------------------------
+
+DECIDIDO (07/12/2026, Carlos). Cada CATALOGO.TXT lleva, firmada, la línea
+
+    caduca=AAAA-MM-DDThh:mm:ssZ        (UTC)
+
+que pone «catalogo64.py firma» al firmar: 90 DÍAS después, si no se dice
+otra cosa (--dias N, de 1 a 366). ACTUALIZAR:
+
+  - con menos de 30 días por delante (con los 90: desde el día 60), lo usa
+    y AVISA: «El catálogo caduca dentro de N días: quien lo publica tiene
+    que volver a firmarlo...»;
+  - pasada la fecha, lo usa aún 7 días (por los relojes que van mal) con
+    otro aviso;
+  - después, o sin «caduca=», NO LO USA: el equipo deja de actualizarse
+    hasta que haya uno nuevo. Es a propósito: así nadie puede servir para
+    siempre un catálogo viejo (bien firmado) para esconder las
+    actualizaciones de seguridad que vengan después.
+
+Volver a firmar no exige cambiar nada más: la misma carpeta, la misma
+serie; solo cambia la fecha.
+
+    catalogo64.py firma CARPETA PRIVADA_ED PRIVADA_PQ          (90 días)
+    catalogo64.py firma CARPETA PRIVADA_ED PRIVADA_PQ --dias 120
+
+Al firmar dice el calendario, por ejemplo (firmado el 07/12/2026):
+
+    caduca=2027-03-07T...Z
+    calendario: ACTUALIZAR avisa desde el 2027-02-05 (quedan 30 días);
+    vuelva a firmar ANTES del 2027-03-07; después del 2027-03-14 (7 días
+    de margen) los equipos dejan de usarlo
+
+CALENDARIO PARA CARLOS (con los 90 de siempre):
+
+    día 0     firmar y publicar CATALOGO.TXT y CATALOGO.FIR
+    día 60    ACTUALIZAR empieza a avisar en los equipos: hay que firmar
+    día 60-89 volver a firmar (en el equipo sin red, si la clave ML-DSA-65
+              vive allí) y publicar; con eso, otros 90 días
+    día 90    caduca; día 97, los equipos dejan de usarlo
+
+    Lo más cómodo: volver a firmar CADA DOS MESES aunque no haya nada
+    nuevo (el día 1 de enero, marzo, mayo, julio, septiembre y noviembre,
+    por ejemplo), y siempre que se publique algo. Así nunca llega el aviso.
+
+La serie inicial: DECIDIDO (07/12/2026). La imagen del usuario lleva en la
+unidad /ACTUALIZA.SER, la serie del catálogo publicado cuando se hizo:
+imagen.sh con SERIE_CATALOGO=N o CATALOGO_PUBLICADO=ruta/CATALOGO.TXT. Es
+OBLIGATORIA: sin ella imagen.sh no hace la imagen del usuario (un equipo
+recién instalado aceptaría cualquier catálogo de antes, por viejo que
+fuera). Solo las imágenes de pruebas van sin ella (las de MODO prueba, y la
+«solo de pruebas» con CLAVE_PQ_PENDIENTE=1, que lo dice).

@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# panel.servicio - el Panel Hispa: PANELD (docs/64/PANEL.md), en 127.0.0.1:8090,
-# con nginx delante (TLS, puerto 8443). Su carpeta: /casa/.servicios/panel.
-descripcion=El Panel Hispa (la web de administración, en 127.0.0.1:8090; nginx delante)
+# panel.servicio - el Panel Hispa: PANELD (docs/64/PANEL.md), solo por su socket
+# de Unix, con su nginx delante (nginx-panel: TLS, puerto 8443). Su carpeta: /casa/.servicios/panel.
+descripcion=El Panel Hispa (la web de administración; su nginx delante, en el 8443)
 orden=PANEL --servicio
 usuario=panel
 necesita=panel-ayudante

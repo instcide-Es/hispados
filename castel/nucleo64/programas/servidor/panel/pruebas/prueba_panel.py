@@ -302,9 +302,25 @@ j = n.api('webs')
 w = [x for x in j['datos'].get('webs', []) if x['dominio'] == 'ejemplo.es']
 mira(w and w[0]['php'] == 1 and w[0]['www'] == 1 and w[0]['redir'] == 'https://otra.es/nueva' and w[0]['cert'] == 0, 'la lista de webs: ejemplo.es con PHP, www y la redirección, sin certificado', j)
 if modo == 'anfitrion':
-    sc = open(A + '/webs/ejemplo.es/sitio.conf').read()
-    mira('server_name ejemplo.es www.ejemplo.es;' in sc and 'return 301 https://otra.es/nueva;' in sc and 'fastcgi_pass 127.0.0.1:9000;' in sc and 'listen 443' not in sc,
-         'su sitio.conf: server_name con www, la redirección, PHP por 127.0.0.1:9000 y sin 443 (sin certificado)', sc)
+    # (07/12/2026, lo abierto del P1) su «server», donde solo escribe uid 0
+    SC = A + '/casa/.conf/nginx-webs/ejemplo.es.conf'
+    sc = open(SC).read()
+    mira('server_name ejemplo.es www.ejemplo.es;' in sc and 'return 301 https://otra.es/nueva;' in sc and 'fastcgi_pass 127.0.0.1:9000;' in sc and 'listen 443' not in sc
+         and not os.path.exists(A + '/webs/ejemplo.es/sitio.conf'),
+         'su «server» (.conf/nginx-webs/ejemplo.es.conf, no dentro de la web): server_name con www, la redirección, PHP por 127.0.0.1:9000 y sin 443 (sin certificado)', sc)
+    # lo que ponga una web comprometida en su panel.txt ya no manda
+    open(A + '/webs/ejemplo.es/panel.txt', 'w').write('php=no\nwww=no\nhttps=si\nredir=\n')
+    j = n.api('webs')
+    w = [x for x in j['datos'].get('webs', []) if x['dominio'] == 'ejemplo.es']
+    mira(w and w[0]['php'] == 1 and w[0]['www'] == 1 and w[0]['redir'] == 'https://otra.es/nueva',
+         'P1: un panel.txt cambiado dentro de la web (php=no, sin redirección) no cambia nada: valen los ajustes del ayudante', j)
+    # un «server» cambiado (o uno de más) se rehace antes de recargar nginx
+    open(SC, 'a').write('server { listen 8443; }\n')
+    open(A + '/casa/.conf/nginx-webs/intruso.es.conf', 'w').write('server { listen 8443; }\n')
+    j = n.api('web-cambia', {'dominio': 'ejemplo.es', 'php': 'si'})
+    sc2 = open(SC).read()
+    mira(j['estado'] == 'bien' and sc2 == sc and not os.path.exists(A + '/casa/.conf/nginx-webs/intruso.es.conf'),
+         'P1: un «server» cambiado a mano (con «listen 8443») y otro de más: antes de recargar, se rehace el bueno y el de más, fuera', (j, sc2[-200:]))
 j = n.api('archivo-escribe', {'ruta': 'ejemplo.es/publico/hola.txt', 'texto': 'hola, ñandú\n'})
 j2 = n.api('archivo-lee', {'ruta': 'ejemplo.es/publico/hola.txt'})
 mira(j['estado'] == 'bien' and j2['datos'].get('texto') == 'hola, ñandú\n', 'Archivos: escribir y leer un texto (con ñ)', (j, j2))

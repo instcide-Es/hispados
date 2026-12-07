@@ -27,6 +27,11 @@
  *   cf_ping=si|no       (si)     contestar al ping
  *   cf_tunel=confia|normal (confia)  lo que llega por Tailscale o WireGuard, todo
  *   cf_abrir=22/tcp:local,...    puertos abiertos (todos|local|tunel)
+ *   cf_reserva=8443/tcp:150,...  [servidor] puertos TCP que solo puede ligar ese
+ *                                uid (y uid 0): en la edición servidor, por
+ *                                omisión, el del Panel (8443) y el de su reto
+ *                                de acme (8089), para el nginx del panel (150);
+ *                                lo cambia el ayudante del Panel con el puerto
  *   escudo=si|no        (si)     el Escudo al momento (ESCUDOD)
  *   sshd=si|no          (no)     dejar entrar por SSH (SSHD)
  *   sshd_puerto=22
@@ -98,6 +103,10 @@ static const char *pord(const char *c)
 		return "si";
 	if (servidor() && !strcmp(c, "sshd_desde"))
 		return "todos";
+	/* (07/12/2026) el puerto del Panel y el de su reto, solo del nginx del
+	 * panel (uid 150), aunque esté parado: ni PHP ni el nginx de las webs */
+	if (!strcmp(c, "cf_reserva"))
+		return servidor() ? "8443/tcp:150,8089/tcp:150" : "";
 	static const char *d[][2] = { { "cortafuegos", "si" }, { "cf_ping", "si" }, { "cf_tunel", "confia" }, { "cf_abrir", "" },
 		{ "escudo", "si" }, { "sshd", "no" }, { "sshd_puerto", "22" }, { "sshd_desde", "local" }, { "sshd_contrasena", "si" } };
 	unsigned i;
@@ -203,6 +212,8 @@ static int vale(const char *c, const char *v)
 	}
 	if (!strcmp(c, "cf_abrir"))
 		return strspn(v, "0123456789/tcpudp:todosloaclunel,") == strlen(v) && strlen(v) < 150;
+	if (!strcmp(c, "cf_reserva"))
+		return strspn(v, "0123456789/tcp:,") == strlen(v) && strlen(v) < 150;
 	return 0;
 }
 
@@ -454,14 +465,25 @@ static int aplica_cortafuegos(void)
 {
 	char t[1200], ab[200], *c, *s;
 	int k = 0, f, r;
-	k += snprintf(t + k, sizeof t - k, "borrar\nactivo=%s\nping=%s\ntunel=%s\n", si("cortafuegos") ? "si" : "no", si("cf_ping") ? "si" : "no",
+#define PON(...) do { if (k < (int)sizeof t) k += snprintf(t + k, sizeof t - k, __VA_ARGS__); } while (0)
+	PON("borrar\nactivo=%s\nping=%s\ntunel=%s\n", si("cortafuegos") ? "si" : "no", si("cf_ping") ? "si" : "no",
 		      !strcmp(val("cf_tunel"), "normal") ? "normal" : "confia");
 	copia(ab, val("cf_abrir"), sizeof ab);
 	for (c = strtok_r(ab, ",", &s); c; c = strtok_r(0, ",", &s))
 		if (c[0])
-			k += snprintf(t + k, sizeof t - k, "abrir=%s\n", c);
+			PON("abrir=%s\n", c);
 	if (si("sshd"))
-		k += snprintf(t + k, sizeof t - k, "abrir=%s/tcp:%s\n", val("sshd_puerto"), val("sshd_desde"));
+		PON("abrir=%s/tcp:%s\n", val("sshd_puerto"), val("sshd_desde"));
+	/* (las reservas: «borrar» no las quita; una mal escrita, el núcleo la rechaza) */
+	copia(ab, val("cf_reserva"), sizeof ab);
+	for (c = strtok_r(ab, ",", &s); c; c = strtok_r(0, ",", &s))
+		if (c[0])
+			PON("reserva=%s\n", c);
+#undef PON
+	if (k >= (int)sizeof t) {
+		printf("SEGURIDAD: demasiadas reglas para el cortafuegos\n");
+		return -1;
+	}
 	f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
 	if (f < 0) {
 		printf("SEGURIDAD: no se abre /dev/cortafuegos: %s\n", strerror(errno));
@@ -698,7 +720,7 @@ static int orden(int argc, char **argv)
 		       "  SEGURIDAD                   cómo está\n"
 		       "  SEGURIDAD --ventana         la ventana\n"
 		       "  SEGURIDAD pon CLAVE=VALOR   cambiarlo (administrador): cortafuegos, cf_ping, cf_tunel,\n"
-		       "                              cf_abrir, escudo, sshd, sshd_puerto, sshd_desde, sshd_contrasena\n"
+		       "                              cf_abrir, cf_reserva, escudo, sshd, sshd_puerto, sshd_desde, sshd_contrasena\n"
 		       "  SEGURIDAD cortafuegos       lo que dice el núcleo del cortafuegos\n");
 		return argv[0][0] == '-' && strcmp(argv[0], "--ayuda") ? 1 : 0;
 	}

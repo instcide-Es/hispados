@@ -13,7 +13,8 @@
  * para mal. La Ed25519 va primero: el ACTUALIZAR de antes (que solo mira
  * la primera línea) sigue aceptando un CATALOGO.FIR con las dos.
  * Y firmacat_vigente(): el catálogo tiene que traer «caduca=» (firmada) y no
- * haber pasado de ella (con 3 días de margen): uno viejo, aunque esté bien
+ * haber pasado de ella (con 7 días de margen; y avisa cuando le quedan menos
+ * de 30): uno viejo, aunque esté bien
  * firmado, no sirve para siempre (contra el catálogo «congelado»).
  * Lo usa ACTUALIZAR (actualizar.c) y lo prueba pruebas_servidor.sh (la
  * parte «firma»), en el anfitrión, con este mismo archivo. */
@@ -218,6 +219,14 @@ int firmacat_vigente(const uint8_t *cat, size_t n, int64_t ahora, int64_t *caduc
 			 FIRMACAT_MARGEN / 86400);
 		snprintf(corto, cabe_corto, "el catálogo ha caducado hace menos de %d días (se usa)", FIRMACAT_MARGEN / 86400);
 		return 1;
+	}
+	if (c - ahora < FIRMACAT_AVISO) {
+		int64_t d = (c - ahora + 86399) / 86400;
+
+		snprintf(por, cabe, "El catálogo caduca dentro de %lld día%s: quien lo publica tiene que volver a firmarlo (catalogo64.py firma) antes de esa fecha, o este equipo dejará de actualizarse.",
+			 (long long)d, d == 1 ? "" : "s");
+		snprintf(corto, cabe_corto, "el catálogo caduca dentro de %lld días (se usa)", (long long)d);
+		return 2;
 	}
 	por[0] = corto[0] = 0;
 	return 0;

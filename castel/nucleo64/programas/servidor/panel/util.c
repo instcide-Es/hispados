@@ -357,7 +357,9 @@ void jb_txt(jb *j, const char *s)
 }
 void jb_fmt(jb *j, const char *fmt, ...)
 {
-	char t[2048];
+	/* (07/12/2026) sin cortar: antes, a los 2047 octetos, en silencio (la
+	 * configuración del nginx del panel salía cortada y nginx no arrancaba) */
+	char t[2048], *g;
 	va_list a;
 	int n;
 	va_start(a, fmt);
@@ -365,9 +367,20 @@ void jb_fmt(jb *j, const char *fmt, ...)
 	va_end(a);
 	if (n < 0)
 		return;
-	if (n >= (int)sizeof t)
-		n = sizeof t - 1;
-	jb_pon(j, t, n);
+	if (n < (int)sizeof t) {
+		jb_pon(j, t, n);
+		return;
+	}
+	g = malloc((size_t)n + 1);
+	if (!g) {
+		j->mal = 1;
+		return;
+	}
+	va_start(a, fmt);
+	vsnprintf(g, (size_t)n + 1, fmt, a);
+	va_end(a);
+	jb_pon(j, g, n);
+	free(g);
 }
 static void coma(jb *j)
 {

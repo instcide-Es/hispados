@@ -15,8 +15,9 @@
  *    viejas): la última vista, en /sistema/ACTUALIZA.SER (y, como poco, la
  *    de la unidad, /ACTUALIZA.SER: la del catálogo de cuando se hizo la
  *    imagen). «caduca=» (UTC; la pone catalogo64.py al firmar): pasada
- *    (con 3 días de margen) o sin ella, el catálogo no vale (contra el que
- *    sirve siempre el mismo catálogo viejo para esconder las actualizaciones).
+ *    (con 7 días de margen) o sin ella, el catálogo no vale (contra el que
+ *    sirve siempre el mismo catálogo viejo para esconder las actualizaciones);
+ *    cuando le quedan menos de 30 (90 por omisión: desde el día 60), avisa.
  *    Lo que se baja a la memoria (el catálogo y su firma), 4 MB como mucho.
  *        HISPA64-CATALOGO 1
  *        serie=N
@@ -486,13 +487,17 @@ static int lee_catalogo(void)
 			free(cat);
 			return -1;
 		}
-		if (r > 0)
+		if (r == 1)
 			ui_dice("aviso: %s", por);
 		else {
 			time_t tc = (time_t)cad;
 			struct tm g;
 			char f[40] = "?";
 
+			if (r == 2) {	/* (vale, pero le quedan menos de 30 días) */
+				ui_aviso("%s", por);
+				ui_dice("aviso: %s", corto);
+			}
 			if (gmtime_r(&tc, &g))
 				strftime(f, sizeof f, "%Y-%m-%d %H:%M UTC", &g);
 			ui_dice("el catálogo vale hasta el %s", f);

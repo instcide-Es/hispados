@@ -74,6 +74,12 @@ export HISPA_PANEL_PRUEBA=1 HISPA_CASA=$C HISPA_PANEL_SOCK=$C/.servicios/panel/a
 mkdir -p "$A/webs/_panel/certificado"
 printf 'server { listen 8443 ssl; }\n' > "$A/webs/_panel/sitio.conf"
 printf 'clave-vieja\n' > "$A/webs/_panel/certificado/clave.pem"
+# (07/12/2026, lo abierto del P1) una web de antes, con su sitio.conf dentro
+# (del uid de PHP) y su panel.txt: al arrancar, sus ajustes y su «server» pasan
+# a donde solo escribe uid 0, y el sitio.conf de dentro, fuera
+mkdir -p "$A/webs/vieja.es/publico" "$A/webs/vieja.es/certificado"
+printf 'php=si\nwww=si\nhttps=no\nredir=\n' > "$A/webs/vieja.es/panel.txt"
+printf 'server { listen 8443 ssl; server_name panel; }\n' > "$A/webs/vieja.es/sitio.conf"
 export HISPA_SERV_DIRS=$A/srv HISPA_SERV_ESTADO=$A/estado HISPA_SERV_CONTROL=$A/ctl HISPA_SERV_PUBLICO=$A/pub HISPA_SERV_SIN_SERIE=1 HISPA_SERV_PRUEBA=1 HISPA_SERV_ADMIN_UID=$(id -u)
 mkdir -p "$A/estado"
 lanza "$A/gestor.txt" "$A/bin/SERVICIO" --gestor
@@ -82,7 +88,7 @@ lanza "$A/ayudante.txt" "$A/bin/PANEL" --ayudante
 espera "$A/ayudante.txt" "el ayudante del panel, en" 30
 P1=$((20000 + RANDOM % 20000)); P2=$((P1 + 1))
 lanza "$A/paneld.txt" "$A/bin/PANEL" --servicio --puerto "$P1" --directo "127.0.0.1:$P2"
-if espera "$A/paneld.txt" "el panel, en 127.0.0.1:$P1 .*nginx por $C/.servicios/panel/nginx.sock, solo del uid $(id -u)" 15 && grep -q "solo para el uid" "$A/ayudante.txt" \
+if espera "$A/paneld.txt" "el panel, en marcha .*nginx por $C/.servicios/panel/nginx.sock, solo del uid $(id -u)" 15 && grep -q -- "--puerto: también por TCP en 127.0.0.1:$P1 (solo para pruebas)" "$A/paneld.txt" && grep -q "solo para el uid" "$A/ayudante.txt" \
    && [ -S "$C/.servicios/panel/nginx.sock" ] && [ "$(stat -c %a "$C/.servicios/panel/nginx.sock")" = 600 ]; then
   ok "[arranque] el gestor, el ayudante (su socket, solo para un uid) y PANELD (127.0.0.1:$P1 y, con --directo, :$P2; el nginx del panel, por su socket de Unix 0600, solo de su uid)"
 else ko "[arranque] $(tail -2 "$A/ayudante.txt" "$A/paneld.txt" | paste -sd ' ')"; fi
@@ -91,6 +97,18 @@ if [ ! -e "$A/webs/_panel" ] && [ -n "$pv" ] && [ -f "$pv/sitio.conf" ] && [ ! -
    && grep -q "webs/_panel (el nginx del panel de antes" "$A/ayudante.txt"; then
   ok "[auditoría A1] al arrancar, el webs/_panel de antes (del uid de PHP), fuera: a la papelera de las webs sin su clave; el nginx del panel, pendiente de hacerse en su sitio"
 else ko "[auditoría A1] webs/_panel: $(ls -la "$A/webs" "$pv" 2>&1 | paste -sd ' ' | cut -c1-300)"; fi
+# (07/12/2026) lo abierto del P1: los «server» de las webs, fuera de su alcance
+NW=$C/.conf/nginx-webs
+if [ ! -e "$A/webs/vieja.es/sitio.conf" ] && [ -f "$NW/vieja.es.conf" ] && grep -q "server_name vieja.es www.vieja.es;" "$NW/vieja.es.conf" \
+   && ! grep -q "8443" "$NW/vieja.es.conf" && grep -q "fastcgi_pass 127.0.0.1:9000;" "$NW/vieja.es.conf" \
+   && [ "$(stat -c %a "$NW")" = 755 ] && [ "$(stat -c %a "$NW/vieja.es.conf")" = 644 ] \
+   && [ "$(stat -c %a "$C/.hispa/panel/webs/vieja.es.txt")" = 600 ] && grep -q "^php=si$" "$C/.hispa/panel/webs/vieja.es.txt" \
+   && grep -q "^vieja.es.conf [0-9a-f]\{64\}$" "$C/.hispa/panel/nginx-webs.hash" && grep -q "sitio.conf de dentro de las webs, quitados" "$A/ayudante.txt"; then
+  ok "[P1, webs] al arrancar, una web de antes: sus ajustes (de su panel.txt) a .hispa/panel/webs (600), su «server» a .conf/nginx-webs (755/644, sin el «listen 8443» que traía) con su BLAKE2b apuntado; el sitio.conf de dentro de la web, fuera"
+else ko "[P1, webs] al arrancar: $(ls -la "$NW" "$A/webs/vieja.es" 2>&1 | paste -sd ' ' | cut -c1-400)"; fi
+if grep -q "^reserva=8443/tcp:150$" "$A/cf.txt" && grep -q "^reserva=8089/tcp:150$" "$A/cf.txt" && grep -q "los puertos 8443 y 8089, reservados para el nginx del panel (uid 150)" "$A/ayudante.txt"; then
+  ok "[P1, puertos] al arrancar, el ayudante reserva en el núcleo el 8443 y el 8089 para el nginx del panel («reserva=8443/tcp:150»)"
+else ko "[P1, puertos] $(grep reserva "$A/cf.txt" | paste -sd ' ') | $(grep -i reserv "$A/ayudante.txt" | tail -2 | paste -sd ' ')"; fi
 
 # ---- de punta a punta ----
 timeout 600 python3 -I "$AQUI/prueba_panel.py" anfitrion "http://127.0.0.1:$P2" "$A" "$A/bin/PANEL" > "$A/py.txt" 2>&1
@@ -113,7 +131,7 @@ printf '# copias\nweb-diaria|web:ejemplo.es|15 3 * * *|2\n' > "$C/.hispa/panel/c
 for i in 1 2 3; do "$A/bin/PANEL" --copia web-diaria > "$A/copia$i.txt" 2>&1; sleep 1.1; done
 n=$(ls "$C/copias" 2> /dev/null | grep -c '^web-diaria-.*\.tar$')
 t=$(ls "$C/copias"/web-diaria-*.tar 2> /dev/null | tail -1)
-if [ "$n" = 2 ] && tar tf "$t" 2> /dev/null | grep -q "^publico/index.html$" && tar tf "$t" | grep -q "^sitio.conf$" && tar xOf "$t" publico/binario.bin | cmp -s - "$A/webs/ejemplo.es/publico/binario.bin"; then
+if [ "$n" = 2 ] && tar tf "$t" 2> /dev/null | grep -q "^publico/index.html$" && tar tf "$t" | grep -q "^panel.txt$" && tar xOf "$t" publico/binario.bin | cmp -s - "$A/webs/ejemplo.es/publico/binario.bin"; then
   ok "[copias] «PANEL --copia web-diaria» tres veces: un tar de la web (tar lo lee; el binario, igual) y se guardan 2 (guardar=2)"
 else ko "[copias] $n | $(cat "$A/copia3.txt" | paste -sd ' ')"; fi
 
@@ -130,11 +148,13 @@ E
 printf '#!/bin/sh\nexec %s "$@"\n' "$(command -v openssl)" > "$A/bin/OPENSSL"
 chmod +x "$A/bin/NGINX" "$A/bin/OPENSSL"
 "$A/bin/PANEL" nginx > "$A/nginx1.txt" 2>&1
-sv=$("$A/bin/SERVICIO" estado nginx-panel 2>&1)
+# (el gestor lo arranca al leer su .servicio: con un plazo)
+for _ in $(seq 1 30); do sv=$("$A/bin/SERVICIO" estado nginx-panel 2>&1); grep -q "en marcha" <<< "$sv" && break; sleep 0.5; done
 if grep -q "El panel, detrás de su nginx" "$A/nginx1.txt" && [ -f "$NC" ] && grep -qF "proxy_pass http://unix:$C/.servicios/panel/nginx.sock:;" "$NC" \
-   && grep -qF "ssl_certificate_key $NP/clave.pem;" "$NC" && grep -qF "proxy_set_header X-Real-IP \$remote_addr;" "$NC" && ! grep -q "X-Hispa-Nginx\|webs" "$NC" \
+   && grep -qF "ssl_certificate_key $NP/clave.pem;" "$NC" && grep -qF "proxy_set_header X-Real-IP \$remote_addr;" "$NC" && ! grep -q "X-Hispa-Nginx\|/webs" "$NC" \
    && openssl pkey -in "$NP/clave.pem" -noout 2> /dev/null && [ "$(openssl x509 -in "$NP/fullchain.pem" -noout -pubkey | sha256sum)" = "$(openssl pkey -in "$NP/clave.pem" -pubout | sha256sum)" ] \
    && grep -q "^usuario=panel$" "$A/srv/nginx-panel.servicio" && grep -qF "orden=NGINX -p $NP/ -c $NC" "$A/srv/nginx-panel.servicio" \
+   && [ "$(tail -c 2 "$NC")" = "}" ] && [ "$(tr -cd '{' < "$NC" | wc -c)" = "$(tr -cd '}' < "$NC" | wc -c)" ] && grep -q "listen 127.0.0.1:8089;" "$NC" \
    && grep -qF -- "-t -p $NP/ -c $NC" "$A/nginx-llamadas.txt" && grep -qF -- "-s reload -p $NP/ -c $NC" "$A/nginx-llamadas.txt" && grep -q "en marcha" <<< "$sv"; then
   ok "[auditoría A1] el nginx del panel, aparte: su configuración en $C/.conf/nginx-panel (de root; sin secretos: a PANELD por el socket de Unix y X-Real-IP), su clave y su certificado (EC, el par bueno) en su carpeta (del uid «panel»), su .servicio (usuario=panel), nginx -t y -s reload, y el gestor lo tiene en marcha"
 else ko "[auditoría A1] el nginx del panel: $(tail -3 "$A/nginx1.txt" | paste -sd ' ' | cut -c1-300) | $(head -3 "$A/nginx-llamadas.txt" 2> /dev/null | paste -sd '|') | $sv"; fi
@@ -280,7 +300,7 @@ if grep -q "^bases bien .*\"tienda\"" "$A/mas.txt" && grep -q "^crea bien [0-9a-
   else ko "[bases] restaurar: $(grep restaura "$A/mas.txt" | paste -sd '|')"; fi
 else ko "[bases] $(head -4 "$A/mas.txt" | paste -sd '|' | cut -c1-400)"; fi
 if grep -q '^mira bien .*"nombre": "tienda.es".*"dominio": "tienda.es", "www": 1' "$A/mas.txt" && grep -q '"nombre": "mala;include /etc", "no"' "$A/mas.txt" \
-   && grep -q '^importa bien Importado: 2 webs' "$A/mas.txt" && [ -f "$A/webs/tienda.es/sitio.conf" ] && grep -q "server_name tienda.es www.tienda.es;" "$A/webs/tienda.es/sitio.conf" \
+   && grep -q '^importa bien Importado: 2 webs' "$A/mas.txt" && [ -f "$C/.conf/nginx-webs/tienda.es.conf" ] && grep -q "server_name tienda.es www.tienda.es;" "$C/.conf/nginx-webs/tienda.es.conf" \
    && [ -f "$A/webs/blog.com/publico/index.html" ] && grep -q '^basura mal' "$A/mas.txt" && grep -q 'CREATE DATABASE `tienda_db`' "$A/mariadb.txt"; then
   ok "[importar] un default.db de aaPanel (SQLite, leído en memoria por un hijo de solo leer): 3 webs (una con un nombre malo, fuera) y 2 bases (una mala, fuera); importadas tienda.es (con www) y blog.com, y la base tienda_db; algo que no es SQLite, no"
 else ko "[importar] $(grep -E '^(mira|importa|basura)' "$A/mas.txt" | cut -c1-300 | paste -sd '|')"; fi

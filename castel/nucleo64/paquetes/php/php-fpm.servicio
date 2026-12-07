@@ -9,6 +9,8 @@ descripcion=PHP para las webs (PHP-FPM, en 127.0.0.1:9000)
 orden=PHP-FPM -F -O -p /casa/.servicios/php-fpm -y /php-fpm.conf -c /php.ini
 entorno=PHP_INI_SCAN_DIR=/casa/.conf/php
 usuario=web
+# (07/12/2026) después del cortafuegos: que los puertos del Panel ya estén reservados
+necesita=cortafuegos
 limite_procesos=64
 reinicio=siempre
 espera=2

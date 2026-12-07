@@ -42,7 +42,7 @@ setsid timeout 1800 qemu-system-x86_64 $KV -smp 2 -m 1024 -kernel "$T/HISPA64.BI
   -drive file="$D",if=none,id=n0,format=raw -device nvme,drive=n0,serial=casa \
   -nic user,model=e1000,hostfwd=tcp:127.0.0.1:$PX-:8091 > "$Q/qemu.txt" 2>&1 < /dev/null &
 PG=$!
-for _ in $(seq 1 240); do iconv -f CP437 -t UTF-8 "$Q/serie.txt" 2> /dev/null | grep -q "el panel, en 127.0.0.1:8090" && break; sleep 0.5; done
+for _ in $(seq 1 240); do iconv -f CP437 -t UTF-8 "$Q/serie.txt" 2> /dev/null | grep -q "el panel, en marcha" && break; sleep 0.5; done
 echo "listo $SEC"
 for _ in $(seq 1 1800); do [ -f "$Q/fin" ] && break; kill -0 "$PG" 2> /dev/null || break; sleep 1; done
 [ "$PG" -gt 1 ] && kill -- -"$PG" 2> /dev/null

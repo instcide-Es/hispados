@@ -1712,7 +1712,7 @@ módulo Ip64
         mientras k < 16384 hacer
             puerto_sig := (puerto_sig + 1) mod 16384
             p := 49152 + puerto_sig
-            si no puerto_usado(tipo_, proto, 0, p) entonces devolver p fin
+            si no puerto_usado(tipo_, proto, 0, p) y no cf_reservado(p) entonces devolver p fin
             k := k + 1
         fin
         devolver 0

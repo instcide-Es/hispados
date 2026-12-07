@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/servidor/panel/panel.c - el Panel Hispa (docs/64/PANEL.md):
  *
- *   PANEL --servicio [--puerto 8090] [--directo IP:PUERTO]   PANELD (uid 150)
+ *   PANEL --servicio [--puerto 8090] [--directo IP:PUERTO]   PANELD (uid 150; los dos, solo pruebas)
  *   PANEL --ayudante                 el ayudante (uid 0)
  *   PANEL --cron                     CRON, las tareas programadas (uid 0)
  *   PANEL --copia NOMBRE             hacer la copia programada NOMBRE (uid 0)

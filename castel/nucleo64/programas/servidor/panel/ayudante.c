@@ -2314,6 +2314,50 @@ int ayudante_consola(int argc, char **argv)
  * lo de por omisión: solo Tailscale o WireGuard, y 127.0.0.1; desde=todos, la
  * casilla de Seguridad). Al arrancar (y al poner nginx delante) se mira lo
  * guardado en seguridad.txt y se arregla si dice otra cosa. ---- */
+/* (07/12/2026, lo abierto del P1) el puerto del panel y el de su reto de acme,
+ * RESERVADOS en el núcleo para el nginx del panel (uid 150): aunque esté
+ * parado, ni PHP ni el nginx de las webs (uid 130) pueden escuchar en ellos
+ * para hacerse pasar por el Panel (bind: EACCES). SEGURIDAD ya los reserva al
+ * arrancar (cf_reserva; 8443 y 8089 por omisión en la edición servidor); aquí,
+ * otra vez (por si el puerto del panel no es el de por omisión) y, si no es
+ * el 8443, se guarda en cf_reserva para el próximo arranque */
+static void reserva_puertos(void)
+{
+	char l[160], rs[400], g[200], quiere[80], t[120], sal[2000];
+	const char *seg = p_env("HISPA_SEGURIDAD"), *argv[4];
+	snprintf(l, sizeof l, "reserva=%d/tcp:%d\nreserva=%d/tcp:%d\n", aj_puerto, PANEL_UID, PANEL_PUERTO_RETO, PANEL_UID);
+	if (cf_orden(l) < 0)
+		p_apunta("al arrancar: el núcleo no reserva los puertos %d y %d para el nginx del panel (%s)", aj_puerto, PANEL_PUERTO_RETO, strerror(errno));
+	else
+		p_apunta("al arrancar: los puertos %d y %d, reservados para el nginx del panel (uid %d): nadie más puede escuchar en ellos", aj_puerto,
+			 PANEL_PUERTO_RETO, PANEL_UID);
+	snprintf(quiere, sizeof quiere, "%d/tcp:%d,%d/tcp:%d", aj_puerto, PANEL_UID, PANEL_PUERTO_RETO, PANEL_UID);
+	if (seg && seg[0])
+		copia(rs, seg, sizeof rs);
+	else
+		snprintf(rs, sizeof rs, "%s/.hispa/seguridad.txt", p_casa());
+	g[0] = 0;
+	{
+		char *x = lee_archivo(rs, 1 << 16, 0), *e, *qq;
+		if (x) {
+			for (e = strtok_r(x, "\n", &qq); e; e = strtok_r(0, "\n", &qq))
+				if (!strncmp(e, "cf_reserva=", 11))
+					copia(g, e + 11, sizeof g);
+			free(x);
+		}
+	}
+	/* (sin la línea, SEGURIDAD pone la de por omisión: vale si es el 8443) */
+	if (!strcmp(g, quiere) || (!g[0] && aj_puerto == 8443) || !hay_prog("SEGURIDAD"))
+		return;
+	snprintf(t, sizeof t, "cf_reserva=%s", quiere);
+	argv[0] = prog("SEGURIDAD");
+	argv[1] = "pon";
+	argv[2] = t;
+	argv[3] = 0;
+	if (ejecuta(argv, 0, "/", sal, sizeof sal, 30) != 0)
+		p_apunta("las reservas del panel: SEGURIDAD dice: %s", sal);
+}
+
 void asegura_puerto(int al_arrancar)
 {
 	char g[400], quiere[40], n[600], sal[2000], *e, *q, t[400];
@@ -2408,7 +2452,9 @@ int ayudante_main(void)
 		snprintf(r, sizeof r, "%s/nginx.secreto", p_dir_panel());
 		unlink(r);
 	}
+	reserva_puertos();
 	panel_viejo_fuera();
+	webs_sitios_al_arrancar();
 	php_webs_ini();
 	/* [fase 3] lo que dejó la primera entrada (nginx delante del panel) */
 	ayudante_pendiente();

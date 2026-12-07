@@ -103,6 +103,7 @@ const char *panel_clave(void);		/* /casa/.servicios/nginx-panel/clave.pem */
 void panel_viejo_fuera(void);		/* webs/_panel (lo de antes), fuera */
 void php_webs_ini(void);		/* /casa/.conf/php/webs.ini: [PATH=] con el open_basedir de cada web */
 void asegura_puerto(int al_arrancar);
+void webs_sitios_al_arrancar(void);	/* (ayu_webs.c) las webs de antes, y sus «server» mirados */
 int panel_puerto_publico(void);		/* el de nginx (8443) */
 /* [fase 3] abrir un puerto en el cortafuegos (cf_abrir, con SEGURIDAD): 0 bien (sal: lo que dice) */
 int cortafuegos_abre(int puerto, const char *proto, const char *desde, char *sal, size_t cabe);
