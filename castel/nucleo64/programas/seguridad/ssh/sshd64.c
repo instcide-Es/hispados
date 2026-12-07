@@ -93,7 +93,14 @@
 
 #define VENTANA 262144
 #define MAX_TROZO 32768
-#define MAX_A_LA_VEZ 4
+/* (auditoría 07/12/2026, ALTO) antes, 4 para todo el equipo, y una IP los
+ * ocupaba sin mandar nada (60 s cada vez) sin que contara para los vetos:
+ * nadie más entraba. Ahora 8 en total (cada entrada hace un Argon2id de
+ * 64 MB: 8 son 512 MB como mucho), 2 por IP, y lo que se queda callado
+ * cuenta para los vetos (monitor) */
+#define MAX_A_LA_VEZ 8
+#define MAX_POR_IP 2
+#define CALLADA_S 10	/* s: una conexión que dura esto sin intercambio, a los vetos */
 
 extern char **environ;
 
@@ -190,7 +197,11 @@ static void veta(const dirip *ip, u32 s)
 	char t[64], l[100];
 	int f, k;
 	dir_a_texto(ip, t, sizeof t);
-	k = snprintf(l, sizeof l, "veta=%s:%u\n", t, s);
+	/* (auditoría 07/12/2026, ALTO) la IPv6, entre corchetes: es lo que
+	 * entiende /dev/cortafuegos (cortaf64.cas, orden_veto); sin ellos, los
+	 * segundos se leían como un grupo más de la dirección, la orden daba
+	 * EINVAL y una IPv6 no se vetaba nunca */
+	k = snprintf(l, sizeof l, es_v4(ip) ? "veta=%s:%u\n" : "veta=[%s]:%u\n", t, s);
 	f = open("/dev/cortafuegos", O_WRONLY | O_CLOEXEC);
 	if (f < 0 || write(f, l, k) != k)
 		h_apunta("%s: no se puede vetar en el cortafuegos (%s)", t, strerror(errno));
@@ -1272,7 +1283,7 @@ static int monitor(int mfd, pid_t red, u32 s)
 	static u8 d[MP_MAX];
 	static struct ssh T;
 	u8 t, sesion_id[32], hs[64], firma[64], r;
-	u32 n, limite = h_tics() + 125 * h_hz;
+	u32 n, desde = h_tics(), limite = desde + 60 * h_hz;	/* (antes, 125 s) */
 	int hay_sesion = 0, entra = -2, malas = 0, firmas = 0, st;
 	char u[64];
 	pid_t ses;
@@ -1357,6 +1368,13 @@ static int monitor(int mfd, pid_t red, u32 s)
 			break;
 		} else
 			break;
+	}
+	/* (auditoría 07/12/2026) callada CALLADA_S s o más sin llegar al
+	 * intercambio: también cuenta para los vetos (antes no contaba nada que
+	 * no llegara al intercambio, y así se ocupaban los huecos gratis) */
+	if (!hay_sesion && entra == -2 && h_tics() - desde >= CALLADA_S * h_hz) {
+		h_apunta("%s: %u s sin hablar: cuenta como intento", ip_otro, (h_tics() - desde) / h_hz);
+		hay_sesion = 1;
 	}
 	if (entra == -2 || t != 'S') {
 		kill(red, SIGKILL);
@@ -1561,6 +1579,18 @@ static int acepta(int l, int ms, dirip *ip)
 	return s;
 }
 
+/* cuántas conexiones vivas hay de esa IP */
+static int de_esa(const void *tabla, unsigned n, const dirip *ip)
+{
+	const struct { pid_t pid; dirip ip; } *q = tabla;
+	unsigned k;
+	int c = 0;
+	for (k = 0; k < n; k++)
+		if (q[k].pid && !memcmp(&q[k].ip, ip, sizeof *ip))
+			c++;
+	return c;
+}
+
 static int servicio(int una)
 {
 	int l = escucha(puerto), s;
@@ -1604,11 +1634,15 @@ static int servicio(int una)
 			close(l);
 			return conexion(s, &ip);
 		}
-		if (demasiadas(&ip) || hijos >= MAX_A_LA_VEZ) {
+		/* (auditoría 07/12/2026) primero los huecos (si no, los reintentos
+		 * rechazados contaban para el límite por minuto de esa IP) */
+		if (hijos >= MAX_A_LA_VEZ || de_esa(de_quien, sizeof de_quien / sizeof *de_quien, &ip) >= MAX_POR_IP || demasiadas(&ip)) {
 			char t[64];
 			dir_a_texto(&ip, t, sizeof t);
 			if (hijos >= MAX_A_LA_VEZ)
-				h_apunta("%s: ya hay 4 a la vez: no se atiende", t);
+				h_apunta("%s: ya hay %d a la vez: no se atiende", t, MAX_A_LA_VEZ);
+			else if (de_esa(de_quien, sizeof de_quien / sizeof *de_quien, &ip) >= MAX_POR_IP)
+				h_apunta("%s: ya tiene %d a la vez: no se atiende", t, MAX_POR_IP);
 			else
 				h_apunta("%s: más de %u conexiones en un minuto: no se atiende", t, por_minuto);
 			h_cerrar_red(s);
