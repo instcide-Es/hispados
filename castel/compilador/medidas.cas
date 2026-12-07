@@ -29,7 +29,15 @@ módulo Medidas
     ; ---- Base: los nombres, los textos y el árbol (en párrafos de 16 octetos) ----
     público constante PARRAFOS_AT = 0x0D00      ; 52 K de nombres (el núcleo de Hispa-Pentium 0.6 pasa de 40; el de la 0.8, todo junto, de 48)
     público constante PARRAFOS_CAD = 0x0F00     ; 60 K de textos (el núcleo de Hispa-Pentium pasa de 40; el de la 0.8 usa 50: los 4 K que faltaban a los nombres)
-    público constante NUDOS = 0x2800      ; 160 K de árbol (lo declarado en los 35 módulos del núcleo de Hispa-Pentium 0.6 no cabía en 128)
+    ; (CASTEL16-AIRE) 128 K de árbol (eran 160: lo declarado en los 35 módulos del
+    ; núcleo de Hispa-Pentium 0.6 no cabía en 128; ese núcleo ya lo compila
+    ; CASTEL32, y con un nudo por tipo de siempre y sin K_FUNC2 el árbol gasta un
+    ; tercio menos: este CASTEL compilándose a sí mismo, 4.647 nudos, el 57 %).
+    ; Los 32 K que deja pagan los ~13 K de los textos de las rutinas de apoyo, que
+    ; han pasado del segmento de datos al de código (apoyotx.cas): el segmento de
+    ; datos (con la pila) sigue siendo de 64 K, así que el programa entero crece
+    ; lo que crece el código; con todo en 640 K, sin esto no quedaba para las tablas
+    público constante NUDOS = 0x2000
     público constante PARRAFOS_AR = NUDOS * NUDO_PÁRRAFOS
     público constante TROZO_BITS = 13           ; (CASTEL32-REF32) los trozos del árbol: no se usan aquí
     público constante TROZO_NUDOS = 0x2000
