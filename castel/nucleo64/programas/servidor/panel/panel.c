@@ -9,6 +9,11 @@
  *   PANEL alta CUENTA                (administrador) un código para darlo de alta en la web (15 minutos, una vez)
  *   PANEL huella                     la huella SHA-256 del certificado del panel
  *   PANEL 2fa-quita CUENTA           (administrador) quitar el 2FA (se perdió el móvil)
+ *   [fase 3, Hispa-Servidor]
+ *   PANEL --primera [CUENTA]         la primera entrada guiada (uid 0; la arranca ENTRAR)
+ *   PANEL primera [CUENTA]           (administrador) repetirla
+ *   PANEL desde tunel|todos          (administrador) desde dónde se abre el panel
+ *   PANEL nginx                      (administrador) nginx delante del panel (TLS, 8443)
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -32,6 +37,7 @@
 int paneld_main(int argc, char **argv);
 int ayudante_main(void);
 int ayudante_consola(int argc, char **argv);
+int primera_main(int argc, char **argv);
 const char *ruta_cron(void);
 int nombre_valido_archivo(const char *s);
 
@@ -801,12 +807,25 @@ int main(int argc, char **argv)
 	}
 	if (argc >= 2 && !strcmp(argv[1], "huella"))
 		return ayudante_consola(argc - 1, argv + 1);
-	if (argc >= 3 && (!strcmp(argv[1], "2fa") || !strcmp(argv[1], "alta") || !strcmp(argv[1], "2fa-quita")))
+	if (argc >= 3 && (!strcmp(argv[1], "2fa") || !strcmp(argv[1], "alta") || !strcmp(argv[1], "2fa-quita") || !strcmp(argv[1], "desde")))
+		return ayudante_consola(argc - 1, argv + 1);
+	/* [fase 3] la primera entrada guiada y nginx delante del panel */
+	if (argc >= 2 && !strcmp(argv[1], "--primera")) {
+		if (geteuid() != 0 && !p_prueba()) {
+			printf("PANEL: --primera, como uid 0 (la arranca ENTRAR; a mano: ADMIN PANEL primera)\n");
+			return 1;
+		}
+		return primera_main(argc - 2, argv + 2);
+	}
+	if (argc >= 2 && (!strcmp(argv[1], "primera") || !strcmp(argv[1], "nginx")))
 		return ayudante_consola(argc - 1, argv + 1);
 	printf("PANEL, el Panel Hispa (la administración del servidor por la web).\n"
 	       "  ADMIN PANEL 2fa CUENTA        dar de alta el segundo paso (2FA) aquí, en la consola\n"
-	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (una hora)\n"
+	       "  ADMIN PANEL alta CUENTA       un código para darlo de alta en la web (15 minutos, una vez)\n"
 	       "  ADMIN PANEL 2fa-quita CUENTA  quitarlo (si se ha perdido el móvil y los códigos)\n"
+	       "  ADMIN PANEL desde tunel|todos desde dónde se abre el panel (solo Tailscale, o Internet)\n"
+	       "  ADMIN PANEL nginx             nginx delante del panel (TLS en el puerto 8443)\n"
+	       "  ADMIN PANEL primera           repetir la primera entrada guiada\n"
 	       "  PANEL huella                  la huella SHA-256 del certificado del panel\n"
 	       "Los servicios: «panel» (PANEL --servicio), «panel-ayudante» (PANEL --ayudante) y «cron» (PANEL --cron).\n");
 	return argc >= 2 && strcmp(argv[1], "--ayuda") ? 2 : 0;

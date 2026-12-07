@@ -37,6 +37,18 @@
  *   ACTUALIZAR lista                     (el catálogo: lo que hay y lo instalado)
  *   ACTUALIZAR instala NOMBRE | quita NOMBRE
  *   ACTUALIZAR estado                    (la copia en marcha, la otra, el grubenv)
+ *   ACTUALIZAR lista-cd                  [Hispa-Servidor] los paquetes que trajo el CD
+ *   ACTUALIZAR instala-cd NOMBRE         [Hispa-Servidor] instalar uno de ellos, sin red
+ *
+ *  - [Hispa-Servidor, fase 3] **Los paquetes del CD**: el CD de Hispa-Servidor
+ *    trae los de la pila (nginx, php, acme, mariadb); INSTALAR los deja en
+ *    /sistema/paquetes-cd y su lista (con su tamaño y su SHA-256) va en la
+ *    unidad, /PAQUETES.TXT (con las líneas «paquete=» del catálogo): es parte
+ *    del sistema (la copia A o B, que solo escribe uid 0; con Secure Boot,
+ *    firmada). instala-cd mira el tamaño y el SHA-256 contra esa lista y lo
+ *    instala como uno del catálogo. Al instalar un paquete (de donde sea),
+ *    sus .servicio (servicios/ y prog/) van a /sistema/servicios; al
+ *    quitarlo, se quitan.
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -799,21 +811,60 @@ static int haz_modulos_paquetes(void)
 	return n;
 }
 
-static int instala_paquete(const paquete *x)
+/* [fase 3] los .servicio de un paquete (en su carpeta servicios/ y en prog/):
+ * a /sistema/servicios (pon=1), o fuera (pon=0); cuántos */
+static int servicios_de_paquete(const char *dir, int pon)
 {
-	char r[400], nuevo[400], viejo[400], dest[400];
-	int n = 0, m = 0;
+	static const char *sub[] = { "servicios", "prog" };
+	int k, n = 0;
 
-	if (baja_archivo(x->archivo, x->tam, x->sha))
-		return -1;
+	haz_carpetas(SIS "/servicios");
+	for (k = 0; k < 2; k++) {
+		char r[400];
+		DIR *d;
+		struct dirent *e;
+
+		snprintf(r, sizeof r, "%s/%s", dir, sub[k]);
+		d = opendir(r);
+		if (!d)
+			continue;
+		while ((e = readdir(d))) {
+			size_t l = strlen(e->d_name);
+			char de[700], a[400];
+
+			if (e->d_name[0] == '.' || l <= 9 || l > 60 || strcmp(e->d_name + l - 9, ".servicio"))
+				continue;
+			snprintf(de, sizeof de, "%s/%s", r, e->d_name);
+			snprintf(a, sizeof a, SIS "/servicios/%s", e->d_name);
+			if (pon) {
+				size_t m;
+				uint8_t *t = lee_todo(de, &m);
+
+				if (t && !escribe_todo(a, t, m))
+					n++;
+				free(t);
+			} else if (!unlink(a)) {
+				n++;
+			}
+		}
+		closedir(d);
+	}
+	return n;
+}
+
+/* el tar del paquete (ya comprobado), a /sistema/paquetes/NOMBRE */
+static int instala_desde(const paquete *x, const char *tar)
+{
+	char nuevo[400], viejo[400], dest[400];
+	int n = 0, m = 0, ns;
+
 	snprintf(nuevo, sizeof nuevo, SIS "/paquetes/%s.nuevo", x->nombre);
 	snprintf(viejo, sizeof viejo, SIS "/paquetes/%s.viejo", x->nombre);
 	snprintf(dest, sizeof dest, SIS "/paquetes/%s", x->nombre);
 	borra_arbol(nuevo);
 	borra_arbol(viejo);
 	haz_carpetas(nuevo);
-	snprintf(r, sizeof r, SIS "/descargas/%s", x->archivo);
-	if (saca_tar(r, nuevo, &n) || comprueba_sumas(nuevo, &m)) {
+	if (saca_tar(tar, nuevo, &n) || comprueba_sumas(nuevo, &m)) {
 		ui_aviso("No se ha podido instalar el paquete %s.", x->nombre);
 		borra_arbol(nuevo);
 		return -1;
@@ -825,9 +876,74 @@ static int instala_paquete(const paquete *x)
 	}
 	borra_arbol(viejo);
 	haz_modulos_paquetes();
+	ns = servicios_de_paquete(dest, 1);
 	sync();
-	ui_dice("el paquete %s %s, instalado en %s (%d archivos)", x->nombre, x->version, dest, n);
+	ui_dice("el paquete %s %s, instalado en %s (%d archivos; %d servicios en " SIS "/servicios)", x->nombre, x->version, dest, n, ns);
 	return 0;
+}
+
+static int instala_paquete(const paquete *x)
+{
+	char r[400];
+
+	if (baja_archivo(x->archivo, x->tam, x->sha))
+		return -1;
+	snprintf(r, sizeof r, SIS "/descargas/%s", x->archivo);
+	return instala_desde(x, r);
+}
+
+/* [fase 3] los paquetes del CD: /PAQUETES.TXT (de la unidad: del sistema) */
+static int lee_paquetes_cd(void)
+{
+	size_t n;
+	uint8_t *d = lee_todo("/PAQUETES.TXT", &n);
+	char *p, *q;
+
+	n_paq = 0;
+	if (!d)
+		return -1;
+	for (p = (char *)d; p && *p; p = q) {
+		q = strchr(p, '\n');
+		if (q)
+			*q++ = 0;
+		p[strcspn(p, "\r")] = 0;
+		if (!strncmp(p, "paquete=", 8) && n_paq < MAX_PAQ) {
+			paquete *x = &paq[n_paq];
+			unsigned long long t;
+			int k = 0;
+
+			if (sscanf(p + 8, "%15s %23s %63s %llu %64s %n", x->nombre, x->version, x->archivo, &t, x->sha, &k) >= 5 && !strchr(x->archivo, '/')) {
+				x->tam = t;
+				snprintf(x->desc, sizeof x->desc, "%s", k ? p + 8 + k : "");
+				n_paq++;
+			}
+		}
+	}
+	free(d);
+	return 0;
+}
+
+static int instala_cd(const char *nombre)
+{
+	const paquete *x = NULL;
+	char r[400], h[65];
+	int k;
+
+	for (k = 0; k < n_paq; k++)
+		if (!strcmp(paq[k].nombre, nombre))
+			x = &paq[k];
+	if (!x) {
+		ui_aviso("El CD no traía el paquete «%s» (ACTUALIZAR lista-cd: los que hay).", nombre);
+		return -1;
+	}
+	snprintf(r, sizeof r, SIS "/paquetes-cd/%s", x->archivo);
+	if (tam_de(r) != x->tam || sha256_archivo(r, h) || strcmp(h, x->sha)) {
+		ui_aviso("El paquete %s del CD (%s) no es el que dice la lista del sistema (tamaño o SHA-256): no se instala.", x->nombre, r);
+		ui_dice("MAL: %s no coincide con /PAQUETES.TXT", r);
+		return -1;
+	}
+	ui_dice("el paquete %s %s del CD: tamaño y SHA-256, los de /PAQUETES.TXT", x->nombre, x->version);
+	return instala_desde(x, r);
 }
 
 static const paquete *busca_paq(const char *n)
@@ -950,6 +1066,30 @@ int ofi_principal(const char *args)
 		ui_fin();
 		return 0;
 	}
+	/* [fase 3] los paquetes del CD: sin red ni catálogo */
+	if (!strcmp(orden, "lista-cd") || !strcmp(orden, "instala-cd")) {
+		if (lee_paquetes_cd()) {
+			ui_aviso("Este sistema no trae paquetes del CD (/PAQUETES.TXT): es el CD de Hispa-Servidor el que los lleva.");
+			r = 1;
+		} else if (!strcmp(orden, "lista-cd")) {
+			for (k = 0; k < n_paq; k++) {
+				char v[24], rr[400];
+
+				snprintf(rr, sizeof rr, SIS "/paquetes-cd/%s", paq[k].archivo);
+				ui_texto("%s %s: %s%s%s", paq[k].nombre, paq[k].version, paq[k].desc, instalado(paq[k].nombre, v, sizeof v) ? " (instalado)" : "",
+					 tam_de(rr) ? "" : " (no está en " SIS "/paquetes-cd)");
+				ui_dice("paquete-cd: %s %s%s", paq[k].nombre, paq[k].version, instalado(paq[k].nombre, v, sizeof v) ? ", instalado" : "");
+			}
+		} else {
+			r = instala_cd(nombre) ? 1 : 0;
+			if (!r)
+				ui_texto("El paquete %s, instalado (del CD): al reiniciar, sus programas están en la unidad y sus servicios arrancan.", nombre);
+		}
+		if (!con_si)
+			ui_espera("Pulse Intro para salir.");
+		ui_fin();
+		return r;
+	}
 	if (!argumento(args, "--desde", base, sizeof base)) {
 		size_t n;
 		uint8_t *u = lee_todo(SIS "/ACTUALIZA.URL", &n);
@@ -988,6 +1128,8 @@ int ofi_principal(const char *args)
 
 		if (!strcmp(orden, "quita")) {
 			snprintf(t, sizeof t, SIS "/paquetes/%s", nombre);
+			if (instalado(nombre, v, sizeof v))
+				servicios_de_paquete(t, 0);	/* [fase 3] (sus .servicio, fuera) */
 			if (!instalado(nombre, v, sizeof v) || borra_arbol(t)) {
 				ui_aviso("El paquete «%s» no está instalado.", nombre);
 				r = 1;

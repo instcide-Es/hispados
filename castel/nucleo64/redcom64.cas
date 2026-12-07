@@ -167,6 +167,48 @@ módulo Redcom64
     público variable red_suceso: Suceso
     público variable red_va: bool               ; el hilo «red» está en marcha
 
+    ; ---- [Hispa-Servidor, fase 3] el nombre del equipo ----
+    ; «hispa-64» mientras no se diga otro: lo pone Casa64 al montar la casa
+    ; (/casa/.hispa/equipo.txt, «nombre=»: así dura al reiniciar) o uid 0 con
+    ; sethostname (170). Lo dicen /etc/hostname, /etc/hosts, uname (nodename)
+    ; y el DHCP (la opción 12). Solo a-z, 0-9 y «-» (ni al principio ni al
+    ; final), hasta 63: una etiqueta de DNS (RFC 1123).
+    variable equipo: arreglo [64] de byte
+    variable equipo_n: nat32
+
+    público función nombre_equipo(): puntero a byte
+        si equipo_n = 0 entonces devolver "hispa-64" fin
+        devolver dirección(equipo[0])
+    fin
+
+    público función largo_equipo(): nat32
+        si equipo_n = 0 entonces devolver 8 fin
+        devolver equipo_n
+    fin
+
+    ; pone el nombre (los n primeros octetos de s); falso si no vale (y se
+    ; queda el de antes)
+    público función pon_nombre_equipo(s: puntero a byte, n: nat32): bool
+        variable i: nat32
+        variable c: byte
+        si n = 0 o n > 63 entonces devolver falso fin
+        si s[0] = '-' o s[n - 1] = '-' entonces devolver falso fin
+        i := 0
+        mientras i < n hacer
+            c := s[i]
+            si no ((c >= 'a' y c <= 'z') o (c >= '0' y c <= '9') o c = '-') entonces devolver falso fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < n hacer
+            equipo[i] := s[i]
+            i := i + 1
+        fin
+        equipo[n] := 0
+        equipo_n := n
+        devolver cierto
+    fin
+
     ; ---- lo de las IP ----
     público función ip4(a: nat32, b: nat32, c: nat32, d: nat32): nat32
         devolver (a << 24) ob (b << 16) ob (c << 8) ob d

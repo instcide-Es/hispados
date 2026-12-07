@@ -25,7 +25,7 @@ fi
 [ -f "$O/monocypher.o" ] && [ "$O/monocypher.o" -nt "$MC/monocypher.c" ] || nice "$M" -O2 -g0 -w -c "$MC/monocypher.c" -o "$O/monocypher.o"
 python3 -I "$AQUI/haz_estatico.py" "$AQUI/estatico" "$O/estatico.c"
 OBJ=""
-for c in panel paneld ayudante ayu_sis ayu_webs ayu_mas util totp qr; do
+for c in panel paneld ayudante ayu_sis ayu_webs ayu_mas util totp qr primera; do
   # shellcheck disable=SC2086
   nice "$M" $CF $INC -c "$AQUI/$c.c" -o "$O/$c.o"
   OBJ="$OBJ $O/$c.o"

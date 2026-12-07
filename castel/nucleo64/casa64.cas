@@ -30,7 +30,7 @@
 ; =============================================================================
 módulo Casa64
 
-    importar Cifras64, Es64, Monton64, Fisica64, Hilos64, Reloj64, Discos64, Nodos64, Fat64, Vfs64, Procesos
+    importar Cifras64, Es64, Monton64, Fisica64, Hilos64, Reloj64, Discos64, Nodos64, Fat64, Vfs64, Procesos, Redcom64
 
     constante NADA = 0xFFFFFFFF
     constante ENODEV = -19                      ; [etapa 13]
@@ -383,6 +383,7 @@ módulo Casa64
             r := carga_usuarios()
             escribir("Usuarios: ", r, " en /casa/.hispa/usuarios (cada uno con su casa, /casa/NOMBRE; HOME=/casa es la de uid 0)\n")
         fin
+        carga_equipo()
     fin
 
     ; al apagar (después de sync): todo confirmado, el diario vacío y la marca
@@ -446,6 +447,35 @@ módulo Casa64
         si r < 0 entonces devolver r fin
         b[nat32(r)] := 0
         devolver r
+    fin
+
+    ; [Hispa-Servidor, fase 3] el nombre del equipo: «nombre=» de
+    ; /casa/.hispa/equipo.txt (lo guarda la primera entrada guiada; solo lo
+    ; escribe uid 0). Al montar la casa: así dura al reiniciar. Sin archivo,
+    ; sin «nombre=» o con uno que no vale, el de siempre («hispa-64»)
+    función carga_equipo()
+        variable b: arreglo [512] de byte
+        variable r: ent64
+        variable i, j: nat32
+        r := lee_pequeño("/casa/.hispa/equipo.txt", dirección(b[0]), 512)
+        si r <= 0 entonces devolver fin
+        i := 0
+        mientras b[i] <> 0 hacer
+            j := i
+            mientras b[j] <> 0 y b[j] <> 10 y b[j] <> 13 hacer j := j + 1 fin
+            si j >= i + 7 y b[i] = 'n' y b[i + 1] = 'o' y b[i + 2] = 'm' y b[i + 3] = 'b' y b[i + 4] = 'r' y b[i + 5] = 'e' y b[i + 6] = '=' entonces
+                si j > i + 7 entonces
+                    si pon_nombre_equipo(dirección(b[i + 7]), j - i - 7) entonces
+                        escribir("Equipo: se llama «", nombre_equipo(), "» (de /casa/.hispa/equipo.txt)\n")
+                    sino
+                        escribir("Equipo: el nombre de /casa/.hispa/equipo.txt no vale (a-z, 0-9 y «-», hasta 63): sigue «", nombre_equipo(), "»\n")
+                    fin
+                fin
+                devolver
+            fin
+            i := j
+            mientras b[i] = 10 o b[i] = 13 hacer i := i + 1 fin
+        fin
     fin
 
     ; un archivo entero, nuevo o a cero, con fsync (el diario, confirmado)

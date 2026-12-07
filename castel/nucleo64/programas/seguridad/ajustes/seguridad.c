@@ -482,7 +482,15 @@ static void enseña(void)
 {
 	char t[4096], v[200];
 	int hay_cf = lee_cortafuegos(t, sizeof t) >= 0;
-	printf("Seguridad de este equipo (lo guardado en %s):\n\n", conf_ruta());
+	/* [fase 3] sin ser uid 0 no se ve /casa/.hispa (lo niega el núcleo): lo
+	 * guardado no se puede leer, y lo que saldría de ahí serían los valores de
+	 * por omisión (p. ej. «con contraseña o con llave» con SSH solo con llave).
+	 * Se dice, y lo que sale de lo guardado no se enseña */
+	int a_ciegas = geteuid() != 0 && !getenv("HISPA_SEGURIDAD") && access("/casa", F_OK) == 0 && access("/casa/.hispa", F_OK) != 0;
+	if (a_ciegas)
+		printf("Seguridad de este equipo (lo que se ve sin ser administrador; lo guardado y entero: ADMIN SEGURIDAD):\n\n");
+	else
+		printf("Seguridad de este equipo (lo guardado en %s):\n\n", conf_ruta());
 	if (hay_cf) {
 		campo(t, "activo", v, sizeof v);
 		printf("  Cortafuegos: %s\n", !strcmp(v, "si") ? "[OK] encendido: lo que llega sin pedirlo se queda fuera" : "[!] apagado: todo lo que llega, pasa");
@@ -514,7 +522,7 @@ static void enseña(void)
 		if (v[0] && strcmp(v, "0"))
 			printf("    IP vetadas ahora por intentos fallidos: %s (SEGURIDAD cortafuegos: cuáles)\n", v);
 	}
-	if (si("sshd"))
+	if (si("sshd") && !a_ciegas)
 		printf("    puerto %s, desde %s, %s\n", val("sshd_puerto"), ambito_txt(val("sshd_desde")),
 		       si("sshd_contrasena") ? "con contraseña o con llave" : "solo con llave");
 	if (corre("TAILSCALE", "", t, sizeof t) >= 0 && t[0]) {

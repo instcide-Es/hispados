@@ -99,5 +99,16 @@ void a_panel_nginx(pet *p, resp *r);
 void a_panel_dominio(pet *p, resp *r);
 void asegura_puerto(int al_arrancar);
 int panel_puerto_publico(void);		/* el de nginx (8443) */
+/* [fase 3] abrir un puerto en el cortafuegos (cf_abrir, con SEGURIDAD): 0 bien (sal: lo que dice) */
+int cortafuegos_abre(int puerto, const char *proto, const char *desde, char *sal, size_t cabe);
+/* [fase 3] la primera entrada guiada (primera.c) y lo que deja pendiente para el ayudante */
+int primera_main(int argc, char **argv);
+int primera_nginx(void);
+int equipo_energia(const char *que, char *d, size_t cabe);	/* «apagar» o «reiniciar-equipo»: /dev/energia */
+void ayudante_pendiente(void);
+void ayudante_pendiente_tic(void);
+void pendiente_pon(const char *clave, const char *valor);	/* valor nulo: la quita */
+int ayudante_2fa_primera(const char *cuenta);
+int ayudante_desde(const char *desde, char *msg, size_t cabe);
 const char *panel_desde(void);		/* tunel|todos */
 #endif

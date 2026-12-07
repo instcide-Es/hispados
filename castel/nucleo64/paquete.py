@@ -5,6 +5,7 @@
 # que el núcleo abre en la unidad en memoria (hispa64.cas, añade_paquete).
 #   paquete.py CARPETA [LÍMITE]
 #   paquete.py --saca HISPA64.PAQ NOMBRE   (lo de NOMBRE, por la salida)
+#   paquete.py --lista HISPA64.PAQ         (los nombres, uno por línea)
 # Los de menos de LÍMITE octetos (1 MB si no se dice; nunca los .sig) pasan
 # al paquete y se borran de la carpeta. GRUB 2.12 pone los módulos de
 # multiboot2 desde la dirección 0: con muchos pequeños llenaba lo de debajo
@@ -37,9 +38,21 @@ def saca(paq, nombre):
     return 1
 
 
+def nombres_de(paq):
+    b = open(paq, 'rb').read()
+    if b[:8] != b'H64PAQ1\n':
+        return 1
+    n = struct.unpack_from('<I', b, 8)[0]
+    for i in range(n):
+        print(b[16 + 64 * i:16 + 64 * i + 48].rstrip(b'\0').decode('utf-8'))
+    return 0
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--saca':
         return saca(sys.argv[2], sys.argv[3])
+    if len(sys.argv) == 3 and sys.argv[1] == '--lista':
+        return nombres_de(sys.argv[2])
     if len(sys.argv) < 2:
         print(__doc__ or 'uso: paquete.py CARPETA [LÍMITE]', file=sys.stderr)
         return 2

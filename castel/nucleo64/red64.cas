@@ -1677,12 +1677,16 @@ módulo Red64
             fin
             pon(e, "options timeout:2 attempts:2\n")
         sino si igual(t, "/etc/hosts") entonces
-            pon(e, "127.0.0.1\tlocalhost hispa-64.localdomain\n")
+            pon(e, "127.0.0.1\tlocalhost ")
+            pon(e, nombre_equipo())
+            pon(e, ".localdomain\n")
             i := 1
             mientras i < n_ifz hacer
                 si ifz(i).ip <> 0 entonces
                     pon_ip(e, ifz(i).ip)
-                    pon(e, "\thispa-64\n")
+                    pon_c(e, 9)
+                    pon(e, nombre_equipo())
+                    pon_c(e, 10)
                 fin
                 i := i + 1
             fin
@@ -1704,7 +1708,8 @@ módulo Red64
                 i := i + 1
             fin
         sino si igual(t, "/etc/hostname") entonces
-            pon(e, "hispa-64\n")
+            pon(e, nombre_equipo())
+            pon_c(e, 10)
         sino si igual(t, "/etc/hispa-edicion") entonces
             ; [servidor] la edición (no se puede falsear: es del núcleo; SEGURIDAD,
             ; SSHD y SERVICIO la miran para lo de por omisión)

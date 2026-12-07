@@ -13,13 +13,26 @@
  * consola de uid 0: pide crear la primera cuenta (administrador, con su
  * contraseña dos veces, de 8 letras o más); la casa de antes pasa a ser suya
  * (como «USUARIOS crea»). Sin casa en el disco no se pueden guardar cuentas:
- * la consola se queda cerrada (se apaga con el botón). */
+ * la consola se queda cerrada (se apaga con el botón).
+ * [Hispa-Servidor, fase 3] (docs/64/SERVIDOR.md, apartado 16)
+ *  - Arrancado del CD (o la memoria) de instalación de Hispa-Servidor (en la
+ *    unidad, EDICION.TXT «servidor» y HISPA64.INS; sin /sistema): no hay
+ *    consola; un menú con «Instalar en un disco» (INSTALAR), «Apagar» y
+ *    «Reiniciar».
+ *  - En lo instalado, la PRIMERA ENTRADA GUIADA (PANEL --primera, como uid
+ *    0): justo después de crear la primera cuenta y, si se cortó a medias, al
+ *    entrar otra vez un administrador, hasta que se acaba (la marca
+ *    /casa/.hispa/primera-entrada.txt). */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
 #include "cuentas.h"
 
 extern char **environ;
@@ -36,13 +49,149 @@ static int es_servidor(void)
 	return n >= 8 && !strncmp(t, "servidor", 8);
 }
 
+/* [fase 3] un programa de la unidad, como hijo (con el mismo uid); su código */
+static int corre(char *const a[])
+{
+	pid_t h;
+	int st, r;
+	void (*si)(int), (*sq)(int);
+
+	fflush(stdout);
+	/* (como system(): mientras, Ctrl+C no mata a ENTRAR, solo al hijo, si no lo ignora) */
+	si = signal(SIGINT, SIG_IGN);
+	sq = signal(SIGQUIT, SIG_IGN);
+	h = fork();
+	if (h == 0) {
+		signal(SIGINT, SIG_DFL);
+		signal(SIGQUIT, SIG_DFL);
+		execve(a[0], a, environ);
+		_exit(127);
+	}
+	r = -1;
+	if (h > 0) {
+		while ((r = (int)waitpid(h, &st, 0)) < 0 && errno == EINTR)
+			;
+		if (r >= 0)
+			r = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
+	}
+	signal(SIGINT, si);
+	signal(SIGQUIT, sq);
+	return r;
+}
+
+static int existe(const char *r)
+{
+	struct stat st;
+
+	return stat(r, &st) == 0;
+}
+
+/* [fase 3] ¿el CD (o la memoria) de instalación de Hispa-Servidor? */
+static int es_instalador(void)
+{
+	char t[16] = "";
+	FILE *f;
+
+	if (existe("/sistema") || !existe("/HISPA64.INS") || !existe("/INSTALAR"))
+		return 0;
+	f = fopen("/EDICION.TXT", "re");
+	if (!f)
+		return 0;
+	if (!fgets(t, sizeof t, f))
+		t[0] = 0;
+	fclose(f);
+	return !strncmp(t, "servidor", 8);
+}
+
+/* [fase 3] el menú del CD de instalación: no hay consola */
+static void instalador(void)
+{
+	char t[32];
+
+	for (;;) {
+		printf("\nHispa-Servidor: ha arrancado del CD (o de la memoria USB) de instalación.\n"
+		       "Desde aquí no se entra en la consola: primero se instala en un disco.\n"
+		       "  1) Instalar Hispa-Servidor en un disco de este equipo\n"
+		       "  2) Apagar el equipo\n"
+		       "  3) Reiniciar el equipo\n");
+		if (cu_lee_linea("Escriba 1, 2 o 3 y pulse Intro: ", t, sizeof t)) {
+			sleep(1);
+			continue;
+		}
+		if (!strcmp(t, "1")) {
+			char *a[] = { "/INSTALAR", NULL };
+
+			printf("ENTRAR: INSTALAR (el instalador)\n");
+			corre(a);
+		} else if (!strcmp(t, "2") || !strcmp(t, "3")) {
+			char *a[] = { "/SERVICIO", t[0] == '2' ? "apagar" : "reiniciar-equipo", NULL };
+
+			printf("ENTRAR: %s\n", t[0] == '2' ? "apagar" : "reiniciar");
+			if (corre(a) != 0)
+				printf("No se ha podido (¿no está el gestor de servicios?). Apague con el botón.\n");
+			sleep(5);
+		} else if (t[0]) {
+			printf("«%s» no es una de las tres.\n", t);
+		}
+	}
+}
+
+/* [fase 3] la primera entrada guiada: en lo instalado de Hispa-Servidor (con
+ * /sistema y PANEL), mientras no esté hecha */
+static int toca_primera(void)
+{
+	return es_servidor() && existe("/sistema") && existe("/PANEL") && !existe("/casa/.hispa/primera-entrada.txt");
+}
+
+static void primera_entrada(const char *cuenta)
+{
+	char c[32];
+	char *a[] = { "/PANEL", "--primera", c, NULL };
+
+	snprintf(c, sizeof c, "%s", cuenta);
+	printf("ENTRAR: la primera entrada guiada (PANEL --primera %s)\n", c);
+	corre(a);
+}
+
 /* [servidor] la primera cuenta; 0 si se ha creado */
 static int primera_cuenta(void)
 {
 	cu_usuario U[CU_MAX];
 	char vis[64], nom[24], c[200], c2[200];
 	int n;
-	printf("\nHispa-Servidor: aún no hay ninguna cuenta. Para entrar en la consola, cree antes la del administrador.\n");
+	if (toca_primera()) {
+		/* [fase 3, DeepSeek 1] antes de que haya ninguna cuenta: SSH solo con
+		 * llave (sin llaves, nadie entra por SSH) hasta que acabe la guía; si
+		 * no se puede, no se crea la cuenta */
+		char *a[] = { "/SEGURIDAD", "pon", "sshd_contrasena=no", NULL };
+		int fd = open("/dev/null", O_WRONLY | O_CLOEXEC), o = dup(1), x;
+
+		fflush(stdout);
+		if (fd >= 0 && o >= 0)
+			dup2(fd, 1);
+		x = corre(a);
+		if (o >= 0) {
+			dup2(o, 1);
+			close(o);
+		}
+		if (fd >= 0)
+			close(fd);
+		if (x != 0) {
+			printf("\nHispa-Servidor: no se puede cerrar SSH a las contraseñas (SEGURIDAD: %d). La cuenta no se crea.\n", x);
+			sleep(5);
+			return 1;
+		}
+	}
+	if (toca_primera()) {
+		/* [fase 3] el principio de la primera entrada guiada */
+		printf("\nBienvenido a Hispa-Servidor.\n"
+		       "Vamos a prepararlo en 7 pasos cortos. Primero, la cuenta del administrador.\n"
+		       "Si se para a medias, no pasa nada: lo que falte se pregunta la próxima vez.\n\n"
+		       "Paso 1 de 7: la cuenta del administrador.\n"
+		       "  Es la cuenta para entrar aquí, por SSH y en el Panel.\n"
+		       "  La contraseña, de 8 letras o más (mejor, una frase).\n");
+	} else
+		printf("\nHispa-Servidor: aún no hay ninguna cuenta. Para entrar en la consola, cree antes la del administrador.\n");
 	if (cu_lee_linea("Nombre (por ejemplo, Carlos): ", vis, sizeof vis))
 		return -1;
 	cu_cuenta_de(vis, nom);
@@ -76,6 +225,9 @@ static int primera_cuenta(void)
 		return 1;
 	}
 	printf("ENTRAR: la primera cuenta, «%s» (administrador), creada; la casa de antes es ahora /casa/%s\n", U[0].nombre, U[0].nombre);
+	/* [fase 3] y sigue la primera entrada guiada */
+	if (toca_primera())
+		primera_entrada(U[0].nombre);
 	return 0;
 }
 
@@ -85,6 +237,9 @@ int main(void)
 	int n, k, malas = 0;
 	char nom[64], c[200], c2[200];
 
+	/* [fase 3] el CD de instalación de Hispa-Servidor: solo instalar */
+	if (es_servidor() && es_instalador())
+		instalador();
 	for (;;) {
 		n = cu_lee(U, CU_MAX);
 		if (n < 1 && es_servidor()) {
@@ -157,6 +312,9 @@ int main(void)
 		}
 		cu_borra(c, sizeof c);
 		cu_borra(c2, sizeof c2);
+		/* [fase 3] la primera entrada guiada, si se cortó: la sigue un administrador */
+		if (U[k].admin && toca_primera())
+			primera_entrada(U[k].nombre);
 		if (cu_entra(&U[k])) {
 			printf("ENTRAR: no se puede ser «%s»\n", U[k].nombre);
 			return 1;

@@ -41,7 +41,7 @@ python3 -I "$P/haz_estatico.py" "$P/estatico" "$A/o/estatico.c"
 nice gcc -O1 -w -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION=1 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DQS=0 -c "$SQ/sqlite3.c" -o "$A/o/sqlite3.o"
 # shellcheck disable=SC2086
 if nice gcc -std=gnu11 -O2 $W -I"$P" -I"$U" -I"$MC" -I"$SQ" -DCU_BASE="\"$A/casa/.hispa/usuarios\"" -o "$A/bin/PANEL" \
-     "$P"/panel.c "$P"/paneld.c "$P"/ayudante.c "$P"/ayu_sis.c "$P"/ayu_webs.c "$P"/ayu_mas.c "$P"/util.c "$P"/totp.c "$P"/qr.c "$A/o/estatico.c" \
+     "$P"/panel.c "$P"/paneld.c "$P"/ayudante.c "$P"/ayu_sis.c "$P"/ayu_webs.c "$P"/ayu_mas.c "$P"/util.c "$P"/totp.c "$P"/qr.c "$P"/primera.c "$A/o/estatico.c" \
      "$U/cuentas.c" "$MC/monocypher.c" "$A/o/sqlite3.o" -lm 2> "$A/cc.txt" \
    && nice gcc -std=gnu11 -O2 $W -I"$P" -o "$A/unidad" "$AQUI/prueba_unidad.c" "$P/util.c" "$P/totp.c" "$P/qr.c" 2>> "$A/cc.txt" \
    && nice gcc -std=gnu11 -O2 -I"$U" -I"$MC" -o "$A/haz_phc" "$AQUI/haz_phc.c" "$U/cuentas.c" "$MC/monocypher.c" 2>> "$A/cc.txt" \

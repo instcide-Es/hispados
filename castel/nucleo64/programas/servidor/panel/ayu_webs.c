@@ -1066,9 +1066,10 @@ static void panel_dom_acaba(int codigo, const char *dom)
 {
 	char m[4300];
 	if (codigo) {
-		p_apunta("panel.%s: el certificado no se ha podido pedir (código %d); sigue el propio", dom, codigo);
+		p_apunta("%s: el certificado no se ha podido pedir (código %d); sigue el propio", dom, codigo);
 		return;
 	}
+	pendiente_pon("panel_dominio", 0);	/* [fase 3] (si lo dejó pendiente la primera entrada) */
 	nginx_comprueba(m, sizeof m);
 	p_apunta("el panel, con el certificado de Let's Encrypt de %s; %s", dom, m);
 }
