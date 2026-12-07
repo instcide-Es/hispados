@@ -191,8 +191,9 @@ módulo Usbhid
     ;  compuesto 1997:2433, velocidad plena) escribe en el Windows XP del Acer
     ;  TravelMate 632XV y con Hispa-Pentium, en esa misma OHCI, no daba ni un
     ;  informe (contestaba «nada que decir» a cada pregunta): lo distinto es
-    ;  lo que le decimos al prepararlo. Ahora, como hace Windows con cualquier
-    ;  HID (y con «usbcomo21» en la línea del cargador, como antes):
+    ;  lo que le decimos al prepararlo. Con «hidwindows» en la línea del
+    ;  cargador, como hace Windows con cualquier HID (sin él, o con
+    ;  «usbcomo21», como antes):
     ;   - lo primero, SET_IDLE(0) a la interfaz;
     ;   - NUNCA SET_PROTOCOL: el aparato arranca en el protocolo de informes
     ;     y ahí se queda; sus informes se entienden por su descriptor (el
@@ -210,10 +211,13 @@ módulo Usbhid
     función mira_modo()
         si modo_mirado entonces devolver fin
         modo_mirado := cierto
-        como_windows := buscar(línea_del_cargador(), "usbcomo21") = nulo y buscar(línea_del_cargador(), "usbcomo20") = nulo
+        ; (de momento se pide: «hidwindows» en la línea del cargador, que el CD
+        ; lleva en todas sus entradas menos la de reserva; sin él, como siempre,
+        ; hasta que se vea en el TravelMate de verdad)
+        como_windows := buscar(línea_del_cargador(), "hidwindows") <> nulo y buscar(línea_del_cargador(), "usbcomo21") = nulo y buscar(línea_del_cargador(), "usbcomo20") = nulo
         si como_windows entonces
-            apunta0("usb: los teclados y los ratones, como Windows: SET_IDLE lo primero, sin SET_PROTOCOL, el descriptor de informe con su largo, las luces después y cada cual a su ritmo\n")
-        sino
+            apunta0("usb: «hidwindows»: los teclados y los ratones, como Windows: SET_IDLE lo primero, sin SET_PROTOCOL, el descriptor de informe con su largo, las luces después y cada cual a su ritmo\n")
+        sino si buscar(línea_del_cargador(), "usbcomo21") <> nulo entonces
             apunta0("usb: «usbcomo21» en la línea del cargador: los teclados y los ratones USB, como en el CD 2.1\n")
         fin
     fin
@@ -1292,10 +1296,20 @@ módulo Usbhid
             ; (0.8.10) las luces, si han cambiado (Bloq Num, Bloq Mayús)
             para i desde 0 hasta MAX_HID - 1 hacer
                 si hids[i].usado y hids[i].bt = 0 y hids[i].teclado y hids[i].luces <> 0xFF y hids[i].luces <> luces_usb() y (hids[i].luces <> LUCES_LUEGO o tics >= hids[i].luces_cuándo) entonces
+                    si hids[i].luces = LUCES_LUEGO entonces
+                        ; (CD-USB-2.2) las primeras, a los 2 s de empezar: solo al
+                        ; registro (la pantalla de texto es del que teclea)
+                        pon_luces(hids[i])
+                        dk[0] := hids[i].aparato
+                        dk[1] := hids[i].luces
+                        formatear(renglón_k, 80, "usb: teclado (aparato %u): las luces, puestas ya en marcha: %02Xh (FF: no las acepta)\n", dk)
+                        apunta_solo(renglón_k)
+                    sino
                     pon_luces(hids[i])
                     si luces_dichas < 16 entonces
                         luces_dichas := luces_dichas + 1
                         apunta2("usb: teclado (aparato %u): luces %02Xh (bit 0, Bloq Num; bit 1, Bloq Mayús)\n", hids[i].aparato, luces_usb())
+                    fin
                     fin
                 fin
             fin

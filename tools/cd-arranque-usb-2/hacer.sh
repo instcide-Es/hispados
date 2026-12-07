@@ -78,7 +78,8 @@ MOD="$MOD  module /SOCORRO/LEEME.TXT LEEME.TXT
 
 # 3) el menú de GRUB (sin acentos: la pantalla de texto de la BIOS)
 # (EXTRA="usbprueba=tecladoid": algo más en todas las líneas, para las pruebas)
-U="sistema=usb unidad=X escritura=usb registro${EXTRA:+ $EXTRA}"
+# («hidwindows»: los teclados y ratones USB, como los prepara Windows: usbhid.cas)
+U="sistema=usb unidad=X escritura=usb registro hidwindows${EXTRA:+ $EXTRA}"
 entrada() {     # rótulo, núcleo, línea, [gfxpayload]
   printf 'menuentry "%s" {\n  multiboot /%s %s\n%s' "$1" "$2" "$3" "$MOD"
   [ -n "${4:-}" ] && printf '  set gfxpayload=%s\n' "$4"

@@ -111,7 +111,10 @@ Los dos remedios del 2.1 no sirvieron, y lo que se creía se corrige aquí:
    informes. El TD queda sin tocar y sin errores: el receptor contesta NAK
    a cada pregunta. Y el mismo teclado ESCRIBE en el Windows XP de ese
    portátil (la misma OHCI): lo distinto es cómo se le prepara. El 2.2 lo
-   hace «como Windows» (usbhid.cas): SET_IDLE lo primero, sin SET_PROTOCOL,
+   hace «como Windows» (usbhid.cas; con «hidwindows» en la línea del
+   núcleo, que el CD lleva en todas las entradas menos la de reserva: sin
+   él el núcleo hace como siempre, y así las baterías de siempre no
+   cambian hasta verlo en el equipo): SET_IDLE lo primero, sin SET_PROTOCOL,
    el descriptor de informe con su largo exacto y reintentos, las luces a
    los 2 s y cada tubería al ritmo de su extremo (ohci.cas: la cadena va de
    las lentas a las de cada trama y la tabla del HCCA entra por donde toca).

@@ -112,6 +112,7 @@ mira $N "entendido 1; identificador 1; modificadores en el octeto 1; teclas desd
 mira $N "da modificadores 02 y teclas 04 00" "su informe, bien pasado"
 mira $N "se deja pasar: EE" "el informe de multimedia no se toma por teclas"
 mira teclado "los teclados y los ratones, como Windows" "el modo de Windows, dicho"
+if grep -q "las luces, puestas ya en marcha: 0[0-7]h" teclado.arr8; then ok "teclado: las luces, a los 2 s y aceptadas"; else mal "teclado: las luces de después"; fi
 if grep -q "se le pregunta cada 8 tramas" teclado.arr8; then ok "teclado: se le pregunta cada 8 tramas (su bInterval; QEMU dice 10 ms)"; else mal "teclado: el ritmo ($(grep -o 'se le pregunta cada [0-9]* tramas' teclado.arr8 | head -1))"; fi
 if grep -q "descriptor de configuración de lo del puerto" teclado.arr8 && grep -q "descriptor de aparato de lo del puerto" teclado.arr8; then ok "teclado: los descriptores de aparato y de configuración, en ARRANQUE.TXT"; else mal "teclado: faltan los descriptores en ARRANQUE.TXT"; fi
 if grep -q "luces 0[0-7]" teclado.arr8; then ok "teclado: las luces, puestas después ($(grep -o 'luces [0-9A-F]*' teclado.arr8 | sort | uniq -c | tr '\n' ' '))"; else mal "teclado: las luces no se han puesto"; fi
