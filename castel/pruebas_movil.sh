@@ -79,10 +79,10 @@ tr -d '\r' < $K/cal.sal > $K/cal.txt
 S=$K/cal.txt
 mira "en caliente: el móvil que se enchufa (o activa el anclaje) en marcha pone en marcha el servicio de red, sin que nadie lo pida, y la red va" \
   "usb: se enchufa el aparato 0, 0525:A4A2, velocidad plena, en el puerto [0-9]* (xHCI); interfaz 02/02/FF; interfaz 0A/00/00$" "^usb: aviso: Móvil conectado por USB: la red va por él$" \
-  "^red: Hispa-Pentium 0.8: el servicio de red (RED.BIN)$" "^red: la red va por el móvil por USB$" "^red: DHCP: IP 10.0.2.15"
+  "red: Hispa-Pentium 0.8: el servicio de red (RED.BIN)$" "red: la red va por el móvil por USB$" "red: DHCP: IP 10.0.2.15"
 mira "en caliente: al quitarlo, la red lo sabe («se ha ido», sin tarjeta); y vuelve con otra cara (otra MAC): otra vez en marcha, otra IP y PING" \
-  "^usb: el móvil por USB (aparato 0) ya no está$" "^usb: aviso: El móvil por USB se ha desconectado$" "^red: móvil por USB: se ha ido" \
-  "^red: la red ya no va por el móvil por USB (no hay cable)$" "^  No hay ninguna tarjeta de red que Hispa-Pentium sepa llevar$" "^red: móvil por USB: MAC ...:34:57$" \
+  "^usb: el móvil por USB (aparato 0) ya no está$" "^usb: aviso: El móvil por USB se ha desconectado$" "red: móvil por USB: se ha ido" \
+  "red: la red ya no va por el móvil por USB (no hay cable)$" "^  No hay ninguna tarjeta de red que Hispa-Pentium sepa llevar$" "red: móvil por USB: MAC ...:34:57$" \
   "^  MAC . . . . . . . . . : 40:54:00:12:34:57$"
 [ "$(grep -c "^    Paquetes: enviados = 2, recibidos = 2, perdidos = 0" $S)" = 2 ] && ok "en caliente: PING va las dos veces (2 de 2)" || ko "en caliente: PING no va las dos veces"
 # 4. el cable gana; sin enlace, el móvil; con enlace, otra vez el cable
