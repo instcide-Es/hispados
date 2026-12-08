@@ -94,6 +94,7 @@ módulo Usb
     ; pillaba enchufada: 50 intentos y minuto y medio para verla.
     público variable manera_ohci: nat32 = 1
     público variable tubos_granel: bool         ; (CD-USB-2.1) «tubosgranel»: en las OHCI, los teclados y ratones por la lista a granel (ohci.cas)
+    público variable a_su_ritmo: bool           ; (CD-USB-2.2) «hidwindows» (ohci.cas)
     público variable prueba_rebota: nat32       ; (CD-USB-2.2) «usbprueba=rebota» (ohci.cas)
     público variable como_21: bool              ; (CD-USB-2.2) «usbcomo21»: el reinicio de los puertos de las OHCI y sus tuberías, como en el CD 2.1
     público variable como_20: bool              ; (CD-USB-2.1) «usbcomo20»: el USB, como en el CD 2.0 (la entrada de reserva)
@@ -1151,6 +1152,7 @@ módulo Usb
         Ohci.tubos_granel := tubos_granel
         Ohci.como_21 := como_21 o como_20
         Ohci.prueba_rebota := prueba_rebota
+        Ohci.a_su_ritmo := a_su_ritmo
         si como_20 entonces manera_ohci := 0 fin
         a := pci_busca(0x0C0330, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer

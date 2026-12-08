@@ -1312,6 +1312,7 @@ módulo Semilla
             Usb.como_20 := buscar(línea_del_cargador(), "usbcomo20") <> nulo             ; (CD-USB-2.1) la entrada de reserva: el USB como en el CD 2.0
             Usb.tubos_granel := buscar(línea_del_cargador(), "tubosgranel") <> nulo        ; (CD-USB-2.1) los teclados y ratones de las OHCI, por la lista a granel
             si Usb.tubos_granel entonces apunta0("usb: «tubosgranel» en la línea del cargador: en las OHCI, los teclados y los ratones se leen por la lista a granel (no por la periódica)\n") fin
+            Usb.a_su_ritmo := buscar(línea_del_cargador(), "hidwindows") <> nulo         ; (CD-USB-2.2) los HID, como Windows: también el ritmo de sus tuberías
             Usb.como_21 := buscar(línea_del_cargador(), "usbcomo21") <> nulo             ; (CD-USB-2.2) la entrada de reserva: el USB como en el CD 2.1
             si buscar(línea_del_cargador(), "usbprueba=rebota") <> nulo entonces Usb.prueba_rebota := 3 fin     ; (CD-USB-2.2) las pruebas: lo enchufado se suelta al reiniciar el puerto, 3 veces
             Usb.prueba_sorda0 := buscar(línea_del_cargador(), "usbprueba=sorda0") <> nulo   ; (CD-USB-2.1) las pruebas

@@ -195,6 +195,7 @@ módulo Ohci
     ; (CD-USB-2.2) «usbcomo21» (la entrada de reserva del CD 2.2): el reinicio
     ; de los puertos y el ritmo de las tuberías, como en el CD 2.1
     público variable como_21: bool
+    público variable a_su_ritmo: bool           ; (CD-USB-2.2) «hidwindows»: cada tubería de interrupción, al ritmo de su extremo
     ; (CD-USB-2.2) (pruebas, «usbprueba=rebota») las veces que quedan de hacer
     ; como que lo enchufado se suelta al reiniciar su puerto
     público variable prueba_rebota: nat32
@@ -1105,9 +1106,11 @@ módulo Ohci
         ohcis[c].sin_ver[i] := 0
         ; (CD-USB-2.2) cada cuánto se le pregunta: lo que dice su extremo
         ; (bInterval, en ms), a la potencia de dos de abajo (1 a 32 tramas),
-        ; como Windows y Linux; con «usbcomo21», cada trama, como antes
+        ; como Windows y Linux. Solo con «hidwindows» (a_su_ritmo); sin él, o
+        ; con «usbcomo21», cada trama, como antes (con el teclado de QEMU a
+        ; 8 ms, tecleando deprisa, una batería perdió una tecla)
         p := 1
-        si no como_21 y no como_20 entonces
+        si a_su_ritmo y no como_21 y no como_20 entonces
             mientras p < 32 y p * 2 <= e.intervalo hacer p := p * 2 fin
         fin
         ohcis[c].cada[i] := p
