@@ -499,11 +499,13 @@ SISTEMA = [
     # (NTFS-ESCRITURA, 0.8.17) 0.9.9: NTFS de leer y escribir; si no, por qué (sucio, hibernación, el diario a medias)
     # (VFAT, 0.8.18) 0.9.10: cambiar de nombre y «Nueva carpeta» con nombres largos (hasta 255 letras: pide la base 0.8.18)
     # (0.8.19) 0.9.11: el informe de dispositivos con todo (ACPI, SMBIOS, USB; la llamada 162), PC Card y CardBus, los fallos USB por puerto (pide la base 0.8.19)
-    ('equipo', '0.9.11', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0819, [
+    # (0.8.20) 0.9.12: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('equipo', '0.9.12', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
-    ('ejemplos', VERSION_0818, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= 0.8.4', [
+    # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('ejemplos', VERSION_0820, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= ' + VERSION_0820, [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),
         ('PRUEBA.BIN', r'\HISPA\PRUEBA.BIN'), ('BUCLE.BIN', r'\HISPA\BUCLE.BIN'), ('MUESTRA.BIN', r'\HISPA\MUESTRA.BIN')]),
     # (ACCESORIOS, 21/11/2026) la Calculadora, el Reloj y el Mapa de caracteres,
@@ -513,7 +515,8 @@ SISTEMA = [
     # comunidad y los locales) y dos clics en un día abren la Agenda
     # (0.8.13) 1.1.1: (RUEDA, rama paq-grupos) la rueda en la cinta de la Calculadora y en las vueltas del Reloj
     # (TABLETA, 0.8.16) 1.1.2: los campos (controles.cas) dicen al núcleo dónde se escribe (el teclado en pantalla)
-    ('accesori', '1.1.2', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= 0.8.4', [
+    # (0.8.20) 1.1.3: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('accesori', '1.1.3', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= ' + VERSION_0820, [
         ('CALC.BIN', r'\HISPA\CALC.BIN'), ('RELOJ.BIN', r'\HISPA\RELOJ.BIN'), ('CARACTER.BIN', r'\HISPA\CARACTER.BIN'),
         ('CALC.MNU', r'\HISPA\MENU\CALC.MNU'), ('RELOJ.MNU', r'\HISPA\MENU\RELOJ.MNU'), ('CARACTER.MNU', r'\HISPA\MENU\CARACTER.MNU'),
         ('CALC.ICP', r'\HISPA\MENU\CALC.ICP'), ('RELOJ.ICP', r'\HISPA\MENU\RELOJ.ICP'), ('CARACT.ICP', r'\HISPA\MENU\CARACT.ICP')]),
@@ -543,7 +546,8 @@ SISTEMA = [
     # (CADUCA, 03/12/2026, Claude 1) y el catálogo de Internet: aviso si se firmó hace más de 7 días; con más
     # de 21, no se usa (el del servidor se firma cada día). Sigue en 1.9.5: la 1.9.5 aún no está publicada
     # (0.8.19) 1.9.6: la barra de «Actualizar todo» ya no se desborda al 24 % (Acer One 10)
-    ('paquetes', '1.9.6', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= 0.8.2, nucleo >= 0.7', [
+    # (0.8.20) 1.9.7: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('paquetes', '1.9.7', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -611,8 +615,9 @@ SISTEMA = [
     # (0.8.17) (CLAVES) REDWIFI: «Mostrar la contraseña», el aviso de Bloq Mayús y Ctrl+V
     # (0.8.18) WIFI.BIN no duerme a medias de una descarga y mira la tarjeta con paso creciente
     # (0.8.18, TRASLADO-FW) con cuentas, el firmware de C:\FIRMWARE lo traslada el núcleo a \HISPA\FIRMWARE (base 0.8.18)
-    ('wifi', VERSION_0818, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
-     'base >= ' + VERSION_0818 + ', red >= ' + VERSION_WIFI, [
+    # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('wifi', VERSION_0820, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+     'base >= ' + VERSION_0820 + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
     # (BLUETOOTH) etapas 1 y 2: el HCI por USB (también los Intel, con su firmware aparte), emparejar con SSP y los teclados y ratones (HID)
@@ -881,8 +886,9 @@ OPCIONALES = [
     # (0.8.18) 0.2.7: (auditoría del 02/12/2026) nada activo por http en una página https; el candado, solo con todo cifrado
     # (0.8.19) 0.2.8: el menú lateral de clicgest.es (transform: translate, :has() y calc() en
     # libcss/NetSurf/cssvar.c: docs/PENTIUM.md, «navega 0.2.8»; se hizo como «0.2.6» sobre la 0.8.16)
-    ('navega', '0.2.8', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
-     'base >= ' + VERSION_0815 + ', red >= 0.8.1, tls >= 0.8.1', [
+    # (0.8.20) 0.2.9: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('navega', '0.2.9', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+     'base >= ' + VERSION_0820 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
      + [('NAVEGA/RECURSOS/' + n, '\\HISPA\\NAVEGA\\RECURSOS\\' + n) for n in NAVEGA_RECURSOS]
@@ -902,8 +908,9 @@ OPCIONALES = [
     # cada veinte PDF cifrados no se abría fuera (qpdf: «invalid password»); lo cifrado así se sigue abriendo
     # (VFAT, 0.8.18) 1.0.2: los nombres largos al guardar («\\DOCUMENT\\Nuevo documento.pdf»): pide la base 0.8.18
     # (0.8.19) 1.0.3: (auditoría del 02/12, BAJOS) stb_truetype con sus topes
-    ('pdf', '1.0.3', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
-     'base >= ' + VERSION_0818, [
+    # (0.8.20) 1.0.4: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('pdf', '1.0.4', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
+     'base >= ' + VERSION_0820, [
         ('PDF.BIN', r'\HISPA\PDF.BIN'), ('HISPAPDF.BIN', r'\HISPA\HISPAPDF.BIN'), ('PDF/LEEME.TXT', r'\HISPA\PDF\LEEME.TXT'),
         ('MENU/HISPAPDF.MNU', r'\HISPA\MENU\HISPAPDF.MNU'), ('MENU/HISPAPDF.ICP', r'\HISPA\MENU\HISPAPDF.ICP')]),
     # (PLUMA32) Pluma 2, el procesador de textos de 32 bits (castel/nucleo32/oficina/pluma/paquete.sh;
@@ -937,8 +944,9 @@ OPCIONALES = [
     # (0.8.8) pide la base 0.8.8: el escritorio lanza su vigilante (AGENDA
     # /VIGILAR) al entrar cada usuario y dice la próxima cita en el reloj
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: agenda 1.0.1
-    ('agenda', '1.0.1', 'Agenda: citas, tareas y cumpleaños con avisos (aunque esté cerrada), festivos de España y de cada comunidad, repeticiones e importar y exportar .ICS',
-     'base >= ' + VERSION_088, [
+    # (0.8.20) 1.0.2: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
+    ('agenda', '1.0.2', 'Agenda: citas, tareas y cumpleaños con avisos (aunque esté cerrada), festivos de España y de cada comunidad, repeticiones e importar y exportar .ICS',
+     'base >= ' + VERSION_0820, [
         ('AGENDA.BIN', r'\HISPA\AGENDA.BIN'), ('AGENDA/LEEME.TXT', r'\HISPA\AGENDA\LEEME.TXT'),
         ('MENU/AGENDA.MNU', r'\HISPA\MENU\AGENDA.MNU'), ('MENU/AGENDA.ICP', r'\HISPA\MENU\AGENDA.ICP')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: mirador 1.0.2
