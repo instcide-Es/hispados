@@ -2901,6 +2901,13 @@ if grep -q "^instalar: partición 4, desde el sector 124928, " $S && grep -q "ha
   && cmp -s <(dd if=$Z/orden.img bs=1 skip=446 count=48 status=none) <(dd if=$Z/orden0.img bs=1 skip=446 count=48 status=none) && instalado $Z/orden.img; then
   ok "A4 y M2: la nueva va a la entrada 4, detrás de las que hay (la 1, vacía, no: cambiaría el número del XP), y el menú encadena el XP (la 3), no el swap (la 2)"
 else ko "A4 y M2: la entrada nueva o el sistema que se encadena no son los que deben:"; grep "^instalar: partición\|^instalar: el MBR" $S | sed 's/^/        /'; grep "set root" $Z/cfg.txt | sed 's/^/        /'; fi
+# (0.8.22) A2: la pantalla final dice cómo se vuelve al sistema de antes (la
+# del XP de arriba, entero): la entrada del menú y el sector de la copia
+V=$(sed -n 's/^instalar: la copia de vuelta del MBR de antes, en el sector \([0-9]*\)$/\1/p' $Z/xp.sal | head -1)
+if [ -n "$V" ] && grep -q "(su arranque de antes)»: arranca como arrancaba antes de instalar" $Z/x9.txt && grep -q "el primer sector que tenía el disco está copiado en su sector $V" $Z/x9.txt \
+  && grep -q "^instalar: para volver al sistema de antes: la entrada «su arranque de antes», o el sector $V copiado al 0$" $Z/xp.sal; then
+  ok "A2: la pantalla final dice cómo volver al sistema de antes: la entrada «su arranque de antes» del menú y el sector de la copia de vuelta ($V), que copiado al 0 lo deja como estaba"
+else ko "A2: la pantalla final no dice cómo volver al sistema de antes:"; sed 's/^/        /' $Z/x9.txt | sed -n 14,23p; fi
 # (0.8.22) lo tecleado antes de la pregunta no la contesta. Un disco en blanco
 # (la última pantalla se contesta con INTRO), leído despacio (el disco
 # frenado): el INTRO de elegir el disco y otro detrás, seguidos; el segundo

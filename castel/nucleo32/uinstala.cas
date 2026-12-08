@@ -278,8 +278,12 @@ módulo Instala
         pon(3, 15, AZUL, "\x07 La partición nueva lleva formato FAT32 (hasta 32 GB) y el sistema")
         pon(3, 16, AZUL, "  queda en la carpeta \\HISPA. El arranque del disco pasa a ser el de")
         pon(3, 17, AZUL, "  Hispa-Pentium (GRUB), con una entrada para el sistema que ya hubiera.")
-        pon(3, 19, AZUL, "Hasta que no se confirma en la última pantalla no se escribe nada en")
-        pon(3, 20, AZUL, "ningún disco: con F3 se sale sin haber cambiado nada.")
+        ; (0.8.22, auditoría A2) cómo se vuelve
+        pon(3, 18, AZUL, "\x07 Para volver al sistema de antes: en ese menú, «El sistema que ya")
+        pon(3, 19, AZUL, "  estaba en el disco (su arranque de antes)». El primer sector de antes")
+        pon(3, 20, AZUL, "  queda copiado (la última pantalla dice dónde): con él, todo como antes.")
+        pon(3, 22, AZUL, "Hasta que no se confirma en la última pantalla no se escribe nada en")
+        pon(3, 23, AZUL, "ningún disco: con F3 se sale sin haber cambiado nada.")
         pie("INTRO=Volver")
         mientras tecla() <> '\n' hacer fin
     fin
@@ -1896,9 +1900,22 @@ módulo Instala
         si es_cd entonces pon(3, 11, BLANCO, "Saque ahora el CD (o el DVD) y pulse INTRO para reiniciar el equipo.") sino pon(3, 11, BLANCO, "Quite ahora la memoria USB y pulse INTRO para reiniciar el equipo.") fin
         pon(3, 14, AZUL, "En el primer arranque, un asistente le preguntará su nombre, la fecha")
         pon(3, 15, AZUL, "y la hora, el teclado y la medida de la pantalla.")
-        si otra <> 0 entonces
+        ; (0.8.22, auditoría A2) cómo se vuelve al sistema de antes, dicho claro
+        si vuelta <> 0 entonces
+            pon(3, 17, AZUL, "El sistema que ya había en el disco sigue en su sitio. Para volver a él:")
+            pon(3, 18, AZUL, "\x07 al arrancar, en el menú, «El sistema que ya estaba en el disco")
+            pon(3, 19, AZUL, "  (su arranque de antes)»: arranca como arrancaba antes de instalar.")
+            dd[0] := vuelta
+            ponf(3, 20, AZUL, "\x07 el primer sector que tenía el disco está copiado en su sector %u")
+            pon(3, 21, AZUL, "  (y en C:\\HISPA\\MBR.ANT): copiado otra vez al sector 0, el disco")
+            pon(3, 22, AZUL, "  arranca como antes, sin Hispa-Pentium.")
+        sino si otra <> 0 entonces
             pon(3, 17, AZUL, "El sistema que ya había en el disco sigue en su sitio: está en el menú")
             pon(3, 18, AZUL, "que sale al arrancar.")
+        fin
+        si vuelta <> 0 entonces
+            dd[0] := vuelta
+            registra("instalar: para volver al sistema de antes: la entrada «su arranque de antes», o el sector %u copiado al 0\n")
         fin
         pie("INTRO=Reiniciar el equipo")
         mientras tecla() <> '\n' hacer fin
