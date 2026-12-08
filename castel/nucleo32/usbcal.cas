@@ -232,6 +232,7 @@ módulo Usbcal
     ; ha enumerado (sin aviso de cambio: el contacto de la base de la Acer
     ; rebota y el xHCI puede no volver a avisar): las veces que se ha mirado
     variable sin_ver: arreglo [128] de nat32
+    variable fallidos, callado_hasta, vacío_visto: arreglo [128] de nat32      ; (0.8.21) por puerto: los intentos seguidos sin enumerar, hasta cuándo no se intenta y las veces seguidas que se ha visto vacío
     variable falsos_dichos: nat32               ; (CD-USB-2.3) los avisos de cambio sin desenchufe, dichos (6)
     variable reintentos: arreglo [128] de nat32
 
@@ -265,8 +266,8 @@ módulo Usbcal
     fin
 
     función mira_controladora(hc_clase: nat32, hc: nat32, puertos: nat32)
-        variable p, a: nat32
-        variable cambio: bool
+        variable p, a, k: nat32
+        variable cambio, callado: bool
         para p desde 1 hasta puertos hacer
             cambio := cambio_raíz(hc_clase, hc, p)
             ; (INFORME-TODO) el puerto vacío: lo que no se dejaba enumerar ahí ya no está
@@ -277,7 +278,8 @@ módulo Usbcal
             ; aparato ni se vuelve a enumerar. En el TravelMate 632XV la memoria
             ; ya enumerada (la del sistema) se «desenchufaba» y volvía a
             ; enumerarse unas 30 veces seguidas por avisos así. Con «usbcomo21», como antes.
-            si cambio y hc_clase = HC_OHCI y no Usb.como_21 y no Usb.como_20 entonces
+            ; (0.8.21) Siempre (antes, solo con «hidwindows»).
+            si cambio y hc_clase = HC_OHCI entonces
                 si estado_raíz(hc_clase, hc, p) yb 3 = 3 y en_raíz(hc_clase, hc, p) <> NINGUNO entonces
                     cambio := falso
                     si falsos_dichos < 6 entonces
@@ -287,17 +289,41 @@ módulo Usbcal
                 fin
             fin
             si no cambio y perdido(hc_clase, hc, p, estado_raíz(hc_clase, hc, p)) entonces cambio := cierto fin
-            si mira(estado_raíz(hc_clase, hc, p), cambio, en_raíz(hc_clase, hc, p)) entonces
+            ; (0.8.21) EL BUCLE DE «NO SE DEJA ENUMERAR». En el Acer TravelMate
+            ; 632XV (ALi M5237), al quitar una memoria, su puerto seguía avisando
+            ; de «cambios» con algo «enchufado» y se intentaba enumerar una y
+            ; otra vez sin fin; y cada intento (sus reinicios del puerto) hacía
+            ; que el OTRO puerto, con el teclado que ya iba, avisara también y
+            ; hubiera que volver a enumerarlo. Ahora, en las OHCI y las UHCI:
+            ;  - un puerto que lleva 2 s vacío y sin avisos empieza de cero;
+            ;  - tras 4 intentos seguidos sin poder enumerar lo que dice tener,
+            ;    no se vuelve a intentar (ni se le hace nada al puerto) hasta
+            ;    que se quede vacío de verdad o pasen 30 s (y entonces, uno).
+            k := (hc_clase * 32 + hc * 16 + p) yb 127
+            si estado_raíz(hc_clase, hc, p) yb 1 = 0 y no cambio entonces
+                si vacío_visto[k] < 100 entonces vacío_visto[k] := vacío_visto[k] + 1 fin
+                si vacío_visto[k] >= 4 entonces fallidos[k] := 0 fin
+            sino
+                vacío_visto[k] := 0
+            fin
+            callado := (hc_clase = HC_OHCI o hc_clase = HC_UHCI) y fallidos[k] >= 4 y tics < callado_hasta[k]
+            si mira(estado_raíz(hc_clase, hc, p), cambio, en_raíz(hc_clase, hc, p)) y no callado entonces
                 espera_ms(100)                  ; (que se asiente)
                 ; (TABLETA-2) los contactos que rebotan: enchufado dos veces seguidas
                 si estado_raíz(hc_clase, hc, p) yb 1 <> 0 entonces espera_ms(150) fin
                 si estado_raíz(hc_clase, hc, p) yb 1 <> 0 entonces
                     a := enchufa_raíz(hc_clase, hc, p)
                     si a <> NINGUNO entonces
+                        fallidos[k] := 0
                         ha_llegado(a)
                     sino si estado_raíz(hc_clase, hc, p) yb 1 <> 0 entonces
                         apunta1("usb: lo enchufado en el puerto %u no se deja enumerar\n", p)
                         Usb.enseña_fallos()             ; (TRAVELMATE-2) con todo lo que se sabe
+                        si fallidos[k] < 100 entonces fallidos[k] := fallidos[k] + 1 fin
+                        si fallidos[k] >= 4 entonces
+                            callado_hasta[k] := tics + 3000
+                            si fallidos[k] = 4 entonces apunta1("usb: el puerto %u dice tener algo que no se deja enumerar, cuatro veces seguidas: no se intenta más hasta que el puerto se quede vacío (quítelo y póngalo otra vez) o pasen 30 s\n", p) fin
+                        fin
                     fin
                 fin
             fin

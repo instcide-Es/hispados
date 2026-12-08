@@ -2089,11 +2089,18 @@ módulo UDisposi
     función guarda_en_usb()
         variable u: Info_unidad
         variable ruta: arreglo [40] de byte
-        variable k, m, r: nat32
+        variable k, m, r, sin_poder, sin_poder_clase: nat32
+        sin_poder := 0
+        sin_poder_clase := 0
         en_usb_bien := falso
         n_utf8 := pag_437_a_utf8(envío, longitud(envío), envío_utf8, CABE_UTF8 - 1)
         k := 0
         mientras info_unidad(k, u) hacer
+            ; (0.8.21) una memoria USB que está pero en la que no se puede escribir (en NTFS...): se dice cuál
+            si u.letra <> 0 y u.solo_lectura <> 0 y u.medio = MEDIO_USB y sin_poder = 0 entonces
+                sin_poder := u.letra
+                sin_poder_clase := u.clase
+            fin
             si u.letra <> 0 y u.solo_lectura = 0 y u.clase <> 1 y u.clase <> 0 y u.medio = MEDIO_USB entonces
                 ruta[0] := u.letra
                 ruta[1] := 0
@@ -2113,7 +2120,17 @@ módulo UDisposi
             fin
             k := k + 1
         fin
-        Textos32.copiar(resultado2, "NO GUARDADO: no hay ninguna memoria USB en la que se pueda escribir. Enchufe una (con formato FAT o exFAT) y pulse otra vez «Guardar en una memoria USB».")
+si sin_poder <> 0 entonces
+            dd[0] := sin_poder
+            si sin_poder_clase = 7 entonces
+                formatear(resultado2, 300, "NO GUARDADO: la memoria USB %c: está en formato NTFS y aquí no se puede escribir en ella. Use una memoria en formato FAT32 o exFAT (o dé formato FAT32 a esta: se borra lo que tiene) y pulse otra vez «Guardar en una memoria USB».", dd)
+            sino
+                formatear(resultado2, 300, "NO GUARDADO: en la memoria USB %c: no se puede escribir (está protegida o su formato no se entiende del todo). Use otra memoria, en formato FAT32 o exFAT, y pulse otra vez «Guardar en una memoria USB».", dd)
+            fin
+            escribir("disposit: informe: la memoria USB no se puede escribir\n")
+            devolver
+        fin
+                Textos32.copiar(resultado2, "NO GUARDADO: no hay ninguna memoria USB en la que se pueda escribir. Enchufe una (con formato FAT o exFAT) y pulse otra vez «Guardar en una memoria USB».")
         escribir("disposit: informe: no hay memoria USB en la que guardar\n")
     fin
 

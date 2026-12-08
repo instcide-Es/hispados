@@ -688,6 +688,7 @@ módulo Semilla
     ; primera memoria USB con FAT en la que se pueda escribir (con
     ; «escritura=usb»: la entrada del CD de pruebas). NINGUNA: aún no se sabe
     variable unidad_registro: nat32 = 0xFFFFFFFF
+    variable sin_escribir_dicha: nat32          ; (0.8.21) la letra de la memoria USB de la que ya se ha dicho que no se puede escribir en ella
 
     ; ¿se puede guardar ARRANQUE.TXT? Y dónde (unidad_registro)
     función elige_registro(): bool
@@ -705,6 +706,22 @@ módulo Semilla
                 unidad_registro := u
                 apunta1("arranque: la unidad del sistema está en la memoria (el CD): ARRANQUE.TXT, en la memoria USB %c:\n", unidades[u].letra)
                 devolver cierto
+            fin
+        fin
+        ; (0.8.21) hay una memoria USB pero en ella no se puede escribir (en el
+        ; TravelMate, la memoria estaba en NTFS: ni ARRANQUE.TXT ni el informe
+        ; tenían dónde ir y no se decía por qué): se dice, una vez por memoria
+        para u desde 0 hasta MAX_UNIDADES - 1 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y discos[unidades[u].disco].clase = DE_USB y no escribible(u) entonces
+                si sin_escribir_dicha <> unidades[u].letra entonces
+                    sin_escribir_dicha := unidades[u].letra
+                    si volúmenes[u].ext = EXT_NTFS entonces
+                        apunta1("arranque: la memoria USB %c: está en formato NTFS y aquí no se puede escribir en ella: ARRANQUE.TXT no tiene dónde guardarse. Hace falta una memoria en FAT32 o exFAT\n", unidades[u].letra)
+                        Usbcal.aviso_del_arranque("La memoria USB está en NTFS: aquí no se puede escribir en ella")
+                    sino
+                        apunta1("arranque: en la memoria USB %c: no se puede escribir: ARRANQUE.TXT no tiene dónde guardarse\n", unidades[u].letra)
+                    fin
+                fin
             fin
         fin
         devolver falso
