@@ -119,7 +119,7 @@ PY
   printf 'CD\r\n' > $W/cd/INSTALA/MEDIO.TXT
   # el núcleo de pruebas: la carpeta C:\PRUEBA (con su LEEME) y el icono «por la red»
   sed "s/@VERSION@/$VERSION/g" $AQUI/PRUEBA.TXT | iconv -f UTF-8 -t CP437 | sed 's/$/\r/' > $W/cd/INSTALA/PRUEBA.TXT
-  printf 'nombre=Bajar el nucleo de pruebas (por la red)\r\nprograma=\\HISPA\\DESCARGA.BIN\r\nargumentos=%s C:\\PRUEBA\\NUCLEO.BIN\r\nescritorio=si\r\ntipo=Sistema\r\n' "${URL_PRUEBA:-https://actualiza.hispados.es/pruebas/travelmate/NUCLEO.BIN}" > $W/cd/INSTALA/PRUEBA.MNU
+  printf 'nombre=Bajar el nucleo de pruebas (por la red)\r\nprograma=\\HISPA\\DESCARGA.BIN\r\nargumentos=%s \\PRUEBA\\NUCLEO.BIN\r\nescritorio=si\r\ntipo=Sistema\r\n' "${URL_PRUEBA:-https://actualiza.hispados.es/pruebas/travelmate/NUCLEO.BIN}" > $W/cd/INSTALA/PRUEBA.MNU
   printf 'PRUEBA.TXT=PRUEBA\r\nPRUEBA.MNU=HISPA\\MENU\r\n' >> $W/cd/INSTALA/CARPETAS.TXT
   INSTALA="$INSTALA  module /INSTALA/MEDIO.TXT MEDIO.TXT
   module /INSTALA/PRUEBA.TXT PRUEBA.TXT
