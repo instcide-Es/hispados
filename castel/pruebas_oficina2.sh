@@ -111,8 +111,8 @@ if [ -f $V/t-facturas/w/v.fac ]; then
   else ko "QEMU: las cuentas de la factura no son las del anfitrión: «$r» y no «$t»"; fi
 fi
 [ -n "${OFICINA2_CAPTURAS:-}" ] && for t in o2pu1 o2da1; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
-if grep -a -q "publica: lista" $S && grep -a -q "publica: guardado" $S && saca $V/w.img CARTEL.HPUB $V/cartel.hpub && head -c 12 $V/cartel.hpub | grep -q "HISPA-LAMINA"; then
-  ok "QEMU: Publicaciones 2 abre su plantilla y guarda CARTEL.HPUB (en el disco, con su cabecera)"
+if grep -a -q "publica: lista" $S && grep -a -q "publica: guardado" $S && saca $V/w.img CARTEL.HPUB $V/cartel.hpub && unzip -tq $V/cartel.hpub > /dev/null 2>&1; then
+  ok "QEMU: Publicaciones 2 abre su plantilla y guarda CARTEL.HPUB (en el disco: un ZIP entero, como los .HPRE)"
 else ko "QEMU: Publicaciones 2: $(grep -a 'publica:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
 if grep -a -q "datos: .*list[ao]\|datos: ventana" $S; then ok "QEMU: Datos 2 arranca ($(grep -a -m1 'datos: ' $S | tr -d '\r' | cut -c1-90))"
 else ko "QEMU: Datos 2: $(grep -a 'datos:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
