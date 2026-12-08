@@ -82,6 +82,15 @@ módulo Instala
     variable sectores_core: nat32
     variable core_inicio: nat32 = 1             ; (CD-USB-2.3) el sector en que empieza CORE.IMG (1: detrás del MBR)
     variable core_en_hueco: bool                ; no cabe delante de la primera partición: va al principio del espacio sin usar
+    ; (auditoría 08/12/2026) LA COPIA DE VUELTA: el MBR de antes (el de mbr_viejo,
+    ; tal cual: su código y su tabla) también en el disco, FUERA de la partición
+    ; nueva: en el sector de detrás de CORE.IMG (en el espacio de arranque, que
+    ; estaba a cero, o al principio del espacio sin usar, delante de la
+    ; partición nueva). El menú de GRUB lo arranca («el arranque de antes»: el
+    ; otro sistema como antes, con su cargador); y para volver del todo, se
+    ; copia ese sector al 0 (la partición de Hispa-Pentium queda como espacio
+    ; sin usar). 0: no hay (el disco se ha borrado entero o estaba en blanco)
+    variable vuelta: nat32
     ; adónde va cada uno: 0, a \HISPA; 1, a la raíz; de 2 en adelante, a una
     ; de las otras carpetas (las que dice CARPETAS.TXT)
     constante A_HISPA = 0
@@ -230,6 +239,13 @@ módulo Instala
         registra("instalar: FALLO: %s\n")
         mientras tecla() <> '\n' hacer fin
         fuera()
+    fin
+
+    ; (auditoría 08/12/2026, A1) lo que se dice de un fallo antes de escribir
+    ; el MBR (el paso 5 de instala): instalando al lado, el disco sigue igual
+    función como_antes(): puntero a byte
+        si borrar_todo entonces devolver "La instalación no se ha completado." fin
+        devolver "El disco arranca como antes de instalar."
     fin
 
     ; F3: salir (se pregunta). Si se dice que no, hay que volver a pintar.
@@ -459,7 +475,53 @@ módulo Instala
     ; los sectores que hacen falta delante de la primera partición para el
     ; arranque (el primero es el MBR)
     función cabe_arranque(primera: nat32): bool
-        devolver primera > sectores_core
+        devolver primera > sectores_core + 1    ; (auditoría 08/12/2026: y uno más, la copia de vuelta del MBR)
+    fin
+
+    ; (auditoría 08/12/2026, C2) ¿hay en los n sectores desde el lba lo que
+    ; dice CORE.IMG (con su lista de bloques, en 1F4h, apuntando a lba + 1) y,
+    ; detrás, ceros? Con cero_vale, también vale que estén todos a cero. Lo
+    ; leído va a «trozo»; lo esperado, a la memoria de la FAT («tabla»), que
+    ; aún no se usa (o que ya está escrita en el disco)
+    función core_en(lba: nat32, n: nat32, cero_vale: bool): bool
+        variable m, k, i, j, leídos, cuántos: nat32
+        variable cero, igual: bool
+        variable c: puntero a byte
+        c := puntero(nat32(tabla))
+        cero := cero_vale
+        igual := cierto
+        m := abrir("CORE.IMG")
+        si es_error(m) entonces igual := falso fin
+        k := 0
+        mientras k < n hacer
+            cuántos := n - k
+            si cuántos > 128 entonces cuántos := 128 fin
+            si no leer_disco(disco, lba + k, cuántos, trozo) entonces
+                si no es_error(m) entonces cerrar(m) fin
+                devolver falso
+            fin
+            llenar(c, cuántos * 512, 0)
+            si igual entonces
+                j := 0
+                mientras j < cuántos * 512 hacer
+                    leídos := leer(m, c + j, cuántos * 512 - j)
+                    si es_error(leídos) o leídos = 0 entonces romper fin
+                    j := j + leídos
+                fin
+                si k = 0 entonces
+                    pon32(c + 0x1F4, lba + 1)
+                    pon32(c + 0x1F8, 0)
+                fin
+            fin
+            para i desde 0 hasta cuántos * 512 - 1 hacer
+                si trozo[i] <> 0 entonces cero := falso fin
+                si trozo[i] <> c[i] entonces igual := falso fin
+            fin
+            si no cero y no igual entonces romper fin
+            k := k + cuántos
+        fin
+        si no es_error(m) entonces cerrar(m) fin
+        devolver cero o igual
     fin
 
     ; (CD-USB-2.3) Una confirmación SIN LETRAS (el teclado del TravelMate
@@ -725,6 +787,14 @@ módulo Instala
                 pon(3, 13, AZUL, "Se guardan: las redes Wi-Fi recordadas (no hay que volver a escribirlas)")
             sino si propios_bt entonces
                 pon(3, 13, AZUL, "Se guardan: los aparatos Bluetooth emparejados")
+            fin
+            ; (auditoría 08/12/2026) junto a otro sistema (el disco no está vacío ni
+            ; se ha confirmado borrarlo), también con las flechas: el «no», el
+            ; elegido; con INTRO a secas no se escribe nada (ni con ESC)
+            si no borrar_todo entonces
+                pon(3, 17, BLANCO, "Se empieza a escribir en el disco al elegir «Sí» (con las flechas).")
+                al_serie("instalar: todo listo\n")
+                devolver elige_sí(19, "NO: volver sin escribir nada", "Sí: instalar ahora en el espacio sin usar", nulo)
             fin
             pon(3, 18, BLANCO, "Al pulsar INTRO se empieza a escribir en el disco.")
             pie("INTRO=Instalar   ESC=Volver   F3=Salir")
@@ -1019,7 +1089,7 @@ módulo Instala
         cfg_más("# asistente del primer arranque cambia la linea de set modo= (la medida\n")
         cfg_más("# de la pantalla: ANCHOxALTOx32, o auto: la que prefiera el monitor).\n")
         cfg_más("set modo=800x600x32,800x600,auto\n")
-        si otra <> 0 entonces cfg_más("set timeout=8\n") sino cfg_más("set timeout=3\n") fin
+        si otra <> 0 o vuelta <> 0 entonces cfg_más("set timeout=8\n") sino cfg_más("set timeout=3\n") fin
         cfg_más("set default=0\n")
         si con_uefi() entonces
             ; (UEFI) el mismo menú arrancado por UEFI (\EFI\BOOT\BOOTIA32.EFI o
@@ -1071,6 +1141,17 @@ módulo Instala
             cfg_más("\n")
             cfg_módulos("  module")
             cfg_más("  boot\n}\n")
+        fin
+        ; (auditoría 08/12/2026) el arranque de antes: la copia de vuelta del MBR
+        ; (con su código y su tabla, tal cual), como si fuera el primer sector:
+        ; el otro sistema arranca como antes, con su cargador (el de Windows, el
+        ; GRUB de un Linux...)
+        si vuelta <> 0 entonces
+            dd[0] := vuelta
+            formatear(ln, 200, "# el primer sector que tenia el disco, tambien en su sector %u: copiado al 0, el disco vuelve a ser el de antes\n", dd)
+            cfg_más(ln)
+            formatear(ln, 200, "menuentry \"El sistema que ya estaba en el disco (su arranque de antes)\" {\n  chainloader (hd0)%u+1\n  boot\n}\n", dd)
+            cfg_más(ln)
         fin
         si otra <> 0 entonces
             dd[0] := otra
@@ -1511,39 +1592,27 @@ módulo Instala
         hecho := 0
         pinta_barra()
 
-        ; 1. la partición, en la tabla del MBR (el arranque que hubiera sigue igual por ahora)
+        ; 1. la partición. (auditoría 08/12/2026, A1) El MBR (su código y la
+        ; tabla con la entrada nueva) se escribe UNA vez, al final (el paso 5),
+        ; con todo lo demás ya escrito y CORE.IMG comprobado: si algo falla o
+        ; se va la luz antes, el disco arranca como antes (la partición nueva,
+        ; sin entrada en la tabla, es espacio sin usar). Antes el MBR iba aquí,
+        ; con la nueva como activa: el XP no arrancaba en toda la instalación
         etapa("Haciendo la partición...")
         copiar_memoria(mbr_viejo, mbr, 512)
         si borrar_todo entonces
             ; fuera lo que hubiera: la tabla (también una GPT y, si se llega, su
-            ; copia del final del disco)
+            ; copia del final del disco). El disco se borra entero: no hay otro
+            ; sistema que tenga que seguir arrancando
             ceros(1, 40)
             si es_gpt entonces
                 llenar(trozo, TROZO, 0)
                 escribir_disco(disco, info[disco].sectores - 40, 40, trozo)
             fin
-            si en_blanco o sin_tabla entonces llenar(mbr, 512, 0) fin
-            llenar(dirección(mbr[446]), 64, 0)
-            pon32(dirección(mbr[440]), tics() xob (fecha << 16) xob hora xob 0x48495350)
             p_número := 1
         sino
             p_número := ranura + 1
-            para i desde 0 hasta 3 hacer mbr[446 + i * 16] := 0 fin        ; la activa pasa a ser la nueva
         fin
-        e := dirección(mbr[446 + (p_número - 1) * 16])
-        e[0] := 0x80
-        e[1] := 0xFE
-        e[2] := 0xFF
-        e[3] := 0xFF
-        e[4] := 0x0C                            ; FAT32, por LBA
-        e[5] := 0xFE
-        e[6] := 0xFF
-        e[7] := 0xFF
-        pon32(e + 8, p_inicio)
-        pon32(e + 12, p_sectores)
-        mbr[510] := 0x55
-        mbr[511] := 0xAA
-        esc(0, 1, mbr)
         dd[0] := p_número
         dd[1] := p_inicio
         dd[2] := p_sectores
@@ -1686,14 +1755,66 @@ módulo Instala
         fin
         cerrar(m)
         si k <> sectores_core entonces fallo("No se puede leer uno de los archivos del sistema:", "CORE.IMG") fin
+        ; (auditoría 08/12/2026, A1) comprobado: CORE.IMG, leído otra vez del
+        ; disco, es lo que se ha escrito; y el sector de arranque de la partición
+        si no core_en(core_inicio, sectores_core, falso) entonces
+            fallo("El arranque (CORE.IMG) no ha quedado bien en el disco.", como_antes())
+        fin
+        si no leer_disco(disco, p_inicio, 1, trozo) o trozo[510] <> 0x55 o trozo[511] <> 0xAA o trozo[3] <> 'H' o trozo[7] <> 'A' entonces
+            fallo("La partición nueva no ha quedado bien en el disco.", como_antes())
+        fin
+        ; (auditoría 08/12/2026) la copia de vuelta: el MBR de antes, tal cual,
+        ; en su sector (fuera de la partición nueva), y comprobada
+        si vuelta <> 0 entonces
+            esc(vuelta, 1, mbr_viejo)
+            si no leer_disco(disco, vuelta, 1, trozo) entonces fallo("La copia del primer sector no ha quedado bien.", como_antes()) fin
+            para i desde 0 hasta 511 hacer
+                si trozo[i] <> mbr_viejo[i] entonces fallo("La copia del primer sector no ha quedado bien.", como_antes()) fin
+            fin
+            dd[0] := vuelta
+            registra("instalar: la copia de vuelta del MBR de antes, en el sector %u\n")
+        fin
         llenar(trozo, 1024, 0)
         n := lee_entero("BOOT.IMG", trozo, 512)
         si n < 440 entonces fallo("BOOT.IMG no vale.", "") fin
+
+        ; 5. (auditoría 08/12/2026, A1) por último, el MBR, de una vez: el
+        ; código (BOOT.IMG, con dónde está CORE.IMG) y la tabla con la entrada
+        ; nueva. La firma del disco (1B8h) y las otras entradas, como estaban;
+        ; la activa del otro sistema no se toca (GRUB no la mira): la nueva lo
+        ; es solo si no había ninguna (hay BIOS que no arrancan un disco sin
+        ; partición activa)
+        si borrar_todo entonces
+            si en_blanco o sin_tabla entonces llenar(mbr, 512, 0) fin
+            llenar(dirección(mbr[446]), 64, 0)
+            pon32(dirección(mbr[440]), tics() xob (fecha << 16) xob hora xob 0x48495350)
+        fin
+        j := 0
+        para i desde 0 hasta 3 hacer
+            si mbr[446 + i * 16] = 0x80 entonces j := 1 fin
+        fin
+        e := dirección(mbr[446 + (p_número - 1) * 16])
+        si j = 0 entonces e[0] := 0x80 sino e[0] := 0 fin
+        e[1] := 0xFE
+        e[2] := 0xFF
+        e[3] := 0xFF
+        e[4] := 0x0C                            ; FAT32, por LBA
+        e[5] := 0xFE
+        e[6] := 0xFF
+        e[7] := 0xFF
+        pon32(e + 8, p_inicio)
+        pon32(e + 12, p_sectores)
+        mbr[510] := 0x55
+        mbr[511] := 0xAA
         copiar_memoria(mbr, trozo, 440)
         ; (CD-USB-2.3) y el MBR, dónde está el primer sector de CORE.IMG (5Ch: de fábrica, el 1)
         pon32(dirección(mbr[0x5C]), core_inicio)
         pon32(dirección(mbr[0x60]), 0)
+        etapa("Escribiendo el primer sector del disco (el MBR)...")
         esc(0, 1, mbr)
+        dd[0] := p_número
+        dd[1] := mbr[446 + (p_número - 1) * 16]
+        registra("instalar: el MBR, al final: la partición %u en la tabla (estado %02X), y el arranque\n")
         hecho := por_hacer
         pinta_barra()
         al_serie("instalar: terminado\n")
@@ -1844,6 +1965,7 @@ módulo Instala
                 ; (analiza ha dejado dicho lo que hay en el disco)
                 otra := 0
                 core_inicio := 1
+                vuelta := 0
                 si borrar_todo entonces
                     p_inicio := ALINEA
                     p_sectores := info[disco].sectores - ALINEA
@@ -1862,6 +1984,10 @@ módulo Instala
                         dd[1] := p_inicio
                         registra("instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector %u del espacio sin usar; la partición nueva, desde el %u\n")
                     fin
+                    ; (auditoría 08/12/2026) la copia de vuelta del MBR de antes, en el
+                    ; sector de detrás de CORE.IMG: fuera de la partición nueva (en el
+                    ; espacio de arranque, que está a cero, o delante de la partición)
+                    vuelta := core_inicio + sectores_core
                     ; el sistema que ya había: su partición activa o, si no, la primera
                     para i desde 0 hasta 3 hacer
                         si mbr[446 + i * 16 + 4] <> 0 y mbr[446 + i * 16 + 4] <> 0x05 y mbr[446 + i * 16 + 4] <> 0x0F entonces

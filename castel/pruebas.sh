@@ -2732,13 +2732,13 @@ if grep -q "ATENCION: se va a BORRAR TODO lo que hay en este disco" $Z/o3.txt &&
   && grep -q "^instalar: se sale$" $S && ! grep -q "^instalar: partición" $S && cmp -s $Z/otro.img $Z/otro0.img; then
   ok "borrar el disco pide dos confirmaciones (con las flechas; también una S y escribir BORRAR): con la palabra mal escrita, con N y saliendo con F3, el disco queda idéntico octeto a octeto"
 else ko "las confirmaciones de borrar no van (o el disco ha cambiado sin confirmarlo):"; sed 's/^/        /' $Z/o5.txt | sed -n 4,10p; fi
-instala $Z/otro.img otro2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto o7" ":tecla ret" ":pausa 5" ":texto o8" ":tecla ret"
+instala $Z/otro.img otro2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto o7" ":tecla ret" ":texto o7b" ":tecla ret" ":tecla ret" ":tecla down" ":tecla ret" ":pausa 5" ":texto o8" ":tecla ret"
 tabla $Z/otro.img
-if grep -q "una nueva de 199 MB en el espacio sin usar; lo demás no se toca" $Z/o7.txt && grep -q "hay en el disco (su partición 1)" $Z/o7.txt && grep -q "^instalar: partición 2, desde el sector 206848, 407552 sectores$" $S \
+if grep -q "una nueva de 199 MB en el espacio sin usar; lo demás no se toca" $Z/o7.txt && grep -q "NO: volver sin escribir nada" $Z/o7.txt && grep -q "Elija el disco donde instalar" $Z/o7b.txt && grep -q "hay en el disco (su partición 1)" $Z/o7.txt && grep -q "^instalar: partición 2, desde el sector 206848, 407552 sectores$" $S \
   && grep -q "El sistema que ya había en el disco sigue en su sitio" $Z/o8.txt && cmp -s <(dd if=$Z/otro.img bs=1M skip=1 count=100 status=none) <(dd if=$Z/otro0.img bs=1M skip=1 count=100 status=none) \
-  && grep -q "^ 1 2048s 206847s 204800s primary$" $Z/tabla.txt && grep -q "^ 2 206848s 614399s 407552s primary fat32 boot, lba" $Z/tabla.txt \
+  && grep -q "^ 1 2048s 206847s 204800s primary boot$" $Z/tabla.txt && grep -q "^ 2 206848s 614399s 407552s primary fat32 lba$" $Z/tabla.txt \
   && volumen $Z/otro.img 206848 && instalado $Z/otro.img; then
-  ok "instalar en el espacio sin usar: la partición del otro sistema queda idéntica octeto a octeto, la nueva (la 2) es la arrancable, y está sana y con el sistema"
+  ok "instalar en el espacio sin usar: la partición del otro sistema queda idéntica octeto a octeto y sigue siendo la activa (auditoría 08/12/2026, A1: GRUB no la mira), y la nueva (la 2) está sana y con el sistema"
 else ko "instalar en el espacio sin usar no va (o toca lo que había):"; cat $Z/tabla.txt $Z/fsck.txt | sed 's/^/        /' | head -8; fi
 rm -f $Z/cfg.txt $Z/mbr.ant; mcopy -n -i $Z/vol.img ::HISPA/GRUB.CFG $Z/cfg.txt > /dev/null 2>&1; mcopy -n -i $Z/vol.img ::HISPA/MBR.ANT $Z/mbr.ant > /dev/null 2>&1
 if grep -q "^set timeout=8$" $Z/cfg.txt && grep -q 'El sistema que ya estaba en el disco (particion 1)' $Z/cfg.txt && grep -q "set root=(hd0,msdos1)" $Z/cfg.txt && grep -q "chainloader +1" $Z/cfg.txt \
@@ -2773,7 +2773,7 @@ instala $Z/viejo.img viejo ":tecla ret" ":tecla ret" ":texto v1" ":tecla f3" ":t
 if grep -q "Instalar en el espacio sin usar (no se toca lo que hay)" $Z/v1.txt && ! grep -q "empieza demasiado" $Z/v1.txt && cmp -s $Z/viejo.img $Z/viejo0.img; then
   ok "un disco de los de antes (la partición en el sector 63, como un XP): se ofrece instalar en el espacio sin usar y, saliendo con F3, no se toca"
 else ko "el disco con la partición en el sector 63 no se trata bien:"; sed 's/^/        /' $Z/v1.txt | sed -n 6,14p; fi
-instala $Z/viejo.img viejo2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto v2" ":tecla ret" ":pausa 5" ":texto v3" ":tecla ret"
+instala $Z/viejo.img viejo2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto v2" ":tecla down" ":tecla ret" ":pausa 5" ":texto v3" ":tecla ret"
 tabla $Z/viejo.img
 P2=$(awk '$1 == 2 { sub(/s$/, "", $2); print $2 }' $Z/tabla.txt)
 if grep -q "^instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector [0-9]* del espacio sin usar; la partición nueva, desde el [0-9]*$" $S \
@@ -2793,7 +2793,19 @@ if grep -q "partición 1: NTFS o exFAT (Windows)  *59 MB" $Z/g1.txt && grep -q "
 else ko "el disco con tabla GPT no se trata bien:"; cat $Z/tabla.txt $Z/fsck.txt | sed 's/^/        /' | head -8; sed 's/^/        /' $Z/g2.txt | sed -n 6,14p; fi
 
 # 4 bis. (auditoría 08/12/2026) junto a otro sistema, sin perder nada ni
-# dejarlo sin arrancar.
+# dejarlo sin arrancar. La tabla del MBR, entrada a entrada:
+# «n:estado:clase:inicio:sectores» (estado y clase en hexadecimal); y una
+# firma del disco (1B8h) que tiene que quedar como está
+tabla_mbr() {
+  python3 -I -c 'import struct,sys
+f=sys.argv[1]; b=bytearray(open(f,"rb").read(512))
+b[446:510]=bytes(64); b[440:444]=b"\x78\x56\x34\x12"
+for e in sys.argv[2:]:
+    n,st,c,ini,s=e.split(":"); o=446+(int(n)-1)*16
+    b[o]=int(st,16); b[o+4]=int(c,16); b[o+8:o+16]=struct.pack("<II",int(ini),int(s))
+b[510]=0x55; b[511]=0xAA
+g=open(f,"r+b"); g.write(b); g.close()' "$@"
+}
 # C1: un disco de Linux sin tabla (ext4 sobre el disco entero: su sector 0,
 # a cero) no está «en blanco». Antes se borraba con tres INTRO
 rm -f $Z/ext4.img; truncate -s 2G $Z/ext4.img
@@ -2805,6 +2817,51 @@ if cmp -s -n 512 $Z/ext40.img /dev/zero && grep -q "(sin tabla de particiones: p
   && grep -q "ATENCION: se va a BORRAR TODO lo que hay en este disco" $Z/e3.txt && ! grep -q "^instalar: partición" $S && cmp -s $Z/ext4.img $Z/ext40.img; then
   ok "C1: un disco con ext4 sin tabla (el sector 0, a cero) no está «en blanco»: dice lo que parece, solo se ofrece borrarlo (con sus dos confirmaciones) y, sin confirmarlo, queda idéntico"
 else ko "C1: un disco con ext4 sin tabla se trata como en blanco (o cambia sin confirmarlo):"; sed 's/^/        /' $Z/e2.txt | sed -n 4,12p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
+# A1: el MBR, de una vez y al final. Junto a un «XP» (la partición en el
+# sector 63, activa) y cortando la luz a media instalación (QEMU se va con
+# «quit»), el XP sigue arrancando: el MBR, los sectores 1 a 62 y su partición,
+# como estaban. Antes, el MBR ya llevaba la nueva como activa (sin formato):
+# «Missing operating system»
+rm -f $Z/xp.img; truncate -s 256M $Z/xp.img
+tabla_mbr $Z/xp.img 1:80:07:63:163777
+python3 -I -c 'import sys; f=open(sys.argv[1],"r+b"); f.write(bytes((i * 13 + 5) % 256 for i in range(440))); f.close()' $Z/xp.img
+dd if=/dev/urandom of=$Z/xp.img bs=512 seek=63 count=163777 conv=notrunc status=none
+cp $Z/xp.img $Z/xp0.img
+# (que la copia dure, para cortarla a medias: con un archivo grande de más,
+# GRANDE.DAT, y el disco frenado, va de 3 a 7 s; se corta a los 4 s. Lo del
+# puerto serie no sirve para saber por dónde va: llega junto al final. Que se
+# ha cortado a medias lo dice el disco: lo nuevo, a medio escribir)
+head -c $((8 * 1048576)) /dev/urandom > $Z/GRANDE.DAT
+INST=$INST,$Z/GRANDE.DAT MEMORIA=128 instala $Z/xp.img xpcorte ":tecla ret" ":tecla ret" ":tecla ret" ":monitor block_set_io_throttle dsata 0 0 1048576 0 0 0" ":pausa 1" \
+  ":tecla down" ":tecla ret" ":pausa 4" ":monitor quit"
+if ! grep -q "^instalar: terminado" $S && ! cmp -s <(dd if=$Z/xp.img bs=512 skip=163840 status=none) <(dd if=$Z/xp0.img bs=512 skip=163840 status=none) \
+  && cmp -s -n $((163840 * 512)) $Z/xp.img $Z/xp0.img; then
+  ok "A1: cortada la instalación a medias (QEMU fuera a los 4 s, con lo nuevo ya a medio escribir junto a un XP), el MBR, los sectores 1 a 62 y la partición del XP están como estaban: el XP arranca"
+else ko "A1: cortada la instalación a medias, el principio del disco ha cambiado (o no se ha cortado a medias):"; grep "^instalar: partición\|^instalar: terminado" $S | sed 's/^/        /'
+  cmp -l <(dd if=$Z/xp.img bs=512 count=1 status=none) <(dd if=$Z/xp0.img bs=512 count=1 status=none) | head -4 | sed 's/^/        /'; fi
+# y si falla a medias (aquí, un archivo de 40 MB que no cabe: con 176 MB, los
+# clusters son de 512 octetos y caben 32 MB), lo mismo
+cp $Z/xp0.img $Z/xp.img
+head -c $((40 * 1048576)) /dev/urandom > $Z/GRANDE.DAT
+INST=$INST,$Z/GRANDE.DAT MEMORIA=256 instala $Z/xp.img xpfallo ":tecla ret" ":tecla ret" ":tecla ret" ":tecla down" ":tecla ret" ":hasta 90 1 instalar: FALLO" ":pausa 1" ":texto x8" ":tecla ret"
+if grep -q "^instalar: FALLO: El sistema no cabe en la partición nueva" $S && ! grep -q "^instalar: terminado" $S && cmp -s -n $((163840 * 512)) $Z/xp.img $Z/xp0.img; then
+  ok "A1: y si la instalación falla a medias (el sistema no cabe), lo mismo: el XP arranca como antes"
+else ko "A1: fallando a medias, el principio del disco ha cambiado (o no ha fallado):"; grep "^instalar: FALLO\|^instalar: terminado" $S | sed 's/^/        /'
+  cmp -l <(dd if=$Z/xp.img bs=512 count=1 status=none) <(dd if=$Z/xp0.img bs=512 count=1 status=none) | head -4 | sed 's/^/        /'; fi
+rm -f $Z/GRANDE.DAT
+cp $Z/xp0.img $Z/xp.img
+instala $Z/xp.img xp ":tecla ret" ":tecla ret" ":tecla ret" ":tecla down" ":tecla ret" ":pausa 5" ":texto x9" ":tecla ret"
+tabla $Z/xp.img
+V=$(sed -n 's/^instalar: la copia de vuelta del MBR de antes, en el sector \([0-9]*\)$/\1/p' $S | head -1)
+if grep -q "^instalar: terminado$" $S && grep -q "^instalar: el MBR, al final: la partición 2 en la tabla (estado 00)" $S \
+  && [ "$V" = $((163840 + $(stat -c %s $K/CORE.IMG) / 512 + ($(stat -c %s $K/CORE.IMG) % 512 > 0))) ] \
+  && cmp -s <(dd if=$Z/xp.img bs=512 skip=$V count=1 status=none) <(dd if=$Z/xp0.img bs=512 count=1 status=none) \
+  && grep -q "^ 1 63s 163839s 163777s primary.* boot" $Z/tabla.txt && grep -q "^ 2 [0-9]*s [0-9]*s [0-9]*s primary fat32 lba$" $Z/tabla.txt \
+  && cmp -s <(dd if=$Z/xp.img bs=512 skip=1 count=163839 status=none) <(dd if=$Z/xp0.img bs=512 skip=1 count=163839 status=none) \
+  && cmp -s <(dd if=$Z/xp.img bs=1 skip=440 count=6 status=none) <(dd if=$Z/xp0.img bs=1 skip=440 count=6 status=none) \
+  && cmp -s <(dd if=$Z/xp.img bs=1 skip=446 count=16 status=none) <(dd if=$Z/xp0.img bs=1 skip=446 count=16 status=none); then
+  ok "A1: y entera: la partición del XP sigue siendo la activa (su entrada, idéntica), la nueva no; la firma del disco (1B8h), los sectores 1 a 62 y el XP, como estaban; y el MBR de antes, tal cual, en su copia de vuelta (detrás de CORE.IMG)"
+else ko "A1: instalada junto al XP, la tabla o el principio del disco no están como deben:"; cat $Z/tabla.txt | sed 's/^/        /'; grep "^instalar: el MBR" $S | sed 's/^/        /'; fi
 
 # 5. un disco IDE (el canal de siempre), de 2 GB: la FAT32 con clusters de 4 K
 truncate -s 2G $Z/ide.img
