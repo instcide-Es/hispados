@@ -452,9 +452,13 @@ módulo Instala
     ; con las flechas, el primero «no» (y es el que sale elegido: con INTRO a
     ; secas no se confirma nada) y el segundo «sí»; INTRO acepta el elegido y
     ; ESC es «no». Cierto si se elige el «sí».
-    función elige_sí(fila: nat32, t_no: puntero a byte, t_sí: puntero a byte): bool
-        variable c, elegida, color: nat32
+    ; (Lo de antes sigue valiendo, sin anunciarse: la S en la primera y
+    ; escribir «palabra» e INTRO en la segunda; nulo: la S.)
+    función elige_sí(fila: nat32, t_no: puntero a byte, t_sí: puntero a byte, palabra: puntero a byte): bool
+        variable c, elegida, color, n: nat32
+        variable escrito: arreglo [8] de byte
         elegida := 0
+        n := 0
         mientras cierto hacer
             color := AZUL
             si elegida = 0 entonces color := ELEGIDO fin
@@ -473,7 +477,20 @@ módulo Instala
                 quiere_salir()
                 devolver falso
             fin
-            si c = '\n' entonces devolver elegida = 1 fin
+            si c = '\n' entonces
+                escrito[n] := 0
+                si palabra <> nulo y n <> 0 entonces devolver iguales(escrito, palabra) fin
+                devolver elegida = 1
+            fin
+            si palabra = nulo entonces
+                si c = 's' o c = 'S' entonces devolver cierto fin
+                si c = 'n' o c = 'N' entonces devolver falso fin
+            sino si c = 8 entonces
+                si n > 0 entonces n := n - 1 fin
+            sino si c > ' ' y c < 0x100 y n < 7 entonces
+                escrito[n] := mayúscula(c)
+                n := n + 1
+            fin
         fin
         devolver falso
     fin
@@ -505,7 +522,7 @@ módulo Instala
         ; (CD-USB-2.3) Windows, dicho claro, en cualquier disco
         pon(11, 14, ROJO, "Si en este disco está Windows, Windows SE BORRA.")
         al_serie("instalar: confirmar borrar (1)\n")
-        si no elige_sí(18, "NO borrar: volver sin tocar nada", "Borrar el disco y poner Hispa-Pentium") entonces devolver falso fin
+        si no elige_sí(18, "NO borrar: volver sin tocar nada", "Borrar el disco y poner Hispa-Pentium", nulo) entonces devolver falso fin
         ; la segunda, también con las flechas (sin escribir nada)
         pantalla("Borrar el disco entero: segunda confirmación")
         recuadro(6, 9, ROJO)
@@ -517,7 +534,7 @@ módulo Instala
         pon(11, 12, ROJO, "Windows y todos los archivos que tenga se pierden")
         pon(11, 13, ROJO, "para siempre. No se puede deshacer.")
         al_serie("instalar: confirmar borrar (2)\n")
-        devolver elige_sí(17, "NO borrar: volver sin tocar nada", "Sí: borrarlo TODO ahora e instalar Hispa-Pentium")
+        devolver elige_sí(17, "NO borrar: volver sin tocar nada", "Sí: borrarlo TODO ahora e instalar Hispa-Pentium", "BORRAR")
     fin
 
     ; (SDHCI) se ha elegido el eMMC (el disco de dentro de una tableta, el
@@ -535,7 +552,7 @@ módulo Instala
         pon(11, 13, ROJO, "Si lo que quiere es no tocar Windows, vuelva con ESC")
         pon(11, 14, ROJO, "y elija la tarjeta SD.")
         al_serie("instalar: confirmar eMMC\n")
-        devolver elige_sí(17, "NO: volver y elegir otro disco", "Seguir con el eMMC (aún no se escribe nada)")
+        devolver elige_sí(17, "NO: volver y elegir otro disco", "Seguir con el eMMC (aún no se escribe nada)", nulo)
     fin
 
     ; qué hacer con el disco elegido. Cierto si se sigue (queda dicho en
