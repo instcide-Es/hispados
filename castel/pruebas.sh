@@ -2751,7 +2751,9 @@ else ko "borrar un disco lleno e instalar no va:"; cat $Z/tabla.txt $Z/fsck.txt 
 # detrás; la del XP no se toca. Salir con F3 no toca nada
 truncate -s 200M $Z/viejo.img
 printf 'label: dos\n63,80M,7\n' | sfdisk -q $Z/viejo.img > /dev/null 2>&1
-dd if=/dev/urandom of=$Z/viejo.img bs=512 seek=63 count=163840 conv=notrunc status=none
+# (el largo de la partición 1, de la tabla: sfdisk la alinea y acaba en el 163839, no 63 + 80M)
+N1=$(sfdisk -d $Z/viejo.img 2> /dev/null | awk -F'size= *' '/start= *63,/ { split($2, a, ","); print a[1] + 0 }')
+dd if=/dev/urandom of=$Z/viejo.img bs=512 seek=63 count=${N1:-163840} conv=notrunc status=none
 cp $Z/viejo.img $Z/viejo0.img
 instala $Z/viejo.img viejo ":tecla ret" ":tecla ret" ":texto v1" ":tecla f3" ":tecla s"
 if grep -q "Instalar en el espacio sin usar (no se toca lo que hay)" $Z/v1.txt && ! grep -q "empieza demasiado" $Z/v1.txt && cmp -s $Z/viejo.img $Z/viejo0.img; then
@@ -2761,8 +2763,8 @@ instala $Z/viejo.img viejo2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto v2" "
 tabla $Z/viejo.img
 P2=$(awk '$1 == 2 { sub(/s$/, "", $2); print $2 }' $Z/tabla.txt)
 if grep -q "^instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector [0-9]* del espacio sin usar; la partición nueva, desde el [0-9]*$" $S \
-  && grep -q "El sistema que ya había en el disco sigue en su sitio" $Z/v3.txt && grep -q "^ 1 63s 163902s 163840s primary" $Z/tabla.txt \
-  && cmp -s <(dd if=$Z/viejo.img bs=512 skip=63 count=163840 status=none) <(dd if=$Z/viejo0.img bs=512 skip=63 count=163840 status=none) \
+  && grep -q "El sistema que ya había en el disco sigue en su sitio" $Z/v3.txt && [ -n "$N1" ] && grep -q "^ 1 63s $((62 + N1))s ${N1}s primary" $Z/tabla.txt \
+  && cmp -s <(dd if=$Z/viejo.img bs=512 skip=63 count=$N1 status=none) <(dd if=$Z/viejo0.img bs=512 skip=63 count=$N1 status=none) \
   && [ -n "$P2" ] && volumen $Z/viejo.img $P2 && instalado $Z/viejo.img; then
   ok "instalado junto a la partición del sector 63: la de antes queda idéntica octeto a octeto y la nueva está sana y con el sistema"
 else ko "instalar junto a la partición del sector 63 no va (o toca lo que había):"; grep "^instalar: junto\|^instalar: partición" $S | sed 's/^/        /'; cat $Z/tabla.txt $Z/fsck.txt 2> /dev/null | sed 's/^/        /' | head -8; fi
