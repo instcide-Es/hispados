@@ -696,6 +696,12 @@ módulo Ohci
             ; (TRAVELMATE-2) el reinicio tiene que dejar el puerto habilitado;
             ; si la controladora no lo ha hecho, se le pide (SetPortEnable)
             si v yb P_PES = 0 y v yb P_PRS = 0 entonces
+                ; (0.8.21) nunca a un puerto en el que ya no hay nada: pedirle algo
+                ; a un puerto vacío hace que la controladora avise ella de un
+                ; «cambio de conexión» (norma, 7.4.4), y ese aviso se tomaba por
+                ; otro enchufe: vuelta a empezar, sin fin
+                v := lee(c, d)
+                si v = 0xFFFFFFFF o v yb P_CCS = 0 entonces devolver 0 fin
                 pon(c, d, P_PES)
                 espera_ms(2)
                 v := lee(c, d)
