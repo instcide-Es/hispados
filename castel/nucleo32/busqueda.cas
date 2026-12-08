@@ -214,7 +214,7 @@ módulo Busqueda
             base(raíz, "DESCARGA", B_DESCARGAS, 0)
         sino
             ; sin cuentas: los archivos de la raíz y sus carpetas de siempre
-            base("\\", "", B_DOCUMENTOS, 2)
+            base("\\", "", B_DOCUMENTOS, 3)       ; (la raíz: solo sus archivos)
             base("\\", "DOCUMENT", B_DOCUMENTOS, 0)
             base("\\", "IMAGENES", B_IMÁGENES, 0)
             base("\\", "CAPTURAS", B_IMÁGENES, 0)
