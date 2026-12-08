@@ -95,12 +95,21 @@ else ko "QEMU: Facturas 2: $(grep -a 'facturas:' $S | tail -2 | tr -d '\r' | pas
 # Publicaciones y Datos, en otra sesión
 bash $AQUI/nucleo32/disco.sh $V/w.img 32 > $V/disco.txt 2>&1 || { ko "disco.sh: $(tail -n 2 $V/disco.txt)"; return; }
 mcopy -i $V/w.img $V/bin/*.BIN ::
+# (las cuentas de una factura, hechas dentro: el libro de la prueba del anfitrión, si está)
+[ -f $V/t-facturas/w/v.fac ] && mcopy -i $V/w.img $V/t-facturas/w/v.fac ::V.FAC
 CAPTURAS=$G ESCRIBE=1 DISCO=$V/w.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $V/SEMILLA.BIN ":pausa 3" ":doble 60 186" ":pausa 4" \
   ":escribe PUBLICA" ":tecla ret" ":hasta 120 1 publica: lista" ":pausa 3" ":captura o2pu1" ":tecla ctrl-g" ":pausa 3" ":escribe CARTEL.HPUB" ":tecla ret" ":hasta 60 1 publica: guardado" \
   ":clic 1005 13" ":hasta 30 1 publica: adiós" ":pausa 2" \
+  ":escribe FACTURAS --totales C:\\V.FAC 2026-0004" ":tecla ret" ":pausa 8" \
   ":escribe DATOS" ":tecla ret" ":hasta 120 1 datos: " ":pausa 5" ":captura o2da1" \
   > $V/qemu2.sal 2>&1
 S=$V/qemu2.sal
+if [ -f $V/t-facturas/w/v.fac ]; then
+  t=$(ASAN_OPTIONS=detect_leaks=0 $V/t-facturas/bin/FACTURAS --totales $V/t-facturas/w/v.fac 2026-0004 2> /dev/null | tr '\n' '|')
+  r=$(tr -d '\r' < $S | grep -a -A8 "^linea 1: " | head -9 | tr '\n' '|')
+  if [ -n "$t" ] && [ "$t" = "$r" ]; then ok "QEMU: las cuentas de una factura, hechas en Hispa-Pentium (32 bits, sin __int128), son las del anfitrión: $(grep -o 'total: [0-9,]*' <<< "$t")"
+  else ko "QEMU: las cuentas de la factura no son las del anfitrión: «$r» y no «$t»"; fi
+fi
 [ -n "${OFICINA2_CAPTURAS:-}" ] && for t in o2pu1 o2da1; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
 if grep -a -q "publica: lista" $S && grep -a -q "publica: guardado" $S && saca $V/w.img CARTEL.HPUB $V/cartel.hpub && head -c 12 $V/cartel.hpub | grep -q "HISPA-LAMINA"; then
   ok "QEMU: Publicaciones 2 abre su plantilla y guarda CARTEL.HPUB (en el disco, con su cabecera)"

@@ -183,6 +183,28 @@ int o64_escribe(const char *ruta, const void *d, u32 n, const char **error)
 			*error = "no cabe o no se puede escribir";
 		return -1;
 	}
+#ifdef OFI_PENTIUM
+	/* (Hispa-Pentium) el renombrar de FAT no pisa: el de antes pasa a «.ant»,
+	 * el nuevo toma su nombre y se borra el de antes (si algo falla, el de
+	 * antes vuelve a su nombre: nunca se queda sin ninguno) */
+	if (so_existe(ruta) == 1) {
+		char ant[1040];
+
+		fmt(ant, sizeof ant, "%s.ant", ruta);
+		so_borra(ant);
+		if (so_renombra(ruta, ant) == 0) {
+			if (so_renombra(tmp, ruta) == 0) {
+				so_borra(ant);
+				return 0;
+			}
+			so_renombra(ant, ruta);
+		}
+		fmt(err, sizeof err, "no se puede poner con su nombre (lo guardado está en %s)", tmp);
+		if (error)
+			*error = err;
+		return -1;
+	}
+#endif
 	if (so_renombra(tmp, ruta)) {
 		fmt(err, sizeof err, "no se puede poner con su nombre (lo guardado está en %s)", tmp);
 		if (error)

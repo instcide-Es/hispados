@@ -11713,6 +11713,9 @@ Pluma) y **Facturas 2** (con el PDF de `pdfsal`; y las tablas y los formatos
 de número de Cuentas 2). Los `.HVP` siguen para Hispa-386. Ver
 docs/pentium/METAS.md.
 
+**Hecho el 09/12/2026** (los cinco, trayendo los de Hispa-64): la sección 14 octotricies, «La
+oficina 2 entera».
+
 ## 14 undevicies. Correo (CORREO.BIN, rama correo)
 
 *22/11/2026. Lo pidió Carlos («ya que tenemos conexión segura, podemos empezar
@@ -15742,6 +15745,103 @@ dos fallos ya arreglados en las pruebas. Los
 medios: los seis arranques en QEMU (CD y memoria, BIOS y UEFI de 64 y 32
 bits) llegan al escritorio y el teclado español de la memoria del Acer va
 (ñ, \ y @).
+
+## 14 octotricies. La oficina 2 entera: Presentaciones, Publicaciones, Facturas, Datos y el Lector (rama oficina-pentium, «(OFICINA-2)»)
+
+*08-09/12/2026. Lo pidió Carlos («Pluma, Cuentas: bien. Publicaciones, Presentaciones, Lector,
+Facturas, Datos: no está renovado. Es el de Hispa-486»). Lo nuevo, en
+`castel/nucleo32/oficina/oficina2/`; lo cambiado fuera lleva la marca «(OFICINA-2)» o «(la oficina
+2)»: `oficina/comun` (puesta al día con la de Hispa-64), `inicio.cas` (el menú), `exoper.cas` (Mi
+equipo), `tools/hpq.py` (los paquetes) y `pruebas.sh` (la parte 76). El plan, en
+`/root/FTP/HispaDOS/Estudios/Oficina-Pentium-renovar.md`.*
+
+| | |
+|---|---|
+| ![Presentaciones 2 a 1024 x 768, escribiendo con ñ, \ y @](pentium/oficina2/o2pr1.png) | ![Guardar como: las unidades, el tipo .PPTX](pentium/oficina2/o2pr2.png) |
+| ![El pase, a pantalla completa](pentium/oficina2/o2pr3.png) | ![Publicaciones 2: el cartel](pentium/oficina2/o2pu1.png) |
+| ![Facturas 2: la factura nueva](pentium/oficina2/o2fa1.png) | ![El Lector de PDF 2, con su índice](pentium/oficina2/o2le1.png) |
+| ![Datos 2](pentium/oficina2/o2da1.png) | ![Todos los programas > Oficina: los nuevos, una vez cada uno](pentium/oficina2/o2me2.png) |
+
+**Qué había.** Pluma, Cuentas y Pintura eran ya programas de 32 bits en C sobre
+`oficina/comun` (secciones 14 duodevicies y siguientes); los otros cinco seguían siendo los `.HVP`
+de Hispa-386 dentro de HVPRUN (la letra de puntos, 16 colores, sus formatos de entonces). Hispa-64,
+en cambio, tenía los cinco hechos de nuevo en C sobre la **misma** biblioteca (la «Oficina 64»).
+
+**Qué se ha hecho: traer esos cinco a 32 bits**, con los mismos fuentes (un `#ifdef` donde hace
+falta) y la cara de la oficina de Hispa-Pentium:
+
+| Programa | Qué hace | Formatos |
+|---|---|---|
+| **Presentaciones 2** (`PRESENTA.BIN`) | plantillas y temas, cuadros de texto, imágenes y formas, notas del orador, transiciones, clasificador, el pase a pantalla completa (F5) con la vista del orador | `.HPRE`, **`.PPTX`**, **`.ODP`**; PDF (también con notas) |
+| **Publicaciones 2** (`PUBLICA.BIN`) | carteles, panfletos, dípticos, trípticos y tarjetas; marcos de texto enlazados y en columnas, guías, imágenes y formas | `.HPUB`; PDF |
+| **Facturas 2** (`FACTURAS.BIN`) | la empresa con su logotipo, clientes, productos, series sin huecos, IVA por tipos, recargo, IRPF, rectificativas, cobros; **local** (ni red ni ClicGest) | `.FAC` (texto); la factura en PDF, el libro en CSV |
+| **Datos 2** (`DATOS.BIN`) | tablas, la hoja, el formulario, consultas, informes | SQLite (`.SQLITE`); CSV; informes en PDF |
+| **Lector de PDF 2** (`LECTOR.BIN`) | páginas seguidas, zoom, miniaturas e índice, buscar, copiar, contraseña, rellenar formularios | `.PDF` (el motor de Hispa-PDF, `nucleo32/pdf`) |
+
+Todos: deshacer sin límite de pasos (hasta 24 MB de fotos), copia de recuperación cada pocos
+segundos (`\DOCUMENT\OFICINA\RECUPERA`) que se ofrece al volver tras un cierre de golpe, las letras
+TrueType de `\DOCUMENT\LETRAS` (las mismas de Pluma), los atajos de la oficina (Ctrl+U nuevo, Ctrl+A
+abrir, Ctrl+G guardar, Ctrl+Z y Ctrl+Y, Ctrl+N, K y S) y la ayuda con F1.
+
+**La cara.** Hispa-Pentium es la gama de Windows XP: los programas llevan el tema clásico de la
+oficina de 32 bits (los colores, la letra de 13 puntos, los cuadros y la barra de estado de Pluma 2
+y Cuentas 2), no el plano con tema oscuro de Hispa-64. La «cinta» de cada programa se pinta como
+**una fila de fichas** (Archivo, Inicio, Añadir...: se cambia con un clic, con Alt+letra o con
+Ctrl+Tab) y, debajo, **la barra de herramientas de esa ficha** con los iconos de la oficina y su
+rótulo; a la derecha, lo de siempre a mano (guardar, deshacer, rehacer, PDF) y «Menú» (F10). La
+ficha elegida va en negrita y con su raya (la forma, no el color); lo que no cabe a 800 x 600 pasa
+a «»». En una pantalla de 1024 o menos, la ventana se abre maximizada.
+
+**Cómo está hecho** (`castel/nucleo32/oficina/oficina2/`):
+
+```
+ap.h, ap_clasica.c     lo común de los cinco (la ventana, la cinta, los cuadros, los avisos, la
+                       hora, los ajustes), con la cara clásica: la versión de aquí de
+                       nucleo64/programas/accesorios/ap.c, toda sobre so.h (vale en el anfitrión)
+hoy_clasica.c          la carpeta de la oficina y el guardado automático, sin POSIX
+o64.[ch]               letras, deshacer, escribir de una vez, abrir y guardar, el PDF, imprimir
+lamina*.c              las láminas de Presentaciones y Publicaciones (.HPRE/.HPUB, ODP, PPTX)
+presenta.c publica.c facturas*.c datos*.c lector/      los programas (los de Hispa-64)
+libc/                  la biblioteca de C pequeña del anillo 3: printf con %f, %g y %e, sscanf,
+                       strtod, strtol, qsort, stdio sobre so.h, la hora, mkdir, stat...;
+                       sqlite_pentium.c: SQLite sin sistema debajo
+hacer.sh PROGRAMA SALIDA [pentium|anfitrion|asan]      paquete.sh PROGRAMA SALIDA
+pruebas_presenta.sh _publica _facturas _datos          haz_iconos.py, *32.png, leeme/
+```
+
+- **`oficina/comun`** es ahora la de Hispa-64 (más las cuatro cosas de la 0.8.18 a la 0.8.20):
+  cuadros con listas de letras, la cinta, el cuadro de abrir y guardar común (`archivo_hoy.c`, que
+  en Hispa-Pentium enseña «Documentos», «Disco C:» y las demás unidades). Pluma 2, Cuentas 2 y
+  Pintura 2 se compilan con ella sin tocar sus fuentes.
+- **`so_pentium.c`**: `so_haz_carpeta` (la llamada 23), `so_lee_suceso_plazo` (mirar y dormir un
+  tic: el guardado automático y las transiciones) y `so_pantalla_completa` (otra ventana sin marco
+  con la llamada 182, como el Mirador; lo que el programa pinta y los sucesos van a ella mientras
+  está); el «•» de «sin guardar» del título sale como «*».
+- **Facturas** hacía sus cuentas con `__int128`, que en 32 bits no hay: `fa_muldiv` (a × b × c /
+  den, exacto, con trozos de 32 bits).
+- **Datos**: SQLite (dominio público, `terceros/sqlite`) con `SQLITE_OS_OTHER`; como `so.h` lee y
+  escribe archivos enteros, la base vive en la memoria y se guarda entera tras cada cambio (a un
+  temporal y renombrar).
+- **Imprimir**: Hispa-Pentium aún no tiene impresoras; «Imprimir» deja el PDF hecho
+  (`\DOCUMENT\OFICINA\IMPRIMIR.PDF`) y lo dice.
+
+**Los paquetes** (`tools/hpq.py`, OPCIONALES, tipo oficina, `base >= 0.8.20`): `presenta`,
+`publica`, `facturas`, `datos` y `lector` 2.0, cada uno con su `.BIN` en `\HISPA`, su LEEME y su
+acceso del menú (`\HISPA\MENU\*.MNU`, tipo Oficina, con su icono: `haz_iconos.py`); entran en el
+grupo «Toda la Oficina».
+
+**El menú y Mi equipo.** `inicio.cas`: con el `.BIN` de la oficina 2 instalado, el `.HVP` de
+Hispa-386 del mismo nombre no sale (ni dos «Facturas» ni dos «Presentaciones»); el paquete
+`oficina` sigue instalado para los documentos de antes. `exoper.cas` (`de_oficina2`): `.HPRE`,
+`.PPTX` y `.ODP` con Presentaciones 2, `.HPUB` con Publicaciones 2, `.SQLITE` y `.DB` con Datos 2,
+**`.PDF` con el Lector 2** (Hispa-PDF queda en «Abrir con...» para unir y separar) y `.FAC` con
+Facturas 2, que si el libro es del Facturas de Hispa-386 (otro formato) se lo pasa a aquel. Los
+`.PRE`, `.PUB` y `.BDD` de Hispa-386 siguen abriéndose con sus programas de entonces.
+
+**Lo que falta**: abrir en los nuevos los `.PRE`, `.PUB`, `.BDD` y `.FAC` de Hispa-386
+(convertirlos); `.ODG` y `.PUB` de Publisher en Publicaciones; imprimir (cuando haya impresoras);
+menús desplegables de verdad si se prefieren a las fichas; las letras de la colección de Hispa-64
+(aquí, las DejaVu y las del usuario); probar en el TravelMate de verdad.
 
 ## 15. Las pruebas
 
