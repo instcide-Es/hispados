@@ -892,6 +892,7 @@ módulo UDisposi
     ;  del sistema: lo puede hacer un usuario normal.
     ; =========================================================================
     constante SERVIDOR_INFORME = "https://hispados.es/informe/enviar.php"
+    constante SERVIDOR_RESERVA = "http://actualiza.hispados.es/informe/enviar.php"       ; (0.8.21) sin cifrar, si la conexión segura no va
     constante PRIMERA_LÍNEA = "Hispa-Pentium: informe de los dispositivos que fallan"
     constante CABE_ENVÍO = 120000              ; (INFORME-TODO) con todo el equipo (el receptor admite 256 KB en UTF-8)
     constante CABE_UTF8 = 240000               ; (lo más que da la 437: dos octetos por letra)
@@ -2084,6 +2085,7 @@ módulo UDisposi
     ; que se manda), a INFDISP.TXT de la primera memoria USB en la que se
     ; pueda escribir. Lo que pasa, en resultado2
     variable en_usb_bien: bool
+    variable motivo_segura: arreglo [240] de byte           ; (0.8.21) por qué no fue por https (vacío: sí fue, o no se intentó la reserva)
     variable sin_memoria: arreglo [8] de byte               ; (si no hay memoria para el informe: vacío)
 
     función guarda_en_usb()
@@ -2393,12 +2395,37 @@ si sin_poder <> 0 entonces
         sin_galletas := cierto
         c := https_post(servidor, "text/plain; charset=utf-8", envío_utf8, n_utf8, respuesta, 1000, r)
         https_cerrar()
+        ; (0.8.21) LA VÍA DE RESERVA. En el Acer TravelMate 632XV, ACTUALIZAR
+        ; bajaba bien (va por http a actualiza.hispados.es) y el informe, por
+        ; https a hispados.es, no llegaba ni a salir (en el servidor no constaba
+        ; ningún intento): la conexión segura no acababa (el reloj del equipo,
+        ; el certificado, o lo que tarda el cifrado en un equipo viejo). Si lo
+        ; que falla es la conexión segura o el tiempo, y el servidor es el de
+        ; fábrica, se manda el mismo informe SIN CIFRAR por
+        ; http://actualiza.hispados.es/informe/enviar.php, y se dice (con el
+        ; motivo exacto de por qué no fue por la segura).
+        motivo_segura[0] := 0
+        si (r.error <> 0 o c = 0) y iguales(servidor, SERVIDOR_INFORME) entonces
+            e := r.error
+            si e = TIEMPO o e = TLS_SIN_HORA o e = TLS_CERTIFICADO o e = TLS_FALLO o e = SIN_TLS o e = 0 entonces
+                si e = 0 entonces e := HTTPS_NO_VALE fin
+                motivo_red(e, motivo_segura)
+                imprimir1("disposit: informe: por la conexión segura no va (%s): se prueba sin cifrar, por actualiza.hispados.es\n", nat32(dirección(motivo_segura[0])))
+                c := https_post(SERVIDOR_RESERVA, "text/plain; charset=utf-8", envío_utf8, n_utf8, respuesta, 1000, r)
+                https_cerrar()
+            fin
+        fin
         si r.error <> 0 o c = 0 entonces
             e := r.error
             si e = 0 entonces e := HTTPS_NO_VALE fin
             motivo_red(e, mot)
             dd[0] := nat32(dirección(mot[0]))
             formatear(resultado, 700, "NO ENVIADO: %s", dd)
+            si motivo_segura[0] <> 0 entonces
+                dd[0] := nat32(dirección(motivo_segura[0]))
+                dd[1] := nat32(dirección(mot[0]))
+                formatear(resultado, 700, "NO ENVIADO. Por la conexión segura (https://hispados.es): %s. Y sin cifrar (http://actualiza.hispados.es): %s", dd)
+            fin
             imprimir1("disposit: informe: %s\n", nat32(dirección(resultado[0])))
             ; (TRAVELMATE-2) si es de la red (no del reloj ni de que falte TLS.BIN),
             ; dónde se queda: en la pantalla y al final de la copia
@@ -2423,6 +2450,10 @@ si sin_poder <> 0 entonces
             fue_enviado := cierto
             dd[0] := nat32(dirección(núm[0]))
             formatear(resultado, 300, "ENVIADO (número de informe %s)", dd)
+            si motivo_segura[0] <> 0 entonces
+                dd[1] := nat32(dirección(motivo_segura[0]))
+                formatear(resultado, 700, "ENVIADO (número de informe %s), sin cifrar, por actualiza.hispados.es: la conexión segura no ha ido (%s)", dd)
+            fin
             imprimir1("disposit: informe: %s\n", nat32(dirección(resultado[0])))
             devolver
         fin
