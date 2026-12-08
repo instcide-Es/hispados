@@ -730,23 +730,33 @@ módulo Ohci
         devolver v yb P_CCS <> 0
     fin
 
-    ; (CD-USB-2.2) reinicia el puerto p y queda habilitado, con paciencia, como
-    ; Windows y Linux. En el Acer TravelMate 632XV (ALi M5237, USB 1.1) una
-    ; memoria USB 2.0 (346D:5678) se suelta del puerto y vuelve justo después
-    ; de cada reinicio (HcRhPortStatus 00130101h: enchufada, deshabilitada, con
-    ; cambio de conexión): el reinicio de antes habilitaba el puerto a la
-    ; fuerza y se le hablaba enseguida, no contestaba (código 5) y se la volvía
-    ; a reiniciar a los pocos milisegundos: 50 a 70 intentos para verla. Ahora:
-    ;  1. antes de reiniciar, lo enchufado tiene que llevar 100 ms quieto;
-    ;  2. el reinicio, 50 ms (cinco de 10 ms seguidos);
-    ;  3. si al acabar hay cambio de conexión o lo enchufado no está, no se
-    ;     habilita nada a la fuerza: se espera a que vuelva y se quede quieto,
-    ;     y se repite (hasta 4 veces);
-    ;  4. con el puerto habilitado, 50 ms para que el aparato se reponga, y se
-    ;     mira otra vez: si en ese rato se ha soltado, también se repite.
+    ; (CD-USB-2.3) reinicia el puerto p y queda habilitado, como Windows: UN
+    ; solo reinicio de la controladora (10 ms) y paciencia.
+    ; Lo que dijo el Acer TravelMate 632XV (ALi M5237) con el CD 2.2: tras el
+    ; tren de cinco reinicios seguidos, los dos puertos quedaban 00130100h y
+    ; 00130101h: con «cambio de habilitación» (PESC: el puerto llegó a estar
+    ; habilitado, o sea, el primer reinicio acabó bien) y «cambio de
+    ; conexión», deshabilitados, y el teclado (que es de velocidad plena: no
+    ; hace nada raro en el reinicio) hasta «desenchufado». Entre el primer
+    ; reinicio bueno y eso solo hay una cosa: los otros cuatro reinicios, que
+    ; se pedían en cuanto acababa el anterior (en microsegundos, mirando el
+    ; registro sin parar). Esa controladora, con el puerto recién habilitado,
+    ; toma el reinicio siguiente por un desenchufe. Windows XP, que en ese
+    ; equipo va, pide UNO (la controladora lo hace de 10 ms) y espera; Linux
+    ; deja pasar milisegundos entre uno y otro. Ahora:
+    ;  1. antes, lo enchufado tiene que llevar 100 ms quieto;
+    ;  2. un reinicio, y se espera a que acabe (hasta 100 ms);
+    ;  3. si queda enchufado, habilitado y sin cambio de conexión: 30 ms para
+    ;     que el aparato se reponga, se mira otra vez, y listo;
+    ;  4. si no, se le espera quieto y se repite (3 veces); y si ni así, el
+    ;     reinicio de antes (el del CD 2.1: nunca peor que él).
+    ; Lo que dice el puerto tras cada reinicio se guarda (los 12 primeros)
+    ; para el registro (Usb.dice_rebotes).
     ; Da la velocidad (V_BAJA o V_PLENA), o 0. Con «usbcomo21», el de antes.
+    público variable pulsos_vistos: nat32               ; cuántos se han guardado
+    público variable pulso_puerto, pulso_estado: arreglo [12] de nat32
     público función puerto_reinicia(c: nat32, p: nat32): nat32
-        variable d, v, i, vez, pulso: nat32
+        variable d, v, i, vez: nat32
         variable rebote: bool
         si como_21 o como_20 entonces devolver puerto_reinicia_antes(c, p) fin
         si p = 0 o p > ohcis[c].puertos entonces devolver 0 fin
@@ -759,58 +769,46 @@ módulo Ohci
             espera_ms(20)
         fin
         vez := 0
-        mientras vez < 4 hacer
+        mientras vez < 3 hacer
             si no estable(c, d) entonces devolver 0 fin
-            pulso := 0
-            v := P_CCS
-            mientras pulso < 5 y v <> 0xFFFFFFFF y v yb P_CCS <> 0 y v yb P_PRS = 0 hacer
-                pon(c, d, P_PRSC)               ; (el aviso del anterior, borrado)
-                v := pulso_reinicio(c, d)
-                pulso := pulso + 1
-            fin
-            si v = 0xFFFFFFFF entonces devolver 0 fin
-            ; (por si el último no ha acabado aún: hasta 400 ms más)
+            pon(c, d, P_PRSC ob P_PESC)         ; (los avisos de antes, borrados)
+            pon(c, d, P_PRS)                    ; UN reinicio
             i := 0
-            mientras v yb P_PRSC = 0 y v yb P_PRS <> 0 y i < 40 hacer
+            v := lee(c, d)
+            mientras v <> 0xFFFFFFFF y v yb P_PRSC = 0 y i < 10 hacer
                 espera_ms(10)
                 v := lee(c, d)
                 i := i + 1
             fin
-            v := lee(c, d)
             si v = 0xFFFFFFFF entonces devolver 0 fin
-            rebote := v yb P_CSC <> 0 o v yb P_CCS = 0
+            si pulsos_vistos < 12 entonces
+                pulso_puerto[pulsos_vistos] := c * 16 + p
+                pulso_estado[pulsos_vistos] := v
+                pulsos_vistos := pulsos_vistos + 1
+            fin
+            rebote := v yb P_CSC <> 0 o v yb P_CCS = 0 o v yb P_PES = 0 o v yb P_PRSC = 0
             si prueba_rebota <> 0 entonces
                 prueba_rebota := prueba_rebota - 1
                 rebote := cierto
             fin
-            pon(c, d, P_CAMBIOS yb nob P_CSC)
+            pon(c, d, P_PRSC ob P_PESC)
             si no rebote entonces
-                ; (TRAVELMATE-2) el reinicio tiene que dejar el puerto habilitado;
-                ; si la controladora no lo ha hecho, se le pide (SetPortEnable)
-                si v yb P_PES = 0 y v yb P_PRS = 0 entonces
-                    pon(c, d, P_PES)
-                    espera_ms(2)
-                    v := lee(c, d)
-                    si v = 0xFFFFFFFF entonces devolver 0 fin
+                espera_ms(30)                   ; (el aparato se repone del reinicio)
+                v := lee(c, d)
+                si v = 0xFFFFFFFF entonces devolver 0 fin
+                si v yb P_CSC = 0 y v yb P_CCS <> 0 y v yb P_PES <> 0 entonces
+                    si v yb P_LSDA <> 0 o prueba_baja entonces devolver V_BAJA fin
+                    devolver V_PLENA
                 fin
-                si v yb P_PES <> 0 entonces
-                    espera_ms(50)               ; (el aparato se repone del reinicio)
-                    v := lee(c, d)
-                    si v = 0xFFFFFFFF entonces devolver 0 fin
-                    si v yb P_CSC = 0 y v yb P_CCS <> 0 y v yb P_PES <> 0 entonces
-                        si v yb P_LSDA <> 0 o prueba_baja entonces devolver V_BAJA fin
-                        devolver V_PLENA
-                    fin
-                    rebote := cierto            ; (se ha soltado mientras se reponía)
-                fin
+                rebote := cierto                ; (se ha soltado mientras se reponía)
             fin
-            si rebote entonces
-                rebotes := rebotes + 1
-                último_rebote := v
-            fin
+            rebotes := rebotes + 1
+            último_rebote := v
             vez := vez + 1
         fin
-        devolver 0
+        ; ni así: el reinicio de antes (cinco seguidos y el puerto habilitado a la fuerza)
+        si no estable(c, d) entonces devolver 0 fin
+        devolver puerto_reinicia_antes(c, p)
     fin
 
     ; -------------------------------------------------------------------------

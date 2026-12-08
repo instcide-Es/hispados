@@ -1,4 +1,4 @@
-CD «ARRANQUE DESDE USB 2.2» (Hispa-Pentium) - tools/cd-arranque-usb-2
+CD «ARRANQUE DESDE USB 2.3» (Hispa-Pentium) - tools/cd-arranque-usb-2
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
 QUÉ ES
@@ -150,6 +150,34 @@ Los dos remedios del 2.1 no sirvieron, y lo que se creía se corrige aquí:
    arrancar, a los 45 s y a los 150 s. Dirá sin dudas si la ALi recorre la
    lista periódica. (QEMU no apunta nada si no hay nadie en la dirección:
    allí vale la del aparato de verdad, que da 4.)
+
+EL CD 2.3: LO QUE DIJO EL TRAVELMATE CON EL 2.2 (08/12/2026)
+(CD-Arranque-USB-3/resultados/ARRANQUE-1-cd22-entrada1.TXT)
+1. La sonda: código 5 en las dos listas de las dos OHCI. La ALi RECORRE la
+   lista periódica y la de a granel: eso queda descartado del todo.
+2. El reinicio «con paciencia» del 2.2 dio el dato que faltaba: tras el tren
+   de cinco reinicios, puerto 1 (el Rii, velocidad plena) 00130100h y puerto
+   2 (la memoria) 00130101h, las cuatro veces de cada intento. PESC (bit 17)
+   dice que el puerto llegó a estar habilitado: el primer reinicio acabó
+   bien; luego «se desenchufó» (CSC, y CCS a 0 en el 1). Entre lo uno y lo
+   otro solo están los otros cuatro reinicios, que se pedían en cuanto la
+   controladora acababa el anterior (pulso_reinicio mira el registro sin
+   parar: microsegundos). Y no es cosa del aparato: el Rii no es de alta
+   velocidad y en Windows XP, en ese puerto, va. Conclusión: en la M5237 un
+   reinicio pedido nada más habilitarse el puerto se toma por desenchufe.
+   Windows pide UN reinicio (10 ms, lo hace la controladora); Linux deja
+   pasar milisegundos entre uno y otro. El 2.1 habilitaba el puerto a la
+   fuerza tras ese «desenchufe» y hablaba (de ahí que entrara de tarde en
+   tarde); el 2.2, al no forzar, ya no enumeraba el Rii nunca.
+   El 2.3 (ohci.cas, puerto_reinicia): 100 ms quieto, UN reinicio, esperar
+   a que acabe, 30 ms de reposo; si no queda enchufado y habilitado, se
+   repite (3 veces) y, si ni así, el reinicio del 2.1. Lo que dice el puerto
+   tras cada reinicio sale en el registro («tras un reinicio (uno solo...»).
+   Es una deducción de los registros y del código, sin el equipo delante.
+3. La memoria, ya enumerada y siendo la del sistema, se volvía a enumerar
+   unas 30 veces: el puerto avisaba de «cambio» y usbcal.cas daba el aparato
+   por desenchufado. Ahora, en una OHCI, un aviso de cambio en un puerto que
+   sigue enchufado y habilitado con su aparato no se toma por desenchufe.
 
 OTRAS OPCIONES NUEVAS DE LA LÍNEA DEL NÚCLEO
   solousb1           solo USB 1.1: las xHCI no se tocan y las EHCI se apartan

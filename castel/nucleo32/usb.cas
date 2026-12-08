@@ -1068,8 +1068,17 @@ módulo Usb
     ; (CD-USB-2.2) si al reiniciar ese puerto (de una OHCI) lo enchufado se ha
     ; soltado y ha habido que esperarlo, se dice (las 12 primeras veces)
     variable rebotes_dichos, rebotes_líneas: nat32
+    variable pulsos_dichos: nat32
     función dice_rebotes(p: nat32)
         variable d: arreglo [3] de nat32
+        ; (CD-USB-2.3) lo que dijo cada puerto tras cada reinicio (los 12 primeros)
+        mientras pulsos_dichos < Ohci.pulsos_vistos y pulsos_dichos < 12 hacer
+            d[0] := Ohci.pulso_puerto[pulsos_dichos] yb 15
+            d[1] := Ohci.pulso_puerto[pulsos_dichos] >> 4
+            d[2] := Ohci.pulso_estado[pulsos_dichos]
+            apunta("usb: puerto %u de la OHCI %u, tras un reinicio (uno solo, de 10 ms): HcRhPortStatus %08Xh (bien: ...103h, enchufado y habilitado, con el bit 20 y sin el 16 ni el 17)\n", d)
+            pulsos_dichos := pulsos_dichos + 1
+        fin
         si Ohci.rebotes = rebotes_dichos entonces devolver fin
         d[0] := p
         d[1] := Ohci.rebotes - rebotes_dichos

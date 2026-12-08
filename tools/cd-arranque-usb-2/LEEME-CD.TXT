@@ -1,4 +1,4 @@
-ARRANQUE DESDE USB 2.2 - Hispa-Pentium @VERSION@ (nucleo: sello @SELLO@)
+ARRANQUE DESDE USB 2.3 - Hispa-Pentium @VERSION@ (nucleo: sello @SELLO@)
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
 Para los PC cuya BIOS solo arranca del CD (el Acer TravelMate 632XV).
