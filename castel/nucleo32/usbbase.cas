@@ -52,6 +52,7 @@ módulo Usbbase
         número: nat32
         clase, subclase, protocolo: nat32
         alterna: nat32                          ; (MÓVIL) la variante de la que son sus extremos (1: los datos de NCM/ECM)
+        largo_informe: nat32                    ; (CD-USB-2.2) HID: lo que mide su descriptor de informe (lo dice su descriptor HID; 0: no se sabe)
     fin
 
     público tipo Aparato = estructura

@@ -86,6 +86,20 @@ módulo Usb
     ; primera), la de ECM aunque la primera sea de una clase que se atiende
     público variable sin_red_usb: bool
     público variable prefiere_ecm: bool
+    ; (CD-USB-2.1) la manera de enumerar que se prueba PRIMERO en las OHCI: 1,
+    ; como Windows (su descriptor antes que la dirección); si otra va, pasa a
+    ; ser ella. En el TravelMate 632XV la memoria USB (346D:5678) no contestaba
+    ; nunca a la manera 0 (la dirección lo primero) y se soltaba del puerto;
+    ; a la 1 sí, pero solo se llegaba a probar si el reinicio de después la
+    ; pillaba enchufada: 50 intentos y minuto y medio para verla.
+    público variable manera_ohci: nat32 = 1
+    público variable tubos_granel: bool         ; (CD-USB-2.1) «tubosgranel»: en las OHCI, los teclados y ratones por la lista a granel (ohci.cas)
+    público variable a_su_ritmo: bool           ; (CD-USB-2.2) «hidwindows» (ohci.cas)
+    público variable prueba_rebota: nat32       ; (CD-USB-2.2) «usbprueba=rebota» (ohci.cas)
+    público variable como_21: bool              ; (CD-USB-2.2) «usbcomo21»: el reinicio de los puertos de las OHCI y sus tuberías, como en el CD 2.1
+    público variable como_20: bool              ; (CD-USB-2.1) «usbcomo20»: el USB, como en el CD 2.0 (la entrada de reserva)
+    público variable prueba_sorda0: bool        ; (CD-USB-2.1) «usbprueba=sorda0»: en las OHCI, lo enchufado no contesta a la manera 0 y se suelta 1 s
+    público variable solo_usb1: bool            ; («solousb1») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
     público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
     público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
     constante DATOS = 0x400
@@ -252,6 +266,18 @@ módulo Usb
         fin
         soltar(cerrojo)
         devolver r
+    fin
+
+    ; (CD-USB-2.1) cómo está la tubería t (solo las de las OHCI: diez
+    ; palabras, Ohci.tubo_diag); falso si no es de una OHCI
+    público función tubo_diag(t: nat32, d: puntero a nat32): bool
+        variable i: nat32
+        si t >= n_tubos entonces devolver falso fin
+        si no tubos[t].usado entonces devolver falso fin
+        i := tubos[t].aparato
+        si aparatos[i].ido o aparatos[i].hc_clase <> HC_OHCI entonces devolver falso fin
+        Ohci.tubo_diag(aparatos[i].hc, tubos[t].suyo, d)
+        devolver cierto
     fin
 
     ; dónde quedan los octetos que llegan por la tubería t
@@ -428,6 +454,7 @@ módulo Usb
                     a.interfaces[n].subclase := p[d + 6]
                     a.interfaces[n].protocolo := p[d + 7]
                     a.interfaces[n].alterna := 0
+                    a.interfaces[n].largo_informe := 0
                     interfaz := n
                     a.n_interfaces := n + 1
                     ext_ini := a.n_extremos
@@ -442,6 +469,10 @@ módulo Usb
                         interfaz := n
                     fin
                 fin
+            sino si p[d + 1] = 0x21 y p[d] >= 9 y vale y a.n_interfaces > 0 entonces
+                ; (CD-USB-2.2) el descriptor HID de la interfaz: lo que mide su
+                ; descriptor de informe (el primero de los suyos, de la clase 22h)
+                si p[d + 6] = 0x22 entonces a.interfaces[interfaz].largo_informe := dato16(dirección(p[d + 7])) fin
             sino si p[d + 1] = 5 y p[d] >= 7 y vale y a.n_extremos < MAX_EXTREMOS entonces
                 clase := p[d + 3] yb 3
                 si clase = 2 o clase = 3 entonces
@@ -534,6 +565,30 @@ módulo Usb
             f := f + 1
         fin
         devolver NINGUNO
+    fin
+
+    ; (CD-USB-2.2) un descriptor tal como ha llegado, en hexadecimal, solo al
+    ; registro (ARRANQUE.TXT): el de aparato y el de configuración de cada
+    ; aparato que se enumera, para ver desde fuera lo que dice de sí (las
+    ; interfaces, los extremos, sus paquetes y sus intervalos)
+    variable renglón_c: arreglo [96] de byte
+    función vuelca_crudo(qué: puntero a byte, puerto_raíz: nat32, p: puntero a byte, n: nat32)
+        variable d: arreglo [3] de nat32
+        variable k: nat32
+        d[0] := nat32(qué)
+        d[1] := puerto_raíz
+        d[2] := n
+        formatear(renglón_c, 96, "usb: descriptor %s de lo del puerto %u, %u octetos:", d)
+        apunta_solo(renglón_c)
+        k := 0
+        mientras k < n y k < 192 hacer
+            si k mod 32 = 0 entonces apunta_solo("\n  ") fin
+            d[0] := p[k]
+            formatear(renglón_c, 96, "%02X ", d)
+            apunta_solo(renglón_c)
+            k := k + 1
+        fin
+        apunta_solo("\n")
     fin
 
     función no_se_deja(i: nat32, punto: nat32): nat32
@@ -818,6 +873,12 @@ módulo Usb
                     espera_ms(50)
                 fin
             fin
+            ; (CD-USB-2.1) (pruebas) el aparato que no contesta si lo primero es
+            ; la dirección, y se suelta del puerto un segundo (la memoria del TravelMate)
+            si prueba_sorda0 y esquema = 0 y hc_clase = HC_OHCI y padre = SIN_APARATO entonces
+                Ohci.prueba_ausente := tics + 100
+                devolver no_se_deja(i, 1)
+            fin
             largo := toma_dir()
             si largo = 0 entonces devolver NINGUNO fin
             r := haz_control(aparatos[i], 0x00, PON_DIRECCIÓN, largo, 0, 0)
@@ -840,6 +901,7 @@ módulo Usb
         fin
         r := haz_control(aparatos[i], 0x80, PIDE_DESCRIPTOR, 0x0100, 0, 18)
         si r < 18 entonces devolver no_se_deja(i, 3) fin
+        vuelca_crudo("de aparato", puerto_raíz, p, 18)      ; (CD-USB-2.2) entero, al registro
         si prueba_falla y hc_clase = HC_OHCI y puerto_raíz = 2 y padre = SIN_APARATO entonces devolver no_se_deja(i, 3) fin
         aparatos[i].clase := p[4]
         aparatos[i].fabricante := dato16(dirección(p[8]))
@@ -858,6 +920,7 @@ módulo Usb
             r := busca_ecm(aparatos[i], nat32(r))
             si r < 9 entonces devolver no_se_deja(i, 5) fin
         fin
+        vuelca_crudo("de configuración", puerto_raíz, p, nat32(r))       ; (CD-USB-2.2) entero (hasta 192 octetos), al registro
         lee_configuración(aparatos[i], nat32(r))
         si hc_clase = HC_XHCI entonces
             si no Xhci.configura(hc, aparatos[i]) entonces devolver no_se_deja(i, 6) fin
@@ -872,7 +935,7 @@ módulo Usb
             fallos[f].luego_bien := cierto
             fallos[f].bien_con := esquema + 1
         fin
-        si esquema <> 0 entonces apunta2("usb: lo del puerto %u se ha enumerado de la manera %u (1: como Windows, su descriptor antes que la dirección; 2: despacio)\n", puerto_raíz, esquema) fin
+        si esquema <> 0 o hc_clase = HC_OHCI entonces apunta2("usb: lo del puerto %u se ha enumerado de la manera %u (0: la dirección lo primero; 1: como Windows, su descriptor antes que la dirección; 2: despacio)\n", puerto_raíz, esquema) fin
         si aparatos[i].clase = 9 o (aparatos[i].n_interfaces > 0 y aparatos[i].interfaces[0].clase = 9) entonces
             concentrador(i)
         fin
@@ -961,6 +1024,78 @@ módulo Usb
         devolver enumera(aparatos[i].hc_clase, aparatos[i].hc, aparatos[i].puerto_raíz, i, puerto, v, 0)
     fin
 
+    ; (CD-USB-2.2) con «sondaohci» en la línea del cargador: en cada OHCI, la
+    ; sonda de sus dos listas (Ohci.sonda), al registro. Dice si la
+    ; controladora recorre de verdad la lista periódica (la de los teclados y
+    ; los ratones) y la de a granel.
+    público variable con_sonda: bool
+    público función sondea()
+        variable c, ms1, ms2, c1, c2, i, dir: nat32
+        variable d: arreglo [6] de nat32
+        si no con_sonda entonces devolver fin
+        tomar(cerrojo)
+        c := 0
+        mientras c < Ohci.cuántas hacer
+            c1 := Ohci.sonda(c, cierto, 127, ms1)
+            c2 := Ohci.sonda(c, falso, 127, ms2)
+            d[0] := c
+            d[1] := c1
+            d[2] := ms1
+            d[3] := c2
+            d[4] := ms2
+            apunta("usb: OHCI %u: la sonda (un ED a la dirección 127, donde no hay nadie): por la lista periódica, código %Xh a los %u ms; por la lista a granel, código %Xh a los %u ms (5: la controladora la recorre; F: no pasa por ella)\n", d)
+            ; y a un aparato de verdad de esa controladora, si lo hay ya
+            dir := 0
+            para i desde 0 hasta MAX_APARATOS - 1 hacer
+                si dir = 0 y aparatos[i].usado y no aparatos[i].ido y aparatos[i].hc_clase = HC_OHCI y aparatos[i].hc = c entonces dir := aparatos[i].dir fin
+            fin
+            si dir <> 0 entonces
+                c1 := Ohci.sonda(c, cierto, dir, ms1)
+                c2 := Ohci.sonda(c, falso, dir, ms2)
+                d[0] := c
+                d[1] := dir
+                d[2] := c1
+                d[3] := ms1
+                d[4] := c2
+                d[5] := ms2
+                apunta("usb: OHCI %u: la sonda a un aparato de verdad (dirección %u, su extremo 15, que no tiene): por la lista periódica, código %Xh a los %u ms; por la de a granel, código %Xh a los %u ms (4 o 5: la recorre; F: no pasa por ella)\n", d)
+            fin
+            c := c + 1
+        fin
+        soltar(cerrojo)
+    fin
+
+    ; (CD-USB-2.2) si al reiniciar ese puerto (de una OHCI) lo enchufado se ha
+    ; soltado y ha habido que esperarlo, se dice (las 12 primeras veces)
+    variable rebotes_dichos, rebotes_líneas: nat32
+    variable pulsos_dichos, trenes_dichos: nat32
+    función dice_rebotes(p: nat32)
+        variable d: arreglo [3] de nat32
+        ; (CD-USB-2.3) lo que dijo cada puerto tras cada reinicio (los 12 primeros)
+        mientras pulsos_dichos < Ohci.pulsos_vistos y pulsos_dichos < 12 hacer
+            d[0] := Ohci.pulso_puerto[pulsos_dichos] yb 15
+            d[1] := Ohci.pulso_puerto[pulsos_dichos] >> 4
+            d[2] := Ohci.pulso_estado[pulsos_dichos]
+            apunta("usb: puerto %u de la OHCI %u, tras un reinicio (uno solo, de 10 ms): HcRhPortStatus %08Xh (bien: ...103h, enchufado y habilitado, con el bit 20 y sin el 16 ni el 17)\n", d)
+            pulsos_dichos := pulsos_dichos + 1
+        fin
+        mientras con_sonda y trenes_dichos < Ohci.trenes_vistos y trenes_dichos < 12 hacer
+            d[0] := Ohci.tren_puerto[trenes_dichos] yb 15
+            d[1] := (Ohci.tren_puerto[trenes_dichos] >> 8) yb 15
+            d[2] := Ohci.tren_estado[trenes_dichos]
+            apunta("usb: puerto %u, el reinicio de antes (cinco seguidos): tras el %u.º, HcRhPortStatus %08Xh\n", d)
+            trenes_dichos := trenes_dichos + 1
+        fin
+        si Ohci.rebotes = rebotes_dichos entonces devolver fin
+        d[0] := p
+        d[1] := Ohci.rebotes - rebotes_dichos
+        d[2] := Ohci.último_rebote
+        rebotes_dichos := Ohci.rebotes
+        si rebotes_líneas >= 12 entonces devolver fin
+        rebotes_líneas := rebotes_líneas + 1
+        apunta("usb: lo del puerto %u se suelta al reiniciar el puerto (%u veces; HcRhPortStatus %08Xh): se le espera a que vuelva y se quede quieto, y se repite\n", d)
+    fin
+
     ; enumera lo que hay en los puertos de una controladora
     función mira_puertos(hc_clase: nat32, hc: nat32, puertos: nat32)
         variable p, v, e: nat32
@@ -978,6 +1113,7 @@ módulo Usb
                     caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
                     si no: v := Uhci.puerto_reinicia(hc, p)
                 fin
+                dice_rebotes(p)
                 si v <> 0 entonces enumera_o_reintenta(hc_clase, hc, p, v) fin       ; (UEFI)
             fin
         fin
@@ -993,10 +1129,29 @@ módulo Usb
     ; que da tiempo a los aparatos lentos (como los dos esquemas y los
     ; reintentos de hub_port_init de Linux)
     función enumera_o_reintenta(hc_clase: nat32, hc: nat32, p: nat32, v: nat32): nat32
-        variable r, n0, vez, esq: nat32
+        variable r, n0, vez, esq, k: nat32
+        variable orden: arreglo [3] de nat32
         n0 := fallos_vistos
-        esq := 0
-        si hc_clase = HC_OHCI entonces esq := prueba_manera fin
+        ; (CD-USB-2.1) en las OHCI, las tres maneras por este orden: la que
+        ; va (manera_ohci: de fábrica la 1, la de Windows; o la de
+        ; «usbprueba=maneraN») y luego las otras dos
+        orden[0] := 0
+        orden[1] := 0
+        orden[2] := 0
+        si hc_clase = HC_OHCI entonces
+            orden[0] := manera_ohci
+            si prueba_manera <> 0 entonces orden[0] := prueba_manera fin
+            si orden[0] > 2 entonces orden[0] := 1 fin
+            k := 1
+            para esq desde 0 hasta 2 hacer
+                si esq <> orden[0] y k < 3 entonces
+                    ; (tras la 1, la 0; tras la 0, la 1; la 2, despacio, la última)
+                    orden[k] := esq
+                    k := k + 1
+                fin
+            fin
+        fin
+        esq := orden[0]
         si esq = 2 entonces pausa_control := 3 fin
         r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v, esq)
         pausa_control := 0
@@ -1010,16 +1165,28 @@ módulo Usb
                 caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
                 si no: v := Uhci.puerto_reinicia(hc, p)
             fin
+            ; (CD-USB-2.1) hay aparatos que, si lo primero no les gusta, se
+            ; sueltan del puerto y vuelven al rato (la memoria del TravelMate):
+            ; en USB 1.1 se les espera hasta 2 s antes de darlo por perdido
+            ; (antes, sin esperar, las otras maneras ni se probaban)
+            k := 0
+            mientras v = 0 y k < 10 y no como_20 y (hc_clase = HC_OHCI o hc_clase = HC_UHCI) hacer
+                espera_ms(200)
+                si hc_clase = HC_OHCI entonces v := Ohci.puerto_reinicia(hc, p) sino v := Uhci.puerto_reinicia(hc, p) fin
+                k := k + 1
+            fin
             si v = 0 entonces romper fin
             si vez = 1 entonces espera_ms(50) sino espera_ms(200) fin
-            ; (TRAVELMATE-2) en las OHCI, cada reintento de otra manera: el
-            ; primero, como Windows; el segundo, como siempre pero despacio
-            esq := 0
-            si hc_clase = HC_OHCI entonces esq := vez fin
+            ; (TRAVELMATE-2) en las OHCI, cada reintento de otra manera
+            esq := orden[vez]
             si esq = 2 entonces pausa_control := 3 fin
             r := enumera(hc_clase, hc, p, SIN_APARATO, 0, v, esq)
             pausa_control := 0
-            si r <> NINGUNO entonces romper fin
+            si r <> NINGUNO entonces
+                ; (la que ha ido, la primera de ahora en adelante)
+                si hc_clase = HC_OHCI y prueba_manera = 0 entonces manera_ohci := esq fin
+                romper
+            fin
             vez := vez + 1
         fin
         ; (el mismo fallo, una ficha; si a la segunda o la tercera ha ido, «luego sí»)
@@ -1035,9 +1202,20 @@ módulo Usb
         si página = 0 entonces devolver 0 fin
         tomar(cerrojo)
         ; primero las xHCI, luego las EHCI y, al final, sus compañeras (UHCI)
+        ; («solousb1») solo USB 1.1: las xHCI ni se tocan y las EHCI se
+        ; apartan (ehci.cas), con sus puertos para las UHCI y las OHCI
+        Ehci.solo_usb1 := solo_usb1
+        Ohci.como_20 := como_20
+        Ohci.tubos_granel := tubos_granel
+        Ohci.como_21 := como_21 o como_20
+        Ohci.prueba_rebota := prueba_rebota
+        Ohci.a_su_ritmo := a_su_ritmo
+        si como_20 entonces manera_ohci := 0 fin
         a := pci_busca(0x0C0330, 0xFFFFFF, NO_HAY_PCI)
         mientras a <> NO_HAY_PCI hacer
-            si Xhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
+            si no solo_usb1 entonces
+                si Xhci.prepara(a) <> 0xFFFFFFFF entonces controladoras := controladoras + 1 fin
+            fin
             a := pci_busca(0x0C0330, 0xFFFFFF, a)
         fin
         a := pci_busca(0x0C0320, 0xFFFFFF, NO_HAY_PCI)
@@ -1159,6 +1337,7 @@ módulo Usb
             caso HC_OHCI: v := Ohci.puerto_reinicia(hc, p)
             si no: v := Uhci.puerto_reinicia(hc, p)
         fin
+        dice_rebotes(p)
         r := NINGUNO
         si v <> 0 entonces r := enumera_o_reintenta(hc_clase, hc, p, v) fin        ; (UEFI)
         soltar(cerrojo)

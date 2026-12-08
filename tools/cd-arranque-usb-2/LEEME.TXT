@@ -1,0 +1,248 @@
+CD «ARRANQUE DESDE USB 2.3» (Hispa-Pentium) - tools/cd-arranque-usb-2
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+QUÉ ES
+Un CD para los PC cuya BIOS solo arranca del CD (el Acer TravelMate 632XV:
+Phoenix de 2002; USB 1.1, dos OHCI ALi M5237). Lleva el NÚCLEO de
+Hispa-Pentium; todo lo demás sale de la memoria USB de Hispa-Pentium, la de
+siempre, tal cual (la imagen publicada grabada entera): no se prepara.
+
+  hacer.sh ISO            hace el CD (MEMORIA=imagen.img: lo de socorro, de
+                          esa imagen; NUCLEO=SEMILLA.BIN: ese núcleo ya hecho)
+  LEEME-CD.TXT            el LEEME.TXT que va en el CD
+  SOCORRO.TXT             el LEEME.TXT de la unidad M: (lo de socorro)
+  pruebas/                las pruebas en QEMU (pruebas/LEEME.TXT)
+
+CÓMO VA
+1. GRUB (i386-pc, El Torito, grub-mkrescue, como los CD de Hispa-Pentium)
+   arranca del CD y lo lee por la BIOS. No carga ningún controlador USB.
+   Carga el núcleo (ESCRIT8.BIN, ESCRIT10.BIN o SEMILLA.BIN) y, como
+   módulos, lo de socorro (\SOCORRO: el intérprete de órdenes, la Consola,
+   Mi equipo, Dispositivos, el Bloc, la red y ACPI.BIN; menos de 1,5 MB),
+   que es la unidad M: si no hay memoria.
+2. La línea del núcleo: «sistema=usb unidad=X escritura=usb registro».
+   Con «sistema=usb» (semilla.cas, sistema_de_usb):
+   - el núcleo pone en marcha el USB con sus controladores (xHCI, EHCI, UHCI
+     y OHCI) y monta la memoria con el sistema como X:, la unidad del
+     sistema, en la que se escribe (ARRANQUE.TXT);
+   - si aún no se ve, lo dice claro y la espera 90 segundos (vale enchufarla
+     entonces: unidades.cas, espera_sistema_usb; la que llega con el sistema
+     es la X:). Si no llega, sigue con la M: (lo de socorro); y si llega
+     después, pasa a ser la X: igual. Para que esto se vea, con «sistema=usb»
+     lo que dice el núcleo se pinta en la pantalla gráfica hasta que llega
+     el escritorio (textouefi.cas; antes, por la BIOS, la pantalla estaba en
+     negro hasta el escritorio);
+   - mira el núcleo que trae la memoria (\ESCRIT8.BIN): su versión, por la
+     marca «HISPA-PENTIUM-NUCLEO=0.8.19 SELLO» (usuario.cas, MARCA_NÚCLEO;
+     el sello lo pone nucleo32/sello_nucleo.py al compilar: sistema.sh) o,
+     en los núcleos de antes de la marca (la 0.8.19 publicada), por el texto
+     suelto de la versión. Si no es la del CD: «el núcleo del CD es 0.8.19;
+     la memoria USB trae 0.8.20. GRABE EL CD NUEVO» en la pantalla (12 s)
+     y en ARRANQUE.TXT (y deja un aviso para el globo del escritorio, que
+     en las pruebas no se ha llegado a ver); y sigue con el del CD. Si
+     es la misma versión pero otra compilación (otro sello), también lo
+     dice. No se carga otro núcleo en marcha.
+3. Lo que hay en la memoria manda: los programas y los servicios se cargan
+   de X:. Para probar programas o servicios nuevos basta copiarlos a la
+   memoria; solo si cambia el NÚCLEO hay que grabar otro CD.
+
+EL CD 2.1: LO QUE DIJO EL TRAVELMATE DE VERDAD CON EL 2.0 (07/12/2026)
+(su ARRANQUE.TXT: Pruebas/Pendientes/Acer-TravelMate-632XV/CD-Arranque-USB-2/
+resultados/ARRANQUE-1.TXT)
+1. La memoria (346D:5678, velocidad plena, en la OHCI 0) no se vio en los
+   90 s y sí después: «no se deja enumerar (paso 1), 50 veces (la última, de
+   la manera 0); código 5 (no contesta), HcRhPortStatus 00130101h; al
+   reintentarlo, sí (de la manera 1)». Esa memoria no contesta si lo primero
+   es SET_ADDRESS (la manera 0) y se suelta del puerto (CSC y PESC); con el
+   descriptor antes (la manera 1, la de Windows) va a la primera. Pero tras
+   fallar la 0, el reinicio del puerto la pillaba suelta y las otras maneras
+   ni se probaban; al volver, el puerto avisaba, y otra vez la 0... hasta
+   que una vez el reinicio la pilló enchufada. Arreglado (usb.cas, usbcal.cas):
+   - en las OHCI se empieza por la manera 1 (Usb.manera_ohci; la que vaya
+     se queda la primera); luego la 0 y la 2;
+   - si tras un fallo el aparato no está, se le espera hasta 2 s (OHCI y
+     UHCI) antes de dejar las otras maneras sin probar;
+   - mientras se espera a la memoria del sistema («sistema=usb»), lo
+     enchufado y sin enumerar se reintenta por tiempo (cada 2 s, 8 veces)
+     también en las OHCI y las UHCI, no solo cuando el puerto avisa. Fuera
+     de esa espera no (PENDIENTE DE MIRAR: en QEMU, con un aparato que no se
+     deja nunca reintentado así mientras se tecleaba, el teclado USB de la
+     misma OHCI dejó una vez de dar informes: pruebas_travelmate.sh, la 43;
+     no se sabe aún si es del núcleo o de QEMU);
+   - y tras cada rearranque de una OHCI en marcha (vigila), corriente a los
+     puertos otra vez (el HCR deja el concentrador raíz como recién encendido).
+   Se reproduce en QEMU con «usbprueba=sorda0» (lo enchufado en una OHCI no
+   contesta a la manera 0 y «no está» durante 1 s): con «usbcomo20» no se
+   ve nunca; sin él, al arrancar.
+2. El teclado inalámbrico (receptor compuesto 1997:2433, velocidad plena,
+   teclado en la interfaz 0 y ratón y multimedia en la 1): se enumera, pasa
+   al protocolo de informes (8 octetos, sin identificador), acepta sus luces
+   (el control va)... y no llega NI UN informe. No era lo del identificador:
+   las transferencias de interrupción no acaban. Como a granel y control sí
+   van en esa misma OHCI, lo que falla es la lista periódica. Dos remedios:
+   - (por omisión) ya operativa, se escriben OTRA VEZ HcFmInterval,
+     HcPeriodicStart y HcLSThreshold, siempre (como los BSD): hay
+     controladoras que no hacen caso de ellos mientras están suspendidas tras
+     el HCR, y con HcPeriodicStart a 0 la lista periódica no se atiende
+     nunca. Antes solo se reponía FmInterval si se leía a 0, y a la M5237 ni
+     eso. HIPÓTESIS: QEMU no lo imita (atiende la lista periódica valga lo
+     que valga HcPeriodicStart) y no se puede comprobar sin el equipo;
+   - «tubosgranel» (una entrada del menú): las tuberías de interrupción van
+     en la lista a granel, detrás del ED de trabajo, que en ese equipo sí
+     funciona. Probado en QEMU (se teclea a la vez que se lee la memoria).
+   Y el diagnóstico, en ARRANQUE.TXT: el descriptor de la interfaz del
+   teclado, sus 12 primeros informes y, cada 5 s durante el primer minuto de
+   cada teclado o ratón de una OHCI, «usb: tubería de interrupción (aparato,
+   interfaz): N informes, F fallos; ED...; TD...; HcControl, HcPeriodicStart
+   (y cómo estaba al arrancar: 0 = perdido), HcPeriodCurrentED, la trama y
+   la tabla del HCCA».
+3. «usbcomo20» (la entrada de reserva, con «tecladoarranque»): el USB como
+   en el CD 2.0 (la manera 0 primero, sin esperas ni reintentos por tiempo,
+   sin reponer HcPeriodicStart ni la corriente).
+
+EL CD 2.2: LO QUE DIJO EL TRAVELMATE CON EL 2.1 (08/12/2026)
+(resultados/ARRANQUE-2-cd21.TXT y ARRANQUE-3-cd21-entrada6.TXT)
+Los dos remedios del 2.1 no sirvieron, y lo que se creía se corrige aquí:
+1. El teclado (Rii, receptor 1997:2433; lsusb público: USB 1.1, extremo 0 de
+   32; interfaz 0 teclado de arranque, 81h, paquete 32, bInterval 8;
+   interfaz 1 ratón, 82h, paquete 32, bInterval 1). No era la lista
+   periódica: HcPeriodicStart no se pierde (10799 al arrancar), y por la
+   lista a granel («tubosgranel»), que en ese equipo funciona, tampoco dio
+   informes. El TD queda sin tocar y sin errores: el receptor contesta NAK
+   a cada pregunta. Y el mismo teclado ESCRIBE en el Windows XP de ese
+   portátil (la misma OHCI): lo distinto es cómo se le prepara. El 2.2 lo
+   hace «como Windows» (usbhid.cas; con «hidwindows» en la línea del
+   núcleo, que el CD lleva en todas las entradas menos la de reserva: sin
+   él el núcleo hace como siempre, y así las baterías de siempre no
+   cambian hasta verlo en el equipo): SET_IDLE lo primero, sin SET_PROTOCOL,
+   el descriptor de informe con su largo exacto y reintentos, las luces a
+   los 2 s y cada tubería al ritmo de su extremo (ohci.cas: la cadena va de
+   las lentas a las de cada trama y la tabla del HCCA entra por donde toca).
+   HIPÓTESIS (la más razonable): no hay manera de probarla sin el equipo.
+2. La memoria (346D:5678, USB 2.0): falla en el paso 1 con las tres maneras
+   (ha entrado una vez con cada una): no es la manera. Tras cada reinicio
+   del puerto queda 00130101h (enchufada, DEShabilitada, con cambio de
+   conexión): se suelta y vuelve; el reinicio de antes habilitaba el puerto
+   a la fuerza y se le hablaba en el acto. El 2.2 (ohci.cas,
+   puerto_reinicia) hace como Windows y Linux: 100 ms quieta antes, 50 ms
+   de reinicio, y si al acabar hay cambio de conexión se la espera y se
+   repite (hasta 4); 50 ms de reposo y se mira otra vez. Se imita en QEMU
+   con «usbprueba=rebota». HIPÓTESIS también, con más apoyo en el registro.
+3. Lo que se fija tras quitarle la OHCI a la BIOS, frente a la norma (7.3):
+   HcFmInterval FI 2EDFh (11999) con FSLargestDataPacket 2778h, que es
+   (FI - 210) * 6 / 7; HcPeriodicStart 2A2Fh (el 90 %); HcLSThreshold 628h;
+   HcControl operativa con PLE, CLE, BLE y 4:1: lo que manda la norma, y el
+   registro lo confirma (B7h; 10799). Las veces que la BIOS la vuelve a
+   tocar o hay que rearrancarla salen ahora en cada línea de tubería.
+4. Todo lo nuevo del 2.2 (los HID como Windows, el ritmo de las tuberías y
+   el reinicio de los puertos con paciencia) va con «hidwindows» en la línea
+   del núcleo; el CD lo lleva en todas sus entradas menos en la de reserva
+   («usbcomo21»). Sin él, el USB como en el 2.1: así las baterías de siempre
+   no cambian hasta verlo en el equipo. (Con el reinicio nuevo por omisión,
+   dos pruebas de pruebas_travelmate.sh perdían una tecla: teclean nada más
+   salir el indicador, mientras ACPI.BIN arranca, y con el arranque 1,5 s
+   más largo la cola de 16 teclas del teclado de QEMU se desbordaba; con
+   «sinacpi» no pasa. Es de los tiempos de la prueba, no del reinicio.)
+5. La sonda («sondaohci», en todas las entradas del CD): en cada OHCI, un
+   ED de entrada a la dirección 127 (nadie) y, si ya hay un aparato, a su
+   extremo 15 (que no tiene), en la tabla periódica y en la lista a granel:
+   código 5 (o 4) si la controladora lo atiende; F si no pasa por él. Al
+   arrancar, a los 45 s y a los 150 s. Dirá sin dudas si la ALi recorre la
+   lista periódica. (QEMU no apunta nada si no hay nadie en la dirección:
+   allí vale la del aparato de verdad, que da 4.)
+
+EL CD 2.3: LO QUE DIJO EL TRAVELMATE CON EL 2.2 (08/12/2026)
+(CD-Arranque-USB-3/resultados/ARRANQUE-1-cd22-entrada1.TXT)
+1. La sonda: código 5 en las dos listas de las dos OHCI. La ALi RECORRE la
+   lista periódica y la de a granel: eso queda descartado del todo.
+2. El reinicio «con paciencia» del 2.2 dio el dato que faltaba: tras el tren
+   de cinco reinicios, puerto 1 (el Rii, velocidad plena) 00130100h y puerto
+   2 (la memoria) 00130101h, las cuatro veces de cada intento. PESC (bit 17)
+   dice que el puerto llegó a estar habilitado: el primer reinicio acabó
+   bien; luego «se desenchufó» (CSC, y CCS a 0 en el 1). Entre lo uno y lo
+   otro solo están los otros cuatro reinicios, que se pedían en cuanto la
+   controladora acababa el anterior (pulso_reinicio mira el registro sin
+   parar: microsegundos). Y no es cosa del aparato: el Rii no es de alta
+   velocidad y en Windows XP, en ese puerto, va. Conclusión: en la M5237 un
+   reinicio pedido nada más habilitarse el puerto se toma por desenchufe.
+   Windows pide UN reinicio (10 ms, lo hace la controladora); Linux deja
+   pasar milisegundos entre uno y otro. El 2.1 habilitaba el puerto a la
+   fuerza tras ese «desenchufe» y hablaba (de ahí que entrara de tarde en
+   tarde); el 2.2, al no forzar, ya no enumeraba el Rii nunca.
+   El 2.3 (ohci.cas, puerto_reinicia): 100 ms quieto, UN reinicio, esperar
+   a que acabe, 30 ms de reposo; si no queda enchufado y habilitado, se
+   repite (3 veces) y, si ni así, el reinicio del 2.1. Lo que dice el puerto
+   tras cada reinicio sale en el registro («tras un reinicio (uno solo...»).
+   Es una deducción de los registros y del código, sin el equipo delante.
+3. La memoria, ya enumerada y siendo la del sistema, se volvía a enumerar
+   unas 30 veces: el puerto avisaba de «cambio» y usbcal.cas daba el aparato
+   por desenchufado. Ahora, en una OHCI, un aviso de cambio en un puerto que
+   sigue enchufado y habilitado con su aparato no se toma por desenchufe.
+
+OTRAS OPCIONES NUEVAS DE LA LÍNEA DEL NÚCLEO
+  solousb1           solo USB 1.1: las xHCI no se tocan y las EHCI se apartan
+                    (reinicio, CONFIGFLAG a 0 y corriente: sus puertos, para
+                    las UHCI y las OHCI compañeras)
+  tecladoarranque   el teclado USB, siempre con el protocolo de arranque
+                    (como hasta la 0.8.19)
+  usbprueba=tecladoid   (pruebas) el analizador del teclado, con el
+                    descriptor de un receptor inalámbrico con identificador
+
+EL TECLADO USB INALÁMBRICO (TECLADO-INFORMES, usbhid.cas)
+En el TravelMate, el teclado inalámbrico (con su receptor USB) se enlazaba y
+no escribía. Los receptores son aparatos compuestos y muchos dicen que sí
+al protocolo de arranque y siguen mandando su informe de siempre, con el
+identificador delante: leído como de arranque, el 01h del identificador era
+«Control pulsado» y nada escribía. Ahora, como Windows y Linux: si el
+descriptor de informe del teclado se entiende, protocolo de INFORMES y lo
+que diga el descriptor (el identificador, los modificadores, las teclas, o
+un bit por tecla); el de arranque, solo si no. Las demás interfaces HID de
+un aparato compuesto (las teclas de multimedia) se leen también, sin usar
+lo que llega. Los 12 primeros informes de cada teclado van a ARRANQUE.TXT
+(«usb: informe de un teclado...»), con lo que ya iba (cada interfaz HID con
+su descriptor). ES UNA HIPÓTESIS RAZONADA, sin el registro del equipo: si
+sigue sin escribir, ARRANQUE.TXT dirá ahora qué manda el receptor.
+
+POR QUÉ EL OHCI DE GRUB NO VE NADA EN LAS ALi M5237 Y EL DE HISPA SÍ (dato)
+(Leído el ohci.c de GRUB 2.12 solo para entenderlo; es GPL-3: aquí no hay
+nada copiado. Es un razonamiento, no una medida en el equipo.)
+En el TravelMate, con el CD 1.0, «ls» solo daba (memdisk) y «usb» no
+listaba ningún aparato, con «USB BIOS Legacy Support» puesto o quitado; en
+QEMU (pci-ohci) sí iba. Con el CD Pentium-1, el ohci.cas de Hispa-Pentium
+vio la memoria en ese mismo equipo (USB Disk 2.0, puerto 2, velocidad
+plena). Lo que hace distinto cada uno, por orden de lo que más explica un
+«no hay nada enchufado» en las dos controladoras:
+ 1. LA CORRIENTE DE LOS PUERTOS. Tras reiniciar la controladora (HCR), los
+    puertos del concentrador raíz se quedan sin corriente si la placa la
+    conmuta. GRUB solo escribe HcRhDescriptorA para decir «sin conmutación:
+    todos con corriente» (el bit NPS); nunca da la orden de dar corriente
+    (SetGlobalPower en HcRhStatus, ni SetPortPower en cada puerto). En las
+    controladoras en las que ese bit lo fija la placa y no se deja escribir
+    (es lo normal en las de verdad con conmutación), los puertos siguen
+    apagados: nunca hay «algo enchufado» y la lista sale vacía. QEMU no
+    imita la corriente: allí siempre hay. Hispa lee HcRhDescriptorA y, si
+    hay conmutación, da SetGlobalPower y SetPortPower puerto a puerto, y
+    espera lo que la controladora dice que tarda (POTPGT); y al reiniciar
+    un puerto, si no tiene corriente, se la da.
+ 2. EL REINICIO. La norma pide un reinicio del bus de 50 ms (los aparatos
+    lo ven) y, tras el HCR, pasar a «operativa» en menos de 2 ms. Hispa
+    hace las dos cosas (lo segundo, sin interrupciones). GRUB no hace el
+    reinicio del bus y espera 1 ms tras el HCR antes de programar todo.
+ 3. EL TRASPASO DESDE LA BIOS. GRUB pide la controladora (OCR) sin habilitar
+    el aviso que hace saltar la SMI de la BIOS y, si en 1 s no la suelta,
+    solo borra el bit; no apaga la imitación del teclado si HcRevision no
+    la anuncia. Hispa habilita el aviso, espera, se la quita si hace falta,
+    apaga la imitación (en la M5237 mira si está aunque no lo diga) y, desde
+    la 0.8.19, se la pide a TODAS las OHCI antes de preparar ninguna. Esto
+    no lo explica todo: con el Legacy quitado también fallaba.
+ 4. LA REVISIÓN. GRUB solo acepta HcRevision 10h justo y descarta sin decir
+    nada cualquier otra; Hispa no descarta por eso.
+ 5. HcFmInterval. GRUB lo escribe fijo; Hispa conserva el de la BIOS si es
+    razonable y a la M5237 no se lo relee después (hay controladoras que
+    lo pierden).
+Sea cual sea, el remedio es el mismo: no usar el USB de GRUB.
+
+EL «ARRANQUE DESDE USB 1.0» (tools/cd-arranque-usb, rama cd-arranque-usb)
+Sigue valiendo en los PC en los que el USB de GRUB funcione (y arranca
+también memorias con otros sistemas y las imágenes de disquete con
+MEMDISK); en el TravelMate, no.

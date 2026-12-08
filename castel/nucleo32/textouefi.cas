@@ -16,7 +16,7 @@
 ; =============================================================================
 módulo Textouefi
 
-    importar Cpu, Multiboot, Paginas, Marcos, Tareas, Video, Letra437, Formato
+    importar Cpu, Multiboot, Paginas, Marcos, Tareas, Video, Letra437, Formato, Textos32
 
     constante COLUMNAS = 80
     constante CELDAS = 2000
@@ -127,7 +127,20 @@ módulo Textouefi
         variable p: puntero a nat32
         variable q: puntero a nat16
         variable e2, j, k: nat32
-        si no arrancado_por_uefi() entonces devolver fin
+        variable por_bios: bool
+        ; («sistema=usb», el «CD Arranque desde USB 2») por la BIOS, con el
+        ; modo gráfico ya puesto por GRUB (las entradas del escritorio), la
+        ; pantalla se quedaba en negro hasta el escritorio: lo que dice el
+        ; núcleo mientras busca la memoria USB («NO SE VE la memoria...»,
+        ; «GRABE EL CD NUEVO») no se veía. Con «sistema=usb», igual que por
+        ; UEFI: el texto, pintado en la pantalla gráfica hasta que el
+        ; escritorio pone la suya. (En modo texto de la BIOS, nada: como siempre.)
+        por_bios := no arrancado_por_uefi()
+        si por_bios entonces
+            si buscar(línea_del_cargador(), "sistema=usb") = nulo entonces devolver fin
+            si no pantalla_del_cargador(t_base, t_fila, t_an, t_al, t_bits) entonces devolver fin
+            si t_bits <> 32 o t_an < 640 o t_al < 400 entonces devolver fin
+        fin
         prepara_pantalla_alta()                 ; (si está por encima de 4 GB)
         si no pantalla_del_cargador(t_base, t_fila, t_an, t_al, t_bits) entonces
             escribir("uefi: el cargador no ha dejado pantalla: la consola de texto solo sale por el puerto serie\n")
@@ -186,6 +199,10 @@ módulo Textouefi
         cursor_visto := CELDAS
         si crear_tarea("texto-uefi", nat32(dirección(vigila)), 0) = nulo entonces devolver fin
         texto_en_marcha := cierto
+        si por_bios entonces
+            escribir("arranque: «sistema=usb»: lo que dice el núcleo, a la vista en la pantalla gráfica hasta que llegue el escritorio\n")
+            devolver
+        fin
         escribir("uefi: sin modo de texto: la consola se pinta en la pantalla del firmware (", t_an, "x", t_al, ", las letras por ", escala, ")\n")
         imprimir1("uefi: el texto, en el marco 0x%08X\n", marco_texto)
     fin

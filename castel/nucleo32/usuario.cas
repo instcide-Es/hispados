@@ -185,6 +185,14 @@ módulo Usuario
     ; (PANEL) la 0.8.7: el Panel de control y la hora por Internet
     ; (TOUCHPAD) la 0.8.9 (antes, 0.8.8)
     público constante VERSIÓN_TEXTO = "0.8.19"
+    ; («sistema=usb», el «CD Arranque desde USB 2») la marca del núcleo: con
+    ; ella se sabe la versión de un núcleo mirando su archivo (el núcleo del
+    ; CD mira así el de la memoria USB: semilla.cas, mira_núcleo_usb). Detrás
+    ; del «=», LA MISMA versión que VERSIÓN_TEXTO (se cambian a la vez: lo
+    ; comprueba tools/cd-arranque-usb-2/hacer.sh), un espacio y el sello de la
+    ; compilación: ocho «-» que nucleo32/sello_nucleo.py cambia, en el archivo
+    ; ya compilado, por ocho cifras que dicen de qué compilación es.
+    público constante MARCA_NÚCLEO = "HISPA-PENTIUM-NUCLEO=0.8.19 --------"
     público constante SIGUE = 0xFFFFFF00        ; (esperar sin quedarse) la tarea no ha acabado todavía
 
     ; ---- más errores (los de los archivos, en fat.cas) ----

@@ -64,6 +64,15 @@ módulo Usbcal
         soltar(cerrojo_avisos)
     fin
 
+    ; (CD-USB-2.1) mientras se espera a la memoria USB del sistema, lo
+    ; enchufado sin enumerar se reintenta por tiempo también en OHCI y UHCI
+    público variable insiste: bool
+
+    ; («sistema=usb») un aviso del arranque para el globo del escritorio
+    público función aviso_del_arranque(t: puntero a byte)
+        avisa(t)
+    fin
+
     ; el aviso más antiguo que quede, a destino (lo saca el escritorio).
     ; Falso si no hay ninguno.
     público función saca_aviso(destino: puntero a byte, cabe: nat32): bool
@@ -223,13 +232,24 @@ módulo Usbcal
     ; ha enumerado (sin aviso de cambio: el contacto de la base de la Acer
     ; rebota y el xHCI puede no volver a avisar): las veces que se ha mirado
     variable sin_ver: arreglo [128] de nat32
+    variable falsos_dichos: nat32               ; (CD-USB-2.3) los avisos de cambio sin desenchufe, dichos (6)
     variable reintentos: arreglo [128] de nat32
 
     ; ¿hay que enumerar el puerto aunque no avise? Cuando lleva 2 s con algo
     ; enchufado y sin aparato (y hasta 8 veces, cada 3 s)
     función perdido(hc_clase: nat32, hc: nat32, p: nat32, e: nat32): bool
         variable k: nat32
-        si hc_clase <> HC_XHCI entonces devolver falso fin     ; (el EHCI deja lo lento a sus compañeras: no se mira)
+        ; (CD-USB-2.1) también en las OHCI y las UHCI, pero solo mientras se
+        ; espera a la memoria del sistema («sistema=usb»: «insiste», lo pone
+        ; semilla.cas): lo que está enchufado y no se dejó enumerar se vuelve
+        ; a intentar por tiempo, sin esperar a que el puerto avise de un cambio
+        ; (en el TravelMate la memoria solo se reintentaba si se soltaba y
+        ; volvía). Fuera de esa espera no: cada intento ocupa el USB un par
+        ; de segundos y, en las pruebas, un aparato que no se deja nunca,
+        ; reintentado mientras se teclea, dejó una vez el teclado USB sin
+        ; contestar (pruebas_travelmate.sh, la 43).
+        si hc_clase = HC_EHCI entonces devolver falso fin     ; (el EHCI deja lo lento a sus compañeras: no se mira)
+        si hc_clase <> HC_XHCI y (Usb.como_20 o no insiste) entonces devolver falso fin
         k := (hc_clase * 32 + hc * 16 + p) yb 127
         si e yb 1 = 0 o en_raíz(hc_clase, hc, p) <> NINGUNO entonces
             sin_ver[k] := 0
@@ -251,6 +271,21 @@ módulo Usbcal
             cambio := cambio_raíz(hc_clase, hc, p)
             ; (INFORME-TODO) el puerto vacío: lo que no se dejaba enumerar ahí ya no está
             si estado_raíz(hc_clase, hc, p) yb 1 = 0 entonces olvida_fallos_raíz(hc_clase, hc, p) fin
+            ; (CD-USB-2.3) en una OHCI, un aviso de cambio en un puerto que sigue
+            ; ENCHUFADO Y HABILITADO y con su aparato enumerado no es un
+            ; desenchufe (uno de verdad deshabilita el puerto): no se le quita el
+            ; aparato ni se vuelve a enumerar. En el TravelMate 632XV la memoria
+            ; ya enumerada (la del sistema) se «desenchufaba» y volvía a
+            ; enumerarse unas 30 veces seguidas por avisos así. Con «usbcomo21», como antes.
+            si cambio y hc_clase = HC_OHCI y no Usb.como_21 y no Usb.como_20 entonces
+                si estado_raíz(hc_clase, hc, p) yb 3 = 3 y en_raíz(hc_clase, hc, p) <> NINGUNO entonces
+                    cambio := falso
+                    si falsos_dichos < 6 entonces
+                        falsos_dichos := falsos_dichos + 1
+                        apunta1("usb: el puerto %u avisa de un cambio pero sigue enchufado y habilitado, con su aparato: no se toca\n", p)
+                    fin
+                fin
+            fin
             si no cambio y perdido(hc_clase, hc, p, estado_raíz(hc_clase, hc, p)) entonces cambio := cierto fin
             si mira(estado_raíz(hc_clase, hc, p), cambio, en_raíz(hc_clase, hc, p)) entonces
                 espera_ms(100)                  ; (que se asiente)

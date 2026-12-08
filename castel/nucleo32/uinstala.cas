@@ -80,6 +80,8 @@ módulo Instala
     variable tamaños: arreglo [MAX_ARCHIVOS] de nat32
     variable n_archivos: nat32
     variable sectores_core: nat32
+    variable core_inicio: nat32 = 1             ; (CD-USB-2.3) el sector en que empieza CORE.IMG (1: detrás del MBR)
+    variable core_en_hueco: bool                ; no cabe delante de la primera partición: va al principio del espacio sin usar
     ; adónde va cada uno: 0, a \HISPA; 1, a la raíz; de 2 en adelante, a una
     ; de las otras carpetas (las que dice CARPETAS.TXT)
     constante A_HISPA = 0
@@ -124,6 +126,7 @@ módulo Instala
     variable mis_args: arreglo [200] de byte
     variable hereda_sinacpi: bool
     variable sin_8042: bool
+    variable hereda_usb22: bool                 ; (CD-USB-2.3) «hidwindows»: lo instalado, con lo nuevo del USB del CD
     variable hereda_registro: bool              ; (0.8.12b) «registro»: lo instalado deja C:\ARRANQUE.TXT
 
     ; ---- la FAT32 que se escribe ----
@@ -234,10 +237,10 @@ módulo Instala
         variable c: nat32
         recuadro(9, 6, ROJO)
         pon(11, 11, ROJO, "Hispa-Pentium no se ha instalado todavía.")
-        pon(11, 12, ROJO, "¿Salir de la instalación y reiniciar el equipo?  (S/N)")
+        pon(11, 12, ROJO, "¿Salir de la instalación y reiniciar el equipo?")
         ; (TRAVELMATE-2) también con INTRO: en el TravelMate 632XV de las
         ; pruebas la S del teclado está rota y no había manera de salir
-        pon(11, 13, ROJO, "INTRO o S: salir.   ESC o N: seguir instalando.")
+        pon(11, 13, ROJO, "INTRO: salir.   ESC: seguir instalando.   (También S y N.)")
         pie("INTRO o S=Salir y reiniciar   ESC o N=Seguir con la instalación")
         mientras cierto hacer
             c := tecla()
@@ -255,7 +258,7 @@ módulo Instala
         pon(3, 11, AZUL, "\x07 Si el disco tiene espacio sin usar (sin partición), Hispa-Pentium se")
         pon(3, 12, AZUL, "  puede instalar ahí, en una partición nueva, sin tocar lo que hay.")
         pon(3, 13, AZUL, "\x07 Si no, se puede borrar el disco entero: se pierde TODO lo que tiene,")
-        pon(3, 14, AZUL, "  y hay que confirmarlo dos veces (una S y escribir la palabra BORRAR).")
+        pon(3, 14, AZUL, "  y hay que confirmarlo dos veces (con las flechas e INTRO, sin letras).")
         pon(3, 15, AZUL, "\x07 La partición nueva lleva formato FAT32 (hasta 32 GB) y el sistema")
         pon(3, 16, AZUL, "  queda en la carpeta \\HISPA. El arranque del disco pasa a ser el de")
         pon(3, 17, AZUL, "  Hispa-Pentium (GRUB), con una entrada para el sistema que ya hubiera.")
@@ -445,11 +448,57 @@ módulo Instala
         devolver primera > sectores_core
     fin
 
+    ; (CD-USB-2.3) Una confirmación SIN LETRAS (el teclado del TravelMate
+    ; 632XV tiene rotas la A, la S, la D y la F): dos renglones para elegir
+    ; con las flechas, el primero «no» (y es el que sale elegido: con INTRO a
+    ; secas no se confirma nada) y el segundo «sí»; INTRO acepta el elegido y
+    ; ESC es «no». Cierto si se elige el «sí».
+    ; (Lo de antes sigue valiendo, sin anunciarse: la S en la primera y
+    ; escribir «palabra» e INTRO en la segunda; nulo: la S.)
+    función elige_sí(fila: nat32, t_no: puntero a byte, t_sí: puntero a byte, palabra: puntero a byte): bool
+        variable c, elegida, color, n: nat32
+        variable escrito: arreglo [8] de byte
+        elegida := 0
+        n := 0
+        mientras cierto hacer
+            color := AZUL
+            si elegida = 0 entonces color := ELEGIDO fin
+            letras_en(5, fila, color, ' ', 70)
+            pon(6, fila, color, t_no)
+            color := AZUL
+            si elegida = 1 entonces color := ELEGIDO fin
+            letras_en(5, fila + 2, color, ' ', 70)
+            pon(6, fila + 2, color, t_sí)
+            pie("\x18\x19=Cambiar   INTRO=Aceptar lo elegido   ESC=Volver (no se toca nada)")
+            c := tecla()
+            si c = TECLA_ABAJO entonces elegida := 1 fin
+            si c = TECLA_ARRIBA entonces elegida := 0 fin
+            si c = 27 entonces devolver falso fin
+            si c = TECLA_F3 entonces
+                quiere_salir()
+                devolver falso
+            fin
+            si c = '\n' entonces
+                escrito[n] := 0
+                si palabra <> nulo y n <> 0 entonces devolver iguales(escrito, palabra) fin
+                devolver elegida = 1
+            fin
+            si palabra = nulo entonces
+                si c = 's' o c = 'S' entonces devolver cierto fin
+                si c = 'n' o c = 'N' entonces devolver falso fin
+            sino si c = 8 entonces
+                si n > 0 entonces n := n - 1 fin
+            sino si c > ' ' y c < 0x100 y n < 7 entonces
+                escrito[n] := mayúscula(c)
+                n := n + 1
+            fin
+        fin
+        devolver falso
+    fin
+
     ; las dos confirmaciones de borrar el disco entero. Cierto si se dan.
     función confirma_borrar(): bool
-        variable c, n: nat32
         variable t: arreglo [16] de byte
-        variable palabra_: arreglo [8] de byte
         tamaño_de(info[disco].sectores, t)
         pantalla("Borrar el disco entero")
         recuadro(6, 10, ROJO)
@@ -471,55 +520,27 @@ módulo Instala
             pon(11, 15, ROJO, "Es el eMMC de la tableta: si lleva Windows, Windows")
             pon(11, 16, ROJO, "se borra y no vuelve a arrancar.")
         fin
-        pon(3, 18, AZUL, "Si está seguro, pulse S. Para volver sin tocar nada, pulse ESC.")
-        pie("S=Sí, borrar el disco   ESC=Volver (no se toca nada)   F3=Salir")
+        ; (CD-USB-2.3) Windows, dicho claro, en cualquier disco
+        pon(11, 14, ROJO, "Si en este disco está Windows, Windows SE BORRA.")
         al_serie("instalar: confirmar borrar (1)\n")
-        mientras cierto hacer
-            c := tecla()
-            si c = 27 o c = 'n' o c = 'N' entonces devolver falso fin
-            si c = TECLA_F3 entonces
-                quiere_salir()
-                devolver falso
-            fin
-            si c = 's' o c = 'S' entonces romper fin
-        fin
-        ; la segunda: escribir la palabra
+        si no elige_sí(18, "NO borrar: volver sin tocar nada", "Borrar el disco y poner Hispa-Pentium", nulo) entonces devolver falso fin
+        ; la segunda, también con las flechas (sin escribir nada)
         pantalla("Borrar el disco entero: segunda confirmación")
-        recuadro(6, 8, ROJO)
-        pon(11, 8, ROJO, "Segundo aviso. Se va a borrar TODO el disco:")
+        recuadro(6, 9, ROJO)
+        pon(11, 8, ROJO, "Segundo y último aviso. Se va a borrar TODO el disco:")
         dd[0] := nat32(nombre_medio(info[disco].clase))
         dd[1] := nat32(dirección(info[disco].modelo[0]))
         dd[2] := nat32(dirección(t[0]))
         ponf(13, 10, ROJO, "%s  %-34s %s")
-        pon(3, 16, AZUL, "Para borrarlo, escriba la palabra BORRAR y pulse INTRO.")
-        pon(3, 17, AZUL, "Con cualquier otra cosa (o con ESC) se vuelve sin tocar nada.")
-        pon(3, 19, BLANCO, "Escriba BORRAR: ")
-        pie("INTRO=Confirmar   ESC=Volver (no se toca nada)")
+        pon(11, 12, ROJO, "Windows y todos los archivos que tenga se pierden")
+        pon(11, 13, ROJO, "para siempre. No se puede deshacer.")
         al_serie("instalar: confirmar borrar (2)\n")
-        n := 0
-        mientras cierto hacer
-            letras_en(19, 19, ELEGIDO, ' ', 8)
-            texto_en(19, 19, ELEGIDO, palabra_, n)
-            cursor_en(19 + n, 19)
-            c := tecla()
-            si c = 27 entonces devolver falso fin
-            si c = '\n' entonces romper fin
-            si c = 8 entonces
-                si n > 0 entonces n := n - 1 fin
-            sino si c >= ' ' y c < 0x100 y n < 7 entonces
-                palabra_[n] := mayúscula(c)
-                n := n + 1
-            fin
-        fin
-        cursor_en(0, 25)
-        palabra_[n] := 0
-        devolver iguales(palabra_, "BORRAR")
+        devolver elige_sí(17, "NO borrar: volver sin tocar nada", "Sí: borrarlo TODO ahora e instalar Hispa-Pentium", "BORRAR")
     fin
 
     ; (SDHCI) se ha elegido el eMMC (el disco de dentro de una tableta, el
     ; de Windows): se avisa y se pide una S. Cierto si se confirma.
     función confirma_emmc(): bool
-        variable c: nat32
         variable t: arreglo [16] de byte
         tamaño_de(info[disco].sectores, t)
         pantalla("Instalar en el eMMC de la tableta")
@@ -531,19 +552,8 @@ módulo Instala
         ponf(13, 11, ROJO, "eMMC  %-34s %s")
         pon(11, 13, ROJO, "Si lo que quiere es no tocar Windows, vuelva con ESC")
         pon(11, 14, ROJO, "y elija la tarjeta SD.")
-        pon(3, 19, AZUL, "Para seguir con el eMMC, pulse S (aún no se escribe nada).")
-        pie("S=Sí, seguir con el eMMC   ESC=Volver (no se toca nada)   F3=Salir")
         al_serie("instalar: confirmar eMMC\n")
-        mientras cierto hacer
-            c := tecla()
-            si c = 27 o c = 'n' o c = 'N' entonces devolver falso fin
-            si c = TECLA_F3 entonces
-                quiere_salir()
-                devolver falso
-            fin
-            si c = 's' o c = 'S' entonces devolver cierto fin
-        fin
-        devolver falso
+        devolver elige_sí(17, "NO: volver y elegir otro disco", "Seguir con el eMMC (aún no se escribe nada)", nulo)
     fin
 
     ; qué hacer con el disco elegido. Cierto si se sigue (queda dicho en
@@ -567,7 +577,15 @@ módulo Instala
                 devolver falso
             fin
             arranque_cabe := n_partes = 0 o cabe_arranque(primera_parte)
-            libre_vale := no en_blanco y no sin_tabla y no es_gpt y ranura < 4 y hueco_sectores >= MIN_MB * 2048 y arranque_cabe
+            ; (CD-USB-2.3) JUNTO A WINDOWS XP. Si delante de la primera partición
+            ; no cabe el arranque (el XP la empieza en el sector 63 y GRUB mide
+            ; más de 300), el resto de GRUB va al principio del espacio sin usar
+            ; y la partición nueva empieza detrás (core_en_hueco): el primer
+            ; sector del disco (el MBR) le dice a GRUB dónde está. Antes, con un
+            ; XP en el disco, no se dejaba instalar en el espacio libre.
+            core_en_hueco := no arranque_cabe
+            libre_vale := no en_blanco y no sin_tabla y no es_gpt y ranura < 4 y hueco_sectores >= MIN_MB * 2048 + 2 * ALINEA
+            si arranque_cabe y hueco_sectores >= MIN_MB * 2048 y no en_blanco y no sin_tabla y no es_gpt y ranura < 4 entonces libre_vale := cierto fin
             ; un disco en blanco: no hay nada que perder
             si en_blanco entonces
                 borrar_todo := cierto
@@ -586,12 +604,11 @@ módulo Instala
                 pon(3, f, AZUL, "Usa una tabla de particiones GPT: por ahora solo se puede instalar")
                 pon(3, f + 1, AZUL, "en él borrándolo entero (queda con una tabla MBR).")
             sino si hueco_sectores < MIN_MB * 2048 entonces
-                pon(3, f, AZUL, "No tiene bastante espacio sin usar (hacen falta 64 MB sin partición).")
+                pon(3, f, AZUL, "No tiene bastante espacio sin usar (hacen falta 64 MB sin partición):")
+                pon(3, f + 1, AZUL, "para conservar lo que hay (Windows) habría que encoger antes su partición")
+                pon(3, f + 2, AZUL, "con otro programa; este instalador no encoge particiones.")
             sino si ranura >= 4 entonces
                 pon(3, f, AZUL, "Tiene espacio sin usar, pero su tabla ya tiene las cuatro particiones.")
-            sino si no arranque_cabe entonces
-                pon(3, f, AZUL, "Tiene espacio sin usar, pero su primera partición empieza demasiado")
-                pon(3, f + 1, AZUL, "pronto y no deja sitio para el arranque de Hispa-Pentium.")
             sino
                 tamaño_de(hueco_sectores, t)
                 dd[0] := nat32(dirección(t[0]))
@@ -996,6 +1013,7 @@ módulo Instala
             cfg_más("  else\n")
             cfg_núcleo("    multiboot", escritorio_args())
             cfg_más("  fi\n  set gfxpayload=$modo\n  boot\n}\n")
+            cfg_prueba(cierto)
             cfg_más(rótulo_otro_acpi())
             cfg_más("  if [ \"$grub_platform\" = efi ]; then\n")
             cfg_núcleo("    multiboot2", otro_acpi_args())
@@ -1021,6 +1039,7 @@ módulo Instala
             cfg_más("menuentry \"Hispa-Pentium\" {\n")
             cfg_núcleo("  multiboot", escritorio_args())
             cfg_más("  set gfxpayload=$modo\n  boot\n}\n")
+            cfg_prueba(falso)
             cfg_más(rótulo_otro_acpi())
             cfg_núcleo("  multiboot", otro_acpi_args())
             cfg_más("  set gfxpayload=$modo\n  boot\n}\n")
@@ -1221,8 +1240,32 @@ módulo Instala
         cfg_más(" /HISPA/NUCLEO.BIN ")
         cfg_más(args)
         si hereda_registro entonces cfg_más(" registro") fin
+        si hereda_usb22 entonces cfg_más(" hidwindows sondaohci") fin      ; (CD-USB-2.3) lo nuevo del USB, como en el CD
         cfg_más(sdhci_op)
         cfg_más("\n")
+    fin
+
+    ; (CD-USB-2.3) EL NÚCLEO DE PRUEBAS: si en el disco está \PRUEBA\NUCLEO.BIN
+    ; (lo copia solo el núcleo desde la carpeta \PRUEBA de una memoria USB, o
+    ; se baja por la red), el menú de arranque lo ofrece en la SEGUNDA entrada.
+    ; Nunca es la de por omisión: si el de pruebas no arranca, se apaga y el
+    ; equipo vuelve a arrancar solo con el núcleo bueno (la primera).
+    función cfg_prueba(efi: bool)
+        cfg_más("if [ -f /PRUEBA/NUCLEO.BIN ]; then\nmenuentry \"NUCLEO DE PRUEBAS (el de la carpeta PRUEBA; si no arranca, apague: vuelve el de siempre)\" {\n")
+        si efi entonces
+            cfg_más("  if [ \"$grub_platform\" = efi ]; then\n    multiboot2 /PRUEBA/NUCLEO.BIN ")
+            cfg_más(escritorio_args())
+            cfg_más(" registro hidwindows sondaohci nucleodepruebas")
+            cfg_más(sdhci_op)
+            cfg_más("\n  else\n  ")
+        fin
+        cfg_más("  multiboot /PRUEBA/NUCLEO.BIN ")
+        cfg_más(escritorio_args())
+        cfg_más(" registro hidwindows sondaohci nucleodepruebas")
+        cfg_más(sdhci_op)
+        cfg_más("\n")
+        si efi entonces cfg_más("  fi\n") fin
+        cfg_más("  set gfxpayload=$modo\n  boot\n}\nfi\n")
     fin
 
     ; (0.8.12b) «sdhci=...» de la línea del cargador, a sdhci_op
@@ -1612,7 +1655,13 @@ módulo Instala
                 n := n + i
             fin
             si n = 0 entonces romper fin
-            esc(1 + k, (n + 511) div 512, trozo)
+            ; (CD-USB-2.3) el primer sector de CORE.IMG dice dónde sigue el
+            ; resto (su lista de bloques, en 1F4h: de fábrica, el sector 2)
+            si k = 0 entonces
+                pon32(trozo + 0x1F4, core_inicio + 1)
+                pon32(trozo + 0x1F8, 0)
+            fin
+            esc(core_inicio + k, (n + 511) div 512, trozo)
             k := k + (n + 511) div 512
             si n < TROZO entonces romper fin
         fin
@@ -1622,6 +1671,9 @@ módulo Instala
         n := lee_entero("BOOT.IMG", trozo, 512)
         si n < 440 entonces fallo("BOOT.IMG no vale.", "") fin
         copiar_memoria(mbr, trozo, 440)
+        ; (CD-USB-2.3) y el MBR, dónde está el primer sector de CORE.IMG (5Ch: de fábrica, el 1)
+        pon32(dirección(mbr[0x5C]), core_inicio)
+        pon32(dirección(mbr[0x60]), 0)
         esc(0, 1, mbr)
         hecho := por_hacer
         pinta_barra()
@@ -1761,6 +1813,7 @@ módulo Instala
         hereda_sinacpi := buscar(mis_args, "sinacpi") <> nulo
         sin_8042 := buscar(mis_args, "sin8042") <> nulo
         hereda_registro := buscar(mis_args, "registro") <> nulo
+        hereda_usb22 := buscar(mis_args, "hidwindows") <> nulo
         si hereda_sinacpi entonces registra("instalar: «sinacpi» en la línea del cargador: lo instalado arranca sin ACPI (la segunda entrada, con ACPI)\n") fin
         si sin_8042 entonces registra("instalar: el equipo no tiene 8042: la entrada de emergencia, con el USB (el teclado y el ratón)\n") fin
         bienvenida()
@@ -1771,6 +1824,7 @@ módulo Instala
             si elige_sitio() entonces
                 ; (analiza ha dejado dicho lo que hay en el disco)
                 otra := 0
+                core_inicio := 1
                 si borrar_todo entonces
                     p_inicio := ALINEA
                     p_sectores := info[disco].sectores - ALINEA
@@ -1779,6 +1833,16 @@ módulo Instala
                 sino
                     p_inicio := hueco_inicio
                     p_sectores := hueco_sectores
+                    ; (CD-USB-2.3) el resto de GRUB, al principio del hueco; la partición, detrás, a 1 MB
+                    si core_en_hueco entonces
+                        core_inicio := hueco_inicio
+                        p_inicio := hueco_inicio + sectores_core + 1
+                        p_inicio := p_inicio + (ALINEA - p_inicio mod ALINEA) mod ALINEA
+                        p_sectores := hueco_sectores - (p_inicio - hueco_inicio)
+                        dd[0] := core_inicio
+                        dd[1] := p_inicio
+                        registra("instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector %u del espacio sin usar; la partición nueva, desde el %u\n")
+                    fin
                     ; el sistema que ya había: su partición activa o, si no, la primera
                     para i desde 0 hasta 3 hacer
                         si mbr[446 + i * 16 + 4] <> 0 y mbr[446 + i * 16 + 4] <> 0x05 y mbr[446 + i * 16 + 4] <> 0x0F entonces

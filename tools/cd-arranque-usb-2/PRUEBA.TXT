@@ -1,0 +1,12 @@
+Hispa-Pentium @VERSION@ - la carpeta del núcleo de pruebas (\PRUEBA, en el disco de Hispa-Pentium)
+
+Aquí va NUCLEO.BIN, el núcleo de pruebas. Si está, el menú de arranque del
+disco ofrece, en su segunda entrada, «NUCLEO DE PRUEBAS». La primera sigue
+siendo el núcleo de siempre: si el de pruebas no arranca, se apaga el
+equipo y al encender arranca solo el de siempre.
+
+Cómo llega aquí el núcleo de pruebas, sin grabar ningún CD:
+ - con una memoria USB que tenga la carpeta \PRUEBA con NUCLEO.BIN dentro:
+   se enchufa con Hispa-Pentium en marcha y se copia solo (sale un aviso);
+ - o con el icono «Bajar el nucleo de pruebas (por la red)» del escritorio.
+Luego: reiniciar y, en el menú de arranque, flecha abajo e INTRO.

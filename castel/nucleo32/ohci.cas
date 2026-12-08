@@ -139,6 +139,7 @@ módulo Ohci
         pedidos: nat32                          ; las que tienen algo pedido: un bit cada una
         fi: nat32                               ; el intervalo de la trama (11999)
         td: nat32                               ; (TRAVELMATE-2) el primero de los 12 TD de trabajo que toca usar
+        cada: arreglo [MAX_TUBOS] de nat32      ; (CD-USB-2.2) cada cuántas tramas se pregunta por cada tubería (1, 2, 4, 8, 16 o 32)
         sin_ver: arreglo [MAX_TUBOS] de nat32   ; (TRAVELMATE-2) veces que una tubería acabada aún no tenía su TD apuntado
         m5237: bool                             ; es una ALi/ULi M5237: HcFmInterval no se le lee nunca
         asinc: bool                             ; (MÓVIL) el ED a granel que no espera, en uso
@@ -187,6 +188,34 @@ módulo Ohci
     ; QEMU no tiene aparatos de baja velocidad (su teclado y su ratón son de
     ; velocidad plena) y no mira el bit S, así que el camino se puede andar
     público variable prueba_baja: bool
+    ; (CD-USB-2.1) «usbcomo20» en la línea del cargador (la entrada de reserva
+    ; del CD): todo lo del USB como en el CD 2.0 (sin reponer HcPeriodicStart
+    ; ni dar corriente tras un rearranque)
+    público variable como_20: bool
+    ; (CD-USB-2.2) «usbcomo21» (la entrada de reserva del CD 2.2): el reinicio
+    ; de los puertos y el ritmo de las tuberías, como en el CD 2.1
+    público variable como_21: bool
+    público variable a_su_ritmo: bool           ; (CD-USB-2.2) «hidwindows»: cada tubería de interrupción, al ritmo de su extremo
+    ; (CD-USB-2.2) (pruebas, «usbprueba=rebota») las veces que quedan de hacer
+    ; como que lo enchufado se suelta al reiniciar su puerto
+    público variable prueba_rebota: nat32
+    ; (CD-USB-2.2) las veces que lo enchufado se ha soltado al reiniciar su
+    ; puerto (para el registro; dichas, las 6 primeras)
+    público variable rebotes: nat32
+    público variable último_rebote: nat32       ; el HcRhPortStatus de la última vez
+    ; (CD-USB-2.1) «tubosgranel» en la línea del cargador: las tuberías de
+    ; interrupción (los teclados y los ratones) no van en la lista periódica
+    ; (la tabla del HCCA) sino en la lista a granel, detrás del ED de trabajo:
+    ; la controladora les pregunta igual (a ella le da lo mismo de qué clase
+    ; sea el extremo), sin depender de que atienda la lista periódica. Para
+    ; el TravelMate 632XV (ALi M5237), donde el teclado no daba ni un informe.
+    público variable tubos_granel: bool
+    ; (CD-USB-2.1) (pruebas, «usbprueba=sorda0») hasta ese tic, en los puertos
+    ; «no hay nada»: el aparato que se suelta cuando lo primero no le gusta
+    público variable prueba_ausente: nat32
+    ; (CD-USB-2.1) HcPeriodicStart tal como estaba nada más pasar a operativa
+    ; (antes de reponerlo): 0 es que la controladora lo había perdido
+    público variable inicio_leído: arreglo [MAX_OHCI] de nat32
     ; (TRAVELMATE-2) (pruebas) «usbprueba=intrusa»: a los pocos segundos se
     ; habilitan avisos en la controladora, como haría una BIOS que se cree
     ; aún la dueña: vigila tiene que verlo y quitársela otra vez
@@ -256,13 +285,47 @@ módulo Ohci
         ; es cosa de cómo está cableada la placa (lo conservan Linux y los BSD)
         pon(c, CONTROL, C_MARCHA ob (control_bios[c] yb C_RWC))
         pon(c, AVISOS, 0x4000007F)
-        ; (hay controladoras, las SiS, que pierden FmInterval al pasar a
-        ; operativa: se mira y se vuelve a escribir; a la M5237 no se le lee)
-        si no ohcis[c].m5237 entonces
-            si lee(c, INTERVALO) yb 0x3FFF0000 = 0 entonces pon_intervalo(c, 0) fin
+        ; (CD-USB-2.1) Ya operativa, HcFmInterval, HcPeriodicStart y
+        ; HcLSThreshold OTRA VEZ, siempre (como hacen los BSD): hay
+        ; controladoras que no hacen caso de esos registros mientras están
+        ; suspendidas (tras el HCR) o los pierden al pasar a operativa (las
+        ; SiS, FmInterval). Con HcPeriodicStart a 0 la lista periódica no se
+        ; atiende nunca: control y a granel van (la memoria USB) y las
+        ; tuberías de interrupción no acaban jamás (en el TravelMate 632XV, ALi
+        ; M5237, el teclado se enumeraba, aceptaba sus luces y no daba ni un
+        ; informe). Antes solo se reponía FmInterval si se leía a 0, y a la
+        ; M5237 ni eso (no se le lee). Se escribe sin leer.
+        inicio_leído[c] := lee(c, INICIO_PERIÓDICO)
+        si como_20 entonces
+            si no ohcis[c].m5237 entonces
+                si lee(c, INTERVALO) yb 0x3FFF0000 = 0 entonces pon_intervalo(c, 0) fin
+            fin
+        sino
+            pon_intervalo(c, 0)
         fin
         reponer(b)
         devolver cierto
+    fin
+
+    ; corriente a los puertos del concentrador raíz (si la placa la conmuta:
+    ; HcRhDescriptorA sin NPS), y la espera que pide (POTPGT; hasta «tope» ms).
+    ; (CD-USB-2.1) Hace falta tras CADA reinicio de la controladora (HCR), no
+    ; solo al prepararla: el reinicio deja el concentrador raíz como recién
+    ; encendido, con los puertos sin corriente. Antes, si la controladora se
+    ; volvía a arrancar en marcha (vigila: parada, o tocada por la BIOS), sus
+    ; puertos se quedaban apagados y lo enchufado dejaba de verse para siempre.
+    función corriente(c: nat32, tope: nat32)
+        variable a, i, espera: nat32
+        a := raíz_a[c]
+        si a yb 0x200 <> 0 entonces devolver fin
+        pon(c, RAÍZ_ESTADO, 0x10000)            ; corriente a todos (SetGlobalPower)
+        si a yb 0x100 <> 0 entonces
+            para i desde 0 hasta ohcis[c].puertos - 1 hacer pon(c, PUERTO + i * 4, P_PPS) fin
+        fin
+        espera := (a >> 24) * 2
+        si espera < 20 entonces espera := 20 fin
+        si espera > tope entonces espera := tope fin
+        espera_ms(espera)
     fin
 
     ; toma la controladora OHCI que está en ese sitio del bus PCI: se la
@@ -442,16 +505,7 @@ módulo Ohci
             fallo_prepara := 2
             devolver NINGUNA
         fin
-        si a yb 0x200 = 0 entonces
-            pon(c, RAÍZ_ESTADO, 0x10000)        ; corriente a todos (SetGlobalPower)
-            si a yb 0x100 <> 0 entonces
-                para i desde 0 hasta ohcis[c].puertos - 1 hacer pon(c, PUERTO + i * 4, P_PPS) fin
-            fin
-            espera := (a >> 24) * 2
-            si espera < 20 entonces espera := 20 fin
-            si espera > 500 entonces espera := 500 fin
-            espera_ms(espera)
-        fin
+        corriente(c, 500)
         ohcis[c].hay := cierto
         fallo_prepara := 0
         si prueba_paro entonces pon(c, CONTROL, 0xC0) fin
@@ -513,7 +567,7 @@ módulo Ohci
             intrusiones[c] := intrusiones[c] + 1
             si hay_hce[c] entonces pon(c, HCE_CONTROL, 0) fin
             pon(c, AVISOS_NO, 0xFFFFFFFF)
-            arranca(c)
+            si arranca(c) y no como_20 entonces corriente(c, 100) fin        ; (CD-USB-2.1)
             devolver cierto
         fin
         si s yb 0x10 = 0 y m yb C_ESTADO = C_OPERATIVA entonces
@@ -526,7 +580,7 @@ módulo Ohci
         fin
         rearranques[c] := rearranques[c] + 1
         pci_escribir16(ohcis[c].pci, 0x06, 0xF900)
-        arranca(c)
+        si arranca(c) y no como_20 entonces corriente(c, 100) fin            ; (CD-USB-2.1)
         devolver cierto
     fin
 
@@ -603,10 +657,11 @@ módulo Ohci
     ; 10: cinco seguidos, cada uno en cuanto acaba el anterior (como Linux:
     ; hay aparatos que con 10 ms no se enteran). Da la velocidad de lo que
     ; hay (V_BAJA o V_PLENA), o 0 si no hay nada o no queda habilitado.
-    público función puerto_reinicia(c: nat32, p: nat32): nat32
+    función puerto_reinicia_antes(c: nat32, p: nat32): nat32
         variable d, v, i, vez, pulso: nat32
         si p = 0 o p > ohcis[c].puertos entonces devolver 0 fin
         d := PUERTO + (p - 1) * 4
+        si prueba_ausente <> 0 y tics < prueba_ausente entonces devolver 0 fin     ; (pruebas)
         v := lee(c, d)
         si v = 0xFFFFFFFF o v yb P_CCS = 0 entonces devolver 0 fin
         si v yb P_PPS = 0 entonces
@@ -621,6 +676,12 @@ módulo Ohci
                 pon(c, d, P_PRSC)               ; (el aviso del anterior, borrado)
                 v := pulso_reinicio(c, d)
                 pulso := pulso + 1
+                ; (CD-USB-2.3) lo que dice el puerto tras cada uno del tren (los primeros), al registro
+                si trenes_vistos < 12 entonces
+                    tren_puerto[trenes_vistos] := c * 16 + p + pulso * 256
+                    tren_estado[trenes_vistos] := v
+                    trenes_vistos := trenes_vistos + 1
+                fin
             fin
             si v = 0xFFFFFFFF entonces devolver 0 fin
             ; (por si el último no ha acabado aún: hasta 400 ms más)
@@ -648,6 +709,114 @@ módulo Ohci
             vez := vez + 1
         fin
         devolver 0
+    fin
+
+    ; (CD-USB-2.2) ¿está lo enchufado quieto en el puerto? Espera a que lleve
+    ; 100 ms seguidos enchufado y sin avisos de cambio de conexión (hasta
+    ; 1,5 s; como el «debounce» de Windows y Linux). Falso si se ha ido.
+    función estable(c: nat32, d: nat32): bool
+        variable v, seguidos, total: nat32
+        pon(c, d, P_CSC)
+        seguidos := 0
+        total := 0
+        v := lee(c, d)
+        mientras total < 150 hacer
+            espera_ms(10)
+            v := lee(c, d)
+            si v = 0xFFFFFFFF entonces devolver falso fin
+            si v yb P_CSC <> 0 o v yb P_CCS = 0 entonces
+                pon(c, d, P_CSC)
+                seguidos := 0
+            sino
+                seguidos := seguidos + 1
+                si seguidos >= 10 entonces devolver cierto fin
+            fin
+            total := total + 1
+        fin
+        devolver v yb P_CCS <> 0
+    fin
+
+    ; (CD-USB-2.3) reinicia el puerto p y queda habilitado, como Windows: UN
+    ; solo reinicio de la controladora (10 ms) y paciencia.
+    ; Lo que dijo el Acer TravelMate 632XV (ALi M5237) con el CD 2.2: tras el
+    ; tren de cinco reinicios seguidos, los dos puertos quedaban 00130100h y
+    ; 00130101h: con «cambio de habilitación» (PESC: el puerto llegó a estar
+    ; habilitado, o sea, el primer reinicio acabó bien) y «cambio de
+    ; conexión», deshabilitados, y el teclado (que es de velocidad plena: no
+    ; hace nada raro en el reinicio) hasta «desenchufado». Entre el primer
+    ; reinicio bueno y eso solo hay una cosa: los otros cuatro reinicios, que
+    ; se pedían en cuanto acababa el anterior (en microsegundos, mirando el
+    ; registro sin parar). Esa controladora, con el puerto recién habilitado,
+    ; toma el reinicio siguiente por un desenchufe. Windows XP, que en ese
+    ; equipo va, pide UNO (la controladora lo hace de 10 ms) y espera; Linux
+    ; deja pasar milisegundos entre uno y otro. Ahora:
+    ;  1. antes, lo enchufado tiene que llevar 100 ms quieto;
+    ;  2. un reinicio, y se espera a que acabe (hasta 100 ms);
+    ;  3. si queda enchufado, habilitado y sin cambio de conexión: 30 ms para
+    ;     que el aparato se reponga, se mira otra vez, y listo;
+    ;  4. si no, se le espera quieto y se repite (3 veces); y si ni así, el
+    ;     reinicio de antes (el del CD 2.1: nunca peor que él).
+    ; Lo que dice el puerto tras cada reinicio se guarda (los 12 primeros)
+    ; para el registro (Usb.dice_rebotes).
+    ; Da la velocidad (V_BAJA o V_PLENA), o 0. Con «usbcomo21», el de antes.
+    público variable pulsos_vistos: nat32               ; cuántos se han guardado
+    público variable trenes_vistos: nat32               ; (y de los trenes de cinco, el reinicio de antes: cada uno de sus reinicios)
+    público variable tren_puerto, tren_estado: arreglo [12] de nat32
+    público variable pulso_puerto, pulso_estado: arreglo [12] de nat32
+    público función puerto_reinicia(c: nat32, p: nat32): nat32
+        variable d, v, i, vez: nat32
+        variable rebote: bool
+        si como_21 o como_20 entonces devolver puerto_reinicia_antes(c, p) fin
+        si p = 0 o p > ohcis[c].puertos entonces devolver 0 fin
+        d := PUERTO + (p - 1) * 4
+        si prueba_ausente <> 0 y tics < prueba_ausente entonces devolver 0 fin     ; (pruebas)
+        v := lee(c, d)
+        si v = 0xFFFFFFFF o v yb P_CCS = 0 entonces devolver 0 fin
+        si v yb P_PPS = 0 entonces
+            pon(c, d, P_PPS)
+            espera_ms(20)
+        fin
+        vez := 0
+        mientras vez < 3 hacer
+            si no estable(c, d) entonces devolver 0 fin
+            pon(c, d, P_PRSC ob P_PESC)         ; (los avisos de antes, borrados)
+            pon(c, d, P_PRS)                    ; UN reinicio
+            i := 0
+            v := lee(c, d)
+            mientras v <> 0xFFFFFFFF y v yb P_PRSC = 0 y i < 10 hacer
+                espera_ms(10)
+                v := lee(c, d)
+                i := i + 1
+            fin
+            si v = 0xFFFFFFFF entonces devolver 0 fin
+            si pulsos_vistos < 12 entonces
+                pulso_puerto[pulsos_vistos] := c * 16 + p
+                pulso_estado[pulsos_vistos] := v
+                pulsos_vistos := pulsos_vistos + 1
+            fin
+            rebote := v yb P_CSC <> 0 o v yb P_CCS = 0 o v yb P_PES = 0 o v yb P_PRSC = 0
+            si prueba_rebota <> 0 entonces
+                prueba_rebota := prueba_rebota - 1
+                rebote := cierto
+            fin
+            pon(c, d, P_PRSC ob P_PESC)
+            si no rebote entonces
+                espera_ms(30)                   ; (el aparato se repone del reinicio)
+                v := lee(c, d)
+                si v = 0xFFFFFFFF entonces devolver 0 fin
+                si v yb P_CSC = 0 y v yb P_CCS <> 0 y v yb P_PES <> 0 entonces
+                    si v yb P_LSDA <> 0 o prueba_baja entonces devolver V_BAJA fin
+                    devolver V_PLENA
+                fin
+                rebote := cierto                ; (se ha soltado mientras se reponía)
+            fin
+            rebotes := rebotes + 1
+            último_rebote := v
+            vez := vez + 1
+        fin
+        ; ni así: el reinicio de antes (cinco seguidos y el puerto habilitado a la fuerza)
+        si no estable(c, d) entonces devolver 0 fin
+        devolver puerto_reinicia_antes(c, p)
     fin
 
     ; -------------------------------------------------------------------------
@@ -851,10 +1020,74 @@ módulo Ohci
     ; -------------------------------------------------------------------------
     ; las 32 entradas de la tabla de interrupción, a la primera de la cadena
     función pon_tabla(c: nat32)
-        variable h: puntero a nat32
-        variable k: nat32
+        variable h, q: puntero a nat32
+        variable k, e, t: nat32
         h := puntero(ohcis[c].mem + D_HCCA)
-        para k desde 0 hasta 31 hacer h[k] := ohcis[c].primera fin
+        si tubos_granel entonces
+            para k desde 0 hasta 31 hacer h[k] := 0 fin
+            enlaza_granel(c)
+            devolver
+        fin
+        para k desde 0 hasta 31 hacer
+            ; (CD-USB-2.2) cada tubería, al ritmo de su extremo (bInterval): la
+            ; cadena va de las más lentas a las de cada trama, y la trama k
+            ; entra por la primera a la que le toca (k múltiplo de su ritmo)
+            e := ohcis[c].primera
+            mientras e <> 0 hacer
+                t := (e - ohcis[c].mem - D_TUBOS) div 0x40
+                si t >= MAX_TUBOS entonces romper fin
+                si k mod ohcis[c].cada[t] = 0 entonces romper fin
+                q := puntero(e)
+                e := q[3]
+            fin
+            h[k] := e
+        fin
+    fin
+
+    ; (CD-USB-2.2) la cadena de las tuberías, otra vez: de las que se
+    ; preguntan cada más tramas a las de cada trama (así la tabla del HCCA
+    ; puede entrar por donde toca: pon_tabla)
+    función rehace_cadena(c: nat32)
+        variable ritmo, t, antes_: nat32
+        variable q: puntero a nat32
+        ohcis[c].primera := 0
+        antes_ := 0
+        ritmo := 32
+        mientras ritmo >= 1 hacer
+            para t desde 0 hasta MAX_TUBOS - 1 hacer
+                si ohcis[c].tubos yb (nat32(1) << t) <> 0 y ohcis[c].cada[t] = ritmo entonces
+                    q := puntero(ed_tubo(c, t))
+                    q[3] := 0
+                    si antes_ = 0 entonces
+                        ohcis[c].primera := ed_tubo(c, t)
+                    sino
+                        q := puntero(antes_)
+                        q[3] := ed_tubo(c, t)
+                    fin
+                    antes_ := ed_tubo(c, t)
+                fin
+            fin
+            ritmo := ritmo div 2
+        fin
+        pon_tabla(c)
+    fin
+
+    ; (CD-USB-2.1) lo que cuelga del ED de trabajo de la lista a granel: el
+    ; que no espera ((MÓVIL), si lo hay) y, con «tubosgranel», detrás, la
+    ; cadena de las tuberías
+    función enlaza_granel(c: nat32)
+        variable w, q: puntero a nat32
+        variable cadena: nat32
+        cadena := 0
+        si tubos_granel entonces cadena := ohcis[c].primera fin
+        w := puntero(ohcis[c].mem + D_ED_GRANEL)
+        si ohcis[c].asinc entonces
+            q := puntero(ohcis[c].mem + D_ASINC)
+            q[3] := cadena
+            w[3] := ohcis[c].mem + D_ASINC
+        sino
+            w[3] := cadena
+        fin
     fin
 
     función ed_tubo(c: nat32, t: nat32): nat32
@@ -875,12 +1108,21 @@ módulo Ohci
         q[0] := info_ed(a, e.número, p)
         q[1] := b + 0x20                        ; la cola
         q[2] := b + 0x20                        ; (vacía; la alternancia, DATA0)
-        q[3] := ohcis[c].primera
+        q[3] := 0
         ohcis[c].sin_ver[i] := 0
-        ohcis[c].primera := b
-        pon_tabla(c)
+        ; (CD-USB-2.2) cada cuánto se le pregunta: lo que dice su extremo
+        ; (bInterval, en ms), a la potencia de dos de abajo (1 a 32 tramas),
+        ; como Windows y Linux. Solo con «hidwindows» (a_su_ritmo); sin él, o
+        ; con «usbcomo21», cada trama, como antes (con el teclado de QEMU a
+        ; 8 ms, tecleando deprisa, una batería perdió una tecla)
+        p := 1
+        si a_su_ritmo y no como_21 y no como_20 entonces
+            mientras p < 32 y p * 2 <= e.intervalo hacer p := p * 2 fin
+        fin
+        ohcis[c].cada[i] := p
         ohcis[c].tubos := ohcis[c].tubos ob (nat32(1) << i)
         ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << i)
+        rehace_cadena(c)
         devolver i
     fin
 
@@ -895,22 +1137,116 @@ módulo Ohci
         b := ed_tubo(c, t)
         q := puntero(b)
         q[0] := q[0] ob ED_SALTA
-        si ohcis[c].primera = b entonces
-            ohcis[c].primera := q[3]
-            pon_tabla(c)
-        sino
-            para j desde 0 hasta MAX_TUBOS - 1 hacer
-                w := puntero(ed_tubo(c, j))
-                si j <> t y ohcis[c].tubos yb (nat32(1) << j) <> 0 y w[3] = b entonces w[3] := q[3] fin
-            fin
-        fin
+        ; (sale de la cadena, que se rehace sin ella; su «siguiente» se queda
+        ; como estaba, por si la controladora estaba en ella)
+        j := q[3]
         ohcis[c].tubos := ohcis[c].tubos yb nob (nat32(1) << t)
         ohcis[c].pedidos := ohcis[c].pedidos yb nob (nat32(1) << t)
+        rehace_cadena(c)
+        q[3] := j
         espera_ms(2)
     fin
 
     público función tubo_datos(c: nat32, t: nat32): puntero a byte
         devolver puntero(ohcis[c].mem + D_BÚFERES + t * 0x40)
+    fin
+
+    ; (CD-USB-2.2) LA SONDA: ¿recorre la controladora c esa lista? Se cuelga
+    ; de ella un ED de entrada para la dirección 127, donde no hay nadie, con
+    ; un TD: si la controladora lo atiende, a las tres tramas lo da por
+    ; perdido (código 5, «el aparato no contesta») y para el ED; si no pasa
+    ; por él, el TD se queda sin tocar (código F). Con otra dirección, la de
+    ; un aparato de verdad (a su extremo 15, que no tiene): contestará que no
+    ; (código 4) o no contestará (5); F sigue siendo «no pasa por él» (QEMU, al
+    ; que no hay nadie en una dirección, no le apunta nada: allí la sonda se
+    ; prueba así). Con «periódica», en la
+    ; tabla del HCCA (delante de las tuberías); si no, en la lista a granel
+    ; (detrás del ED de trabajo). Espera hasta 200 ms. Da el código (0 a F)
+    ; y, en «ms», lo que ha tardado. Lo deja todo como estaba.
+    constante D_SONDA = 0x800                   ; su ED, su TD (+0x10), su cola (+0x20) y su búfer (+0x40)
+    público función sonda(c: nat32, periódica: bool, dir: nat32, ref ms: nat32): nat32
+        variable q, t, h, w: puntero a nat32
+        variable b, k, antes_, cc, t0: nat32
+        ms := 0
+        si c >= MAX_OHCI entonces devolver 0xF fin
+        si no ohcis[c].hay entonces devolver 0xF fin
+        b := ohcis[c].mem + D_SONDA
+        llenar(puntero(b), 0x80, 0)
+        q := puntero(b)
+        t := puntero(b + 0x10)
+        ; el ED: esa dirección (127: nadie; o la de un aparato de verdad), el
+        ; extremo 15 (que nadie tiene), de entrada, velocidad plena, paquetes de 8
+        q[0] := (dir yb 0x7F) ob (15 << 7) ob 0x1000 ob (8 << 16)
+        q[1] := b + 0x20
+        q[2] := b + 0x10
+        pon_td(t, TD_ENTRA, T_ACARREO, b + 0x40, 8, cierto, b + 0x20)
+        antes_ := 0
+        si periódica entonces
+            q[3] := ohcis[c].primera
+            si tubos_granel entonces q[3] := 0 fin
+            h := puntero(ohcis[c].mem + D_HCCA)
+            para k desde 0 hasta 31 hacer h[k] := b fin
+        sino
+            w := puntero(ohcis[c].mem + D_ED_GRANEL)
+            antes_ := w[3]
+            q[3] := antes_
+            w[3] := b
+            pon(c, ÓRDENES, O_BLF)
+        fin
+        t0 := tics
+        mientras tics < t0 + 20 hacer
+            si q[2] yb 1 <> 0 o (q[2] yb 0xFFFFFFF0) = q[1] entonces romper fin
+            espera_ms(10)
+        fin
+        ms := (tics - t0) * 10
+        cc := t[0] >> 28
+        ; fuera: se salta, sale de la lista y un par de tramas
+        q[0] := q[0] ob ED_SALTA
+        si periódica entonces
+            pon_tabla(c)
+        sino
+            w := puntero(ohcis[c].mem + D_ED_GRANEL)
+            w[3] := antes_
+        fin
+        espera_ms(3)
+        devolver cc
+    fin
+
+    ; (CD-USB-2.1) cómo está la tubería t, para el registro: en d, las cuatro
+    ; palabras de su ED, la primera del TD que lleva lo pedido, HcControl,
+    ; HcPeriodicStart, HcPeriodCurrentED, la trama del HCCA y la primera
+    ; entrada de su tabla de interrupción; y HcPeriodicStart como estaba al
+    ; pasar a operativa (11 palabras)
+    público función tubo_diag(c: nat32, t: nat32, d: puntero a nat32)
+        variable q, w: puntero a nat32
+        si c >= MAX_OHCI o t >= MAX_TUBOS entonces devolver fin
+        q := puntero(ed_tubo(c, t))
+        d[0] := q[0]
+        d[1] := q[1]
+        d[2] := q[2]
+        d[3] := q[3]
+        w := puntero(td_otro(c, t))
+        d[4] := w[0]
+        d[5] := lee(c, CONTROL)
+        d[6] := lee(c, INICIO_PERIÓDICO)
+        d[7] := lee(c, 0x1C)                    ; HcPeriodCurrentED
+        w := puntero(ohcis[c].mem + D_HCCA)
+        d[8] := w[32] yb 0xFFFF                 ; HccaFrameNumber
+        d[9] := w[0]
+        d[10] := inicio_leído[c]
+        ; (CD-USB-2.2) el «siguiente» del ED de trabajo a granel (con
+        ; «tubosgranel», la cadena de las tuberías), los puertos, las órdenes
+        ; (BLF, CLF), HcBulkCurrentED y las veces que la han tocado o se ha rearrancado
+        w := puntero(ohcis[c].mem + D_ED_GRANEL)
+        d[11] := w[3]
+        d[12] := lee(c, PUERTO)
+        d[13] := lee(c, PUERTO + 4)
+        d[14] := lee(c, ÓRDENES)
+        d[15] := lee(c, ACTUAL_GRANEL)
+        d[16] := intrusiones[c]
+        d[17] := rearranques[c]
+        d[18] := ohcis[c].cada[t]
+        d[19] := rebotes
     fin
 
     ; (TRAVELMATE-2) Los dos TD de una tubería (+0x10 y +0x20) se turnan:
@@ -954,6 +1290,7 @@ módulo Ohci
         ohcis[c].pedidos := ohcis[c].pedidos ob (nat32(1) << t)
         ohcis[c].sin_ver[t] := 0
         q[1] := otro                            ; (la cola, al otro: ya hay algo que hacer)
+        si tubos_granel entonces pon(c, ÓRDENES, O_BLF) fin     ; (CD-USB-2.1) hay algo en la lista a granel
     fin
 
     público función tubo_mira(c: nat32, t: nat32, n: nat32): ent32
@@ -1004,9 +1341,8 @@ módulo Ohci
         q[1] := b + 0x10
         q[2] := b + 0x10
         q[3] := 0
-        w := puntero(ohcis[c].mem + D_ED_GRANEL)
-        w[3] := b
         ohcis[c].asinc := cierto
+        enlaza_granel(c)
         ohcis[c].an := 0
         devolver 0
     fin
@@ -1086,10 +1422,9 @@ módulo Ohci
         si no ohcis[c].asinc entonces devolver fin
         q := puntero(ohcis[c].mem + D_ASINC)
         q[0] := q[0] ob ED_SALTA
-        w := puntero(ohcis[c].mem + D_ED_GRANEL)
-        w[3] := 0
-        espera_ms(2)
         ohcis[c].asinc := falso
+        enlaza_granel(c)
+        espera_ms(2)
         ohcis[c].an := 0
     fin
 

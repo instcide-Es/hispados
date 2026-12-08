@@ -659,6 +659,12 @@ módulo I2cacpi
         fin
     fin
 
+    ; (CD-USB-2.3) copia un archivo de una unidad a otra (para semilla.cas, el
+    ; núcleo de pruebas): 0, ya eran iguales; 1, copiado; 2, no está; 3, no se puede
+    público función copia_archivo(uo: nat32, ro: puntero a byte, ud: nat32, rd: puntero a byte): nat32
+        devolver copia(uo, ro, ud, rd)
+    fin
+
     público función pon_en_lo_instalado()
         variable x, c, m: nat32
         x := por_letra('X')

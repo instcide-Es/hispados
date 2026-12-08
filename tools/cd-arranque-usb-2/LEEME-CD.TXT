@@ -1,0 +1,43 @@
+ARRANQUE DESDE USB 2.3 - Hispa-Pentium @VERSION@ (nucleo: sello @SELLO@)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Para los PC cuya BIOS solo arranca del CD (el Acer TravelMate 632XV).
+
+QUE HACE
+El CD lleva solo el NUCLEO de Hispa-Pentium. Todo lo demas (los programas,
+los servicios, los paquetes, el escritorio) esta en la MEMORIA USB de
+Hispa-Pentium, la de siempre, tal cual: no hay que prepararla.
+ 1. GRUB arranca del CD y lo lee por la BIOS. No toca el USB.
+ 2. El nucleo pone en marcha el USB con SUS controladores (OHCI, UHCI, EHCI
+    y xHCI), busca la memoria USB con Hispa-Pentium y la usa como la unidad
+    del sistema (X:). En ella se puede escribir (ARRANQUE.TXT).
+ 3. Lo que hay en la memoria manda: si se cambian programas de la memoria,
+    se usan los nuevos sin grabar otro CD.
+ 4. Si el nucleo de la memoria no es el del CD, lo dice en la pantalla
+    ("el nucleo del CD es ...; la memoria USB trae ...: GRABE EL CD NUEVO",
+    12 segundos) y en ARRANQUE.TXT, y sigue con el del CD.
+
+SI NO VE LA MEMORIA
+Lo dice ("NO SE VE la memoria USB con Hispa-Pentium") y espera 90 segundos:
+enchufela entonces, o cambiela de puerto (sin concentrador). En cuanto
+aparece, sigue solo. Si no llega, arranca con lo poco que trae el CD (la
+unidad M:, de socorro) y, si la memoria llega despues, la usa igual.
+
+EL MENU
+ - la primera entrada (sola a los 10 segundos): 800 x 600;
+ - a 1024 x 768 (la pantalla del TravelMate) y a la medida de la pantalla;
+ - sin USB 2 ni 3: solo USB 1.1 (OHCI y UHCI);
+ - DE RESERVA: como el CD 2.1 (el USB y el teclado, como antes);
+ - las de pruebas: sin PC Card, sin sonido, sin red, sin discos, sin ACPI;
+ - el interprete de ordenes y la consola del nucleo (modo texto);
+ - sin la memoria (solo lo de socorro del CD);
+ - arrancar del disco duro (por la BIOS).
+
+POR QUE NO VALIA EL "ARRANQUE DESDE USB 1.0" EN EL TRAVELMATE (dato)
+El 1.0 leia la memoria con el controlador OHCI de GRUB, y en el TravelMate
+(dos OHCI ALi M5237) GRUB no ve ningun aparato USB, con "USB BIOS Legacy
+Support" puesto o quitado. El controlador OHCI de Hispa-Pentium (ohci.cas)
+si ve la memoria en ese equipo. Las diferencias que lo explican estan en
+tools/cd-arranque-usb-2/LEEME.TXT del codigo fuente.
+
+GRUB es un programa aparte (GPL-3: GRUB-LICENCIA.TXT y GPL-3.TXT).

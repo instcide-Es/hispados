@@ -933,6 +933,40 @@ módulo Semilla
     ; y se pone otra, a la otra. En el TravelMate 632XV el CD Pentium-1 no
     ; dejó ARRANQUE.TXT: solo se probaba dos veces, al arrancar. Los dos
     ; primeros minutos, cada segundo; luego, hasta la media hora, cada 5 s.
+    ; (CD-USB-2.3) EL NÚCLEO DE PRUEBAS, SIN GRABAR NADA. Con el sistema
+    ; instalado en el disco, si una memoria USB trae \PRUEBA\NUCLEO.BIN se
+    ; copia solo a \PRUEBA\NUCLEO.BIN del disco (en cuanto la memoria se ve,
+    ; aunque tarde) y se avisa. El menú de arranque del disco lo ofrece
+    ; entonces en su segunda entrada, «NUCLEO DE PRUEBAS» (uinstala.cas); la
+    ; de por omisión sigue siendo el núcleo bueno.
+    variable prueba_mirada: arreglo [MAX_UNIDADES] de bool
+    función trae_prueba()
+        variable u, r: nat32
+        variable d: arreglo [2] de nat32
+        si del_sistema >= MAX_UNIDADES entonces devolver fin
+        si no instalado() entonces devolver fin
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y u <> del_sistema entonces
+                si no prueba_mirada[u] y discos[unidades[u].disco].clase = DE_USB entonces
+                    prueba_mirada[u] := cierto
+                    r := I2cacpi.copia_archivo(u, "\\PRUEBA\\NUCLEO.BIN", del_sistema, "\\PRUEBA\\NUCLEO.BIN")
+                    d[0] := unidades[u].letra
+                    d[1] := unidades[del_sistema].letra
+                    si r = 1 entonces
+                        apunta("prueba: el núcleo de pruebas de %c:\\PRUEBA\\NUCLEO.BIN, copiado a %c:\\PRUEBA\\NUCLEO.BIN: reinicie y elija «NUCLEO DE PRUEBAS» en el menú de arranque\n", d)
+                        Usbcal.aviso_del_arranque("Núcleo de pruebas copiado: reinicie y elija NUCLEO DE PRUEBAS")
+                    sino si r = 0 entonces
+                        apunta("prueba: el núcleo de pruebas de %c: ya es el que hay en %c:\\PRUEBA\n", d)
+                    sino si r = 3 entonces
+                        apunta("prueba: no se ha podido copiar el núcleo de pruebas de %c: a %c:\\PRUEBA\\NUCLEO.BIN\n", d)
+                    fin
+                fin
+            sino
+                prueba_mirada[u] := falso
+            fin
+        fin
+    fin
+
     función registro_luego(nada: nat32)
         variable s, visto: nat32
         variable había: bool
@@ -952,6 +986,8 @@ módulo Semilla
                 I2chid.enseña_estado()          ; (I2CHID)
             fin
             si s = 40 entonces resumen_equipo() fin     ; (BAY-TRAIL)
+            trae_prueba()                               ; (CD-USB-2.3) el núcleo de pruebas de una memoria USB, al disco
+            si s = 45 o s = 150 entonces Usb.sondea() fin        ; (CD-USB-2.2) «sondaohci»: otra vez, ya con lo enchufado enumerado
             si no registro_cabe() entonces había := falso fin      ; (la unidad se ha ido, o aún no ha llegado: a la que llegue, entero)
             si registro_largo <> visto o no había entonces
                 si elige_registro() entonces
@@ -1039,6 +1075,246 @@ módulo Semilla
         apunta0("== fin del resumen ==\n")
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  «sistema=usb» en la línea del cargador (el «CD Arranque desde USB 2»,
+    ;  tools/cd-arranque-usb-2): para los PC cuya BIOS no arranca del USB (el
+    ;  Acer TravelMate 632XV). GRUB, desde el CD y por la BIOS, solo trae el
+    ;  núcleo (y cuatro cosas de socorro: la M:); todo lo demás (los programas,
+    ;  los servicios, los paquetes, el escritorio) está en la memoria USB, que
+    ;  el núcleo ve con SUS controladores (OHCI, UHCI, EHCI, xHCI): es la X:,
+    ;  la unidad del sistema, y manda lo que haya en ella. Aquí:
+    ;   - si la memoria aún no se ve, se la espera (ESPERA_USB segundos; vale
+    ;     enchufarla entonces) diciéndolo claro; si no llega, se sigue con lo
+    ;     del CD (y si llega después, pasa a ser la X: igual);
+    ;   - se mira el núcleo que trae la memoria (su marca, MARCA_NÚCLEO): si
+    ;     no es el del CD, se DICE (hay que grabar el CD nuevo). No se carga
+    ;     otro núcleo en marcha.
+    ; -------------------------------------------------------------------------
+    constante ESPERA_USB = 90                   ; segundos
+    constante LARGO_MARCA = 21                  ; «HISPA-PENTIUM-NUCLEO=»
+    constante TROZO_NÚCLEO = 4096
+    constante SOLAPE_NÚCLEO = 64
+    variable trozo_núcleo: arreglo [TROZO_NÚCLEO + SOLAPE_NÚCLEO] de byte
+    variable versión_usb: arreglo [24] de byte  ; la versión del núcleo de la memoria
+    variable sello_usb: arreglo [12] de byte    ; y el sello de su compilación
+    variable aviso_núcleo: arreglo [80] de byte
+
+    ; ¿está ya la memoria USB con el sistema (la X:)?
+    función hay_sistema_usb(): bool
+        variable x: nat32
+        x := por_letra('X')
+        si x = NINGUNA entonces devolver falso fin
+        si unidades[x].clase <> U_FAT entonces devolver falso fin
+        si discos[unidades[x].disco].clase <> DE_USB entonces devolver falso fin
+        devolver tiene_sistema(x)
+    fin
+
+    función es_cifra(c: byte): bool
+        devolver c >= '0' y c <= '9'
+    fin
+
+    ; ¿hay en p una versión de las de antes de la marca, «0.N.N» entre dos
+    ; ceros (el texto de VERSIÓN_TEXTO, suelto)? (p[0] es el cero de delante)
+    función versión_suelta(p: puntero a byte, queda: nat32): nat32
+        variable i: nat32
+        si queda < 8 entonces devolver 0 fin
+        si p[0] <> 0 o p[1] <> '0' o p[2] <> '.' entonces devolver 0 fin
+        i := 3
+        si no es_cifra(p[i]) entonces devolver 0 fin
+        mientras i < queda y es_cifra(p[i]) hacer i := i + 1 fin
+        si i + 2 >= queda entonces devolver 0 fin
+        si p[i] <> '.' entonces devolver 0 fin
+        i := i + 1
+        si no es_cifra(p[i]) entonces devolver 0 fin
+        mientras i < queda y es_cifra(p[i]) hacer i := i + 1 fin
+        si i >= queda o i > 12 entonces devolver 0 fin
+        si p[i] <> 0 entonces devolver 0 fin
+        devolver i - 1                          ; su largo
+    fin
+
+    ; lee el archivo del núcleo de la unidad u y busca su versión: 2, por su
+    ; marca (versión_usb y sello_usb); 1, sin marca (un núcleo de antes: la
+    ; versión suelta, sin sello); 0, no se sabe
+    función lee_versión_núcleo(u: nat32): nat32
+        variable m, n, hay, i, k, cómo: nat32
+        variable marca: puntero a byte
+        marca := MARCA_NÚCLEO
+        versión_usb[0] := 0
+        sello_usb[0] := 0
+        m := abrir_archivo(u, "\\ESCRIT8.BIN", PARA_LEER)
+        si m >= PRIMER_ERROR entonces m := abrir_archivo(u, "\\SEMILLA.BIN", PARA_LEER) fin
+        si m >= PRIMER_ERROR entonces m := abrir_archivo(u, "\\HISPA\\NUCLEO.BIN", PARA_LEER) fin
+        si m >= PRIMER_ERROR entonces devolver 0 fin
+        cómo := 0
+        hay := 0
+        mientras cómo < 2 hacer
+            n := leer_archivo(m, dirección(trozo_núcleo[hay]), TROZO_NÚCLEO)
+            si n = 0 o n >= PRIMER_ERROR entonces romper fin
+            hay := hay + n
+            i := 0
+            mientras i + SOLAPE_NÚCLEO <= hay y cómo < 2 hacer
+                si trozo_núcleo[i] = 'H' entonces
+                    k := 0
+                    mientras k < LARGO_MARCA y trozo_núcleo[i + k] = marca[k] hacer k := k + 1 fin
+                    si k = LARGO_MARCA entonces
+                        ; la versión, hasta el espacio; y el sello, hasta el cero
+                        k := 0
+                        mientras k < 20 y trozo_núcleo[i + LARGO_MARCA + k] > ' ' hacer
+                            versión_usb[k] := trozo_núcleo[i + LARGO_MARCA + k]
+                            k := k + 1
+                        fin
+                        versión_usb[k] := 0
+                        n := i + LARGO_MARCA + k
+                        k := 0
+                        si trozo_núcleo[n] = ' ' entonces
+                            mientras k < 8 y trozo_núcleo[n + 1 + k] > ' ' hacer
+                                sello_usb[k] := trozo_núcleo[n + 1 + k]
+                                k := k + 1
+                            fin
+                        fin
+                        sello_usb[k] := 0
+                        cómo := 2
+                    fin
+                sino si trozo_núcleo[i] = 0 y cómo = 0 entonces
+                    k := versión_suelta(dirección(trozo_núcleo[i]), 16)
+                    si k <> 0 entonces
+                        copiar_hasta(versión_usb, dirección(trozo_núcleo[i + 1]), k + 1)
+                        versión_usb[k] := 0
+                        cómo := 1
+                    fin
+                fin
+                i := i + 1
+            fin
+            ; lo que queda sin mirar, al principio, para el trozo siguiente
+            k := 0
+            mientras i < hay hacer
+                trozo_núcleo[k] := trozo_núcleo[i]
+                k := k + 1
+                i := i + 1
+            fin
+            hay := k
+        fin
+        cerrar_archivo(m)
+        devolver cómo
+    fin
+
+    ; el número de una versión «0.8.19» para compararla: 0 * 1000000 + 8 * 1000 + 19
+    función número_de_versión(t: puntero a byte): nat32
+        variable i, n, parte: nat32
+        n := 0
+        parte := 0
+        i := 0
+        mientras t[i] <> 0 hacer
+            si t[i] = '.' entonces
+                n := n * 1000 + parte
+                parte := 0
+            sino si es_cifra(t[i]) entonces
+                parte := parte * 10 + nat32(t[i] - '0')
+            fin
+            i := i + 1
+        fin
+        devolver n * 1000 + parte
+    fin
+
+    ; el sello de la compilación de este núcleo (lo de detrás de la versión
+    ; en su marca): «--------» si no se le ha puesto
+    función mi_sello(): puntero a byte
+        variable marca: puntero a byte
+        marca := MARCA_NÚCLEO
+        devolver marca + LARGO_MARCA + longitud(Usuario.VERSIÓN_TEXTO) + 1
+    fin
+
+    ; el núcleo que trae la memoria USB (la X:), ¿es el del CD? Si no, se dice
+    ; bien claro (en la pantalla, 12 segundos; en ARRANQUE.TXT; y en un globo
+    ; del escritorio) y se sigue con el del CD
+    función mira_núcleo_usb()
+        variable x, cómo: nat32
+        variable d: arreglo [4] de nat32
+        variable distinto: bool
+        x := por_letra('X')
+        si x = NINGUNA entonces devolver fin
+        cómo := lee_versión_núcleo(x)
+        d[0] := nat32(Usuario.VERSIÓN_TEXTO)
+        d[1] := nat32(dirección(versión_usb[0]))
+        d[2] := nat32(mi_sello())
+        d[3] := nat32(dirección(sello_usb[0]))
+        si cómo = 0 entonces
+            apunta0("arranque: «sistema=usb»: no se sabe de qué versión es el núcleo de la memoria USB (no está, o no lleva su versión); se sigue con el del CD\n")
+            devolver
+        fin
+        distinto := no iguales(versión_usb, Usuario.VERSIÓN_TEXTO)
+        si no distinto entonces
+            si cómo = 2 y sello_usb[0] <> '-' y valor(mi_sello()) <> '-' y no iguales(sello_usb, mi_sello()) entonces
+                ; la misma versión, otra compilación (una memoria de pruebas)
+                d[1] := d[2]
+                d[2] := d[3]
+                apunta("\n*** OJO: el núcleo del CD y el de la memoria USB son los dos de la %s,\n*** pero de compilaciones distintas (CD: %s; memoria: %s).\n", d)
+                apunta0("*** Se usa el del CD. Si lo que se prueba cambia el núcleo mismo, hay que\n*** grabar el CD nuevo; si solo cambian programas o servicios, vale este CD.\n\n")
+                Textos32.copiar(aviso_núcleo, "El núcleo del CD y el de la memoria son de compilaciones distintas")
+                aviso_del_arranque(aviso_núcleo)
+                pinta_ahora()
+                dormir(12 * HZ)
+            sino
+                apunta("arranque: «sistema=usb»: el núcleo del CD (%s) y el de la memoria USB (%s) son de la misma versión\n", d)
+            fin
+            devolver
+        fin
+        apunta("\n*** OJO: el núcleo del CD es %s; la memoria USB trae %s.\n", d)
+        si número_de_versión(versión_usb) > número_de_versión(Usuario.VERSIÓN_TEXTO) entonces
+            apunta1("*** GRABE EL CD NUEVO (el «CD Arranque desde USB» de la %s).\n", d[1])
+        sino
+            apunta1("*** Este CD es más nuevo que la memoria: ponga en la memoria la %s,\n*** o use el CD de la versión de la memoria.\n", d[0])
+        fin
+        apunta0("*** Se sigue con el núcleo del CD y los programas de la memoria: puede que\n*** algo no funcione.\n\n")
+        formatear(aviso_núcleo, 80, "El núcleo del CD es %s; la memoria trae %s: grabe el CD nuevo", d)
+        aviso_del_arranque(aviso_núcleo)
+        pinta_ahora()
+        dormir(12 * HZ)
+    fin
+
+    función sistema_de_usb()
+        variable s: nat32
+        si buscar(línea_del_cargador(), "sinusb") <> nulo entonces
+            apunta0("arranque: «sistema=usb» con «sinusb»: sin USB no hay memoria; se sigue con lo que trae el CD (la M:)\n")
+            devolver
+        fin
+        si no hay_sistema_usb() entonces
+            espera_sistema_usb()                ; (unidades.cas) la que llegue con el sistema será la X:
+            si controladoras = 0 entonces
+                apunta0("\n*** No se ha podido poner en marcha ninguna controladora USB de este equipo:\n*** no se puede leer la memoria USB. Se sigue con lo poco que trae el CD\n*** (sin los programas ni el escritorio completo).\n\n")
+                pinta_ahora()
+                dormir(8 * HZ)
+                devolver
+            fin
+            apunta0("\n*** NO SE VE la memoria USB con Hispa-Pentium (la del sistema).\n")
+            escribir("*** Enchúfela AHORA, o cámbiela a otro puerto USB del equipo (sin\n*** concentrador). Se sigue solo en cuanto aparezca.\n")
+            imprimir1("*** Se espera %u segundos; si no llega, se arranca con lo poco que trae el\n*** CD (sin los programas) y, si llega después, se usa igual.\n", ESPERA_USB)
+            pinta_ahora()
+            s := 0
+            Usbcal.insiste := cierto            ; (CD-USB-2.1) lo enchufado sin enumerar, otra vez cada poco
+            mientras s < ESPERA_USB y no hay_sistema_usb() hacer
+                dormir(HZ)
+                s := s + 1
+                si s mod 10 = 0 y no hay_sistema_usb() entonces
+                    imprimir2("    esperando la memoria USB: %u de %u segundos\n", s, ESPERA_USB)
+                    pinta_ahora()
+                fin
+            fin
+            Usbcal.insiste := falso
+            si no hay_sistema_usb() entonces
+                apunta1("\n*** La memoria USB con Hispa-Pentium no ha aparecido en %u segundos:\n*** se sigue con lo que trae el CD.\n", ESPERA_USB)
+                apunta0("*** Qué mirar: que la memoria lleve Hispa-Pentium (la imagen de la memoria\n*** USB grabada entera en ella), otro puerto USB, otra memoria; y más\n*** arriba, lo que dicen las líneas «usb:» (haga una foto).\n\n")
+                aviso_del_arranque("No se ve la memoria USB con Hispa-Pentium: enchúfela")
+                pinta_ahora()
+                dormir(8 * HZ)
+                devolver
+            fin
+            apunta1("arranque: «sistema=usb»: la memoria USB con el sistema ha llegado a los %u segundos de espera\n", s)
+        fin
+        apunta0("arranque: «sistema=usb»: el núcleo, del CD; lo demás (los programas, los servicios y el escritorio), de la memoria USB (X:)\n")
+        mira_núcleo_usb()
+    fin
+
     ; los discos y las unidades: los de dentro (IDE y SATA), las memorias
     ; USB y lo que haya traído el cargador. Dice lo que encuentra.
     función busca_discos()
@@ -1069,6 +1345,21 @@ módulo Semilla
             Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
             Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
             Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
+            Usb.como_20 := buscar(línea_del_cargador(), "usbcomo20") <> nulo             ; (CD-USB-2.1) la entrada de reserva: el USB como en el CD 2.0
+            Usb.tubos_granel := buscar(línea_del_cargador(), "tubosgranel") <> nulo        ; (CD-USB-2.1) los teclados y ratones de las OHCI, por la lista a granel
+            si Usb.tubos_granel entonces apunta0("usb: «tubosgranel» en la línea del cargador: en las OHCI, los teclados y los ratones se leen por la lista a granel (no por la periódica)\n") fin
+            Usb.con_sonda := buscar(línea_del_cargador(), "sondaohci") <> nulo           ; (CD-USB-2.3) y lo que dice cada puerto tras cada reinicio
+            Usb.a_su_ritmo := buscar(línea_del_cargador(), "hidwindows") <> nulo         ; (CD-USB-2.2) los HID, como Windows: también el ritmo de sus tuberías
+            ; (CD-USB-2.2) todo lo nuevo del CD 2.2 (los HID como Windows, cada tubería a su ritmo y el reinicio
+            ; de los puertos con paciencia) va con «hidwindows» en la línea del cargador, que el CD lleva en
+            ; todas sus entradas menos la de reserva («usbcomo21»). Sin él, el USB como en el 2.1, hasta
+            ; verlo en el TravelMate de verdad (y las baterías de siempre, que teclean nada más salir el
+            ; indicador mientras ACPI.BIN arranca, siguen con sus tiempos)
+            Usb.como_21 := buscar(línea_del_cargador(), "usbcomo21") <> nulo o buscar(línea_del_cargador(), "hidwindows") = nulo
+            si buscar(línea_del_cargador(), "usbprueba=rebota") <> nulo entonces Usb.prueba_rebota := 3 fin     ; (CD-USB-2.2) las pruebas: lo enchufado se suelta al reiniciar el puerto, 3 veces
+            Usb.prueba_sorda0 := buscar(línea_del_cargador(), "usbprueba=sorda0") <> nulo   ; (CD-USB-2.1) las pruebas
+            Usb.solo_usb1 := buscar(línea_del_cargador(), "solousb1") <> nulo            ; («CD Arranque desde USB 2») solo OHCI y UHCI
+            si Usb.solo_usb1 entonces apunta0("usb: «solousb1» en la línea del cargador: solo USB 1.1 (OHCI y UHCI); las xHCI no se tocan y las EHCI se apartan (sus puertos, para las UHCI y las OHCI)\n") fin
             Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
             Usb.prueba_smm_ohci := buscar(línea_del_cargador(), "usbprueba=smm") <> nulo   ; (TRAVELMATE) la OHCI, «de la BIOS» y sin soltarla
             Usb.prueba_baja_ohci := buscar(línea_del_cargador(), "usbprueba=baja") <> nulo   ; (TRAVELMATE-2) la OHCI: todo, como de baja velocidad
@@ -1079,6 +1370,8 @@ módulo Semilla
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
+                Usb.con_sonda := buscar(línea_del_cargador(), "sondaohci") <> nulo     ; (CD-USB-2.2) ¿recorre la OHCI sus listas?
+                Usb.sondea()
                 Usbhid.prepara()
                 enseña_descriptor()
                 Usbbt.prepara()                 ; (BLUETOOTH) los adaptadores (los lleva BT.BIN)
@@ -1141,6 +1434,12 @@ módulo Semilla
         arranque_a_x()
         monta_memoria()
         pedida := 0
+        ; («sistema=usb», el «CD Arranque desde USB 2») el núcleo ha venido de
+        ; un CD y lo demás está en la memoria USB: se la espera y es la X:
+        si buscar(línea_del_cargador(), "sistema=usb") <> nulo entonces
+            pedida := 'X'
+            sistema_de_usb()
+        fin
         si buscar(línea_del_cargador(), "unidad=") <> nulo entonces pedida := opción("unidad=") fin
         elige_sistema(pedida)
         ; (BAY-TRAIL) una tableta con LPSS en modo ACPI (el Acer One 10): con lo
@@ -1783,6 +2082,7 @@ módulo Semilla
             args_instalar[0] := 0
             si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces concatenar(args_instalar, "sinacpi ") fin
             si buscar(línea_del_cargador(), "registro") <> nulo entonces concatenar(args_instalar, "registro ") fin
+            si buscar(línea_del_cargador(), "hidwindows") <> nulo entonces concatenar(args_instalar, "hidwindows ") fin     ; (CD-USB-2.3)
             si buscar(línea_del_cargador(), "sin8042") <> nulo o meter_puerto(0x64) = 0xFF entonces concatenar(args_instalar, "sin8042 ") fin
             ; y «sdhci=...» (las controladoras SD/eMMC de «modo ACPI» dadas a mano:
             ; sin \SDHCI.TXT, lo instalado las lleva en su línea)

@@ -1,0 +1,14 @@
+Hispa-Pentium @VERSION@ - CD «Arranque desde USB 2.0»: lo de socorro.
+
+Está viendo la unidad M:, lo poco que trae el CD: el núcleo ha arrancado
+del CD, pero NO ha encontrado la memoria USB con Hispa-Pentium, que es donde
+están los programas, los servicios y el resto del escritorio.
+
+Qué hacer:
+ - Enchufe la memoria USB con Hispa-Pentium (la imagen de la memoria USB,
+   grabada entera en ella). En cuanto se vea, pasa a ser la unidad X: y la
+   del sistema, sin reiniciar.
+ - Si ya estaba puesta: cámbiela a otro puerto USB del equipo, sin
+   concentrador; o pruebe con otra memoria.
+ - Para ver qué controladoras USB hay y qué ve cada una: Mi equipo, la
+   unidad M:, y abra DISPOSIT (Dispositivos).
