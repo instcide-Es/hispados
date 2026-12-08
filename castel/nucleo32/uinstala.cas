@@ -236,11 +236,10 @@ módulo Instala
         recuadro(9, 6, ROJO)
         pon(11, 11, ROJO, "Hispa-Pentium no se ha instalado todavía.")
         pon(11, 12, ROJO, "¿Salir de la instalación y reiniciar el equipo?")
-        ; (TRAVELMATE-2) con INTRO: en el TravelMate 632XV de las pruebas la S
-        ; del teclado está rota y no había manera de salir. (CD-USB-2.3) Y sin
-        ; nombrar letras: se sigue con ESC (las letras siguen valiendo)
-        pon(11, 13, ROJO, "INTRO: salir.   ESC: seguir instalando.")
-        pie("INTRO=Salir y reiniciar   ESC=Seguir con la instalación")
+        ; (TRAVELMATE-2) también con INTRO: en el TravelMate 632XV de las
+        ; pruebas la S del teclado está rota y no había manera de salir
+        pon(11, 13, ROJO, "INTRO: salir.   ESC: seguir instalando.   (También S y N.)")
+        pie("INTRO o S=Salir y reiniciar   ESC o N=Seguir con la instalación")
         mientras cierto hacer
             c := tecla()
             si c = 's' o c = 'S' o c = '\n' entonces fuera() fin
