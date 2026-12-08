@@ -2603,9 +2603,20 @@ instalado() {
     mdir -i $Z/vol.img ::HISPA 2> /dev/null | grep -q "^UNO \|^DOS \|^CARPETAS\|^BLOC  *PQI" && { bien=0; echo "en HISPA hay lo que no toca" >> $Z/fsck.txt; }
     rm -f $Z/f.bin; mcopy -n -i $Z/vol.img ::HISPA/PAQUETES/BLOC.PQI $Z/f.bin > /dev/null 2>&1; cmp -s $Z/f.bin $K/BLOC.PQI || { bien=0; echo "distinto: HISPA/PAQUETES/BLOC.PQI" >> $Z/fsck.txt; }
   fi
-  # el arranque: el primer sector de GRUB en el MBR (sus 440 octetos) y el resto desde el sector 1
-  cmp -s -n 440 $1 $K/BOOT.IMG || { bien=0; echo "el MBR no lleva BOOT.IMG" >> $Z/fsck.txt; }
-  cmp -s <(dd if=$1 bs=512 skip=1 status=none | head -c $(stat -c %s $K/CORE.IMG)) $K/CORE.IMG || { bien=0; echo "CORE.IMG no está desde el sector 1" >> $Z/fsck.txt; }
+  # el arranque: el primer sector de GRUB en el MBR (sus 440 octetos) y el resto desde el sector 1;
+  # (CD-USB-2.3) con un tercer argumento C, el resto desde el sector C (junto a otro sistema): el MBR
+  # lo dice en 5Ch (y 60h a cero) y el primer sector de CORE.IMG, su lista de bloques, en 1F4h (C + 1)
+  local c=${3:-1}
+  cp $K/BOOT.IMG $Z/boot.esp; cp $K/CORE.IMG $Z/core.esp
+  if [ $c != 1 ]; then
+    python3 -I -c 'import struct,sys
+c=int(sys.argv[3])
+def pon(f, d, v):
+    b = bytearray(open(f, "rb").read()); b[d:d + 8] = struct.pack("<II", v, 0); open(f, "wb").write(b)
+pon(sys.argv[1], 0x5C, c); pon(sys.argv[2], 0x1F4, c + 1)' $Z/boot.esp $Z/core.esp $c
+  fi
+  cmp -s -n 440 $1 $Z/boot.esp || { bien=0; echo "el MBR no lleva BOOT.IMG" >> $Z/fsck.txt; }
+  cmp -s <(dd if=$1 bs=512 skip=$c status=none | head -c $(stat -c %s $K/CORE.IMG)) $Z/core.esp || { bien=0; echo "CORE.IMG no está desde el sector $c" >> $Z/fsck.txt; }
   [ $bien = 1 ]
 }
 tabla() { parted -s $1 unit s print 2> /dev/null | sed -n '/^Partition Table/p; /^ *[0-9]/p' | tr -s ' ' | sed 's/ *$//' > $Z/tabla.txt; }
@@ -2765,7 +2776,7 @@ P2=$(awk '$1 == 2 { sub(/s$/, "", $2); print $2 }' $Z/tabla.txt)
 if grep -q "^instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector [0-9]* del espacio sin usar; la partición nueva, desde el [0-9]*$" $S \
   && grep -q "El sistema que ya había en el disco sigue en su sitio" $Z/v3.txt && [ -n "$N1" ] && grep -q "^ 1 63s $((62 + N1))s ${N1}s primary" $Z/tabla.txt \
   && cmp -s <(dd if=$Z/viejo.img bs=512 skip=63 count=$N1 status=none) <(dd if=$Z/viejo0.img bs=512 skip=63 count=$N1 status=none) \
-  && [ -n "$P2" ] && volumen $Z/viejo.img $P2 && instalado $Z/viejo.img; then
+  && [ -n "$P2" ] && volumen $Z/viejo.img $P2 && instalado $Z/viejo.img "" "$(sed -n 's/^instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector \([0-9]*\) .*/\1/p' $S | head -1)"; then
   ok "instalado junto a la partición del sector 63: la de antes queda idéntica octeto a octeto y la nueva está sana y con el sistema"
 else ko "instalar junto a la partición del sector 63 no va (o toca lo que había):"; grep "^instalar: junto\|^instalar: partición" $S | sed 's/^/        /'; cat $Z/tabla.txt $Z/fsck.txt 2> /dev/null | sed 's/^/        /' | head -8; fi
 truncate -s 200M $Z/gpt.img
