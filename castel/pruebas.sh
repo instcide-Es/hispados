@@ -2817,6 +2817,32 @@ if cmp -s -n 512 $Z/ext40.img /dev/zero && grep -q "(sin tabla de particiones: p
   && grep -q "ATENCION: se va a BORRAR TODO lo que hay en este disco" $Z/e3.txt && ! grep -q "^instalar: partición" $S && cmp -s $Z/ext4.img $Z/ext40.img; then
   ok "C1: un disco con ext4 sin tabla (el sector 0, a cero) no está «en blanco»: dice lo que parece, solo se ofrece borrarlo (con sus dos confirmaciones) y, sin confirmarlo, queda idéntico"
 else ko "C1: un disco con ext4 sin tabla se trata como en blanco (o cambia sin confirmarlo):"; sed 's/^/        /' $Z/e2.txt | sed -n 4,12p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
+# C2: delante de la primera partición (desde el 2048), otro cargador (el GRUB
+# de un Linux, un cifrado de disco...; aquí, un dibujo en los sectores 1 a
+# 2047): no se toca. El resto de GRUB (CORE.IMG) va al principio del espacio
+# sin usar, como con un XP; detrás, la copia de vuelta del MBR de antes, que
+# el menú arranca («su arranque de antes»). Antes, CORE.IMG lo pisaba y el
+# MBR de GRUB dejaba el otro sistema sin arrancar
+rm -f $Z/linux.img; truncate -s 4G $Z/linux.img
+tabla_mbr $Z/linux.img 1:80:83:2048:4194304
+python3 -I -c 'import sys; f=open(sys.argv[1],"r+b"); f.write(bytes((i * 11 + 7) % 256 for i in range(440))); f.seek(512); f.write(bytes((i * 7 + 3) % 251 for i in range(2047 * 512))); f.close()' $Z/linux.img
+dd if=/dev/urandom of=$Z/linux.img bs=1M seek=1 count=8 conv=notrunc status=none
+cp $Z/linux.img $Z/linux0.img
+instala $Z/linux.img linux ":tecla ret" ":tecla ret" ":texto c1" ":tecla ret" ":texto c2" ":tecla down" ":tecla ret" ":pausa 9" ":texto c3" ":tecla ret"
+V=$(sed -n 's/^instalar: la copia de vuelta del MBR de antes, en el sector \([0-9]*\)$/\1/p' $S | head -1)
+C=$(sed -n 's/^instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector \([0-9]*\) .*/\1/p' $S | head -1)
+P2=$(sed -n 's/^instalar: partición 2, desde el sector \([0-9]*\),.*/\1/p' $S | head -1)
+rm -f $Z/cfg.txt; [ -n "$P2" ] && volumen $Z/linux.img $P2 && mcopy -n -i $Z/vol.img ::HISPA/GRUB.CFG $Z/cfg.txt > /dev/null 2>&1
+if grep -q "Delante de su primera partición hay otro cargador" $Z/c1.txt && grep -q "Instalar en el espacio sin usar" $Z/c1.txt \
+  && grep -q "^instalar: el espacio de arranque (delante de la primera partición) tiene otro cargador: no se toca" $S && grep -q "^instalar: terminado$" $S \
+  && [ "$C" = 4196352 ] && [ -n "$V" ] && [ "$V" -gt "$C" ] && [ "$V" -lt "$P2" ] \
+  && cmp -s <(dd if=$Z/linux.img bs=512 skip=1 count=4196351 status=none) <(dd if=$Z/linux0.img bs=512 skip=1 count=4196351 status=none) \
+  && cmp -s <(dd if=$Z/linux.img bs=1 skip=440 count=22 status=none) <(dd if=$Z/linux0.img bs=1 skip=440 count=22 status=none) \
+  && cmp -s <(dd if=$Z/linux.img bs=512 skip=$V count=1 status=none) <(dd if=$Z/linux0.img bs=512 count=1 status=none) \
+  && grep -q "chainloader (hd0)$V+1" $Z/cfg.txt && instalado $Z/linux.img "" $C; then
+  ok "C2: con otro cargador delante de la primera partición (sectores 1 a 2047), no se toca: GRUB va al espacio sin usar, la copia de vuelta del MBR de antes detrás (y el menú la arranca), y lo del Linux, idéntico"
+else ko "C2: con otro cargador delante de la primera partición, se pisa (o no se instala bien al lado):"; sed 's/^/        /' $Z/c1.txt | sed -n 6,14p; grep "^instalar: partición\|^instalar: el MBR\|^instalar: junto\|^instalar: la copia\|^instalar: FALLO" $S | sed 's/^/        /'
+  cmp $Z/linux.img $Z/linux0.img 2>&1 | head -1 | sed 's/^/        /'; fi
 # A1: el MBR, de una vez y al final. Junto a un «XP» (la partición en el
 # sector 63, activa) y cortando la luz a media instalación (QEMU se va con
 # «quit»), el XP sigue arrancando: el MBR, los sectores 1 a 62 y su partición,
@@ -2862,6 +2888,19 @@ if grep -q "^instalar: terminado$" $S && grep -q "^instalar: el MBR, al final: l
   && cmp -s <(dd if=$Z/xp.img bs=1 skip=446 count=16 status=none) <(dd if=$Z/xp0.img bs=1 skip=446 count=16 status=none); then
   ok "A1: y entera: la partición del XP sigue siendo la activa (su entrada, idéntica), la nueva no; la firma del disco (1B8h), los sectores 1 a 62 y el XP, como estaban; y el MBR de antes, tal cual, en su copia de vuelta (detrás de CORE.IMG)"
 else ko "A1: instalada junto al XP, la tabla o el principio del disco no están como deben:"; cat $Z/tabla.txt | sed 's/^/        /'; grep "^instalar: el MBR" $S | sed 's/^/        /'; fi
+# A4 y M2: la entrada 1 vacía, la 2 un swap de Linux (0x82) y la 3 un «XP»,
+# sin activa. La nueva va a la 4 (detrás: el XP sigue siendo «partition(1)»
+# para su boot.ini) y el menú encadena la 3, no el swap
+rm -f $Z/orden.img; truncate -s 300M $Z/orden.img
+tabla_mbr $Z/orden.img 2:00:82:2048:20480 3:00:07:22528:102400
+cp $Z/orden.img $Z/orden0.img
+instala $Z/orden.img orden ":tecla ret" ":tecla ret" ":tecla ret" ":texto q1" ":tecla down" ":tecla ret" ":pausa 5" ":tecla ret"
+rm -f $Z/cfg.txt; volumen $Z/orden.img 124928; mcopy -n -i $Z/vol.img ::HISPA/GRUB.CFG $Z/cfg.txt > /dev/null 2>&1
+if grep -q "^instalar: partición 4, desde el sector 124928, " $S && grep -q "hay en el disco (su partición 3)" $Z/q1.txt && grep -q "set root=(hd0,msdos3)" $Z/cfg.txt \
+  && grep -q "^instalar: el MBR, al final: la partición 4 en la tabla (estado 80)" $S \
+  && cmp -s <(dd if=$Z/orden.img bs=1 skip=446 count=48 status=none) <(dd if=$Z/orden0.img bs=1 skip=446 count=48 status=none) && instalado $Z/orden.img; then
+  ok "A4 y M2: la nueva va a la entrada 4, detrás de las que hay (la 1, vacía, no: cambiaría el número del XP), y el menú encadena el XP (la 3), no el swap (la 2)"
+else ko "A4 y M2: la entrada nueva o el sistema que se encadena no son los que deben:"; grep "^instalar: partición\|^instalar: el MBR" $S | sed 's/^/        /'; grep "set root" $Z/cfg.txt | sed 's/^/        /'; fi
 
 # 5. un disco IDE (el canal de siempre), de 2 GB: la FAT32 con clusters de 4 K
 truncate -s 2G $Z/ide.img

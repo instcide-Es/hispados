@@ -524,6 +524,37 @@ módulo Instala
         devolver cero o igual
     fin
 
+    ; (auditoría 08/12/2026, C2) ¿está libre el espacio de arranque: del sector
+    ; 1 al de antes de la primera partición (hasta el 2047)? Libre: todo a
+    ; cero, o con el CORE.IMG de este sistema (de una instalación de antes).
+    ; Si no, hay otro cargador (el GRUB de un Linux, un cifrado de disco como
+    ; VeraCrypt, que guarda ahí su cabecera...): CORE.IMG lo pisaría y el MBR
+    ; de Hispa-Pentium lo dejaría sin arrancar
+    función arranque_libre(): bool
+        variable lim: nat32
+        lim := ALINEA
+        si n_partes > 0 entonces
+            si primera_parte = 0 entonces devolver falso fin       ; (una partición encima del MBR: una tabla que miente)
+            si primera_parte < lim entonces lim := primera_parte fin
+        fin
+        si lim > info[disco].sectores entonces lim := info[disco].sectores fin
+        si lim <= 1 entonces devolver cierto fin
+        devolver core_en(1, lim - 1, cierto)
+    fin
+
+    ; (auditoría 08/12/2026, A4) la entrada de la tabla del MBR para la
+    ; partición nueva: la primera libre DETRÁS de la última que se usa (una
+    ; libre delante cambiaría la numeración de las de detrás: el boot.ini de
+    ; un Windows XP dice «partition(1)»). 4 si no hay
+    función ranura_detrás(): nat32
+        variable i, r: nat32
+        r := 0
+        para i desde 0 hasta 3 hacer
+            si mbr[446 + i * 16 + 4] <> 0 y palabra32(dirección(mbr[446 + i * 16 + 12])) <> 0 entonces r := i + 1 fin
+        fin
+        devolver r
+    fin
+
     ; (CD-USB-2.3) Una confirmación SIN LETRAS (el teclado del TravelMate
     ; 632XV tiene rotas la A, la S, la D y la F): dos renglones para elegir
     ; con las flechas, el primero «no» (y es el que sale elegido: con INTRO a
@@ -637,7 +668,8 @@ módulo Instala
     función elige_sitio(): bool
         variable c, elegida, opciones, f, total: nat32
         variable t: arreglo [16] de byte
-        variable libre_vale, arranque_cabe: bool
+        variable libre_vale, arranque_cabe, arranque_vacío: bool
+        variable r_detrás: nat32
         ; (SDHCI) el eMMC de una tableta: antes de nada, que se confirme
         si info[disco].clase = MEDIO_EMMC entonces
             si no confirma_emmc() entonces devolver falso fin
@@ -659,9 +691,19 @@ módulo Instala
             ; y la partición nueva empieza detrás (core_en_hueco): el primer
             ; sector del disco (el MBR) le dice a GRUB dónde está. Antes, con un
             ; XP en el disco, no se dejaba instalar en el espacio libre.
-            core_en_hueco := no arranque_cabe
-            libre_vale := no en_blanco y no sin_tabla y no es_gpt y ranura < 4 y hueco_sectores >= MIN_MB * 2048 + 2 * ALINEA
-            si arranque_cabe y hueco_sectores >= MIN_MB * 2048 y no en_blanco y no sin_tabla y no es_gpt y ranura < 4 entonces libre_vale := cierto fin
+            ; (auditoría 08/12/2026) A4: la entrada nueva, detrás de las que hay
+            ; (ranura_detrás). C2: el espacio de arranque (delante de la primera
+            ; partición) solo se usa si está a cero (arranque_libre); si no (otro
+            ; cargador: el GRUB de un Linux, un cifrado de disco...), no se toca:
+            ; CORE.IMG va al principio del espacio sin usar, como con el XP. Antes
+            ; se pisaba con CORE.IMG
+            r_detrás := ranura_detrás()
+            arranque_vacío := cierto
+            si no en_blanco y no sin_tabla y no es_gpt entonces arranque_vacío := arranque_libre() fin
+            core_en_hueco := no arranque_cabe o no arranque_vacío
+            libre_vale := no en_blanco y no sin_tabla y no es_gpt y r_detrás < 4 y hueco_sectores >= MIN_MB * 2048 + 2 * ALINEA
+            si no core_en_hueco y hueco_sectores >= MIN_MB * 2048 y no en_blanco y no sin_tabla y no es_gpt y r_detrás < 4 entonces libre_vale := cierto fin
+            si no arranque_vacío entonces al_serie("instalar: el espacio de arranque (delante de la primera partición) tiene otro cargador: no se toca; el arranque de Hispa-Pentium, al espacio sin usar\n") fin
             ; un disco en blanco: no hay nada que perder
             si en_blanco entonces
                 borrar_todo := cierto
@@ -690,10 +732,24 @@ módulo Instala
                 pon(3, f + 2, AZUL, "con otro programa; este instalador no encoge particiones.")
             sino si ranura >= 4 entonces
                 pon(3, f, AZUL, "Tiene espacio sin usar, pero su tabla ya tiene las cuatro particiones.")
+            sino si r_detrás >= 4 entonces
+                ; (auditoría 08/12/2026, A4)
+                pon(3, f, AZUL, "Tiene espacio sin usar, pero su tabla no tiene una entrada libre detrás")
+                pon(3, f + 1, AZUL, "de las que usa (ponerla delante cambiaría el número de las otras).")
+            sino si no libre_vale entonces
+                ; (auditoría 08/12/2026, M3) el arranque va en el espacio sin usar: 2 MB más
+                tamaño_de(hueco_sectores, t)
+                dd[0] := nat32(dirección(t[0]))
+                ponf(3, f, AZUL, "Tiene %s sin usar, pero hacen falta 66 MB (64 y lo del arranque).")
             sino
                 tamaño_de(hueco_sectores, t)
                 dd[0] := nat32(dirección(t[0]))
                 ponf(3, f, AZUL, "Tiene %s sin usar: se puede instalar ahí sin tocar lo que hay.")
+                si no arranque_vacío entonces
+                    ; (auditoría 08/12/2026, C2)
+                    pon(3, f + 1, AMARILLO, "Delante de su primera partición hay otro cargador (un Linux, un cifrado")
+                    pon(3, f + 2, AMARILLO, "de disco...): no se toca; el de Hispa-Pentium va en el espacio sin usar.")
+                fin
             fin
             elegida := 0
             mientras cierto hacer
@@ -1611,7 +1667,13 @@ módulo Instala
             fin
             p_número := 1
         sino
-            p_número := ranura + 1
+            ; (C2) el espacio de arranque, otra vez, antes de escribir nada
+            si no core_en_hueco y no arranque_libre() entonces
+                fallo("Delante de la primera partición hay otro cargador.", "No se ha escrito nada en el disco.")
+            fin
+            ; (A4) detrás de las entradas que se usan
+            p_número := ranura_detrás() + 1
+            si p_número > 4 entonces fallo("La tabla del disco no tiene una entrada libre.", "No se ha escrito nada en el disco.") fin
         fin
         dd[0] := p_número
         dd[1] := p_inicio
@@ -1628,6 +1690,10 @@ módulo Instala
             esc(p_inicio + RESERVADOS + k, n, trozo)
             k := k + n
         fin
+        ; (auditoría 08/12/2026, C2) la memoria de la FAT, a cero: arranque_libre
+        ; la ha usado para comparar el espacio de arranque con CORE.IMG (y de la
+        ; FAT se escribe hasta el final de su último sector, más allá de lo dado)
+        llenar(puntero(nat32(tabla)), MAX_TABLA * 4, 0)
         tabla[0] := 0x0FFFFFF8
         tabla[1] := 0x0FFFFFFF
         tabla[2] := 0x0FFFFFFF                  ; la raíz: un cluster
@@ -1930,7 +1996,7 @@ módulo Instala
     fin
 
     función principal(): byte
-        variable i: nat32
+        variable i, c: nat32
         si dato(DATO_ESCRITORIO) = 1 entonces devolver desde_el_escritorio() fin
         trozo := más_memoria(TROZO)
         tabla := puntero(más_memoria(MAX_TABLA * 4))
@@ -1990,7 +2056,10 @@ módulo Instala
                     vuelta := core_inicio + sectores_core
                     ; el sistema que ya había: su partición activa o, si no, la primera
                     para i desde 0 hasta 3 hacer
-                        si mbr[446 + i * 16 + 4] <> 0 y mbr[446 + i * 16 + 4] <> 0x05 y mbr[446 + i * 16 + 4] <> 0x0F entonces
+                        ; (auditoría 08/12/2026, M2) ni el swap de Linux, 0x82, ni su
+                        ; extendida, 0x85, ni la de diagnóstico de Compaq, 0x12: no arrancan
+                        c := mbr[446 + i * 16 + 4]
+                        si c <> 0 y c <> 0x05 y c <> 0x0F y c <> 0x85 y c <> 0x82 y c <> 0x12 entonces
                             si otra = 0 o mbr[446 + i * 16] = 0x80 entonces
                                 si otra = 0 o mbr[446 + (otra - 1) * 16] <> 0x80 entonces otra := i + 1 fin
                             fin
