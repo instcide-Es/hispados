@@ -6,6 +6,7 @@
 #include <string.h>
 #include <unistd.h>	/* (getpid, el temporal de o64_escribe) */
 #include "o64.h"
+#include "ofi_sistema.h"
 
 /* ---- las letras ---- */
 int o64_letras(void)
@@ -317,7 +318,7 @@ int o64_pdf_escribe(pdfsal *s, const char *ruta)
 	const char *e = NULL;
 	int r;
 
-	pdf_productor(s, "Hispa-64, la Oficina 64");
+	pdf_productor(s, "" OFI_SISTEMA ", " OFI_OFICINA "");
 	if (pdf_acaba(s, &b) || b.mal) {
 		buf_suelta(&b);
 		ap_avisa("No hay memoria para hacer el PDF");

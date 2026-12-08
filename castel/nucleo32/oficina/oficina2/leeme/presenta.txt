@@ -1,0 +1,22 @@
+Presentaciones 2 de Hispa-Pentium (PRESENTA.BIN)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Diapositivas para proyectar: plantillas y temas, cuadros de texto, imágenes
+(PNG, JPG, GIF, BMP) y formas, las notas del orador, las transiciones, el
+clasificador (todas a la vez, para ordenarlas arrastrando) y el pase a
+pantalla completa (F5), con la vista del orador (la tecla O).
+
+Abre y guarda .HPRE (el suyo), .PPTX (PowerPoint) y .ODP (LibreOffice), y
+exporta a PDF (también con las notas). Deshacer sin límite; guarda una
+copia cada poco y, si el programa se cierra de golpe, la ofrece al volver.
+
+Las teclas: Ctrl+U nueva, Ctrl+A abrir, Ctrl+G guardar, Ctrl+P imprimir (el
+PDF), Ctrl+Z y Ctrl+Y deshacer y rehacer, Ctrl+M diapositiva nueva, F5 el
+pase (Mayús+F5 desde la diapositiva de ahora), Esc salir del pase, F1 la
+ayuda con todas.
+
+   PRESENTA [ARCHIVO]
+   PRESENTA --convierte ENTRADA SALIDA   (sin ventana: a .PPTX, .ODP o .PDF)
+
+Las presentaciones .PRE de la oficina de Hispa-386 se siguen abriendo con
+el Presentaciones de antes (el paquete «oficina»).

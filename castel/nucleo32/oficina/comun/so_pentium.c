@@ -683,9 +683,19 @@ int so_ventana(const char *titulo, int an, int al)
 
 void so_titulo(int v, const char *titulo)
 {
-	char t[200];
+	char t[200], u[260];
+	u32 i, k = 0;
 
-	utf8_a_437(titulo, t, sizeof t);
+	/* (la oficina 2) el «•» de «sin guardar» no está en la página 437: un «*», como Cuentas */
+	for (i = 0; titulo[i] && k + 1 < sizeof u; i++) {
+		if ((u8)titulo[i] == 0xE2 && (u8)titulo[i + 1] == 0x80 && (u8)titulo[i + 2] == 0xA2) {
+			u[k++] = '*';
+			i += 2;
+		} else
+			u[k++] = titulo[i];
+	}
+	u[k] = 0;
+	utf8_a_437(u, t, sizeof t);
 	llamada(36, (u32)v, (u32)t, 0);
 }
 

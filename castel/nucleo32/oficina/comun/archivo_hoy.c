@@ -141,8 +141,34 @@ static void sitios(ah_dialogo *d)
 	} while (0)
 	ah_documentos(r, sizeof r);
 	SITIO("Documentos", r);
+#ifdef OFI_PENTIUM
+	/* (la oficina 2 de Hispa-Pentium) las unidades que hay, con su letra
+	 * (sin A: ni B:, que harían sonar la disquetera: se escriben en el nombre) */
+	{
+		char u, nom[40];
+
+		fmt(r, sizeof r, "%c:", so_unidad_sistema());
+		fmt(nom, sizeof nom, "Disco %c:", so_unidad_sistema());
+		SITIO(nom, r);
+		for (u = 'C'; u <= 'Z'; u++) {
+			void *cu;
+
+			if (u == so_unidad_sistema())
+				continue;
+			fmt(r, sizeof r, "%c:\\", u);
+			cu = so_abre_carpeta(r);
+			if (!cu)
+				continue;
+			so_cierra_carpeta(cu);
+			fmt(r, sizeof r, "%c:", u);
+			fmt(nom, sizeof nom, "Unidad %c:", u);
+			SITIO(nom, r);
+		}
+	}
+#else
 	fmt(r, sizeof r, "%c:", so_unidad_sistema());
 	SITIO("Casa", r);
+#endif
 	fmt(r, sizeof r, "%c:\\Descargas", so_unidad_sistema());
 	if (so_existe(r) == 2)
 		SITIO("Descargas", r);
@@ -150,7 +176,11 @@ static void sitios(ah_dialogo *d)
 	if (so_existe(r) == 2)
 		SITIO("Escritorio", r);
 	/* los discos de Hispa-64 (/sata1, /usb1, /nvme1...) */
+#ifdef OFI_PENTIUM
+	c = NULL;
+#else
 	c = so_abre_carpeta("/");
+#endif
 	if (c) {
 		while (so_lee_carpeta(c, &e)) {
 			char nom[80];
