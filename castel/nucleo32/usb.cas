@@ -1030,20 +1030,36 @@ módulo Usb
     ; los ratones) y la de a granel.
     público variable con_sonda: bool
     público función sondea()
-        variable c, ms1, ms2, c1, c2: nat32
-        variable d: arreglo [5] de nat32
+        variable c, ms1, ms2, c1, c2, i, dir: nat32
+        variable d: arreglo [6] de nat32
         si no con_sonda entonces devolver fin
         tomar(cerrojo)
         c := 0
         mientras c < Ohci.cuántas hacer
-            c1 := Ohci.sonda(c, cierto, ms1)
-            c2 := Ohci.sonda(c, falso, ms2)
+            c1 := Ohci.sonda(c, cierto, 127, ms1)
+            c2 := Ohci.sonda(c, falso, 127, ms2)
             d[0] := c
             d[1] := c1
             d[2] := ms1
             d[3] := c2
             d[4] := ms2
             apunta("usb: OHCI %u: la sonda (un ED a la dirección 127, donde no hay nadie): por la lista periódica, código %Xh a los %u ms; por la lista a granel, código %Xh a los %u ms (5: la controladora la recorre; F: no pasa por ella)\n", d)
+            ; y a un aparato de verdad de esa controladora, si lo hay ya
+            dir := 0
+            para i desde 0 hasta MAX_APARATOS - 1 hacer
+                si dir = 0 y aparatos[i].usado y no aparatos[i].ido y aparatos[i].hc_clase = HC_OHCI y aparatos[i].hc = c entonces dir := aparatos[i].dir fin
+            fin
+            si dir <> 0 entonces
+                c1 := Ohci.sonda(c, cierto, dir, ms1)
+                c2 := Ohci.sonda(c, falso, dir, ms2)
+                d[0] := c
+                d[1] := dir
+                d[2] := c1
+                d[3] := ms1
+                d[4] := c2
+                d[5] := ms2
+                apunta("usb: OHCI %u: la sonda a un aparato de verdad (dirección %u, su extremo 15, que no tiene): por la lista periódica, código %Xh a los %u ms; por la de a granel, código %Xh a los %u ms (4 o 5: la recorre; F: no pasa por ella)\n", d)
+            fin
             c := c + 1
         fin
         soltar(cerrojo)

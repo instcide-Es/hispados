@@ -33,7 +33,7 @@ echo "== CD Arranque desde USB 2.0: pruebas en QEMU ($(date '+%d/%m/%Y %H:%M')) 
 echo "-- 1. OHCI (como el TravelMate): la memoria publicada en una pci-ohci --"
 $P ohci 150 -device pci-ohci,id=o $(mem ohci) -device usb-storage,bus=o.0,drive=m
 mira ohci "escritorio: en marcha" "llega al escritorio"; mira ohci "lo demás (los programas, los servicios y el escritorio), de la memoria USB (X:)" "el sistema, de la memoria"
-mira ohci "por la lista periódica, código 5h" "la sonda: la OHCI recorre la lista periódica"; mira ohci "por la lista a granel, código 5h" "la sonda: y la de a granel"
+if serie ohci | grep -q "sonda a un aparato de verdad.*por la lista periódica, código [45]h.*por la de a granel, código [45]h"; then ok "ohci: la sonda dice que la OHCI recorre las dos listas"; else mal "ohci: la sonda ($(serie ohci | grep -o 'sonda a un aparato.*' | cut -c1-200 | head -1))"; fi
 mira ohci "son de la misma versión" "el núcleo del CD y el de la memoria, la misma versión"; escribible ohci
 echo "-- 2. UHCI --"
 $P uhci 150 -device piix3-usb-uhci,id=u $(mem uhci) -device usb-storage,bus=u.0,drive=m

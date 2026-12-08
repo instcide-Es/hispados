@@ -952,6 +952,7 @@ módulo Semilla
                 I2chid.enseña_estado()          ; (I2CHID)
             fin
             si s = 40 entonces resumen_equipo() fin     ; (BAY-TRAIL)
+            si s = 45 o s = 150 entonces Usb.sondea() fin        ; (CD-USB-2.2) «sondaohci»: otra vez, ya con lo enchufado enumerado
             si no registro_cabe() entonces había := falso fin      ; (la unidad se ha ido, o aún no ha llegado: a la que llegue, entero)
             si registro_largo <> visto o no había entonces
                 si elige_registro() entonces

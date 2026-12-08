@@ -1149,12 +1149,16 @@ módulo Ohci
     ; de ella un ED de entrada para la dirección 127, donde no hay nadie, con
     ; un TD: si la controladora lo atiende, a las tres tramas lo da por
     ; perdido (código 5, «el aparato no contesta») y para el ED; si no pasa
-    ; por él, el TD se queda sin tocar (código F). Con «periódica», en la
+    ; por él, el TD se queda sin tocar (código F). Con otra dirección, la de
+    ; un aparato de verdad (a su extremo 15, que no tiene): contestará que no
+    ; (código 4) o no contestará (5); F sigue siendo «no pasa por él» (QEMU, al
+    ; que no hay nadie en una dirección, no le apunta nada: allí la sonda se
+    ; prueba así). Con «periódica», en la
     ; tabla del HCCA (delante de las tuberías); si no, en la lista a granel
     ; (detrás del ED de trabajo). Espera hasta 200 ms. Da el código (0 a F)
     ; y, en «ms», lo que ha tardado. Lo deja todo como estaba.
     constante D_SONDA = 0x800                   ; su ED, su TD (+0x10), su cola (+0x20) y su búfer (+0x40)
-    público función sonda(c: nat32, periódica: bool, ref ms: nat32): nat32
+    público función sonda(c: nat32, periódica: bool, dir: nat32, ref ms: nat32): nat32
         variable q, t, h, w: puntero a nat32
         variable b, k, antes_, cc, t0: nat32
         ms := 0
@@ -1164,8 +1168,9 @@ módulo Ohci
         llenar(puntero(b), 0x80, 0)
         q := puntero(b)
         t := puntero(b + 0x10)
-        ; el ED: la dirección 127, el extremo 1, de entrada, velocidad plena, paquetes de 8
-        q[0] := 127 ob (1 << 7) ob 0x1000 ob (8 << 16)
+        ; el ED: esa dirección (127: nadie; o la de un aparato de verdad), el
+        ; extremo 15 (que nadie tiene), de entrada, velocidad plena, paquetes de 8
+        q[0] := (dir yb 0x7F) ob (15 << 7) ob 0x1000 ob (8 << 16)
         q[1] := b + 0x20
         q[2] := b + 0x10
         pon_td(t, TD_ENTRA, T_ACARREO, b + 0x40, 8, cierto, b + 0x20)
