@@ -371,6 +371,10 @@
 #      cerrar con las barras, deslizar, los ajustes rápidos, girar 90 grados, pasar al
 #      escritorio en caliente, Automático sin teclado (la pregunta, enchufar y quitar un
 #      teclado USB) y el teclado en pantalla escribiendo «año\@ áéí» y «qeu tal estas».
+#  74. (CAPA-BSD, SOLO=capabsd) La capa BSD (pruebas_capabsd.sh): controladores de sonido de OpenBSD sin
+#      tocar (autri: ALi M5451; auich: AC'97 de Intel), como módulos .HBD que carga SONIDO.BIN: lo traído,
+#      idéntico y con licencia que vale; autri contra un M5451 imitado en el anfitrión; y en QEMU, con su
+#      AC'97, nuestro ac97.c frente a auich de OpenBSD (suena lo mismo); módulos rotos o que piden de más.
 #  73. (SONIDO-BT, INFORME-TODO, SOLO=sonidobt) El sonido de las tabletas Bay Trail (pruebas_sonidobt.sh):
 #      lpe.c y rt5640.c de SONIDO.BIN contra un LPE y un RT5640 de mentira (build/lpe_sim, trece
 #      escenarios), y acpi_sim con lo del sonido de la DSDT de verdad del Acer One 10: \LPE.TXT y
@@ -590,6 +594,7 @@
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
+#   SOLO=capabsd ./pruebas.sh     la primera y la 74 (CAPA-BSD: controladores de sonido de OpenBSD sin tocar, como módulos .HBD; pruebas_capabsd.sh)
 #   SOLO=travelmate ./pruebas.sh  la primera y la 66 (TRAVELMATE: OHCI, ALi M5451 y CardBus; pruebas_travelmate.sh)
 #   SOLO=btuart ./pruebas.sh      la primera y la 64 (BT-UART: el Bluetooth de la UART del Acer One 10; pruebas_btuart.sh)
 #   SOLO=consolas ./pruebas.sh    la primera y la 66 (CONSOLAS: Hispa-Nes, Hispa-System e Hispa-Spectrum en C, con los mandos; pruebas_consolas.sh)
@@ -729,6 +734,7 @@ PY
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
 . $AQUI/pruebas_travelmate.sh      # (TRAVELMATE) la parte 66, como parte_travelmate
+. $AQUI/pruebas_capabsd.sh         # (CAPA-BSD) la parte 74, como parte_capabsd
 . $AQUI/pruebas_movil.sh           # (MÓVIL) la parte 55, como parte_movil
 . $AQUI/pruebas_bt.sh              # (BLUETOOTH) la parte 56, como parte_bt
 . $AQUI/pruebas_btuart.sh          # (BT-UART) la parte 64, como parte_btuart
@@ -759,7 +765,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -7023,6 +7029,8 @@ if parte08 tactil; then parte_tactil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 tableta; then parte_tableta; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el modo tableta)"; fi
 # ------------------------- 66. (TRAVELMATE) el Acer TravelMate 632XV: OHCI, ALi M5451 y CardBus (pruebas_travelmate.sh)
 if parte08 travelmate; then parte_travelmate; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el TravelMate)"; fi
+# ------------------------- 74. (CAPA-BSD) la capa BSD: controladores de sonido de OpenBSD sin tocar (pruebas_capabsd.sh)
+if parte08 capabsd; then parte_capabsd; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la capa BSD)"; fi
 # ------------------------- 55. (MÓVIL) el móvil por USB (pruebas_movil.sh)
 if parte08 movil; then parte_movil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el móvil por USB)"; fi
 # ------------------------- 56. (BLUETOOTH) el Bluetooth (pruebas_bt.sh)

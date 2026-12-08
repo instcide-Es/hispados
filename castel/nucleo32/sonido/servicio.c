@@ -330,9 +330,36 @@ static u32 prepara_informe(void)
 	return (u32)&informe;
 }
 
+/* (CAPA-BSD) «sonido=» de \HISPA\SONIDO.INI o, si no, de la línea del
+ * cargador (la llamada 193, G_DRIVER; un núcleo de antes no la tiene) */
+#define DRIVER_NADA 0
+#define DRIVER_BSD 1
+#define DRIVER_SOLO_BSD 2
+#define DRIVER_NUESTRO 3
+#define DRIVER_BSD_RELOJ 4		/* como SOLO_BSD, con la posición por el reloj */
+static int modo_driver(void)
+{
+	char v[16];
+	u32 r;
+
+	if (h_ini(ini_texto, "sonido", v, sizeof v)) {
+		if (h_es_ascii_igual(v, "bsd"))
+			return DRIVER_BSD;
+		if (h_es_ascii_igual(v, "solobsd"))
+			return DRIVER_SOLO_BSD;
+		if (h_es_ascii_igual(v, "nuestro"))
+			return DRIVER_NUESTRO;
+		if (h_es_ascii_igual(v, "bsdreloj"))
+			return DRIVER_BSD_RELOJ;
+	}
+	r = sc(SC_SONIDO, G_DRIVER, 0, 0);
+	return r >= 1 && r <= 4 ? (int)r : DRIVER_NADA;
+}
+
 static int servicio(int arranque)
 {
 	u32 r, i, cambio_ini = 0, ult_vigila = 0, voces = 0;
+	int modo;
 
 	r = sc(SC_APUNTARSE, 0, 0, 0);
 	if (r)
@@ -355,13 +382,31 @@ static int servicio(int arranque)
 	/* ((SONIDO-3) en un equipo con LPE, la caja negra también cuenta el paso de
 	 * buscar las tarjetas de siempre: si el equipo se quedó clavado ahí otra
 	 * vez, no se buscan) */
+	/* ((CAPA-BSD) qué controladores: los nuestros y, si ninguno, los de BSD
+	 * instalados; con «sonido=bsd», al revés; con «sonido=solobsd», solo los
+	 * de BSD («sonido=bsdreloj»: igual, con la posición por el reloj); con
+	 * «sonido=nuestro», solo los nuestros: bsd.c) */
+	modo = modo_driver();
+	if (modo == DRIVER_BSD_RELOJ) {
+		bsd_por_reloj();
+		modo = DRIVER_SOLO_BSD;
+	}
 	if (lpe_hay() && !lpe_paso(LPE_P_SONDAS, "buscar las tarjetas de siempre (HD Audio, ALi M5451, AC'97, Sound Blaster 16)"))
 		r = 0;
-	else
-		r = hda_buscar(&tarjeta) || ali5451_buscar(&tarjeta) || ac97_buscar(&tarjeta) || sb16_buscar(&tarjeta);
+	else {
+		r = 0;
+		if (modo == DRIVER_BSD || modo == DRIVER_SOLO_BSD)
+			r = bsd_buscar(&tarjeta);
+		if (!r && modo != DRIVER_SOLO_BSD)
+			r = hda_buscar(&tarjeta) || ali5451_buscar(&tarjeta) || ac97_buscar(&tarjeta) || sb16_buscar(&tarjeta);
+		if (!r && modo == DRIVER_NADA)
+			r = bsd_buscar(&tarjeta);
+	}
 	if (r)
 		lpe_paso_fin();
-	if (!r && !lpe_buscar(&tarjeta)) {
+	if (!r && modo == DRIVER_SOLO_BSD)
+		h_apunta("«sonido=solobsd»: ningún controlador de BSD lleva la tarjeta, y los nuestros no se prueban");
+	if (!r && (modo == DRIVER_SOLO_BSD || !lpe_buscar(&tarjeta))) {
 		h_apunta("no hay tarjeta de sonido que se sepa llevar");
 		estado.tarjeta = TARJETA_NINGUNA;
 		sc(SC_INTERCAMBIO, (u32)&estado, (u32)&para, 0);
@@ -392,7 +437,7 @@ static int servicio(int arranque)
 	for (;;) {
 		int activo = mezcla_activa();
 
-		r = sc(SC_INTERCAMBIO, prepara_informe(), (u32)&para, activo || !en_reposo ? 1 : 20);	/* (MULTIMEDIA) siempre, con lo sonado */
+		r = sc(SC_INTERCAMBIO, prepara_informe(), (u32)&para, activo || !en_reposo || tarjeta.siempre ? 1 : 20);	/* (MULTIMEDIA) siempre, con lo sonado */
 		estado_cambiado = 0;
 		if (ES_ERROR(r))
 			r = 0;

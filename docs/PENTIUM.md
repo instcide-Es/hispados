@@ -9483,6 +9483,38 @@ con la memoria entera imitando al Acer (UEFI de 32 bits, aprendiendo ACPI),
 y mira si el equipo está vivo moviendo un ratón USB. La memoria de prueba:
 `Acer-One-10/Sonido-3`.
 
+### Controladores de BSD sin tocar: la capa BSD (07/12, «(CAPA-BSD)», rama pentium-capa-bsd)
+
+Primer ensayo de la vía 2 del estudio de los controladores (dejar de
+escribir uno por aparato y traer los de BSD). Está entero en
+[`castel/nucleo32/bsd/LEEME.md`](../castel/nucleo32/bsd/LEEME.md); aquí, lo
+que cambia en el sistema:
+
+- **SONIDO.BIN lleva la capa** (`nucleo32/bsd/`: lo que un controlador de
+  OpenBSD espera de su núcleo —autoconf, pci, bus_space, bus_dma, malloc,
+  timeout— y lo que allí hace audio(4)) y **carga controladores como
+  módulos** (`.HBD`, un ELF reubicable con su ficha): `AUTRI.HBD` (ALi
+  M5451, Trident 4DWave, SiS 7018) y `AUICH.HBD` (el AC'97 de Intel), con
+  `autri.c`, `auich.c` y `ac97.c` de OpenBSD **sin tocar**
+  (`terceros/bsd/`, con su licencia BSD y su origen).
+- **Cuál se usa**: `sonido=` en `\HISPA\SONIDO.INI` o en la línea del
+  cargador. Sin nada, nuestros controladores y, si ninguno lleva la tarjeta,
+  los de BSD que haya en `\HISPA\DRIVERS`; `sonido=bsd`, al revés;
+  `sonido=solobsd`, solo los de BSD; `sonido=nuestro`, solo los nuestros;
+  `sonido=bsdreloj`, los de BSD con la posición por el reloj (para probar).
+- **En el núcleo** (`sonido.cas`): la llamada 193 gana `G_DRIVER` (9: lo que
+  pide la línea del cargador) y `G_APUNTA` (10: el servicio apunta en el
+  registro del arranque lo que dice el controlador de BSD, su «dmesg», para
+  que quede en ARRANQUE.TXT).
+- **El CD** (`cd.sh` con `CAPA_BSD=1`): los módulos en M: y tres entradas
+  para comparar en un equipo el sonido con el nuestro y con el de BSD.
+- **Las pruebas**: `SOLO=capabsd` (la parte 74, `pruebas_capabsd.sh`).
+- **Pendiente al juntarla**: subir la versión de la base (el núcleo cambia)
+  y la del paquete `sonido` (SONIDO.BIN cambia); los `.HBD` no van en
+  ningún paquete todavía (el formato del paquete de un controlador, en el
+  LEEME de la capa).
+
+
 ### El ALi M5451 (rama `pentium-travelmate`, 05/12/2026, «(TRAVELMATE)»)
 
 El sonido del **Acer TravelMate 632XV**: el «Audio Accelerator» ALi M5451
