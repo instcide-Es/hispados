@@ -99,7 +99,7 @@ rm -f nucleo-prueba.bin; xorriso -osirrox on -indev ${CD:-cdusb2.iso} -extract /
 printf 'DE-PRUEBAS' >> nucleo-prueba.bin          # (distinto del instalado)
 mcopy -i prueba-usb.img@@1048576 nucleo-prueba.bin ::PRUEBA/NUCLEO.BIN
 arranca_disco d2 200 -device pci-ohci,id=o -drive if=none,id=m,file=prueba-usb.img,format=raw -device usb-storage,bus=o.0,drive=m
-if espera d2 "prueba: el núcleo de pruebas de" 150; then ok "el núcleo de pruebas, copiado solo de la memoria"; else mal "no se copia el núcleo de pruebas"; fi
+if espera d2 "copiado a C:" 150; then ok "el núcleo de pruebas, copiado solo de la memoria"; else mal "no se copia el núcleo de pruebas"; fi
 serie d2 | grep -a "prueba:" | cut -c1-200
 sleep 5; $M d2.mon quit > /dev/null 2>&1; wait $Q 2> /dev/null
 mcopy -n -i disco.img@@$INI ::PRUEBA/NUCLEO.BIN nucleo-en-disco.bin 2> /dev/null
