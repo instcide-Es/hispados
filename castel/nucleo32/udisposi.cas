@@ -927,7 +927,7 @@ módulo UDisposi
     variable diag: arreglo [1600] de byte                  ; (TRAVELMATE-2) dónde se queda el envío, paso a paso
     variable diag_paso: arreglo [300] de byte              ; y en una frase
     variable diag_reg: arreglo [8192] de byte              ; lo último del registro de la red
-    variable resultado2: arreglo [300] de byte
+    variable resultado2: arreglo [420] de byte
     variable fue_enviado: bool
     variable copia_en: arreglo [120] de byte
     variable ocultar: arreglo [MAX_OCULTAR] de arreglo [32] de byte
@@ -2123,7 +2123,7 @@ módulo UDisposi
 si sin_poder <> 0 entonces
             dd[0] := sin_poder
             si sin_poder_clase = 7 entonces
-                formatear(resultado2, 300, "NO GUARDADO: la memoria USB %c: está en formato NTFS y aquí no se puede escribir en ella. Use una memoria en formato FAT32 o exFAT (o dé formato FAT32 a esta: se borra lo que tiene) y pulse otra vez «Guardar en una memoria USB».", dd)
+                formatear(resultado2, 400, "NO GUARDADO: la memoria USB %c: está en formato NTFS y ahora solo se puede leer (Windows no la cerró bien: allí hay que quitarla con «Quitar hardware con seguridad»; o es un NTFS que aquí no se escribe). Use una memoria en formato FAT32 o exFAT (o dé formato FAT32 a esta: se borra lo que tiene) y pulse otra vez «Guardar en una memoria USB».", dd)
             sino
                 formatear(resultado2, 300, "NO GUARDADO: en la memoria USB %c: no se puede escribir (está protegida o su formato no se entiende del todo). Use otra memoria, en formato FAT32 o exFAT, y pulse otra vez «Guardar en una memoria USB».", dd)
             fin

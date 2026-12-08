@@ -716,8 +716,8 @@ módulo Semilla
                 si sin_escribir_dicha <> unidades[u].letra entonces
                     sin_escribir_dicha := unidades[u].letra
                     si volúmenes[u].ext = EXT_NTFS entonces
-                        apunta1("arranque: la memoria USB %c: está en formato NTFS y aquí no se puede escribir en ella: ARRANQUE.TXT no tiene dónde guardarse. Hace falta una memoria en FAT32 o exFAT\n", unidades[u].letra)
-                        Usbcal.aviso_del_arranque("La memoria USB está en NTFS: aquí no se puede escribir en ella")
+                        apunta1("arranque: la memoria USB %c: está en formato NTFS y ahora solo se puede leer (Windows no la cerró bien: allí hay que quitarla con «Quitar hardware con seguridad»; o es un NTFS que aquí no se escribe): ARRANQUE.TXT no tiene dónde guardarse. Use una memoria en FAT32 o exFAT\n", unidades[u].letra)
+                        Usbcal.aviso_del_arranque("La memoria USB (NTFS) solo se puede leer: use una en FAT32")
                     sino
                         apunta1("arranque: en la memoria USB %c: no se puede escribir: ARRANQUE.TXT no tiene dónde guardarse\n", unidades[u].letra)
                     fin
