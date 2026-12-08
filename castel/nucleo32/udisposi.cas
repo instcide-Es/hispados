@@ -1118,27 +1118,56 @@ módulo UDisposi
         Textos32.copiar(sa, sx)
     fin
 
-    ; cambia en sa cada uno de los nombres de «ocultar» (sin mirar la caja) por «(nombre)»
+    ; ¿es letra o cifra? (en la página 437: las de más de 127, letras)
+    función de_palabra(c: byte): bool
+        devolver (c >= 'a' y c <= 'z') o (c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c >= 128
+    fin
+
+    ; (0.8.21) los nombres que no se tapan aunque el equipo o el usuario se
+    ; llamen así: son palabras del propio sistema, y taparlas no esconde nada
+    ; y deja el informe ilegible (en el TravelMate, con el equipo o el usuario
+    ; «Hispa», salía «(nombre)-Pentium» y «\(nombre)\PANTALLA.ENV»)
+    función del_sistema_es(t: puntero a byte): bool
+        devolver iguales(t, "hispa") o iguales(t, "pentium") o iguales(t, "hispa-pentium") o iguales(t, "usb") o iguales(t, "acpi") o iguales(t, "disco") o iguales(t, "equipo") o iguales(t, "usuario") o iguales(t, "admin") o iguales(t, "red")
+    fin
+
+    ; cambia en sa cada uno de los nombres de «ocultar» (sin mirar la caja) por
+    ; «(nombre)»: (0.8.21) solo la palabra entera (no un trozo de otra) y nunca
+    ; las palabras del sistema
     función quita_nombres()
-        variable k, i, j, n: nat32
+        variable k, i, j, n, desde_: nat32
         variable p: puntero a byte
+        variable entera: bool
         para k desde 1 hasta n_ocultar hacer
             n := longitud(ocultar[k - 1])
+            si n = 0 o del_sistema_es(ocultar[k - 1]) entonces seguir fin
             en_minúsculas(sm, sa)
-            p := buscar(sm, ocultar[k - 1])
+            desde_ := 0
+            p := buscar(dirección(sm[desde_]), ocultar[k - 1])
             mientras p <> nulo hacer
                 i := nat32(p) - nat32(dirección(sm[0]))
-                j := 0
-                mientras j < i hacer
-                    sx[j] := sa[j]
-                    j := j + 1
+                entera := cierto
+                si i > 0 entonces
+                    si de_palabra(sa[i - 1]) entonces entera := falso fin
                 fin
-                sx[j] := 0
-                concatenar(sx, "(nombre)")
-                concatenar(sx, dirección(sa[i + n]))
-                copiar_hasta(sa, sx, 510)
-                en_minúsculas(sm, sa)
-                p := buscar(sm, ocultar[k - 1])
+                si de_palabra(sa[i + n]) entonces entera := falso fin
+                si entera entonces
+                    j := 0
+                    mientras j < i hacer
+                        sx[j] := sa[j]
+                        j := j + 1
+                    fin
+                    sx[j] := 0
+                    concatenar(sx, "(nombre)")
+                    concatenar(sx, dirección(sa[i + n]))
+                    copiar_hasta(sa, sx, 510)
+                    en_minúsculas(sm, sa)
+                    desde_ := i + 8
+                sino
+                    desde_ := i + 1
+                fin
+                si desde_ >= longitud(sm) entonces romper fin
+                p := buscar(dirección(sm[desde_]), ocultar[k - 1])
             fin
         fin
     fin
