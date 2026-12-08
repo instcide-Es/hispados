@@ -12838,3 +12838,102 @@ que salen.
 
 El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
+
+---
+
+## 75. Los drivers de gráficos del fabricante: WDDMD, etapa W0 (08/12/2026, rama `hispa64-wddm`)
+
+Carlos, a la vista de LiberNT (que arranca los drivers de Windows de NVIDIA
+e Intel): que Hispa use los drivers de gráficos **originales** de los
+fabricantes, instalados por el usuario, en vez de escribirlos nosotros. El
+estudio entero (qué hace LiberNT, las alternativas con Mesa, las licencias,
+el plan y sus riesgos) está en el FTP:
+`Estudios/Drivers-graficos-fabricante.md`. Aquí, lo hecho.
+
+### La idea
+
+Un driver de gráficos de Windows 10/11 (modelo WDDM) es un `.sys` para el
+núcleo y unas `.dll` para los programas. Esta etapa es la del `.sys`, y solo
+para los drivers «de solo pantalla» (los que ponen modos y enseñan una
+imagen, sin 3D). El driver **no va dentro del núcleo**: lo carga un programa,
+**WDDMD** (como WIFID y NVIDIAD), que le da lo que pide de Windows.
+
+### Las etapas (el plan del estudio)
+
+| Etapa | Qué | Estado |
+|---|---|---|
+| **W0** | el cargador de `.sys`, un `ntoskrnl` pequeño y un `dxgkrnl` de solo pantalla; `viogpudo.sys` (el driver de Windows de la gráfica virtual de QEMU, de Red Hat) arranca, cambia de modo y pinta. En un Linux dentro de QEMU: el banco | **hecha** |
+| W1 | lo mismo dentro de Hispa-64: la llamada del núcleo (tomar la tarjeta, sus BAR, la memoria del DMA, GS), WDDMD con musl, el compositor pintando por el driver y cambiar la resolución en Ajustes | — |
+| W2 | un driver grande (`nvlddmkm.sys` en el Asus GL553V): el registro y el `.inf` de verdad, ACPI, interrupciones, energía; solo arrancarlo | — |
+| W3 | la pantalla por un driver completo: VidPN entero, la superficie primaria, lo mínimo de memoria de vídeo y de turnos | — |
+| W4 | el 3D (las `.dll` del fabricante), o Mesa: lo decide Carlos antes | — |
+
+### Qué hay (`castel/nucleo64/programas/wddm/`)
+
+| Archivo | Qué |
+|---|---|
+| `wd.h` | lo común: los tipos de Windows que hacen falta, la «máquina», el registro de lo que pasa |
+| `pe64.c` | **el cargador**: un PE32+ nativo de x86-64 a memoria, las reubicaciones, las importaciones contra lo nuestro (lo que falta, a un tropiezo que dice su nombre si se llama), y la «galleta» de la pila que Windows pone al cargar (sin ella el driver se para solo: `fastfail 6`) |
+| `ntos.c` | **lo de `ntoskrnl.exe` y `HAL.dll`** (65 funciones y 2 datos: memoria, MDL, cerrojos, sucesos, hilos, cadenas, el `printf` de Windows, el registro, lo de E/S que usa el arranque). Con la convención de llamadas de Windows (`ms_abi`). Lo «de núcleo» que hace el código de un driver sin llamar a nadie se atrapa y se simula: leer y escribir **CR8** (el IRQL), `cli`/`sti`, `hlt`, `rdmsr`; y lo que lee por **GS** (el hilo actual, el procesador) tiene detrás un bloque de mentira por hilo |
+| `dxgk.c` | **un `dxgkrnl` de solo pantalla**: el arranque por `\Device\DxgKrnl` (lo manda la biblioteca que el driver lleva dentro), `AddDevice`, `StartDevice` con la tabla de las funciones que el driver nos llama (las 72, cada hueco sin hacer con su número), las salidas y el EDID, el **VidPN** (caminos y conjuntos de modos de fuente y de destino, con sus interfaces), `CommitVidPn` y `PresentDisplayOnly`. Las interrupciones se sondean cada milisegundo (la rutina del driver dice si es suya) y el DPC va detrás |
+| `maq_linux.c` | la «máquina» del banco: la tarjeta por `/sys` (quitarle el driver de Linux, sus BAR), y la memoria del driver en páginas de 2 MB con su dirección física (de `/proc/self/pagemap`) |
+| `base.c` | lo que se dice y la **arena**: toda la memoria que pide el driver sale de un bloque del que se sabe la física de cada página (así `MmGetPhysicalAddress` vale siempre) |
+| `wddmd.c` | el programa: `--prueba`, `--mira DRIVER.sys` (**el informe**: cuántas funciones de Windows pide un driver y cuáles nos faltan; vale para cualquier `.sys`, sin tarjeta) y arrancarlo y pintar la carta de ajuste |
+| `hazwddm.sh`, `prueba_wddm.sh` | hacerlo y probarlo |
+
+Todo escrito de cero (norma de Carlos del 29/11): las interfaces, de la
+documentación pública de Microsoft; para contrastar la forma de las
+estructuras se han **mirado, sin copiar**, cabeceras de licencia libre
+(`dispmprt.h` y `d3dkmddi.h` de ReactOS, MIT; `d3dkmdt.h` y `d3dukmdt.h`,
+que Microsoft publica con licencia MIT; `wdm.h` de ReactOS/MinGW-w64, sin
+copyright) y el código de `viogpudo` (BSD-3) para saber qué pide. De LiberNT
+(GPL-3.0), nada. **El driver no está en el repositorio** (ni ningún otro):
+se baja de virtio-win.
+
+### Lo que se aprendió por el camino
+
+- El driver trae dentro la biblioteca de Microsoft que habla con
+  `dxgkrnl`: al arrancar carga «DXGKrnl», abre `\Device\DxgKrnl` y le manda
+  un pedido (visto: **230043h** el de solo pantalla) para que le devuelva la
+  función con la que apuntarse. No importa nada de `dxgkrnl.sys`.
+- Sin la «galleta» de la pila cambiada, el driver se para en su primera
+  instrucción útil. La pone el cargador, como Windows.
+- `viogpudo` ofrece 23 modos (de 640×480 a 5120×2160) y da el EDID del
+  monitor de QEMU. Cambiar de modo es `CommitVidPn`: el camino para que
+  Hispa-64 pueda **cambiar la resolución**, que hoy no puede (usa la del
+  arranque).
+
+### Cómo se prueba
+
+    castel/nucleo64/programas/wddm/prueba_wddm.sh CARPETA [MODO] [APARATO]
+
+`CARPETA` es donde están `viogpudo.sys` y `viogpudo.inf` (de
+`virtio-win.iso`, `/viogpudo/w10/amd64/`). Hay que ser root (lee el núcleo
+de `/boot`). Hace cuatro pruebas sin QEMU (lo nuestro con `--prueba`: 20
+comprobaciones; el informe; un archivo que no es un driver; un driver al que
+le falta una función) y luego el banco: QEMU sin ventana con la gráfica
+virtual, un Linux pelado con `wddmd` de `/init`, el driver de Windows
+cargado, dos cambios de modo, la carta de ajuste, y **una captura de la
+pantalla de QEMU** en la que se comprueban las 8 barras, el marco y el
+degradado.
+
+### Cómo se ha probado (servidor, 08/12)
+
+| Qué | Resultado |
+|---|---|
+| `viogpudo.sys` de Windows 10 (virtio-win 0.1.302), `virtio-gpu-pci`, 1024×768 | **8 bien, 0 mal** |
+| el mismo, 800×600 | 4 bien, 0 mal (las de QEMU) |
+| `viogpudo.sys` de **Windows 11** (57 importaciones), 1920×1080 | 4 bien, 0 mal |
+| el de Windows 10 con `virtio-vga` (la gráfica con VGA), 1280×720 | 4 bien, 0 mal |
+| el cargador con 600 archivos estropeados al azar | ninguno lo rompe (acaba con 0 o 1) |
+| el informe con otros drivers de virtio-win | `qxldod.sys` (otro de solo pantalla): pide 48, faltan 17; `netkvm.sys`: 100, faltan 84 (es NDIS); `viostor.sys`: 17, faltan 13 (es StorPort) |
+
+### Lo que queda (W1)
+
+La llamada del núcleo para WDDMD (como la 610 del Wi-Fi: tomar una tarjeta de
+la clase 03, ver sus BAR, un bloque de DMA con su física, y `arch_prctl`
+para GS), `maq_hispa.c`, compilarlo con musl, que el compositor pinte por
+`PresentDisplayOnly` cuando hay driver, y «Resolución» en Ajustes. Con
+`virtio-vga` el driver pide la pantalla del arranque
+(`DxgkCbAcquirePostDisplayOwnership`): hoy se le dan ceros; en W1, la del
+GOP.
