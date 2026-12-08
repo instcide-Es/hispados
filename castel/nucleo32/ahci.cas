@@ -423,6 +423,14 @@ módulo Ahci
             di("ahci: puerto %u: el disco no sabe LBA\n", p, 0, 0, 0, 0)
             devolver
         fin
+        ; (0.8.22, auditoría B2) un disco de sectores lógicos de más de 512
+        ; octetos (los «4Kn»; IDENTIFY, palabra 106, válida, con el bit 12):
+        ; aquí todo cuenta sectores de 512 (y un sector de 4096 no cabe donde
+        ; se lee uno): no se usa
+        si id[106] yb 0xC000 = 0x4000 y id[106] yb 0x1000 <> 0 entonces
+            di("ahci: puerto %u: el disco tiene sectores de más de 512 octetos: no se usa\n", p, 0, 0, 0, 0)
+            devolver
+        fin
         satas[s].sectores := nat32(id[60]) ob (nat32(id[61]) << 16)
         si id[83] yb 0x400 <> 0 entonces
             satas[s].lba48 := cierto

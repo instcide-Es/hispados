@@ -2955,6 +2955,14 @@ instala $Z/cero.img cero ":tecla ret" ":tecla ret" ":texto z1" ":tecla f3" ":tec
 if grep -q "Tiene 199 MB sin usar: se puede instalar ahí sin tocar lo que hay" $Z/z1.txt && cmp -s $Z/cero.img $Z/cero0.img; then
   ok "B3: una entrada de la tabla de clase 0 pero con tamaño no se da por libre (quedan 199 MB sin usar, no 249)"
 else ko "B3: una entrada de clase 0 con tamaño se da por libre:"; sed 's/^/        /' $Z/z1.txt | sed -n 6,12p; fi
+# B2: un disco de más de 2 TB (aquí, 3 TB, en el segundo puerto SATA) no se
+# ofrece: con una tabla MBR no se llega a su final (ni a la copia de una GPT)
+rm -f $Z/tres.img $Z/uno.img; truncate -s 3T $Z/tres.img; truncate -s 300M $Z/uno.img
+QEMU_MAS="-drive id=d3t,file=$Z/tres.img,format=raw,if=none -device ide-hd,drive=d3t,bus=sata.1" instala $Z/uno.img tres ":tecla ret" ":texto y1" ":tecla f3" ":tecla s"
+if grep -q "^instalar: el disco [0-9]* pasa de 2 TB: no se ofrece$" $S && grep -q "QEMU HARDDISK  *300 MB" $Z/y1.txt && [ "$(grep -c "QEMU HARDDISK" $Z/y1.txt)" = 1 ] && [ "$(du -k $Z/tres.img | cut -f1)" = 0 ]; then
+  ok "B2: un disco de 3 TB no se ofrece (el núcleo lo ve hasta los 2 TB; con MBR no se llega a su final) y no se le escribe nada"
+else ko "B2: un disco de más de 2 TB se ofrece para instalar:"; grep "^instalar: \(el \)\?disco" $S | sed 's/^/        /'; sed 's/^/        /' $Z/y1.txt | sed -n 4,12p; fi
+rm -f $Z/tres.img
 # (0.8.22) lo tecleado antes de la pregunta no la contesta. Un disco en blanco
 # (la última pantalla se contesta con INTRO), leído despacio (el disco
 # frenado): el INTRO de elegir el disco y otro detrás, seguidos; el segundo

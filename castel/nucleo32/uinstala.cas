@@ -323,7 +323,11 @@ módulo Instala
                 dd[2] := info[d].sectores div 2048
                 dd[3] := info[d].se_puede
                 registra("instalar: disco %u, %s, %u MB, se puede: %u\n")
-                si info[d].se_puede = 1 y info[d].clase <> MEDIO_USB entonces
+                ; (0.8.22, auditoría B2) de 2 TB en adelante (el núcleo lo ve
+                ; hasta ahí: 0xFFFFFFFF sectores) no: con una tabla MBR no se llega
+                ; al final, y la copia de una GPT de allí quedaría viva
+                si info[d].sectores = 0xFFFFFFFF entonces registra("instalar: el disco %u pasa de 2 TB: no se ofrece\n") fin
+                si info[d].se_puede = 1 y info[d].clase <> MEDIO_USB y info[d].sectores < 0xFFFFFFFF entonces
                     candidatos[n_candidatos] := d
                     n_candidatos := n_candidatos + 1
                 fin
