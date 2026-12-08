@@ -692,13 +692,13 @@ módulo I2cacpi
     público función recuerda(): nat32
         variable p: puntero a byte
         variable n: nat32
-        si buscar(línea_del_cargador(), "sini2c") <> nulo entonces devolver 0 fin
-        p := buscar(línea_del_cargador(), " i2c=")
+        si palabra_del_cargador("sini2c") <> nulo entonces devolver 0 fin
+        p := palabra_del_cargador("i2c=")
         si p <> nulo entonces
-            n := de_la_línea(p + 5)
+            n := de_la_línea(p + 4)
         sino
             ; con ACPI, lo dice ACPI.BIN (la llamada 159)
-            si buscar(línea_del_cargador(), "sinacpi") = nulo entonces devolver 0 fin
+            si palabra_del_cargador("sinacpi") = nulo entonces devolver 0 fin
             ; (AUDITORÍA V3) solo de la unidad del sistema (la memoria de
             ; arranque, X:, o lo instalado, C:), donde \I2C.TXT es solo de
             ; ACPI.BIN (permisos.cas); antes, también de la X: o de la C: si no

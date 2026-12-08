@@ -2920,6 +2920,16 @@ S=$Z/sin.sal
 if grep -q "^instalar: disco 0, SATA, 100 MB, se puede: 0$" $S && grep -q "No se ha encontrado ningún disco duro en este equipo" $Z/n1.txt && cmp -s $Z/sin.img $Z/sin0.img; then
   ok "sin «instalar» en la línea del cargador (aunque haya «escritura»), INSTALAR no puede tocar ningún disco: el núcleo no le deja"
 else ko "sin «instalar» en la línea del cargador, INSTALAR ve discos donde escribir:"; sed 's/^/        /' $Z/n1.txt | sed -n 4,12p; fi
+# 6 bis. (0.8.22) «instalar» cuenta solo como palabra de la línea: no en la
+# ruta del núcleo (que el cargador pone delante) ni dentro de otra palabra
+mkdir -p $Z/instalar-ruta
+cp $K/SEMILLA.BIN $Z/instalar-ruta/SEMILLA.BIN
+cp $Z/sin0.img $Z/sin.img
+CAPTURAS=$Z ESCRIBE=1 SATA=$Z/sin.img MODULOS=$INST ARRANQUE="ordenes escritura unidad=M noinstalar instalarx" $AQUI/nucleo32/probar.sh $Z/instalar-ruta/SEMILLA.BIN ":pausa 1" instalar ":tecla ret" ":texto n2" ":tecla f3" > $Z/sin2.sal 2>&1
+S=$Z/sin2.sal
+if grep -q "^instalar: disco 0, SATA, 100 MB, se puede: 0$" $S && grep -q "No se ha encontrado ningún disco duro en este equipo" $Z/n2.txt && cmp -s $Z/sin.img $Z/sin0.img; then
+  ok "«instalar» en la ruta del núcleo («.../instalar-ruta/SEMILLA.BIN») o dentro de otra palabra («noinstalar», «instalarx») no cuenta: INSTALAR sigue sin poder tocar el disco"
+else ko "«instalar» en la ruta del núcleo o dentro de otra palabra cuenta como «instalar»:"; grep "^instalar: disco" $S | sed 's/^/        /'; fi
 
 # 7. de verdad: la memoria USB arrancada como tal (GRUB), su entrada «Instalar
 # Hispa-Pentium en el disco duro», un disco SATA en blanco de 2 GB; luego, SOLO

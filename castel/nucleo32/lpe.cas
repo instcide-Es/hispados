@@ -235,14 +235,14 @@ módulo Lpe
     ; no haya tarjeta en el PCI)
     público función recuerda(): bool
         si hay_lpe entonces devolver cierto fin
-        si buscar(línea_del_cargador(), "sinsonido") <> nulo o buscar(línea_del_cargador(), "sinlpe") <> nulo entonces devolver falso fin
+        si palabra_del_cargador("sinsonido") <> nulo o palabra_del_cargador("sinlpe") <> nulo entonces devolver falso fin
         llenar(puntero(nat32(dirección(f))), tamaño(Ficha_lpe), 0)
         f.versión := 1
         ; (la base del PMC: el puente LPC 00:1F.0, su registro 44h; solo en los Bay Trail)
         si pci_leer(0, 0) = 0x0F008086 entonces f.pmc := pci_leer(0x1F << 11, 0x44) yb 0xFFFFFE00 fin
         si no lee_de(de_lo_aprendido()) entonces devolver falso fin
         usa_texto()
-        si hay_lpe y buscar(línea_del_cargador(), "lpesim") <> nulo entonces f.hay := f.hay ob 4 fin    ; (SONIDO-3) las pruebas
+        si hay_lpe y palabra_del_cargador("lpesim") <> nulo entonces f.hay := f.hay ob 4 fin    ; (SONIDO-3) las pruebas
         devolver hay_lpe
     fin
 

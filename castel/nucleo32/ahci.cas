@@ -150,7 +150,7 @@ módulo Ahci
 
     ; ¿se ha pedido esta prueba en la línea del cargador? («ahci=reinicio»...)
     función prueba(qué: puntero a byte): bool
-        devolver buscar(línea_del_cargador(), qué) <> nulo
+        devolver palabra_del_cargador(qué) <> nulo
     fin
 
     función lee(d: nat32): nat32

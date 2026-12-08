@@ -105,7 +105,7 @@ módulo Sdacpi
         variable m, a, b, i, k: nat32
         si del_sistema = NINGUNA entonces devolver fin
         si no escribible(del_sistema) entonces devolver fin
-        si buscar(línea_del_cargador(), "registro") <> nulo entonces
+        si palabra_del_cargador("registro") <> nulo entonces
             m := abrir_archivo(del_sistema, "\\ARRANQUE.TXT", PARA_CREAR)
             si m < PRIMER_ERROR entonces
                 escribir_archivo(m, registro, registro_largo)
@@ -199,8 +199,8 @@ módulo Sdacpi
         variable u, m, n, a, b, base, irq, hechas, líneas: nat32
         variable p: puntero a byte
         variable emmc: bool
-        si buscar(línea_del_cargador(), "sinsdhci") <> nulo entonces devolver 0 fin
-        si buscar(línea_del_cargador(), "sdhciolvida") <> nulo entonces
+        si palabra_del_cargador("sinsdhci") <> nulo entonces devolver 0 fin
+        si palabra_del_cargador("sdhciolvida") <> nulo entonces
             apunta0("sdhci: «sdhciolvida» en la línea del cargador: no se mira \\SDHCI.TXT\n")
             devolver 0
         fin
@@ -299,8 +299,8 @@ módulo Sdacpi
     público función es_tableta_lpss(): bool
         variable a: nat32
         a := pci_leer(0, 0)
-        si a <> 0x0F008086 y a <> 0x22808086 y buscar(línea_del_cargador(), "tabletasim") = nulo entonces devolver falso fin
-        si buscar(línea_del_cargador(), "sdhcisinpci") = nulo y pci_busca(0x080500, 0xFFFF00, NO_HAY_PCI) <> NO_HAY_PCI entonces devolver falso fin
+        si a <> 0x0F008086 y a <> 0x22808086 y palabra_del_cargador("tabletasim") = nulo entonces devolver falso fin
+        si palabra_del_cargador("sdhcisinpci") = nulo y pci_busca(0x080500, 0xFFFF00, NO_HAY_PCI) <> NO_HAY_PCI entonces devolver falso fin
         devolver cierto
     fin
 
@@ -331,15 +331,15 @@ módulo Sdacpi
     público función decide(): nat32
         variable u: nat32
         tableta := T_NADA
-        si buscar(línea_del_cargador(), "sinacpi") <> nulo o buscar(línea_del_cargador(), "conacpi") <> nulo entonces devolver T_NADA fin
-        si buscar(línea_del_cargador(), "sindisco") <> nulo entonces devolver T_NADA fin
+        si palabra_del_cargador("sinacpi") <> nulo o palabra_del_cargador("conacpi") <> nulo entonces devolver T_NADA fin
+        si palabra_del_cargador("sindisco") <> nulo entonces devolver T_NADA fin
         si no es_tableta_lpss() entonces devolver T_NADA fin
         u := de_lo_aprendido()
         ; (INFORME-TODO, SONIDO-BT) lo aprendido antes de la 0.8.19 no trae ni
         ; \ACPIDISP.TXT (todo lo de ACPI, para el informe) ni \LPE.TXT (el
         ; sonido): se aprende otra vez, una vez (ACPI.BIN escribe los dos
         ; siempre, aunque el equipo no lleve LPE). Con «sinreaprender», no
-        si (del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT")) y no del_equipo(u, "\\ACPIDISP.TXT") y escribible(u) y buscar(línea_del_cargador(), "sinreaprender") = nulo entonces
+        si (del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT")) y no del_equipo(u, "\\ACPIDISP.TXT") y escribible(u) y palabra_del_cargador("sinreaprender") = nulo entonces
             tableta := T_APRENDER
             apunta1("acpi: tableta Bay Trail/Cherry Trail: lo aprendido en %c: es de antes de la 0.8.19 (falta \\ACPIDISP.TXT: todo lo de ACPI para el informe de los dispositivos, y el sonido): el servicio de ACPI lo aprende otra vez en este arranque y se para\n", unidades[u].letra)
         sino si del_equipo(u, "\\SDHCI.TXT") o del_equipo(u, "\\I2C.TXT") o del_equipo(u, "\\UART.TXT") entonces

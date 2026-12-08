@@ -95,7 +95,7 @@ módulo Discos
         ; (TERMO) salvaguarda: la memoria del Termómetro («termo» en la línea
         ; del cargador) va a equipos de otras personas: en sus discos de
         ; dentro no se escribe nunca, se diga lo que se diga; solo en la memoria
-        si buscar(línea_del_cargador(), "termo") <> nulo y cuál <> SIN_PERMISO entonces el_permiso := PERMISO_USB fin
+        si palabra_del_cargador("termo") <> nulo y cuál <> SIN_PERMISO entonces el_permiso := PERMISO_USB fin
         reparte_permiso()
     fin
 

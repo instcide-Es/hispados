@@ -786,7 +786,7 @@ módulo I2chid
             en_marcha := falso
             devolver
         fin
-        q := buscar(línea_del_cargador(), "tactil=")
+        q := palabra_del_cargador("tactil=")
         si q <> nulo entonces
             k := 7
             mientras q[k] > ' ' y k < 11 hacer

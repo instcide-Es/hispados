@@ -305,7 +305,7 @@ módulo Unidades
     público función de_lo_aprendido(): nat32
         variable x: nat32
         si del_sistema <> NINGUNA y del_sistema < MAX_UNIDADES y unidades[del_sistema].clase = U_FAT entonces devolver del_sistema fin
-        si buscar(línea_del_cargador(), "instalar") = nulo entonces devolver del_sistema fin
+        si palabra_del_cargador("instalar") = nulo entonces devolver del_sistema fin
         x := por_letra('X')
         si x <> NINGUNA y x < MAX_UNIDADES y unidades[x].clase = U_FAT entonces devolver x fin
         devolver del_sistema
@@ -380,7 +380,7 @@ módulo Unidades
         ; (TRAVELMATE-2) instalando, todo como siempre: INSTALAR busca en X:
         ; lo de la memoria de arranque (las redes Wi-Fi, el firmware, lo
         ; aprendido de ACPI), lleve o no el intérprete de órdenes en su raíz
-        si buscar(línea_del_cargador(), "instalar") <> nulo entonces devolver fin
+        si palabra_del_cargador("instalar") <> nulo entonces devolver fin
         ; (TRAVELMATE-2) y las memorias que no son la de arranque con el
         ; sistema, a letras normales, por el orden en que se vieron (X:, W:,
         ; V:...): ya están puestas las de los discos de dentro y los lectores

@@ -137,7 +137,7 @@ módulo Textouefi
         ; escritorio pone la suya. (En modo texto de la BIOS, nada: como siempre.)
         por_bios := no arrancado_por_uefi()
         si por_bios entonces
-            si buscar(línea_del_cargador(), "sistema=usb") = nulo entonces devolver fin
+            si palabra_del_cargador("sistema=usb") = nulo entonces devolver fin
             si no pantalla_del_cargador(t_base, t_fila, t_an, t_al, t_bits) entonces devolver fin
             si t_bits <> 32 o t_an < 640 o t_al < 400 entonces devolver fin
         fin

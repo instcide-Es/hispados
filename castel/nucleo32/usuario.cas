@@ -1492,7 +1492,7 @@ módulo Usuario
     ; administrador
     función termo_o_admin(): bool
         si actual.admin entonces devolver cierto fin
-        devolver buscar(línea_del_cargador(), "termo") <> nulo
+        devolver palabra_del_cargador("termo") <> nulo
     fin
 
     ; (AUDITORÍA P8) el motivo de la petición (la 157, b): el texto lo pone

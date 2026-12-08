@@ -365,7 +365,7 @@ módulo Dispositivos
 
     ; ¿se ha pedido eso en la línea del cargador?
     función pedido(t: puntero a byte): bool
-        devolver buscar(línea_del_cargador(), t) <> nulo
+        devolver palabra_del_cargador(t) <> nulo
     fin
 
     ; lo que dicen de ese aparato los controladores del núcleo

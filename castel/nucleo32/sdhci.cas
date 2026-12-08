@@ -160,7 +160,7 @@ módulo Sdhci
 
     ; ¿lo lleva la línea del cargador? («sdhcipio»...)
     función pedido(qué: puntero a byte): bool
-        devolver buscar(línea_del_cargador(), qué) <> nulo
+        devolver palabra_del_cargador(qué) <> nulo
     fin
 
     ; ---- los registros, del ancho que toca ----
@@ -907,7 +907,7 @@ módulo Sdhci
         fin
         si n = 0 entonces di("sdhci: en el PCI no hay controladoras SD/eMMC (clase 08 05)\n", 0, 0, 0, 0, 0) fin
         ; las que se den a mano
-        p := buscar(línea_del_cargador(), "sdhci=")
+        p := palabra_del_cargador("sdhci=")
         si p <> nulo entonces
             p := p + 6
             mientras cierto hacer
