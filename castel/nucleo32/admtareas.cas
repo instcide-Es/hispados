@@ -861,12 +861,12 @@ módulo Admtareas
     variable col: arreglo [7] de ent32
     función pon_columnas()
         col[0] := 18
-        col[1] := an * 190 div 720              ; Nº
-        col[2] := an * 236 div 720              ; clase
-        col[3] := an * 400 div 720              ; procesador (a la derecha)
-        col[4] := an * 490 div 720              ; memoria (a la derecha)
-        col[5] := an * 590 div 720              ; disco y red (a la derecha)
-        col[6] := an * 604 div 720              ; uso de energía
+        col[1] := an * 184 div 720              ; Nº
+        col[2] := an * 222 div 720              ; clase
+        col[3] := an * 386 div 720              ; procesador (a la derecha)
+        col[4] := an * 470 div 720              ; memoria (a la derecha)
+        col[5] := an * 568 div 720              ; disco y red (a la derecha)
+        col[6] := an - 18 - 112                 ; uso de energía (lo que mide su título)
     fin
 
     función nombre_clase(c: nat32): puntero a byte
@@ -888,7 +888,7 @@ módulo Admtareas
         variable t: puntero a Tarea
         variable d: arreglo [3] de nat32
         pon_columnas()
-        escribe(16, 46, "Todo lo que corre. «Uso de energía» es una estimación (por el procesador, el disco y la red).", TINTA_SUAVE)
+        escribe(16, 46, "Todo lo que corre. El uso de energía es una estimación.", TINTA_SUAVE)
         alto_lista := al - 44 - 46 - 16 - 66
         marco(valor(lz), 14, 66, an - 28, alto_lista, BORDE)
         caja(15, 67, an - 30, alto_lista - 2, BLANCO)
@@ -943,8 +943,8 @@ módulo Admtareas
             escribe_d(col[5], yy + 2, renglón, c)
             ; el nivel: su palabra y tantas rayitas como el nivel (la forma, no el color)
             niv := nivel_energía(procs[i])
-            para j desde 0 hasta niv - 1 hacer caja(col[6] + ent32(j) * 6, yy + 4, 4, 11, c) fin
-            escribe(col[6] + 36, yy + 2, nombre_nivel(niv), c)
+            para j desde 0 hasta niv - 1 hacer caja(col[6] + ent32(j) * 5, yy + 4, 3, 11, c) fin
+            escribe(col[6] + 30, yy + 2, nombre_nivel(niv), c)
             yy := yy + FILA_PR
             i := i + 1
             n := n + 1
@@ -1093,12 +1093,27 @@ módulo Admtareas
                     línea(valor(lz), xa, ya, x, yy, SERIE1)
                     línea(valor(lz), xa, ya + 1, x, yy + 1, SERIE1)
                     línea(valor(lz), xa, ya - 1, x, yy - 1, SERIE1)
-                sino si k mod 2 = 0 entonces
-                    línea(valor(lz), xa, ya, x, yy, SERIE2)
+                sino
+                    a_trazos(xa, ya, x, yy)
                 fin
             fin
             xa := x
             ya := yy
+        fin
+    fin
+
+    ; la línea fina a trazos (4 puntos sí, 4 no), de un punto al siguiente
+    función a_trazos(x1: ent32, y1: ent32, x2: ent32, y2: ent32)
+        variable x, yy: ent32
+        si x2 <= x1 entonces devolver fin
+        x := x1
+        mientras x < x2 hacer
+            si (x div 4) mod 2 = 0 entonces
+                yy := y1 + (y2 - y1) * (x - x1) div (x2 - x1)
+                punto(valor(lz), x, yy, SERIE2)
+                punto(valor(lz), x, yy + 1, SERIE2)
+            fin
+            x := x + 1
         fin
     fin
 
@@ -1155,7 +1170,7 @@ módulo Admtareas
         gy := 70
         gw := an - x0 - 14
         gh := (al - 52 - 70) * 45 div 100
-        si gh > 190 entonces gh := 190 fin
+        si gh > 150 entonces gh := 150 fin
         si gh < 60 entonces gh := 60 fin
         máx := escala_de(i)
         marco(valor(lz), gx - 1, gy - 1, gw + 2, gh + 2, BORDE)
@@ -1199,8 +1214,9 @@ módulo Admtareas
                 fila_dato("Velocidad:", v)
                 d[0] := cpu_núcleos
                 d[1] := cpu_hilos
-                formatear(v, 80, "%u núcleos, %u procesadores lógicos (los programas usan 1)", d)
+                formatear(v, 80, "%u, con %u procesadores lógicos", d)
                 fila_dato("Núcleos:", v)
+                fila_dato("Los programas usan:", "1 procesador")
                 h := tics div HZ
                 d[0] := h div 86400
                 d[1] := (h div 3600) mod 24
@@ -1251,8 +1267,8 @@ módulo Admtareas
                 copiar(v, "Escrito: ")
                 pon_ritmo(v, último(i, 2), falso)
                 concatenar(v, " (a trazos)")
-                leyenda(x0 + gw div 2, dato_y, 2, v)
-                dato_y := dato_y + 22
+                leyenda(x0, dato_y + 20, 2, v)
+                dato_y := dato_y + 42
                 k := els[i].dato
                 copiar(v, clase_disco(k))
                 si extraíble(k) entonces concatenar(v, ", se puede quitar") sino concatenar(v, ", de dentro") fin
@@ -1283,8 +1299,8 @@ módulo Admtareas
                 copiar(v, "Enviado: ")
                 pon_ritmo(v, último(i, 2), cierto)
                 concatenar(v, " (a trazos)")
-                leyenda(x0 + gw div 2, dato_y, 2, v)
-                dato_y := dato_y + 22
+                leyenda(x0, dato_y + 20, 2, v)
+                dato_y := dato_y + 42
                 si els[i].clase = E_CABLE entonces
                     fila_dato("Adaptador:", cuentas_red.nombre_cable)
                     d[0] := cuentas_red.mac_cable[0]
@@ -1356,9 +1372,9 @@ módulo Admtareas
                 si temperatura > -1000 entonces
                     d[0] := nat32(temperatura)
                     formatear(v, 60, "Procesador: %u °C (a trazos)", d)
-                    leyenda(x0 + gw div 2, dato_y, 2, v)
+                    leyenda(x0, dato_y + 20, 2, v)
                 fin
-                dato_y := dato_y + 22
+                dato_y := dato_y + 42
                 si Energia.hay_pila() entonces
                     v[0] := 0
                     si energía.pct <= 100 entonces
