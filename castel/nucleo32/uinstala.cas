@@ -1249,13 +1249,13 @@ módulo Instala
         si efi entonces
             cfg_más("  if [ \"$grub_platform\" = efi ]; then\n    multiboot2 /PRUEBA/NUCLEO.BIN ")
             cfg_más(escritorio_args())
-            cfg_más(" registro hidwindows sondaohci")
+            cfg_más(" registro hidwindows sondaohci nucleodepruebas")
             cfg_más(sdhci_op)
             cfg_más("\n  else\n  ")
         fin
         cfg_más("  multiboot /PRUEBA/NUCLEO.BIN ")
         cfg_más(escritorio_args())
-        cfg_más(" registro hidwindows sondaohci")
+        cfg_más(" registro hidwindows sondaohci nucleodepruebas")
         cfg_más(sdhci_op)
         cfg_más("\n")
         si efi entonces cfg_más("  fi\n") fin

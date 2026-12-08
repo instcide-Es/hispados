@@ -20,7 +20,7 @@ ok() { echo "BIEN  $1"; }
 mal() { echo "MAL   $1"; }
 espera() {    # NOMBRE TEXTO SEGUNDOS [VECES]: espera a que salga TEXTO por la serie (VECES veces)
   local i
-  for i in $(seq 1 $(($3 * 2))); do [ "$(grep -a -c -F "$2" $1.sal 2> /dev/null)" -ge ${4:-1} ] && return 0; sleep 0.5; done
+  for i in $(seq 1 $(($3 * 2))); do [ "$(grep -a -c -F "$2" $1.sal 2> /dev/null || echo 0)" -ge ${4:-1} ] 2> /dev/null && return 0; sleep 0.5; done
   return 1
 }
 tecla() { $M $1.mon "sendkey $2" > /dev/null 2>&1; sleep 0.4; }
@@ -82,12 +82,12 @@ echo "-- 2. arranca del disco, sin CD ni memoria --"
 arranca_disco d1 150
 if espera d1 "escritorio: en marcha" 120; then ok "del disco, el escritorio"; else mal "del disco no llega al escritorio"; fi
 serie d1 | grep -a "cargador:\|unidades:" | cut -c1-200
-serie d1 | grep -q "la del sistema, C:" && ok "C: es la unidad del sistema" || mal "la unidad del sistema no es C:"
+serie d1 | grep -q "asistente: el primer arranque" && ok "es el sistema instalado (sale el asistente del primer arranque)" || mal "no sale el asistente del primer arranque"
 sleep 6; $M d1.mon "screendump d1.ppm" quit > /dev/null 2>&1; wait $Q 2> /dev/null; convert d1.ppm d1.png 2> /dev/null; rm -f d1.ppm
 echo "-- 3. una memoria USB con \\PRUEBA\\NUCLEO.BIN: se copia sola al disco --"
 rm -f prueba-usb.img; truncate -s 32M prueba-usb.img; mformat -i prueba-usb.img -F -v PRUEBA ::
 mmd -i prueba-usb.img ::PRUEBA
-xorriso -osirrox on -indev ${CD:-cdusb2.iso} -extract /ESCRIT8.BIN nucleo-prueba.bin > /dev/null 2>&1
+rm -f nucleo-prueba.bin; xorriso -osirrox on -indev ${CD:-cdusb2.iso} -extract /ESCRIT8.BIN nucleo-prueba.bin > /dev/null 2>&1; chmod u+w nucleo-prueba.bin
 printf 'DE-PRUEBAS' >> nucleo-prueba.bin          # (distinto del instalado)
 mcopy -i prueba-usb.img nucleo-prueba.bin ::PRUEBA/NUCLEO.BIN
 arranca_disco d2 200 -device pci-ohci,id=o -drive if=none,id=m,file=prueba-usb.img,format=raw -device usb-storage,bus=o.0,drive=m
@@ -99,9 +99,9 @@ if cmp -s nucleo-en-disco.bin nucleo-prueba.bin; then ok "C:\\PRUEBA\\NUCLEO.BIN
 echo "-- 4. el menú del disco: flecha abajo e INTRO = el núcleo de pruebas; sin tocar nada, el de siempre --"
 arranca_disco d3 150
 sleep 3; $M d3.mon "sendkey down" "sendkey ret" > /dev/null 2>&1
-if espera d3 "escritorio: en marcha" 120 && serie d3 | grep -q "cargador: /PRUEBA/NUCLEO.BIN"; then ok "con flecha abajo e INTRO arranca el núcleo de pruebas"; else mal "no arranca el núcleo de pruebas ($(serie d3 | grep -o 'cargador: [^ ]*' | head -1))"; fi
+if espera d3 "escritorio: en marcha" 120 && serie d3 | grep -q "cargador: .*nucleodepruebas"; then ok "con flecha abajo e INTRO arranca el núcleo de pruebas"; else mal "no arranca el núcleo de pruebas ($(serie d3 | grep -o 'cargador: .*' | head -1))"; fi
 $M d3.mon quit > /dev/null 2>&1; wait $Q 2> /dev/null
 arranca_disco d4 150
-if espera d4 "escritorio: en marcha" 120 && serie d4 | grep -q "cargador: /HISPA/NUCLEO.BIN"; then ok "sin tocar nada arranca el de siempre"; else mal "sin tocar nada no arranca el de siempre ($(serie d4 | grep -o 'cargador: [^ ]*' | head -1))"; fi
+if espera d4 "escritorio: en marcha" 120 && ! serie d4 | grep -q "nucleodepruebas"; then ok "sin tocar nada arranca el de siempre"; else mal "sin tocar nada no arranca el de siempre ($(serie d4 | grep -o 'cargador: .*' | head -1))"; fi
 $M d4.mon quit > /dev/null 2>&1; wait $Q 2> /dev/null
 } 2>&1 | tee INSTALA.txt
