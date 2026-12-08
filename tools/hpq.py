@@ -453,6 +453,13 @@ VERSION_0818 = '0.8.18'
 # la barra de «Actualizar todo», COMPAT con la carpeta del usuario, el tabulador
 # de la Consola, lo de Half-Life 1 «Anthology» en WIN32 y el menú lateral (navega 0.2.8)
 VERSION_0819 = '0.8.19'
+# (0.8.20, 08/12/2026) la auditoría de Claude 1 (CASTEL32 con el árbol a 0xFFF0 y
+# las referencias de 32 bits, el CASTEL de 16 bits con aire, las letras del modo
+# tableta fuera del núcleo en LETRAS.HLS y, para los programas, de solo lectura
+# con CR0.WP: la llamada 264), el USB más paciente del CD «Arranque desde USB 2»
+# (OHCI con un solo pulso de reinicio; «hidwindows», opcional), INSTALAR junto a
+# otro sistema y sin letras, el núcleo de pruebas (\PRUEBA\NUCLEO.BIN) y la capa BSD
+VERSION_0820 = '0.8.20'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -463,7 +470,8 @@ SISTEMA = [
     # (0.8.18) y los nombres largos al escribir en la FAT (VFAT), el CD-Text, las esperas que ceden y el reloj en µs
     # (0.8.18, TRASLADO-FW) y, al arrancar, una vez, el firmware de \FIRMWARE a \HISPA\FIRMWARE (semilla.cas)
     # (0.8.19) y la tableta sin teclado, el TravelMate, el sonido del Bay Trail y el tabulador
-    ('base', VERSION_0819, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.20) y las letras de solo lectura (CR0.WP), el USB más paciente, instalar junto a otro sistema y el núcleo de pruebas
+    ('base', VERSION_0820, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -620,10 +628,15 @@ SISTEMA = [
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
     # (Estado_sonido versión 2: C_SONADOS; con un núcleo de antes no se usa)
     # (0.8.19) 1.2: el ALi M5451 (TravelMate 632XV) y el LPE de las tabletas Bay Trail con el RT5640, sin firmware y con caja negra (pide la base 0.8.19)
-    ('sonido', '1.2', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO) y los sonidos del sistema',
-     'base >= ' + VERSION_0819, [
+    # (0.8.20) 1.3: (CAPA-BSD) la capa BSD en SONIDO.BIN y, en \HISPA\DRIVERS, los controladores de
+    # sonido de OpenBSD sin tocar como módulos (AUTRI.HBD: ALi M5451, Trident, SiS 7018; AUICH.HBD:
+    # AC'97 de Intel; BSD de 2 y 3 cláusulas, terceros/bsd/LICENCIAS.md), de prueba: van detrás de los
+    # nuestros («sonido=» en SONIDO.INI); lo que dice el de BSD, a ARRANQUE.TXT (la llamada 193: pide la base 0.8.20)
+    ('sonido', '1.3', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
+     'base >= ' + VERSION_0820, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
-        ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV')]),
+        ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV'),
+        ('AUTRI.HBD', r'\HISPA\DRIVERS\AUTRI.HBD'), ('AUICH.HBD', r'\HISPA\DRIVERS\AUICH.HBD')]),
     # (OFICINA2) hvprun 0.10: la rueda, Alt+letra, los títulos largos (con más
     # de 63 letras el núcleo no hacía la ventana), el módulo en la unidad del
     # sistema y la carpeta de los documentos (castel/nucleo32/hvprun/poficina.inc)

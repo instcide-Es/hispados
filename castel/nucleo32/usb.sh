@@ -512,6 +512,11 @@ G
   entrada "Hispa-Pentium 0.8: el interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes $N"
   entrada "Hispa-Pentium 0.8: la consola del nucleo (modo texto): dice los discos y el USB que encuentra" SEMILLA.BIN "$N"
   printf 'menuentry "Instalar Hispa-Pentium 0.8 en el disco duro" {\n  multiboot /SEMILLA.BIN instalar unidad=M%s\n%s  boot\n}\n' "${INSTALAR_MAS:+ $INSTALAR_MAS}" "$INSTALA"
+  # (0.8.20) «hidwindows» (CD-USB-2.3): el USB 1.1 de los portátiles de hacia el 2000
+  # (OHCI, como el TravelMate 632XV), como lo prepara Windows; no va por omisión
+  # todavía. Al final del menú: las entradas de antes siguen en su sitio
+  entrada "Portatiles de hacia el 2000 (USB 1.1, como el TravelMate): el escritorio, el USB como Windows" ESCRIT8.BIN "escritorio $N hidwindows"
+  printf 'menuentry "Portatiles de hacia el 2000 (USB 1.1): instalar en el disco duro, con el USB como Windows" {\n  multiboot /SEMILLA.BIN instalar unidad=M hidwindows%s\n%s  boot\n}\n' "${INSTALAR_MAS:+ $INSTALAR_MAS}" "$INSTALA"
   [ -n "$EFI_PLAT" ] && echo fi         # (UEFI)
 } > $W/m/boot/grub/grub.cfg
 # (BAY-TRAIL) las entradas de instalar (la de UEFI y la de la BIOS), con su

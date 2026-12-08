@@ -201,6 +201,12 @@ G
     entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"
   done
   entrada "El interprete de ordenes (modo texto)" SEMILLA.BIN "ordenes unidad=M" "$MODULOS"
+  # (0.8.20) «hidwindows» (CD-USB-2.3): el USB 1.1 de los portátiles de hacia
+  # el 2000 (OHCI, como el TravelMate 632XV) preparado como lo hace Windows; no
+  # va por omisión hasta que lo confirme el equipo de verdad. INSTALAR lo hereda
+  # (uinstala.cas: hereda_usb22) y lo pone en el menú de lo instalado
+  entrada "Portatiles de hacia el 2000 (USB 1.1, como el TravelMate): sin instalar, el USB como Windows" ESCRIT8.BIN "escritorio unidad=M hidwindows" "$MODULOS"
+  entrada "Portatiles de hacia el 2000 (USB 1.1): instalar en el disco duro, con el USB como Windows" SEMILLA.BIN "instalar unidad=M hidwindows" "$INSTALA"
   # (TRAVELMATE-2) en un CD de pruebas, instalar va aquí abajo
   [ -n "${INSTALAR_AL_FINAL:-}" ] && entrada "INSTALAR Hispa-Pentium 0.8 en el disco duro (NO es para las pruebas)" SEMILLA.BIN "instalar unidad=M" "$INSTALA"
   cat <<'G'

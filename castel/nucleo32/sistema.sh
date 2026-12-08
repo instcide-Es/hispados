@@ -51,6 +51,11 @@ for N in SONIDO.BIN INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV; do
   MODULOS="$MODULOS  module /$N $N
 "
 done
+# (CAPA-BSD, 0.8.20) los controladores de sonido de OpenBSD como módulos (.HBD:
+# bsd/hacer.sh): van en el paquete del sonido, a \HISPA\DRIVERS; NO como
+# módulos del cargador (sin instalar, M: no los lleva: el CD de comparar el
+# sonido los pone con CAPA_BSD=1, cd.sh)
+bash $AQUI/bsd/hacer.sh $W/f
 # (TLS) el servicio TLS (nucleo32/tls/: BearSSL, HTTPS), igual: en la raíz,
 # como módulo y, al instalar, a \HISPA
 bash $AQUI/tls/hacer.sh $W/f/TLS.BIN
@@ -135,6 +140,13 @@ for f in $W/of/*.HVP $W/of/*.DAT; do
   INSTALA="$INSTALA  module /OFICINA/$n $n
 "
   printf '%s=OFICINA\r\n' $n >> $W/i/CARPETAS.TXT
+done
+# (CAPA-BSD, 0.8.20) los .HBD del sonido, a \HISPA\DRIVERS (donde los busca
+# SONIDO.BIN: bsd/modulo.c), como los pone el paquete del sonido
+for n in AUTRI.HBD AUICH.HBD; do
+  INSTALA="$INSTALA  module /$n $n
+"
+  printf '%s=HISPA\\DRIVERS\r\n' $n >> $W/i/CARPETAS.TXT
 done
 # [WIN32] los programas de Windows (nucleo32/win32/hacer.sh, docs/pentium/
 # WIN32.md): WIN32.BIN con los programas (en la raíz, como módulo y, al
