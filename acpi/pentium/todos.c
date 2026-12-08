@@ -88,7 +88,9 @@ struct lleva {
 };
 static const struct lleva sabidos[] = {
 	{ "PNP0C0A", "ACPI.BIN (la batería)" }, { "ACPI0003", "ACPI.BIN (el cargador)" }, { "PNP0C09", "ACPI.BIN (el controlador embebido)" },
-	{ "PNP0C0D", "ACPI.BIN (la tapa)" }, { "PNP0C0C", "ACPI.BIN (el botón de encendido)" }, { "PNP0C0E", "ACPI.BIN (el botón de reposo)" },
+	/* (0.8.21) la tapa (PNP0C0D) y el botón de reposo (PNP0C0E) NO se llevan todavía: se decía que sí
+	 * aquí y «sin controlador» en la lista de dispositivos del mismo informe */
+	{ "PNP0C0C", "ACPI.BIN (el botón de encendido)" },
 	{ "PNP0A03", "pci.cas" }, { "PNP0A08", "pci.cas" },
 	{ "PNP0303", "teclado.cas" }, { "PNP030B", "teclado.cas" }, { "PNP0F13", "raton.cas" }, { "PNP0F03", "raton.cas" },
 	{ "PNP0F0E", "raton.cas" }, { "PNP0F12", "raton.cas" },

@@ -381,6 +381,13 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 	} else if (es(disp.pnp, "ACPI0003") || es(disp.pnp, "PNP0C09")) {
 		pon_texto(disp.controlador, "ACPI.BIN", sizeof disp.controlador);
 		disp.estado = DISP_FUNCIONA;
+	} else if (es(disp.pnp, "PNP0C0C") && pm1a_evt && pm1_largo >= 4) {
+		/* (0.8.21) el botón de encendido lo lleva ACPI.BIN (PM1: prepara_boton):
+		 * la lista lo daba «sin controlador» y la parte de ACPI del mismo
+		 * informe decía que lo llevaba ACPI.BIN */
+		pon_texto(disp.controlador, "ACPI.BIN", sizeof disp.controlador);
+		pon_texto(disp.detalle, "se atiende por el registro de sucesos de ACPI (PM1)", sizeof disp.detalle);
+		disp.estado = DISP_FUNCIONA;
 	} else if (es(disp.pnp, "PNP0A03") || es(disp.pnp, "PNP0A08")) {
 		pon_texto(disp.controlador, "pci.cas", sizeof disp.controlador);
 		disp.estado = DISP_FUNCIONA;
