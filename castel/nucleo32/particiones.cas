@@ -1157,9 +1157,20 @@ módulo Particiones
         devolver falso
     fin
 
+    ; (0.8.22) antes de una pregunta que lleva a escribir o borrar en un disco:
+    ; lo que se haya tecleado antes de verla (un INTRO de más en la pantalla de
+    ; antes, una S, una tecla que se ha quedado repitiendo) no la contesta: se
+    ; tira (como mucho 256 teclas: con una que no se suelta, no se queda aquí)
+    público función vacía_teclado()
+        variable i: nat32
+        i := 0
+        mientras i < 256 y tecla_si_hay() <> 0 hacer i := i + 1 fin
+    fin
+
     ; (las órdenes) pide escribir BORRAR: cierto si se escribe (en mayúsculas o no)
     público función confirma_borrar(): bool
         variable t: arreglo [16] de byte
+        vacía_teclado()
         escribir("Para seguir, escriba la palabra BORRAR y pulse Intro (cualquier otra cosa: no se toca nada): ")
         leer_línea(t, 16)
         a_mayúsculas(t)
@@ -1171,6 +1182,7 @@ módulo Particiones
     ; (las órdenes) S o N
     público función confirma_sí(pregunta: puntero a byte): bool
         variable c: nat32
+        vacía_teclado()
         escribir(pregunta)
         escribir(" (S/N): ")
         c := tecla()

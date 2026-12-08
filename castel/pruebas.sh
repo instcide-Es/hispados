@@ -2901,10 +2901,22 @@ if grep -q "^instalar: partición 4, desde el sector 124928, " $S && grep -q "ha
   && cmp -s <(dd if=$Z/orden.img bs=1 skip=446 count=48 status=none) <(dd if=$Z/orden0.img bs=1 skip=446 count=48 status=none) && instalado $Z/orden.img; then
   ok "A4 y M2: la nueva va a la entrada 4, detrás de las que hay (la 1, vacía, no: cambiaría el número del XP), y el menú encadena el XP (la 3), no el swap (la 2)"
 else ko "A4 y M2: la entrada nueva o el sistema que se encadena no son los que deben:"; grep "^instalar: partición\|^instalar: el MBR" $S | sed 's/^/        /'; grep "set root" $Z/cfg.txt | sed 's/^/        /'; fi
+# (0.8.22) lo tecleado antes de la pregunta no la contesta. Un disco en blanco
+# (la última pantalla se contesta con INTRO), leído despacio (el disco
+# frenado): el INTRO de elegir el disco y otro detrás, seguidos; el segundo
+# llega mientras se mira el disco y, antes, instalaba sin ver «Todo listo»
+rm -f $Z/prisa.img; truncate -s 300M $Z/prisa.img
+instala $Z/prisa.img prisa ":tecla ret" ":pausa 1" ":monitor block_set_io_throttle dsata 0 262144 0 0 0 0" ":tecla ret ret" ":pausa 8" ":texto k1" \
+  ":monitor block_set_io_throttle dsata 0 0 0 0 0 0" ":tecla esc" ":pausa 1" ":tecla f3" ":tecla s"
+if grep -q "Todo listo para instalar" $Z/k1.txt && grep -q "Al pulsar INTRO se empieza a escribir en el disco" $Z/k1.txt && ! grep -q "^instalar: partición" $S && cmp -s $Z/prisa.img <(head -c $((300 * 1048576)) /dev/zero); then
+  ok "lo tecleado antes de tiempo no contesta la última pantalla: un INTRO de más mientras se mira el disco no instala (sale «Todo listo» esperando) y el disco queda en blanco"
+else ko "un INTRO tecleado antes de tiempo contesta la última pantalla (se instala sin verla):"; sed 's/^/        /' $Z/k1.txt | sed -n 4,12p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
 
 # 5. un disco IDE (el canal de siempre), de 2 GB: la FAT32 con clusters de 4 K
+# (0.8.22: el último INTRO, con la pantalla de «todo listo» ya puesta: mirar el
+# disco por IDE tarda, y lo tecleado antes de que salga no la contesta)
 truncate -s 2G $Z/ide.img
-IDE=1 instala $Z/ide.img ide ":tecla ret" ":texto d1" ":tecla ret" ":tecla ret" ":pausa 9" ":texto d2" ":tecla ret"
+IDE=1 instala $Z/ide.img ide ":tecla ret" ":texto d1" ":tecla ret" ":pausa 2" ":tecla ret" ":pausa 9" ":texto d2" ":tecla ret"
 if grep -q "Disco 1   IDE   QEMU HARDDISK  *2048 MB" $Z/d1.txt && grep -q "^instalar: FAT32 con clusters de 4096 octetos, [0-9]* clusters, [0-9]* sectores por FAT$" $S \
   && grep -q "Hispa-Pentium está instalado" $Z/d2.txt && volumen $Z/ide.img 2048 && instalado $Z/ide.img; then
   ok "un disco IDE de 2 GB: instalado, con su FAT32 de clusters de 4 K sana y el sistema dentro"

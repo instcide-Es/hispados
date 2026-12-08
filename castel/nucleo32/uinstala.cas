@@ -567,6 +567,7 @@ módulo Instala
         variable escrito: arreglo [8] de byte
         elegida := 0
         n := 0
+        vacía_teclado()                 ; (0.8.22) lo tecleado antes de verla no la contesta
         mientras cierto hacer
             color := AZUL
             si elegida = 0 entonces color := ELEGIDO fin
@@ -855,6 +856,7 @@ módulo Instala
             pon(3, 18, BLANCO, "Al pulsar INTRO se empieza a escribir en el disco.")
             pie("INTRO=Instalar   ESC=Volver   F3=Salir")
             al_serie("instalar: todo listo\n")
+            vacía_teclado()             ; (0.8.22) un INTRO de más de la pantalla de antes no instala
             c := tecla()
             si c = '\n' entonces devolver cierto fin
             si c = 27 entonces devolver falso fin
