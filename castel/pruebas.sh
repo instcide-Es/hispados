@@ -2710,11 +2710,13 @@ if grep -q "partición 1: NTFS o exFAT (Windows)  *100 MB" $Z/o1.txt && grep -q 
   && grep -q "Borrar el disco entero e instalar (se pierde TODO lo que tiene)" $Z/o2.txt; then
   ok "un disco con otro sistema: se enseñan su partición (NTFS) y el espacio sin usar, y se ofrece instalar ahí o borrar el disco"
 else ko "un disco con otro sistema: no se enseña bien lo que tiene:"; sed 's/^/        /' $Z/o1.txt | sed -n 5,12p; fi
-if grep -q "ATENCION: se va a BORRAR TODO lo que hay en este disco" $Z/o3.txt && grep -q "S=Sí, borrar el disco   ESC=Volver (no se toca nada)" $Z/o3.txt \
-  && grep -q "Borrar el disco entero: segunda confirmación" $Z/o4.txt && grep -q "escriba la palabra BORRAR y pulse INTRO" $Z/o4.txt \
-  && grep -q "Dónde instalar Hispa-Pentium en este disco" $Z/o5.txt && grep -q "^instalar: no se borra$" $S && grep -q "¿Salir de la instalación y reiniciar el equipo?  (S/N)" $Z/o6.txt \
+# (CD-USB-2.3, 0.8.20) las confirmaciones, con las flechas e INTRO («NO» es la
+# elegida); la S de antes y escribir BORRAR siguen valiendo sin anunciarlo
+if grep -q "ATENCION: se va a BORRAR TODO lo que hay en este disco" $Z/o3.txt && grep -q "NO borrar: volver sin tocar nada" $Z/o3.txt && grep -q "Borrar el disco y poner Hispa-Pentium" $Z/o3.txt \
+  && grep -q "Borrar el disco entero: segunda confirmación" $Z/o4.txt && grep -q "Sí: borrarlo TODO ahora e instalar Hispa-Pentium" $Z/o4.txt \
+  && grep -q "Dónde instalar Hispa-Pentium en este disco" $Z/o5.txt && grep -q "^instalar: no se borra$" $S && grep -q "¿Salir de la instalación y reiniciar el equipo?" $Z/o6.txt \
   && grep -q "^instalar: se sale$" $S && ! grep -q "^instalar: partición" $S && cmp -s $Z/otro.img $Z/otro0.img; then
-  ok "borrar el disco pide dos confirmaciones (una S y escribir BORRAR): con la palabra mal escrita, con N y saliendo con F3, el disco queda idéntico octeto a octeto"
+  ok "borrar el disco pide dos confirmaciones (con las flechas; también una S y escribir BORRAR): con la palabra mal escrita, con N y saliendo con F3, el disco queda idéntico octeto a octeto"
 else ko "las confirmaciones de borrar no van (o el disco ha cambiado sin confirmarlo):"; sed 's/^/        /' $Z/o5.txt | sed -n 4,10p; fi
 instala $Z/otro.img otro2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto o7" ":tecla ret" ":pausa 5" ":texto o8" ":tecla ret"
 tabla $Z/otro.img
@@ -2742,15 +2744,28 @@ if grep -q "No tiene bastante espacio sin usar" $Z/l1.txt && ! grep -q "Instalar
   ok "un disco lleno: no se ofrece el espacio sin usar; confirmado dos veces (S y BORRAR), se borra entero y queda instalado y sano (199 MB: FAT32 con clusters de 512 octetos)"
 else ko "borrar un disco lleno e instalar no va:"; cat $Z/tabla.txt $Z/fsck.txt | sed 's/^/        /' | head -8; sed 's/^/        /' $Z/l1.txt | sed -n 6,14p; fi
 
-# 4. un disco de los de antes (la partición empieza en el sector 63: no hay
-# hueco para el arranque) y uno con tabla GPT: solo borrándolos
+# 4. un disco de los de antes (la partición empieza en el sector 63, como un
+# Windows XP: no hay hueco para el arranque delante) y uno con tabla GPT.
+# (CD-USB-2.3, 0.8.20) El de los de antes ya se deja instalar al lado: el resto
+# de GRUB (CORE.IMG) va al principio del espacio sin usar y la partición nueva,
+# detrás; la del XP no se toca. Salir con F3 no toca nada
 truncate -s 200M $Z/viejo.img
 printf 'label: dos\n63,80M,7\n' | sfdisk -q $Z/viejo.img > /dev/null 2>&1
+dd if=/dev/urandom of=$Z/viejo.img bs=512 seek=63 count=163840 conv=notrunc status=none
 cp $Z/viejo.img $Z/viejo0.img
 instala $Z/viejo.img viejo ":tecla ret" ":tecla ret" ":texto v1" ":tecla f3" ":tecla s"
-if grep -q "su primera partición empieza demasiado" $Z/v1.txt && ! grep -q "Instalar en el espacio sin usar" $Z/v1.txt && cmp -s $Z/viejo.img $Z/viejo0.img; then
-  ok "un disco de los de antes (la partición en el sector 63): se dice que no hay sitio para el arranque sin borrar, y no se toca"
+if grep -q "Instalar en el espacio sin usar (no se toca lo que hay)" $Z/v1.txt && ! grep -q "empieza demasiado" $Z/v1.txt && cmp -s $Z/viejo.img $Z/viejo0.img; then
+  ok "un disco de los de antes (la partición en el sector 63, como un XP): se ofrece instalar en el espacio sin usar y, saliendo con F3, no se toca"
 else ko "el disco con la partición en el sector 63 no se trata bien:"; sed 's/^/        /' $Z/v1.txt | sed -n 6,14p; fi
+instala $Z/viejo.img viejo2 ":tecla ret" ":tecla ret" ":tecla ret" ":texto v2" ":tecla ret" ":pausa 5" ":texto v3" ":tecla ret"
+tabla $Z/viejo.img
+P2=$(awk '$1 == 2 { sub(/s$/, "", $2); print $2 }' $Z/tabla.txt)
+if grep -q "^instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector [0-9]* del espacio sin usar; la partición nueva, desde el [0-9]*$" $S \
+  && grep -q "El sistema que ya había en el disco sigue en su sitio" $Z/v3.txt && grep -q "^ 1 63s 163902s 163840s primary" $Z/tabla.txt \
+  && cmp -s <(dd if=$Z/viejo.img bs=512 skip=63 count=163840 status=none) <(dd if=$Z/viejo0.img bs=512 skip=63 count=163840 status=none) \
+  && [ -n "$P2" ] && volumen $Z/viejo.img $P2 && instalado $Z/viejo.img; then
+  ok "instalado junto a la partición del sector 63: la de antes queda idéntica octeto a octeto y la nueva está sana y con el sistema"
+else ko "instalar junto a la partición del sector 63 no va (o toca lo que había):"; grep "^instalar: junto\|^instalar: partición" $S | sed 's/^/        /'; cat $Z/tabla.txt $Z/fsck.txt 2> /dev/null | sed 's/^/        /' | head -8; fi
 truncate -s 200M $Z/gpt.img
 parted -s $Z/gpt.img mklabel gpt mkpart datos ntfs 1MiB 60MiB mkpart linux ext4 60MiB 120MiB
 instala $Z/gpt.img gpt ":tecla ret" ":texto g1" ":tecla ret" ":texto g2" ":tecla ret" ":tecla s" ":escribe BORRAR" ":tecla ret" ":tecla ret" ":pausa 5" ":texto g3" ":tecla ret"
