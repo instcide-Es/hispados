@@ -15684,6 +15684,65 @@ cuatro de carga (la cadena de Let's Encrypt de termo, el sonido del
 reproductor con otro programa gastando el procesador y el paso del Wi-Fi al
 cable); repetidas solas, 0 mal. La 0.8.18 daba lo mismo en lo que tenía.
 
+## 14 septetricies. La 0.8.20: lo que se juntó y la batería (rama pentium-0820, 08/12/2026)
+
+Desde la 0.8.19 publicada (aae9d0a8): se juntaron las ramas de Claude 1
+`seg-castel32` (216da472), `seg-zip-comprim` (3c84f97c),
+`seg-castel32-ref32` (1272fb36), `seg-castel16-aire` (a804be97) y
+`seg-letras-anillo3` (4b21aabf); luego `cd-arranque-usb-2` (181e7937) y
+`pentium-capa-bsd` (4e1a2683). Lo que trae:
+
+- La memoria de solo lectura del núcleo (CR0.WP) y las letras suavizadas
+  fuera del núcleo, en `LETRAS.HLS`, que los programas ven de solo lectura
+  (la llamada 264; unos 100 K menos por programa).
+- CASTEL32, CASTELW y CASTEL64 con referencias de 32 bits al árbol y la
+  memoria por trozos; el CASTEL de 16 bits con más pila y un aviso claro si
+  un programa no le cabe.
+- El USB de los portátiles de hacia el 2000 (OHCI de un solo pulso, HID por
+  el descriptor de informe y, con `hidwindows`, los HID como Windows). En la
+  0.8.20 `hidwindows` NO va por omisión: el menú del CD y de la memoria lo
+  ofrece en dos entradas al final, «Portatiles de hacia el 2000 (USB
+  1.1)...», hasta que lo confirme el TravelMate 632XV.
+- INSTALAR junto a otro sistema (en el espacio libre, aunque la partición de
+  antes empiece en el sector 63, como un XP), las confirmaciones con las
+  flechas y el núcleo de pruebas `\PRUEBA\NUCLEO.BIN` como segunda entrada.
+- La capa BSD (`castel/nucleo32/bsd/`) con autri, auich y ac97 de OpenBSD
+  como módulos `.HBD` en `\HISPA\DRIVERS`, detrás de los nuestros (sonido 1.3;
+  la parte 75, `SOLO=capabsd`).
+
+Versiones: base 0.8.20, sonido 1.3, y por las letras compartidas equipo
+0.9.12, ejemplos 0.8.20, accesori 1.1.3, paquetes 1.9.7, wifi 0.8.20, navega
+0.2.9, pdf 1.0.4 y agenda 1.0.2, que piden la base 0.8.20. Al final se
+juntó también `seg-redusb-dhcp` (fe1e53ef, Claude 1): el fallo de vez en
+cuando de la parte redusb era de la prueba (el `grep` con «^» no contaba la
+línea de DHCP pegada al «C:\>»).
+
+Las pruebas que se pusieron al día (solo pruebas, ni una línea del sistema):
+
+- 06 y 07: las confirmaciones de INSTALAR con las flechas (9df80e1a); el
+  disco de los de antes mira el largo de la partición 1 en su tabla (sfdisk
+  la alinea a 63s-163839s, 163777 sectores; 22ac9804); y lo instalado al
+  lado se comprueba donde INSTALAR pone el arranque: el MBR con el sector
+  de CORE.IMG en 5Ch y la lista de bloques de CORE.IMG en 1F4h, no en el
+  sector 1 (c04060c0).
+- 8 (y 32): el menú de GRUB de la memoria lleva, solo en el de BIOS, la
+  entrada «Portatiles de hacia el 2000» con `hidwindows`: 8 entradas de BIOS
+  y 7 de UEFI, 7 del escritorio (52db966a).
+
+La batería (PC de Albinyana; dispositivos e informe, como root en el VPS):
+72 partes en la vuelta entera (la 8, la 16 y la 32, aparte), 7179 bien y
+7 mal, todos explicados: los
+cuatro de 06 y 07 (las pruebas de arriba; repetidas, 180/0 y 111/0), los
+dos de termo (el ritmo con la memoria lenta y el PC cargado; sola,
+184/0) y uno de multimedia (DirectSound con carga; sola, 76/0). Las
+partes 8 (285/0), 16 (140/0), paquetes (123/0), programas (102/0) y redusb
+(84/0) se repitieron sobre lo último; dispositivos 112/0 e informe 84/0. La
+32 (todo en serie, sobre 9df80e1a) seguía al publicar: 777 bien y solo los
+dos fallos ya arreglados en las pruebas. Los
+medios: los seis arranques en QEMU (CD y memoria, BIOS y UEFI de 64 y 32
+bits) llegan al escritorio y el teclado español de la memoria del Acer va
+(ñ, \ y @).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
