@@ -75,6 +75,7 @@ módulo Busqueda
         nombre: arreglo [40] de byte
         clase: nat32
         aprendido: bool
+        empieza: bool                           ; su nombre empieza por lo buscado (o es eso): va con los programas que también
     fin
     público variable resultados: arreglo [MAX_RES] de Resultado
     público variable n_resultados: nat32
@@ -122,6 +123,15 @@ módulo Busqueda
             i := i + 1
         fin
         d[i] := 0
+    fin
+
+    ; ¿empieza t (ya llano) por q (ya llano)? (o es lo mismo)
+    público función empieza(t: puntero a byte, q: puntero a byte): bool
+        variable j: nat32
+        si q[0] = 0 entonces devolver falso fin
+        j := 0
+        mientras q[j] <> 0 y t[j] = q[j] hacer j := j + 1 fin
+        devolver q[j] = 0
     fin
 
     ; ¿está q (ya llano) dentro de t (ya llano)?
@@ -484,8 +494,9 @@ módulo Busqueda
         devolver falso
     fin
 
-    función pon_resultado(ruta: puntero a byte, nombre: puntero a byte, clase: nat32, aprendido: bool)
+    función pon_resultado(ruta: puntero a byte, nombre: puntero a byte, clase: nat32, aprendido: bool, por_nombre: bool)
         si n_resultados >= MAX_RES o ya_está(ruta) entonces devolver fin
+        resultados[n_resultados].empieza := por_nombre
         copiar_hasta(resultados[n_resultados].ruta, ruta, MAX_RUTA)
         copiar_hasta(resultados[n_resultados].nombre, nombre, 40)
         resultados[n_resultados].clase := clase
@@ -526,6 +537,9 @@ módulo Busqueda
             fin
             i := i + 1
         fin
+        ; con el índice a medias (se está rehaciendo), aún no se sabe si se ha
+        ; movido: no se enseña, pero tampoco se olvida
+        si haciendo o no índice_listo entonces devolver falso fin
         tomar_consola()
         imprimir1("busqueda: «%s» ya no está: se olvida\n", nat32(dirección(apr[k].ruta[0])))
         soltar_consola()
@@ -535,7 +549,8 @@ módulo Busqueda
     fin
 
     ; busca q (tal como se escribe): primero lo aprendido que se le parece
-    ; (comprobado), luego lo del índice, por clases
+    ; (comprobado), luego los que se llaman así o empiezan así, y luego el
+    ; resto del índice, por clases
     público función buscar_archivos(q: puntero a byte)
         variable ql: arreglo [24] de byte
         variable usado: arreglo [MAX_APRENDIDO] de bool
@@ -558,13 +573,20 @@ módulo Busqueda
             si mejor = MAX_APRENDIDO entonces romper fin
             usado[mejor] := cierto
             miradas := miradas + 1
-            si comprueba(mejor) entonces pon_resultado(apr[mejor].ruta, apr[mejor].nombre, apr[mejor].clase, cierto) fin
+            si comprueba(mejor) entonces pon_resultado(apr[mejor].ruta, apr[mejor].nombre, apr[mejor].clase, cierto, falso) fin
         fin
-        ; el índice, por clases (Documentos, Imágenes, Música, Vídeos)
+        ; los que se llaman así o empiezan así (con los programas que también:
+        ; inicio.cas los pinta juntos, antes de los programas por sus palabras)
+        k := 0
+        mientras k < n_índice y n_resultados < MAX_RES hacer
+            si índice[k].clase >= T_DOCUMENTO y índice[k].clase <= T_VÍDEO y empieza(índice[k].llano, ql) entonces pon_resultado(índice[k].ruta, índice[k].nombre, índice[k].clase, falso, cierto) fin
+            k := k + 1
+        fin
+        ; el resto del índice, por clases (Documentos, Imágenes, Música, Vídeos)
         para c desde T_DOCUMENTO hasta T_VÍDEO hacer
             k := 0
             mientras k < n_índice y n_resultados < MAX_RES hacer
-                si índice[k].clase = c y contiene(índice[k].llano, ql) entonces pon_resultado(índice[k].ruta, índice[k].nombre, c, falso) fin
+                si índice[k].clase = c y contiene(índice[k].llano, ql) entonces pon_resultado(índice[k].ruta, índice[k].nombre, c, falso, falso) fin
                 k := k + 1
             fin
         fin

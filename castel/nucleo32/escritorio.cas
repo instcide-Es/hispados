@@ -109,6 +109,7 @@ módulo Escritorio
     constante AC_PANTALLA = 30
     constante AC_RED_TS = 70                    ; (TAILSCALE) Configuración > «Red y Tailscale...»
     constante AC_PROGRAMAS_INST = 95            ; (PROGRAMAS) Configuración > «Programas...» (PROGRAMA.BIN)
+    constante AC_MENÚ_INICIO = 96               ; (MENÚ-BUSCAR) Configuración > «Menú Inicio» (Configurar el menú Inicio)
     constante AC_SONIDO = 97                    ; (SONIDO) Configuración > «Sonido...»
     ; (el 99 era «Usuarios...» de la Configuración de antes: ahora es el icono «Usuarios» del Panel de control)
     constante ME_SONIDO = 47                    ; (SONIDO) el menú del icono del altavoz de la bandeja
@@ -1797,6 +1798,10 @@ módulo Escritorio
             texto_negrita(valor(l), x + (CELDA_P_AN - 8 - w) div 2, yy + 62, t, TINTA)
             zona(v_config, x, yy, CELDA_P_AN - 8, CELDA_P_AL - 6, AC_PANEL + i)
         fin
+        ; (MENÚ-BUSCAR) «Menú Inicio», arriba a la derecha (lo mismo que el
+        ; botón secundario en el menú: Configurar el menú Inicio); aparte de
+        ; la rejilla, para que el Panel no crezca otra fila
+        pulsador(v_config, PANEL_AN - 136, 12, 122, 30, "Men\xA3 Inicio...", 0x5AA6F4, 0x2468C8, AC_MENÚ_INICIO)
         texto(valor(l), 24, config_al() - 34, "Elija una sección (o con las flechas e Intro)", TINTA_SUAVE)
         pulsador(v_config, PANEL_AN - 114, config_al() - 42, 100, 30, "Cerrar", 0x5AA6F4, 0x2468C8, AC_CERRAR_CONFIG)
         repintada(v_config, 0, 0, PANEL_AN, config_al())
@@ -3206,6 +3211,11 @@ módulo Escritorio
                 si v_config <> 0 entonces pinta_config() fin
             caso AC_CERRAR_CONFIG: cierra_cuadro(v_config)
             caso AC_RED_TS: lanza("\\TAILSCAL.BIN", "/VENTANA")     ; (TAILSCALE) Configuración > Red y Tailscale
+            caso AC_MENÚ_INICIO:                                           ; (MENÚ-BUSCAR) Configuración > Menú Inicio
+                tomar_consola()
+                escribir("escritorio: Panel de control > Menú Inicio\n")
+                soltar_consola()
+                Inicio.abre_conf()
             caso AC_PROGRAMAS_INST: lanza("\\PROGRAMA.BIN", "/INSTALADAS")    ; (PROGRAMAS) Configuración > Programas
             caso AC_SONIDO: lanza("\\SONIDO.BIN", "/VENTANA")       ; (SONIDO) Configuración > Sonido
             caso AC_PANTALLA:
@@ -4198,6 +4208,9 @@ módulo Escritorio
                 devolver
             fin
             si id <> 0 entonces
+                tomar_consola()
+                imprimir1("escritorio: «%s», del menú Inicio, soltado encima de una ventana: nada\n", nat32(dirección(Inicio.atajo_nombre[0])))
+                soltar_consola()
                 globo_título := "Escritorio"
                 globo("Para crear un acceso directo, su\x82ltelo en el escritorio.")
                 devolver

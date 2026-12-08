@@ -218,6 +218,7 @@ módulo Inicio
     constante MAX_BUSCADO = 22
     variable buscado: arreglo [24] de byte      ; lo escrito en la caja
     variable progs_hallados: arreglo [8] de nat32
+    variable prog_empieza: arreglo [8] de bool  ; (MENÚ-BUSCAR) su nombre empieza por lo buscado: va arriba, con los archivos que también
     variable n_hallados: nat32
     variable índice_visto: bool                 ; el índice estaba a medias en la última búsqueda
     variable elegir_primero: bool
@@ -1323,24 +1324,45 @@ módulo Inicio
         devolver ""
     fin
 
-    ; busca lo escrito: los programas (por su nombre y sus palabras) y los archivos (Busqueda)
+    ; busca lo escrito: los programas (por su nombre y sus palabras) y los
+    ; archivos (Busqueda). El orden (lo que Intro abre es lo primero): lo
+    ; aprendido; lo que se llama así o empieza así, programa o archivo
+    ; («carta» abre CARTA.TXT; «pluma», Pluma); los programas por sus
+    ; palabras (o por un trozo del nombre); y el resto de archivos
     función haz_búsqueda()
         variable i: nat32
         variable ql: arreglo [24] de byte
         variable nl: arreglo [64] de byte
         n_hallados := 0
         a_llano(ql, buscado, 24)
+        ; primero, los que empiezan así
         i := 0
         mientras i < n_progs y n_hallados < 6 hacer
             si progs[i].carpeta <> C_NINGUNA y no progs[i].apagado entonces
                 a_llano(nl, progs[i].nombre, 64)
-                si Busqueda.contiene(nl, ql) entonces
+                si Busqueda.empieza(nl, ql) entonces
                     progs_hallados[n_hallados] := i
+                    prog_empieza[n_hallados] := cierto
+                    n_hallados := n_hallados + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < n_progs y n_hallados < 6 hacer
+            si progs[i].carpeta <> C_NINGUNA y no progs[i].apagado entonces
+                a_llano(nl, progs[i].nombre, 64)
+                si Busqueda.empieza(nl, ql) entonces
+                    ; (ya está)
+                sino si Busqueda.contiene(nl, ql) entonces
+                    progs_hallados[n_hallados] := i
+                    prog_empieza[n_hallados] := falso
                     n_hallados := n_hallados + 1
                 sino
                     a_llano(nl, palabras_de(progs[i].nombre), 64)
                     si Busqueda.contiene(nl, ql) entonces
                         progs_hallados[n_hallados] := i
+                        prog_empieza[n_hallados] := falso
                         n_hallados := n_hallados + 1
                     fin
                 fin
@@ -1356,49 +1378,106 @@ módulo Inicio
         cierra_panel(0)
     fin
 
+    ; un renglón de un programa hallado (el i de progs_hallados)
+    función pinta_prog_hallado(ref l: Lienzo, yy: ent32, an: ent32, i: nat32)
+        variable n: ent32
+        variable c: nat32
+        n := nueva_opción(2, yy, an, ALTO_USADO, O_PROGRAMA, ent32(progs_hallados[i]), 0)
+        c := franja(l, n, 2, yy, an, ALTO_USADO, falso)
+        icono_prog(l, 12, yy + 5, 20, progs_hallados[i])
+        texto_corto(l, 42, yy + 7, progs[progs_hallados[i]].nombre, an - 140, c, falso)
+        si c = TINTA entonces c := TINTA_SUAVE fin
+        texto(l, an - 8 - ancho_texto("Programa"), yy + 7, "Programa", c)
+    fin
+
+    ; un renglón de un archivo hallado (el i de Busqueda.resultados), con su clase en palabra
+    función pinta_archivo_hallado(ref l: Lienzo, yy: ent32, an: ent32, i: nat32)
+        variable n: ent32
+        variable t: arreglo [64] de byte
+        n := nueva_opción(2, yy, an, ALTO_USADO, O_ARCHIVO, ent32(i), 0)
+        copiar_hasta(t, Busqueda.nombre_clase(Busqueda.resultados[i].clase), 64)
+        si Busqueda.resultados[i].clase = T_DOCUMENTO entonces copiar(t, "Documento") fin
+        si Busqueda.resultados[i].clase = T_IMAGEN entonces copiar(t, "Imagen") fin
+        si Busqueda.resultados[i].clase = T_VÍDEO entonces copiar(t, "Vídeo") fin
+        pinta_archivo(l, 2, yy, an, n, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase, t)
+    fin
+
     función pinta_resultados(ref l: Lienzo)
-        variable yy, n, tope, an: ent32
+        variable yy, tope, an: ent32
         variable i, c: nat32
+        variable título: bool
         variable d: arreglo [2] de nat32
         variable t: arreglo [64] de byte
         an := ancho - 4
         rectángulo(l, 2, CABEZA + 2, an, alto - CABEZA - PIE - 2, BLANCO)
         yy := CABEZA + 4
         tope := alto - PIE - 4
-        si n_hallados > 0 entonces
-            yy := título_sección(l, yy, "Programas")
-            i := 0
-            mientras i < n_hallados y yy + ALTO_USADO <= tope hacer
-                n := nueva_opción(2, yy, an, ALTO_USADO, O_PROGRAMA, ent32(progs_hallados[i]), 0)
-                c := franja(l, n, 2, yy, an, ALTO_USADO, falso)
-                icono_prog(l, 12, yy + 5, 20, progs_hallados[i])
-                texto_corto(l, 42, yy + 7, progs[progs_hallados[i]].nombre, an - 140, c, falso)
-                si c = TINTA entonces c := TINTA_SUAVE fin
-                texto(l, an - 8 - ancho_texto("Programa"), yy + 7, "Programa", c)
-                yy := yy + ALTO_USADO
-                i := i + 1
-            fin
-        fin
-        ; los archivos: lo aprendido primero, luego por clases (con su título)
-        c := 0xFFFF
+        ; 1. lo que abrió antes buscando algo parecido (comprobado que sigue ahí)
+        título := falso
         i := 0
         mientras i < Busqueda.n_resultados y yy + ALTO_USADO + 18 <= tope hacer
             si Busqueda.resultados[i].aprendido entonces
-                si c <> 0 entonces
-                    yy := título_sección(l, yy + 2, "Lo que abrió antes")
-                    c := 0
+                si no título entonces
+                    yy := título_sección(l, yy, "Lo que abrió antes")
+                    título := cierto
                 fin
-            sino si Busqueda.resultados[i].clase <> c entonces
-                c := Busqueda.resultados[i].clase
-                yy := título_sección(l, yy + 2, Busqueda.nombre_clase(c))
+                pinta_archivo_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
             fin
-            n := nueva_opción(2, yy, an, ALTO_USADO, O_ARCHIVO, ent32(i), 0)
-            copiar_hasta(t, Busqueda.nombre_clase(Busqueda.resultados[i].clase), 64)
-            si Busqueda.resultados[i].clase = T_DOCUMENTO entonces copiar(t, "Documento") fin
-            si Busqueda.resultados[i].clase = T_IMAGEN entonces copiar(t, "Imagen") fin
-            si Busqueda.resultados[i].clase = T_VÍDEO entonces copiar(t, "Vídeo") fin
-            pinta_archivo(l, 2, yy, an, n, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase, t)
-            yy := yy + ALTO_USADO
+            i := i + 1
+        fin
+        ; 2. lo que se llama así o empieza así: programas y archivos
+        título := falso
+        i := 0
+        mientras i < n_hallados y yy + ALTO_USADO + 18 <= tope hacer
+            si prog_empieza[i] entonces
+                si no título entonces
+                    yy := título_sección(l, yy + 2, "Por su nombre")
+                    título := cierto
+                fin
+                pinta_prog_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < Busqueda.n_resultados y yy + ALTO_USADO + 18 <= tope hacer
+            si no Busqueda.resultados[i].aprendido y Busqueda.resultados[i].empieza entonces
+                si no título entonces
+                    yy := título_sección(l, yy + 2, "Por su nombre")
+                    título := cierto
+                fin
+                pinta_archivo_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        ; 3. los programas por sus palabras (o por un trozo del nombre)
+        título := falso
+        i := 0
+        mientras i < n_hallados y yy + ALTO_USADO + 18 <= tope hacer
+            si no prog_empieza[i] entonces
+                si no título entonces
+                    yy := título_sección(l, yy + 2, "Programas")
+                    título := cierto
+                fin
+                pinta_prog_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        ; 4. el resto de archivos, por clases (con su título)
+        c := 0xFFFF
+        i := 0
+        mientras i < Busqueda.n_resultados y yy + ALTO_USADO + 18 <= tope hacer
+            si no Busqueda.resultados[i].aprendido y no Busqueda.resultados[i].empieza entonces
+                si Busqueda.resultados[i].clase <> c entonces
+                    c := Busqueda.resultados[i].clase
+                    yy := título_sección(l, yy + 2, Busqueda.nombre_clase(c))
+                fin
+                pinta_archivo_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
             i := i + 1
         fin
         si n_hallados = 0 y Busqueda.n_resultados = 0 entonces
