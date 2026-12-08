@@ -49,6 +49,10 @@ módulo Medidas
     público constante TXT_PEDIDO_TABLAS = " K; para las otras tablas: "
     público constante TXT_PEDIDO_FIN = " K)\r\n"
     público constante TXT_MEM_SISTEMA = ". Para compilar el sistema hacen falta 8 MB"
+    ; (CASTEL16-AIRE) lo que el CASTEL de 16 bits dice alrededor de un «no hay
+    ; memoria» por lo grande del programa (Base, sin_memoria): aquí, nada
+    público constante TXT_GRANDE = ""
+    público constante TXT_GRANDE_FIN = ""
     público constante CUBOS_AT = 4096
     público constante CUBOS_CAD = 4096
     público constante MÓDULOS = 200             ; por programa (lo más: 255, se guardan en un octeto)

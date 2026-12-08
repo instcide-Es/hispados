@@ -172,7 +172,7 @@ módulo Tablas
         variable r, i: nat16
         variable s: Segmento
         si tip_arriba - tip_abajo < 2 entonces
-            m("no hay memoria: demasiados tipos")
+            m_sin_memoria("demasiados tipos")
             falla_sin_más()
         fin
         si tip_temporal entonces
@@ -403,7 +403,7 @@ módulo Tablas
         si NUDO_ANCHO <> 2 y (libre_sim mod TROZO_T) + n > TROZO_T entonces libre_sim := libre_sim - libre_sim mod TROZO_T + TROZO_T fin
         r := libre_sim
         si PARRAFOS_SIM - libre_sim <= n entonces
-            m("no hay memoria: demasiados nombres declarados")
+            m_sin_memoria("demasiados nombres declarados")
             falla_sin_más()
         fin
         libre_sim := libre_sim + n
@@ -856,7 +856,7 @@ módulo Tablas
 
     función dato_nuevo(v: nat16)
         si n_datos >= MAX_DATOS entonces
-            m("no hay memoria: demasiados datos (textos y variables con valor inicial)")
+            m_sin_memoria("demasiados datos (textos y variables con valor inicial)")
             falla_sin_más()
         fin
         poner_palabra(seg_ord, n_datos * 2, v)
@@ -884,7 +884,7 @@ módulo Tablas
     ; una global con valor inicial pasa a la lista de los datos
     público función dato_global(r: nat16)
         si r yb DATO_GLOBAL <> 0 entonces
-            m("no hay memoria: demasiados declarados para los datos (una global pasa de 7FFFh)")
+            m_sin_memoria("demasiados declarados para los datos (una global pasa de 7FFFh)")
             falla_sin_más()
         fin
         dato_nuevo(r ob DATO_GLOBAL)
@@ -898,7 +898,7 @@ módulo Tablas
         n_cadenas := n_cadenas + 1
         n := n_cadenas
         si n >= MAX_DATOS o n yb DATO_GLOBAL <> 0 entonces
-            m("no hay memoria: demasiados textos")
+            m_sin_memoria("demasiados textos")
             falla_sin_más()
         fin
         tx_pon_etiqueta(tx, n)

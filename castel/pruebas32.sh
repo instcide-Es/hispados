@@ -48,6 +48,8 @@ cp $AQUI/compilador/32/pentium/castel32.cas $F/C32/CASTEL32.CAS
 cp $AQUI/compilador/32/medidas.cas $F/C32/MEDIDAS.CAS
 # [CASTEL64] la parte de atrás de 64 bits (CASTEL64.md): CASTEL32 la lleva
 cp $AQUI/compilador/32/gen64.cas $F/C32/GEN64.CAS; cp $AQUI/compilador/32/apoyo64.cas $F/C32/APOYO64.CAS
+# (CASTEL16-AIRE) los textos de las rutinas de apoyo, los de 32 bits (los del de 16 van en su segmento de código)
+cp $AQUI/compilador/32/apoyotx.cas $F/C32/APOYOTX.CAS
 cp $AQUI/ensamblador/32/pentium/ensamb32.cas $F/E32/ENSAMB32.CAS
 
 # ---- con corre32, en Linux: todos los programas de las pruebas ----
@@ -252,6 +254,7 @@ if [ -f $B/hispados.img ] && [ -f $B/HW32.COM ]; then
     MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $AQUI/compilador/32/medidas.cas ::C32/MEDIDAS.CAS
     MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $AQUI/compilador/32/gen64.cas ::C32/GEN64.CAS
     MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $AQUI/compilador/32/apoyo64.cas ::C32/APOYO64.CAS
+    MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $AQUI/compilador/32/apoyotx.cas ::C32/APOYOTX.CAS   # (CASTEL16-AIRE)
     MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $AQUI/ensamblador/montador.cas ::ENS/MONTADOR.CAS
     MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $AQUI/ensamblador/32/hw32/ensambw.cas ::E32/ENSAMBW.CAS
     MTOOLS_SKIP_CHECK=1 mcopy -i $DW/b.img $1 ::CW.EXE

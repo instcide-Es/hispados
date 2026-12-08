@@ -4,90 +4,63 @@
 ;  multiplicar, dividir y desplazar en 32 bits; y las de los programas de
 ;  32 bits (modelo núcleo, hispa32 y usuario), con su arranque. NO editar a mano: lo escribe
 ;  compilador/haz_apoyo.py con el texto de APOYO de ccastel.py, para que los
-;  dos compiladores pongan lo mismo, letra a letra.
+;  dos compiladores pongan lo mismo, letra a letra. (CASTEL16-AIRE) Aquí, los
+;  nombres; los textos, en Apoyotx (apoyotx.cas: en el CASTEL de 16 bits, en
+;  su segmento de código; 32/apoyotx.cas: en 32 y 64 bits), por su número.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Apoyo
 
+    importar Apoyotx
+
     público constante N_APOYO = 11
 
     constante N_0 = "escribir_num"
-    constante T_0 = "; escribir_num: ense\xC3\xB1a AX como entero con signo, en decimal\nescribir_num:\n    or ax, ax\n    jns escribir_nat\n    push ax\n    mov dl, \'-\'\n    mov ah, 2\n    int 0x21\n    pop ax\n    neg ax\n"
     constante N_1 = "escribir_nat"
-    constante T_1 = "; escribir_nat: ense\xC3\xB1a AX como natural, en decimal\nescribir_nat:\n    xor cx, cx\n    mov bx, 10\n.cifra:\n    xor dx, dx\n    div bx\n    push dx\n    inc cx\n    or ax, ax\n    jnz .cifra\n.sale:\n    pop dx\n    add dl, \'0\'\n    mov ah, 2\n    int 0x21\n    loop .sale\n    ret\n"
     constante N_2 = "escribir_num32"
-    constante T_2 = "; escribir_num32: ense\xC3\xB1a DX:AX como entero con signo de 32 bits, en decimal\nescribir_num32:\n    or dx, dx\n    jns escribir_nat32\n    push ax\n    push dx\n    mov dl, \'-\'\n    mov ah, 2\n    int 0x21\n    pop dx\n    pop ax\n    neg dx\n    neg ax\n    sbb dx, 0\n"
     constante N_3 = "escribir_nat32"
-    constante T_3 = "; escribir_nat32: ense\xC3\xB1a DX:AX como natural de 32 bits, en decimal\nescribir_nat32:\n    xor cx, cx\n    mov bx, 10\n.cifra:\n    mov si, ax\n    mov ax, dx\n    xor dx, dx\n    div bx\n    xchg ax, si\n    div bx\n    push dx\n    inc cx\n    mov dx, si\n    mov si, ax\n    or si, dx\n    jnz .cifra\n.sale:\n    pop dx\n    add dl, \'0\'\n    mov ah, 2\n    int 0x21\n    loop .sale\n    ret\n"
     constante N_4 = "escribir_cad"
-    constante T_4 = "; escribir_cad: ense\xC3\xB1a el texto acabado en 0 que hay en SI\nescribir_cad:\n    lodsb\n    or al, al\n    jz .fin\n    mov dl, al\n    mov ah, 2\n    int 0x21\n    jmp escribir_cad\n.fin:\n    ret\n"
     constante N_5 = "castel_mul32"
-    constante T_5 = "; castel_mul32: DX:AX = DX:AX * CX:BX (los 32 bits bajos: vale con signo y sin \xC3\xA9l)\ncastel_mul32:\n    mov si, ax\n    mov di, dx\n    mul bx\n    push ax\n    push dx\n    mov ax, si\n    mul cx\n    mov cx, ax\n    mov ax, di\n    mul bx\n    add ax, cx\n    pop dx\n    add dx, ax\n    pop ax\n    ret\n"
     constante N_6 = "castel_div32s"
-    constante T_6 = "; castel_div32s: divisi\xC3\xB3n con signo de DX:AX entre CX:BX. Cociente en DX:AX\n; (hacia cero) y resto en CX:BX (con el signo del dividendo)\ncastel_div32s:\n    mov si, dx\n    xor si, cx\n    push si\n    push dx\n    or dx, dx\n    jns .a\n    neg dx\n    neg ax\n    sbb dx, 0\n.a:\n    or cx, cx\n    jns .b\n    neg cx\n    neg bx\n    sbb cx, 0\n.b:\n    call castel_div32u\n    pop si\n    or si, si\n    jns .c\n    neg cx\n    neg bx\n    sbb cx, 0\n.c:\n    pop si\n    or si, si\n    jns .d\n    neg dx\n    neg ax\n    sbb dx, 0\n.d:\n    ret\n"
     constante N_7 = "castel_div32u"
-    constante T_7 = "; castel_div32u: divisi\xC3\xB3n sin signo de DX:AX entre CX:BX. Cociente en DX:AX y\n; resto en CX:BX. (Entre cero salta la interrupci\xC3\xB3n 0, como con \xC2\xABdiv\xC2\xBB.)\ncastel_div32u:\n    or cx, cx\n    jnz .largo\n    mov cx, ax\n    mov ax, dx\n    xor dx, dx\n    div bx\n    xchg ax, cx\n    div bx\n    mov bx, dx\n    mov dx, cx\n    xor cx, cx\n    ret\n.largo:\n    push bp\n    mov bp, 32\n    xor si, si\n    xor di, di\n.bit:\n    shl ax, 1\n    rcl dx, 1\n    rcl si, 1\n    rcl di, 1\n    jc .resta\n    cmp di, cx\n    jb .no\n    ja .resta\n    cmp si, bx\n    jb .no\n.resta:\n    sub si, bx\n    sbb di, cx\n    inc ax\n.no:\n    dec bp\n    jnz .bit\n    mov bx, si\n    mov cx, di\n    pop bp\n    ret\n"
     constante N_8 = "castel_shl32"
-    constante T_8 = "; castel_shl32: DX:AX desplazado CX bits a la izquierda\ncastel_shl32:\n    cmp cx, 32\n    jbe .cabe\n    mov cx, 32\n.cabe:\n    jcxz .fin\n.otro:\n    shl ax, 1\n    rcl dx, 1\n    loop .otro\n.fin:\n    ret\n"
     constante N_9 = "castel_shr32"
-    constante T_9 = "; castel_shr32: DX:AX desplazado CX bits a la derecha, metiendo ceros\ncastel_shr32:\n    cmp cx, 32\n    jbe .cabe\n    mov cx, 32\n.cabe:\n    jcxz .fin\n.otro:\n    shr dx, 1\n    rcr ax, 1\n    loop .otro\n.fin:\n    ret\n"
     constante N_10 = "castel_sar32"
-    constante T_10 = "; castel_sar32: DX:AX desplazado CX bits a la derecha, conservando el signo\ncastel_sar32:\n    cmp cx, 32\n    jbe .cabe\n    mov cx, 32\n.cabe:\n    jcxz .fin\n.otro:\n    sar dx, 1\n    rcr ax, 1\n    loop .otro\n.fin:\n    ret\n"
     público constante N_APOYO_NÚCLEO = 7
     público constante N_APOYO_HISPA32 = 6
     público constante N_APOYO_USUARIO = 6
     constante NN_0 = "escribir_num"
-    constante NT_0 = "; escribir_num: ense\xC3\xB1a EAX como entero con signo, en decimal\nescribir_num:\n    test eax, eax\n    jns escribir_nat\n    push eax\n    mov al, \'-\'\n    call escribir_car\n    pop eax\n    neg eax\n"
     constante NN_1 = "escribir_nat"
-    constante NT_1 = "; escribir_nat: ense\xC3\xB1a EAX como natural, en decimal\nescribir_nat:\n    sub esp, 12\n    lea edi, [esp+12]\n    mov ebx, 10\n.cifra:\n    xor edx, edx\n    div ebx\n    add dl, \'0\'\n    dec edi\n    mov [edi], dl\n    test eax, eax\n    jnz .cifra\n    mov esi, edi\n    lea ecx, [esp+12]\n    sub ecx, edi\n    call castel_salida\n    add esp, 12\n    ret\n"
     constante NN_2 = "escribir_cad"
-    constante NT_2 = "; escribir_cad: ense\xC3\xB1a el texto acabado en 0 que hay en ESI\nescribir_cad:\n    xor ecx, ecx\n.mide:\n    cmp byte [esi+ecx], 0\n    je .va\n    inc ecx\n    jmp .mide\n.va:\n    jmp castel_salida\n"
     constante NN_3 = "escribir_car"
-    constante NT_3 = "; escribir_car: ense\xC3\xB1a la letra que hay en AL\nescribir_car:\n    push eax\n    mov esi, esp\n    mov ecx, 1\n    call castel_salida\n    pop eax\n    ret\n"
     constante NN_4 = "castel_salida"
-    constante NT_4 = "; castel_salida: escribe ECX octetos desde ESI (puerto serie y pantalla); con\n; C_salida_gancho, por esa funci\xC3\xB3n: (ESI, ECX), con todo conservado\ncastel_salida:\n    cmp dword [C_salida_gancho], 0\n    jne castel_salida_gancho\ncastel_salida_directa:\n    jecxz .fin\n.otra:\n    lodsb\n    call castel_pon_car\n    loop .otra\n.fin:\n    ret\ncastel_salida_gancho:\n    pushad\n    push ecx\n    push esi\n    mov eax, [C_salida_gancho]\n    call eax\n    popad\n    add esi, ecx\n    xor ecx, ecx\n    ret\n    align 4, db 0\nC_salida_gancho:\n    dd 0\n"
     constante NN_5 = "castel_pon_car"
-    constante NT_5 = "; castel_pon_car: la letra de AL, al puerto serie COM1 y a la pantalla de texto\n; (con su cursor, C_cursor, y subiendo las l\xC3\xADneas al llegar abajo). Lo conserva todo.\n; El puerto serie, con tope: si no acepta la letra (un COM1 que la BIOS deja a\n; medias, como el del Acer One 10 cuando su ACPI lo enciende), se salta; y a las\n; 16 seguidas, ya no se intenta m\xC3\xA1s (C_serie_mal).\ncastel_pon_car:\n    push edx\n    push eax\n    cmp dword [C_serie_mal], 16\n    jae .sin_serie\n    push ecx\n    mov ecx, 0x8000\n    mov edx, 0x3FD\n.espera:\n    in al, dx\n    test al, 0x20\n    jnz .libre\n    dec ecx\n    jnz .espera\n    inc dword [C_serie_mal]\n    pop ecx\n    jmp .sin_serie\n.libre:\n    pop ecx\n    mov dword [C_serie_mal], 0\n    mov eax, [esp]\n    mov edx, 0x3F8\n    out dx, al\n.sin_serie:\n    pop eax\n    push eax\n    mov edx, [C_cursor]\n    cmp al, 10\n    je .nueva\n    cmp al, 13\n    je .principio\n    mov ah, 7\n    mov [edx*2+0xB8000], ax\n    inc edx\n    jmp .mira\n.nueva:\n    add edx, 80\n.principio:\n    push ecx\n    mov eax, edx\n    xor edx, edx\n    mov ecx, 80\n    div ecx\n    imul edx, eax, 80\n    pop ecx\n.mira:\n    cmp edx, 2000\n    jb .bien\n    push esi\n    push edi\n    push ecx\n    mov esi, 0xB80A0\n    mov edi, 0xB8000\n    mov ecx, 960\n    rep movsd\n    mov eax, 0x07200720\n    mov ecx, 40\n    rep stosd\n    pop ecx\n    pop edi\n    pop esi\n    sub edx, 80\n.bien:\n    mov [C_cursor], edx\n    push ebx\n    mov ebx, edx\n    mov edx, 0x3D4\n    mov al, 0x0F\n    out dx, al\n    inc edx\n    mov al, bl\n    out dx, al\n    dec edx\n    mov al, 0x0E\n    out dx, al\n    inc edx\n    mov al, bh\n    out dx, al\n    pop ebx\n    pop eax\n    pop edx\n    ret\n"
     constante NN_6 = "castel_salir"
-    constante NT_6 = "; castel_salir: el programa acaba (con el c\xC3\xB3digo de AL): se dice por el puerto\n; 0xF4 (en QEMU, el dispositivo isa-debug-exit) y el procesador se para\ncastel_salir:\n    mov edx, 0xF4\n    out dx, al\n    cli\n.para:\n    hlt\n    jmp .para\n"
     constante HN_0 = "escribir_num"
-    constante HT_0 = "; escribir_num: ense\xC3\xB1a EAX como entero con signo, en decimal\nescribir_num:\n    test eax, eax\n    jns escribir_nat\n    push eax\n    mov al, \'-\'\n    call escribir_car\n    pop eax\n    neg eax\n"
     constante HN_1 = "escribir_nat"
-    constante HT_1 = "; escribir_nat: ense\xC3\xB1a EAX como natural, en decimal\nescribir_nat:\n    sub esp, 12\n    lea edi, [esp+12]\n    mov ebx, 10\n.cifra:\n    xor edx, edx\n    div ebx\n    add dl, \'0\'\n    dec edi\n    mov [edi], dl\n    test eax, eax\n    jnz .cifra\n    mov esi, edi\n    lea ecx, [esp+12]\n    sub ecx, edi\n    call castel_salida\n    add esp, 12\n    ret\n"
     constante HN_2 = "escribir_cad"
-    constante HT_2 = "; escribir_cad: ense\xC3\xB1a el texto acabado en 0 que hay en ESI\nescribir_cad:\n    xor ecx, ecx\n.mide:\n    cmp byte [esi+ecx], 0\n    je .va\n    inc ecx\n    jmp .mide\n.va:\n    jmp castel_salida\n"
     constante HN_3 = "escribir_car"
-    constante HT_3 = "; escribir_car: ense\xC3\xB1a la letra que hay en AL\nescribir_car:\n    push eax\n    mov esi, esp\n    mov ecx, 1\n    call castel_salida\n    pop eax\n    ret\n"
     constante HN_4 = "castel_salida"
-    constante HT_4 = "; castel_salida: escribe ECX octetos desde ESI en la salida (WriteFile)\ncastel_salida:\n    push 0\n    push C_escritos\n    push ecx\n    push esi\n    push dword [C_salida]\n    call [C_WriteFile]\n    ret\n"
     constante HN_5 = "castel_salir"
-    constante HT_5 = "; castel_salir: el programa acaba con el c\xC3\xB3digo de AL (ExitProcess)\ncastel_salir:\n    movzx eax, al\n    push eax\n    call [C_ExitProcess]\n"
     constante UN_0 = "escribir_num"
-    constante UT_0 = "; escribir_num: ense\xC3\xB1a EAX como entero con signo, en decimal\nescribir_num:\n    test eax, eax\n    jns escribir_nat\n    push eax\n    mov al, \'-\'\n    call escribir_car\n    pop eax\n    neg eax\n"
     constante UN_1 = "escribir_nat"
-    constante UT_1 = "; escribir_nat: ense\xC3\xB1a EAX como natural, en decimal\nescribir_nat:\n    sub esp, 12\n    lea edi, [esp+12]\n    mov ebx, 10\n.cifra:\n    xor edx, edx\n    div ebx\n    add dl, \'0\'\n    dec edi\n    mov [edi], dl\n    test eax, eax\n    jnz .cifra\n    mov esi, edi\n    lea ecx, [esp+12]\n    sub ecx, edi\n    call castel_salida\n    add esp, 12\n    ret\n"
     constante UN_2 = "escribir_cad"
-    constante UT_2 = "; escribir_cad: ense\xC3\xB1a el texto acabado en 0 que hay en ESI\nescribir_cad:\n    xor ecx, ecx\n.mide:\n    cmp byte [esi+ecx], 0\n    je .va\n    inc ecx\n    jmp .mide\n.va:\n    jmp castel_salida\n"
     constante UN_3 = "escribir_car"
-    constante UT_3 = "; escribir_car: ense\xC3\xB1a la letra que hay en AL\nescribir_car:\n    push eax\n    mov esi, esp\n    mov ecx, 1\n    call castel_salida\n    pop eax\n    ret\n"
     constante UN_4 = "castel_salida"
-    constante UT_4 = "; castel_salida: escribe ECX octetos desde ESI (la llamada al sistema 1)\ncastel_salida:\n    push ebx\n    mov eax, 1\n    mov ebx, esi\n    int 0x80\n    pop ebx\n    ret\n"
     constante UN_5 = "castel_salir"
-    constante UT_5 = "; castel_salir: el programa acaba con el c\xC3\xB3digo de AL (la llamada al sistema 2)\ncastel_salir:\n    movzx ebx, al\n    mov eax, 2\n    int 0x80\n.para:\n    jmp .para\n"
-    público constante ARRANQUE_NUCLEO = "org 0x100000\n; un n\xC3\xBAcleo multiboot (lo carga QEMU con -kernel, o GRUB): la cabecera dice\n; d\xC3\xB3nde va cada cosa, as\xC3\xAD que vale tal cual, sin formato ELF\nC_ini:\n    jmp C_arranque\n    align 4, db 0\nC_multiboot:\n    dd 0x1BADB002\n    dd 0x00010000\n    dd 0xE4514FFE\n    dd C_multiboot\n    dd C_ini\n    dd _datos_fin\n    dd _vacio_fin\n    dd C_arranque\n; sitio para pedirle al cargador un modo gr\xC3\xA1fico (clase, ancho, alto y bits\n; por punto): a cero y sin su bandera, no se pide (nucleo32/modo_grafico.py)\n    dd 0, 0, 0, 0\n; (UEFI) la cabecera multiboot2 (GRUB EFI: \xC2\xABmultiboot2\xC2\xBB): las mismas\n; direcciones y la misma entrada, y la pantalla que deje el firmware (GOP;\n; la etiqueta 5 es optativa: sin ancho ni alto, la que diga gfxpayload).\n; Mide 88 octetos; la suma, ya hecha: -(0xE85250D6 + 88)\n    align 8, db 0\nC_multiboot2:\n    dd 0xE85250D6, 0\n    dd 88\n    dd 0x17ADAED2\n    dw 2, 0\n    dd 24\n    dd C_multiboot2, C_ini, _datos_fin, _vacio_fin\n    dw 3, 0\n    dd 12\n    dd C_arranque\n    dd 0\n    dw 5, 1\n    dd 20\n    dd 0, 0, 32\n    dd 0\n    dw 0, 0\n    dd 8\n; la tabla de descriptores: c\xC3\xB3digo (0x08) y datos (0x10), planos, de 4 GB\nC_gdt:\n    dd 0, 0\n    dd 0x0000FFFF, 0x00CF9A00\n    dd 0x0000FFFF, 0x00CF9200\nC_gdtr:\n    dw 23\n    dd C_gdt\nC_mb_magia:\n    dd 0\nC_mb_info:\n    dd 0\nC_cursor:\n    dd 0\nC_serie_mal:\n    dd 0\nC_arranque:\n    cli\n    mov [C_mb_magia], eax\n    mov [C_mb_info], ebx\n    lgdt [C_gdtr]\n    jmp 0x08:C_plano\nC_plano:\n    mov ax, 0x10\n    mov ds, ax\n    mov es, ax\n    mov fs, ax\n    mov gs, ax\n    mov ss, ax\n    mov esp, C_pila_fin\n    cld\n"
-    público constante ARRANQUE_NUCLEO2 = "; la pantalla, en blanco; y el puerto serie COM1 a 115200, 8N1\n    mov edi, 0xB8000\n    mov ecx, 1000\n    mov eax, 0x07200720\n    rep stosd\n    mov edx, 0x3F9\n    xor al, al\n    out dx, al\n    mov edx, 0x3FB\n    mov al, 0x80\n    out dx, al\n    mov edx, 0x3F8\n    mov al, 1\n    out dx, al\n    mov edx, 0x3F9\n    xor al, al\n    out dx, al\n    mov edx, 0x3FB\n    mov al, 3\n    out dx, al\n    mov edx, 0x3FA\n    mov al, 0xC7\n    out dx, al\n    mov edx, 0x3FC\n    mov al, 3\n    out dx, al\n"
-    público constante ARRANQUE_USUARIO = "org 0x40000000\n; un programa de usuario de Hispa-Pentium (anillo 3, en su propio espacio de\n; direcciones): el n\xC3\xBAcleo lo carga en 0x40000000; la cabecera le dice hasta\n; d\xC3\xB3nde llega lo que hay en el archivo y hasta d\xC3\xB3nde lo que empieza a cero\nC_ini:\n    jmp C_arranque\n    align 4, db 0\nC_usuario:\n    dd 0x33555048\n    dd C_ini\n    dd _datos_fin\n    dd _vacio_fin\n    dd C_arranque\n; (la pila la pone el n\xC3\xBAcleo, arriba de la zona del programa, y crece sola)\nC_arranque:\n    cld\n"
-    público constante ARRANQUE_USUARIO2 = "; (lo dem\xC3\xA1s ya lo ha preparado el n\xC3\xBAcleo)\n"
-    público constante ARRANQUE_HISPA32 = "org 0x400E00\n; un programa Win32 de consola (PE): las cabeceras, a mano, y una sola secci\xC3\xB3n\n; en 0x401000 con el c\xC3\xB3digo, los datos y, detr\xC3\xA1s, lo que empieza a cero\nP_mz:\n    db 77, 90\n    times 58 db 0\n    dd 64\n    db 80, 69, 0, 0\n    dw 0x014C\n    dw 1\n    dd 0, 0, 0\n    dw 224\n    dw 0x0103\n    dw 0x010B\n    db 1, 0\n    dd P_arch_fin-P_texto\n    dd 0, 0\n    dd C_arranque-0x400000\n    dd 0x1000, 0x1000\n    dd 0x400000\n    dd 0x1000, 0x200\n    dw 4, 0, 0, 0, 4, 0\n    dd 0\n    dd (_vacio_fin-P_texto+0x1FFF)/0x1000*0x1000\n    dd 0x200\n    dd 0\n    dw 3, 0\n    dd 0x100000, 0x1000, 0x100000, 0x1000\n    dd 0, 16\n    dd 0, 0\n    dd P_imp-0x400000, P_imp_fin-P_imp\n    times 28 dd 0\n    db 46, 116, 101, 120, 116, 0, 0, 0\n    dd _vacio_fin-P_texto\n    dd 0x1000\n    dd P_arch_fin-P_texto\n    dd 0x200\n    dd 0, 0, 0\n    dd 0xE0000060\n    align 512, db 0\nP_texto:\nC_arranque:\n    cld\n"
-    público constante ARRANQUE_HISPA32_2 = "    push -11\n    call [C_GetStdHandle]\n    mov [C_salida], eax\n"
-    público constante ARRANQUE_HISPA32_IMP = "; lo que se importa de KERNEL32: lo que usa el arranque (GetStdHandle,\n; WriteFile y ExitProcess) y lo que hace falta para archivos, argumentos y\n; memoria (biblioteca32/hw32): un bloque \xC2\xABensamblador\xC2\xBB llama a cualquiera\n; con \xC2\xABcall [C_nombre]\xC2\xBB\n    align 4, db 0\nP_imp:\n    dd P_ilt-0x400000, 0, 0, P_dll-0x400000, P_iat-0x400000\n    dd 0, 0, 0, 0, 0\nP_imp_fin:\nP_ilt:\n    dd P_h1-0x400000\n    dd P_h2-0x400000\n    dd P_h3-0x400000\n    dd P_h4-0x400000\n    dd P_h5-0x400000\n    dd P_h6-0x400000\n    dd P_h7-0x400000\n    dd P_h8-0x400000\n    dd P_h9-0x400000\n    dd P_h10-0x400000\n    dd P_h11-0x400000\n    dd 0\nP_iat:\nC_GetStdHandle:\n    dd P_h1-0x400000\nC_WriteFile:\n    dd P_h2-0x400000\nC_ExitProcess:\n    dd P_h3-0x400000\nC_ReadFile:\n    dd P_h4-0x400000\nC_CreateFileA:\n    dd P_h5-0x400000\nC_CloseHandle:\n    dd P_h6-0x400000\nC_SetFilePointer:\n    dd P_h7-0x400000\nC_DeleteFileA:\n    dd P_h8-0x400000\nC_GetCommandLineA:\n    dd P_h9-0x400000\nC_GetModuleFileNameA:\n    dd P_h10-0x400000\nC_VirtualAlloc:\n    dd P_h11-0x400000\n    dd 0\nC_salida:\n    dd 0\nC_escritos:\n    dd 0\nP_dll:\n    db \'KERNEL32.dll\', 0\n    align 2, db 0\nP_h1:\n    dw 0\n    db \'GetStdHandle\', 0\n    align 2, db 0\nP_h2:\n    dw 0\n    db \'WriteFile\', 0\n    align 2, db 0\nP_h3:\n    dw 0\n    db \'ExitProcess\', 0\n    align 2, db 0\nP_h4:\n    dw 0\n    db \'ReadFile\', 0\n    align 2, db 0\nP_h5:\n    dw 0\n    db \'CreateFileA\', 0\n    align 2, db 0\nP_h6:\n    dw 0\n    db \'CloseHandle\', 0\n    align 2, db 0\nP_h7:\n    dw 0\n    db \'SetFilePointer\', 0\n    align 2, db 0\nP_h8:\n    dw 0\n    db \'DeleteFileA\', 0\n    align 2, db 0\nP_h9:\n    dw 0\n    db \'GetCommandLineA\', 0\n    align 2, db 0\nP_h10:\n    dw 0\n    db \'GetModuleFileNameA\', 0\n    align 2, db 0\nP_h11:\n    dw 0\n    db \'VirtualAlloc\', 0\n    align 512, db 0\nP_arch_fin:\n"
+    ; el arranque de 32 bits (lo que va delante del programa, y la tabla de lo
+    ; que importa un programa hispa32): el número de su texto, para texto_apoyo()
+    público constante ARRANQUE_NUCLEO = 30
+    público constante ARRANQUE_NUCLEO2 = 31
+    público constante ARRANQUE_USUARIO = 32
+    público constante ARRANQUE_USUARIO2 = 33
+    público constante ARRANQUE_HISPA32 = 34
+    público constante ARRANQUE_HISPA32_2 = 35
+    público constante ARRANQUE_HISPA32_IMP = 36
 
     variable nombres_n: arreglo [N_APOYO_NÚCLEO] de puntero a byte = (NN_0, NN_1, NN_2, NN_3, NN_4, NN_5, NN_6)
-    variable textos_n: arreglo [N_APOYO_NÚCLEO] de puntero a byte = (NT_0, NT_1, NT_2, NT_3, NT_4, NT_5, NT_6)
     variable nombres_h: arreglo [N_APOYO_HISPA32] de puntero a byte = (HN_0, HN_1, HN_2, HN_3, HN_4, HN_5)
-    variable textos_h: arreglo [N_APOYO_HISPA32] de puntero a byte = (HT_0, HT_1, HT_2, HT_3, HT_4, HT_5)
     variable nombres_u: arreglo [N_APOYO_USUARIO] de puntero a byte = (UN_0, UN_1, UN_2, UN_3, UN_4, UN_5)
-    variable textos_u: arreglo [N_APOYO_USUARIO] de puntero a byte = (UT_0, UT_1, UT_2, UT_3, UT_4, UT_5)
 
     ; las de 32 bits: las del modelo núcleo (núcleo = cierto), las del usuario
     ; (usuario = cierto) o las del hispa32
@@ -97,23 +70,29 @@ módulo Apoyo
         devolver nombres_h[i]
     fin
 
+    ; (su texto: lo da Apoyotx en un búfer, que vale hasta el siguiente)
     público función apoyo32_texto(núcleo: bool, usuario: bool, i: nat16): puntero a byte
-        si núcleo entonces devolver textos_n[i] fin
-        si usuario entonces devolver textos_u[i] fin
-        devolver textos_h[i]
+        si núcleo entonces devolver texto_de(11 + i) fin
+        si usuario entonces devolver texto_de(24 + i) fin
+        devolver texto_de(18 + i)
     fin
 
     variable nombres: arreglo [N_APOYO] de puntero a byte = (N_0, N_1, N_2, N_3, N_4, N_5, N_6, N_7, N_8, N_9, N_10)
-    variable textos: arreglo [N_APOYO] de puntero a byte = (T_0, T_1, T_2, T_3, T_4, T_5, T_6, T_7, T_8, T_9, T_10)
 
     ; el nombre de la rutina número i (desde 0)
     público función apoyo_nombre(i: nat16): puntero a byte
         devolver nombres[i]
     fin
 
-    ; su texto: sus líneas, cada una acabada en un salto de línea
+    ; su texto: sus líneas, cada una acabada en un salto de línea (en un
+    ; búfer de Apoyotx, que vale hasta el siguiente)
     público función apoyo_texto(i: nat16): puntero a byte
-        devolver textos[i]
+        devolver texto_de(i)
+    fin
+
+    ; un texto de Apoyotx por su número (los ARRANQUE_...)
+    público función texto_apoyo(n: nat16): puntero a byte
+        devolver texto_de(n)
     fin
 
 fin Apoyo.

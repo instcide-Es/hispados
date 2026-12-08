@@ -95,7 +95,7 @@ cp $AQUI/compilador/32/pentium/castel32.cas $F/C32/CASTEL32.CAS
 cp $AQUI/compilador/32/medidas.cas $F/C32/MEDIDAS.CAS
 cp $AQUI/compilador/64/linux/castel64.cas $F/C64/CASTEL64.CAS
 cp $AQUI/compilador/64/medidas.cas $F/C64/MEDIDAS.CAS
-for d in C32 C64; do cp $AQUI/compilador/32/gen64.cas $F/$d/GEN64.CAS; cp $AQUI/compilador/32/apoyo64.cas $F/$d/APOYO64.CAS; done
+for d in C32 C64; do cp $AQUI/compilador/32/gen64.cas $F/$d/GEN64.CAS; cp $AQUI/compilador/32/apoyo64.cas $F/$d/APOYO64.CAS; cp $AQUI/compilador/32/apoyotx.cas $F/$d/APOYOTX.CAS; done   # (CASTEL16-AIRE) y APOYOTX
 cp $AQUI/ensamblador/32/pentium/ensamb32.cas $F/E32/ENSAMB32.CAS
 cp $AQUI/ensamblador/64/linux/ensamb64.cas $F/E64/ENSAMB64.CAS
 python3 -I $AQUI/azar.py 7 45 $W/azar16.cas $W/azar16.esp

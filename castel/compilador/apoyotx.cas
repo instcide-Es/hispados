@@ -1,0 +1,368 @@
+; =============================================================================
+;  apoyotx.cas - (CASTEL16-AIRE) los textos de las rutinas de apoyo y del
+;  arranque de 32 bits, por su número (Apoyo). NO editar a mano: lo escribe
+;  compilador/haz_apoyo.py con los textos de ccastel.py.
+;  Esta es la del CASTEL de 16 bits: los textos van en el segmento de código
+;  de este módulo (modelo grande), no en el de datos, que comparte sus 64 K
+;  con la pila y va muy justo (CASTEL32.md, «riesgo conocido»). texto_de(i)
+;  copia el texto i (acabado en 0) a un búfer y lo da. Dónde está cada uno:
+;  una tabla (APTX_tabla) de lo que hay de APTX_aqui a cada texto, y CS:BX en
+;  APTX_aqui (un call y un pop), así no hace falta saber el número del segmento.
+;  La de 32 y 64 bits es compilador/32/apoyotx.cas.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Apoyotx
+
+    público constante N_TEXTOS = 37
+    variable búfer: arreglo [1784] de byte       ; (el texto mayor, y su 0)
+
+    ; (la tabla; en texto_de, sus cuentas con etiquetas van solo en un «mov di,»
+    ; y en «dw», que no tienen forma corta: NASM y ENSAMBLA ponen lo mismo)
+    ensamblador
+    APTX_tabla:
+        dw APTX_0-APTX_aqui, APTX_1-APTX_aqui, APTX_2-APTX_aqui, APTX_3-APTX_aqui, APTX_4-APTX_aqui, APTX_5-APTX_aqui, APTX_6-APTX_aqui, APTX_7-APTX_aqui
+        dw APTX_8-APTX_aqui, APTX_9-APTX_aqui, APTX_10-APTX_aqui, APTX_11-APTX_aqui, APTX_12-APTX_aqui, APTX_13-APTX_aqui, APTX_14-APTX_aqui, APTX_15-APTX_aqui
+        dw APTX_16-APTX_aqui, APTX_17-APTX_aqui, APTX_11-APTX_aqui, APTX_12-APTX_aqui, APTX_13-APTX_aqui, APTX_14-APTX_aqui, APTX_18-APTX_aqui, APTX_19-APTX_aqui
+        dw APTX_11-APTX_aqui, APTX_12-APTX_aqui, APTX_13-APTX_aqui, APTX_14-APTX_aqui, APTX_20-APTX_aqui, APTX_21-APTX_aqui, APTX_22-APTX_aqui, APTX_23-APTX_aqui
+        dw APTX_24-APTX_aqui, APTX_25-APTX_aqui, APTX_26-APTX_aqui, APTX_27-APTX_aqui, APTX_28-APTX_aqui
+    fin
+
+    ; el texto número n, acabado en 0, en el búfer (vale hasta la siguiente vez)
+    público función texto_de(n: nat16): puntero a byte
+        variable p: puntero a byte
+        p := dirección(búfer[0])
+        ensamblador
+            call APTX_aqui
+        APTX_aqui:
+            pop bx
+            mov si, {n}
+            shl si, 1
+            add si, bx
+            mov di, APTX_tabla-APTX_aqui
+            add si, di
+            mov si, [cs:si]
+            add si, bx
+            mov di, {p}
+        .otro:
+            mov al, [cs:si]
+            mov [di], al
+            inc si
+            inc di
+            or al, al
+            jnz .otro
+        fin
+        devolver p
+    fin
+
+    ensamblador
+    APTX_0:
+        db 59, " escribir", 95, "num: ense", 195, 177, "a AX como entero con signo, en decimal", 10
+        db "escribir", 95, "num:", 10, "    or ax, ax", 10, "    jns escribir", 95, "nat", 10, "    push ax", 10
+        db "    mov dl, ", 39, "-", 39, 10, "    mov ah, 2", 10, "    int 0x21", 10, "    pop ax", 10, "    ne"
+        db "g ax", 10, 0
+    fin
+    ensamblador
+    APTX_1:
+        db 59, " escribir", 95, "nat: ense", 195, 177, "a AX como natural, en decimal", 10, "escribir"
+        db 95, "nat:", 10, "    xor cx, cx", 10, "    mov bx, 10", 10, ".cifra:", 10, "    xor dx, dx", 10, " "
+        db "   div bx", 10, "    push dx", 10, "    inc cx", 10, "    or ax, ax", 10, "    jnz .cifra", 10
+        db ".sale:", 10, "    pop dx", 10, "    add dl, ", 39, "0", 39, 10, "    mov ah, 2", 10, "    int 0x21"
+        db 10, "    loop .sale", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_2:
+        db 59, " escribir", 95, "num32: ense", 195, 177, "a DX:AX como entero con signo de 32 bi"
+        db "ts, en decimal", 10, "escribir", 95, "num32:", 10, "    or dx, dx", 10, "    jns escribir", 95
+        db "nat32", 10, "    push ax", 10, "    push dx", 10, "    mov dl, ", 39, "-", 39, 10, "    mov ah, 2", 10
+        db "    int 0x21", 10, "    pop dx", 10, "    pop ax", 10, "    neg dx", 10, "    neg ax", 10, "    s"
+        db "bb dx, 0", 10, 0
+    fin
+    ensamblador
+    APTX_3:
+        db 59, " escribir", 95, "nat32: ense", 195, 177, "a DX:AX como natural de 32 bits, en de"
+        db "cimal", 10, "escribir", 95, "nat32:", 10, "    xor cx, cx", 10, "    mov bx, 10", 10, ".cifra:", 10
+        db "    mov si, ax", 10, "    mov ax, dx", 10, "    xor dx, dx", 10, "    div bx", 10, "    xchg"
+        db " ax, si", 10, "    div bx", 10, "    push dx", 10, "    inc cx", 10, "    mov dx, si", 10, "    m"
+        db "ov si, ax", 10, "    or si, dx", 10, "    jnz .cifra", 10, ".sale:", 10, "    pop dx", 10, "    a"
+        db "dd dl, ", 39, "0", 39, 10, "    mov ah, 2", 10, "    int 0x21", 10, "    loop .sale", 10, "    ret"
+        db 10, 0
+    fin
+    ensamblador
+    APTX_4:
+        db 59, " escribir", 95, "cad: ense", 195, 177, "a el texto acabado en 0 que hay en SI", 10
+        db "escribir", 95, "cad:", 10, "    lodsb", 10, "    or al, al", 10, "    jz .fin", 10, "    mov dl, "
+        db "al", 10, "    mov ah, 2", 10, "    int 0x21", 10, "    jmp escribir", 95, "cad", 10, ".fin:", 10, "   "
+        db " ret", 10, 0
+    fin
+    ensamblador
+    APTX_5:
+        db 59, " castel", 95, "mul32: DX:AX = DX:AX * CX:BX (los 32 bits bajos: vale con s"
+        db "igno y sin ", 195, 169, "l)", 10, "castel", 95, "mul32:", 10, "    mov si, ax", 10, "    mov di, d"
+        db "x", 10, "    mul bx", 10, "    push ax", 10, "    push dx", 10, "    mov ax, si", 10, "    mul cx"
+        db 10, "    mov cx, ax", 10, "    mov ax, di", 10, "    mul bx", 10, "    add ax, cx", 10, "    p"
+        db "op dx", 10, "    add dx, ax", 10, "    pop ax", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_6:
+        db 59, " castel", 95, "div32s: divisi", 195, 179, "n con signo de DX:AX entre CX:BX. Coc"
+        db "iente en DX:AX", 10, 59, " (hacia cero) y resto en CX:BX (con el signo del div"
+        db "idendo)", 10, "castel", 95, "div32s:", 10, "    mov si, dx", 10, "    xor si, cx", 10, "    push "
+        db "si", 10, "    push dx", 10, "    or dx, dx", 10, "    jns .a", 10, "    neg dx", 10, "    neg ax", 10
+        db "    sbb dx, 0", 10, ".a:", 10, "    or cx, cx", 10, "    jns .b", 10, "    neg cx", 10, "    neg "
+        db "bx", 10, "    sbb cx, 0", 10, ".b:", 10, "    call castel", 95, "div32u", 10, "    pop si", 10, "    o"
+        db "r si, si", 10, "    jns .c", 10, "    neg cx", 10, "    neg bx", 10, "    sbb cx, 0", 10, ".c:", 10
+        db "    pop si", 10, "    or si, si", 10, "    jns .d", 10, "    neg dx", 10, "    neg ax", 10, "    "
+        db "sbb dx, 0", 10, ".d:", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_7:
+        db 59, " castel", 95, "div32u: divisi", 195, 179, "n sin signo de DX:AX entre CX:BX. Coc"
+        db "iente en DX:AX y", 10, 59, " resto en CX:BX. (Entre cero salta la interrupci", 195
+        db 179, "n 0, como con ", 194, 171, "div", 194, 187, ".)", 10, "castel", 95, "div32u:", 10, "    or cx, "
+        db "cx", 10, "    jnz .largo", 10, "    mov cx, ax", 10, "    mov ax, dx", 10, "    xor dx, dx", 10
+        db "    div bx", 10, "    xchg ax, cx", 10, "    div bx", 10, "    mov bx, dx", 10, "    mov dx,"
+        db " cx", 10, "    xor cx, cx", 10, "    ret", 10, ".largo:", 10, "    push bp", 10, "    mov bp, 32", 10
+        db "    xor si, si", 10, "    xor di, di", 10, ".bit:", 10, "    shl ax, 1", 10, "    rcl dx, 1", 10
+        db "    rcl si, 1", 10, "    rcl di, 1", 10, "    jc .resta", 10, "    cmp di, cx", 10, "    jb "
+        db ".no", 10, "    ja .resta", 10, "    cmp si, bx", 10, "    jb .no", 10, ".resta:", 10, "    sub si"
+        db ", bx", 10, "    sbb di, cx", 10, "    inc ax", 10, ".no:", 10, "    dec bp", 10, "    jnz .bit", 10
+        db "    mov bx, si", 10, "    mov cx, di", 10, "    pop bp", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_8:
+        db 59, " castel", 95, "shl32: DX:AX desplazado CX bits a la izquierda", 10, "castel", 95, "s"
+        db "hl32:", 10, "    cmp cx, 32", 10, "    jbe .cabe", 10, "    mov cx, 32", 10, ".cabe:", 10, "    j"
+        db "cxz .fin", 10, ".otro:", 10, "    shl ax, 1", 10, "    rcl dx, 1", 10, "    loop .otro", 10, ".fi"
+        db "n:", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_9:
+        db 59, " castel", 95, "shr32: DX:AX desplazado CX bits a la derecha, metiendo cero"
+        db "s", 10, "castel", 95, "shr32:", 10, "    cmp cx, 32", 10, "    jbe .cabe", 10, "    mov cx, 32", 10
+        db ".cabe:", 10, "    jcxz .fin", 10, ".otro:", 10, "    shr dx, 1", 10, "    rcr ax, 1", 10, "    lo"
+        db "op .otro", 10, ".fin:", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_10:
+        db 59, " castel", 95, "sar32: DX:AX desplazado CX bits a la derecha, conservando e"
+        db "l signo", 10, "castel", 95, "sar32:", 10, "    cmp cx, 32", 10, "    jbe .cabe", 10, "    mov cx,"
+        db " 32", 10, ".cabe:", 10, "    jcxz .fin", 10, ".otro:", 10, "    sar dx, 1", 10, "    rcr ax, 1", 10
+        db "    loop .otro", 10, ".fin:", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_11:
+        db 59, " escribir", 95, "num: ense", 195, 177, "a EAX como entero con signo, en decimal", 10
+        db "escribir", 95, "num:", 10, "    test eax, eax", 10, "    jns escribir", 95, "nat", 10, "    push "
+        db "eax", 10, "    mov al, ", 39, "-", 39, 10, "    call escribir", 95, "car", 10, "    pop eax", 10, "    "
+        db "neg eax", 10, 0
+    fin
+    ensamblador
+    APTX_12:
+        db 59, " escribir", 95, "nat: ense", 195, 177, "a EAX como natural, en decimal", 10, "escribi"
+        db "r", 95, "nat:", 10, "    sub esp, 12", 10, "    lea edi, [esp+12]", 10, "    mov ebx, 10", 10, "."
+        db "cifra:", 10, "    xor edx, edx", 10, "    div ebx", 10, "    add dl, ", 39, "0", 39, 10, "    dec "
+        db "edi", 10, "    mov [edi], dl", 10, "    test eax, eax", 10, "    jnz .cifra", 10, "    mov e"
+        db "si, edi", 10, "    lea ecx, [esp+12]", 10, "    sub ecx, edi", 10, "    call castel", 95, "s"
+        db "alida", 10, "    add esp, 12", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_13:
+        db 59, " escribir", 95, "cad: ense", 195, 177, "a el texto acabado en 0 que hay en ESI", 10
+        db "escribir", 95, "cad:", 10, "    xor ecx, ecx", 10, ".mide:", 10, "    cmp byte [esi+ecx], 0", 10
+        db "    je .va", 10, "    inc ecx", 10, "    jmp .mide", 10, ".va:", 10, "    jmp castel", 95, "salid"
+        db "a", 10, 0
+    fin
+    ensamblador
+    APTX_14:
+        db 59, " escribir", 95, "car: ense", 195, 177, "a la letra que hay en AL", 10, "escribir", 95, "ca"
+        db "r:", 10, "    push eax", 10, "    mov esi, esp", 10, "    mov ecx, 1", 10, "    call castel", 95
+        db "salida", 10, "    pop eax", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_15:
+        db 59, " castel", 95, "salida: escribe ECX octetos desde ESI (puerto serie y panta"
+        db "lla)", 59, " con", 10, 59, " C", 95, "salida", 95, "gancho, por esa funci", 195, 179, "n: (ESI, ECX"
+        db "), con todo conservado", 10, "castel", 95, "salida:", 10, "    cmp dword [C", 95, "salida", 95
+        db "gancho], 0", 10, "    jne castel", 95, "salida", 95, "gancho", 10, "castel", 95, "salida", 95, "direct"
+        db "a:", 10, "    jecxz .fin", 10, ".otra:", 10, "    lodsb", 10, "    call castel", 95, "pon", 95, "car", 10
+        db "    loop .otra", 10, ".fin:", 10, "    ret", 10, "castel", 95, "salida", 95, "gancho:", 10, "    pusha"
+        db "d", 10, "    push ecx", 10, "    push esi", 10, "    mov eax, [C", 95, "salida", 95, "gancho]", 10, " "
+        db "   call eax", 10, "    popad", 10, "    add esi, ecx", 10, "    xor ecx, ecx", 10, "    ret", 10
+        db "    align 4, db 0", 10, "C", 95, "salida", 95, "gancho:", 10, "    dd 0", 10, 0
+    fin
+    ensamblador
+    APTX_16:
+        db 59, " castel", 95, "pon", 95, "car: la letra de AL, al puerto serie COM1 y a la pant"
+        db "alla de texto", 10, 59, " (con su cursor, C", 95, "cursor, y subiendo las l", 195, 173
+        db "neas al llegar abajo). Lo conserva todo.", 10, 59, " El puerto serie, con tope"
+        db ": si no acepta la letra (un COM1 que la BIOS deja a", 10, 59, " medias, como e"
+        db "l del Acer One 10 cuando su ACPI lo enciende), se salta", 59, " y a las", 10, 59
+        db " 16 seguidas, ya no se intenta m", 195, 161, "s (C", 95, "serie", 95, "mal).", 10, "castel", 95
+        db "pon", 95, "car:", 10, "    push edx", 10, "    push eax", 10, "    cmp dword [C", 95, "serie", 95, "ma"
+        db "l], 16", 10, "    jae .sin", 95, "serie", 10, "    push ecx", 10, "    mov ecx, 0x8000", 10, "   "
+        db " mov edx, 0x3FD", 10, ".espera:", 10, "    in al, dx", 10, "    test al, 0x20", 10, "    jnz"
+        db " .libre", 10, "    dec ecx", 10, "    jnz .espera", 10, "    inc dword [C", 95, "serie", 95, "mal"
+        db "]", 10, "    pop ecx", 10, "    jmp .sin", 95, "serie", 10, ".libre:", 10, "    pop ecx", 10, "    mov"
+        db " dword [C", 95, "serie", 95, "mal], 0", 10, "    mov eax, [esp]", 10, "    mov edx, 0x3F8", 10
+        db "    out dx, al", 10, ".sin", 95, "serie:", 10, "    pop eax", 10, "    push eax", 10, "    mov ed"
+        db "x, [C", 95, "cursor]", 10, "    cmp al, 10", 10, "    je .nueva", 10, "    cmp al, 13", 10, "    "
+        db "je .principio", 10, "    mov ah, 7", 10, "    mov [edx*2+0xB8000], ax", 10, "    inc ed"
+        db "x", 10, "    jmp .mira", 10, ".nueva:", 10, "    add edx, 80", 10, ".principio:", 10, "    push e"
+        db "cx", 10, "    mov eax, edx", 10, "    xor edx, edx", 10, "    mov ecx, 80", 10, "    div ecx"
+        db 10, "    imul edx, eax, 80", 10, "    pop ecx", 10, ".mira:", 10, "    cmp edx, 2000", 10, "  "
+        db "  jb .bien", 10, "    push esi", 10, "    push edi", 10, "    push ecx", 10, "    mov esi, 0"
+        db "xB80A0", 10, "    mov edi, 0xB8000", 10, "    mov ecx, 960", 10, "    rep movsd", 10, "    m"
+        db "ov eax, 0x07200720", 10, "    mov ecx, 40", 10, "    rep stosd", 10, "    pop ecx", 10, "   "
+        db " pop edi", 10, "    pop esi", 10, "    sub edx, 80", 10, ".bien:", 10, "    mov [C", 95, "cursor]"
+        db ", edx", 10, "    push ebx", 10, "    mov ebx, edx", 10, "    mov edx, 0x3D4", 10, "    mov a"
+        db "l, 0x0F", 10, "    out dx, al", 10, "    inc edx", 10, "    mov al, bl", 10, "    out dx, al"
+        db 10, "    dec edx", 10, "    mov al, 0x0E", 10, "    out dx, al", 10, "    inc edx", 10, "    m"
+        db "ov al, bh", 10, "    out dx, al", 10, "    pop ebx", 10, "    pop eax", 10, "    pop edx", 10, " "
+        db "   ret", 10, 0
+    fin
+    ensamblador
+    APTX_17:
+        db 59, " castel", 95, "salir: el programa acaba (con el c", 195, 179, "digo de AL): se d"
+        db "ice por el puerto", 10, 59, " 0xF4 (en QEMU, el dispositivo isa-debug-exit) y "
+        db "el procesador se para", 10, "castel", 95, "salir:", 10, "    mov edx, 0xF4", 10, "    out dx"
+        db ", al", 10, "    cli", 10, ".para:", 10, "    hlt", 10, "    jmp .para", 10, 0
+    fin
+    ensamblador
+    APTX_18:
+        db 59, " castel", 95, "salida: escribe ECX octetos desde ESI en la salida (WriteFi"
+        db "le)", 10, "castel", 95, "salida:", 10, "    push 0", 10, "    push C", 95, "escritos", 10, "    push e"
+        db "cx", 10, "    push esi", 10, "    push dword [C", 95, "salida]", 10, "    call [C", 95, "WriteFil"
+        db "e]", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_19:
+        db 59, " castel", 95, "salir: el programa acaba con el c", 195, 179, "digo de AL (ExitPr"
+        db "ocess)", 10, "castel", 95, "salir:", 10, "    movzx eax, al", 10, "    push eax", 10, "    call ["
+        db "C", 95, "ExitProcess]", 10, 0
+    fin
+    ensamblador
+    APTX_20:
+        db 59, " castel", 95, "salida: escribe ECX octetos desde ESI (la llamada al sistem"
+        db "a 1)", 10, "castel", 95, "salida:", 10, "    push ebx", 10, "    mov eax, 1", 10, "    mov ebx, e"
+        db "si", 10, "    int 0x80", 10, "    pop ebx", 10, "    ret", 10, 0
+    fin
+    ensamblador
+    APTX_21:
+        db 59, " castel", 95, "salir: el programa acaba con el c", 195, 179, "digo de AL (la lla"
+        db "mada al sistema 2)", 10, "castel", 95, "salir:", 10, "    movzx ebx, al", 10, "    mov eax, "
+        db "2", 10, "    int 0x80", 10, ".para:", 10, "    jmp .para", 10, 0
+    fin
+    ensamblador
+    APTX_22:
+        db "org 0x100000", 10, 59, " un n", 195, 186, "cleo multiboot (lo carga QEMU con -kernel"
+        db ", o GRUB): la cabecera dice", 10, 59, " d", 195, 179, "nde va cada cosa, as", 195, 173, " "
+        db "que vale tal cual, sin formato ELF", 10, "C", 95, "ini:", 10, "    jmp C", 95, "arranque", 10, " "
+        db "   align 4, db 0", 10, "C", 95, "multiboot:", 10, "    dd 0x1BADB002", 10, "    dd 0x0001000"
+        db "0", 10, "    dd 0xE4514FFE", 10, "    dd C", 95, "multiboot", 10, "    dd C", 95, "ini", 10, "    dd ", 95
+        db "datos", 95, "fin", 10, "    dd ", 95, "vacio", 95, "fin", 10, "    dd C", 95, "arranque", 10, 59, " sitio pa"
+        db "ra pedirle al cargador un modo gr", 195, 161, "fico (clase, ancho, alto y bits"
+        db 10, 59, " por punto): a cero y sin su bandera, no se pide (nucleo32/modo", 95
+        db "grafico.py)", 10, "    dd 0, 0, 0, 0", 10, 59, " (UEFI) la cabecera multiboot2 (GRU"
+        db "B EFI: ", 194, 171, "multiboot2", 194, 187, "): las mismas", 10, 59, " direcciones y la mi"
+        db "sma entrada, y la pantalla que deje el firmware (GOP", 59, 10, 59, " la etiquet"
+        db "a 5 es optativa: sin ancho ni alto, la que diga gfxpayload).", 10, 59, " Mide "
+        db "88 octetos", 59, " la suma, ya hecha: -(0xE85250D6 + 88)", 10, "    align 8, db 0", 10
+        db "C", 95, "multiboot2:", 10, "    dd 0xE85250D6, 0", 10, "    dd 88", 10, "    dd 0x17ADAED2", 10
+        db "    dw 2, 0", 10, "    dd 24", 10, "    dd C", 95, "multiboot2, C", 95, "ini, ", 95, "datos", 95, "fin"
+        db ", ", 95, "vacio", 95, "fin", 10, "    dw 3, 0", 10, "    dd 12", 10, "    dd C", 95, "arranque", 10, "    d"
+        db "d 0", 10, "    dw 5, 1", 10, "    dd 20", 10, "    dd 0, 0, 32", 10, "    dd 0", 10, "    dw 0, 0"
+        db 10, "    dd 8", 10, 59, " la tabla de descriptores: c", 195, 179, "digo (0x08) y datos"
+        db " (0x10), planos, de 4 GB", 10, "C", 95, "gdt:", 10, "    dd 0, 0", 10, "    dd 0x0000FFFF, 0"
+        db "x00CF9A00", 10, "    dd 0x0000FFFF, 0x00CF9200", 10, "C", 95, "gdtr:", 10, "    dw 23", 10, "    "
+        db "dd C", 95, "gdt", 10, "C", 95, "mb", 95, "magia:", 10, "    dd 0", 10, "C", 95, "mb", 95, "info:", 10, "    dd 0", 10, "C", 95
+        db "cursor:", 10, "    dd 0", 10, "C", 95, "serie", 95, "mal:", 10, "    dd 0", 10, "C", 95, "arranque:", 10, "    c"
+        db "li", 10, "    mov [C", 95, "mb", 95, "magia], eax", 10, "    mov [C", 95, "mb", 95, "info], ebx", 10, "    "
+        db "lgdt [C", 95, "gdtr]", 10, "    jmp 0x08:C", 95, "plano", 10, "C", 95, "plano:", 10, "    mov ax, 0x10"
+        db 10, "    mov ds, ax", 10, "    mov es, ax", 10, "    mov fs, ax", 10, "    mov gs, ax", 10, " "
+        db "   mov ss, ax", 10, "    mov esp, C", 95, "pila", 95, "fin", 10, "    cld", 10, 0
+    fin
+    ensamblador
+    APTX_23:
+        db 59, " la pantalla, en blanco", 59, " y el puerto serie COM1 a 115200, 8N1", 10, "   "
+        db " mov edi, 0xB8000", 10, "    mov ecx, 1000", 10, "    mov eax, 0x07200720", 10, "    re"
+        db "p stosd", 10, "    mov edx, 0x3F9", 10, "    xor al, al", 10, "    out dx, al", 10, "    mov"
+        db " edx, 0x3FB", 10, "    mov al, 0x80", 10, "    out dx, al", 10, "    mov edx, 0x3F8", 10, " "
+        db "   mov al, 1", 10, "    out dx, al", 10, "    mov edx, 0x3F9", 10, "    xor al, al", 10, "  "
+        db "  out dx, al", 10, "    mov edx, 0x3FB", 10, "    mov al, 3", 10, "    out dx, al", 10, "   "
+        db " mov edx, 0x3FA", 10, "    mov al, 0xC7", 10, "    out dx, al", 10, "    mov edx, 0x3FC"
+        db 10, "    mov al, 3", 10, "    out dx, al", 10, 0
+    fin
+    ensamblador
+    APTX_24:
+        db "org 0x40000000", 10, 59, " un programa de usuario de Hispa-Pentium (anillo 3, "
+        db "en su propio espacio de", 10, 59, " direcciones): el n", 195, 186, "cleo lo carga en"
+        db " 0x40000000", 59, " la cabecera le dice hasta", 10, 59, " d", 195, 179, "nde llega lo que"
+        db " hay en el archivo y hasta d", 195, 179, "nde lo que empieza a cero", 10, "C", 95, "ini:"
+        db 10, "    jmp C", 95, "arranque", 10, "    align 4, db 0", 10, "C", 95, "usuario:", 10, "    dd 0x33"
+        db "555048", 10, "    dd C", 95, "ini", 10, "    dd ", 95, "datos", 95, "fin", 10, "    dd ", 95, "vacio", 95, "fin", 10
+        db "    dd C", 95, "arranque", 10, 59, " (la pila la pone el n", 195, 186, "cleo, arriba de l"
+        db "a zona del programa, y crece sola)", 10, "C", 95, "arranque:", 10, "    cld", 10, 0
+    fin
+    ensamblador
+    APTX_25:
+        db 59, " (lo dem", 195, 161, "s ya lo ha preparado el n", 195, 186, "cleo)", 10, 0
+    fin
+    ensamblador
+    APTX_26:
+        db "org 0x400E00", 10, 59, " un programa Win32 de consola (PE): las cabeceras, a m"
+        db "ano, y una sola secci", 195, 179, "n", 10, 59, " en 0x401000 con el c", 195, 179, "digo, l"
+        db "os datos y, detr", 195, 161, "s, lo que empieza a cero", 10, "P", 95, "mz:", 10, "    db 77, "
+        db "90", 10, "    times 58 db 0", 10, "    dd 64", 10, "    db 80, 69, 0, 0", 10, "    dw 0x014C"
+        db 10, "    dw 1", 10, "    dd 0, 0, 0", 10, "    dw 224", 10, "    dw 0x0103", 10, "    dw 0x010"
+        db "B", 10, "    db 1, 0", 10, "    dd P", 95, "arch", 95, "fin-P", 95, "texto", 10, "    dd 0, 0", 10, "    dd"
+        db " C", 95, "arranque-0x400000", 10, "    dd 0x1000, 0x1000", 10, "    dd 0x400000", 10, "    d"
+        db "d 0x1000, 0x200", 10, "    dw 4, 0, 0, 0, 4, 0", 10, "    dd 0", 10, "    dd (", 95, "vacio", 95
+        db "fin-P", 95, "texto+0x1FFF)/0x1000*0x1000", 10, "    dd 0x200", 10, "    dd 0", 10, "    dw 3"
+        db ", 0", 10, "    dd 0x100000, 0x1000, 0x100000, 0x1000", 10, "    dd 0, 16", 10, "    dd "
+        db "0, 0", 10, "    dd P", 95, "imp-0x400000, P", 95, "imp", 95, "fin-P", 95, "imp", 10, "    times 28 dd "
+        db "0", 10, "    db 46, 116, 101, 120, 116, 0, 0, 0", 10, "    dd ", 95, "vacio", 95, "fin-P", 95, "t"
+        db "exto", 10, "    dd 0x1000", 10, "    dd P", 95, "arch", 95, "fin-P", 95, "texto", 10, "    dd 0x200", 10
+        db "    dd 0, 0, 0", 10, "    dd 0xE0000060", 10, "    align 512, db 0", 10, "P", 95, "texto:", 10
+        db "C", 95, "arranque:", 10, "    cld", 10, 0
+    fin
+    ensamblador
+    APTX_27:
+        db "    push -11", 10, "    call [C", 95, "GetStdHandle]", 10, "    mov [C", 95, "salida], eax", 10
+        db 0
+    fin
+    ensamblador
+    APTX_28:
+        db 59, " lo que se importa de KERNEL32: lo que usa el arranque (GetStdHandle,"
+        db 10, 59, " WriteFile y ExitProcess) y lo que hace falta para archivos, argum"
+        db "entos y", 10, 59, " memoria (biblioteca32/hw32): un bloque ", 194, 171, "ensamblador"
+        db 194, 187, " llama a cualquiera", 10, 59, " con ", 194, 171, "call [C", 95, "nombre]", 194, 187, 10
+        db "    align 4, db 0", 10, "P", 95, "imp:", 10, "    dd P", 95, "ilt-0x400000, 0, 0, P", 95, "dll-0x"
+        db "400000, P", 95, "iat-0x400000", 10, "    dd 0, 0, 0, 0, 0", 10, "P", 95, "imp", 95, "fin:", 10, "P", 95, "i"
+        db "lt:", 10, "    dd P", 95, "h1-0x400000", 10, "    dd P", 95, "h2-0x400000", 10, "    dd P", 95, "h3-0x"
+        db "400000", 10, "    dd P", 95, "h4-0x400000", 10, "    dd P", 95, "h5-0x400000", 10, "    dd P", 95, "h6"
+        db "-0x400000", 10, "    dd P", 95, "h7-0x400000", 10, "    dd P", 95, "h8-0x400000", 10, "    dd P", 95
+        db "h9-0x400000", 10, "    dd P", 95, "h10-0x400000", 10, "    dd P", 95, "h11-0x400000", 10, "    dd"
+        db " 0", 10, "P", 95, "iat:", 10, "C", 95, "GetStdHandle:", 10, "    dd P", 95, "h1-0x400000", 10, "C", 95, "WriteFi"
+        db "le:", 10, "    dd P", 95, "h2-0x400000", 10, "C", 95, "ExitProcess:", 10, "    dd P", 95, "h3-0x400000"
+        db 10, "C", 95, "ReadFile:", 10, "    dd P", 95, "h4-0x400000", 10, "C", 95, "CreateFileA:", 10, "    dd P", 95
+        db "h5-0x400000", 10, "C", 95, "CloseHandle:", 10, "    dd P", 95, "h6-0x400000", 10, "C", 95, "SetFilePoi"
+        db "nter:", 10, "    dd P", 95, "h7-0x400000", 10, "C", 95, "DeleteFileA:", 10, "    dd P", 95, "h8-0x4000"
+        db "00", 10, "C", 95, "GetCommandLineA:", 10, "    dd P", 95, "h9-0x400000", 10, "C", 95, "GetModuleFileNa"
+        db "meA:", 10, "    dd P", 95, "h10-0x400000", 10, "C", 95, "VirtualAlloc:", 10, "    dd P", 95, "h11-0x40"
+        db "0000", 10, "    dd 0", 10, "C", 95, "salida:", 10, "    dd 0", 10, "C", 95, "escritos:", 10, "    dd 0", 10, "P", 95
+        db "dll:", 10, "    db ", 39, "KERNEL32.dll", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h1:", 10, "    "
+        db "dw 0", 10, "    db ", 39, "GetStdHandle", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h2:", 10, "    "
+        db "dw 0", 10, "    db ", 39, "WriteFile", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h3:", 10, "    dw "
+        db "0", 10, "    db ", 39, "ExitProcess", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h4:", 10, "    dw 0"
+        db 10, "    db ", 39, "ReadFile", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h5:", 10, "    dw 0", 10, " "
+        db "   db ", 39, "CreateFileA", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h6:", 10, "    dw 0", 10, "  "
+        db "  db ", 39, "CloseHandle", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h7:", 10, "    dw 0", 10, "   "
+        db " db ", 39, "SetFilePointer", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h8:", 10, "    dw 0", 10, " "
+        db "   db ", 39, "DeleteFileA", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h9:", 10, "    dw 0", 10, "  "
+        db "  db ", 39, "GetCommandLineA", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h10:", 10, "    dw 0", 10
+        db "    db ", 39, "GetModuleFileNameA", 39, ", 0", 10, "    align 2, db 0", 10, "P", 95, "h11:", 10, "    "
+        db "dw 0", 10, "    db ", 39, "VirtualAlloc", 39, ", 0", 10, "    align 512, db 0", 10, "P", 95, "arch", 95, "f"
+        db "in:", 10, 0
+    fin
+
+fin Apoyotx.

@@ -588,16 +588,38 @@ compila el núcleo; se compila a sí mismo hasta el punto fijo con 8 y con 4 MB
 > compartido (`m("...")`, `escribir("...")`) lo gasta: si solo hace falta en 32
 > o 64 bits, va en `Medidas` (vacío en la de 16), como `TXT_MEM_...`.
 >
-> **Propuesta (sin hacer):** sacar del segmento de datos los textos grandes que
-> casi nunca se usan. Lo más barato: el ensamblador de las rutinas de apoyo
-> (`apoyo.cas`, unos 15 K) en un bloque `ensamblador` del segmento de código de
-> Apoyo, leído con `leer_byte` desde ese segmento (una función de dos líneas
-> que dé su `cs`): sin cambiar el lenguaje ni lo que sale (la parte 6 lo
-> comprueba), y con 15 K de aire. Otras: los mensajes de error en un archivo
-> (CASTEL.MSG) leído al fallar, o dar al compilador un `modelo` con datos
-> lejanos; y, para que no vuelva a pasar a ciegas, que la parte 6 diga cuánto
-> segmento de datos queda (la cabecera del .EXE lo dice) y falle por debajo
-> de un margen.
+> **Hecho (CASTEL16-AIRE, 07/12/2026).** Los textos de las rutinas de apoyo y
+> del arranque de 32 bits van en el módulo `Apoyotx`: en el CASTEL de 16 bits
+> (`compilador/apoyotx.cas`), en su **segmento de código**, en bloques
+> `ensamblador` con `db`, y `texto_de(n)` copia el texto n a un búfer (de
+> 1.785 octetos, el del mayor) con `mov al, [cs:si]`; dónde está cada uno, por
+> una tabla de distancias a una etiqueta cuyo sitio en CS da un `call` seguido
+> de `pop` (así no hace falta saber qué segmento le toca al módulo). En 32 y 64
+> bits, `compilador/32/apoyotx.cas`, con los textos como siempre (la buscan
+> antes, como Medidas; las pruebas la copian a C32 y C64). Los dos los escribe
+> `haz_apoyo.py`. Lo que sale no cambia (los programas, octeto a octeto; solo
+> cambia el propio CASTEL.EXE): el segmento de datos baja de **1.710 a 914
+> párrafos** (de 27.360 a 14.624 octetos) y la pila pasa de **38.176 a 50.912
+> octetos**. La parte 6 lo vigila: lee en la cabecera de CASTEL.EXE cuánto
+> queda para la pila y falla si son menos de **40.960 octetos** (AZAR32P, la
+> cuenta más honda de las pruebas, necesita unos 38,1 K: salía mal con 38.048
+> y bien con 38.176). Ojo: el segmento de datos sigue pidiendo sus 64 K (con
+> la pila), así que el programa entero crece lo que crece el código (~13 K), y
+> en 640 K ya no quedaba para las tablas: el árbol del CASTEL de 16 bits pasa
+> de 160 K a 128 K (8.192 nudos; compilándose a sí mismo gasta 4.647, el 57 %).
+> Lo grande se compila con CASTEL32, y el de 16 bits lo dice: cuando no le
+> caben el árbol, los nombres, los textos o lo declarado, sale «programa
+> demasiado grande para CASTEL de 16 bits: compílelo con CASTEL32 (no hay
+> memoria: …)» (Medidas, `TXT_GRANDE`; en 32 y 64 bits, vacío: lo de siempre).
+> Y en `texto_de` las cuentas con etiquetas van solo donde no hay forma corta
+> (`mov di, APTX_tabla-APTX_aqui` y los `dw`): con `[cs:si+APTX_tabla-...]`,
+> NASM ponía el desplazamiento de un octeto y ENSAMBLA de dos. Los `db` van
+> con lo imprimible entre comillas (en números, ~45 K de bloques `ensamblador`
+> llenaban la tabla de textos del CASTEL de 16 bits al compilarse a sí mismo)
+> y el `_` como número (95), para que `escribir_num` y las demás no se lean en
+> los textos y no se añadan a CASTEL.EXE sin hacer falta. Lo que queda por
+> hacer si algún día hace falta más: los mensajes de error en un archivo, o un
+> `modelo` con datos lejanos.
 
 ### El arranque y el punto fijo
 

@@ -1009,11 +1009,11 @@ módulo Programa
         sl("cpu 386")
         sl("bits 32")
         si es_núcleo entonces
-            s(ARRANQUE_NUCLEO)
+            s(texto_apoyo(ARRANQUE_NUCLEO))
         sino si es_usuario entonces
-            s(ARRANQUE_USUARIO)
+            s(texto_apoyo(ARRANQUE_USUARIO))
         sino
-            s(ARRANQUE_HISPA32)
+            s(texto_apoyo(ARRANQUE_HISPA32))
         fin
         si vacío o plano_bin entonces
             sl("    mov edi, _vacio")
@@ -1022,11 +1022,11 @@ módulo Programa
             sl("    rep stosb")
         fin
         si es_núcleo entonces
-            s(ARRANQUE_NUCLEO2)
+            s(texto_apoyo(ARRANQUE_NUCLEO2))
         sino si es_usuario entonces
-            s(ARRANQUE_USUARIO2)
+            s(texto_apoyo(ARRANQUE_USUARIO2))
         sino
-            s(ARRANQUE_HISPA32_2)
+            s(texto_apoyo(ARRANQUE_HISPA32_2))
         fin
         sl("    call F_principal")
         si f_tret(pr) = T_NADA entonces sl("    xor eax, eax") fin
@@ -1066,7 +1066,7 @@ módulo Programa
             sl("    align 4, db 0")
             sl("_datos_fin:")
         sino
-            s(ARRANQUE_HISPA32_IMP)
+            s(texto_apoyo(ARRANQUE_HISPA32_IMP))
         fin
         sl("")
         sl("; ---- sin valor inicial: no van en el archivo; a cero al arrancar ----")
