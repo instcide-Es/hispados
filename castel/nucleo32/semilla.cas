@@ -933,6 +933,40 @@ módulo Semilla
     ; y se pone otra, a la otra. En el TravelMate 632XV el CD Pentium-1 no
     ; dejó ARRANQUE.TXT: solo se probaba dos veces, al arrancar. Los dos
     ; primeros minutos, cada segundo; luego, hasta la media hora, cada 5 s.
+    ; (CD-USB-2.3) EL NÚCLEO DE PRUEBAS, SIN GRABAR NADA. Con el sistema
+    ; instalado en el disco, si una memoria USB trae \PRUEBA\NUCLEO.BIN se
+    ; copia solo a \PRUEBA\NUCLEO.BIN del disco (en cuanto la memoria se ve,
+    ; aunque tarde) y se avisa. El menú de arranque del disco lo ofrece
+    ; entonces en su segunda entrada, «NUCLEO DE PRUEBAS» (uinstala.cas); la
+    ; de por omisión sigue siendo el núcleo bueno.
+    variable prueba_mirada: arreglo [MAX_UNIDADES] de bool
+    función trae_prueba()
+        variable u, r: nat32
+        variable d: arreglo [2] de nat32
+        si del_sistema >= MAX_UNIDADES entonces devolver fin
+        si no instalado() entonces devolver fin
+        para u desde 0 hasta MAX_UNIDADES - 2 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y u <> del_sistema entonces
+                si no prueba_mirada[u] y discos[unidades[u].disco].clase = DE_USB entonces
+                    prueba_mirada[u] := cierto
+                    r := I2cacpi.copia_archivo(u, "\\PRUEBA\\NUCLEO.BIN", del_sistema, "\\PRUEBA\\NUCLEO.BIN")
+                    d[0] := unidades[u].letra
+                    d[1] := unidades[del_sistema].letra
+                    si r = 1 entonces
+                        apunta("prueba: el núcleo de pruebas de %c:\\PRUEBA\\NUCLEO.BIN, copiado a %c:\\PRUEBA\\NUCLEO.BIN: reinicie y elija «NUCLEO DE PRUEBAS» en el menú de arranque\n", d)
+                        Usbcal.aviso_del_arranque("Núcleo de pruebas copiado: reinicie y elija NUCLEO DE PRUEBAS")
+                    sino si r = 0 entonces
+                        apunta("prueba: el núcleo de pruebas de %c: ya es el que hay en %c:\\PRUEBA\n", d)
+                    sino si r = 3 entonces
+                        apunta("prueba: no se ha podido copiar el núcleo de pruebas de %c: a %c:\\PRUEBA\\NUCLEO.BIN\n", d)
+                    fin
+                fin
+            sino
+                prueba_mirada[u] := falso
+            fin
+        fin
+    fin
+
     función registro_luego(nada: nat32)
         variable s, visto: nat32
         variable había: bool
@@ -952,6 +986,7 @@ módulo Semilla
                 I2chid.enseña_estado()          ; (I2CHID)
             fin
             si s = 40 entonces resumen_equipo() fin     ; (BAY-TRAIL)
+            trae_prueba()                               ; (CD-USB-2.3) el núcleo de pruebas de una memoria USB, al disco
             si s = 45 o s = 150 entonces Usb.sondea() fin        ; (CD-USB-2.2) «sondaohci»: otra vez, ya con lo enchufado enumerado
             si no registro_cabe() entonces había := falso fin      ; (la unidad se ha ido, o aún no ha llegado: a la que llegue, entero)
             si registro_largo <> visto o no había entonces
@@ -2047,6 +2082,7 @@ módulo Semilla
             args_instalar[0] := 0
             si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces concatenar(args_instalar, "sinacpi ") fin
             si buscar(línea_del_cargador(), "registro") <> nulo entonces concatenar(args_instalar, "registro ") fin
+            si buscar(línea_del_cargador(), "hidwindows") <> nulo entonces concatenar(args_instalar, "hidwindows ") fin     ; (CD-USB-2.3)
             si buscar(línea_del_cargador(), "sin8042") <> nulo o meter_puerto(0x64) = 0xFF entonces concatenar(args_instalar, "sin8042 ") fin
             ; y «sdhci=...» (las controladoras SD/eMMC de «modo ACPI» dadas a mano:
             ; sin \SDHCI.TXT, lo instalado las lleva en su línea)

@@ -76,6 +76,58 @@ for p in $SOCORRO; do MOD="$MOD  module /SOCORRO/$p.BIN $p.BIN
 MOD="$MOD  module /SOCORRO/LEEME.TXT LEEME.TXT
 "
 
+# 2b) (CD 2.3) EL INSTALADOR: con MEMORIA=imagen, todo lo que la entrada
+#     «Instalar» de esa memoria carga como módulos (los programas, la oficina,
+#     los paquetes, el arranque del disco: BOOT.IMG y CORE.IMG...) va también
+#     en el CD, con el núcleo de ESTE CD (será C:\HISPA\NUCLEO.BIN), el
+#     INSTALAR.BIN de este árbol (las confirmaciones, sin letras: uinstala.cas),
+#     MEDIO.TXT («CD»: se instala desde el CD) y lo del núcleo de pruebas (la
+#     carpeta C:\PRUEBA y el icono que lo baja por la red).
+INSTALA=
+if [ -n "${MEMORIA:-}" ]; then
+  mcopy -n -i "$MEMORIA@@$INI" ::boot/grub/grub.cfg $W/memoria.cfg
+  python3 -I - $W/memoria.cfg > $W/instala.lst <<'PY'
+import sys
+dentro = False
+for l in open(sys.argv[1], encoding='latin-1'):
+    t = l.strip()
+    if t.startswith('multiboot /SEMILLA.BIN instalar'):
+        dentro = True; continue
+    if dentro:
+        if t.startswith('module /'):
+            _, ruta, nombre = t.split()
+            print(ruta, nombre)
+        else:
+            break
+PY
+  [ -s $W/instala.lst ] || { echo "hacer.sh: la memoria no trae la entrada de instalar"; exit 1; }
+  python3 -I $N32/../ccastel.py $N32/uinstala.cas -o $W/uinstala.asm > /dev/null
+  nasm -f bin $W/uinstala.asm -o $W/INSTALAR.BIN
+  while read -r ruta nombre; do
+    d=$W/cd$(dirname "$ruta"); mkdir -p "$d"
+    case "$nombre" in
+      NUCLEO.BIN) ;;                                  # (el de este CD: ESCRIT8.BIN)
+      INSTALAR.BIN) cp $W/INSTALAR.BIN "$W/cd$ruta" ;;
+      *) [ -f "$W/cd$ruta" ] || mcopy -n -i "$MEMORIA@@$INI" "::${ruta#/}" "$W/cd$ruta" ;;
+    esac
+    INSTALA="$INSTALA  module $ruta $nombre
+"
+  done < $W/instala.lst
+  grep -q ' INSTALAR.BIN$' $W/instala.lst || { cp $W/INSTALAR.BIN $W/cd/INSTALAR.BIN; INSTALA="$INSTALA  module /INSTALAR.BIN INSTALAR.BIN
+"; }
+  mkdir -p $W/cd/INSTALA
+  printf 'CD\r\n' > $W/cd/INSTALA/MEDIO.TXT
+  # el núcleo de pruebas: la carpeta C:\PRUEBA (con su LEEME) y el icono «por la red»
+  sed "s/@VERSION@/$VERSION/g" $AQUI/PRUEBA.TXT | iconv -f UTF-8 -t CP437 | sed 's/$/\r/' > $W/cd/INSTALA/PRUEBA.TXT
+  printf 'nombre=Bajar el nucleo de pruebas (por la red)\r\nprograma=\\HISPA\\DESCARGA.BIN\r\nargumentos=%s C:\\PRUEBA\\NUCLEO.BIN\r\nescritorio=si\r\ntipo=Sistema\r\n' "${URL_PRUEBA:-https://actualiza.hispados.es/pruebas/travelmate/NUCLEO.BIN}" > $W/cd/INSTALA/PRUEBA.MNU
+  printf 'PRUEBA.TXT=PRUEBA\r\nPRUEBA.MNU=HISPA\\MENU\r\n' >> $W/cd/INSTALA/CARPETAS.TXT
+  INSTALA="$INSTALA  module /INSTALA/MEDIO.TXT MEDIO.TXT
+  module /INSTALA/PRUEBA.TXT PRUEBA.TXT
+  module /INSTALA/PRUEBA.MNU PRUEBA.MNU
+"
+  echo "hacer.sh: el instalador, con $(wc -l < $W/instala.lst) archivos de $MEMORIA"
+fi
+
 # 3) el menú de GRUB (sin acentos: la pantalla de texto de la BIOS)
 # (EXTRA="usbprueba=tecladoid": algo más en todas las líneas, para las pruebas)
 # («hidwindows»: los teclados y ratones USB, como los prepara Windows: usbhid.cas)
@@ -111,6 +163,9 @@ G
   entrada "El interprete de ordenes de la memoria USB (modo texto)" SEMILLA.BIN "ordenes $U"
   entrada "La consola del nucleo (modo texto): dice el USB y los discos que encuentra" SEMILLA.BIN "$U"
   entrada "Sin la memoria USB: solo lo poco que trae el CD (de socorro)" ESCRIT8.BIN "escritorio unidad=M escritura=usb registro"
+  if [ -n "$INSTALA" ]; then
+    printf 'menuentry "INSTALAR Hispa-Pentium en el disco duro de este equipo (pregunta dos veces antes de borrar nada)" {\n  multiboot /SEMILLA.BIN instalar unidad=M registro hidwindows sondaohci\n%s  boot\n}\n' "$INSTALA"
+  fi
   cat <<'G'
 menuentry "Ver los modos de video que da la BIOS de este equipo" {
   insmod videoinfo
