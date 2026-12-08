@@ -2362,7 +2362,7 @@ si sin_poder <> 0 entonces
 
     función manda_informe()
         variable r: Respuesta_https
-        variable c, e, ip, k, i, perdidas: nat32
+        variable c, e, ip, k, i, perdidas, t_envío: nat32
         variable núm: arreglo [24] de byte
         variable mot: arreglo [240] de byte
         fue_enviado := falso
@@ -2393,8 +2393,10 @@ si sin_poder <> 0 entonces
         dd[1] := n_utf8
         imprimir("disposit: informe: lo mando a %s (%u octetos)\n", dd)
         sin_galletas := cierto
+        t_envío := tics()
         c := https_post(servidor, "text/plain; charset=utf-8", envío_utf8, n_utf8, respuesta, 1000, r)
         https_cerrar()
+        t_envío := (tics() - t_envío) div 100
         ; (0.8.21) LA VÍA DE RESERVA. En el Acer TravelMate 632XV, ACTUALIZAR
         ; bajaba bien (va por http a actualiza.hispados.es) y el informe, por
         ; https a hispados.es, no llegaba ni a salir (en el servidor no constaba
@@ -2410,6 +2412,9 @@ si sin_poder <> 0 entonces
             si e = TIEMPO o e = TLS_SIN_HORA o e = TLS_CERTIFICADO o e = TLS_FALLO o e = SIN_TLS o e = 0 entonces
                 si e = 0 entonces e := HTTPS_NO_VALE fin
                 motivo_red(e, motivo_segura)
+                ; (y cuánto ha tardado en rendirse: para saber si es el tope de tiempo)
+                dd[0] := t_envío
+                formatear(dirección(motivo_segura[longitud(motivo_segura)]), 40, ", a los %u s", dd)
                 imprimir1("disposit: informe: por la conexión segura no va (%s): se prueba sin cifrar, por actualiza.hispados.es\n", nat32(dirección(motivo_segura[0])))
                 c := https_post(SERVIDOR_RESERVA, "text/plain; charset=utf-8", envío_utf8, n_utf8, respuesta, 1000, r)
                 https_cerrar()
