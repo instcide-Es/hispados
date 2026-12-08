@@ -96,7 +96,10 @@ mira "sin cable (el aviso NETWORK_CONNECTION a 0): «enlace: no» e IPCONFIG lo 
   "red: red USB: el adaptador dice que no hay enlace (¿el cable?)$" "red: enlace: no (el adaptador de red USB: ¿el cable?)$" \
   "^  Enlace  . . . . . . . : no (¿está enchufado el cable?)$" "red: red USB: el adaptador dice que hay enlace (cable)$" \
   "^    Paquetes: enviados = 2, recibidos = 2, perdidos = 0"
-[ "$(grep -c '^red: DHCP: IP 10.0.2.15' $S)" -ge 2 ] && ok "sin cable y con cable: DHCP las dos veces" || ko "sin cable y con cable: DHCP no va otra vez"
+# (sin «^»: el de mentira pone el cable en cuanto sale «Lo pone», que es al
+# teclear «eco Lo pone»; si DHCP acaba después de que el intérprete escriba
+# «C:\>», su línea sale pegada a él por el puerto serie: «C:\>red: DHCP: IP ...»)
+[ "$(grep -c 'red: DHCP: IP 10\.0\.2\.15,' $S)" -ge 2 ] && ok "sin cable y con cable: DHCP las dos veces" || ko "sin cable y con cable: DHCP no va otra vez"
 sin_fallos enl "sin cable y con cable"
 cp $K/d.img $K/pci.img
 rtl pci
