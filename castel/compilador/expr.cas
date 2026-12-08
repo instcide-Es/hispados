@@ -13,7 +13,7 @@
 ; =============================================================================
 módulo Expr
 
-    importar Base, Tablas, Cuentas, Tipos, Salida, Textos, Gen64
+    importar Medidas, Base, Tablas, Cuentas, Tipos, Salida, Textos, Gen64
 
     público constante TXT = 120                 ; lo que ocupa un texto de operando
     constante MAX_ARGS = 40
@@ -159,7 +159,7 @@ módulo Expr
         r.off := 0
     fin
 
-    función punt_a_bx(obj: nat16, emitir: bool, ref r: Lugar): bool
+    función punt_a_bx(obj: RefNudo, emitir: bool, ref r: Lugar): bool
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         si no emitir entonces devolver falso fin
@@ -201,18 +201,20 @@ módulo Expr
         fin
     fin
 
-    función carga_reg(reg: puntero a byte, e: nat16)
+    función carga_reg(reg: puntero a byte, e: RefNudo)
         variable t: arreglo [TXT] de byte
         opnd(e, t)
         em4("mov ", reg, ", ", t)
     fin
 
-    público función lugar_de(e: nat16, emitir: bool, ref r: Lugar): bool
+    público función lugar_de(e: RefNudo, emitir: bool, ref r: Lugar): bool
         variable k: byte
         si en64 entonces devolver l64_lugar_de(e, emitir, r) fin
         si plano entonces devolver lugar32_de(e, emitir, r) fin
         variable v: Var
-        variable to, est, obj, idx, tam, off, tc: nat16
+        variable to, est: nat16
+        variable obj, idx: RefNudo
+        variable tam, off, tc: nat16
         variable ci: N64
         variable hay_ci, bien: bool
         variable q: Lugar
@@ -339,14 +341,14 @@ módulo Expr
     fin
 
     ; el texto del lugar de e (generando lo que haga falta para llegar)
-    público función lugar(e: nat16, t: puntero a byte)
+    público función lugar(e: RefNudo, t: puntero a byte)
         variable r: Lugar
         lugar_de(e, cierto, r)
         texto_lugar(r, t)
     fin
 
     ; el lugar de e si no hace falta código para llegar a él; si no, falso
-    público función lugar_fijo(e: nat16, t: puntero a byte): bool
+    público función lugar_fijo(e: RefNudo, t: puntero a byte): bool
         variable r: Lugar
         si no es_lugar(e) entonces devolver falso fin
         si no lugar_de(e, falso, r) entonces devolver falso fin
@@ -355,11 +357,11 @@ módulo Expr
     fin
 
     ; ¿se llega al lugar de e sin gastar AX?
-    público función limpio(e: nat16): bool
+    público función limpio(e: RefNudo): bool
         variable k: byte
         si en64 entonces devolver l64_limpio(e) fin
         si plano entonces devolver limpio32(e) fin
-        variable obj, idx: nat16
+        variable obj, idx: RefNudo
         k := nk(e)
         si k = K_REF entonces devolver cierto fin
         si k = K_CAMPO entonces
@@ -391,10 +393,11 @@ módulo Expr
         n2t(n, dirección(t[2]))
     fin
 
-    público función inmediato(e: nat16, t: puntero a byte): bool
+    público función inmediato(e: RefNudo, t: puntero a byte): bool
         variable c: N64
         variable k: byte
-        variable r, a: nat16
+        variable r: nat16
+        variable a: RefNudo
         variable q: Lugar
         variable buf: arreglo [TXT] de byte
         si en64 entonces devolver l64_inmediato(e, t) fin
@@ -452,7 +455,7 @@ módulo Expr
 
     ; el operando de e: un inmediato (devuelve 0) o memoria directa (1 o 2,
     ; su tamaño); -1 si e no es tan sencillo
-    público función opnd(e: nat16, t: puntero a byte): ent16
+    público función opnd(e: RefNudo, t: puntero a byte): ent16
         variable r: arreglo [TXT] de byte
         si en64 entonces devolver l64_opnd(e, t) fin
         si plano entonces devolver opnd32p(e, t) fin
@@ -475,7 +478,7 @@ módulo Expr
 
     ; (baja, alta) si e vale tal cual como operando de 32 bits: una constante,
     ; una variable de 32 bits en sitio fijo o una natural de 16 (con 0 arriba)
-    público función opnd32(e: nat16, baja: puntero a byte, alta: puntero a byte): bool
+    público función opnd32(e: RefNudo, baja: puntero a byte, alta: puntero a byte): bool
         variable c: N64
         variable t: nat16
         variable r: Lugar
@@ -506,7 +509,7 @@ módulo Expr
         devolver falso
     fin
 
-    público función simple16(e: nat16): bool
+    público función simple16(e: RefNudo): bool
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         tm := opnd(e, t)
@@ -517,7 +520,7 @@ módulo Expr
     ;  Saltos según una condición
     ; -------------------------------------------------------------------------
     ; salta a destino si la condición e vale «si»; si no, sigue
-    público función salta(e: nat16, destino: nat16, si_: bool)
+    público función salta(e: RefNudo, destino: nat16, si_: bool)
         variable t, l_: nat16
         si en64 entonces
             l64_salta(e, destino, si_)
@@ -603,8 +606,11 @@ módulo Expr
     fin
 
     ; deja las banderas de comparar e.a con e.b; da la condición del salto
-    función compara(e: nat16): byte
-        variable a, b, ta, tb, x, tx: nat16
+    función compara(e: RefNudo): byte
+        variable a, b: RefNudo
+        variable ta, tb: nat16
+        variable x: RefNudo
+        variable tx: nat16
         variable op, cc: byte
         variable signo, hay_ib, hay_cb, es8a, igualdad: bool
         variable ib, txb, txa, t: arreglo [TXT] de byte
@@ -706,8 +712,9 @@ módulo Expr
     fin
 
     ; comparar dos números de 32 bits (los de 16 se ensanchan antes)
-    función compara32(e: nat16, signo: bool): byte
-        variable a, b, x, l_: nat16
+    función compara32(e: RefNudo, signo: bool): byte
+        variable a, b, x: RefNudo
+        variable l_: nat16
         variable op, cc: byte
         variable baja, alta: arreglo [TXT] de byte
         variable c: N64
@@ -776,7 +783,7 @@ módulo Expr
     ;  Expresiones: el valor, a AX
     ; -------------------------------------------------------------------------
     ; como gen_expr, pero solo se promete AL (para guardar en un byte)
-    público función gen_al(e: nat16)
+    público función gen_al(e: RefNudo)
         variable t: nat16
         variable tx: arreglo [TXT] de byte
         variable i: byte
@@ -797,7 +804,7 @@ módulo Expr
         fin
     fin
 
-    público función gen_expr(e: nat16)
+    público función gen_expr(e: RefNudo)
         si en64 entonces
             l64_expr(e)
             devolver
@@ -871,7 +878,7 @@ módulo Expr
 
     ; el valor de e como número de 32 bits, a DX:AX (DX, la palabra alta). Los
     ; de 16 y 8 bits se ensanchan: con el signo los ent16, con ceros los demás
-    público función gen_expr32(e: nat16)
+    público función gen_expr32(e: RefNudo)
         variable t: nat16
         variable c: N64
         variable k, i: byte
@@ -918,7 +925,7 @@ módulo Expr
     fin
 
     ; a -> DX:AX y b -> CX:BX
-    función dos32(a: nat16, b: nat16)
+    función dos32(a: RefNudo, b: RefNudo)
         variable baja, alta: arreglo [TXT] de byte
         variable hay: bool
         hay := opnd32(b, baja, alta)
@@ -977,9 +984,10 @@ módulo Expr
     ; Una cuenta de 32 bits: el resultado, a DX:AX. Sumar, restar y los bits
     ; van a dos palabras con el acarreo; multiplicar, dividir y desplazar con una
     ; cuenta que no se sabe al compilar, con las rutinas de apoyo castel_*
-    función gen_arit32(e: nat16)
+    función gen_arit32(e: RefNudo)
         variable op: byte
-        variable a, b, ta, tb: nat16
+        variable a, b: RefNudo
+        variable ta, tb: nat16
         variable cb: N64
         variable hay_cb: bool
         variable rut, i1, i2: puntero a byte
@@ -1110,7 +1118,7 @@ módulo Expr
     fin
 
     ; a -> AX y b -> CX
-    función a_cx(a: nat16, b: nat16)
+    función a_cx(a: RefNudo, b: RefNudo)
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         tm := opnd(b, t)
@@ -1160,9 +1168,12 @@ módulo Expr
         fin
     fin
 
-    función gen_arit(e: nat16)
+    función gen_arit(e: RefNudo)
         variable op: byte
-        variable a, b, ta, tb, x, tam: nat16
+        variable a, b: RefNudo
+        variable ta, tb: nat16
+        variable x: RefNudo
+        variable tam: nat16
         variable cb, n: N64
         variable hay_cb, signo: bool
         variable ins: puntero a byte
@@ -1300,7 +1311,7 @@ módulo Expr
     ;  Llamadas
     ; -------------------------------------------------------------------------
     ; un desplazamiento sencillo dentro de ES: «es:N» o, cargándolo, «es:bx»
-    función desp_es(a: nat16, t: puntero a byte)
+    función desp_es(a: RefNudo, t: puntero a byte)
         variable tm: ent16
         variable x: arreglo [TXT] de byte
         tm := opnd(a, x)
@@ -1314,7 +1325,7 @@ módulo Expr
     fin
 
     ; el valor de a (su octeto bajo), al registro de 8 bits reg
-    función carga8(reg: puntero a byte, a: nat16)
+    función carga8(reg: puntero a byte, a: RefNudo)
         variable tm: ent16
         variable t: arreglo [TXT] de byte
         variable c: N64
@@ -1340,9 +1351,11 @@ módulo Expr
 
     ; la llamada a una función del programa: los argumentos, de derecha a
     ; izquierda, y el «call»
-    función llama_función(e: nat16, f: nat16)
-        variable args, params: arreglo [MAX_ARGS] de nat16
-        variable n, x, p, a, tp: nat16
+    función llama_función(e: RefNudo, f: nat16)
+        variable args, params: arreglo [MAX_ARGS] de RefNudo
+        variable n: nat16
+        variable x, p, a: RefNudo
+        variable tp: nat16
         variable r: Lugar
         variable v: Var
         variable t, alta: arreglo [TXT] de byte
@@ -1442,8 +1455,9 @@ módulo Expr
         fin
     fin
 
-    función llama_escribir(e: nat16)
-        variable x, a, t, l_no, l_fin: nat16
+    función llama_escribir(e: RefNudo)
+        variable x, a: RefNudo
+        variable t, l_no, l_fin: nat16
         variable tx: arreglo [TXT] de byte
         variable tm: ent16
         variable c: N64
@@ -1497,12 +1511,14 @@ módulo Expr
     ; interrupción(n, reg: valor, ...): carga los registros que se digan, llama
     ; a la interrupción y devuelve AX. Lo que la función use después con
     ; acarreo(), banderas(), reg_bx()... se guarda aquí en R_xx
-    función gen_int(e: nat16)
-        variable arg_: arreglo [MAX_REGS] de nat16      ; la expresión de cada registro
+    función gen_int(e: RefNudo)
+        variable arg_: arreglo [MAX_REGS] de RefNudo      ; la expresión de cada registro
         variable nom: arreglo [MAX_REGS] de arreglo [3] de byte
         variable clase: arreglo [MAX_REGS] de byte      ; 1 entero, 2 mitad, 3 de segmento
         variable directo: arreglo [MAX_REGS] de bool
-        variable n, i, x, n_apilados, último, ds, k: nat16
+        variable n, i: nat16
+        variable x: RefNudo
+        variable n_apilados, último, ds, k: nat16
         variable v: N64
         variable tm: ent16
         variable t: arreglo [TXT] de byte
@@ -1636,8 +1652,9 @@ módulo Expr
         devolver 0
     fin
 
-    público función gen_llamada(e: nat16, solo_al: bool)
-        variable nm, r, a0, a1, a2: nat16
+    público función gen_llamada(e: RefNudo, solo_al: bool)
+        variable nm, r: nat16
+        variable a0, a1, a2: RefNudo
         si en64 entonces
             l64_llamada(e)
             devolver
@@ -1810,7 +1827,7 @@ módulo Expr
         r.escala := 1
     fin
 
-    función punt_a_ebx32(obj: nat16, emitir: bool, ref r: Lugar): bool
+    función punt_a_ebx32(obj: RefNudo, emitir: bool, ref r: Lugar): bool
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         si no emitir entonces devolver falso fin
@@ -1882,7 +1899,7 @@ módulo Expr
         fin
     fin
 
-    función carga_reg32(reg: puntero a byte, e: nat16)
+    función carga_reg32(reg: puntero a byte, e: RefNudo)
         variable t, dentro: arreglo [TXT] de byte
         variable tm: ent16
         variable n, i: nat16
@@ -1914,10 +1931,12 @@ módulo Expr
         fin
     fin
 
-    público función lugar32_de(e: nat16, emitir: bool, ref r: Lugar): bool
+    público función lugar32_de(e: RefNudo, emitir: bool, ref r: Lugar): bool
         variable k: byte
         variable v: Var
-        variable to, est, obj, idx, tam, off, tc: nat16
+        variable to, est: nat16
+        variable obj, idx: RefNudo
+        variable tam, off, tc: nat16
         variable ci: N64
         variable hay_ci, bien: bool
         variable q: Lugar
@@ -2025,7 +2044,7 @@ módulo Expr
 
     ; la memoria «por párrafos» (CASTEL32.md §5): el octeto (o la palabra) de la
     ; dirección párrafo * 16 + desplazamiento, con los dos de 32 bits
-    función párrafos32(i: byte, a0: nat16, a1: nat16, a2: nat16)
+    función párrafos32(i: byte, a0: RefNudo, a1: RefNudo, a2: RefNudo)
         variable v: N64
         variable d: arreglo [TXT] de byte
         variable tt: puntero a byte
@@ -2061,7 +2080,7 @@ módulo Expr
         si i = I_PONER_BYTE entonces em3("mov [", d, "], al") sino em3("mov [", d, "], ax") fin
     fin
 
-    función dos32p(a: nat16, b: nat16)
+    función dos32p(a: RefNudo, b: RefNudo)
         variable t: arreglo [TXT] de byte
         si opnd32p(b, t) >= 0 entonces
             gen_expr(a)
@@ -2092,9 +2111,11 @@ módulo Expr
         si n > 0 entonces emrn(ins, "eax", n) fin
     fin
 
-    función gen_arit32p(e: nat16)
+    función gen_arit32p(e: RefNudo)
         variable op, ins: byte
-        variable a, b, ta, tb, tam: nat16
+        variable a, b: RefNudo
+        variable ta, tb: nat16
+        variable tam: RefNudo
         variable cb: N64
         variable hay_cb, signo: bool
         variable ob_: arreglo [TXT] de byte
@@ -2223,9 +2244,11 @@ módulo Expr
     fin
 
     ; ---- llamadas de 32 bits ----
-    función llama_función32(e: nat16, f: nat16)
-        variable args, params: arreglo [MAX_ARGS] de nat16
-        variable n, x, p, a, tp: nat16
+    función llama_función32(e: RefNudo, f: nat16)
+        variable args, params: arreglo [MAX_ARGS] de RefNudo
+        variable n: nat16
+        variable x, p, a: RefNudo
+        variable tp: nat16
         variable r: Lugar
         variable v: Var
         variable t: arreglo [TXT] de byte
@@ -2281,14 +2304,15 @@ módulo Expr
         em2("call ", t)
     fin
 
-    función por_ref_de(a: nat16, nudo: nat16): bool
+    función por_ref_de(a: nat16, nudo: RefNudo): bool
         variable v: Var
         var(a, nlin(nudo), ncol(nudo), v)
         devolver v.por_ref
     fin
 
-    función llama_escribir32(e: nat16)
-        variable x, a, t, l_no, l_fin: nat16
+    función llama_escribir32(e: RefNudo)
+        variable x, a: RefNudo
+        variable t, l_no, l_fin: nat16
         variable tx: arreglo [TXT] de byte
         variable tm: ent16
         variable c: N64
@@ -2328,8 +2352,10 @@ módulo Expr
         fin
     fin
 
-    público función gen_llamada32(e: nat16, solo_al: bool)
-        variable nm, r, a0, a1, a2, ta: nat16
+    público función gen_llamada32(e: RefNudo, solo_al: bool)
+        variable nm, r: nat16
+        variable a0, a1, a2: RefNudo
+        variable ta: nat16
         variable i: byte
         variable t, dentro: arreglo [TXT] de byte
         nm := na(e)
@@ -2385,9 +2411,9 @@ módulo Expr
 
 
     ; ¿se llega al lugar de e sin gastar EAX?
-    función limpio32(e: nat16): bool
+    función limpio32(e: RefNudo): bool
         variable k: byte
-        variable obj, idx: nat16
+        variable obj, idx: RefNudo
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         k := nk(e)
@@ -2417,9 +2443,10 @@ módulo Expr
     fin
 
     ; un inmediato, incluida la dirección de una función («modelo núcleo»)
-    público función inmediato32(e: nat16, t: puntero a byte): bool
+    público función inmediato32(e: RefNudo, t: puntero a byte): bool
         variable c: N64
-        variable a, r: nat16
+        variable a: RefNudo
+        variable r: nat16
         si const(e, c) entonces
             n2t(c.bajo, t)
             devolver cierto
@@ -2439,7 +2466,7 @@ módulo Expr
     fin
 
     ; (texto, tamaño): un inmediato (0) o una variable en sitio fijo (1, 2 o 4)
-    público función opnd32p(e: nat16, t: puntero a byte): ent16
+    público función opnd32p(e: RefNudo, t: puntero a byte): ent16
         variable r: arreglo [TXT] de byte
         variable tt: nat16
         si inmediato32(e, t) entonces devolver 0 fin
@@ -2464,7 +2491,7 @@ módulo Expr
     fin
 
     ; salta a destino si la condición e vale «si»; si no, sigue (32 bits)
-    público función salta32(e: nat16, destino: nat16, si_: bool)
+    público función salta32(e: RefNudo, destino: nat16, si_: bool)
         variable t, l_: nat16
         variable c: N64
         variable cc: byte
@@ -2519,8 +2546,11 @@ módulo Expr
         devolver n_entre(c, 0, 0xFF)
     fin
 
-    función compara32p(e: nat16): byte
-        variable a, b, ta, tb, x, tx: nat16
+    función compara32p(e: RefNudo): byte
+        variable a, b: RefNudo
+        variable ta, tb: nat16
+        variable x: RefNudo
+        variable tx: nat16
         variable op, cc: byte
         variable signo: bool
         variable ib, txb, t: arreglo [TXT] de byte
@@ -2606,7 +2636,7 @@ módulo Expr
     fin
 
     ; la expresión, a EAX (32 bits)
-    público función gen_expr32p(e: nat16)
+    público función gen_expr32p(e: RefNudo)
         variable t: nat16
         variable k, op: byte
         variable im, lug: arreglo [TXT] de byte

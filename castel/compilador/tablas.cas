@@ -11,6 +11,7 @@
 ;      2 tamaño       4 base (un tipo, o el nudo del tipo escrito si aún no
 ;      se ha mirado)  6 n (elementos de un arreglo)   8 el primer campo
 ;      10 nombre (átomo, de una estructura)   12 módulo donde se escribió
+;      14 (CASTEL32-REF32) la palabra alta del nudo de la base sin mirar
 ;  y cada campo de una estructura, otro: 0 siguiente, 2 átomo, 4 dónde, 6 tipo.
 ;  Los tipos que nacen mientras se genera una función (los de sus locales)
 ;  se sueltan al acabarla: van por arriba del bloque; los demás, por abajo.
@@ -21,13 +22,15 @@
 ;  S_PROPIO: el módulo lo declara, pero aún no se ha llegado a él (así lo de
 ;  otro módulo que se llame igual no se ve: lo propio manda). S_NUM y S_BOOL:
 ;  a, b el valor (y SM_NEG si es negativo). S_CAD: a el texto. S_TIPO: a el
-;  tipo. S_GLOBAL: a el tipo; b el nudo K_VAR. S_FUNC: a su ficha.
+;  tipo. S_GLOBAL: a el tipo; b el nudo K_VAR (CASTEL32-REF32: y c, su palabra
+;  alta). S_FUNC: a su ficha.
 ;  La ficha de una función, dos párrafos de seg_sim:
 ;      0 nudo K_FUNC   2 átomo   4 módulo   5 marcas (FM_...)   6 tipo que
 ;      devuelve   8 octetos de parámetros   10 parámetros   11 lo que usa de
 ;      interrupción   12 dónde está su código en el archivo temporal (4)
 ;      16 cuánto ocupa (4)   20 dónde empieza su cuerpo en el archivo (4)
-;      24 su línea   26 su columna. (CASTEL32-ÁRBOL) Nace al leer la función
+;      24 su línea   26 su columna   28 (CASTEL32-REF32) la palabra alta del
+;      nudo K_FUNC. (CASTEL32-ÁRBOL) Nace al leer la función
 ;      (Sintactico), y el campo t de su K_FUNC la apunta
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -89,6 +92,7 @@ módulo Tablas
     público constante FM_ATIENDE = 16           ; atiende una interrupción (32 bits)
 
     público variable seg_sim: Segmento
+    variable trozos_sim, trozos_tip: Trozos      ; (CASTEL32-REF32) ver Base, Trozos
     variable libre_sim: nat16
     variable cubos_sim: arreglo [CUBOS_SIM] de nat16
 
@@ -150,6 +154,17 @@ módulo Tablas
 
     variable n_etq: nat16                       ; la última etiqueta L_n dada
 
+    ; (CASTEL32-REF32) el párrafo r de los tipos y de lo declarado (32 bits: por trozos)
+    público función stip(r: nat16): Segmento
+        si NUDO_ANCHO = 2 entonces devolver seg_tip + r fin       ; (16 bits: el bloque fijo)
+        devolver en_trozo(trozos_tip, r)
+    fin
+
+    función ssim(r: nat16): Segmento
+        si NUDO_ANCHO = 2 entonces devolver seg_sim + r fin       ; (16 bits: el bloque fijo)
+        devolver en_trozo(trozos_sim, r)
+    fin
+
     ; -------------------------------------------------------------------------
     ;  Tipos
     ; -------------------------------------------------------------------------
@@ -167,7 +182,7 @@ módulo Tablas
             r := tip_abajo
             tip_abajo := tip_abajo + 1
         fin
-        s := seg_tip + r
+        si NUDO_ANCHO = 2 entonces s := seg_tip + r sino s := stip(r) fin
         para i desde 0 hasta 14 paso 2 hacer
             poner_palabra(s, i, 0)
         fin
@@ -194,53 +209,73 @@ módulo Tablas
     fin
 
     público función t_pon_tam(t: nat16, tam: nat16)
-        poner_palabra(seg_tip + t, 2, tam)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + t, 2, tam) sino poner_palabra(stip(t), 2, tam) fin
     fin
 
     público función tk(t: nat16): byte
-        devolver leer_byte(seg_tip + t, 0)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_tip + t, 0) fin
+        devolver leer_byte(stip(t), 0)
     fin
 
     público función ttam(t: nat16): nat16
-        devolver leer_palabra(seg_tip + t, 2)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 2) fin
+        devolver leer_palabra(stip(t), 2)
     fin
 
     ; 0: no tiene base (puntero sin tipo); 1: escrita pero sin mirar; 2: mirada
     público función t_estado(t: nat16): byte
-        devolver leer_byte(seg_tip + t, 1)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_tip + t, 1) fin
+        devolver leer_byte(stip(t), 1)
     fin
 
     público función t_base_cruda(t: nat16): nat16
-        devolver leer_palabra(seg_tip + t, 4)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 4) fin
+        devolver leer_palabra(stip(t), 4)
     fin
 
     público función t_pon_base(t: nat16, estado: byte, base: nat16)
-        poner_byte(seg_tip + t, 1, estado)
-        poner_palabra(seg_tip + t, 4, base)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_tip + t, 1, estado) sino poner_byte(stip(t), 1, estado) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + t, 4, base) sino poner_palabra(stip(t), 4, base) fin
+    fin
+
+    ; (CASTEL32-REF32) la base aún sin mirar (estado 1): el nudo del tipo
+    ; escrito, en 4 y, si las referencias son de 32 bits, su palabra alta en 14
+    público función t_pon_base_nudo(t: nat16, n: RefNudo)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_tip + t, 1, 1) sino poner_byte(stip(t), 1, 1) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + t, 4, nat16(n)) sino poner_palabra(stip(t), 4, nat16(n)) fin
+        si NUDO_ANCHO <> 2 entonces poner_palabra(stip(t), 14, nat16(nat32(n) >> 16)) fin
+    fin
+
+    público función t_base_nudo(t: nat16): RefNudo
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 4) fin
+        devolver nat32(leer_palabra(stip(t), 4)) ob (nat32(leer_palabra(stip(t), 14)) << 16)
     fin
 
     público función tn(t: nat16): nat16
-        devolver leer_palabra(seg_tip + t, 6)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 6) fin
+        devolver leer_palabra(stip(t), 6)
     fin
 
     público función t_pon_n(t: nat16, n: nat16)
-        poner_palabra(seg_tip + t, 6, n)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + t, 6, n) sino poner_palabra(stip(t), 6, n) fin
     fin
 
     público función t_nombre(t: nat16): nat16
-        devolver leer_palabra(seg_tip + t, 10)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 10) fin
+        devolver leer_palabra(stip(t), 10)
     fin
 
     público función t_pon_nombre(t: nat16, a: nat16)
-        poner_palabra(seg_tip + t, 10, a)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + t, 10, a) sino poner_palabra(stip(t), 10, a) fin
     fin
 
     público función t_mod(t: nat16): nat16
-        devolver leer_byte(seg_tip + t, 12)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_tip + t, 12) fin
+        devolver leer_byte(stip(t), 12)
     fin
 
     público función t_pon_mod(t: nat16, m_: nat16)
-        poner_byte(seg_tip + t, 12, m_)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_tip + t, 12, m_) sino poner_byte(stip(t), 12, m_) fin
     fin
 
     ; añade un campo a una estructura (al final de los que tiene)
@@ -248,38 +283,39 @@ módulo Tablas
         variable c, u: nat16
         variable s: Segmento
         c := tip_nuevo(0, 0)
-        s := seg_tip + c
+        si NUDO_ANCHO = 2 entonces s := seg_tip + c sino s := stip(c) fin
         poner_palabra(s, 2, a)
         poner_palabra(s, 4, off)
         poner_palabra(s, 6, tipo_)
-        u := leer_palabra(seg_tip + t, 8)
+        si NUDO_ANCHO = 2 entonces u := leer_palabra(seg_tip + t, 8) sino u := leer_palabra(stip(t), 8) fin
         si u = 0 entonces
-            poner_palabra(seg_tip + t, 8, c)
+            si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + t, 8, c) sino poner_palabra(stip(t), 8, c) fin
             devolver
         fin
-        mientras leer_palabra(seg_tip + u, 0) <> 0 hacer
-            u := leer_palabra(seg_tip + u, 0)
+        mientras leer_palabra(stip(u), 0) <> 0 hacer
+            si NUDO_ANCHO = 2 entonces u := leer_palabra(seg_tip + u, 0) sino u := leer_palabra(stip(u), 0) fin
         fin
-        poner_palabra(seg_tip + u, 0, c)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_tip + u, 0, c) sino poner_palabra(stip(u), 0, c) fin
     fin
 
     ; el campo de ese nombre: falso si la estructura no lo tiene
     público función t_campo(t: nat16, a: nat16, ref off: nat16, ref tipo_: nat16): bool
         variable c: nat16
-        c := leer_palabra(seg_tip + t, 8)
+        si NUDO_ANCHO = 2 entonces c := leer_palabra(seg_tip + t, 8) sino c := leer_palabra(stip(t), 8) fin
         mientras c <> 0 hacer
-            si leer_palabra(seg_tip + c, 2) = a entonces
-                off := leer_palabra(seg_tip + c, 4)
-                tipo_ := leer_palabra(seg_tip + c, 6)
+            si leer_palabra(stip(c), 2) = a entonces
+                si NUDO_ANCHO = 2 entonces off := leer_palabra(seg_tip + c, 4) sino off := leer_palabra(stip(c), 4) fin
+                si NUDO_ANCHO = 2 entonces tipo_ := leer_palabra(seg_tip + c, 6) sino tipo_ := leer_palabra(stip(c), 6) fin
                 devolver cierto
             fin
-            c := leer_palabra(seg_tip + c, 0)
+            si NUDO_ANCHO = 2 entonces c := leer_palabra(seg_tip + c, 0) sino c := leer_palabra(stip(c), 0) fin
         fin
         devolver falso
     fin
 
     público función t_tiene_campos(t: nat16): bool
-        devolver leer_palabra(seg_tip + t, 8) <> 0
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_tip + t, 8) <> 0 fin
+        devolver leer_palabra(stip(t), 8) <> 0
     fin
 
     público función es_num(t: nat16): bool
@@ -354,7 +390,7 @@ módulo Tablas
         variable s: Segmento
         r := cubos_sim[cubo_de(m_, a)]
         mientras r <> 0 hacer
-            s := seg_sim + r
+            si NUDO_ANCHO = 2 entonces s := seg_sim + r sino s := ssim(r) fin
             si leer_palabra(s, 2) = a y leer_byte(s, 4) = m_ entonces devolver r fin
             r := leer_palabra(s, 0)
         fin
@@ -364,13 +400,14 @@ módulo Tablas
     función sim_párrafos(n: nat16): nat16
         variable r, i: nat16
         variable s: Segmento
+        si NUDO_ANCHO <> 2 y (libre_sim mod TROZO_T) + n > TROZO_T entonces libre_sim := libre_sim - libre_sim mod TROZO_T + TROZO_T fin
         r := libre_sim
         si PARRAFOS_SIM - libre_sim <= n entonces
             m("no hay memoria: demasiados nombres declarados")
             falla_sin_más()
         fin
         libre_sim := libre_sim + n
-        s := seg_sim + r
+        si NUDO_ANCHO = 2 entonces s := seg_sim + r sino s := ssim(r) fin
         para i desde 0 hasta n * 16 - 2 paso 2 hacer
             poner_palabra(s, i, 0)
         fin
@@ -384,7 +421,7 @@ módulo Tablas
         r := sim_propio(m_, a)
         si r <> 0 entonces devolver r fin
         r := sim_párrafos(1)
-        s := seg_sim + r
+        si NUDO_ANCHO = 2 entonces s := seg_sim + r sino s := ssim(r) fin
         h := cubo_de(m_, a)
         poner_palabra(s, 0, cubos_sim[h])
         cubos_sim[h] := r
@@ -394,43 +431,61 @@ módulo Tablas
     fin
 
     público función s_nombre(r: nat16): nat16
-        devolver leer_palabra(seg_sim + r, 2)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + r, 2) fin
+        devolver leer_palabra(ssim(r), 2)
     fin
 
     público función s_mod(r: nat16): nat16
-        devolver leer_byte(seg_sim + r, 4)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + r, 4) fin
+        devolver leer_byte(ssim(r), 4)
     fin
 
     público función s_clase(r: nat16): byte
-        devolver leer_byte(seg_sim + r, 5)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + r, 5) fin
+        devolver leer_byte(ssim(r), 5)
     fin
 
     público función s_pon_clase(r: nat16, clase: byte)
-        poner_byte(seg_sim + r, 5, clase)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + r, 5, clase) sino poner_byte(ssim(r), 5, clase) fin
     fin
 
     público función s_marcas(r: nat16): byte
-        devolver leer_byte(seg_sim + r, 6)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + r, 6) fin
+        devolver leer_byte(ssim(r), 6)
     fin
 
     público función s_marca(r: nat16, marca: byte)
-        poner_byte(seg_sim + r, 6, leer_byte(seg_sim + r, 6) ob marca)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + r, 6, leer_byte(seg_sim + r, 6) ob marca) sino poner_byte(ssim(r), 6, leer_byte(ssim(r), 6) ob marca) fin
     fin
 
     público función s_a(r: nat16): nat16
-        devolver leer_palabra(seg_sim + r, 8)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + r, 8) fin
+        devolver leer_palabra(ssim(r), 8)
     fin
 
     público función s_b(r: nat16): nat16
-        devolver leer_palabra(seg_sim + r, 10)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + r, 10) fin
+        devolver leer_palabra(ssim(r), 10)
     fin
 
     público función s_pon_a(r: nat16, v: nat16)
-        poner_palabra(seg_sim + r, 8, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + r, 8, v) sino poner_palabra(ssim(r), 8, v) fin
     fin
 
     público función s_pon_b(r: nat16, v: nat16)
-        poner_palabra(seg_sim + r, 10, v)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + r, 10, v) sino poner_palabra(ssim(r), 10, v) fin
+    fin
+
+    ; (CASTEL32-REF32) el nudo K_VAR de una global (S_GLOBAL): en b y, si las
+    ; referencias son de 32 bits, su palabra alta en c
+    público función s_pon_nudo(r: nat16, v: RefNudo)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + r, 10, nat16(v)) sino poner_palabra(ssim(r), 10, nat16(v)) fin
+        si NUDO_ANCHO <> 2 entonces poner_palabra(ssim(r), 12, nat16(nat32(v) >> 16)) fin
+    fin
+
+    público función s_nudo(r: nat16): RefNudo
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + r, 10) fin
+        devolver nat32(leer_palabra(ssim(r), 10)) ob (nat32(leer_palabra(ssim(r), 12)) << 16)
     fin
 
     ; si el nombre es «Módulo.nombre», parte sus dos átomos (si existen)
@@ -575,113 +630,128 @@ módulo Tablas
     ; -------------------------------------------------------------------------
     ;  Fichas de las funciones
     ; -------------------------------------------------------------------------
-    público función func_nueva(nudo_: nat16, m_: nat16): nat16
+    público función func_nueva(nudo_: RefNudo, m_: nat16): nat16
         variable f: nat16
         f := sim_párrafos(2)
-        poner_palabra(seg_sim + f, 0, nudo_)
-        poner_palabra(seg_sim + f, 2, na(nudo_))
-        poner_byte(seg_sim + f, 4, m_)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 0, nudo_) sino poner_palabra(ssim(f), 0, nudo_) fin
+        si NUDO_ANCHO <> 2 entonces poner_palabra(ssim(f), 28, nat16(nat32(nudo_) >> 16)) fin     ; (CASTEL32-REF32)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 2, na(nudo_)) sino poner_palabra(ssim(f), 2, na(nudo_)) fin
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + f, 4, m_) sino poner_byte(ssim(f), 4, m_) fin
         devolver f
     fin
 
-    público función f_nudo(f: nat16): nat16
-        devolver leer_palabra(seg_sim + f, 0)
+    público función f_nudo(f: nat16): RefNudo
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 0) fin
+        devolver nat32(leer_palabra(ssim(f), 0)) ob (nat32(leer_palabra(ssim(f), 28)) << 16)
     fin
 
     ; (CASTEL32-ÁRBOL) la ficha nace al leer la función (Sintactico), antes de
     ; saber el número de su módulo: se pone en declara()
     público función f_pon_mod(f: nat16, m_: nat16)
-        poner_byte(seg_sim + f, 4, m_)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + f, 4, m_) sino poner_byte(ssim(f), 4, m_) fin
     fin
 
     ; (CASTEL32-ÁRBOL) dónde empieza su cuerpo en el archivo (lo que guardaba
     ; el nudo K_FUNC2): la posición, la línea y la columna
     público función f_pon_cuerpo(f: nat16, pos: nat32, lin: nat16, col: nat16)
-        poner_palabra(seg_sim + f, 20, nat16(pos))
-        poner_palabra(seg_sim + f, 22, nat16(pos >> 16))
-        poner_palabra(seg_sim + f, 24, lin)
-        poner_palabra(seg_sim + f, 26, col)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 20, nat16(pos)) sino poner_palabra(ssim(f), 20, nat16(pos)) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 22, nat16(pos >> 16)) sino poner_palabra(ssim(f), 22, nat16(pos >> 16)) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 24, lin) sino poner_palabra(ssim(f), 24, lin) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 26, col) sino poner_palabra(ssim(f), 26, col) fin
     fin
 
     público función f_cuerpo_pos(f: nat16): nat32
-        devolver nat32(leer_palabra(seg_sim + f, 22)) << 16 ob leer_palabra(seg_sim + f, 20)
+        si NUDO_ANCHO = 2 entonces devolver nat32(leer_palabra(seg_sim + f, 22)) << 16 ob leer_palabra(seg_sim + f, 20) fin
+        devolver nat32(leer_palabra(ssim(f), 22)) << 16 ob leer_palabra(ssim(f), 20)
     fin
 
     público función f_cuerpo_lin(f: nat16): nat16
-        devolver leer_palabra(seg_sim + f, 24)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 24) fin
+        devolver leer_palabra(ssim(f), 24)
     fin
 
     público función f_cuerpo_col(f: nat16): nat16
-        devolver leer_palabra(seg_sim + f, 26)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 26) fin
+        devolver leer_palabra(ssim(f), 26)
     fin
 
     público función f_nombre(f: nat16): nat16
-        devolver leer_palabra(seg_sim + f, 2)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 2) fin
+        devolver leer_palabra(ssim(f), 2)
     fin
 
     público función f_mod(f: nat16): nat16
-        devolver leer_byte(seg_sim + f, 4)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + f, 4) fin
+        devolver leer_byte(ssim(f), 4)
     fin
 
     público función f_marcas(f: nat16): byte
-        devolver leer_byte(seg_sim + f, 5)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + f, 5) fin
+        devolver leer_byte(ssim(f), 5)
     fin
 
     público función f_marca(f: nat16, marca: byte)
-        poner_byte(seg_sim + f, 5, leer_byte(seg_sim + f, 5) ob marca)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + f, 5, leer_byte(seg_sim + f, 5) ob marca) sino poner_byte(ssim(f), 5, leer_byte(ssim(f), 5) ob marca) fin
     fin
 
     público función f_lejos(f: nat16): bool
-        devolver leer_byte(seg_sim + f, 5) yb FM_LEJOS <> 0
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + f, 5) yb FM_LEJOS <> 0 fin
+        devolver leer_byte(ssim(f), 5) yb FM_LEJOS <> 0
     fin
 
     público función f_tret(f: nat16): nat16
-        devolver leer_palabra(seg_sim + f, 6)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 6) fin
+        devolver leer_palabra(ssim(f), 6)
     fin
 
     público función f_pon_tret(f: nat16, t: nat16)
-        poner_palabra(seg_sim + f, 6, t)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 6, t) sino poner_palabra(ssim(f), 6, t) fin
     fin
 
     público función f_nbytes(f: nat16): nat16
-        devolver leer_palabra(seg_sim + f, 8)
+        si NUDO_ANCHO = 2 entonces devolver leer_palabra(seg_sim + f, 8) fin
+        devolver leer_palabra(ssim(f), 8)
     fin
 
     público función f_pon_nbytes(f: nat16, n: nat16)
-        poner_palabra(seg_sim + f, 8, n)
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 8, n) sino poner_palabra(ssim(f), 8, n) fin
     fin
 
     público función f_nparams(f: nat16): nat16
-        devolver leer_byte(seg_sim + f, 10)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + f, 10) fin
+        devolver leer_byte(ssim(f), 10)
     fin
 
     público función f_pon_nparams(f: nat16, n: nat16)
-        poner_byte(seg_sim + f, 10, n)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + f, 10, n) sino poner_byte(ssim(f), 10, n) fin
     fin
 
     ; lo que la función pregunta de la última interrupción: un bit por cada R_xx
     público función f_usa_int(f: nat16): byte
-        devolver leer_byte(seg_sim + f, 11)
+        si NUDO_ANCHO = 2 entonces devolver leer_byte(seg_sim + f, 11) fin
+        devolver leer_byte(ssim(f), 11)
     fin
 
     público función f_pon_usa_int(f: nat16, bits: byte)
-        poner_byte(seg_sim + f, 11, bits)
+        si NUDO_ANCHO = 2 entonces poner_byte(seg_sim + f, 11, bits) sino poner_byte(ssim(f), 11, bits) fin
     fin
 
     ; dónde está su código en el archivo temporal, y cuánto ocupa
     público función f_dónde(f: nat16): nat32
-        devolver nat32(leer_palabra(seg_sim + f, 14)) << 16 ob leer_palabra(seg_sim + f, 12)
+        si NUDO_ANCHO = 2 entonces devolver nat32(leer_palabra(seg_sim + f, 14)) << 16 ob leer_palabra(seg_sim + f, 12) fin
+        devolver nat32(leer_palabra(ssim(f), 14)) << 16 ob leer_palabra(ssim(f), 12)
     fin
 
     público función f_cuánto(f: nat16): nat32
-        devolver nat32(leer_palabra(seg_sim + f, 18)) << 16 ob leer_palabra(seg_sim + f, 16)
+        si NUDO_ANCHO = 2 entonces devolver nat32(leer_palabra(seg_sim + f, 18)) << 16 ob leer_palabra(seg_sim + f, 16) fin
+        devolver nat32(leer_palabra(ssim(f), 18)) << 16 ob leer_palabra(ssim(f), 16)
     fin
 
     público función f_pon_sitio(f: nat16, dónde: nat32, cuánto: nat32)
-        poner_palabra(seg_sim + f, 12, nat16(dónde))
-        poner_palabra(seg_sim + f, 14, nat16(dónde >> 16))
-        poner_palabra(seg_sim + f, 16, nat16(cuánto))
-        poner_palabra(seg_sim + f, 18, nat16(cuánto >> 16))
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 12, nat16(dónde)) sino poner_palabra(ssim(f), 12, nat16(dónde)) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 14, nat16(dónde >> 16)) sino poner_palabra(ssim(f), 14, nat16(dónde >> 16)) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 16, nat16(cuánto)) sino poner_palabra(ssim(f), 16, nat16(cuánto)) fin
+        si NUDO_ANCHO = 2 entonces poner_palabra(seg_sim + f, 18, nat16(cuánto >> 16)) sino poner_palabra(ssim(f), 18, nat16(cuánto >> 16)) fin
     fin
 
     ; la etiqueta de la función (F_...) o la de su final (X_...), en t
@@ -883,8 +953,10 @@ módulo Tablas
     ; -------------------------------------------------------------------------
     público función prepara_tablas()
         variable t: nat16
-        seg_tip := bloque(PARRAFOS_TIP)
-        seg_sim := bloque(PARRAFOS_SIM)
+        si NUDO_ANCHO = 2 entonces
+            seg_tip := bloque(PARRAFOS_TIP)
+            seg_sim := bloque(PARRAFOS_SIM)
+        fin
         seg_ord := bloque(PARRAFOS_ORD)
         libre_sim := 1
         tip_abajo := 1

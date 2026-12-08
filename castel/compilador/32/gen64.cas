@@ -20,7 +20,7 @@
 ; =============================================================================
 módulo Gen64
 
-    importar Base, Tablas, Cuentas, Tipos, Salida, Textos, Apoyo64
+    importar Medidas, Base, Tablas, Cuentas, Tipos, Salida, Textos, Apoyo64
 
     constante TXT = 120                         ; lo que ocupa un texto de operando (como en Expr)
     constante MAX_ARGS = 40
@@ -284,7 +284,7 @@ módulo Gen64
         r.escala := 1
     fin
 
-    función punt_a_rbx(obj: nat16, emitir: bool, ref r: Lugar): bool
+    función punt_a_rbx(obj: RefNudo, emitir: bool, ref r: Lugar): bool
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         si no emitir entonces devolver falso fin
@@ -324,10 +324,12 @@ módulo Gen64
         fin
     fin
 
-    público función l64_lugar_de(e: nat16, emitir: bool, ref r: Lugar): bool
+    público función l64_lugar_de(e: RefNudo, emitir: bool, ref r: Lugar): bool
         variable k: byte
         variable v: Var
-        variable to, est, obj, idx, tam, off, tc: nat16
+        variable to, est: nat16
+        variable obj, idx: RefNudo
+        variable tam, off, tc: nat16
         variable ci: N64
         variable hay_ci, bien: bool
         variable q: Lugar
@@ -434,14 +436,14 @@ módulo Gen64
     fin
 
     ; el texto del lugar de e (generando lo que haga falta para llegar)
-    público función l64_lugar(e: nat16, t: puntero a byte)
+    público función l64_lugar(e: RefNudo, t: puntero a byte)
         variable r: Lugar
         l64_lugar_de(e, cierto, r)
         l64_texto_lugar(r, t)
     fin
 
     ; el lugar de e si no hace falta código para llegar a él; si no, falso
-    público función l64_lugar_fijo(e: nat16, t: puntero a byte): bool
+    público función l64_lugar_fijo(e: RefNudo, t: puntero a byte): bool
         variable r: Lugar
         si no es_lugar(e) entonces devolver falso fin
         si no l64_lugar_de(e, falso, r) entonces devolver falso fin
@@ -450,9 +452,9 @@ módulo Gen64
     fin
 
     ; ¿se llega al lugar de e sin gastar RAX?
-    público función l64_limpio(e: nat16): bool
+    público función l64_limpio(e: RefNudo): bool
         variable k: byte
-        variable obj, idx: nat16
+        variable obj, idx: RefNudo
         variable t: arreglo [TXT] de byte
         variable tm: ent16
         k := nk(e)
@@ -486,10 +488,11 @@ módulo Gen64
     ; -------------------------------------------------------------------------
     ; un inmediato: una constante (sus 32 bits de abajo), un texto, nulo, la
     ; dirección de una global o de una función...
-    público función l64_inmediato(e: nat16, t: puntero a byte): bool
+    público función l64_inmediato(e: RefNudo, t: puntero a byte): bool
         variable c: N64
         variable k: byte
-        variable r, a: nat16
+        variable r: nat16
+        variable a: RefNudo
         variable q: Lugar
         si const(e, c) entonces
             n2t(c.bajo, t)
@@ -555,7 +558,7 @@ módulo Gen64
     fin
 
     ; el inmediato de e para una instrucción de 64 bits (32 con su signo)
-    público función l64_inm64(e: nat16, t: puntero a byte): bool
+    público función l64_inm64(e: RefNudo, t: puntero a byte): bool
         variable c: N64
         si const(e, c) entonces
             si no cabe_i32(c) entonces devolver falso fin
@@ -566,7 +569,7 @@ módulo Gen64
     fin
 
     ; (texto, tamaño): un inmediato (0) o una variable en sitio fijo (1, 2, 4 u 8); -1 si no
-    público función l64_opnd(e: nat16, t: puntero a byte): ent16
+    público función l64_opnd(e: RefNudo, t: puntero a byte): ent16
         variable r: arreglo [TXT] de byte
         variable tt: nat16
         si l64_inmediato(e, t) entonces devolver 0 fin
@@ -610,7 +613,7 @@ módulo Gen64
     fin
 
     ; reg := e, sencilla (un inmediato o una variable en sitio fijo), de 32 bits
-    función carga_reg(reg: puntero a byte, e: nat16)
+    función carga_reg(reg: puntero a byte, e: RefNudo)
         variable t, d: arreglo [TXT] de byte
         si l64_opnd(e, t) = 0 entonces
             em4("mov ", reg, ", ", t)
@@ -621,7 +624,7 @@ módulo Gen64
     fin
 
     ; el registro de 64 de reg := e (sencilla), ensanchada a 64 bits
-    función carga64(reg: puntero a byte, e: nat16)
+    función carga64(reg: puntero a byte, e: RefNudo)
         variable t, d: arreglo [TXT] de byte
         variable r: arreglo [8] de byte
         variable c: N64
@@ -681,7 +684,7 @@ módulo Gen64
     ; -------------------------------------------------------------------------
     ;  Condiciones
     ; -------------------------------------------------------------------------
-    público función l64_salta(e: nat16, destino: nat16, si_: bool)
+    público función l64_salta(e: RefNudo, destino: nat16, si_: bool)
         variable t, l_: nat16
         variable c: N64
         variable cc: byte
@@ -740,8 +743,11 @@ módulo Gen64
 
     ; deja las banderas de comparar e.a con e.b; da la condición del salto (en
     ; 64 bits si alguno de los dos es de 64; si no, como en 32)
-    función compara(e: nat16): byte
-        variable a, b, ta, tb, x, tx: nat16
+    función compara(e: RefNudo): byte
+        variable a, b: RefNudo
+        variable ta, tb: nat16
+        variable x: RefNudo
+        variable tx: nat16
         variable op, cc: byte
         variable signo, largo_: bool
         variable ib, txb, t, i64: arreglo [TXT] de byte
@@ -868,7 +874,7 @@ módulo Gen64
     ; -------------------------------------------------------------------------
     ;  Expresiones: el valor, a EAX (o a RAX si es de 64)
     ; -------------------------------------------------------------------------
-    público función l64_expr(e: nat16)
+    público función l64_expr(e: RefNudo)
         variable t, l_no, l_fin: nat16
         variable k, op: byte
         variable im, lug: arreglo [TXT] de byte
@@ -920,7 +926,7 @@ módulo Gen64
     fin
 
     ; el valor de e en RAX, de 64 bits (lo de 32 o menos, ensanchado)
-    público función l64_expr64(e: nat16)
+    público función l64_expr64(e: RefNudo)
         variable c: N64
         variable t: nat16
         si const(e, c) entonces
@@ -943,7 +949,7 @@ módulo Gen64
     fin
 
     ; a -> EAX y b -> ECX (de 32 bits)
-    función dos(a: nat16, b: nat16)
+    función dos(a: RefNudo, b: RefNudo)
         variable t: arreglo [TXT] de byte
         si l64_opnd(b, t) >= 0 entonces
             l64_expr(a)
@@ -958,7 +964,7 @@ módulo Gen64
     fin
 
     ; a -> RAX y b -> RCX, los dos ensanchados a 64 bits
-    función dos64(a: nat16, b: nat16)
+    función dos64(a: RefNudo, b: RefNudo)
         variable t: arreglo [TXT] de byte
         si l64_opnd(b, t) >= 0 entonces
             l64_expr64(a)
@@ -1036,9 +1042,11 @@ módulo Gen64
         si n > 0 entonces emrn(ins, "rax", n) fin
     fin
 
-    función gen_arit(e: nat16)
+    función gen_arit(e: RefNudo)
         variable op: byte
-        variable a, b, ta, tb, tam: nat16
+        variable a, b: RefNudo
+        variable ta, tb: nat16
+        variable tam: RefNudo
         variable cb, n: N64
         variable hay_cb, signo: bool
         variable ob_: arreglo [TXT] de byte
@@ -1179,9 +1187,10 @@ módulo Gen64
     fin
 
     ; las cuentas de 32 bits, como Generador32.gen_arit (sin punteros)
-    función gen_arit32(e: nat16)
+    función gen_arit32(e: RefNudo)
         variable op: byte
-        variable a, b, ta, tb: nat16
+        variable a, b: RefNudo
+        variable ta, tb: nat16
         variable cb: N64
         variable hay_cb, signo: bool
         variable ob_: arreglo [TXT] de byte
@@ -1285,9 +1294,11 @@ módulo Gen64
     ; -------------------------------------------------------------------------
     ;  Llamadas
     ; -------------------------------------------------------------------------
-    función llama_función(e: nat16, f: nat16)
-        variable args, params: arreglo [MAX_ARGS] de nat16
-        variable n, x, p, a, tp: nat16
+    función llama_función(e: RefNudo, f: nat16)
+        variable args, params: arreglo [MAX_ARGS] de RefNudo
+        variable n: nat16
+        variable x, p, a: RefNudo
+        variable tp: nat16
         variable r: Lugar
         variable v: Var
         variable t: arreglo [TXT] de byte
@@ -1356,14 +1367,15 @@ módulo Gen64
         em2("call ", t)
     fin
 
-    función por_ref_de(a: nat16, nudo: nat16): bool
+    función por_ref_de(a: nat16, nudo: RefNudo): bool
         variable v: Var
         var(a, nlin(nudo), ncol(nudo), v)
         devolver v.por_ref
     fin
 
-    función llama_escribir(e: nat16)
-        variable x, a, t, l_no, l_fin: nat16
+    función llama_escribir(e: RefNudo)
+        variable x, a: RefNudo
+        variable t, l_no, l_fin: nat16
         variable tx: arreglo [TXT] de byte
         variable tm: ent16
         variable c: N64
@@ -1411,7 +1423,7 @@ módulo Gen64
     fin
 
     ; la memoria «por párrafos»: párrafo * 16 + desplazamiento, en RAX
-    función párrafos(i: byte, a0: nat16, a1: nat16, a2: nat16)
+    función párrafos(i: byte, a0: RefNudo, a1: RefNudo, a2: RefNudo)
         variable v: N64
         variable d: arreglo [TXT] de byte
         variable tt: puntero a byte
@@ -1448,8 +1460,10 @@ módulo Gen64
         si i = I_PONER_BYTE entonces em3("mov [", d, "], al") sino em3("mov [", d, "], ax") fin
     fin
 
-    público función l64_llamada(e: nat16)
-        variable nm, r, a0, a1, a2, ta: nat16
+    público función l64_llamada(e: RefNudo)
+        variable nm, r: nat16
+        variable a0, a1, a2: RefNudo
+        variable ta: nat16
         variable i: byte
         variable t: arreglo [TXT] de byte
         nm := na(e)

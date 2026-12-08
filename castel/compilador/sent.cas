@@ -7,7 +7,7 @@
 ; =============================================================================
 módulo Sent
 
-    importar Base, Tablas, Cuentas, Tipos, Salida, Expr, Textos, Gen64
+    importar Medidas, Base, Tablas, Cuentas, Tipos, Salida, Expr, Textos, Gen64
 
     constante MAX_BUCLES = 32
     constante MAX_CASOS = 200
@@ -36,7 +36,7 @@ módulo Sent
     fin
 
     ; dest := e, con dest de 32 bits (dos palabras: la baja, primero)
-    función gen_asig32(dest: nat16, e: nat16)
+    función gen_asig32(dest: RefNudo, e: RefNudo)
         variable r, q: Lugar
         variable hay_r: bool
         variable c: N64
@@ -87,7 +87,7 @@ módulo Sent
         em3("mov [", t, "], dx")
     fin
 
-    función gen_asig(dest: nat16, e: nat16)
+    función gen_asig(dest: RefNudo, e: RefNudo)
         si en64 entonces
             gen_asig64(dest, e)
             devolver
@@ -99,7 +99,7 @@ módulo Sent
         gen_asig16(dest, e)
     fin
 
-    función gen_asig16(dest: nat16, e: nat16)
+    función gen_asig16(dest: RefNudo, e: RefNudo)
         variable td, r: nat16
         variable tt, reg, ins: puntero a byte
         variable im, fijo, lug, otro: arreglo [TXT] de byte
@@ -204,7 +204,7 @@ módulo Sent
     ;  si, mientras, para, según
     ; -------------------------------------------------------------------------
     ; ¿el bloque termina saltando a otro sitio (no sigue por debajo)?
-    función acaba(s: nat16): bool
+    función acaba(s: RefNudo): bool
         variable k: byte
         si s = 0 entonces devolver falso fin
         mientras nsig(s) <> 0 hacer
@@ -215,15 +215,16 @@ módulo Sent
         devolver k = K_LLAMADA_SENT y at_interna(na(na(s))) = I_SALIR
     fin
 
-    función gen_bloque(s: nat16, ultimo: bool)
+    función gen_bloque(s: RefNudo, ultimo: bool)
         mientras s <> 0 hacer
             gen_sent(s, ultimo y nsig(s) = 0)
             s := nsig(s)
         fin
     fin
 
-    función gen_si(s: nat16, ultimo: bool)
-        variable l_sino, l_fin, e: nat16
+    función gen_si(s: RefNudo, ultimo: bool)
+        variable l_sino, l_fin: nat16
+        variable e: RefNudo
         ; «si c entonces romper fin»: un salto y ya
         e := nb(s)
         si nc(s) = 0 y e <> 0 y n_bucles > 0 entonces
@@ -257,7 +258,7 @@ módulo Sent
         fin
     fin
 
-    función mete_bucle(seguir_: nat16, romper_: nat16, s: nat16)
+    función mete_bucle(seguir_: nat16, romper_: nat16, s: RefNudo)
         si n_bucles >= MAX_BUCLES entonces
             m("demasiados bucles unos dentro de otros")
             falla(nlin(s), ncol(s))
@@ -267,7 +268,7 @@ módulo Sent
         n_bucles := n_bucles + 1
     fin
 
-    función gen_mientras(s: nat16)
+    función gen_mientras(s: RefNudo)
         variable l_ini, l_fin: nat16
         l_ini := nueva()
         l_fin := nueva()
@@ -296,12 +297,13 @@ módulo Sent
         fin
     fin
 
-    función gen_para32(s: nat16, tv: nat16, ref el_paso: N64)
+    función gen_para32(s: RefNudo, tv: nat16, ref el_paso: N64)
         variable r, tope: Lugar
         variable baja, alta, tb, ta, pb, pa: arreglo [TXT] de byte
         variable cc: byte
         variable ch: N64
-        variable s2, l_cuerpo, l_seguir, l_fin, l_no: nat16
+        variable s2: RefNudo
+        variable l_cuerpo, l_seguir, l_fin, l_no: nat16
         variable sube: bool
         s2 := nc(s)
         lugar_de(na(s), falso, r)
@@ -391,7 +393,7 @@ módulo Sent
         fin
     fin
 
-    función gen_para(s: nat16)
+    función gen_para(s: RefNudo)
         si en64 entonces
             gen_para64(s)
             devolver
@@ -403,8 +405,10 @@ módulo Sent
         gen_para16(s)
     fin
 
-    función gen_para16(s: nat16)
-        variable tv, s2, l_cuerpo, l_seguir, l_fin: nat16
+    función gen_para16(s: RefNudo)
+        variable tv: nat16
+        variable s2: RefNudo
+        variable l_cuerpo, l_seguir, l_fin: nat16
         variable lug, tope: arreglo [TXT] de byte
         variable el_paso, ch, abs_: N64
         variable hay_ch, signo, sube: bool
@@ -495,7 +499,7 @@ módulo Sent
         et(l_fin)
     fin
 
-    función gen_según(s: nat16, ultimo: bool)
+    función gen_según(s: RefNudo, ultimo: bool)
         si en64 entonces
             gen_segun64(s, ultimo)
             devolver
@@ -504,7 +508,9 @@ módulo Sent
             gen_segun32(s, ultimo)
             devolver
         fin
-        variable t, l_fin, l_c, l_no, c, v, n_vistos, i: nat16
+        variable t, l_fin, l_c, l_no: nat16
+        variable c, v: RefNudo
+        variable n_vistos, i: nat16
         variable signo: bool
         variable va, vb: N64
         variable hay_a, hay_b: bool
@@ -605,7 +611,7 @@ módulo Sent
     fin
 
     ; lo que vale {nombre+más} en el ensamblador: lo añade a la línea
-    función cambia(nm: puntero a byte, n: nat16, más: nat32, s: nat16, lin: nat16, col: nat16)
+    función cambia(nm: puntero a byte, n: nat16, más: nat32, s: RefNudo, lin: nat16, col: nat16)
         variable a, r: nat16
         variable v: Var
         variable t: arreglo [TXT] de byte
@@ -656,7 +662,7 @@ módulo Sent
     fin
 
     ; [CASTEL64] lo mismo, en 64 bits: [rbp+n] y los números con su signo
-    función cambia64(a: nat16, más: nat32, s: nat16, lin: nat16, col: nat16)
+    función cambia64(a: nat16, más: nat32, s: RefNudo, lin: nat16, col: nat16)
         variable r: nat16
         variable v: Var
         variable t: arreglo [TXT] de byte
@@ -706,7 +712,7 @@ módulo Sent
         falla(lin, col)
     fin
 
-    público función gen_asm(s: nat16)
+    público función gen_asm(s: RefNudo)
         variable tx, largo_, i, j, k, lin, col, ini_linea, n: nat16
         variable c: byte
         variable nm: arreglo [200] de byte
@@ -780,9 +786,10 @@ módulo Sent
         m("() ")
     fin
 
-    función gen_sent(s: nat16, ultimo: bool)
+    función gen_sent(s: RefNudo, ultimo: bool)
         variable k: byte
-        variable e, r, tret: nat16
+        variable e, r: RefNudo
+        variable tret: nat16
         k := nk(s)
         según k
             caso K_VAR:
@@ -873,9 +880,9 @@ módulo Sent
     ; -------------------------------------------------------------------------
     ; mira lo que hay en el cuerpo: qué pregunta de interrupción, si hay
     ; algún «devolver» y algún «ensamblador»
-    función mira(n: nat16)
+    función mira(n: RefNudo)
         variable k: byte
-        variable x: nat16
+        variable x: RefNudo
         mientras n <> 0 hacer
             k := nk(n)
             según k
@@ -928,8 +935,8 @@ módulo Sent
     fin
 
     ; lo mismo, de un solo nudo (sin seguir por su «sig»)
-    función mira_uno(n: nat16)
-        variable sig: nat16
+    función mira_uno(n: RefNudo)
+        variable sig: RefNudo
         si n = 0 entonces devolver fin
         sig := nsig(n)
         pon_sig(n, 0)
@@ -939,9 +946,12 @@ módulo Sent
 
     ; las variables del cuerpo. Fase 1: el tipo de cada una; fase 2: su sitio
     ; en el marco (y el del tope de cada «para»)
-    función locales(s: nat16, fase: byte)
+    función locales(s: RefNudo, fase: byte)
         variable k: byte
-        variable nm, t, i, x, tv, r: nat16
+        variable nm: RefNudo
+        variable t, i: nat16
+        variable x: RefNudo
+        variable tv, r: nat16
         variable j: ent16
         mientras s <> 0 hacer
             k := nk(s)
@@ -1026,7 +1036,7 @@ módulo Sent
     fin
 
     ; genera la función de esa ficha, con ese cuerpo (su primera sentencia)
-    público función gen_función(f: nat16, cuerpo: nat16)
+    público función gen_función(f: nat16, cuerpo: RefNudo)
         si en64 entonces
             gen_función64(f, cuerpo)
             devolver
@@ -1038,8 +1048,9 @@ módulo Sent
         gen_función16(f, cuerpo)
     fin
 
-    función gen_función16(f: nat16, cuerpo: nat16)
-        variable d, p, nparams: nat16
+    función gen_función16(f: nat16, cuerpo: RefNudo)
+        variable d, p: RefNudo
+        variable nparams: nat16
         variable con_marco: bool
         variable t: arreglo [TXT] de byte
         d := f_nudo(f)
@@ -1119,7 +1130,7 @@ módulo Sent
         devolver 0xFFFFFFFF
     fin
 
-    función gen_asig32p(dest: nat16, e: nat16)
+    función gen_asig32p(dest: RefNudo, e: RefNudo)
         variable td, r: nat16
         variable tt, reg, ins: puntero a byte
         variable im, fijo, lug, otro: arreglo [TXT] de byte
@@ -1214,8 +1225,10 @@ módulo Sent
         fin
     fin
 
-    función gen_para32p(s: nat16)
-        variable tv, s2, l_cuerpo, l_seguir, l_fin: nat16
+    función gen_para32p(s: RefNudo)
+        variable tv: nat16
+        variable s2: RefNudo
+        variable l_cuerpo, l_seguir, l_fin: nat16
         variable lug, tope: arreglo [TXT] de byte
         variable el_paso, ch, abs_: N64
         variable hay_ch, signo, sube: bool
@@ -1302,8 +1315,10 @@ módulo Sent
         et(l_fin)
     fin
 
-    función gen_segun32(s: nat16, ultimo: bool)
-        variable t, l_fin, l_c, l_no, c, v, n_vistos, i: nat16
+    función gen_segun32(s: RefNudo, ultimo: bool)
+        variable t, l_fin, l_c, l_no: nat16
+        variable c, v: RefNudo
+        variable n_vistos, i: nat16
         variable signo: bool
         variable va, vb: N64
         variable hay_a, hay_b: bool
@@ -1385,8 +1400,9 @@ módulo Sent
     fin
 
     ; la función entera, en 32 bits
-    público función gen_función32(f: nat16, cuerpo: nat16)
-        variable d, p, nparams: nat16
+    público función gen_función32(f: nat16, cuerpo: RefNudo)
+        variable d, p: RefNudo
+        variable nparams: nat16
         variable con_marco, atiende: bool
         variable t: arreglo [TXT] de byte
         d := f_nudo(f)
@@ -1488,7 +1504,7 @@ módulo Sent
     ;  entera (CASTEL64.md). Lo mismo que Generador64 de ccastel.py; lo de las
     ;  expresiones está en Gen64.
     ; =========================================================================
-    función gen_asig64(dest: nat16, e: nat16)
+    función gen_asig64(dest: RefNudo, e: RefNudo)
         variable td, r: nat16
         variable tt, reg, ins: puntero a byte
         variable im, fijo, lug, otro: arreglo [TXT] de byte
@@ -1622,8 +1638,10 @@ módulo Sent
         fin
     fin
 
-    función gen_para64(s: nat16)
-        variable tv, s2, l_cuerpo, l_seguir, l_fin: nat16
+    función gen_para64(s: RefNudo)
+        variable tv: nat16
+        variable s2: RefNudo
+        variable l_cuerpo, l_seguir, l_fin: nat16
         variable lug, tope: arreglo [TXT] de byte
         variable el_paso, ch, abs_: N64
         variable hay_ch, signo, sube, ocho: bool
@@ -1728,8 +1746,10 @@ módulo Sent
         fin
     fin
 
-    función gen_segun64(s: nat16, ultimo: bool)
-        variable t, l_fin, l_c, l_no, c, v, n_vistos, i: nat16
+    función gen_segun64(s: RefNudo, ultimo: bool)
+        variable t, l_fin, l_c, l_no: nat16
+        variable c, v: RefNudo
+        variable n_vistos, i: nat16
         variable signo, ancho: bool
         variable va, vb: N64
         variable hay_a, hay_b: bool
@@ -1812,8 +1832,9 @@ módulo Sent
     fin
 
     ; la función entera, en 64 bits
-    público función gen_función64(f: nat16, cuerpo: nat16)
-        variable d, p, nparams, i: nat16
+    público función gen_función64(f: nat16, cuerpo: RefNudo)
+        variable d, p: RefNudo
+        variable nparams, i: nat16
         variable con_marco, atiende: bool
         variable t: arreglo [TXT] de byte
         d := f_nudo(f)

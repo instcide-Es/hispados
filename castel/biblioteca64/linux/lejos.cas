@@ -13,7 +13,7 @@ módulo Lejos
     público tipo Segmento = nat32
 
     ; un bloque de tantos párrafos: su segmento, o 0 si no hay memoria
-    público función pedir(párrafos: nat16): Segmento
+    público función pedir(párrafos: nat32): Segmento     ; (CASTEL32-REF32: más de 64 K párrafos: el árbol de CASTEL32)
         variable r: ent64
         si párrafos = 0 entonces devolver 0 fin
         ; PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT

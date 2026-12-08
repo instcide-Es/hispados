@@ -15,7 +15,7 @@ módulo Lejos
 
     ; pide un bloque de tantos párrafos (0x1000 son 64 K). Devuelve su
     ; párrafo, o 0 si no hay tanta memoria. Viene a cero.
-    público función pedir(párrafos: nat16): Segmento
+    público función pedir(párrafos: nat32): Segmento     ; (CASTEL32-REF32: más de 64 K párrafos: el árbol de CASTEL32)
         variable p: puntero a byte
         si párrafos = 0 entonces devolver 0 fin
         p := más_memoria(nat32(párrafos) * 16 + 16)

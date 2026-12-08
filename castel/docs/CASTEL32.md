@@ -543,6 +543,62 @@ uno veinte veces mayor. Si algún día hace falta más, el camino está claro y 
 toca el lenguaje: referencias de 32 bits (un tipo `Ref` que sea `nat16` en 16 bits
 y `nat32` en 32, como `Segmento`, y nudos de 32 octetos en vez de 16).
 
+(CASTEL32-REF32, 07/12/2026) **Hecho para el árbol.** Cada `Medidas` dice
+`tipo RefNudo` (`nat16` en el CASTEL de 16 bits; `nat32` en CASTEL32, CASTELW y
+CASTEL64) y cómo es un nudo: `NUDO_PÁRRAFOS` (1 o 2), `NUDO_ANCHO` (2 o 4 octetos
+por referencia) y dónde van a, b, c, sig y t (`NU_A`...; ver Base, «El árbol»).
+Todo lo que guarda un nudo lleva `RefNudo`: los accesores de Base, las variables
+y los parámetros de Sintactico, Tipos, Expr, Sent, Programa y los Gen64, y lo
+que se guarda en otras tablas: la ficha de una función (su nudo, con la palabra
+alta en el octeto 28), el `K_VAR` de una global (b y c de su nombre declarado) y
+el tipo escrito de un puntero sin mirar (los octetos 4 y 14 de su tipo). En 32
+y 64 bits el árbol llega a **131.072 nudos** (4 MB; `Lejos.pedir` toma un `nat32`
+de párrafos), y se puede subir más. Lo demás (nombres, textos, tipos, lo
+declarado) sigue con referencias de 16 bits: están lejos de su tope. El CASTEL
+de 16 bits hace lo mismo que antes (las ramas de 32 bits son de una constante y
+no se ejecutan). Para buscar dónde un nudo iba a parar a algo de 16 bits: una
+copia de ccastel.py que avisa de cada número de 32 bits guardado en uno de 16
+(lo que queda son nombres, textos, números y tipos sacados de a o b), y una
+prueba con el árbol empezando en el nudo 0x10011 (todos por encima de 64 K):
+el núcleo y todo lo de la parte 15, igual que con ccastel.py.
+
+(CASTEL32-REF32, memoria) En 32 y 64 bits **nada se pide entero al empezar**:
+el árbol va por trozos de 8.192 nudos (256 K) y los nombres, los textos, los
+tipos y lo declarado por trozos de 64 K (`Trozos`, `en_trozo`), que se piden la
+primera vez que hacen falta (una entrada nunca cruza de un trozo a otro). Si no
+hay más: «no hay memoria para compilar esto (el árbol ya tiene N nudos, K, y no
+se puede pedir más)», sin colgarse. `--gasto` dice lo pedido. Así CASTELW cabe
+en un 486 pequeño: un programa corto pide 256 K de árbol y 320 K de tablas; el
+núcleo de Hispa-Pentium, 768 K y 832 K, y se compila con HW32 en Hispa-DOS con
+5 MB (con 4, no: el error de arriba). Los textos de esto van en `Medidas` y en
+el de 16 bits están vacíos: su segmento de datos comparte sitio con la pila.
+Sin memoria, CASTEL32, CASTELW y CASTEL64 añaden «Para compilar el sistema
+hacen falta 8 MB» (también cuando no hay ni para empezar). Con 8 MB, CASTELW
+compila el núcleo; se compila a sí mismo hasta el punto fijo con 8 y con 4 MB
+(pide 256 K de árbol y 320 K de tablas); con 3, el error; con 2, ni arranca
+(«HW32: no hay memoria bastante»).
+
+> **RIESGO CONOCIDO (07/12/2026): el segmento de datos del CASTEL de 16 bits.**
+> En CASTEL.EXE (`modelo grande`) los datos y la pila van en el mismo segmento
+> de 64 K. Los datos son ya 1.710 párrafos (27.360 octetos: casi todo textos, y
+> de ellos unos 15 K son el ensamblador de las rutinas de apoyo, `apoyo.cas`).
+> No avisa nadie si se llena: con unos 128 octetos más (los mensajes nuevos de
+> la memoria por trozos, en una prueba) AZAR32P ya salía mal en la parte 6, y
+> con ~500 (SONIDO-2, 0.8.19) también. Cualquier texto nuevo del compilador
+> compartido (`m("...")`, `escribir("...")`) lo gasta: si solo hace falta en 32
+> o 64 bits, va en `Medidas` (vacío en la de 16), como `TXT_MEM_...`.
+>
+> **Propuesta (sin hacer):** sacar del segmento de datos los textos grandes que
+> casi nunca se usan. Lo más barato: el ensamblador de las rutinas de apoyo
+> (`apoyo.cas`, unos 15 K) en un bloque `ensamblador` del segmento de código de
+> Apoyo, leído con `leer_byte` desde ese segmento (una función de dos líneas
+> que dé su `cs`): sin cambiar el lenguaje ni lo que sale (la parte 6 lo
+> comprueba), y con 15 K de aire. Otras: los mensajes de error en un archivo
+> (CASTEL.MSG) leído al fallar, o dar al compilador un `modelo` con datos
+> lejanos; y, para que no vuelva a pasar a ciegas, que la parte 6 diga cuánto
+> segmento de datos queda (la cabecera del .EXE lo dice) y falle por debajo
+> de un margen.
+
 ### El arranque y el punto fijo
 
 ```

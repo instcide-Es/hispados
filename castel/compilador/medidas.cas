@@ -11,10 +11,41 @@
 ; =============================================================================
 módulo Medidas
 
+    ; (CASTEL32-REF32) la referencia a un nudo del árbol: aquí, de 16 bits
+    ; (en 32 y 64 bits, compilador/32/medidas.cas y 64/medidas.cas)
+    público tipo RefNudo = nat16
+    público tipo Párrafos = nat16               ; lo que mide un bloque de memoria lejana
+    ; (CASTEL32-REF32) el nudo del árbol: NUDO_PÁRRAFOS párrafos; sus referencias
+    ; a otros nudos (a, b, c y sig), de NUDO_ANCHO octetos, en NU_A, NU_B, NU_C y
+    ; NU_SIG; t (de 16 bits) en NU_T (Base, «El árbol»)
+    público constante NUDO_ANCHO = 2
+    público constante NUDO_PÁRRAFOS = 1
+    público constante NU_A = 6
+    público constante NU_B = 8
+    público constante NU_C = 10
+    público constante NU_SIG = 12
+    público constante NU_T = 14
+
     ; ---- Base: los nombres, los textos y el árbol (en párrafos de 16 octetos) ----
     público constante PARRAFOS_AT = 0x0D00      ; 52 K de nombres (el núcleo de Hispa-Pentium 0.6 pasa de 40; el de la 0.8, todo junto, de 48)
     público constante PARRAFOS_CAD = 0x0F00     ; 60 K de textos (el núcleo de Hispa-Pentium pasa de 40; el de la 0.8 usa 50: los 4 K que faltaban a los nombres)
-    público constante PARRAFOS_AR = 0x2800      ; 160 K de árbol (lo declarado en los 35 módulos del núcleo de Hispa-Pentium 0.6 no cabía en 128)
+    público constante NUDOS = 0x2800      ; 160 K de árbol (lo declarado en los 35 módulos del núcleo de Hispa-Pentium 0.6 no cabía en 128)
+    público constante PARRAFOS_AR = NUDOS * NUDO_PÁRRAFOS
+    público constante TROZO_BITS = 13           ; (CASTEL32-REF32) los trozos del árbol: no se usan aquí
+    público constante TROZO_NUDOS = 0x2000
+    público constante TROZOS = 1
+    público constante TROZO_T = 0x1000          ; (CASTEL32-REF32) los trozos de las tablas: no se usan aquí
+    público constante TROZOS_T = 1
+    ; (CASTEL32-REF32) los textos de la memoria por trozos (Base y --gasto); aquí no se
+    ; usan y van vacíos: el segmento de datos de este CASTEL (con la pila) va muy justo
+    público constante TXT_MEM_ÁRBOL = ""
+    público constante TXT_MEM_NUDOS = ""
+    público constante TXT_MEM_K = ""
+    público constante TXT_MEM_TABLAS = ""
+    público constante TXT_PEDIDO_ÁRBOL = ""
+    público constante TXT_PEDIDO_TABLAS = ""
+    público constante TXT_PEDIDO_FIN = ""
+    público constante TXT_MEM_SISTEMA = ""
     público constante CUBOS_AT = 1024
     público constante CUBOS_CAD = 512
     público constante MÓDULOS = 36              ; por programa (era 48, por el núcleo de Hispa-Pentium, que desde el 20/11 compila CASTEL32: con 40, más pila para las cuentas hondas —la pila va en el mismo segmento que los datos—; 36 desde la 0.8.19: el castel_pon_car con tope (SONIDO-2) son ~500 octetos más de textos y la pila ya no llegaba: AZAR32P salía con el nombre pisado)
