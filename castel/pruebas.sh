@@ -2792,6 +2792,20 @@ if grep -q "partición 1: NTFS o exFAT (Windows)  *59 MB" $Z/g1.txt && grep -q "
   ok "un disco con tabla GPT: se leen sus particiones; solo se instala borrándolo entero (queda con tabla MBR, sin rastro de la GPT), sano y con el sistema"
 else ko "el disco con tabla GPT no se trata bien:"; cat $Z/tabla.txt $Z/fsck.txt | sed 's/^/        /' | head -8; sed 's/^/        /' $Z/g2.txt | sed -n 6,14p; fi
 
+# 4 bis. (auditoría 08/12/2026) junto a otro sistema, sin perder nada ni
+# dejarlo sin arrancar.
+# C1: un disco de Linux sin tabla (ext4 sobre el disco entero: su sector 0,
+# a cero) no está «en blanco». Antes se borraba con tres INTRO
+rm -f $Z/ext4.img; truncate -s 2G $Z/ext4.img
+mkfs.ext4 -q -F $Z/ext4.img > /dev/null 2>&1
+cp $Z/ext4.img $Z/ext40.img
+instala $Z/ext4.img ext4 ":tecla ret" ":texto e1" ":tecla ret" ":texto e2" ":tecla ret" ":texto e3" ":tecla esc" ":pausa 1" ":tecla f3" ":tecla s"
+if cmp -s -n 512 $Z/ext40.img /dev/zero && grep -q "(sin tabla de particiones: parece Linux (ext2/3/4))" $Z/e1.txt \
+  && grep -q "Sin tabla de particiones y no está vacío: parece Linux (ext2/3/4)" $Z/e2.txt && ! grep -q "Instalar en el espacio sin usar" $Z/e2.txt \
+  && grep -q "ATENCION: se va a BORRAR TODO lo que hay en este disco" $Z/e3.txt && ! grep -q "^instalar: partición" $S && cmp -s $Z/ext4.img $Z/ext40.img; then
+  ok "C1: un disco con ext4 sin tabla (el sector 0, a cero) no está «en blanco»: dice lo que parece, solo se ofrece borrarlo (con sus dos confirmaciones) y, sin confirmarlo, queda idéntico"
+else ko "C1: un disco con ext4 sin tabla se trata como en blanco (o cambia sin confirmarlo):"; sed 's/^/        /' $Z/e2.txt | sed -n 4,12p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
+
 # 5. un disco IDE (el canal de siempre), de 2 GB: la FAT32 con clusters de 4 K
 truncate -s 2G $Z/ide.img
 IDE=1 instala $Z/ide.img ide ":tecla ret" ":texto d1" ":tecla ret" ":tecla ret" ":pausa 9" ":texto d2" ":tecla ret"

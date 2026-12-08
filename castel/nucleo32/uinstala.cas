@@ -279,6 +279,15 @@ módulo Instala
     función analiza_disco(d: nat32)
         analiza(d, info[d].sectores)
         si hueco_sectores > MAX_SECTORES entonces hueco_sectores := MAX_SECTORES fin
+        ; (auditoría 08/12/2026, C1) «en blanco» es que el primer mega entero
+        ; está a cero (analiza: un ext4 o un LVM sobre el disco entero dejan el
+        ; sector 0 a cero y se borraban con un INTRO). Si no se ha podido mirar,
+        ; no se da por en blanco: como un disco con algo que no se entiende
+        si en_blanco y blanco_sin_mirar entonces
+            en_blanco := falso
+            sin_tabla := cierto
+            datos_sin_tabla := "algo que no se ha podido leer"
+        fin
     fin
 
     ; busca los discos. Los que se ofrecen: los de dentro en los que el
@@ -380,6 +389,11 @@ módulo Instala
                     f := f + 1
                 sino si en_blanco entonces
                     pon(8, f, AZUL, "(en blanco: sin particiones)")
+                    f := f + 1
+                sino si sin_tabla y datos_sin_tabla <> nulo entonces
+                    ; (auditoría 08/12/2026, C1) lo que parece que hay
+                    dd[0] := nat32(datos_sin_tabla)
+                    ponf(8, f, AMARILLO, "(sin tabla de particiones: parece %s)")
                     f := f + 1
                 sino si sin_tabla entonces
                     pon(8, f, AZUL, "(sin tabla de particiones: no se sabe lo que tiene)")
@@ -598,7 +612,12 @@ módulo Instala
             dd[2] := nat32(dirección(t[0]))
             ponf(3, 6, AZUL, "%s  %s, %s")
             f := 8
-            si sin_tabla entonces
+            si sin_tabla y datos_sin_tabla <> nulo entonces
+                ; (auditoría 08/12/2026, C1) lo que parece que hay
+                dd[0] := nat32(datos_sin_tabla)
+                ponf(3, f, AMARILLO, "Sin tabla de particiones y no está vacío: parece %s.")
+                pon(3, f + 1, AZUL, "Solo se puede instalar en él borrándolo entero (se pierde lo que tiene).")
+            sino si sin_tabla entonces
                 pon(3, f, AZUL, "No tiene tabla de particiones: no se sabe lo que hay en él.")
             sino si es_gpt entonces
                 pon(3, f, AZUL, "Usa una tabla de particiones GPT: por ahora solo se puede instalar")

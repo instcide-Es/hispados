@@ -89,6 +89,9 @@ módulo UParti
             dd[0] := entero_fat
             dd[1] := nat32(dirección(entero_etiqueta[0]))
             imprimir("  Sin tabla de particiones: el disco entero es un volumen FAT%u %s\n", dd)
+        sino si sin_tabla y datos_sin_tabla <> nulo entonces
+            ; (auditoría 08/12/2026, C1) lo que parece que hay (Linux sobre el disco entero...)
+            imprimir1("  Sin tabla de particiones: parece %s.\n", nat32(datos_sin_tabla))
         sino si sin_tabla entonces
             escribir("  Sin tabla de particiones (no se sabe lo que tiene).\n")
         sino
@@ -334,6 +337,9 @@ módulo UParti
                 si no confirma_sí(puntero(r)) entonces devolver 1 fin
             fin
             si no toma(d) entonces devolver 1 fin
+            ; (auditoría 08/12/2026, C1) con BORRAR escrito, aunque tenga algo sin
+            ; tabla; si no, tabla_nueva lo mira otra vez (ya tomado) y no lo hace
+            tabla_nueva_borra := sin_tabla
             r := tabla_nueva(d, di.sectores, con_gpt)
             devolver suelta(d, r)
         fin

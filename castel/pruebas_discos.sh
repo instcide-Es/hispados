@@ -153,6 +153,19 @@ S=$X/g17.sal
 mira "(auditoría 02/12/2026) una GPT con más de 16 particiones: no se crea otra (su sitio de la 17 parecía libre)" "su tabla GPT no es de las que se saben cambiar"
 if [ "$(sgdisk -p $X/g17.img 2> /dev/null | grep -c ' 0700 ')" = 17 ]; then ok "y desde fuera (sgdisk), siguen las 17, sin otra encima"
 else ko "la GPT de 17 ha cambiado: $(sgdisk -p $X/g17.img 2> /dev/null | grep -c ' 0700 ') particiones"; fi
+# (auditoría 08/12/2026, C1) un ext4 sobre el disco entero deja el sector 0 a
+# cero: no está «en blanco». Antes, CREAR le ponía una tabla MBR y una FAT
+# encima sin pedir BORRAR; ahora (ya con el disco tomado, que deja leer el
+# primer mega) no se hace, ni la tabla nueva sin escribir BORRAR
+rm -f $X/e4.img; truncate -s 128M $X/e4.img; mkfs.ext4 -q -F $X/e4.img > /dev/null 2>&1; cp $X/e4.img $X/e4.antes
+ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/e4.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
+  "particiones 2 crear /fat32 /etiqueta:encima" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 6" \
+  "particiones 2 tabla mbr" ":pausa 1" ":escribe s" ":pausa 1" ":escribe s" ":pausa 4" salir apagar > $X/e4.sal 2>&1
+S=$X/e4.sal
+mira "(auditoría 08/12/2026, C1) un ext4 sobre el disco entero (el sector 0, a cero): ni CREAR ni TABLA le ponen nada encima sin escribir BORRAR" \
+  "^No se ha podido: el disco tiene algo sin tabla de particiones: para ponerle una hay que escribir BORRAR\.$"
+if [ "$(grep -c '^No se ha podido: el disco tiene algo sin tabla' $S)" = 2 ] && cmp -s $X/e4.img $X/e4.antes; then ok "y el disco con ext4, idéntico (las dos veces)"
+else ko "el disco con ext4 ha cambiado (o no se han negado las dos):"; grep "^No se ha podido\|^Hecho" $S | sed 's/^/        /'; fi
 if sano $X/g1.img && [ "$(clase_de $X/g1.img)" = FAT32 ] && [ "$(etiqueta_de $X/g1.img)" = GPT1 ]; then ok "y la primera, FAT32 sana con su etiqueta"; else ko "la primera partición de la GPT no está bien"; fi
 ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=ordenes QEMU_MAS="$(usb $X/g.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
   "particiones 2 borrar 1" ":pausa 1" "borrar" ":pausa 1" ":escribe s" ":pausa 4" "particiones 2 activa 1" salir apagar > $X/g2.sal 2>&1

@@ -49,8 +49,20 @@ módulo Particiones
     público variable huecos: arreglo [MAX_HUECOS] de Hueco      ; los trozos sin usar (de 1 MB en adelante)
     público variable n_huecos: nat32
     público variable es_gpt: bool
-    público variable en_blanco: bool            ; su primer sector está a cero
+    público variable en_blanco: bool            ; su primer mega está a cero (antes: su primer sector; ver blanco_sin_mirar)
     público variable sin_tabla: bool            ; no tiene tabla de particiones (y no está en blanco)
+    ; (auditoría 08/12/2026, C1) el sector 0 está a cero, pero el resto del
+    ; primer mega no se ha podido leer (sin el modo administrador, el núcleo
+    ; solo deja leer el sector 0): sale «en blanco» para enseñarlo, pero quien
+    ; vaya a escribir tiene que mirarlo otra vez (crea_parte y tabla_nueva lo
+    ; hacen, ya con el disco tomado; INSTALAR no lo da por en blanco)
+    público variable blanco_sin_mirar: bool
+    ; (C1) sin tabla: lo que parece que hay («Linux (ext2/3/4)»...), o nulo
+    público variable datos_sin_tabla: puntero a byte
+    ; (C1) tabla_nueva sobre un disco sin tabla (con algo): solo si quien la
+    ; pide ha hecho escribir BORRAR (y lo dice poniendo esto a cierto; vale
+    ; para una vez)
+    público variable tabla_nueva_borra: bool
     público variable hueco_inicio, hueco_sectores: nat32        ; el mayor trozo sin usar
     público variable ranura: nat32              ; un sitio libre en la tabla del MBR (4: no hay)
     público variable primera_parte: nat32       ; dónde empieza la primera partición
@@ -73,6 +85,7 @@ módulo Particiones
     público constante P_NO_HAY = 9              ; no hay tal partición
     público constante P_MALOS = 10              ; sectores malos donde no puede haberlos (al principio)
     público constante P_ES_GPT = 11             ; (la activa) en una GPT no hay partición activa
+    público constante P_CON_DATOS = 12          ; (auditoría 08/12/2026, C1) (la tabla nueva) el disco tiene algo sin tabla: hay que escribir BORRAR
 
     variable sec: arreglo [512] de byte
     variable gpt: arreglo [16384] de byte       ; las 128 entradas de una GPT
@@ -177,6 +190,7 @@ módulo Particiones
             caso P_NO_HAY: devolver "no hay tal partición"
             caso P_MALOS: devolver "hay sectores malos al principio: el disco no vale"
             caso P_ES_GPT: devolver "en una tabla GPT no hay partición activa"
+            caso P_CON_DATOS: devolver "el disco tiene algo sin tabla de particiones: para ponerle una hay que escribir BORRAR"
         fin
         devolver "no se puede"
     fin
@@ -290,6 +304,82 @@ módulo Particiones
         devolver 32
     fin
 
+    ; ¿lleva p, al principio, los octetos del texto t (sin su 0)?
+    función lleva(p: puntero a byte, t: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 hacer
+            si p[i] <> t[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; (auditoría 08/12/2026, C1) lo que dice el sector lba del disco (en s) de
+    ; lo que se pone sobre el disco entero, sin tabla de particiones; nulo si
+    ; no es nada de eso
+    función firma_en(lba: nat32, s: puntero a byte): puntero a byte
+        ; mdadm 1.1 (en el 0) y 1.2 (a 4 K): a92b4efc
+        si (lba = 0 o lba = 8) y s[0] = 0xFC y s[1] = 0x4E y s[2] = 0x2B y s[3] = 0xA9 entonces devolver "Linux (RAID de mdadm)" fin
+        si lba = 0 y lleva(s, "XFSB") entonces devolver "Linux (XFS)" fin
+        si lba = 0 y lleva(s, "LUKS\xBA\xBE") entonces devolver "Linux cifrado (LUKS)" fin
+        si lba >= 1 y lba <= 3 y lleva(s, "LABELONE") entonces devolver "Linux (LVM)" fin
+        ; ext2/3/4: el superbloque en el octeto 1024; su firma, 0xEF53, en el 1080
+        si lba = 2 y s[56] = 0x53 y s[57] = 0xEF entonces devolver "Linux (ext2/3/4)" fin
+        ; el swap: al final de la primera página (4086)
+        si lba = 7 y (lleva(s + 502, "SWAPSPACE2") o lleva(s + 502, "SWAP-SPACE")) entonces devolver "Linux (swap)" fin
+        ; btrfs: el superbloque a 64 K; su firma, 64 octetos más allá
+        si lba = 128 y lleva(s + 64, "_BHRfS_M") entonces devolver "Linux (btrfs)" fin
+        devolver nulo
+    fin
+
+    ; (C1) el sector 0 está a cero: ¿y el resto del primer mega? En blanco,
+    ; solo si todo él está a cero; si no, sin tabla (con lo que parece que hay,
+    ; en datos_sin_tabla)
+    función mira_primer_mega(d: nat32, total: nat32)
+        variable lba, hasta_, n, k, i: nat32
+        variable s, f: puntero a byte
+        variable algo: bool
+        hasta_ := ALINEA
+        si total < hasta_ entonces hasta_ := total fin
+        algo := falso
+        lba := 1
+        mientras lba < hasta_ hacer
+            n := hasta_ - lba
+            si n > 32 entonces n := 32 fin
+            si no leer_disco(d, lba, n, gpt) entonces
+                ; (sin el modo administrador no se deja: quien escriba lo mira otra vez)
+                si no algo entonces
+                    en_blanco := cierto
+                    blanco_sin_mirar := cierto
+                    devolver
+                fin
+                romper
+            fin
+            para k desde 0 hasta n - 1 hacer
+                s := dirección(gpt[k * 512])
+                f := firma_en(lba + k, s)
+                si f <> nulo entonces
+                    sin_tabla := cierto
+                    datos_sin_tabla := f
+                    devolver
+                fin
+                si no algo entonces
+                    para i desde 0 hasta 511 hacer
+                        si s[i] <> 0 entonces algo := cierto fin
+                    fin
+                fin
+            fin
+            lba := lba + n
+        fin
+        si algo entonces
+            sin_tabla := cierto
+            datos_sin_tabla := "datos que no se reconocen"
+        sino
+            en_blanco := cierto
+        fin
+    fin
+
     ; mira el disco d (de «total» sectores): su tabla de particiones (en
     ; «partes», por orden de sitio), si está en blanco, los trozos sin usar
     ; (en «huecos») y el mayor de ellos
@@ -303,6 +393,8 @@ módulo Particiones
         gpt_rara := falso
         en_blanco := falso
         sin_tabla := falso
+        blanco_sin_mirar := falso
+        datos_sin_tabla := nulo
         entero_fat := 0
         entero_etiqueta[0] := 0
         hueco_inicio := 0
@@ -318,10 +410,14 @@ módulo Particiones
             si mbr[i] <> 0 entonces cero := falso fin
         fin
         si cero entonces
-            en_blanco := cierto
+            ; (auditoría 08/12/2026, C1) el sector 0 a cero no basta: ext2/3/4,
+            ; btrfs, LVM, mdadm 1.2 y el swap puestos sobre el disco entero lo
+            ; dejan así, y se borraban con un INTRO por «en blanco»
+            mira_primer_mega(d, total)
         sino si mbr[510] <> 0x55 o mbr[511] <> 0xAA o (mbr[0] = 0xEB y mbr[11] = 0 y mbr[12] = 2 y mbr[21] >= 0xF0) entonces
             ; sin tabla: otra cosa, o un volumen que ocupa el disco entero
             sin_tabla := cierto
+            datos_sin_tabla := firma_en(0, mbr)
             si mira_volúmenes entonces entero_fat := contenido_de(mbr, entero_etiqueta) fin
         sino
             para i desde 0 hasta 3 hacer
@@ -481,8 +577,14 @@ módulo Particiones
     ; sus primeros sectores y en los últimos se borra.
     público función tabla_nueva(d: nat32, total: nat32, con_gpt: bool): nat32
         variable i: nat32
+        variable borra: bool
+        borra := tabla_nueva_borra
+        tabla_nueva_borra := falso
         analiza(d, total)
         si n_partes > 0 entonces devolver P_NO_VACÍO fin
+        ; (auditoría 08/12/2026, C1) un disco sin tabla con algo (o en blanco sin
+        ; poder mirarlo): solo si se ha escrito BORRAR
+        si (sin_tabla o blanco_sin_mirar) y no borra entonces devolver P_CON_DATOS fin
         si total < ALINEA * 4 entonces devolver P_PEQUEÑA fin
         llenar(gpt, 16384, 0)
         ; fuera lo de antes: los 34 primeros sectores y los 34 últimos
@@ -523,11 +625,13 @@ módulo Particiones
         variable i, inicio, k, e: nat32
         variable p: puntero a byte
         analiza(d, total)
+        ; (auditoría 08/12/2026, C1) «en blanco» sin haber podido mirar el primer mega: no
+        si en_blanco y blanco_sin_mirar entonces devolver P_LEER fin
         si en_blanco entonces
             k := tabla_nueva(d, total, falso)
             si k <> P_BIEN entonces devolver k fin
         fin
-        si sin_tabla entonces devolver P_NO_VACÍO fin
+        si sin_tabla entonces devolver P_CON_DATOS fin
         si es_gpt y gpt_rara entonces devolver P_GPT_RARA fin
         si h >= n_huecos entonces devolver P_NO_CABE fin
         inicio := huecos[h].inicio

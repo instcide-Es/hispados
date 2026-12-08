@@ -3874,6 +3874,10 @@ módulo UEquipo
         sino si sin_tabla y entero_fat <> 0 entonces
             dd[0] := entero_fat
             formatear(pd_tabla, 120, "Sin tabla de particiones: el disco entero es un volumen FAT%u.", dd)
+        sino si sin_tabla y datos_sin_tabla <> nulo entonces
+            ; (auditoría 08/12/2026, C1) lo que parece que hay (Linux sobre el disco entero...)
+            dd[0] := nat32(datos_sin_tabla)
+            formatear(pd_tabla, 120, "Sin tabla de particiones: parece %s.", dd)
         sino si sin_tabla entonces
             copiar(pd_tabla, "Sin tabla de particiones (no se sabe lo que tiene).")
         sino si es_gpt entonces
@@ -4048,7 +4052,10 @@ módulo UEquipo
             fin_disco(msj, cierto)
             devolver
         fin
-        si qué = 1 y bo_parte = 0xFFFFFFFF entonces qué := 3 fin
+        si qué = 1 y bo_parte = 0xFFFFFFFF entonces
+            qué := 3
+            tabla_nueva_borra := cierto         ; (auditoría 08/12/2026, C1) se ha escrito BORRAR
+        fin
         según qué
             caso 1: r := borra_parte(pd_disco, pd_info.sectores, bo_parte)
             caso 2: r := pon_activa(pd_disco, pd_info.sectores, id - 1)
