@@ -18,6 +18,8 @@
  *   tamano AN AL             la ventana cambia de tamaño
  *   captura NOMBRE           la ventana, a OFI_CAPTURAS/NOMBRE.ppm
  *   marca TEXTO              lo dice (para saber por dónde va)
+ *   pasa N                   [Oficina 64] el reloj (so_tics) adelanta N segundos
+ *                            (y un plazo de so_lee_suceso_plazo se cumple)
  *   cerrar                   el botón de cerrar
  *
  * Al acabarse el guion, cerrar (tres veces lo más; luego se acaba).
@@ -94,6 +96,28 @@ static void ruta_linux(const char *r, char *d)
 	for (i = 0; d[i]; i++)
 		if (d[i] == '\\')
 			d[i] = '/';
+}
+
+/* [Oficina 64] un trozo de un archivo (so.h) */
+u8 *so_lee_trozo(const char *ruta, u32 desde, u32 n)
+{
+	char r[1024];
+	FILE *f;
+	u8 *d;
+
+	ruta_linux(ruta, r);
+	f = fopen(r, "rb");
+	if (!f)
+		return NULL;
+	d = so_pide((size_t)n + 1);
+	if (!d || fseek(f, (long)desde, SEEK_SET) != 0 || (n && fread(d, 1, (size_t)n, f) != (size_t)n)) {
+		fclose(f);
+		so_suelta(d);
+		return NULL;
+	}
+	fclose(f);
+	d[n] = 0;
+	return d;
 }
 
 u8 *so_lee_archivo(const char *ruta, u32 *largo_, u32 max, const char **error)
@@ -178,6 +202,18 @@ int so_borra(const char *ruta)
 
 	ruta_linux(ruta, r);
 	return remove(r) ? -1 : 0;
+}
+
+/* (la oficina 2) hacer una carpeta */
+int so_haz_carpeta(const char *ruta)
+{
+	char r[1024];
+	struct stat st;
+
+	ruta_linux(ruta, r);
+	if (!stat(r, &st))
+		return S_ISDIR(st.st_mode) ? 0 : -1;
+	return mkdir(r, 0700) ? -1 : 0;
 }
 
 int so_renombra(const char *de, const char *a)
@@ -281,12 +317,15 @@ int so_argumentos(char *d, int cabe)
 	return (int)largo(d);
 }
 
+static u32 adelanto;	/* [Oficina 64] lo que ha adelantado «pasa» */
+static int pasa_pendiente;
+
 u32 so_tics(void)
 {
 	struct timespec t;
 
 	clock_gettime(CLOCK_MONOTONIC, &t);
-	return (u32)(t.tv_sec * 1000 + t.tv_nsec / 1000000);
+	return (u32)(t.tv_sec * 1000 + t.tv_nsec / 1000000) + adelanto;
 }
 
 u32 so_hz(void)
@@ -376,6 +415,12 @@ void so_maximiza(int v)
 	s.x = lan;
 	s.y = lal;
 	mete(s);
+}
+/* [Oficina 64] la ventana de mentira ya es la pantalla: como maximizar */
+void so_pantalla_completa(int v, int si)
+{
+	(void)si;
+	so_maximiza(v);
 }
 void so_centra(int v) { (void)v; }
 void so_cierra_ventana(int v) { (void)v; }
@@ -634,6 +679,12 @@ static int lee_guion(void)
 			captura(l + 8);
 			continue;
 		}
+		if (empieza(l, "pasa ")) {
+			adelanto += (u32)atoi(l + 5) * 1000u;
+			pasa_pendiente = 1;
+			fprintf(stderr, "pasa: %s s\n", l + 5);
+			return 1;
+		}
 		if (empieza(l, "marca ")) {
 			fprintf(stderr, "marca: %s\n", l + 6);
 			continue;
@@ -676,6 +727,23 @@ int so_lee_suceso(int v, so_suceso *s, int espera)
 	if (s->clase == SO_TECLA || s->clase == SO_BAJA)
 		mods_ahora = s->mods;
 	return 1;
+}
+
+/* [Oficina 64] aquí no se espera de verdad: un «pasa» del guion cumple el plazo */
+int so_lee_suceso_plazo(int v, so_suceso *s, u32 ms)
+{
+	int r;
+
+	(void)ms;
+	if (pasa_pendiente) {
+		pasa_pendiente = 0;
+		memset(s, 0, sizeof *s);
+		return 0;
+	}
+	r = so_lee_suceso(v, s, 1);
+	if (!r)
+		pasa_pendiente = 0;
+	return r;
 }
 
 void so_menu(int v, int x, int y, const char *opciones, u32 grises, u32 etiqueta)
@@ -761,6 +829,29 @@ int so_fondo_escritorio(const u32 *px, int an, int al)
 	fclose(f);
 	fprintf(stderr, "fondo: %dx%d en %s\n", an, al, r);
 	return 0;
+}
+
+/* [Hispa-64, etapa 11 a] aquí no hay impresoras (so.h) */
+int so_impresora(char *d, int cabe)
+{
+	if (cabe > 0)
+		d[0] = 0;
+	return 0;
+}
+
+int so_pon_impresora(const char *uri, char *msj, int cabe)
+{
+	(void)uri;
+	copia(msj, "aquí no hay impresoras", (u32)cabe);
+	return -1;
+}
+
+int so_imprime(const char *pdf, const char *titulo, char *msj, int cabe)
+{
+	(void)pdf;
+	(void)titulo;
+	copia(msj, "aquí no hay impresoras", (u32)cabe);
+	return -1;
 }
 
 int so_lanza(const char *programa, const char *args)

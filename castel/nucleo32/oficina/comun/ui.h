@@ -11,19 +11,21 @@
 #define OFI_UI_H
 #include "so.h"
 #include "lienzo.h"
+#include "tema.h"
 
-/* ---- los colores ---- */
-#define UI_FONDO 0xEEF2F7		/* las barras */
-#define UI_FONDO2 0xF7F9FC		/* la segunda barra, los cuadros */
-#define UI_RAYA 0xC3CDDA
-#define UI_RAYA_FUERTE 0x8794A6
-#define UI_TINTA 0x18222F
-#define UI_TINTA_GRIS 0x8A94A3
-#define UI_ACENTO 0x2563C9		/* el foco, lo elegido */
-#define UI_ENCIMA 0xDCE6F5		/* el ratón encima */
-#define UI_PULSADO 0xC4D5EF		/* pulsado, o activo */
-#define UI_BLANCO 0xFFFFFF
-#define UI_AVISO 0xFFF4D6
+/* ---- los colores: los del tema de ahora (tema.h; el clásico, si el
+ * programa no pide otro) ---- */
+#define UI_FONDO (ui_t->fondo)		/* las barras */
+#define UI_FONDO2 (ui_t->fondo2)	/* la segunda barra, los cuadros */
+#define UI_RAYA (ui_t->raya)
+#define UI_RAYA_FUERTE (ui_t->raya_fuerte)
+#define UI_TINTA (ui_t->tinta)
+#define UI_TINTA_GRIS (ui_t->tinta_gris)
+#define UI_ACENTO (ui_t->acento)	/* el foco, lo elegido */
+#define UI_ENCIMA (ui_t->encima)	/* el ratón encima */
+#define UI_PULSADO (ui_t->pulsado)	/* pulsado, o activo */
+#define UI_BLANCO (ui_t->campo)		/* lo de escribir (blanco en el clásico) */
+#define UI_AVISO (ui_t->aviso)
 
 /* ---- los iconos (oficina/comun/iconos.c) ---- */
 enum {
@@ -34,7 +36,9 @@ enum {
 	IC_AYUDA, IC_SUPERINDICE, IC_SUBINDICE,
 	/* (CUENTAS32) los de la hoja de cálculo */
 	IC_AUTOSUMA, IC_FX, IC_ORDEN_ASC, IC_ORDEN_DESC, IC_GRAFICO, IC_MONEDA, IC_PORCENTAJE, IC_MILES, IC_DEC_MAS,
-	IC_DEC_MENOS, IC_COMBINAR, IC_RELLENO, IC_FILTRO, IC_COMENTARIO, IC_INMOVILIZAR, IC_N
+	IC_DEC_MENOS, IC_COMBINAR, IC_RELLENO, IC_FILTRO, IC_COMENTARIO, IC_INMOVILIZAR,
+	/* (la Oficina 64) */
+	IC_TEMA, IC_RECUPERAR, IC_COLUMNAS, IC_BORRADOR, IC_N
 };
 /* el icono en (x, y), de lado «t» puntos; «c» la tinta principal; apagado: en gris */
 void ui_icono(lienzo *l, int icono, int x, int y, int t, int apagado);
@@ -50,7 +54,7 @@ int ui_menu_letra(const char *rotulos, u32 letra);
 int ui_alto_menus(void);
 
 /* ---- las barras de herramientas ---- */
-enum { UB_BOTON, UB_CONMUTA, UB_SEPARA, UB_LISTA, UB_COLOR };
+enum { UB_BOTON, UB_CONMUTA, UB_SEPARA, UB_LISTA, UB_COLOR, UB_MENU /* (de hoy) un rótulo con ▾ que abre un menú */ };
 typedef struct {
 	int id;
 	int tipo;		/* UB_* */
@@ -64,6 +68,9 @@ typedef struct {
 	u32 color;		/* UB_COLOR: la raya de debajo del icono */
 	/* (lo pone ui_barra) */
 	int x, y, an, al;
+	/* (de hoy) lo que se lee en la cinta al lado del icono (NULL: solo el
+	 * icono; sin icono, solo el rótulo) */
+	const char *rotulo;
 } ui_boton;
 /* pinta la barra (los botones, de izquierda a derecha); da lo alto */
 int ui_barra(lienzo *l, int x, int y, int an, ui_boton *b, int n, int encima, int pulsado);
@@ -136,6 +143,9 @@ typedef struct {
 	/* (número) los límites y el paso, en décimas */
 	int min, max, paso, decimales;
 	const char *unidad;	/* (número) «cm», «pt» */
+	/* [Oficina 64] (lista) las opciones son familias de letras: cada una se
+	 * pinta con su letra (el selector con la vista previa), y más alta */
+	int letras;
 } ui_control;
 
 typedef struct {
@@ -150,10 +160,15 @@ typedef struct {
 	int menu_de;		/* (desplegable) el control cuyo menú está abierto */
 	int arrastra;		/* (campo) se está eligiendo con el ratón */
 	void (*pinta_extra)(void *u, lienzo *l, const ui_control *c, int x, int y);	/* (UC_MUESTRA) */
+	/* [Oficina 64] tras cada cambio (una tecla, un clic, una opción del menú),
+	 * antes de pintar: lo que depende de otro control (el filtro de letras) */
+	void (*cambia)(void *u);
 	void *u;
 } ui_cuadro;
 
 int ui_alto_control(void);
+/* lo alto de una fila de una lista (más con «letras») */
+int ui_fila_lista(const ui_control *c);
 void ui_cuadro_pinta(lienzo *l, ui_cuadro *q);
 /* un suceso para el cuadro: 1 si ha cambiado algo (hay que pintar); el
  * cuadro se cierra (q->cerrado) con un botón, Intro o Esc. Las listas

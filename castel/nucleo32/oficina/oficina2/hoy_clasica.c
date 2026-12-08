@@ -1,0 +1,291 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * oficina/oficina2/hoy_clasica.c - lo de comun/hoy.h que usan los
+ * programas de la oficina 2 de Hispa-Pentium (la carpeta de los ajustes, el
+ * guardado automático y recuperar tras un cierre de golpe), sin POSIX: todo
+ * sobre so.h, así que vale en Hispa-Pentium y en el anfitrión. Aquí no hay
+ * tema claro u oscuro ni letra a escala (la cara es la clásica).
+ *
+ * La carpeta: «C:\DOCUMENT\OFICINA» (la de los documentos del usuario; si no
+ * la hay, «C:\OFICINA»); las copias, en «RECUPERA» dentro de ella:
+ * PRESENTA-N.HPRE y PRESENTA-N.INF (N, de 1 a 9: el primer hueco). En
+ * Hispa-Pentium no se sabe si otro programa igual sigue abierto: una copia
+ * de otro que aún lo está se ofrece también (se dice «Ahora no» y sigue ahí).
+ */
+#include <stdlib.h>
+#include <string.h>
+#include "hoy.h"
+#include "tema.h"
+#include "lienzo.h"
+#include "texto.h"
+
+static char carpeta[300], prog[32] = "oficina";
+static int mi_hueco;
+
+static char sep(const char *r)
+{
+	return strchr(r, ':') ? '\\' : '/';
+}
+
+const char *hoy_carpeta(void)
+{
+	char u = so_unidad_sistema();
+
+	const char *o = getenv("OFI_CARPETA");	/* (las pruebas del anfitrión) */
+
+	if (carpeta[0])
+		return carpeta;
+	if (o && o[0]) {
+		copia(carpeta, o, sizeof carpeta);
+		so_haz_carpeta(carpeta);
+		return carpeta;
+	}
+	fmt(carpeta, sizeof carpeta, "%c:\\DOCUMENT", u);
+	if (so_existe(carpeta) == 2)
+		fmt(carpeta, sizeof carpeta, "%c:\\DOCUMENT\\OFICINA", u);
+	else
+		fmt(carpeta, sizeof carpeta, "%c:\\OFICINA", u);
+	so_haz_carpeta(carpeta);
+	return carpeta;
+}
+
+const char *hoy_programa(void)
+{
+	return prog;
+}
+
+void hoy_inicia(const char *programa)
+{
+	copia(prog, programa, sizeof prog);
+	ui_tema_pon(TEMA_CLASICO);
+}
+
+void hoy_pon_tema(int t)
+{
+	(void)t;
+}
+
+void hoy_pon_letra(int p)
+{
+	(void)p;
+}
+
+int hoy_letra(void)
+{
+	return 0;
+}
+
+int hoy_letra_actual(void)
+{
+	return 13;	/* (la de los menús de la oficina de 32 bits: lienzo.c) */
+}
+
+/* ---- el guardado automático ---- */
+static char mi_copia[400], mi_inf[400];
+static u32 ver_copia = 0xFFFFFFFFu, ver_vista = 0xFFFFFFFFu, t_cambio, t_primero;
+static int hay_copia;
+
+static const char *recupera(void)
+{
+	static char r[360];
+
+	if (!r[0]) {
+		const char *c = hoy_carpeta();
+
+		fmt(r, sizeof r, "%s%cRECUPERA", c, sep(c));
+		so_haz_carpeta(r);
+	}
+	return r;
+}
+
+static void nombre_inf(int hueco, char *d, u32 cabe)
+{
+	const char *r = recupera();
+
+	fmt(d, cabe, "%s%c%s-%d.INF", r, sep(r), prog, hueco);
+}
+
+const char *rec_copia(const char *ext)
+{
+	const char *r = recupera();
+
+	if (!mi_hueco) {
+		char t[400];
+
+		for (mi_hueco = 1; mi_hueco < 9; mi_hueco++) {
+			nombre_inf(mi_hueco, t, sizeof t);
+			if (!so_existe(t))
+				break;
+		}
+	}
+	fmt(mi_copia, sizeof mi_copia, "%s%c%s-%d.%s", r, sep(r), prog, mi_hueco, ext);
+	nombre_inf(mi_hueco, mi_inf, sizeof mi_inf);
+	return mi_copia;
+}
+
+/* los minutos desde el año 2000 (para «hoy a las...») */
+static u32 minutos_ahora(int *dia_del_siglo)
+{
+	static const int antes[12] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334 };
+	int a, m, d, h, mi, s, dias;
+
+	so_ahora(&a, &m, &d, &h, &mi, &s);
+	if (m < 1 || m > 12)
+		m = 1;
+	dias = (a - 2000) * 365 + (a - 2000 + 3) / 4 + antes[m - 1] + d - 1 + (m > 2 && a % 4 == 0);
+	if (dia_del_siglo)
+		*dia_del_siglo = dias;
+	return (u32)dias * 1440u + (u32)(h * 60 + mi);
+}
+
+void rec_apunta(const char *original, int formato, const char *titulo, u32 version)
+{
+	char t[420], cuerpo[1800];
+	int a, m, d, h, mi, s, n;
+	void *f;
+
+	if (!mi_inf[0])
+		return;
+	so_ahora(&a, &m, &d, &h, &mi, &s);
+	n = fmt(cuerpo, sizeof cuerpo, "copia=%s\noriginal=%s\nformato=%d\ntitulo=%s\ncuando=%u\nfecha=%d/%d/%d\nhora=%d:%02d\n", mi_copia,
+		original ? original : "", formato, titulo ? titulo : "", minutos_ahora(NULL), d, m, a, h, mi);
+	fmt(t, sizeof t, "%s.NUE", mi_inf);
+	f = so_crea(t, NULL);
+	if (!f)
+		return;
+	if (so_escribe(f, cuerpo, (u32)n)) {
+		so_cierra(f);
+		so_borra(t);
+		return;
+	}
+	if (so_cierra(f))
+		return;
+	so_borra(mi_inf);
+	if (so_renombra(t, mi_inf) == 0) {
+		hay_copia = 1;
+		ver_copia = version;
+		t_primero = 0;
+		dice("%s: copia de recuperación: %s", prog, mi_copia);
+	}
+}
+
+void rec_quita(void)
+{
+	if (!hay_copia || !mi_inf[0])
+		return;
+	so_borra(mi_inf);
+	so_borra(mi_copia);
+	hay_copia = 0;
+	dice("%s: sin copia de recuperación (lo de ahora está guardado)", prog);
+}
+
+u32 rec_plazo(u32 version, u32 guardada)
+{
+	u32 ahora = so_tics(), hz = so_hz(), fin;
+
+	if (version == guardada) {
+		/* lo de ahora está guardado: la copia sobra */
+		rec_quita();
+		ver_copia = version;
+		ver_vista = version;
+		t_primero = 0;
+		return 0xFFFFFFFFu;
+	}
+	if (version == ver_copia)
+		return 0xFFFFFFFFu;
+	if (version != ver_vista) {
+		ver_vista = version;
+		t_cambio = ahora;
+		if (!t_primero)
+			t_primero = ahora | 1;
+	}
+	/* 5 s sin cambios, o un minuto de cambios seguidos */
+	fin = t_cambio + 5 * hz;
+	if ((i32)(t_primero + 60 * hz - fin) < 0)
+		fin = t_primero + 60 * hz;
+	if ((i32)(fin - ahora) <= 0)
+		return 0;
+	return (u32)((u64)(fin - ahora) * 1000 / hz);
+}
+
+static int lee_inf(const char *r, rec_pendiente *p)
+{
+	u32 n, cuando = 0, ahora;
+	char *t = (char *)so_lee_archivo(r, &n, 8192, NULL), *l, fecha[40] = "", hora[20] = "";
+	int hoy_dia;
+
+	if (!t)
+		return 0;
+	memset(p, 0, sizeof *p);
+	copia(p->inf, r, sizeof p->inf);
+	for (l = t; l && *l;) {
+		char *e = strchr(l, '\n');
+
+		if (e)
+			*e = 0;
+		if (!strncmp(l, "copia=", 6))
+			copia(p->copia, l + 6, sizeof p->copia);
+		else if (!strncmp(l, "original=", 9))
+			copia(p->original, l + 9, sizeof p->original);
+		else if (!strncmp(l, "formato=", 8))
+			p->formato = (int)numero(l + 8, NULL);
+		else if (!strncmp(l, "titulo=", 7))
+			copia(p->titulo, l + 7, sizeof p->titulo);
+		else if (!strncmp(l, "cuando=", 7))
+			cuando = (u32)numero(l + 7, NULL);
+		else if (!strncmp(l, "fecha=", 6))
+			copia(fecha, l + 6, sizeof fecha);
+		else if (!strncmp(l, "hora=", 5))
+			copia(hora, l + 5, sizeof hora);
+		l = e ? e + 1 : NULL;
+	}
+	so_suelta(t);
+	ahora = minutos_ahora(&hoy_dia);
+	(void)ahora;
+	if ((int)(cuando / 1440u) == hoy_dia)
+		fmt(p->cuando, sizeof p->cuando, "hoy a las %s", hora);
+	else if ((int)(cuando / 1440u) == hoy_dia - 1)
+		fmt(p->cuando, sizeof p->cuando, "ayer a las %s", hora);
+	else
+		fmt(p->cuando, sizeof p->cuando, "el %s a las %s", fecha, hora);
+	return p->copia[0] && so_existe(p->copia) == 1;
+}
+
+int rec_busca(rec_pendiente *r)
+{
+	int h;
+
+	for (h = 1; h <= 9; h++) {
+		char ruta[400];
+
+		if (h == mi_hueco)
+			continue;
+		nombre_inf(h, ruta, sizeof ruta);
+		if (so_existe(ruta) != 1)
+			continue;
+		if (lee_inf(ruta, r))
+			return 1;
+		so_borra(ruta);	/* (una a medias: sin su copia) */
+	}
+	return 0;
+}
+
+void rec_toma(rec_pendiente *r, const char *ext)
+{
+	rec_copia(ext);
+	if (!strcmp(r->copia, mi_copia) || so_renombra(r->copia, mi_copia) == 0) {
+		copia(r->copia, mi_copia, sizeof r->copia);
+		if (strcmp(r->inf, mi_inf))
+			so_borra(r->inf);
+		/* (la suya, ya con el nombre nuevo de la copia; una versión que no
+		 * es ninguna: el primer cambio hará otra) */
+		rec_apunta(r->original, r->formato, r->titulo, 0xFFFFFFFEu);
+		copia(r->inf, mi_inf, sizeof r->inf);
+	}
+}
+
+void rec_descarta(const rec_pendiente *r)
+{
+	so_borra(r->copia);
+	so_borra(r->inf);
+	dice("%s: copia de recuperación descartada: %s", prog, r->copia);
+}

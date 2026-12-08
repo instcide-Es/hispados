@@ -28,12 +28,18 @@ u32 so_memoria_usada(void);	/* lo pedido ahora (para medir) */
 /* un archivo entero a la memoria (de so_pide; con un 0 detrás); NULL si no se
  * puede o si mide más de «max». En *error, por qué (en español) */
 u8 *so_lee_archivo(const char *ruta, u32 *largo, u32 max, const char **error);
+/* [Oficina 64] un trozo de un archivo (n octetos desde «desde»; de so_pide,
+ * con un 0 detrás); NULL si no se puede o si el archivo no llega. Solo en
+ * Hispa-64 y en el anfitrión (las letras del sistema: comun/letras.c) */
+u8 *so_lee_trozo(const char *ruta, u32 desde, u32 n);
 /* escribir un archivo a trozos: abrirlo (creándolo o vaciándolo), los trozos
  * y cerrarlo. 0 si va bien */
 void *so_crea(const char *ruta, const char **error);
 int so_escribe(void *f, const void *d, u32 n);
 int so_cierra(void *f);
 int so_borra(const char *ruta);
+/* (la oficina 2) hacer una carpeta (0 si va bien o si ya estaba) */
+int so_haz_carpeta(const char *ruta);
 int so_renombra(const char *de, const char *a);
 /* ¿existe? (1 archivo, 2 carpeta, 0 no) */
 int so_existe(const char *ruta);
@@ -125,6 +131,11 @@ typedef struct {
 int so_ventana(const char *titulo, int an, int al);
 void so_titulo(int v, const char *t);
 void so_maximiza(int v);
+/* [Oficina 64] a pantalla completa (si = 1: sin marco ni barra, como el pase
+ * de Presentaciones; 0: a su ventana de antes). Llega un SO_TAMANO con lo
+ * nuevo. Solo en Hispa-64 y en el anfitrión (allí la ventana de mentira ya
+ * es la pantalla) */
+void so_pantalla_completa(int v, int si);
 void so_centra(int v);
 void so_cierra_ventana(int v);
 /* lo que mide la pantalla (para el tamaño de la ventana) */
@@ -133,6 +144,10 @@ void so_pantalla(int *an, int *al);
 void so_mapa(int v, int x, int y, int an, int al, const u32 *px, int paso);
 /* el suceso siguiente (1; 0 si no hay). Con «espera», hasta que llegue uno */
 int so_lee_suceso(int v, so_suceso *s, int espera);
+/* [Oficina 64] como so_lee_suceso con «espera», pero hasta «ms»
+ * milésimas como mucho (0 si no llega ninguno): para el guardado
+ * automático. Solo en Hispa-64 y en el anfitrión (con OFI_HOY) */
+int so_lee_suceso_plazo(int v, so_suceso *s, u32 ms);
 /* un menú emergente del sistema: las opciones (UTF-8) separadas por «|», «-»
  * es una raya; un bit por opción en gris. Lo elegido llega como SO_MENU */
 void so_menu(int v, int x, int y, const char *opciones, u32 grises, u32 etiqueta);
@@ -150,6 +165,15 @@ int so_fondo_escritorio(const u32 *px, int an, int al);
 /* (PINTURA32) lo que mide la pantalla entera (so_pantalla da lo libre, sin
  * la barra de tareas: para las ventanas) */
 void so_pantalla_entera(int *an, int *al);
+
+/* [Hispa-64, etapa 11 a] imprimir en una impresora de red (IPP, con
+ * IMPRIMIR): so_impresora deja en «d» la de siempre (su URI) y da 1 si la
+ * hay; so_pon_impresora la guarda; so_imprime manda un PDF (una ruta como
+ * las demás). Las dos, 0 si va bien, y en «msj» lo que se ha dicho. En
+ * Hispa-Pentium y en Linux no hay impresoras: 0, y -1. */
+int so_impresora(char *d, int cabe);
+int so_pon_impresora(const char *uri, char *msj, int cabe);
+int so_imprime(const char *pdf, const char *titulo, char *msj, int cabe);
 
 /* (PUNTEROS) la forma del puntero del ratón sobre la ventana v (la llamada
  * 177 de Hispa-Pentium: docs/PENTIUM.md, «Los punteros»): sobre lo que se
