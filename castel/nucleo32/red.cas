@@ -330,6 +330,7 @@ módulo Red
         si largo > h.cabe entonces largo := h.cabe fin
         cab[7] := largo
         si largo > 0 entonces copiar_memoria(puntero(b), h.datos, largo) fin
+        actual.es_octetos := actual.es_octetos + largo + h.largo     ; (ADMIN-TAREAS) lo que ha movido por la red
         r := h.cab[0]
         h.estado := H_LIBRE
         devolver r
@@ -797,11 +798,59 @@ módulo Red
                 si no actual.servicio o no es_servicio() entonces devolver NO_VALE fin
                 devolver pon_irq(a)
             caso 101:
+                ; (ADMIN-TAREAS) EBX = FFh: RED.BIN dice sus cuentas (ECX, una
+                ; Cuentas_red); EBX = FEh: WIFI.BIN dice la red a la que está
+                ; conectado (ECX el nombre, EDX su largo, hasta 32; 0: ninguna)
+                si a = 0xFF o a = 0xFE entonces devolver cuentas_de_servicio(a, b, c) fin
                 ; (MÓVIL) el móvil por USB (usbmovil.cas): solo el servicio de red
                 si no actual.servicio o no es_servicio() entonces devolver NO_VALE fin
                 devolver móvil(a yb 0xFF, a >> 8, b, c)
         fin
         devolver NO_VALE
+    fin
+
+    ; ---- (ADMIN-TAREAS) lo que el Administrador de tareas enseña de la red ----
+    ; Lo dice RED.BIN cada cuarto de segundo (la 101 con EBX = FFh): lo que ha
+    ; pasado por el cable y por el Wi-Fi (octetos; dan la vuelta a los 4 GB),
+    ; la velocidad del enlace y por dónde va. La misma estructura que la de
+    ; ured.cas (Cuentas_red): si cambia una, la otra
+    público tipo Cuentas_red = estructura
+        rx_cable, tx_cable, rx_wifi, tx_wifi: nat32  ; octetos
+        mbits: nat32                            ; la velocidad del enlace de la que se usa (Mbit/s; 0: sin enlace)
+        tarjeta: nat32                          ; por cuál va (T_... de rtarjeta.cas: 0 ninguna, 5 el Wi-Fi, 6 el móvil)
+        enlace_cable: nat32                     ; 1 si el cable tiene enlace
+        mbits_cable: nat32                      ; la del cable (aunque se vaya por el Wi-Fi)
+        nombre_cable: arreglo [48] de byte      ; la tarjeta del cable
+        mac_cable: arreglo [8] de byte
+    fin
+    público variable cuentas_red: Cuentas_red
+    público variable cuentas_red_tic: nat32     ; cuándo las dijo (0: nunca)
+    público variable red_wifi: arreglo [36] de byte     ; la red Wi-Fi conectada («»: ninguna o no se sabe)
+
+    función cuentas_de_servicio(a: nat32, b: nat32, c: nat32): nat32
+        variable i: nat32
+        variable p: puntero a byte
+        si a = 0xFE entonces
+            si no es_wifi() entonces devolver NO_VALE fin
+            si c > 32 o (c > 0 y no puede(b, c, falso)) entonces devolver NO_VALE fin
+            p := puntero(b)
+            para i desde 0 hasta 32 hacer
+                si i < c entonces
+                    red_wifi[i] := p[i]
+                    si red_wifi[i] < 32 o red_wifi[i] > 126 entonces red_wifi[i] := '?' fin
+                sino
+                    red_wifi[i] := 0
+                fin
+            fin
+            devolver 0
+        fin
+        si no actual.servicio o no es_servicio() entonces devolver NO_VALE fin
+        si no puede(b, tamaño(Cuentas_red), falso) entonces devolver NO_VALE fin
+        copiar_memoria(puntero(dirección(cuentas_red)), puntero(b), tamaño(Cuentas_red))
+        cuentas_red.nombre_cable[47] := 0
+        cuentas_red_tic := tics
+        si cuentas_red_tic = 0 entonces cuentas_red_tic := 1 fin
+        devolver 0
     fin
 
     ; (MÓVIL) la llamada 101: «op» (0, cómo está; 1, una petición de control;

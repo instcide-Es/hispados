@@ -1,0 +1,1660 @@
+; =============================================================================
+;  admtareas.cas - (ADMIN-TAREAS) el Administrador de tareas de Hispa-Pentium,
+;  con tres pestañas, como el de los escritorios de ahora pero en español
+;  llano y de diseño propio:
+;
+;   - «Programas»: los programas con ventana (Cambiar a, Terminar programa);
+;   - «Procesos»: todo lo que corre (los programas, los servicios del anillo
+;     3 como RED.BIN, SONIDO.BIN, ACPI.BIN o WIFI.BIN, y las tareas del
+;     núcleo), con lo que usa cada uno del procesador, de la memoria, del
+;     disco y de la red, y su «uso de energía» (Muy bajo... Muy alto: una
+;     ESTIMACIÓN por el procesador, el disco y la red, y así lo dice);
+;   - «Rendimiento»: a la izquierda la lista (Procesador, Memoria, cada
+;     disco, Ethernet, Wi-Fi, Energía) y a la derecha su gráfica de los
+;     últimos 60 s con sus datos.
+;
+;  Carlos es daltónico: nada se distingue solo por el color. Cada gráfica
+;  lleva su nombre y su número en texto; cuando hay dos líneas (leer y
+;  escribir, recibir y enviar), una es gruesa y seguida y la otra fina y a
+;  trazos, y la leyenda lo dice con palabras; lo elegido va con un borde
+;  grueso y una barra a la izquierda, no solo en otro color.
+;
+;  Coste: se mide una vez por segundo (los contadores del núcleo: los tics
+;  de cada tarea y de la ociosa, los marcos libres, los sectores de cada
+;  disco de discos.cas, lo que dice RED.BIN por la 101); se pinta solo si la
+;  ventana se ve (ni recogida ni tapada); si pintar cuesta (un 486, un
+;  Pentium 4 cargado), cada 2 s. La memoria de cada proceso (sus páginas)
+;  solo con «Procesos» a la vista, cada 2 s.
+;
+;  Lo abre el escritorio (escritorio.cas): Ctrl+Alt+Supr, Ctrl+Mayús+Esc,
+;  el menú Inicio (Sistema) y el botón secundario en la barra de tareas.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Admtareas
+
+    importar Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj
+
+    ; ---- los colores (los de la casa, con contraste alto) ----
+    constante BLANCO = 0xFFFFFF
+    constante FONDO = 0xF4F8FE
+    constante TINTA = 0x14294A
+    constante TINTA_SUAVE = 0x3E5272
+    constante BORDE = 0x4F6890
+    constante ELEGIDO = 0x2F74D0
+    constante ELEGIDO_OSCURO = 0x123C80
+    constante REJILLA = 0xD3DCE8
+    constante SERIE1 = 0x1D4ED8                 ; la línea gruesa y seguida
+    constante SERIE2 = 0x9A3412                 ; la fina y a trazos
+    constante AVISO = 0x9A3412
+
+    ; ---- las pestañas ----
+    público constante P_PROGRAMAS = 0
+    público constante P_PROCESOS = 1
+    público constante P_RENDIMIENTO = 2
+
+    ; ---- lo que hace cada botón ----
+    constante B_CAMBIAR = 1
+    constante B_TERMINAR = 2
+    constante B_CERRAR = 3
+    constante B_TERMINAR_P = 4
+
+    público variable v_admin: nat32             ; la ventana (0: cerrado)
+    variable pestaña: nat32
+    variable lz: puntero a Lienzo
+    variable an, al: ent32                      ; lo que mide lo de dentro
+    variable renglón: arreglo [160] de byte
+    variable aviso_texto: arreglo [120] de byte
+    variable aviso_hasta: nat32
+
+    ; ---- los botones de la ventana ----
+    constante MAX_BOTONES = 8
+    variable bx, by, ban, bal: arreglo [MAX_BOTONES] de ent32
+    variable bacc: arreglo [MAX_BOTONES] de nat32
+    variable n_botones: nat32
+
+    ; ---- «Programas»: los programas con ventana ----
+    constante MAX_P = 16
+    variable p_ids: arreglo [MAX_P] de nat32
+    variable n_p: nat32
+    variable p_sel: ent32
+    variable visto_cambios: nat32
+
+    ; ---- «Procesos» ----
+    constante C_PROGRAMA = 0
+    constante C_SERVICIO = 1
+    constante C_NÚCLEO = 2
+    constante C_INACTIVO = 3
+    tipo Proceso = estructura
+        id: nat32
+        sitio: nat32                            ; en Tareas.tareas
+        clase: nat32
+        cpu: nat32                              ; décimas de % del último segundo
+        memoria: nat32                          ; KB (0xFFFFFFFF: del núcleo, no se cuenta aparte)
+        es: nat32                               ; KB/s de disco y red
+        hilos: nat32
+    fin
+    variable procs: arreglo [MAX_TAREAS] de Proceso
+    variable n_procs: nat32
+    variable pr_sel_id: nat32
+    variable pr_primera: ent32
+    variable pr_tics_antes, pr_es_antes, pr_id_antes: arreglo [MAX_TAREAS] de nat32
+    variable mem_de: arreglo [MAX_TAREAS] de nat32       ; la memoria medida (por sitio)
+    variable confirma_id, confirma_tic: nat32
+
+    ; ---- «Rendimiento»: lo de la lista y su historia ----
+    constante E_CPU = 1
+    constante E_MEMORIA = 2
+    constante E_DISCO = 3
+    constante E_CABLE = 4
+    constante E_WIFI = 5
+    constante E_ENERGÍA = 6
+    constante MAX_EL = 14
+    constante PUNTOS = 60
+    tipo Elemento = estructura
+        clase, dato: nat32
+        h1, h2: arreglo [PUNTOS] de nat32       ; la historia (la serie 1 y la 2)
+        antes1, antes2: nat32                   ; los contadores de la vez anterior
+        hay_antes: bool
+    fin
+    variable els: arreglo [MAX_EL] de Elemento
+    variable n_els: nat32
+    variable el_sel: nat32
+    variable hpos: nat32                        ; dónde va la muestra siguiente
+    variable firma_els: nat32                   ; para saber si han cambiado los discos o la red
+
+    ; ---- las medidas ----
+    variable muestra_tic, periodo: nat32
+    variable ociosa_antes, tics_antes: nat32
+    variable cpu_ahora: nat32                   ; % de este segundo
+    variable vueltas: nat32
+    variable cpu_nombre: arreglo [52] de byte
+    variable cpu_mhz, cpu_núcleos, cpu_hilos: nat32
+    variable cpu_dts: bool                      ; sabe dar la temperatura (Intel, el DTS)
+    variable tj_max: nat32
+    variable temperatura: ent32                 ; °C (-1000: no se sabe)
+    variable smbios_hecho: bool
+    variable n_módulos, mem_smbios: nat32       ; los módulos de memoria y lo que suman (MB)
+    variable módulos: arreglo [4] de arreglo [64] de byte
+
+    ; =========================================================================
+    ;  Lo de dibujar
+    ; =========================================================================
+    función caja(x: ent32, yy: ent32, w: ent32, h: ent32, c: nat32)
+        rectángulo(valor(lz), x, yy, w, h, c)
+    fin
+
+    función escribe(x: ent32, yy: ent32, t: puntero a byte, c: nat32)
+        texto(valor(lz), x, yy, t, c)
+    fin
+
+    función escribe_n(x: ent32, yy: ent32, t: puntero a byte, c: nat32)
+        texto_negrita(valor(lz), x, yy, t, c)
+    fin
+
+    ; el texto con su final en x (a la derecha)
+    función escribe_d(x: ent32, yy: ent32, t: puntero a byte, c: nat32)
+        texto(valor(lz), x - ancho_texto(t), yy, t, c)
+    fin
+
+    función botón(x: ent32, yy: ent32, w: ent32, h: ent32, t: puntero a byte, arriba: nat32, abajo: nat32, acción: nat32)
+        variable tx: ent32
+        redondeado(valor(lz), x, yy, w, h, 6, mezcla(abajo, 0, 80), mezcla(abajo, 0, 80), TODAS)
+        redondeado(valor(lz), x + 1, yy + 1, w - 2, h - 2, 5, arriba, abajo, TODAS)
+        tx := x + (w - ancho_texto(t)) div 2
+        texto_negrita(valor(lz), tx + 1, yy + (h - ALTO_LETRA) div 2 + 1, t, mezcla(abajo, 0, 110))
+        texto_negrita(valor(lz), tx, yy + (h - ALTO_LETRA) div 2, t, BLANCO)
+        si n_botones < MAX_BOTONES entonces
+            bx[n_botones] := x
+            by[n_botones] := yy
+            ban[n_botones] := w
+            bal[n_botones] := h
+            bacc[n_botones] := acción
+            n_botones := n_botones + 1
+        fin
+    fin
+
+    función botón_en(x: ent32, yy: ent32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n_botones hacer
+            si x >= bx[i] y yy >= by[i] y x < bx[i] + ban[i] y yy < by[i] + bal[i] entonces devolver bacc[i] fin
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
+    ; un número con sus miles separados por puntos («1.234.567»), detrás de t
+    función pon_miles(t: puntero a byte, n: nat32)
+        variable c: arreglo [16] de byte
+        variable k, i, m: nat32
+        natural_a_texto(n, c)
+        k := longitud(c)
+        m := longitud(t)
+        i := 0
+        mientras i < k hacer
+            t[m] := c[i]
+            m := m + 1
+            si (k - i - 1) mod 3 = 0 y i + 1 < k entonces
+                t[m] := '.'
+                m := m + 1
+            fin
+            i := i + 1
+        fin
+        t[m] := 0
+    fin
+
+    ; un tamaño en KB, legible: «512 KB», «12,4 MB», «3,2 GB»
+    función pon_tamaño(t: puntero a byte, kb: nat32)
+        variable d: arreglo [2] de nat32
+        si kb < 1024 entonces
+            pon_miles(t, kb)
+            concatenar(t, " KB")
+        sino si kb < 1024 * 1024 entonces
+            d[0] := kb div 1024
+            d[1] := (kb mod 1024) * 10 div 1024
+            formatear(dirección(t[longitud(t)]), 24, "%u,%u MB", d)
+        sino
+            d[0] := kb div (1024 * 1024)
+            d[1] := (kb mod (1024 * 1024)) * 10 div (1024 * 1024)
+            formatear(dirección(t[longitud(t)]), 24, "%u,%u GB", d)
+        fin
+    fin
+
+    ; una velocidad de KB/s o de Kbit/s, legible
+    función pon_ritmo(t: puntero a byte, n: nat32, bits: bool)
+        variable d: arreglo [2] de nat32
+        si n < 1000 entonces
+            pon_miles(t, n)
+            si bits entonces concatenar(t, " Kbit/s") sino concatenar(t, " KB/s") fin
+        sino
+            d[0] := n div 1000
+            d[1] := (n mod 1000) div 100
+            si bits entonces formatear(dirección(t[longitud(t)]), 24, "%u,%u Mbit/s", d)
+            sino formatear(dirección(t[longitud(t)]), 24, "%u,%u MB/s", d) fin
+        fin
+    fin
+
+    ; =========================================================================
+    ;  El procesador (una vez, al abrir)
+    ; =========================================================================
+    variable r_cpu: arreglo [4] de nat32
+    función mi_cpuid(hoja: nat32, sub: nat32)
+        ensamblador
+            push ebx
+            mov eax, {hoja}
+            mov ecx, {sub}
+            db 0x0F, 0xA2               ; cpuid
+            mov {r_cpu}, eax
+            mov {r_cpu+4}, ebx
+            mov {r_cpu+8}, ecx
+            mov {r_cpu+12}, edx
+            pop ebx
+        fin
+    fin
+
+    ; ¿tiene CPUID? (el bit 21 de EFLAGS se deja cambiar: un 486 de los viejos, no)
+    función hay_cpuid(): bool
+        variable r: nat32
+        ensamblador
+            pushfd
+            pop eax
+            mov ecx, eax
+            xor eax, 0x200000
+            push eax
+            popfd
+            pushfd
+            pop eax
+            xor eax, ecx
+            mov {r}, eax
+            push ecx
+            popfd
+        fin
+        devolver r yb 0x200000 <> 0
+    fin
+
+    función mira_procesador()
+        variable máx, fab, k, j, n: nat32
+        variable p: puntero a nat32
+        variable b: arreglo [52] de byte
+        cpu_núcleos := 1
+        cpu_hilos := 1
+        cpu_dts := falso
+        tj_max := 100
+        copiar(cpu_nombre, "Procesador 486 (sin CPUID)")
+        si Mmreloj.reloj_fino() entonces cpu_mhz := Mmreloj.ciclos_por_tic() div 10000 sino cpu_mhz := 0 fin
+        si no hay_cpuid() entonces devolver fin
+        mi_cpuid(0, 0)
+        máx := r_cpu[0]
+        fab := 0
+        si r_cpu[1] = 0x756E6547 entonces fab := 1 fin          ; «Genu»ineIntel
+        si r_cpu[1] = 0x68747541 entonces fab := 2 fin          ; «Auth»enticAMD
+        p := puntero(dirección(b[0]))
+        p[0] := r_cpu[1]
+        p[1] := r_cpu[3]
+        p[2] := r_cpu[2]
+        b[12] := 0
+        copiar(cpu_nombre, "Procesador ")
+        concatenar(cpu_nombre, b)
+        mi_cpuid(0x80000000, 0)
+        si r_cpu[0] >= 0x80000004 y r_cpu[0] < 0x800000FF entonces
+            para k desde 0 hasta 2 hacer
+                mi_cpuid(0x80000002 + k, 0)
+                p := puntero(dirección(b[k * 16]))
+                para j desde 0 hasta 3 hacer p[j] := r_cpu[j] fin
+            fin
+            b[48] := 0
+            k := 0
+            mientras b[k] = ' ' hacer k := k + 1 fin
+            ; (sin los blancos de más por dentro: «Intel(R) Pentium(R) 4 CPU      1.60GHz»)
+            n := 0
+            j := k
+            mientras b[j] <> 0 y n < 50 hacer
+                si b[j] <> ' ' o (n > 0 y cpu_nombre[n - 1] <> ' ') entonces
+                    cpu_nombre[n] := b[j]
+                    n := n + 1
+                fin
+                j := j + 1
+            fin
+            cpu_nombre[n] := 0
+        fin
+        si máx >= 1 entonces
+            mi_cpuid(1, 0)
+            si r_cpu[3] yb 0x10000000 <> 0 entonces             ; HTT: varios procesadores lógicos en el paquete
+                n := (r_cpu[1] >> 16) yb 0xFF
+                si n > 1 entonces cpu_hilos := n fin
+            fin
+        fin
+        si fab = 1 y máx >= 4 entonces
+            mi_cpuid(4, 0)
+            si r_cpu[0] yb 0x1F <> 0 entonces cpu_núcleos := (r_cpu[0] >> 26) + 1 fin
+        sino si fab = 2 entonces
+            mi_cpuid(0x80000000, 0)
+            si r_cpu[0] >= 0x80000008 y r_cpu[0] < 0x800000FF entonces
+                mi_cpuid(0x80000008, 0)
+                cpu_núcleos := (r_cpu[2] yb 0xFF) + 1
+            fin
+        fin
+        si cpu_hilos < cpu_núcleos entonces cpu_hilos := cpu_núcleos fin
+        ; la temperatura: el sensor digital de Intel (CPUID 6, EAX bit 0)
+        si fab = 1 y máx >= 6 entonces
+            mi_cpuid(6, 0)
+            si r_cpu[0] yb 1 <> 0 entonces
+                cpu_dts := cierto
+                si rdmsr_seguro(0x1A2) entonces
+                    n := (msr_lo >> 16) yb 0xFF
+                    si n >= 70 y n <= 125 entonces tj_max := n fin
+                fin
+            fin
+        fin
+    fin
+
+    ; la temperatura del procesador (°C), o -1000 si no se sabe
+    función lee_temperatura(): ent32
+        si no cpu_dts entonces devolver -1000 fin
+        si no rdmsr_seguro(0x19C) entonces devolver -1000 fin
+        si msr_lo yb 0x80000000 = 0 entonces devolver -1000 fin
+        devolver ent32(tj_max) - ent32((msr_lo >> 16) yb 0x7F)
+    fin
+
+    ; ---- los módulos de memoria (SMBIOS, la ficha 17) ----
+    función texto_smbios(f: puntero a byte, tope: nat32, k: nat32, destino: puntero a byte, cabe: nat32)
+        variable s: puntero a byte
+        variable i: nat32
+        destino[0] := 0
+        si k = 0 entonces devolver fin
+        s := f + nat32(f[1])
+        mientras k > 1 y nat32(s) < tope hacer
+            mientras nat32(s) < tope y s[0] <> 0 hacer s := s + 1 fin
+            s := s + 1
+            k := k - 1
+        fin
+        i := 0
+        mientras nat32(s) + i < tope y s[i] <> 0 y i + 1 < cabe hacer
+            si s[i] >= 32 y s[i] < 127 entonces destino[i] := s[i] sino destino[i] := '?' fin
+            i := i + 1
+        fin
+        destino[i] := 0
+    fin
+
+    función tipo_memoria(t: nat32): puntero a byte
+        según nat16(t)
+            caso 0x0F: devolver "SDRAM"
+            caso 0x12: devolver "DDR"
+            caso 0x13: devolver "DDR2"
+            caso 0x18: devolver "DDR3"
+            caso 0x1A: devolver "DDR4"
+            caso 0x1B: devolver "LPDDR"
+            caso 0x1C: devolver "LPDDR2"
+            caso 0x1D: devolver "LPDDR3"
+            caso 0x1E: devolver "LPDDR4"
+            caso 0x22: devolver "DDR5"
+            caso 0x23: devolver "LPDDR5"
+            caso 0x07: devolver "RAM"
+        fin
+        devolver ""
+    fin
+
+    función mira_smbios()
+        variable t, largo, fin_, mb, vel: nat32
+        variable f, s: puntero a byte
+        variable sitio: arreglo [32] de byte
+        variable d: arreglo [4] de nat32
+        smbios_hecho := cierto
+        n_módulos := 0
+        mem_smbios := 0
+        t := tabla_smbios(largo)
+        si t = 0 entonces devolver fin
+        fin_ := t + largo
+        f := puntero(t)
+        mientras nat32(f) + 4 <= fin_ y f[0] <> 127 hacer
+            si f[1] < 4 entonces romper fin
+            si f[0] = 17 y f[1] >= 0x15 entonces
+                mb := nat32(f[0x0C]) ob (nat32(f[0x0D]) << 8)
+                si mb = 0x7FFF y f[1] >= 0x20 entonces
+                    mb := nat32(f[0x1C]) ob (nat32(f[0x1D]) << 8) ob (nat32(f[0x1E]) << 16) ob (nat32(f[0x1F]) << 24)
+                sino si mb yb 0x8000 <> 0 entonces
+                    mb := (mb yb 0x7FFF) div 1024           ; (en KB)
+                fin
+                si mb <> 0 y mb <> 0xFFFF entonces
+                    mem_smbios := mem_smbios + mb
+                    si n_módulos < 4 entonces
+                        ; (los textos, detrás de la parte fija)
+                        s := f + nat32(f[1])
+                        mientras nat32(s) + 1 < fin_ y (s[0] <> 0 o s[1] <> 0) hacer s := s + 1 fin
+                        texto_smbios(f, nat32(s) + 1, f[0x10], sitio, 32)
+                        vel := 0
+                        si f[1] >= 0x17 entonces vel := nat32(f[0x15]) ob (nat32(f[0x16]) << 8) fin
+                        d[0] := nat32(dirección(sitio[0]))
+                        si sitio[0] = 0 entonces d[0] := nat32("Módulo") fin
+                        d[1] := mb
+                        d[2] := nat32(tipo_memoria(f[0x12]))
+                        formatear(módulos[n_módulos], 64, "%s: %u MB %s", d)
+                        si vel <> 0 y vel <> 0xFFFF entonces
+                            d[0] := vel
+                            formatear(dirección(módulos[n_módulos][longitud(módulos[n_módulos])]), 24, " a %u MHz", d)
+                        fin
+                        n_módulos := n_módulos + 1
+                    fin
+                fin
+            fin
+            ; a la ficha siguiente: la parte fija y los textos (acaban con dos ceros)
+            s := f + nat32(f[1])
+            mientras nat32(s) + 1 < fin_ y (s[0] <> 0 o s[1] <> 0) hacer s := s + 1 fin
+            f := s + 2
+        fin
+    fin
+
+    ; =========================================================================
+    ;  La lista de «Rendimiento»
+    ; =========================================================================
+    función clase_disco(d: nat32): puntero a byte
+        según nat16(discos[d].clase)
+            caso DE_ATA: devolver "Disco IDE"
+            caso DE_AHCI: devolver "Disco SATA"
+            caso DE_USB: devolver "Memoria USB"
+            caso DE_CD: devolver "CD o DVD"
+            caso DE_IMAGEN: devolver "Imagen de disco"
+            caso DE_SD: devolver "Tarjeta SD"
+            caso DE_EMMC: devolver "eMMC"
+            caso DE_PCCARD: devolver "Tarjeta PC Card"
+        fin
+        devolver "Disco"
+    fin
+
+    función extraíble(d: nat32): bool
+        devolver discos[d].clase = DE_USB o discos[d].clase = DE_CD o discos[d].clase = DE_SD o discos[d].clase = DE_PCCARD o discos[d].clase = DE_IMAGEN
+    fin
+
+    ; las letras del disco d («C: D:»), detrás de t
+    función pon_letras(t: puntero a byte, d: nat32)
+        variable u, n: nat32
+        n := 0
+        para u desde 0 hasta MAX_UNIDADES - 1 hacer
+            si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d entonces
+                si n > 0 entonces concatenar(t, " ") fin
+                añadir_car(t, unidades[u].letra)
+                concatenar(t, ":")
+                n := n + 1
+            fin
+        fin
+    fin
+
+    función hay_cable(): bool
+        devolver Red.hay_servicio() y cuentas_red_tic <> 0 y cuentas_red.nombre_cable[0] <> 0
+    fin
+
+    función firma_ahora(): nat32
+        variable f, d: nat32
+        f := Unidades.cambios * 7
+        para d desde 0 hasta MAX_DISCOS - 1 hacer
+            si discos[d].hay entonces f := f + (d + 1) * 31 + discos[d].clase fin
+        fin
+        si hay_cable() entonces f := f + 1000 fin
+        si Red.hay_wifi() entonces f := f + 2000 fin
+        devolver f
+    fin
+
+    ; pone un elemento en la lista (con la historia que tuviera, si ya estaba)
+    variable viejos: arreglo [MAX_EL] de Elemento
+    variable n_viejos: nat32
+    función añade_el(clase: nat32, dato: nat32)
+        variable i: nat32
+        si n_els >= MAX_EL entonces devolver fin
+        i := 0
+        mientras i < n_viejos hacer
+            si viejos[i].clase = clase y viejos[i].dato = dato entonces
+                copiar_memoria(puntero(dirección(els[n_els])), puntero(dirección(viejos[i])), tamaño(Elemento))
+                n_els := n_els + 1
+                devolver
+            fin
+            i := i + 1
+        fin
+        llenar(puntero(dirección(els[n_els])), tamaño(Elemento), 0)
+        els[n_els].clase := clase
+        els[n_els].dato := dato
+        n_els := n_els + 1
+    fin
+
+    función hace_lista()
+        variable d, sel_clase, sel_dato: nat32
+        sel_clase := 0
+        sel_dato := 0
+        si el_sel < n_els entonces
+            sel_clase := els[el_sel].clase
+            sel_dato := els[el_sel].dato
+        fin
+        copiar_memoria(puntero(dirección(viejos[0])), puntero(dirección(els[0])), n_els * tamaño(Elemento))
+        n_viejos := n_els
+        n_els := 0
+        añade_el(E_CPU, 0)
+        añade_el(E_MEMORIA, 0)
+        ; los discos de dentro y luego los que se quitan
+        para d desde 0 hasta MAX_DISCOS - 1 hacer
+            si discos[d].hay y no extraíble(d) entonces añade_el(E_DISCO, d) fin
+        fin
+        para d desde 0 hasta MAX_DISCOS - 1 hacer
+            si discos[d].hay y extraíble(d) entonces añade_el(E_DISCO, d) fin
+        fin
+        si hay_cable() entonces añade_el(E_CABLE, 0) fin
+        si Red.hay_wifi() entonces añade_el(E_WIFI, 0) fin
+        añade_el(E_ENERGÍA, 0)
+        el_sel := 0
+        para d desde 0 hasta n_els - 1 hacer
+            si els[d].clase = sel_clase y els[d].dato = sel_dato entonces el_sel := d fin
+        fin
+        firma_els := firma_ahora()
+    fin
+
+    ; =========================================================================
+    ;  Las medidas (una vez por segundo; cada 2 si pintar cuesta)
+    ; =========================================================================
+    ; lo que ha subido un contador (dan la vuelta)
+    función sube(ref e: Elemento, ahora1: nat32, ahora2: nat32, ref d1: nat32, ref d2: nat32)
+        si e.hay_antes entonces
+            d1 := ahora1 - e.antes1
+            d2 := ahora2 - e.antes2
+        sino
+            d1 := 0
+            d2 := 0
+        fin
+        e.antes1 := ahora1
+        e.antes2 := ahora2
+        e.hay_antes := cierto
+    fin
+
+    ; por segundo, con dt tics
+    función por_segundo(n: nat32, dt: nat32): nat32
+        si dt = 0 entonces devolver 0 fin
+        si n > 40000000 entonces devolver (n div dt) * HZ fin
+        devolver n * HZ div dt
+    fin
+
+    función mide(dt: nat32)
+        variable i, d1, d2, v1, v2, ociosa, b: nat32
+        variable e: puntero a Elemento
+        ociosa := tics_de_la_ociosa()
+        si dt > 0 entonces
+            d1 := ociosa - ociosa_antes
+            si d1 > dt entonces d1 := dt fin
+            cpu_ahora := 100 - d1 * 100 div dt
+        fin
+        ociosa_antes := ociosa
+        temperatura := lee_temperatura()
+        si firma_ahora() <> firma_els entonces hace_lista() fin
+        i := 0
+        mientras i < n_els hacer
+            e := dirección(els[i])
+            v1 := 0
+            v2 := 0
+            según nat16(e.clase)
+                caso E_CPU: v1 := cpu_ahora
+                caso E_MEMORIA:
+                    si marcos_totales() > 0 entonces v1 := (marcos_totales() - marcos_libres()) * 100 div marcos_totales() fin
+                caso E_DISCO:
+                    sube(valor(e), leídos[e.dato], escritos[e.dato], d1, d2)
+                    b := discos[e.dato].bloque
+                    v1 := por_segundo(d1, dt) * b div 1024
+                    v2 := por_segundo(d2, dt) * b div 1024
+                caso E_CABLE:
+                    sube(valor(e), cuentas_red.rx_cable, cuentas_red.tx_cable, d1, d2)
+                    v1 := por_segundo(d1, dt) div 125            ; Kbit/s (8 / 1000)
+                    v2 := por_segundo(d2, dt) div 125
+                caso E_WIFI:
+                    sube(valor(e), cuentas_red.rx_wifi, cuentas_red.tx_wifi, d1, d2)
+                    v1 := por_segundo(d1, dt) div 125
+                    v2 := por_segundo(d2, dt) div 125
+                caso E_ENERGÍA:
+                    si Energia.hay_pila() y energía.mw <> 0xFFFFFFFF entonces v1 := energía.mw fin
+                    si temperatura > -1000 y temperatura > 0 entonces v2 := nat32(temperatura) fin
+            fin
+            e.h1[hpos] := v1
+            e.h2[hpos] := v2
+            i := i + 1
+        fin
+        hpos := (hpos + 1) mod PUNTOS
+    fin
+
+    ; lo último medido del elemento i (serie 1 o 2)
+    función último(i: nat32, s: nat32): nat32
+        si s = 2 entonces devolver els[i].h2[(hpos + PUNTOS - 1) mod PUNTOS] fin
+        devolver els[i].h1[(hpos + PUNTOS - 1) mod PUNTOS]
+    fin
+
+    ; ---- los procesos ----
+    función clase_de(t: puntero a Tarea): nat32
+        si iguales(t.nombre, "ociosa") entonces devolver C_INACTIVO fin
+        si no t.usuario entonces devolver C_NÚCLEO fin
+        si t.servicio entonces devolver C_SERVICIO fin
+        devolver C_PROGRAMA
+    fin
+
+    ; el sitio en «procs» del proceso de la tarea k (su líder si es un hilo)
+    función proceso_de(k: nat32): ent32
+        variable i: nat32
+        variable id: nat32
+        id := tareas[k].id
+        i := 0
+        mientras i < n_procs hacer
+            si procs[i].id = id entonces devolver ent32(i) fin
+            i := i + 1
+        fin
+        devolver -1
+    fin
+
+    función mide_procesos(dt: nat32, con_memoria: bool)
+        variable k, i, dtic, des, tablas, b: nat32
+        variable p: ent32
+        variable t: puntero a Tarea
+        variable tmp: Proceso
+        n_procs := 0
+        ; primero los procesos (las tareas que no son hilos)
+        para k desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[k])
+            si t.estado <> Tareas.LIBRE y t.estado <> ACABADA y t.líder = nulo entonces
+                procs[n_procs].id := t.id
+                procs[n_procs].sitio := k
+                procs[n_procs].clase := clase_de(t)
+                procs[n_procs].cpu := 0
+                procs[n_procs].es := 0
+                procs[n_procs].hilos := 1
+                procs[n_procs].memoria := 0xFFFFFFFF
+                si t.usuario entonces
+                    si con_memoria o pr_id_antes[k] <> t.id entonces
+                        ; (sus páginas: con las interrupciones cerradas, que no se acabe a medias)
+                        b := sin_interrupciones()
+                        mem_de[k] := (cuenta_páginas(t.cr3, USUARIO_INICIO >> 22, (USUARIO_FINAL >> 22) - 1, tablas) + tablas) * 4
+                        reponer(b)
+                    fin
+                    procs[n_procs].memoria := mem_de[k]
+                fin
+                n_procs := n_procs + 1
+            fin
+        fin
+        ; lo que han usado (la tarea y sus hilos)
+        para k desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[k])
+            si t.estado <> Tareas.LIBRE entonces
+                dtic := 0
+                des := 0
+                si pr_id_antes[k] = t.id entonces
+                    dtic := t.tics_usados - pr_tics_antes[k]
+                    des := t.es_octetos - pr_es_antes[k]
+                fin
+                pr_id_antes[k] := t.id
+                pr_tics_antes[k] := t.tics_usados
+                pr_es_antes[k] := t.es_octetos
+                p := proceso_de(k)
+                si p >= 0 y dt > 0 entonces
+                    procs[p].cpu := procs[p].cpu + dtic * 1000 div dt
+                    procs[p].es := procs[p].es + por_segundo(des, dt) div 1024
+                    si t.líder <> nulo entonces procs[p].hilos := procs[p].hilos + 1 fin
+                fin
+            sino
+                pr_id_antes[k] := 0
+            fin
+        fin
+        ; en orden: los programas, los servicios, el núcleo y lo inactivo; y por su número
+        para i desde 1 hasta n_procs - 1 hacer
+            k := i
+            mientras k > 0 y (procs[k - 1].clase > procs[k].clase o (procs[k - 1].clase = procs[k].clase y procs[k - 1].id > procs[k].id)) hacer
+                copiar_memoria(puntero(dirección(tmp)), puntero(dirección(procs[k])), tamaño(Proceso))
+                copiar_memoria(puntero(dirección(procs[k])), puntero(dirección(procs[k - 1])), tamaño(Proceso))
+                copiar_memoria(puntero(dirección(procs[k - 1])), puntero(dirección(tmp)), tamaño(Proceso))
+                k := k - 1
+            fin
+        fin
+    fin
+
+    ; el «uso de energía» (una estimación): 1 muy bajo ... 5 muy alto
+    función nivel_energía(ref p: Proceso): nat32
+        variable s: nat32
+        si p.clase = C_INACTIVO entonces devolver 1 fin
+        s := p.cpu div 10 + p.es div 50
+        si s < 1 entonces devolver 1 fin
+        si s < 5 entonces devolver 2 fin
+        si s < 20 entonces devolver 3 fin
+        si s < 50 entonces devolver 4 fin
+        devolver 5
+    fin
+
+    función nombre_nivel(n: nat32): puntero a byte
+        según nat16(n)
+            caso 1: devolver "Muy bajo"
+            caso 2: devolver "Bajo"
+            caso 3: devolver "Moderado"
+            caso 4: devolver "Alto"
+        fin
+        devolver "Muy alto"
+    fin
+
+    ; =========================================================================
+    ;  Pintar
+    ; =========================================================================
+    función pinta_pestañas()
+        variable i: nat32
+        variable x, w: ent32
+        variable t: puntero a byte
+        caja(0, 0, an, 38, 0xDCE7F6)
+        caja(0, 37, an, 1, BORDE)
+        x := 10
+        para i desde 0 hasta 2 hacer
+            según nat16(i)
+                caso 0: t := "Programas"
+                caso 1: t := "Procesos"
+                si no: t := "Rendimiento"
+            fin
+            w := ancho_texto(t) + 28
+            si i = pestaña entonces
+                ; la elegida: más alta, unida a lo de abajo, con un borde grueso y en negrita
+                redondeado(valor(lz), x - 1, 3, w + 2, 36, 6, BORDE, BORDE, ARRIBA)
+                redondeado(valor(lz), x + 1, 5, w - 2, 34, 5, FONDO, FONDO, ARRIBA)
+                caja(x + 4, 6, w - 8, 3, ELEGIDO_OSCURO)
+                escribe_n(x + 14, 14, t, TINTA)
+            sino
+                redondeado(valor(lz), x, 9, w, 28, 5, BORDE, BORDE, ARRIBA)
+                redondeado(valor(lz), x + 1, 10, w - 2, 27, 4, 0xEEF3FA, 0xD5E0F0, ARRIBA)
+                escribe(x + 14, 16, t, TINTA_SUAVE)
+            fin
+            x := x + w + 6
+        fin
+        escribe_d(an - 12, 16, "Ctrl+Tab: otra pestaña", TINTA_SUAVE)
+    fin
+
+    ; el x de la pestaña i (para los clics)
+    función pestaña_en(x: ent32, yy: ent32): ent32
+        variable i: nat32
+        variable px, w: ent32
+        si yy > 37 entonces devolver -1 fin
+        px := 10
+        para i desde 0 hasta 2 hacer
+            según nat16(i)
+                caso 0: w := ancho_texto("Programas") + 28
+                caso 1: w := ancho_texto("Procesos") + 28
+                si no: w := ancho_texto("Rendimiento") + 28
+            fin
+            si x >= px y x < px + w entonces devolver ent32(i) fin
+            px := px + w + 6
+        fin
+        devolver -1
+    fin
+
+    función pinta_pie()
+        variable d: arreglo [4] de nat32
+        variable yy: ent32
+        yy := al - 44
+        caja(0, yy, an, 1, BORDE)
+        d[0] := cpu_ahora
+        d[1] := 0
+        si marcos_totales() > 0 entonces d[1] := (marcos_totales() - marcos_libres()) * 100 div marcos_totales() fin
+        d[2] := cuántas_tareas()
+        formatear(renglón, 120, "Procesador: %u %%   Memoria: %u %%   Tareas: %u", d)
+        escribe(12, yy + 6, renglón, TINTA)
+        si aviso_hasta <> 0 y tics < aviso_hasta entonces
+            escribe_n(12, yy + 24, aviso_texto, AVISO)
+        fin
+    fin
+
+    ; ---- «Programas» ----
+    función lista_programas()
+        variable i: nat32
+        n_p := 0
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si n_p < MAX_P y ventanas[i].usada y ventanas[i].dueño <> 0 y (ventanas[i].banderas yb SIN_MARCO = 0 o ventanas[i].banderas yb COMPLETA <> 0) entonces
+                p_ids[n_p] := ventanas[i].id
+                n_p := n_p + 1
+            fin
+        fin
+        si p_sel >= ent32(n_p) entonces p_sel := ent32(n_p) - 1 fin
+        si p_sel < 0 y n_p > 0 entonces p_sel := 0 fin
+    fin
+
+    función sitio_ventana(id: nat32): ent32
+        variable i: nat32
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada y ventanas[i].id = id entonces devolver ent32(i) fin
+        fin
+        devolver -1
+    fin
+
+    constante FILA_P = 24
+    función pinta_programas()
+        variable i: nat32
+        variable yy, k, alto_lista: ent32
+        variable c: nat32
+        variable d: arreglo [2] de nat32
+        lista_programas()
+        escribe_n(16, 48, "Los programas abiertos", TINTA)
+        escribe(16, 66, "Intro: ir a él. Supr: terminarlo (se pierde lo no guardado).", TINTA_SUAVE)
+        alto_lista := al - 44 - 52 - 90
+        marco(valor(lz), 14, 88, an - 28, alto_lista, BORDE)
+        caja(15, 89, an - 30, alto_lista - 2, BLANCO)
+        si n_p = 0 entonces escribe(26, 98, "(no hay ningún programa con ventana)", TINTA_SUAVE) fin
+        i := 0
+        yy := 92
+        mientras i < n_p y yy + FILA_P < 88 + alto_lista hacer
+            k := sitio_ventana(p_ids[i])
+            c := TINTA
+            si ent32(i) = p_sel entonces
+                caja(17, yy, an - 34, FILA_P - 2, ELEGIDO)
+                caja(17, yy, 5, FILA_P - 2, ELEGIDO_OSCURO)
+                c := BLANCO
+            fin
+            si k >= 0 entonces
+                copiar_hasta(renglón, ventanas[k].título, 48)
+                si ent32(i) = p_sel entonces escribe_n(28, yy + 3, renglón, c) sino escribe(28, yy + 3, renglón, c) fin
+                d[0] := ventanas[k].dueño
+                formatear(renglón, 32, "tarea %u", d)
+                escribe_d(an - 26, yy + 3, renglón, c)
+                si ventanas[k].banderas yb MINIMIZADA <> 0 entonces escribe(an - 210, yy + 3, "(recogida)", c) fin
+            fin
+            yy := yy + FILA_P
+            i := i + 1
+        fin
+        botón(16, al - 44 - 46, 130, 34, "Cambiar a", 0x5AA6F4, 0x2468C8, B_CAMBIAR)
+        botón(158, al - 44 - 46, 180, 34, "Terminar programa", 0xF59A5E, 0xC2410C, B_TERMINAR)
+        botón(an - 136, al - 44 - 46, 120, 34, "Cerrar", 0x8FA6C4, 0x5F7699, B_CERRAR)
+        visto_cambios := Ventanas.cambios
+    fin
+
+    ; ---- «Procesos» ----
+    constante FILA_PR = 20
+    variable col: arreglo [7] de ent32
+    función pon_columnas()
+        col[0] := 18
+        col[1] := an * 190 div 720              ; Nº
+        col[2] := an * 236 div 720              ; clase
+        col[3] := an * 400 div 720              ; procesador (a la derecha)
+        col[4] := an * 490 div 720              ; memoria (a la derecha)
+        col[5] := an * 590 div 720              ; disco y red (a la derecha)
+        col[6] := an * 604 div 720              ; uso de energía
+    fin
+
+    función nombre_clase(c: nat32): puntero a byte
+        según nat16(c)
+            caso C_PROGRAMA: devolver "Programa"
+            caso C_SERVICIO: devolver "Servicio"
+            caso C_NÚCLEO: devolver "Del núcleo"
+        fin
+        devolver "Inactivo"
+    fin
+
+    función caben_procesos(): ent32
+        devolver (al - 44 - 46 - 16 - 92) div FILA_PR
+    fin
+
+    función pinta_procesos()
+        variable i, n, c, niv, j: nat32
+        variable yy, caben, alto_lista: ent32
+        variable t: puntero a Tarea
+        variable d: arreglo [3] de nat32
+        pon_columnas()
+        escribe(16, 46, "Todo lo que corre. «Uso de energía» es una estimación (por el procesador, el disco y la red).", TINTA_SUAVE)
+        alto_lista := al - 44 - 46 - 16 - 66
+        marco(valor(lz), 14, 66, an - 28, alto_lista, BORDE)
+        caja(15, 67, an - 30, alto_lista - 2, BLANCO)
+        caja(15, 67, an - 30, 22, 0xE4ECF7)
+        caja(15, 89, an - 30, 1, BORDE)
+        escribe_n(col[0], 70, "Nombre", TINTA)
+        escribe_n(col[1], 70, "Nº", TINTA)
+        escribe_n(col[2], 70, "Clase", TINTA)
+        escribe_n(col[3] - ancho_texto("Procesador"), 70, "Procesador", TINTA)
+        escribe_n(col[4] - ancho_texto("Memoria"), 70, "Memoria", TINTA)
+        escribe_n(col[5] - ancho_texto("Disco y red"), 70, "Disco y red", TINTA)
+        escribe_n(col[6], 70, "Uso de energía", TINTA)
+        caben := caben_procesos()
+        si pr_primera > ent32(n_procs) - caben entonces pr_primera := ent32(n_procs) - caben fin
+        si pr_primera < 0 entonces pr_primera := 0 fin
+        yy := 92
+        i := nat32(pr_primera)
+        n := 0
+        mientras i < n_procs y ent32(n) < caben hacer
+            c := TINTA
+            si procs[i].id = pr_sel_id entonces
+                caja(17, yy, an - 34, FILA_PR - 1, ELEGIDO)
+                caja(17, yy, 5, FILA_PR - 1, ELEGIDO_OSCURO)
+                c := BLANCO
+            fin
+            t := dirección(tareas[procs[i].sitio])
+            si procs[i].clase = C_INACTIVO entonces
+                copiar(renglón, "Sistema inactivo")
+            sino si t.nombre <> nulo entonces
+                copiar_hasta(renglón, t.nombre, 20)
+                si procs[i].hilos > 1 entonces
+                    d[0] := procs[i].hilos
+                    formatear(dirección(renglón[longitud(renglón)]), 16, " (%u hilos)", d)
+                fin
+            sino
+                copiar(renglón, "?")
+            fin
+            si procs[i].id = pr_sel_id entonces escribe_n(col[0] + 8, yy + 2, renglón, c) sino escribe(col[0] + 8, yy + 2, renglón, c) fin
+            d[0] := procs[i].id
+            formatear(renglón, 16, "%u", d)
+            escribe(col[1], yy + 2, renglón, c)
+            escribe(col[2], yy + 2, nombre_clase(procs[i].clase), c)
+            d[0] := procs[i].cpu div 10
+            d[1] := procs[i].cpu mod 10
+            formatear(renglón, 16, "%u,%u %%", d)
+            escribe_d(col[3], yy + 2, renglón, c)
+            renglón[0] := 0
+            si procs[i].memoria = 0xFFFFFFFF entonces copiar(renglón, "-") sino pon_tamaño(renglón, procs[i].memoria) fin
+            escribe_d(col[4], yy + 2, renglón, c)
+            renglón[0] := 0
+            pon_ritmo(renglón, procs[i].es, falso)
+            escribe_d(col[5], yy + 2, renglón, c)
+            ; el nivel: su palabra y tantas rayitas como el nivel (la forma, no el color)
+            niv := nivel_energía(procs[i])
+            para j desde 0 hasta niv - 1 hacer caja(col[6] + ent32(j) * 6, yy + 4, 4, 11, c) fin
+            escribe(col[6] + 36, yy + 2, nombre_nivel(niv), c)
+            yy := yy + FILA_PR
+            i := i + 1
+            n := n + 1
+        fin
+        si n_procs > nat32(caben) entonces
+            d[0] := nat32(pr_primera) + 1
+            d[1] := nat32(pr_primera) + n
+            d[2] := n_procs
+            formatear(renglón, 60, "%u a %u de %u (la rueda o las flechas: más)", d)
+            escribe(18, 66 + alto_lista + 2, renglón, TINTA_SUAVE)
+        fin
+        botón(an - 136 - 200, al - 44 - 46, 186, 34, "Terminar proceso", 0xF59A5E, 0xC2410C, B_TERMINAR_P)
+        botón(an - 136, al - 44 - 46, 120, 34, "Cerrar", 0x8FA6C4, 0x5F7699, B_CERRAR)
+    fin
+
+    ; ---- «Rendimiento» ----
+    constante LISTA_AN = 196
+    constante EL_AL = 44
+
+    ; el nombre de un elemento, a t
+    función nombre_el(i: nat32, t: puntero a byte)
+        variable d: arreglo [2] de nat32
+        según nat16(els[i].clase)
+            caso E_CPU: copiar(t, "Procesador")
+            caso E_MEMORIA: copiar(t, "Memoria")
+            caso E_DISCO:
+                d[0] := nat32(clase_disco(els[i].dato))
+                formatear(t, 40, "%s", d)
+                renglón[0] := 0
+                pon_letras(renglón, els[i].dato)
+                si renglón[0] <> 0 entonces
+                    concatenar(t, " (")
+                    concatenar(t, renglón)
+                    concatenar(t, ")")
+                fin
+            caso E_CABLE: copiar(t, "Ethernet")
+            caso E_WIFI: copiar(t, "Wi-Fi")
+            caso E_ENERGÍA:
+                si Energia.hay_pila() entonces copiar(t, "Energía y batería") sino copiar(t, "Energía") fin
+        fin
+    fin
+
+    ; lo que sale debajo del nombre, en la lista
+    función resumen_el(i: nat32, t: puntero a byte)
+        variable d: arreglo [3] de nat32
+        t[0] := 0
+        según nat16(els[i].clase)
+            caso E_CPU:
+                d[0] := último(i, 1)
+                formatear(t, 40, "%u %%", d)
+                si cpu_mhz > 0 entonces
+                    d[0] := cpu_mhz
+                    formatear(dirección(t[longitud(t)]), 24, ", %u MHz", d)
+                fin
+            caso E_MEMORIA:
+                pon_tamaño(t, (marcos_totales() - marcos_libres()) * 4)
+                concatenar(t, " de ")
+                pon_tamaño(t, marcos_totales() * 4)
+            caso E_DISCO:
+                copiar(t, "L ")
+                pon_ritmo(t, último(i, 1), falso)
+                concatenar(t, " E ")
+                pon_ritmo(t, último(i, 2), falso)
+            caso E_CABLE, E_WIFI:
+                copiar(t, "R ")
+                pon_ritmo(t, último(i, 1), cierto)
+                concatenar(t, " E ")
+                pon_ritmo(t, último(i, 2), cierto)
+            caso E_ENERGÍA:
+                si Energia.hay_pila() y energía.pct <= 100 entonces
+                    d[0] := energía.pct
+                    formatear(t, 40, "%u %%", d)
+                    si energía.ca = 1 entonces concatenar(t, ", enchufado") fin
+                sino si temperatura > -1000 entonces
+                    d[0] := nat32(temperatura)
+                    formatear(t, 40, "%u °C", d)
+                sino
+                    copiar(t, "sin batería")
+                fin
+        fin
+    fin
+
+    función pinta_lista_el()
+        variable i: nat32
+        variable yy: ent32
+        variable c: nat32
+        variable nombre: arreglo [48] de byte
+        variable res: arreglo [64] de byte
+        caja(8, 44, LISTA_AN, al - 44 - 52, 0xE9EFF8)
+        yy := 48
+        i := 0
+        mientras i < n_els y yy + EL_AL <= al - 52 hacer
+            nombre_el(i, nombre)
+            resumen_el(i, res)
+            c := TINTA
+            si i = el_sel entonces
+                ; lo elegido: borde grueso, la barra de la izquierda y en negrita
+                caja(10, yy, LISTA_AN - 4, EL_AL - 4, ELEGIDO_OSCURO)
+                caja(13, yy + 3, LISTA_AN - 10, EL_AL - 10, ELEGIDO)
+                caja(13, yy + 3, 6, EL_AL - 10, BLANCO)
+                c := BLANCO
+                escribe_n(26, yy + 4, nombre, c)
+            sino
+                marco(valor(lz), 10, yy, LISTA_AN - 4, EL_AL - 4, REJILLA)
+                caja(11, yy + 1, LISTA_AN - 6, EL_AL - 6, BLANCO)
+                escribe(26, yy + 4, nombre, c)
+            fin
+            escribe(26, yy + 21, res, c)
+            yy := yy + EL_AL
+            i := i + 1
+        fin
+    fin
+
+    ; la escala de arriba de una gráfica: lo más que ha llegado, redondeado
+    función escala_de(i: nat32): nat32
+        variable k, m, e: nat32
+        si els[i].clase = E_CPU o els[i].clase = E_MEMORIA entonces devolver 100 fin
+        m := 0
+        para k desde 0 hasta PUNTOS - 1 hacer
+            si els[i].h1[k] > m entonces m := els[i].h1[k] fin
+            si els[i].h2[k] > m entonces m := els[i].h2[k] fin
+        fin
+        si els[i].clase = E_ENERGÍA y m < 20 entonces devolver 20 fin
+        e := 10
+        mientras e < m y e < 1000000000 hacer
+            si e * 2 >= m entonces devolver e * 2 fin
+            si e * 5 >= m entonces devolver e * 5 fin
+            e := e * 10
+        fin
+        devolver e
+    fin
+
+    ; una serie (gruesa y seguida, o fina y a trazos)
+    función pinta_serie(i: nat32, s: nat32, gx: ent32, gy: ent32, gw: ent32, gh: ent32, máx: nat32)
+        variable k, v, va: nat32
+        variable x, yy, xa, ya: ent32
+        xa := 0
+        ya := 0
+        para k desde 0 hasta PUNTOS - 1 hacer
+            si s = 1 entonces v := els[i].h1[(hpos + k) mod PUNTOS] sino v := els[i].h2[(hpos + k) mod PUNTOS] fin
+            si v > máx entonces v := máx fin
+            x := gx + ent32(k) * (gw - 1) div (PUNTOS - 1)
+            yy := gy + gh - 2 - ent32(v * nat32(gh - 4) div máx)
+            si k > 0 entonces
+                si s = 1 entonces
+                    línea(valor(lz), xa, ya, x, yy, SERIE1)
+                    línea(valor(lz), xa, ya + 1, x, yy + 1, SERIE1)
+                    línea(valor(lz), xa, ya - 1, x, yy - 1, SERIE1)
+                sino si k mod 2 = 0 entonces
+                    línea(valor(lz), xa, ya, x, yy, SERIE2)
+                fin
+            fin
+            xa := x
+            ya := yy
+        fin
+    fin
+
+    ; la muestra de la leyenda: la línea como en la gráfica, y su texto
+    función leyenda(x: ent32, yy: ent32, s: nat32, t: puntero a byte)
+        variable k: ent32
+        si s = 1 entonces
+            caja(x, yy + 6, 26, 3, SERIE1)
+        sino
+            k := 0
+            mientras k < 26 hacer
+                caja(x + k, yy + 7, 4, 1, SERIE2)
+                k := k + 7
+            fin
+        fin
+        escribe(x + 32, yy, t, TINTA)
+    fin
+
+    ; un renglón «Nombre: valor» de los datos
+    variable dato_y, dato_x: ent32
+    función fila_dato(nombre: puntero a byte, v: puntero a byte)
+        escribe(dato_x, dato_y, nombre, TINTA_SUAVE)
+        escribe_n(dato_x + ancho_texto(nombre) + 8, dato_y, v, TINTA)
+        dato_y := dato_y + 18
+    fin
+
+    función pinta_detalle()
+        variable i, máx, k, h, m: nat32
+        variable gx, gy, gw, gh, x0: ent32
+        variable d: arreglo [4] de nat32
+        variable v: arreglo [96] de byte
+        variable nombre: arreglo [48] de byte
+        variable dos: bool
+        i := el_sel
+        si i >= n_els entonces devolver fin
+        x0 := LISTA_AN + 20
+        nombre_el(i, nombre)
+        escribe_n(x0, 48, nombre, TINTA)
+        ; el subtítulo: qué es
+        v[0] := 0
+        según nat16(els[i].clase)
+            caso E_CPU: copiar(v, cpu_nombre)
+            caso E_DISCO: copiar_hasta(v, discos[els[i].dato].modelo, 41)
+            caso E_CABLE: copiar_hasta(v, cuentas_red.nombre_cable, 48)
+            caso E_WIFI:
+                si red_wifi[0] <> 0 entonces
+                    copiar(v, "Red: ")
+                    concatenar(v, red_wifi)
+                fin
+        fin
+        escribe_d(an - 14, 48, v, TINTA_SUAVE)
+        ; la gráfica
+        gx := x0
+        gy := 70
+        gw := an - x0 - 14
+        gh := (al - 52 - 70) * 45 div 100
+        si gh > 190 entonces gh := 190 fin
+        si gh < 60 entonces gh := 60 fin
+        máx := escala_de(i)
+        marco(valor(lz), gx - 1, gy - 1, gw + 2, gh + 2, BORDE)
+        caja(gx, gy, gw, gh, BLANCO)
+        para k desde 1 hasta 3 hacer caja(gx, gy + ent32(k) * gh div 4, gw, 1, REJILLA) fin
+        para k desde 1 hasta 5 hacer caja(gx + ent32(k) * gw div 6, gy, 1, gh, REJILLA) fin
+        dos := els[i].clase = E_DISCO o els[i].clase = E_CABLE o els[i].clase = E_WIFI
+        si els[i].clase = E_ENERGÍA entonces dos := temperatura > -1000 fin
+        si els[i].clase <> E_ENERGÍA o (Energia.hay_pila() y energía.mw <> 0xFFFFFFFF) entonces pinta_serie(i, 1, gx, gy, gw, gh, máx) fin
+        si dos entonces pinta_serie(i, 2, gx, gy, gw, gh, máx) fin
+        ; las marcas de la escala (en texto)
+        renglón[0] := 0
+        según nat16(els[i].clase)
+            caso E_CPU, E_MEMORIA: copiar(renglón, "100 %")
+            caso E_DISCO: pon_ritmo(renglón, máx, falso)
+            caso E_CABLE, E_WIFI: pon_ritmo(renglón, máx, cierto)
+            caso E_ENERGÍA:
+                d[0] := máx div 1000
+                d[1] := máx
+                formatear(renglón, 60, "%u W (%u °C)", d)
+        fin
+        escribe(gx + 4, gy + 2, renglón, TINTA_SUAVE)
+        escribe(gx, gy + gh + 3, "hace 60 s", TINTA_SUAVE)
+        escribe_d(gx + gw, gy + gh + 3, "ahora", TINTA_SUAVE)
+        ; la leyenda y los datos
+        dato_x := x0
+        dato_y := gy + gh + 24
+        según nat16(els[i].clase)
+            caso E_CPU:
+                d[0] := último(i, 1)
+                formatear(v, 60, "Uso del procesador: %u %%", d)
+                leyenda(x0, dato_y, 1, v)
+                dato_y := dato_y + 22
+                v[0] := 0
+                si cpu_mhz > 0 entonces
+                    d[0] := cpu_mhz
+                    formatear(v, 40, "%u MHz", d)
+                sino
+                    copiar(v, "no se sabe")
+                fin
+                fila_dato("Velocidad:", v)
+                d[0] := cpu_núcleos
+                d[1] := cpu_hilos
+                formatear(v, 80, "%u núcleos, %u procesadores lógicos (los programas usan 1)", d)
+                fila_dato("Núcleos:", v)
+                h := tics div HZ
+                d[0] := h div 86400
+                d[1] := (h div 3600) mod 24
+                d[2] := (h div 60) mod 60
+                d[3] := h mod 60
+                formatear(v, 60, "%u d %u h %u min %u s", d)
+                fila_dato("Encendido:", v)
+                si temperatura > -1000 entonces
+                    d[0] := nat32(temperatura)
+                    formatear(v, 40, "%u °C", d)
+                sino
+                    copiar(v, "este equipo no la da")
+                fin
+                fila_dato("Temperatura:", v)
+            caso E_MEMORIA:
+                d[0] := último(i, 1)
+                formatear(v, 60, "Memoria en uso: %u %%", d)
+                leyenda(x0, dato_y, 1, v)
+                dato_y := dato_y + 22
+                v[0] := 0
+                pon_tamaño(v, (marcos_totales() - marcos_libres()) * 4)
+                fila_dato("En uso:", v)
+                v[0] := 0
+                pon_tamaño(v, marcos_libres() * 4)
+                fila_dato("Libre:", v)
+                v[0] := 0
+                pon_tamaño(v, marcos_totales() * 4)
+                fila_dato("La que usa Hispa-Pentium:", v)
+                si mem_smbios > 0 entonces
+                    v[0] := 0
+                    pon_tamaño(v, mem_smbios * 1024)
+                    si mem_smbios * 256 > marcos_totales() + 32768 entonces concatenar(v, " (se usa hasta 1 GB)") fin
+                    fila_dato("En el equipo:", v)
+                    k := 0
+                    mientras k < n_módulos y dato_y + 18 < al - 52 hacer
+                        fila_dato("Módulo", módulos[k])
+                        k := k + 1
+                    fin
+                sino
+                    fila_dato("Módulos:", "el equipo no lo dice (SMBIOS)")
+                fin
+            caso E_DISCO:
+                v[0] := 0
+                copiar(v, "Leído: ")
+                pon_ritmo(v, último(i, 1), falso)
+                concatenar(v, " (línea gruesa)")
+                leyenda(x0, dato_y, 1, v)
+                copiar(v, "Escrito: ")
+                pon_ritmo(v, último(i, 2), falso)
+                concatenar(v, " (a trazos)")
+                leyenda(x0 + gw div 2, dato_y, 2, v)
+                dato_y := dato_y + 22
+                k := els[i].dato
+                copiar(v, clase_disco(k))
+                si extraíble(k) entonces concatenar(v, ", se puede quitar") sino concatenar(v, ", de dentro") fin
+                fila_dato("Clase:", v)
+                v[0] := 0
+                si discos[k].sectores = 0 entonces
+                    copiar(v, "sin disco")
+                sino
+                    pon_tamaño(v, discos[k].sectores div 1024 * discos[k].bloque + (discos[k].sectores mod 1024) * discos[k].bloque div 1024)
+                fin
+                fila_dato("Tamaño:", v)
+                v[0] := 0
+                pon_letras(v, k)
+                si v[0] = 0 entonces copiar(v, "ninguna") fin
+                fila_dato("Unidades:", v)
+                v[0] := 0
+                pon_tamaño(v, leídos[k] div 1024 * discos[k].bloque + (leídos[k] mod 1024) * discos[k].bloque div 1024)
+                concatenar(v, " leídos, ")
+                pon_tamaño(v, escritos[k] div 1024 * discos[k].bloque + (escritos[k] mod 1024) * discos[k].bloque div 1024)
+                concatenar(v, " escritos")
+                fila_dato("Desde que se puso:", v)
+                si discos[k].escribible entonces fila_dato("Escritura:", "se puede escribir") sino fila_dato("Escritura:", "solo leer") fin
+            caso E_CABLE, E_WIFI:
+                copiar(v, "Recibido: ")
+                pon_ritmo(v, último(i, 1), cierto)
+                concatenar(v, " (gruesa)")
+                leyenda(x0, dato_y, 1, v)
+                copiar(v, "Enviado: ")
+                pon_ritmo(v, último(i, 2), cierto)
+                concatenar(v, " (a trazos)")
+                leyenda(x0 + gw div 2, dato_y, 2, v)
+                dato_y := dato_y + 22
+                si els[i].clase = E_CABLE entonces
+                    fila_dato("Adaptador:", cuentas_red.nombre_cable)
+                    d[0] := cuentas_red.mac_cable[0]
+                    d[1] := cuentas_red.mac_cable[1]
+                    d[2] := cuentas_red.mac_cable[2]
+                    formatear(v, 40, "%02X:%02X:%02X", d)
+                    d[0] := cuentas_red.mac_cable[3]
+                    d[1] := cuentas_red.mac_cable[4]
+                    d[2] := cuentas_red.mac_cable[5]
+                    formatear(dirección(v[longitud(v)]), 40, ":%02X:%02X:%02X", d)
+                    fila_dato("Dirección física:", v)
+                    si cuentas_red.enlace_cable = 1 entonces
+                        si cuentas_red.mbits_cable > 0 entonces
+                            d[0] := cuentas_red.mbits_cable
+                            formatear(v, 40, "conectado, %u Mbit/s", d)
+                        sino
+                            copiar(v, "conectado")
+                        fin
+                    sino
+                        copiar(v, "sin cable")
+                    fin
+                    fila_dato("Enlace:", v)
+                    m := 0
+                    si no por_wifi y cuentas_red.tarjeta <> 5 entonces m := 1 fin
+                sino
+                    según nat16(estado_wifi)
+                        caso WIFI_CONECTADA: copiar(v, "conectado")
+                        caso WIFI_CONECTANDO: copiar(v, "conectando")
+                        caso WIFI_SIN_CONECTAR: copiar(v, "sin conectar")
+                        si no: copiar(v, "sin tarjeta Wi-Fi")
+                    fin
+                    fila_dato("Estado:", v)
+                    si estado_wifi = WIFI_CONECTADA entonces
+                        si red_wifi[0] <> 0 entonces fila_dato("Red:", red_wifi) sino fila_dato("Red:", "no se sabe") fin
+                        d[0] := nat32(señal_wifi)
+                        d[1] := barras_wifi
+                        formatear(v, 60, "%d dBm (%u de 4 rayas)", d)
+                        fila_dato("Señal:", v)
+                    fin
+                    m := 0
+                    si por_wifi entonces m := 1 fin
+                    si por_wifi entonces fila_dato("Velocidad:", "54 Mbit/s (802.11g)") fin
+                fin
+                si m = 1 y ip_red <> 0 entonces
+                    d[0] := ip_red yb 0xFF
+                    d[1] := (ip_red >> 8) yb 0xFF
+                    d[2] := (ip_red >> 16) yb 0xFF
+                    d[3] := ip_red >> 24
+                    formatear(v, 40, "%u.%u.%u.%u", d)
+                    fila_dato("IP local:", v)
+                sino si m = 1 entonces
+                    fila_dato("IP local:", "aún no tiene (pidiéndola)")
+                sino
+                    fila_dato("IP local:", "la red no va por aquí")
+                fin
+            caso E_ENERGÍA:
+                si Energia.hay_pila() y energía.mw <> 0xFFFFFFFF entonces
+                    d[0] := energía.mw div 1000
+                    d[1] := (energía.mw mod 1000) div 100
+                    si energía.bat_estado yb 2 <> 0 entonces
+                        formatear(v, 60, "Cargando a %u,%u W (gruesa)", d)
+                    sino
+                        formatear(v, 60, "Gasta %u,%u W (gruesa)", d)
+                    fin
+                    leyenda(x0, dato_y, 1, v)
+                sino
+                    escribe(x0, dato_y, "Lo que gasta: este equipo no lo dice", TINTA)
+                fin
+                si temperatura > -1000 entonces
+                    d[0] := nat32(temperatura)
+                    formatear(v, 60, "Procesador: %u °C (a trazos)", d)
+                    leyenda(x0 + gw div 2, dato_y, 2, v)
+                fin
+                dato_y := dato_y + 22
+                si Energia.hay_pila() entonces
+                    v[0] := 0
+                    si energía.pct <= 100 entonces
+                        d[0] := energía.pct
+                        formatear(v, 20, "%u %%", d)
+                    sino
+                        copiar(v, "no se sabe")
+                    fin
+                    fila_dato("Carga:", v)
+                    si energía.ca = 1 entonces
+                        si energía.cargando = 1 entonces fila_dato("Cable:", "enchufado, cargando") sino fila_dato("Cable:", "enchufado") fin
+                    sino
+                        fila_dato("Cable:", "sin enchufar (con la batería)")
+                    fin
+                    si energía.ca <> 1 y energía.minutos <> 0xFFFF entonces
+                        d[0] := energía.minutos div 60
+                        d[1] := energía.minutos mod 60
+                        formatear(v, 40, "%u h %u min", d)
+                        fila_dato("Queda:", v)
+                    fin
+                    si energía.salud_n > 0 y energía.salud_pct <= 100 entonces
+                        d[0] := energía.salud_pct
+                        formatear(v, 60, "%u %% de cuando era nueva", d)
+                        fila_dato("Salud:", v)
+                    fin
+                sino
+                    fila_dato("Batería:", "no hay (o el equipo no la dice)")
+                fin
+                si temperatura > -1000 entonces
+                    d[0] := nat32(temperatura)
+                    formatear(v, 40, "%u °C", d)
+                    fila_dato("Temperatura del procesador:", v)
+                sino
+                    fila_dato("Temperatura del procesador:", "este equipo no la da")
+                fin
+        fin
+    fin
+
+    función pinta_rendimiento()
+        pinta_lista_el()
+        pinta_detalle()
+        botón(an - 136, al - 44 - 46 + 46 - 46, 120, 34, "Cerrar", 0x8FA6C4, 0x5F7699, B_CERRAR)
+    fin
+
+    ; ¿se ve la ventana? (ni recogida ni tapada del todo)
+    función se_ve(): bool
+        variable d: arreglo [6] de ent32
+        variable x, yy: ent32
+        si v_admin = 0 o recogida(v_admin) entonces devolver falso fin
+        si no dónde_está(v_admin, 0, dirección(d[0])) entonces devolver falso fin
+        x := d[0] + 4
+        yy := d[1] + 4
+        si ventana_en_punto(x, yy) = v_admin entonces devolver cierto fin
+        si ventana_en_punto(d[0] + d[2] - 5, yy) = v_admin entonces devolver cierto fin
+        si ventana_en_punto(x, d[1] + d[3] - 5) = v_admin entonces devolver cierto fin
+        si ventana_en_punto(d[0] + d[2] - 5, d[1] + d[3] - 5) = v_admin entonces devolver cierto fin
+        si ventana_en_punto(d[0] + d[2] div 2, d[1] + d[3] div 2) = v_admin entonces devolver cierto fin
+        devolver falso
+    fin
+
+    función pinta()
+        variable t0, dt: nat32
+        lz := lienzo_de(v_admin)
+        si lz = nulo entonces devolver fin
+        t0 := ahora_us()
+        an := lz.ancho
+        al := lz.alto
+        n_botones := 0
+        caja(0, 0, an, al, FONDO)
+        pinta_pestañas()
+        según nat16(pestaña)
+            caso P_PROGRAMAS: pinta_programas()
+            caso P_PROCESOS: pinta_procesos()
+            si no: pinta_rendimiento()
+        fin
+        pinta_pie()
+        repintada(v_admin, 0, 0, an, al)
+        ; si pintar cuesta (un 486, un Pentium 4 cargado), cada 2 s
+        dt := ahora_us() - t0
+        si dt > 40000 entonces periodo := 2 * HZ sino si dt < 15000 entonces periodo := HZ fin
+    fin
+
+    ; =========================================================================
+    ;  Lo que se hace
+    ; =========================================================================
+    función avisa(t: puntero a byte)
+        copiar_hasta(aviso_texto, t, 120)
+        aviso_hasta := tics + 5 * HZ
+    fin
+
+    función terminar_programa()
+        variable k: ent32
+        variable t: puntero a Tarea
+        si p_sel < 0 o nat32(p_sel) >= n_p entonces devolver fin
+        k := sitio_ventana(p_ids[p_sel])
+        si k < 0 entonces devolver fin
+        t := tarea_de(ventanas[k].dueño)
+        si t <> nulo entonces
+            acabar_tarea(t)
+            tomar_consola()
+            imprimir2("escritorio: termino la tarea %u (%s)\n", t.id, nat32(dirección(ventanas[k].título[0])))
+            soltar_consola()
+        fin
+    fin
+
+    función terminar_proceso()
+        variable t: puntero a Tarea
+        t := tarea_de(pr_sel_id)
+        si t = nulo entonces
+            avisa("Ese proceso ya no está.")
+            devolver
+        fin
+        si t.líder <> nulo entonces t := t.líder fin
+        si no t.usuario entonces
+            avisa("Las tareas del núcleo no se pueden terminar.")
+            devolver
+        fin
+        si t.servicio y (confirma_id <> t.id o tics - confirma_tic > 5 * HZ) entonces
+            confirma_id := t.id
+            confirma_tic := tics
+            avisa("Es un servicio del sistema: pulse «Terminar proceso» otra vez para terminarlo.")
+            devolver
+        fin
+        confirma_id := 0
+        acabar_tarea(t)
+        tomar_consola()
+        imprimir2("escritorio: termino el proceso %u (%s)\n", t.id, nat32(t.nombre))
+        soltar_consola()
+        avisa("Proceso terminado.")
+    fin
+
+    función haz_botón(b: nat32)
+        variable k: ent32
+        según nat16(b)
+            caso B_CERRAR: cierra_admin()
+            caso B_CAMBIAR:
+                si p_sel >= 0 y nat32(p_sel) < n_p entonces
+                    k := sitio_ventana(p_ids[p_sel])
+                    si k >= 0 entonces traer_ventana(ventanas[k].id, ventanas[k].dueño) fin
+                fin
+            caso B_TERMINAR: terminar_programa()
+            caso B_TERMINAR_P: terminar_proceso()
+        fin
+    fin
+
+    ; mueve lo elegido de la pestaña de ahora (n: +1 o -1)
+    función mueve(n: ent32)
+        variable i: ent32
+        según nat16(pestaña)
+            caso P_PROGRAMAS:
+                si p_sel + n >= 0 y p_sel + n < ent32(n_p) entonces p_sel := p_sel + n fin
+            caso P_PROCESOS:
+                i := 0
+                mientras i < ent32(n_procs) y procs[i].id <> pr_sel_id hacer i := i + 1 fin
+                si i >= ent32(n_procs) entonces i := 0 sino i := i + n fin
+                si i >= 0 y i < ent32(n_procs) entonces
+                    pr_sel_id := procs[i].id
+                    si i < pr_primera entonces pr_primera := i fin
+                    si i >= pr_primera + caben_procesos() entonces pr_primera := i - caben_procesos() + 1 fin
+                fin
+            si no:
+                si ent32(el_sel) + n >= 0 y ent32(el_sel) + n < ent32(n_els) entonces el_sel := nat32(ent32(el_sel) + n) fin
+        fin
+    fin
+
+    función cambia_pestaña(p: nat32)
+        pestaña := p mod 3
+        si pestaña = P_PROCESOS entonces mide_procesos(0, cierto) fin
+        tomar_consola()
+        imprimir1("tareas: la pestaña %u del administrador\n", pestaña)
+        soltar_consola()
+    fin
+
+    función clic(x: ent32, yy: ent32)
+        variable b: nat32
+        variable p, i: ent32
+        p := pestaña_en(x, yy)
+        si p >= 0 entonces
+            cambia_pestaña(nat32(p))
+            devolver
+        fin
+        b := botón_en(x, yy)
+        si b <> 0 entonces
+            haz_botón(b)
+            devolver
+        fin
+        según nat16(pestaña)
+            caso P_PROGRAMAS:
+                si yy >= 92 y x > 14 y x < an - 14 entonces
+                    i := (yy - 92) div FILA_P
+                    si i < ent32(n_p) entonces p_sel := i fin
+                fin
+            caso P_PROCESOS:
+                si yy >= 92 y x > 14 y x < an - 14 entonces
+                    i := pr_primera + (yy - 92) div FILA_PR
+                    si i >= 0 y i < ent32(n_procs) y (yy - 92) div FILA_PR < caben_procesos() entonces pr_sel_id := procs[i].id fin
+                fin
+            si no:
+                si x >= 8 y x < 8 + LISTA_AN y yy >= 48 entonces
+                    i := (yy - 48) div EL_AL
+                    si i < ent32(n_els) entonces el_sel := nat32(i) fin
+                fin
+        fin
+    fin
+
+    ; =========================================================================
+    ;  Fuera
+    ; =========================================================================
+    público función abre_admin(p: nat32)
+        variable w, h: ent32
+        si v_admin <> 0 entonces
+            traer_ventana(v_admin, 0)
+            si p <= P_RENDIMIENTO entonces cambia_pestaña(p) fin
+            pinta()
+            devolver
+        fin
+        w := 720
+        si w > pantalla.ancho - 16 entonces w := pantalla.ancho - 16 fin
+        h := 500
+        si h > pantalla.alto - 34 - 40 entonces h := pantalla.alto - 34 - 40 fin
+        v_admin := crear_ventana("Administrador de tareas", (pantalla.ancho - w) div 2, (pantalla.alto - 34 - h) div 2 - 14, w, h, FIJA, 0)
+        si v_admin = 0 entonces devolver fin
+        si cpu_nombre[0] = 0 entonces mira_procesador() fin
+        si no smbios_hecho entonces mira_smbios() fin
+        pestaña := P_PROGRAMAS
+        si p <= P_RENDIMIENTO entonces pestaña := p fin
+        p_sel := 0
+        el_sel := 0
+        pr_primera := 0
+        aviso_hasta := 0
+        periodo := HZ
+        ociosa_antes := tics_de_la_ociosa()
+        tics_antes := tics
+        muestra_tic := tics
+        si n_els = 0 entonces hace_lista() fin
+        mide_procesos(0, cierto)
+        pinta()
+        tomar_consola()
+        imprimir1("tareas: abierto el administrador (pestaña %u)\n", pestaña)
+        soltar_consola()
+    fin
+
+    público función cierra_admin()
+        si v_admin = 0 entonces devolver fin
+        cerrar_ventana(v_admin, 0)
+        v_admin := 0
+    fin
+
+    ; cada pulso del escritorio (cien veces por segundo)
+    público función atiende_admin()
+        variable e: Evento
+        variable repinta: bool
+        variable dt: nat32
+        si v_admin = 0 entonces devolver fin
+        repinta := falso
+        mientras v_admin <> 0 y saca_evento(v_admin, 0, e) hacer
+            según nat16(e.clase)
+                caso EV_CERRAR: cierra_admin()
+                caso EV_TECLA:
+                    según nat16(e.a)
+                        caso 27: cierra_admin()
+                        caso TECLA_CTRL_TAB, 9:
+                            cambia_pestaña(pestaña + 1)
+                        caso TECLA_CTRL_MAYÚS_TAB, TECLA_MAYÚS_TAB:
+                            cambia_pestaña(pestaña + 2)
+                        caso TECLA_ABAJO: mueve(1)
+                        caso TECLA_ARRIBA: mueve(-1)
+                        caso '\n':
+                            si pestaña = P_PROGRAMAS entonces haz_botón(B_CAMBIAR) fin
+                        caso TECLA_SUPR:
+                            si pestaña = P_PROGRAMAS entonces haz_botón(B_TERMINAR) sino si pestaña = P_PROCESOS entonces haz_botón(B_TERMINAR_P) fin
+                        caso '1': cambia_pestaña(P_PROGRAMAS)
+                        caso '2': cambia_pestaña(P_PROCESOS)
+                        caso '3': cambia_pestaña(P_RENDIMIENTO)
+                    fin
+                    repinta := cierto
+                caso EV_RATÓN_BAJA:
+                    clic(ent32(e.a), ent32(e.b))
+                    repinta := cierto
+                caso EV_RUEDA:
+                    si ent32(e.c yb 0xFF) < 128 entonces mueve(-1) sino mueve(1) fin
+                    repinta := cierto
+            fin
+        fin
+        si v_admin = 0 entonces devolver fin
+        ; una vez por segundo (o cada 2): medir y, si se ve, pintar
+        dt := tics - muestra_tic
+        si dt >= periodo entonces
+            muestra_tic := tics
+            vueltas := vueltas + 1
+            mide(dt)
+            mide_procesos(dt, pestaña = P_PROCESOS y vueltas mod 2 = 0)
+            si se_ve() entonces repinta := cierto fin
+        fin
+        si pestaña = P_PROGRAMAS y Ventanas.cambios <> visto_cambios entonces repinta := cierto fin
+        si repinta y v_admin <> 0 entonces pinta() fin
+    fin
+
+fin Admtareas.

@@ -39,7 +39,7 @@
 ; =============================================================================
 módulo Inicio
 
-    importar Tareas, Consola, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Fat, Unidades, Usuario, Multiboot, Ajustes, Textos32, Accesos, Iconos, Cuentas
+    importar Tareas, Consola, Formato, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Fat, Unidades, Usuario, Multiboot, Ajustes, Textos32, Accesos, Iconos, Cuentas
 
     ; ---- las acciones (las de escritorio.cas, con los mismos números) ----
     público constante P_SESIÓN = 15             ; Cerrar sesión
@@ -56,6 +56,10 @@ módulo Inicio
     constante P_PROGRAMAS = 27
     constante P_ACCESO = 28
     constante P_DISPOSITIVOS = 29
+    constante P_TAREAS = 78                     ; (ADMIN-TAREAS) el Administrador de tareas
+    público constante P_ATAJO_MENÚ = 79         ; (MENÚ-ARRASTRAR) un acceso en el tapiz a «atajo_nombre» (en atajo_x, atajo_y; SIN_LUGAR: donde quepa)
+    público constante P_DOCK_MENÚ = 80          ; (MENÚ-ARRASTRAR) fijar en el dock atajo_programa con atajo_argumentos
+    público constante SIN_LUGAR = -100000
     constante P_RED_TS = 70
     ; el programa de «Programas instalados» (rama pentium-programas: si aún no está, sale apagado)
     ; (PROGRAMAS) la ventana unificada «Programas y actualizaciones» (PROGRAMA.BIN,
@@ -191,6 +195,21 @@ módulo Inicio
     público variable pedido_programa: arreglo [80] de byte
     público variable pedido_argumentos: arreglo [80] de byte
     público variable v_menú: nat32
+    ; (MENÚ-ARRASTRAR) el programa del menú que se ha soltado en el tapiz (o
+    ; que se pide anclar): lo hace el escritorio (P_ATAJO_MENÚ, P_DOCK_MENÚ)
+    público variable atajo_nombre: arreglo [32] de byte
+    público variable atajo_programa: arreglo [80] de byte
+    público variable atajo_argumentos: arreglo [80] de byte
+    público variable atajo_clase: nat32
+    público variable atajo_x, atajo_y: ent32
+    ; el arrastre: el programa cogido (-1: ninguno), dónde se cogió, si ya se
+    ; arrastra, y su fantasma (una ventanita con su icono y su nombre)
+    variable arr_k: ent32 = -1
+    variable arr_x0, arr_y0: ent32
+    variable arr_moviendo: bool
+    variable arr_p: ent32                       ; -1: del menú (opción arr_i); 0 o 1: del submenú (fila arr_i)
+    variable arr_i: ent32
+    variable v_fantasma: nat32
     variable ancho, alto, mx, my: ent32         ; lo que mide el menú y dónde está
     variable saludo: arreglo [40] de byte
     variable menú_prog: ent32                   ; (el del botón secundario)
@@ -732,6 +751,7 @@ módulo Inicio
         ; el sistema
         p_config := nuevo("Configuración", nulo, P_CONFIG, 0, C_SISTEMA, IC_RUEDA, SIN_RANGO)
         p_dispositivos := nuevo("Administrador de dispositivos", nulo, P_DISPOSITIVOS, 0, C_SISTEMA, IC_EQUIPO, SIN_RANGO)
+        nuevo("Administrador de tareas", nulo, P_TAREAS, 0, C_SISTEMA, IC_RUEDA, SIN_RANGO)     ; (ADMIN-TAREAS)
         p_actualizar := nuevo("Programas y actualizaciones", nulo, P_PROGRAMAS, 0, C_SISTEMA, IC_PAQUETE, SIN_RANGO)
         p_instalados := nuevo("Programas instalados", nulo, P_RUTA, 0, C_SISTEMA, IC_PAQUETE, SIN_RANGO)
         si p_instalados >= 0 entonces
@@ -1547,14 +1567,67 @@ módulo Inicio
     fin
 
     ; el botón secundario en un programa: Abrir, y Anclar (o Quitar del menú)
+    ; (MENÚ-ARRASTRAR) y Crear acceso directo en el escritorio y Anclar al
+    ; dock (en gris si no es un programa que el dock sepa lanzar)
     función menú_de(k: ent32, x: ent32, yy: ent32)
+        variable grises: nat32
         si k < 0 o progs[k].carpeta = C_NINGUNA entonces devolver fin
         menú_prog := k
+        grises := 0
+        si no programa_para_dock(nat32(k)) entonces grises := 8 fin
         si es_fijo(progs[k].nombre) entonces
-            abrir_emergente(x, yy, "Abrir|Quitar del menú Inicio", 0, 0, ME_INICIO)
+            abrir_emergente(x, yy, "Abrir|Quitar del menú Inicio|Crear acceso directo en el escritorio|Anclar al dock", grises, 0, ME_INICIO)
         sino
-            abrir_emergente(x, yy, "Abrir|Anclar al menú Inicio", 0, 0, ME_INICIO)
+            abrir_emergente(x, yy, "Abrir|Anclar al menú Inicio|Crear acceso directo en el escritorio|Anclar al dock", grises, 0, ME_INICIO)
         fin
+    fin
+
+    ; (MENÚ-ARRASTRAR) el programa y los argumentos de k, para el dock
+    ; (atajo_programa, atajo_argumentos): falso si no tiene (lo del sistema
+    ; que no es un programa, como Configuración o Apagar)
+    función programa_para_dock(k: nat32): bool
+        atajo_argumentos[0] := 0
+        atajo_programa[0] := 0
+        según nat16(progs[k].acción)
+            caso P_RUTA:
+                copiar(atajo_programa, progs[k].programa)
+                copiar(atajo_argumentos, progs[k].argumentos)
+            caso P_ACCESO:
+                copiar_hasta(atajo_programa, programa_de(progs[k].dato), 80)
+                si argumentos_de(progs[k].dato) <> nulo entonces copiar_hasta(atajo_argumentos, argumentos_de(progs[k].dato), 80) fin
+            caso P_BLOC: copiar(atajo_programa, "\\BLOC.BIN")
+            caso P_CONSOLA: copiar(atajo_programa, "\\CONSOLA.BIN")
+            caso P_EQUIPO: copiar(atajo_programa, "\\EQUIPO.BIN")
+            caso P_DISPOSITIVOS: copiar(atajo_programa, "\\DISPOSIT.BIN")
+            caso P_PROGRAMAS: copiar(atajo_programa, "\\ACTUALIZ.BIN")
+        fin
+        devolver atajo_programa[0] <> 0
+    fin
+
+    ; (MENÚ-ARRASTRAR) pide al escritorio un acceso a k en el tapiz (en x, yy
+    ; de la pantalla; SIN_LUGAR: donde quepa) o fijarlo en el dock
+    función pide_atajo(k: nat32, x: ent32, yy: ent32, acción: nat32)
+        copiar_hasta(atajo_nombre, progs[k].nombre, 32)
+        atajo_clase := progs[k].icono
+        si atajo_clase = 0 entonces atajo_clase := IC_PROGRAMA fin
+        programa_para_dock(k)
+        atajo_x := x
+        atajo_y := yy
+        pedido_acción := acción
+        pedido_dato := 0
+        hay_pedido := cierto
+    fin
+
+    ; (MENÚ-ARRASTRAR) lo abre por su nombre (un acceso del tapiz «!Nombre»):
+    ; falso si ya no está en el menú
+    público función lanza_por_nombre(nombre: puntero a byte): bool
+        variable k: ent32
+        si no ini_leído entonces lee_ini() fin
+        hace_lista()
+        k := busca_prog(nombre)
+        si k < 0 o progs[k].apagado entonces devolver falso fin
+        lanza_prog(nat32(k))
+        devolver cierto
     fin
 
     ; lo elegido en ese menú (lo llama el escritorio)
@@ -1572,6 +1645,13 @@ módulo Inicio
                 teclas_a := v_menú
                 pinta()
             fin
+        sino si opción = 2 entonces
+            ; (MENÚ-ARRASTRAR) un acceso directo en el escritorio, donde quepa
+            cierra_inicio()
+            pide_atajo(nat32(menú_prog), SIN_LUGAR, SIN_LUGAR, P_ATAJO_MENÚ)
+        sino si opción = 3 entonces
+            cierra_inicio()
+            pide_atajo(nat32(menú_prog), SIN_LUGAR, SIN_LUGAR, P_DOCK_MENÚ)
         sino
             cierra_inicio()
         fin
@@ -1736,6 +1816,9 @@ módulo Inicio
                     sino si i >= 0 entonces
                         si e.c yb BOTÓN_DERECHO <> 0 entonces
                             si paneles[p].clase[i] = F_PROGRAMA entonces menú_de(ent32(paneles[p].índice[i]), paneles[p].x + ent32(e.a), paneles[p].ye + ent32(e.b)) fin
+                        sino si paneles[p].clase[i] = F_PROGRAMA entonces
+                            ; (MENÚ-ARRASTRAR) se abre al soltar, si no se arrastra
+                            coge(ent32(paneles[p].índice[i]), ent32(p), i)
                         sino
                             elige_fila(p, i, falso)
                         fin
@@ -1766,11 +1849,81 @@ módulo Inicio
         fin
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (MENÚ-ARRASTRAR) Arrastrar un programa del menú al escritorio: un acceso
+    ;  directo (como en los escritorios de siempre); al dock: se fija
+    ; -------------------------------------------------------------------------
+    constante UMBRAL = 6                        ; lo que hay que mover (puntos) para que sea arrastrar y no un clic
+    constante FANT_AN = 168
+    constante FANT_AL = 40
+
+    ; el botón principal baja en el programa k (de la opción o la fila i)
+    función coge(k: ent32, p: ent32, i: ent32)
+        arr_k := k
+        arr_p := p
+        arr_i := i
+        arr_x0 := ratón_x
+        arr_y0 := ratón_y
+        arr_moviendo := falso
+    fin
+
+    función pinta_fantasma()
+        variable l: puntero a Lienzo
+        l := lienzo_de(v_fantasma)
+        si l = nulo o arr_k < 0 entonces devolver fin
+        rectángulo(valor(l), 0, 0, FANT_AN, FANT_AL, 0x1D5DBA)
+        rectángulo(valor(l), 2, 2, FANT_AN - 4, FANT_AL - 4, 0xEAF2FD)
+        icono_prog(valor(l), 6, 4, 32, nat32(arr_k))
+        texto_corto(valor(l), 44, 12, progs[arr_k].nombre, FANT_AN - 50, TINTA, cierto)
+        repintada(v_fantasma, 0, 0, FANT_AN, FANT_AL)
+    fin
+
+    ; cada pulso: mientras hay algo cogido, se mira el ratón (así vale con el
+    ; ratón, el touchpad y la pantalla táctil, y aunque se cierre el menú)
+    función atiende_arrastre()
+        variable dx, dy: ent32
+        variable k: nat32
+        si arr_k < 0 entonces devolver fin
+        si ratón_botones yb BOTÓN_IZQUIERDO = 0 entonces
+            ; se ha soltado
+            k := nat32(arr_k)
+            arr_k := -1
+            si arr_moviendo entonces
+                si v_fantasma <> 0 entonces cerrar_ventana(v_fantasma, 0) fin
+                v_fantasma := 0
+                arr_moviendo := falso
+                tomar_consola()
+                imprimir3("inicio: «%s» soltado en %d, %d\n", nat32(dirección(progs[k].nombre[0])), nat32(ratón_x), nat32(ratón_y))
+                soltar_consola()
+                pide_atajo(k, ratón_x, ratón_y, P_ATAJO_MENÚ)
+            sino si menú_abierto entonces
+                ; un clic: lo de siempre
+                si arr_p < 0 entonces elige_opción(arr_i, falso) sino elige_fila(nat32(arr_p), arr_i, falso) fin
+            fin
+            devolver
+        fin
+        dx := ratón_x - arr_x0
+        dy := ratón_y - arr_y0
+        si no arr_moviendo entonces
+            si dx * dx + dy * dy < UMBRAL * UMBRAL entonces devolver fin
+            ; empieza el arrastre: el menú se cierra (se ve el escritorio) y sale el fantasma
+            arr_moviendo := cierto
+            k := nat32(arr_k)
+            cierra_inicio()
+            arr_k := ent32(k)
+            v_fantasma := crear_ventana("arrastre", ratón_x + 14, ratón_y + 14, FANT_AN, FANT_AL, SIN_MARCO ob ENCIMA, 0)
+            pinta_fantasma()
+            devolver
+        fin
+        si v_fantasma <> 0 entonces mover_ventana(v_fantasma, ratón_x + 14, ratón_y + 14) fin
+    fin
+
     ; los sucesos del menú y de sus submenús: lo llama la tarea del escritorio, cada pulso
     público función atiende_inicio()
         variable e: Evento
         variable n: ent32
         variable p: nat32
+        atiende_arrastre()                      ; (MENÚ-ARRASTRAR)
         si v_menú = 0 entonces devolver fin
         mientras v_menú <> 0 y saca_evento(v_menú, 0, e) hacer
             según e.clase
@@ -1795,6 +1948,9 @@ módulo Inicio
                     si n >= 0 y menú_abierto entonces
                         si e.c yb BOTÓN_DERECHO <> 0 entonces
                             si opciones[n].clase = O_PROGRAMA y opciones[n].índice >= 0 entonces menú_de(opciones[n].índice, mx + ent32(e.a), my + ent32(e.b)) fin
+                        sino si opciones[n].clase = O_PROGRAMA y opciones[n].índice >= 0 y progs[opciones[n].índice].carpeta <> C_NINGUNA entonces
+                            ; (MENÚ-ARRASTRAR) se abre al soltar, si no se arrastra
+                            coge(opciones[n].índice, -1, n)
                         sino
                             elige_opción(n, falso)
                         fin
@@ -1804,6 +1960,8 @@ módulo Inicio
             fin
         fin
         para p desde 0 hasta 1 hacer atiende_panel(p) fin
+        atiende_arrastre()                      ; (MENÚ-ARRASTRAR) un clic que ya se ha soltado
+        si v_menú = 0 entonces devolver fin
         si cambio_en <> 0 y menú_abierto y tics >= cambio_en entonces
             cambio_en := 0
             si paneles[0].v <> 0 y paneles[0].elegida >= 0 entonces

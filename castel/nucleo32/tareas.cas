@@ -121,6 +121,10 @@ módulo Tareas
         visita: nat32
         visita_hijo: bool                       ; (SSHD) el próximo programa que lance es de la visita
         consola_remota: bool                    ; (SSHD /REMOTA) con la ventana abierta y la contraseña dada: el cortafuegos le deja recibir
+        ; (ADMIN-TAREAS) los octetos que ha movido por el disco (discos.cas) y
+        ; por la red (red.cas, lo que pide y lo que le vuelve): el Administrador
+        ; de tareas estima con ellos (y con sus tics) su «uso de energía»
+        es_octetos: nat32
     fin
 
     público tipo Cola = estructura
@@ -654,6 +658,7 @@ módulo Tareas
         t.visita := 0                           ; (REMOTA-SEGURA) lo pone quien la carga (usuario.cas)
         t.visita_hijo := falso
         t.consola_remota := falso
+        t.es_octetos := 0                       ; (ADMIN-TAREAS)
         t.líder := nulo                         ; (JUEGOS)
         t.hilo_id := t.id
         t.teb := 0

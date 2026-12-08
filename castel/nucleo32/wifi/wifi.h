@@ -27,6 +27,7 @@
 #define SC_CONTESTAR 93
 #define SC_DMA 94		/* EBX páginas seguidas (WIFI.BIN: hasta 1024), ECX -> su dirección física */
 #define SC_REGISTROS 95
+#define SC_CUENTAS 101		/* (ADMIN-TAREAS) EBX FEh, ECX el nombre de la red conectada, EDX su largo (0: ninguna) */
 #define SC_ESTADO 96		/* (WIFI.BIN) EBX estado | barras << 8, ECX señal (dBm), EDX el aparato PCI */
 #define DATO_HZ 9
 #define ES_ERROR(r) ((unsigned)(r) >= 0xFFFFFFE0u)

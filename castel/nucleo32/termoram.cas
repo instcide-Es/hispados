@@ -389,6 +389,15 @@ módulo Termoram
         si sm_tabla <> 0 entonces sm_largo := largo fin
     fin
 
+    ; (ADMIN-TAREAS) la tabla del SMBIOS (vista en el núcleo) y lo que mide:
+    ; 0 si no hay. Para los módulos de memoria del Administrador de tareas
+    público función tabla_smbios(ref largo: nat32): nat32
+        si no sm_buscado entonces busca_smbios() fin
+        largo := sm_largo
+        si sm_largo = 0 entonces devolver 0 fin
+        devolver sm_tabla
+    fin
+
     ; ---- (INFORME-DISP, 0.8.12) la ficha del equipo, sin números de serie ----
     ; pone «clave=» y el texto número k de los de detrás de la ficha f (que
     ; acaba antes de «tope»), solo con lo que se ve (32 a 126; lo raro,

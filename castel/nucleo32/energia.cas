@@ -72,7 +72,12 @@ módulo Energia
         s5, pm1a_cnt, pm1b_cnt, slp_typa, slp_typb, smi_cmd, acpi_enable: nat32
         reset_esp, reset_dir, reset_valor, respuesta, sin_archivos: nat32
         botón: nat32                            ; (PANEL) las veces que se ha pulsado el botón de encendido (con la versión 2 del servicio)
+        ; (ADMIN-TAREAS) con la versión 3 del servicio: lo que gasta o carga la
+        ; batería ahora (mW; FFFFFFFFh no se sabe) y los bits de _BST (1 se
+        ; descarga, 2 carga). Con un ACPI.BIN de antes, «no se sabe»
+        mw, bat_estado: nat32
     fin
+    constante TAM_V2 = 116                      ; (ADMIN-TAREAS) lo que mide la Energía hasta «botón» (la de la versión 2)
 
     público variable energía: Energía           ; lo último que ha dado el servicio
     público variable hay_energía: bool
@@ -207,8 +212,8 @@ módulo Energia
     público función atender_energía(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         si n = 154 entonces
             ; (PANEL) sin «botón», el último: la Energía de llamadas.cas (la de antes)
-            si no hay_energía o no usuario_puede(actual.cr3, a, tamaño(Energía) - 4, cierto) entonces devolver 0 fin
-            copiar_memoria(puntero(a), puntero(dirección(energía)), tamaño(Energía) - 4)
+            si no hay_energía o no usuario_puede(actual.cr3, a, TAM_V2 - 4, cierto) entonces devolver 0 fin
+            copiar_memoria(puntero(a), puntero(dirección(energía)), TAM_V2 - 4)
             devolver 1
         fin
         si servicio = 0 o actual.id <> servicio entonces devolver NO_VALE fin
@@ -223,8 +228,14 @@ módulo Energia
             caso 152: devolver pci_es(a, b, c)
             caso 153:
                 si a <> 0 entonces
-                    si no usuario_puede(actual.cr3, a, tamaño(Energía), falso) entonces devolver NO_VALE fin
-                    copiar_memoria(puntero(dirección(energía)), puntero(a), tamaño(Energía))
+                    si no usuario_puede(actual.cr3, a, TAM_V2, falso) entonces devolver NO_VALE fin
+                    copiar_memoria(puntero(dirección(energía)), puntero(a), TAM_V2)
+                    ; (ADMIN-TAREAS) lo de la versión 3, si lo trae
+                    energía.mw := 0xFFFFFFFF
+                    energía.bat_estado := 0
+                    si energía.versión >= 3 y usuario_puede(actual.cr3, a + TAM_V2, 8, falso) entonces
+                        copiar_memoria(puntero(dirección(energía.mw)), puntero(a + TAM_V2), 8)
+                    fin
                     si no hay_energía o energía.lecturas <> vistas entonces
                         vistas := energía.lecturas
                         cambios_energía := cambios_energía + 1
@@ -639,6 +650,8 @@ módulo Energia
         energía.llena := llena
         energía.ciclos1 := ciclos               ; (0.8.15) los del medidor (FFFFh: no los da)
         energía.ciclos2 := 0xFFFF
+        energía.mw := 0xFFFFFFFF                ; (ADMIN-TAREAS) el medidor no lo da
+        energía.bat_estado := 0
         pila_i2c := cierto
         hay_energía := cierto
         cambios_energía := cambios_energía + 1

@@ -1270,6 +1270,20 @@ static void dilo(void)
 		}
 	}
 	e |= b << 8;
+	/* (ADMIN-TAREAS) el nombre de la red conectada, para el Administrador de
+	 * tareas (un núcleo de antes dice NO_VALE y no hace nada) */
+	{
+		static u8 red_dicha[33], n_dicho = 0xFF;
+		u8 n = (listo && i.estado == W_CONECTADO) ? i.ssid_n : 0;
+
+		if (n > 32)
+			n = 32;
+		if (n != n_dicho || memcmp(red_dicha, i.ssid, n) != 0) {
+			n_dicho = n;
+			memcpy(red_dicha, i.ssid, n);
+			sc(SC_CUENTAS, 0xFE, (u32)red_dicha, n);
+		}
+	}
 	if (e == dicho && (u32)i.senal == senal_dicha)
 		return;
 	dicho = e;

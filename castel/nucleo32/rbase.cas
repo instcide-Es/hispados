@@ -135,6 +135,12 @@ módulo Rbase
         llamada(96, estado, ip, aparato)
     fin
 
+    ; (ADMIN-TAREAS) las cuentas de la red (una Cuentas_red de red.cas), al
+    ; núcleo: 0, o NO_VALE con un núcleo de antes
+    público función decir_cuentas(c: nat32): nat32
+        devolver llamada(101, 0xFF, c, 0)
+    fin
+
     público función pon_irq(n: nat32): bool
         devolver llamada(98, n, 0, 0) = 0
     fin

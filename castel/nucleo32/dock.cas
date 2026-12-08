@@ -365,12 +365,28 @@ módulo Dock
         devolver IC_ARCHIVO
     fin
 
-    ; un acceso nuevo en el tapiz, en ese punto: da su número, o -1
+    ; (MENÚ-ARRASTRAR) la clase del icono del próximo acceso a un programa del
+    ; menú Inicio (los que empiezan por «!»: «!Bloc de notas»)
+    público variable clase_de_menú: nat32
+
+    ; un acceso nuevo en el tapiz, en ese punto: da su número, o -1. (MENÚ-
+    ; ARRASTRAR) Con una ruta «!Nombre», un programa del menú Inicio (lo abre
+    ; Inicio.lanza_por_nombre): su nombre, sin el «!», y su icono, clase_de_menú
     público función nuevo_atajo(ruta: puntero a byte, carpeta: bool, x: ent32, yy: ent32): ent32
         variable i, k: nat32
         si n_atajos >= MAX_ATAJOS entonces devolver -1 fin
         k := n_atajos
         copiar_hasta(dirección(atajos[k].ruta[0]), ruta, 128)
+        si ruta[0] = '!' entonces
+            copiar_hasta(dirección(atajos[k].nombre[0]), dirección(ruta[1]), 32)
+            atajos[k].clase := clase_de_menú
+            si atajos[k].clase = 0 entonces atajos[k].clase := IC_PROGRAMA fin
+            atajos[k].x := x
+            atajos[k].ye := yy
+            n_atajos := n_atajos + 1
+            guarda_atajos()
+            devolver ent32(k)
+        fin
         ; su nombre: lo de detrás de la última barra
         i := longitud(ruta)
         mientras i > 0 y ruta[i - 1] <> '\\' y ruta[i - 1] <> ':' hacer i := i - 1 fin
@@ -811,6 +827,27 @@ módulo Dock
         mira_abiertos()
         coloca()
         pinta_dock()
+    fin
+
+    ; (MENÚ-ARRASTRAR) fija un programa del menú Inicio (con sus argumentos).
+    ; Da 1 si se ha fijado; 3 si ya lo estaba; 0 si no cabe
+    público función fija_programa(nombre: puntero a byte, programa: puntero a byte, args: puntero a byte, clase: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n_fijados hacer
+            si iguales_sin_caja(dirección(el[i].programa[0]), programa) y iguales(dirección(el[i].argumentos[0]), args) entonces devolver 3 fin
+            i := i + 1
+        fin
+        si n_fijados >= MAX_ELEMENTOS - 2 entonces devolver 0 fin
+        i := n_el
+        si n_el >= MAX_ELEMENTOS entonces i := MAX_ELEMENTOS - 1 sino n_el := n_el + 1 fin
+        pon(i, nombre, programa, args, clase)
+        el[i].fijado := falso
+        fija(i)
+        mira_abiertos()
+        coloca()
+        pinta_dock()
+        devolver 1
     fin
 
     ; lo que se ha soltado encima desde el explorador (x: en la pantalla).
