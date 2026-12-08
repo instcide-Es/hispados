@@ -14,14 +14,16 @@
 ;  archivo para escribir, lee un trozo, espera una tecla (mientras, se puede
 ;  desenchufar la memoria USB donde está) y vuelve a leer, a escribir y a
 ;  cerrar: dice lo que da cada cosa (con la memoria quitada, errores; y el
-;  programa sigue).
+;  programa sigue). (LETRAS-ANILLO3) Con «letras», las letras del sistema
+;  (la llamada 264): a la vista, enteras, de solo lectura y sin contar como
+;  suyas; con «letrasmal», escribe en ellas (y el núcleo lo acaba).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UPrueba
 
     modelo usuario
 
-    importar Llamadas, Textos32, Formato
+    importar Llamadas, Textos32, Formato, Hls     ; (LETRAS-ANILLO3) Hls: «letras»
 
     constante RUIDOS = 120
 
@@ -197,6 +199,34 @@ módulo UPrueba
         imprimir2("hijos: los dos ruidosos han acabado, con los códigos %u y %u\n", ca, cb)
     fin
 
+    ; (LETRAS-ANILLO3) «letras»: las letras del sistema (la llamada 264), a
+    ; la vista y enteras (las mira como el núcleo: la suma y todo); el
+    ; núcleo no escribe en ellas por el programa (leer() a ellas no vale) y
+    ; no cuentan como suyas; con «letrasmal», escribe en ellas (y se acaba)
+    función letras()
+        variable p: puntero a byte
+        variable m, antes, n: nat32
+        variable motivo: puntero a byte
+        antes := dato(DATO_MIS_PÁGINAS)
+        p := letras_del_sistema()
+        si p = nulo entonces
+            escribir("letras: no están (la letra del sistema)\n")
+            devolver
+        fin
+        n := hls_p32(p, 8)
+        motivo := hls_mira(p, n)
+        si motivo = nulo entonces motivo := "enteras y bien" fin
+        d[0] := nat32(p)
+        d[1] := n
+        d[2] := nat32(motivo)
+        d[3] := dato(DATO_MIS_PÁGINAS) - antes
+        imprimir("letras: a la vista en 0x%08X, %u octetos, %s; páginas mías de más: %u\n", d)
+        m := abrir("LEEME.TXT")
+        escribir("letras: leer() a ellas no vale: ", leer(m, p, 16) = NO_VALE)
+        cerrar(m)
+        escribir("; la segunda vez, en el mismo sitio: ", letras_del_sistema() = p, "\n")
+    fin
+
     ; «abierto RUTA»: un archivo abierto en una memoria que se desenchufa
     función abierto()
         variable m, r: nat32
@@ -241,6 +271,17 @@ módulo UPrueba
         fin
         si iguales(modo, "abierto") entonces
             abierto()
+            devolver 0
+        fin
+        si iguales(modo, "letras") entonces
+            letras()
+            devolver 0
+        fin
+        si iguales(modo, "letrasmal") entonces
+            p := letras_del_sistema()
+            escribir("letrasmal: escribo en las letras del sistema...\n")
+            valor(p) := 'X'
+            escribir("letrasmal: he escrito (esto no tenía que salir)\n")
             devolver 0
         fin
         si iguales(modo, "fuera") entonces

@@ -107,6 +107,8 @@ mira "Forma de uso = Tableta: en marcha al arrancar, con las barras y los iconos
   "^tableta: icono Bloc de notas en (" "^tableta: icono Prueba del teclado en ("
 mira "(LETRAS-FUERA) las letras suavizadas no van en el núcleo: se leen de LETRAS.HLS (en la raíz del disco) al entrar en el modo tableta" \
   "^tableta: las letras, de LETRAS.HLS ([0-9]* octetos)$"
+mira "(LETRAS-ANILLO3) los programas tampoco las llevan dentro: la Prueba del teclado (controles.cas) ve las del núcleo, de solo lectura (la llamada 264)" \
+  "^letras: LETRAS.HLS, a la vista de la tarea [0-9]* (solo leer, [0-9]* páginas)$"
 miracap "la pantalla de inicio: «Accesorios», los iconos con su nombre, «Inicio» arriba y Atrás, Inicio y Abiertas abajo" tab-inicio \
   negrita2 0 44 300 100 "Accesorios" texto15 100 150 600 230 "Consola" negrita15 0 0 300 44 "Inicio" negrita15 0 520 800 600 "Abiertas"
 mira "tocar el icono: el Bloc de notas, a pantalla completa (entre las dos barras)" "^tableta: abro Bloc de notas$" "^escritorio: lanzo .BLOC.BIN"
@@ -147,7 +149,7 @@ PY
     mcopy -o -i $X/l.img $X/LETRAS-$L.HLS ::LETRAS.HLS
   fi
   CAPTURAS=$G ESCRIBE=1 DISCO=$X/l.img MODULOS= MEMORIA=128 ARRANQUE="escritorio tabletausb tactildirecto" QEMU_MAS="$TAB" $N/probar.sh $X/SEMILLA.BIN \
-    ":pausa 9" ":captura tab-letras-$L" > $X/l-$L.sal 2>&1
+    ":pausa 9" ":captura tab-letras-$L" ":tocaicono Prueba del teclado" ":pausa 3" ":desliza 400 280 400 80" ":pausa 2" ":captura tab-letras-$L-campos" > $X/l-$L.sal 2>&1
   tr -d '\r' < $X/l-$L.sal > $X/l-$L.txt
   S=$X/l-$L.txt
   case $L in
@@ -159,6 +161,11 @@ PY
     puntos) mira "(LETRAS-FUERA) LETRAS.HLS hecho para engañar (la suma bien, pero los puntos de una letra fuera de los suyos): el núcleo lo mira entero y no lo usa" \
              "^tableta: sin las letras de LETRAS.HLS (los puntos de una letra se salen de los suyos): la letra del sistema$" "^tableta: en marcha (800 x 600, letra 0)$" ;;
   esac
+  # (LETRAS-ANILLO3) y un programa con letra grande (la Prueba del teclado, controles.cas):
+  # el núcleo no le deja ver las de LETRAS.HLS; sigue con la letra del sistema, a su escala
+  mira "(LETRAS-ANILLO3, $L) la Prueba del teclado, sin las letras de LETRAS.HLS: con la letra del sistema, y funciona (el dedo la desplaza)" \
+    "^letras: la tarea [0-9]*, sin LETRAS.HLS (.*): la letra del sistema$" "^tableta: abro Prueba del teclado$" "^campos: rueda "
+  if grep -q "^letras: LETRAS.HLS, a la vista" $S; then ko "($L) el núcleo ha dejado ver unas letras que no valen"; fi
   if ! grep -q "excepción\|\*\*\*" $S; then ok "(LETRAS-FUERA, $L) sin una excepción del núcleo"; else ko "($L) hay excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 done
 miracap "(LETRAS-FUERA) sin LETRAS.HLS, la pantalla de inicio sale con la letra del sistema («Accesorios» arriba)" tab-letras-falta texto 0 44 300 100 "Accesorios"

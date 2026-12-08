@@ -1,0 +1,89 @@
+; =============================================================================
+;  hls.cas - (LETRAS-ANILLO3) la forma de LETRAS.HLS, el archivo de las
+;  letras suavizadas (DejaVu Sans y Bold; lo hace nucleo32/hazletrashls.py,
+;  donde está la forma): mirarlo entero y sacar las seis palabras de cada
+;  cara. Sin nada más (no importa nada): lo usan el núcleo (caras.cas, que lo
+;  lee y lo mira) y los programas (controles.cas, que ven el que ha mirado el
+;  núcleo, de solo lectura: la llamada 264). Una sola copia de las reglas.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Hls
+
+    público constante HLS_CARAS = 6             ; 0 a 3: renglones de 24 y 32 (normal y negrita); 4 y 5: de 44
+    público constante HLS_CABEZA = 256          ; 16 octetos y 40 por cara
+    público constante HLS_MAYOR = 0x100000      ; lo más que puede medir: 1 MB (mide unos 210 K)
+
+    ; una palabra de 32 bits (el octeto bajo primero)
+    público función hls_p32(d: puntero a byte, i: nat32): nat32
+        devolver nat32(d[i]) ob (nat32(d[i + 1]) << 8) ob (nat32(d[i + 2]) << 16) ob (nat32(d[i + 3]) << 24)
+    fin
+
+    ; la suma de comprobación (la de hazletrashls.py)
+    público función hls_suma(d: puntero a byte, n: nat32): nat32
+        variable a, b, i: nat32
+        a := 0
+        b := 0
+        i := 0
+        mientras i < n hacer
+            a := a + d[i]
+            b := b + a
+            i := i + 1
+        fin
+        devolver (b << 16) + a
+    fin
+
+    ; ¿vale lo leído (n octetos en d)? Nulo si vale; si no, por qué. Lo mira
+    ; entero: lo que mide (hasta 1 MB), «HLS1», seis caras, su suma, que cada
+    ; parte caiga dentro del archivo, las medidas de la tabla (224 letras) y
+    ; del comienzo del kerning (225), que el kerning no se salga de los pares
+    ; y que los puntos de cada letra no se salgan de los suyos
+    público función hls_mira(d: puntero a byte, n: nat32): puntero a byte
+        variable i, k, c, b, dónde, cuánto, t, ini, npa, npu, v, antes, off: nat32
+        variable f: puntero a byte
+        si n < HLS_CABEZA o n > HLS_MAYOR entonces devolver "no mide lo que tiene que medir" fin
+        si d[0] <> 'H' o d[1] <> 'L' o d[2] <> 'S' o d[3] <> '1' entonces devolver "no es un archivo de letras (HLS1)" fin
+        si hls_p32(d, 4) <> HLS_CARAS o hls_p32(d, 8) <> n entonces devolver "no lleva seis caras o le falta un trozo" fin
+        si hls_suma(d + 16, n - 16) <> hls_p32(d, 12) entonces devolver "su suma no cuadra: está estropeado" fin
+        para i desde 0 hasta HLS_CARAS - 1 hacer
+            b := 16 + i * 40
+            para k desde 0 hasta 3 hacer
+                dónde := hls_p32(d, b + k * 8)
+                cuánto := hls_p32(d, b + k * 8 + 4)
+                si dónde < HLS_CABEZA o dónde > n o cuánto > n - dónde entonces devolver "una parte de una cara cae fuera del archivo" fin
+            fin
+            t := hls_p32(d, b)
+            ini := hls_p32(d, b + 8)
+            npa := hls_p32(d, b + 20)
+            npu := hls_p32(d, b + 28)
+            si hls_p32(d, b + 4) <> 224 * 8 o hls_p32(d, b + 12) <> 225 * 2 o npa yb 1 <> 0 o hls_p32(d, b + 32) > 255 o hls_p32(d, b + 36) > 255 entonces
+                devolver "las medidas de una cara no son las de la letra"
+            fin
+            antes := 0
+            para c desde 0 hasta 224 hacer
+                v := nat32(d[ini + c * 2]) ob (nat32(d[ini + c * 2 + 1]) << 8)
+                si v < antes o v > npa div 2 entonces devolver "el kerning de una cara se sale de sus pares" fin
+                antes := v
+            fin
+            para c desde 0 hasta 223 hacer
+                f := d + t + c * 8
+                off := nat32(f[6]) ob (nat32(f[7]) << 8)
+                si off + nat32(f[4]) * ((nat32(f[3]) + 1) div 2) > npu entonces devolver "los puntos de una letra se salen de los suyos" fin
+            fin
+        fin
+        devolver nulo
+    fin
+
+    ; las 6 palabras de la cara «cara» de lo leído (ya mirado), en p: dónde
+    ; están la tabla, el comienzo del kerning, los pares y los puntos, el alto
+    ; del renglón y la línea de base (como las de letrasuave.cas)
+    público función hls_palabras(d: puntero a byte, cara: nat32, p: puntero a nat32)
+        variable k, b: nat32
+        b := 16 + cara * 40
+        para k desde 0 hasta 3 hacer
+            p[k] := nat32(d) + hls_p32(d, b + k * 8)
+        fin
+        p[4] := hls_p32(d, b + 32)
+        p[5] := hls_p32(d, b + 36)
+    fin
+
+fin Hls.

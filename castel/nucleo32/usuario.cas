@@ -148,6 +148,10 @@
 ;  (SONIDO) 190 a 199: el sonido, con el servicio de sonido (SONIDO.BIN):
 ;       los canales de los programas, el volumen, los sonidos del sistema y
 ;       tocar un .WAV (la 194); los cuenta sonido.cas
+;  264  (LETRAS-ANILLO3) las letras suavizadas del sistema (LETRAS.HLS, las
+;       que ha leído y mirado el núcleo entero), a la vista del programa y de
+;       solo lectura, en 0xBF000000: una sola copia para todos -> dónde, o 0
+;       si no están (el programa va con la letra del sistema; caras.cas)
 ;
 ;  Los nombres de archivo que no empiezan por una barra se entienden desde la
 ;  carpeta de trabajo de la tarea (la hereda de quien la lanza); «.» y «..»
@@ -170,7 +174,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe     ; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe, Caras     ; (LETRAS-ANILLO3) Caras: la llamada 264; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -724,6 +728,14 @@ módulo Usuario
         si cuánto = 0 entonces devolver antes fin
         si cuánto < 0x80000000 entonces
             si nuevo < antes o nuevo > PILA_INICIO entonces devolver SIN_MEMORIA fin
+            ; (LETRAS-ANILLO3) una página AJENA (las letras de la 264, la
+            ; ventana de energia.cas) en medio: hasta ahí no llega (si no, al
+            ; devolver la memoria se soltaría un marco que no es suyo)
+            v := redondear(antes, PÁGINA)
+            mientras v < nuevo hacer
+                si banderas_de(actual.cr3, v) yb AJENO <> 0 entonces devolver SIN_MEMORIA fin
+                v := v + PÁGINA
+            fin
             v := redondear(antes, PÁGINA)
             mientras v < nuevo hacer
                 ; (auditoría P4b) si ya hay página (la 180 de WIN32 la pone por
@@ -750,8 +762,10 @@ módulo Usuario
             mientras v < redondear(antes, PÁGINA) hacer
                 ; (auditoría) desmapear da 0 si no había página: soltar el marco 0
                 ; lo destaparía (y el siguiente que lo pida borra la IVT y la BDA)
-                m := desmapear(actual.cr3, v)
-                si m <> 0 entonces soltar_marco(m) fin
+                si banderas_de(actual.cr3, v) yb AJENO = 0 entonces   ; (LETRAS-ANILLO3) lo ajeno, nunca
+                    m := desmapear(actual.cr3, v)
+                    si m <> 0 entonces soltar_marco(m) fin
+                fin
                 v := v + PÁGINA
             fin
         fin
@@ -1211,6 +1225,11 @@ módulo Usuario
                 devolver atender_multimedia(a, b, c)
             caso 260..263:
                 devolver atender_tableta(n, a, b)       ; (TABLETA) el teclado en pantalla (tecladop.cas)
+            caso 264:
+                ; (LETRAS-ANILLO3) las letras suavizadas (LETRAS.HLS, las que ha
+                ; leído y mirado el núcleo), a la vista del programa y de solo
+                ; lectura (caras.cas): dónde, o 0 (la letra del sistema)
+                devolver letras_para(actual.cr3, actual.id)
             caso 240..249:
                 ; (BLUETOOTH; la 249, Bluetooth-2: la antena de la RTL8723BS) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo

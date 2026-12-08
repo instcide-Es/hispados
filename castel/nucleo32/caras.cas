@@ -9,30 +9,42 @@
 ;  memoria USB; en M:, como módulo del cargador): lo ponen usb.sh y cd.sh
 ;  (sistema.sh), INSTALAR y el paquete «base» (ACTUALIZAR).
 ;
-;  Lo lee el núcleo, así que se mira entero antes de usarlo: lo que mide
-;  (hasta 1 MB), «HLS1», seis caras, su suma, que cada parte caiga dentro
-;  del archivo, las medidas de la tabla (224 letras) y del comienzo del
-;  kerning (225), que el kerning no se salga de los pares y que los puntos
-;  de cada letra no se salgan de los suyos. Si no está o está mal, el modo
-;  tableta va con la letra del sistema (8x16, letra.cas) en las mismas
-;  caras, se dice por qué (y el escritorio lo avisa) y no se cae nada.
+;  Lo lee el núcleo, así que se mira entero antes de usarlo (hls.cas: lo que
+;  mide, «HLS1», seis caras, su suma, que cada parte caiga dentro del
+;  archivo, las medidas de la tabla y del kerning, que el kerning no se
+;  salga de los pares y que los puntos de cada letra no se salgan de los
+;  suyos). Si no está o está mal, el modo tableta va con la letra del
+;  sistema (8x16, letra.cas) en las mismas caras, se dice por qué (y el
+;  escritorio lo avisa) y no se cae nada.
+;
+;  (LETRAS-ANILLO3) Los programas (controles.cas) tampoco las llevan dentro:
+;  con la llamada 264 el núcleo les deja ver ESTA copia, la que ha leído y
+;  mirado, de solo lectura (letras_para): una sola en la memoria para el
+;  núcleo y todos los programas. Por eso se lee en páginas enteras que son
+;  solo suyas (a_páginas: el programa no ve nada del montón de al lado),
+;  y no se suelta nunca una vez buena.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Caras
 
-    importar Monton, Multiboot, Unidades, Fat, Permisos, Letra, Consola, Formato, Textos32
+    importar Monton, Multiboot, Unidades, Fat, Permisos, Letra, Consola, Formato, Textos32, Mem32, Hls, Paginas, Tareas, Cpu
 
-    público constante N_CARAS = 6               ; 0 a 3, las de cara_suave(); 4 y 5, las de cara_grande()
-    constante CABEZA = 256                      ; 16 octetos y 40 por cara
-    constante MAYOR = 0x100000                  ; lo más que se lee: 1 MB (mide unos 210 K)
+    público constante N_CARAS = HLS_CARAS       ; 0 a 3, las de cara_suave(); 4 y 5, las de cara_grande()
     constante NOMBRE = "LETRAS.HLS"
+    ; (LETRAS-ANILLO3) dónde las ve un programa: por encima de la ventana de
+    ; energia.cas (hasta 0xBF000000) y lejos de la TEB y de la pila (0xBFBF0000
+    ; y 0xBFC00000); como mucho, HLS_MAYOR (1 MB)
+    público constante LETRAS_PROGRAMA = 0xBF000000
 
     ; las 6 palabras de cada cara (como las de letrasuave.cas): la tabla, el
     ; comienzo del kerning, los pares, los puntos, el renglón y la base
     variable palabras: arreglo [36] de nat32
-    variable miradas: bool                      ; ya se ha intentado leer
-    variable del_archivo: bool                  ; son las de LETRAS.HLS
-    variable datos: puntero a byte              ; el archivo, en el montón (nulo: el módulo del cargador)
+    variable miradas: bool                      ; el modo tableta ya tiene sus caras
+    variable del_archivo: bool                  ; ya están las de LETRAS.HLS (en «letras»: para siempre)
+    variable cargando: bool                     ; alguien las está leyendo ahora
+    variable letras: puntero a byte             ; LETRAS.HLS, mirado, al principio de una página
+    variable letras_n: nat32                    ; lo que mide
+    variable bruto: puntero a byte              ; lo pedido al montón para «letras»
     público variable motivo: puntero a byte     ; por qué no son las del archivo (nulo si lo son)
 
     ; las de respaldo: la letra del sistema (8x16), con 16 tonos por punto
@@ -43,75 +55,6 @@ módulo Caras
     variable r_ini: arreglo [452] de byte
     variable r_pares: arreglo [4] de byte
     variable r_hecho: bool
-
-    ; una palabra de 32 bits (el octeto bajo primero)
-    función p32(d: puntero a byte, i: nat32): nat32
-        devolver nat32(d[i]) ob (nat32(d[i + 1]) << 8) ob (nat32(d[i + 2]) << 16) ob (nat32(d[i + 3]) << 24)
-    fin
-
-    ; la suma de comprobación (la de hazletrashls.py)
-    función suma(d: puntero a byte, n: nat32): nat32
-        variable a, b, i: nat32
-        a := 0
-        b := 0
-        i := 0
-        mientras i < n hacer
-            a := a + d[i]
-            b := b + a
-            i := i + 1
-        fin
-        devolver (b << 16) + a
-    fin
-
-    ; ¿vale lo leído (n octetos en d)? Nulo si vale; si no, por qué
-    función mira(d: puntero a byte, n: nat32): puntero a byte
-        variable i, k, c, b, dónde, cuánto, t, ini, npa, npu, v, antes, off: nat32
-        variable f: puntero a byte
-        si n < CABEZA o n > MAYOR entonces devolver "no mide lo que tiene que medir" fin
-        si d[0] <> 'H' o d[1] <> 'L' o d[2] <> 'S' o d[3] <> '1' entonces devolver "no es un archivo de letras (HLS1)" fin
-        si p32(d, 4) <> N_CARAS o p32(d, 8) <> n entonces devolver "no lleva seis caras o le falta un trozo" fin
-        si suma(d + 16, n - 16) <> p32(d, 12) entonces devolver "su suma no cuadra: está estropeado" fin
-        para i desde 0 hasta N_CARAS - 1 hacer
-            b := 16 + i * 40
-            para k desde 0 hasta 3 hacer
-                dónde := p32(d, b + k * 8)
-                cuánto := p32(d, b + k * 8 + 4)
-                si dónde < CABEZA o dónde > n o cuánto > n - dónde entonces devolver "una parte de una cara cae fuera del archivo" fin
-            fin
-            t := p32(d, b)
-            ini := p32(d, b + 8)
-            npa := p32(d, b + 20)
-            npu := p32(d, b + 28)
-            si p32(d, b + 4) <> 224 * 8 o p32(d, b + 12) <> 225 * 2 o npa yb 1 <> 0 o p32(d, b + 32) > 255 o p32(d, b + 36) > 255 entonces
-                devolver "las medidas de una cara no son las de la letra"
-            fin
-            antes := 0
-            para c desde 0 hasta 224 hacer
-                v := nat32(d[ini + c * 2]) ob (nat32(d[ini + c * 2 + 1]) << 8)
-                si v < antes o v > npa div 2 entonces devolver "el kerning de una cara se sale de sus pares" fin
-                antes := v
-            fin
-            para c desde 0 hasta 223 hacer
-                f := d + t + c * 8
-                off := nat32(f[6]) ob (nat32(f[7]) << 8)
-                si off + nat32(f[4]) * ((nat32(f[3]) + 1) div 2) > npu entonces devolver "los puntos de una letra se salen de los suyos" fin
-            fin
-        fin
-        devolver nulo
-    fin
-
-    ; las palabras de las seis caras, de lo leído (ya mirado)
-    función pon_caras(d: puntero a byte)
-        variable i, k, b: nat32
-        para i desde 0 hasta N_CARAS - 1 hacer
-            b := 16 + i * 40
-            para k desde 0 hasta 3 hacer
-                palabras[i * 6 + k] := nat32(d) + p32(d, b + k * 8)
-            fin
-            palabras[i * 6 + 4] := p32(d, b + 32)
-            palabras[i * 6 + 5] := p32(d, b + 36)
-        fin
-    fin
 
     ; el renglón de la cara de respaldo k (0, 1 y 2: 24, 32 y 44)
     función renglón_de(k: nat32): nat32
@@ -164,7 +107,19 @@ módulo Caras
         fin
     fin
 
-    ; LETRAS.HLS de la unidad del sistema (al montón): nulo si no se puede
+    ; (LETRAS-ANILLO3) sitio para n octetos que empieza al principio de una
+    ; página y cuyas páginas son todas suyas (con lo que sobra de la última,
+    ; a cero): se pueden dejar ver a un programa sin enseñarle nada más
+    función a_páginas(n: nat32): puntero a byte
+        variable t: nat32
+        t := redondear(n, PÁGINA) + PÁGINA
+        bruto := reservar(t)
+        si bruto = nulo entonces devolver nulo fin
+        llenar(bruto, t, 0)
+        devolver puntero(redondear(nat32(bruto), PÁGINA))
+    fin
+
+    ; LETRAS.HLS de la unidad del sistema (a a_páginas): nulo si no se puede
     función del_disco(ref n: nat32): puntero a byte
         variable ruta: arreglo [40] de byte
         variable m, r, hecho: nat32
@@ -175,12 +130,12 @@ módulo Caras
         m := abrir_archivo(del_sistema, ruta, PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver nulo fin
         n := tamaño_archivo(m)
-        si n < CABEZA o n > MAYOR entonces
+        si n < HLS_CABEZA o n > HLS_MAYOR entonces
             cerrar_archivo(m)
             motivo := "no mide lo que tiene que medir"
             devolver nulo
         fin
-        d := reservar(n)
+        d := a_páginas(n)
         si d = nulo entonces
             cerrar_archivo(m)
             motivo := "no hay memoria para leerlo"
@@ -194,17 +149,18 @@ módulo Caras
         fin
         cerrar_archivo(m)
         si hecho <> n entonces
-            liberar(d)
+            liberar(bruto)
             motivo := "no se puede leer entero"
             devolver nulo
         fin
         devolver d
     fin
 
-    ; LETRAS.HLS entre los módulos del cargador (la unidad M:): nulo si no está
+    ; LETRAS.HLS entre los módulos del cargador (la unidad M:), copiado a
+    ; a_páginas: nulo si no está
     función del_cargador(ref n: nat32): puntero a byte
         variable i, k: nat32
-        variable t, nm: puntero a byte
+        variable t, nm, d: puntero a byte
         nm := NOMBRE
         i := 0
         mientras i < módulos() hacer
@@ -214,40 +170,70 @@ módulo Caras
             si k = 10 y (t[10] = 0 o t[10] = ' ') entonces
                 si módulo_final(i) < módulo_inicio(i) entonces devolver nulo fin
                 n := módulo_final(i) - módulo_inicio(i)
-                devolver puntero(módulo_inicio(i))
+                si n < HLS_CABEZA o n > HLS_MAYOR entonces
+                    motivo := "no mide lo que tiene que medir"
+                    devolver nulo
+                fin
+                d := a_páginas(n)
+                si d = nulo entonces
+                    motivo := "no hay memoria para leerlo"
+                    devolver nulo
+                fin
+                copiar_memoria(d, puntero(módulo_inicio(i)), n)
+                devolver d
             fin
             i := i + 1
         fin
         devolver nulo
     fin
 
-    ; las lee (una vez; ver otra_vez): de LETRAS.HLS si está y vale; si no, las de respaldo
-    función carga()
-        variable n: nat32
+    ; que estén leídas, si se puede: de LETRAS.HLS si está y vale (y entonces
+    ; para siempre); si no, se vuelve a intentar la próxima vez. Uno a la vez
+    ; (el modo tableta y los programas pueden pedirlas a la vez)
+    función asegura()
+        variable n, b: nat32
         variable d: puntero a byte
-        variable de_módulo: bool
-        miradas := cierto
-        del_archivo := falso
+        b := sin_interrupciones()
+        mientras cargando hacer
+            reponer(b)
+            dormir(1)
+            b := sin_interrupciones()
+        fin
+        si del_archivo entonces
+            reponer(b)
+            devolver
+        fin
+        cargando := cierto
+        reponer(b)
         motivo := "no está"
-        de_módulo := falso
         n := 0
         d := del_disco(n)
-        si d = nulo entonces
-            d := del_cargador(n)
-            de_módulo := d <> nulo
-        fin
+        si d = nulo entonces d := del_cargador(n) fin
         si d <> nulo entonces
-            motivo := mira(d, n)
+            motivo := hls_mira(d, n)
             si motivo = nulo entonces
-                pon_caras(d)
+                letras := d
+                letras_n := n
                 del_archivo := cierto
-                si no de_módulo entonces datos := d fin
-                tomar_consola()
-                imprimir1("tableta: las letras, de LETRAS.HLS (%u octetos)\n", n)
-                soltar_consola()
-                devolver
+            sino
+                liberar(bruto)
             fin
-            si no de_módulo entonces liberar(d) fin
+        fin
+        cargando := falso
+    fin
+
+    ; las del modo tableta (una vez; ver otra_vez): de LETRAS.HLS si está y
+    ; vale; si no, las de respaldo
+    función carga()
+        variable c: nat32
+        asegura()
+        miradas := cierto
+        si del_archivo entonces
+            para c desde 0 hasta N_CARAS - 1 hacer hls_palabras(letras, c, dirección(palabras[c * 6])) fin
+            tomar_consola()
+            imprimir1("tableta: las letras, de LETRAS.HLS (%u octetos)\n", letras_n)
+            soltar_consola()
+            devolver
         fin
         pon_respaldo()
         tomar_consola()
@@ -272,6 +258,48 @@ módulo Caras
     ; (al entrar otra vez en el modo tableta: quizá ya está la unidad del sistema)
     público función otra_vez()
         si miradas y no del_archivo entonces miradas := falso fin
+    fin
+
+    ; (LETRAS-ANILLO3) la llamada 264: las letras, a la vista del programa
+    ; (la tarea «id», con el directorio «dir») en LETRAS_PROGRAMA, de solo
+    ; lectura y AJENO (no son suyas: al acabar no se sueltan; paginas.cas,
+    ; mover_quiebre y la 180 no las quitan). Son las que ha mirado el núcleo,
+    ; así que el programa no las vuelve a mirar. Da dónde, o 0 si no están
+    ; (no está LETRAS.HLS, o está mal: se vuelve a intentar la próxima vez) o
+    ; si en ese sitio ya tiene otra cosa (su memoria ha crecido hasta ahí).
+    público función letras_para(dir: nat32, id: nat32): nat32
+        variable k, f, n: nat32
+        asegura()
+        si no del_archivo entonces
+            tomar_consola()
+            imprimir2("letras: la tarea %u, sin LETRAS.HLS (%s): la letra del sistema\n", id, nat32(motivo))
+            soltar_consola()
+            devolver 0
+        fin
+        n := redondear(letras_n, PÁGINA)
+        ; ya las tiene (otro hilo suyo, o la segunda vez)
+        si traducir(dir, LETRAS_PROGRAMA) = traducir(directorio_núcleo, nat32(letras)) entonces devolver LETRAS_PROGRAMA fin
+        k := 0
+        mientras k < n hacer
+            si banderas_de(dir, LETRAS_PROGRAMA + k) <> 0 entonces devolver 0 fin
+            k := k + PÁGINA
+        fin
+        k := 0
+        mientras k < n hacer
+            f := traducir(directorio_núcleo, nat32(letras) + k)
+            si f = 0 o no mapear(dir, LETRAS_PROGRAMA + k, f, USUARIO ob AJENO) entonces
+                mientras k > 0 hacer
+                    k := k - PÁGINA
+                    desmapear(dir, LETRAS_PROGRAMA + k)
+                fin
+                devolver 0
+            fin
+            k := k + PÁGINA
+        fin
+        tomar_consola()
+        imprimir2("letras: LETRAS.HLS, a la vista de la tarea %u (solo leer, %u páginas)\n", id, n div PÁGINA)
+        soltar_consola()
+        devolver LETRAS_PROGRAMA
     fin
 
 fin Caras.

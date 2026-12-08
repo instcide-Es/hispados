@@ -277,13 +277,16 @@ módulo Cpu
         fin
     fin
 
-    ; enciende la paginación (CR0.PG) con ese directorio
+    ; enciende la paginación (CR0.PG) con ese directorio. (LETRAS-ANILLO3) Y
+    ; CR0.WP: en las páginas de solo lectura de un programa (las letras de la
+    ; llamada 264, que son de todos) tampoco escribe el núcleo por él; las
+    ; demás, del núcleo y de los programas, son todas de escribir
     público función activar_paginación(directorio: nat32)
         ensamblador
             mov eax, {directorio}
             mov cr3, eax
             mov eax, cr0
-            or eax, 0x80000000
+            or eax, 0x80010000
             mov cr0, eax
         fin
     fin

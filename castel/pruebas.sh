@@ -1559,6 +1559,28 @@ mira "al salir, el núcleo ha recogido lo que dejó PRUEBA sin cerrar ni esperar
 if [ -n "$m1" ] && [ "$(echo $m1 | awk '{print $1}')" = "$(echo $m1 | awk '{print $2}')" ] && [ "$(grep -c '^ *[0-9]*  [A-Za-z.-]*  *[a-z]*  *[03]  ' $S)" = 3 ]; then
   ok "y no queda nada: los mismos marcos libres que antes de lanzar el intérprete ($m1) y solo las tres tareas del núcleo (con cd-cambios, la del lector de CD de QEMU)"
 else ko "tras el intérprete queda memoria o tareas sin recoger: «$m1»"; grep -A6 "^> tareas" $S | sed 's/^/        /'; fi
+# (LETRAS-ANILLO3) las letras suavizadas de los programas (controles.cas), de
+# LETRAS.HLS: el núcleo se las deja ver (la llamada 264), las que ha mirado él,
+# una sola copia y de solo lectura (aparte: el núcleo se queda con ellas, y la
+# de arriba cuenta los marcos); y sin LETRAS.HLS, el programa sigue (la letra del sistema)
+DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba letras" "prueba letrasmal" "prueba letras" salir apagar > $P/letras.sal 2>&1
+S=$P/letras.sal
+mira "(LETRAS-ANILLO3) un programa ve las letras de LETRAS.HLS que ha leído y mirado el núcleo: enteras, de solo lectura y sin contar como suyas" \
+  "^letras: LETRAS.HLS, a la vista de la tarea [0-9]* (solo leer, [0-9]* páginas)$" \
+  "^letras: a la vista en 0xBF000000, [0-9]* octetos, enteras y bien; páginas mías de más: 0$" \
+  "^letras: leer() a ellas no vale: cierto; la segunda vez, en el mismo sitio: cierto$"
+mira "(LETRAS-ANILLO3) escribir en ellas: fallo de página de protección, se acaba el programa, y las de los demás siguen bien" \
+  "^letrasmal: escribo en las letras del sistema\.\.\.$" "fallo de página en 0xBF000000 (escritura, anillo 3, protección)" "^(PRUEBA.BIN ha acabado con el código 255)$"
+if [ "$(grep -c '^letras: a la vista en 0xBF000000, [0-9]* octetos, enteras y bien; páginas mías de más: 0$' $S)" = 2 ] && ! grep -q "no tenía que salir\|excepción 14.*núcleo" $S; then
+  ok "(LETRAS-ANILLO3) después, otro programa las ve otra vez enteras (nadie las ha estropeado)"
+else ko "(LETRAS-ANILLO3) las letras, después de escribir en ellas: $(grep -c 'enteras y bien' $S) veces bien; $(grep -m1 'no tenía que salir\|excepción 14' $S)"; fi
+cp $P/d16.img $P/d16sin.img && MTOOLS_SKIP_CHECK=1 mdel -i $P/d16sin.img ::LETRAS.HLS
+DISCO=$P/d16sin.img $AQUI/nucleo32/probar.sh "" ordenes "prueba letras" "eco sigo" salir apagar > $P/letras-sin.sal 2>&1
+S=$P/letras-sin.sal
+mira "(LETRAS-ANILLO3) sin LETRAS.HLS: el programa no las ve, sigue con la letra del sistema y no se cae nada" \
+  "^letras: la tarea [0-9]*, sin LETRAS.HLS (no está): la letra del sistema$" "^letras: no están (la letra del sistema)$" "^C:.>eco sigo$" "^sigo$"
+if ! grep -q "excepción\|\*\*\*" $S; then ok "(LETRAS-ANILLO3) sin LETRAS.HLS, ni una excepción"; else ko "(LETRAS-ANILLO3) sin LETRAS.HLS, excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
+rm -f $P/d16sin.img
 # CLS: se mira la pantalla (lo que hay justo antes de la última orden)
 VER=1 DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes dir cls apagar > $P/cls.sal 2>&1
 if [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed -n '2p')" = '|C:\>' ] && [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed '1,2d' | grep -vc '^|$')" = 0 ]; then

@@ -737,6 +737,17 @@ módulo Llamadas
         devolver puntero(r)
     fin
 
+    ; (LETRAS-ANILLO3) las letras suavizadas del sistema (LETRAS.HLS, las que
+    ; ha leído y mirado entero el núcleo; la forma, hls.cas), a la vista del
+    ; programa y de solo lectura (una sola copia para todos): dónde empiezan,
+    ; o nulo si no están (falta el archivo o está mal: la letra del sistema)
+    público función letras_del_sistema(): puntero a byte
+        variable r: nat32
+        r := llamada(264, 0, 0, 0)
+        si r = 0 o r >= PRIMER_ERROR entonces devolver nulo fin
+        devolver puntero(r)
+    fin
+
     ; devuelve los n últimos octetos pedidos con más_memoria()
     público función menos_memoria(n: nat32): bool
         devolver llamada(17, 0 - n, 0, 0) < PRIMER_ERROR
