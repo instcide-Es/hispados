@@ -1145,6 +1145,62 @@ módulo Ohci
         devolver puntero(ohcis[c].mem + D_BÚFERES + t * 0x40)
     fin
 
+    ; (CD-USB-2.2) LA SONDA: ¿recorre la controladora c esa lista? Se cuelga
+    ; de ella un ED de entrada para la dirección 127, donde no hay nadie, con
+    ; un TD: si la controladora lo atiende, a las tres tramas lo da por
+    ; perdido (código 5, «el aparato no contesta») y para el ED; si no pasa
+    ; por él, el TD se queda sin tocar (código F). Con «periódica», en la
+    ; tabla del HCCA (delante de las tuberías); si no, en la lista a granel
+    ; (detrás del ED de trabajo). Espera hasta 200 ms. Da el código (0 a F)
+    ; y, en «ms», lo que ha tardado. Lo deja todo como estaba.
+    constante D_SONDA = 0x800                   ; su ED, su TD (+0x10), su cola (+0x20) y su búfer (+0x40)
+    público función sonda(c: nat32, periódica: bool, ref ms: nat32): nat32
+        variable q, t, h, w: puntero a nat32
+        variable b, k, antes_, cc, t0: nat32
+        ms := 0
+        si c >= MAX_OHCI entonces devolver 0xF fin
+        si no ohcis[c].hay entonces devolver 0xF fin
+        b := ohcis[c].mem + D_SONDA
+        llenar(puntero(b), 0x80, 0)
+        q := puntero(b)
+        t := puntero(b + 0x10)
+        ; el ED: la dirección 127, el extremo 1, de entrada, velocidad plena, paquetes de 8
+        q[0] := 127 ob (1 << 7) ob 0x1000 ob (8 << 16)
+        q[1] := b + 0x20
+        q[2] := b + 0x10
+        pon_td(t, TD_ENTRA, T_ACARREO, b + 0x40, 8, cierto, b + 0x20)
+        antes_ := 0
+        si periódica entonces
+            q[3] := ohcis[c].primera
+            si tubos_granel entonces q[3] := 0 fin
+            h := puntero(ohcis[c].mem + D_HCCA)
+            para k desde 0 hasta 31 hacer h[k] := b fin
+        sino
+            w := puntero(ohcis[c].mem + D_ED_GRANEL)
+            antes_ := w[3]
+            q[3] := antes_
+            w[3] := b
+            pon(c, ÓRDENES, O_BLF)
+        fin
+        t0 := tics
+        mientras tics < t0 + 20 hacer
+            si q[2] yb 1 <> 0 o (q[2] yb 0xFFFFFFF0) = q[1] entonces romper fin
+            espera_ms(10)
+        fin
+        ms := (tics - t0) * 10
+        cc := t[0] >> 28
+        ; fuera: se salta, sale de la lista y un par de tramas
+        q[0] := q[0] ob ED_SALTA
+        si periódica entonces
+            pon_tabla(c)
+        sino
+            w := puntero(ohcis[c].mem + D_ED_GRANEL)
+            w[3] := antes_
+        fin
+        espera_ms(3)
+        devolver cc
+    fin
+
     ; (CD-USB-2.1) cómo está la tubería t, para el registro: en d, las cuatro
     ; palabras de su ED, la primera del TD que lleva lo pedido, HcControl,
     ; HcPeriodicStart, HcPeriodCurrentED, la trama del HCCA y la primera

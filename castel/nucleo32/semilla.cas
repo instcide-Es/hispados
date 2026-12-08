@@ -1328,6 +1328,8 @@ módulo Semilla
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
+                Usb.con_sonda := buscar(línea_del_cargador(), "sondaohci") <> nulo     ; (CD-USB-2.2) ¿recorre la OHCI sus listas?
+                Usb.sondea()
                 Usbhid.prepara()
                 enseña_descriptor()
                 Usbbt.prepara()                 ; (BLUETOOTH) los adaptadores (los lleva BT.BIN)

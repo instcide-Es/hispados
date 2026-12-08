@@ -1024,6 +1024,31 @@ módulo Usb
         devolver enumera(aparatos[i].hc_clase, aparatos[i].hc, aparatos[i].puerto_raíz, i, puerto, v, 0)
     fin
 
+    ; (CD-USB-2.2) con «sondaohci» en la línea del cargador: en cada OHCI, la
+    ; sonda de sus dos listas (Ohci.sonda), al registro. Dice si la
+    ; controladora recorre de verdad la lista periódica (la de los teclados y
+    ; los ratones) y la de a granel.
+    público variable con_sonda: bool
+    público función sondea()
+        variable c, ms1, ms2, c1, c2: nat32
+        variable d: arreglo [5] de nat32
+        si no con_sonda entonces devolver fin
+        tomar(cerrojo)
+        c := 0
+        mientras c < Ohci.cuántas hacer
+            c1 := Ohci.sonda(c, cierto, ms1)
+            c2 := Ohci.sonda(c, falso, ms2)
+            d[0] := c
+            d[1] := c1
+            d[2] := ms1
+            d[3] := c2
+            d[4] := ms2
+            apunta("usb: OHCI %u: la sonda (un ED a la dirección 127, donde no hay nadie): por la lista periódica, código %Xh a los %u ms; por la lista a granel, código %Xh a los %u ms (5: la controladora la recorre; F: no pasa por ella)\n", d)
+            c := c + 1
+        fin
+        soltar(cerrojo)
+    fin
+
     ; (CD-USB-2.2) si al reiniciar ese puerto (de una OHCI) lo enchufado se ha
     ; soltado y ha habido que esperarlo, se dice (las 12 primeras veces)
     variable rebotes_dichos, rebotes_líneas: nat32
