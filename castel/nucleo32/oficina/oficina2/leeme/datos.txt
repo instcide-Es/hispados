@@ -1,0 +1,15 @@
+Datos 2 de Hispa-Pentium (DATOS.BIN)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Una base de datos sencilla, del estilo de Access: tablas con sus campos
+(texto, número, fecha, sí o no...), la hoja para verlas y cambiarlas, el
+formulario (una ficha por registro), consultas (filtrar, ordenar, agrupar),
+informes en PDF y traer y llevar datos en CSV (para Cuentas).
+
+Las bases son archivos de SQLite (.SQLITE): los abre cualquier programa que
+entienda SQLite. Se guardan solas con cada cambio.
+
+Las teclas, con F1.
+
+Las bases .BDD del Datos de Hispa-386 se siguen abriendo con el Datos de
+antes (el paquete «oficina»).

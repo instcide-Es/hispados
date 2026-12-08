@@ -1257,3 +1257,58 @@ time_t mktime(struct tm *m)
 	gmtime_r(&t, m);
 	return t;
 }
+
+/* ---- (Datos: SQLite) las hiperbólicas, con exp y log ---- */
+double cosh(double x)
+{
+	double e = exp(fabs(x));
+
+	return (e + 1 / e) / 2;
+}
+
+double sinh(double x)
+{
+	double a = fabs(x), e, r;
+
+	/* (cerca de 0, e - 1/e pierde las cifras: la serie) */
+	if (a < 1e-4)
+		return x + x * x * x / 6;
+	e = exp(a);
+	r = (e - 1 / e) / 2;
+	return x < 0 ? -r : r;
+}
+
+double tanh(double x)
+{
+	double a = fabs(x), e, r;
+
+	if (a > 20)
+		return x < 0 ? -1 : 1;
+	if (a < 1e-4)
+		return x - x * x * x / 3;
+	e = exp(2 * a);
+	r = (e - 1) / (e + 1);
+	return x < 0 ? -r : r;
+}
+
+double acosh(double x)
+{
+	return log(x + sqrt(x * x - 1));
+}
+
+double asinh(double x)
+{
+	double a = fabs(x), r;
+
+	if (a < 1e-4)
+		return x - x * x * x / 6;
+	r = log(a + sqrt(a * a + 1));
+	return x < 0 ? -r : r;
+}
+
+double atanh(double x)
+{
+	if (fabs(x) < 1e-4)
+		return x + x * x * x / 3;
+	return log((1 + x) / (1 - x)) / 2;
+}

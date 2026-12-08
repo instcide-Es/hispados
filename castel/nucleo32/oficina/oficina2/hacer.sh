@@ -82,9 +82,18 @@ case "$PROG" in
          -DSQLITE_OMIT_DEPRECATED=1 -DSQLITE_OMIT_SHARED_CACHE=1"
     INC="$INC -I$RAIZ/terceros/sqlite"
     if [ "$MODO" = pentium ]; then
+      # En Hispa-Pentium SQLite no abre archivos (SQLITE_OS_OTHER: el VFS
+      # mínimo de libc/sqlite_pentium.c): la base va entera en la memoria
+      # (datos_motor.c) y los temporales también (SQLITE_TEMP_STORE=3). OJO:
+      # SQLITE_ZERO_MALLOC, SQLITE_OMIT_AUTOINIT y SQLITE_OMIT_RANDOMNESS se
+      # miran con #ifdef: ni con «=0» (deja a SQLite sin memoria ni arranque).
+      # Los SQLITE_OMIT_* de la segunda línea (y MAX_EXPR_DEPTH=0, UNTESTABLE)
+      # quitan lo que Datos no usa (EXPLAIN, trazas, permisos): unos 16 KB
+      # menos, y son de los que SQLite recomienda para adelgazar
       # shellcheck disable=SC2086
       compila "$RAIZ/terceros/sqlite/sqlite3.c" "$O/sqlite3.o" -w -Os $SQF -DSQLITE_OS_OTHER=1 -DSQLITE_OMIT_WAL=1 -DSQLITE_OMIT_LOCALTIME=1 \
-        -DSQLITE_TEMP_STORE=3 -DSQLITE_OMIT_AUTOINIT=0 -DSQLITE_ZERO_MALLOC=0 -DSQLITE_OMIT_RANDOMNESS=0 -DSQLITE_ENABLE_DESERIALIZE=1
+        -DSQLITE_TEMP_STORE=3 -DSQLITE_OMIT_AUTHORIZATION=1 -DSQLITE_OMIT_PROGRESS_CALLBACK=1 -DSQLITE_OMIT_TRACE=1 -DSQLITE_OMIT_EXPLAIN=1 \
+        -DSQLITE_OMIT_COMPILEOPTION_DIAGS=1 -DSQLITE_MAX_EXPR_DEPTH=0 -DSQLITE_UNTESTABLE=1
       compila "$AQUI/libc/sqlite_pentium.c" "$O/sqlite_pentium.o"
     else
       # shellcheck disable=SC2086
@@ -116,7 +125,8 @@ if [ "$MODO" = pentium ]; then
   # shellcheck disable=SC2086
   ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T "$OFI/comun/pentium.ld" -o "$O/$PROG.elf" "$O/entrada.o" $OBJS
   objcopy -O binary "$O/$PROG.elf" "$SAL"
-  if objdump -d "$O/$PROG.elf" | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi
+  # (sin la cabecera HPU3, que son datos: con una imagen de 960 K a 1 MB su «dd _fin_imagen» se lee como un cmovo)
+  if objdump -d "$O/$PROG.elf" | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } f != "<_inicio>:"' | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi
   T=$(stat -c %s "$SAL")
   MAX=$(( $(sed -n 's/^ *constante MAX_PROGRAMA = \(0x[0-9A-Fa-f]*\).*/\1/p' "$RAIZ/castel/nucleo32/usuario.cas") ))
   [ "$T" -le "$MAX" ] || { echo "hacer.sh: $PROG.BIN mide $T y el núcleo no carga más de $MAX" >&2; exit 1; }

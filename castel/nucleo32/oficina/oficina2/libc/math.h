@@ -44,4 +44,11 @@ float fmodf(float, float);
 float acosf(float);
 float atan2f(float, float);
 float roundf(float);
+/* (SQLite: las hiperbólicas) */
+double cosh(double);
+double sinh(double);
+double tanh(double);
+double acosh(double);
+double asinh(double);
+double atanh(double);
 #endif
