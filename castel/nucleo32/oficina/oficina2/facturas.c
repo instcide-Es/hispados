@@ -2732,6 +2732,34 @@ int ofi_principal(const char *args)
 		ah_documentos(d, sizeof d);
 		fmt(ruta, sizeof ruta, "%s%sFacturas.fac", d, strchr(d, '/') ? "/" : "\\");
 	}
+#ifdef OFI_PENTIUM
+	/* (la oficina 2 de Hispa-Pentium) un .FAC del Facturas de Hispa-386 (no
+	 * empieza por «HISPA-FACTURAS»: es otro formato) se abre con aquel
+	 * (HVPRUN), si está: Mi equipo abre los .FAC con este programa */
+	if (so_existe(ruta) == 1) {
+		u32 n386 = 0;
+		u8 *d386 = so_lee_archivo(ruta, &n386, 8u << 20, NULL);
+		int de386 = d386 && n386 >= 4 && (n386 < 14 || memcmp(d386, "HISPA-FACTURAS", 14));
+
+		so_suelta(d386);
+		if (de386) {
+			char hvp[40], prog[40], arg[1000];
+
+			fmt(hvp, sizeof hvp, "%c:\\OFICINA\\FACTURAS.HVP", so_unidad_sistema());
+			if (so_existe(hvp) == 1) {
+				fmt(arg, sizeof arg, "\\OFICINA\\FACTURAS.HVP %s", ruta);
+				fmt(prog, sizeof prog, "%c:\\HISPA\\HVPRUN.BIN", so_unidad_sistema());
+				if (so_existe(prog) != 1)
+					fmt(prog, sizeof prog, "%c:\\HVPRUN.BIN", so_unidad_sistema());
+				if (so_lanza(prog, arg) == 0) {
+					dice("facturas: %s es del Facturas de Hispa-386: se abre con aquel", ruta);
+					ap_fin();
+					return 0;
+				}
+			}
+		}
+	}
+#endif
 	if (so_existe(ruta) == 1) {
 		if (abre(ruta)) {
 			/* (auditoría 06/12/2026) el que no se abre no se pisa al guardar:

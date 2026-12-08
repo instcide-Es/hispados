@@ -16,6 +16,23 @@ int o64_letras(void)
 	char r[600];
 	int i, n = 0;
 
+#ifdef OFI_PENTIUM
+	/* (la oficina 2 de Hispa-Pentium) las mismas carpetas que Pluma 2: las
+	 * letras se comparten entre todos los programas de la oficina */
+	{
+		char u = so_unidad_sistema();
+
+		fmt(r, sizeof r, "%c:\\DOCUMENT\\LETRAS", u);
+		n += letras_carpeta(r);
+		fmt(r, sizeof r, "%c:\\LETRAS", u);
+		n += letras_carpeta(r);
+		fmt(r, sizeof r, "%c:\\HISPA\\LETRAS", u);
+		n += letras_carpeta(r);
+		if (n)
+			dice("%s: %d letras TrueType del usuario", A.prog ? A.prog : "oficina2", n);
+		return n;
+	}
+#endif
 	for (i = 0; sitios[i]; i++)
 		if (so_existe(sitios[i]) == 2)
 			n += letras_carpeta(sitios[i]);
@@ -36,7 +53,12 @@ int o64_letras(void)
 }
 
 /* ---- deshacer sin límite ---- */
+#ifdef OFI_PENTIUM
+/* (un Pentium con 256 MB: las fotos de deshacer, hasta 24 MB; las más viejas se tiran) */
+#define PILA_TOPE ((size_t)24 * 1024 * 1024)
+#else
 #define PILA_TOPE ((size_t)256 * 1024 * 1024)
+#endif
 
 static void pila_tira(o64_pila *p, int desde)
 {

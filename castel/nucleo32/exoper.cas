@@ -941,6 +941,14 @@ módulo Exoper
     ; editan con Pintura 2 («Editar con Pintura» de Mi equipo)
     variable de_paquetes: arreglo [840] de byte = "PCX=\\PINTURA.BIN|%1\r\nICS=\\AGENDA.BIN|%1\r\nVCF=\\AGENDA.BIN|%1\r\nPLU=\\PLUMA.BIN|%1\r\nODT=\\PLUMA.BIN|%1\r\nDOCX=\\PLUMA.BIN|%1\r\nDOC=\\PLUMA.BIN|%1\r\nRTF=\\PLUMA.BIN|%1\r\nHOJ=\\CUENTAS.BIN|%1\r\nXLSX=\\CUENTAS.BIN|%1\r\nXLS=\\CUENTAS.BIN|%1\r\nODS=\\CUENTAS.BIN|%1\r\nCSV=\\CUENTAS.BIN|%1\r\nPDF=\\HISPAPDF.BIN|%1\r\nZIP=\\COMPRIM.BIN|%1\r\nBMP=\\MIRADOR.BIN|%1\r\nPNG=\\MIRADOR.BIN|%1\r\nJPG=\\MIRADOR.BIN|%1\r\nJPE=\\MIRADOR.BIN|%1\r\nGIF=\\MIRADOR.BIN|%1\r\nICO=\\MIRADOR.BIN|%1\r\nTGA=\\MIRADOR.BIN|%1\r\nPSD=\\MIRADOR.BIN|%1\r\nPPM=\\MIRADOR.BIN|%1\r\nPGM=\\MIRADOR.BIN|%1\r\nPNM=\\MIRADOR.BIN|%1\r\nEML=\\CORREO.BIN|%1\r\n"  ; (CORREO) los .EML, con Correo
 
+    ; (OFICINA-2) los de la oficina 2, si están instalados: las presentaciones
+    ; (.HPRE, .PPTX, .ODP) con Presentaciones 2, las publicaciones (.HPUB) con
+    ; Publicaciones 2, las bases de SQLite con Datos 2, los .PDF con el Lector
+    ; 2 (antes que con Hispa-PDF, que es para unir y separar: «Abrir con...») y
+    ; los .FAC con Facturas 2 (que pasa al Facturas de Hispa-386 los suyos).
+    ; Los .PRE, .PUB y .BDD de la oficina de Hispa-386 siguen con sus programas.
+    variable de_oficina2: arreglo [360] de byte = "HPRE=\\PRESENTA.BIN|%1\r\nPPTX=\\PRESENTA.BIN|%1\r\nODP=\\PRESENTA.BIN|%1\r\nHPUB=\\PUBLICA.BIN|%1\r\nSQLITE=\\DATOS.BIN|%1\r\nDB=\\DATOS.BIN|%1\r\nPDF=\\LECTOR.BIN|%1\r\nFAC=\\FACTURAS.BIN|%1\r\n"
+
     ; (REPRODUCTOR) la música, con el Reproductor (el paquete «reproduc»:
     ; \HISPA\REPRODUC.BIN), si está instalado (y donde ASOCIA.TXT no dice otra cosa)
     variable de_reproductor: arreglo [400] de byte = "MP3=\\REPRODUC.BIN|%1\r\nMP2=\\REPRODUC.BIN|%1\r\nOGG=\\REPRODUC.BIN|%1\r\nOGA=\\REPRODUC.BIN|%1\r\nFLA=\\REPRODUC.BIN|%1\r\nFLAC=\\REPRODUC.BIN|%1\r\nWAV=\\REPRODUC.BIN|%1\r\nM3U=\\REPRODUC.BIN|%1\r\nM3U8=\\REPRODUC.BIN|%1\r\nPLS=\\REPRODUC.BIN|%1\r\nCUE=\\REPRODUC.BIN|%1\r\nMOD=\\REPRODUC.BIN|%1\r\nXM=\\REPRODUC.BIN|%1\r\nS3M=\\REPRODUC.BIN|%1\r\nIT=\\REPRODUC.BIN|%1\r\n"
@@ -1035,6 +1043,13 @@ módulo Exoper
         ; fábrica de los .PDF; (CUENTAS32) el Cuentas de la oficina)
         ; (REPRODUCTOR) la música
         si no hay y asociado_en(dirección(de_reproductor[0]), ext, p2, t2) y hay_programa(p2) entonces
+            copiar(programa, p2)
+            copiar(plantilla, t2)
+            devolver cierto
+        fin
+        ; (OFICINA-2) lo de la oficina 2, si está: donde no hay nada o donde está
+        ; lo de fábrica de antes (el Lector o el Facturas de la oficina de 386)
+        si (no hay o (iguales(programa, "\\HVPRUN.BIN") y (empieza_por(plantilla, "\\OFICINA\\LECTOR.HVP") o empieza_por(plantilla, "\\OFICINA\\FACTURAS.HVP")))) y asociado_en(dirección(de_oficina2[0]), ext, p2, t2) y hay_programa(p2) entonces
             copiar(programa, p2)
             copiar(plantilla, t2)
             devolver cierto
