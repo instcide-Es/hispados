@@ -554,7 +554,8 @@ módulo Instala
         variable i, r: nat32
         r := 0
         para i desde 0 hasta 3 hacer
-            si mbr[446 + i * 16 + 4] <> 0 y palabra32(dirección(mbr[446 + i * 16 + 12])) <> 0 entonces r := i + 1 fin
+            ; (0.8.22, B3) una de clase 0 con tamaño también cuenta (analiza)
+            si palabra32(dirección(mbr[446 + i * 16 + 12])) <> 0 entonces r := i + 1 fin
         fin
         devolver r
     fin
@@ -731,6 +732,12 @@ módulo Instala
             sino si es_gpt entonces
                 pon(3, f, AZUL, "Usa una tabla de particiones GPT: por ahora solo se puede instalar")
                 pon(3, f + 1, AZUL, "en él borrándolo entero (queda con una tabla MBR).")
+            sino si hueco_sectores < MIN_MB * 2048 y aviso_libre[0] <> 0 entonces
+                ; (0.8.22, auditoría A3) una tabla que miente: lo que parecía libre tiene datos
+                dd[0] := nat32(dirección(aviso_libre[0]))
+                ponf(3, f, AMARILLO, "Ojo: %s.")
+                pon(3, f + 1, AZUL, "Lo que la tabla da por libre tiene datos: no se usa. Solo se puede")
+                pon(3, f + 2, AZUL, "instalar en él borrándolo entero (se pierde lo que tiene).")
             sino si hueco_sectores < MIN_MB * 2048 entonces
                 pon(3, f, AZUL, "No tiene bastante espacio sin usar (hacen falta 64 MB sin partición):")
                 pon(3, f + 1, AZUL, "para conservar lo que hay (Windows) habría que encoger antes su partición")
@@ -755,6 +762,12 @@ módulo Instala
                     pon(3, f + 1, AMARILLO, "Delante de su primera partición hay otro cargador (un Linux, un cifrado")
                     pon(3, f + 2, AMARILLO, "de disco...): no se toca; el de Hispa-Pentium va en el espacio sin usar.")
                 fin
+            fin
+            ; (0.8.22, auditoría A3) lo que no se ha dado por libre aunque la tabla lo diga
+            si aviso_libre[0] <> 0 entonces
+                dd[0] := nat32(dirección(aviso_libre[0]))
+                registra("instalar: la tabla no lo dice todo: %s; eso no se da por libre\n")
+                si hueco_sectores >= MIN_MB * 2048 entonces ponf(3, 11, AMARILLO, "Ojo: %s.") fin
             fin
             elegida := 0
             mientras cierto hacer

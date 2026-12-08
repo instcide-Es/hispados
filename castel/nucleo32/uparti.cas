@@ -110,6 +110,8 @@ módulo UParti
             dd[1] := nat32(dirección(t2[0]))
             imprimir("     sin usar desde %8s %9s\n", dd)
         fin
+        ; (0.8.22, auditoría A3) lo que la tabla da por libre y tiene datos
+        si aviso_libre[0] <> 0 entonces imprimir1("  Ojo: %s: eso no se da por libre.\n", nat32(dirección(aviso_libre[0]))) fin
     fin
 
     función mira(d: nat32): bool

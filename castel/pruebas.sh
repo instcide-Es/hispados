@@ -2908,6 +2908,53 @@ if [ -n "$V" ] && grep -q "(su arranque de antes)»: arranca como arrancaba ante
   && grep -q "^instalar: para volver al sistema de antes: la entrada «su arranque de antes», o el sector $V copiado al 0$" $Z/xp.sal; then
   ok "A2: la pantalla final dice cómo volver al sistema de antes: la entrada «su arranque de antes» del menú y el sector de la copia de vuelta ($V), que copiado al 0 lo deja como estaba"
 else ko "A2: la pantalla final no dice cómo volver al sistema de antes:"; sed 's/^/        /' $Z/x9.txt | sed -n 14,23p; fi
+# (0.8.22) A3: tablas que mienten. Un FreeBSD «dedicado»: su MBR de mentira
+# (una partición A5h desde el sector 0, de 50000 sectores) y FreeBSD por todo
+# el disco: lo que la tabla da por libre no lo es; no se ofrece (antes se
+# instalaba encima). De paso, la ayuda (F1) dice cómo se vuelve (A2)
+rm -f $Z/bsd.img; truncate -s 300M $Z/bsd.img
+dd if=/dev/urandom of=$Z/bsd.img bs=512 seek=1 count=204800 conv=notrunc status=none
+tabla_mbr $Z/bsd.img 4:80:A5:0:50000
+cp $Z/bsd.img $Z/bsd0.img
+instala $Z/bsd.img bsd ":tecla ret" ":tecla ret" ":texto b1" ":tecla f1" ":texto b2" ":tecla ret" ":pausa 1" ":tecla f3" ":tecla s"
+if grep -q "Ojo: una partición empieza en el sector 0 (como en un FreeBSD «dedicado»)\." $Z/b1.txt && grep -q "Lo que la tabla da por libre tiene datos: no se usa" $Z/b1.txt \
+  && ! grep -q "Instalar en el espacio sin usar" $Z/b1.txt && grep -q "Para volver al sistema de antes: en ese menú" $Z/b2.txt \
+  && grep -q "^instalar: la tabla no lo dice todo: una partición empieza en el sector 0" $S && ! grep -q "^instalar: partición" $S && cmp -s $Z/bsd.img $Z/bsd0.img; then
+  ok "A3: un FreeBSD «dedicado» (su MBR de mentira: A5h desde el sector 0): lo que la tabla da por libre no se ofrece, se dice por qué, y el disco queda idéntico; la ayuda dice cómo se vuelve (A2)"
+else ko "A3: con el MBR de mentira de un FreeBSD «dedicado», se ofrece el espacio «libre» (o la ayuda no dice cómo volver):"; sed 's/^/        /' $Z/b1.txt | sed -n 6,16p; fi
+# (con la entrada de mentira en la 1, no en la 4: ahí ya no se ofrecía por A4,
+# porque no queda una entrada libre detrás)
+cp $Z/bsd0.img $Z/bsd.img
+tabla_mbr $Z/bsd.img 1:80:A5:0:50000
+cp $Z/bsd.img $Z/bsd0.img
+instala $Z/bsd.img bsd1 ":tecla ret" ":tecla ret" ":texto b3" ":tecla f3" ":tecla s"
+if grep -q "Ojo: una partición empieza en el sector 0" $Z/b3.txt && ! grep -q "Instalar en el espacio sin usar" $Z/b3.txt && cmp -s $Z/bsd.img $Z/bsd0.img; then
+  ok "A3: y con la entrada de mentira en la 1 (con entradas libres detrás), tampoco se ofrece lo «libre»"
+else ko "A3: con la entrada de mentira (A5h desde el sector 0) en la 1, se ofrece el espacio «libre»:"; sed 's/^/        /' $Z/b3.txt | sed -n 6,14p; fi
+# y una partición (Linux, de 100 MB en la tabla) con un ext4 de 200 MB dentro:
+# lo libre empieza detrás del ext4, no de la entrada; se instala ahí y el ext4
+# queda idéntico (antes, la partición nueva empezaba a los 101 MB, encima)
+rm -f $Z/ext4b.img $Z/fs.img; truncate -s 400M $Z/ext4b.img; truncate -s 200M $Z/fs.img
+mkfs.ext4 -q -F $Z/fs.img > /dev/null 2>&1
+dd if=$Z/fs.img of=$Z/ext4b.img bs=512 seek=2048 conv=notrunc,sparse status=none
+tabla_mbr $Z/ext4b.img 1:80:83:2048:204800
+cp $Z/ext4b.img $Z/ext4b0.img
+instala $Z/ext4b.img ext4b ":tecla ret" ":tecla ret" ":texto f1" ":tecla ret" ":texto f2" ":tecla down" ":tecla ret" ":pausa 6" ":tecla ret"
+if grep -q "Ojo: la partición 1 lleva un volumen de 200 MB y la tabla le da 100 MB\." $Z/f1.txt && grep -q "Tiene 199 MB sin usar" $Z/f1.txt \
+  && grep -q "^instalar: partición 2, desde el sector 411648, " $S && grep -q "^instalar: terminado$" $S \
+  && cmp -s <(dd if=$Z/ext4b.img bs=512 skip=2048 count=409600 status=none) <(dd if=$Z/ext4b0.img bs=512 skip=2048 count=409600 status=none) \
+  && volumen $Z/ext4b.img 411648 && instalado $Z/ext4b.img; then
+  ok "A3: una partición de 100 MB con un ext4 de 200 MB: lo libre empieza detrás del ext4 (se dice), se instala ahí (desde el sector 411648) y el ext4 queda idéntico"
+else ko "A3: con un volumen más grande que su partición, se da por libre lo que es suyo:"; sed 's/^/        /' $Z/f1.txt | sed -n 6,14p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
+# B3: una entrada de clase 0 CON tamaño (la 2, de 100 MB detrás de la 1) no
+# es un sitio libre ni lo que dice es espacio sin usar (antes: 249 MB libres)
+rm -f $Z/cero.img; truncate -s 300M $Z/cero.img
+tabla_mbr $Z/cero.img 1:80:07:2048:102400 2:00:00:104448:102400
+cp $Z/cero.img $Z/cero0.img
+instala $Z/cero.img cero ":tecla ret" ":tecla ret" ":texto z1" ":tecla f3" ":tecla s"
+if grep -q "Tiene 199 MB sin usar: se puede instalar ahí sin tocar lo que hay" $Z/z1.txt && cmp -s $Z/cero.img $Z/cero0.img; then
+  ok "B3: una entrada de la tabla de clase 0 pero con tamaño no se da por libre (quedan 199 MB sin usar, no 249)"
+else ko "B3: una entrada de clase 0 con tamaño se da por libre:"; sed 's/^/        /' $Z/z1.txt | sed -n 6,12p; fi
 # (0.8.22) lo tecleado antes de la pregunta no la contesta. Un disco en blanco
 # (la última pantalla se contesta con INTRO), leído despacio (el disco
 # frenado): el INTRO de elegir el disco y otro detrás, seguidos; el segundo

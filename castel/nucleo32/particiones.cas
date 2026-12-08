@@ -71,6 +71,10 @@ módulo Particiones
     público variable entero_fat: nat32          ; (sin tabla) el disco entero es un volumen FAT: su clase (0: no)
     público variable entero_etiqueta: arreglo [12] de byte
     público variable gpt_rara: bool             ; una GPT que no se sabe cambiar (otra medida de entradas)
+    ; (0.8.22, auditoría A3) una tabla que miente: algo que parecía sin usar y
+    ; tiene datos (y no se ha dado por sin usar): lo que es, para decirlo; si
+    ; no, vacío
+    público variable aviso_libre: arreglo [100] de byte
 
     ; ---- lo que se responde ----
     público constante P_BIEN = 0
@@ -333,6 +337,74 @@ módulo Particiones
         devolver nulo
     fin
 
+    ; (0.8.22, auditoría A3) lo que mide de verdad el volumen que empieza en el
+    ; sector «inicio» (lo que dice su sector de arranque o su superbloque: FAT,
+    ; NTFS, exFAT, ext2/3/4), en sectores; 0 si no se sabe (o no se deja leer);
+    ; 0xFFFFFFFF si pasa de 2 TB
+    función mide_volumen(d: nat32, inicio: nat32, total: nat32): nat32
+        variable v, k: nat32
+        variable e: arreglo [12] de byte
+        si inicio >= total o no leer_disco(d, inicio, 1, sec) entonces devolver 0 fin
+        k := contenido_de(sec, dirección(e[0]))
+        si k = 12 o k = 16 o k = 32 entonces
+            v := palabra16(dirección(sec[19]))
+            si v = 0 entonces v := palabra32(dirección(sec[32])) fin
+            devolver v
+        fin
+        si k = 1 entonces
+            ; NTFS: sus sectores (64 bits, en 0x28) y la copia del sector de arranque, detrás
+            si palabra32(dirección(sec[0x2C])) <> 0 o palabra32(dirección(sec[0x28])) = 0xFFFFFFFF entonces devolver 0xFFFFFFFF fin
+            devolver palabra32(dirección(sec[0x28])) + 1
+        fin
+        si k = 2 entonces
+            ; exFAT: VolumeLength (64 bits, en 0x48), en sectores de 2^sec[0x6C] octetos
+            si palabra32(dirección(sec[0x4C])) <> 0 o sec[0x6C] < 9 o sec[0x6C] > 12 entonces devolver 0xFFFFFFFF fin
+            v := palabra32(dirección(sec[0x48]))
+            k := sec[0x6C] - 9
+            si v > (0xFFFFFFFF >> k) entonces devolver 0xFFFFFFFF fin
+            devolver v << k
+        fin
+        ; ext2/3/4: el superbloque, en el octeto 1024 (el sector 2)
+        si inicio + 2 >= total o no leer_disco(d, inicio + 2, 1, sec) entonces devolver 0 fin
+        si sec[56] <> 0x53 o sec[57] <> 0xEF entonces devolver 0 fin
+        k := palabra32(dirección(sec[24]))
+        si k > 6 entonces devolver 0 fin                ; (bloques de 1 K a 64 K)
+        si palabra32(dirección(sec[0x60])) yb 0x80 <> 0 y palabra32(dirección(sec[0x150])) <> 0 entonces devolver 0xFFFFFFFF fin
+        v := palabra32(dirección(sec[4]))
+        si v > (0xFFFFFFFF >> (k + 1)) entonces devolver 0xFFFFFFFF fin
+        devolver v << (k + 1)
+    fin
+
+    ; (0.8.22, auditoría A3) ¿hay datos al principio de este trozo «sin usar»
+    ; (o 1 MB más allá, donde empezaría una partición nueva detrás del
+    ; arranque)? Lo que parece que hay, o nulo: un volumen (FAT, NTFS, exFAT)
+    ; o una de las firmas de firma_en. Lo que no se deja leer: nulo
+    función datos_en(d: nat32, ini: nat32, sectores: nat32, total: nat32): puntero a byte
+        variable k, base, vez: nat32
+        variable f: puntero a byte
+        variable e: arreglo [12] de byte
+        para vez desde 0 hasta 1 hacer
+            base := ini + vez * ALINEA
+            si vez = 0 o sectores >= 2 * ALINEA entonces
+                k := 0
+                mientras k <= 128 y base + k < total hacer
+                    si no leer_disco(d, base + k, 1, sec) entonces devolver nulo fin
+                    si k = 0 entonces
+                        según contenido_de(sec, dirección(e[0]))
+                            caso 1: devolver "NTFS"
+                            caso 2: devolver "exFAT"
+                            caso 12, 16, 32: devolver "FAT"
+                        fin
+                    fin
+                    f := firma_en(k, sec)
+                    si f <> nulo entonces devolver f fin
+                    si k < 8 entonces k := k + 1 sino k := k + 120 fin
+                fin
+            fin
+        fin
+        devolver nulo
+    fin
+
     ; (C1) el sector 0 está a cero: ¿y el resto del primer mega? En blanco,
     ; solo si todo él está a cero; si no, sin tabla (con lo que parece que hay,
     ; en datos_sin_tabla)
@@ -384,9 +456,12 @@ módulo Particiones
     ; «partes», por orden de sitio), si está en blanco, los trozos sin usar
     ; (en «huecos») y el mayor de ellos
     público función analiza(d: nat32, total: nat32)
-        variable i, j, c, ini, n, cursor, fin_: nat32
+        variable i, j, c, ini, n, cursor, fin_, v: nat32
         variable p: Parte
-        variable cero: bool
+        variable cero, en_cero: bool
+        variable fin_real: arreglo [MAX_PARTES] de nat32
+        variable f: puntero a byte
+        aviso_libre[0] := 0
         n_partes := 0
         n_huecos := 0
         es_gpt := falso
@@ -424,7 +499,10 @@ módulo Particiones
                 c := mbr[446 + i * 16 + 4]
                 ini := palabra32(dirección(mbr[446 + i * 16 + 8]))
                 n := palabra32(dirección(mbr[446 + i * 16 + 12]))
-                si c = 0 o n = 0 entonces
+                ; (0.8.22, auditoría B3) una entrada de clase 0 CON tamaño (una
+                ; partición «escondida» a medias) no es un sitio libre, ni lo que
+                ; dice es espacio sin usar: cuenta como una partición más
+                si n = 0 entonces
                     si ranura = 4 entonces ranura := i fin
                 sino si c = 0xEE entonces
                     es_gpt := cierto
@@ -459,6 +537,35 @@ módulo Particiones
         ; los trozos sin usar (de 1 MB en adelante, a megas enteros), y el mayor
         si total < ALINEA * 2 entonces devolver fin
         si sin_tabla entonces devolver fin
+        ; (0.8.22, auditoría A3) las tablas que mienten. Una partición que
+        ; empieza en el sector 0, encima del propio MBR (el MBR de mentira de un
+        ; FreeBSD «dedicado», clase A5h: dice 50000 sectores y FreeBSD ocupa el
+        ; disco entero): lo que la tabla da por libre no lo es; no hay nada
+        ; libre. Y una partición cuyo volumen (lo que dice su sector de arranque
+        ; o su superbloque) es más grande que ella: llega hasta donde llegue el
+        ; volumen. Antes se instalaba ahí, encima de los datos
+        en_cero := falso
+        para i desde 1 hasta n_partes hacer
+            fin_real[i - 1] := partes[i - 1].inicio + partes[i - 1].sectores
+            si fin_real[i - 1] < partes[i - 1].inicio entonces fin_real[i - 1] := 0xFFFFFFFF fin
+            si partes[i - 1].inicio = 0 entonces
+                en_cero := cierto
+            sino
+                v := mide_volumen(d, partes[i - 1].inicio, total)
+                si v > partes[i - 1].sectores entonces
+                    dd[0] := partes[i - 1].número
+                    dd[1] := v div 2048
+                    dd[2] := partes[i - 1].sectores div 2048
+                    formatear(dirección(aviso_libre[0]), 100, "la partición %u lleva un volumen de %u MB y la tabla le da %u MB", dd)
+                    fin_real[i - 1] := partes[i - 1].inicio + v
+                    si v = 0xFFFFFFFF o fin_real[i - 1] < partes[i - 1].inicio entonces fin_real[i - 1] := 0xFFFFFFFF fin
+                fin
+            fin
+        fin
+        si en_cero entonces
+            copiar(dirección(aviso_libre[0]), "una partición empieza en el sector 0 (como en un FreeBSD «dedicado»)")
+            devolver
+        fin
         cursor := ALINEA
         para i desde 0 hasta n_partes hacer
             si i < n_partes entonces fin_ := partes[i].inicio sino fin_ := total fin
@@ -475,12 +582,36 @@ módulo Particiones
                 n_huecos := n_huecos + 1
             fin
             si i < n_partes entonces
-                fin_ := partes[i].inicio + partes[i].sectores
-                si fin_ < partes[i].inicio entonces fin_ := 0xFFFFF800 fin
+                fin_ := fin_real[i]
+                si fin_ > 0xFFFFF800 entonces fin_ := 0xFFFFF800 fin
                 fin_ := redondear(fin_, ALINEA)
                 si fin_ > cursor entonces cursor := fin_ fin
             fin
         fin
+        ; (0.8.22, auditoría A3) un trozo sin usar que empieza con datos (un
+        ; volumen, o una firma de las de firma_en: lo de una partición que se
+        ; ha quitado de la tabla, o de una tabla que no dice todo): no se da
+        ; por libre. El mayor, de los que quedan
+        j := 0
+        hueco_inicio := 0
+        hueco_sectores := 0
+        para i desde 1 hasta n_huecos hacer
+            f := datos_en(d, huecos[i - 1].inicio, huecos[i - 1].sectores, total)
+            si f <> nulo entonces
+                dd[0] := huecos[i - 1].inicio div 2048
+                dd[1] := nat32(f)
+                formatear(dirección(aviso_libre[0]), 100, "lo que parece sin usar desde el MB %u tiene datos (%s)", dd)
+            sino
+                huecos[j].inicio := huecos[i - 1].inicio
+                huecos[j].sectores := huecos[i - 1].sectores
+                si huecos[j].sectores > hueco_sectores entonces
+                    hueco_inicio := huecos[j].inicio
+                    hueco_sectores := huecos[j].sectores
+                fin
+                j := j + 1
+            fin
+        fin
+        n_huecos := j
     fin
 
     ; -------------------------------------------------------------------------
@@ -711,8 +842,13 @@ módulo Particiones
             si no escribir_disco(d, 0, 1, mbr) entonces devolver P_ESCRIBIR fin
         fin
         ; (el principio del volumen, también: que no lo monte nadie por error)
+        ; (0.8.22, auditoría A3: y sus firmas, las de firma_en, hasta el sector
+        ; 8 y el 128: si no, el sitio no se daría por libre: datos_en)
         llenar(sec, 512, 0)
-        escribir_disco(d, partes[k].inicio, 1, sec)
+        para n desde 0 hasta 8 hacer
+            si n < partes[k].sectores entonces escribir_disco(d, partes[k].inicio + n, 1, sec) fin
+        fin
+        si 128 < partes[k].sectores entonces escribir_disco(d, partes[k].inicio + 128, 1, sec) fin
         analiza(d, total)
         devolver P_BIEN
     fin
