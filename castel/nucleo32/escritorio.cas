@@ -125,7 +125,7 @@ módulo Escritorio
     constante AC_MODO = 40                      ; 40 y los siguientes: los modos de la lista
     constante AC_PREFIERE = 75                  ; (WIFI) 75, 76 y 77: la red por Automático, Cable o Wi-Fi (Configuración)
     constante AC_PANEL = 120                    ; (PANEL) 120 a 131: los iconos del Panel de control (Configuración)
-    constante N_PANEL = 12                      ; (USUARIOS) con Usuarios, antes de Acerca de (BLUETOOTH, TABLETA: y los que hacen falta: n_panel())
+    constante N_PANEL = 13                      ; (USUARIOS) con Usuarios; (MENÚ-BUSCAR) y Menú Inicio, antes de Acerca de (BLUETOOTH, TABLETA: y los que hacen falta: n_panel())
 
     ; ---- los menús del botón secundario (la etiqueta de cada uno) ----
     constante ME_FONDO = 1                      ; el del tapiz
@@ -1696,7 +1696,8 @@ módulo Escritorio
     fin
 
     ; el sitio i del Panel, en el orden de siempre: 11 Forma de uso, 12
-    ; Bluetooth, 13 Mandos de juego, 14 Acerca de (los que no están, se saltan)
+    ; Bluetooth, 13 Mandos de juego, 15 Menú Inicio, 14 Acerca de (los que
+    ; no están, se saltan)
     función real_panel(i: nat32): nat32
         variable k: nat32
         si i < 11 entonces devolver i fin
@@ -1711,7 +1712,9 @@ módulo Escritorio
         fin
         si panel_mandos() entonces
             si i = k entonces devolver 13 fin
+            k := k + 1
         fin
+        si i = k entonces devolver 15 fin
         devolver 14
     fin
 
@@ -1732,6 +1735,7 @@ módulo Escritorio
             caso 11: devolver "Forma de uso"    ; (TABLETA)
             caso 12: devolver "Bluetooth"       ; (BLUETOOTH)
             caso 13: devolver "Mandos de juego" ; (Bluetooth-4)
+            caso 15: devolver "Men\xA3 Inicio"    ; (MENÚ-BUSCAR)
         fin
         devolver "Acerca de"
     fin
@@ -1753,6 +1757,7 @@ módulo Escritorio
             caso 11: devolver IP_PANTALLA        ; (TABLETA) Forma de uso
             caso 12: devolver IP_BLUETOOTH       ; (BLUETOOTH)
             caso 13: devolver IP_DISPOSITIVOS    ; (Bluetooth-4) Mandos de juego
+            caso 15: devolver IP_MENÚ            ; (MENÚ-BUSCAR) Menú Inicio
         fin
         devolver IP_ACERCA
     fin
@@ -1831,6 +1836,7 @@ módulo Escritorio
             caso 11: lanza("\\PANEL.BIN", "/FORMA")        ; (TABLETA) Configuración > Forma de uso
             caso 12: lanza("\\BT.BIN", "/VENTANA")         ; (BLUETOOTH) Configuración > Bluetooth
             caso 13: lanza("\\BT.BIN", "/MANDO")           ; (Bluetooth-4) Configuración > Mandos de juego
+            caso 15: Inicio.abre_conf()                     ; (MENÚ-BUSCAR) Configuración > Menú Inicio: lo mismo que «Configurar el menú Inicio»
             si no: abre_acerca()
         fin
     fin
@@ -4198,6 +4204,9 @@ módulo Escritorio
                 devolver
             fin
             si id <> 0 entonces
+                tomar_consola()
+                imprimir1("escritorio: «%s», del menú Inicio, soltado encima de una ventana: nada\n", nat32(dirección(Inicio.atajo_nombre[0])))
+                soltar_consola()
                 globo_título := "Escritorio"
                 globo("Para crear un acceso directo, su\x82ltelo en el escritorio.")
                 devolver

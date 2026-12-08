@@ -4,7 +4,7 @@
 ;  iconos.cas: medidas de 32 que se escalan (48 en el Panel), un borde
 ;  oscuro y cada uno con su FORMA (el calendario, la pantalla, el altavoz,
 ;  el ratón, el teclado, las ondas de la red, la pila, la caja de los
-;  programas, la paleta, el chip, las dos personas de los usuarios y la «i»): no se distinguen solo por el
+;  programas, la paleta, el chip, las dos personas de los usuarios, el menú Inicio y la «i»): no se distinguen solo por el
 ;  color. Aparte de iconos.cas para que el explorador no cambie.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
@@ -25,6 +25,7 @@ módulo Iconpanel
     público constante IP_ACERCA = 11
     público constante IP_USUARIOS = 12          ; (USUARIOS) dos personas
     público constante IP_BLUETOOTH = 13         ; (BLUETOOTH) la runa en un óvalo azul
+    público constante IP_MENÚ = 14              ; (MENÚ-BUSCAR) el menú Inicio: renglones y la caja de buscar con su lupa
 
     constante BLANCO = 0xFFFFFF
     constante TRAZO = 0x2C4468
@@ -161,6 +162,23 @@ módulo Iconpanel
         r(8, 22, 4, 1, TRAZO)
     fin
 
+    ; (MENÚ-BUSCAR) el menú Inicio: un panel con cuatro renglones (un cuadrito
+    ; y una raya cada uno) y abajo la caja de buscar con su lupa
+    función menú()
+        variable i: ent32
+        rr(4, 2, 24, 28, 2, TRAZO, TRAZO)
+        r(5, 3, 22, 26, 0xEAF2FC)
+        para i desde 0 hasta 3 hacer
+            r(7, 5 + i * 5, 3, 3, 0x1D4ED8)
+            r(12, 6 + i * 5, 12, 1, TRAZO)
+        fin
+        r(6, 24, 20, 4, TRAZO)
+        r(7, 25, 18, 2, BLANCO)
+        ci(21, 26, 2, TRAZO)
+        ci(21, 26, 1, BLANCO)
+        li(22, 27, 24, 29, TRAZO)
+    fin
+
     ; la paleta con sus colores (y cada uno con su sitio)
     función personaliza()
         ci(15, 16, 14, TRAZO)
@@ -238,6 +256,7 @@ módulo Iconpanel
             caso IP_ACERCA: acerca()
             caso IP_USUARIOS: usuarios()
             caso IP_BLUETOOTH: bluetooth()
+            caso IP_MENÚ: menú()
         fin
     fin
 
