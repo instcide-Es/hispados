@@ -80,6 +80,8 @@ módulo Instala
     variable tamaños: arreglo [MAX_ARCHIVOS] de nat32
     variable n_archivos: nat32
     variable sectores_core: nat32
+    variable core_inicio: nat32 = 1             ; (CD-USB-2.3) el sector en que empieza CORE.IMG (1: detrás del MBR)
+    variable core_en_hueco: bool                ; no cabe delante de la primera partición: va al principio del espacio sin usar
     ; adónde va cada uno: 0, a \HISPA; 1, a la raíz; de 2 en adelante, a una
     ; de las otras carpetas (las que dice CARPETAS.TXT)
     constante A_HISPA = 0
@@ -575,7 +577,15 @@ módulo Instala
                 devolver falso
             fin
             arranque_cabe := n_partes = 0 o cabe_arranque(primera_parte)
-            libre_vale := no en_blanco y no sin_tabla y no es_gpt y ranura < 4 y hueco_sectores >= MIN_MB * 2048 y arranque_cabe
+            ; (CD-USB-2.3) JUNTO A WINDOWS XP. Si delante de la primera partición
+            ; no cabe el arranque (el XP la empieza en el sector 63 y GRUB mide
+            ; más de 300), el resto de GRUB va al principio del espacio sin usar
+            ; y la partición nueva empieza detrás (core_en_hueco): el primer
+            ; sector del disco (el MBR) le dice a GRUB dónde está. Antes, con un
+            ; XP en el disco, no se dejaba instalar en el espacio libre.
+            core_en_hueco := no arranque_cabe
+            libre_vale := no en_blanco y no sin_tabla y no es_gpt y ranura < 4 y hueco_sectores >= MIN_MB * 2048 + 2 * ALINEA
+            si arranque_cabe y hueco_sectores >= MIN_MB * 2048 y no en_blanco y no sin_tabla y no es_gpt y ranura < 4 entonces libre_vale := cierto fin
             ; un disco en blanco: no hay nada que perder
             si en_blanco entonces
                 borrar_todo := cierto
@@ -599,9 +609,6 @@ módulo Instala
                 pon(3, f + 2, AZUL, "con otro programa; este instalador no encoge particiones.")
             sino si ranura >= 4 entonces
                 pon(3, f, AZUL, "Tiene espacio sin usar, pero su tabla ya tiene las cuatro particiones.")
-            sino si no arranque_cabe entonces
-                pon(3, f, AZUL, "Tiene espacio sin usar, pero su primera partición empieza demasiado")
-                pon(3, f + 1, AZUL, "pronto y no deja sitio para el arranque de Hispa-Pentium.")
             sino
                 tamaño_de(hueco_sectores, t)
                 dd[0] := nat32(dirección(t[0]))
@@ -1648,7 +1655,13 @@ módulo Instala
                 n := n + i
             fin
             si n = 0 entonces romper fin
-            esc(1 + k, (n + 511) div 512, trozo)
+            ; (CD-USB-2.3) el primer sector de CORE.IMG dice dónde sigue el
+            ; resto (su lista de bloques, en 1F4h: de fábrica, el sector 2)
+            si k = 0 entonces
+                pon32(trozo + 0x1F4, core_inicio + 1)
+                pon32(trozo + 0x1F8, 0)
+            fin
+            esc(core_inicio + k, (n + 511) div 512, trozo)
             k := k + (n + 511) div 512
             si n < TROZO entonces romper fin
         fin
@@ -1658,6 +1671,9 @@ módulo Instala
         n := lee_entero("BOOT.IMG", trozo, 512)
         si n < 440 entonces fallo("BOOT.IMG no vale.", "") fin
         copiar_memoria(mbr, trozo, 440)
+        ; (CD-USB-2.3) y el MBR, dónde está el primer sector de CORE.IMG (5Ch: de fábrica, el 1)
+        pon32(dirección(mbr[0x5C]), core_inicio)
+        pon32(dirección(mbr[0x60]), 0)
         esc(0, 1, mbr)
         hecho := por_hacer
         pinta_barra()
@@ -1808,6 +1824,7 @@ módulo Instala
             si elige_sitio() entonces
                 ; (analiza ha dejado dicho lo que hay en el disco)
                 otra := 0
+                core_inicio := 1
                 si borrar_todo entonces
                     p_inicio := ALINEA
                     p_sectores := info[disco].sectores - ALINEA
@@ -1816,6 +1833,16 @@ módulo Instala
                 sino
                     p_inicio := hueco_inicio
                     p_sectores := hueco_sectores
+                    ; (CD-USB-2.3) el resto de GRUB, al principio del hueco; la partición, detrás, a 1 MB
+                    si core_en_hueco entonces
+                        core_inicio := hueco_inicio
+                        p_inicio := hueco_inicio + sectores_core + 1
+                        p_inicio := p_inicio + (ALINEA - p_inicio mod ALINEA) mod ALINEA
+                        p_sectores := hueco_sectores - (p_inicio - hueco_inicio)
+                        dd[0] := core_inicio
+                        dd[1] := p_inicio
+                        registra("instalar: junto a lo que hay: el resto del arranque (GRUB), en el sector %u del espacio sin usar; la partición nueva, desde el %u\n")
+                    fin
                     ; el sistema que ya había: su partición activa o, si no, la primera
                     para i desde 0 hasta 3 hacer
                         si mbr[446 + i * 16 + 4] <> 0 y mbr[446 + i * 16 + 4] <> 0x05 y mbr[446 + i * 16 + 4] <> 0x0F entonces
