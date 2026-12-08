@@ -32,7 +32,7 @@
 ; =============================================================================
 módulo Admtareas
 
-    importar Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj
+    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj
 
     ; ---- los colores (los de la casa, con contraste alto) ----
     constante BLANCO = 0xFFFFFF
@@ -127,6 +127,7 @@ módulo Admtareas
     variable ociosa_antes, tics_antes: nat32
     variable cpu_ahora: nat32                   ; % de este segundo
     variable vueltas: nat32
+    variable traza: bool
     variable cpu_nombre: arreglo [52] de byte
     variable cpu_mhz, cpu_núcleos, cpu_hilos: nat32
     variable cpu_dts: bool                      ; sabe dar la temperatura (Intel, el DTS)
@@ -517,6 +518,7 @@ módulo Admtareas
 
     función hace_lista()
         variable d, sel_clase, sel_dato: nat32
+        variable nb: arreglo [48] de byte
         sel_clase := 0
         sel_dato := 0
         si el_sel < n_els entonces
@@ -543,6 +545,18 @@ módulo Admtareas
             si els[d].clase = sel_clase y els[d].dato = sel_dato entonces el_sel := d fin
         fin
         firma_els := firma_ahora()
+        si traza entonces
+            para d desde 0 hasta n_els - 1 hacer
+                nombre_el(d, nb)
+                tomar_consola()
+                si els[d].clase = E_DISCO entonces
+                    imprimir3("tareas: rendimiento: %s, %s, %u MB\n", nat32(dirección(nb[0])), nat32(dirección(discos[els[d].dato].modelo[0])), discos[els[d].dato].sectores div (1048576 div discos[els[d].dato].bloque))
+                sino
+                    imprimir1("tareas: rendimiento: %s\n", nat32(dirección(nb[0])))
+                fin
+                soltar_consola()
+            fin
+        fin
     fin
 
     ; =========================================================================
@@ -609,6 +623,12 @@ módulo Admtareas
             fin
             e.h1[hpos] := v1
             e.h2[hpos] := v2
+            ; («tareastraza» en la línea del cargador: las pruebas) lo que se mueve, al puerto serie
+            si traza y (v1 <> 0 o v2 <> 0) y e.clase <> E_CPU y e.clase <> E_MEMORIA entonces
+                tomar_consola()
+                imprimir4("tareas: muestra %u/%u: %u y %u\n", e.clase, e.dato, v1, v2)
+                soltar_consola()
+            fin
             i := i + 1
         fin
         hpos := (hpos + 1) mod PUNTOS
@@ -1597,7 +1617,10 @@ módulo Admtareas
         si h > pantalla.alto - 34 - 40 entonces h := pantalla.alto - 34 - 40 fin
         v_admin := crear_ventana("Administrador de tareas", (pantalla.ancho - w) div 2, (pantalla.alto - 34 - h) div 2 - 14, w, h, FIJA, 0)
         si v_admin = 0 entonces devolver fin
-        si cpu_nombre[0] = 0 entonces mira_procesador() fin
+        si cpu_nombre[0] = 0 entonces
+            mira_procesador()
+            traza := buscar(línea_del_cargador(), "tareastraza") <> nulo
+        fin
         si no smbios_hecho entonces mira_smbios() fin
         pestaña := P_PROGRAMAS
         si p <= P_RENDIMIENTO entonces pestaña := p fin
