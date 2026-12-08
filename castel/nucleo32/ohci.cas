@@ -676,6 +676,12 @@ módulo Ohci
                 pon(c, d, P_PRSC)               ; (el aviso del anterior, borrado)
                 v := pulso_reinicio(c, d)
                 pulso := pulso + 1
+                ; (CD-USB-2.3) lo que dice el puerto tras cada uno del tren (los primeros), al registro
+                si trenes_vistos < 12 entonces
+                    tren_puerto[trenes_vistos] := c * 16 + p + pulso * 256
+                    tren_estado[trenes_vistos] := v
+                    trenes_vistos := trenes_vistos + 1
+                fin
             fin
             si v = 0xFFFFFFFF entonces devolver 0 fin
             ; (por si el último no ha acabado aún: hasta 400 ms más)
@@ -754,6 +760,8 @@ módulo Ohci
     ; para el registro (Usb.dice_rebotes).
     ; Da la velocidad (V_BAJA o V_PLENA), o 0. Con «usbcomo21», el de antes.
     público variable pulsos_vistos: nat32               ; cuántos se han guardado
+    público variable trenes_vistos: nat32               ; (y de los trenes de cinco, el reinicio de antes: cada uno de sus reinicios)
+    público variable tren_puerto, tren_estado: arreglo [12] de nat32
     público variable pulso_puerto, pulso_estado: arreglo [12] de nat32
     público función puerto_reinicia(c: nat32, p: nat32): nat32
         variable d, v, i, vez: nat32
