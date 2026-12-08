@@ -2130,7 +2130,10 @@ módulo Inicio
         si menú_prog = -2 entonces
             ; (MENÚ-BUSCAR) el del fondo del menú
             menú_prog := -1
-            si opción = 0 entonces abre_conf() fin
+            si opción = 0 entonces
+                si menú_abierto entonces cierra_inicio() fin     ; (la ventana, delante: no detrás del menú)
+                abre_conf()
+            fin
             si opción = 1 entonces Busqueda.borra_historial() fin
             devolver
         fin
