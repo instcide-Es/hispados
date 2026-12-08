@@ -1,4 +1,4 @@
-Hispa-Pentium @VERSION@ - la carpeta del NÚCLEO DE PRUEBAS (C:\PRUEBA)
+Hispa-Pentium @VERSION@ - la carpeta del núcleo de pruebas (C:\PRUEBA)
 
 Aquí va NUCLEO.BIN, el núcleo de pruebas. Si está, el menú de arranque del
 disco ofrece, en su segunda entrada, «NUCLEO DE PRUEBAS». La primera sigue

@@ -85,11 +85,19 @@ serie d1 | grep -a "cargador:\|unidades:" | cut -c1-200
 serie d1 | grep -q "asistente: el primer arranque" && ok "es el sistema instalado (sale el asistente del primer arranque)" || mal "no sale el asistente del primer arranque"
 sleep 6; $M d1.mon "screendump d1.ppm" quit > /dev/null 2>&1; wait $Q 2> /dev/null; convert d1.ppm d1.png 2> /dev/null; rm -f d1.ppm
 echo "-- 3. una memoria USB con \\PRUEBA\\NUCLEO.BIN: se copia sola al disco --"
-rm -f prueba-usb.img; truncate -s 32M prueba-usb.img; mformat -i prueba-usb.img -F -v PRUEBA ::
-mmd -i prueba-usb.img ::PRUEBA
+# (una memoria como las de verdad: tabla de particiones y una FAT16 desde 1 MiB)
+rm -f prueba-usb.img; truncate -s 64M prueba-usb.img
+python3 -I - prueba-usb.img <<'PY'
+import struct, sys
+f = open(sys.argv[1], 'r+b'); mbr = bytearray(512)
+mbr[446:462] = struct.pack('<BBBBBBBBII', 0x80, 0x20, 0x21, 0, 0x0E, 0xFE, 0xFF, 0xFF, 2048, 64 * 2048 - 2048)
+mbr[510:512] = b'\x55\xaa'; f.write(mbr); f.close()
+PY
+mformat -i prueba-usb.img@@1048576 -v PRUEBA ::
+mmd -i prueba-usb.img@@1048576 ::PRUEBA
 rm -f nucleo-prueba.bin; xorriso -osirrox on -indev ${CD:-cdusb2.iso} -extract /ESCRIT8.BIN nucleo-prueba.bin > /dev/null 2>&1; chmod u+w nucleo-prueba.bin
 printf 'DE-PRUEBAS' >> nucleo-prueba.bin          # (distinto del instalado)
-mcopy -i prueba-usb.img nucleo-prueba.bin ::PRUEBA/NUCLEO.BIN
+mcopy -i prueba-usb.img@@1048576 nucleo-prueba.bin ::PRUEBA/NUCLEO.BIN
 arranca_disco d2 200 -device pci-ohci,id=o -drive if=none,id=m,file=prueba-usb.img,format=raw -device usb-storage,bus=o.0,drive=m
 if espera d2 "prueba: el núcleo de pruebas de" 150; then ok "el núcleo de pruebas, copiado solo de la memoria"; else mal "no se copia el núcleo de pruebas"; fi
 serie d2 | grep -a "prueba:" | cut -c1-200
