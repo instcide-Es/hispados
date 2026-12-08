@@ -123,7 +123,7 @@ setsid bash $AQUI/q.sh raton 120 -device pci-ohci,id=o -drive if=none,id=m,file=
 Q=$!
 for i in $(seq 1 90); do grep -aq "escritorio: en marcha" raton.sal 2> /dev/null && break; sleep 1; done
 sleep 6
-python3 -I $AQUI/mon.py raton.mon "mouse_move 60 40" espera:0.5 "mouse_move 60 40" espera:0.5 "mouse_move -30 20" espera:12 quit > /dev/null 2>&1
+python3 -I $AQUI/mon.py raton.mon "mouse_move 60 40" espera:0.5 "mouse_move 60 40" espera:0.5 "mouse_move -30 20" espera:6 "mouse_move 20 20" espera:0.5 "mouse_move 20 -20" espera:14 quit > /dev/null 2>&1
 wait $Q 2> /dev/null
 mcopy -n -i raton.img@@1048576 ::ARRANQUE.TXT raton.arr 2> /dev/null; iconv -f CP437 -t UTF-8 raton.arr > raton.arr8 2> /dev/null
 if grep -q "informe de un ratón" raton.arr8; then ok "raton: llegan los informes del ratón USB ($(grep -c 'informe de un ratón' raton.arr8))"; else mal "raton: no llegan informes del ratón"; fi

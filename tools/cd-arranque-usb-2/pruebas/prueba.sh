@@ -40,5 +40,13 @@ case "$vistos" in *"|escritorio: en marcha|"*)
   echo "*** $N: el escritorio NO ha llegado";;
 esac
 [ "${DEJAR:-0}" = 1 ] && exit 0
+# (ARRANQUE.TXT se reescribe cada poco: que al parar no esté a medias, vacío)
+if [ -f $N.img ]; then
+  for i in 1 2 3 4 5 6 7 8; do
+    t=$(mdir -i $N.img@@1048576 ::ARRANQUE.TXT 2> /dev/null | awk '/ARRANQUE/ {print $3}')
+    [ -n "$t" ] && [ "$t" != 0 ] && break
+    sleep 1
+  done
+fi
 python3 -I $AQUI/mon.py $N.mon quit > /dev/null 2>&1
 wait $P 2>/dev/null

@@ -134,8 +134,22 @@ Los dos remedios del 2.1 no sirvieron, y lo que se creía se corrige aquí:
    HcControl operativa con PLE, CLE, BLE y 4:1: lo que manda la norma, y el
    registro lo confirma (B7h; 10799). Las veces que la BIOS la vuelve a
    tocar o hay que rearrancarla salen ahora en cada línea de tubería.
-4. «usbcomo21» (la entrada de reserva): los HID, el reinicio de los puertos
-   y el ritmo de las tuberías, como en el 2.1.
+4. Todo lo nuevo del 2.2 (los HID como Windows, el ritmo de las tuberías y
+   el reinicio de los puertos con paciencia) va con «hidwindows» en la línea
+   del núcleo; el CD lo lleva en todas sus entradas menos en la de reserva
+   («usbcomo21»). Sin él, el USB como en el 2.1: así las baterías de siempre
+   no cambian hasta verlo en el equipo. (Con el reinicio nuevo por omisión,
+   dos pruebas de pruebas_travelmate.sh perdían una tecla: teclean nada más
+   salir el indicador, mientras ACPI.BIN arranca, y con el arranque 1,5 s
+   más largo la cola de 16 teclas del teclado de QEMU se desbordaba; con
+   «sinacpi» no pasa. Es de los tiempos de la prueba, no del reinicio.)
+5. La sonda («sondaohci», en todas las entradas del CD): en cada OHCI, un
+   ED de entrada a la dirección 127 (nadie) y, si ya hay un aparato, a su
+   extremo 15 (que no tiene), en la tabla periódica y en la lista a granel:
+   código 5 (o 4) si la controladora lo atiende; F si no pasa por él. Al
+   arrancar, a los 45 s y a los 150 s. Dirá sin dudas si la ALi recorre la
+   lista periódica. (QEMU no apunta nada si no hay nadie en la dirección:
+   allí vale la del aparato de verdad, que da 4.)
 
 OTRAS OPCIONES NUEVAS DE LA LÍNEA DEL NÚCLEO
   solousb1           solo USB 1.1: las xHCI no se tocan y las EHCI se apartan
