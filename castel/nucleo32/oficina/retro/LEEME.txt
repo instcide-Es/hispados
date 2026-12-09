@@ -68,6 +68,12 @@ pruebas (09/12/2026, en el PC de Albinyana):
                 repetidos; EMITIDA1.CSV y EMITIDA5.CSV, lo que exportó aquel
                 Facturas; 2026001.TXT, la factura en texto), pluma/*.PLU y
                 cuentas/*.HOJ
+  hispa-pentium/ la oficina 2 de Hispa-Pentium (rama oficina-pentium), lo
+                que guardan sus programas al abrir las de arriba: CARTA.PLU
+                (Pluma 2), S.HOJ (Cuentas 2), PASE.hpre, CARTEL.hpub,
+                SOCIOS.sqlite y los libros de Facturas 2 (SERIE.fac, con la
+                serie de tres cifras que sigue; ANTES.fac, con la serie de las
+                de antes; RECIBIDA.fac, con una recibida). Hispa-64 los hereda.
 Para rehacerlas: en esas ramas, guardar los disquetes de las pruebas antes de
 que se borren (mcopy -s -n -i $T/f.img :: carpeta/).
 
