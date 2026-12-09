@@ -1,0 +1,13 @@
+HOJA 1
+M EUR
+L 2
+S Ventas
+V 1 1 0 0
+C A1 0 dos
+C B1 0 7
+C A3 0 uno
+S Hoja1
+C A2 0 uno
+C B2 0 =Ventas!b1*2
+C C2 0 =suma(Ventas!a1:b3)
+C A3 0 =A2

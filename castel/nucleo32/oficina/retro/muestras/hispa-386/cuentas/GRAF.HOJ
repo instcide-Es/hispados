@@ -1,0 +1,35 @@
+HOJA 1
+M EUR
+G 0 A1:D5 0
+T Zonas
+X Meses
+Y Miles
+C B1 0 Norte
+C C1 0 Sur
+C D1 0 Este
+C F1 0 x
+C G1 0 y
+C A2 0 Ene
+C B2 0 10
+C C2 0 4
+C D2 0 6
+C F2 0 1
+C G2 0 2
+C A3 0 Feb
+C B3 0 20
+C C3 0 8
+C D3 0 -5
+C F3 0 2
+C G3 0 4
+C A4 0 Mar
+C B4 0 15
+C C4 0 12
+C D4 0 9
+C F4 0 3
+C G4 0 6
+C A5 0 Abr
+C B5 0 30
+C C5 0 16
+C D5 0 3
+C F5 0 4
+C G5 0 8
