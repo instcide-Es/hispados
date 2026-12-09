@@ -19,6 +19,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdarg.h>
+#include <stdio.h>
 
 /* La convención de llamadas de Windows x64: todo lo que el driver llama y
  * todo lo que le llamamos va con ella. */
@@ -96,11 +97,37 @@ struct maquina {
     unsigned char *arena; size_t arena_n;              /* memoria fija y con física conocida */
     size_t trozo_seguido;                              /* lo que va seguido de verdad (2 MB) */
     struct { unsigned ancho, alto, paso; FISICA f; } arranque;  /* la pantalla del firmware, si la lleva esta tarjeta */
+    unsigned pantalla_an, pantalla_al;                 /* lo que mide la pantalla del sistema ahora (0: no se sabe) */
+    uint64_t memoria;                                  /* la del equipo, en octetos (0: no se sabe) */
+    int   (*pci_lee)(unsigned bus, unsigned df, unsigned despl, void *b, unsigned n);   /* la configuración PCI de cualquier aparato (NULL: solo la de la tarjeta) */
+    long  (*puerto)(unsigned puerto, int tam, int escribe, uint32_t v);   /* un puerto de E/S por el núcleo (NULL: directo) */
+    int   (*guarda)(const char *nombre, const void *d, size_t n);         /* un archivo en la memoria de pruebas (NULL: no hay) */
 };
 extern struct maquina *maq;
 int  maq_linux(unsigned fabricante, unsigned aparato);  /* 0 bien */
+int  maq_seca(unsigned fab, unsigned apa, unsigned subsis, unsigned rev, size_t arena);   /* una tarjeta de mentira, sin nada detrás */
+/* lo de la tarjeta al registro y al PnP: del .inf, los valores de su modelo (ntreg.c); devuelve cuántos */
+int  wd_tarjeta(const char *servicio, const char *inf, unsigned bus, unsigned df);
+/* Hispa-64 (la llamada 640): apuntarse (y quedar enjaulado), las tarjetas
+ * de pantalla que hay, y tomar una con «arena» octetos de memoria seguida */
+long wd640(long op, long a, long b, long c, long d);
+int  maq_hispa_apunta(void);
+int  maq_hispa_guarda(const char *nombre, const void *d, size_t n);
+int  maq_hispa_tarjeta(int k, unsigned *fab, unsigned *apa, unsigned *clase);   /* bus << 8 | df, o -1 */
+int  maq_hispa(int bdf, size_t arena);
+/* los archivos leídos antes de enjaularse (el .sys, el .inf...): wd_abre los
+ * da de la memoria; si no están, del disco (el banco de pruebas) */
+int  wd_precarga(const char *ruta);                     /* 0 bien */
+FILE *wd_abre(const char *ruta);
+const unsigned char *wd_octetos(const char *ruta, size_t *n);   /* NULL si no está precargado */
+const unsigned char *wd_octetos_nombre(const char *nombre, size_t *n);   /* por su nombre sin carpeta, sin distinguir mayúsculas */
+void wd_azar(void *d, size_t n);
+/* lo dicho, guardado en memoria; wd_guarda lo deja en WDDM.TXT (maq->guarda) */
+void wd_guarda(void);
 
 /* ---- el registro de lo que pasa ---- */
+extern int wd_vigila;                                   /* 1: con la memoria vigilada (qué toca el driver de lo que se le da) */
+void nt_vigila(void *p, size_t n, const char *nombre);
 extern int wd_charla;                                   /* 0 lo justo, 1 todo, 2 y lo que dice el driver */
 void wd_di(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void wd_traza(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -111,14 +138,24 @@ void wd_letras(char *d, size_t cabe, const WCHAR *w, size_t n);   /* UTF-16 a te
 void *ar_pide(size_t n, size_t alin, int seguido);
 void  ar_suelta(void *p);
 size_t ar_usado(void);
+size_t ar_mide(const void *p);
 
 /* ---- el cargador de PE ---- */
 struct imagen {
     unsigned char *base; size_t tam; uint64_t base_pedida;
     PVOID entrada;
-    int n_imp, n_faltan;
+    int n_imp, n_faltan, n_compromiso;
     char nombre[64];
+    void **imp_dinamica; int n_dinamicas;               /* las pedidas por su nombre al correr (MmGetSystemRoutineAddress) */
+    char **imp_nombre; unsigned *imp_cuenta;           /* de cada importación: su nombre y las veces que el driver la ha llamado */
 };
+extern int wd_ultimas;                                 /* cuántas de las últimas llamadas se dicen al acabar */
+extern volatile int pe_ultima;                         /* la última importación llamada (su índice), o -1 */
+void pe_ultimas(struct imagen *im, int cuantas);       /* las últimas llamadas, por orden */
+void *pe_paso_nombre(const char *nombre, void *destino);
+void pe_usadas(struct imagen *im);                     /* dice cuáles ha usado el driver */
+int  nt_compromiso(const char *nombre);                /* 1 si la que damos es «de compromiso» */
+int  nt_es_dato(const char *nombre);                   /* 1 si lo que se exporta con ese nombre es un dato, no una función */
 typedef void *(*busca_fn)(const char *dll, const char *nombre);
 int  pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar);
 extern const char *pe_error;
@@ -128,6 +165,7 @@ void *nt_busca(const char *dll, const char *nombre);
 void  nt_hilo_prepara(void);                            /* GS: el KPCR de mentira, en cada hilo */
 void  nt_inicia(void);
 void  nt_imagen(void *base, size_t tam);
+void  nt_imagen2(struct imagen *im);                    /* y con sus importaciones: para decir en cuál iba si falla */
 int   nt_registro_inf(const char *ruta_inf);            /* las claves HKR del .inf */
 void  nt_registro_pon(const char *nombre, ULONG v);
 extern int nt_n_exporta;
@@ -138,11 +176,15 @@ KIRQL nt_irql(void); void nt_pon_irql(KIRQL q);
 
 /* ---- dxgkrnl mínimo: solo pantalla ---- */
 struct modo { unsigned ancho, alto, paso; };
-int  dx_arranca(struct imagen *im, const char *servicio);        /* DriverEntry … StartDevice */
+int  dx_arranca(struct imagen *im, const char *servicio);        /* DriverEntry … StartDevice; 0 bien, 1 es un driver completo, -1 mal */
 int  dx_modos(struct modo *m, int cabe);                         /* los que ofrece el driver */
 int  dx_pon_modo(unsigned ancho, unsigned alto);                 /* CommitVidPn */
 int  dx_pinta(const void *px, unsigned ancho, unsigned alto, unsigned paso,
               int x0, int y0, int x1, int y1);                   /* PresentDisplayOnly */
 void dx_para(void);
 extern char dx_resumen[512];
+extern const char *wd_paso;                             /* en qué paso va (para decirlo si se pasa el tiempo) */
+void wd_completo_para(void);
+extern NTSTATUS dx_entrada;                              /* lo que devolvió DriverEntry */
+int  wd_completo(struct imagen *im, const char *servicio, const char *inf);   /* un driver completo (W2) */
 #endif

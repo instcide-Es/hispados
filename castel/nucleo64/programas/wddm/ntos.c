@@ -7,9 +7,10 @@
  * de dentro es nuestro. Lo que un driver hace «de núcleo» y aquí no se
  * puede (CR8 = el IRQL, cli/sti, hlt, rdmsr) se atrapa y se simula.
  *
- * Lo que hay hoy es lo que pide viogpudo.sys (54 funciones) y poco más. La
- * tabla del final dice cuáles: el informe «pide N, faltan estas» sale de
- * ahí.
+ * Aquí está lo que pide viogpudo.sys (54 funciones), la memoria vigilada y
+ * lo atrapado; lo que pide de más un driver grande, en ntos2.c, ntos3.c,
+ * ntreg.c y ntio.c. De las tablas de todos sale el informe «pide N, faltan
+ * estas».
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -25,12 +26,66 @@
 #include <sys/mman.h>
 #include <sys/syscall.h>
 #include "wd.h"
-#define LONG_PTR_ int64_t
+#include "nt.h"
 
 /* ---- el IRQL de cada hilo y el KPCR de mentira (GS) ---- */
-static __thread KIRQL irql_;
+__thread KIRQL irql_;
 KIRQL nt_irql(void) { return irql_; }
 void nt_pon_irql(KIRQL q) { irql_ = q; }
+
+/* ---- la memoria vigilada (decisión de Carlos del 09/12/2026: se puede
+ * mirar QUÉ toca el driver mientras corre, sin desensamblarlo) ----
+ * Un trozo de memoria que se le da al driver «sin permiso»: cada vez que lo
+ * toca, el procesador se para; se apunta qué desplazamiento ha tocado (y si
+ * ha sido leer o escribir), se le deja pasar esa instrucción sola (paso a
+ * paso) y se vuelve a cerrar. Así se sabe qué campos mira de las cosas de
+ * Windows que no están documentadas (el hilo, el proceso...) o qué
+ * registros de la tarjeta toca y en qué orden. Con «--vigila». */
+int wd_vigila;
+static unsigned char *im_base; static size_t im_tam;
+static const char *nt_donde(const unsigned char *p);
+#define VIG_MAX 96
+static struct { unsigned char *p; size_t n; const char *nombre; unsigned vistos; uint32_t visto[64]; } vig[VIG_MAX]; static int n_vig;
+static __thread int vig_pendiente = -1; static __thread unsigned char *vig_pagina;
+void nt_vigila(void *p, size_t n, const char *nombre)
+{
+    if (!wd_vigila || n_vig >= VIG_MAX || ((uintptr_t)p & 0xFFF)) return;
+    n = (n + 0xFFF) & ~(size_t)0xFFF;
+    if (mprotect(p, n, PROT_NONE)) return;
+    vig[n_vig].p = p; vig[n_vig].n = n; vig[n_vig].nombre = nombre; n_vig++;
+}
+/* en un fallo de memoria: 1 si era de un trozo vigilado (y se deja pasar esa instrucción) */
+static int vig_fallo(void *dir, greg_t *g, const char *donde)
+{
+    for (int i = 0; i < n_vig; i++) {
+        unsigned char *a = dir;
+        if (a < vig[i].p || a >= vig[i].p + vig[i].n) continue;
+        uint32_t d = (uint32_t)(a - vig[i].p); int escribe = (g[REG_ERR] & 2) != 0, nuevo = 1;
+        uint32_t clave = d << 1 | (uint32_t)escribe;
+        for (unsigned k = 0; k < vig[i].vistos && k < 64; k++) if (vig[i].visto[k] == clave) nuevo = 0;
+        if (wd_vigila >= 3) nuevo = 1;                    /* todos los accesos, por orden (para seguir una tabla) */
+        if (nuevo && !((unsigned char *)g[REG_RIP] >= im_base && (unsigned char *)g[REG_RIP] < im_base + im_tam)) nuevo = 0;   /* solo lo que toca el driver, no lo nuestro */
+        if (nuevo) {
+            if (vig[i].vistos < 64) vig[i].visto[vig[i].vistos] = clave;
+            vig[i].vistos++;
+            if (vig[i].vistos <= 64 || wd_vigila >= 3) wd_di("  [vigilado] el driver %s %s+%Xh (%s)", escribe ? "escribe en" : "lee", vig[i].nombre, d, donde);
+        }
+        vig_pagina = (unsigned char *)((uintptr_t)a & ~(uintptr_t)0xFFF);
+        mprotect(vig_pagina, 0x2000 <= (size_t)(vig[i].p + vig[i].n - vig_pagina) ? 0x2000 : 0x1000, PROT_READ | PROT_WRITE);
+        vig_pendiente = i;
+        g[REG_EFL] |= 0x100;                              /* una instrucción, y a pararse otra vez */
+        return 1;
+    }
+    return 0;
+}
+static int vig_paso(greg_t *g)
+{
+    if (vig_pendiente < 0) return 0;
+    int i = vig_pendiente; vig_pendiente = -1;
+    mprotect(vig_pagina, 0x2000 <= (size_t)(vig[i].p + vig[i].n - vig_pagina) ? 0x2000 : 0x1000, PROT_NONE);
+    g[REG_EFL] &= ~0x100ll;
+    return 1;
+}
 
 void nt_hilo_prepara(void)
 {
@@ -41,6 +96,8 @@ void nt_hilo_prepara(void)
     if (b == MAP_FAILED) wd_muere("sin memoria para el bloque del procesador");
     uint64_t yo = (uint64_t)(uintptr_t)b, prcb = yo + 0x180, hilo = yo + 0x8000;
     memcpy(b + 0x18, &yo, 8); memcpy(b + 0x20, &prcb, 8); memcpy(b + 0x188, &hilo, 8);
+    nt_vigila(b + 0x8000, 0x8000, "el hilo (KTHREAD)");
+    if (wd_vigila > 1) nt_vigila(b, 0x8000, "el bloque del procesador (KPCR; el KPRCB, en +180h)");
 #ifdef SYS_arch_prctl
     if (syscall(SYS_arch_prctl, 0x1001 /* ARCH_SET_GS */, yo) != 0)
         wd_muere("no se puede poner GS (arch_prctl): %s", strerror(errno));
@@ -50,14 +107,40 @@ void nt_hilo_prepara(void)
 /* Las instrucciones de núcleo: se simulan. Solo se mira la instrucción en
  * la que el procesador se ha parado (como hace cualquier máquina virtual). */
 /* para decir dónde ha sido: dentro del driver (y a cuánto de su principio) o fuera */
-static unsigned char *im_base; static size_t im_tam;
+static struct imagen *im_actual;
 void nt_imagen(void *base, size_t tam) { im_base = base; im_tam = tam; }
+void nt_imagen2(struct imagen *im) { im_actual = im; nt_imagen(im->base, im->tam); }
 static const char *nt_donde(const unsigned char *p)
 {
     static char t[64];
     if (p >= im_base && p < im_base + im_tam) snprintf(t, sizeof t, "dentro del driver, +%zXh", (size_t)(p - im_base));
     else snprintf(t, sizeof t, "fuera del driver");
     return t;
+}
+/* Lo «de núcleo» que hace el driver y aquí se simula, dicho (las primeras
+ * veces de cada cosa): qué registro del procesador o qué puerto toca. */
+static void priv_dice(const char *que, unsigned cual, int escribe, uint64_t v, const unsigned char *ip)
+{
+    static struct { const char *que; unsigned cual; int escribe; unsigned veces; } vistos[96]; static int n;
+    if (wd_charla < 1) return;
+    for (int i = 0; i < n; i++) if (vistos[i].que == que && vistos[i].cual == cual && vistos[i].escribe == escribe) { vistos[i].veces++; return; }
+    if (n >= 96) return;
+    vistos[n].que = que; vistos[n].cual = cual; vistos[n].escribe = escribe; vistos[n].veces = 1; n++;
+    wd_di("  [de núcleo] el driver %s %s %Xh%s%llXh", escribe ? "escribe" : "lee", que, cual, escribe ? " <- " : " = ", (unsigned long long)v);
+}
+/* Los registros «de modelo» (MSR) que lee un driver: se le da lo que diría un PC corriente, sin leer los de verdad
+ * (un programa no puede). Lo que no se conoce, cero. */
+static uint64_t msr_lee(uint32_t n)
+{
+    switch (n) {
+    case 0x1B: return 0xFEE00900;                         /* IA32_APIC_BASE: el APIC, encendido, en su sitio; procesador de arranque */
+    case 0xC0000080: return 0xD01;                        /* EFER: 64 bits, NX y SYSCALL */
+    case 0x10: { uint32_t a, d; __asm__ volatile("rdtsc" : "=a"(a), "=d"(d)); return (uint64_t)d << 32 | a; }   /* el contador de tiempo */
+    case 0x277: return 0x0007040600070406ull;             /* PAT: el de serie */
+    case 0x2FF: return 0xC06;                             /* MTRR por omisión: encendidos, caché normal */
+    case 0xFE: return 0x508;                              /* MTRRCAP */
+    }
+    return 0;
 }
 static int reg_de(int n)
 {
@@ -70,7 +153,11 @@ static void al_tropezar(int s, siginfo_t *si, void *uc_)
     ucontext_t *uc = uc_;
     greg_t *g = uc->uc_mcontext.gregs;
     unsigned char *p = (unsigned char *)g[REG_RIP];
+    if (s == SIGTRAP && vig_paso(g)) return;
     if (s == SIGTRAP) { wd_di("el driver ha pasado por un punto de ruptura (int 3) en %p: se sigue", (void *)p); return; }
+    if (s == SIGSEGV && n_vig && vig_fallo(si->si_addr, g, nt_donde(p))) return;
+    /* la página de datos compartidos de Windows (FFFFF78000000000h): a la copia nuestra, y se repite la instrucción */
+    if (s == SIGSEGV && nt_kuser_arregla(g)) return;
     if (s == SIGSEGV && (si->si_code == SEGV_MAPERR || si->si_code == SEGV_ACCERR)) goto fuera;   /* un acceso a memoria de verdad */
     {
         unsigned char *q = p; int rex = 0, candado = 0;
@@ -81,15 +168,55 @@ static void al_tropezar(int s, siginfo_t *si, void *uc_)
             if (candado && cr == 0) cr = 8;
             if (q[1] == 0x20) g[reg_de(r)] = cr == 8 ? irql_ : cr == 0 ? 0x80050033 : cr == 4 ? 0x3506F8 : 0;
             else if (cr == 8) irql_ = (KIRQL)(g[reg_de(r)] & 15);
+            if (cr != 8) priv_dice("CR", (unsigned)cr, q[1] == 0x22, q[1] == 0x22 ? (uint64_t)g[reg_de(r)] : (uint64_t)g[reg_de(r)], p);
             g[REG_RIP] = (greg_t)(q + 3); return;
         }
         if (!rex && !candado && (*q == 0xFA || *q == 0xFB || *q == 0xF4)) { g[REG_RIP] = (greg_t)(q + 1); return; }  /* cli, sti, hlt */
         if (!rex && !candado && q[0] == 0xCD && q[1] == 0x29)                        /* int 29h: el driver se para él mismo */
             wd_muere("el driver se ha parado él mismo por una comprobación suya (fastfail %llu) en %s", (unsigned long long)g[REG_RCX], nt_donde(p));
-        if (q[0] == 0x0F && q[1] == 0x32) { g[REG_RAX] = 0; g[REG_RDX] = 0; g[REG_RIP] = (greg_t)(q + 2); return; }   /* rdmsr */
-        if (q[0] == 0x0F && q[1] == 0x30) { g[REG_RIP] = (greg_t)(q + 2); return; }                                 /* wrmsr */
+        /* in y out (E4 a E7 con el puerto detrás; EC a EF con el puerto en DX;
+         * con 66h delante, de 16 bits): por el núcleo, que solo deja los de la tarjeta */
+        if (maq && maq->puerto && !rex && !candado) {
+            unsigned char *o = q; int dieciseis = 0;
+            if (*o == 0x66) { dieciseis = 1; o++; }
+            if ((*o & 0xF4) == 0xE4) {
+                int con_dx = *o & 8, sale = *o & 2, tam = (*o & 1) ? (dieciseis ? 2 : 4) : 1;
+                unsigned puerto = con_dx ? (unsigned)(g[REG_RDX] & 0xFFFF) : o[1];
+                uint64_t masc = tam == 1 ? 0xFF : tam == 2 ? 0xFFFF : 0xFFFFFFFFull;
+                long v = maq->puerto(puerto, tam, sale != 0, (uint32_t)(g[REG_RAX] & masc));
+                priv_dice("puerto", puerto, sale != 0, sale ? (uint64_t)g[REG_RAX] & masc : (uint64_t)v & masc, p);
+                if (v < 0 && v > -4096) { wd_traza("nt: el puerto %Xh no es de la tarjeta: no se toca (%s; se le da todo unos)", puerto, sale ? "escribir" : "leer"); v = (long)masc; }
+                if (!sale) g[REG_RAX] = tam == 4 ? (greg_t)((uint64_t)v & masc) : (greg_t)(((uint64_t)g[REG_RAX] & ~masc) | ((uint64_t)v & masc));
+                g[REG_RIP] = (greg_t)(o + (con_dx ? 1 : 2)); return;
+            }
+        }
+        if (q[0] == 0x0F && q[1] == 0x32) {                                             /* rdmsr */
+            uint64_t v = msr_lee((uint32_t)g[REG_RCX]);
+            priv_dice("MSR", (unsigned)g[REG_RCX], 0, v, p);
+            g[REG_RAX] = (greg_t)(v & 0xFFFFFFFF); g[REG_RDX] = (greg_t)(v >> 32); g[REG_RIP] = (greg_t)(q + 2); return;
+        }
+        if (q[0] == 0x0F && q[1] == 0x30) {                                             /* wrmsr: no se escribe nada */
+            priv_dice("MSR", (unsigned)g[REG_RCX], 1, (uint64_t)(g[REG_RAX] & 0xFFFFFFFF) | (uint64_t)g[REG_RDX] << 32, p);
+            g[REG_RIP] = (greg_t)(q + 2); return;
+        }
+        if (q[0] == 0x0F && q[1] == 0x01 && q[2] == 0xD0) {                             /* xgetbv como instrucción de núcleo (no debería pararse) */
+            g[REG_RAX] = 7; g[REG_RDX] = 0; g[REG_RIP] = (greg_t)(q + 3); return;
+        }
     }
 fuera:
+    if (im_actual) {
+        /* dónde iba: la última función de Windows que llamó, y las direcciones de vuelta de la pila que caen dentro del driver */
+        pe_ultimas(im_actual, 24);
+        char l[400]; size_t k = 0; uint64_t *pila = (uint64_t *)g[REG_RSP];
+        for (int i = 0; i < 512 && k < 340; i++) {
+            uint64_t v = pila[i];
+            if (v >= (uint64_t)(uintptr_t)im_base && v < (uint64_t)(uintptr_t)im_base + im_tam) k += (size_t)snprintf(l + k, sizeof l - k, " +%llXh", (unsigned long long)(v - (uint64_t)(uintptr_t)im_base));
+            if (((uint64_t)(uintptr_t)&pila[i + 1] & 0xFFF) == 0 && i > 64) break;       /* sin pasar a otra página a ciegas */
+        }
+        if (k) wd_di("  en la pila, direcciones del driver (de dentro afuera):%s", l);
+        wd_di("  registros: rax=%llX rbx=%llX rcx=%llX rdx=%llX rsi=%llX rdi=%llX r8=%llX r9=%llX", (unsigned long long)g[REG_RAX], (unsigned long long)g[REG_RBX],
+              (unsigned long long)g[REG_RCX], (unsigned long long)g[REG_RDX], (unsigned long long)g[REG_RSI], (unsigned long long)g[REG_RDI], (unsigned long long)g[REG_R8], (unsigned long long)g[REG_R9]);
+    }
     if (wd_charla >= 2)
         wd_di("  parada: señal %d, código %d; la instrucción: %02X %02X %02X %02X %02X %02X %02X %02X; rax=%llX rcx=%llX rdx=%llX",
               s, si->si_code, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7],
@@ -99,46 +226,72 @@ fuera:
 }
 
 /* ---- sucesos, hilos y esperas: un cerrojo y una condición para todos ---- */
-static pthread_mutex_t ob_m = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t ob_c;
-#define T_AVISO 0       /* NotificationEvent */
-#define T_SINC  1       /* SynchronizationEvent */
-#define T_HILO  6
+pthread_mutex_t ob_m = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t ob_c;
 struct hilo { CABECERA c; pthread_t t; MS void (*rutina)(PVOID); PVOID ctx; };
+static __thread struct hilo *este_hilo;
+/* el hilo de ahora, como «objeto» (para los mutantes y PsGetCurrentThreadId): el
+ * del driver si lo es; si no, el bloque de mentira que hay en GS:188h */
+PVOID nt_hilo_actual(void)
+{
+    if (este_hilo) return este_hilo;
+    PVOID h; __asm__ volatile("mov %%gs:0x188, %0" : "=r"(h)); return h;
+}
+/* ¿está «señalado» para el que espera? (con ob_m tomado) */
+int ob_listo(CABECERA *c)
+{
+    if (c->Type == T_MUTANTE) return c->SignalState == 1 || ((struct mutante *)c)->dueno == nt_hilo_actual();
+    return c->SignalState > 0;
+}
+/* el que esperaba se lo lleva (con ob_m tomado) */
+void ob_toma(CABECERA *c)
+{
+    switch (c->Type) {
+    case T_SINC: case T_RELOJ_SINC: c->SignalState = 0; break;
+    case T_MUTANTE: c->SignalState--; ((struct mutante *)c)->dueno = nt_hilo_actual(); break;
+    case T_SEMAFORO: c->SignalState--; break;
+    }
+}
+void ob_fecha(struct timespec *hasta, const LONGLONG *plazo)
+{
+    /* negativo: desde ahora, en unidades de 100 ns; positivo: una hora
+     * absoluta (desde 1601): lo que falte desde ahora */
+    LONGLONG cien = *plazo < 0 ? -*plazo : *plazo - nt_ahora_1601();
+    if (cien < 0) cien = 0;
+    clock_gettime(CLOCK_MONOTONIC, hasta);
+    hasta->tv_sec += cien / 10000000; hasta->tv_nsec += (long)(cien % 10000000) * 100;
+    if (hasta->tv_nsec >= 1000000000L) { hasta->tv_sec++; hasta->tv_nsec -= 1000000000L; }
+}
 
-static MS void KeInitializeEvent(KEVENT *e, int tipo, BOOLEAN puesto)
+MS void KeInitializeEvent(KEVENT *e, int tipo, BOOLEAN puesto)
 {
     memset(e, 0, sizeof *e); e->Type = (UCHAR)tipo; e->Size = sizeof *e / 4; e->SignalState = puesto;
     e->Espera.Flink = e->Espera.Blink = &e->Espera;
 }
-static MS LONG KeSetEvent(KEVENT *e, LONG inc, BOOLEAN espera)
+MS LONG KeSetEvent(KEVENT *e, LONG inc, BOOLEAN espera)
 {
     pthread_mutex_lock(&ob_m); LONG a = e->SignalState; e->SignalState = 1;
     pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); return a;
 }
 static MS void KeClearEvent(KEVENT *e) { pthread_mutex_lock(&ob_m); e->SignalState = 0; pthread_mutex_unlock(&ob_m); }
-static MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, LONGLONG *plazo)
+MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, LONGLONG *plazo)
 {
     CABECERA *c = o; NTSTATUS r = STATUS_SUCCESS;
     struct timespec hasta;
-    if (plazo) {
-        LONGLONG cien = *plazo < 0 ? -*plazo : 0;       /* negativo: desde ahora, en 100 ns */
-        clock_gettime(CLOCK_MONOTONIC, &hasta);
-        hasta.tv_sec += cien / 10000000; hasta.tv_nsec += (long)(cien % 10000000) * 100;
-        if (hasta.tv_nsec >= 1000000000L) { hasta.tv_sec++; hasta.tv_nsec -= 1000000000L; }
-    }
+    if (plazo) ob_fecha(&hasta, plazo);
     pthread_mutex_lock(&ob_m);
-    while (c->SignalState <= 0) {
+    while (!ob_listo(c)) {
         if (!plazo) pthread_cond_wait(&ob_c, &ob_m);
-        else if (pthread_cond_timedwait(&ob_c, &ob_m, &hasta) == ETIMEDOUT && c->SignalState <= 0) { r = STATUS_TIMEOUT; break; }
+        else if (pthread_cond_timedwait(&ob_c, &ob_m, &hasta) == ETIMEDOUT && !ob_listo(c)) { r = STATUS_TIMEOUT; break; }
     }
-    if (r == STATUS_SUCCESS && c->Type == T_SINC) c->SignalState = 0;
+    if (r == STATUS_SUCCESS) ob_toma(c);
     pthread_mutex_unlock(&ob_m);
     return r;
 }
 static MS NTSTATUS KeDelayExecutionThread(int modo, BOOLEAN alerta, LONGLONG *plazo)
 {
-    LONGLONG cien = plazo && *plazo < 0 ? -*plazo : 0;
+    LONGLONG cien = plazo ? (*plazo < 0 ? -*plazo : *plazo - nt_ahora_1601()) : 0;
+    if (cien < 0) cien = 0;
     struct timespec t = { cien / 10000000, (long)(cien % 10000000) * 100 };
     nanosleep(&t, NULL); return STATUS_SUCCESS;
 }
@@ -154,7 +307,6 @@ static void *hilo_entra(void *v)
     pthread_mutex_lock(&ob_m); h->c.SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
     return NULL;
 }
-static __thread struct hilo *este_hilo;
 static void *hilo_entra2(void *v) { este_hilo = v; return hilo_entra(v); }
 static MS NTSTATUS PsCreateSystemThread(HANDLE *h, ULONG acceso, PVOID atr, HANDLE proc, PVOID id, MS void (*rutina)(PVOID), PVOID ctx)
 {
@@ -179,47 +331,55 @@ static MS NTSTATUS ObReferenceObjectByHandle(HANDLE h, ULONG acc, PVOID tipo, in
     *o = h; return STATUS_SUCCESS;                       /* nuestros «handles» son el objeto mismo */
 }
 static MS LONG_PTR_ ObfDereferenceObject(PVOID o);
-static MS NTSTATUS ZwClose(HANDLE h) { return STATUS_SUCCESS; }
 
 /* ---- IRQL y cerrojos de espera activa ---- */
 static MS KIRQL KeGetCurrentIrql(void) { return irql_; }
 static MS void KeInitializeSpinLock(ULONG_PTR *c) { *c = 0; }
-static void toma(ULONG_PTR *c) { while (__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
-static MS KIRQL KeAcquireSpinLockRaiseToDpc(ULONG_PTR *c) { KIRQL a = irql_; irql_ = 2; toma(c); return a; }
+void nt_toma(ULONG_PTR *c) { while (__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
+static MS KIRQL KeAcquireSpinLockRaiseToDpc(ULONG_PTR *c) { KIRQL a = irql_; irql_ = 2; nt_toma(c); return a; }
 static MS void KeReleaseSpinLock(ULONG_PTR *c, KIRQL q) { __atomic_store_n(c, 0, __ATOMIC_RELEASE); irql_ = q; }
-static MS void KeAcquireSpinLockAtDpcLevel(ULONG_PTR *c) { toma(c); }
+static MS void KeAcquireSpinLockAtDpcLevel(ULONG_PTR *c) { nt_toma(c); }
 static MS void KeReleaseSpinLockFromDpcLevel(ULONG_PTR *c) { __atomic_store_n(c, 0, __ATOMIC_RELEASE); }
 static MS LIST_ENTRY *ExInterlockedInsertTailList(LIST_ENTRY *cab, LIST_ENTRY *e, ULONG_PTR *c)
 {
-    toma(c);
+    nt_toma(c);
     LIST_ENTRY *ult = cab->Blink, *r = ult == cab ? NULL : ult;
     e->Flink = cab; e->Blink = ult; ult->Flink = e; cab->Blink = e;
     __atomic_store_n(c, 0, __ATOMIC_RELEASE); return r;
 }
 static MS LIST_ENTRY *ExInterlockedRemoveHeadList(LIST_ENTRY *cab, ULONG_PTR *c)
 {
-    toma(c);
+    nt_toma(c);
     LIST_ENTRY *e = cab->Flink;
     if (e == cab) e = NULL; else { cab->Flink = e->Flink; e->Flink->Blink = cab; }
     __atomic_store_n(c, 0, __ATOMIC_RELEASE); return e;
 }
 void dx_espera_dpc(void);
-static MS void KeFlushQueuedDpcs(void) { dx_espera_dpc(); }
+static MS void KeFlushQueuedDpcs(void) { dx_espera_dpc(); nt2_espera_dpc(); }
 static MS void KeBugCheck(ULONG c) { wd_muere("el driver ha pedido parar el sistema (KeBugCheck %08X)", c); }
 static MS void KeBugCheckEx(ULONG c, ULONG_PTR a, ULONG_PTR b, ULONG_PTR d, ULONG_PTR e)
 { wd_muere("el driver ha pedido parar el sistema (KeBugCheckEx %08X: %llX %llX %llX %llX)", c, (unsigned long long)a, (unsigned long long)b, (unsigned long long)d, (unsigned long long)e); }
 
 /* ---- memoria ---- */
-static MS PVOID ExAllocatePoolWithTag(int tipo, SIZE_T n, ULONG marca) { return ar_pide(n ? n : 1, n >= 4096 ? 4096 : 16, 0); }
-static MS void ExFreePoolWithTag(PVOID p, ULONG marca) { ar_suelta(p); }
-static MS PVOID ExAllocatePool2(ULONGLONG fl, SIZE_T n, ULONG marca) { return ar_pide(n ? n : 1, n >= 4096 ? 4096 : 16, 0); }
+MS PVOID ExAllocatePoolWithTag(int tipo, SIZE_T n, ULONG marca) { return ar_pide(n ? n : 1, n >= 4096 ? 4096 : 16, 0); }
+MS void ExFreePoolWithTag(PVOID p, ULONG marca)
+{
+    if (wd_charla >= 3) wd_di("nt: ExFreePoolWithTag(%p: %zu octetos)", p, ar_mide(p));
+    ar_suelta(p);
+}
+static MS PVOID ExAllocatePool2(ULONGLONG fl, SIZE_T n, ULONG marca)
+{
+    PVOID p = ar_pide(n ? n : 1, n >= 4096 ? 4096 : 16, 0);
+    if (wd_charla >= 3) wd_di("nt: ExAllocatePool2(%llXh, %llu, «%.4s») = %p (IRQL %u)", (unsigned long long)fl, (unsigned long long)n, (const char *)&marca, p, irql_);
+    return p;
+}
 static MS void ExFreePool(PVOID p) { ar_suelta(p); }
 static MS PVOID MmAllocateContiguousMemory(SIZE_T n, FISICA tope) { return ar_pide(n, 4096, 1); }
 static MS void MmFreeContiguousMemory(PVOID p) { ar_suelta(p); }
 /* Lo físico solo de la arena. Fuera de ella no hay dirección que dar, y
  * darle 0 al driver sería que la tarjeta escribiera por DMA en el marco
  * físico 0 del equipo: se para el driver con su porqué. */
-static MS FISICA MmGetPhysicalAddress(PVOID v)
+MS FISICA MmGetPhysicalAddress(PVOID v)
 {
     FISICA f = maq ? maq->fisica(v) : 0;
     if (!f) wd_muere("MmGetPhysicalAddress(%p): no es memoria dada al driver (no tiene dirección física que dar)", v);
@@ -261,8 +421,8 @@ static MS void MmUnlockPages(MDL *m) { m->MdlFlags &= ~0x0002; }
 static MS void MmBuildMdlForNonPagedPool(MDL *m) { MmProbeAndLockPages(m, 0, 0); m->MdlFlags |= 0x0004; }
 
 /* ---- cadenas ---- */
-static size_t wlargo(const WCHAR *w) { size_t n = 0; while (w && w[n]) n++; return n; }
-static MS void RtlInitUnicodeString(UNICODE_STRING *u, const WCHAR *w)
+size_t wlargo(const WCHAR *w) { size_t n = 0; while (w && w[n]) n++; return n; }
+MS void RtlInitUnicodeString(UNICODE_STRING *u, const WCHAR *w)
 { size_t n = wlargo(w) * 2; u->Buffer = (WCHAR *)w; u->Length = (USHORT)n; u->MaximumLength = (USHORT)(w ? n + 2 : 0); }
 static MS void RtlInitAnsiString(ANSI_STRING *a, const char *s)
 { size_t n = s ? strlen(s) : 0; a->Buffer = (char *)s; a->Length = (USHORT)n; a->MaximumLength = (USHORT)(s ? n + 1 : 0); }
@@ -287,17 +447,16 @@ static MS NTSTATUS RtlIntegerToUnicodeString(ULONG v, ULONG base, UNICODE_STRING
     if (u->MaximumLength >= n * 2 + 2) u->Buffer[n] = 0;
     return STATUS_SUCCESS;
 }
-static void de_u(char *d, size_t cabe, const UNICODE_STRING *u) { wd_letras(d, cabe, u ? u->Buffer : NULL, u ? u->Length / 2u : 0); }
+void de_u(char *d, size_t cabe, const UNICODE_STRING *u) { wd_letras(d, cabe, u ? u->Buffer : NULL, u ? u->Length / 2u : 0); }
 
 /* el «printf» de Windows: una sola vuelta para el de letras anchas y el
  * estrecho. Saca caracteres por «pon». */
-struct sal { WCHAR *w; char *c; size_t cabe, n; };
 static void pon(struct sal *s, unsigned ch)
 {
     if (s->n + 1 < s->cabe) { if (s->w) s->w[s->n] = (WCHAR)ch; else s->c[s->n] = (char)ch; }
     s->n++;
 }
-static void formato(struct sal *s, int ancho, const void *fmt_, __builtin_ms_va_list ap)
+void nt_formato(struct sal *s, int ancho, const void *fmt_, __builtin_ms_va_list ap)
 {
     const WCHAR *fw = ancho ? fmt_ : NULL; const char *fc = ancho ? NULL : fmt_;
     #define SIG() (ancho ? (unsigned)*fw++ : (unsigned)(unsigned char)*fc++)
@@ -352,22 +511,22 @@ static void formato(struct sal *s, int ancho, const void *fmt_, __builtin_ms_va_
     }
     #undef SIG
 }
-static MS int ms_vsnwprintf(WCHAR *d, size_t cabe, const WCHAR *fmt, __builtin_ms_va_list ap)
+MS int ms_vsnwprintf(WCHAR *d, size_t cabe, const WCHAR *fmt, __builtin_ms_va_list ap)
 {
-    struct sal s = { d, NULL, cabe + 1, 0 }; formato(&s, 1, fmt, ap);
+    struct sal s = { d, NULL, cabe + 1, 0 }; nt_formato(&s, 1, fmt, ap);
     if (s.n < cabe) d[s.n] = 0;
     return s.n <= cabe ? (int)s.n : -1;
 }
-static MS int ms_vsnprintf(char *d, size_t cabe, const char *fmt, __builtin_ms_va_list ap)
+MS int ms_vsnprintf(char *d, size_t cabe, const char *fmt, __builtin_ms_va_list ap)
 {
-    struct sal s = { NULL, d, cabe + 1, 0 }; formato(&s, 0, fmt, ap);
+    struct sal s = { NULL, d, cabe + 1, 0 }; nt_formato(&s, 0, fmt, ap);
     if (s.n < cabe) d[s.n] = 0;
     return s.n <= cabe ? (int)s.n : -1;
 }
 static void dice_driver(const char *fmt, __builtin_ms_va_list ap)
 {
     if (wd_charla < 2) return;
-    char l[512]; struct sal s = { NULL, l, sizeof l, 0 }; formato(&s, 0, fmt, ap);
+    char l[512]; struct sal s = { NULL, l, sizeof l, 0 }; nt_formato(&s, 0, fmt, ap);
     l[s.n < sizeof l ? s.n : sizeof l - 1] = 0;
     for (char *p = l + strlen(l); p > l && (p[-1] == '\n' || p[-1] == '\r');) *--p = 0;
     wd_di("  [driver] %s", l);
@@ -389,90 +548,25 @@ static MS int c_specific_handler(PVOID a, PVOID b, PVOID c, PVOID d)
 __asm__(".text\n.globl wd_chkstk\nwd_chkstk:\n ret\n");
 extern void wd_chkstk(void);
 
-/* ---- el registro: las claves del driver (HKR), sacadas de su .inf ---- */
-struct valor { char nombre[64]; ULONG tipo; ULONG n; unsigned char dato[64]; };
-static struct valor reg[256]; static int reg_n;
-static char reg_clave;                                   /* su dirección es el «handle» de la clave */
-void nt_registro_pon(const char *nombre, ULONG v)
-{
-    for (int i = 0; i < reg_n; i++) if (!strcasecmp(reg[i].nombre, nombre)) { memcpy(reg[i].dato, &v, 4); reg[i].tipo = 4; reg[i].n = 4; return; }
-    if (reg_n >= 256) return;
-    snprintf(reg[reg_n].nombre, 64, "%s", nombre); reg[reg_n].tipo = 4; reg[reg_n].n = 4; memcpy(reg[reg_n].dato, &v, 4); reg_n++;
-}
-int nt_registro_inf(const char *ruta)
-{
-    /* Lo justo: las líneas «HKR,, Nombre, %REG_DWORD%, valor» (o 0x00010001).
-     * El lector de .inf de verdad (secciones, cadenas, AddReg por nombre)
-     * es de la etapa W2. */
-    FILE *f = fopen(ruta, "r"); if (!f) return -1;
-    char l[512]; int n = 0;
-    while (fgets(l, sizeof l, f)) {
-        char *p = l; while (*p == ' ' || *p == '\t') p++;
-        if (strncasecmp(p, "HKR", 3)) continue;
-        char *c[5] = { 0 }; int k = 0;
-        for (char *q = p; k < 5 && q; k++) { c[k] = q; q = strchr(q, ','); if (q) *q++ = 0; }
-        if (k < 5) continue;
-        for (int i = 0; i < 5; i++) { while (*c[i] == ' ' || *c[i] == '\t' || *c[i] == '"') c[i]++; char *e = c[i] + strlen(c[i]); while (e > c[i] && strchr(" \t\r\n\"", e[-1])) *--e = 0; }
-        if (*c[1] || !*c[2]) continue;                     /* solo las de la clave misma */
-        if (strcasecmp(c[3], "%REG_DWORD%") && strcasecmp(c[3], "0x00010001")) continue;
-        nt_registro_pon(c[2], (ULONG)strtoul(c[4], NULL, 0)); n++;
-    }
-    fclose(f); return n;
-}
-static MS NTSTATUS IoOpenDeviceRegistryKey(PVOID pdo, ULONG cual, ULONG acceso, HANDLE *h) { *h = &reg_clave; return STATUS_SUCCESS; }
-static MS NTSTATUS ZwQueryValueKey(HANDLE h, UNICODE_STRING *nombre, int clase, PVOID b, ULONG cabe, ULONG *hace_falta)
-{
-    char n[96]; de_u(n, sizeof n, nombre);
-    for (int i = 0; i < reg_n; i++) if (!strcasecmp(reg[i].nombre, n)) {
-        if (clase != 2) { wd_di("nt: ZwQueryValueKey clase %d sin hacer", clase); return STATUS_NOT_IMPLEMENTED; }
-        ULONG total = 12 + reg[i].n; if (hace_falta) *hace_falta = total;
-        if (cabe < total) return cabe < 12 ? STATUS_BUFFER_TOO_SMALL : STATUS_BUFFER_OVERFLOW;
-        ULONG *o = b; o[0] = 0; o[1] = reg[i].tipo; o[2] = reg[i].n; memcpy(o + 3, reg[i].dato, reg[i].n);
-        wd_traza("nt: registro: lee %s = %u", n, *(ULONG *)reg[i].dato);
-        return STATUS_SUCCESS;
-    }
-    wd_traza("nt: registro: %s no está", n);
-    return STATUS_OBJECT_NAME_NOT_FOUND;
-}
-static MS NTSTATUS ZwSetValueKey(HANDLE h, UNICODE_STRING *nombre, ULONG ti, ULONG tipo, PVOID dato, ULONG n)
-{
-    char nn[64]; de_u(nn, sizeof nn, nombre);
-    int i; for (i = 0; i < reg_n; i++) if (!strcasecmp(reg[i].nombre, nn)) break;
-    if (i == reg_n) { if (reg_n >= 256) return STATUS_NO_MEMORY; snprintf(reg[i].nombre, 64, "%s", nn); reg_n++; }
-    reg[i].tipo = tipo; reg[i].n = n > 64 ? 64 : n; memcpy(reg[i].dato, dato, reg[i].n);
-    if (tipo == 1) { char t[96]; wd_letras(t, sizeof t, dato, n / 2); wd_traza("nt: registro: pone %s = «%s»", nn, t); }
-    else wd_traza("nt: registro: pone %s (tipo %u, %u octetos)", nn, tipo, n);
-    return STATUS_SUCCESS;
-}
-
 /* ---- E/S: lo único que hace un driver de gráficos con esto es hablar con
  * \Device\DxgKrnl al arrancar (lo lleva dentro: la biblioteca displib) ---- */
-struct pedido { ULONG codigo; PVOID sal; ULONG cabe; KEVENT *suceso; IO_STATUS_BLOCK *estado; };
-static char dxg_aparato[0x200], dxg_archivo[0x100];
+/* (los pedidos de E/S, los IRP, están en ntio.c: para \\Device\\DxgKrnl y para el aparato del bus) */
+char dxg_aparato[0x200], dxg_archivo[0x100];
 static MS NTSTATUS ZwLoadDriver(UNICODE_STRING *u) { char n[160]; de_u(n, sizeof n, u); wd_traza("nt: ZwLoadDriver(%s)", n); return STATUS_SUCCESS; }
 static MS NTSTATUS ZwUnloadDriver(UNICODE_STRING *u) { return STATUS_SUCCESS; }
 static MS NTSTATUS IoGetDeviceObjectPointer(UNICODE_STRING *u, ULONG acceso, PVOID *archivo, PVOID *aparato)
 {
-    char n[160]; de_u(n, sizeof n, u); wd_traza("nt: IoGetDeviceObjectPointer(%s)", n);
+    char n[160]; de_u(n, sizeof n, u);
+    /* Un driver grande recorre «\\Device\\NTPNP_PCI0000» a «...9999», los nombres que Windows da a los aparatos del
+     * bus PCI, y se los apunta (luego manda pedidos de ACPI a su tarjeta y al puente del que cuelga). El 0000 es su
+     * tarjeta; los demás aparatos del equipo, del 0001 en adelante (ntio.c). */
+    static unsigned pnp; int es_pnp = !strncasecmp(n, "\\Device\\NTPNP_PCI", 17);
+    if (!es_pnp || !pnp++) wd_traza("nt: IoGetDeviceObjectPointer(%s)%s", n, es_pnp ? " (su tarjeta; y así con los demás aparatos del bus PCI)" : "");
+    if (es_pnp) return ntio_pnp_nombre((unsigned)atoi(n + 17), archivo, aparato) ? STATUS_OBJECT_NAME_NOT_FOUND : STATUS_SUCCESS;
     if (strcasecmp(n, "\\Device\\DxgKrnl")) return STATUS_OBJECT_NAME_NOT_FOUND;
+    { PVOID p = dxg_aparato; dxg_archivo[0] = 5; dxg_archivo[2] = (char)0xD8; memcpy(dxg_archivo + 8, &p, 8); dxg_aparato[0] = 3; dxg_aparato[2] = 0x50; dxg_aparato[3] = 1; }
     *archivo = dxg_archivo; *aparato = dxg_aparato; return STATUS_SUCCESS;
 }
-static MS PVOID IoBuildDeviceIoControlRequest(ULONG codigo, PVOID aparato, PVOID ent, ULONG nent, PVOID sal, ULONG nsal, BOOLEAN interno, KEVENT *suceso, IO_STATUS_BLOCK *estado)
-{
-    struct pedido *p = calloc(1, 0x400);                 /* con sitio por si el driver mira dentro */
-    if (!p) return NULL;
-    p->codigo = codigo; p->sal = sal; p->cabe = nsal; p->suceso = suceso; p->estado = estado;
-    return p;
-}
-static MS NTSTATUS IofCallDriver(PVOID aparato, PVOID irp)
-{
-    struct pedido *p = irp; ULONG_PTR puesto = 0;
-    NTSTATUS r = aparato == dxg_aparato ? dx_control(p->codigo, p->sal, p->cabe, &puesto) : STATUS_NOT_SUPPORTED;
-    if (p->estado) { p->estado->Status = r; p->estado->Information = puesto; }
-    if (p->suceso) KeSetEvent(p->suceso, 0, 0);
-    free(p); return r;
-}
-static MS LONG_PTR_ ObfReferenceObject(PVOID o);
 static MS KEVENT *IoCreateNotificationEvent(UNICODE_STRING *u, HANDLE *h)
 {
     char n[160]; de_u(n, sizeof n, u); wd_traza("nt: suceso con nombre %s", n);
@@ -483,18 +577,29 @@ static MS NTSTATUS IoWMIRegistrationControl(PVOID aparato, ULONG que) { return S
 static MS PVOID MmGetSystemRoutineAddress(UNICODE_STRING *u)
 {
     char n[96]; de_u(n, sizeof n, u); PVOID p = nt_busca("ntoskrnl.exe", n);
-    wd_traza("nt: MmGetSystemRoutineAddress(%s): %s", n, p ? "la hay" : "no la hay"); return p;
+    /* (las Nt... y las Zw... del núcleo son las mismas para un driver) */
+    if (!p && n[0] == 'N' && n[1] == 't') { char z[96]; snprintf(z, sizeof z, "Zw%s", n + 2); p = nt_busca("ntoskrnl.exe", z); }
+    if (p && nt_compromiso(n)) nt_una_vez("(por su nombre) una función de compromiso");
+    /* las que pide por su nombre y no hay, se dicen siempre: son las que faltan sin que lo diga el informe de importaciones */
+    if (p) { wd_traza("nt: MmGetSystemRoutineAddress(%s): la hay", n); p = pe_paso_nombre(n, p); } else wd_di("nt: el driver busca por su nombre la función «%s» de Windows: no la tenemos", n);
+    return p;
 }
 
 /* ---- la tabla de lo que exportamos ---- */
-static MS LONG_PTR_ ObfDereferenceObject(PVOID o) { return 1; }
-static MS LONG_PTR_ ObfReferenceObject(PVOID o) { return 2; }
+static MS LONG_PTR_ ObfDereferenceObject(PVOID o) { if (wd_charla >= 2) wd_di("nt: ObfDereferenceObject(%s)", nt_cual(o)); return 1; }
+const char *nt_cual(PVOID o)
+{
+    extern char dx_pdo[], dx_fdo[], dx_objeto_driver[], dx_bus_driver[];
+    return !o ? "NADA (nulo)" : o == (PVOID)dx_pdo ? "el aparato del bus" : o == (PVOID)dx_fdo ? "el aparato de función" : o == (PVOID)dxg_aparato ? "dxgkrnl" :
+           o == (PVOID)dx_objeto_driver ? "su objeto de driver" : o == (PVOID)dx_bus_driver ? "el driver del bus" : o == (PVOID)dxg_archivo ? "el archivo de dxgkrnl" : ntio_cual(o);
+}
+static MS LONG_PTR_ ObfReferenceObject(PVOID o) { if (wd_charla >= 2) wd_di("nt: ObfReferenceObject(%s)", nt_cual(o)); return 2; }
 static const struct { const char *n; void *p; } tabla[] = {
 #define F(x) { #x, (void *)x }
     F(ExAllocatePoolWithTag), F(ExFreePoolWithTag), F(ExAllocatePool2), F(ExFreePool),
     F(ExInterlockedInsertTailList), F(ExInterlockedRemoveHeadList),
-    F(IoAllocateMdl), F(IoFreeMdl), F(IoBuildDeviceIoControlRequest), F(IoCreateNotificationEvent),
-    F(IoGetDeviceObjectPointer), F(IoOpenDeviceRegistryKey), F(IoWMIRegistrationControl), F(IofCallDriver),
+    F(IoAllocateMdl), F(IoFreeMdl), F(IoCreateNotificationEvent),
+    F(IoGetDeviceObjectPointer), F(IoWMIRegistrationControl),
     F(KeAcquireSpinLockAtDpcLevel), F(KeAcquireSpinLockRaiseToDpc), F(KeBugCheck), F(KeBugCheckEx), F(KeClearEvent),
     F(KeDelayExecutionThread), F(KeFlushQueuedDpcs), F(KeGetCurrentIrql), F(KeInitializeEvent),
     F(KeInitializeSpinLock), F(KeReleaseSpinLock), F(KeReleaseSpinLockFromDpcLevel), F(KeSetEvent),
@@ -506,7 +611,7 @@ static const struct { const char *n; void *p; } tabla[] = {
     F(PsCreateSystemThread), F(PsTerminateSystemThread),
     F(RtlAnsiStringToUnicodeString), F(RtlFreeUnicodeString), F(RtlInitAnsiString), F(RtlInitUnicodeString),
     F(RtlIntegerToUnicodeString), F(RtlAssert),
-    F(ZwClose), F(ZwLoadDriver), F(ZwQueryValueKey), F(ZwSetValueKey), F(ZwUnloadDriver),
+    F(ZwLoadDriver), F(ZwUnloadDriver),
     F(DbgPrint), F(DbgPrintEx), F(vDbgPrintEx), F(vDbgPrintExWithPrefix),
 #undef F
     { "__C_specific_handler", (void *)c_specific_handler }, { "__chkstk", (void *)wd_chkstk },
@@ -514,14 +619,24 @@ static const struct { const char *n; void *p; } tabla[] = {
     { "KdDebuggerEnabled", &kd_no }, { "KdDebuggerNotPresent", &kd_si_no_esta },
 };
 int nt_n_exporta = (int)(sizeof tabla / sizeof tabla[0]);
+int nt_es_dato(const char *n)
+{
+    static const char *const datos[] = { "KdDebuggerEnabled", "KdDebuggerNotPresent", "SeExports", "KiBugCheckData", "MmHighestUserAddress",
+        "MmUserProbeAddress", "ExEventObjectType", "IoDeviceObjectType", "PsThreadType", "PsProcessType", "IoFileObjectType", "NlsMbCodePageTag", "InitSafeBootMode" };
+    for (size_t i = 0; i < sizeof datos / sizeof datos[0]; i++) if (!strcmp(datos[i], n)) return 1;
+    return 0;
+}
 /* Solo para lo que imitamos: ntoskrnl.exe y HAL.dll (sin distinguir
  * mayúsculas, como Windows). Lo que el driver pida a otra biblioteca no se
  * da por nuestro aunque se llame igual: se queda en un tropiezo. */
 void *nt_busca(const char *dll, const char *nombre)
 {
-    if (!dll || (strcasecmp(dll, "ntoskrnl.exe") && strcasecmp(dll, "hal.dll"))) return NULL;
+    if (!dll) return NULL;
+    /* lo de otras bibliotecas del núcleo que piden los drivers grandes (la red, el azar): solo lo suyo */
+    if (!strcasecmp(dll, "netio.sys") || !strcasecmp(dll, "ksecdd.sys") || !strcasecmp(dll, "cng.sys")) return nt2_busca(nombre, dll);
+    if (strcasecmp(dll, "ntoskrnl.exe") && strcasecmp(dll, "hal.dll")) return NULL;
     for (size_t i = 0; i < sizeof tabla / sizeof tabla[0]; i++) if (!strcmp(tabla[i].n, nombre)) return tabla[i].p;
-    return NULL;
+    return nt2_busca(nombre, NULL);
 }
 void nt_inicia(void)
 {
@@ -531,6 +646,7 @@ void nt_inicia(void)
     sa.sa_sigaction = al_tropezar; sa.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigaction(SIGSEGV, &sa, NULL); sigaction(SIGILL, &sa, NULL); sigaction(SIGBUS, &sa, NULL); sigaction(SIGTRAP, &sa, NULL);
     nt_hilo_prepara();
+    nt2_inicia(); nt3_inicia(); ntio_inicia();
 }
 
 /* ---- las pruebas de lo de aquí, sin driver ni tarjeta (wddmd --prueba) ---- */
@@ -592,10 +708,10 @@ int nt_prueba(void)
     nt_registro_pon("Prueba", 77);
     static const WCHAR wp[] = { 'p','r','u','e','b','a',0 }, wn[] = { 'N','o',0 };
     ULONG buf[8], hace; HANDLE h;
-    IoOpenDeviceRegistryKey(NULL, 2, 0, &h); RtlInitUnicodeString(&u, wp);
-    mira(ZwQueryValueKey(h, &u, 2, buf, sizeof buf, &hace) == STATUS_SUCCESS && buf[1] == 4 && buf[2] == 4 && buf[3] == 77 && hace == 16, "el registro: leer un valor (sin distinguir mayúsculas)");
+    nt_pr_abre(&h); RtlInitUnicodeString(&u, wp);
+    mira(nt_pr_lee(h, &u, 2, buf, sizeof buf, &hace) == STATUS_SUCCESS && buf[1] == 4 && buf[2] == 4 && buf[3] == 77 && hace == 16, "el registro: leer un valor (sin distinguir mayúsculas)");
     RtlInitUnicodeString(&u, wn);
-    mira(ZwQueryValueKey(h, &u, 2, buf, sizeof buf, &hace) == STATUS_OBJECT_NAME_NOT_FOUND, "el registro: un valor que no está");
+    mira(nt_pr_lee(h, &u, 2, buf, sizeof buf, &hace) == STATUS_OBJECT_NAME_NOT_FOUND, "el registro: un valor que no está");
     mira(nt_busca("NTOSKRNL.EXE", "KeSetEvent") && nt_busca("hal.dll", "KeStallExecutionProcessor") && !nt_busca("otra.dll", "KeSetEvent"),
          "las importaciones se dan solo de ntoskrnl.exe y HAL.dll (sin distinguir mayúsculas)");
     /* la arena */

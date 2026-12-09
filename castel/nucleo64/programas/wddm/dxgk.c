@@ -19,7 +19,9 @@
 #include <string.h>
 #include <pthread.h>
 #include <unistd.h>
+#include <time.h>
 #include "wd.h"
+#include "nt.h"
 
 /* ---- la forma de lo que se cruza con el driver ---- */
 enum {  /* el orden de las funciones del driver «solo pantalla» (KMDDOD_INITIALIZATION_DATA) */
@@ -36,7 +38,7 @@ enum {  /* el orden de las funciones del driver «solo pantalla» (KMDDOD_INITIA
 struct inicio_dod { ULONG Version; ULONG r_; PVOID f[D_CUANTAS]; };
 
 struct info_aparato {                /* DXGK_DEVICE_INFO */
-    PVOID ctx, pdo; UNICODE_STRING clave; LISTA_RECURSOS *recursos;
+    PVOID ctx, pdo_; UNICODE_STRING clave; LISTA_RECURSOS *recursos;
     LONGLONG memoria; FISICA mas_alta, agp_base; SIZE_T agp_n; ULONG muelle;
 };
 struct inicio_info { ULONG cola_dma; GUID guid; LUID luid; };       /* DXGK_START_INFO */
@@ -186,16 +188,25 @@ static const struct { ULONG version; ULONG r_; PVOID f[10]; } iface_vidpn = { 1,
 
 /* ---- el estado ---- */
 static struct inicio_dod dd;                 /* las funciones del driver */
-static int dd_puesto, es_completo;
+static int dd_puesto;
 static PVOID ctx;                            /* el «contexto» que da el driver en AddDevice */
-static char pdo[0x400], objeto_driver[0x200], extension[0x80];
-static UNICODE_STRING clave_u; static WCHAR clave_w[200];
+char dx_objeto_driver[0x1000] __attribute__((aligned(4096)));
+#define objeto_driver dx_objeto_driver
+char dx_pdo[0x1000] __attribute__((aligned(4096))), dx_fdo[0x1000] __attribute__((aligned(4096)));
+char dx_bus_driver[0x1000] __attribute__((aligned(4096))), dx_dxg_driver[0x1000] __attribute__((aligned(4096)));             /* los «drivers» de mentira dueños del aparato del bus (pci) y del de función (dxgkrnl) */
+#define bus_driver dx_bus_driver
+#define dxg_driver dx_dxg_driver
+#define pdo dx_pdo
+static char extension[0x1000] __attribute__((aligned(4096)));
+static UNICODE_STRING clave_u, clave_ap_u; static WCHAR clave_w[200], clave_ap_w[300];
+static int es_completo;
 static LISTA_RECURSOS recursos;
 static ULONG n_fuentes, n_hijos;
 static struct hijo_desc hijos[8];
 static struct vidpn *vp_actual;
 static unsigned modo_ancho, modo_alto;
 char dx_resumen[512];
+NTSTATUS dx_entrada;
 
 #define LLAMA(i, tipo) ((tipo)dd.f[i])
 typedef MS NTSTATUS (*f_pp)(PVOID, PVOID);
@@ -234,17 +245,20 @@ void dx_espera_dpc(void)
 }
 
 /* ---- lo que el driver nos llama (DxgkCb*) ---- */
-static char asa;                             /* su dirección es el DeviceHandle */
+/* El «DeviceHandle» que dxgkrnl da al driver: en Windows es un puntero a algo suyo, de dentro, sin documentar. Aquí,
+ * dos páginas a ceros (vigiladas con «--vigila»: así se ve si un driver mira dentro, y en qué desplazamiento). */
+static char asa_[0x2000] __attribute__((aligned(4096)));
 static MS NTSTATUS cb_info(HANDLE h, struct info_aparato *i)
 {
     memset(i, 0, sizeof *i);
-    i->ctx = ctx; i->pdo = pdo; i->clave = clave_u; i->recursos = &recursos;
-    i->memoria = (LONGLONG)sysconf(_SC_PHYS_PAGES) * 4096; i->mas_alta = 0xFFFFFFFFFFull;
+    i->ctx = ctx; i->pdo_ = pdo; i->clave = es_completo ? clave_ap_u : clave_u; i->recursos = &recursos;
+    i->memoria = maq->memoria ? (LONGLONG)maq->memoria : (LONGLONG)sysconf(_SC_PHYS_PAGES) * 4096; i->mas_alta = 0xFFFFFFFFFFull;
     wd_traza("dxgk: el driver pide sus datos (DxgkCbGetDeviceInformation)");
     return STATUS_SUCCESS;
 }
 static MS NTSTATUS cb_hijo(HANDLE h, struct hijo_estado *e)
 {
+    if (wd_charla >= 2) { const unsigned char *q = (const unsigned char *)e; wd_di("dxgk: DxgkCbIndicateChildStatus(asa %p, %p: %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X %02X)", h, (void *)e, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8], q[9], q[10], q[11]); }
     wd_traza("dxgk: el driver avisa: hijo %u %s", e->uid, e->conectado ? "conectado" : "desconectado");
     return STATUS_SUCCESS;
 }
@@ -259,6 +273,7 @@ static MS NTSTATUS cb_desmapea(HANDLE h, PVOID v) { return STATUS_SUCCESS; }
 static MS BOOLEAN cb_dpc(HANDLE h) { dpc_pide = 1; return 1; }
 static MS NTSTATUS cb_conf_lee(HANDLE h, ULONG cual, PVOID b, ULONG despl, ULONG n, ULONG *leidos)
 {
+    if (wd_charla >= 2) wd_di("dxgk: DxgkCbReadDeviceSpace(asa %p, espacio %u, a %p, registro %Xh, %u octetos, leídos en %p)", h, cual, b, despl, n, (void *)leidos);
     *leidos = 0;
     if (cual != 0) return STATUS_NOT_SUPPORTED;       /* 0: la configuración PCI */
     if (maq->conf_lee(despl, b, n)) return STATUS_UNSUCCESSFUL;
@@ -291,19 +306,97 @@ static MS NTSTATUS cb_arranque(HANDLE h, struct pantalla_info *p)
     wd_traza("dxgk: el driver toma la pantalla del arranque (%ux%u)", p->ancho, p->alto);
     return STATUS_SUCCESS;
 }
+static MS NTSTATUS cb_arranque2(HANDLE h, struct pantalla_info *p, ULONG *marcas)
+{ if (marcas) *marcas = 0; return cb_arranque(h, p); }
 static MS NTSTATUS cb_vidpn(HANDLE vidpn, ULONG version, const void **i) { *i = &iface_vidpn; return STATUS_SUCCESS; }
 static MS void cb_avisa_int(HANDLE h, PVOID datos) { }
 static MS void cb_avisa_dpc(HANDLE h) { }
 static MS BOOLEAN cb_esta(HANDLE h, PVOID req, ULONG fl) { return 1; }
 static MS void cb_etw(PVOID guid, UCHAR tipo, USHORT n, PVOID d) { }
+/* los «servicios» de dxgkrnl que pide un driver completo (DxgkCbQueryServices). Cada uno es una tabla: tamaño,
+ * versión, contexto, dos funciones de contar (que no hacen nada) y las suyas */
+struct operacion { USHORT tam; USHORT r_[3]; ULONG_PTR marca; BOOLEAN del_so, vencida; UCHAR r2[6]; LONGLONG plazo, empezo; };   /* DXGK_TIMED_OPERATION: 40 */
+static MS void sv_cuenta(PVOID c) { }
+/* las operaciones con plazo: el driver dice cuánto puede tardar algo y luego espera «dentro» de ese plazo */
+static MS NTSTATUS op_empieza(struct operacion *o, const LONGLONG *plazo, BOOLEAN del_so)
+{ o->del_so = del_so; o->vencida = 0; o->plazo = plazo ? (*plazo < 0 ? -*plazo : *plazo) : 0; o->empezo = (LONGLONG)nt_tiempo_100ns(); return STATUS_SUCCESS; }
+static int op_vencida(struct operacion *o) { return o->plazo && (LONGLONG)nt_tiempo_100ns() - o->empezo > o->plazo; }
+static MS NTSTATUS op_espera_un_rato(struct operacion *o, int modo, BOOLEAN alerta, const LONGLONG *rato)
+{
+    if (op_vencida(o)) { o->vencida = 1; return STATUS_TIMEOUT; }
+    LONGLONG cien = rato ? (*rato < 0 ? -*rato : 0) : 0;
+    struct timespec t = { cien / 10000000, (long)(cien % 10000000) * 100 }; nanosleep(&t, NULL);
+    return STATUS_SUCCESS;
+}
+static MS NTSTATUS op_espera(struct operacion *o, PVOID objeto, int razon, int modo, BOOLEAN alerta, const LONGLONG *plazo)
+{
+    if (op_vencida(o)) { o->vencida = 1; return STATUS_TIMEOUT; }
+    LONGLONG queda = o->plazo ? -(o->plazo - ((LONGLONG)nt_tiempo_100ns() - o->empezo)) : 0, p = plazo ? *plazo : 0;
+    if (queda && (!plazo || (p < 0 && p < queda))) p = queda;
+    NTSTATUS r = KeWaitForSingleObject(objeto, razon, modo, alerta, (plazo || queda) ? &p : NULL);
+    if (r == STATUS_TIMEOUT && op_vencida(o)) o->vencida = 1;
+    return r;
+}
+/* las tablas del firmware (ACPI, SMBIOS): todavía no se le pasan las de Hispa-64; se dice cuál pide */
+static MS NTSTATUS fw_lista(PVOID c, ULONG proveedor, ULONG cabe, PVOID b, ULONG *hace_falta)
+{ wd_di("dxgk: el driver pide la lista de tablas del firmware «%.4s»: sin hacer todavía (ninguna)", (const char *)&proveedor); if (hace_falta) *hace_falta = 0; return STATUS_SUCCESS; }
+static MS NTSTATUS fw_lee(PVOID c, ULONG proveedor, ULONG tabla, ULONG cabe, PVOID b, ULONG *hace_falta)
+{
+    char p[5] = "", t[5] = ""; for (int i = 0; i < 4; i++) { p[i] = (char)(proveedor >> (24 - 8 * i)); t[i] = (char)(tabla >> (8 * i)); if (p[i] < 0x20) p[i] = '?'; if (t[i] < 0x20) t[i] = '?'; }
+    wd_di("dxgk: el driver pide la tabla «%s» del firmware (%s): sin hacer todavía, se le dice que no está", t, p);
+    if (hace_falta) *hace_falta = 0;
+    return (NTSTATUS)0xC0000225;                                                        /* STATUS_NOT_FOUND */
+}
 static MS NTSTATUS cb_servicios(HANDLE h, ULONG cual, PVOID iface)
-{ wd_traza("dxgk: el driver pide el servicio %u (no lo hay)", cual); return STATUS_NOT_SUPPORTED; }
-static MS NTSTATUS cb_acpi(HANDLE h, ULONG uid, PVOID ent, ULONG nent, PVOID sal, ULONG nsal)
-{ wd_traza("dxgk: el driver llama a un método ACPI (sin hacer: W2)"); return STATUS_NOT_SUPPORTED; }
+{
+    unsigned char *o = iface; USHORT tam = 0; if (o) memcpy(&tam, o, 2);
+    if (cual == 2 && o && tam >= 56) {
+        PVOID f[5] = { (PVOID)sv_cuenta, (PVOID)sv_cuenta, (PVOID)op_empieza, (PVOID)op_espera_un_rato, (PVOID)op_espera }; USHORT v = 1;
+        memcpy(o + 2, &v, 2); memset(o + 8, 0, 8); memcpy(o + 16, f, sizeof f);
+        wd_traza("dxgk: el driver pide el servicio de operaciones con plazo: se le da"); return STATUS_SUCCESS;
+    }
+    if (cual == 5 && o && tam >= 48) {
+        PVOID f[4] = { (PVOID)sv_cuenta, (PVOID)sv_cuenta, (PVOID)fw_lista, (PVOID)fw_lee }; USHORT v = 1;
+        memcpy(o + 2, &v, 2); memset(o + 8, 0, 8); memcpy(o + 16, f, sizeof f);
+        wd_traza("dxgk: el driver pide el servicio de las tablas del firmware: se le da (de momento, sin tablas)"); return STATUS_SUCCESS;
+    }
+    static const char *const n[] = { "AGP", "informes de depuración", "operaciones con plazo", "el bus de periféricos (SPB)", "la pantalla básica", "las tablas del firmware", "la pantalla indirecta" };
+    wd_di("dxgk: el driver pide el servicio de %s (%u; su tabla mide %u): no lo hay todavía", cual < 7 ? n[cual] : "?", cual, tam); return STATUS_NOT_SUPPORTED;
+}
+/* un método de ACPI de la tarjeta (ACPI_EVAL_INPUT_BUFFER: la firma, el nombre del método en 4 letras, y sus argumentos).
+ * Todavía no se le pasa al ACPI de Hispa-64: se dice cuál pide (en los portátiles con dos gráficas, _DSM y compañía) */
+static MS NTSTATUS cb_acpi(HANDLE h, ULONG uid, unsigned char *ent, ULONG nent, PVOID sal, ULONG nsal)
+{
+    char m[5] = "????"; uint32_t firma = 0;
+    if (ent && nent >= 8) { memcpy(&firma, ent, 4); for (int i = 0; i < 4; i++) m[i] = ent[4 + i] >= 0x20 && ent[4 + i] < 0x7F ? (char)ent[4 + i] : '?'; }
+    wd_di("dxgk: el driver llama al método de ACPI «%s» (de la salida %u; pedido %08X, %u octetos): sin hacer todavía, se le dice que no", m, uid, firma, nent);
+    return STATUS_NOT_SUPPORTED;
+}
+static MS NTSTATUS cb_bien(void) { return STATUS_SUCCESS; }
+/* ¿está encendida tal «característica» de Windows? (la planificación de la GPU por hardware y otras de Windows de hoy): ninguna */
+struct arg_rasgo { HANDLE h; ULONG cual; BOOLEAN encendida; };
+static MS NTSTATUS cb_rasgo(struct arg_rasgo *a) { if (a) { wd_traza("dxgk: el driver pregunta si está encendida la característica n.º %u de Windows: no", a->cual); a->encendida = 0; } return STATUS_SUCCESS; }
 
 /* Lo demás de la tabla: cada hueco, un tropiezo con su número, para saber
  * cuál pide un driver nuevo. */
-static NTSTATUS hueco(int n) { wd_di("dxgk: el driver llama a la función n.º %d de dxgkrnl (desplazamiento %Xh), sin hacer: se le dice que no", n, 0x10 + 8 * n); return STATUS_NOT_SUPPORTED; }
+static const char *const cb_nombre[] = { "EvalAcpiMethod", "GetDeviceInformation", "IndicateChildStatus", "MapMemory", "QueueDpc", "QueryServices",
+    "ReadDeviceSpace", "SynchronizeExecution", "UnmapMemory", "WriteDeviceSpace", "IsDevicePresent", "GetHandleData", "GetHandleParent",
+    "EnumHandleChildren", "NotifyInterrupt", "NotifyDpc", "QueryVidPnInterface", "QueryMonitorInterface", "GetCaptureAddress", "LogEtwEvent",
+    "ExcludeAdapterAccess", "CreateContextAllocation", "DestroyContextAllocation", "SetPowerComponentActive", "SetPowerComponentIdle",
+    "AcquirePostDisplayOwnership", "PowerRuntimeControlRequest", "SetPowerComponentLatency", "SetPowerComponentResiliency",
+    "CompleteFStateTransition", "CompletePStateTransition", "MapContextAllocation", "UpdateContextAllocation", "ReserveGpuVirtualAddressRange",
+    "AcquireHandleData", "ReleaseHandleData", "HardwareContentProtectionTeardown", "MultiPlaneOverlayDisabled", "MitigatedRangeUpdate",
+    "InvalidateHwContext", "IndicateConnectorChange", "UnblockUEFIFrameBufferRanges", "AcquirePostDisplayOwnership2", "SetProtectedSessionStatus",
+    "AllocateContiguousMemory", "FreeContiguousMemory", "AllocatePagesForMdl", "FreePagesFromMdl", "PinFrameBufferForSave", "UnpinFrameBufferForSave",
+    "MapFrameBufferPointer", "UnmapFrameBufferPointer", "MapMdlToIoMmu", "UnmapMdlFromIoMmu", "ReportDiagnostic", "SignalEvent", "IsFeatureEnabled",
+    "SaveMemoryForHotUpdate", "NotifyCursorSupportChange", "QueryFeatureSupport" };
+static unsigned hueco_veces[72];
+static NTSTATUS hueco(int n)
+{
+    if (n >= 0 && n < 72 && hueco_veces[n]++ < 3)
+        wd_di("dxgk: el driver llama a DxgkCb%s (la n.º %d de dxgkrnl), sin hacer: se le dice que no", n < (int)(sizeof cb_nombre / sizeof cb_nombre[0]) ? cb_nombre[n] : "?", n);
+    return STATUS_NOT_SUPPORTED;
+}
 #define H(a, b) static MS NTSTATUS hueco_##a##b(void) { return hueco(a * 8 + b); }
 #define H8(a) H(a, 0) H(a, 1) H(a, 2) H(a, 3) H(a, 4) H(a, 5) H(a, 6) H(a, 7)
 H8(0) H8(1) H8(2) H8(3) H8(4) H8(5) H8(6) H8(7) H8(8)
@@ -311,7 +404,8 @@ H8(0) H8(1) H8(2) H8(3) H8(4) H8(5) H8(6) H8(7) H8(8)
 #define H(a, b) (PVOID)hueco_##a##b,
 static const PVOID huecos[72] = { H8(0) H8(1) H8(2) H8(3) H8(4) H8(5) H8(6) H8(7) H8(8) };
 
-static struct { ULONG tam, version; HANDLE asa; PVOID f[72]; } nucleo;
+/* (en su propia página: con «--vigila» se ve cómo la lee el driver) */
+static struct { ULONG tam, version; HANDLE asa; PVOID f[72]; char relleno[0x1000 - 16 - 72 * 8]; } nucleo __attribute__((aligned(4096)));
 static void prepara_interfaz(ULONG version)
 {
     for (int i = 0; i < 72; i++) nucleo.f[i] = huecos[i];
@@ -320,9 +414,12 @@ static void prepara_interfaz(ULONG version)
     nucleo.f[8] = cb_desmapea;  nucleo.f[9] = cb_conf_pon; nucleo.f[10] = cb_esta;
     nucleo.f[14] = cb_avisa_int; nucleo.f[15] = cb_avisa_dpc; nucleo.f[16] = cb_vidpn;
     nucleo.f[19] = cb_etw;      nucleo.f[25] = cb_arranque;
+    nucleo.f[42] = cb_arranque2; nucleo.f[56] = cb_rasgo;
+    nucleo.f[23] = cb_bien;     nucleo.f[24] = cb_bien;     nucleo.f[27] = cb_bien;     nucleo.f[28] = cb_bien;   /* la energía por componentes: «vale» */
     /* cuánta tabla se enseña, según la versión de la interfaz del driver */
-    int n = version < 0x300E ? 21 : version < 0x4002 ? 30 : version < 0x5023 ? 31 : version < 0x6003 ? 37 : 72;
-    nucleo.tam = (ULONG)(16 + 8 * n); nucleo.version = version; nucleo.asa = &asa;
+    int n = version < 0x300E ? 21 : version < 0x4002 ? 30 : version < 0x5023 ? 31 : version < 0x6003 ? 37 : version < 0x700A ? 39 :
+            version < 0x8001 ? 40 : version < 0x9006 ? 43 : version < 0xA00B ? 44 : version < 0xB004 ? 55 : version < 0xC004 ? 56 : version < 0xD001 ? 58 : 72;
+    nucleo.tam = (ULONG)(16 + 8 * n); nucleo.version = version; nucleo.asa = asa_;
 }
 
 /* ---- el arranque: lo que el driver pide por \Device\DxgKrnl ---- */
@@ -333,21 +430,38 @@ static MS NTSTATUS inicia_dod(PVOID objeto, UNICODE_STRING *clave, struct inicio
     wd_di("el driver se apunta como «solo pantalla»: interfaz %Xh, %d funciones", dd.Version, n);
     return STATUS_SUCCESS;
 }
+/* un driver completo (con 3D): su tabla es mucho mayor (DRIVER_INITIALIZATION_DATA); las 17 primeras funciones son
+ * las mismas que las del de solo pantalla (de AddDevice a QueryAdapterInfo), y son las que hacen falta para arrancarlo */
+static PVOID dc[72]; ULONG dx_version;
 static MS NTSTATUS inicia_completo(PVOID objeto, UNICODE_STRING *clave, ULONG *d)
 {
-    es_completo = 1;
-    wd_di("el driver se apunta como driver COMPLETO (con 3D): interfaz %Xh. Eso es de la etapa W3: hoy solo se sabe con los «solo pantalla»", d ? *d : 0);
-    return STATUS_NOT_SUPPORTED;
+    if (!d) return STATUS_INVALID_PARAMETER;
+    ULONG v = d[0];
+    static const struct { ULONG v; const char *n; } vs[] = { { 0x1052, "Vista" }, { 0x2005, "Windows 7" }, { 0x300E, "Windows 8" }, { 0x4002, "WDDM 1.3" },
+        { 0x5023, "WDDM 2.0" }, { 0x6003, "WDDM 2.1" }, { 0x700A, "WDDM 2.2" }, { 0x8001, "WDDM 2.3" }, { 0x9006, "WDDM 2.4" }, { 0xA00B, "WDDM 2.5" },
+        { 0xB004, "WDDM 2.6" }, { 0xC004, "WDDM 2.7" }, { 0xD001, "WDDM 2.8" }, { 0xE003, "WDDM 2.9" }, { 0xF003, "WDDM 3.0" }, { 0x10004, "WDDM 3.1" }, { 0x11007, "WDDM 3.2" } };
+    const char *nom = "?"; for (size_t i = 0; i < sizeof vs / sizeof vs[0]; i++) if (vs[i].v <= v) nom = vs[i].n;
+    /* Decimos ser Windows 10 22H2, cuyo dxgkrnl llega a WDDM 2.7. Un driver hecho para una interfaz más nueva vale
+     * igual (el mismo .sys sirve para Windows 10 y 11: Windows usa de su tabla lo que conoce, y el driver mira qué
+     * versión le damos nosotros al arrancarlo): se le atiende como WDDM 2.7. (Visto: decirle «esa versión no» no le
+     * hace probar con otra: se da por vencido.) */
+    es_completo = 1; dx_version = v > 0xC004 ? 0xC004 : v;
+    memset(&dd, 0, sizeof dd); dd.Version = dx_version; memcpy(dd.f, d + 2, 17 * 8); dd_puesto = 1;
+    memcpy(dc, d + 2, 70 * 8);
+    int n = 0; for (int i = 0; i < 70; i++) n += dc[i] != NULL;
+    wd_di("el driver se apunta como driver COMPLETO (con 3D): su interfaz es la %Xh (%s)%s; de sus 70 primeras funciones da %d", v, nom, v > 0xC004 ? ", se le atiende como WDDM 2.7" : "", n);
+    return STATUS_SUCCESS;
 }
 NTSTATUS dx_control(ULONG codigo, PVOID sal, ULONG cabe, ULONG_PTR *puesto)
 {
     /* Lo que manda la biblioteca que el driver lleva dentro (displib): pide
      * la función con la que apuntarse. Los códigos se han visto por caja
-     * negra (lo que el driver manda al arrancar): 23003Fh el driver
-     * completo, 230047h el de solo pantalla. */
+     * negra (lo que el driver manda al arrancar): 230043h el de solo
+     * pantalla (viogpudo); 230047h (nvlddmkm 582.78) y 23003Fh (el de
+     * siempre), el driver completo. */
     PVOID f = NULL;
-    if (codigo == 0x23003F) f = (PVOID)inicia_completo;
-    else if (codigo == 0x230047 || codigo == 0x230043) f = (PVOID)inicia_dod;
+    if (codigo == 0x23003F || codigo == 0x230047) f = (PVOID)inicia_completo;
+    else if (codigo == 0x230043) f = (PVOID)inicia_dod;
     wd_traza("dxgk: el driver manda el pedido %Xh a \\Device\\DxgKrnl (sitio para %u octetos)%s", codigo, cabe, f ? "" : ": NO SE CONOCE");
     if (!f) { wd_di("dxgk: pedido %Xh a \\Device\\DxgKrnl que no se conoce", codigo); return STATUS_NOT_SUPPORTED; }
     if (!sal) return STATUS_INVALID_PARAMETER;
@@ -378,16 +492,42 @@ int dx_arranca(struct imagen *im, const char *servicio)
     char t[200]; snprintf(t, sizeof t, "\\Registry\\Machine\\System\\CurrentControlSet\\Services\\%s", servicio);
     size_t k; for (k = 0; t[k] && k < 199; k++) clave_w[k] = (WCHAR)(unsigned char)t[k];
     clave_u.Buffer = clave_w; clave_u.Length = (USHORT)(k * 2); clave_u.MaximumLength = (USHORT)(k * 2 + 2);
-    /* un DRIVER_OBJECT y un aparato con la forma justa: tipo y tamaño */
+    /* un DRIVER_OBJECT y un aparato (el del bus, que en Windows hace pci.sys) con su forma pública: tipo, tamaño, dónde
+     * está cargado el driver, su nombre, su extensión */
     objeto_driver[0] = 4; objeto_driver[2] = 0x50; objeto_driver[3] = 0x01;
     PVOID e = extension; memcpy(objeto_driver + 0x30, &e, 8); PVOID o = objeto_driver; memcpy(extension, &o, 8);
+    static char seccion[0x1000] __attribute__((aligned(4096))), pdo_ext[0x100]; static WCHAR nombre_w[80], base_w[] = { '\\','R','E','G','I','S','T','R','Y','\\','M','A','C','H','I','N','E','\\','H','A','R','D','W','A','R','E','\\','D','E','S','C','R','I','P','T','I','O','N','\\','S','Y','S','T','E','M',0 };
+    static UNICODE_STRING base_u;
+    PVOID p8 = im->base; uint32_t t32 = (uint32_t)im->tam; memcpy(objeto_driver + 0x18, &p8, 8); memcpy(objeto_driver + 0x20, &t32, 4);
+    memcpy(seccion + 0x30, &p8, 8); memcpy(seccion + 0x40, &t32, 4); p8 = seccion; memcpy(objeto_driver + 0x28, &p8, 8);
+    char nd[80]; snprintf(nd, sizeof nd, "\\Driver\\%s", servicio); size_t nn = 0; for (; nd[nn] && nn < 79; nn++) nombre_w[nn] = (WCHAR)(unsigned char)nd[nn];
+    UNICODE_STRING un = { (USHORT)(nn * 2), (USHORT)(nn * 2 + 2), 0, nombre_w }; memcpy(objeto_driver + 0x38, &un, 16);
+    base_u.Buffer = base_w; base_u.Length = (USHORT)(sizeof base_w - 2); base_u.MaximumLength = (USHORT)sizeof base_w; p8 = &base_u; memcpy(objeto_driver + 0x48, &p8, 8);
+    memcpy(extension + 0x18, &clave_u, 16);                                              /* ServiceKeyName (vale el nombre entero) */
     pdo[0] = 3; pdo[2] = 0x50; pdo[3] = 0x01;
+    bus_driver[0] = 4; bus_driver[2] = 0x50; bus_driver[3] = 0x01; p8 = bus_driver; memcpy(pdo + 8, &p8, 8);
+    uint32_t marcas = 0x1000 | 0x2000; memcpy(pdo + 0x30, &marcas, 4); pdo[0x4C] = 2; p8 = pdo_ext; memcpy(pdo + 0x138, &p8, 8);
+    /* y encima, el aparato «de función» (el que en Windows pone dxgkrnl para esta tarjeta): lo que se le manda baja al del bus */
+    static char fdo_ext[0x100];
+    dx_fdo[0] = 3; dx_fdo[2] = 0x50; dx_fdo[3] = 0x01; dxg_driver[0] = 4; dxg_driver[2] = 0x50; dxg_driver[3] = 0x01;
+    p8 = dxg_driver; memcpy(dx_fdo + 8, &p8, 8); dx_fdo[0x4C] = 3; p8 = fdo_ext; memcpy(dx_fdo + 0x138, &p8, 8); marcas = 0x2000; memcpy(dx_fdo + 0x30, &marcas, 4);
+    p8 = dx_fdo; memcpy(pdo + 0x18, &p8, 8);
+    /* el registro: el del servicio y el del aparato (su clave «de programas», la que da DxgkCbGetDeviceInformation) */
+    if (!reg_driver) reg_prepara(servicio);
+    { const char *r = reg_ruta(reg_driver); size_t q = 0; for (; r[q] && q < 299; q++) clave_ap_w[q] = (WCHAR)(unsigned char)r[q];
+      clave_ap_u.Buffer = clave_ap_w; clave_ap_u.Length = (USHORT)(q * 2); clave_ap_u.MaximumLength = (USHORT)(q * 2 + 2); }
     recursos_prepara();
 
+    nt_vigila(asa_, 0x2000, "lo que hay detrás del DeviceHandle de dxgkrnl (sin documentar)");
+    nt_vigila(objeto_driver, 0x1000, "el objeto del driver (DRIVER_OBJECT)"); nt_vigila(extension, 0x1000, "la extensión del driver (DRIVER_EXTENSION)");
+    nt_vigila(seccion, 0x1000, "la ficha de carga del driver (DriverSection)"); nt_vigila(pdo, 0x1000, "el aparato del bus (el PDO)");
+    nt_vigila(dx_fdo, 0x1000, "el aparato de función (el FDO)"); nt_vigila(dx_bus_driver, 0x1000, "el driver del bus"); nt_vigila(dx_dxg_driver, 0x1000, "el driver dxgkrnl");
     wd_di("paso 1: DriverEntry");
     NTSTATUS r = ((MS NTSTATUS (*)(PVOID, UNICODE_STRING *))im->entrada)(objeto_driver, &clave_u);
+    dx_entrada = r;
+    if (es_completo && NT_BIEN(r)) { wd_di("DriverEntry: bien (%08X)", (unsigned)r); return 1; }
     if (!NT_BIEN(r) || !dd_puesto) {
-        snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: %s (%08X)", es_completo ? "es un driver completo: etapa W3" : "mal", (unsigned)r);
+        snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: mal (%08X)%s", (unsigned)r, dd_puesto ? "" : "; el driver no ha llegado a apuntarse en dxgkrnl");
         wd_di("DriverEntry: %08X%s", (unsigned)r, dd_puesto ? "" : "; el driver no se ha apuntado");
         return -1;
     }
@@ -501,4 +641,67 @@ void dx_para(void)
     if (ctx && dd.f[D_RemoveDevice]) LLAMA(D_RemoveDevice, MS NTSTATUS (*)(PVOID))(ctx);
     ctx = NULL;
     if (dd.f[D_Unload]) LLAMA(D_Unload, MS void (*)(void))();
+}
+
+/* ---- un driver completo (con 3D), etapa W2: solo arrancarlo. AddDevice,
+ * StartDevice, lo que el driver deja dicho de la tarjeta en el registro
+ * (su nombre, su memoria) y sus salidas. No se le pide pintar ni se toca
+ * la pantalla (en un portátil con dos gráficas la lleva la otra). ---- */
+const char *wd_paso = "";
+int wd_completo(struct imagen *im, const char *servicio, const char *inf)
+{
+    NTSTATUS r;
+    wd_paso = "AddDevice"; wd_di("paso 2: AddDevice");
+    r = LLAMA(D_AddDevice, f_pp)(pdo, &ctx);
+    if (!NT_BIEN(r) || !ctx) { snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: mal (%08X)", (unsigned)r); wd_di("AddDevice: %08X", (unsigned)r); return -1; }
+    wd_di("AddDevice: bien");
+    wd_guarda();
+    vigila = 1; pthread_create(&vigia_t, NULL, vigia, NULL);
+    prepara_interfaz(dd.Version);
+    nt_vigila(&nucleo, 0x1000, "la tabla de dxgkrnl (DXGKRNL_INTERFACE)");
+    struct inicio_info ii; memset(&ii, 0, sizeof ii);
+    ii.guid.Data1 = 0x48495350; ii.guid.Data2 = 0x4136; ii.guid.Data3 = 0x3634; ii.luid.LowPart = 0x1001;
+    wd_paso = "StartDevice"; wd_di("paso 3: StartDevice (el driver enciende y reconoce la tarjeta)");
+    wd_guarda();
+    r = LLAMA(D_StartDevice, MS NTSTATUS (*)(PVOID, PVOID, PVOID, ULONG *, ULONG *))(ctx, &ii, &nucleo, &n_fuentes, &n_hijos);
+    /* lo que haya dejado dicho de la tarjeta, vaya bien o mal */
+    reg_resumen();
+    char nombre[120] = "", mem[40] = ""; ULONG tipo, n; const void *d;
+    if ((d = reg_lee(reg_driver, "HardwareInformation.AdapterString", &tipo, &n))) wd_letras(nombre, sizeof nombre, d, n / 2);
+    if ((d = reg_lee(reg_driver, "HardwareInformation.qwMemorySize", &tipo, &n)) && n == 8) { unsigned long long q; memcpy(&q, d, 8); snprintf(mem, sizeof mem, ", %llu MB", q >> 20); }
+    else if ((d = reg_lee(reg_driver, "HardwareInformation.MemorySize", &tipo, &n)) && n == 4) { ULONG q; memcpy(&q, d, 4); snprintf(mem, sizeof mem, ", %u MB", q >> 20); }
+    if (!NT_BIEN(r)) {
+        snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: bien; StartDevice: MAL (%08X)%s%s%s", (unsigned)r, *nombre ? "; llegó a decir: " : "", nombre, mem);
+        wd_di("StartDevice: %08X", (unsigned)r);
+        return -1;
+    }
+    wd_di("StartDevice: bien; %u fuente(s) de imagen, %u salida(s)", n_fuentes, n_hijos);
+    snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: bien; StartDevice: bien; %s%s; %u fuente(s) de imagen, %u salida(s)",
+             *nombre ? nombre : "(la tarjeta no ha dicho su nombre)", mem, n_fuentes, n_hijos);
+    wd_guarda();
+    /* las salidas, si las dice */
+    wd_paso = "QueryChildRelations";
+    if (n_hijos > 7) n_hijos = 7;
+    if (n_hijos && dd.f[D_QueryChildRelations]) {
+        memset(hijos, 0, sizeof hijos);
+        r = LLAMA(D_QueryChildRelations, MS NTSTATUS (*)(PVOID, PVOID, ULONG))(ctx, hijos, (ULONG)((n_hijos + 1) * sizeof hijos[0]));
+        wd_di("paso 4: las salidas (QueryChildRelations): %08X", (unsigned)r);
+        static const char *const tec[] = { "VGA", "S-Video", "vídeo compuesto", "vídeo por componentes", "DVI", "HDMI", "LVDS (el panel)", "?", "D-Jpn", "SDI", "DisplayPort", "DisplayPort del panel", "UDI", "UDI del panel", "SDTV", "Miracast", "indirecta" };
+        for (ULONG i = 0; i < n_hijos && NT_BIEN(r); i++) {
+            int t = (int)hijos[i].tecnologia;
+            wd_di("  salida %Xh: tipo %u, %s", hijos[i].uid, hijos[i].tipo, t >= 0 && t < 17 ? tec[t] : t == (int)0x80000000 ? "interna (el panel)" : "otra");
+        }
+    }
+    wd_paso = "";
+    return 0;
+}
+void wd_completo_para(void)
+{
+    wd_paso = "StopDevice";
+    if (ctx && dd.f[D_StopDevice]) {
+        NTSTATUS r = LLAMA(D_StopDevice, MS NTSTATUS (*)(PVOID))(ctx);
+        wd_di("StopDevice: %08X (interrupciones atendidas %d, DPC %d)", (unsigned)r, int_veces, dpc_veces);
+    }
+    vigila = 0; if (vigia_t) pthread_join(vigia_t, NULL);
+    wd_paso = "";
 }

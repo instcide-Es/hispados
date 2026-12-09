@@ -58,6 +58,8 @@ if command -v gcc > /dev/null && command -v ld > /dev/null; then
 fi
 # [etapa 14] la NVIDIA: NVIDIAD (el servicio, de momento la sonda; con musl): nvidia/haznvidia.sh
 if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/nvidia/haznvidia.sh" "$S" | tail -1 | cut -d: -f2)"; fi
+# [WDDM] WDDMD: el servicio de los drivers de gráficos del fabricante (con musl): wddm/hazwddm.sh
+if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/wddm/hazwddm.sh" --hispa "$S" | tail -1 | cut -d: -f2)"; fi
 # [Bluetooth] BTD (el servicio), BT (la orden) y BLUETOOTH (la ventana): bt/hazbt.sh
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/bt/hazbt.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [adelgaza] el sonido: SONAR, los sonidos del sistema y MMEZCLA (hazsonido.sh)
