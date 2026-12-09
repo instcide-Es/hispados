@@ -743,10 +743,25 @@ módulo Suspende64
             i := i + 1
         fin
         sin_socorro := cierto                   ; [0.13.3] parados a propósito: que el vigilante no les mande socorros
+        ; [suspender] pararlos y apuntarlos como dormidos para los avisos de la
+        ; TLB (Smp64.tlb_dormidos), de un tirón y con las interrupciones
+        ; quitadas: así ningún otro hilo de este procesador se pone a esperar a
+        ; uno ya parado antes de que esté apuntado. Mientras se paran, lo que
+        ; alguno esté pidiendo vaciar aquí se atiende (si no, ese no acaba)
+        b := sin_ints()
         si n_en_marcha > 1 entonces ipi_a_los_demás(0x4000 ob V_S3) fin
         t0 := ahora_ns()
-        mientras cuenta_congelados() + 1 < n_en_marcha y ahora_ns() - t0 < 2000000000 hacer pausa() fin
+        mientras cuenta_congelados() + 1 < n_en_marcha y ahora_ns() - t0 < 2000000000 hacer
+            tlb_atiende()
+            pausa()
+        fin
         congelados := cuenta_congelados()
+        i := 1
+        mientras i < n_cpus hacer
+            si gu[i].congelado <> 0 entonces tlb_dormidos := tlb_dormidos ob (nat64(1) << nat64(i)) fin
+            i := i + 1
+        fin
+        restaura(b)
         si congelados + 1 < n_en_marcha entonces escribir("Suspender: ¡solo ", congelados, " de ", n_en_marcha - 1, " procesadores se han parado!\n") fin
         escribir("Suspender: a dormir (S3, SLP_TYP ", slp_a, "); ", congelados, " procesadores parados\n")
         con_tic := tic_va
@@ -823,10 +838,16 @@ módulo Suspende64
                 si s3_traza entonces escribir("Suspender: (el procesador ", i, ", APIC ", cpu(i).apic, ", otra vez)\n") fin
                 vuelve_núm := i
                 si bien entonces
-                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces aps_vueltos := aps_vueltos + 1 fin
+                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces
+                        aps_vueltos := aps_vueltos + 1
+                        tlb_dormidos := tlb_dormidos yb nob (nat64(1) << nat64(i))     ; [suspender] ya atiende otra vez
+                    fin
                 sino
                     ; (no se ha dormido: siguen con su estado; un INIT y otra vez)
-                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces aps_vueltos := aps_vueltos + 1 fin
+                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces
+                        aps_vueltos := aps_vueltos + 1
+                        tlb_dormidos := tlb_dormidos yb nob (nat64(1) << nat64(i))
+                    fin
                 fin
             fin
             i := i + 1

@@ -80,7 +80,8 @@ tramas_bien() {   # ARCHIVO -> «N» si todas son de las buenas; «MAL ...» si 
   local n=0 s
   while read -r s; do
     case " $SUMAS " in *" $s "*) n=$((n + 1)) ;; *) echo "MAL: una trama con la suma $s, que no es de las de la cámara"; return ;; esac
-  done < <(sed -n 's/^trama [0-9]*: [0-9]* octetos, suma \([0-9A-F]*\)$/\1/p' "$1")
+  # (sin «^»: en la consola de Hispa-64 la línea puede salir detrás de un mensaje del núcleo)
+  done < <(sed -n 's/^.*trama [0-9]*: [0-9]* octetos, suma \([0-9A-F]*\)$/\1/p' "$1")
   echo "$n"
 }
 # el .AVI por dentro: RIFF/AVI, MJPG, tantas imágenes, cada una un JPEG entero, y el índice que las señala
@@ -432,9 +433,9 @@ else ko "(QEMU, desenchufar y enchufar) el arranque acaba con el código $COD: $
 #    se prepara al final del arranque: antes no se puede), con una imagen con ORDENES, ACPICA64.BIN (que es quien
 #    sabe suspender) y los programas de la cámara. Hace falta PROGS=CARPETA con los programas de hazlos.sh (la
 #    batería la da); sin ella, esta prueba no se hace. (El firmware de QEMU con KVM dentro de otra máquina
-#    virtual se queda a ratos en su logotipo: si en 40 s no ha dicho nada el núcleo, otra vez; a la cuarta, sin KVM.
-#    Y QEMU 10.2 se cae él mismo a ratos —un fallo de segmento suyo, lo dice el núcleo de Linux— cuando Hispa-64, al
-#    volver, reinicia el xHCI con un aparato de usb-redir enchufado: si QEMU acaba con esa señal (139), otra vez.)
+#    virtual se queda a ratos en su logotipo: si en 40 s no ha dicho nada el núcleo, otra vez; a la cuarta, sin KVM.)
+#    Esta prueba encontró un fallo del núcleo que no era de la cámara (sección 75): al volver, un programa que
+#    soltaba memoria esperaba, con las interrupciones quitadas, a un procesador aún parado; el equipo se reiniciaba.
 OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
 OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
 if [ -f "$OVMF_C" ] && [ -f "$OVMF_V" ] && [ -f "${PROGS:-/nada}/ORDENES" ] && [ -f "${PROGS:-/nada}/ACPICA64.BIN" ]; then
@@ -471,16 +472,6 @@ if [ -f "$OVMF_C" ] && [ -f "$OVMF_V" ] && [ -f "${PROGS:-/nada}/ORDENES" ] && [
           fi
           dice_h "^MCAMSRV duerme: todo bien\|^MAL: " 180
           sleep 1
-        fi
-        # ¿se ha caído QEMU (él, por una señal: 139), sin que el programa haya dicho ni bien ni mal?
-        if ! kill -0 "$q" 2> /dev/null && ! serie "$Q/h.txt" | grep -q "^MCAMSRV duerme: todo bien\|^MAL: "; then
-          wait "$q" 2> /dev/null; c=$?
-          if [ $c = 139 ]; then
-            echo "  (QEMU se ha caído él solo, con un fallo de segmento, al reiniciar Hispa-64 el xHCI de vuelta de suspender: otra vez)"
-            para_grupos
-            wait 2> /dev/null
-            continue
-          fi
         fi
         break
       fi
