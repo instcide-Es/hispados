@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include "eq.h"
 #include "imagen.h"
+#include "../comun64/acerca64.h"	/* [h64-acerca-de] */
 
 extern char **environ;
 void eq_marca_cortados(char **r, int n);
@@ -152,6 +153,17 @@ static void cuadro_aviso(const char *titulo, const char *t)
 	for (s = t; *s; s++)
 		if (*s == '\n')
 			lineas++;
+	/* [h64-acerca-de] tan ancho como su renglón más largo (la línea de los derechos, entera) */
+	for (s = t; *s;) {
+		const char *e = strchr(s, '\n');
+		char r[300];
+		u32 k = e ? (u32)(e - s) : largo(s);
+
+		copia(r, s, k + 1 < sizeof r ? k + 1 : sizeof r);
+		if (lz_ui_ancho(r) + ui_esc(40) > an)
+			an = lz_ui_ancho(r) + ui_esc(40);
+		s = e ? e + 1 : s + k;
+	}
 	copia(QT, t, sizeof QT);
 	nuevo(titulo, an, ui_esc(20) + lineas * U + ui_esc(20) + ui_alto_control() + ui_esc(16));
 	ctl(UC_TEXTO, 0, ui_esc(16), ui_esc(16), an - ui_esc(32), QT);
@@ -2079,15 +2091,19 @@ void eq_menu_eleccion(u32 et, int op)
 			eq_vacia_papelera();
 			break;
 		case 10:
-			cuadro_aviso("Acerca de Archivos",
-				     "Archivos de Hispa-64 (el «Mi equipo» de Hispa-Pentium, de hoy).\n\n"
-				     "Atajos: Intro abre; Retroceso sube; F2 cambia el nombre;\n"
-				     "Supr a la Papelera (Mayús+Supr, del todo); Ctrl+C, Ctrl+X, Ctrl+V;\n"
-				     "Ctrl+Z deshace; Ctrl+A todo; Ctrl+T pestaña nueva; Ctrl+W la cierra;\n"
-				     "Ctrl+F busca; Ctrl+L la ruta; Ctrl+H los ocultos; Ctrl+E expulsa;\nCtrl+1, 2, 3 las vistas; "
-				     "Espacio, la vista previa; Ctrl+Intro, las propiedades.\n\n"
-				     "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.");
+		{
+			/* [h64-acerca-de] con la versión del sistema y la línea de los derechos de todos */
+			char t[900];
+
+			h64_acerca_texto(t, sizeof t, "Archivos", "El «Mi equipo» de Hispa-Pentium, de hoy.\n\n"
+					 "Atajos: Intro abre; Retroceso sube; F2 cambia el nombre;\n"
+					 "Supr a la Papelera (Mayús+Supr, del todo); Ctrl+C, Ctrl+X, Ctrl+V;\n"
+					 "Ctrl+Z deshace; Ctrl+A todo; Ctrl+T pestaña nueva; Ctrl+W la cierra;\n"
+					 "Ctrl+F busca; Ctrl+L la ruta; Ctrl+H los ocultos; Ctrl+E expulsa;\nCtrl+1, 2, 3 las vistas; "
+					 "Espacio, la vista previa; Ctrl+Intro, las propiedades.", NULL);
+			cuadro_aviso("Acerca de Archivos", t);
 			break;
+		}
 		}
 		break;
 	}

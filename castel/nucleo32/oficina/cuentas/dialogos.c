@@ -2438,6 +2438,21 @@ void dlg_filtro_elegido(int op)
 /* ===================================================================== */
 /*  Acerca de y la ayuda                                                  */
 /* ===================================================================== */
+#ifdef OFI_HOY
+/* [h64-acerca-de] en Hispa-64, con el sistema y su versión, y la línea de
+ * los derechos de todos los programas (comun64/acerca64.h), en un renglón */
+#include "../../../nucleo64/programas/comun64/acerca64.h"
+void dlg_acerca(void)
+{
+	char t[900], n[40], e[200];
+
+	fmt(n, sizeof n, "Cuentas %s", CUENTAS_VERSION);
+	fmt(e, sizeof e, "Lleva miniz, stb y las letras DejaVu (licencias libres).\n\nEste libro: %u hojas, %u fórmulas, %u estilos.", C.lib->n_h,
+	    C.lib->n_formulas, C.lib->n_est);
+	h64_acerca_texto(t, sizeof t, n, "La hoja de cálculo (en C portable: la misma que la de Hispa-Pentium).", e);
+	dlg_aviso("Acerca de Cuentas", t);
+}
+#else
 void dlg_acerca(void)
 {
 	char t[600];
@@ -2448,6 +2463,7 @@ void dlg_acerca(void)
 	    CUENTAS_VERSION, C.lib->n_h, C.lib->n_formulas, C.lib->n_est);
 	dlg_aviso("Acerca de Cuentas", t);
 }
+#endif
 
 void dlg_ayuda(void)
 {

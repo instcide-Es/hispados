@@ -12838,3 +12838,60 @@ que salen.
 
 El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
+
+## 75. El «Acerca de Hispa-64» (09/12/2026, rama `h64-acerca-de`)
+
+Carlos (09/12): «He entrado en Hispa-64 y le he dado a Ayuda › Acerca de.
+No sale el cuadro con mi nombre». **Por qué no salía**: Hispa-64 no tenía
+«Acerca de» del sistema. El menú Inicio no tenía «Ayuda» (lo más parecido,
+«Acerca de este equipo», solo salía buscando, y abría Ajustes: una lista de
+filas, no un cuadro); Ajustes › Acerca de este equipo tampoco tenía un
+cuadro (el copyright iba en una fila, «Derechos»); y los «Acerca de» de los
+programas no eran iguales: los accesorios y la Oficina 64 decían «Es
+software libre: GPL-2.0 o posterior» (no la línea de Carlos tal cual),
+Pluma decía «de Hispa-Pentium (32 bits)», Cuentas partía la línea en dos,
+el Mirador solo la ponía en la barra de abajo (sin punto final) y el
+Reproductor ni siquiera llevaba el nombre de Carlos (un aviso abajo).
+
+### ACERCA, el cuadro del sistema
+
+`programas/accesorios/acerca.c` (con los accesorios: `hazaccesorios.sh`),
+como el «Acerca de Hispa-Pentium» de `escritorio.cas` y el «winver» de
+siempre, con más: arriba la franja azul del escritorio con el emblema (el
+disquete del botón Inicio con «64»), «Hispa-64» en grande, «Versión X, del
+D de MES de AAAA» (la de `uname`; la fecha, la de la compilación) y «El
+sistema de 64 bits de la familia Hispa-DOS»; el equipo (nombre, procesador
+con los que hay en marcha, memoria con la libre), cada dato con su nombre
+delante; los derechos en su recuadro y en negrita, en un renglón si cabe
+(si no, partidos por la frase, nunca a media): «Copyright (C) 2026 Carlos
+Sanz y contribuidores. GPL-2.0 o posterior.»; y «Copiar los datos» (al
+portapapeles) y «Aceptar» (Intro, Espacio o Esc). Sin el escritorio (la
+consola) o con `--texto`, lo mismo escrito. Se abre:
+
+- menú Inicio › **Ayuda** (botón nuevo, abajo al lado de Consola; si no
+  cabe, arriba con Configuración) › «Acerca de Hispa-64» (y «Acerca de este
+  equipo (Ajustes)»); y buscando «acerca», «winver», «versión», «licencia»;
+- Ajustes › Acerca de este equipo › **«Acerca de Hispa-64…»** (la primera
+  fila);
+- la orden **`acerca`** (o `winver`) de ORDENES: en la consola, escrito; en
+  el Terminal, el cuadro.
+
+### Los «Acerca de» de los programas
+
+`programas/comun64/acerca64.h` (solo cabecera): `H64_COPYRIGHT`, la línea
+tal cual; `h64_version()`; y `h64_acerca_texto()`, el texto de todos
+(«NOMBRE, de Hispa-64 VERSIÓN.», lo que hace, la línea, lo de más). Lo usan
+`ap_acerca` (Calculadora, Reloj, Mapa de caracteres, Bloc de notas, Lector
+de PDF, Presentaciones, Publicaciones, Datos, Facturas y Termómetro; título
+«Acerca de NOMBRE», y el cuadro se ensancha para que la línea quepa
+entera), Pluma, Cuentas y Pintura (con `OFI_HOY`: en Hispa-Pentium siguen
+igual), Archivos, Correo (el cuadro, «Acerca del Correo»), Terminal, y el
+Mirador y el Reproductor, que ahora tienen un cuadro con «Aceptar».
+
+### Cómo se ha probado
+
+`pruebas_acerca64.sh PROGRAMAS` (QEMU, en el PC de Albinyana; con `SIN_KVM=1`, que el KVM de WSL2 colgaba 3 de 4 arranques): la consola
+(«acerca» y «winver»), Inicio › Ayuda › Acerca de Hispa-64, buscar
+«winver», Ajustes y el Terminal, y en oscuro; y `pruebas_accesorios.sh`,
+apartado 6 (ACERCA en el anfitrión con ASan, y el «Acerca de la
+Calculadora»). Las capturas, en el FTP: `HispaDOS/Estudios/Hispa64-acerca-de/`.

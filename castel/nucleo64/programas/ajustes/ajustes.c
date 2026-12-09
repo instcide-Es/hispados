@@ -24,7 +24,8 @@
  *     contraseña, una cuenta nueva), Energía y batería (lo que queda, si
  *     carga, suspender), Actualizaciones (la versión; ACTUALIZAR o
  *     INSTALAR) y Acerca de (el procesador, la memoria, la pantalla, los
- *     discos).
+ *     discos; y [h64-acerca-de] «Acerca de Hispa-64…», el cuadro del
+ *     sistema: ACERCA).
  * Nada se distingue solo por el color (Carlos es daltónico): la sección
  * elegida va en negrita con una raya, lo elegido con ✓, lo encendido con
  * «Sí» escrito, la señal y la batería con su número.
@@ -83,7 +84,7 @@ enum { F_TITULO, F_INFO, F_INTERRUPTOR, F_DESLIZADOR, F_OPCIONES, F_BOTON, F_CAM
 enum {
 	A_NADA, A_TEMA, A_LETRA, A_BRILLO, A_VOLUMEN, A_SILENCIO, A_PROBAR, A_WIFI_ELEGIR, A_WIFI_DESCONECTA,
 	A_NTP, A_CLAVE, A_NUEVO_USUARIO, A_SUSPENDER, A_ACTUALIZAR, A_INSTALAR, A_TECLADO_PRUEBA, A_REDWIFI_RECARGA,
-	A_COPIAR_INFO
+	A_COPIAR_INFO, A_ACERCA_SISTEMA
 };
 typedef struct {
 	int tipo, accion, sec;
@@ -774,6 +775,10 @@ static void filas_acerca(void)
 	int n, i, pan, pal;
 
 	uname(&u);
+	/* [h64-acerca-de] el «Acerca de Hispa-64» del sistema (ACERCA), lo primero */
+	f = nueva(S_ACERCA, F_BOTON, A_ACERCA_SISTEMA, "Acerca de Hispa-64", "acerca hispa version derechos copyright licencia winver");
+	copia(f->texto, "El cuadro de Hispa-64: la versión, el equipo y los derechos.", sizeof f->texto);
+	f->boton = "Abrir\xe2\x80\xa6";
 	f = nueva(S_ACERCA, F_INFO, A_NADA, "Sistema", "sistema version hispa nombre equipo");
 	fmt(f->texto, sizeof f->texto, "Hispa-64 %s, el equipo «%s»", u.release, u.nodename);
 	cpu_nombre(c, sizeof c);
@@ -1517,6 +1522,11 @@ static void haz(int k, int valor)
 		break;
 	case A_NUEVO_USUARIO:
 		pide_usuario();
+		break;
+	case A_ACERCA_SISTEMA:	/* [h64-acerca-de] */
+		dice("ajustes: «Acerca de Hispa-64»");
+		if (so_lanza("ACERCA", "") != 0)
+			avisa("No se ha podido abrir «Acerca de Hispa-64».");
 		break;
 	case A_SUSPENDER:
 		if (orden_energia("suspender"))

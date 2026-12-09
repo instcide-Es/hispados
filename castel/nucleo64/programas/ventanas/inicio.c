@@ -13,9 +13,11 @@
  *  - a la derecha, «Todos los programas», por categorías (Oficina,
  *    Internet, Multimedia, Juegos, Accesorios, Sistema, Herramientas), que
  *    se pliegan y se despliegan con un clic en su nombre;
- *  - abajo, botones con icono Y palabra: Consola, Bloquear y Cerrar la
- *    sesión (con cuentas), Suspender (si el equipo sabe), Reiniciar y
- *    Apagar (estos dos preguntan antes).
+ *  - abajo, botones con icono Y palabra: Consola, [h64-acerca-de] Ayuda
+ *    (su menú: «Acerca de Hispa-64», el cuadro del sistema, ACERCA; y
+ *    «Acerca de este equipo», en Ajustes), Bloquear y Cerrar la sesión (con
+ *    cuentas), Suspender (si el equipo sabe), Reiniciar y Apagar (estos dos
+ *    preguntan antes).
  *
  * Lo fijado, lo usado y las categorías plegadas se guardan en la carpeta
  * del usuario ($CASA/.config/inicio.txt): cada uno el suyo, y siguen ahí al
@@ -71,7 +73,7 @@ enum {
 	IC_PANTALLA, IC_FOLLETO, IC_BASE, IC_FACTURA,
 	/* los de una tinta (los botones) */
 	IM_APAGAR, IM_REINICIAR, IM_SUSPENDER, IM_CANDADO, IM_SALIR, IM_CONSOLA, IM_CARPETA, IM_ENGRANAJE, IM_INSTALAR,
-	IM_LUPA, IM_AJUSTE, IM_ARCHIVO
+	IM_LUPA, IM_AJUSTE, IM_ARCHIVO, IM_AYUDA
 };
 
 typedef struct {
@@ -127,6 +129,8 @@ static const struct {
 	{ "Energía", "La batería y suspender", "energia bateria suspender apagar", "/AJUSTES=energia" },
 	{ "Actualizaciones", "Tener Hispa-64 al día", "actualizar actualizaciones version", "/AJUSTES=actualizaciones" },
 	{ "Acerca de este equipo", "La versión, el procesador y la memoria", "acerca version equipo procesador memoria", "/AJUSTES=acerca" },
+	/* [h64-acerca-de] el «Acerca de Hispa-64» del sistema (ACERCA) */
+	{ "Acerca de Hispa-64", "La versión, el equipo y los derechos", "acerca hispa version derechos copyright licencia gpl carlos ayuda winver", "/ACERCA" },
 };
 #define NA ((int)(sizeof AJ / sizeof AJ[0]))
 
@@ -154,7 +158,7 @@ static int K = 14;			/* la letra (puntos de pantalla; 14 es el 100 %) */
 /* ---------------------------------------------------------------- el estado */
 enum { Z_BUSCA, Z_CAB, Z_FIJ, Z_REC, Z_TODOS, Z_RES, Z_PIE, N_ZONA };
 enum { E_PROG, E_CAT, E_BOTON, E_AJUSTE, E_ARCHIVO, E_BUSCA };
-enum { B_CARPETA, B_CONFIG, B_SISTEMA, B_CONSOLA, B_BLOQUEAR, B_SESION, B_SUSPENDER, B_REINICIAR, B_APAGAR };
+enum { B_CARPETA, B_CONFIG, B_SISTEMA, B_CONSOLA, B_BLOQUEAR, B_SESION, B_SUSPENDER, B_REINICIAR, B_APAGAR, B_AYUDA };
 typedef struct {
 	int x, y, an, al;		/* (en Z_TODOS y Z_RES, sin lo corrido) */
 	int clase, dato, zona;
@@ -184,7 +188,7 @@ static int res_arch[MAX_RES_ARCH], n_res_arch;
 static int ctx_abierto, ctx_x, ctx_y, ctx_an, ctx_n, ctx_sel, ctx_prog;
 static const char *ctx_txt[5];
 static int ctx_cod[5];
-enum { X_ABRIR, X_FIJAR, X_QUITAR, X_ANTES, X_DESPUES };
+enum { X_ABRIR, X_FIJAR, X_QUITAR, X_ANTES, X_DESPUES, X_ACERCA, X_EQUIPO };
 
 /* lo que se pregunta (apagar, reiniciar) o se avisa */
 static int pre_que;			/* IA_APAGAR, IA_REINICIAR, -1 un aviso; 0 nada */
@@ -638,6 +642,11 @@ static void marca(int ic, int x, int y, int t, u32 c, u32 f)
 		lz_circulo(L_, x * 16 + C16(11), y * 16 + C16(9) + 8, C16(4), c);
 		lz_circulo(L_, x * 16 + C16(21), y * 16 + C16(21) + 8, C16(4), c);
 		break;
+	case IM_AYUDA:	/* [h64-acerca-de] la «i» en su círculo */
+		anillo(cx, cy, C16(12), C16(3), c, f);
+		lz_circulo(L_, cx, y * 16 + C16(10), C16(2), c);
+		lz_rect(L_, x + U(16) - g, y + U(14), g * 2 + 1, U(10), c);
+		break;
 	case IM_ARCHIVO: {
 		int p[6];
 
@@ -940,13 +949,14 @@ static const char *nombre_boton(int b)
 	case B_SUSPENDER: return "Suspender";
 	case B_REINICIAR: return "Reiniciar";
 	case B_APAGAR: return "Apagar";
+	case B_AYUDA: return "Ayuda";
 	}
 	return "";
 }
 
 static int marca_boton(int b)
 {
-	static const int m[] = { IM_CARPETA, IM_ENGRANAJE, IM_INSTALAR, IM_CONSOLA, IM_CANDADO, IM_SALIR, IM_SUSPENDER, IM_REINICIAR, IM_APAGAR };
+	static const int m[] = { IM_CARPETA, IM_ENGRANAJE, IM_INSTALAR, IM_CONSOLA, IM_CANDADO, IM_SALIR, IM_SUSPENDER, IM_REINICIAR, IM_APAGAR, IM_AYUDA };
 
 	return m[b];
 }
@@ -1059,6 +1069,19 @@ static void maqueta(void)
 			bx -= w;
 			mete(E_BOTON, bs[i], Z_PIE, bx, pie_y + Z(11), w, Z(40));
 			bx -= Z(8);
+		}
+		/* [h64-acerca-de] «Ayuda» (Acerca de Hispa-64...), al lado de Consola
+		 * si cabe; si no, arriba, con «Configuración» */
+		{
+			int ax = MX + pad + boton_an(B_CONSOLA) + Z(8), aw = boton_an(B_AYUDA);
+
+			if (ax + aw + Z(8) <= bx)
+				mete(E_BOTON, B_AYUDA, Z_PIE, ax, pie_y + Z(11), aw, Z(40));
+			else {
+				x -= aw;
+				mete(E_BOTON, B_AYUDA, Z_CAB, x, MY + (cab_al - Z(38)) / 2, aw, Z(38));
+				x -= Z(8);
+			}
 		}
 	}
 	if (buscado[0]) {
@@ -1900,6 +1923,39 @@ static void abre_ctx(int i, int x, int y)
 		E.di("menú Inicio: «%s» en y=%d x=%d", ctx_txt[k], ctx_y + Z(4) + k * Z(36) + Z(17), ctx_x + ctx_an / 2);
 }
 
+/* [h64-acerca-de] «Ayuda»: su menú, encima del botón (como el de la
+ * derecha: con el ratón, las flechas e Intro) */
+static void abre_ayuda(int i)
+{
+	int w, k;
+
+	ctx_prog = -1;
+	ctx_n = 0;
+	ctx_txt[ctx_n] = "Acerca de Hispa-64", ctx_cod[ctx_n++] = X_ACERCA;
+	ctx_txt[ctx_n] = "Acerca de este equipo (Ajustes)", ctx_cod[ctx_n++] = X_EQUIPO;
+	ctx_an = 0;
+	for (k = 0; k < ctx_n; k++) {
+		w = ancho(ctx_txt[k], K, 1) + Z(32);
+		if (w > ctx_an)
+			ctx_an = w;
+	}
+	ctx_x = el[i].x;
+	if (el[i].zona == Z_PIE)
+		ctx_y = el[i].y - ctx_n * Z(36) - Z(8) - Z(4);
+	else
+		ctx_y = el[i].y + el[i].al + Z(4);
+	if (ctx_x + ctx_an > MX + MW - 4)
+		ctx_x = MX + MW - 4 - ctx_an;
+	if (ctx_y < MY + 4)
+		ctx_y = MY + 4;
+	ctx_sel = con_teclado ? 0 : -1;
+	ctx_abierto = 1;
+	dana_menu();
+	E.di("menú Inicio: el menú de «Ayuda»");
+	for (k = 0; k < ctx_n; k++)
+		E.di("menú Inicio: «%s» en y=%d x=%d", ctx_txt[k], ctx_y + Z(4) + k * Z(36) + Z(17), ctx_x + ctx_an / 2);
+}
+
 static void relee_maqueta(void)
 {
 	int antes = sel >= 0 ? el[sel].clase : -1, dato = sel >= 0 ? el[sel].dato : 0, zona = sel >= 0 ? el[sel].zona : 0, k;
@@ -1919,13 +1975,24 @@ static void relee_maqueta(void)
 
 static void ctx_hace(int k, ini_accion *a)
 {
-	int p = ctx_prog, f = esta_fijado(p), j;
+	int p = ctx_prog, f, j;
 	char t[64];
 
 	ctx_abierto = 0;
 	dana_menu();
 	if (k < 0 || k >= ctx_n)
 		return;
+	/* [h64-acerca-de] los de «Ayuda» (sin programa) */
+	if (ctx_cod[k] == X_ACERCA || ctx_cod[k] == X_EQUIPO) {
+		a->que = IA_LANZA;
+		copia(a->ruta, ctx_cod[k] == X_ACERCA ? "/ACERCA" : "/AJUSTES=acerca", sizeof a->ruta);
+		E.di("menú Inicio: «%s»", ctx_txt[k]);
+		ini_cierra();
+		return;
+	}
+	if (p < 0)
+		return;
+	f = esta_fijado(p);
 	switch (ctx_cod[k]) {
 	case X_ABRIR:
 		a->que = IA_LANZA;
@@ -2011,6 +2078,9 @@ static void hace(int i, ini_accion *a)
 			break;
 		case B_SISTEMA: a->que = IA_SISTEMA; break;
 		case B_CONSOLA: a->que = IA_CONSOLA; break;
+		case B_AYUDA:	/* [h64-acerca-de] su menú (el menú Inicio sigue abierto) */
+			abre_ayuda(i);
+			return;
 		case B_BLOQUEAR: a->que = IA_BLOQUEAR; break;
 		case B_SESION: a->que = IA_SESION; break;
 		case B_SUSPENDER: a->que = IA_SUSPENDER; break;

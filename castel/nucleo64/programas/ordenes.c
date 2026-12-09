@@ -16,6 +16,9 @@
  *   eco, escribir TEXTO             lo escribe
  *   limpiar                         borra la pantalla
  *   ver                             la versión
+ *   acerca, winver                  [h64-acerca-de] el «Acerca de Hispa-64»
+ *                                   (ACERCA: con el escritorio, su cuadro;
+ *                                   en la consola, escrito)
  *   ayuda                           esto
  *   salir [CÓDIGO]                  se acaba
  * [10 c] Los nombres, en español, como en Hispa-8086 y Hispa-386 (y en
@@ -390,6 +393,7 @@ static void ayuda(void)
 	   "  eco, escribir TEXTO        lo escribe\n"
 	   "  limpiar                    borra la pantalla\n"
 	   "  ver                        la versi\xc3\xb3n\n"
+	   "  acerca, winver             el \xc2\xab" "Acerca de Hispa-64\xc2\xbb (la versi\xc3\xb3n, el equipo y los derechos)\n"
 	   "  ayuda                      esto\n"
 	   "  salir [C\xc3\x93" "DIGO]             se acaba (en Hispa-64, se apaga el equipo)\n"
 	   "Cualquier otra palabra es un programa (por su ruta, o por su nombre: en la\n"
@@ -517,6 +521,14 @@ static void haz(char *l)
 		di("\x1b[2J\x1b[H");
 	} else if (es(pal[0], "ver", "versi\xc3\xb3n", "version", 0, 0, 0)) {
 		ver();
+	} else if (es(pal[0], "acerca", "winver", 0, 0, 0, 0)) {
+		/* [h64-acerca-de] el programa ACERCA (con el escritorio, su cuadro;
+		 * si no, escrito); sin él, «ver» */
+		if (es_archivo("/ACERCA")) {
+			pal[0] = (char *)"/ACERCA";
+			arranca(n, pal, a, añade, de);
+		} else
+			ver();
 	} else if (es(pal[0], "ayuda", "help", "?", 0, 0, 0)) {
 		ayuda();
 	} else if (es(pal[0], "salir", "exit", 0, 0, 0, 0)) {

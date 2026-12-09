@@ -36,6 +36,7 @@
 #include "cinta.h"
 #include "puente.h"
 #include "car.h"
+#include "../../comun64/acerca64.h"	/* [h64-acerca-de] */
 
 const char ofi_programa[] = "REPRODUC";
 
@@ -1149,6 +1150,32 @@ static void dlg_campos(int dlg, const char *titulo, const char *r1, const char *
 	cuadro_abre(titulo, an, y + H + ui_esc(14), dlg);
 }
 
+/* [h64-acerca-de] «Acerca del Reproductor»: un cuadro con «Aceptar» (antes,
+ * solo el aviso de abajo), con la línea de los derechos de todos */
+static void dlg_acerca(void)
+{
+	static char t[700];
+	int an = ui_esc(600), y = ui_esc(16), n = 1;
+	const char *p;
+	ui_control *c;
+
+	h64_acerca_texto(t, sizeof t, "Reproductor",
+			 "Música (MP3, OGG, FLAC, WAV y módulos), la radio, los podcasts,\n"
+			 "los CD de música y el vídeo MPEG-1.", NULL);
+	for (p = t; *p; p++)
+		n += *p == '\n';
+	memset(CC, 0, sizeof CC);
+	Q.n = 0;
+	c = control(UC_TEXTO, 1, ui_esc(16), y, an - ui_esc(32), t);
+	c->al = n * lz_ui_alto();
+	y += c->al + ui_esc(16);
+	c = control(UC_BOTON, 13, an - ui_esc(126), y, ui_esc(110), "&Aceptar");
+	c->principal = 1;
+	c->cancela = 1;
+	cuadro_abre("Acerca del Reproductor", an, y + ui_alto_control() + ui_esc(14), DLG_ACERCA);
+	dice("reproduc: %s", H64_COPYRIGHT);
+}
+
 static void abre_ruta(const char *r)
 {
 	int n;
@@ -1369,7 +1396,7 @@ static void menu_elegido(const so_suceso *s)
 				aviso("%s", rpx_error()[0] ? rpx_error() : "No hay un CD de música");
 			break;
 		}
-		case 8: aviso("Reproductor de Hispa-64 1.0 · MP3, OGG, FLAC, WAV, módulos, radio, podcasts y vídeo MPEG-1 · GPL-2.0 o posterior"); break;
+		case 8: dlg_acerca(); break;
 		case 9: G.sale = 1; break;
 		}
 	} else if (s->etiqueta == 0x7002 && s->opcion >= 0) {

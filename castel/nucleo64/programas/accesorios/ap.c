@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include "ap.h"
+#include "../comun64/acerca64.h"	/* [h64-acerca-de] */
 
 ap_estado A;
 
@@ -458,6 +459,13 @@ void ap_pregunta(const char *titulo, const char *texto, const char *botones, voi
 	int U = lz_ui_alto(), H = ui_alto_control(), an = ui_esc(460), nl, nb = 0, i, bw = ui_esc(120);
 	const char *b = botones;
 
+	/* [h64-acerca-de] con la línea de los derechos, tan ancho que quepa entera
+	 * (sin pasar de la ventana) */
+	if (strstr(texto, H64_COPYRIGHT) && lz_ui_ancho(H64_COPYRIGHT) + ui_esc(48) > an) {
+		an = lz_ui_ancho(H64_COPYRIGHT) + ui_esc(48);
+		if (A.l.an > 0 && an > A.l.an - ui_esc(16))
+			an = A.l.an - ui_esc(16) > ui_esc(460) ? A.l.an - ui_esc(16) : ui_esc(460);
+	}
 	copia(av_txt, texto, sizeof av_txt);
 	nl = parte(av_txt, an - ui_esc(40));
 	memset(&av_q, 0, sizeof av_q);
@@ -510,10 +518,16 @@ void ap_aviso_cuadro(const char *titulo, const char *texto)
 
 void ap_acerca(const char *que_hace)
 {
+	static char titulo[120];
 	char t[900];
 
-	fmt(t, sizeof t, "%s, de Hispa-64.\n%s\n\nCopyright (C) 2026 Carlos Sanz y contribuidores. Es software libre: GPL-2.0 o posterior.", A.nombre, que_hace);
-	ap_aviso_cuadro(A.nombre, t);
+	/* [h64-acerca-de] el texto de todos (comun64/acerca64.h): el nombre y la
+	 * versión del sistema, lo que hace y la línea de los derechos, tal cual */
+	h64_acerca_texto(t, sizeof t, A.nombre, que_hace, NULL);
+	dice("%s: Acerca de: %s", A.prog, H64_COPYRIGHT);
+	/* (el título, como el de Windows: «Acerca de Bloc de notas») */
+	fmt(titulo, sizeof titulo, "Acerca de %s", A.nombre);
+	ap_aviso_cuadro(titulo, t);
 }
 
 /* ---- la hora ---- */
