@@ -95,9 +95,13 @@ static ui_boton m_formato[] = {
 	M(O_NEGRITA, UB_CONMUTA, "Negrita (Ctrl+N)"), M(O_CURSIVA, UB_CONMUTA, "Cursiva (Ctrl+K)"), M(O_SUBRAYADO, UB_CONMUTA, "Subrayado (Ctrl+S)"), S,
 	M(O_IZQ, UB_CONMUTA, "Alinear a la izquierda (Ctrl+Q)"), M(O_CENTRO, UB_CONMUTA, "Centrar (Ctrl+T)"),
 	M(O_DCHA, UB_CONMUTA, "Alinear a la derecha (Ctrl+D)"), M(O_JUST, UB_CONMUTA, "Justificar (Ctrl+J)"), S,
-	M(O_VINETAS, UB_CONMUTA, "Viñetas"), M(O_NIVEL_MAS, UB_BOTON, "Un nivel más (Tab)"), M(O_NIVEL_MENOS, UB_BOTON, "Un nivel menos (Mayús+Tab)"), S,
+	M(O_VINETAS, UB_CONMUTA, "Viñetas"), M(O_NIVEL_MAS, UB_BOTON, "Un nivel más (Tab)"), M(O_NIVEL_MENOS, UB_BOTON, "Un nivel menos (Mayús+Tab)"),
+};
+/* (lo de la forma o el cuadro elegido: aparte, que a 800 x 600 el de Formato no cabe entero) */
+static ui_boton m_objeto[] = {
+	M(O_RELLENO, UB_COLOR, "Relleno..."), M(O_BORDE, UB_COLOR, "Borde..."), S,
 	M(O_ARRIBA, UB_BOTON, "Texto arriba en el cuadro"), M(O_MEDIO, UB_BOTON, "Texto en medio del cuadro"), M(O_ABAJO, UB_BOTON, "Texto abajo en el cuadro"), S,
-	M(O_RELLENO, UB_COLOR, "Relleno..."), M(O_BORDE, UB_COLOR, "Borde..."), M(O_FRENTE, UB_BOTON, "Traer al frente"), M(O_FONDO, UB_BOTON, "Enviar al fondo"),
+	M(O_FRENTE, UB_BOTON, "Traer al frente"), M(O_FONDO, UB_BOTON, "Enviar al fondo"),
 };
 static ui_boton m_diapo[] = {
 	M(O_TEMA, UB_MENU, "Tema..."), M(O_DISPOSICION, UB_MENU, "Disposición..."), M(O_FONDO_DIAPO, UB_MENU, "Fondo..."),
@@ -118,7 +122,7 @@ static ui_boton m_ayuda[] = {
 #undef M
 static ui_pestana pestanas[] = {
 	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
-	{ "&Insertar", m_insertar, NP(m_insertar) }, { "&Formato", m_formato, NP(m_formato) },
+	{ "&Insertar", m_insertar, NP(m_insertar) }, { "&Formato", m_formato, NP(m_formato) }, { "&Objeto", m_objeto, NP(m_objeto) },
 	{ "&Diapositiva", m_diapo, NP(m_diapo) }, { "&Presentación", m_presentacion, NP(m_presentacion) }, { "&?", m_ayuda, NP(m_ayuda) },
 };
 /* las barras de herramientas (como Pluma: la de siempre y, debajo, la de formato) */

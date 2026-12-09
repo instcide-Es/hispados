@@ -74,9 +74,13 @@ static ui_boton m_formato[] = {
 	M(O_MENOS, UB_BOTON, "Letra más pequeña"), M(O_COLOR, UB_COLOR, "Color de la letra..."), S,
 	M(O_NEGRITA, UB_CONMUTA, "Negrita (Ctrl+N)"), M(O_CURSIVA, UB_CONMUTA, "Cursiva (Ctrl+K)"), M(O_SUBRAYADO, UB_CONMUTA, "Subrayado (Ctrl+S)"), S,
 	M(O_IZQ, UB_CONMUTA, "Alinear a la izquierda (Ctrl+Q)"), M(O_CENTRO, UB_CONMUTA, "Centrar (Ctrl+T)"),
-	M(O_DCHA, UB_CONMUTA, "Alinear a la derecha (Ctrl+D)"), M(O_JUST, UB_CONMUTA, "Justificar (Ctrl+J)"), M(O_VINETAS, UB_CONMUTA, "Viñetas"), S,
+	M(O_DCHA, UB_CONMUTA, "Alinear a la derecha (Ctrl+D)"), M(O_JUST, UB_CONMUTA, "Justificar (Ctrl+J)"), M(O_VINETAS, UB_CONMUTA, "Viñetas"),
+};
+/* (lo de la forma o el marco elegido: aparte, que a 800 x 600 el de Formato no cabe entero) */
+static ui_boton m_objeto[] = {
+	M(O_RELLENO, UB_COLOR, "Relleno..."), M(O_BORDE, UB_COLOR, "Borde..."), S,
 	M(O_ARRIBA, UB_BOTON, "Texto arriba en el marco"), M(O_MEDIO, UB_BOTON, "Texto en medio del marco"), M(O_ABAJO, UB_BOTON, "Texto abajo en el marco"), S,
-	M(O_RELLENO, UB_COLOR, "Relleno..."), M(O_BORDE, UB_COLOR, "Borde..."), M(O_FRENTE, UB_BOTON, "Traer al frente"), M(O_FONDO, UB_BOTON, "Enviar al fondo"),
+	M(O_FRENTE, UB_BOTON, "Traer al frente"), M(O_FONDO, UB_BOTON, "Enviar al fondo"),
 };
 static ui_boton m_marcos[] = {
 	M(O_ENLAZAR, UB_CONMUTA, "Enlazar con otro marco..."), M(O_DESENLAZAR, UB_BOTON, "Desenlazar"), S,
@@ -94,7 +98,7 @@ static ui_boton m_ayuda[] = {
 #undef M
 static ui_pestana pestanas[] = {
 	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
-	{ "&Insertar", m_insertar, NP(m_insertar) }, { "&Formato", m_formato, NP(m_formato) }, { "&Marcos", m_marcos, NP(m_marcos) },
+	{ "&Insertar", m_insertar, NP(m_insertar) }, { "&Formato", m_formato, NP(m_formato) }, { "&Objeto", m_objeto, NP(m_objeto) }, { "&Marcos", m_marcos, NP(m_marcos) },
 	{ "&Página", m_pagina, NP(m_pagina) }, { "&?", m_ayuda, NP(m_ayuda) },
 };
 /* las barras de herramientas (como Pluma: la de siempre y, debajo, la de formato) */
