@@ -22,7 +22,9 @@
 #      tomado, su unidad no está y otro programa no escribe en él ni lo toma;
 #   5. Mi equipo: el menú de una unidad, el cuadro de formatear (lo que se
 #      pierde, BORRAR), el formato con la barra, y Particiones (la tabla MBR
-#      nueva sobre un volumen sin tabla, crear en lo que queda sin usar).
+#      nueva sobre un volumen sin tabla, crear en lo que queda sin usar); y
+#      (0.8.22) lo tecleado antes de que salga el cuadro de formatear no lo
+#      contesta.
 parte_discos() {
 echo "== Hispa-Pentium: formatear y particionar (FORMATEAR, PARTICIONES y Mi equipo; la llamada 251) (DISCOS) =="
 local X=$P/discos S U f
@@ -211,5 +213,35 @@ miracap "creada y con formato: la partición 1 (activa), con su unidad, y el avi
 if sfdisk -d $X/u6.img 2> /dev/null | grep -q "start= *2048, size= *129024, type=e, bootable" && trozo $X/u6.img $X/pg.img 2048 129024 && sano $X/pg.img && [ "$(clase_de $X/pg.img)" = FAT16 ]; then
   ok "desde fuera (sfdisk): la tabla MBR con una partición de todo el disco (FAT16, la que va con 63 MB; activa), sana"
 else ko "la partición hecha en Mi equipo no está bien:"; sfdisk -d $X/u6.img 2>&1 | tail -2 | sed 's/^/        /'; fi
+# (0.8.22) lo tecleado antes de que salga el cuadro de formatear no lo
+# contesta. Una memoria con cuatro particiones (FAT16, con un archivo cada una)
+# leída despacio (block_set_io_throttle: una lectura por segundo): al pedir
+# «Formatear...» de E:, Mi equipo tarda en mirarla, y Tab, BORRAR e Intro llegan
+# antes de que salga el cuadro. Antes lo contestaban (el núcleo pedía el modo
+# administrador y, con «Sí», se formateaba sin haber visto el cuadro); ahora
+# el cuadro sale vacío, esperando, y la memoria queda igual
+rm -f $X/u7.img; truncate -s 128M $X/u7.img
+sfdisk -q $X/u7.img > /dev/null 2>&1 <<'EOF'
+label: dos
+start=2048, size=63488, type=6
+start=65536, size=63488, type=6
+start=129024, size=63488, type=6
+start=192512, size=69632, type=6
+EOF
+for f in 2048:63488:UNO 65536:63488:DOS 129024:63488:TRES 192512:69632:CUATRO; do
+  IFS=: read -r px_ini px_n px_et <<< "$f"
+  trozo /dev/zero $X/p.img 0 $px_n; mkfs.fat -F 16 -n $px_et $X/p.img > /dev/null; mcopy -i $X/p.img $X/HOLA.TXT ::HOLA.TXT
+  dd if=$X/p.img of=$X/u7.img bs=512 seek=$px_ini conv=notrunc status=none
+done
+cp $X/u7.img $X/u7.antes
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$(usb $X/u7.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
+  ":doble 60 40" ":pausa 4" ":escribe U" ":pausa 1" ":tecla f9" ":pausa 1" ":monitor block_set_io_throttle mu 0 0 0 1 0 0" \
+  ":clic 310 266" ":tecla tab tab tab" ":escribe borrar" ":tecla ret" ":pausa 16" ":monitor block_set_io_throttle mu 0 0 0 0 0 0" ":pausa 2" ":captura d9" \
+  ":tecla down" ":tecla ret" ":pausa 8" > $X/e3.sal 2>&1
+miracap "(0.8.22) Tab, BORRAR e Intro tecleados antes de que salga el cuadro de formatear (la memoria, leída despacio): el cuadro sale y espera" d9 \
+  negrita 80 60 400 100 "Formatear E:" negrita 80 280 700 440 "Para seguir, escriba BORRAR"
+if ! grep -q "^discos: el disco 1, para EQUIPO.BIN" $X/e3.sal && cmp -s $X/u7.img $X/u7.antes; then
+  ok "(0.8.22) y no lo contestan: ni se pide el disco ni se formatea; la memoria, idéntica octeto a octeto"
+else ko "(0.8.22) lo tecleado antes de que salga el cuadro de formatear lo ha contestado:"; grep "^discos:" $X/e3.sal | sed 's/^/        /'; fi
 if ! grep -q "excepción\|\*\*\*" $X/*.sal; then ok "en todas las sesiones, ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado:"; grep -h "excepción\|\*\*\*" $X/*.sal | head -3 | sed 's/^/        /'; fi
 }
