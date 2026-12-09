@@ -465,6 +465,10 @@ VERSION_0820 = '0.8.20'
 # tabla), el MBR se escribe una vez y al final con una copia de vuelta, la activa del
 # otro sistema no se toca y no se pisa el espacio de arranque de otro cargador
 VERSION_0821 = '0.8.21'
+# (0.8.22, 09/12/2026) los arreglos del TravelMate 632XV (pentium-0821-travelmate): la RTL8139
+# que se queda sorda tras una descarga grande, el tope del bucle de enumerar del USB, el aviso
+# de la memoria NTFS de solo lectura y el informe de dispositivos (anonimizador, ACPI)
+VERSION_0822 = '0.8.22'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -477,7 +481,8 @@ SISTEMA = [
     # (0.8.19) y la tableta sin teclado, el TravelMate, el sonido del Bay Trail y el tabulador
     # (0.8.20) y las letras de solo lectura (CR0.WP), el USB más paciente, instalar junto a otro sistema y el núcleo de pruebas
     # (0.8.21) y los arreglos de INSTALAR (seg-instalar: C1, A1, C2, A4, M2, M3)
-    ('base', VERSION_0821, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.22) y el USB (tope de 4 intentos al enumerar, un puerto no quita el aparato de otro) y el aviso NTFS
+    ('base', VERSION_0822, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -580,7 +585,9 @@ SISTEMA = [
     # (0.8.18) 0.8.18: DESCARGAR escribe en el disco de 32 K en 32 K; el TCP, los ACK por tandas (y el
     # dejado para el final no pasa de una conexión a otra); de 390 a 2110 K/s con el simulador del Wi-Fi
     # (0.8.19) la red 0.8.19: la Realtek RTL8139 (IDR, TxConfig) y el informe dice dónde se queda (TravelMate)
-    ('red', VERSION_0819, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.22) la red 0.8.22: la RTL8139 ya no se queda sorda tras una descarga grande (anillo de 32 K,
+    # avisos tras CAPR, vigilante, envío abortado reanudado, umbral máximo); IPCONFIG /TODO y PING con el ARP
+    ('red', VERSION_0822, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
