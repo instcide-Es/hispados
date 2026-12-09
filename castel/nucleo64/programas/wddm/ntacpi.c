@@ -105,8 +105,11 @@ static void apunta(const char *m, int bien, unsigned octetos)
     visto[i].veces++; if (bien) { visto[i].bien++; visto[i].octetos += octetos; }
 }
 
-/* los hijos (32C020h): «AeiH», marcas, largo del nombre y el nombre (el filtro) -> «AeoG», cuántos y, por cada uno, marcas,
- * largo y ruta. Si no cabe: «desborda», con lo que haría falta en «cuántos» */
+/* (La firma de la respuesta de los hijos es «AeiG», con «i»: en acpiioct.h las dos de los hijos son 'HieA' y 'GieA';
+ * no «AeoG», como haría pensar la de los métodos, «AeoB». Con «AeoG» el driver de NVIDIA daba la respuesta por mala.) */
+/* los hijos (32C020h): «AeiH», marcas, largo del nombre y el nombre (el filtro) -> «AeiG», cuántos y, por cada uno, marcas,
+ * largo y ruta. Si no cabe: «desborda», con lo que haría falta en «cuántos». El primero es el propio aparato; los demás,
+ * todos los objetos con nombre de dentro (acpi/hispa64/wddm_acpi.c dice por qué no solo los aparatos) */
 static NTSTATUS hijos(unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puesto)
 {
     unsigned marcas = nent >= 8 ? l32(t + 4) : 1, lnom = nent >= 12 ? l32(t + 8) : 0;
@@ -114,8 +117,8 @@ static NTSTATUS hijos(unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puest
     b.p.marcas = (marcas & 2 ? WA_H_TODOS : WA_H_INMEDIATOS);
     if ((marcas & 4) && lnom >= 4 && nent >= 16) { b.p.marcas |= WA_H_FILTRO; memcpy(b.p.metodo, t + 12, 4); }
     if (pide()) return STATUS_OBJECT_NAME_NOT_FOUND;
-    wd_traza("acpi: los hijos (marcas %u%s%.4s): %u, %u octetos (estado %u)", marcas, b.p.marcas & WA_H_FILTRO ? ", filtro " : "",
-             b.p.marcas & WA_H_FILTRO ? b.p.metodo : "", b.p.cuenta, b.p.n_sal, b.p.estado);
+    wd_traza("acpi: los hijos (marcas %u%s%.4s; el driver da sitio para %u octetos): %u, %u octetos (estado %u)", marcas, b.p.marcas & WA_H_FILTRO ? ", filtro " : "",
+             b.p.marcas & WA_H_FILTRO ? b.p.metodo : "", cabe, b.p.cuenta, b.p.n_sal, b.p.estado);
     if (b.p.estado != WA_BIEN && b.p.estado != WA_NO_CABE) return STATUS_OBJECT_NAME_NOT_FOUND;
     if (cabe < 8) return STATUS_BUFFER_TOO_SMALL;
     /* las rutas, sin el relleno (como las da Windows) */
@@ -128,12 +131,12 @@ static NTSTATUS hijos(unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puest
         unsigned ln = (unsigned)strlen(nom) + 1;
         if (ns + 8 + ln > sizeof s) break;
         p32(s + ns, l32(d + pos)); p32(s + ns + 4, ln); memcpy(s + ns + 8, nom, ln); ns += 8 + ln;
-        if (!dicho || wd_charla) wd_di("acpi: hijo %u: %s%s", i, nom, l32(d + pos) & 1 ? " (con cosas dentro)" : "");
+        if (!dicho || wd_charla >= 2) wd_di("acpi: hijo %u: %s%s", i, nom, l32(d + pos) & 1 ? " (con cosas dentro)" : "");   /* (la lista, una vez) */
         pos += 8 + l;
     }
-    dicho = 1;
+    if (cuenta) dicho = 1;
     apunta("hijo", 1, ns);
-    memcpy(t, "AeoG", 4);
+    memcpy(t, "AeiG", 4);
     if (b.p.estado == WA_NO_CABE || cabe < 8 + ns) {
         p32(t + 4, 8 + (b.p.estado == WA_NO_CABE ? b.p.n_sal : ns));
         *puesto = cabe < 20 ? cabe : 20;
@@ -150,7 +153,7 @@ NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_P
     if (!t || nent < 8) return STATUS_INVALID_PARAMETER;
     if (!nt_acpi_aparato()) {
         /* sin aparato en ACPI: lo que contesta Windows cuando el método no existe; los hijos, ninguno */
-        if ((codigo & 0xFFFF) == 0xC020 && cabe >= 8) { memcpy(t, "AeoG", 4); p32(t + 4, 0); *puesto = 8; return STATUS_SUCCESS; }
+        if ((codigo & 0xFFFF) == 0xC020 && cabe >= 8) { memcpy(t, "AeiG", 4); p32(t + 4, 0); *puesto = 8; return STATUS_SUCCESS; }
         return STATUS_OBJECT_NAME_NOT_FOUND;
     }
     if ((codigo & 0xFFFF) == 0xC020) return hijos(t, nent, cabe, puesto);
@@ -247,6 +250,51 @@ NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_P
     return STATUS_SUCCESS;
 }
 
+/* Un pedido de control de ACPI tal como lo manda el driver: la entrada en un sitio y la salida en OTRO.
+ * Los pedidos de ACPI de Windows son «con búfer» (los dos últimos bits del código, a cero): Windows copia la entrada
+ * a un búfer suyo, el que atiende contesta en ese mismo búfer y, al acabar, Windows copia a la salida del driver los
+ * «puesto» octetos, si no ha sido un error (con un aviso como «desborda», 80000005h, también se copian). Aquí igual.
+ * (Visto en el Asus GL553V: la respuesta se escribía en la ENTRADA del driver y su salida se quedaba como estaba; el
+ * driver de NVIDIA, que pregunta los hijos en dos veces con la salida aparte, dejaba StartDevice con C014000F.)
+ * «por» dice por dónde ha venido el pedido. Lo pedido y lo contestado se dice entero las primeras veces. */
+NTSTATUS nt_acpi_pedido(ULONG codigo, const void *ent, ULONG nent, void *sal, ULONG cabe, ULONG_PTR *puesto, const char *por)
+{
+    static unsigned dichos; ULONG_PTR nada;
+    if (!puesto) puesto = &nada;
+    *puesto = 0;
+    if (!ent || nent < 8) return STATUS_INVALID_PARAMETER;
+    if (nent > (1u << 20)) return STATUS_INVALID_PARAMETER;
+    ULONG sitio = cabe > (1u << 20) ? (1u << 20) : cabe;                                 /* (lo contestado nunca pasa de CABE) */
+    size_t n = (nent > sitio ? nent : sitio) + 64;
+    unsigned char *t = calloc(1, n); if (!t) return STATUS_NO_MEMORY;
+    memcpy(t, ent, nent);
+    int es_rom = nent >= 8 && !memcmp(t + 4, "_ROM", 4);
+    int decir = wd_charla && (dichos < 40 || wd_charla >= 2) && !(es_rom && dichos > 6 && wd_charla < 2);
+    if (decir) {
+        char h[200] = ""; unsigned k = 0;
+        for (ULONG i = 0; i < nent && i < 48 && k + 4 < sizeof h; i++) k += (unsigned)snprintf(h + k, sizeof h - k, " %02X", t[i]);
+        wd_di("acpi: >> pedido %Xh (%s): entrada de %u octetos («%c%c%c%c»):%s%s; salida: %s, sitio para %u octetos", codigo, por, nent,
+              t[0] >= 0x20 && t[0] < 0x7F ? t[0] : '?', t[1] >= 0x20 && t[1] < 0x7F ? t[1] : '?', t[2] >= 0x20 && t[2] < 0x7F ? t[2] : '?', t[3] >= 0x20 && t[3] < 0x7F ? t[3] : '?',
+              h, nent > 48 ? "..." : "", !sal ? "NO HAY" : sal == ent ? "la misma memoria que la entrada" : "aparte", cabe);
+    }
+    NTSTATUS r = nt_acpi(codigo, t, nent, sal ? sitio : 0, puesto);
+    if (*puesto > sitio) *puesto = sitio;
+    if (sal && !((unsigned)r >> 30 == 3) && *puesto) memcpy(sal, t, *puesto);            /* (un error, C...: no se copia nada) */
+    if (decir) {
+        char h[260] = ""; unsigned k = 0;
+        for (ULONG_PTR i = 0; i < *puesto && i < 64 && k + 4 < sizeof h; i++) k += (unsigned)snprintf(h + k, sizeof h - k, " %02X", t[i]);
+        wd_di("acpi: << pedido %Xh: resultado %08X%s; se le dejan %lu octetos en su salida%s%s%s", codigo, (unsigned)r,
+              r == STATUS_SUCCESS ? " (bien)" : r == STATUS_BUFFER_OVERFLOW ? " (no cabe: se le dice cuánto hace falta)" : r == STATUS_OBJECT_NAME_NOT_FOUND ? " (no está)" :
+              r == STATUS_BUFFER_TOO_SMALL ? " (su salida no llega ni para la cabecera)" : "",
+              (unsigned long)((unsigned)r >> 30 == 3 ? 0 : *puesto), *puesto && (unsigned)r >> 30 != 3 ? ":" : "", (unsigned)r >> 30 != 3 ? h : "", *puesto > 64 ? "..." : "");
+        dichos++;
+        if (dichos == 40 && wd_charla < 2) wd_di("acpi: (ya van 40 pedidos dichos enteros; de los siguientes, solo el resumen)");
+    }
+    if ((unsigned)r >> 30 == 3) *puesto = 0;
+    free(t);
+    return r;
+}
+
 /* lo de ACPI, en una línea, para el resumen */
 void nt_acpi_resumen(void)
 {
@@ -270,6 +318,29 @@ void nt_acpi_prueba(void)
     memset(t, 0, sizeof t); memcpy(t, "AeiH", 4); p32(t + 4, 1);
     r = nt_acpi(0x32C020, t, 12, 8, &puesto);
     wd_di("acpi: prueba: hijos sin sitio: %08X, %lu octetos, harían falta %u", (unsigned)r, (unsigned long)puesto, l32(t + 4));
+    {   /* como lo hace un driver de verdad: la entrada (16 octetos) y la salida aparte; primero con sitio solo para
+         * la cabecera (20), para saber cuánto hace falta, y luego con eso */
+        unsigned char e[16], e0[16], s20[20]; static unsigned char s2[4096];
+        memset(e, 0, sizeof e); memcpy(e, "AeiH", 4); p32(e + 4, 1); memcpy(e0, e, 16); memset(s20, 0xEE, sizeof s20);
+        r = nt_acpi_pedido(0x32C020, e, 16, s20, sizeof s20, &puesto, "la prueba");
+        unsigned hace = l32(s20 + 4);
+        wd_di("acpi: prueba: hijos, en dos veces: la primera (sitio para 20): %08X, %lu octetos, cabecera %.4s, hacen falta %u; la entrada %s", (unsigned)r, (unsigned long)puesto,
+              (const char *)s20, hace, memcmp(e, e0, 16) ? "HA CAMBIADO" : "sigue igual");
+        if (hace >= 20 && hace <= sizeof s2) {
+            memset(s2, 0xEE, sizeof s2);
+            r = nt_acpi_pedido(0x32C020, e, 16, s2, hace, &puesto, "la prueba");
+            wd_di("acpi: prueba: hijos, en dos veces: la segunda (sitio para %u): %08X, %lu octetos, cabecera %.4s, cuántos %u; el primero: marcas %u, largo %u, «%s»; detrás %s; la entrada %s", hace,
+                  (unsigned)r, (unsigned long)puesto, (const char *)s2, l32(s2 + 4), l32(s2 + 8), l32(s2 + 12), l32(s2 + 12) < 200 ? (const char *)s2 + 16 : "?",
+                  s2[hace] == 0xEE ? "no se toca" : "SE HA ESCRITO", memcmp(e, e0, 16) ? "HA CAMBIADO" : "sigue igual");
+        }
+        /* y un método con la salida aparte y sin sitio: nada escrito */
+        unsigned char m[8]; memcpy(m, "AeiB_DOD", 8); memset(s20, 0xEE, sizeof s20);
+        r = nt_acpi_pedido(0x32C004, m, 8, s20, 12, &puesto, "la prueba");
+        wd_di("acpi: prueba: _DOD con la salida aparte y sitio para 12: %08X, %lu octetos; la salida %s", (unsigned)r, (unsigned long)puesto, s20[0] == 0xEE ? "no se toca" : "SE HA ESCRITO");
+        r = nt_acpi_pedido(0x32C004, m, 8, s2, sizeof s2, &puesto, "la prueba");
+        wd_di("acpi: prueba: _DOD con la salida aparte: %08X, %lu octetos, cabecera %.4s, largo %u, cuántos %u; la entrada %s", (unsigned)r, (unsigned long)puesto, (const char *)s2, l32(s2 + 4), l32(s2 + 8),
+              memcmp(m, "AeiB_DOD", 8) ? "HA CAMBIADO" : "sigue igual");
+    }
     memset(t, 0, sizeof t); memcpy(t, "AeiB_DOD", 8);
     r = nt_acpi(0x32C004, t, 8, sizeof t, &puesto);
     wd_di("acpi: prueba: _DOD: %08X, %lu octetos, cabecera %.4s, largo %u, cuántos %u; el primero: tipo %u, largo %u, valor %Xh; el segundo: %Xh", (unsigned)r, (unsigned long)puesto,

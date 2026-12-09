@@ -12,7 +12,8 @@
  *    «dejados»; los argumentos y lo devuelto van en el formato de los
  *    «argumentos» de Windows (ACPI_METHOD_ARGUMENT), que es lo que habla
  *    el driver: un tipo, un largo y los datos;
- *  - se listan sus hijos.
+ *  - se listan sus hijos: él mismo y todos los objetos con nombre de dentro
+ *    (aparatos, métodos...), cada uno con la marca de si tiene cosas dentro.
  * Lo que llega viene de un programa enjaulado (y, detrás, de un driver que
  * no es nuestro): todo se mide antes de usarlo.
  * Vale también para el equipo de compilación (tests/acpi/anfitrion.c -wddm).
@@ -380,8 +381,13 @@ static void apunta(struct lista_hijos *l, ACPI_HANDLE h)
 static ACPI_STATUS hijo_listado(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
 {
 	struct lista_hijos *l = ctx;
-	ACPI_OBJECT_TYPE t = ACPI_TYPE_ANY;
 
+	/* Sin filtro: TODOS los objetos con nombre de dentro (aparatos, métodos, nombres...), no solo los aparatos. Es
+	 * lo que hace Windows aunque su documentación diga «child devices»: el driver de NVIDIA reserva sitio para
+	 * (cuántos - 1) hijos y se queda con los que llevan la marca «tiene cosas dentro» (los aparatos de las salidas,
+	 * a los que luego pide _ADR); si solo se le da el propio aparato (una tarjeta de portátil sin salidas, como la
+	 * del Asus GL553V: dentro de PEGP solo hay métodos), pide 0 octetos, no se los da ni a sí mismo y deja
+	 * StartDevice con C000009A. */
 	if (l->con_filtro) {
 		char seg[8];
 		ACPI_BUFFER n = { sizeof seg, seg };
@@ -389,8 +395,7 @@ static ACPI_STATUS hijo_listado(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **r
 		if (ACPI_FAILURE(AcpiGetName(h, ACPI_SINGLE_NAME, &n)) || seg[0] != l->filtro[0] || seg[1] != l->filtro[1] ||
 		    seg[2] != l->filtro[2] || seg[3] != l->filtro[3])
 			return AE_OK;
-	} else if (ACPI_FAILURE(AcpiGetType(h, &t)) || t != ACPI_TYPE_DEVICE)
-		return AE_OK;
+	}
 	apunta(l, h);
 	return AE_OK;
 }

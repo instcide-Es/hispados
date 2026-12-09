@@ -13108,7 +13108,7 @@ ACPICA está en el núcleo, así que:
   pasa a un pedido nuestro (`struct wa_pedido`, `acpi/hispa64/wddm_acpi.h`):
   qué (la ruta, un método, los hijos), el método en 4 letras, un hijo
   relativo y los argumentos como lista (tipo, largo, datos). La respuesta
-  se la devuelve como la da Windows («AeoB»/«AeoG»; un paquete, abierto en
+  se la devuelve como la da Windows («AeoB»; los hijos, «AeiG»; un paquete, abierto en
   sus elementos; si no cabe, «desborda» con lo que haría falta);
 - la **llamada 640, operación 20** (`wddm64.cas`, `acpi_wd`) copia el
   pedido a memoria del núcleo, le pone **el camino del aparato TOMADO**

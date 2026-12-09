@@ -43,8 +43,10 @@ if (cd "$RAIZ" && make -s build/acpi_sim) > "$T/make.txt" 2>&1; then
     timeout 120 "$S" -n 1 -t $D/FACP.BIN -t $D/FACS.BIN -t $D/DSDT.BIN -t $D/SSDT1.BIN -t $D/SSDT2.BIN -t $D/SSDT3.BIN -t "$T/wddm-qemu.aml" \
         -e $D/escenario.txt -wddm 10000 FFFFFFFF > "$T/sim-a.txt" 2>&1
     h() { grep -a -q -- "$1" "$T/sim-$2.txt"; }
-    h '^WDDM aparato: estado=0 \[\\_SB_.PCI0.WGPU\]' a && h '^WDDM hijo 0: marcas=1 \[\\_SB_.PCI0.WGPU\]' a && h '^WDDM hijo 1: marcas=1 \[\\_SB_.PCI0.WGPU.DD01\]' a \
-        && ok "la tarjeta de mentira: su aparato de ACPI por el _ADR, y sus hijos (el primero, él mismo)" || ko "el aparato o los hijos: $(grep -a -m2 '^WDDM' "$T/sim-a.txt" | paste -sd '|')"
+    h '^WDDM aparato: estado=0 \[\\_SB_.PCI0.WGPU\]' a && h '^WDDM hijo 0: marcas=1 \[\\_SB_.PCI0.WGPU\]' a && h '^WDDM hijo [0-9]*: marcas=1 \[\\_SB_.PCI0.WGPU.DD01\]' a \
+        && h '^WDDM hijo [0-9]*: marcas=0 \[\\_SB_.PCI0.WGPU._ROM\]' a && h '^WDDM hijo [0-9]*: marcas=0 \[\\_SB_.PCI0.WGPU._DSM\]' a \
+        && ok "la tarjeta de mentira: su aparato de ACPI por el _ADR, y sus hijos: el primero, él mismo; luego TODO lo de dentro (los métodos, sin marca; el aparato DD01, con la de «tiene cosas dentro»)" \
+        || ko "el aparato o los hijos: $(grep -a -m2 '^WDDM' "$T/sim-a.txt" | paste -sd '|')"
     h '^WDDM _DOD: estado=0 cuenta=1 octetos=20 tipo=3 largo=16 .*: 03 00 10 00 00 00 04 00 00 01 00 00 00 00 04 00 10 01 00 00' a \
         && h '^WDDM _DSM: estado=0 cuenta=1 octetos=8 tipo=2 largo=4 .*: 02 00 04 00 73 00 05 00' a \
         && h '^WDDM _ROM: estado=0 cuenta=1 octetos=4100 tipo=2 largo=4096 .*: 02 00 00 10 55 AA 30 ' a \
@@ -60,6 +62,12 @@ if (cd "$RAIZ" && make -s build/acpi_sim) > "$T/make.txt" 2>&1; then
     h '^WDDM aparato: estado=0 \[\\_SB_.PCI0.PEG0.PEGP\]' b && h '^WDDM objetos _DSM: estado=0 cuenta=1 \[\\_SB_.PCI0.PEG0.PEGP._DSM\]' b \
         && h '^WDDM _DSM: estado=0 cuenta=1 octetos=8 tipo=2 largo=4 ' b && h '^WDDM _ROM: estado=0 cuenta=1 octetos=4100 tipo=2 largo=4096 ' b \
         && ok "las tablas de verdad del Asus GL553V: la GTX 1050 (01:00.0, detrás del puente 00:01.0) es \\_SB.PCI0.PEG0.PEGP; su _DSM contesta y su _ROM da 4096 octetos" \
+        || ko "las tablas del Asus: $(grep -a '^WDDM aparato\|^WDDM _DSM:\|^WDDM _ROM' "$T/sim-b.txt" | cut -c1-90 | paste -sd '|')"
+    # (lo que hizo fallar la prueba WDDM-NVIDIA-2: dentro de PEGP no hay ningún aparato, solo métodos y nombres; el driver de
+    # NVIDIA necesita que la lista traiga algo más que el propio aparato, y Windows da todos los objetos)
+    NH=$(grep -a -c '^WDDM hijo [0-9]*: ' "$T/sim-b.txt"); NA=$(grep -a -c '^WDDM hijo [0-9]*: marcas=1 ' "$T/sim-b.txt")
+    [ "$NH" -gt 10 ] && [ "$NA" = 1 ] && h '^WDDM hijo [0-9]*: marcas=0 \[\\_SB_.PCI0.PEG0.PEGP._ROM\]' b && h '^WDDM hijo [0-9]*: marcas=0 \[\\_SB_.PCI0.PEG0.PEGP._DSM\]' b \
+        && ok "los hijos de la GTX 1050 del Asus: $NH objetos (él mismo y sus métodos y nombres, entre ellos _ROM y _DSM); con cosas dentro, solo él" \
         || ko "las tablas del Asus: $(grep -a '^WDDM aparato\|^WDDM _DSM:\|^WDDM _ROM' "$T/sim-b.txt" | cut -c1-90 | paste -sd '|')"
 else
     echo "  (sin build/acpi_sim: hace falta el gcc de 32 bits; se salta: $(tail -1 "$T/make.txt" | cut -c1-120))"
@@ -93,9 +101,17 @@ if [ -n "$DRV" ]; then
     p() { serie | grep -m1 -- "^wddm: acpi: prueba: $1" | cut -c1-230; }
     hay '^wddm: acpi: el aparato de ACPI de la tarjeta es \\_SB.PCI0.S08 ' && ok "el núcleo encuentra el aparato de ACPI de la tarjeta tomada (00:01.0): \\_SB.PCI0.S08" \
         || ko "el aparato: $(serie | grep -m1 '^wddm: acpi:' | cut -c1-200)"
-    hay '^wddm: acpi: prueba: hijos: 00000000, [0-9]* octetos, cabecera AeoG, cuántos 2$' && hay '^wddm: acpi: hijo 1: \\_SB.PCI0.S08.DD01' \
+    hay '^wddm: acpi: prueba: hijos: 00000000, [0-9]* octetos, cabecera AeiG, cuántos [0-9][0-9]*$' && hay '^wddm: acpi: hijo 0: \\_SB.PCI0.S08 (con cosas dentro)$' \
+        && hay '^wddm: acpi: hijo [0-9]*: \\_SB.PCI0.S08.DD01 (con cosas dentro)$' && hay '^wddm: acpi: hijo [0-9]*: \\_SB.PCI0.S08._ROM$' \
         && hay '^wddm: acpi: prueba: hijos sin sitio: 80000005, 8 octetos, harían falta [0-9]*$' \
-        && ok "los hijos (32C020h): él mismo y DD01; sin sitio, «desborda» y dice cuánto haría falta" || ko "los hijos: $(p hijos)"
+        && ok "los hijos (32C020h, respuesta «AeiG»): él mismo, sus métodos y DD01; sin sitio, «desborda» y dice cuánto haría falta" || ko "los hijos: $(p hijos)"
+    hay '^wddm: acpi: prueba: hijos, en dos veces: la primera (sitio para 20): 80000005, 20 octetos, cabecera AeiG, hacen falta [0-9]*; la entrada sigue igual$' \
+        && hay '^wddm: acpi: prueba: hijos, en dos veces: la segunda (sitio para [0-9]*): 00000000, [0-9]* octetos, cabecera AeiG, cuántos [0-9]*; el primero: marcas 1, largo 14, «\\_SB.PCI0.S08»; detrás no se toca; la entrada sigue igual$' \
+        && ok "los hijos como los pide un driver de verdad (el de NVIDIA): la salida aparte de la entrada, primero con sitio para 20 y luego con lo que hace falta; la entrada no se toca" \
+        || ko "los hijos en dos veces: $(p 'hijos, en dos veces: la primera') | $(p 'hijos, en dos veces: la segunda')"
+    hay '^wddm: acpi: prueba: _DOD con la salida aparte y sitio para 12: C0000023, 0 octetos; la salida no se toca$' \
+        && hay '^wddm: acpi: prueba: _DOD con la salida aparte: 00000000, 28 octetos, cabecera AeoB, largo 28, cuántos 2; la entrada sigue igual$' \
+        && ok "un método con la salida aparte: bien; sin sitio ni para la cabecera, un error y la salida sin tocar" || ko "_DOD con la salida aparte: $(p '_DOD con la salida aparte')"
     hay '^wddm: acpi: prueba: _DOD: 00000000, 28 octetos, cabecera AeoB, largo 28, cuántos 2; el primero: tipo 0, largo 4, valor 100h; el segundo: 110h$' \
         && ok "_DOD (32C004h, «AeiB»): el paquete, abierto en sus 2 enteros (100h y 110h), como lo da Windows" || ko "_DOD: $(p _DOD)"
     hay '^wddm: acpi: prueba: _DSM: 00000000, 20 octetos, cuántos 1; tipo 2, largo 4: 73 00 05 00$' \

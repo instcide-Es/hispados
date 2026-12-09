@@ -16,6 +16,7 @@
 #include <unistd.h>
 #include <sys/mman.h>
 #include "wd.h"
+#include "../../../../acpi/hispa64/wddm_acpi.h"
 
 static struct maquina m_;
 static unsigned char conf[4096];
@@ -55,6 +56,49 @@ static FISICA s_fisica(const void *v)
     return FIS_ARENA + (FISICA)(p - m_.arena);
 }
 static long s_puerto(unsigned puerto, int tam, int escribe, uint32_t v) { return escribe ? 0 : 0xFFFFFFFFl; }
+
+/* («--seco ...:acpi») el ACPI de un portátil con dos gráficas, de mentira: la tarjeta tiene aparato
+ * (\_SB_.PCI0.PEG0.PEGP, como en el Asus GL553V), sin aparatos dentro, y de sus métodos solo _ROM (una ROM de
+ * mentira de 8 KB con su firma) y _DSM (a todo, un búfer de 4 a ceros: «de esto no hay nada»). Vale para ver en
+ * el banco de pruebas los pedidos de ACPI que hace el driver de verdad y lo que se le contesta */
+static int s_acpi(void *pedido, unsigned n)
+{
+    static const char ruta[] = "\\_SB_.PCI0.PEG0.PEGP";
+    struct wa_pedido *p = pedido; unsigned char *d = (unsigned char *)(p + 1); unsigned cabe = n - (unsigned)sizeof *p;
+    if (n < sizeof *p) return -1;
+    p->estado = WA_MAL; p->n_sal = 0; p->cuenta = 0;
+    if (p->que == WA_INFO) { memcpy(d, ruta, sizeof ruta); p->n_sal = sizeof ruta; p->estado = WA_BIEN; }
+    else if (p->que == WA_HIJOS) {
+        p->estado = WA_BIEN;
+        if (p->ruta[0]) p->estado = WA_NO_ESTA;
+        else {
+            /* él mismo (con cosas dentro) y sus métodos (sin nada dentro); con filtro, solo el de ese nombre */
+            static const char dentro[][5] = { "", "_ADR", "_PS0", "_PS3", "_ROM", "_DSM" }; unsigned pos = 0;
+            for (unsigned i = 0; i < sizeof dentro / sizeof dentro[0]; i++) {
+                if (p->marcas & WA_H_FILTRO ? !i || memcmp(p->metodo, dentro[i], 4) : 0) continue;
+                char nom[40]; uint32_t l = (uint32_t)snprintf(nom, sizeof nom, "%s%s%s", ruta, i ? "." : "", dentro[i]) + 1, marcas = !i;
+                if (pos + 8 + l > cabe) break;
+                memcpy(d + pos, &marcas, 4); memcpy(d + pos + 4, &l, 4); memcpy(d + pos + 8, nom, l); pos += 8 + l; p->cuenta++;
+            }
+            p->n_sal = pos;
+        }
+    } else if (p->que == WA_METODO) {
+        if (p->ruta[0]) p->estado = WA_NO_ESTA;
+        else if (!memcmp(p->metodo, "_ROM", 4) && p->n_args == 2 && p->n_ent >= 16) {
+            uint32_t de, cuanto; memcpy(&de, d + 4, 4); memcpy(&cuanto, d + 12, 4);
+            if (cuanto > 4096) cuanto = 4096;
+            if (de >= 8192) cuanto = 0; else if (cuanto > 8192 - de) cuanto = 8192 - de;
+            if (4 + cuanto > cabe) { p->estado = WA_NO_CABE; return 0; }
+            memset(d, 0, cuanto + 8); d[0] = 2; d[2] = (unsigned char)cuanto; d[3] = (unsigned char)(cuanto >> 8);
+            if (de == 0 && cuanto >= 2) { d[4] = 0x55; d[5] = 0xAA; }
+            p->n_sal = cuanto + 4 < 8 ? 8 : cuanto + 4; p->cuenta = 1; p->estado = WA_BIEN;
+        } else if (!memcmp(p->metodo, "_DSM", 4)) {
+            memset(d, 0, 8); d[0] = 2; d[2] = 4; p->n_sal = 8; p->cuenta = 1; p->estado = WA_BIEN;
+        } else p->estado = WA_NO_ESTA;
+    }
+    return 0;
+}
+void maq_seca_acpi(void) { m_.acpi = s_acpi; }
 
 int maq_seca(unsigned fab, unsigned apa, unsigned subsis, unsigned rev, size_t arena)
 {

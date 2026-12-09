@@ -5,7 +5,7 @@
  * sección 75).
  *
  * Dentro de Hispa-64 (etapas W1 y W2; lo lanza el núcleo con «wddm=...»):
- *   WDDMD --servicio DRIVER[,ANCHOxALTO][,prueba][,apagar][,charla][,jaula][,seco]
+ *   WDDMD --servicio DRIVER[,ANCHOxALTO][,prueba][,apagar][,charla][,jaula][,seco|secoacpi]
  *     lee /DRIVER.SYS y /DRIVER.INF (o los de /casa/drivers), se apunta
  *     (llamada 640: queda enjaulado), carga el driver y lo arranca. Con un
  *     driver «de solo pantalla» toma la pantalla de Hispa-64 y atiende los
@@ -15,7 +15,7 @@
  *   wddmd --prueba                     las pruebas de lo nuestro, sin driver ni tarjeta
  *   wddmd --mira[=todo] DRIVER.sys     solo lee el driver: qué pide de Windows y qué falta
  *   wddmd DRIVER.sys [DRIVER.inf]      (root) lo arranca con la tarjeta y pinta la carta de ajuste
- *   wddmd --seco FAB:APA:SUBSIS[:REV] DRIVER.sys DRIVER.inf
+ *   wddmd --seco FAB:APA:SUBSIS[:REV[:acpi]] DRIVER.sys DRIVER.inf
  *                                      lo arranca con una tarjeta de mentira, sin nada detrás
  *     --modo ANCHOxALTO   el modo que se deja puesto (si no, 1024x768)
  *     --charla[=2|3]      cuenta cada paso (2: y lo que dice el propio driver; 3: y cada reserva de memoria)
@@ -202,6 +202,7 @@ static int servicio(const char *modo_)
         if (!*nombre && nombre_vale(p)) snprintf(nombre, sizeof nombre, "%s", p);
         else if (!strcmp(p, "prueba")) prueba = 1;
         else if (!strcmp(p, "jaula")) mira_jaula = 1;
+        else if (!strcmp(p, "secoacpi")) en_seco = 2;     /* lo mismo, y con el ACPI de un portátil de dos gráficas, de mentira (los hijos, _ROM, _DSM) */
         else if (!strcmp(p, "seco")) en_seco = 1;         /* sin tarjeta: una GTX 1050 de portátil de mentira (para probar la memoria de prueba sin el equipo) */
         else if (!strcmp(p, "charla")) wd_charla = 1;
         else if (!strcmp(p, "charla2")) wd_charla = 2;
@@ -249,6 +250,7 @@ static int servicio(const char *modo_)
         size_t arena = 64u << 20; while (arena < im.tam * 2 && arena < (512u << 20)) arena <<= 1;
         if (maq_seca(0x10DE, 0x1C8D, 0x15E01043, 0xA1, arena)) goto mal;
         maq->guarda = maq_hispa_guarda; maq->memoria = memoria;
+        if (en_seco == 2) { maq_seca_acpi(); nt_acpi_aparato(); }
         snprintf(may, sizeof may, "%s", nombre);
         wd_tarjeta(may, con_inf ? inf : NULL, 1, 0);
         goto arranca;
@@ -428,6 +430,7 @@ int main(int argc, char **argv)
         unsigned sub = 0, rev = 0xA1; sscanf(seco, "%x:%x:%x:%x", &fab, &apa, &sub, &rev);
         size_t arena = 64u << 20; while (arena < im.tam * 2 && arena < (512u << 20)) arena <<= 1;
         if (maq_seca(fab, apa, sub, rev, arena)) goto mal;
+        if (strstr(seco, ":acpi")) { maq_seca_acpi(); nt_acpi_aparato(); }   /* y con el ACPI de un portátil de dos gráficas, de mentira */
         wd_tarjeta(servicio, inf, 1, 0);
         im_plazo = &im; pe_im = &im; vigia_s = 120; pthread_t hp; pthread_create(&hp, NULL, hilo_plazo, NULL);
     } else {

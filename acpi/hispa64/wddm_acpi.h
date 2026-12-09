@@ -12,7 +12,7 @@
 
 #define WA_INFO 1	/* la ruta entera del aparato (texto) */
 #define WA_METODO 2	/* evaluar un método: los argumentos y lo devuelto, como listas de «argumentos» */
-#define WA_HIJOS 3	/* los hijos: por cada uno, marcas (1: tiene hijos), largo del nombre y la ruta entera */
+#define WA_HIJOS 3	/* los hijos (el aparato y TODOS los objetos con nombre de dentro: aparatos, métodos...): por cada uno, marcas (1: tiene cosas dentro), largo del nombre y la ruta entera */
 
 /* estado */
 #define WA_BIEN 0

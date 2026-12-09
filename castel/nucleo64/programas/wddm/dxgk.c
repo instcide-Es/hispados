@@ -363,14 +363,22 @@ static MS NTSTATUS cb_servicios(HANDLE h, ULONG cual, PVOID iface)
     static const char *const n[] = { "AGP", "informes de depuración", "operaciones con plazo", "el bus de periféricos (SPB)", "la pantalla básica", "las tablas del firmware", "la pantalla indirecta" };
     wd_di("dxgk: el driver pide el servicio de %s (%u; su tabla mide %u): no lo hay todavía", cual < 7 ? n[cual] : "?", cual, tam); return STATUS_NOT_SUPPORTED;
 }
-/* un método de ACPI de la tarjeta (ACPI_EVAL_INPUT_BUFFER: la firma, el nombre del método en 4 letras, y sus argumentos).
- * Todavía no se le pasa al ACPI de Hispa-64: se dice cuál pide (en los portátiles con dos gráficas, _DSM y compañía) */
+/* DxgkCbEvalAcpiMethod: un método de ACPI de la tarjeta (uid FFFFFFFFh) o de una de sus salidas, por dxgkrnl. La
+ * entrada es la de IOCTL_ACPI_EVAL_METHOD (la firma «AeiB/I/S/C», el nombre del método en 4 letras y sus argumentos;
+ * o las de la ruta entera) y la salida va aparte: a ntacpi.c, como el pedido al bus. De una salida (otro uid) todavía
+ * no se sabe cuál es su aparato de ACPI: se dice y se contesta «no está» */
 static MS NTSTATUS cb_acpi(HANDLE h, ULONG uid, unsigned char *ent, ULONG nent, PVOID sal, ULONG nsal)
 {
     char m[5] = "????"; uint32_t firma = 0;
     if (ent && nent >= 8) { memcpy(&firma, ent, 4); for (int i = 0; i < 4; i++) m[i] = ent[4 + i] >= 0x20 && ent[4 + i] < 0x7F ? (char)ent[4 + i] : '?'; }
-    wd_di("dxgk: el driver llama al método de ACPI «%s» (de la salida %u; pedido %08X, %u octetos): sin hacer todavía, se le dice que no", m, uid, firma, nent);
-    return STATUS_NOT_SUPPORTED;
+    if (!ent || nent < 8) { wd_di("dxgk: el driver llama a un método de ACPI (DxgkCbEvalAcpiMethod) sin decir cuál (%u octetos)", nent); return STATUS_INVALID_PARAMETER; }
+    if (uid != 0xFFFFFFFF) {
+        wd_di("dxgk: el driver llama al método de ACPI «%s» de la salida %Xh (DxgkCbEvalAcpiMethod; pedido %08X, %u octetos): de las salidas todavía no, se le dice que no está", m, uid, firma, nent);
+        return STATUS_OBJECT_NAME_NOT_FOUND;
+    }
+    int ex = ent[3] == 'A' || ent[3] == 'D' || ent[3] == 'E' || ent[3] == 'F';
+    ULONG_PTR puesto = 0;
+    return nt_acpi_pedido(ex ? 0x32C018 : 0x32C004, ent, nent, sal, nsal, &puesto, "DxgkCbEvalAcpiMethod");
 }
 static MS NTSTATUS cb_bien(void) { return STATUS_SUCCESS; }
 /* ¿está encendida tal «característica» de Windows? (la planificación de la GPU por hardware y otras de Windows de hoy): ninguna */

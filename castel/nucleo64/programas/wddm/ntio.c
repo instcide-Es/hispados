@@ -539,9 +539,7 @@ static MS NTSTATUS IofCallDriver(PVOID aparato, unsigned char *irp)
     else if ((aparato == dx_pdo || otro_de(aparato) || !aparato) && (mayor == 0x0E || mayor == 0x0F)) {
         unsigned abus = 0xFF, adf = 0xFF; if (aparato) donde_pci(aparato, &abus, &adf);
         /* un pedido de control al bus: lo normal, un método de ACPI de la tarjeta (IOCTL_ACPI_EVAL_METHOD y los
-         * suyos: la firma «AeiB», el nombre del método en 4 letras y sus argumentos). Todavía no se le pasa al ACPI
-         * de Hispa-64: se dice cuál pide y se contesta lo que contesta Windows cuando el método no existe (así el
-         * driver trata a la tarjeta como la de un equipo de sobremesa, sin lo de los portátiles con dos gráficas) */
+         * suyos: la firma «AeiB», el nombre del método en 4 letras y sus argumentos) o sus hijos: a ntacpi.c */
         ULONG codigo, nent; unsigned char *ent; memcpy(&codigo, piso + 0x18, 4); memcpy(&nent, piso + 0x10, 4); memcpy(&ent, irp + 0x18, 8);
         if ((codigo >> 16) == 0x32 && ent && nent >= 8) {
             /* a ACPI (ntacpi.c): si el pedido es para la tarjeta, por el núcleo; para otro aparato, «no está» */
@@ -550,7 +548,13 @@ static MS NTSTATUS IofCallDriver(PVOID aparato, unsigned char *irp)
                 static int dicho;
                 if (!dicho++) wd_di("nt: el driver pide a ACPI algo de otro aparato (%02X:%02X.%X, pedido %Xh): se le dice que no está", abus, adf >> 3, adf & 7, codigo);
                 r = STATUS_OBJECT_NAME_NOT_FOUND;
-            } else { r = nt_acpi(codigo, ent, nent, cabe, &puesto); memcpy(irp + 0x38, &puesto, 8); }
+            } else {
+                /* (pedidos «con búfer»: la respuesta va a la SALIDA del driver, irp+70h, no a su entrada; un pedido
+                 * hecho a mano, sin salida aparte, lleva las dos cosas en la misma memoria) */
+                unsigned char *sal; memcpy(&sal, irp + 0x70, 8);
+                char por[96]; snprintf(por, sizeof por, "IoCallDriver a %s", !aparato ? "un aparato NULO" : nt_cual(aparato));
+                r = nt_acpi_pedido(codigo, ent, nent, sal ? sal : ent, cabe, &puesto, por); memcpy(irp + 0x38, &puesto, 8);
+            }
         } else { wd_di("nt: el driver manda al bus el pedido de control %Xh (%u octetos): no se atiende", codigo, nent); r = STATUS_NOT_SUPPORTED; }
     }
     else if (aparato == dx_pdo && mayor == 0x16) { wd_di("nt: el driver manda al bus un pedido de energía (el n.º %Xh): se le da por hecho", piso[1]); r = STATUS_SUCCESS; }

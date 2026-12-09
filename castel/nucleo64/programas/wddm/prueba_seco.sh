@@ -31,5 +31,20 @@ hay "^wddm: RESUMEN: .*StartDevice: MAL" && [ "$R" = 1 ] && ! hay "PARADO\|SE HA
     && ok "sin tarjeta detrás, el driver dice que no y vuelve (sin pararse ni quedarse colgado): $(grep -o 'StartDevice: MAL ([0-9A-F]*)' "$T/seco.txt" | tail -1)" \
     || mal "el final: código $R; $(grep 'PARADO\|TIEMPO\|RESUMEN' "$T/seco.txt" | tail -1 | cut -c1-200)"
 echo "    $(grep -o 'el driver ha llamado a .*' "$T/seco.txt" | tail -1)"
+# Lo mismo con el ACPI de un portátil de dos gráficas, de mentira (como el del Asus GL553V: la tarjeta tiene aparato en
+# ACPI y dentro solo métodos). El driver pregunta los hijos en dos veces, con la salida aparte de la entrada; con la
+# respuesta como la da Windows («AeiG», el aparato y todo lo de dentro) sigue hasta los registros de la tarjeta. (En la
+# prueba WDDM-NVIDIA-2 se quedaba ahí: C014000F.)
+echo "== [WDDM W2] $(basename "$SYS") en seco, con ACPI de portátil =="
+timeout 300 "$T/wddmd" --seco 10DE:1C8D:15E01043:A1:acpi --charla "$SYS" "$INF" > "$T/seco.txt" 2>&1; R=$?
+hay "^wddm: acpi: >> pedido 32C020h (IoCallDriver a .*): entrada de 16 octetos («AeiH»).*salida: aparte, sitio para 20 octetos" \
+    && hay "^wddm: acpi: << pedido 32C020h: resultado 80000005 .*; se le dejan 20 octetos en su salida: 41 65 69 47 " \
+    && ok "el driver pregunta los hijos de su aparato de ACPI con sitio solo para la cabecera (20 octetos, salida aparte): se le dice cuánto hace falta" \
+    || mal "la primera pregunta de los hijos: $(grep -m1 'acpi: << pedido' "$T/seco.txt" | cut -c1-200)"
+[ "$(grep -c '^wddm: acpi: << pedido 32C020h: resultado 00000000 (bien); se le dejan [0-9]* octetos en su salida: 41 65 69 47 06 00 00 00 01 00 00 00 14 00 00 00 5C 5F 53 42 2E 50 43 49 30 2E 50 45 47 30 2E 50 45 47 50 00 ' "$T/seco.txt")" = 1 ] \
+    && ok "y los vuelve a pedir con ese sitio: los 6 (el aparato y sus métodos), en su salida" || mal "la segunda pregunta de los hijos: $(grep 'acpi: << pedido' "$T/seco.txt" | sed -n 2p | cut -c1-200)"
+! hay "StartDevice: C014000F" && hay "^wddm: nt: MmMapIoSpace(DE000000, 16777216) = " && [ "$R" = 1 ] && ! hay "PARADO\|SE HA PASADO EL TIEMPO" \
+    && ok "con eso el driver da por bueno el ACPI y sigue hasta los registros de la tarjeta (BAR0): $(grep -o 'StartDevice: MAL ([0-9A-F]*)' "$T/seco.txt" | tail -1), que aquí no hay tarjeta" \
+    || mal "con ACPI no llega a la tarjeta: código $R; $(grep 'StartDevice: \|PARADO\|TIEMPO' "$T/seco.txt" | tail -1 | cut -c1-200)"
 echo "RESULTADO: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]

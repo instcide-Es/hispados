@@ -107,6 +107,7 @@ struct maquina {
 extern struct maquina *maq;
 int  maq_linux(unsigned fabricante, unsigned aparato);  /* 0 bien */
 int  maq_seca(unsigned fab, unsigned apa, unsigned subsis, unsigned rev, size_t arena);   /* una tarjeta de mentira, sin nada detrás */
+void maq_seca_acpi(void);                              /* y con aparato en ACPI (\_SB.PCI0.PEG0.PEGP), _ROM y _DSM de mentira */
 /* lo de la tarjeta al registro y al PnP: del .inf, los valores de su modelo (ntreg.c); devuelve cuántos */
 int  wd_tarjeta(const char *servicio, const char *inf, unsigned bus, unsigned df);
 /* Hispa-64 (la llamada 640): apuntarse (y quedar enjaulado), las tarjetas
@@ -125,6 +126,7 @@ const unsigned char *wd_octetos_nombre(const char *nombre, size_t *n);   /* por 
 void wd_azar(void *d, size_t n);
 /* [W2] el ACPI de la tarjeta para el driver (ntacpi.c) */
 NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puesto);
+NTSTATUS nt_acpi_pedido(ULONG codigo, const void *ent, ULONG nent, void *sal, ULONG cabe, ULONG_PTR *puesto, const char *por);   /* como lo manda el driver: entrada y salida aparte */
 int  nt_acpi_aparato(void);
 void nt_acpi_resumen(void);
 void nt_reg_resumen(void);
