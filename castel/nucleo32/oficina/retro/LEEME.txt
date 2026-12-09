@@ -1,0 +1,74 @@
+La retrocompatibilidad de la oficina de la familia Hispa
+========================================================
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Decisión de Carlos (09/12/2026): «Retrocompatibilidad con todos los sistemas
+operativos, del más antiguo al más nuevo. Los más nuevos son los que heredarán
+la retrocompatibilidad, que son los más completos». Cada programa de oficina
+de una gama abre (y pasa a su formato al guardar) los documentos de TODAS las
+gamas anteriores: Hispa-8086 -> Hispa-386 -> Hispa-486 -> Hispa-Pentium ->
+Hispa-64. Lo nuevo no escribe en los formatos viejos (salvo donde ya lo hacía:
+el .PLU y el .HOJ de Hispa-386, que Pluma 2 y Cuentas 2 escriben de modo que
+aquellos programas los siguen abriendo).
+
+Las reglas
+----------
+- El formato se conoce por lo de dentro (su firma), no por la extensión.
+- Al abrir un documento de una gama de antes se convierte en la memoria; al
+  guardar se pregunta «Guardar en el formato nuevo» (lo de serie), «Guardar
+  como...» o Cancelar, y va a un archivo nuevo a su lado. EL ORIGINAL NO SE
+  TOCA NUNCA.
+- Datos no tiene «Guardar» (cada cambio va a la base al momento): pregunta al
+  abrir el .BDD y hace la base nueva (.sqlite) a su lado.
+- Las facturas: nada se pierde ni se renumera. Cada emitida conserva su
+  número tal cual y sus importes al céntimo; las series siguen donde iban y
+  con sus cifras («2026-003», no «2026-0003»); las de número puesto a mano o
+  repetido van a una serie «de las de antes», que no admite nuevas; un .FAC
+  que ya esté no se pisa nunca.
+- Se lee sin fiarse: un archivo cortado o malformado da un aviso en español,
+  nunca un cuelgue (las pruebas estropean cada muestra de cientos de maneras,
+  con ASan).
+
+Dónde está cada cosa
+--------------------
+  comun/retro.h, retro.c     lo común: las firmas, la página 858, la paleta de
+                             Hispa Ventanas, los tipos de letra de Hispa-386
+  pluma/f_plu86.c            el .PLU de Pluma de Hispa-8086
+  cuentas/f_cta.c            el .CTA y el .DIF de Cuentas de Hispa-8086
+  (oficina 2 / Oficina 64)
+  lamina_386.c               los .PRE y .PUB de Presentaciones y Publicaciones de Hispa-386
+  datos_bdd.c                los .BDD (y su diario .BDJ) de Datos de Hispa-386
+  facturas_386.c             el FACTURAS.DAT de Facturas de Hispa-386
+  retro/pruebas_retro.sh     las pruebas (en el anfitrión, con ASan y UBSan)
+  retro/lee_viejos.py        lectores aparte, en Python, de cada formato: con
+                             ellos se compara lo que lee el programa
+  retro/muestras/            DOCUMENTOS DE VERDAD de cada gama
+
+Las muestras
+------------
+Están hechas con los programas de verdad, dentro de QEMU, por sus propias
+pruebas (09/12/2026, en el PC de Albinyana):
+  hispa-8086/   Hispa-8086 0.18 (rama h8086-018): SOLO="pluma cuentas
+                cuentas_pantalla cuentas_ordenar" ./prueba/prueba.sh
+                pluma/CARTA.PLU (y lo que exportó aquel Pluma: CARTA.TXT en
+                UTF-8, CARTA.DOS en texto de DOS, CARTA.RTF);
+                cuentas/S.CTA, S.DIF (y S.TXT: lo que imprimió; S2.CSV: sus
+                fórmulas; E.CSV: de lo que salió), P.CTA y P.TXT
+  hispa-386/    Hispa-DOS 0.9.37 (rama hispados-0.9; la oficina de Hispa-386
+                y Hispa-486 es la misma): tests/run_presenta_tests.sh,
+                run_publica_tests.sh, run_datos_tests.sh,
+                run_facturas_tests.sh, run_pluma_tests.sh y
+                run_cuentas_tests.sh
+                presenta/*.PRE, publica/*.PUB (ROTO.PUB y NOVALE.PUB son los
+                estropeados de aquella prueba), datos/*.BDD (DIARIO.BDD con
+                su DIARIO.BDJ; CLUB.ANT, la copia de antes; y los .CSV que
+                exportó aquel Datos), facturas/FACTURA1.DAT a FACTURA9.DAT
+                (el FACTURAS.DAT de cada parte de aquella prueba: versiones
+                1 y 2, borradores, rectificativas, recibidas, números
+                repetidos; EMITIDA1.CSV y EMITIDA5.CSV, lo que exportó aquel
+                Facturas; 2026001.TXT, la factura en texto), pluma/*.PLU y
+                cuentas/*.HOJ
+Para rehacerlas: en esas ramas, guardar los disquetes de las pruebas antes de
+que se borren (mcopy -s -n -i $T/f.img :: carpeta/).
+
+La tabla de compatibilidad está en docs/PENTIUM.md y docs/64/HISPA-64.md.

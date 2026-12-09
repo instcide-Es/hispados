@@ -1,0 +1,19 @@
+(rellene ®Mis datos¯)                         FACTURA RECTIFICATIVA
+                                              N£mero: R2026-001
+                                              Fecha:  09/12/2026
+
+
+Cliente: Bea Ruiz
+NIF:
+
+
+Rectifica a la factura 2026-002
+Motivo: Precio mal puesto
+
+Concepto                              Cantidad       Precio      Importe
+------------------------------------------------------------------------
+Arreglo                                     -2        25,00       -50,00
+------------------------------------------------------------------------
+                                            Base imponible:       -50,00
+                                                  IVA 21 %:       -10,50
+                                                     TOTAL:       -60,50
