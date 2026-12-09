@@ -512,7 +512,8 @@ SISTEMA = [
     # (0.8.19) 0.9.11: el informe de dispositivos con todo (ACPI, SMBIOS, USB; la llamada 162), PC Card y CardBus, los fallos USB por puerto (pide la base 0.8.19)
     # (0.8.20) 0.9.12: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.21) 0.9.13: (seg-instalar, C1) un disco sin tabla con algo dentro (Linux...) ya no es «en blanco»
-    ('equipo', '0.9.13', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
+    # (0.8.22) 0.9.14: el informe de dispositivos (anonimizador de palabras enteras, ACPI, el aviso NTFS, sin la reserva sin cifrar, la tarjeta de red y la tabla ARP al final)
+    ('equipo', '0.9.14', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
@@ -593,7 +594,8 @@ SISTEMA = [
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
     # (0.8.18, 03/12/2026) HTTPS.BIN cambia de verdad (la biblioteca de los programas): tls 0.8.10
     # (0.8.19) 0.8.11: TLS.BIN cambia de verdad (la biblioteca de los programas)
-    ('tls', '0.8.11', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    # (0.8.22) 0.8.12: HTTPS.BIN cambia de verdad (la biblioteca de la red, redes.cas: detalle_red)
+    ('tls', '0.8.12', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
