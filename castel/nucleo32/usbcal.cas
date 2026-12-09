@@ -196,14 +196,35 @@ módulo Usbcal
         fin
     fin
 
+    ; (0.8.23, B7) lo mismo que en las controladoras (fallidos, callado_desde),
+    ; en los puertos de los concentradores (mira_concentradores): una casilla
+    ; por concentrador (su número de aparato) y puerto (de 1 a 15: usb.cas no
+    ; pasa de 15)
+    constante C_PUERTOS = 16
+    variable c_fallidos, c_callado_desde: arreglo [MAX_APARATOS * C_PUERTOS] de nat32
+
+    ; el concentrador c se ha ido: sus puertos, de cero (el que tome luego su
+    ; número de aparato empieza sin intentos fallidos)
+    función olvida_concentrador(c: nat32)
+        variable p: nat32
+        si c >= MAX_APARATOS entonces devolver fin
+        para p desde 0 hasta C_PUERTOS - 1 hacer c_fallidos[c * C_PUERTOS + p] := 0 fin
+    fin
+
     ; el aparato a se ha desenchufado (y lo que colgara de él)
     función se_ha_ido(a: nat32)
         variable j, m: nat32
         marca_ido(a)
-        si a < MAX_APARATOS y aparatos[a].es_concentrador entonces olvida_fallos_concentrador(a, 0) fin      ; (INFORME-TODO)
+        si a < MAX_APARATOS y aparatos[a].es_concentrador entonces
+            olvida_fallos_concentrador(a, 0)      ; (INFORME-TODO)
+            olvida_concentrador(a)                ; (0.8.23, B7)
+        fin
         para j desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[j].usado y cuelga_de(j, a) entonces
-                si aparatos[j].es_concentrador entonces olvida_fallos_concentrador(j, 0) fin
+                si aparatos[j].es_concentrador entonces
+                    olvida_fallos_concentrador(j, 0)
+                    olvida_concentrador(j)
+                fin
                 desenchufados := desenchufados + 1
                 apunta1("usb: se desenchufa el aparato %u\n", j)
                 Usbhid.se_va(j)
@@ -266,7 +287,7 @@ módulo Usbcal
     ; ha enumerado (sin aviso de cambio: el contacto de la base de la Acer
     ; rebota y el xHCI puede no volver a avisar): las veces que se ha mirado
     variable sin_ver: arreglo [P_TOTAL] de nat32
-    variable fallidos, callado_hasta, vacío_visto: arreglo [P_TOTAL] de nat32      ; (0.8.21) por puerto: los intentos seguidos sin enumerar, hasta cuándo no se intenta y las veces seguidas que se ha visto vacío
+    variable fallidos, callado_desde, vacío_visto: arreglo [P_TOTAL] de nat32      ; (0.8.21) por puerto: los intentos seguidos sin enumerar, desde cuándo no se intenta (0.8.23: el tic en que se calló) y las veces seguidas que se ha visto vacío
     variable falsos_dichos: nat32               ; (CD-USB-2.3) los avisos de cambio sin desenchufe, dichos (6)
     variable reintentos: arreglo [P_TOTAL] de nat32
 
@@ -345,7 +366,11 @@ módulo Usbcal
                 sino
                     vacío_visto[k] := 0
                 fin
-                callado := (hc_clase = HC_OHCI o hc_clase = HC_UHCI) y fallidos[k] >= 4 y tics < callado_hasta[k]
+                ; (0.8.23, B7) por diferencia desde que se calló: con «tics <
+                ; callado_hasta» (tics + 3000), cerca de la vuelta de tics
+                ; (2^32) la suma daba la vuelta y el puerto no se callaba, o
+                ; se callaba para siempre
+                callado := (hc_clase = HC_OHCI o hc_clase = HC_UHCI) y fallidos[k] >= 4 y tics - callado_desde[k] < 3000
             fin
             si mira(estado_raíz(hc_clase, hc, p), cambio, en_raíz(hc_clase, hc, p)) y no callado entonces
                 espera_ms(100)                  ; (que se asiente)
@@ -361,7 +386,7 @@ módulo Usbcal
                         Usb.enseña_fallos()             ; (TRAVELMATE-2) con todo lo que se sabe
                         si k < P_TOTAL y fallidos[k] < 100 entonces fallidos[k] := fallidos[k] + 1 fin
                         si k < P_TOTAL y fallidos[k] >= 4 entonces
-                            callado_hasta[k] := tics + 3000
+                            callado_desde[k] := tics
                             si fallidos[k] = 4 entonces apunta1("usb: el puerto %u dice tener algo que no se deja enumerar, cuatro veces seguidas: no se intenta más hasta que el puerto se quede vacío (quítelo y póngalo otra vez) o pasen 30 s\n", p) fin
                         fin
                     fin
@@ -371,21 +396,37 @@ módulo Usbcal
     fin
 
     función mira_concentradores()
-        variable c, p, a, e: nat32
-        variable cambio: bool
+        variable c, p, a, e, k: nat32
+        variable cambio, callado: bool
         para c desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[c].usado y aparatos[c].es_concentrador y no aparatos[c].ido entonces
                 para p desde 1 hasta aparatos[c].puertos hacer
+                    k := c * C_PUERTOS + p
                     e := estado_concentrador(c, p, cambio)
-                    si aparatos[c].usado y e yb 1 = 0 entonces olvida_fallos_concentrador(c, p) fin      ; (INFORME-TODO)
-                    si aparatos[c].usado y mira(e, cambio, en_concentrador(c, p)) entonces
+                    si aparatos[c].usado y e yb 1 = 0 entonces
+                        olvida_fallos_concentrador(c, p)      ; (INFORME-TODO)
+                        si p < C_PUERTOS entonces c_fallidos[k] := 0 fin      ; (0.8.23) vacío: de cero
+                    fin
+                    ; (0.8.23, B7) tras 4 intentos seguidos sin poder enumerar,
+                    ; no se vuelve a intentar hasta que el puerto se quede vacío
+                    ; o pasen 30 s (como en mira_controladora)
+                    callado := p < C_PUERTOS y c_fallidos[k] >= 4 y tics - c_callado_desde[k] < 3000
+                    si aparatos[c].usado y mira(e, cambio, en_concentrador(c, p)) y no callado entonces
                         espera_ms(100)
                         a := enchufa_concentrador(c, p)
                         si a <> NINGUNO entonces
+                            si p < C_PUERTOS entonces c_fallidos[k] := 0 fin
                             ha_llegado(a)
                         sino
                             apunta2("usb: lo enchufado en el puerto %u del concentrador %u no se deja enumerar\n", p, c)
                             Usb.enseña_fallos()
+                            si p < C_PUERTOS entonces
+                                si c_fallidos[k] < 100 entonces c_fallidos[k] := c_fallidos[k] + 1 fin
+                                si c_fallidos[k] >= 4 entonces
+                                    c_callado_desde[k] := tics
+                                    si c_fallidos[k] = 4 entonces apunta2("usb: el puerto %u del concentrador %u dice tener algo que no se deja enumerar, cuatro veces seguidas: no se intenta más hasta que el puerto se quede vacío o pasen 30 s\n", p, c) fin
+                                fin
+                            fin
                         fin
                     fin
                 fin
