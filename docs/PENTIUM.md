@@ -15839,6 +15839,60 @@ RealtekAtasca) en el PC y en el VPS. Como root en el VPS: 07 117/0, 06 186/0,
 dispositivos 112/0, informe 84/0 y paquetes 123/0. Los seis arranques de los
 medios llegan al escritorio y el teclado español de la memoria del Acer va.
 
+## 14 quadragies. El teclado sin numérico aparte del Acer One 10 y PAQUETES desde la memoria (rama acer-teclado-numerico, 09/12/2026)
+
+Dos fallos del taller con la 0.8.22 en el Acer One 10 (Bay Trail, 2 en 1).
+
+**El teclado de la funda (TECLADO-NUMÉRICO).** «Con la U escribiendo la
+contraseña me voy hacia la izquierda; con la O, hacia la derecha. Tras Fn +
+Bloq Num, la U escribe 4». El teclado de la funda es un USB HID (ITE
+06CB:2968) sin teclado numérico aparte: con su luz de Bloq Num encendida, U I
+O J K L M 7 8 9 dan las teclas del numérico (los usos 59h a 62h), y es el
+propio teclado el que lo decide según la luz que le pone el sistema. Su
+descriptor de informe (está en los informes del equipo) pone las teclas en el
+informe 1 y las luces también. Desde que el teclado USB va por su descriptor
+(TECLADO-INFORMES, 0.8.19), `pon_luces` (usbhid.cas) le seguía mandando las
+luces como en el protocolo de arranque: un octeto, informe 0 (wValue 0200h).
+El teclado decía que sí y no se enteraba: se quedaba con el Bloq Num que le
+dejó el firmware (encendido) y mandaba siempre las del numérico: con nuestro
+Bloq Num apagado, flechas; con él encendido, números; letras, nunca. (Con la
+0.8.18, en el protocolo de arranque, el octeto solo era lo correcto.) La
+causa está DEDUCIDA del descriptor de verdad y de lo que cuenta Carlos, y
+reproducida en QEMU con un teclado de mentira hecho con ese descriptor; falta
+verla en el equipo.
+
+El arreglo: `analiza_teclado` apunta también el informe de salida de las
+luces (la página de usos 08h) y su identificador; en el protocolo de
+informes, si lo lleva, las luces se mandan como hacen Windows y Linux: el
+identificador y la luz (dos octetos), con wValue 02xxh. Los teclados sin
+identificadores (los de sobremesa) y los que van en el protocolo de arranque,
+como siempre. En el registro: «las luces van en el informe 1, con su
+identificador delante (dos octetos)».
+
+Dos palabras de la línea del cargador para las memorias de prueba:
+`teclascrudas` (todos los informes de los teclados USB y sus luces, a
+ARRANQUE.TXT; sin ella, los 12 primeros) y `numincrustado` (la reserva: con
+nuestro Bloq Num apagado, las teclas 1 a 9 y 0 del numérico de un teclado USB
+son J K L U I O 7 8 9 M; para un teclado que no hiciera caso de la luz).
+
+**«No se puede escribir en C:\HISPA\PAQUETES» (ACER-PAQUETES).** Arrancado
+de la memoria (X:, la unidad del sistema) sin instalar, «Programas y
+actualizaciones» decía eso. No escribía en C: (con `escritura=usb` los discos
+de dentro son de solo lectura, y las ventanas ya usaban la unidad del
+sistema): el texto llevaba la C: escrita a mano, y lo que fallaba era crear
+X:\HISPA\PAQUETES\PROGRAMA.TXT, porque en la memoria no hay \HISPA
+(PAQUETES es para el sistema instalado). Ahora PROGRAMA.BIN y ACTUALIZ.BIN
+dicen lo que pasa (`por_qué_no`), en la lista y abajo: «Arrancado desde la
+memoria X: sin instalar: los programas se ponen en el sistema instalado.»;
+con el sistema instalado y sin «escritura», «Hispa-Pentium está arrancado
+desde C: sin permiso para escribir: nada se puede instalar.»; y si no, «No se
+puede escribir en» con la carpeta de verdad. Sin unidad del sistema ya no se
+supone C: (ningún archivo). PAQUETES.BIN nombra la unidad del sistema en sus
+avisos, no «C:».
+
+Las pruebas: la parte 76 (`SOLO=teclanum`, pruebas_teclanum.sh), con
+tests/tools/usbmando.py (perfiles `acer` y `tecladopc`).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
