@@ -186,10 +186,94 @@ static void guarda_ultima(void)
 	ap_guarda("ajustes.txt", t, largo(t));
 }
 
+/* ---- una base de Datos de Hispa-386 o Hispa-486 (.BDD): se pasa a una de
+ * hoy (.sqlite) a su lado, preguntando antes; el .BDD no se toca ---- */
+static int abre_base(const char *ruta, int crear);
+static char bdd_de[1000], bdd_a[1000];
+
+static int es_bdd(const char *ruta)
+{
+	u32 n = 0;
+	u8 *d = o64_lee(ruta, &n, 64u * 1024 * 1024);
+	int r = d && dm_es_bdd(d, n);
+
+	so_suelta(d);
+	return r;
+}
+
+static void bdd_convierte(void)
+{
+	int nt = 0, nr = 0;
+	const char *e = NULL;
+
+	dm_suelta(&D.r);
+	memset(&D.q, 0, sizeof D.q);
+	if (dm_convierte_bdd(bdd_de, bdd_a, &nt, &nr, &e)) {
+		dice("datos: no se convierte %s: %s", bdd_de, e ? e : "?");
+		lista_objetos();
+		ap_aviso_cuadro("No se ha podido convertir", e ? e : "?");
+		return;
+	}
+	dm_cierra();
+	if (abre_base(bdd_a, 0))
+		return;
+	ap_avisa("Convertida «%s» (de Datos de Hispa-386) a «%s»: %d tablas, %d registros; el original no se ha tocado", sin_carpeta(bdd_de), sin_carpeta(bdd_a), nt, nr);
+	dice("datos: convertida %s a %s: %d tablas, %d registros", bdd_de, bdd_a, nt, nr);
+}
+
+static void al_convertir(int r)
+{
+	if (r == 0)
+		bdd_convierte();
+}
+
+/* ya hay una convertida: abrirla, o convertir otra vez (con otro nombre) */
+static void al_convertir_otra(int r)
+{
+	if (r == 0)
+		abre_base(bdd_a, 0);
+	else if (r == 1) {
+		char base[1000];
+		int k;
+
+		o64_otra_ext(bdd_de, "", base, sizeof base);
+		if (base[0])
+			base[largo(base) - 1] = 0;	/* (sin el punto) */
+		for (k = 2; k < 100; k++) {
+			fmt(bdd_a, sizeof bdd_a, "%s-%d.sqlite", base, k);
+			if (so_existe(bdd_a) != 1)
+				break;
+		}
+		if (k < 100)
+			bdd_convierte();
+	}
+}
+
+static void pide_convertir(const char *ruta)
+{
+	static char t[900];
+
+	copia(bdd_de, ruta, sizeof bdd_de);
+	o64_otra_ext(ruta, "sqlite", bdd_a, sizeof bdd_a);
+	if (so_existe(bdd_a) == 1) {
+		fmt(t, sizeof t, "«%s» es una base de Datos de Hispa-386, y ya hay una convertida al formato nuevo a su lado: «%s».",
+		    sin_carpeta(bdd_de), sin_carpeta(bdd_a));
+		ap_pregunta("Base de Datos de Hispa-386", t, "&Abrir la convertida|Convertir &otra vez|Cancelar", al_convertir_otra);
+		return;
+	}
+	fmt(t, sizeof t, "«%s» es una base de Datos de Hispa-386.\nSe pasa al formato nuevo en «%s», a su lado, con todas sus tablas y sus registros; el original no se toca.",
+	    sin_carpeta(bdd_de), sin_carpeta(bdd_a));
+	ap_pregunta("Guardar en el formato nuevo", t, "&Guardar en el formato nuevo|Cancelar", al_convertir);
+}
+
 static int abre_base(const char *ruta, int crear)
 {
 	const char *e = NULL;
 
+	if (!crear && es_bdd(ruta)) {
+		pide_convertir(ruta);
+		return -1;
+	}
 	dm_suelta(&D.r);
 	memset(&D.q, 0, sizeof D.q);
 	if (dm_abre(ruta, crear, &e)) {
@@ -1729,6 +1813,7 @@ static void orden(int id)
 {
 	static const char *const tipos_csv[] = { "CSV", "CSV" };
 	static const char *const tipos_base[] = { "SQLITE DB SQLITE3", "" };
+	static const char *const tipos_abrir[] = { "SQLITE DB SQLITE3 BDD", "" };	/* (y las .BDD de Hispa-386) */
 	static const char *const tipos_csv_abrir[] = { "CSV TXT TSV", "" };
 	char r[1100];
 
@@ -1739,7 +1824,7 @@ static void orden(int id)
 		o64_dialogo(1, "Nueva base", "Bases de datos (SQLITE, DB)|Todos los archivos", tipos_base, "Base nueva.sqlite", 0, nueva_en);
 		break;
 	case O_ABRIR:
-		o64_dialogo(0, "Abrir una base", "Bases de datos (SQLITE, DB)|Todos los archivos", tipos_base, dm_ruta(), 0, abre_de);
+		o64_dialogo(0, "Abrir una base", "Bases de datos (SQLITE, DB, BDD)|Todos los archivos", tipos_abrir, dm_ruta(), 0, abre_de);
 		break;
 	case O_EJEMPLO: ejemplo(); break;
 	case O_IMPORTAR:
@@ -2290,6 +2375,18 @@ static int sin_ventana(const char *args)
 		printf("ejemplo: %s (Socios: %d registros)\n", a1, dm_cuenta("Socios"));
 		return 0;
 	}
+	if (iguales(o, "--bdd-a-base") && o64_arg(args, 1, a1, sizeof a1) && o64_arg(args, 2, a2, sizeof a2)) {
+		/* una base de Datos de Hispa-386 (.BDD, con su .BDJ) a una de hoy */
+		int nt = 0, nr = 0;
+
+		if (dm_convierte_bdd(a1, a2, &nt, &nr, &e)) {
+			fprintf(stderr, "datos: %s\n", e);
+			return 1;
+		}
+		printf("convertida: %s (%d tablas, %d registros)\n", a2, nt, nr);
+		dm_cierra();
+		return 0;
+	}
 	if (iguales(o, "--csv-a-base") && o64_arg(args, 1, a1, sizeof a1) && o64_arg(args, 2, a2, sizeof a2) && o64_arg(args, 3, a3, sizeof a3)) {
 		int filas = 0, i;
 		dm_tabla t;
@@ -2468,7 +2565,7 @@ static int sin_ventana(const char *args)
 		dm_suelta(&r);
 		return 0;
 	}
-	fprintf(stderr, "datos: uso: DATOS [BASE] | --ejemplo BASE | --csv-a-base CSV BASE TABLA | --tablas BASE | --consulta BASE TABLA|CONSULTA [Campo~valor...] [--orden Campo[-]] | "
+	fprintf(stderr, "datos: uso: DATOS [BASE] | --ejemplo BASE | --csv-a-base CSV BASE TABLA | --bdd-a-base BASE.BDD BASE.sqlite | --tablas BASE | --consulta BASE TABLA|CONSULTA [Campo~valor...] [--orden Campo[-]] | "
 			"--guarda-consulta BASE NOMBRE TABLA [filtros] | --exporta BASE TABLA|CONSULTA SALIDA.csv [;|,] | --informe BASE TABLA|CONSULTA SALIDA.pdf [--agrupa C] [--totales] [--apaisado] [--titulo T] [filtros] | --pon BASE TABLA ROWID CAMPO VALOR\n");
 	return 2;
 }
