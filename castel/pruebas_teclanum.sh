@@ -135,7 +135,7 @@ mira "(ACER-PAQUETES) arrancado de la memoria (X:, la del sistema) con un disco 
 if ! grep -aq "C:.HISPA" $S; then ok "(ACER-PAQUETES) y no nombra C:\\HISPA para nada"; else ko "(ACER-PAQUETES) PAQUETES nombra C:\\HISPA: $(grep -a "C:.HISPA" $S | head -2 | tr '\n' ' ')"; fi
 # B2. las ventanas: «Actualizar» del menú Inicio (ACTUALIZ.BIN y PROGRAMA.BIN);
 # el menú Inicio, en (30, 585); «Actualizar», en su columna de la derecha (300, 338)
-SOLO_LECTURA=1 ESCRIBE=1 DISCO=$X/pc.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura=usb unidad=X registro" \
+CAPTURAS=$G SOLO_LECTURA=1 ESCRIBE=1 DISCO=$X/pc.img MODULOS= MEMORIA=128 ARRANQUE="escritorio escritura=usb unidad=X registro" \
   QEMU_MAS="-device usb-ehci,id=u -drive id=mu,file=$X/pu.img,format=raw,if=none -device usb-storage,bus=u.0,drive=mu" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 10" ":clic 30 585" ":pausa 2" ":clic 300 338" ":pausa 8" ":captura p2" ":pausa 1" > $X/p2.sal 2>&1
 tr -d '\r' < $X/p2.sal > $X/p2.txt
@@ -151,7 +151,7 @@ else ko "(ACER-PAQUETES) la memoria no queda como estaba (¿\\HISPA?)"; fi
 if ! grep -aq "excepción\|\*\*\*" $X/p1.txt $X/p2.txt; then ok "(ACER-PAQUETES) y el núcleo no se queja"; else ko "(ACER-PAQUETES) el núcleo se queja: $(grep -ah "excepción\|\*\*\*" $X/p1.txt $X/p2.txt | head -2 | tr '\n' ' ')"; fi
 # B3. el sistema instalado, arrancado sin «escritura»
 cp $X/pu0.img $X/q0.img && mmd -i $X/q0.img ::HISPA ::HISPA/PAQUETES; cp $X/q0.img $X/q.img
-SOLO_LECTURA=1 ESCRIBE=1 DISCO=$X/q.img MODULOS= MEMORIA=128 ARRANQUE="escritorio registro" \
+CAPTURAS=$G SOLO_LECTURA=1 ESCRIBE=1 DISCO=$X/q.img MODULOS= MEMORIA=128 ARRANQUE="escritorio registro" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 10" ":clic 30 585" ":pausa 2" ":clic 300 338" ":pausa 8" ":captura p3" ":pausa 1" > $X/p3.sal 2>&1
 tr -d '\r' < $X/p3.sal > $X/p3.txt
 S=$X/p3.txt
