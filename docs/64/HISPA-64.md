@@ -13222,9 +13222,10 @@ simulador); faltan las interrupciones, la energía, las tablas del firmware
 y las MDL que no se siguen. En QEMU con OVMF la imagen entera (126
 programas, 96 MB de módulos de GRUB) arranca con 1, 3 y 4 GB por SATA y con
 1 y 3 GB por USB; con 2 GB justos no arranca (QEMU acaba sin decir nada,
-también con el núcleo de antes de WDDM) y con 4 GB por USB el firmware no
-la encuentra (el xHCI le queda por encima de los 4 GB): son de la máquina
-de mentira, no de WDDM, y quedan por mirar.
+también con el núcleo de antes de WDDM), y por USB a veces el firmware de
+QEMU no encuentra la memoria («Not Found»: las tres veces que se probó con
+4 GB y una de siete con 3 GB): son de la máquina de mentira, no de WDDM, y
+quedan por mirar.
 
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
