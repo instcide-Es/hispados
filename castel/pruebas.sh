@@ -3992,6 +3992,70 @@ S=$R/rtl.txt
 mira "la Realtek RTL8139: IPCONFIG y DESCARGAR" "^  Tarjeta . . . . . . . : Realtek RTL8139 (10EC:8139, IRQ [0-9]*)$" "^  Enlace  . . . . . . . : sí, a 100 Mbit/s$" \
   "^  Dirección IP  . . . . : 10.0.2.15$" "^Hecho: GRANDE.BIN, 409600 octetos"
 if saca $R/r.img GRANDE.BIN $R/x.bin && cmp -s $R/x.bin $R/srv/grande.bin; then ok "con la RTL8139, lo descargado es igual octeto a octeto"; else ko "con la RTL8139, lo descargado no es igual"; fi
+# (0.8.22, TRAVELMATE) La RTL8139 del Acer TravelMate 632XV: cogía IP y luego ni
+# el ping a la puerta de enlace. Tres pasadas, para saber qué pasa en el equipo
+# y que se arregle solo:
+#  (a) normal: PING dice «No sé la MAC de ... (ARP sin respuesta)» cuando no
+#      contesta nadie por una IP de la red local (no un «tiempo agotado» sin
+#      más), e IPCONFIG /TODO enseña la MAC de los registros de la tarjeta,
+#      las tramas recibidas de cada clase (unicast, difusión, multicast) y la
+#      tabla ARP;
+#  (b) RealtekSorda=SI (otra MAC en sus registros: le llega la difusión y nada
+#      «para ella»): PING lo dice (ARP sin respuesta), el respaldo la pone a
+#      aceptar todas y el PING va; IPCONFIG /TODO dice 0 unicast y que la MAC
+#      de los registros no es la que se usa;
+#  (c) RealtekAtasca=SI (a las 12 tramas deja de recibir, como la de verdad
+#      cuando se le desborda el anillo y se queda parada): el vigilante lo
+#      nota, pone la recepción en marcha otra vez, lo apunta, y el PING vuelve.
+for modo in normal sorda atasca; do
+  cp $R/d.img $R/v.img
+  case $modo in
+    normal) mdel -i $R/v.img ::RED.INI 2> /dev/null
+      ESCRIBE=1 DISCO=$R/v.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0 -device rtl8139,netdev=n0" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+        "ping -n 3 10.0.2.2" ":hasta 30 1 Paquetes: enviados = 3" "ping -n 2 10.0.2.77" ":hasta 30 1 Paquetes: enviados = 2" "ipconfig /todo" ":pausa 3" "apagar" > $R/v$modo.sal 2>&1;;
+    sorda) printf 'RealtekSorda=SI\r\n' > $R/red.ini; mcopy -o -i $R/v.img $R/red.ini ::RED.INI
+      ESCRIBE=1 DISCO=$R/v.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0 -device rtl8139,netdev=n0" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+        "ping -n 14 10.0.2.2" ":hasta 60 1 Paquetes: enviados = 14" "ping -n 3 10.0.2.2" ":hasta 30 1 Paquetes: enviados = 3" "ipconfig /todo" ":pausa 3" "apagar" > $R/v$modo.sal 2>&1;;
+    atasca) printf 'RealtekAtasca=SI\r\n' > $R/red.ini; mcopy -o -i $R/v.img $R/red.ini ::RED.INI
+      ESCRIBE=1 DISCO=$R/v.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-netdev user,id=n0 -device rtl8139,netdev=n0" $AQUI/nucleo32/probar.sh "" ":pausa 3" \
+        "ping -n 40 10.0.2.2" ":hasta 90 1 Paquetes: enviados = 40" "ping -n 3 10.0.2.2" ":hasta 30 1 Paquetes: enviados = 3" "ipconfig /todo" ":pausa 3" "apagar" > $R/v$modo.sal 2>&1;;
+  esac
+  tr -d '\r' < $R/v$modo.sal > $R/v$modo.txt
+  S=$R/v$modo.txt
+  case $modo in
+    normal)
+      mira "(0.8.22) RTL8139: el PING a la puerta va; a una IP de la red local por la que no contesta nadie, «No sé la MAC de ... (ARP sin respuesta)»" \
+        "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0 (0% perdidos)$" \
+        "^No sé la MAC de 10\.0\.2\.77 (ARP sin respuesta): no contesta nadie por esa dirección en la red local\.$" \
+        "^    Paquetes: enviados = 2, recibidos = 0, perdidos = 2 (100% perdidos)$"
+      mira "(0.8.22) RTL8139: IPCONFIG /TODO enseña la MAC de los registros (la que se usa), las tramas unicast, de difusión y multicast, y la tabla ARP" \
+        "rtl8139: ahora: la MAC en sus registros (IDR) es 52:54:00:12:34:56$" "rtl8139: ahora: la dirección de sus registros (IDR) es la misma que se usa: sí$" \
+        "rtl8139: ahora: recibidas, [1-9][0-9]* para esta tarjeta (unicast), [0-9]* de difusión (broadcast) y [0-9]* de las demás (multicast); enviadas, [1-9][0-9]*$" \
+        "rtl8139: ahora: recepción parada y recuperada 0 veces; envíos abortados 0, sin acabar 0, rotos 0$" \
+        "ARP: ahora: la MAC de 10\.0\.2\.2 es 52:55:0A:00:02:02 (sabida hace [0-9]* s)$" "ARP: 10\.0\.2\.77 no contesta: no se sabe su MAC y no se le puede mandar nada (van 1)$"
+      if grep -q "rtl8139: (!)" $S; then ko "(0.8.22) la RTL8139 de QEMU, sin tocarle nada, se queja:"; grep "rtl8139: (!)" $S | head -3 | sed 's/^/        /'; else ok "(0.8.22) y, sin tocarle nada, la RTL8139 no se queja (ni respaldo, ni recepción parada)"; fi;;
+    sorda)
+      mira "(0.8.22) RTL8139 que solo oye la difusión (RealtekSorda=SI): el PING dice que es el ARP; el respaldo la pone a aceptar todas y el PING va" \
+        "^No sé la MAC de 10\.0\.2\.2 (ARP sin respuesta): no contesta nadie por esa dirección en la red local\.$" \
+        "red: rtl8139: (!) [0-9]* tramas enviadas y [0-9]* recibidas, pero ninguna para esta tarjeta: se aceptan todas (modo promiscuo) por si no reconoce su dirección$" \
+        "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0 (0% perdidos)$"
+      mira "(0.8.22) y IPCONFIG /TODO lo deja claro: 0 tramas unicast, la difusión sí llega, y la MAC de los registros no es la que se usa" \
+        "rtl8139: ahora: (!) la dirección de sus registros (IDR) NO es la que se usa: no reconocerá las tramas que van para ella$" \
+        "rtl8139: ahora: recibidas, 0 para esta tarjeta (unicast), [1-9][0-9]* de difusión (broadcast) y [1-9][0-9]* de las demás (multicast); enviadas, [1-9][0-9]*$" \
+        "rtl8139: ahora: acepta todas las tramas (modo promiscuo)$"
+      if grep -q "la recepción se ha quedado parada" $S; then ko "(0.8.22) con la sorda, el vigilante de la recepción se mete donde no debe (es cosa del respaldo)"; else ok "(0.8.22) y el vigilante de la recepción no se mete (es cosa del respaldo)"; fi;;
+    atasca)
+      mira "(0.8.22) RTL8139 que deja de recibir (RealtekAtasca=SI): se pierden unos PING, el vigilante lo nota, la pone en marcha otra vez, lo apunta, y el PING vuelve" \
+        "red: RED.INI: RealtekAtasca=SI" "red: rtl8139: (las pruebas) RealtekAtasca=SI: el receptor, apagado como si se hubiera quedado parado$" \
+        "^Tiempo de espera agotado para esta solicitud\.$" \
+        "red: rtl8139: (!) la recepción se ha quedado parada (se envía y no llega nada, ni de difusión): se pone en marcha otra vez; van 1$" \
+        "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0 (0% perdidos)$" \
+        "rtl8139: ahora: recepción parada y recuperada 1 veces; envíos abortados 0, sin acabar 0, rotos 0$"
+      n=$(sed -n 's/^    Paquetes: enviados = 40, recibidos = \([0-9]*\),.*$/\1/p' $S | head -n 1)
+      if [ -n "$n" ] && [ "$n" -ge 20 ] && [ "$n" -lt 40 ] && [ "$(grep -c "^red: rtl8139: (!) la recepción se ha quedado parada" $S)" = 1 ]; then ok "(0.8.22) de 40 PING, $n contestados: los de antes de pararse y los de después de recuperarse (una sola recuperación)"
+      else ko "(0.8.22) de 40 PING, «$n» contestados, o más de una recuperación:"; grep "quedado parada\|Paquetes:" $S | head -5 | sed 's/^/        /'; fi;;
+  esac
+done
 # (RTL8168) el controlador de la RTL8111/8168 (rrtl.cas) contra la RTL8139 de
 # QEMU en modo C+ (los mismos descriptores y los mismos registros de los
 # anillos: RealtekEnsayo=SI en RED.INI): por la memoria (BAR1) y por los

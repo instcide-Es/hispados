@@ -24,6 +24,9 @@
 ;    RealtekSorda=SI   (las pruebas; TRAVELMATE-2) la RTL8139 con otra dirección en
 ;                      sus registros: no le llega nada «para ella» (lo que parecía
 ;                      pasar en el TravelMate), para probar el respaldo
+;    RealtekAtasca=SI  (las pruebas; 0.8.22) la RTL8139 deja de recibir a las 12
+;                      tramas, como la de verdad cuando se queda parada, para
+;                      probar que se recupera sola
 ;    Registro=SI       (RTL8168) lo que apunta RED.BIN, también en RED.LOG (al lado)
 ;  Lo cambian Configuración (el escritorio: un aviso del núcleo) y la
 ;  ventana del Wi-Fi (REDWIFI.BIN: la orden O_WIFI_PREFERIR); se guarda aquí.
@@ -56,6 +59,7 @@ módulo Rwifi
     ; por los puertos aunque estén en la memoria): rtarjeta.cas y rrtl.cas
     público variable ensayo_realtek, puertos_realtek: bool
     público variable sorda_realtek: bool        ; (TRAVELMATE-2, las pruebas) RealtekSorda=SI
+    público variable atasca_realtek: bool       ; (0.8.22, las pruebas) RealtekAtasca=SI
     ; (RTL8168) Registro=SI: lo que apunta el servicio, también en RED.LOG
     ; (al lado de RED.INI), para los equipos en los que no se puede escribir
     ; IPCONFIG /TODO (el ASUS por UEFI, sin teclado)
@@ -291,6 +295,12 @@ módulo Rwifi
             a_mayúsculas(v)
             sorda_realtek := empieza_por(v, "SI") o empieza_por(v, "1")
             si sorda_realtek entonces apunta("RED.INI: RealtekSorda=SI: la RTL8139, con otra dirección en sus registros (no le llegará nada «para ella»)") fin
+        fin
+        atasca_realtek := falso
+        si valor_de("RealtekAtasca", v, 16) entonces
+            a_mayúsculas(v)
+            atasca_realtek := empieza_por(v, "SI") o empieza_por(v, "1")
+            si atasca_realtek entonces apunta("RED.INI: RealtekAtasca=SI: la RTL8139 dejará de recibir a las 12 tramas, como si se quedara parada") fin
         fin
         registro_archivo := falso
         si valor_de("Registro", v, 16) entonces

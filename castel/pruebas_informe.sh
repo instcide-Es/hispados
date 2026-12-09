@@ -244,7 +244,7 @@ time.sleep(600)' $Y/mudo.puerto > /dev/null 2>&1 &
   tr -d '\r' < $Y/t.sal > $Y/t.txt
   S=$Y/t.txt
   mira "(TRAVELMATE-2) con la RTL8139: la tarjeta dice quién es y cómo queda; el informe sale por HTTPS (ENVIADO, con su número)" \
-    "^red: rtl8139: RTL8139C+ (TxConfig [0-9A-F]*, revisión PCI 20), puertos [0-9A-F]*$" "^red: rtl8139: en marcha (RxConfig 0000E78E, TxConfig 77800600, estado del enlace [0-9A-F]*)$" \
+    "^red: rtl8139: RTL8139C+ (TxConfig [0-9A-F]*, revisión PCI 20), puertos [0-9A-F]*$" "^red: rtl8139: en marcha (RxConfig 0000F78E, TxConfig 77800600, estado del enlace [0-9A-F]*)$" \
     "^disposit: informe: ENVIADO (número de informe 20[0-9]\{6\}-[0-9]\{6\}-[0-9A-F]\{4\})$"
   mira "(TRAVELMATE-2) si el nombre del servidor no sale: «NO ENVIADO», y dónde se queda: la puerta de enlace contesta y el DNS dice que ese nombre no existe" \
     "^disposit: informe: NO ENVIADO: no se encuentra el servidor (hispados\.es): ¿hay salida a Internet?$" \

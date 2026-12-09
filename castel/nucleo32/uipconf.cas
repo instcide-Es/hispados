@@ -5,7 +5,10 @@
 ;                        unos segundos a que llegue)
 ;    IPCONFIG /RENOVAR   pide la IP otra vez (DHCP) y la enseña
 ;    IPCONFIG /TODO      además, lo que ha apuntado el servicio de red (para
-;                        mandarlo si algo no va: IPCONFIG /TODO > RED.TXT)
+;                        mandarlo si algo no va: IPCONFIG /TODO > RED.TXT) y,
+;                        al final, cómo están ahora la tarjeta (la MAC de sus
+;                        registros, las tramas recibidas de cada clase, los
+;                        desbordes) y la tabla ARP
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Uipconf
@@ -106,6 +109,7 @@ módulo Uipconf
         si info.estado <> RED_SIN_TARJETA entonces imprimir3("  Tramas  . . . . . . . : %u recibidas, %u enviadas, %u con error\n", info.recibidas, info.enviadas, info.errores) fin
         si todo entonces
             escribir("\nLo que ha apuntado el servicio de red:\n")
+            detalle_red()                       ; (0.8.22) la tarjeta y la tabla ARP ahora, al final de lo apuntado
             n := registro_red(reg, 8191)
             si es_error_red(n) entonces n := 0 fin
             reg[n] := 0

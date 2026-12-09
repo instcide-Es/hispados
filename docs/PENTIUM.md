@@ -5038,6 +5038,39 @@ el TLS) con las cuentas de la tarjeta, y lo deja, con lo último del registro
 de la red, al final de la copia (`INFDISP.TXT`, en los Documentos o en la
 memoria USB).
 
+**(0.8.22) La recepción que se queda parada.** En el TravelMate, con la 0.8.21
+instalada, la red iba al arrancar (bajó e instaló la actualización) y más
+tarde ni el ping a la puerta de enlace, con IP, enlace y «0 con error». Lo
+que se ha encontrado al repasar la recepción contra la hoja de datos y contra
+lo que hace el 8139too de Linux (estudiado, sin copiar): **los avisos de
+recibir (ROK, RER y los dos desbordes, RXOVW y FOVW) se daban por vistos al
+entrar, ANTES de decirle a la tarjeta hasta dónde se había leído (CAPR)**.
+Con el anillo desbordado, la tarjeta de verdad deja de recibir hasta que se
+le hace sitio y DESPUÉS se le borra el aviso; borrado antes, se queda parada
+sin decir nada. El servicio mira la tarjeta cada 10 ms y el anillo es de 8 K
+(cinco tramas grandes): en una descarga se desborda con facilidad. QEMU no se
+para al desbordarse, así que allí no se veía (deducido: falta verlo en el
+equipo). Ahora: (0) el anillo es de **32 K** (como lo lleva Linux; con 8 K,
+los 400 K de las pruebas lo desbordaban 34 veces en QEMU, con 35 tramas
+tiradas); (1) lo de recibir se da por visto **después de CAPR**; (2) se
+cuentan los **desbordes** y las **tramas que tira la tarjeta** (su cuenta,
+MPC); (3) un **vigilante** cada 2 s pone la recepción en marcha otra vez (y,
+si no basta, la tarjeta entera) cuando hubo un desborde y después no llega
+nada, cuando la tarjeta dice «no hay nada» y sus cuentas (CBR) no cuadran con
+las nuestras, o cuando se envía y en 10 s no vuelve ninguna trama, ni de
+difusión; lo apunta («rtl8139: (!) la recepción se ha quedado parada (...)»,
+con ISR, la orden, CBR y hasta dónde se había leído); (4) un envío
+**abortado** con el búfer ya libre (antes no se veía y el transmisor se
+quedaba parado) se reanuda. **Para saber qué pasa en el equipo**:
+`IPCONFIG /TODO` (y la copia del informe) acaban con cómo está la tarjeta
+ahora mismo (la MAC que tiene en sus registros y si es la que se usa; las
+tramas recibidas **para ella (unicast), de difusión y de las demás**; los
+desbordes, las recuperaciones) y con **la tabla ARP**; y `PING`, cuando no se
+sabe a qué MAC mandar, dice **«No sé la MAC de 192.168.1.1 (ARP sin
+respuesta)»** en vez de un «tiempo agotado» sin más. `RealtekAtasca=SI` en
+`RED.INI` (las pruebas) apaga el receptor a las 12 tramas para probar el
+vigilante en QEMU.
+
 **Probarlo sin la tarjeta**: QEMU no emula la 8168, pero su RTL8139 tiene el
 **modo C+** (el de la RTL8139C+), con **los mismos descriptores** (OWN, EOR,
 FS, LS y el largo; la dirección en las palabras 2 y 3) y los mismos registros

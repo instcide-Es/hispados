@@ -63,6 +63,7 @@ módulo Redes
     constante O_RENOVAR = 10
     constante O_REGISTRO = 11
     constante O_INFO = 12                       ; (TLS) el cifrado de una conexión
+    constante O_DETALLE = 13                    ; (0.8.22) la tarjeta y la tabla ARP ahora, al registro
     constante MAX_DATOS = 8192
 
     ; lo que dice el servicio de la red (es el de rbase.cas)
@@ -174,7 +175,7 @@ módulo Redes
             caso 0xFFE8: devolver "la conexión se ha cortado"
             caso 0xFFE0: devolver "la red ha cambiado (otra IP u otra puerta de enlace): la conexión se ha cortado"    ; (CORTES)
             caso 0xFFE7: devolver "esa conexión no existe (o no quedan)"
-            caso 0xFFE6: devolver "no se llega"
+            caso 0xFFE6: devolver "no se llega (nadie contesta por esa dirección en la red local: ARP sin respuesta)"
             caso 0xFFF9: devolver "no puede ser"
             caso 0xFFFA: devolver "no hay memoria"
         fin
@@ -230,6 +231,14 @@ módulo Redes
     ; pedir la IP otra vez (DHCP); el estado dirá cuándo la hay
     público función renovar(): nat32
         devolver pide(O_RENOVAR, 0, 0, 0, 0, nulo, 0, 0)
+    fin
+
+    ; (0.8.22) que el servicio apunte en su registro cómo están ahora la
+    ; tarjeta (la MAC de sus registros, las tramas unicast, de difusión y
+    ; multicast recibidas, los desbordes) y la tabla ARP; luego se lee con
+    ; registro_red. Con un RED.BIN de antes, no hace nada
+    público función detalle_red()
+        pide(O_DETALLE, 0, 0, 0, 0, nulo, 0, 0)
     fin
 
     ; lo que ha apuntado el servicio de red (lo último, hasta «cabe»): su largo

@@ -1123,14 +1123,62 @@ módulo Rpila
     ; =========================================================================
     ;  Lo que toca con el tiempo, y lo de una tarea que acaba
     ; =========================================================================
+    variable arp_mudos: nat32
+    variable txt_ip: arreglo [16] de byte
+
+    ; (0.8.22) lo que se sabe de los vecinos (la tabla ARP), al registro
+    ; (IPCONFIG /TODO y el informe de dispositivos lo piden)
+    público función detalle_vecinos()
+        variable i, n: nat32
+        variable d: arreglo [8] de nat32
+        variable lin: arreglo [200] de byte
+        n := 0
+        para i desde 0 hasta MAX_ARP - 1 hacer
+            si vecinos[i].hay entonces
+                ip_texto(vecinos[i].ip, txt_ip)
+                d[0] := nat32(dirección(txt_ip[0]))
+                d[1] := vecinos[i].mac[0]
+                d[2] := vecinos[i].mac[1]
+                d[3] := vecinos[i].mac[2]
+                d[4] := vecinos[i].mac[3]
+                d[5] := vecinos[i].mac[4]
+                d[6] := vecinos[i].mac[5]
+                d[7] := (ahora() - vecinos[i].cuándo) div 100
+                formatear(lin, 200, "ARP: ahora: la MAC de %s es %02X:%02X:%02X:%02X:%02X:%02X (sabida hace %u s)", d)
+                apunta_callado(lin)
+                n := n + 1
+            fin
+        fin
+        si n = 0 entonces apunta_callado("ARP: ahora: no se sabe la MAC de ningún vecino (la tabla ARP está vacía)") fin
+        si puerta <> 0 y busca_vecino(puerta) = MAX_ARP entonces
+            ip_texto(puerta, txt_ip)
+            apunta4_callado("ARP: ahora: (!) no se sabe la MAC de la puerta de enlace (%s); se le pregunta", nat32(dirección(txt_ip[0])), 0, 0, 0)
+            si mi_ip <> 0 entonces arp(1, puerta, nulo) fin
+        fin
+        si arp_mudos <> 0 entonces apunta4_callado("ARP: ahora: %u veces no ha contestado nadie al preguntar por una MAC", arp_mudos, 0, 0, 0) fin
+    fin
+
     público función pila_tic()
-        variable i, t: nat32
+        variable i, t, k: nat32
         t := ahora()
         dhcp_tic()
         túnel_tic()
         para i desde 0 hasta MAX_PING - 1 hacer
             si pings[i].usado y t >= pings[i].límite entonces
-                contestar(pings[i].hueco, pings[i].serie, TIEMPO, 0, 0, nulo, 0)
+                ; (0.8.22) ¿no ha contestado, o ni siquiera ha salido porque no
+                ; se sabe la MAC del siguiente salto (ARP sin respuesta)? Lo
+                ; segundo se dice aparte, con la IP por la que se preguntaba
+                k := siguiente_salto(pings[i].ip)
+                si no por_túnel(pings[i].ip) y pings[i].ip <> DIFUSIÓN y busca_vecino(k) = MAX_ARP entonces
+                    arp_mudos := arp_mudos + 1
+                    si arp_mudos <= 5 entonces
+                        ip_texto(k, txt_ip)
+                        apunta4_callado("ARP: %s no contesta: no se sabe su MAC y no se le puede mandar nada (van %u)", nat32(dirección(txt_ip[0])), arp_mudos, 0, 0)
+                    fin
+                    contestar(pings[i].hueco, pings[i].serie, INALCANZABLE, 0, k, nulo, 0)
+                sino
+                    contestar(pings[i].hueco, pings[i].serie, TIEMPO, 0, 0, nulo, 0)
+                fin
                 pings[i].usado := falso
             fin
         fin

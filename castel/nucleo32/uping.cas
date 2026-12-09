@@ -15,9 +15,10 @@ módulo Uping
     variable pal: arreglo [128] de byte
     variable destino: arreglo [128] de byte
     variable t: arreglo [32] de byte
+    variable t2: arreglo [32] de byte
 
     función principal(): byte
-        variable ip, r, i, n, octetos, enviados, recibidos, mín, máx, suma, ms, ttl, empezó, num: nat32
+        variable ip, r, i, n, octetos, enviados, recibidos, mín, máx, suma, ms, ttl, empezó, num, salto: nat32
         variable siempre: bool
         argumentos(args, 160)
         n := 4
@@ -66,10 +67,16 @@ módulo Uping
             empezó := tics()
             enviados := enviados + 1
             r := ping(ip, num, 100, octetos, ttl)
+            salto := 0
+            si r = INALCANZABLE entonces salto := ttl fin
             num := num + 1
             si es_error_red(r) entonces
                 si r = TIEMPO entonces
                     escribir("Tiempo de espera agotado para esta solicitud.\n")
+                sino si r = INALCANZABLE y salto <> 0 entonces
+                    ; (0.8.22) ni ha salido: no se sabe a qué MAC mandarlo
+                    ip_a_texto(salto, t2)
+                    imprimir1("No sé la MAC de %s (ARP sin respuesta): no contesta nadie por esa dirección en la red local.\n", nat32(dirección(t2[0])))
                 sino
                     imprimir1("Error: %s.\n", nat32(texto_error_red(r)))
                 fin

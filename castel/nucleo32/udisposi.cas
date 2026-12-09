@@ -1384,6 +1384,7 @@ módulo UDisposi
                 en_sistema(ruta, "\\RED.LOG")
                 si rf_abre(ruta) entonces devolver cierto fin
                 si estado_rápido(mem_i) = RED_NADA entonces devolver falso fin
+                detalle_red()                   ; (0.8.22) la tarjeta y la tabla ARP ahora, al final
                 mem_n := registro_red(mem_reg, CABE_MEM)
                 si es_error_red(mem_n) o mem_n = 0 entonces devolver falso fin
                 Textos32.copiar(rf_nombre, "RED.BIN")
@@ -2334,14 +2335,17 @@ si sin_poder <> 0 entonces
         Textos32.copiar(cab, "\r\n== El envío no ha salido: dónde se queda (esto NO se ha mandado; está solo en esta copia) ==\r\n")
         n_utf8 := n_utf8 + pag_437_a_utf8(cab, longitud(cab), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
         n_utf8 := n_utf8 + pag_437_a_utf8(diag, longitud(diag), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
+        detalle_red()
         n := registro_red(diag_reg, 8192)
         si no es_error_red(n) y n > 0 y n <= 8192 entonces
             Textos32.copiar(cab, "Lo último que ha apuntado el servicio de red:\r\n")
             n_utf8 := n_utf8 + pag_437_a_utf8(cab, longitud(cab), dirección(envío_utf8[n_utf8]), CABE_UTF8 - 1 - n_utf8)
-            ; (como mucho, los últimos 3.000 octetos; desde un principio de línea)
+            ; (como mucho, los últimos 4.500 octetos -eran 3.000; (0.8.22) al
+            ; final va ahora cómo están la tarjeta y la tabla ARP-; desde un
+            ; principio de línea)
             i := 0
-            si n > 3000 entonces
-                i := n - 3000
+            si n > 4500 entonces
+                i := n - 4500
                 mientras i < n y diag_reg[i] <> '\n' hacer i := i + 1 fin
                 si i < n entonces i := i + 1 fin
             fin

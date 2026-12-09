@@ -223,6 +223,9 @@ módulo Ured
         devolver r yb 0xFF = SELLO_WIFI
     fin
 
+    variable detalle_en: nat32                  ; (0.8.22) cuándo se apuntó el detalle (O_DETALLE)
+    variable detalle_dicho: bool
+
     función atiende(p: puntero a Pedido_red, datos: puntero a byte)
         variable h, s, orden, f, n, r: nat32
         h := p.hueco
@@ -251,6 +254,17 @@ módulo Ured
                 n := registro_largo
                 si n > p.cabe entonces n := p.cabe fin
                 contestar(h, s, n, 0, 0, dirección(registro[registro_largo - n]), n)
+            caso O_DETALLE:
+                ; (0.8.22) la tarjeta y la tabla ARP, ahora, al registro
+                ; (si se pidió hace menos de 5 s, vale lo de entonces: que dos
+                ; que lo piden seguidos no llenen el registro de lo mismo)
+                si no detalle_dicho o ahora() - detalle_en >= 500 entonces
+                    detalle_dicho := cierto
+                    detalle_en := ahora()
+                    detalle_tarjeta()
+                    detalle_vecinos()
+                fin
+                contestar(h, s, 0, 0, 0, nulo, 0)
             caso O_RENOVAR:
                 si tarjeta = T_NINGUNA entonces
                     contestar(h, s, SIN_TARJETA, 0, 0, nulo, 0)
