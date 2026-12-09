@@ -3744,7 +3744,7 @@ CAPTURAS=$G ESCRIBE=1 SATA=$Q/s5.img MEMORIA=64 MODULOS= ARRANQUE=escritorio QEM
   ":tecla down" ":tecla delete" ":pausa 1" ":captura pg2" ":tecla esc" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg3" ":tecla esc" ":tecla esc" ":pausa 1" \
   ":clic 40 585" ":pausa 1" ":clic 290 338" ":pausa 5" ":captura pg4" ":tecla ctrl-tab" ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":captura pg5" ":tecla down" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pg6" \
   ":tecla ctrl-tab" ":tecla ctrl-tab" ":pausa 1" ":escribe juego" ":pausa 1" ":captura pg7" ":tecla ret" ":tecla down" ":clic 720 374" ":pausa 5" ":captura pg8" ":tecla esc" ":tecla esc" ":pausa 1" \
-  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":clic 100 348" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
+  ":clic 40 585" ":pausa 1" ":captura pgm" ":clic 330 308" ":pausa 5" ":captura pgi" ":tecla esc" ":pausa 1" ":clic 40 585" ":pausa 1" ":captura pgm2" ":escribe (prueba" ":pausa 1" ":tecla ret" ":pausa 5" ":tecla down" ":tecla down" ":tecla down" ":tecla delete" ":pausa 1" ":captura pg9" ":tecla tab" ":tecla ret" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 1" ":captura pg10" ":pausa 10" ":captura pg11" \
   ":tecla home" ":tecla down" ":tecla down" ":tecla down" ":tecla ret" ":pausa 3" ":captura pg12" ":clic 720 403" ":pausa 2" ":tecla s" ":tecla ret" ":pausa 5" ":captura pg13" \
   ":tecla end" ":tecla up" ":tecla delete" ":pausa 1" ":captura pg14" ":tecla tab" ":tecla ret" ":pausa 4" ":captura pg15" > $Q/ventana.sal 2>&1
 miracap "Configuración (el Panel de control) trae «Programas»" pg0 negrita 140 80 160 95 "Configuración" negrita 550 341 560 351 "Programas"
@@ -3767,7 +3767,7 @@ miracap "buscar «juego» (sin tildes ni mayúsculas) filtra todas las pestañas
   texto 30 88 320 110 juego negrita 10 120 150 140 "Pendientes (1)" texto 140 120 250 140 "Al día (1)" texto 220 120 380 140 "Instaladas (3)"
 miracap "y «Actualizar» con juego elegido: juego 1.1, y ya no hay pendientes" pg8 texto 300 538 795 560 "juego actualizado a la 1.1." negrita 10 120 150 140 "Pendientes (0)"
 miracap "el menú Inicio nuevo: «Programas instalados» y «Actualizar» en la columna de la derecha" pgm negrita 250 295 430 320 "Programas instalados" negrita 250 325 400 350 Actualizar
-# (los más usados del menú suben: «Programas (prueba)», el cuarto de ellos)
+# ((MENÚ-BUSCAR) «Programas (prueba)» se abre buscándolo en la caja: con Recientes, ya no cabe entre los más usados)
 miracap "«Programas instalados» del menú abre la ventana en «Instaladas»" pgi negrita 240 120 380 140 "Instaladas (10)" negrita 20 170 130 195 "[-] Sistema"
 miracap "desde el acceso con /LENTO (en Instaladas): lo mismo con letras" pg9 negrita 380 270 660 370 "Quitar los 3"
 miracap "al decir que sí, la barra de avance mientras se quita (archivo a archivo)" pg10 negrita 150 230 650 300 "Quitando" rgb 200 301 166534 40
@@ -6070,7 +6070,7 @@ if $AQUI/nucleo32/disco.sh $W/d.img 32 oficina > $W/disco.txt 2>&1; then
   mira "arrastrado del menú al tapiz, el Bloc de notas deja su acceso directo" "^inicio: «Bloc de notas» soltado en 600, 250$" "^escritorio: un acceso nuevo en el tapiz: !Bloc de notas$"
   miracap "y su icono, en el tapiz" ar1 texto 480 180 720 340 "Bloc de notas"
   miracap "el botón secundario en el fondo del menú: Configurar el menú Inicio y Borrar el historial de búsqueda" cf1 texto 0 0 800 560 "Configurar el menú Inicio..." texto 0 0 800 560 "Borrar el historial de búsqueda"
-  miracap "«Configurar el menú Inicio»: las carpetas que se buscan (con «sí» escrito, no solo la marca)" cf2 negrita 0 0 800 560 "Buscar en estas carpetas suyas:" texto 0 0 800 560 Documentos negrita 0 0 800 560 "sí"
+  miracap "«Configurar el menú Inicio»: las carpetas que se buscan (con «sí» escrito, no solo la marca)" cf2 negrita 0 0 800 560 "Buscar en estas carpetas suyas:" texto 0 0 800 560 Escritorio texto 0 0 800 560 Descargas negrita 0 0 800 560 "sí"
   mira "Configuración > Menú Inicio" "^escritorio: Panel de control > Men.*Inicio$"
   miracap "y Configuración > «Menú Inicio» abre lo mismo" cf3 negrita 0 0 800 560 "Buscar en estas carpetas suyas:"
   if ! grep -q "excepción\|\*\*\*" $W/m.txt $W/a.txt $W/b.txt; then ok "en esas sesiones, ni una excepción ni una queja del núcleo"
