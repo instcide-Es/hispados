@@ -426,5 +426,6 @@ void o64_pregunta_viejo(int clase, const char *original, const char *nuevo, void
 
 void o64_dice_viejo(int clase, const char *nuevo, char *d, u32 cabe)
 {
-	fmt(d, cabe, "es %s; al guardar se pasa al formato nuevo («%s») sin tocar el original", retro_nombre(clase), sin_carpeta(nuevo));
+	(void)clase;
+	fmt(d, cabe, "de %s; al guardar pasa a «%s» (el original no se toca)", retro_gama(clase), sin_carpeta(nuevo));
 }
