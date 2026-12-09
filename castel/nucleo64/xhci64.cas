@@ -1162,6 +1162,13 @@ módulo Xhci64
     ; segundo). Los isócronos no se repiten ni se paran (no hay «Halted»): lo
     ; que llega mal o no se ha podido servir se da por perdido, y quien junta
     ; las imágenes tira la que lo tenía.
+    ; Escrito según la norma. Mirado además cómo lo resuelve SOMA
+    ; (github.com/mlalejandre/x86-soma, src/core/xhci_proto.c, MIT; probado
+    ; por ellos con una cámara de verdad): los mismos campos del TRB (SIA,
+    ; IOC y los paquetes de la última ráfaga); en el contexto del extremo
+    ; pone las transacciones de más de la alta velocidad en «Mult» y la
+    ; ráfaga a 0; aquí van en «Max Burst Size» y «Mult» a 0, como dice la
+    ; norma (6.2.3) y como hace Linux. No lleva código suyo.
     público constante ISO_N = TRBS - 1
     público constante ISO_PERDIDO = 0xFFFF
     constante TRB_ISO = 5

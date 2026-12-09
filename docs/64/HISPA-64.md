@@ -12848,10 +12848,15 @@ Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
 primer paso (la lógica de las cámaras USB, `programas/camara/uvc.c`,
 escrita por nosotros desde las normas) ya estaba (7309fa6c); aquí van los
 pasos 2 y 3: el núcleo, el servicio y la aplicación. Como con SOMA en todo:
-**su código no entra**; se ha estudiado cómo resuelve el envío isócrono
-(`xhci_proto.c`) y se ha escrito lo nuestro, en Castel y con interrupciones,
-según «eXtensible Host Controller Interface for USB» 1.2 y «USB Device Class
-Definition for Video Devices» 1.5.
+**su código no entra**. Lo nuestro está escrito, en Castel y con
+interrupciones, según «eXtensible Host Controller Interface for USB» 1.2 y
+«USB Device Class Definition for Video Devices» 1.5; de SOMA se ha mirado
+cómo resuelve el envío isócrono (`xhci_proto.c`, que ellos han probado con
+una cámara de verdad): los mismos campos del TRB; y una diferencia: en el
+contexto del extremo pone las transacciones de más de la alta velocidad en
+«Mult» y la ráfaga a 0, y aquí van en «Max Burst Size», como dice la norma
+(6.2.3) y como hace Linux. Si la cámara del Asus no diera imagen con la
+variante de 3 × 1.024, es lo primero que habría que mirar.
 
 Decisiones de Carlos: grabar vídeo **solo en MJPEG** por ahora (ni H.264 ni
 AAC: patentes); probar en el Asus GL553V desde una memoria USB; la voz, más
