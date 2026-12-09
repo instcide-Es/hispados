@@ -13259,12 +13259,35 @@ abajo» de su tarjeta, que aquí no se le da): se atiende como si fuese el de
 la tarjeta; queda por saber de dónde lo saca en Windows. `WDDM.TXT` dice
 ahora cada pedido de ACPI entero (`acpi: >> pedido` y `acpi: << pedido`).
 
+### Lo que enseñó la prueba 3 del Asus: la memoria por dxgkrnl y los `_DSM`
+
+Con los hijos bien, el driver puso a la vista la BAR 0, habló con la
+tarjeta (8376 lecturas de su configuración) y leyó **la ROM entera por
+`_ROM`** (42 trozos, 164 KB, firma AA55; la guarda en el registro como
+`vbios`). Acabó en C000009A por dos cosas nuestras:
+
+- pide memoria **por dxgkrnl**, no por `Mm...`: `DxgkCbAllocateContiguousMemory`
+  (la n.º 44 de la tabla), que estaba sin hacer. Ahora la 44 a la 47
+  (memoria seguida y páginas con su MDL, y sus parejas) salen de la arena,
+  la 52 y la 53 (poner una MDL en el IOMMU) no hacen nada, que no hay
+  IOMMU, y la 54 (un informe de diagnóstico) se da por recibida;
+- sus 10 `_DSM` (función 0 de 9 identificadores: qué hay de Optimus y
+  compañía) daban «el pedido no vale»: el cuarto argumento lo manda como
+  **«paquete» (tipo 3) de largo 4 con 4 octetos sueltos**, que no es una
+  lista de argumentos. `wddm_acpi.c` lo da ahora como búfer, que es como lo
+  leen los `_DSM` de los portátiles. Con las tablas del Asus en el
+  simulador contestan los 9 (cuatro con su máscara de funciones).
+
+Los «1967 octetos» de los hijos frente a los 1915 entregados no eran un
+corte: el núcleo da las rutas con el relleno de los nombres (`\_SB_`) y al
+driver van sin él.
+
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
 `Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
 misma con el ACPI de la tarjeta, tras el resultado de la primera; y
 `WDDM-NVIDIA-3/`, con los hijos de ACPI como los da Windows, tras el de la
-segunda): Hispa-64 desde la
+segunda; y `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
