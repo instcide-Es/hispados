@@ -10,6 +10,7 @@
 #include "maqueta.h"
 #include "letras.h"
 #include "texto.h"
+#include "retro.h"
 #include "pluma.h"
 
 static ui_control C[48];
@@ -250,7 +251,7 @@ static void al_guardar_cambios(int id)
 	int o = P.pendiente;
 
 	if (id == B_ACEPTAR) {
-		if (!P.ruta[0] || P.formato == FMT_TXT) {
+		if (!P.ruta[0] || P.formato == FMT_TXT || P.formato == FMT_PLU86) {
 			dlg_abrir(1, 0);	/* (al guardar, sigue P.pendiente) */
 			return;
 		}
@@ -276,6 +277,59 @@ void dlg_guardar_cambios(int orden)
 	boton(B_NO_GUARDAR, 144, Q.al - H - 12, 120, "&No guardar", 0);
 	boton(B_CANCELAR, Q.an - 122, Q.al - H - 12, 110, "Cancelar", 0);
 	abre(al_guardar_cambios);
+}
+
+/* ---- un documento de una gama de antes (Pluma de Hispa-8086): al guardar,
+ * «Guardar en el formato nuevo» (lo de serie), con otro nombre a su lado;
+ * el original no se toca ---- */
+#define B_COMO 4
+static char ruta_nueva[700];
+
+void pl_nombre_nuevo(char *d, u32 cabe)
+{
+	char base[700];
+	char *pt;
+	int k;
+
+	copia(base, P.ruta, sizeof base);
+	pt = strrchr(base, '.');
+	if (pt && pt > sin_carpeta(base))
+		*pt = 0;
+	for (k = 2; k < 1000; k++) {
+		fmt(d, cabe, "%s-%d.PLU", base, k);
+		if (so_existe(d) != 1)
+			break;
+	}
+}
+
+static void al_guardar_viejo(int id)
+{
+	if (id == B_ACEPTAR)
+		pl_guarda(ruta_nueva, FMT_PLU);
+	else if (id == B_COMO)
+		dlg_abrir(1, 0);
+}
+
+void dlg_guardar_viejo(void)
+{
+	static char t1[300], t2[300];
+	int an;
+
+	pl_nombre_nuevo(ruta_nueva, sizeof ruta_nueva);
+	fmt(t1, sizeof t1, "«%s» es %s.", sin_carpeta(P.ruta), retro_nombre(RETRO_PLU86));
+	fmt(t2, sizeof t2, "Se guarda en el formato nuevo, «%s», a su lado; el original no se toca.", sin_carpeta(ruta_nueva));
+	an = lz_ui_ancho(t2) + 60;
+	if (lz_ui_ancho(t1) + 60 > an)
+		an = lz_ui_ancho(t1) + 60;
+	if (an < 560)
+		an = 560;
+	nuevo_cuadro("Guardar en el formato nuevo", an, U * 3 + H + 44);
+	texto(20, 16, Q.an - 40, U, t1);
+	texto(20, 16 + U, Q.an - 40, U, t2);
+	boton(B_ACEPTAR, 12, Q.al - H - 12, 250, "&Guardar en el formato nuevo", 1);
+	boton(B_COMO, 274, Q.al - H - 12, 150, "Guardar &como...", 0);
+	boton(B_CANCELAR, Q.an - 122, Q.al - H - 12, 110, "Cancelar", 0);
+	abre(al_guardar_viejo);
 }
 
 /* ===================================================================== */
@@ -541,7 +595,13 @@ void dlg_abrir(int modo, int exportar)
 		for (k = 0; k < 5; k++)
 			if (fmt_tipo[k] == P.formato)
 				tipo_elegido = k;
-		if (P.ruta[0])
+		if (P.ruta[0] && P.formato == FMT_PLU86) {
+			/* (de Pluma de Hispa-8086: con otro nombre, que el original no se pisa) */
+			char nv[700];
+
+			pl_nombre_nuevo(nv, sizeof nv);
+			copia(nombre_puesto, sin_carpeta(nv), sizeof nombre_puesto);
+		} else if (P.ruta[0])
 			copia(nombre_puesto, sin_carpeta(P.ruta), sizeof nombre_puesto);
 		else
 			copia(nombre_puesto, "DOCUMEN1.PLU", sizeof nombre_puesto);

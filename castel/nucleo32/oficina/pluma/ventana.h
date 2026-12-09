@@ -111,6 +111,10 @@ void dlg_idioma(void);
 void dlg_aviso(const char *titulo, const char *texto);
 /* ¿guardar los cambios? (al acabar, la orden «pendiente» sigue) */
 void dlg_guardar_cambios(int orden);
+/* (las gamas de antes) al guardar uno de Pluma de Hispa-8086: «Guardar en el formato nuevo» */
+void dlg_guardar_viejo(void);
+/* el nombre nuevo para él (el del original con «-2»: uno que no exista) */
+void pl_nombre_nuevo(char *d, u32 cabe);
 /* las imágenes de un archivo: los datos (de so_pide) o NULL */
 u8 *pl_lee_imagen(const char *ruta, u32 *n, char *error, u32 cabe);
 
