@@ -29,7 +29,10 @@ void fa_libro_suelta(fa_libro *b)
 
 	for (i = 0; i < b->nf; i++)
 		free(b->f[i].l);
+	for (i = 0; i < b->nr; i++)
+		free(b->r[i].l);
 	free(b->f);
+	free(b->r);
 	free(b->c);
 	free(b->p);
 	memset(b, 0, sizeof *b);
@@ -133,7 +136,18 @@ u32 fa_escribe(const fa_libro *b, char **t)
 	int i, k;
 
 	/* (auditoría 06/12/2026) la versión 2: el estado y la fecha de la operación */
-	buf_fmt(&o, "HISPA-FACTURAS %d\n", FA_VERSION);
+	/* (las gamas de antes) la 3, solo si lleva lo que la 2 no sabe */
+	{
+		int ver = b->nr ? FA_VERSION_MAX : FA_VERSION;
+
+		for (i = 0; i < b->ns; i++)
+			if (b->s[i].historica || (b->s[i].cifras && b->s[i].cifras != 4))
+				ver = FA_VERSION_MAX;
+		for (i = 0; i < b->nf; i++)
+			if (b->f[i].iva_incluido)
+				ver = FA_VERSION_MAX;
+		buf_fmt(&o, "HISPA-FACTURAS %d\n", ver);
+	}
 	buf_txt(&o, "# Facturas de " OFI_SISTEMA " (" OFI_OFICINA "). Texto UTF-8: «clave=valor» por secciones;\n"
 		"# los importes, en euros con punto decimal; los porcentajes, en %; las cantidades, con punto.\n"
 		"# Cada factura, «estado=borrador» (sin número) o «estado=emitida» (sin estado: emitida);\n"
@@ -155,6 +169,10 @@ u32 fa_escribe(const fa_libro *b, char **t)
 		kv(&o, "prefijo", b->s[i].prefijo);
 		kv(&o, "nombre", b->s[i].nombre);
 		kvn(&o, "rectificativa", b->s[i].rectificativa, 0);
+		if (b->s[i].cifras && b->s[i].cifras != 4)
+			kvn(&o, "cifras", b->s[i].cifras, 0);
+		if (b->s[i].historica)
+			kvn(&o, "historica", 1, 0);
 	}
 	for (i = 0; i < b->nc; i++) {
 		const fa_cliente *c = &b->c[i];
@@ -177,9 +195,14 @@ u32 fa_escribe(const fa_libro *b, char **t)
 		kvn(&o, "precio", p->precio, 2);
 		kvn(&o, "iva", p->iva, 2);
 	}
-	for (i = 0; i < b->nf; i++) {
-		const fa_factura *f = &b->f[i];
+	for (i = 0; i < b->nf + b->nr; i++) {
+		const fa_factura *f = i < b->nf ? &b->f[i] : &b->r[i - b->nf];
 
+		if (i >= b->nf) {
+			/* (las gamas de antes) una recibida: su número es el de quien la mandó */
+			buf_txt(&o, "\n[recibida]\n");
+			kv(&o, "numero", f->numero);
+		} else {
 		buf_txt(&o, "\n[factura]\n");
 		/* (auditoría 06/12/2026) el estado; el borrador, sin número */
 		kv(&o, "estado", f->emitida ? "emitida" : "borrador");
@@ -188,6 +211,9 @@ u32 fa_escribe(const fa_libro *b, char **t)
 		kv(&o, "serie", b->s[f->serie].prefijo);
 		if (f->emitida)
 			kvn(&o, "num", f->num, 0);
+		}
+		if (f->iva_incluido)
+			kvn(&o, "iva_incluido", 1, 0);
 		kv(&o, "fecha", f->fecha);
 		if (f->operacion[0])
 			kv(&o, "operacion", f->operacion);
@@ -293,6 +319,27 @@ static fa_linea *linea_mas(fa_factura *f)
 	return l;
 }
 
+void fa_numero_de(const fa_libro *b, int serie, int num, char *d, u32 cabe)
+{
+	int c = serie >= 0 && serie < b->ns ? b->s[serie].cifras : 0;
+
+	if (c < 1 || c > 9)
+		c = 4;
+	snprintf(d, cabe, "%s%0*d", serie >= 0 && serie < b->ns ? b->s[serie].prefijo : "", c, num);
+}
+
+fa_factura *fa_recibida_nueva(fa_libro *b)
+{
+	fa_factura *f = realloc(b->r, (size_t)(b->nr + 1) * sizeof *f);
+
+	if (!f)
+		return NULL;
+	b->r = f;
+	f = &b->r[b->nr++];
+	memset(f, 0, sizeof *f);
+	return f;
+}
+
 static int cmp_numero(const void *a, const void *b)
 {
 	const fa_factura *x = *(fa_factura *const *)a, *y = *(fa_factura *const *)b;
@@ -338,7 +385,16 @@ static int libro_valido(const fa_libro *b, char *m, u32 cabe)
 			}
 			continue;
 		}
-		snprintf(d, sizeof d, "%s%04d", b->s[f->serie].prefijo, f->num);
+		/* (las gamas de antes) en una serie histórica el número es el de
+		 * entonces, tal cual: solo se pide que lo tenga */
+		if (b->s[f->serie].historica) {
+			if (f->num < 1 || !f->numero[0]) {
+				snprintf(m, cabe, "la factura %d del archivo, de la serie de las facturas de antes, no tiene número: el libro está mal y no se abre", i + 1);
+				return -1;
+			}
+			continue;
+		}
+		fa_numero_de(b, f->serie, f->num, d, sizeof d);
 		if (f->num < 1 || !iguales(d, f->numero)) {
 			snprintf(m, cabe, "la factura emitida «%s» no casa con su serie «%s» y su número %d (tendría que ser «%s»): el libro está mal y no se abre", f->numero, b->s[f->serie].prefijo, f->num, d);
 			return -1;
@@ -349,8 +405,9 @@ static int libro_valido(const fa_libro *b, char *m, u32 cabe)
 		snprintf(m, cabe, "no hay memoria");
 		return -1;
 	}
+	/* (las de una serie histórica pueden repetir número: así venían) */
 	for (i = 0; i < b->nf; i++)
-		if (b->f[i].emitida)
+		if (b->f[i].emitida && !b->s[b->f[i].serie].historica)
 			v[n++] = &b->f[i];
 	qsort(v, (size_t)n, sizeof *v, cmp_numero);
 	for (i = 1; i < n; i++)
@@ -366,6 +423,7 @@ static int libro_valido(const fa_libro *b, char *m, u32 cabe)
 int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 {
 	enum { NADA, EMP, SER, CLI, PRO, FAC } sec = NADA;
+	fa_factura *fac = NULL;	/* la factura (o la recibida) que se está leyendo */
 	static char por[400];
 	u32 i = 0;
 	char v[700];
@@ -408,7 +466,7 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 					fa_libro_suelta(b);
 					return -1;
 				}
-				if (ver[0] && x > FA_VERSION) {
+				if (ver[0] && x > FA_VERSION_MAX) {
 					*error = "Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta";
 					fa_libro_suelta(b);
 					return -1;
@@ -449,6 +507,13 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 				/* (sin «estado=»: un .FAC de antes; emitida, al final) */
 				b->f[b->nf - 1].emitida = -1;
 				b->f[b->nf - 1].serie = -1;
+				fac = &b->f[b->nf - 1];
+				sec = FAC;
+			} else if (fin - a >= 10 && !memcmp(p, "[recibida]", 10)) {
+				/* (las gamas de antes) una factura recibida */
+				fac = fa_recibida_nueva(b);
+				if (!fac)
+					goto sin_memoria;
 				sec = FAC;
 			} else
 				sec = NADA;
@@ -465,7 +530,7 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 			memcpy(clave, p, lc);
 			clave[lc] = 0;
 			if (sec == FAC && iguales(clave, "linea")) {
-				fa_factura *f = &b->f[b->nf - 1];
+				fa_factura *f = fac;
 				fa_linea *l = linea_mas(f);
 				u32 c0 = k + 1, c;
 				int campo = 0;
@@ -511,6 +576,8 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 				if (ES("prefijo")) CP(s->prefijo, v);
 				else if (ES("nombre")) CP(s->nombre, v);
 				else if (ES("rectificativa")) NUM(0, s->rectificativa);
+				else if (ES("cifras")) NUM(0, s->cifras);
+				else if (ES("historica")) NUM(0, s->historica);
 			} else if (sec == CLI) {
 				fa_cliente *c = &b->c[b->nc - 1];
 
@@ -529,9 +596,13 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 				else if (ES("precio")) NUM(2, q->precio);
 				else if (ES("iva")) NUM(2, q->iva);
 			} else if (sec == FAC) {
-				fa_factura *f = &b->f[b->nf - 1];
+				fa_factura *f = fac;
+				int recibida = b->nr && f == &b->r[b->nr - 1];
 
 				if (ES("numero")) CP(f->numero, v);
+				else if (ES("iva_incluido")) NUM(0, f->iva_incluido);
+				else if (recibida && (ES("estado") || ES("serie") || ES("num")))
+					;	/* (una recibida no tiene ni estado ni serie) */
 				else if (ES("estado")) {
 					/* (auditoría 06/12/2026) */
 					if (iguales(v, "emitida"))
@@ -847,11 +918,16 @@ int fa_emite(fa_libro *b, int i, const char *hoy, const char **por)
 		snprintf(m, sizeof m, "hoy, según el reloj del equipo, es %s, y la última factura emitida de la serie (%s) es del %s; las facturas tienen que ir en orden de fecha. ¿El reloj va atrasado? Póngalo en hora y vuelva a emitirla", a, b->f[u].numero, c);
 		return -1;
 	}
+	/* (las gamas de antes) en la serie de las facturas de antes no entra ninguna nueva */
+	if (b->s[f->serie].historica) {
+		snprintf(m, sizeof m, "la serie «%s» es la de las facturas de antes (las de Hispa-386, con su número de entonces): no admite facturas nuevas; elija otra serie", b->s[f->serie].nombre);
+		return -1;
+	}
 	n = fa_siguiente(b, f->serie);
 	{
 		char d[64];
 
-		snprintf(d, sizeof d, "%s%04d", b->s[f->serie].prefijo, n);
+		fa_numero_de(b, f->serie, n, d, sizeof d);
 		if (largo(d) >= sizeof f->numero || fa_factura_num(b, d) >= 0) {
 			snprintf(m, sizeof m, "el número %s ya lo tiene otra factura del libro", d);
 			return -1;
@@ -949,6 +1025,8 @@ int fa_comprueba(const fa_libro *b, char *d, u32 cabe)
 	if (!v)
 		return -1;
 	for (s = 0; s < b->ns; s++) {
+		if (b->s[s].historica)
+			continue;	/* (las de antes: con su número de entonces, sin orden que pedirles) */
 		/* (auditoría 06/12/2026) solo las emitidas: los borradores no tienen número */
 		for (n = i = 0; i < b->nf; i++)
 			if (b->f[i].emitida && b->f[i].serie == s)
@@ -1093,6 +1171,25 @@ void fa_totales_de(const fa_factura *f, fa_totales *t)
 			t->t[j] = t->t[j - 1];
 			t->t[j - 1] = x;
 		}
+	/* (las gamas de antes) los precios con el IVA dentro: lo sumado de cada
+	 * tipo es lo que se paga; su base, eso entre (1 + tipo), y la cuota, lo
+	 * que falta (las cuentas de Facturas de Hispa-386, al céntimo) */
+	if (f->iva_incluido) {
+		t->base = 0;
+		for (j = 0; j < t->nt; j++) {
+			fa_cent con = t->t[j].base;
+
+			t->t[j].base = fa_muldiv(con, 10000, 1, 10000 + t->t[j].iva);
+			t->t[j].cuota = con - t->t[j].base;
+			t->t[j].recargo = fa_muldiv(t->t[j].base, t->t[j].rrec, 1, 10000);
+			t->base += t->t[j].base;
+			t->iva += t->t[j].cuota;
+			t->recargo += t->t[j].recargo;
+		}
+		t->irpf = fa_muldiv(t->base, f->irpf, 1, 10000);
+		t->total = t->base + t->iva + t->recargo - t->irpf;
+		return;
+	}
 	for (j = 0; j < t->nt; j++) {
 		t->t[j].cuota = fa_muldiv(t->t[j].base, t->t[j].iva, 1, 10000);
 		t->t[j].recargo = fa_muldiv(t->t[j].base, t->t[j].rrec, 1, 10000);

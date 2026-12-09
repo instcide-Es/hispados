@@ -17,6 +17,7 @@
 #include "o64.h"
 #include "imagen.h"
 #include "facturas.h"
+#include "retro.h"
 
 const char ofi_programa[] = "FACTURAS";
 
@@ -278,10 +279,12 @@ static int escribe_en(const char *r)
 
 static void (*luego)(void);
 
+static int viejo;
 static int guarda(void)
 {
 	if (escribe_en(ruta))
 		return -1;
+	viejo = 0;
 	guardada = version;
 	rec_quita();
 	titulo();
@@ -302,12 +305,44 @@ static void foto_inicial(void)
 	}
 }
 
+/* ---- el archivo de Facturas de Hispa-386 y Hispa-486 (FACTURAS.DAT): se
+ * lee en un libro de hoy (facturas_386.c: nada se pierde ni se renumera) y
+ * al guardar va a un .FAC nuevo a su lado; el original no se toca ---- */
+/* (viejo: el libro viene de una gama de antes: RETRO_*; 0 no) */
+static char ruta_vieja[900];
+static char resumen_viejo[300];
+static int de_386_al_empezar;
+static int cli_gama;	/* (las órdenes sin ventana) el libro leído es de una gama de antes */
+static int ano_de_hoy(void);
+
+/* lee un libro: el de hoy (.FAC) o el de Hispa-386 (en *gama, RETRO_FAC386) */
+static int lee_libro(fa_libro *b, const char *r, const char **e, int *gama, char *resumen, u32 cabe)
+{
+	u32 n = 0;
+	u8 *d = so_lee_archivo(r, &n, 64u << 20, e);
+	int x;
+
+	*gama = 0;
+	if (resumen && cabe)
+		resumen[0] = 0;
+	if (!d)
+		return -1;
+	if (fa_es_386(d, n)) {
+		*gama = RETRO_FAC386;
+		x = fa_lee_386(b, d, n, ano_de_hoy(), resumen, cabe, e);
+	} else
+		x = fa_lee(b, (const char *)d, n, e);
+	so_suelta(d);
+	return x;
+}
+
 static int abre(const char *r)
 {
 	fa_libro nl;
 	const char *e = NULL;
+	int gama = 0;
 
-	if (fa_lee_archivo(&nl, r, &e)) {
+	if (lee_libro(&nl, r, &e, &gama, resumen_viejo, sizeof resumen_viejo)) {
 		char t[900];
 
 		/* (auditoría 06/12/2026) un libro que no casa no se abre: dicho en
@@ -322,6 +357,25 @@ static int abre(const char *r)
 	copia(ruta, r, sizeof ruta);
 	version++;
 	guardada = version;
+	viejo = gama;
+	if (gama) {
+		/* el libro nuevo, al lado, con un nombre que no haya: un .FAC que
+		 * ya esté (de otra vez) no se pisa nunca: son facturas */
+		char base[900];
+		int k;
+
+		copia(ruta_vieja, r, sizeof ruta_vieja);
+		o64_otra_ext(r, "fac", ruta, sizeof ruta);
+		o64_otra_ext(r, "", base, sizeof base);
+		if (base[0])
+			base[largo(base) - 1] = 0;
+		for (k = 2; k < 1000 && so_existe(ruta) == 1; k++)
+			fmt(ruta, sizeof ruta, "%s-%d.fac", base, k);
+		guardada = version - 1;		/* (sin guardar todavía en el formato nuevo) */
+		ap_avisa("Abierto «%s», de Facturas de Hispa-386: %s. Al guardar va a «%s»; el original no se toca",
+			 sin_carpeta(r), resumen_viejo, sin_carpeta(ruta));
+		dice("facturas: de Hispa-386 %s: %s; se guardará en %s", r, resumen_viejo, ruta);
+	}
 	sel_f = n_vis ? vis[0] : -1;
 	sel_l = sel_c = sel_p = -1;
 	rehaz_vista();
@@ -354,10 +408,19 @@ static void al_guardar_como(const char *r, int tipo)
 }
 
 static const char *const EXT_FAC[] = { "FAC", "" };
+static const char *const EXT_FAC_ABRIR[] = { "FAC DAT", "" };	/* (y el FACTURAS.DAT de Hispa-386) */
 
 static void guarda_como(void)
 {
 	o64_dialogo(1, "Guardar el libro de facturas como", "Libros de facturas (FAC)|Todos los archivos", EXT_FAC, ruta, 0, al_guardar_como);
+}
+
+static void al_guardar_viejo(int r)
+{
+	if (r == 0)
+		guarda();
+	else if (r == 1)
+		guarda_como();
 }
 
 static void al_pregunta_guardar(int r)
@@ -391,6 +454,10 @@ static void antes_guardar(void (*f)(void))
 		return;
 	}
 	luego = f;
+	if (viejo)
+		fmt(t, sizeof t, "«%s» es de Facturas de Hispa-386. ¿Guardarlo en el formato nuevo, «%s», a su lado? El original no se toca.",
+		    sin_carpeta(ruta_vieja), sin_carpeta(ruta));
+	else
 	fmt(t, sizeof t, "¿Guardar los cambios de «%s»?", sin_carpeta(ruta));
 	ap_pregunta("Facturas", t, "&Guardar|&No guardar|Cancelar", al_pregunta_guardar);
 }
@@ -402,7 +469,7 @@ static void al_abrir(const char *r, int tipo)
 
 static void pide_abrir(void)
 {
-	o64_dialogo(0, "Abrir un libro de facturas", "Libros de facturas (FAC)|Todos los archivos", EXT_FAC, ruta, 0, al_abrir);
+	o64_dialogo(0, "Abrir un libro de facturas", "Libros de facturas (FAC, y FACTURAS.DAT de Hispa-386)|Todos los archivos", EXT_FAC_ABRIR, ruta, 0, al_abrir);
 }
 
 static void libro_nuevo(void)
@@ -775,7 +842,7 @@ static void dlg_factura(int nueva, int cliente)
 	ops_ser[0] = 0;
 	n_ser_op = 0;
 	for (i = 0; i < L.ns; i++)
-		if (!L.s[i].rectificativa) {
+		if (!L.s[i].rectificativa && !L.s[i].historica) {	/* (la de las facturas de antes no admite nuevas) */
 			char t[160];
 
 			fmt(t, sizeof t, "%s%s (%s)", n_ser_op ? "|" : "", L.s[i].prefijo, L.s[i].nombre);
@@ -879,7 +946,13 @@ static void dlg_emitir(void)
 	fa_totales_de(f, &tt);
 	fa_importe(tt.total, a, sizeof a, 1);
 	fmt(t1, sizeof t1, "%s · %s · %s €", nombre_f(&L, sel_f, n, sizeof n), f->c_nombre[0] ? f->c_nombre : "(sin cliente)", a);
-	fmt(t2, sizeof t2, "Se le pondrá el número %s%04d.", L.s[f->serie].prefijo, fa_siguiente(&L, f->serie));
+	{
+		/* (con las cifras de su serie: «2026-004» en una que viene de Hispa-386) */
+		char nn[64];
+
+		fa_numero_de(&L, f->serie, fa_siguiente(&L, f->serie), nn, sizeof nn);
+		fmt(t2, sizeof t2, "Se le pondrá el número %s.", nn);
+	}
 	/* (auditoría 06/12/2026) la fecha no se escribe: la de hoy */
 	hoy_iso(hoy);
 	fa_fecha_txt(hoy, fe, sizeof fe);
@@ -1497,7 +1570,13 @@ static void orden(int id)
 		}
 		break;
 	case O_ABRIR: antes_guardar(pide_abrir); break;
-	case O_GUARDAR: guarda(); break;
+	case O_GUARDAR:
+		/* el de una gama de antes: «Guardar en el formato nuevo» */
+		if (viejo)
+			o64_pregunta_viejo(viejo, ruta_vieja, ruta, al_guardar_viejo);
+		else
+			guarda();
+		break;
 	case O_GUARDAR_COMO: guarda_como(); break;
 	case O_NUEVO_LIBRO: antes_guardar(libro_nuevo); break;
 	case O_DESHACER: deshaz(1); break;
@@ -2117,7 +2196,14 @@ static void pinta_empresa(int y0, int y1)
 			for (k = 0; k < L.nf; k++)
 				if (L.f[k].emitida && L.f[k].serie == i)
 					n++;
-			fmt(t, sizeof t, "%s0001…  %s%s — %d", L.s[i].prefijo, L.s[i].nombre, L.s[i].rectificativa && !strstr(L.s[i].nombre, "ectificativ") ? " (rectificativas)" : "", n);
+			if (L.s[i].historica)
+				fmt(t, sizeof t, "%s — %d (no admite nuevas)", L.s[i].nombre, n);
+			else {
+				char nn[64];
+
+				fa_numero_de(&L, i, 1, nn, sizeof nn);
+				fmt(t, sizeof t, "%s…  %s%s — %d", nn, L.s[i].nombre, L.s[i].rectificativa && !strstr(L.s[i].nombre, "ectificativ") ? " (rectificativas)" : "", n);
+			}
 			texto(rx, ry + B, rw, t, UI_TINTA, 0, 0);
 			ry += paso;
 		}
@@ -2503,9 +2589,16 @@ static int sin_ventana(const char *args, int *hecho)
 		printf("muestra: %s\n", i ? "MAL" : a1);
 		return i;
 	}
-	if (fa_lee_archivo(&b, a1, &e)) {
-		printf("facturas: no se puede abrir %s: %s\n", a1, e ? e : "?");
-		return 2;
+	{
+		/* (también el FACTURAS.DAT de Hispa-386: se lee en un libro de hoy) */
+		char res[300];
+
+		if (lee_libro(&b, a1, &e, &cli_gama, res, sizeof res)) {
+			printf("facturas: no se puede abrir %s: %s\n", a1, e ? e : "?");
+			return 2;
+		}
+		if (cli_gama)
+			fprintf(stderr, "de Hispa-386: %s\n", res);
 	}
 	i = busca_f(&b, a2);
 	if (iguales(op, "--totales") || iguales(op, "--pdf")) {
@@ -2569,6 +2662,37 @@ static int sin_ventana(const char *args, int *hecho)
 		printf("comprueba: %s\n", m ? d : "bien");
 		fa_libro_suelta(&b);
 		return m ? 1 : 0;
+	} else if (iguales(op, "--convierte")) {
+		/* --convierte ENTRADA SALIDA.fac: el libro (también el FACTURAS.DAT
+		 * de Hispa-386) a un .FAC nuevo; uno que ya esté no se pisa */
+		char *t;
+		u32 n = fa_escribe(&b, &t);
+
+		if (so_existe(a2) == 1) {
+			printf("convierte: no (ya hay un «%s»: no se pisa)\n", a2);
+			free(t);
+			fa_libro_suelta(&b);
+			return 1;
+		}
+		i = t && a2[0] && !o64_escribe(a2, t, n, &e) ? 0 : 1;
+		free(t);
+		printf("convierte: %s (%d facturas, %d recibidas)\n", i ? "MAL" : a2, b.nf, b.nr);
+		fa_libro_suelta(&b);
+		return i;
+	} else if (iguales(op, "--recibidas")) {
+		/* --recibidas LIBRO SALIDA.csv: las facturas recibidas, en CSV */
+		char *t;
+		u32 n = fa_csv_recibidas(&b, 0, &t);
+
+		i = t && a2[0] && !o64_escribe(a2, t, n, &e) ? 0 : 1;
+		free(t);
+		printf("recibidas: %s (%d)\n", i ? "MAL" : a2, b.nr);
+	} else if (cli_gama && (iguales(op, "--nueva") || iguales(op, "--rectifica") || iguales(op, "--quita") || iguales(op, "--emite")
+		   || iguales(op, "--linea") || iguales(op, "--operacion") || iguales(op, "--cobrada"))) {
+		/* el archivo de Hispa-386 no se toca nunca */
+		printf("%s: no (el archivo es de Facturas de Hispa-386 y no se toca: páselo antes a un libro nuevo con --convierte ENTRADA SALIDA.fac)\n", op + 2);
+		fa_libro_suelta(&b);
+		return 1;
 	} else if (iguales(op, "--vuelca")) {
 		char *t;
 
@@ -2733,34 +2857,27 @@ int ofi_principal(const char *args)
 		fmt(ruta, sizeof ruta, "%s%sFacturas.fac", d, strchr(d, '/') ? "/" : "\\");
 	}
 #ifdef OFI_PENTIUM
-	/* (la oficina 2 de Hispa-Pentium) un .FAC del Facturas de Hispa-386 (no
-	 * empieza por «HISPA-FACTURAS»: es otro formato) se abre con aquel
-	 * (HVPRUN), si está: Mi equipo abre los .FAC con este programa */
-	if (so_existe(ruta) == 1) {
-		u32 n386 = 0;
-		u8 *d386 = so_lee_archivo(ruta, &n386, 8u << 20, NULL);
-		int de386 = d386 && n386 >= 4 && (n386 < 14 || memcmp(d386, "HISPA-FACTURAS", 14));
+	/* (RETRO, 09/12/2026: cada gama abre lo de las anteriores) las facturas
+	 * del Facturas de Hispa-386 las abre este programa (facturas_386.c). La
+	 * primera vez (aún no hay libro), si están las de aquel en su sitio de
+	 * siempre (\OFICINA\FACTURAS.DAT, al lado de su módulo), se abren: al
+	 * guardar van al libro nuevo; el FACTURAS.DAT no se toca */
+	if (so_existe(ruta) != 1 && !o64_arg(args, 0, a, sizeof a)) {
+		char dat[40], libro[900];
 
-		so_suelta(d386);
-		if (de386) {
-			char hvp[40], prog[40], arg[1000];
-
-			fmt(hvp, sizeof hvp, "%c:\\OFICINA\\FACTURAS.HVP", so_unidad_sistema());
-			if (so_existe(hvp) == 1) {
-				fmt(arg, sizeof arg, "\\OFICINA\\FACTURAS.HVP %s", ruta);
-				fmt(prog, sizeof prog, "%c:\\HISPA\\HVPRUN.BIN", so_unidad_sistema());
-				if (so_existe(prog) != 1)
-					fmt(prog, sizeof prog, "%c:\\HVPRUN.BIN", so_unidad_sistema());
-				if (so_lanza(prog, arg) == 0) {
-					dice("facturas: %s es del Facturas de Hispa-386: se abre con aquel", ruta);
-					ap_fin();
-					return 0;
-				}
-			}
+		fmt(dat, sizeof dat, "%c:\\OFICINA\\FACTURAS.DAT", so_unidad_sistema());
+		copia(libro, ruta, sizeof libro);
+		if (so_existe(dat) == 1 && abre(dat) == 0) {
+			copia(ruta, libro, sizeof ruta);
+			ap_avisa("Abiertas las facturas de Facturas de Hispa-386 (%s): %s. Al guardar van a «%s»; el FACTURAS.DAT no se toca",
+				 dat, resumen_viejo, sin_carpeta(ruta));
+			de_386_al_empezar = 1;
 		}
 	}
 #endif
-	if (so_existe(ruta) == 1) {
+	if (de_386_al_empezar)
+		;	/* (ya está abierto el de Hispa-386) */
+	else if (so_existe(ruta) == 1) {
 		if (abre(ruta)) {
 			/* (auditoría 06/12/2026) el que no se abre no se pisa al guardar:
 			 * el libro vacío, con otro nombre al lado */
