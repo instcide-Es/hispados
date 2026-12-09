@@ -544,22 +544,13 @@ static MS NTSTATUS IofCallDriver(PVOID aparato, unsigned char *irp)
          * driver trata a la tarjeta como la de un equipo de sobremesa, sin lo de los portátiles con dos gráficas) */
         ULONG codigo, nent; unsigned char *ent; memcpy(&codigo, piso + 0x18, 4); memcpy(&nent, piso + 0x10, 4); memcpy(&ent, irp + 0x18, 8);
         if ((codigo >> 16) == 0x32 && ent && nent >= 8) {
-            char m[5] = "????"; for (int k = 0; k < 4; k++) m[k] = ent[4 + k] >= 0x20 && ent[4 + k] < 0x7F ? (char)ent[4 + k] : '?';
-            static char vistos[16][5]; static int nv; int ya = 0;
-            for (int k = 0; k < nv; k++) if (!memcmp(vistos[k], m, 5)) ya = 1;
-            int hijos = (codigo & 0xFFFF) == 0xC020;                                      /* IOCTL_ACPI_ENUM_CHILDREN: los hijos del aparato en ACPI */
-            char de[40]; if (aparato) snprintf(de, sizeof de, "el aparato %02X:%02X.%X", abus, adf >> 3, adf & 7); else snprintf(de, sizeof de, "un aparato de ACPI que no ha encontrado");
-            if (hijos) memcpy(m, "hijo", 5);
-            if (!ya) {
-                if (nv < 16) memcpy(vistos[nv++], m, 5);
-                if (hijos) wd_di("nt: el driver pide a ACPI los hijos de %s (pedido %Xh): sin hacer todavía; se le dice que no tiene ninguno", de, codigo);
-                else wd_di("nt: el driver llama al método de ACPI «%s» de %s (pedido %Xh): sin hacer todavía; se le dice que ese método no está", m, de, codigo);
-            }
-            r = STATUS_OBJECT_NAME_NOT_FOUND;
-            if (hijos) {                                                                  /* la lista de hijos, vacía: la firma y «0 hijos» */
-                unsigned char *sal; ULONG cabe; memcpy(&sal, irp + 0x18, 8); memcpy(&cabe, piso + 8, 4);
-                if (sal && cabe >= 8) { memcpy(sal, "EcoB", 4); memset(sal + 4, 0, cabe - 4 < 12 ? cabe - 4 : 12); puesto = 8; memcpy(irp + 0x38, &puesto, 8); r = STATUS_SUCCESS; }
-            }
+            /* a ACPI (ntacpi.c): si el pedido es para la tarjeta, por el núcleo; para otro aparato, «no está» */
+            ULONG cabe; memcpy(&cabe, piso + 8, 4);
+            if (aparato && aparato != dx_pdo) {
+                static int dicho;
+                if (!dicho++) wd_di("nt: el driver pide a ACPI algo de otro aparato (%02X:%02X.%X, pedido %Xh): se le dice que no está", abus, adf >> 3, adf & 7, codigo);
+                r = STATUS_OBJECT_NAME_NOT_FOUND;
+            } else { r = nt_acpi(codigo, ent, nent, cabe, &puesto); memcpy(irp + 0x38, &puesto, 8); }
         } else { wd_di("nt: el driver manda al bus el pedido de control %Xh (%u octetos): no se atiende", codigo, nent); r = STATUS_NOT_SUPPORTED; }
     }
     else if (aparato == dx_pdo && mayor == 0x16) { wd_di("nt: el driver manda al bus un pedido de energía (el n.º %Xh): se le da por hecho", piso[1]); r = STATUS_SUCCESS; }
@@ -661,7 +652,16 @@ static MS PVOID PsReferenceImpersonationToken(PVOID h, BOOLEAN *copia, BOOLEAN *
 DA(ZwOpenProcess, NTSTATUS, (NTSTATUS)0xC0000022) DA(ZwOpenProcessTokenEx, NTSTATUS, (NTSTATUS)0xC0000022)
 DA(ZwQueryInformationProcess, NTSTATUS, (NTSTATUS)0xC0000022) DA(ZwQueryInformationToken, NTSTATUS, (NTSTATUS)0xC0000022)
 BIEN(ZwSetSecurityObject)
-static MS NTSTATUS SeCaptureSecurityDescriptor(PVOID de, int modo, int reserva, BOOLEAN fuerza, PVOID *a) { *a = de; return STATUS_SUCCESS; }
+/* (por su nombre) las pide el driver con MmGetSystemRoutineAddress: IoCreateDeviceSecure es IoCreateDevice con quién puede
+ * abrir el aparato (aquí no lo abre nadie más que nosotros: se apunta y ya); IoValidateDeviceIoControlAccess mira si quien manda
+ * un pedido de control tiene permiso (los nuestros, sí) */
+static MS NTSTATUS IoCreateDeviceSecure(PVOID driver, ULONG n_ext, UNICODE_STRING *nombre, ULONG tipo, ULONG rasgos, BOOLEAN exclusivo, UNICODE_STRING *sddl, const void *clase, PVOID *aparato)
+{
+    char q[120] = ""; if (sddl) de_u(q, sizeof q, sddl);
+    wd_traza("nt: IoCreateDeviceSecure (permisos «%s»)", q);
+    return IoCreateDevice(driver, n_ext, nombre, tipo, rasgos, exclusivo, aparato);
+}
+static MS NTSTATUS IoValidateDeviceIoControlAccess(PVOID irp, ULONG acceso) { return STATUS_SUCCESS; }
 /* la memoria física por un «archivo» (\Device\PhysicalMemory), los enlaces y los pedidos a otros aparatos: no */
 static MS NTSTATUS ZwOpenSection(HANDLE *h, ULONG acceso, ATRIBUTOS *a)
 { char r[200] = ""; if (a && a->ObjectName) de_u(r, sizeof r, a->ObjectName); wd_di("nt: el driver quiere abrir la sección «%s»: no se le deja", r); return (NTSTATUS)0xC0000022; }
@@ -707,7 +707,7 @@ const struct exporta ntio_tabla[] = {
     K(PsSetCreateProcessNotifyRoutineEx), K(PsSetCreateThreadNotifyRoutine), K(PsRemoveCreateThreadNotifyRoutine), K(PsSetLoadImageNotifyRoutine),
     K(PsRemoveLoadImageNotifyRoutine), K(PsChargePoolQuota), K(PsReturnPoolQuota), K(PsReferencePrimaryToken), K(PsDereferencePrimaryToken),
     K(PsDereferenceImpersonationToken), K(PsReferenceImpersonationToken), K(ZwOpenProcess), K(ZwOpenProcessTokenEx), K(ZwQueryInformationProcess),
-    K(ZwQueryInformationToken), K(ZwSetSecurityObject), K(SeCaptureSecurityDescriptor),
+    K(ZwQueryInformationToken), K(ZwSetSecurityObject), F(IoCreateDeviceSecure), F(IoValidateDeviceIoControlAccess),
     K(ZwOpenSection), K(ZwCreateSection), K(ZwMapViewOfSection), K(ZwUnmapViewOfSection), K(ZwOpenSymbolicLinkObject), K(ZwQuerySymbolicLinkObject),
     K(ZwDeviceIoControlFile), K(RtlVolumeDeviceToDosName),
     N(NmrRegisterProvider), N(NmrDeregisterProvider), N(NmrWaitForProviderDeregisterComplete), N(NmrProviderDetachClientComplete),

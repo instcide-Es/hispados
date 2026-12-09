@@ -97,6 +97,12 @@ static int h_guarda(const char *nombre, const void *d, size_t n)
     return r == (long)n ? 0 : -1;
 }
 
+/* [W2] el ACPI de la tarjeta tomada: lo evalúa el núcleo (la operación 20) */
+static int h_acpi(void *pedido, unsigned n)
+{
+    return wd640(20, (long)pedido, (long)n, 0, 0) == 0 ? 0 : -1;
+}
+
 int maq_hispa_guarda(const char *nombre, const void *d, size_t n) { return h_guarda(nombre, d, n); }
 
 /* apuntarse: desde aquí, enjaulado */
@@ -137,7 +143,7 @@ int maq_hispa(int bdf, size_t arena)
         m_.pantalla_an = (unsigned)p[1]; m_.pantalla_al = (unsigned)p[2];
         if (p[0]) { m_.arranque.f = p[0]; m_.arranque.ancho = (unsigned)p[1]; m_.arranque.alto = (unsigned)p[2]; m_.arranque.paso = (unsigned)p[3]; }
     }
-    m_.conf_lee = h_conf_lee; m_.conf_pon = h_conf_pon; m_.mapea = h_mapea; m_.fisica = h_fisica;
+    m_.conf_lee = h_conf_lee; m_.conf_pon = h_conf_pon; m_.mapea = h_mapea; m_.fisica = h_fisica; m_.acpi = h_acpi;
     wd_di("tarjeta en %02X:%02X.%X; memoria para el driver: %zu MB seguidos (física %llX); enjaulado, sin IOMMU", bus_, df_ >> 3, df_ & 7,
           m_.arena_n >> 20, (unsigned long long)arena_f);
     return 0;

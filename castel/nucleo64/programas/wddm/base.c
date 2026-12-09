@@ -210,6 +210,7 @@ static int ar_donde(size_t d)
     while (a <= b) { int m = (a + b) / 2; if (ar_t[m].d == d) return m; if (ar_t[m].d < d) a = m + 1; else b = m - 1; }
     return -1;
 }
+static size_t ar_sueltos[256]; static unsigned ar_sueltos_n;   /* los últimos soltados */
 void ar_suelta(void *p)
 {
     if (!p || !maq) return;
@@ -221,8 +222,22 @@ void ar_suelta(void *p)
         memmove(&ar_t[e], &ar_t[e + 1], (size_t)(ar_n - e - 1) * sizeof ar_t[0]); ar_n--;
         if (ar_pista > e) ar_pista = e;                /* el hueco de más abajo, lo primero */
     }
+    /* si no es el principio de un trozo dado: ¿cae dentro de uno?, ¿se soltó ya? (para saber de quién es el fallo) */
+    size_t dentro_d = 0, dentro_n = 0; int ya = 0;
+    if (e >= 0) { ar_sueltos[ar_sueltos_n++ & 255] = d; }
+    else {
+        int a2 = 0, b2 = ar_n - 1, m2 = -1;
+        while (a2 <= b2) { int m = (a2 + b2) / 2; if (ar_t[m].d <= d) { m2 = m; a2 = m + 1; } else b2 = m - 1; }
+        if (m2 >= 0 && d < ar_t[m2].d + ar_t[m2].n) { dentro_d = ar_t[m2].d; dentro_n = ar_t[m2].n; }
+        for (int i = 0; i < 256 && i < (int)ar_sueltos_n; i++) if (ar_sueltos[i] == d) ya = 1;
+    }
     pthread_mutex_unlock(&ar_m);
-    if (e < 0) wd_di("arena: el driver suelta %p, que no se le dio", p);
+    if (e < 0) {
+        if (dentro_n) wd_di("arena: el driver suelta %p, que no es el principio de nada: cae dentro de un trozo de %zu octetos, a %zu del principio", p, dentro_n, d - dentro_d);
+        else if (d >= maq->arena_n) wd_di("arena: el driver suelta %p, que no es memoria de la arena", p);
+        else wd_di("arena: el driver suelta %p, que no se le dio%s", p, ya ? " (ya se había soltado: dos veces)" : "");
+        static int veces; if (veces++ < 3) pe_ultimas_ya(10);
+    }
 }
 /* lo que mide un trozo dado (0 si p no es el principio de uno) */
 size_t ar_mide(const void *p)

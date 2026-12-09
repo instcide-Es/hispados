@@ -30,7 +30,7 @@ for f in $(ls acpi/acpica/*/*.c | grep -v '/rsdump\.c$'); do
   nuevo "$o" "$f" && nice gcc $CF -w -c "$f" -o "$o"
   OBJ="$OBJ $o"
 done
-for f in acpi/nucleo/base.c acpi/nucleo/osl.c acpi/nucleo/ec.c acpi/nucleo/bateria.c acpi/hispa64/maquina.c acpi/hispa64/servicio.c; do
+for f in acpi/nucleo/base.c acpi/nucleo/osl.c acpi/nucleo/ec.c acpi/nucleo/bateria.c acpi/hispa64/maquina.c acpi/hispa64/servicio.c acpi/hispa64/wddm_acpi.c; do
   o=$O/n_$(basename "$f" .c).o
   # shellcheck disable=SC2086
   nuevo "$o" "$f" && nice gcc $CF -Wall -Wno-unused -c "$f" -o "$o"

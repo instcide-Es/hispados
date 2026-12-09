@@ -83,9 +83,12 @@ void *pe_paso_nombre(const char *nombre, void *destino)
     im->n_imp++; im->n_dinamicas++;
     return p;
 }
+struct imagen *pe_im;                                   /* la del driver en marcha (para decir sus últimas llamadas desde cualquier sitio) */
+void pe_ultimas_ya(int cuantas) { if (pe_im) pe_ultimas(pe_im, cuantas); }
 /* las últimas «cuantas» llamadas del driver a Windows, por orden (las repetidas seguidas, juntas) */
 void pe_ultimas(struct imagen *im, int cuantas)
 {
+    pe_im = im;
     uint64_t n = pe_rueda_n; if (!n) return;
     if ((uint64_t)cuantas > n) cuantas = (int)n;
     if (cuantas > PE_RUEDA) cuantas = PE_RUEDA;

@@ -46,6 +46,7 @@ módulo Acpica64
     constante H64_PRUEBA = 9
     constante H64_DORMIR = 10                  ; [etapa 11 a] _PTS(3)
     constante H64_DESPIERTA = 11               ; [etapa 11 a] _WAK(3)
+    constante H64_WDDM = 12                    ; [WDDM, W2] el ACPI de la tarjeta de gráficos (acpi/hispa64/wddm_acpi.h)
 
     público tipo Inicio = estructura
         versión, opciones: nat32
@@ -425,6 +426,15 @@ módulo Acpica64
         al_día()
         tapa_vista := est.tapa_avisos
         tapa_cerrada := est.tapa_hay <> 0 y est.tapa = 0
+    fin
+
+    ; [WDDM, W2] el ACPI de la tarjeta de gráficos para el driver del
+    ; fabricante: el pedido (struct wa_pedido y sus datos, ya en memoria del
+    ; núcleo) y lo que cabe. -1 si ACPICA no va o no sabe (un ACPICA64.BIN
+    ; de antes)
+    público función acpi_wddm(p: nat64, cabe: nat64): ent64
+        si no en_marcha_acpica entonces devolver -1 fin
+        devolver llama(H64_WDDM, p, cabe)
     fin
 
     ; [etapa 11 a] (pruebas) ejecuta un método sin argumentos (con sus Notify)

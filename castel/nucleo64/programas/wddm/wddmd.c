@@ -191,7 +191,7 @@ static void *hilo_guarda(void *x)
 static int servicio(const char *modo_)
 {
     char modo[256] = "", nombre[16] = "", sys[64], inf[64], may[16];
-    unsigned an = 0, al = 0; int prueba = 0, mira_jaula = 0, en_seco = 0;
+    unsigned an = 0, al = 0; int prueba = 0, mira_jaula = 0, en_seco = 0, prueba_acpi = 0;
     if (modo_ && *modo_) snprintf(modo, sizeof modo, "%s", modo_);
     else {
         FILE *f = fopen("/WDDM.CFG", "r");
@@ -205,6 +205,7 @@ static int servicio(const char *modo_)
         else if (!strcmp(p, "seco")) en_seco = 1;         /* sin tarjeta: una GTX 1050 de portátil de mentira (para probar la memoria de prueba sin el equipo) */
         else if (!strcmp(p, "charla")) wd_charla = 1;
         else if (!strcmp(p, "charla2")) wd_charla = 2;
+        else if (!strcmp(p, "acpi")) prueba_acpi = 1;      /* (las pruebas) los pedidos de ACPI que haría un driver de portátil */
         else if (strchr(p, 'x')) sscanf(p, "%ux%u", &an, &al);
     }
     wd_di("WDDMD de Hispa-64: el servicio de los drivers de gráficos del fabricante (los de Windows)");
@@ -269,13 +270,17 @@ static int servicio(const char *modo_)
     (void)fab; (void)apa; (void)clase;
     snprintf(may, sizeof may, "%s", nombre);
     wd_tarjeta(may, con_inf ? inf : NULL, (unsigned)bdf >> 8, (unsigned)bdf & 0xFF);
+    nt_acpi_aparato();
+    if (prueba_acpi) nt_acpi_prueba();
 
 arranca:
-    im_plazo = &im; vigia_s = 150; pthread_t hp; pthread_create(&hp, NULL, hilo_plazo, NULL);
+    im_plazo = &im; pe_im = &im; vigia_s = 150; pthread_t hp; pthread_create(&hp, NULL, hilo_plazo, NULL);
     int r = dx_arranca(&im, may);
     if (r == 1) {                                        /* un driver completo (con 3D): la etapa W2 */
         r = wd_completo(&im, may, con_inf ? inf : NULL);
         pe_usadas(&im);
+        nt_reg_resumen();
+        nt_acpi_resumen();
         wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen);
         wd_guarda();
         if (!r) wd_completo_para();
@@ -424,7 +429,7 @@ int main(int argc, char **argv)
         size_t arena = 64u << 20; while (arena < im.tam * 2 && arena < (512u << 20)) arena <<= 1;
         if (maq_seca(fab, apa, sub, rev, arena)) goto mal;
         wd_tarjeta(servicio, inf, 1, 0);
-        im_plazo = &im; vigia_s = 120; pthread_t hp; pthread_create(&hp, NULL, hilo_plazo, NULL);
+        im_plazo = &im; pe_im = &im; vigia_s = 120; pthread_t hp; pthread_create(&hp, NULL, hilo_plazo, NULL);
     } else {
         if (inf && !ids_del_inf(inf, &fab, &apa, 0, 0)) wd_traza("del .inf: la tarjeta es la %04X:%04X", fab, apa);
         else if (inf) wd_di("del .inf: sin IDs PCI en sus secciones de modelos; se busca la %04X:%04X", fab, apa);
@@ -432,7 +437,7 @@ int main(int argc, char **argv)
         wd_tarjeta(servicio, inf, 0, 0);
     }
     { int r = dx_arranca(&im, servicio);
-      if (r == 1) { r = wd_completo(&im, servicio, inf); pe_usadas(&im); wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen); if (!r) wd_completo_para(); wd_di(r ? "MAL" : "LISTO"); if (soy_init) { sync(); reboot(RB_POWER_OFF); } return r ? 1 : 0; }
+      if (r == 1) { r = wd_completo(&im, servicio, inf); pe_usadas(&im); nt_reg_resumen(); nt_acpi_resumen(); wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen); if (!r) wd_completo_para(); wd_di(r ? "MAL" : "LISTO"); if (soy_init) { sync(); reboot(RB_POWER_OFF); } return r ? 1 : 0; }
       if (r) { pe_usadas(&im); goto mal; } }
 
     struct modo m[64]; int n = dx_modos(m, 64);

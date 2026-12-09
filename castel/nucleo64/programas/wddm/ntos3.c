@@ -380,6 +380,22 @@ static MS NTSTATUS RtlAbsoluteToSelfRelativeSD(struct descr *d, unsigned char *b
     }
     *cabe = n; return STATUS_SUCCESS;
 }
+/* una copia del descriptor, en memoria del driver y «relativa» (todo seguido): el driver la suelta luego con
+ * SeReleaseSecurityDescriptor o, si pidió la copia a la fuerza, con ExFreePool. (Antes se le devolvía el mismo puntero y
+ * el driver de NVIDIA soltaba así un descriptor que tenía en su pila: «el driver suelta ..., que no se le dio») */
+static MS NTSTATUS SeCaptureSecurityDescriptor(struct descr *de, int modo, int reserva, BOOLEAN fuerza, PVOID *a)
+{
+    if (!de) { *a = NULL; return STATUS_SUCCESS; }
+    if (!modo && !fuerza) { *a = de; return STATUS_SUCCESS; }                         /* del núcleo y sin forzar: el mismo */
+    ULONG n = RtlLengthSecurityDescriptor(de);
+    unsigned char *c = ar_pide(n, 16, 0); if (!c) return STATUS_NO_MEMORY;
+    if (de->control & 0x8000) memcpy(c, de, n);
+    else if (RtlAbsoluteToSelfRelativeSD(de, c, &n)) { ar_suelta(c); return STATUS_INVALID_PARAMETER; }
+    *a = c; return STATUS_SUCCESS;
+}
+static MS void SeReleaseSecurityDescriptor(PVOID capturado, int modo, BOOLEAN fuerza) { if (capturado && (modo || fuerza)) ar_suelta(capturado); }
+/* (por su nombre) vaciar y tirar lo que la caché de archivos tenga de un trozo de un archivo: aquí no hay caché de archivos */
+static MS void CcCoherencyFlushAndPurgeCache(PVOID secciones, PVOID desde, ULONG largo, IO_STATUS_BLOCK *e, ULONG marcas) { if (e) { e->Status = STATUS_SUCCESS; e->Information = 0; } }
 static MS NTSTATUS RtlAddAccessAllowedAce(struct acl *a, ULONG rev, ULONG mascara, struct sid *s)
 {
     /* dónde acaban las entradas que hay */
@@ -463,6 +479,7 @@ const struct exporta nt3_tabla[] = {
     F(RtlLengthSid), F(RtlValidSid), F(RtlEqualSid), F(RtlConvertSidToUnicodeString), F(RtlCreateSecurityDescriptor), F(RtlSetDaclSecurityDescriptor),
     F(RtlGetDaclSecurityDescriptor), F(RtlGetSaclSecurityDescriptor), F(RtlGetOwnerSecurityDescriptor), F(RtlGetGroupSecurityDescriptor),
     F(RtlLengthSecurityDescriptor), F(RtlAbsoluteToSelfRelativeSD), F(RtlAddAccessAllowedAce),
+    F(SeCaptureSecurityDescriptor), F(SeReleaseSecurityDescriptor), F(CcCoherencyFlushAndPurgeCache),
     { "SeTokenIsAdmin", (void *)SeTokenIsAdmin, 1, NULL }, { "SeExports", &se_exports_p, 1, NULL },
     F(RtlCmDecodeMemIoResource), F(RtlCmEncodeMemIoResource), F(RtlIoDecodeMemIoResource), F(RtlIoEncodeMemIoResource),
     { "KiBugCheckData", bug_datos, 1, NULL },

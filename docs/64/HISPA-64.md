@@ -13080,15 +13080,64 @@ de la tarjeta (BAR0, 16 MB)** y, como detrás no hay nada, dice que no
 
 **Lo que falta de W2** (y que la memoria del Asus dirá cuánto pesa):
 
-- **ACPI**: los métodos de la tarjeta (`_DSM` y compañía, lo de los
-  portátiles con dos gráficas) y la lista de sus hijos todavía no se pasan
-  al ACPICA de Hispa-64: se dice cuál pide y se le contesta «no está» (el
-  driver trata la tarjeta como la de un sobremesa);
+- **ACPI**: hecho después de la prueba 1 del Asus (ver «El ACPI de la
+  tarjeta»); falta lo que ACPI le *avisa* al driver (los `Notify`) y su
+  «interfaz de ACPI» (`QUERY_INTERFACE`), si los pide;
 - las **interrupciones** de verdad (hoy se sondea cada milisegundo, como en
   W0; las MSI se niegan);
 - la **energía** (los pedidos al bus se dan por hechos);
 - las tablas del firmware (se dice cuál pide; ninguna);
 - las MDL de páginas que no van seguidas.
+
+### El ACPI de la tarjeta (W2, tras la prueba 1 del Asus)
+
+**Lo que pasó en el Asus GL553V de verdad (09/12, prueba 1):** `DriverEntry`
+bien, `AddDevice` bien y `StartDevice` C000009A a los 26 s, justo después
+de pedir a ACPI los hijos de su aparato (pedido 32C020h) y los métodos
+`_DSM`, `_DOD` y `_ROM` (32C004h) y oír «no está». En un portátil con dos
+gráficas la **ROM de la tarjeta no está en la tarjeta**: el firmware la da
+por el método `_ROM` de su aparato de ACPI (`\_SB.PCI0.PEG0.PEGP` en ese
+equipo: `tests/acpi/asus-gl553vd/`, SSDT10). Sin ROM, el driver no sigue.
+
+**Cómo se le da, sin que el driver toque ACPI.** WDDMD está enjaulado y
+ACPICA está en el núcleo, así que:
+
+- `ntacpi.c` (WDDMD) entiende los pedidos de control de ACPI de Windows
+  (32C000h, 32C004h, 32C018h, 32C01Ch y 32C020h, con sus cabeceras «AeiB»,
+  «AeiI», «AeiS», «AeiC», las cuatro «con la ruta entera» y «AeiH») y los
+  pasa a un pedido nuestro (`struct wa_pedido`, `acpi/hispa64/wddm_acpi.h`):
+  qué (la ruta, un método, los hijos), el método en 4 letras, un hijo
+  relativo y los argumentos como lista (tipo, largo, datos). La respuesta
+  se la devuelve como la da Windows («AeoB»/«AeoG»; un paquete, abierto en
+  sus elementos; si no cabe, «desborda» con lo que haría falta);
+- la **llamada 640, operación 20** (`wddm64.cas`, `acpi_wd`) copia el
+  pedido a memoria del núcleo, le pone **el camino del aparato TOMADO**
+  (los `_ADR` desde el bus 0: cada puente PCI-PCI y la tarjeta; el que
+  diga el pedido no cuenta) y llama a ACPICA con su cerrojo
+  (`Acpica64.acpi_wddm`, la llamada 12 de `ACPICA64.BIN`);
+- `acpi/hispa64/wddm_acpi.c` (dentro de `ACPICA64.BIN`) busca el aparato
+  bajando desde el puente raíz por esos `_ADR` y **solo** evalúa métodos
+  de una lista corta (`_ROM`, `_DSM`, `_DOD`, `_PS0`, `_PS3`, `_PSC`,
+  `_STA`, `_ADR`, `_DCS`, `_DGS`, `_DDC`, `_BCL`, `_BQC`, `_HID`, `_CID`,
+  `_UID`, `_SUB`, `_S0W`) y **solo** de ese aparato o de un hijo suyo (la
+  ruta del hijo no admite «\» ni «^»). Los argumentos se miden antes de
+  usarlos (7 como mucho, 40 objetos, 4 niveles de paquete). Lo que no es
+  de la lista se le niega y se dice cuál era, para saber qué más pide.
+
+Lo que esto **no** acota: lo que haga el AML del firmware al evaluarse
+(es código del fabricante del equipo, en el núcleo, como cualquier otro
+método de ACPI que ya se evalúa), y `_PS3` apaga la tarjeta de verdad.
+
+Además, de la prueba 1: `SeCaptureSecurityDescriptor` da ahora una copia
+(devolvía el mismo puntero y el driver soltaba un descriptor de su pila:
+«el driver suelta ..., que no se le dio»); están
+`CcCoherencyFlushAndPurgeCache`, `IoCreateDeviceSecure` e
+`IoValidateDeviceIoControlAccess` (las busca por su nombre);
+`SeConvertStringSecurityDescriptorToSecurityDescriptor` **no** se pone: no
+está documentada y, si no la encuentra, el driver hace el descriptor a
+mano con las que sí tenemos (se ve en lo dicho). Y `WDDM.TXT` sale corto:
+las consultas del registro van en una línea («704 valores pedidos: 2 están
+y 702 no...»); una por una, solo con `charla2`.
 
 ### Lo que se aprendió por el camino
 
@@ -13122,6 +13171,19 @@ administrador), la tarjeta, el driver, la consola y el escritorio por el
 driver, el cambio de resolución con un clic en Ajustes, que vuelve sola sin
 «Conservar» y que se queda con él.
 
+El ACPI de la tarjeta (W2; sin root; la parte de QEMU, solo si se da la
+carpeta del driver):
+
+    [NUCLEO_DE=…] [PROGS_DE=…] castel/nucleo64/programas/wddm/prueba_wddm_acpi.sh [CARPETA [SALIDA]]
+
+Primero `wddm_acpi.c` con ACPICA en el equipo de compilación
+(`build/acpi_sim -wddm`): contra una tarjeta de mentira
+(`tests/acpi/haz_wddm.py`: `_ROM`, `_DOD`, `_DSM`, un hijo) y contra las
+tablas de verdad del Asus GL553V; luego, dentro de Hispa-64 en QEMU con esa
+tarjeta de mentira en una tabla (`-acpitable`) y `wddm=viogpudo,acpi`: el
+servicio enjaulado hace los pedidos de Windows que haría un driver de
+portátil y el núcleo los evalúa.
+
 Sin root: `castel/nucleo64/programas/wddm/prueba_pe.sh` pasa a
 `wddmd --mira` 603 `.sys` estropeados que fabrica `fuzz_pe.py` (semilla 1);
 todos tienen que acabar con 0 o 1 en menos de 10 s.
@@ -13142,6 +13204,10 @@ repositorio):
 | `wddm=nvlddmkm,seco,prueba,charla` dentro de Hispa-64 (UEFI), el driver en `/casa/drivers` | QEMU con KVM | `DriverEntry` y `AddDevice` bien; `StartDevice` llega a `MmMapIoSpace` del BAR 0 y acaba con C000009A (no hay tarjeta); `WDDM.TXT` guardado |
 | La memoria de la prueba del Asus GL553V (`hazmemoria.sh`), como memoria USB (`usb-storage`), entrada 1 | QEMU con KVM, UEFI, con 1 GB y con 3 GB, sin NVIDIA | encuentra el driver en `/casa/drivers`, dice que ninguna tarjeta del equipo es suya, guarda `WDDM.TXT` y `ARRANQUE.TXT` en PRUEBAS y apaga el equipo |
 | La misma, entrada 3 (sin apagar) | lo mismo, 3 GB | se queda en el intérprete; el teclado español (ñ, Ñ, \\, @, acentos, ç, €, \|) va |
+| `prueba_wddm_acpi.sh` (W2, el ACPI de la tarjeta): `wddm_acpi.c` con ACPICA contra una tarjeta de mentira y contra las tablas de verdad del Asus GL553V (`\_SB.PCI0.PEG0.PEGP`: `_DSM` contesta, `_ROM` da 4096 octetos); y dentro de Hispa-64, `wddm=viogpudo,acpi` con la tarjeta de mentira en una tabla | el simulador (32 bits) y QEMU con KVM | 12 bien, 0 mal |
+| Lo mismo con la tarjeta detrás de un puente (`pcie-root-port`, la tarjeta en 01:00.0, como en el Asus) | QEMU con KVM | el núcleo da con su aparato de ACPI (`\_SB.PCI0.SE0.S00`) |
+| Tras lo del ACPI: `prueba_wddm64.sh` (W1), `prueba_seco.sh` (lo mismo a mano, como `nobody`) y `prueba_pe.sh` | como arriba | 12 bien, 0 mal; 6 de 6; bien |
+| La memoria de la prueba 2 del Asus, como memoria USB: entrada 1 sin NVIDIA y con `seco` | QEMU con KVM, UEFI, 3 GB | guarda y apaga; en seco, `WDDM.TXT` de 86 líneas (10 KB; antes, 83 KB) |
 
 `wddmd --mira nvlddmkm.sys` (582.78, Windows 10 x64): pide 336 funciones (327
 de `ntoskrnl.exe`, 4 de `HAL.dll`, 4 de `NETIO.SYS` y 1 de `ksecdd.sys`);
@@ -13149,10 +13215,11 @@ están las 336: 259 hechas y 77 de compromiso (contestan «no hay» o «no se
 puede» y lo apuntan). En seco llama a 116 de las 344 que le damos (13 de
 las de compromiso).
 
-Lo que **no** se ha probado: el driver de NVIDIA con su tarjeta (es la prueba
-de la memoria del Asus), ni ningún driver «completo» pintando; faltan el
-ACPI de verdad (`_DSM`), las interrupciones, la energía, las tablas del
-firmware y las MDL que no se siguen. En QEMU con OVMF la imagen entera (126
+Lo que **no** se ha probado: ningún driver «completo» pintando; el ACPI de
+la tarjeta con el driver de NVIDIA delante (es la prueba 2 del Asus: aquí
+solo con una tarjeta de mentira y con las tablas del Asus en el
+simulador); faltan las interrupciones, la energía, las tablas del firmware
+y las MDL que no se siguen. En QEMU con OVMF la imagen entera (126
 programas, 96 MB de módulos de GRUB) arranca con 1, 3 y 4 GB por SATA y con
 1 y 3 GB por USB; con 2 GB justos no arranca (QEMU acaba sin decir nada,
 también con el núcleo de antes de WDDM) y con 4 GB por USB el firmware no
@@ -13161,7 +13228,8 @@ de mentira, no de WDDM, y quedan por mirar.
 
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
-`Pruebas/Pendientes/Asus-GL553V/WDDM-NVIDIA-1/` del FTP: Hispa-64 desde la
+`Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
+misma con el ACPI de la tarjeta, tras el resultado de la primera): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se

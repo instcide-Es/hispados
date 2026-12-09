@@ -32,6 +32,8 @@
 /* [etapa 11 a] suspender (S3) */
 #define H64_DORMIR 10	/* a: el estado (3): _PTS(3), _SST (AcpiEnterSleepStatePrep) -> SLP_TYPa | SLP_TYPb << 8 (-1: no hay \_S3) */
 #define H64_DESPIERTA 11	/* a: el estado (3): _WAK, _SST (AcpiLeaveSleepStatePrep y AcpiLeaveSleepState) -> 0 */
+/* [WDDM, W2] el ACPI de la tarjeta de gráficos para el driver del fabricante (wddm_acpi.h) */
+#define H64_WDDM 12	/* a: struct wa_pedido y, detrás, sus datos; b: lo que cabe -> 0 (-1: ni la cabecera vale) */
 
 /* opciones (h64_inicio.opciones) */
 #define H64_OP_DETALLE 1	/* el registro de cada octeto del controlador embebido */

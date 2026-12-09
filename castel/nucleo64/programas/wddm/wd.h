@@ -102,6 +102,7 @@ struct maquina {
     int   (*pci_lee)(unsigned bus, unsigned df, unsigned despl, void *b, unsigned n);   /* la configuración PCI de cualquier aparato (NULL: solo la de la tarjeta) */
     long  (*puerto)(unsigned puerto, int tam, int escribe, uint32_t v);   /* un puerto de E/S por el núcleo (NULL: directo) */
     int   (*guarda)(const char *nombre, const void *d, size_t n);         /* un archivo en la memoria de pruebas (NULL: no hay) */
+    int   (*acpi)(void *pedido, unsigned n);            /* [W2] un pedido al ACPI de la tarjeta (acpi/hispa64/wddm_acpi.h), por el núcleo (NULL: no hay); 0 bien */
 };
 extern struct maquina *maq;
 int  maq_linux(unsigned fabricante, unsigned aparato);  /* 0 bien */
@@ -122,6 +123,12 @@ FILE *wd_abre(const char *ruta);
 const unsigned char *wd_octetos(const char *ruta, size_t *n);   /* NULL si no está precargado */
 const unsigned char *wd_octetos_nombre(const char *nombre, size_t *n);   /* por su nombre sin carpeta, sin distinguir mayúsculas */
 void wd_azar(void *d, size_t n);
+/* [W2] el ACPI de la tarjeta para el driver (ntacpi.c) */
+NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puesto);
+int  nt_acpi_aparato(void);
+void nt_acpi_resumen(void);
+void nt_reg_resumen(void);
+void nt_acpi_prueba(void);
 /* lo dicho, guardado en memoria; wd_guarda lo deja en WDDM.TXT (maq->guarda) */
 void wd_guarda(void);
 
@@ -152,6 +159,7 @@ struct imagen {
 extern int wd_ultimas;                                 /* cuántas de las últimas llamadas se dicen al acabar */
 extern volatile int pe_ultima;                         /* la última importación llamada (su índice), o -1 */
 void pe_ultimas(struct imagen *im, int cuantas);       /* las últimas llamadas, por orden */
+extern struct imagen *pe_im; void pe_ultimas_ya(int cuantas);
 void *pe_paso_nombre(const char *nombre, void *destino);
 void pe_usadas(struct imagen *im);                     /* dice cuáles ha usado el driver */
 int  nt_compromiso(const char *nombre);                /* 1 si la que damos es «de compromiso» */

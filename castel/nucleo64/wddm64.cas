@@ -36,7 +36,7 @@
 ; =============================================================================
 módulo Wddm64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64, Acpica64
 
     constante NADA = 0xFFFFFFFF
     constante EPERM = -1
@@ -52,12 +52,17 @@ módulo Wddm64
     constante ARENA_MÁX = 131072                ; páginas: 512 MB
     constante PRIM_MÁX = 16384                  ; páginas de la superficie: 64 MB (3840x2160 son 33)
     constante MODOS = 64
+    constante ACPI_MÁX = 16384                  ; [W2] lo más de un pedido de ACPI con su respuesta (_ROM da 4 KB de cada vez)
+    constante ACPI_CAB = 80                     ; struct wa_pedido
     constante UID_JAULA = 65534
 
     público variable wd_pid: nat64              ; el servicio apuntado (0: ninguno)
     variable tomado: nat32                      ; el aparato PCI (índice de Pci64), o NADA
     variable orden_antes: nat32
     variable cap_msi, cap_msix: nat32           ; dónde tiene el tomado sus registros de MSI y MSI-X (0: no tiene)
+    variable cad_n: nat32                       ; [W2] por dónde se llega al tomado desde el bus 0: los _ADR de ACPI (dispositivo << 16 | función) de cada puente y el suyo
+    variable cad: arreglo [6] de nat32
+    variable acpi_veces: nat64
     público variable wd_arrancado: bool
     variable wd_veces: nat64
     público variable wd_guardados: nat64
@@ -135,7 +140,8 @@ módulo Wddm64
     ; 13 esperar (puntero a 6 nat32: lo sucio x0 y0 x1 y1 y el modo pedido;
     ; ns) -> bits: 1 hay sucio, 2 piden un modo, 4 la consola (todo); 14
     ; contestar al pedido (resultado); 16 decir los modos (puntero, cuántos
-    ; pares, puntero al nombre); 19 listo (0 bien; otro: no se ha podido).
+    ; pares, puntero al nombre); 19 listo (0 bien; otro: no se ha podido);
+    ; 20 [W2] el ACPI del aparato tomado (puntero al pedido, octetos).
     ; De los programas: 15 el estado (puntero a 8 nat64, puntero a 128 nat32
     ; de modos, puntero a 96 octetos del nombre); 17 pedir un modo (ancho,
     ; alto) y esperar la respuesta.
@@ -160,6 +166,7 @@ módulo Wddm64
             caso 13: devolver espera_wd(p, a, b)
             caso 14: devolver contesta_wd(ent64(a))
             caso 16: devolver modos_wd(p, a, b, c)
+            caso 20: devolver acpi_wd(p, a, b)
             caso 19:
                 wd_listo := cierto
                 devolver 0
@@ -239,6 +246,87 @@ módulo Wddm64
 
     ; una sola, de la clase 03; con la memoria y el «bus master» (el driver
     ; hace DMA); la línea de interrupción, tapada (se sondea)
+    ; [W2] el camino del aparato desde el bus 0, para buscarlo en ACPI: el
+    ; puente PCI-PCI que tiene su bus de «secundario», el de ese, etc.
+    función camino_wd(i: nat32)
+        variable t: arreglo [6] de nat32
+        variable n, j, b, k: nat32
+        variable hay: bool
+        t[0] := (disp_de(i) << 16) ob fun_de(i)
+        n := 1
+        b := bus_de(i)
+        cad_n := 0
+        mientras b <> 0 hacer
+            si n >= 6 entonces devolver fin
+            hay := falso
+            j := 0
+            mientras j < pci_n y no hay hacer
+                si (clase_de(j) >> 8) = 0x0604 y ((conf(j, 0x18) >> 8) yb 0xFF) = b y bus_de(j) <> b entonces
+                    hay := cierto
+                sino
+                    j := j + 1
+                fin
+            fin
+            si no hay entonces devolver fin
+            t[n] := (disp_de(j) << 16) ob fun_de(j)
+            n := n + 1
+            b := bus_de(j)
+        fin
+        k := 0
+        mientras k < n hacer
+            cad[k] := t[n - 1 - k]
+            k := k + 1
+        fin
+        cad_n := n
+    fin
+
+    ; [W2] un pedido al ACPI del aparato tomado: struct wa_pedido
+    ; (acpi/hispa64/wddm_acpi.h) y, detrás, sus datos, en «n» octetos del
+    ; servicio; la respuesta, en el mismo sitio. El servicio está enjaulado
+    ; y lo que pide viene de un driver que no es nuestro: aquí se copia a
+    ; memoria del núcleo, se pone el camino del aparato TOMADO (no el que
+    ; diga el pedido) y ACPICA (en el núcleo, con su cerrojo) solo evalúa
+    ; métodos de su lista y solo de ese aparato de ACPI o de sus hijos.
+    función acpi_wd(p: puntero a Proceso, v: nat64, n: nat64): ent64
+        variable k: puntero a byte
+        variable c: puntero a nat32
+        variable r: ent64
+        variable i: nat32
+        si tomado = NADA entonces devolver ENODEV fin
+        si n < ACPI_CAB o n > ACPI_MÁX entonces devolver EINVAL fin
+        k := reserva(n)
+        si k = nulo entonces devolver ENOMEM fin
+        si no copia_de(p, nat64(k), v, n) entonces
+            libera(k)
+            devolver EFAULT
+        fin
+        c := puntero(nat64(k))
+        c[1] := cad_n
+        i := 0
+        mientras i < 6 hacer
+            c[2 + i] := 0
+            si i < cad_n entonces c[2 + i] := cad[i] fin
+            i := i + 1
+        fin
+        si c[15] > nat32(n) - ACPI_CAB entonces c[15] := nat32(n) - ACPI_CAB fin    ; (n_ent: dentro de lo copiado)
+        si cad_n = 0 entonces
+            c[17] := 1                              ; WA_SIN_APARATO: no se sabe por dónde se llega
+            c[18] := 0
+            c[19] := 0
+            r := 0
+        sino
+            r := acpi_wddm(nat64(k), n)
+        fin
+        acpi_veces := acpi_veces + 1
+        si r = 0 entonces
+            si no copia_a(p, v, nat64(k), n) entonces r := EFAULT fin
+        sino
+            r := ENODEV
+        fin
+        libera(k)
+        devolver r
+    fin
+
     función toma_wd(bus: nat32, df: nat32): ent64
         variable i: nat32
         i := busca_bdf(bus, df)
@@ -247,6 +335,7 @@ módulo Wddm64
         si tomado <> NADA y tomado <> i entonces devolver EBUSY fin
         si tomado <> i entonces orden_antes := conf(i, 4) yb 0xFFFF fin
         tomado := i
+        camino_wd(i)
         cap_msi := capacidad(i, 0x05)
         cap_msix := capacidad(i, 0x11)
         ; MSI y MSI-X, apagadas (el bit de encendido de cada una)

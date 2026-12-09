@@ -14,7 +14,7 @@ set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
 RAIZ=$(cd "$AQUI/../../../.." && pwd)
 CF="-O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -fno-stack-protector -fno-omit-frame-pointer"
-F="$AQUI/wddmd.c $AQUI/base.c $AQUI/pe64.c $AQUI/ntos.c $AQUI/ntos2.c $AQUI/ntos3.c $AQUI/ntreg.c $AQUI/ntio.c $AQUI/dxgk.c $AQUI/maq_linux.c $AQUI/maq_hispa.c $AQUI/maq_seca.c"
+F="$AQUI/wddmd.c $AQUI/base.c $AQUI/pe64.c $AQUI/ntos.c $AQUI/ntos2.c $AQUI/ntos3.c $AQUI/ntreg.c $AQUI/ntio.c $AQUI/ntacpi.c $AQUI/dxgk.c $AQUI/maq_linux.c $AQUI/maq_hispa.c $AQUI/maq_seca.c"
 if [ "${1:-}" = --hispa ]; then
   SAL=${2:?uso: hazwddm.sh --hispa SALIDA}; mkdir -p "$SAL" "$RAIZ/build/wddm"
   M=${CC_MUSL:-$RAIZ/build/musl/bin/musl-gcc}

@@ -357,11 +357,21 @@ static void ruta_de(char *d, size_t cabe, const ATRIBUTOS *a)
     struct clave *raiz = a ? de_asa(a->RootDirectory) : NULL;
     if (raiz) snprintf(d, cabe, "%s\\%s", raiz->ruta, n); else snprintf(d, cabe, "%s", n);
 }
+/* lo pedido al registro, en cuentas: una línea por cada valor que no está (el driver de NVIDIA pregunta por cientos) solo
+ * sale con «charla2»; siempre, el resumen */
+static unsigned reg_pedidos, reg_no_estan, reg_abiertas, reg_abiertas_no;
+void nt_reg_resumen(void)
+{
+    if (reg_pedidos || reg_abiertas)
+        wd_di("reg: el driver ha pedido %u valores del registro: %u están y %u no; ha abierto %u claves (%u no están)%s", reg_pedidos, reg_pedidos - reg_no_estan,
+              reg_no_estan, reg_abiertas, reg_abiertas_no, wd_charla > 1 ? "" : " (uno por uno, con «charla2»)");
+}
 static MS NTSTATUS ZwOpenKey(HANDLE *h, ULONG acceso, ATRIBUTOS *a)
 {
     char r[700]; ruta_de(r, sizeof r, a);
     struct clave *k = reg_clave(r, 0);
-    wd_traza("reg: abre %s: %s", r, k ? "está" : "no está");
+    reg_abiertas++; if (!k) reg_abiertas_no++;
+    if (wd_charla > 1) wd_traza("reg: abre %s: %s", r, k ? "está" : "no está");
     if (!k) return STATUS_OBJECT_NAME_NOT_FOUND;
     *h = k; return STATUS_SUCCESS;
 }
@@ -411,8 +421,9 @@ static MS NTSTATUS ZwQueryValueKey(HANDLE h, UNICODE_STRING *nombre, int clase, 
     char n[200]; de_u(n, sizeof n, nombre);
     pthread_mutex_lock(&reg_m);
     struct valor *v = valor_de(k, n); NTSTATUS r = STATUS_OBJECT_NAME_NOT_FOUND;
+    reg_pedidos++;
     if (v) { r = da_valor(v, clase, b, cabe, hace_falta); if (wd_charla) { char t[120]; texto_valor(t, sizeof t, v); wd_traza("reg: lee %s = %s", n, t); } }
-    else wd_traza("reg: %s no está (en %s)", n, strrchr(k->ruta, '\\') ? strrchr(k->ruta, '\\') + 1 : k->ruta);
+    else { reg_no_estan++; if (wd_charla > 1) wd_traza("reg: %s no está (en %s)", n, strrchr(k->ruta, '\\') ? strrchr(k->ruta, '\\') + 1 : k->ruta); }
     pthread_mutex_unlock(&reg_m);
     return r;
 }
@@ -534,7 +545,8 @@ static MS NTSTATUS RtlQueryRegistryValues(ULONG rel, const WCHAR *ruta, struct p
             k = s; continue;
         }
         ULONG tipo = 0, n = 0; const unsigned char *d = p->nombre ? reg_lee(k, nn, &tipo, &n) : NULL;
-        wd_traza("reg: pregunta %s en %s: %s", nn, strrchr(k->ruta, '\\') ? strrchr(k->ruta, '\\') + 1 : k->ruta, d ? "está" : "no está");
+        reg_pedidos++; if (!d) reg_no_estan++;
+        if (d || wd_charla > 1) wd_traza("reg: pregunta %s en %s: %s", nn, strrchr(k->ruta, '\\') ? strrchr(k->ruta, '\\') + 1 : k->ruta, d ? "está" : "no está");
         if (!d) {
             if (p->marcas & 4) return STATUS_OBJECT_NAME_NOT_FOUND;                       /* era obligatoria */
             if (!p->tipo_def || !p->def) continue;
