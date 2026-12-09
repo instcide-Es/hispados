@@ -39,7 +39,17 @@ mcopy -i "$W/fat.img" "$M/hispa-386/facturas/FACTURA1.DAT" ::/DOCUMENT/FACTURAS.
 KVM="-cpu max"; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
 # PROGRAMA ARCHIVO NOMBRE «lo que dice al abrir» «lo que dice al acabar» TECLAS...: arranca, abre, pantallazo, las teclas (cada una
 # con su espera: «TEXTO|lo que tiene que decir después») y para
+# (si QEMU se cae antes de abrir nada -pasa alguna vez en el PC, con QEMU 10-, otra vez: hasta tres)
 sesion() {
+  local i
+  for i in 1 2 3; do
+    sesion1 "$@" && return 0
+    grep -q "$4" "$S/$3.serie.txt" 2> /dev/null && return 1
+    echo "retro64: (QEMU no ha llegado a abrir $2: otra vez)"; sleep 5
+  done
+  return 1
+}
+sesion1() {
   local prog=$1 arch=$2 nom=$3 pat=$4 fin=$5 lp i q t
   shift 5
   lp=$(echo "$prog" | tr A-Z a-z)
