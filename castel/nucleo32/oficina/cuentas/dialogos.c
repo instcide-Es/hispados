@@ -8,6 +8,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
 #include "ventana.h"
+#include "retro.h"
 #include "archivo.h"
 #include "operar.h"
 #include "deshacer.h"
@@ -313,7 +314,7 @@ static void al_guardar_cambios(int id)
 	int o = C.pendiente;
 
 	if (id == B_ACEPTAR) {
-		if (!C.ruta[0] || C.formato == FMT_CSV) {
+		if (!C.ruta[0] || C.formato == FMT_CSV || fmt_viejo(C.formato)) {
 			dlg_abrir(1);
 			return;
 		}
@@ -325,6 +326,57 @@ static void al_guardar_cambios(int id)
 		cu_orden(o);
 	}
 	C.pendiente = 0;
+}
+
+/* ---- una hoja de una gama de antes (Cuentas de Hispa-8086): al guardar,
+ * «Guardar en el formato nuevo» (lo de serie), en un .HOJ a su lado; el
+ * original no se toca ---- */
+#define B_COMO 4
+static char ruta_nueva[700];
+
+void cu_nombre_nuevo(char *d, u32 cabe)
+{
+	char base[700];
+	char *pt;
+	int k;
+
+	copia(base, C.ruta, sizeof base);
+	pt = strrchr(base, '.');
+	if (pt && pt > sin_carpeta(base))
+		*pt = 0;
+	fmt(d, cabe, "%s.HOJ", base);
+	for (k = 2; k < 1000 && so_existe(d) == 1; k++)
+		fmt(d, cabe, "%s-%d.HOJ", base, k);
+}
+
+static void al_guardar_viejo(int id)
+{
+	if (id == B_ACEPTAR)
+		cu_guarda(ruta_nueva, FMT_HOJ);
+	else if (id == B_COMO)
+		dlg_abrir(1);
+}
+
+void dlg_guardar_viejo(void)
+{
+	static char t1[300], t2[300];
+	int an;
+
+	cu_nombre_nuevo(ruta_nueva, sizeof ruta_nueva);
+	fmt(t1, sizeof t1, "«%s» es %s.", sin_carpeta(C.ruta), retro_nombre(C.formato == FMT_DIF ? RETRO_DIF : RETRO_CTA86));
+	fmt(t2, sizeof t2, "Se guarda en el formato nuevo, «%s», a su lado; el original no se toca.", sin_carpeta(ruta_nueva));
+	an = lz_ui_ancho(t2) + 60;
+	if (lz_ui_ancho(t1) + 60 > an)
+		an = lz_ui_ancho(t1) + 60;
+	if (an < 560)
+		an = 560;
+	nuevo_cuadro("Guardar en el formato nuevo", an, U * 3 + H + 44);
+	texto(20, 16, Q.an - 40, U, t1);
+	texto(20, 16 + U, Q.an - 40, U, t2);
+	boton(B_ACEPTAR, 12, Q.al - H - 12, 250, "&Guardar en el formato nuevo", 1);
+	boton(B_COMO, 274, Q.al - H - 12, 150, "Guardar &como...", 0);
+	boton(B_CANCELAR, Q.an - 122, Q.al - H - 12, 110, "Cancelar", 0)->cancela = 1;
+	abre(al_guardar_viejo);
 }
 
 void dlg_guardar_cambios(int orden)
@@ -576,6 +628,13 @@ void dlg_abrir(int modo)
 			if (fmt_tipo[k] == C.formato)
 				tipo_elegido = k;
 		copia(nombre_puesto, C.ruta[0] ? sin_carpeta(C.ruta) : "LIBRO1.HOJ", sizeof nombre_puesto);
+		if (C.ruta[0] && fmt_viejo(C.formato)) {
+			/* (de Cuentas de Hispa-8086: como .HOJ, que el original no se pisa) */
+			char nv[700];
+
+			cu_nombre_nuevo(nv, sizeof nv);
+			copia(nombre_puesto, sin_carpeta(nv), sizeof nombre_puesto);
+		}
 	}
 	if (modo == 2) {
 		char *pt;
