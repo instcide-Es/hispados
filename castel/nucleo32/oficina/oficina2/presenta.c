@@ -19,6 +19,7 @@
 #include "ofi_sistema.h"
 #include "lamina.h"
 #include "lamina_ed.h"
+#include "retro.h"
 #include "letras.h"
 
 const char ofi_programa[] = "PRESENTA";
@@ -28,6 +29,8 @@ static lam_doc *D;
 static lam_ed E;
 static char ruta[900];
 static int formato = LFMT_PROPIO;
+static int viejo;		/* se abrió de un formato de una gama de antes (RETRO_*; 0 no) */
+static char ruta_vieja[900];	/* el original, que no se toca */
 static u32 guardada;
 enum { V_NORMAL, V_CLASIFICADOR, V_PASE };
 static int vista = V_NORMAL, con_notas = 1;
@@ -317,6 +320,7 @@ static void guarda_en(const char *r, int f)
 	}
 	copia(ruta, r, sizeof ruta);
 	formato = f;
+	viejo = 0;
 	guardada = E.version;
 	rec_quita();
 	ap_avisa("Guardado: %s%s", sin_carpeta(r), f == LFMT_PROPIO ? "" : " (lo que el formato no sabe guardar se queda solo en .HPRE)");
@@ -351,10 +355,23 @@ static void guardar_como(void)
 		    formato == LFMT_ODP ? 1 : formato == LFMT_PPTX ? 2 : 0, al_guardar_como);
 }
 
+/* un documento de una gama de antes: «Guardar en el formato nuevo» */
+static void al_guardar_viejo(int r)
+{
+	if (r == 0)
+		guarda_en(ruta, LFMT_PROPIO);
+	else if (r == 1)
+		guardar_como();
+	else
+		luego = L_NADA;
+}
+
 static void guardar(void)
 {
 	if (!ruta[0])
 		guardar_como();
+	else if (viejo)
+		o64_pregunta_viejo(viejo, ruta_vieja, ruta, al_guardar_viejo);
 	else
 		guarda_en(ruta, formato);
 }
@@ -368,6 +385,7 @@ static void nuevo_doc(lam_doc *d)
 	lam_suelta(v);
 	ruta[0] = 0;
 	formato = LFMT_PROPIO;
+	viejo = 0;
 	guardada = E.version;
 	vista = V_NORMAL;
 	mini_primera = 0;
@@ -394,9 +412,9 @@ static void haz_luego(void)
 		if (d)
 			nuevo_doc(d);
 	} else if (l == L_ABRIR) {
-		static const char *const exts[] = { "HPRE ODP PPTX", "" };
+		static const char *const exts[] = { "HPRE ODP PPTX PRE", "" };
 
-		o64_dialogo(0, "Abrir una presentación", "Presentaciones (HPRE, ODP, PPTX)|Todos los archivos", exts, ruta, 0, al_abrir);
+		o64_dialogo(0, "Abrir una presentación", "Presentaciones (HPRE, ODP, PPTX, PRE)|Todos los archivos", exts, ruta, 0, al_abrir);
 	}
 }
 
@@ -442,7 +460,7 @@ static int abre(const char *r)
 	}
 	d = lam_abre(dt, n, r, &e);
 	{
-		int f = lam_formato(r, dt, n);
+		int f = lam_formato(r, dt, n), gama = retro_clase(dt, n);
 
 		so_suelta(dt);
 		if (!d) {
@@ -460,7 +478,23 @@ static int abre(const char *r)
 			o64_otra_ext(r, "hpre", ruta, sizeof ruta);
 			formato = LFMT_PROPIO;
 		}
+		/* una de Presentaciones de Hispa-386 (.PRE): se ha convertido en la
+		 * memoria; al guardar se pregunta («Guardar en el formato nuevo»)
+		 * y va a un .HPRE a su lado: el original no se toca */
+		if (f == LFMT_386) {
+			o64_otra_ext(r, "hpre", ruta, sizeof ruta);
+			formato = LFMT_PROPIO;
+			viejo = gama;
+			D->clase = LAM_PRESENTA;	/* (también un .PUB: sus páginas, como diapositivas) */
+			copia(ruta_vieja, r, sizeof ruta_vieja);
+		}
 	}
+	if (viejo) {
+		char t[400];
+
+		o64_dice_viejo(viejo, ruta, t, sizeof t);
+		ap_avisa("Abierta: %s (%d diapositivas): %s", sin_carpeta(r), D->np, t);
+	} else
 	ap_avisa("Abierta: %s (%d diapositivas)%s", sin_carpeta(r), D->np,
 		 strcmp(ruta, r) ? "; «Guardar» la guarda como .HPRE, sin tocar la original" : "");
 	dice("presenta: abierto %s: %d diapositivas", r, D->np);

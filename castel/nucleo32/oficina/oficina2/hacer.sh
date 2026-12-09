@@ -54,7 +54,7 @@ compila() {   # FUENTE.c OBJETO [-w] [más banderas]: solo si ha cambiado (o una
 }
 [ -f "$O/letras_dejavu.c" ] && [ "$O/letras_dejavu.c" -nt "$OFI/comun/haz_letras.py" ] || python3 -I "$OFI/comun/haz_letras.py" "$RAIZ/terceros/dejavu" "$O/letras_dejavu.c"
 compila "$O/letras_dejavu.c" "$O/letras_dejavu.o" -w
-for c in texto ttf letras lienzo ui cinta iconos zip xml pdfsal imagen miniz_ofi archivo_hoy; do
+for c in texto ttf letras lienzo ui cinta iconos zip xml pdfsal imagen miniz_ofi archivo_hoy retro; do
   f=""; case $c in letras|imagen|miniz_ofi) f="-w" ;; esac
   compila "$OFI/comun/$c.c" "$O/comun_$c.o" $f
 done

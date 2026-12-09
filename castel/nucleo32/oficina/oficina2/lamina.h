@@ -191,13 +191,17 @@ lam_doc *lam_lee(const u8 *datos, u32 n, const char **error);
 /* vuelve a una foto: el documento se rehace con las imágenes del de antes */
 int lam_de_foto(lam_doc *d, const u8 *foto, u32 n);
 /* el formato por la extensión o por lo de dentro */
-enum { LFMT_PROPIO, LFMT_ODP, LFMT_PPTX, LFMT_PDF };
+enum { LFMT_PROPIO, LFMT_ODP, LFMT_PPTX, LFMT_PDF, LFMT_386 /* un .PRE o un .PUB de Hispa-386 (lamina_386.c): solo se lee */ };
 int lam_formato(const char *ruta, const u8 *d, u32 n);
 /* .ODP (lamina_odp.c) y .PPTX (lamina_pptx.c) */
 lam_doc *lam_lee_odp(const u8 *datos, u32 n, const char **error);
 int lam_escribe_odp(const lam_doc *d, bufer *b);
 lam_doc *lam_lee_pptx(const u8 *datos, u32 n, const char **error);
 int lam_escribe_pptx(const lam_doc *d, bufer *b);
+/* las láminas de la oficina de Hispa-386 y Hispa-486 (.PRE de Presentaciones,
+ * .PUB de Publicaciones: lamina_386.c): cada gama abre lo de las de antes */
+int lam_es_386(const u8 *datos, u32 n);
+lam_doc *lam_lee_386(const u8 *datos, u32 n, const char **error);
 /* abrir de un archivo cualquiera de los de arriba (por lo de dentro) */
 lam_doc *lam_abre(const u8 *datos, u32 n, const char *ruta, const char **error);
 /* lo que dice de él para las pruebas (una línea por página y objeto) */
