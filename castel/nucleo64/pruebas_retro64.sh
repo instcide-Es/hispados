@@ -36,7 +36,8 @@ truncate -s 64M "$W/fat.img" && mkfs.fat -F 32 -n DATOS "$W/fat.img" > /dev/null
 mcopy -i "$W/fat.img" "$M/hispa-386/presenta/PASE.PRE" "$M/hispa-386/publica/CARTEL.PUB" "$M/hispa-386/datos/SOCIOS.BDD" \
   "$M/hispa-8086/pluma/CARTA.PLU" "$M/hispa-8086/cuentas/S.CTA" ::/DOCUMENT/
 mcopy -i "$W/fat.img" "$M/hispa-386/facturas/FACTURA1.DAT" ::/DOCUMENT/FACTURAS.DAT
-KVM="-cpu max"; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
+# (RETRO64_SIN_KVM=1: sin KVM, más despacio; en el PC, QEMU 10.2 con KVM bajo WSL2 se cae a veces al arrancar)
+KVM="-cpu max"; [ -w /dev/kvm ] && [ -z "${RETRO64_SIN_KVM:-}" ] && KVM="-enable-kvm -cpu host"
 # PROGRAMA ARCHIVO NOMBRE «lo que dice al abrir» «lo que dice al acabar» TECLAS...: arranca, abre, pantallazo, las teclas (cada una
 # con su espera: «TEXTO|lo que tiene que decir después») y para
 # (si QEMU se cae antes de abrir nada -pasa alguna vez en el PC, con QEMU 10-, otra vez: hasta tres)

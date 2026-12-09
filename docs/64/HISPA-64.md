@@ -12946,7 +12946,9 @@ de la familia y no se leen; y los programas de BASIC (`.BAS`) no son de oficina.
 
 ### Lo que falta
 
-- Las facturas recibidas se conservan en el libro y salen en CSV
-  (`--recibidas`), pero Facturas aún no tiene su ficha para verlas en la ventana.
+- Las facturas recibidas se conservan en el libro, se ven con el botón
+  «Recibidas» de Archivo (con su total; «Pagada o pendiente»; «Exportar CSV») y
+  salen con `--recibidas`; lo que Facturas aún no hace es apuntar recibidas
+  nuevas ni cambiar sus líneas (aquel Facturas sí).
 - La oficina de Hispa-386 y Hispa-486 no abre aún los `.PLU` ni los `.CTA` de
   Hispa-8086 (no es de esta rama).
