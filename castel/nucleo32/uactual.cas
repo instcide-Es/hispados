@@ -87,6 +87,63 @@ módulo UActual
     ; -------------------------------------------------------------------------
     ;  PAQUETES, por debajo
     ; -------------------------------------------------------------------------
+    ; (ACER-PAQUETES) Por qué no se puede escribir en la carpeta de los
+    ; paquetes, a «salida», con la unidad de verdad. Antes decía siempre «No
+    ; se puede escribir en C:\HISPA\PAQUETES», también arrancado de una
+    ; memoria (X:) sin instalar, donde no hay \HISPA: en el Acer One 10, con
+    ; su eMMC en C:, parecía que se quería escribir en el disco de otro.
+    función por_qué_no()
+        variable u: Info_unidad
+        variable i, solo, medio_, clase_: nat32
+        variable l: arreglo [4] de byte
+        variable r: arreglo [16] de byte
+        solo := 0
+        medio_ := 0
+        clase_ := 0
+        i := 0
+        mientras info_unidad(i, u) hacer
+            si sis <> 0 y u.letra = sis entonces
+                solo := u.solo_lectura
+                medio_ := u.medio
+                clase_ := u.clase
+            fin
+            i := i + 1
+        fin
+        l[0] := sis
+        l[1] := ':'
+        l[2] := 0
+        Textos32.copiar(r, l)
+        concatenar(r, "\\HISPA")
+        si sis = 0 o clase_ = 1 entonces
+            Textos32.copiar(salida, "Arrancado sin instalar: los programas se ponen en el sistema instalado en el disco.")
+        sino si no hay_ruta(r) entonces
+            Textos32.copiar(salida, "Arrancado desde ")
+            si clase_ = 9 entonces
+                concatenar(salida, "el CD ")
+            sino si medio_ = 3 entonces
+                concatenar(salida, "la memoria ")
+            fin
+            concatenar(salida, l)
+            concatenar(salida, " sin instalar: los programas se ponen en el sistema instalado.")
+        sino si solo <> 0 entonces
+            Textos32.copiar(salida, "Hispa-Pentium está arrancado desde ")
+            concatenar(salida, l)
+            concatenar(salida, " sin permiso para escribir: nada se puede instalar.")
+        sino
+            Textos32.copiar(salida, "No se puede escribir en ")
+            concatenar(salida, r)
+            concatenar(salida, "\\PAQUETES.")
+        fin
+    fin
+
+    función hay_ruta(ruta: puntero a byte): bool
+        variable m: nat32
+        m := abrir(ruta)
+        si es_error(m) entonces devolver falso fin
+        cerrar(m)
+        devolver cierto
+    fin
+
     ; lanza «PAQUETES args» con lo que escriba mandado a VENTANA.TXT, lo
     ; espera, y deja lo escrito en «salida»: da su código de salida
     función paquetes(args: puntero a byte): nat32
@@ -95,7 +152,7 @@ módulo UActual
         variable a: arreglo [120] de byte
         m := crear(archivo)
         si es_error(m) entonces
-            Textos32.copiar(salida, "No se puede escribir en C:\\HISPA\\PAQUETES.")
+            por_qué_no()
             devolver 1
         fin
         Textos32.copiar(a, args)
@@ -736,7 +793,7 @@ módulo UActual
         variable i: nat32
         variable a: arreglo [64] de byte
         variable pes: arreglo [16] de byte
-        sis := 'C'
+        sis := 0            ; (ACER-PAQUETES) sin unidad del sistema, ninguna: nunca C: a ciegas (puede ser el disco de otro)
         i := 0
         mientras info_unidad(i, u) hacer
             si u.del_sistema = 1 entonces sis := u.letra fin
@@ -748,6 +805,11 @@ módulo UActual
         fich_avance[0] := sis
         fich_avance[1] := 0
         concatenar(fich_avance, ":\\HISPA\\PAQUETES\\AVANCE.TXT")
+        si sis = 0 entonces
+            ; (ACER-PAQUETES) sin unidad del sistema, ningún archivo
+            archivo[0] := 0
+            fich_avance[0] := 0
+        fin
         argumentos(a, 64)
         si buscar(a, "/BANDEJA") <> nulo o buscar(a, "/bandeja") <> nulo entonces devolver bandeja() fin
         ; (PROGRAMAS) la ventana es ya la de PROGRAMA.BIN («Programas y
