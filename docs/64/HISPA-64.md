@@ -13071,12 +13071,10 @@ firmware de QEMU (OVMF) con KVM dentro de otra máquina virtual, como en el
 PC de las pruebas, se queda a ratos en su logotipo antes de cargar nada
 (esa tarde, más de la mitad de las veces, con cámara y sin ella; sin KVM
 no se ha visto): las capturas lo notan en 25 s, arrancan otra vez y, a la
-cuarta, van sin KVM; y QEMU 10.2 se cae él mismo a ratos (un fallo de
-segmento suyo: lo apunta el núcleo de Linux del PC) cuando Hispa-64, de
-vuelta de suspender, reinicia el xHCI con un aparato de `usb-redir`
-enchufado: la prueba de suspender con la cámara lo nota (QEMU acaba con la
-señal) y se repite. La etapa 11 a de la batería (suspender con un teclado y
-una tableta USB), pasada aparte con este núcleo, sin KVM: bien.
+cuarta, van sin KVM; y QEMU 10.2 acaba a veces con un fallo de segmento
+suyo al cerrarlo con un aparato de `usb-redir` enchufado (lo apunta el
+núcleo de Linux del PC): es al final, con la prueba ya hecha, y no cambia
+nada.
 
 La memoria del Asus, entera, como la va a usar Carlos (la primera entrada
 del menú, el escritorio; Inicio › «cam»; la pregunta, «S»; la foto; diez
@@ -13087,6 +13085,59 @@ cámara de mentira: en la unidad CASA quedan `Imágenes/Foto ....jpg` y
 pregunta y la respuesta, «ENCENDIDA», cómo fue el flujo, «APAGADA») hasta
 «(al apagar)». El teclado español, en el Bloc de notas de esa misma
 memoria: «ñ Ñ \ @ € ç ¿? áéíóú».
+
+### El fallo de volver de suspender que encontró la cámara (no era suyo)
+
+La prueba de suspender con la cámara encendida fallaba una de cada dos
+veces con dos procesadores: al volver, después de «Suspender: el USB, otra
+vez:», el equipo se reiniciaba sin decir nada. Primero se le echó la culpa
+a QEMU (acaba a veces con un fallo de segmento, pero al cerrarlo) y luego a
+un servicio que le pedía cosas al USB antes de tiempo; no era ninguna de
+las dos. Parando QEMU en el reinicio (`-no-reboot -no-shutdown`) y mirando
+dónde estaba cada procesador: el 0, en `Smp64.para_los_demás`, parado con
+«un procesador no contesta al aviso de vaciar su TLB»; el 1, todavía en el
+código del firmware. Lo que pasaba:
+
+1. al suspender, los demás procesadores se paran; al volver, los enciende
+   otra vez el hilo de suspender, **después** de los aparatos;
+2. entre medias el procesador 0 ya reparte tiempo entre los hilos; un
+   programa que suelta memoria (aquí, el servicio de la cámara y quien la
+   usaba, nada más enterarse de que se había apagado) pide a los
+   procesadores que tenían su espacio de direcciones que vacíen su TLB
+   (`derriba_espacio`), y espera la respuesta **con las interrupciones
+   quitadas**;
+3. el que tenía que contestar está parado, y quien lo tiene que volver a
+   encender es un hilo de ese mismo procesador 0, que ya no corre: a los
+   10 s (del TSC) el núcleo se para a propósito y manda el NMI de las
+   paradas a los demás, que siguen en el código del firmware, con su IDT:
+   triple fallo, y el equipo se reinicia antes de que salga el mensaje.
+
+No dependía de la cámara: cualquier programa de varios hilos que soltara
+memoria en ese medio segundo (un navegador, por ejemplo) podía reiniciar el
+equipo al abrir la tapa. Con un solo procesador no pasa (10 de 10).
+
+El arreglo (`smp64.cas`, `suspende64.cas`): los procesadores parados para
+dormir se apuntan (`Smp64.tlb_dormidos`, un bit cada uno) y ni `derriba` ni
+`derriba_espacio` les avisan ni los esperan: vuelven con la TLB vacía (un
+INIT y su CR3 otra vez), así que no hay nada que vaciarles. Se apuntan de
+un tirón con pararlos, con las interrupciones quitadas (atendiendo
+mientras lo que alguno pida vaciar aquí), y se borran al volver cada uno.
+Con el arreglo, la misma prueba (suspender con la cámara encendida, dos
+procesadores, sin KVM) pasada 14 veces seguidas: 14 bien (antes fallaba la
+mitad); y la etapa 11 a de la batería (suspender con un teclado y una
+tableta USB, 4 procesadores), pasada aparte con este núcleo: bien.
+
+### Lo que ha salido en la batería
+
+Con los cuatro programas nuevos (`CAMARA`, `CAMARAD`, `MCAMARA`, `MCAMSRV`)
+la batería, que pasa todos los programas sueltos por multiboot (`-initrd`),
+llegaba a 131 módulos del cargador, y el núcleo admitía 128
+(`MAX_MÓDULOS`, `hispa64.cas`): los últimos se quedaban fuera de la unidad
+en memoria, `libstdc++.so.6` entre ellos, y la etapa 12 (INSTALAR en el
+NVMe vacío) lo notó: un programa de menos en `/boot/A/prog`. Ahora son 192
+(256, los que admite la unidad, no puede ser: la tabla de sus nombres, con
+256 octetos por línea, ya no cabría en un arreglo). En las imágenes no
+pasaba: los programas pequeños van juntos en `HISPA64.PAQ`.
 
 ### Lo que NO está probado
 
