@@ -6032,7 +6032,7 @@ if $AQUI/nucleo32/disco.sh $W/d.img 32 oficina > $W/disco.txt 2>&1; then
   # al tapiz: su acceso directo
   cp $W/d.img $W/b.img
   printf 'Querida Ana:\r\n' > $W/CARTA.TXT
-  mmd -i $W/b.img ::DOCUMENT 2> /dev/null; mcopy -o -i $W/b.img $W/CARTA.TXT ::DOCUMENT/CARTA.TXT
+  mmd -i $W/b.img ::DOCUMENT ::DOCUMENT/VIEJO 2> /dev/null; mcopy -o -i $W/b.img $W/CARTA.TXT ::DOCUMENT/CARTA.TXT; mcopy -o -i $W/b.img $W/CARTA.TXT ::DOCUMENT/VIEJO/CARTA.TXT
   CAPTURAS=$G ESCRIBE=1 DISCO=$W/b.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $W/SEMILLA.BIN ":pausa 3" \
     ":tecla ctrl-shift-esc" ":pausa 2" ":captura ad1" ":tecla ctrl-tab" ":pausa 2" ":captura ad2" ":tecla ctrl-tab" ":pausa 2" ":captura ad3" ":tecla alt-f4" ":pausa 1" \
     ":tecla ctrl-alt-delete" ":pausa 2" ":tecla alt-f4" ":pausa 1" \
@@ -6059,9 +6059,10 @@ if $AQUI/nucleo32/disco.sh $W/d.img 32 oficina > $W/disco.txt 2>&1; then
     negrita 50 90 250 130 Procesador texto 50 130 250 180 Memoria texto 50 170 250 500 "Disco IDE (C:)" texto 50 170 250 500 "Energía" texto 250 260 400 290 "hace 60 s"
   miracap "el botón secundario en lo libre de la barra de tareas: Administrador de tareas y Mostrar el escritorio" ad4 texto 300 300 800 580 "Administrador de tareas" texto 300 300 800 580 "Mostrar el escritorio"
   miracap "Inicio > Todos los programas > Sistema: el Administrador de tareas" ad5 texto 300 0 800 580 "Administrador de tareas"
-  miracap "buscar «carta»: CARTA.TXT, por su nombre, antes que Pluma (que la tiene de palabra)" bu1 negrita 230 100 440 140 "carta_" negrita 0 150 440 170 "Por su nombre" texto 30 170 440 200 "CARTA.TXT" \
+  # (dos CARTA.TXT, en DOCUMENT y en DOCUMENT\VIEJO: cada uno dice su carpeta)
+  miracap "buscar «carta»: CARTA.TXT, por su nombre, antes que Pluma (que la tiene de palabra); las dos con su carpeta al lado" bu1 texto 200 150 440 260 "Documento, en DOCUMENT" texto 200 150 440 260 "Documento, en VIEJO" negrita 230 100 440 140 "carta_" negrita 0 150 440 170 "Por su nombre" texto 30 170 440 200 "CARTA.TXT" \
     negrita 0 180 440 520 "Programas" texto 30 200 440 520 "Pluma"
-  mira "Intro abre lo primero, CARTA.TXT, y lo aprende" "^inicio: abro C:.DOCUMENT.CARTA.TXT$" "^busqueda: aprendido «C:.DOCUMENT.CARTA.TXT» para «carta» (1 veces)$"
+  mira "Intro abre lo primero, CARTA.TXT, y lo aprende" "^inicio: abro C:.DOCUMENT.*CARTA.TXT$" "^busqueda: aprendido «C:.DOCUMENT.*CARTA.TXT» para «carta» (1 veces)$"
   miracap "buscar «car» otra vez: lo que abrió antes, arriba" bu2 negrita 230 100 440 140 "car_" negrita 0 145 440 170 "Lo que abrió antes" texto 30 170 440 200 "CARTA.TXT"
   miracap "buscar «texto»: los programas por sus palabras (Pluma y el Bloc de notas)" bu3 negrita 0 150 440 170 "Programas" texto 30 150 440 520 "Pluma" texto 30 150 440 520 "Bloc de notas"
   miracap "en la caja se escriben la ñ, la \\ y la @ (con el teclado español)" bu4 negrita 230 100 440 140 "ñ\\@_"

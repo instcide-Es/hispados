@@ -1399,7 +1399,54 @@ módulo Inicio
         si Busqueda.resultados[i].clase = T_DOCUMENTO entonces copiar(t, "Documento") fin
         si Busqueda.resultados[i].clase = T_IMAGEN entonces copiar(t, "Imagen") fin
         si Busqueda.resultados[i].clase = T_VÍDEO entonces copiar(t, "Vídeo") fin
+        si nombre_repetido(i) entonces pon_carpeta(t, Busqueda.resultados[i].ruta) fin
         pinta_archivo(l, 2, yy, an, n, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase, t)
+    fin
+
+    ; (MENÚ-BUSCAR) ¿hay otro hallado con el mismo nombre (en otra carpeta)?
+    función nombre_repetido(i: nat32): bool
+        variable k: nat32
+        k := 0
+        mientras k < Busqueda.n_resultados hacer
+            si k <> i y iguales_sin_caja(Busqueda.resultados[k].nombre, Busqueda.resultados[i].nombre) entonces devolver cierto fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; (MENÚ-BUSCAR) a la palabra de la clase, la carpeta donde está: «Documento, en VIEJO»
+    ; (la última carpeta de la ruta; en la raíz, «en C:\»): así se distinguen dos iguales
+    función pon_carpeta(t: puntero a byte, ruta: puntero a byte)
+        variable i, fin_c, empieza: nat32
+        variable c: arreglo [16] de byte
+        ; la última «\» (la del archivo) y la de antes (la de su carpeta)
+        fin_c := 0
+        i := 0
+        mientras ruta[i] <> 0 hacer
+            si ruta[i] = '\\' entonces fin_c := i fin
+            i := i + 1
+        fin
+        empieza := 0
+        i := 0
+        mientras i < fin_c hacer
+            si ruta[i] = '\\' entonces empieza := i + 1 fin
+            i := i + 1
+        fin
+        si fin_c <= 2 o empieza = 0 entonces
+            copiar(c, "C:\\")
+            c[0] := ruta[0]
+        sino
+            i := 0
+            mientras empieza + i < fin_c y i < 12 hacer
+                c[i] := ruta[empieza + i]
+                i := i + 1
+            fin
+            c[i] := 0
+        fin
+        si longitud(t) + longitud(c) + 6 < 64 entonces
+            concatenar(t, ", en ")
+            concatenar(t, c)
+        fin
     fin
 
     función pinta_resultados(ref l: Lienzo)
