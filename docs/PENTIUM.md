@@ -15788,7 +15788,7 @@ oficina de 32 bits (los colores, la letra de 13 puntos, los cuadros y la barra d
 y Cuentas 2), no el plano con tema oscuro de Hispa-64. Desde la 0.8.23 se manejan **como Pluma 2**
 (antes, con fichas): arriba, **la barra de menús desplegables** (`&Archivo|&Edición|&Ver|&Insertar|
 &Formato|...|&?`, con los nombres de Pluma donde valen y los propios de cada uno: «Diapositiva» y
-«Presentación», «Marcos» y «Página», «Facturas», «Clientes», «Productos» y «Empresa», «Registros»,
+«Presentación», «Objeto» (la forma o el marco elegido), «Marcos» y «Página», «Facturas», «Clientes», «Productos» y «Empresa», «Registros»,
 «Tabla» y «Consultas», «Ir» y «Formulario»), que se abren con el ratón, con **Alt y la letra
 subrayada** o con **F10**, y con ← y → se pasa de uno a otro; cada opción lleva su atajo
 («Guardar (Ctrl+G)»), lo que no se puede hacer ahora sale en gris y lo encendido con «» » delante

@@ -73,15 +73,15 @@ bash $AQUI/nucleo32/disco.sh $V/v.img 32 > $V/disco.txt 2>&1 || { ko "disco.sh: 
 mcopy -i $V/v.img $V/bin/*.BIN :: && mcopy -i $V/v.img $V/t-lector/alta.pdf ::ALTA.PDF
 CAPTURAS=$G ESCRIBE=1 DISCO=$V/v.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $V/SEMILLA.BIN ":pausa 3" ":doble 60 186" ":pausa 4" \
   ":escribe PRESENTA" ":tecla ret" ":hasta 120 1 presenta: lista" ":pausa 3" ":doble 600 330" ":pausa 2" ":escribe Año nuevo: ñ Ñ \\ @ €" ":pausa 1" ":captura o2pr1" \
-  ":tecla esc" ":tecla esc" ":tecla alt-v" ":pausa 2" ":captura o2prm1" ":tecla down ret" ":hasta 20 1 presenta: menú: elegido" ":pausa 2" ":captura o2prm2" \
-  ":tecla alt-v" ":tecla ret" ":pausa 1" ":clic 278 40" ":pausa 2" ":captura o2prm3" ":tecla right" ":pausa 1" ":captura o2prm4" ":tecla esc" ":pausa 1" \
+  ":tecla esc" ":tecla esc" ":tecla alt-v" ":pausa 2" ":captura o2prm1" ":tecla down down ret" ":hasta 20 1 presenta: menú: elegido" ":pausa 2" ":captura o2prm2" \
+  ":tecla alt-v" ":tecla down ret" ":pausa 1" ":clic 278 40" ":pausa 2" ":captura o2prm3" ":tecla right" ":pausa 1" ":captura o2prm4" ":tecla esc" ":pausa 1" \
   ":tecla ctrl-g" ":pausa 3" ":captura o2pr2" ":escribe FIESTA.PPTX" ":tecla ret" ":hasta 60 1 presenta: guardado" \
   ":tecla f5" ":hasta 30 1 presenta: pase desde" ":pausa 3" ":captura o2pr3" ":tecla esc" ":hasta 30 1 presenta: pase acabado" ":pausa 1" \
   ":clic 1005 13" ":hasta 30 1 presenta: adiós" ":pausa 2" \
   ":escribe LECTOR C:\\ALTA.PDF" ":tecla ret" ":hasta 120 1 lector: lista" ":pausa 4" ":captura o2le1" ":tecla alt-v" ":pausa 2" ":captura o2lem1" ":tecla esc" ":pausa 1" \
   ":clic 1005 13" ":hasta 30 1 lector: adiós" ":pausa 2" \
   ":escribe FACTURAS" ":tecla ret" ":hasta 120 1 facturas: lista" ":pausa 3" ":tecla ctrl-u" ":hasta 30 1 facturas: cuadro" ":pausa 2" ":captura o2fa1" ":tecla esc" ":pausa 1" \
-  ":tecla alt-v" ":pausa 2" ":captura o2fam1" ":tecla down ret" ":hasta 20 1 facturas: menú: elegido" ":pausa 2" ":captura o2fam2" \
+  ":tecla alt-v" ":pausa 2" ":captura o2fam1" ":tecla down down ret" ":hasta 20 1 facturas: menú: elegido" ":pausa 2" ":captura o2fam2" \
   ":clic 1005 13" ":pausa 3" ":tecla esc" ":pausa 1" ":tecla tab" ":pausa 1" \
   > $V/qemu1.sal 2>&1
 S=$V/qemu1.sal
@@ -97,10 +97,10 @@ if saca $V/v.img FIESTA.PPTX $V/fiesta.pptx && [ -x $V/t-presenta/bin/PRESENTA ]
 elif [ -s $V/fiesta.pptx ] && unzip -p $V/fiesta.pptx ppt/slides/slide1.xml 2> /dev/null | grep -q 'Año nuevo: ñ Ñ \\ @ €'; then
   ok "lo guardado en QEMU (FIESTA.PPTX), mirado fuera: «Año nuevo: ñ Ñ \\ @ €» (el teclado español: la eñe, la barra inversa, la arroba y el euro)"
 else ko "no está FIESTA.PPTX en el disco, o no lleva lo escrito"; fi
-# los menús: Alt+V, ↓ e Intro (lo segundo de «Ver»), el ratón en «Formato» y → (el de al lado)
+# los menús: Alt+V, ↓ ↓ e Intro (lo segundo de «Ver»: el primer ↓ elige la primera), el ratón en «Formato» y → (el de al lado)
 if grep -a -q "presenta: menú &Ver abierto" $S && grep -a -q "presenta: menú: elegido «Clasificador de diapositivas»" $S && grep -a -q "presenta: menú &Formato abierto" $S \
-   && grep -a -q "presenta: menú &Diapositiva abierto" $S && grep -a -q "lector: menú &Ver abierto" $S && grep -a -q "facturas: menú: elegido «Clientes»" $S; then
-  ok "QEMU: los menús desplegables: Alt+V, ↓ e Intro («Clasificador» en Presentaciones, «Clientes» en Facturas), el ratón en «Formato» y → a «Diapositiva»; el Lector, Alt+V"
+   && grep -a -q "presenta: menú &Objeto abierto" $S && grep -a -q "lector: menú &Ver abierto" $S && grep -a -q "facturas: menú: elegido «Clientes»" $S; then
+  ok "QEMU: los menús desplegables: Alt+V, ↓ ↓ e Intro («Clasificador» en Presentaciones, «Clientes» en Facturas), el ratón en «Formato» y → a «Objeto»; el Lector, Alt+V"
 else ko "QEMU: los menús: $(grep -a 'menú' $S | tr -d '\r' | cut -d: -f1-3 | tail -8 | paste -sd '|')"; fi
 if grep -a -q "lector: abierto C:\\\\ALTA.PDF" $S && grep -a -q "lector: lista" $S; then ok "QEMU: el Lector de PDF 2 abre ALTA.PDF ($(grep -a -m1 -o 'lector: abierto.*' $S | tr -d '\r' | sed 's/.*(//; s/)//'))"
 else ko "QEMU: el Lector: $(grep -a 'lector:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
