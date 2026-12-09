@@ -1242,6 +1242,61 @@ static void pinta_buscar(int y, int al)
 /* ---- la cinta ---- */
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define S { .tipo = UB_SEPARA }
+#ifdef OFI_CLASICA
+/* (la cara clásica de Hispa-Pentium, ap_clasica.c: los menús desplegables
+ * como los de Pluma 2, con sus atajos, y debajo una barra de herramientas) */
+#define M(i, t, ro) { .id = (i), .tipo = (t), .rotulo = (ro) }
+static ui_boton m_archivo[] = {
+	M(O_ABRIR, UB_BOTON, "Abrir... (Ctrl+A)"), M(O_IMPRIMIR, UB_BOTON, "Imprimir... (Ctrl+P)"), S,
+	M(O_GUARDAR, UB_BOTON, "Guardar el formulario (Ctrl+G)"), M(O_GUARDAR_COMO, UB_BOTON, "Guardar el formulario como..."), S,
+	M(O_PROPIEDADES, UB_BOTON, "Propiedades..."), S, M(AP_SALIR, UB_BOTON, "Salir"),
+};
+static ui_boton m_edicion[] = {
+	M(O_COPIAR_TEXTO, UB_BOTON, "Copiar el texto de la página (Ctrl+C)"), S, M(O_BUSCAR, UB_BOTON, "Buscar... (Ctrl+B)"),
+	M(O_SIG, UB_BOTON, "Buscar el siguiente (F3)"), M(O_ANT, UB_BOTON, "Buscar el anterior (Mayús+F3)"),
+};
+static ui_boton m_ver[] = {
+	M(O_ZOOM, UB_LISTA, "Zoom..."), M(O_ANCHO, UB_CONMUTA, "Al ancho de la ventana (Ctrl+0)"), M(O_PAGINA, UB_CONMUTA, "La página entera"),
+	M(O_MAS, UB_BOTON, "Acercar (Ctrl++)"), M(O_MENOS, UB_BOTON, "Alejar (Ctrl+\xe2\x88\x92)"), S,
+	M(O_GIRAR, UB_BOTON, "Girar la vista (Ctrl+R)"), S, M(O_MINIATURAS, UB_CONMUTA, "Las páginas en pequeño"),
+	M(O_MARCADORES, UB_CONMUTA, "El índice (los marcadores)"),
+};
+static ui_boton m_ir[] = {
+	M(O_PRIMERA, UB_BOTON, "La primera página (Inicio)"), M(O_PAG_ANT, UB_BOTON, "La página anterior (Re Pág)"),
+	M(O_PAG_SIG, UB_BOTON, "La página siguiente (Av Pág)"), M(O_ULTIMA, UB_BOTON, "La última página (Fin)"),
+};
+static ui_boton m_form[] = {
+	M(O_RELLENAR, UB_CONMUTA, "Ver los campos para rellenarlos"), S, M(O_GUARDAR, UB_BOTON, "Guardar el formulario (Ctrl+G)"),
+	M(O_GUARDAR_COMO, UB_BOTON, "Guardar el formulario como..."), M(O_DESHACER_FORM, UB_BOTON, "Dejar los campos como estaban"),
+};
+static ui_boton m_ayuda[] = {
+	M(AP_AYUDA, UB_BOTON, "Ayuda: las teclas (F1)"), S, M(AP_OPCION + 0, UB_BOTON, "Acerca del Lector de PDF"),
+};
+#undef M
+/* la barra de herramientas */
+static ui_boton rapidos[] = {
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir un PDF (Ctrl+A)", NULL),
+	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir (Ctrl+P): el PDF a la impresora de siempre", NULL), S,
+	B(O_COPIAR_TEXTO, UB_BOTON, IC_COPIAR, "El texto de esta página, al portapapeles (Ctrl+C)", NULL),
+	B(O_BUSCAR, UB_BOTON, IC_BUSCAR, "Buscar en todo el documento (Ctrl+B)", NULL), S,
+	{ .id = O_ZOOM, .tipo = UB_LISTA, .ayuda = "El zoom (Ctrl+rueda)", .ancho = 80 },
+	B(O_MENOS, UB_BOTON, IC_NADA, "Más pequeño (Ctrl+\xe2\x88\x92)", "\xe2\x88\x92"),
+	B(O_MAS, UB_BOTON, IC_NADA, "Más grande (Ctrl++)", "+"),
+	B(O_ANCHO, UB_CONMUTA, IC_NADA, "Las páginas, al ancho de la ventana (Ctrl+0)", "Al ancho"),
+	B(O_PAGINA, UB_CONMUTA, IC_NADA, "La página entera a la vista", "Página entera"), S,
+	B(O_PAG_ANT, UB_BOTON, IC_NADA, "La página de antes (Re Pág)", "\xe2\x97\x80"),
+	B(O_PAG_SIG, UB_BOTON, IC_NADA, "La página siguiente (Av Pág)", "\xe2\x96\xb6"), S,
+	B(O_MINIATURAS, UB_CONMUTA, IC_NADA, "Las páginas en pequeño, a la izquierda", "Páginas"),
+	B(O_MARCADORES, UB_CONMUTA, IC_NADA, "El índice del documento (sus marcadores)", "Índice"),
+};
+#undef B
+#undef S
+#define NP(a) ((int)(sizeof a / sizeof a[0]))
+static ui_pestana pestanas[] = {
+	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
+	{ "&Ir", m_ir, NP(m_ir) }, { "&Formulario", m_form, NP(m_form) }, { "&?", m_ayuda, NP(m_ayuda) },
+};
+#else
 static ui_boton c_doc[] = {
 	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir un PDF (Ctrl+O)", "Abrir"),
 	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir (Ctrl+P): el PDF a la impresora de siempre", "Imprimir"),
@@ -1290,6 +1345,7 @@ static ui_pestana pestanas[] = {
 	{ "&Documento", c_doc, NP(c_doc) }, { "&Ver", c_ver, NP(c_ver) }, { "&Buscar", c_buscar, NP(c_buscar) }, { "&Formulario", c_form, NP(c_form) },
 };
 
+#endif
 static void estado_cinta(void)
 {
 	int k, i;
@@ -1916,7 +1972,12 @@ static void tecla(const so_suceso *s)
 
 		(void)x;
 		(void)id;
+#ifdef OFI_CLASICA
+		/* (los atajos de Pluma: Ctrl+A abrir, Ctrl+B buscar; los de antes siguen) */
+		ap_aviso_cuadro("Las teclas del Lector de PDF", "Ctrl+A abrir, Ctrl+P imprimir, Ctrl+B buscar (F3 el siguiente), Ctrl+G guardar el formulario, Ctrl+C copiar el texto de la página.\nLas flechas, la rueda, RePág y AvPág, Inicio y Fin: moverse. Ctrl+rueda, Ctrl++ y Ctrl+−: el zoom; Ctrl+0: al ancho; Ctrl+R: girar la vista.\nLos campos del formulario: se pulsan y se escribe (Tab, el siguiente; Intro, listo). Alt y la letra subrayada, o F10: los menús.");
+#else
 		ap_aviso_cuadro("Las teclas del Lector de PDF", "Ctrl+O abrir, Ctrl+P imprimir, Ctrl+F buscar (F3 el siguiente), Ctrl+G guardar el formulario.\nLas flechas, la rueda, RePág y AvPág, Inicio y Fin: moverse. Ctrl+rueda, Ctrl++ y Ctrl+−: el zoom; Ctrl+0: al ancho; Ctrl+R: girar la vista.\nLos campos del formulario: se pulsan y se escribe (Tab, el siguiente; Intro, listo).");
+#endif
 		return;
 	}
 	if (t == SO_T_F3) {
@@ -2121,8 +2182,12 @@ int ofi_principal(const char *args)
 		printf("(%d)\n", n_hall);
 		return 0;
 	}
+#ifdef OFI_CLASICA
+	n = ap_rapidos(rapidos, NP(rapidos));
+#else
 	memset(&rapidos[3], 0, sizeof rapidos - 3 * sizeof rapidos[0]);
 	n = ap_rapidos(rapidos, 3);
+#endif
 	if (!ap_inicia("lector", "Lector de PDF", 1100, 760))
 		return 1;
 	A.con_cinta = 1;
@@ -2151,6 +2216,10 @@ int ofi_principal(const char *args)
 		}
 		if (ap_cuadro_suceso(&s))
 			continue;
+#ifdef OFI_CLASICA
+		if (ap_menu_suceso(&s))
+			continue;
+#endif
 		switch (s.clase) {
 		case SO_TECLA: tecla(&s); break;
 		case SO_BAJA:

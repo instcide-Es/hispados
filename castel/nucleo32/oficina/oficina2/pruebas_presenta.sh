@@ -75,13 +75,11 @@ if command -v soffice > /dev/null; then
   else ko "LibreOffice: .ODP $a páginas, .PPTX $b"; fi
 else echo "  (sin soffice: no se mira si LibreOffice abre lo de aquí)"; fi
 # ---- 5. la ventana ----
-# dónde está cada botón (lo dice el programa al cambiar de pestaña)
-# (la cara clásica de Hispa-Pentium: las pestañas, donde diga el programa, no en puntos fijos)
-: > g00.txt; OFI_GUION=g00.txt OFI_VENTANA=1024x700 "$P" p1.hpre > "$T/g00.txt" 2>&1
-grep -m1 'cinta:' "$T/g00.txt" | sed 's/^[^;]*; //; s/;.*//' | tr ' ' '\n' | sed -n 's/^.*=\([0-9]*\)$/clic \1 19/p' > g0.txt
-OFI_GUION=g0.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$P" p1.hpre > "$T/g0.txt" 2>&1
-pos() { grep -o " $1=[0-9]*,[0-9]*" "$T/g0.txt" | head -1 | cut -d= -f2 | tr , ' '; }
-pest() { grep -m1 'cinta:' "$T/g0.txt" | grep -o "$1=[0-9]*" | cut -d= -f2; }
+# (la cara clásica de Hispa-Pentium: los menús desplegables y la barra de
+# herramientas, donde diga el programa, no en puntos fijos: pruebas_menus.sh)
+. "$AQUI/pruebas_menus.sh"
+: > g0.txt; OFI_GUION=g0.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$P" p1.hpre > "$T/g0.txt" 2>&1
+menus_lee "$T/g0.txt"
 read -r VX VY VE <<< "$(grep -m1 'presenta: vista' "$T/g0.txt" | awk '{print $3, $4, $5}')"
 px() { echo $((VX + $1 * VE / 10000)); }
 py() { echo $((VY + $1 * VE / 10000)); }
@@ -91,10 +89,10 @@ cp p1.hpre ed.hpre
   echo "doble $(px 200) $(py 172)"                     # en «Lo primero»: escribir
   echo "tecla fin"; echo "tecla ret"; echo "escribe Más cosas: ñ, \\ y @"
   echo "tecla esc"; echo "tecla esc"
-  echo "clic $(pest 'A&ñadir') 19"; echo "clic $(pos 136)"; echo "elige 6"   # una estrella
+  orden 136; echo "elige 6"                            # Insertar > Forma...: una estrella
   echo "arrastra $(px 480) $(py 270) $(px 780) $(py 380)"
   echo "captura ed-estrella"
-  echo "clic $(pest '&Diseño') 19"; echo "clic $(pos 145)"; echo "elige 2"    # el tema «Mar»
+  orden 145; echo "elige 2"                            # Diapositiva > Tema...: «Mar»
   echo "tecla ctrl-z"; echo "tecla ctrl-y"
   echo "tecla ctrl-g"
   echo "captura ed-claro-1280"
@@ -108,13 +106,13 @@ else ko "en la ventana: $(grep -E 'Más cosas|Estrella|tema' <<< "$v" | head -3 
 # el clasificador: la 1 arrastrada detrás de la 3
 cp p1.hpre cl.hpre
 {
-  echo "clic $(pest '&Ver') 19"; echo "clic $(pos 160)"; echo "captura clasificador"
+  orden 160; echo "captura clasificador"                 # Ver > Clasificador
 } > g2.txt
 OFI_GUION=g2.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$P" cl.hpre > "$T/g2.txt" 2>&1
 convert "$T/cap/clasificador.ppm" "$T/clas.png" 2> /dev/null
 # (dónde caen las miniaturas: la rejilla se calcula igual que en el programa; se buscan en la captura las tres primeras por su marco)
 {
-  echo "clic $(pest '&Ver') 19"; echo "clic $(pos 160)"
+  orden 160
   echo "arrastra 175 171 800 171"; echo "tecla ctrl-g"; echo "captura clasificador2"
 } > g2.txt
 OFI_GUION=g2.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$P" cl.hpre > "$T/g2.txt" 2>&1
@@ -140,6 +138,32 @@ if grep -q "copia de recuperación" "$T/g4.txt" && [ "$ncop" -ge 1 ] && grep -q 
    && [ -z "$(asan "$T/g5.txt")" ]; then
   ok "el guardado automático (la copia a los 5 s), cerrado de golpe (código $cod), la recuperación y Ctrl+G: rec.hpre lleva lo escrito"
 else ko "la recuperación: copias $ncop; $(grep -m3 'copia\|recuper\|guardado' "$T/g4.txt" "$T/g5.txt" | paste -sd '|')$(asan "$T/g5.txt")"; fi
+# ---- 6. los menús y la barra de herramientas ----
+menus_prueba presenta p1.hpre
+# los grises y las marcas «» », y elegir con el teclado (Alt+letra y la opción)
+printf 'tecla alt-e\nelige -1\ntecla alt-v\nelige 1\ntecla alt-v\nelige -1\n' > gm1.txt
+OFI_GUION=gm1.txt OFI_VENTANA=1024x700 "$P" p1.hpre > "$T/gm1.txt" 2>&1
+g=$(grises "$T/gm1.txt" 1); o2=$(opciones "$T/gm1.txt" 2); o3=$(opciones "$T/gm1.txt" 3)
+if [ -n "$g" ] && [ $((g & 0x1b)) = $((0x1b)) ] && grep -q '^» Normal|Clasificador de diapositivas|» Notas del orador' <<< "$o2" \
+   && grep -q 'elegido «Clasificador de diapositivas»' "$T/gm1.txt" && grep -q '^Normal|» Clasificador de diapositivas' <<< "$o3" && [ -z "$(asan "$T/gm1.txt")" ]; then
+  ok "los menús con el teclado: Alt+E (en gris Deshacer, Rehacer, Cortar y Copiar: $g), Alt+V con «» Normal», elegir «Clasificador» y verlo marcado"
+else ko "los menús con el teclado: grises «$g», Ver «$o2» y luego «$o3»$(asan "$T/gm1.txt")"; fi
+# la barra: «▶ Pase» y la negrita (en un cuadro elegido); y lo que no cabe, en «»» (a 500 de ancho)
+{ echo "clic $(barra 157)"; echo "tecla esc"; echo "clic 110 235"; echo "doble $(px 200) $(py 172)"; echo "tecla ctrl-e"; echo "clic $(barra 123)"
+  echo "tecla esc"; echo "tecla esc"; echo "tecla ctrl-g"; } > gm2.txt
+cp p1.hpre ba.hpre
+OFI_GUION=gm2.txt OFI_VENTANA=1024x700 "$P" ba.hpre > "$T/gm2.txt" 2>&1
+: > gm3.txt; OFI_GUION=gm3.txt OFI_VENTANA=500x400 "$P" p1.hpre > "$T/gm3.txt" 2>&1
+fu=$(grep -a -m1 ': barra: ' "$T/gm3.txt" | grep -o 'fuera=[0-9]*,[0-9]*' | head -1 | cut -d= -f2 | tr , ' ')
+printf 'clic %s\nelige -1\n' "$fu" > gm4.txt
+OFI_GUION=gm4.txt OFI_VENTANA=500x400 "$P" p1.hpre > "$T/gm4.txt" 2>&1
+k=$(opciones "$T/gm4.txt" 1 | tr '|' '\n' | grep -n 'Pase' | head -1 | cut -d: -f1)
+[ -n "$k" ] && printf 'clic %s\nelige %d\ntecla esc\n' "$fu" $((k - 1)) > gm4.txt && OFI_GUION=gm4.txt OFI_VENTANA=500x400 "$P" p1.hpre > "$T/gm4.txt" 2>&1
+n0=$(unzip -p p1.hpre lamina.txt 2> /dev/null | grep -c '^estilo 1'); n1=$(unzip -p ba.hpre lamina.txt 2> /dev/null | grep -c '^estilo 1')
+if grep -q "pase desde 1" "$T/gm2.txt" && [ "$n1" -gt "$n0" ] && [ -n "$fu" ] && [ -n "$k" ] && grep -q "pase desde 1" "$T/gm4.txt" \
+   && [ -z "$(asan "$T/gm2.txt")$(asan "$T/gm4.txt")" ]; then
+  ok "la barra de herramientas: «▶ Pase» hace el pase y la negrita se pone; a 500 de ancho lo que no cabe va a «»» y desde allí se hace el pase"
+else ko "la barra: pase «$(grep -c 'pase desde' "$T/gm2.txt")», en negrita $n0 y luego $n1, «»» en «$fu», opción «$k»$(asan "$T/gm2.txt")$(asan "$T/gm4.txt")"; fi
 # las capturas para mirar: oscuro, y a 800×546
 printf 'clic 110 235\ncaptura oscuro-1280\n' > g6.txt
 OFI_GUION=g6.txt OFI_VENTANA=1024x700 OFI_TEMA=oscuro "$P" ed.hpre > "$T/g6.txt" 2>&1

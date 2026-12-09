@@ -137,7 +137,7 @@ else ko "los errores: «$z» «$z2»"; fi
 
 # ---- 2. la ventana ----
 png() { for f in "$@"; do [ -f "$T/cap/$f.ppm" ] && { pnmtopng "$T/cap/$f.ppm" > "$T/png/$f.png" 2> /dev/null || convert "$T/cap/$f.ppm" "$T/png/$f.png" 2> /dev/null; }; done; }
-# (sin base: la bienvenida; el ejemplo desde el menú ☰ (F10): la 3.ª opción)
+# (sin base: la bienvenida; el ejemplo desde el menú Archivo (F10): la 3.ª opción)
 cat > g1.txt << 'EOF'
 captura d-bienvenida
 tecla f10
@@ -188,7 +188,7 @@ EOF
 OFI_GUION=$T/w/g1.txt OFI_VENTANA=1024x700 lim "$D" > v1.txt 2>&1
 EJ="$T/w/C:/DOCUMENT/Ejemplo de Datos.sqlite"
 if grep -q "^datos: base C:\\\\DOCUMENT\\\\Ejemplo de Datos.sqlite (1 tablas, 1 consultas)" v1.txt && [ -s "$EJ" ] && [ -s "$T/cap/d-bienvenida.ppm" ]; then
-  ok "la ventana sin base: la bienvenida; «Una base de ejemplo» (menú ☰) la hace en Documentos y la abre"
+  ok "la ventana sin base: la bienvenida; «Una base de ejemplo» (menú Archivo, con F10) la hace en Documentos y la abre"
 else ko "la bienvenida y el ejemplo: $(grep -E '^datos: (base|aviso)' v1.txt | head -3 | paste -sd '|')$(asan v1.txt)"; fi
 if grep -q "^datos: registro nuevo (Nombre = «Zoe»): 13 registros" v1.txt && grep -q "^datos: no vale «abc» en Cuota: no es una cantidad" v1.txt \
    && grep -q "^datos: deshecho el registro nuevo: 12 registros" v1.txt; then
@@ -229,6 +229,24 @@ OFI_CARPETA=$T/cfg-vacia OFI_GUION=$T/w/g3.txt OFI_VENTANA=800x600 lim "$D" > v3
 if [ -s "$T/cap/d-800-bienvenida.ppm" ] && ! grep -q "^datos: base" v3.txt && [ -z "$(asan v3.txt)" ]; then
   ok "la bienvenida a 800 × 600 (sin base abierta)"
 else ko "la bienvenida a 800 × 600: $(grep -E '^datos: ' v3.txt | head -3 | paste -sd '|')$(asan v3.txt)"; fi
+# ---- 3. los menús y la barra de herramientas (pruebas_menus.sh) ----
+. "$AQUI/pruebas_menus.sh"
+menus_lee v1.txt
+P=$D
+menus_prueba datos ""
+# los grises y las marcas; el formulario con el teclado (Alt+V y su opción) y la barra
+{ echo "tecla alt-e"; echo "elige -1"; echo "tecla alt-v"; echo "elige 1"; echo "tecla alt-v"; echo "elige -1"; echo "clic $(barra 24)"; } > gm1.txt
+OFI_GUION=$T/w/gm1.txt OFI_VENTANA=1024x700 lim "$D" > vm1.txt 2>&1
+g=$(grises vm1.txt 1); o2=$(opciones vm1.txt 2); o3=$(opciones vm1.txt 3)
+if [ -n "$g" ] && [ $((g & 0x3)) = 3 ] && grep -q '^» Hoja de datos (Ctrl+1)|Formulario (Ctrl+2)|' <<< "$o2" && grep -q '^Hoja de datos (Ctrl+1)|» Formulario (Ctrl+2)|' <<< "$o3" \
+   && [ "$(grep -c '^datos: vista formulario' vm1.txt)" = 1 ] && grep -q '^datos: vista hoja' vm1.txt && [ -z "$(asan vm1.txt)" ]; then
+  ok "los menús con el teclado: Alt+E (Deshacer y Rehacer en gris: $g), Alt+V «» Hoja de datos», elegir «Formulario» y verlo marcado; «Hoja de datos» de la barra"
+else ko "los menús de Datos: grises «$g», Ver «$o2» y «$o3»; $(grep '^datos: vista' vm1.txt | paste -sd '|')$(asan vm1.txt)"; fi
+# la ayuda del menú «?», también sin base abierta
+printf 'clic %s %s\nelige 0\n' "$(mx '&?')" "$MY" > gm2.txt
+OFI_CARPETA=$T/cfg-vacia OFI_GUION=$T/w/gm2.txt OFI_VENTANA=800x600 lim "$D" > vm2.txt 2>&1
+if grep -q 'cuadro «Las teclas de Datos»' vm2.txt && ! grep -q "^datos: base" vm2.txt && [ -z "$(asan vm2.txt)" ]; then ok "«?» > «Ayuda» sin base abierta: el cuadro de las teclas"
+else ko "la ayuda sin base: $(grep -E 'cuadro|elegido' vm2.txt | paste -sd '|')$(asan vm2.txt)"; fi
 png $(cd "$T/cap" && ls d-*.ppm | sed 's/\.ppm$//')
 echo "  (las capturas: $T/png)"
 echo "== Datos: $nok bien, $fail mal"

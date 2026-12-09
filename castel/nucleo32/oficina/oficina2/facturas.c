@@ -44,6 +44,86 @@ enum { P_FACTURAS, P_CLIENTES, P_PRODUCTOS, P_EMPRESA, P_VER };
 
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define SEP { .tipo = UB_SEPARA }
+#ifdef OFI_CLASICA
+#define DONDE_EMPRESA "menú Empresa"
+#define EN_EMPRESA "el menú Empresa"
+#define DONDE_VER "menú Ver"
+/* (la cara clásica de Hispa-Pentium, ap_clasica.c: los menús desplegables
+ * como los de Pluma 2, con sus atajos, y debajo una barra de herramientas;
+ * lo que se ve, las facturas, los clientes, los productos o la empresa, se
+ * elige en «Ver» (o con el menú de cada cosa), y no con la pestaña) */
+enum { O_VISTA_FAC = 200, O_VISTA_CLI, O_VISTA_PRO, O_VISTA_EMP };
+static int vista_fac = P_FACTURAS;
+#define VISTA vista_fac
+#define M(i, t, ro) { .id = (i), .tipo = (t), .rotulo = (ro) }
+static ui_boton m_archivo[] = {
+	M(O_NUEVO_LIBRO, UB_BOTON, "Libro nuevo (otra empresa)..."), M(O_ABRIR, UB_BOTON, "Abrir otro libro... (Ctrl+A)"),
+	M(O_GUARDAR, UB_BOTON, "Guardar (Ctrl+G)"), M(O_GUARDAR_COMO, UB_BOTON, "Guardar como... (Ctrl+Mayús+G)"), SEP,
+	M(O_PDF, UB_BOTON, "La factura en PDF (Ctrl+P)"), M(O_IMPRIMIR, UB_BOTON, "Imprimir la factura..."),
+	M(O_CSV, UB_BOTON, "El libro de facturas emitidas (CSV)..."), SEP, M(AP_SALIR, UB_BOTON, "Salir"),
+};
+static ui_boton m_edicion[] = {
+	M(O_DESHACER, UB_BOTON, "Deshacer (Ctrl+Z)"), M(O_REHACER, UB_BOTON, "Rehacer (Ctrl+Y)"),
+};
+static ui_boton m_ver[] = {
+	M(O_VISTA_FAC, UB_CONMUTA, "Facturas"), M(O_VISTA_CLI, UB_CONMUTA, "Clientes"), M(O_VISTA_PRO, UB_CONMUTA, "Productos"),
+	M(O_VISTA_EMP, UB_CONMUTA, "La empresa y las series"), SEP, M(O_VER_TODAS, UB_CONMUTA, "Todas las facturas"),
+	M(O_VER_PEND, UB_CONMUTA, "Solo las pendientes de cobro"), M(O_VER_COBR, UB_CONMUTA, "Solo las cobradas"),
+};
+static ui_boton m_fact[] = {
+	M(O_NUEVA, UB_BOTON, "Factura nueva (Ctrl+U)"), M(O_CAMBIA_F, UB_BOTON, "Cambiar los datos... (Intro)"),
+	M(O_EMITIR, UB_BOTON, "Emitir (Ctrl+E)"), M(O_RECTIFICA, UB_BOTON, "Rectificar..."), SEP,
+	M(O_LINEA_NUEVA, UB_BOTON, "Añadir una línea... (Ctrl+L)"), M(O_LINEA_CAMBIA, UB_BOTON, "Cambiar la línea..."),
+	M(O_LINEA_QUITA, UB_BOTON, "Quitar la línea (Supr)"), SEP, M(O_COBRADA, UB_CONMUTA, "Cobrada"), SEP,
+	M(O_QUITA_F, UB_BOTON, "Quitar el borrador"),
+};
+static ui_boton m_cli[] = {
+	M(O_CLI_NUEVO, UB_BOTON, "Cliente nuevo... (Ctrl+U)"), M(O_CLI_CAMBIA, UB_BOTON, "Cambiar el cliente... (Intro)"),
+	M(O_CLI_QUITA, UB_BOTON, "Quitar el cliente"), SEP, M(O_CLI_FACTURA, UB_BOTON, "Una factura para este cliente..."),
+};
+static ui_boton m_pro[] = {
+	M(O_PRO_NUEVO, UB_BOTON, "Producto nuevo... (Ctrl+U)"), M(O_PRO_CAMBIA, UB_BOTON, "Cambiar el producto... (Intro)"),
+	M(O_PRO_QUITA, UB_BOTON, "Quitar el producto"),
+};
+static ui_boton m_emp[] = {
+	M(O_EMPRESA, UB_BOTON, "Datos de la empresa..."), M(O_LOGO, UB_BOTON, "Logotipo..."), M(O_LOGO_QUITA, UB_BOTON, "Sin logotipo"), SEP,
+	M(O_SERIE, UB_BOTON, "Serie nueva..."), M(O_COMPRUEBA, UB_BOTON, "Comprobar la numeración"),
+};
+static ui_boton m_ayuda[] = {
+	M(AP_AYUDA, UB_BOTON, "Ayuda: las teclas (F1)"), SEP, M(AP_OPCION + 3, UB_BOTON, "Acerca de Facturas"),
+};
+#undef M
+/* la barra de herramientas */
+static ui_boton rapidos[] = {
+	B(O_NUEVO_LIBRO, UB_BOTON, IC_NUEVO, "Un libro de facturas nuevo (otra empresa)", NULL),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir otro libro de facturas (Ctrl+A)", NULL),
+	B(O_GUARDAR, UB_BOTON, IC_GUARDAR, "Guardar (Ctrl+G)", NULL), SEP,
+	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir la factura", NULL),
+	B(O_PDF, UB_BOTON, IC_PDF, "La factura en PDF, al lado del libro, al momento (Ctrl+P)", NULL), SEP,
+	B(O_DESHACER, UB_BOTON, IC_DESHACER, "Deshacer (Ctrl+Z): sin límite", NULL), B(O_REHACER, UB_BOTON, IC_REHACER, "Rehacer (Ctrl+Y)", NULL), SEP,
+	B(O_NUEVA, UB_BOTON, IC_NADA, "Una factura nueva, en borrador: el número se le pone al emitirla (Ctrl+U)", "Nueva"),
+	B(O_EMITIR, UB_BOTON, IC_NADA, "Emitir el borrador: se le pone su número y la fecha de hoy, y ya no se podrá cambiar (Ctrl+E)", "Emitir"),
+	B(O_LINEA_NUEVA, UB_BOTON, IC_TABLA, "Añadir una línea (un producto o lo que sea) (Ctrl+L)", NULL),
+	B(O_COBRADA, UB_CONMUTA, IC_NADA, "Cobrada (con la fecha de hoy) o pendiente de cobro", "Cobrada"), SEP,
+	B(O_VISTA_FAC, UB_CONMUTA, IC_NADA, "Ver las facturas", "Facturas"), B(O_VISTA_CLI, UB_CONMUTA, IC_NADA, "Ver los clientes", "Clientes"),
+	B(O_VISTA_PRO, UB_CONMUTA, IC_NADA, "Ver los productos", "Productos"),
+	B(O_VISTA_EMP, UB_CONMUTA, IC_NADA, "Ver la empresa: sus datos, el logotipo y las series", "Empresa"),
+};
+#undef B
+#undef SEP
+#define NP(a) ((int)(sizeof a / sizeof a[0]))
+static ui_pestana pestanas[] = {
+	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
+	{ "Fac&turas", m_fact, NP(m_fact) }, { "&Clientes", m_cli, NP(m_cli) }, { "&Productos", m_pro, NP(m_pro) },
+	{ "E&mpresa", m_emp, NP(m_emp) }, { "&?", m_ayuda, NP(m_ayuda) },
+};
+/* lo que se ve con cada menú (lo de las facturas, de los clientes...) */
+static const int vista_del_menu[] = { -1, -1, -1, P_FACTURAS, P_CLIENTES, P_PRODUCTOS, P_EMPRESA, -1 };
+#else
+#define VISTA A.cinta.activa
+#define DONDE_EMPRESA "pestaña Empresa"
+#define EN_EMPRESA "la pestaña Empresa"
+#define DONDE_VER "pestaña Ver"
 static ui_boton c_fact[] = {
 	B(O_NUEVA, UB_BOTON, IC_NUEVO, "Una factura nueva, en borrador: el número se le pone al emitirla (Ctrl+U)", "Nueva"),
 	B(O_CAMBIA_F, UB_BOTON, IC_NADA, "Cambiar la fecha de la operación, el cliente, la retención o la forma de pago del borrador; de una emitida, solo el cobro (Intro)", "Datos"),
@@ -106,6 +186,8 @@ static ui_pestana pestanas[] = {
 	{ "&Facturas", c_fact, NP(c_fact) }, { "&Clientes", c_cli, NP(c_cli) }, { "&Productos", c_pro, NP(c_pro) },
 	{ "&Empresa", c_emp, NP(c_emp) }, { "&Ver", c_ver, NP(c_ver) },
 };
+
+#endif
 
 /* ---- lo de cada día ---- */
 static void hoy_iso(char *d)
@@ -493,7 +575,7 @@ static void libro_nuevo(void)
 	foto_inicial();
 	rehaz_vista();
 	titulo();
-	ap_avisa("Libro nuevo: ponga los datos de la empresa (pestaña Empresa) y guárdelo con su nombre");
+	ap_avisa("Libro nuevo: ponga los datos de la empresa (" DONDE_EMPRESA ") y guárdelo con su nombre");
 }
 
 static void sale_ya(void)
@@ -850,7 +932,7 @@ static void dlg_factura(int nueva, int cliente)
 			ser_de[n_ser_op++] = i;
 		}
 	if (!n_ser_op) {
-		ap_avisa("No hay ninguna serie de facturas: haga una en la pestaña Empresa");
+		ap_avisa("No hay ninguna serie de facturas: haga una en " EN_EMPRESA);
 		return;
 	}
 	/* (auditoría 06/12/2026) la de la operación (vacía: la de la factura) */
@@ -1595,7 +1677,7 @@ static void orden(int id)
 	case O_CLI_FACTURA:
 		if (sel_c < 0 || sel_c >= L.nc)
 			break;
-		A.cinta.activa = P_FACTURAS;
+		VISTA = P_FACTURAS;
 		dlg_factura(1, L.c[sel_c].id);
 		break;
 	case O_PRO_NUEVO: dlg_producto(1); break;
@@ -1631,10 +1713,19 @@ static void orden(int id)
 	}
 	case O_VER_TODAS: case O_VER_PEND: case O_VER_COBR:
 		filtro = id - O_VER_TODAS;
+#ifdef OFI_CLASICA
+		VISTA = P_FACTURAS;
+#endif
 		rehaz_vista();
 		prim_f = 0;
 		ap_avisa(filtro == 0 ? "Todas las facturas" : filtro == 1 ? "Solo las pendientes de cobro" : "Solo las cobradas");
 		break;
+#ifdef OFI_CLASICA
+	case O_VISTA_FAC: case O_VISTA_CLI: case O_VISTA_PRO: case O_VISTA_EMP:
+		VISTA = id - O_VISTA_FAC;
+		dice("facturas: se ve %d", VISTA);
+		break;
+#endif
 	}
 	A.sucio = 1;
 }
@@ -1666,6 +1757,9 @@ static void estado_cinta(void)
 			case O_PRO_CAMBIA: case O_PRO_QUITA: b->apagado = sel_p < 0 || sel_p >= L.np; break;
 			case O_LOGO_QUITA: b->apagado = !L.e.logo[0]; break;
 			case O_VER_TODAS: case O_VER_PEND: case O_VER_COBR: b->activo = filtro == b->id - O_VER_TODAS; break;
+#ifdef OFI_CLASICA
+			case O_VISTA_FAC: case O_VISTA_CLI: case O_VISTA_PRO: case O_VISTA_EMP: b->activo = VISTA == b->id - O_VISTA_FAC; break;
+#endif
 			}
 		}
 	}
@@ -1704,6 +1798,12 @@ static void texto(int x, int y, int an, const char *s, u32 c, int neg, int dcha)
 	char t[600];
 	int w;
 
+#ifdef OFI_CLASICA
+	/* (sin sitio, nada: en una ventana de 800 × 600 la columna del cliente
+	 * no cabe y se montaba encima del total) */
+	if (an < 0)
+		return;
+#endif
 	copia(t, s, sizeof t);
 	if (an > 0)
 		corta(t, an, neg);
@@ -1795,7 +1895,7 @@ static void pinta_facturas(int y0, int y1)
 		prim_f = 0;
 	lz_recorte(&A.l, x + 1, ly, an - 2, al - fila - 2);
 	if (!n_vis)
-		texto(x + pad, ly + ui_esc(16) + B, an - 2 * pad, L.nf ? "Ninguna con este filtro (pestaña Ver)" : "Aún no hay facturas: «Nueva» (Ctrl+U)", UI_TINTA_GRIS, 0, 0);
+		texto(x + pad, ly + ui_esc(16) + B, an - 2 * pad, L.nf ? "Ninguna con este filtro (" DONDE_VER ")" : "Aún no hay facturas: «Nueva» (Ctrl+U)", UI_TINTA_GRIS, 0, 0);
 	for (k = prim_f; k < n_vis && k < prim_f + ln_vis + 1; k++) {
 		fa_totales tt;
 		int yy = ly + (k - prim_f) * fila, el = vis[k] == sel_f, by = yy + (fila - U) / 2 + B;
@@ -2212,7 +2312,7 @@ static void pinta_empresa(int y0, int y1)
 
 static void pinta(void)
 {
-	int y0, y1, p = A.cinta.activa;
+	int y0, y1, p = VISTA;
 	char est[400], a[48], b[48], nbt[40];
 	fa_cent pend = 0, ano = 0;
 	int i, na = ano_de_hoy(), nb = 0;
@@ -2264,7 +2364,7 @@ static int en_lista(int x, int y)
 
 static void raton(const so_suceso *s)
 {
-	int id, k, p = A.cinta.activa;
+	int id, k, p = VISTA;
 
 	if (ap_raton_cinta(s, &id)) {
 		if (id == AP_AYUDA)
@@ -2313,7 +2413,7 @@ static void raton(const so_suceso *s)
 
 static void mueve(int d)
 {
-	int p = A.cinta.activa;
+	int p = VISTA;
 
 	if (p == P_CLIENTES) {
 		sel_c += d;
@@ -2353,10 +2453,18 @@ static void mueve(int d)
 static void tecla(const so_suceso *s)
 {
 	u32 t = s->tecla;
-	int p = A.cinta.activa;
+	int p = VISTA;
 
 	if (ap_tecla_cinta(s))
 		return;
+#ifdef OFI_CLASICA
+	/* Ctrl+Tab y Ctrl+Mayús+Tab: lo siguiente del menú «Ver» */
+	if (t == SO_T_CTRL_TAB || (t == SO_TAB && (s->mods & SO_CON_CONTROL))) {
+		VISTA = (VISTA + ((s->mods & SO_CON_MAYUS) ? 3 : 1)) % 4;
+		A.sucio = 1;
+		return;
+	}
+#endif
 	if (s->mods & SO_CON_CONTROL) {
 		switch (t) {
 		/* (los de toda la oficina, como en Pluma: U nuevo, A abrir, G guardar) */
@@ -2400,7 +2508,12 @@ static void tecla(const so_suceso *s)
 			orden(O_LINEA_QUITA);
 		break;
 	case SO_T_F1:
-		ap_aviso_cuadro("Facturas", "Ctrl+U nueva (en borrador), Ctrl+E emitirla (después ya no se cambia), Intro cambiar, Ctrl+L añadir una línea, Supr quitarla, ← y → elegir la línea, Ctrl+P el PDF, Ctrl+G guardar, Ctrl+A abrir, Ctrl+Z y Ctrl+Y deshacer y rehacer (sin límite). Ctrl+Tab la pestaña siguiente.");
+		ap_aviso_cuadro("Facturas", "Ctrl+U nueva (en borrador), Ctrl+E emitirla (después ya no se cambia), Intro cambiar, Ctrl+L añadir una línea, Supr quitarla, ← y → elegir la línea, Ctrl+P el PDF, Ctrl+G guardar, Ctrl+A abrir, Ctrl+Z y Ctrl+Y deshacer y rehacer (sin límite). "
+#ifdef OFI_CLASICA
+				"Ctrl+Tab: lo siguiente del menú Ver (las facturas, los clientes, los productos, la empresa). Alt y la letra subrayada, o F10: los menús.");
+#else
+				"Ctrl+Tab la pestaña siguiente.");
+#endif
 		break;
 	}
 }
@@ -2411,6 +2524,11 @@ static void menu(const so_suceso *s)
 		ui_pestana *pe = &A.cinta.p[A.cinta.activa];
 		int k = A.fuera_orden[s->opcion];
 
+#ifdef OFI_CLASICA
+		/* (lo de un menú de cosas, con esas cosas a la vista) */
+		if (A.cinta.activa >= 0 && A.cinta.activa < NP(vista_del_menu) && vista_del_menu[A.cinta.activa] >= 0)
+			VISTA = vista_del_menu[A.cinta.activa];
+#endif
 		if (k >= 0 && k < pe->n)
 			orden(pe->b[k].id);
 	} else if (s->etiqueta == AP_ETIQ_MENU) {
@@ -2834,8 +2952,12 @@ int ofi_principal(const char *args)
 	if (hecho)
 		return n;
 	ap_mira_args(args);
+#ifdef OFI_CLASICA
+	n = ap_rapidos(rapidos, NP(rapidos));
+#else
 	memset(rapidos + 4, 0, sizeof rapidos - 4 * sizeof rapidos[0]);
 	n = ap_rapidos(rapidos, 4);
+#endif
 	if (!ap_inicia("facturas", "Facturas", 1180, 720))
 		return 1;
 	so_maximiza(A.v);
@@ -2892,7 +3014,7 @@ int ofi_principal(const char *args)
 	} else {
 		fa_libro_nuevo(&L, ano_de_hoy());
 		foto_inicial();
-		ap_avisa("Un libro de facturas nuevo: empiece por los datos de la empresa (pestaña Empresa)");
+		ap_avisa("Un libro de facturas nuevo: empiece por los datos de la empresa (" DONDE_EMPRESA ")");
 	}
 	rehaz_vista();
 	if (sel_f < 0 && n_vis)
@@ -2910,6 +3032,10 @@ int ofi_principal(const char *args)
 		}
 		if (ap_cuadro_suceso(&s))
 			continue;
+#ifdef OFI_CLASICA
+		if (ap_menu_suceso(&s))
+			continue;
+#endif
 		switch (s.clase) {
 		case SO_TECLA: tecla(&s); break;
 		case SO_BAJA:

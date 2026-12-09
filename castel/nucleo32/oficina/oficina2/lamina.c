@@ -502,7 +502,7 @@ void lam_disposicion(lam_doc *d, int pag, int disp, const char *titulo, const ch
 				o->grosor = 1;
 				o->color = 0x3D4652;
 				o->tam = 18;
-				lam_obj_pon_texto(o, "Imagen: «Añadir» › «Imagen»");
+				lam_obj_pon_texto(o, LAM_TXT_IMAGEN);
 			}
 		}
 		break;

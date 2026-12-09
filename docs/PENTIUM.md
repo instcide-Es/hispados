@@ -15785,19 +15785,31 @@ abrir, Ctrl+G guardar, Ctrl+Z y Ctrl+Y, Ctrl+N, K y S) y la ayuda con F1.
 
 **La cara.** Hispa-Pentium es la gama de Windows XP: los programas llevan el tema clásico de la
 oficina de 32 bits (los colores, la letra de 13 puntos, los cuadros y la barra de estado de Pluma 2
-y Cuentas 2), no el plano con tema oscuro de Hispa-64. La «cinta» de cada programa se pinta como
-**una fila de fichas** (Archivo, Inicio, Añadir...: se cambia con un clic, con Alt+letra o con
-Ctrl+Tab) y, debajo, **la barra de herramientas de esa ficha** con los iconos de la oficina y su
-rótulo; a la derecha, lo de siempre a mano (guardar, deshacer, rehacer, PDF) y «Menú» (F10). La
-ficha elegida va en negrita y con su raya (la forma, no el color); lo que no cabe a 800 x 600 pasa
-a «»». En una pantalla de 1024 o menos, la ventana se abre maximizada.
+y Cuentas 2), no el plano con tema oscuro de Hispa-64. Desde la 0.8.23 se manejan **como Pluma 2**
+(antes, con fichas): arriba, **la barra de menús desplegables** (`&Archivo|&Edición|&Ver|&Insertar|
+&Formato|...|&?`, con los nombres de Pluma donde valen y los propios de cada uno: «Diapositiva» y
+«Presentación», «Objeto» (la forma o el marco elegido), «Marcos» y «Página», «Facturas», «Clientes», «Productos» y «Empresa», «Registros»,
+«Tabla» y «Consultas», «Ir» y «Formulario»), que se abren con el ratón, con **Alt y la letra
+subrayada** o con **F10**, y con ← y → se pasa de uno a otro; cada opción lleva su atajo
+(«Guardar (Ctrl+G)»), lo que no se puede hacer ahora sale en gris y lo encendido con «» » delante
+(la forma, no el color). Debajo, **la barra de herramientas** fija, con los iconos de la oficina
+(en Presentaciones y Publicaciones, dos filas como en Pluma: la de siempre y la de formato, con la
+letra y el tamaño); lo que no cabe a 800 x 600 pasa a «»». Los atajos son los de Pluma: Ctrl+U
+nuevo, Ctrl+A abrir, Ctrl+G guardar (Ctrl+Mayús+G, como), Ctrl+P imprimir, Ctrl+Z y Ctrl+Y,
+Ctrl+X/C/V, Ctrl+N, Ctrl+K y Ctrl+S, Ctrl+Q/T/D/J para alinear, Ctrl+B buscar. En Facturas lo que se
+ve (las facturas, los clientes, los productos o la empresa) se elige en «Ver» (o con Ctrl+Tab), y
+los menús de cada cosa la enseñan. En una pantalla de 1024 o menos, la ventana se abre maximizada.
 
 **Cómo está hecho** (`castel/nucleo32/oficina/oficina2/`):
 
 ```
 ap.h, ap_clasica.c     lo común de los cinco (la ventana, la cinta, los cuadros, los avisos, la
                        hora, los ajustes), con la cara clásica: la versión de aquí de
-                       nucleo64/programas/accesorios/ap.c, toda sobre so.h (vale en el anfitrión)
+                       nucleo64/programas/accesorios/ap.c, toda sobre so.h (vale en el anfitrión);
+                       las pestañas de la cinta de cada programa (con OFI_CLASICA, sus menús)
+                       son los menús desplegables, y sus rápidos la barra de herramientas
+                       (AP_FILA: la segunda fila); lo elegido le llega como siempre
+                       (ap_menu_suceso: AP_ETIQ_FUERA, AP_ETIQ_MENU, F1 o cerrar)
 hoy_clasica.c          la carpeta de la oficina y el guardado automático, sin POSIX
 o64.[ch]               letras, deshacer, escribir de una vez, abrir y guardar, el PDF, imprimir
 lamina*.c              las láminas de Presentaciones y Publicaciones (.HPRE/.HPUB, ODP, PPTX)
@@ -15806,7 +15818,9 @@ libc/                  la biblioteca de C pequeña del anillo 3: printf con %f, 
                        strtod, strtol, qsort, stdio sobre so.h, la hora, mkdir, stat...;
                        sqlite_pentium.c: SQLite sin sistema debajo
 hacer.sh PROGRAMA SALIDA [pentium|anfitrion|asan]      paquete.sh PROGRAMA SALIDA
-pruebas_presenta.sh _publica _facturas _datos          haz_iconos.py, *32.png, leeme/
+pruebas_presenta.sh _publica _facturas _datos _lector  haz_iconos.py, *32.png, leeme/
+pruebas_menus.sh       lo común de las pruebas para los menús y la barra (dónde dice el programa
+                       que está cada cosa: «PROG: menús:», «PROG: menú N ...:», «PROG: barra:»)
 ```
 
 - **`oficina/comun`** es ahora la de Hispa-64 (más las cuatro cosas de la 0.8.18 a la 0.8.20):
@@ -15840,7 +15854,7 @@ Facturas 2, que si el libro es del Facturas de Hispa-386 (otro formato) se lo pa
 
 **Lo que falta**: abrir en los nuevos los `.PRE`, `.PUB`, `.BDD` y `.FAC` de Hispa-386
 (convertirlos); `.ODG` y `.PUB` de Publisher en Publicaciones; imprimir (cuando haya impresoras);
-menús desplegables de verdad si se prefieren a las fichas; las letras de la colección de Hispa-64
+las letras de la colección de Hispa-64
 (aquí, las DejaVu y las del usuario); probar en el TravelMate de verdad.
 
 ## 14 novemtricies. La retrocompatibilidad de la oficina: cada gama abre lo de las anteriores (rama oficina-pentium, «(RETRO)», 09/12/2026)
