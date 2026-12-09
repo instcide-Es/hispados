@@ -1064,6 +1064,72 @@ static void deshace(int rehacer)
 /* ---- la cinta ---- */
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define S { .tipo = UB_SEPARA }
+#ifdef OFI_CLASICA
+#define DONDE_TABLA "Con el menú «Tabla»"
+#define DONDE_TABLA_C "menú Tabla"
+#define DONDE_BASE "menú Archivo"
+/* (la cara clásica de Hispa-Pentium, ap_clasica.c: los menús desplegables
+ * como los de Pluma 2, con sus atajos, y debajo una barra de herramientas) */
+#define M(i, t, ro) { .id = (i), .tipo = (t), .rotulo = (ro) }
+static ui_boton m_archivo[] = {
+	M(O_NUEVA_BASE, UB_BOTON, "Base nueva..."), M(O_ABRIR, UB_BOTON, "Abrir una base... (Ctrl+A)"),
+	M(O_EJEMPLO, UB_BOTON, "Una base de ejemplo"), S, M(O_IMPORTAR, UB_BOTON, "Importar un CSV..."),
+	M(O_EXPORTAR, UB_BOTON, "Exportar a CSV... (Ctrl+Mayús+E)"), S, M(O_INFORME, UB_BOTON, "Informe en PDF... (Ctrl+P)"),
+	M(O_IMPRIMIR, UB_BOTON, "Imprimir el informe..."), S, M(AP_SALIR, UB_BOTON, "Salir"),
+};
+static ui_boton m_edicion[] = {
+	M(O_DESHACER, UB_BOTON, "Deshacer (Ctrl+Z)"), M(O_REHACER, UB_BOTON, "Rehacer (Ctrl+Y)"), S,
+	M(O_BUSCAR, UB_BOTON, "Buscar en el campo... (Ctrl+B)"),
+};
+static ui_boton m_ver[] = {
+	M(O_HOJA, UB_CONMUTA, "Hoja de datos (Ctrl+1)"), M(O_FORM, UB_CONMUTA, "Formulario (Ctrl+2)"),
+	M(O_ESTRUCTURA, UB_CONMUTA, "Estructura (Ctrl+3)"),
+};
+static ui_boton m_registros[] = {
+	M(O_NUEVO_REG, UB_BOTON, "Registro nuevo (Ctrl+U)"), M(O_BORRAR_REG, UB_BOTON, "Borrar el registro (Ctrl+Supr)"),
+};
+static ui_boton m_tabla[] = {
+	M(O_NUEVA_TABLA, UB_BOTON, "Tabla nueva... (Ctrl+T)"), S, M(O_ANADIR_CAMPO, UB_BOTON, "Añadir un campo..."),
+	M(O_RENOMBRAR_CAMPO, UB_BOTON, "Nombre del campo..."), M(O_TIPO_CAMPO, UB_BOTON, "Tipo del campo..."),
+	M(O_QUITAR_CAMPO, UB_BOTON, "Quitar el campo"), S, M(O_RENOMBRAR_TABLA, UB_BOTON, "Nombre de la tabla..."),
+	M(O_BORRAR_TABLA, UB_BOTON, "Borrar la tabla"),
+};
+static ui_boton m_consulta[] = {
+	M(O_FILTRAR, UB_BOTON, "Filtrar y ordenar... (Ctrl+F)"), M(O_QUITAR_FILTRO, UB_BOTON, "Quitar el filtro"), S,
+	M(O_ORDEN_ASC, UB_BOTON, "Ordenar de menor a mayor"), M(O_ORDEN_DESC, UB_BOTON, "Ordenar de mayor a menor"), S,
+	M(O_GUARDAR_CONSULTA, UB_BOTON, "Guardar la consulta... (Ctrl+G)"), M(O_BORRAR_CONSULTA, UB_BOTON, "Borrar la consulta"),
+};
+static ui_boton m_ayuda[] = {
+	M(AP_AYUDA, UB_BOTON, "Ayuda: las teclas (F1)"), S, M(AP_OPCION + 9, UB_BOTON, "Acerca de Datos"),
+};
+#undef M
+/* la barra de herramientas */
+static ui_boton rapidos[] = {
+	B(O_NUEVA_BASE, UB_BOTON, IC_NUEVO, "Una base nueva, vacía (un archivo .sqlite)", NULL),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una base (.sqlite, .db) (Ctrl+A)", NULL), S,
+	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir el informe", NULL),
+	B(O_INFORME, UB_BOTON, IC_PDF, "Un informe de lo que se ve, en PDF (Ctrl+P)", NULL), S,
+	B(O_DESHACER, UB_BOTON, IC_DESHACER, "Deshacer (Ctrl+Z)", NULL), B(O_REHACER, UB_BOTON, IC_REHACER, "Rehacer (Ctrl+Y)", NULL), S,
+	B(O_NUEVA_TABLA, UB_BOTON, IC_TABLA, "Una tabla nueva, con sus campos (Ctrl+T)", NULL), S,
+	B(O_FILTRAR, UB_BOTON, IC_FILTRO, "Filtrar y ordenar (Ctrl+F)", NULL), B(O_BUSCAR, UB_BOTON, IC_BUSCAR, "Buscar en el campo elegido (Ctrl+B)", NULL),
+	B(O_ORDEN_ASC, UB_BOTON, IC_ORDEN_ASC, "Ordenar por el campo elegido, de menor a mayor", NULL),
+	B(O_ORDEN_DESC, UB_BOTON, IC_ORDEN_DESC, "Ordenar por el campo elegido, de mayor a menor", NULL), S,
+	B(O_HOJA, UB_CONMUTA, IC_NADA, "La hoja de datos: todos los registros en una rejilla (Ctrl+1)", "Hoja de datos"),
+	B(O_FORM, UB_CONMUTA, IC_NADA, "El formulario: un registro a la vez (Ctrl+2)", "Formulario"),
+	B(O_ESTRUCTURA, UB_CONMUTA, IC_NADA, "La estructura: los campos y sus tipos (Ctrl+3)", "Estructura"),
+};
+#undef B
+#undef S
+#define NP(a) ((int)(sizeof a / sizeof a[0]))
+static ui_pestana pestanas[] = {
+	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
+	{ "&Registros", m_registros, NP(m_registros) }, { "&Tabla", m_tabla, NP(m_tabla) }, { "&Consultas", m_consulta, NP(m_consulta) },
+	{ "&?", m_ayuda, NP(m_ayuda) },
+};
+#else
+#define DONDE_TABLA "Con los botones de la pestaña «Tabla»"
+#define DONDE_TABLA_C "pestaña Tabla"
+#define DONDE_BASE "pestaña Base"
 static ui_boton c_base[] = {
 	B(O_NUEVA_BASE, UB_BOTON, IC_NUEVO, "Una base nueva, vacía (un archivo .sqlite)", "Nueva base"),
 	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una base (.sqlite, .db) (Ctrl+A)", "Abrir"),
@@ -1121,6 +1187,7 @@ static ui_pestana pestanas[] = {
 	{ "&Informe", c_informe, NP(c_informe) }, { "&Ver", c_ver, NP(c_ver) },
 };
 
+#endif
 static void estado_cinta(void)
 {
 	int hay = dm_abierta(), t = hay && D.q.tabla[0], i, j;
@@ -1600,7 +1667,7 @@ static void pinta_estructura(int x0, int y0, int an, int al)
 		y += fh;
 	}
 	y += ui_esc(16);
-	lz_ui(l, x0 + g, y + lz_ui_base(), "Con los botones de la pestaña «Tabla»: añadir, cambiar el nombre o el tipo, quitar.", gris_mesa());
+	lz_ui(l, x0 + g, y + lz_ui_base(), DONDE_TABLA ": añadir, cambiar el nombre o el tipo, quitar.", gris_mesa());
 	y += lz_ui_alto() + ui_esc(4);
 	lz_ui(l, x0 + g, y + lz_ui_base(), "Texto, Número (1.234,5), Fecha (4/12/2026), Sí/No y Moneda (12,50 €).", gris_mesa());
 }
@@ -1649,7 +1716,7 @@ static void pinta(void)
 				texto_en(l, x0 + g + w + ui_esc(10), y, an - 2 * g - w - ui_esc(10), t, UI_TINTA_GRIS, 0, 0);
 			}
 		} else
-			lz_ui(l, x0 + g, y, "La base no tiene tablas todavía: «Nueva tabla» (pestaña Tabla) o «Importar CSV» (pestaña Base)", UI_TINTA);
+			lz_ui(l, x0 + g, y, "La base no tiene tablas todavía: «Nueva tabla» (" DONDE_TABLA_C ") o «Importar CSV» (" DONDE_BASE ")", UI_TINTA);
 		yc += h;
 	}
 	if (D.q.tabla[0]) {
@@ -1957,6 +2024,15 @@ static void tecla(const so_suceso *s)
 		case SO_T_FIN: if (!D.editando) { D.fila = D.r.n; A.sucio = 1; } return;
 		}
 	}
+#ifdef OFI_CLASICA
+	/* (la Ayuda del menú «?» también sin base abierta) */
+	if (t == SO_T_F1 && !dm_abierta()) {
+		ap_aviso_cuadro("Las teclas de Datos", "Sin base abierta: en el menú Archivo, «Base nueva», «Abrir una base» (Ctrl+A) o «Una base de ejemplo».\n"
+				"Con una base: las flechas y Tab, de celda en celda; Ctrl+U registro nuevo, Ctrl+T tabla nueva, Ctrl+F filtrar, Ctrl+B buscar, Ctrl+P informe en PDF.\n"
+				"Alt y la letra subrayada, o F10: los menús.");
+		return;
+	}
+#endif
 	if (!dm_abierta())
 		return;
 	if (D.editando) {
@@ -2491,7 +2567,11 @@ int ofi_principal(const char *args)
 		return sin_ventana(args);
 	memset(&D, 0, sizeof D);
 	D.bt_encima = D.bt_pulsado = -1;
+#ifdef OFI_CLASICA
+	n = ap_rapidos(rapidos, NP(rapidos));
+#else
 	n = ap_rapidos(rapidos, 3);
+#endif
 	if (!ap_inicia("datos", "Datos", 1100, 700))
 		return 1;
 	so_maximiza(A.v);
@@ -2523,6 +2603,10 @@ int ofi_principal(const char *args)
 		}
 		if (ap_cuadro_suceso(&s))
 			continue;
+#ifdef OFI_CLASICA
+		if (ap_menu_suceso(&s))
+			continue;
+#endif
 		switch (s.clase) {
 		case SO_TECLA: tecla(&s); break;
 		case SO_BAJA:
