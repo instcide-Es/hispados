@@ -17,6 +17,12 @@
 
 const char *pe_error = "";
 
+/* Topes de las importaciones: un driver de verdad pide unos cientos de
+ * funciones de unas pocas bibliotecas; más que esto es un archivo roto. */
+#define PE_DLLS    64        /* descriptores de importación */
+#define PE_IMPORTA 16384     /* funciones en total (y n_imp, un int, no se desborda) */
+#define PE_NOMBRE  512       /* largo máximo de un nombre, con su cero */
+
 static uint16_t l16(const unsigned char *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t l32(const unsigned char *p) { return l16(p) | (uint32_t)l16(p + 2) << 16; }
 static uint64_t l64(const unsigned char *p) { return l32(p) | (uint64_t)l32(p + 4) << 32; }
@@ -43,6 +49,13 @@ static void *tropiezo(const char *nombre)
 }
 
 static int dentro(size_t tam, uint64_t rva, uint64_t n) { return rva <= tam && n <= tam - rva; }
+/* ¿hay un nombre (con su cero) en m+rva, de PE_NOMBRE octetos como mucho? */
+static int nombre_en(const unsigned char *m, size_t tam, uint64_t rva)
+{
+    if (!dentro(tam, rva, 1)) return 0;
+    size_t n = tam - rva; if (n > PE_NOMBRE) n = PE_NOMBRE;
+    return memchr(m + rva, 0, n) != NULL;
+}
 
 int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar)
 {
@@ -106,19 +119,24 @@ int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar
     if (ndir > 1) {
         uint32_t ir = l32(op + 112 + 8);
         pe_error = "importaciones mal";
+        /* con topes: PE_DLLS descriptores y PE_IMPORTA funciones en total
+         * (un .sys fabricado podía pedir miles de millones y no acabar) */
+        unsigned ndll = 0;
         for (uint32_t d = ir; ir && dentro(tam, d, 20); d += 20) {
             uint32_t ilt = l32(m + d), nom = l32(m + d + 12), iat = l32(m + d + 16);
             if (!nom) break;
-            if (!dentro(tam, nom, 1) || !memchr(m + nom, 0, tam - nom)) { munmap(m, tam); goto mal; }
+            if (++ndll > PE_DLLS) { pe_error = "importaciones mal: demasiadas bibliotecas"; munmap(m, tam); goto mal; }
+            if (!nombre_en(m, tam, nom)) { munmap(m, tam); goto mal; }
             const char *dll = (const char *)m + nom;
             if (!ilt) ilt = iat;
             for (uint32_t k = 0; dentro(tam, (uint64_t)ilt + k, 8) && dentro(tam, (uint64_t)iat + k, 8); k += 8) {
                 uint64_t v = l64(m + ilt + k);
                 if (!v) break;
+                if (im->n_imp >= PE_IMPORTA) { pe_error = "importaciones mal: demasiadas funciones"; munmap(m, tam); goto mal; }
                 char num[24]; const char *n;
                 if (v >> 63) { snprintf(num, sizeof num, "#%u", (unsigned)(v & 0xFFFF)); n = num; }
                 else {
-                    if (!dentro(tam, (v & 0x7FFFFFFF) + 2, 1) || !memchr(m + (v & 0x7FFFFFFF) + 2, 0, tam - (v & 0x7FFFFFFF) - 2)) { munmap(m, tam); goto mal; }
+                    if (!nombre_en(m, tam, (v & 0x7FFFFFFF) + 2)) { munmap(m, tam); goto mal; }
                     n = (const char *)m + (v & 0x7FFFFFFF) + 2;
                 }
                 void *p = busca ? busca(dll, n) : NULL;
