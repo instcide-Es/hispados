@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>	/* (getpid, el temporal de o64_escribe) */
+#include "retro.h"
 #include "o64.h"
 
 /* ---- las letras ---- */
@@ -410,4 +411,20 @@ void o64_color_txt(u32 c, char *d)
 u32 o64_tinta_sobre(u32 fondo)
 {
 	return ui_contraste(fondo, 0x000000) >= ui_contraste(fondo, 0xFFFFFF) ? 0x000000 : 0xFFFFFF;
+}
+
+/* ---- los documentos de las gamas de antes ---- */
+void o64_pregunta_viejo(int clase, const char *original, const char *nuevo, void (*f)(int))
+{
+	static char t[900];
+
+	fmt(t, sizeof t, "«%s» es %s.\nSe guarda en el formato nuevo, «%s», a su lado; el original no se toca.%s",
+	    sin_carpeta(original), retro_nombre(clase), sin_carpeta(nuevo),
+	    so_existe(nuevo) == 1 ? "\nYa hay un archivo con ese nombre: se sustituye por este." : "");
+	ap_pregunta("Guardar en el formato nuevo", t, "&Guardar en el formato nuevo|Guardar &como...|Cancelar", f);
+}
+
+void o64_dice_viejo(int clase, const char *nuevo, char *d, u32 cabe)
+{
+	fmt(d, cabe, "es %s; al guardar se pasa al formato nuevo («%s») sin tocar el original", retro_nombre(clase), sin_carpeta(nuevo));
 }

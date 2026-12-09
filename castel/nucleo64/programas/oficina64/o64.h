@@ -90,4 +90,14 @@ void o64_color_txt(u32 c, char *d);
 /* el texto que se lee sobre un fondo (negro o blanco, el de más contraste) */
 u32 o64_tinta_sobre(u32 fondo);
 
+/* ---- los documentos de las gamas de antes (comun/retro.h) ---- */
+/* al guardar uno que se abrió de un formato viejo (clase: RETRO_*): pregunta
+ * «Guardar en el formato nuevo» (lo de serie), «Guardar como...» o Cancelar;
+ * f recibe 0, 1 o 2 (o -1). «original» y «nuevo», los dos archivos (el
+ * original no se toca nunca) */
+void o64_pregunta_viejo(int clase, const char *original, const char *nuevo, void (*f)(int));
+/* lo que se dice al abrirlo (en d): «de Presentaciones de Hispa-386; al
+ * guardar se pasa al formato nuevo (X.HPRE) sin tocar el original» */
+void o64_dice_viejo(int clase, const char *nuevo, char *d, u32 cabe);
+
 #endif
