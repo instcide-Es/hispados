@@ -273,7 +273,21 @@ OFI_GUION=g6b.txt OFI_VENTANA=1024x700 "$B/FACTURAS" FACTURAS.DAT > "$T/g6b.txt"
 if cmp -s FACTURAS.fac antes.fac && [ -f FACTURAS-2.fac ] && [ -z "$(asan "$T/g6b.txt")" ]; then ok "y un .FAC que ya está no se pisa nunca: la segunda vez va a FACTURAS-2.fac"
 else ko "el .FAC que ya estaba: $(ls FACTURAS* | paste -sd ' ')$(asan "$T/g6b.txt")"; fi
 
-# ---- 7. Los estropeados: cortados y con octetos cambiados ----
+# ---- 7. Los de Hispa-Pentium (la oficina 2): Hispa-64 los hereda ----
+HP=$M/hispa-pentium
+n=0; que=""
+"$B/pluma" --texto "$HP/CARTA.PLU" 2>&1 | grep -q 'Añadido: ñ, \\ y @' && n=$((n + 1)) || que="$que PLU"
+"$B/cuentas" --convierte "$HP/S.HOJ" hp.csv > /dev/null 2>&1; [ "$($LEE compara-cta "$C8/S.TXT" hp.csv 2>&1)" = "iguales 32" ] && n=$((n + 1)) || que="$que HOJ"
+"$B/PRESENTA" --vuelca "$HP/PASE.hpre" 2> /dev/null | grep -q "Banco de tiempo" && n=$((n + 1)) || que="$que HPRE"
+"$B/PUBLICA" --vuelca "$HP/CARTEL.hpub" 2> /dev/null | grep -q "GRAN FIESTA" && n=$((n + 1)) || que="$que HPUB"
+"$B/DATOS" --tablas "$HP/SOCIOS.sqlite" 2> /dev/null | grep -q "Socios (3)" && n=$((n + 1)) || que="$que SQLITE"
+[ "$("$B/FACTURAS" --comprueba "$HP/SERIE.fac" 2>&1 | tail -1)" = "comprueba: bien" ] && "$B/FACTURAS" --vuelca "$HP/SERIE.fac" 2> /dev/null | grep -q "^numero=2026-003$" && n=$((n + 1)) || que="$que FAC(serie)"
+[ "$("$B/FACTURAS" --vuelca "$HP/ANTES.fac" 2> /dev/null | grep -c '^numero=2026-009$')" = 3 ] && n=$((n + 1)) || que="$que FAC(antes)"
+"$B/FACTURAS" --recibidas "$HP/RECIBIDA.fac" hr.csv > /dev/null 2>&1; [ "$(sinbom hr.csv | wc -l)" = 2 ] && n=$((n + 1)) || que="$que FAC(recibidas)"
+if [ $n = 8 ]; then ok "los documentos de la oficina 2 de Hispa-Pentium (.PLU y .HOJ de Pluma 2 y Cuentas 2, .HPRE, .HPUB, .SQLITE y los .FAC con las series de tres cifras, la serie de las de antes y las recibidas) se abren igual"
+else ko "los de Hispa-Pentium: fallan$que"; fi
+
+# ---- 8. Los estropeados: cortados y con octetos cambiados ----
 prueba_rotos() {   # NOMBRE MUESTRA ORDEN...: corta y cambia; ni cuelgues ni ASan
   local nombre=$1 muestra=$2; shift 2
   local n=0 mal=0 f que=""
