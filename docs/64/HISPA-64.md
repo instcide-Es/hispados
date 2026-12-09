@@ -10431,6 +10431,7 @@ junta por rama con sus choques en el mensaje):
   | 610 | `hispa_wifi`: WIFID y WIFI | etapa 13 |
   | 620 a 629 | `hispa_bt`: BTD, BT y BLUETOOTH (`usbbt64`; las 240 a 248 de Pentium) | `h64-discos` |
   | 630 | `hispa_nvidia`: NVIDIAD (`nvidia64`) | `h64-nvidia` |
+  | 640 a 649 | `hispa_cam`: CAMARAD, el permiso y el aviso de la cámara (`usbcam64`; sección 75) | `hispa64-camara` |
 
   Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
   (`umount2`, `h64-archivos`).
@@ -12838,3 +12839,253 @@ que salen.
 
 El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
+
+## 75. La cámara: el vídeo isócrono del xHCI, el servicio CAMARAD y la Cámara (09/12/2026, rama `hispa64-camara`)
+
+(Sobre la 0.16.4, 5749c9bf. De pruebas: sin publicar.) Encargo de Carlos del
+09/12 («Vamos con todo»), después del estudio de SOMA
+(`Estudios/SOMA-aprovechar.md`): la cámara web, que en Hispa no existía. El
+primer paso (la lógica de las cámaras USB, `programas/camara/uvc.c`,
+escrita por nosotros desde las normas) ya estaba (7309fa6c); aquí van los
+pasos 2 y 3: el núcleo, el servicio y la aplicación. Como con SOMA en todo:
+**su código no entra**; se ha estudiado cómo resuelve el envío isócrono
+(`xhci_proto.c`) y se ha escrito lo nuestro, en Castel y con interrupciones,
+según «eXtensible Host Controller Interface for USB» 1.2 y «USB Device Class
+Definition for Video Devices» 1.5.
+
+Decisiones de Carlos: grabar vídeo **solo en MJPEG** por ahora (ni H.264 ni
+AAC: patentes); probar en el Asus GL553V desde una memoria USB; la voz, más
+adelante.
+
+### Las piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| El envío isócrono | `xhci64.cas` (`iso_abre`, `iso_empieza`, `iso_lee`, `iso_cierra`) | El flujo de vídeo: un extremo que se añade y se quita con el aparato ya configurado, y un anillo de TRB «Isoch» que da vueltas |
+| El transporte y el permiso | `usbcam64.cas` (nuevo), las **llamadas 640 a 649** | Ver las cámaras (clase vídeo: 0E/01 y 0E/02), darle al servicio su descriptor y las peticiones de clase, y **encender**: solo el núcleo, y solo con el permiso del usuario |
+| El servicio | `programas/camara/camarad.c` → `CAMARAD` | El trato con la cámara, juntar las tramas (`uvc.c`), darlas a los programas por un enchufe de Unix. Sin ser administrador |
+| La pregunta y el aviso | `programas/ventanas/camara_v.c` (en `VENTANAS`) | «¿Dejar que «CAMARA» use la cámara?» y «Cámara encendida» en la barra |
+| La aplicación | `programas/camara/camara.c` → `CAMARA` («Cámara», en Inicio › Multimedia) | Verse, hacer una foto (JPEG) y grabar vídeo (.AVI con MJPEG, `avi.c`) |
+
+### El envío isócrono (`xhci64.cas`)
+
+Hasta ahora el xHCI de Hispa-64 sabía de control, a granel y de interrupción.
+El vídeo de las cámaras va por un extremo **isócrono**: un paquete cada
+microtrama (125 µs), sin repetición ni parada; lo que no llega, se pierde.
+
+- **El extremo se pone al encender, no al enumerar.** Las cámaras tienen su
+  interfaz de flujo con una variante 0 sin extremos (no manda nada) y varias
+  más con el mismo extremo isócrono, cada vez con más octetos por microtrama
+  (la del Asus, hasta 3 × 1.024). `iso_abre` añade el extremo de la variante
+  elegida con Configure Endpoint (solo su bandera de «añadir» y la de la
+  ranura): el tipo «Isoch IN», sin reintentos (CErr 0), el intervalo
+  (bInterval − 1; en velocidad plena, + 3), el paquete y la **ráfaga** (en
+  alta velocidad, las transacciones de más por microtrama: los bits 11 y 12
+  de wMaxPacketSize; en USB 3, bMaxBurst y Mult del compañero) y el «Max
+  ESIT Payload». `iso_cierra` lo quita (Stop Endpoint y Configure Endpoint
+  con «quitar») y suelta su memoria.
+- **El anillo da vueltas.** Cada TRB «Isoch» es un intervalo (su TD), con su
+  página (el ESIT cabe: hasta 3.072 octetos en alta velocidad; en USB 3,
+  hasta 48 KB en páginas seguidas), «cuanto antes» (SIA), con ISP e IOC, y
+  con TBC y TLBPC (xHCI 1.0). La recogida de sucesos (`iso_suceso`, en la
+  interrupción) apunta en el sitio de cada uno lo que ha llegado; quien lee
+  (`iso_lee`) se lleva los acabados en orden y los vuelve a poner. La
+  ventana son 254 intervalos (32 ms a 8.000 por segundo).
+- **Las interrupciones.** Los sucesos de siete de cada ocho TRB van sin
+  interrupción (BEI): 1.000 por segundo en vez de 8.000. En el Panther Point
+  de Intel (8086:1E31, el del MacBook Air de 2012) no se usa BEI (pierde
+  interrupciones: Linux tampoco lo usa ahí). Sin MSI ni MSI-X («sinmsix
+  sinmsi»), quien lee mira el anillo.
+- **Lo que va mal.** Un intervalo con error, o los que la controladora se
+  salta («Missed Service», anillo vacío o lleno), se dan por perdidos: al
+  servicio le llega la marca 0xFFFF y tira la trama que estaba juntando. Un
+  isócrono no se para nunca según la norma, pero por si una controladora lo
+  para igual, o se pierden sucesos (el anillo de sucesos lleno) y los TRB
+  en vuelo se quedan esperando con la ventana llena: `iso_repara` (desde
+  quien lee, nunca desde la interrupción) mira el estado del extremo en el
+  contexto de salida y si acaba alguno; si está parado o en «Error», o hay
+  TRB en vuelo y no ha acabado ninguno en un cuarto de segundo, lo repone
+  (Reset Endpoint o Stop Endpoint, lo que había en vuelo perdido, Set TR
+  Dequeue Pointer) y sigue. Se prueba con `prueba=isotira` (300 sucesos del
+  flujo tirados a propósito).
+- **Al desenchufarla.** El extremo se para igual (Stop Endpoint vale sin
+  aparato) antes de soltar su anillo y sus búferes: la ranura se
+  deshabilita después, y hasta entonces la controladora podría seguir
+  leyendo un anillo ya suelto.
+
+### Lo del núcleo: `usbcam64.cas` y las llamadas 640 a 649
+
+Como el Bluetooth (sección 51): el núcleo solo lleva el transporte; lo demás,
+un servicio. Pero con una diferencia que importa: **encender la cámara no se
+le deja al servicio**. Encender es elegir la variante con el extremo (un
+SET_INTERFACE) o leer del extremo a granel, y eso solo lo hace el núcleo, en
+la llamada 644, y solo si el programa para el que se enciende tiene el
+permiso del usuario. Al servicio se le dejan las peticiones de clase a las
+dos interfaces de la cámara (la 643: el trato), que no la ponen a mandar.
+
+| Llamada | Quién | Qué |
+|---|---|---|
+| 640 | CAMARAD (lanzado por el núcleo, uid 0; luego deja de serlo) | apuntarse como el servicio |
+| 641, 642 | el servicio | lo que se sabe de la cámara; su descriptor de configuración entero (hasta 16 KB) |
+| 643 | el servicio | una petición de clase (0x21 o 0xA1) a su interfaz de control o de flujo |
+| 644 | el servicio | **encender** para un proceso: EACCES si no tiene el permiso |
+| 645 | el servicio | lo que ha llegado: `[largo][paquete]...`; 0xFFFF: aquí se ha perdido algo |
+| 646 | el servicio | apagar |
+| 647 | el servicio | pedir el permiso para un proceso (espera la respuesta del usuario) |
+| 648 | **solo el escritorio** (el `VENTANAS` que ha lanzado el núcleo; o, si no hay ninguno, uno del administrador arrancado desde la consola, que se presenta) | quién pide permiso; contestar sí o no; quitar el permiso (y la cámara se apaga); esperar novedades |
+| 649 | cualquiera | cómo está: encendida o no, para qué programa, desde cuándo |
+
+El permiso es de **un proceso** y dura lo que él. La cámara se apaga sola si
+ese proceso acaba, si acaba el servicio, si se quita el permiso o si se
+desenchufa (un hilo del núcleo, «cámara», lo mira cada 250 ms y vuelve a
+lanzar CAMARAD si hace falta). Sin escritorio (la consola) no hay quien dé
+el permiso: no se enciende, salvo con `camara=permitida` en la línea del
+núcleo, que es solo para las pruebas (no vale con el sistema instalado, como
+las demás opciones de prueba). `sincamara`: nada de esto.
+
+Cada vez que se enciende y se apaga lo dice el núcleo («Cámara: ENCENDIDA
+para «CAMARA» (pid)», «Cámara: APAGADA (...)» y cómo ha ido el flujo:
+intervalos servidos, perdidos, veces repuesto). Para que eso llegue al
+taller, **ARRANQUE.TXT se guarda ahora también al apagar** (`hispa64.cas`,
+`en_marcha`): antes solo llevaba el arranque, y lo que pasaba luego en el
+escritorio no quedaba en ningún sitio.
+
+### El servicio: CAMARAD
+
+Lo lanza el núcleo cuando hay una cámara. Se apunta, abre su enchufe
+(`\0hispa-camara`) y **deja de ser administrador** (usuario 65534): quien
+habla con la cámara, que es de fuera, no tiene con qué hacer daño si lo
+engañan. Un programa a la vez. Lo que hace al pedirle encender:
+
+1. pide al núcleo el permiso para el programa que lo pide (su pid, por
+   SO_PEERCRED): **antes de decirle nada a la cámara**;
+2. el trato («probe», lo que contesta la cámara, «commit»), con `uvc.c`;
+3. elige el camino (la variante más estrecha que dé los octetos que pide la
+   cámara, o el extremo a granel) y pide al núcleo que encienda;
+4. un hilo recoge los paquetes, junta las tramas, comprueba que cada MJPEG
+   empieza y acaba, le pone las tablas de Huffman (las cámaras no las mandan)
+   y guarda la última; los programas se la llevan cuando quieren.
+
+Con `--serie` (como lo lanza el núcleo) lo cuenta todo para el taller: lo
+que ofrece la cámara (modos, caminos y **su descriptor en hexadecimal**), el
+trato (lo pedido y lo contestado) y, cada 5 s, cómo va (tramas buenas y
+rotas, paquetes vacíos, con la cabecera mal, con error).
+
+### La intimidad: la pregunta y el aviso (`camara_v.c`, en VENTANAS)
+
+- **La pregunta.** Cuando un programa pide la cámara, encima de todo:
+  «¿Dejar que «CAMARA» use la cámara?», con «No» (lo de serie: Intro o Esc),
+  «Sí, esta vez» (S) y «Sí, siempre a este programa» (su ruta se apunta en
+  `~/.config/hispa/camara.txt`; la próxima vez no se pregunta, pero el aviso
+  sale igual). En la pantalla de entrada, o a un programa de otro usuario:
+  no, sin preguntar.
+- **El aviso.** Mientras está encendida, en la barra: el dibujo de la cámara
+  con su punto y «Cámara encendida» (la forma y la palabra, no solo el
+  color). Al pulsarlo: quién la usa y «Apagar la cámara» (se le quita el
+  permiso y el núcleo la apaga).
+
+VENTANAS no da vueltas preguntando: un hilo suyo espera las novedades en el
+núcleo (la 648) y lo despierta.
+
+### La aplicación: Cámara (`camara.c`)
+
+Con el estilo de hoy de la oficina. Al abrirse pide encender (y el sistema
+pregunta); la imagen, a lo grande; arriba a la derecha, «● Cámara
+encendida». «Hacer una foto» (Espacio): un JPEG en Imágenes, «Foto
+AAAA-MM-DD HH.MM.SS.jpg» (el de la cámara tal cual; de una cámara sin MJPEG,
+se hace). «Grabar vídeo» (G) y «Parar»: un `.avi` en Vídeos, con las
+imágenes en JPEG (MJPG), su índice y el ritmo medido; sin sonido; hasta
+1,9 GB. Mientras graba, «● Grabando 0:07». Al cerrar la ventana, la cámara
+se apaga. La cámara va en un hilo aparte: la ventana no se queda parada
+mientras el usuario contesta a la pregunta. Ese hilo solo recoge las tramas
+y las guarda (la foto, el vídeo); descomprimirlas para verlas lo hace la
+ventana, a lo que dé el equipo: en uno lento se ven menos imágenes por
+segundo, pero el vídeo se graba con todas.
+
+El `.avi` (`avi.c`, según el «AVI RIFF File Reference» de Microsoft): RIFF
+«AVI », `hdrl` (avih y un flujo de vídeo, strh y strf con MJPG), `movi` con
+un trozo `00dc` por imagen e `idx1`. Lo abren VLC, el reproductor de Windows
+y ffmpeg.
+
+### Cómo se ha probado
+
+QEMU no trae una cámara USB emulada, pero sí `usb-redir` (el otro lado del
+aparato, en un programa de fuera). `programas/camara/camara_falsa.py` es ese
+otro lado: **una cámara de clase vídeo entera** (los descriptores de la de
+`MCAMARA`, el trato, siete variantes isócronas y, con `--granel`, un extremo
+a granel), que manda 24 imágenes MJPEG de verdad, sin tablas, a 8.000
+paquetes por segundo, y apunta con su hora todo lo que le piden. Así se
+prueba el camino entero (xHCI isócrono, núcleo, servicio, programa) y, desde
+fuera, que la cámara solo manda cuando debe.
+
+`castel/nucleo64/pruebas_camara64.sh` (en el PC de Albinyana, QEMU 10.2 con
+KVM): **44 bien, 0 mal**.
+
+| Dónde | Qué |
+|---|---|
+| Linux, ASan y UBSan | La lógica (`MCAMARA`: 51 comprobaciones; 600.000 entradas hostiles). El servicio con un núcleo de mentira (`camara_anfitrion.c`): 30 tramas **iguales octeto a octeto** que las de la cámara; con tramas malas (se tiran, las que se dan son buenas); a granel; sin permiso («no» y «nadie contesta»); apagada desde fuera. El `.avi` y la foto, por dentro y con ffprobe y ffmpeg. La ventana, con su guion: verse, foto, grabar, parar, apagar |
+| QEMU, la lógica | `MCAMARA` con musl dentro de Hispa-64, con 4 y con 1 procesador |
+| QEMU, la cámara de mentira | 4 procesadores, con interrupciones: 60 tramas, apagar, un programa que acaba sin apagarla (la apaga el sistema) y otras 30: **93 tramas iguales, por su CRC-32, que las que salieron**. 1 procesador, sin interrupciones, por la variante de 800 octetos y con tramas malas (el bit de error; un paquete con error de transacción): se tiran las malas y las 60 que se dan son buenas. A granel: 40 tramas. Con 300 sucesos del flujo perdidos a propósito: se repone y siguen llegando. **Desenchufada con 20 tramas dadas** (por el monitor de QEMU): el núcleo la apaga, el programa se entera, y otra enchufada en caliente funciona con el mismo servicio. **Sin permiso: no se enciende**, y lo dice la propia cámara: ni el trato, ni una variante con vídeo, ni un paquete. `sincamara` |
+
+`castel/nucleo64/capturas_camara64.sh` (Hispa-64 por UEFI, con el
+escritorio): **5 bien, 0 mal**. La pregunta (y, mientras no se contesta, a
+la cámara no le ha llegado nada y en la barra no hay aviso); con «S», se
+enciende, se ve la imagen y sale el aviso en la barra; al cerrar la Cámara,
+se apaga y el aviso se quita; con «N», no hay imagen, la Cámara dice «No se
+ha dado permiso para usar la cámara.» y a la cámara no le llega ni el trato.
+Lo que importa se mira en la pantalla, punto a punto (el borde rojo del
+aviso en la barra; el fondo de «sin imagen» en la ventana), y en lo que
+apunta la cámara de mentira: lo que escriben a la vez el núcleo y los
+programas por la consola se mezcla letra a letra. Los pantallazos, en
+`Pruebas/Pendientes/Capturas/Camara-64/`. Las dos pruebas van ya en la
+batería (`pruebas.sh`).
+
+Dos cosas del banco de pruebas, que no son de Hispa-64 y han costado un
+rato: con `NUCLEO_DE=` el núcleo viene ya hecho y `HISPA64.SIM` tiene que
+llevar su relleno hasta pasar de 1 MB (el de `imagen.sh`: sin él GRUB no
+arranca por UEFI, sección 33; `capturas_camara64.sh` se lo pone); y el
+firmware de QEMU (OVMF) con KVM dentro de otra máquina virtual, como en el
+PC de las pruebas, se queda a ratos en su logotipo antes de cargar nada
+(esa tarde, más de la mitad de las veces, con cámara y sin ella; sin KVM
+no se ha visto): las capturas lo notan en 25 s, arrancan otra vez y, a la
+cuarta, van sin KVM.
+
+La memoria del Asus, entera, como la va a usar Carlos (la primera entrada
+del menú, el escritorio; Inicio › «cam»; la pregunta, «S»; la foto; diez
+segundos de vídeo; cerrar; el botón de encendido), arrancada en QEMU con la
+cámara de mentira: en la unidad CASA quedan `Imágenes/Foto ....jpg` y
+`Vídeos/Vídeo ....avi` (ffprobe y ffmpeg los abren), y en la unidad PRUEBAS
+`ARRANQUE.TXT` con todo lo de la cámara (lo que ofrece y su descriptor, la
+pregunta y la respuesta, «ENCENDIDA», cómo fue el flujo, «APAGADA») hasta
+«(al apagar)». El teclado español, en el Bloc de notas de esa misma
+memoria: «ñ Ñ \ @ € ç ¿? áéíóú».
+
+### Lo que NO está probado
+
+**Ninguna cámara de verdad.** Todo lo de arriba es con la cámara de mentira
+de QEMU, que es obediente. La del Asus GL553VD (13D3:5654, de alta
+velocidad, en el puerto 6 de su xHCI 8086:A12F; no hay EHCI en ese equipo)
+se prueba con la memoria de
+`Pruebas/Pendientes/ASUS-GL553V/Camara-1/`. Lo que más puede dar guerra ahí:
+el Configure Endpoint del extremo isócrono en una controladora de verdad
+(el ancho de banda), el trato con una cámara que no siga la norma al pie de
+la letra, y los tiempos (si el servicio tarda más de 32 ms en leer, se
+pierden intervalos: se vería en «tramas rotas»). Por eso el servicio y el
+núcleo lo apuntan todo en ARRANQUE.TXT. Lo de reponer un extremo parado
+(no el atascado, que sí) tampoco se ha visto nunca de verdad: en QEMU el
+extremo no se para con un error de transacción.
+
+Se le pidió a DeepSeek que hiciera de abogado del diablo con el isócrono de
+`xhci64.cas`. De sus catorce pegas, comprobadas una a una contra la norma y
+contra lo que hace Linux (`xhci-mem.c`, `xhci-ring.c`), once no lo eran
+(TBC y TLBPC sí van en la palabra de control; en alta velocidad las
+transacciones de más van en «Max Burst» y no en «Mult»; SIA en todos los
+TD, como Linux con URB_ISO_ASAP; el «Max ESIT Payload» también en alta
+velocidad; bInterval en velocidad plena es un exponente...). De las que sí:
+el flujo atascado si se pierden sucesos, que es de donde sale `iso_repara`
+con su vigilante.
+
+Tampoco: cámaras de USB 3 (está escrito, sin probar), cámaras con solo
+formatos crudos que no sean YUY2, el sonido del vídeo, elegir el tamaño en
+la ventana (pide 640 × 480 a 30), ni la cámara en Hispa-Pentium (hace falta
+el isócrono en EHCI y UHCI).
