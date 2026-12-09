@@ -47,6 +47,80 @@ enum { M_LETRA = 0x5201, M_TAM, M_COLOR, M_RELLENO, M_BORDE, M_FORMA, M_FONDO, M
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define S { .tipo = UB_SEPARA }
 #define NP(x) ((int)(sizeof(x) / sizeof((x)[0])))
+#ifdef OFI_CLASICA
+/* (la cara clásica de Hispa-Pentium, ap_clasica.c: los menús desplegables
+ * como los de Pluma 2, con sus atajos, y debajo una barra de herramientas) */
+#define M(i, t, ro) { .id = (i), .tipo = (t), .rotulo = (ro) }
+static ui_boton m_archivo[] = {
+	M(O_NUEVO, UB_MENU, "Nueva, de una plantilla... (Ctrl+U)"), M(O_ABRIR, UB_BOTON, "Abrir... (Ctrl+A)"),
+	M(O_GUARDAR, UB_BOTON, "Guardar (Ctrl+G)"), M(O_GUARDAR_COMO, UB_BOTON, "Guardar como... (Ctrl+Mayús+G)"), S,
+	M(O_PDF, UB_BOTON, "Exportar a PDF"), M(O_IMPRIMIR, UB_BOTON, "Imprimir... (Ctrl+P)"), S,
+	M(O_PROPIEDADES, UB_BOTON, "Propiedades..."), S, M(AP_SALIR, UB_BOTON, "Salir"),
+};
+static ui_boton m_edicion[] = {
+	M(O_DESHACER, UB_BOTON, "Deshacer (Ctrl+Z)"), M(O_REHACER, UB_BOTON, "Rehacer (Ctrl+Y)"), S,
+	M(O_CORTAR, UB_BOTON, "Cortar (Ctrl+X)"), M(O_COPIAR, UB_BOTON, "Copiar (Ctrl+C)"), M(O_PEGAR, UB_BOTON, "Pegar (Ctrl+V)"),
+};
+static ui_boton m_ver[] = {
+	M(O_GUIAS, UB_CONMUTA, "Guías y márgenes"), M(O_GUIA_V, UB_BOTON, "Guía vertical nueva"), M(O_GUIA_H, UB_BOTON, "Guía horizontal nueva"), S,
+	M(O_AJUSTAR, UB_BOTON, "Ajustar a la ventana"), M(O_ZOOM_MAS, UB_BOTON, "Acercar (Ctrl+rueda)"), M(O_ZOOM_MENOS, UB_BOTON, "Alejar (Ctrl+rueda)"),
+};
+static ui_boton m_insertar[] = {
+	M(O_TEXTO, UB_BOTON, "Marco de texto"), M(O_IMAGEN, UB_BOTON, "Imagen..."), M(O_FORMA, UB_MENU, "Forma..."),
+	M(O_LINEA, UB_BOTON, "Línea"), S, M(O_PAG_NUEVA, UB_BOTON, "Página nueva"),
+};
+static ui_boton m_formato[] = {
+	M(O_LETRA, UB_LISTA, "Letra..."), M(O_TAM, UB_LISTA, "Tamaño..."), M(O_MAS, UB_BOTON, "Letra más grande"),
+	M(O_MENOS, UB_BOTON, "Letra más pequeña"), M(O_COLOR, UB_COLOR, "Color de la letra..."), S,
+	M(O_NEGRITA, UB_CONMUTA, "Negrita (Ctrl+N)"), M(O_CURSIVA, UB_CONMUTA, "Cursiva (Ctrl+K)"), M(O_SUBRAYADO, UB_CONMUTA, "Subrayado (Ctrl+S)"), S,
+	M(O_IZQ, UB_CONMUTA, "Alinear a la izquierda (Ctrl+Q)"), M(O_CENTRO, UB_CONMUTA, "Centrar (Ctrl+T)"),
+	M(O_DCHA, UB_CONMUTA, "Alinear a la derecha (Ctrl+D)"), M(O_JUST, UB_CONMUTA, "Justificar (Ctrl+J)"), M(O_VINETAS, UB_CONMUTA, "Viñetas"), S,
+	M(O_ARRIBA, UB_BOTON, "Texto arriba en el marco"), M(O_MEDIO, UB_BOTON, "Texto en medio del marco"), M(O_ABAJO, UB_BOTON, "Texto abajo en el marco"), S,
+	M(O_RELLENO, UB_COLOR, "Relleno..."), M(O_BORDE, UB_COLOR, "Borde..."), M(O_FRENTE, UB_BOTON, "Traer al frente"), M(O_FONDO, UB_BOTON, "Enviar al fondo"),
+};
+static ui_boton m_marcos[] = {
+	M(O_ENLAZAR, UB_CONMUTA, "Enlazar con otro marco..."), M(O_DESENLAZAR, UB_BOTON, "Desenlazar"), S,
+	M(O_COL1, UB_CONMUTA, "Una columna"), M(O_COL2, UB_CONMUTA, "Dos columnas"), M(O_COL3, UB_CONMUTA, "Tres columnas"), S,
+	M(O_INTERLINEA, UB_MENU, "Interlineado..."),
+};
+static ui_boton m_pagina[] = {
+	M(O_PAG_NUEVA, UB_BOTON, "Página nueva"), M(O_PAG_DUPLICAR, UB_BOTON, "Duplicar la página"), M(O_PAG_BORRAR, UB_BOTON, "Borrar la página"), S,
+	M(O_PAG_ANTES, UB_BOTON, "Un puesto antes"), M(O_PAG_DESPUES, UB_BOTON, "Un puesto después"), S,
+	M(O_PAG_FONDO, UB_MENU, "Fondo de la página..."), M(O_PAG_TAMANO, UB_MENU, "Tamaño del papel..."),
+};
+static ui_boton m_ayuda[] = {
+	M(AP_AYUDA, UB_BOTON, "Ayuda: las teclas (F1)"), S, M(AP_OPCION + 0, UB_BOTON, "Acerca de Publicaciones"),
+};
+#undef M
+static ui_pestana pestanas[] = {
+	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
+	{ "&Insertar", m_insertar, NP(m_insertar) }, { "&Formato", m_formato, NP(m_formato) }, { "&Marcos", m_marcos, NP(m_marcos) },
+	{ "&Página", m_pagina, NP(m_pagina) }, { "&?", m_ayuda, NP(m_ayuda) },
+};
+/* las barras de herramientas (como Pluma: la de siempre y, debajo, la de formato) */
+static ui_boton rapidos[] = {
+	B(O_NUEVO, UB_MENU, IC_NUEVO, "Una publicación nueva, de una plantilla (Ctrl+U)", NULL),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una publicación (.HPUB) (Ctrl+A)", NULL),
+	B(O_GUARDAR, UB_BOTON, IC_GUARDAR, "Guardar (Ctrl+G)", NULL), S,
+	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir (Ctrl+P)", NULL),
+	B(O_PDF, UB_BOTON, IC_PDF, "Exportar a PDF (las tarjetas, diez en cada A4 con las marcas de corte)", NULL), S,
+	B(O_CORTAR, UB_BOTON, IC_CORTAR, "Cortar (Ctrl+X)", NULL), B(O_COPIAR, UB_BOTON, IC_COPIAR, "Copiar (Ctrl+C)", NULL),
+	B(O_PEGAR, UB_BOTON, IC_PEGAR, "Pegar (Ctrl+V)", NULL), S,
+	B(O_DESHACER, UB_BOTON, IC_DESHACER, "Deshacer (Ctrl+Z): sin límite", NULL), B(O_REHACER, UB_BOTON, IC_REHACER, "Rehacer (Ctrl+Y)", NULL), S,
+	B(O_IMAGEN, UB_BOTON, IC_IMAGEN, "Una imagen (PNG, JPG, GIF, BMP)", NULL), B(O_RELLENO, UB_COLOR, IC_RELLENO, "El relleno de lo elegido", NULL),
+	B(O_BORDE, UB_COLOR, IC_BORDES, "El borde de lo elegido", NULL), S,
+	B(O_TEXTO, UB_BOTON, IC_NADA, "Un marco de texto", "Marco"),
+	B(O_ENLAZAR, UB_CONMUTA, IC_NADA, "Lo que no quepa en este marco, que siga en otro: elija este y luego aquel (también en otra página)", "Enlazar"),
+	B(O_GUIAS, UB_CONMUTA, IC_NADA, "Ver los márgenes, las guías, los pliegues y los bordes de los marcos (no salen impresos)", "Guías"),
+	{ .id = AP_FILA, .tipo = UB_SEPARA },
+	B(O_LETRA, UB_LISTA, IC_NADA, "La letra", NULL), B(O_TAM, UB_LISTA, IC_NADA, "El tamaño de la letra", NULL),
+	B(O_NEGRITA, UB_CONMUTA, IC_NEGRITA, "Negrita (Ctrl+N)", NULL), B(O_CURSIVA, UB_CONMUTA, IC_CURSIVA, "Cursiva (Ctrl+K)", NULL),
+	B(O_SUBRAYADO, UB_CONMUTA, IC_SUBRAYADO, "Subrayado (Ctrl+S)", NULL), B(O_COLOR, UB_COLOR, IC_COLOR_LETRA, "El color de la letra", NULL), S,
+	B(O_IZQ, UB_CONMUTA, IC_IZQUIERDA, "A la izquierda (Ctrl+Q)", NULL), B(O_CENTRO, UB_CONMUTA, IC_CENTRO, "Centrado (Ctrl+T)", NULL),
+	B(O_DCHA, UB_CONMUTA, IC_DERECHA, "A la derecha (Ctrl+D)", NULL), B(O_JUST, UB_CONMUTA, IC_JUSTIFICADO, "Justificado (Ctrl+J)", NULL),
+	B(O_VINETAS, UB_CONMUTA, IC_VINETAS, "Viñetas", NULL),
+};
+#else
 static ui_boton c_archivo[] = {
 	B(O_NUEVO, UB_MENU, IC_NUEVO, "Una publicación nueva, de una plantilla (Ctrl+U)", "Nueva"),
 	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una publicación (.HPUB) (Ctrl+A)", "Abrir"),
@@ -138,6 +212,7 @@ static ui_boton rapidos[12] = {
 	B(O_PDF, UB_BOTON, IC_PDF, "El PDF al momento, al lado de la publicación", NULL),
 };
 
+#endif
 static const struct {
 	const char *n;
 	u32 c;
@@ -220,7 +295,7 @@ static void cartel(lam_doc *d, int k, double f)
 		o->ajusta = 1;
 		o->valin = LV_MEDIO;
 	}
-	o = caja(d, k, LF_RECT, m, 180 * f, W - 2 * m, 330 * f, 0xE4E7EC, "Imagen: «Añadir» › «Imagen»", 14 * f);
+	o = caja(d, k, LF_RECT, m, 180 * f, W - 2 * m, 330 * f, 0xE4E7EC, LAM_TXT_IMAGEN, 14 * f);
 	if (o) {
 		o->grosor = 1;
 		o->borde = 0x767F8C;
@@ -1327,8 +1402,12 @@ int ofi_principal(const char *args)
 		return r;
 	ap_mira_args(args);
 	n = 0;
+#ifdef OFI_CLASICA
+	n = NP(rapidos);
+#else
 	while (rapidos[n].id)
 		n++;
+#endif
 	n = ap_rapidos(rapidos, n);
 	if (!ap_inicia("publica", "Publicaciones", 1180, 760))
 		return 1;
@@ -1376,6 +1455,10 @@ int ofi_principal(const char *args)
 				A.al_cambiar();
 			continue;
 		}
+#ifdef OFI_CLASICA
+		if (ap_menu_suceso(&s))
+			continue;
+#endif
 		switch (s.clase) {
 		case SO_TECLA: tecla(&s); break;
 		case SO_BAJA:
