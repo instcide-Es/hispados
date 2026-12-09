@@ -12880,6 +12880,7 @@ imagen, sin 3D). El driver **no va dentro del núcleo**: lo carga un programa,
 | `base.c` | lo que se dice y la **arena**: toda la memoria que pide el driver sale de un bloque del que se sabe la física de cada página (así `MmGetPhysicalAddress` vale siempre) |
 | `wddmd.c` | el programa: `--prueba`, `--mira DRIVER.sys` (**el informe**: cuántas funciones de Windows pide un driver y cuáles nos faltan; vale para cualquier `.sys`, sin tarjeta) y arrancarlo y pintar la carta de ajuste |
 | `hazwddm.sh`, `prueba_wddm.sh` | hacerlo y probarlo |
+| `prueba_pe.sh`, `fuzz_pe.py` | el cargador contra `.sys` estropeados a propósito, sin root |
 
 Todo escrito de cero (norma de Carlos del 29/11): las interfaces, de la
 documentación pública de Microsoft; para contrastar la forma de las
@@ -12916,6 +12917,8 @@ virtual, un Linux pelado con `wddmd` de `/init`, el driver de Windows
 cargado, dos cambios de modo, la carta de ajuste, y **una captura de la
 pantalla de QEMU** en la que se comprueban las 8 barras, el marco y el
 degradado.
+
+Sin root: `castel/nucleo64/programas/wddm/prueba_pe.sh` pasa a `wddmd --mira` 603 `.sys` estropeados que fabrica `fuzz_pe.py` (semilla 1); todos tienen que acabar con 0 o 1 en menos de 10 s.
 
 ### Cómo se ha probado (servidor, 08/12)
 
