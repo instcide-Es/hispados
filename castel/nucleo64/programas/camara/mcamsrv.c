@@ -1,0 +1,200 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * nucleo64/programas/camara/mcamsrv.c - MCAMSRV, la prueba del servicio de la
+ * cámara de Hispa-64 (CAMARAD) sin ventana: hace de programa que usa la
+ * cámara, como la Cámara (docs/64/HISPA-64.md, sección 75).
+ *   MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo]
+ *        la enciende, recibe N tramas (de cada una dice lo que mide y su
+ *        suma CRC-32: las pruebas las comparan con las que mandó la cámara
+ *        de mentira), comprueba que mientras tanto otro programa no puede
+ *        usarla y que el núcleo dice que está encendida para este, la
+ *        apaga y comprueba que el núcleo dice que está apagada. Con
+ *        CARPETA: guarda la primera (FOTO.JPG) y todas en un vídeo
+ *        (VIDEO.AVI)
+ *   MCAMSRV negado    pide encenderla y comprueba que NO se deja (sin el
+ *        permiso del usuario) y que el núcleo dice que sigue apagada
+ *   MCAMSRV muere     la enciende, recibe 3 tramas y acaba de golpe, sin
+ *        apagarla (la tiene que apagar el sistema)
+ *   MCAMSRV estado    lo que dice el núcleo: «apagada» o «ENCENDIDA para ...»
+ *   MCAMSRV espera MS  no hace nada durante MS milésimas
+ * Cada una acaba con «MCAMSRV X: todo bien (...)» o con sus «MAL:». */
+#define _GNU_SOURCE
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+#include "cam64.h"
+#include "avi.h"
+
+static int mal;
+static void comprueba(int bien, const char *que)
+{
+    if (!bien) { printf("MAL: %s\n", que); mal++; }
+}
+
+static uint32_t crc32(const uint8_t *d, size_t n)
+{
+    uint32_t c = 0xFFFFFFFFu;
+    for (size_t i = 0; i < n; i++) {
+        c ^= d[i];
+        for (int k = 0; k < 8; k++) c = c >> 1 ^ (0xEDB88320u & (0u - (c & 1)));
+    }
+    return ~c;
+}
+
+static uint64_t ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+#ifdef CAM_ANFITRION
+static int nucleo(struct cam_nucleo *k, char *nombre) { memset(k, 0, sizeof *k); nombre[0] = 0; return -1; }
+#else
+static int nucleo(struct cam_nucleo *k, char *nombre)
+{
+    memset(k, 0, sizeof *k);
+    memset(nombre, 0, 33);
+    return (int)cam_sc(SYS_CAM_ESTADO, (long)k, (long)nombre, 0);
+}
+#endif
+
+static int conecta(void)
+{
+    /* (el servicio puede estar arrancando) */
+    for (int i = 0; i < 100; i++) {
+        int fd = cam_conecta();
+        if (fd >= 0) return fd;
+        usleep(100000);
+    }
+    return -1;
+}
+
+static int estado(void)
+{
+    struct cam_nucleo k;
+    char nombre[33];
+    if (nucleo(&k, nombre) < 0) { printf("MCAMSRV estado: el núcleo no sabe de cámaras\n"); return 1; }
+    if (k.encendida) printf("MCAMSRV estado: ENCENDIDA para «%s» (%llu); %llu cámaras; servicio %llu\n", nombre, (unsigned long long)k.para,
+                            (unsigned long long)k.camaras, (unsigned long long)k.servicio);
+    else printf("MCAMSRV estado: apagada; %llu cámaras; servicio %llu\n", (unsigned long long)k.camaras, (unsigned long long)k.servicio);
+    return 0;
+}
+
+static int ver(int cuantas, const char *carpeta, unsigned ancho, unsigned alto, int crudo, int muere)
+{
+    struct cs_estado e;
+    struct cs_encendida en;
+    struct cs_trama t;
+    struct cam_nucleo k;
+    struct avi a;
+    char nombre[33], ruta[600];
+    uint8_t *d = NULL;
+    uint32_t cabe = 0, vista = 0, l;
+    int fd = conecta(), con_nucleo, r, hechas = 0, con_avi = 0;
+    uint64_t t0, t1 = 0, primera = 0;
+
+    if (fd < 0) { printf("MAL: no está el servicio de la cámara (CAMARAD)\n"); return 1; }
+    r = cam_pide(fd, CO_ESTADO, 0, 0, 0, &e, sizeof e, &l);
+    comprueba(r == CE_BIEN && l == sizeof e, "el servicio dice cómo está");
+    if (!e.hay) { printf("MAL: el servicio dice que no hay cámara\n"); return 1; }
+    e.nombre[sizeof e.nombre - 1] = 0;
+    printf("el servicio de la cámara corre como el usuario %u\n", e.usuario);
+    printf("cámara %04X:%04X «%s», %u modos:", e.fabricante, e.producto, e.nombre, e.n_modos);
+    for (unsigned i = 0; i < e.n_modos && i < CS_MAX_MODOS; i++)
+        printf(" %s %ux%u@%u", e.modos[i].formato == CF_MJPEG ? "MJPEG" : "YUY2", e.modos[i].ancho, e.modos[i].alto, e.modos[i].por_segundo);
+    printf("\n");
+    comprueba(!e.encendida, "antes de encenderla está apagada");
+    t0 = ns();
+    r = cam_pide(fd, CO_ENCENDER, ancho | alto << 16, 30, crudo ? 2 : 0, &en, sizeof en, &l);
+    if (r != CE_BIEN) { printf("MAL: no se enciende: %s (%d)\n", cam_error_texto(r), r); return 1; }
+    printf("encendida: %s a %u x %u, %u por segundo\n", en.formato == CF_MJPEG ? "MJPEG" : "YUY2", en.ancho, en.alto, en.por_segundo);
+    con_nucleo = nucleo(&k, nombre) == 0;
+    if (con_nucleo) comprueba(k.encendida == 1 && k.para == (uint64_t)getpid(), "el núcleo dice que está encendida, y para este programa");
+    {
+        /* otro programa (otra conexión) no puede usarla mientras */
+        int otro = cam_conecta();
+        struct cs_encendida x;
+        comprueba(otro >= 0 && cam_pide(otro, CO_ENCENDER, 640 | 480 << 16, 30, 0, &x, sizeof x, &l) == CE_OCUPADA, "otro programa no puede encenderla mientras está en uso");
+        comprueba(otro >= 0 && cam_trama(otro, 0, 50, &t, &d, &cabe) == CE_APAGADA, "ni llevarse sus imágenes");
+        if (otro >= 0) close(otro);
+    }
+    if (carpeta) {
+        snprintf(ruta, sizeof ruta, "%s/VIDEO.AVI", carpeta);
+        con_avi = en.formato == CF_MJPEG && avi_empieza(&a, ruta, en.ancho, en.alto) == 0;
+        comprueba(con_avi || en.formato != CF_MJPEG, "se puede crear VIDEO.AVI");
+    }
+    while (hechas < cuantas) {
+        r = cam_trama(fd, vista, 2000, &t, &d, &cabe);
+        if (r == 0) { printf("MAL: en 2 s no ha llegado ninguna imagen (llevaba %d)\n", hechas); mal++; break; }
+        if (r < 0) { printf("MAL: la cámara deja de dar imágenes: %s (%d)\n", cam_error_texto(r), r); mal++; break; }
+        vista = t.numero;
+        if (!hechas) primera = ns();
+        t1 = ns();
+        printf("trama %u: %u octetos, suma %08X\n", t.numero, t.reserva, crc32(d, t.reserva));
+        if (carpeta && !hechas && t.formato == CF_MJPEG) {
+            snprintf(ruta, sizeof ruta, "%s/FOTO.JPG", carpeta);
+            FILE *f = fopen(ruta, "wb");
+            comprueba(f && fwrite(d, 1, t.reserva, f) == t.reserva && fclose(f) == 0, "se guarda FOTO.JPG");
+        }
+        if (con_avi) comprueba(avi_trama(&a, d, t.reserva) == 0, "la imagen entra en VIDEO.AVI");
+        hechas++;
+        if (muere && hechas == 3) {
+            printf("MCAMSRV muere: encendida y con 3 tramas; acabo sin apagarla\n");
+            fflush(stdout);
+            _exit(0);
+        }
+    }
+    if (con_avi) comprueba(avi_acaba(&a, hechas > 1 ? (t1 - primera) / 1000 * (uint64_t)hechas / (uint64_t)(hechas - 1) : 0) == 0, "VIDEO.AVI se cierra bien");
+    r = cam_pide(fd, CO_APAGAR, 0, 0, 0, NULL, 0, &l);
+    comprueba(r == CE_BIEN, "se apaga");
+    if (con_nucleo) comprueba(nucleo(&k, nombre) == 0 && k.encendida == 0, "el núcleo dice que está apagada");
+    comprueba(cam_trama(fd, vista, 50, &t, &d, &cabe) == CE_APAGADA, "apagada, ya no da imágenes");
+    close(fd);
+    free(d);
+    if (mal) return 1;
+    printf("MCAMSRV ver: todo bien (%d tramas, %u rotas, la primera a los %llu ms, %llu ms en total)\n", hechas, t.rotas,
+           (unsigned long long)((primera - t0) / 1000000), (unsigned long long)((t1 - t0) / 1000000));
+    return 0;
+}
+
+static int negado(void)
+{
+    struct cs_encendida en;
+    struct cam_nucleo k;
+    char nombre[33];
+    uint32_t l;
+    int fd = conecta();
+    if (fd < 0) { printf("MAL: no está el servicio de la cámara (CAMARAD)\n"); return 1; }
+    int r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, 0, &en, sizeof en, &l);
+    comprueba(r == CE_DENEGADO || r == CE_SIN_RESPUESTA, "sin el permiso del usuario, la cámara no se enciende");
+    if (nucleo(&k, nombre) == 0) comprueba(k.encendida == 0, "y el núcleo dice que sigue apagada");
+    close(fd);
+    if (mal) { printf("(el servicio contestó %d: %s)\n", r, cam_error_texto(r)); return 1; }
+    printf("MCAMSRV negado: todo bien (%s)\n", cam_error_texto(r));
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    if (argc >= 3 && !strcmp(argv[1], "ver")) {
+        unsigned an = 640, al = 480;
+        const char *carpeta = NULL;
+        int crudo = 0;
+        for (int i = 3; i < argc; i++) {
+            if (!strcmp(argv[i], "crudo")) crudo = 1;
+            else if (sscanf(argv[i], "%ux%u", &an, &al) == 2) ;
+            else carpeta = argv[i];
+        }
+        return ver(atoi(argv[2]) > 0 ? atoi(argv[2]) : 10, carpeta, an & 0xFFFF, al & 0xFFFF, crudo, 0);
+    }
+    if (argc >= 2 && !strcmp(argv[1], "muere")) return ver(1000, NULL, 640, 480, 0, 1);
+    if (argc >= 2 && !strcmp(argv[1], "negado")) return negado();
+    if (argc >= 2 && !strcmp(argv[1], "estado")) return estado();
+    if (argc >= 3 && !strcmp(argv[1], "espera")) { usleep((useconds_t)atoi(argv[2]) * 1000u); return 0; }
+    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | estado | espera MS\n");
+    return 2;
+}

@@ -24,7 +24,11 @@
 ;     Disable Slot al quitarlo;
 ;   - las transferencias: de control (petición, datos, estado), a granel
 ;     (partidas en TRB que no cruzan 64 KB, encadenadas, con el «TD Size») y
-;     de interrupción (un informe pedido; al llegar, quien lo vigila lo lee).
+;     de interrupción (un informe pedido; al llegar, quien lo vigila lo lee);
+;   - [la cámara] los extremos isócronos de entrada (el flujo de vídeo de las
+;     cámaras USB: usbcam64.cas): un extremo que se añade y se quita con el
+;     aparato ya configurado (Configure Endpoint con «añadir» y «quitar»), y
+;     su anillo de TRB «Isoch», uno por intervalo, que da vueltas (más abajo).
 ;  Esto sabe de la controladora; lo de los aparatos (sus descriptores, los
 ;  concentradores, las clases) está en usb64.cas.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -290,7 +294,10 @@ módulo Xhci64
                 dci := (w3 >> 16) yb 0x1F
                 e := nulo
                 si ranura > 0 y ranura < MAX_RANURAS entonces e := puntero(x.ext[ranura * 32 + dci]) fin
-                si e <> nulo y e.en_marcha entonces
+                si e <> nulo y e.clase = 1 entonces
+                    ; [la cámara] un intervalo de un flujo isócrono
+                    iso_suceso(puntero(nat64(e)), trb, código, w2 yb 0xFFFFFF)
+                sino si e <> nulo y e.en_marcha entonces
                     si código = C_CORTO entonces corto(e, trb, w2 yb 0xFFFFFF) fin
                     si trb = e.esperado o (código <> C_BIEN y código <> C_CORTO) o (código = C_CORTO y e.clase <> 0) entonces
                         ; acabado (lo último, un fallo, o un corto fuera de las de control: el resto del TD no se hace)
@@ -1138,6 +1145,365 @@ módulo Xhci64
     ; deja de pedir (el aparato se va): Stop Endpoint y el anillo, al día
     público función deja_de_pedir(c: nat32, ranura: nat32, e: puntero a Ext)
         si e.en_marcha entonces repone(ctl(c), ranura, e, falso) fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  [la cámara] Los extremos isócronos de entrada (xHCI 1.2, 4.11.2.3,
+    ;  4.14.2 y 6.4.1.3; USB 2.0, 5.6 y 5.9.2)
+    ; -------------------------------------------------------------------------
+    ; Un flujo isócrono: el anillo entero, de TRB «Isoch», cada uno un
+    ; intervalo de servicio (su TD), con su búfer (lo más que puede llegar en
+    ; un intervalo, el «ESIT»: el paquete por las transacciones del intervalo),
+    ; que empieza «cuanto antes» (SIA). La controladora los va llenando; cada
+    ; uno deja su suceso (los de siete de cada ocho, sin interrupción: BEI),
+    ; y la recogida apunta lo que ha llegado en su sitio. Quien lee (iso_lee)
+    ; se lleva los acabados, en orden, y los vuelve a poner: el flujo no para
+    ; mientras se lea a tiempo (la ventana: 254 intervalos, 32 ms a 8.000 por
+    ; segundo). Los isócronos no se repiten ni se paran (no hay «Halted»): lo
+    ; que llega mal o no se ha podido servir se da por perdido, y quien junta
+    ; las imágenes tira la que lo tenía.
+    público constante ISO_N = TRBS - 1
+    público constante ISO_PERDIDO = 0xFFFF
+    constante TRB_ISO = 5
+    constante C_ANILLO_VACÍO = 14               ; Ring Underrun
+    constante C_ANILLO_LLENO = 15               ; Ring Overrun
+    constante C_SIN_SERVIR = 23                 ; Missed Service Error
+
+    público tipo Iso = estructura
+        e: Ext                      ; (lo primero: la tabla de la controladora apunta aquí)
+        puesto: bool
+        c: nat32
+        ranura: nat32
+        dci_antes: nat32            ; el último extremo de la ranura antes de este
+        trozo: nat32                ; lo más de un intervalo (octetos)
+        págs: nat32                 ; las páginas (seguidas) de cada búfer
+        n_búfer: nat32              ; los búferes (los intervalos que puede haber en vuelo, más uno)
+        tbc, tlbpc: nat32           ; (del TRB) las ráfagas del intervalo y los paquetes de la última, menos uno
+        búfer: arreglo [ISO_N] de nat64         ; (físicas) el del sitio s del anillo: s mod n_búfer
+        res: arreglo [ISO_N] de nat32           ; por sitio del anillo: lo llegado, o ISO_PERDIDO
+        pos_hecho, pos_leído: nat32             ; el sitio del próximo que acabará, y del próximo que se leerá
+        encolados, acabados, leídos: nat64
+        perdidos, sin_anillo, sucesos: nat64
+        contexto: nat64             ; el contexto de salida del aparato (física): ahí dice la controladora cómo está el extremo
+        reparados: nat64            ; las veces que se ha parado o atascado y se ha repuesto
+        visto_acabados, avance_ns: nat64        ; (para saber si se ha atascado) los acabados la última vez, y cuándo acabó alguno
+    fin
+
+    ; («prueba=isotira», las pruebas) los sucesos de isócronos que se tiran sin
+    ; mirarlos, como si se hubieran perdido: para ver que el flujo se repone
+    público variable iso_prueba_tira: nat32
+
+    ; cada cuánto se sirve un isócrono, como lo quiere el xHCI (el exponente
+    ; de 2, en microtramas): bInterval es ya un exponente (más uno); en
+    ; velocidad plena, de tramas (1 ms = 8 microtramas)
+    función intervalo_iso(velocidad: nat32, intervalo: nat32): nat32
+        si intervalo = 0 entonces intervalo := 1 fin
+        si intervalo > 16 entonces intervalo := 16 fin
+        si velocidad = V_ALTA o velocidad = V_SÚPER entonces devolver intervalo - 1 fin
+        devolver intervalo + 2
+    fin
+
+    función iso_suelta_memoria(i: puntero a Iso)
+        variable k: nat32
+        k := 0
+        mientras k < i.n_búfer hacer
+            si i.búfer[k] <> 0 entonces
+                si i.págs = 1 entonces devuelve(i.búfer[k]) sino suelta_seguidos(i.búfer[k], nat64(i.págs)) fin
+                i.búfer[k] := 0
+            fin
+            k := k + 1
+        fin
+        suelta_página(i.e.anillo.fís)
+        i.e.anillo.fís := 0
+    fin
+
+    ; (con el cerrojo de los sucesos: la recogida) lo de un intervalo
+    función iso_suceso(i: puntero a Iso, trb: nat64, código: nat32, resto: nat32)
+        variable pos, dist, n: nat32
+        i.sucesos := i.sucesos + 1
+        si iso_prueba_tira > 0 entonces
+            iso_prueba_tira := iso_prueba_tira - 1
+            devolver
+        fin
+        si código = C_ANILLO_VACÍO o código = C_ANILLO_LLENO o código = C_SIN_SERVIR entonces
+            ; (sin TRB: no había dónde, o no se ha llegado a tiempo; los que
+            ; se han saltado se dan por perdidos al llegar el siguiente)
+            i.sin_anillo := i.sin_anillo + 1
+            devolver
+        fin
+        si i.e.anillo.fís = 0 o trb < i.e.anillo.fís o trb >= i.e.anillo.fís + nat64(ISO_N) * 16 entonces devolver fin
+        pos := nat32((trb - i.e.anillo.fís) >> 4)
+        dist := (pos + ISO_N - i.pos_hecho) mod ISO_N
+        si nat64(dist) >= i.encolados - i.acabados entonces devolver fin        ; (no es de los que están en vuelo)
+        mientras dist > 0 hacer
+            i.res[i.pos_hecho] := ISO_PERDIDO
+            i.pos_hecho := (i.pos_hecho + 1) mod ISO_N
+            i.perdidos := i.perdidos + 1
+            i.acabados := i.acabados + 1
+            dist := dist - 1
+        fin
+        si código = C_BIEN entonces
+            n := i.trozo
+        sino si código = C_CORTO entonces
+            si resto > i.trozo entonces resto := i.trozo fin
+            n := i.trozo - resto
+        sino
+            n := ISO_PERDIDO
+            i.perdidos := i.perdidos + 1
+        fin
+        i.res[pos] := n
+        i.pos_hecho := (pos + 1) mod ISO_N
+        i.acabados := i.acabados + 1
+        si i.e.otro_aviso <> 0 entonces señala(puntero(i.e.otro_aviso)) fin
+    fin
+
+    ; pone en el anillo los que caben en la ventana, y el timbre
+    función iso_llena(x: puntero a Ctl, i: puntero a Iso)
+        variable pos, marcas: nat32
+        variable alguno: bool
+        alguno := falso
+        mientras i.encolados - i.leídos < nat64(i.n_búfer - 1) hacer
+            pos := i.e.anillo.pos
+            i.res[pos] := 0
+            marcas := (TRB_ISO << 10) ob 0x24 ob 0x80000000         ; IOC, ISP; SIA: cuanto antes
+            si x.versión >= 0x100 entonces
+                marcas := marcas ob (i.tbc << 7) ob (i.tlbpc << 16)
+                ; BEI: el suceso, sin interrupción (la da uno de cada ocho). En el
+                ; Panther Point de Intel (la serie 7: 8086:1E31, el del MacBook Air de
+                ; 2012) no: pierde interrupciones con BEI (Linux tampoco lo usa ahí)
+                si pos mod 8 <> 7 y no (fab_de(x.aparato) = 0x8086 y apa_de(x.aparato) = 0x1E31) entonces marcas := marcas ob 0x200 fin
+            fin
+            i.encolados := i.encolados + 1           ; (antes: su suceso puede llegar ya)
+            al_anillo(i.e.anillo, i.búfer[pos mod i.n_búfer], i.trozo, marcas)
+            alguno := cierto
+        fin
+        si alguno entonces timbre(x, i.ranura, i.e.dci) fin
+    fin
+
+    ; añade al aparato de la ranura r (ya configurado) el extremo isócrono de
+    ; entrada «número» (aún no se le pide: iso_empieza): paquete (octetos, hasta 1024),
+    ; ráfaga (las transacciones de más de cada intervalo: en alta velocidad,
+    ; 0 a 2; en USB 3, bMaxBurst), mult (USB 3), intervalo (bInterval), esit
+    ; (USB 3: wBytesPerInterval; 0, lo que salga). «aviso»: un Suceso que se
+    ; señala al llegar algo. i, a cero. Falso si no puede ser (xh_motivo).
+    público función iso_abre(c: nat32, ref r: Ranura, i: puntero a Iso, número: nat32, paquete: nat32, ráfaga: nat32, mult: nat32, intervalo: nat32, esit: nat32, aviso: nat64): bool
+        variable x: puntero a Ctl
+        variable d, f: nat64
+        variable total, dci, k, paquetes, resto: nat32
+        x := ctl(c)
+        si i.puesto entonces devolver falso fin
+        si r.ranura = 0 o r.ranura >= MAX_RANURAS o paquete = 0 o paquete > 1024 o ráfaga > 15 o mult > 2 o (número yb 0x80) = 0 o (número yb 0x0F) = 0 entonces
+            xh_motivo := "el extremo isócrono no vale"
+            devolver falso
+        fin
+        dci := dci_de(número)
+        si x.ext[r.ranura * 32 + dci] <> 0 entonces
+            xh_motivo := "el extremo isócrono ya está puesto"
+            devolver falso
+        fin
+        total := paquete * (ráfaga + 1) * (mult + 1)
+        si esit = 0 o esit > total entonces esit := total fin
+        i.trozo := esit
+        i.págs := 1
+        mientras i.págs * 4096 < esit hacer i.págs := i.págs * 2 fin
+        si i.págs = 1 entonces i.n_búfer := ISO_N sino i.n_búfer := 64 fin
+        paquetes := (esit + paquete - 1) div paquete
+        i.tbc := (paquetes + ráfaga) div (ráfaga + 1) - 1
+        resto := paquetes mod (ráfaga + 1)
+        si resto = 0 entonces i.tlbpc := ráfaga sino i.tlbpc := resto - 1 fin
+        k := 0
+        mientras k < i.n_búfer hacer
+            si i.págs = 1 entonces
+                f := página(x)
+            sino
+                f := pide_seguidos(nat64(i.págs), nat64(i.págs))
+                si f <> 0 y no x.ac64 y f + nat64(i.págs) * 4096 > nat64(1) << 32 entonces
+                    suelta_seguidos(f, nat64(i.págs))
+                    f := 0
+                fin
+            fin
+            si f = 0 entonces
+                iso_suelta_memoria(i)
+                xh_motivo := "no queda memoria para el flujo isócrono"
+                devolver falso
+            fin
+            i.búfer[k] := f
+            k := k + 1
+        fin
+        si no nuevo_anillo(x, i.e.anillo) entonces
+            iso_suelta_memoria(i)
+            xh_motivo := "no queda memoria para el flujo isócrono"
+            devolver falso
+        fin
+        i.c := c
+        i.ranura := r.ranura
+        i.contexto := r.contexto
+        i.e.número := número
+        i.e.clase := 1
+        i.e.paquete := paquete
+        i.e.intervalo := intervalo
+        i.e.ráfaga := ráfaga
+        i.e.dci := dci
+        i.e.otro_aviso := aviso
+        i.pos_hecho := 0
+        i.pos_leído := 0
+        i.encolados := 0
+        i.acabados := 0
+        i.leídos := 0
+        i.dci_antes := r.últ_dci
+        cierra_mutex(dirección(x.m_orden))
+        ceros(virt(x.entrada), 4096)
+        si dci > r.últ_dci entonces r.últ_dci := dci fin
+        x.ext[r.ranura * 32 + dci] := nat64(i)
+        d := de_entrada(x, dci + 1)
+        pon_m32(d, (intervalo_iso(r.velocidad, intervalo) << 16) ob (mult << 8))
+        pon_m32(d + 4, (5 << 3) ob (ráfaga << 8) ob (paquete << 16))    ; isócrono de entrada; sin reintentos
+        pon64(d + 8, i.e.anillo.fís ob 1)
+        pon_m32(d + 16, (esit << 16) ob esit)
+        pon_m32(de_entrada(x, 0) + 4, 1 ob (nat32(1) << dci))
+        pon_ranura(x, r)
+        k := orden(x, x.entrada, 0, (TRB_CONFIGURAR << 10) ob (r.ranura << 24))
+        abre_mutex(dirección(x.m_orden))
+        si k <> C_BIEN entonces
+            f := toma(dirección(x.cerrojo))
+            x.ext[r.ranura * 32 + dci] := 0
+            suelta(dirección(x.cerrojo), f)
+            r.últ_dci := i.dci_antes
+            iso_suelta_memoria(i)
+            xh_motivo := "no acepta el extremo isócrono (Configure Endpoint)"
+            devolver falso
+        fin
+        i.puesto := cierto
+        devolver cierto
+    fin
+
+    ; empieza a pedir (después de decirle al aparato que mande: SET_INTERFACE)
+    público función iso_empieza(i: puntero a Iso)
+        i.avance_ns := ahora_ns()
+        si i.puesto entonces iso_llena(ctl(i.c), i) fin
+    fin
+
+    ; Un isócrono no se para nunca según la norma, pero alguna controladora
+    ; lo para igual después de un fallo, y un TRB mal hecho lo deja en
+    ; «Error»; y si se pierden sucesos (el anillo de sucesos lleno) los TRB
+    ; en vuelo se quedarían esperando para siempre, con la ventana llena. Así
+    ; que quien lee lo mira: si el extremo está parado o en «Error», o hay
+    ; TRB en vuelo y no ha acabado ninguno en un cuarto de segundo, se
+    ; repone: Reset Endpoint si está parado (Stop Endpoint si sigue en
+    ; marcha), lo que estaba en vuelo se da por perdido y el anillo sigue
+    ; desde donde va a ir lo próximo (Set TR Dequeue Pointer). (Desde quien
+    ; lee, nunca desde la interrupción.)
+    función iso_repara(x: puntero a Ctl, i: puntero a Iso)
+        variable estado, de: nat32
+        variable rf, ahora: nat64
+        variable atascado: bool
+        si i.contexto = 0 entonces devolver fin
+        ahora := ahora_ns()
+        si i.acabados <> i.visto_acabados o i.encolados = i.acabados entonces
+            i.visto_acabados := i.acabados
+            i.avance_ns := ahora
+        fin
+        estado := m32(virt(i.contexto) + nat64(i.e.dci) * x.contexto) yb 7
+        atascado := i.encolados > i.acabados y ahora - i.avance_ns > 250000000
+        si estado = 0 o (estado <> 2 y estado <> 4 y no atascado) entonces devolver fin
+        de := (i.e.dci << 16) ob (i.ranura << 24)
+        cierra_mutex(dirección(x.m_orden))
+        si estado = 2 entonces
+            orden(x, 0, 0, (TRB_REPONER << 10) ob de)
+        sino si estado = 1 entonces
+            orden(x, 0, 0, (TRB_PARAR << 10) ob de)
+        fin
+        rf := toma(dirección(x.cerrojo))
+        mientras i.acabados < i.encolados hacer
+            i.res[i.pos_hecho] := ISO_PERDIDO
+            i.pos_hecho := (i.pos_hecho + 1) mod ISO_N
+            i.perdidos := i.perdidos + 1
+            i.acabados := i.acabados + 1
+        fin
+        suelta(dirección(x.cerrojo), rf)
+        orden(x, (i.e.anillo.fís + nat64(i.e.anillo.pos) * 16) ob nat64(i.e.anillo.ciclo), 0, (TRB_DESENCOLAR << 10) ob de)
+        abre_mutex(dirección(x.m_orden))
+        i.visto_acabados := i.acabados
+        i.avance_ns := ahora_ns()
+        i.reparados := i.reparados + 1
+    fin
+
+    ; lo que ha llegado, en orden, a «hacia» (del núcleo; caben «cabe»): por
+    ; cada intervalo con algo, dos octetos con lo que mide y sus octetos; por
+    ; cada tanda de perdidos, 0xFFFF. Los leídos vuelven al anillo. Da los
+    ; octetos escritos.
+    público función iso_lee(i: puntero a Iso, hacia: nat64, cabe: nat32): nat32
+        variable x: puntero a Ctl
+        variable pos, n, hecho: nat32
+        variable perdido: bool
+        si no i.puesto entonces devolver 0 fin
+        x := ctl(i.c)
+        recoge(x)
+        iso_repara(x, i)
+        hecho := 0
+        perdido := falso
+        mientras i.leídos < i.acabados hacer
+            pos := i.pos_leído
+            n := i.res[pos] yb 0xFFFF
+            si n = ISO_PERDIDO entonces
+                si no perdido entonces
+                    si hecho + 2 > cabe entonces romper fin
+                    pon_m8(hacia + nat64(hecho), 0xFF)
+                    pon_m8(hacia + nat64(hecho) + 1, 0xFF)
+                    hecho := hecho + 2
+                    perdido := cierto
+                fin
+            sino si n > 0 entonces
+                si n > i.trozo entonces n := i.trozo fin
+                si hecho + 2 + n > cabe entonces romper fin
+                pon_m8(hacia + nat64(hecho), n yb 0xFF)
+                pon_m8(hacia + nat64(hecho) + 1, n >> 8)
+                copia_iso(hacia + nat64(hecho) + 2, virt(i.búfer[pos mod i.n_búfer]), nat64(n))
+                hecho := hecho + 2 + n
+                perdido := falso
+            fin
+            i.pos_leído := (pos + 1) mod ISO_N
+            i.leídos := i.leídos + 1
+        fin
+        iso_llena(x, i)
+        devolver hecho
+    fin
+
+    función copia_iso(a: nat64, de: nat64, n: nat64)
+        ensamblador
+            mov rdi, {a}
+            mov rsi, {de}
+            mov rcx, {n}
+            rep movsb
+        fin
+    fin
+
+    ; quita el extremo isócrono (Stop Endpoint y Configure Endpoint con
+    ; «quitar») y suelta su memoria; «ido»: el aparato ya no está (o la
+    ; controladora se ha reiniciado): sin órdenes
+    público función iso_cierra(c: nat32, ref r: Ranura, i: puntero a Iso, ido: bool)
+        variable x: puntero a Ctl
+        variable dci: nat32
+        variable rf: nat64
+        si no i.puesto entonces devolver fin
+        x := ctl(c)
+        dci := i.e.dci
+        i.puesto := falso
+        si no ido y r.ranura <> 0 y r.ranura = i.ranura entonces
+            cierra_mutex(dirección(x.m_orden))
+            orden(x, 0, 0, (TRB_PARAR << 10) ob (dci << 16) ob (r.ranura << 24))
+            ceros(virt(x.entrada), 4096)
+            pon_m32(de_entrada(x, 0), nat32(1) << dci)
+            pon_m32(de_entrada(x, 0) + 4, 1)
+            si r.últ_dci = dci entonces r.últ_dci := i.dci_antes fin
+            pon_ranura(x, r)
+            orden(x, x.entrada, 0, (TRB_CONFIGURAR << 10) ob (r.ranura << 24))
+            abre_mutex(dirección(x.m_orden))
+        fin
+        rf := toma(dirección(x.cerrojo))
+        si i.ranura < MAX_RANURAS y x.ext[i.ranura * 32 + dci] = nat64(i) entonces x.ext[i.ranura * 32 + dci] := 0 fin
+        suelta(dirección(x.cerrojo), rf)
+        iso_suelta_memoria(i)
     fin
 
     ; antes de apagar: paradas

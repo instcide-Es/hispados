@@ -3991,5 +3991,15 @@ BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/termo.txt"))); MAL=$((MAL + $(grep -c '
 # capturas a 1024 × 768, 1920 × 1080 y en oscuro, en $T/inicio/capturas)
 "$AQUI/pruebas_inicio64.sh" "$T/prog" "$T/inicio" > "$T/inicio.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/inicio.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/inicio.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/inicio.txt")))
+# [la cámara] la cámara (sección 75), con este núcleo: pruebas_camara64.sh (la
+# lógica, el servicio y la ventana en Linux; y en QEMU con la cámara USB de
+# mentira, camara_falsa.py por usb-redir: el vídeo isócrono del xHCI, a
+# granel, las tramas malas, y que sin permiso no se enciende) y
+# capturas_camara64.sh (por UEFI con el escritorio: la pregunta del permiso y
+# el aviso «Cámara encendida» de la barra; los pantallazos, en $T/camara/escritorio)
+NUCLEO="$T/HISPA64.BIN" "$AQUI/pruebas_camara64.sh" "$T/camara" > "$T/camara.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/camara.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/camara.txt")))
+NUCLEO_DE="$T" "$AQUI/capturas_camara64.sh" "$T/prog" "$T/camara/escritorio" > "$T/camara-escritorio.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/camara-escritorio.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara-escritorio.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/camara-escritorio.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

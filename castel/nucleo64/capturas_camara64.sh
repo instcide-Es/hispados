@@ -1,0 +1,138 @@
+#!/bin/bash
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# nucleo64/capturas_camara64.sh PROGRAMAS SALIDA - la cámara de Hispa-64 en
+# el escritorio (docs/64/HISPA-64.md, sección 75): la pregunta del permiso,
+# el aviso de la barra y la Cámara, en Hispa-64 de verdad (QEMU, q35, por
+# UEFI, con la cámara USB de mentira, programas/camara/camara_falsa.py, por
+# usb-redir), con pantallazos:
+#   1. «sí»: se abre la Cámara; el escritorio pregunta «¿Dejar que «CAMARA»
+#      use la cámara?» (camara-pregunta.png); S: se enciende, se ve la imagen
+#      y sale «Cámara encendida» en la barra (camara-encendida.png); Esc: se
+#      cierra la Cámara, la cámara se apaga y el aviso se quita
+#      (camara-apagada.png). Lo dice también la propia cámara: encendida una
+#      vez, y solo después del sí.
+#   2. «no»: lo mismo, pero N: la Cámara dice «No se ha dado permiso para
+#      usar la cámara.» (camara-no.png) y la cámara no ha mandado nada.
+# PROGRAMAS: los de hazlos.sh. Deja en SALIDA los .png y lo que se dijo por
+# el puerto serie. QEMU y la cámara, en su grupo (setsid), parados con
+# «kill -- -GRUPO». Acaba con «== CÁMARA (escritorio): N bien, M mal ==».
+set -u
+AQUI=$(cd "$(dirname "$0")" && pwd)
+P=$(readlink -f "$1"); S=$(mkdir -p "$2" && readlink -f "$2")
+W=$S/trabajo; mkdir -p "$W"          # (lo de trabajar, en la carpeta de salida: la imagen, los enchufes, lo que dice la cámara)
+OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
+OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
+BIEN=0; MAL=0
+ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
+ko() { echo "  MAL:  $*"; MAL=$((MAL + 1)); }
+serie() { iconv -f CP437 -t UTF-8 "$1" 2> /dev/null | tr -d '\r'; }
+GRUPOS=""
+para_grupos() { local g; for g in $GRUPOS; do [ "$g" -gt 1 ] 2> /dev/null && kill -- -"$g" 2> /dev/null; done; GRUPOS=""; }
+trap para_grupos EXIT
+export MTOOLS_SKIP_CHECK=1
+echo "== Hispa-64: la cámara en el escritorio =="
+C=$AQUI/programas/camara
+# la cámara de mentira: su descriptor y sus tramas (MCAMARA, para Linux)
+"$C/hazcamara.sh" "$W/anf" anfitrion > "$W/haz.txt" 2>&1 && mkdir -p "$W/tramas" && "$W/anf/MCAMARA" vuelca "$W/camara.bin" > /dev/null && "$W/anf/MCAMARA" tramas "$W/tramas" > /dev/null \
+  || { ko "no se puede preparar la cámara de mentira: $(tail -2 "$W/haz.txt" | paste -sd ' ')"; echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="; exit 1; }
+PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir ordenes sincasa sinred" > "$W/img.txt" 2>&1 \
+  || { ko "imagen.sh no hace la imagen: $(tail -2 "$W/img.txt" | paste -sd ' ')"; echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="; exit 1; }
+KVM=""; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
+espera() {   # PATRÓN SEGUNDOS
+  local i
+  for i in $(seq 1 $(($2 * 5))); do serie "$W/s.txt" | grep -q -- "$1" && return 0; sleep 0.2; done
+  return 1
+}
+teclea() { python3 -I "$AQUI/programas/teclas.py" "$W/m.sock" "$1" 2> /dev/null; }
+foto() {   # NOMBRE
+  python3 -I "$AQUI/pantallazo.py" foto "$W/m.sock" "$W/$1.ppm" 2> /dev/null
+  if [ -s "$W/$1.ppm" ]; then python3 -I "$AQUI/pantallazo.py" mira "$W/$1.ppm" "$S/camara-$1.png" > /dev/null 2>&1; fi
+  [ -s "$S/camara-$1.png" ]
+}
+arranca() {   # NOMBRE
+  # (el firmware de QEMU, OVMF, a veces se queda al mirar el USB antes de cargar nada, con el equipo cargado: si en
+  # 60 s no ha dicho nada el núcleo, se para y se arranca otra vez; hasta tres veces)
+  local i f q v
+  for v in 1 2 3; do
+    cp "$OVMF_V" "$W/vars.fd"
+    : > "$W/s.txt"
+    setsid timeout 500 python3 -I "$C/camara_falsa.py" --enchufe "$W/$1.sock" --descriptor "$W/camara.bin" --tramas "$W/tramas" --registro "$W/$1.camara.txt" > "$W/$1.falsa.txt" 2>&1 &
+    f=$!; GRUPOS="$GRUPOS $f"
+    for i in $(seq 100); do [ -S "$W/$1.sock" ] && grep -q " ESPERA " "$W/$1.camara.txt" 2> /dev/null && break; sleep 0.1; done
+    # shellcheck disable=SC2086
+    setsid timeout 500 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+      -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
+      -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -chardev socket,id=cam,path="$W/$1.sock" -device usb-redir,chardev=cam,bus=xhci.0 \
+      -display none -serial file:"$W/s.txt" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
+    q=$!; GRUPOS="$GRUPOS $q"
+    espera "Copyright (C) 2026 Carlos Sanz" 60 && break
+    echo "  (el firmware no ha arrancado nada en 60 s: otra vez)"
+    para_grupos
+    wait 2> /dev/null
+  done
+  espera "^/.*> " 240 && espera "^CAMARAD: en marcha" 60
+}
+
+# (Lo que escriben a la vez el núcleo y los programas por la consola se mezcla
+# letra a letra: lo que importa se mira además en la pantalla, punto a punto,
+# y en lo que apunta la cámara de mentira, que no se mezclan con nadie.)
+# lo que apunta la cámara: espera a que diga algo (PATRÓN, SEGUNDOS)
+espera_camara() { local i; for i in $(seq 1 $(($3 * 5))); do grep -q -- "$2" "$W/$1.camara.txt" 2> /dev/null && return 0; sleep 0.2; done; return 1; }
+medidas() { head -c 32 "$W/$1.ppm" | sed -n 2p; }
+# los puntos del rojo del aviso (0xD32F2F) en la barra de abajo (40 de alto)
+rojo_barra() { local an al; read -r an al <<< "$(medidas "$1")"; python3 -I "$AQUI/pantallazo.py" cuenta "$W/$1.ppm" 0 $((al - 40)) "$an" 40 D32F2F 2> /dev/null; }
+# los puntos del fondo de «sin imagen» (0x101010) en el centro de la pantalla (300 x 200): con imagen, casi ninguno
+sin_imagen() { local an al; read -r an al <<< "$(medidas "$1")"; python3 -I "$AQUI/pantallazo.py" cuenta "$W/$1.ppm" $((an / 2 - 150)) $((al / 2 - 140)) 300 200 101010 2> /dev/null; }
+
+# ---- 1. sí ----
+if arranca si; then ok "Hispa-64 arranca por UEFI con la cámara enchufada y CAMARAD en marcha"; else ko "Hispa-64 no llega a las órdenes con la cámara: $(serie "$W/s.txt" | grep -E '^Cámara|^CAMARAD|parado' | tail -3 | cut -c1-160 | paste -sd '|')"; fi
+teclea "VENTANAS CAMARA=--dice{intro}"
+if espera "^VENTANAS: la cámara: se pregunta «¿Dejar que «CAMARA» use la cámara?»" 120; then
+  sleep 2
+  if foto pregunta && ! grep -q " ENCENDIDA \| TRATO " "$W/si.camara.txt" && [ "$(rojo_barra pregunta)" = 0 ]; then
+    ok "al abrir la Cámara, el escritorio pregunta «¿Dejar que «CAMARA» use la cámara?»; mientras no se conteste, a la cámara no se le ha pedido nada y en la barra no hay aviso (camara-pregunta.png)"
+  else ko "la pregunta: sin pantallazo, o la cámara ya ha recibido algo: $(grep -E 'ENCENDIDA|TRATO' "$W/si.camara.txt" | head -2 | paste -sd '|')"; fi
+else ko "el escritorio no pregunta por el permiso: $(serie "$W/s.txt" | grep -E '^VENTANAS: la cámara|^camara:|^Cámara' | tail -4 | cut -c1-160 | paste -sd '|')"; fi
+teclea "s"
+if espera "^VENTANAS: la cámara: permiso a «CAMARA» ([0-9]*), esta vez" 20 && espera_camara si " ENCENDIDA variante" 30; then
+  sleep 4
+  foto encendida
+  r=$(rojo_barra encendida); n=$(sin_imagen encendida)
+  if [ "${r:-0}" -gt 100 ] && [ "${n:-99999}" -lt 2000 ]; then ok "con «S» (sí, esta vez): la cámara se enciende (lo dice ella), en la ventana se ve la imagen y en la barra sale el aviso «Cámara encendida» ($r puntos de su borde rojo) (camara-encendida.png)"
+  else ko "con «S»: en la pantalla, $r puntos del aviso en la barra y $n del fondo de «sin imagen» en el centro"; fi
+else ko "con «S» no se enciende: $(serie "$W/s.txt" | grep -E '^VENTANAS: la cámara|^camara:|^Cámara|^CAMARAD' | tail -5 | cut -c1-160 | paste -sd '|')"; fi
+teclea "{esc}"
+if espera_camara si " APAGADA " 40; then
+  sleep 3
+  foto apagada
+  r=$(rojo_barra apagada)
+  if [ "$(grep -c " ENCENDIDA " "$W/si.camara.txt")" = 1 ] && [ "$(grep -E ' ENCENDIDA | APAGADA ' "$W/si.camara.txt" | tail -1 | grep -c ' APAGADA ')" = 1 ] && [ "$r" = 0 ]; then
+    ok "al cerrar la Cámara, la cámara se apaga (lo dice ella: encendida una sola vez, y acaba apagada) y el aviso de la barra se quita (camara-apagada.png)"
+  else ko "al cerrar la Cámara: $r puntos del aviso en la barra; la cámara: $(grep -E 'ENCENDIDA|APAGADA' "$W/si.camara.txt" | tail -3 | cut -c1-100 | paste -sd '|')"; fi
+else ko "al cerrar la Cámara no se apaga: $(serie "$W/s.txt" | grep -E '^VENTANAS: la cámara|^camara:|^Cámara' | tail -4 | cut -c1-160 | paste -sd '|')"; fi
+serie "$W/s.txt" > "$S/camara-si.serie.txt"
+cp "$W/si.camara.txt" "$S/camara-si.camara.txt" 2> /dev/null
+para_grupos
+wait 2> /dev/null
+
+# ---- 2. no ----
+arranca no || ko "(no) Hispa-64 no llega a las órdenes"
+teclea "VENTANAS CAMARA=--dice{intro}"
+if espera "^VENTANAS: la cámara: se pregunta" 120; then
+  sleep 2
+  teclea "n"
+  if espera "^VENTANAS: la cámara: NO se da permiso a «CAMARA»" 20; then
+    sleep 4
+    foto no
+    r=$(rojo_barra no); n=$(sin_imagen no)
+    if ! grep -qE " ENCENDIDA | TRATO | VARIANTE [1-9]" "$W/no.camara.txt" && [ "$r" = 0 ] && [ "${n:-0}" -gt 20000 ]; then
+      ok "con «N» (no): a la cámara no le llega ni el trato, en la ventana no hay imagen (dice «No se ha dado permiso para usar la cámara.») y en la barra no hay aviso (camara-no.png)"
+    else ko "con «N»: $r puntos del aviso, $n del fondo de «sin imagen»; la cámara: $(grep -E 'ENCENDIDA|TRATO|VARIANTE' "$W/no.camara.txt" | head -3 | paste -sd '|')"; fi
+  else ko "con «N»: $(serie "$W/s.txt" | grep -E '^VENTANAS: la cámara|^camara:|^Cámara' | tail -4 | cut -c1-160 | paste -sd '|')"; fi
+else ko "(no) el escritorio no pregunta por el permiso"; fi
+serie "$W/s.txt" > "$S/camara-no.serie.txt"
+cp "$W/no.camara.txt" "$S/camara-no.camara.txt" 2> /dev/null
+para_grupos
+wait 2> /dev/null
+echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="
+[ "$MAL" = 0 ]

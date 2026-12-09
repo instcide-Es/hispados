@@ -21,6 +21,11 @@
  *                            de su descriptor de configuración (el archivo
  *                            «descriptors» de Linux también vale)
  *   MCAMARA vuelca ARCHIVO   escribe el descriptor de la cámara de mentira
+ *   MCAMARA tramas CARPETA [N]  (para la cámara de mentira de QEMU,
+ *                            camara_falsa.py) escribe N tramas (de serie
+ *                            24) del vídeo de la prueba: tNN.sin (sin tablas
+ *                            de Huffman: lo que manda la cámara) y tNN.jpg
+ *                            (con ellas: lo que tiene que dar el servicio)
  * Cada una dice «MCAMARA X: todo bien (...)» o sus «MAL:», y acaba con 0 o 1. */
 #include <stdint.h>
 #include <stdio.h>
@@ -431,6 +436,34 @@ static int hostil(long veces)
     return 0;
 }
 
+/* ---------------------------------------------------------------- MCAMARA tramas */
+static int escribe_archivo(const char *nombre, const uint8_t *d, size_t n)
+{
+    FILE *f = fopen(nombre, "wb");
+    if (!f) return 0;
+    int bien = fwrite(d, 1, n, f) == n;
+    return fclose(f) == 0 && bien;
+}
+static int tramas(const char *carpeta, int cuántas)
+{
+    static uint8_t rgb[ANCHO * ALTO * 3], jpg[400000], sinh[400000], con[400000];
+    char nombre[600];
+    for (int i = 0; i < cuántas; i++) {
+        struct saco sc = { jpg, 0, sizeof jpg };
+        dibuja(rgb, i);
+        if (!stbi_write_jpg_to_func(al_saco, &sc, ANCHO, ALTO, 3, rgb, 80) || sc.n < 1000) { printf("MAL: no se ha podido hacer el JPEG %d\n", i); return 1; }
+        uint32_t nc = sin_tablas(jpg, sc.n, sinh);
+        long nt = nc ? cam_mjpeg_con_tablas(sinh, nc, con, sizeof con) : -1;
+        if (nt <= 0) { printf("MAL: la trama %d no se deja quitar y poner las tablas\n", i); return 1; }
+        snprintf(nombre, sizeof nombre, "%s/t%02d.sin", carpeta, i);
+        if (!escribe_archivo(nombre, sinh, nc)) { printf("MAL: no se puede escribir %s\n", nombre); return 1; }
+        snprintf(nombre, sizeof nombre, "%s/t%02d.jpg", carpeta, i);
+        if (!escribe_archivo(nombre, con, (size_t)nt)) { printf("MAL: no se puede escribir %s\n", nombre); return 1; }
+    }
+    printf("MCAMARA tramas: todo bien (%d tramas de %d x %d)\n", cuántas, ANCHO, ALTO);
+    return 0;
+}
+
 /* ---------------------------------------------------------------- MCAMARA lista */
 static int lista(const char *nombre)
 {
@@ -485,6 +518,7 @@ int main(int argc, char **argv)
         printf("MCAMARA vuelca: todo bien (%u octetos)\n", (unsigned)ndes);
         return 0;
     }
-    printf("uso: MCAMARA logica | hostil [N] | lista ARCHIVO | vuelca ARCHIVO\n");
+    if (argc >= 3 && !strcmp(argv[1], "tramas")) return tramas(argv[2], argc >= 4 && atoi(argv[3]) > 0 && atoi(argv[3]) <= 99 ? atoi(argv[3]) : 24);
+    printf("uso: MCAMARA logica | hostil [N] | lista ARCHIVO | vuelca ARCHIVO | tramas CARPETA [N]\n");
     return 2;
 }

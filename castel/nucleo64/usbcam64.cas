@@ -1,0 +1,805 @@
+; =============================================================================
+;  usbcam64.cas - Hispa-64, la cámara (docs/64/HISPA-64.md, sección 75): lo
+;  del núcleo.
+;
+;  La cámara no está en el núcleo: la lleva un programa, CAMARAD (el servicio
+;  de la cámara, programas/camara: la lógica de las cámaras USB, uvc.c, el
+;  trato con la cámara y juntar las imágenes; con musl, en el anillo 3 y sin
+;  ser administrador: un fallo suyo acaba con él, no con el sistema). Aquí
+;  está solo el transporte (las cámaras USB de clase vídeo, «UVC»: una
+;  interfaz de control 0E/01 y una de flujo 0E/02; el vídeo llega por un
+;  extremo isócrono de una variante de la interfaz de flujo, o por uno a
+;  granel) y lo que no se le puede dejar a un programa: **encender** la
+;  cámara. Encenderla (elegir la variante con el extremo isócrono, o leer del
+;  de granel) solo lo hace el núcleo, solo para el programa al que el usuario
+;  ha dado permiso en el escritorio, y mientras está encendida lo dice a
+;  quien pregunte (el escritorio pinta el aviso en la barra). Si ese programa
+;  acaba, o el servicio, la cámara se apaga sola.
+;
+;  Las **llamadas 640 a 649** (con los argumentos de Linux: rdi, rsi, rdx,
+;  r10):
+;    640  apuntarse como el servicio (solo el administrador: el CAMARAD que
+;         lanza el núcleo; luego deja de serlo)                   -> 0
+;    641  la cámara rdi: lo que se sabe de ella (struct cam_info, 64 octetos,
+;         a rsi)                                                  -> cuántas hay
+;    642  la cámara rdi: su descriptor de configuración entero, a rsi (caben
+;         rdx)                                                    -> lo que mide
+;    643  una petición de clase a una de sus dos interfaces: rdi la cámara |
+;         bmRequestType << 8 (0x21 o 0xA1) | bRequest << 16; rsi wValue |
+;         wIndex << 16 | wLength << 32 (hasta 1024); rdx los datos (van o
+;         vienen)                                                 -> los octetos
+;    644  encender: rdi la cámara | la variante << 8 (0: a granel) | el
+;         extremo << 16 | wMaxPacketSize << 24 | bInterval << 40 | bMaxBurst
+;         << 48 | Mult << 56; rsi wBytesPerInterval (USB 3); rdx el proceso
+;         que la va a usar (tiene que tener el permiso)           -> 0; EACCES
+;    645  recibir lo que ha llegado, a rdi (caben rsi), esperando hasta rdx
+;         milésimas: por cada paquete, dos octetos con lo que mide y sus
+;         octetos; 0xFFFF: aquí se ha perdido algo  -> los octetos; 0 nada;
+;         ENODEV sin cámara; ESHUTDOWN apagada
+;    646  apagar                                                  -> 0
+;    647  (el servicio) pedir el permiso para el proceso rdi, esperando la
+;         respuesta del usuario hasta rsi milésimas  -> 1 lo tiene; EACCES no;
+;         ETIMEDOUT nadie ha contestado
+;    648  (el escritorio: el VENTANAS que lanza el núcleo) rdi 0: quién pide
+;         permiso (struct cam_pide, 304 octetos, a rsi) -> 1 hay uno, 0 no;
+;         rdi 1: la respuesta para el proceso rsi: rdx 1 sí, 0 no (y 0 a
+;         quien ya lo tiene: se le quita, y si la usaba, se apaga);
+;         rdi 2: esperar a que haya novedades (alguien pide, se enciende, se
+;         apaga) desde la cuenta rsi, hasta rdx milésimas -> la cuenta;
+;         rdi 3: (un VENTANAS del administrador arrancado desde la consola,
+;         si no hay otro escritorio) soy el escritorio
+;    649  (cualquiera) cómo está: rdi 8 de 64 bits (el servicio, las cámaras,
+;         encendida, para qué proceso, los paquetes, los perdidos, quién pide
+;         permiso, desde cuándo está encendida en ns); rsi (si no es 0) el
+;         nombre del programa que la usa (32 octetos)
+;
+;  El permiso es de un proceso y dura lo que él (o hasta que se le quite:
+;  648 con 0). Sin escritorio (la consola) no hay quien lo dé: no se
+;  enciende, salvo con «camara=permitida» en la línea del núcleo (las
+;  pruebas). «sincamara»: nada de esto.
+;  El servicio lo lanza un hilo del núcleo («cámara») cuando hay una cámara
+;  y no hay servicio (al arrancar y al enchufarse una); el mismo hilo apaga
+;  la cámara si el programa que la usaba ha acabado.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Usbcam64
+
+    importar Cifras64, Es64, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Xhci64, Usb64, Procesos, Unidad64
+
+    constante EPERM = -1
+    constante EINTR = -4
+    constante EIO = -5
+    constante ENOMEM = -12
+    constante EACCES = -13
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ESHUTDOWN = -108
+    constante ETIMEDOUT = -110
+    constante NADA = 0xFFFFFFFF
+    constante MAX_CAM = 2
+    constante DESC_PÁGS = 4                     ; el descriptor de configuración: hasta 16 KB
+    constante GR_PÁGS = 8                       ; lo de una lectura a granel: 32 KB
+    constante TROZO = 65536                     ; lo más que se da de una vez
+
+    tipo Cámara = estructura
+        usada: bool
+        aparato: nat32
+        vc, vs: nat32                           ; los números de sus interfaces de control y de flujo
+        e_granel: nat32                         ; su extremo a granel de entrada (el índice en el Aparato), o U_NINGUNO
+        desc: nat64                             ; (física) su descriptor de configuración
+        desc_n: nat32
+    fin
+
+    variable cams: arreglo [MAX_CAM] de Cámara
+    público variable cam_cámaras: nat32
+    público variable cam_cambios: nat32         ; sube al enchufarse o irse una
+    público variable sin_cam: bool
+    variable listo: bool
+    variable m_cam: Mutex                       ; las cámaras y el flujo
+    variable llega: Suceso                      ; ha llegado algo
+    variable trozo: nat64                       ; (del núcleo) lo que se da de una vez
+
+    ; el flujo (uno): la cámara encendida
+    variable flujo: Iso
+    variable f_cam: nat32                       ; la cámara encendida, o NADA
+    variable f_granel: bool
+    variable f_variante: nat32
+    variable gr_fís: nat64
+    público variable cam_para: nat64            ; el proceso que la usa
+    variable f_nombre: arreglo [32] de byte
+    variable f_desde: nat64
+    público variable cam_paquetes, cam_perdidos, cam_encendidos: nat64
+
+    ; el permiso
+    variable per_pid: nat64                     ; el proceso que lo tiene (0: nadie)
+    variable pen_pid: nat64                     ; el que espera la respuesta (0: nadie)
+    variable pen_resp: nat32                    ; 0 esperando, 1 sí, 2 no
+    variable pen_hecho: Suceso
+    variable escritorio: nat64                  ; el VENTANAS que ha lanzado el núcleo (0: no hay)
+    variable permitida: bool                    ; «camara=permitida»: sin escritorio, sí (las pruebas)
+    variable novedades: nat64                   ; sube cuando alguien pide permiso, se enciende o se apaga
+    variable hay_novedad: Suceso                ; (lo espera el escritorio)
+
+    ; el servicio
+    público variable cam_serv: nat64            ; su pid (0: ninguno)
+    variable seguidas: nat32
+    variable lanzado_ns: nat64
+    variable puede_lanzar: bool
+    variable hilo_cam: puntero a Hilo
+
+    función ceros(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    función novedad()
+        novedades := novedades + 1
+        señala(dirección(hay_novedad))
+    fin
+
+    función ap(k: nat32): puntero a Aparato
+        devolver aparato(cams[k].aparato)
+    fin
+
+    función hay_cámara(k: nat32): bool
+        devolver k < MAX_CAM y cams[k].usada y no ap(k).ido
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Las cámaras, entre lo que ha enumerado usb64.cas
+    ; -------------------------------------------------------------------------
+    ; el aparato i, ¿es una cámara? (una interfaz 0E/01 y una 0E/02)
+    función mira(i: nat32): bool
+        variable a: puntero a Aparato
+        variable k, n, vc, vs, kvs, largo: nat32
+        variable r: ent32
+        a := aparato(i)
+        si a = nulo o no a.usado o a.ido o a.dueño <> DE_NADIE entonces devolver falso fin
+        vc := NADA
+        vs := NADA
+        kvs := 0
+        k := 0
+        mientras k < a.n_interfaces hacer
+            si a.interfaces[k].clase = 0x0E y a.interfaces[k].subclase = 1 y vc = NADA entonces vc := a.interfaces[k].número fin
+            si a.interfaces[k].clase = 0x0E y a.interfaces[k].subclase = 2 y vs = NADA entonces
+                vs := a.interfaces[k].número
+                kvs := k
+            fin
+            k := k + 1
+        fin
+        si vc = NADA o vs = NADA entonces devolver falso fin
+        n := 0
+        mientras n < MAX_CAM y cams[n].usada hacer n := n + 1 fin
+        si n >= MAX_CAM entonces devolver falso fin
+        si cams[n].desc = 0 entonces cams[n].desc := pide_seguidos(DESC_PÁGS, DESC_PÁGS) fin
+        si cams[n].desc = 0 o (no de_64(a.ctl) y cams[n].desc >= nat64(1) << 32) entonces devolver falso fin
+        ; su descriptor de configuración, entero: lo entiende el servicio
+        r := u_control(a, 0x80, PIDE_DESCRIPTOR, 0x0200 ob a.conf_índice, 0, 9)
+        si r < 9 entonces devolver falso fin
+        largo := m16(de_control(a) + 2)
+        si largo < 9 entonces devolver falso fin
+        si largo > DESC_PÁGS * 4096 entonces largo := DESC_PÁGS * 4096 fin
+        r := u_control_en(a, 0x80, PIDE_DESCRIPTOR, 0x0200 ob a.conf_índice, 0, largo, cams[n].desc)
+        si r < 9 entonces
+            escribir("Cámara: USB ")
+            escribe_sitio(i)
+            escribir(" es una cámara, pero no da su descriptor entero: no se usa\n")
+            devolver falso
+        fin
+        cams[n].desc_n := nat32(r)
+        cams[n].aparato := i
+        cams[n].vc := vc
+        cams[n].vs := vs
+        cams[n].e_granel := busca_ext(a, kvs, 2, cierto)
+        a.dueño := DE_CAM
+        cams[n].usada := cierto
+        cam_cámaras := cam_cámaras + 1
+        cam_cambios := cam_cambios + 1
+        escribir("Cámara: USB ")
+        escribe_sitio(i)
+        escribir(" ")
+        hex4u(a.fabricante)
+        escribir(":")
+        hex4u(a.producto)
+        si a.nombre[0] <> 0 entonces escribir(" «", a.nombre, "»") fin
+        escribir(" es una cámara (vídeo USB, 0E/01 y 0E/02; su descriptor mide ", cams[n].desc_n, " octetos")
+        si cams[n].e_granel <> U_NINGUNO entonces escribir("; a granel") fin
+        escribir("): la lleva el servicio CAMARAD; apagada\n")
+        devolver cierto
+    fin
+
+    ; (el vigía USB, al arrancar) las cámaras ya enumeradas
+    público función prepara_cam(sin: bool)
+        variable i: nat32
+        sin_cam := sin
+        f_cam := NADA
+        si sin_cam entonces devolver fin
+        trozo := nat64(reserva(TROZO))
+        si trozo = 0 entonces
+            sin_cam := cierto
+            devolver
+        fin
+        listo := cierto
+        i := 0
+        mientras i < MAX_APARATOS hacer
+            mira(i)
+            i := i + 1
+        fin
+    fin
+
+    ; (el vigía USB) se ha enchufado el aparato i
+    público función cam_nuevo(i: nat32)
+        si no listo entonces devolver fin
+        cierra_mutex(dirección(m_cam))
+        mira(i)
+        abre_mutex(dirección(m_cam))
+    fin
+
+    ; apaga la cámara (con m_cam): el extremo isócrono, quitado; la interfaz
+    ; de flujo, a su variante 0 (la que no manda nada)
+    función apaga(por: puntero a byte)
+        variable a: puntero a Aparato
+        variable k: nat32
+        si f_cam = NADA entonces devolver fin
+        k := f_cam
+        a := ap(k)
+        si no f_granel entonces
+            iso_cierra(a.ctl, a.r, dirección(flujo), a.ido)
+            si no a.ido entonces u_control(a, 0x01, 11, 0, cams[k].vs, 0) fin
+        fin
+        f_cam := NADA
+        escribir("Cámara: APAGADA (", por, "; la usaba «", dirección(f_nombre[0]), "», ", cam_para, ")\n")
+        ; (para el taller: cómo ha ido el flujo)
+        si no f_granel entonces
+            escribir("Cámara: el flujo: ", flujo.acabados, " intervalos servidos de ", flujo.encolados, " pedidos; ", flujo.perdidos, " perdidos; ", flujo.sin_anillo, " avisos de anillo vacío o sin servir; ", flujo.sucesos, " sucesos; repuesto ", flujo.reparados, " veces\n")
+        fin
+        cam_para := 0
+        f_nombre[0] := 0
+        señala(dirección(llega))
+        novedad()
+    fin
+
+    ; (el vigía USB) el aparato i se va: si era una cámara, sin ella
+    público función cam_se_va(i: nat32)
+        variable k: nat32
+        si no listo entonces devolver fin
+        cierra_mutex(dirección(m_cam))
+        k := 0
+        mientras k < MAX_CAM hacer
+            si cams[k].usada y cams[k].aparato = i entonces
+                si f_cam = k entonces apaga("se ha desenchufado") fin
+                cams[k].usada := falso
+                cam_cámaras := cam_cámaras - 1
+                cam_cambios := cam_cambios + 1
+                escribir("Cámara: la cámara se ha desenchufado\n")
+            fin
+            k := k + 1
+        fin
+        abre_mutex(dirección(m_cam))
+        señala(dirección(llega))
+    fin
+
+    ; (el vigía USB) ¿se puede soltar ya el aparato i? (nadie lo usa aquí)
+    público función cam_lo_usa(i: nat32): bool
+        variable k: nat32
+        k := 0
+        mientras k < MAX_CAM hacer
+            si cams[k].usada y cams[k].aparato = i entonces devolver cierto fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El servicio
+    ; -------------------------------------------------------------------------
+    función es_servicio(p: puntero a Proceso): bool
+        devolver cam_serv <> 0 y p.id = cam_serv
+    fin
+
+    función suelta_servicio(por: puntero a byte)
+        si cam_serv = 0 entonces devolver fin
+        escribir("Cámara: el servicio (", cam_serv, ") ", por, "\n")
+        cam_serv := 0
+        cierra_mutex(dirección(m_cam))
+        apaga("el servicio ha acabado")
+        abre_mutex(dirección(m_cam))
+        pen_pid := 0
+        señala(dirección(pen_hecho))
+    fin
+
+    función mira_servicio()
+        si cam_serv <> 0 y no pid_vivo(cam_serv) entonces suelta_servicio("ha acabado") fin
+    fin
+
+    función apunta_(p: puntero a Proceso): ent64
+        si no es_admin(p) entonces devolver EPERM fin
+        mira_servicio()
+        si cam_serv <> 0 y cam_serv <> p.id entonces devolver EBUSY fin
+        cam_serv := p.id
+        seguidas := 0
+        devolver 0
+    fin
+
+    función pon16(d: nat64, v: nat32)
+        pon_m8(d, v yb 0xFF)
+        pon_m8(d + 1, (v >> 8) yb 0xFF)
+    fin
+
+    función pon32(d: nat64, v: nat32)
+        pon16(d, v yb 0xFFFF)
+        pon16(d + 2, v >> 16)
+    fin
+
+    ; struct cam_info: fabricante, producto, versión, aparato (16 bits),
+    ; cambios (32), velocidad, la interfaz de control, la de flujo, el extremo
+    ; a granel (0: no tiene) (8 bits), lo que mide el descriptor (32), 4 de
+    ; reserva, el nombre (40)
+    función info_(p: puntero a Proceso, i: nat64, v: nat64): ent64
+        variable t: arreglo [64] de byte
+        variable a: puntero a Aparato
+        variable k, j: nat32
+        variable d: nat64
+        d := nat64(dirección(t[0]))
+        ceros(d, 64)
+        cierra_mutex(dirección(m_cam))
+        k := nat32(i yb 0xFF)
+        si hay_cámara(k) entonces
+            a := ap(k)
+            pon16(d, a.fabricante)
+            pon16(d + 2, a.producto)
+            pon16(d + 4, a.versión)
+            pon16(d + 6, cams[k].aparato)
+            pon32(d + 8, cam_cambios)
+            t[12] := byte(a.velocidad)
+            t[13] := byte(cams[k].vc)
+            t[14] := byte(cams[k].vs)
+            si cams[k].e_granel <> U_NINGUNO entonces t[15] := byte(a.ext[cams[k].e_granel].número) fin
+            pon32(d + 16, cams[k].desc_n)
+            j := 0
+            mientras j < 39 y a.nombre[j] <> 0 hacer
+                t[24 + j] := a.nombre[j]
+                j := j + 1
+            fin
+        fin
+        abre_mutex(dirección(m_cam))
+        si no copia_a(p, v, d, 64) entonces devolver EFAULT fin
+        devolver ent64(cam_cámaras)
+    fin
+
+    función descriptor_(p: puntero a Proceso, i: nat64, v: nat64, cabe: nat64): ent64
+        variable k: nat32
+        variable n: nat64
+        variable r: ent64
+        cierra_mutex(dirección(m_cam))
+        k := nat32(i yb 0xFF)
+        si no hay_cámara(k) entonces
+            abre_mutex(dirección(m_cam))
+            devolver ENODEV
+        fin
+        n := nat64(cams[k].desc_n)
+        r := ent64(n)
+        si n > cabe entonces n := cabe fin
+        si n > 0 y no copia_a(p, v, virt(cams[k].desc), n) entonces r := EFAULT fin
+        abre_mutex(dirección(m_cam))
+        devolver r
+    fin
+
+    ; una petición de clase a la interfaz de control o a la de flujo (lo
+    ; demás, no: ni cambiar de variante ni de configuración, que es encender)
+    función control_(p: puntero a Proceso, qué: nat64, cómo: nat64, v: nat64): ent64
+        variable a: puntero a Aparato
+        variable k, tipo_, petición, valor_, índice, n: nat32
+        variable r: ent32
+        k := nat32(qué yb 0xFF)
+        tipo_ := nat32((qué >> 8) yb 0xFF)
+        petición := nat32((qué >> 16) yb 0xFF)
+        valor_ := nat32(cómo yb 0xFFFF)
+        índice := nat32((cómo >> 16) yb 0xFFFF)
+        n := nat32((cómo >> 32) yb 0xFFFF)
+        si (tipo_ <> 0x21 y tipo_ <> 0xA1) o n > 1024 entonces devolver EINVAL fin
+        cierra_mutex(dirección(m_cam))
+        si no hay_cámara(k) entonces
+            abre_mutex(dirección(m_cam))
+            devolver ENODEV
+        fin
+        si (índice yb 0xFF) <> cams[k].vc y (índice yb 0xFF) <> cams[k].vs entonces
+            abre_mutex(dirección(m_cam))
+            devolver EINVAL
+        fin
+        a := ap(k)
+        si tipo_ = 0x21 y n > 0 y no copia_de(p, de_control(a), v, nat64(n)) entonces
+            abre_mutex(dirección(m_cam))
+            devolver EFAULT
+        fin
+        r := u_control(a, tipo_, petición, valor_, índice, n)
+        si r > 0 y tipo_ = 0xA1 entonces
+            si nat32(r) > n entonces r := ent32(n) fin
+            si no copia_a(p, v, de_control(a), nat64(nat32(r))) entonces
+                abre_mutex(dirección(m_cam))
+                devolver EFAULT
+            fin
+        fin
+        abre_mutex(dirección(m_cam))
+        si r < 0 entonces devolver EIO fin
+        devolver ent64(r)
+    fin
+
+    ; ¿tiene el proceso pid el permiso del usuario?
+    función con_permiso(pid: nat64): bool
+        si pid = 0 o no pid_vivo(pid) entonces devolver falso fin
+        devolver per_pid = pid
+    fin
+
+    función encender_(p: puntero a Proceso, qué: nat64, esit: nat64, pid: nat64): ent64
+        variable a: puntero a Aparato
+        variable k, variante, extremo, crudo, intervalo, ráfaga, mult, paquete: nat32
+        variable uid: nat64
+        variable exe: arreglo [256] de byte
+        k := nat32(qué yb 0xFF)
+        variante := nat32((qué >> 8) yb 0xFF)
+        extremo := nat32((qué >> 16) yb 0xFF)
+        crudo := nat32((qué >> 24) yb 0xFFFF)
+        intervalo := nat32((qué >> 40) yb 0xFF)
+        ráfaga := nat32((qué >> 48) yb 0xFF)
+        mult := nat32((qué >> 56) yb 0xFF)
+        si esit > 49152 entonces devolver EINVAL fin
+        cierra_mutex(dirección(m_cam))
+        si no hay_cámara(k) entonces
+            abre_mutex(dirección(m_cam))
+            devolver ENODEV
+        fin
+        si f_cam <> NADA entonces
+            abre_mutex(dirección(m_cam))
+            devolver EBUSY
+        fin
+        ; lo que no se le deja al servicio: sin el permiso del usuario para
+        ; ese programa, la cámara no se enciende
+        si no con_permiso(pid) entonces
+            abre_mutex(dirección(m_cam))
+            escribir("Cámara: NO se enciende: el proceso ", pid, " no tiene el permiso del usuario\n")
+            devolver EACCES
+        fin
+        a := ap(k)
+        si variante = 0 entonces
+            ; a granel: el extremo de la interfaz de flujo, que ya está puesto
+            si cams[k].e_granel = U_NINGUNO o a.ext[cams[k].e_granel].número <> extremo entonces
+                abre_mutex(dirección(m_cam))
+                devolver EINVAL
+            fin
+            si gr_fís = 0 entonces gr_fís := pide_seguidos(GR_PÁGS, GR_PÁGS) fin
+            si gr_fís = 0 o (no de_64(a.ctl) y gr_fís >= nat64(1) << 32) entonces
+                abre_mutex(dirección(m_cam))
+                devolver ENOMEM
+            fin
+            f_granel := cierto
+        sino
+            paquete := crudo yb 0x7FF
+            si a.velocidad = V_SÚPER entonces
+                si ráfaga > 15 o mult > 2 entonces
+                    abre_mutex(dirección(m_cam))
+                    devolver EINVAL
+                fin
+            sino
+                ; (alta velocidad: las transacciones de más de cada microtrama, en los bits 11 y 12)
+                ráfaga := 0
+                si a.velocidad = V_ALTA entonces ráfaga := (crudo >> 11) yb 3 fin
+                mult := 0
+                esit := 0
+                si ráfaga > 2 entonces
+                    abre_mutex(dirección(m_cam))
+                    devolver EINVAL
+                fin
+            fin
+            ceros(nat64(dirección(flujo)), tamaño(Iso))
+            si no iso_abre(a.ctl, a.r, dirección(flujo), extremo, paquete, ráfaga, mult, intervalo, nat32(esit), nat64(dirección(llega))) entonces
+                abre_mutex(dirección(m_cam))
+                escribir("Cámara: no se ha podido encender: ", xh_motivo, "\n")
+                devolver EIO
+            fin
+            ; la variante con ese extremo: desde aquí la cámara manda
+            si u_control(a, 0x01, 11, variante, cams[k].vs, 0) < 0 entonces
+                iso_cierra(a.ctl, a.r, dirección(flujo), a.ido)
+                abre_mutex(dirección(m_cam))
+                escribir("Cámara: no se ha podido encender: no acepta la variante ", variante, " de su interfaz de flujo\n")
+                devolver EIO
+            fin
+            f_granel := falso
+            iso_empieza(dirección(flujo))
+        fin
+        f_variante := variante
+        f_cam := k
+        cam_para := pid
+        f_nombre[0] := 0
+        nombre_de_pid(pid, dirección(f_nombre[0]), dirección(exe[0]), uid)
+        f_desde := ahora_ns()
+        cam_encendidos := cam_encendidos + 1
+        abre_mutex(dirección(m_cam))
+        escribir("Cámara: ENCENDIDA para «", dirección(f_nombre[0]), "» (", pid, ")")
+        si variante = 0 entonces escribir(", a granel\n") sino escribir(", variante ", variante, ": ", flujo.trozo, " octetos por intervalo\n") fin
+        novedad()               ; (después de decirlo: el escritorio escribe lo suyo al enterarse)
+        devolver 0
+    fin
+
+    función apagar_(p: puntero a Proceso): ent64
+        cierra_mutex(dirección(m_cam))
+        apaga("lo pide el servicio")
+        abre_mutex(dirección(m_cam))
+        devolver 0
+    fin
+
+    función recibe_(p: puntero a Proceso, v: nat64, cabe: nat64, ms: nat64): ent64
+        variable a: puntero a Aparato
+        variable n: nat32
+        variable r: ent32
+        variable fin_, ahora, plazo: nat64
+        si cabe < 4 entonces devolver EINVAL fin
+        si cabe > TROZO entonces cabe := TROZO fin
+        si ms > 10000 entonces ms := 10000 fin
+        fin_ := ahora_ns() + ms * 1000000
+        mientras cierto hacer
+            rearma(dirección(llega))
+            cierra_mutex(dirección(m_cam))
+            si f_cam = NADA entonces
+                abre_mutex(dirección(m_cam))
+                si cam_cámaras = 0 entonces devolver ENODEV fin
+                devolver ESHUTDOWN
+            fin
+            n := 0
+            si f_granel entonces
+                a := ap(f_cam)
+                plazo := ms
+                si plazo > 200 entonces plazo := 200 fin
+                si plazo = 0 entonces plazo := 1 fin
+                n := GR_PÁGS * 4096
+                si nat64(n) + 2 > cabe entonces n := nat32(cabe - 2) fin
+                r := u_granel(a, cams[f_cam].e_granel, gr_fís, n, plazo)
+                n := 0
+                si r = T_PARADA entonces quita_parada(a, cams[f_cam].e_granel) fin
+                si r > 0 entonces
+                    n := nat32(r)
+                    pon16(trozo, n)
+                    Usb64.copia(trozo + 2, virt(gr_fís), nat64(n))
+                    n := n + 2
+                fin
+            sino
+                n := iso_lee(dirección(flujo), trozo, nat32(cabe))
+                cam_perdidos := flujo.perdidos
+            fin
+            abre_mutex(dirección(m_cam))
+            si n > 0 entonces
+                cam_paquetes := cam_paquetes + 1
+                si no copia_a(p, v, trozo, nat64(n)) entonces devolver EFAULT fin
+                devolver ent64(n)
+            fin
+            ahora := ahora_ns()
+            si ahora >= fin_ entonces devolver 0 fin
+            ; (con interrupciones avisa el xHCI; si no, se mira cada 2 ms)
+            si f_granel entonces
+                cede()
+            sino si fin_ - ahora > 2000000 entonces
+                espera_plazo(dirección(llega), 2000000)
+            sino
+                espera_plazo(dirección(llega), fin_ - ahora)
+            fin
+            si interrumpido(p) entonces devolver EINTR fin
+        fin
+        devolver 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El permiso
+    ; -------------------------------------------------------------------------
+    función hay_escritorio(): bool
+        si escritorio <> 0 y no pid_vivo(escritorio) entonces escritorio := 0 fin
+        devolver escritorio <> 0
+    fin
+
+    ; (el servicio) el permiso para pid: lo tiene, o se le pregunta al usuario
+    función permiso_(p: puntero a Proceso, pid: nat64, ms: nat64): ent64
+        variable t0: nat64
+        si pid = 0 o no pid_vivo(pid) entonces devolver EINVAL fin
+        si per_pid = pid entonces devolver 1 fin
+        si no hay_escritorio() entonces
+            si no permitida entonces
+                escribir("Cámara: el proceso ", pid, " pide la cámara, pero no hay escritorio donde el usuario dé el permiso: no\n")
+                devolver EACCES
+            fin
+            per_pid := pid
+            devolver 1
+        fin
+        si pen_pid <> 0 y pen_pid <> pid entonces devolver EBUSY fin
+        si ms > 120000 entonces ms := 120000 fin
+        rearma(dirección(pen_hecho))
+        pen_resp := 0
+        pen_pid := pid
+        novedad()
+        t0 := ahora_ns()
+        mientras pen_resp = 0 y pen_pid = pid y ahora_ns() - t0 < ms * 1000000 hacer
+            espera_plazo(dirección(pen_hecho), 100000000)
+            rearma(dirección(pen_hecho))
+            si interrumpido(p) entonces
+                pen_pid := 0
+                devolver EINTR
+            fin
+            si no pid_vivo(pid) o no hay_escritorio() entonces romper fin
+        fin
+        si pen_pid <> pid o pen_resp = 0 entonces
+            si pen_pid = pid entonces pen_pid := 0 fin
+            novedad()
+            devolver ETIMEDOUT
+        fin
+        pen_pid := 0
+        si pen_resp = 1 entonces
+            per_pid := pid
+            devolver 1
+        fin
+        devolver EACCES
+    fin
+
+    ; (el escritorio) quién pide permiso; y la respuesta. struct cam_pide: el
+    ; proceso y su usuario (64 bits cada uno), su nombre (32), su ruta (256)
+    función escritorio_(p: puntero a Proceso, op: nat64, a: nat64, b: nat64): ent64
+        variable t: arreglo [304] de byte
+        variable d, uid, t0: nat64
+        si op = 3 entonces
+            ; un escritorio que no ha lanzado el núcleo (VENTANAS desde la
+            ; consola): si no hay otro, vale; tiene que ser del administrador
+            ; (como el que lanza el núcleo: tiene la pantalla y el teclado)
+            si no es_admin(p) entonces devolver EPERM fin
+            si hay_escritorio() y escritorio <> p.id entonces devolver EBUSY fin
+            escritorio := p.id
+            devolver 0
+        fin
+        si no hay_escritorio() o p.id <> escritorio entonces devolver EPERM fin
+        si op = 2 entonces
+            si b > 10000 entonces b := 10000 fin
+            t0 := ahora_ns()
+            mientras novedades = a y ahora_ns() - t0 < b * 1000000 hacer
+                rearma(dirección(hay_novedad))
+                si novedades <> a entonces romper fin
+                espera_plazo(dirección(hay_novedad), 500000000)
+                si interrumpido(p) entonces devolver EINTR fin
+            fin
+            devolver ent64(novedades yb 0x7FFFFFFF)
+        fin
+        si op = 0 entonces
+            si pen_pid = 0 o pen_resp <> 0 entonces devolver 0 fin
+            d := nat64(dirección(t[0]))
+            ceros(d, 304)
+            uid := 0
+            si no nombre_de_pid(pen_pid, dirección(t[16]), dirección(t[48]), uid) entonces devolver 0 fin
+            pon_m64(d, pen_pid)
+            pon_m64(d + 8, uid)
+            t[47] := 0
+            t[303] := 0
+            si no copia_a(p, a, d, 304) entonces devolver EFAULT fin
+            devolver 1
+        fin
+        si op = 1 entonces
+            si b = 0 y per_pid = a y a <> 0 entonces
+                ; se le quita: si la estaba usando, se apaga
+                per_pid := 0
+                cierra_mutex(dirección(m_cam))
+                si f_cam <> NADA y cam_para = a entonces apaga("el usuario ha quitado el permiso") fin
+                abre_mutex(dirección(m_cam))
+            fin
+            si pen_pid = 0 o pen_pid <> a o pen_resp <> 0 entonces devolver 0 fin
+            si b <> 0 entonces
+                pen_resp := 1
+                escribir("Cámara: el usuario da permiso al proceso ", a, "\n")
+            sino
+                pen_resp := 2
+                escribir("Cámara: el usuario NO da permiso al proceso ", a, "\n")
+            fin
+            señala(dirección(pen_hecho))
+            devolver 1
+        fin
+        devolver EINVAL
+    fin
+
+    función estado_(p: puntero a Proceso, v: nat64, vt: nat64): ent64
+        variable t: arreglo [8] de nat64
+        mira_servicio()
+        t[0] := cam_serv
+        t[1] := nat64(cam_cámaras)
+        t[2] := 0
+        si f_cam <> NADA entonces t[2] := 1 fin
+        t[3] := cam_para
+        t[4] := cam_paquetes
+        t[5] := cam_perdidos
+        t[6] := 0
+        si pen_resp = 0 entonces t[6] := pen_pid fin
+        t[7] := 0
+        si f_cam <> NADA entonces t[7] := ahora_ns() - f_desde fin
+        si v <> 0 y no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        si vt <> 0 y no copia_a(p, vt, nat64(dirección(f_nombre[0])), 32) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; las llamadas 640 a 649
+    público función hispa_cam(p: puntero a Proceso, n: nat64, a: nat64, b: nat64, c: nat64): ent64
+        si sin_cam o no listo entonces devolver ENODEV fin
+        si n = 649 entonces devolver estado_(p, a, b) fin
+        si n = 648 entonces devolver escritorio_(p, a, b, c) fin
+        si n = 640 entonces devolver apunta_(p) fin
+        mira_servicio()
+        si no es_servicio(p) entonces devolver EPERM fin
+        según nat16(n)
+            caso 641: devolver info_(p, a, b)
+            caso 642: devolver descriptor_(p, a, b, c)
+            caso 643: devolver control_(p, a, b, c)
+            caso 644: devolver encender_(p, a, b, c)
+            caso 645: devolver recibe_(p, a, b, c)
+            caso 646: devolver apagar_(p)
+            caso 647: devolver permiso_(p, a, b)
+        fin
+        devolver EINVAL
+    fin
+
+    ; (Hispa64) el escritorio que ha lanzado el núcleo: el único que puede
+    ; contestar por el usuario
+    público función cam_escritorio(pid: nat64)
+        escritorio := pid
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El hilo «cámara»: lanza CAMARAD cuando hay una cámara y no hay
+    ;  servicio, y apaga la cámara si quien la usaba ha acabado
+    ; -------------------------------------------------------------------------
+    función lanza_camarad()
+        variable pr: puntero a Proceso
+        si busca_archivo("CAMARAD") < 0 entonces
+            escribir("Cámara: hay una cámara, pero no está el servicio CAMARAD en la unidad\n")
+            seguidas := 99
+            devolver
+        fin
+        ; (dicho antes: si no, lo que escribe el servicio al empezar se mezcla con esto)
+        escribir("Cámara: se arranca el servicio («CAMARAD --serie»)\n")
+        pr := lanza("CAMARAD --serie")
+        seguidas := seguidas + 1
+        si pr = nulo entonces
+            escribir("Cámara: no se ha podido arrancar el servicio CAMARAD: ", motivo, "\n")
+            devolver
+        fin
+        lanzado_ns := ahora_ns()
+    fin
+
+    función hilo_(arg: nat64)
+        mientras cierto hacer
+            duerme_ms(250)
+            mira_servicio()
+            si f_cam <> NADA y cam_para <> 0 y no pid_vivo(cam_para) entonces
+                cierra_mutex(dirección(m_cam))
+                si f_cam <> NADA y cam_para <> 0 y no pid_vivo(cam_para) entonces apaga("el programa que la usaba ha acabado") fin
+                abre_mutex(dirección(m_cam))
+            fin
+            si per_pid <> 0 y no pid_vivo(per_pid) entonces per_pid := 0 fin
+            si puede_lanzar y cam_serv = 0 y cam_cámaras > 0 y seguidas < 3 y (lanzado_ns = 0 o ahora_ns() - lanzado_ns > 5000000000) entonces
+                lanza_camarad()
+            fin
+        fin
+    fin
+
+    ; (Hispa64, con los procesos ya en marcha) lanza CAMARAD si hay una
+    ; cámara, y el hilo que lo vuelve a lanzar y vigila
+    público función arranca_cam(permitida_: bool)
+        si sin_cam o no listo entonces devolver fin
+        permitida := permitida_
+        puede_lanzar := cierto
+        si cam_cámaras > 0 entonces lanza_camarad() fin
+        hilo_cam := crea(nat64(dirección(hilo_)), 0, "cámara", NORMAL, CUALQUIERA)
+    fin
+
+    ; (USB) una línea con lo de la cámara del aparato i, o nada
+    público función escribe_cam(i: nat32)
+        si cam_lo_usa(i) entonces escribir("; cámara (vídeo USB, del servicio CAMARAD)") fin
+    fin
+
+fin Usbcam64.

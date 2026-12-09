@@ -69,7 +69,7 @@ módulo Hispa64
     importar Es64, Acpi64, Reloj64, Apic64, Pci64, PorCpu64, Cerrojo, Hilos64, Smp64, PrSmp64
     importar Entradas, Espacios, Unidad64, Procesos, Sistema, PrProc64
     importar Msi64, Nvme64, Ahci64, Discos64, Nodos64, Fat64, Exfat64, Vfs64, PrDisc64
-    importar Raton64, Usbvigia, Usbhid64, Xhci64, Usbbt64
+    importar Raton64, Usbvigia, Usbhid64, Xhci64, Usbbt64, Usbcam64
     importar Tty64, Teclas64
     importar I2chid64
     importar PrMusl64
@@ -158,7 +158,7 @@ módulo Hispa64
     ; la memoria USB, no para un disco con usuarios.
     función de_prueba(pal: puntero a byte): bool
         si pal[0] = 'p' y pal[1] = 'r' y pal[2] = 'u' y pal[3] = 'e' y pal[4] = 'b' y pal[5] = 'a' y pal[6] = '=' entonces devolver cierto fin
-        devolver iguales(pal, "sincasa") o iguales(pal, "escribir")
+        devolver iguales(pal, "sincasa") o iguales(pal, "escribir") o iguales(pal, "camara=permitida")
     fin
 
     función iguales(a: puntero a byte, b: puntero a byte): bool
@@ -840,7 +840,7 @@ módulo Hispa64
         escribir("Discos:\n")
         prepara_nvme(tiene("sinmsix"))
         prepara_ahci(tiene("sinmsi"))
-        si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi"), tiene("sinbt")) fin
+        si no tiene("sinusb") entonces prepara_usb(tiene("sinmsix"), tiene("sinmsi"), tiene("sinbt"), tiene("sincamara")) fin
         si no tiene("sinsonido") entonces prepara_hda() fin            ; [etapa 11] el sonido (HD Audio)
         si no prepara_bloques(tiene("escribir"), no tiene("sintmp")) entonces escribir("  sin memoria para la caché de bloques\n") fin
         escribir("  la caché de bloques: hasta ", cb_máx, " bloques de 4 KB (")
@@ -2050,6 +2050,7 @@ módulo Hispa64
                 fin
             fin
             si p <> nulo entonces
+                cam_escritorio(p.id)            ; [la cámara] el único que contesta por el usuario
                 ; ([estable] hasta que acabe, o el botón: 250 ms como mucho; antes, cada 20 ms)
                 mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
                 si botón entonces devolver cierto fin
@@ -2095,6 +2096,7 @@ módulo Hispa64
             si intérprete() entonces
                 reinicia_si_pedido()            ; [h64-menu-inicio]
                 escribir("\nSe apaga el equipo.\n")
+                registro("(al apagar)")         ; [la cámara] lo de después del arranque (el escritorio, los servicios), también en ARRANQUE.TXT
                 al_apagar(cierto)
                 apaga_todo()
                 escribir("No se ha podido apagar: mantenga pulsado el botón.\n")
@@ -2105,6 +2107,7 @@ módulo Hispa64
             si botón entonces
                 reinicia_si_pedido()            ; [h64-menu-inicio]
                 escribir("\nBotón de encendido pulsado: se apaga el equipo.\n")
+                registro("(al apagar)")         ; [la cámara]
                 al_apagar(cierto)
                 apaga_todo()
                 escribir("No se ha podido apagar: mantenga pulsado el botón.\n")
@@ -2308,6 +2311,10 @@ módulo Hispa64
             valor_de("btlog=", dirección(bt_registro[0]))     ; (las pruebas del taller: BT.LOG también en esa carpeta)
             arranca_bt()
         fin
+        ; [la cámara] el servicio CAMARAD, si hay una cámara USB (y el hilo que la vigila);
+        ; «camara=permitida»: sin escritorio, la cámara se deja encender (las pruebas)
+        si tic_va entonces arranca_cam(tiene("camara=permitida")) fin
+        si tiene("prueba=isotira") entonces iso_prueba_tira := 300 fin      ; (las pruebas: 300 sucesos del flujo, perdidos)
         ; [etapa 14] la NVIDIA: el servicio NVIDIAD (la sonda), si hay una (o «nvidia=simula|edu»);
         ; con «nvidia=prueba,apagar» (la memoria de la prueba), se apaga el equipo al acabar
         si no tiene("sinnvidia") y tic_va entonces

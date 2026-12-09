@@ -78,6 +78,7 @@
 #include "cuentas.h"
 #include "avisos.h"		/* [h64-terminal] las notificaciones */
 #include "captura_v.h"		/* [h64-terminal] la captura de pantalla */
+#include "camara_v.h"		/* [la cámara] la pregunta del permiso y el aviso de la barra */
 #include "inicio.h"		/* [h64-menu-inicio] el menú Inicio */
 #ifndef CLONE_VM			/* (sin _GNU_SOURCE: lo de clone, de Linux) */
 #define CLONE_VM 0x00000100
@@ -129,6 +130,8 @@ static void di(const char *f, ...)
 	fflush(stdout);
 	va_end(a);
 }
+
+static void di_cam(const char *t) { di("%s", t); }	/* [la cámara] (camara_v.c) */
 
 /* ---- la pantalla ---- */
 static int fb = -1, ev = -1;
@@ -1136,7 +1139,8 @@ static void pinta_barra(void)
 		di("la barra: el reloj, las %s", t);
 	}
 	lz_ui_negrita(&L, AN - 12 - lz_ui_ancho_negrita(t), y + 22, t, 0xFFFFFF);
-	avisos_barra(&L, pinta_wifi(pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y), y), y);	/* [h64-terminal] la campana */
+	/* [h64-terminal] la campana; [la cámara] y, mientras está encendida, su aviso */
+	camv_barra(&L, avisos_barra(&L, pinta_wifi(pinta_bateria(AN - 24 - lz_ui_ancho_negrita("00:00"), y), y), y), y);
 }
 
 static void pinta_emerg(void)
@@ -1245,6 +1249,7 @@ static void compone(int x, int y, int an, int al)
 	if (inicio_abierto)
 		ini_pinta();		/* [h64-menu-inicio] (encima de los avisos: lo que pregunta oscurece todo) */
 	captura_pinta(&L);
+	camv_pinta(&L);			/* [la cámara] la pregunta del permiso, encima de todo */
 	if (!captura_sin_puntero() && forma_puntero != HV_FORMA_OCULTO)	/* [juegos] */
 		pinta_puntero();
 	lz_sin_recorte(&L);
@@ -1844,6 +1849,7 @@ static void abre_entrada(void)
 	entrada = 1;
 	sesion = -1;
 	avisos_sesion(-2);		/* [0.14] (en la entrada, solo los del sistema) */
+	camv_sesion(-2, "");		/* [la cámara] (en la entrada no se da permiso a nadie) */
 	ent_sel = 0;
 	for (k = 0; k < n_cu; k++)
 		if (cu[k].admin) {		/* (empieza por el primer administrador) */
@@ -1896,6 +1902,12 @@ static void entra_ya(int k)
 	sesion = k;
 	entrada = 0;
 	avisos_sesion((long)ses.uid);	/* [0.14] solo los suyos y los del sistema */
+	{				/* [la cámara] el permiso lo da quien ha entrado, y para lo suyo */
+		char c[120];
+
+		fmt(c, sizeof c, "/casa/%s", ses.nombre);
+		camv_sesion((long)ses.uid, c);
+	}
 	cu_borra(ent_clave, sizeof ent_clave);
 	ent_aviso[0] = 0;
 	di("entra «%s» (uid %u%s), su casa /casa/%s", ses.nombre, ses.uid, ses.admin ? ", administrador" : "", ses.nombre);
@@ -2497,6 +2509,8 @@ static void pulsa(int b)
 	ult_clic_t = t;
 	ult_clic_x = x;
 	ult_clic_y = y;
+	if (b == 1 && camv_pulsa(x, y))		/* [la cámara] la pregunta del permiso y el aviso de la barra */
+		return;
 	if (!entrada && (captura_pulsa(x, y) || avisos_pulsa(x, y)))	/* [h64-terminal] */
 		return;
 	if (entrada) {			/* [etapa 13] */
@@ -2857,6 +2871,8 @@ static void mueve_emerg(u32 t)
 
 static void letra(u32 u)
 {
+	if (camv_letra(u))		/* [la cámara] con la pregunta del permiso abierta, las teclas son suyas */
+		return;
 	if (!entrada && captura_letra(u))	/* [h64-terminal] */
 		return;
 	if (entrada) {			/* [etapa 13] */
@@ -3217,6 +3233,7 @@ int ofi_principal(const char *args)
 			tubo_aviso[0] = -1;
 		}
 	}
+	camv_inicia(dana_cb, AN, AL, BARRA, tubo_aviso[0] >= 0 ? tubo_aviso[1] : -1, di_cam);	/* [la cámara] */
 	for (;;) {
 		while (!saliendo) {
 			u32 visto = ctl->aviso;
@@ -3229,6 +3246,7 @@ int ofi_principal(const char *args)
 			mira_huecos();
 			mira_confirmaciones();		/* [0.13.0, U2] */
 			avisos_mira();			/* [h64-terminal] */
+			camv_mira();			/* [la cámara] */
 			de_fondo();			/* [0.14] */
 			captura_mira();
 			if ((int)(t / 60) != reloj_min) {

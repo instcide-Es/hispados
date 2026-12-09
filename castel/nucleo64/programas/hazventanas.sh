@@ -79,9 +79,10 @@ compila "$V/notas.c" "$O/notas.o"
 # [h64-terminal] las notificaciones y la captura de pantalla (en VENTANAS)
 compila "$V/avisos.c" "$O/avisos.o"
 compila "$V/captura_v.c" "$O/captura_v.o"
+compila "$V/camara_v.c" "$O/camara_v.o"      # [la cámara] la pregunta del permiso y el aviso de la barra
 compila "$OFI/comun/avisa.c" "$O/avisa.o"
 # shellcheck disable=SC2086
-"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/inicio.o" "$O/avisos.o" "$O/captura_v.o" "$O/avisa.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
+"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/inicio.o" "$O/avisos.o" "$O/captura_v.o" "$O/camara_v.o" "$O/avisa.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 # shellcheck disable=SC2086
 "$M" -static -o "$S/NOTAS" "$O/notas.o" $COMUN -lm
 HECHOS="VENTANAS NOTAS"

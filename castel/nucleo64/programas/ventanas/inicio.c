@@ -68,7 +68,7 @@ enum {
 	IC_NADA, IC_GLOBO, IC_SOBRE, IC_CLICGEST, IC_WIFI, IC_PAGINA, IC_REJILLA, IC_PDF, IC_CALENDARIO, IC_BLOC,
 	IC_NOTA, IC_CALCULADORA, IC_RELOJ, IC_CARACTERES, IC_TERMINAL, IC_CARPETA, IC_ENGRANAJE, IC_FOTO, IC_PALETA,
 	IC_PLAY, IC_ESCUDO, IC_MANDO, IC_DISCO, IC_BLUETOOTH, IC_TERMO,
-	IC_PANTALLA, IC_FOLLETO, IC_BASE, IC_FACTURA,
+	IC_PANTALLA, IC_FOLLETO, IC_BASE, IC_FACTURA, IC_CAMARA,
 	/* los de una tinta (los botones) */
 	IM_APAGAR, IM_REINICIAR, IM_SUSPENDER, IM_CANDADO, IM_SALIR, IM_CONSOLA, IM_CARPETA, IM_ENGRANAJE, IM_INSTALAR,
 	IM_LUPA, IM_AJUSTE, IM_ARCHIVO
@@ -96,6 +96,7 @@ static const programa PR[] = {
 	{ "/REDWIFI", "Wi-Fi", "Las redes sin cables", "wifi red redes conectar internet", C_INTERNET, IC_WIFI, 0x3949AB },
 	{ "/MIRADOR", "Mirador", "Fotos e imágenes", "fotos imagenes ver", C_MULTIMEDIA, IC_FOTO, 0x00727F },
 	{ "/PINTURA", "Pintura", "Dibujo", "dibujar pintar dibujo", C_MULTIMEDIA, IC_PALETA, 0xAD1457 },
+	{ "/CAMARA", "Cámara", "Verse, hacer fotos y grabar vídeo", "camara webcam foto fotos video grabar verse espejo", C_MULTIMEDIA, IC_CAMARA, 0x283593 },
 	{ "/REPRODUC", "Reproductor", "Música, radio y vídeo", "musica radio video sonido peliculas", C_MULTIMEDIA, IC_PLAY, 0xC23A0E },
 	{ "/JUEGOS", "Juegos", "Juegos y consolas", "jugar juegos consolas mandos", C_JUEGOS, IC_MANDO, 0x7B1FA2 },
 	{ "/CALCULADORA", "Calculadora", "Sumas y cuentas", "calcular sumar cuentas", C_ACCESORIOS, IC_CALCULADORA, 0x37474F },
@@ -496,6 +497,13 @@ static void icono(int ic, u32 col, int x, int y, int t)
 		linea(x, y, t, 16, 26, 16, 6, g + 1, b);
 		linea(x, y, t, 16, 6, 21, 11, g + 1, b);
 		linea(x, y, t, 21, 11, 10, 21, g + 1, b);
+		break;
+	case IC_CAMARA:		/* la Cámara: la caja, el visor y el objetivo */
+		lz_redondeado(L_, x + U(5), y + U(10), U(22), U(15), U(3), b);
+		lz_rect(L_, x + U(9), y + U(7), U(7), U(4), b);
+		lz_circulo(L_, cx, (y + U(17)) * 16, C16(5), col);
+		lz_circulo(L_, cx, (y + U(17)) * 16, C16(3), b);
+		lz_circulo(L_, (x + U(23)) * 16, (y + U(13)) * 16, C16(1), col);
 		break;
 	case IC_PANTALLA: {	/* Presentaciones: la pantalla en su pie, con las barras */
 		lz_rect(L_, x + U(5), y + U(6), U(22), U(15), b);

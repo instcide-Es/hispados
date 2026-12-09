@@ -1604,6 +1604,44 @@ módulo Procesos
         devolver hay
     fin
 
+    ; [la cámara] del proceso pid (si sigue): su nombre (32), la ruta de su
+    ; programa (256) y su usuario
+    público función nombre_de_pid(pid: nat64, nombre: puntero a byte, exe: puntero a byte, ref uid: nat64): bool
+        variable b: nat64
+        variable i, j: nat32
+        variable q: puntero a Proceso
+        variable hay: bool
+        hay := falso
+        nombre[0] := 0
+        exe[0] := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.id = pid y q.terminado = 0 y no hay entonces
+                    hay := cierto
+                    uid := q.ruid
+                    j := 0
+                    mientras j < 31 y q.nombre[j] <> 0 hacer
+                        nombre[j] := q.nombre[j]
+                        j := j + 1
+                    fin
+                    nombre[j] := 0
+                    j := 0
+                    mientras j < 255 y q.exe[j] <> 0 hacer
+                        exe[j] := q.exe[j]
+                        j := j + 1
+                    fin
+                    exe[j] := 0
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver hay
+    fin
+
     ; ¿sigue el proceso pid sin acabar? (un zombi ya ha acabado: el pidfd, listo)
     público función pid_vivo(pid: nat64): bool
         variable b: nat64
