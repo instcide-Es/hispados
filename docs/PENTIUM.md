@@ -2220,8 +2220,9 @@ propio (`D1234567.EXT`) y una línea en `\PAPELERA\INDICE.TXT` (el nombre de
 dentro, de dónde era, su nombre y cuándo se borró). La Papelera del árbol
 junta las de todas las unidades: **Restaurar** lo devuelve a donde estaba
 (haciendo su carpeta si ya no está), **Borrar del todo** y **Vaciar la
-Papelera** preguntan antes. **Mayús+Supr** borra del todo sin pasar por
-ella (preguntando). En las unidades de solo lectura (el permiso de
+Papelera** preguntan antes (con el foco en «No»: Intro no borra; lo
+tecleado antes de que salga la pregunta no la contesta). **Mayús+Supr**
+borra del todo sin pasar por ella (preguntando). En las unidades de solo lectura (el permiso de
 escritura de cada disco: «escritura», «escritura=usb»; los CD; la unidad en
 memoria) no se borra, ni se pega, ni se cambia nada: sale en gris y lo dice.
 

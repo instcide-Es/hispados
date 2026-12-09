@@ -2507,6 +2507,7 @@ módulo UEquipo
             d1(confirma_texto, "\xA8Se borran del todo %u elementos? No se podr\xA0n recuperar.", n)
             confirma := CF_BORRAR
             abre_cuadro(D_CONFIRMA, "Borrar del todo")
+            foco := ID_D + 1                    ; (0.8.22) el foco, en «No» (no se puede deshacer: Intro no lo borra)
             devolver
         fin
         borra(falso)
@@ -3570,6 +3571,7 @@ módulo UEquipo
         copiar(confirma_texto, "\xA8Se vac\xA1a la Papelera? Lo que hay en ella se borra del todo.")
         confirma := CF_VACIAR
         abre_cuadro(D_CONFIRMA, "Vaciar la Papelera")
+        foco := ID_D + 1                        ; (0.8.22) el foco, en «No», como en «Borrar del todo»
     fin
 
     función edita_asociaciones()

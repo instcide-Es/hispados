@@ -255,7 +255,9 @@ else ko "(0.8.22) lo tecleado antes de que salga el cuadro de formatear lo ha co
 # Intro) y, ya cerrado el menú, Intro (llega mientras se lee). Antes, cada
 # Intro contestaba el cuadro («Reemplazar», «Sí») sin haberlo visto; ahora el
 # cuadro sale y espera, y Esc lo cierra (en «¿Reemplazar?», antes no: se
-# quedaba esperando y el Intro de después, para entrar en LENTA, reemplazaba)
+# quedaba esperando y el Intro de después, para entrar en LENTA, reemplazaba).
+# «Borrar del todo» y «Vaciar la Papelera», ya a la vista, se contestan con
+# Intro: el foco está en «No» (antes, en «Sí»: Intro borraba)
 printf 'nuevo\r\n' > $X/NUEVO.TXT; printf 'viejo\r\n' > $X/VIEJO.TXT
 vieja $X/u8.img; mcopy -i $X/u8.img $X/NUEVO.TXT ::NUEVO.TXT; mmd -i $X/u8.img ::LENTA ::OTRA; mcopy -i $X/u8.img $X/VIEJO.TXT ::OTRA/NUEVO.TXT
 rm -rf $X/lenta; mkdir $X/lenta; for f in $(seq -w 1 60); do printf 'archivo %s\r\n' $f > $X/lenta/A$f.TXT; done; mcopy -i $X/u8.img $X/lenta/* ::LENTA/
@@ -263,8 +265,8 @@ local LENTO=":monitor block_set_io_throttle mu 0 0 0 1 0 0" RAPIDO=":monitor blo
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$(usb $X/u8.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
   ":doble 60 40" ":pausa 4" ":escribe V" ":tecla ret" ":pausa 3" ":escribe h" ":tecla delete" ":pausa 4" \
   ":escribe n" ":tecla ctrl-c" ":escribe o" ":tecla ret" ":pausa 3" "$LENTO" ":tecla ctrl-v" ":tecla ret" ":pausa 20" "$RAPIDO" ":pausa 3" ":captura d10" ":tecla esc" ":pausa 3" \
-  ":tecla backspace" ":pausa 3" ":escribe l" ":tecla ret" ":pausa 3" "$LENTO" ":tecla f5" ":tecla shift-delete" ":tecla ret" ":pausa 35" "$RAPIDO" ":pausa 3" ":captura d11" ":tecla esc" ":pausa 2" \
-  "$LENTO" ":tecla f5" ":clic 283 46" ":tecla f5" ":pausa 36" ":tecla down" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 30" "$RAPIDO" ":pausa 3" ":captura d12" ":tecla esc" ":pausa 2" > $X/e4.sal 2>&1
+  ":tecla backspace" ":pausa 3" ":escribe l" ":tecla ret" ":pausa 3" "$LENTO" ":tecla f5" ":tecla shift-delete" ":tecla ret" ":pausa 35" "$RAPIDO" ":pausa 3" ":captura d11" ":tecla ret" ":pausa 2" \
+  "$LENTO" ":tecla f5" ":clic 283 46" ":tecla f5" ":pausa 36" ":tecla down" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 30" "$RAPIDO" ":pausa 3" ":captura d12" ":tecla ret" ":pausa 2" > $X/e4.sal 2>&1
 miracap "(0.8.22) Ctrl+V e Intro con la memoria lenta: «¿Reemplazar?» sale y espera" d10 \
   negrita 100 180 500 215 "Reemplazar?" texto 100 215 700 245 "Ya hay un archivo que se llama"
 miracap "(0.8.22) F5, Mayús+Supr e Intro mientras se lee la carpeta: «Borrar del todo» sale y espera" d11 \
@@ -275,10 +277,10 @@ if [ "$(mtype -i $X/u8.img ::OTRA/NUEVO.TXT 2> /dev/null | tr -d '\r')" = viejo 
   ok "(0.8.22) y el Intro no lo contesta, y Esc lo cierra: OTRA\\NUEVO.TXT sigue siendo el de antes"
 else ko "(0.8.22) «¿Reemplazar?» lo ha contestado el Intro de antes, o no lo ha cerrado Esc: OTRA\\NUEVO.TXT, reemplazado"; fi
 if [ "$(mdir -b -i $X/u8.img ::LENTA 2> /dev/null | grep -c 'A[0-9]*\.TXT$')" = 60 ]; then
-  ok "(0.8.22) ni el de «Borrar del todo»: en LENTA siguen los 60 archivos"
-else ko "(0.8.22) el Intro de antes de «Borrar del todo» lo ha contestado: en LENTA quedan $(mdir -b -i $X/u8.img ::LENTA 2> /dev/null | grep -c 'A[0-9]*\.TXT$') de 60"; fi
+  ok "(0.8.22) ni el de «Borrar del todo», ni el de después (el foco, en «No»): en LENTA siguen los 60 archivos"
+else ko "(0.8.22) «Borrar del todo» lo ha contestado un Intro (el de antes, o el de después con el foco en «Sí»): en LENTA quedan $(mdir -b -i $X/u8.img ::LENTA 2> /dev/null | grep -c 'A[0-9]*\.TXT$') de 60"; fi
 if mdir -b -/ -i $X/u8.img :: 2> /dev/null | grep -v INDICE | grep -q '^::/PAPELERA/.*\.TXT$'; then
-  ok "(0.8.22) ni el de «Vaciar la Papelera»: HOLA.TXT sigue en la Papelera"
-else ko "(0.8.22) el Intro de antes de «Vaciar la Papelera» lo ha contestado: la Papelera, vacía"; fi
+  ok "(0.8.22) ni el de «Vaciar la Papelera», ni el de después (el foco, en «No»): HOLA.TXT sigue en la Papelera"
+else ko "(0.8.22) «Vaciar la Papelera» lo ha contestado un Intro (el de antes, o el de después con el foco en «Sí»): la Papelera, vacía"; fi
 if ! grep -q "excepción\|\*\*\*" $X/*.sal; then ok "en todas las sesiones, ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado:"; grep -h "excepción\|\*\*\*" $X/*.sal | head -3 | sed 's/^/        /'; fi
 }
