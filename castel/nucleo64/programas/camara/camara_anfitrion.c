@@ -11,7 +11,9 @@
  *   CAM_GRANEL    «1»: el vídeo, a granel (envíos de CAM_CARGA octetos,
  *                 de serie 3.072; más de 32.768 se parten en dos lecturas)
  *   CAM_APAGA_EN  N: tras N lecturas el «núcleo» la apaga solo (como cuando
- *                 se quita el permiso) */
+ *                 se quita el permiso)
+ * Si en el trato se le pide el formato 2 (YUY2, sin comprimir), manda tramas
+ * crudas de 640 x 480 (614.400 octetos; el octeto i vale i mod 251). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>
@@ -86,10 +88,18 @@ static void mete(const uint8_t *p, size_t n)
 static void otra_trama(void)
 {
     static uint8_t pq[70000];
-    if (!ntramas) return;
+    static uint8_t cruda[640 * 480 * 2];
     int k = n_trama++;
-    const uint8_t *t = tramas[k % ntramas];
-    uint32_t n = ltramas[k % ntramas], c = carga - 12;
+    const uint8_t *t;
+    uint32_t n, c = carga - 12;
+    if (trato[2] == 2) {
+        /* sin comprimir: una trama YUY2 de 640 x 480 */
+        if (!cruda[1]) for (uint32_t i = 0; i < sizeof cruda; i++) cruda[i] = (uint8_t)(i % 251);
+        t = cruda; n = sizeof cruda;
+    } else {
+        if (!ntramas) return;
+        t = tramas[k % ntramas]; n = ltramas[k % ntramas];
+    }
     int con_error = fallos && k % 7 == 6, pierde = fallos && k % 11 == 10, basura = fallos && k % 13 == 12;
     if (c > sizeof pq - 12) c = sizeof pq - 12;
     cola_n = cola_o = 0;
@@ -170,7 +180,7 @@ long cam_falsa(long n, long a, long b, long c)
         /* unos cuantos paquetes de cada vez */
         size_t o = 0;
         uint8_t *d = (uint8_t *)a;
-        for (int k = 0; k < 5 && cola_o < cola_n; k++) {
+        for (int k = 0; k < (trato[2] == 2 ? 40 : 5) && cola_o < cola_n; k++) {
             size_t l = (size_t)cola[cola_o] | (size_t)cola[cola_o + 1] << 8, m = l == 0xFFFF ? 0 : l;
             if (o + 2 + m > (size_t)b) break;
             memcpy(d + o, cola + cola_o, 2 + m);

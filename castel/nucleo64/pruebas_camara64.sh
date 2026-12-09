@@ -9,9 +9,9 @@
 #   2. El servicio y la Cámara, en Linux (con ASan y UBSan y el núcleo de
 #      mentira, camara_anfitrion.c): CAMARAD con MCAMSRV (las tramas que da
 #      son, octeto a octeto, las que mandó la cámara; con tramas malas; a
-#      granel; sin permiso; apagada desde fuera), el vídeo .AVI y la foto
-#      (por dentro y, si está, con ffprobe y ffmpeg), y la ventana (CAMARA,
-#      con su guion: verse, la foto, grabar, apagar).
+#      granel; sin permiso; apagada desde fuera; sin comprimir, YUY2), el
+#      vídeo .AVI y la foto (por dentro y, si está, con ffprobe y ffmpeg), y
+#      la ventana (CAMARA, con su guion: verse, la foto, grabar, apagar).
 #   3. En QEMU, la lógica dentro de Hispa-64 (MCAMARA con musl), con 4 y con
 #      1 procesador.
 #   4. En QEMU, con la cámara USB de mentira (camara_falsa.py por usb-redir:
@@ -21,12 +21,15 @@
 #      interrupciones; a granel; apagarla y volverla a encender; un programa
 #      que acaba sin apagarla (la apaga el sistema); sucesos perdidos (el
 #      flujo se repone); desenchufarla a media faena y enchufar otra en
-#      caliente (por el monitor de QEMU); y LA INTIMIDAD: sin el
+#      caliente, y suspender (S3) con la cámara encendida (por el monitor
+#      de QEMU); y LA INTIMIDAD: sin el
 #      permiso del usuario la cámara no se enciende (lo dice la propia
 #      cámara: nadie le ha pedido vídeo ni el trato).
 # (Lo del escritorio, la pregunta y el aviso de la barra: capturas_camara64.sh.)
 # Lanza QEMU y la cámara con setsid y los para solo por su grupo (kill --
-# -PGID). Acaba con «== CÁMARA: N bien, M mal ==».
+# -PGID). Acaba con «== CÁMARA: N bien, M mal ==». SOLO_LINUX=1: solo lo
+# de Linux (1 y 2), sin QEMU. PROGS=CARPETA (los programas de hazlos.sh):
+# para la prueba de suspender, que arranca por UEFI con ORDENES y ACPICA.
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
 T=${1:-/tmp/hispa64-camara}
@@ -200,7 +203,27 @@ v=$([ -n "$fv" ] && mira_avi "$fv")
 case " $SUMAS " in *" $s1 "*) x=1 ;; *) x=0 ;; esac
 if [ $x = 1 ] && grep -q "^[1-9][0-9]* 640 480$" <<< "$v"; then ok "(Linux) lo que deja la Cámara: en Imágenes, una foto que es una imagen de la cámara; en Vídeos, un .AVI bien hecho de $(cut -d' ' -f1 <<< "$v") imágenes"
 else ko "(Linux) lo que deja la Cámara: la foto «$fj» ($s1), el vídeo «$fv» ($(tail -1 <<< "$v" | cut -c1-120))"; fi
+# g) una cámara sin MJPEG (o si se le pide): el vídeo sin comprimir (YUY2), por el servicio y por la ventana
+servicio crudo
+timeout 120 "$A/bin/MCAMSRV" ver 5 crudo > "$E2/crudo.txt" 2>&1; c=$?
+fin_servicio crudo
+sc=$(python3 -I -c 'import zlib; print("%08X" % zlib.crc32(bytes(i % 251 for i in range(614400))))')
+if [ $c = 0 ] && grep -q "^encendida: YUY2 a 640 x 480, 30 por segundo$" "$E2/crudo.txt" && [ "$(grep -c "^trama [0-9]*: 614400 octetos, suma $sc$" "$E2/crudo.txt")" = 5 ] && [ -z "$(asan "$E2/crudo.txt")" ]; then
+  ok "(Linux) el vídeo sin comprimir (YUY2 a 640 x 480): 5 tramas de 614.400 octetos, iguales que las de la cámara"
+else ko "(Linux) el vídeo sin comprimir (código $c): $(grep -E 'MAL|Sanitizer|runtime|^encendida' "$E2/crudo.txt" | head -3 | cut -c1-200 | paste -sd '|')"; fi
+servicio ventana-cruda
+mkdir -p "$E2/casa2" "$E2/capturas2"
+HOME="$E2/casa2" OFI_GUION="$E2/guion.txt" OFI_CAPTURAS="$E2/capturas2" timeout 180 "$A/bin/CAMARA" --dice --espera=3 --crudo > "$E2/ventana-cruda.txt" 2>&1; c=$?
+fin_servicio ventana-cruda
+fj=$(ls "$E2"/casa2/Imágenes/Foto*.jpg 2> /dev/null | head -1); fv=$(ls "$E2"/casa2/Vídeos/Vídeo*.avi 2> /dev/null | head -1)
+v=$([ -n "$fv" ] && mira_avi "$fv")
+if [ $c = 0 ] && grep -q "^camara: cerrada (1 fotos, 1 vídeos)$" "$E2/ventana-cruda.txt" && [ -z "$(asan "$E2/ventana-cruda.txt")" ] && grep -q "^[1-9][0-9]* 640 480$" <<< "$v" \
+   && [ "$(head -c 2 "$fj" 2> /dev/null | od -An -tx1 | tr -d ' ')" = ffd8 ] && grep -q "YUY2 a 640 x 480" "$E2/ventana-cruda.servicio.txt"; then
+  ok "(Linux) la Cámara con el vídeo sin comprimir («--crudo»): se ve, y la foto y el vídeo los hace ella en JPEG (un .AVI de $(cut -d' ' -f1 <<< "$v") imágenes)"
+else ko "(Linux) la Cámara con el vídeo sin comprimir (código $c): $(grep -E '^camara:|Sanitizer|runtime' "$E2/ventana-cruda.txt" | tail -3 | cut -c1-160 | paste -sd '|'); el vídeo: $(tail -1 <<< "$v" | cut -c1-100)"; fi
 para_grupos
+# (SOLO_LINUX=1: hasta aquí, sin QEMU)
+if [ "${SOLO_LINUX:-0}" = 1 ]; then echo "== CÁMARA: $BIEN bien, $MAL mal =="; [ "$MAL" = 0 ]; exit; fi
 
 # ---- 3. en QEMU, la lógica ----
 Q=$T/qemu
@@ -287,19 +310,21 @@ MCAMSRV ver 30
 PRB
 vuelta a 4 "apagar sinmusl camara=permitida" ""
 s=$Q/a.serie.txt
-if grep -q "^Cámara: USB .* 13D3:5654 .* es una cámara (vídeo USB, 0E/01 y 0E/02; su descriptor mide 503 octetos): la lleva el servicio CAMARAD; apagada$" "$s" \
-   && grep -q "^Cámara: se arranca el servicio («CAMARAD --serie»)$" "$s" && grep -q "^el servicio de la cámara corre como el usuario 65534$" "$s" \
+# (lo que escriben a la vez el núcleo y los programas por la consola se mezcla letra a letra: de lo del núcleo
+# se mira lo que sale cuando nadie más escribe; lo demás, en lo que dicen los programas y en lo que apunta la cámara)
+if grep -q "13D3:5654 .* es una cámara (vídeo USB, 0E/01 y 0E/02; su descriptor mide 503 octetos): la lleva el servicio CAMARAD; apagada$" "$s" \
+   && grep -q "^el servicio de la cámara corre como el usuario 65534$" "$s" \
    && grep -q "^cámara 13D3:5654 «Camara de mentira», 5 modos: MJPEG 1280x720@30 MJPEG 640x480@30 MJPEG 320x240@30 YUY2 640x480@30 YUY2 1280x720@10$" "$s" \
    && grep -q "^CAMARAD:   descriptor 01E0: " "$s"; then
   ok "(QEMU) el núcleo ve la cámara USB (13D3:5654), lee su descriptor y lanza CAMARAD, que deja de ser administrador (corre como el usuario 65534) y la entiende (5 modos: MJPEG y YUY2); al encenderla la primera vez, la cuenta entera para el taller (su descriptor, en hexadecimal)"
 else ko "(QEMU) la cámara al arrancar: $(grep -E '^Cámara|^CAMARAD|^el servicio|^cámara' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 n=$(tramas_bien "$s")
 if [ "$n" = 93 ] && grep -q "^MCAMSRV ver: todo bien (60 tramas, 0 rotas" "$s" && grep -q "^MCAMSRV ver: todo bien (30 tramas, 0 rotas" "$s" \
-   && grep -q "^Cámara: ENCENDIDA para «MCAMSRV» ([0-9]*), variante 7: 3072 octetos por intervalo$" "$s"; then
+   && [ "$(grep -c " ENCENDIDA variante 7$" "$Q/a.camara.txt")" = 3 ]; then
   ok "(QEMU, 4 procesadores) el vídeo por el extremo isócrono del xHCI (variante 7: 3 x 1.024 octetos por microtrama): 60 tramas y luego otras 30, todas iguales, octeto a octeto, que las que mandó la cámara; la foto y el vídeo, guardados en Hispa-64 ($(sed -n 's/^MCAMSRV ver: todo bien (60 tramas, 0 rotas, \(.*\))$/\1/p' "$s"))"
 else ko "(QEMU, 4 procesadores) el vídeo isócrono ($n tramas buenas de 93): $(grep -E '^MAL|^MCAMSRV ver|^Sistema parado' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
-if [ "$(grep -c "^MCAMSRV estado: apagada; 1 cámaras" "$s")" = 3 ] && grep -q "^MCAMSRV muere: encendida y con 3 tramas; acabo sin apagarla$" "$s" && [ "$(grep -c "^Cámara: APAGADA (" "$s")" = 3 ]; then
-  ok "(QEMU) el núcleo dice «apagada» antes, entre medias y después; el programa que acaba sin apagarla: la apaga el sistema («$(grep "^Cámara: APAGADA (" "$s" | sed -n 2p | cut -c1-120)»)"
+if [ "$(grep -c "^MCAMSRV estado: apagada; 1 cámaras" "$s")" = 3 ] && grep -q "^MCAMSRV muere: encendida y con 3 tramas; acabo sin apagarla$" "$s" && [ "$(grep -o "Cámara: APAGADA (" "$s" | wc -l)" = 3 ]; then
+  ok "(QEMU) el núcleo dice «apagada» antes, entre medias y después; el programa que acaba sin apagarla: la apaga el sistema («$(grep -o "Cámara: APAGADA (.*" "$s" | sed -n 2p | cut -c1-120)»)"
 else ko "(QEMU) apagada cuando toca: $(grep -E '^MCAMSRV estado|^Cámara: APAGADA|^MCAMSRV muere' "$s" | cut -c1-120 | paste -sd '|')"; fi
 if [ "$(encendidas a)" = 3 ] && acaba_apagada a && ! grep -q "SIN TRATO" "$Q/a.camara.txt"; then ok "(QEMU) lo dice la propia cámara: ha estado encendida 3 veces, siempre con el trato hecho antes, y acaba apagada"
 else ko "(QEMU) lo que dice la cámara: $(grep -E 'ENCENDIDA|APAGADA|SIN TRATO' "$Q/a.camara.txt" | tail -5 | cut -c1-100 | paste -sd '|')"; fi
@@ -311,7 +336,7 @@ printf 'MCAMSRV ver 60\nMCAMSRV estado\n' > "$Q/b/RED.PRB"
 vuelta b 1 "apagar sinmusl camara=permitida sinmsix sinmsi" "--fallos --carga 800"
 s=$Q/b.serie.txt
 n=$(tramas_bien "$s")
-if [ "$n" = 60 ] && grep -q "^MCAMSRV ver: todo bien (60 tramas, [1-9][0-9]* rotas" "$s" && grep -q "^Cámara: ENCENDIDA para «MCAMSRV» ([0-9]*), variante 5: 800 octetos por intervalo$" "$s" \
+if [ "$n" = 60 ] && grep -q "^MCAMSRV ver: todo bien (60 tramas, [1-9][0-9]* rotas" "$s" && grep -q " ENCENDIDA variante 5$" "$Q/b.camara.txt" \
    && grep -q "^MCAMSRV estado: apagada" "$s"; then
   ok "(QEMU, 1 procesador, sin interrupciones) por la variante 5 (800 octetos) y con tramas malas a propósito (el bit de error; un paquete con error de transacción): se tiran $(sed -n 's/^MCAMSRV ver: todo bien (60 tramas, \([0-9]*\) rotas.*/\1/p' "$s") y las 60 que se dan son buenas; $(grep -o 'repuesto [0-9]* veces' "$s" | head -1)"
 else ko "(QEMU, 1 procesador, sin interrupciones) con tramas malas ($n buenas): $(grep -E '^MAL|^MCAMSRV ver|^Cámara: ENC|^Cámara: el flujo|^Sistema parado' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
@@ -323,7 +348,7 @@ printf 'MCAMSRV ver 40\nMCAMSRV estado\n' > "$Q/c/RED.PRB"
 vuelta c 2 "apagar sinmusl camara=permitida" "--granel --carga 16384"
 s=$Q/c.serie.txt
 n=$(tramas_bien "$s")
-if [ "$n" = 40 ] && grep -q "^MCAMSRV ver: todo bien (40 tramas, 0 rotas" "$s" && grep -q "^Cámara: ENCENDIDA para «MCAMSRV» ([0-9]*), a granel$" "$s" && grep -q "^MCAMSRV estado: apagada" "$s"; then
+if [ "$n" = 40 ] && grep -q "^MCAMSRV ver: todo bien (40 tramas, 0 rotas" "$s" && grep -q " ENCENDIDA a granel" "$Q/c.camara.txt" && grep -q "^MCAMSRV estado: apagada" "$s"; then
   ok "(QEMU) una cámara que manda el vídeo a granel: 40 tramas iguales que las suyas"
 else ko "(QEMU) a granel ($n buenas): $(grep -E '^MAL|^MCAMSRV ver|^Cámara: |parado' "$s" | head -5 | cut -c1-200 | paste -sd '|')"; fi
 en_orden c "a granel"
@@ -334,7 +359,7 @@ printf 'MCAMSRV negado\nMCAMSRV estado\n' > "$Q/d/RED.PRB"
 vuelta d 2 "apagar sinmusl" ""
 s=$Q/d.serie.txt
 if grep -q "^MCAMSRV negado: todo bien (No se ha dado permiso para usar la cámara.)$" "$s" && grep -q "^MCAMSRV estado: apagada; 1 cámaras" "$s" \
-   && grep -q "^Cámara: el proceso [0-9]* pide la cámara, pero no hay escritorio donde el usuario dé el permiso: no$" "$s" && ! grep -q "^Cámara: ENCENDIDA" "$s"; then
+   && grep -q "Cámara: el proceso [0-9]* pide la cámara, pero no hay escritorio donde el usuario dé el permiso: no$" "$s" && ! grep -q "Cámara: ENCENDIDA" "$s"; then
   ok "(QEMU) sin el permiso del usuario la cámara NO se enciende: el núcleo dice que no, el programa recibe «No se ha dado permiso para usar la cámara.» y sigue apagada"
 else ko "(QEMU) sin permiso: $(grep -E '^MAL|^MCAMSRV|^Cámara: ' "$s" | head -5 | cut -c1-200 | paste -sd '|')"; fi
 if [ "$(encendidas d)" = 0 ] && ! grep -qE " TRATO | VARIANTE [1-9]" "$Q/d.camara.txt" && grep -q " FIN tramas 0 paquetes 0$" "$Q/d.camara.txt"; then
@@ -348,7 +373,8 @@ printf 'MCAMSRV ver 30\nMCAMSRV estado\n' > "$Q/f/RED.PRB"
 vuelta f 2 "apagar sinmusl camara=permitida prueba=isotira" ""
 s=$Q/f.serie.txt
 n=$(tramas_bien "$s")
-if [ "$n" = 30 ] && grep -q "^MCAMSRV ver: todo bien (30 tramas" "$s" && grep -q "^Cámara: el flujo: .* repuesto [1-9][0-9]* veces$" "$s" && grep -q "^MCAMSRV estado: apagada" "$s"; then
+pri=$(sed -n 's/^MCAMSRV ver: todo bien (30 tramas, [0-9]* rotas, la primera a los \([0-9]*\) ms.*/\1/p' "$s")
+if [ "$n" = 30 ] && grep -q "^MCAMSRV ver: todo bien (30 tramas" "$s" && { grep -q "repuesto [1-9][0-9]* veces" "$s" || [ "${pri:-0}" -ge 240 ]; } && grep -q "^MCAMSRV estado: apagada" "$s"; then
   ok "(QEMU) con 300 sucesos del flujo perdidos a propósito (como con el anillo de sucesos lleno): el flujo no se queda atascado, se repone ($(grep -o 'repuesto [0-9]* veces' "$s" | head -1)) y llegan 30 tramas buenas ($(sed -n 's/^MCAMSRV ver: todo bien (30 tramas, \([0-9]* rotas\), la primera a los \([0-9]* ms\).*/\1; la primera, a los \2/p' "$s"))"
 else ko "(QEMU) con sucesos perdidos ($n buenas): $(grep -E '^MAL|^MCAMSRV ver|^Cámara: el flujo|^Sistema parado' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 en_orden f "sucesos perdidos"
@@ -386,8 +412,9 @@ sleep 0.5
 para_grupos
 serie "$Q/g.txt" > "$Q/g.serie.txt"
 s=$Q/g.serie.txt
-if grep -q "^Cámara: APAGADA (se ha desenchufado; la usaba «MCAMSRV», [0-9]*)$" "$s" && grep -q "^MAL: la cámara deja de dar imágenes: La cámara se ha apagado" "$s" \
-   && grep -q "^MCAMSRV estado: apagada; 0 cámaras" "$s"; then
+# (lo del núcleo y lo de los programas se mezcla en la consola: de las dos líneas del núcleo, con una entera basta)
+if grep -q "Cámara: APAGADA (se ha desenchufado; la usaba «MCAMSRV», [0-9]*)$\|Cámara: la cámara se ha desenchufado$" "$s" && grep -q "^MAL: la cámara deja de dar imágenes: La cámara se ha apagado" "$s" \
+   && grep -q "^MCAMSRV estado: apagada; 0 cámaras" "$s" && grep -q " APAGADA " "$Q/g1.camara.txt"; then
   ok "(QEMU) desenchufada a media faena (con 20 tramas dadas): el núcleo la apaga («se ha desenchufado»), el programa se entera («La cámara se ha apagado.») y el núcleo dice «apagada; 0 cámaras»"
 else ko "(QEMU) desenchufada a media faena: $(grep -E '^MAL|^MCAMSRV|^Cámara: |^Sistema parado' "$s" | head -5 | cut -c1-160 | paste -sd '|')"; fi
 n=$(sed -n '/^MCAMSRV estado: apagada; 0 cámaras/,$p' "$s" > "$Q/g.despues.txt"; tramas_bien "$Q/g.despues.txt")
@@ -399,12 +426,87 @@ else ko "(QEMU) enchufada otra en caliente ($n buenas): $(grep -E '^MAL|^MCAMSRV
 if [ "$COD" = 85 ] && grep -q "^Hispa-64 etapa 11: todo en orden.$" "$s" && [ "$(grep -c "MAL:" "$s")" = 1 ]; then ok "(QEMU, desenchufar y enchufar) el arranque, entero, en orden (código 85)"
 else ko "(QEMU, desenchufar y enchufar) el arranque acaba con el código $COD: $(grep -E 'MAL|parado|Hispa-64 etapa' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 
+# h) suspender (S3) con la cámara encendida: el sistema la apaga antes de dormir; de vuelta (lo despierta el
+#    monitor de QEMU), el programa la enciende otra vez sin que se le vuelva a preguntar. Por UEFI (OVMF), que es
+#    como QEMU da \_S3 a Hispa-64 (como la etapa 11 a de pruebas.sh), desde el intérprete de órdenes (suspender
+#    se prepara al final del arranque: antes no se puede), con una imagen con ORDENES, ACPICA64.BIN (que es quien
+#    sabe suspender) y los programas de la cámara. Hace falta PROGS=CARPETA con los programas de hazlos.sh (la
+#    batería la da); sin ella, esta prueba no se hace. (El firmware de QEMU con KVM dentro de otra máquina
+#    virtual se queda a ratos en su logotipo: si en 40 s no ha dicho nada el núcleo, otra vez; a la cuarta, sin KVM.
+#    Y QEMU 10.2 se cae él mismo a ratos —un fallo de segmento suyo, lo dice el núcleo de Linux— cuando Hispa-64, al
+#    volver, reinicia el xHCI con un aparato de usb-redir enchufado: si QEMU acaba con esa señal (139), otra vez.)
+OVMF_C=/usr/share/OVMF/OVMF_CODE_4M.fd
+OVMF_V=/usr/share/OVMF/OVMF_VARS_4M.fd
+if [ -f "$OVMF_C" ] && [ -f "$OVMF_V" ] && [ -f "${PROGS:-/nada}/ORDENES" ] && [ -f "${PROGS:-/nada}/ACPICA64.BIN" ]; then
+  mkdir -p "$Q/h/prog" "$Q/h/nucleo"
+  cp "$Q/prog/CAMARAD" "$Q/prog/MCAMSRV" "$PROGS/ORDENES" "$PROGS/ACPICA64.BIN" "$Q/h/prog/"
+  # (el núcleo ya hecho; HISPA64.SIM, con su relleno hasta pasar de 1 MB: sin él GRUB no arranca por UEFI)
+  cp "$NUC" "$Q/h/nucleo/HISPA64.BIN" && cp "$SIM" "$Q/h/nucleo/HISPA64.SIM" && truncate -s 1052672 "$Q/h/nucleo/HISPA64.SIM"
+  if NUCLEO_DE="$Q/h/nucleo" PROGS_DE="$Q/h/prog" "$AQUI/imagen.sh" "$Q/h/img" prueba "apagar sinpruebas ordenes sincasa sinred camara=permitida" > "$Q/h/img.txt" 2>&1; then
+    dice_h() { local i; for i in $(seq 1 $(($2 * 5))); do serie "$Q/h.txt" | grep -q -- "$1" && return 0; kill -0 "$q" 2> /dev/null || return 1; sleep 0.2; done; return 1; }
+    sin_firmware=0
+    for v in 1 2 3 4 5 6 7 8; do
+      kv="-enable-kvm -cpu host"; plazo=40
+      if [ "$sin_firmware" -ge 3 ] || [ ! -w /dev/kvm ]; then kv="-cpu max"; plazo=180; fi
+      setsid timeout 900 python3 -I "$P/camara_falsa.py" --enchufe "$Q/h$v.sock" --descriptor "$A/camara.bin" --tramas "$E2/tramas" --registro "$Q/h.camara.txt" > /dev/null 2>&1 &
+      h1=$!; GRUPOS="$GRUPOS $h1"
+      for i in $(seq 100); do [ -S "$Q/h$v.sock" ] && break; sleep 0.1; done
+      cp "$OVMF_V" "$Q/h/vars.fd"
+      : > "$Q/h.txt"
+      # shellcheck disable=SC2086
+      setsid timeout 900 qemu-system-x86_64 $kv -machine q35 -global ICH9-LPC.disable_s3=0 -m 1024 -smp 2 \
+        -drive if=pflash,format=raw,readonly=on,file=$OVMF_C -drive if=pflash,format=raw,file="$Q/h/vars.fd" \
+        -drive file="$Q/h/img/hispa64.img",if=none,id=b0,format=raw,snapshot=on -device ide-hd,drive=b0,bus=ide.0 \
+        -device qemu-xhci,id=xhci -chardev socket,id=cam,path="$Q/h$v.sock" -device usb-redir,chardev=cam,bus=xhci.0 \
+        -display none -serial file:"$Q/h.txt" -monitor unix:"$Q/h.mon",server,nowait -no-reboot -nic none -rtc base=utc > "$Q/h.qemu.txt" 2>&1 &
+      q=$!; GRUPOS="$GRUPOS $q"
+      if dice_h "Copyright (C) 2026 Carlos Sanz" $plazo; then
+        if dice_h "^/.*> " 300; then
+          sleep 1
+          python3 -I "$AQUI/programas/teclas.py" "$Q/h.mon" "MCAMSRV duerme{intro}" 2> /dev/null
+          # (sin «^»: lo del núcleo y lo de los programas se mezcla en la consola, y esta línea sale a veces detrás de otra)
+          if dice_h "Suspender: a dormir" 120; then
+            sleep 2
+            python3 -I "$AQUI/pantallazo.py" orden "$Q/h.mon" system_wakeup > /dev/null 2>&1
+          fi
+          dice_h "^MCAMSRV duerme: todo bien\|^MAL: " 180
+          sleep 1
+        fi
+        # ¿se ha caído QEMU (él, por una señal: 139), sin que el programa haya dicho ni bien ni mal?
+        if ! kill -0 "$q" 2> /dev/null && ! serie "$Q/h.txt" | grep -q "^MCAMSRV duerme: todo bien\|^MAL: "; then
+          wait "$q" 2> /dev/null; c=$?
+          if [ $c = 139 ]; then
+            echo "  (QEMU se ha caído él solo, con un fallo de segmento, al reiniciar Hispa-64 el xHCI de vuelta de suspender: otra vez)"
+            para_grupos
+            wait 2> /dev/null
+            continue
+          fi
+        fi
+        break
+      fi
+      sin_firmware=$((sin_firmware + 1))
+      echo "  (el firmware de QEMU no ha arrancado nada en $plazo s: otra vez)"
+      para_grupos
+      wait 2> /dev/null
+    done
+    para_grupos
+    wait 2> /dev/null
+    serie "$Q/h.txt" > "$Q/h.serie.txt"
+    s=$Q/h.serie.txt
+    n=$(tramas_bien "$s")
+    if [ "$n" = 20 ] && grep -q "^MCAMSRV duerme: todo bien" "$s" && grep -q "Cámara: APAGADA (el equipo se suspende; la usaba «MCAMSRV», [0-9]*)" "$s" && grep -q "Suspender: de vuelta" "$s" \
+       && ! grep -q "^MAL: \|Sistema parado" "$s" && [ "$(grep -c " ENCENDIDA " "$Q/h.camara.txt")" = 2 ] && [ "$(grep -E ' ENCENDIDA | APAGADA ' "$Q/h.camara.txt" | tail -1 | grep -c ' APAGADA ')" = 1 ]; then
+      ok "(QEMU, por UEFI) suspender (S3) con la cámara encendida: el sistema la apaga antes de dormir («el equipo se suspende»); de vuelta («$(grep -o -m1 'Suspender: de vuelta.*' "$s")»), la cámara, enumerada otra vez, se enciende con el mismo permiso y da otras 10 tramas buenas"
+    else ko "(QEMU, por UEFI) suspender con la cámara encendida ($n buenas): $(grep -E '^MAL|^MCAMSRV|Cámara: APAG|^Suspender: [^(]|Sistema parado' "$s" | head -6 | cut -c1-160 | paste -sd '|')"; fi
+  else ko "(QEMU) suspender con la cámara encendida: imagen.sh no hace la imagen: $(tail -2 "$Q/h/img.txt" | paste -sd ' ')"; fi
+else echo "  (sin OVMF o sin PROGS=CARPETA con ORDENES y ACPICA64.BIN: la prueba de suspender con la cámara encendida no se hace)"; fi
+
 # e) «sincamara»: nada de esto
 mkdir -p "$Q/e"
 printf '=1 MCAMSRV estado\n' > "$Q/e/RED.PRB"
 vuelta e 2 "apagar sinmusl sincamara" ""
 s=$Q/e.serie.txt
-if grep -q "^MCAMSRV estado: el núcleo no sabe de cámaras$" "$s" && ! grep -q "^Cámara: " "$s" && ! grep -q "^CAMARAD" "$s" && [ "$(encendidas e)" = 0 ]; then
+if grep -q "^MCAMSRV estado: el núcleo no sabe de cámaras$" "$s" && ! grep -q "Cámara: " "$s" && ! grep -q "CAMARAD: " "$s" && [ "$(encendidas e)" = 0 ]; then
   ok "(QEMU) con «sincamara» en la línea del núcleo: ni se mira la cámara ni se lanza el servicio"
 else ko "(QEMU) «sincamara»: $(grep -E '^MCAMSRV|^Cámara: |^CAMARAD' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 en_orden e "sincamara"

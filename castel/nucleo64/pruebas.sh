@@ -3997,7 +3997,7 @@ BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/inicio.txt"))); MAL=$((MAL + $(grep -c 
 # granel, las tramas malas, y que sin permiso no se enciende) y
 # capturas_camara64.sh (por UEFI con el escritorio: la pregunta del permiso y
 # el aviso «Cámara encendida» de la barra; los pantallazos, en $T/camara/escritorio)
-NUCLEO="$T/HISPA64.BIN" "$AQUI/pruebas_camara64.sh" "$T/camara" > "$T/camara.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/camara.txt"
+NUCLEO="$T/HISPA64.BIN" PROGS="$T/prog" "$AQUI/pruebas_camara64.sh" "$T/camara" > "$T/camara.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/camara.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/camara.txt")))
 NUCLEO_DE="$T" "$AQUI/capturas_camara64.sh" "$T/prog" "$T/camara/escritorio" > "$T/camara-escritorio.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/camara-escritorio.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara-escritorio.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/camara-escritorio.txt")))

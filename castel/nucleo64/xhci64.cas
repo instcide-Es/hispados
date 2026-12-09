@@ -1438,6 +1438,10 @@ módulo Xhci64
         variable perdido: bool
         si no i.puesto entonces devolver 0 fin
         x := ctl(i.c)
+        ; (si la controladora se ha reiniciado —de vuelta de suspender— el
+        ; extremo ya no es este: ni se le pide ni se le manda nada, que su
+        ; ranura puede ser ya de otro aparato)
+        si x.ext[i.ranura * 32 + i.e.dci] <> nat64(i) entonces devolver 0 fin
         recoge(x)
         iso_repara(x, i)
         hecho := 0
@@ -1488,11 +1492,15 @@ módulo Xhci64
         variable x: puntero a Ctl
         variable dci: nat32
         variable rf: nat64
+        variable suyo: bool
         si no i.puesto entonces devolver fin
         x := ctl(c)
         dci := i.e.dci
         i.puesto := falso
-        si r.ranura <> 0 y r.ranura = i.ranura entonces
+        ; (¿sigue siendo suyo el extremo? si la controladora se ha reiniciado,
+        ; no: sin órdenes, que esa ranura puede ser ya de otro aparato)
+        suyo := i.ranura < MAX_RANURAS y x.ext[i.ranura * 32 + dci] = nat64(i)
+        si suyo y r.ranura <> 0 y r.ranura = i.ranura entonces
             cierra_mutex(dirección(x.m_orden))
             orden(x, 0, 0, (TRB_PARAR << 10) ob (dci << 16) ob (r.ranura << 24))
             si no ido entonces

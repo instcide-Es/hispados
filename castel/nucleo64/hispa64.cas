@@ -1115,6 +1115,11 @@ módulo Hispa64
         si cerrar entonces cierra_casa() fin   ; [etapa 11 a] la casa, cerrada bien (solo al apagar de verdad)
     fin
 
+    ; [la cámara] (Suspende64.s3_antes) antes de dormir (S3): la cámara, apagada
+    función antes_de_dormir()
+        cam_al_dormir()
+    fin
+
     ; [etapa 11 a] (Suspende64.s3_aparatos) de vuelta de S3: los aparatos otra vez
     función reanuda_aparatos()
         suelta_todo()                   ; ([estable] el teclado: nada pulsado, y sus LED)
@@ -2326,6 +2331,8 @@ módulo Hispa64
         ; [etapa 11 a] suspender (S3): si el equipo sabe; «sins3», no
         si no tiene("sins3") y tic_va entonces
             s3_aparatos := nat64(dirección(reanuda_aparatos))
+            s3_antes := nat64(dirección(antes_de_dormir))        ; [la cámara]
+            s3_pronto := nat64(dirección(usb_dormido))           ; [la cámara] (Usbvigia: los aparatos USB de antes, idos)
             s3_traza := tiene("s3=traza")
             sin_8042 := tiene("s3=sin8042")         ; ([estable] para ver el fallo de antes: el 8042, sin reponer)
             sin_mtrr := tiene("s3=sinmtrr")

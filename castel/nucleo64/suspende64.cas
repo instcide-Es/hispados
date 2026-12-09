@@ -725,6 +725,7 @@ módulo Suspende64
         variable b, t0: nat64
         variable bien: bool
         si no sabe entonces devolver falso fin
+        si s3_antes <> 0 entonces llama_(s3_antes) fin      ; [la cámara] lo que hay que dejar hecho antes (la cámara, apagada)
         escribir("Suspender: lo de los discos, al disco...\n")
         vfs_sync()
         cierra_vfs()
@@ -767,6 +768,10 @@ módulo Suspende64
         fin
         ; ---- de vuelta (o no se ha dormido) ----
         si bien entonces
+            ; [la cámara] lo primero, antes de dejar entrar interrupciones (y
+            ; con ellas, a los demás hilos): lo que no puede esperar a
+            ; reanuda_aparatos (los aparatos USB de antes, dados por idos)
+            si s3_pronto <> 0 entonces llama_(s3_pronto) fin
             sale8(0x21, 0xFF)                       ; el 8259, tapado
             sale8(0xA1, 0xFF)
             pon_io()
@@ -866,6 +871,8 @@ módulo Suspende64
 
     ; los aparatos, otra vez (Hispa64 lo pone: los drivers no son de aquí)
     público variable s3_aparatos: nat64
+    público variable s3_antes: nat64            ; [la cámara] (lo pone Hispa64) lo que se hace antes de dormir
+    público variable s3_pronto: nat64           ; [la cámara] (lo pone Hispa64) lo primero al volver, aún sin interrupciones
     función reanuda_aparatos()
         si s3_aparatos <> 0 entonces llama_(s3_aparatos) fin
     fin

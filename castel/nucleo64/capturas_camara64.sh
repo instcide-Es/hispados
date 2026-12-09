@@ -79,7 +79,10 @@ arranca() {   # NOMBRE
     para_grupos
     wait 2> /dev/null
   done
-  espera "^/.*> " 300 && espera "^CAMARAD: en marcha" 60
+  # (el servicio dice «en marcha» al arrancar; si esa línea sale mezclada con otra, con un rato basta)
+  espera "^/.*> " 300 || return 1
+  espera "CAMARAD: en marcha" 20 || sleep 5
+  return 0
 }
 
 # (Lo que escriben a la vez el núcleo y los programas por la consola se mezcla

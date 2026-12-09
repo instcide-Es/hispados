@@ -285,6 +285,16 @@ módulo Usbcam64
         señala(dirección(llega))
     fin
 
+    ; (Hispa64, antes de suspender) la cámara, apagada: al volver la
+    ; controladora empieza de cero y el flujo ya no valdría; quien la usaba
+    ; se entera («se ha apagado») y la enciende otra vez si quiere
+    público función cam_al_dormir()
+        si sin_cam o no listo entonces devolver fin
+        cierra_mutex(dirección(m_cam))
+        apaga("el equipo se suspende")
+        abre_mutex(dirección(m_cam))
+    fin
+
     ; (el vigía USB) ¿se puede soltar ya el aparato i? (nadie lo usa aquí)
     público función cam_lo_usa(i: nat32): bool
         variable k: nat32

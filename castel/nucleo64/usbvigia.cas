@@ -86,6 +86,22 @@ módulo Usbvigia
         vigía := crea(nat64(dirección(vigía_)), 0, "vigía USB", NORMAL, CUALQUIERA)
     fin
 
+    ; [la cámara] recién vuelto de S3 (sin interrupciones aún, antes de que
+    ; corra ningún otro hilo): las controladoras han perdido todo y hasta
+    ; usb_reanuda no se reinician; los aparatos de antes se dan por idos ya,
+    ; para que nadie les pida nada mientras tanto (un servicio que usaba uno
+    ; —la cámara, el Bluetooth— y se despierta antes: sus peticiones a una
+    ; controladora a medio reiniciar paraban el sistema). El vigía los quita y
+    ; los vuelve a enumerar al ver sus puertos, como siempre.
+    público función usb_dormido()
+        variable i: nat32
+        i := 0
+        mientras i < MAX_APARATOS hacer
+            si aparato(i) <> nulo entonces aparato(i).ido := cierto fin
+            i := i + 1
+        fin
+    fin
+
     ; [etapa 11 a] de vuelta de S3: las controladoras, otra vez (con el vigía
     ; quieto); lo enchufado lo vuelve a ver él, como si se hubiera enchufado
     ; otra vez (los teclados y ratones; las memorias USB, como nuevas)

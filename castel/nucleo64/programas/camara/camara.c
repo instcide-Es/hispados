@@ -19,7 +19,8 @@
  * Nada se distingue solo por el color: cada estado lleva su forma y su
  * palabra. Esc cierra. Opciones (las pruebas): «--dice» cuenta lo que hace;
  * «--espera=N» espera a tener N imágenes antes de atender; «--oscuro» y
- * «--claro»; «--apagada», sin encender al abrir.
+ * «--claro»; «--apagada», sin encender al abrir; «--crudo» pide a la
+ * cámara el vídeo sin comprimir (YUY2) en vez de MJPEG.
  *
  * La cámara va en un hilo aparte (pedir permiso puede tardar lo que tarde
  * el usuario en contestar): la ventana no se queda parada. Ese hilo solo
@@ -81,6 +82,7 @@ static char aviso[300];                 /* lo último que ha pasado (la foto gua
 static u32 aviso_num;
 static char nombre_cam[48];
 static u32 fotos, videos;
+static int pide_crudo;                  /* «--crudo»: sin comprimir */
 
 /* ---- la ventana ---- */
 static lienzo L;
@@ -205,7 +207,7 @@ static void *hilo_camara(void *nada)
                     pthread_mutex_lock(&mx);
                     snprintf(nombre_cam, sizeof nombre_cam, "%s", e.nombre);
                     pthread_mutex_unlock(&mx);
-                    r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, CAM_MEJOR_MJPEG, &en, sizeof en, &l);
+                    r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, pide_crudo ? CAM_SOLO_CRUDO : CAM_MEJOR_MJPEG, &en, sizeof en, &l);
                 }
             }
             pthread_mutex_lock(&mx);
@@ -540,6 +542,7 @@ int ofi_principal(const char *args)
 
     capturas = strstr(args, "--dice") != NULL || getenv("CAM_DICE") != NULL;
     if ((p = strstr(args, "--espera="))) espera = atoi(p + 9);
+    pide_crudo = strstr(args, "--crudo") != NULL;
     elige_tema(args);
     letras_inicia();
     so_pantalla_entera(&pan, &pal);

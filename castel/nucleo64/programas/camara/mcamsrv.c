@@ -14,6 +14,11 @@
  *        permiso del usuario) y que el núcleo dice que sigue apagada
  *   MCAMSRV muere     la enciende, recibe 3 tramas y acaba de golpe, sin
  *        apagarla (la tiene que apagar el sistema)
+ *   MCAMSRV duerme    la enciende, recibe 10 tramas y suspende el equipo
+ *        (escribe «suspender» en /dev/energia) con la cámara encendida; de
+ *        vuelta (lo despierta quien prueba), comprueba que el sistema la
+ *        había apagado antes de dormir, la enciende otra vez (el permiso es
+ *        el mismo: no se vuelve a preguntar) y recibe otras 10
  *   MCAMSRV estado    lo que dice el núcleo: «apagada» o «ENCENDIDA para ...»
  *   MCAMSRV espera MS  no hace nada durante MS milésimas
  * Cada una acaba con «MCAMSRV X: todo bien (...)» o con sus «MAL:». */
@@ -24,6 +29,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include "cam64.h"
 #include "avi.h"
 
@@ -177,6 +183,58 @@ static int negado(void)
     return 0;
 }
 
+/* suspender con la cámara encendida, y otra vez al volver */
+static int duerme(void)
+{
+    struct cs_encendida en;
+    struct cs_trama t;
+    struct cam_nucleo k;
+    char nombre[33];
+    uint8_t *d = NULL;
+    uint32_t cabe = 0, vista = 0, l;
+    int fd = conecta(), r, n = 0, e;
+
+    if (fd < 0) { printf("MAL: no está el servicio de la cámara (CAMARAD)\n"); return 1; }
+    r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, 0, &en, sizeof en, &l);
+    if (r != CE_BIEN) { printf("MAL: no se enciende: %s (%d)\n", cam_error_texto(r), r); return 1; }
+    while (n < 10 && (r = cam_trama(fd, vista, 2000, &t, &d, &cabe)) == 1) {
+        vista = t.numero;
+        printf("trama %u: %u octetos, suma %08X\n", t.numero, t.reserva, crc32(d, t.reserva));
+        n++;
+    }
+    comprueba(n == 10, "diez tramas antes de suspender");
+    e = open("/dev/energia", O_WRONLY);
+    printf("MCAMSRV duerme: con la cámara encendida, a suspender\n");
+    fflush(stdout);
+    if (e < 0 || write(e, "suspender", 9) != 9) { printf("MAL: no se puede suspender (/dev/energia)\n"); return 1; }
+    close(e);
+    /* (el equipo se duerme enseguida; al volver, la cámara ya no da imágenes: la apagó el sistema antes de dormir) */
+    r = 1;
+    for (int i = 0; i < 400 && r >= 0; i++) r = cam_trama(fd, vista, 100, &t, &d, &cabe);
+    comprueba(r == CE_APAGADA, "de vuelta, el servicio dice que la cámara se ha apagado");
+    if (nucleo(&k, nombre) == 0) comprueba(k.encendida == 0, "y el núcleo dice que está apagada");
+    /* otra vez: cuando el USB la haya vuelto a ver (unos segundos) */
+    r = CE_SIN_CAMARA;
+    for (int i = 0; i < 60 && r != CE_BIEN; i++) {
+        usleep(500000);
+        r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, 0, &en, sizeof en, &l);
+    }
+    if (r != CE_BIEN) { printf("MAL: de vuelta de suspender no se enciende: %s (%d)\n", cam_error_texto(r), r); return 1; }
+    vista = 0; n = 0;
+    while (n < 10 && (r = cam_trama(fd, vista, 2000, &t, &d, &cabe)) == 1) {
+        vista = t.numero;
+        printf("trama %u: %u octetos, suma %08X\n", t.numero, t.reserva, crc32(d, t.reserva));
+        n++;
+    }
+    comprueba(n == 10, "diez tramas después de volver");
+    comprueba(cam_pide(fd, CO_APAGAR, 0, 0, 0, NULL, 0, &l) == CE_BIEN, "se apaga");
+    close(fd);
+    free(d);
+    if (mal) return 1;
+    printf("MCAMSRV duerme: todo bien (10 tramas, suspender con la cámara encendida, y otras 10 al volver)\n");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -194,7 +252,8 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "muere")) return ver(1000, NULL, 640, 480, 0, 1);
     if (argc >= 2 && !strcmp(argv[1], "negado")) return negado();
     if (argc >= 2 && !strcmp(argv[1], "estado")) return estado();
+    if (argc >= 2 && !strcmp(argv[1], "duerme")) return duerme();
     if (argc >= 3 && !strcmp(argv[1], "espera")) { usleep((useconds_t)atoi(argv[2]) * 1000u); return 0; }
-    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | estado | espera MS\n");
+    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | duerme | estado | espera MS\n");
     return 2;
 }
