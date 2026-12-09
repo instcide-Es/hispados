@@ -12912,6 +12912,24 @@ microtrama (125 µs), sin repetición ni parada; lo que no llega, se pierde.
   aparato) antes de soltar su anillo y sus búferes: la ranura se
   deshabilita después, y hasta entonces la controladora podría seguir
   leyendo un anillo ya suelto.
+- **Al suspender (S3).** Al volver, la controladora empieza de cero y las
+  ranuras se reparten otra vez: un flujo de antes ya no vale, y una orden
+  suya podría caer en la ranura de otro aparato. Así que la cámara se apaga
+  **antes** de dormir (`Suspende64.s3_antes`, que pone `hispa64.cas`:
+  `cam_al_dormir`); quien la usaba se entera («La cámara se ha apagado.») y
+  la enciende otra vez si quiere: el permiso sigue siendo el suyo. Y por si
+  acaso, ni `iso_lee` ni `iso_cierra` mandan nada a un extremo que la
+  controladora ya no tiene apuntado como suyo.
+  Y una precaución más, que no es solo de la cámara: al volver, los
+  servicios se despiertan antes de que `usb_reanuda` reinicie las
+  controladoras, y un aparato USB de antes aún no se ha dado por ido; lo que
+  le pidieran entonces (el trato con la cámara, lo del Bluetooth) iba a una
+  controladora sin reiniciar, con sus esperas de segundos y sus órdenes de
+  reponer a ranuras que ya no son de nadie. Ahora, nada más volver y antes
+  de dejar entrar interrupciones (`Suspende64.s3_pronto`), todos los
+  aparatos USB de antes se dan por idos (`Usbvigia.usb_dormido`): quien les
+  pida algo recibe el fallo enseguida, y el vigía los quita y los enumera
+  otra vez al ver sus puertos, como siempre.
 
 ### Lo del núcleo: `usbcam64.cas` y las llamadas 640 a 649
 
@@ -13019,13 +13037,13 @@ prueba el camino entero (xHCI isócrono, núcleo, servicio, programa) y, desde
 fuera, que la cámara solo manda cuando debe.
 
 `castel/nucleo64/pruebas_camara64.sh` (en el PC de Albinyana, QEMU 10.2 con
-KVM): **44 bien, 0 mal**.
+KVM): **47 bien, 0 mal**.
 
 | Dónde | Qué |
 |---|---|
-| Linux, ASan y UBSan | La lógica (`MCAMARA`: 51 comprobaciones; 600.000 entradas hostiles). El servicio con un núcleo de mentira (`camara_anfitrion.c`): 30 tramas **iguales octeto a octeto** que las de la cámara; con tramas malas (se tiran, las que se dan son buenas); a granel; sin permiso («no» y «nadie contesta»); apagada desde fuera. El `.avi` y la foto, por dentro y con ffprobe y ffmpeg. La ventana, con su guion: verse, foto, grabar, parar, apagar |
+| Linux, ASan y UBSan | La lógica (`MCAMARA`: 51 comprobaciones; 600.000 entradas hostiles). El servicio con un núcleo de mentira (`camara_anfitrion.c`): 30 tramas **iguales octeto a octeto** que las de la cámara; con tramas malas (se tiran, las que se dan son buenas); a granel; sin permiso («no» y «nadie contesta»); apagada desde fuera; el vídeo sin comprimir (YUY2). El `.avi` y la foto, por dentro y con ffprobe y ffmpeg. La ventana, con su guion: verse, foto, grabar, parar, apagar; y con el vídeo sin comprimir (`--crudo`: la foto y el vídeo los hace ella en JPEG) |
 | QEMU, la lógica | `MCAMARA` con musl dentro de Hispa-64, con 4 y con 1 procesador |
-| QEMU, la cámara de mentira | 4 procesadores, con interrupciones: 60 tramas, apagar, un programa que acaba sin apagarla (la apaga el sistema) y otras 30: **93 tramas iguales, por su CRC-32, que las que salieron**. 1 procesador, sin interrupciones, por la variante de 800 octetos y con tramas malas (el bit de error; un paquete con error de transacción): se tiran las malas y las 60 que se dan son buenas. A granel: 40 tramas. Con 300 sucesos del flujo perdidos a propósito: se repone y siguen llegando. **Desenchufada con 20 tramas dadas** (por el monitor de QEMU): el núcleo la apaga, el programa se entera, y otra enchufada en caliente funciona con el mismo servicio. **Sin permiso: no se enciende**, y lo dice la propia cámara: ni el trato, ni una variante con vídeo, ni un paquete. `sincamara` |
+| QEMU, la cámara de mentira | 4 procesadores, con interrupciones: 60 tramas, apagar, un programa que acaba sin apagarla (la apaga el sistema) y otras 30: **93 tramas iguales, por su CRC-32, que las que salieron**. 1 procesador, sin interrupciones, por la variante de 800 octetos y con tramas malas (el bit de error; un paquete con error de transacción): se tiran las malas y las 60 que se dan son buenas. A granel: 40 tramas. Con 300 sucesos del flujo perdidos a propósito: se repone y siguen llegando. **Desenchufada con 20 tramas dadas** (por el monitor de QEMU): el núcleo la apaga, el programa se entera, y otra enchufada en caliente funciona con el mismo servicio. **Suspender (S3) con la cámara encendida** (por UEFI; lo despierta el monitor de QEMU): se apaga antes de dormir y, de vuelta, se enciende otra vez con el mismo permiso y da otras 10 tramas buenas. **Sin permiso: no se enciende**, y lo dice la propia cámara: ni el trato, ni una variante con vídeo, ni un paquete. `sincamara` |
 
 `castel/nucleo64/capturas_camara64.sh` (Hispa-64 por UEFI, con el
 escritorio): **5 bien, 0 mal**. La pregunta (y, mientras no se contesta, a
@@ -13040,7 +13058,7 @@ programas por la consola se mezcla letra a letra. Los pantallazos, en
 `Pruebas/Pendientes/Capturas/Camara-64/`. Las dos pruebas van ya en la
 batería (`pruebas.sh`).
 
-Dos cosas del banco de pruebas, que no son de Hispa-64 y han costado un
+Tres cosas del banco de pruebas, que no son de Hispa-64 y han costado un
 rato: con `NUCLEO_DE=` el núcleo viene ya hecho y `HISPA64.SIM` tiene que
 llevar su relleno hasta pasar de 1 MB (el de `imagen.sh`: sin él GRUB no
 arranca por UEFI, sección 33; `capturas_camara64.sh` se lo pone); y el
@@ -13048,7 +13066,12 @@ firmware de QEMU (OVMF) con KVM dentro de otra máquina virtual, como en el
 PC de las pruebas, se queda a ratos en su logotipo antes de cargar nada
 (esa tarde, más de la mitad de las veces, con cámara y sin ella; sin KVM
 no se ha visto): las capturas lo notan en 25 s, arrancan otra vez y, a la
-cuarta, van sin KVM.
+cuarta, van sin KVM; y QEMU 10.2 se cae él mismo a ratos (un fallo de
+segmento suyo: lo apunta el núcleo de Linux del PC) cuando Hispa-64, de
+vuelta de suspender, reinicia el xHCI con un aparato de `usb-redir`
+enchufado: la prueba de suspender con la cámara lo nota (QEMU acaba con la
+señal) y se repite. La etapa 11 a de la batería (suspender con un teclado y
+una tableta USB), pasada aparte con este núcleo, sin KVM: bien.
 
 La memoria del Asus, entera, como la va a usar Carlos (la primera entrada
 del menú, el escritorio; Inicio › «cam»; la pregunta, «S»; la foto; diez
@@ -13085,7 +13108,9 @@ velocidad; bInterval en velocidad plena es un exponente...). De las que sí:
 el flujo atascado si se pierden sucesos, que es de donde sale `iso_repara`
 con su vigilante.
 
-Tampoco: cámaras de USB 3 (está escrito, sin probar), cámaras con solo
-formatos crudos que no sean YUY2, el sonido del vídeo, elegir el tamaño en
-la ventana (pide 640 × 480 a 30), ni la cámara en Hispa-Pentium (hace falta
-el isócrono en EHCI y UHCI).
+Tampoco: cámaras de USB 3 (está escrito, sin probar), cámaras de velocidad
+plena (lo mismo), el vídeo sin comprimir por el xHCI (probado en Linux con
+el servicio y la ventana, no en QEMU: la cámara de mentira solo manda
+MJPEG), cámaras con solo formatos crudos que no sean YUY2, el sonido del
+vídeo, elegir el tamaño en la ventana (pide 640 × 480 a 30), ni la cámara
+en Hispa-Pentium (hace falta el isócrono en EHCI y UHCI).

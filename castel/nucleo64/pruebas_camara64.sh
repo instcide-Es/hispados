@@ -338,7 +338,7 @@ s=$Q/b.serie.txt
 n=$(tramas_bien "$s")
 if [ "$n" = 60 ] && grep -q "^MCAMSRV ver: todo bien (60 tramas, [1-9][0-9]* rotas" "$s" && grep -q " ENCENDIDA variante 5$" "$Q/b.camara.txt" \
    && grep -q "^MCAMSRV estado: apagada" "$s"; then
-  ok "(QEMU, 1 procesador, sin interrupciones) por la variante 5 (800 octetos) y con tramas malas a propósito (el bit de error; un paquete con error de transacción): se tiran $(sed -n 's/^MCAMSRV ver: todo bien (60 tramas, \([0-9]*\) rotas.*/\1/p' "$s") y las 60 que se dan son buenas; $(grep -o 'repuesto [0-9]* veces' "$s" | head -1)"
+  ok "(QEMU, 1 procesador, sin interrupciones) por la variante 5 (800 octetos) y con tramas malas a propósito (el bit de error; un paquete con error de transacción): se tiran $(sed -n 's/^MCAMSRV ver: todo bien (60 tramas, \([0-9]*\) rotas.*/\1/p' "$s") y las 60 que se dan son buenas"
 else ko "(QEMU, 1 procesador, sin interrupciones) con tramas malas ($n buenas): $(grep -E '^MAL|^MCAMSRV ver|^Cámara: ENC|^Cámara: el flujo|^Sistema parado' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 en_orden b "1 procesador, sin interrupciones"
 
