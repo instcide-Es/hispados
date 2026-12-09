@@ -15743,6 +15743,36 @@ medios: los seis arranques en QEMU (CD y memoria, BIOS y UEFI de 64 y 32
 bits) llegan al escritorio y el teclado español de la memoria del Acer va
 (ñ, \ y @).
 
+
+## 14 octotricies. La 0.8.21: los arreglos de INSTALAR (rama pentium-0821, 08-09/12/2026)
+
+Pequeña y urgente, sobre la 0.8.20 publicada (6bfa6fec), por los fallos
+graves de INSTALAR que encontró la auditoría de Claude 1. Se juntó
+`seg-instalar` (f888e835: 7921a382 C1, a32a1c4c A1, f888e835 C2, A4, M2 y M3)
+y `seg-red-pegada` (79b1707a, solo pruebas: cortes y movil aceptan la línea
+«red: ...» pegada al «C:\>»).
+
+- C1: un disco es «en blanco» solo con el primer mega entero a cero: un Linux
+  sobre el disco entero, sin tabla, ya no se borra sin preguntar (INSTALAR,
+  PARTICIONES y Mi equipo dicen lo que parece que hay).
+- A1: el MBR se escribe una vez y al final; la activa del otro sistema no se
+  toca; la copia de vuelta del MBR de antes (detrás de CORE.IMG y en
+  `\HISPA\MBR.ANT`), con su entrada en el menú; «Sí» con las flechas.
+- C2: el espacio de arranque (sectores 1 a 2047) con otro cargador no se
+  pisa: CORE.IMG va al espacio sin usar. A4: la entrada nueva, detrás de las
+  que hay. M2: el menú no encadena un swap ni una extendida. M3: los 66 MB.
+
+La barra de «Actualizar todo» (880ce794, rama trabajo/pentium-barra) ya
+estaba dentro desde la 0.8.19 (48fe2d18): no hubo que juntar nada.
+
+Versiones: base 0.8.21 y equipo 0.9.13; los demás paquetes, iguales octeto a
+octeto a los de la 0.8.20.
+
+La batería (PC de Albinyana, 74 partes sin la 32): 7625 bien y 2 mal, los dos
+de termo (el ritmo con la memoria lenta y el PC cargado, como en la 0.8.20).
+La 07 y la 06, además, como root en el VPS: 117/0 y 186/0 (con C1, C2, A1 y
+A4+M2).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
