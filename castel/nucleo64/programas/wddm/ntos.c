@@ -503,8 +503,12 @@ static const struct { const char *n; void *p; } tabla[] = {
     { "KdDebuggerEnabled", &kd_no }, { "KdDebuggerNotPresent", &kd_si_no_esta },
 };
 int nt_n_exporta = (int)(sizeof tabla / sizeof tabla[0]);
+/* Solo para lo que imitamos: ntoskrnl.exe y HAL.dll (sin distinguir
+ * mayúsculas, como Windows). Lo que el driver pida a otra biblioteca no se
+ * da por nuestro aunque se llame igual: se queda en un tropiezo. */
 void *nt_busca(const char *dll, const char *nombre)
 {
+    if (!dll || (strcasecmp(dll, "ntoskrnl.exe") && strcasecmp(dll, "hal.dll"))) return NULL;
     for (size_t i = 0; i < sizeof tabla / sizeof tabla[0]; i++) if (!strcmp(tabla[i].n, nombre)) return tabla[i].p;
     return NULL;
 }
@@ -581,6 +585,8 @@ int nt_prueba(void)
     mira(ZwQueryValueKey(h, &u, 2, buf, sizeof buf, &hace) == STATUS_SUCCESS && buf[1] == 4 && buf[2] == 4 && buf[3] == 77 && hace == 16, "el registro: leer un valor (sin distinguir mayúsculas)");
     RtlInitUnicodeString(&u, wn);
     mira(ZwQueryValueKey(h, &u, 2, buf, sizeof buf, &hace) == STATUS_OBJECT_NAME_NOT_FOUND, "el registro: un valor que no está");
+    mira(nt_busca("NTOSKRNL.EXE", "KeSetEvent") && nt_busca("hal.dll", "KeStallExecutionProcessor") && !nt_busca("otra.dll", "KeSetEvent"),
+         "las importaciones se dan solo de ntoskrnl.exe y HAL.dll (sin distinguir mayúsculas)");
     /* la arena */
     static struct maquina m; size_t tam = 8u << 20;
     m.arena = malloc(tam); m.arena_n = tam; m.trozo_seguido = 2u << 20; m.nombre = "de prueba"; maq = &m;

@@ -12909,7 +12909,7 @@ se baja de virtio-win.
 
 `CARPETA` es donde están `viogpudo.sys` y `viogpudo.inf` (de
 `virtio-win.iso`, `/viogpudo/w10/amd64/`). Hay que ser root (lee el núcleo
-de `/boot`). Hace cuatro pruebas sin QEMU (lo nuestro con `--prueba`: 20
+de `/boot`). Hace cuatro pruebas sin QEMU (lo nuestro con `--prueba`: 21
 comprobaciones; el informe; un archivo que no es un driver; un driver al que
 le falta una función) y luego el banco: QEMU sin ventana con la gráfica
 virtual, un Linux pelado con `wddmd` de `/init`, el driver de Windows

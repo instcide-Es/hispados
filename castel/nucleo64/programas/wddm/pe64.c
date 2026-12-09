@@ -82,6 +82,11 @@ int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar
     uint32_t tam = l32(op + 56), cab = l32(op + 60), entrada = l32(op + 16);
     uint32_t ndir = l32(op + 108);
     if (tam < 0x1000 || tam > (512u << 20) || cab > (uint32_t)nf || cab > tam) goto mal;
+    /* los directorios que dice NumberOfRvaAndSizes tienen que caber en
+     * SizeOfOptionalHeader (112 octetos fijos + 8 por directorio); de los
+     * que haya, solo se miran los 16 que define la especificación */
+    if (topc < 112 || ndir > (topc - 112u) / 8) { pe_error = "directorios de datos mal"; goto mal; }
+    if (ndir > 16) ndir = 16;
     unsigned char *sec = op + topc;
     if ((size_t)(sec - a) + nsec * 40u > (size_t)nf) goto mal;
 
@@ -104,8 +109,12 @@ int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar
     if (!entrada || entrada >= tam || !entrada_bien) { pe_error = "punto de entrada fuera del código"; munmap(m, tam); goto mal; }
     /* las reubicaciones (directorio 5): solo las de 64 bits (tipo 10) */
     uint64_t delta = (uint64_t)(uintptr_t)m - base;
-    if (ndir > 5) {
-        uint32_t rr = l32(op + 112 + 5 * 8), rn = l32(op + 112 + 5 * 8 + 4);
+    uint32_t rr = ndir > 5 ? l32(op + 112 + 5 * 8) : 0, rn = ndir > 5 ? l32(op + 112 + 5 * 8 + 4) : 0;
+    /* cargada en otra base y sin reubicaciones (el directorio 5 falta o
+     * está a cero): las direcciones de dentro serían las de la base pedida,
+     * así que no se carga */
+    if (delta && (!rr || !rn)) { pe_error = "sin reubicaciones"; munmap(m, tam); goto mal; }
+    if (rr && rn) {
         pe_error = "reubicaciones mal";
         if (!dentro(tam, rr, rn)) { munmap(m, tam); goto mal; }
         for (uint32_t o = 0; o + 8 <= rn;) {
@@ -120,7 +129,7 @@ int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar
             }
             o += blo;
         }
-    } else if (delta) { pe_error = "sin reubicaciones"; munmap(m, tam); goto mal; }
+    }
     /* las importaciones (directorio 1) */
     if (ndir > 1) {
         uint32_t ir = l32(op + 112 + 8);
