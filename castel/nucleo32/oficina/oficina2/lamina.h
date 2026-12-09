@@ -205,4 +205,11 @@ void lam_vuelca(const lam_doc *d, bufer *b);
 
 /* ---- ayudas ---- */
 double lam_cm(double cm);	/* de centímetros a puntos */
+/* lo que dice el sitio de una imagen de las plantillas: dónde se añade */
+#ifdef OFI_CLASICA
+#define LAM_TXT_IMAGEN "Imagen: «Insertar» › «Imagen...»"
+#else
+#define LAM_TXT_IMAGEN "Imagen: «Añadir» › «Imagen»"
+#endif
+
 #endif

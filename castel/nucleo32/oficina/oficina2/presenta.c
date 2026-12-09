@@ -65,6 +65,85 @@ enum { M_LETRA = 0x5101, M_TAM, M_COLOR, M_RELLENO, M_BORDE, M_FORMA, M_TEMA, M_
 #define B(i, t, ic, ay, ro) { .id = (i), .tipo = (t), .icono = (ic), .ayuda = (ay), .rotulo = (ro) }
 #define S { .tipo = UB_SEPARA }
 #define NP(x) ((int)(sizeof(x) / sizeof((x)[0])))
+#ifdef OFI_CLASICA
+/* (la cara clásica de Hispa-Pentium, ap_clasica.c: los menús desplegables
+ * como los de Pluma 2, con sus atajos, y debajo una barra de herramientas) */
+#define M(i, t, ro) { .id = (i), .tipo = (t), .rotulo = (ro) }
+static ui_boton m_archivo[] = {
+	M(O_NUEVO, UB_MENU, "Nueva, de una plantilla... (Ctrl+U)"), M(O_ABRIR, UB_BOTON, "Abrir... (Ctrl+A)"),
+	M(O_GUARDAR, UB_BOTON, "Guardar (Ctrl+G)"), M(O_GUARDAR_COMO, UB_BOTON, "Guardar como... (Ctrl+Mayús+G)"), S,
+	M(O_PDF, UB_BOTON, "Exportar a PDF"), M(O_PDF_NOTAS, UB_BOTON, "Exportar a PDF con las notas del orador"),
+	M(O_IMPRIMIR, UB_BOTON, "Imprimir... (Ctrl+P)"), S, M(O_PROPIEDADES, UB_BOTON, "Propiedades..."), S, M(AP_SALIR, UB_BOTON, "Salir"),
+};
+static ui_boton m_edicion[] = {
+	M(O_DESHACER, UB_BOTON, "Deshacer (Ctrl+Z)"), M(O_REHACER, UB_BOTON, "Rehacer (Ctrl+Y)"), S,
+	M(O_CORTAR, UB_BOTON, "Cortar (Ctrl+X)"), M(O_COPIAR, UB_BOTON, "Copiar (Ctrl+C)"), M(O_PEGAR, UB_BOTON, "Pegar (Ctrl+V)"), S,
+	M(O_DUPLICAR_DIAPO, UB_BOTON, "Duplicar la diapositiva"), M(O_BORRAR_DIAPO, UB_BOTON, "Borrar la diapositiva"),
+};
+static ui_boton m_ver[] = {
+	M(O_NORMAL, UB_CONMUTA, "Normal"), M(O_CLASIFICADOR, UB_CONMUTA, "Clasificador de diapositivas"),
+	M(O_NOTAS, UB_CONMUTA, "Notas del orador"), S, M(O_AJUSTAR, UB_BOTON, "Ajustar a la ventana"),
+	M(O_ZOOM_MAS, UB_BOTON, "Acercar (Ctrl+rueda)"), M(O_ZOOM_MENOS, UB_BOTON, "Alejar (Ctrl+rueda)"),
+};
+static ui_boton m_insertar[] = {
+	M(O_NUEVA_DIAPO, UB_MENU, "Diapositiva nueva... (Ctrl+M)"), S, M(O_TEXTO, UB_BOTON, "Cuadro de texto"),
+	M(O_IMAGEN, UB_BOTON, "Imagen..."), M(O_FORMA, UB_MENU, "Forma..."), M(O_LINEA, UB_BOTON, "Línea"),
+};
+static ui_boton m_formato[] = {
+	M(O_LETRA, UB_LISTA, "Letra..."), M(O_TAM, UB_LISTA, "Tamaño..."), M(O_MAS, UB_BOTON, "Letra más grande"),
+	M(O_MENOS, UB_BOTON, "Letra más pequeña"), M(O_COLOR, UB_COLOR, "Color de la letra..."), S,
+	M(O_NEGRITA, UB_CONMUTA, "Negrita (Ctrl+N)"), M(O_CURSIVA, UB_CONMUTA, "Cursiva (Ctrl+K)"), M(O_SUBRAYADO, UB_CONMUTA, "Subrayado (Ctrl+S)"), S,
+	M(O_IZQ, UB_CONMUTA, "Alinear a la izquierda (Ctrl+Q)"), M(O_CENTRO, UB_CONMUTA, "Centrar (Ctrl+T)"),
+	M(O_DCHA, UB_CONMUTA, "Alinear a la derecha (Ctrl+D)"), M(O_JUST, UB_CONMUTA, "Justificar (Ctrl+J)"), S,
+	M(O_VINETAS, UB_CONMUTA, "Viñetas"), M(O_NIVEL_MAS, UB_BOTON, "Un nivel más (Tab)"), M(O_NIVEL_MENOS, UB_BOTON, "Un nivel menos (Mayús+Tab)"), S,
+	M(O_ARRIBA, UB_BOTON, "Texto arriba en el cuadro"), M(O_MEDIO, UB_BOTON, "Texto en medio del cuadro"), M(O_ABAJO, UB_BOTON, "Texto abajo en el cuadro"), S,
+	M(O_RELLENO, UB_COLOR, "Relleno..."), M(O_BORDE, UB_COLOR, "Borde..."), M(O_FRENTE, UB_BOTON, "Traer al frente"), M(O_FONDO, UB_BOTON, "Enviar al fondo"),
+};
+static ui_boton m_diapo[] = {
+	M(O_TEMA, UB_MENU, "Tema..."), M(O_DISPOSICION, UB_MENU, "Disposición..."), M(O_FONDO_DIAPO, UB_MENU, "Fondo..."),
+	M(O_IMG_FONDO, UB_BOTON, "Imagen de fondo..."), M(O_TAMANO, UB_MENU, "Tamaño de las diapositivas..."), S,
+	M(O_OCULTAR, UB_CONMUTA, "Ocultar en el pase"), M(O_SUBIR, UB_BOTON, "Un puesto antes (Ctrl+Re Pág)"),
+	M(O_BAJAR, UB_BOTON, "Un puesto después (Ctrl+Av Pág)"),
+};
+static ui_boton m_presentacion[] = {
+	M(O_PASE, UB_BOTON, "Pase desde el principio (F5)"), M(O_PASE_AQUI, UB_BOTON, "Pase desde esta diapositiva (Mayús+F5)"),
+	M(O_ORADOR, UB_CONMUTA, "Con la vista del orador"), S,
+	M(O_TRANS0, UB_CONMUTA, "Sin transición"), M(O_TRANS1, UB_CONMUTA, "Transición: fundido"), M(O_TRANS2, UB_CONMUTA, "Transición: deslizar"),
+	M(O_TRANS3, UB_CONMUTA, "Transición: cortina"), M(O_TRANS4, UB_CONMUTA, "Transición: acercar"), S,
+	M(O_TRANS_TODAS, UB_BOTON, "Esta transición, a todas"), M(O_PROBAR_TRANS, UB_BOTON, "Probar la transición"),
+};
+static ui_boton m_ayuda[] = {
+	M(AP_AYUDA, UB_BOTON, "Ayuda: las teclas (F1)"), S, M(AP_OPCION + 0, UB_BOTON, "Acerca de Presentaciones"),
+};
+#undef M
+static ui_pestana pestanas[] = {
+	{ "&Archivo", m_archivo, NP(m_archivo) }, { "&Edición", m_edicion, NP(m_edicion) }, { "&Ver", m_ver, NP(m_ver) },
+	{ "&Insertar", m_insertar, NP(m_insertar) }, { "&Formato", m_formato, NP(m_formato) },
+	{ "&Diapositiva", m_diapo, NP(m_diapo) }, { "&Presentación", m_presentacion, NP(m_presentacion) }, { "&?", m_ayuda, NP(m_ayuda) },
+};
+/* las barras de herramientas (como Pluma: la de siempre y, debajo, la de formato) */
+static ui_boton rapidos[] = {
+	B(O_NUEVO, UB_MENU, IC_NUEVO, "Una presentación nueva, de una plantilla (Ctrl+U)", NULL),
+	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una presentación: .HPRE, .ODP o .PPTX (Ctrl+A)", NULL),
+	B(O_GUARDAR, UB_BOTON, IC_GUARDAR, "Guardar (Ctrl+G)", NULL), S,
+	B(O_IMPRIMIR, UB_BOTON, IC_IMPRIMIR, "Imprimir (Ctrl+P)", NULL),
+	B(O_PDF, UB_BOTON, IC_PDF, "Exportar a PDF: una diapositiva por página", NULL), S,
+	B(O_CORTAR, UB_BOTON, IC_CORTAR, "Cortar (Ctrl+X)", NULL), B(O_COPIAR, UB_BOTON, IC_COPIAR, "Copiar (Ctrl+C)", NULL),
+	B(O_PEGAR, UB_BOTON, IC_PEGAR, "Pegar (Ctrl+V)", NULL), S,
+	B(O_DESHACER, UB_BOTON, IC_DESHACER, "Deshacer (Ctrl+Z): sin límite", NULL), B(O_REHACER, UB_BOTON, IC_REHACER, "Rehacer (Ctrl+Y)", NULL), S,
+	B(O_IMAGEN, UB_BOTON, IC_IMAGEN, "Una imagen (PNG, JPG, GIF, BMP)", NULL), B(O_RELLENO, UB_COLOR, IC_RELLENO, "El relleno de lo elegido", NULL),
+	B(O_BORDE, UB_COLOR, IC_BORDES, "El borde de lo elegido", NULL), S,
+	B(O_PASE, UB_BOTON, IC_NADA, "El pase desde el principio (F5)", "\xe2\x96\xb6 Pase"),
+	{ .id = AP_FILA, .tipo = UB_SEPARA },
+	B(O_LETRA, UB_LISTA, IC_NADA, "La letra", NULL), B(O_TAM, UB_LISTA, IC_NADA, "El tamaño de la letra", NULL),
+	B(O_NEGRITA, UB_CONMUTA, IC_NEGRITA, "Negrita (Ctrl+N)", NULL), B(O_CURSIVA, UB_CONMUTA, IC_CURSIVA, "Cursiva (Ctrl+K)", NULL),
+	B(O_SUBRAYADO, UB_CONMUTA, IC_SUBRAYADO, "Subrayado (Ctrl+S)", NULL), B(O_COLOR, UB_COLOR, IC_COLOR_LETRA, "El color de la letra", NULL), S,
+	B(O_IZQ, UB_CONMUTA, IC_IZQUIERDA, "A la izquierda (Ctrl+Q)", NULL), B(O_CENTRO, UB_CONMUTA, IC_CENTRO, "Centrado (Ctrl+T)", NULL),
+	B(O_DCHA, UB_CONMUTA, IC_DERECHA, "A la derecha (Ctrl+D)", NULL), B(O_JUST, UB_CONMUTA, IC_JUSTIFICADO, "Justificado (Ctrl+J)", NULL),
+	B(O_VINETAS, UB_CONMUTA, IC_VINETAS, "Viñetas", NULL), B(O_NIVEL_MENOS, UB_BOTON, IC_SANGRIA_MENOS, "Un nivel menos (Mayús+Tab)", NULL),
+	B(O_NIVEL_MAS, UB_BOTON, IC_SANGRIA_MAS, "Un nivel más (Tab al principio del párrafo)", NULL),
+};
+#else
 static ui_boton c_archivo[] = {
 	B(O_NUEVO, UB_MENU, IC_NUEVO, "Una presentación nueva, de una plantilla (Ctrl+U)", "Nueva"),
 	B(O_ABRIR, UB_BOTON, IC_ABRIR, "Abrir una presentación: .HPRE, .ODP o .PPTX (Ctrl+A)", "Abrir"),
@@ -171,6 +250,7 @@ static ui_boton rapidos[12] = {
 	B(O_PASE, UB_BOTON, IC_NADA, "El pase (F5)", "\xe2\x96\xb6"),
 };
 
+#endif
 /* los colores con su nombre (Carlos es daltónico: el nombre manda) */
 static const struct {
 	const char *n;
@@ -1962,8 +2042,12 @@ int ofi_principal(const char *args)
 		return r;
 	ap_mira_args(args);
 	n = 0;
+#ifdef OFI_CLASICA
+	n = NP(rapidos);
+#else
 	while (rapidos[n].id)
 		n++;
+#endif
 	n = ap_rapidos(rapidos, n);
 	if (!ap_inicia("presenta", "Presentaciones", 1180, 760))
 		return 1;
@@ -2031,6 +2115,10 @@ int ofi_principal(const char *args)
 				A.al_cambiar();
 			continue;
 		}
+#ifdef OFI_CLASICA
+		if (ap_menu_suceso(&s))
+			continue;
+#endif
 		switch (s.clase) {
 		case SO_TECLA: tecla(&s); break;
 		case SO_BAJA:
