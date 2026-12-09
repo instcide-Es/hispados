@@ -641,6 +641,25 @@ static const char *programa_para(const entrada *e)
 	p = asociacion_propia(em);
 	if (p && hay_programa(p))
 		return p;
+	/* (RETRO, 09/12/2026: cada gama abre lo de las anteriores) los documentos
+	 * de la Oficina 64 y los de las oficinas de Hispa-Pentium, Hispa-386 y
+	 * Hispa-8086, cada uno con su programa de hoy (que los lee y los pasa a
+	 * su formato al guardar, sin tocar el original) */
+	{
+		static const struct { const char *ext, *prog; } t[] = {
+			{ "hpre", "PRESENTA" }, { "odp", "PRESENTA" }, { "pptx", "PRESENTA" }, { "pre", "PRESENTA" },
+			{ "hpub", "PUBLICA" }, { "pub", "PUBLICA" },
+			{ "sqlite", "DATOS" }, { "sqlite3", "DATOS" }, { "db", "DATOS" }, { "bdd", "DATOS" },
+			{ "fac", "FACTURAS" }, { "cta", "CUENTAS" }, { "dif", "CUENTAS" }, { NULL, NULL }
+		};
+
+		for (i = 0; t[i].ext; i++)
+			if (!strcmp(em, t[i].ext) && hay_programa(t[i].prog))
+				return t[i].prog;
+		/* (el archivo de Facturas de Hispa-386) */
+		if (iguales_sin_caja(e->nombre, "FACTURAS.DAT") && hay_programa("FACTURAS"))
+			return "FACTURAS";
+	}
 	if (!strcmp(em, "csv"))
 		p = "CUENTAS";
 	else

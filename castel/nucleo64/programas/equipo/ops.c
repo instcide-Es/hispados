@@ -38,6 +38,13 @@ static const struct {
 	{ "rtf", K_DOCUMENTO, "Documento RTF" },
 	{ "hoj", K_HOJA, "Hoja de Cuentas" }, { "ods", K_HOJA, "Hoja ODS" }, { "xlsx", K_HOJA, "Hoja de Excel" },
 	{ "xls", K_HOJA, "Hoja de Excel antigua" },
+	/* (RETRO) los de las oficinas de la familia: los de hoy y los de las gamas de antes */
+	{ "cta", K_HOJA, "Hoja de Cuentas de Hispa-8086" }, { "dif", K_HOJA, "Hoja DIF" },
+	{ "hpre", K_DOCUMENTO, "Presentación de Hispa" }, { "odp", K_DOCUMENTO, "Presentación ODP" },
+	{ "pptx", K_DOCUMENTO, "Presentación de PowerPoint" }, { "pre", K_DOCUMENTO, "Presentación de Hispa-386" },
+	{ "hpub", K_DOCUMENTO, "Publicación de Hispa" }, { "pub", K_DOCUMENTO, "Publicación de Hispa-386" },
+	{ "sqlite", K_DOCUMENTO, "Base de datos" }, { "bdd", K_DOCUMENTO, "Base de Datos de Hispa-386" },
+	{ "fac", K_DOCUMENTO, "Libro de facturas" },
 	{ "pdf", K_PDF, "Documento PDF" },
 	{ "png", K_IMAGEN, "Imagen PNG" }, { "jpg", K_IMAGEN, "Imagen JPEG" }, { "jpeg", K_IMAGEN, "Imagen JPEG" },
 	{ "gif", K_IMAGEN, "Imagen GIF" }, { "bmp", K_IMAGEN, "Imagen BMP" }, { "webp", K_IMAGEN, "Imagen WebP" },
