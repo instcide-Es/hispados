@@ -323,7 +323,8 @@ void dlg_guardar_viejo(void)
 		an = lz_ui_ancho(t1) + 60;
 	if (an < 560)
 		an = 560;
-	nuevo_cuadro("Guardar en el formato nuevo", an, U * 3 + H + 44);
+	/* (U y H los pone nuevo_cuadro: aquí, a mano) */
+	nuevo_cuadro("Guardar en el formato nuevo", an, lz_ui_alto() * 3 + ui_alto_control() + 44);
 	texto(20, 16, Q.an - 40, U, t1);
 	texto(20, 16 + U, Q.an - 40, U, t2);
 	boton(B_ACEPTAR, 12, Q.al - H - 12, 250, "&Guardar en el formato nuevo", 1);

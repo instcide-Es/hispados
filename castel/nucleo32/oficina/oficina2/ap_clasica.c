@@ -886,6 +886,12 @@ void ap_pregunta(const char *titulo, const char *texto, const char *botones, voi
 		nb++;
 		b = e ? e + 1 : NULL;
 	}
+	/* (los botones de rótulo largo, «Guardar en el formato nuevo»: el cuadro, lo ancho que haga falta para los tres) */
+	if (nb * (bw + ui_esc(10)) + ui_esc(22) > an) {
+		an = nb * (bw + ui_esc(10)) + ui_esc(22);
+		av_q.an = an;
+		av_c[0].an = an - ui_esc(40);
+	}
 	av_q.al = av_c[0].y + av_c[0].al + ui_esc(18) + H + ui_esc(14);
 	for (i = 0; i < nb; i++) {
 		ui_control *c = &av_c[1 + i];
