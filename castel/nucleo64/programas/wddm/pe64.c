@@ -89,13 +89,19 @@ int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar
     if (m == MAP_FAILED) { pe_error = "sin memoria"; goto mal; }
     memcpy(m, a, cab);
     pe_error = "sección fuera del archivo";
+    int entrada_bien = 0;
     for (unsigned i = 0; i < nsec; i++) {
         unsigned char *s = sec + 40 * i;
-        uint32_t vt = l32(s + 8), va = l32(s + 12), rt = l32(s + 16), ro = l32(s + 20);
+        uint32_t vt = l32(s + 8), va = l32(s + 12), rt = l32(s + 16), ro = l32(s + 20), car = l32(s + 36);
         uint32_t n = rt < vt ? rt : vt;
         if (!dentro(tam, va, vt) || ro > (uint32_t)nf || n > (uint32_t)nf - ro) { munmap(m, tam); goto mal; }
         memcpy(m + va, a + ro, n);
+        /* IMAGE_SCN_MEM_EXECUTE (20000000h) */
+        if ((car & 0x20000000u) && entrada >= va && entrada - va < vt) entrada_bien = 1;
     }
+    /* el punto de entrada (DriverEntry), dentro de la imagen y de una
+     * sección ejecutable; si no, no se carga (ni se salta allí) */
+    if (!entrada || entrada >= tam || !entrada_bien) { pe_error = "punto de entrada fuera del código"; munmap(m, tam); goto mal; }
     /* las reubicaciones (directorio 5): solo las de 64 bits (tipo 10) */
     uint64_t delta = (uint64_t)(uintptr_t)m - base;
     if (ndir > 5) {
