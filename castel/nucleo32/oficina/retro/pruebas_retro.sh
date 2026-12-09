@@ -34,8 +34,8 @@ OFI=$(cd "$AQUI/.." && pwd)
 R=$(cd "$AQUI/../../../.." && pwd)
 T=${1:-$(mktemp -d)}
 mkdir -p "$T"; T=$(cd "$T" && pwd)
-rm -rf "$T/cfg" "$T/w" "$T/casa"
-mkdir -p "$T/w" "$T/casa" "$T/bin"
+rm -rf "$T/cfg" "$T/w" "$T/casa" "$T/cap"
+mkdir -p "$T/w" "$T/casa" "$T/bin" "$T/cap"
 B=$T/bin
 M=$AQUI/muestras
 LEE="python3 -I $AQUI/lee_viejos.py"
@@ -62,7 +62,7 @@ if [ "${RETRO_HECHO:-0}" != 1 ]; then
   if grep "warning" "$T/haz.txt" | grep -q "retro\|_386\|_bdd\|f_cta\|f_plu86"; then ko "avisos al compilar: $(grep warning "$T/haz.txt" | grep -m3 'retro\|_386\|_bdd\|f_cta\|f_plu86' | paste -sd '|')"
   else ok "se compilan Pluma, Cuentas, Presentaciones, Publicaciones, Datos y Facturas sin avisos en lo de las gamas de antes"; fi
 fi
-export OFI_CARPETA=$T/cfg OFI_DEJAVU=$R/terceros/dejavu/DejaVuSans.ttf OFI_FECHA_FIJA=1 HOME=$T/casa ASAN_OPTIONS=detect_leaks=0 OFI_SIN_TRANSICIONES=1
+export OFI_CARPETA=$T/cfg OFI_CAPTURAS=$T/cap OFI_DEJAVU=$R/terceros/dejavu/DejaVuSans.ttf OFI_FECHA_FIJA=1 HOME=$T/casa ASAN_OPTIONS=detect_leaks=0 OFI_SIN_TRANSICIONES=1
 cd "$T/w" || exit 1
 sinbom() { sed '1s/^\xef\xbb\xbf//' "$@" | tr -d '\r'; }
 
