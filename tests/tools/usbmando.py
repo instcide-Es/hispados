@@ -17,6 +17,19 @@ uso: usbmando.py SOCKET PERFIL orden...
           descriptor: el 2 el ratón, el 3 el consumo, el 4 el sistema) o
           receptor0 (el mismo, sin protocolo de arranque: subclase 0, protocolo 0)
           o pantalla (TOUCHPAD-TÁCTIL: una pantalla táctil USB de dos dedos)
+          o acer (TECLADO-NUMÉRICO: el teclado de la funda del Acer One 10, ITE
+          06CB:2968, con su descriptor de verdad: las teclas en el informe 1
+          y las luces también; sin teclado numérico aparte: con la luz de
+          Bloq Num encendida, U I O J K L M 7 8 9 dan las teclas del numérico;
+          empieza con ella encendida, como lo deja el firmware, y solo hace
+          caso de las luces bien mandadas: el informe 1, dos octetos) o
+          tecladopc (un teclado USB de sobremesa, sin identificadores)
+          Con USBMANDO_SORDO=1, el de la Acer no hace caso de ninguna luz (se
+          queda con el numérico incrustado puesto: para «numincrustado»).
+  teclas TEXTO   (acer, tecladopc) pulsa y suelta cada letra (a-z, 0-9, el
+                 espacio; «+» es Intro)
+  uso HH         (acer, tecladopc) pulsa y suelta la tecla de ese uso HID (53:
+                 Bloq Num; 5C: el 4 del numérico)
   dedos X Y N T  (pantalla) N dedos en X, Y (de 0 a 4095; N = 0: levantados)
                  y espera T segundos
   raton DX DY B  (receptor) un movimiento del ratón, en el formato que toque:
@@ -110,6 +123,35 @@ def perfil(nombre):
         dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, 0x1209, 0x7A7A, 0x100, 0, 0, 0, 1)
         return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81,
                 'ifs': [(0, 3, 0, 0)], 'eps': [(0x81, 5, 0, 16)]}
+    if nombre in ('acer', 'tecladopc'):
+        if nombre == 'acer':
+            # (TECLADO-NUMÉRICO) el de verdad (el ARRANQUE.TXT del Acer One
+            # 10, aparato 06CB:2968, interfaz 0, 188 octetos): uno del
+            # fabricante (5Ah), el teclado (el 1: modificadores, luces, seis
+            # teclas), el consumo (2), la radio (3), el sistema (4) y otro (5)
+            rd = bytes.fromhex(
+                '0689FF0910A101855A0901150026FF0075089510B100C005010906A1018501 75'
+                '019508050719E029E7150025018102950175088103950575010508190129 0591'
+                '029501750391039506750815 0026FF000507190 02AFF008100C0050C0901A101'
+                '850219002A3C021500263C02751095018100C00501090CA1018503150025 0109'
+                'C6950175018106750781 03C005010980A10185041981298315002501950875 01'
+                '8102C005880901A101850519002AFFFF150026FFFF750895028102C0'.replace(' ', ''))
+            assert len(rd) == 188, len(rd)
+            ids = (0x06CB, 0x2968)
+        else:
+            # un teclado de sobremesa: el descriptor de arranque de siempre
+            rd = bytes.fromhex(
+                '05010906A101050719E029E715002501750195088102950175088101'
+                '95057501050819012905910295017503910195067508150025650507'
+                '19002965 8100C0'.replace(' ', ''))
+            ids = (0x046D, 0xC31C)
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0xA0, 49)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 0, 0, 1, 3, 1, 1, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x111, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 16, 10)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, ids[0], ids[1], 0x004, 0, 0, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81, 'teclado': nombre,
+                'ifs': [(0, 3, 1, 1)], 'eps': [(0x81, 10, 0, 16)]}
     if nombre in ('receptor', 'receptor0'):
         # (RATÓN-USB) el receptor de un ratón inalámbrico («2.4G Receiver», como
         # el Logitech Unifying), lo del HP Mini 5103 de la biblioteca: el ratón,
@@ -159,6 +201,9 @@ class Mando:
             raise SystemExit('no se puede conectar con ' + path)
         self.buf = b''
         self.arranque = False           # (receptor) SET_PROTOCOL 0: el de arranque
+        # (TECLADO-NUMÉRICO) las luces que tiene el teclado: el de la Acer
+        # empieza con Bloq Num encendido (así lo deja su firmware)
+        self.luces = 1 if p.get('teclado') == 'acer' else 0
         self.hello = False
         self.recibiendo = False
         self.pend = None
@@ -173,7 +218,10 @@ class Mando:
         # la cabecera lleva el identificador en 32 bits hasta que los dos
         # lados han dicho (en su saludo) que entienden los de 64
         fmt = '<IIQ' if self.hello else '<III'
-        self.s.sendall(struct.pack(fmt, tipo, len(datos), ident) + datos)
+        try:
+            self.s.sendall(struct.pack(fmt, tipo, len(datos), ident) + datos)
+        except OSError:
+            pass                        # QEMU ya ha cerrado (se ve al atender)
 
     def info(self):
         ifs = self.p['ifs']
@@ -216,6 +264,28 @@ class Mando:
             out = b'\0\0'
         elif rt == 0x21 and req in (0x09, 0x0A, 0x0B):   # SET_REPORT, SET_IDLE, SET_PROTOCOL
             out = b''
+            if self.p.get('teclado'):
+                datos = d[10:10 + ln]
+                if req == 0x0B:
+                    self.arranque = val == 0
+                elif req == 0x09:
+                    # las luces: en el protocolo de arranque (o sin
+                    # identificadores), un octeto y el informe 0; el de la
+                    # Acer en el de informes, el informe 1: 01 y las luces.
+                    # Lo que no viene así se acepta y no se le hace caso
+                    con_id = self.p['teclado'] == 'acer' and not self.arranque
+                    if os.environ.get('USBMANDO_SORDO'):
+                        # (un teclado que no hace caso de la luz: se queda como estaba)
+                        vale = 'sordo (no se le hace caso)'
+                    elif con_id and val == 0x0201 and len(datos) == 2 and datos[0] == 1:
+                        self.luces = datos[1]
+                        vale = 'bien'
+                    elif not con_id and val == 0x0200 and len(datos) == 1:
+                        self.luces = datos[0]
+                        vale = 'bien'
+                    else:
+                        vale = 'NO VALE (no se le hace caso)'
+                    self.log.append('luces: wValue %04x, datos %s: %s; ahora %02x' % (val, datos.hex(), vale, self.luces))
             if req == 0x0B and self.p.get('receptor'):
                 if self.p['ifs'][0][1:] == (3, 0, 0):
                     out = None                  # (receptor0) sin protocolo de arranque: STALL
@@ -325,6 +395,39 @@ def main():
             m.informe(bytes([1, 1 if n else 0, 0]) + struct.pack('<HH', x, y) + bytes([n]))
             vivo = m.atender(t)
             i += 5
+        elif a[i] in ('teclas', 'uso'):
+            # (TECLADO-NUMÉRICO) las teclas: su uso HID; en la Acer, con la
+            # luz de Bloq Num encendida, las del numérico incrustado
+            if a[i] == 'uso':
+                usos = [int(a[i + 1], 16)]
+            else:
+                usos = []
+                for c in a[i + 1]:
+                    if c == ' ':
+                        u = 0x2C
+                    elif c == '+':
+                        u = 0x28
+                    elif c == '0':
+                        u = 0x27
+                    elif c.isdigit():
+                        u = 0x1E + int(c) - 1
+                    else:
+                        u = 4 + ord(c) - ord('a')
+                    usos.append(u)
+            incr = {0x10: 0x62, 0x0D: 0x59, 0x0E: 0x5A, 0x0F: 0x5B, 0x18: 0x5C, 0x0C: 0x5D, 0x12: 0x5E,
+                    0x24: 0x5F, 0x25: 0x60, 0x26: 0x61}
+            for u in usos:
+                if not vivo:
+                    break
+                if m.p['teclado'] == 'acer' and m.luces & 1:
+                    u = incr.get(u, u)
+                pre = b'' if (m.arranque or m.p['teclado'] != 'acer') else b'\x01'
+                m.informe(pre + bytes([0, 0, u, 0, 0, 0, 0, 0]))
+                vivo = m.atender(0.06)
+                m.informe(pre + bytes(8))
+                vivo = vivo and m.atender(0.06)
+                m.log.append('tecla: uso %02x (luces %02x)' % (u, m.luces))
+            i += 2
         elif a[i] == 'wait':
             vivo = m.atender(float(a[i + 1]))
             i += 2
