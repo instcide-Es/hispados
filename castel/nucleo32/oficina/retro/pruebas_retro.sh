@@ -59,7 +59,7 @@ if [ "${RETRO_HECHO:-0}" != 1 ]; then
   if [ $? != 0 ] || [ ! -x "$B/pluma" ] || [ ! -x "$B/FACTURAS" ]; then
     ko "no se compila: $(grep -m3 'error' "$T/haz.txt" | paste -sd '|')"; echo "== Retrocompatibilidad: $nok bien, $fail mal"; exit 1
   fi
-  if grep "warning" "$T/haz.txt" | grep -q "retro\|_386\|_bdd\|f_cta\|f_plu86"; then ko "avisos al compilar: $(grep warning "$T/haz.txt" | grep -m3 'retro\|_386\|_bdd\|f_cta\|f_plu86' | paste -sd '|')"
+  if grep "warning" "$T/haz.txt" | grep -q "retro\|_386\|_bdd\|f_cta\|f_plu86\|implicit declaration\|_viejo\|nombre_nuevo"; then ko "avisos al compilar: $(grep warning "$T/haz.txt" | grep -m3 'retro\|_386\|_bdd\|f_cta\|f_plu86\|implicit declaration\|_viejo\|nombre_nuevo' | paste -sd '|')"
   else ok "se compilan Pluma, Cuentas, Presentaciones, Publicaciones, Datos y Facturas sin avisos en lo de las gamas de antes"; fi
 fi
 export OFI_CARPETA=$T/cfg OFI_CAPTURAS=$T/cap OFI_DEJAVU=$R/terceros/dejavu/DejaVuSans.ttf OFI_FECHA_FIJA=1 HOME=$T/casa ASAN_OPTIONS=detect_leaks=0 OFI_SIN_TRANSICIONES=1
