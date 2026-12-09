@@ -431,18 +431,54 @@ int lpe_i2c(const u8 *w, int nw, u8 *r, int nr)
 
 /* ---- (SONIDO-SOF) lo que usa sof.c ---- */
 #ifndef LPE_SIM
-static volatile u8 *bar;		/* la zona del LPE desde C0000h: IRAM, DRAM, SHIM y buzón */
-#define BAR_DESDE 0x0C0000u
-#define BAR_OCT 0x085000u
+/* la zona del LPE que usa sof.c, a trozos: el núcleo da 16 páginas como mucho
+ * de una vez (la llamada 197) y 16 trozos en total. La IRAM (80 K) son dos;
+ * la DRAM (160 K), tres (el primero es an[0], que ya está a la vista); el
+ * SHIM es zona[Z_SHIM]; y el buzón */
+static struct { u32 desde, oct; volatile u8 *v; } tr_bar[7] = {
+	{ 0x0C0000, 0x10000, 0 }, { 0x0D0000, 0x04000, 0 }, { 0x100000, 0x10000, 0 }, { 0x110000, 0x10000, 0 },
+	{ 0x120000, 0x08000, 0 }, { 0x140000, 0x01000, 0 }, { 0x144000, 0x01000, 0 }
+};
+static int bar_puesto;
+
+static int pon_bar(void)
+{
+	int k;
+
+	if (bar_puesto)
+		return 1;
+	tr_bar[2].v = (volatile u8 *)an[0];
+	tr_bar[5].v = zona[Z_SHIM];
+	for (k = 0; k < 7; k++) {
+		if (!tr_bar[k].v)
+			tr_bar[k].v = registros(ficha.base0 + tr_bar[k].desde, tr_bar[k].oct);
+		if (!tr_bar[k].v) {
+			lpe_apunta("SOF: no se puede poner a la vista el trozo %06Xh (%u octetos) del LPE", tr_bar[k].desde, tr_bar[k].oct);
+			return 0;
+		}
+	}
+	bar_puesto = 1;
+	return 1;
+}
+
+static volatile u32 *en_bar(u32 off)
+{
+	int k;
+
+	for (k = 0; bar_puesto && k < 7; k++)
+		if (off >= tr_bar[k].desde && off - tr_bar[k].desde <= tr_bar[k].oct - 4)
+			return (volatile u32 *)(tr_bar[k].v + (off - tr_bar[k].desde));
+	return 0;
+}
 #endif
 u32 lpe_bar_lee(u32 off)
 {
 #ifdef LPE_SIM
 	return sim_bar_lee(off);
 #else
-	if (!bar || off < BAR_DESDE || off > BAR_DESDE + BAR_OCT - 4)
-		return 0xFFFFFFFF;
-	return *(volatile u32 *)(bar + (off - BAR_DESDE));
+	volatile u32 *p = en_bar(off);
+
+	return p ? *p : 0xFFFFFFFF;
 #endif
 }
 
@@ -451,8 +487,10 @@ void lpe_bar_escribe(u32 off, u32 v)
 #ifdef LPE_SIM
 	sim_bar_escribe(off, v);
 #else
-	if (bar && off >= BAR_DESDE && off <= BAR_DESDE + BAR_OCT - 4)
-		*(volatile u32 *)(bar + (off - BAR_DESDE)) = v;
+	volatile u32 *p = en_bar(off);
+
+	if (p)
+		*p = v;
 #endif
 }
 
@@ -1240,9 +1278,7 @@ static int con_sof(struct tarjeta *t, char *por_que, int cabe)
 		return 0;
 	}
 #ifndef LPE_SIM
-	if (!bar)
-		bar = registros(ficha.base0 + BAR_DESDE, BAR_OCT);
-	if (!bar) {
+	if (!pon_bar()) {
 		formatear(por_que, cabe, "SOF: no se puede poner a la vista la memoria del DSP");
 		return 0;
 	}
