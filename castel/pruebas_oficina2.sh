@@ -8,16 +8,20 @@
 #   1. los cinco .BIN se compilan (-march=i586, sin CMOV, por debajo de
 #      MAX_PROGRAMA) y sus paquetes (.HPQ, con su acceso del menú y su icono);
 #   2. en el anfitrión, con ASan y UBSan, las pruebas de cada uno
-#      (oficina2/pruebas_presenta.sh, _publica, _facturas, _datos) y el Lector
-#      (buscar, los marcadores y la ventana con un guion);
+#      (oficina2/pruebas_presenta.sh, _publica, _facturas, _datos, _lector:
+#      con sus menús desplegables y su barra de herramientas, como Pluma 2) y
+#      el Lector (buscar, los marcadores y la ventana con un guion);
 #   3. en QEMU, a 1024 x 768: cada programa desde la Consola; Presentaciones
 #      (escribir con ñ, \, @ y €, Guardar como .PPTX, el pase con F5), el
 #      Lector con un PDF, Facturas (el cuadro de la factura nueva),
-#      Publicaciones y Datos; y lo guardado, mirado desde fuera;
+#      Publicaciones y Datos; los menús desplegables (Alt+letra, el ratón,
+#      F10, las flechas y elegir con el teclado); y lo guardado, mirado desde
+#      fuera;
 #   4. en QEMU, a 800 x 600, con la oficina de Hispa-386 en el disco y los
 #      cinco paquetes en \HISPA: el menú Inicio enseña los nuevos y no los
 #      de 386 (ni dos «Facturas» ni dos «Presentaciones»), y Mi equipo abre un
-#      .PDF con el Lector 2.
+#      .PDF con el Lector 2;
+#   5. en QEMU, a 800 x 600: los cinco con un menú desplegado (las capturas).
 # Con OFICINA2_CAPTURAS=carpeta, las capturas (en .png) van también allí.
 # OFICINA2_SIN_QEMU=1: sin la 3 ni la 4; OFICINA2_SOLO_QEMU=1: sin la 2.
 
@@ -49,6 +53,7 @@ o2_partes "Presentaciones (plantillas, PDF, .ODP y .PPTX de ida y vuelta y de Li
 o2_partes "Publicaciones (plantillas, PDF, los marcos enlazados, las guías)" publica
 o2_partes "Facturas (las cuentas exactas, las series, las rectificativas, el PDF, el CSV, la ventana)" facturas
 o2_partes "Datos (tablas, consultas, informes, CSV, la ventana)" datos
+o2_partes "el Lector de PDF (los menús y la barra, buscar con ñ, \\ y @)" lector
 # el Lector: su PDF de prueba (un formulario), sin ventana y con ella
 local HL=$V/t-lector/lector
 mkdir -p $V/t-lector/cap
@@ -68,15 +73,19 @@ bash $AQUI/nucleo32/disco.sh $V/v.img 32 > $V/disco.txt 2>&1 || { ko "disco.sh: 
 mcopy -i $V/v.img $V/bin/*.BIN :: && mcopy -i $V/v.img $V/t-lector/alta.pdf ::ALTA.PDF
 CAPTURAS=$G ESCRIBE=1 DISCO=$V/v.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $V/SEMILLA.BIN ":pausa 3" ":doble 60 186" ":pausa 4" \
   ":escribe PRESENTA" ":tecla ret" ":hasta 120 1 presenta: lista" ":pausa 3" ":doble 600 330" ":pausa 2" ":escribe Año nuevo: ñ Ñ \\ @ €" ":pausa 1" ":captura o2pr1" \
-  ":tecla esc" ":tecla esc" ":tecla ctrl-g" ":pausa 3" ":captura o2pr2" ":escribe FIESTA.PPTX" ":tecla ret" ":hasta 60 1 presenta: guardado" \
+  ":tecla esc" ":tecla esc" ":tecla alt-v" ":pausa 2" ":captura o2prm1" ":tecla down ret" ":hasta 20 1 presenta: menú: elegido" ":pausa 2" ":captura o2prm2" \
+  ":tecla alt-v" ":tecla ret" ":pausa 1" ":clic 278 40" ":pausa 2" ":captura o2prm3" ":tecla right" ":pausa 1" ":captura o2prm4" ":tecla esc" ":pausa 1" \
+  ":tecla ctrl-g" ":pausa 3" ":captura o2pr2" ":escribe FIESTA.PPTX" ":tecla ret" ":hasta 60 1 presenta: guardado" \
   ":tecla f5" ":hasta 30 1 presenta: pase desde" ":pausa 3" ":captura o2pr3" ":tecla esc" ":hasta 30 1 presenta: pase acabado" ":pausa 1" \
   ":clic 1005 13" ":hasta 30 1 presenta: adiós" ":pausa 2" \
-  ":escribe LECTOR C:\\ALTA.PDF" ":tecla ret" ":hasta 120 1 lector: lista" ":pausa 4" ":captura o2le1" ":clic 1005 13" ":hasta 30 1 lector: adiós" ":pausa 2" \
+  ":escribe LECTOR C:\\ALTA.PDF" ":tecla ret" ":hasta 120 1 lector: lista" ":pausa 4" ":captura o2le1" ":tecla alt-v" ":pausa 2" ":captura o2lem1" ":tecla esc" ":pausa 1" \
+  ":clic 1005 13" ":hasta 30 1 lector: adiós" ":pausa 2" \
   ":escribe FACTURAS" ":tecla ret" ":hasta 120 1 facturas: lista" ":pausa 3" ":tecla ctrl-u" ":hasta 30 1 facturas: cuadro" ":pausa 2" ":captura o2fa1" ":tecla esc" ":pausa 1" \
+  ":tecla alt-v" ":pausa 2" ":captura o2fam1" ":tecla down ret" ":hasta 20 1 facturas: menú: elegido" ":pausa 2" ":captura o2fam2" \
   ":clic 1005 13" ":pausa 3" ":tecla esc" ":pausa 1" ":tecla tab" ":pausa 1" \
   > $V/qemu1.sal 2>&1
 S=$V/qemu1.sal
-[ -n "${OFICINA2_CAPTURAS:-}" ] && mkdir -p "$OFICINA2_CAPTURAS" && for t in o2pr1 o2pr2 o2pr3 o2le1 o2fa1; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
+[ -n "${OFICINA2_CAPTURAS:-}" ] && mkdir -p "$OFICINA2_CAPTURAS" && for t in o2pr1 o2pr2 o2pr3 o2le1 o2fa1 o2prm1 o2prm2 o2prm3 o2prm4 o2lem1 o2fam1 o2fam2; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
 if grep -a -q "presenta: lista (1008x" $S && grep -a -q "presenta: guardado C:\\\\FIESTA.PPTX (pptx)" $S && grep -a -q "presenta: pase desde 1" $S && grep -a -q "presenta: pase acabado" $S; then
   ok "QEMU (1024 x 768): Presentaciones 2 a toda la pantalla (tema clásico), escribe, guarda como .PPTX y hace el pase con F5 (otra ventana sin marco) y vuelve"
 else ko "QEMU: Presentaciones 2: $(grep -a 'presenta:' $S | tail -3 | tr -d '\r' | paste -sd '|')"; fi
@@ -88,20 +97,26 @@ if saca $V/v.img FIESTA.PPTX $V/fiesta.pptx && [ -x $V/t-presenta/bin/PRESENTA ]
 elif [ -s $V/fiesta.pptx ] && unzip -p $V/fiesta.pptx ppt/slides/slide1.xml 2> /dev/null | grep -q 'Año nuevo: ñ Ñ \\ @ €'; then
   ok "lo guardado en QEMU (FIESTA.PPTX), mirado fuera: «Año nuevo: ñ Ñ \\ @ €» (el teclado español: la eñe, la barra inversa, la arroba y el euro)"
 else ko "no está FIESTA.PPTX en el disco, o no lleva lo escrito"; fi
+# los menús: Alt+V, ↓ e Intro (lo segundo de «Ver»), el ratón en «Formato» y → (el de al lado)
+if grep -a -q "presenta: menú &Ver abierto" $S && grep -a -q "presenta: menú: elegido «Clasificador de diapositivas»" $S && grep -a -q "presenta: menú &Formato abierto" $S \
+   && grep -a -q "presenta: menú &Diapositiva abierto" $S && grep -a -q "lector: menú &Ver abierto" $S && grep -a -q "facturas: menú: elegido «Clientes»" $S; then
+  ok "QEMU: los menús desplegables: Alt+V, ↓ e Intro («Clasificador» en Presentaciones, «Clientes» en Facturas), el ratón en «Formato» y → a «Diapositiva»; el Lector, Alt+V"
+else ko "QEMU: los menús: $(grep -a 'menú' $S | tr -d '\r' | cut -d: -f1-3 | tail -8 | paste -sd '|')"; fi
 if grep -a -q "lector: abierto C:\\\\ALTA.PDF" $S && grep -a -q "lector: lista" $S; then ok "QEMU: el Lector de PDF 2 abre ALTA.PDF ($(grep -a -m1 -o 'lector: abierto.*' $S | tr -d '\r' | sed 's/.*(//; s/)//'))"
 else ko "QEMU: el Lector: $(grep -a 'lector:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
 if grep -a -q "facturas: lista" $S && grep -a -q "facturas: cuadro «Factura nueva (borrador)»" $S; then ok "QEMU: Facturas 2 abre su libro nuevo y, con Ctrl+U, el cuadro de la factura nueva"
 else ko "QEMU: Facturas 2: $(grep -a 'facturas:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
 # Publicaciones y Datos, en otra sesión
 bash $AQUI/nucleo32/disco.sh $V/w.img 32 > $V/disco.txt 2>&1 || { ko "disco.sh: $(tail -n 2 $V/disco.txt)"; return; }
-mcopy -i $V/w.img $V/bin/*.BIN ::
+mcopy -i $V/w.img $V/bin/*.BIN :: && mcopy -i $V/w.img $V/t-lector/alta.pdf ::ALTA.PDF
 # (las cuentas de una factura, hechas dentro: el libro de la prueba del anfitrión, si está)
 [ -f $V/t-facturas/w/v.fac ] && mcopy -i $V/w.img $V/t-facturas/w/v.fac ::V.FAC
 CAPTURAS=$G ESCRIBE=1 DISCO=$V/w.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $V/SEMILLA.BIN ":pausa 3" ":doble 60 186" ":pausa 4" \
-  ":escribe PUBLICA" ":tecla ret" ":hasta 120 1 publica: lista" ":pausa 3" ":captura o2pu1" ":tecla ctrl-g" ":pausa 3" ":escribe CARTEL.HPUB" ":tecla ret" ":hasta 60 1 publica: guardado" \
+  ":escribe PUBLICA" ":tecla ret" ":hasta 120 1 publica: lista" ":pausa 3" ":captura o2pu1" ":tecla alt-m" ":pausa 2" ":captura o2pum1" ":tecla esc" ":pausa 1" \
+  ":tecla ctrl-g" ":pausa 3" ":escribe CARTEL.HPUB" ":tecla ret" ":hasta 60 1 publica: guardado" \
   ":clic 1005 13" ":hasta 30 1 publica: adiós" ":pausa 2" \
   ":escribe FACTURAS --totales C:\\V.FAC 2026-0004" ":tecla ret" ":pausa 8" \
-  ":escribe DATOS" ":tecla ret" ":hasta 120 1 datos: " ":pausa 5" ":captura o2da1" \
+  ":escribe DATOS" ":tecla ret" ":hasta 120 1 datos: " ":pausa 5" ":captura o2da1" ":tecla f10" ":pausa 2" ":captura o2dam1" ":tecla esc" ":pausa 1" \
   > $V/qemu2.sal 2>&1
 S=$V/qemu2.sal
 if [ -f $V/t-facturas/w/v.fac ]; then
@@ -110,10 +125,12 @@ if [ -f $V/t-facturas/w/v.fac ]; then
   if [ -n "$t" ] && [ "$t" = "$r" ]; then ok "QEMU: las cuentas de una factura, hechas en Hispa-Pentium (32 bits, sin __int128), son las del anfitrión: $(grep -o 'total: [0-9,]*' <<< "$t")"
   else ko "QEMU: las cuentas de la factura no son las del anfitrión: «$r» y no «$t»"; fi
 fi
-[ -n "${OFICINA2_CAPTURAS:-}" ] && for t in o2pu1 o2da1; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
+[ -n "${OFICINA2_CAPTURAS:-}" ] && for t in o2pu1 o2da1 o2pum1 o2dam1; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
 if grep -a -q "publica: lista" $S && grep -a -q "publica: guardado" $S && saca $V/w.img CARTEL.HPUB $V/cartel.hpub && unzip -tq $V/cartel.hpub > /dev/null 2>&1; then
   ok "QEMU: Publicaciones 2 abre su plantilla y guarda CARTEL.HPUB (en el disco: un ZIP entero, como los .HPRE)"
 else ko "QEMU: Publicaciones 2: $(grep -a 'publica:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
+if grep -a -q "publica: menú &Marcos abierto" $S && grep -a -q "datos: menú &Archivo abierto" $S; then ok "QEMU: Publicaciones (Alt+M, el menú Marcos) y Datos (F10, el menú Archivo)"
+else ko "QEMU: los menús de Publicaciones y Datos: $(grep -a 'menú' $S | tr -d '\r' | tail -4 | paste -sd '|')"; fi
 if grep -a -q "datos: .*list[ao]\|datos: ventana" $S; then ok "QEMU: Datos 2 arranca ($(grep -a -m1 'datos: ' $S | tr -d '\r' | cut -c1-90))"
 else ko "QEMU: Datos 2: $(grep -a 'datos:' $S | tail -2 | tr -d '\r' | paste -sd '|')"; fi
 # ---- 4. el menú Inicio, a 800 x 600, con la oficina de Hispa-386 y los cinco paquetes ----
@@ -141,4 +158,16 @@ if bash $AQUI/nucleo32/disco.sh $V/m.img 32 oficina > $V/disco.txt 2>&1; then
   if grep -a -q "lector: abierto .VACIA.CHARLA.PDF" $V/qemu4.sal && ! grep -q "^probar.sh: " $V/qemu4.sal; then ok "QEMU: Mi equipo abre un .PDF con el Lector de PDF 2 (dos clics en \\VACIA\\CHARLA.PDF)"
   else ko "QEMU: Mi equipo no abre el .PDF con el Lector 2: $(grep -a 'lector:\|^probar.sh' $V/qemu4.sal | head -2 | tr -d '\r' | paste -sd '|')"; fi
 else ko "disco.sh (oficina): $(tail -n 2 $V/disco.txt)"; fi
+# ---- 5. a 800 x 600: los cinco con un menú desplegado ----
+CAPTURAS=$G ESCRIBE=1 DISCO=$V/w.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $V/SEMILLA.BIN ":pausa 3" ":doble 60 186" ":pausa 4" \
+  ":escribe PRESENTA" ":tecla ret" ":hasta 120 1 presenta: lista" ":pausa 3" ":tecla alt-f" ":pausa 2" ":captura o2m8pr" ":tecla esc" ":pausa 1" ":tecla alt-f4" ":hasta 30 1 presenta: adiós" ":pausa 2" \
+  ":escribe PUBLICA" ":tecla ret" ":hasta 120 1 publica: lista" ":pausa 3" ":tecla alt-i" ":pausa 2" ":captura o2m8pu" ":tecla esc" ":pausa 1" ":tecla alt-f4" ":hasta 30 1 publica: adiós" ":pausa 2" \
+  ":escribe LECTOR C:\\ALTA.PDF" ":tecla ret" ":hasta 120 1 lector: lista" ":pausa 3" ":tecla alt-a" ":pausa 2" ":captura o2m8le" ":tecla esc" ":pausa 1" ":tecla alt-f4" ":hasta 30 1 lector: adiós" ":pausa 2" \
+  ":escribe DATOS" ":tecla ret" ":hasta 120 1 datos: " ":pausa 4" ":tecla alt-t" ":pausa 2" ":captura o2m8da" ":tecla esc" ":pausa 1" ":tecla alt-f4" ":hasta 30 1 datos: adiós" ":pausa 2" \
+  ":escribe FACTURAS" ":tecla ret" ":hasta 120 1 facturas: lista" ":pausa 3" ":tecla alt-t" ":pausa 2" ":captura o2m8fa" ":tecla esc" ":pausa 1" > $V/qemu5.sal 2>&1
+S=$V/qemu5.sal
+[ -n "${OFICINA2_CAPTURAS:-}" ] && for t in o2m8pr o2m8pu o2m8le o2m8da o2m8fa; do [ -f $G/$t.ppm ] && convert $G/$t.ppm "$OFICINA2_CAPTURAS/$t.png"; done
+n=0; for t in "presenta: menú &Formato" "publica: menú &Insertar" "lector: menú &Archivo" "datos: menú &Tabla" "facturas: menú Fac&turas"; do grep -a -q "$t abierto" $S && n=$((n + 1)); done
+if [ $n = 5 ] && grep -a -q "presenta: lista (7[0-9][0-9]x" $S; then ok "QEMU (800 x 600): los cinco con un menú desplegado (Alt+F, Alt+I, Alt+A, Alt+T y Alt+T), y Alt+F4 los cierra"
+else ko "QEMU (800 x 600): $n de 5 menús abiertos: $(grep -a 'menú .* abierto\|adiós' $S | tr -d '\r' | paste -sd '|' | cut -c1-300)"; fi
 }

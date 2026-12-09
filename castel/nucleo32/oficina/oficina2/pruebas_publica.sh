@@ -47,28 +47,27 @@ if pdftotext cartel.pdf - | grep -q "Gran fiesta de" && qpdf --check cartel.pdf 
   ok "el PDF: el cartel (qpdf --check), las tarjetas (10 en un A4), el tríptico (2 páginas, con el texto de los marcos enlazados)"
 else ko "el PDF: tarjetas $tz, $nt$(asan "$T/c.txt")"; fi
 # ---- 3. la ventana ----
-# (la cara clásica de Hispa-Pentium: las pestañas, donde diga el programa, no en puntos fijos)
-: > g00.txt; OFI_GUION=g00.txt OFI_VENTANA=1024x700 "$P" u6.hpub > "$T/g00.txt" 2>&1
-grep -m1 'cinta:' "$T/g00.txt" | sed 's/^[^;]*; //; s/;.*//' | tr ' ' '\n' | sed -n 's/^.*=\([0-9]*\)$/clic \1 19/p' > g0.txt
-OFI_GUION=g0.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$P" u6.hpub > "$T/g0.txt" 2>&1
-pos() { grep -o " $1=[0-9]*,[0-9]*" "$T/g0.txt" | head -1 | cut -d= -f2 | tr , ' '; }
-pest() { grep -m1 'cinta:' "$T/g0.txt" | grep -o "$1=[0-9]*" | cut -d= -f2; }
+# (la cara clásica de Hispa-Pentium: los menús desplegables y la barra de
+# herramientas, donde diga el programa, no en puntos fijos: pruebas_menus.sh)
+. "$AQUI/pruebas_menus.sh"
+: > g0.txt; OFI_GUION=g0.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$P" u6.hpub > "$T/g0.txt" 2>&1
+menus_lee "$T/g0.txt"
 read -r VX VY VE <<< "$(grep -m1 'publica: vista' "$T/g0.txt" | awk '{print $3, $4, $5}')"
 px() { echo $((VX + $1 * VE / 10000)); }
 py() { echo $((VY + $1 * VE / 10000)); }
 cp u6.hpub en.hpub
 {
-  echo "clic $(pest 'A&ñadir') 19"; echo "clic $(pos 125)"
+  orden 125                                            # Insertar > Marco de texto
   echo "escribe La asociación organiza durante todo el año actividades para sus socios y para el barrio: excursiones, talleres, charlas y fiestas. Cualquiera puede proponer una actividad nueva en la junta. Los talleres son por la tarde en el local. Las excursiones salen en autobús desde la plaza. La cuota es de veinte euros al año. FINAL"
   echo "tecla esc"
   echo "arrastra $(px 297) $(py 421) $(px 297) $(py 200)"
-  echo "clic $(pos 125)"; echo "tecla esc"; echo "tecla esc"
+  echo "clic $(barra 125)"; echo "tecla esc"; echo "tecla esc"    # el otro, con «Marco» de la barra
   echo "arrastra $(px 297) $(py 421) $(px 297) $(py 600)"
   echo "clic $(px 297) $(py 200)"
-  echo "clic $(pest '&Marcos') 19"; echo "clic $(pos 136)"
+  orden 136                                            # Marcos > Enlazar con otro marco...
   echo "clic $(px 297) $(py 600)"
   echo "captura enlazados"
-  echo "clic $(pest '&Ver') 19"; echo "clic $(pos 150)"
+  orden 150                                            # Ver > Guía vertical nueva
   echo "arrastra $(px 297) $(py 800) $(px 100) $(py 800)"
   echo "tecla ctrl-g"
   echo "captura pub-claro-1280"
@@ -79,7 +78,16 @@ if grep -q "enlazado" "$T/g1.txt" && grep -q "sigue [0-9]*: La asociación organ
    && grep -q "publica: guardado" "$T/g1.txt" && [ -z "$(asan "$T/g1.txt")" ]; then
   ok "en la ventana: dos marcos, el texto largo en el primero, «Enlazar con...» y el final en el segundo; una guía arrastrada a x=$gx; Ctrl+G"
 else ko "en la ventana: guía «$gx»; $(grep -E 'sigue|ve:' <<< "$v" | head -2 | cut -c1-120 | paste -sd '|')$(asan "$T/g1.txt")"; fi
-# ---- 4. las capturas ----
+# ---- 4. los menús ----
+menus_prueba publica u6.hpub
+# los grises y las marcas: Ver con «» Guías y márgenes»; Marcos sin marco elegido, en gris
+printf 'tecla alt-v\nelige 0\ntecla alt-v\nelige -1\ntecla alt-m\nelige -1\n' > gm1.txt
+OFI_GUION=gm1.txt OFI_VENTANA=1024x700 "$P" u6.hpub > "$T/gm1.txt" 2>&1
+o1=$(opciones "$T/gm1.txt" 1); o2=$(opciones "$T/gm1.txt" 2); g=$(grises "$T/gm1.txt" 3)
+if grep -q '^» Guías y márgenes|' <<< "$o1" && grep -q '^Guías y márgenes|' <<< "$o2" && grep -q 'elegido «» Guías y márgenes»' "$T/gm1.txt" && [ -n "$g" ] && [ -z "$(asan "$T/gm1.txt")" ]; then
+  ok "los menús con el teclado: Alt+V «» Guías y márgenes» (encendidas), quitarlas y verlo sin la marca; Alt+M (grises $g)"
+else ko "los menús con el teclado: «$o1» y «$o2», grises «$g»$(asan "$T/gm1.txt")"; fi
+# ---- 5. las capturas ----
 printf 'captura pub-oscuro-1280\n' > g2.txt
 OFI_GUION=g2.txt OFI_VENTANA=1024x700 OFI_TEMA=oscuro "$P" u4.hpub > "$T/g2.txt" 2>&1
 printf 'captura pub-claro-1920\n' > g3.txt

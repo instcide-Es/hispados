@@ -314,9 +314,11 @@ OFI_GUION=g2.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$F" v2.fac > s2.txt 2>&1
 if [ "$a1" = "$("$F" --vuelca v2.fac | md5sum)" ] && cmp -s v.fac v2.fac && grep -q "abierto .*v2.fac: 4 facturas, 3 clientes, 5 productos" s2.txt; then
   ok "guardar y abrir otra vez: el libro sale igual, octeto a octeto (4 facturas, 3 clientes, 5 productos)"
 else ko "guardar y abrir: $(grep abierto s2.txt)"; fi
-# el NIF malo avisa (en Clientes: la pestaña, con un clic)
-cx=$(grep -m1 "facturas: cinta:" s1.txt | sed -n 's/.*&Clientes=\([0-9]*\).*/\1/p'); cy=$(grep -m1 "facturas: cinta:" s1.txt | sed -n 's/.*cinta: y=\([0-9]*\);.*/\1/p')
-printf 'clic %s %s\ntecla ctrl-u\nescribe Íñigo Pérez\ntecla tab\nescribe 12345678A\ntecla ret\ncaptura cliente-nif\ntecla ret\ncaptura clientes\ntecla ctrl-g\n' "${cx:-165}" "${cy:-19}" > g3.txt
+# el NIF malo avisa (los clientes, con «Ver» > «Clientes»: los menús, donde
+# diga el programa: pruebas_menus.sh)
+. "$AQUI/pruebas_menus.sh"
+menus_lee s1.txt
+{ orden 201; printf 'tecla ctrl-u\nescribe Íñigo Pérez\ntecla tab\nescribe 12345678A\ntecla ret\ncaptura cliente-nif\ntecla ret\ncaptura clientes\ntecla ctrl-g\n'; } > g3.txt
 OFI_GUION=g3.txt OFI_VENTANA=1024x700 OFI_TEMA=claro "$F" v2.fac > s3.txt 2>&1
 if grep -q "aviso: El NIF «12345678A» no parece bueno: la letra no cuadra con las cifras" s3.txt && grep -q "^nombre=Íñigo Pérez$" v2.fac && grep -q "^nif=12345678A$" v2.fac; then
   ok "un cliente con el NIF mal: avisa («la letra no cuadra»), y con Guardar otra vez se queda así (en la lista, «¡no cuadra!» y el trazo ondulado)"
@@ -335,14 +337,26 @@ if grep -q "copia de recuperación" s4.txt && [ "$e4" != 0 ] && [ -n "$cop" ] &&
    && grep -q "recuperada la copia" s5.txt && grep -q "^estado=borrador$" r.fac && [ -z "$(ls "$(dirname "$cop")"/*.FAC 2> /dev/null)" ]; then
   ok "el guardado automático: la copia a los 5 s (el libro sin tocar); cerrado de golpe (sale con $e4), la vez siguiente «Recuperar un documento» → «Abrir la copia» → Ctrl+G: el borrador nuevo en el libro y la copia, borrada"
 else ko "recuperar: salida $e4, copia «$cop»; $(grep -E 'copia|recuper' s4.txt s5.txt | tail -3 | paste -sd '|')$(asan s5.txt)"; fi
+# ---- 5 b. los menús ----
+P=$F
+menus_prueba facturas v2.fac
+# el menú «Clientes» enseña los clientes: «Cliente nuevo» abre su cuadro y en
+# «Ver», «» Clientes»; Ctrl+Tab, lo siguiente (los productos); y los grises
+{ echo "tecla alt-e"; echo "elige -1"; orden 17; echo "tecla esc"; echo "tecla alt-v"; echo "elige -1"; echo "tecla ctrl-tab"; echo "tecla alt-v"; echo "elige -1"; } > gm1.txt
+OFI_GUION=gm1.txt OFI_VENTANA=1024x700 "$F" v2.fac > sm1.txt 2>&1
+g=$(grises sm1.txt 1); o3=$(opciones sm1.txt 3); o4=$(opciones sm1.txt 4)
+if [ -n "$g" ] && [ $((g & 0x3)) = 3 ] && grep -q 'cuadro «Cliente nuevo»' sm1.txt && grep -q '^Facturas|» Clientes|Productos' <<< "$o3" && grep -q '^Facturas|Clientes|» Productos' <<< "$o4" \
+   && [ -z "$(asan sm1.txt)" ]; then
+  ok "los menús: Alt+E con Deshacer y Rehacer en gris ($g); «Clientes» > «Cliente nuevo» abre su cuadro y se ven los clientes («» Clientes» en Ver); Ctrl+Tab, los productos"
+else ko "los menús de Facturas: grises «$g», Ver «$o3» y «$o4»$(asan sm1.txt)"; fi
 # ---- 6. las capturas ----
 cp v2.fac cap.fac
 for tam in 1024x700 800x546; do
   for tema in claro oscuro; do
     printf 'tecla abajo\ncaptura facturas-%s-%s\n' "$tam" "$tema" > g6.txt
-    ex=$(grep -m1 "facturas: cinta:" s1.txt | sed -n 's/.*&Empresa=\([0-9]*\).*/\1/p')
     if [ "$tam" = 1024x700 ] && [ "$tema" = claro ]; then
-      printf 'clic %s %s\ncaptura empresa-%s-%s\ntecla ctrl-l\ncaptura linea-%s-%s\ntecla esc\n' "${ex:-355}" "${cy:-19}" "$tam" "$tema" "$tam" "$tema" >> g6.txt
+      # (la empresa, con «Empresa» de la barra de herramientas)
+      printf 'clic %s\ncaptura empresa-%s-%s\ntecla ctrl-l\ncaptura linea-%s-%s\ntecla esc\n' "$(barra 203)" "$tam" "$tema" "$tam" "$tema" >> g6.txt
     fi
     OFI_GUION=g6.txt OFI_VENTANA=$tam OFI_TEMA=$tema "$F" cap.fac > s6.txt 2>&1
   done
