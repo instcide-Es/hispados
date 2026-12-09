@@ -327,6 +327,7 @@ módulo Rtarjeta
     constante R_ISR_RX = 0x0053                 ; ISR: ROK, RER, RXOVW y FOVW (lo de recibir)
     constante R_ISR_DESBORDE = 0x0050           ; ISR: RXOVW (el anillo lleno) y FOVW (el FIFO lleno)
     variable r_desbordes, r_perdidas, r_recuperadas, r_seguidas: nat32
+    variable r_tope_dicho: bool                 ; (0.8.23) ya se ha apuntado que se deja de reiniciar (red callada)
     variable r_total_visto, r_enviadas_vistas, r_desbordes_vistos: nat32
     variable r_quietas, r_umbral_quietas, r_descuadres: nat32
     variable r_atascada: bool                   ; (las pruebas) RealtekAtasca=SI: ya se ha parado una vez
@@ -422,6 +423,7 @@ módulo Rtarjeta
         r_perdidas := 0
         r_recuperadas := 0
         r_seguidas := 0
+        r_tope_dicho := falso
         r_total_visto := 0
         r_enviadas_vistas := 0
         r_desbordes_vistos := 0
@@ -609,18 +611,35 @@ módulo Rtarjeta
 
     ; (0.8.22) la recepción, parada: se pone en marcha otra vez y se apunta
     ; por qué. Si ya se reinició y sigue sin llegar nada, la tarjeta entera
+    ; (0.8.23) En una red callada (el cable en un conmutador sin nadie más, o
+    ; un equipo solo con su puerta de enlace apagada) lo que se manda no tiene
+    ; respuesta y el vigilante creía, una y otra vez, que la recepción se había
+    ; parado: reiniciaba la tarjeta entera para siempre (cada minuto o así).
+    ; Ahora, tras R_TOPE_SEGUIDAS arreglos seguidos sin que llegue ninguna
+    ; trama, ya no se toca la tarjeta: solo se apunta (una vez); r_seguidas
+    ; vuelve a 0 solo cuando llega una trama (r_vigila), y entonces el
+    ; vigilante vuelve a poder actuar.
+    constante R_TOPE_SEGUIDAS = 3
+
     función r_recupera(motivo: puntero a byte)
-        r_recuperadas := r_recuperadas + 1
-        r_seguidas := r_seguidas + 1
-        si r_recuperadas <= 8 entonces
-            apunta4("rtl8139: (!) la recepción se ha quedado parada (%s): se pone en marcha otra vez; van %u", nat32(motivo), r_recuperadas, 0, 0)
-            apunta4("rtl8139:     (ISR %04X, orden %02X, la tarjeta ha escrito hasta %u y se ha leído hasta %u)", entra16(r_io + R_ISR), entra8(r_io + R_CR), entra16(r_io + R_CBR), r_pos)
-        fin
-        si r_seguidas >= 2 entonces
-            si r_recuperadas <= 8 entonces apunta("rtl8139:     ya se reinició la recepción y sigue sin llegar nada: se reinicia la tarjeta entera") fin
-            r_arranca(falso)
+        si r_seguidas >= R_TOPE_SEGUIDAS entonces
+            si no r_tope_dicho entonces
+                r_tope_dicho := cierto
+                apunta4("rtl8139: (!) la recepción parece parada (%s), pero ya se ha arreglado %u veces seguidas sin que llegue nada: será una red callada; no se reinicia más hasta que llegue alguna trama", nat32(motivo), r_seguidas, 0, 0)
+            fin
         sino
-            r_reinicia_rx()
+            r_recuperadas := r_recuperadas + 1
+            r_seguidas := r_seguidas + 1
+            si r_recuperadas <= 8 entonces
+                apunta4("rtl8139: (!) la recepción se ha quedado parada (%s): se pone en marcha otra vez; van %u", nat32(motivo), r_recuperadas, 0, 0)
+                apunta4("rtl8139:     (ISR %04X, orden %02X, la tarjeta ha escrito hasta %u y se ha leído hasta %u)", entra16(r_io + R_ISR), entra8(r_io + R_CR), entra16(r_io + R_CBR), r_pos)
+            fin
+            si r_seguidas >= 2 entonces
+                si r_recuperadas <= 8 entonces apunta("rtl8139:     ya se reinició la recepción y sigue sin llegar nada: se reinicia la tarjeta entera") fin
+                r_arranca(falso)
+            sino
+                r_reinicia_rx()
+            fin
         fin
         r_quietas := 0
         r_descuadres := 0
@@ -661,7 +680,8 @@ módulo Rtarjeta
         si total <> r_total_visto entonces
             r_total_visto := total
             r_quietas := 0
-            r_seguidas := 0
+            r_seguidas := 0                     ; (solo aquí: ha llegado una trama)
+            r_tope_dicho := falso
             r_descuadres := 0
             r_umbral_quietas := 5
             r_enviadas_vistas := enviadas
