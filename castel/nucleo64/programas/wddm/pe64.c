@@ -68,7 +68,7 @@ int pe_carga(const char *ruta, struct imagen *im, busca_fn busca, int solo_mirar
     uint64_t base = l64(op + 24);
     uint32_t tam = l32(op + 56), cab = l32(op + 60), entrada = l32(op + 16);
     uint32_t ndir = l32(op + 108);
-    if (tam < 0x1000 || tam > (512u << 20) || cab > (uint32_t)nf) goto mal;
+    if (tam < 0x1000 || tam > (512u << 20) || cab > (uint32_t)nf || cab > tam) goto mal;
     unsigned char *sec = op + topc;
     if ((size_t)(sec - a) + nsec * 40u > (size_t)nf) goto mal;
 
