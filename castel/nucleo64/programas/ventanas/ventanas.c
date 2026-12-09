@@ -2934,6 +2934,93 @@ static void rueda(int pasos)
 	manda(i, s);
 }
 
+/* [WDDM] La pantalla ha cambiado de medida (EV_PANTALLA: el driver de
+ * gráficos del fabricante ha puesto otro modo, lo pide Ajustes): /dev/fb0
+ * otra vez en la memoria con sus medidas nuevas, el tapiz, la barra y el
+ * menú a su sitio; las ventanas maximizadas o a pantalla completa, a la
+ * medida nueva; las demás, donde estaban si caben, y si no, dentro. */
+static void cambia_pantalla(void)
+{
+	struct fb_var_screeninfo v;
+	struct fb_fix_screeninfo f;
+	u8 *m;
+	u32 *t;
+	int k, an0 = AN, al0 = AL;
+
+	if (ioctl(fb, FBIOGET_VSCREENINFO, &v) || ioctl(fb, FBIOGET_FSCREENINFO, &f) || v.bits_per_pixel != 32) {
+		di("la pantalla ha cambiado y no es de 32 bits por punto: se sigue con la de antes");
+		return;
+	}
+	m = mmap(0, f.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fb, 0);
+	t = malloc((size_t)v.xres * v.yres * 4);
+	if (m == MAP_FAILED || !t) {
+		di("la pantalla ha cambiado a %ux%u y no se puede poner en la memoria (%s): se sigue con la de antes", v.xres, v.yres,
+		   strerror(errno));
+		if (m != MAP_FAILED)
+			munmap(m, f.smem_len);
+		free(t);
+		return;
+	}
+	munmap(fbm, fbl);
+	free(tapiz);
+	fbm = m;
+	fbl = f.smem_len;
+	tapiz = t;
+	AN = (int)v.xres;
+	AL = (int)v.yres;
+	PASO = (int)(f.line_length / 4);
+	atras = (u32 *)(fbm + fbl / 2);
+	L.p = atras;
+	L.an = AN;
+	L.al = AL;
+	L.paso = PASO;
+	lz_sin_recorte(&L);
+	ctl->pant_an = AN;
+	ctl->pant_al = AL;
+	ctl->libre_an = AN;
+	ctl->libre_al = AL - BARRA;
+	hace_tapiz();
+	avisos_pantalla(AN, AL);
+	{
+		ini_entorno ie = { &L, AN, AL, BARRA, dana, di };
+
+		ini_pantalla(&ie);
+	}
+	captura_inicia(atras, PASO, AN, AL, dana_cb, compone_cb, lanza);
+	for (k = 0; k < HV_MAX; k++) {
+		ven *w = &W[k];
+
+		if (!w->usada)
+			continue;
+		if (w->completa) {
+			w->x = 0;
+			w->y = 0;
+			w->an = AN;
+			w->al = AL;
+			manda_clase(k, SO_TAMANO, w->an, w->al);
+		} else if (w->max || (w->an >= an0 - 2 * BORDE - 4 && w->al >= al0 - BARRA - TITULO - BORDE - 4)) {
+			/* (las maximizadas, y las que ya llenaban la pantalla de antes sin estarlo: a toda la nueva) */
+			w->x = BORDE;
+			w->y = TITULO;
+			w->an = AN - 2 * BORDE;
+			w->al = AL - BARRA - TITULO - BORDE;
+			manda_clase(k, SO_TAMANO, w->an, w->al);
+		} else {
+			if (w->x + 120 > AN)
+				w->x = AN - 120 > BORDE ? AN - 120 : BORDE;
+			if (w->y + TITULO > AL - BARRA)
+				w->y = AL - BARRA - 2 * TITULO > TITULO ? AL - BARRA - 2 * TITULO : TITULO;
+		}
+	}
+	if (nx >= AN) nx = AN - 1;
+	if (ny >= AL) ny = AL - 1;
+	if (px_ >= AN) px_ = AN - 1;
+	if (py_ >= AL) py_ = AL - 1;
+	dana_todo();
+	compone_lo_danado();
+	di("la pantalla ha cambiado: %dx%d, %d puntos por línea", AN, AL, PASO);
+}
+
 /* lee lo que haya en /dev/input/event0 (sin esperar); cuántos */
 static int lee_sucesos(void)
 {
@@ -2963,6 +3050,9 @@ static int lee_sucesos(void)
 				break;
 			case EV_LETRA:
 				letra((u32)e[k].value);
+				break;
+			case EV_PANTALLA:	/* [WDDM] */
+				cambia_pantalla();
 				break;
 			case EV_SYN:
 				mueve();

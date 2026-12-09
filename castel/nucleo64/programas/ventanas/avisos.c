@@ -139,6 +139,12 @@ void avisos_ayudas(void (*lanza)(const char *), void (*suena)(const char *))
 	suena_ = suena;
 }
 
+void avisos_pantalla(int an, int al)
+{
+	AN = an;
+	AL = al;
+}
+
 void avisos_inicia(void (*dana)(int, int, int, int), int an, int al, int barra)
 {
 	struct sockaddr_un a;

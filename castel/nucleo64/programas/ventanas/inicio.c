@@ -1678,6 +1678,11 @@ static void dice_lista(void)
 }
 
 /* ------------------------------------------------------------- abrir y cerrar */
+void ini_pantalla(const ini_entorno *e)
+{
+	E = *e;
+}
+
 void ini_inicia(const ini_entorno *e)
 {
 	E = *e;

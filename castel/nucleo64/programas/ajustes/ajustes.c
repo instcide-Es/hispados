@@ -83,7 +83,7 @@ enum { F_TITULO, F_INFO, F_INTERRUPTOR, F_DESLIZADOR, F_OPCIONES, F_BOTON, F_CAM
 enum {
 	A_NADA, A_TEMA, A_LETRA, A_BRILLO, A_VOLUMEN, A_SILENCIO, A_PROBAR, A_WIFI_ELEGIR, A_WIFI_DESCONECTA,
 	A_NTP, A_CLAVE, A_NUEVO_USUARIO, A_SUSPENDER, A_ACTUALIZAR, A_INSTALAR, A_TECLADO_PRUEBA, A_REDWIFI_RECARGA,
-	A_COPIAR_INFO
+	A_COPIAR_INFO, A_RESOLUCION, A_RES_CONSERVAR
 };
 typedef struct {
 	int tipo, accion, sec;
@@ -528,6 +528,89 @@ static fila *nueva(int s, int tipo, int accion, const char *titulo, const char *
 	return f;
 }
 
+/* [WDDM] La resolución, con el driver de gráficos del fabricante (el
+ * servicio WDDMD; docs/64/HISPA-64.md, sección 75): la llamada 640 del
+ * núcleo dice si lo hay, el modo puesto y los que ofrece (15), y le pide
+ * otro (17). Sin driver, la pantalla es la del firmware y no se cambia. */
+static long wddm640(long op, long a, long b, long c)
+{
+	long r;
+	register long r10 __asm__("r10") = c;
+	register long r8 __asm__("r8") = 0;
+
+	__asm__ __volatile__("syscall" : "=a"(r) : "a"(640L), "D"(op), "S"(a), "d"(b), "r"(r10), "r"(r8) : "rcx", "r11", "memory");
+	return r;
+}
+
+#define RES_MAX 12
+static struct {
+	int hay;			/* hay driver con la pantalla */
+	int an, al;			/* el modo puesto */
+	int n, m[RES_MAX][2];		/* los que se ofrecen aquí (hasta 12, de menor a mayor) */
+	char opciones[RES_MAX * 16];
+	char driver[100];
+	int antes_an, antes_al;		/* [conservar] el de antes del último cambio (0: nada pendiente) */
+	u32 hasta;			/* cuándo se vuelve al de antes si no se conserva (en tics) */
+} res;
+
+static void lee_resolucion(void)
+{
+	static const int gusta[][2] = { { 800, 600 }, { 1024, 768 }, { 1280, 720 }, { 1280, 800 }, { 1280, 1024 }, { 1366, 768 },
+		{ 1440, 900 }, { 1600, 900 }, { 1680, 1050 }, { 1920, 1080 }, { 1920, 1200 }, { 2560, 1440 } };
+	unsigned long long e[8];
+	unsigned int modos[128];
+	char nom[96];
+	int i, j, k, n, vuelta;
+	u32 o = 0;
+
+	res.hay = 0;
+	res.n = 0;
+	memset(e, 0, sizeof e);
+	memset(nom, 0, sizeof nom);
+	if (wddm640(15, (long)e, (long)modos, (long)nom) != 0 || !e[0] || !e[2])
+		return;
+	res.hay = 1;
+	res.an = (int)e[2];
+	res.al = (int)e[3];
+	n = (int)e[4] > 64 ? 64 : (int)e[4];
+	nom[95] = 0;
+	copia(res.driver, nom, sizeof res.driver);
+	/* primero los de siempre; luego, si queda sitio, los demás; y el puesto, seguro */
+	for (vuelta = 0; vuelta < 3; vuelta++)
+		for (i = 0; i < n && res.n < RES_MAX; i++) {
+			int an = (int)modos[i * 2], al = (int)modos[i * 2 + 1], es = 0;
+
+			for (j = 0; j < (int)(sizeof gusta / sizeof gusta[0]); j++)
+				es |= gusta[j][0] == an && gusta[j][1] == al;
+			if (vuelta == 0 ? !(an == res.an && al == res.al) : vuelta == 1 ? !es : es)
+				continue;
+			for (j = 0; j < res.n; j++)
+				if (res.m[j][0] == an && res.m[j][1] == al)
+					break;
+			if (j < res.n)
+				continue;
+			res.m[res.n][0] = an;
+			res.m[res.n][1] = al;
+			res.n++;
+		}
+	for (i = 1; i < res.n; i++)		/* de menor a mayor */
+		for (j = i; j > 0 && (res.m[j][0] < res.m[j - 1][0] || (res.m[j][0] == res.m[j - 1][0] && res.m[j][1] < res.m[j - 1][1])); j--) {
+			k = res.m[j][0]; res.m[j][0] = res.m[j - 1][0]; res.m[j - 1][0] = k;
+			k = res.m[j][1]; res.m[j][1] = res.m[j - 1][1]; res.m[j - 1][1] = k;
+		}
+	for (i = 0; i < res.n; i++)
+		o += (u32)fmt(res.opciones + o, sizeof res.opciones - o, "%s%d \xc3\x97 %d", i ? "|" : "", res.m[i][0], res.m[i][1]);
+}
+
+/* pide el modo y dice cómo ha ido (0 bien) */
+static int pon_resolucion(int an, int al)
+{
+	long r = wddm640(17, an, al, 0);
+
+	dice("ajustes: resolución %dx%d: %s (%ld)", an, al, r ? "NO se ha podido" : "puesta", r);
+	return r ? -1 : 0;
+}
+
 static void filas_pantalla(void)
 {
 	fila *f;
@@ -535,8 +618,40 @@ static void filas_pantalla(void)
 	char t[100];
 
 	so_pantalla_entera(&pan, &pal);
-	f = nueva(S_PANTALLA, F_INFO, A_NADA, "Resolución", "resolucion pantalla monitor puntos tamaño");
-	fmt(f->texto, sizeof f->texto, "%d \xc3\x97 %d puntos (la que da el firmware al arrancar)", pan, pal);
+	lee_resolucion();
+	if (res.hay && res.n > 1) {
+		static char dichas[RES_MAX * 16];
+		char lista[RES_MAX * 16];
+		u32 o = 0;
+
+		/* (lo primero, para que se vea sin correr la ventana) */
+		if (res.antes_an) {
+			f = nueva(S_PANTALLA, F_BOTON, A_RES_CONSERVAR, "\xc2\xbfSe ve bien?", "resolucion conservar");
+			fmt(f->texto, sizeof f->texto, "Si no pulsa \xc2\xab" "Conservar\xc2\xbb, en unos segundos vuelve a %d \xc3\x97 %d.", res.antes_an, res.antes_al);
+			f->boton = "Conservar";
+		}
+		lista[0] = 0;
+		for (k = 0; k < res.n; k++)
+			o += (u32)fmt(lista + o, sizeof lista - o, "%s%dx%d", k ? " " : "", res.m[k][0], res.m[k][1]);
+		if (strcmp(lista, dichas)) {		/* (para las pruebas: el orden de las opciones) */
+			copia(dichas, lista, sizeof dichas);
+			dice("ajustes: resoluciones: %s", lista);
+		}
+		f = nueva(S_PANTALLA, F_OPCIONES, A_RESOLUCION, "Resolución", "resolucion pantalla monitor puntos tamaño modo driver");
+		fmt(f->texto, sizeof f->texto, "Ahora: %d \xc3\x97 %d puntos. La pone el driver de gráficos del fabricante (%s).", res.an, res.al,
+		    res.driver[0] ? res.driver : "WDDM");
+		f->opciones = res.opciones;
+		f->valor = -1;
+		for (k = 0; k < res.n; k++)
+			if (res.m[k][0] == res.an && res.m[k][1] == res.al)
+				f->valor = k;
+	} else {
+		f = nueva(S_PANTALLA, F_INFO, A_NADA, "Resolución", "resolucion pantalla monitor puntos tamaño");
+		if (res.hay)
+			fmt(f->texto, sizeof f->texto, "%d \xc3\x97 %d puntos (el driver de gráficos solo ofrece esta)", pan, pal);
+		else
+			fmt(f->texto, sizeof f->texto, "%d \xc3\x97 %d puntos (la que da el firmware al arrancar; para cambiarla hace falta el driver de gráficos del fabricante)", pan, pal);
+	}
 	f = nueva(S_PANTALLA, F_OPCIONES, A_TEMA, "Aspecto", "tema claro oscuro noche colores aspecto modo");
 	copia(f->texto, "Claro u oscuro. Lo usan Archivos, la oficina y los programas nuevos al abrirse.", sizeof f->texto);
 	f->opciones = "Claro|Oscuro";
@@ -1463,6 +1578,27 @@ static void haz(int k, int valor)
 		dice("ajustes: letra %d (ahora %d)", p[valor], hoy_letra_actual());
 		break;
 	}
+	case A_RESOLUCION: {	/* [WDDM] */
+		int an0 = res.an, al0 = res.al;
+
+		if (valor < 0 || valor >= res.n || (res.m[valor][0] == an0 && res.m[valor][1] == al0))
+			break;
+		if (pon_resolucion(res.m[valor][0], res.m[valor][1])) {
+			avisa("El driver de gráficos no ha podido poner esa resolución.");
+		} else {
+			res.antes_an = an0;
+			res.antes_al = al0;
+			res.hasta = so_tics() + 15 * so_hz();
+			avisa("Resolución cambiada. Pulse «Conservar» si se ve bien.");
+		}
+		rehace();
+		break;
+	}
+	case A_RES_CONSERVAR:
+		dice("ajustes: resolución %dx%d conservada", res.an, res.al);
+		res.antes_an = 0;
+		rehace();
+		break;
 	case A_BRILLO: {
 		char o[32];
 
@@ -1790,6 +1926,16 @@ static void cada_rato(void)
 	if (aviso[0] && ahora - aviso_t > 15 * so_hz()) {
 		aviso[0] = 0;
 		sucio = 1;
+	}
+	/* [WDDM] la resolución nueva, sin conservar: a la de antes */
+	if (res.antes_an && (int)(ahora - res.hasta) >= 0) {
+		int an = res.antes_an, al = res.antes_al;
+
+		res.antes_an = 0;
+		pon_resolucion(an, al);
+		avisa("No se ha pulsado «Conservar»: la resolución ha vuelto a la de antes.");
+		dice("ajustes: resolución: vuelve a %dx%d", an, al);
+		rehace();
 	}
 }
 

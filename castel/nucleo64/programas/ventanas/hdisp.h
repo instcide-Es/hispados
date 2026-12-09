@@ -57,6 +57,10 @@ struct input_event {
 /* (de Hispa-64) la letra ya hecha con el mapa del teclado: value = Unicode,
  * o el control (13 Intro, 127 Retroceso, 9 Tab, 27 Esc, Ctrl+A..Z = 1..26) */
 #define EV_LETRA 0x1E
+/* [WDDM] la pantalla ha cambiado de medida (el driver de gráficos del
+ * fabricante ha puesto otro modo): código, el ancho; valor, el alto. Hay que
+ * poner /dev/fb0 otra vez en la memoria (FBIOGET_*SCREENINFO y mmap). */
+#define EV_PANTALLA 0x1D
 #define ABS_X 0
 #define ABS_Y 1
 #define REL_WHEEL 8

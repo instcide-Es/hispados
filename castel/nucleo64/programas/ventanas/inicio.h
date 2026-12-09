@@ -53,6 +53,7 @@ typedef struct {
 } ini_sesion;
 
 void ini_inicia(const ini_entorno *e);
+void ini_pantalla(const ini_entorno *e);	/* [WDDM] la pantalla mide otra cosa */
 void ini_abre(const ini_sesion *s);
 void ini_cierra(void);
 int ini_abierto(void);			/* el menú, o lo que pregunta, a la vista */
