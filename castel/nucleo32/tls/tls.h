@@ -22,6 +22,7 @@ typedef unsigned char u8;
 #define SC_MAS_MEMORIA 17
 #define SC_ESCRIBIR_ARCHIVO 18
 #define SC_CORTE 29
+#define SC_INFO_UNIDAD 43	/* (0.8.23) la unidad número EBX, a ECX -> 1 o 0 (para saber cuál es la del sistema) */
 #define SC_SERIE 61
 #define SC_RED 90		/* pedir al servicio de red (RED.BIN) */
 #define SC_APUNTARSE 91

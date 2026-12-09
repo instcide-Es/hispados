@@ -312,12 +312,40 @@ static void anclas_de(const char *dir)
 	sc(SC_CERRAR, m, 0, 0);
 }
 
+/* (0.8.23) la letra de la unidad del sistema (0 si no se sabe), como la
+ * busca BT.BIN (bt/servicio.c): la unidad con del_sistema = 1 */
+static char unidad_del_sistema(void)
+{
+	struct { u8 letra, clase, medio, solo; u32 total, libre, del_sistema; u8 resto[60]; } u;
+	u32 i;
+
+	for (i = 0; i < 26 && sc(SC_INFO_UNIDAD, i, (u32)&u, 0) == 1; i++)
+		if (u.del_sistema == 1 && u.letra)
+			return (char)u.letra;
+	return 0;
+}
+
+/* Las autoridades de más: las de \HISPA\RAICES y \RAICES de la unidad DEL
+ * SISTEMA. (0.8.23) Antes, sin letra, eran las de la unidad ACTUAL (la de
+ * trabajo con que se arrancó TLS.BIN): una memoria USB, o cualquier unidad
+ * en la que alguien pudiera dejar un .CER, ponía sus propias autoridades de
+ * confianza para todo el HTTPS del sistema. Ahora, con la letra; y si no se
+ * sabe cuál es la del sistema, ninguna de más (solo las de dentro). */
 static void anclas_inicia(void)
 {
+	char u = unidad_del_sistema();
+	char r[24];
+
 	memcpy(anclas, TAs, sizeof TAs);
 	n_anclas = TAs_NUM;
-	anclas_de("\\HISPA\\RAICES");
-	anclas_de("\\RAICES");
+	if (!u) {
+		apunta("no se sabe cuál es la unidad del sistema: sin autoridades de más");
+		return;
+	}
+	formatear(r, sizeof r, "%c:\\HISPA\\RAICES", u);
+	anclas_de(r);
+	formatear(r, sizeof r, "%c:\\RAICES", u);
+	anclas_de(r);
 }
 
 /* ---- LA HORA ---- */
