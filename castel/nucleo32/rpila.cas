@@ -459,6 +459,7 @@ módulo Rpila
     tipo Ping = estructura
         hueco, serie, ip, número, salió, límite: nat32
         usado: bool
+        con_mac: bool                           ; (0.8.23) al salir, se sabía la MAC del siguiente salto
     fin
     variable pings: arreglo [MAX_PING] de Ping
     variable icmp: arreglo [1480] de byte
@@ -521,6 +522,7 @@ módulo Rpila
         pings[k].número := número yb 0xFFFF
         pings[k].límite := ahora() + espera
         pings[k].usado := cierto
+        pings[k].con_mac := busca_vecino(siguiente_salto(ip)) <> MAX_ARP
         pings[k].salió := ahora_us()
         si no ip_enviar(ip, 1, dirección(icmp[0]), 8 + octetos) entonces
             pings[k].usado := falso
@@ -1167,9 +1169,12 @@ módulo Rpila
             si pings[i].usado y t >= pings[i].límite entonces
                 ; (0.8.22) ¿no ha contestado, o ni siquiera ha salido porque no
                 ; se sabe la MAC del siguiente salto (ARP sin respuesta)? Lo
-                ; segundo se dice aparte, con la IP por la que se preguntaba
+                ; segundo se dice aparte, con la IP por la que se preguntaba.
+                ; (0.8.23) Solo si tampoco se sabía al salir: si se sabía y la
+                ; entrada ARP ha caducado mientras se esperaba, el ping sí salió
+                ; y lo que pasa es que no ha contestado («tiempo agotado»)
                 k := siguiente_salto(pings[i].ip)
-                si no por_túnel(pings[i].ip) y pings[i].ip <> DIFUSIÓN y busca_vecino(k) = MAX_ARP entonces
+                si no por_túnel(pings[i].ip) y pings[i].ip <> DIFUSIÓN y no pings[i].con_mac y busca_vecino(k) = MAX_ARP entonces
                     arp_mudos := arp_mudos + 1
                     si arp_mudos <= 5 entonces
                         ip_texto(k, txt_ip)
