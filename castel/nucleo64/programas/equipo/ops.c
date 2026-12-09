@@ -1342,7 +1342,11 @@ static void nombre_vol(volumen *v)
 		snprintf(v->nombre, sizeof v->nombre, "Arranque (EFI)");
 		break;
 	default:
-		if (!strncmp(d, "nvme", 4))
+		if (v->no_lee[0])
+			snprintf(v->nombre, sizeof v->nombre, "Partición de Linux");
+		else if (!strncmp(v->fs, "ext", 3))
+			snprintf(v->nombre, sizeof v->nombre, "Disco de Linux");
+		else if (!strncmp(d, "nvme", 4))
 			snprintf(v->nombre, sizeof v->nombre, "Disco NVMe");
 		else if (!strncmp(d, "sata", 4))
 			snprintf(v->nombre, sizeof v->nombre, "Disco local");
@@ -1365,6 +1369,66 @@ static int vo_cmp(const void *a, const void *b)
 	int r = vo_rango(x->clase) - vo_rango(y->clase);
 
 	return r ? r : strcmp(x->dispositivo, y->dispositivo);
+}
+
+/* [h64-ext4] las particiones de Linux que el núcleo ha visto pero no puede
+ * leer (cifradas con LUKS, LVM, un ext4 con funciones que no se leen): se
+ * enseñan en Equipo, con el porqué, y no se abren. Las dice la llamada 602
+ * (INFO, la de Discos: las fichas de 256 octetos; la que no tiene ruta y
+ * dice «Linux» con un motivo). En las pruebas (EQUIPO_RAIZ), del archivo
+ * «.linux-sin-leer» de la raíz de mentira: «dispositivo|motivo|octetos». */
+static void vo_pon_sin_leer(volumen *x, const char *disp, const char *motivo, u64 total)
+{
+	memset(x, 0, sizeof *x);
+	snprintf(x->ruta, sizeof x->ruta, "/.linux-sin-leer/%s", disp);
+	snprintf(x->dispositivo, sizeof x->dispositivo, "%s", disp);
+	snprintf(x->fs, sizeof x->fs, "Linux");
+	snprintf(x->no_lee, sizeof x->no_lee, "%s", motivo);
+	x->total = total;
+	x->clase = strncmp(disp, "usb", 3) ? VO_DISCO : VO_USB;
+	nombre_vol(x);
+}
+
+static int vo_linux_sin_leer(volumen *v, int n, int max, const char *raiz, int prueba)
+{
+	if (prueba) {
+		char r[RUTA], l[300];
+		FILE *f;
+
+		op_une(raiz, ".linux-sin-leer", r);
+		f = fopen(r, "r");
+		while (f && n < max && fgets(l, sizeof l, f)) {
+			char *a = strchr(l, '|'), *b = a ? strchr(a + 1, '|') : NULL;
+
+			if (!b)
+				continue;
+			*a = *b = 0;
+			vo_pon_sin_leer(&v[n++], l, a + 1, strtoull(b + 1, NULL, 10));
+		}
+		if (f)
+			fclose(f);
+		return n;
+	}
+#ifdef __linux__
+	{
+		static unsigned char fichas[64][256];
+		long r, i;
+
+		__asm__ volatile("syscall" : "=a"(r) : "a"(602L), "D"(1L), "S"((long)fichas), "d"((long)sizeof fichas) : "rcx", "r11", "memory");
+		for (i = 0; i < r && i < 64 && n < max; i++) {
+			unsigned char *k = fichas[i];
+			u64 sectores, sector;
+
+			k[15] = k[143] = k[159] = k[255] = 0;
+			if (k[112] || !k[208] || strcmp((char *)k + 144, "Linux"))
+				continue;
+			memcpy(&sectores, k + 64, 8);
+			memcpy(&sector, k + 80, 8);
+			vo_pon_sin_leer(&v[n++], (char *)k, (char *)k + 208, sectores * (sector & 0xFFFFFFFF));
+		}
+	}
+#endif
+	return n;
 }
 
 int vo_lee(volumen *v, int max)
@@ -1411,9 +1475,14 @@ int vo_lee(volumen *v, int max)
 			case 0x5346544E:
 				snprintf(x->fs, sizeof x->fs, "NTFS");
 				break;
-			case 0xEF53:
-				snprintf(x->fs, sizeof x->fs, "ext4");
+			case 0xEF53: {
+				/* [h64-ext4] f_spare[1]: 2, 3 o 4; f_spare[0]: 1 si Linux no lo cerró bien */
+				long ver = ((long *)&sf)[12];
+
+				snprintf(x->fs, sizeof x->fs, "ext%d (Linux)", ver == 2 ? 2 : ver == 3 ? 3 : 4);
+				x->sin_cerrar = ((long *)&sf)[11] == 1;
 				break;
+			}
 			case 0x01021994:
 				continue;	/* (/tmp: en la memoria) */
 			default:
@@ -1471,6 +1540,7 @@ int vo_lee(volumen *v, int max)
 		n++;
 	}
 	closedir(d);
+	n = vo_linux_sin_leer(v, n, max, raiz, prueba);
 	qsort(v, (size_t)n, sizeof v[0], vo_cmp);
 	return n;
 }

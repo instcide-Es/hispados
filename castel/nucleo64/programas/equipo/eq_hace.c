@@ -741,6 +741,18 @@ void eq_abre_entrada(int i, int otra)
 		return;
 	}
 	if (e->carpeta) {
+		/* [h64-ext4] una partición de Linux que no se puede leer: se dice */
+		if (p->lugar == L_EQUIPO) {
+			int v = vo_de(E.vol, E.nvol, r);
+
+			if (v >= 0 && E.vol[v].no_lee[0]) {
+				char t[300];
+
+				fmt(t, sizeof t, "Esta partición (%s) es de Linux y aquí no se puede abrir: %s.", E.vol[v].dispositivo, E.vol[v].no_lee);
+				eq_avisa(PI_ACERCA, t);
+				return;
+			}
+		}
 		if (otra)
 			eq_pestana_nueva(L_CARPETA, r);
 		else
@@ -1540,7 +1552,12 @@ static void propiedades_de(int i, char **rutas, int nrutas)
 		    "Nombre:  %s\nEtiqueta:  %s\nSistema de archivos:  %s\nDispositivo:  %s (%s)\nEstá en:  %s\n%s\n\nUsado:  %s\nLibre:  %s\nTotal:  %s",
 		    v->nombre, v->etiqueta[0] ? v->etiqueta : "(sin etiqueta)", v->fs, v->dispositivo,
 		    v->clase == VO_USB ? "memoria USB o tarjeta: se puede expulsar" : "disco de este equipo", v->ruta,
-		    v->solo_leer ? "De solo leer" : "Se puede leer y escribir", a, b, t);
+		    v->no_lee[0] ? "No se puede leer" : v->sin_cerrar ? "De solo leer (Linux no lo cerró bien: puede faltar lo último que se escribió)"
+		    : !strncmp(v->fs, "ext", 3) ? "De solo leer (los discos de Linux, aquí, solo se leen)"
+		    : v->solo_leer ? "De solo leer" : "Se puede leer y escribir", a, b, t);
+		if (v->no_lee[0])
+			fmt(prop_base, sizeof prop_base, "Nombre:  %s\nSistema de archivos:  Linux\nDispositivo:  %s\nNo se puede leer:  %s\n\nTotal:  %s",
+			    v->nombre, v->dispositivo, v->no_lee, t);
 	} else {
 		char **r = rutas;
 		int n = nrutas;
@@ -1882,6 +1899,9 @@ void eq_menu_contexto(int x, int y, int i)
 			grises |= 2;
 		if (!hay_programa("FORMATEAR"))
 			grises |= 8;
+		/* [h64-ext4] una partición de Linux que no se puede leer: solo sus propiedades */
+		if (E.menu_vol >= 0 && E.vol[E.menu_vol].no_lee[0])
+			grises |= 1 | 2 | 4 | 8;
 		so_menu(E.v, x, y, "Abrir|Expulsar|Abrir en una pestaña nueva|Formatear\xe2\x80\xa6|-|Propiedades", grises, M_VOLUMEN);
 		return;
 	}

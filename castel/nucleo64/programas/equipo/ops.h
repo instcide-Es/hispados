@@ -156,6 +156,11 @@ typedef struct {
 	int clase;
 	int solo_leer;
 	u64 total, libre;
+	/* [h64-ext4] una partición de Linux que no se puede leer (cifrada con
+	 * LUKS, LVM, un ext4 con funciones que aquí no se leen): por qué. No
+	 * está montada: su «ruta» no existe y no se abre, solo se enseña */
+	char no_lee[64];
+	int sin_cerrar;		/* [h64-ext4] de Linux y no se cerró bien: puede faltar lo último */
 } volumen;
 /* los volúmenes que hay (hasta max) */
 int vo_lee(volumen *v, int max);
