@@ -19,6 +19,7 @@
 #include "o64.h"
 #include "lamina.h"
 #include "lamina_ed.h"
+#include "retro.h"
 #include "letras.h"
 
 const char ofi_programa[] = "PUBLICA";
@@ -399,6 +400,9 @@ static void pon_titulo(void)
 
 static void haz_luego(void);
 
+static int viejo;		/* se abrió de un formato de una gama de antes (RETRO_*; 0 no) */
+static char ruta_vieja[900];	/* el original, que no se toca */
+
 static void guarda_en(const char *r)
 {
 	if (E.foto_pendiente)
@@ -406,6 +410,7 @@ static void guarda_en(const char *r)
 	if (escribe_en(D, r, 0))
 		return;
 	copia(ruta, r, sizeof ruta);
+	viejo = 0;
 	guardada = E.version;
 	rec_quita();
 	ap_avisa("Guardado: %s", sin_carpeta(r));
@@ -434,9 +439,22 @@ static void guardar_como(void)
 	o64_dialogo(1, "Guardar como", "Publicación de Hispa (HPUB)", e, ruta[0] ? ruta : D->titulo[0] ? D->titulo : "publicacion.hpub", 0, al_guardar_como);
 }
 
+/* un documento de una gama de antes: «Guardar en el formato nuevo» */
+static void al_guardar_viejo(int r)
+{
+	if (r == 0)
+		guarda_en(ruta);
+	else if (r == 1)
+		guardar_como();
+	else
+		luego = L_NADA;
+}
+
 static void guardar(void)
 {
-	if (ruta[0])
+	if (ruta[0] && viejo)
+		o64_pregunta_viejo(viejo, ruta_vieja, ruta, al_guardar_viejo);
+	else if (ruta[0])
 		guarda_en(ruta);
 	else
 		guardar_como();
@@ -450,6 +468,7 @@ static void nuevo_doc(lam_doc *d)
 	led_pon_doc(&E, d);
 	lam_suelta(v);
 	ruta[0] = 0;
+	viejo = 0;
 	guardada = E.version;
 	mini_primera = 0;
 	pon_titulo();
@@ -461,12 +480,17 @@ static void abre(const char *r)
 	u8 *dt = o64_lee(r, &n, 256u * 1024 * 1024);
 	const char *e = "no se puede leer";
 	lam_doc *d;
+	int gama;
 
 	if (!dt) {
 		ap_avisa("No se puede abrir %s", sin_carpeta(r));
 		return;
 	}
-	d = lam_lee(dt, n, &e);
+	/* una de Publicaciones de Hispa-386 (.PUB): se convierte en la memoria;
+	 * al guardar se pregunta («Guardar en el formato nuevo») y va a un
+	 * .HPUB a su lado: el original no se toca */
+	gama = lam_es_386(dt, n) ? retro_clase(dt, n) : 0;
+	d = gama ? lam_lee_386(dt, n, &e) : lam_lee(dt, n, &e);
 	so_suelta(dt);
 	if (!d) {
 		ap_aviso_cuadro("No se puede abrir", e);
@@ -475,6 +499,15 @@ static void abre(const char *r)
 	d->clase = LAM_PUBLICA;
 	nuevo_doc(d);
 	copia(ruta, r, sizeof ruta);
+	if (gama) {
+		char t[400];
+
+		o64_otra_ext(r, "hpub", ruta, sizeof ruta);
+		viejo = gama;
+		copia(ruta_vieja, r, sizeof ruta_vieja);
+		o64_dice_viejo(viejo, ruta, t, sizeof t);
+		ap_avisa("Abierta: %s (%d páginas): %s", sin_carpeta(r), D->np, t);
+	} else
 	ap_avisa("Abierta: %s (%d páginas)", sin_carpeta(r), D->np);
 	dice("publica: abierto %s: %d páginas", r, D->np);
 	pon_titulo();
@@ -506,9 +539,9 @@ static void haz_luego(void)
 		if (d)
 			nuevo_doc(d);
 	} else if (l == L_ABRIR) {
-		static const char *const e[] = { "HPUB", "" };
+		static const char *const e[] = { "HPUB PUB", "" };
 
-		o64_dialogo(0, "Abrir una publicación", "Publicaciones (HPUB)|Todos los archivos", e, ruta, 0, al_abrir);
+		o64_dialogo(0, "Abrir una publicación", "Publicaciones (HPUB, PUB)|Todos los archivos", e, ruta, 0, al_abrir);
 	}
 }
 
@@ -1254,7 +1287,7 @@ static int sin_ventana(const char *args)
 		fprintf(stderr, "publica: no se puede leer %s\n", a1);
 		return 1;
 	}
-	d = lam_lee(dt, n, &e);
+	d = lam_es_386(dt, n) ? lam_lee_386(dt, n, &e) : lam_lee(dt, n, &e);
 	so_suelta(dt);
 	if (!d) {
 		fprintf(stderr, "publica: %s: %s\n", a1, e);
