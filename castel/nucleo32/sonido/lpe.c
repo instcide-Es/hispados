@@ -67,6 +67,14 @@
  * SONIDO.INI: lpe_ram=0 (no probar el DMA con el anillo en la memoria del
  * equipo; 1: sin la lista enlazada), lpe_dma=0 (no probar el DMA:
  * solo los pitidos a mano).
+ *
+ * (SONIDO-SOF, 09/12/2026) EL CAMINO BUENO ES CON FIRMWARE. Lo de arriba (el
+ * SSP y el DMA a mano, con el DSP parado) no llegó a sonar en el Acer One 10
+ * en las memorias Sonido-2 a 6: ese DMA es del DSP y se para tras su primera
+ * vuelta. Si está \FIRMWARE\SOF-BYT.RI (el firmware libre Sound Open
+ * Firmware), tras encender el códec se carga en el DSP y es él quien lleva
+ * el SSP y el DMA (sof.c; con_sof() aquí). Lo de arriba queda para cuando no
+ * está el fichero. SONIDO.INI: lpe_sof=0 (no usar SOF), sof_tono=1.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifdef LPE_SIM
 #include "lpe_sim.h"

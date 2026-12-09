@@ -15839,6 +15839,47 @@ RealtekAtasca) en el PC y en el VPS. Como root en el VPS: 07 117/0, 06 186/0,
 dispositivos 112/0, informe 84/0 y paquetes 123/0. Los seis arranques de los
 medios llegan al escritorio y el teclado español de la memoria del Acer va.
 
+## 14 tricies. El sonido LPE de Bay Trail con el firmware SOF (rama acer-sonido-sof, 09/12/2026, «(SONIDO-SOF)»)
+
+Las memorias Sonido-2 a 6 del Acer One 10 llevaban el SSP y el DMA del LPE a
+mano, con el DSP parado, y no llegó a sonar: ese DMA y ese SSP son del DSP
+(sus avisos van a él, no al procesador) y el canal se paraba tras su primera
+vuelta. Ahora `SONIDO.BIN` carga en el DSP el firmware libre **Sound Open
+Firmware** (SOF 2.2, `sof-byt.ri`: BSD de 3 cláusulas y MIT; ese DSP no pide
+firma) y le habla por su IPC 3, como Linux (`nucleo32/sonido/sof.c`):
+
+- el fichero: `SOF-BYT.RI` en `X:\FIRMWARE`, `\FIRMWARE` o `\HISPA\FIRMWARE`.
+  **No va en el repositorio ni en lo publicado**: lo pone quien tiene el
+  equipo (`tools/firmware_sof.sh CARPETA` lo baja de `sof-bin` con su licencia
+  y comprueba su suma). Sin el fichero (o con `lpe_sof=0` en `SONIDO.INI`), lo
+  de antes;
+- el DSP: reinicio y parado; **fuera del reinicio, aún parado**, para
+  escribirle la IRAM y la DRAM (con el reinicio puesto esa memoria no tiene
+  reloj: lo que clavaba el Acer); y a correr. El «listo» llega por el IPCD;
+  los buzones los dice el manifiesto extendido del fichero (el firmware 2.2
+  no los dice en su «listo»);
+- la tubería, fija: anfitrión -> búfer -> SSP (el de las patillas puestas: el
+  SSP0 en el Acer), I2S a 48 kHz, 24 bits en ranuras de 25, BCLK de 2,4 MHz y
+  MCLK de 19,2 MHz. El anillo de 64 K del servicio es el búfer del anfitrión
+  (tabla de páginas de 20 bits) y la posición se lee del buzón de flujos;
+- sin interrupciones (se mira). Si el firmware se cae o deja de leer, se carga
+  otra vez, dos veces como mucho. Pasos 60 a 64 de la caja negra;
+- `SONIDO.INI`: `lpe_sof=0` (no usar SOF), `sof_tono=1` (la memoria de
+  prueba: un tono suave de casi un segundo antes del sonido de inicio).
+
+Las cabeceras de los mensajes son las del propio SOF (`terceros/sof/v2.2`,
+BSD-3). El controlador SOF de Linux (GPL-2.0 o BSD-3) se ha estudiado; nada
+copiado.
+
+Pruebas: `tests/sonido/dsp_sim.c` (un DSP de mentira que hace de firmware) con
+nueve escenarios `sof...` de `build/lpe_sim` (la parte 73, `SOLO=sonidobt`); y
+`tests/sonido/sof_puente.c`, que pone `sof.c` contra el firmware de verdad en
+el QEMU del DSP del proyecto SOF (rama sof-v4.2, `-M adsp_byt`): la carga, el
+«listo», los buzones y los siete mensajes de la tubería van; la configuración
+del I2S y el flujo no se pueden probar ahí (ese QEMU se para). **En el equipo
+de verdad está sin probar**: la memoria es `Acer-One-10/Sonido-7`. El estudio:
+`Estudios/Acer-One-10-sonido-SOF.md` (FTP).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
