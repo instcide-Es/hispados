@@ -4,11 +4,12 @@
  * Datos y el Lector: docs/PENTIUM.md, «La oficina 2 entera»), que son los
  * de Hispa-64 (nucleo64/programas/accesorios/ap.c) con la cara de siempre
  * de la oficina de 32 bits, la de Pluma 2 y Cuentas 2: el tema clásico, la
- * letra de sus menús, sus cuadros y su barra de estado; la cinta se pinta
- * como una fila de fichas (los menús de cada programa) y, debajo, la barra
- * de herramientas de la ficha elegida, con los iconos de la oficina y su
- * rótulo. Sin tema oscuro ni tamaños de letra (eso es de la gama de
- * arriba). Todo sobre so.h: vale igual en el anfitrión (las pruebas).
+ * letra de sus menús, sus cuadros y su barra de estado; la cinta se ve
+ * como en ellos: arriba la barra de menús desplegables (cada pestaña del
+ * programa es un menú: Archivo, Edición, Ver...) y debajo una barra de
+ * herramientas fija con los iconos de la oficina. Sin tema oscuro ni
+ * tamaños de letra (eso es de la gama de arriba). Todo sobre so.h: vale
+ * igual en el anfitrión (las pruebas).
  */
 #include <stdarg.h>
 #include <string.h>
@@ -110,129 +111,489 @@ int ap_espera(so_suceso *s, u32 ms)
 	return so_lee_suceso(A.v, s, 1);
 }
 
-/* ---- la cinta ---- */
-static ui_boton rap_comunes[] = {
-	{ .id = AP_MENU, .tipo = UB_MENU, .icono = IC_NADA, .ayuda = "El menú del programa (también con F10)", .rotulo = "Men\xc3\xba" },
-	{ .id = AP_AYUDA, .tipo = UB_BOTON, .icono = IC_AYUDA, .ayuda = "Ayuda: las teclas y lo que hace (F1)", .rotulo = NULL },
-};
+/* ---- los menús y la barra de herramientas ----
+ * La «cinta» de cada programa (ap.h) se ve aquí como en Pluma 2 y Cuentas 2:
+ *   - arriba, la barra de menús (ui_barra_menus) con los nombres de sus
+ *     pestañas («&Archivo|&Edición|...»): cada pestaña es un menú
+ *     desplegable (so_menu), con una opción por botón (el rótulo, que lleva
+ *     su atajo, «Guardar (Ctrl+G)»), las rayas de UB_SEPARA, en gris lo
+ *     apagado y «» » delante de lo encendido (UB_CONMUTA). Se abre con el
+ *     ratón, con Alt+letra o con F10, y las flechas ← y → pasan de un menú
+ *     a otro;
+ *   - debajo, una barra de herramientas fija (los «rápidos» de la cinta:
+ *     iconos, las listas y algún botón de texto), como las de Pluma; lo
+ *     que no cabe, en «»».
+ * Lo elegido en un menú se da al programa como siempre: AP_ETIQ_FUERA con
+ * la pestaña activa y A.fuera_orden (como lo de «»» de la cinta), o
+ * AP_ETIQ_MENU con la opción de A.menu (AP_OPCION + i), F1 (AP_AYUDA) o
+ * cerrar la ventana (AP_SALIR): lo hace ap_menu_suceso. */
+#define CON_FLECHAS 0x40000000u	/* (so_menu: ← y → dan -2 y -3) */
 
-int ap_rapidos(ui_boton *r, int n)
+static int menu_abierto = -1;
+static char rotulos[400];		/* «&Archivo|&Edición|...» */
+static const ui_pestana *rot_de;
+static int rot_n;
+/* las barras de herramientas: una o dos filas (AP_FILA parte la segunda),
+ * cada una con su «»» si no cabe entera */
+static int filas = 1, f_ini[2], f_fin[2], f_vis[2], f_y[2], x_fuera_b, an_fuera_b;
+static int fuera_b[64], n_fuera_b;	/* los del menú de «»» de ahora */
+
+static const char *rotulos_menus(void)
 {
 	int i;
 
-	for (i = 0; i < (int)(sizeof rap_comunes / sizeof rap_comunes[0]); i++)
-		r[n++] = rap_comunes[i];
+	if (rot_de != A.cinta.p || rot_n != A.cinta.n) {
+		rotulos[0] = 0;
+		for (i = 0; i < A.cinta.n; i++) {
+			if (i)
+				anade(rotulos, "|", sizeof rotulos);
+			anade(rotulos, A.cinta.p[i].nombre, sizeof rotulos);
+		}
+		rot_de = A.cinta.p;
+		rot_n = A.cinta.n;
+	}
+	return rotulos;
+}
+
+/* dónde empieza el rótulo del menú m en la barra (como ui_barra_menus) */
+static int x_menu(int m)
+{
+	int i, x = 6;
+
+	for (i = 0; i < m && i < A.cinta.n; i++)
+		x += ui_ancho_amp(A.cinta.p[i].nombre) + 16;
+	return x;
+}
+
+/* lo de la barra de herramientas (activo, apagado, color, texto), también
+ * en los menús: el programa lo pone en el primero con ese id
+ * (ui_cinta_boton: los de la barra primero) */
+static void sincroniza(void)
+{
+	int k, i;
+
+	for (k = -1; k < A.cinta.n; k++) {
+		ui_boton *d = k < 0 ? A.cinta.rapidos : A.cinta.p[k].b;
+		int nd = k < 0 ? A.cinta.n_rapidos : A.cinta.p[k].n;
+
+		for (i = 0; i < nd; i++) {
+			ui_boton *b = &d[i], *f;
+
+			if (b->tipo == UB_SEPARA || !b->id)
+				continue;
+			f = ui_cinta_boton(&A.cinta, b->id);
+			if (f && f != b) {
+				b->activo = f->activo;
+				b->apagado = f->apagado;
+				b->color = f->color;
+				copia(b->texto, f->texto, sizeof b->texto);
+			}
+		}
+	}
+}
+
+/* el texto de una opción: el rótulo (o la ayuda), con «» » si está encendida */
+static void texto_opcion(const ui_boton *b, char *t, u32 cabe)
+{
+	const char *r = b->rotulo ? b->rotulo : b->ayuda ? b->ayuda : "?";
+
+	if (b->tipo == UB_SEPARA)
+		copia(t, "-", cabe);
+	else if (b->tipo == UB_CONMUTA && b->activo)
+		fmt(t, cabe, "\xc2\xbb %s", r);
+	else
+		copia(t, r, cabe);
+}
+
+static void abre_menu(int m)
+{
+	char t[1500], x[160];
+	ui_pestana *pe;
+	u32 g = 0;
+	int i, x0;
+
+	if (m < 0 || m >= A.cinta.n)
+		return;
+	sincroniza();
+	pe = &A.cinta.p[m];
+	x0 = x_menu(m);
+	t[0] = 0;
+	for (i = 0; i < pe->n && i < 32; i++) {
+		ui_boton *b = &pe->b[i];
+
+		/* (los que abren su propio menú, UB_MENU, UB_LISTA y UB_COLOR, lo
+		 * abren debajo del rótulo del menú, si no están en la barra) */
+		b->x = x0;
+		b->y = 0;
+		b->an = 0;
+		b->al = ui_alto_menus();
+		texto_opcion(b, x, sizeof x);
+		if (i)
+			anade(t, "|", sizeof t);
+		anade(t, x, sizeof t);
+		if (b->tipo != UB_SEPARA && b->apagado)
+			g |= 1u << i;
+	}
+	menu_abierto = m;
+	A.c_encima_p = -1;
+	A.sucio = 1;
+	dice("%s: menú %s abierto (grises 0x%x)", A.prog, pe->nombre, g);
+	so_menu(A.v, x0, ui_alto_menus(), t, g, (AP_ETIQ_DESPLEGABLE + (u32)m) | CON_FLECHAS);
+}
+
+/* (para las pruebas, una vez) cada menú con el número de opción de cada
+ * orden: «PROG: menú 2 &Ver: 160=0 161=1 ...» */
+static void dice_menus(void)
+{
+	static const ui_pestana *dichos;
+	char t[900], x[40];
+	int m, i;
+
+	if (dichos == A.cinta.p)
+		return;
+	dichos = A.cinta.p;
+	for (m = 0; m < A.cinta.n; m++) {
+		fmt(t, sizeof t, "%s: menú %d %s:", A.prog, m, A.cinta.p[m].nombre);
+		for (i = 0; i < A.cinta.p[m].n; i++)
+			if (A.cinta.p[m].b[i].tipo != UB_SEPARA) {
+				fmt(x, sizeof x, " %d=%d", A.cinta.p[m].b[i].id, i);
+				anade(t, x, sizeof t);
+			}
+		dice("%s", t);
+	}
+}
+
+/* lo ancho de un botón de la barra */
+static int ancho_boton(const ui_boton *b, int lado)
+{
+	switch (b->tipo) {
+	case UB_SEPARA: return 9;
+	case UB_LISTA: return b->ancho > 0 ? b->ancho : ui_esc(80);
+	case UB_COLOR: return lado + 12;
+	}
+	if (b->icono == IC_NADA && b->rotulo)
+		return lz_ui_ancho(b->rotulo) + 14;
+	return b->tipo == UB_MENU ? lado + 10 : lado;
+}
+
+/* la flechita de las listas y los menús */
+static void flechita(lienzo *l, int cx, int cy, int r)
+{
+	int xy[6] = { (cx - r) * 16, (cy - r / 2) * 16, (cx + r) * 16, (cy - r / 2) * 16, cx * 16, (cy + r / 2 + 1) * 16 };
+
+	lz_poligono(l, xy, 3, UI_TINTA);
+}
+
+/* las filas de la barra (AP_FILA: la segunda) */
+static void cuenta_filas(void)
+{
+	int i;
+
+	filas = 1;
+	f_ini[0] = 0;
+	f_fin[0] = A.cinta.n_rapidos;
+	for (i = 0; i < A.cinta.n_rapidos; i++)
+		if (A.cinta.rapidos[i].id == AP_FILA) {
+			f_fin[0] = i;
+			f_ini[1] = i + 1;
+			f_fin[1] = A.cinta.n_rapidos;
+			filas = 2;
+			break;
+		}
+}
+
+/* una fila de la barra de herramientas (como ui_barra, con los botones de
+ * texto y «»» para lo que no cabe) */
+static void pinta_fila(lienzo *l, int fila, int y, int an)
+{
+	int h = ui_alto_barra(), lado = h - 6, ic = lz_ui_alto() - 4, i, cx = 4, tot = 4, cabe;
+	int i0 = f_ini[fila], i1 = f_fin[fila], vis;
+	ui_boton *r = A.cinta.rapidos;
+
+	f_y[fila] = y;
+	lz_rect(l, 0, y, an, h, UI_FONDO);
+	lz_raya_h(l, 0, y + h - 1, an, UI_RAYA);
+	for (i = i0; i < i1; i++)
+		tot += ancho_boton(&r[i], lado) + 2;
+	an_fuera_b = lz_ui_ancho("\xc2\xbb") + 16;
+	x_fuera_b = an - an_fuera_b - 2;
+	cabe = tot <= an ? an : an - an_fuera_b - 4;
+	vis = i1;
+	for (i = i0; i < i1; i++) {
+		int w = ancho_boton(&r[i], lado);
+
+		if (cx + w > cabe) {
+			vis = i;
+			break;
+		}
+		cx += w + 2;
+	}
+	/* (una raya al final, no) */
+	while (vis > i0 && r[vis - 1].tipo == UB_SEPARA)
+		vis--;
+	f_vis[fila] = vis;
+	cx = 4;
+	for (i = i0; i < i1; i++) {
+		ui_boton *p = &r[i];
+		int w = ancho_boton(p, lado), encima = i == A.c_encima_r, pulsado = i == A.c_pulsado_r;
+
+		if (i >= vis) {
+			/* (lo que no cabe: sus menús, debajo de «»») */
+			p->x = x_fuera_b;
+			p->y = y + 3;
+			p->an = 0;
+			p->al = lado;
+			continue;
+		}
+		p->x = cx;
+		p->y = y + 3;
+		p->al = lado;
+		p->an = w;
+		cx += w + 2;
+		if (p->tipo == UB_SEPARA) {
+			lz_raya_v(l, p->x + 4, y + 6, h - 12, UI_RAYA);
+			continue;
+		}
+		if (p->tipo == UB_LISTA) {
+			char t[64];
+			int fx = p->x + w - lado + 2;
+
+			lz_rect(l, p->x, p->y + 1, w, lado - 2, p->apagado ? UI_FONDO2 : UI_BLANCO);
+			lz_marco(l, p->x, p->y + 1, w, lado - 2, encima ? UI_ACENTO : UI_RAYA_FUERTE);
+			copia(t, p->texto, sizeof t);
+			while (t[0] && lz_ui_ancho(t) > w - lado - 6) {
+				u32 k = largo(t);
+
+				while (k > 0 && ((u8)t[k - 1] & 0xC0) == 0x80)
+					k--;
+				if (k)
+					t[k - 1] = 0;
+			}
+			lz_recorte(l, p->x + 1, p->y, w - lado, lado);
+			lz_ui(l, p->x + 5, p->y + (lado - lz_ui_alto()) / 2 + lz_ui_base(), t, p->apagado ? UI_TINTA_GRIS : UI_TINTA);
+			lz_sin_recorte(l);
+			lz_rect(l, fx, p->y + 2, lado - 3, lado - 4, encima ? UI_ENCIMA : UI_FONDO);
+			lz_raya_v(l, fx - 1, p->y + 2, lado - 4, UI_RAYA);
+			flechita(l, fx + (lado - 3) / 2, p->y + lado / 2, 4);
+			continue;
+		}
+		if (p->activo || pulsado) {
+			lz_redondeado(l, p->x, p->y, w, lado, 3, UI_PULSADO);
+			lz_marco_redondeado(l, p->x, p->y, w, lado, 3, UI_ACENTO);
+			/* (además del color: una raya abajo, que se ve sin distinguirlo) */
+			if (p->activo)
+				lz_rect(l, p->x + 4, p->y + lado - 3, w - 8, 2, UI_ACENTO);
+		} else if (encima && !p->apagado) {
+			lz_redondeado(l, p->x, p->y, w, lado, 3, UI_ENCIMA);
+			lz_marco_redondeado(l, p->x, p->y, w, lado, 3, UI_RAYA_FUERTE);
+		}
+		if (p->icono == IC_NADA && p->rotulo) {
+			int tw = lz_ui_ancho(p->rotulo);
+
+			lz_ui(l, p->x + (w - tw) / 2, p->y + (lado - lz_ui_alto()) / 2 + lz_ui_base(), p->rotulo, p->apagado ? UI_TINTA_GRIS : UI_TINTA);
+			continue;
+		}
+		ui_icono(l, p->icono, p->x + (lado - ic) / 2, p->y + (lado - ic) / 2 - (p->tipo == UB_COLOR ? 2 : 0), ic, p->apagado);
+		if (p->tipo == UB_COLOR) {
+			lz_rect(l, p->x + (lado - ic) / 2, p->y + lado - 6, ic, 4, p->color == 0xFF000000u ? UI_BLANCO : p->color);
+			lz_marco(l, p->x + (lado - ic) / 2, p->y + lado - 6, ic, 4, UI_RAYA_FUERTE);
+			flechita(l, p->x + w - 7, p->y + lado / 2, 3);
+			lz_raya_v(l, p->x + w - 13, p->y + 4, lado - 8, UI_RAYA);
+		} else if (p->tipo == UB_MENU)
+			flechita(l, p->x + w - 6, p->y + lado / 2, 3);
+	}
+	if (vis < i1) {
+		int e = A.c_encima_r == -2 - fila;
+
+		if (e)
+			lz_redondeado(l, x_fuera_b, y + 3, an_fuera_b, lado, 3, UI_ENCIMA);
+		lz_marco_redondeado(l, x_fuera_b, y + 3, an_fuera_b, lado, 3, e ? UI_ACENTO : UI_RAYA_FUERTE);
+		ap_centrado(l, x_fuera_b + an_fuera_b / 2, y + 3 + (lado - lz_ui_alto()) / 2 + lz_ui_base(), "\xc2\xbb", UI_TINTA, 1);
+	}
+}
+
+/* (para las pruebas: dónde está cada menú y cada botón de la barra, si ha
+ * cambiado) «PROG: menús: y=9; &Archivo=31 &Edición=95 ...» y «PROG:
+ * barra: y=33; 102=12,33 103=36,33 ...; fuera=780,33» */
+static void dice_cinta(void)
+{
+	static u32 antes;
+	char t[1500], x[60];
+	u32 h = 2166136261u;
+	int i, hm = ui_alto_menus();
+
+	for (i = 0; i < A.cinta.n_rapidos; i++)
+		h = (h ^ (u32)(A.cinta.rapidos[i].x * 31 + A.cinta.rapidos[i].an)) * 16777619u;
+	h = (h ^ (u32)A.l.an ^ (u32)f_vis[0] << 16 ^ (u32)f_vis[filas - 1] << 8 ^ (u32)A.cinta.n << 24) * 16777619u;
+	if (h == antes)
+		return;
+	antes = h;
+	fmt(t, sizeof t, "%s: menús: y=%d;", A.prog, hm / 2);
+	for (i = 0; i < A.cinta.n; i++) {
+		fmt(x, sizeof x, " %s=%d", A.cinta.p[i].nombre, x_menu(i) + (ui_ancho_amp(A.cinta.p[i].nombre) + 16) / 2);
+		anade(t, x, sizeof t);
+	}
+	dice("%s", t);
+	fmt(t, sizeof t, "%s: barra: y=%d;", A.prog, f_y[0] + ui_alto_barra() / 2);
+	for (i = 0; i < A.cinta.n_rapidos; i++) {
+		ui_boton *b = &A.cinta.rapidos[i];
+
+		if (b->tipo == UB_SEPARA || !b->an)
+			continue;
+		fmt(x, sizeof x, " %d=%d,%d", b->id, b->x + b->an / 2, b->y + b->al / 2);
+		anade(t, x, sizeof t);
+	}
+	for (i = 0; i < filas; i++)
+		if (f_vis[i] < f_fin[i]) {
+			fmt(x, sizeof x, "; fuera=%d,%d", x_fuera_b + an_fuera_b / 2, f_y[i] + ui_alto_barra() / 2);
+			anade(t, x, sizeof t);
+		}
+	dice("%s", t);
+}
+
+int ap_rapidos(ui_boton *r, int n)
+{
+	(void)r;	/* (aquí la barra es la del programa: sin «Menú» ni «?») */
 	return n;
 }
 
 int ap_cinta_alto(void)
 {
-	return A.con_cinta ? ui_cinta_alto(&A.cinta) : 0;
+	cuenta_filas();
+	return A.con_cinta ? ui_alto_menus() + filas * ui_alto_barra() : 0;
 }
 
 void ap_cinta_estado(void)
 {
-	ui_boton *b = ui_cinta_boton(&A.cinta, AP_TEMA);
-
-	if (b)
-		b->activo = ui_t->oscuro;
-	b = ui_cinta_boton(&A.cinta, AP_LETRA_MAS);
-	if (b)
-		b->apagado = hoy_letra_actual() >= 24;
-	b = ui_cinta_boton(&A.cinta, AP_LETRA_MENOS);
-	if (b)
-		b->apagado = hoy_letra_actual() <= 11;
+	/* (sin tema oscuro ni tamaños de letra en la cara clásica) */
 }
 
 int ap_cinta_pinta(void)
 {
+	int hm = ui_alto_menus(), i;
+
 	if (!A.con_cinta)
 		return 0;
-	ap_cinta_estado();
-	ui_cinta_pinta(&A.l, 0, 0, A.l.an, &A.cinta, A.c_encima, A.c_pulsado, A.c_encima_p, A.c_encima_r, A.c_pulsado_r);
-	ui_cinta_dice(&A.cinta, A.prog);
-	return ui_cinta_alto(&A.cinta);
+	sincroniza();
+	ui_barra_menus(&A.l, 0, 0, A.l.an, rotulos_menus(), menu_abierto, A.c_encima_p);
+	lz_raya_h(&A.l, 0, hm - 1, A.l.an, UI_RAYA);
+	cuenta_filas();
+	for (i = 0; i < filas; i++)
+		pinta_fila(&A.l, i, hm + i * ui_alto_barra(), A.l.an);
+	dice_menus();
+	dice_cinta();
+	return hm + filas * ui_alto_barra();
 }
 
-static void menu_programa(int x, int y)
+/* el botón de la barra en (x, y): su índice, -2 (o -3, en la segunda
+ * fila) «»», o -1 */
+static int en_barra(int x, int y, int *flecha)
 {
-	if (A.menu)
-		so_menu(A.v, x, y, A.menu, 0, AP_ETIQ_MENU);
+	int f, k, hb = ui_alto_barra();
+
+	for (f = 0; f < filas; f++) {
+		if (y < f_y[f] || y >= f_y[f] + hb)
+			continue;
+		k = ui_boton_en(A.cinta.rapidos + f_ini[f], f_vis[f] - f_ini[f], x, y, flecha);
+		if (k >= 0)
+			return f_ini[f] + k;
+		if (f_vis[f] < f_fin[f] && x >= x_fuera_b && x < x_fuera_b + an_fuera_b)
+			return -2 - f;
+	}
+	return -1;
+}
+
+/* el menú de «»» de una fila: lo que no cabe */
+static void menu_fuera(int f)
+{
+	char t[1500], x[160];
+	u32 g = 0;
+	int i;
+
+	t[0] = 0;
+	n_fuera_b = 0;
+	for (i = f_vis[f]; i < f_fin[f] && n_fuera_b < 32; i++) {
+		ui_boton *b = &A.cinta.rapidos[i];
+
+		if (b->tipo == UB_SEPARA)
+			continue;
+		texto_opcion(b, x, sizeof x);
+		if (n_fuera_b)
+			anade(t, "|", sizeof t);
+		anade(t, b->rotulo || !b->ayuda ? x : b->ayuda, sizeof t);
+		if (b->apagado)
+			g |= 1u << n_fuera_b;
+		fuera_b[n_fuera_b++] = i;
+	}
+	if (n_fuera_b)
+		so_menu(A.v, x_fuera_b, f_y[f] + ui_alto_barra() - 2, t, g, AP_ETIQ_BARRA_FUERA);
 }
 
 int ap_raton_cinta(const so_suceso *s, int *id)
 {
-	int cual, flecha, que;
-	int e, ep, er;
-	ui_pestana *pe;
+	int hm = ui_alto_menus(), hb = filas * ui_alto_barra(), k, flecha = 0;
 
 	*id = -1;
 	if (!A.con_cinta)
 		return 0;
-	if (s->y >= ui_cinta_alto(&A.cinta) && A.c_pulsado < 0 && A.c_pulsado_r < 0) {
-		if (A.c_encima != -1 || A.c_encima_p >= 0 || A.c_encima_r >= 0) {
-			A.c_encima = A.c_encima_p = A.c_encima_r = -1;
+	if ((s->y < 0 || s->y >= hm + hb) && A.c_pulsado_r == -1) {
+		if (A.c_encima_p != -1 || A.c_encima_r != -1 || A.ayuda_encima) {
+			A.c_encima_p = A.c_encima_r = -1;
 			A.ayuda_encima = NULL;
 			A.sucio = 1;
 		}
 		return 0;
 	}
-	que = ui_cinta_en(&A.cinta, s->x, s->y, &cual, &flecha);
-	e = que == CINTA_BOTON ? cual : que == CINTA_FUERA ? -2 : -1;
-	ep = que == CINTA_PESTANA ? cual : -1;
-	er = que == CINTA_RAPIDO ? cual : -1;
-	pe = &A.cinta.p[A.cinta.activa];
+	/* la barra de menús */
+	if (s->y >= 0 && s->y < hm && A.c_pulsado_r == -1) {
+		int m = ui_menu_en(rotulos_menus(), 0, s->x, NULL);
+
+		if (s->clase == SO_BAJA && m >= 0)
+			abre_menu(m);
+		else if (m != A.c_encima_p || A.c_encima_r != -1) {
+			A.c_encima_p = m;
+			A.c_encima_r = -1;
+			A.ayuda_encima = NULL;
+			A.sucio = 1;
+		}
+		return 1;
+	}
+	/* la barra de herramientas */
+	k = s->y >= hm && s->y < hm + hb ? en_barra(s->x, s->y, &flecha) : -1;
 	if (s->clase == SO_MUEVE) {
-		if (e != A.c_encima || ep != A.c_encima_p || er != A.c_encima_r) {
-			A.c_encima = e;
-			A.c_encima_p = ep;
-			A.c_encima_r = er;
-			A.ayuda_encima = e >= 0 ? pe->b[e].ayuda : er >= 0 ? A.cinta.rapidos[er].ayuda : e == -2 ? "Lo que no cabe" : NULL;
+		if (k != A.c_encima_r || A.c_encima_p != -1) {
+			A.c_encima_r = k;
+			A.c_encima_p = -1;
+			A.ayuda_encima = k >= 0 ? A.cinta.rapidos[k].ayuda : k <= -2 ? "Lo que no cabe en la barra" : NULL;
 			A.sucio = 1;
 		}
 		return 1;
 	}
 	if (s->clase == SO_BAJA) {
-		if (que == CINTA_PESTANA) {
-			if (cual != A.cinta.activa || A.cinta.plegada) {
-				A.cinta.activa = cual;
-				*id = AP_PESTANA;
-			}
-			A.c_encima = -1;
-			A.sucio = 1;
-		} else if (que == CINTA_BOTON && !pe->b[cual].apagado) {
-			A.c_pulsado = cual;
-			if (pe->b[cual].tipo == UB_LISTA || pe->b[cual].tipo == UB_MENU || (pe->b[cual].tipo == UB_COLOR && flecha))
-				*id = pe->b[cual].id;
-			A.sucio = 1;
-		} else if (que == CINTA_RAPIDO && !A.cinta.rapidos[cual].apagado) {
-			A.c_pulsado_r = cual;
-			A.sucio = 1;
-		} else if (que == CINTA_FUERA) {
-			char t[1100];
-			int n = ui_cinta_menu_fuera(&A.cinta, t, sizeof t, A.fuera_orden, 64);
+		/* (lo que abre un menú no se queda pulsado: el SO_SUBE se lo
+		 * puede llevar el menú) */
+		if (k <= -2)
+			menu_fuera(-2 - k);
+		else if (k >= 0 && !A.cinta.rapidos[k].apagado) {
+			ui_boton *b = &A.cinta.rapidos[k];
 
-			if (n)
-				so_menu(A.v, A.cinta.x_fuera, A.cinta.y_fuera + ui_alto_barra_hoy() - ui_esc(8), t, 0, AP_ETIQ_FUERA);
+			if (b->tipo == UB_LISTA || b->tipo == UB_MENU || (b->tipo == UB_COLOR && flecha))
+				*id = b->id;
+			else
+				A.c_pulsado_r = k;
 		}
+		A.sucio = 1;
 		return 1;
 	}
 	if (s->clase == SO_SUBE) {
-		int p = A.c_pulsado, pr = A.c_pulsado_r;
+		int p = A.c_pulsado_r;
 
-		A.c_pulsado = A.c_pulsado_r = -1;
+		A.c_pulsado_r = -1;
 		A.sucio = 1;
-		if (p >= 0 && que == CINTA_BOTON && p == cual) {
-			ui_boton *b = &pe->b[p];
+		if (p >= 0 && p == k) {
+			ui_boton *b = &A.cinta.rapidos[p];
 
 			if (b->tipo != UB_LISTA && b->tipo != UB_MENU && !(b->tipo == UB_COLOR && flecha))
-				*id = b->id;
-		} else if (pr >= 0 && que == CINTA_RAPIDO && pr == cual) {
-			ui_boton *b = &A.cinta.rapidos[pr];
-
-			if (b->id == AP_MENU)
-				menu_programa(b->x, b->y + b->al);
-			else
 				*id = b->id;
 		}
 		return 1;
@@ -247,15 +608,9 @@ int ap_orden_comun(int id)
 	case AP_LETRA_MAS:
 	case AP_LETRA_MENOS:
 		return 1;	/* (no los hay en la cara clásica) */
-	case AP_MENU: {
-		ui_boton *b = ui_cinta_boton(&A.cinta, AP_MENU);
-
-		if (b)
-			menu_programa(b->x, b->y + b->al);
-		else
-			menu_programa(ui_esc(10), ui_esc(10));
+	case AP_MENU:
+		abre_menu(0);
 		return 1;
-	}
 	}
 	return 0;
 }
@@ -264,25 +619,91 @@ int ap_tecla_cinta(const so_suceso *s)
 {
 	if (!A.con_cinta || !A.cinta.n)
 		return 0;
-	if (s->tecla == SO_T_CTRL_TAB || (s->tecla == SO_TAB && (s->mods & SO_CON_CONTROL))) {
-		int atras = (s->mods & SO_CON_MAYUS) != 0;
-
-		A.cinta.activa = (A.cinta.activa + (atras ? A.cinta.n - 1 : 1)) % A.cinta.n;
-		A.sucio = 1;
-		return 1;
-	}
 	if (s->tecla >= SO_T_ALT && s->tecla < SO_T_ALT + 26) {
-		int p = ui_cinta_letra(&A.cinta, 'a' + (s->tecla - SO_T_ALT));
+		int m = ui_menu_letra(rotulos_menus(), 'a' + (s->tecla - SO_T_ALT));
 
-		if (p >= 0) {
-			A.cinta.activa = p;
-			A.sucio = 1;
+		if (m >= 0) {
+			abre_menu(m);
 			return 1;
 		}
 	}
 	if (s->tecla == SO_T_F10) {
-		ap_orden_comun(AP_MENU);
+		abre_menu(0);
 		return 1;
+	}
+	return 0;
+}
+
+/* la orden id: en qué menú y en qué puesto está */
+static int busca_en_menus(int id, int *m, int *k)
+{
+	int i, j;
+
+	for (i = 0; i < A.cinta.n; i++)
+		for (j = 0; j < A.cinta.p[i].n && j < 64; j++)
+			if (A.cinta.p[i].b[j].id == id && A.cinta.p[i].b[j].tipo != UB_SEPARA) {
+				*m = i;
+				*k = j;
+				return 1;
+			}
+	return 0;
+}
+
+int ap_menu_suceso(so_suceso *s)
+{
+	ui_boton *b;
+	char t[160];
+	int m, k;
+
+	if (s->clase != SO_MENU)
+		return 0;
+	A.c_pulsado_r = -1;
+	if (s->etiqueta == AP_ETIQ_BARRA_FUERA) {
+		A.sucio = 1;
+		if (s->opcion < 0 || s->opcion >= n_fuera_b)
+			return 1;
+		b = &A.cinta.rapidos[fuera_b[s->opcion]];
+		if (!busca_en_menus(b->id, &m, &k)) {
+			dice("%s: la orden %d de la barra no está en ningún menú", A.prog, b->id);
+			return 1;
+		}
+	} else if (s->etiqueta >= AP_ETIQ_DESPLEGABLE && s->etiqueta < AP_ETIQ_DESPLEGABLE + (u32)A.cinta.n) {
+		int n = A.cinta.n;
+
+		m = (int)(s->etiqueta - AP_ETIQ_DESPLEGABLE);
+		menu_abierto = -1;
+		A.sucio = 1;
+		if (s->opcion == -2 || s->opcion == -3) {
+			abre_menu(s->opcion == -2 ? (m + n - 1) % n : (m + 1) % n);
+			return 1;
+		}
+		if (s->opcion < 0 || s->opcion >= A.cinta.p[m].n || s->opcion >= 32)
+			return 1;
+		k = s->opcion;
+	} else
+		return 0;
+	b = &A.cinta.p[m].b[k];
+	if (b->tipo == UB_SEPARA || b->apagado)
+		return 1;
+	texto_opcion(b, t, sizeof t);
+	dice("%s: menú: elegido «%s»", A.prog, t);
+	if (b->id == AP_AYUDA) {
+		s->clase = SO_TECLA;
+		s->tecla = SO_T_F1;
+		s->mods = 0;
+	} else if (b->id == AP_SALIR)
+		s->clase = SO_CERRAR;
+	else if (b->id >= AP_OPCION && b->id < AP_OPCION + 32) {
+		s->etiqueta = AP_ETIQ_MENU;
+		s->opcion = b->id - AP_OPCION;
+	} else if (ap_orden_comun(b->id))
+		return 1;
+	else {
+		/* (como lo de «»» de la cinta: la pestaña y el puesto) */
+		A.cinta.activa = m;
+		A.fuera_orden[k] = k;
+		s->etiqueta = AP_ETIQ_FUERA;
+		s->opcion = k;
 	}
 	return 0;
 }

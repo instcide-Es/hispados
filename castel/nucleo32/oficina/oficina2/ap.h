@@ -39,6 +39,21 @@
 #define AP_PESTANA 0x7F06	/* (ap_raton_cinta: se ha cambiado de pestaña) */
 #define AP_ETIQ_MENU 0x7F00	/* la etiqueta de los menús emergentes de «☰» */
 #define AP_ETIQ_FUERA 0x7F10	/* la del menú de «»» */
+#ifdef OFI_CLASICA
+/* (la cara clásica de Hispa-Pentium, ap_clasica.c: las pestañas son los
+ * menús desplegables de una barra de menús, como en Pluma 2, y los rápidos
+ * la barra de herramientas de debajo) */
+#define AP_SALIR 0x7F07		/* «Salir»: como cerrar la ventana */
+#define AP_FILA 0x7F08		/* (en los rápidos, con UB_SEPARA: aquí empieza la segunda barra) */
+#define AP_OPCION 0x7F20	/* + i: la opción i de A.menu (llega como AP_ETIQ_MENU) */
+#define AP_ETIQ_DESPLEGABLE 0x7E40	/* + el número del menú */
+#define AP_ETIQ_BARRA_FUERA 0x7F11	/* lo que no cabe en la barra */
+/* lo elegido en los menús (SO_MENU): 1 si ya está hecho; si no, el suceso
+ * queda como lo espera el programa: AP_ETIQ_FUERA (la pestaña activa y
+ * A.fuera_orden), AP_ETIQ_MENU (AP_OPCION), F1 (AP_AYUDA) o SO_CERRAR
+ * (AP_SALIR). Va antes que lo demás de SO_MENU */
+int ap_menu_suceso(so_suceso *s);
+#endif
 
 typedef struct {
 	const char *prog;	/* «reloj» (para lo que dice y las copias) */
