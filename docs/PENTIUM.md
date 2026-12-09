@@ -15806,6 +15806,39 @@ de termo (el ritmo con la memoria lenta y el PC cargado, como en la 0.8.20).
 La 07 y la 06, además, como root en el VPS: 117/0 y 186/0 (con C1, C2, A1 y
 A4+M2).
 
+## 14 novotricies. La 0.8.22: los arreglos del TravelMate (rama pentium-0822, 09/12/2026)
+
+Pequeña, sobre la 0.8.21 publicada (338a90e7): solo la rama
+`pentium-0821-travelmate` (b5e2cf53, ya rebasada sobre 338a90e7, sin
+conflictos).
+
+- RTL8139: la recepción ya no se queda parada tras una descarga grande
+  (anillo de 32 K, los avisos de recibir borrados después de CAPR, el
+  vigilante que la pone en marcha otra vez, el envío abortado reanudado, el
+  umbral de envío al máximo y la cuenta de tramas rotas); `IPCONFIG /TODO`
+  con el detalle (la MAC de IDR, tramas por clase, desbordes, tabla ARP) y
+  `PING` dice cuándo falla el ARP.
+- USB: tope de 4 intentos en el bucle de «no se deja enumerar»; un cambio
+  en un puerto no quita el aparato de otro.
+- El aviso de la memoria NTFS de solo lectura (en el registro y en «Guardar
+  en una memoria USB»).
+- El informe de dispositivos: el anonimizador solo tapa palabras enteras del
+  nombre del usuario y del equipo; la tapa y los botones de ACPI, bien
+  dichos. Sin vía de reserva por http.
+
+Versiones: base 0.8.22, red 0.8.22, Mi equipo 0.9.14 (DISPOSIT.BIN) y tls
+0.8.12 (HTTPS.BIN cambia por la biblioteca de la red, redes.cas); los demás,
+iguales octeto a octeto a los de la 0.8.21.
+
+La batería (PC de Albinyana, 74 partes): 7633 bien y 2 mal, multimedia (el
+DirectSound de la AC'97 «hacia atrás» una vez, como en la 0.8.20) y sonidobt
+(el códec del LPE), con el PC cargado; repetidas solas, bien (76/0 dos veces
+y 128/0). El PC se reinició a media batería: correo y consolas, repetidas
+(193/0 y 167/0); termo, sola, 184/0. La red da 86/0 (con RealtekSorda y
+RealtekAtasca) en el PC y en el VPS. Como root en el VPS: 07 117/0, 06 186/0,
+dispositivos 112/0, informe 84/0 y paquetes 123/0. Los seis arranques de los
+medios llegan al escritorio y el teclado español de la memoria del Acer va.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
