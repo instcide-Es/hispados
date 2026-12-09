@@ -97,6 +97,16 @@ módulo Disp64
     ; ---- la pantalla ----
     público variable fb_física: nat64           ; dónde está (física): lo pone el arranque
     variable fb_l: nat64                        ; lo que mide (salto x alto), en páginas enteras
+    ; [WDDM] (Wddm64) la pantalla es memoria normal (la «superficie» que el
+    ; servicio WDDMD manda al driver del fabricante), no la de la tarjeta; y
+    ; lo que ha cambiado en ella desde que el servicio lo recogió
+    público variable fb_ram: bool
+    variable sucio_x0, sucio_y0, sucio_x1, sucio_y1: nat32
+    variable sucio_hay: bool
+    variable sucio_c: nat64
+    público variable sucio_suceso: Suceso
+    público variable fb_pantallas: nat64        ; las veces que ha cambiado la pantalla
+    constante EV_PANTALLA = 0x1D                ; a /dev/input/event0: la pantalla ha cambiado (código: ancho; valor: alto)
     variable atrás: puntero a nat64             ; los marcos del búfer de atrás (fb_l / 4096)
     variable atrás_n: nat64
     variable dueño: nat64                       ; el proceso que tiene la pantalla (0: la consola)
@@ -957,6 +967,92 @@ módulo Disp64
         fin
     fin
 
+    ; [WDDM] lo que ha cambiado en la pantalla (cuando es la superficie del
+    ; driver del fabricante): se junta en un rectángulo y se despierta al
+    ; servicio, que lo recoge (toma_sucio) y se lo manda al driver
+    función ensucia(x: nat32, y_: nat32, an: nat32, al: nat32)
+        variable b: nat64
+        si no fb_ram o an = 0 o al = 0 entonces devolver fin
+        b := toma(dirección(sucio_c))
+        si no sucio_hay entonces
+            sucio_x0 := x
+            sucio_y0 := y_
+            sucio_x1 := x + an
+            sucio_y1 := y_ + al
+            sucio_hay := cierto
+        sino
+            si x < sucio_x0 entonces sucio_x0 := x fin
+            si y_ < sucio_y0 entonces sucio_y0 := y_ fin
+            si x + an > sucio_x1 entonces sucio_x1 := x + an fin
+            si y_ + al > sucio_y1 entonces sucio_y1 := y_ + al fin
+        fin
+        suelta(dirección(sucio_c), b)
+        señala(dirección(sucio_suceso))
+    fin
+
+    ; (Wddm64) lo sucio, a r[0..3] (x0, y0, x1, y1), y se queda sin nada; falso si no había
+    público función toma_sucio(r: puntero a nat32): bool
+        variable b: nat64
+        variable había: bool
+        b := toma(dirección(sucio_c))
+        había := sucio_hay
+        si había entonces
+            r[0] := sucio_x0
+            r[1] := sucio_y0
+            r[2] := sucio_x1
+            r[3] := sucio_y1
+        sino
+            r[0] := 0
+            r[1] := 0
+            r[2] := 0
+            r[3] := 0
+        fin
+        sucio_hay := falso
+        suelta(dirección(sucio_c), b)
+        rearma(dirección(sucio_suceso))
+        devolver había
+    fin
+
+    ; (Wddm64) la pantalla pasa a ser la superficie de «física» (memoria
+    ; normal, seguida, del núcleo: no se suelta nunca), de an x al puntos de 32
+    ; bits. La consola, a ella; el búfer de atrás de /dev/fb0, fuera (el que
+    ; tiene la pantalla la pone otra vez en su memoria con las medidas nuevas:
+    ; se le avisa por /dev/input/event0 con EV_PANTALLA)
+    público función pon_pantalla(física: nat64, an: nat32, al: nat32): bool
+        variable i: nat64
+        cierra_mutex(dirección(fb_mutex))
+        si hay() entonces
+            si no cambia_pantalla(virt(física), an, al, an * 4) entonces
+                abre_mutex(dirección(fb_mutex))
+                devolver falso
+            fin
+        sino
+            ; (el equipo arrancó sin pantalla del firmware: la del driver es la primera)
+            si no abre(virt(física), an, al, an * 4, 32, 16, 8, 0) entonces
+                abre_mutex(dirección(fb_mutex))
+                devolver falso
+            fin
+            prepara_pantalla()
+        fin
+        i := 0
+        mientras i < atrás_n hacer
+            suelta_marco_u(atrás[i])
+            i := i + 1
+        fin
+        si atrás <> nulo entonces libera(puntero(nat64(atrás))) fin
+        atrás := nulo
+        atrás_n := 0
+        fb_física := física
+        fb_ram := cierto
+        fb_l := (nat64(an) * 4 * al + 4095) yb (nob nat64(4095))
+        fb_pantallas := fb_pantallas + 1
+        abre_mutex(dirección(fb_mutex))
+        ensucia(0, 0, an, al)
+        mete(EV_PANTALLA, an, ent32(al))
+        sin()
+        devolver cierto
+    fin
+
     ; el rectángulo (x, y, an, al) del búfer de atrás, a la pantalla
     función copia_rect(x: nat32, y_: nat32, an: nat32, al: nat32)
         variable f: nat32
@@ -969,6 +1065,7 @@ módulo Disp64
             copia_atrás(nat64(y_ + f) * pant_salto() + nat64(x) * pant_octetos(), nat64(an) * pant_octetos())
             f := f + 1
         fin
+        ensucia(x, y_, an, al)                      ; [WDDM]
         fb_copias := fb_copias + 1
     fin
 
@@ -1161,7 +1258,12 @@ módulo Disp64
         mientras v < a + l y r = 0 hacer
             od := desp + (v - a)
             si od < fb_l entonces
-                si no mapea_u(e, v, fb_física + od, fl ob DISPOSITIVO ob combinada()) entonces r := ENOMEM fin
+                ; ([WDDM] la superficie es memoria normal del núcleo: prestada, sin la escritura combinada de la tarjeta)
+                si fb_ram entonces
+                    si no mapea_u(e, v, fb_física + od, fl ob PRESTADA) entonces r := ENOMEM fin
+                sino
+                    si no mapea_u(e, v, fb_física + od, fl ob DISPOSITIVO ob combinada()) entonces r := ENOMEM fin
+                fin
             sino
                 f := atrás[(od - fb_l) >> 12]
                 comparte_marco(f)

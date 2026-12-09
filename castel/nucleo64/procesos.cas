@@ -217,6 +217,10 @@ módulo Procesos
         ruid, euid, suid, rgid, egid, sgid: nat64
         n_grupos: nat64
         grupos: arreglo [32] de nat32
+        ; [WDDM] (docs/64/HISPA-64.md, sección 75) enjaulado: el servicio que
+        ; lleva un driver cerrado de otro (WDDMD). Desde que se apunta
+        ; (Wddm64), solo las llamadas de Sistema.jaula_vale; no se quita nunca
+        jaula: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)

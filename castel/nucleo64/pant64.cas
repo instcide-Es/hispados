@@ -911,6 +911,50 @@ módulo Pant64
         fin
     fin
 
+    ; [WDDM] (Disp64.pon_pantalla) la pantalla es otra: otra memoria y otra
+    ; medida, de 32 bits por punto (azul, verde, rojo: X8R8G8B8). La consola
+    ; empieza en blanco con sus casillas nuevas; si un programa tiene la
+    ; pantalla (modo gráfico), sigue teniéndola. Con el mutex del pintor: el
+    ; hilo «pantalla» no dibuja a medias con las medidas de antes
+    público función cambia_pantalla(b: nat64, an: nat32, al: nat32, pa: nat32): bool
+        variable i: nat32
+        variable con_m: bool
+        si no abierta o an < 320 o al < 200 entonces devolver falso fin
+        con_m := con_hilo y parada_de = 0
+        si con_m entonces cierra_mutex(dirección(pintor)) fin
+        octetos := 4
+        base := b
+        ancho := an
+        alto := al
+        salto := pa
+        rp := 16
+        vp := 8
+        ap := 0
+        escala := 1
+        si al >= 1400 entonces escala := 2 fin
+        mientras (an div (8 * escala)) * (al div (16 * escala)) > CASILLAS o al div (16 * escala) > MAX_FILAS hacer escala := escala + 1 fin
+        columnas := an div (8 * escala)
+        filas := al div (16 * escala)
+        primera := 0
+        i := 0
+        mientras i < columnas * filas hacer
+            texto[i] := ' '
+            colores[i] := color
+            i := i + 1
+        fin
+        nada_pendiente()
+        cx := 0
+        cy := 0
+        dib_hay := falso
+        si no modo_gráfico entonces
+            limpia := cierto
+            todo_ := cierto
+            hay_algo := cierto
+        fin
+        si con_m entonces abre_mutex(dirección(pintor)) fin
+        devolver cierto
+    fin
+
     ; la pantalla pasa a verse en otra dirección virtual (la misma física): al
     ; cambiar de tablas de páginas (pagina64.cas)
     público función mueve(b: nat64)

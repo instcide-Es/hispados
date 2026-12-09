@@ -1,0 +1,621 @@
+; =============================================================================
+;  wddm64.cas - Hispa-64 (docs/64/HISPA-64.md, sección 75): los drivers de
+;  gráficos del fabricante (los .sys de Windows 10/11, modelo WDDM), lo del
+;  núcleo.
+;
+;  El driver no está en el núcleo: lo carga un programa, WDDMD
+;  (programas/wddm), y es código cerrado de otro. Por eso el servicio corre
+;  **enjaulado** (auditoría del 09/12/2026, A2): al apuntarse deja de ser el
+;  administrador (pasa al uid 65534, «nadie») y desde ahí solo puede hacer
+;  unas pocas llamadas al sistema (memoria, hilos, esperar, escribir en lo
+;  que ya tenía abierto y esta); ni abrir archivos, ni red, ni otros
+;  programas, ni las demás llamadas de Hispa (Sistema.jaula_vale). Y de la
+;  máquina solo ve SU aparato, por la **llamada 640** (hispa_wddm):
+;   - una sola tarjeta, de la clase PCI 03 (pantalla o 3D), que toma él;
+;   - leer la configuración PCI (la de cualquiera: es de solo leer) y
+;     escribir la del suyo (ni sus BAR, ni su ROM, ni sus registros de MSI
+;     y MSI-X, que se quedan apagadas);
+;   - ver sus registros (solo dentro de sus BAR de memoria) y sus puertos
+;     (solo los de sus BAR de E/S, de uno en uno, por aquí);
+;   - un bloque de memoria física seguida para lo que la tarjeta lee y
+;     escribe sola (DMA): es la única memoria de la que el driver sabe la
+;     dirección física;
+;   - **la pantalla**: una «superficie» en memoria que el núcleo usa como
+;     pantalla (la consola y /dev/fb0: el escritorio) y que el servicio ve
+;     de solo leer; el núcleo le dice qué ha cambiado y él se lo manda al
+;     driver. Y cambiar de modo (lo piden los programas: Ajustes);
+;   - guardar WDDM.TXT al lado de ARRANQUE.TXT (las pruebas del taller).
+;  Lo que la jaula NO da (y hay que decirlo): **sin IOMMU ni remapeo de
+;  interrupciones** (VT-d, AMD-Vi; Hispa-64 aún no los programa) una tarjeta
+;  con «bus master» puede leer y escribir cualquier memoria física si el
+;  driver se lo manda (y, escribiendo donde el procesador recibe los avisos
+;  MSI, provocar interrupciones). La jaula quita al driver el sistema
+;  (archivos, red, procesos), no la memoria física a través de su tarjeta. Al acabar el servicio se le quita el
+;  «bus master» a la tarjeta.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Wddm64
+
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64
+
+    constante NADA = 0xFFFFFFFF
+    constante EPERM = -1
+    constante ENOENT = -2
+    constante EINTR = -4
+    constante ENOMEM = -12
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ETIMEDOUT = -110
+    constante GUARDA_MÁX = 4194304              ; lo más de un archivo (WDDM.TXT)
+    constante ARENA_MÁX = 131072                ; páginas: 512 MB
+    constante PRIM_MÁX = 16384                  ; páginas de la superficie: 64 MB (3840x2160 son 33)
+    constante MODOS = 64
+    constante UID_JAULA = 65534
+
+    público variable wd_pid: nat64              ; el servicio apuntado (0: ninguno)
+    variable tomado: nat32                      ; el aparato PCI (índice de Pci64), o NADA
+    variable orden_antes: nat32
+    variable cap_msi, cap_msix: nat32           ; dónde tiene el tomado sus registros de MSI y MSI-X (0: no tiene)
+    público variable wd_arrancado: bool
+    variable wd_veces: nat64
+    público variable wd_guardados: nat64
+    variable arena_fís, arena_págs: nat64       ; el bloque del DMA (se queda para el servicio siguiente)
+    variable prim_fís, prim_págs: nat64         ; la superficie (la pantalla); no se suelta nunca
+    variable prim_v: nat64                      ; dónde la ve el servicio
+    público variable wd_ancho, wd_alto: nat32   ; el modo puesto por el driver (0: no tiene la pantalla)
+    variable gop_fís: nat64                     ; la pantalla del firmware, como estaba al arrancar
+    variable gop_an, gop_al, gop_salto: nat32
+    variable modos: arreglo [128] de nat32      ; los que ofrece el driver (ancho, alto)
+    variable n_modos: nat32
+    variable nombre: arreglo [96] de byte       ; el driver y el monitor, para Ajustes
+    variable wd_listo: bool                     ; el servicio ha dicho «listo» (o que no puede)
+    variable wd_puertos: nat64
+    ; el pedido de cambio de modo: uno a la vez
+    variable ped_m: Mutex
+    variable ped_hecho: Suceso
+    variable ped_estado: nat32                  ; 0 nada, 1 puesto, 2 leído por el servicio, 3 contestado
+    variable ped_an, ped_al: nat32
+    variable ped_r: ent64
+
+    función es_servicio(p: puntero a Proceso): bool
+        devolver wd_pid <> 0 y p.id = wd_pid
+    fin
+
+    ; el servicio se ha acabado: la tarjeta, sin «bus master» (que no siga
+    ; escribiendo en memoria que va a ser de otro); la memoria se le deja (si
+    ; es la pantalla del firmware, está en ella)
+    función suelta_wd(por: puntero a byte)
+        si tomado <> NADA entonces
+            pon_conf(tomado, 4, (conf(tomado, 4) yb 0xFFFB) ob (orden_antes yb 4))
+            escribir("WDDM: el servicio (", wd_pid, ") ", por, ": la tarjeta, sin «bus master»")
+            si wd_ancho <> 0 entonces escribir("; la pantalla se queda como está (nadie la manda ya al driver)") fin
+            escribir("\n")
+            tomado := NADA
+        fin
+        wd_pid := 0
+        si ped_estado = 1 o ped_estado = 2 entonces
+            ped_r := ENODEV
+            ped_estado := 3
+            señala(dirección(ped_hecho))
+        fin
+    fin
+
+    función mira_wd()
+        si wd_pid <> 0 y no pid_vivo(wd_pid) entonces suelta_wd("ha acabado") fin
+    fin
+
+    función vale(i: nat32): bool
+        devolver (clase_de(i) >> 16) = 0x03
+    fin
+
+    función busca_bdf(bus: nat32, df: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < pci_n hacer
+            si bus_de(i) = bus y disp_de(i) = df >> 3 y fun_de(i) = df yb 7 entonces devolver i fin
+            i := i + 1
+        fin
+        devolver NADA
+    fin
+
+    ; ---- la llamada 640 ----
+    ; 1 apuntarse y enjaularse; 2 leer la configuración PCI (bus, dispositivo
+    ; << 3 | función, registro); 3 escribir la del tomado (registro, valor);
+    ; 4 la tarjeta de pantalla k-ésima -> fabricante << 48 | aparato << 32 |
+    ; clase << 16 | bus << 8 | df; 5 tomarla (bus, df); 6 ver registros
+    ; (física, tamaño) -> dirección; 7 la BAR k (k, puntero a 3 nat64:
+    ; física o puerto, tamaño, 1 si es de E/S); 8 la memoria del DMA
+    ; (páginas, puntero a la física) -> dirección; 9 un puerto (puerto,
+    ; tamaño 1|2|4 con +8 si es escribir, valor) -> lo leído; 10 guardar un
+    ; archivo (nombre o 0: ARRANQUE.TXT; puntero, octetos); 11 la pantalla del
+    ; firmware si es de la tarjeta tomada (puntero a 4 nat64); 12 tomar la
+    ; pantalla o cambiarla (ancho, alto, páginas que reservar) -> dónde se ve;
+    ; 13 esperar (puntero a 6 nat32: lo sucio x0 y0 x1 y1 y el modo pedido;
+    ; ns) -> bits: 1 hay sucio, 2 piden un modo, 4 la consola (todo); 14
+    ; contestar al pedido (resultado); 16 decir los modos (puntero, cuántos
+    ; pares, puntero al nombre); 19 listo (0 bien; otro: no se ha podido).
+    ; De los programas: 15 el estado (puntero a 8 nat64, puntero a 128 nat32
+    ; de modos, puntero a 96 octetos del nombre); 17 pedir un modo (ancho,
+    ; alto) y esperar la respuesta.
+    público función hispa_wddm(p: puntero a Proceso, op: nat64, a: nat64, b: nat64, c: nat64, d: nat64): ent64
+        si op = 1 entonces devolver apunta_wd(p) fin
+        si op = 15 entonces devolver estado_wd(p, a, b, c) fin
+        si op = 17 entonces devolver pide_modo(p, nat32(a yb 0xFFFF), nat32(b yb 0xFFFF)) fin
+        mira_wd()
+        si no es_servicio(p) entonces devolver EPERM fin
+        según nat16(op yb 0xFFFF)
+            caso 2: devolver lee_wd(nat32(a), nat32(b), nat32(c))
+            caso 3: devolver pon_wd(nat32(a), nat32(b))
+            caso 4: devolver busca_wd(a)
+            caso 5: devolver toma_wd(nat32(a), nat32(b))
+            caso 6: devolver mapea_wd(p, a, b)
+            caso 7: devolver bar_wd(p, a, b)
+            caso 8: devolver arena_wd(p, a, b)
+            caso 9: devolver puerto_wd(nat32(a yb 0xFFFFFFFF), nat32(b yb 0xFF), nat32(c yb 0xFFFFFFFF))
+            caso 10: devolver guarda_wd(p, a, b, c)
+            caso 11: devolver firmware_wd(p, a)
+            caso 12: devolver pantalla_wd(p, nat32(a yb 0xFFFF), nat32(b yb 0xFFFF), c)
+            caso 13: devolver espera_wd(p, a, b)
+            caso 14: devolver contesta_wd(ent64(a))
+            caso 16: devolver modos_wd(p, a, b, c)
+            caso 19:
+                wd_listo := cierto
+                devolver 0
+            si no: devolver EINVAL
+        fin
+    fin
+
+    ; Solo el administrador (el WDDMD que lanza el núcleo) se apunta; y en ese
+    ; momento deja de serlo y queda enjaulado: lo que cargue después (el
+    ; .sys) ya no corre como administrador ni puede pedir al núcleo más que
+    ; lo de la jaula
+    función apunta_wd(p: puntero a Proceso): ent64
+        si no es_admin(p) entonces devolver EPERM fin
+        mira_wd()
+        si wd_pid <> 0 y wd_pid <> p.id entonces devolver EBUSY fin
+        wd_pid := p.id
+        wd_veces := wd_veces + 1
+        wd_listo := falso
+        n_modos := 0
+        nombre[0] := 0
+        p.jaula := 1
+        p.ruid := UID_JAULA
+        p.euid := UID_JAULA
+        p.suid := UID_JAULA
+        p.rgid := UID_JAULA
+        p.egid := UID_JAULA
+        p.sgid := UID_JAULA
+        p.n_grupos := 0
+        si gop_fís = 0 y hay() entonces
+            gop_fís := fb_física
+            gop_an := ancho_puntos()
+            gop_al := alto_puntos()
+            gop_salto := pant_salto()
+        fin
+        devolver 0
+    fin
+
+    función lee_wd(bus: nat32, df: nat32, r: nat32): ent64
+        si r > 0xFFC entonces devolver EINVAL fin
+        si ecam <> 0 y (bus < bus_ini o bus > bus_fin) entonces devolver ent64(0xFFFFFFFF) fin
+        si bus > 255 o df > 255 entonces devolver ent64(0xFFFFFFFF) fin
+        devolver ent64(lee32(bus, df >> 3, df yb 7, r))
+    fin
+
+    función pon_wd(r: nat32, v: nat32): ent64
+        si tomado = NADA o r > 0xFFC entonces devolver EINVAL fin
+        ; ni las BAR (0x10 a 0x27) ni la ROM (0x30): movidas, la tarjeta caería encima de otra cosa
+        si (r >= 0x10 y r <= 0x27) o (r >= 0x30 y r <= 0x33) entonces devolver EPERM fin
+        ; ni sus registros de MSI y MSI-X: con ellos el driver elegiría a qué
+        ; vector del procesador manda la tarjeta sus interrupciones (se quedan
+        ; apagadas: las interrupciones se sondean)
+        si cap_msi <> 0 y r + 3 >= cap_msi y r < cap_msi + 24 entonces devolver EPERM fin
+        si cap_msix <> 0 y r + 3 >= cap_msix y r < cap_msix + 12 entonces devolver EPERM fin
+        ; la orden: siempre con la memoria (la pantalla puede estar en la
+        ; tarjeta) y con la línea de interrupción tapada
+        si r yb 0xFFC = 4 entonces v := (v yb 0xFFFF) ob 0x402 fin
+        pon_conf(tomado, r yb 0xFFC, v)
+        devolver 0
+    fin
+
+    función busca_wd(k: nat64): ent64
+        variable i: nat32
+        variable n: nat64
+        n := 0
+        i := 0
+        mientras i < pci_n hacer
+            si vale(i) entonces
+                si n = k entonces
+                    devolver ent64((nat64(fab_de(i) yb 0x7FFF) << 48) ob (nat64(apa_de(i)) << 32) ob (nat64(clase_de(i) >> 8) << 16) ob (nat64(bus_de(i)) << 8) ob (nat64(disp_de(i)) << 3) ob nat64(fun_de(i)))
+                fin
+                n := n + 1
+            fin
+            i := i + 1
+        fin
+        devolver ENODEV
+    fin
+
+    ; una sola, de la clase 03; con la memoria y el «bus master» (el driver
+    ; hace DMA); la línea de interrupción, tapada (se sondea)
+    función toma_wd(bus: nat32, df: nat32): ent64
+        variable i: nat32
+        i := busca_bdf(bus, df)
+        si i = NADA entonces devolver ENODEV fin
+        si no vale(i) entonces devolver EPERM fin
+        si tomado <> NADA y tomado <> i entonces devolver EBUSY fin
+        si tomado <> i entonces orden_antes := conf(i, 4) yb 0xFFFF fin
+        tomado := i
+        cap_msi := capacidad(i, 0x05)
+        cap_msix := capacidad(i, 0x11)
+        ; MSI y MSI-X, apagadas (el bit de encendido de cada una)
+        si cap_msi <> 0 entonces pon_conf(i, cap_msi yb 0xFFC, conf(i, cap_msi yb 0xFFC) yb (nob nat32(0x10000 << ((cap_msi yb 3) * 8)))) fin
+        si cap_msix <> 0 entonces pon_conf(i, cap_msix yb 0xFFC, conf(i, cap_msix yb 0xFFC) yb (nob nat32(0x80000000))) fin
+        pon_conf(i, 4, (conf(i, 4) yb 0xFFFF) ob 0x406)
+        escribir("WDDM: el servicio (enjaulado, uid ", nat64(UID_JAULA), ") toma el aparato PCI ")
+        escribe_bdf(i)
+        escribir(" (")
+        hex4(fab_de(i))
+        escribir(":")
+        hex4(apa_de(i))
+        escribir("; la orden PCI ")
+        hex4(orden_antes)
+        escribir("); sin IOMMU: su DMA no está acotado\n")
+        devolver 0
+    fin
+
+    ; los registros [f, f + l): solo dentro de una BAR de memoria del tomado
+    función mapea_wd(p: puntero a Proceso, f: nat64, l: nat64): ent64
+        variable k: nat32
+        variable bf, bl, ini: nat64
+        si tomado = NADA entonces devolver EINVAL fin
+        ini := f yb (nob nat64(4095))
+        si f + l < f entonces devolver EINVAL fin
+        l := arriba(f + l) - ini
+        si l = 0 o l > 0x40000000 entonces devolver EINVAL fin
+        k := 0
+        mientras k < 6 hacer
+            bf := bar_mem(tomado, k)
+            bl := bar_largo(tomado, k)
+            si bf <> 0 y ini >= (bf yb (nob nat64(4095))) y ini + l <= arriba(bf + bl) entonces
+                devolver pon_en(p, ini, l, COMPARTIDA ob ESCRIBIR ob bit_nx() ob DISPOSITIVO ob PCD ob PWT)
+            fin
+            k := k + 1
+        fin
+        devolver EPERM
+    fin
+
+    función bar_wd(p: puntero a Proceso, k: nat64, v: nat64): ent64
+        variable t: arreglo [3] de nat64
+        si tomado = NADA o k >= 6 entonces devolver EINVAL fin
+        t[0] := bar_mem(tomado, nat32(k))
+        t[1] := 0
+        t[2] := 0
+        si t[0] <> 0 entonces
+            t[1] := bar_largo(tomado, nat32(k))
+        sino si bar_puerto(tomado, nat32(k)) <> 0 entonces
+            t[0] := bar_puerto(tomado, nat32(k))
+            t[1] := bar_largo(tomado, nat32(k))
+            t[2] := 1
+        fin
+        si no copia_a(p, v, nat64(dirección(t[0])), 24) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; la memoria del DMA: «págs» páginas seguidas (la primera vez; luego, el
+    ; mismo bloque), a ceros
+    función arena_wd(p: puntero a Proceso, págs: nat64, vf: nat64): ent64
+        variable f: nat64
+        si tomado = NADA entonces devolver EINVAL fin
+        si arena_fís = 0 entonces
+            si págs < 256 o págs > ARENA_MÁX entonces devolver EINVAL fin
+            f := pide_seguidos(págs, 512)
+            si f = 0 entonces devolver ENOMEM fin
+            arena_fís := f
+            arena_págs := págs
+        fin
+        ceros_k(virt(arena_fís), arena_págs * 4096)
+        f := arena_fís
+        si no copia_a(p, vf, nat64(dirección(f)), 8) entonces devolver EFAULT fin
+        f := arena_págs
+        si no copia_a(p, vf + 8, nat64(dirección(f)), 8) entonces devolver EFAULT fin
+        devolver pon_en(p, arena_fís, arena_págs * 4096, COMPARTIDA ob ESCRIBIR ob bit_nx() ob PRESTADA)
+    fin
+
+    ; un puerto: solo los de una BAR de E/S del tomado
+    función puerto_wd(pt: nat32, cómo: nat32, v: nat32): ent64
+        variable k, t: nat32
+        variable b: nat64
+        variable dentro: bool
+        si tomado = NADA entonces devolver EINVAL fin
+        t := cómo yb 7
+        si t <> 1 y t <> 2 y t <> 4 entonces devolver EINVAL fin
+        dentro := falso
+        k := 0
+        mientras k < 6 hacer
+            b := bar_puerto(tomado, k)
+            si b <> 0 y nat64(pt) >= b y nat64(pt) + t <= b + bar_largo(tomado, k) entonces dentro := cierto fin
+            k := k + 1
+        fin
+        si no dentro entonces devolver EPERM fin
+        wd_puertos := wd_puertos + 1
+        si cómo yb 8 <> 0 entonces
+            si t = 1 entonces sale8(pt, v yb 0xFF) sino si t = 2 entonces sale16(pt, v yb 0xFFFF) sino sale32(pt, v) fin
+            devolver 0
+        fin
+        si t = 1 entonces devolver ent64(entra8(pt)) fin
+        si t = 2 entonces devolver ent64(entra16(pt)) fin
+        devolver ent64(entra32(pt))
+    fin
+
+    ; un nombre de archivo que valga: WD..., de 3 a 12 letras (A-Z, 0-9, «.», «_», «-»)
+    función nombre_bien(t: puntero a byte): bool
+        variable i: nat32
+        si t[0] <> 'W' o t[1] <> 'D' entonces devolver falso fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            si no ((t[i] >= 'A' y t[i] <= 'Z') o (t[i] >= '0' y t[i] <= '9') o t[i] = '.' o t[i] = '_' o t[i] = '-') entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver i >= 3 y i <= 12
+    fin
+
+    función guarda_wd(p: puntero a Proceso, vn: nat64, v: nat64, n: nat64): ent64
+        variable nom: arreglo [16] de byte
+        variable k: puntero a byte
+        variable r: ent64
+        si vn = 0 entonces
+            si guarda_registro(cierto, "(sigue: el driver de gráficos del fabricante)") entonces devolver 0 fin
+            devolver ENODEV
+        fin
+        si texto_de(p, dirección(nom[0]), vn, 16) < 0 entonces devolver EFAULT fin
+        nom[15] := 0
+        si no nombre_bien(dirección(nom[0])) entonces devolver EINVAL fin
+        si n = 0 o n > GUARDA_MÁX entonces devolver EINVAL fin
+        k := reserva(n)
+        si k = nulo entonces devolver ENOMEM fin
+        si no copia_de(p, nat64(k), v, n) entonces
+            libera(k)
+            devolver EFAULT
+        fin
+        r := guarda_archivo(dirección(nom[0]), nat64(k), n)
+        libera(k)
+        si r = ent64(n) entonces wd_guardados := wd_guardados + 1 fin
+        devolver r
+    fin
+
+    ; la pantalla del firmware, si está en una BAR de la tarjeta tomada (si
+    ; no, ceros: es de otra tarjeta y no es cosa de este driver)
+    función firmware_wd(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [4] de nat64
+        variable k: nat32
+        variable bf: nat64
+        t[0] := 0
+        t[1] := 0
+        t[2] := 0
+        t[3] := 0
+        si tomado <> NADA y gop_fís <> 0 entonces
+            k := 0
+            mientras k < 6 hacer
+                bf := bar_mem(tomado, k)
+                si bf <> 0 y gop_fís >= bf y gop_fís < bf + bar_largo(tomado, k) entonces
+                    t[0] := gop_fís
+                    t[1] := nat64(gop_an)
+                    t[2] := nat64(gop_al)
+                    t[3] := nat64(gop_salto)
+                fin
+                k := k + 1
+            fin
+        fin
+        si no copia_a(p, v, nat64(dirección(t[0])), 32) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; El driver ha puesto el modo an x al: la pantalla del núcleo (la consola
+    ; y /dev/fb0) pasa a ser la superficie, de 32 bits por punto, que el
+    ; servicio ve de solo leer. La primera vez se reservan «págs» páginas
+    ; (para el modo mayor que vaya a poner); luego, la misma
+    función pantalla_wd(p: puntero a Proceso, an: nat32, al: nat32, págs: nat64): ent64
+        variable hace_falta: nat64
+        variable r: ent64
+        si tomado = NADA entonces devolver EINVAL fin
+        si an < 320 o al < 200 o an > 8192 o al > 8192 entonces devolver EINVAL fin
+        hace_falta := (nat64(an) * 4 * al + 4095) >> 12
+        si prim_fís = 0 entonces
+            si págs < hace_falta entonces págs := hace_falta fin
+            si págs > PRIM_MÁX entonces devolver EINVAL fin
+            prim_fís := pide_seguidos(págs, 512)
+            si prim_fís = 0 entonces devolver ENOMEM fin
+            prim_págs := págs
+            ceros_k(virt(prim_fís), prim_págs * 4096)
+        fin
+        si hace_falta > prim_págs entonces devolver ENOMEM fin
+        si prim_v = 0 o no es_servicio(p) entonces
+            r := pon_en(p, prim_fís, prim_págs * 4096, COMPARTIDA ob bit_nx() ob PRESTADA)
+            si r < 0 entonces devolver r fin
+            prim_v := nat64(r)
+        fin
+        si no pon_pantalla(prim_fís, an, al) entonces devolver EINVAL fin
+        wd_ancho := an
+        wd_alto := al
+        escribir("WDDM: la pantalla, por el driver del fabricante: ", an, "x", al, "\n")
+        devolver ent64(prim_v)
+    fin
+
+    ; el servicio espera a que haya algo que mandar al driver (o un pedido)
+    función espera_wd(p: puntero a Proceso, v: nat64, ns: nat64): ent64
+        variable t: arreglo [6] de nat32
+        variable r: ent64
+        si ns > 1000000000 entonces ns := 1000000000 fin
+        r := 0
+        t[4] := 0
+        t[5] := 0
+        si no toma_sucio(dirección(t[0])) entonces
+            si ped_estado <> 1 y ns <> 0 y modo_gráfico entonces
+                espera_plazo(dirección(sucio_suceso), ns)
+                si interrumpido(p) entonces devolver EINTR fin
+                si toma_sucio(dirección(t[0])) entonces r := 1 fin
+            fin
+        sino
+            r := 1
+        fin
+        si ped_estado = 1 entonces
+            t[4] := ped_an
+            t[5] := ped_al
+            ped_estado := 2
+            r := r ob 2
+        fin
+        si no modo_gráfico entonces r := r ob 4 fin
+        si no copia_a(p, v, nat64(dirección(t[0])), 24) entonces devolver EFAULT fin
+        devolver r
+    fin
+
+    función contesta_wd(r: ent64): ent64
+        si ped_estado <> 2 entonces devolver EINVAL fin
+        ped_r := r
+        ped_estado := 3
+        señala(dirección(ped_hecho))
+        devolver 0
+    fin
+
+    función modos_wd(p: puntero a Proceso, v: nat64, n: nat64, vn: nat64): ent64
+        si n > MODOS entonces n := MODOS fin
+        si n > 0 y no copia_de(p, nat64(dirección(modos[0])), v, n * 8) entonces devolver EFAULT fin
+        n_modos := nat32(n)
+        si vn <> 0 entonces
+            si texto_de(p, dirección(nombre[0]), vn, 96) < 0 entonces nombre[0] := 0 fin
+            nombre[95] := 0
+        fin
+        devolver 0
+    fin
+
+    ; (los programas) [0] el servicio (pid o 0), [1] el aparato (bus << 8 |
+    ; df, o -1), [2] el ancho puesto, [3] el alto, [4] cuántos modos, [5] las
+    ; veces que se ha apuntado, [6] archivos guardados, [7] puertos tocados
+    función estado_wd(p: puntero a Proceso, v: nat64, vm: nat64, vn: nat64): ent64
+        variable t: arreglo [8] de nat64
+        mira_wd()
+        t[0] := wd_pid
+        t[1] := nob nat64(0)
+        si tomado <> NADA entonces t[1] := (nat64(bus_de(tomado)) << 8) ob (nat64(disp_de(tomado)) << 3) ob nat64(fun_de(tomado)) fin
+        t[2] := 0
+        t[3] := 0
+        t[4] := 0
+        si wd_pid <> 0 entonces
+            t[2] := nat64(wd_ancho)
+            t[3] := nat64(wd_alto)
+            t[4] := nat64(n_modos)
+        fin
+        t[5] := wd_veces
+        t[6] := wd_guardados
+        t[7] := wd_puertos
+        si no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        si vm <> 0 y n_modos > 0 entonces
+            si no copia_a(p, vm, nat64(dirección(modos[0])), nat64(n_modos) * 8) entonces devolver EFAULT fin
+        fin
+        si vn <> 0 entonces
+            si no copia_a(p, vn, nat64(dirección(nombre[0])), 96) entonces devolver EFAULT fin
+        fin
+        devolver 0
+    fin
+
+    ; (los programas: Ajustes) pedir un modo de los que ofrece el driver y
+    ; esperar a que lo ponga (15 s como mucho). Lo puede pedir cualquier
+    ; programa menos un enjaulado (no se mira que sea el de la pantalla: un
+    ; usuario que entre por la red podría cambiarla; molesta, no rompe nada)
+    función pide_modo(p: puntero a Proceso, an: nat32, al: nat32): ent64
+        variable i: nat32
+        variable está: bool
+        variable r: ent64
+        mira_wd()
+        si wd_pid = 0 o wd_ancho = 0 entonces devolver ENODEV fin
+        si p.jaula <> 0 entonces devolver EPERM fin
+        está := falso
+        i := 0
+        mientras i < n_modos hacer
+            si modos[i * 2] = an y modos[i * 2 + 1] = al entonces está := cierto fin
+            i := i + 1
+        fin
+        si no está entonces devolver EINVAL fin
+        si an = wd_ancho y al = wd_alto entonces devolver 0 fin
+        cierra_mutex(dirección(ped_m))
+        rearma(dirección(ped_hecho))
+        ped_an := an
+        ped_al := al
+        ped_estado := 1
+        señala(dirección(sucio_suceso))
+        r := ETIMEDOUT
+        si espera_plazo(dirección(ped_hecho), 15000000000) y ped_estado = 3 entonces r := ped_r fin
+        ped_estado := 0
+        abre_mutex(dirección(ped_m))
+        devolver r
+    fin
+
+    función tiene_trozo(t: puntero a byte, trozo: puntero a byte): bool
+        variable i, j: nat32
+        i := 0
+        mientras t[i] <> 0 hacer
+            j := 0
+            mientras trozo[j] <> 0 y t[i + j] = trozo[j] hacer j := j + 1 fin
+            si trozo[j] = 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; ---- al arrancar ----
+    ; (Hispa64, después de la NVIDIA) con «wddm=DRIVER[,ANCHOxALTO][,prueba]
+    ; [,apagar][,charla]» en la línea del núcleo, o con el archivo WDDM.CFG en
+    ; la unidad (lo que deja el usuario al instalar un driver: WDDMD lo lee),
+    ; lanza WDDMD y lo espera: hasta que dice «listo» (tiene la pantalla, o no
+    ; ha podido) o 60 s; con «prueba» (las memorias del taller), hasta que
+    ; acaba (300 s como mucho). Con «apagar», devuelve cierto: Hispa64 apaga.
+    público función arranca_wddm(modo: puntero a byte): bool
+        variable i: nat32
+        variable orden: arreglo [240] de byte
+        variable pr: puntero a Proceso
+        variable t0, c, tope: nat64
+        variable prueba: bool
+        tomado := NADA
+        si modo[0] = 0 y busca_archivo("WDDM.CFG") < 0 entonces devolver falso fin
+        si busca_archivo("WDDMD") < 0 entonces
+            escribir("WDDM: no está el servicio WDDMD en la unidad\n")
+            devolver falso
+        fin
+        copia_k(nat64(dirección(orden[0])), nat64("WDDMD --servicio"), 17)
+        si modo[0] <> 0 entonces
+            orden[16] := ' '
+            i := 0
+            mientras modo[i] <> 0 y i < 200 hacer
+                orden[17 + i] := modo[i]
+                i := i + 1
+            fin
+            orden[17 + i] := 0
+        fin
+        prueba := tiene_trozo(modo, "prueba")
+        escribir("WDDM: se arranca el servicio («", dirección(orden[0]), "»)\n")
+        pr := lanza(dirección(orden[0]))
+        si pr = nulo entonces
+            escribir("WDDM: no se ha podido arrancar WDDMD: ", motivo, "\n")
+            devolver falso
+        fin
+        wd_arrancado := cierto
+        tope := 60000000000
+        si prueba entonces tope := 300000000000 fin
+        t0 := ahora_ns()
+        mientras no ha_acabado(pr) y (prueba o no wd_listo) y ahora_ns() - t0 < tope hacer duerme_ms(50) fin
+        t0 := (ahora_ns() - t0) div 1000000
+        si ha_acabado(pr) entonces
+            c := espera_proceso(pr)
+            escribir("WDDM: WDDMD ha acabado con el código ", c, " (en ", t0, " ms)\n")
+            mira_wd()
+        sino si wd_listo entonces
+            escribir("WDDM: el servicio está listo (en ", t0, " ms)\n")
+        sino
+            escribir("WDDM: WDDMD sigue después de ", t0 div 1000, " s: se sigue arrancando sin esperarlo\n")
+        fin
+        devolver tiene_trozo(modo, "apagar")
+    fin
+
+fin Wddm64.

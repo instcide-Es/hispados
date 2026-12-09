@@ -81,7 +81,7 @@ módulo Hispa64
     importar Acpica64
     importar Registro64
     importar Informe64                  ; [h64-real] el informe de los dispositivos
-    importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Nvidia64, Ip64, Tcp64, Red64, PrRed64
+    importar Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Prt64, Intel64, Rtl64, Virtio64, Usbred64, Wlan64, Nvidia64, Wddm64, Ip64, Tcp64, Red64, PrRed64
     importar Estado64
     importar Candados64                 ; [0.14.1] («prueba=candadoviejo»)
     importar Tun64, Cortaf64, Vigia64, DispSeg64     ; [tanda 7] la seguridad: el túnel, el cortafuegos, los avisos del antivirus
@@ -884,6 +884,25 @@ módulo Hispa64
         registro("(la prueba de la NVIDIA, acabada)")
         pon_color(14, 0)
         escribir("La prueba de la NVIDIA ha acabado: NVIDIA.TXT y ARRANQUE.TXT están en la unidad PRUEBAS de la memoria USB.\n")
+        pon_color(7, 0)
+        k := 20
+        mientras k > 0 hacer
+            escribir("\rEl equipo se apaga solo en ", k, " s ")
+            duerme_ms(1000)
+            k := k - 1
+        fin
+        escribir("\nSe apaga el equipo.\n")
+        al_apagar(cierto)
+        apaga_todo()
+        escribir("No se ha podido apagar: mantenga pulsado el botón de encendido unos segundos.\n")
+        mientras cierto hacer duerme_ms(1000) fin
+    fin
+
+    función apaga_tras_wddm()
+        variable k: nat32
+        registro("(la prueba del driver de gráficos del fabricante, acabada)")
+        pon_color(14, 0)
+        escribir("La prueba del driver de gráficos ha acabado: WDDM.TXT y ARRANQUE.TXT están en la unidad PRUEBAS de la memoria USB.\n")
         pon_color(7, 0)
         k := 20
         mientras k > 0 hacer
@@ -2155,6 +2174,7 @@ módulo Hispa64
 
     variable wifi_modo: arreglo [210] de byte    ; [etapa 13] «wifi=...»
     variable nvidia_modo: arreglo [210] de byte  ; [etapa 14] «nvidia=...»
+    variable wddm_modo: arreglo [210] de byte    ; [WDDM] «wddm=...»
 
     función principal(): byte
         variable temprana: bool
@@ -2313,6 +2333,13 @@ módulo Hispa64
         si no tiene("sinnvidia") y tic_va entonces
             valor_de("nvidia=", dirección(nvidia_modo[0]))
             si arranca_nvidia(dirección(nvidia_modo[0])) entonces apaga_tras_nvidia() fin
+        fin
+        ; [WDDM] el driver de gráficos del fabricante (un .sys de Windows): el
+        ; servicio WDDMD, enjaulado, con «wddm=DRIVER[,ANCHOxALTO][,prueba]
+        ; [,apagar]» o con WDDM.CFG en la unidad (sección 75); «sinwddm»: nunca
+        si no tiene("sinwddm") y tic_va entonces
+            valor_de("wddm=", dirección(wddm_modo[0]))
+            si arranca_wddm(dirección(wddm_modo[0])) entonces apaga_tras_wddm() fin
         fin
         ; [etapa 9] la red
         si no tiene("sinpruebas") y no tiene("sinred") y tic_va entonces pruebas_red() fin
