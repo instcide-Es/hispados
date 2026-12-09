@@ -385,6 +385,119 @@ static MS NTSTATUS cb_bien(void) { return STATUS_SUCCESS; }
 struct arg_rasgo { HANDLE h; ULONG cual; BOOLEAN encendida; };
 static MS NTSTATUS cb_rasgo(struct arg_rasgo *a) { if (a) { wd_traza("dxgk: el driver pregunta si está encendida la característica n.º %u de Windows: no", a->cual); a->encendida = 0; } return STATUS_SUCCESS; }
 
+/* La memoria que el driver pide por dxgkrnl (WDDM 2.4 en adelante; en Windows, además, queda puesta en el IOMMU):
+ * DxgkCbAllocateContiguousMemory es MmAllocateContiguousMemory y DxgkCbAllocatePagesForMdl, MmAllocatePagesForMdlEx.
+ * Aquí salen de la arena: memoria fija, seguida y con su dirección física (la que da MmGetPhysicalAddress). El «asa»
+ * que se devuelve para soltarla es la propia memoria (o su MDL). Sin IOMMU: «ponerla en el IOMMU» es no hacer nada.
+ * (Visto en el Asus GL553V: tras leer la ROM, el driver de NVIDIA pide dos trozos seguidos; sin ellos, C000009A.) */
+struct arg_seguida { SIZE_T n; FISICA baja, alta, borde; ULONG cache; ULONG r_; HANDLE asa; PVOID memoria; };          /* DXGKARGCB_ALLOCATECONTIGUOUSMEMORY: 56 */
+struct arg_mdl_pide { FISICA baja, alta, salta; SIZE_T n; ULONG cache, marcas; HANDLE asa; MDL *mdl; };               /* DXGKARGCB_ALLOCATEPAGESFORMDL: 56 */
+struct arg_mdl_iommu { MDL *mdl; HANDLE asa; };                                                                       /* DXGKARGCB_MAPMDLTOIOMMU */
+_Static_assert(sizeof(struct arg_seguida) == 56 && offsetof(struct arg_seguida, asa) == 40, "DXGKARGCB_ALLOCATECONTIGUOUSMEMORY");
+_Static_assert(sizeof(struct arg_mdl_pide) == 56 && offsetof(struct arg_mdl_pide, asa) == 40, "DXGKARGCB_ALLOCATEPAGESFORMDL");
+static unsigned mem_dichas; static uint64_t mem_seguida_total, mem_mdl_total; static unsigned mem_seguida_n, mem_mdl_n;
+static MS NTSTATUS cb_seguida(HANDLE h, struct arg_seguida *a)
+{
+    if (!a) return STATUS_INVALID_PARAMETER;
+    a->asa = NULL; a->memoria = NULL;
+    if (!a->n) return STATUS_INVALID_PARAMETER;
+    SIZE_T n = (a->n + 0xFFF) & ~(SIZE_T)0xFFF;
+    unsigned char *p = nt_mem_seguida(n, a->baja, a->alta);
+    if (mem_dichas < 24 || !p) {
+        mem_dichas++;
+        wd_di("dxgk: el driver pide %llu octetos de memoria seguida (DxgkCbAllocateContiguousMemory; física entre %llXh y %llXh, sin cruzar %llXh, caché %u): %s%llXh",
+              (unsigned long long)a->n, (unsigned long long)a->baja, (unsigned long long)a->alta, (unsigned long long)a->borde, a->cache,
+              p ? "se le da, en la física " : "NO HAY: ", p ? (unsigned long long)maq->fisica(p) : 0ull);
+    }
+    if (!p) return STATUS_NO_MEMORY;
+    memset(p, 0, n);
+    mem_seguida_total += n; mem_seguida_n++;
+    a->asa = p; a->memoria = p;
+    return STATUS_SUCCESS;
+}
+static MS NTSTATUS cb_seguida_suelta(HANDLE h, HANDLE *a)
+{
+    if (!a || !*a) return STATUS_INVALID_PARAMETER;
+    if (wd_charla >= 2) wd_di("dxgk: el driver suelta memoria seguida (DxgkCbFreeContiguousMemory, %p)", *a);
+    nt_mem_seguida_suelta(*a);
+    return STATUS_SUCCESS;
+}
+static MS NTSTATUS cb_mdl_pide(HANDLE h, struct arg_mdl_pide *a)
+{
+    if (!a) return STATUS_INVALID_PARAMETER;
+    a->asa = NULL; a->mdl = NULL;
+    MDL *m = a->n ? nt_mdl_pide(a->baja, a->alta, a->n) : NULL;
+    if (mem_dichas < 24 || !m) {
+        mem_dichas++;
+        wd_di("dxgk: el driver pide %llu octetos en páginas con su lista (DxgkCbAllocatePagesForMdl; física entre %llXh y %llXh, marcas %Xh): %s",
+              (unsigned long long)a->n, (unsigned long long)a->baja, (unsigned long long)a->alta, a->marcas, m ? "se le dan" : "NO HAY");
+    }
+    if (!m) return STATUS_NO_MEMORY;
+    mem_mdl_total += m->ByteCount; mem_mdl_n++;
+    a->asa = m; a->mdl = m;
+    return STATUS_SUCCESS;
+}
+static MS NTSTATUS cb_mdl_suelta(HANDLE h, HANDLE *a)
+{
+    if (!a || !*a) return STATUS_INVALID_PARAMETER;
+    nt_mdl_suelta(*a);
+    return STATUS_SUCCESS;
+}
+static MS NTSTATUS cb_mdl_iommu(HANDLE h, struct arg_mdl_iommu *a)
+{
+    if (!a || !a->mdl) return STATUS_INVALID_PARAMETER;
+    static int dicho; if (!dicho++) wd_di("dxgk: el driver pide poner una lista de páginas en el IOMMU (DxgkCbMapMdlToIoMmu): aquí no lo hay; las direcciones de la tarjeta son las físicas");
+    a->asa = a->mdl;
+    return STATUS_SUCCESS;
+}
+static MS NTSTATUS cb_mdl_iommu_quita(HANDLE h, HANDLE *a) { return STATUS_SUCCESS; }
+/* DxgkCbReportDiagnostic: el driver manda un informe para el diagnóstico de Windows; no hay quien lo guarde: «recibido» */
+static MS NTSTATUS cb_informe(HANDLE h, ULONG *cabecera)
+{
+    static int veces; if (veces++ < 3) wd_di("dxgk: el driver manda un informe de diagnóstico (DxgkCbReportDiagnostic, de la clase %u): no hay quien lo guarde; se le da por recibido", cabecera ? cabecera[0] : 0);
+    return STATUS_SUCCESS;
+}
+/* cuánta memoria ha pedido el driver por dxgkrnl, para el resumen */
+void dx_memoria_resumen(void)
+{
+    if (mem_seguida_n || mem_mdl_n)
+        wd_di("dxgk: memoria pedida por el driver a dxgkrnl: %u trozos seguidos (%llu KB) y %u listas de páginas (%llu KB)", mem_seguida_n,
+              (unsigned long long)(mem_seguida_total >> 10), mem_mdl_n, (unsigned long long)(mem_mdl_total >> 10));
+}
+/* (wddmd --prueba) lo de arriba, sin driver: con una arena de mentira de física conocida */
+static FISICA pr_fisica(const void *v) { return 0x19C00000ull + (FISICA)((const unsigned char *)v - maq->arena); }
+int dx_prueba(void)
+{
+    static struct maquina m; size_t tam = 8u << 20; int mal = 0;
+    m.arena = aligned_alloc(4096, tam); if (!m.arena) return 1;
+    memset(m.arena, 0xEE, tam); m.arena_n = tam; m.trozo_seguido = tam; m.fisica = pr_fisica; m.nombre = "de prueba"; maq = &m;
+#define MIRA(c, t) do { if (c) wd_di("  bien: %s", t); else { wd_di("  MAL: %s", t); mal++; } } while (0)
+    struct arg_seguida a = { .n = 0x12345, .alta = 0xFFFFFFFFull, .cache = 1 };
+    NTSTATUS r = cb_seguida(asa_, &a); unsigned char *p = a.memoria;
+    MIRA(r == STATUS_SUCCESS && p && a.asa == p && !((uintptr_t)p & 0xFFF) && p >= m.arena && p + 0x13000 <= m.arena + tam && p[0] == 0 && p[0x12FFF] == 0 && MmGetPhysicalAddress(p) == 0x19C00000ull + (FISICA)(p - m.arena),
+         "DxgkCbAllocateContiguousMemory: memoria de la arena, en páginas enteras, a ceros y con su dirección física");
+    struct arg_seguida b = { .n = 4096, .alta = 0xFFFFFFFFull }; r = cb_seguida(asa_, &b);
+    MIRA(r == STATUS_SUCCESS && b.memoria && b.memoria != a.memoria, "DxgkCbAllocateContiguousMemory: un segundo trozo, distinto");
+    struct arg_seguida c = { .n = 4096, .alta = 0xFFFFFFull }; r = cb_seguida(asa_, &c);
+    MIRA(r == STATUS_NO_MEMORY && !c.memoria && !c.asa, "DxgkCbAllocateContiguousMemory: por debajo de 16 MB no hay (la arena está más arriba): se le dice que no hay memoria");
+    struct arg_seguida d = { .n = 64u << 20 }; r = cb_seguida(asa_, &d);
+    MIRA(r == STATUS_NO_MEMORY && !d.memoria, "DxgkCbAllocateContiguousMemory: más de lo que queda: que no hay memoria");
+    size_t usado = ar_usado();
+    struct arg_mdl_pide e = { .alta = 0xFFFFFFFFull, .n = 3 * 4096 + 1 }; r = cb_mdl_pide(asa_, &e);
+    MIRA(r == STATUS_SUCCESS && e.mdl && e.asa == e.mdl && e.mdl->ByteCount == 4 * 4096 && ((uint64_t *)(e.mdl + 1))[1] == ((uint64_t *)(e.mdl + 1))[0] + 1 && ((uint64_t *)(e.mdl + 1))[0] >= 0x19C00,
+         "DxgkCbAllocatePagesForMdl: 4 páginas con su lista de marcos físicos");
+    struct arg_mdl_iommu f = { .mdl = e.mdl }; r = cb_mdl_iommu(asa_, &f);
+    MIRA(r == STATUS_SUCCESS && f.asa, "DxgkCbMapMdlToIoMmu: sin IOMMU, bien sin hacer nada");
+    HANDLE q = e.asa; r = cb_mdl_suelta(asa_, &q);
+    MIRA(r == STATUS_SUCCESS && ar_usado() == usado, "DxgkCbFreePagesFromMdl: devueltas a la arena");
+    q = a.asa; r = cb_seguida_suelta(asa_, &q); q = b.asa; NTSTATUS r2 = cb_seguida_suelta(asa_, &q);
+    MIRA(r == STATUS_SUCCESS && r2 == STATUS_SUCCESS && ar_usado() == 0, "DxgkCbFreeContiguousMemory: devuelta, y la arena queda vacía");
+#undef MIRA
+    mem_dichas = 0; mem_seguida_total = mem_mdl_total = 0; mem_seguida_n = mem_mdl_n = 0;
+    free(m.arena); maq = NULL;
+    return mal;
+}
+
 /* Lo demás de la tabla: cada hueco, un tropiezo con su número, para saber
  * cuál pide un driver nuevo. */
 static const char *const cb_nombre[] = { "EvalAcpiMethod", "GetDeviceInformation", "IndicateChildStatus", "MapMemory", "QueueDpc", "QueryServices",
@@ -423,6 +536,8 @@ static void prepara_interfaz(ULONG version)
     nucleo.f[14] = cb_avisa_int; nucleo.f[15] = cb_avisa_dpc; nucleo.f[16] = cb_vidpn;
     nucleo.f[19] = cb_etw;      nucleo.f[25] = cb_arranque;
     nucleo.f[42] = cb_arranque2; nucleo.f[56] = cb_rasgo;
+    nucleo.f[44] = cb_seguida;  nucleo.f[45] = cb_seguida_suelta; nucleo.f[46] = cb_mdl_pide; nucleo.f[47] = cb_mdl_suelta;
+    nucleo.f[52] = cb_mdl_iommu; nucleo.f[53] = cb_mdl_iommu_quita; nucleo.f[54] = cb_informe;
     nucleo.f[23] = cb_bien;     nucleo.f[24] = cb_bien;     nucleo.f[27] = cb_bien;     nucleo.f[28] = cb_bien;   /* la energía por componentes: «vale» */
     /* cuánta tabla se enseña, según la versión de la interfaz del driver */
     int n = version < 0x300E ? 21 : version < 0x4002 ? 30 : version < 0x5023 ? 31 : version < 0x6003 ? 37 : version < 0x700A ? 39 :

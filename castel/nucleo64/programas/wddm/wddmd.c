@@ -282,7 +282,7 @@ arranca:
         r = wd_completo(&im, may, con_inf ? inf : NULL);
         pe_usadas(&im);
         nt_reg_resumen();
-        nt_acpi_resumen();
+        nt_acpi_resumen(); dx_memoria_resumen();
         wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen);
         wd_guarda();
         if (!r) wd_completo_para();
@@ -384,7 +384,7 @@ int main(int argc, char **argv)
     }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--servicio")) return servicio(i + 1 < argc ? argv[i + 1] : NULL);
-        else if (!strcmp(argv[i], "--prueba")) { nt_inicia(); int r = nt_prueba(); wd_di("RESULTADO de --prueba: %s", r ? "MAL" : "bien"); return r != 0; }
+        else if (!strcmp(argv[i], "--prueba")) { nt_inicia(); int r = nt_prueba(); r += dx_prueba(); wd_di("RESULTADO de --prueba: %s", r ? "MAL" : "bien"); return r != 0; }
         else if (!strcmp(argv[i], "--mira")) mira = 1;
         else if (!strcmp(argv[i], "--mira=todo")) mira = 2;
         else if (!strcmp(argv[i], "--espera")) espera = 1;
@@ -440,7 +440,7 @@ int main(int argc, char **argv)
         wd_tarjeta(servicio, inf, 0, 0);
     }
     { int r = dx_arranca(&im, servicio);
-      if (r == 1) { r = wd_completo(&im, servicio, inf); pe_usadas(&im); nt_reg_resumen(); nt_acpi_resumen(); wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen); if (!r) wd_completo_para(); wd_di(r ? "MAL" : "LISTO"); if (soy_init) { sync(); reboot(RB_POWER_OFF); } return r ? 1 : 0; }
+      if (r == 1) { r = wd_completo(&im, servicio, inf); pe_usadas(&im); nt_reg_resumen(); nt_acpi_resumen(); dx_memoria_resumen(); wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen); if (!r) wd_completo_para(); wd_di(r ? "MAL" : "LISTO"); if (soy_init) { sync(); reboot(RB_POWER_OFF); } return r ? 1 : 0; }
       if (r) { pe_usadas(&im); goto mal; } }
 
     struct modo m[64]; int n = dx_modos(m, 64);

@@ -143,6 +143,31 @@ static ACPI_HANDLE destino(const struct wa_pedido *p, ACPI_HANDLE ap)
 static ACPI_OBJECT obj[MAX_OBJ];
 static unsigned n_obj;
 
+/* ¿son [d, d + largo) argumentos bien hechos, uno detrás de otro y hasta el final? (para saber si lo de dentro de un
+ * «paquete» es de verdad una lista de argumentos) */
+static int es_lista(const unsigned char *d, unsigned largo, int hondo)
+{
+	unsigned pos = 0;
+
+	if (hondo > HONDO)
+		return 0;
+	while (pos < largo) {
+		unsigned tipo, l, ocupa;
+
+		if (largo - pos < 8)
+			return 0;
+		tipo = d[pos] | (unsigned)d[pos + 1] << 8;
+		l = d[pos + 2] | (unsigned)d[pos + 3] << 8;
+		ocupa = l + 4 < 8 ? 8 : l + 4;
+		if (ocupa > largo - pos)
+			return 0;
+		if (tipo == 0 ? (l != 4 && l != 8) : tipo == 1 ? (l == 0 || d[pos + 4 + l - 1] != 0) : tipo > 3)
+			return 0;
+		pos += ocupa;
+	}
+	return 1;
+}
+
 /* «n» argumentos en [d, d + largo): los deja en o[0..n); 0 si están mal */
 static int a_objetos(const unsigned char *d, unsigned largo, unsigned n, ACPI_OBJECT *o, int hondo)
 {
@@ -184,6 +209,17 @@ static int a_objetos(const unsigned char *d, unsigned largo, unsigned n, ACPI_OB
 			unsigned q = 0, cuantos = 0;
 			ACPI_OBJECT *dentro;
 
+			/* Un «paquete» cuyo contenido NO es una lista de argumentos: octetos sueltos. Así manda el
+			 * driver de NVIDIA el cuarto argumento de _DSM (tipo 3, largo 4 y los 4 octetos: lo que hace
+			 * el ejemplo de Microsoft para _DSM), y los _DSM de los portátiles lo leen como un búfer
+			 * (CreateField, ToInteger). Se da como búfer. (Visto en el Asus GL553V: los 10 _DSM del
+			 * driver daban «el pedido no vale».) */
+			if (l && !es_lista(d + pos + 4, l, hondo + 1)) {
+				o[i].Type = ACPI_TYPE_BUFFER;
+				o[i].Buffer.Length = l;
+				o[i].Buffer.Pointer = (UINT8 *)(d + pos + 4);
+				break;
+			}
 			if (hondo >= HONDO)
 				return 0;
 			while (q < l) {

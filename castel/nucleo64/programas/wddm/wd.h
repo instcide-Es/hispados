@@ -129,6 +129,8 @@ NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_P
 NTSTATUS nt_acpi_pedido(ULONG codigo, const void *ent, ULONG nent, void *sal, ULONG cabe, ULONG_PTR *puesto, const char *por);   /* como lo manda el driver: entrada y salida aparte */
 int  nt_acpi_aparato(void);
 void nt_acpi_resumen(void);
+void dx_memoria_resumen(void);                         /* la memoria que el driver ha pedido por dxgkrnl, en una línea */
+int  dx_prueba(void);                                  /* (--prueba) las de dxgkrnl sin driver: cuántas mal */
 void nt_reg_resumen(void);
 void nt_acpi_prueba(void);
 /* lo dicho, guardado en memoria; wd_guarda lo deja en WDDM.TXT (maq->guarda) */

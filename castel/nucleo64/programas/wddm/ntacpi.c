@@ -117,8 +117,7 @@ static NTSTATUS hijos(unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puest
     b.p.marcas = (marcas & 2 ? WA_H_TODOS : WA_H_INMEDIATOS);
     if ((marcas & 4) && lnom >= 4 && nent >= 16) { b.p.marcas |= WA_H_FILTRO; memcpy(b.p.metodo, t + 12, 4); }
     if (pide()) return STATUS_OBJECT_NAME_NOT_FOUND;
-    wd_traza("acpi: los hijos (marcas %u%s%.4s; el driver da sitio para %u octetos): %u, %u octetos (estado %u)", marcas, b.p.marcas & WA_H_FILTRO ? ", filtro " : "",
-             b.p.marcas & WA_H_FILTRO ? b.p.metodo : "", cabe, b.p.cuenta, b.p.n_sal, b.p.estado);
+
     if (b.p.estado != WA_BIEN && b.p.estado != WA_NO_CABE) return STATUS_OBJECT_NAME_NOT_FOUND;
     if (cabe < 8) return STATUS_BUFFER_TOO_SMALL;
     /* las rutas, sin el relleno (como las da Windows) */
@@ -135,6 +134,9 @@ static NTSTATUS hijos(unsigned char *t, ULONG nent, ULONG cabe, ULONG_PTR *puest
         pos += 8 + l;
     }
     if (cuenta) dicho = 1;
+    /* (lo del núcleo trae las rutas con su relleno, «\_SB_.PCI0»; al driver van sin él, como las da Windows: por eso ocupan menos) */
+    wd_traza("acpi: los hijos (marcas %u%s%.4s; el driver da sitio para %u octetos): %u; al driver le ocupan %u octetos con la cabecera (del núcleo vienen %u, con el relleno de los nombres; estado %u)",
+             marcas, b.p.marcas & WA_H_FILTRO ? ", filtro " : "", b.p.marcas & WA_H_FILTRO ? b.p.metodo : "", cabe, b.p.cuenta, 8 + ns, b.p.n_sal, b.p.estado);
     apunta("hijo", 1, ns);
     memcpy(t, "AeiG", 4);
     if (b.p.estado == WA_NO_CABE || cabe < 8 + ns) {
@@ -271,11 +273,11 @@ NTSTATUS nt_acpi_pedido(ULONG codigo, const void *ent, ULONG nent, void *sal, UL
     int es_rom = nent >= 8 && !memcmp(t + 4, "_ROM", 4);
     int decir = wd_charla && (dichos < 40 || wd_charla >= 2) && !(es_rom && dichos > 6 && wd_charla < 2);
     if (decir) {
-        char h[200] = ""; unsigned k = 0;
-        for (ULONG i = 0; i < nent && i < 48 && k + 4 < sizeof h; i++) k += (unsigned)snprintf(h + k, sizeof h - k, " %02X", t[i]);
+        char h[400] = ""; unsigned k = 0;
+        for (ULONG i = 0; i < nent && i < 96 && k + 4 < sizeof h; i++) k += (unsigned)snprintf(h + k, sizeof h - k, " %02X", t[i]);
         wd_di("acpi: >> pedido %Xh (%s): entrada de %u octetos («%c%c%c%c»):%s%s; salida: %s, sitio para %u octetos", codigo, por, nent,
               t[0] >= 0x20 && t[0] < 0x7F ? t[0] : '?', t[1] >= 0x20 && t[1] < 0x7F ? t[1] : '?', t[2] >= 0x20 && t[2] < 0x7F ? t[2] : '?', t[3] >= 0x20 && t[3] < 0x7F ? t[3] : '?',
-              h, nent > 48 ? "..." : "", !sal ? "NO HAY" : sal == ent ? "la misma memoria que la entrada" : "aparte", cabe);
+              h, nent > 96 ? "..." : "", !sal ? "NO HAY" : sal == ent ? "la misma memoria que la entrada" : "aparte", cabe);
     }
     NTSTATUS r = nt_acpi(codigo, t, nent, sal ? sitio : 0, puesto);
     if (*puesto > sitio) *puesto = sitio;
@@ -351,6 +353,15 @@ void nt_acpi_prueba(void)
     memset(t, 0, sizeof t); memcpy(t, "AeiC_DSM", 8); p32(t + 8, sizeof dsm); p32(t + 12, 4); memcpy(t + 16, dsm, sizeof dsm);
     r = nt_acpi(0x32C004, t, 16 + sizeof dsm, sizeof t, &puesto);
     wd_di("acpi: prueba: _DSM: %08X, %lu octetos, cuántos %u; tipo %u, largo %u: %02X %02X %02X %02X", (unsigned)r, (unsigned long)puesto, l32(t + 8), l16(t + 12), l16(t + 14), t[16], t[17], t[18], t[19]);
+    {   /* _DSM como lo manda el driver de NVIDIA: 116 octetos de entrada (de argumentos, 44), el cuarto argumento un
+         * «paquete» (tipo 3) de largo 4 con 4 octetos sueltos, y la salida aparte con sitio para 4124 */
+        static unsigned char e[116], sal[4124];
+        memset(e, 0, sizeof e); memcpy(e, "AeiC_DSM", 8); p32(e + 8, 0x2C); p32(e + 12, 4); memcpy(e + 16, dsm, sizeof dsm); e[16 + 36] = 3;
+        memset(sal, 0xEE, sizeof sal);
+        r = nt_acpi_pedido(0x32C004, e, sizeof e, sal, sizeof sal, &puesto, "la prueba");
+        wd_di("acpi: prueba: _DSM como lo manda el driver de NVIDIA (el cuarto argumento, tipo 3 con 4 octetos sueltos): %08X, %lu octetos, cabecera %.4s, largo %u, cuántos %u; tipo %u, largo %u: %02X %02X %02X %02X; detrás %s",
+              (unsigned)r, (unsigned long)puesto, (const char *)sal, l32(sal + 4), l32(sal + 8), l16(sal + 12), l16(sal + 14), sal[16], sal[17], sal[18], sal[19], sal[20] == 0xEE ? "no se toca" : "SE HA ESCRITO");
+    }
     /* _ROM: desde 0, 4096; y luego desde 4096 */
     unsigned suma = 0, total = 0;
     for (unsigned de = 0; de < 16384; de += 4096) {

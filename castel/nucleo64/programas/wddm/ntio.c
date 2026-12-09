@@ -82,6 +82,20 @@ static MS void MmFreePagesFromMdl(MDL *m)
     uint64_t *marco = (uint64_t *)(m + 1);
     if (m->ByteCount) ar_suelta(fis_a_virt(marco[0] << 12));
 }
+/* (para dxgk.c: DxgkCbAllocateContiguousMemory y DxgkCbAllocatePagesForMdl son las mismas de arriba, por dxgkrnl) */
+PVOID nt_mem_seguida(SIZE_T n, FISICA baja, FISICA alta)
+{
+    unsigned char *p = MmAllocateContiguousMemorySpecifyCache(n, 0, alta, 0, 0);
+    if (p && baja && maq->fisica(p) < baja) {
+        wd_di("nt: el driver pide %llu octetos seguidos por encima de %llXh y la memoria que hay está más abajo: no se le da", (unsigned long long)n, (unsigned long long)baja);
+        ar_suelta(p); return NULL;
+    }
+    return p;
+}
+void nt_mem_seguida_suelta(PVOID p) { ar_suelta(p); }
+MDL *nt_mdl_pide(FISICA baja, FISICA alta, SIZE_T n) { return MmAllocatePagesForMdlEx(baja, alta, 0, n, 0, 0); }
+void nt_mdl_suelta(MDL *m) { if (m) { MmFreePagesFromMdl(m); free(m); } }
+
 /* poner a la vista las páginas de una MDL: aquí solo se puede si son
  * nuestras (de la arena) o registros de la tarjeta, y van seguidas */
 static PVOID mdl_a_la_vista(MDL *m)

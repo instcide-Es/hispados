@@ -65,6 +65,10 @@ MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, 
 MS PVOID ExAllocatePoolWithTag(int tipo, SIZE_T n, ULONG marca);
 MS void ExFreePoolWithTag(PVOID p, ULONG marca);
 MS FISICA MmGetPhysicalAddress(PVOID v);
+PVOID nt_mem_seguida(SIZE_T n, FISICA baja, FISICA alta);   /* memoria seguida de la arena, con su física entre esas dos (0: da igual); NULL si no hay */
+void nt_mem_seguida_suelta(PVOID p);
+MDL *nt_mdl_pide(FISICA baja, FISICA alta, SIZE_T n);       /* páginas (seguidas) con su MDL */
+void nt_mdl_suelta(MDL *m);
 
 /* las tablas de lo que exporta cada archivo: nombre, función y si es «de
  * compromiso» (contesta algo inofensivo sin hacer de verdad lo que hace

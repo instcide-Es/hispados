@@ -69,6 +69,12 @@ if (cd "$RAIZ" && make -s build/acpi_sim) > "$T/make.txt" 2>&1; then
     [ "$NH" -gt 10 ] && [ "$NA" = 1 ] && h '^WDDM hijo [0-9]*: marcas=0 \[\\_SB_.PCI0.PEG0.PEGP._ROM\]' b && h '^WDDM hijo [0-9]*: marcas=0 \[\\_SB_.PCI0.PEG0.PEGP._DSM\]' b \
         && ok "los hijos de la GTX 1050 del Asus: $NH objetos (él mismo y sus métodos y nombres, entre ellos _ROM y _DSM); con cosas dentro, solo él" \
         || ko "las tablas del Asus: $(grep -a '^WDDM aparato\|^WDDM _DSM:\|^WDDM _ROM' "$T/sim-b.txt" | cut -c1-90 | paste -sd '|')"
+    # (lo visto en la prueba WDDM-NVIDIA-3: los 10 _DSM del driver daban «el pedido no vale»)
+    h '^WDDM _DSM con el cuarto argumento como lo manda el driver (tipo 3, 4 octetos sueltos): estado=0 cuenta=1 octetos=8 tipo=2 largo=4 .*: 02 00 04 00 73 00 05 00' b \
+        && h '^WDDM _DSM del driver, identificador 5: estado=0 cuenta=1 octetos=8 tipo=2 largo=4 ' b && h '^WDDM _DSM del driver, identificador 8: estado=0 cuenta=1 octetos=8 tipo=2 largo=4 ' b \
+        && [ "$(grep -a -c '^WDDM _DSM del driver, identificador [1-9]: estado=0 cuenta=1 octetos=8 ' "$T/sim-b.txt")" = 9 ] \
+        && ok "los _DSM del Asus como los manda el driver de NVIDIA (el cuarto argumento, un «paquete» de 4 octetos sueltos), función 0 de sus 9 identificadores: contestan todos (4 con su máscara de funciones; los demás, «no lo llevo»)" \
+        || ko "los _DSM del driver: $(grep -a '^WDDM _DSM con\|^WDDM _DSM del driver' "$T/sim-b.txt" | grep -a -v 'estado=0' | cut -c1-80 | paste -sd '|')"
 else
     echo "  (sin build/acpi_sim: hace falta el gcc de 32 bits; se salta: $(tail -1 "$T/make.txt" | cut -c1-120))"
 fi
@@ -116,6 +122,8 @@ if [ -n "$DRV" ]; then
         && ok "_DOD (32C004h, «AeiB»): el paquete, abierto en sus 2 enteros (100h y 110h), como lo da Windows" || ko "_DOD: $(p _DOD)"
     hay '^wddm: acpi: prueba: _DSM: 00000000, 20 octetos, cuántos 1; tipo 2, largo 4: 73 00 05 00$' \
         && ok "_DSM («AeiC», 4 argumentos: identificador, revisión, función y un búfer): devuelve su búfer de 4" || ko "_DSM: $(p '_DSM:')"
+    hay '^wddm: acpi: prueba: _DSM como lo manda el driver de NVIDIA (el cuarto argumento, tipo 3 con 4 octetos sueltos): 00000000, 20 octetos, cabecera AeoB, largo 20, cuántos 1; tipo 2, largo 4: 73 00 05 00; detrás no se toca$' \
+        && ok "_DSM como lo manda el driver de NVIDIA (el cuarto argumento, un «paquete» de 4 octetos sueltos: se da como búfer): contesta, en una respuesta «AeoB» de 20 octetos" || ko "_DSM como el driver: $(p '_DSM como')"
     hay '^wddm: acpi: prueba: _ROM: 6000 octetos leídos, suma [0-9A-F]* ' && hay '^wddm: acpi: la ROM de la tarjeta leída por _ROM: hasta 6000 octetos .* empieza por AA55 (la firma de una ROM: bien)$' \
         && ok "_ROM: la ROM entera (6000 octetos) a trozos de 4 KB, con su firma 55 AA" || ko "_ROM: $(p _ROM)"
     hay '^wddm: acpi: prueba: _DCS del hijo DD01, por su ruta entera: 00000000, 20 octetos, valor 1Fh$' && ok "un método de un hijo por su ruta entera (32C018h, «AeiA»): _DCS de DD01" || ko "el hijo: $(p '_DCS')"
