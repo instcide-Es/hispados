@@ -104,12 +104,30 @@ void sim_clavado(void)
 	exit(77);
 }
 
+/* (SONIDO-SOF) el firmware SOF: el servicio lo busca en X:\FIRMWARE, \FIRMWARE y \HISPA\FIRMWARE; aquí solo está en la tercera (SOF-BYT.RI en LPE_SIM_DIR) */
+int sim_archivo_ruta(const char *ruta, void *d, u32 cabe)
+{
+	if (strncmp(ruta, "\\HISPA\\FIRMWARE\\", 16))
+		return -1;
+	return sim_archivo(ruta + 16, d, cabe, 0);
+}
+
 /* ---- la memoria ---- */
 static u8 dram[ANILLO], dram_l[4096], ram[ANILLO], ram_l[4096];
 #define DIR_DRAM 0xFF300000u
 #define DIR_DRAM_L 0xFF310000u
 #define DIR_RAM 0x01230000u
 #define DIR_RAM_L 0x01250000u
+
+/* (SONIDO-SOF) la memoria del equipo, por su dirección física (lo que ve el DMA del DSP) */
+u8 *sim_ram_en(u32 dir, u32 n)
+{
+	if (dir >= DIR_RAM && dir - DIR_RAM <= ANILLO - n && n <= ANILLO)
+		return ram + (dir - DIR_RAM);
+	if (dir >= DIR_RAM_L && dir - DIR_RAM_L <= 4096 - n && n <= 4096)
+		return ram_l + (dir - DIR_RAM_L);
+	return 0;
+}
 
 u8 *sim_memoria(int cual, u32 *dir)
 {
@@ -458,6 +476,115 @@ static void pasa(struct tarjeta *t, u32 us)
 	}
 }
 
+/* ---- (SONIDO-SOF) los escenarios con el firmware SOF en el DSP de mentira (dsp_sim.c) ----
+ *   sof       el Acer con su firmware: carga, «listo», la tubería, el I2S, el flujo y la posición
+ *   sofreal   lo mismo con el fichero de verdad (SOF_RI=ruta de sof-byt.ri): su manifiesto y sus bloques
+ *   sofcae    el firmware se cae a los 0,7 s de sonar: se carga otra vez y sigue
+ *   sofmuere  se cae siempre: a la tercera se deja, y se dice
+ *   sofquieto deja de leer el anillo: se ve y se carga otra vez
+ *   sofno     no dice «listo» nunca: no va (y por qué), con el DSP parado otra vez
+ *   sofi2s    dice que no a la configuración del I2S: no va
+ *   sofroto   el fichero no vale (sin la marca): como si no estuviera (el camino sin firmware)
+ *   sofsin    «lpe_sof=0» en SONIDO.INI: el camino sin firmware aunque esté el fichero */
+extern int dsp_modo, dsp_mal, dsp_cargas, dsp_mensajes, dsp_arranques, dsp_pico;
+extern double dsp_leido;
+extern u32 dsp_i2s[8];
+u32 dsp_fichero(u8 *d, int roto);
+int dsp_cargado_bien(void);
+int dsp_parado(void);
+int dsp_sonando(void);
+static int sof_espera = 1;
+
+static void sof_prepara(const char *e)
+{
+	static u8 f[600000];
+	u32 n = dsp_fichero(f, !strcmp(e, "sofroto") ? 1 : 0);
+	const char *real = getenv("SOF_RI");
+	FILE *a;
+
+	if (!strcmp(e, "sofreal") && real && (a = fopen(real, "rb"))) {
+		n = (u32)fread(f, 1, sizeof f, a);
+		fclose(a);
+	}
+	sim_archivo("SOF-BYT.RI", (char *)f, n, 1);
+	strcpy(ini_texto, "sof_tono=1\r\n");
+	if (!strcmp(e, "sofcae"))
+		dsp_modo = 2;
+	else if (!strcmp(e, "sofmuere"))
+		dsp_modo = 5;
+	else if (!strcmp(e, "sofquieto"))
+		dsp_modo = 4;
+	else if (!strcmp(e, "sofno"))
+		dsp_modo = 1, sof_espera = 0;
+	else if (!strcmp(e, "sofi2s"))
+		dsp_modo = 3, sof_espera = 0;
+	else if (!strcmp(e, "sofsin"))
+		strcpy(ini_texto, "lpe_sof=0\r\nlpe_dram=1\r\n");
+}
+
+static int sof_mira(const char *e, struct tarjeta *t, int r)
+{
+	u32 p0, p1;
+	int i;
+	double l0;
+
+	printf("resultado: %d; tarjeta %u; nombre «%s»; códec «%s»; detalle «%s»\n", r, estado.tarjeta, estado.nombre, estado.codec, estado.detalle);
+	mira(r == sof_espera, sof_espera ? "lpe_buscar lo pone en marcha con el firmware SOF" : "lpe_buscar dice que no va (y por qué)");
+	if (!sof_espera) {
+		mira(estado.detalle[0] != 0, "el motivo queda en el detalle (para el Administrador de dispositivos)");
+		mira(dsp_parado(), "el DSP queda parado y en reinicio, como lo dejó la BIOS");
+		mira(rt[0x61] == 0, "y el códec, sin corriente");
+		mira(dsp_mal == 0 && mal == 0, "el DSP de mentira no ha visto nada mal hecho");
+		printf("prueba: %d fallos\n", fallos);
+		return fallos != 0;
+	}
+	mira((cfg[0x84 / 4] & 3) == 0 && (cfg[1] & 6) == 6, "el LPE, a D0, con la memoria y el DMA permitidos");
+	mira((pmc[0x6C / 4] & 7) == 5, "PLT_CLK3 (el MCLK del códec), forzado y a 19,2 MHz");
+	mira(dsp_cargas == 1 && (strcmp(e, "sofreal") ? dsp_cargado_bien() : 1), "el firmware, escrito en la IRAM y la DRAM del DSP con el DSP fuera del reinicio y parado, una vez");
+	mira(strstr(estado.detalle, "firmware SOF 2.2.0") != 0, "el firmware dice «listo» y su versión queda en el detalle");
+	mira(dsp_i2s[0] == 19200000 && dsp_i2s[1] == 2400000 && dsp_i2s[2] == 48000 && dsp_i2s[3] == 2 && dsp_i2s[4] == 25 && dsp_i2s[5] == 24 && dsp_i2s[7] == 0,
+	     "el I2S: por el SSP0 (el de las patillas), 48000 Hz, 2 ranuras de 25 bits con 24 de dato, BCLK de 2,4 MHz, MCLK de 19,2 MHz (lo de las topologías sof-byt-rt5640)");
+	mira(dsp_mensajes >= 10 && dsp_arranques >= 1, "la tubería: tubería, anfitrión, búfer, SSP, dos uniones, completa, el I2S, los parámetros y arrancar");
+	mira(dsp_pico > 3000, "el tono de prueba (sof_tono=1) lo ha leído el DSP del anillo, por su tabla de páginas");
+	mira(rt[0x80] == 0x4000 && rt[0x81] == 0x0F03 && (rt[0x64] & 0x0200), "códec: el reloj, del PLL1 desde MCLK (19,2 MHz)");
+	mira(rt[0x01] == 0x0808 && rt[0x02] == 0x0A0A && (rt[0x61] & 0xD8C1) == 0xD8C1, "códec: altavoces y auriculares, sin silencio");
+	mira(shim[0] == 0x7 && dmac[0x3A0 / 4] == 0 && !(ssp[0][0] & 0x80), "el SSP y el DMA no se tocan a mano: los lleva el DSP");
+	mira(anillo != 0 && anillo_fis == DIR_RAM, "el anillo, en la memoria del equipo, para servicio.c");
+	mira(t->empezar() == 1, "empezar(): el flujo en marcha");
+	p0 = t->posicion();
+	l0 = dsp_leido;
+	pasa(t, 100000);
+	p1 = t->posicion();
+	if (strcmp(e, "sofquieto") && strcmp(e, "sofmuere"))
+		mira(((p1 - p0) % ANILLO) > 18500 && ((p1 - p0) % ANILLO) < 19900, "posicion(): 19200 octetos en 100 ms (48 kHz, 16 bits, estéreo)");
+	for (i = 0; i < 24; i++) {
+		pasa(t, 100000);
+		t->vigilar();
+	}
+	if (!strcmp(e, "sofmuere")) {
+		for (i = 0; i < 60; i++) {
+			pasa(t, 100000);
+			t->vigilar();
+		}
+		mira(strstr(estado.detalle, "se ha parado") != 0 && dsp_parado(), "el firmware que se cae siempre: a la tercera se deja, se dice, y el DSP queda parado");
+		mira(dsp_cargas == 3, "(se ha cargado tres veces: la primera y dos más)");
+	} else if (!strcmp(e, "sofcae") || !strcmp(e, "sofquieto")) {
+		mira(dsp_cargas == 2 && dsp_sonando(), !strcmp(e, "sofcae") ? "el firmware que se cae sonando: se ve (pánico), se carga otra vez y sigue sonando" :
+		     "el firmware que deja de leer el anillo: se ve a los 2 s, se carga otra vez y sigue sonando");
+		p0 = t->posicion();
+		pasa(t, 100000);
+		mira(t->posicion() != p0, "y la posición vuelve a avanzar");
+	} else {
+		mira(dsp_leido - l0 > 470000 && dsp_leido - l0 < 500000 && dsp_cargas == 1, "sigue leyendo el anillo a 192000 octetos por segundo tras 2,5 s (7 vueltas), sin recargas");
+		/* el jack, como en el camino sin firmware */
+	}
+	t->callar();
+	mira(rt[0x01] == 0xC8C8 && rt[0x02] == 0xC8C8 && rt[0x61] == 0 && dsp_parado(), "callar(): el códec sin corriente y el DSP parado y en reinicio");
+	mira(dsp_mal == 0 && mal == 0, "el DSP de mentira no ha visto nada mal hecho");
+	printf("prueba: %d fallos\n", fallos);
+	return fallos != 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *e = argc > 1 ? argv[1] : "acer";
@@ -524,6 +651,8 @@ int main(int argc, char **argv)
 		se_frena = 40000, strcpy(ini_texto, "lpe_prueba=1\r\n");
 	else if (!strcmp(e, "i2cmuere"))
 		i2c_muere = 30, espera = 0;
+	else if (!strncmp(e, "sof", 3))
+		sof_prepara(e);
 	else if (!strcmp(e, "clava")) {
 		ficha_sim = 1;
 		snprintf(ini_texto, sizeof ini_texto, "lpe_prueba=1\r\nlpe_clava=%d\r\n", argc > 2 ? atoi(argv[2]) : 21);
@@ -542,6 +671,8 @@ int main(int argc, char **argv)
 	printf("tiempos: lpe_buscar ha tardado %.1f s; las interrupciones, tapadas %d veces, %.2f ms la que más\n", ahora / 1e6, tapadas, tapado_max / 1000);
 	mira(tapado_max < 10000, "las interrupciones no están tapadas nunca más de 10 ms seguidos (un tic del reloj)");
 	mira(ahora < 50e6, "lpe_buscar acaba dentro de su plazo (45 s, y lo que dure el último paso)");
+	if (!strncmp(e, "sof", 3) && strcmp(e, "sofroto") && strcmp(e, "sofsin"))
+		return sof_mira(e, &t, r);
 	if (!strcmp(e, "i2cmuere"))
 		mira(i2c_fallidas == 3, "el códec que deja de contestar: a las 3 transferencias fallidas ya no se le habla");
 	if (!strcmp(e, "sefrena")) {

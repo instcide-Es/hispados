@@ -1,0 +1,18 @@
+terceros/sof - cabeceras de Sound Open Firmware (SOF)
+
+Qué es: las cabeceras de los mensajes (IPC 3) entre el anfitrión y el firmware
+SOF, tal cual, del repositorio https://github.com/thesofproject/sof, etiqueta
+v2.2 (57864296b07c5ffd673214dd5b1e3d07ee274a22), carpeta src/include:
+  ipc/header.h info.h topology.h dai.h dai-intel.h dai-amd.h dai-imx.h
+  dai-mediatek.h stream.h; ipc3/header.h; kernel/abi.h;
+  sof/compiler_attributes.h
+Licencia: BSD de 3 cláusulas (v2.2/LICENCE), compatible con la GPL-2.0 o
+posterior de Hispa-DOS. Copyright de Intel Corporation, NXP y demás autores
+que dicen las cabeceras. Sin cambios.
+
+Quién las usa: castel/nucleo32/sonido/sof.c (SONIDO.BIN de Hispa-Pentium: el
+sonido LPE de las tabletas Bay Trail con el firmware SOF en su DSP) y sus
+pruebas (tests/sonido/dsp_sim.c).
+
+El firmware (sof-byt.ri) NO está aquí ni en lo publicado: lo baja
+tools/firmware_sof.sh de sof-bin (también es libre: BSD-3 y MIT).

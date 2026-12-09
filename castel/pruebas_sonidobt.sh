@@ -36,6 +36,25 @@ for e in acer lento ram separa separa2 separa4 alreves sindma sincodec otrocodec
     ko "lpe_sim $e: $(grep -m3 '^prueba: MAL' $X/$e.txt | tr '\n' ' ')"
   fi
 done
+# ---- (SONIDO-SOF) con el firmware libre SOF en el DSP (sof.c), contra el DSP de mentira (tests/sonido/dsp_sim.c) ----
+# «sofreal» lee, si está, el fichero de verdad (SOF_RI=.../sof-byt.ri: no va en el repositorio); si no, el de mentira
+for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin; do
+  mkdir -p $X/d-$e
+  LPE_SIM_DIR=$X/d-$e $R/build/lpe_sim $e > $X/$e.txt 2>&1
+  if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
+    ok "lpe_sim $e: $(grep -c '^prueba: BIEN' $X/$e.txt) comprobaciones ($(grep -m1 '^resultado:' $X/$e.txt | sed 's/.*detalle //'))"
+  else
+    ko "lpe_sim $e: $(grep -m3 '^prueba: MAL\|^DSP de mentira: MAL' $X/$e.txt | tr '\n' ' ')"
+  fi
+done
+S=$X/sof.txt
+mira "(SONIDO-SOF) con SOF-BYT.RI en \\HISPA\\FIRMWARE: el DSP fuera del reinicio y parado, el firmware a su IRAM y su DRAM, «listo», los buzones del manifiesto del fichero, la tubería y el I2S, y el DSP leyendo el anillo a su ritmo" \
+  "^SOF: el firmware, en .HISPA.FIRMWARE.SOF-BYT.RI" "^SOF: el DSP, fuera del reinicio y parado: CSR 01E40006h$" "^SOF: los buzones, de el fichero (6 ventanas)$" \
+  "^SOF: la tubería está montada: anfitrión -> búfer -> SSP0 " "^SOF: el DSP lee el anillo a 19[12][0-9][0-9][0-9] octetos por segundo" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0 (ABI 3.22.1) en el DSP$"
+S=$X/sofno.txt
+mira "(SONIDO-SOF) el firmware que no arranca: se dice, con los registros, y el DSP queda en reinicio" "^SOF: el firmware no dice «listo» en 3 segundos" "^NO VA: el firmware SOF no arranca en el DSP del LPE"
+S=$X/sofroto.txt
+mira "(SONIDO-SOF) el fichero que no es un firmware de SOF no se carga: lo de antes (a mano)" "^SOF: .*SOF-BYT.RI (.*) no vale: no es un firmware de SOF" "^EN MARCHA: SSP0, DMA con el anillo en "
 S=$X/acer.txt
 mira "el Acer de mentira: el LPE a D0, el reloj del códec, el SSP0 medido (96000 entradas por segundo: 25 MHz, una muestra por entrada) y el DMA dando vueltas a la DRAM con la lista enlazada" \
   "^LPE: estaba dormido: a D0" "^PMC: .* forzado a 19,2 MHz (ahora 5h)$" "^SSP0: reloj de 25000000 Hz; cada entrada de la cola es una muestra$" \

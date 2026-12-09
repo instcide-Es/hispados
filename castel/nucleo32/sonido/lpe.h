@@ -1,6 +1,7 @@
 /* lpe.h - (SONIDO-BT) SONIDO.BIN: lo común de lpe.c (el LPE de Intel de las
  * tabletas Bay Trail: sus SSP y su DMA, sin cargar nada en el DSP) y
- * rt5640.c (su códec por I2C). Las dos estructuras que se pasan con el
+ * rt5640.c (su códec por I2C); y (SONIDO-SOF) sof.c (el mismo LPE con el
+ * firmware libre SOF en el DSP). Las dos estructuras que se pasan con el
  * núcleo son las de nucleo32/lpe.cas (Ficha_lpe y Paso_i2c): si cambia una,
  * la otra.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -37,6 +38,27 @@ int lpe_paso(int id, const char *f, ...);	/* 0: ese paso clavó el equipo otra v
 int lpe_vetado(int id);
 void lpe_paso_fin(void);
 
+/* ---- (SONIDO-SOF) sof.c: el LPE con el firmware libre SOF en su DSP ---- */
+#define LPE_P_SOF_PARAR 60		/* los pasos de la caja negra */
+#define LPE_P_SOF_CARGAR 61
+#define LPE_P_SOF_CORRER 62
+#define LPE_P_SOF_TOPOLOGIA 63
+#define LPE_P_SOF_FLUJO 64
+int sof_firmware(void);			/* los octetos de \FIRMWARE\SOF-BYT.RI, o 0 si no está o no vale */
+int sof_arranca(int ssp, u32 anillo_fis, u8 *tabla, u32 tabla_fis);	/* 1: cargado, en marcha y con su tubería */
+int sof_empezar(void);			/* el flujo en marcha: el DSP lee el anillo */
+u32 sof_posicion(void);
+void sof_cada_vez(void);
+int sof_vigila(void);			/* 0: el firmware se ha caído, o no lee */
+void sof_callar(void);
+const char *sof_version(void);
+/* lo que sof.c toma de lpe.c: la zona del LPE (desplazamientos de C0000h a 145000h), el reloj y los archivos */
+u32 lpe_bar_lee(u32 off);
+void lpe_bar_escribe(u32 off, u32 v);
+u64 lpe_us(void);
+void lpe_espera_us(u32 us);
+int lpe_archivo(const char *ruta, void *d, u32 cabe);	/* los octetos leídos, o -1 */
+
 /* ---- rt5640.c ---- */
 int rt_lee(u8 reg, u16 *v);
 int rt_escribe(u8 reg, u16 v);
@@ -66,7 +88,10 @@ u8 *sim_memoria(int cual, u32 *dir_dma);	/* 0: el anillo en la DRAM; 1: su lista
 void sim_registro(const char *t);
 void sim_tapa(int si);			/* (SONIDO-3) las interrupciones tapadas (para medir cuánto) */
 u64 sim_ciclos(void);
-int sim_archivo(const char *nombre, char *d, u32 n, int escribir);	/* lee (los octetos, o -1) o escribe (0 si va) */
+int sim_archivo(const char *nombre, char *d, u32 n, int escribir);
+u32 sim_bar_lee(u32 off);		/* (SONIDO-SOF) la zona del LPE con su DSP de mentira (tests/sonido/dsp_sim.c) */
+void sim_bar_escribe(u32 off, u32 v);
+int sim_archivo_ruta(const char *ruta, void *d, u32 cabe);	/* lee (los octetos, o -1) o escribe (0 si va) */
 void sim_clavado(void);			/* el equipo, clavado a propósito (lpe_clava) */
 #endif
 

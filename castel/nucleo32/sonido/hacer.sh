@@ -21,7 +21,7 @@ HC=$N/hispac
 S=$N/sonido
 CF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables
     -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections -Wall -Wno-unused
-    -I$HC -I$S -Iterceros/monocypher"
+    -I$HC -I$S -Iterceros/monocypher -Iterceros/sof/v2.2/include"
 CABECERAS="$HC/hispa.h $HC/cripto.h $S/sonido.h $S/lpe.h"
 objeto() {
   local f=$1 o=$2 h
@@ -39,7 +39,9 @@ objeto $N/tls/libc.c $O/libc.o -I$N/tls
 objeto $HC/hispa.c $O/hispa.o -fexec-charset=CP437
 objeto $HC/cripto.c $O/cripto.o
 OBJ=
-for f in servicio mezcla hda ac97 ali5451 sb16 lpe rt5640 ventana; do
+# (SONIDO-SOF) sof.c: el LPE con el firmware libre SOF; las estructuras de sus
+# mensajes, de las cabeceras del propio SOF (terceros/sof/v2.2, BSD-3-Clause)
+for f in servicio mezcla hda ac97 ali5451 sb16 lpe sof rt5640 ventana; do
   objeto $S/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done
