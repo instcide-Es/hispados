@@ -15804,7 +15804,8 @@ disco del sistema.
   (BUSQUEDA.NUE y cambio de nombre). Antes de enseñarlo se comprueba que el
   archivo sigue ahí; si se ha movido, se le busca por su nombre en el índice
   (y se apunta la ruta nueva); si se ha borrado, se olvida. Con el índice a
-  medias (rehaciéndose) no se olvida nada.
+  medias (rehaciéndose) no se olvida nada. Dos archivos con el mismo
+  nombre en carpetas distintas dicen su carpeta («Documento, en VIEJO»).
 - **Configurar el menú Inicio** (botón secundario en el fondo del menú, o
   el botón **Menú Inicio...** de Configuración, arriba a la derecha): qué
   carpetas se buscan, Recientes y Más usados sí o no, el tamaño, y **Borrar
@@ -15822,9 +15823,11 @@ que Pluma, lo aprendido arriba, programas por sus palabras, la ñ, la \ y la
 @), arrastrar del menú al tapiz y «Configurar el menú Inicio» por el botón
 secundario y por Configuración.
 
-Pasadas en el PC de Albinyana (09/12, en fila): menu 114 bien y 1 mal (la
-ventana de «Configurar el menú Inicio» salía detrás del menú: arreglado en
-90d1dad7), panel 110/0, red 78/0, wifi 121/0, acpi 83/0, discos 94/0,
+Pasadas en el PC de Albinyana (09/12, en fila): menu 115 bien y 0 mal al
+final (la ventana de «Configurar el menú Inicio» salía detrás del menú:
+arreglado en 90d1dad7), programas 102/0, 06 122/0, paquetes 123/0, unica
+77/0 y 8 278/0 (estas, con los fijados y los más usados en su sitio nuevo,
+o abriendo el programa por la caja Buscar), panel 110/0, red 78/0, wifi 121/0, acpi 83/0, discos 94/0,
 dispositivos 111/1 e informe 83/1 (el `chown` de siempre, sin root) y
 caliente 79/0. Aparte, a mano en QEMU: la red e1000 con DESCARGAR y COPY
 mueve las gráficas de Ethernet y del disco; la ñ, la \ y la @ en la caja y
