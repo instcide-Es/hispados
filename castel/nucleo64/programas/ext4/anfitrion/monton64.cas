@@ -1,0 +1,54 @@
+; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; programas/ext4/anfitrion/monton64.cas - un Monton64 de mentira para probar
+; ext464.cas como programa de Linux (e4mira.cas): cada memoria se pide con
+; mmap y se deja pegada a una página prohibida (un octeto de más al escribir
+; o al leer para el programa en seco, como con ASan); al soltarla se
+; devuelve entera (usarla después también lo para). Lleva la cuenta de las
+; que quedan sin soltar.
+módulo Monton64
+
+    importar Linux
+
+    constante MAX = 256
+    variable de_p, de_base, de_largo: arreglo [MAX] de nat64
+    público variable vivas: nat32
+    público variable pedidas: nat64
+
+    público función reserva(n: nat64): puntero a byte
+        variable pág, base: nat64
+        variable r: ent64
+        variable i: nat32
+        si n = 0 entonces n := 1 fin
+        pág := (n + 4095) div 4096
+        ; (MAP_PRIVATE | MAP_ANONYMOUS)
+        r := sistema6(9, 0, (pág + 1) * 4096, 3, 0x22, nat64(-1), 0)
+        si r < 0 y r > -4096 entonces devolver nulo fin
+        base := nat64(r)
+        ; la página de detrás, prohibida (mprotect)
+        si sistema(10, base + pág * 4096, 4096, 0) <> 0 entonces devolver nulo fin
+        i := 0
+        mientras i < MAX y de_p[i] <> 0 hacer i := i + 1 fin
+        si i >= MAX entonces devolver nulo fin
+        de_p[i] := base + pág * 4096 - n
+        de_base[i] := base
+        de_largo[i] := (pág + 1) * 4096
+        vivas := vivas + 1
+        pedidas := pedidas + 1
+        devolver puntero(de_p[i])
+    fin
+
+    público función libera(p: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras i < MAX y de_p[i] <> nat64(p) hacer i := i + 1 fin
+        si i >= MAX o p = nulo entonces
+            ; soltar lo que no se pidió: un fallo de quien llama
+            escribir("MAL: libera() de algo que no se pidió\n")
+            sistema(231, 3, 0, 0)
+        fin
+        sistema(11, de_base[i], de_largo[i], 0)
+        de_p[i] := 0
+        vivas := vivas - 1
+    fin
+
+fin Monton64.

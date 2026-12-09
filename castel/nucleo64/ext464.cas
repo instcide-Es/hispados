@@ -1,0 +1,1569 @@
+; =============================================================================
+;  ext464.cas - Hispa-64 (h64-ext4): leer los discos de Linux: ext2, ext3 y
+;  ext4, de SOLO LEER (docs/64/HISPA-64.md, sección 76). Aquí no hay ni una
+;  línea que escriba en el disco: este módulo solo conoce cb_lee.
+;
+;  Es la lógica entera, por números de inodo y sin saber nada del VFS (eso lo
+;  hace extvfs64.cas): así este mismo archivo se compila también como
+;  programa de Linux (programas/ext4/e4mira.cas, «modelo linux64», con un
+;  Discos64 y un Monton64 de mentira) y se prueba y se castiga fuera del
+;  núcleo, con cada memoria pegada a una página prohibida.
+;
+;  Lo que entiende:
+;   - el superbloque (su suma crc32c si hay metadata_csum), las revisiones 0
+;     y 1, bloques de 1 K a 64 K, inodos de 128 en adelante;
+;   - los descriptores de grupo de 32 y de 64 octetos (64bit), con flex_bg y
+;     con meta_bg, y su suma (crc32c con metadata_csum; crc16 con uninit_bg);
+;   - los inodos, con su suma (crc32c, las dos mitades);
+;   - el mapa de bloques de ext4 (el árbol de «extents», hasta 5 niveles, con
+;     la suma de cada bloque del árbol; los que están pedidos y sin escribir
+;     se leen a cero) y el clásico de ext2 y ext3 (12 directos y los
+;     indirectos sencillo, doble y triple); los huecos, a cero;
+;   - las carpetas: en lineal (con la suma de cada bloque) y, las grandes,
+;     por su índice (htree, con el «hash» half-MD4, con signo o sin él); si
+;     el índice no da con el nombre se mira en lineal, así que un índice
+;     roto o un «hash» que aquí no se sabe nunca esconden un archivo;
+;   - los datos dentro del inodo (inline_data), en archivos y en carpetas;
+;   - los enlaces simbólicos, cortos (dentro del inodo) y largos, y seguirlos
+;     dentro del mismo volumen (los absolutos, desde su raíz), con tope de
+;     saltos;
+;   - bigalloc (para leer no cambia nada), huge_file, large_dir, casefold
+;     (los nombres se buscan tal cual, por lo lineal).
+;  Lo que no (y se dice, sin montar): cifrado (encrypt), comprimido, el
+;  diario en otro disco, dirdata y cualquier función «incompat» que no esté
+;  en la lista de arriba.
+;  Un volumen que no se cerró bien (needs_recovery) se monta igual y se
+;  avisa: el diario NO se reproduce (ni en el disco ni en la memoria), así
+;  que puede faltar lo último que se escribió.
+;
+;  Un disco hecho para romper no cuelga ni se sale: cada número del disco
+;  (tamaños, sitios, cuentas, niveles) se mira antes de usarlo, y cada bucle
+;  tiene tope.
+;
+;  De dónde sale: de la documentación pública del formato (kernel.org,
+;  Documentation/filesystems/ext4: «Data Structures and Algorithms»); no
+;  lleva código de Linux ni de e2fsprogs. Se estudió además, fuera del
+;  repositorio, src/core/ext4.c de SOMA (MIT, Marcos Luis Álvarez Alejandre):
+;  de ahí la idea de tener la lógica separada del sistema para probarla en
+;  un PC; el diseño es otro (por inodos y con galletas en vez de rutas y
+;  retrollamadas; con sumas, htree e inline_data) y no lleva nada suyo.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Ext464
+
+    importar Discos64, Monton64
+
+    público constante E4_VOLS = 8
+    público constante E4_NINGUNO = 0xFFFFFFFF
+    público constante E4_RAÍZ = 2
+    público constante E4_FALLO64 = 0xFFFFFFFFFFFFFFFF
+
+    ; lo que devuelven las funciones
+    público constante E4_BIEN = 0
+    público constante E4_NO_HAY = 1             ; no existe, o no hay más
+    público constante E4_MAL = 2                ; dañado, o no se puede leer el disco
+    público constante E4_NO_CARPETA = 3
+    público constante E4_BUCLE = 4              ; demasiados enlaces simbólicos
+    público constante E4_MEMORIA = 5
+
+    ; las clases de inodo
+    público constante E4_ARCHIVO = 1
+    público constante E4_CARPETA = 2
+    público constante E4_ENLACE = 3
+    público constante E4_OTRO = 4               ; dispositivos, tubos y enchufes de Linux
+
+    ; por qué no se monta (e4_abre)
+    público constante E4_NO_ES = 0              ; no es ext2/3/4
+    público constante E4_FUNCIÓN = 1            ; lleva una función que aquí no se lee (e4_falta)
+    público constante E4_DAÑADO = 2             ; lo es, pero el superbloque o los grupos están mal
+
+    ; las funciones «incompat» que se saben leer: filetype 0x2, recover 0x4,
+    ; meta_bg 0x10, extents 0x40, 64bit 0x80, mmp 0x100, flex_bg 0x200,
+    ; ea_inode 0x400, csum_seed 0x2000, large_dir 0x4000, inline_data 0x8000,
+    ; casefold 0x20000
+    constante SE_LEE = 0x2E7D6
+    constante I_CIFRADO = 0x10000
+
+    constante MAX_CARPETA = 0x40000000          ; 1 GB: lo más que se recorre de una carpeta
+    constante MAX_SALTOS = 40                   ; enlaces simbólicos seguidos en una búsqueda
+    constante MAX_HONDO = 8                     ; ...y unos dentro de otros (la pila del núcleo es corta)
+    constante MAX_ENLACE = 4096
+
+    ; las marcas de un inodo
+    constante F_ÍNDICE = 0x1000
+    constante F_EXTENTS = 0x80000
+    constante F_EN_LÍNEA = 0x10000000
+
+    público tipo Vol = estructura
+        hay: bool
+        sumas: bool                 ; metadata_csum: crc32c en todo
+        suma_gdt: bool              ; uninit_bg: crc16 en los descriptores
+        tipos: bool                 ; las entradas de carpeta dicen la clase
+        b64: bool                   ; números de bloque de 64 bits
+        meta_bg: bool
+        sin_cerrar: bool            ; needs_recovery: no se desmontó bien
+        dir_vale: bool
+        disco: nat32
+        versión: nat32              ; 2, 3 o 4 (para decirlo)
+        bbits: nat32
+        obl: nat32                  ; los octetos de un bloque
+        tam_ino: nat32
+        tam_desc: nat32
+        ino_grupo: nat32
+        blq_grupo: nat32
+        grupos: nat32
+        inodos: nat32
+        primero: nat32              ; el primer bloque de datos (1 con bloques de 1 K)
+        primer_meta: nat32
+        semilla: nat32              ; la de las sumas
+        marcas: nat32               ; s_flags: el «hash», con signo o sin él
+        incompat: nat32
+        ro_compat: nat32
+        compat: nat32
+        bloques: nat64
+        libres: nat64
+        octetos: nat64              ; lo que mide el disco
+        sem_hash: arreglo [4] de nat32
+        uuid: arreglo [16] de byte
+        etiqueta: arreglo [17] de byte
+        ; el inodo cargado (uno a la vez)
+        b_ino: puntero a byte
+        ino_en: nat32               ; cuál (0: ninguno)
+        i_modo: nat32
+        i_marcas: nat32
+        i_sem: nat32                ; la semilla de las sumas de lo suyo
+        i_clase: nat32
+        i_tam: nat64
+        i_hora: nat64
+        ; sus datos en línea (i_block y lo del atributo «system.data»)
+        b_lin: puntero a byte
+        lin_n: nat32
+        ; el último descriptor de grupo mirado
+        g_en: nat32                 ; el grupo más 1
+        g_tabla: nat64
+        ; un bloque del mapa (del árbol de extents o de los indirectos)
+        b_mapa: puntero a byte
+        mapa_en: nat64              ; cuál (0: ninguno)
+        mapa_ino: nat32             ; con la suma mirada para este inodo
+        ; un bloque de carpeta
+        b_dir: puntero a byte
+        dir_ino: nat32
+        dir_blq: nat64              ; el bloque lógico
+        dir_tope: nat32             ; hasta dónde hay entradas (sin la cola de la suma)
+        ; la última tirada vista del mapa (para leer seguido)
+        p_ino: nat32
+        p_sin: bool
+        p_lb: nat64
+        p_n: nat64
+        p_fb: nat64                 ; 0: un hueco
+        saltos: nat32
+    fin
+
+    variable vols: arreglo [E4_VOLS] de Vol
+
+    ; ---- lo que se cuenta (las pruebas lo miran) ----
+    público variable e4_por_índice: nat64       ; nombres encontrados por el htree
+    público variable e4_por_lineal: nat64       ; búsquedas que hubo que hacer en lineal
+    público variable e4_sumas_mal: nat64        ; sumas que no cuadran
+    público variable e4_daños: nat64            ; otras cosas mal hechas en el disco
+    público variable e4_falta: nat32            ; (e4_abre) las funciones que no se saben leer
+    ; solo para las pruebas: una suma que no cuadra se cuenta pero se deja
+    ; pasar (así el castigo llega más allá de la primera barrera)
+    público variable e4_sin_sumas: bool
+
+    variable t32: arreglo [256] de nat32
+    variable t16: arreglo [256] de nat32
+    variable tablas: bool
+
+    ; ---- la memoria ----
+    función ceros(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    función copia(a: nat64, de: nat64, n: nat64)
+        ensamblador
+            mov rdi, {a}
+            mov rsi, {de}
+            mov rcx, {n}
+            rep movsb
+        fin
+    fin
+
+    función p16(p: puntero a byte): nat32
+        devolver nat32(p[0]) ob (nat32(p[1]) << 8)
+    fin
+
+    función p32(p: puntero a byte): nat32
+        devolver nat32(p[0]) ob (nat32(p[1]) << 8) ob (nat32(p[2]) << 16) ob (nat32(p[3]) << 24)
+    fin
+
+    ; ---- las sumas ----
+    función haz_tablas()
+        variable i, k, c: nat32
+        i := 0
+        mientras i < 256 hacer
+            c := i
+            k := 0
+            mientras k < 8 hacer
+                si (c yb 1) <> 0 entonces c := (c >> 1) xob 0x82F63B78 sino c := c >> 1 fin
+                k := k + 1
+            fin
+            t32[i] := c
+            c := i
+            k := 0
+            mientras k < 8 hacer
+                si (c yb 1) <> 0 entonces c := (c >> 1) xob 0xA001 sino c := c >> 1 fin
+                k := k + 1
+            fin
+            t16[i] := c
+            i := i + 1
+        fin
+        tablas := cierto
+    fin
+
+    ; crc32c (Castagnoli) de n octetos, siguiendo desde c (sin dar la vuelta
+    ; a los bits ni antes ni después: como lo guarda ext4)
+    público función e4_crc32c(c: nat32, p: puntero a byte, n: nat64): nat32
+        variable i: nat64
+        si no tablas entonces haz_tablas() fin
+        i := 0
+        mientras i < n hacer
+            c := t32[(c xob nat32(p[i])) yb 0xFF] xob (c >> 8)
+            i := i + 1
+        fin
+        devolver c
+    fin
+
+    función crc32c_ceros(c: nat32, n: nat32): nat32
+        variable i: nat32
+        si no tablas entonces haz_tablas() fin
+        i := 0
+        mientras i < n hacer
+            c := t32[c yb 0xFF] xob (c >> 8)
+            i := i + 1
+        fin
+        devolver c
+    fin
+
+    función crc32c_n32(c: nat32, v: nat32): nat32
+        variable b: arreglo [4] de byte
+        b[0] := byte(v)
+        b[1] := byte(v >> 8)
+        b[2] := byte(v >> 16)
+        b[3] := byte(v >> 24)
+        devolver e4_crc32c(c, dirección(b[0]), 4)
+    fin
+
+    función crc16(c: nat32, p: puntero a byte, n: nat32): nat32
+        variable i: nat32
+        si no tablas entonces haz_tablas() fin
+        i := 0
+        mientras i < n hacer
+            c := (t16[(c xob nat32(p[i])) yb 0xFF] xob (c >> 8)) yb 0xFFFF
+            i := i + 1
+        fin
+        devolver c
+    fin
+
+    ; una suma que no cuadra: se cuenta; cierto si hay que darla por mala
+    función suma_mal(): bool
+        e4_sumas_mal := e4_sumas_mal + 1
+        devolver no e4_sin_sumas
+    fin
+
+    ; ---- el disco ----
+    ; n octetos desde el octeto pos del volumen
+    función lee(x: puntero a Vol, pos: nat64, a: nat64, n: nat64): bool
+        si pos + n < pos o pos + n > x.octetos entonces devolver falso fin
+        devolver cb_lee(x.disco, pos, a, n)
+    fin
+
+    ; el bloque b entero (que tiene que existir y no ser el 0)
+    función lee_bloque(x: puntero a Vol, b: nat64, a: puntero a byte): bool
+        si b = 0 o b >= x.bloques entonces devolver falso fin
+        devolver lee(x, b << x.bbits, nat64(a), nat64(x.obl))
+    fin
+
+    ; ---- los grupos ----
+    ; ¿lleva el grupo g copia del superbloque? (con sparse_super: el 0, el 1
+    ; y las potencias de 3, de 5 y de 7)
+    función potencia_de(g: nat32, b: nat32): bool
+        variable k: nat64
+        k := nat64(b)
+        mientras k < nat64(g) hacer k := k * nat64(b) fin
+        devolver k = nat64(g)
+    fin
+
+    función con_super(x: puntero a Vol, g: nat32): bool
+        si g = 0 entonces devolver cierto fin
+        si (x.ro_compat yb 1) = 0 entonces devolver cierto fin
+        si g = 1 entonces devolver cierto fin
+        devolver potencia_de(g, 3) o potencia_de(g, 5) o potencia_de(g, 7)
+    fin
+
+    ; dónde está (el octeto) el descriptor del grupo g
+    función sitio_desc(x: puntero a Vol, g: nat32): nat64
+        variable por, mg: nat32
+        variable b: nat64
+        por := x.obl div x.tam_desc
+        mg := g div por
+        si no x.meta_bg o mg < x.primer_meta entonces
+            b := nat64(x.primero) + 1 + nat64(mg)
+        sino
+            ; meta_bg: el bloque de descriptores de cada tanda de grupos va
+            ; al principio de su primer grupo (detrás del superbloque, si
+            ; ese grupo lleva copia)
+            b := nat64(x.primero) + nat64(mg) * nat64(por) * nat64(x.blq_grupo)
+            si con_super(x, mg * por) entonces b := b + 1 fin
+        fin
+        devolver (b << x.bbits) + nat64(g mod por) * nat64(x.tam_desc)
+    fin
+
+    ; el descriptor del grupo g, con su suma mirada: dónde empieza su tabla
+    ; de inodos (el bloque); falso si está mal
+    función grupo(x: puntero a Vol, g: nat32, ref tabla: nat64): bool
+        variable d: arreglo [1024] de byte
+        variable ng: arreglo [4] de byte
+        variable c, tiene: nat32
+        variable t, fin_: nat64
+        si g >= x.grupos entonces devolver falso fin
+        si x.g_en = g + 1 entonces
+            tabla := x.g_tabla
+            devolver cierto
+        fin
+        si no lee(x, sitio_desc(x, g), nat64(dirección(d[0])), nat64(x.tam_desc)) entonces devolver falso fin
+        tiene := p16(dirección(d[0x1E]))
+        si x.sumas entonces
+            c := crc32c_n32(x.semilla, g)
+            c := e4_crc32c(c, dirección(d[0]), 0x1E)
+            c := crc32c_ceros(c, 2)
+            si x.tam_desc > 0x20 entonces c := e4_crc32c(c, dirección(d[0x20]), nat64(x.tam_desc - 0x20)) fin
+            si (c yb 0xFFFF) <> tiene entonces
+                si suma_mal() entonces devolver falso fin
+            fin
+        sino si x.suma_gdt entonces
+            c := crc16(0xFFFF, dirección(x.uuid[0]), 16)
+            ng[0] := byte(g)
+            ng[1] := byte(g >> 8)
+            ng[2] := byte(g >> 16)
+            ng[3] := byte(g >> 24)
+            c := crc16(c, dirección(ng[0]), 4)
+            c := crc16(c, dirección(d[0]), 0x1E)
+            si x.b64 y x.tam_desc > 0x20 entonces c := crc16(c, dirección(d[0x20]), x.tam_desc - 0x20) fin
+            si c <> tiene entonces
+                si suma_mal() entonces devolver falso fin
+            fin
+        fin
+        t := nat64(p32(dirección(d[8])))
+        si x.b64 y x.tam_desc >= 64 entonces t := t ob (nat64(p32(dirección(d[0x28]))) << 32) fin
+        ; la tabla entera tiene que caber en el volumen
+        fin_ := (nat64(x.ino_grupo) * nat64(x.tam_ino) + nat64(x.obl) - 1) >> x.bbits
+        si t = 0 o t >= x.bloques o t + fin_ > x.bloques entonces
+            e4_daños := e4_daños + 1
+            devolver falso
+        fin
+        x.g_en := g + 1
+        x.g_tabla := t
+        tabla := t
+        devolver cierto
+    fin
+
+    ; ---- los inodos ----
+    ; lo que lleva el inodo en línea (i_block y el valor del atributo
+    ; «system.data» que va dentro del inodo), a b_lin
+    función trae_en_línea(x: puntero a Vol)
+        variable ini, e, nl, sitio, n: nat32
+        variable b: puntero a byte
+        b := x.b_ino
+        copia(nat64(x.b_lin), nat64(b + 0x28), 60)
+        x.lin_n := 60
+        si x.tam_ino < 128 + 4 + 4 + 16 entonces devolver fin
+        ini := 128 + p16(b + 128)
+        si ini < 132 o ini + 4 > x.tam_ino entonces devolver fin
+        si p32(b + ini) <> 0xEA020000 entonces devolver fin
+        ini := ini + 4
+        e := ini
+        mientras e + 16 <= x.tam_ino hacer
+            si p32(b + e) = 0 entonces devolver fin
+            nl := b[e]
+            si e + 16 + nl > x.tam_ino entonces devolver fin
+            si b[e + 1] = 7 y nl = 4 y b[e + 16] = 'd' y b[e + 17] = 'a' y b[e + 18] = 't' y b[e + 19] = 'a' entonces
+                sitio := p16(b + e + 2)
+                n := p32(b + e + 8)
+                si p32(b + e + 4) <> 0 entonces devolver fin        ; (en otro inodo: no para esto)
+                si n > x.tam_ino o ini + sitio > x.tam_ino o ini + sitio + n > x.tam_ino entonces
+                    e4_daños := e4_daños + 1
+                    devolver
+                fin
+                copia(nat64(x.b_lin + 60), nat64(b + ini + sitio), nat64(n))
+                x.lin_n := 60 + n
+                devolver
+            fin
+            e := e + ((16 + nl + 3) yb 0xFFFFFFFC)
+        fin
+    fin
+
+    ; carga el inodo «ino» (con su suma mirada); E4_BIEN o por qué no
+    función carga(x: puntero a Vol, ino: nat32): nat32
+        variable g, i, c, tiene, extra, gen: nat32
+        variable tabla: nat64
+        variable b: puntero a byte
+        si ino = x.ino_en entonces devolver E4_BIEN fin
+        si ino = 0 o ino > x.inodos entonces
+            e4_daños := e4_daños + 1
+            devolver E4_MAL
+        fin
+        g := (ino - 1) div x.ino_grupo
+        i := (ino - 1) mod x.ino_grupo
+        si no grupo(x, g, tabla) entonces devolver E4_MAL fin
+        x.ino_en := 0
+        b := x.b_ino
+        si no lee(x, (tabla << x.bbits) + nat64(i) * nat64(x.tam_ino), nat64(b), nat64(x.tam_ino)) entonces devolver E4_MAL fin
+        gen := p32(b + 0x64)
+        x.i_sem := 0
+        si x.sumas entonces
+            x.i_sem := crc32c_n32(crc32c_n32(x.semilla, ino), gen)
+            c := e4_crc32c(x.i_sem, b, 0x7C)
+            c := crc32c_ceros(c, 2)
+            c := e4_crc32c(c, b + 0x7E, 2)
+            tiene := p16(b + 0x7C)
+            si x.tam_ino > 128 entonces
+                extra := p16(b + 128)
+                c := e4_crc32c(c, b + 128, 2)
+                si extra >= 4 entonces
+                    c := crc32c_ceros(c, 2)
+                    c := e4_crc32c(c, b + 132, nat64(x.tam_ino - 132))
+                    tiene := tiene ob (p16(b + 130) << 16)
+                sino
+                    c := e4_crc32c(c, b + 130, nat64(x.tam_ino - 130))
+                    c := c yb 0xFFFF
+                fin
+            sino
+                c := c yb 0xFFFF
+            fin
+            si c <> tiene entonces
+                si suma_mal() entonces devolver E4_MAL fin
+            fin
+        fin
+        x.i_modo := p16(b)
+        x.i_marcas := p32(b + 0x20)
+        ; (un inodo sin usar o borrado: sin clase o sin nombres)
+        si x.i_modo = 0 o p16(b + 0x1A) = 0 entonces
+            e4_daños := e4_daños + 1
+            devolver E4_MAL
+        fin
+        según nat16(x.i_modo >> 12)
+            caso 8: x.i_clase := E4_ARCHIVO
+            caso 4: x.i_clase := E4_CARPETA
+            caso 10: x.i_clase := E4_ENLACE
+            si no: x.i_clase := E4_OTRO
+        fin
+        x.i_tam := nat64(p32(b + 4)) ob (nat64(p32(b + 0x6C)) << 32)
+        x.i_hora := nat64(p32(b + 0x10))
+        si x.tam_ino > 128 entonces
+            si p16(b + 128) >= 12 entonces x.i_hora := x.i_hora ob (nat64(p32(b + 0x88) yb 3) << 32) fin
+        fin
+        x.lin_n := 0
+        si (x.i_marcas yb F_EN_LÍNEA) <> 0 entonces trae_en_línea(x) fin
+        x.ino_en := ino
+        devolver E4_BIEN
+    fin
+
+    ; ---- el mapa de bloques ----
+    ; un bloque del mapa (del árbol o de los indirectos), a b_mapa
+    función trae_mapa(x: puntero a Vol, b: nat64): bool
+        si x.mapa_en = b y b <> 0 entonces devolver cierto fin
+        x.mapa_en := 0
+        x.mapa_ino := 0
+        si no lee_bloque(x, b, x.b_mapa) entonces
+            e4_daños := e4_daños + 1
+            devolver falso
+        fin
+        x.mapa_en := b
+        devolver cierto
+    fin
+
+    ; el árbol de extents del inodo cargado: el bloque lógico lb
+    función mapa_ext(x: puntero a Vol, lb: nat64, ref fb: nat64, ref n: nat64, ref sin: bool): bool
+        variable nodo, e: puntero a byte
+        variable cabe, ent, máx, prof, esperada, i, elegida, len: nat32
+        variable tope, ini, sitio: nat64
+        variable primera: bool
+        nodo := x.b_ino + 0x28
+        cabe := 60
+        tope := nat64(0xFFFFFFFF) + 1
+        primera := cierto
+        esperada := 0
+        mientras cierto hacer
+            si p16(nodo) <> 0xF30A entonces devolver falso fin
+            ent := p16(nodo + 2)
+            máx := p16(nodo + 4)
+            prof := p16(nodo + 6)
+            si primera entonces
+                si prof > 5 entonces devolver falso fin
+                esperada := prof
+                primera := falso
+            fin
+            si prof <> esperada o ent > máx o 12 + 12 * máx > cabe entonces devolver falso fin
+            si prof = 0 entonces
+                ; una hoja: las tiradas
+                i := 0
+                mientras i < ent hacer
+                    e := nodo + 12 + 12 * i
+                    ini := nat64(p32(e))
+                    len := p16(e + 4)
+                    sin := falso
+                    si len > 32768 entonces
+                        len := len - 32768
+                        sin := cierto
+                    fin
+                    si len = 0 entonces devolver falso fin
+                    si lb < ini entonces
+                        fb := 0
+                        n := ini - lb
+                        sin := falso
+                        devolver cierto
+                    fin
+                    si lb < ini + nat64(len) entonces
+                        sitio := nat64(p32(e + 8)) ob (nat64(p16(e + 6)) << 32)
+                        si sitio = 0 o sitio >= x.bloques o sitio + nat64(len) > x.bloques entonces devolver falso fin
+                        fb := sitio + (lb - ini)
+                        n := ini + nat64(len) - lb
+                        devolver cierto
+                    fin
+                    i := i + 1
+                fin
+                ; detrás de la última: un hueco hasta donde empiece el nodo siguiente
+                fb := 0
+                sin := falso
+                n := 1
+                si tope > lb entonces n := tope - lb fin
+                devolver cierto
+            fin
+            ; un nodo de dentro: el último hijo que empieza en lb o antes
+            si ent = 0 entonces devolver falso fin
+            si lb < nat64(p32(nodo + 12)) entonces
+                fb := 0
+                sin := falso
+                n := nat64(p32(nodo + 12)) - lb
+                devolver cierto
+            fin
+            elegida := 0
+            i := 1
+            mientras i < ent hacer
+                si nat64(p32(nodo + 12 + 12 * i)) <= lb entonces elegida := i fin
+                i := i + 1
+            fin
+            si elegida + 1 < ent entonces
+                ini := nat64(p32(nodo + 12 + 12 * (elegida + 1)))
+                si ini > lb y ini < tope entonces tope := ini fin
+            fin
+            e := nodo + 12 + 12 * elegida
+            sitio := nat64(p32(e + 4)) ob (nat64(p16(e + 8)) << 32)
+            si no trae_mapa(x, sitio) entonces devolver falso fin
+            nodo := x.b_mapa
+            cabe := x.obl
+            ; la suma del bloque (detrás de sus entradas)
+            si x.sumas y x.mapa_ino <> x.ino_en entonces
+                máx := p16(nodo + 4)
+                si 12 + 12 * máx + 4 > x.obl entonces devolver falso fin
+                si e4_crc32c(x.i_sem, nodo, nat64(12 + 12 * máx)) <> p32(nodo + 12 + 12 * máx) entonces
+                    si suma_mal() entonces devolver falso fin
+                fin
+                x.mapa_ino := x.ino_en
+            fin
+            esperada := esperada - 1
+        fin
+        devolver falso
+    fin
+
+    ; el puntero número k del bloque de punteros b (0 = los 15 del inodo):
+    ; el bloque que dice y cuántos van seguidos detrás de él
+    función puntero_de(x: puntero a Vol, b: nat64, k: nat32, ref fb: nat64, ref n: nat64): bool
+        variable t: puntero a byte
+        variable cuántos, i: nat32
+        variable v: nat64
+        si b = 0 entonces
+            t := x.b_ino + 0x28
+            cuántos := 12
+        sino
+            si no trae_mapa(x, b) entonces devolver falso fin
+            t := x.b_mapa
+            cuántos := x.obl div 4
+        fin
+        si k >= cuántos entonces devolver falso fin
+        v := nat64(p32(t + k * 4))
+        fb := v
+        n := 1
+        si v = 0 entonces devolver cierto fin
+        si v >= x.bloques entonces
+            e4_daños := e4_daños + 1
+            devolver falso
+        fin
+        i := k + 1
+        mientras i < cuántos y nat64(p32(t + i * 4)) = v + nat64(i - k) y v + nat64(i - k) < x.bloques hacer i := i + 1 fin
+        n := nat64(i - k)
+        devolver cierto
+    fin
+
+    ; el mapa clásico (ext2 y ext3): 12 directos y los indirectos
+    función mapa_ind(x: puntero a Vol, lb: nat64, ref fb: nat64, ref n: nat64): bool
+        variable por, p2, p3: nat64
+        variable b: nat64
+        variable t: puntero a byte
+        t := x.b_ino + 0x28
+        si lb < 12 entonces devolver puntero_de(x, 0, nat32(lb), fb, n) fin
+        lb := lb - 12
+        por := nat64(x.obl div 4)
+        p2 := por * por
+        p3 := p2 * por
+        n := 1
+        fb := 0
+        si lb < por entonces
+            b := nat64(p32(t + 48))
+            si b = 0 entonces
+                n := por - lb
+                devolver cierto
+            fin
+            devolver puntero_de(x, b, nat32(lb), fb, n)
+        fin
+        lb := lb - por
+        si lb < p2 entonces
+            b := nat64(p32(t + 52))
+            si b = 0 entonces
+                n := p2 - lb
+                devolver cierto
+            fin
+            si no puntero_de(x, b, nat32(lb div por), b, n) entonces devolver falso fin
+            si b = 0 entonces
+                n := por - (lb mod por)
+                devolver cierto
+            fin
+            devolver puntero_de(x, b, nat32(lb mod por), fb, n)
+        fin
+        lb := lb - p2
+        si lb >= p3 entonces devolver falso fin
+        b := nat64(p32(t + 56))
+        si b = 0 entonces
+            n := p3 - lb
+            devolver cierto
+        fin
+        si no puntero_de(x, b, nat32(lb div p2), b, n) entonces devolver falso fin
+        si b = 0 entonces
+            n := p2 - (lb mod p2)
+            devolver cierto
+        fin
+        lb := lb mod p2
+        si no puntero_de(x, b, nat32(lb div por), b, n) entonces devolver falso fin
+        si b = 0 entonces
+            n := por - (lb mod por)
+            devolver cierto
+        fin
+        devolver puntero_de(x, b, nat32(lb mod por), fb, n)
+    fin
+
+    ; el bloque lógico lb del inodo cargado: dónde está (fb; 0: un hueco),
+    ; cuántos van seguidos desde él (n, al menos 1) y si están pedidos pero
+    ; sin escribir (sin: se leen a cero)
+    función mapa(x: puntero a Vol, lb: nat64, ref fb: nat64, ref n: nat64, ref sin: bool): bool
+        variable bien: bool
+        si x.p_ino = x.ino_en y x.p_n <> 0 y lb >= x.p_lb y lb - x.p_lb < x.p_n entonces
+            n := x.p_n - (lb - x.p_lb)
+            sin := x.p_sin
+            fb := 0
+            si x.p_fb <> 0 entonces fb := x.p_fb + (lb - x.p_lb) fin
+            devolver cierto
+        fin
+        sin := falso
+        fb := 0
+        n := 1
+        si lb > 0xFFFFFFFF entonces devolver falso fin
+        si (x.i_marcas yb F_EXTENTS) <> 0 entonces
+            bien := mapa_ext(x, lb, fb, n, sin)
+        sino
+            bien := mapa_ind(x, lb, fb, n)
+        fin
+        si no bien entonces
+            e4_daños := e4_daños + 1
+            devolver falso
+        fin
+        si n = 0 entonces n := 1 fin
+        x.p_ino := x.ino_en
+        x.p_lb := lb
+        x.p_n := n
+        x.p_fb := fb
+        x.p_sin := sin
+        devolver cierto
+    fin
+
+    ; lee del inodo cargado (sus bloques; los huecos y lo no escrito, a cero)
+    ; sin mirar su tamaño: eso, quien llama
+    función lee_datos(x: puntero a Vol, pos: nat64, a: nat64, cuánto_: nat64): bool
+        variable lb, fb, n, dentro, trozo: nat64
+        variable sin: bool
+        mientras cuánto_ > 0 hacer
+            lb := pos >> x.bbits
+            dentro := pos yb nat64(x.obl - 1)
+            si no mapa(x, lb, fb, n, sin) entonces devolver falso fin
+            si n > 0x100000 entonces n := 0x100000 fin
+            trozo := (n << x.bbits) - dentro
+            si trozo > cuánto_ entonces trozo := cuánto_ fin
+            si fb = 0 o sin entonces
+                ceros(a, trozo)
+            sino
+                si no lee(x, (fb << x.bbits) + dentro, a, trozo) entonces devolver falso fin
+            fin
+            a := a + trozo
+            pos := pos + trozo
+            cuánto_ := cuánto_ - trozo
+        fin
+        devolver cierto
+    fin
+
+    ; ---- las carpetas ----
+    ; lo que mide (para recorrerla) la carpeta cargada
+    función tam_carpeta(x: puntero a Vol): nat64
+        variable t: nat64
+        si (x.i_marcas yb F_EN_LÍNEA) <> 0 entonces
+            t := x.i_tam
+            si t > nat64(x.lin_n) entonces t := nat64(x.lin_n) fin
+            devolver t
+        fin
+        t := x.i_tam
+        si t > MAX_CARPETA entonces t := MAX_CARPETA fin
+        devolver (t >> x.bbits) << x.bbits
+    fin
+
+    ; el bloque lógico lb de la carpeta cargada, a b_dir, con su suma mirada.
+    ; E4_BIEN; E4_NO_HAY si es un hueco (en «salta», cuántos bloques lo son);
+    ; E4_MAL si no se puede leer o su suma no cuadra
+    función trae_dir(x: puntero a Vol, lb: nat64, ref salta: nat64): nat32
+        variable fb, n: nat64
+        variable sin: bool
+        variable b: puntero a byte
+        variable cuenta, límite, sitio, c: nat32
+        salta := 1
+        si x.dir_vale y x.dir_ino = x.ino_en y x.dir_blq = lb entonces devolver E4_BIEN fin
+        si no mapa(x, lb, fb, n, sin) entonces devolver E4_MAL fin
+        si fb = 0 o sin entonces
+            salta := n
+            devolver E4_NO_HAY
+        fin
+        x.dir_vale := falso
+        b := x.b_dir
+        si no lee_bloque(x, fb, b) entonces devolver E4_MAL fin
+        x.dir_tope := x.obl
+        si x.sumas entonces
+            si ((x.i_marcas yb F_ÍNDICE) <> 0 y lb = 0) o (p32(b) = 0 y p16(b + 4) = (x.obl yb 0xFFFF)) entonces
+                ; un bloque del índice (la raíz, detrás de «.» y «..», o
+                ; uno de dentro): límite y cuenta, y la suma detrás del límite
+                sitio := 8
+                si lb = 0 entonces sitio := 0x20 fin
+                límite := p16(b + sitio)
+                cuenta := p16(b + sitio + 2)
+                si cuenta <= límite y sitio + límite * 8 + 8 <= x.obl entonces
+                    c := e4_crc32c(x.i_sem, b, nat64(sitio + cuenta * 8))
+                    c := e4_crc32c(c, b + sitio + límite * 8, 4)
+                    c := crc32c_ceros(c, 4)
+                    si c <> p32(b + sitio + límite * 8 + 4) entonces
+                        ; (un bloque vacío sin cola también tiene esta
+                        ; forma: no es un índice, y no lleva suma)
+                        si lb = 0 o límite <> 0 o cuenta <> 0 entonces
+                            si suma_mal() entonces devolver E4_MAL fin
+                        fin
+                    fin
+                fin
+            sino
+                ; una hoja: la cola de 12 octetos con la suma
+                c := x.obl - 12
+                si p32(b + c) <> 0 o p16(b + c + 4) <> 12 o b[c + 6] <> 0 o b[c + 7] <> 0xDE entonces
+                    si suma_mal() entonces devolver E4_MAL fin
+                sino
+                    si e4_crc32c(x.i_sem, b, nat64(c)) <> p32(b + c + 8) entonces
+                        si suma_mal() entonces devolver E4_MAL fin
+                    fin
+                    x.dir_tope := c
+                fin
+            fin
+        fin
+        x.dir_ino := x.ino_en
+        x.dir_blq := lb
+        x.dir_vale := cierto
+        devolver E4_BIEN
+    fin
+
+    ; la entrada que empieza en «o» dentro de una región [.., tope) de b:
+    ; lo que ocupa (0 si está mal hecha)
+    función mide_entrada(x: puntero a Vol, b: puntero a byte, oc: nat32, tope: nat32): nat32
+        variable rec: nat32
+        si oc + 8 > tope entonces devolver 0 fin
+        rec := p16(b + oc + 4)
+        si rec = 0 y x.obl = 65536 entonces rec := 65536 fin
+        si rec < 8 o (rec yb 3) <> 0 o oc + rec > tope o 8 + nat32(b[oc + 6]) > rec entonces devolver 0 fin
+        devolver rec
+    fin
+
+    ; ¿es «.» o «..» el nombre de la entrada?
+    función es_punto(b: puntero a byte, oc: nat32): bool
+        si b[oc + 6] = 1 y b[oc + 8] = '.' entonces devolver cierto fin
+        devolver b[oc + 6] = 2 y b[oc + 8] = '.' y b[oc + 9] = '.'
+    fin
+
+    ; la siguiente entrada de verdad (con inodo, y que no sea «.» ni «..») de
+    ; la región [ini, tope) de b que empiece en «desde» o después: dónde
+    ; (tope si no hay más); las entradas se andan desde ini, así que «desde»
+    ; puede ser cualquier número
+    función en_región(x: puntero a Vol, b: puntero a byte, ini: nat32, tope: nat32, desde_: nat32): nat32
+        variable oc, rec: nat32
+        oc := ini
+        mientras oc < tope hacer
+            rec := mide_entrada(x, b, oc, tope)
+            si rec = 0 entonces
+                e4_daños := e4_daños + 1
+                devolver tope
+            fin
+            si oc >= desde_ y p32(b + oc) <> 0 y no es_punto(b, oc) entonces devolver oc fin
+            oc := oc + rec
+        fin
+        devolver tope
+    fin
+
+    ; saca la entrada de b + o
+    función saca(x: puntero a Vol, b: puntero a byte, oc: nat32, ref ino: nat32, ref clase: nat32, nombre: puntero a byte)
+        variable nl, i: nat32
+        ino := p32(b + oc)
+        nl := b[oc + 6]
+        i := 0
+        mientras i < nl hacer
+            nombre[i] := b[oc + 8 + i]
+            i := i + 1
+        fin
+        nombre[nl] := 0
+        clase := 0
+        si x.tipos entonces
+            según nat16(b[oc + 7])
+                caso 1: clase := E4_ARCHIVO
+                caso 2: clase := E4_CARPETA
+                caso 7: clase := E4_ENLACE
+                caso 3, 4, 5, 6: clase := E4_OTRO
+            fin
+        fin
+    fin
+
+    ; la entrada de la carpeta cargada que está en el octeto «pos» o después
+    ; («.» y «..» no se dan): su inodo, su clase (0: no lo dice la entrada) y
+    ; su nombre (256); pos queda detrás de ella. E4_NO_HAY al acabar.
+    función entrada(x: puntero a Vol, ref pos: nat64, ref ino: nat32, ref clase: nat32, nombre: puntero a byte): nat32
+        variable total, lb, salta: nat64
+        variable oc, tope, ini, r: nat32
+        total := tam_carpeta(x)
+        si (x.i_marcas yb F_EN_LÍNEA) <> 0 entonces
+            ; dos regiones: lo de i_block (detrás del número del padre) y lo
+            ; del atributo
+            mientras pos < total hacer
+                si pos < 60 entonces
+                    ini := 4
+                    tope := 60
+                sino
+                    ini := 60
+                    tope := nat32(total)
+                fin
+                si tope > nat32(total) entonces tope := nat32(total) fin
+                oc := tope
+                si ini < tope entonces oc := en_región(x, x.b_lin, ini, tope, nat32(pos)) fin
+                si oc < tope entonces
+                    saca(x, x.b_lin, oc, ino, clase, nombre)
+                    pos := nat64(oc) + nat64(p16(x.b_lin + oc + 4))
+                    devolver E4_BIEN
+                fin
+                si tope <= nat32(pos) entonces devolver E4_NO_HAY fin
+                pos := nat64(tope)
+            fin
+            devolver E4_NO_HAY
+        fin
+        mientras pos < total hacer
+            lb := pos >> x.bbits
+            r := trae_dir(x, lb, salta)
+            si r = E4_BIEN entonces
+                oc := en_región(x, x.b_dir, 0, x.dir_tope, nat32(pos yb nat64(x.obl - 1)))
+                si oc < x.dir_tope entonces
+                    saca(x, x.b_dir, oc, ino, clase, nombre)
+                    r := p16(x.b_dir + oc + 4)
+                    si r = 0 entonces r := 65536 fin
+                    pos := (lb << x.bbits) + nat64(oc) + nat64(r)
+                    devolver E4_BIEN
+                fin
+                salta := 1
+            sino si r = E4_MAL entonces
+                ; un bloque que no se puede leer o con la suma mal: se
+                ; salta (lo demás de la carpeta se sigue viendo)
+                salta := 1
+            fin
+            si salta = 0 entonces salta := 1 fin
+            si salta > (total >> x.bbits) entonces devolver E4_NO_HAY fin
+            pos := (lb + salta) << x.bbits
+        fin
+        devolver E4_NO_HAY
+    fin
+
+    ; ---- el índice de las carpetas grandes (htree) ----
+    función gira(v: nat32, s: nat32): nat32
+        devolver (v << s) ob (v >> (32 - s))
+    fin
+
+    función f1(a: nat32, b: nat32, c: nat32): nat32
+        devolver c xob (a yb (b xob c))
+    fin
+
+    función f2(a: nat32, b: nat32, c: nat32): nat32
+        devolver (a yb b) + ((a xob b) yb c)
+    fin
+
+    ; hasta 32 letras del nombre (desde «de», quedan «quedan»), en 8 números
+    función a_números(nombre: puntero a byte, de: nat32, quedan: nat32, ref e: arreglo [8] de nat32, con_signo: bool)
+        variable relleno, v, i, k, c, n: nat32
+        relleno := quedan ob (quedan << 8)
+        relleno := relleno ob (relleno << 16)
+        v := relleno
+        n := quedan
+        si n > 32 entonces n := 32 fin
+        k := 0
+        i := 0
+        mientras i < n hacer
+            c := nombre[de + i]
+            si con_signo y c >= 0x80 entonces c := c ob 0xFFFFFF00 fin
+            v := c + (v << 8)
+            si (i yb 3) = 3 entonces
+                e[k] := v
+                k := k + 1
+                v := relleno
+            fin
+            i := i + 1
+        fin
+        si k < 8 entonces
+            e[k] := v
+            k := k + 1
+        fin
+        mientras k < 8 hacer
+            e[k] := relleno
+            k := k + 1
+        fin
+    fin
+
+    ; el «hash» half-MD4 del nombre (con la semilla del volumen)
+    función hash_md4(x: puntero a Vol, nombre: puntero a byte, nl: nat32, con_signo: bool): nat32
+        variable e: arreglo [8] de nat32
+        variable s0, s1, s2, s3, a, b, c, d, de, quedan: nat32
+        s0 := x.sem_hash[0]
+        s1 := x.sem_hash[1]
+        s2 := x.sem_hash[2]
+        s3 := x.sem_hash[3]
+        si s0 = 0 y s1 = 0 y s2 = 0 y s3 = 0 entonces
+            s0 := 0x67452301
+            s1 := 0xEFCDAB89
+            s2 := 0x98BADCFE
+            s3 := 0x10325476
+        fin
+        de := 0
+        quedan := nl
+        mientras quedan > 0 hacer
+            a_números(nombre, de, quedan, e, con_signo)
+            a := s0
+            b := s1
+            c := s2
+            d := s3
+            ; primera vuelta
+            a := gira(a + f1(b, c, d) + e[0], 3)
+            d := gira(d + f1(a, b, c) + e[1], 7)
+            c := gira(c + f1(d, a, b) + e[2], 11)
+            b := gira(b + f1(c, d, a) + e[3], 19)
+            a := gira(a + f1(b, c, d) + e[4], 3)
+            d := gira(d + f1(a, b, c) + e[5], 7)
+            c := gira(c + f1(d, a, b) + e[6], 11)
+            b := gira(b + f1(c, d, a) + e[7], 19)
+            ; segunda
+            a := gira(a + f2(b, c, d) + e[1] + 0x5A827999, 3)
+            d := gira(d + f2(a, b, c) + e[3] + 0x5A827999, 5)
+            c := gira(c + f2(d, a, b) + e[5] + 0x5A827999, 9)
+            b := gira(b + f2(c, d, a) + e[7] + 0x5A827999, 13)
+            a := gira(a + f2(b, c, d) + e[0] + 0x5A827999, 3)
+            d := gira(d + f2(a, b, c) + e[2] + 0x5A827999, 5)
+            c := gira(c + f2(d, a, b) + e[4] + 0x5A827999, 9)
+            b := gira(b + f2(c, d, a) + e[6] + 0x5A827999, 13)
+            ; tercera
+            a := gira(a + (b xob c xob d) + e[3] + 0x6ED9EBA1, 3)
+            d := gira(d + (a xob b xob c) + e[7] + 0x6ED9EBA1, 9)
+            c := gira(c + (d xob a xob b) + e[2] + 0x6ED9EBA1, 11)
+            b := gira(b + (c xob d xob a) + e[6] + 0x6ED9EBA1, 15)
+            a := gira(a + (b xob c xob d) + e[1] + 0x6ED9EBA1, 3)
+            d := gira(d + (a xob b xob c) + e[5] + 0x6ED9EBA1, 9)
+            c := gira(c + (d xob a xob b) + e[0] + 0x6ED9EBA1, 11)
+            b := gira(b + (c xob d xob a) + e[4] + 0x6ED9EBA1, 15)
+            s0 := s0 + a
+            s1 := s1 + b
+            s2 := s2 + c
+            s3 := s3 + d
+            si quedan > 32 entonces
+                quedan := quedan - 32
+                de := de + 32
+            sino
+                quedan := 0
+            fin
+        fin
+        a := s1 yb 0xFFFFFFFE
+        si a = 0xFFFFFFFE entonces a := 0xFFFFFFFC fin
+        devolver a
+    fin
+
+    ; busca el nombre en la hoja que está en b_dir
+    función en_hoja(x: puntero a Vol, nombre: puntero a byte, nl: nat32, ref ino: nat32, ref clase: nat32): bool
+        variable oc, rec, i: nat32
+        variable b: puntero a byte
+        variable t: arreglo [256] de byte
+        b := x.b_dir
+        oc := 0
+        mientras oc < x.dir_tope hacer
+            rec := mide_entrada(x, b, oc, x.dir_tope)
+            si rec = 0 entonces devolver falso fin
+            si p32(b + oc) <> 0 y nat32(b[oc + 6]) = nl entonces
+                i := 0
+                mientras i < nl y b[oc + 8 + i] = nombre[i] hacer i := i + 1 fin
+                si i = nl entonces
+                    saca(x, b, oc, ino, clase, dirección(t[0]))
+                    devolver cierto
+                fin
+            fin
+            oc := oc + rec
+        fin
+        devolver falso
+    fin
+
+    ; busca el nombre por el índice de la carpeta cargada; cierto si lo
+    ; encuentra (falso no quiere decir que no esté: se mira luego en lineal)
+    función por_índice(x: puntero a Vol, nombre: puntero a byte, nl: nat32, ref ino: nat32, ref clase: nat32): bool
+        variable b: puntero a byte
+        variable salta, blq: nat64
+        variable ver, niveles, límite, cuenta, sitio, h, i, elegida, nivel: nat32
+        variable con_signo: bool
+        si trae_dir(x, 0, salta) <> E4_BIEN entonces devolver falso fin
+        b := x.b_dir
+        si x.obl < 0x30 o p32(b + 0x18) <> 0 o b[0x1D] <> 8 entonces devolver falso fin
+        ver := b[0x1C]
+        niveles := b[0x1E]
+        si niveles > 3 entonces devolver falso fin
+        ; solo half-MD4: con signo (1), sin signo (4), o lo que digan las
+        ; marcas del superbloque
+        con_signo := cierto
+        si ver = 4 entonces
+            con_signo := falso
+        sino si ver = 1 entonces
+            si (x.marcas yb 2) <> 0 entonces con_signo := falso fin
+        sino
+            devolver falso
+        fin
+        h := hash_md4(x, nombre, nl, con_signo)
+        sitio := 0x20
+        nivel := 0
+        mientras cierto hacer
+            límite := p16(b + sitio)
+            cuenta := p16(b + sitio + 2)
+            si cuenta = 0 o cuenta > límite o sitio + límite * 8 > x.obl entonces devolver falso fin
+            elegida := 0
+            i := 1
+            mientras i < cuenta hacer
+                si p32(b + sitio + i * 8) <= h entonces elegida := i fin
+                i := i + 1
+            fin
+            blq := nat64(p32(b + sitio + elegida * 8 + 4) yb 0x0FFFFFFF)
+            si blq = 0 o (blq << x.bbits) >= tam_carpeta(x) entonces devolver falso fin
+            si trae_dir(x, blq, salta) <> E4_BIEN entonces devolver falso fin
+            b := x.b_dir
+            si nivel >= niveles entonces devolver en_hoja(x, nombre, nl, ino, clase) fin
+            ; otro nivel del índice: tiene que tener su forma
+            si p32(b) <> 0 o p16(b + 4) <> (x.obl yb 0xFFFF) entonces devolver falso fin
+            sitio := 8
+            nivel := nivel + 1
+        fin
+        devolver falso
+    fin
+
+    ; busca un nombre (tal cual, octeto a octeto) en la carpeta «dir»: su
+    ; inodo y su clase (0: hay que mirar el inodo). E4_BIEN, E4_NO_HAY...
+    función busca_uno(x: puntero a Vol, dir: nat32, nombre: puntero a byte, nl: nat32, ref ino: nat32, ref clase: nat32): nat32
+        variable r, i, oc, rec: nat32
+        variable pos, salta: nat64
+        variable t: arreglo [256] de byte
+        r := carga(x, dir)
+        si r <> E4_BIEN entonces devolver r fin
+        si x.i_clase <> E4_CARPETA entonces devolver E4_NO_CARPETA fin
+        si nl = 0 o nl > 255 entonces devolver E4_NO_HAY fin
+        clase := E4_CARPETA
+        si nl = 1 y nombre[0] = '.' entonces
+            ino := dir
+            devolver E4_BIEN
+        fin
+        si nl = 2 y nombre[0] = '.' y nombre[1] = '.' entonces
+            si dir = E4_RAÍZ entonces
+                ino := dir
+                devolver E4_BIEN
+            fin
+            si (x.i_marcas yb F_EN_LÍNEA) <> 0 entonces
+                ino := p32(x.b_lin)
+                devolver E4_BIEN
+            fin
+            ; en el primer bloque
+            si trae_dir(x, 0, salta) <> E4_BIEN entonces devolver E4_MAL fin
+            oc := 0
+            mientras oc < x.dir_tope hacer
+                rec := mide_entrada(x, x.b_dir, oc, x.dir_tope)
+                si rec = 0 entonces devolver E4_MAL fin
+                si p32(x.b_dir + oc) <> 0 y x.b_dir[oc + 6] = 2 y x.b_dir[oc + 8] = '.' y x.b_dir[oc + 9] = '.' entonces
+                    ino := p32(x.b_dir + oc)
+                    devolver E4_BIEN
+                fin
+                oc := oc + rec
+            fin
+            devolver E4_NO_HAY
+        fin
+        si (x.i_marcas yb F_ÍNDICE) <> 0 y (x.i_marcas yb F_EN_LÍNEA) = 0 entonces
+            si por_índice(x, nombre, nl, ino, clase) entonces
+                e4_por_índice := e4_por_índice + 1
+                devolver E4_BIEN
+            fin
+        fin
+        e4_por_lineal := e4_por_lineal + 1
+        pos := 0
+        mientras cierto hacer
+            r := entrada(x, pos, ino, clase, dirección(t[0]))
+            si r <> E4_BIEN entonces devolver r fin
+            i := 0
+            mientras i < nl y t[i] = nombre[i] hacer i := i + 1 fin
+            si i = nl y t[nl] = 0 entonces devolver E4_BIEN fin
+        fin
+        devolver E4_NO_HAY
+    fin
+
+    ; ---- los enlaces simbólicos ----
+    ; lo que dice el enlace cargado, a t (con su 0; cabe MAX_ENLACE + 1): su
+    ; largo, o E4_NINGUNO
+    función lee_enlace(x: puntero a Vol, t: puntero a byte): nat32
+        variable n, gasto: nat32
+        variable b: puntero a byte
+        b := x.b_ino
+        si x.i_tam = 0 o x.i_tam > MAX_ENLACE entonces devolver E4_NINGUNO fin
+        n := nat32(x.i_tam)
+        si (x.i_marcas yb F_EN_LÍNEA) <> 0 entonces
+            si n > x.lin_n entonces devolver E4_NINGUNO fin
+            copia(nat64(t), nat64(x.b_lin), nat64(n))
+        sino
+            ; corto (dentro del inodo) si no tiene bloques (sin contar el de
+            ; sus atributos)
+            gasto := p32(b + 0x1C)
+            si p32(b + 0x68) <> 0 entonces
+                si gasto >= x.obl div 512 entonces gasto := gasto - x.obl div 512 fin
+            fin
+            si n < 60 y gasto = 0 entonces
+                copia(nat64(t), nat64(b + 0x28), nat64(n))
+            sino
+                si n > x.obl entonces devolver E4_NINGUNO fin
+                si no lee_datos(x, 0, nat64(t), nat64(n)) entonces devolver E4_NINGUNO fin
+            fin
+        fin
+        t[n] := 0
+        devolver n
+    fin
+
+    ; sigue el inodo «ino» (que está en la carpeta «dir») mientras sea un
+    ; enlace simbólico: el inodo al que se llega (que ya no lo es), o 0 (en
+    ; «err», por qué). Los saltos de toda la búsqueda van en x.saltos; «hondo»,
+    ; cuántos enlaces de en medio de una ruta se están siguiendo a la vez.
+    función sigue(x: puntero a Vol, dir: nat32, ino: nat32, hondo: nat32, ref err: nat32): nat32
+        variable t: puntero a byte
+        variable n, i, k, base, hijo, clase, r: nat32
+        variable último: bool
+        mientras cierto hacer
+            r := carga(x, ino)
+            si r <> E4_BIEN entonces
+                err := r
+                devolver 0
+            fin
+            si x.i_clase <> E4_ENLACE entonces devolver ino fin
+            x.saltos := x.saltos + 1
+            si x.saltos > MAX_SALTOS o hondo > MAX_HONDO entonces
+                err := E4_BUCLE
+                devolver 0
+            fin
+            t := reserva(MAX_ENLACE + 2)
+            si t = nulo entonces
+                err := E4_MEMORIA
+                devolver 0
+            fin
+            n := lee_enlace(x, t)
+            si n = E4_NINGUNO entonces
+                libera(t)
+                err := E4_MAL
+                devolver 0
+            fin
+            ; los trozos de la ruta, desde la carpeta del enlace (o desde la
+            ; raíz del volumen si empieza por «/»)
+            base := dir
+            si t[0] = '/' entonces base := E4_RAÍZ fin
+            hijo := base
+            i := 0
+            mientras i < n hacer
+                mientras i < n y t[i] = '/' hacer i := i + 1 fin
+                k := i
+                mientras k < n y t[k] <> '/' y t[k] <> 0 hacer k := k + 1 fin
+                si k = i entonces romper fin
+                último := cierto
+                r := k
+                mientras r < n y t[r] = '/' hacer r := r + 1 fin
+                si r < n y t[r] <> 0 entonces último := falso fin
+                r := busca_uno(x, base, t + i, k - i, hijo, clase)
+                si r <> E4_BIEN entonces
+                    libera(t)
+                    err := r
+                    devolver 0
+                fin
+                si no último entonces
+                    ; uno de en medio: si es otro enlace, se sigue ya
+                    hijo := sigue(x, base, hijo, hondo + 1, err)
+                    si hijo = 0 entonces
+                        libera(t)
+                        devolver 0
+                    fin
+                    base := hijo
+                fin
+                si k < n y t[k] = 0 entonces romper fin
+                i := k
+            fin
+            libera(t)
+            ; el último trozo (hijo, que está en base) puede ser otro enlace
+            dir := base
+            ino := hijo
+        fin
+        devolver 0
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo de fuera
+    ; -------------------------------------------------------------------------
+    público función e4_vol(v: nat32): puntero a Vol
+        devolver dirección(vols[v])
+    fin
+
+    función suelta_memoria(x: puntero a Vol)
+        si x.b_ino <> nulo entonces libera(x.b_ino) fin
+        si x.b_lin <> nulo entonces libera(x.b_lin) fin
+        si x.b_mapa <> nulo entonces libera(x.b_mapa) fin
+        si x.b_dir <> nulo entonces libera(x.b_dir) fin
+        x.b_ino := nulo
+        x.b_lin := nulo
+        x.b_mapa := nulo
+        x.b_dir := nulo
+    fin
+
+    ; deja el volumen v (su memoria)
+    público función e4_cierra(v: nat32)
+        si v >= E4_VOLS entonces devolver fin
+        suelta_memoria(dirección(vols[v]))
+        vols[v].hay := falso
+    fin
+
+    ; ¿es ext2/3/4 lo que hay en el disco d (que mide «octetos»)? Si lo es y
+    ; se sabe leer, queda abierto: su número; si no, E4_NINGUNO y en «motivo»
+    ; por qué (E4_NO_ES, E4_FUNCIÓN con e4_falta, E4_DAÑADO)
+    público función e4_abre(d: nat32, octetos: nat64, ref motivo: nat32): nat32
+        variable v, i, rev, log, falta, k: nat32
+        variable s: puntero a byte
+        variable x: puntero a Vol
+        variable tabla, n: nat64
+        motivo := E4_NO_ES
+        e4_falta := 0
+        si octetos < 2048 + 1024 entonces devolver E4_NINGUNO fin
+        v := 0
+        mientras v < E4_VOLS y vols[v].hay hacer v := v + 1 fin
+        si v >= E4_VOLS entonces devolver E4_NINGUNO fin
+        s := reserva(1024)
+        si s = nulo entonces devolver E4_NINGUNO fin
+        x := dirección(vols[v])
+        ceros(nat64(x), tamaño(Vol))
+        x.disco := d
+        x.octetos := octetos
+        si no lee(x, 1024, nat64(s), 1024) entonces
+            libera(s)
+            devolver E4_NINGUNO
+        fin
+        si p16(s + 0x38) <> 0xEF53 entonces
+            libera(s)
+            devolver E4_NINGUNO
+        fin
+        ; desde aquí, es de la familia
+        motivo := E4_DAÑADO
+        rev := p32(s + 0x4C)
+        log := p32(s + 0x18)
+        x.compat := 0
+        x.incompat := 0
+        x.ro_compat := 0
+        x.tam_ino := 128
+        si rev >= 1 entonces
+            x.compat := p32(s + 0x5C)
+            x.incompat := p32(s + 0x60)
+            x.ro_compat := p32(s + 0x64)
+            x.tam_ino := p16(s + 0x58)
+        fin
+        falta := x.incompat yb (nob SE_LEE)
+        si falta <> 0 entonces
+            e4_falta := falta
+            motivo := E4_FUNCIÓN
+            libera(s)
+            devolver E4_NINGUNO
+        fin
+        x.sumas := (x.ro_compat yb 0x400) <> 0
+        x.suma_gdt := (x.ro_compat yb 0x10) <> 0 y no x.sumas
+        x.tipos := (x.incompat yb 0x2) <> 0
+        x.b64 := (x.incompat yb 0x80) <> 0
+        x.meta_bg := (x.incompat yb 0x10) <> 0
+        x.sin_cerrar := (x.incompat yb 0x4) <> 0
+        x.versión := 2
+        si (x.compat yb 0x4) <> 0 entonces x.versión := 3 fin
+        si (x.incompat yb 0x2C0) <> 0 o (x.ro_compat yb 0x408) <> 0 entonces x.versión := 4 fin
+        ; la suma del superbloque
+        si x.sumas entonces
+            si e4_crc32c(0xFFFFFFFF, s, 0x3FC) <> p32(s + 0x3FC) entonces
+                si suma_mal() entonces
+                    libera(s)
+                    devolver E4_NINGUNO
+                fin
+            fin
+        fin
+        si log > 6 entonces
+            libera(s)
+            devolver E4_NINGUNO
+        fin
+        x.bbits := 10 + log
+        x.obl := nat32(1) << x.bbits
+        x.bloques := nat64(p32(s + 4))
+        si x.b64 entonces x.bloques := x.bloques ob (nat64(p32(s + 0x150)) << 32) fin
+        x.libres := nat64(p32(s + 0x0C))
+        si x.b64 entonces x.libres := x.libres ob (nat64(p32(s + 0x158)) << 32) fin
+        x.primero := p32(s + 0x14)
+        x.blq_grupo := p32(s + 0x20)
+        x.ino_grupo := p32(s + 0x28)
+        x.inodos := p32(s)
+        x.marcas := p32(s + 0x160)
+        x.primer_meta := p32(s + 0x104)
+        x.tam_desc := 32
+        si x.b64 entonces x.tam_desc := p16(s + 0xFE) fin
+        i := 0
+        mientras i < 16 hacer
+            x.uuid[i] := s[0x68 + i]
+            x.etiqueta[i] := s[0x78 + i]
+            i := i + 1
+        fin
+        x.etiqueta[16] := 0
+        i := 0
+        mientras i < 4 hacer
+            x.sem_hash[i] := p32(s + 0xEC + i * 4)
+            i := i + 1
+        fin
+        x.semilla := e4_crc32c(0xFFFFFFFF, dirección(x.uuid[0]), 16)
+        si (x.incompat yb 0x2000) <> 0 entonces x.semilla := p32(s + 0x270) fin
+        libera(s)
+        ; los números, con sentido
+        k := x.tam_ino
+        si k < 128 o k > x.obl o (k yb (k - 1)) <> 0 entonces devolver E4_NINGUNO fin
+        k := x.tam_desc
+        si k < 32 o k > 1024 o k > x.obl o (k yb (k - 1)) <> 0 entonces devolver E4_NINGUNO fin
+        si x.b64 y k < 64 entonces devolver E4_NINGUNO fin
+        si x.bloques < 8 o x.bloques > (octetos >> x.bbits) entonces devolver E4_NINGUNO fin
+        si x.libres > x.bloques entonces x.libres := 0 fin
+        si x.primero > 1 o nat64(x.primero) >= x.bloques entonces devolver E4_NINGUNO fin
+        si x.blq_grupo = 0 o x.ino_grupo = 0 o x.ino_grupo > x.obl * 8 entonces devolver E4_NINGUNO fin
+        ; (con bigalloc un grupo puede tener más bloques que bits un bloque)
+        si (x.ro_compat yb 0x200) = 0 y x.blq_grupo > x.obl * 8 entonces devolver E4_NINGUNO fin
+        n := (x.bloques - nat64(x.primero) + nat64(x.blq_grupo) - 1) div nat64(x.blq_grupo)
+        si n = 0 o n > 0x7FFFFFFF entonces devolver E4_NINGUNO fin
+        x.grupos := nat32(n)
+        si nat64(x.inodos) > n * nat64(x.ino_grupo) o x.inodos < 11 entonces devolver E4_NINGUNO fin
+        ; la memoria
+        x.b_ino := reserva(nat64(x.tam_ino))
+        x.b_lin := reserva(nat64(60 + x.tam_ino))
+        x.b_mapa := reserva(nat64(x.obl))
+        x.b_dir := reserva(nat64(x.obl))
+        si x.b_ino = nulo o x.b_lin = nulo o x.b_mapa = nulo o x.b_dir = nulo entonces
+            suelta_memoria(x)
+            devolver E4_NINGUNO
+        fin
+        ; el primer grupo y la raíz tienen que estar bien
+        si no grupo(x, 0, tabla) entonces
+            suelta_memoria(x)
+            devolver E4_NINGUNO
+        fin
+        si carga(x, E4_RAÍZ) <> E4_BIEN entonces
+            suelta_memoria(x)
+            devolver E4_NINGUNO
+        fin
+        si x.i_clase <> E4_CARPETA entonces
+            suelta_memoria(x)
+            devolver E4_NINGUNO
+        fin
+        x.hay := cierto
+        motivo := 0
+        devolver v
+    fin
+
+    ; lo que es un inodo: su clase, lo que mide y la hora de su último cambio
+    público función e4_inodo(v: nat32, ino: nat32, ref clase: nat32, ref tam: nat64, ref hora: nat64): nat32
+        variable x: puntero a Vol
+        variable r: nat32
+        si v >= E4_VOLS entonces devolver E4_MAL fin
+        x := dirección(vols[v])
+        si no x.hay entonces devolver E4_MAL fin
+        r := carga(x, ino)
+        si r <> E4_BIEN entonces devolver r fin
+        clase := x.i_clase
+        tam := x.i_tam
+        hora := x.i_hora
+        si x.i_clase <> E4_ARCHIVO entonces tam := 0 fin
+        devolver E4_BIEN
+    fin
+
+    ; busca «nombre» (con su 0) en la carpeta «dir», siguiendo los enlaces
+    ; simbólicos: el inodo al que se llega y su clase. E4_BIEN, E4_NO_HAY
+    ; (también un enlace que no lleva a ningún sitio de este volumen)...
+    público función e4_busca(v: nat32, dir: nat32, nombre: puntero a byte, ref ino: nat32, ref clase: nat32): nat32
+        variable x: puntero a Vol
+        variable r, nl, err: nat32
+        si v >= E4_VOLS entonces devolver E4_MAL fin
+        x := dirección(vols[v])
+        si no x.hay entonces devolver E4_MAL fin
+        nl := 0
+        mientras nl < 256 y nombre[nl] <> 0 hacer nl := nl + 1 fin
+        r := busca_uno(x, dir, nombre, nl, ino, clase)
+        si r <> E4_BIEN entonces devolver r fin
+        si clase = E4_ARCHIVO o clase = E4_CARPETA o clase = E4_OTRO entonces
+            ; (lo que dice la entrada se comprueba con el inodo)
+            r := carga(x, ino)
+            si r <> E4_BIEN entonces devolver r fin
+            si x.i_clase <> E4_ENLACE entonces
+                clase := x.i_clase
+                devolver E4_BIEN
+            fin
+        fin
+        x.saltos := 0
+        err := E4_NO_HAY
+        ino := sigue(x, dir, ino, 0, err)
+        si ino = 0 entonces
+            si err = E4_NO_CARPETA entonces err := E4_NO_HAY fin
+            devolver err
+        fin
+        r := carga(x, ino)
+        si r <> E4_BIEN entonces devolver r fin
+        clase := x.i_clase
+        devolver E4_BIEN
+    fin
+
+    ; la siguiente entrada de la carpeta «dir» desde la galleta (0 al
+    ; empezar; «.» y «..» no se dan): su nombre (256), su inodo y su clase.
+    ; De un enlace simbólico se da a lo que lleva (su inodo y su clase) y en
+    ; «enlace» va el inodo del propio enlace (0 si no lo es); si no lleva a
+    ; nada de este volumen, se da como un archivo. E4_NO_HAY al acabar.
+    público función e4_lista(v: nat32, dir: nat32, ref galleta: nat64, nombre: puntero a byte, ref ino: nat32, ref clase: nat32, ref enlace: nat32): nat32
+        variable x: puntero a Vol
+        variable r, err, final: nat32
+        si v >= E4_VOLS entonces devolver E4_MAL fin
+        x := dirección(vols[v])
+        si no x.hay entonces devolver E4_MAL fin
+        enlace := 0
+        r := carga(x, dir)
+        si r <> E4_BIEN entonces devolver r fin
+        si x.i_clase <> E4_CARPETA entonces devolver E4_NO_CARPETA fin
+        r := entrada(x, galleta, ino, clase, nombre)
+        si r <> E4_BIEN entonces devolver r fin
+        si clase = 0 o clase = E4_ENLACE entonces
+            si carga(x, ino) <> E4_BIEN entonces
+                clase := E4_ARCHIVO
+                devolver E4_BIEN
+            fin
+            clase := x.i_clase
+        fin
+        si clase = E4_ENLACE entonces
+            enlace := ino
+            x.saltos := 0
+            final := sigue(x, dir, ino, 0, err)
+            clase := E4_ARCHIVO
+            si final <> 0 entonces
+                si carga(x, final) = E4_BIEN entonces
+                    ino := final
+                    clase := x.i_clase
+                fin
+            fin
+        fin
+        devolver E4_BIEN
+    fin
+
+    ; lo que dice el enlace simbólico «ino» (sin seguirlo), a t (con su 0;
+    ; tiene que caber 4097): su largo, o E4_NINGUNO si no es un enlace
+    público función e4_enlace(v: nat32, ino: nat32, t: puntero a byte): nat32
+        variable x: puntero a Vol
+        si v >= E4_VOLS entonces devolver E4_NINGUNO fin
+        x := dirección(vols[v])
+        si no x.hay entonces devolver E4_NINGUNO fin
+        si carga(x, ino) <> E4_BIEN entonces devolver E4_NINGUNO fin
+        si x.i_clase <> E4_ENLACE entonces devolver E4_NINGUNO fin
+        devolver lee_enlace(x, t)
+    fin
+
+    ; si «nombre» (con su 0) de la carpeta «dir» es un enlace simbólico: lo
+    ; que dice, a t (4097), sin seguirlo; su largo, su inodo y su hora. Si no
+    ; lo es (o no está), E4_NINGUNO
+    público función e4_enlace_en(v: nat32, dir: nat32, nombre: puntero a byte, t: puntero a byte, ref ino: nat32, ref hora: nat64): nat32
+        variable x: puntero a Vol
+        variable nl, clase: nat32
+        si v >= E4_VOLS entonces devolver E4_NINGUNO fin
+        x := dirección(vols[v])
+        si no x.hay entonces devolver E4_NINGUNO fin
+        nl := 0
+        mientras nl < 256 y nombre[nl] <> 0 hacer nl := nl + 1 fin
+        si busca_uno(x, dir, nombre, nl, ino, clase) <> E4_BIEN entonces devolver E4_NINGUNO fin
+        si clase <> 0 y clase <> E4_ENLACE entonces devolver E4_NINGUNO fin
+        si carga(x, ino) <> E4_BIEN entonces devolver E4_NINGUNO fin
+        si x.i_clase <> E4_ENLACE entonces devolver E4_NINGUNO fin
+        hora := x.i_hora
+        devolver lee_enlace(x, t)
+    fin
+
+    ; lee del archivo «ino» desde «pos»: cuántos octetos (0 al final), o
+    ; E4_FALLO64
+    público función e4_lee(v: nat32, ino: nat32, pos: nat64, a: nat64, cuánto_: nat64): nat64
+        variable x: puntero a Vol
+        variable hay_: nat64
+        si v >= E4_VOLS entonces devolver E4_FALLO64 fin
+        x := dirección(vols[v])
+        si no x.hay entonces devolver E4_FALLO64 fin
+        si carga(x, ino) <> E4_BIEN entonces devolver E4_FALLO64 fin
+        si x.i_clase <> E4_ARCHIVO entonces devolver E4_FALLO64 fin
+        si pos >= x.i_tam o cuánto_ = 0 entonces devolver 0 fin
+        si cuánto_ > x.i_tam - pos entonces cuánto_ := x.i_tam - pos fin
+        si (x.i_marcas yb F_EN_LÍNEA) <> 0 entonces
+            ; lo que lleva el inodo; si dice medir más, lo demás a cero
+            hay_ := 0
+            si pos < nat64(x.lin_n) entonces
+                hay_ := nat64(x.lin_n) - pos
+                si hay_ > cuánto_ entonces hay_ := cuánto_ fin
+                copia(a, nat64(x.b_lin) + pos, hay_)
+            fin
+            si hay_ < cuánto_ entonces ceros(a + hay_, cuánto_ - hay_) fin
+            devolver cuánto_
+        fin
+        si no lee_datos(x, pos, a, cuánto_) entonces devolver E4_FALLO64 fin
+        devolver cuánto_
+    fin
+
+fin Ext464.

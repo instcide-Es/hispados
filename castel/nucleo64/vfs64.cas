@@ -25,7 +25,7 @@
 ; =============================================================================
 módulo Vfs64
 
-    importar Cifras64, Es64, Monton64, Hilos64, Sinc64, Discos64, Unidad64, Nodos64, Fat64, Exfat64, Ntfs64, NtfsEs64, Fisica64, Espacios
+    importar Cifras64, Es64, Monton64, Hilos64, Sinc64, Discos64, Unidad64, Nodos64, Fat64, Exfat64, Ntfs64, NtfsEs64, ExtVfs64, Fisica64, Espacios
 
     público constante O_ACCESO = 3
     público constante O_RDONLY = 0
@@ -101,6 +101,9 @@ módulo Vfs64
             caso FS_NTFS:                                   ; [h64-discos] NTFS (sección 50)
                 n := nt_busca(m, d, nombre)
                 fs_error := nt_error
+            caso FS_EXT:                                    ; [h64-ext4] ext2/3/4 de solo leer (sección 76)
+                n := e4v_busca(m, d, nombre)
+                fs_error := e4v_error
         fin
         si n = nulo y fs_error = 0 entonces fs_error := ENOENT fin
         devolver n
@@ -116,6 +119,7 @@ módulo Vfs64
             caso FS_FAT: devolver fat_lee(n.montaje, n, pos, a, cuánto_)
             caso FS_EXFAT: devolver ex_lee(n.montaje, n, pos, a, cuánto_)
             caso FS_NTFS: devolver nt_lee(n.montaje, n, pos, a, cuánto_)
+            caso FS_EXT: devolver e4v_lee(n.montaje, n, pos, a, cuánto_)
         fin
         devolver EIO
     fin
@@ -1338,6 +1342,8 @@ módulo Vfs64
     ; S_IFLNK, 0777, el largo de lo que dice)
     público función vfs_stat_e(base: puntero a byte, ruta: puntero a byte, k: nat64, sigue: bool): ent64
         variable t: puntero a byte
+        variable tam_e: ent64
+        variable ino_e, hora_e: nat64
         variable n: puntero a Nodo
         variable m: nat32
         variable r: ent64
@@ -1376,6 +1382,25 @@ módulo Vfs64
             fin
         fin
         cierra_vfs()
+        ; [h64-ext4] lstat de un enlace simbólico de un disco de Linux
+        si no sigue entonces
+            tam_e := ext_enlace(t, nulo, ino_e, hora_e)
+            si tam_e >= 0 entonces
+                ceros_k(k, 144)
+                p64(k, 0x7001)
+                p64(k + 8, ino_e)
+                p64(k + 16, 1)
+                pon_m32(k + 24, 0xA000 ob 0x1FF)        ; S_IFLNK, 0777
+                p64(k + 48, nat64(tam_e))
+                p64(k + 56, 4096)
+                p64(k + 72, hora_e)
+                p64(k + 88, hora_e)
+                p64(k + 104, hora_e)
+                abre_vfs()
+                libera(t)
+                devolver 0
+            fin
+        fin
         fs_error := 0
         n := camina(t, falso, nulo, m)
         si n = nulo entonces
@@ -1387,6 +1412,41 @@ módulo Vfs64
         fin
         abre_vfs()
         libera(t)
+        devolver r
+    fin
+
+    ; [h64-ext4] ¿puede estar la ruta (absoluta o no: basta con que alguno de
+    ; los montajes sea de Linux) en un disco de Linux? (para readlink: no
+    ; gastar nada si no hay ninguno montado)
+    público función vfs_es_ext(t: puntero a byte): bool
+        variable m: nat32
+        m := 1
+        mientras m < n_montajes hacer
+            si mm(m).en_uso <> 0 y mm(m).clase = FS_EXT entonces devolver cierto fin
+            m := m + 1
+        fin
+        devolver falso
+    fin
+
+    ; [h64-ext4] (con el VFS tomado) si t (absoluta y limpia) es un enlace
+    ; simbólico de un disco de Linux: lo que dice (a d, si no es nulo), su
+    ; número y su hora; su largo, o -1
+    función ext_enlace(t: puntero a byte, d: puntero a byte, ref ino: nat64, ref hora: nat64): ent64
+        variable último: arreglo [256] de byte
+        variable dn: puntero a Nodo
+        variable m: nat32
+        variable r: ent64
+        variable antes: ent64
+        variable resto: nat32
+        m := montaje_de(t, resto)
+        si mm(m).clase <> FS_EXT entonces devolver -1 fin
+        antes := fs_error
+        dn := camina(t, cierto, dirección(último[0]), m)
+        fs_error := antes
+        si dn = nulo entonces devolver -1 fin
+        r := -1
+        si mm(m).clase = FS_EXT y último[0] <> 0 entonces r := e4v_enlace(m, dn, dirección(último[0]), d, ino, hora) fin
+        suelta(dn)
         devolver r
     fin
 
@@ -1490,8 +1550,8 @@ módulo Vfs64
     público función vfs_readlink(base: puntero a byte, ruta: puntero a byte, d: puntero a byte, ref err: ent64): ent64
         variable t: puntero a byte
         variable r: ent64
+        variable ino, hora: nat64
         err := 0
-        si n_enlaces = 0 entonces devolver -1 fin
         t := reserva(LARGO_RUTA)
         si t = nulo entonces
             err := ENOMEM
@@ -1501,6 +1561,12 @@ módulo Vfs64
         si normaliza_e(base, ruta, t, falso, err) entonces
             err := vfs_permiso(t, P_VER)            ; [etapa 13]
             si err = 0 entonces r := vfs_enlace(t, d) fin
+            ; [h64-ext4] los de un disco de Linux
+            si err = 0 y r < 0 entonces
+                cierra_vfs()
+                r := ext_enlace(t, d, ino, hora)
+                abre_vfs()
+            fin
         fin
         libera(t)
         devolver r
@@ -1518,6 +1584,7 @@ módulo Vfs64
         si mm(m).clase = FS_FAT entonces clase_fs := 0x4D44 fin            ; MSDOS_SUPER_MAGIC
         si mm(m).clase = FS_EXFAT entonces clase_fs := 0x2011BAB0 fin      ; EXFAT_SUPER_MAGIC
         si mm(m).clase = FS_NTFS entonces clase_fs := 0x5346544E fin       ; NTFS_SB_MAGIC
+        si mm(m).clase = FS_EXT entonces clase_fs := 0xEF53 fin            ; [h64-ext4] EXT4_SUPER_MAGIC (también ext2 y ext3)
         si de_memoria(m) entonces clase_fs := 0x01021994 fin               ; TMPFS_MAGIC
         oc := mm(m).oct_cúmulo
         si oc = 0 entonces oc := 4096 fin
@@ -1538,6 +1605,12 @@ módulo Vfs64
         ; f_spare[0] (los números de Ntfs64.MOTIVO_*: 4 sucio, 5 hibernación, 6
         ; el diario, 9 la forma, 10 troceado, 12 el disco sin «escribir»)
         si mm(m).clase = FS_NTFS entonces p64(k + 88, nat64(es_motivo(m))) fin
+        ; [h64-ext4] ext: f_spare[0] = 1 si Linux no lo cerró bien (puede
+        ; faltar lo último); f_spare[1]: 2, 3 o 4 (ext2, ext3 o ext4)
+        si mm(m).clase = FS_EXT entonces
+            p64(k + 88, nat64(e4v_aviso(m)))
+            p64(k + 96, nat64(e4v_versión(m)))
+        fin
     fin
 
     público función vfs_fstatfs(a: puntero a Abierto, k: nat64): ent64
@@ -1587,6 +1660,7 @@ módulo Vfs64
             caso FS_FAT: devolver fat_lista(m, n, galleta, nombre, carpeta, ino)
             caso FS_EXFAT: devolver ex_lista(m, n, galleta, nombre, carpeta, ino)
             caso FS_NTFS: devolver nt_lista(m, n, galleta, nombre, carpeta, ino)
+            caso FS_EXT: devolver e4v_lista(m, n, galleta, nombre, carpeta, ino)
             caso FS_UNIDAD:
                 ; «.», «..», los archivos y los montajes (sin el de «/»)
                 si galleta < 2 entonces
@@ -1681,6 +1755,10 @@ módulo Vfs64
                 si no fs_lista(nd, g, dirección(nombre[0]), carpeta, ino) entonces
                     g := GALLETA_ENL
                     a.pos := g
+                sino si mm(nd.montaje).clase = FS_EXT y e4v_fue_enlace entonces
+                    ; [h64-ext4] un enlace simbólico de un disco de Linux: DT_LNK
+                    carpeta := falso
+                    tipo_ := 10
                 fin
             fin
             si g >= GALLETA_ENL entonces
@@ -2156,6 +2234,10 @@ módulo Vfs64
             n_montajes := n_montajes + 1
             devolver m
         fin
+        si e4v_monta(m) entonces                        ; [h64-ext4] ext2, ext3 y ext4, de solo leer
+            ocupa(m, d)
+            devolver m
+        fin
         devolver 0xFFFFFFFF
     fin
 
@@ -2256,6 +2338,7 @@ módulo Vfs64
                     fin
                     si x.solo_leer <> 0 entonces escribir("; de solo leer\n") sino escribir("; de leer y escribir\n") fin
                 caso FS_NTFS: nt_escribe(m)
+                caso FS_EXT: e4v_escribe(m)
             fin
     fin
 
@@ -2426,14 +2509,14 @@ módulo Vfs64
         ceros_k(k, 256)
         cierra_vfs()
         x := mm(nodo(a.nodo).montaje)
-        si x.clase <> FS_FAT y x.clase <> FS_EXFAT entonces
+        si x.clase <> FS_FAT y x.clase <> FS_EXFAT y x.clase <> FS_EXT entonces
             abre_vfs()
             devolver -25                            ; ENOTTY
         fin
         i := 0
         mientras i < 11 y x.etiqueta[i] <> 0 hacer
             c := nat32(x.etiqueta[i])
-            si c < 32 o c > 126 entonces c := '_' fin
+            si (c < 32 o c > 126) y x.clase <> FS_EXT entonces c := '_' fin
             pon_m8(k + nat64(i), c)
             i := i + 1
         fin

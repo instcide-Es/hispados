@@ -1381,8 +1381,9 @@ módulo Sistema
             si no copia_a(p, v, nat64(dirección(p.exe[0])), nat64(i)) entonces devolver EFAULT fin
             devolver ent64(i)
         fin
-        ; [etapa 10 g] un enlace (los de /tmp: Vfs64)
-        si n_enlaces > 0 entonces
+        ; [etapa 10 g] un enlace (los de /tmp: Vfs64; [h64-ext4] y los de un
+        ; disco de Linux, que no están en la cuenta de n_enlaces)
+        si n_enlaces > 0 o vfs_es_ext(t) entonces
             base := nulo
             err := 0
             si t[0] <> '/' entonces base := base_de(p, dirfd, err) fin
