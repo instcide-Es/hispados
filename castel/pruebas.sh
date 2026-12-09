@@ -1856,7 +1856,7 @@ if [ $reloj_bien = 1 ]; then ok "el reloj de la bandeja da la hora del PC (la de
 else ko "el reloj de la bandeja no da la hora ($hora1)"; fi
 miracap "la flecha del ratón está pintada donde está el ratón (y solo ahí)" e2 rgb 40 585 10233F rgb 42 589 FFFFFF nrgb 400 300 10233F
 miracap "el menú Inicio (MENÚ): los fijados a la izquierda, «Todos los programas» abajo, Mis documentos y Configuración a la derecha, y Cerrar sesión, Reiniciar y Apagar equipo en el pie" e2 \
-  negrita 54 104 62 112 Hispa-Pentium negrita 46 155 54 163 "Bloc de notas" negrita 46 195 54 203 Consola negrita 58 492 66 500 "Todos los programas" \
+  negrita 54 104 62 112 Hispa-Pentium negrita 46 171 54 179 "Bloc de notas" negrita 46 211 54 219 Consola negrita 58 492 66 500 "Todos los programas" \
   negrita 256 159 264 167 "Mis documentos" negrita 256 226 264 234 "Configuración" negrita 68 533 76 541 "Cerrar sesión" negrita 210 533 222 541 Reiniciar \
   negrita 320 533 328 541 "Apagar equipo" rgb 100 400 FFFFFF rgb 300 450 DCEAFB
 mira "el menú lanza el Bloc de notas (un programa del anillo 3, del disco)" "escritorio: lanzo .BLOC.BIN (la tarea [0-9]*)"
@@ -1880,9 +1880,9 @@ miracap "la Consola: el intérprete de órdenes dentro de una ventana (un termin
   texto 120 116 132 520 "Hispa-Pentium $VERSION_BASE: un núcleo de 32 bits escrito en Castel." texto 290 572 300 580 Consola
 miracap "SALIR acaba el intérprete y la Consola se cierra (su ventana y su botón)" e10 notexto 130 80 160 100 Consola notexto 280 570 310 582 Consola \
   negrita 212 164 224 172 "NOTAS.TXT - Bloc de notas"
-miracap "Configuración (PANEL): el Panel de control, con lo que hay (pantalla, memoria) y un icono por sección" e11 negrita 140 80 160 95 "Configuración" \
+miracap "Configuración (PANEL): el Panel de control, con lo que hay (pantalla, memoria) y un icono por sección ((MENÚ-BUSCAR) y arriba, «Menú Inicio...»)" e11 negrita 140 80 160 95 "Configuración" \
   negrita 190 115 205 125 "Hispa-Pentium $VERSION_BASE: Panel de control" texto 190 135 205 145 "Pantalla:  800 x 600, 32 bits por punto" negrita 155 245 165 255 "Fecha y hora" \
-  negrita 140 437 150 447 "Personalización" rgb 10 10 154C9C
+  negrita 140 437 150 447 "Personalización" negrita 540 100 700 150 "Menú Inicio..." rgb 10 10 154C9C
 miracap "el tapiz se cambia desde su menú («Cambiar el tapiz», dos veces: «Verde»), y se repinta todo el escritorio" e12 rgb 10 10 1F6B52 negrita 30 570 46 580 Inicio
 miracap "el botón de cerrar acaba el Bloc de notas (sin cambios pendientes): ni ventana ni botón en la barra" e13 \
   notexto 180 150 260 180 "NOTAS.TXT - Bloc de notas" notexto 100 570 200 582 "NOTAS.TXT - Blo" notexto 180 120 220 140 "Configuración"
@@ -5951,8 +5951,9 @@ if $AQUI/nucleo32/disco.sh $W/d.img 32 oficina > $W/disco.txt 2>&1; then
     ":clic 40 585" ":clic 300 171" ":pausa 1" ":captura mn7" ":clic 500 171" ":pausa 2" ":captura mn8" > $W/m.sal 2>&1
   tr -d '\r' < $W/m.sal > $W/m.txt
   S=$W/m.txt
+  # ((MENÚ-BUSCAR) con sus títulos: «Anclados» baja los fijados 16 puntos)
   miracap "el menú Inicio: los fijados (Bloc de notas y Consola, con su explicación), los más usados (los de los paquetes), «Todos los programas», la columna de la derecha y el pie con Cerrar sesión, Reiniciar y Apagar equipo" mn1 \
-    negrita 46 155 54 163 "Bloc de notas" texto 46 175 54 183 "Escribir un texto" texto 38 246 46 254 "Juego 01" negrita 58 492 66 500 "Todos los programas" \
+    negrita 8 151 16 159 Anclados negrita 46 171 54 179 "Bloc de notas" texto 46 188 54 196 "Escribir un texto" texto 38 275 46 283 "Juego 01" negrita 58 492 66 500 "Todos los programas" \
     negrita 256 159 264 167 "Mis documentos" negrita 256 192 264 200 "Mi equipo" negrita 256 226 264 234 "Configuración" negrita 256 256 264 264 "Administrador de" \
     negrita 256 296 264 304 "Programas instalados" negrita 256 330 264 338 "Actualizar" negrita 256 363 264 371 "Ayuda" negrita 256 393 264 401 "Ejecutar..." \
     negrita 68 533 76 541 "Cerrar sesión" negrita 210 533 222 541 Reiniciar negrita 320 533 328 541 "Apagar equipo"
@@ -6000,7 +6001,8 @@ if $AQUI/nucleo32/disco.sh $W/d.img 32 oficina > $W/disco.txt 2>&1; then
   miracap "Alt+Tab trae delante el Bloc de notas (estaba detrás de la Consola)" at1 negrita 100 60 130 80 "NOTAS.TXT - Bloc de notas"
   miracap "Alt+Espacio: el menú de la ventana (Restaurar, Mover, Tamaño, Minimizar, Maximizar y Cerrar)" at2 texto 90 80 140 110 Restaurar texto 90 120 140 160 "Tamaño" texto 90 210 140 240 Cerrar
   miracap "«Tamaño» con las flechas: la ventana, más ancha y 16 puntos más alta (la barra de estado del Bloc, más abajo)" at3 negrita 100 60 130 80 "NOTAS.TXT - Bloc de notas" texto 94 446 102 470 NOTAS.TXT
-  miracap "Ctrl+Alt+Supr: el Administrador de tareas, con los programas abiertos" at4 negrita 160 60 300 200 "Los programas abiertos" texto 180 180 300 220 "NOTAS.TXT - Bloc de notas" texto 180 200 300 240 Consola
+  miracap "Ctrl+Alt+Supr: el Administrador de tareas, con los programas abiertos" at4 negrita 40 20 300 60 "Administrador de tareas" negrita 40 90 300 120 "Los programas abiertos" \
+    negrita 60 130 400 160 "NOTAS.TXT - Bloc de notas" texto 60 150 400 200 Consola
   miracap "Logo+R: «Ejecutar», con lo que se escribe" at5 negrita 140 200 260 300 "Abrir:" texto 200 250 300 300 larga
   mira "y lanza LARGA.BIN (sin .BIN: se pone solo)" "escritorio: lanzo .LARGA.BIN"
   miracap "un menú emergente de 30 opciones (más de las que caben): se ve lo que cabe, con sus flechas" at6 texto 250 0 450 60 "Opción número 01" notexto 250 0 450 600 "Opción número 30"
@@ -6021,9 +6023,58 @@ if $AQUI/nucleo32/disco.sh $W/d.img 32 oficina > $W/disco.txt 2>&1; then
   miracap "el cuadro de la sesión cerrada" at13 negrita 200 200 600 300 "La sesión se ha cerrado." negrita 200 200 600 400 "Entrar"
   mira "F1 en el tapiz: la Ayuda (en este disco no hay MANUAL.TXT: lo dice)" "^escritorio: aviso: La Ayuda (MANUAL.TXT) no está en este sistema.$"
   mira "Logo+E: el explorador (Mi equipo)" "escritorio: lanzo .EQUIPO.BIN"
-  if ! grep -q "excepción\|\*\*\*" $W/m.txt $W/a.txt; then ok "en esas sesiones, ni una excepción ni una queja del núcleo"
-  else ko "el núcleo se ha quejado:"; grep -h "excepción\|\*\*\*" $W/m.txt $W/a.txt | head -4 | sed 's/^/        /'; fi
-  [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/mn*.ppm $G/mp*.ppm $G/at*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
+  # 4. (ADMIN-TAREAS) el Administrador de tareas, por sus cuatro puertas
+  # (Ctrl+Mayús+Esc, Ctrl+Alt+Supr, el botón secundario en la barra y el
+  # menú Inicio > Sistema) y sus pestañas; (MENÚ-BUSCAR) la caja «Buscar»:
+  # un archivo por su nombre (antes que Pluma, que lo tiene de palabra), lo
+  # aprendido primero, un programa por su palabra («tareas»: Intro lo abre)
+  # y la ñ, la \ y la @; (MENÚ-ARRASTRAR) un programa del menú, arrastrado
+  # al tapiz: su acceso directo
+  cp $W/d.img $W/b.img
+  printf 'Querida Ana:\r\n' > $W/CARTA.TXT
+  mmd -i $W/b.img ::DOCUMENT 2> /dev/null; mcopy -o -i $W/b.img $W/CARTA.TXT ::DOCUMENT/CARTA.TXT
+  CAPTURAS=$G ESCRIBE=1 DISCO=$W/b.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $W/SEMILLA.BIN ":pausa 3" \
+    ":tecla ctrl-shift-esc" ":pausa 2" ":captura ad1" ":tecla ctrl-tab" ":pausa 2" ":captura ad2" ":tecla ctrl-tab" ":pausa 2" ":captura ad3" ":tecla alt-f4" ":pausa 1" \
+    ":tecla ctrl-alt-delete" ":pausa 2" ":tecla alt-f4" ":pausa 1" \
+    ":clicd 600 585" ":pausa 1" ":captura ad4" ":busca B 300 300 800 580 Administrador de tareas" ":clic @B" ":pausa 2" ":tecla alt-f4" ":pausa 1" \
+    ":clic 40 585" ":pausa 1" ":raton 100 503" ":pausa 1" ":busca S 200 300 600 580 Sistema" ":raton @S" ":pausa 1" ":captura ad5" \
+    ":busca A 300 0 800 580 Administrador de tareas" ":clic @A" ":pausa 2" ":tecla alt-f4" ":pausa 1" \
+    ":clic 40 585" ":pausa 2" ":escribe carta" ":pausa 2" ":captura bu1" ":tecla ret" ":pausa 3" ":tecla alt-f4" ":pausa 1" \
+    ":clic 40 585" ":pausa 1" ":escribe car" ":pausa 2" ":captura bu2" ":tecla esc" ":pausa 1" ":escribe texto" ":pausa 1" ":captura bu3" \
+    ":tecla esc" ":pausa 1" ":escribe ñ\\@" ":pausa 1" ":captura bu4" ":tecla esc" ":pausa 1" ":escribe tareas" ":pausa 1" ":captura bu5" ":tecla ret" ":pausa 2" ":tecla alt-f4" ":pausa 1" \
+    ":clic 40 585" ":pausa 1" ":arrastra 100 185 600 250" ":pausa 2" ":captura ar1" ":tecla esc" ":pausa 1" \
+    ":clic 40 585" ":pausa 1" ":clicd 150 140" ":pausa 1" ":captura cf1" ":busca C 0 0 800 560 Configurar el menú Inicio..." ":clic @C" ":pausa 2" ":captura cf2" ":tecla esc" ":pausa 1" \
+    ":clic 40 585" ":pausa 1" ":clic 300 238" ":pausa 2" ":busca M 0 0 800 560 negrita Menú Inicio..." ":clic @M" ":pausa 2" ":captura cf3" ":tecla esc" ":pausa 1" ":tecla esc" ":pausa 1" > $W/b.sal 2>&1
+  tr -d '\r' < $W/b.sal > $W/b.txt
+  S=$W/b.txt
+  mirabuscas "el Administrador de tareas, por la barra y por el menú"
+  [ "$(grep -c '^tareas: abierto el administrador' $S)" = 5 ] && ok "el Administrador de tareas se abre por Ctrl+Mayús+Esc, Ctrl+Alt+Supr, la barra de tareas, el menú Inicio (Sistema) y buscando «tareas» (cinco veces)" \
+    || ko "el Administrador de tareas no se abre por todas sus puertas: $(grep -c '^tareas: abierto el administrador' $S) de 5"
+  mira "Ctrl+Tab pasa de pestaña: Procesos y Rendimiento" "^tareas: la pestaña 1 del administrador$" "^tareas: la pestaña 2 del administrador$"
+  miracap "Programas: los programas abiertos, con Cambiar a, Terminar programa y Cerrar; abajo el procesador, la memoria y las tareas" ad1 negrita 40 20 300 60 "Administrador de tareas" \
+    negrita 40 90 300 120 "Los programas abiertos" negrita 40 50 200 90 Programas texto 150 50 300 90 Procesos texto 250 50 400 90 Rendimiento negrita 40 440 760 500 "Terminar programa" texto 40 500 300 530 "Procesador:"
+  miracap "Procesos: lo que corre, con su clase, su memoria y el uso de energía (en palabras)" ad2 negrita 150 50 300 90 Procesos texto 40 90 600 120 "Todo lo que corre" \
+    negrita 40 110 760 140 "Uso de energía" texto 40 130 760 440 escritorio texto 40 130 760 440 "Sistema inactivo" texto 40 130 760 440 "Muy bajo"
+  miracap "Rendimiento: el procesador, la memoria, el disco y la energía a la izquierda; la gráfica con su leyenda (gruesa y a trazos, no solo el color)" ad3 negrita 250 50 400 90 Rendimiento \
+    negrita 50 90 250 130 Procesador texto 50 130 250 180 Memoria texto 50 170 250 500 "Disco IDE (C:)" texto 50 170 250 500 "Energía" texto 250 260 400 290 "hace 60 s"
+  miracap "el botón secundario en lo libre de la barra de tareas: Administrador de tareas y Mostrar el escritorio" ad4 texto 300 300 800 580 "Administrador de tareas" texto 300 300 800 580 "Mostrar el escritorio"
+  miracap "Inicio > Todos los programas > Sistema: el Administrador de tareas" ad5 texto 300 0 800 580 "Administrador de tareas"
+  miracap "buscar «carta»: CARTA.TXT, por su nombre, antes que Pluma (que la tiene de palabra)" bu1 negrita 230 100 440 140 "carta_" negrita 0 150 440 170 "Por su nombre" texto 30 170 440 200 "CARTA.TXT" \
+    negrita 0 180 440 520 "Programas" texto 30 200 440 520 "Pluma"
+  mira "Intro abre lo primero, CARTA.TXT, y lo aprende" "^inicio: abro C:.DOCUMENT.CARTA.TXT$" "^busqueda: aprendido «C:.DOCUMENT.CARTA.TXT» para «carta» (1 veces)$"
+  miracap "buscar «car» otra vez: lo que abrió antes, arriba" bu2 negrita 230 100 440 140 "car_" negrita 0 145 440 170 "Lo que abrió antes" texto 30 170 440 200 "CARTA.TXT"
+  miracap "buscar «texto»: los programas por sus palabras (Pluma y el Bloc de notas)" bu3 negrita 0 150 440 170 "Programas" texto 30 150 440 520 "Pluma" texto 30 150 440 520 "Bloc de notas"
+  miracap "en la caja se escriben la ñ, la \\ y la @ (con el teclado español)" bu4 negrita 230 100 440 140 "ñ\\@_"
+  miracap "buscar «tareas»: el Administrador de tareas (por su nombre)" bu5 texto 30 150 440 520 "Administrador de tareas"
+  mira "arrastrado del menú al tapiz, el Bloc de notas deja su acceso directo" "^inicio: «Bloc de notas» soltado en 600, 250$" "^escritorio: un acceso nuevo en el tapiz: !Bloc de notas$"
+  miracap "y su icono, en el tapiz" ar1 texto 480 180 720 340 "Bloc de notas"
+  miracap "el botón secundario en el fondo del menú: Configurar el menú Inicio y Borrar el historial de búsqueda" cf1 texto 0 0 800 560 "Configurar el menú Inicio..." texto 0 0 800 560 "Borrar el historial de búsqueda"
+  miracap "«Configurar el menú Inicio»: las carpetas que se buscan (con «sí» escrito, no solo la marca)" cf2 negrita 0 0 800 560 "Buscar en estas carpetas suyas:" texto 0 0 800 560 Documentos negrita 0 0 800 560 "sí"
+  mira "Configuración > Menú Inicio" "^escritorio: Panel de control > Men.*Inicio$"
+  miracap "y Configuración > «Menú Inicio» abre lo mismo" cf3 negrita 0 0 800 560 "Buscar en estas carpetas suyas:"
+  if ! grep -q "excepción\|\*\*\*" $W/m.txt $W/a.txt $W/b.txt; then ok "en esas sesiones, ni una excepción ni una queja del núcleo"
+  else ko "el núcleo se ha quejado:"; grep -h "excepción\|\*\*\*" $W/m.txt $W/a.txt $W/b.txt | head -4 | sed 's/^/        /'; fi
+  [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/mn*.ppm $G/mp*.ppm $G/at*.ppm $G/ad*.ppm $G/bu*.ppm $G/ar*.ppm $G/cf*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 else ko "no se puede hacer el disco: $(tail -2 $W/disco.txt)"; fi
 else
   echo "  (SOLO=${SOLO08:-$SOLO}: sin el menú Inicio)"

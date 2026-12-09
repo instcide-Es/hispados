@@ -15743,6 +15743,96 @@ medios: los seis arranques en QEMU (CD y memoria, BIOS y UEFI de 64 y 32
 bits) llegan al escritorio y el teclado español de la memoria del Acer va
 (ñ, \ y @).
 
+## 14 octotricies. El Administrador de tareas y el menú Inicio nuevo (rama admin-tareas-rendimiento, «(ADMIN-TAREAS)», «(MENÚ-BUSCAR)», «(MENÚ-ARRASTRAR)»)
+
+Encargo de Carlos: un Administrador de tareas como el de Windows 10 (con el
+consumo de energía), arrastrar del menú Inicio al escritorio, y un menú
+Inicio que cambia con el uso, con buscador y que se puede configurar.
+
+### El Administrador de tareas (`castel/nucleo32/admtareas.cas`)
+
+Se abre con Ctrl+Alt+Supr, Ctrl+Mayús+Esc, el menú Inicio (Todos los
+programas > Sistema), el botón secundario en lo libre de la barra de tareas
+(para los portátiles sin Supr) o buscando «tareas». Tres pestañas (Ctrl+Tab
+pasa de una a otra):
+
+- **Programas**: las ventanas abiertas; Cambiar a, Terminar programa (con
+  Supr) y Cerrar.
+- **Procesos**: todo lo que corre (programas, servicios, tareas del
+  núcleo y el sistema inactivo), con su número, su clase, el procesador, la
+  memoria, lo que lee y escribe en disco y red, y el **uso de energía**
+  (estimado, en palabras: Muy bajo, Bajo, Moderado, Alto, Muy alto; con una
+  barrita, no solo color).
+- **Rendimiento**: a la izquierda el procesador, la memoria (con los módulos
+  del SMBIOS), cada disco (IDE, SATA, USB, CD, SD...), el cable (Ethernet),
+  el Wi-Fi y la energía (batería, lo que gasta en mW si ACPI.BIN lo sabe, y
+  la temperatura); a la derecha su gráfica de 60 s: una línea gruesa y otra
+  a trazos, con la leyenda en texto (Carlos es daltónico: nada solo por
+  color).
+
+De dónde sale cada número: los sectores leídos y escritos de cada disco
+(`Discos.leídos/escritos`, y `Tarea.es_octetos` por tarea), los octetos del
+cable y del Wi-Fi (la llamada 101 con FFh; WIFI.BIN dice la red conectada
+con FEh) y lo que gasta la batería (ACPI.BIN, `PE_VERSION` 3). Se refresca
+cada segundo (cada dos si pintar cuesta) y no pinta si la ventana no se ve.
+Con «tareastraza» en el arranque, lo que se mueve en disco y red y la lista
+de Rendimiento salen por el puerto serie (para las pruebas).
+
+**NVMe**: no sale en Rendimiento. `nvme.cas` es solo para el Termómetro
+(solo lectura, se pone en marcha cuando él lo pide, no va en la tabla de
+discos ni se monta): no hay actividad que contar. Saldrá cuando NVMe sea un
+disco del sistema.
+
+### El menú Inicio nuevo (`inicio.cas`, `busqueda.cas`)
+
+- La columna de la izquierda tiene títulos: **Anclados** (los fijados),
+  **Recientes** (lo último abierto, programas y archivos) y **Más usados**.
+- La caja **Buscar** de arriba: lo que se escribe con el menú abierto va a
+  ella (también tras el logo). Busca programas por su nombre y por sus
+  palabras («texto» halla Pluma y el Bloc de notas; «tareas», el
+  Administrador) y los archivos del usuario (Documentos, Imágenes, Música,
+  Vídeos, Escritorio y Descargas; sin cuentas, también los de la raíz). El
+  orden, y lo primero lo abre Intro: (1) **lo que abrió antes** buscando
+  algo parecido; (2) **por su nombre**: lo que se llama así o empieza así,
+  programa o archivo («carta» abre CARTA.TXT; «pluma», Pluma); (3) los
+  **programas** por sus palabras o un trozo del nombre; (4) el resto de
+  archivos, por clases.
+- **BUSQUEDA.DAT** (lo aprendido): cada archivo que se abre desde una
+  búsqueda se apunta con lo buscado, las veces y cuándo. Va en los ajustes
+  del usuario (`\USUARIOS\<él>\AJUSTES`; sin cuentas, `\HISPA` en un
+  sistema instalado; si no, solo en memoria), con escritura segura
+  (BUSQUEDA.NUE y cambio de nombre). Antes de enseñarlo se comprueba que el
+  archivo sigue ahí; si se ha movido, se le busca por su nombre en el índice
+  (y se apunta la ruta nueva); si se ha borrado, se olvida. Con el índice a
+  medias (rehaciéndose) no se olvida nada.
+- **Configurar el menú Inicio** (botón secundario en el fondo del menú, o
+  el botón **Menú Inicio...** de Configuración, arriba a la derecha): qué
+  carpetas se buscan, Recientes y Más usados sí o no, el tamaño, y **Borrar
+  el historial de búsqueda**.
+- **Arrastrar** un programa del menú al tapiz crea su acceso directo
+  («!Nombre»); al dock, lo ancla; encima de una ventana, nada (lo dice un
+  globo). También con el botón secundario: «Crear acceso directo en el
+  escritorio» y «Anclar al dock».
+
+### Las pruebas
+
+En la parte 23 (`SOLO=menu`), el apartado 4: el Administrador por sus
+cinco puertas y sus pestañas, la caja Buscar (archivo por su nombre antes
+que Pluma, lo aprendido arriba, programas por sus palabras, la ñ, la \ y la
+@), arrastrar del menú al tapiz y «Configurar el menú Inicio» por el botón
+secundario y por Configuración.
+
+Pasadas en el PC de Albinyana (09/12, en fila): menu 114 bien y 1 mal (la
+ventana de «Configurar el menú Inicio» salía detrás del menú: arreglado en
+90d1dad7), panel 110/0, red 78/0, wifi 121/0, acpi 83/0, discos 94/0,
+dispositivos 111/1 e informe 83/1 (el `chown` de siempre, sin root) y
+caliente 79/0. Aparte, a mano en QEMU: la red e1000 con DESCARGAR y COPY
+mueve las gráficas de Ethernet y del disco; la ñ, la \ y la @ en la caja y
+en la Consola; y BUSQUEDA.DAT en un sistema instalado (\HISPA, un usuario
+que entra solo): se guarda en `\USUARIOS\PRUEBA\AJUSTES`, sigue tras
+reiniciar, sigue al archivo movido a otra carpeta y olvida el borrado (el
+disco, sano con fsck.fat).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
