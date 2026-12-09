@@ -848,6 +848,9 @@ int cu_abre(const char *ruta)
 
 		(void)p;
 	}
+	if (fmt_viejo(f))
+		cu_aviso("%s: %s; al guardar se pasa al formato nuevo (.HOJ) sin tocar el original", sin_carpeta(ruta), arch_nombre_formato(f));
+	else
 	cu_aviso("%s: %u hojas (%s)", sin_carpeta(ruta), l->n_h, arch_nombre_formato(f));
 	dice("cuentas: abierto %s", sin_carpeta(ruta));
 	return 0;
@@ -1680,6 +1683,8 @@ void cu_orden(int o)
 	case O_GUARDAR:
 		if (!C.ruta[0] || C.formato == FMT_CSV)
 			dlg_abrir(1);
+		else if (fmt_viejo(C.formato))
+			dlg_guardar_viejo();	/* de Cuentas de Hispa-8086: «Guardar en el formato nuevo» */
 		else
 			cu_guarda(C.ruta, C.formato ? C.formato : FMT_HOJ);
 		break;

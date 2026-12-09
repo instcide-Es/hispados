@@ -2,6 +2,7 @@
  * formato, en su f_*.c.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
+#include "retro.h"
 #include "archivo.h"
 #include "calculo.h"
 #include "deshacer.h"
@@ -52,6 +53,10 @@ int arch_formato_de(const u8 *d, u32 n)
 		return FMT_XLS;
 	if (n >= 6 && memcmp(d, "HOJA ", 5) == 0)
 		return FMT_HOJ;
+	if (retro_clase(d, n) == RETRO_CTA86)
+		return FMT_CTA;
+	if (retro_clase(d, n) == RETRO_DIF)
+		return FMT_DIF;
 	if (n >= 4 && memcmp(d, "%PDF", 4) == 0)
 		return FMT_PDF;
 	return FMT_CSV;
@@ -66,6 +71,8 @@ const char *arch_extension(int f)
 	case FMT_CSV: return "CSV";
 	case FMT_PDF: return "PDF";
 	case FMT_XLS: return "XLS";
+	case FMT_CTA: return "CTA";
+	case FMT_DIF: return "DIF";
 	}
 	return "";
 }
@@ -79,6 +86,8 @@ const char *arch_nombre_formato(int f)
 	case FMT_CSV: return "Texto separado por comas (.CSV)";
 	case FMT_PDF: return "PDF";
 	case FMT_XLS: return "Libro de Excel 97-2003 (.XLS)";
+	case FMT_CTA: return "Hoja de Cuentas de Hispa-8086 (.CTA)";
+	case FMT_DIF: return "Hoja en el formato DIF de VisiCalc (.DIF)";
 	}
 	return "?";
 }
@@ -103,6 +112,12 @@ libro *arch_abre(const char *ruta, int *formato, char *err, u32 cabe)
 	switch (f) {
 	case FMT_HOJ:
 		l = hoj_lee(d, n, err, cabe);
+		break;
+	case FMT_CTA:
+		l = cta_lee(d, n, err, cabe);
+		break;
+	case FMT_DIF:
+		l = dif_lee(d, n, err, cabe);
 		break;
 	case FMT_XLSX:
 		l = xlsx_lee(d, n, err, cabe);
