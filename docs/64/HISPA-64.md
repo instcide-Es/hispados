@@ -12838,3 +12838,230 @@ que salen.
 
 El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
+
+---
+
+## 76. Leer los discos de Linux: ext2, ext3 y ext4 (09/12/2026, rama `h64-ext4`)
+
+(La sección 75 es la de la cámara, en la rama `hispa64-camara`.)
+
+Carlos (09/12, con el estudio de SOMA delante, `Estudios/SOMA-aprovechar.md`):
+«Vamos con todo»; y la regla: **el código de SOMA se estudia fuera del
+repositorio y se reescribe; nunca entra**. Esto es leer los discos y las
+memorias formateados en Linux (el Mac Nº3 de Carlos lleva Linux Mint), **de
+solo leer**: abrir Mi equipo, entrar en el disco de Linux y abrir los
+documentos. Escribir en ext4 no entra (ni está empezado).
+
+Escrito desde cero con la documentación pública del formato (kernel.org,
+`Documentation/filesystems/ext4`: «Data Structures and Algorithms»). No
+lleva código de Linux ni de e2fsprogs (que solo hacen de juez en las
+pruebas: `mke2fs`, `e2fsck` y `debugfs`), ni de SOMA: de su `src/core/ext4.c`
+(MIT) se ha tomado **la idea** de tener la lógica separada del sistema para
+probarla en un PC. El diseño es otro: el de SOMA va por rutas y con
+retrollamadas, reproduce el diario en la memoria y no mira sumas ni usa el
+índice de las carpetas; el nuestro va por inodos y con galletas (lo que pide
+un VFS), comprueba todas las sumas, usa el htree y lee los datos en línea, y
+no reproduce el diario.
+
+### Los módulos
+
+| Archivo | Qué |
+|---|---|
+| `ext464.cas` (Ext464) | **la lógica entera**, por números de inodo, sin saber nada del VFS: montar, los grupos, los inodos, el mapa de bloques (extents y el clásico), las carpetas (en lineal y por el índice), los datos en línea, los enlaces simbólicos, las sumas. Solo importa `Discos64` (`cb_lee`: no conoce ninguna función de escribir) y `Monton64` |
+| `extvfs64.cas` (ExtVfs64) | lo que pide el VFS: la clase de montaje `FS_EXT` (5), un `Nodo` por inodo (la clave, su número; la raíz, 0, que es el inodo 2), buscar, leer, listar, lo de los enlaces, y lo que es de Linux pero no se puede leer |
+| `vfs64.cas` | la clase `FS_EXT` en buscar, leer y listar; el montaje (FAT, exFAT, NTFS y, si no, ext); `statfs` (`EXT4_SUPER_MAGIC`; `f_spare[0]` = 1 si Linux no lo cerró bien, `f_spare[1]` = 2, 3 o 4); la etiqueta; y los enlaces simbólicos de los discos de Linux: `getdents64` da `DT_LNK`, `lstat` da `S_IFLNK` y `readlink` lo que dicen (`ext_enlace`) |
+| `sistema.cas` | `readlink` también mira los discos de Linux (antes solo los enlaces de `/tmp`) |
+| `partes64.cas` | la ficha de Discos (la llamada 602): «ext2/3/4» y «de Linux: solo se lee»; y, sin ruta, las particiones de Linux que no se pueden leer, con su porqué |
+| `programas/equipo/` | Mi equipo: «Disco de Linux», «ext4 (Linux) · sata0p2 · solo leer», las propiedades; y una ficha para cada partición de Linux que no se puede leer (abajo) |
+| `programas/ext4/` | las pruebas de fuera: `e4mira.cas` (E4MIRA), `anfitrion/` (el disco y el montón de mentira), `hazext4.sh`, `hazext4.py` |
+| `programas/ext4prb.c` | EXT4PRB: las pruebas desde un programa, dentro de Hispa-64 |
+| `pruebas_ext464.sh`, `pruebas_ext464_qemu.sh` | las pruebas (abajo) |
+
+### Lo que se lee
+
+- **El superbloque** (con su suma si hay `metadata_csum`), las revisiones 0 y
+  1, **bloques de 1, 2, 4... hasta 64 K**, **inodos de 128 en adelante**
+  (256 es lo normal; hasta el tamaño del bloque).
+- **Los descriptores de grupo** de 32 y de 64 octetos (`64bit`), con
+  `flex_bg` (para leer no cambia nada: la tabla de inodos está donde dice el
+  descriptor) y con `meta_bg` (los descriptores repartidos por el disco: con
+  `sparse_super`, las copias en el grupo 0, el 1 y las potencias de 3, 5 y
+  7); su suma, crc32c con `metadata_csum` o crc16 con `uninit_bg`.
+- **Los inodos**, con su suma (las dos mitades, si el inodo es de los
+  grandes); tamaños de 64 bits (archivos de más de 4 GB); la hora con los
+  bits de más de 2038.
+- **El mapa de bloques de ext4**: el árbol de *extents*, hasta 5 niveles, con
+  la suma de cada bloque del árbol; las tiradas pedidas y sin escribir
+  (*uninit*) se leen a cero. **Y el clásico de ext2 y ext3**: los 12
+  directos y los indirectos sencillo, doble y triple. Los huecos de los
+  archivos dispersos, a cero. La última tirada vista se guarda, para leer
+  seguido sin volver a bajar por el árbol.
+- **Las carpetas**: en lineal (con la suma de cada bloque: su cola de 12
+  octetos) y, las grandes, **por su índice (htree)**: el «hash» half-MD4 del
+  nombre, con signo o sin él según diga el volumen, con la semilla del
+  superbloque; uno, dos o tres niveles; la suma de cada bloque del índice.
+  **Si el índice no da con el nombre, se mira en lineal**: un índice roto, o
+  uno con un «hash» que aquí no se sabe (TEA, el antiguo, SipHash con
+  `casefold`), nunca esconden un archivo. Los nombres, tal cual: UTF-8, hasta
+  255 octetos, con mayúsculas y minúsculas distintas (como en Linux).
+- **Los datos en línea** (`inline_data`): los archivos y las carpetas
+  pequeños que van dentro del inodo (en `i_block` y en el atributo
+  `system.data`).
+- **Los enlaces simbólicos**: los cortos (dentro del inodo) y los largos (en
+  un bloque). Al abrir o entrar **se siguen dentro del volumen** (los
+  absolutos, desde su raíz: en el disco de un Linux, `/usr/bin` es su
+  `/usr/bin`), con tope: 40 saltos por búsqueda y 8 anidados. Y **se dicen**:
+  `getdents64` da `DT_LNK`, `lstat`, `S_IFLNK` y `readlink`, lo que dice el
+  enlace; así los programas que recorren carpetas (copiar una carpeta
+  entera, buscar) no entran por ellos ni dan vueltas con los que apuntan
+  hacia arriba. Uno que no lleva a nada de ese volumen: «no existe».
+- Con `bigalloc`, `huge_file`, `large_dir`, `casefold` (los nombres se
+  buscan tal cual), `metadata_csum_seed`, `sparse_super2`, `mmp`: se lee
+  igual.
+- Los dispositivos, tubos y enchufes de Linux se ven en la lista y no se
+  abren (EACCES).
+
+### Lo que no
+
+- **Escribir. Nada.** El montaje es siempre de solo leer: el VFS da `EROFS`
+  antes de llegar al módulo, y el módulo no tiene con qué escribir.
+- **El diario no se reproduce** (ni en el disco ni en la memoria). Un
+  volumen que Linux no cerró bien (`needs_recovery`: se apagó de golpe, o
+  está hibernado) **se monta igual y se avisa** (en el arranque, en Mi
+  equipo y por `statfs`): puede faltar lo último que se escribió, o verse
+  alguna carpeta a medias. Lo arregla arrancar ese Linux una vez.
+- **Lo cifrado**: una partición con LUKS, o un ext4 con carpetas cifradas
+  (`encrypt`, fscrypt). **LVM** (lo que pone el instalador de Mint si se
+  elige «LVM» o «cifrar el disco»). Tampoco: comprimido, el diario en otro
+  disco, `dirdata`, ni ninguna función «incompat» que no esté en la lista de
+  arriba. Nada de eso cuelga ni se monta a medias: **se dice**. En el
+  arranque («/sata0p3: de Linux, sin montar: cifrado (LUKS): no se puede
+  leer»), en Discos y en **Mi equipo**, con una ficha «Partición de Linux»
+  con el porqué, que al abrirla lo explica.
+- Los atributos extendidos, las ACL, los dueños y los permisos de Linux: no
+  se miran (se lee todo lo que hay, como desde un Linux arrancado de un CD).
+- btrfs, XFS, ZFS: no son esto.
+
+### Un disco hecho para romper
+
+Cada número que viene del disco (tamaños, sitios, cuentas, niveles, largos)
+se mira antes de usarlo, y cada bucle tiene tope (los niveles del árbol, los
+saltos de los enlaces, lo que mide una carpeta: 1 GB). Una suma que no
+cuadra no se da por buena: ese inodo no se abre, y ese bloque de carpeta se
+salta (lo demás de la carpeta se sigue viendo). Como la lógica no depende
+del núcleo, se castiga fuera (abajo): cientos de miles de imágenes
+estropeadas en los octetos que de verdad se leen, la mitad sin hacer caso de
+las sumas para llegar más adentro.
+
+### Las pruebas (`pruebas_ext464.sh`)
+
+**En Linux**: E4MIRA es `ext464.cas` (el mismo archivo del núcleo) como
+programa de Linux («modelo linux64»), con un `Discos64` de mentira (la
+imagen, en la memoria) y un `Monton64` de mentira que pega cada memoria a
+una página prohibida (un octeto de más, y el programa cae en seco: lo que
+hace ASan con el C) y cuenta las que quedan sin soltar.
+
+- 23 variantes de imagen hechas con `mke2fs -d` sobre un archivo
+  (sin ser root y sin montar nada) y repasadas con `e2fsck -fn`: ext4 con
+  bloques de 1, 2, 4 y 64 K; inodos de 128, 256, 512 y 1024; sin
+  `metadata_csum` (crc16), sin `64bit` ni `flex_bg`, sin *extents* ni
+  diario, con `inline_data`, `bigalloc`, `meta_bg`, `metadata_csum_seed`,
+  `casefold`, `sparse_super2` y `large_dir`; ext3 (4 K y 1 K); ext2 (4 K,
+  1 K y la revisión 0); y dos con un archivo de 4,3 GB casi vacío (el
+  indirecto triple con bloques de 4 K, y los tamaños de más de 32 bits).
+- El árbol de prueba (2.914 entradas): archivos de todos los tamaños de
+  frontera (lo que cabe en el inodo, un bloque, los 12 directos, el
+  indirecto sencillo y el doble), dispersos (66 MB con tres trozos; todo
+  hueco; un hueco al final), uno troceado en 1.100 trozos (el árbol de
+  *extents* con tres pisos con bloques de 1 K), una carpeta de 2.640
+  nombres (el índice, de dos niveles con bloques de 1 K), nombres con ñ,
+  acentos, un emoji y de 255 octetos, 18 carpetas una dentro de otra,
+  enlaces duros, un tubo, y 21 enlaces simbólicos (cortos, de 59 octetos,
+  largos, de 900, en cadena, en bucle, absolutos, a carpetas, por otra
+  carpeta enlazada, hacia arriba de la raíz, a nada, a través de un
+  archivo).
+- **El árbol entero tiene que salir igual que lo que se metió**: cada
+  nombre, su clase, su tamaño y el CRC-32 de lo leído (el de zlib, por otro
+  camino), lo que dice cada enlace y a qué lleva. Y cada nombre se busca
+  además por su nombre: el índice se usa de verdad (2.642 de 2.642 por el
+  índice en ext4; lo dice `debugfs` también).
+- Los retoques (`hazext4.py toca`, con las sumas rehechas en Python, por
+  otro camino): sin cerrar; cifrado; una tirada «sin escribir» (se lee a
+  cero); un inodo y un bloque de carpeta con la suma rota (no se dan por
+  buenos y lo demás se ve); algo que no es ext; una imagen cortada.
+- **El castigo**: cada imagen (las 21 que no llevan el archivo de 4,3 GB),
+  estropeada 2 × `EXT4_VUELTAS` veces (dos semillas; 10.000 veces si no se
+  dice otra cosa), de 1 a 6 cambios cada vez en octetos de los que se leen (un octeto al azar, un
+  bit, 0, 0xFF, más 1, o un número de 32 bits de los que hacen daño),
+  montada y recorrida entera, y devuelta a como estaba. Ni una caída, ni un
+  cuelgue, ni memoria sin soltar; y al final el árbol sale como al
+  principio.
+
+**En QEMU** (KVM), el núcleo entero con cinco discos de Linux (un NVMe con
+GPT: ext4 de 4 K, una partición con LUKS y otra de LVM; un SATA con MBR:
+ext3 de 1 K y un ext4 cifrado; un SATA sin tabla: ext2; un SATA con un ext4
+sin cerrar; una memoria USB: ext4 con datos en línea), **arrancado con
+«escribir»**: lo que dice el arranque; EXT4PRB (por `statfs`, lo que es cada
+uno; crear, abrir para escribir, cortar, borrar, renombrar, enlazar y
+`rmdir` dan `EROFS`; `pread` al final de uno disperso); el árbol entero de
+cada uno visto desde un programa (`getdents64` de 600 en 600 octetos,
+`lstat`, `readlink`, `stat`, leer), igual que lo que se metió; y los cinco
+discos, **iguales octeto a octeto** después (md5sum).
+
+### Cómo ha salido
+
+| Dónde | Qué | Resultado |
+|---|---|---|
+| PC de Albinyana, en Linux (`EXT4_SOLO=linux EXT4_VUELTAS=10000`) | las 23 variantes (el árbol entero de cada una, igual), el índice, los retoques y el castigo | **61 bien, 0 mal**; **420.000 imágenes estropeadas** (20.000 por cada una de las 21) sin una caída, un cuelgue ni memoria sin soltar |
+| PC de Albinyana, en QEMU con KVM (`EXT4_SOLO=qemu`) | el núcleo con los cinco discos de Linux, LUKS, LVM y el ext4 cifrado; EXT4PRB | **12 bien, 0 mal**: los cinco árboles (2.914 entradas; 2.913 en el de datos en línea) iguales, EROFS en todo lo que escribe, «Hispa-64 etapa 11: todo en orden», y los discos sin un octeto cambiado |
+| Servidor, en el anfitrión (ASan y UBSan) | `programas/equipo/pruebas_anfitrion.sh` (Archivos y Ajustes, con la prueba nueva de las particiones que no se leen) | **13 bien, 0 mal** |
+| Servidor, QEMU con KVM y OVMF | la imagen de la memoria del Mac, con un disco «como el del Mint» | Equipo, entrar, abrir un documento, el teclado; el disco, igual (abajo) |
+
+Lo que **no** se ha pasado: la batería entera de Hispa-64 (`pruebas.sh`, unas
+3 horas en el PC) con este núcleo; `pruebas_ext464.sh` ya está enganchada en
+ella. Lo que toca del VFS de siempre es poco (el montaje prueba ext cuando
+no es FAT, exFAT ni NTFS; `lstat` y `readlink` miran los discos de Linux
+solo si la ruta cae en uno), pero hay que pasarla antes de juntar la rama.
+
+Un hallazgo de paso: `mke2fs -d` con `inline_data` guarda mal el tamaño de
+un archivo pequeño con un hueco detrás (pone 4096 donde eran 3 MB; `debugfs`
+dice lo mismo que nosotros): ese archivo queda fuera de la comparación en
+las dos variantes con datos en línea. Y DeepSeek, de abogado del diablo
+sobre `ext464.cas`: preguntado dos veces, no llegó a contestar (se le acabó
+el cupo razonando); no hay nada suyo que apuntar.
+
+### La memoria para el Mac Nº3
+
+`Pruebas/Pendientes/MacBook-Air-2012/Ext4-1/` (en el FTP): la imagen USB
+(`hispa64-ext4-mac3.zip`, 512 MB al grabarla), `LEEME.TXT`, la suma y tres
+capturas de cómo debe verse. Es la imagen de la 0.16.4 con este núcleo y
+este Archivos: `COMPRIMIR=1 MULTIMEDIA=1 JUEGOS=1 SOLO_USB=1
+NUCLEO_DE=<el núcleo ensamblado en el PC de Albinyana, con HISPA64.SIM
+rellenado a 1052672> imagen.sh SALIDA`, hecha en el servidor (GRUB 2.12,
+como las publicadas) con el `build/` de la 0.16.4.
+
+Comprobada en QEMU (KVM, OVMF, la imagen como memoria USB en el xHCI y un
+disco SATA «como el del Mint»: GPT con su partición EFI, un ext4 con
+`/home/carlos/Documentos` y una partición con LUKS): el escritorio;
+Archivos › Equipo enseña «Disco de Linux · ext4 (Linux) · sata0p2 · solo
+leer» y «Partición de Linux · cifrado (LUKS): no se puede leer»; se entra en
+`/sata0p2/home/carlos/Documentos`; se abre con Notas una carta a través de
+una carpeta enlazada (`Escritorio/Mis_documentos -> ../Documentos`); el
+teclado español (ñ, \, @ y € con un teclado USB); y el disco, igual octeto
+a octeto después (md5sum).
+
+En el Mac de verdad no se ha probado nada todavía, y **Hispa-64 no había
+arrancado nunca en ese Mac**: el AHCI es el de Intel (8086:1E03) y el USB,
+xHCI de Intel con los puertos pasados del EHCI (lo que ya hace
+`xhci64.cas`), pero el firmware de Apple, su teclado y su trackpad están
+por ver. El LEEME lo dice y pide el `ARRANQUE.TXT`.
+
+### Lo que queda
+
+- Reproducir el diario en la memoria (para los volúmenes sin cerrar): está
+  estudiado (SOMA lo hace) y no hecho.
+- Los «hash» TEA y el antiguo del índice (hoy esas carpetas van por lo
+  lineal: se leen bien, más despacio).
+- En el taller: el Mac Nº3 (MacBook Air 2012 con Linux Mint), con la
+  memoria de `Pruebas/Pendientes/MacBook-Air-2012/Ext4-1/`.
+- Llevarlo a Hispa-Pentium (la lógica vale; falta su VFS).
