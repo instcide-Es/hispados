@@ -22,7 +22,11 @@
  * «--claro»; «--apagada», sin encender al abrir.
  *
  * La cámara va en un hilo aparte (pedir permiso puede tardar lo que tarde
- * el usuario en contestar): la ventana no se queda parada. */
+ * el usuario en contestar): la ventana no se queda parada. Ese hilo solo
+ * recoge las tramas y las guarda (la foto, el vídeo), que es rápido;
+ * descomprimirlas para verlas lo hace la ventana, a lo que dé el equipo: en
+ * uno lento se verán menos imágenes por segundo, pero el vídeo se graba
+ * con todas. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>
@@ -63,9 +67,12 @@ static pthread_mutex_t mx = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static int estado = E_APAGADA, quiere = Q_NADA;
 static char fallo[200];                 /* por qué no (E_FALLO) */
-static u32 *img;                        /* la última imagen, 0x00RRGGBB */
-static int img_an, img_al;
+static u8 *ult;                         /* la última trama tal como llega (JPEG, o YUY2), para que la ventana la pinte */
+static u32 ult_n, ult_cabe, ult_formato, ult_an, ult_al;
 static u32 img_num;                     /* cuántas han llegado */
+static u32 *img;                        /* (solo de la ventana) la última descomprimida, 0x00RRGGBB */
+static int img_an, img_al;
+static u32 img_de;                      /* de qué trama es */
 static int foto_pedida, graba_pedido;   /* (graba_pedido: 1 empezar, 2 parar) */
 static int grabando;
 static u64 graba_t0;
@@ -229,23 +236,11 @@ static void *hilo_camara(void *nada)
         pthread_mutex_unlock(&mx);
         struct cs_trama t;
         int r = cam_trama(fd, vista, 500, &t, &d, &cabe);
-        u32 *px = NULL;
-        int an = 0, al = 0;
+        int vale = 0;
         if (r == 1) {
             vista = t.numero;
-            if (t.formato == CF_MJPEG) {
-                int w, h, c;
-                u8 *rgb = stbi_load_from_memory(d, (int)t.reserva, &w, &h, &c, 3);
-                if (rgb && w > 0 && h > 0 && w <= 8192 && h <= 8192 && (px = malloc((size_t)w * h * 4))) {
-                    for (int i = 0; i < w * h; i++) px[i] = (u32)rgb[3 * i] << 16 | (u32)rgb[3 * i + 1] << 8 | rgb[3 * i + 2];
-                    an = w; al = h;
-                }
-                stbi_image_free(rgb);
-            } else if (t.formato == CF_YUY2 && t.ancho && t.alto && t.ancho <= 8192 && t.alto <= 8192 && (u64)t.ancho * t.alto * 2 <= t.reserva
-                       && (px = malloc((size_t)t.ancho * t.alto * 4))) {
-                cam_yuy2_a_rgb(d, t.ancho, t.alto, px, t.ancho);
-                an = (int)t.ancho; al = (int)t.alto;
-            }
+            vale = t.reserva > 0 && t.ancho > 0 && t.alto > 0 && t.ancho <= 8192 && t.alto <= 8192
+                   && (t.formato == CF_MJPEG || (t.formato == CF_YUY2 && (u64)t.ancho * t.alto * 2 <= t.reserva));
         }
         pthread_mutex_lock(&mx);
         if (r < 0) {
@@ -257,26 +252,38 @@ static void *hilo_camara(void *nada)
             fd = -1;
             continue;
         }
-        if (!px) continue;
+        if (!vale) continue;
+        int an = (int)t.ancho, al = (int)t.alto;
         /* la foto y el vídeo: el JPEG de la cámara tal cual; de una cruda, se hace */
         const u8 *j = d;
         u32 jn = t.reserva;
         if ((foto_pedida || grabando || graba_pedido == 1) && t.formato != CF_MJPEG) {
+            u32 *px = malloc((size_t)an * al * 4);
             free(jpg);
-            jn = a_jpeg(px, an, al, &jpg);
+            jpg = NULL;
+            jn = 0;
+            if (px) {
+                cam_yuy2_a_rgb(d, t.ancho, t.alto, px, t.ancho);
+                jn = a_jpeg(px, an, al, &jpg);
+                free(px);
+            }
             j = jpg;
         }
         if (foto_pedida) {
             char r2[400];
             FILE *f = NULL;
+            int bien = 0;
             foto_pedida = 0;
-            if (jn && ruta_nueva(r2, sizeof r2, "Imágenes", "Foto", "jpg") == 0 && (f = fopen(r2, "wb")) && fwrite(j, 1, jn, f) == jn && fclose(f) == 0) {
+            if (jn && ruta_nueva(r2, sizeof r2, "Imágenes", "Foto", "jpg") == 0 && (f = fopen(r2, "wb"))) {
+                bien = fwrite(j, 1, jn, f) == jn;
+                if (fclose(f) != 0) bien = 0;
+                if (!bien) remove(r2);
+            }
+            if (bien) {
                 fotos++;
                 pon_aviso("Foto guardada en Imágenes: «%s»%s", strrchr(r2, '/') + 1, "");
-            } else {
-                if (f) fclose(f);
+            } else
                 pon_aviso("La foto no se ha podido guardar%s%s", "", " (¿disco lleno?)");
-            }
         }
         if (graba_pedido == 1 && !grabando) {
             if (ruta_nueva(video_ruta, sizeof video_ruta, "Vídeos", "Vídeo", "avi") == 0 && avi_empieza(&video, video_ruta, (u32)an, (u32)al) == 0) {
@@ -293,9 +300,16 @@ static void *hilo_camara(void *nada)
             if (r3 == 0) graba_tramas++;
             else para_video(r3 == -2 ? " (ha llegado a lo más que cabe en un vídeo: 1,9 GB)" : " (no se podía seguir escribiendo)");
         }
-        free(img);
-        img = px; img_an = an; img_al = al;
-        img_num++;
+        /* y para la ventana: la trama, como ha llegado */
+        if (t.reserva > ult_cabe) {
+            u8 *x = realloc(ult, t.reserva + 4096);
+            if (x) { ult = x; ult_cabe = t.reserva + 4096; }
+        }
+        if (t.reserva <= ult_cabe) {
+            memcpy(ult, d, t.reserva);
+            ult_n = t.reserva; ult_formato = t.formato; ult_an = t.ancho; ult_al = t.alto;
+            img_num++;
+        }
     }
     para_video("");
     pthread_mutex_unlock(&mx);
@@ -364,12 +378,48 @@ static void centrado(int x, int y, int an, const char *t, u32 c, int px, int neg
     txt(x + (an - ancho(t, px, negrita)) / 2, y, t, c, px, negrita);
 }
 
+/* (la ventana) la última trama, descomprimida: se copia con el cerrojo y se descomprime sin él */
+static void descomprime(void)
+{
+    static u8 *c;
+    static u32 c_cabe;
+    u32 n, formato, an, al, num;
+
+    pthread_mutex_lock(&mx);
+    num = img_num; n = ult_n; formato = ult_formato; an = ult_an; al = ult_al;
+    if (num == img_de || !n) { pthread_mutex_unlock(&mx); return; }
+    if (n > c_cabe) {
+        u8 *x = realloc(c, n + 4096);
+        if (x) { c = x; c_cabe = n + 4096; }
+    }
+    if (n > c_cabe) { pthread_mutex_unlock(&mx); return; }
+    memcpy(c, ult, n);
+    pthread_mutex_unlock(&mx);
+    img_de = num;
+    u32 *px = NULL;
+    int w = 0, h = 0;
+    if (formato == CF_MJPEG) {
+        int k;
+        u8 *rgb = stbi_load_from_memory(c, (int)n, &w, &h, &k, 3);
+        if (rgb && w > 0 && h > 0 && w <= 8192 && h <= 8192 && (px = malloc((size_t)w * h * 4)))
+            for (int i = 0; i < w * h; i++) px[i] = (u32)rgb[3 * i] << 16 | (u32)rgb[3 * i + 1] << 8 | rgb[3 * i + 2];
+        stbi_image_free(rgb);
+    } else if (formato == CF_YUY2 && (u64)an * al * 2 <= n && (px = malloc((size_t)an * al * 4))) {
+        cam_yuy2_a_rgb(c, an, al, px, an);
+        w = (int)an; h = (int)al;
+    }
+    if (!px) return;                        /* (una que no se deja descomprimir: se queda la de antes) */
+    free(img);
+    img = px; img_an = w; img_al = h;
+}
+
 static void pinta(void)
 {
     char t[320], dicho_ahora[400];
     int x, y, ix, iy, ian, ial, e, gr, an_i, al_i;
     u32 num, seg = 0;
 
+    descomprime();
     pthread_mutex_lock(&mx);
     e = estado; gr = grabando; num = img_num;
     if (gr) seg = (u32)((ns() - graba_t0) / 1000000000ull);
@@ -406,8 +456,8 @@ static void pinta(void)
     y = iy + ial + U;
     x = U;
     x += boton(x, y, e == E_ENCENDIDA ? "Apagar la cámara" : "Encender la cámara", Z_ENCENDER, e == E_PIDIENDO, e != E_ENCENDIDA) + U;
-    x += boton(x, y, "Hacer una foto (Espacio)", Z_FOTO, e != E_ENCENDIDA || !img, e == E_ENCENDIDA) + U;
-    boton(x, y, gr ? "Parar de grabar (G)" : "Grabar vídeo (G)", Z_GRABAR, e != E_ENCENDIDA || !img, 0);
+    x += boton(x, y, "Hacer una foto (Espacio)", Z_FOTO, e != E_ENCENDIDA || !num, e == E_ENCENDIDA) + U;
+    boton(x, y, gr ? "Parar de grabar (G)" : "Grabar vídeo (G)", Z_GRABAR, e != E_ENCENDIDA || !num, 0);
     /* lo último que ha pasado */
     if (aviso[0]) txt(U, y + U * 4 + U / 2, aviso, ui_t->tinta, U, 0);
     else txt(U, y + U * 4 + U / 2, "Las fotos se guardan en Imágenes y los vídeos en Vídeos.", ui_t->tinta_gris, U, 0);
@@ -451,9 +501,9 @@ static void haz(int que)
     if (que == Z_ENCENDER && estado != E_PIDIENDO) {
         quiere = estado == E_ENCENDIDA ? Q_APAGAR : Q_ENCENDER;
         if (quiere == Q_ENCENDER) aviso[0] = 0;
-    } else if (que == Z_FOTO && estado == E_ENCENDIDA && img)
+    } else if (que == Z_FOTO && estado == E_ENCENDIDA && img_num)
         foto_pedida = 1;
-    else if (que == Z_GRABAR && estado == E_ENCENDIDA && img)
+    else if (que == Z_GRABAR && estado == E_ENCENDIDA && img_num)
         graba_pedido = grabando ? 2 : 1;
     pthread_cond_broadcast(&cv);
     pthread_mutex_unlock(&mx);

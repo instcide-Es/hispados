@@ -19,7 +19,9 @@
 #      (xhci64.cas y usbcam64.cas), CAMARAD y MCAMSRV de verdad. Las tramas
 #      llegan iguales que salieron (su CRC-32); con tramas malas y sin
 #      interrupciones; a granel; apagarla y volverla a encender; un programa
-#      que acaba sin apagarla (la apaga el sistema); y LA INTIMIDAD: sin el
+#      que acaba sin apagarla (la apaga el sistema); sucesos perdidos (el
+#      flujo se repone); desenchufarla a media faena y enchufar otra en
+#      caliente (por el monitor de QEMU); y LA INTIMIDAD: sin el
 #      permiso del usuario la cámara no se enciende (lo dice la propia
 #      cámara: nadie le ha pedido vídeo ni el trato).
 # (Lo del escritorio, la pregunta y el aviso de la barra: capturas_camara64.sh.)
@@ -350,6 +352,52 @@ if [ "$n" = 30 ] && grep -q "^MCAMSRV ver: todo bien (30 tramas" "$s" && grep -q
   ok "(QEMU) con 300 sucesos del flujo perdidos a propósito (como con el anillo de sucesos lleno): el flujo no se queda atascado, se repone ($(grep -o 'repuesto [0-9]* veces' "$s" | head -1)) y llegan 30 tramas buenas ($(sed -n 's/^MCAMSRV ver: todo bien (30 tramas, \([0-9]* rotas\), la primera a los \([0-9]* ms\).*/\1; la primera, a los \2/p' "$s"))"
 else ko "(QEMU) con sucesos perdidos ($n buenas): $(grep -E '^MAL|^MCAMSRV ver|^Cámara: el flujo|^Sistema parado' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 en_orden f "sucesos perdidos"
+
+# g) desenchufarla a media faena y volverla a enchufar (por el monitor de QEMU): se apaga sola, el programa se
+#    entera, nada se queda colgado, y la de después funciona sin volver a arrancar nada
+mkdir -p "$Q/g"
+cat > "$Q/g/RED.PRB" <<'PRB'
+=1 MCAMSRV ver 100000
+MCAMSRV estado
+MCAMSRV espera 9000
+MCAMSRV estado
+MCAMSRV ver 20
+PRB
+setsid timeout 400 python3 -I "$P/camara_falsa.py" --enchufe "$Q/g1.sock" --descriptor "$A/camara.bin" --tramas "$E2/tramas" --registro "$Q/g1.camara.txt" > /dev/null 2>&1 &
+g1=$!; GRUPOS="$GRUPOS $g1"
+setsid timeout 400 python3 -I "$P/camara_falsa.py" --enchufe "$Q/g2.sock" --descriptor "$A/camara.bin" --tramas "$E2/tramas" --registro "$Q/g2.camara.txt" > /dev/null 2>&1 &
+g2=$!; GRUPOS="$GRUPOS $g2"
+for i in $(seq 100); do [ -S "$Q/g1.sock" ] && [ -S "$Q/g2.sock" ] && break; sleep 0.1; done
+: > "$Q/g.txt"
+# shellcheck disable=SC2086
+(cd "$Q" && exec setsid timeout 300 qemu-system-x86_64 $KV -kernel "$NUC" -initrd "$SIM,$Q/g/RED.PRB,$Q/prog/CAMARAD,$Q/prog/MCAMSRV" -append "apagar sinmusl camara=permitida" \
+  -display none -serial file:"$Q/g.txt" -monitor unix:"$Q/g.mon",server,nowait $DBG -no-reboot -m 1024 -machine q35 -smp 2 -rtc base=utc -nic none \
+  -device qemu-xhci,id=xhci -chardev socket,id=cam,path="$Q/g1.sock" -device usb-redir,chardev=cam,bus=xhci.0,id=camara1) > "$Q/g.qemu.txt" 2>&1 &
+q=$!; GRUPOS="$GRUPOS $q"
+monitor() { python3 -I "$AQUI/pantallazo.py" orden "$Q/g.mon" "$1" > /dev/null 2>&1; }
+dice_serie() { local i; for i in $(seq 1 $(($2 * 5))); do serie "$Q/g.txt" | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }
+if dice_serie "^trama 20: " 90; then monitor "device_del camara1"; fi
+if dice_serie "^MCAMSRV estado: apagada; 0 cámaras" 60; then
+  monitor "chardev-add socket,id=cam2,path=$Q/g2.sock"
+  monitor "device_add usb-redir,chardev=cam2,bus=xhci.0,id=camara2"
+fi
+wait "$q"; COD=$?
+sleep 0.5
+para_grupos
+serie "$Q/g.txt" > "$Q/g.serie.txt"
+s=$Q/g.serie.txt
+if grep -q "^Cámara: APAGADA (se ha desenchufado; la usaba «MCAMSRV», [0-9]*)$" "$s" && grep -q "^MAL: la cámara deja de dar imágenes: La cámara se ha apagado" "$s" \
+   && grep -q "^MCAMSRV estado: apagada; 0 cámaras" "$s"; then
+  ok "(QEMU) desenchufada a media faena (con 20 tramas dadas): el núcleo la apaga («se ha desenchufado»), el programa se entera («La cámara se ha apagado.») y el núcleo dice «apagada; 0 cámaras»"
+else ko "(QEMU) desenchufada a media faena: $(grep -E '^MAL|^MCAMSRV|^Cámara: |^Sistema parado' "$s" | head -5 | cut -c1-160 | paste -sd '|')"; fi
+n=$(sed -n '/^MCAMSRV estado: apagada; 0 cámaras/,$p' "$s" > "$Q/g.despues.txt"; tramas_bien "$Q/g.despues.txt")
+if [ "$n" = 20 ] && grep -q "^MCAMSRV estado: apagada; 1 cámaras" "$Q/g.despues.txt" && grep -q "^MCAMSRV ver: todo bien (20 tramas, 0 rotas" "$Q/g.despues.txt" \
+   && grep -q " ENCENDIDA variante" "$Q/g2.camara.txt"; then
+  ok "(QEMU) y enchufada otra (en caliente): el núcleo la ve, el mismo servicio la entiende y da 20 tramas iguales que las suyas"
+else ko "(QEMU) enchufada otra en caliente ($n buenas): $(grep -E '^MAL|^MCAMSRV|^Cámara: |^Sistema parado' "$Q/g.despues.txt" | head -5 | cut -c1-160 | paste -sd '|')"; fi
+# (aquí hay un «MAL:» que se espera: el del programa al que le desenchufan la cámara)
+if [ "$COD" = 85 ] && grep -q "^Hispa-64 etapa 11: todo en orden.$" "$s" && [ "$(grep -c "MAL:" "$s")" = 1 ]; then ok "(QEMU, desenchufar y enchufar) el arranque, entero, en orden (código 85)"
+else ko "(QEMU, desenchufar y enchufar) el arranque acaba con el código $COD: $(grep -E 'MAL|parado|Hispa-64 etapa' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 
 # e) «sincamara»: nada de esto
 mkdir -p "$Q/e"

@@ -35,6 +35,11 @@ C=$AQUI/programas/camara
 # la cámara de mentira: su descriptor y sus tramas (MCAMARA, para Linux)
 "$C/hazcamara.sh" "$W/anf" anfitrion > "$W/haz.txt" 2>&1 && mkdir -p "$W/tramas" && "$W/anf/MCAMARA" vuelca "$W/camara.bin" > /dev/null && "$W/anf/MCAMARA" tramas "$W/tramas" > /dev/null \
   || { ko "no se puede preparar la cámara de mentira: $(tail -2 "$W/haz.txt" | paste -sd ' ')"; echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="; exit 1; }
+# (con NUCLEO_DE=CARPETA, el núcleo ya hecho de ahí: HISPA64.SIM tiene que llevar su relleno hasta pasar de 1 MB, como
+# el que deja imagen.sh; si no, GRUB no arranca por UEFI: sección 33)
+if [ -n "${NUCLEO_DE:-}" ] && [ "$(stat -c %s "$NUCLEO_DE/HISPA64.SIM" 2> /dev/null || echo 0)" -lt 1052672 ]; then
+  mkdir -p "$W/nucleo" && cp "$NUCLEO_DE/HISPA64.BIN" "$NUCLEO_DE/HISPA64.SIM" "$W/nucleo/" && truncate -s 1052672 "$W/nucleo/HISPA64.SIM" && NUCLEO_DE=$W/nucleo && export NUCLEO_DE
+fi
 PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img" prueba "apagar sinpruebas escribir ordenes sincasa sinred" > "$W/img.txt" 2>&1 \
   || { ko "imagen.sh no hace la imagen: $(tail -2 "$W/img.txt" | paste -sd ' ')"; echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="; exit 1; }
 KVM=""; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
@@ -50,27 +55,31 @@ foto() {   # NOMBRE
   [ -s "$S/camara-$1.png" ]
 }
 arranca() {   # NOMBRE
-  # (el firmware de QEMU, OVMF, a veces se queda al mirar el USB antes de cargar nada, con el equipo cargado: si en
-  # 60 s no ha dicho nada el núcleo, se para y se arranca otra vez; hasta tres veces)
-  local i f q v
-  for v in 1 2 3; do
+  # (El firmware de QEMU, OVMF, con KVM dentro de otra máquina virtual (el PC de las pruebas) se queda a veces en su
+  # logotipo, antes de cargar nada: no es de Hispa-64. Si en 25 s no ha dicho nada el núcleo, se para y se arranca
+  # otra vez; a la cuarta, sin KVM, que no falla pero va más despacio.)
+  local i f q v kv plazo
+  for v in 1 2 3 4 5; do
+    kv=$KVM; plazo=25
+    if [ "$v" -ge 4 ]; then kv="-cpu max"; plazo=120; fi
     cp "$OVMF_V" "$W/vars.fd"
     : > "$W/s.txt"
-    setsid timeout 500 python3 -I "$C/camara_falsa.py" --enchufe "$W/$1.sock" --descriptor "$W/camara.bin" --tramas "$W/tramas" --registro "$W/$1.camara.txt" > "$W/$1.falsa.txt" 2>&1 &
+    # (un enchufe nuevo en cada intento: el de antes ya no escucha)
+    setsid timeout 700 python3 -I "$C/camara_falsa.py" --enchufe "$W/$1-$v.sock" --descriptor "$W/camara.bin" --tramas "$W/tramas" --registro "$W/$1.camara.txt" > "$W/$1.falsa.txt" 2>&1 &
     f=$!; GRUPOS="$GRUPOS $f"
-    for i in $(seq 100); do [ -S "$W/$1.sock" ] && grep -q " ESPERA " "$W/$1.camara.txt" 2> /dev/null && break; sleep 0.1; done
+    for i in $(seq 100); do [ -S "$W/$1-$v.sock" ] && break; sleep 0.1; done
     # shellcheck disable=SC2086
-    setsid timeout 500 qemu-system-x86_64 $KVM -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
+    setsid timeout 700 qemu-system-x86_64 $kv -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
       -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
-      -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -chardev socket,id=cam,path="$W/$1.sock" -device usb-redir,chardev=cam,bus=xhci.0 \
+      -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -chardev socket,id=cam,path="$W/$1-$v.sock" -device usb-redir,chardev=cam,bus=xhci.0 \
       -display none -serial file:"$W/s.txt" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
     q=$!; GRUPOS="$GRUPOS $q"
-    espera "Copyright (C) 2026 Carlos Sanz" 60 && break
-    echo "  (el firmware no ha arrancado nada en 60 s: otra vez)"
+    espera "Copyright (C) 2026 Carlos Sanz" $plazo && break
+    echo "  (el firmware de QEMU no ha arrancado nada en $plazo s: otra vez)"
     para_grupos
     wait 2> /dev/null
   done
-  espera "^/.*> " 240 && espera "^CAMARAD: en marcha" 60
+  espera "^/.*> " 300 && espera "^CAMARAD: en marcha" 60
 }
 
 # (Lo que escriben a la vez el núcleo y los programas por la consola se mezcla

@@ -1479,8 +1479,11 @@ módulo Xhci64
     fin
 
     ; quita el extremo isócrono (Stop Endpoint y Configure Endpoint con
-    ; «quitar») y suelta su memoria; «ido»: el aparato ya no está (o la
-    ; controladora se ha reiniciado): sin órdenes
+    ; «quitar») y suelta su memoria. «ido»: el aparato ya no está: solo se
+    ; para el extremo (Stop Endpoint vale sin aparato: mientras su ranura no
+    ; se deshabilite, que es después, la controladora podría seguir leyendo
+    ; un anillo que se va a soltar aquí) y no se le quita (ya se irá con la
+    ; ranura)
     público función iso_cierra(c: nat32, ref r: Ranura, i: puntero a Iso, ido: bool)
         variable x: puntero a Ctl
         variable dci: nat32
@@ -1489,15 +1492,17 @@ módulo Xhci64
         x := ctl(c)
         dci := i.e.dci
         i.puesto := falso
-        si no ido y r.ranura <> 0 y r.ranura = i.ranura entonces
+        si r.ranura <> 0 y r.ranura = i.ranura entonces
             cierra_mutex(dirección(x.m_orden))
             orden(x, 0, 0, (TRB_PARAR << 10) ob (dci << 16) ob (r.ranura << 24))
-            ceros(virt(x.entrada), 4096)
-            pon_m32(de_entrada(x, 0), nat32(1) << dci)
-            pon_m32(de_entrada(x, 0) + 4, 1)
-            si r.últ_dci = dci entonces r.últ_dci := i.dci_antes fin
-            pon_ranura(x, r)
-            orden(x, x.entrada, 0, (TRB_CONFIGURAR << 10) ob (r.ranura << 24))
+            si no ido entonces
+                ceros(virt(x.entrada), 4096)
+                pon_m32(de_entrada(x, 0), nat32(1) << dci)
+                pon_m32(de_entrada(x, 0) + 4, 1)
+                si r.últ_dci = dci entonces r.últ_dci := i.dci_antes fin
+                pon_ranura(x, r)
+                orden(x, x.entrada, 0, (TRB_CONFIGURAR << 10) ob (r.ranura << 24))
+            fin
             abre_mutex(dirección(x.m_orden))
         fin
         rf := toma(dirección(x.cerrojo))
