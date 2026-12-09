@@ -13208,6 +13208,8 @@ repositorio):
 | Lo mismo con la tarjeta detrás de un puente (`pcie-root-port`, la tarjeta en 01:00.0, como en el Asus) | QEMU con KVM | el núcleo da con su aparato de ACPI (`\_SB.PCI0.SE0.S00`) |
 | Tras lo del ACPI: `prueba_wddm64.sh` (W1), `prueba_seco.sh` (lo mismo a mano, como `nobody`) y `prueba_pe.sh` | como arriba | 12 bien, 0 mal; 6 de 6; bien |
 | La memoria de la prueba 2 del Asus, como memoria USB: entrada 1 sin NVIDIA y con `seco` | QEMU con KVM, UEFI, 3 GB | guarda y apaga; en seco, `WDDM.TXT` de 86 líneas (10 KB; antes, 83 KB) |
+| Tras la prueba 2 del Asus (los hijos de ACPI): `prueba_wddm_acpi.sh` y `prueba_seco.sh` con `:acpi` (el driver de NVIDIA de verdad y un ACPI de portátil de mentira) | el simulador, QEMU con KVM y el banco de pruebas (como `nobody`) | 15 bien, 0 mal; 9 bien, 0 mal: el driver pregunta los hijos en dos veces, da por buena la respuesta y sigue hasta `MmMapIoSpace` del BAR 0 |
+| La memoria de la prueba 3 del Asus, como memoria USB: entrada 1 sin NVIDIA y con `secoacpi` | QEMU con KVM, UEFI, 3 GB | guarda y apaga; con `secoacpi`, lo mismo que en el banco de pruebas, dentro de Hispa-64 y enjaulado (`WDDM.TXT` de 99 líneas) |
 
 `wddmd --mira nvlddmkm.sys` (582.78, Windows 10 x64): pide 336 funciones (327
 de `ntoskrnl.exe`, 4 de `HAL.dll`, 4 de `NETIO.SYS` y 1 de `ksecdd.sys`);
@@ -13227,10 +13229,42 @@ QEMU no encuentra la memoria («Not Found»: las tres veces que se probó con
 4 GB y una de siete con 3 GB): son de la máquina de mentira, no de WDDM, y
 quedan por mirar.
 
+### Lo que enseñó la prueba 2 del Asus: los hijos de ACPI (32C020h)
+
+En el Asus de verdad el driver de NVIDIA pidió los hijos de su aparato de
+ACPI y dejó `StartDevice` con C014000F (`STATUS_ACPI_INVALID_DATA`), sin
+llegar a `_ROM`. Se reprodujo con el driver de verdad en seco y un ACPI de
+portátil de mentira (`wddmd --seco ...:acpi`; dentro de Hispa-64,
+`secoacpi`). Lo que hace el driver, visto desde fuera, y lo que estaba mal:
+
+- pregunta **en dos veces** (como el ejemplo de Microsoft): la primera con
+  sitio para 20 octetos y espera «desborda» (80000005h) con el tamaño que
+  hace falta en «cuántos»; la segunda, con ese sitio. La salida es **otra
+  memoria** que la entrada: los pedidos de ACPI son «con búfer» y Windows
+  copia la respuesta a la salida del driver. Nosotros la escribíamos en su
+  entrada (`nt_acpi_pedido` lo hace ahora como Windows);
+- la firma de la respuesta de los hijos es **«AeiG»** (`'GieA'`), con «i»;
+  la de los métodos sí es «AeoB»;
+- espera **más de un hijo**: reserva (cuántos − 1) entradas y, si salen 0,
+  se rinde con C000009A. Windows da el aparato y **todos** los objetos con
+  nombre de dentro (métodos, nombres, regiones...), no solo los aparatos,
+  cada uno con la marca de si tiene cosas dentro; el driver se queda con
+  los que la llevan (las salidas) y les pide `_ADR`. Dentro de PEGP en el
+  Asus no hay ningún aparato: 57 métodos y nombres. (Es una deducción: la
+  documentación dice «child devices»; con todos los objetos el driver acaba
+  igual que si Windows diera solo aparatos y una reserva de 0 valiese.)
+
+El driver manda ese pedido a un aparato **nulo** (lo que guarda como «el de
+abajo» de su tarjeta, que aquí no se le da): se atiende como si fuese el de
+la tarjeta; queda por saber de dónde lo saca en Windows. `WDDM.TXT` dice
+ahora cada pedido de ACPI entero (`acpi: >> pedido` y `acpi: << pedido`).
+
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
 `Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
-misma con el ACPI de la tarjeta, tras el resultado de la primera): Hispa-64 desde la
+misma con el ACPI de la tarjeta, tras el resultado de la primera; y
+`WDDM-NVIDIA-3/`, con los hijos de ACPI como los da Windows, tras el de la
+segunda): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
