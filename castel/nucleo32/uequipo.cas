@@ -2585,6 +2585,8 @@ módulo UEquipo
                 si de_antes(s.clase, hora) entonces seguir fin     ; (0.8.22) de antes del «¿Reemplazar?»: no lo contesta
                 si s.clase = EV_TECLA y (s.a = 27 o ((s.a = '\n' o s.a = ' ') y cuadro = D_PROGRESO)) entonces
                     responde(R_CANCELAR)
+                    ; (0.8.22) Esc en «¿Reemplazar?»: se para (antes se quedaba esperando y el siguiente Intro reemplazaba)
+                    si cuadro = D_PREGUNTA entonces abre_cuadro(D_PROGRESO, título_trabajo()) fin
                 sino si s.clase = EV_RATÓN_BAJA entonces
                     id := control_en(ent32(s.a), ent32(s.b))
                     si cuadro = D_PROGRESO y id = ID_D entonces responde(R_CANCELAR) fin
@@ -2602,6 +2604,7 @@ módulo UEquipo
                     nuevo_tamaño(ent32(s.a), ent32(s.b), T_NORMAL)
                 sino si s.clase = EV_CERRAR entonces
                     responde(R_CANCELAR)
+                    si cuadro = D_PREGUNTA entonces abre_cuadro(D_PROGRESO, título_trabajo()) fin     ; (0.8.22) y cerrar la ventana, también
                     sale := cierto
                 fin
                 pinta()
