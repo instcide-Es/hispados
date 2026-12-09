@@ -197,6 +197,11 @@ PY
     "^disposit: informe: NO ENVIADO: el servidor lo rechaza: desde esta conexión ya se han mandado 1 informes hoy; pruebe mañana (429)$" \
     "^disposit: informe: NO ENVIADO: el servidor lo rechaza: el informe es demasiado grande (2 KB como mucho) (413)$" \
     "^Copia guardada en C:.USUARIOS.BIBLIO2.DOCUMENT.INFDISP.TXT (para mandarla a mano, si hace falta)\.$"
+  # (0.8.23, B9) a un servidor http (el tercero): se avisa de que va sin cifrar, y solo esa vez
+  mira "(0.8.23) con /SERVIDOR=http://...: avisa de que el informe iría SIN CIFRAR" \
+    "^OJO: ese servidor no es https: el informe iría SIN CIFRAR (cualquiera en el camino podría leerlo)\.$"
+  if [ "$(grep -c '^OJO: ese servidor no es https' $S)" = 1 ]; then ok "(0.8.23) y solo con el servidor http (con los https, no)"
+  else ko "(0.8.23) el aviso de «sin cifrar» sale $(grep -c '^OJO: ese servidor no es https' $S) veces (tiene que ser 1)"; fi
   f=$(ls $I/a/datos/informes/*.TXT 2> /dev/null | head -n 1)
   saca $Y/e.img USUARIOS/BIBLIO2/DOCUMENT/INFDISP.TXT $Y/copia.txt
   # (0.8.15) la copia es la del último envío (aquí, el tercero: el 413) y el

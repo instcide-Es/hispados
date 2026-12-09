@@ -2612,6 +2612,35 @@ si sin_poder <> 0 entonces
         devolver cierto
     fin
 
+    ; (0.8.23, B9) a qué servidor va de verdad: con /SERVIDOR=url el
+    ; consentimiento decía igual «hispados.es». El nombre (con su puerto, si
+    ; lo lleva) del servidor que se usará, a d
+    función nombre_servidor(d: puntero a byte, cabe: nat32)
+        variable s: puntero a byte
+        variable i, j: nat32
+        s := dirección(servidor[0])
+        si servidor[0] = 0 entonces s := SERVIDOR_INFORME fin
+        i := 0
+        si empieza_por(s, "https://") o empieza_por(s, "HTTPS://") entonces i := 8
+        sino si empieza_por(s, "http://") o empieza_por(s, "HTTP://") entonces i := 7 fin
+        j := 0
+        mientras s[i] <> 0 y s[i] <> '/' y s[i] <> '?' y s[i] <> '#' y j + 1 < cabe hacer
+            d[j] := s[i]
+            j := j + 1
+            i := i + 1
+        fin
+        d[j] := 0
+        si j = 0 entonces copiar_hasta(d, "(sin servidor)", cabe) fin
+    fin
+
+    ; (0.8.23, B9) ¿va cifrado (https)? Si no, se avisa antes de pedir permiso
+    función servidor_cifrado(): bool
+        si servidor[0] = 0 entonces devolver cierto fin
+        devolver empieza_por(servidor, "https://") o empieza_por(servidor, "HTTPS://")
+    fin
+
+    constante AVISO_SIN_CIFRAR = "OJO: ese servidor no es https: el informe iría SIN CIFRAR (cualquiera en el camino podría leerlo)."
+
     función manda_informe()
         variable r: Respuesta_https
         variable c, e, ip, k, i, perdidas, t_envío: nat32
@@ -2645,6 +2674,13 @@ si sin_poder <> 0 entonces
         dd[1] := n_utf8
         imprimir("disposit: informe: lo mando a %s (%u octetos)\n", dd)
         sin_galletas := cierto
+        ; (0.8.23, B9) sin seguir redirecciones: un 307 o un 308 haría que
+        ; https.cas reenviara el MISMO POST (el informe entero) a la dirección
+        ; que diga el servidor, que puede ser otra, de otro dueño o sin
+        ; cifrar, y sin que nadie lo haya consentido. El receptor
+        ; (informe.php) no redirige nunca: un 3xx se queda en «NO ENVIADO: el
+        ; servidor lo rechaza: contesta 3xx»
+        sin_redirecciones := cierto
         t_envío := tics()
         c := https_post(servidor, "text/plain; charset=utf-8", envío_utf8, n_utf8, respuesta, 1000, r)
         https_cerrar()
@@ -2733,8 +2769,16 @@ si sin_poder <> 0 entonces
             k := k + 1
         fin
         escribir("==== Fin de lo que se va a mandar ====\n")
+        ; (0.8.23, B9) el servidor de verdad, y si no va cifrado, se dice
+        nombre_servidor(p, 220)
+        si no servidor_cifrado() entonces
+            escribir(AVISO_SIN_CIFRAR)
+            escribir("\n")
+        fin
         si no sí_ entonces
-            escribir("¿Lo mando a hispados.es? Pulse S para enviarlo, o cualquier otra tecla para no enviar: ")
+            escribir("¿Lo mando a ")
+            escribir(p)
+            escribir("? Pulse S para enviarlo, o cualquier otra tecla para no enviar: ")
             c := tecla()
             escribir("\n")
             si c <> 's' y c <> 'S' entonces
@@ -2828,7 +2872,8 @@ si sin_poder <> 0 entonces
     función pinta_vista()
         variable yy, x, al, an, y2: ent32
         variable vueltas, k, j, cols, cab, cab2: nat32
-        variable r: arreglo [240] de byte
+        variable r: arreglo [400] de byte
+        variable sv: arreglo [100] de byte
         variable tinta: nat32
         vueltas := 0
         mientras vueltas < 2 hacer
@@ -2843,8 +2888,15 @@ si sin_poder <> 0 entonces
             sino
                 negrita(LA, yy, "Enviar informe de los dispositivos que fallan", C_TINTA)
                 yy := yy + LT + E
-                dd[0] := longitud(envío)
-                formatear(r, 240, "Esto es exactamente lo que se va a mandar a hispados.es (%u letras): véalo antes. SIN datos personales: ni números de serie, ni contraseñas, ni nombres de redes o de usuarios, ni sus documentos; las MAC, recortadas. Queda una copia en Documentos.", dd)
+                ; (0.8.23, B9) a qué servidor va de verdad; y si no es https, se avisa
+                nombre_servidor(sv, 100)
+                dd[0] := nat32(dirección(sv[0]))
+                dd[1] := longitud(envío)
+                formatear(r, 400, "Esto es exactamente lo que se va a mandar a %s (%u letras): véalo antes. SIN datos personales: ni números de serie, ni contraseñas, ni nombres de redes o de usuarios, ni sus documentos; las MAC, recortadas. Queda una copia en Documentos.", dd)
+                si no servidor_cifrado() entonces
+                    concatenar(r, " ")
+                    concatenar(r, AVISO_SIN_CIFRAR)
+                fin
                 yy := yy + párrafo(LA, yy, ancho - 2 * LA, r, C_TINTA, falso, cierto) + 2 * E
             fin
             ; el texto, con sus renglones
