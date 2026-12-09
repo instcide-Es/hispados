@@ -21,10 +21,27 @@ static pthread_mutex_t di_m = PTHREAD_MUTEX_INITIALIZER;
 
 void wd_a_archivo(const char *ruta) { wd_archivo = fopen(ruta, "w"); }
 
+/* Lo que se dice lleva a menudo texto que viene del .sys (nombres de
+ * importaciones, lo que imprime el driver, el nombre del monitor): los
+ * saltos de línea y los caracteres de control (también los C1 de UTF-8,
+ * C2 80..9F) salen como \xNN. Así cada wd_di es UNA línea y el driver no
+ * puede escribir una línea «wddm: ...» que parezca nuestra ni mandar
+ * secuencias de escape a la terminal. */
+static void escapa(char *d, size_t cabe, const char *s)
+{
+    size_t k = 0;
+    for (const unsigned char *p = (const unsigned char *)s; *p && k + 9 < cabe; p++) {
+        if (*p < 0x20 || *p == 0x7F) k += (size_t)snprintf(d + k, cabe - k, "\\x%02X", *p);
+        else if (*p == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F) { k += (size_t)snprintf(d + k, cabe - k, "\\xC2\\x%02X", p[1]); p++; }
+        else d[k++] = (char)*p;
+    }
+    d[k] = 0;
+}
 static void di_v(const char *fmt, va_list ap)
 {
-    char l[1024];
-    vsnprintf(l, sizeof l, fmt, ap);
+    char t[1024], l[4096];
+    vsnprintf(t, sizeof t, fmt, ap);
+    escapa(l, sizeof l, t);
     pthread_mutex_lock(&di_m);
     printf("wddm: %s\n", l); fflush(stdout);
     if (wd_archivo) { fprintf(wd_archivo, "wddm: %s\r\n", l); fflush(wd_archivo); }

@@ -57,17 +57,25 @@ setsid qemu-system-x86_64 -machine accel=$ACEL -m 512 -display none -vga none -d
     -serial "file:$T/serie.log" -monitor "unix:$T/mon.sock,server,nowait" -no-reboot >/dev/null 2>&1 &
 QPID=$!
 fin() { kill -- -"$QPID" 2>/dev/null; wait "$QPID" 2>/dev/null; }
+# Lo de la consola serie lo escribe wddmd, pero en su proceso corre el
+# código del driver: no es una prueba, solo dice cuándo hacer la captura.
+# wddmd escapa los saltos de línea del texto que viene del driver, así que
+# solo cuentan las líneas que EMPIEZAN por «wddm: » y enteras. Lo que da el
+# resultado es la captura de la pantalla, que la hace QEMU (fuera del
+# alcance del driver): «LISTO» sin la carta de ajuste en pantalla es MAL.
+LISTO="^wddm: LISTO ${MODO%x*} ${MODO#*x}\$"
 for _ in $(seq 1 240); do
-    grep -q "wddm: LISTO\|wddm: MAL\|wddm: PARADO\|Kernel panic" "$T/serie.log" 2>/dev/null && break
+    tr -d '\r' < "$T/serie.log" 2>/dev/null | grep -q "$LISTO\|^wddm: MAL\$\|^wddm: PARADO: \|Kernel panic" && break
     kill -0 "$QPID" 2>/dev/null || break
     sleep 0.5
 done
-tr -d '\r' < "$T/serie.log" | grep "^wddm:" | sed 's/^/    /'
+tr -d '\r' < "$T/serie.log" | grep "^wddm: " > "$T/wddm.log"
+sed 's/^/    /' "$T/wddm.log"
 [ -n "${GUARDA:-}" ] && cp "$T/serie.log" "$GUARDA.log"
-if grep -q "wddm: LISTO" "$T/serie.log"; then ok "el driver ha arrancado, ha puesto el modo y ha pintado"; else
+if grep -q "$LISTO" "$T/wddm.log"; then echo "  (wddmd dice LISTO: se hace la captura)"; else
     mal "el driver no ha llegado a pintar"; tail -5 "$T/serie.log" | sed 's/^/    | /'; fin; echo "RESULTADO: $BIEN bien, $MAL mal"; exit 1; fi
-grep -q "faltan 0" "$T/serie.log" && ok "todas las funciones de Windows que pide el driver están" || mal "al driver le faltan funciones"
-grep -q "conectada(s)" "$T/serie.log" && ok "el driver dice sus salidas" || mal "sin salidas"
+grep -q "^wddm: driver .*, faltan 0\$" "$T/wddm.log" && ok "todas las funciones de Windows que pide el driver están" || mal "al driver le faltan funciones"
+grep -q "^wddm: RESUMEN: .* conectada(s)" "$T/wddm.log" && ok "el driver dice sus salidas" || mal "sin salidas"
 
 # la captura de la pantalla de QEMU (lo que de verdad ha llegado a la gráfica)
 python3 -I - "$T/mon.sock" "$T/pantalla.ppm" <<'PY'
@@ -98,6 +106,6 @@ if en(x, al * 7 // 8) != (g << 16 | g << 8 | g): mal.append("el degradado: %06X"
 print("bien" if not mal else "; ".join(mal))
 PY
 )
-[ "$R" = "bien" ] && ok "la pantalla de QEMU está a $MODO y enseña la carta de ajuste (8 barras, marco y degradado)" || mal "la captura: $R"
+[ "$R" = "bien" ] && ok "el driver ha puesto el modo y ha pintado: la pantalla de QEMU está a $MODO y enseña la carta de ajuste (8 barras, marco y degradado)" || mal "la captura: $R"
 echo "RESULTADO: $BIEN bien, $MAL mal"
 [ "$MAL" = 0 ]
