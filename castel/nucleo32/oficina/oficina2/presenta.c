@@ -566,11 +566,13 @@ static int abre(const char *r)
 		 * memoria; al guardar se pregunta («Guardar en el formato nuevo»)
 		 * y va a un .HPRE a su lado: el original no se toca */
 		if (f == LFMT_386) {
-			o64_otra_ext(r, "hpre", ruta, sizeof ruta);
+			/* (antes de tocar «ruta»: r puede ser ella misma) */
+			copia(ruta_vieja, r, sizeof ruta_vieja);
+			o64_otra_ext(ruta_vieja, "hpre", ruta, sizeof ruta);
+			r = ruta_vieja;
 			formato = LFMT_PROPIO;
 			viejo = gama;
 			D->clase = LAM_PRESENTA;	/* (también un .PUB: sus páginas, como diapositivas) */
-			copia(ruta_vieja, r, sizeof ruta_vieja);
 		}
 	}
 	if (viejo) {

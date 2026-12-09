@@ -582,9 +582,11 @@ static void abre(const char *r)
 	if (gama) {
 		char t[400];
 
-		o64_otra_ext(r, "hpub", ruta, sizeof ruta);
-		viejo = gama;
+		/* (antes de tocar «ruta»: r puede ser ella misma) */
 		copia(ruta_vieja, r, sizeof ruta_vieja);
+		o64_otra_ext(ruta_vieja, "hpub", ruta, sizeof ruta);
+		r = ruta_vieja;
+		viejo = gama;
 		o64_dice_viejo(viejo, ruta, t, sizeof t);
 		ap_avisa("Abierta: %s (%d páginas): %s", sin_carpeta(r), D->np, t);
 	} else

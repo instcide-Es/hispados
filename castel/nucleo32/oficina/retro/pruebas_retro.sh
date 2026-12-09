@@ -273,6 +273,17 @@ OFI_GUION=g6b.txt OFI_VENTANA=1024x700 "$B/FACTURAS" FACTURAS.DAT > "$T/g6b.txt"
 if cmp -s FACTURAS.fac antes.fac && [ -f FACTURAS-2.fac ] && [ -z "$(asan "$T/g6b.txt")" ]; then ok "y un .FAC que ya está no se pisa nunca: la segunda vez va a FACTURAS-2.fac"
 else ko "el .FAC que ya estaba: $(ls FACTURAS* | paste -sd ' ')$(asan "$T/g6b.txt")"; fi
 
+# las recibidas, en la ventana (el cuadro «Facturas recibidas»: verlas, pagada o pendiente; en Hispa-Pentium, por el menú Archivo)
+if [ "$GAMA" = Hispa-Pentium ]; then
+  cp f1.fac rec.fac
+  { echo "tecla alt-a"; echo "elige 8"; echo "captura facturas-recibidas"; echo "tecla tab"; echo "tecla espacio"; echo "tecla esc"; echo "tecla ctrl-g"; } > g7.txt
+  OFI_GUION=g7.txt OFI_VENTANA=1024x700 "$B/FACTURAS" rec.fac > "$T/g7.txt" 2>&1
+  if grep -q "facturas: recibidas: 1, 65,70 en total, 0,00 pendientes" "$T/g7.txt" && grep -q "facturas: recibidas: 1, 65,70 en total, 65,70 pendientes" "$T/g7.txt" \
+     && sed -n '/\[recibida\]/,$p' rec.fac | grep -q "^cobrada=0$" && sed -n '/\[recibida\]/,$p' f1.fac | grep -q "^cobrada=1$" && [ -z "$(asan "$T/g7.txt")" ]; then
+    ok "las recibidas, en la ventana (Archivo > Las facturas recibidas...): la de la luz (65,70 €, pagada); con «Pagada o pendiente» pasa a pendiente, y se guarda"
+  else ko "el cuadro de las recibidas: $(grep -a 'recibidas\|cuadro' "$T/g7.txt" | tail -3 | paste -sd '|')$(asan "$T/g7.txt")"; fi
+fi
+
 # ---- 7. Los de Hispa-Pentium (la oficina 2): Hispa-64 los hereda ----
 HP=$M/hispa-pentium
 n=0; que=""
