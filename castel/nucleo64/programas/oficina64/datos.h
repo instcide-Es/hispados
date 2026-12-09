@@ -135,6 +135,18 @@ int dm_importa_csv(const char *ruta, const char *tabla, int *filas, const char *
  * abre la hoja de cálculo en España) o ',' (con el punto) */
 int dm_exporta_csv(const dm_consulta *q, const char *ruta, char sep, int *filas, const char **error);
 
+/* ---- las bases de Datos de Hispa-386 y Hispa-486 (datos_bdd.c) ---- */
+/* ¿es un .BDD? (por lo de dentro) */
+int dm_es_bdd(const u8 *d, u32 n);
+/* lo de un .BDD (y de su diario .BDJ, si lo hay: dj puede ser NULL) a la
+ * base abierta, recién hecha: todas sus tablas con sus registros. 0 si va
+ * bien; si no, en *error por qué */
+int dm_importa_bdd(const u8 *d, u32 n, const u8 *dj, u32 ndj, int *tablas, int *registros, const char **error);
+/* el .BDD de «ruta» (con el .BDJ que tenga al lado) a una base nueva en
+ * «nueva» (no tiene que existir), que queda abierta; el .BDD no se toca. Si
+ * falla, no queda base nueva */
+int dm_convierte_bdd(const char *ruta, const char *nueva, int *tablas, int *registros, const char **error);
+
 /* ---- los informes (datos_informe.c) ---- */
 typedef struct {
 	char titulo[128];
