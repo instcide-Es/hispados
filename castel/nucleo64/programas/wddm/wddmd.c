@@ -29,6 +29,10 @@
 
 void wd_a_archivo(const char *ruta);
 
+/* los modos que se pueden pedir: el mayor, 8192x8192 (256 MB de carta) */
+#define MODO_MIN 16u
+#define MODO_MAX 8192u
+
 /* La carta de ajuste: ocho barras de color arriba, un degradado abajo y un
  * marco blanco. La prueba mira estos mismos colores en la captura. */
 static const uint32_t barras[8] = { 0xFFFFFF, 0xFFFF00, 0x00FFFF, 0x00FF00, 0xFF00FF, 0xFF0000, 0x0000FF, 0x202020 };
@@ -145,6 +149,12 @@ int main(int argc, char **argv)
         wd_di(im.n_faltan ? "RESUMEN: a este driver le faltan %d funciones para poder arrancar" : "RESUMEN: este driver tiene todo lo que pide para arrancar", im.n_faltan);
         return 0;
     }
+    /* el modo pedido (de --modo o de wddm.modo=), con topes, antes de tocar
+     * nada: la carta de ajuste se pinta en un búfer de ancho × alto × 4 */
+    if (an < MODO_MIN || al < MODO_MIN || an > MODO_MAX || al > MODO_MAX) {
+        wd_di("el modo %ux%u no vale: de %ux%u a %ux%u", an, al, MODO_MIN, MODO_MIN, MODO_MAX, MODO_MAX);
+        pe_error = "modo que no vale"; goto mal;
+    }
     nt_inicia();
     if (pe_carga(sys, &im, nt_busca, 0)) { wd_di("%s: %s", sys, pe_error); goto mal; }
     wd_di("driver %s: %zu KB en memoria; pide %d funciones de Windows; tenemos %d, faltan %d",
@@ -170,8 +180,10 @@ int main(int argc, char **argv)
     /* dos cambios de modo: primero uno distinto y luego el pedido, para ver
      * que el driver cambia de resolución de verdad */
     unsigned otro_an = an == 800 ? 1024 : 800, otro_al = an == 800 ? 768 : 600;
-    uint32_t *px = malloc((size_t)1 << 26);
-    if (!px) goto mal;
+    /* el búfer, del tamaño del mayor de los dos modos (los dos ya con tope) */
+    size_t px_n = (size_t)an * al > (size_t)otro_an * otro_al ? (size_t)an * al : (size_t)otro_an * otro_al;
+    uint32_t *px = malloc(px_n * 4);
+    if (!px) { wd_di("sin memoria para la carta de ajuste (%zu octetos)", px_n * 4); goto mal; }
     wd_di("paso 6: poner %ux%u y pintar", otro_an, otro_al);
     if (!dx_pon_modo(otro_an, otro_al)) {
         carta(px, otro_an, otro_al);
