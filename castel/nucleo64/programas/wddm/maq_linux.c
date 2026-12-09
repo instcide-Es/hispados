@@ -92,6 +92,14 @@ int maq_linux(unsigned fabricante, unsigned aparato)
     closedir(d);
     if (!hallado) { wd_di("no hay ninguna tarjeta %04X:%04X en el PCI", fabricante, aparato); return -1; }
     const char *bdf = strrchr(dir, '/') + 1;
+    /* Antes de tocarla (quitarle el driver de Linux, encenderla), que sea
+     * una tarjeta de pantalla: clase PCI 03h. Si no (un disco, la red...),
+     * no se hace nada. */
+    unsigned long long clase = 0;
+    if (lee_num("class", &clase) || (clase >> 16) != 0x03) {
+        wd_di("%s (%04X:%04X) no es una tarjeta de pantalla (clase PCI %06llX, hace falta la 03): no se toca", bdf, fabricante, aparato, clase);
+        return -1;
+    }
     char r[400];
     snprintf(r, sizeof r, "%s/driver/unbind", dir);
     if (!access(r, F_OK)) { if (escribe(r, bdf)) wd_di("no se le puede quitar el driver de Linux: %s", strerror(errno)); else wd_traza("maq: quitado el driver de Linux de %s", bdf); }

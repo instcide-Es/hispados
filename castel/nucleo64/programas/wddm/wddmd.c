@@ -43,13 +43,65 @@ static void carta(uint32_t *px, unsigned an, unsigned al)
     }
 }
 
+/* una línea de .inf sin el comentario (desde un «;» fuera de comillas) ni
+ * los espacios de los lados */
+static char *inf_limpia(char *s)
+{
+    int comillas = 0;
+    for (char *p = s; *p; p++) { if (*p == '"') comillas = !comillas; else if (*p == ';' && !comillas) { *p = 0; break; } }
+    while (*s == ' ' || *s == '\t') s++;
+    char *e = s + strlen(s); while (e > s && strchr(" \t\r\n", e[-1])) *--e = 0;
+    return s;
+}
+static char *inf_seccion(char *p)                    /* «[Nombre]» → «Nombre»; si no, NULL */
+{
+    if (*p != '[') return NULL;
+    char *q = strchr(p, ']'); if (!q) return NULL;
+    *q = 0; p++; while (*p == ' ' || *p == '\t') p++;
+    char *e = p + strlen(p); while (e > p && (e[-1] == ' ' || e[-1] == '\t')) *--e = 0;
+    return p;
+}
+static int hex4(const char *p, unsigned *v)
+{
+    unsigned r = 0;
+    for (int i = 0; i < 4; i++) {
+        char c = p[i]; int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+        if (d < 0) return -1;
+        r = r << 4 | (unsigned)d;
+    }
+    *v = r; return 0;
+}
+/* Los IDs PCI de la tarjeta, SOLO de las secciones de modelos: las que nombra
+ * [Manufacturer] («%Fabricante% = Modelos, NTamd64...» da «Modelos» y
+ * «Modelos.NTamd64...»), en sus líneas «Descripción = Instalación,
+ * PCI\VEN_xxxx&DEV_yyyy...». Un PCI\VEN_ en un comentario, en [Strings] o en
+ * cualquier otra sección no cuenta. */
 static int ids_del_inf(const char *inf, unsigned *fab, unsigned *apa)
 {
     FILE *f = fopen(inf, "r"); if (!f) return -1;
-    char l[512]; int r = -1;
-    while (r && fgets(l, sizeof l, f)) {
-        char *p = strcasestr(l, "PCI\\VEN_");
-        if (p && l[0] != ';') { char *q = strcasestr(p, "&DEV_"); if (q) { *fab = (unsigned)strtoul(p + 8, NULL, 16); *apa = (unsigned)strtoul(q + 5, NULL, 16); r = 0; } }
+    static char modelos[32][128]; int nm = 0, en = 0, r = -1;
+    char l[1024];
+    while (fgets(l, sizeof l, f)) {
+        char *p = inf_limpia(l), *s = inf_seccion(p);
+        if (s) { en = !strcasecmp(s, "Manufacturer"); continue; }
+        char *eq = en ? strchr(p, '=') : NULL;
+        if (!eq) continue;
+        char *campo[9]; int nc = 0;
+        for (char *q = eq + 1; q && nc < 9; nc++) { campo[nc] = q; q = strchr(q, ','); if (q) *q++ = 0; }
+        for (int i = 0; i < nc; i++) campo[i] = inf_limpia(campo[i]);
+        if (!*campo[0]) continue;
+        if (nm < 32) snprintf(modelos[nm++], sizeof modelos[0], "%s", campo[0]);
+        for (int i = 1; i < nc && nm < 32; i++) if (*campo[i]) snprintf(modelos[nm++], sizeof modelos[0], "%s.%s", campo[0], campo[i]);
+    }
+    rewind(f); en = 0;
+    while (r && nm && fgets(l, sizeof l, f)) {
+        char *p = inf_limpia(l), *s = inf_seccion(p);
+        if (s) { en = 0; for (int i = 0; i < nm; i++) if (!strcasecmp(s, modelos[i])) en = 1; continue; }
+        char *eq = en ? strchr(p, '=') : NULL, *coma = eq ? strchr(eq, ',') : NULL;
+        if (!coma) continue;
+        char *v = strcasestr(coma, "PCI\\VEN_"), *d = v ? strcasestr(v, "&DEV_") : NULL;
+        unsigned vf, va;
+        if (d && d == v + 12 && !hex4(v + 8, &vf) && !hex4(d + 5, &va)) { *fab = vf; *apa = va; r = 0; }
     }
     fclose(f); return r;
 }
@@ -101,6 +153,7 @@ int main(int argc, char **argv)
 
     unsigned fab = 0x1AF4, apa = 0x1050;
     if (inf && !ids_del_inf(inf, &fab, &apa)) wd_traza("del .inf: la tarjeta es la %04X:%04X", fab, apa);
+    else if (inf) wd_di("del .inf: sin IDs PCI en sus secciones de modelos; se busca la %04X:%04X", fab, apa);
     if (inf) { int n = nt_registro_inf(inf); if (n >= 0) wd_di("del .inf: %d valores del registro", n); }
     if (maq_linux(fab, apa)) goto mal;
 
