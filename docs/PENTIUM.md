@@ -16003,9 +16003,10 @@ comprobaciones, 0 fallos), guardando los disquetes antes de que se borraran
 
 - La oficina de Hispa-386 y Hispa-486 no abre aún los `.PLU` ni los `.CTA` de
   Hispa-8086 (sí sus `.TXT` y `.CSV`).
-- Las facturas recibidas se conservan en el libro y salen en CSV
-  (`--recibidas`), pero Facturas 2 aún no tiene su ficha para verlas y
-  apuntarlas en la ventana.
+- Las facturas recibidas se conservan en el libro, se ven en Archivo > «Las
+  facturas recibidas...» (con su total; «Pagada o pendiente»; «Exportar CSV») y
+  salen con `--recibidas`; lo que Facturas 2 aún no hace es apuntar recibidas
+  nuevas ni cambiar sus líneas (aquel Facturas sí).
 - En Hispa-64, lo mismo (rama `h64-oficina-retro`; docs/64/HISPA-64.md).
 
 
