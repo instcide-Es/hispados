@@ -142,8 +142,10 @@ if [ "$c" = 2 ] && grep -aq "motivo 2" "$R/corta.txt"; then ok "una imagen corta
 # ---- el castigo ----
 K=$X/castigo; rm -rf "$K"; mkdir -p "$K"
 export K VUELTAS
-un_castigo() { timeout --foreground 3000 "$M" "$X/img/$1.img" castigo "$VUELTAS" "$2" > "$K/$1.$2.txt" 2>&1; echo $? > "$K/$1.$2.cod"; }
-export -f un_castigo
+# (con bloques de 64 K cada vuelta lee y suma mucho más: la quinta parte de vueltas)
+vueltas_de() { case $1 in *64k) echo $((VUELTAS / 5)) ;; *) echo "$VUELTAS" ;; esac; }
+un_castigo() { timeout --foreground 3000 "$M" "$X/img/$1.img" castigo "$(vueltas_de "$1")" "$2" > "$K/$1.$2.txt" 2>&1; echo $? > "$K/$1.$2.cod"; }
+export -f un_castigo vueltas_de
 CV=$(echo "$VARS" | tr ' ' '\n' | grep -v grande)
 for v in $CV; do echo "$v 1"; echo "$v 2"; done | xargs -P "$HILOS" -L1 bash -c 'un_castigo $0 $1'
 tot=0
@@ -153,7 +155,8 @@ for v in $CV; do
     [ "$(cat "$K/$v.$s.cod" 2> /dev/null)" = 0 ] && grep -aq "todo bien" "$K/$v.$s.txt" || bien=0
     t="$t$(tail -1 "$K/$v.$s.txt" | cut -c1-150)|"
   done
-  if [ $bien = 1 ]; then ok "castigo de $v: $((VUELTAS * 2)) imágenes estropeadas sin caerse, colgarse ni perder memoria"; tot=$((tot + VUELTAS * 2))
+  n=$(($(vueltas_de "$v") * 2))
+  if [ $bien = 1 ]; then ok "castigo de $v: $n imágenes estropeadas sin caerse, colgarse ni perder memoria"; tot=$((tot + n))
   else ko "castigo de $v (códigos $(cat "$K/$v.1.cod" "$K/$v.2.cod" 2> /dev/null | paste -sd ' ')): $t"; fi
 done
 echo "  (castigo: $tot imágenes estropeadas en total)"

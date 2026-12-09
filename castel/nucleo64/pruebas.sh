@@ -3991,5 +3991,10 @@ BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/termo.txt"))); MAL=$((MAL + $(grep -c '
 # capturas a 1024 × 768, 1920 × 1080 y en oscuro, en $T/inicio/capturas)
 "$AQUI/pruebas_inicio64.sh" "$T/prog" "$T/inicio" > "$T/inicio.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/inicio.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/inicio.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/inicio.txt")))
+# [h64-ext4] leer los discos de Linux, ext2, ext3 y ext4 (sección 76):
+# pruebas_ext464.sh, con este núcleo ($T/HISPA64.BIN): en Linux (E4MIRA: el
+# árbol entero de cada variante de imagen y el castigo) y en QEMU
+"$AQUI/pruebas_ext464.sh" "$T" > "$T/ext464.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ext464.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ext464.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ext464.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

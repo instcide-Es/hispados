@@ -122,6 +122,28 @@ if grep -q "^equipo: suelta (copiar)$" <<< "$S" && [ -f "$W/raiz/usb0p1/informe.
   ok "arrastrar a la memoria de la barra lateral (otro disco: se copia)"
 else ko "arrastrar a la memoria: $(grep -E 'suelta|Copiando' <<< "$S" | paste -sd '|')"; fi
 grep -q "ERROR: AddressSanitizer\|runtime error\|LeakSanitizer" "$T/s2.txt" && ko "ASan en ARCHIVOS (oscuro): $(grep -m2 'ERROR\|runtime error' "$T/s2.txt" | paste -sd '|')" || ok "ARCHIVOS en oscuro, sin quejas de ASan"
+# ---- [h64-ext4] las particiones de Linux que no se pueden leer (cifradas, LVM): en Equipo, con su porqué; no se abren ----
+datos "$T/w"
+printf 'sata0p3|cifrado (LUKS): no se puede leer|250059350016\nnvme0p3|LVM de Linux: no se puede leer|64000000000\n' > "$T/w/raiz/.linux-sin-leer"
+cat > "$T/g2b.txt" << 'EOF'
+tecla ctrl-l
+escribe equipo
+tecla ret
+captura equipo-linux-sin-leer
+tecla inicio
+tecla ret
+tecla inicio
+tecla der
+tecla der
+tecla ret
+EOF
+corre equipo claro "$T/g2b.txt" "$T/s2b.txt"
+S=$(cat "$T/s2b.txt")
+if grep -q "^equipo: lista (Equipo, 4 elementos)$" <<< "$S" && grep -q "^equipo: aviso: Esta partición (sata0p3) es de Linux y aquí no se puede abrir: cifrado (LUKS): no se puede leer.$" <<< "$S" \
+   && grep -q "^equipo: aviso: Esta partición (nvme0p3) es de Linux y aquí no se puede abrir: LVM de Linux: no se puede leer.$" <<< "$S" \
+   && [ "$(grep -c '^equipo: lista (/' <<< "$S")" = 1 ] && ! grep -q "ERROR: AddressSanitizer\|runtime error\|LeakSanitizer" <<< "$S"; then
+  ok "[h64-ext4] Equipo enseña las particiones de Linux que no se pueden leer (LUKS, LVM) con su porqué, y al abrirlas lo dice en vez de entrar"
+else ko "[h64-ext4] las particiones de Linux que no se pueden leer: $(grep -E '^equipo: (aviso|lista)|ERROR|runtime' <<< "$S" | head -6 | paste -sd '|' | cut -c1-500)"; fi
 # ---- AJUSTES ----
 mkdir -p "$T/progs"
 cat > "$T/progs/USUARIOS" << 'EOF'
