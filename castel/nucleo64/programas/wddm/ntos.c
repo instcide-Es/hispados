@@ -216,10 +216,13 @@ static MS PVOID ExAllocatePool2(ULONGLONG fl, SIZE_T n, ULONG marca) { return ar
 static MS void ExFreePool(PVOID p) { ar_suelta(p); }
 static MS PVOID MmAllocateContiguousMemory(SIZE_T n, FISICA tope) { return ar_pide(n, 4096, 1); }
 static MS void MmFreeContiguousMemory(PVOID p) { ar_suelta(p); }
+/* Lo físico solo de la arena. Fuera de ella no hay dirección que dar, y
+ * darle 0 al driver sería que la tarjeta escribiera por DMA en el marco
+ * físico 0 del equipo: se para el driver con su porqué. */
 static MS FISICA MmGetPhysicalAddress(PVOID v)
 {
-    FISICA f = maq->fisica(v);
-    if (!f) wd_di("nt: MmGetPhysicalAddress(%p): no es memoria dada al driver", v);
+    FISICA f = maq ? maq->fisica(v) : 0;
+    if (!f) wd_muere("MmGetPhysicalAddress(%p): no es memoria dada al driver (no tiene dirección física que dar)", v);
     return f;
 }
 static MS BOOLEAN MmIsAddressValid(PVOID v) { return v != NULL; }
@@ -243,7 +246,15 @@ static MS void IoFreeMdl(MDL *m) { free(m); }
 static MS void MmProbeAndLockPages(MDL *m, int modo, int op)
 {
     uint64_t pags = ((uint64_t)m->ByteOffset + m->ByteCount + 0xFFF) >> 12, *marco = (uint64_t *)(m + 1);
-    for (uint64_t i = 0; i < pags; i++) marco[i] = maq->fisica((unsigned char *)m->StartVa + (i << 12)) >> 12;
+    /* todas las páginas, de la arena; si una no lo es, no se sujeta nada
+     * (Windows lanzaría una excepción; aquí se para el driver) y la MDL no
+     * se queda con marcos 0 */
+    for (uint64_t i = 0; i < pags; i++) {
+        FISICA f = maq ? maq->fisica((unsigned char *)m->StartVa + (i << 12)) : 0;
+        if (!f) wd_muere("MmProbeAndLockPages: la página %llu de %llu (%p) no es memoria dada al driver",
+                         (unsigned long long)i, (unsigned long long)pags, (void *)((unsigned char *)m->StartVa + (i << 12)));
+        marco[i] = f >> 12;
+    }
     m->MdlFlags |= 0x0001 | 0x0002;                      /* a la vista del sistema y sujeta */
 }
 static MS void MmUnlockPages(MDL *m) { m->MdlFlags &= ~0x0002; }

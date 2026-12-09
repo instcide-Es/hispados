@@ -60,15 +60,20 @@ static void *l_mapea(FISICA f, uint64_t n)
     wd_di("el driver pide ver %llX (%llu octetos), que no es de ninguna BAR suya", (unsigned long long)f, (unsigned long long)n);
     return NULL;
 }
+/* La dirección física de memoria nuestra; 0 si no la hay: fuera de la arena,
+ * página sin presente o marco 0 (el que da pagemap sin ser root). Nunca
+ * «el marco 0 + desplazamiento». */
 static FISICA l_fisica(const void *v)
 {
     const unsigned char *p = v;
-    if (p < m_.arena || p >= m_.arena + m_.arena_n) return 0;
+    if (!m_.arena || !fis_cache || p < m_.arena || p >= m_.arena + m_.arena_n) return 0;
     size_t pag = (size_t)(p - m_.arena) >> 12;
     if (!fis_cache[pag]) {
         uint64_t e = 0;
         if (pread(mapa_fd, &e, 8, (off_t)(((uintptr_t)p >> 12) * 8)) != 8 || !(e >> 63)) return 0;
-        fis_cache[pag] = (e & ((1ull << 55) - 1)) << 12;
+        uint64_t marco = e & ((1ull << 55) - 1);
+        if (!marco) return 0;
+        fis_cache[pag] = marco << 12;
     }
     return fis_cache[pag] | ((uintptr_t)p & 0xFFF);
 }
