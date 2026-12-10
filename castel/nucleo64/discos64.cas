@@ -1961,6 +1961,14 @@ módulo Discos64
             lee_tabla(i)
             i := i + 1
         fin
+        ; el sitio para juntar bloques seguidos (ac_pon), ya: pedirlo a la
+        ; primera escritura, con el equipo en marcha, les salía a las pruebas
+        ; del arranque como memoria perdida (la batería: 36 «se ha perdido
+        ; memoria»)
+        si no junta_pedida entonces
+            junta_pedida := cierto
+            junta_fís := pide_seguidos(JUNTA, 1)
+        fin
         parar_vaciador := falso
         vaciador := crea(nat64(dirección(vaciador_)), 0, "vaciador", NORMAL, CUALQUIERA)
         devolver cierto
