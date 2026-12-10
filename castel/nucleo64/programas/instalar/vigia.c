@@ -253,11 +253,19 @@ static void __attribute__((noreturn)) hijo(int fd)
 	char t[160];
 	uid_t r, e, s;
 
-	if (candado >= 0)
-		close(candado);
-	/* fuera los privilegios, y que no se puedan recuperar */
+	gid_t gr, ge, gs, gg[4];
+	int k;
+
+	/* [informativo] nada abierto de más (el candado, lo heredado de
+	 * VENTANAS...): solo 0, 1, 2 y la tubería */
+	for (k = 3; k < 1024; k++)
+		if (k != fd)
+			close(k);
+	/* fuera los privilegios, y que no se puedan recuperar (y [informativo]
+	 * comprobado también el gid y que no quedan grupos) */
 	if (setgroups(0, NULL) || setresgid(UID_NADIE, UID_NADIE, UID_NADIE) || setresuid(UID_NADIE, UID_NADIE, UID_NADIE) ||
-	    getresuid(&r, &e, &s) || r != UID_NADIE || e != UID_NADIE || s != UID_NADIE || setresuid(0, 0, 0) == 0 || setuid(0) == 0) {
+	    getresuid(&r, &e, &s) || r != UID_NADIE || e != UID_NADIE || s != UID_NADIE || getresgid(&gr, &ge, &gs) || gr != UID_NADIE ||
+	    ge != UID_NADIE || gs != UID_NADIE || getgroups(4, gg) != 0 || setresuid(0, 0, 0) == 0 || setuid(0) == 0) {
 		snprintf(t, sizeof t, "E otro no se pueden quitar los privilegios (%s)\n", strerror(errno));
 		escribe_fd(fd, t, strlen(t));
 		_exit(1);
@@ -544,8 +552,10 @@ static int avisa_de(int n, const char *texto)
 static int n_por_avisar;	/* lo visto que aún no se ha podido avisar (sin escritorio) */
 static char texto_por_avisar[400], lista_por_avisar[400];
 
-/* 0 mirado (con o sin novedades, o con un catálogo que no vale); 1 sin red
- * o sin servidor (otra vez dentro de una hora); 2 otro fallo */
+/* 0 mirado (con o sin novedades); 1 sin red o sin servidor (otra vez dentro
+ * de una hora); 2 otro fallo; 3 [informativo de la revisión] un catálogo que
+ * no vale (la firma, la serie): no cuenta como mirado, otra vez dentro de una
+ * hora (por si lo arreglan en el servidor) */
 static int mira(void)
 {
 	uint8_t *cat, *fir, *s;
@@ -580,12 +590,12 @@ static int mira(void)
 	if (k == -1) {
 		apunta("MAL: la firma del catálogo no es buena (con %s): no se avisa de nada", nombre_clave);
 		snprintf(est.resultado, sizeof est.resultado, "el catálogo no tenía la firma buena: no se ha usado");
-		return 0;
+		return 3;
 	}
 	if (k == -2) {
 		apunta("MAL: con la firma buena, pero no es un catálogo de Hispa-64: no se avisa de nada");
 		snprintf(est.resultado, sizeof est.resultado, "lo bajado no era un catálogo de Hispa-64");
-		return 0;
+		return 3;
 	}
 	/* la serie: ni más baja que la de ACTUALIZAR ni que la última vista aquí */
 	s = lee_todo(SIS "/ACTUALIZA.SER", &m);
@@ -598,7 +608,7 @@ static int mira(void)
 		apunta("MAL: la serie del catálogo baja (%llu < %llu): no se avisa de nada (¿alguien quiere volver a versiones viejas?)",
 		       (unsigned long long)serie, (unsigned long long)vista);
 		snprintf(est.resultado, sizeof est.resultado, "el catálogo era más viejo que el último: no se ha usado");
-		return 0;
+		return 3;
 	}
 	est.serie = serie;
 	if (serie > ser_sis && escribe_serie(serie))
@@ -718,6 +728,8 @@ int vigia_principal(const char *args)
 		if (r == 0)
 			est.mirado = time(NULL);
 		guarda_est();
+		if (r == 3)
+			r = 0;
 		if (r == 0 && n_por_avisar)
 			avisa_pendiente();
 		return r;
@@ -765,6 +777,9 @@ int vigia_principal(const char *args)
 					ultimo_[0] = 0;
 					dicho = 0;
 					guarda_est();
+				} else if (r == 3) {
+					guarda_est();	/* (lo que se vio, para Ajustes; sin «mirado») */
+					proximo = ahora + REINTENTO;
 				} else if (r == 2 || hay_red() == 2) {
 					proximo = ahora + REINTENTO;	/* (se ha intentado de verdad: dentro de una hora) */
 				} else if (ahora - inicio < 15 * 60) {
