@@ -13005,6 +13005,27 @@ abierto con un clic en el aviso, la campana, apagarlo en Ajustes y Ajustes
 con «No» y con «Sí»), el registro de la prueba y la salida, en
 `/root/FTP/HispaDOS/Estudios/Hispa64-aviso-actualizar/`.
 
+### La revisión de Claude 1 (10/12/2026)
+
+Ningún crítico ni alto; lo que importaba (la firma en el padre, la serie, la
+orden solo de uid 0, las escrituras atómicas), bien. Arreglado en la rama, un
+commit por hallazgo:
+
+| | Lo que vio | El arreglo |
+|---|---|---|
+| B1, B2 | la razón que manda el hijo («E ...») se copiaba con `strcspn` sin mirar el final: con «E\nX», basura al registro; hasta el tope, lectura fuera del bloque; y se podían meter líneas falsas en ACTUALIZA.REG | solo «E red », «E servidor » y «E otro », hasta el salto de línea, 200 octetos como mucho, los caracteres de control como «?» (`razon_limpia`) |
+| B3 | `waitpid` sin plazo: un hijo que cierra la tubería y no acaba colgaba al vigía (con el candado) | `espera_hijo`: WNOHANG, a los 10 s SIGKILL, 5 s más como mucho |
+| B4 | `al_escribir` crecía sin tope y CAT_MAX se miraba al final | el tope en `al_escribir` (el catálogo 1 MB, la firma 4 KB; `ultimo_fallo` 3, sin reintentar); el hijo con RLIMIT_AS (256 MB: Hispa-64 lo acepta y aún no lo aplica) y RLIMIT_NOFILE (64) |
+| B5 | ACTUALIZA.SER con O_TRUNC y sin mirar el resultado (un corte, el suelo a 0) | `escribe_serie`: ACTUALIZA.SNU con fsync, renombrar, sync y leído otra vez; en ACTUALIZAR y en el vigía |
+| B6 | el candado, un socket abstracto: cualquiera podía atarlo antes y dejar el equipo sin vigía | flock de `/casa/.hispa/actualizar-vigia.lck` (con cuentas, solo lo abre uid 0) |
+| inf. | — | el hijo cierra todo menos 0, 1, 2 y la tubería antes de bajar privilegios; comprueba también `getresgid` y que no quedan grupos; un catálogo que no vale (firma, serie) no cuenta como mirado: otra vez dentro de una hora |
+
+Reproducido con un arnés como el suyo (ASan y UBSan, las funciones de
+vigia.c tal cual): con «E\nX», con líneas falsas, llenando hasta el tope, con
+\r y con 5.000 octetos, sin errores y la razón limpia; el hijo que no acaba,
+parado a los 10 s (antes, para siempre). Después, `avisos_prueba` 25 bien y
+`pruebas_aviso.sh` en QEMU **14 bien, 0 mal** (otra vez).
+
 ### Lo que queda
 
 - **Publicar**: la rama no se ha subido ni hay imagen; para que lo vea un
