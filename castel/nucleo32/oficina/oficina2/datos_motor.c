@@ -404,7 +404,13 @@ int dm_abre(const char *ruta, int crear, const char **error)
 		}
 	}
 	so_suelta(d);
-	sqlite3_create_function(db, "hispa_pliega", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, f_pliega, NULL, NULL);
+	/* (revisión 10/12/2026) una base ajena es de fiar lo justo: lo de su
+	 * esquema (vistas, disparadores, índices) no llama a funciones que no
+	 * sean inocuas (TRUSTED_SCHEMA apagado), y nada de escribir a mano en
+	 * sqlite_master ni de estropear la base a propósito (DEFENSIVE) */
+	sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, (int *)NULL);
+	sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, (int *)NULL);
+	sqlite3_create_function(db, "hispa_pliega", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC | SQLITE_INNOCUOUS, NULL, f_pliega, NULL, NULL);
 	sqlite3_create_collation(db, "ES", SQLITE_UTF8, NULL, ordena_es);
 	if (ejecuta("PRAGMA temp_store=MEMORY") || ejecuta("SELECT count(*) FROM sqlite_master") ||
 	    ejecuta("CREATE TABLE IF NOT EXISTS _hispa_campos (tabla TEXT, campo TEXT, tipo TEXT, PRIMARY KEY (tabla, campo))") ||
