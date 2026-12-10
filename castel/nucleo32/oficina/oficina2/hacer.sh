@@ -87,13 +87,16 @@ case "$PROG" in
       # (datos_motor.c) y los temporales también (SQLITE_TEMP_STORE=3). OJO:
       # SQLITE_ZERO_MALLOC, SQLITE_OMIT_AUTOINIT y SQLITE_OMIT_RANDOMNESS se
       # miran con #ifdef: ni con «=0» (deja a SQLite sin memoria ni arranque).
-      # Los SQLITE_OMIT_* de la segunda línea (y MAX_EXPR_DEPTH=0, UNTESTABLE)
-      # quitan lo que Datos no usa (EXPLAIN, trazas, permisos): unos 16 KB
-      # menos, y son de los que SQLite recomienda para adelgazar
+      # Los SQLITE_OMIT_* de la segunda línea (y UNTESTABLE) quitan lo que
+      # Datos no usa (EXPLAIN, trazas, permisos): unos 16 KB menos, y son de
+      # los que SQLite recomienda para adelgazar. (revisión 10/12/2026) SIN
+      # «MAX_EXPR_DEPTH=0»: sin tope, una vista de 30.000 términos en una base
+      # ajena agotaba la pila de Datos al abrirla (el tope de siempre, 1000,
+      # la deja en «Expression tree is too large» y la base no se abre)
       # shellcheck disable=SC2086
       compila "$RAIZ/terceros/sqlite/sqlite3.c" "$O/sqlite3.o" -w -Os $SQF -DSQLITE_OS_OTHER=1 -DSQLITE_OMIT_WAL=1 -DSQLITE_OMIT_LOCALTIME=1 \
         -DSQLITE_TEMP_STORE=3 -DSQLITE_OMIT_AUTHORIZATION=1 -DSQLITE_OMIT_PROGRESS_CALLBACK=1 -DSQLITE_OMIT_TRACE=1 -DSQLITE_OMIT_EXPLAIN=1 \
-        -DSQLITE_OMIT_COMPILEOPTION_DIAGS=1 -DSQLITE_MAX_EXPR_DEPTH=0 -DSQLITE_UNTESTABLE=1
+        -DSQLITE_OMIT_COMPILEOPTION_DIAGS=1 -DSQLITE_UNTESTABLE=1
       compila "$AQUI/libc/sqlite_pentium.c" "$O/sqlite_pentium.o"
     else
       # shellcheck disable=SC2086
