@@ -569,7 +569,7 @@ int fa_lee(fa_libro *b, const char *t, u32 n, const char **error)
 				else if (ES("pago")) CP(e->pago, v);
 				else if (ES("pie")) CP(e->pie, v);
 				else if (ES("logo")) CP(e->logo, v);
-				else if (ES("irpf")) NUM(2, e->irpf);
+				else if (ES("irpf")) { NUM(2, e->irpf); if (e->irpf < 0 || e->irpf > 10000) e->irpf = 0; }
 			} else if (sec == SER) {
 				fa_serie *s = &b->s[b->ns - 1];
 
@@ -1138,9 +1138,16 @@ int fa_recargo_de(int iva)
 
 void fa_totales_de(const fa_factura *f, fa_totales *t)
 {
-	int k, j;
+	int k, j, irpf = f->irpf;
 
 	memset(t, 0, sizeof *t);
+	/* (revisión 10/12/2026) la retención, de 0 a 100 % (lo que deja poner
+	 * Facturas): con la de un .FAC ajeno («irpf=21474836.47») las cuentas se
+	 * salían de 64 bits; fuera de eso, sin retención y la factura «mal» */
+	if (irpf < 0 || irpf > 10000) {
+		irpf = 0;
+		t->mal |= 1;
+	}
 	for (k = 0; k < f->nl; k++) {
 		const fa_linea *l = &f->l[k];
 		fa_cent im = fa_linea_importe(l);
@@ -1190,7 +1197,7 @@ void fa_totales_de(const fa_factura *f, fa_totales *t)
 			t->iva += t->t[j].cuota;
 			t->recargo += t->t[j].recargo;
 		}
-		t->irpf = fa_muldiv(t->base, f->irpf, 1, 10000);
+		t->irpf = fa_muldiv(t->base, irpf, 1, 10000);
 		t->total = t->base + t->iva + t->recargo - t->irpf;
 		return;
 	}
@@ -1200,7 +1207,7 @@ void fa_totales_de(const fa_factura *f, fa_totales *t)
 		t->iva += t->t[j].cuota;
 		t->recargo += t->t[j].recargo;
 	}
-	t->irpf = fa_muldiv(t->base, f->irpf, 1, 10000);
+	t->irpf = fa_muldiv(t->base, irpf, 1, 10000);
 	t->total = t->base + t->iva + t->recargo - t->irpf;
 }
 

@@ -429,6 +429,11 @@ r3=$(cd "$T/rv" && "$F" --csv r3.fac r3.csv 2>&1; cat r3.csv)
 if [ "$(wc -l < "$T/rv/r3.csv")" = 3 ] && grep -q "^'=1+1;;2026-001;.*;\"Cobrada x$" <<< "$r3" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r3"; then
   ok "(revisión) el CSV de las emitidas: la fecha «=1+1» con su apóstrofo y el cobro con un salto, entre comillas"
 else ko "(revisión) el CSV de las emitidas: $(tail -2 <<< "$r3" | paste -sd '|')"; fi
+# una retención fuera de 0-100 % en un .FAC ajeno: sin desbordar las cuentas
+printf "${CAB}[factura]\nestado=emitida\nnumero=2026-001\nserie=2026-\nnum=1\nfecha=2026-11-01\nirpf=21474836.47\nlinea=x\t10000000\t1000000000\t0\t21\t\n" > "$T/rv/r4.fac"
+r4=$(cd "$T/rv" && "$F" --totales r4.fac 2026-001 2>&1)
+if grep -q "^total: 12100000000000000,00$" <<< "$r4" && grep -q "^irpf: 0,00$" <<< "$r4" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r4"; then ok "(revisión) una retención del 21474836,47 % no desborda las cuentas (se deja sin retención)"
+else ko "(revisión) la retención enorme: $(grep -m1 -E 'irpf|total|runtime' <<< "$r4")"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]
