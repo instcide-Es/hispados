@@ -654,7 +654,10 @@ static int flujo_pon(void)
 	if ((e = manda("los parámetros del flujo (48000 Hz, estéreo, 16 bits; el anillo y su tabla de páginas)", &pp, sizeof pp, &rp, sizeof rp)))
 		return e;
 	pos_en = rp.posn_offset;
-	if (!caja_flujo_n || pos_en > caja_flujo_n - sizeof(struct sof_ipc_stream_posn)) {
+	/* (auditoría 10/12/2026, C3) con un buzón de flujos de menos octetos que una posición (lo dicen el
+	 * fichero o el DSP), la resta daba la vuelta y valía cualquier pos_en: se leía la «posición» de
+	 * donde dijera el DSP, fuera del buzón. Primero, que quepa */
+	if (caja_flujo_n < sizeof(struct sof_ipc_stream_posn) || pos_en > caja_flujo_n - sizeof(struct sof_ipc_stream_posn)) {
 		lpe_apunta("SOF: la posición del flujo (%Xh) no cae en el buzón de flujos (%u octetos)", pos_en, caja_flujo_n);
 		return -1004;
 	}

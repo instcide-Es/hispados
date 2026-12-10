@@ -427,6 +427,8 @@ u32 dsp_fichero(u8 *d, int roto)
 			w.window[k].hdr.size = sizeof w.window[k];
 			w.window[k].type = v[k][0];
 			w.window[k].size = v[k][1];
+			if (roto == 4 && v[k][0] == SOF_IPC_REGION_STREAM)
+				w.window[k].size = 16;	/* (C3) un buzón de flujos en el que no cabe una posición */
 			w.window[k].offset = v[k][2];
 		}
 		memcpy(d, "XMan", 4);
