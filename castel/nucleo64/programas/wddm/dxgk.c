@@ -960,9 +960,8 @@ int wd_completo(struct imagen *im, const char *servicio, const char *inf)
  * Lo que Windows pregunta al driver para el Administrador de tareas (DxgkDdiQueryAdapterInfo, WDDM 2.4): la versión
  * de la BIOS de vídeo y de la GPU (clase 27), los topes (26: la temperatura a la que se frena y la máxima, el
  * ventilador) y lo de ahora (25: la temperatura en décimas de grado, el ventilador, el gasto, el reloj de la
- * memoria). Las estructuras son de la documentación pública; la cabecera de verdad lleva delante de cada una el
- * índice del adaptador físico y la documentación no: se prueba el tamaño sin él y, si el driver dice que no, con él;
- * y se dice también lo devuelto en crudo. */
+ * memoria; y 24: el reloj y la tensión de un motor). Las estructuras son de la documentación pública; se dice
+ * también lo devuelto en crudo. */
 static NTSTATUS qai(ULONG tipo, void *ent, UINT nent, void *sal, UINT nsal)
 {
     if (!ctx || !dd.f[D_QueryAdapterInfo]) return STATUS_NOT_SUPPORTED;
@@ -970,52 +969,69 @@ static NTSTATUS qai(ULONG tipo, void *ent, UINT nent, void *sal, UINT nsal)
     p.tipo = tipo; p.ent = ent; p.nent = nent; p.sal = sal; p.nsal = nsal;
     return LLAMA(D_QueryAdapterInfo, MS NTSTATUS (*)(PVOID, struct pide_info *))(ctx, &p);
 }
-/* pregunta de la clase «tipo» con dos tamaños posibles (sin el índice delante, y con él): cuál vale (0: ninguno) */
-static UINT qai2(ULONG tipo, unsigned char *b, UINT corto, UINT largo, NTSTATUS *r)
+/* Pregunta de la clase «tipo» probando tamaños de la respuesta, del más ajustado al más holgado: cuál vale (0:
+ * ninguno). Las estructuras de Windows para esto van EMPAQUETADAS, sin relleno al final: el driver de NVIDIA exige el
+ * tamaño exacto (53 octetos el estado, 28 los topes, 128 la versión, 44 lo de un motor) y con cualquier otro dice
+ * C000000D (visto en el Asus GL553V con 56 y 32). Los campos caen en el mismo sitio con relleno o sin él. El índice
+ * del adaptador físico no va delante de la respuesta: es la ENTRADA (4 octetos; aquí, 0). Los demás tamaños, por si
+ * otro driver los quiere con relleno o con el índice delante. */
+static UINT qai_n(ULONG tipo, void *ent, UINT nent, unsigned char *b, const UINT *tam, int cuantos, NTSTATUS *r)
 {
-    memset(b, 0, largo); *r = qai(tipo, NULL, 0, b, corto);
-    if (NT_BIEN(*r)) return corto;
-    memset(b, 0, largo); *r = qai(tipo, NULL, 0, b, largo);
-    return NT_BIEN(*r) ? largo : 0;
+    for (int k = 0; k < cuantos; k++) {
+        memset(b, 0, 160); *r = qai(tipo, ent, nent, b, tam[k]);
+        if (NT_BIEN(*r)) return tam[k];
+    }
+    return 0;
 }
 static char est_fijo[220]; static int est_fijo_hecho; static unsigned est_veces;
+static void en_crudo(char *d, size_t cabe, const unsigned char *b, UINT n)
+{ size_t k; for (k = 0, d[0] = 0; k < n && k * 3 + 4 < cabe; k++) snprintf(d + k * 3, 4, "%02X ", b[k]); }
 /* el estado de ahora, en una línea; 0 si el driver no dice nada. «decir»: además, a WDDM.TXT con lo crudo */
 int dx_estado(char *t, size_t cabe, int decir)
 {
-    unsigned char b[160]; NTSTATUS r; UINT n; char crudo[200]; size_t k;
+    static const UINT t27[] = { 128, 132 }, t26[] = { 28, 32, 40 }, t25[] = { 53, 56, 64 }, t24[] = { 44, 48 };
+    unsigned char b[160]; NTSTATUS r; UINT n; char crudo[220]; uint32_t cero = 0;
     if (!est_fijo_hecho) {
         est_fijo_hecho = 1; est_fijo[0] = 0; size_t q = 0;
-        n = qai2(27, b, 128, 132, &r);                                                   /* DXGK_GPUVERSION: dos textos de 32 letras */
+        n = qai_n(27, &cero, 4, b, t27, 2, &r);                                          /* DXGK_GPUVERSION: dos textos de 32 letras */
         if (n) {
             char bios[40], gpu[40]; const WCHAR *w = (const WCHAR *)(b + (n == 132 ? 4 : 0));
             wd_letras(bios, sizeof bios, w, 32); wd_letras(gpu, sizeof gpu, w + 32, 32);
             q += (size_t)snprintf(est_fijo + q, sizeof est_fijo - q, "; BIOS de vídeo %s; GPU %s", *bios ? bios : "?", *gpu ? gpu : "?");
             wd_di("dxgk: el driver dice de la tarjeta (QueryAdapterInfo 27): BIOS de vídeo «%s», GPU «%s»", bios, gpu);
         } else wd_di("dxgk: el driver no dice la versión de la GPU (QueryAdapterInfo 27: %08X)", (unsigned)r);
-        n = qai2(26, b, 32, 40, &r);                                                     /* DXGK_ADAPTER_PERFDATACAPS */
+        n = qai_n(26, &cero, 4, b, t26, 3, &r);                                          /* DXGK_ADAPTER_PERFDATACAPS */
         if (n) {
             const unsigned char *c = b + (n == 40 ? 8 : 0); uint64_t mem, pcie; uint32_t vent, tmax, taviso;
             memcpy(&mem, c, 8); memcpy(&pcie, c + 8, 8); memcpy(&vent, c + 16, 4); memcpy(&tmax, c + 20, 4); memcpy(&taviso, c + 24, 4);
-            for (k = 0, crudo[0] = 0; k < n && k * 3 + 4 < sizeof crudo; k++) snprintf(crudo + k * 3, 4, "%02X ", b[k]);
+            en_crudo(crudo, sizeof crudo, b, n);
             wd_di("dxgk: los topes de la tarjeta, según el driver (QueryAdapterInfo 26, %u octetos): se frena a %u,%u °C y lo más son %u,%u °C; ventilador hasta %u vueltas por minuto (en crudo: %s)",
                   n, taviso / 10, taviso % 10, tmax / 10, tmax % 10, vent, crudo);
             if (taviso) q += (size_t)snprintf(est_fijo + q, sizeof est_fijo - q, "; se frena a %u °C", taviso / 10);
         } else wd_di("dxgk: el driver no dice los topes de la tarjeta (QueryAdapterInfo 26: %08X)", (unsigned)r);
     }
-    n = qai2(25, b, 56, 64, &r);                                                         /* DXGK_ADAPTER_PERFDATA */
     est_veces++;
+    /* lo de un motor (el 0, el de calcular): DXGK_NODE_PERFDATA. La entrada: el motor y el adaptador (dos de 16 bits) */
+    char motor[120] = "";
+    n = qai_n(24, &cero, 4, b, t24, 2, &r);
+    if (n) {
+        uint64_t f, fmax; uint32_t v, vmax; memcpy(&f, b, 8); memcpy(&fmax, b + 8, 8); memcpy(&v, b + 24, 4); memcpy(&vmax, b + 28, 4);
+        snprintf(motor, sizeof motor, "reloj de la GPU %llu MHz (de %llu), a %u mV", (unsigned long long)(f / 1000000), (unsigned long long)(fmax / 1000000), v);
+        if (decir) { en_crudo(crudo, sizeof crudo, b, n); wd_di("dxgk: el motor 0 de la tarjeta, según el driver (QueryAdapterInfo 24, %u octetos): %s (en crudo: %s)", n, motor, crudo); }
+    } else if (decir && est_veces == 1) wd_di("dxgk: el driver no dice lo de su motor 0 (QueryAdapterInfo 24: %08X)", (unsigned)r);
+    n = qai_n(25, &cero, 4, b, t25, 3, &r);                                              /* DXGK_ADAPTER_PERFDATA */
     if (!n) {
         if (decir) wd_di("dxgk: el driver no dice el estado de la tarjeta (QueryAdapterInfo 25: %08X)", (unsigned)r);
-        if (t && cabe) snprintf(t, cabe, "%s", est_fijo[0] ? est_fijo + 2 : "");
-        return 0;
+        if (t && cabe) snprintf(t, cabe, "%s%s%s", motor, motor[0] && est_fijo[0] ? "; " : "", est_fijo[0] ? est_fijo + 2 : "");
+        return motor[0] != 0;
     }
     const unsigned char *c = b + (n == 64 ? 8 : 0); uint64_t frec, frec_max; uint32_t vent, gasto, temp;
     memcpy(&frec, c, 8); memcpy(&frec_max, c + 8, 8); memcpy(&vent, c + 40, 4); memcpy(&gasto, c + 44, 4); memcpy(&temp, c + 48, 4);
-    if (t && cabe) snprintf(t, cabe, "temperatura %u,%u °C; ventilador %u vueltas por minuto; gasto %u,%u %%; reloj de la memoria %llu MHz (de %llu); %s%s",
-                            temp / 10, temp % 10, vent, gasto / 10, gasto % 10, (unsigned long long)(frec / 1000000), (unsigned long long)(frec_max / 1000000),
+    if (t && cabe) snprintf(t, cabe, "temperatura %u,%u °C; ventilador %u vueltas por minuto; gasto %u,%u %%; %s%sreloj de la memoria %llu MHz (de %llu); %s%s",
+                            temp / 10, temp % 10, vent, gasto / 10, gasto % 10, motor, motor[0] ? "; " : "", (unsigned long long)(frec / 1000000), (unsigned long long)(frec_max / 1000000),
                             c[52] ? "encendida" : "apagada (dormida)", est_fijo);
     if (decir) {
-        for (k = 0, crudo[0] = 0; k < n && k * 3 + 4 < sizeof crudo; k++) snprintf(crudo + k * 3, 4, "%02X ", b[k]);
+        en_crudo(crudo, sizeof crudo, b, n);
         wd_di("dxgk: el estado de la tarjeta, según el driver (QueryAdapterInfo 25, %u octetos): %s (en crudo: %s)", n, t && cabe ? t : "", crudo);
     }
     return 1;
