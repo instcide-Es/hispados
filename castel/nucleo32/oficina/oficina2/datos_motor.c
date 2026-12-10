@@ -880,6 +880,75 @@ void dm_formatea_numero(double v, int dec_fijos, char *d, u32 cabe)
 		fmt(d, cabe, "%s%s", neg && !iguales(ent, "0") ? "−" : "", ent);
 }
 
+/* (vuelta del 10/12/2026) los INTEGER, enteros: con double, más allá de
+ * 2^53 (9007199254740993, 1234567890123456789) se veían y se guardaban mal */
+void dm_formatea_entero(i64 v, int millares, char *d, u32 cabe)
+{
+	char t[32], r[48];
+	unsigned long long u = v < 0 ? 0ULL - (unsigned long long)v : (unsigned long long)v;
+	int n = 0, j = 0, k;
+
+	do {
+		t[n++] = (char)('0' + (int)(u % 10));
+		u /= 10;
+	} while (u);
+	for (k = n - 1; k >= 0; k--) {
+		r[j++] = t[k];
+		if (millares && k && k % 3 == 0)
+			r[j++] = '.';
+	}
+	r[j] = 0;
+	fmt(d, cabe, "%s%s", v < 0 ? (millares ? "−" : "-") : "", r);
+}
+
+int dm_lee_entero(const char *s, i64 *v)
+{
+	unsigned long long u = 0;
+	int neg = 0, cifras = 0, grupo = -1, puntos = 0;
+	const char *p = s;
+
+	while (*p == ' ' || *p == '\t')
+		p++;
+	if (*p == '-' || *p == '+') {
+		neg = *p == '-';
+		p++;
+	} else if (!strncmp(p, "−", 3)) {
+		neg = 1;
+		p += 3;
+	}
+	for (; *p; p++) {
+		if (*p >= '0' && *p <= '9') {
+			unsigned d = (unsigned)(*p - '0');
+
+			if (u > (9223372036854775808ULL - d) / 10)
+				return 0;
+			u = u * 10 + d;
+			cifras++;
+			if (grupo >= 0)
+				grupo++;
+		} else if (*p == '.') {
+			/* (los millares: grupos de tres) */
+			if (!cifras || (grupo >= 0 && grupo != 3) || (grupo < 0 && cifras > 3))
+				return 0;
+			grupo = 0;
+			puntos++;
+		} else if (*p == ' ' || *p == '\t') {
+			while (*p == ' ' || *p == '\t')
+				p++;
+			if (*p)
+				return 0;
+			break;
+		} else
+			return 0;
+	}
+	if (!cifras || (puntos && grupo != 3))
+		return 0;
+	if (!neg && u > 9223372036854775807ULL)
+		return 0;
+	*v = neg ? (i64)(0ULL - u) : (i64)u;
+	return 1;
+}
+
 int dm_lee_numero(const char *s, double *v)
 {
 	char t[100];
@@ -1028,7 +1097,14 @@ static char *formatea(int tipo, sqlite3_stmt *st, int col)
 	switch (tipo) {
 	case TC_NUMERO:
 	case TC_MONEDA:
-		if (ty == SQLITE_INTEGER || ty == SQLITE_FLOAT) {
+		if (ty == SQLITE_INTEGER) {
+			/* (vuelta del 10/12/2026) entero, exacto */
+			dm_formatea_entero(sqlite3_column_int64(st, col), 1, t, sizeof t);
+			if (tipo == TC_MONEDA)
+				anade(t, ",00 €", sizeof t);
+			return strdup(t);
+		}
+		if (ty == SQLITE_FLOAT) {
 			dm_formatea_numero(sqlite3_column_double(st, col), tipo == TC_MONEDA ? 2 : -1, t, sizeof t);
 			if (tipo == TC_MONEDA)
 				anade(t, " €", sizeof t);
@@ -1249,6 +1325,18 @@ int dm_ejecuta(const dm_consulta *q, dm_resultado *r)
 			if (!nu)
 				break;
 			r->num = nu;
+			{
+				i64 *en = realloc(r->ent, (size_t)nc * r->t.n * sizeof *en);
+				unsigned char *ee;
+
+				if (!en)
+					break;
+				r->ent = en;
+				ee = realloc(r->es_ent, (size_t)nc * r->t.n);
+				if (!ee)
+					break;
+				r->es_ent = ee;
+			}
 			r->cabe = nc;
 		}
 		r->id[r->n] = sqlite3_column_int64(st, 0);
@@ -1259,6 +1347,9 @@ int dm_ejecuta(const dm_consulta *q, dm_resultado *r)
 			r->v[k] = formatea(tp, st, i + 1);
 			/* (revisión 10/12/2026) el valor, aparte de lo que se ve */
 			r->num[k] = (tp == TC_NUMERO || tp == TC_MONEDA) && (ty == SQLITE_INTEGER || ty == SQLITE_FLOAT) ? sqlite3_column_double(st, i + 1) : NAN;
+			/* (vuelta del 10/12/2026) y el entero, exacto (sqlite3_column_int64) */
+			r->es_ent[k] = (tp == TC_NUMERO || tp == TC_MONEDA) && ty == SQLITE_INTEGER;
+			r->ent[k] = r->es_ent[k] ? sqlite3_column_int64(st, i + 1) : 0;
 		}
 		r->n++;
 	}
@@ -1275,6 +1366,8 @@ void dm_suelta(dm_resultado *r)
 			free(r->v[i]);
 	free(r->v);
 	free(r->num);
+	free(r->ent);
+	free(r->es_ent);
 	free(r->id);
 	memset(r, 0, sizeof *r);
 }
@@ -1309,6 +1402,11 @@ void dm_celda_editable(const dm_resultado *r, int fila, int campo, char *d, u32 
 
 	if (!cabe)
 		return;
+	if (fila >= 0 && fila < r->n && campo >= 0 && campo < r->t.n && r->es_ent && r->es_ent[(size_t)fila * r->t.n + campo]) {
+		/* (vuelta del 10/12/2026) un INTEGER, tal cual: todas sus cifras */
+		dm_formatea_entero(r->ent[(size_t)fila * r->t.n + campo], 0, d, cabe);
+		return;
+	}
 	if (dm_celda_numero(r, fila, campo, &x)) {
 		/* sin millares, con la coma, y todas sus cifras: lo que vuelve a dar
 		 * el mismo número al leerlo («1234,5», «-0,125», «1e+20»). Hasta 17
@@ -1596,6 +1694,12 @@ int dm_pon_valor(const char *tabla, i64 id, const char *campo, const char *texto
 		switch (tp) {
 		case TC_NUMERO:
 		case TC_MONEDA:
+			/* (vuelta del 10/12/2026) un número entero se guarda como
+			 * entero (INTEGER), exacto; con double, más allá de 2^53 cambiaba */
+			if (tp == TC_NUMERO && dm_lee_entero(texto, &v.i)) {
+				v.t = 1;
+				break;
+			}
 			v.t = 2;
 			if (!dm_lee_numero(texto, &v.r)) {
 				if (error)

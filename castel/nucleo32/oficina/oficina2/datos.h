@@ -65,6 +65,8 @@ typedef struct {
 	i64 *id;		/* el rowid de cada uno */
 	char **v;		/* n × t.n textos (ya con su formato) */
 	double *num;		/* n × t.n: el valor de los números y las cantidades (NAN si no lo es) */
+	i64 *ent;		/* (vuelta del 10/12/2026) n × t.n: el entero de verdad de un INTEGER */
+	unsigned char *es_ent;	/* n × t.n: 1 si el valor es un INTEGER (y ent lo dice exacto) */
 } dm_resultado;
 
 /* ---- la base ---- */
@@ -130,6 +132,8 @@ int dm_filtro_de_texto(const char *s, dm_filtro *f);
 
 /* ---- los formatos de España ---- */
 void dm_formatea_numero(double v, int decimales_fijos, char *d, u32 cabe);	/* «1.234,5» */
+void dm_formatea_entero(i64 v, int millares, char *d, u32 cabe);	/* «1.234.567» (o «1234567» sin millares) */
+int dm_lee_entero(const char *s, i64 *v);	/* «1.234», «−12», «1234567890123456789»: 1 si es un entero que cabe */
 int dm_lee_numero(const char *s, double *v);	/* «1.234,5», «1234.5», «12 €» */
 int dm_lee_fecha(const char *s, char iso[11]);	/* «4/12/26» → «2026-12-04» */
 int dm_lee_sino(const char *s, int *v);
