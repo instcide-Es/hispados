@@ -13,6 +13,8 @@ comun/zip
 comun/xml
 comun/pdfsal
 comun/miniz_ofi -w
+comun/retro
+cuentas/f_cta
 cuentas/libro
 cuentas/numeros
 cuentas/formula

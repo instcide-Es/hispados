@@ -192,6 +192,15 @@ i64 __moddi3(i64 n, i64 d)
 	__udivmoddi4(n < 0 ? -(u64)n : (u64)n, d < 0 ? -(u64)d : (u64)d, &r);
 	return n < 0 ? -(i64)r : (i64)r;
 }
+/* (la oficina 2: gcc lo pide para un cociente y su resto a la vez) */
+i64 __divmoddi4(i64 n, i64 d, i64 *r)
+{
+	i64 c = __divdi3(n, d);
+
+	if (r)
+		*r = n - c * d;
+	return c;
+}
 
 /* ---- la memoria ---- */
 #define CLASES 13		/* de 16 a 64 KB */
@@ -458,6 +467,17 @@ int so_borra(const char *ruta)
 	return ES_ERROR(llamada(21, (u32)r, 0, 0)) ? -1 : 0;
 }
 
+/* (la oficina 2) la llamada 23: crear una carpeta */
+int so_haz_carpeta(const char *ruta)
+{
+	char r[300];
+
+	if (so_existe(ruta) == 2)
+		return 0;
+	ruta437(ruta, r);
+	return ES_ERROR(llamada(23, (u32)r, 0, 0)) ? -1 : 0;
+}
+
 int so_renombra(const char *de, const char *a)
 {
 	char r[300], s[300];
@@ -572,6 +592,30 @@ char so_unidad_sistema(void)
 	return ES_ERROR(l) || l < 'A' || l > 'Z' ? 'C' : (char)l;
 }
 
+/* (USUARIOS) la 200, 0 (¿hay cuentas?) y la 200, 4 («\USUARIOS\ANA», en la
+ * página 437 y sin la letra: es de la unidad del sistema) */
+int so_carpeta_usuario(char *d, u32 cabe)
+{
+	char t[200], u[400];
+	u32 r = llamada(200, 0, 0, 0);
+
+	if (cabe)
+		d[0] = 0;
+	if (ES_ERROR(r) || r == 0 || r > 1000)
+		return 0;
+	r = llamada(200, 4, (u32)t, sizeof t);
+	if (ES_ERROR(r) || r < 3 || r >= sizeof t || t[0] != '\\')
+		return 0;
+	t[r] = 0;
+	while (r > 1 && t[r - 1] == '\\')
+		t[--r] = 0;
+	de437_a_utf8((const u8 *)t, r, u, sizeof u);
+	if (largo(u) + 3 > cabe)
+		return 0;
+	fmt(d, cabe, "%c:%s", so_unidad_sistema(), u);
+	return 1;
+}
+
 /* ---- lo demás ---- */
 /* lo que se dice, al puerto serie (lo miran las pruebas), en la página 437 */
 void so_dice(const char *t)
@@ -638,6 +682,17 @@ static u32 *temporal;
 static u32 n_temporal;
 static int ultimos_mods;
 
+/* (la oficina 2) la ventana a pantalla completa (so_pantalla_completa): es
+ * otra ventana del núcleo, sin marco y encima de todo (la llamada 182, como
+ * el Mirador); mientras está, lo que el programa pinta en la suya y los
+ * sucesos que pide van a esa */
+static int v_completa, v_de, tam_pendiente, an_vent, al_vent;
+
+static int ventana_real(int v)
+{
+	return v_completa && v == v_de ? v_completa : v;
+}
+
 int so_ventana(const char *titulo, int an, int al)
 {
 	char t[200];
@@ -645,14 +700,26 @@ int so_ventana(const char *titulo, int an, int al)
 
 	utf8_a_437(titulo, t, sizeof t);
 	v = llamada(32, (u32)t, (u32)an, (u32)al);
+	an_vent = an;
+	al_vent = al;
 	return ES_ERROR(v) ? 0 : (int)v;
 }
 
 void so_titulo(int v, const char *titulo)
 {
-	char t[200];
+	char t[200], u[260];
+	u32 i, k = 0;
 
-	utf8_a_437(titulo, t, sizeof t);
+	/* (la oficina 2) el «•» de «sin guardar» no está en la página 437: un «*», como Cuentas */
+	for (i = 0; titulo[i] && k + 1 < sizeof u; i++) {
+		if ((u8)titulo[i] == 0xE2 && (u8)titulo[i + 1] == 0x80 && (u8)titulo[i + 2] == 0xA2) {
+			u[k++] = '*';
+			i += 2;
+		} else
+			u[k++] = titulo[i];
+	}
+	u[k] = 0;
+	utf8_a_437(u, t, sizeof t);
 	llamada(36, (u32)v, (u32)t, 0);
 }
 
@@ -684,6 +751,8 @@ void so_pantalla(int *an, int *al)
 void so_mapa(int v, int x, int y, int an, int al, const u32 *px, int paso)
 {
 	struct orden o;
+
+	v = ventana_real(v);
 
 	if (an <= 0 || al <= 0)
 		return;
@@ -752,7 +821,19 @@ int so_lee_suceso(int v, so_suceso *s, int espera)
 	u32 r;
 
 	memset(s, 0, sizeof *s);
-	r = llamada(35, (u32)v, (u32)&e, espera ? 1 : 0);
+	if (tam_pendiente) {
+		/* (la oficina 2) al entrar y al salir de la pantalla completa: lo que mide ahora */
+		tam_pendiente = 0;
+		s->clase = SO_TAMANO;
+		if (v_completa)
+			so_pantalla_entera(&s->x, &s->y);
+		else {
+			s->x = an_vent;
+			s->y = al_vent;
+		}
+		return 1;
+	}
+	r = llamada(35, (u32)ventana_real(v), (u32)&e, espera ? 1 : 0);
 	if (r != 1)
 		return 0;
 	switch (e.clase) {
@@ -778,7 +859,15 @@ int so_lee_suceso(int v, so_suceso *s, int espera)
 		ultimos_mods = s->mods;
 		break;
 	case 5: s->clase = SO_CERRAR; break;
-	case 6: s->clase = SO_TAMANO; s->x = (i32)e.a; s->y = (i32)e.b; break;
+	case 6:
+		s->clase = SO_TAMANO;
+		s->x = (i32)e.a;
+		s->y = (i32)e.b;
+		if (!v_completa) {
+			an_vent = s->x;
+			al_vent = s->y;
+		}
+		break;
 	case 7: s->clase = SO_FOCO; s->foco = (int)e.a; break;
 	case 9: s->clase = SO_SALE; break;
 	case 10:
@@ -799,8 +888,57 @@ int so_lee_suceso(int v, so_suceso *s, int espera)
 	return 1;
 }
 
+/* (la oficina 2) esperar un suceso hasta «ms» milésimas (el guardado
+ * automático, las transiciones del pase): se mira y se duerme un tic */
+int so_lee_suceso_plazo(int v, so_suceso *s, u32 ms)
+{
+	u32 t0 = so_tics(), hz = so_hz(), plazo = (u32)(((u64)ms * hz + 999) / 1000);
+
+	if (!plazo)
+		plazo = 1;
+	for (;;) {
+		if (so_lee_suceso(v, s, 0))
+			return 1;
+		if ((u32)(so_tics() - t0) >= plazo)
+			return 0;
+		so_duerme(1);
+	}
+}
+
+void so_pantalla_completa(int v, int si)
+{
+	struct { const char *nombre; i32 x, y, ancho, alto; u32 marcas; } pv;
+	int an, al;
+	u32 n;
+
+	if (!si) {
+		if (v_completa && v == v_de) {
+			llamada(33, (u32)v_completa, 0, 0);
+			v_completa = 0;
+			tam_pendiente = 1;
+		}
+		return;
+	}
+	if (v_completa)
+		return;
+	so_pantalla_entera(&an, &al);
+	pv.nombre = "Oficina";
+	pv.x = pv.y = 0;
+	pv.ancho = an;
+	pv.alto = al;
+	pv.marcas = 1 | 2 | 256;	/* sin marco, encima y completa */
+	n = llamada(182, 0, 0, (u32)&pv);
+	if (ES_ERROR(n) || !n)
+		return;
+	llamada(182, 3, n, 0);		/* delante, y la activa */
+	v_de = v;
+	v_completa = (int)n;
+	tam_pendiente = 1;
+}
+
 void so_menu(int v, int x, int y, const char *opciones, u32 grises, u32 etiqueta)
 {
+	v = ventana_real(v);
 	static char t[1100];
 	struct pide_menu p;
 
@@ -1024,6 +1162,29 @@ int so_fondo_escritorio(const u32 *px, int an, int al)
 	it.alto = (u32)al;
 	it.puntos = (u32)px;
 	return ES_ERROR(llamada(172, 1, (u32)&it, 0)) ? -1 : 0;
+}
+
+/* [Hispa-64, etapa 11 a] aquí no hay impresoras (so.h) */
+int so_impresora(char *d, int cabe)
+{
+	if (cabe > 0)
+		d[0] = 0;
+	return 0;
+}
+
+int so_pon_impresora(const char *uri, char *msj, int cabe)
+{
+	(void)uri;
+	copia(msj, "aquí no hay impresoras", (u32)cabe);
+	return -1;
+}
+
+int so_imprime(const char *pdf, const char *titulo, char *msj, int cabe)
+{
+	(void)pdf;
+	(void)titulo;
+	copia(msj, "aquí no hay impresoras", (u32)cabe);
+	return -1;
 }
 
 int so_lanza(const char *programa, const char *args)

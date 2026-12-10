@@ -406,6 +406,15 @@
 #      portable: nucleo32/oficina/cuentas; pruebas_cuentas.sh): las fórmulas (a mano, con
 #      Python y fuzz), los formatos (.HOJ, .XLSX, .ODS, .CSV), el PDF, la ventana con un
 #      guion, en QEMU (escribir, gráfico, guardar, PDF, volver a abrir) y en un Atom.
+#  76. (OFICINA-2, SOLO=oficina2) La oficina 2 entera (PRESENTA, PUBLICA, FACTURAS, DATOS y LECTOR
+#      .BIN: los de la Oficina 64 en 32 bits con la cara de Pluma 2; nucleo32/oficina/oficina2;
+#      pruebas_oficina2.sh): se compilan y se empaquetan, sus pruebas del anfitrión con ASan, en
+#      QEMU a 1024 x 768 (escribir con ñ, \ y @, .PPTX, el pase, un PDF, una factura) y el menú.
+#  79. (RETRO, SOLO=retro) La retrocompatibilidad de la oficina (cada gama abre los documentos de
+#      las anteriores: nucleo32/oficina/retro; pruebas_retro.sh): en el anfitrión con ASan, los
+#      documentos de verdad de Hispa-8086 y de Hispa-386 en Pluma, Cuentas, Presentaciones,
+#      Publicaciones, Datos y Facturas; en QEMU, abrirlos, «Guardar en el formato nuevo», el
+#      original sin tocar, el teclado español (ñ, \ y @) y Mi equipo.
 #  45. (PINTURA32, SOLO=pintura) Pintura 2 (PINTURA.BIN, el programa de dibujo de 32 bits en C
 #      portable: nucleo32/oficina/pintura; pruebas_pintura.sh): formatos y su fuzz, cada herramienta
 #      con un guion contra su imagen esperada, en QEMU (pintar, texto, guardar PNG, fondo de
@@ -573,6 +582,8 @@
 #   SOLO=multimedia ./pruebas.sh  la primera y la 63 (MULTIMEDIA: el reloj en µs, dormir fino, el refresco, los sucesos con hora y lo sonado; pruebas_multimedia.sh)
 #   SOLO=agenda ./pruebas.sh      la primera y la 43 (AGENDA: la Agenda; pruebas_agenda.sh)
 #   SOLO=cuentas ./pruebas.sh     la primera y la 44 (CUENTAS32: Cuentas 2; pruebas_cuentas.sh)
+#   SOLO=oficina2 ./pruebas.sh    la primera y la 76 (OFICINA-2: Presentaciones, Publicaciones, Facturas, Datos y el Lector 2; pruebas_oficina2.sh)
+#   SOLO=retro ./pruebas.sh       la primera y la 79 (RETRO: los documentos de Hispa-8086 y Hispa-386 en la oficina de Hispa-Pentium; pruebas_retro.sh)
 #   SOLO=pintura ./pruebas.sh     la primera y la 45 (PINTURA32: Pintura 2; pruebas_pintura.sh)
 #   SOLO=iconos ./pruebas.sh      la primera y la 47 (ICONOS: los iconos del tapiz; pruebas_iconos.sh)
 #   SOLO=compat ./pruebas.sh      la primera y la 49 ((COMPAT) el Asistente de compatibilidad; pruebas_compat.sh)
@@ -715,6 +726,8 @@ PY
 . $AQUI/pruebas_agenda.sh          # (AGENDA) la parte 43, como parte_agenda
 . $AQUI/pruebas_multimedia.sh      # (MULTIMEDIA) la parte 63, como parte_multimedia
 . $AQUI/pruebas_cuentas.sh         # (CUENTAS32) la parte 44, como parte_cuentas
+. $AQUI/pruebas_oficina2.sh        # (OFICINA-2) la parte 76, como parte_oficina2
+. $AQUI/pruebas_retro.sh           # (RETRO) la parte 79, como parte_retro
 . $AQUI/pruebas_pintura.sh         # (PINTURA32) la parte 45, como parte_pintura
 . $AQUI/pruebas_cortes.sh          # (CORTES) la parte 37, como parte_cortes
 . $AQUI/pruebas_iconos.sh          # (ICONOS) la parte 47, como parte_iconos
@@ -765,7 +778,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -7336,6 +7349,8 @@ if parte08 uefi; then parte_uefi; else echo "  (SOLO=${SOLO08:-$SOLO}: sin UEFI)
 if parte08 agenda; then parte_agenda; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la Agenda)"; fi   # (AGENDA) la parte 43
 if parte08 multimedia; then parte_multimedia; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la API multimedia)"; fi   # (MULTIMEDIA) la parte 63
 if parte08 cuentas; then parte_cuentas; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Cuentas 2)"; fi   # (CUENTAS32) la 44
+if parte08 oficina2; then parte_oficina2; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la oficina 2)"; fi   # (OFICINA-2) la 76
+if parte08 retro; then parte_retro; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la retrocompatibilidad de la oficina)"; fi   # (RETRO) la 79
 if parte08 pintura; then parte_pintura; else echo "  (SOLO=${SOLO08:-$SOLO}: sin Pintura 2)"; fi   # (PINTURA32) la 45
 if parte08 cortes; then parte_cortes; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los cortes de la red)"; fi   # (CORTES)
 # ------------------------- 47. (ICONOS) los iconos del tapiz (pruebas_iconos.sh)

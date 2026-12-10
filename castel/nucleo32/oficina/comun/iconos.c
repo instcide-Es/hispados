@@ -11,8 +11,36 @@ static int X0, Y0, T, GRIS;
 #define PX(v) (X0 * 16 + (v) * T)
 #define PY(v) (Y0 * 16 + (v) * T)
 
+#ifdef OFI_HOY
+/* (de hoy) los iconos de una tinta y un acento: lo gris va de la tinta del
+ * tema (las rayas) al fondo (los rellenos), y lo de color, al acento (o a
+ * un acento claro, si era claro). En el oscuro se da la vuelta sola: la
+ * tinta es clara y el fondo oscuro. Apagado: hacia el fondo */
+static u32 tinta_hoy(u32 c)
+{
+	int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+	int mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+	int luz_ = (r * 3 + g * 6 + b) / 10;
+	u32 fondo = ui_t->oscuro ? ui_t->fondo : 0xFFFFFF, d;
+
+	if (mx - mn < 64)
+		d = ui_mezcla(ui_t->tinta, fondo, luz_ < 70 ? 0 : luz_ > 235 ? 255 : (luz_ - 70) * 255 / 165);
+	else if (luz_ > 165)
+		d = ui_mezcla(ui_t->acento, fondo, 150);
+	else
+		d = ui_t->acento;
+	if (GRIS)
+		d = ui_mezcla(d, ui_t->fondo, 150);
+	return d;
+}
+#endif
+
 static u32 tinta(u32 c)
 {
+#ifdef OFI_HOY
+	if (ui_hoy())
+		return tinta_hoy(c);
+#endif
 	if (!GRIS)
 		return c;
 	{
@@ -466,5 +494,45 @@ void ui_icono(lienzo *l, int ic, int x, int y, int t, int apagado)
 			lz_texto(l, cara, T * 4 * 70 / 100, 0, X0 + (T - w) / 2, Y0 + T * 13 / 16, "?", tinta(0xFFFFFF));
 		}
 		break;
+	case IC_TEMA:
+		/* (la Oficina 64) claro u oscuro: media luna (un círculo y otro del fondo que lo muerde) */
+		lz_circulo(l, PX(8), PY(8), 13 * T / 2, tinta(0x26313F));
+		lz_circulo(l, PX(11), PY(6), 11 * T / 2, tinta(0xFFFFFF));
+		break;
+	case IC_RECUPERAR: {
+		/* (la Oficina 64) una hoja con una flecha que vuelve */
+		hoja(l, 2, 1, 13, 15);
+		raya(l, 5, 9, 10, 9, 2, 0x2563C9);
+		{
+			int p[6] = { 7, 6, 7, 12, 4, 9 };
+
+			pol(l, p, 3, 0x2563C9);
+		}
+		break;
+	}
+#ifdef OFI_HOY
+	case IC_COLUMNAS: {
+		/* (la Oficina 64) dos columnas de renglones con una raya en medio */
+		int k;
+
+		for (k = 0; k < 4; k++) {
+			raya(l, 1, 3 + k * 3, 6, 3 + k * 3, 2, 0x26313F);
+			raya(l, 10, 3 + k * 3, 15, 3 + k * 3, 2, 0x26313F);
+		}
+		raya(l, 8, 2, 8, 14, 1, 0x2563C9);
+		break;
+	}
+	case IC_BORRADOR: {
+		/* (la Oficina 64) renglones seguidos y una raya de trazos (el cambio de página) */
+		int k;
+
+		for (k = 0; k < 3; k++)
+			raya(l, 2, 2 + k * 3, k == 2 ? 10 : 14, 2 + k * 3, 2, 0x26313F);
+		for (k = 0; k < 4; k++)
+			raya(l, 1 + k * 4, 11, 3 + k * 4, 11, 1, 0x2563C9);
+		raya(l, 2, 14, 12, 14, 2, 0x26313F);
+		break;
+	}
+#endif
 	}
 }

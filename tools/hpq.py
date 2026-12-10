@@ -136,6 +136,7 @@ TIPO_POR_NOMBRE = {
     'bluetoot': 'sistema',  # (BLUETOOTH)
     'bloc': 'oficina', 'oficina': 'oficina', 'pdf': 'oficina', 'pluma': 'oficina', 'agenda': 'oficina',   # (PLUMA32: pluma) (AGENDA)
     'cuentas': 'oficina',   # (CUENTAS32)
+    'presenta': 'oficina', 'publica': 'oficina', 'facturas': 'oficina', 'datos': 'oficina', 'lector': 'oficina',   # (OFICINA-2)
     'consola': 'herramientas', 'accesori': 'herramientas', 'comprim': 'herramientas', 'termo': 'herramientas', 'compat': 'herramientas',   # (TERMO) termo (COMPAT)
     'ejemplos': 'desarrollo',
     'win32': 'windows',
@@ -155,7 +156,7 @@ TIPO_POR_NOMBRE = {
 GRUPOS = [
     ('oficina', 'Toda la Oficina',
      'Pluma, Cuentas, la oficina de Hispa-386, Hispa-PDF, la Agenda, el Bloc de notas, Pintura y los Accesorios',
-     ['pluma', 'cuentas', 'oficina', 'pdf', 'agenda', 'bloc', 'pintura', 'accesori']),
+     ['pluma', 'cuentas', 'presenta', 'publica', 'facturas', 'datos', 'lector', 'oficina', 'pdf', 'agenda', 'bloc', 'pintura', 'accesori']),     # (OFICINA-2) y los cinco de la oficina 2
     ('internet', 'Todo Internet y redes',
      'La red, HTTPS, el Navegador, el Correo, SSH, Tailscale y el Wi-Fi',
      ['red', 'tls', 'navega', 'correo', 'ssh', 'tailscal', 'wifi']),
@@ -949,6 +950,29 @@ OPCIONALES = [
      'base >= ' + VERSION_0818, [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
+    # (OFICINA-2) la oficina 2 entera: Presentaciones 2, Publicaciones 2, Facturas 2, Datos 2 y el Lector de PDF 2
+    # (castel/nucleo32/oficina/oficina2/paquete.sh PROGRAMA; tipo «oficina»): los de la Oficina 64 en 32 bits,
+    # con la cara de Pluma 2 y Cuentas 2. Con cada uno instalado, el menú lo enseña en lugar del de Hispa-386
+    ('presenta', '2.0', 'Presentaciones 2: diapositivas con temas, el pase a pantalla completa y el clasificador (.HPRE, .PPTX y .ODP; exporta a PDF)',
+     'base >= ' + VERSION_0820, [
+        ('PRESENTA.BIN', r'\HISPA\PRESENTA.BIN'), ('PRESENTA/LEEME.TXT', r'\HISPA\PRESENTA\LEEME.TXT'),
+        ('MENU/PRESENTA.MNU', r'\HISPA\MENU\PRESENTA.MNU'), ('MENU/PRESENTA.ICP', r'\HISPA\MENU\PRESENTA.ICP')]),
+    ('publica', '2.0', 'Publicaciones 2: carteles, dípticos, trípticos y tarjetas con marcos enlazados y guías (.HPUB; exporta a PDF)',
+     'base >= ' + VERSION_0820, [
+        ('PUBLICA.BIN', r'\HISPA\PUBLICA.BIN'), ('PUBLICA/LEEME.TXT', r'\HISPA\PUBLICA\LEEME.TXT'),
+        ('MENU/PUBLICA.MNU', r'\HISPA\MENU\PUBLICA.MNU'), ('MENU/PUBLICA.ICP', r'\HISPA\MENU\PUBLICA.ICP')]),
+    ('facturas', '2.0', 'Facturas 2: clientes, productos, series sin huecos, IVA, recargo e IRPF, rectificativas, la factura en PDF y el libro en CSV',
+     'base >= ' + VERSION_0820, [
+        ('FACTURAS.BIN', r'\HISPA\FACTURAS.BIN'), ('FACTURAS/LEEME.TXT', r'\HISPA\FACTURAS\LEEME.TXT'),
+        ('MENU/FACTURAS.MNU', r'\HISPA\MENU\FACTURAS.MNU'), ('MENU/FACTURAS.ICP', r'\HISPA\MENU\FACTURAS.ICP')]),
+    ('datos', '2.0', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
+     'base >= ' + VERSION_0820, [
+        ('DATOS.BIN', r'\HISPA\DATOS.BIN'), ('DATOS/LEEME.TXT', r'\HISPA\DATOS\LEEME.TXT'),
+        ('MENU/DATOS.MNU', r'\HISPA\MENU\DATOS.MNU'), ('MENU/DATOS.ICP', r'\HISPA\MENU\DATOS.ICP')]),
+    ('lector', '2.0', 'Lector de PDF 2: leer los PDF con zoom, miniaturas, índice, buscar y rellenar formularios',
+     'base >= ' + VERSION_0820, [
+        ('LECTOR.BIN', r'\HISPA\LECTOR.BIN'), ('LECTOR/LEEME.TXT', r'\HISPA\LECTOR\LEEME.TXT'),
+        ('MENU/LECTOR.MNU', r'\HISPA\MENU\LECTOR.MNU'), ('MENU/LECTOR.ICP', r'\HISPA\MENU\LECTOR.ICP')]),
     # (ZIP) Comprimidos y las órdenes ZIP y UNZIP (castel/nucleo32/comprim/paquete.sh; tipo «herramientas»)
     # (0.8.17) 1.0.2: (auditoría del 02/12/2026) el nombre Unicode (7075h) de los ZIP, a su medida
     # (VFAT, 0.8.18) 1.0.3: lo que se saca, con su nombre largo (antes INFORM~1.TXT): pide la base 0.8.18

@@ -1,0 +1,20 @@
+Publicaciones 2 de Hispa-Pentium (PUBLICA.BIN)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Carteles, panfletos, dípticos, trípticos y tarjetas: plantillas, marcos de
+texto enlazados (lo que no cabe en uno sigue en el siguiente) y en
+columnas, guías para colocar, imágenes (PNG, JPG, GIF, BMP) y formas, y el
+PDF para llevar a imprimir.
+
+Abre y guarda .HPUB (el suyo) y exporta a PDF. Deshacer sin límite; guarda
+una copia cada poco y, si el programa se cierra de golpe, la ofrece al volver.
+
+Las teclas: Ctrl+U nueva, Ctrl+A abrir, Ctrl+G guardar, Ctrl+P imprimir (el
+PDF), Ctrl+Z y Ctrl+Y deshacer y rehacer, Ctrl+N negrita, Ctrl+K cursiva,
+Ctrl+S subrayado, F1 la ayuda con todas.
+
+   PUBLICA [ARCHIVO]
+   PUBLICA --convierte ENTRADA SALIDA.PDF   (sin ventana)
+
+Las publicaciones .PUB de la oficina de Hispa-386 se siguen abriendo con el
+Publicaciones de antes (el paquete «oficina»).

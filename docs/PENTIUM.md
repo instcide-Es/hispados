@@ -11747,6 +11747,9 @@ Pluma) y **Facturas 2** (con el PDF de `pdfsal`; y las tablas y los formatos
 de número de Cuentas 2). Los `.HVP` siguen para Hispa-386. Ver
 docs/pentium/METAS.md.
 
+**Hecho el 09/12/2026** (los cinco, trayendo los de Hispa-64): la sección 14 octotricies, «La
+oficina 2 entera».
+
 ## 14 undevicies. Correo (CORREO.BIN, rama correo)
 
 *22/11/2026. Lo pidió Carlos («ya que tenemos conexión segura, podemos empezar
@@ -15982,6 +15985,270 @@ en la Consola; y BUSQUEDA.DAT en un sistema instalado (\HISPA, un usuario
 que entra solo): se guarda en `\USUARIOS\PRUEBA\AJUSTES`, sigue tras
 reiniciar, sigue al archivo movido a otra carpeta y olvida el borrado (el
 disco, sano con fsck.fat).
+
+## 14 unquadragies. La oficina 2 entera: Presentaciones, Publicaciones, Facturas, Datos y el Lector (rama oficina-pentium, «(OFICINA-2)»)
+
+*08-09/12/2026. Lo pidió Carlos («Pluma, Cuentas: bien. Publicaciones, Presentaciones, Lector,
+Facturas, Datos: no está renovado. Es el de Hispa-486»). Lo nuevo, en
+`castel/nucleo32/oficina/oficina2/`; lo cambiado fuera lleva la marca «(OFICINA-2)» o «(la oficina
+2)»: `oficina/comun` (puesta al día con la de Hispa-64), `inicio.cas` (el menú), `exoper.cas` (Mi
+equipo), `tools/hpq.py` (los paquetes) y `pruebas.sh` (la parte 76). El plan, en
+`/root/FTP/HispaDOS/Estudios/Oficina-Pentium-renovar.md`.*
+
+| | |
+|---|---|
+| ![Presentaciones 2 a 1024 x 768, escribiendo con ñ, \ y @](pentium/oficina2/o2pr1.png) | ![Guardar como: las unidades, el tipo .PPTX](pentium/oficina2/o2pr2.png) |
+| ![El pase, a pantalla completa](pentium/oficina2/o2pr3.png) | ![Publicaciones 2: el cartel](pentium/oficina2/o2pu1.png) |
+| ![Facturas 2: la factura nueva](pentium/oficina2/o2fa1.png) | ![El Lector de PDF 2, con su índice](pentium/oficina2/o2le1.png) |
+| ![Datos 2](pentium/oficina2/o2da1.png) | ![Todos los programas > Oficina: los nuevos, una vez cada uno](pentium/oficina2/o2me2.png) |
+
+**Qué había.** Pluma, Cuentas y Pintura eran ya programas de 32 bits en C sobre
+`oficina/comun` (secciones 14 duodevicies y siguientes); los otros cinco seguían siendo los `.HVP`
+de Hispa-386 dentro de HVPRUN (la letra de puntos, 16 colores, sus formatos de entonces). Hispa-64,
+en cambio, tenía los cinco hechos de nuevo en C sobre la **misma** biblioteca (la «Oficina 64»).
+
+**Qué se ha hecho: traer esos cinco a 32 bits**, con los mismos fuentes (un `#ifdef` donde hace
+falta) y la cara de la oficina de Hispa-Pentium:
+
+| Programa | Qué hace | Formatos |
+|---|---|---|
+| **Presentaciones 2** (`PRESENTA.BIN`) | plantillas y temas, cuadros de texto, imágenes y formas, notas del orador, transiciones, clasificador, el pase a pantalla completa (F5) con la vista del orador | `.HPRE`, **`.PPTX`**, **`.ODP`**; PDF (también con notas) |
+| **Publicaciones 2** (`PUBLICA.BIN`) | carteles, panfletos, dípticos, trípticos y tarjetas; marcos de texto enlazados y en columnas, guías, imágenes y formas | `.HPUB`; PDF |
+| **Facturas 2** (`FACTURAS.BIN`) | la empresa con su logotipo, clientes, productos, series sin huecos, IVA por tipos, recargo, IRPF, rectificativas, cobros; **local** (ni red ni ClicGest) | `.FAC` (texto); la factura en PDF, el libro en CSV |
+| **Datos 2** (`DATOS.BIN`) | tablas, la hoja, el formulario, consultas, informes | SQLite (`.SQLITE`); CSV; informes en PDF |
+| **Lector de PDF 2** (`LECTOR.BIN`) | páginas seguidas, zoom, miniaturas e índice, buscar, copiar, contraseña, rellenar formularios | `.PDF` (el motor de Hispa-PDF, `nucleo32/pdf`) |
+
+Todos: deshacer sin límite de pasos (hasta 24 MB de fotos), copia de recuperación cada pocos
+segundos (`\DOCUMENT\OFICINA\RECUPERA`) que se ofrece al volver tras un cierre de golpe, las letras
+TrueType de `\DOCUMENT\LETRAS` (las mismas de Pluma), los atajos de la oficina (Ctrl+U nuevo, Ctrl+A
+abrir, Ctrl+G guardar, Ctrl+Z y Ctrl+Y, Ctrl+N, K y S) y la ayuda con F1.
+
+**La cara.** Hispa-Pentium es la gama de Windows XP: los programas llevan el tema clásico de la
+oficina de 32 bits (los colores, la letra de 13 puntos, los cuadros y la barra de estado de Pluma 2
+y Cuentas 2), no el plano con tema oscuro de Hispa-64. Desde la 0.8.23 se manejan **como Pluma 2**
+(antes, con fichas): arriba, **la barra de menús desplegables** (`&Archivo|&Edición|&Ver|&Insertar|
+&Formato|...|&?`, con los nombres de Pluma donde valen y los propios de cada uno: «Diapositiva» y
+«Presentación», «Objeto» (la forma o el marco elegido), «Marcos» y «Página», «Facturas», «Clientes», «Productos» y «Empresa», «Registros»,
+«Tabla» y «Consultas», «Ir» y «Formulario»), que se abren con el ratón, con **Alt y la letra
+subrayada** o con **F10**, y con ← y → se pasa de uno a otro; cada opción lleva su atajo
+(«Guardar (Ctrl+G)»), lo que no se puede hacer ahora sale en gris y lo encendido con «» » delante
+(la forma, no el color). Debajo, **la barra de herramientas** fija, con los iconos de la oficina
+(en Presentaciones y Publicaciones, dos filas como en Pluma: la de siempre y la de formato, con la
+letra y el tamaño); lo que no cabe a 800 x 600 pasa a «»». Los atajos son los de Pluma: Ctrl+U
+nuevo, Ctrl+A abrir, Ctrl+G guardar (Ctrl+Mayús+G, como), Ctrl+P imprimir, Ctrl+Z y Ctrl+Y,
+Ctrl+X/C/V, Ctrl+N, Ctrl+K y Ctrl+S, Ctrl+Q/T/D/J para alinear, Ctrl+B buscar. En Facturas lo que se
+ve (las facturas, los clientes, los productos o la empresa) se elige en «Ver» (o con Ctrl+Tab), y
+los menús de cada cosa la enseñan. En una pantalla de 1024 o menos, la ventana se abre maximizada.
+
+**Cómo está hecho** (`castel/nucleo32/oficina/oficina2/`):
+
+```
+ap.h, ap_clasica.c     lo común de los cinco (la ventana, la cinta, los cuadros, los avisos, la
+                       hora, los ajustes), con la cara clásica: la versión de aquí de
+                       nucleo64/programas/accesorios/ap.c, toda sobre so.h (vale en el anfitrión);
+                       las pestañas de la cinta de cada programa (con OFI_CLASICA, sus menús)
+                       son los menús desplegables, y sus rápidos la barra de herramientas
+                       (AP_FILA: la segunda fila); lo elegido le llega como siempre
+                       (ap_menu_suceso: AP_ETIQ_FUERA, AP_ETIQ_MENU, F1 o cerrar)
+hoy_clasica.c          la carpeta de la oficina y el guardado automático, sin POSIX
+o64.[ch]               letras, deshacer, escribir de una vez, abrir y guardar, el PDF, imprimir
+lamina*.c              las láminas de Presentaciones y Publicaciones (.HPRE/.HPUB, ODP, PPTX)
+presenta.c publica.c facturas*.c datos*.c lector/      los programas (los de Hispa-64)
+libc/                  la biblioteca de C pequeña del anillo 3: printf con %f, %g y %e, sscanf,
+                       strtod, strtol, qsort, stdio sobre so.h, la hora, mkdir, stat...;
+                       sqlite_pentium.c: SQLite sin sistema debajo
+hacer.sh PROGRAMA SALIDA [pentium|anfitrion|asan]      paquete.sh PROGRAMA SALIDA
+pruebas_presenta.sh _publica _facturas _datos _lector  haz_iconos.py, *32.png, leeme/
+pruebas_menus.sh       lo común de las pruebas para los menús y la barra (dónde dice el programa
+                       que está cada cosa: «PROG: menús:», «PROG: menú N ...:», «PROG: barra:»)
+```
+
+- **`oficina/comun`** es ahora la de Hispa-64 (más las cuatro cosas de la 0.8.18 a la 0.8.20):
+  cuadros con listas de letras, la cinta, el cuadro de abrir y guardar común (`archivo_hoy.c`, que
+  en Hispa-Pentium enseña «Documentos», «Disco C:» y las demás unidades). Pluma 2, Cuentas 2 y
+  Pintura 2 se compilan con ella sin tocar sus fuentes.
+- **`so_pentium.c`**: `so_haz_carpeta` (la llamada 23), `so_lee_suceso_plazo` (mirar y dormir un
+  tic: el guardado automático y las transiciones) y `so_pantalla_completa` (otra ventana sin marco
+  con la llamada 182, como el Mirador; lo que el programa pinta y los sucesos van a ella mientras
+  está); el «•» de «sin guardar» del título sale como «*».
+- **Facturas** hacía sus cuentas con `__int128`, que en 32 bits no hay: `fa_muldiv` (a × b × c /
+  den, exacto, con trozos de 32 bits).
+- **Datos**: SQLite (dominio público, `terceros/sqlite`) con `SQLITE_OS_OTHER`; como `so.h` lee y
+  escribe archivos enteros, la base vive en la memoria y se guarda entera tras cada cambio (a un
+  temporal y renombrar).
+- **Imprimir**: Hispa-Pentium aún no tiene impresoras; «Imprimir» deja el PDF hecho
+  (`\DOCUMENT\OFICINA\IMPRIMIR.PDF`) y lo dice.
+
+**Los paquetes** (`tools/hpq.py`, OPCIONALES, tipo oficina, `base >= 0.8.20`): `presenta`,
+`publica`, `facturas`, `datos` y `lector` 2.0, cada uno con su `.BIN` en `\HISPA`, su LEEME y su
+acceso del menú (`\HISPA\MENU\*.MNU`, tipo Oficina, con su icono: `haz_iconos.py`); entran en el
+grupo «Toda la Oficina».
+
+**El menú y Mi equipo.** `inicio.cas`: con el `.BIN` de la oficina 2 instalado, el `.HVP` de
+Hispa-386 del mismo nombre no sale (ni dos «Facturas» ni dos «Presentaciones»); el paquete
+`oficina` sigue instalado para los documentos de antes. `exoper.cas` (`de_oficina2`): `.HPRE`,
+`.PPTX` y `.ODP` con Presentaciones 2, `.HPUB` con Publicaciones 2, `.SQLITE` y `.DB` con Datos 2,
+**`.PDF` con el Lector 2** (Hispa-PDF queda en «Abrir con...» para unir y separar) y `.FAC` con
+Facturas 2, que si el libro es del Facturas de Hispa-386 (otro formato) se lo pasa a aquel. Los
+`.PRE`, `.PUB` y `.BDD` de Hispa-386 siguen abriéndose con sus programas de entonces.
+
+**Lo que falta**: abrir en los nuevos los `.PRE`, `.PUB`, `.BDD` y `.FAC` de Hispa-386
+(convertirlos); `.ODG` y `.PUB` de Publisher en Publicaciones; imprimir (cuando haya impresoras);
+las letras de la colección de Hispa-64
+(aquí, las DejaVu y las del usuario); probar en el TravelMate de verdad.
+
+## 14 duoquadragies. La retrocompatibilidad de la oficina: cada gama abre lo de las anteriores (rama oficina-pentium, «(RETRO)», 09/12/2026)
+
+Decisión de Carlos (09/12/2026): «Retrocompatibilidad con todos los sistemas
+operativos, del más antiguo al más nuevo. Los más nuevos son los que heredarán la
+retrocompatibilidad, que son los más completos». Cada programa de oficina de una
+gama abre (y pasa a su formato al guardar) los documentos de **todas** las gamas
+anteriores: Hispa-8086 → Hispa-386 → Hispa-486 → Hispa-Pentium → Hispa-64. Lo
+nuevo no escribe en los formatos viejos, salvo donde ya lo hacía (el `.PLU` y el
+`.HOJ` de Hispa-386, que Pluma 2 y Cuentas 2 escriben de modo que aquellos
+programas los siguen abriendo).
+
+En Hispa-Pentium, desde la 0.8.23: Pluma 2 abre los `.PLU` de PLUMA de
+Hispa-8086; Cuentas 2, los `.CTA` y `.DIF` de CUENTAS de Hispa-8086;
+Presentaciones 2, los `.PRE`; Publicaciones 2, los `.PUB`; Datos 2, los `.BDD`
+(con su diario `.BDJ`), que pasa a SQLite; y Facturas 2, el `FACTURAS.DAT` de
+Facturas de Hispa-386.
+
+### Las reglas
+
+- **El formato se conoce por lo de dentro** (su firma), no por la extensión
+  (`comun/retro.h`: `retro_clase`).
+- **Se convierte en la memoria al abrir; al guardar se pregunta.** Un cuadro
+  «Guardar en el formato nuevo» con tres botones: «Guardar en el formato nuevo»
+  (lo de serie: Intro), «Guardar como...» y Cancelar. Va a un archivo nuevo a su
+  lado (`PASE.PRE` → `PASE.hpre`; `CARTEL.PUB` → `CARTEL.hpub`; `S.CTA` →
+  `S.HOJ`; `CARTA.PLU` de 8086 → `CARTA-2.PLU`, porque la extensión es la
+  misma). **El original no se toca nunca** (las pruebas lo comparan octeto a
+  octeto).
+- **Datos no tiene «Guardar»** (cada cambio va a la base al momento): pregunta
+  al abrir el `.BDD` y hace `NOMBRE.sqlite` a su lado; si ya hay una convertida,
+  ofrece abrirla (lo de serie) o «Convertir otra vez» (a `NOMBRE-2.sqlite`).
+- **Las facturas: nada se pierde ni se renumera.** Cada emitida conserva su
+  número tal cual, su fecha, su cliente, sus líneas y sus importes al céntimo
+  (al convertir se comprueban una a una contra las cuentas del programa de
+  Hispa-386, copiadas a la letra en `facturas_386.c`). Las de número de serie
+  («2026-001») van a una serie con ese prefijo y **esas cifras**
+  (`fa_serie.cifras`): la siguiente será «2026-003», no «2026-0003», y sigue sin
+  huecos. Las de número puesto a mano, repetido o sin cifras (los archivos de
+  la versión 1) van a una serie **histórica** («Facturas de antes (Hispa-386),
+  con su número de entonces»), que las conserva tal cual y **no admite facturas
+  nuevas**. Los borradores siguen de borradores, en la serie del año. Las
+  **recibidas** (los gastos) van a las recibidas del libro (`fa_libro.r`,
+  secciones `[recibida]`; `--recibidas` las saca en CSV). «Los precios llevan el
+  IVA incluido» pasa a `fa_factura.iva_incluido` (la base es la suma entre 1 +
+  tipo, como allí), y el PDF lo dice. El libro se escribe «HISPA-FACTURAS 3»
+  solo si lleva algo de eso (un Facturas 2 de antes, que no lo entendería, no lo
+  abre); si no, «2», como hasta ahora. Un `.FAC` que ya esté no se pisa nunca
+  (va a `FACTURAS-2.fac`). La primera vez que se abre Facturas 2 (aún no hay
+  libro), si están las de `\OFICINA\FACTURAS.DAT`, las abre.
+- **Se lee sin fiarse.** Tamaños y sumas de comprobación mirados, todo con
+  topes; un archivo cortado o malformado da un aviso en español («está cortado
+  o estropeado...»), nunca un cuelgue; un `.BDD` o un `FACTURAS.DAT` cortados no
+  se convierten a trozos.
+- **Mi equipo** abre cada extensión vieja con el programa nuevo (`exoper.cas`:
+  `.PRE`, `.PUB`, `.BDD`, `.CTA`, `.DIF`; los `.PLU` y `.HOJ` ya iban con Pluma 2
+  y Cuentas 2). El programa de antes sigue en el menú mientras esté su paquete
+  «oficina», y en «Abrir con...».
+
+### Lo que se conserva de cada formato
+
+| Formato | Lector | Se conserva | No tiene sitio (se deja) |
+|---|---|---|---|
+| `.PLU` de Hispa-8086 | `pluma/f_plu86.c` | el texto (página 858: ñ, Á, €), negrita, cursiva y subrayado (los códigos de WordStar), alineación y sangría de cada párrafo, sangría de la primera línea, saltos de página, márgenes, encabezado y pie con el número de página, número de la primera | qué impresora era, las hojas sueltas |
+| `.CTA` y `.DIF` de Hispa-8086 | `cuentas/f_cta.c` | todas las celdas (textos, números de coma fija con sus ocho decimales, fórmulas), el formato (decimales, euros, pesetas, %, fecha), los anchos. Las fórmulas de VisiCalc (`+A1*2`, `@SUM(A1...A10)`) pasan a las de hoy; `MEDIA`, `SUM`, `AVG`..., a su nombre de Cuentas 2; una comparación suelta, que allí valía 1 o 0, queda `=(C1=0,3)*1` | — |
+| `.PRE` y `.PUB` de Hispa-386 | `oficina2/lamina_386.c` | las láminas en su orden, cada objeto en su sitio (cajas, rectángulos, elipses, líneas, imágenes) con texto, letra, cuerpo, negrita, cursiva, subrayado, alineación, colores, borde; las listas con sus niveles (las numeradas, con sus números escritos); las cadenas de cajas; las notas del orador; el fondo y el adorno del tema (como formas) y la transición | los grupos de objetos; los huecos vacíos de las plantillas |
+| `.BDD` (+ `.BDJ`) de Hispa-386 | `oficina2/datos_bdd.c` | las tablas, los campos en su orden con su tipo (el texto largo, a texto), todos los registros, con los cambios del diario aplicados | el ancho de las columnas, el orden y la vista; que un campo «venga de otra tabla» (queda su valor) |
+| `FACTURAS.DAT` de Hispa-386 | `oficina2/facturas_386.c` | todo (arriba) | la fecha de cobro (no la había) |
+
+Las medidas de las láminas pasan de puntos de lámina (96 por pulgada) a puntos
+(× 0,75); si un texto no cabe en su caja con las letras de hoy, se encoge la
+letra (`ajusta`) antes que perderlo de vista.
+
+### La tabla de compatibilidad
+
+Lo que cada programa de oficina de cada gama **lee** y **escribe** (en negrita, lo
+que entra con esta tanda). «←» es «abre los documentos de». La oficina de
+Hispa-386 y la de Hispa-486 es la misma (rama `hispados-0.9`); la de Hispa-Pentium
+1.x es Pluma 2, Cuentas 2 y Pintura 2 más la de Hispa-386 por HVPRUN.
+
+| Programa | Hispa-8086 (0.18) | Hispa-386 / 486 (0.9.37) | Hispa-Pentium 1.x (hasta 0.8.22) | Hispa-Pentium 2.0 (0.8.23) | Hispa-64 |
+|---|---|---|---|---|---|
+| **Textos** | PLUMA: `.PLU` («PLUMA86»), `.TXT` (858), WordStar; exporta `.TXT`, UTF-8, `.RTF` | Pluma: `.PLU` («PLUMA1»), `.TXT` | Pluma 2: `.PLU` (el de 386 + lo suyo detrás), `.ODT`, `.DOCX`, `.RTF`, `.TXT`; PDF | Pluma 2: lo mismo + **`.PLU` de 8086** y **`.TXT` en la 858** | Pluma: lo de Pluma 2 + **`.PLU` de 8086**, **`.TXT` en la 858** |
+| **Hoja de cálculo** | CUENTAS: `.CTA`, `.CSV`, `.DIF` | Cuentas: `.HOJ`, `.CSV` | Cuentas 2: `.HOJ` (el de 386 + lo suyo), `.XLSX`, `.ODS`, `.CSV`; PDF | Cuentas 2: lo mismo + **`.CTA`** y **`.DIF` de 8086** | Cuentas: lo de Cuentas 2 + **`.CTA`**, **`.DIF`** |
+| **Presentaciones** | — | Presentaciones: `.PRE` | la de 386 (HVPRUN): `.PRE` | Presentaciones 2: `.HPRE`, `.ODP`, `.PPTX`; PDF + **`.PRE`** | Presentaciones: `.HPRE`, `.ODP`, `.PPTX`; PDF + **`.PRE`** |
+| **Publicaciones** | — | Publicaciones: `.PUB` | la de 386: `.PUB` | Publicaciones 2: `.HPUB`; PDF + **`.PUB`** | Publicaciones: `.HPUB`; PDF + **`.PUB`** |
+| **Base de datos** | — | Datos: `.BDD` (+ diario `.BDJ`); `.CSV` | la de 386: `.BDD` | Datos 2: `.SQLITE`, `.DB`; `.CSV`; PDF + **`.BDD` (con su `.BDJ`)** | Datos: `.SQLITE`, `.DB`; `.CSV`; PDF + **`.BDD` (con su `.BDJ`)** |
+| **Facturas** | — | Facturas: `FACTURAS.DAT` (v1 y v2); exporta `.TXT`, `.CSV` | la de 386: `FACTURAS.DAT` | Facturas 2: `.FAC` (texto; **versión 3**: series con sus cifras, serie de las de antes, IVA incluido, recibidas); PDF, `.CSV` + **`FACTURAS.DAT`** | Facturas: `.FAC` (**y la versión 3**); PDF, `.CSV` + **`FACTURAS.DAT`** |
+| **Lector de PDF** | — | Lector: `.PDF` | Hispa-PDF, el de 386 | Lector 2: `.PDF` | Lector: `.PDF` |
+| **Dibujo** | — | Pintura: `.BMP` | Pintura 2: `.PNG`, `.JPG`, `.BMP`, `.GIF`, `.PCX`, `.ICO`, `.TGA` | lo mismo | Pintura: lo mismo |
+| **Notas** | EDITAR: `.TXT` | Bloc: `.TXT` | Bloc: `.TXT` | lo mismo | Notas y Bloc: `.TXT` |
+| **Agenda** | — | — | Agenda: `.ICS`, `.VCF` | lo mismo | Agenda: `.ICS`, `.VCF` |
+
+Y por gamas, **antes** y **después** de esta tanda (✓ lo abre; — no lo abría):
+
+| Documentos de... | en Hispa-Pentium, antes | en Hispa-Pentium, después | en Hispa-64, antes | en Hispa-64, después |
+|---|---|---|---|---|
+| Hispa-8086: `.PLU` de PLUMA | — (como texto, con los códigos a la vista) | ✓ Pluma 2 | — | ✓ Pluma |
+| Hispa-8086: `.TXT` en la 858 | a medias (Á, Í, Ó, Ú y € salían como rayas) | ✓ Pluma 2 | a medias | ✓ Pluma |
+| Hispa-8086: `.CTA` y `.DIF` de CUENTAS | — (el `.CSV`, sí) | ✓ Cuentas 2 | — | ✓ Cuentas |
+| Hispa-386/486: `.PLU` y `.HOJ` | ✓ Pluma 2 y Cuentas 2 | ✓ | ✓ | ✓ |
+| Hispa-386/486: `.PRE` | solo con el programa de 386 (HVPRUN) | ✓ Presentaciones 2 | — | ✓ Presentaciones |
+| Hispa-386/486: `.PUB` | solo con el de 386 | ✓ Publicaciones 2 | — | ✓ Publicaciones |
+| Hispa-386/486: `.BDD` (+ `.BDJ`) | solo con el de 386 | ✓ Datos 2 (a SQLite) | — | ✓ Datos (a SQLite) |
+| Hispa-386/486: `FACTURAS.DAT` | solo con el de 386 | ✓ Facturas 2 (nada se renumera) | — («se abre con aquel programa») | ✓ Facturas |
+| Hispa-386/486: `.BMP` de Pintura | ✓ Pintura 2 | ✓ | ✓ | ✓ |
+| Hispa-Pentium 1.x: `.PLU`, `.HOJ` de Pluma 2 y Cuentas 2 | (los suyos) | (los suyos) | ✓ | ✓ |
+| Hispa-Pentium 2.0: `.HPRE`, `.HPUB`, `.SQLITE` | (los suyos) | (los suyos) | ✓ (los mismos formatos) | ✓ |
+| Hispa-Pentium 2.0: `.FAC` versión 3 (con lo que trae de 386) | — | (el suyo) | — | ✓ Facturas |
+
+Lo que queda **sin cerrar**: en la gama de en medio, la oficina de Hispa-386 y
+Hispa-486 (ensamblador, módulos .HVP) todavía no abre los `.PLU` ni los `.CTA` de
+Hispa-8086 (sí sus `.TXT` y sus `.CSV`, que aquellos programas exportan); los
+documentos de WordStar que abría PLUMA de Hispa-8086 (`/W`) no son un formato
+de la familia y no se leen; y los programas de BASIC (`.BAS`) no son de oficina.
+
+### Las pruebas
+
+Con **documentos de verdad** (`castel/nucleo32/oficina/retro/muestras`, 83
+archivos): hechos el 09/12/2026 con los programas de Hispa-8086 0.18 y de
+Hispa-DOS 0.9.37 dentro de QEMU, por sus propias baterías (99 y 996
+comprobaciones, 0 fallos), guardando los disquetes antes de que se borraran
+(`retro/LEEME.txt`).
+
+- **En el anfitrión, con ASan y UBSan** (`oficina/retro/pruebas_retro.sh`, 43
+  comprobaciones): lo que lee cada programa contra (a) lo que exportaron los
+  programas de entonces (el `.TXT` y el `.RTF` de PLUMA, lo que imprimió
+  CUENTAS, el `MUCHOS.CSV` de Datos, el `EMITIDAS.CSV` de Facturas) y (b) un
+  lector **aparte** de cada formato, en Python (`retro/lee_viejos.py`): 32 celdas
+  del `.CTA` y del `.DIF`, 6 presentaciones y 23 publicaciones objeto a objeto,
+  6.015 registros de cuatro bases, 23 facturas de nueve archivos al céntimo; la
+  serie que sigue («2026-003»); la pregunta al guardar y el original octeto a
+  octeto, escribiendo «ñ, \ y @»; y **más de 2.300 archivos estropeados**
+  (cortados a cada largo, con octetos cambiados, con los números de la cabecera
+  a lo bruto): ni un cuelgue ni un aviso de ASan (encontró uno: un `.BDD` de 8
+  octetos; arreglado).
+- **En QEMU** (`castel/pruebas_retro.sh`, la parte 79 de la batería,
+  `SOLO=retro ./pruebas.sh`): a 1024 × 768 con el teclado español, cada programa
+  abre su documento viejo desde la Consola, Guardar pregunta, y lo guardado se
+  mira desde fuera; en Pluma 2 se escribe «Año 2026: ñ, \ y @»; y a 800 × 600,
+  con la oficina de Hispa-386 en el disco, Mi equipo abre un `.PRE` con
+  Presentaciones 2.
+
+### Lo que falta
+
+- La oficina de Hispa-386 y Hispa-486 no abre aún los `.PLU` ni los `.CTA` de
+  Hispa-8086 (sí sus `.TXT` y `.CSV`).
+- Las facturas recibidas se conservan en el libro, se ven en Archivo > «Las
+  facturas recibidas...» (con su total; «Pagada o pendiente»; «Exportar CSV») y
+  salen con `--recibidas`; lo que Facturas 2 aún no hace es apuntar recibidas
+  nuevas ni cambiar sus líneas (aquel Facturas sí).
+- En Hispa-64, lo mismo (rama `h64-oficina-retro`; docs/64/HISPA-64.md).
+
 
 ## 15. Las pruebas
 

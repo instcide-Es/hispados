@@ -14,7 +14,8 @@
 #include "doc.h"
 #include "texto.h"
 
-enum { FMT_NADA, FMT_PLU, FMT_ODT, FMT_DOCX, FMT_RTF, FMT_TXT, FMT_PDF };
+enum { FMT_NADA, FMT_PLU, FMT_ODT, FMT_DOCX, FMT_RTF, FMT_TXT, FMT_PDF,
+       FMT_PLU86 /* un .PLU de Pluma de Hispa-8086 (f_plu86.c): solo se lee; se guarda como FMT_PLU, con otro nombre */ };
 #define ARCH_MAX (64u * 1024 * 1024)	/* lo más que se lee de un archivo */
 
 /* el formato por la extensión (FMT_NADA si no se sabe) y por lo de dentro */
@@ -39,6 +40,8 @@ documento *odt_lee(const u8 *d, u32 n, char *error, u32 cabe);
 int odt_escribe(documento *d, bufer *b);
 documento *docx_lee(const u8 *d, u32 n, char *error, u32 cabe);
 int docx_escribe(documento *d, bufer *b);
+/* los .PLU de Pluma de Hispa-8086 (f_plu86.c): cada gama abre lo de las de antes */
+documento *plu86_lee(const u8 *d, u32 n, char *error, u32 cabe);
 documento *rtf_lee(const u8 *d, u32 n, char *error, u32 cabe);
 int rtf_escribe(documento *d, bufer *b);
 /* el PDF (pluma/f_pdf.c, con oficina/comun/pdfsal.c) */

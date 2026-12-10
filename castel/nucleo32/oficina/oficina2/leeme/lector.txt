@@ -1,0 +1,16 @@
+Lector de PDF 2 de Hispa-Pentium (LECTOR.BIN)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Leer los PDF con el motor de Hispa-PDF: las páginas una detrás de otra (la
+rueda, las flechas, RePág y AvPág, Inicio y Fin), el zoom (Ctrl+rueda,
+Ctrl++ y Ctrl+-, «al ancho» con Ctrl+0), girar la vista (Ctrl+R), las
+miniaturas y el índice del documento a la izquierda, buscar en todo el
+documento (Ctrl+F; F3, el siguiente), copiar el texto de la página, los
+PDF con contraseña (la pide) y rellenar y guardar los formularios sencillos
+(campos de texto, casillas y botones de opción).
+
+Ctrl+A (o Ctrl+O) abre un PDF; F1, la ayuda con todas las teclas.
+
+   LECTOR [ARCHIVO.PDF] [--pagina N]
+
+Para unir, separar, girar, comprimir o cifrar PDF está Hispa-PDF.

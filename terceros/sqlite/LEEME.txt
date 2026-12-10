@@ -1,0 +1,38 @@
+SQLite 3.54.1 (https://sqlite.org/), de D. Richard Hipp y colaboradores, de
+DOMINIO PÚBLICO (lo dice al principio de sqlite3.c: «The author disclaims
+copyright to this source code»): se puede usar con la GPL-2.0 o posterior.
+  sqlite-amalgamation-3540100.zip  (www.sqlite.org/2026/)
+  SHA-256: 0a9c8e34352dad46006aa82836d5383bff9dc6bc9ce5a60553c05aa30e6ad1f9
+
+Aquí va la amalgamación (sqlite3.c, sqlite3.h y sqlite3ext.h) sin cambiar
+nada; sin shell.c.
+
+En Hispa-Pentium lo usa Datos 2, la base de datos de la oficina 2
+(castel/nucleo32/oficina/oficina2/datos_motor.c). Se compila con
+castel/nucleo32/oficina/oficina2/hacer.sh («hacer.sh DATOS ...»):
+  - siempre: SQLITE_THREADSAFE=0, SQLITE_OMIT_LOAD_EXTENSION=1,
+    SQLITE_DEFAULT_MEMSTATUS=0, SQLITE_DQS=0, SQLITE_ENABLE_MATH_FUNCTIONS=1,
+    SQLITE_OMIT_DEPRECATED=1 y SQLITE_OMIT_SHARED_CACHE=1, con -Os;
+  - en Hispa-Pentium (el DATOS.BIN del anillo 3, -march=i586, sin la
+    biblioteca de C del sistema), además: SQLITE_OS_OTHER=1 (sin archivos:
+    el VFS mínimo de oficina2/libc/sqlite_pentium.c; la base se lee entera a
+    la memoria con sqlite3_deserialize y se escribe entera tras cada cambio),
+    SQLITE_TEMP_STORE=3 (los temporales, en la memoria), SQLITE_OMIT_WAL,
+    SQLITE_OMIT_LOCALTIME, SQLITE_OMIT_AUTHORIZATION,
+    SQLITE_OMIT_PROGRESS_CALLBACK, SQLITE_OMIT_TRACE, SQLITE_OMIT_EXPLAIN,
+    SQLITE_OMIT_COMPILEOPTION_DIAGS y SQLITE_UNTESTABLE (unos 16 KB menos).
+    El tope de profundidad de las expresiones es el de siempre (1000): sin
+    él, una vista hondísima en una base ajena agotaba la pila;
+  - en el anfitrión (las pruebas, pruebas_datos.sh): lo de «siempre» y
+    HAVE_USLEEP=1, con los archivos de Linux.
+Al abrir cada base, Datos apaga SQLITE_DBCONFIG_TRUSTED_SCHEMA y enciende
+SQLITE_DBCONFIG_DEFENSIVE (una base puede venir de otro).
+
+En Hispa-64 la pide Ladybird (LibDatabase: las cookies, la caché de HTTP,
+el almacén de las páginas), con otra compilación, en las ramas de Hispa-64:
+castel/nucleo64/programas/libs/hazlibs.sh (etapa 10 e) con
+SQLITE_THREADSAFE=1, FTS5, las funciones de matemáticas, sin cargar
+extensiones (estático) y SQLITE_DQS=0. Hispa-64 aún no tiene los cerrojos
+de fcntl (F_SETLK, F_GETLK, F_OFD_*): la base de datos en un archivo, con
+el VFS «unix-none» (sin cerrojos) hasta entonces (MLIBS lo hace así en
+/tmp).

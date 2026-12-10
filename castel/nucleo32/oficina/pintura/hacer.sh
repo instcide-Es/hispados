@@ -36,7 +36,8 @@ nasm -f elf32 "$OFI/comun/entrada.asm" -o $O/entrada.o
 ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T "$OFI/comun/pentium.ld" -o $O/pintura.elf \
   $O/entrada.o $OBJS $O/so_pentium.o $O/letras_dejavu.o
 objcopy -O binary $O/pintura.elf "$SAL"
-if objdump -d $O/pintura.elf | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi
+# (OFICINA-2) sin la cabecera HPU3, que son datos: según dónde acabe la imagen, sus «dd» se leen como un cmovo
+if objdump -d $O/pintura.elf | awk '/^[0-9a-f]+ <.*>:$/ { f = $2 } f != "<_inicio>:"' | grep -qE '\scmov'; then echo "hacer.sh: ¡hay CMOV!" >&2; exit 1; fi
 T=$(stat -c %s "$SAL")
 MAX=$(( $(sed -n 's/^ *constante MAX_PROGRAMA = \(0x[0-9A-Fa-f]*\).*/\1/p' $RAIZ/castel/nucleo32/usuario.cas) ))
 [ "$T" -le "$MAX" ] || { echo "hacer.sh: PINTURA.BIN mide $T y el núcleo no carga más de $MAX" >&2; exit 1; }

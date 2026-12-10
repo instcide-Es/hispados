@@ -1,0 +1,24 @@
+Facturas 2 de Hispa-Pentium (FACTURAS.BIN)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Facturar en el propio equipo (no usa Internet ni ningún servicio de fuera):
+los datos de la empresa con su logotipo, clientes y productos, series con
+numeración correlativa y sin huecos, el IVA por tipos, el recargo de
+equivalencia, la retención de IRPF, facturas rectificativas, marcar las
+cobradas, la factura en PDF y el libro de facturas en CSV (para Cuentas o
+para la gestoría).
+
+Una factura se hace como borrador (se puede cambiar) y, al emitirla, toma
+su número y su fecha y ya no se cambia: se rectifica con otra.
+
+El libro se guarda en un archivo .FAC (texto). Deshacer; guarda una copia
+cada poco y, si el programa se cierra de golpe, la ofrece al volver.
+
+Las teclas: Ctrl+U nueva (en borrador), Ctrl+E emitirla, Intro cambiar,
+Ctrl+L añadir una línea, Supr quitarla, Ctrl+P el PDF, Ctrl+G guardar,
+Ctrl+A abrir otro libro, Ctrl+Z y Ctrl+Y deshacer y rehacer, Ctrl+Tab lo
+siguiente del menú Ver (facturas, clientes, productos, empresa), Alt y la
+letra subrayada (o F10) los menús, como en Pluma, F1 la ayuda.
+
+Los libros .FAC del Facturas de Hispa-386 no son los mismos: se siguen
+abriendo con el Facturas de antes (el paquete «oficina»).

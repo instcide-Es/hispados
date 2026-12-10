@@ -770,6 +770,20 @@ módulo Inicio
         devolver "\\OFICINA\\MIRADOR.HVP"
     fin
 
+    ; (OFICINA-2) el programa de la oficina 2 (Datos 2, el Lector 2, Publicaciones
+    ; 2, Presentaciones 2: los paquetes «datos», «lector», «publica» y «presenta»,
+    ; con su acceso en Oficina) que hace las veces de ese de la oficina de
+    ; Hispa-386: con él instalado, el de 386 no sale en el menú
+    función bin_de_oficina2(i: nat32): puntero a byte
+        según i
+            caso 4: devolver "\\DATOS.BIN"
+            caso 5: devolver "\\LECTOR.BIN"
+            caso 6: devolver "\\PUBLICA.BIN"
+            caso 7: devolver "\\PRESENTA.BIN"
+        fin
+        devolver "\\NOHAY.BIN"
+    fin
+
     ; (OFICINA2) el icono de un programa de la oficina: el suyo, el que trae
     ; su .HVP (32 x 32 a 4 bits, desde el octeto 64: ventanas/hvp.inc; el
     ; color 3 es el transparente) con los 16 colores de Hispa Ventanas. Se lee
@@ -854,13 +868,14 @@ módulo Inicio
                 ; (PLUMA32) con Pluma 2 (el paquete «pluma»: \HISPA\PLUMA.BIN, con su
                 ; acceso en Oficina), el Pluma de Hispa-386 no sale aquí
                 ; (CUENTAS32) y con Cuentas 2 (el paquete «cuentas»), el Cuentas de 386
-                si (i <> 3 o no hay_mirador_nativo()) y (i <> 1 o no existe("\\PLUMA.BIN")) y (i <> 2 o no existe("\\CUENTAS.BIN")) entonces
+                ; (OFICINA-2) y con Facturas 2 (el paquete «facturas»: \HISPA\FACTURAS.BIN), el Facturas de 386
+                si (i <> 3 o no hay_mirador_nativo()) y (i <> 1 o no existe("\\PLUMA.BIN")) y (i <> 2 o no existe("\\CUENTAS.BIN")) y (i <> 0 o no existe("\\FACTURAS.BIN")) entonces
                     k := nuevo(de_oficina(i), nulo, P_OFICINA, i, C_OFICINA, IC_DOCUMENTO, rango)
                     rango := rango + 1
                 sino
                     k := -1
                 fin
-            sino si existe(hvp_de_oficina(i)) y (i <> 8 o no existe("\\PINTURA.BIN")) entonces
+            sino si existe(hvp_de_oficina(i)) y (i <> 8 o no existe("\\PINTURA.BIN")) y no existe(bin_de_oficina2(i)) entonces    ; (OFICINA-2) ni el de 386 si está el de la oficina 2
                 ; ((PINTURA32) con Pintura 2, el paquete del sistema «pintura» 2.0:
                 ; \HISPA\PINTURA.BIN, con su acceso en Multimedia, la de Hispa-386 no sale)
                 si i = 8 entonces k := nuevo(de_oficina(i), nulo, P_RUTA, 0, C_MULTIMEDIA, IC_DOCUMENTO, SIN_RANGO)

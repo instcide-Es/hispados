@@ -11,7 +11,10 @@
 #define CU_ARCHIVO_H
 #include "libro.h"
 
-enum { FMT_NADA, FMT_HOJ, FMT_XLSX, FMT_ODS, FMT_CSV, FMT_PDF, FMT_XLS };
+enum { FMT_NADA, FMT_HOJ, FMT_XLSX, FMT_ODS, FMT_CSV, FMT_PDF, FMT_XLS,
+       /* (las gamas de antes) de Cuentas de Hispa-8086 (f_cta.c): solo se leen; se guardan como FMT_HOJ */
+       FMT_CTA, FMT_DIF };
+#define fmt_viejo(f) ((f) == FMT_CTA || (f) == FMT_DIF)
 
 #define ARCH_MAX (64u * 1024 * 1024)	/* lo más que se lee */
 
@@ -36,6 +39,9 @@ typedef struct {
 extern csv_opc arch_csv;	/* lo que se usa al abrir y guardar .CSV (el cuadro lo cambia) */
 
 /* ---- cada formato: de la memoria a un libro (NULL y err) y de un libro a un búfer (0 si va bien) ---- */
+/* las hojas de Cuentas de Hispa-8086: .CTA (el suyo) y .DIF (el de VisiCalc) */
+libro *cta_lee(const u8 *d, u32 n, char *err, u32 cabe);
+libro *dif_lee(const u8 *d, u32 n, char *err, u32 cabe);
 libro *hoj_lee(const u8 *d, u32 n, char *err, u32 cabe);
 int hoj_escribe(libro *l, bufer *b, char *err, u32 cabe);
 libro *csv_lee(const u8 *d, u32 n, const csv_opc *o, char *err, u32 cabe);

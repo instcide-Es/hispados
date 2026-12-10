@@ -141,6 +141,10 @@ int vs_alto_px(u32 f);
 void cuadro_abre(ui_cuadro *q, void (*f)(int id));
 void dlg_aviso(const char *titulo, const char *t);
 void dlg_guardar_cambios(int orden);
+/* (las gamas de antes) al guardar una hoja de Cuentas de Hispa-8086: «Guardar en el formato nuevo» */
+void dlg_guardar_viejo(void);
+/* el nombre nuevo para ella (el del original con .HOJ: uno que no exista) */
+void cu_nombre_nuevo(char *d, u32 cabe);
 void dlg_abrir(int modo);	/* 0 abrir, 1 guardar como, 2 exportar a PDF */
 void dlg_formato_celdas(int pestana);
 void dlg_buscar(int reemplazar);
