@@ -59,8 +59,8 @@ void lpe_bar_escribe(u32 off, u32 v);
 u64 lpe_us(void);
 void lpe_espera_us(u32 us);
 int lpe_archivo(const char *ruta, void *d, u32 cabe);	/* los octetos leídos, o -1 */
-char lpe_unidad_sistema(void);	/* (vuelta del 10/12/2026) la letra de la unidad del sistema (la llamada 42; «C» si no la dice) */
-int lpe_hay_cuentas(void);		/* ¿hay (o hubo) cuentas de usuario? (USUARIOS.* en la lista de \HISPA) */
+char lpe_unidad_sistema(void);	/* (vuelta del 10/12/2026) la letra de la unidad DEL SISTEMA (SC_INFO_UNIDAD, del_sistema = 1); 0 si no se sabe */
+int lpe_hay_cuentas(char unidad);		/* ¿hay (o hubo) cuentas de usuario? (USUARIOS.* en la lista de \HISPA) */
 void lpe_sha256(const void *d, u32 n, u8 r[32]);
 
 /* ---- rt5640.c ---- */
@@ -97,6 +97,7 @@ u32 sim_bar_lee(u32 off);		/* (SONIDO-SOF) la zona del LPE con su DSP de mentira
 void sim_bar_escribe(u32 off, u32 v);
 int sim_archivo_ruta(const char *ruta, void *d, u32 cabe);	/* lee (los octetos, o -1) o escribe (0 si va) */
 int sim_hay_cuentas(void);
+char sim_unidad_sistema(void);
 void sim_clavado(void);			/* el equipo, clavado a propósito (lpe_clava) */
 #endif
 

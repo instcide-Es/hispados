@@ -215,7 +215,7 @@ int sof_suma_prueba_hay;
 static int rechazado;			/* había fichero, pero su suma no es la conocida */
 
 /* (vuelta del 10/12/2026) \HISPA\FIRMWARE, con la letra de la unidad del
- * sistema (lpe_unidad_sistema, la llamada 42), como pide la norma: sin
+ * sistema (lpe_unidad_sistema: SC_INFO_UNIDAD, del_sistema = 1), como pide la norma: sin
  * letra era el de la unidad de trabajo. Su letra se pone al buscar («?:»
  * -> «C:» o la que sea) */
 static char sitio_sistema[] = "?:\\HISPA\\FIRMWARE\\SOF-BYT.RI";
@@ -255,7 +255,14 @@ int sof_firmware(void)
 		return (int)fw_n;
 	rechazado = 0;
 	sitio_sistema[0] = lpe_unidad_sistema();
-	if (lpe_hay_cuentas()) {
+	if (!sitio_sistema[0]) {
+		/* (vuelta del 10/12/2026, 2.ª) sin saber cuál es la del sistema no
+		 * se sabe si hay cuentas ni dónde está \\HISPA\\FIRMWARE: no se carga */
+		lpe_apunta("SOF: no se sabe cuál es la unidad del sistema: el firmware no se carga (lo de antes)");
+		sitio_sistema[0] = '?';
+		return 0;
+	}
+	if (lpe_hay_cuentas(sitio_sistema[0])) {
 		sitios = sitios_sistema;
 		lpe_apunta("SOF: hay cuentas de usuario: el firmware solo se mira en \\HISPA\\FIRMWARE de la unidad del sistema (no en la memoria USB ni en \\FIRMWARE)");
 	} else

@@ -117,6 +117,9 @@ int sim_archivo_ruta(const char *ruta, void *d, u32 cabe)
 	return sim_archivo(ruta + n, d, cabe, 0);
 }
 int sim_hay_cuentas(void) { return hay_cuentas; }
+/* (vuelta del 10/12/2026, 2.ª) la unidad del sistema (SC_INFO_UNIDAD): «C», o ninguna en «sofsinunidad» */
+static char unidad_sistema = 'C';
+char sim_unidad_sistema(void) { return unidad_sistema; }
 /* (auditoría 10/12/2026, C1) la suma del fichero: la SHA-256 de verdad de SONIDO.BIN (hispac/cripto.c) */
 void sha256(const void *d, u32 n, u8 r[32]);
 void lpe_sha256(const void *d, u32 n, u8 r[32]) { sha256(d, n, r); }
@@ -533,6 +536,8 @@ static void sof_prepara(const char *e)
 	}
 	if (!strcmp(e, "sofcuentas") || !strcmp(e, "sofsis"))
 		hay_cuentas = 1;
+	if (!strcmp(e, "sofsinunidad"))
+		unidad_sistema = 0;
 	if (!strcmp(e, "sofcuentas") || !strcmp(e, "sofusb"))
 		fw_carpeta = "X:\\FIRMWARE\\";
 	sim_archivo("SOF-BYT.RI", (char *)f, n, 1);
@@ -702,10 +707,10 @@ int main(int argc, char **argv)
 	printf("tiempos: lpe_buscar ha tardado %.1f s; las interrupciones, tapadas %d veces, %.2f ms la que más\n", ahora / 1e6, tapadas, tapado_max / 1000);
 	mira(tapado_max < 10000, "las interrupciones no están tapadas nunca más de 10 ms seguidos (un tic del reloj)");
 	mira(ahora < 50e6, "lpe_buscar acaba dentro de su plazo (45 s, y lo que dure el último paso)");
-	if (!strncmp(e, "sof", 3) && strcmp(e, "sofroto") && strcmp(e, "sofsin") && strcmp(e, "sofsuma") && strcmp(e, "sofcuentas"))
+	if (!strncmp(e, "sof", 3) && strcmp(e, "sofroto") && strcmp(e, "sofsin") && strcmp(e, "sofsuma") && strcmp(e, "sofcuentas") && strcmp(e, "sofsinunidad"))
 		return sof_mira(e, &t, r);
-	if (!strcmp(e, "sofroto") || !strcmp(e, "sofsuma") || !strcmp(e, "sofcuentas"))
-		mira(dsp_cargas == 0 && shim[0] == 0x7, !strcmp(e, "sofroto") ? "el fichero que no vale: al DSP no se le escribe nada (sigue parado y en reinicio)" :
+	if (!strcmp(e, "sofroto") || !strcmp(e, "sofsuma") || !strcmp(e, "sofcuentas") || !strcmp(e, "sofsinunidad"))
+		mira(dsp_cargas == 0 && shim[0] == 0x7, !strcmp(e, "sofsinunidad") ? "(vuelta) sin saber la unidad del sistema, el firmware ni se mira: al DSP no se le escribe NADA" : !strcmp(e, "sofroto") ? "el fichero que no vale: al DSP no se le escribe nada (sigue parado y en reinicio)" :
 		     !strcmp(e, "sofsuma") ? "(C1) el fichero que no es el conocido (otra suma SHA-256): al DSP no se le escribe NADA (sigue parado y en reinicio)" :
 		     "(C1) con cuentas, el fichero de la memoria USB (X:\\FIRMWARE) ni se mira: al DSP no se le escribe NADA");
 	if (!strcmp(e, "i2cmuere"))

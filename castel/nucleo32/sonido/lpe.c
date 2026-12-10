@@ -518,16 +518,22 @@ int lpe_archivo(const char *ruta, void *d, u32 cabe)
 #endif
 }
 
-/* (vuelta del 10/12/2026) la letra de la unidad del sistema (la llamada 42,
- * como so_unidad_sistema de la oficina): para \HISPA\FIRMWARE con su letra */
+/* (vuelta del 10/12/2026, 2.ª) la letra de la unidad DEL SISTEMA, como la
+ * buscan BT.BIN y TLS.BIN (26fc3da0): la unidad con del_sistema = 1 de
+ * SC_INFO_UNIDAD (la 43). La llamada 42 da la de TRABAJO (usuario.cas), que
+ * no es lo mismo. 0 si no se sabe: entonces el firmware no se carga */
 char lpe_unidad_sistema(void)
 {
 #ifdef LPE_SIM
-	return 'C';
+	return sim_unidad_sistema();
 #else
-	u32 l = sc(42, 0, 0, 0);
+	struct { u8 letra, clase, medio, solo; u32 total, libre, del_sistema; u8 resto[60]; } u;
+	u32 i;
 
-	return ES_ERROR(l) || l < 'A' || l > 'Z' ? 'C' : (char)l;
+	for (i = 0; i < 26 && sc(SC_INFO_UNIDAD, i, (u32)&u, 0) == 1; i++)
+		if (u.del_sistema == 1 && u.letra >= 'A' && u.letra <= 'Z')
+			return (char)u.letra;
+	return 0;
 #endif
 }
 
@@ -536,11 +542,13 @@ char lpe_unidad_sistema(void)
  * vale: con cuentas es un secreto y la zona protegida se lo niega a todos,
  * como si no estuviera). USUARIOS.TXT, .NUE, .LOG o .ROT: las mismas señales
  * de «hubo cuentas» que Cuentas. Con cuentas, sof.c solo mira \HISPA\FIRMWARE */
-int lpe_hay_cuentas(void)
+int lpe_hay_cuentas(char unidad)
 {
 #ifdef LPE_SIM
+	(void)unidad;
 	return sim_hay_cuentas();
 #else
+	char carpeta[12];
 	struct {
 		char nombre[13];
 		u8 atributos;
@@ -549,11 +557,18 @@ int lpe_hay_cuentas(void)
 		u16 fecha, hora;
 		u32 cluster, libre;
 	} e;
-	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	u32 m;
 	int hay = 0, j;
 
-	if (ES_ERROR(m))
+	/* (vuelta del 10/12/2026, 2.ª) el \\HISPA de la unidad del sistema, con
+	 * su letra; y se falla CERRADO: si no se puede mirar (y no es que no
+	 * esté: la memoria de prueba no lo tiene), como si hubiera cuentas */
+	formatear(carpeta, sizeof carpeta, "%c:\\HISPA", unidad);
+	m = sc(SC_ABRIR, (u32)carpeta, 0, 0);
+	if (m == NO_HAY)
 		return 0;
+	if (ES_ERROR(m))
+		return 1;
 	while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
 		e.nombre[12] = 0;
 		for (j = 0; e.nombre[j]; j++)
