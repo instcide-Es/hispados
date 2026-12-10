@@ -1221,7 +1221,8 @@ static int informe(int final)
 	else {
 		ip("  fallos del firmware: %d; errores del controlador (iwl): %d; avisos (!): %d; otros errores: %d", R.fw_fallos,
 		   R.iwl_errores, R.iwl_avisos, R.otros_errores);
-		ip("  el punto de acceso nos ha echado: %d veces; avisos del controlador: %d", R.echado, R.avisos_ctl);
+		ip("  el punto de acceso nos ha echado: %d %s; avisos del controlador: %d", R.echado, R.echado == 1 ? "vez" : "veces",
+		   R.avisos_ctl);
 		for (i = 0; i < R.n_notas; i++)
 			ip("    %s", R.notas[i]);
 		if (R.registro_perdido)
@@ -1231,6 +1232,11 @@ static int informe(int final)
 	/* el porqué */
 	if (R.cortes)
 		snprintf(porque[np++], 200, "%d corte(s) de la conexión (%.0f s sin red en total)", R.cortes, R.mirado_s - R.conectado_s);
+	/* (una reconexión rápida, entre dos miradas, no se ve como corte: la
+	 * cuenta el servicio; y mientras, no pasa nada: los ping lo dicen) */
+	if (R.reconex1 > R.reconex0)
+		snprintf(porque[np++], 200, "el Wi-Fi ha tenido que volver a conectarse %u %s", R.reconex1 - R.reconex0,
+			 R.reconex1 - R.reconex0 == 1 ? "vez" : "veces");
 	if (R.servicio1 > R.servicio0)
 		snprintf(porque[np++], 200, "el servicio Wi-Fi se ha parado y vuelto a arrancar %llu veces", R.servicio1 - R.servicio0);
 	if (B[0].env && 100.0 * B[0].perd / B[0].env > 2.0)
@@ -1260,7 +1266,7 @@ static int informe(int final)
 	if (R.iwl_errores)
 		snprintf(porque[np++], 200, "%d error(es) del controlador de la tarjeta (iwl)", R.iwl_errores);
 	if (R.echado)
-		snprintf(avisos[na++], 200, "el punto de acceso nos ha echado %d veces", R.echado);
+		snprintf(avisos[na++], 200, "el punto de acceso nos ha echado %d %s", R.echado, R.echado == 1 ? "vez" : "veces");
 	if (R.iwl_avisos)
 		snprintf(avisos[na++], 200, "%d aviso(s) del controlador (las líneas «(!)» de arriba)", R.iwl_avisos);
 	if (R.senal_n && R.senal_suma / R.senal_n < -75)
@@ -1297,7 +1303,7 @@ static int informe(int final)
 	ip("Lo que se ha medido: el estado del Wi-Fi cada segundo; un ping cada segundo a la puerta de enlace y a 1.1.1.1;");
 	ip("renovar DHCP cada 3 min; el catálogo de actualizaciones cada minuto; el sistema del catálogo (con su SHA-256)");
 	ip("dos veces y 100 MB de Hetzner; ACTUALIZAR en modo «solo mirar» al empezar y al acabar.");
-	ip("Criterio: INESTABLE si hay algún corte, si se pierde más del 2 %% de los ping a la puerta (o del 3 %% a 1.1.1.1),");
+	ip("Criterio: INESTABLE si hay algún corte o reconexión, si se pierde más del 2 %% de los ping a la puerta (o del 3 %% a 1.1.1.1),");
 	ip("5 s seguidos sin respuesta de la puerta, una renovación de DHCP o una descarga que falla, ACTUALIZAR que no");
 	ip("puede, o un fallo del firmware o del controlador.");
 	ip("Privacidad: del nombre de la red, solo las dos primeras letras; de la MAC, los dos últimos octetos; la contraseña, nunca.");
@@ -1610,9 +1616,9 @@ int main(int argc, char **argv)
 			char sen[24] = "";
 			if (R.senal_n)
 				snprintf(sen, sizeof sen, " (%d dBm)", R.senal_ult);
-			di("%s%s; ping: puerta %u/%u, 1.1.1.1 %u/%u; cortes %d; DHCP %d/%d; catálogo %d/%d%s%s",
+			di("%s%s; ping: puerta %u/%u, 1.1.1.1 %u/%u; cortes %d, reconexiones %u; DHCP %d/%d; catálogo %d/%d%s%s",
 			   R.conectado ? "conectado" : "SIN RED", sen, B[0].rec, B[0].env, B[1].rec, B[1].env,
-			   R.cortes, R.dhcp_bien, R.dhcp_pedidas, cat_bien, cat_bien + cat_mal, baj[0] ? "; bajando " : "", baj);
+			   R.cortes, R.reconex1 - R.reconex0, R.dhcp_bien, R.dhcp_pedidas, cat_bien, cat_bien + cat_mal, baj[0] ? "; bajando " : "", baj);
 			pthread_mutex_unlock(&m);
 			ult = prueba_t();
 			informe(0);
