@@ -2422,6 +2422,21 @@ static void apaga(int reinicia)
 
 static void bloquea(void);
 
+/* [h64-aviso-actualizar] «Instalar ahora» en el aviso de las actualizaciones
+ * (el vigía de ACTUALIZAR): lo mismo que «Actualizar…» del menú Inicio */
+static void actualiza_de_aviso(void)
+{
+	if (access("/sistema", F_OK) || access("/ACTUALIZAR", F_OK)) {
+		di("actualizar desde el aviso: Hispa-64 no está instalado");
+		return;
+	}
+	di("actualizar Hispa-64 (desde el aviso)");
+	if (sesion >= 0)
+		abre_admin("/ACTUALIZAR=--ventana");
+	else
+		lanza("/ACTUALIZAR=--ventana");
+}
+
 /* [h64-menu-inicio] lo que se ha elegido en el menú */
 static void haz_inicio(const ini_accion *a)
 {
@@ -3167,6 +3182,7 @@ int ofi_principal(const char *args)
 	hace_tapiz();
 	avisos_inicia(dana_cb, AN, AL, BARRA);		/* [h64-terminal] */
 	avisos_ayudas(lanza, suena);			/* [0.14] las órdenes de los botones y el sonido */
+	avisos_sistema(actualiza_de_aviso);		/* [h64-aviso-actualizar] */
 	{
 		/* [h64-menu-inicio] el menú Inicio */
 		ini_entorno ie = { &L, AN, AL, BARRA, dana, di };
@@ -3190,6 +3206,19 @@ int ofi_principal(const char *args)
 
 		if (!posix_spawn(&h, sa[0], NULL, NULL, sa, environ))
 			di("la seguridad: SEGURIDAD --arranque (proceso %d)", (int)h);
+	}
+	/* [h64-aviso-actualizar] con Hispa-64 instalado, el vigía de las
+	 * actualizaciones (ACTUALIZAR --vigia: una vez al día mira el catálogo
+	 * firmado y, si hay algo nuevo, lo aconseja con un aviso; nunca baja ni
+	 * instala nada solo). Empieza como uid 0 (lee y apunta en /sistema) y lo
+	 * de la red lo hace un hijo sin privilegios; uno solo aunque VENTANAS
+	 * vuelva a arrancar */
+	if (access("/sistema", F_OK) == 0 && access("/ACTUALIZAR", X_OK) == 0) {
+		char *va[] = { "/ACTUALIZAR", "--vigia", NULL };
+		pid_t h;
+
+		if (!posix_spawn(&h, va[0], NULL, NULL, va, environ))
+			di("las actualizaciones: ACTUALIZAR --vigia (proceso %d)", (int)h);
 	}
 	/* [juegos] la configuración de los mandos (MANDOS.INI), al núcleo */
 	if (access("/MANDOS", X_OK) == 0)

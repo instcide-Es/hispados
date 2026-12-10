@@ -23,7 +23,8 @@
  *     un sitio para probar la ñ, @, € y \), Usuarios (quién hay, cambiar la
  *     contraseña, una cuenta nueva), Energía y batería (lo que queda, si
  *     carga, suspender), Actualizaciones (la versión; ACTUALIZAR o
- *     INSTALAR) y Acerca de (el procesador, la memoria, la pantalla, los
+ *     INSTALAR; [h64-aviso-actualizar] «Mirar cada día si hay
+ *     actualizaciones», el vigía de ACTUALIZAR, y lo que vio la última vez) y Acerca de (el procesador, la memoria, la pantalla, los
  *     discos).
  * Nada se distingue solo por el color (Carlos es daltónico): la sección
  * elegida va en negrita con una raya, lo elegido con ✓, lo encendido con
@@ -83,7 +84,7 @@ enum { F_TITULO, F_INFO, F_INTERRUPTOR, F_DESLIZADOR, F_OPCIONES, F_BOTON, F_CAM
 enum {
 	A_NADA, A_TEMA, A_LETRA, A_BRILLO, A_VOLUMEN, A_SILENCIO, A_PROBAR, A_WIFI_ELEGIR, A_WIFI_DESCONECTA,
 	A_NTP, A_CLAVE, A_NUEVO_USUARIO, A_SUSPENDER, A_ACTUALIZAR, A_INSTALAR, A_TECLADO_PRUEBA, A_REDWIFI_RECARGA,
-	A_COPIAR_INFO
+	A_COPIAR_INFO, A_MIRAR
 };
 typedef struct {
 	int tipo, accion, sec;
@@ -743,6 +744,61 @@ static void filas_energia(void)
 	f->apagado = en.suspender != 1;
 }
 
+/* [h64-aviso-actualizar] el vigía de ACTUALIZAR (instalar/vigia.c): encendido
+ * o no (/sistema/ACTUALIZA.CFG, «mirar=no»: apagado) y lo que vio la última
+ * vez (/sistema/ACTUALIZA.AVI). Cambiarlo es de administrador (ADMIN
+ * ACTUALIZAR mirar si|no): es de todo el equipo, no de cada usuario */
+static void lee_clave_de(const char *ruta, const char *clave, char *d, int cabe)
+{
+	char l[500];
+	FILE *a = fopen(ruta, "r");
+	size_t n = strlen(clave);
+
+	d[0] = 0;
+	if (!a)
+		return;
+	while (fgets(l, sizeof l, a))
+		if (!strncmp(l, clave, n) && l[n] == '=') {
+			l[strcspn(l, "\r\n")] = 0;
+			copia(d, l + n + 1, cabe);
+			break;
+		}
+	fclose(a);
+}
+
+static void filas_mirar(void)
+{
+	fila *f;
+	char v[400], r[400];
+	time_t m;
+
+	lee_clave_de("/sistema/ACTUALIZA.CFG", "mirar", v, sizeof v);
+	f = nueva(S_ACTUALIZA, F_INTERRUPTOR, A_MIRAR, "Mirar cada día si hay actualizaciones",
+		  "mirar cada dia avisar aviso actualizaciones automaticas comprobar");
+	copia(f->texto, "Una vez al día mira si hay algo nuevo y lo avisa. No baja ni instala nada hasta que usted lo diga.", sizeof f->texto);
+	f->valor = strcmp(v, "no") != 0;
+	lee_clave_de("/sistema/ACTUALIZA.AVI", "mirado", v, sizeof v);
+	m = (time_t)strtoll(v, NULL, 10);
+	f = nueva(S_ACTUALIZA, F_INFO, A_NADA, "La última vez que se miró", "ultima vez mirado actualizaciones");
+	if (m > 0) {
+		struct tm t;
+		char cuando[40];
+
+		localtime_r(&m, &t);
+		strftime(cuando, sizeof cuando, "%d/%m/%Y a las %H:%M", &t);
+		lee_clave_de("/sistema/ACTUALIZA.AVI", "resultado", r, sizeof r);
+		if (!strcmp(r, "al día"))
+			fmt(f->texto, sizeof f->texto, "%s: al día.", cuando);
+		else if (!strncmp(r, "hay ", 4))
+			fmt(f->texto, sizeof f->texto, "%s: hay actualizaciones (%s). Pulse «Buscar…» para verlas e instalarlas.", cuando,
+			    strchr(r, ':') ? strchr(r, ':') + 2 : r);
+		else
+			fmt(f->texto, sizeof f->texto, "%s: %s.", cuando, r[0] ? r : "sin novedad");
+	} else {
+		copia(f->texto, "Todavía no se ha mirado.", sizeof f->texto);
+	}
+}
+
 static void filas_actualiza(void)
 {
 	fila *f;
@@ -757,6 +813,7 @@ static void filas_actualiza(void)
 		f = nueva(S_ACTUALIZA, F_BOTON, A_ACTUALIZAR, "Buscar actualizaciones", "actualizar actualizaciones nueva version descargar");
 		copia(f->texto, "Mira en actualiza.hispados.es si hay una versión nueva y la pone (la de ahora se guarda por si acaso).", sizeof f->texto);
 		f->boton = "Buscar\xe2\x80\xa6";
+		filas_mirar();
 	} else {
 		f = nueva(S_ACTUALIZA, F_BOTON, A_INSTALAR, "Instalar en el disco", "instalar disco windows");
 		copia(f->texto, "Pone Hispa-64 en el disco de este equipo (junto a Windows, si lo hay). Luego se actualiza desde aquí.", sizeof f->texto);
@@ -1526,6 +1583,14 @@ static void haz(int k, int valor)
 		char *a[] = { "ACTUALIZAR", "--ventana", NULL };
 
 		como_admin("actualizar", a);
+		break;
+	}
+	case A_MIRAR: {
+		/* [h64-aviso-actualizar] (de todo el equipo: como administrador) */
+		char *a[] = { "ACTUALIZAR", "mirar", valor ? "si" : "no", NULL };
+
+		como_admin(valor ? "mirar cada día si hay actualizaciones" : "no mirar cada día si hay actualizaciones", a);
+		dice("ajustes: mirar cada día si hay actualizaciones: %s", valor ? "sí" : "no");
 		break;
 	}
 	case A_INSTALAR: {

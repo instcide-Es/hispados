@@ -1,0 +1,39 @@
+/* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+ * nucleo64/programas/instalar/actualizar.h - Hispa-64: lo de ACTUALIZAR
+ * (actualizar.c) que usa también el vigía de las actualizaciones (vigia.c,
+ * rama h64-aviso-actualizar; docs/64/HISPA-64.md, sección 77): bajar a la
+ * memoria, la firma y lo que dice el catálogo, lo instalado. */
+#ifndef ACTUALIZAR_H
+#define ACTUALIZAR_H
+#include <stddef.h>
+#include <stdint.h>
+
+#define MAX_PAQ 64
+#define SIS "/sistema"
+
+typedef struct {
+	char nombre[16], version[24], archivo[64], sha[65], desc[200];
+	uint64_t tam;
+} paquete;
+
+/* el catálogo leído (catalogo_de) */
+extern char base[400], cacert[300], sis_ver[24];
+extern uint64_t serie;
+extern paquete paq[MAX_PAQ];
+extern int n_paq;
+extern const char *nombre_clave;
+/* la última bajada que ha fallado: 1 la red (curl), 2 el servidor (ultimo_codigo) */
+extern int ultimo_fallo;
+extern long ultimo_codigo;
+
+void pon_clave(void);
+void pon_base(const char *args);
+uint8_t *baja_mem(const char *archivo, size_t *n);
+int catalogo_de(uint8_t *cat, size_t n, const uint8_t *fir, size_t nf);
+int compara_versiones(const char *a, const char *b);
+int instalado(const char *nombre, char *ver, int cabe);
+
+/* vigia.c */
+int vigia_principal(const char *args);
+int orden_mirar(const char *si_no);
+#endif

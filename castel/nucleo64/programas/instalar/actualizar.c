@@ -34,6 +34,8 @@
  *   ACTUALIZAR lista                     (el catálogo: lo que hay y lo instalado)
  *   ACTUALIZAR instala NOMBRE | quita NOMBRE
  *   ACTUALIZAR estado                    (la copia en marcha, la otra, el grubenv)
+ *   ACTUALIZAR mirar [si|no]             [h64-aviso-actualizar] mirar cada día (el vigía)
+ *   ACTUALIZAR --vigia [--una]           [h64-aviso-actualizar] el vigía (vigia.c)
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -51,10 +53,9 @@
 #include "so.h"
 #include "disco.h"
 #include "ui.h"
+#include "actualizar.h"
 
 #define URL_FAMILIA "https://actualiza.hispados.es/64/"
-#define SIS "/sistema"
-#define MAX_PAQ 64
 
 /* la clave pública de la familia: la de castel/nucleo32/clave.cas (huella
  * 3ae4b4b9447dc1c4; pruebas.sh mira que sea la misma) */
@@ -62,25 +63,25 @@ static const uint8_t CLAVE_FAMILIA[32] __attribute__((unused)) = {
 	0x3A, 0xE4, 0xB4, 0xB9, 0x44, 0x7D, 0xC1, 0xC4, 0xCC, 0x04, 0xA7, 0x57, 0x63, 0x37, 0x56, 0x9A,
 	0x30, 0x59, 0xA5, 0xB9, 0xB5, 0x19, 0x59, 0x10, 0x09, 0xF9, 0xF6, 0x20, 0x6E, 0xAF, 0x5F, 0xA3 };
 static uint8_t clave[32];
-static const char *nombre_clave = "la de la familia Hispa-DOS";
+const char *nombre_clave = "la de la familia Hispa-DOS";
 
 extern const unsigned char curl_ca_embed[];
 
-typedef struct {
-	char nombre[16], version[24], archivo[64], sha[65], desc[200];
-	uint64_t tam;
-} paquete;
-
-static char base[400], ranura[4], otra[4], cacert[300];
-static char sis_ver[24], sis_arch[64], sis_sha[65];
-static uint64_t sis_tam, serie;
-static paquete paq[MAX_PAQ];
-static int n_paq, con_si;
+char base[400], cacert[300], sis_ver[24];
+uint64_t serie;
+paquete paq[MAX_PAQ];
+int n_paq;
+int ultimo_fallo;		/* [h64-aviso-actualizar] el de la última bajada: 1 la red, 2 el servidor (su código) */
+long ultimo_codigo;
+static char ranura[4], otra[4];
+static char sis_arch[64], sis_sha[65];
+static uint64_t sis_tam;
+static int con_si;
 
 /* ---- texto ---- */
 static int isdigit_(int c) { return c >= '0' && c <= '9'; }
 
-static int compara_versiones(const char *a, const char *b)
+int compara_versiones(const char *a, const char *b)
 {
 	while (*a || *b) {
 		long x = strtol(a, (char **)&a, 10), y = strtol(b, (char **)&b, 10);
@@ -277,24 +278,30 @@ static int pide(const char *url, bajada *b, const char *si_rango)
 	curl_easy_cleanup(c);
 	if (r != CURLE_OK) {
 		ui_dice("la descarga se ha cortado: %s (%llu octetos recibidos)", curl_easy_strerror(r), (unsigned long long)b->recibidos);
+		ultimo_fallo = 1;
 		return -1;
 	}
 	if (b->codigo != 200 && b->codigo != 206) {
 		ui_dice("el servidor contesta %ld", b->codigo);
+		ultimo_fallo = 2;
+		ultimo_codigo = b->codigo;
 		return -2;
 	}
 	return 0;
 }
 
 /* a la memoria (el catálogo) */
-static uint8_t *baja_mem(const char *archivo, size_t *n)
+uint8_t *baja_mem(const char *archivo, size_t *n)
 {
 	char url[600];
 	bajada b;
 	int k;
 
 	snprintf(url, sizeof url, "%s%s", base, archivo);
+	ultimo_fallo = 0;
 	for (k = 1; k <= 3; k++) {
+		if (k > 1 && ultimo_fallo == 2 && ultimo_codigo >= 400 && ultimo_codigo < 500)
+			break;	/* ([h64-aviso-actualizar] un 404 no cambia por intentarlo otra vez) */
 		memset(&b, 0, sizeof b);
 		b.fd = -1;
 		if (!pide(url, &b, NULL)) {
@@ -418,9 +425,9 @@ static int baja_archivo(const char *archivo, uint64_t tam, const char *sha)
 static int lee_catalogo(void)
 {
 	size_t n, nf;
-	uint8_t *cat, *fir, firma[64];
-	char *p, *q;
+	uint8_t *cat, *fir;
 	uint64_t vista = 0;
+	int k;
 
 	ui_progreso(0, "el catálogo de %s", base);
 	cat = baja_mem("CATALOGO.TXT", &n);
@@ -434,21 +441,61 @@ static int lee_catalogo(void)
 		free(cat);
 		return -1;
 	}
-	if (nf < 8 + 128 || strncmp((char *)fir, "ed25519 ", 8) || de_hex((char *)fir + 8, firma, 64) ||
-	    crypto_ed25519_check(firma, clave, cat, n)) {
+	k = catalogo_de(cat, n, fir, nf);
+	free(fir);
+	if (k == -1) {
 		ui_aviso("La firma del catálogo no es buena (con %s): no se usa nada de él.", nombre_clave);
 		ui_dice("MAL: la firma del catálogo no es buena");
 		free(cat);
-		free(fir);
 		return -1;
 	}
-	free(fir);
 	ui_dice("el catálogo, con su firma buena (Ed25519, %s): %zu octetos", nombre_clave, n);
-	if (strncmp((char *)cat, "HISPA64-CATALOGO 1", 18)) {
+	if (k == -2) {
 		ui_aviso("El catálogo no es de Hispa-64 («HISPA64-CATALOGO 1»).");
 		free(cat);
 		return -1;
 	}
+	free(cat);
+	/* la serie: nunca más baja que la última vista */
+	{
+		size_t m;
+		uint8_t *s = lee_todo(SIS "/ACTUALIZA.SER", &m);
+
+		if (s) {
+			vista = strtoull((char *)s, NULL, 10);
+			free(s);
+		}
+		if (serie < vista) {
+			ui_aviso("El catálogo es más viejo que el último que se usó (serie %llu, y la última fue %llu): no se usa (¿alguien quiere volver a versiones viejas?).",
+				 (unsigned long long)serie, (unsigned long long)vista);
+			ui_dice("MAL: la serie del catálogo baja (%llu < %llu)", (unsigned long long)serie, (unsigned long long)vista);
+			return -1;
+		}
+		if (serie > vista) {
+			char t[32];
+
+			snprintf(t, sizeof t, "%llu\n", (unsigned long long)serie);
+			escribe_todo(SIS "/ACTUALIZA.SER", t, strlen(t));
+		}
+	}
+	ui_dice("el catálogo: serie %llu; el sistema %s; %d paquetes", (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", n_paq);
+	return 0;
+}
+
+/* [h64-aviso-actualizar] la firma (Ed25519, con la clave de la familia) y lo
+ * que dice el catálogo (cat, n octetos y un 0 detrás; se cambia al leerlo),
+ * sin la red ni lo que se ve: 0 bien; -1 sin firma buena (no se ha leído
+ * nada); -2 con firma buena, pero no es de Hispa-64 */
+int catalogo_de(uint8_t *cat, size_t n, const uint8_t *fir, size_t nf)
+{
+	uint8_t firma[64];
+	char *p, *q;
+
+	if (!cat || !fir || nf < 8 + 128 || strncmp((const char *)fir, "ed25519 ", 8) || de_hex((const char *)fir + 8, firma, 64) ||
+	    crypto_ed25519_check(firma, clave, cat, n))
+		return -1;
+	if (n < 18 || strncmp((char *)cat, "HISPA64-CATALOGO 1", 18))
+		return -2;
 	n_paq = 0;
 	sis_ver[0] = 0;
 	serie = 0;
@@ -476,30 +523,6 @@ static int lee_catalogo(void)
 			}
 		}
 	}
-	free(cat);
-	/* la serie: nunca más baja que la última vista */
-	{
-		size_t m;
-		uint8_t *s = lee_todo(SIS "/ACTUALIZA.SER", &m);
-
-		if (s) {
-			vista = strtoull((char *)s, NULL, 10);
-			free(s);
-		}
-		if (serie < vista) {
-			ui_aviso("El catálogo es más viejo que el último que se usó (serie %llu, y la última fue %llu): no se usa (¿alguien quiere volver a versiones viejas?).",
-				 (unsigned long long)serie, (unsigned long long)vista);
-			ui_dice("MAL: la serie del catálogo baja (%llu < %llu)", (unsigned long long)serie, (unsigned long long)vista);
-			return -1;
-		}
-		if (serie > vista) {
-			char t[32];
-
-			snprintf(t, sizeof t, "%llu\n", (unsigned long long)serie);
-			escribe_todo(SIS "/ACTUALIZA.SER", t, strlen(t));
-		}
-	}
-	ui_dice("el catálogo: serie %llu; el sistema %s; %d paquetes", (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", n_paq);
 	return 0;
 }
 
@@ -752,7 +775,7 @@ static int actualiza_sistema(void)
 }
 
 /* ---- los paquetes ---- */
-static int instalado(const char *nombre, char *ver, int cabe)
+int instalado(const char *nombre, char *ver, int cabe)
 {
 	char r[400];
 	size_t n;
@@ -858,6 +881,36 @@ static int argumento(const char *a, const char *nombre, char *d, int cabe)
 	return 1;
 }
 
+/* la clave con la que se mira la firma del catálogo */
+void pon_clave(void)
+{
+#ifdef CLAVE_PRUEBA
+	de_hex(CLAVE_PRUEBA, clave, 32);
+	nombre_clave = "la de PRUEBA (no la de la familia)";
+#else
+	memcpy(clave, CLAVE_FAMILIA, 32);
+#endif
+}
+
+/* la dirección del catálogo: --desde, /sistema/ACTUALIZA.URL o la de la familia */
+void pon_base(const char *args)
+{
+	if (!args || !argumento(args, "--desde", base, sizeof base)) {
+		size_t n;
+		uint8_t *u = lee_todo(SIS "/ACTUALIZA.URL", &n);
+
+		if (u) {
+			snprintf(base, sizeof base, "%s", (char *)u);
+			base[strcspn(base, "\r\n ")] = 0;
+			free(u);
+		} else {
+			snprintf(base, sizeof base, "%s", URL_FAMILIA);
+		}
+	}
+	if (base[0] && base[strlen(base) - 1] != '/')
+		strncat(base, "/", sizeof base - strlen(base) - 1);
+}
+
 int ofi_principal(const char *args)
 {
 	char t[600], sistema[64], probando[8], vuelta[8], orden[32] = "", nombre[32] = "";
@@ -865,6 +918,9 @@ int ofi_principal(const char *args)
 
 	if (!args)
 		args = "";
+	/* [h64-aviso-actualizar] el vigía (vigia.c) */
+	if (strstr(args, "--vigia"))
+		return vigia_principal(args);
 	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 y /sistema): con ADMIN */
 	if (geteuid() != 0) {
 		printf("ACTUALIZAR: hace falta ser administrador: «ADMIN ACTUALIZAR%s%s» (o, en el escritorio, «Actualizar…» del menú Inicio)\n", args[0] ? " " : "", args);
@@ -886,12 +942,9 @@ int ofi_principal(const char *args)
 				snprintf(nombre, sizeof nombre, "%s", p);
 		}
 	}
-#ifdef CLAVE_PRUEBA
-	de_hex(CLAVE_PRUEBA, clave, 32);
-	nombre_clave = "la de PRUEBA (no la de la familia)";
-#else
-	memcpy(clave, CLAVE_FAMILIA, 32);
-#endif
+	pon_clave();
+	if (!strcmp(orden, "mirar"))
+		return orden_mirar(nombre);
 	ui_inicia("ACTUALIZAR", "Actualizar Hispa-64", ventana);
 	ui_pantalla("Actualizar Hispa-64");
 	if (estado_de("sistema", sistema, sizeof sistema) || !strcmp(sistema, "-")) {
@@ -947,20 +1000,7 @@ int ofi_principal(const char *args)
 		ui_fin();
 		return 0;
 	}
-	if (!argumento(args, "--desde", base, sizeof base)) {
-		size_t n;
-		uint8_t *u = lee_todo(SIS "/ACTUALIZA.URL", &n);
-
-		if (u) {
-			snprintf(base, sizeof base, "%s", (char *)u);
-			base[strcspn(base, "\r\n ")] = 0;
-			free(u);
-		} else {
-			snprintf(base, sizeof base, "%s", URL_FAMILIA);
-		}
-	}
-	if (base[0] && base[strlen(base) - 1] != '/')
-		strncat(base, "/", sizeof base - strlen(base) - 1);
+	pon_base(args);
 	curl_global_init(CURL_GLOBAL_DEFAULT);
 	if (lee_catalogo()) {
 		if (!con_si)

@@ -4,7 +4,9 @@
 # (docs/64/HISPA-64.md, sección 29): INSTALAR y ACTUALIZAR, con musl
 # (estáticos) y la capa «so» de la oficina (las ventanas; los objetos de
 # hazventanas.sh, en build/ventanas-obj, que lo llama al acabar); ACTUALIZAR
-# con libcurl y BearSSL (los de hazcurl.sh) y monocypher (Ed25519).
+# con libcurl y BearSSL (los de hazcurl.sh) y monocypher (Ed25519), y el
+# vigía de las actualizaciones ([h64-aviso-actualizar] vigia.c, con avisa.o
+# de hazventanas.sh).
 #   CLAVE_PRUEBA=64 cifras hexadecimales: ACTUALIZAR con esa clave pública
 #   en vez de la de la familia (solo para las pruebas: pruebas.sh)
 # Sin «make -j».
@@ -46,6 +48,8 @@ if [ -f "$AQUI/actualizar.c" ]; then
   if [ -f "$OC/libcurl.a" ] && [ -f "$OB/libbearssl.a" ] && [ -f "$OC/src/ca_embed.o" ]; then
     compila "$MC/monocypher.c" "$I/monocypher.o" -w
     compila "$MC/monocypher-ed25519.c" "$I/monocypher-ed25519.o" -w
+    compila "$AQUI/vigia.c" "$I/vigia.o" -I"$R/terceros/curl/include" -DCURL_STATICLIB
+    [ -f "$O/avisa.o" ] || { echo "hazinstalar: falta $O/avisa.o (hazventanas.sh)" >&2; exit 1; }
     # [etapa 13, AC-1] con la clave de prueba, en otro objeto (que se hace
     # siempre y se borra al acabar): el de verdad, actualizar.o, nunca la
     # lleva, aunque las pruebas se corten o vayan a la vez que imagen.sh
@@ -58,7 +62,7 @@ if [ -f "$AQUI/actualizar.c" ]; then
       compila "$AQUI/actualizar.c" "$AO" -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB
     fi
     # shellcheck disable=SC2086
-    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
+    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/vigia.o" "$O/avisa.o" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
     HECHOS="$HECHOS ACTUALIZAR"
     [ "$AO" = "$I/actualizar.o" ] || rm -f "$AO"
   fi

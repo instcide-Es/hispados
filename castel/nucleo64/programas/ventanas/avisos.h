@@ -11,6 +11,10 @@ void avisos_inicia(void (*dana)(int x, int y, int an, int al), int an, int al, i
 /* [0.14] lo que hace falta de VENTANAS: lanzar una orden como el usuario
  * (la de un botón o un clic) y hacer sonar un WAV (AVISO.WAV) */
 void avisos_ayudas(void (*lanza)(const char *orden), void (*suena)(const char *wav));
+/* [h64-aviso-actualizar] lo que hace «Actualizar…» del menú Inicio: lo llama
+ * el botón «Instalar ahora» del aviso de las actualizaciones (solo si lo
+ * manda el sistema) */
+void avisos_sistema(void (*sistema)(void));
 /* [0.14] entra alguien (su uid) o sale (-1): solo se ven los suyos y los
  * del sistema, y la lista empieza de cero */
 void avisos_sesion(long uid);

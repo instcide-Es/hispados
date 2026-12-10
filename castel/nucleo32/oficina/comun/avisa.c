@@ -96,6 +96,7 @@ int avisa_mensaje_dato(char *d, int cabe, const avisa_dato *a, unsigned id, cons
 	k = pon(d, k, cabe, "clave", a->clave);
 	k = pon(d, k, cabe, "fijo", a->fijo ? "1" : NULL);
 	k = pon(d, k, cabe, "insiste", a->insiste ? "1" : NULL);
+	k = pon(d, k, cabe, "sesion", a->sesion ? "1" : NULL);	/* [h64-aviso-actualizar] */
 	k = pon(d, k, cabe, "tema", tema ? tema : tema_de_usuario());
 	if (id) {
 		snprintf(n, sizeof n, "%u", id);

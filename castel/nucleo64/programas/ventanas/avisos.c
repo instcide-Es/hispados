@@ -32,6 +32,11 @@
  *    mientras se ve (hasta 12: las alarmas);
  *  - quién lo manda (SO_PASSCRED): con alguien dentro, solo los suyos y los
  *    del sistema (uid 0); al entrar otro, la lista empieza de cero.
+ * [h64-aviso-actualizar] Los del sistema con «sesion=1» (el aviso de las
+ * actualizaciones) que llegan con la pantalla de entrada se guardan (hasta
+ * N_ESPERAN) y salen al entrar alguien; y su orden «/ACTUALIZAR=--ventana»
+ * (solo de uno del sistema) la lanza VENTANAS como «Actualizar…» del menú
+ * Inicio (con cuentas, por la contraseña de un administrador).
  */
 #define _GNU_SOURCE		/* [0.14] struct ucred (SO_PASSCRED) */
 #include <stdio.h>
@@ -64,6 +69,7 @@ typedef struct {
 	char orden[3][200];		/* [0.14] la de cada botón y la del clic */
 	char clave[64];			/* [0.14] (vacía: ninguna) */
 	int fijo, insiste;		/* [0.14] */
+	int sesion;			/* [h64-aviso-actualizar] (del sistema) con la entrada, espera a que entre alguien */
 	long uid;			/* [0.14] quién lo manda (-1: no se sabe) */
 	unsigned id;
 	struct sockaddr_un de;
@@ -97,6 +103,10 @@ static int dia_de_hoy = -1;
 static void (*lanza_)(const char *);	/* [0.14] (ventanas.c) */
 static void (*suena_)(const char *);
 static long ses_uid = -1;		/* [0.14] el que ha entrado (-1: nadie, sin cuentas) */
+static void (*sistema_)(void);		/* [h64-aviso-actualizar] «Actualizar…» del menú Inicio (ventanas.c) */
+#define N_ESPERAN 4
+static aviso espera_[N_ESPERAN];		/* [h64-aviso-actualizar] los que esperan a que entre alguien */
+static int n_espera;
 
 static void di(const char *f, ...) __attribute__((format(printf, 1, 2)));
 #include <stdarg.h>
@@ -311,7 +321,8 @@ static int quita_clave(const char *clave, long uid)
 static int vale_orden(const char *o)
 {
 	static const char *const vale[] = { "/CORREO", "/AGENDA", "/PLUMA", "/CUENTAS", "/NOTAS", "/BLOC", "/NAVEGADOR", "/REDWIFI",
-		"/RELOJ", "/CALCULADORA", "/EQUIPO", "/AJUSTES", "/TERMINAL", "/MIRADOR", "/REPRODUC", "/SEGURIDAD=--ventana" };
+		"/RELOJ", "/CALCULADORA", "/EQUIPO", "/AJUSTES", "/TERMINAL", "/MIRADOR", "/REPRODUC", "/SEGURIDAD=--ventana",
+		"/AJUSTES=actualizaciones" };
 	unsigned i;
 	const char *p;
 
@@ -327,10 +338,24 @@ static int vale_orden(const char *o)
 	return 1;
 }
 
+/* [h64-aviso-actualizar] la orden de las actualizaciones: solo si la manda el
+ * sistema (uid 0: el vigía de ACTUALIZAR), y no se lanza tal cual: es
+ * «Actualizar…» del menú Inicio (ADMIN, con cuentas) */
+#define ORDEN_ACTUALIZAR "/ACTUALIZAR=--ventana"
+
 static void lanza_orden(const aviso *a, const char *o)
 {
 	if (!o[0])
 		return;
+	if (!strcmp(o, ORDEN_ACTUALIZAR)) {
+		if (a->uid != 0)
+			di("aviso «%s»: «%s» no se lanza (solo desde un aviso del sistema)", a->titulo, o);
+		else if (sistema_) {
+			di("aviso «%s»: actualizar (como «Actualizar…» del menú Inicio)", a->titulo);
+			sistema_();
+		}
+		return;
+	}
 	if (!vale_orden(o))
 		di("aviso «%s»: «%s» no se lanza (no es una orden de las de los avisos)", a->titulo, o);
 	else if (lanza_)
@@ -371,15 +396,16 @@ static int recibe_de(char *m, int cabe, struct sockaddr_un *de, socklen_t *dl, l
 	return n;
 }
 
+static void llega(aviso *ap);
+
 static void recibe(void)
 {
 	char m[AVISOS_MAX + 1], v[400];
 	aviso a;
 	struct sockaddr_un de;
 	socklen_t dl = sizeof de;
-	int n, k, g;
+	int n;
 	long uid;
-	struct tm t;
 
 	n = recibe_de(m, AVISOS_MAX, &de, &dl, &uid);
 	if (n <= 0)
@@ -422,11 +448,45 @@ static void recibe(void)
 		a.de = de;
 		a.de_l = dl;
 	}
+	a.sesion = a.uid == 0 && !strcmp(valor(m, "sesion", v, sizeof v), "1");
 	if (!a.titulo[0])
 		copia(a.titulo, a.programa[0] ? a.programa : "Aviso", sizeof a.titulo);
 	if (!a.programa[0])
 		copia(a.programa, "Hispa-64", sizeof a.programa);
 	a.cuando = time(NULL);
+	/* [h64-aviso-actualizar] con la pantalla de entrada (-2), el del sistema
+	 * con «sesion=1», guardado hasta que entre alguien (el de la misma clave,
+	 * sustituido) */
+	if (ses_uid == -2 && a.sesion) {
+		int e;
+
+		for (e = 0; e < n_espera; e++)
+			if (a.clave[0] && !strcmp(espera_[e].clave, a.clave))
+				break;
+		if (e == n_espera) {
+			if (n_espera == N_ESPERAN) {
+				memmove(&espera_[0], &espera_[1], sizeof espera_[0] * (N_ESPERAN - 1));
+				n_espera--;
+			}
+			e = n_espera++;
+		}
+		espera_[e] = a;
+		espera_[e].de_l = 0;	/* (sin respuesta: quien avisó no espera tanto) */
+		espera_[e].id = 0;
+		di("aviso de «%s» (%s): «%s» — espera a que entre alguien", a.programa, avisa_iconos[a.icono], a.titulo);
+		return;
+	}
+	llega(&a);
+}
+
+/* un aviso que llega (o que esperaba a la sesión): a la lista y, si se
+ * puede, a un globo */
+static void llega(aviso *ap)
+{
+	aviso a = *ap;
+	int k, g;
+	struct tm t;
+
 	localtime_r(&a.cuando, &t);
 	/* (otro día: la lista empieza de nuevo) */
 	if (dia_de_hoy != t.tm_yday) {
@@ -484,6 +544,22 @@ void avisos_sesion(long uid)
 	di("avisos: la sesión del uid %ld (la lista, de cero)", uid);
 	dana_lista();
 	dana_campana();
+	/* [h64-aviso-actualizar] los del sistema que esperaban, ahora */
+	if (uid >= 0) {
+		int e, n = n_espera;
+
+		n_espera = 0;
+		for (e = 0; e < n; e++) {
+			di("avisos: «%s», que esperaba a que entrase alguien, ahora", espera_[e].titulo);
+			llega(&espera_[e]);
+		}
+	}
+}
+
+/* [h64-aviso-actualizar] lo que hace «Actualizar…» del menú Inicio */
+void avisos_sistema(void (*sistema)(void))
+{
+	sistema_ = sistema;
 }
 
 void avisos_mira(void)
