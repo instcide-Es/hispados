@@ -13139,6 +13139,15 @@ NVMe vacío) lo notó: un programa de menos en `/boot/A/prog`. Ahora son 192
 256 octetos por línea, ya no cabría en un arreglo). En las imágenes no
 pasaba: los programas pequeños van juntos en `HISPA64.PAQ`.
 
+La batería entera (`pruebas.sh`) con el núcleo final, en el PC de Albinyana
+(3 h, sin KVM): **398 bien y 2 mal**. Los dos son la prueba del corte de luz
+de NTFS (sección 50), y no son de la cámara ni del núcleo: el corte cayó
+justo entre cerrar un archivo y crear el siguiente, que es cuando el
+volumen está limpio (al no quedar nada abierto para escribir se le quita la
+marca de sucio), y la prueba lo espera sucio. Repetida sola dos veces con
+el mismo núcleo: 10 bien y 0 mal las dos. Queda apuntado: esa prueba
+debería dar por bueno el volumen limpio y entero.
+
 ### Lo que NO está probado
 
 **Ninguna cámara de verdad.** Todo lo de arriba es con la cámara de mentira
