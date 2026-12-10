@@ -434,6 +434,11 @@ printf "${CAB}[factura]\nestado=emitida\nnumero=2026-001\nserie=2026-\nnum=1\nfe
 r4=$(cd "$T/rv" && "$F" --totales r4.fac 2026-001 2>&1)
 if grep -q "^total: 12100000000000000,00$" <<< "$r4" && grep -q "^irpf: 0,00$" <<< "$r4" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r4"; then ok "(revisión) una retención del 21474836,47 % no desborda las cuentas (se deja sin retención)"
 else ko "(revisión) la retención enorme: $(grep -m1 -E 'irpf|total|runtime' <<< "$r4")"; fi
+# la última emitida con «num=2147483647»: no se desborda, se dice que la serie está llena
+printf "${CAB}[factura]\nestado=emitida\nnumero=2026-2147483647\nserie=2026-\nnum=2147483647\nfecha=2026-11-01\nlinea=x\t1\t10\t0\t21\t\n[factura]\nestado=borrador\nserie=2026-\nfecha=2026-11-01\nlinea=x\t1\t10\t0\t21\t\n" > "$T/rv/r5.fac"
+r5=$(cd "$T/rv" && "$F" --emite r5.fac 'Borrador 1' 2>&1)
+if grep -q "ha llegado a su último número" <<< "$r5" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r5"; then ok "(revisión) emitir tras el número 2147483647: «la serie ha llegado a su último número» (sin desbordar)"
+else ko "(revisión) el número enorme: $(head -c 300 <<< "$r5")"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]

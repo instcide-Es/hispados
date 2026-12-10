@@ -1035,8 +1035,13 @@ static void dlg_emitir(void)
 		/* (con las cifras de su serie: «2026-004» en una que viene de Hispa-386) */
 		char nn[64];
 
-		fa_numero_de(&L, f->serie, fa_siguiente(&L, f->serie), nn, sizeof nn);
-		fmt(t2, sizeof t2, "Se le pondrá el número %s.", nn);
+		int sg = fa_siguiente(&L, f->serie);
+
+		fa_numero_de(&L, f->serie, sg, nn, sizeof nn);
+		if (sg < 0)
+			fmt(t2, sizeof t2, "Su serie ha llegado a su último número: elija otra.");
+		else
+			fmt(t2, sizeof t2, "Se le pondrá el número %s.", nn);
 	}
 	/* (auditoría 06/12/2026) la fecha no se escribe: la de hoy */
 	hoy_iso(hoy);

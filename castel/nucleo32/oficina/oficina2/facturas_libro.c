@@ -803,6 +803,11 @@ int fa_siguiente(const fa_libro *b, int serie)
 {
 	int u = fa_ultima_emitida(b, serie);
 
+	/* (revisión 10/12/2026) un .FAC ajeno con «num=2147483647»: +1 se salía
+	 * del int. Como mucho 999.999.999 (nueve cifras); después, -1 (no hay
+	 * siguiente: fa_emite lo dice) */
+	if (u >= 0 && (b->f[u].num < 0 || b->f[u].num >= 999999999))
+		return -1;
 	return u >= 0 ? b->f[u].num + 1 : 1;
 }
 
@@ -924,6 +929,10 @@ int fa_emite(fa_libro *b, int i, const char *hoy, const char **por)
 		return -1;
 	}
 	n = fa_siguiente(b, f->serie);
+	if (n < 0) {
+		snprintf(m, sizeof m, "la serie «%s» ha llegado a su último número (999.999.999): elija otra serie", b->s[f->serie].nombre);
+		return -1;
+	}
 	{
 		char d[64];
 
@@ -1040,8 +1049,9 @@ int fa_comprueba(const fa_libro *b, char *d, u32 cabe)
 			char t[200];
 
 			t[0] = 0;
-			if (v[i]->num != i + 1 && (i == 0 || v[i]->num != v[i - 1]->num + 1))
-				snprintf(t, sizeof t, "Serie «%s»: falta el número %d (hay un hueco antes de %s). ", b->s[s].prefijo, i ? v[i - 1]->num + 1 : 1, v[i]->numero);
+			/* (revisión 10/12/2026: en 64 bits, por si es 2147483647) */
+			if (v[i]->num != i + 1 && (i == 0 || (long long)v[i]->num != (long long)v[i - 1]->num + 1))
+				snprintf(t, sizeof t, "Serie «%s»: falta el número %lld (hay un hueco antes de %s). ", b->s[s].prefijo, i ? (long long)v[i - 1]->num + 1 : 1LL, v[i]->numero);
 			else if (i && v[i]->num == v[i - 1]->num)
 				snprintf(t, sizeof t, "Serie «%s»: el número %s está repetido. ", b->s[s].prefijo, v[i]->numero);
 			else if (i && strcmp(v[i]->fecha, v[i - 1]->fecha) < 0)
