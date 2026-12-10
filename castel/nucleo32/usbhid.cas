@@ -193,8 +193,8 @@ módulo Usbhid
     función mira_palabras()
         si palabras_miradas entonces devolver fin
         palabras_miradas := cierto
-        crudas := buscar(línea_del_cargador(), "teclascrudas") <> nulo
-        incrustado := buscar(línea_del_cargador(), "numincrustado") <> nulo
+        crudas := palabra_del_cargador("teclascrudas") <> nulo
+        incrustado := palabra_del_cargador("numincrustado") <> nulo
         si incrustado entonces apunta0("usb: «numincrustado»: con Bloq Num apagado, las teclas del numérico de un teclado USB son J K L U I O 7 8 9 M (un portátil sin teclado numérico aparte)\n") fin
     fin
 

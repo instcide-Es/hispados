@@ -1726,7 +1726,7 @@ módulo Admtareas
         si v_admin = 0 entonces devolver fin
         si cpu_nombre[0] = 0 entonces
             mira_procesador()
-            traza := buscar(línea_del_cargador(), "tareastraza") <> nulo
+            traza := palabra_del_cargador("tareastraza") <> nulo
         fin
         si no smbios_hecho entonces mira_smbios() fin
         pestaña := P_PROGRAMAS
