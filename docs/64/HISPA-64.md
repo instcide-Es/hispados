@@ -13323,3 +13323,140 @@ el servicio y la ventana, no en QEMU: la cámara de mentira solo manda
 MJPEG), cámaras con solo formatos crudos que no sean YUY2, el sonido del
 vídeo, elegir el tamaño en la ventana (pide 640 × 480 a 30), ni la cámara
 en Hispa-Pentium (hace falta el isócrono en EHCI y UHCI).
+
+## 76. La prueba del Wi-Fi: PRUEBAWIFI, renovar DHCP ya y ACTUALIZAR mirar (11/12/2026, rama `h64-prueba-wifi`)
+
+Carlos quiere instalar Hispa-64 en el ASUS GL553VD (junto a Windows) con la
+próxima versión, y antes: «miramos que el wifi sea estable para posibles
+actualizaciones». El Wi-Fi de ese equipo (la Intel Wireless-AC 7265,
+8086:095A, con `radio_iwl.c` y `iwlwifi-7265D-29.ucode`) se asocia y pasa
+datos contra el modelo (sección 30), pero **nunca se ha conectado de verdad
+con Hispa-64**. La memoria `Pruebas/Pendientes/ASUS-GL553V/WiFi-1/` es esa
+prueba, sobre la rama de la cámara (la que ya arrancó bien en ese ASUS con
+Camara-2: 0.16.4 con la cámara, los discos y el touchpad de después).
+
+### PRUEBAWIFI
+
+`programas/wifi/pruebawifi.c` (con musl, libcurl y BearSSL, como
+ACTUALIZAR; lo hace `hazwifi.sh`). Espera a que wlan0 esté conectada y con
+IP (el usuario elige su red en Ajustes › Red y Wi-Fi, o el icono de la
+barra; si el cable tiene red, pide que se desenchufe: la ruta por omisión
+sería la del cable) y entonces, durante 12 minutos (`--minutos`):
+
+- **el estado, cada segundo**: WIFID (`WO_ESTADO`: conectado o no, la
+  señal, el canal, las reconexiones, las tramas) y la IP de la interfaz;
+  los cortes (cuándo y cuánto), el tiempo conectado; y las cuentas del
+  núcleo (`HW_NUCLEO`: las tramas tiradas en la cola y las veces que se ha
+  apuntado el servicio: si WIFID se para y vuelve, se ve);
+- **un ping cada segundo** a la puerta de enlace y a 1.1.1.1 (el «ping
+  socket», o el crudo si no se deja), con los números de 32 bits por dentro
+  y 2 s para contestar: perdidos, la racha más larga sin respuesta, los
+  tiempos de ida y vuelta;
+- **DHCP cada 3 minutos**: la ioctl nueva 0x89F0 (abajo) y espera hasta 30 s
+  a que suban las veces que se ha dado la IP;
+- **HTTPS**: el catálogo (`CATALOGO.TXT` y `.FIR`) cada minuto; el sistema
+  del catálogo (35 MB, `SISTEMA-0.16.4.H64`) dos veces, con su SHA-256
+  comparado con el del catálogo; y 100 MB de
+  `fsn1-speed.hetzner.com/100MB.bin` (si contesta con un error, el de
+  Núremberg; lo del servidor no cuenta como fallo del Wi-Fi). La velocidad
+  media, de las grandes;
+- **ACTUALIZAR mirar**, al empezar y al acabar;
+- **WIFI.LOG**: lo nuevo se junta con `WO_REGISTRO` cada 5 s (las últimas
+  8 KB: lo que va detrás de la última línea vista) y se cuentan las líneas
+  de la prueba: «FALLO DEL FIRMWARE», «ERROR: iwl:», «iwl: (!)», otros
+  «ERROR», «nos echa» (el punto de acceso), «AVISO del controlador».
+
+Deja en la casa (la raíz de la partición CASA: lo que se ve desde Windows)
+**PRUEBA-WIFI.TXT** (se reescribe cada 30 s, «A MEDIAS», por si se cuelga;
+con CR LF y la coma decimal) y **WIFI.LOG** (el archivo entero del
+servicio si se deja leer; si no, lo juntado), y una notificación al
+acabar. El resumen: **ESTABLE**, o **INESTABLE** si hay algún corte, más
+del 2 % de los ping a la puerta (o del 3 % a 1.1.1.1) sin respuesta, 5 s
+seguidos sin respuesta de la puerta, una renovación de DHCP o una descarga
+que falla (o que llega distinta), ACTUALIZAR que no puede, o un fallo del
+firmware o del controlador; lo demás (unos pocos ping perdidos, avisos
+«(!)», la señal floja) va como avisos. Sin datos personales: del nombre de
+la red, las dos primeras letras («Mo…»; en WIFI.LOG, todo lo que va entre
+«»), de las MAC los dos últimos octetos; la contraseña no la ve nunca. Ctrl+C
+o cerrar la ventana: el informe de lo hecho. Código: 0 ESTABLE, 1
+INESTABLE, 3 sin hacer.
+
+### Lo del núcleo: renovar DHCP ya
+
+`red64.cas`, dos ioctl de SIOCDEVPRIVATE sobre un socket, por el nombre de
+la interfaz: **0x89F0** renueva ya la concesión (`Ip64.dhcp_renueva_ya`:
+`dhcp_próximo := 0` con el cerrojo de la red, y el hilo «red» hace en la
+vuelta siguiente lo mismo que a la mitad de la concesión: REQUEST al
+servidor); -EAGAIN si la interfaz no tiene ahora una IP de DHCP con enlace.
+No cambia nada que no pasara solo: la puede pedir cualquiera. **0x89F1**,
+cómo va su DHCP (6 de 32 bits detrás del nombre: el estado, la concesión,
+los segundos desde la última, las veces, la puerta y el servidor).
+
+### ACTUALIZAR mirar
+
+`ACTUALIZAR mirar [--desde URL]`: baja el catálogo, comprueba la firma
+(Ed25519, la clave de la familia) y la serie, y dice qué sistema y qué
+paquetes ofrece y cuál está en marcha (`uname`). No escribe nada (ni
+`/sistema/ACTUALIZA.SER`), no hace falta el sistema instalado ni ser
+administrador: es lo que se puede hacer desde la memoria USB.
+
+### La memoria
+
+`programas/wifi/hazprueba.sh SALIDA [CARPETA_DEL_FIRMWARE]`: imagen.sh
+(solo el disco USB) con una entrada delante, la que arranca sola:
+`escritorio rapido juego=TERMINAL=-e=/PRUEBAWIFI` (el escritorio con el
+Terminal en PRUEBAWIFI). El firmware (`iwlwifi-7265D-29.ucode` y
+`LICENCE.iwlwifi_firmware`, de linux-firmware), con `FIRMWARE=` de
+imagen.sh, a «firmware» de la partición PRUEBAS, donde lo busca WIFID: no
+es libre, va **solo en las memorias de prueba** del FTP privado, nunca en
+el repositorio ni en lo publicado.
+
+### Cómo se ha probado
+
+En el PC de Albinyana, con KVM, la memoria tal cual (por USB, en el xHCI
+de QEMU, como en el ASUS), cambiando solo la línea de la primera entrada:
+
+- **por el cable de QEMU** (virtio-net con «user»; `PRUEBAWIFI --minutos 5
+  --ifz eth0`): **ESTABLE**. 301 de 301 s con red; ping a la puerta 303 de
+  304 y a 1.1.1.1 304 de 304; DHCP renovado 2 de 2 (unos 100 ms); el
+  catálogo 5 de 5; el sistema del catálogo dos veces con su SHA-256 bueno
+  y los 100 MB de Hetzner (unos 9 a 10 MB/s, lo de la red del PC);
+  ACTUALIZAR mirar bien al empezar y al acabar (la firma buena, «ofrece
+  0.16.4; en marcha, 0.16.4»); la notificación; y, al acabar, «ñ\@»
+  escrito en la ventana con el teclado español;
+- **con la radio simulada** (`wifi=simula`, `--minutos 4 --simcorte 8`),
+  como lo hará Carlos: el icono del Wi-Fi de la barra (con el ratón),
+  «HispaPrueba» en la lista, una contraseña mal con ñ, \ y @ (15 octetos:
+  «no es la de esta red») y la buena; la prueba empieza sola; a mitad, el
+  punto de acceso se va 8 s: se pierden 10 ping seguidos, el servicio se
+  conecta otra vez (la IP nueva por DHCP) e **INESTABLE**, con el porqué
+  (los ping, la racha, la reconexión) y, en el apartado del controlador,
+  «nos echa (motivo 7)». Sin Internet detrás del punto de acceso de
+  mentira: el catálogo, las descargas y ACTUALIZAR, mal (y dicho en
+  español: «no se encuentra el servidor (DNS)»). WIFI.LOG, con el nombre
+  de la red tapado («Hi…») y la MAC con los dos últimos octetos;
+- **el controlador de la 7265 contra el modelo** (`tests/wifi/iwl_modelo.c`)
+  con el `iwlwifi-7265D-29.ucode` de verdad, el de la memoria: 69 bien, 0
+  fallos;
+- el firmware, de linux-firmware (kernel.org, `intel/iwlwifi/`), con el
+  mismo SHA-256 en el espejo de GitLab y en la copia de la memoria de la
+  red del ASUS de Hispa-Pentium (c52bcaa0…c617e); la licencia, la de
+  `LICENSES/LICENCE.iwlwifi-firmware`.
+
+En la primera pasada salieron tres cosas, arregladas: el Terminal cerraba
+la ventana al acabar PRUEBAWIFI (ahora espera Intro), los fallos del
+catálogo se mezclaban con las descargas grandes, y una reconexión rápida
+(entre dos miradas del estado) no contaba (ahora, la cuenta del servicio).
+La batería entera (`pruebas.sh`) no se ha pasado: lo del núcleo son dos
+ioctl nuevas, a las que solo llega quien las pide.
+
+### Lo que NO está probado
+
+**La Intel 7265 de verdad.** Es justo lo que mide WiFi-1. Lo que puede salir
+ahí: que el firmware no acepte alguna orden con un punto de acceso de
+verdad (MAC_CONTEXT, TIME_EVENT, LQ_CMD...), que no oiga las balizas
+(«(!) el firmware no oye las balizas»), las renovaciones de las claves de
+un router real, el ahorro de energía del punto de acceso (DTIM), o que la
+cola se llene con 100 MB seguidos. Todo eso queda en WIFI.LOG y en el
+apartado 6 del informe. Tampoco: 5 GHz ni WPA3 (no se admiten), ni la
+prueba con el cable enchufado a la vez (se pide quitarlo).
