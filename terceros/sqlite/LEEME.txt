@@ -28,6 +28,11 @@ castel/nucleo32/oficina/oficina2/hacer.sh («hacer.sh DATOS ...»):
 Al abrir cada base, Datos apaga SQLITE_DBCONFIG_TRUSTED_SCHEMA y enciende
 SQLITE_DBCONFIG_DEFENSIVE (una base puede venir de otro).
 
-La misma amalgamación la usa también Hispa-64 (Ladybird, LibDatabase), con
-otra compilación (castel/nucleo64/programas/libs/hazlibs.sh, en las ramas
-de Hispa-64): no es la de aquí.
+En Hispa-64 la pide Ladybird (LibDatabase: las cookies, la caché de HTTP,
+el almacén de las páginas), con otra compilación, en las ramas de Hispa-64:
+castel/nucleo64/programas/libs/hazlibs.sh (etapa 10 e) con
+SQLITE_THREADSAFE=1, FTS5, las funciones de matemáticas, sin cargar
+extensiones (estático) y SQLITE_DQS=0. Hispa-64 aún no tiene los cerrojos
+de fcntl (F_SETLK, F_GETLK, F_OFD_*): la base de datos en un archivo, con
+el VFS «unix-none» (sin cerrojos) hasta entonces (MLIBS lo hace así en
+/tmp).
