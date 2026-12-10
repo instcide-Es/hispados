@@ -15815,6 +15815,56 @@ disco del sistema.
   globo). También con el botón secundario: «Crear acceso directo en el
   escritorio» y «Anclar al dock».
 
+### La auditoría del 10/12/2026 (Claude 1): A1 a A5
+
+- **A1. Terminar, solo lo que le toca a quien está delante**
+  (`admtareas.cas`, `por_qué_no`). El Administrador corre en el núcleo y
+  solo rechazaba las tareas del núcleo: con cuentas, un usuario normal
+  terminaba RED.BIN, ACPI.BIN, TLS.BIN, WIFI.BIN o SSHD, la sesión de SSH de
+  otro, lo de la consola remota o un PAQUETES que pone al día el sistema.
+  Ahora: lo del núcleo y el PAQUETES de lo firmado, nadie; sin cuentas, como
+  antes (todos son administradores); con cuentas, un administrador lo demás
+  (los servicios, pulsando dos veces); un usuario normal, solo lo suyo (el
+  uid de la sesión) que no sea servicio, ni de una sesión de SSH, ni de la
+  consola remota, ni esté en modo administrador; y nadie dentro, nada. Vale
+  para «Terminar proceso» y para «Terminar programa». Se dice por qué no en
+  la ventana y en el registro (`tareas: no se termina la tarea N (NOMBRE): …`).
+- **A2. `pedido_argumentos`** (`inicio.cas`): eran 80 octetos y «/ABRIR » +
+  la ruta de un «Reciente» o de lo aprendido (hasta 99 letras, de INICIO.INI
+  o BUSQUEDA.DAT, que escribe el usuario) se salía 27 por detrás, en las
+  variables del núcleo. Ahora 128 y siempre con tope.
+- **A3. Lo aprendido del buscador** (`busqueda.cas`, `Busqueda.ruta_vale`, y
+  `Permisos.usuario_puede_leer`): el buscador corre en el núcleo y abría la
+  ruta que dijera BUSQUEDA.DAT, así que con una puesta a mano se sabía si
+  existe y cuánto mide cualquier archivo (los de otro usuario, WIFI.INI, las
+  llaves). Ahora solo valen las rutas de la unidad del sistema, de nombres
+  cortos 8+3 (sin «.», «..» ni puntos o blancos a los lados: «AJUSTES.» es
+  AJUSTES para la FAT), dentro de `\USUARIOS\<la suya>` menos sus AJUSTES
+  (sin cuentas, fuera de `\HISPA`; con cuentas y nadie dentro, ninguna) y
+  que un programa del usuario pudiera leer; las demás no se cargan, no se
+  abren y no se guardan.
+- **A4. SMBIOS** (`mira_smbios`): la parte fija de cada ficha, entera dentro
+  de la tabla antes de leerla; y la velocidad del módulo, en lo que queda de
+  los 64 octetos del renglón (se podía pasar 2).
+- **A5. Ctrl+Alt+Supr sin nadie dentro** (era una sospecha): con la pantalla
+  de entrada puesta NO lo abría (la cortina se lleva las teclas y el ratón),
+  ni en el rato de antes de que salga (probado en QEMU con el núcleo de
+  antes: 16 pulsaciones, una cada medio segundo desde el arranque). Lo que sí
+  pasaba: la ventana es del núcleo, cerrar la sesión no la cerraba y el
+  siguiente que entraba se la encontraba abierta (con los procesos del
+  sistema a la vista y, si era administrador, a un clic). Ahora se cierra al
+  cerrar la sesión y al sacar la pantalla de entrada, y `abre_tareas` no lo
+  abre con cuentas y nadie dentro (por si acaso).
+
+Pruebas: la parte 38 (`SOLO=usuarios`), el apartado 3 bis, con Bea (normal)
+y Ana (administradora) en el escritorio: 14 comprobaciones nuevas. Con el
+núcleo de antes de los arreglos fallan las de A1, A3 y A5; con el de ahora,
+ninguna. Pasadas en el PC de Albinyana (10/12), antes y después de los
+arreglos: menu 115/0 y 115/0, programas 102/0 y 102/0, unica 77/0 y 77/0,
+usuarios 167/0 y 181/0 (las 14 nuevas), protege 80/0 y 80/0, paquetes 123/0
+y 123/0, remota 90/0 y 90/0, y 06 177/3 y 177/3 (los mismos tres de antes:
+el rótulo «versión 0.8.20» y la oficina del disco instalado por EHCI).
+
 ### Las pruebas
 
 En la parte 23 (`SOLO=menu`), el apartado 4: el Administrador por sus
