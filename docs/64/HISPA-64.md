@@ -12953,6 +12953,7 @@ Lo mismo sale por la salida (el puerto serie) con «ACTUALIZAR: vigía: ...».
 |---|---|
 | `programas/instalar/vigia.c` (nuevo) | el vigía: cuándo mirar, el hijo sin privilegios, la firma y la serie, lo instalado, el aviso, lo guardado, `ACTUALIZAR mirar` |
 | `programas/instalar/actualizar.h` (nuevo) | lo de ACTUALIZAR que usa el vigía |
+| `programas/instalar/serie.c`, `prueba_serie.c` (nuevos) | la serie vista (la mayor de .SER y .SNU) y su prueba en el anfitrión |
 | `programas/instalar/actualizar.c` | `catalogo_de` (la firma y la lectura, sin red ni ventana), `pon_clave`, `pon_base`; `ultimo_fallo` (la red o el servidor); un 4xx no se reintenta; `--vigia` y `mirar` |
 | `programas/instalar/hazinstalar.sh` | vigia.c y avisa.o en ACTUALIZAR |
 | `programas/ventanas/avisos.c`, `avisos.h` | `sesion=1` (guardado hasta que entre alguien), `/ACTUALIZAR=--ventana` solo del sistema y por `avisos_sistema`, `/AJUSTES=actualizaciones` |
@@ -13025,6 +13026,31 @@ vigia.c tal cual): con «E\nX», con líneas falsas, llenando hasta el tope, con
 \r y con 5.000 octetos, sin errores y la razón limpia; el hijo que no acaba,
 parado a los 10 s (antes, para siempre). Después, `avisos_prueba` 25 bien y
 `pruebas_aviso.sh` en QEMU **14 bien, 0 mal** (otra vez).
+
+**B5, segunda vuelta** (Claude 1 comprobó los arreglos: B1 a B4, B6 y los
+informativos, bien; B5, a medias). En Hispa-64, **renombrar encima de un
+archivo que ya está no es atómico**: `vfs_renombra` borra primero el destino
+(`fs_borra`, vfs64.cas) y luego renombra (`fs_renombra`; `fat_renombra`, en
+fat64.cas, espera el destino ya borrado). Si se va la luz entre los dos,
+ACTUALIZA.SER no está (queda ACTUALIZA.SNU, entero: se escribe con fsync
+antes) y ACTUALIZAR leía la serie 0: sin el suelo contra la vuelta atrás.
+Ahora (`programas/instalar/serie.c`, nuevo, en ACTUALIZAR y en el vigía):
+
+- al leer la serie, la mayor de ACTUALIZA.SER y ACTUALIZA.SNU (`lee_serie`;
+  un .SNU vacío o cortado al escribirlo no cuenta: .SER sigue entero);
+- al escribirla, nunca menos que lo que ya haya en cualquiera de las dos;
+- el estado del vigía: si falta ACTUALIZA.AVI, el ACTUALIZA.AVI.nue.
+
+Probado en el anfitrión con `prueba_serie.c` (ASan y UBSan; `SIS=` una
+carpeta de prueba): **8 bien, 0 mal**. Incluye «falta .SER y está .SNU»
+(102, no 0), escribir una menor con ese .SNU (se queda 102), el .SNU vacío,
+con basura o menor (sigue .SER) y escribir una mayor (sube y el .SNU se va).
+`avisos_prueba`, 25 bien; `pruebas_aviso.sh` en QEMU, **14 bien, 0 mal**.
+
+**Pendiente, del núcleo**: el renombrar atómico de verdad en vfs64.cas y
+fat64.cas (cambiar la entrada del directorio de una vez, sin borrar antes el
+destino). No se ha tocado: es del núcleo, y lo de arriba ya basta para la
+serie y el estado del vigía.
 
 ### Lo que queda
 

@@ -155,6 +155,10 @@ static void lee_est(void)
 	uint8_t *d = lee_todo(AVI, &n);
 	char v[64];
 
+	/* ([B5] renombrar encima no es atómico en Hispa-64: si se fue la luz
+	 * entre borrar ACTUALIZA.AVI y renombrar, está el .nue, entero) */
+	if (!d)
+		d = lee_todo(AVI ".nue", &n);
 	memset(&est, 0, sizeof est);
 	if (!d)
 		return;
@@ -558,8 +562,8 @@ static char texto_por_avisar[400], lista_por_avisar[400];
  * hora (por si lo arreglan en el servidor) */
 static int mira(void)
 {
-	uint8_t *cat, *fir, *s;
-	size_t n, nf, m;
+	uint8_t *cat, *fir;
+	size_t n, nf;
 	char por_que[300], lista[400], texto[400];
 	uint64_t vista = 0, ser_sis = 0;
 	int r, k;
@@ -598,11 +602,7 @@ static int mira(void)
 		return 3;
 	}
 	/* la serie: ni más baja que la de ACTUALIZAR ni que la última vista aquí */
-	s = lee_todo(SIS "/ACTUALIZA.SER", &m);
-	if (s) {
-		ser_sis = strtoull((char *)s, NULL, 10);
-		free(s);
-	}
+	ser_sis = lee_serie();	/* ([B5] la mayor de ACTUALIZA.SER y ACTUALIZA.SNU) */
 	vista = ser_sis > est.serie ? ser_sis : est.serie;
 	if (serie < vista) {
 		apunta("MAL: la serie del catálogo baja (%llu < %llu): no se avisa de nada (¿alguien quiere volver a versiones viejas?)",

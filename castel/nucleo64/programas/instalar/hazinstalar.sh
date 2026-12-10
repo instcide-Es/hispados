@@ -49,6 +49,7 @@ if [ -f "$AQUI/actualizar.c" ]; then
     compila "$MC/monocypher.c" "$I/monocypher.o" -w
     compila "$MC/monocypher-ed25519.c" "$I/monocypher-ed25519.o" -w
     compila "$AQUI/vigia.c" "$I/vigia.o" -I"$R/terceros/curl/include" -DCURL_STATICLIB
+    compila "$AQUI/serie.c" "$I/serie.o"
     [ -f "$O/avisa.o" ] || { echo "hazinstalar: falta $O/avisa.o (hazventanas.sh)" >&2; exit 1; }
     # [etapa 13, AC-1] con la clave de prueba, en otro objeto (que se hace
     # siempre y se borra al acabar): el de verdad, actualizar.o, nunca la
@@ -62,7 +63,7 @@ if [ -f "$AQUI/actualizar.c" ]; then
       compila "$AQUI/actualizar.c" "$AO" -I"$R/terceros/curl/include" -I"$BR/inc" -I"$MC" -I"$R/castel/nucleo32" -DCURL_STATICLIB
     fi
     # shellcheck disable=SC2086
-    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/vigia.o" "$O/avisa.o" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
+    "$M" -static -o "$S/ACTUALIZAR" "$AO" "$I/vigia.o" "$I/serie.o" "$O/avisa.o" "$I/disco.o" "$I/ui.o" "$I/monocypher.o" "$I/monocypher-ed25519.o" "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" $COMUN -lm
     HECHOS="$HECHOS ACTUALIZAR"
     [ "$AO" = "$I/actualizar.o" ] || rm -f "$AO"
   fi

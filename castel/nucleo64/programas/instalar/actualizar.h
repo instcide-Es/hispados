@@ -9,7 +9,9 @@
 #include <stdint.h>
 
 #define MAX_PAQ 64
+#ifndef SIS
 #define SIS "/sistema"
+#endif
 /* [B4] lo más que se baja a la memoria: el catálogo y su firma */
 #define TOPE_CATALOGO (1024 * 1024)
 #define TOPE_FIRMA 4096
@@ -35,7 +37,9 @@ uint8_t *baja_mem(const char *archivo, size_t *n);
 int catalogo_de(uint8_t *cat, size_t n, const uint8_t *fir, size_t nf);
 int compara_versiones(const char *a, const char *b);
 int instalado(const char *nombre, char *ver, int cabe);
-int escribe_serie(uint64_t s);	/* [B5] ACTUALIZA.SER, atómico y comprobado */
+/* serie.c: [B5] la serie vista (la mayor de ACTUALIZA.SER y .SNU) y escribirla */
+uint64_t lee_serie(void);
+int escribe_serie(uint64_t s);
 
 /* vigia.c */
 int vigia_principal(const char *args);
