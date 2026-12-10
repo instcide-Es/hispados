@@ -25,11 +25,24 @@
 ;  le cambia el nombre (si se corta la luz en medio, al leer vale el .NUE).
 ;  Es el «aprender, no avisar»: lo que el usuario confirma (lo que abre), se
 ;  guarda y se aplica solo.
+;
+;  (AUDITORÍA A3, 10/12/2026) Esto corre en el NÚCLEO (el escritorio), que
+;  abre cualquier archivo, y BUSQUEDA.DAT lo escribe el usuario (está en sus
+;  ajustes): con una ruta puesta a mano se sabía si existe y cuánto mide
+;  cualquier archivo del disco (los de otro usuario, \HISPA\WIFI.INI, las
+;  llaves de SSH: salía en los resultados, o se «olvidaba», y su tamaño se
+;  guardaba en el .DAT). Ahora las rutas de lo aprendido solo valen
+;  (ruta_vale) si son de la unidad del sistema, de nombres cortos 8+3 (sin
+;  «.» ni «..» ni puntos o blancos a los lados, como las del índice) y de
+;  las carpetas del que ha entrado (con cuentas,
+;  \USUARIOS\<la suya> menos sus AJUSTES; sin cuentas, fuera de \HISPA), y
+;  si un programa suyo las podría leer (Permisos.usuario_puede_leer). Las
+;  demás no se cargan del .DAT, no se abren y no se guardan.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Busqueda
 
-    importar Tareas, Fat, Unidades, Usuario, Textos32, Mem32, Formato, Cuentas, Consola
+    importar Tareas, Fat, Unidades, Usuario, Textos32, Mem32, Formato, Cuentas, Consola, Permisos     ; (AUDITORÍA A3) Permisos: lo que puede leer el usuario
 
     ; ---- las clases de archivo (y las carpetas que se buscan, en «carpetas») ----
     público constante T_DOCUMENTO = 1
@@ -371,7 +384,13 @@ módulo Busqueda
                 trozo(t + 2, 4, apr[k].buscado, 24)
                 trozo(t + 2, 5, apr[k].ruta, MAX_RUTA)
                 trozo(t + 2, 6, apr[k].nombre, 40)
-                si apr[k].ruta[0] <> 0 y apr[k].veces > 0 entonces
+                si apr[k].ruta[0] <> 0 y apr[k].veces > 0 y no ruta_vale(apr[k].ruta) entonces
+                    ; (AUDITORÍA A3) una ruta que no es de sus carpetas (puesta a mano): ni se carga
+                    tomar_consola()
+                    escribir("busqueda: una ruta de BUSQUEDA.DAT que no es de las carpetas del usuario: no se mira\n")
+                    soltar_consola()
+                    apr[k].ruta[0] := 0
+                sino si apr[k].ruta[0] <> 0 y apr[k].veces > 0 entonces
                     apr[k].hay := cierto
                     si apr[k].cuándo >= apr_cuenta entonces apr_cuenta := apr[k].cuándo + 1 fin
                     k := k + 1
@@ -419,7 +438,7 @@ módulo Busqueda
     público función aprende(q: puntero a byte, ruta: puntero a byte, nombre: puntero a byte, clase: nat32)
         variable i, k, peor: nat32
         variable ql: arreglo [24] de byte
-        si q[0] = 0 o ruta[0] = 0 entonces devolver fin
+        si q[0] = 0 o ruta[0] = 0 o no ruta_vale(ruta) entonces devolver fin     ; (AUDITORÍA A3)
         mira_dat()
         a_llano(ql, q, 24)
         k := MAX_APRENDIDO
@@ -468,10 +487,82 @@ módulo Busqueda
         soltar_consola()
     fin
 
-    ; lo que mide el archivo (con su letra); 0xFFFFFFFF si no está
+    ; ¿empieza t por p, sin mirar mayúsculas?
+    función empieza_sin_caja(t: puntero a byte, p: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras p[i] <> 0 hacer
+            si mayúscula(t[i]) <> mayúscula(p[i]) entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; (AUDITORÍA A3) ¿es una ruta (con su letra) que el buscador puede mirar
+    ; en nombre de quien ha entrado? (arriba, en la cabecera, el porqué)
+    público función ruta_vale(ruta: puntero a byte): bool
+        variable u, i, n, nom, ext: nat32
+        variable c: byte
+        variable punto: bool
+        variable suya: arreglo [MAX_RUTA] de byte
+        si ruta[0] = 0 o ruta[1] <> ':' o ruta[2] <> '\\' entonces devolver falso fin
+        u := por_letra(ruta[0])
+        si u = NINGUNA o u >= MAX_UNIDADES o u <> del_sistema entonces devolver falso fin
+        ; cada trozo, un nombre corto de verdad (8+3, como los del índice): sin
+        ; «.» ni «..», sin «/», sin punto al final ni dos puntos, sin blancos a
+        ; los lados. (Tras DeepSeek: «AJUSTES.», «HISPA » o «. » son para la FAT
+        ; AJUSTES, HISPA y «.», y se colaban por las comparaciones de abajo)
+        i := 3
+        nom := 0
+        ext := 0
+        punto := falso
+        mientras ruta[i] <> 0 hacer
+            c := ruta[i]
+            si c = '\\' entonces
+                si nom = 0 o (punto y ext = 0) entonces devolver falso fin
+                nom := 0
+                ext := 0
+                punto := falso
+            sino si c = '.' entonces
+                si punto o nom = 0 entonces devolver falso fin
+                punto := cierto
+            sino
+                si c < 32 o c = 127 o c = '/' o c = ':' o c = '*' o c = '?' o c = '"' o c = '<' o c = '>' o c = '|' entonces devolver falso fin
+                si c = ' ' y (ruta[i - 1] = '\\' o ruta[i - 1] = '.' o ruta[i + 1] = '\\' o ruta[i + 1] = '.' o ruta[i + 1] = 0) entonces devolver falso fin
+                si punto entonces
+                    ext := ext + 1
+                    si ext > 3 entonces devolver falso fin
+                sino
+                    nom := nom + 1
+                    si nom > 8 entonces devolver falso fin
+                fin
+            fin
+            i := i + 1
+        fin
+        si nom = 0 o (punto y ext = 0) entonces devolver falso fin
+        si i >= MAX_RUTA entonces devolver falso fin
+        si documentos_de_sesión(suya, MAX_RUTA) entonces
+            ; con cuentas: dentro de \USUARIOS\<la suya>\, y no en sus AJUSTES
+            n := longitud(suya)
+            si n < 9 entonces devolver falso fin
+            suya[n - 8] := 0                    ; sin «DOCUMENT»: acaba en «\»
+            n := n - 8
+            si no empieza_sin_caja(dirección(ruta[2]), suya) entonces devolver falso fin
+            si empieza_sin_caja(dirección(ruta[2 + n]), "AJUSTES") y (ruta[2 + n + 7] = '\\' o ruta[2 + n + 7] = 0) entonces devolver falso fin
+        sino si hay_cuentas entonces
+            devolver falso                      ; con cuentas y nadie dentro (o sin carpeta): nada
+        sino
+            ; sin cuentas: lo que no sea de \HISPA
+            si empieza_sin_caja(dirección(ruta[2]), "\\HISPA") y (ruta[8] = '\\' o ruta[8] = 0) entonces devolver falso fin
+        fin
+        devolver usuario_puede_leer(sesión, u, dirección(ruta[2]))
+    fin
+
+    ; lo que mide el archivo (con su letra); 0xFFFFFFFF si no está (o si no
+    ; es de lo que el buscador puede mirar: AUDITORÍA A3)
     función tamaño_de(ruta: puntero a byte): nat32
         variable u, m, t: nat32
-        si ruta[0] = 0 o ruta[1] <> ':' entonces devolver 0xFFFFFFFF fin
+        si no ruta_vale(ruta) entonces devolver 0xFFFFFFFF fin
         u := por_letra(ruta[0])
         si u = NINGUNA entonces devolver 0xFFFFFFFF fin
         m := abrir_archivo(u, dirección(ruta[2]), PARA_LEER)

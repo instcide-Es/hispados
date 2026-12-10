@@ -686,6 +686,23 @@ módulo Permisos
         devolver falso
     fin
 
+    ; (AUDITORÍA A3, 10/12/2026) ¿podría leer esa ruta un programa cualquiera
+    ; del usuario uid (sin sello, sin modo administrador)? Para lo que el
+    ; NÚCLEO mira en el disco en nombre de quien ha entrado (el buscador del
+    ; menú Inicio, busqueda.cas): él corre sin permisos (puede_leer mira la
+    ; tarea que corre, y la del escritorio es del núcleo), así que tiene que
+    ; preguntarlo por el usuario. Ni apunta ni cuenta los denegados. Lo
+    ; dudoso (una ruta que no se puede resolver), no
+    público función usuario_puede_leer(uid: nat32, u: nat32, ruta: puntero a byte): bool
+        variable escriben, z, sello_u: nat32
+        variable secreto, solo, propio: bool
+        z := mira(u, ruta, escriben, secreto, solo, sello_u, propio)
+        si z = LIBRE o z = USUARIOS_RAÍZ entonces devolver cierto fin
+        si z = PROTEGIDA entonces devolver no secreto fin
+        si z = DE_USUARIO entonces devolver uid <> 0 y uid = escriben fin
+        devolver falso
+    fin
+
     ; (USUARIOS) ¿puede la tarea que corre lanzar el programa de esa ruta? El
     ; de la carpeta de otro usuario, no (lo demás, como siempre)
     público función puede_lanzar(u: nat32, ruta: puntero a byte): bool
