@@ -102,5 +102,11 @@ for a in "--marcadores h-nombres.pdf" "--campos h-campos3.pdf" "--campos h-campo
 done
 if [ $bien_h = 1 ]; then ok "(revisión) los PDF hostiles (un árbol de nombres y un formulario que son hijos de sí mismos) se abren sin colgarse"
 else ko "(revisión) los PDF hostiles:$mal_h"; fi
+# (revisión 10/12/2026) abrir y cerrar un PDF con formulario no pierde memoria
+# (antes, ~540 KB: los campos de form_lee)
+: > gl.txt
+ASAN_OPTIONS=detect_leaks=1 OFI_GUION=gl.txt OFI_VENTANA=1024x700 "$P" alta.pdf > "$T/gl.txt" 2>&1; rc=$?
+if [ $rc = 0 ] && ! grep -q "LeakSanitizer\|leaked" "$T/gl.txt" && [ -z "$(asan "$T/gl.txt")" ]; then ok "(revisión) abrir y cerrar el formulario no pierde memoria (LeakSanitizer)"
+else ko "(revisión) la memoria del formulario: código $rc, $(grep -m1 'SUMMARY' "$T/gl.txt")"; fi
 echo "== El Lector: $nok bien, $fail mal"
 [ $fail = 0 ]

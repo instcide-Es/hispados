@@ -211,6 +211,9 @@ static void cierra_doc(void)
 	caja = NULL;
 	giro_pag = NULL;
 	pag_y = NULL;
+	/* (revisión 10/12/2026) los campos (form_lee, de so_pide): antes no se
+	 * soltaban y cada PDF con formulario dejaba ~540 KB perdidos */
+	so_suelta(campos);
 	campos = NULL;
 	n_campos = n_pag = 0;
 	n_marc = 0;

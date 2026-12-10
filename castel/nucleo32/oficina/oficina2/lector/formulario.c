@@ -258,6 +258,9 @@ int form_lee(pdoc *d, campo_pdf **sal, int *n)
 	if (!af || !(fs = dic_r(d, af, "Fields")) || fs->t != O_ARREGLO || !fs->n)
 		return 0;
 	c = pide(sizeof *c * MAX_CAMPOS);
+	/* (revisión 10/12/2026) ya es de quien llama (y la suelta él con
+	 * so_suelta), aunque un objeto roto corte la lectura a medias */
+	*sal = c;
 	pila[0].a = fs;
 	pila[0].k = 0;
 	pila[0].num = 0;
