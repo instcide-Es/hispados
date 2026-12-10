@@ -1503,8 +1503,11 @@ módulo Admtareas
     ;     sistema a medio poner): nadie;
     ;   - sin cuentas (la memoria de arranque, el primer arranque) todos son
     ;     administradores: lo demás, como antes;
-    ;   - con cuentas, un administrador: lo demás (los servicios, pulsando
-    ;     dos veces);
+    ;   - con cuentas, un administrador: lo demás, pero lo que no es suyo de
+    ;     siempre (servicios, lo de otros, SSH, la consola remota, el modo
+    ;     administrador: pide_confirmar) con el modo administrador
+    ;     confirmado en la pantalla (confirma_y_termina, auditoría 10/12);
+    ;     sin cuentas, los servicios pulsando dos veces;
     ;   - un usuario normal: solo lo suyo (uid = el de la sesión) que no sea
     ;     un servicio, ni de una sesión de SSH, ni de la consola remota, ni
     ;     esté en modo administrador;
