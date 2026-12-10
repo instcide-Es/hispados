@@ -13018,8 +13018,10 @@ encendida». «Hacer una foto» (Espacio): un JPEG en Imágenes, «Foto
 AAAA-MM-DD HH.MM.SS.jpg» (el de la cámara tal cual; de una cámara sin MJPEG,
 se hace). «Grabar vídeo» (G) y «Parar»: un `.avi` en Vídeos, con las
 imágenes en JPEG (MJPG), su índice y el ritmo medido; sin sonido; hasta
-1,9 GB. Mientras graba, «● Grabando 0:07». Al cerrar la ventana, la cámara
-se apaga. Tres hilos (desde la prueba Camara-1, abajo): el de la cámara
+1,9 GB. Mientras graba, «● Grabando 0:07». «Apagar la cámara» (A) y
+«Encender la cámara» (Intro). «Espejo: sí» / «Espejo: no» (E): la imagen
+de la ventana, volteada como en un espejo (lo de serie; más abajo, «El
+espejo»). Al cerrar la ventana, la cámara se apaga. Tres hilos (desde la prueba Camara-1, abajo): el de la cámara
 recoge las tramas y las reparte; el que guarda escribe la foto y el vídeo
 (de una cola, sin cerrojos: el disco puede tardar); la ventana pinta y
 atiende, y descomprime para verlas a lo que dé el equipo: en uno lento se
@@ -13291,6 +13293,66 @@ sucesos por segundo del flujo isócrono no lo retrasan (van por el mismo
 anillo, que se vacía entero cada vez; 1 intervalo perdido de 711.598). Lo
 que sí se paraba era la ventana de la Cámara (la causa 2), y con ella sus
 botones.
+
+### El espejo (Camara-3, 10/12/2026)
+
+Carlos, con la Camara-2 en el ASUS: «Para la cámara hay que hacer efecto
+espejo. Si pongo la cabeza a la derecha de la pantalla no se vea a la
+izquierda». La cámara da la imagen como la ve ella (como le ven a uno los
+demás); lo que se espera al mirarse es un espejo, y es lo que hacen todos
+los sistemas (Windows, macOS, Android, las videollamadas). Ahora:
+
+- **La vista va en espejo, de serie**: la ventana voltea de izquierda a
+  derecha la imagen que pinta (`voltea_si_toca`, en el hilo de la ventana,
+  una vez por imagen descomprimida: 640 × 480 cambios de sitio, nada al
+  lado de descomprimirla). El hilo de la cámara y el que guarda no se
+  enteran: nada de lo de Camara-2 (grabar sin cortes) se toca.
+- **El botón «Espejo: sí (E)» / «Espejo: no (E)»**, en una segunda fila
+  (con el de la poca luz): dice cómo está, con la palabra. Se guarda en
+  `.config/camara.txt` (`espejo=si` / `espejo=no`, junto a `poca_luz=`; lo
+  escriben dos hilos, con su cerrojo, y siempre las dos líneas) y la
+  próxima vez sale como se dejó. La tecla E era antes encender y apagar
+  (sin decirlo en el botón): ahora es «Apagar la cámara (A)» y, apagada,
+  Intro la enciende.
+- **La foto y el vídeo se guardan sin voltear**, como le ven a uno los
+  demás (como Windows y Android): el texto se lee al derecho y lo que está
+  a la izquierda de uno sale a su izquierda en la foto. Abajo lo dice:
+  «Aquí se ve como en un espejo. Las fotos y los vídeos se guardan como le
+  ven los demás.» No hay ajuste de «guardar también en espejo»: en la foto
+  sería fácil (descomprimir, voltear y comprimir otra vez, en el hilo que
+  guarda), pero en el vídeo habría que comprimir otra vez cada imagen
+  (MJPEG no tiene forma de decir «voltéala» que entiendan los
+  reproductores), con lo que tarda, y que la foto y el vídeo se guardaran
+  distinto sería más lío que ayuda. La foto sigue siendo, octeto a octeto,
+  la imagen de la cámara.
+
+Cómo se ha probado: las tramas de la cámara de mentira (`MCAMARA tramas`)
+llevan arriba a la izquierda un cuadrado magenta puro (ningún otro punto de
+las tramas ni del escritorio es así), y `programas/camara/marca.py` dice en
+qué lado de un pantallazo o de una foto está.
+- `pruebas_camara64.sh` (Linux, con su guion): en la vista, la marca sale a
+  la derecha; con E, a la izquierda; otra vez abierta, se acuerda (sin
+  espejo) y E lo pone; `.config/camara.txt` dice `espejo=si`; y la foto
+  hecha con el espejo puesto es la imagen de la cámara tal cual, con la
+  marca a la izquierda (ffmpeg la descomprime).
+- `capturas_camara64.sh` (QEMU, el escritorio de verdad): con la ventana
+  en el centro de la pantalla, la marca sale en la mitad derecha y, con E,
+  en la izquierda; y la foto hecha antes de grabar con la casa en el disco
+  lento, sacada luego de la casa, con la marca a la izquierda.
+- La memoria Camara-3 entera en QEMU (como la usará Carlos, por UEFI, la
+  primera entrada; con la cámara de mentira con poca luz y tramas de 60 KB):
+  encendida, la marca a la derecha; la foto; E, a la izquierda; grabar; en
+  la casa, la foto y la primera imagen del vídeo con la marca a la
+  izquierda (sin voltear); arrancada otra vez, la Cámara sale sin espejo
+  (se acordaba) y E lo pone; y el teclado español en el Bloc de notas.
+- En el PC de Albinyana (QEMU 10.2 con KVM): `pruebas_camara64.sh`, **52
+  bien, 0 mal**; `capturas_camara64.sh`, **10 bien, 0 mal** (el disco
+  lento, igual que antes: 186 imágenes en 466 casillas, el puntero movido
+  en 37 de 37 pantallazos, la casa cerrada bien).
+
+La memoria es `Pruebas/Pendientes/ASUS-GL553V/Camara-3/`. Lleva lo de
+siempre: a la de Camara-2 se le colaron, en `\boot\prog`, las pruebas de las
+bibliotecas de Ladybird (MCXX, MICU, MSKIA...), que la cámara no usa.
 
 ### Lo que NO está probado
 
