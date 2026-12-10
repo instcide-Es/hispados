@@ -13282,12 +13282,38 @@ Los «1967 octetos» de los hijos frente a los 1915 entregados no eran un
 corte: el núcleo da las rutas con el relleno de los nombres (`\_SB_`) y al
 driver van sin él.
 
+### Lo que enseñó la prueba 4 del Asus: un solo procesador, de verdad
+
+Con la memoria y los `_DSM`, el driver puso a la vista la BAR 3 y acabó en
+«PARADO: fallo de memoria en +F9640h (dirección 0)». Mirado ese sitio: el
+driver lleva una cuenta **por procesador** de «estoy dentro de una
+interrupción o un DPC»; si la ve distinta de cero busca su estado de
+interrupción y lo usa sin mirar si lo hay. Al driver se le dice que hay un
+procesador, pero corría en varios hilos a la vez (el del arranque, el de los
+DPC y el que llama a su rutina de interrupción cada milisegundo, ya durante
+`StartDevice`): el hilo del arranque veía la cuenta de otro. En Windows, con
+un procesador, lo que corre con el IRQL en 2 o más corre solo. Ahora aquí
+también: quien sube a 2 o más toma «el procesador» (`nt_pon_irql`) y lo
+suelta al bajar. Es lo más probable, no lo seguro: sin la tarjeta no se
+puede repetir. Lo que NO se imita: una interrupción no corta a quien ya
+está con el IRQL en 2 (espera a que baje); un driver que, con el IRQL
+alto, espere algo que solo llega por su interrupción se quedaría esperando
+(saldría «SE HA PASADO EL TIEMPO»).
+
+De paso: `NtQuerySystemInformation` de la clase 11 (los módulos cargados:
+el núcleo, la HAL, dxgkrnl y el propio driver con su sitio de verdad), las
+cuatro `IoWMI...` (contestan `STATUS_WMI_GUID_NOT_FOUND`), la MDL de las
+páginas sale de la arena (el driver la suelta con `ExFreePool`) y el cuarto
+argumento de `_DSM` son siempre octetos sueltos, mida lo que mida (el «Size»
+de la cabecera, que el driver deja corto, no se mira).
+
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
 `Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
 misma con el ACPI de la tarjeta, tras el resultado de la primera; y
 `WDDM-NVIDIA-3/`, con los hijos de ACPI como los da Windows, tras el de la
-segunda; y `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`): Hispa-64 desde la
+segunda; `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`; y
+`WDDM-NVIDIA-5/`, con un solo procesador de verdad): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
