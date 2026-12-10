@@ -1216,6 +1216,7 @@ int dm_ejecuta(const dm_consulta *q, dm_resultado *r)
 			int nc = r->cabe ? r->cabe * 2 : 256;
 			i64 *id = realloc(r->id, (size_t)nc * sizeof *id);
 			char **v;
+			double *nu;
 
 			if (!id)
 				break;
@@ -1224,11 +1225,21 @@ int dm_ejecuta(const dm_consulta *q, dm_resultado *r)
 			if (!v)
 				break;
 			r->v = v;
+			nu = realloc(r->num, (size_t)nc * r->t.n * sizeof *nu);
+			if (!nu)
+				break;
+			r->num = nu;
 			r->cabe = nc;
 		}
 		r->id[r->n] = sqlite3_column_int64(st, 0);
-		for (i = 0; i < r->t.n; i++)
-			r->v[(size_t)r->n * r->t.n + i] = formatea(r->t.c[i].tipo, st, i + 1);
+		for (i = 0; i < r->t.n; i++) {
+			size_t k = (size_t)r->n * r->t.n + i;
+			int tp = r->t.c[i].tipo, ty = sqlite3_column_type(st, i + 1);
+
+			r->v[k] = formatea(tp, st, i + 1);
+			/* (revisión 10/12/2026) el valor, aparte de lo que se ve */
+			r->num[k] = (tp == TC_NUMERO || tp == TC_MONEDA) && (ty == SQLITE_INTEGER || ty == SQLITE_FLOAT) ? sqlite3_column_double(st, i + 1) : NAN;
+		}
 		r->n++;
 	}
 	sqlite3_finalize(st);
@@ -1243,6 +1254,7 @@ void dm_suelta(dm_resultado *r)
 		for (i = 0; i < (size_t)r->n * r->t.n; i++)
 			free(r->v[i]);
 	free(r->v);
+	free(r->num);
 	free(r->id);
 	memset(r, 0, sizeof *r);
 }
@@ -1252,6 +1264,43 @@ const char *dm_celda(const dm_resultado *r, int fila, int campo)
 	if (fila < 0 || fila >= r->n || campo < 0 || campo >= r->t.n)
 		return "";
 	return r->v[(size_t)fila * r->t.n + campo];
+}
+
+/* (revisión 10/12/2026) lo que se ve no se vuelve a leer: «1.234» (mil
+ * doscientos treinta y cuatro, con el punto de los millares) dm_lee_numero
+ * lo lee como 1,234 (el punto de fuera), así que F2 + Intro cambiaba el dato
+ * y los totales del informe sumaban mal. El valor va aparte (r->num) */
+int dm_celda_numero(const dm_resultado *r, int fila, int campo, double *v)
+{
+	double x;
+
+	if (fila < 0 || fila >= r->n || campo < 0 || campo >= r->t.n || !r->num)
+		return 0;
+	x = r->num[(size_t)fila * r->t.n + campo];
+	if (isnan(x))
+		return 0;
+	*v = x;
+	return 1;
+}
+
+void dm_celda_editable(const dm_resultado *r, int fila, int campo, char *d, u32 cabe)
+{
+	double x;
+
+	if (!cabe)
+		return;
+	if (dm_celda_numero(r, fila, campo, &x)) {
+		/* sin millares, con la coma, y todas sus cifras: lo que vuelve a dar
+		 * el mismo número al leerlo («1234,5», «-0,125», «1e+20») */
+		char t[64], *p;
+
+		snprintf(t, sizeof t, "%.15g", x);
+		if ((p = strchr(t, '.')))
+			*p = ',';
+		copia(d, t, cabe);
+		return;
+	}
+	copia(d, dm_celda(r, fila, campo), cabe);
 }
 
 /* ---- deshacer: los cambios de los registros, con lo de antes y lo de después ---- */

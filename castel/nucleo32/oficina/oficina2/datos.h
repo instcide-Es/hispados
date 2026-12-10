@@ -64,6 +64,7 @@ typedef struct {
 	int n, cabe;
 	i64 *id;		/* el rowid de cada uno */
 	char **v;		/* n × t.n textos (ya con su formato) */
+	double *num;		/* n × t.n: el valor de los números y las cantidades (NAN si no lo es) */
 } dm_resultado;
 
 /* ---- la base ---- */
@@ -94,6 +95,12 @@ int dm_borra_tabla(const char *tabla);
 int dm_ejecuta(const dm_consulta *q, dm_resultado *r);	/* 0 si va bien */
 void dm_suelta(dm_resultado *r);
 const char *dm_celda(const dm_resultado *r, int fila, int campo);
+/* el número de una celda de número o cantidad (1; 0 si no lo es o está
+ * vacía), el de la base: nunca el texto formateado, que no se vuelve a leer */
+int dm_celda_numero(const dm_resultado *r, int fila, int campo, double *v);
+/* lo de una celda para cambiarlo (F2): los números, sin millares y con la
+ * coma («1234,5»); lo demás, lo que se ve */
+void dm_celda_editable(const dm_resultado *r, int fila, int campo, char *d, u32 cabe);
 /* lo escrito por el usuario («1.234,5», «4/12/26», «sí») al campo; 0 si
  * va bien (si no, en *error por qué: «no es una fecha») */
 int dm_pon_valor(const char *tabla, i64 id, const char *campo, const char *texto, const char **error);

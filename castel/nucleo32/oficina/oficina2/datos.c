@@ -2154,10 +2154,12 @@ static void tecla(const so_suceso *s)
 		return;
 	case SO_T_F2:
 		if (D.vista != V_ESTRUCTURA && D.col < D.r.t.n) {
-			const char *v = D.fila < D.r.n ? dm_celda(&D.r, D.fila, D.col) : "";
 			char b[512];
 
-			copia(b, v, sizeof b);
+			/* (revisión 10/12/2026) los números, su valor («1234», no «1.234») */
+			b[0] = 0;
+			if (D.fila < D.r.n)
+				dm_celda_editable(&D.r, D.fila, D.col, b, sizeof b);
 			/* (las cantidades, sin el «€»; el menos, el de siempre) */
 			if (D.r.t.c[D.col].tipo == TC_MONEDA && largo(b) > 4 && iguales(b + largo(b) - 4, " €"))
 				b[largo(b) - 4] = 0;

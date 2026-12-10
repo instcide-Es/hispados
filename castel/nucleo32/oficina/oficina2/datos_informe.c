@@ -173,7 +173,7 @@ static int compara_grupo(const void *a, const void *b)
 
 	if (orden_num) {
 		double u = 0, v = 0;
-		int hu = dm_lee_numero(x, &u), hv = dm_lee_numero(y, &v);
+		int hu = dm_celda_numero(orden_r, i, orden_c, &u), hv = dm_celda_numero(orden_r, j, orden_c, &v);
 
 		r = hu != hv ? hv - hu : u < v ? -1 : u > v;
 	} else {
@@ -216,7 +216,7 @@ static void totales(inf_t *f, const dm_resultado *r, const int *idx, int de, int
 			double s = 0, x;
 
 			for (k = de; k < a; k++)
-				if (dm_lee_numero(dm_celda(r, idx[k], i), &x))
+				if (dm_celda_numero(r, idx[k], i, &x))	/* (revisión 10/12/2026: el valor, no «1.234» leído otra vez) */
 					s += x;
 			suma_txt(f->t, i, s, txt[i], sizeof txt[i]);
 		}

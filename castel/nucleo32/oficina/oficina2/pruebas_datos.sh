@@ -255,6 +255,18 @@ n1=$(lim "$D" --tablas nulos.sqlite 2>&1); n2=$(lim "$D" --consulta nulos.sqlite
 if grep -q "^T (1): a=Texto" <<< "$n1" && grep -q "consulta q" <<< "$n1" && ! grep -q -E 'Sanitizer|runtime error' <<< "$n1$n2"; then
   ok "(revisión) una base con consultas guardadas a NULL se abre (sin leer de NULL)"
 else ko "(revisión) las consultas a NULL: $(head -c 300 <<< "$n1$n2" | paste -sd '|')"; fi
+# (revisión 10/12/2026) 1234 se ve «1.234»: F2 + Intro no lo cambia (antes
+# quedaba 1,234) y el total del informe es 2.234 (antes 2,234)
+rm -f num.sqlite; printf 'Cantidad;Precio\n1234;1234,5\n1000;2\n' > num.csv
+lim "$D" --csv-a-base num.csv num.sqlite T > /dev/null 2>&1
+printf 'tecla f2\ntecla ret\npasa 1\n' > gnum.txt
+OFI_GUION=$T/w/gnum.txt OFI_VENTANA=1024x700 lim "$D" num.sqlite > vnum.txt 2>&1
+c=$(lim "$D" --consulta num.sqlite T 2>&1 | sed -n 2p | cut -f1)
+lim "$D" --informe num.sqlite T num.pdf --totales > /dev/null 2>&1
+tot=$(pdftotext -layout num.pdf - 2> /dev/null | grep -E '^ +[0-9.,]+ +[0-9.,]+ *$' | tail -1 | tr -s ' ')
+if [ "$c" = "1.234" ] && [ "$tot" = " 2.234 1.236,5" ] && grep -q "celda 1,1 (Cantidad) = «1.234»" vnum.txt && [ -z "$(asan vnum.txt)" ]; then
+  ok "(revisión) F2 + Intro en «1.234» lo deja en 1234 y el total del informe suma los valores (2.234)"
+else ko "(revisión) los números al cambiarlos: «$c», total «$tot»$(asan vnum.txt)"; fi
 png $(cd "$T/cap" && ls d-*.ppm | sed 's/\.ppm$//')
 echo "  (las capturas: $T/png)"
 echo "== Datos: $nok bien, $fail mal"
