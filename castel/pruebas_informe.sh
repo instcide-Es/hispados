@@ -127,6 +127,10 @@ a = ["Hispa-Pentium: el registro del arranque (de prueba)",
      "usb: 0627:0001 número de serie ABC123",
      "usb: 0627:0001 lo enchufa Biblio2 en PORTATIL-DE-MARIA, y Carlos lo mira",
      "usb: 0627:0001 <script>alert(1)</script> <?php system('id'); ?>",
+     "usb: 0627:0001 cuentas carlos2, Carlos1985, carlosPC, PCcarlos y 2carlos",
+     "usb: 0627:0001 correos carlos.sanz@gmail.com, carlosgarcia@x.es y maria.lopez@empresa.es.",
+     "usb: 0627:0001 IPv6 2a02:9130:1234::1, fe80::1 y fd00::5; hora 12:30:45",
+     "usb: 0627:0001 MAC 001A2B3C4D5E, 001a.2b3c.4d5e y 00-1a-2b-3c-4d-5e",
      "una línea que no toca a nada"]
 open(Y + '/ARRANQUE.TXT', 'wb').write(('\r\n'.join(a) + '\r\n').encode('cp437'))
 w = ["wifi: Hispa-Pentium WIFI.BIN (de prueba)",
@@ -181,11 +185,23 @@ PY
     "^       ARRANQUE.TXT: usb: 0627:0001 MAC 52:54:00:xx:xx:xx$" "^       ARRANQUE.TXT: usb: 0627:0001 se conecta a la red «(quitado)»$" \
     "^       ARRANQUE.TXT: usb: 0627:0001 lo enchufa (nombre) en (nombre), y (nombre) lo mira$" "^       ARRANQUE.TXT: usb: 0627:0001 (script)alert(1)(/script) (?php system('id'); ?)$" \
     "^       WIFI.LOG: wifi: la tarjeta 0627:0001 ve «(quitado)» BSSID 11:22:33:xx:xx:xx a -40 dBm$"
+  # (0.8.23) el nombre pegado a cifras o a mayúsculas; los correos, enteros;
+  # las IPv6 públicas (las locales y la hora, no); la MAC en todas sus formas
+  mira "(0.8.23) y también: el nombre pegado a cifras o mayúsculas (carlos2, carlosPC, PCcarlos...), los correos enteros, la IPv6 pública (la de enlace local, la privada y la hora, no) y la MAC sin separar, con puntos y con guiones" \
+    "^       ARRANQUE.TXT: usb: 0627:0001 cuentas (nombre)2, (nombre)1985, (nombre)PC, PC(nombre) y 2(nombre)$" \
+    "^       ARRANQUE.TXT: usb: 0627:0001 correos (correo), (correo) y (correo)\.$" \
+    "^       ARRANQUE.TXT: usb: 0627:0001 IPv6 (IP pública), fe80::1 y fd00::5; hora 12:30:45$" \
+    "^       ARRANQUE.TXT: usb: 0627:0001 MAC 001A2Bxxxxxx, 001a\.2bxx\.xxxx y 00-1a-2b-xx-xx-xx$"
   mira "por HTTPS (TLS 1.2, con la raíz de prueba), al servidor de prueba: ENVIADO con su número; la segunda vez, el tope (429); y a otro de 2 KB como mucho, demasiado grande (413): NO ENVIADO, con el motivo en llano" \
     "^disposit: informe: ENVIADO (número de informe 20[0-9]\{6\}-[0-9]\{6\}-[0-9A-F]\{4\})$" \
     "^disposit: informe: NO ENVIADO: el servidor lo rechaza: desde esta conexión ya se han mandado 1 informes hoy; pruebe mañana (429)$" \
     "^disposit: informe: NO ENVIADO: el servidor lo rechaza: el informe es demasiado grande (2 KB como mucho) (413)$" \
     "^Copia guardada en C:.USUARIOS.BIBLIO2.DOCUMENT.INFDISP.TXT (para mandarla a mano, si hace falta)\.$"
+  # (0.8.23, B9) a un servidor http (el tercero): se avisa de que va sin cifrar, y solo esa vez
+  mira "(0.8.23) con /SERVIDOR=http://...: avisa de que el informe iría SIN CIFRAR" \
+    "^OJO: ese servidor no es https: el informe iría SIN CIFRAR (cualquiera en el camino podría leerlo)\.$"
+  if [ "$(grep -c '^OJO: ese servidor no es https' $S)" = 1 ]; then ok "(0.8.23) y solo con el servidor http (con los https, no)"
+  else ko "(0.8.23) el aviso de «sin cifrar» sale $(grep -c '^OJO: ese servidor no es https' $S) veces (tiene que ser 1)"; fi
   f=$(ls $I/a/datos/informes/*.TXT 2> /dev/null | head -n 1)
   saca $Y/e.img USUARIOS/BIBLIO2/DOCUMENT/INFDISP.TXT $Y/copia.txt
   # (0.8.15) la copia es la del último envío (aquí, el tercero: el 413) y el
@@ -201,7 +217,8 @@ PY
   f="$f $Y/vista.txt"
   local malo=
   for p in SERIE-SECRETA 'PLACA-SECRETA' 'INVENTARIO-7' 'SKU-SECRETO' '12345678-90ab' '1234567890ABCDEF' '567890abcdef' 'MSDM' 'hunter2' 'Secreto99' 'RedDeMaria' \
-           'SSID RedDe' '44:55:66' 'AB:CD:EF' '85\.10\.20\.30' 'CARTA\.TXT' 'BIBLIO2\\DOCUMENT' 'Biblio2' 'Carlos' 'Maria' 'PORTATIL-DE' '<' 'número de serie ABC'; do
+           'SSID RedDe' '44:55:66' 'AB:CD:EF' '85\.10\.20\.30' 'CARTA\.TXT' 'BIBLIO2\\DOCUMENT' 'Biblio2' 'Carlos' 'Maria' 'PORTATIL-DE' '<' 'número de serie ABC' \
+           '3C4D5E' '3c\.4d5e' '3c-4d-5e' '2a02:9130' 'gmail' 'empresa\.es' 'lopez'; do
     if grep -q -i -- "$p" $f; then malo="$malo «$p»"; fi
   done
   if [ -z "$malo" ] && [ -s $Y/vista.txt ]; then

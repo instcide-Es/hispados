@@ -1122,6 +1122,178 @@ módulo UDisposi
         devolver (c >= 'a' y c <= 'z') o (c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c >= 128
     fin
 
+    función es_mayús(c: byte): bool
+        devolver c >= 'A' y c <= 'Z'
+    fin
+
+    función es_minús(c: byte): bool
+        devolver c >= 'a' y c <= 'z'
+    fin
+
+    ; (0.8.23) ¿una MAC «hhhh.hhhh.hhhh» (la forma de Cisco) en t[i]?
+    función es_mac_puntos(t: puntero a byte, i: nat32): bool
+        variable k: nat32
+        para k desde 0 hasta 13 hacer
+            si t[i + k] = 0 entonces devolver falso fin
+        fin
+        si i > 0 y (de_palabra(t[i - 1]) o t[i - 1] = '.') entonces devolver falso fin
+        para k desde 0 hasta 13 hacer
+            si k = 4 o k = 9 entonces
+                si t[i + k] <> '.' entonces devolver falso fin
+            sino si no es_hex(t[i + k]) entonces
+                devolver falso
+            fin
+        fin
+        si de_palabra(t[i + 14]) entonces devolver falso fin
+        si t[i + 14] = '.' y de_palabra(t[i + 15]) entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; (0.8.23) ¿una MAC sin separar (doce cifras hexadecimales seguidas,
+    ; solas: ni pegadas a otra letra o cifra) en t[i]? Un número de doce
+    ; cifras también lo parece: se tapa igual (pierde sus 6 últimas cifras,
+    ; nada más)
+    función es_mac_seguida(t: puntero a byte, i: nat32): bool
+        variable k: nat32
+        si i > 0 y de_palabra(t[i - 1]) entonces devolver falso fin
+        para k desde 0 hasta 11 hacer
+            si no es_hex(t[i + k]) entonces devolver falso fin       ; (el 0 del final no es hex: no se pasa de él)
+        fin
+        si de_palabra(t[i + 12]) entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; (0.8.23) ¿una IPv6 en t[i]? Su largo (0: no). Grupos de 1 a 4 cifras
+    ; hexadecimales separados por «:», con un «::» (y al menos dos grupos) o
+    ; con los 8 grupos: así ni la hora (12:30:45) ni un identificador USB
+    ; (0627:0001) pasan por una. Las que empiezan por «::» (::1, ::ffff:...)
+    ; no se miran aquí: son de la propia máquina (y la IPv4 de detrás, si la
+    ; lleva, la mira es_ip).
+    función es_ip6(t: puntero a byte, i: nat32): nat32
+        variable j, grupos, cifras, dobles, sep: nat32
+        si i > 0 y de_palabra(t[i - 1]) entonces devolver 0 fin
+        j := i
+        grupos := 0
+        dobles := 0
+        sep := 0
+        mientras cierto hacer
+            cifras := 0
+            mientras es_hex(t[j]) y cifras < 5 hacer
+                j := j + 1
+                cifras := cifras + 1
+            fin
+            si cifras > 4 entonces devolver 0 fin
+            si cifras = 0 entonces
+                ; (un «:» suelto al final no es de la dirección; un «::», sí: «2a02:db8::»)
+                si sep = 1 entonces j := j - 1 fin
+                romper
+            fin
+            grupos := grupos + 1
+            si grupos > 8 entonces devolver 0 fin
+            si t[j] <> ':' entonces romper fin
+            si t[j + 1] = ':' entonces
+                dobles := dobles + 1
+                sep := 2
+                j := j + 2
+            sino
+                sep := 1
+                j := j + 1
+            fin
+        fin
+        si dobles > 1 entonces devolver 0 fin
+        si dobles = 0 y grupos <> 8 entonces devolver 0 fin
+        si dobles = 1 y grupos < 2 entonces devolver 0 fin
+        si de_palabra(t[j]) entonces devolver 0 fin
+        devolver j - i
+    fin
+
+    ; (0.8.23) ¿es de las que no dicen dónde está nadie (la IPv6 de t[i])? Las
+    ; de enlace local (fe80::/10), las privadas (fc00::/7), las de grupo
+    ; (ff00::/8) y las que empiezan por 0 (::1 escrita entera)
+    función ip6_privada(t: puntero a byte, i: nat32): bool
+        variable v: nat32
+        v := 0
+        mientras es_hex(t[i]) hacer
+            si es_díg(t[i]) entonces
+                v := v * 16 + nat32(t[i] - '0')
+            sino
+                v := v * 16 + nat32(minúscula(t[i]) - 'a') + 10
+            fin
+            i := i + 1
+        fin
+        devolver v = 0 o (v yb 0xFFC0) = 0xFE80 o (v yb 0xFE00) = 0xFC00 o (v yb 0xFF00) = 0xFF00
+    fin
+
+    ; (0.8.23) ¿letra o cifra de una dirección de correo (antes de la @)?
+    función de_correo(c: byte): bool
+        devolver (c >= 'a' y c <= 'z') o (c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c = '.' o c = '_' o c = '-' o c = '+' o c = '%'
+    fin
+
+    ; (0.8.23) ¿del nombre de un dominio (detrás de la @)?
+    función de_dominio(c: byte): bool
+        devolver (c >= 'a' y c <= 'z') o (c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c = '.' o c = '-'
+    fin
+
+    ; (0.8.23) cambia en sa cada dirección de correo («algo@dominio.es»)
+    ; ENTERA por «(correo)»: antes solo se tapaba lo que fuera el nombre de un
+    ; usuario (de «carlos.sanz@gmail.com» salía «(nombre).sanz@gmail.com») y
+    ; el resto de la dirección iba tal cual
+    función quita_correos()
+        variable i, j, a, b, k: nat32
+        variable punto: bool
+        i := 0
+        j := 0
+        mientras sa[i] <> 0 y j < 500 hacer
+            si sa[i] = '@' y j > 0 y de_correo(sx[j - 1]) entonces
+                ; el dominio: hasta lo que no es de él (sin el punto del final de la frase)
+                b := i + 1
+                mientras de_dominio(sa[b]) hacer b := b + 1 fin
+                mientras b > i + 1 y sa[b - 1] = '.' hacer b := b - 1 fin
+                punto := falso
+                si b >= i + 4 entonces
+                    para k desde i + 2 hasta b - 2 hacer
+                        si sa[k] = '.' entonces punto := cierto fin
+                    fin
+                fin
+                si b >= i + 4 y punto entonces
+                    ; lo de antes de la @, ya copiado: fuera
+                    a := j
+                    mientras a > 0 y de_correo(sx[a - 1]) hacer a := a - 1 fin
+                    sx[a] := 0
+                    concatenar(sx, "(correo)")
+                    j := a + 8
+                    i := b
+                sino
+                    sx[j] := sa[i]
+                    j := j + 1
+                    i := i + 1
+                fin
+            sino
+                sx[j] := sa[i]
+                j := j + 1
+                i := i + 1
+            fin
+        fin
+        sx[j] := 0
+        Textos32.copiar(sa, sx)
+    fin
+
+    ; (0.8.23) ¿hay corte de palabra entre las letras a y b (seguidas)? Sí si
+    ; una de las dos no es letra ni cifra; entre una letra y una cifra
+    ; («carlos2», «2carlos»); y de minúscula a mayúscula («carlosPC»,
+    ; «miCarlos»). De mayúscula a minúscula solo cuenta si «antes» (la letra de
+    ; antes de a) también es mayúscula («PCcarlos», pero no «Lana»: es la
+    ; mayúscula del principio de una palabra) y lo mismo, mirando al revés, a
+    ; la derecha (el que llama pone en «antes» la letra que toca)
+    función corte(antes: byte, a: byte, b: byte): bool
+        si no de_palabra(a) o no de_palabra(b) entonces devolver cierto fin
+        si es_díg(a) y no es_díg(b) entonces devolver cierto fin
+        si no es_díg(a) y es_díg(b) entonces devolver cierto fin
+        si es_minús(a) y es_mayús(b) entonces devolver cierto fin
+        si es_mayús(a) y es_minús(b) y es_mayús(antes) entonces devolver cierto fin
+        devolver falso
+    fin
+
     ; (0.8.21) los nombres que no se tapan aunque el equipo o el usuario se
     ; llamen así: son palabras del propio sistema, y taparlas no esconde nada
     ; y deja el informe ilegible (en el TravelMate, con el equipo o el usuario
@@ -1132,11 +1304,24 @@ módulo UDisposi
 
     ; cambia en sa cada uno de los nombres de «ocultar» (sin mirar la caja) por
     ; «(nombre)»: (0.8.21) solo la palabra entera (no un trozo de otra) y nunca
-    ; las palabras del sistema
+    ; las palabras del sistema.
+    ; (0.8.23) «Palabra entera» quiere decir ahora: con un corte de palabra
+    ; (corte) a cada lado. Así también se tapa el nombre pegado a cifras o a
+    ; mayúsculas, como se escriben las cuentas y los equipos: «carlos2»,
+    ; «carlos1985», «2carlos», «carlosPC», «PCcarlos», «miCarlos» (sale
+    ; «(nombre)2», «PC(nombre)»...). Lo que NO se tapa, a propósito: el nombre
+    ; en medio de una palabra corriente, pegado por los dos lados (o por uno)
+    ; a letras de la misma caja: «mañana», «banana» o «Lana» con un usuario
+    ; «ana», «mariano» con «maria», «carlosgarcia» todo junto. Taparlo
+    ; estropearía las palabras normales del informe (con «ana», media
+    ; lengua) y lo que se esconde es poco: esas palabras no son el nombre. Las
+    ; direcciones de correo, aunque lleven el nombre así, se tapan enteras
+    ; antes (quita_correos).
     función quita_nombres()
         variable k, i, j, n, desde_: nat32
         variable p: puntero a byte
         variable entera: bool
+        variable antes: byte
         para k desde 1 hasta n_ocultar hacer
             n := longitud(ocultar[k - 1])
             si n = 0 o del_sistema_es(ocultar[k - 1]) entonces seguir fin
@@ -1147,9 +1332,16 @@ módulo UDisposi
                 i := nat32(p) - nat32(dirección(sm[0]))
                 entera := cierto
                 si i > 0 entonces
-                    si de_palabra(sa[i - 1]) entonces entera := falso fin
+                    antes := ' '
+                    si i > 1 entonces antes := sa[i - 2] fin
+                    si no corte(antes, sa[i - 1], sa[i]) entonces entera := falso fin
                 fin
-                si de_palabra(sa[i + n]) entonces entera := falso fin
+                ; (a la derecha, mirando al revés: de la última del nombre a la de detrás)
+                si sa[i + n] <> 0 y no corte(sa[i + n - 2], sa[i + n - 1], sa[i + n]) entonces
+                    ; corte() mira «de mayúscula a minúscula» con la de antes; aquí,
+                    ; «CARLOSpc»: las dos últimas del nombre, mayúsculas, y detrás una minúscula
+                    entera := falso
+                fin
                 si entera entonces
                     j := 0
                     mientras j < i hacer
@@ -1200,6 +1392,34 @@ módulo UDisposi
                 sa[j + 8] := 'x'
                 j := j + 9
                 i := i + 17
+            sino si es_hex(c) y es_mac_puntos(t, i) entonces
+                ; (0.8.23) «001a.2b3c.4d5e» -> «001a.2bxx.xxxx» (el fabricante, como en las otras)
+                para k desde 0 hasta 6 hacer sa[j + k] := t[i + k] fin
+                Textos32.copiar(dirección(sa[j + 7]), "xx.xxxx")
+                j := j + 14
+                i := i + 14
+            sino si es_hex(c) y es_mac_seguida(t, i) entonces
+                ; (0.8.23) «001A2B3C4D5E» -> «001A2Bxxxxxx»
+                para k desde 0 hasta 5 hacer sa[j + k] := t[i + k] fin
+                Textos32.copiar(dirección(sa[j + 6]), "xxxxxx")
+                j := j + 12
+                i := i + 12
+            sino si es_hex(c) y es_ip6(t, i) > 0 entonces
+                ; (0.8.23) las IPv6: las públicas, como las IPv4 públicas
+                n := es_ip6(t, i)
+                si ip6_privada(t, i) entonces
+                    k := 0
+                    mientras k < n y j < 510 hacer          ; (hasta 39 letras: sin pasarse de sa)
+                        sa[j] := t[i + k]
+                        j := j + 1
+                        k := k + 1
+                    fin
+                sino
+                    sa[j] := 0
+                    concatenar(sa, "(IP pública)")
+                    j := longitud(sa)
+                fin
+                i := i + n
             sino si es_díg(c) y es_ip(t, i, cu) > 0 entonces
                 n := es_ip(t, i, cu)
                 si ip_privada(cu) entonces
@@ -1241,6 +1461,7 @@ módulo UDisposi
         fin
         sa[j] := 0
         si de_red entonces quita_comillas() fin
+        quita_correos()                         ; (0.8.23) antes que los nombres: la dirección entera
         quita_nombres()
         devolver cierto
     fin
@@ -2391,6 +2612,35 @@ si sin_poder <> 0 entonces
         devolver cierto
     fin
 
+    ; (0.8.23, B9) a qué servidor va de verdad: con /SERVIDOR=url el
+    ; consentimiento decía igual «hispados.es». El nombre (con su puerto, si
+    ; lo lleva) del servidor que se usará, a d
+    función nombre_servidor(d: puntero a byte, cabe: nat32)
+        variable s: puntero a byte
+        variable i, j: nat32
+        s := dirección(servidor[0])
+        si servidor[0] = 0 entonces s := SERVIDOR_INFORME fin
+        i := 0
+        si empieza_por(s, "https://") o empieza_por(s, "HTTPS://") entonces i := 8
+        sino si empieza_por(s, "http://") o empieza_por(s, "HTTP://") entonces i := 7 fin
+        j := 0
+        mientras s[i] <> 0 y s[i] <> '/' y s[i] <> '?' y s[i] <> '#' y j + 1 < cabe hacer
+            d[j] := s[i]
+            j := j + 1
+            i := i + 1
+        fin
+        d[j] := 0
+        si j = 0 entonces copiar_hasta(d, "(sin servidor)", cabe) fin
+    fin
+
+    ; (0.8.23, B9) ¿va cifrado (https)? Si no, se avisa antes de pedir permiso
+    función servidor_cifrado(): bool
+        si servidor[0] = 0 entonces devolver cierto fin
+        devolver empieza_por(servidor, "https://") o empieza_por(servidor, "HTTPS://")
+    fin
+
+    constante AVISO_SIN_CIFRAR = "OJO: ese servidor no es https: el informe iría SIN CIFRAR (cualquiera en el camino podría leerlo)."
+
     función manda_informe()
         variable r: Respuesta_https
         variable c, e, ip, k, i, perdidas, t_envío: nat32
@@ -2424,6 +2674,13 @@ si sin_poder <> 0 entonces
         dd[1] := n_utf8
         imprimir("disposit: informe: lo mando a %s (%u octetos)\n", dd)
         sin_galletas := cierto
+        ; (0.8.23, B9) sin seguir redirecciones: un 307 o un 308 haría que
+        ; https.cas reenviara el MISMO POST (el informe entero) a la dirección
+        ; que diga el servidor, que puede ser otra, de otro dueño o sin
+        ; cifrar, y sin que nadie lo haya consentido. El receptor
+        ; (informe.php) no redirige nunca: un 3xx se queda en «NO ENVIADO: el
+        ; servidor lo rechaza: contesta 3xx»
+        sin_redirecciones := cierto
         t_envío := tics()
         c := https_post(servidor, "text/plain; charset=utf-8", envío_utf8, n_utf8, respuesta, 1000, r)
         https_cerrar()
@@ -2512,8 +2769,16 @@ si sin_poder <> 0 entonces
             k := k + 1
         fin
         escribir("==== Fin de lo que se va a mandar ====\n")
+        ; (0.8.23, B9) el servidor de verdad, y si no va cifrado, se dice
+        nombre_servidor(p, 220)
+        si no servidor_cifrado() entonces
+            escribir(AVISO_SIN_CIFRAR)
+            escribir("\n")
+        fin
         si no sí_ entonces
-            escribir("¿Lo mando a hispados.es? Pulse S para enviarlo, o cualquier otra tecla para no enviar: ")
+            escribir("¿Lo mando a ")
+            escribir(p)
+            escribir("? Pulse S para enviarlo, o cualquier otra tecla para no enviar: ")
             c := tecla()
             escribir("\n")
             si c <> 's' y c <> 'S' entonces
@@ -2607,7 +2872,8 @@ si sin_poder <> 0 entonces
     función pinta_vista()
         variable yy, x, al, an, y2: ent32
         variable vueltas, k, j, cols, cab, cab2: nat32
-        variable r: arreglo [240] de byte
+        variable r: arreglo [400] de byte
+        variable sv: arreglo [100] de byte
         variable tinta: nat32
         vueltas := 0
         mientras vueltas < 2 hacer
@@ -2622,8 +2888,15 @@ si sin_poder <> 0 entonces
             sino
                 negrita(LA, yy, "Enviar informe de los dispositivos que fallan", C_TINTA)
                 yy := yy + LT + E
-                dd[0] := longitud(envío)
-                formatear(r, 240, "Esto es exactamente lo que se va a mandar a hispados.es (%u letras): véalo antes. SIN datos personales: ni números de serie, ni contraseñas, ni nombres de redes o de usuarios, ni sus documentos; las MAC, recortadas. Queda una copia en Documentos.", dd)
+                ; (0.8.23, B9) a qué servidor va de verdad; y si no es https, se avisa
+                nombre_servidor(sv, 100)
+                dd[0] := nat32(dirección(sv[0]))
+                dd[1] := longitud(envío)
+                formatear(r, 400, "Esto es exactamente lo que se va a mandar a %s (%u letras): véalo antes. SIN datos personales: ni números de serie, ni contraseñas, ni nombres de redes o de usuarios, ni sus documentos; las MAC, recortadas. Queda una copia en Documentos.", dd)
+                si no servidor_cifrado() entonces
+                    concatenar(r, " ")
+                    concatenar(r, AVISO_SIN_CIFRAR)
+                fin
                 yy := yy + párrafo(LA, yy, ancho - 2 * LA, r, C_TINTA, falso, cierto) + 2 * E
             fin
             ; el texto, con sus renglones
