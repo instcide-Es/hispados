@@ -458,7 +458,7 @@ miracap "(auditoría A1) y se lo dice en la ventana: «Es un servicio del sistem
   negrita 0 300 800 600 "Es un servicio del sistema: solo lo puede terminar un administrador."
 miracap "(auditoría A1) «Las tareas del núcleo no se pueden terminar.»" at3 negrita 0 300 800 600 "Las tareas del núcleo no se pueden terminar."
 miracap "(auditoría 10/12) Ana (administradora), el mismo servicio: la ventanita del núcleo le pide su contraseña" at5 \
-  negrita 0 0 800 600 "Administrador de tareas pide el modo administrador" texto 0 0 800 600 "Para terminar un servicio o un programa de otro"
+  negrita 0 0 800 600 "Tareas pide el modo administrador" texto 0 0 800 600 "Para terminar un servicio o un programa de otro"
 n=$(grep -c '^escritorio: termino la tarea [0-9]* (.*), con el modo administrador confirmado$' $S)
 if [ "$n" = 1 ] && grep -q '^permisos: el Administrador de tareas, confirmado en la pantalla' $S && [ "$(grep -c '^escritorio: termino el proceso [0-9]* (' $S)" = 0 ] \
   && [ "$(grep -c '^tareas: no se termina la tarea' $S)" = 2 ]; then ok "(auditoría 10/12) Ana lo termina tras escribir su contraseña (uno solo, el suyo, y con el modo administrador confirmado; los dos «no» son los de Bea)"

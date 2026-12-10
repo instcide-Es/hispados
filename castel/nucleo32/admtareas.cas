@@ -1574,7 +1574,7 @@ módulo Admtareas
             sino
                 conf_en_marcha := cierto
                 conf_sesión := sesión
-                si crear_tarea("Administrador de tareas", nat32(dirección(confirma_y_termina)), t.id) = nulo entonces
+                si crear_tarea("Tareas", nat32(dirección(confirma_y_termina)), t.id) = nulo entonces
                     conf_en_marcha := falso
                     m := "No se puede pedir el modo administrador ahora."
                 sino
