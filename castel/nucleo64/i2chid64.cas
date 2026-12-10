@@ -236,6 +236,9 @@ módulo I2chid64
     fin
 
     ; ---- los informes ----
+    ; (para el hilo) ¿ha llegado en esta vuelta algún informe distinto del de antes?
+    variable hubo_cambio: bool
+
     función llega(ref t: Tp, p: puntero a byte, n: nat32)
         variable dx, dy, r, pan: ent32
         variable b, i: nat32
@@ -257,6 +260,7 @@ módulo I2chid64
             fin
             t.último_n := n
         fin
+        si no igual entonces hubo_cambio := cierto fin
         si igual y (dx <> 0 o dy <> 0 o r <> 0) entonces
             t.repetidos := t.repetidos + 1
             si t.repetidos = 30 y no t.sin_repetir entonces
@@ -273,7 +277,7 @@ módulo I2chid64
 
     ; el hilo: los pone en marcha y luego lee lo que manden
     función atiende(nada: nat64)
-        variable k, i, j, largo, r, vez: nat32
+        variable k, i, j, largo, r, vez, quietas: nat32
         variable presente, ya: bool
         vez := 0
         mientras vez < 2 hacer
@@ -297,12 +301,23 @@ módulo I2chid64
             escribir("i2c-hid: ningún touchpad en marcha\n")
             devolver
         fin
+        ; Cada lectura es una transferencia de I2C entera con las interrupciones
+        ; quitadas (I2c64.transfiere: alrededor de 1 ms a 400 kHz). Un touchpad
+        ; sin su interrupción que repite siempre el último informe (el del ASUS
+        ; GL553VD) daba cuatro lecturas «buenas» en cada vuelta, cada 10 ms: un
+        ; tercio de un procesador, y con las interrupciones quitadas, aunque
+        ; nadie lo tocara (visto al repasar la prueba de la cámara, Camara-1).
+        ; Ahora: de uno que repite, una lectura por vuelta; y si en 2 s no ha
+        ; cambiado nada en ninguno (nadie lo toca), una vuelta cada 40 ms en
+        ; vez de cada 10 (al primer cambio, otra vez cada 10)
+        quietas := 0
         mientras cierto hacer
+            hubo_cambio := falso
             i := 0
             mientras i < MAX_TP hacer
                 si tps[i].usado entonces
                     j := 0
-                    mientras j < 4 hacer
+                    mientras j < 4 y (j = 0 o no tps[i].sin_repetir) hacer
                         r := transfiere(tps[i].c, tps[i].esclavo, tps[i].diez, nulo, 0, dirección(ent[0]), tps[i].máx)
                         si r <> I2C_BIEN entonces
                             fallos_i2c := fallos_i2c + 1
@@ -320,7 +335,12 @@ módulo I2chid64
                 fin
                 i := i + 1
             fin
-            duerme_ms(10)
+            si hubo_cambio entonces
+                quietas := 0
+            sino si quietas < 200 entonces
+                quietas := quietas + 1
+            fin
+            si quietas >= 200 entonces duerme_ms(40) sino duerme_ms(10) fin
         fin
     fin
 
