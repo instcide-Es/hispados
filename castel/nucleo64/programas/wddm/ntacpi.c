@@ -189,8 +189,10 @@ NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_P
         na = 1; la = 4 + l + 1 < 8 ? 8 : 4 + l + 1;
     } else if (clase == 'C') {
         if (nent < d + 8) return STATUS_INVALID_PARAMETER;
-        unsigned tam = l32(t + d); na = l32(t + d + 4); la = nent - (d + 8);
-        if (tam < la) la = tam;
+        /* (los argumentos ocupan lo que diga cada uno, hasta el final de la entrada; el «Size» de la cabecera no se mira:
+         * el driver de NVIDIA lo deja en 44 aunque el cuarto argumento sea de 8 octetos y no de 4, y a Windows le vale.
+         * Visto en el Asus: el _DSM A3132D01, con 124 octetos de entrada, daba «el pedido no vale») */
+        na = l32(t + d + 4); la = nent - (d + 8);
         if (na > 7 || la > CABE - sizeof b.p - 64) return STATUS_INVALID_PARAMETER;
         memcpy(a, t + d + 8, la);
         /* para lo dicho: de _DSM, la función (el tercer argumento) y el principio del identificador; de _ROM, desde dónde */
@@ -361,6 +363,15 @@ void nt_acpi_prueba(void)
         r = nt_acpi_pedido(0x32C004, e, sizeof e, sal, sizeof sal, &puesto, "la prueba");
         wd_di("acpi: prueba: _DSM como lo manda el driver de NVIDIA (el cuarto argumento, tipo 3 con 4 octetos sueltos): %08X, %lu octetos, cabecera %.4s, largo %u, cuántos %u; tipo %u, largo %u: %02X %02X %02X %02X; detrás %s",
               (unsigned)r, (unsigned long)puesto, (const char *)sal, l32(sal + 4), l32(sal + 8), l16(sal + 12), l16(sal + 14), sal[16], sal[17], sal[18], sal[19], sal[20] == 0xEE ? "no se toca" : "SE HA ESCRITO");
+    }
+    {   /* y con 124 octetos de entrada y el cuarto argumento de OCHO octetos sueltos, pero el «Size» de la cabecera en 44
+         * (como manda el driver el _DSM A3132D01): vale igual */
+        static unsigned char e[124], sal[4124];
+        memset(e, 0, sizeof e); memcpy(e, "AeiC_DSM", 8); p32(e + 8, 0x2C); p32(e + 12, 4); memcpy(e + 16, dsm, 36);
+        e[52] = 3; e[54] = 8; e[56] = 1; e[59] = 0x80;
+        r = nt_acpi_pedido(0x32C004, e, sizeof e, sal, sizeof sal, &puesto, "la prueba");
+        wd_di("acpi: prueba: _DSM con el cuarto argumento de 8 octetos sueltos y el tamaño de la cabecera corto: %08X, %lu octetos, cabecera %.4s, cuántos %u; tipo %u, largo %u", (unsigned)r, (unsigned long)puesto,
+              (const char *)sal, l32(sal + 8), l16(sal + 12), l16(sal + 14));
     }
     /* _ROM: desde 0, 4096; y luego desde 4096 */
     unsigned suma = 0, total = 0;

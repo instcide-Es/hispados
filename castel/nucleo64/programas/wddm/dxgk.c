@@ -223,17 +223,20 @@ static void *vigia(void *x)
     while (vigila) {
         usleep(1000);
         if (!ctx || !dd.f[D_InterruptRoutine]) continue;
-        pthread_mutex_lock(&int_m);
+        /* (primero «el procesador», nt_pon_irql, y luego el cerrojo: siempre en ese orden) */
         nt_pon_irql(5);
+        pthread_mutex_lock(&int_m);
         BOOLEAN mia = LLAMA(D_InterruptRoutine, MS BOOLEAN (*)(PVOID, ULONG))(ctx, 0);
-        nt_pon_irql(0);
         pthread_mutex_unlock(&int_m);
+        nt_pon_irql(0);
         if (mia) int_veces++;
         if (__atomic_exchange_n(&dpc_pide, 0, __ATOMIC_ACQ_REL) && dd.f[D_DpcRoutine]) {
+            nt_pon_irql(2);
             pthread_mutex_lock(&dpc_m);
-            nt_pon_irql(2); LLAMA(D_DpcRoutine, MS void (*)(PVOID))(ctx); nt_pon_irql(0);
+            LLAMA(D_DpcRoutine, MS void (*)(PVOID))(ctx);
             dpc_veces++;
             pthread_mutex_unlock(&dpc_m);
+            nt_pon_irql(0);
         }
     }
     return NULL;
@@ -288,9 +291,9 @@ static MS NTSTATUS cb_conf_pon(HANDLE h, ULONG cual, PVOID b, ULONG despl, ULONG
 }
 static MS NTSTATUS cb_sincroniza(HANDLE h, MS BOOLEAN (*rutina)(PVOID), PVOID c, ULONG msj, BOOLEAN *r)
 {
-    pthread_mutex_lock(&int_m); KIRQL a = nt_irql(); nt_pon_irql(5);
+    KIRQL a = nt_irql(); nt_pon_irql(5); pthread_mutex_lock(&int_m);
     BOOLEAN x = rutina(c);
-    nt_pon_irql(a); pthread_mutex_unlock(&int_m);
+    pthread_mutex_unlock(&int_m); nt_pon_irql(a);
     if (r) *r = x;
     return STATUS_SUCCESS;
 }
@@ -440,6 +443,7 @@ static MS NTSTATUS cb_mdl_pide(HANDLE h, struct arg_mdl_pide *a)
 static MS NTSTATUS cb_mdl_suelta(HANDLE h, HANDLE *a)
 {
     if (!a || !*a) return STATUS_INVALID_PARAMETER;
+    if (wd_charla >= 2 || mem_dichas < 24) { mem_dichas++; wd_di("dxgk: el driver devuelve las páginas de una lista (DxgkCbFreePagesFromMdl, %u octetos)", ((MDL *)*a)->ByteCount); }
     nt_mdl_suelta(*a);
     return STATUS_SUCCESS;
 }
@@ -463,6 +467,14 @@ void dx_memoria_resumen(void)
     if (mem_seguida_n || mem_mdl_n)
         wd_di("dxgk: memoria pedida por el driver a dxgkrnl: %u trozos seguidos (%llu KB) y %u listas de páginas (%llu KB)", mem_seguida_n,
               (unsigned long long)(mem_seguida_total >> 10), mem_mdl_n, (unsigned long long)(mem_mdl_total >> 10));
+}
+/* (wddmd --prueba) otro hilo «con el IRQL en 2» un rato: mientras, nadie más puede subir a 2 (un solo procesador) */
+static volatile int pr_dentro;
+static void *pr_hilo_alto(void *x)
+{
+    nt_hilo_prepara();
+    nt_pon_irql(2); pr_dentro = 1; usleep(60000); pr_dentro = 2; nt_pon_irql(0);
+    return NULL;
 }
 /* (wddmd --prueba) lo de arriba, sin driver: con una arena de mentira de física conocida */
 static FISICA pr_fisica(const void *v) { return 0x19C00000ull + (FISICA)((const unsigned char *)v - maq->arena); }
@@ -488,10 +500,36 @@ int dx_prueba(void)
          "DxgkCbAllocatePagesForMdl: 4 páginas con su lista de marcos físicos");
     struct arg_mdl_iommu f = { .mdl = e.mdl }; r = cb_mdl_iommu(asa_, &f);
     MIRA(r == STATUS_SUCCESS && f.asa, "DxgkCbMapMdlToIoMmu: sin IOMMU, bien sin hacer nada");
-    HANDLE q = e.asa; r = cb_mdl_suelta(asa_, &q);
-    MIRA(r == STATUS_SUCCESS && ar_usado() == usado, "DxgkCbFreePagesFromMdl: devueltas a la arena");
+    HANDLE q = e.asa; r = cb_mdl_suelta(asa_, &q); NTSTATUS r3 = cb_mdl_suelta(asa_, &q);
+    size_t queda = ar_usado(); ar_suelta(e.mdl);
+    MIRA(r == STATUS_SUCCESS && r3 == STATUS_SUCCESS && queda > usado && queda < usado + 4096 && ar_usado() == usado,
+         "DxgkCbFreePagesFromMdl: las páginas, devueltas a la arena (dos veces no hace daño); la lista es de la arena y la suelta el driver (ExFreePool)");
     q = a.asa; r = cb_seguida_suelta(asa_, &q); q = b.asa; NTSTATUS r2 = cb_seguida_suelta(asa_, &q);
     MIRA(r == STATUS_SUCCESS && r2 == STATUS_SUCCESS && ar_usado() == 0, "DxgkCbFreeContiguousMemory: devuelta, y la arena queda vacía");
+    {   /* un solo procesador: con otro hilo a IRQL 2, subir a 2 espera a que baje */
+        pthread_t t; pthread_create(&t, NULL, pr_hilo_alto, NULL);
+        while (!pr_dentro) usleep(500);
+        nt_pon_irql(2); int visto = pr_dentro; nt_pon_irql(5); nt_pon_irql(2); nt_pon_irql(0); nt_pon_irql(0);
+        pthread_join(t, NULL);
+        MIRA(visto == 2 && nt_irql() == 0, "un solo procesador: mientras un hilo está con el IRQL en 2, otro que sube a 2 espera a que baje");
+    }
+    {   /* la lista de módulos (la información de la clase 11): primero sin sitio, luego con lo que hace falta */
+        MS NTSTATUS (*pide)(int, unsigned char *, ULONG, ULONG *) = nt_busca("ntoskrnl.exe", "ZwQuerySystemInformation");
+        static unsigned char imagen[4096]; nt_imagen(imagen, sizeof imagen);
+        ULONG hace = 0; NTSTATUS r1 = pide ? pide(11, NULL, 0, &hace) : -1;
+        unsigned char *b = calloc(1, hace + 16); if (b) memset(b + hace, 0xEE, 16);
+        ULONG hace2 = 0; NTSTATUS r4 = pide && b ? pide(11, b, hace, &hace2) : -1;
+        uint32_t cuantos = 0; if (b && hace >= 8) memcpy(&cuantos, b, 4);
+        int bien = r1 == (NTSTATUS)0xC0000004 && hace == 8 + cuantos * 296 && cuantos >= 3 && r4 == STATUS_SUCCESS && hace2 == hace && b[hace] == 0xEE;
+        if (bien) {
+            const unsigned char *e = b + 8; uint64_t base; uint32_t tam; uint16_t nom; memcpy(&base, e + 16, 8); memcpy(&tam, e + 24, 4); memcpy(&nom, e + 38, 2);
+            bien = base && tam && !strcmp((const char *)e + 40 + nom, "ntoskrnl.exe") && *(volatile unsigned char *)(uintptr_t)base == 0;
+            e = b + 8 + (cuantos - 1) * 296; memcpy(&base, e + 16, 8); memcpy(&tam, e + 24, 4);
+            bien = bien && (cuantos == 3 || (base == (uint64_t)(uintptr_t)imagen && tam == sizeof imagen));
+        }
+        MIRA(bien, "la lista de módulos (NtQuerySystemInformation, clase 11): sin sitio dice cuánto hace falta; luego, el núcleo (ntoskrnl.exe, que se puede leer) y lo demás, de 296 en 296");
+        free(b); nt_imagen(NULL, 0);
+    }
 #undef MIRA
     mem_dichas = 0; mem_seguida_total = mem_mdl_total = 0; mem_seguida_n = mem_mdl_n = 0;
     free(m.arena); maq = NULL;

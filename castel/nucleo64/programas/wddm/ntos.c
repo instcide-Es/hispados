@@ -31,7 +31,20 @@
 /* ---- el IRQL de cada hilo y el KPCR de mentira (GS) ---- */
 __thread KIRQL irql_;
 KIRQL nt_irql(void) { return irql_; }
-void nt_pon_irql(KIRQL q) { irql_ = q; }
+/* Al driver se le dice que hay UN procesador. En Windows, con uno solo, lo que corre con el IRQL en 2 o más (un DPC,
+ * una interrupción, quien tiene un cerrojo de giro) corre SOLO: nada más del driver puede estar a esa altura a la vez.
+ * Aquí el driver corre en varios hilos de verdad (el del arranque, el de los DPC, el de las interrupciones): sin esto,
+ * dos podían estar «en el procesador 0» con el IRQL alto a la vez. (Visto en el Asus GL553V: el driver de NVIDIA lleva
+ * una cuenta por procesador de «estoy dentro de una interrupción o un DPC»; el hilo del arranque la veía a 1 por culpa
+ * del otro hilo, buscaba su estado de interrupción, no lo había y leía de la dirección 0.) Quien sube a 2 o más toma «el
+ * procesador» y lo suelta al bajar: todo cambio de IRQL pasa por aquí. */
+static pthread_mutex_t cpu_m = PTHREAD_MUTEX_INITIALIZER; static __thread int cpu_mio;
+void nt_pon_irql(KIRQL q)
+{
+    if (q >= 2 && !cpu_mio) { pthread_mutex_lock(&cpu_m); cpu_mio = 1; }
+    irql_ = q;
+    if (q < 2 && cpu_mio) { cpu_mio = 0; pthread_mutex_unlock(&cpu_m); }
+}
 
 /* ---- la memoria vigilada (decisión de Carlos del 09/12/2026: se puede
  * mirar QUÉ toca el driver mientras corre, sin desensamblarlo) ----
@@ -110,6 +123,7 @@ void nt_hilo_prepara(void)
 static struct imagen *im_actual;
 void nt_imagen(void *base, size_t tam) { im_base = base; im_tam = tam; }
 void nt_imagen2(struct imagen *im) { im_actual = im; nt_imagen(im->base, im->tam); }
+const char *nt_imagen_donde(unsigned char **base, size_t *tam) { *base = im_base; *tam = im_tam; return im_actual ? im_actual->nombre : NULL; }
 static const char *nt_donde(const unsigned char *p)
 {
     static char t[64];
@@ -167,7 +181,7 @@ static void al_tropezar(int s, siginfo_t *si, void *uc_)
             int cr = ((q[2] >> 3) & 7) | ((rex & 4) ? 8 : 0), r = (q[2] & 7) | ((rex & 1) ? 8 : 0);
             if (candado && cr == 0) cr = 8;
             if (q[1] == 0x20) g[reg_de(r)] = cr == 8 ? irql_ : cr == 0 ? 0x80050033 : cr == 4 ? 0x3506F8 : 0;
-            else if (cr == 8) irql_ = (KIRQL)(g[reg_de(r)] & 15);
+            else if (cr == 8) nt_pon_irql((KIRQL)(g[reg_de(r)] & 15));
             if (cr != 8) priv_dice("CR", (unsigned)cr, q[1] == 0x22, q[1] == 0x22 ? (uint64_t)g[reg_de(r)] : (uint64_t)g[reg_de(r)], p);
             g[REG_RIP] = (greg_t)(q + 3); return;
         }
@@ -214,7 +228,8 @@ fuera:
             if (((uint64_t)(uintptr_t)&pila[i + 1] & 0xFFF) == 0 && i > 64) break;       /* sin pasar a otra página a ciegas */
         }
         if (k) wd_di("  en la pila, direcciones del driver (de dentro afuera):%s", l);
-        wd_di("  registros: rax=%llX rbx=%llX rcx=%llX rdx=%llX rsi=%llX rdi=%llX r8=%llX r9=%llX", (unsigned long long)g[REG_RAX], (unsigned long long)g[REG_RBX],
+wd_di("  el hilo: %s, con el IRQL en %u", getpid() == (pid_t)syscall(SYS_gettid) ? "el del arranque (el que llamó al driver)" : "otro (un DPC, una interrupción, un reloj o un hilo del propio driver)", irql_);
+                wd_di("  registros: rax=%llX rbx=%llX rcx=%llX rdx=%llX rsi=%llX rdi=%llX r8=%llX r9=%llX", (unsigned long long)g[REG_RAX], (unsigned long long)g[REG_RBX],
               (unsigned long long)g[REG_RCX], (unsigned long long)g[REG_RDX], (unsigned long long)g[REG_RSI], (unsigned long long)g[REG_RDI], (unsigned long long)g[REG_R8], (unsigned long long)g[REG_R9]);
     }
     if (wd_charla >= 2)
@@ -336,8 +351,8 @@ static MS LONG_PTR_ ObfDereferenceObject(PVOID o);
 static MS KIRQL KeGetCurrentIrql(void) { return irql_; }
 static MS void KeInitializeSpinLock(ULONG_PTR *c) { *c = 0; }
 void nt_toma(ULONG_PTR *c) { while (__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
-static MS KIRQL KeAcquireSpinLockRaiseToDpc(ULONG_PTR *c) { KIRQL a = irql_; irql_ = 2; nt_toma(c); return a; }
-static MS void KeReleaseSpinLock(ULONG_PTR *c, KIRQL q) { __atomic_store_n(c, 0, __ATOMIC_RELEASE); irql_ = q; }
+static MS KIRQL KeAcquireSpinLockRaiseToDpc(ULONG_PTR *c) { KIRQL a = irql_; nt_pon_irql(2); nt_toma(c); return a; }
+static MS void KeReleaseSpinLock(ULONG_PTR *c, KIRQL q) { __atomic_store_n(c, 0, __ATOMIC_RELEASE); nt_pon_irql(q); }
 static MS void KeAcquireSpinLockAtDpcLevel(ULONG_PTR *c) { nt_toma(c); }
 static MS void KeReleaseSpinLockFromDpcLevel(ULONG_PTR *c) { __atomic_store_n(c, 0, __ATOMIC_RELEASE); }
 static MS LIST_ENTRY *ExInterlockedInsertTailList(LIST_ENTRY *cab, LIST_ENTRY *e, ULONG_PTR *c)

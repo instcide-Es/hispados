@@ -138,6 +138,26 @@ void wddm_sim(unsigned puente, unsigned tarjeta)
 			}
 		}
 	}
+	{
+		/* el _DSM A3132D01 como lo manda el driver: el cuarto argumento, tipo 3 con OCHO octetos sueltos (01 00 00 80 00 00 00 00),
+		 * y otra vez con 8 que por casualidad parecen un entero bien hecho (00 00 04 00 ...): los dos, un búfer de 8 */
+		static const unsigned char gps[] = {
+			2, 0, 16, 0, 0x01, 0x2D, 0x13, 0xA3, 0xDA, 0x8C, 0xBA, 0x49, 0xA5, 0x2E, 0xBC, 0x9D, 0x46, 0xDF, 0x6B, 0x81,
+			0, 0, 4, 0, 0x00, 0x02, 0, 0,
+			0, 0, 4, 0, 0, 0, 0, 0,
+			3, 0, 8, 0, 0x01, 0, 0, 0x80, 0, 0, 0, 0,
+		};
+		static unsigned char g2[sizeof gps];
+		unsigned k;
+
+		pide(WA_METODO, NULL, "_DSM", 4, gps, sizeof gps, 0, cadena);
+		vuelca("_DSM A3132D01 con 8 octetos sueltos");
+		for (k = 0; k < sizeof gps; k++)
+			g2[k] = gps[k];
+		g2[40] = 0; g2[41] = 0; g2[42] = 4; g2[43] = 0;
+		pide(WA_METODO, NULL, "_DSM", 4, g2, sizeof g2, 0, cadena);
+		vuelca("_DSM A3132D01 con 8 octetos que parecen un entero");
+	}
 	pide(WA_METODO, NULL, "_ROM", 2, rom, sizeof rom, 0, cadena);
 	vuelca("_ROM");
 	pide(WA_METODO, "DD01", "_DCS", 0, NULL, 0, 0, cadena);

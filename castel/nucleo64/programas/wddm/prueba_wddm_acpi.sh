@@ -73,6 +73,7 @@ if (cd "$RAIZ" && make -s build/acpi_sim) > "$T/make.txt" 2>&1; then
     h '^WDDM _DSM con el cuarto argumento como lo manda el driver (tipo 3, 4 octetos sueltos): estado=0 cuenta=1 octetos=8 tipo=2 largo=4 .*: 02 00 04 00 73 00 05 00' b \
         && h '^WDDM _DSM del driver, identificador 5: estado=0 cuenta=1 octetos=8 tipo=2 largo=4 ' b && h '^WDDM _DSM del driver, identificador 8: estado=0 cuenta=1 octetos=8 tipo=2 largo=4 ' b \
         && [ "$(grep -a -c '^WDDM _DSM del driver, identificador [1-9]: estado=0 cuenta=1 octetos=8 ' "$T/sim-b.txt")" = 9 ] \
+        && h '^WDDM _DSM A3132D01 con 8 octetos sueltos: estado=0 cuenta=1 octetos=8 ' b && h '^WDDM _DSM A3132D01 con 8 octetos que parecen un entero: estado=0 cuenta=1 octetos=8 ' b \
         && ok "los _DSM del Asus como los manda el driver de NVIDIA (el cuarto argumento, un «paquete» de 4 octetos sueltos), función 0 de sus 9 identificadores: contestan todos (4 con su máscara de funciones; los demás, «no lo llevo»)" \
         || ko "los _DSM del driver: $(grep -a '^WDDM _DSM con\|^WDDM _DSM del driver' "$T/sim-b.txt" | grep -a -v 'estado=0' | cut -c1-80 | paste -sd '|')"
 else
@@ -124,6 +125,8 @@ if [ -n "$DRV" ]; then
         && ok "_DSM («AeiC», 4 argumentos: identificador, revisión, función y un búfer): devuelve su búfer de 4" || ko "_DSM: $(p '_DSM:')"
     hay '^wddm: acpi: prueba: _DSM como lo manda el driver de NVIDIA (el cuarto argumento, tipo 3 con 4 octetos sueltos): 00000000, 20 octetos, cabecera AeoB, largo 20, cuántos 1; tipo 2, largo 4: 73 00 05 00; detrás no se toca$' \
         && ok "_DSM como lo manda el driver de NVIDIA (el cuarto argumento, un «paquete» de 4 octetos sueltos: se da como búfer): contesta, en una respuesta «AeoB» de 20 octetos" || ko "_DSM como el driver: $(p '_DSM como')"
+    hay '^wddm: acpi: prueba: _DSM con el cuarto argumento de 8 octetos sueltos y el tamaño de la cabecera corto: 00000000, 20 octetos, cabecera AeoB, cuántos 1; tipo 2, largo 4$' \
+        && ok "_DSM con 124 octetos de entrada, el cuarto argumento de 8 octetos sueltos y el «Size» de la cabecera en 44 (el A3132D01 del driver de NVIDIA): vale" || ko "_DSM de 8 octetos: $(p '_DSM con el cuarto argumento de 8')"
     hay '^wddm: acpi: prueba: _ROM: 6000 octetos leídos, suma [0-9A-F]* ' && hay '^wddm: acpi: la ROM de la tarjeta leída por _ROM: hasta 6000 octetos .* empieza por AA55 (la firma de una ROM: bien)$' \
         && ok "_ROM: la ROM entera (6000 octetos) a trozos de 4 KB, con su firma 55 AA" || ko "_ROM: $(p _ROM)"
     hay '^wddm: acpi: prueba: _DCS del hijo DD01, por su ruta entera: 00000000, 20 octetos, valor 1Fh$' && ok "un método de un hijo por su ruta entera (32C018h, «AeiA»): _DCS de DD01" || ko "el hijo: $(p '_DCS')"

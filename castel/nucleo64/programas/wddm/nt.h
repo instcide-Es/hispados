@@ -65,6 +65,7 @@ MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, 
 MS PVOID ExAllocatePoolWithTag(int tipo, SIZE_T n, ULONG marca);
 MS void ExFreePoolWithTag(PVOID p, ULONG marca);
 MS FISICA MmGetPhysicalAddress(PVOID v);
+const char *nt_imagen_donde(unsigned char **base, size_t *tam);   /* dónde está cargado el driver y cuánto mide; su nombre (NULL: no hay) */
 PVOID nt_mem_seguida(SIZE_T n, FISICA baja, FISICA alta);   /* memoria seguida de la arena, con su física entre esas dos (0: da igual); NULL si no hay */
 void nt_mem_seguida_suelta(PVOID p);
 MDL *nt_mdl_pide(FISICA baja, FISICA alta, SIZE_T n);       /* páginas (seguidas) con su MDL */

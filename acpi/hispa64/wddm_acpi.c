@@ -142,6 +142,7 @@ static ACPI_HANDLE destino(const struct wa_pedido *p, ACPI_HANDLE ap)
 /* ---- los argumentos: de la lista a objetos de ACPICA ---- */
 static ACPI_OBJECT obj[MAX_OBJ];
 static unsigned n_obj;
+static int crudo;	/* el argumento (de los de fuera) que, si es un «paquete», son octetos sueltos sin mirar más: el cuarto de _DSM; -1, ninguno */
 
 /* ¿son [d, d + largo) argumentos bien hechos, uno detrás de otro y hasta el final? (para saber si lo de dentro de un
  * «paquete» es de verdad una lista de argumentos) */
@@ -213,8 +214,10 @@ static int a_objetos(const unsigned char *d, unsigned largo, unsigned n, ACPI_OB
 			 * driver de NVIDIA el cuarto argumento de _DSM (tipo 3, largo 4 y los 4 octetos: lo que hace
 			 * el ejemplo de Microsoft para _DSM), y los _DSM de los portátiles lo leen como un búfer
 			 * (CreateField, ToInteger). Se da como búfer. (Visto en el Asus GL553V: los 10 _DSM del
-			 * driver daban «el pedido no vale».) */
-			if (l && !es_lista(d + pos + 4, l, hondo + 1)) {
+			 * driver daban «el pedido no vale».)
+			 * En el cuarto de _DSM, siempre: 8 octetos sueltos pueden parecer por casualidad un entero
+			 * bien hecho (el driver manda ahí 4 u 8 octetos según el identificador). */
+			if (l && ((hondo == 0 && (int)i == crudo) || !es_lista(d + pos + 4, l, hondo + 1))) {
 				o[i].Type = ACPI_TYPE_BUFFER;
 				o[i].Buffer.Length = l;
 				o[i].Buffer.Pointer = (UINT8 *)(d + pos + 4);
@@ -351,6 +354,7 @@ static void metodo(struct wa_pedido *p, unsigned cabe, ACPI_HANDLE ap)
 		return;
 	}
 	n_obj = 0;
+	crudo = (m[0] == '_' && m[1] == 'D' && m[2] == 'S' && m[3] == 'M' && p->n_args == 4) ? 3 : -1;
 	if (p->n_args > 7 || p->n_ent > cabe - sizeof *p || !a_objetos(d, p->n_ent, p->n_args, args, 0)) {
 		p->estado = WA_MAL;
 		return;

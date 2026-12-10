@@ -70,8 +70,11 @@ static MS MDL *MmAllocatePagesForMdlEx(FISICA baja, FISICA alta, FISICA salta, S
     if (!pags || pags > (1u << 20)) return NULL;
     unsigned char *p = ar_pide(pags << 12, 4096, 1);
     if (!p) return NULL;
-    MDL *m = calloc(1, sizeof *m + pags * 8);
+    /* (la MDL, de la arena: en Windows es memoria del sistema que el driver suelta él mismo con ExFreePool después de
+     * MmFreePagesFromMdl; visto en el Asus: «el driver suelta ..., que no es memoria de la arena») */
+    MDL *m = ar_pide(sizeof *m + pags * 8, 16, 0);
     if (!m) { ar_suelta(p); return NULL; }
+    memset(m, 0, sizeof *m + pags * 8);
     m->Size = (int16_t)(sizeof *m + pags * 8); m->ByteCount = (ULONG)(pags << 12); m->MdlFlags = 0x0002;       /* sujetas */
     uint64_t *marco = (uint64_t *)(m + 1);
     for (uint64_t i = 0; i < pags; i++) marco[i] = maq->fisica(p + (i << 12)) >> 12;
@@ -81,6 +84,7 @@ static MS void MmFreePagesFromMdl(MDL *m)
 {
     uint64_t *marco = (uint64_t *)(m + 1);
     if (m->ByteCount) ar_suelta(fis_a_virt(marco[0] << 12));
+    m->ByteCount = 0;                                                                    /* (ya sin páginas: soltarla dos veces no hace nada) */
 }
 /* (para dxgk.c: DxgkCbAllocateContiguousMemory y DxgkCbAllocatePagesForMdl son las mismas de arriba, por dxgkrnl) */
 PVOID nt_mem_seguida(SIZE_T n, FISICA baja, FISICA alta)
@@ -94,7 +98,8 @@ PVOID nt_mem_seguida(SIZE_T n, FISICA baja, FISICA alta)
 }
 void nt_mem_seguida_suelta(PVOID p) { ar_suelta(p); }
 MDL *nt_mdl_pide(FISICA baja, FISICA alta, SIZE_T n) { return MmAllocatePagesForMdlEx(baja, alta, 0, n, 0, 0); }
-void nt_mdl_suelta(MDL *m) { if (m) { MmFreePagesFromMdl(m); free(m); } }
+/* (se sueltan las páginas; la MDL la suelta el driver con ExFreePool, como con MmFreePagesFromMdl) */
+void nt_mdl_suelta(MDL *m) { if (m && ar_mide(m)) MmFreePagesFromMdl(m); }
 
 /* poner a la vista las páginas de una MDL: aquí solo se puede si son
  * nuestras (de la arena) o registros de la tarjeta, y van seguidas */
@@ -394,10 +399,48 @@ static MS NTSTATUS ZwQuerySystemInformation(int clase, unsigned char *b, ULONG n
         return STATUS_SUCCESS;
     }
     if (clase == 227 && n >= 1) { b[0] = 1; if (hace_falta) *hace_falta = 1; return STATUS_SUCCESS; }   /* ¿la memoria se da a ceros? Sí */
+    if (clase == 11) {
+        /* Los módulos cargados (RTL_PROCESS_MODULES): cuántos y, de cada uno (296 octetos), dónde está, cuánto mide y
+         * su nombre con la ruta. Un driver lo pide para saber dónde está él mismo y el núcleo (para poner nombre a las
+         * direcciones de sus informes de error). Primero pregunta con sitio para 0 y espera C0000004 con lo que hace
+         * falta. Se da el núcleo, la HAL y dxgkrnl (en Windows no son nuestros: aquí, tres trozos de memoria de solo
+         * leer, a ceros, por si mira dentro) y el propio driver, con su sitio y su tamaño de verdad. */
+        static struct { const char *ruta; unsigned char *base; ULONG tam; } mod[4] = {
+            { "\\SystemRoot\\system32\\ntoskrnl.exe", NULL, 0xA00000 }, { "\\SystemRoot\\system32\\hal.dll", NULL, 0x6000 },
+            { "\\SystemRoot\\System32\\drivers\\dxgkrnl.sys", NULL, 0x400000 }, { NULL, NULL, 0 } };
+        static char ruta_drv[200]; static int hecho, dicho;
+        if (!hecho) {
+            hecho = 1;
+            for (int i = 0; i < 3; i++) { void *v = mmap(NULL, mod[i].tam, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0); mod[i].base = v == MAP_FAILED ? NULL : v; }
+            size_t t; const char *nom = nt_imagen_donde(&mod[3].base, &t); mod[3].tam = (ULONG)t;
+            snprintf(ruta_drv, sizeof ruta_drv, "\\SystemRoot\\System32\\drivers\\%s", nom ? nom : "driver.sys");
+            for (char *q = strrchr(ruta_drv, '\\'); q && *q; q++) if (*q >= 'A' && *q <= 'Z') *q = (char)(*q + 32);
+            mod[3].ruta = ruta_drv;
+        }
+        int cuantos = mod[3].base ? 4 : 3; ULONG hace = 8 + (ULONG)cuantos * 296;
+        if (hace_falta) *hace_falta = hace;
+        if (!dicho++) wd_di("nt: el driver pide la lista de módulos cargados (la información de la clase 11): se le dan %d (el núcleo, la HAL, dxgkrnl%s; %u octetos)", cuantos, cuantos == 4 ? " y él mismo, con su sitio de verdad" : "", hace);
+        if (!b || n < hace) return (NTSTATUS)0xC0000004;                                     /* STATUS_INFO_LENGTH_MISMATCH: con lo que hace falta */
+        memset(b, 0, hace); uint32_t c = (uint32_t)cuantos; memcpy(b, &c, 4);
+        for (int i = 0; i < cuantos; i++) {
+            unsigned char *e = b + 8 + i * 296; uint64_t base = (uint64_t)(uintptr_t)mod[i].base; uint32_t tam = mod[i].tam, fl = 0x08804000;
+            const char *ult = strrchr(mod[i].ruta, '\\'); uint16_t orden = (uint16_t)i, carga = 1, nombre = (uint16_t)(ult ? ult + 1 - mod[i].ruta : 0);
+            memcpy(e + 16, &base, 8); memcpy(e + 24, &tam, 4); memcpy(e + 28, &fl, 4);
+            memcpy(e + 32, &orden, 2); memcpy(e + 34, &orden, 2); memcpy(e + 36, &carga, 2); memcpy(e + 38, &nombre, 2);
+            snprintf((char *)e + 40, 256, "%s", mod[i].ruta);
+        }
+        return STATUS_SUCCESS;
+    }
     wd_di("nt: el driver pregunta al sistema una información de la clase %d (sitio para %u octetos): no se sabe (se le dice que no)", clase, n);
     if (hace_falta) *hace_falta = 0;
     return (NTSTATUS)0xC0000003;                                                         /* STATUS_INVALID_INFO_CLASS */
 }
+/* WMI (los datos de gestión de Windows): aquí no hay quien los dé. Están las funciones, como en Windows, y contestan
+ * «ese bloque de datos no lo tiene nadie» (STATUS_WMI_GUID_NOT_FOUND), que es lo que pasa allí cuando falta el que los da */
+static MS NTSTATUS IoWMIOpenBlock(PVOID guid, ULONG acceso, PVOID *objeto) { nt_una_vez("IoWMIOpenBlock"); if (objeto) *objeto = NULL; return (NTSTATUS)0xC0000295; }
+static MS NTSTATUS IoWMIExecuteMethod(PVOID objeto, PVOID nombre, ULONG metodo, ULONG nent, ULONG *nsal, PVOID b) { nt_una_vez("IoWMIExecuteMethod"); return (NTSTATUS)0xC0000295; }
+static MS NTSTATUS IoWMISetNotificationCallback(PVOID objeto, PVOID rutina, PVOID ctx) { nt_una_vez("IoWMISetNotificationCallback"); return (NTSTATUS)0xC0000295; }
+static MS NTSTATUS IoWMIQueryAllData(PVOID objeto, ULONG *n, PVOID b) { nt_una_vez("IoWMIQueryAllData"); return (NTSTATUS)0xC0000295; }
 static MS HANDLE PsGetCurrentProcessId(void) { return (HANDLE)4; }                      /* el del proceso «System» */
 static MS HANDLE PsGetCurrentThreadId(void) { return (HANDLE)(uintptr_t)(syscall(SYS_gettid) * 4); }
 static MS PVOID IoGetCurrentProcess(void) { return nt_proceso; }
@@ -420,7 +463,7 @@ static void *ints_hilo(void *x)
     nt_hilo_prepara();
     for (;;) {
         usleep(1000);
-        for (int i = 0; i < n_ints; i++) if (ints[i].rutina) { KIRQL a = irql_; irql_ = 5; ints[i].rutina(ints[i].objeto, ints[i].ctx); irql_ = a; }
+        for (int i = 0; i < n_ints; i++) if (ints[i].rutina) { KIRQL a = irql_; nt_pon_irql(5); ints[i].rutina(ints[i].objeto, ints[i].ctx); nt_pon_irql(a); }
     }
     return NULL;
 }
@@ -709,7 +752,7 @@ const struct exporta ntio_tabla[] = {
     { "ExEventObjectType", &tipo_suceso, 1, NULL }, { "IoDeviceObjectType", &tipo_aparato, 1, NULL }, { "PsThreadType", &tipo_hilo, 1, NULL },
     F(HalGetBusDataByOffset), F(HalSetBusDataByOffset),
     F(ZwCreateFile), F(ZwOpenFile), F(ZwReadFile), K(ZwWriteFile), F(ZwQueryInformationFile),
-    F(ZwQuerySystemInformation), F(PsGetCurrentProcessId), F(PsGetCurrentThreadId), F(IoGetCurrentProcess), F(PsGetProcessId),
+    F(ZwQuerySystemInformation), K(IoWMIOpenBlock), K(IoWMIExecuteMethod), K(IoWMISetNotificationCallback), K(IoWMIQueryAllData), F(PsGetCurrentProcessId), F(PsGetCurrentThreadId), F(IoGetCurrentProcess), F(PsGetProcessId),
     F(PsGetProcessCreateTimeQuadPart), F(PsLookupProcessByProcessId), F(KeQueryPriorityThread), F(ObOpenObjectByPointer), F(ObDereferenceObjectDeferDelete),
     F(IoConnectInterruptEx), F(IoDisconnectInterruptEx),
     K(EtwRegister), K(EtwSetInformation), K(EtwUnregister), K(EtwWrite), K(EtwWriteTransfer), K(CmRegisterCallbackEx), K(CmUnRegisterCallback),

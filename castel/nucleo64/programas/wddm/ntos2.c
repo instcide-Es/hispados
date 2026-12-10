@@ -137,7 +137,7 @@ static void *dpc_hilo(void *x)
         d->datos = NULL; d->sig = NULL;
         PVOID ctx = d->ctx, a1 = d->a1, a2 = d->a2;
         dpc_corre = 1; pthread_mutex_unlock(&dpc_m);
-        irql_ = 2; d->rutina(d, ctx, a1, a2); irql_ = 0;
+        nt_pon_irql(2); d->rutina(d, ctx, a1, a2); nt_pon_irql(0);
         pthread_mutex_lock(&dpc_m); dpc_corre = 0;
     }
     return NULL;
@@ -346,8 +346,8 @@ static void fm_toma(struct fmutex *m)
 }
 static void fm_suelta(struct fmutex *m)
 { pthread_mutex_lock(&ob_m); m->cuenta = 1; m->dueno = NULL; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); }
-static MS void ExAcquireFastMutex(struct fmutex *m) { KIRQL a = irql_; fm_toma(m); m->irql_antes = a; if (irql_ < 1) irql_ = 1; }
-static MS void ExReleaseFastMutex(struct fmutex *m) { KIRQL a = (KIRQL)m->irql_antes; fm_suelta(m); irql_ = a; }
+static MS void ExAcquireFastMutex(struct fmutex *m) { KIRQL a = irql_; fm_toma(m); m->irql_antes = a; if (irql_ < 1) nt_pon_irql(1); }
+static MS void ExReleaseFastMutex(struct fmutex *m) { KIRQL a = (KIRQL)m->irql_antes; fm_suelta(m); nt_pon_irql(a); }
 static MS void ExAcquireFastMutexUnsafe(struct fmutex *m) { fm_toma(m); }
 static MS void ExReleaseFastMutexUnsafe(struct fmutex *m) { fm_suelta(m); }
 static MS void KeInitializeGuardedMutex(struct fmutex *m)
@@ -401,12 +401,12 @@ static MS void KeEnterCriticalRegion(void) { }
 static MS void KeLeaveCriticalRegion(void) { }
 
 /* ---- el IRQL y más cerrojos de espera activa ---- */
-static MS KIRQL KfRaiseIrql(KIRQL q) { KIRQL a = irql_; irql_ = q; return a; }
-static MS void KeLowerIrql(KIRQL q) { irql_ = q; }
+static MS KIRQL KfRaiseIrql(KIRQL q) { KIRQL a = irql_; nt_pon_irql(q); return a; }
+static MS void KeLowerIrql(KIRQL q) { nt_pon_irql(q); }
 static MS BOOLEAN KeTryToAcquireSpinLockAtDpcLevel(ULONG_PTR *c) { return !__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE); }
 struct asa_cola { PVOID sig; ULONG_PTR *cerrojo; KIRQL antes; };        /* KLOCK_QUEUE_HANDLE */
-static MS void KeAcquireInStackQueuedSpinLock(ULONG_PTR *c, struct asa_cola *a) { a->sig = NULL; a->cerrojo = c; a->antes = irql_; irql_ = 2; nt_toma(c); }
-static MS void KeReleaseInStackQueuedSpinLock(struct asa_cola *a) { __atomic_store_n(a->cerrojo, 0, __ATOMIC_RELEASE); irql_ = a->antes; }
+static MS void KeAcquireInStackQueuedSpinLock(ULONG_PTR *c, struct asa_cola *a) { a->sig = NULL; a->cerrojo = c; a->antes = irql_; nt_pon_irql(2); nt_toma(c); }
+static MS void KeReleaseInStackQueuedSpinLock(struct asa_cola *a) { __atomic_store_n(a->cerrojo, 0, __ATOMIC_RELEASE); nt_pon_irql(a->antes); }
 
 /* ---- las listas «sin cerrojo» (SLIST): la cabecera, 16 octetos: cuántos
  * (16 bits) y el primero; aquí, con un cerrojo corto para todas ---- */
