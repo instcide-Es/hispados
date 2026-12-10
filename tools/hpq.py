@@ -470,6 +470,10 @@ VERSION_0821 = '0.8.21'
 # que se queda sorda tras una descarga grande, el tope del bucle de enumerar del USB, el aviso
 # de la memoria NTFS de solo lectura y el informe de dispositivos (anonimizador, ACPI)
 VERSION_0822 = '0.8.22'
+# (0.8.23, 10/12/2026) el Administrador de tareas con Rendimiento y el menú Inicio con Buscar,
+# la oficina 2 con los menús de Pluma, el teclado y el sonido del Acer One 10 (en pruebas), los
+# arreglos de INSTALAR y de Mi equipo (seg-instalar-2 y 3) y la auditoría de la 0.8.22 (seg-0822)
+VERSION_0823 = '0.8.23'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -483,7 +487,8 @@ SISTEMA = [
     # (0.8.20) y las letras de solo lectura (CR0.WP), el USB más paciente, instalar junto a otro sistema y el núcleo de pruebas
     # (0.8.21) y los arreglos de INSTALAR (seg-instalar: C1, A1, C2, A4, M2, M3)
     # (0.8.22) y el USB (tope de 4 intentos al enumerar, un puerto no quita el aparato de otro) y el aviso NTFS
-    ('base', VERSION_0822, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.23) y el Administrador de tareas, el menú Inicio con Buscar, el teclado del Acer, el sonido SOF y seg-instalar-2/3
+    ('base', VERSION_0823, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -904,7 +909,8 @@ OPCIONALES = [
     # (0.8.19) 0.2.8: el menú lateral de clicgest.es (transform: translate, :has() y calc() en
     # libcss/NetSurf/cssvar.c: docs/PENTIUM.md, «navega 0.2.8»; se hizo como «0.2.6» sobre la 0.8.16)
     # (0.8.20) 0.2.9: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('navega', '0.2.9', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
+    # (0.8.23) 0.2.10: «Usar esta como página de inicio» (INICIO.TXT de cada usuario)
+    ('navega', '0.2.10', 'El Navegador: la web de hoy (NetSurf con JavaScript), con pestañas y descargas',
      'base >= ' + VERSION_0820 + ', red >= 0.8.1, tls >= 0.8.1', [
         ('NAVEGA/NAVEGA.BIN', r'\HISPA\NAVEGA\NAVEGA.BIN'), ('NAVEGA/NAVEGA.INI', r'\HISPA\NAVEGA\NAVEGA.INI'),
         ('NAVEGA/LEEME.TXT', r'\HISPA\NAVEGA\LEEME.TXT')]
