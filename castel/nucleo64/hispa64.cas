@@ -2094,6 +2094,18 @@ módulo Hispa64
         escribir("No se ha podido reiniciar: se apaga.\n")
     fin
 
+    ; [la cámara, Camara-1] al apagar, antes de guardar el registro: las
+    ; cuentas del USB, de la caché de bloques y del diario de la casa (para
+    ; saber, en una prueba en un equipo de verdad, si algo ha fallado por
+    ; debajo: el ratón que se para, la memoria USB que tarda)
+    función cuentas_al_apagar()
+        escribir("Cuentas al apagar: USB: ", xh_fallos, " transferencias con fallo y ", xh_tiempos, " que no acabaron a tiempo; teclados y ratones: ",
+                 uh_informes, " informes y ", uh_fallos, " fallos; touchpads: ", I2chid64.informes, " informes y ", I2chid64.fallos_i2c, " fallos del I2C\n")
+        escribir("  la caché de bloques: ", cb_escritos, " bloques escritos, ", cb_juntas, " órdenes de varios seguidos (", cb_juntados,
+                 " bloques); el diario de la casa: ", dj_confirmadas, " confirmaciones (", dj_vuelos, " sin parar a nadie, ", dj_vuelos_mal, " con fallo), ",
+                 dj_bloques, " bloques\n")
+    fin
+
     ; en el equipo de verdad (sin «apagar»): el intérprete de órdenes; al
     ; salir de él (o con el botón de encendido), se apaga el equipo
     función en_marcha()
@@ -2106,6 +2118,7 @@ módulo Hispa64
             si intérprete() entonces
                 reinicia_si_pedido()            ; [h64-menu-inicio]
                 escribir("\nSe apaga el equipo.\n")
+                cuentas_al_apagar()
                 registro("(al apagar)")         ; [la cámara] lo de después del arranque (el escritorio, los servicios), también en ARRANQUE.TXT
                 al_apagar(cierto)
                 apaga_todo()
@@ -2117,6 +2130,7 @@ módulo Hispa64
             si botón entonces
                 reinicia_si_pedido()            ; [h64-menu-inicio]
                 escribir("\nBotón de encendido pulsado: se apaga el equipo.\n")
+                cuentas_al_apagar()
                 registro("(al apagar)")         ; [la cámara]
                 al_apagar(cierto)
                 apaga_todo()

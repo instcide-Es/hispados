@@ -269,7 +269,7 @@ void *so_crea(const char *ruta, const char **error)
 	ruta_hispa(ruta, r);
 	f = fopen(r, "wb");
 	if (!f && error)
-		*error = errno == EROFS ? "el disco es de solo leer" : errno == ENOSPC ? "el disco está lleno" : "no se puede crear";
+		*error = errno == EROFS ? "ese disco es de solo leer: en él no se puede guardar nada. Guárdelo en otro sitio, como Mi carpeta" : errno == ENOSPC ? "el disco está lleno" : "no se puede crear";
 	return f;
 }
 

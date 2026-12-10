@@ -3239,10 +3239,14 @@ int ofi_principal(const char *args)
 			u32 visto = ctl->aviso;
 			int hubo = 0;
 			time_t t = time(NULL);
+			/* [la cámara, Camara-1] cuánto tarda la vuelta: si el escritorio se queda
+			 * parado (ni el puntero se mueve), que quede dicho en el registro, y dónde */
+			u32 v0 = ms_ahora(), v1, v2, v3;
 
 			vacia_aviso();
 			hubo += lee_sucesos();
 			hubo += lee_clientes();
+			v1 = ms_ahora();
 			mira_huecos();
 			mira_confirmaciones();		/* [0.13.0, U2] */
 			avisos_mira();			/* [h64-terminal] */
@@ -3268,7 +3272,19 @@ int ofi_principal(const char *args)
 					dana(x, y, AVISO_AN, AVISO_AL);
 				}
 			}
+			v2 = ms_ahora();
 			hubo += compone_lo_danado();
+			v3 = ms_ahora();
+			if (v3 - v0 >= 300) {
+				static u32 paradas, dichas;
+
+				paradas++;
+				if (dichas < 40) {
+					dichas++;
+					di("una vuelta del escritorio ha tardado %u ms (lo que llega del teclado, el ratón y los programas, %u; lo demás, %u; pintar, %u); van %u",
+					   v3 - v0, v1 - v0, v2 - v1, v3 - v2, paradas);
+				}
+			}
 			if (!hubo && visto == ctl->aviso) {
 				if (tubo_aviso[0] >= 0)
 					espera_algo();
