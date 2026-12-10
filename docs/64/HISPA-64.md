@@ -13019,11 +13019,11 @@ AAAA-MM-DD HH.MM.SS.jpg» (el de la cámara tal cual; de una cámara sin MJPEG,
 se hace). «Grabar vídeo» (G) y «Parar»: un `.avi` en Vídeos, con las
 imágenes en JPEG (MJPG), su índice y el ritmo medido; sin sonido; hasta
 1,9 GB. Mientras graba, «● Grabando 0:07». Al cerrar la ventana, la cámara
-se apaga. La cámara va en un hilo aparte: la ventana no se queda parada
-mientras el usuario contesta a la pregunta. Ese hilo solo recoge las tramas
-y las guarda (la foto, el vídeo); descomprimirlas para verlas lo hace la
-ventana, a lo que dé el equipo: en uno lento se ven menos imágenes por
-segundo, pero el vídeo se graba con todas.
+se apaga. Tres hilos (desde la prueba Camara-1, abajo): el de la cámara
+recoge las tramas y las reparte; el que guarda escribe la foto y el vídeo
+(de una cola, sin cerrojos: el disco puede tardar); la ventana pinta y
+atiende, y descomprime para verlas a lo que dé el equipo: en uno lento se
+ven menos imágenes por segundo, pero el vídeo se graba con todas.
 
 El `.avi` (`avi.c`, según el «AVI RIFF File Reference» de Microsoft): RIFF
 «AVI », `hdrl` (avih y un flujo de vídeo, strh y strf con MJPG), `movi` con
@@ -13147,6 +13147,150 @@ volumen está limpio (al no quedar nada abierto para escribir se le quita la
 marca de sucio), y la prueba lo espera sucio. Repetida sola dos veces con
 el mismo núcleo: 10 bien y 0 mal las dos. Queda apuntado: esa prueba
 debería dar por bueno el volumen limpio y entero.
+
+### La primera prueba de verdad: Camara-1 en el ASUS GL553VD (10/12/2026)
+
+Carlos la pasó de madrugada. **La cámara va**: el xHCI de verdad (8086:A12F)
+da el ancho de banda al extremo isócrono a la primera, la cámara (13D3:5654,
+UVC 1.00, 14 modos, variante 7: 3×1024 octetos por microtrama) acepta el
+trato, se enciende su luz, se ve la imagen, la foto es buena, y en dos
+minutos y medio encendida: 661 tramas, 0 rotas, 711.347 intervalos servidos
+de 711.598 pedidos, 1 perdido. Pero: «En el vídeo hay un corte. En la
+pantalla con grabación activa se congeló la grabación de vídeo. También por
+segundos el ratón dejó de contestar mientras sí podía usar el teclado». Y
+en ARRANQUE.TXT, cuatro cosas más. Una a una, con su causa:
+
+**1. La cámara daba 7,5 imágenes por segundo, no 30.** No era nuestro: es
+la exposición automática. Con poca luz (la foto de la prueba, de madrugada:
+luz media 51 de 255, la décima parte de los puntos en negro), la cámara
+alarga la exposición de cada imagen para que se vea más clara y da la
+cuarta parte de las que dijo en el trato; los paquetes llegan bien (0 con
+error) y medio vacíos (unos 530 octetos de 3.072: el ancho de banda sobra).
+Es lo que hacen todas con el mando «Auto-Exposure Priority» de su terminal
+de cámara a 1, que es como vienen [UVC 1.1, 4.2.2.1.3]. La del ASUS lo
+tiene (sus `bmControls`: 0E: el modo, la prioridad y el tiempo de
+exposición). Ahora:
+- `uvc.c` lee del descriptor el terminal de la cámara y sus mandos;
+- CAMARAD tiene una orden más, `CO_POCA_LUZ` (1, más clara: lo de serie; 0,
+  más fluida: la prioridad a 0, el ritmo no baja y la imagen sale más
+  oscura; 2, preguntar), y dice en el registro lo que hay al encender y,
+  cada 5 s, las imágenes por segundo que llegan de verdad junto a las que
+  dijo;
+- la Cámara dice arriba, junto al nombre, las imágenes por segundo de
+  verdad; si son menos del 70 % de las prometidas, abajo lo explica («Hay
+  poca luz y la cámara va despacio...») y, si la cámara deja elegir, hay un
+  botón, «Más fluida (L)» / «Más clara (L)». Lo elegido se guarda
+  (`.config/camara.txt`) y la próxima vez se pone solo.
+La cámara de mentira hace lo mismo con `--poca-luz` (y contesta a ese
+mando), y `MCAMSRV luz` lo mide.
+
+**2. El vídeo guardaba 3,4 imágenes por segundo de las 7,5 que llegaban, y
+la ventana se quedaba parada.** Dos causas, una encima de otra:
+- *La Cámara escribía el vídeo desde el hilo que recoge las tramas, y con
+  el cerrojo que comparte con la ventana tomado.* Cada escritura lenta
+  paraba las dos cosas: se perdían las tramas que llegaban mientras, y la
+  ventana no pintaba ni atendía («se congeló», y los clics en sus botones
+  no hacían nada: lo que desde fuera es «el ratón no contesta» mientras el
+  teclado, con el menú Inicio, que es del escritorio, sí). Ahora son tres
+  hilos: el de la cámara recoge y reparte; **el que guarda** saca de una
+  cola (hasta 96 MB) y escribe, sin ningún cerrojo; la ventana pinta. Y el
+  archivo se escribe a trozos de 1 MB (`setvbuf`), no trama a trama.
+- *La casa de la memoria USB escribía a 200 KB/s.* La caché de bloques
+  mandaba al disco cada bloque de 4 KB en una orden suya, y la casa, con su
+  diario, cada bloque dos veces: en una memoria USB (tres envíos por orden,
+  milésimas cada una) eso son 200 KB/s, y el vídeo eran 430. Ahora los
+  bloques que van seguidos en el disco salen en una sola orden de hasta
+  128 KB (`Discos64.ac_pon`, al vaciar y al confirmar el diario, con la
+  lista de la transacción puesta por orden de bloque).
+El «corte» del vídeo era la suma: el .AVI llevaba el ritmo medio (3,36 por
+segundo) y las imágenes que faltaban no dejaban hueco. Ahora el vídeo va a
+**30 casillas por segundo fijas**: cada imagen, en la casilla de su momento
+(el reloj de cuando llegó); las casillas sin imagen (la cámara da menos, o
+se ha perdido alguna) son trozos vacíos, que para todos los reproductores
+quieren decir «sigue la de antes». Dura lo que duró y no da saltos.
+
+**3. Confirmar el diario de la casa paraba a todos.** No es lo que vio
+Carlos (el escritorio no abre archivos en su bucle), pero salió al mirar:
+la confirmación (dos veces lo sucio y tres órdenes de vaciar) se hacía con
+el mutex del VFS tomado: en una memoria USB, segundos en los que nadie más
+puede abrir, cerrar ni leer un archivo. Ahora (`Discos64`, «la transacción
+en vuelo») con el mutex solo se hace la foto de lo sucio (se copia a un
+sitio de páginas seguidas, 4 MB) y la escribe el hilo «diario» sin ningún
+mutex; lo que se escriba mientras en esas cajas es para la transacción
+siguiente. fsync, sync, apagar y la caché llena confirman como siempre,
+esperando antes a que el vuelo aterrice. En la primera prueba esto se quedó
+parado para siempre (el hilo «diario» se ponía a la cola del mutex de la
+caché para rematar un vuelo cuando otro ya había despegado, y quien tenía
+el mutex lo esperaba a él): por eso ese hilo ya no toma nunca ese mutex, y
+lo remata el siguiente que pase (o el hilo de la casa, cada segundo).
+
+**4. El touchpad gastaba un tercio de un procesador sin que nadie lo
+tocara.** El del ASUS (I2C, sin su interrupción: «repite el mismo informe
+sin parar») daba cuatro lecturas «buenas» por vuelta, cada 10 ms, y cada
+lectura es una transferencia de I2C entera con las interrupciones quitadas
+(alrededor de 1 ms). Ahora, de uno que repite, una lectura por vuelta; y si
+en 2 s no cambia nada, una vuelta cada 40 ms.
+
+**5. «El disco es de solo leer».** Copiar la foto a la unidad PRUEBAS daba
+ese error, que es verdad (ahí solo escribe el sistema su registro) pero no
+decía qué hacer. Ahora: «ese disco es de solo leer: en él no se puede
+guardar ni borrar nada. Elija otro sitio, como Mi carpeta» (Archivos, y lo
+mismo al guardar desde los programas de la oficina).
+
+**6. Para la siguiente prueba**, en ARRANQUE.TXT: al apagar, las cuentas
+del USB (transferencias con fallo, las que no acabaron a tiempo, informes y
+fallos de teclados, ratones y touchpads), de la caché de bloques y del
+diario; y el escritorio dice si alguna vuelta suya ha tardado más de 0,3 s
+(y en qué): si el puntero se para de verdad, quedará dicho dónde.
+
+**Cómo se ha probado** (el PC de Albinyana; sin cámara de verdad otra
+vez: eso es la memoria Camara-2). La cámara de mentira lleva ahora el
+descriptor de verdad de la del ASUS (los 790 octetos, sacados de su
+ARRANQUE.TXT) o tramas «gordas» (`--gorda 60000`: 60 KB, con comentarios
+JPEG), y el disco de QEMU va contado (`throttling.iops-write`), como una
+memoria USB:
+- la memoria de la prueba tal cual era (Camara-1), con 100 órdenes de
+  escribir por segundo y tramas de 58 KB a 30 por segundo, 20 s grabando:
+  **67 imágenes** en el vídeo (3,3 por segundo): lo mismo que en el ASUS;
+- con todo lo de arriba, igual: **593 imágenes en 603 casillas** (29,5 por
+  segundo; el hueco más largo, una casilla), el puntero moviéndose en 48 de
+  49 pantallazos, la casa cerrada bien y `fsck.fat` sin nada que decir; 52
+  órdenes de varios bloques (9.140 bloques) y 30 de 32 confirmaciones del
+  diario sin parar a nadie;
+- con poca luz (`--poca-luz`): 7,1 por segundo en el servicio, 138
+  imágenes en 603 casillas: el vídeo dura los 20 s;
+- un corte de luz a media grabación (QEMU matado): al arrancar, «del
+  diario, 488 bloques puestos otra vez en su sitio», «comprobada: todo
+  bien», `fsck.fat` bien, y el vídeo a medias, en su carpeta;
+- las pruebas de la casa de la batería (MCASA, el corte en un momento
+  cualquiera, los dos momentos del diario, la casa estropeada), aparte y
+  varias veces: bien todas (la primera vez, no: el interbloqueo de arriba);
+- `pruebas_camara64.sh`: **50 bien, 0 mal** (con la de poca luz en QEMU: 7
+  por segundo de serie, 29 con «más fluida», 7 otra vez; y el vídeo de la
+  Cámara, con sus casillas vacías, por ffprobe y ffmpeg);
+- `capturas_camara64.sh` tiene una parte más: grabar 15 s en el escritorio
+  con la casa en un disco lento (200 órdenes por segundo y 6 MB/s), tramas
+  de 60 KB y el ratón moviéndose (`raton_mira.py`): el vídeo con sus
+  imágenes, el puntero sin pararse y la casa bien.
+
+- la batería entera (`pruebas.sh`) con el núcleo final: **406 bien y 0
+  mal**. La primera pasada dio 37 mal, 36 con «se ha perdido memoria»: el
+  sitio para juntar bloques se pedía en la primera escritura, con el equipo
+  en marcha, y las pruebas del arranque lo contaban como perdido; ahora se
+  pide al preparar la caché.
+(Sin KVM, cuando el firmware de QEMU no arranca con él, la misma grabación
+deja unas 296 imágenes de 618 casillas: el servicio las recibe todas, 29,5
+por segundo, pero el programa, emulado, no llega a pedirlas todas. Es del
+banco de pruebas.)
+
+Del ratón: no se ha podido reproducir que el puntero se pare (en QEMU, con
+el disco lento y el fallo de la escritura entero, el puntero se movía en 47
+de 49 pantallazos). El ratón (367B:1919) y el teclado (0B05:1854) van por
+el mismo camino en el núcleo (el vigía del USB, `hid_mira`), y los 8.000
+sucesos por segundo del flujo isócrono no lo retrasan (van por el mismo
+anillo, que se vacía entero cada vez; 1 intervalo perdido de 711.598). Lo
+que sí se paraba era la ventana de la Cámara (la causa 2), y con ella sus
+botones.
 
 ### Lo que NO está probado
 
