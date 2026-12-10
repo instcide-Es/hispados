@@ -93,14 +93,26 @@ open(d + "/h-nombres.pdf", "wb").write(pdf(["<</Type/Catalog/Pages 2 0 R/Outline
 for k, n in ((3, "h-campos3"), (40, "h-campos40")):
     open(d + "/%s.pdf" % n, "wb").write(pdf(["<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]>>>>", pag, pg,
         "<</T(a)/FT/Tx/Rect[0 0 10 10]/Kids[" + " ".join(["4 0 R"] * k) + "]>>"]))
+w = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Annots[5 0 R]>>"
+open(d + "/h-da.pdf", "wb").write(pdf(["<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[5 0 R]>>>>", pag, w, "<<>>",
+    "<</Type/Annot/Subtype/Widget/T(c)/FT/Tx/Rect[0 0 1e300 99999999999999999999]/DA(/Helv 1.00000000000000000001 Tf 0 g)>>"]))
+open(d + "/h-size.pdf", "wb").write(pdf(["<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[5 0 R]>>>>", pag, w, "<<>>",
+    "<</Type/Annot/Subtype/Widget/T(c)/FT/Tx/Rect[0 0 100 20]>>"]).replace(b"/Size 6/", b"/Size 4294967295/"))
 PY
 bien_h=1; mal_h=""
 for a in "--marcadores h-nombres.pdf" "--campos h-campos3.pdf" "--campos h-campos40.pdf"; do
   # shellcheck disable=SC2086
   timeout 20 "$P" $a > "$T/h.txt" 2>&1; rc=$?
-  if [ $rc = 124 ] || [ -n "$(asan "$T/h.txt")" ]; then bien_h=0; mal_h="$mal_h $a (código $rc)$(asan "$T/h.txt")"; fi
+  if [ $rc != 0 ] || [ -n "$(asan "$T/h.txt")" ]; then bien_h=0; mal_h="$mal_h $a (código $rc)$(asan "$T/h.txt")"; fi
 done
-if [ $bien_h = 1 ]; then ok "(revisión) los PDF hostiles (un árbol de nombres y un formulario que son hijos de sí mismos) se abren sin colgarse"
+for a in h-da h-size; do
+  timeout 20 "$P" --rellena $a.pdf s-$a.pdf c=hola > "$T/h.txt" 2>&1; rc=$?
+  if [ $rc != 0 ] || [ -n "$(asan "$T/h.txt")" ] || { qpdf --check s-$a.pdf > /dev/null 2>&1; [ $? = 2 ]; } \
+     || grep -a -q "^4294967295 1" s-$a.pdf || [ "$(grep -a -o '/Size [0-9]*' s-$a.pdf | tail -1)" = "/Size 4294967295" ]; then
+    bien_h=0; mal_h="$mal_h --rellena $a.pdf (código $rc)$(asan "$T/h.txt")"
+  fi
+done
+if [ $bien_h = 1 ]; then ok "(revisión) los PDF hostiles (un árbol de nombres y un formulario que son hijos de sí mismos) se abren sin colgarse; un /DA con 20 decimales y un /Size 4294967295 se rellenan bien"
 else ko "(revisión) los PDF hostiles:$mal_h"; fi
 # (revisión 10/12/2026) abrir y cerrar un PDF con formulario no pierde memoria
 # (antes, ~540 KB: los campos de form_lee)

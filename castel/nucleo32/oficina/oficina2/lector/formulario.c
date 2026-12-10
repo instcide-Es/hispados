@@ -180,6 +180,18 @@ static void apunta(pdoc *d, campo_pdf *c, int *n, pobj *campo, u32 cnum, u32 cge
 	x->rect[1] = o_num(resuelve(d, r->u.v[1]), 0);
 	x->rect[2] = o_num(resuelve(d, r->u.v[2]), 0);
 	x->rect[3] = o_num(resuelve(d, r->u.v[3]), 0);
+	{
+		/* (revisión 10/12/2026) «Rect [0 0 1e300 ...]»: en la pantalla se
+		 * pasa a int, y eso con 1e300 es indefinido. Una página de PDF no
+		 * pasa de 14.400 puntos: se deja en ±100.000 */
+		int k;
+
+		for (k = 0; k < 4; k++)
+			if (!(x->rect[k] >= -100000.0))
+				x->rect[k] = -100000.0;
+			else if (x->rect[k] > 100000.0)
+				x->rect[k] = 100000.0;
+	}
 	if (x->rect[0] > x->rect[2]) {
 		double t = x->rect[0];
 
@@ -212,17 +224,24 @@ static void apunta(pdoc *d, campo_pdf *c, int *n, pobj *campo, u32 cnum, u32 cge
 				while (p > s && ((p[-1] >= '0' && p[-1] <= '9') || p[-1] == '.'))
 					p--;
 				{
-					double t = 0, fr = 0;
-					int dec = 0;
+					/* (revisión 10/12/2026) «dec» era un int que se
+					 * multiplicaba por 10 en cada cifra de después del
+					 * punto: con 20 cifras se salía (UBSan). Ahora es
+					 * double y solo cuentan 6 cifras; y una letra de más
+					 * de 1000 puntos no es una letra */
+					double t = 0, fr = 0, dec = 0;
 
 					for (; p < tf && *p != ' '; p++)
 						if (*p == '.')
 							dec = 1;
-						else if (dec)
-							fr = fr * 10 + (*p - '0'), dec *= 10;
-						else
+						else if (dec) {
+							if (dec < 1e6)
+								fr = fr * 10 + (*p - '0'), dec *= 10;
+						} else if (t < 1e6)
 							t = t * 10 + (*p - '0');
 					x->tam = t + (dec > 1 ? fr / dec : 0);
+					if (x->tam > 1000)
+						x->tam = 0;
 				}
 			}
 		}
@@ -608,9 +627,12 @@ int form_guarda(pdoc *d, campo_pdf *c, int n, const char *ruta, const char **err
 	{
 		pobj *sz = o_dic_clave(d->trailer, "Size");
 
-		a->siguiente = sz ? (u32)o_num(resuelve(d, sz), (double)d->n) : d->n;
-		if (a->siguiente < d->n)
-			a->siguiente = d->n;
+		double v = sz ? o_num(resuelve(d, sz), (double)d->n) : (double)d->n;
+
+		/* (revisión 10/12/2026) un /Size de 4294967295 (o 1e20: pasarlo a
+		 * u32 es indefinido) daba números de objeto que se salían; el PDF
+		 * no admite más de 8.388.607 objetos */
+		a->siguiente = v >= (double)d->n && v <= 8388607.0 ? (u32)v : d->n;
 	}
 	/* primero, los cambios en los diccionarios (los de un grupo de opciones, todos); luego, cada objeto una vez */
 	for (i = 0; i < n; i++) {
