@@ -52,8 +52,12 @@ const char *hoy_carpeta(void)
 	if (so_carpeta_usuario(carpeta, sizeof carpeta - 10)) {
 		anade(carpeta, "\\OFICINA", sizeof carpeta);
 		so_haz_carpeta(carpeta);
-		if (so_existe(carpeta) == 2)
-			return carpeta;
+		/* (auditoría 10/12/2026) se falla CERRADO: con usuarios, si su
+		 * carpeta no se puede hacer, no se vuelve a \DOCUMENT\OFICINA (la de
+		 * todos): se queda la suya, y lo que se escriba ahí dará error */
+		if (so_existe(carpeta) != 2)
+			dice("%s: no se puede crear la carpeta de su usuario «%s»: los ajustes y las copias de recuperación no se guardarán (no se dejan en la carpeta de todos)", prog, carpeta);
+		return carpeta;
 	}
 	fmt(carpeta, sizeof carpeta, "%c:\\DOCUMENT", u);
 	if (so_existe(carpeta) == 2)

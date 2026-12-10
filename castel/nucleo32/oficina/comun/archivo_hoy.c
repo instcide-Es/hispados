@@ -22,10 +22,20 @@ void ah_documentos(char *d, u32 cabe)
 	 * (permisos.cas): ahí el libro de facturas (con los datos de los
 	 * clientes) o la base de Datos los leería cualquiera */
 	if (cabe > 10 && so_carpeta_usuario(d, cabe - 10)) {
+		u32 n = largo(d);
+
 		anade(d, "\\DOCUMENT", cabe);
 		so_haz_carpeta(d);
 		if (so_existe(d) == 2)
 			return;
+		/* (auditoría 10/12/2026) se falla CERRADO: nunca a \DOCUMENT, la
+		 * de todos. Si no se puede hacer su DOCUMENT, su carpeta; y si
+		 * tampoco está, se queda la ruta suya (guardar dará error) */
+		dice("No se puede crear la carpeta de documentos de su usuario («%s»): no se guarda en la carpeta de todos", d);
+		d[n] = 0;
+		if (so_existe(d) != 2)
+			anade(d, "\\DOCUMENT", cabe);
+		return;
 	}
 	fmt(d, cabe, "%c:\\DOCUMENT", u);
 	if (so_existe(d) != 2)
