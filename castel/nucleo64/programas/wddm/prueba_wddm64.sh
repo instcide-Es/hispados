@@ -109,6 +109,17 @@ else ko "el driver no arranca: $(serie | grep '^wddm: ' | tail -3 | paste -sd '|
 sleep 1; foto consola
 [ "$(mide consola)" = "$M0" ] && [ "$(puntos consola 0 0 "${M0%x*}" "${M0#*x}")" -gt 300 ] \
     && ok "la consola de Hispa-64 se ve por el driver: la pantalla de QEMU mide $M0 y tiene el texto del arranque" || ko "la consola: la captura mide $(mide consola), $(puntos consola 0 0 600 400) puntos"
+# 2 b. [W3] las interrupciones de verdad (por mensaje, puestas y recibidas por el núcleo) y el estado que publica el servicio
+if hay '^WDDM: las interrupciones de la tarjeta, por mensaje (MSI-X, 3 mensaje(s), ' && hay '^wddm: dxgk: las interrupciones de la tarjeta llegan de verdad: por mensaje (MSI-X, 3 mensajes)'; then
+    NI=$(serie | grep -o '^wddm: interrupciones DE VERDAD (MSI-X, 3 mensajes): [0-9]*; de ellas, del driver, [0-9]*' | head -1)
+    [ -n "$NI" ] && [ "$(echo "$NI" | grep -o '): [0-9]*' | grep -o '[0-9]*')" -gt 0 ] && [ "${NI##* }" -gt 0 ] \
+        && ok "las interrupciones de la tarjeta llegan de verdad (MSI-X, 3 mensajes: el núcleo las recibe y despierta al servicio, que llama a la rutina del driver); al arrancar, ${NI#*): }" \
+        || ko "no llegan interrupciones de verdad: $(serie | grep -m1 '^wddm: interrupciones' | cut -c1-200)"
+else ko "el núcleo no pone las interrupciones por mensaje: $(serie | grep -m1 'interrupciones de la tarjeta' | cut -c1-200)"; fi
+teclas 'GPU{intro}'
+espera '^VIOGPUDO.SYS: la pantalla sale por el driver de Windows, a [0-9x]*; .*interrupciones DE VERDAD' 15 \
+    && ok "el programa GPU (cualquier programa: la llamada 640, operación 24) dice el estado que publica el servicio: $(serie | grep -m1 '^VIOGPUDO.SYS: la pantalla sale' | cut -c1-150)" \
+    || ko "GPU no dice el estado: $(serie | tail -3 | paste -sd '|' | cut -c1-200)"
 # 3. el escritorio y Ajustes
 teclas 'VENTANAS AJUSTES{intro}'
 if espera "^VENTANAS: en marcha: $M0" 30 && espera '^ajustes: resoluciones: ' 30; then

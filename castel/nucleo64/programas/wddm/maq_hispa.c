@@ -103,6 +103,11 @@ static int h_acpi(void *pedido, unsigned n)
     return wd640(20, (long)pedido, (long)n, 0, 0) == 0 ? 0 : -1;
 }
 
+/* [W3] las interrupciones por mensaje (las pone y las recibe el núcleo: operaciones 21 y 22) y el estado (23) */
+static long h_ints(int cuantos) { long r = wd640(21, cuantos, 0, 0, 0); return r < 0 ? 0 : r; }
+static long h_int_espera(unsigned ms) { return wd640(22, (long)ms * 1000000L, 0, 0, 0); }
+static int h_estado(const char *texto) { return wd640(23, (long)texto, 0, 0, 0) == 0 ? 0 : -1; }
+
 int maq_hispa_guarda(const char *nombre, const void *d, size_t n) { return h_guarda(nombre, d, n); }
 
 /* apuntarse: desde aquí, enjaulado */
@@ -144,6 +149,7 @@ int maq_hispa(int bdf, size_t arena)
         if (p[0]) { m_.arranque.f = p[0]; m_.arranque.ancho = (unsigned)p[1]; m_.arranque.alto = (unsigned)p[2]; m_.arranque.paso = (unsigned)p[3]; }
     }
     m_.conf_lee = h_conf_lee; m_.conf_pon = h_conf_pon; m_.mapea = h_mapea; m_.fisica = h_fisica; m_.acpi = h_acpi;
+    m_.ints = h_ints; m_.int_espera = h_int_espera; m_.estado = h_estado;
     wd_di("tarjeta en %02X:%02X.%X; memoria para el driver: %zu MB seguidos (física %llX); enjaulado, sin IOMMU", bus_, df_ >> 3, df_ & 7,
           m_.arena_n >> 20, (unsigned long long)arena_f);
     return 0;

@@ -102,6 +102,9 @@ struct maquina {
     int   (*pci_lee)(unsigned bus, unsigned df, unsigned despl, void *b, unsigned n);   /* la configuración PCI de cualquier aparato (NULL: solo la de la tarjeta) */
     long  (*puerto)(unsigned puerto, int tam, int escribe, uint32_t v);   /* un puerto de E/S por el núcleo (NULL: directo) */
     int   (*guarda)(const char *nombre, const void *d, size_t n);         /* un archivo en la memoria de pruebas (NULL: no hay) */
+    long  (*ints)(int cuantos);                         /* [W3] poner las interrupciones por mensaje de la tarjeta (hasta «cuantos» mensajes; 0: quitarlas): modo << 8 | cuántos (modo 1 MSI, 2 MSI-X), 0 si no hay (NULL: no hay) */
+    long  (*int_espera)(unsigned ms);                   /* [W3] esperar una interrupción: qué mensajes han llegado (un bit cada uno), 0 si se acaba el plazo, < 0 si falla */
+    int   (*estado)(const char *texto);                 /* [W3] publicar el estado (un texto), para quien lo pida (NULL: no hay) */
     int   (*acpi)(void *pedido, unsigned n);            /* [W2] un pedido al ACPI de la tarjeta (acpi/hispa64/wddm_acpi.h), por el núcleo (NULL: no hay); 0 bien */
 };
 extern struct maquina *maq;
@@ -129,6 +132,11 @@ NTSTATUS nt_acpi(ULONG codigo, unsigned char *t, ULONG nent, ULONG cabe, ULONG_P
 NTSTATUS nt_acpi_pedido(ULONG codigo, const void *ent, ULONG nent, void *sal, ULONG cabe, ULONG_PTR *puesto, const char *por);   /* como lo manda el driver: entrada y salida aparte */
 int  nt_acpi_aparato(void);
 void nt_acpi_resumen(void);
+extern int dx_sin_msi, dx_sondeo;                       /* [W3] sin interrupciones por mensaje (se sondea, como antes); y sondear además por si acaso */
+extern volatile int dx_pide_parar; extern char dx_tarjeta[160];
+const char *dx_interrupciones(void);                    /* [W3] lo de las interrupciones, en una frase */
+int  dx_estado(char *t, size_t cabe, int decir);       /* [W3] lo que el driver cuenta de la tarjeta ahora (temperatura...), en una línea; 0 si no dice nada */
+int  wd_completo_sigue(const char *tarjeta, unsigned segundos);   /* [W3] el driver completo se queda en marcha (0: hasta que se pida parar) */
 void dx_memoria_resumen(void);                         /* la memoria que el driver ha pedido por dxgkrnl, en una línea */
 int  dx_prueba(void);                                  /* (--prueba) las de dxgkrnl sin driver: cuántas mal */
 void nt_reg_resumen(void);

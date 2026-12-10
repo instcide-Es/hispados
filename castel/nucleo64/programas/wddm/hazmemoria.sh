@@ -18,6 +18,9 @@
 # memorias de prueba de quien tiene la tarjeta, nunca en el repositorio ni
 # en las imágenes publicadas.
 # PROGS_DE=CARPETA y NUCLEO_DE=CARPETA: los programas y el núcleo ya hechos.
+# WDDM_OPC=",sondeo,sigue=60": opciones de más para wddm= en las tres
+# entradas (y entonces hay una cuarta, sin ellas y con «sinmsi»: la prueba
+# como era antes de las interrupciones de verdad).
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
 N64=$(dirname "$(dirname "$AQUI")")
@@ -34,9 +37,9 @@ I="$S/hispa64.img"
 read -r e1 _ <<< "$(sgdisk -i 1 "$I" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
 read -r c3 _ <<< "$(sgdisk -i 3 "$I" | awk '/First sector/ {a=$3} /Last sector/ {b=$3} END {print a, b}')"
 # las tres entradas, delante (copiando la primera: sus module2)
-python3 -I - "$S/grub.cfg" "$MIN" "$TIT" <<'PY'
+python3 -I - "$S/grub.cfg" "$MIN" "$TIT" "${WDDM_OPC:-}" <<'PY'
 import sys
-p, nom, tit = sys.argv[1:4]
+p, nom, tit, opc = sys.argv[1:5]
 s = open(p, encoding="utf-8").read()
 a = s.index("  menuentry ")
 b = s.index("  }\n", a) + 4
@@ -46,9 +49,12 @@ l0 = e[e.index("multiboot2 /boot/HISPA64.BIN"):].split("\n")[0]
 def entrada(titulo, linea):
     return e.replace('"' + t0 + '"', '"' + titulo + '"').replace(l0, "multiboot2 /boot/HISPA64.BIN " + linea)
 comun = " registro sinred sinwifi sinpruebas sinnvidia"
-nuevas = entrada("1. LA PRUEBA: " + tit + " (sola: esperar; el equipo se apaga al acabar)", "wddm=" + nom + ",prueba,apagar,charla" + comun) + \
-         entrada("2. La misma prueba con un solo procesador (si la 1 no ha llegado al final)", "wddm=" + nom + ",prueba,apagar,charla sinsmp" + comun) + \
-         entrada("3. La misma prueba SIN apagar al acabar (para leer la pantalla con calma)", "wddm=" + nom + ",prueba,charla" + comun)
+nuevas = entrada("1. LA PRUEBA: " + tit + " (sola: esperar; el equipo se apaga al acabar)", "wddm=" + nom + ",prueba,apagar,charla" + opc + comun) + \
+         entrada("2. La misma prueba con un solo procesador (si la 1 no ha llegado al final)", "wddm=" + nom + ",prueba,apagar,charla" + opc + " sinsmp" + comun) + \
+         entrada("3. La misma prueba SIN apagar al acabar (para leer la pantalla con calma)", "wddm=" + nom + ",prueba,charla" + opc + comun)
+# [W3] con WDDM_OPC (las interrupciones de verdad, quedarse en marcha...): una cuarta, como antes de eso
+if opc:
+    nuevas += entrada("4. La prueba como la anterior a esta (sin interrupciones de verdad; si la 1 va peor que la otra vez)", "wddm=" + nom + ",prueba,apagar,charla,sinmsi" + comun)
 s = s[:a] + nuevas + s[a:]
 s = s.replace("set timeout=5\n", "set timeout=8\n", 1)
 open(p, "w", encoding="utf-8").write(s)

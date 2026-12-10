@@ -206,6 +206,9 @@ static struct hijo_desc hijos[8];
 static struct vidpn *vp_actual;
 static unsigned modo_ancho, modo_alto;
 char dx_resumen[512];
+char dx_tarjeta[160];                                   /* lo que el driver ha dicho que es la tarjeta («NVIDIA GeForce GTX 1050, 2048 MB») */
+static char driver_nombre[64];
+static const char *dx_nombre_driver(void) { return driver_nombre[0] ? driver_nombre : "?"; }
 NTSTATUS dx_entrada;
 
 #define LLAMA(i, tipo) ((tipo)dd.f[i])
@@ -217,19 +220,71 @@ typedef MS NTSTATUS (*f_pp)(PVOID, PVOID);
 static pthread_mutex_t int_m = PTHREAD_MUTEX_INITIALIZER, dpc_m = PTHREAD_MUTEX_INITIALIZER;
 static volatile int dpc_pide, vigila, int_veces, dpc_veces;
 static pthread_t vigia_t;
+/* [W3] Las interrupciones de verdad. Si la tarjeta las tiene por mensaje (MSI o MSI-X), el núcleo se las pone a
+ * vectores suyos, las recibe y despierta a este hilo (maq->ints, maq->int_espera), que llama a la rutina de
+ * interrupción del driver con el número del mensaje, como hace dxgkrnl. Al driver se le dice la verdad en su lista
+ * de recursos (una interrupción «por mensaje» por cada uno): hay tarjetas, como las de NVIDIA, que con MSI tienen
+ * que «rearmar» el aviso después de cada una, y solo lo hacen si saben que van por mensaje.
+ * Sin interrupciones por mensaje (o con «sinmsi»): lo de antes, se llama a la rutina cada milisegundo, como si la
+ * línea fuese compartida. Con «sondeo»: además de las de verdad, cada cuarto de segundo se llama a la rutina por si
+ * acaso (si tenía trabajo y no había llegado ningún mensaje, se cuenta aparte: algo no avisa). */
+int dx_sin_msi, dx_sondeo;
+static int int_modo, int_mensajes;                      /* 0: se sondea; 1 MSI, 2 MSI-X; cuántos mensajes */
+static volatile int int_reales, int_sondeos, int_sondeo_suyas;
+static BOOLEAN llama_int(ULONG mensaje)
+{
+    /* (primero «el procesador», nt_pon_irql, y luego el cerrojo: siempre en ese orden) */
+    nt_pon_irql(5);
+    pthread_mutex_lock(&int_m);
+    BOOLEAN mia = LLAMA(D_InterruptRoutine, MS BOOLEAN (*)(PVOID, ULONG))(ctx, mensaje);
+    pthread_mutex_unlock(&int_m);
+    nt_pon_irql(0);
+    return mia;
+}
+/* (antes de arrancar el driver) pide al núcleo las interrupciones por mensaje; cuántos mensajes hay (0: se sondea) */
+static int int_prepara(void)
+{
+    int_modo = 0; int_mensajes = 0;
+    if (dx_sin_msi || !maq || !maq->ints || !maq->int_espera) return 0;
+    long r = maq->ints(4);
+    if (r > 0 && (r & 0xFF)) { int_modo = (int)(r >> 8); int_mensajes = (int)(r & 0xFF); if (int_mensajes > 4) int_mensajes = 4; }
+    return int_mensajes;
+}
+/* lo de las interrupciones, en una frase (para StopDevice y el resumen) */
+static const char *int_dice(void)
+{
+    static char t[300];
+    if (!int_mensajes) snprintf(t, sizeof t, "interrupciones: sin avisos de verdad (se llama a la rutina del driver cada milisegundo); con trabajo, %d", int_veces);
+    else {
+        int k = snprintf(t, sizeof t, "interrupciones DE VERDAD (%s, %d mensaje%s): %d; de ellas, del driver, %d", int_modo == 2 ? "MSI-X" : "MSI", int_mensajes, int_mensajes == 1 ? "" : "s",
+                         int_reales, int_veces - int_sondeo_suyas);
+        if (dx_sondeo) snprintf(t + k, sizeof t - (size_t)k, "; al sondear por si acaso %d veces, %d tenían trabajo sin haber llegado aviso", int_sondeos, int_sondeo_suyas);
+    }
+    return t;
+}
+const char *dx_interrupciones(void) { return int_dice(); }
 static void *vigia(void *x)
 {
-    nt_hilo_prepara(); nt_hilo_clase("el de dxgkrnl que llama a su rutina de interrupción cada milisegundo, y a su DPC");
+    nt_hilo_prepara(); nt_hilo_clase("el de dxgkrnl que llama a su rutina de interrupción (cuando llega una, o cada milisegundo), y a su DPC");
+    unsigned sin_aviso_ms = 0;
     while (vigila) {
-        usleep(1000);
-        if (!ctx || !dd.f[D_InterruptRoutine]) continue;
-        /* (primero «el procesador», nt_pon_irql, y luego el cerrojo: siempre en ese orden) */
-        nt_pon_irql(5);
-        pthread_mutex_lock(&int_m);
-        BOOLEAN mia = LLAMA(D_InterruptRoutine, MS BOOLEAN (*)(PVOID, ULONG))(ctx, 0);
-        pthread_mutex_unlock(&int_m);
-        nt_pon_irql(0);
-        if (mia) int_veces++;
+        if (int_mensajes) {
+            long m = maq->int_espera(20);
+            if (!vigila) break;
+            if (!ctx || !dd.f[D_InterruptRoutine]) continue;
+            if (m > 0) {
+                for (int k = 0; k < 4; k++) if (m & (1L << k)) { int_reales++; if (llama_int((ULONG)k)) int_veces++; }
+                sin_aviso_ms = 0;
+            } else {
+                if (m < 0) usleep(20000);                /* (no debería: que no gire si el núcleo dice que no) */
+                sin_aviso_ms += 20;
+                if (dx_sondeo && sin_aviso_ms >= 250) { sin_aviso_ms = 0; int_sondeos++; if (llama_int(0)) { int_veces++; int_sondeo_suyas++; } }
+            }
+        } else {
+            usleep(1000);
+            if (!ctx || !dd.f[D_InterruptRoutine]) continue;
+            if (llama_int(0)) int_veces++;
+        }
         if (__atomic_exchange_n(&dpc_pide, 0, __ATOMIC_ACQ_REL) && dd.f[D_DpcRoutine]) {
             nt_pon_irql(2);
             pthread_mutex_lock(&dpc_m);
@@ -523,6 +578,12 @@ int dx_prueba(void)
         pthread_join(t, NULL);
         MIRA(visto == 2 && nt_irql() == 0, "un solo procesador: mientras un hilo está con el IRQL en 2, otro que sube a 2 espera a que baje");
     }
+    {   /* [W3] en marcha sin driver que conteste: 2 s, sin tropezar; y la frase de las interrupciones */
+        char linea[200] = "x"; int n = dx_estado(linea, sizeof linea, 0);
+        int veces = wd_completo_sigue("una tarjeta de prueba", 2);
+        MIRA(n == 0 && veces == 0 && strstr(int_dice(), "sin avisos de verdad"), "en marcha: si el driver no dice el estado de la tarjeta, se dice que no lo dice (y sin interrupciones por mensaje, que se sondea)");
+
+    }
     {   /* si un paso no acaba: dónde está cada hilo */
         MS void (*inicia)(KEVENT *, int, BOOLEAN) = nt_busca("ntoskrnl.exe", "KeInitializeEvent");
         if (inicia) inicia(&pr_suceso, T_AVISO, 0);
@@ -662,9 +723,21 @@ static void recursos_prepara(void)
         r->Flags = maq->bar[i].es_io ? 1 : 0;
         r->u.Memory.Start = maq->bar[i].f; r->u.Memory.Length = (ULONG)maq->bar[i].n;
     }
-    RECURSO *r = &recursos.r[n++];                       /* una interrupción de línea (no MSI): se sondea */
-    r->Type = REC_INTERRUPCION; r->ShareDisposition = 3; r->Flags = 0;
-    r->u.Interrupt.Level = 11; r->u.Interrupt.Vector = 11; r->u.Interrupt.Affinity = 1;
+    int mensajes = int_prepara();
+    if (mensajes) {
+        /* por mensaje (MSI o MSI-X): una interrupción por cada mensaje, «de flanco» y «por mensaje», para él solo */
+        for (int k = 0; k < mensajes && n < 8; k++) {
+            RECURSO *r = &recursos.r[n++];
+            r->Type = REC_INTERRUPCION; r->ShareDisposition = 1; r->Flags = 1 | 2;         /* LATCHED | MESSAGE */
+            r->u.Interrupt.Level = 9; r->u.Interrupt.Vector = 0x51 + (ULONG)k; r->u.Interrupt.Affinity = 1;
+        }
+        wd_di("dxgk: las interrupciones de la tarjeta llegan de verdad: por mensaje (%s, %d mensaje%s), puestas y recibidas por el núcleo", int_modo == 2 ? "MSI-X" : "MSI", mensajes, mensajes == 1 ? "" : "s");
+    } else {
+        RECURSO *r = &recursos.r[n++];                   /* una interrupción de línea (no MSI): se sondea */
+        r->Type = REC_INTERRUPCION; r->ShareDisposition = 3; r->Flags = 0;
+        r->u.Interrupt.Level = 11; r->u.Interrupt.Vector = 11; r->u.Interrupt.Affinity = 1;
+        if (maq && maq->ints && !dx_sin_msi) wd_di("dxgk: la tarjeta no tiene interrupciones por mensaje (ni MSI ni MSI-X): se llama a la rutina del driver cada milisegundo");
+    }
     recursos.N = (ULONG)n;
 }
 
@@ -816,7 +889,7 @@ void dx_para(void)
 {
     if (ctx && dd.f[D_StopDevice]) {
         NTSTATUS r = LLAMA(D_StopDevice, MS NTSTATUS (*)(PVOID))(ctx);
-        wd_di("StopDevice: %08X (interrupciones atendidas %d, DPC %d)", (unsigned)r, int_veces, dpc_veces);
+        wd_di("StopDevice: %08X (%s; DPC %d)", (unsigned)r, int_dice(), dpc_veces);
     }
     vigila = 0; if (vigia_t) pthread_join(vigia_t, NULL);
     if (ctx && dd.f[D_RemoveDevice]) LLAMA(D_RemoveDevice, MS NTSTATUS (*)(PVOID))(ctx);
@@ -860,6 +933,8 @@ int wd_completo(struct imagen *im, const char *servicio, const char *inf)
      * conectores van por la gráfica de Intel; la de NVIDIA no tiene ninguna salida (es un aparato PCI de la clase
      * 0302, «3D», no 0300, «de pantalla», y en ACPI no tiene _DOD ni aparatos de salida dentro): solo calcula, y lo
      * calculado lo enseña la otra. */
+    snprintf(dx_tarjeta, sizeof dx_tarjeta, "%s%s", *nombre ? nombre : "la tarjeta de gráficos", mem);
+    snprintf(driver_nombre, sizeof driver_nombre, "%s", im->nombre);
     const char *sin = !n_fuentes && !n_hijos ? " (lo normal en un portátil con dos gráficas: la pantalla va por la de Intel; esta tarjeta no tiene salidas, solo calcula)" : "";
     wd_di("StartDevice: bien; %u fuente(s) de imagen, %u salida(s)%s", n_fuentes, n_hijos, sin);
     snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: bien; StartDevice: bien; %s%s; %u fuente(s) de imagen, %u salida(s)%s",
@@ -881,12 +956,98 @@ int wd_completo(struct imagen *im, const char *servicio, const char *inf)
     wd_paso = "";
     return 0;
 }
+/* ---- [W3] el driver en marcha: lo que cuenta de la tarjeta ----
+ * Lo que Windows pregunta al driver para el Administrador de tareas (DxgkDdiQueryAdapterInfo, WDDM 2.4): la versión
+ * de la BIOS de vídeo y de la GPU (clase 27), los topes (26: la temperatura a la que se frena y la máxima, el
+ * ventilador) y lo de ahora (25: la temperatura en décimas de grado, el ventilador, el gasto, el reloj de la
+ * memoria). Las estructuras son de la documentación pública; la cabecera de verdad lleva delante de cada una el
+ * índice del adaptador físico y la documentación no: se prueba el tamaño sin él y, si el driver dice que no, con él;
+ * y se dice también lo devuelto en crudo. */
+static NTSTATUS qai(ULONG tipo, void *ent, UINT nent, void *sal, UINT nsal)
+{
+    if (!ctx || !dd.f[D_QueryAdapterInfo]) return STATUS_NOT_SUPPORTED;
+    struct pide_info p; memset(&p, 0, sizeof p);
+    p.tipo = tipo; p.ent = ent; p.nent = nent; p.sal = sal; p.nsal = nsal;
+    return LLAMA(D_QueryAdapterInfo, MS NTSTATUS (*)(PVOID, struct pide_info *))(ctx, &p);
+}
+/* pregunta de la clase «tipo» con dos tamaños posibles (sin el índice delante, y con él): cuál vale (0: ninguno) */
+static UINT qai2(ULONG tipo, unsigned char *b, UINT corto, UINT largo, NTSTATUS *r)
+{
+    memset(b, 0, largo); *r = qai(tipo, NULL, 0, b, corto);
+    if (NT_BIEN(*r)) return corto;
+    memset(b, 0, largo); *r = qai(tipo, NULL, 0, b, largo);
+    return NT_BIEN(*r) ? largo : 0;
+}
+static char est_fijo[220]; static int est_fijo_hecho; static unsigned est_veces;
+/* el estado de ahora, en una línea; 0 si el driver no dice nada. «decir»: además, a WDDM.TXT con lo crudo */
+int dx_estado(char *t, size_t cabe, int decir)
+{
+    unsigned char b[160]; NTSTATUS r; UINT n; char crudo[200]; size_t k;
+    if (!est_fijo_hecho) {
+        est_fijo_hecho = 1; est_fijo[0] = 0; size_t q = 0;
+        n = qai2(27, b, 128, 132, &r);                                                   /* DXGK_GPUVERSION: dos textos de 32 letras */
+        if (n) {
+            char bios[40], gpu[40]; const WCHAR *w = (const WCHAR *)(b + (n == 132 ? 4 : 0));
+            wd_letras(bios, sizeof bios, w, 32); wd_letras(gpu, sizeof gpu, w + 32, 32);
+            q += (size_t)snprintf(est_fijo + q, sizeof est_fijo - q, "; BIOS de vídeo %s; GPU %s", *bios ? bios : "?", *gpu ? gpu : "?");
+            wd_di("dxgk: el driver dice de la tarjeta (QueryAdapterInfo 27): BIOS de vídeo «%s», GPU «%s»", bios, gpu);
+        } else wd_di("dxgk: el driver no dice la versión de la GPU (QueryAdapterInfo 27: %08X)", (unsigned)r);
+        n = qai2(26, b, 32, 40, &r);                                                     /* DXGK_ADAPTER_PERFDATACAPS */
+        if (n) {
+            const unsigned char *c = b + (n == 40 ? 8 : 0); uint64_t mem, pcie; uint32_t vent, tmax, taviso;
+            memcpy(&mem, c, 8); memcpy(&pcie, c + 8, 8); memcpy(&vent, c + 16, 4); memcpy(&tmax, c + 20, 4); memcpy(&taviso, c + 24, 4);
+            for (k = 0, crudo[0] = 0; k < n && k * 3 + 4 < sizeof crudo; k++) snprintf(crudo + k * 3, 4, "%02X ", b[k]);
+            wd_di("dxgk: los topes de la tarjeta, según el driver (QueryAdapterInfo 26, %u octetos): se frena a %u,%u °C y lo más son %u,%u °C; ventilador hasta %u vueltas por minuto (en crudo: %s)",
+                  n, taviso / 10, taviso % 10, tmax / 10, tmax % 10, vent, crudo);
+            if (taviso) q += (size_t)snprintf(est_fijo + q, sizeof est_fijo - q, "; se frena a %u °C", taviso / 10);
+        } else wd_di("dxgk: el driver no dice los topes de la tarjeta (QueryAdapterInfo 26: %08X)", (unsigned)r);
+    }
+    n = qai2(25, b, 56, 64, &r);                                                         /* DXGK_ADAPTER_PERFDATA */
+    est_veces++;
+    if (!n) {
+        if (decir) wd_di("dxgk: el driver no dice el estado de la tarjeta (QueryAdapterInfo 25: %08X)", (unsigned)r);
+        if (t && cabe) snprintf(t, cabe, "%s", est_fijo[0] ? est_fijo + 2 : "");
+        return 0;
+    }
+    const unsigned char *c = b + (n == 64 ? 8 : 0); uint64_t frec, frec_max; uint32_t vent, gasto, temp;
+    memcpy(&frec, c, 8); memcpy(&frec_max, c + 8, 8); memcpy(&vent, c + 40, 4); memcpy(&gasto, c + 44, 4); memcpy(&temp, c + 48, 4);
+    if (t && cabe) snprintf(t, cabe, "temperatura %u,%u °C; ventilador %u vueltas por minuto; gasto %u,%u %%; reloj de la memoria %llu MHz (de %llu); %s%s",
+                            temp / 10, temp % 10, vent, gasto / 10, gasto % 10, (unsigned long long)(frec / 1000000), (unsigned long long)(frec_max / 1000000),
+                            c[52] ? "encendida" : "apagada (dormida)", est_fijo);
+    if (decir) {
+        for (k = 0, crudo[0] = 0; k < n && k * 3 + 4 < sizeof crudo; k++) snprintf(crudo + k * 3, 4, "%02X ", b[k]);
+        wd_di("dxgk: el estado de la tarjeta, según el driver (QueryAdapterInfo 25, %u octetos): %s (en crudo: %s)", n, t && cabe ? t : "", crudo);
+    }
+    return 1;
+}
+/* El driver se queda en marcha «segundos» (0: hasta que se pida parar con una señal): cada 10 s se pregunta el
+ * estado, se dice y se publica (maq->estado: lo lee el programa GPU). Devuelve cuántas veces ha contestado el driver. */
+volatile int dx_pide_parar;                                   /* (una señal) se ha pedido parar */
+int wd_completo_sigue(const char *tarjeta, unsigned segundos)
+{
+    int bien = 0; char linea[400], todo[512];
+    wd_paso = "en marcha";
+    wd_di("el driver se queda en marcha %s: cada 10 s se le pregunta por la tarjeta", segundos ? "un rato" : "hasta que se apague el equipo");
+    for (unsigned s = 0; !dx_pide_parar && (!segundos || s < segundos); s++) {
+        if (s % 10 == 0) {
+            linea[0] = 0; bien += dx_estado(linea, sizeof linea, 1);
+            snprintf(todo, sizeof todo, "%s (driver de Windows %s, en marcha desde hace %u s): %s; %s", tarjeta && *tarjeta ? tarjeta : "la tarjeta de gráficos", dx_nombre_driver(), s,
+                     linea[0] ? linea : "el driver no dice su estado", int_dice());
+            if (maq && maq->estado) maq->estado(todo);
+            wd_di("en marcha, %u s: %s", s, int_dice());
+            wd_guarda();
+        }
+        sleep(1);
+    }
+    wd_di("fin de la espera en marcha: el driver ha contestado por la tarjeta %d veces de %u; %s", bien, est_veces, int_dice());
+    return bien;
+}
 void wd_completo_para(void)
 {
     wd_paso = "StopDevice";
     if (ctx && dd.f[D_StopDevice]) {
         NTSTATUS r = LLAMA(D_StopDevice, MS NTSTATUS (*)(PVOID))(ctx);
-        wd_di("StopDevice: %08X (interrupciones atendidas %d, DPC %d)", (unsigned)r, int_veces, dpc_veces);
+        wd_di("StopDevice: %08X (%s; DPC %d)", (unsigned)r, int_dice(), dpc_veces);
     }
     vigila = 0; if (vigia_t) pthread_join(vigia_t, NULL);
     wd_paso = "";

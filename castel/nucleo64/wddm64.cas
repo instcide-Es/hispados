@@ -14,7 +14,9 @@
 ;   - una sola tarjeta, de la clase PCI 03 (pantalla o 3D), que toma él;
 ;   - leer la configuración PCI (la de cualquiera: es de solo leer) y
 ;     escribir la del suyo (ni sus BAR, ni su ROM, ni sus registros de MSI
-;     y MSI-X, que se quedan apagadas);
+;     y MSI-X: esos los pone el núcleo, operación 21, a vectores suyos);
+;   - [W3] sus interrupciones: el núcleo las recibe (por mensaje), las
+;     cuenta y despierta al servicio, que llama a la rutina del driver;
 ;   - ver sus registros (solo dentro de sus BAR de memoria) y sus puertos
 ;     (solo los de sus BAR de E/S, de uno en uno, por aquí);
 ;   - un bloque de memoria física seguida para lo que la tarjeta lee y
@@ -36,7 +38,7 @@
 ; =============================================================================
 módulo Wddm64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64, Acpica64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64, Acpica64, Excep64, Apic64, Msi64
 
     constante NADA = 0xFFFFFFFF
     constante EPERM = -1
@@ -57,6 +59,7 @@ módulo Wddm64
     constante UID_JAULA = 65534
 
     público variable wd_pid: nat64              ; el servicio apuntado (0: ninguno)
+    variable wd_proc: puntero a Proceso         ; [W3] él (para pedirle que pare, al apagar)
     variable tomado: nat32                      ; el aparato PCI (índice de Pci64), o NADA
     variable orden_antes: nat32
     variable cap_msi, cap_msix: nat32           ; dónde tiene el tomado sus registros de MSI y MSI-X (0: no tiene)
@@ -83,6 +86,21 @@ módulo Wddm64
     variable ped_estado: nat32                  ; 0 nada, 1 puesto, 2 leído por el servicio, 3 contestado
     variable ped_an, ped_al: nat32
     variable ped_r: ent64
+    ; [W3] las interrupciones del aparato tomado: por mensaje (MSI o MSI-X),
+    ; puestas por el núcleo (el servicio no toca esos registros: no elige a qué
+    ; vector del procesador llegan). Hasta INT_MÁX mensajes, cada uno con su
+    ; vector; la rutina solo cuenta y despierta al servicio, que es quien llama
+    ; a la rutina de interrupción del driver
+    constante INT_MÁX = 4
+    variable int_vec: arreglo [INT_MÁX] de nat32    ; los vectores (se piden una vez y se quedan)
+    variable int_cta, int_visto: arreglo [INT_MÁX] de nat64
+    variable int_modo, int_n: nat32                 ; 0 ninguna, 1 MSI, 2 MSI-X; cuántos mensajes
+    variable int_suceso: Suceso
+    público variable wd_interrupciones: nat64
+    ; [W3] el estado que publica el servicio (un texto: la tarjeta, su
+    ; temperatura...), para quien lo pida
+    constante EST_MÁX = 512
+    variable est: arreglo [EST_MÁX] de byte
 
     función es_servicio(p: puntero a Proceso): bool
         devolver wd_pid <> 0 y p.id = wd_pid
@@ -97,8 +115,10 @@ módulo Wddm64
             escribir("WDDM: el servicio (", wd_pid, ") ", por, ": la tarjeta, sin «bus master»")
             si wd_ancho <> 0 entonces escribir("; la pantalla se queda como está (nadie la manda ya al driver)") fin
             escribir("\n")
+            int_quita()
             tomado := NADA
         fin
+        est[0] := 0
         wd_pid := 0
         si ped_estado = 1 o ped_estado = 2 entonces
             ped_r := ENODEV
@@ -141,7 +161,13 @@ módulo Wddm64
     ; ns) -> bits: 1 hay sucio, 2 piden un modo, 4 la consola (todo); 14
     ; contestar al pedido (resultado); 16 decir los modos (puntero, cuántos
     ; pares, puntero al nombre); 19 listo (0 bien; otro: no se ha podido);
-    ; 20 [W2] el ACPI del aparato tomado (puntero al pedido, octetos).
+    ; 20 [W2] el ACPI del aparato tomado (puntero al pedido, octetos);
+    ; 21 [W3] las interrupciones por mensaje del aparato tomado (cuántos
+    ; mensajes como mucho; 0: quitarlas) -> modo << 8 | cuántos (modo 1 MSI,
+    ; 2 MSI-X; 0: no tiene, se sondea); 22 [W3] esperar una interrupción
+    ; (ns) -> qué mensajes han llegado (un bit cada uno; 0: se acabó el
+    ; plazo); 23 [W3] publicar el estado (un texto).
+    ; De los programas, además: 24 [W3] leer ese estado (puntero a 512).
     ; De los programas: 15 el estado (puntero a 8 nat64, puntero a 128 nat32
     ; de modos, puntero a 96 octetos del nombre); 17 pedir un modo (ancho,
     ; alto) y esperar la respuesta.
@@ -149,6 +175,7 @@ módulo Wddm64
         si op = 1 entonces devolver apunta_wd(p) fin
         si op = 15 entonces devolver estado_wd(p, a, b, c) fin
         si op = 17 entonces devolver pide_modo(p, nat32(a yb 0xFFFF), nat32(b yb 0xFFFF)) fin
+        si op = 24 entonces devolver est_lee_wd(p, a) fin
         mira_wd()
         si no es_servicio(p) entonces devolver EPERM fin
         según nat16(op yb 0xFFFF)
@@ -167,6 +194,9 @@ módulo Wddm64
             caso 14: devolver contesta_wd(ent64(a))
             caso 16: devolver modos_wd(p, a, b, c)
             caso 20: devolver acpi_wd(p, a, b)
+            caso 21: devolver int_pon_wd(a)
+            caso 22: devolver int_espera_wd(p, a)
+            caso 23: devolver est_pon_wd(p, a)
             caso 19:
                 wd_listo := cierto
                 devolver 0
@@ -183,6 +213,7 @@ módulo Wddm64
         mira_wd()
         si wd_pid <> 0 y wd_pid <> p.id entonces devolver EBUSY fin
         wd_pid := p.id
+        wd_proc := p
         wd_veces := wd_veces + 1
         wd_listo := falso
         n_modos := 0
@@ -351,6 +382,145 @@ módulo Wddm64
         escribir("; la orden PCI ")
         hex4(orden_antes)
         escribir("); sin IOMMU: su DMA no está acotado\n")
+        devolver 0
+    fin
+
+    ; ---- [W3] las interrupciones del aparato tomado ----
+    función int_llega(k: nat32)
+        int_cta[k] := int_cta[k] + 1
+        wd_interrupciones := wd_interrupciones + 1
+        señala(dirección(int_suceso))
+    fin
+    interrupción función int_wd0()
+        int_llega(0)
+        eoi()
+    fin
+    interrupción función int_wd1()
+        int_llega(1)
+        eoi()
+    fin
+    interrupción función int_wd2()
+        int_llega(2)
+        eoi()
+    fin
+    interrupción función int_wd3()
+        int_llega(3)
+        eoi()
+    fin
+
+    ; MSI y MSI-X del tomado, apagadas (el bit de encendido de cada una)
+    función int_quita()
+        si tomado = NADA entonces devolver fin
+        si cap_msi <> 0 entonces pon_conf(tomado, cap_msi yb 0xFFC, conf(tomado, cap_msi yb 0xFFC) yb (nob nat32(0x10000 << ((cap_msi yb 3) * 8)))) fin
+        si cap_msix <> 0 entonces pon_conf(tomado, cap_msix yb 0xFFC, conf(tomado, cap_msix yb 0xFFC) yb (nob nat32(0x80000000))) fin
+        int_modo := 0
+        int_n := 0
+    fin
+
+    ; qué mensajes han llegado desde la última vez que se miró (un bit cada uno)
+    función int_mira(): nat32
+        variable k, m: nat32
+        variable c: nat64
+        m := 0
+        k := 0
+        mientras k < INT_MÁX hacer
+            c := int_cta[k]
+            si c <> int_visto[k] entonces
+                m := m ob (nat32(1) << k)
+                int_visto[k] := c
+            fin
+            k := k + 1
+        fin
+        devolver m
+    fin
+
+    ; poner las interrupciones por mensaje del tomado: MSI-X (hasta «pide»
+    ; mensajes, cada entrada de su tabla a un vector; las demás, tapadas) o
+    ; MSI (un mensaje). Devuelve modo << 8 | cuántos; 0 si no tiene ninguna de
+    ; las dos (el servicio sondea). Con pide = 0, las quita.
+    función int_pon_wd(pide: nat64): ent64
+        variable k, n: nat32
+        variable t: nat64
+        si tomado = NADA entonces devolver EINVAL fin
+        int_quita()
+        si pide = 0 entonces devolver 0 fin
+        si pide > INT_MÁX entonces pide := INT_MÁX fin
+        si int_vec[0] = 0 entonces
+            int_vec[0] := pide_vector()
+            si int_vec[0] <> 0 entonces pon_vector(int_vec[0], nat64(dirección(int_wd0))) fin
+            int_vec[1] := pide_vector()
+            si int_vec[1] <> 0 entonces pon_vector(int_vec[1], nat64(dirección(int_wd1))) fin
+            int_vec[2] := pide_vector()
+            si int_vec[2] <> 0 entonces pon_vector(int_vec[2], nat64(dirección(int_wd2))) fin
+            int_vec[3] := pide_vector()
+            si int_vec[3] <> 0 entonces pon_vector(int_vec[3], nat64(dirección(int_wd3))) fin
+        fin
+        si int_vec[0] = 0 entonces devolver 0 fin
+        k := 0
+        mientras k < INT_MÁX hacer
+            int_visto[k] := int_cta[k]
+            k := k + 1
+        fin
+        rearma(dirección(int_suceso))
+        si cap_msix <> 0 y pon_msix(tomado, int_vec[0]) entonces
+            ; (pon_msix deja la entrada 0 al primer vector y las demás tapadas)
+            n := ((conf(tomado, cap_msix yb 0xFFC) >> 16) yb 0x7FF) + 1
+            si n > nat32(pide) entonces n := nat32(pide) fin
+            t := tabla_msix(tomado)
+            k := 1
+            mientras k < n y t <> 0 hacer
+                si int_vec[k] <> 0 entonces
+                    pon_m32(t + nat64(k) * 16, m32(t))
+                    pon_m32(t + nat64(k) * 16 + 4, 0)
+                    pon_m32(t + nat64(k) * 16 + 8, int_vec[k])
+                    pon_m32(t + nat64(k) * 16 + 12, 0)
+                fin
+                k := k + 1
+            fin
+            int_modo := CON_MSIX
+            int_n := n
+        sino si cap_msi <> 0 y pon_msi(tomado, int_vec[0]) entonces
+            int_modo := CON_MSI
+            int_n := 1
+        fin
+        si int_modo <> 0 entonces
+            escribir("WDDM: las interrupciones de la tarjeta, por mensaje (")
+            escribe_modo(int_modo)
+            escribir(", ", nat64(int_n), " mensaje(s), desde el vector ", nat64(int_vec[0]), "): el núcleo avisa al servicio\n")
+        fin
+        devolver ent64((nat64(int_modo) << 8) ob nat64(int_n))
+    fin
+
+    ; el servicio espera una interrupción de su tarjeta (ns como mucho)
+    función int_espera_wd(p: puntero a Proceso, ns: nat64): ent64
+        variable m: nat32
+        si ns > 1000000000 entonces ns := 1000000000 fin
+        m := int_mira()
+        si m = 0 y ns <> 0 entonces
+            rearma(dirección(int_suceso))
+            m := int_mira()
+            si m = 0 entonces
+                espera_plazo(dirección(int_suceso), ns)
+                si interrumpido(p) entonces devolver EINTR fin
+                m := int_mira()
+            fin
+        fin
+        devolver ent64(m)
+    fin
+
+    ; ---- [W3] el estado que publica el servicio ----
+    función est_pon_wd(p: puntero a Proceso, v: nat64): ent64
+        si texto_de(p, dirección(est[0]), v, EST_MÁX) < 0 entonces
+            est[0] := 0
+            devolver EFAULT
+        fin
+        est[EST_MÁX - 1] := 0
+        devolver 0
+    fin
+    función est_lee_wd(p: puntero a Proceso, v: nat64): ent64
+        mira_wd()
+        si wd_pid = 0 entonces est[0] := 0 fin
+        si no copia_a(p, v, nat64(dirección(est[0])), EST_MÁX) entonces devolver EFAULT fin
         devolver 0
     fin
 
@@ -651,6 +821,26 @@ módulo Wddm64
             i := i + 1
         fin
         devolver falso
+    fin
+
+    ; ---- [W3] al apagar ----
+    ; (Hispa64.al_apagar) si el servicio sigue en marcha, se le pide que pare
+    ; el driver como es debido (la señal 15: WDDMD llama a StopDevice y acaba)
+    ; y se le espera, 20 s como mucho. La tarjeta no se queda a medias.
+    público función para_wddm()
+        variable t0: nat64
+        mira_wd()
+        si wd_pid = 0 o wd_proc = nulo entonces devolver fin
+        escribir("WDDM: se apaga: se pide al servicio (", wd_pid, ") que pare el driver (StopDevice)\n")
+        mata(wd_proc, ent64(wd_pid), 15)
+        t0 := ahora_ns()
+        mientras pid_vivo(wd_pid) y ahora_ns() - t0 < 20000000000 hacer duerme_ms(50) fin
+        si pid_vivo(wd_pid) entonces
+            escribir("WDDM: el servicio no ha parado en 20 s: se apaga igual\n")
+        sino
+            escribir("WDDM: el servicio ha parado (en ", (ahora_ns() - t0) div 1000000, " ms)\n")
+            mira_wd()
+        fin
     fin
 
     ; ---- al arrancar ----

@@ -5,7 +5,7 @@
  * sección 75).
  *
  * Dentro de Hispa-64 (etapas W1 y W2; lo lanza el núcleo con «wddm=...»):
- *   WDDMD --servicio DRIVER[,ANCHOxALTO][,prueba][,apagar][,charla][,jaula][,seco|secoacpi]
+ *   WDDMD --servicio DRIVER[,ANCHOxALTO][,prueba][,apagar][,charla][,jaula][,seco|secoacpi][,sigue[=N]][,sondeo][,sinmsi]
  *     lee /DRIVER.SYS y /DRIVER.INF (o los de /casa/drivers), se apunta
  *     (llamada 640: queda enjaulado), carga el driver y lo arranca. Con un
  *     driver «de solo pantalla» toma la pantalla de Hispa-64 y atiende los
@@ -42,6 +42,7 @@
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/reboot.h>
+#include <signal.h>
 #include "wd.h"
 #include "nt.h"
 
@@ -150,9 +151,11 @@ int wd_tarjeta(const char *servicio, const char *inf, unsigned bus, unsigned df)
 
 /* si el driver no acaba un paso en su tiempo: se dice en cuál, se guarda y se sale */
 static int vigia_s; static struct imagen *im_plazo;
+static volatile int plazo_parado;                       /* (el driver está en marcha a propósito: no cuenta como paso que no acaba) */
+static void pide_parar(int s) { dx_pide_parar = 1; }
 static void *hilo_plazo(void *x)
 {
-    for (int i = 0; i < vigia_s; i++) sleep(1);
+    for (int i = 0; i < vigia_s;) { sleep(1); if (!plazo_parado) i++; }
     wd_di("SE HA PASADO EL TIEMPO (%d s) en el paso «%s»: el driver no vuelve", vigia_s, wd_paso);
     if (im_plazo) pe_ultimas(im_plazo, 40);
     wd_guarda();
@@ -195,7 +198,7 @@ static void *hilo_guarda(void *x)
 static int servicio(const char *modo_)
 {
     char modo[256] = "", nombre[16] = "", sys[64], inf[64], may[16];
-    unsigned an = 0, al = 0; int prueba = 0, mira_jaula = 0, en_seco = 0, prueba_acpi = 0, prueba_hilos = 0;
+    unsigned an = 0, al = 0; int prueba = 0, mira_jaula = 0, en_seco = 0, prueba_acpi = 0, prueba_hilos = 0, sigue = 0; unsigned sigue_s = 0;
     if (modo_ && *modo_) snprintf(modo, sizeof modo, "%s", modo_);
     else {
         FILE *f = fopen("/WDDM.CFG", "r");
@@ -210,6 +213,9 @@ static int servicio(const char *modo_)
         else if (!strcmp(p, "seco")) en_seco = 1;         /* sin tarjeta: una GTX 1050 de portátil de mentira (para probar la memoria de prueba sin el equipo) */
         else if (!strcmp(p, "charla")) wd_charla = 1;
         else if (!strcmp(p, "charla2")) wd_charla = 2;
+        else if (!strcmp(p, "sinmsi")) dx_sin_msi = 1;     /* [W3] sin las interrupciones por mensaje: se llama a la rutina del driver cada milisegundo, como antes */
+        else if (!strcmp(p, "sondeo")) dx_sondeo = 1;      /* [W3] con las interrupciones de verdad, además se sondea cada cuarto de segundo (y se cuenta si había trabajo sin aviso) */
+        else if (!strncmp(p, "sigue", 5)) { sigue = 1; sigue_s = p[5] == '=' ? (unsigned)atoi(p + 6) : 0; }   /* [W3] el driver completo se queda en marcha: N segundos, o hasta que se apague el equipo */
         else if (!strcmp(p, "hilos")) prueba_hilos = 1;    /* (las pruebas) con el driver ya en marcha, dónde está cada hilo (lo que se dice si un paso no acaba) */
         else if (!strcmp(p, "acpi")) prueba_acpi = 1;      /* (las pruebas) los pedidos de ACPI que haría un driver de portátil */
         else if (strchr(p, 'x')) sscanf(p, "%ux%u", &an, &al);
@@ -290,9 +296,14 @@ arranca:
         nt_acpi_resumen(); dx_memoria_resumen();
         wd_di("RESUMEN: %s: %s", im.nombre, dx_resumen);
         wd_guarda();
+        if (!r && sigue) {                               /* [W3] en marcha: N segundos (las pruebas) o hasta que se pida parar (SIGTERM: al apagar) */
+            struct sigaction a; memset(&a, 0, sizeof a); a.sa_handler = pide_parar; sigaction(SIGTERM, &a, NULL); sigaction(SIGINT, &a, NULL);
+            if (!sigue_s) wd640(19, 0, 0, 0, 0);         /* (sin plazo: el servicio ya está listo; el arranque sigue) */
+            plazo_parado = 1; wd_completo_sigue(dx_tarjeta, sigue_s); plazo_parado = 0;
+        }
         if (!r) wd_completo_para();
         wd_di(r ? "MAL" : "LISTO");
-        wd_guarda(); wd640(19, r != 0, 0, 0, 0);
+        wd_guarda(); if (!(sigue && !sigue_s && !r)) wd640(19, r != 0, 0, 0, 0);
         return r ? 1 : 0;
     }
     if (r) { pe_usadas(&im); goto mal; }
@@ -325,6 +336,12 @@ arranca:
     dx_pinta(px, an, al, an * 4, 0, 0, (int)an, (int)al);
     wd_di("RESUMEN: %s: %s; modo %ux%u puesto; la pantalla de Hispa-64 sale por el driver", im.nombre, dx_resumen, an, al);
     wd_di("LISTO %u %u", an, al);
+    {   /* [W3] el estado, para quien lo pida (el programa GPU): el driver, el modo y lo que el driver cuente de la tarjeta */
+        char linea[300] = "", todo[512]; dx_estado(linea, sizeof linea, prueba_hilos);
+        snprintf(todo, sizeof todo, "%s: la pantalla sale por el driver de Windows, a %ux%u; %s%s%s", im.nombre, an, al, linea, linea[0] ? "; " : "", dx_interrupciones());
+        if (maq->estado) maq->estado(todo);
+        wd_di("%s", dx_interrupciones());
+    }
     wd_guarda();
     wd640(19, 0, 0, 0, 0);
     if (prueba) {                                        /* las pruebas: un momento con la imagen, y fuera */
@@ -332,7 +349,11 @@ arranca:
         dx_para(); wd_guarda(); return 0;
     }
     unsigned long pintadas = 0, cambios = 0;
+    {   /* [W3] al apagar el equipo el núcleo manda la señal 15: se para el driver como es debido (StopDevice) */
+        struct sigaction a; memset(&a, 0, sizeof a); a.sa_handler = pide_parar; sigaction(SIGTERM, &a, NULL);
+    }
     for (;;) {
+        if (dx_pide_parar) { wd_di("se ha pedido parar (el equipo se apaga): se para el driver"); dx_para(); wd_di("PARADO BIEN"); wd_guarda(); return 0; }
         uint32_t e[6] = { 0 };
         long q = wd640(13, (long)e, 500000000L, 0, 0);
         if (q < 0) { usleep(20000); continue; }
