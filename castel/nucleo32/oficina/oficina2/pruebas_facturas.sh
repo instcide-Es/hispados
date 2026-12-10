@@ -439,6 +439,21 @@ printf "${CAB}[factura]\nestado=emitida\nnumero=2026-2147483647\nserie=2026-\nnu
 r5=$(cd "$T/rv" && "$F" --emite r5.fac 'Borrador 1' 2>&1)
 if grep -q "ha llegado a su último número" <<< "$r5" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r5"; then ok "(revisión) emitir tras el número 2147483647: «la serie ha llegado a su último número» (sin desbordar)"
 else ko "(revisión) el número enorme: $(head -c 300 <<< "$r5")"; fi
+# un FACTURAS.DAT de Hispa-386 con la fecha de la operación «31 de febrero»: el .FAC convertido se abre
+python3 -I - "$T/rv/OPMAL.DAT" <<'PY'
+import struct, sys
+out = bytearray(256); out[0:4] = b"HFAC"; struct.pack_into("<III", out, 4, 2, 1, 0)
+f = bytearray(780); f[0] = 0; f[2] = 1
+struct.pack_into("<III", f, 4, 2100, 0, 20261101)
+f[16:24] = b"2026-001"; f[32:35] = b"Cli"; f[144:148] = b"Cosa"
+struct.pack_into("<ii", f, 180, 1000, 100)
+f[720] = 1
+struct.pack_into("<I", f, 724, 20260231)
+open(sys.argv[1], "wb").write(out + f)
+PY
+r7=$(cd "$T/rv" && "$F" --convierte OPMAL.DAT opmal.fac 2>&1 && "$F" --totales opmal.fac 2026-001 2>&1)
+if grep -q "^total: " <<< "$r7" && ! grep -q "^operacion=2026-02-31" "$T/rv/opmal.fac" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r7"; then ok "(revisión) un FACTURAS.DAT con la fecha de la operación del 31 de febrero: se deja sin ella y el .FAC se abre"
+else ko "(revisión) el 31 de febrero: $(tail -1 <<< "$r7")"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]

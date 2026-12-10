@@ -75,10 +75,18 @@ static void fecha_de(u32 v, char *iso, u32 cabe)
 {
 	u32 a = v / 10000, m = v / 100 % 100, d = v % 100;
 
-	if (!v || a < 1 || a > 9999 || m < 1 || m > 12 || d < 1 || d > 31)
+	char t[16];
+
+	if (!v || a < 1 || a > 9999 || m < 1 || m > 12 || d < 1 || d > 31) {
 		iso[0] = 0;
-	else
-		snprintf(iso, cabe, "%04u-%02u-%02u", (unsigned)a, (unsigned)m, (unsigned)d);
+		return;
+	}
+	snprintf(iso, cabe, "%04u-%02u-%02u", (unsigned)a, (unsigned)m, (unsigned)d);
+	/* (revisión 10/12/2026) y que sea un día de verdad: un 31 de febrero
+	 * pasaba y el .FAC convertido luego no se abría («una fecha de la
+	 * operación que no vale»). La misma regla que al leer el .FAC */
+	if (fa_fecha_lee(iso, t) || strcmp(t, iso))
+		iso[0] = 0;
 }
 
 /* ---- las cuentas de Facturas de Hispa-386, a la letra (facturas.asm:
