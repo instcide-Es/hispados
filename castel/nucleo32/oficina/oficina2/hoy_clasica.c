@@ -247,6 +247,59 @@ static int copia_del_hueco(const char *c, int hueco)
 	return k >= 1 && k <= 5 && strcmp(e, "INF") && strcmp(e, "inf");
 }
 
+/* (auditoría 10/12/2026) el «original=» del .INF es donde Ctrl+G guardará el
+ * documento recuperado sin preguntar: solo vale una ruta entera (con su
+ * unidad, o desde la raíz en el anfitrión), sin «..», sin letras de control,
+ * fuera de \HISPA (el sistema) y, con usuarios, fuera de las carpetas de
+ * los demás (\USUARIOS\OTRO). Lo que no, se recupera como documento nuevo */
+static int sin_caja_empieza(const char *a, const char *b)
+{
+	for (; *b; a++, b++) {
+		char x = *a, y = *b;
+
+		if (x >= 'a' && x <= 'z')
+			x = (char)(x - 32);
+		if (y >= 'a' && y <= 'z')
+			y = (char)(y - 32);
+		if (x != y)
+			return 0;
+	}
+	return 1;
+}
+
+static int original_valido(const char *o)
+{
+	char yo[300];
+	const char *q, *resto;
+	u32 i;
+
+	for (i = 0; o[i]; i++)
+		if ((unsigned char)o[i] < 32)
+			return 0;
+	for (q = o; *q; q++)
+		if (q[0] == '.' && q[1] == '.' && (q == o || q[-1] == '\\' || q[-1] == '/') && (!q[2] || q[2] == '\\' || q[2] == '/'))
+			return 0;
+	if (o[0] == '/')
+		return 1;	/* (el anfitrión: las pruebas) */
+	if (!((o[0] >= 'A' && o[0] <= 'Z') || (o[0] >= 'a' && o[0] <= 'z')) || o[1] != ':' || o[2] != '\\')
+		return 0;
+	resto = o + 2;
+	if (sin_caja_empieza(resto, "\\HISPA\\") || (sin_caja_empieza(resto, "\\HISPA") && !resto[6]))
+		return 0;
+	if (sin_caja_empieza(resto, "\\USUARIOS\\")) {
+		u32 n;
+
+		if (!so_carpeta_usuario(yo, sizeof yo - 2))
+			return 0;
+		n = largo(yo);
+		yo[n++] = '\\';
+		yo[n] = 0;
+		if (!sin_caja_empieza(o, yo))
+			return 0;
+	}
+	return 1;
+}
+
 static int lee_inf(const char *r, int hueco, rec_pendiente *p)
 {
 	u32 n, cuando = 0, ahora;
@@ -287,6 +340,10 @@ static int lee_inf(const char *r, int hueco, rec_pendiente *p)
 		fmt(p->cuando, sizeof p->cuando, "ayer a las %s", hora);
 	else
 		fmt(p->cuando, sizeof p->cuando, "el %s a las %s", fecha, hora);
+	if (p->original[0] && !original_valido(p->original)) {
+		dice("%s: %s dice que el documento era «%s», que no es un sitio donde se pueda guardar sin preguntar: se recupera como documento nuevo (Guardar como)", prog, r, p->original);
+		p->original[0] = 0;
+	}
 	if (p->copia[0] && !copia_del_hueco(p->copia, hueco)) {
 		dice("%s: %s dice que su copia es «%s», que no es la de ese hueco: no se ofrece", prog, r, p->copia);
 		p->copia[0] = 0;
