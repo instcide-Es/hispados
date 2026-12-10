@@ -196,7 +196,12 @@ módulo Inicio
     público variable hay_pedido: bool           ; se ha elegido algo: lo hace el escritorio
     público variable pedido_acción, pedido_dato: nat32
     público variable pedido_programa: arreglo [80] de byte
-    público variable pedido_argumentos: arreglo [80] de byte
+    ; (AUDITORÍA A2, 10/12/2026) 128 y siempre con tope (MAX_PEDIDO): eran 80 y
+    ; «/ABRIR » + una ruta de «Recientes» o de lo aprendido (hasta 99 letras,
+    ; de INICIO.INI o BUSQUEDA.DAT, que escribe el usuario) se salía por
+    ; detrás, encima de las variables del núcleo que siguen
+    constante MAX_PEDIDO = 128
+    público variable pedido_argumentos: arreglo [MAX_PEDIDO] de byte
     público variable v_menú: nat32
     ; (MENÚ-ARRASTRAR) el programa del menú que se ha soltado en el tapiz (o
     ; que se pide anclar): lo hace el escritorio (P_ATAJO_MENÚ, P_DOCK_MENÚ)
@@ -1560,6 +1565,14 @@ módulo Inicio
         abre_archivo_ruta(Busqueda.resultados[i].ruta, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase)
     fin
 
+    ; (AUDITORÍA A2) añade t a pedido_argumentos sin pasarse (lo que no quepa, se corta)
+    función añade_pedido(t: puntero a byte)
+        variable n: nat32
+        n := longitud(pedido_argumentos)
+        si n + 1 >= MAX_PEDIDO entonces devolver fin
+        copiar_hasta(dirección(pedido_argumentos[n]), t, MAX_PEDIDO - n)
+    fin
+
     función abre_archivo_ruta(ruta: puntero a byte, nombre: puntero a byte, clase: nat32)
         pon_reciente(cierto, nombre, ruta, clase)
         guarda_ini()
@@ -1567,7 +1580,7 @@ módulo Inicio
         pedido_acción := P_RUTA
         copiar(pedido_programa, "\\EQUIPO.BIN")
         copiar(pedido_argumentos, "/ABRIR ")
-        concatenar(pedido_argumentos, ruta)
+        añade_pedido(ruta)                      ; (AUDITORÍA A2) con tope
         hay_pedido := cierto
         tomar_consola()
         imprimir1("inicio: abro %s\n", nat32(ruta))
@@ -1872,8 +1885,8 @@ módulo Inicio
         fin
         pedido_acción := progs[k].acción
         pedido_dato := progs[k].dato
-        copiar(pedido_programa, progs[k].programa)
-        copiar(pedido_argumentos, progs[k].argumentos)
+        copiar_hasta(pedido_programa, progs[k].programa, 80)
+        copiar_hasta(pedido_argumentos, progs[k].argumentos, MAX_PEDIDO)
         hay_pedido := cierto
     fin
 
@@ -1883,11 +1896,11 @@ módulo Inicio
         copiar(pedido_programa, "\\BLOC.BIN")
         si carpeta_docs[0] <> 0 entonces
             ; (USUARIOS) de sus documentos
-            copiar(pedido_argumentos, carpeta_docs)
-            concatenar(pedido_argumentos, "\\")
-            concatenar(pedido_argumentos, documentos[i])
+            copiar_hasta(pedido_argumentos, carpeta_docs, MAX_PEDIDO)
+            añade_pedido("\\")
+            añade_pedido(documentos[i])
         sino
-            copiar(pedido_argumentos, documentos[i])
+            copiar_hasta(pedido_argumentos, documentos[i], MAX_PEDIDO)
         fin
         hay_pedido := cierto
     fin
@@ -1907,7 +1920,7 @@ módulo Inicio
                     copiar(pedido_programa, "\\EQUIPO.BIN")
                     copiar(pedido_argumentos, "/ABRIR C:")
                     si del_sistema < MAX_UNIDADES entonces pedido_argumentos[7] := byte(unidades[del_sistema].letra) fin
-                    concatenar(pedido_argumentos, carpeta_docs)
+                    añade_pedido(carpeta_docs)
                     hay_pedido := cierto
                     devolver
                 fin
