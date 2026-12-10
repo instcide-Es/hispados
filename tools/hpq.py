@@ -519,7 +519,8 @@ SISTEMA = [
     # (0.8.20) 0.9.12: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.21) 0.9.13: (seg-instalar, C1) un disco sin tabla con algo dentro (Linux...) ya no es «en blanco»
     # (0.8.22) 0.9.14: el informe de dispositivos (anonimizador de palabras enteras, ACPI, el aviso NTFS, sin la reserva sin cifrar, la tarjeta de red y la tabla ARP al final)
-    ('equipo', '0.9.14', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
+    # (0.8.23) 0.9.15: los cuadros que borran, formatean o reemplazan tiran lo tecleado antes, «No» por delante y Esc en ¿Reemplazar? (seg-instalar-3); el informe (seg-0822: anonimizador, consentimiento, 307/308)
+    ('equipo', '0.9.15', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
@@ -566,7 +567,8 @@ SISTEMA = [
     # de 21, no se usa (el del servidor se firma cada día). Sigue en 1.9.5: la 1.9.5 aún no está publicada
     # (0.8.19) 1.9.6: la barra de «Actualizar todo» ya no se desborda al 24 % (Acer One 10)
     # (0.8.20) 1.9.7: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('paquetes', '1.9.7', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
+    # (0.8.23) 1.9.8: la barra al bajar un paquete grande (el antivirus, al 81 %) y lo que dice arrancado de la memoria (ACER-PAQUETES)
+    ('paquetes', '1.9.8', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -594,14 +596,16 @@ SISTEMA = [
     # (0.8.19) la red 0.8.19: la Realtek RTL8139 (IDR, TxConfig) y el informe dice dónde se queda (TravelMate)
     # (0.8.22) la red 0.8.22: la RTL8139 ya no se queda sorda tras una descarga grande (anillo de 32 K,
     # avisos tras CAPR, vigilante, envío abortado reanudado, umbral máximo); IPCONFIG /TODO y PING con el ARP
-    ('red', VERSION_0822, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    # (0.8.23) la red 0.8.23: el vigilante de la RTL8139 en una red callada (B2) y PING con la entrada ARP caducada (B8)
+    ('red', VERSION_0823, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
     # (0.8.18, 03/12/2026) HTTPS.BIN cambia de verdad (la biblioteca de los programas): tls 0.8.10
     # (0.8.19) 0.8.11: TLS.BIN cambia de verdad (la biblioteca de los programas)
     # (0.8.22) 0.8.12: HTTPS.BIN cambia de verdad (la biblioteca de la red, redes.cas: detalle_red)
-    ('tls', '0.8.12', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    # (0.8.23) 0.8.13: las autoridades de más, de \HISPA\RAICES y \RAICES de la unidad del sistema (seg-0822)
+    ('tls', '0.8.13', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
@@ -638,7 +642,8 @@ SISTEMA = [
     # (0.8.18) WIFI.BIN no duerme a medias de una descarga y mira la tarjeta con paso creciente
     # (0.8.18, TRASLADO-FW) con cuentas, el firmware de C:\FIRMWARE lo traslada el núcleo a \HISPA\FIRMWARE (base 0.8.18)
     # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('wifi', VERSION_0820, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.23) la 0.8.23: el nombre de la red conectada, para el Administrador de tareas (un núcleo de antes no hace nada)
+    ('wifi', VERSION_0823, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_0820 + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -659,7 +664,8 @@ SISTEMA = [
     # sonido de OpenBSD sin tocar como módulos (AUTRI.HBD: ALi M5451, Trident, SiS 7018; AUICH.HBD:
     # AC'97 de Intel; BSD de 2 y 3 cláusulas, terceros/bsd/LICENCIAS.md), de prueba: van detrás de los
     # nuestros («sonido=» en SONIDO.INI); lo que dice el de BSD, a ARRANQUE.TXT (la llamada 193: pide la base 0.8.20)
-    ('sonido', '1.3', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
+    # (0.8.23) 1.4: el LPE de las tabletas Bay Trail con el firmware SOF (aparte; solo el conocido, por su SHA-256)
+    ('sonido', '1.4', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
      'base >= ' + VERSION_0820, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV'),
@@ -690,7 +696,8 @@ SISTEMA = [
     # tipo=Multimedia) y Mi equipo («Editar con Pintura», los .PCX) la usan
     # (VFAT, 0.8.18) 2.0.2: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.3: (auditoría del 02/12, BAJOS) la oficina común y stb_truetype con sus topes
-    ('pintura', '2.0.3', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
+    # (0.8.23) 2.0.4: la biblioteca común de la oficina, al día con la de Hispa-64 (la oficina 2)
+    ('pintura', '2.0.4', 'Pintura 2: dibujar y retocar imágenes en color verdadero (PNG, JPG, BMP, GIF, PCX, ICO, TGA; a PDF; fondo de escritorio)', 'base >= ' + VERSION_0818, [
         ('PINTURA.BIN', r'\HISPA\PINTURA.BIN'), ('PINTURA.TXT', r'\HISPA\PINTURA.TXT'),
         ('PINTURA.MNU', r'\HISPA\MENU\PINTURA.MNU'), ('PINTURA.ICP', r'\HISPA\MENU\PINTURA.ICP')]),
     # [WIN32] los programas de Windows de 32 bits y DirectX (docs/pentium/WIN32.md)
@@ -943,7 +950,8 @@ OPCIONALES = [
     # (TABLETA, 0.8.16) 2.0.3: el corrector común (oficina/comun/orto_usuario.c: las palabras propias, las mismas que el teclado en pantalla)
     # (VFAT, 0.8.18) 2.0.4: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.5: PLUMA.BIN cambia de verdad
-    ('pluma', '2.0.5', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
+    # (0.8.23) 2.0.6: la oficina 2 (la biblioteca común, abre los .PLU de Hispa-8086, la carpeta de cada usuario)
+    ('pluma', '2.0.6', 'Pluma 2: el procesador de textos de 32 bits (.PLU, .ODT, .DOCX, .RTF y .TXT; exporta a PDF; ortografía)',
      'base >= ' + VERSION_0818, [
         ('PLUMA.BIN', r'\HISPA\PLUMA.BIN'), ('PLUMA/LEEME.TXT', r'\HISPA\PLUMA\LEEME.TXT'),
         ('PLUMA/DICCIO.DAT', r'\HISPA\PLUMA\DICCIO.DAT'),
@@ -952,7 +960,8 @@ OPCIONALES = [
     # tipo «oficina»): con ella instalada, el menú y Mi equipo la usan en lugar del Cuentas de Hispa-386
     # (VFAT, 0.8.18) 2.0.1: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.2: (auditoría del 02/12, BAJOS) las funciones con sus topes
-    ('cuentas', '2.0.2', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
+    # (0.8.23) 2.0.3: la oficina 2 (la biblioteca común, abre los .CTA y .DIF de Hispa-8086, la carpeta de cada usuario)
+    ('cuentas', '2.0.3', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
      'base >= ' + VERSION_0818, [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
@@ -1053,7 +1062,8 @@ OPCIONALES = [
     # (0.8.17) 1.0.1: (auditoría del 02/12/2026) el instalador de las DLL, leído una vez y con la suma mirada otra vez, desde una carpeta del sistema
     # (0.8.18) 1.0.2: (auditoría del 02/12/2026) las DLL a \WIN32 desde una carpeta del sistema, con la suma mirada otra vez
     # (0.8.19) 1.0.3: la carpeta del usuario con su motivo (y una temporal si no se escribe), desde otras unidades, comillas (pide la base 0.8.19)
-    ('compat', '1.0.3', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+    # (0.8.23) 1.0.4: la biblioteca común de la oficina, al día (la oficina 2)
+    ('compat', '1.0.4', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
      'base >= ' + VERSION_0819 + ', win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),
