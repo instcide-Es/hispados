@@ -49,7 +49,7 @@ for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin sofsu
 done
 S=$X/sof.txt
 mira "(SONIDO-SOF) con SOF-BYT.RI en \\HISPA\\FIRMWARE: el DSP fuera del reinicio y parado, el firmware a su IRAM y su DRAM, «listo», los buzones del manifiesto del fichero, la tubería y el I2S, y el DSP leyendo el anillo a su ritmo" \
-  "^SOF: el firmware, en .HISPA.FIRMWARE.SOF-BYT.RI" "^SOF: el DSP, fuera del reinicio y parado: CSR 01E40006h$" "^SOF: los buzones, de el fichero (6 ventanas)$" \
+  "^SOF: el firmware, en C:.HISPA.FIRMWARE.SOF-BYT.RI" "^SOF: el DSP, fuera del reinicio y parado: CSR 01E40006h$" "^SOF: los buzones, de el fichero (6 ventanas)$" \
   "^SOF: la tubería está montada: anfitrión -> búfer -> SSP0 " "^SOF: el DSP lee el anillo a 19[12][0-9][0-9][0-9] octetos por segundo" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0 (ABI 3.22.1) en el DSP$"
 S=$X/sofno.txt
 mira "(SONIDO-SOF) el firmware que no arranca: se dice, con los registros, y el DSP queda en reinicio" "^SOF: el firmware no dice «listo» en 3 segundos" "^NO VA: el firmware SOF no arranca en el DSP del LPE"
@@ -58,7 +58,7 @@ mira "(SONIDO-SOF) el fichero que no es un firmware de SOF no se carga: lo de an
 # (auditoría 10/12/2026, C1) el firmware corre en un DSP con DMA a toda la memoria: solo el conocido (SHA-256), y con cuentas solo de \HISPA\FIRMWARE
 S=$X/sofsuma.txt
 mira "(C1) un SOF-BYT.RI bien hecho pero que no es el conocido (otra suma SHA-256) NO se carga, y se dice con su suma: lo de antes (a mano)" \
-  "^SOF: .HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos) NO SE CARGA: su suma SHA-256 ([0-9a-f]\{64\}) no es la del sof-byt.ri 2.2 del proyecto SOF (48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12)" \
+  "^SOF: C:.HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos) NO SE CARGA: su suma SHA-256 ([0-9a-f]\{64\}) no es la del sof-byt.ri 2.2 del proyecto SOF (48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12)" \
   "^SOF: el SOF-BYT.RI que hay no es el conocido (su suma SHA-256 no coincide) y no se carga" "^EN MARCHA: SSP0, DMA con el anillo en " \
   "^prueba: BIEN: (C1) el fichero que no es el conocido (otra suma SHA-256): al DSP no se le escribe NADA"
 if ! grep -q "^SOF: el firmware, en \|^SOF: el DSP, fuera del reinicio" $S; then ok "(C1) (y ni se analiza ni se toca el DSP)"; else ko "(C1) con la suma mala ha seguido: $(grep -m1 '^SOF: el firmware, en \|^SOF: el DSP' $S)"; fi
@@ -69,7 +69,7 @@ mira "(C1) con cuentas de usuario, el SOF-BYT.RI de la memoria USB (X:\\FIRMWARE
 S=$X/sofusb.txt
 mira "(C1) sin cuentas (la memoria de prueba), el de X:\\FIRMWARE se carga como hasta ahora, con la suma comprobada" "^SOF: el firmware, en X:.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
 S=$X/sofsis.txt
-mira "(C1) con cuentas, el de \\HISPA\\FIRMWARE (la zona protegida) se carga" "^SOF: hay cuentas de usuario" "^SOF: el firmware, en .HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
+mira "(C1) con cuentas, el de \\HISPA\\FIRMWARE (la zona protegida) se carga" "^SOF: hay cuentas de usuario" "^SOF: el firmware, en C:.HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
 S=$X/sofvuelta.txt
 if grep -q "^SOF: los buzones, de el fichero" $S; then ko "(C2) con el primer elemento del manifiesto «en» FFFFFFF9h se han tomado ventanas del fichero"
 else mira "(C2) el manifiesto con su primer elemento «en» FFFFFFF9h (o + 8 daba la vuelta): no se lee fuera del fichero; los buzones de siempre, y suena" "^SOF: buzones: DSP 144000h (1024), anfitrión 144400h (1024), flujos 144A00h (512)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"; fi

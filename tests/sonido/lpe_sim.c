@@ -106,7 +106,7 @@ void sim_clavado(void)
 
 /* (SONIDO-SOF) el firmware SOF: el servicio lo busca en \HISPA\FIRMWARE y, sin cuentas de usuario, también en X:\FIRMWARE y \FIRMWARE;
  * aquí está en una sola carpeta (SOF-BYT.RI en LPE_SIM_DIR): \HISPA\FIRMWARE, o la memoria USB (X:\FIRMWARE) en «sofusb» y «sofcuentas» */
-static const char *fw_carpeta = "\\HISPA\\FIRMWARE\\";
+static const char *fw_carpeta = "C:\\HISPA\\FIRMWARE\\";	/* (vuelta del 10/12/2026: con la letra de la unidad del sistema) */
 static int hay_cuentas;
 int sim_archivo_ruta(const char *ruta, void *d, u32 cabe)
 {

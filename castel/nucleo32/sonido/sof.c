@@ -214,9 +214,13 @@ int sof_suma_prueba_hay;
 #endif
 static int rechazado;			/* había fichero, pero su suma no es la conocida */
 
-static const char *const sitios_todos[] = { "X:\\FIRMWARE\\SOF-BYT.RI", "\\FIRMWARE\\SOF-BYT.RI", "\\HISPA\\FIRMWARE\\SOF-BYT.RI", "C:\\FIRMWARE\\SOF-BYT.RI",
-					    "C:\\HISPA\\FIRMWARE\\SOF-BYT.RI", 0 };
-static const char *const sitios_sistema[] = { "\\HISPA\\FIRMWARE\\SOF-BYT.RI", 0 };
+/* (vuelta del 10/12/2026) \HISPA\FIRMWARE, con la letra de la unidad del
+ * sistema (lpe_unidad_sistema, la llamada 42), como pide la norma: sin
+ * letra era el de la unidad de trabajo. Su letra se pone al buscar («?:»
+ * -> «C:» o la que sea) */
+static char sitio_sistema[] = "?:\\HISPA\\FIRMWARE\\SOF-BYT.RI";
+static const char *const sitios_todos[] = { "X:\\FIRMWARE\\SOF-BYT.RI", "\\FIRMWARE\\SOF-BYT.RI", sitio_sistema, "C:\\FIRMWARE\\SOF-BYT.RI", 0 };
+static const char *const sitios_sistema[] = { sitio_sistema, 0 };
 
 static int suma_conocida(const u8 *s)
 {
@@ -250,6 +254,7 @@ int sof_firmware(void)
 	if (fw_n)
 		return (int)fw_n;
 	rechazado = 0;
+	sitio_sistema[0] = lpe_unidad_sistema();
 	if (lpe_hay_cuentas()) {
 		sitios = sitios_sistema;
 		lpe_apunta("SOF: hay cuentas de usuario: el firmware solo se mira en \\HISPA\\FIRMWARE de la unidad del sistema (no en la memoria USB ni en \\FIRMWARE)");

@@ -518,6 +518,19 @@ int lpe_archivo(const char *ruta, void *d, u32 cabe)
 #endif
 }
 
+/* (vuelta del 10/12/2026) la letra de la unidad del sistema (la llamada 42,
+ * como so_unidad_sistema de la oficina): para \HISPA\FIRMWARE con su letra */
+char lpe_unidad_sistema(void)
+{
+#ifdef LPE_SIM
+	return 'C';
+#else
+	u32 l = sc(42, 0, 0, 0);
+
+	return ES_ERROR(l) || l < 'A' || l > 'Z' ? 'C' : (char)l;
+#endif
+}
+
 /* (auditoría 10/12/2026, C1; SB-4) ¿hay (o hubo) cuentas de usuario? Como
  * WIFI.BIN y BT.BIN: se mira en la LISTA de \HISPA (abrir USUARIOS.TXT no
  * vale: con cuentas es un secreto y la zona protegida se lo niega a todos,
