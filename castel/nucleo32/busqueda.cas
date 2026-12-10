@@ -1,0 +1,692 @@
+; =============================================================================
+;  busqueda.cas - (MENÚ-BUSCAR) lo que busca la caja «Buscar» del menú Inicio
+;  (inicio.cas) en los archivos del usuario, y lo que aprende de cada
+;  búsqueda.
+;
+;  EL ÍNDICE: los nombres de los archivos de las carpetas del usuario
+;  (Documentos, Imágenes, Música, Vídeos, Escritorio y Descargas: con
+;  cuentas, las de \USUARIOS\<la suya>; sin ellas, las de la raíz y los
+;  archivos de la raíz), en memoria y con tope (MAX_ÍNDICE), hasta tres
+;  carpetas de hondo. Se rehace poco a poco, una carpeta en cada pulso del
+;  escritorio (paso_índice), al abrir el menú si ha cambiado algo (otra
+;  sesión, una unidad que viene o se va) o ha pasado un rato; buscar es solo
+;  mirar en él: no se recorre el disco en cada tecla.
+;
+;  LO APRENDIDO (BUSQUEDA.DAT, de cada usuario: en sus ajustes,
+;  \USUARIOS\<la suya>\AJUSTES; sin cuentas, \HISPA en un sistema instalado;
+;  si no, solo en memoria): por cada archivo que se abre desde una
+;  búsqueda, lo buscado, la ruta, su clase, las veces y cuándo (un número que
+;  sube). En las búsquedas siguientes que se le parecen, sale PRIMERO (por
+;  las veces y lo reciente), pero antes se comprueba que el archivo sigue ahí
+;  (se abre: barato, y solo los primeros MAX_MIRAR); si no está, se busca su
+;  nombre en el índice (se ha movido: la ruta nueva) y, si tampoco, se olvida
+;  sin enseñarlo. Con tope (MAX_APRENDIDO: lo viejo y poco usado se va solo)
+;  y escritura segura: se escribe BUSQUEDA.NUE entero, se borra el .DAT y se
+;  le cambia el nombre (si se corta la luz en medio, al leer vale el .NUE).
+;  Es el «aprender, no avisar»: lo que el usuario confirma (lo que abre), se
+;  guarda y se aplica solo.
+;
+;  (AUDITORÍA A3, 10/12/2026) Esto corre en el NÚCLEO (el escritorio), que
+;  abre cualquier archivo, y BUSQUEDA.DAT lo escribe el usuario (está en sus
+;  ajustes): con una ruta puesta a mano se sabía si existe y cuánto mide
+;  cualquier archivo del disco (los de otro usuario, \HISPA\WIFI.INI, las
+;  llaves de SSH: salía en los resultados, o se «olvidaba», y su tamaño se
+;  guardaba en el .DAT). Ahora las rutas de lo aprendido solo valen
+;  (ruta_vale) si son de la unidad del sistema, de nombres cortos 8+3 (sin
+;  «.» ni «..» ni puntos o blancos a los lados, como las del índice) y de
+;  las carpetas del que ha entrado (con cuentas,
+;  \USUARIOS\<la suya> menos sus AJUSTES; sin cuentas, fuera de \HISPA), y
+;  si un programa suyo las podría leer (Permisos.usuario_puede_leer). Las
+;  demás no se cargan del .DAT, no se abren y no se guardan.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Busqueda
+
+    importar Tareas, Fat, Unidades, Usuario, Textos32, Mem32, Formato, Cuentas, Consola, Permisos     ; (AUDITORÍA A3) Permisos: lo que puede leer el usuario
+
+    ; ---- las clases de archivo (y las carpetas que se buscan, en «carpetas») ----
+    público constante T_DOCUMENTO = 1
+    público constante T_IMAGEN = 2
+    público constante T_MÚSICA = 3
+    público constante T_VÍDEO = 4
+    público constante B_DOCUMENTOS = 1
+    público constante B_IMÁGENES = 2
+    público constante B_MÚSICA = 4
+    público constante B_VÍDEOS = 8
+    público constante B_ESCRITORIO = 16
+    público constante B_DESCARGAS = 32
+    público variable carpetas: nat32 = 63       ; las que se buscan (lo dice Configuración del menú)
+
+    ; ---- el índice ----
+    constante MAX_ÍNDICE = 300
+    constante MAX_RUTA = 100
+    tipo Ficha = estructura
+        ruta: arreglo [MAX_RUTA] de byte        ; con la letra, en nombres cortos («C:\USUARIOS\ANA\DOCUMENT\CARTA.TXT»)
+        nombre: arreglo [40] de byte            ; el que se ve (el largo, si lo tiene)
+        llano: arreglo [40] de byte             ; el mismo, sin tildes y en minúsculas (para buscar)
+        clase: nat32
+    fin
+    variable índice: arreglo [MAX_ÍNDICE] de Ficha
+    variable n_índice: nat32
+    público variable índice_listo: bool
+    variable índice_tic: nat32
+    variable índice_cambios: nat32
+    variable índice_sesión: nat32
+    ; las carpetas que faltan por mirar
+    constante MAX_PEND = 32
+    variable pend: arreglo [MAX_PEND] de arreglo [MAX_RUTA] de byte
+    variable pend_hondo: arreglo [MAX_PEND] de nat32
+    variable n_pend: nat32
+    variable haciendo: bool
+    variable unidad: nat32                      ; la del sistema, al empezar
+    variable letra_u: byte
+
+    ; ---- los resultados de la última búsqueda ----
+    público constante MAX_RES = 12
+    público tipo Resultado = estructura
+        ruta: arreglo [MAX_RUTA] de byte
+        nombre: arreglo [40] de byte
+        clase: nat32
+        aprendido: bool
+        empieza: bool                           ; su nombre empieza por lo buscado (o es eso): va con los programas que también
+    fin
+    público variable resultados: arreglo [MAX_RES] de Resultado
+    público variable n_resultados: nat32
+
+    ; ---- lo aprendido ----
+    constante MAX_APRENDIDO = 48
+    constante MAX_MIRAR = 4                     ; los que se comprueban en cada búsqueda
+    tipo Aprendido = estructura
+        hay: bool
+        buscado: arreglo [24] de byte           ; lo que se buscó (llano)
+        ruta: arreglo [MAX_RUTA] de byte
+        nombre: arreglo [40] de byte
+        clase, veces, cuándo, tamaño: nat32
+    fin
+    variable apr: arreglo [MAX_APRENDIDO] de Aprendido
+    variable apr_leído: bool
+    variable apr_sesión: nat32
+    variable apr_cuenta: nat32                  ; el «cuándo» siguiente
+    variable tdat: arreglo [10000] de byte
+    variable r_dat, r_nue: arreglo [100] de byte
+
+    ; -------------------------------------------------------------------------
+    ;  Los textos
+    ; -------------------------------------------------------------------------
+    ; la letra sin tilde y en minúscula (página 437)
+    público función llana_b(c: byte): byte
+        c := minúscula(c)
+        según c
+            caso 0xA0, 0x85, 0x83, 0x84, 0xB5, 0x8E: devolver 'a'
+            caso 0x82, 0x8A, 0x88, 0x89, 0x90: devolver 'e'
+            caso 0xA1, 0x8D, 0x8C, 0x8B, 0xD6: devolver 'i'
+            caso 0xA2, 0x95, 0x93, 0x94, 0xE0, 0x99: devolver 'o'
+            caso 0xA3, 0x97, 0x96, 0x81, 0x9A, 0xE9: devolver 'u'
+            caso 0xA4, 0xA5: devolver 0xA4                  ; la ñ, como ñ
+            caso 0x80, 0x87: devolver 'c'
+        fin
+        devolver c
+    fin
+
+    público función a_llano(d: puntero a byte, t: puntero a byte, cabe: nat32)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y i + 1 < cabe hacer
+            d[i] := llana_b(t[i])
+            i := i + 1
+        fin
+        d[i] := 0
+    fin
+
+    ; ¿empieza t (ya llano) por q (ya llano)? (o es lo mismo)
+    público función empieza(t: puntero a byte, q: puntero a byte): bool
+        variable j: nat32
+        si q[0] = 0 entonces devolver falso fin
+        j := 0
+        mientras q[j] <> 0 y t[j] = q[j] hacer j := j + 1 fin
+        devolver q[j] = 0
+    fin
+
+    ; ¿está q (ya llano) dentro de t (ya llano)?
+    público función contiene(t: puntero a byte, q: puntero a byte): bool
+        variable i, j: nat32
+        si q[0] = 0 entonces devolver falso fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            j := 0
+            mientras q[j] <> 0 y t[i + j] = q[j] hacer j := j + 1 fin
+            si q[j] = 0 entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; la clase por la extensión (0: no se busca)
+    público función clase_de(nombre: puntero a byte): nat32
+        variable n: nat32
+        variable e: arreglo [6] de byte
+        n := longitud(nombre)
+        mientras n > 0 y nombre[n - 1] <> '.' hacer n := n - 1 fin
+        si n = 0 entonces devolver 0 fin
+        copiar_hasta(e, dirección(nombre[n]), 6)
+        a_mayúsculas(e)
+        si iguales(e, "TXT") o iguales(e, "DOC") o iguales(e, "PDF") o iguales(e, "PLU") o iguales(e, "HTM") o iguales(e, "CSV") o iguales(e, "CUE") o iguales(e, "FAC") o iguales(e, "RTF") o iguales(e, "ODT") o iguales(e, "DOCX") o iguales(e, "XLS") entonces devolver T_DOCUMENTO fin
+        si iguales(e, "BMP") o iguales(e, "PNG") o iguales(e, "JPG") o iguales(e, "JPEG") o iguales(e, "GIF") o iguales(e, "PCX") o iguales(e, "TGA") o iguales(e, "ICO") entonces devolver T_IMAGEN fin
+        si iguales(e, "MP3") o iguales(e, "OGG") o iguales(e, "FLAC") o iguales(e, "WAV") o iguales(e, "MID") o iguales(e, "MOD") o iguales(e, "XM") o iguales(e, "OPUS") entonces devolver T_MÚSICA fin
+        si iguales(e, "AVI") o iguales(e, "MPG") o iguales(e, "MP4") o iguales(e, "MKV") o iguales(e, "WEBM") o iguales(e, "MOV") entonces devolver T_VÍDEO fin
+        devolver 0
+    fin
+
+    público función nombre_clase(c: nat32): puntero a byte
+        según nat16(c)
+            caso T_DOCUMENTO: devolver "Documentos"
+            caso T_IMAGEN: devolver "Imágenes"
+            caso T_MÚSICA: devolver "Música"
+            caso T_VÍDEO: devolver "Vídeos"
+        fin
+        devolver "Archivos"
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El índice, poco a poco
+    ; -------------------------------------------------------------------------
+    función pendiente(ruta: puntero a byte, hondo: nat32)
+        si n_pend >= MAX_PEND entonces devolver fin
+        copiar_hasta(pend[n_pend], ruta, MAX_RUTA)
+        pend_hondo[n_pend] := hondo
+        n_pend := n_pend + 1
+    fin
+
+    ; una carpeta base, si se busca (su bit) y está
+    función base(raíz: puntero a byte, sub: puntero a byte, bit: nat32, hondo: nat32)
+        variable r: arreglo [MAX_RUTA] de byte
+        si carpetas yb bit = 0 entonces devolver fin
+        copiar_hasta(r, raíz, MAX_RUTA)
+        si sub[0] <> 0 entonces
+            si longitud(r) > 1 entonces concatenar(r, "\\") fin
+            concatenar(r, sub)
+        fin
+        pendiente(r, hondo)
+    fin
+
+    ; ¿hay que rehacerlo? (otra sesión, unidades que cambian, o más de dos minutos)
+    público función mira_índice()
+        si haciendo entonces devolver fin
+        si índice_listo y índice_sesión = sesión y índice_cambios = Unidades.cambios y tics - índice_tic < 120 * HZ_B entonces devolver fin
+        empieza_índice()
+    fin
+    constante HZ_B = 100
+
+    público función empieza_índice()
+        variable raíz: arreglo [MAX_RUTA] de byte
+        n_pend := 0
+        unidad := del_sistema
+        si unidad = NINGUNA o unidad >= MAX_UNIDADES entonces
+            índice_listo := cierto
+            devolver
+        fin
+        letra_u := unidades[unidad].letra
+        si documentos_de_sesión(raíz, MAX_RUTA) entonces
+            ; (con cuentas) \USUARIOS\<la suya>: DOCUMENT es Documentos
+            raíz[longitud(raíz) - 9] := 0       ; sin «\DOCUMENT»
+            base(raíz, "DOCUMENT", B_DOCUMENTOS, 0)
+            base(raíz, "IMAGENES", B_IMÁGENES, 0)
+            base(raíz, "MUSICA", B_MÚSICA, 0)
+            base(raíz, "VIDEOS", B_VÍDEOS, 0)
+            base(raíz, "ESCRITOR", B_ESCRITORIO, 0)
+            base(raíz, "DESCARGA", B_DESCARGAS, 0)
+        sino
+            ; sin cuentas: los archivos de la raíz y sus carpetas de siempre
+            base("\\", "", B_DOCUMENTOS, 3)       ; (la raíz: solo sus archivos)
+            base("\\", "DOCUMENT", B_DOCUMENTOS, 0)
+            base("\\", "IMAGENES", B_IMÁGENES, 0)
+            base("\\", "CAPTURAS", B_IMÁGENES, 0)
+            base("\\", "MUSICA", B_MÚSICA, 0)
+            base("\\", "VIDEOS", B_VÍDEOS, 0)
+            base("\\", "ESCRITOR", B_ESCRITORIO, 0)
+            base("\\", "DESCARGA", B_DESCARGAS, 0)
+        fin
+        n_índice := 0
+        haciendo := cierto
+        índice_sesión := sesión
+        índice_cambios := Unidades.cambios
+    fin
+
+    ; una carpeta más (lo llama el escritorio en cada pulso mientras haga falta)
+    público función paso_índice()
+        variable m, r, c: nat32
+        variable e: Entrada
+        variable carpeta: arreglo [MAX_RUTA] de byte
+        variable hijo: arreglo [MAX_RUTA] de byte
+        variable largo: arreglo [64] de byte
+        variable hondo, vistas: nat32
+        si no haciendo entonces devolver fin
+        si n_pend = 0 o unidad >= MAX_UNIDADES o no unidades[unidad].hay entonces
+            haciendo := falso
+            índice_listo := cierto
+            índice_tic := tics
+            devolver
+        fin
+        n_pend := n_pend - 1
+        copiar(carpeta, pend[n_pend])
+        hondo := pend_hondo[n_pend]
+        m := abrir_archivo(unidad, carpeta, PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver fin
+        vistas := 0
+        r := leer_entrada_larga(m, dirección(e), largo, 64)
+        mientras r = 1 y vistas < 400 hacer
+            vistas := vistas + 1
+            si e.nombre[0] <> '.' y e.atributos yb 0x0E = 0 entonces       ; (sin «.», «..», ocultos, del sistema ni etiquetas)
+                copiar_hasta(hijo, carpeta, MAX_RUTA)
+                si longitud(hijo) > 1 entonces concatenar(hijo, "\\") fin
+                si longitud(hijo) + longitud(dirección(e.nombre[0])) + 3 < MAX_RUTA entonces
+                    concatenar(hijo, dirección(e.nombre[0]))
+                    si e.atributos yb CARPETA <> 0 entonces
+                        si hondo < 3 entonces pendiente(hijo, hondo + 1) fin
+                    sino
+                        si largo[0] = 0 entonces copiar_hasta(largo, dirección(e.nombre[0]), 40) fin
+                        c := clase_de(largo)
+                        si c = 0 entonces c := clase_de(dirección(e.nombre[0])) fin
+                        si c <> 0 y n_índice < MAX_ÍNDICE entonces
+                            índice[n_índice].ruta[0] := letra_u
+                            índice[n_índice].ruta[1] := ':'
+                            copiar_hasta(dirección(índice[n_índice].ruta[2]), hijo, MAX_RUTA - 2)
+                            copiar_hasta(índice[n_índice].nombre, largo, 40)
+                            a_llano(índice[n_índice].llano, largo, 40)
+                            índice[n_índice].clase := c
+                            n_índice := n_índice + 1
+                        fin
+                    fin
+                fin
+            fin
+            largo[0] := 0
+            r := leer_entrada_larga(m, dirección(e), largo, 64)
+        fin
+        cerrar_archivo(m)
+    fin
+
+    público función haciendo_índice(): bool
+        devolver haciendo
+    fin
+
+    público función tamaño_índice(): nat32
+        devolver n_índice
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo aprendido (BUSQUEDA.DAT)
+    ; -------------------------------------------------------------------------
+    ; dónde se guarda: falso si en ningún sitio (solo en memoria)
+    función rutas_dat(): bool
+        si del_sistema = NINGUNA o unidad_en_memoria() o no escribible(del_sistema) entonces devolver falso fin
+        si ajuste_de_sesión("BUSQUEDA.DAT", r_dat, 100) entonces
+            ajuste_de_sesión("BUSQUEDA.NUE", r_nue, 100)
+            devolver cierto
+        fin
+        si no instalado() entonces devolver falso fin
+        copiar(r_dat, "\\HISPA\\BUSQUEDA.DAT")
+        copiar(r_nue, "\\HISPA\\BUSQUEDA.NUE")
+        devolver cierto
+    fin
+
+    ; el trozo k (desde 0) de la línea t, separados por «|»
+    función trozo(t: puntero a byte, k: nat32, d: puntero a byte, cabe: nat32)
+        variable i, j: nat32
+        i := 0
+        mientras k > 0 y t[i] <> 0 hacer
+            si t[i] = '|' entonces k := k - 1 fin
+            i := i + 1
+        fin
+        j := 0
+        mientras t[i] <> 0 y t[i] <> '|' y t[i] <> '\r' y t[i] <> '\n' y j + 1 < cabe hacer
+            d[j] := t[i]
+            j := j + 1
+            i := i + 1
+        fin
+        d[j] := 0
+    fin
+
+    función número_de(t: puntero a byte): nat32
+        variable n: nat32
+        n := 0
+        texto_a_natural(t, n)
+        devolver n
+    fin
+
+    función lee_dat()
+        variable m, n, k: nat32
+        variable t: puntero a byte
+        variable cifras: arreglo [16] de byte
+        apr_leído := cierto
+        apr_sesión := sesión
+        llenar(puntero(dirección(apr[0])), MAX_APRENDIDO * tamaño(Aprendido), 0)
+        apr_cuenta := 1
+        si no rutas_dat() entonces devolver fin
+        m := abrir_archivo(del_sistema, r_dat, PARA_LEER)
+        si m >= PRIMER_ERROR entonces m := abrir_archivo(del_sistema, r_nue, PARA_LEER) fin     ; (se cortó entre borrar y cambiar el nombre)
+        si m >= PRIMER_ERROR entonces devolver fin
+        n := leer_archivo(m, tdat, 9999)
+        cerrar_archivo(m)
+        si n > 9999 entonces n := 0 fin
+        tdat[n] := 0
+        t := tdat
+        k := 0
+        mientras valor(t) <> 0 y k < MAX_APRENDIDO hacer
+            si t[0] = 'a' y t[1] = '=' entonces
+                trozo(t + 2, 0, cifras, 16)
+                apr[k].veces := número_de(cifras)
+                trozo(t + 2, 1, cifras, 16)
+                apr[k].cuándo := número_de(cifras)
+                trozo(t + 2, 2, cifras, 16)
+                apr[k].clase := número_de(cifras)
+                trozo(t + 2, 3, cifras, 16)
+                apr[k].tamaño := número_de(cifras)
+                trozo(t + 2, 4, apr[k].buscado, 24)
+                trozo(t + 2, 5, apr[k].ruta, MAX_RUTA)
+                trozo(t + 2, 6, apr[k].nombre, 40)
+                si apr[k].ruta[0] <> 0 y apr[k].veces > 0 y no ruta_vale(apr[k].ruta) entonces
+                    ; (AUDITORÍA A3) una ruta que no es de sus carpetas (puesta a mano): ni se carga
+                    tomar_consola()
+                    escribir("busqueda: una ruta de BUSQUEDA.DAT que no es de las carpetas del usuario: no se mira\n")
+                    soltar_consola()
+                    apr[k].ruta[0] := 0
+                sino si apr[k].ruta[0] <> 0 y apr[k].veces > 0 entonces
+                    apr[k].hay := cierto
+                    si apr[k].cuándo >= apr_cuenta entonces apr_cuenta := apr[k].cuándo + 1 fin
+                    k := k + 1
+                fin
+            fin
+            mientras valor(t) <> 0 y valor(t) <> '\n' hacer t := t + 1 fin
+            si valor(t) <> 0 entonces t := t + 1 fin
+        fin
+    fin
+
+    función guarda_dat()
+        variable m, i, w: nat32
+        variable d: arreglo [7] de nat32
+        variable línea: arreglo [260] de byte
+        si no rutas_dat() entonces devolver fin
+        copiar(tdat, "; lo aprendido del buscador del menú Inicio: veces|cuándo|clase|tamaño|buscado|ruta|nombre\r\n")
+        para i desde 0 hasta MAX_APRENDIDO - 1 hacer
+            si apr[i].hay entonces
+                d[0] := apr[i].veces
+                d[1] := apr[i].cuándo
+                d[2] := apr[i].clase
+                d[3] := apr[i].tamaño
+                d[4] := nat32(dirección(apr[i].buscado[0]))
+                d[5] := nat32(dirección(apr[i].ruta[0]))
+                d[6] := nat32(dirección(apr[i].nombre[0]))
+                formatear(línea, 260, "a=%u|%u|%u|%u|%s|%s|%s\r\n", d)
+                si longitud(tdat) + longitud(línea) < 9990 entonces concatenar(tdat, línea) fin
+            fin
+        fin
+        ; escritura segura: el nuevo entero, luego se quita el viejo y se le cambia el nombre
+        m := abrir_archivo(del_sistema, r_nue, PARA_CREAR)
+        si m >= PRIMER_ERROR entonces devolver fin
+        w := escribir_archivo(m, tdat, longitud(tdat))
+        cerrar_archivo(m)
+        si w <> longitud(tdat) entonces devolver fin
+        borrar_archivo(del_sistema, r_dat)
+        renombrar(del_sistema, r_nue, r_dat)
+    fin
+
+    función mira_dat()
+        si no apr_leído o apr_sesión <> sesión entonces lee_dat() fin
+    fin
+
+    ; se ha abierto «ruta» buscando «q»: se apunta (o se suma una vez más)
+    público función aprende(q: puntero a byte, ruta: puntero a byte, nombre: puntero a byte, clase: nat32)
+        variable i, k, peor: nat32
+        variable ql: arreglo [24] de byte
+        si q[0] = 0 o ruta[0] = 0 o no ruta_vale(ruta) entonces devolver fin     ; (AUDITORÍA A3)
+        mira_dat()
+        a_llano(ql, q, 24)
+        k := MAX_APRENDIDO
+        para i desde 0 hasta MAX_APRENDIDO - 1 hacer
+            si k = MAX_APRENDIDO y apr[i].hay y iguales_sin_caja(apr[i].ruta, ruta) y iguales(apr[i].buscado, ql) entonces k := i fin
+        fin
+        si k = MAX_APRENDIDO entonces
+            ; uno libre o, si no, el más viejo de los poco usados
+            para i desde 0 hasta MAX_APRENDIDO - 1 hacer
+                si k = MAX_APRENDIDO y no apr[i].hay entonces k := i fin
+            fin
+            si k = MAX_APRENDIDO entonces
+                peor := 0
+                para i desde 1 hasta MAX_APRENDIDO - 1 hacer
+                    si apr[i].veces * 8 + apr[i].cuándo div 16 < apr[peor].veces * 8 + apr[peor].cuándo div 16 entonces peor := i fin
+                fin
+                k := peor
+            fin
+            llenar(puntero(dirección(apr[k])), tamaño(Aprendido), 0)
+            apr[k].hay := cierto
+            copiar(apr[k].buscado, ql)
+            copiar_hasta(apr[k].ruta, ruta, MAX_RUTA)
+            copiar_hasta(apr[k].nombre, nombre, 40)
+            apr[k].clase := clase
+        fin
+        apr[k].veces := apr[k].veces + 1
+        apr[k].cuándo := apr_cuenta
+        apr_cuenta := apr_cuenta + 1
+        apr[k].tamaño := tamaño_de(ruta)
+        guarda_dat()
+        tomar_consola()
+        imprimir3("busqueda: aprendido «%s» para «%s» (%u veces)\n", nat32(dirección(apr[k].ruta[0])), nat32(dirección(ql[0])), apr[k].veces)
+        soltar_consola()
+    fin
+
+    público función borra_historial()
+        mira_dat()
+        llenar(puntero(dirección(apr[0])), MAX_APRENDIDO * tamaño(Aprendido), 0)
+        apr_cuenta := 1
+        si rutas_dat() entonces
+            borrar_archivo(del_sistema, r_dat)
+            borrar_archivo(del_sistema, r_nue)
+        fin
+        tomar_consola()
+        escribir("busqueda: historial de búsqueda borrado\n")
+        soltar_consola()
+    fin
+
+    ; ¿empieza t por p, sin mirar mayúsculas?
+    función empieza_sin_caja(t: puntero a byte, p: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras p[i] <> 0 hacer
+            si mayúscula(t[i]) <> mayúscula(p[i]) entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    ; (AUDITORÍA A3) ¿es una ruta (con su letra) que el buscador puede mirar
+    ; en nombre de quien ha entrado? (arriba, en la cabecera, el porqué)
+    público función ruta_vale(ruta: puntero a byte): bool
+        variable u, i, n, nom, ext: nat32
+        variable c: byte
+        variable punto: bool
+        variable suya: arreglo [MAX_RUTA] de byte
+        si ruta[0] = 0 o ruta[1] <> ':' o ruta[2] <> '\\' entonces devolver falso fin
+        u := por_letra(ruta[0])
+        si u = NINGUNA o u >= MAX_UNIDADES o u <> del_sistema entonces devolver falso fin
+        ; cada trozo, un nombre corto de verdad (8+3, como los del índice): sin
+        ; «.» ni «..», sin «/», sin punto al final ni dos puntos, sin blancos a
+        ; los lados. (Tras DeepSeek: «AJUSTES.», «HISPA » o «. » son para la FAT
+        ; AJUSTES, HISPA y «.», y se colaban por las comparaciones de abajo)
+        i := 3
+        nom := 0
+        ext := 0
+        punto := falso
+        mientras ruta[i] <> 0 hacer
+            c := ruta[i]
+            si c = '\\' entonces
+                si nom = 0 o (punto y ext = 0) entonces devolver falso fin
+                nom := 0
+                ext := 0
+                punto := falso
+            sino si c = '.' entonces
+                si punto o nom = 0 entonces devolver falso fin
+                punto := cierto
+            sino
+                si c < 32 o c = 127 o c = '/' o c = ':' o c = '*' o c = '?' o c = '"' o c = '<' o c = '>' o c = '|' entonces devolver falso fin
+                si c = ' ' y (ruta[i - 1] = '\\' o ruta[i - 1] = '.' o ruta[i + 1] = '\\' o ruta[i + 1] = '.' o ruta[i + 1] = 0) entonces devolver falso fin
+                si punto entonces
+                    ext := ext + 1
+                    si ext > 3 entonces devolver falso fin
+                sino
+                    nom := nom + 1
+                    si nom > 8 entonces devolver falso fin
+                fin
+            fin
+            i := i + 1
+        fin
+        si nom = 0 o (punto y ext = 0) entonces devolver falso fin
+        si i >= MAX_RUTA entonces devolver falso fin
+        si documentos_de_sesión(suya, MAX_RUTA) entonces
+            ; con cuentas: dentro de \USUARIOS\<la suya>\, y no en sus AJUSTES
+            n := longitud(suya)
+            si n < 9 entonces devolver falso fin
+            suya[n - 8] := 0                    ; sin «DOCUMENT»: acaba en «\»
+            n := n - 8
+            si no empieza_sin_caja(dirección(ruta[2]), suya) entonces devolver falso fin
+            si empieza_sin_caja(dirección(ruta[2 + n]), "AJUSTES") y (ruta[2 + n + 7] = '\\' o ruta[2 + n + 7] = 0) entonces devolver falso fin
+        sino si hay_cuentas entonces
+            devolver falso                      ; con cuentas y nadie dentro (o sin carpeta): nada
+        sino
+            ; sin cuentas: lo que no sea de \HISPA
+            si empieza_sin_caja(dirección(ruta[2]), "\\HISPA") y (ruta[8] = '\\' o ruta[8] = 0) entonces devolver falso fin
+        fin
+        devolver usuario_puede_leer(sesión, u, dirección(ruta[2]))
+    fin
+
+    ; lo que mide el archivo (con su letra); 0xFFFFFFFF si no está (o si no
+    ; es de lo que el buscador puede mirar: AUDITORÍA A3)
+    función tamaño_de(ruta: puntero a byte): nat32
+        variable u, m, t: nat32
+        si no ruta_vale(ruta) entonces devolver 0xFFFFFFFF fin
+        u := por_letra(ruta[0])
+        si u = NINGUNA entonces devolver 0xFFFFFFFF fin
+        m := abrir_archivo(u, dirección(ruta[2]), PARA_LEER)
+        si m >= PRIMER_ERROR entonces devolver 0xFFFFFFFF fin
+        t := tamaño_archivo(m)
+        cerrar_archivo(m)
+        devolver t
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Buscar
+    ; -------------------------------------------------------------------------
+    función ya_está(ruta: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras i < n_resultados hacer
+            si iguales_sin_caja(resultados[i].ruta, ruta) entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    función pon_resultado(ruta: puntero a byte, nombre: puntero a byte, clase: nat32, aprendido: bool, por_nombre: bool)
+        si n_resultados >= MAX_RES o ya_está(ruta) entonces devolver fin
+        resultados[n_resultados].empieza := por_nombre
+        copiar_hasta(resultados[n_resultados].ruta, ruta, MAX_RUTA)
+        copiar_hasta(resultados[n_resultados].nombre, nombre, 40)
+        resultados[n_resultados].clase := clase
+        resultados[n_resultados].aprendido := aprendido
+        n_resultados := n_resultados + 1
+    fin
+
+    ; ¿se parece lo buscado entonces (b) a lo de ahora (q)? (uno empieza como el otro)
+    función parecido(b: puntero a byte, q: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras b[i] <> 0 y q[i] <> 0 y b[i] = q[i] hacer i := i + 1 fin
+        devolver b[i] = 0 o q[i] = 0
+    fin
+
+    ; el archivo de lo aprendido k: ¿sigue ahí? Si no, se busca su nombre en el
+    ; índice (la ruta nueva) o se olvida. Da si vale
+    función comprueba(k: nat32): bool
+        variable i: nat32
+        variable t: nat32
+        variable nl: arreglo [40] de byte
+        t := tamaño_de(apr[k].ruta)
+        si t <> 0xFFFFFFFF entonces
+            apr[k].tamaño := t
+            devolver cierto
+        fin
+        ; se ha movido o borrado: ¿el mismo nombre en otra carpeta del índice?
+        a_llano(nl, apr[k].nombre, 40)
+        i := 0
+        mientras i < n_índice hacer
+            si iguales(índice[i].llano, nl) entonces
+                tomar_consola()
+                imprimir2("busqueda: «%s» se ha movido a %s\n", nat32(dirección(apr[k].nombre[0])), nat32(dirección(índice[i].ruta[0])))
+                soltar_consola()
+                copiar(apr[k].ruta, índice[i].ruta)
+                guarda_dat()
+                devolver cierto
+            fin
+            i := i + 1
+        fin
+        ; con el índice a medias (se está rehaciendo), aún no se sabe si se ha
+        ; movido: no se enseña, pero tampoco se olvida
+        si haciendo o no índice_listo entonces devolver falso fin
+        tomar_consola()
+        imprimir1("busqueda: «%s» ya no está: se olvida\n", nat32(dirección(apr[k].ruta[0])))
+        soltar_consola()
+        apr[k].hay := falso
+        guarda_dat()
+        devolver falso
+    fin
+
+    ; busca q (tal como se escribe): primero lo aprendido que se le parece
+    ; (comprobado), luego los que se llaman así o empiezan así, y luego el
+    ; resto del índice, por clases
+    público función buscar_archivos(q: puntero a byte)
+        variable ql: arreglo [24] de byte
+        variable usado: arreglo [MAX_APRENDIDO] de bool
+        variable i, k, mejor, miradas, c: nat32
+        n_resultados := 0
+        a_llano(ql, q, 24)
+        si ql[0] = 0 entonces devolver fin
+        mira_dat()
+        para i desde 0 hasta MAX_APRENDIDO - 1 hacer usado[i] := falso fin
+        miradas := 0
+        mientras miradas < MAX_MIRAR hacer
+            ; el mejor que queda: más veces; a igualdad, el más reciente
+            mejor := MAX_APRENDIDO
+            para i desde 0 hasta MAX_APRENDIDO - 1 hacer
+                si apr[i].hay y no usado[i] y (parecido(apr[i].buscado, ql) o contiene_nombre(i, ql)) entonces
+                    si mejor = MAX_APRENDIDO entonces mejor := i
+                    sino si apr[i].veces > apr[mejor].veces o (apr[i].veces = apr[mejor].veces y apr[i].cuándo > apr[mejor].cuándo) entonces mejor := i fin
+                fin
+            fin
+            si mejor = MAX_APRENDIDO entonces romper fin
+            usado[mejor] := cierto
+            miradas := miradas + 1
+            si comprueba(mejor) entonces pon_resultado(apr[mejor].ruta, apr[mejor].nombre, apr[mejor].clase, cierto, falso) fin
+        fin
+        ; los que se llaman así o empiezan así (con los programas que también:
+        ; inicio.cas los pinta juntos, antes de los programas por sus palabras)
+        k := 0
+        mientras k < n_índice y n_resultados < MAX_RES hacer
+            si índice[k].clase >= T_DOCUMENTO y índice[k].clase <= T_VÍDEO y empieza(índice[k].llano, ql) entonces pon_resultado(índice[k].ruta, índice[k].nombre, índice[k].clase, falso, cierto) fin
+            k := k + 1
+        fin
+        ; el resto del índice, por clases (Documentos, Imágenes, Música, Vídeos)
+        para c desde T_DOCUMENTO hasta T_VÍDEO hacer
+            k := 0
+            mientras k < n_índice y n_resultados < MAX_RES hacer
+                si índice[k].clase = c y contiene(índice[k].llano, ql) entonces pon_resultado(índice[k].ruta, índice[k].nombre, c, falso, falso) fin
+                k := k + 1
+            fin
+        fin
+    fin
+
+    función contiene_nombre(k: nat32, ql: puntero a byte): bool
+        variable nl: arreglo [40] de byte
+        a_llano(nl, apr[k].nombre, 40)
+        devolver contiene(nl, ql)
+    fin
+
+fin Busqueda.

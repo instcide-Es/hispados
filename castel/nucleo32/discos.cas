@@ -56,6 +56,11 @@ módulo Discos
     ; la FAT, que lo tiene desmontado, ni INSTALAR, ni otro programa)
     público variable ocupado: arreglo [MAX_DISCOS] de nat32
     variable el_permiso: nat32
+    ; (ADMIN-TAREAS) lo que se ha leído y escrito en cada disco, en sectores
+    ; suyos (de «bloque» octetos), desde que se apuntó: el Administrador de
+    ; tareas saca de aquí la actividad (KB/s). Dan la vuelta a los 2^32: se
+    ; mira la diferencia
+    público variable leídos, escritos: arreglo [MAX_DISCOS] de nat32
 
     ; apunta un disco en un sitio libre de la tabla. Da su número, o
     ; 0xFFFFFFFF si no cabe.
@@ -71,6 +76,8 @@ módulo Discos
         discos[d].escribible := falso
         discos[d].bloque := SECTOR
         si clase = DE_CD entonces discos[d].bloque := 2048 fin
+        leídos[d] := 0                          ; (ADMIN-TAREAS)
+        escritos[d] := 0
         copiar_hasta(discos[d].modelo, modelo, 41)
         cuántos_discos := cuántos_discos + 1
         devolver d
@@ -375,6 +382,19 @@ módulo Discos
     ; no hay tal disco, si se sale de él o si el disco da un error.
     público función leer_sectores(d: nat32, lba: nat32, n: nat32, destino: puntero a byte): bool
         si no vale(d, lba, n) entonces devolver falso fin
+        si no leer_de_verdad(d, lba, n, destino) entonces devolver falso fin
+        cuenta(d, n, falso)
+        devolver cierto
+    fin
+
+    ; (ADMIN-TAREAS) apunta n sectores leídos (o escritos) en el disco d, y
+    ; sus octetos a la tarea que los pide
+    función cuenta(d: nat32, n: nat32, escritura: bool)
+        si escritura entonces escritos[d] := escritos[d] + n sino leídos[d] := leídos[d] + n fin
+        si actual <> nulo entonces actual.es_octetos := actual.es_octetos + n * discos[d].bloque fin
+    fin
+
+    función leer_de_verdad(d: nat32, lba: nat32, n: nat32, destino: puntero a byte): bool
         ruido(R_DISCO, lba)                     ; (USUARIOS) lo que tarda el disco, al pozo del azar
         según discos[d].clase
             caso DE_ATA: devolver Ata.leer_sectores(discos[d].cuál, lba, n, destino)
@@ -398,6 +418,12 @@ módulo Discos
             si actual = nulo entonces devolver falso fin
             si actual.id <> ocupado[d] entonces devolver falso fin
         fin
+        si no escribir_de_verdad(d, lba, n, origen) entonces devolver falso fin
+        cuenta(d, n, cierto)                    ; (ADMIN-TAREAS)
+        devolver cierto
+    fin
+
+    función escribir_de_verdad(d: nat32, lba: nat32, n: nat32, origen: puntero a byte): bool
         según discos[d].clase
             caso DE_ATA: devolver Ata.escribir_sectores(discos[d].cuál, lba, n, origen)
             caso DE_AHCI: devolver Ahci.escribir_sectores(discos[d].cuál, lba, n, origen)

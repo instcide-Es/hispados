@@ -44,8 +44,8 @@ ok "el núcleo (con unica.cas y la llamada 239), PAQUETES, ACTUALIZ, PROGRAMA y 
 CAPTURAS=$G DISCO=$K/d.img ARRANQUE="escritorio conred" MEMORIA=256 MODULOS= $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":hasta 60 1 la red va por el Wi-Fi" ":pausa 4" \
   ":clic 698 581" ":pausa 0.3" ":clic 698 581" ":pausa 0.3" ":clic 698 581" ":pausa 4" ":clic 698 581" ":pausa 1" ":clic 698 581" ":pausa 2" ":captura un1" \
   ":clic 180 583" ":pausa 1.5" ":captura un2" ":clic 698 581" ":pausa 2" ":captura un3" ":tecla alt-f4" ":pausa 2" \
-  ":clic 721 581" ":pausa 0.3" ":clic 721 581" ":pausa 4" ":clic 721 581" ":pausa 1" ":clic 40 585" ":pausa 1" ":clic 110 257" ":pausa 1.5" \
-  ":clic 40 585" ":pausa 1" ":clic 110 257" ":pausa 2" ":captura un4" ":tecla alt-f4" ":pausa 2" \
+  ":clic 721 581" ":pausa 0.3" ":clic 721 581" ":pausa 4" ":clic 721 581" ":pausa 1" ":clic 40 585" ":pausa 1" ":escribe escudo" ":pausa 1" ":tecla ret" ":pausa 1.5" \
+  ":clic 40 585" ":pausa 1" ":escribe escudo" ":pausa 1" ":tecla ret" ":pausa 2" ":captura un4" ":tecla alt-f4" ":pausa 2" \
   ":clic 426 528" ":pausa 0.3" ":clic 426 528" ":pausa 5" ":clic 40 585" ":pausa 1" ":clic 300 338" ":pausa 1.5" ":clic 40 585" ":pausa 1" ":clic 300 338" ":pausa 1.5" \
   ":clic 40 585" ":pausa 1" ":clic 330 308" ":pausa 2" ":captura un5" ":tecla alt-f4" ":pausa 2" \
   ":clic 40 585" ":pausa 1" ":clic 310 270" ":pausa 0.5" ":clic 40 585" ":pausa 1" ":clic 310 270" ":pausa 4" ":clic 40 585" ":pausa 1" ":clic 310 270" ":pausa 2" ":captura un6" \

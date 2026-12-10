@@ -56,7 +56,7 @@ static inline u32 sc(u32 n, u32 a, u32 b, u32 c)
 }
 
 /* la batería y lo que hace falta para apagar y reiniciar, para el núcleo */
-#define PE_VERSION 2		/* (PANEL) la 2 lleva «boton» */
+#define PE_VERSION 3		/* (PANEL) la 2 lleva «boton»; (ADMIN-TAREAS) la 3, «mw» y «bat_estado» */
 struct pe_energia {
 	u32 version;		/* PE_VERSION */
 	u32 fase;		/* FASE_... de llamadas.h */
@@ -82,6 +82,11 @@ struct pe_energia {
 	u32 respuesta;		/* RESP_... */
 	u32 sin_archivos;	/* 1: ya no se escribe en el disco (ORDEN_SIN_ARCHIVOS) */
 	u32 boton;		/* (PANEL) las veces que se ha pulsado el botón de encendido (PWRBTN_STS de PM1) */
+	/* (ADMIN-TAREAS, versión 3) lo que gasta o carga la batería ahora (de
+	 * _BST: el ritmo; con mAh, por el voltaje), para el Administrador de
+	 * tareas; el núcleo lo lee solo si version >= 3 */
+	u32 mw;			/* mW; FFFFFFFFh no se sabe */
+	u32 bat_estado;		/* los bits 0 (se descarga) y 1 (carga) de _BST de todas */
 };
 
 /* (dispositivos) lo que el servicio ha hallado en el espacio de nombres de

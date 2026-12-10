@@ -39,7 +39,7 @@
 ; =============================================================================
 módulo Inicio
 
-    importar Tareas, Consola, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Fat, Unidades, Usuario, Multiboot, Ajustes, Textos32, Accesos, Iconos, Cuentas
+    importar Busqueda, Tareas, Consola, Formato, Mem32, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Fat, Unidades, Usuario, Multiboot, Ajustes, Textos32, Accesos, Iconos, Cuentas
 
     ; ---- las acciones (las de escritorio.cas, con los mismos números) ----
     público constante P_SESIÓN = 15             ; Cerrar sesión
@@ -56,6 +56,10 @@ módulo Inicio
     constante P_PROGRAMAS = 27
     constante P_ACCESO = 28
     constante P_DISPOSITIVOS = 29
+    constante P_TAREAS = 78                     ; (ADMIN-TAREAS) el Administrador de tareas
+    público constante P_ATAJO_MENÚ = 79         ; (MENÚ-ARRASTRAR) un acceso en el tapiz a «atajo_nombre» (en atajo_x, atajo_y; SIN_LUGAR: donde quepa)
+    público constante P_DOCK_MENÚ = 80          ; (MENÚ-ARRASTRAR) fijar en el dock atajo_programa con atajo_argumentos
+    público constante SIN_LUGAR = -100000
     constante P_RED_TS = 70
     ; el programa de «Programas instalados» (rama pentium-programas: si aún no está, sale apagado)
     ; (PROGRAMAS) la ventana unificada «Programas y actualizaciones» (PROGRAMA.BIN,
@@ -151,6 +155,9 @@ módulo Inicio
     constante O_PROGRAMA = 1                    ; un programa de «progs» (índice)
     constante O_TODOS = 2                       ; «Todos los programas»
     constante O_DOCUMENTOS = 3                  ; «Mis documentos»
+    constante O_ARCHIVO = 4                     ; (MENÚ-BUSCAR) un archivo hallado (índice: en Busqueda.resultados)
+    constante O_RECIENTE = 5                    ; (MENÚ-BUSCAR) un archivo de «Recientes» (índice: en recientes)
+    constante O_BUSCAR = 6                      ; (MENÚ-BUSCAR) la caja «Buscar»
     constante MAX_OPCIONES = 32
     tipo Opción = estructura
         x, ye, an, al: ent32
@@ -189,8 +196,50 @@ módulo Inicio
     público variable hay_pedido: bool           ; se ha elegido algo: lo hace el escritorio
     público variable pedido_acción, pedido_dato: nat32
     público variable pedido_programa: arreglo [80] de byte
-    público variable pedido_argumentos: arreglo [80] de byte
+    ; (AUDITORÍA A2, 10/12/2026) 128 y siempre con tope (MAX_PEDIDO): eran 80 y
+    ; «/ABRIR » + una ruta de «Recientes» o de lo aprendido (hasta 99 letras,
+    ; de INICIO.INI o BUSQUEDA.DAT, que escribe el usuario) se salía por
+    ; detrás, encima de las variables del núcleo que siguen
+    constante MAX_PEDIDO = 128
+    público variable pedido_argumentos: arreglo [MAX_PEDIDO] de byte
     público variable v_menú: nat32
+    ; (MENÚ-ARRASTRAR) el programa del menú que se ha soltado en el tapiz (o
+    ; que se pide anclar): lo hace el escritorio (P_ATAJO_MENÚ, P_DOCK_MENÚ)
+    público variable atajo_nombre: arreglo [32] de byte
+    público variable atajo_programa: arreglo [80] de byte
+    público variable atajo_argumentos: arreglo [80] de byte
+    público variable atajo_clase: nat32
+    público variable atajo_x, atajo_y: ent32
+    ; el arrastre: el programa cogido (-1: ninguno), dónde se cogió, si ya se
+    ; arrastra, y su fantasma (una ventanita con su icono y su nombre)
+    variable arr_k: ent32 = -1
+    variable arr_x0, arr_y0: ent32
+    variable arr_moviendo: bool
+    variable arr_p: ent32                       ; -1: del menú (opción arr_i); 0 o 1: del submenú (fila arr_i)
+    variable arr_i: ent32
+    variable v_fantasma: nat32
+
+    ; ---- (MENÚ-BUSCAR) la caja «Buscar», «Recientes» y lo que se configura ----
+    constante MAX_BUSCADO = 22
+    variable buscado: arreglo [24] de byte      ; lo escrito en la caja
+    variable progs_hallados: arreglo [8] de nat32
+    variable prog_empieza: arreglo [8] de bool  ; (MENÚ-BUSCAR) su nombre empieza por lo buscado: va arriba, con los archivos que también
+    variable n_hallados: nat32
+    variable índice_visto: bool                 ; el índice estaba a medias en la última búsqueda
+    variable elegir_primero: bool
+    constante MAX_RECIENTES = 5
+    tipo Reciente = estructura
+        es_archivo: bool
+        nombre: arreglo [40] de byte            ; el del programa, o el que se ve del archivo
+        ruta: arreglo [100] de byte             ; (archivo) con su letra
+        clase: nat32
+    fin
+    variable recientes: arreglo [MAX_RECIENTES] de Reciente
+    variable n_recientes: nat32
+    variable ver_recientes: bool = cierto
+    variable ver_usados: bool = cierto
+    variable menú_alto: bool                    ; «Más alto» (si cabe en la pantalla)
+    variable v_conf: nat32                      ; la ventana «Configurar el menú Inicio»
     variable ancho, alto, mx, my: ent32         ; lo que mide el menú y dónde está
     variable saludo: arreglo [40] de byte
     variable menú_prog: ent32                   ; (el del botón secundario)
@@ -358,6 +407,11 @@ módulo Inicio
         ini_leído := cierto
         n_fijos := 0
         n_usos := 0
+        n_recientes := 0                        ; (MENÚ-BUSCAR)
+        ver_recientes := cierto
+        ver_usados := cierto
+        menú_alto := falso
+        Busqueda.carpetas := 63
         m := 0xFFFFFFFF
         si del_sistema <> 0xFFFFFFFF y no unidad_en_memoria() entonces
             ruta_ini()
@@ -379,6 +433,23 @@ módulo Inicio
             si empieza_por(t, "fijo=") y n_fijos < MAX_FIJOS entonces
                 t := saca_línea(t + 5, fijos[n_fijos], 32)
                 si fijos[n_fijos][0] <> 0 entonces n_fijos := n_fijos + 1 fin
+            sino si empieza_por(t, "buscar=") entonces       ; (MENÚ-BUSCAR)
+                t := saca_línea(t + 7, cifras, 40)
+                k := 0
+                texto_a_natural(cifras, k)
+                Busqueda.carpetas := k yb 63
+            sino si empieza_por(t, "recientes=") entonces
+                t := saca_línea(t + 10, cifras, 40)
+                ver_recientes := cifras[0] <> 'n'
+            sino si empieza_por(t, "usados=") entonces
+                t := saca_línea(t + 7, cifras, 40)
+                ver_usados := cifras[0] <> 'n'
+            sino si empieza_por(t, "tamaño=") entonces
+                t := saca_línea(t + 7, cifras, 40)
+                menú_alto := cifras[0] = 'a'
+            sino si empieza_por(t, "reciente=") y n_recientes < MAX_RECIENTES entonces
+                t := saca_línea(t + 9, tini_rec, 160)
+                lee_reciente(tini_rec)
             sino si empieza_por(t, "uso=") y n_usos < MAX_USOS entonces
                 t := saca_línea(t + 4, cifras, 40)
                 k := 0
@@ -421,11 +492,98 @@ módulo Inicio
             concatenar(tini, "\r\n")
             i := i + 1
         fin
+        guarda_configuración()                  ; (MENÚ-BUSCAR)
         ruta_ini()
         m := abrir_archivo(del_sistema, ruta, PARA_CREAR)
         si m >= PRIMER_ERROR entonces devolver fin
         escribir_archivo(m, tini, longitud(tini))
         cerrar_archivo(m)
+    fin
+
+    ; (MENÚ-BUSCAR) lo configurado y «Recientes», en INICIO.INI
+    variable tini_rec: arreglo [160] de byte
+    función guarda_configuración()
+        variable i: nat32
+        variable cifras: arreglo [12] de byte
+        concatenar(tini, "buscar=")
+        natural_a_texto(Busqueda.carpetas, cifras)
+        concatenar(tini, cifras)
+        si ver_recientes entonces concatenar(tini, "\r\nrecientes=si") sino concatenar(tini, "\r\nrecientes=no") fin
+        si ver_usados entonces concatenar(tini, "\r\nusados=si") sino concatenar(tini, "\r\nusados=no") fin
+        si menú_alto entonces concatenar(tini, "\r\ntamaño=alto\r\n") sino concatenar(tini, "\r\ntamaño=normal\r\n") fin
+        i := 0
+        mientras i < n_recientes hacer
+            si longitud(tini) + 180 < 2590 entonces
+                si recientes[i].es_archivo entonces
+                    concatenar(tini, "reciente=A|")
+                    natural_a_texto(recientes[i].clase, cifras)
+                    concatenar(tini, cifras)
+                    concatenar(tini, "|")
+                    concatenar(tini, recientes[i].ruta)
+                    concatenar(tini, "|")
+                sino
+                    concatenar(tini, "reciente=P|0||")
+                fin
+                concatenar(tini, recientes[i].nombre)
+                concatenar(tini, "\r\n")
+            fin
+            i := i + 1
+        fin
+    fin
+
+    ; «A|clase|ruta|nombre» o «P|0||nombre»
+    función lee_reciente(t: puntero a byte)
+        variable k, i: nat32
+        variable r: puntero a Reciente
+        r := dirección(recientes[n_recientes])
+        llenar(puntero(nat32(r)), tamaño(Reciente), 0)
+        r.es_archivo := t[0] = 'A'
+        si t[1] <> '|' entonces devolver fin
+        i := 2
+        r.clase := 0
+        mientras t[i] >= '0' y t[i] <= '9' hacer
+            r.clase := r.clase * 10 + nat32(t[i] - '0')
+            i := i + 1
+        fin
+        si t[i] <> '|' entonces devolver fin
+        i := i + 1
+        k := 0
+        mientras t[i] <> 0 y t[i] <> '|' hacer
+            si k < 99 entonces
+                r.ruta[k] := t[i]
+                k := k + 1
+            fin
+            i := i + 1
+        fin
+        r.ruta[k] := 0
+        si t[i] <> '|' entonces devolver fin
+        copiar_hasta(r.nombre, dirección(t[i + 1]), 40)
+        si r.nombre[0] <> 0 entonces n_recientes := n_recientes + 1 fin
+    fin
+
+    ; algo abierto pasa a ser el primero de «Recientes»
+    función pon_reciente(es_archivo: bool, nombre: puntero a byte, ruta: puntero a byte, clase: nat32)
+        variable i, k: nat32
+        k := n_recientes
+        i := 0
+        mientras i < n_recientes hacer
+            si k = n_recientes y recientes[i].es_archivo = es_archivo y ((es_archivo y iguales_sin_caja(recientes[i].ruta, ruta)) o (no es_archivo y iguales(recientes[i].nombre, nombre))) entonces k := i fin
+            i := i + 1
+        fin
+        si k = n_recientes entonces
+            si n_recientes < MAX_RECIENTES entonces n_recientes := n_recientes + 1 fin
+            k := n_recientes - 1
+        fin
+        ; los de delante, un sitio abajo
+        mientras k > 0 hacer
+            copiar_memoria(puntero(dirección(recientes[k])), puntero(dirección(recientes[k - 1])), tamaño(Reciente))
+            k := k - 1
+        fin
+        llenar(puntero(dirección(recientes[0])), tamaño(Reciente), 0)
+        recientes[0].es_archivo := es_archivo
+        copiar_hasta(recientes[0].nombre, nombre, 40)
+        si ruta <> nulo entonces copiar_hasta(recientes[0].ruta, ruta, 100) fin
+        recientes[0].clase := clase
     fin
 
     función usos_de(nombre: puntero a byte): nat32
@@ -732,6 +890,7 @@ módulo Inicio
         ; el sistema
         p_config := nuevo("Configuración", nulo, P_CONFIG, 0, C_SISTEMA, IC_RUEDA, SIN_RANGO)
         p_dispositivos := nuevo("Administrador de dispositivos", nulo, P_DISPOSITIVOS, 0, C_SISTEMA, IC_EQUIPO, SIN_RANGO)
+        nuevo("Administrador de tareas", nulo, P_TAREAS, 0, C_SISTEMA, IC_RUEDA, SIN_RANGO)     ; (ADMIN-TAREAS)
         p_actualizar := nuevo("Programas y actualizaciones", nulo, P_PROGRAMAS, 0, C_SISTEMA, IC_PAQUETE, SIN_RANGO)
         p_instalados := nuevo("Programas instalados", nulo, P_RUTA, 0, C_SISTEMA, IC_PAQUETE, SIN_RANGO)
         si p_instalados >= 0 entonces
@@ -985,23 +1144,32 @@ módulo Inicio
             concatenar(saludo, nombre_de_sesión())
             texto_negrita(valor(l), 59, 13, saludo, 0x123F85)
             texto_negrita(valor(l), 58, 12, saludo, BLANCO)
-            copiar_hasta(saludo, "Hispa-Pentium, versión ", 40)
+            copiar_hasta(saludo, "Hispa-Pentium ", 40)
             concatenar(saludo, Usuario.VERSIÓN_TEXTO)
             texto(valor(l), 58, 30, saludo, 0xD3E7FD)
         sino
             texto_negrita(valor(l), 59, 13, "Hispa-Pentium", 0x123F85)
             texto_negrita(valor(l), 58, 12, "Hispa-Pentium", BLANCO)
-            copiar_hasta(saludo, "el escritorio, versión ", 40)
+            copiar_hasta(saludo, "versión ", 40)
             concatenar(saludo, Usuario.VERSIÓN_TEXTO)
             texto(valor(l), 58, 30, saludo, 0xD3E7FD)
         fin
+        pinta_caja_buscar(valor(l))             ; (MENÚ-BUSCAR)
         rectángulo(valor(l), 1, CABEZA, ancho - 2, 2, NARANJA)
+        si buscado[0] <> 0 entonces
+            ; (MENÚ-BUSCAR) buscando: los resultados en vez de las dos columnas
+            pinta_resultados(valor(l))
+            pinta_pie_menú(valor(l))
+            si elegir_primero y elige_primero() entonces pinta() fin
+            devolver
+        fin
         ; las dos columnas
         rectángulo(valor(l), 2, CABEZA + 2, IZQUIERDA - 2, alto - CABEZA - PIE - 2, BLANCO)
         rectángulo(valor(l), IZQUIERDA, CABEZA + 2, ancho - IZQUIERDA - 2, alto - CABEZA - PIE - 2, AZUL_CLARO)
         rectángulo(valor(l), IZQUIERDA, CABEZA + 2, 1, alto - CABEZA - PIE - 2, 0xA9C6EC)
-        ; a la izquierda: lo fijado...
-        yy := CABEZA + 6
+        ; a la izquierda: (MENÚ-BUSCAR) «Anclados»...
+        yy := CABEZA + 4
+        yy := título_sección(valor(l), yy, "Anclados")
         i := 0
         mientras i < n_fijos hacer
             k := busca_prog(fijos[i])
@@ -1011,16 +1179,35 @@ módulo Inicio
             fin
             i := i + 1
         fin
-        rectángulo(valor(l), 12, yy + 3, IZQUIERDA - 24, 1, RAYA)
-        yy := yy + 7
-        ; ...los más usados, los que quepan (nunca empujan nada)...
         tope := alto - PIE - ALTO_TODOS - 8
-        nu := pon_usados()
-        i := 0
-        mientras i < nu y yy + ALTO_USADO <= tope hacer
-            pinta_izquierda(valor(l), yy, usados[i], falso)
-            yy := yy + ALTO_USADO
-            i := i + 1
+        ; ...«Recientes» (programas y archivos abiertos hace poco)...
+        si ver_recientes y n_recientes > 0 y yy + 18 + ALTO_USADO <= tope entonces
+            yy := título_sección(valor(l), yy + 2, "Recientes")
+            i := 0
+            mientras i < n_recientes y yy + ALTO_USADO <= tope hacer
+                si recientes[i].es_archivo entonces
+                    pinta_reciente(valor(l), yy, i)
+                    yy := yy + ALTO_USADO
+                sino
+                    k := busca_prog(recientes[i].nombre)
+                    si k >= 0 entonces
+                        pinta_izquierda(valor(l), yy, nat32(k), falso)
+                        yy := yy + ALTO_USADO
+                    fin
+                fin
+                i := i + 1
+            fin
+        fin
+        ; ...los más usados, los que quepan (nunca empujan nada)...
+        si ver_usados y yy + 18 + ALTO_USADO <= tope entonces
+            yy := título_sección(valor(l), yy + 2, "Más usados")
+            nu := pon_usados()
+            i := 0
+            mientras i < nu y yy + ALTO_USADO <= tope hacer
+                pinta_izquierda(valor(l), yy, usados[i], falso)
+                yy := yy + ALTO_USADO
+                i := i + 1
+            fin
         fin
         ; ...y «Todos los programas», abajo del todo
         yy := alto - PIE - ALTO_TODOS - 4
@@ -1043,13 +1230,384 @@ módulo Inicio
         yy := raya_derecha(valor(l), yy)
         yy := pinta_derecha(valor(l), yy, p_ayuda, O_PROGRAMA)
         si yy + ALTO_DERECHA <= alto - PIE - 4 entonces yy := pinta_derecha(valor(l), yy, p_ejecutar, O_PROGRAMA) fin
-        ; el pie: Cerrar sesión, Reiniciar y Apagar equipo (siempre a la vista)
-        degradado(valor(l), 1, alto - PIE, ancho - 2, PIE - 1, 0x3D86E2, 0x1C5CB8)
-        rectángulo(valor(l), 1, alto - PIE, ancho - 2, 1, 0x7FB6F4)
-        pinta_pie(valor(l), 40, 136, p_sesión)
-        pinta_pie(valor(l), 182, 104, p_reiniciar)
-        pinta_pie(valor(l), 292, 136, p_apagar)
+        pinta_pie_menú(valor(l))
+    fin
+
+    ; el pie: Cerrar sesión, Reiniciar y Apagar equipo (siempre a la vista)
+    función pinta_pie_menú(ref l: Lienzo)
+        degradado(l, 1, alto - PIE, ancho - 2, PIE - 1, 0x3D86E2, 0x1C5CB8)
+        rectángulo(l, 1, alto - PIE, ancho - 2, 1, 0x7FB6F4)
+        pinta_pie(l, 40, 136, p_sesión)
+        pinta_pie(l, 182, 104, p_reiniciar)
+        pinta_pie(l, 292, 136, p_apagar)
         repintada(v_menú, 0, 0, ancho, alto)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (MENÚ-BUSCAR) La caja «Buscar», sus resultados y «Recientes»
+    ; -------------------------------------------------------------------------
+    constante CAJA_X = 236
+    constante CAJA_AN = 196
+
+    ; el título de una sección («Anclados», «Recientes»...), en pequeño
+    función título_sección(ref l: Lienzo, yy: ent32, t: puntero a byte): ent32
+        texto_negrita(l, 12, yy + 1, t, TINTA_SUAVE)
+        rectángulo(l, 14 + ancho_texto(t), yy + 9, IZQUIERDA - 30 - ancho_texto(t), 1, RAYA)
+        devolver yy + 18
+    fin
+
+    ; la lupa (un círculo y su mango): 14 x 14
+    función lupa(ref l: Lienzo, x: ent32, yy: ent32, c: nat32)
+        círculo(l, x + 5, yy + 5, 5, c)
+        círculo(l, x + 5, yy + 5, 4, c)
+        línea(l, x + 9, yy + 9, x + 13, yy + 13, c)
+        línea(l, x + 10, yy + 9, x + 14, yy + 13, c)
+    fin
+
+    función pinta_caja_buscar(ref l: Lienzo)
+        variable n: ent32
+        variable t: arreglo [32] de byte
+        n := nueva_opción(CAJA_X, 12, CAJA_AN, 30, O_BUSCAR, -1, 0)
+        redondeado(l, CAJA_X, 12, CAJA_AN, 30, 6, 0x123F85, 0x123F85, TODAS)
+        redondeado(l, CAJA_X + 2, 14, CAJA_AN - 4, 26, 5, BLANCO, BLANCO, TODAS)
+        lupa(l, CAJA_X + 8, 20, 0x123F85)
+        si buscado[0] = 0 entonces
+            texto(l, CAJA_X + 30, 19, "Buscar (escriba)", 0x4A5F80)
+        sino
+            copiar_hasta(t, buscado, 24)
+            concatenar(t, "_")
+            texto_corto(l, CAJA_X + 30, 19, t, CAJA_AN - 36, TINTA, cierto)
+        fin
+    fin
+
+    ; el icono de una clase de archivo de Busqueda
+    función icono_clase(c: nat32): nat32
+        según nat16(c)
+            caso T_DOCUMENTO: devolver IC_TEXTO
+            caso T_IMAGEN: devolver IC_IMAGEN
+            caso T_MÚSICA: devolver IC_MÚSICA
+        fin
+        devolver IC_ARCHIVO
+    fin
+
+    ; un renglón de un archivo: su icono, su nombre, y su clase en palabra (no solo el icono)
+    función pinta_archivo(ref l: Lienzo, x: ent32, yy: ent32, an: ent32, n: ent32, nombre: puntero a byte, clase: nat32, palabra: puntero a byte)
+        variable c: nat32
+        c := franja(l, n, x, yy, an, ALTO_USADO, falso)
+        icono(l, x + 10, yy + 5, 20, icono_clase(clase), 0, 0)
+        texto_corto(l, x + 40, yy + 7, nombre, an - 50 - ancho_texto(palabra), c, falso)
+        si c = TINTA entonces c := TINTA_SUAVE fin
+        texto(l, x + an - 8 - ancho_texto(palabra), yy + 7, palabra, c)
+    fin
+
+    función pinta_reciente(ref l: Lienzo, yy: ent32, i: nat32)
+        variable n: ent32
+        variable c: nat32
+        n := nueva_opción(2, yy, IZQUIERDA - 4, ALTO_USADO, O_RECIENTE, ent32(i), 0)
+        c := franja(l, n, 2, yy, IZQUIERDA - 4, ALTO_USADO, falso)
+        icono(l, 12, yy + 5, 20, icono_clase(recientes[i].clase), 0, 0)
+        texto_corto(l, 42, yy + 7, recientes[i].nombre, IZQUIERDA - 50, c, falso)
+    fin
+
+    ; las palabras de más de cada programa (para buscar por lo que hace: «texto» halla Pluma)
+    función palabras_de(nombre: puntero a byte): puntero a byte
+        si iguales(nombre, "Pluma") entonces devolver "texto escribir documento carta procesador de textos word" fin
+        si iguales(nombre, "Cuentas") entonces devolver "hoja de calculo tabla numeros excel" fin
+        si iguales(nombre, "Facturas") entonces devolver "factura cobrar presupuesto" fin
+        si iguales(nombre, "Bloc de notas") entonces devolver "texto notas editor escribir" fin
+        si iguales(nombre, "Consola") entonces devolver "ordenes terminal simbolo de sistema" fin
+        si iguales(nombre, "Mi equipo") entonces devolver "archivos explorador carpetas discos documentos" fin
+        si iguales(nombre, "Configuración") entonces devolver "ajustes panel de control opciones pantalla" fin
+        si iguales(nombre, "Administrador de tareas") entonces devolver "procesos rendimiento memoria procesador programas cpu" fin
+        si iguales(nombre, "Administrador de dispositivos") entonces devolver "hardware controladores aparatos" fin
+        si iguales(nombre, "Programas y actualizaciones") entonces devolver "instalar paquetes actualizar" fin
+        si iguales(nombre, "Navegador") entonces devolver "internet web paginas" fin
+        si iguales(nombre, "Calculadora") entonces devolver "cuentas sumar restar iva" fin
+        si iguales(nombre, "Mirador") entonces devolver "imagenes fotos visor" fin
+        si iguales(nombre, "Pintura") entonces devolver "dibujar imagen pintar" fin
+        si iguales(nombre, "Reproductor") entonces devolver "musica video canciones" fin
+        devolver ""
+    fin
+
+    ; busca lo escrito: los programas (por su nombre y sus palabras) y los
+    ; archivos (Busqueda). El orden (lo que Intro abre es lo primero): lo
+    ; aprendido; lo que se llama así o empieza así, programa o archivo
+    ; («carta» abre CARTA.TXT; «pluma», Pluma); los programas por sus
+    ; palabras (o por un trozo del nombre); y el resto de archivos
+    función haz_búsqueda()
+        variable i: nat32
+        variable ql: arreglo [24] de byte
+        variable nl: arreglo [64] de byte
+        n_hallados := 0
+        a_llano(ql, buscado, 24)
+        ; primero, los que empiezan así
+        i := 0
+        mientras i < n_progs y n_hallados < 6 hacer
+            si progs[i].carpeta <> C_NINGUNA y no progs[i].apagado entonces
+                a_llano(nl, progs[i].nombre, 64)
+                si Busqueda.empieza(nl, ql) entonces
+                    progs_hallados[n_hallados] := i
+                    prog_empieza[n_hallados] := cierto
+                    n_hallados := n_hallados + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < n_progs y n_hallados < 6 hacer
+            si progs[i].carpeta <> C_NINGUNA y no progs[i].apagado entonces
+                a_llano(nl, progs[i].nombre, 64)
+                si Busqueda.empieza(nl, ql) entonces
+                    ; (ya está)
+                sino si Busqueda.contiene(nl, ql) entonces
+                    progs_hallados[n_hallados] := i
+                    prog_empieza[n_hallados] := falso
+                    n_hallados := n_hallados + 1
+                sino
+                    a_llano(nl, palabras_de(progs[i].nombre), 64)
+                    si Busqueda.contiene(nl, ql) entonces
+                        progs_hallados[n_hallados] := i
+                        prog_empieza[n_hallados] := falso
+                        n_hallados := n_hallados + 1
+                    fin
+                fin
+            fin
+            i := i + 1
+        fin
+        Busqueda.buscar_archivos(buscado)
+        índice_visto := Busqueda.haciendo_índice()
+        ; lo primero, elegido (Intro lo abre)
+        elegida := -1
+        elegir_primero := cierto
+        nivel := 0
+        cierra_panel(0)
+    fin
+
+    ; un renglón de un programa hallado (el i de progs_hallados)
+    función pinta_prog_hallado(ref l: Lienzo, yy: ent32, an: ent32, i: nat32)
+        variable n: ent32
+        variable c: nat32
+        n := nueva_opción(2, yy, an, ALTO_USADO, O_PROGRAMA, ent32(progs_hallados[i]), 0)
+        c := franja(l, n, 2, yy, an, ALTO_USADO, falso)
+        icono_prog(l, 12, yy + 5, 20, progs_hallados[i])
+        texto_corto(l, 42, yy + 7, progs[progs_hallados[i]].nombre, an - 140, c, falso)
+        si c = TINTA entonces c := TINTA_SUAVE fin
+        texto(l, an - 8 - ancho_texto("Programa"), yy + 7, "Programa", c)
+    fin
+
+    ; un renglón de un archivo hallado (el i de Busqueda.resultados), con su clase en palabra
+    función pinta_archivo_hallado(ref l: Lienzo, yy: ent32, an: ent32, i: nat32)
+        variable n: ent32
+        variable t: arreglo [64] de byte
+        n := nueva_opción(2, yy, an, ALTO_USADO, O_ARCHIVO, ent32(i), 0)
+        copiar_hasta(t, Busqueda.nombre_clase(Busqueda.resultados[i].clase), 64)
+        si Busqueda.resultados[i].clase = T_DOCUMENTO entonces copiar(t, "Documento") fin
+        si Busqueda.resultados[i].clase = T_IMAGEN entonces copiar(t, "Imagen") fin
+        si Busqueda.resultados[i].clase = T_VÍDEO entonces copiar(t, "Vídeo") fin
+        si nombre_repetido(i) entonces pon_carpeta(t, Busqueda.resultados[i].ruta) fin
+        pinta_archivo(l, 2, yy, an, n, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase, t)
+    fin
+
+    ; (MENÚ-BUSCAR) ¿hay otro hallado con el mismo nombre (en otra carpeta)?
+    función nombre_repetido(i: nat32): bool
+        variable k: nat32
+        k := 0
+        mientras k < Busqueda.n_resultados hacer
+            si k <> i y iguales_sin_caja(Busqueda.resultados[k].nombre, Busqueda.resultados[i].nombre) entonces devolver cierto fin
+            k := k + 1
+        fin
+        devolver falso
+    fin
+
+    ; (MENÚ-BUSCAR) a la palabra de la clase, la carpeta donde está: «Documento, en VIEJO»
+    ; (la última carpeta de la ruta; en la raíz, «en C:\»): así se distinguen dos iguales
+    función pon_carpeta(t: puntero a byte, ruta: puntero a byte)
+        variable i, fin_c, empieza: nat32
+        variable c: arreglo [16] de byte
+        ; la última «\» (la del archivo) y la de antes (la de su carpeta)
+        fin_c := 0
+        i := 0
+        mientras ruta[i] <> 0 hacer
+            si ruta[i] = '\\' entonces fin_c := i fin
+            i := i + 1
+        fin
+        empieza := 0
+        i := 0
+        mientras i < fin_c hacer
+            si ruta[i] = '\\' entonces empieza := i + 1 fin
+            i := i + 1
+        fin
+        si fin_c <= 2 o empieza = 0 entonces
+            copiar(c, "C:\\")
+            c[0] := ruta[0]
+        sino
+            i := 0
+            mientras empieza + i < fin_c y i < 12 hacer
+                c[i] := ruta[empieza + i]
+                i := i + 1
+            fin
+            c[i] := 0
+        fin
+        si longitud(t) + longitud(c) + 6 < 64 entonces
+            concatenar(t, ", en ")
+            concatenar(t, c)
+        fin
+    fin
+
+    función pinta_resultados(ref l: Lienzo)
+        variable yy, tope, an: ent32
+        variable i, c: nat32
+        variable título: bool
+        variable d: arreglo [2] de nat32
+        variable t: arreglo [64] de byte
+        an := ancho - 4
+        rectángulo(l, 2, CABEZA + 2, an, alto - CABEZA - PIE - 2, BLANCO)
+        yy := CABEZA + 4
+        tope := alto - PIE - 4
+        ; 1. lo que abrió antes buscando algo parecido (comprobado que sigue ahí)
+        título := falso
+        i := 0
+        mientras i < Busqueda.n_resultados y yy + ALTO_USADO + 18 <= tope hacer
+            si Busqueda.resultados[i].aprendido entonces
+                si no título entonces
+                    yy := título_sección(l, yy, "Lo que abrió antes")
+                    título := cierto
+                fin
+                pinta_archivo_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        ; 2. lo que se llama así o empieza así: programas y archivos
+        título := falso
+        i := 0
+        mientras i < n_hallados y yy + ALTO_USADO + 18 <= tope hacer
+            si prog_empieza[i] entonces
+                si no título entonces
+                    yy := título_sección(l, yy + 2, "Por su nombre")
+                    título := cierto
+                fin
+                pinta_prog_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        i := 0
+        mientras i < Busqueda.n_resultados y yy + ALTO_USADO + 18 <= tope hacer
+            si no Busqueda.resultados[i].aprendido y Busqueda.resultados[i].empieza entonces
+                si no título entonces
+                    yy := título_sección(l, yy + 2, "Por su nombre")
+                    título := cierto
+                fin
+                pinta_archivo_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        ; 3. los programas por sus palabras (o por un trozo del nombre)
+        título := falso
+        i := 0
+        mientras i < n_hallados y yy + ALTO_USADO + 18 <= tope hacer
+            si no prog_empieza[i] entonces
+                si no título entonces
+                    yy := título_sección(l, yy + 2, "Programas")
+                    título := cierto
+                fin
+                pinta_prog_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        ; 4. el resto de archivos, por clases (con su título)
+        c := 0xFFFF
+        i := 0
+        mientras i < Busqueda.n_resultados y yy + ALTO_USADO + 18 <= tope hacer
+            si no Busqueda.resultados[i].aprendido y no Busqueda.resultados[i].empieza entonces
+                si Busqueda.resultados[i].clase <> c entonces
+                    c := Busqueda.resultados[i].clase
+                    yy := título_sección(l, yy + 2, Busqueda.nombre_clase(c))
+                fin
+                pinta_archivo_hallado(l, yy, an, i)
+                yy := yy + ALTO_USADO
+            fin
+            i := i + 1
+        fin
+        si n_hallados = 0 y Busqueda.n_resultados = 0 entonces
+            d[0] := nat32(dirección(buscado[0]))
+            formatear(t, 64, "No se ha encontrado nada con «%s».", d)
+            texto_corto(l, 14, yy + 8, t, an - 20, TINTA, falso)
+            yy := yy + 30
+        fin
+        si Busqueda.haciendo_índice() entonces
+            texto(l, 14, tope - 20, "(mirando aún las carpetas...)", TINTA_SUAVE)
+        fin
+    fin
+
+    ; (lo primero que se puede abrir, elegido: Intro lo abre)
+    función elige_primero(): bool
+        variable i: nat32
+        elegir_primero := falso
+        i := 0
+        mientras i < n_opciones hacer
+            si (opciones[i].clase = O_PROGRAMA y opciones[i].columna = 0) o opciones[i].clase = O_ARCHIVO entonces
+                elegida := ent32(i)
+                devolver cierto
+            fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; abre el archivo hallado i (y lo aprende: lo buscado y lo abierto)
+    función abre_hallado(i: nat32)
+        si i >= Busqueda.n_resultados entonces devolver fin
+        Busqueda.aprende(buscado, Busqueda.resultados[i].ruta, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase)
+        abre_archivo_ruta(Busqueda.resultados[i].ruta, Busqueda.resultados[i].nombre, Busqueda.resultados[i].clase)
+    fin
+
+    ; (AUDITORÍA A2) añade t a pedido_argumentos sin pasarse (lo que no quepa, se corta)
+    función añade_pedido(t: puntero a byte)
+        variable n: nat32
+        n := longitud(pedido_argumentos)
+        si n + 1 >= MAX_PEDIDO entonces devolver fin
+        copiar_hasta(dirección(pedido_argumentos[n]), t, MAX_PEDIDO - n)
+    fin
+
+    función abre_archivo_ruta(ruta: puntero a byte, nombre: puntero a byte, clase: nat32)
+        pon_reciente(cierto, nombre, ruta, clase)
+        guarda_ini()
+        cierra_inicio()
+        pedido_acción := P_RUTA
+        copiar(pedido_programa, "\\EQUIPO.BIN")
+        copiar(pedido_argumentos, "/ABRIR ")
+        añade_pedido(ruta)                      ; (AUDITORÍA A2) con tope
+        hay_pedido := cierto
+        tomar_consola()
+        imprimir1("inicio: abro %s\n", nat32(ruta))
+        soltar_consola()
+    fin
+
+    ; una tecla para la caja (cierto si era suya)
+    función tecla_buscar(c: nat32): bool
+        variable n: nat32
+        n := longitud(buscado)
+        si c = 8 entonces
+            si n = 0 entonces devolver falso fin
+            buscado[n - 1] := 0
+        sino si c = 27 entonces
+            si n = 0 entonces devolver falso fin
+            buscado[0] := 0
+        sino si c >= ' ' y c < 0x100 y c <> 0x7F entonces
+            si c = ' ' y n = 0 entonces devolver falso fin       ; (el espacio solo, elige: como Intro)
+            si n >= MAX_BUSCADO entonces devolver cierto fin
+            buscado[n] := byte(c)
+            buscado[n + 1] := 0
+        sino
+            devolver falso
+        fin
+        si buscado[0] <> 0 entonces haz_búsqueda() sino elegida := -1 fin
+        pinta()
+        devolver cierto
     fin
 
     función pinta_pie(ref l: Lienzo, x: ent32, an: ent32, k: ent32)
@@ -1321,11 +1879,14 @@ módulo Inicio
     función lanza_prog(k: nat32)
         si progs[k].apagado entonces devolver fin
         cierra_inicio()
-        si progs[k].carpeta <> C_NINGUNA entonces cuenta_uso(progs[k].nombre) fin
+        si progs[k].carpeta <> C_NINGUNA entonces
+            pon_reciente(falso, progs[k].nombre, nulo, 0)          ; (MENÚ-BUSCAR) y guarda INICIO.INI (cuenta_uso)
+            cuenta_uso(progs[k].nombre)
+        fin
         pedido_acción := progs[k].acción
         pedido_dato := progs[k].dato
-        copiar(pedido_programa, progs[k].programa)
-        copiar(pedido_argumentos, progs[k].argumentos)
+        copiar_hasta(pedido_programa, progs[k].programa, 80)
+        copiar_hasta(pedido_argumentos, progs[k].argumentos, MAX_PEDIDO)
         hay_pedido := cierto
     fin
 
@@ -1335,11 +1896,11 @@ módulo Inicio
         copiar(pedido_programa, "\\BLOC.BIN")
         si carpeta_docs[0] <> 0 entonces
             ; (USUARIOS) de sus documentos
-            copiar(pedido_argumentos, carpeta_docs)
-            concatenar(pedido_argumentos, "\\")
-            concatenar(pedido_argumentos, documentos[i])
+            copiar_hasta(pedido_argumentos, carpeta_docs, MAX_PEDIDO)
+            añade_pedido("\\")
+            añade_pedido(documentos[i])
         sino
-            copiar(pedido_argumentos, documentos[i])
+            copiar_hasta(pedido_argumentos, documentos[i], MAX_PEDIDO)
         fin
         hay_pedido := cierto
     fin
@@ -1359,7 +1920,7 @@ módulo Inicio
                     copiar(pedido_programa, "\\EQUIPO.BIN")
                     copiar(pedido_argumentos, "/ABRIR C:")
                     si del_sistema < MAX_UNIDADES entonces pedido_argumentos[7] := byte(unidades[del_sistema].letra) fin
-                    concatenar(pedido_argumentos, carpeta_docs)
+                    añade_pedido(carpeta_docs)
                     hay_pedido := cierto
                     devolver
                 fin
@@ -1370,9 +1931,20 @@ módulo Inicio
                 fin
                 abre_documentos(n)
                 si de_teclado entonces entra(0) fin
+            caso O_ARCHIVO: si opciones[n].índice >= 0 entonces abre_hallado(nat32(opciones[n].índice)) fin     ; (MENÚ-BUSCAR)
+            caso O_RECIENTE:
+                si opciones[n].índice >= 0 y nat32(opciones[n].índice) < n_recientes entonces
+                    copiar(tini_rec, recientes[opciones[n].índice].ruta)
+                    copiar_hasta(saludo, recientes[opciones[n].índice].nombre, 40)
+                    abre_archivo_ruta(tini_rec, saludo, recientes[opciones[n].índice].clase)
+                fin
+            caso O_BUSCAR: nada_que_hacer()
             si no:
                 si opciones[n].índice >= 0 entonces lanza_prog(nat32(opciones[n].índice)) fin
         fin
+    fin
+
+    función nada_que_hacer()
     fin
 
     ; el teclado pasa al submenú p (a su primera fila)
@@ -1429,6 +2001,7 @@ módulo Inicio
     función texto_opción(n: nat32): puntero a byte
         si opciones[n].clase = O_TODOS entonces devolver "Todos los programas" fin
         si opciones[n].clase = O_DOCUMENTOS entonces devolver "Mis documentos" fin
+        si opciones[n].clase = O_ARCHIVO o opciones[n].clase = O_RECIENTE o opciones[n].clase = O_BUSCAR entonces devolver "" fin
         si opciones[n].índice < 0 entonces devolver "" fin
         si opciones[n].índice = p_actualizar y opciones[n].columna = 1 entonces devolver "Actualizar" fin
         devolver progs[opciones[n].índice].nombre
@@ -1463,6 +2036,8 @@ módulo Inicio
     función tecla_menú(c: nat32)
         variable p: nat32
         variable n: ent32
+        ; (MENÚ-BUSCAR) en el menú (no en un submenú), lo que se escribe va a la caja «Buscar»
+        si nivel = 0 y tecla_buscar(c) entonces devolver fin
         si c = 27 entonces
             ; Esc: el submenú de más adentro, o el menú
             si nivel > 0 entonces
@@ -1547,18 +2122,81 @@ módulo Inicio
     fin
 
     ; el botón secundario en un programa: Abrir, y Anclar (o Quitar del menú)
+    ; (MENÚ-ARRASTRAR) y Crear acceso directo en el escritorio y Anclar al
+    ; dock (en gris si no es un programa que el dock sepa lanzar)
     función menú_de(k: ent32, x: ent32, yy: ent32)
+        variable grises: nat32
         si k < 0 o progs[k].carpeta = C_NINGUNA entonces devolver fin
         menú_prog := k
+        grises := 0
+        si no programa_para_dock(nat32(k)) entonces grises := 8 fin
         si es_fijo(progs[k].nombre) entonces
-            abrir_emergente(x, yy, "Abrir|Quitar del menú Inicio", 0, 0, ME_INICIO)
+            abrir_emergente(x, yy, "Abrir|Quitar del menú Inicio|Crear acceso directo en el escritorio|Anclar al dock", grises, 0, ME_INICIO)
         sino
-            abrir_emergente(x, yy, "Abrir|Anclar al menú Inicio", 0, 0, ME_INICIO)
+            abrir_emergente(x, yy, "Abrir|Anclar al menú Inicio|Crear acceso directo en el escritorio|Anclar al dock", grises, 0, ME_INICIO)
         fin
+    fin
+
+    ; (MENÚ-ARRASTRAR) el programa y los argumentos de k, para el dock
+    ; (atajo_programa, atajo_argumentos): falso si no tiene (lo del sistema
+    ; que no es un programa, como Configuración o Apagar)
+    función programa_para_dock(k: nat32): bool
+        atajo_argumentos[0] := 0
+        atajo_programa[0] := 0
+        según nat16(progs[k].acción)
+            caso P_RUTA:
+                copiar(atajo_programa, progs[k].programa)
+                copiar(atajo_argumentos, progs[k].argumentos)
+            caso P_ACCESO:
+                copiar_hasta(atajo_programa, programa_de(progs[k].dato), 80)
+                si argumentos_de(progs[k].dato) <> nulo entonces copiar_hasta(atajo_argumentos, argumentos_de(progs[k].dato), 80) fin
+            caso P_BLOC: copiar(atajo_programa, "\\BLOC.BIN")
+            caso P_CONSOLA: copiar(atajo_programa, "\\CONSOLA.BIN")
+            caso P_EQUIPO: copiar(atajo_programa, "\\EQUIPO.BIN")
+            caso P_DISPOSITIVOS: copiar(atajo_programa, "\\DISPOSIT.BIN")
+            caso P_PROGRAMAS: copiar(atajo_programa, "\\ACTUALIZ.BIN")
+        fin
+        devolver atajo_programa[0] <> 0
+    fin
+
+    ; (MENÚ-ARRASTRAR) pide al escritorio un acceso a k en el tapiz (en x, yy
+    ; de la pantalla; SIN_LUGAR: donde quepa) o fijarlo en el dock
+    función pide_atajo(k: nat32, x: ent32, yy: ent32, acción: nat32)
+        copiar_hasta(atajo_nombre, progs[k].nombre, 32)
+        atajo_clase := progs[k].icono
+        si atajo_clase = 0 entonces atajo_clase := IC_PROGRAMA fin
+        programa_para_dock(k)
+        atajo_x := x
+        atajo_y := yy
+        pedido_acción := acción
+        pedido_dato := 0
+        hay_pedido := cierto
+    fin
+
+    ; (MENÚ-ARRASTRAR) lo abre por su nombre (un acceso del tapiz «!Nombre»):
+    ; falso si ya no está en el menú
+    público función lanza_por_nombre(nombre: puntero a byte): bool
+        variable k: ent32
+        si no ini_leído entonces lee_ini() fin
+        hace_lista()
+        k := busca_prog(nombre)
+        si k < 0 o progs[k].apagado entonces devolver falso fin
+        lanza_prog(nat32(k))
+        devolver cierto
     fin
 
     ; lo elegido en ese menú (lo llama el escritorio)
     público función elegido_inicio(opción: nat32)
+        si menú_prog = -2 entonces
+            ; (MENÚ-BUSCAR) el del fondo del menú
+            menú_prog := -1
+            si opción = 0 entonces
+                si menú_abierto entonces cierra_inicio() fin     ; (la ventana, delante: no detrás del menú)
+                abre_conf()
+            fin
+            si opción = 1 entonces Busqueda.borra_historial() fin
+            devolver
+        fin
         si menú_prog < 0 o nat32(menú_prog) >= n_progs entonces devolver fin
         si opción = 0 entonces
             lanza_prog(nat32(menú_prog))
@@ -1572,6 +2210,13 @@ módulo Inicio
                 teclas_a := v_menú
                 pinta()
             fin
+        sino si opción = 2 entonces
+            ; (MENÚ-ARRASTRAR) un acceso directo en el escritorio, donde quepa
+            cierra_inicio()
+            pide_atajo(nat32(menú_prog), SIN_LUGAR, SIN_LUGAR, P_ATAJO_MENÚ)
+        sino si opción = 3 entonces
+            cierra_inicio()
+            pide_atajo(nat32(menú_prog), SIN_LUGAR, SIN_LUGAR, P_DOCK_MENÚ)
         sino
             cierra_inicio()
         fin
@@ -1645,7 +2290,11 @@ módulo Inicio
         hace_lista()
         ancho := ANCHO
         alto := ALTO_MÁXIMO
+        si menú_alto entonces alto := ALTO_MÁXIMO + 120 fin      ; (MENÚ-BUSCAR) «Más alto»
         si alto > pantalla.alto - ALTO_BARRA - 4 entonces alto := pantalla.alto - ALTO_BARRA - 4 fin
+        buscado[0] := 0
+        n_hallados := 0
+        Busqueda.mira_índice()                  ; (MENÚ-BUSCAR) el índice, al día (poco a poco)
         mx := 0
         my := pantalla.alto - ALTO_BARRA - alto
         si v_menú <> 0 entonces cerrar_ventana(v_menú, 0) fin
@@ -1736,6 +2385,9 @@ módulo Inicio
                     sino si i >= 0 entonces
                         si e.c yb BOTÓN_DERECHO <> 0 entonces
                             si paneles[p].clase[i] = F_PROGRAMA entonces menú_de(ent32(paneles[p].índice[i]), paneles[p].x + ent32(e.a), paneles[p].ye + ent32(e.b)) fin
+                        sino si paneles[p].clase[i] = F_PROGRAMA entonces
+                            ; (MENÚ-ARRASTRAR) se abre al soltar, si no se arrastra
+                            coge(ent32(paneles[p].índice[i]), ent32(p), i)
                         sino
                             elige_fila(p, i, falso)
                         fin
@@ -1766,11 +2418,210 @@ módulo Inicio
         fin
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  (MENÚ-ARRASTRAR) Arrastrar un programa del menú al escritorio: un acceso
+    ;  directo (como en los escritorios de siempre); al dock: se fija
+    ; -------------------------------------------------------------------------
+    constante UMBRAL = 6                        ; lo que hay que mover (puntos) para que sea arrastrar y no un clic
+    constante FANT_AN = 168
+    constante FANT_AL = 40
+
+    ; el botón principal baja en el programa k (de la opción o la fila i)
+    función coge(k: ent32, p: ent32, i: ent32)
+        arr_k := k
+        arr_p := p
+        arr_i := i
+        arr_x0 := ratón_x
+        arr_y0 := ratón_y
+        arr_moviendo := falso
+    fin
+
+    función pinta_fantasma()
+        variable l: puntero a Lienzo
+        l := lienzo_de(v_fantasma)
+        si l = nulo o arr_k < 0 entonces devolver fin
+        rectángulo(valor(l), 0, 0, FANT_AN, FANT_AL, 0x1D5DBA)
+        rectángulo(valor(l), 2, 2, FANT_AN - 4, FANT_AL - 4, 0xEAF2FD)
+        icono_prog(valor(l), 6, 4, 32, nat32(arr_k))
+        texto_corto(valor(l), 44, 12, progs[arr_k].nombre, FANT_AN - 50, TINTA, cierto)
+        repintada(v_fantasma, 0, 0, FANT_AN, FANT_AL)
+    fin
+
+    ; cada pulso: mientras hay algo cogido, se mira el ratón (así vale con el
+    ; ratón, el touchpad y la pantalla táctil, y aunque se cierre el menú)
+    función atiende_arrastre()
+        variable dx, dy: ent32
+        variable k: nat32
+        si arr_k < 0 entonces devolver fin
+        si ratón_botones yb BOTÓN_IZQUIERDO = 0 entonces
+            ; se ha soltado
+            k := nat32(arr_k)
+            arr_k := -1
+            si arr_moviendo entonces
+                si v_fantasma <> 0 entonces cerrar_ventana(v_fantasma, 0) fin
+                v_fantasma := 0
+                arr_moviendo := falso
+                tomar_consola()
+                imprimir3("inicio: «%s» soltado en %d, %d\n", nat32(dirección(progs[k].nombre[0])), nat32(ratón_x), nat32(ratón_y))
+                soltar_consola()
+                pide_atajo(k, ratón_x, ratón_y, P_ATAJO_MENÚ)
+            sino si menú_abierto entonces
+                ; un clic: lo de siempre
+                si arr_p < 0 entonces elige_opción(arr_i, falso) sino elige_fila(nat32(arr_p), arr_i, falso) fin
+            fin
+            devolver
+        fin
+        dx := ratón_x - arr_x0
+        dy := ratón_y - arr_y0
+        si no arr_moviendo entonces
+            si dx * dx + dy * dy < UMBRAL * UMBRAL entonces devolver fin
+            ; empieza el arrastre: el menú se cierra (se ve el escritorio) y sale el fantasma
+            arr_moviendo := cierto
+            k := nat32(arr_k)
+            cierra_inicio()
+            arr_k := ent32(k)
+            v_fantasma := crear_ventana("arrastre", ratón_x + 14, ratón_y + 14, FANT_AN, FANT_AL, SIN_MARCO ob ENCIMA, 0)
+            pinta_fantasma()
+            devolver
+        fin
+        si v_fantasma <> 0 entonces mover_ventana(v_fantasma, ratón_x + 14, ratón_y + 14) fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (MENÚ-BUSCAR) «Configurar el menú Inicio»: qué carpetas se buscan,
+    ;  «Recientes» y «Más usados», el tamaño y borrar el historial de búsqueda.
+    ;  Se abre con el botón secundario en el fondo del menú (o en Configuración)
+    ; -------------------------------------------------------------------------
+    constante CONF_AN = 440
+    constante CONF_AL = 380
+    constante CONF_FILA = 26
+
+    función menú_conf(x: ent32, yy: ent32)
+        menú_prog := -2
+        abrir_emergente(x, yy, "Configurar el menú Inicio...|Borrar el historial de búsqueda", 0, 0, ME_INICIO)
+    fin
+
+    público función abre_conf()
+        si no ini_leído entonces lee_ini() fin
+        si v_conf <> 0 entonces
+            traer_ventana(v_conf, 0)
+            devolver
+        fin
+        v_conf := crear_ventana("Configurar el menú Inicio", (pantalla.ancho - CONF_AN) div 2, (pantalla.alto - ALTO_BARRA - CONF_AL) div 2, CONF_AN, CONF_AL, FIJA, 0)
+        pinta_conf()
+    fin
+
+    ; una casilla: el cuadro con la marca (una «V» gruesa, no solo un color) y «sí» o «no» escrito
+    función casilla(ref l: Lienzo, yy: ent32, t: puntero a byte, puesta: bool)
+        rectángulo(l, 20, yy + 3, 18, 18, 0x123F85)
+        rectángulo(l, 22, yy + 5, 14, 14, BLANCO)
+        si puesta entonces
+            línea(l, 24, yy + 11, 28, yy + 16, 0x123F85)
+            línea(l, 24, yy + 12, 28, yy + 17, 0x123F85)
+            línea(l, 28, yy + 16, 34, yy + 7, 0x123F85)
+            línea(l, 28, yy + 17, 34, yy + 8, 0x123F85)
+        fin
+        texto(l, 48, yy + 5, t, TINTA)
+        si puesta entonces texto_negrita(l, CONF_AN - 60, yy + 5, "sí", TINTA) sino texto(l, CONF_AN - 60, yy + 5, "no", TINTA_SUAVE) fin
+    fin
+
+    función pinta_conf()
+        variable l: puntero a Lienzo
+        variable yy: ent32
+        variable d: arreglo [1] de nat32
+        variable t: arreglo [48] de byte
+        l := lienzo_de(v_conf)
+        si l = nulo entonces devolver fin
+        rectángulo(valor(l), 0, 0, CONF_AN, CONF_AL, 0xF4F8FE)
+        texto_negrita(valor(l), 16, 10, "Buscar en estas carpetas suyas:", TINTA)
+        yy := 30
+        casilla(valor(l), yy, "Documentos", Busqueda.carpetas yb B_DOCUMENTOS <> 0)
+        casilla(valor(l), yy + CONF_FILA, "Imágenes", Busqueda.carpetas yb B_IMÁGENES <> 0)
+        casilla(valor(l), yy + 2 * CONF_FILA, "Música", Busqueda.carpetas yb B_MÚSICA <> 0)
+        casilla(valor(l), yy + 3 * CONF_FILA, "Vídeos", Busqueda.carpetas yb B_VÍDEOS <> 0)
+        casilla(valor(l), yy + 4 * CONF_FILA, "Escritorio", Busqueda.carpetas yb B_ESCRITORIO <> 0)
+        casilla(valor(l), yy + 5 * CONF_FILA, "Descargas", Busqueda.carpetas yb B_DESCARGAS <> 0)
+        texto_negrita(valor(l), 16, yy + 6 * CONF_FILA + 6, "En el menú:", TINTA)
+        casilla(valor(l), yy + 7 * CONF_FILA, "Enseñar «Recientes»", ver_recientes)
+        casilla(valor(l), yy + 8 * CONF_FILA, "Enseñar «Más usados»", ver_usados)
+        casilla(valor(l), yy + 9 * CONF_FILA, "Menú más alto", menú_alto)
+        d[0] := Busqueda.tamaño_índice()
+        formatear(t, 48, "(%u archivos en el índice)", d)
+        texto(valor(l), 16, CONF_AL - 74, t, TINTA_SUAVE)
+        redondeado(valor(l), 16, CONF_AL - 50, 270, 34, 6, 0xD2571E, 0xD2571E, TODAS)
+        texto_negrita(valor(l), 28, CONF_AL - 41, "Borrar el historial de búsqueda", BLANCO)
+        redondeado(valor(l), CONF_AN - 116, CONF_AL - 50, 100, 34, 6, 0x2468C8, 0x2468C8, TODAS)
+        texto_negrita(valor(l), CONF_AN - 92, CONF_AL - 41, "Cerrar", BLANCO)
+        repintada(v_conf, 0, 0, CONF_AN, CONF_AL)
+    fin
+
+    función cierra_conf()
+        si v_conf <> 0 entonces cerrar_ventana(v_conf, 0) fin
+        v_conf := 0
+    fin
+
+    función clic_conf(x: ent32, yy: ent32)
+        variable f: ent32
+        si yy >= CONF_AL - 50 y yy < CONF_AL - 16 entonces
+            si x >= 16 y x < 286 entonces
+                Busqueda.borra_historial()
+                devolver
+            fin
+            si x >= CONF_AN - 116 y x < CONF_AN - 16 entonces
+                cierra_conf()
+                devolver
+            fin
+        fin
+        si yy < 30 entonces devolver fin
+        f := (yy - 30) div CONF_FILA
+        según nat16(nat32(f))
+            caso 0: Busqueda.carpetas := Busqueda.carpetas xob B_DOCUMENTOS
+            caso 1: Busqueda.carpetas := Busqueda.carpetas xob B_IMÁGENES
+            caso 2: Busqueda.carpetas := Busqueda.carpetas xob B_MÚSICA
+            caso 3: Busqueda.carpetas := Busqueda.carpetas xob B_VÍDEOS
+            caso 4: Busqueda.carpetas := Busqueda.carpetas xob B_ESCRITORIO
+            caso 5: Busqueda.carpetas := Busqueda.carpetas xob B_DESCARGAS
+            caso 7: ver_recientes := no ver_recientes
+            caso 8: ver_usados := no ver_usados
+            caso 9: menú_alto := no menú_alto
+            si no: devolver
+        fin
+        si f <= 5 entonces Busqueda.empieza_índice() fin       ; (otras carpetas: el índice, otra vez)
+        guarda_ini()
+        tomar_consola()
+        imprimir3("inicio: configurado: carpetas %u, recientes %u, usados %u\n", Busqueda.carpetas, nat32(ver_recientes), nat32(ver_usados))
+        soltar_consola()
+    fin
+
+    función atiende_conf()
+        variable e: Evento
+        mientras v_conf <> 0 y saca_evento(v_conf, 0, e) hacer
+            según nat16(e.clase)
+                caso EV_CERRAR: cierra_conf()
+                caso EV_TECLA: si e.a = 27 entonces cierra_conf() fin
+                caso EV_RATÓN_BAJA:
+                    clic_conf(ent32(e.a), ent32(e.b))
+                    si v_conf <> 0 entonces pinta_conf() fin
+            fin
+        fin
+    fin
+
     ; los sucesos del menú y de sus submenús: lo llama la tarea del escritorio, cada pulso
     público función atiende_inicio()
         variable e: Evento
         variable n: ent32
         variable p: nat32
+        atiende_arrastre()                      ; (MENÚ-ARRASTRAR)
+        ; (MENÚ-BUSCAR) el índice de los archivos, una carpeta en cada pulso; al
+        ; acabarlo, lo buscado otra vez (ya con todo)
+        si Busqueda.haciendo_índice() entonces
+            Busqueda.paso_índice()
+            si no Busqueda.haciendo_índice() y menú_abierto y buscado[0] <> 0 entonces
+                haz_búsqueda()
+                pinta()
+            fin
+        fin
+        si v_conf <> 0 entonces atiende_conf() fin
         si v_menú = 0 entonces devolver fin
         mientras v_menú <> 0 y saca_evento(v_menú, 0, e) hacer
             según e.clase
@@ -1792,9 +2643,13 @@ módulo Inicio
                     fin
                 caso EV_RATÓN_BAJA:
                     n := opción_en(ent32(e.a), ent32(e.b))
+                    si n < 0 y menú_abierto y e.c yb BOTÓN_DERECHO <> 0 entonces menú_conf(mx + ent32(e.a), my + ent32(e.b)) fin     ; (MENÚ-BUSCAR)
                     si n >= 0 y menú_abierto entonces
                         si e.c yb BOTÓN_DERECHO <> 0 entonces
-                            si opciones[n].clase = O_PROGRAMA y opciones[n].índice >= 0 entonces menú_de(opciones[n].índice, mx + ent32(e.a), my + ent32(e.b)) fin
+                            si opciones[n].clase = O_PROGRAMA y opciones[n].índice >= 0 entonces menú_de(opciones[n].índice, mx + ent32(e.a), my + ent32(e.b)) sino menú_conf(mx + ent32(e.a), my + ent32(e.b)) fin
+                        sino si opciones[n].clase = O_PROGRAMA y opciones[n].índice >= 0 y progs[opciones[n].índice].carpeta <> C_NINGUNA entonces
+                            ; (MENÚ-ARRASTRAR) se abre al soltar, si no se arrastra
+                            coge(opciones[n].índice, -1, n)
                         sino
                             elige_opción(n, falso)
                         fin
@@ -1804,6 +2659,8 @@ módulo Inicio
             fin
         fin
         para p desde 0 hasta 1 hacer atiende_panel(p) fin
+        atiende_arrastre()                      ; (MENÚ-ARRASTRAR) un clic que ya se ha soltado
+        si v_menú = 0 entonces devolver fin
         si cambio_en <> 0 y menú_abierto y tics >= cambio_en entonces
             cambio_en := 0
             si paneles[0].v <> 0 y paneles[0].elegida >= 0 entonces

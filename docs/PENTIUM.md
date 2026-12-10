@@ -15840,6 +15840,149 @@ RealtekAtasca) en el PC y en el VPS. Como root en el VPS: 07 117/0, 06 186/0,
 dispositivos 112/0, informe 84/0 y paquetes 123/0. Los seis arranques de los
 medios llegan al escritorio y el teclado español de la memoria del Acer va.
 
+## 14 quadragies. El Administrador de tareas y el menú Inicio nuevo (rama admin-tareas-rendimiento, «(ADMIN-TAREAS)», «(MENÚ-BUSCAR)», «(MENÚ-ARRASTRAR)»)
+
+Encargo de Carlos: un Administrador de tareas como el de Windows 10 (con el
+consumo de energía), arrastrar del menú Inicio al escritorio, y un menú
+Inicio que cambia con el uso, con buscador y que se puede configurar.
+
+### El Administrador de tareas (`castel/nucleo32/admtareas.cas`)
+
+Se abre con Ctrl+Alt+Supr, Ctrl+Mayús+Esc, el menú Inicio (Todos los
+programas > Sistema), el botón secundario en lo libre de la barra de tareas
+(para los portátiles sin Supr) o buscando «tareas». Tres pestañas (Ctrl+Tab
+pasa de una a otra):
+
+- **Programas**: las ventanas abiertas; Cambiar a, Terminar programa (con
+  Supr) y Cerrar.
+- **Procesos**: todo lo que corre (programas, servicios, tareas del
+  núcleo y el sistema inactivo), con su número, su clase, el procesador, la
+  memoria, lo que lee y escribe en disco y red, y el **uso de energía**
+  (estimado, en palabras: Muy bajo, Bajo, Moderado, Alto, Muy alto; con una
+  barrita, no solo color).
+- **Rendimiento**: a la izquierda el procesador, la memoria (con los módulos
+  del SMBIOS), cada disco (IDE, SATA, USB, CD, SD...), el cable (Ethernet),
+  el Wi-Fi y la energía (batería, lo que gasta en mW si ACPI.BIN lo sabe, y
+  la temperatura); a la derecha su gráfica de 60 s: una línea gruesa y otra
+  a trazos, con la leyenda en texto (Carlos es daltónico: nada solo por
+  color).
+
+De dónde sale cada número: los sectores leídos y escritos de cada disco
+(`Discos.leídos/escritos`, y `Tarea.es_octetos` por tarea), los octetos del
+cable y del Wi-Fi (la llamada 101 con FFh; WIFI.BIN dice la red conectada
+con FEh) y lo que gasta la batería (ACPI.BIN, `PE_VERSION` 3). Se refresca
+cada segundo (cada dos si pintar cuesta) y no pinta si la ventana no se ve.
+Con «tareastraza» en el arranque, lo que se mueve en disco y red y la lista
+de Rendimiento salen por el puerto serie (para las pruebas).
+
+**NVMe**: no sale en Rendimiento. `nvme.cas` es solo para el Termómetro
+(solo lectura, se pone en marcha cuando él lo pide, no va en la tabla de
+discos ni se monta): no hay actividad que contar. Saldrá cuando NVMe sea un
+disco del sistema.
+
+### El menú Inicio nuevo (`inicio.cas`, `busqueda.cas`)
+
+- La columna de la izquierda tiene títulos: **Anclados** (los fijados),
+  **Recientes** (lo último abierto, programas y archivos) y **Más usados**.
+- La caja **Buscar** de arriba: lo que se escribe con el menú abierto va a
+  ella (también tras el logo). Busca programas por su nombre y por sus
+  palabras («texto» halla Pluma y el Bloc de notas; «tareas», el
+  Administrador) y los archivos del usuario (Documentos, Imágenes, Música,
+  Vídeos, Escritorio y Descargas; sin cuentas, también los de la raíz). El
+  orden, y lo primero lo abre Intro: (1) **lo que abrió antes** buscando
+  algo parecido; (2) **por su nombre**: lo que se llama así o empieza así,
+  programa o archivo («carta» abre CARTA.TXT; «pluma», Pluma); (3) los
+  **programas** por sus palabras o un trozo del nombre; (4) el resto de
+  archivos, por clases.
+- **BUSQUEDA.DAT** (lo aprendido): cada archivo que se abre desde una
+  búsqueda se apunta con lo buscado, las veces y cuándo. Va en los ajustes
+  del usuario (`\USUARIOS\<él>\AJUSTES`; sin cuentas, `\HISPA` en un
+  sistema instalado; si no, solo en memoria), con escritura segura
+  (BUSQUEDA.NUE y cambio de nombre). Antes de enseñarlo se comprueba que el
+  archivo sigue ahí; si se ha movido, se le busca por su nombre en el índice
+  (y se apunta la ruta nueva); si se ha borrado, se olvida. Con el índice a
+  medias (rehaciéndose) no se olvida nada. Dos archivos con el mismo
+  nombre en carpetas distintas dicen su carpeta («Documento, en VIEJO»).
+- **Configurar el menú Inicio** (botón secundario en el fondo del menú, o
+  el botón **Menú Inicio...** de Configuración, arriba a la derecha): qué
+  carpetas se buscan, Recientes y Más usados sí o no, el tamaño, y **Borrar
+  el historial de búsqueda**.
+- **Arrastrar** un programa del menú al tapiz crea su acceso directo
+  («!Nombre»); al dock, lo ancla; encima de una ventana, nada (lo dice un
+  globo). También con el botón secundario: «Crear acceso directo en el
+  escritorio» y «Anclar al dock».
+
+### La auditoría del 10/12/2026 (Claude 1): A1 a A5
+
+- **A1. Terminar, solo lo que le toca a quien está delante**
+  (`admtareas.cas`, `por_qué_no`). El Administrador corre en el núcleo y
+  solo rechazaba las tareas del núcleo: con cuentas, un usuario normal
+  terminaba RED.BIN, ACPI.BIN, TLS.BIN, WIFI.BIN o SSHD, la sesión de SSH de
+  otro, lo de la consola remota o un PAQUETES que pone al día el sistema.
+  Ahora: lo del núcleo y el PAQUETES de lo firmado, nadie; sin cuentas, como
+  antes (todos son administradores); con cuentas, un administrador lo demás
+  (los servicios, pulsando dos veces); un usuario normal, solo lo suyo (el
+  uid de la sesión) que no sea servicio, ni de una sesión de SSH, ni de la
+  consola remota, ni esté en modo administrador; y nadie dentro, nada. Vale
+  para «Terminar proceso» y para «Terminar programa». Se dice por qué no en
+  la ventana y en el registro (`tareas: no se termina la tarea N (NOMBRE): …`).
+- **A2. `pedido_argumentos`** (`inicio.cas`): eran 80 octetos y «/ABRIR » +
+  la ruta de un «Reciente» o de lo aprendido (hasta 99 letras, de INICIO.INI
+  o BUSQUEDA.DAT, que escribe el usuario) se salía 27 por detrás, en las
+  variables del núcleo. Ahora 128 y siempre con tope.
+- **A3. Lo aprendido del buscador** (`busqueda.cas`, `Busqueda.ruta_vale`, y
+  `Permisos.usuario_puede_leer`): el buscador corre en el núcleo y abría la
+  ruta que dijera BUSQUEDA.DAT, así que con una puesta a mano se sabía si
+  existe y cuánto mide cualquier archivo (los de otro usuario, WIFI.INI, las
+  llaves). Ahora solo valen las rutas de la unidad del sistema, de nombres
+  cortos 8+3 (sin «.», «..» ni puntos o blancos a los lados: «AJUSTES.» es
+  AJUSTES para la FAT), dentro de `\USUARIOS\<la suya>` menos sus AJUSTES
+  (sin cuentas, fuera de `\HISPA`; con cuentas y nadie dentro, ninguna) y
+  que un programa del usuario pudiera leer; las demás no se cargan, no se
+  abren y no se guardan.
+- **A4. SMBIOS** (`mira_smbios`): la parte fija de cada ficha, entera dentro
+  de la tabla antes de leerla; y la velocidad del módulo, en lo que queda de
+  los 64 octetos del renglón (se podía pasar 2).
+- **A5. Ctrl+Alt+Supr sin nadie dentro** (era una sospecha): con la pantalla
+  de entrada puesta NO lo abría (la cortina se lleva las teclas y el ratón),
+  ni en el rato de antes de que salga (probado en QEMU con el núcleo de
+  antes: 16 pulsaciones, una cada medio segundo desde el arranque). Lo que sí
+  pasaba: la ventana es del núcleo, cerrar la sesión no la cerraba y el
+  siguiente que entraba se la encontraba abierta (con los procesos del
+  sistema a la vista y, si era administrador, a un clic). Ahora se cierra al
+  cerrar la sesión y al sacar la pantalla de entrada, y `abre_tareas` no lo
+  abre con cuentas y nadie dentro (por si acaso).
+
+Pruebas: la parte 38 (`SOLO=usuarios`), el apartado 3 bis, con Bea (normal)
+y Ana (administradora) en el escritorio: 14 comprobaciones nuevas. Con el
+núcleo de antes de los arreglos fallan las de A1, A3 y A5; con el de ahora,
+ninguna. Pasadas en el PC de Albinyana (10/12), antes y después de los
+arreglos: menu 115/0 y 115/0, programas 102/0 y 102/0, unica 77/0 y 77/0,
+usuarios 167/0 y 181/0 (las 14 nuevas), protege 80/0 y 80/0, paquetes 123/0
+y 123/0, remota 90/0 y 90/0, y 06 177/3 y 177/3 (los mismos tres de antes:
+el rótulo «versión 0.8.20» y la oficina del disco instalado por EHCI).
+
+### Las pruebas
+
+En la parte 23 (`SOLO=menu`), el apartado 4: el Administrador por sus
+cinco puertas y sus pestañas, la caja Buscar (archivo por su nombre antes
+que Pluma, lo aprendido arriba, programas por sus palabras, la ñ, la \ y la
+@), arrastrar del menú al tapiz y «Configurar el menú Inicio» por el botón
+secundario y por Configuración.
+
+Pasadas en el PC de Albinyana (09/12, en fila): menu 115 bien y 0 mal al
+final (la ventana de «Configurar el menú Inicio» salía detrás del menú:
+arreglado en 90d1dad7), programas 102/0, 06 122/0, paquetes 123/0, unica
+77/0 y 8 278/0 (estas, con los fijados y los más usados en su sitio nuevo,
+o abriendo el programa por la caja Buscar), panel 110/0, red 78/0, wifi 121/0, acpi 83/0, discos 94/0,
+dispositivos 111/1 e informe 83/1 (el `chown` de siempre, sin root) y
+caliente 79/0. Aparte, a mano en QEMU: la red e1000 con DESCARGAR y COPY
+mueve las gráficas de Ethernet y del disco; la ñ, la \ y la @ en la caja y
+en la Consola; y BUSQUEDA.DAT en un sistema instalado (\HISPA, un usuario
+que entra solo): se guarda en `\USUARIOS\PRUEBA\AJUSTES`, sigue tras
+reiniciar, sigue al archivo movido a otra carpeta y olvida el borrado (el
+disco, sano con fsck.fat).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

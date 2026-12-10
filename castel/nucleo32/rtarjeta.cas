@@ -33,6 +33,9 @@ módulo Rtarjeta
     público variable nombre_tarjeta: arreglo [48] de byte
     público variable pci_tarjeta, id_tarjeta, irq_tarjeta: nat32
     público variable recibidas, enviadas, errores: nat32
+    ; (ADMIN-TAREAS) los octetos de las tramas, por el cable (o el móvil) y
+    ; por el Wi-Fi, para el Administrador de tareas (Ured.dice_cuentas)
+    público variable rx_cable, tx_cable, rx_wifi, tx_wifi: nat32
     variable usa_irq: bool
     ; (WIFI) la tarjeta de cable, mientras se va por el Wi-Fi
     público variable tarjeta_cable: nat32
@@ -840,7 +843,10 @@ módulo Rtarjeta
             caso T_WIFI: ok := Rwifi.enviar(p, n)       ; (WIFI)
             caso T_MOVIL: ok := Rmovil.enviar(p, n)     ; (MÓVIL)
         fin
-        si ok entonces enviadas := enviadas + 1 fin
+        si ok entonces
+            enviadas := enviadas + 1
+            si tarjeta = T_WIFI entonces tx_wifi := tx_wifi + n sino tx_cable := tx_cable + n fin     ; (ADMIN-TAREAS)
+        fin
         devolver ok
     fin
 
@@ -864,7 +870,10 @@ módulo Rtarjeta
             fin
             si n <> 0xFFFFFFFF entonces romper fin
         fin
-        si n > 0 entonces recibidas := recibidas + 1 fin
+        si n > 0 entonces
+            recibidas := recibidas + 1
+            si t = T_WIFI entonces rx_wifi := rx_wifi + n sino rx_cable := rx_cable + n fin              ; (ADMIN-TAREAS)
+        fin
         devolver n
     fin
 
@@ -976,6 +985,36 @@ módulo Rtarjeta
             caso T_MOVIL: devolver vel_movil            ; (MÓVIL) la del USB
         fin
         devolver 0
+    fin
+
+    ; (ADMIN-TAREAS) lo que se le dice al núcleo para el Administrador de
+    ; tareas (la Cuentas_red de red.cas: 8 palabras, el nombre de la tarjeta
+    ; del cable, 48, y su MAC, 8)
+    público función llena_cuentas(c: puntero a nat32)
+        variable p: puntero a byte
+        c[0] := rx_cable
+        c[1] := tx_cable
+        c[2] := rx_wifi
+        c[3] := tx_wifi
+        c[4] := 0
+        si hay_enlace() entonces c[4] := velocidad() fin
+        c[5] := tarjeta
+        c[6] := 0
+        c[7] := 0
+        p := puntero(nat32(c) + 32)
+        llenar(p, 56, 0)
+        si tarjeta = T_WIFI o tarjeta = T_MOVIL entonces
+            si tarjeta_cable <> T_NINGUNA y enlace_de(tarjeta_cable) entonces c[6] := 1 fin
+            copiar_hasta(p, nombre_cable, 48)
+            copiar_memoria(p + 48, dirección(mac_cable[0]), 6)
+        sino si tarjeta <> T_NINGUNA entonces
+            si hay_enlace() entonces
+                c[6] := 1
+                c[7] := c[4]
+            fin
+            copiar_hasta(p, nombre_tarjeta, 48)
+            copiar_memoria(p + 48, dirección(mac[0]), 6)
+        fin
     fin
 
     ; (WIFI) ir por el Wi-Fi (sí) o volver al cable: la tarjeta, su MAC y su

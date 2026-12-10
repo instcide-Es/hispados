@@ -234,10 +234,20 @@ static void prepara_energia(void)
 		    pe.reset_esp == 0 ? "memoria" : pe.reset_esp == 1 ? "E/S" : "PCI", pe.reset_dir, pe.reset_valor);
 }
 
+static int potencia_bateria(u32 *mw_, u32 *est_);
+
 /* lo último leído (nucleo.c: apm y salud), para el núcleo */
 static void cocina(void)
 {
 	int i, k = 0;
+	u32 mw, est;
+
+	/* (ADMIN-TAREAS) lo que gasta o carga ahora */
+	if (potencia_bateria(&mw, &est))
+		pe.mw = mw;
+	else
+		pe.mw = 0xFFFFFFFFu;
+	pe.bat_estado = est;
 
 	pe.fase = apm.fase;
 	pe.nbat = apm.nbat;
@@ -764,7 +774,7 @@ static void ta_smbios(void)
 /* (TERMO) lo que gasta (o carga) la batería ahora, en mW: de lo último que
  * ha leído bateria.c de _BST (el ritmo; con mA, por el voltaje: el de ahora
  * o, si no lo dice, el de diseño) */
-static void ta_lee_bateria(void)
+static int potencia_bateria(u32 *mw_, u32 *est_)
 {
 	u32 i, mw = 0, est = 0;
 	int hay = 0;
@@ -786,8 +796,18 @@ static void ta_lee_bateria(void)
 			continue;
 		hay = 1;
 	}
+	*mw_ = mw;
+	*est_ = est;
+	return hay && mw < 1000000;
+}
+
+static void ta_lee_bateria(void)
+{
+	u32 i, mw, est;
+	int hay = potencia_bateria(&mw, &est);
+
 	ta.bat_estado = est;
-	ta.bat_mw = hay && mw < 1000000 ? (int32_t)mw : TA_NO;
+	ta.bat_mw = hay ? (int32_t)mw : TA_NO;
 	ta.bat_mv = 0;
 	for (i = 0; i < LL_NBAT && !ta.bat_mv; i++)
 		if (estado.bat[i].hay && estado.bat[i].valida && estado.bat[i].voltaje && estado.bat[i].voltaje < 100000)

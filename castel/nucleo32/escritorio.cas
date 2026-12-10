@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras     ; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas     ; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -94,6 +94,9 @@ módulo Escritorio
     constante AM_PROGRAMAS = 27                 ; «Programas y actualizaciones» (ACTUALIZ.BIN)
     constante AM_ACCESO = 28                    ; un programa de un paquete (accesos.cas; dato: cuál)
     constante AM_DISPOSITIVOS = 29              ; (dispositivos) el Administrador de dispositivos (DISPOSIT.BIN)
+    constante AM_TAREAS = 78                    ; (ADMIN-TAREAS) el Administrador de tareas (admtareas.cas)
+    constante AM_ATAJO_MENÚ = 79                ; (MENÚ-ARRASTRAR) un acceso en el tapiz a un programa del menú Inicio (Inicio.atajo_...)
+    constante AM_DOCK_MENÚ = 80                 ; (MENÚ-ARRASTRAR) fijar en el dock un programa del menú Inicio
     constante AM_ATAJO = 19                     ; (dock) un acceso del tapiz que se ha soltado desde el explorador (dato: cuál)
     constante AC_DOCK_SÍ = 38                   ; (dock) verlo o no (Configuración)
     constante AC_DOCK_NO = 39
@@ -106,6 +109,7 @@ módulo Escritorio
     constante AC_PANTALLA = 30
     constante AC_RED_TS = 70                    ; (TAILSCALE) Configuración > «Red y Tailscale...»
     constante AC_PROGRAMAS_INST = 95            ; (PROGRAMAS) Configuración > «Programas...» (PROGRAMA.BIN)
+    constante AC_MENÚ_INICIO = 96               ; (MENÚ-BUSCAR) Configuración > «Menú Inicio» (Configurar el menú Inicio)
     constante AC_SONIDO = 97                    ; (SONIDO) Configuración > «Sonido...»
     ; (el 99 era «Usuarios...» de la Configuración de antes: ahora es el icono «Usuarios» del Panel de control)
     constante ME_SONIDO = 47                    ; (SONIDO) el menú del icono del altavoz de la bandeja
@@ -145,6 +149,7 @@ módulo Escritorio
     ; (ICONOS) el arreglo, la zona de trabajo, la rejilla y cómo se organizan, en organiza.cas
     constante AM_ARCHIVO = 140                  ; (ICONOS) un archivo del escritorio (ESCRITOR; dato: cuál)
     constante ME_ORGANIZAR = 49                 ; (ICONOS) el submenú «Organizar iconos»
+    constante ME_BARRA = 50                     ; (ADMIN-TAREAS) el botón secundario en la barra de tareas (fuera de los botones)
     variable icono_elegido: ent32 = -1
     variable debajo_más: puntero a nat32        ; (ICONOS) lo que tapa el botón «Más iconos»
     variable más_puesto: bool
@@ -1793,6 +1798,10 @@ módulo Escritorio
             texto_negrita(valor(l), x + (CELDA_P_AN - 8 - w) div 2, yy + 62, t, TINTA)
             zona(v_config, x, yy, CELDA_P_AN - 8, CELDA_P_AL - 6, AC_PANEL + i)
         fin
+        ; (MENÚ-BUSCAR) «Menú Inicio», arriba a la derecha (lo mismo que el
+        ; botón secundario en el menú: Configurar el menú Inicio); aparte de
+        ; la rejilla, para que el Panel no crezca otra fila
+        pulsador(v_config, PANEL_AN - 136, 12, 122, 30, "Men\xA3 Inicio...", 0x5AA6F4, 0x2468C8, AC_MENÚ_INICIO)
         texto(valor(l), 24, config_al() - 34, "Elija una sección (o con las flechas e Intro)", TINTA_SUAVE)
         pulsador(v_config, PANEL_AN - 114, config_al() - 42, 100, 30, "Cerrar", 0x5AA6F4, 0x2468C8, AC_CERRAR_CONFIG)
         repintada(v_config, 0, 0, PANEL_AN, config_al())
@@ -3132,11 +3141,20 @@ módulo Escritorio
             caso AM_APAGAR: abre_apagar()
             caso AM_EQUIPO: lanza("\\EQUIPO.BIN", nulo)
             caso AM_DISPOSITIVOS: lanza("\\DISPOSIT.BIN", nulo)       ; (dispositivos)
+            caso AM_TAREAS: abre_tareas()                               ; (ADMIN-TAREAS)
+            caso AM_ATAJO_MENÚ: atajo_de_menú()                         ; (MENÚ-ARRASTRAR)
+            caso AM_DOCK_MENÚ: dock_de_menú()
             caso AM_PROGRAMAS: lanza("\\ACTUALIZ.BIN", nulo)
             caso AM_ACCESO: si dato < n_accesos entonces lanza(programa_de(dato), argumentos_de(dato)) fin
             caso AM_ATAJO:
                 ; (dock) lo abre el explorador, con lo suyo
-                si dato < n_atajos entonces
+                si dato < n_atajos y atajos[dato].ruta[0] = '!' entonces
+                    ; (MENÚ-ARRASTRAR) un programa del menú Inicio, por su nombre
+                    si no lanza_por_nombre(dirección(atajos[dato].ruta[1])) entonces
+                        globo_título := "Escritorio"
+                        globo("Ese programa ya no est\xA0 en el men\xA3 Inicio.")
+                    fin
+                sino si dato < n_atajos entonces
                     copiar(renglón, "/ABRIR ")
                     concatenar(renglón, dirección(atajos[dato].ruta[0]))
                     lanza("\\EQUIPO.BIN", renglón)
@@ -3193,6 +3211,11 @@ módulo Escritorio
                 si v_config <> 0 entonces pinta_config() fin
             caso AC_CERRAR_CONFIG: cierra_cuadro(v_config)
             caso AC_RED_TS: lanza("\\TAILSCAL.BIN", "/VENTANA")     ; (TAILSCALE) Configuración > Red y Tailscale
+            caso AC_MENÚ_INICIO:                                           ; (MENÚ-BUSCAR) Configuración > Menú Inicio
+                tomar_consola()
+                escribir("escritorio: Panel de control > Menú Inicio\n")
+                soltar_consola()
+                Inicio.abre_conf()
             caso AC_PROGRAMAS_INST: lanza("\\PROGRAMA.BIN", "/INSTALADAS")    ; (PROGRAMAS) Configuración > Programas
             caso AC_SONIDO: lanza("\\SONIDO.BIN", "/VENTANA")       ; (SONIDO) Configuración > Sonido
             caso AC_PANTALLA:
@@ -3226,10 +3249,7 @@ módulo Escritorio
     constante AC_EJECUTAR_NO = 72
     constante AC_ENTRAR = 73
     constante AC_SESIÓN_CUADRO = 74
-    constante AC_T_CAMBIAR = 75
-    constante AC_T_TERMINAR = 76
-    constante AC_T_CERRAR = 77
-    variable v_ejecutar, v_sesión, v_tareas, v_alt: nat32
+    variable v_ejecutar, v_sesión, v_alt: nat32
     variable texto_ejecutar: arreglo [80] de byte
     variable foco_apagar: nat32                 ; el botón elegido del cuadro «Apagar el equipo» (0: Apagar)
 
@@ -3310,6 +3330,7 @@ módulo Escritorio
         ; pantalla de entrada (para él o para otro)
         si hay_cuentas entonces
             velo := cierto                      ; (privacidad, 0.8.18) lo suyo ya no se ve
+            cierra_admin()                      ; (AUDITORÍA A5) el Administrador de tareas no se queda abierto para el siguiente
             repintar_todo()
             cierra_sesión_de_cuentas()
             tras_salir := cierto
@@ -3452,6 +3473,7 @@ módulo Escritorio
                 ; (TOUCHPAD-TÁCTIL) si hay teclado de verdad, ya (la pantalla de
                 ; entrada saca el teclado del núcleo si no lo hay o en tableta)
                 Tecladop.hay_físico := teclado_estable()
+                cierra_admin()                  ; (AUDITORÍA A5) nada del Administrador de tareas detrás de la pantalla de entrada
                 si no abre_entrada() entonces
                     ; (sin memoria para la pantalla: el primero que entre solo, o nadie)
                     velo := falso                   ; (privacidad: sin pantalla de entrada, no a oscuras)
@@ -3703,133 +3725,23 @@ módulo Escritorio
         fin
     fin
 
-    ; ---- Ctrl+Alt+Supr: el Administrador de tareas (los programas con ventana) ----
-    constante MAX_T = 12
-    constante T_AN = 470
-    constante T_AL = 330
-    variable t_ids: arreglo [MAX_T] de nat32    ; la ventana de cada renglón
-    variable n_t: nat32
-    variable t_sel: ent32
-    variable t_visto: nat32
-
-    función lista_tareas()
-        variable i: nat32
-        n_t := 0
-        para i desde 0 hasta MAX_VENTANAS - 1 hacer
-            si n_t < MAX_T y ventanas[i].usada y ventanas[i].dueño <> 0 y (ventanas[i].banderas yb SIN_MARCO = 0 o ventanas[i].banderas yb COMPLETA <> 0) entonces
-                t_ids[n_t] := ventanas[i].id
-                n_t := n_t + 1
-            fin
-        fin
-        si t_sel >= ent32(n_t) entonces t_sel := ent32(n_t) - 1 fin
-        si t_sel < 0 y n_t > 0 entonces t_sel := 0 fin
-    fin
-
-    función pinta_tareas()
-        variable l: puntero a Lienzo
-        variable i: nat32
-        variable yy, k: ent32
-        variable c: nat32
-        variable d: arreglo [2] de nat32
-        l := lienzo_de(v_tareas)
-        si l = nulo entonces devolver fin
-        lista_tareas()
-        quita_pulsadores(v_tareas)
-        degradado(valor(l), 0, 0, T_AN, T_AL, 0xF4F8FE, 0xD6E6FA)
-        texto_negrita(valor(l), 16, 12, "Los programas abiertos", TINTA)
-        texto(valor(l), 16, 30, "Intro: ir a él. Supr: terminarlo (se pierde lo no guardado).", TINTA_SUAVE)
-        rectángulo(valor(l), 14, 54, T_AN - 28, 206, 0x4F6890)
-        rectángulo(valor(l), 15, 55, T_AN - 30, 204, BLANCO)
-        si n_t = 0 entonces texto(valor(l), 26, 66, "(no hay ningún programa con ventana)", TINTA_SUAVE) fin
-        i := 0
-        yy := 58
-        mientras i < n_t hacer
-            k := sitio_de(t_ids[i])
-            c := TINTA
-            si ent32(i) = t_sel entonces
-                rectángulo(valor(l), 17, yy, T_AN - 34, 22, AZUL_ELEGIDO)
-                c := BLANCO
-            fin
-            si k >= 0 entonces
-                copiar_hasta(renglón, ventanas[k].título, 40)
-                texto(valor(l), 26, yy + 3, renglón, c)
-                d[0] := ventanas[k].dueño
-                formatear(renglón, 32, "tarea %u", d)
-                texto(valor(l), T_AN - 110, yy + 3, renglón, c)
-                si ventanas[k].banderas yb MINIMIZADA <> 0 entonces texto(valor(l), T_AN - 200, yy + 3, "(recogida)", c) fin
-            fin
-            yy := yy + 22
-            i := i + 1
-        fin
-        pulsador(v_tareas, 16, 276, 120, 34, "Cambiar a", 0x5AA6F4, 0x2468C8, AC_T_CAMBIAR)
-        pulsador(v_tareas, 148, 276, 120, 34, "Terminar", 0xF59A5E, 0xD2571E, AC_T_TERMINAR)
-        pulsador(v_tareas, T_AN - 136, 276, 120, 34, "Cerrar", 0x8FA6C4, 0x5F7699, AC_T_CERRAR)
-        repintada(v_tareas, 0, 0, T_AN, T_AL)
-        t_visto := Ventanas.cambios
-    fin
-
+    ; ---- Ctrl+Alt+Supr: el Administrador de tareas ----
+    ; (ADMIN-TAREAS) lo lleva admtareas.cas: Programas, Procesos y Rendimiento.
+    ; Se abre con Ctrl+Alt+Supr y Ctrl+Mayús+Esc, el menú Inicio (Sistema) y
+    ; el botón secundario en la barra de tareas
+    ; (AUDITORÍA A5, 10/12/2026) con cuentas y nadie dentro, no. Con la pantalla
+    ; de entrada puesta las teclas ya no llegan aquí (la cortina se las lleva
+    ; todas: ventanas.cas) y en el rato de antes de que salga tampoco se ha
+    ; visto abrirse (probado en QEMU con el núcleo de antes); esto es por si
+    ; acaso: que no dependa de por dónde vayan las teclas
     función abre_tareas()
+        si v_entrada <> 0 o (hay_cuentas y sesión = 0) entonces devolver fin
         cierra_menú()
-        si v_tareas <> 0 entonces
-            traer_ventana(v_tareas, 0)
-            devolver
-        fin
-        v_tareas := cuadro("Administrador de tareas", T_AN, T_AL)
-        si v_tareas = 0 entonces devolver fin
-        t_sel := 0
-        pinta_tareas()
-    fin
-
-    función tareas_haz(a: nat32)
-        variable k: ent32
-        variable t: puntero a Tarea
-        si a = AC_T_CERRAR entonces
-            cierra_cuadro(v_tareas)
-            devolver
-        fin
-        si t_sel < 0 o nat32(t_sel) >= n_t entonces devolver fin
-        k := sitio_de(t_ids[t_sel])
-        si k < 0 entonces devolver fin
-        si a = AC_T_CAMBIAR entonces
-            traer_ventana(ventanas[k].id, ventanas[k].dueño)
-        sino si a = AC_T_TERMINAR entonces
-            t := tarea_de(ventanas[k].dueño)
-            si t <> nulo entonces
-                acabar_tarea(t)
-                tomar_consola()
-                imprimir2("escritorio: termino la tarea %u (%s)\n", t.id, nat32(dirección(ventanas[k].título[0])))
-                soltar_consola()
-            fin
-        fin
+        abre_admin(0xFFFFFFFF)
     fin
 
     función atiende_tareas()
-        variable e: Evento
-        variable a: nat32
-        mientras v_tareas <> 0 y saca_evento(v_tareas, 0, e) hacer
-            a := 0
-            si e.clase = EV_CERRAR o (e.clase = EV_TECLA y e.a = 27) entonces
-                a := AC_T_CERRAR
-            sino si e.clase = EV_TECLA y e.a = '\n' entonces
-                a := AC_T_CAMBIAR
-            sino si e.clase = EV_TECLA y e.a = TECLA_SUPR entonces
-                a := AC_T_TERMINAR
-            sino si e.clase = EV_TECLA y e.a = TECLA_ABAJO y t_sel + 1 < ent32(n_t) entonces
-                t_sel := t_sel + 1
-                pinta_tareas()
-            sino si e.clase = EV_TECLA y e.a = TECLA_ARRIBA y t_sel > 0 entonces
-                t_sel := t_sel - 1
-                pinta_tareas()
-            sino si e.clase = EV_RATÓN_BAJA entonces
-                a := pulsador_en(v_tareas, ent32(e.a), ent32(e.b))
-                si a = 0 y ent32(e.b) >= 58 y ent32(e.b) < 58 + ent32(n_t) * 22 entonces
-                    t_sel := (ent32(e.b) - 58) div 22
-                    pinta_tareas()
-                fin
-            fin
-            si a <> 0 entonces tareas_haz(a) fin
-        fin
-        si v_tareas <> 0 y Ventanas.cambios <> t_visto entonces pinta_tareas() fin
+        atiende_admin()
     fin
 
     ; ---- Impr Pant: una captura de la pantalla (o, con Alt, de la ventana activa) en \CAPTURAS ----
@@ -3999,6 +3911,13 @@ módulo Escritorio
         abrir_emergente(x, yy, "Restaurar|Mover|Tamaño|Minimizar|Maximizar|-|Cerrar", grises, 0, ME_VENTANA)
     fin
 
+    ; (ADMIN-TAREAS) el botón secundario en lo libre de la barra de tareas: el
+    ; Administrador de tareas (sin teclado: el de Carlos no tiene Supr) y
+    ; Mostrar el escritorio
+    función menú_barra(x: ent32)
+        abrir_emergente(x, pantalla.alto - ALTO_BARRA, "Administrador de tareas|Mostrar el escritorio", 0, 0, ME_BARRA)
+    fin
+
     ; (MENÚ) los sucesos del menú Inicio (inicio.cas) y lo que se ha elegido en él
     función atiende_menú()
         variable abierto_antes: bool
@@ -4061,7 +3980,11 @@ módulo Escritorio
                         sino
                             botón_de_barra(botones[n])
                         fin
+                    sino si e.c yb BOTÓN_DERECHO <> 0 entonces
+                        menú_barra(ent32(e.a))         ; (ADMIN-TAREAS) en lo libre de la barra
                     fin
+                sino si e.c yb BOTÓN_DERECHO <> 0 y ent32(e.a) >= INICIO_ANCHO entonces
+                    menú_barra(ent32(e.a))
                 fin
             fin
         fin
@@ -4175,6 +4098,9 @@ módulo Escritorio
                         si no gira_escritorio((giro_pantalla + 90) mod 360) entonces aviso("No se puede girar la pantalla (sin memoria, o el modo no es de 32 bits por punto)") fin
                 fin
             caso ME_ORGANIZAR: elegido_organizar(opción)      ; (ICONOS)
+            caso ME_BARRA:                                     ; (ADMIN-TAREAS)
+                si opción = 0 entonces abre_tareas() fin
+                si opción = 1 entonces enseña_escritorio() fin
             caso ME_VENTANA:
                 según opción
                     caso 0: orden_ventana(menú_dato, PIDE_RESTAURAR)
@@ -4275,6 +4201,63 @@ módulo Escritorio
         pon_iconos()
     fin
 
+    ; (MENÚ-ARRASTRAR) un programa del menú Inicio soltado (o «Crear acceso
+    ; directo en el escritorio»): en el tapiz, un acceso; en el dock, fijado;
+    ; encima de otra ventana, nada (se dice)
+    función atajo_de_menú()
+        variable id: nat32
+        variable x, yy: ent32
+        x := Inicio.atajo_x
+        yy := Inicio.atajo_y
+        si x <> Inicio.SIN_LUGAR entonces
+            id := ventana_en_punto(x, yy)
+            si id <> 0 y id = v_dock entonces
+                dock_de_menú()
+                devolver
+            fin
+            si id <> 0 entonces
+                tomar_consola()
+                imprimir1("escritorio: «%s», del menú Inicio, soltado encima de una ventana: nada\n", nat32(dirección(Inicio.atajo_nombre[0])))
+                soltar_consola()
+                globo_título := "Escritorio"
+                globo("Para crear un acceso directo, su\x82ltelo en el escritorio.")
+                devolver
+            fin
+        sino
+            ; donde quepa: arriba a la izquierda, en la primera celda libre
+            x := 60
+            yy := 60
+        fin
+        copiar(suelta_ruta, "!")
+        concatenar(suelta_ruta, Inicio.atajo_nombre)
+        Dock.clase_de_menú := Inicio.atajo_clase
+        si nuevo_acceso_en(x, yy) entonces
+            globo_título := "Escritorio"
+            globo("Acceso directo creado en el escritorio.")
+        fin
+    fin
+
+    función dock_de_menú()
+        variable r: nat32
+        globo_título := "Dock"
+        si Inicio.atajo_programa[0] = 0 entonces
+            globo("Eso no es un programa que se pueda fijar en el dock.")
+            devolver
+        fin
+        r := fija_programa(Inicio.atajo_nombre, Inicio.atajo_programa, Inicio.atajo_argumentos, Inicio.atajo_clase)
+        si r = 1 entonces
+            si no Dock.visible entonces pon_visible(cierto) fin
+            globo("Anclado al dock.")
+        sino si r = 3 entonces
+            globo("Ya estaba en el dock.")
+        sino
+            globo("En el dock ya no caben m\xA0s programas.")
+        fin
+        tomar_consola()
+        imprimir2("escritorio: dock: %s (%u)\n", nat32(dirección(Inicio.atajo_nombre[0])), r)
+        soltar_consola()
+    fin
+
     ; ¿es una carpeta la ruta (con su letra)?
     función es_carpeta_ruta(r: puntero a byte): bool
         variable u, m: nat32
@@ -4322,14 +4305,22 @@ módulo Escritorio
             si suelta_en(id, suelta_x, suelta_y) = 0 entonces soltado_para := 0 fin
             devolver
         fin
-        x := suelta_x - CELDA_AN div 2
-        yy := suelta_y - 20
+        nuevo_acceso_en(suelta_x, suelta_y)
+    fin
+
+    ; (MENÚ-ARRASTRAR) un acceso nuevo a suelta_ruta en el tapiz, en el punto
+    ; (sx, sy) de la pantalla (la celda libre más cercana)
+    función nuevo_acceso_en(sx: ent32, sy: ent32): bool
+        variable k: ent32
+        variable x, yy: ent32
+        x := sx - CELDA_AN div 2
+        yy := sy - 20
         a_la_zona(x, yy)                        ; (ICONOS) dentro de la zona de los iconos
-        k := nuevo_atajo(suelta_ruta, es_carpeta_ruta(suelta_ruta), x, yy)
+        si suelta_ruta[0] = '!' entonces k := nuevo_atajo(suelta_ruta, falso, x, yy) sino k := nuevo_atajo(suelta_ruta, es_carpeta_ruta(suelta_ruta), x, yy) fin
         si k < 0 o n_iconos >= MAX_ICONOS entonces
             globo_título := "Escritorio"
             globo("En el tapiz ya no caben m\xA0s accesos.")
-            devolver
+            devolver falso
         fin
         quita_iconos()
         nuevo_icono_de(dirección(atajos[k].nombre[0]), AM_ATAJO, nat32(k))
@@ -4343,6 +4334,7 @@ módulo Escritorio
         tomar_consola()
         imprimir1("escritorio: un acceso nuevo en el tapiz: %s\n", nat32(dirección(suelta_ruta[0])))
         soltar_consola()
+        devolver cierto
     fin
 
     ; -------------------------------------------------------------------------
