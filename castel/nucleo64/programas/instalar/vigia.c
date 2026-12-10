@@ -286,6 +286,31 @@ static void __attribute__((noreturn)) hijo(int fd)
 	_exit(0);
 }
 
+/* [B3] recoger al hijo con plazo: si ha cerrado la tubería pero no acaba
+ * (o no la cierra), a los 10 s SIGKILL, y otros 5 s como mucho; sin esto, el
+ * vigía se quedaba colgado con el candado cogido. 0 recogido, -1 no */
+static int espera_hijo(pid_t h, int *st)
+{
+	int i;
+
+	for (i = 0; i < 150; i++) {
+		pid_t r = waitpid(h, st, WNOHANG);
+
+		if (r == h)
+			return 0;
+		if (r < 0 && errno != EINTR)
+			return -1;
+		if (i == 100) {
+			apunta("el que baja no acaba: se le para (SIGKILL)");
+			kill(h, SIGKILL);
+		}
+		usleep(100000);
+	}
+	apunta("el que baja no se ha podido recoger (proceso %d)", (int)h);
+	*st = -1;
+	return -1;
+}
+
 /* [B1, B2] la razón que manda el hijo: hasta n octetos (y como mucho 200),
  * sin caracteres de control (un salto de línea metería líneas falsas en el
  * registro); lo que no se ve, «?» */
@@ -365,8 +390,7 @@ static int baja_catalogo(uint8_t **cat, size_t *n, uint8_t **fir, size_t *nf, ch
 		lleva += (size_t)k;
 	}
 	close(p[0]);
-	while (waitpid(h, &st, 0) < 0 && errno == EINTR)
-		;
+	espera_hijo(h, &st);
 	if (b && lleva > 2) {
 		size_t a, f;
 		char *nl;
