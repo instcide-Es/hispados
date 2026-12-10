@@ -392,6 +392,14 @@ char so_unidad_sistema(void)
 	return 'C';
 }
 
+/* (USUARIOS) en Hispa-64 lo de cada usuario es su casa ($HOME: hoy.c) */
+int so_carpeta_usuario(char *d, u32 cabe)
+{
+	if (cabe)
+		d[0] = 0;
+	return 0;
+}
+
 /* ---- lo demás ---- */
 void so_dice(const char *t)
 {

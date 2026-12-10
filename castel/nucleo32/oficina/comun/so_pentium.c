@@ -592,6 +592,30 @@ char so_unidad_sistema(void)
 	return ES_ERROR(l) || l < 'A' || l > 'Z' ? 'C' : (char)l;
 }
 
+/* (USUARIOS) la 200, 0 (¿hay cuentas?) y la 200, 4 («\USUARIOS\ANA», en la
+ * página 437 y sin la letra: es de la unidad del sistema) */
+int so_carpeta_usuario(char *d, u32 cabe)
+{
+	char t[200], u[400];
+	u32 r = llamada(200, 0, 0, 0);
+
+	if (cabe)
+		d[0] = 0;
+	if (ES_ERROR(r) || r == 0 || r > 1000)
+		return 0;
+	r = llamada(200, 4, (u32)t, sizeof t);
+	if (ES_ERROR(r) || r < 3 || r >= sizeof t || t[0] != '\\')
+		return 0;
+	t[r] = 0;
+	while (r > 1 && t[r - 1] == '\\')
+		t[--r] = 0;
+	de437_a_utf8((const u8 *)t, r, u, sizeof u);
+	if (largo(u) + 3 > cabe)
+		return 0;
+	fmt(d, cabe, "%c:%s", so_unidad_sistema(), u);
+	return 1;
+}
+
 /* ---- lo demás ---- */
 /* lo que se dice, al puerto serie (lo miran las pruebas), en la página 437 */
 void so_dice(const char *t)

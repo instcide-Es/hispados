@@ -57,6 +57,13 @@ void so_cierra_carpeta(void *c);
 int so_nombres_largos(void);
 /* la unidad del sistema («C»), para las rutas fijas (\HISPA\..., \DOCUMENT\...) */
 char so_unidad_sistema(void);
+/* (USUARIOS) la carpeta del usuario que ha entrado («C:\USUARIOS\ANA», sin
+ * la barra del final; en Hispa-Pentium, la llamada 200, 4, como la Agenda):
+ * solo la leen y la escriben él y el modo administrador (permisos.cas). 1 si
+ * la hay; 0 sin usuarios (un equipo de una persona, un núcleo de antes o
+ * nadie ha entrado): entonces lo de siempre, \DOCUMENT. En el anfitrión, la
+ * de $OFI_USUARIO (las pruebas) */
+int so_carpeta_usuario(char *d, u32 cabe);
 
 /* ---- lo demás del sistema ---- */
 /* lo que dice el programa para quien mira (UTF-8): el puerto serie en

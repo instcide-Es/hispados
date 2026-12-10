@@ -303,6 +303,20 @@ char so_unidad_sistema(void)
 	return 'C';
 }
 
+/* (USUARIOS) en Linux no hay cuentas de Hispa-Pentium: la de $OFI_USUARIO
+ * (las pruebas: «C:\USUARIOS\ANA»), si la dicen */
+int so_carpeta_usuario(char *d, u32 cabe)
+{
+	const char *u = getenv("OFI_USUARIO");
+
+	if (cabe)
+		d[0] = 0;
+	if (!u || !u[0] || largo(u) + 1 > cabe)
+		return 0;
+	copia(d, u, cabe);
+	return 1;
+}
+
 /* ---- lo demás ---- */
 void so_dice(const char *t)
 {

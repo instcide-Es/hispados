@@ -5,11 +5,21 @@
  * sobre so.h, así que vale en Hispa-Pentium y en el anfitrión. Aquí no hay
  * tema claro u oscuro ni letra a escala (la cara es la clásica).
  *
- * La carpeta: «C:\DOCUMENT\OFICINA» (la de los documentos del usuario; si no
- * la hay, «C:\OFICINA»); las copias, en «RECUPERA» dentro de ella:
- * PRESENTA-N.HPRE y PRESENTA-N.INF (N, de 1 a 9: el primer hueco). En
- * Hispa-Pentium no se sabe si otro programa igual sigue abierto: una copia
- * de otro que aún lo está se ofrece también (se dice «Ahora no» y sigue ahí).
+ * La carpeta: (USUARIOS) con usuarios, «C:\USUARIOS\ANA\OFICINA», la de
+ * quien ha entrado (so_carpeta_usuario, la llamada 200, 4, como la Agenda):
+ * solo la leen y la escriben ella y el modo administrador. Sin usuarios (un
+ * equipo de una persona), «C:\DOCUMENT\OFICINA» (si no hay \DOCUMENT,
+ * «C:\OFICINA»). Las copias, en «RECUPERA» dentro de ella: PRESENTA-N.HPRE y
+ * PRESENTA-N.INF (N, de 1 a 9: el primer hueco). En Hispa-Pentium no se sabe
+ * si otro programa igual sigue abierto: una copia de otro que aún lo está se
+ * ofrece también (se dice «Ahora no» y sigue ahí).
+ *
+ * (revisión 10/12/2026) Antes iba siempre a \DOCUMENT\OFICINA, que es libre
+ * para todos (permisos.cas): otro usuario podía dejar ahí un .INF con
+ * «copia=» la ruta de un archivo de Ana, y al «Tirarla» Ana lo borraba (y al
+ * «Abrir la copia», se lo llevaba a RECUPERA). Ahora la carpeta es la suya
+ * y, además, del .INF solo vale la copia que tiene el nombre que le toca
+ * (RECUPERA\PRESENTA-N.algo, la de ese hueco): cualquier otra, ni se ofrece.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +48,12 @@ const char *hoy_carpeta(void)
 		copia(carpeta, o, sizeof carpeta);
 		so_haz_carpeta(carpeta);
 		return carpeta;
+	}
+	if (so_carpeta_usuario(carpeta, sizeof carpeta - 10)) {
+		anade(carpeta, "\\OFICINA", sizeof carpeta);
+		so_haz_carpeta(carpeta);
+		if (so_existe(carpeta) == 2)
+			return carpeta;
 	}
 	fmt(carpeta, sizeof carpeta, "%c:\\DOCUMENT", u);
 	if (so_existe(carpeta) == 2)
@@ -207,7 +223,27 @@ u32 rec_plazo(u32 version, u32 guardada)
 	return (u32)((u64)(fin - ahora) * 1000 / hz);
 }
 
-static int lee_inf(const char *r, rec_pendiente *p)
+/* (revisión 10/12/2026) ¿es «c» la copia del hueco h: RECUPERA, el nombre del
+ * programa, «-h.» y una extensión de letras y cifras (la del .INF de al lado)?
+ * Lo demás (otra carpeta, «..», otro hueco) no es una copia nuestra */
+static int copia_del_hueco(const char *c, int hueco)
+{
+	char base[400];
+	const char *r = recupera(), *e;
+	u32 n, k;
+
+	fmt(base, sizeof base, "%s%c%s-%d.", r, sep(r), prog, hueco);
+	n = largo(base);
+	if (strncmp(c, base, n))
+		return 0;
+	e = c + n;
+	for (k = 0; e[k]; k++)
+		if (!((e[k] >= 'A' && e[k] <= 'Z') || (e[k] >= 'a' && e[k] <= 'z') || (e[k] >= '0' && e[k] <= '9')))
+			return 0;
+	return k >= 1 && k <= 5 && strcmp(e, "INF") && strcmp(e, "inf");
+}
+
+static int lee_inf(const char *r, int hueco, rec_pendiente *p)
 {
 	u32 n, cuando = 0, ahora;
 	char *t = (char *)so_lee_archivo(r, &n, 8192, NULL), *l, fecha[40] = "", hora[20] = "";
@@ -247,6 +283,10 @@ static int lee_inf(const char *r, rec_pendiente *p)
 		fmt(p->cuando, sizeof p->cuando, "ayer a las %s", hora);
 	else
 		fmt(p->cuando, sizeof p->cuando, "el %s a las %s", fecha, hora);
+	if (p->copia[0] && !copia_del_hueco(p->copia, hueco)) {
+		dice("%s: %s dice que su copia es «%s», que no es la de ese hueco: no se ofrece", prog, r, p->copia);
+		p->copia[0] = 0;
+	}
 	return p->copia[0] && so_existe(p->copia) == 1;
 }
 
@@ -262,7 +302,7 @@ int rec_busca(rec_pendiente *r)
 		nombre_inf(h, ruta, sizeof ruta);
 		if (so_existe(ruta) != 1)
 			continue;
-		if (lee_inf(ruta, r))
+		if (lee_inf(ruta, h, r))
 			return 1;
 		so_borra(ruta);	/* (una a medias: sin su copia) */
 	}

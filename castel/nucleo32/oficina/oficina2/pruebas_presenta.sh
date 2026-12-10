@@ -138,6 +138,27 @@ if grep -q "copia de recuperación" "$T/g4.txt" && [ "$ncop" -ge 1 ] && grep -q 
    && [ -z "$(asan "$T/g5.txt")" ]; then
   ok "el guardado automático (la copia a los 5 s), cerrado de golpe (código $cod), la recuperación y Ctrl+G: rec.hpre lleva lo escrito"
 else ko "la recuperación: copias $ncop; $(grep -m3 'copia\|recuper\|guardado' "$T/g4.txt" "$T/g5.txt" | paste -sd '|')$(asan "$T/g5.txt")"; fi
+# (revisión 10/12/2026) un .INF que no es nuestro: «copia=» un archivo de otro
+# sitio. Ni «Tirarla» lo borra ni «Abrir la copia» se lo lleva a RECUPERA: no
+# se ofrece. Y (USUARIOS) con usuarios la carpeta es la suya (OFI_USUARIO)
+rm -f "$T/cfg/RECUPERA/"*
+bien_a1=1
+for g in 'tecla tab\ntecla tab\ntecla ret\npasa 1\n' 'tecla ret\npasa 1\n'; do
+  echo "lo de otro" > "$T/ajeno.txt"
+  printf 'copia=%s\noriginal=\nformato=0\ntitulo=Trampa\ncuando=1\nfecha=1/1/2026\nhora=10:00\n' "$T/ajeno.txt" > "$T/cfg/RECUPERA/presenta-2.INF"
+  printf "$g" > ga1.txt
+  OFI_GUION=ga1.txt OFI_VENTANA=1024x700 "$P" > "$T/ga1.txt" 2>&1
+  { [ -f "$T/ajeno.txt" ] && grep -q "no es la de ese hueco" "$T/ga1.txt" && ! grep -q "hay una copia por recuperar" "$T/ga1.txt" && [ -z "$(asan "$T/ga1.txt")" ]; } || bien_a1=0
+  rm -f "$T/cfg/RECUPERA/"*
+done
+mkdir -p "C:/USUARIOS/ANA"
+{ echo "clic 110 235"; echo "doble $(px 200) $(py 172)"; echo "tecla fin"; echo "escribe  de Ana"; echo "tecla esc"; echo "pasa 7"; echo "marca copia"; } > ga2.txt
+cp p1.hpre ana.hpre
+OFI_CARPETA= OFI_USUARIO='C:\USUARIOS\ANA' OFI_GUION=ga2.txt OFI_VENTANA=1024x700 "$P" ana.hpre > "$T/ga2.txt" 2>&1
+nana=$(ls "C:/USUARIOS/ANA/OFICINA/RECUPERA/"presenta-*.HPRE 2> /dev/null | wc -l)
+if [ $bien_a1 = 1 ] && [ "$nana" -ge 1 ] && [ -z "$(asan "$T/ga2.txt")" ]; then
+  ok "(revisión) un .INF con «copia=» de otro sitio no se ofrece (ni Tirarla lo borra ni Abrir se lo lleva); con usuarios, la copia va a C:\USUARIOS\ANA\OFICINA\RECUPERA"
+else ko "(revisión) la copia ajena: bien=$bien_a1, copias de Ana $nana; $(grep -m2 'recuper\|hueco' "$T/ga1.txt" "$T/ga2.txt" | paste -sd '|')$(asan "$T/ga2.txt")"; fi
 # ---- 6. los menús y la barra de herramientas ----
 menus_prueba presenta p1.hpre
 # los grises y las marcas «» », y elegir con el teclado (Alt+letra y la opción)
