@@ -77,7 +77,7 @@
 #define RATO 600		/* cada cuánto mira si toca (s) */
 #define REINTENTO 3600		/* sin red o sin servidor: otra vez dentro de una hora */
 #define PLAZO_HIJO 240		/* lo más que puede tardar el hijo en bajar el catálogo (s) */
-#define CAT_MAX (1024 * 1024)
+#define CAT_MAX TOPE_CATALOGO
 #define CANDADO "hispa-actualizar-vigia"
 
 static int candado = -1;		/* el socket de «uno solo» (el hijo lo cierra) */
@@ -264,11 +264,22 @@ static void __attribute__((noreturn)) hijo(int fd)
 	fprintf(stderr, "ACTUALIZAR: vigía: el catálogo lo baja un proceso sin privilegios (uid %d, gid %d)\n", (int)getuid(), (int)getgid());
 	if (chdir("/") < 0)
 		_exit(1);
+	/* [B4] lo que puede gastar (en Linux; el núcleo de Hispa-64 acepta
+	 * RLIMIT_AS sin aplicarlo todavía: el tope de verdad es el de al_escribir)
+	 * y pocos descriptores (ese sí lo aplica) */
+	{
+		struct rlimit rl = { 256UL << 20, 256UL << 20 }, rf = { 64, 64 };
+
+		setrlimit(RLIMIT_AS, &rl);
+		setrlimit(RLIMIT_NOFILE, &rf);
+	}
 	curl_global_init(CURL_GLOBAL_DEFAULT);
 	cat = baja_mem("CATALOGO.TXT", &n);
 	fir = cat ? baja_mem("CATALOGO.FIR", &nf) : NULL;
 	if (!cat || !fir) {
-		if (ultimo_fallo == 2)
+		if (ultimo_fallo == 3)
+			snprintf(t, sizeof t, "E otro %s pasa del tope (%d octetos)\n", cat ? "CATALOGO.FIR" : "CATALOGO.TXT", cat ? TOPE_FIRMA : TOPE_CATALOGO);
+		else if (ultimo_fallo == 2)
 			snprintf(t, sizeof t, "E servidor el servidor contesta %ld a %s\n", ultimo_codigo, cat ? "CATALOGO.FIR" : "CATALOGO.TXT");
 		else
 			snprintf(t, sizeof t, "E red no se llega al servidor\n");

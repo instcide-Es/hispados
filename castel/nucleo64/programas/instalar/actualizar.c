@@ -157,6 +157,7 @@ typedef struct {
 	uint8_t *mem;
 	size_t n, cabe;
 	uint64_t desde, recibidos, total;
+	size_t tope;		/* [B4] a la memoria: lo más que se guarda (0, sin tope) */
 	long codigo;
 	char etag[200], modif[200];
 	int vista_cabecera, truncado;
@@ -169,6 +170,12 @@ static size_t al_escribir(char *d, size_t t, size_t n, void *u)
 	size_t k = t * n;
 
 	if (b->fd < 0) {
+		/* [B4] con tope (el catálogo, 1 MB; la firma, 4 KB): se corta aquí,
+		 * no después de haberlo guardado todo en la memoria */
+		if (b->tope && b->n + k > b->tope) {
+			ultimo_fallo = 3;
+			return 0;
+		}
 		if (b->n + k + 1 > b->cabe) {
 			size_t c = (b->n + k + 1) * 2;
 			uint8_t *m = realloc(b->mem, c);
@@ -278,7 +285,8 @@ static int pide(const char *url, bajada *b, const char *si_rango)
 	curl_easy_cleanup(c);
 	if (r != CURLE_OK) {
 		ui_dice("la descarga se ha cortado: %s (%llu octetos recibidos)", curl_easy_strerror(r), (unsigned long long)b->recibidos);
-		ultimo_fallo = 1;
+		if (ultimo_fallo != 3)
+			ultimo_fallo = 1;
 		return -1;
 	}
 	if (b->codigo != 200 && b->codigo != 206) {
@@ -300,10 +308,11 @@ uint8_t *baja_mem(const char *archivo, size_t *n)
 	snprintf(url, sizeof url, "%s%s", base, archivo);
 	ultimo_fallo = 0;
 	for (k = 1; k <= 3; k++) {
-		if (k > 1 && ultimo_fallo == 2 && ultimo_codigo >= 400 && ultimo_codigo < 500)
+		if (k > 1 && ((ultimo_fallo == 2 && ultimo_codigo >= 400 && ultimo_codigo < 500) || ultimo_fallo == 3))
 			break;	/* ([h64-aviso-actualizar] un 404 no cambia por intentarlo otra vez) */
 		memset(&b, 0, sizeof b);
 		b.fd = -1;
+		b.tope = strstr(archivo, ".FIR") ? TOPE_FIRMA : TOPE_CATALOGO;
 		if (!pide(url, &b, NULL)) {
 			*n = b.n;
 			return b.mem ? b.mem : calloc(1, 1);

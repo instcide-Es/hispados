@@ -10,6 +10,9 @@
 
 #define MAX_PAQ 64
 #define SIS "/sistema"
+/* [B4] lo más que se baja a la memoria: el catálogo y su firma */
+#define TOPE_CATALOGO (1024 * 1024)
+#define TOPE_FIRMA 4096
 
 typedef struct {
 	char nombre[16], version[24], archivo[64], sha[65], desc[200];
@@ -22,7 +25,7 @@ extern uint64_t serie;
 extern paquete paq[MAX_PAQ];
 extern int n_paq;
 extern const char *nombre_clave;
-/* la última bajada que ha fallado: 1 la red (curl), 2 el servidor (ultimo_codigo) */
+/* la última bajada que ha fallado: 1 la red (curl), 2 el servidor (ultimo_codigo), 3 pasa del tope */
 extern int ultimo_fallo;
 extern long ultimo_codigo;
 
