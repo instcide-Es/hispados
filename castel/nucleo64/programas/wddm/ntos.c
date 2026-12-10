@@ -39,11 +39,71 @@ KIRQL nt_irql(void) { return irql_; }
  * del otro hilo, buscaba su estado de interrupción, no lo había y leía de la dirección 0.) Quien sube a 2 o más toma «el
  * procesador» y lo suelta al bajar: todo cambio de IRQL pasa por aquí. */
 static pthread_mutex_t cpu_m = PTHREAD_MUTEX_INITIALIZER; static __thread int cpu_mio;
+__thread struct nt_hilo_dato *nt_yo;
 void nt_pon_irql(KIRQL q)
 {
-    if (q >= 2 && !cpu_mio) { pthread_mutex_lock(&cpu_m); cpu_mio = 1; }
-    irql_ = q;
-    if (q < 2 && cpu_mio) { cpu_mio = 0; pthread_mutex_unlock(&cpu_m); }
+    if (q >= 2 && !cpu_mio) {
+        if (nt_yo) { nt_yo->cpu = 1; nt_yo->espera_desde = nt_tiempo_100ns(); }
+        pthread_mutex_lock(&cpu_m); cpu_mio = 1;
+        if (nt_yo) nt_yo->cpu = 2;
+    }
+    irql_ = q; if (nt_yo) nt_yo->irql = q;
+    if (q < 2 && cpu_mio) { cpu_mio = 0; if (nt_yo) nt_yo->cpu = 0; pthread_mutex_unlock(&cpu_m); }
+}
+
+/* ---- los hilos, apuntados (para decir dónde está cada uno si un paso no acaba) ---- */
+static struct nt_hilo_dato hilos_[48]; static int n_hilos_; static pthread_mutex_t hilos_m = PTHREAD_MUTEX_INITIALIZER;
+static void hilo_apunta(void)
+{
+    if (nt_yo) return;
+    pthread_mutex_lock(&hilos_m);
+    if (n_hilos_ < 48) { nt_yo = &hilos_[n_hilos_]; nt_yo->t = pthread_self(); nt_yo->tid = (int)syscall(SYS_gettid); nt_yo->clase = "un hilo del servicio"; n_hilos_++; }
+    pthread_mutex_unlock(&hilos_m);
+}
+void nt_hilo_clase(const char *clase) { hilo_apunta(); if (nt_yo) nt_yo->clase = clase; }
+static const char *nt_donde(const unsigned char *p);
+static unsigned char *im_base; static size_t im_tam;
+static volatile int foto_hecha;
+/* (la señal de «dime dónde estás»: cada hilo dice en qué instrucción está y lo que hay del driver en su pila) */
+static void foto(int s, siginfo_t *si, void *uc)
+{
+    greg_t *g = ((ucontext_t *)uc)->uc_mcontext.gregs; const unsigned char *p = (const unsigned char *)g[REG_RIP];
+    char l[360]; size_t k = 0; uint64_t *pila = (uint64_t *)g[REG_RSP];
+    for (int i = 0; i < 512 && k < 300; i++) {
+        uint64_t v = pila[i];
+        if (v >= (uint64_t)(uintptr_t)im_base && v < (uint64_t)(uintptr_t)im_base + im_tam) k += (size_t)snprintf(l + k, sizeof l - k, " +%llXh", (unsigned long long)(v - (uint64_t)(uintptr_t)im_base));
+        if (((uint64_t)(uintptr_t)&pila[i + 1] & 0xFFF) == 0 && i > 64) break;
+    }
+    l[k] = 0;
+    wd_di("      ahora mismo está en %p (%s); en su pila, del driver (de dentro afuera):%s", (void *)p, nt_donde(p), k ? l : " nada");
+    foto_hecha = 1;
+}
+void nt_hilos_dice(void)
+{
+    static const char *const tipos[] = { "un suceso de aviso", "un suceso de sincronizar", "un cerrojo (mutante)", "?", "?", "un semáforo", "un hilo (a que acabe)", "?", "un reloj", "un reloj de sincronizar" };
+    struct sigaction a; memset(&a, 0, sizeof a); a.sa_sigaction = foto; a.sa_flags = SA_SIGINFO | SA_RESTART; sigemptyset(&a.sa_mask);
+    int con_foto = sigaction(SIGUSR2, &a, NULL) == 0;
+    unsigned long long ahora = nt_tiempo_100ns();
+    wd_di("  los %d hilos en los que corre el driver, ahora:", n_hilos_);
+    for (int i = 0; i < n_hilos_; i++) {
+        struct nt_hilo_dato *h = &hilos_[i]; char e[300] = "sin esperar nada nuestro (corriendo, o dentro del driver)";
+        const char *que = (const char *)h->espera;
+        if (h->cpu == 1) snprintf(e, sizeof e, "ESPERA «el procesador» (subir el IRQL a 2 o más) desde hace %llu ms: lo tiene otro hilo", (ahora - h->espera_desde) / 10000);
+        else if (que) {
+            const CABECERA *c = h->espera_que; char obj[120] = "";
+            if (c && (!strcmp(que, "KeWaitForSingleObject") || !strcmp(que, "KeWaitForMultipleObjects (el primero)")))
+                snprintf(obj, sizeof obj, " a %s (clase %u, estado %d)", c->Type < 10 ? tipos[c->Type] : "un objeto que no se conoce", c->Type, (int)c->SignalState);
+            const unsigned char *v = h->espera_vuelta;
+            snprintf(e, sizeof e, "ESPERA en %s%s, objeto %p, %s, desde hace %llu ms; llamado desde %s", que, obj, (void *)h->espera_que, h->espera_sin_plazo ? "SIN plazo" : "con plazo",
+                     (ahora - h->espera_desde) / 10000, v ? nt_donde(v) : "?");
+        }
+        wd_di("    - %s (n.º %d): IRQL %d%s; %s", h->clase, h->tid, h->irql, h->cpu == 2 ? ", TIENE «el procesador»" : "", e);
+        if (con_foto && !pthread_equal(h->t, pthread_self())) {
+            foto_hecha = 0;
+            if (pthread_kill(h->t, SIGUSR2) == 0) for (int k = 0; k < 300 && !foto_hecha; k++) usleep(1000);
+            if (!foto_hecha) wd_di("      (no contesta a «dime dónde estás» en 300 ms)");
+        }
+    }
 }
 
 /* ---- la memoria vigilada (decisión de Carlos del 09/12/2026: se puede
@@ -105,6 +165,7 @@ void nt_hilo_prepara(void)
     /* Lo que el código de un driver lee por GS sin llamar a nadie: el
      * hilo actual (GS:188h), el número de procesador (GS:184h), el propio
      * bloque (GS:18h) y el del procesador (GS:20h). Está en wdm.h. */
+    hilo_apunta();
     unsigned char *b = mmap(NULL, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (b == MAP_FAILED) wd_muere("sin memoria para el bloque del procesador");
     uint64_t yo = (uint64_t)(uintptr_t)b, prcb = yo + 0x180, hilo = yo + 0x8000;
@@ -294,6 +355,7 @@ MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, 
     CABECERA *c = o; NTSTATUS r = STATUS_SUCCESS;
     struct timespec hasta;
     if (plazo) ob_fecha(&hasta, plazo);
+    NT_ESPERA("KeWaitForSingleObject", o, !plazo);
     pthread_mutex_lock(&ob_m);
     while (!ob_listo(c)) {
         if (!plazo) pthread_cond_wait(&ob_c, &ob_m);
@@ -301,6 +363,7 @@ MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, 
     }
     if (r == STATUS_SUCCESS) ob_toma(c);
     pthread_mutex_unlock(&ob_m);
+    NT_ESPERA_FIN();
     return r;
 }
 static MS NTSTATUS KeDelayExecutionThread(int modo, BOOLEAN alerta, LONGLONG *plazo)
@@ -308,7 +371,8 @@ static MS NTSTATUS KeDelayExecutionThread(int modo, BOOLEAN alerta, LONGLONG *pl
     LONGLONG cien = plazo ? (*plazo < 0 ? -*plazo : *plazo - nt_ahora_1601()) : 0;
     if (cien < 0) cien = 0;
     struct timespec t = { cien / 10000000, (long)(cien % 10000000) * 100 };
-    nanosleep(&t, NULL); return STATUS_SUCCESS;
+    NT_ESPERA("KeDelayExecutionThread (dormir)", NULL, 0);
+    nanosleep(&t, NULL); NT_ESPERA_FIN(); return STATUS_SUCCESS;
 }
 static MS void KeStallExecutionProcessor(ULONG micro)
 {
@@ -317,7 +381,7 @@ static MS void KeStallExecutionProcessor(ULONG micro)
 static void *hilo_entra(void *v)
 {
     struct hilo *h = v;
-    nt_hilo_prepara();
+    nt_hilo_prepara(); nt_hilo_clase("un hilo del propio driver (PsCreateSystemThread)");
     h->rutina(h->ctx);
     pthread_mutex_lock(&ob_m); h->c.SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
     return NULL;
@@ -350,7 +414,13 @@ static MS LONG_PTR_ ObfDereferenceObject(PVOID o);
 /* ---- IRQL y cerrojos de espera activa ---- */
 static MS KIRQL KeGetCurrentIrql(void) { return irql_; }
 static MS void KeInitializeSpinLock(ULONG_PTR *c) { *c = 0; }
-void nt_toma(ULONG_PTR *c) { while (__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
+void nt_toma(ULONG_PTR *c)
+{
+    if (!__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE)) return;
+    NT_ESPERA("un cerrojo de giro (lo tiene otro)", c, 1);
+    while (__atomic_exchange_n(c, 1, __ATOMIC_ACQUIRE)) sched_yield();
+    NT_ESPERA_FIN();
+}
 static MS KIRQL KeAcquireSpinLockRaiseToDpc(ULONG_PTR *c) { KIRQL a = irql_; nt_pon_irql(2); nt_toma(c); return a; }
 static MS void KeReleaseSpinLock(ULONG_PTR *c, KIRQL q) { __atomic_store_n(c, 0, __ATOMIC_RELEASE); nt_pon_irql(q); }
 static MS void KeAcquireSpinLockAtDpcLevel(ULONG_PTR *c) { nt_toma(c); }

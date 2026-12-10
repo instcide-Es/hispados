@@ -53,6 +53,20 @@ const char *ntio_cual(PVOID o);
 int   ntio_pnp_nombre(unsigned n, PVOID *archivo, PVOID *aparato);
 const char *nt_cual(PVOID o);                           /* qué objeto de los nuestros es (para decirlo) */
 void  nt_toma(ULONG_PTR *c);
+/* Los hilos en los que corre código del driver, apuntados para poder decir, si un paso no acaba, dónde está cada uno:
+ * qué es, su IRQL, si tiene «el procesador» o lo espera, y a qué está esperando (y desde dónde del driver). */
+struct nt_hilo_dato {
+    pthread_t t; int tid; const char *clase;
+    volatile int irql, cpu;                     /* cpu: 0 no, 1 lo espera, 2 lo tiene */
+    volatile const char *espera; volatile PVOID espera_que; volatile int espera_sin_plazo; volatile unsigned long long espera_desde;
+    volatile PVOID espera_vuelta;               /* la dirección del driver desde la que se llamó */
+};
+extern __thread struct nt_hilo_dato *nt_yo;
+void  nt_hilo_clase(const char *clase);         /* dice qué hilo es este (tras nt_hilo_prepara) */
+void  nt_hilos_dice(void);                      /* dónde está cada hilo, ahora */
+#define NT_ESPERA(que_es, objeto, sin_plazo) do { if (nt_yo) { nt_yo->espera_que = (PVOID)(objeto); nt_yo->espera_sin_plazo = (sin_plazo); \
+    nt_yo->espera_vuelta = __builtin_return_address(0); nt_yo->espera_desde = nt_tiempo_100ns(); nt_yo->espera = (que_es); } } while (0)
+#define NT_ESPERA_FIN() do { if (nt_yo) nt_yo->espera = NULL; } while (0)
 size_t wlargo(const WCHAR *w);
 void  de_u(char *d, size_t cabe, const UNICODE_STRING *u);
 LONGLONG nt_ahora_1601(void);                           /* la hora, en unidades de 100 ns desde 1601 */

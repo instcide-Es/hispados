@@ -129,7 +129,7 @@ static struct dpc *dpc_pri, *dpc_ult; static int dpc_corre, dpc_hilo_va;
 static char dpc_marca;                                  /* su dirección en «datos» = está en la cola */
 static void *dpc_hilo(void *x)
 {
-    nt_hilo_prepara();
+    nt_hilo_prepara(); nt_hilo_clase("el de los DPC (KeInsertQueueDpc)");
     pthread_mutex_lock(&dpc_m);
     for (;;) {
         while (!dpc_pri) { pthread_cond_broadcast(&dpc_vacio); pthread_cond_wait(&dpc_c, &dpc_m); }
@@ -172,9 +172,11 @@ static MS void KeSetImportanceDpc(struct dpc *d, int imp) { }
 void nt2_espera_dpc(void)
 {
     if (irql_ >= 2) return;                             /* desde un DPC no se puede esperar a los DPC */
+    NT_ESPERA("KeFlushQueuedDpcs (a que acaben los DPC en cola)", NULL, 1);
     pthread_mutex_lock(&dpc_m);
     while (dpc_pri || dpc_corre) pthread_cond_wait(&dpc_vacio, &dpc_m);
     pthread_mutex_unlock(&dpc_m);
+    NT_ESPERA_FIN();
 }
 
 /* ---- los relojes (KTIMER): la lista de los armados y un hilo ---- */
@@ -185,7 +187,7 @@ static void rel_quita(struct reloj *r)
 { for (int i = 0; i < rel_n; i++) if (rel[i] == r) { rel[i] = rel[--rel_n]; break; } r->c.r2 = 0; }
 static void *rel_hilo(void *x)
 {
-    nt_hilo_prepara();
+    nt_hilo_prepara(); nt_hilo_clase("el de los relojes (KeSetTimer)");
     pthread_mutex_lock(&rel_m);
     for (;;) {
         ULONGLONG ahora = nt_tiempo_100ns(), prox = ~0ull; struct reloj *toca = NULL;
@@ -254,7 +256,7 @@ static pthread_cond_t tra_c = PTHREAD_COND_INITIALIZER;
 static struct trabajo *tra_pri, *tra_ult; static int tra_hilos;
 static void *tra_hilo(void *x)
 {
-    nt_hilo_prepara();
+    nt_hilo_prepara(); nt_hilo_clase("uno de los de trabajos en cola (IoQueueWorkItem)");
     pthread_mutex_lock(&tra_m);
     for (;;) {
         while (!tra_pri) pthread_cond_wait(&tra_c, &tra_m);
@@ -315,6 +317,7 @@ static MS NTSTATUS KeWaitForMultipleObjects(ULONG n, PVOID *o, int clase, int ra
     NTSTATUS r = STATUS_TIMEOUT; struct timespec hasta;
     if (!n || n > 64) return STATUS_INVALID_PARAMETER;
     if (plazo) ob_fecha(&hasta, plazo);
+    NT_ESPERA("KeWaitForMultipleObjects (el primero)", o[0], !plazo);
     pthread_mutex_lock(&ob_m);
     for (;;) {
         int listos = 0, uno = -1;
@@ -332,6 +335,7 @@ static MS NTSTATUS KeWaitForMultipleObjects(ULONG n, PVOID *o, int clase, int ra
         }
     }
     pthread_mutex_unlock(&ob_m);
+    NT_ESPERA_FIN();
     return r;
 }
 
@@ -339,10 +343,12 @@ static MS NTSTATUS KeWaitForMultipleObjects(ULONG n, PVOID *o, int clase, int ra
 struct fmutex { LONG cuenta; ULONG r_; PVOID dueno; ULONG disputas; ULONG r2; KEVENT suceso; ULONG irql_antes; ULONG r3; };   /* 56 */
 static void fm_toma(struct fmutex *m)
 {
+    NT_ESPERA("un cerrojo rápido (fast o guarded mutex)", m, 1);
     pthread_mutex_lock(&ob_m);
     while (m->cuenta != 1) pthread_cond_wait(&ob_c, &ob_m);
     m->cuenta = 0; m->dueno = nt_hilo_actual();
     pthread_mutex_unlock(&ob_m);
+    NT_ESPERA_FIN();
 }
 static void fm_suelta(struct fmutex *m)
 { pthread_mutex_lock(&ob_m); m->cuenta = 1; m->dueno = NULL; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); }
@@ -363,6 +369,7 @@ static MS NTSTATUS ExDeleteResourceLite(struct recurso *r) { r->marca = 0; retur
 static MS BOOLEAN ExAcquireResourceExclusiveLite(struct recurso *r, BOOLEAN espera)
 {
     PVOID yo = nt_hilo_actual(); BOOLEAN bien = 1;
+    NT_ESPERA("un recurso (ERESOURCE), para él solo", r, 1);
     pthread_mutex_lock(&ob_m);
     while (!((r->escritor == 0 && r->lectores == 0) || r->dueno == yo)) {
         if (!espera) { bien = 0; break; }
@@ -370,11 +377,13 @@ static MS BOOLEAN ExAcquireResourceExclusiveLite(struct recurso *r, BOOLEAN espe
     }
     if (bien) { r->escritor++; r->dueno = yo; }
     pthread_mutex_unlock(&ob_m);
+    NT_ESPERA_FIN();
     return bien;
 }
 static MS BOOLEAN ExAcquireResourceSharedLite(struct recurso *r, BOOLEAN espera)
 {
     PVOID yo = nt_hilo_actual(); BOOLEAN bien = 1;
+    NT_ESPERA("un recurso (ERESOURCE), compartido", r, 1);
     pthread_mutex_lock(&ob_m);
     while (r->escritor && r->dueno != yo) {
         if (!espera) { bien = 0; break; }
@@ -382,6 +391,7 @@ static MS BOOLEAN ExAcquireResourceSharedLite(struct recurso *r, BOOLEAN espera)
     }
     if (bien) { if (r->escritor) r->escritor++; else r->lectores++; }
     pthread_mutex_unlock(&ob_m);
+    NT_ESPERA_FIN();
     return bien;
 }
 static MS void ExReleaseResourceLite(struct recurso *r)

@@ -219,7 +219,7 @@ static volatile int dpc_pide, vigila, int_veces, dpc_veces;
 static pthread_t vigia_t;
 static void *vigia(void *x)
 {
-    nt_hilo_prepara();
+    nt_hilo_prepara(); nt_hilo_clase("el de dxgkrnl que llama a su rutina de interrupción cada milisegundo, y a su DPC");
     while (vigila) {
         usleep(1000);
         if (!ctx || !dd.f[D_InterruptRoutine]) continue;
@@ -243,8 +243,10 @@ static void *vigia(void *x)
 }
 void dx_espera_dpc(void)
 {
+    NT_ESPERA("KeFlushQueuedDpcs (a que acabe el DPC de dxgkrnl)", NULL, 0);
     for (int i = 0; i < 2000 && dpc_pide; i++) usleep(500);
     pthread_mutex_lock(&dpc_m); pthread_mutex_unlock(&dpc_m);
+    NT_ESPERA_FIN();
 }
 
 /* ---- lo que el driver nos llama (DxgkCb*) ---- */
@@ -476,6 +478,14 @@ static void *pr_hilo_alto(void *x)
     nt_pon_irql(2); pr_dentro = 1; usleep(60000); pr_dentro = 2; nt_pon_irql(0);
     return NULL;
 }
+/* (wddmd --prueba) un hilo que espera un suceso sin plazo: para ver que «dónde está cada hilo» lo dice */
+static KEVENT pr_suceso; static struct nt_hilo_dato *pr_dato;
+static void *pr_hilo_espera(void *x)
+{
+    nt_hilo_prepara(); nt_hilo_clase("el de la prueba, que espera un suceso"); pr_dato = nt_yo;
+    KeWaitForSingleObject(&pr_suceso, 0, 0, 0, NULL);
+    return NULL;
+}
 /* (wddmd --prueba) lo de arriba, sin driver: con una arena de mentira de física conocida */
 static FISICA pr_fisica(const void *v) { return 0x19C00000ull + (FISICA)((const unsigned char *)v - maq->arena); }
 int dx_prueba(void)
@@ -512,6 +522,16 @@ int dx_prueba(void)
         nt_pon_irql(2); int visto = pr_dentro; nt_pon_irql(5); nt_pon_irql(2); nt_pon_irql(0); nt_pon_irql(0);
         pthread_join(t, NULL);
         MIRA(visto == 2 && nt_irql() == 0, "un solo procesador: mientras un hilo está con el IRQL en 2, otro que sube a 2 espera a que baje");
+    }
+    {   /* si un paso no acaba: dónde está cada hilo */
+        MS void (*inicia)(KEVENT *, int, BOOLEAN) = nt_busca("ntoskrnl.exe", "KeInitializeEvent");
+        if (inicia) inicia(&pr_suceso, T_AVISO, 0);
+        pthread_t t; pthread_create(&t, NULL, pr_hilo_espera, NULL);
+        for (int k = 0; k < 400 && !(pr_dato && pr_dato->espera); k++) usleep(500);
+        int espera = pr_dato && pr_dato->espera && pr_dato->espera_que == (PVOID)&pr_suceso && pr_dato->espera_sin_plazo;
+        nt_hilos_dice();
+        KeSetEvent(&pr_suceso, 0, 0); pthread_join(t, NULL);
+        MIRA(espera && pr_dato && !pr_dato->espera, "si un paso no acaba: de cada hilo se sabe a qué espera (un suceso, sin plazo) y deja de esperar cuando llega");
     }
     {   /* la lista de módulos (la información de la clase 11): primero sin sitio, luego con lo que hace falta */
         MS NTSTATUS (*pide)(int, unsigned char *, ULONG, ULONG *) = nt_busca("ntoskrnl.exe", "ZwQuerySystemInformation");
@@ -836,9 +856,14 @@ int wd_completo(struct imagen *im, const char *servicio, const char *inf)
         wd_di("StartDevice: %08X", (unsigned)r);
         return -1;
     }
-    wd_di("StartDevice: bien; %u fuente(s) de imagen, %u salida(s)", n_fuentes, n_hijos);
-    snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: bien; StartDevice: bien; %s%s; %u fuente(s) de imagen, %u salida(s)",
-             *nombre ? nombre : "(la tarjeta no ha dicho su nombre)", mem, n_fuentes, n_hijos);
+    /* Sin fuentes de imagen ni salidas: no es un fallo. En un portátil con dos gráficas (Optimus) la pantalla y los
+     * conectores van por la gráfica de Intel; la de NVIDIA no tiene ninguna salida (es un aparato PCI de la clase
+     * 0302, «3D», no 0300, «de pantalla», y en ACPI no tiene _DOD ni aparatos de salida dentro): solo calcula, y lo
+     * calculado lo enseña la otra. */
+    const char *sin = !n_fuentes && !n_hijos ? " (lo normal en un portátil con dos gráficas: la pantalla va por la de Intel; esta tarjeta no tiene salidas, solo calcula)" : "";
+    wd_di("StartDevice: bien; %u fuente(s) de imagen, %u salida(s)%s", n_fuentes, n_hijos, sin);
+    snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: bien; StartDevice: bien; %s%s; %u fuente(s) de imagen, %u salida(s)%s",
+             *nombre ? nombre : "(la tarjeta no ha dicho su nombre)", mem, n_fuentes, n_hijos, sin);
     wd_guarda();
     /* las salidas, si las dice */
     wd_paso = "QueryChildRelations";

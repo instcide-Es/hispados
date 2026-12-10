@@ -90,7 +90,7 @@ if [ -n "$DRV" ]; then
     if [ -n "${PROGS_DE:-}" ]; then cp "$PROGS_DE"/* "$P/"; else "$N64/programas/hazlos.sh" "$P" > "$T/hazlos.txt" 2>&1 || ko "hazlos.sh no hace los programas"; fi
     cp "$DRV/viogpudo.sys" "$P/VIOGPUDO.SYS"; cp "$DRV/viogpudo.inf" "$P/VIOGPUDO.INF"
     [ -f "$P/ACPICA64.BIN" ] || ko "falta ACPICA64.BIN entre los programas"
-    LINEA="apagar sinpruebas escribir ordenes sincasa wddm=viogpudo,acpi"
+    LINEA="apagar sinpruebas escribir ordenes sincasa wddm=viogpudo,acpi,hilos"
     if ! PROGS_DE="$P" NUCLEO_DE="${NUCLEO_DE:-}" BIOS=1 "$N64/imagen.sh" "$T/img" prueba "$LINEA" > "$T/imagen.txt" 2>&1; then
         ko "imagen.sh no hace la imagen: $(tail -2 "$T/imagen.txt" | paste -sd ' ')"; echo "RESULTADO: $BIEN bien, $MAL mal"; exit 1
     fi
@@ -135,6 +135,11 @@ if [ -n "$DRV" ]; then
         || ko "lo que no se deja: $(p '_INI') | $(p 'un método de otro') | $(p '_DSM mal')"
     hay '^wddm: StartDevice: bien; 1 fuente(s) de imagen, 1 salida(s)$' && hay '^wddm: LISTO ' && ok "y el driver de la gráfica virtual arranca igual que antes (sin pedir nada a ACPI)" \
         || ko "el driver no arranca: $(serie | grep '^wddm: ' | tail -2 | paste -sd '|' | cut -c1-250)"
+    # (lo que se dice si un paso no acaba: dónde está cada hilo; aquí, con el driver ya en marcha)
+    hay '^wddm:   los [0-9]* hilos en los que corre el driver, ahora:$' && hay '^wddm:     - el del arranque (el que llama al driver' && hay '^wddm:     - el de dxgkrnl que llama a su rutina de interrupción' \
+        && hay '^wddm:       ahora mismo está en ' \
+        && ok "dónde está cada hilo (lo que se dice si un paso no acaba): $(serie | grep -c '^wddm:     - ') hilos con su nombre, su IRQL y a qué esperan; $(serie | grep -c '^wddm:       ahora mismo está en ') contestan a «dime dónde estás» dentro de Hispa-64" \
+        || ko "dónde está cada hilo: $(serie | grep -A8 'hilos en los que corre' | cut -c1-120 | paste -sd '|')"
     hay 'parado\|PARADO' && ko "algo se ha parado: $(serie | grep -m1 'parado\|PARADO' | cut -c1-200)"
     fin
 fi

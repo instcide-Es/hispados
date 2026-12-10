@@ -460,7 +460,7 @@ static MS void ObDereferenceObjectDeferDelete(PVOID o) { }
 static struct { MS BOOLEAN (*rutina)(PVOID, PVOID); PVOID ctx; char objeto[64]; } ints[4]; static int n_ints, ints_va;
 static void *ints_hilo(void *x)
 {
-    nt_hilo_prepara();
+    nt_hilo_prepara(); nt_hilo_clase("el de las interrupciones conectadas por el driver (IoConnectInterrupt)");
     for (;;) {
         usleep(1000);
         for (int i = 0; i < n_ints; i++) if (ints[i].rutina) { KIRQL a = irql_; nt_pon_irql(5); ints[i].rutina(ints[i].objeto, ints[i].ctx); nt_pon_irql(a); }
