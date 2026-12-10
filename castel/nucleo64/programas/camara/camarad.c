@@ -72,6 +72,8 @@ static struct cam_juntador junta;
 static uint8_t *sitio[2], *ultima;  /* los dos del juntador y la última entera, lista para darse */
 static uint32_t cabe_trama, ultima_n, ultima_num, rotas;
 static uint64_t ultima_ns;
+static uint64_t ritmo_t0;           /* para decir las imágenes por segundo que da de verdad: desde cuándo */
+static uint32_t ritmo_n0;           /* y cuántas llevaba */
 static int clientes;
 
 static void dice(const char *f, ...)
@@ -160,6 +162,28 @@ static long control(int tipo, int peticion, int valor, int indice, uint8_t *d, i
     return SC(SYS_CAM_CONTROL, 0 | tipo << 8 | peticion << 16, (long)((uint64_t)(uint16_t)valor | (uint64_t)(uint16_t)indice << 16 | (uint64_t)n << 32), (long)d);
 }
 
+/* Con poca luz [UVC 1.1, 4.2.2.1.3, «Auto-Exposure Priority»]: con la exposición automática, la cámara puede
+ * alargar la de cada imagen para que se vea más clara, y entonces da menos por segundo de las que dijo (la del
+ * ASUS GL553VD, de noche, 7,5 en vez de 30: la prueba Camara-1); o dejar el ritmo como está y que la imagen
+ * salga más oscura. Lo elige quien la usa: que 1, más clara; 0, más fluida; 2, solo preguntar. Lo que queda (1
+ * o 0), o -1 si la cámara no tiene ese mando. (Con m) */
+#define CT_AE_PRIORIDAD 0x03
+static int poca_luz(int que)
+{
+    uint8_t b[4] = { 0 };
+    int indice;
+    if (!hay_camara || !cam.terminal_camara || !(cam.mandos_camara & 4)) return -1;
+    indice = cam.terminal_camara << 8 | info.control;
+    if (que == 0 || que == 1) {
+        b[0] = (uint8_t)que;
+        if (control(0x21, 0x01, CT_AE_PRIORIDAD << 8, indice, b, 1) < 0) dice("la cámara no acepta la prioridad de exposición %d", que);
+    }
+    b[0] = 0;
+    if (control(0xA1, 0x81, CT_AE_PRIORIDAD << 8, indice, b, 1) < 1) return -1;
+    if (que == 0 || que == 1) dice("con poca luz: %s (prioridad de exposición %u)", b[0] ? "más clara, aunque dé menos imágenes por segundo" : "más fluida, aunque se vea más oscura", b[0]);
+    return b[0] ? 1 : 0;
+}
+
 /* el compañero de USB 3 del extremo de esa variante: la ráfaga, el
  * multiplicador y los octetos por intervalo (0 si no lo hay) */
 static void companero(uint8_t interfaz, uint8_t variante, uint8_t extremo, unsigned *rafaga, unsigned *mult, unsigned *octetos)
@@ -219,8 +243,11 @@ static void *recoge(void *nada)
             /* cada 5 s, cómo va (para el taller) */
             dicho_ns = ns();
             pthread_mutex_lock(&m);
-            dice("  va: %u tramas buenas, %u rotas; %u paquetes (%u vacíos, %u con la cabecera mal, %u con error); tramas cortas %u, largas %u", ultima_num, rotas,
-                 junta.cuenta.paquetes, junta.cuenta.vacios, junta.cuenta.cabeceras_malas, junta.cuenta.con_error, junta.cuenta.cortas, junta.cuenta.largas);
+            unsigned dec = ritmo_t0 && dicho_ns > ritmo_t0 ? (unsigned)((uint64_t)(ultima_num - ritmo_n0) * 10000000000ull / (dicho_ns - ritmo_t0)) : 0;
+            dice("  va: %u tramas buenas, %u rotas; %u paquetes (%u vacíos, %u con la cabecera mal, %u con error); tramas cortas %u, largas %u; %u,%u por segundo (dijo %u)",
+                 ultima_num, rotas, junta.cuenta.paquetes, junta.cuenta.vacios, junta.cuenta.cabeceras_malas, junta.cuenta.con_error, junta.cuenta.cortas,
+                 junta.cuenta.largas, dec / 10, dec % 10, modo.por_segundo);
+            ritmo_t0 = dicho_ns; ritmo_n0 = ultima_num;
             pthread_mutex_unlock(&m);
         }
         pthread_mutex_lock(&m);
@@ -402,6 +429,13 @@ static int enciende(int fd, uint32_t ancho, uint32_t alto, uint32_t por_segundo,
          modo.ancho, modo.alto, modo.por_segundo, es_granel ? "a granel" : "isócrono", es_granel ? dicho.paquete_max : c->octetos, es_granel ? "envío" : "microtrama");
     dice("  la cámara pide %u octetos por microtrama y da tramas de hasta %u; camino: variante %u, extremo %02X, paquete %04X, intervalo %u (USB 3: ráfaga %u, mult %u, %u)",
          dicho.paquete_max, dicho.trama_max, c->variante, c->extremo, c->paquete, c->intervalo, rafaga, mult, octetos);
+    {
+        int luz = poca_luz(2);
+        dice("  con poca luz: %s (el terminal de la cámara, %u; sus mandos, %06X)",
+             luz < 0 ? "la cámara no deja elegir" : luz ? "la cámara baja el ritmo para dar más luz a cada imagen (prioridad de exposición 1)" : "la cámara no baja el ritmo (prioridad de exposición 0)",
+             cam.terminal_camara, cam.mandos_camara);
+    }
+    ritmo_t0 = ns(); ritmo_n0 = 0;
     return CE_BIEN;
 }
 
@@ -476,6 +510,17 @@ static void *atiende(void *arg)
             if (dueno == fd) apaga("lo pide el programa");
             pthread_mutex_unlock(&m);
             if (responde(fd, p.orden, CE_BIEN, NULL, 0, NULL, 0)) goto fuera;
+        } else if (p.orden == CO_POCA_LUZ) {
+            uint32_t v = 0;
+            int r = CE_APAGADA;
+            pthread_mutex_lock(&m);
+            if (dueno == fd && encendida) {
+                int luz = poca_luz(p.a > 2 ? 2 : (int)p.a);
+                r = luz < 0 ? CE_PEDIDO : CE_BIEN;
+                v = luz > 0;
+            }
+            pthread_mutex_unlock(&m);
+            if (responde(fd, p.orden, r, &v, r == CE_BIEN ? sizeof v : 0, NULL, 0)) goto fuera;
         } else if (p.orden == CO_TRAMA) {
             struct cs_trama t;
             struct timespec hasta;

@@ -182,6 +182,7 @@ static int logica(void)
     haz_descriptor();
     /* 1. el descriptor */
     comprueba(cam_lee_descriptor(des, ndes, &c) == 5 && c.n_modos == 5 && !c.modos_fuera && !c.caminos_fuera, "en el descriptor de la cámara hay cinco modos");
+    comprueba(c.terminal_camara == 1 && c.mandos_camara == 0x0E, "y el terminal de la cámara, con sus mandos (el modo, la prioridad y el tiempo de exposición)");
     comprueba(c.version == 0x0110 && c.hay_control && c.interfaz_control == 0, "UVC 1.10, con el control en la interfaz 0");
     const struct cam_modo *m = c.modos;
     comprueba(m[0].clase == CAM_MJPEG && m[1].clase == CAM_MJPEG && m[2].clase == CAM_MJPEG && m[3].clase == CAM_CRUDO && m[4].clase == CAM_CRUDO

@@ -29,6 +29,8 @@ static void lleva_a(uint8_t *a, const uint8_t *de, size_t n)
 #define SUB_CONTROL 1
 #define SUB_VIDEO 2
 #define VC_CABECERA 0x01
+#define VC_TERMINAL_ENTRADA 0x02
+#define TT_CAMARA 0x0201
 #define VS_FORMATO_CRUDO 0x04
 #define VS_TAMANO_CRUDO 0x05
 #define VS_FORMATO_MJPEG 0x06
@@ -127,6 +129,12 @@ int cam_lee_descriptor(const uint8_t *d, size_t n, struct cam_camara *c)
             }
         } else if (tipo == D_DE_CLASE && largo >= 3 && l.video == SUB_CONTROL) {
             if (p[2] == VC_CABECERA && largo >= 5 && !c->version) c->version = (uint16_t)de16(p + 3);
+            else if (p[2] == VC_TERMINAL_ENTRADA && largo >= 15 && de16(p + 4) == TT_CAMARA && !c->terminal_camara && p[3]) {
+                /* [3.7.2.3] bControlSize octetos de bmControls desde el 15 */
+                uint32_t k, n_m = p[14];
+                c->terminal_camara = p[3];
+                for (k = 0; k < n_m && k < 4 && 15 + k < largo; k++) c->mandos_camara |= (uint32_t)p[15 + k] << (8 * k);
+            }
         } else if (tipo == D_DE_CLASE && largo >= 3 && l.video == SUB_VIDEO) {
             uint8_t subtipo = p[2];
             if (subtipo == VS_FORMATO_CRUDO || subtipo == VS_FORMATO_MJPEG) formato_nuevo(&l, p, largo, subtipo);

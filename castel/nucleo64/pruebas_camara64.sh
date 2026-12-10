@@ -20,7 +20,8 @@
 #      llegan iguales que salieron (su CRC-32); con tramas malas y sin
 #      interrupciones; a granel; apagarla y volverla a encender; un programa
 #      que acaba sin apagarla (la apaga el sistema); sucesos perdidos (el
-#      flujo se repone); desenchufarla a media faena y enchufar otra en
+#      flujo se repone); con poca luz (la cámara da menos imágenes de las
+#      que dijo: se le pide más fluida); desenchufarla a media faena y enchufar otra en
 #      caliente, y suspender (S3) con la cámara encendida (por el monitor
 #      de QEMU); y LA INTIMIDAD: sin el
 #      permiso del usuario la cámara no se enciende (lo dice la propia
@@ -84,7 +85,9 @@ tramas_bien() {   # ARCHIVO -> «N» si todas son de las buenas; «MAL ...» si 
   done < <(sed -n 's/^.*trama [0-9]*: [0-9]* octetos, suma \([0-9A-F]*\)$/\1/p' "$1")
   echo "$n"
 }
-# el .AVI por dentro: RIFF/AVI, MJPG, tantas imágenes, cada una un JPEG entero, y el índice que las señala
+# el .AVI por dentro: RIFF/AVI, MJPG, tantas casillas (cada una, un JPEG entero o, vacía, «sigue la de antes»: las
+# que deja la Cámara cuando la cámara da menos imágenes de las que dijo) y el índice que las señala. Dice las que
+# llevan imagen, el ancho y el alto
 mira_avi() { python3 -I -c '
 import struct, sys
 d = open(sys.argv[1], "rb").read()
@@ -92,17 +95,18 @@ assert d[:4] == b"RIFF" and d[8:12] == b"AVI " and struct.unpack_from("<I", d, 4
 assert d[112:116] == b"MJPG" and d[188:192] == b"MJPG", "MJPG"
 n = struct.unpack_from("<I", d, 48)[0]
 movi = d.index(b"movi", 200)
-o, k = movi + 4, 0
+o, k, llenas = movi + 4, 0, 0
 while d[o:o + 4] == b"00dc":
     l = struct.unpack_from("<I", d, o + 4)[0]
-    assert d[o + 8:o + 10] == b"\xff\xd8" and d[o + 8 + l - 2:o + 8 + l] == b"\xff\xd9", "una imagen que no es un JPEG entero"
-    o += 8 + l + (l & 1); k += 1
+    assert l == 0 or (d[o + 8:o + 10] == b"\xff\xd8" and d[o + 8 + l - 2:o + 8 + l] == b"\xff\xd9"), "una imagen que no es un JPEG entero"
+    assert l or k, "la primera casilla, vacía"
+    o += 8 + l + (l & 1); k += 1; llenas += l != 0
 assert d[o:o + 4] == b"idx1" and struct.unpack_from("<I", d, o + 4)[0] == 16 * n, "el índice"
 for i in range(n):
     donde, largo = struct.unpack_from("<II", d, o + 8 + 16 * i + 8)
     assert d[movi + donde:movi + donde + 4] == b"00dc" and struct.unpack_from("<I", d, movi + donde + 4)[0] == largo, "el índice no señala la imagen"
 assert k == n and o + 8 + 16 * n == len(d), "las cuentas"
-print(n, struct.unpack_from("<I", d, 64)[0], struct.unpack_from("<I", d, 68)[0])' "$1" 2>&1; }
+print(llenas, struct.unpack_from("<I", d, 64)[0], struct.unpack_from("<I", d, 68)[0])' "$1" 2>&1; }
 # (una carpeta nueva en cada pasada: nada de antes)
 E2=$(mktemp -d "$T/servicio.XXXXXX")
 mkdir -p "$E2/tramas"
@@ -204,6 +208,14 @@ v=$([ -n "$fv" ] && mira_avi "$fv")
 case " $SUMAS " in *" $s1 "*) x=1 ;; *) x=0 ;; esac
 if [ $x = 1 ] && grep -q "^[1-9][0-9]* 640 480$" <<< "$v"; then ok "(Linux) lo que deja la Cámara: en Imágenes, una foto que es una imagen de la cámara; en Vídeos, un .AVI bien hecho de $(cut -d' ' -f1 <<< "$v") imágenes"
 else ko "(Linux) lo que deja la Cámara: la foto «$fj» ($s1), el vídeo «$fv» ($(tail -1 <<< "$v" | cut -c1-120))"; fi
+# (el vídeo de la Cámara va a 30 casillas por segundo, cada imagen en la de su momento y las de en medio vacías:
+# que otro programa lo entienda igual)
+if command -v ffprobe > /dev/null && command -v ffmpeg > /dev/null && [ -n "$fv" ]; then
+  f=$(ffprobe -v error -show_entries stream=codec_name,width,height,avg_frame_rate -of csv=p=0 "$fv" 2>&1 | head -1)
+  if [ "$f" = "mjpeg,640,480,30/1" ] && ffmpeg -v error -i "$fv" -f null - > "$E2/ffmpeg3.txt" 2>&1 && [ ! -s "$E2/ffmpeg3.txt" ]; then
+    ok "(Linux) el vídeo de la Cámara, con ffprobe y ffmpeg: mjpeg, 640 x 480, a 30 por segundo, y se descomprime sin una queja (con sus casillas vacías)"
+  else ko "(Linux) ffprobe o ffmpeg con el vídeo de la Cámara: $f $(head -2 "$E2/ffmpeg3.txt" 2> /dev/null | cut -c1-200 | paste -sd '|')"; fi
+fi
 # g) una cámara sin MJPEG (o si se le pide): el vídeo sin comprimir (YUY2), por el servicio y por la ventana
 servicio crudo
 timeout 120 "$A/bin/MCAMSRV" ver 5 crudo > "$E2/crudo.txt" 2>&1; c=$?
@@ -379,6 +391,20 @@ if [ "$n" = 30 ] && grep -q "^MCAMSRV ver: todo bien (30 tramas" "$s" && { grep 
   ok "(QEMU) con 300 sucesos del flujo perdidos a propósito (como con el anillo de sucesos lleno): el flujo no se queda atascado, se repone ($(grep -o 'repuesto [0-9]* veces' "$s" | head -1)) y llegan 30 tramas buenas ($(sed -n 's/^MCAMSRV ver: todo bien (30 tramas, \([0-9]* rotas\), la primera a los \([0-9]* ms\).*/\1; la primera, a los \2/p' "$s"))"
 else ko "(QEMU) con sucesos perdidos ($n buenas): $(grep -E '^MAL|^MCAMSRV ver|^Cámara: el flujo|^Sistema parado' "$s" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 en_orden f "sucesos perdidos"
+
+# i) con poca luz (la prueba Camara-1 en el ASUS GL553VD: 7,5 imágenes por segundo en vez de 30): la cámara de
+#    mentira hace lo que las de verdad («--poca-luz»: con la prioridad de exposición a 1, que es lo de serie, da la
+#    cuarta parte de las que dijo); se le pide más fluida y da todas; y otra vez más clara
+mkdir -p "$Q/i"
+printf 'MCAMSRV luz\nMCAMSRV estado\n' > "$Q/i/RED.PRB"
+vuelta i 2 "apagar sinmusl camara=permitida" "--poca-luz"
+s=$Q/i.serie.txt
+read -r lc lf lo <<< "$(sed -n 's/^.*MCAMSRV luz: dijo 30 por segundo; más clara, \([0-9]*\),[0-9]; más fluida, \([0-9]*\),[0-9]; más clara otra vez, \([0-9]*\),[0-9]$/\1 \2 \3/p' "$s")"
+if grep -q "MCAMSRV luz: todo bien" "$s" && [ "${lc:-99}" -ge 5 ] && [ "${lc:-99}" -le 9 ] && [ "${lf:-0}" -ge 22 ] && [ "${lf:-0}" -le 31 ] && [ "${lo:-99}" -ge 5 ] && [ "${lo:-99}" -le 9 ] \
+   && grep -q "PRIORIDAD de exposición 0" "$Q/i.camara.txt" && grep -q "PRIORIDAD de exposición 1" "$Q/i.camara.txt" && grep -q "con poca luz: la cámara baja el ritmo" "$s"; then
+  ok "(QEMU) con poca luz: de serie la cámara da $lc imágenes por segundo de las 30 que dijo (y el servicio lo dice); se le pide más fluida (la prioridad de exposición, a 0) y da $lf; más clara otra vez, $lo"
+else ko "(QEMU) con poca luz ($lc, $lf, $lo): $(grep -E 'MAL|MCAMSRV luz|con poca luz|^Sistema parado' "$s" | head -5 | cut -c1-200 | paste -sd '|'); la cámara: $(grep -c PRIORIDAD "$Q/i.camara.txt") cambios"; fi
+en_orden i "con poca luz"
 
 # g) desenchufarla a media faena y volverla a enchufar (por el monitor de QEMU): se apaga sola, el programa se
 #    entera, nada se queda colgado, y la de después funciona sin volver a arrancar nada

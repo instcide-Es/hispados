@@ -14,7 +14,11 @@ static void p16(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v 
 static void cabecera(const struct avi *a, uint8_t *c, uint64_t dura_us, uint32_t movi, uint32_t total)
 {
     uint32_t us = 33333, ritmo = 30000;         /* (por imagen; y las imágenes por cada 1.000 segundos) */
-    if (a->tramas && dura_us) {
+    if (a->ritmo) {
+        /* (un ritmo fijo: cada imagen, en su casilla; las casillas sin imagen, trozos vacíos) */
+        ritmo = a->ritmo < 100 ? 100 : a->ritmo > 1000000 ? 1000000 : a->ritmo;
+        us = (uint32_t)(1000000000ull / ritmo);
+    } else if (a->tramas && dura_us) {
         uint64_t x = dura_us / a->tramas;
         us = x < 1000 ? 1000 : x > 10000000 ? 10000000 : (uint32_t)x;
         x = (uint64_t)a->tramas * 1000000000ull / dura_us;
@@ -51,15 +55,18 @@ static void cabecera(const struct avi *a, uint8_t *c, uint64_t dura_us, uint32_t
     memcpy(c + 212, "LIST", 4); p32(c + 216, movi); memcpy(c + 220, "movi", 4);
 }
 
-int avi_empieza(struct avi *a, const char *ruta, uint32_t ancho, uint32_t alto)
+int avi_empieza(struct avi *a, const char *ruta, uint32_t ancho, uint32_t alto, uint32_t ritmo)
 {
     uint8_t c[CABECERA];
     memset(a, 0, sizeof *a);
-    a->ancho = ancho; a->alto = alto;
+    a->ancho = ancho; a->alto = alto; a->ritmo = ritmo;
     a->f = fopen(ruta, "wb");
     if (!a->f) return -1;
+    /* a trozos grandes: en una memoria USB, muchas escrituras pequeñas son mucho más lentas que pocas grandes */
+    a->saco = malloc(AVI_SACO);
+    if (a->saco) setvbuf(a->f, a->saco, _IOFBF, AVI_SACO);
     cabecera(a, c, 0, 4, CABECERA);
-    if (fwrite(c, 1, CABECERA, a->f) != CABECERA) { fclose(a->f); a->f = NULL; return -1; }
+    if (fwrite(c, 1, CABECERA, a->f) != CABECERA) { fclose(a->f); a->f = NULL; free(a->saco); a->saco = NULL; return -1; }
     a->escrito = CABECERA;
     return 0;
 }
@@ -78,10 +85,11 @@ int avi_trama(struct avi *a, const uint8_t *jpg, uint32_t n)
         a->indice = x; a->cabe = m;
     }
     memcpy(t, "00dc", 4); p32(t + 4, n);
-    if (fwrite(t, 1, 8, a->f) != 8 || fwrite(jpg, 1, n, a->f) != n || (relleno && fputc(0, a->f) == EOF)) { a->mal = 1; return -1; }
+    if (fwrite(t, 1, 8, a->f) != 8 || (n && fwrite(jpg, 1, n, a->f) != n) || (relleno && fputc(0, a->f) == EOF)) { a->mal = 1; return -1; }
     a->indice[2 * a->tramas] = (uint32_t)(a->escrito - (CABECERA - 4));     /* desde la palabra «movi» */
     a->indice[2 * a->tramas + 1] = n;
     a->tramas++;
+    if (n) a->con_imagen++;
     if (n > a->mayor) a->mayor = n;
     a->escrito += 8 + n + relleno;
     return 0;
@@ -97,7 +105,7 @@ int avi_acaba(struct avi *a, uint64_t dura_us)
     memcpy(t, "idx1", 4); p32(t + 4, a->tramas * 16);
     if (bien && fwrite(t, 1, 8, a->f) != 8) bien = 0;
     for (uint32_t i = 0; bien && i < a->tramas; i++) {
-        memcpy(t, "00dc", 4); p32(t + 4, 0x10);     /* AVIIF_KEYFRAME: todas lo son */
+        memcpy(t, "00dc", 4); p32(t + 4, a->indice[2 * i + 1] ? 0x10 : 0);   /* AVIIF_KEYFRAME: todas lo son (las vacías, no) */
         p32(t + 8, a->indice[2 * i]); p32(t + 12, a->indice[2 * i + 1]);
         if (fwrite(t, 1, 16, a->f) != 16) bien = 0;
     }
@@ -105,6 +113,7 @@ int avi_acaba(struct avi *a, uint64_t dura_us)
     if (bien && (fseek(a->f, 0, SEEK_SET) != 0 || fwrite(c, 1, CABECERA, a->f) != CABECERA)) bien = 0;
     if (fclose(a->f) != 0) bien = 0;
     a->f = NULL;
+    free(a->saco); a->saco = NULL;
     free(a->indice); a->indice = NULL; a->cabe = 0;
     return bien ? 0 : -1;
 }

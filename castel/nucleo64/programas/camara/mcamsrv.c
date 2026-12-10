@@ -129,7 +129,7 @@ static int ver(int cuantas, const char *carpeta, unsigned ancho, unsigned alto, 
     }
     if (carpeta) {
         snprintf(ruta, sizeof ruta, "%s/VIDEO.AVI", carpeta);
-        con_avi = en.formato == CF_MJPEG && avi_empieza(&a, ruta, en.ancho, en.alto) == 0;
+        con_avi = en.formato == CF_MJPEG && avi_empieza(&a, ruta, en.ancho, en.alto, 0) == 0;
         comprueba(con_avi || en.formato != CF_MJPEG, "se puede crear VIDEO.AVI");
     }
     while (hechas < cuantas) {
@@ -235,6 +235,64 @@ static int duerme(void)
     return 0;
 }
 
+/* con poca luz: lo que da la cámara con cada elección (más clara, que es lo de serie; más fluida) */
+static unsigned por_segundo_x10(int fd, uint32_t *vista, unsigned ms)
+{
+    struct cs_trama t;
+    uint8_t *d = NULL;
+    uint32_t cabe = 0, n = 0;
+    uint64_t t0 = ns(), primera = 0, ultima = 0;
+    while (ns() - t0 < (uint64_t)ms * 1000000ull) {
+        int r = cam_trama(fd, *vista, 500, &t, &d, &cabe);
+        if (r < 0) break;
+        if (r == 1) {
+            *vista = t.numero;
+            if (!n) primera = t.ns;
+            ultima = t.ns;
+            n++;
+        }
+    }
+    free(d);
+    return n > 1 && ultima > primera ? (unsigned)((uint64_t)(n - 1) * 10000000000ull / (ultima - primera)) : 0;
+}
+
+static int luz(void)
+{
+    struct cs_encendida en;
+    uint32_t l, v = 9, vista = 0;
+    int fd = conecta(), r;
+    unsigned clara, fluida, otra;
+
+    if (fd < 0) { printf("MAL: no está el servicio de la cámara (CAMARAD)\n"); return 1; }
+    comprueba(cam_pide(fd, CO_POCA_LUZ, 2, 0, 0, &v, sizeof v, &l) == CE_APAGADA, "apagada, no se le puede decir nada de la luz");
+    r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, 0, &en, sizeof en, &l);
+    if (r != CE_BIEN) { printf("MAL: no se enciende: %s (%d)\n", cam_error_texto(r), r); return 1; }
+    r = cam_pide(fd, CO_POCA_LUZ, 2, 0, 0, &v, sizeof v, &l);
+    if (r == CE_PEDIDO) {
+        printf("MCAMSRV luz: la cámara no deja elegir (no tiene ese mando)\n");
+        cam_pide(fd, CO_APAGAR, 0, 0, 0, NULL, 0, &l);
+        close(fd);
+        return 0;
+    }
+    comprueba(r == CE_BIEN && l == sizeof v && v == 1, "de serie, con poca luz la cámara prefiere la imagen clara (prioridad de exposición 1)");
+    clara = por_segundo_x10(fd, &vista, 4000);
+    r = cam_pide(fd, CO_POCA_LUZ, 0, 0, 0, &v, sizeof v, &l);
+    comprueba(r == CE_BIEN && l == sizeof v && v == 0, "se le pide más fluida, y lo acepta");
+    por_segundo_x10(fd, &vista, 700);       /* (lo que tarda en cambiar) */
+    fluida = por_segundo_x10(fd, &vista, 4000);
+    r = cam_pide(fd, CO_POCA_LUZ, 1, 0, 0, &v, sizeof v, &l);
+    comprueba(r == CE_BIEN && l == sizeof v && v == 1, "y otra vez más clara");
+    por_segundo_x10(fd, &vista, 700);
+    otra = por_segundo_x10(fd, &vista, 3000);
+    printf("MCAMSRV luz: dijo %u por segundo; más clara, %u,%u; más fluida, %u,%u; más clara otra vez, %u,%u\n", en.por_segundo, clara / 10, clara % 10,
+           fluida / 10, fluida % 10, otra / 10, otra % 10);
+    comprueba(cam_pide(fd, CO_APAGAR, 0, 0, 0, NULL, 0, &l) == CE_BIEN, "se apaga");
+    close(fd);
+    if (mal) return 1;
+    printf("MCAMSRV luz: todo bien\n");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -253,7 +311,8 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "negado")) return negado();
     if (argc >= 2 && !strcmp(argv[1], "estado")) return estado();
     if (argc >= 2 && !strcmp(argv[1], "duerme")) return duerme();
+    if (argc >= 2 && !strcmp(argv[1], "luz")) return luz();
     if (argc >= 3 && !strcmp(argv[1], "espera")) { usleep((useconds_t)atoi(argv[2]) * 1000u); return 0; }
-    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | duerme | estado | espera MS\n");
+    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | duerme | luz | estado | espera MS\n");
     return 2;
 }

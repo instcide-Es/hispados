@@ -66,6 +66,10 @@ class Camara:
         self.tramas = [open(f, 'rb').read() for f in sorted(glob.glob(os.path.join(a.tramas, 't*.sin')))]
         if not self.tramas:
             sys.exit('camara_falsa.py: no hay tramas (t*.sin) en ' + a.tramas)
+        if a.gorda:
+            # tramas tan grandes como las de una cámara de verdad con algo delante (unos 60 KB a 640 x 480): la
+            # misma imagen, con segmentos de comentario (FFFE) detrás del principio (FFD8) hasta «gorda» octetos
+            self.tramas = [self.engorda(t, a.gorda, k) for k, t in enumerate(self.tramas)]
         self.variante = 0
         self.iso = False            # el extremo isócrono está mandando
         self.trato = bytearray(34)  # lo último acordado («probe»)
@@ -77,8 +81,27 @@ class Camara:
         self.paquetes = 0
         self.granel_pide = []       # (id, largo) que esperan datos
         self.vivo = True
+        # con poca luz («--poca-luz»): como las cámaras de verdad, con la prioridad de la exposición automática a 1
+        # (lo de serie) da la cuarta parte de las tramas que dijo; con 0, todas
+        self.prioridad = 1
         # los tamaños del MJPEG y del YUY2 de la cámara de mentira: (formato, tamaño) -> lo más de una trama
         self.maximos = {(1, 1): 1843200, (1, 2): 614400, (1, 3): 153600, (2, 1): 614400, (2, 2): 1843200}
+
+    @staticmethod
+    def engorda(t, hasta, k):
+        if t[:2] != b'\xff\xd8' or len(t) >= hasta:
+            return t
+        falta, relleno = hasta - len(t), b''
+        x = (k * 2654435761 + 12345) & 0xFFFFFFFF
+        while falta > 4:
+            n = min(falta - 4, 65533)
+            cuerpo = bytearray(n)
+            for i in range(0, n, 4):
+                x = (x * 1103515245 + 12345) & 0xFFFFFFFF
+                cuerpo[i:i + 4] = struct.pack('<I', x)[:n - i]
+            relleno += b'\xff\xfe' + struct.pack('>H', n + 2) + bytes(cuerpo)
+            falta -= n + 4
+        return t[:2] + relleno + t[2:]
 
     def apunta(self, *t):
         linea = '%9.3f %s' % (time.monotonic() - self.t0, ' '.join(str(x) for x in t))
@@ -214,12 +237,37 @@ class Camara:
                 resp = b'\x03'
             else:
                 estado = PARADA
+        elif tipo in (0x21, 0xA1) and (indice & 255) == 0 and (indice >> 8) == self.terminal_camara() and (valor >> 8) == 3 and self.terminal_camara():
+            # la prioridad de la exposición automática (el terminal de la cámara, mando 3): un octeto
+            if tipo == 0x21 and peticion == 0x01 and len(datos) >= 1:
+                self.prioridad = 1 if datos[0] else 0
+                self.apunta('PRIORIDAD de exposición', self.prioridad)
+            elif tipo == 0xA1 and peticion in (0x81, 0x87):
+                resp = bytes([self.prioridad if peticion == 0x81 else 1])
+            elif tipo == 0xA1 and peticion == 0x86:
+                resp = b'\x03'
+            else:
+                estado = PARADA
         else:
             # (lo demás, también los mandos de la imagen de la interfaz de control: no se sabe)
             self.apunta('CONTROL sin atender tipo %02x petición %02x valor %04x índice %04x' % (tipo, peticion, valor, indice))
             estado = PARADA
         resp = resp[:largo]
         self.manda(P_CONTROL, struct.pack('<BBBBHHH', extremo, peticion, tipo, estado, valor, indice, len(resp)) + resp, ident)
+
+    def terminal_camara(self):
+        """El número del terminal de entrada de tipo cámara del descriptor, si dice tener la prioridad de la
+        exposición automática (bmControls, bit 2); si no, 0."""
+        o, d = 0, self.conf
+        while o + 2 <= len(d) and d[o] >= 2:
+            if d[o + 1] == 0x24 and d[o] >= 16 and d[o + 2] == 0x02 and d[o + 4] == 0x01 and d[o + 5] == 0x02 and d[o + 14] >= 1 and d[o + 15] & 4:
+                return d[o + 3]
+            o += d[o]
+        return 0
+
+    def periodo(self):
+        lento = 4 if self.a.poca_luz and self.prioridad else 1
+        return lento / self.a.por_segundo
 
     # ---- el vídeo ----
     def siguiente_trama(self):
@@ -253,7 +301,6 @@ class Camara:
     def hilo_iso(self):
         # 8 paquetes por milésima (alta velocidad; 1 en velocidad plena): los de la trama y, si no hay, vacíos
         por_ms = 1 if self.a.plena else 8
-        periodo = 1.0 / self.a.por_segundo
         sig_trama = time.monotonic()
         sig = time.monotonic()
         vacio = struct.pack('<BBH', 0x81, BIEN, 0)
@@ -271,6 +318,7 @@ class Camara:
             sig += 0.001
             if ahora >= sig_trama and not self.cola:
                 self.siguiente_trama()
+                periodo = self.periodo()
                 sig_trama += periodo
                 if ahora - sig_trama > periodo:
                     sig_trama = ahora
@@ -297,7 +345,6 @@ class Camara:
 
     def hilo_granel(self):
         # a granel: cada pedido de QEMU se lleva un envío (la cabecera y hasta «carga» octetos), a su ritmo
-        periodo = 1.0 / self.a.por_segundo
         sig_trama = time.monotonic()
         while self.vivo:
             if not self.granel_pide:
@@ -309,6 +356,7 @@ class Camara:
                     time.sleep(min(0.002, sig_trama - ahora))
                     continue
                 self.siguiente_trama()
+                periodo = self.periodo()
                 sig_trama += periodo
                 if ahora - sig_trama > periodo:
                     sig_trama = ahora
@@ -421,6 +469,9 @@ def main():
     p.add_argument('--carga', type=int, default=3072, help='octetos por microtrama (o por envío a granel) que dice en el trato')
     p.add_argument('--por-segundo', type=float, default=30.0, dest='por_segundo')
     p.add_argument('--granel', action='store_true', help='el vídeo, a granel')
+    p.add_argument('--gorda', type=int, default=0, help='cada trama, de al menos tantos octetos (con comentarios JPEG de relleno)')
+    p.add_argument('--poca-luz', action='store_true', dest='poca_luz',
+                   help='como con poca luz: con la prioridad de exposición a 1 (lo de serie) da la cuarta parte de las tramas')
     p.add_argument('--fallos', action='store_true', help='con tramas malas de vez en cuando')
     p.add_argument('--plena', action='store_true', help='de velocidad plena (USB 1.1)')
     p.add_argument('--verboso', action='store_true')

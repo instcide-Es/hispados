@@ -13,6 +13,12 @@
 #      vez, y solo después del sí.
 #   2. «no»: lo mismo, pero N: la Cámara dice «No se ha dado permiso para
 #      usar la cámara.» (camara-no.png) y la cámara no ha mandado nada.
+#   3. grabar vídeo como en un equipo de verdad (la prueba Camara-1 en el
+#      ASUS GL553VD): la casa en un disco lento (como una memoria USB: pocas
+#      órdenes por segundo), tramas de 60 KB a 30 por segundo, y el ratón
+#      moviéndose todo el rato. El vídeo tiene que llevar (casi) todas las
+#      imágenes y durar lo que duró, el puntero no se puede quedar parado, y
+#      la casa tiene que quedar bien (fsck.fat).
 # PROGRAMAS: los de hazlos.sh. Deja en SALIDA los .png y lo que se dijo por
 # el puerto serie. QEMU y la cámara, en su grupo (setsid), parados con
 # «kill -- -GRUPO». Acaba con «== CÁMARA (escritorio): N bien, M mal ==».
@@ -65,15 +71,16 @@ arranca() {   # NOMBRE
     cp "$OVMF_V" "$W/vars.fd"
     : > "$W/s.txt"
     # (un enchufe nuevo en cada intento: el de antes ya no escucha)
-    setsid timeout 700 python3 -I "$C/camara_falsa.py" --enchufe "$W/$1-$v.sock" --descriptor "$W/camara.bin" --tramas "$W/tramas" --registro "$W/$1.camara.txt" > "$W/$1.falsa.txt" 2>&1 &
+    # shellcheck disable=SC2086
+    setsid timeout 700 python3 -I "$C/camara_falsa.py" --enchufe "$W/$1-$v.sock" --descriptor "$W/camara.bin" --tramas "$W/tramas" --registro "$W/$1.camara.txt" ${CAM_OPS:-} > "$W/$1.falsa.txt" 2>&1 &
     f=$!; GRUPOS="$GRUPOS $f"
     for i in $(seq 100); do [ -S "$W/$1-$v.sock" ] && break; sleep 0.1; done
     # shellcheck disable=SC2086
     setsid timeout 700 qemu-system-x86_64 $kv -machine q35 -m 1536 -smp 2 -drive if=pflash,format=raw,readonly=on,file=$OVMF_C \
-      -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="$W/img/hispa64.img",format=raw,if=none,id=d0,snapshot=on -device ide-hd,drive=d0,bus=ide.0 \
-      -device qemu-xhci,id=xhci -device usb-tablet,bus=xhci.0 -chardev socket,id=cam,path="$W/$1-$v.sock" -device usb-redir,chardev=cam,bus=xhci.0 \
+      -drive if=pflash,format=raw,file="$W/vars.fd" -drive file="${DISCO:-$W/img/hispa64.img}",format=raw,if=none,id=d0,${DISCO_OPS:-snapshot=on} -device ide-hd,drive=d0,bus=ide.0 \
+      -device qemu-xhci,id=xhci -device ${RATON:-usb-tablet},bus=xhci.0 -chardev socket,id=cam,path="$W/$1-$v.sock" -device usb-redir,chardev=cam,bus=xhci.0 \
       -display none -serial file:"$W/s.txt" -monitor unix:"$W/m.sock",server,nowait -no-reboot -nic none -rtc base=utc > /dev/null 2>&1 &
-    q=$!; GRUPOS="$GRUPOS $q"
+    q=$!; GRUPOS="$GRUPOS $q"; QEMU=$q; CON_KVM=$([ -n "$kv" ] && [ "$kv" != "-cpu max" ] && echo 1 || echo 0)
     espera "Copyright (C) 2026 Carlos Sanz" $plazo && break
     echo "  (el firmware de QEMU no ha arrancado nada en $plazo s: otra vez)"
     para_grupos
@@ -146,5 +153,80 @@ serie "$W/s.txt" > "$S/camara-no.serie.txt"
 cp "$W/no.camara.txt" "$S/camara-no.camara.txt" 2> /dev/null
 para_grupos
 wait 2> /dev/null
+
+# ---- 3. grabar con la casa en un disco lento y el ratón moviéndose ----
+# Otra imagen, con la casa (la partición CASA del disco del arranque) y sin «snapshot»: lo grabado se mira después.
+# El disco, con las órdenes de escribir contadas (200 por segundo, y 6 MB/s): una memoria USB corriente. De bloque
+# en bloque de 4 KB, como escribía la caché, eso son 400 KB/s (y el vídeo son 1,8 MB/s): así se perdían dos de cada
+# tres imágenes en el ASUS.
+if PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img3" prueba "apagar sinpruebas escribir ordenes sinred" > "$W/img3.txt" 2>&1; then
+  cp --sparse=always "$W/img3/hispa64.img" "$W/lenta.img"
+  DISCO="$W/lenta.img" DISCO_OPS="throttling.iops-write=200,throttling.bps-write=6000000" RATON=usb-mouse CAM_OPS="--gorda 60000" arranca lenta || ko "(disco lento) Hispa-64 no llega a las órdenes"
+  teclea "VENTANAS CAMARA=--dice{intro}"
+  if espera "^VENTANAS: la cámara: se pregunta" 120; then
+    sleep 2
+    teclea "s"
+    if espera_camara lenta " ENCENDIDA variante" 30; then
+      sleep 5
+      teclea "g"
+      python3 -I "$C/raton_mira.py" "$W/m.sock" "$W" 15 > "$W/raton.txt" 2>&1
+      teclea "g"
+      # hasta que diga que está guardado (lo que quede en la cola, al disco): 120 s lo más
+      espera "Vídeo guardado en Vídeos" 120 || true
+      foto grabado
+      teclea "{esc}"
+      espera_camara lenta " APAGADA " 40 || true
+      # que el diario de la casa lo confirme (a los 5 s) y, con el botón de encendido, se apague bien
+      sleep 8
+      python3 -I "$AQUI/pantallazo.py" orden "$W/m.sock" system_powerdown > /dev/null 2>&1
+      for _ in $(seq 120); do kill -0 "$QEMU" 2> /dev/null || break; sleep 0.5; done
+    else ko "(disco lento) la cámara no se enciende"; fi
+  else ko "(disco lento) el escritorio no pregunta por el permiso"; fi
+  serie "$W/s.txt" > "$S/camara-lenta.serie.txt"
+  cp "$W/lenta.camara.txt" "$S/camara-lenta.camara.txt" 2> /dev/null
+  para_grupos
+  wait 2> /dev/null
+  # la casa, después: su partición (la que se llama CASA), fsck.fat, y el vídeo
+  read -r c_ini c_tam <<< "$(python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb"); d.seek(1024)
+for i in range(16):
+    e = d.read(128)
+    ini, fin = struct.unpack_from("<QQ", e, 32)
+    if ini and e[56:128].decode("utf-16-le").rstrip("\0") == "CASA": print(ini, fin - ini + 1)' "$W/lenta.img")"
+  rm -rf "$W/casa" && mkdir -p "$W/casa"
+  if [ -n "${c_ini:-}" ] && dd if="$W/lenta.img" of="$W/casa.part" bs=512 skip="$c_ini" count="$c_tam" status=none; then
+    fsck.fat -n "$W/casa.part" > "$W/casafsck.txt" 2>&1; fc=$?
+    mcopy -n -s -i "$W/casa.part" "::Vídeos" "$W/casa/" 2> /dev/null
+  else fc=99; fi
+  fv=$(ls "$W"/casa/Vídeos/*.avi 2> /dev/null | head -1)
+  # el vídeo por dentro: las casillas (a 30 por segundo), las que llevan imagen y el hueco más largo
+  read -r v_cas v_llenas v_hueco v_ritmo <<< "$([ -n "$fv" ] && python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+escala, ritmo = struct.unpack_from("<II", d, 128)
+i = d.rfind(b"idx1"); n = struct.unpack_from("<I", d, i + 4)[0] // 16
+t = [struct.unpack_from("<I", d, i + 8 + 16 * k + 12)[0] for k in range(n)]
+hueco = h = 0
+for x in t:
+    h = 0 if x else h + 1
+    hueco = max(hueco, h)
+print(n, sum(1 for x in t if x), hueco, ritmo // escala if escala else 0)' "$fv" 2> /dev/null)"
+  read -r r_n r_mov r_par r_larga <<< "$(sed -n 's/^ratón: \([0-9]*\) pantallazos; el puntero se ha movido en \([0-9]*\) y estaba parado en \([0-9]*\); la parada más larga, \([0-9]*\)[.,][0-9]* s$/\1 \2 \3 \4/p' "$W/raton.txt")"
+  s=$S/camara-lenta.serie.txt
+  # (sin KVM, la cámara de mentira y QEMU no dan 30 por segundo: se pide menos)
+  if [ "$CON_KVM" = 1 ]; then pide=85; hueco_max=12; else pide=30; hueco_max=60; fi
+  if [ -n "$fv" ] && [ "${v_ritmo:-0}" = 30 ] && [ "${v_cas:-0}" -ge 380 ] && [ "${v_cas:-0}" -le 700 ] && [ $(( ${v_llenas:-0} * 100 )) -ge $(( ${v_cas:-1} * pide )) ] && [ "${v_hueco:-999}" -le $hueco_max ] \
+     && ! grep -q "sin guardar" "$s"; then
+    ok "(disco lento, 200 órdenes de escribir por segundo) 15 s de vídeo con tramas de 60 KB a 30 por segundo: el .AVI lleva $v_llenas imágenes en $v_cas casillas de 1/30 s (el hueco más largo, $v_hueco casillas): no se pierden por el camino"
+  else ko "(disco lento) el vídeo: «$fv», ${v_llenas:-?} imágenes en ${v_cas:-?} casillas a ${v_ritmo:-?} por segundo, el hueco más largo ${v_hueco:-?}; $(grep -a -E 'camara: (vídeo|pinta: .*(guardado|guardar))|sin guardar' "$s" | tail -2 | cut -c1-160 | paste -sd '|')"; fi
+  if [ "${r_n:-0}" -ge 20 ] && [ $(( ${r_mov:-0} * 100 )) -ge $(( (${r_n:-1} - 1) * 75 )) ] && [ "${r_larga:-99}" -le 1 ] && { [ "$CON_KVM" = 0 ] || ! grep -q "una vuelta del escritorio ha tardado" "$s"; }; then
+    ok "(disco lento) mientras graba, el escritorio no se para: el puntero del ratón se ha movido en $r_mov de $((r_n - 1)) pantallazos (uno cada 0,4 s; la parada más larga, $(sed -n 's/.*la parada más larga, \(.*\)$/\1/p' "$W/raton.txt")) (camara-grabado.png)"
+  else ko "(disco lento) el escritorio se para al grabar: $(tail -1 "$W/raton.txt" | cut -c1-200); $(grep -a 'una vuelta del escritorio' "$s" | tail -2 | cut -c1-160 | paste -sd '|')"; fi
+  if [ "$fc" = 0 ] && grep -q "^Casa: cerrada bien (" "$s"; then
+    ok "(disco lento) la casa, después: «$(grep -a '^Casa: cerrada bien (' "$s" | tail -1 | cut -c7-)» y fsck.fat sin nada que decir"
+  else ko "(disco lento) la casa, después: fsck.fat acaba con $fc ($(tail -2 "$W/casafsck.txt" 2> /dev/null | paste -sd '|')); $(grep -a '^Casa: ' "$s" | tail -2 | cut -c1-160 | paste -sd '|')"; fi
+  rm -f "$W/lenta.img" "$W/casa.part" "$W"/p[0-9]*.ppm
+else ko "imagen.sh no hace la imagen con la casa: $(tail -2 "$W/img3.txt" | paste -sd ' ')"; fi
 echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="
 [ "$MAL" = 0 ]

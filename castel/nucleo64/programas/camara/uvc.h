@@ -60,6 +60,11 @@ struct cam_camino {
 struct cam_camara {
     uint16_t version;               /* 0x0100, 0x0110, 0x0150 */
     uint8_t hay_control, interfaz_control;
+    /* la «cámara» de dentro (el terminal de entrada de tipo cámara [3.7.2.3]): su número y los mandos que
+     * dice tener (bmControls: el bit 1, el modo de exposición; el 2, la prioridad de la exposición automática;
+     * el 3, el tiempo de exposición...). 0 si no lo hay */
+    uint8_t terminal_camara;
+    uint32_t mandos_camara;
     uint16_t n_modos, n_caminos;
     uint16_t modos_fuera, caminos_fuera;        /* los que no han cabido en las listas */
     struct cam_modo modos[CAM_MAX_MODOS];

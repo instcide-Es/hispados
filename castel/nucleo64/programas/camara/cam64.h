@@ -56,6 +56,9 @@ struct cam_nucleo {
 #define CO_ENCENDER 2           /* a: ancho | alto << 16; b: por segundo (0: lo de serie); c: CAM_MEJOR_MJPEG... -> struct cs_encendida */
 #define CO_APAGAR 3
 #define CO_TRAMA 4              /* a: la última vista; b: ms de espera (hasta 2000) -> struct cs_trama y la imagen */
+#define CO_POCA_LUZ 5           /* (quien la tiene encendida) con poca luz: a = 1, más clara (la cámara baja el ritmo para
+                                 * dar más luz a cada imagen); 0, más fluida (el ritmo no baja); 2, solo preguntar
+                                 * -> uint32_t: lo que queda (1 o 0). CE_PEDIDO si la cámara no deja elegir */
 
 #define CE_BIEN 0
 #define CE_SIN_CAMARA -1        /* no hay cámara */
