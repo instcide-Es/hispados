@@ -13307,13 +13307,41 @@ páginas sale de la arena (el driver la suelta con `ExFreePool`) y el cuarto
 argumento de `_DSM` son siempre octetos sueltos, mida lo que mida (el «Size»
 de la cabecera, que el driver deja corto, no se mira).
 
+### El hito: el driver de NVIDIA arranca en el Asus (prueba 5, 10/12/2026)
+
+Con «un solo procesador» de verdad, **`StartDevice` del NVLDDMKM.SYS de
+Windows (582.78) acaba bien dentro de Hispa-64, enjaulado, en el Asus
+GL553V de verdad**: «NVIDIA GeForce GTX 1050, 2048 MB», BIOS de vídeo
+`Version86.7.3c.0.1f`; 19 `_DSM` contestados, la ROM leída por `_ROM`, 11
+trozos de memoria seguida y 26 listas de páginas dadas. Seis memorias de
+prueba en un día, cada una con lo que enseñó la anterior (arriba).
+
+«0 fuentes de imagen, 0 salidas» **no es un fallo**: en un portátil con dos
+gráficas la pantalla y los conectores van por la de Intel; la de NVIDIA es
+un aparato PCI de la clase 0302 («3D», no «de pantalla») y en ACPI no tiene
+`_DOD` ni aparatos de salida. Solo calcula. El resumen lo dice así.
+
+Lo que queda a la vista: la prueba para el driver nada más arrancarlo
+(`StopDevice`) y **no vuelve** en 150 s. Lo que se le ve llamar mientras
+(unas 1400 veces por segundo) cuadra con su rutina de interrupción, a la que
+se llama cada milisegundo: el hilo del arranque está callado, esperando. La
+hora de `KUSER_SHARED_DATA` está y avanza (un hilo la pone al día cada
+4 ms), así que no parece un plazo que no vence. Para saberlo, los hilos en
+los que corre el driver quedan apuntados y, si un paso no acaba, se dice de
+cada uno cuál es, su IRQL, a qué espera (el objeto, con plazo o sin él,
+desde qué sitio del driver) y, con una señal, en qué instrucción está
+(`nt_hilos_dice`; se prueba con la opción `hilos` de `wddm=`). Es la
+prueba 6. Después de parar bien vendrá lo de verdad: las interrupciones de
+la tarjeta y que calcule algo.
+
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
 `Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
 misma con el ACPI de la tarjeta, tras el resultado de la primera; y
 `WDDM-NVIDIA-3/`, con los hijos de ACPI como los da Windows, tras el de la
 segunda; `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`; y
-`WDDM-NVIDIA-5/`, con un solo procesador de verdad): Hispa-64 desde la
+`WDDM-NVIDIA-5/`, con un solo procesador de verdad, con la que arrancó; y
+`WDDM-NVIDIA-6/`, que dice dónde está cada hilo si no para): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
