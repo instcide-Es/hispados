@@ -42,7 +42,7 @@ b = s.index("  }\n", a) + 4
 e = s[a:b]
 t0 = e[e.index('"') + 1:e.index('"', e.index('"') + 1)]
 l0 = e[e.index("multiboot2 /boot/HISPA64.BIN"):].split("\n")[0]
-nueva = e.replace('"' + t0 + '"', '"Hispa-64: LA PRUEBA DEL WI-FI (el escritorio; elija su red en Ajustes > Wi-Fi y espere)"') \
+nueva = e.replace('"' + t0 + '"', '"Hispa-64: LA PRUEBA DEL WI-FI (el escritorio; elija su red en Ajustes > Red y Wi-Fi y espere)"') \
          .replace(l0, "multiboot2 /boot/HISPA64.BIN " + linea)
 s = s[:a] + nueva + s[a:]
 open(p, "w", encoding="utf-8").write(s)

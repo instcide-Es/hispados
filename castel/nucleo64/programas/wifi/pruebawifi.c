@@ -51,6 +51,7 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
@@ -119,7 +120,8 @@ static void comas(char *t)
 			}
 			p++;
 		}
-		if (puntos == 1 && pu > a && pu + 1 < p && (a == t || !((a[-1] >= 'A' && a[-1] <= 'Z') || (a[-1] >= 'a' && a[-1] <= 'z') || a[-1] == '-')))
+		if (puntos == 1 && pu > a && pu + 1 < p && (a == t || !((a[-1] >= 'A' && a[-1] <= 'Z') || (a[-1] >= 'a' && a[-1] <= 'z') || a[-1] == '-')) &&
+		    strncmp(a, "802.11", 6))
 			*pu = ',';
 	}
 }
@@ -727,6 +729,7 @@ struct descarga {
 };
 static struct descarga D[MAX_DESC];
 static int nD, cat_bien, cat_mal;
+static char cat_error[200];
 static double cat_seg;
 static char sis_arch[80], sis_sha[65];
 static unsigned long long sis_tam;
@@ -767,6 +770,29 @@ static int al_progreso(void *u, curl_off_t tot, curl_off_t ya, curl_off_t ut, cu
 	}
 	pthread_mutex_unlock(&m);
 	return parar ? 1 : 0;
+}
+
+/* lo que dice curl, en español */
+static const char *error_curl(CURLcode r)
+{
+	static char t[160];
+
+	switch (r) {
+	case CURLE_COULDNT_RESOLVE_HOST: return "no se encuentra el servidor (DNS)";
+	case CURLE_COULDNT_CONNECT: return "no se puede conectar con el servidor";
+	case CURLE_OPERATION_TIMEDOUT: return "se ha acabado el tiempo (30 s sin datos, o demasiado lenta)";
+	case CURLE_SSL_CONNECT_ERROR: return "falla la conexión segura (TLS)";
+	case CURLE_PEER_FAILED_VERIFICATION: return "el certificado del servidor no es bueno";
+	case CURLE_RECV_ERROR: return "se ha cortado al recibir";
+	case CURLE_SEND_ERROR: return "se ha cortado al mandar";
+	case CURLE_PARTIAL_FILE: return "ha llegado a medias";
+	case CURLE_GOT_NOTHING: return "el servidor no ha contestado nada";
+	case CURLE_ABORTED_BY_CALLBACK: return "parada (Ctrl+C)";
+	case CURLE_WRITE_ERROR: return "no se ha podido guardar";
+	default:
+		snprintf(t, sizeof t, "error %d de curl (%s)", (int)r, curl_easy_strerror(r));
+		return t;
+	}
 }
 
 /* baja url; con sha (64 cifras), lo compara; con texto, guarda lo bajado */
@@ -828,7 +854,7 @@ static int baja(const char *que, const char *url, long max_s, const char *sha, c
 	for (i = 0; i < 32; i++)
 		sprintf(hx + 2 * i, "%02x", h[i]);
 	if (r != CURLE_OK)
-		snprintf(d->error, sizeof d->error, "%s", curl_easy_strerror(r));
+		snprintf(d->error, sizeof d->error, "%s", error_curl(r));
 	else if (http != 200)
 		snprintf(d->error, sizeof d->error, "el servidor contesta %ld", http);
 	else
@@ -864,9 +890,8 @@ static void catalogo(void)
 		}
 	} else {
 		cat_mal++;
-		di("  el catálogo: MAL (%s)", d1.bien ? d2.error : d1.error);
-		if (nD < MAX_DESC)
-			D[nD++] = d1.bien ? d2 : d1;
+		snprintf(cat_error, sizeof cat_error, "%s", d1.bien ? d2.error : d1.error);
+		di("  el catálogo: MAL (%s)", cat_error);
 	}
 }
 
@@ -877,10 +902,10 @@ static void grande_bajada(int cual)
 
 	if (nD >= MAX_DESC)
 		return;
+	if (cual == 0 && !sis_arch[0])
+		catalogo();
 	d = &D[nD];
 	if (cual == 0) {
-		if (!sis_arch[0])
-			catalogo();
 		if (!sis_arch[0]) {
 			memset(d, 0, sizeof *d);
 			snprintf(d->que, sizeof d->que, "el sistema del catálogo");
@@ -1022,9 +1047,13 @@ static void actualizar_mirar(struct mirada *x)
 	x->bien = x->codigo == 0 && strstr(b, "mirar: bien") != NULL;
 	if (!x->bien && !x->fallo[0]) {
 		/* la última línea con «MAL» o «No se puede», o la última */
-		char *p = strstr(b, "MAL:");
+		char *p = strstr(b, "No se puede");
 		if (!p)
-			p = strstr(b, "No se puede");
+			p = strstr(b, "La firma");
+		if (!p)
+			p = strstr(b, "El catálogo");
+		if (!p && (p = strstr(b, "MAL: ")))
+			p += 5;
 		if (!p) {
 			p = b + n;
 			while (p > b && (p[-1] == '\n' || p[-1] == '\r'))
@@ -1141,8 +1170,8 @@ static int informe(int final)
 	ip("2. PING (uno cada segundo)");
 	for (i = 0; i < 2; i++) {
 		struct blanco *b = &B[i];
-		ip("  A %s (%s): %u mandados, %u contestados, %u perdidos (%.1f %%); la racha más larga sin respuesta: %u",
-		   b->nombre, b->ip ? ip_texto(b->ip, t) : "?", b->env, b->rec, b->perd, b->env ? 100.0 * b->perd / b->env : 0.0,
+		ip("  A %s%s%s): %u mandados, %u contestados, %u perdidos (%.1f %%); la racha más larga sin respuesta: %u",
+		   b->nombre, i ? "" : ", ", i ? "" : b->ip ? ip_texto(b->ip, t) : "?", b->env, b->rec, b->perd, b->env ? 100.0 * b->perd / b->env : 0.0,
 		   b->racha_max);
 		if (b->rec)
 			ip("    ida y vuelta: mínimo %.1f ms, medio %.1f ms, máximo %.1f ms", b->rtt_min, b->rtt_suma / b->rec, b->rtt_max);
@@ -1158,7 +1187,8 @@ static int informe(int final)
 
 	ip("");
 	ip("4. DESCARGAS POR HTTPS");
-	ip("  El catálogo (%sCATALOGO.TXT y .FIR): %d bien, %d mal", base, cat_bien, cat_mal);
+	ip("  El catálogo (%sCATALOGO.TXT y .FIR): %d bien, %d mal%s%s", base, cat_bien, cat_mal, cat_mal ? "; lo último: " : "",
+	   cat_mal ? cat_error : "");
 	for (i = 0; i < nD; i++) {
 		struct descarga *d = &D[i];
 		if (d->bien) {
@@ -1361,6 +1391,21 @@ static void elige_salida(void)
 	snprintf(salida, sizeof salida, "/tmp");
 }
 
+/* en el Terminal (TERMINAL -e), la ventana se cierra al acabar el
+ * programa: que se quede, para leer el resumen (lo tecleado durante la
+ * prueba, fuera) */
+static void espera_intro(void)
+{
+	char l[256];
+
+	if (!isatty(0))
+		return;
+	tcflush(0, TCIFLUSH);
+	di("Pulse Intro para cerrar esta ventana.");
+	if (!fgets(l, sizeof l, stdin))
+		pause();
+}
+
 static void uso(void)
 {
 	fprintf(stderr, "uso: PRUEBAWIFI [--minutos N] [--ifz NOMBRE] [--espera MIN] [--salida CARPETA] [--base URL] [--grande URL] [--sin-grande]\n");
@@ -1433,7 +1478,7 @@ int main(int argc, char **argv)
 	di("Cuando esté conectado, la prueba empieza sola y dura unos %d minutos. No apague hasta que diga PRUEBA ACABADA.", minutos);
 	di("");
 	for (i = 0; i < 2; i++) {
-		B[i].nombre = i ? "1.1.1.1 (Cloudflare, fuera de casa)" : "la puerta de enlace (el router)";
+		B[i].nombre = i ? "1.1.1.1 (Cloudflare, fuera de casa" : "la puerta de enlace (el router";
 		abre_ping(&B[i]);
 	}
 	B[1].ip = 0x01010101;
@@ -1491,6 +1536,7 @@ int main(int argc, char **argv)
 		}
 		informe(1);
 		di("El informe: %s/PRUEBA-WIFI.TXT", salida);
+		espera_intro();
 		return 3;
 	}
 
@@ -1600,5 +1646,6 @@ int main(int argc, char **argv)
 		if (!access("/AVISA", X_OK) && !posix_spawn(&h, "/AVISA", NULL, NULL, av, environ))
 			waitpid(h, NULL, 0);
 	}
+	espera_intro();
 	return r;
 }
