@@ -13356,6 +13356,51 @@ durante la espera, unas 1400 por segundo, era lo que parecía: la rutina de
 interrupción, a la que se llama cada milisegundo, y dos veces por segundo
 un reloj del driver con su DPC y su trabajo en cola.)
 
+### El segundo hito: el ciclo entero (prueba 7, 10/12/2026)
+
+Con un solo objeto hilo por hilo, **el driver de NVIDIA arranca y para** en
+el Asus de verdad: «StartDevice: bien; NVIDIA GeForce GTX 1050, 2048 MB» y
+«StopDevice: 00000000 (interrupciones atendidas 9, DPC 0)», «LISTO». Siete
+memorias de prueba; todos los fallos del camino eran nuestros (la forma de
+los pedidos de ACPI, la memoria por dxgkrnl, un solo procesador, el objeto
+hilo), no del driver.
+
+### W3: las interrupciones de verdad, el driver en marcha y su estado
+
+Lo siguiente, hacia algo útil (prueba 8):
+
+- **Interrupciones de verdad.** La llamada 640 gana las operaciones 21 y
+  22: el núcleo pone las interrupciones por mensaje de la tarjeta tomada
+  (MSI, o MSI-X con hasta 4 mensajes) a vectores suyos (`Msi64`), las
+  cuenta y despierta al servicio; el hilo de interrupciones de WDDMD llama
+  a la rutina del driver con el número del mensaje, como dxgkrnl. El
+  servicio enjaulado sigue sin poder tocar esos registros (no elige a qué
+  vector llegan). Al driver se le dice la verdad en su lista de recursos
+  (una interrupción «por mensaje» por cada uno: hay tarjetas que con MSI
+  tienen que rearmar el aviso y solo lo hacen si lo saben). Sin MSI ni
+  MSI-X, o con `sinmsi`: lo de antes, cada milisegundo. Con `sondeo`,
+  además se llama cada cuarto de segundo por si acaso y se cuenta si había
+  trabajo sin aviso. Probado con el driver virtual (MSI-X, 3 mensajes: la
+  pantalla, el cambio de modo y el escritorio van con ellas).
+- **En marcha.** Con `sigue=N` (o `sigue`: hasta que se apague) el driver
+  completo no se para al arrancar: cada 10 s se le pregunta por la tarjeta
+  como hace Windows para el Administrador de tareas
+  (`DxgkDdiQueryAdapterInfo`, clases 25, 26 y 27: temperatura, ventilador,
+  gasto, reloj de la memoria; los topes; la versión de la BIOS de vídeo y
+  de la GPU). Lo que conteste se dice (también en crudo) y se publica.
+- **El estado, para quien lo pida** (operaciones 23 y 24): el programa
+  `GPU` lo enseña. También con el driver de solo pantalla.
+- **Al apagar**, el núcleo pide al servicio que pare el driver (la señal
+  15: `StopDevice`) y lo espera hasta 20 s (`Wddm64.para_wddm`).
+
+Lo que falta para que sirva de algo más que de termómetro: que la tarjeta
+calcule (crear un «dispositivo» y un «contexto» del driver, darle memoria
+de vídeo y mandarle trabajo: la parte de dxgkrnl que reparte la GPU, que no
+está), su parte de usuario (los `nvwgf2umx.dll` y compañía, que son otro
+mundo) y la energía (dormir y despertar la tarjeta). Lo privado de NVIDIA
+(sus pedidos por `\Device\NvAdminDevice` y sus «escapes») no se toca: no
+está documentado.
+
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
 `Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
@@ -13364,7 +13409,8 @@ misma con el ACPI de la tarjeta, tras el resultado de la primera; y
 segunda; `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`; y
 `WDDM-NVIDIA-5/`, con un solo procesador de verdad, con la que arrancó; y
 `WDDM-NVIDIA-6/`, que dice dónde está cada hilo si no para; y
-`WDDM-NVIDIA-7/`, con un solo objeto hilo por hilo, para que pare): Hispa-64 desde la
+`WDDM-NVIDIA-7/`, con un solo objeto hilo por hilo, con la que paró; y
+`WDDM-NVIDIA-8/`, un minuto en marcha con interrupciones de verdad): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
