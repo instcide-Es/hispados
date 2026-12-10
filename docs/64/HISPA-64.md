@@ -13393,6 +13393,17 @@ Lo siguiente, hacia algo útil (prueba 8):
 - **Al apagar**, el núcleo pide al servicio que pare el driver (la señal
   15: `StopDevice`) y lo espera hasta 20 s (`Wddm64.para_wddm`).
 
+**La prueba 8 en el Asus (10/12/2026):** 158 interrupciones de verdad por
+MSI, 154 del driver, y al sondear por si acaso 128 veces ninguna tenía
+trabajo sin aviso (no se pierde ninguna); un minuto en marcha y
+`StopDevice` 00000000. El driver dijo la versión («86.07.3c.00.1f»,
+«Pascal») pero no el estado: C000000D. Las estructuras de esas preguntas
+van **empaquetadas** y el driver exige el tamaño exacto: 53 octetos el
+estado (clase 25), 28 los topes (26), 128 la versión (27), 44 lo de un
+motor (24: el reloj y la tensión de la GPU); y el índice del adaptador
+físico es la *entrada* (4 octetos), no va delante de la respuesta. Es la
+prueba 9.
+
 Lo que falta para que sirva de algo más que de termómetro: que la tarjeta
 calcule (crear un «dispositivo» y un «contexto» del driver, darle memoria
 de vídeo y mandarle trabajo: la parte de dxgkrnl que reparte la GPU, que no
@@ -13410,7 +13421,8 @@ segunda; `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`; y
 `WDDM-NVIDIA-5/`, con un solo procesador de verdad, con la que arrancó; y
 `WDDM-NVIDIA-6/`, que dice dónde está cada hilo si no para; y
 `WDDM-NVIDIA-7/`, con un solo objeto hilo por hilo, con la que paró; y
-`WDDM-NVIDIA-8/`, un minuto en marcha con interrupciones de verdad): Hispa-64 desde la
+`WDDM-NVIDIA-8/`, un minuto en marcha con interrupciones de verdad; y
+`WDDM-NVIDIA-9/`, con la temperatura): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
