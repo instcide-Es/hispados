@@ -984,6 +984,10 @@ int fa_rectificativa(fa_libro *b, int i, const char *fecha, const char *motivo)
 	CP(f->c_poblacion, o->c_poblacion);
 	f->recargo = o->recargo;
 	f->irpf = o->irpf;
+	/* (revisión 10/12/2026) y los precios con el IVA dentro, si la original
+	 * los llevaba (una de Hispa-386): si no, la de 121,00 se rectificaba con
+	 * −146,41 (el IVA otra vez encima) */
+	f->iva_incluido = o->iva_incluido;
 	CP(f->pago, o->pago);
 	CP(f->rectifica, o->numero);
 	CP(f->motivo, motivo ? motivo : "");

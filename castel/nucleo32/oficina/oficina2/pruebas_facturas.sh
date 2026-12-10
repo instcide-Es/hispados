@@ -410,6 +410,14 @@ printf 'tecla ctrl-g\npasa 1\n' > "$T/u/g.txt"
 if [ -f "$T/u/C:/USUARIOS/ANA/DOCUMENT/Facturas.fac" ] && [ ! -f "$T/u/C:/DOCUMENT/Facturas.fac" ] && [ -z "$(asan "$T/u.txt")" ]; then
   ok "(revisión) con usuarios, el libro de facturas va a C:\\USUARIOS\\ANA\\DOCUMENT (no a \\DOCUMENT, de todos)"
 else ko "(revisión) el libro con usuarios: $(cd "$T/u" && find . -name '*.fac' | paste -sd ' ')$(asan "$T/u.txt")"; fi
+# ---- (revisión 10/12/2026) ----
+mkdir -p "$T/rv"
+CAB='HISPA-FACTURAS 3\n[serie]\nprefijo=2026-\nnombre=x\nrectificativa=0\ncifras=3\n[serie]\nprefijo=R2026-\nnombre=r\nrectificativa=1\n'
+# la rectificativa de una con el IVA incluido (de Hispa-386): −121,00, no −146,41
+printf "${CAB}[factura]\nestado=emitida\nnumero=2026-001\nserie=2026-\nnum=1\niva_incluido=1\nfecha=2026-11-01\nlinea=Luz\t1\t121\t0\t21\t\n" > "$T/rv/r1.fac"
+r1=$(cd "$T/rv" && "$F" --rectifica r1.fac 2026-001 "Error de precio" 2>&1 && "$F" --totales r1.fac 'Borrador 1' 2>&1)
+if grep -q "^total: -121,00$" <<< "$r1" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r1"; then ok "(revisión) la rectificativa de una factura con el IVA incluido: −121,00 (como la original)"
+else ko "(revisión) la rectificativa con el IVA incluido: $(grep total <<< "$r1")"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]
