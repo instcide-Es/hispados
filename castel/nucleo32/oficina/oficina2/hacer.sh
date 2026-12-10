@@ -61,6 +61,7 @@ done
 compila "$OFI/comun/$SO.c" "$O/comun_$SO.o"
 compila "$AQUI/ap_clasica.c" "$O/ap_clasica.o"
 compila "$AQUI/hoy_clasica.c" "$O/hoy_clasica.o"
+compila "$AQUI/ruta_original.c" "$O/ruta_original.o"
 if [ "$MODO" = pentium ]; then
   compila "$AQUI/libc/libc_pentium.c" "$O/libc_pentium.o"
 fi

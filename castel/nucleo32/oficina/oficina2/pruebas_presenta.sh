@@ -32,6 +32,13 @@ if [ "${PRESENTA_HECHO:-0}" != 1 ]; then
   if grep "warning" "$T/haz.txt" | grep -q "presenta\|lamina\|o64"; then ko "avisos al compilar: $(grep warning "$T/haz.txt" | grep -m3 'presenta\|lamina\|o64' | paste -sd '|')"
   else ok "se compila sin avisos (-Wall -Wextra): $(tail -1 "$T/haz.txt")"; fi
 fi
+# (vuelta de Claude 1, 10/12/2026) el «original=» de una copia de recuperación,
+# a solas (ruta_original.c): en Hispa-Pentium «/» separa, «\\», «\.\» y los
+# trozos acabados en punto o espacio no valen; fuera, rutas de Linux sin «..»
+if gcc -std=gnu11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -o "$T/prueba_original" \
+     "$AQUI/prueba_original.c" "$AQUI/ruta_original.c" > "$T/po.txt" 2>&1 && "$T/prueba_original" >> "$T/po.txt" 2>&1; then
+  ok "el original= de la recuperación (ruta_original.c): $(tail -1 "$T/po.txt") («/HISPA/NUCLEO.BIN», «C:\\HISPA/NUCLEO.BIN», «C:\\.\\HISPA», la carpeta de Bea... no valen)"
+else ko "el original= de la recuperación: $(grep -m4 'MAL\|error\|bien,' "$T/po.txt" | paste -sd '|')"; fi
 export OFI_CARPETA=$T/cfg OFI_CAPTURAS=$T/cap OFI_DEJAVU=$R/terceros/dejavu/DejaVuSans.ttf OFI_FECHA_FIJA=1 HOME=$T/casa ASAN_OPTIONS=detect_leaks=0 OFI_SIN_TRANSICIONES=1
 P=$B/PRESENTA
 cd "$T/w" || exit 1
