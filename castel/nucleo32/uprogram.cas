@@ -1260,7 +1260,13 @@ módulo UProgram
             si av_hecho >= av_total entonces
                 w := bw - 4
             sino
-                q := ent32(av_hecho div ((av_total div 1000) + 1))
+                ; (con pocos, como los archivos al quitar, las milésimas
+                ; exactas: hecho × 1000 cabe en 32 bits hasta un millón)
+                si av_total <= 1000000 entonces
+                    q := ent32((av_hecho * 1000) div av_total)
+                sino
+                    q := ent32(av_hecho div (av_total div 1000))
+                fin
                 si q > 1000 entonces q := 1000 fin
                 w := ((bw - 4) * q) div 1000
             fin
