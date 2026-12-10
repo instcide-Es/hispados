@@ -3610,7 +3610,7 @@ else ko "lo traído por el gancho de la red no queda bien en el disco:"; lista_d
   && $HPQ firma paqg $Q/prueba.key ) >> $Q/hpq.txt 2>&1
 mkfs.fat -F 16 -n MEMORIA -C $Q/usbg.img 16384 > /dev/null && mmd -i $Q/usbg.img ::PAQUETES && mcopy -i $Q/usbg.img $F/paqg/* ::PAQUETES/
 if $HPQ comprueba $F/paqg $Q/clave.cas > /dev/null && grep -q $'^grupo=textos letras,saludo Los textos|Unas letras y un programa que saluda\r$' $F/paqg/CATALOGO.TXT \
-  && [ "$($HPQ grupos | grep -c '^grupo=')" = 6 ] && $HPQ grupos | grep -q '^grupo=oficina pluma,cuentas,oficina,pdf,agenda,bloc,pintura,accesori Toda la Oficina|' \
+  && [ "$($HPQ grupos | grep -c '^grupo=')" = 6 ] && $HPQ grupos | grep -q '^grupo=oficina pluma,cuentas,presenta,publica,facturas,datos,lector,oficina,pdf,agenda,bloc,pintura,accesori Toda la Oficina|' \
   && [ -z "$($HPQ grupos $F/paq)" ]; then
   ok "tools/hpq.py: los grupos (GRUPOS: oficina, internet, juegos, multimedia, herramientas y seguridad), en el catálogo solo con los paquetes que hay; el catálogo de prueba, con los suyos y firmado (la firma, buena)"
 else ko "tools/hpq.py no hace bien los grupos:"; $HPQ grupos | head -3 | sed 's/^/        /'; fi

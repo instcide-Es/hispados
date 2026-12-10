@@ -155,7 +155,7 @@ TIPO_POR_NOMBRE = {
 # sistema («sistema=»), lo imprescindible y lo de otro grupo que esté entero.
 GRUPOS = [
     ('oficina', 'Toda la Oficina',
-     'Pluma, Cuentas, la oficina de Hispa-386, Hispa-PDF, la Agenda, el Bloc de notas, Pintura y los Accesorios',
+     'Pluma, Cuentas, Presentaciones, Publicaciones, Facturas, Datos, el Lector de PDF, la oficina de Hispa-386, Hispa-PDF, la Agenda, el Bloc de notas, Pintura y los Accesorios',
      ['pluma', 'cuentas', 'presenta', 'publica', 'facturas', 'datos', 'lector', 'oficina', 'pdf', 'agenda', 'bloc', 'pintura', 'accesori']),     # (OFICINA-2) y los cinco de la oficina 2
     ('internet', 'Todo Internet y redes',
      'La red, HTTPS, el Navegador, el Correo, SSH, Tailscale y el Wi-Fi',
