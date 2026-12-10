@@ -872,7 +872,7 @@ void dm_formatea_numero(double v, int dec_fijos, char *d, u32 cabe)
 		ent[j++] = t[k];
 	}
 	ent[j] = 0;
-	if (iguales(ent, "0") && p && *p && neg && !strspn(p, "123456789"))
+	if (iguales(ent, "0") && p && *p && neg && !strpbrk(p, "123456789"))
 		neg = 0;
 	if (p && *p)
 		fmt(d, cabe, "%s%s,%s", neg ? "−" : "", ent, p);
