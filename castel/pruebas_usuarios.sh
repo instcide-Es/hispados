@@ -22,6 +22,12 @@
 #      la saltan), la contraseña mala, la buena, ADMIN en la Consola (la
 #      ventanita del núcleo pide la contraseña), cerrar la sesión y entrar
 #      como Bea («Hola, Bea»).
+#   3 bis. (auditoría del 10/12/2026: A1, A2, A3 y A5) Bea (normal) y Ana
+#      (administradora) en el escritorio: el Administrador de tareas no se
+#      abre sin nadie dentro ni se queda abierto de una sesión a otra; Bea no
+#      termina un servicio ni lo del núcleo, Ana sí; un «Reciente» con una
+#      ruta de 99 letras; y lo aprendido del buscador (BUSQUEDA.DAT) con
+#      rutas de otro usuario y de \HISPA puestas a mano: ni se miran.
 #   4. SSH con los usuarios (OpenSSH de aquí, por QEMU): Bea con su
 #      contraseña entra y es Bea; con otra, no; Biblioteca (sin contraseña),
 #      no; Ana con la llave de su carpeta; SSHD /ENCENDER, solo un administrador.
@@ -390,8 +396,71 @@ miracap "tras cerrar la sesión, otra vez la pantalla de entrada" ue3 negrita 30
 miracap "y el menú Inicio saluda a quien ha entrado: «Hola, Bea»" ue4 negrita 0 90 400 130 "Hola, Bea"
 miracap "Configuración › Usuarios (USUARIOS.BIN), abierto por Bea (normal): la lista, ella «(usted)», y lo que puede cambiar" ue6 \
   negrita 0 20 80 50 "Usuarios de este equipo (usted puede cambiar su contraseña y su imagen)" negrita 0 100 120 130 "Bea (usted)" negrita 0 120 120 150 "Biblioteca" texto 150 100 220 130 "Normal"
-if ! grep -q "Administrador de tareas\|excepción\|^\*\*\* " $S; then ok "sin el Administrador de tareas detrás de la pantalla de entrada, y sin quejas del núcleo"
-else ko "el escritorio:"; grep "Administrador de tareas\|excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi
+if ! grep -q "Administrador de tareas\|^tareas: abierto el administrador\|excepción\|^\*\*\* " $S; then ok "sin el Administrador de tareas detrás de la pantalla de entrada (Ctrl+Alt+Supr no lo abre), y sin quejas del núcleo"
+else ko "el escritorio:"; grep "Administrador de tareas\|^tareas: abierto el administrador\|excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi
+# ---- 3 bis. (AUDITORÍA A1, A2, A3 y A5, 10/12/2026) el Administrador de tareas, «Recientes» y lo aprendido del buscador, con usuarios ----
+# Bea (normal) y Ana (administradora), con el escritorio:
+#  - (A5) Ctrl+Alt+Supr antes de la pantalla de entrada («esperaentrada»: 4 s)
+#    y con ella puesta: el Administrador de tareas no se abre; y el que deja
+#    abierto Bea al cerrar la sesión no está cuando entra Ana;
+#  - (A2) un «Reciente» de INICIO.INI con una ruta de 99 letras: se abre (se
+#    lanza el explorador con ella) y el menú Inicio sigue entero (antes,
+#    «/ABRIR » + la ruta se salía de pedido_argumentos, de 80);
+#  - (A3) BUSQUEDA.DAT de Bea, a mano, con un archivo de Ana, el mismo «por
+#    arriba» (..), USUARIOS.TXT y una nota suya: solo sale la suya; las otras
+#    tres ni se miran, y al aprender se van del .DAT;
+#  - (A1) Bea no termina un servicio ni una tarea del núcleo (se le dice por
+#    qué) y sí un programa suyo; Ana sí termina el servicio (pulsando dos veces).
+local largo99='C:\USUARIOS\BEA\DOCUMENT\AAAAAAAA\BBBBBBBB\CCCCCCCC\DDDDDDDD\EEEEEEEE\FFFFFFFF\GGGGGGGG\ABCDEFG.TXT'
+cp $X/s2.img $X/at.img && mcopy -o -i $X/at.img $X/U3.TXT ::HISPA/USUARIOS.TXT || ko "(auditoría 10/12) no se ha podido hacer el disco"
+mmd -i $X/at.img ::USUARIOS/ANA/DOCUMENT ::USUARIOS/BEA/DOCUMENT ::USUARIOS/BEA/AJUSTES 2> /dev/null
+printf 'lo de Ana, que Bea no tiene que ver\r\n' > $X/SECRETA.TXT; printf 'una nota de Bea\r\n' > $X/NOTABEA.TXT
+printf 'fijo=Bloc de notas\r\nfijo=Consola\r\nreciente=A|1|%s|Largo de 99\r\n' "$largo99" > $X/INICIOB.INI
+printf '; a mano\r\na=9|4|1|0|sec|C:\\USUARIOS\\ANA\\DOCUMENT\\SECRETA.TXT|Secreta de Ana\r\na=9|3|1|0|sec|C:\\USUARIOS\\BEA\\DOCUMENT\\..\\..\\ANA\\DOCUMENT\\SECRETA.TXT|Secreta por arriba\r\na=9|2|1|0|sec|C:\\HISPA\\USUARIOS.TXT|Secreta del sistema\r\na=9|1|1|0|sec|C:\\USUARIOS\\BEA\\DOCUMENT\\NOTABEA.TXT|Secreta no (la de Bea)\r\n' > $X/BUSQB.DAT
+mcopy -o -i $X/at.img $X/SECRETA.TXT ::USUARIOS/ANA/DOCUMENT/SECRETA.TXT && mcopy -o -i $X/at.img $X/NOTABEA.TXT ::USUARIOS/BEA/DOCUMENT/NOTABEA.TXT \
+  && mcopy -o -i $X/at.img $X/INICIOB.INI ::USUARIOS/BEA/AJUSTES/INICIO.INI && mcopy -o -i $X/at.img $X/BUSQB.DAT ::USUARIOS/BEA/AJUSTES/BUSQUEDA.DAT || ko "(auditoría 10/12) no se han podido poner los archivos de la prueba"
+[ ${#largo99} = 99 ] || ko "(auditoría A2) la ruta de la prueba no tiene 99 letras (${#largo99})"
+CAPTURAS=$X ESCRIBE=1 SATA=$X/at.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" QEMU_MAS="-nic user,model=e1000" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":tecla ctrl-alt-delete" ":pausa 1" ":tecla ctrl-shift-esc" ":pausa 5" ":tecla ctrl-alt-delete" ":pausa 1" ":captura at0" \
+  ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 8" \
+  ":tecla meta_l" ":pausa 2" ":busca L 0 60 420 560 Largo de 99" ":clic @L" ":pausa 5" \
+  ":tecla meta_l" ":pausa 2" ":escribe sec" ":pausa 3" ":captura at1" ":tecla ret" ":pausa 5" \
+  ":tecla ctrl-shift-esc" ":pausa 2" ":tecla 2" ":pausa 2" ":busca S 0 60 800 560 Servicio" ":clic @S" ":pausa 1" ":tecla delete" ":pausa 1" ":captura at2" \
+  ":busca N 0 60 800 560 Del núcleo" ":clic @N" ":pausa 1" ":tecla delete" ":pausa 1" ":captura at3" ":tecla 1" ":pausa 1" ":tecla delete" ":pausa 2" \
+  ":tecla meta_l-l" ":pausa 7" ":tecla ctrl-alt-delete" ":pausa 1" ":escribe uno2tres" ":tecla ret" ":pausa 8" ":captura at4" \
+  ":tecla ctrl-shift-esc" ":pausa 2" ":tecla 2" ":pausa 2" ":busca T 0 60 800 560 Servicio" ":clic @T" ":pausa 1" ":tecla delete" ":pausa 1" ":captura at5" ":tecla delete" ":pausa 2" ":captura at6" > $X/at.sal 2>&1
+tr -d '\r' < $X/at.sal > $X/at.txt
+S=$X/at.txt
+mirabuscas "(auditoría 10/12) con el escritorio"
+miracap "(auditoría A5) Ctrl+Alt+Supr y Ctrl+Mayús+Esc antes de la pantalla de entrada y con ella puesta: la pantalla de entrada, sin el Administrador de tareas" at0 \
+  negrita 300 70 500 110 "Elija su usuario" notexto 0 0 800 600 "Administrador de tareas"
+n=$(grep -c '^tareas: abierto el administrador' $S)
+if [ "$n" = 2 ]; then ok "(auditoría A5) el Administrador de tareas se abre dos veces (Bea y Ana, ya dentro) y ninguna sin nadie dentro (5 intentos: 2 antes de la pantalla de entrada y 3 con ella)"
+else ko "(auditoría A5) el Administrador de tareas se ha abierto $n veces (tienen que ser 2: las de Bea y Ana ya dentro)"; fi
+miracap "(auditoría A5) el Administrador que Bea deja abierto al cerrar la sesión no está cuando entra Ana" at4 notexto 0 0 800 600 "Administrador de tareas" notexto 0 0 800 600 "Terminar proceso"
+mira "(auditoría A2) un «Reciente» con una ruta de 99 letras: se abre (el explorador, con la ruta entera) y el núcleo sigue" \
+  "^inicio: abro C:.USUARIOS.BEA.DOCUMENT.AAAAAAAA.BBBBBBBB.CCCCCCCC.DDDDDDDD.EEEEEEEE.FFFFFFFF.GGGGGGGG.ABCDEFG\.TXT$" "^escritorio: lanzo .EQUIPO.BIN"
+miracap "(auditoría A2 y A3) después, el menú Inicio sigue entero y busca «sec»: de lo aprendido sale solo la nota de Bea (ni la de Ana, ni la de Ana «por arriba», ni USUARIOS.TXT)" at1 \
+  texto 0 60 420 560 "Secreta no (la de Bea)" notexto 0 60 420 560 "Secreta de Ana" notexto 0 60 420 560 "Secreta por arriba" notexto 0 60 420 560 "Secreta del sistema"
+n=$(grep -c '^busqueda: una ruta de BUSQUEDA.DAT que no es de las carpetas del usuario: no se mira$' $S)
+if [ "$n" = 3 ] && grep -q '^busqueda: aprendido «C:.USUARIOS.BEA.DOCUMENT.NOTABEA.TXT» para «sec» (10 veces)$' $S && ! grep -q "busqueda: .*ANA\|busqueda: .*HISPA\|ya no está: se olvida" $S; then
+  ok "(auditoría A3) las tres rutas que no son de las carpetas de Bea ni se miran (ni «están» ni «se olvidan»); la suya se abre y se aprende (10 veces)"
+else ko "(auditoría A3) lo aprendido a mano: $n rutas sin mirar (3):"; grep "^busqueda: " $S | head -6 | sed 's/^/        /'; fi
+if saca $X/at.img USUARIOS/BEA/AJUSTES/BUSQUEDA.DAT $X/BUSQB2.DAT && grep -q 'NOTABEA.TXT' $X/BUSQB2.DAT && ! grep -qi 'ANA\|HISPA\|\.\.' $X/BUSQB2.DAT && [ "$(grep -c '^a=' $X/BUSQB2.DAT)" = 1 ]; then
+  ok "(auditoría A3) desde fuera: en BUSQUEDA.DAT de Bea queda solo su nota (sin el tamaño de ningún archivo ajeno)"
+else ko "(auditoría A3) BUSQUEDA.DAT de Bea:"; sed 's/^/        /' $X/BUSQB2.DAT 2> /dev/null | head -6; fi
+mira "(auditoría A1) Bea (normal) no termina un servicio ni una tarea del núcleo: se le dice por qué; un programa suyo, sí" \
+  "^tareas: no se termina la tarea [0-9]* (.*): Es un servicio del sistema: solo lo puede terminar un administrador\.$" \
+  "^tareas: no se termina la tarea [0-9]* (.*): Las tareas del núcleo no se pueden terminar\.$" "^escritorio: termino la tarea [0-9]* ("
+miracap "(auditoría A1) y se lo dice en la ventana: «Es un servicio del sistema: solo lo puede terminar un administrador.»" at2 \
+  negrita 0 300 800 600 "Es un servicio del sistema: solo lo puede terminar un administrador."
+miracap "(auditoría A1) «Las tareas del núcleo no se pueden terminar.»" at3 negrita 0 300 800 600 "Las tareas del núcleo no se pueden terminar."
+miracap "(auditoría A1) Ana (administradora), el mismo servicio: la primera vez se le pide que pulse otra vez" at5 negrita 0 300 800 600 "Es un servicio del sistema: pulse «Terminar proceso» otra vez para terminarlo."
+n=$(grep -c '^escritorio: termino el proceso [0-9]* (' $S)
+if [ "$n" = 1 ] && [ "$(grep -c '^tareas: no se termina la tarea' $S)" = 2 ]; then ok "(auditoría A1) Ana lo termina a la segunda (un solo proceso terminado en toda la sesión: el de Ana; los dos «no» son los de Bea)"
+else ko "(auditoría A1) procesos terminados: $n (1); negativas: $(grep -c '^tareas: no se termina la tarea' $S) (2)"; fi
+if ! grep -q "excepción\|^\*\*\* " $S; then ok "(auditoría 10/12) en ese arranque, ni una excepción ni una queja del núcleo"
+else ko "(auditoría 10/12) el núcleo se ha quejado:"; grep "excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi
 # ---- 4. SSH con los usuarios ----
 if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   ssh-keygen -q -t ed25519 -N '' -f $X/clave -C ana
