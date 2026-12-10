@@ -67,12 +67,21 @@
  * SONIDO.INI: lpe_ram=0 (no probar el DMA con el anillo en la memoria del
  * equipo; 1: sin la lista enlazada), lpe_dma=0 (no probar el DMA:
  * solo los pitidos a mano).
+ *
+ * (SONIDO-SOF, 09/12/2026) EL CAMINO BUENO ES CON FIRMWARE. Lo de arriba (el
+ * SSP y el DMA a mano, con el DSP parado) no llegó a sonar en el Acer One 10
+ * en las memorias Sonido-2 a 6: ese DMA es del DSP y se para tras su primera
+ * vuelta. Si está \HISPA\FIRMWARE\SOF-BYT.RI (el firmware libre Sound Open
+ * Firmware), tras encender el códec se carga en el DSP y es él quien lleva
+ * el SSP y el DMA (sof.c; con_sof() aquí). Lo de arriba queda para cuando no
+ * está el fichero. SONIDO.INI: lpe_sof=0 (no usar SOF), sof_tono=1.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifdef LPE_SIM
 #include "lpe_sim.h"
 #else
 #include "sonido.h"
 #include "lpe.h"
+#include "cripto.h"
 #endif
 
 /* ---- las zonas de registros ---- */
@@ -420,6 +429,134 @@ int lpe_i2c(const u8 *w, int nw, u8 *r, int nr)
 	return (int)e;
 #endif
 }
+
+/* ---- (SONIDO-SOF) lo que usa sof.c ---- */
+#ifndef LPE_SIM
+/* la zona del LPE que usa sof.c, a trozos: el núcleo da 16 páginas como mucho
+ * de una vez (la llamada 197) y 16 trozos en total. La IRAM (80 K) son dos;
+ * la DRAM (160 K), tres (el primero es an[0], que ya está a la vista); el
+ * SHIM es zona[Z_SHIM]; y el buzón */
+static struct { u32 desde, oct; volatile u8 *v; } tr_bar[7] = {
+	{ 0x0C0000, 0x10000, 0 }, { 0x0D0000, 0x04000, 0 }, { 0x100000, 0x10000, 0 }, { 0x110000, 0x10000, 0 },
+	{ 0x120000, 0x08000, 0 }, { 0x140000, 0x01000, 0 }, { 0x144000, 0x01000, 0 }
+};
+static int bar_puesto;
+
+static int pon_bar(void)
+{
+	int k;
+
+	if (bar_puesto)
+		return 1;
+	tr_bar[2].v = (volatile u8 *)an[0];
+	tr_bar[5].v = zona[Z_SHIM];
+	for (k = 0; k < 7; k++) {
+		if (!tr_bar[k].v)
+			tr_bar[k].v = registros(ficha.base0 + tr_bar[k].desde, tr_bar[k].oct);
+		if (!tr_bar[k].v) {
+			lpe_apunta("SOF: no se puede poner a la vista el trozo %06Xh (%u octetos) del LPE", tr_bar[k].desde, tr_bar[k].oct);
+			return 0;
+		}
+	}
+	bar_puesto = 1;
+	return 1;
+}
+
+static volatile u32 *en_bar(u32 off)
+{
+	int k;
+
+	for (k = 0; bar_puesto && k < 7; k++)
+		if (off >= tr_bar[k].desde && off - tr_bar[k].desde <= tr_bar[k].oct - 4)
+			return (volatile u32 *)(tr_bar[k].v + (off - tr_bar[k].desde));
+	return 0;
+}
+#endif
+u32 lpe_bar_lee(u32 off)
+{
+#ifdef LPE_SIM
+	return sim_bar_lee(off);
+#else
+	volatile u32 *p = en_bar(off);
+
+	return p ? *p : 0xFFFFFFFF;
+#endif
+}
+
+void lpe_bar_escribe(u32 off, u32 v)
+{
+#ifdef LPE_SIM
+	sim_bar_escribe(off, v);
+#else
+	volatile u32 *p = en_bar(off);
+
+	if (p)
+		*p = v;
+#endif
+}
+
+u64 lpe_us(void) { return ahora_us(); }
+
+void lpe_espera_us(u32 us)
+{
+#ifdef LPE_SIM
+	sim_espera_us(us);
+#else
+	if (us >= 2000)
+		h_dormir_us(us);
+	else
+		espera_us(us);
+#endif
+}
+
+int lpe_archivo(const char *ruta, void *d, u32 cabe)
+{
+#ifdef LPE_SIM
+	return sim_archivo_ruta(ruta, d, cabe);
+#else
+	return h_lee_archivo(ruta, d, cabe);
+#endif
+}
+
+/* (auditoría 10/12/2026, C1; SB-4) ¿hay (o hubo) cuentas de usuario? Como
+ * WIFI.BIN y BT.BIN: se mira en la LISTA de \HISPA (abrir USUARIOS.TXT no
+ * vale: con cuentas es un secreto y la zona protegida se lo niega a todos,
+ * como si no estuviera). USUARIOS.TXT, .NUE, .LOG o .ROT: las mismas señales
+ * de «hubo cuentas» que Cuentas. Con cuentas, sof.c solo mira \HISPA\FIRMWARE */
+int lpe_hay_cuentas(void)
+{
+#ifdef LPE_SIM
+	return sim_hay_cuentas();
+#else
+	struct {
+		char nombre[13];
+		u8 atributos;
+		u16 reservado;
+		u32 tam;
+		u16 fecha, hora;
+		u32 cluster, libre;
+	} e;
+	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	int hay = 0, j;
+
+	if (ES_ERROR(m))
+		return 0;
+	while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+		e.nombre[12] = 0;
+		for (j = 0; e.nombre[j]; j++)
+			if (e.nombre[j] >= 'a' && e.nombre[j] <= 'z')
+				e.nombre[j] -= 32;
+		if (!strcmp(e.nombre, "USUARIOS.TXT") || !strcmp(e.nombre, "USUARIOS.NUE") || !strcmp(e.nombre, "USUARIOS.LOG") || !strcmp(e.nombre, "USUARIOS.ROT"))
+			hay = 1;
+	}
+	sc(SC_CERRAR, m, 0, 0);
+	return hay;
+#endif
+}
+
+#ifndef LPE_SIM
+void lpe_sha256(const void *d, u32 n, u8 r[32]) { sha256(d, n, r); }
+#endif
 
 /* ---- el SSP ---- */
 #define S(o) (puerto * 0x1000 + (o))
@@ -1094,6 +1231,174 @@ static void lpe_callar(void)
 	guarda_registro();
 }
 
+/* ---- (SONIDO-SOF) la tarjeta con el firmware SOF en el DSP (sof.c) ---- */
+static void patillas_ssp(int p);
+static int ini_n(const char *clave, int si_no);
+static int sof_caidas;			/* las veces que se ha vuelto a cargar */
+
+static int lsof_empezar(void)
+{
+	int r;
+
+	if (lpe_dejado)
+		return 0;
+	if (!lpe_paso(LPE_P_SOF_FLUJO, "SOF: el flujo en marcha (el DSP lee el anillo y lo saca por el SSP%d)", puerto))
+		return 0;
+	r = sof_empezar();
+	/* (el firmware se cayó entre la prueba y ahora: se carga otra vez) */
+	if (!r && ++sof_caidas <= 2) {
+		sof_callar();
+		r = sof_arranca(puerto, an_dma[1], (u8 *)lista[1], lista_dma[1]) && sof_empezar();
+		lpe_apunta("SOF: al empezar no iba: cargado otra vez (%d): %s", sof_caidas, r ? "en marcha" : "no va");
+	}
+	vigiladas = 0;
+	if (r)
+		lpe_paso(P_SONANDO, "sonando (los tres primeros segundos)");
+	else
+		lpe_paso_fin();
+	return r;
+}
+
+static u32 lsof_posicion(void) { return lpe_dejado ? 0 : sof_posicion(); }
+
+static void lsof_cada_vez(void)
+{
+	if (!lpe_dejado)
+		sof_cada_vez();
+}
+
+static void lsof_vigilar(void)
+{
+	static u32 dichos;
+
+	if (lpe_dejado)
+		return;
+	if (vigiladas < 7 && ++vigiladas == 7)
+		lpe_paso_fin();
+	if (!sof_vigila()) {
+		/* el firmware se ha caído o ha dejado de leer: se carga otra vez (dos veces como mucho) */
+		sof_callar();
+		if (++sof_caidas > 2 || !sof_arranca(puerto, an_dma[1], (u8 *)lista[1], lista_dma[1]) || !sof_empezar()) {
+			lpe_dejado = 1;
+			sof_callar();
+			lpe_apunta("SOF: se deja (sin sonido hasta arrancar otra vez)");
+			formatear(estado.detalle, sizeof estado.detalle, "el firmware SOF del LPE se ha parado: sin sonido");
+			estado_cambiado = 1;
+		} else
+			lpe_apunta("SOF: cargado y en marcha otra vez (%d)", sof_caidas);
+		lpe_paso_fin();
+		guarda_registro();
+		return;
+	}
+	salidas();
+	if (reg_n != dichos) {
+		dichos = reg_n;
+		guarda_registro();
+	}
+}
+
+static void lsof_callar(void)
+{
+	lpe_paso_fin();
+	rt5640_apaga();
+	if (!lpe_dejado)
+		sof_callar();
+	lpe_apunta("callado (para apagar)");
+	guarda_registro();
+}
+
+/* el camino con SOF, con el códec ya encendido: 1 si suena. Si no, el porqué queda en «por_que» */
+static int con_sof(struct tarjeta *t, char *por_que, int cabe)
+{
+	u32 p0, p1, k, ritmo;
+	u64 t0, t1;
+	int r;
+
+	if (!an[1] || !lista[1]) {
+		formatear(por_que, cabe, "SOF: no hay memoria seguida por debajo de 2 GB para el anillo");
+		return 0;
+	}
+#ifndef LPE_SIM
+	if (!pon_bar()) {
+		formatear(por_que, cabe, "SOF: no se puede poner a la vista la memoria del DSP");
+		return 0;
+	}
+#endif
+	patillas_ssp(puerto);
+	memset(an[1], 0, ANILLO);
+	if (!sof_arranca(puerto, an_dma[1], (u8 *)lista[1], lista_dma[1])) {
+		formatear(por_que, cabe, "el firmware SOF no arranca en el DSP del LPE (mire SONIDO.LOG)");
+		return 0;
+	}
+	if (lpe_paso(P_SALIDAS, "encender las dos salidas del códec (altavoces y auriculares)")) {
+		r = rt5640_altavoces(1) | rt5640_auriculares(1);
+		if (r || rt5640_fallos())
+			lpe_apunta("códec: %d transferencias I2C han fallado al encender las salidas", rt5640_fallos());
+		rt5640_vuelca("listo");
+	}
+	if (rt5640_perdido()) {
+		sof_callar();
+		formatear(por_que, cabe, "el códec ha dejado de contestar por I2C");
+		return 0;
+	}
+	/* la prueba: con silencio en el anillo, el DSP tiene que leerlo a 192000 octetos por segundo */
+	if (!lpe_paso(LPE_P_SOF_FLUJO, "SOF: el flujo en marcha, con silencio, para medir a qué ritmo lee el DSP el anillo") || !sof_empezar()) {
+		sof_callar();
+		formatear(por_que, cabe, "el firmware SOF está en marcha, pero el flujo no arranca (mire SONIDO.LOG)");
+		return 0;
+	}
+	lpe_espera_ms(60);
+	t0 = ahora_us();
+	p0 = sof_posicion();
+	for (k = 0, ritmo = 0; k < 20; k++) {
+		lpe_espera_ms(10);
+		sof_cada_vez();
+	}
+	t1 = ahora_us();
+	p1 = sof_posicion();
+	if (t1 > t0)
+		ritmo = divide64((u64)((p1 - p0) % ANILLO) * 1000000, (u32)(t1 - t0));
+	lpe_apunta("SOF: el DSP lee el anillo a %u octetos por segundo (hacen falta 192000): de %u a %u en %u ms", ritmo, p0, p1, (u32)(t1 - t0) / 1000);
+	if (ritmo < 150000 || ritmo > 235000) {
+		sof_vigila();
+		sof_callar();
+		formatear(por_que, cabe, "con el firmware SOF, el DSP no lee el anillo a su ritmo (%u octetos por segundo)", ritmo);
+		return 0;
+	}
+	/* (SONIDO.INI: sof_tono=1, la memoria de prueba: un tono suave de 0,8 s por las dos salidas) */
+	if (ini_n("sof_tono", 0)) {
+		anillo_tono(1);
+		lpe_apunta("PRUEBA: un tono largo por SOF (SSP%d, las dos salidas): debe oírse un pitido suave y seguido de casi un segundo", puerto);
+		for (k = 0; k < 80; k++) {
+			lpe_espera_ms(10);
+			sof_cada_vez();
+		}
+		memset(an[1], 0, ANILLO);
+		lpe_espera_ms(300);
+	}
+	anillo = an[1];
+	anillo_fis = an_dma[1];
+	hz_salida = 48000;
+	estado.tarjeta = TARJETA_LPE;
+	estado.pci = 0xFFFFFFFF;
+	estado.memoria = ficha.base0;
+	estado.irq = ficha.irq0;
+	estado.salida = SALIDA_ALTAVOZ;
+	estado.detecta = 0;
+	formatear(estado.nombre, sizeof estado.nombre, "Intel LPE (Bay Trail), SSP%d", puerto);
+	formatear(estado.detalle, sizeof estado.detalle, "48000 Hz, 16 bits; firmware %s", sof_version());
+	lpe_apunta("EN MARCHA: SSP%d, con el firmware %s en el DSP", puerto, sof_version());
+	sof_caidas = 0;
+	t->empezar = lsof_empezar;
+	t->posicion = lsof_posicion;
+	t->cada_vez = lsof_cada_vez;
+	t->vigilar = lsof_vigilar;
+	t->callar = lsof_callar;
+	guarda_registro();
+	lpe_paso_fin();
+	return 1;
+}
+
 /* ---- buscarlo y ponerlo en marcha ---- */
 static int ini_n(const char *clave, int si_no)
 {
@@ -1395,6 +1700,23 @@ int lpe_buscar(struct tarjeta *t)
 	lpe_apunta("patillas (GPSUS): la del códec %08Xh = %08Xh; las del AMCR: %08Xh = %08Xh y %08Xh = %08Xh", ficha.pad_int,
 		   ficha.pad_int ? LEE(Z_SUS, ficha.pad_int & 0xFFF) : 0, ficha.am_pad[0], ficha.am_pad[0] ? LEE(Z_SUS, ficha.am_pad[0] & 0xFFF) : 0,
 		   ficha.am_pad[1], ficha.am_pad[1] ? LEE(Z_SUS, ficha.am_pad[1] & 0xFFF) : 0);
+	/* (SONIDO-SOF) con el firmware libre SOF (\HISPA\FIRMWARE\SOF-BYT.RI), el SSP y
+	 * el DMA los lleva el DSP, como en Linux: es el camino bueno. Sin el
+	 * fichero (o con «lpe_sof=0» en SONIDO.INI), lo de antes: a mano */
+	if (!ini_n("lpe_sof", 1))
+		lpe_apunta("SOF: «lpe_sof=0» en SONIDO.INI: sin firmware, el SSP y el DMA a mano");
+	else if (!sof_firmware())
+		lpe_apunta(sof_rechazado() ? "SOF: el SOF-BYT.RI que hay no es el conocido (su suma SHA-256 no coincide) y no se carga: sin firmware, el SSP y el DMA a mano (en el Acer One 10 no llega a sonar)" :
+			   "SOF: no está el firmware (SOF-BYT.RI en \\HISPA\\FIRMWARE; sin cuentas de usuario, también en X:\\FIRMWARE y \\FIRMWARE): sin él, el SSP y el DMA a mano (en el Acer One 10 no llega a sonar)");
+	else {
+		char q[80];
+
+		if (con_sof(t, q, sizeof q))
+			return 1;
+		rt5640_apaga();
+		error_(q);
+		return 0;
+	}
 	/* 4. el SSP: sus patillas, y a qué ritmo corre */
 	reloj_ssp = 25000000;
 	por_trama = 0;
@@ -1632,7 +1954,9 @@ int lpe_buscar(struct tarjeta *t)
 		else if (fuera_de_plazo())
 			error_("el sonido tarda demasiado en arrancar (más de 45 s): se deja (mire SONIDO.LOG)");
 		else
-			error_("el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)");
+			error_(sof_firmware() ? "el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)" :
+			       sof_rechazado() ? "el SOF-BYT.RI que hay no es el firmware conocido (su suma no coincide)" :
+			       "falta el firmware SOF del LPE (SOF-BYT.RI en \\HISPA\\FIRMWARE): sin él no suena");
 		rt5640_apaga();
 		return 0;
 	}
