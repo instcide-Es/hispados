@@ -3330,6 +3330,7 @@ módulo Escritorio
         ; pantalla de entrada (para él o para otro)
         si hay_cuentas entonces
             velo := cierto                      ; (privacidad, 0.8.18) lo suyo ya no se ve
+            cierra_admin()                      ; (AUDITORÍA A5) el Administrador de tareas no se queda abierto para el siguiente
             repintar_todo()
             cierra_sesión_de_cuentas()
             tras_salir := cierto
@@ -3472,6 +3473,7 @@ módulo Escritorio
                 ; (TOUCHPAD-TÁCTIL) si hay teclado de verdad, ya (la pantalla de
                 ; entrada saca el teclado del núcleo si no lo hay o en tableta)
                 Tecladop.hay_físico := teclado_estable()
+                cierra_admin()                  ; (AUDITORÍA A5) nada del Administrador de tareas detrás de la pantalla de entrada
                 si no abre_entrada() entonces
                     ; (sin memoria para la pantalla: el primero que entre solo, o nadie)
                     velo := falso                   ; (privacidad: sin pantalla de entrada, no a oscuras)
@@ -3727,7 +3729,13 @@ módulo Escritorio
     ; (ADMIN-TAREAS) lo lleva admtareas.cas: Programas, Procesos y Rendimiento.
     ; Se abre con Ctrl+Alt+Supr y Ctrl+Mayús+Esc, el menú Inicio (Sistema) y
     ; el botón secundario en la barra de tareas
+    ; (AUDITORÍA A5, 10/12/2026) con cuentas y nadie dentro, no. Con la pantalla
+    ; de entrada puesta las teclas ya no llegan aquí (la cortina se las lleva
+    ; todas: ventanas.cas) y en el rato de antes de que salga tampoco se ha
+    ; visto abrirse (probado en QEMU con el núcleo de antes); esto es por si
+    ; acaso: que no dependa de por dónde vayan las teclas
     función abre_tareas()
+        si v_entrada <> 0 o (hay_cuentas y sesión = 0) entonces devolver fin
         cierra_menú()
         abre_admin(0xFFFFFFFF)
     fin
