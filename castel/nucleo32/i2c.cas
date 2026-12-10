@@ -592,13 +592,13 @@ módulo I2c
 
     público función prepara(): nat32
         variable a: nat32
-        si buscar(línea_del_cargador(), "sini2c") <> nulo entonces apagado := cierto fin
-        tactil_sim := buscar(línea_del_cargador(), "tactilsim") <> nulo         ; (TÁCTIL)
-        sim_acer := buscar(línea_del_cargador(), "tactilsim=acer") <> nulo      ; (TÁCTIL 2)
+        si palabra_del_cargador("sini2c") <> nulo entonces apagado := cierto fin
+        tactil_sim := palabra_del_cargador("tactilsim") <> nulo         ; (TÁCTIL)
+        sim_acer := palabra_del_cargador("tactilsim=acer") <> nulo      ; (TÁCTIL 2)
         ; (SONIDO-3) «lpesim»: con «tactilsim», un códec RT5640 de mentira en 1Ch de la I2C2; «lpesim=mudo»: que deja de contestar a medias
-        si buscar(línea_del_cargador(), "lpesim") <> nulo entonces sim_codec := 1 fin
-        si buscar(línea_del_cargador(), "lpesim=mudo") <> nulo entonces sim_codec := 2 fin
-        si no apagado y buscar(línea_del_cargador(), "i2csim") <> nulo entonces
+        si palabra_del_cargador("lpesim") <> nulo entonces sim_codec := 1 fin
+        si palabra_del_cargador("lpesim=mudo") <> nulo entonces sim_codec := 2 fin
+        si no apagado y palabra_del_cargador("i2csim") <> nulo entonces
             pon_simulada(0x00A800, SIM_TP)
             pon_simulada(0x00A900, SIM_PERDIDO)
         fin

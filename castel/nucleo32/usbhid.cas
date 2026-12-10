@@ -214,10 +214,10 @@ módulo Usbhid
         ; (de momento se pide: «hidwindows» en la línea del cargador, que el CD
         ; lleva en todas sus entradas menos la de reserva; sin él, como siempre,
         ; hasta que se vea en el TravelMate de verdad)
-        como_windows := buscar(línea_del_cargador(), "hidwindows") <> nulo y buscar(línea_del_cargador(), "usbcomo21") = nulo y buscar(línea_del_cargador(), "usbcomo20") = nulo
+        como_windows := palabra_del_cargador("hidwindows") <> nulo y palabra_del_cargador("usbcomo21") = nulo y palabra_del_cargador("usbcomo20") = nulo
         si como_windows entonces
             apunta0("usb: «hidwindows»: los teclados y los ratones, como Windows: SET_IDLE lo primero, sin SET_PROTOCOL, el descriptor de informe con su largo, las luces después y cada cual a su ritmo\n")
-        sino si buscar(línea_del_cargador(), "usbcomo21") <> nulo entonces
+        sino si palabra_del_cargador("usbcomo21") <> nulo entonces
             apunta0("usb: «usbcomo21» en la línea del cargador: los teclados y los ratones USB, como en el CD 2.1\n")
         fin
     fin
@@ -475,7 +475,7 @@ módulo Usbhid
     función prepara_teclado(n: nat32, a: nat32, interfaz: nat32, arranque: bool)
         variable r: ent32
         variable d: arreglo [6] de nat32
-        si buscar(línea_del_cargador(), "tecladoarranque") <> nulo entonces
+        si palabra_del_cargador("tecladoarranque") <> nulo entonces
             apunta1("usb: teclado (aparato %u): «tecladoarranque» en la línea del cargador: con el protocolo de arranque\n", a)
             si como_windows entonces control(a, 0x21, 0x0B, 0, interfaz, nulo, 0) fin
             devolver
@@ -1022,7 +1022,7 @@ módulo Usbhid
             si r > 0 entonces descriptor_largo := nat32(r) fin
             ; (TABLETA) una pantalla táctil (un digitalizador con «tocando»; y,
             ; con «tabletausb», la tableta de QEMU): como la de i2chid.cas
-            absoluto_con_botón := buscar(línea_del_cargador(), "tabletausb") <> nulo
+            absoluto_con_botón := palabra_del_cargador("tabletausb") <> nulo
             mira_descriptor(hids[n])
             si hids[n].dis.táctil entonces
                 hids[n].táctil := cierto
@@ -1361,7 +1361,7 @@ módulo Usbhid
 
     público función prepara(): nat32
         variable a, k: nat32
-        si buscar(línea_del_cargador(), "usbprueba=tecladoid") <> nulo entonces prueba_teclado_id() fin
+        si palabra_del_cargador("usbprueba=tecladoid") <> nulo entonces prueba_teclado_id() fin
         para a desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[a].usado entonces
                 para k desde 1 hasta aparatos[a].n_interfaces hacer

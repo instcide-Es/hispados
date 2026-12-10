@@ -1181,12 +1181,12 @@ módulo Raton
         ratón_y := al div 2
         ; (TOUCHPAD-TÁCTIL) «tactildirecto»: la pantalla táctil, con el toque
         ; directo de antes (lo de Configuración no lo cambia)
-        si buscar(línea_del_cargador(), "tactildirecto") <> nulo entonces
+        si palabra_del_cargador("tactildirecto") <> nulo entonces
             táctil_directo_forzado := cierto
             táctil_touchpad := falso
         fin
         ; (TOUCHPAD) las pruebas: un Synaptics de mentira (RATON /INYECTA)
-        si buscar(línea_del_cargador(), "tp_simulado") <> nulo entonces
+        si palabra_del_cargador("tp_simulado") <> nulo entonces
             tp_simulado := cierto
             tp_tipo := TP_SYNAPTICS
             tp_varios_dedos := cierto
@@ -1198,7 +1198,7 @@ módulo Raton
         ; sin controlador de teclado y ratón PS/2 (un Mac, un PC «sin
         ; legado»: su puerto lee 0xFF): solo puede haber ratón USB
         ; (TERMO) con «sin8042» en la línea del cargador, ni se mira
-        si buscar(línea_del_cargador(), "sin8042") <> nulo entonces
+        si palabra_del_cargador("sin8042") <> nulo entonces
             apunta0("ps2: «sin8042»: no se mira el controlador 8042\n")
             hay_ratón := hay_ratón_usb
             devolver hay_ratón

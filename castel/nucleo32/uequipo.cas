@@ -191,6 +191,7 @@ módulo UEquipo
     variable confirma_texto: arreglo [160] de byte
     constante CF_BORRAR = 1
     constante CF_VACIAR = 2
+    variable peligro_desde: nat32               ; (0.8.22) cuándo se abrió el cuadro que borra, formatea o reemplaza (µs, los 32 bits bajos)
     variable at_ro, at_oculto, at_archivo, at_sistema: bool
     variable at_antes: nat32
     variable prop_texto: arreglo [12] de arreglo [100] de byte
@@ -2506,6 +2507,7 @@ módulo UEquipo
             d1(confirma_texto, "\xA8Se borran del todo %u elementos? No se podr\xA0n recuperar.", n)
             confirma := CF_BORRAR
             abre_cuadro(D_CONFIRMA, "Borrar del todo")
+            foco := ID_D + 1                    ; (0.8.22) el foco, en «No» (no se puede deshacer: Intro no lo borra)
             devolver
         fin
         borra(falso)
@@ -2569,7 +2571,7 @@ módulo UEquipo
     ; hace el trabajo apuntado, con su barra de progreso (sale cuando acaba)
     función trabaja()
         variable s: Suceso
-        variable r, t0: nat32
+        variable r, t0, hora: nat32
         variable id: nat32
         si n_pasos = 0 entonces
             en_marcha := falso
@@ -2580,9 +2582,12 @@ módulo UEquipo
         pinta()
         mientras en_marcha hacer
             ; los sucesos (sin esperar): Cancelar, Esc, el tamaño
-            mientras suceso(Controles.v, s, falso) hacer
+            mientras suceso_con_hora(Controles.v, s, falso, hora) hacer
+                si de_antes(s.clase, hora) entonces seguir fin     ; (0.8.22) de antes del «¿Reemplazar?»: no lo contesta
                 si s.clase = EV_TECLA y (s.a = 27 o ((s.a = '\n' o s.a = ' ') y cuadro = D_PROGRESO)) entonces
                     responde(R_CANCELAR)
+                    ; (0.8.22) Esc en «¿Reemplazar?»: se para (antes se quedaba esperando y el siguiente Intro reemplazaba)
+                    si cuadro = D_PREGUNTA entonces abre_cuadro(D_PROGRESO, título_trabajo()) fin
                 sino si s.clase = EV_RATÓN_BAJA entonces
                     id := control_en(ent32(s.a), ent32(s.b))
                     si cuadro = D_PROGRESO y id = ID_D entonces responde(R_CANCELAR) fin
@@ -2600,6 +2605,7 @@ módulo UEquipo
                     nuevo_tamaño(ent32(s.a), ent32(s.b), T_NORMAL)
                 sino si s.clase = EV_CERRAR entonces
                     responde(R_CANCELAR)
+                    si cuadro = D_PREGUNTA entonces abre_cuadro(D_PROGRESO, título_trabajo()) fin     ; (0.8.22) y cerrar la ventana, también
                     sale := cierto
                 fin
                 pinta()
@@ -2699,9 +2705,28 @@ módulo UEquipo
     ;  Los cuadros
     ; =========================================================================
     función abre_cuadro(c: nat32, título_: puntero a byte)
+        variable hi: nat32
         cuadro := c
         copiar_hasta(cuadro_título, título_, 80)
         foco := ID_D
+        si es_peligroso(c) entonces peligro_desde := reloj_us(hi) fin
+    fin
+
+    ; (0.8.22) los cuadros que, al contestarlos, borran, formatean o
+    ; reemplazan: «Borrar del todo» y «Vaciar la Papelera», Formatear, borrar
+    ; una partición o la tabla nueva (con BORRAR), y «¿Reemplazar?»
+    función es_peligroso(c: nat32): bool
+        devolver c = D_CONFIRMA o c = D_FORMATEAR o c = D_BORRAR_ESCRITO o c = D_PREGUNTA
+    fin
+
+    ; (0.8.22) lo tecleado (o pulsado con el ratón) antes de que saliera uno de
+    ; esos cuadros no lo contesta: una tecla o un clic con la hora de antes de
+    ; abrirlo se tira (un INTRO de más, una S, unas letras tecleadas de
+    ; corrido mientras se miraba el disco). Lo demás (el tamaño, cerrar), no
+    función de_antes(clase: nat32, hora: nat32): bool
+        si no es_peligroso(cuadro) entonces devolver falso fin
+        si clase <> EV_TECLA y clase <> EV_RATÓN_BAJA entonces devolver falso fin
+        devolver ent32(hora - peligro_desde) < 0
     fin
 
     función pide_nombre(nueva: bool)
@@ -3546,6 +3571,7 @@ módulo UEquipo
         copiar(confirma_texto, "\xA8Se vac\xA1a la Papelera? Lo que hay en ella se borra del todo.")
         confirma := CF_VACIAR
         abre_cuadro(D_CONFIRMA, "Vaciar la Papelera")
+        foco := ID_D + 1                        ; (0.8.22) el foco, en «No», como en «Borrar del todo»
     fin
 
     función edita_asociaciones()
@@ -4807,7 +4833,7 @@ módulo UEquipo
         variable s: Suceso
         variable args: arreglo [MAX_RUTA + 16] de byte
         variable k: ent32
-        variable libre, sw: nat32
+        variable libre, sw, hora: nat32
         argumentos(args, MAX_RUTA + 8)
         k := ent32(longitud(args))
         mientras k > 0 y es_espacio(args[k - 1]) hacer
@@ -4850,10 +4876,10 @@ módulo UEquipo
         pinta()
         mientras no sale hacer
             si trabaja_miniaturas() entonces
-                si no suceso(Controles.v, s, falso) entonces seguir fin
+                si no suceso_con_hora(Controles.v, s, falso, hora) entonces seguir fin
             sino si zip_tarea <> 0 entonces
                 ; (ZIP) Comprimidos está haciendo un ZIP aquí: al acabar, se mira otra vez
-                si no suceso(Controles.v, s, falso) entonces
+                si no suceso_con_hora(Controles.v, s, falso, hora) entonces
                     si acabada(zip_tarea) <> Llamadas.SIGUE entonces
                         zip_tarea := 0
                         relee()
@@ -4863,8 +4889,10 @@ módulo UEquipo
                     seguir
                 fin
             sino
-                si no suceso(Controles.v, s, cierto) entonces romper fin
+                si no suceso_con_hora(Controles.v, s, cierto, hora) entonces romper fin
             fin
+            ; (0.8.22) lo tecleado antes de un cuadro que borra o formatea no lo contesta
+            si de_antes(s.clase, hora) entonces seguir fin
             según nat16(s.clase)
                 caso EV_TECLA:
                     árbol_suelto := falso       ; (RUEDA) con las teclas, lo que se ve sigue al cursor

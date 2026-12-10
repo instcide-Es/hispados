@@ -22,7 +22,10 @@
 #      tomado, su unidad no está y otro programa no escribe en él ni lo toma;
 #   5. Mi equipo: el menú de una unidad, el cuadro de formatear (lo que se
 #      pierde, BORRAR), el formato con la barra, y Particiones (la tabla MBR
-#      nueva sobre un volumen sin tabla, crear en lo que queda sin usar).
+#      nueva sobre un volumen sin tabla, crear en lo que queda sin usar); y
+#      (0.8.22) lo tecleado antes de que salga el cuadro de formatear no lo
+#      contesta, ni el de «¿Reemplazar?», «Borrar del todo» o «Vaciar la
+#      Papelera».
 parte_discos() {
 echo "== Hispa-Pentium: formatear y particionar (FORMATEAR, PARTICIONES y Mi equipo; la llamada 251) (DISCOS) =="
 local X=$P/discos S U f
@@ -211,5 +214,73 @@ miracap "creada y con formato: la partición 1 (activa), con su unidad, y el avi
 if sfdisk -d $X/u6.img 2> /dev/null | grep -q "start= *2048, size= *129024, type=e, bootable" && trozo $X/u6.img $X/pg.img 2048 129024 && sano $X/pg.img && [ "$(clase_de $X/pg.img)" = FAT16 ]; then
   ok "desde fuera (sfdisk): la tabla MBR con una partición de todo el disco (FAT16, la que va con 63 MB; activa), sana"
 else ko "la partición hecha en Mi equipo no está bien:"; sfdisk -d $X/u6.img 2>&1 | tail -2 | sed 's/^/        /'; fi
+# (0.8.22) lo tecleado antes de que salga el cuadro de formatear no lo
+# contesta. Una memoria con cuatro particiones (FAT16, con un archivo cada una)
+# leída despacio (block_set_io_throttle: una lectura por segundo): al pedir
+# «Formatear...» de E:, Mi equipo tarda en mirarla, y Tab, BORRAR e Intro llegan
+# antes de que salga el cuadro. Antes lo contestaban (el núcleo pedía el modo
+# administrador y, con «Sí», se formateaba sin haber visto el cuadro); ahora
+# el cuadro sale vacío, esperando, y la memoria queda igual
+rm -f $X/u7.img; truncate -s 128M $X/u7.img
+sfdisk -q $X/u7.img > /dev/null 2>&1 <<'EOF'
+label: dos
+start=2048, size=63488, type=6
+start=65536, size=63488, type=6
+start=129024, size=63488, type=6
+start=192512, size=69632, type=6
+EOF
+for f in 2048:63488:UNO 65536:63488:DOS 129024:63488:TRES 192512:69632:CUATRO; do
+  IFS=: read -r px_ini px_n px_et <<< "$f"
+  trozo /dev/zero $X/p.img 0 $px_n; mkfs.fat -F 16 -n $px_et $X/p.img > /dev/null; mcopy -i $X/p.img $X/HOLA.TXT ::HOLA.TXT
+  dd if=$X/p.img of=$X/u7.img bs=512 seek=$px_ini conv=notrunc status=none
+done
+cp $X/u7.img $X/u7.antes
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$(usb $X/u7.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
+  ":doble 60 40" ":pausa 4" ":escribe U" ":pausa 1" ":tecla f9" ":pausa 1" ":monitor block_set_io_throttle mu 0 0 0 1 0 0" \
+  ":clic 310 266" ":tecla tab tab tab" ":escribe borrar" ":tecla ret" ":pausa 16" ":monitor block_set_io_throttle mu 0 0 0 0 0 0" ":pausa 2" ":captura d9" \
+  ":tecla down" ":tecla ret" ":pausa 8" > $X/e3.sal 2>&1
+miracap "(0.8.22) Tab, BORRAR e Intro tecleados antes de que salga el cuadro de formatear (la memoria, leída despacio): el cuadro sale y espera" d9 \
+  negrita 80 60 400 100 "Formatear E:" negrita 80 280 700 440 "Para seguir, escriba BORRAR"
+if ! grep -q "^discos: el disco 1, para EQUIPO.BIN" $X/e3.sal && cmp -s $X/u7.img $X/u7.antes; then
+  ok "(0.8.22) y no lo contestan: ni se pide el disco ni se formatea; la memoria, idéntica octeto a octeto"
+else ko "(0.8.22) lo tecleado antes de que salga el cuadro de formatear lo ha contestado:"; grep "^discos:" $X/e3.sal | sed 's/^/        /'; fi
+# (0.8.22) y lo mismo en los cuadros que borran o reemplazan archivos:
+# «¿Reemplazar?», «Borrar del todo» y «Vaciar la Papelera». Una memoria con
+# LENTA (60 archivos: leída despacio, una lectura por segundo, tarda casi
+# medio minuto), OTRA (con un NUEVO.TXT viejo), NUEVO.TXT y HOLA.TXT (que va
+# a la Papelera). Con la memoria lenta: Ctrl+V de NUEVO.TXT en OTRA e Intro
+# (llega mientras se mira si ya está); en LENTA, F5, Mayús+Supr e Intro
+# (llegan mientras se lee); y F5, un clic en Herramientas y F5 (el segundo F5
+# se lee con el menú ya abierto), «Vaciar la Papelera» en el menú (abajo e
+# Intro) y, ya cerrado el menú, Intro (llega mientras se lee). Antes, cada
+# Intro contestaba el cuadro («Reemplazar», «Sí») sin haberlo visto; ahora el
+# cuadro sale y espera, y Esc lo cierra (en «¿Reemplazar?», antes no: se
+# quedaba esperando y el Intro de después, para entrar en LENTA, reemplazaba).
+# «Borrar del todo» y «Vaciar la Papelera», ya a la vista, se contestan con
+# Intro: el foco está en «No» (antes, en «Sí»: Intro borraba)
+printf 'nuevo\r\n' > $X/NUEVO.TXT; printf 'viejo\r\n' > $X/VIEJO.TXT
+vieja $X/u8.img; mcopy -i $X/u8.img $X/NUEVO.TXT ::NUEVO.TXT; mmd -i $X/u8.img ::LENTA ::OTRA; mcopy -i $X/u8.img $X/VIEJO.TXT ::OTRA/NUEVO.TXT
+rm -rf $X/lenta; mkdir $X/lenta; for f in $(seq -w 1 60); do printf 'archivo %s\r\n' $f > $X/lenta/A$f.TXT; done; mcopy -i $X/u8.img $X/lenta/* ::LENTA/
+local LENTO=":monitor block_set_io_throttle mu 0 0 0 1 0 0" RAPIDO=":monitor block_set_io_throttle mu 0 0 0 0 0 0"
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/d32.img MODULOS= ARRANQUE=escritorio QEMU_MAS="$(usb $X/u8.img)" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" \
+  ":doble 60 40" ":pausa 4" ":escribe V" ":tecla ret" ":pausa 3" ":escribe h" ":tecla delete" ":pausa 4" \
+  ":escribe n" ":tecla ctrl-c" ":escribe o" ":tecla ret" ":pausa 3" "$LENTO" ":tecla ctrl-v" ":tecla ret" ":pausa 20" "$RAPIDO" ":pausa 3" ":captura d10" ":tecla esc" ":pausa 3" \
+  ":tecla backspace" ":pausa 3" ":escribe l" ":tecla ret" ":pausa 3" "$LENTO" ":tecla f5" ":tecla shift-delete" ":tecla ret" ":pausa 35" "$RAPIDO" ":pausa 3" ":captura d11" ":tecla ret" ":pausa 2" \
+  "$LENTO" ":tecla f5" ":clic 283 46" ":tecla f5" ":pausa 36" ":tecla down" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 30" "$RAPIDO" ":pausa 3" ":captura d12" ":tecla ret" ":pausa 2" > $X/e4.sal 2>&1
+miracap "(0.8.22) Ctrl+V e Intro con la memoria lenta: «¿Reemplazar?» sale y espera" d10 \
+  negrita 100 180 500 215 "Reemplazar?" texto 100 215 700 245 "Ya hay un archivo que se llama"
+miracap "(0.8.22) F5, Mayús+Supr e Intro mientras se lee la carpeta: «Borrar del todo» sale y espera" d11 \
+  negrita 140 190 640 225 "Borrar del todo" texto 140 225 700 260 "borran del todo 1 elementos"
+miracap "(0.8.22) «Vaciar la Papelera» (en el menú, abierto mientras se lee la carpeta) e Intro: el cuadro sale y espera" d12 \
+  negrita 140 190 640 225 "Vaciar la Papelera" texto 140 225 700 280 "Lo que hay en ella"
+if [ "$(mtype -i $X/u8.img ::OTRA/NUEVO.TXT 2> /dev/null | tr -d '\r')" = viejo ]; then
+  ok "(0.8.22) y el Intro no lo contesta, y Esc lo cierra: OTRA\\NUEVO.TXT sigue siendo el de antes"
+else ko "(0.8.22) «¿Reemplazar?» lo ha contestado el Intro de antes, o no lo ha cerrado Esc: OTRA\\NUEVO.TXT, reemplazado"; fi
+if [ "$(mdir -b -i $X/u8.img ::LENTA 2> /dev/null | grep -c 'A[0-9]*\.TXT$')" = 60 ]; then
+  ok "(0.8.22) ni el de «Borrar del todo», ni el de después (el foco, en «No»): en LENTA siguen los 60 archivos"
+else ko "(0.8.22) «Borrar del todo» lo ha contestado un Intro (el de antes, o el de después con el foco en «Sí»): en LENTA quedan $(mdir -b -i $X/u8.img ::LENTA 2> /dev/null | grep -c 'A[0-9]*\.TXT$') de 60"; fi
+if mdir -b -/ -i $X/u8.img :: 2> /dev/null | grep -v INDICE | grep -q '^::/PAPELERA/.*\.TXT$'; then
+  ok "(0.8.22) ni el de «Vaciar la Papelera», ni el de después (el foco, en «No»): HOLA.TXT sigue en la Papelera"
+else ko "(0.8.22) «Vaciar la Papelera» lo ha contestado un Intro (el de antes, o el de después con el foco en «Sí»): la Papelera, vacía"; fi
 if ! grep -q "excepción\|\*\*\*" $X/*.sal; then ok "en todas las sesiones, ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado:"; grep -h "excepción\|\*\*\*" $X/*.sal | head -3 | sed 's/^/        /'; fi
 }

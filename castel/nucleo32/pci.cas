@@ -709,7 +709,7 @@ módulo Pci
     función prueba_zona(a: nat32, n: nat32)
         variable i, v, orden: nat32
         si n <> 0 o (pci_leer(a, PCI_CLASE) >> 16) <> 0x0C03 entonces devolver fin
-        si buscar(línea_del_cargador(), "pci=") = nulo entonces devolver fin
+        si palabra_del_cargador("pci=") = nulo entonces devolver fin
         para i desde 0 hasta n_probadas hacer
             si i < n_probadas y probadas[i] = a entonces devolver fin
         fin
@@ -720,12 +720,12 @@ módulo Pci
         v := pci_leer(a, PCI_BAR0)
         si v yb 1 <> 0 entonces devolver fin
         orden := pci_leer16(a, PCI_ORDEN)
-        si buscar(línea_del_cargador(), "pci=cero") <> nulo entonces
+        si palabra_del_cargador("pci=cero") <> nulo entonces
             pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
             pci_escribir(a, PCI_BAR0, v yb 0xF)
             si (v yb 6) = 4 entonces pci_escribir(a, PCI_BAR0 + 4, 0) fin
             pci_escribir16(a, PCI_ORDEN, orden)
-        sino si buscar(línea_del_cargador(), "pci=arriba") <> nulo y (v yb 6) = 4 entonces
+        sino si palabra_del_cargador("pci=arriba") <> nulo y (v yb 6) = 4 entonces
             pci_escribir16(a, PCI_ORDEN, orden yb nob 2)
             pci_escribir(a, PCI_BAR0 + 4, 1)
             pci_escribir16(a, PCI_ORDEN, orden)

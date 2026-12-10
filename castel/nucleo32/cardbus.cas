@@ -750,8 +750,8 @@ módulo Cardbus
     público función prepara()
         variable a, z, siguiente, e, m0, m1: nat32
         variable t, x: puntero a byte
-        si buscar(línea_del_cargador(), "sincardbus") <> nulo entonces devolver fin
-        t := buscar(línea_del_cargador(), "cardbusprueba")
+        si palabra_del_cargador("sincardbus") <> nulo entonces devolver fin
+        t := palabra_del_cargador("cardbusprueba")
         si t <> nulo y no sim_cb entonces
             ; (las pruebas) «cardbusprueba=16», una tarjeta de 16 bits; «=5v»,
             ; una CardBus que dice 5 V; «=mala», la corriente no queda bien;
@@ -818,7 +818,7 @@ módulo Cardbus
                 sino si e yb E_16 <> 0 entonces
                     zócalos[z].qué := 2
                     ; (TRAVELMATE-2) si es un disco (PC Card ATA), en marcha
-                    si buscar(línea_del_cargador(), "sinpccard16") = nulo entonces enciende16(z) fin
+                    si palabra_del_cargador("sinpccard16") = nulo entonces enciende16(z) fin
                 sino
                     zócalos[z].qué := 3
                 fin

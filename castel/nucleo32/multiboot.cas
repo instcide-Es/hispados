@@ -306,6 +306,37 @@ módulo Multiboot
         línea_copia[l] := 0
     fin
 
+    ; (0.8.22) ¿lleva la línea del cargador esa PALABRA? Dónde empieza (como
+    ; buscar), o nulo. Cuenta solo si empieza al principio de la línea o tras
+    ; un espacio, y si acaba al final, en un espacio o en «=» («tactilsim»
+    ; vale con «tactilsim=acer»); si la palabra acaba en «=» («tapiz=»), vale
+    ; lo que lleve detrás. Antes se buscaba en la línea entera: la ruta del
+    ; núcleo (que va delante: «/home/.../instalar-x/SEMILLA.BIN») o una
+    ; palabra más larga contaban: el núcleo arrancaba para instalar sin
+    ; pedirlo, y «sinredusb» era también «sinred»
+    público función palabra_del_cargador(palabra: puntero a byte): puntero a byte
+        variable l: puntero a byte
+        variable n, i, j: nat32
+        variable c: byte
+        l := línea_del_cargador()
+        n := 0
+        mientras palabra[n] <> 0 hacer n := n + 1 fin
+        si n = 0 entonces devolver nulo fin
+        i := 0
+        mientras l[i] <> 0 hacer
+            si i = 0 o l[i - 1] = ' ' entonces
+                j := 0
+                mientras j < n y l[i + j] = palabra[j] hacer j := j + 1 fin
+                si j = n entonces
+                    c := l[i + n]
+                    si palabra[n - 1] = '=' o c = 0 o c = ' ' o c = '=' entonces devolver l + i fin
+                fin
+            fin
+            i := i + 1
+        fin
+        devolver nulo
+    fin
+
     ; ---- la pantalla gráfica ----
     ; si el cargador ha dejado puesto un modo gráfico (GRUB, cuando se le
     ; pide: PENTIUM.md), dónde está su memoria, los octetos de una fila a la

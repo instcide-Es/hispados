@@ -527,8 +527,8 @@ módulo Uartbt
     público función recuerda(): bool
         variable p: puntero a byte
         variable leído: bool
-        si buscar(línea_del_cargador(), "sinbt") <> nulo o buscar(línea_del_cargador(), "sinuart") <> nulo entonces devolver falso fin
-        p := buscar(línea_del_cargador(), "btserie=")
+        si palabra_del_cargador("sinbt") <> nulo o palabra_del_cargador("sinuart") <> nulo entonces devolver falso fin
+        p := palabra_del_cargador("btserie=")
         si p <> nulo entonces
             p := p + 8
             puerto := número(p, 16)

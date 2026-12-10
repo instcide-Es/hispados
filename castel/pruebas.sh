@@ -2901,10 +2901,84 @@ if grep -q "^instalar: partición 4, desde el sector 124928, " $S && grep -q "ha
   && cmp -s <(dd if=$Z/orden.img bs=1 skip=446 count=48 status=none) <(dd if=$Z/orden0.img bs=1 skip=446 count=48 status=none) && instalado $Z/orden.img; then
   ok "A4 y M2: la nueva va a la entrada 4, detrás de las que hay (la 1, vacía, no: cambiaría el número del XP), y el menú encadena el XP (la 3), no el swap (la 2)"
 else ko "A4 y M2: la entrada nueva o el sistema que se encadena no son los que deben:"; grep "^instalar: partición\|^instalar: el MBR" $S | sed 's/^/        /'; grep "set root" $Z/cfg.txt | sed 's/^/        /'; fi
+# (0.8.22) A2: la pantalla final dice cómo se vuelve al sistema de antes (la
+# del XP de arriba, entero): la entrada del menú y el sector de la copia
+V=$(sed -n 's/^instalar: la copia de vuelta del MBR de antes, en el sector \([0-9]*\)$/\1/p' $Z/xp.sal | head -1)
+if [ -n "$V" ] && grep -q "(su arranque de antes)»: arranca como arrancaba antes de instalar" $Z/x9.txt && grep -q "el primer sector que tenía el disco está copiado en su sector $V" $Z/x9.txt \
+  && grep -q "^instalar: para volver al sistema de antes: la entrada «su arranque de antes», o el sector $V copiado al 0$" $Z/xp.sal; then
+  ok "A2: la pantalla final dice cómo volver al sistema de antes: la entrada «su arranque de antes» del menú y el sector de la copia de vuelta ($V), que copiado al 0 lo deja como estaba"
+else ko "A2: la pantalla final no dice cómo volver al sistema de antes:"; sed 's/^/        /' $Z/x9.txt | sed -n 14,23p; fi
+# (0.8.22) A3: tablas que mienten. Un FreeBSD «dedicado»: su MBR de mentira
+# (una partición A5h desde el sector 0, de 50000 sectores) y FreeBSD por todo
+# el disco: lo que la tabla da por libre no lo es; no se ofrece (antes se
+# instalaba encima). De paso, la ayuda (F1) dice cómo se vuelve (A2)
+rm -f $Z/bsd.img; truncate -s 300M $Z/bsd.img
+dd if=/dev/urandom of=$Z/bsd.img bs=512 seek=1 count=204800 conv=notrunc status=none
+tabla_mbr $Z/bsd.img 4:80:A5:0:50000
+cp $Z/bsd.img $Z/bsd0.img
+instala $Z/bsd.img bsd ":tecla ret" ":tecla ret" ":texto b1" ":tecla f1" ":texto b2" ":tecla ret" ":pausa 1" ":tecla f3" ":tecla s"
+if grep -q "Ojo: una partición empieza en el sector 0 (como en un FreeBSD «dedicado»)\." $Z/b1.txt && grep -q "Lo que la tabla da por libre tiene datos: no se usa" $Z/b1.txt \
+  && ! grep -q "Instalar en el espacio sin usar" $Z/b1.txt && grep -q "Para volver al sistema de antes: en ese menú" $Z/b2.txt \
+  && grep -q "^instalar: la tabla no lo dice todo: una partición empieza en el sector 0" $S && ! grep -q "^instalar: partición" $S && cmp -s $Z/bsd.img $Z/bsd0.img; then
+  ok "A3: un FreeBSD «dedicado» (su MBR de mentira: A5h desde el sector 0): lo que la tabla da por libre no se ofrece, se dice por qué, y el disco queda idéntico; la ayuda dice cómo se vuelve (A2)"
+else ko "A3: con el MBR de mentira de un FreeBSD «dedicado», se ofrece el espacio «libre» (o la ayuda no dice cómo volver):"; sed 's/^/        /' $Z/b1.txt | sed -n 6,16p; fi
+# (con la entrada de mentira en la 1, no en la 4: ahí ya no se ofrecía por A4,
+# porque no queda una entrada libre detrás)
+cp $Z/bsd0.img $Z/bsd.img
+tabla_mbr $Z/bsd.img 1:80:A5:0:50000
+cp $Z/bsd.img $Z/bsd0.img
+instala $Z/bsd.img bsd1 ":tecla ret" ":tecla ret" ":texto b3" ":tecla f3" ":tecla s"
+if grep -q "Ojo: una partición empieza en el sector 0" $Z/b3.txt && ! grep -q "Instalar en el espacio sin usar" $Z/b3.txt && cmp -s $Z/bsd.img $Z/bsd0.img; then
+  ok "A3: y con la entrada de mentira en la 1 (con entradas libres detrás), tampoco se ofrece lo «libre»"
+else ko "A3: con la entrada de mentira (A5h desde el sector 0) en la 1, se ofrece el espacio «libre»:"; sed 's/^/        /' $Z/b3.txt | sed -n 6,14p; fi
+# y una partición (Linux, de 100 MB en la tabla) con un ext4 de 200 MB dentro:
+# lo libre empieza detrás del ext4, no de la entrada; se instala ahí y el ext4
+# queda idéntico (antes, la partición nueva empezaba a los 101 MB, encima)
+rm -f $Z/ext4b.img $Z/fs.img; truncate -s 400M $Z/ext4b.img; truncate -s 200M $Z/fs.img
+mkfs.ext4 -q -F $Z/fs.img > /dev/null 2>&1
+dd if=$Z/fs.img of=$Z/ext4b.img bs=512 seek=2048 conv=notrunc,sparse status=none
+tabla_mbr $Z/ext4b.img 1:80:83:2048:204800
+cp $Z/ext4b.img $Z/ext4b0.img
+instala $Z/ext4b.img ext4b ":tecla ret" ":tecla ret" ":texto f1" ":tecla ret" ":texto f2" ":tecla down" ":tecla ret" ":pausa 6" ":tecla ret"
+if grep -q "Ojo: la partición 1 lleva un volumen de 200 MB y la tabla le da 100 MB\." $Z/f1.txt && grep -q "Tiene 199 MB sin usar" $Z/f1.txt \
+  && grep -q "^instalar: partición 2, desde el sector 411648, " $S && grep -q "^instalar: terminado$" $S \
+  && cmp -s <(dd if=$Z/ext4b.img bs=512 skip=2048 count=409600 status=none) <(dd if=$Z/ext4b0.img bs=512 skip=2048 count=409600 status=none) \
+  && volumen $Z/ext4b.img 411648 && instalado $Z/ext4b.img; then
+  ok "A3: una partición de 100 MB con un ext4 de 200 MB: lo libre empieza detrás del ext4 (se dice), se instala ahí (desde el sector 411648) y el ext4 queda idéntico"
+else ko "A3: con un volumen más grande que su partición, se da por libre lo que es suyo:"; sed 's/^/        /' $Z/f1.txt | sed -n 6,14p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
+# B3: una entrada de clase 0 CON tamaño (la 2, de 100 MB detrás de la 1) no
+# es un sitio libre ni lo que dice es espacio sin usar (antes: 249 MB libres)
+rm -f $Z/cero.img; truncate -s 300M $Z/cero.img
+tabla_mbr $Z/cero.img 1:80:07:2048:102400 2:00:00:104448:102400
+cp $Z/cero.img $Z/cero0.img
+instala $Z/cero.img cero ":tecla ret" ":tecla ret" ":texto z1" ":tecla f3" ":tecla s"
+if grep -q "Tiene 199 MB sin usar: se puede instalar ahí sin tocar lo que hay" $Z/z1.txt && cmp -s $Z/cero.img $Z/cero0.img; then
+  ok "B3: una entrada de la tabla de clase 0 pero con tamaño no se da por libre (quedan 199 MB sin usar, no 249)"
+else ko "B3: una entrada de clase 0 con tamaño se da por libre:"; sed 's/^/        /' $Z/z1.txt | sed -n 6,12p; fi
+# B2: un disco de más de 2 TB (aquí, 3 TB, en el segundo puerto SATA) no se
+# ofrece: con una tabla MBR no se llega a su final (ni a la copia de una GPT)
+rm -f $Z/tres.img $Z/uno.img; truncate -s 3T $Z/tres.img; truncate -s 300M $Z/uno.img
+QEMU_MAS="-drive id=d3t,file=$Z/tres.img,format=raw,if=none -device ide-hd,drive=d3t,bus=sata.1" instala $Z/uno.img tres ":tecla ret" ":texto y1" ":tecla f3" ":tecla s"
+if grep -q "^instalar: el disco [0-9]* pasa de 2 TB: no se ofrece$" $S && grep -q "QEMU HARDDISK  *300 MB" $Z/y1.txt && [ "$(grep -c "QEMU HARDDISK" $Z/y1.txt)" = 1 ] && [ "$(du -k $Z/tres.img | cut -f1)" = 0 ]; then
+  ok "B2: un disco de 3 TB no se ofrece (el núcleo lo ve hasta los 2 TB; con MBR no se llega a su final) y no se le escribe nada"
+else ko "B2: un disco de más de 2 TB se ofrece para instalar:"; grep "^instalar: \(el \)\?disco" $S | sed 's/^/        /'; sed 's/^/        /' $Z/y1.txt | sed -n 4,12p; fi
+rm -f $Z/tres.img
+# (0.8.22) lo tecleado antes de la pregunta no la contesta. Un disco en blanco
+# (la última pantalla se contesta con INTRO), leído despacio (el disco
+# frenado): el INTRO de elegir el disco y otro detrás, seguidos; el segundo
+# llega mientras se mira el disco y, antes, instalaba sin ver «Todo listo»
+rm -f $Z/prisa.img; truncate -s 300M $Z/prisa.img
+instala $Z/prisa.img prisa ":tecla ret" ":pausa 1" ":monitor block_set_io_throttle dsata 0 262144 0 0 0 0" ":tecla ret ret" ":pausa 8" ":texto k1" \
+  ":monitor block_set_io_throttle dsata 0 0 0 0 0 0" ":tecla esc" ":pausa 1" ":tecla f3" ":tecla s"
+if grep -q "Todo listo para instalar" $Z/k1.txt && grep -q "Al pulsar INTRO se empieza a escribir en el disco" $Z/k1.txt && ! grep -q "^instalar: partición" $S && cmp -s $Z/prisa.img <(head -c $((300 * 1048576)) /dev/zero); then
+  ok "lo tecleado antes de tiempo no contesta la última pantalla: un INTRO de más mientras se mira el disco no instala (sale «Todo listo» esperando) y el disco queda en blanco"
+else ko "un INTRO tecleado antes de tiempo contesta la última pantalla (se instala sin verla):"; sed 's/^/        /' $Z/k1.txt | sed -n 4,12p; grep "^instalar: partición" $S | sed 's/^/        /'; fi
 
 # 5. un disco IDE (el canal de siempre), de 2 GB: la FAT32 con clusters de 4 K
+# (0.8.22: el último INTRO, con la pantalla de «todo listo» ya puesta: mirar el
+# disco por IDE tarda, y lo tecleado antes de que salga no la contesta)
 truncate -s 2G $Z/ide.img
-IDE=1 instala $Z/ide.img ide ":tecla ret" ":texto d1" ":tecla ret" ":tecla ret" ":pausa 9" ":texto d2" ":tecla ret"
+IDE=1 instala $Z/ide.img ide ":tecla ret" ":texto d1" ":tecla ret" ":pausa 2" ":tecla ret" ":pausa 9" ":texto d2" ":tecla ret"
 if grep -q "Disco 1   IDE   QEMU HARDDISK  *2048 MB" $Z/d1.txt && grep -q "^instalar: FAT32 con clusters de 4096 octetos, [0-9]* clusters, [0-9]* sectores por FAT$" $S \
   && grep -q "Hispa-Pentium está instalado" $Z/d2.txt && volumen $Z/ide.img 2048 && instalado $Z/ide.img; then
   ok "un disco IDE de 2 GB: instalado, con su FAT32 de clusters de 4 K sana y el sistema dentro"
@@ -2920,6 +2994,16 @@ S=$Z/sin.sal
 if grep -q "^instalar: disco 0, SATA, 100 MB, se puede: 0$" $S && grep -q "No se ha encontrado ningún disco duro en este equipo" $Z/n1.txt && cmp -s $Z/sin.img $Z/sin0.img; then
   ok "sin «instalar» en la línea del cargador (aunque haya «escritura»), INSTALAR no puede tocar ningún disco: el núcleo no le deja"
 else ko "sin «instalar» en la línea del cargador, INSTALAR ve discos donde escribir:"; sed 's/^/        /' $Z/n1.txt | sed -n 4,12p; fi
+# 6 bis. (0.8.22) «instalar» cuenta solo como palabra de la línea: no en la
+# ruta del núcleo (que el cargador pone delante) ni dentro de otra palabra
+mkdir -p $Z/instalar-ruta
+cp $K/SEMILLA.BIN $Z/instalar-ruta/SEMILLA.BIN
+cp $Z/sin0.img $Z/sin.img
+CAPTURAS=$Z ESCRIBE=1 SATA=$Z/sin.img MODULOS=$INST ARRANQUE="ordenes escritura unidad=M noinstalar instalarx" $AQUI/nucleo32/probar.sh $Z/instalar-ruta/SEMILLA.BIN ":pausa 1" instalar ":tecla ret" ":texto n2" ":tecla f3" > $Z/sin2.sal 2>&1
+S=$Z/sin2.sal
+if grep -q "^instalar: disco 0, SATA, 100 MB, se puede: 0$" $S && grep -q "No se ha encontrado ningún disco duro en este equipo" $Z/n2.txt && cmp -s $Z/sin.img $Z/sin0.img; then
+  ok "«instalar» en la ruta del núcleo («.../instalar-ruta/SEMILLA.BIN») o dentro de otra palabra («noinstalar», «instalarx») no cuenta: INSTALAR sigue sin poder tocar el disco"
+else ko "«instalar» en la ruta del núcleo o dentro de otra palabra cuenta como «instalar»:"; grep "^instalar: disco" $S | sed 's/^/        /'; fi
 
 # 7. de verdad: la memoria USB arrancada como tal (GRUB), su entrada «Instalar
 # Hispa-Pentium en el disco duro», un disco SATA en blanco de 2 GB; luego, SOLO

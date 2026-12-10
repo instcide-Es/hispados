@@ -278,8 +278,12 @@ módulo Instala
         pon(3, 15, AZUL, "\x07 La partición nueva lleva formato FAT32 (hasta 32 GB) y el sistema")
         pon(3, 16, AZUL, "  queda en la carpeta \\HISPA. El arranque del disco pasa a ser el de")
         pon(3, 17, AZUL, "  Hispa-Pentium (GRUB), con una entrada para el sistema que ya hubiera.")
-        pon(3, 19, AZUL, "Hasta que no se confirma en la última pantalla no se escribe nada en")
-        pon(3, 20, AZUL, "ningún disco: con F3 se sale sin haber cambiado nada.")
+        ; (0.8.22, auditoría A2) cómo se vuelve
+        pon(3, 18, AZUL, "\x07 Para volver al sistema de antes: en ese menú, «El sistema que ya")
+        pon(3, 19, AZUL, "  estaba en el disco (su arranque de antes)». El primer sector de antes")
+        pon(3, 20, AZUL, "  queda copiado (la última pantalla dice dónde): con él, todo como antes.")
+        pon(3, 22, AZUL, "Hasta que no se confirma en la última pantalla no se escribe nada en")
+        pon(3, 23, AZUL, "ningún disco: con F3 se sale sin haber cambiado nada.")
         pie("INTRO=Volver")
         mientras tecla() <> '\n' hacer fin
     fin
@@ -319,7 +323,11 @@ módulo Instala
                 dd[2] := info[d].sectores div 2048
                 dd[3] := info[d].se_puede
                 registra("instalar: disco %u, %s, %u MB, se puede: %u\n")
-                si info[d].se_puede = 1 y info[d].clase <> MEDIO_USB entonces
+                ; (0.8.22, auditoría B2) de 2 TB en adelante (el núcleo lo ve
+                ; hasta ahí: 0xFFFFFFFF sectores) no: con una tabla MBR no se llega
+                ; al final, y la copia de una GPT de allí quedaría viva
+                si info[d].sectores = 0xFFFFFFFF entonces registra("instalar: el disco %u pasa de 2 TB: no se ofrece\n") fin
+                si info[d].se_puede = 1 y info[d].clase <> MEDIO_USB y info[d].sectores < 0xFFFFFFFF entonces
                     candidatos[n_candidatos] := d
                     n_candidatos := n_candidatos + 1
                 fin
@@ -550,7 +558,8 @@ módulo Instala
         variable i, r: nat32
         r := 0
         para i desde 0 hasta 3 hacer
-            si mbr[446 + i * 16 + 4] <> 0 y palabra32(dirección(mbr[446 + i * 16 + 12])) <> 0 entonces r := i + 1 fin
+            ; (0.8.22, B3) una de clase 0 con tamaño también cuenta (analiza)
+            si palabra32(dirección(mbr[446 + i * 16 + 12])) <> 0 entonces r := i + 1 fin
         fin
         devolver r
     fin
@@ -567,6 +576,7 @@ módulo Instala
         variable escrito: arreglo [8] de byte
         elegida := 0
         n := 0
+        vacía_teclado()                 ; (0.8.22) lo tecleado antes de verla no la contesta
         mientras cierto hacer
             color := AZUL
             si elegida = 0 entonces color := ELEGIDO fin
@@ -726,6 +736,12 @@ módulo Instala
             sino si es_gpt entonces
                 pon(3, f, AZUL, "Usa una tabla de particiones GPT: por ahora solo se puede instalar")
                 pon(3, f + 1, AZUL, "en él borrándolo entero (queda con una tabla MBR).")
+            sino si hueco_sectores < MIN_MB * 2048 y aviso_libre[0] <> 0 entonces
+                ; (0.8.22, auditoría A3) una tabla que miente: lo que parecía libre tiene datos
+                dd[0] := nat32(dirección(aviso_libre[0]))
+                ponf(3, f, AMARILLO, "Ojo: %s.")
+                pon(3, f + 1, AZUL, "Lo que la tabla da por libre tiene datos: no se usa. Solo se puede")
+                pon(3, f + 2, AZUL, "instalar en él borrándolo entero (se pierde lo que tiene).")
             sino si hueco_sectores < MIN_MB * 2048 entonces
                 pon(3, f, AZUL, "No tiene bastante espacio sin usar (hacen falta 64 MB sin partición):")
                 pon(3, f + 1, AZUL, "para conservar lo que hay (Windows) habría que encoger antes su partición")
@@ -750,6 +766,12 @@ módulo Instala
                     pon(3, f + 1, AMARILLO, "Delante de su primera partición hay otro cargador (un Linux, un cifrado")
                     pon(3, f + 2, AMARILLO, "de disco...): no se toca; el de Hispa-Pentium va en el espacio sin usar.")
                 fin
+            fin
+            ; (0.8.22, auditoría A3) lo que no se ha dado por libre aunque la tabla lo diga
+            si aviso_libre[0] <> 0 entonces
+                dd[0] := nat32(dirección(aviso_libre[0]))
+                registra("instalar: la tabla no lo dice todo: %s; eso no se da por libre\n")
+                si hueco_sectores >= MIN_MB * 2048 entonces ponf(3, 11, AMARILLO, "Ojo: %s.") fin
             fin
             elegida := 0
             mientras cierto hacer
@@ -855,6 +877,7 @@ módulo Instala
             pon(3, 18, BLANCO, "Al pulsar INTRO se empieza a escribir en el disco.")
             pie("INTRO=Instalar   ESC=Volver   F3=Salir")
             al_serie("instalar: todo listo\n")
+            vacía_teclado()             ; (0.8.22) un INTRO de más de la pantalla de antes no instala
             c := tecla()
             si c = '\n' entonces devolver cierto fin
             si c = 27 entonces devolver falso fin
@@ -1894,9 +1917,22 @@ módulo Instala
         si es_cd entonces pon(3, 11, BLANCO, "Saque ahora el CD (o el DVD) y pulse INTRO para reiniciar el equipo.") sino pon(3, 11, BLANCO, "Quite ahora la memoria USB y pulse INTRO para reiniciar el equipo.") fin
         pon(3, 14, AZUL, "En el primer arranque, un asistente le preguntará su nombre, la fecha")
         pon(3, 15, AZUL, "y la hora, el teclado y la medida de la pantalla.")
-        si otra <> 0 entonces
+        ; (0.8.22, auditoría A2) cómo se vuelve al sistema de antes, dicho claro
+        si vuelta <> 0 entonces
+            pon(3, 17, AZUL, "El sistema que ya había en el disco sigue en su sitio. Para volver a él:")
+            pon(3, 18, AZUL, "\x07 al arrancar, en el menú, «El sistema que ya estaba en el disco")
+            pon(3, 19, AZUL, "  (su arranque de antes)»: arranca como arrancaba antes de instalar.")
+            dd[0] := vuelta
+            ponf(3, 20, AZUL, "\x07 el primer sector que tenía el disco está copiado en su sector %u")
+            pon(3, 21, AZUL, "  (y en C:\\HISPA\\MBR.ANT): copiado otra vez al sector 0, el disco")
+            pon(3, 22, AZUL, "  arranca como antes, sin Hispa-Pentium.")
+        sino si otra <> 0 entonces
             pon(3, 17, AZUL, "El sistema que ya había en el disco sigue en su sitio: está en el menú")
             pon(3, 18, AZUL, "que sale al arrancar.")
+        fin
+        si vuelta <> 0 entonces
+            dd[0] := vuelta
+            registra("instalar: para volver al sistema de antes: la entrada «su arranque de antes», o el sector %u copiado al 0\n")
         fin
         pie("INTRO=Reiniciar el equipo")
         mientras tecla() <> '\n' hacer fin

@@ -2356,14 +2356,14 @@ módulo Escritorio
         variable p, q: puntero a byte
         si no giro_leído entonces
             giro_leído := cierto
-            giro_inverso := buscar(línea_del_cargador(), "giroinverso") <> nulo
-            giro_bloqueado := buscar(línea_del_cargador(), "singiro") <> nulo
+            giro_inverso := palabra_del_cargador("giroinverso") <> nulo
+            giro_bloqueado := palabra_del_cargador("singiro") <> nulo
             ; (TOUCHPAD-TÁCTIL; solo para las pruebas, que QEMU no tiene
             ; acelerómetro) «giroprueba=90:6»: a los 6 s de salir la pantalla de
             ; entrada, la pantalla girada 90
             ; grados, como si lo dijera el acelerómetro (con la pantalla de
             ; entrada delante: tiene que seguir tapándolo todo)
-            p := buscar(línea_del_cargador(), "giroprueba=")
+            p := palabra_del_cargador("giroprueba=")
             si p <> nulo entonces
                 giro_prueba := número_tras(p + 11, q)
                 si valor(q) = ':' entonces giro_prueba_s := número_tras(q + 1, q) fin
@@ -2608,7 +2608,7 @@ módulo Escritorio
     función guarda_arranque()
         variable m: nat32
         si del_sistema = NINGUNA o no escribible(del_sistema) entonces devolver fin
-        si no instalado() y buscar(línea_del_cargador(), "registro") = nulo entonces devolver fin
+        si no instalado() y palabra_del_cargador("registro") = nulo entonces devolver fin
         m := abrir_archivo(del_sistema, "\\ARRANQUE.TXT", PARA_CREAR)
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
@@ -2642,7 +2642,7 @@ módulo Escritorio
         fin
         ; arrancada «a la medida» (la entrada del menú, o PANTALLA.ENV con «auto»):
         ; GRUB ha puesto la que prefiere la pantalla
-        de_medida := buscar(línea_del_cargador(), "amedida") <> nulo
+        de_medida := palabra_del_cargador("amedida") <> nulo
         si no se_guarda() entonces
             si de_medida entonces
                 nat_an := nat32(pantalla.ancho)
@@ -3434,7 +3434,7 @@ módulo Escritorio
             ; (privacidad, 0.8.18: solo para las pruebas) con «esperaentrada» en la
             ; línea del cargador, 4 s antes de la pantalla de entrada: lo que se ve
             ; mientras (en el Acer, unos 0,2 s) se puede capturar
-            si buscar(línea_del_cargador(), "esperaentrada") <> nulo entonces
+            si palabra_del_cargador("esperaentrada") <> nulo entonces
                 si espera_entrada = 0 entonces espera_entrada := tics ob 1 fin
                 si tics - espera_entrada < 4 * HZ entonces devolver fin
                 espera_entrada := 0
@@ -4891,11 +4891,11 @@ módulo Escritorio
         variable d: arreglo [5] de nat32
         si escritorio_en_marcha entonces devolver 1 fin
         bits := 0
-        p := buscar(línea_del_cargador(), "bits=")
+        p := palabra_del_cargador("bits=")
         si p <> nulo entonces bits := número_tras(p + 5, q) fin
         an := 800
         al := 600
-        p := buscar(línea_del_cargador(), "modo=")
+        p := palabra_del_cargador("modo=")
         si p <> nulo entonces
             an := número_tras(p + 5, q)
             si valor(q) = 'x' entonces al := número_tras(q + 1, q) fin
@@ -4915,12 +4915,12 @@ módulo Escritorio
             escribir("escritorio: no hay memoria bastante (hacen falta unos 12 MB libres)\n")
             devolver 0
         fin
-        p := buscar(línea_del_cargador(), "tapiz=")
+        p := palabra_del_cargador("tapiz=")
         si p <> nulo entonces fondo := número_tras(p + 6, q) mod 3 fin
         con_imagen := p = nulo                  ; (MIRADOR) la imagen de FONDO.HPM, si la hay (y no se dice otro)
         tapiz_pedido := 0
         si no pon_modo(an, al, bits) entonces devolver 0 fin
-        si buscar(línea_del_cargador(), "pantalla=mide") <> nulo entonces mide_pantalla() fin     ; (CONSOLAS-RÁPIDAS) lo que cuesta escribirla (combina.cas)
+        si palabra_del_cargador("pantalla=mide") <> nulo entonces mide_pantalla() fin     ; (CONSOLAS-RÁPIDAS) lo que cuesta escribirla (combina.cas)
         si no prepara_ventanas() entonces
             escribir("escritorio: no hay memoria para la pantalla\n")
             devolver 0
@@ -5006,7 +5006,7 @@ módulo Escritorio
         fin
         ; (PANEL) los ajustes del Panel de control (PANEL.INI): el ratón, el
         ; teclado, el tema, el tapiz (si la línea del cargador no dice otro)...
-        si lee_preferencias() yb (nat32(1) << AJ_TAPIZ) <> 0 y buscar(línea_del_cargador(), "tapiz=") = nulo entonces
+        si lee_preferencias() yb (nat32(1) << AJ_TAPIZ) <> 0 y palabra_del_cargador("tapiz=") = nulo entonces
             fondo := ajuste_leído(AJ_TAPIZ) mod 3
             pinta_tapiz()
         fin
@@ -5046,13 +5046,13 @@ módulo Escritorio
         fin
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
         ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
-        si buscar(línea_del_cargador(), "termo") <> nulo entonces
+        si palabra_del_cargador("termo") <> nulo entonces
             apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)
             lanza("\\TERMO.BIN", "/ARRANQUE")
         fin
         ; (CD-MÚSICA) la memoria de prueba del CD de música: con «reproducecd», el
         ; Reproductor espera un CD de música, apunta lo que ve en \CDMUSICA.LOG y lo toca
-        si buscar(línea_del_cargador(), "reproducecd") <> nulo entonces
+        si palabra_del_cargador("reproducecd") <> nulo entonces
             apunta0("escritorio: paso: el Reproductor con el CD de música (REPRODUC.BIN /CD)\n")
             lanza("\\REPRODUC.BIN", "/CD")
         fin

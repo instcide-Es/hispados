@@ -210,7 +210,7 @@ módulo Usbbt
     ; (BT-UART) semilla.cas, tras uartbt.cas: el Bluetooth de la UART, un
     ; adaptador más (el escritorio pone en marcha BT.BIN)
     público función pon_uart()
-        sin_bt := buscar(línea_del_cargador(), "sinbt") <> nulo
+        sin_bt := palabra_del_cargador("sinbt") <> nulo
         si sin_bt o con_uart o no Uartbt.ub_hay entonces devolver fin
         con_uart := cierto
         n_adaptadores := n_adaptadores + 1
@@ -232,7 +232,7 @@ módulo Usbbt
         si bt_ocupado entonces r := r ob 0x20000 fin               ; (buscando o emparejando)
         si bt_con_algo entonces r := r ob 0x80000 fin              ; (algo conectado: un mando, un BLE...)
         si bt_emparejando entonces r := r ob 0x100000 fin          ; (emparejando: no solo buscando)
-        si buscar(línea_del_cargador(), "btantena") <> nulo entonces r := r ob 0x40000 fin   ; (la antena, fija para el Bluetooth)
+        si palabra_del_cargador("btantena") <> nulo entonces r := r ob 0x40000 fin   ; (la antena, fija para el Bluetooth)
         devolver r
     fin
 
@@ -243,7 +243,7 @@ módulo Usbbt
 
     público función prepara(): nat32
         variable a: nat32
-        sin_bt := buscar(línea_del_cargador(), "sinbt") <> nulo
+        sin_bt := palabra_del_cargador("sinbt") <> nulo
         para a desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[a].usado entonces mira(a) fin
         fin

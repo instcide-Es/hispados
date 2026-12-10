@@ -678,7 +678,7 @@ módulo Semilla
     ; letra), o 0 si no está: «unidad=X» da 'X'
     función opción(nombre: puntero a byte): nat32
         variable p: puntero a byte
-        p := buscar(línea_del_cargador(), nombre)
+        p := palabra_del_cargador(nombre)
         si p = nulo entonces devolver 0 fin
         devolver p[longitud(nombre)]
     fin
@@ -1304,7 +1304,7 @@ módulo Semilla
 
     función sistema_de_usb()
         variable s: nat32
-        si buscar(línea_del_cargador(), "sinusb") <> nulo entonces
+        si palabra_del_cargador("sinusb") <> nulo entonces
             apunta0("arranque: «sistema=usb» con «sinusb»: sin USB no hay memoria; se sigue con lo que trae el CD (la M:)\n")
             devolver
         fin
@@ -1355,52 +1355,52 @@ módulo Semilla
         ; de verdad, el disco es el del dueño.
         ; («instalar»: para instalar el sistema en el disco de dentro, al
         ; revés: solo en los de dentro, y la memoria USB de arranque no se toca)
-        si buscar(línea_del_cargador(), "instalar") <> nulo entonces
+        si palabra_del_cargador("instalar") <> nulo entonces
             permiso(PERMISO_INTERNOS)
             instalando := cierto
             sin_segundos := cierto
-        sino si buscar(línea_del_cargador(), "escritura=usb") <> nulo entonces
+        sino si palabra_del_cargador("escritura=usb") <> nulo entonces
             permiso(PERMISO_USB)
-        sino si buscar(línea_del_cargador(), "escritura") <> nulo entonces
+        sino si palabra_del_cargador("escritura") <> nulo entonces
             permiso(PERMISO_TODOS)
         fin
         ; con «sindisco», ni se miran los discos de dentro del PC
-        si buscar(línea_del_cargador(), "sindisco") = nulo entonces busca_internos() fin
+        si palabra_del_cargador("sindisco") = nulo entonces busca_internos() fin
         ; (TRAVELMATE) los puentes CardBus: las tarjetas de 32 bits, PCI
         ; detrás del puente (la Wi-Fi), antes de que las busquen los servicios
         Cardbus.prepara()
         ; el USB: las controladoras, lo que hay enchufado, los teclados y
         ; ratones y las memorias (con «sinusb», se queda como lo dejó la BIOS)
-        si buscar(línea_del_cargador(), "sinusb") = nulo entonces
-            Usbalm.prueba_asinc := buscar(línea_del_cargador(), "usbasinc") <> nulo     ; (MÓVIL) las pruebas
-            Usb.sin_red_usb := buscar(línea_del_cargador(), "sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
-            Usb.prefiere_ecm := buscar(línea_del_cargador(), "usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
-            Usb.como_20 := buscar(línea_del_cargador(), "usbcomo20") <> nulo             ; (CD-USB-2.1) la entrada de reserva: el USB como en el CD 2.0
-            Usb.tubos_granel := buscar(línea_del_cargador(), "tubosgranel") <> nulo        ; (CD-USB-2.1) los teclados y ratones de las OHCI, por la lista a granel
+        si palabra_del_cargador("sinusb") = nulo entonces
+            Usbalm.prueba_asinc := palabra_del_cargador("usbasinc") <> nulo     ; (MÓVIL) las pruebas
+            Usb.sin_red_usb := palabra_del_cargador("sinredusb") <> nulo        ; (RTL8153) sin la red por USB de cable
+            Usb.prefiere_ecm := palabra_del_cargador("usbecm") <> nulo          ; (RTL8153) las pruebas (el usb-net de QEMU, por ECM)
+            Usb.como_20 := palabra_del_cargador("usbcomo20") <> nulo             ; (CD-USB-2.1) la entrada de reserva: el USB como en el CD 2.0
+            Usb.tubos_granel := palabra_del_cargador("tubosgranel") <> nulo        ; (CD-USB-2.1) los teclados y ratones de las OHCI, por la lista a granel
             si Usb.tubos_granel entonces apunta0("usb: «tubosgranel» en la línea del cargador: en las OHCI, los teclados y los ratones se leen por la lista a granel (no por la periódica)\n") fin
-            Usb.con_sonda := buscar(línea_del_cargador(), "sondaohci") <> nulo           ; (CD-USB-2.3) y lo que dice cada puerto tras cada reinicio
-            Usb.a_su_ritmo := buscar(línea_del_cargador(), "hidwindows") <> nulo         ; (CD-USB-2.2) los HID, como Windows: también el ritmo de sus tuberías
+            Usb.con_sonda := palabra_del_cargador("sondaohci") <> nulo           ; (CD-USB-2.3) y lo que dice cada puerto tras cada reinicio
+            Usb.a_su_ritmo := palabra_del_cargador("hidwindows") <> nulo         ; (CD-USB-2.2) los HID, como Windows: también el ritmo de sus tuberías
             ; (CD-USB-2.2) todo lo nuevo del CD 2.2 (los HID como Windows, cada tubería a su ritmo y el reinicio
             ; de los puertos con paciencia) va con «hidwindows» en la línea del cargador, que el CD lleva en
             ; todas sus entradas menos la de reserva («usbcomo21»). Sin él, el USB como en el 2.1, hasta
             ; verlo en el TravelMate de verdad (y las baterías de siempre, que teclean nada más salir el
             ; indicador mientras ACPI.BIN arranca, siguen con sus tiempos)
-            Usb.como_21 := buscar(línea_del_cargador(), "usbcomo21") <> nulo o buscar(línea_del_cargador(), "hidwindows") = nulo
-            si buscar(línea_del_cargador(), "usbprueba=rebota") <> nulo entonces Usb.prueba_rebota := 3 fin     ; (CD-USB-2.2) las pruebas: lo enchufado se suelta al reiniciar el puerto, 3 veces
-            Usb.prueba_sorda0 := buscar(línea_del_cargador(), "usbprueba=sorda0") <> nulo   ; (CD-USB-2.1) las pruebas
-            Usb.solo_usb1 := buscar(línea_del_cargador(), "solousb1") <> nulo            ; («CD Arranque desde USB 2») solo OHCI y UHCI
+            Usb.como_21 := palabra_del_cargador("usbcomo21") <> nulo o palabra_del_cargador("hidwindows") = nulo
+            si palabra_del_cargador("usbprueba=rebota") <> nulo entonces Usb.prueba_rebota := 3 fin     ; (CD-USB-2.2) las pruebas: lo enchufado se suelta al reiniciar el puerto, 3 veces
+            Usb.prueba_sorda0 := palabra_del_cargador("usbprueba=sorda0") <> nulo   ; (CD-USB-2.1) las pruebas
+            Usb.solo_usb1 := palabra_del_cargador("solousb1") <> nulo            ; («CD Arranque desde USB 2») solo OHCI y UHCI
             si Usb.solo_usb1 entonces apunta0("usb: «solousb1» en la línea del cargador: solo USB 1.1 (OHCI y UHCI); las xHCI no se tocan y las EHCI se apartan (sus puertos, para las UHCI y las OHCI)\n") fin
-            Usb.prueba_paro_uhci := buscar(línea_del_cargador(), "usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
-            Usb.prueba_smm_ohci := buscar(línea_del_cargador(), "usbprueba=smm") <> nulo   ; (TRAVELMATE) la OHCI, «de la BIOS» y sin soltarla
-            Usb.prueba_baja_ohci := buscar(línea_del_cargador(), "usbprueba=baja") <> nulo   ; (TRAVELMATE-2) la OHCI: todo, como de baja velocidad
-            Usb.prueba_intrusa_ohci := buscar(línea_del_cargador(), "usbprueba=intrusa") <> nulo   ; (TRAVELMATE-2) alguien le habilita avisos a la OHCI
-            Usb.prueba_falla := buscar(línea_del_cargador(), "usbprueba=falla") <> nulo   ; (TRAVELMATE-2) lo del puerto 2 de la OHCI no se deja
-            si buscar(línea_del_cargador(), "usbprueba=manera1") <> nulo entonces Usb.prueba_manera := 1 fin    ; (TRAVELMATE-2) enumerar como Windows
-            si buscar(línea_del_cargador(), "usbprueba=manera2") <> nulo entonces Usb.prueba_manera := 2 fin    ; (TRAVELMATE-2) y despacio
+            Usb.prueba_paro_uhci := palabra_del_cargador("usbprueba=paro") <> nulo   ; (USB-PIIX4) las pruebas: la UHCI, parada al empezar
+            Usb.prueba_smm_ohci := palabra_del_cargador("usbprueba=smm") <> nulo   ; (TRAVELMATE) la OHCI, «de la BIOS» y sin soltarla
+            Usb.prueba_baja_ohci := palabra_del_cargador("usbprueba=baja") <> nulo   ; (TRAVELMATE-2) la OHCI: todo, como de baja velocidad
+            Usb.prueba_intrusa_ohci := palabra_del_cargador("usbprueba=intrusa") <> nulo   ; (TRAVELMATE-2) alguien le habilita avisos a la OHCI
+            Usb.prueba_falla := palabra_del_cargador("usbprueba=falla") <> nulo   ; (TRAVELMATE-2) lo del puerto 2 de la OHCI no se deja
+            si palabra_del_cargador("usbprueba=manera1") <> nulo entonces Usb.prueba_manera := 1 fin    ; (TRAVELMATE-2) enumerar como Windows
+            si palabra_del_cargador("usbprueba=manera2") <> nulo entonces Usb.prueba_manera := 2 fin    ; (TRAVELMATE-2) y despacio
             Usb.prepara()
             si controladoras <> 0 entonces
                 Usb.enseña()
-                Usb.con_sonda := buscar(línea_del_cargador(), "sondaohci") <> nulo     ; (CD-USB-2.2) ¿recorre la OHCI sus listas?
+                Usb.con_sonda := palabra_del_cargador("sondaohci") <> nulo     ; (CD-USB-2.2) ¿recorre la OHCI sus listas?
                 Usb.sondea()
                 Usbhid.prepara()
                 enseña_descriptor()
@@ -1424,7 +1424,7 @@ módulo Semilla
         ; «sini2c», no se tocan
         I2c.prepara()
         ; (CD) los lectores de CD y DVD (detrás de los discos y las memorias)
-        si buscar(línea_del_cargador(), "sindisco") = nulo entonces busca_cd() fin
+        si palabra_del_cargador("sindisco") = nulo entonces busca_cd() fin
         n := 0
         para d desde 0 hasta MAX_DISCOS - 1 hacer
             si discos[d].hay y discos[d].clase = DE_CD entonces
@@ -1466,11 +1466,11 @@ módulo Semilla
         pedida := 0
         ; («sistema=usb», el «CD Arranque desde USB 2») el núcleo ha venido de
         ; un CD y lo demás está en la memoria USB: se la espera y es la X:
-        si buscar(línea_del_cargador(), "sistema=usb") <> nulo entonces
+        si palabra_del_cargador("sistema=usb") <> nulo entonces
             pedida := 'X'
             sistema_de_usb()
         fin
-        si buscar(línea_del_cargador(), "unidad=") <> nulo entonces pedida := opción("unidad=") fin
+        si palabra_del_cargador("unidad=") <> nulo entonces pedida := opción("unidad=") fin
         elige_sistema(pedida)
         ; (BAY-TRAIL) una tableta con LPSS en modo ACPI (el Acer One 10): con lo
         ; aprendido, sin ACPI (« sinacpi» a la línea); sin ello, ACPI.BIN lo
@@ -1478,7 +1478,7 @@ módulo Semilla
         Sdacpi.decide()
         ; (SDHCI) las controladoras SD/eMMC de «modo ACPI» que ACPI.BIN dijo en
         ; otro arranque en este equipo (\SDHCI.TXT): sdacpi.cas
-        si buscar(línea_del_cargador(), "sindisco") = nulo entonces Sdacpi.recuerda() fin
+        si palabra_del_cargador("sindisco") = nulo entonces Sdacpi.recuerda() fin
         ; (TÁCTIL) las I2C de modo ACPI (la pantalla táctil de las tabletas Bay
         ; Trail) que aprendió ACPI.BIN en otro arranque (\I2C.TXT), o «i2c=»
         I2cacpi.recuerda()
@@ -1492,7 +1492,7 @@ módulo Semilla
         fin
         ; (0.8.10, el Acer One 10 instalado en el eMMC) arrancado de un disco
         ; que luego no se ve: lo más fácil es un eMMC o una SD de «modo ACPI»
-        si unidad_en_memoria() y arrancado_por_uefi() y buscar(línea_del_cargador(), "sindisco") = nulo entonces
+        si unidad_en_memoria() y arrancado_por_uefi() y palabra_del_cargador("sindisco") = nulo entonces
             escribir("arranque: no se ve ningún disco. Si el sistema está en el eMMC o en una tarjeta SD de una tableta (Bay Trail), el núcleo solo los ve por ACPI: arranque una vez con ACPI, o desde la memoria USB con \\SDHCI.TXT, o ponga «sdhci=...» en la línea del cargador (la dice \\SDHCI.TXT).\n")
         fin
         n := 0
@@ -1502,7 +1502,7 @@ módulo Semilla
         si n > 1 entonces enseña_unidades() fin
         ; con «registro», lo dicho hasta aquí queda en ARRANQUE.TXT, en la
         ; unidad del sistema (si se puede escribir en ella)
-        si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
+        si palabra_del_cargador("registro") <> nulo y del_sistema <> NINGUNA entonces
             si elige_registro() entonces
                 guarda_registro()
             sino si unidad_en_memoria() entonces
@@ -1527,7 +1527,7 @@ módulo Semilla
     ; (usbhid.cas: SET_REPORT de las luces)
     función bloq_num_al_arrancar()
         variable p: puntero a byte
-        Consola.sin_8042 := buscar(línea_del_cargador(), "sin8042") <> nulo
+        Consola.sin_8042 := palabra_del_cargador("sin8042") <> nulo
         si no arrancado_por_uefi() entonces
             p := puntero(0x417)
             Consola.num_firmware := p[0] yb 0x20 <> 0
@@ -1664,11 +1664,11 @@ módulo Semilla
         variable máx, fam, modelo, ecx1, edx5, ecx5, c, n, sub, pista: nat32
         variable intel, atom, arat, tsc_inv, virtual, forzado: bool
         variable por: puntero a byte
-        si buscar(línea_del_cargador(), "ocioso=hlt") <> nulo entonces
+        si palabra_del_cargador("ocioso=hlt") <> nulo entonces
             apunta0("reposo: hlt (lo dice la línea del cargador: ocioso=hlt)\n")
             devolver
         fin
-        forzado := buscar(línea_del_cargador(), "ocioso=mwait") <> nulo
+        forzado := palabra_del_cargador("ocioso=mwait") <> nulo
         cpuid_s(0, 0)
         máx := rc[0]
         intel := rc[1] = 0x756E6547 y rc[3] = 0x49656E69 y rc[2] = 0x6C65746E
@@ -1773,12 +1773,12 @@ módulo Semilla
     función mira_pstate()
         variable fam, modelo, ecx1, antes, nueva, vid, bus, lo, hi: nat32
         variable silver: bool
-        si buscar(línea_del_cargador(), "sinpstate") <> nulo entonces
+        si palabra_del_cargador("sinpstate") <> nulo entonces
             apunta0("procesador: el estado P, el del firmware (lo dice la línea del cargador: sinpstate)\n")
             devolver
         fin
         cpuid_s(0, 0)
-        si no (rc[1] = 0x756E6547 y rc[3] = 0x49656E69 y rc[2] = 0x6C65746E) y buscar(línea_del_cargador(), "pstate=prueba") = nulo entonces
+        si no (rc[1] = 0x756E6547 y rc[3] = 0x49656E69 y rc[2] = 0x6C65746E) y palabra_del_cargador("pstate=prueba") = nulo entonces
             apunta0("procesador: no es Intel; la frecuencia, la del firmware\n")
             devolver
         fin
@@ -1788,7 +1788,7 @@ módulo Semilla
         modelo := ((rc[0] >> 4) yb 0xF) + (((rc[0] >> 16) yb 0xF) << 4)
         ; «pstate=prueba» (solo QEMU, las pruebas): como si fuera un Core con
         ; SpeedStep, para pasar por las lecturas y escrituras (y sus #GP)
-        si buscar(línea_del_cargador(), "pstate=prueba") <> nulo entonces
+        si palabra_del_cargador("pstate=prueba") <> nulo entonces
             fam := 6
             modelo := 0x3A
             ecx1 := ecx1 ob 0x80
@@ -1802,7 +1802,7 @@ módulo Semilla
             apunta1("procesador: modelo %02Xh: no sé ponerle el estado P; la frecuencia, la del firmware\n", modelo)
             devolver
         fin
-        si (no Termo.rdmsr_seguro(0x1A0) o (Termo.msr_lo yb 0x10000) = 0) y buscar(línea_del_cargador(), "pstate=prueba") = nulo entonces
+        si (no Termo.rdmsr_seguro(0x1A0) o (Termo.msr_lo yb 0x10000) = 0) y palabra_del_cargador("pstate=prueba") = nulo entonces
             apunta0("procesador: el firmware tiene apagado SpeedStep (1A0h, bit 16); la frecuencia, la suya\n")
             devolver
         fin
@@ -1837,7 +1837,7 @@ módulo Semilla
             fin
             nueva := (Termo.msr_lo >> 8) yb 0xFF
         fin
-        si nueva = 0 y buscar(línea_del_cargador(), "pstate=prueba") <> nulo entonces nueva := 16 fin   ; (QEMU da 0)
+        si nueva = 0 y palabra_del_cargador("pstate=prueba") <> nulo entonces nueva := 16 fin   ; (QEMU da 0)
         si nueva < 4 o nueva > 60 entonces
             apunta1("procesador: la nominal leída no es creíble (%u); la frecuencia, la del firmware\n", nueva)
             devolver
@@ -1964,7 +1964,7 @@ módulo Semilla
         si base_pm_intel() <> 0 entonces
             apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
         fin
-        si buscar(línea_del_cargador(), "registro") <> nulo y del_sistema <> NINGUNA entonces
+        si palabra_del_cargador("registro") <> nulo y del_sistema <> NINGUNA entonces
             si elige_registro() entonces guarda_registro() fin
         fin
     fin
@@ -2007,10 +2007,10 @@ módulo Semilla
     función prepara_combinada()
         ; («componer=antes»: las copias hacia atrás y sin saltarse lo tapado, como
         ; hasta la 0.8.16; solo para medir lo que se gana)
-        Grafico.copia_antigua := buscar(línea_del_cargador(), "componer=antes") <> nulo
-        si buscar(línea_del_cargador(), "pantalla=uc") <> nulo entonces
+        Grafico.copia_antigua := palabra_del_cargador("componer=antes") <> nulo
+        si palabra_del_cargador("pantalla=uc") <> nulo entonces
             Combina.prepara(1)
-        sino si buscar(línea_del_cargador(), "pantalla=wb") <> nulo entonces
+        sino si palabra_del_cargador("pantalla=wb") <> nulo entonces
             Combina.prepara(2)
         sino
             Combina.prepara(0)
@@ -2056,7 +2056,7 @@ módulo Semilla
         ; (UEFI, para las pruebas) «pruebapse36»: lo de poner a la vista la
         ; pantalla de por encima de 4 GB, con la RAM de 4 GB (QEMU -m 5G):
         ; se escribe CAFEBABE en 0x100001234 y la prueba lo mira desde fuera
-        si buscar(línea_del_cargador(), "pruebapse36") <> nulo y no arrancado_por_uefi() entonces
+        si palabra_del_cargador("pruebapse36") <> nulo y no arrancado_por_uefi() entonces
             mapea_alta(1, 0)
             pse := puntero(GRÁFICOS_INICIO + 0x1234)
             valor(pse) := 0xCAFEBABE
@@ -2068,14 +2068,14 @@ módulo Semilla
         ; teclado, el nombre del usuario); lo que diga el cargador manda
         lee_ajustes()
         arranca_cuentas()                       ; (USUARIOS) los usuarios y la semilla del azar
-        si buscar(línea_del_cargador(), "instalar") = nulo entonces traslada_firmware() fin     ; (0.8.18, TRASLADO-FW)
-        si buscar(línea_del_cargador(), "teclado=us") <> nulo entonces pon_teclado(falso) fin
+        si palabra_del_cargador("instalar") = nulo entonces traslada_firmware() fin     ; (0.8.18, TRASLADO-FW)
+        si palabra_del_cargador("teclado=us") <> nulo entonces pon_teclado(falso) fin
         si Sdacpi.tableta = Sdacpi.T_APRENDER entonces
             aprende_con_acpi()                  ; (BAY-TRAIL) y luego, sin ACPI
-        sino si buscar(línea_del_cargador(), "sinacpi") = nulo y buscar(línea_del_cargador(), "instalar") = nulo entonces
+        sino si palabra_del_cargador("sinacpi") = nulo y palabra_del_cargador("instalar") = nulo entonces
             apunta0("arranque: paso: el servicio de ACPI (ACPI.BIN; su registro, en \\ACPI.TXT y lo que escribe en el equipo, en \\ACPIESC.TXT)\n")     ; (TERMO)
             arranca_acpi()
-        sino si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces
+        sino si palabra_del_cargador("sinacpi") <> nulo entonces
             ; (0.8.15) sin ACPI, cómo se apagará (en ARRANQUE.TXT)
             si base_pm_intel() <> 0 entonces
                 apunta1("apagar: sin ACPI, por el PM1_CNT del chipset de Intel (00:1F.0: la base de ACPI %04Xh + 04h, S5)\n", base_pm_intel())
@@ -2090,30 +2090,30 @@ módulo Semilla
         ; con «conred», ya; con el escritorio, ya si hay una tarjeta de red
         ; (por el icono de la bandeja); si no, cuando un programa la pida
         ; (SONIDO) con «sinsonido», el servicio de sonido no se pone nunca
-        si buscar(línea_del_cargador(), "sinsonido") <> nulo entonces sin_sonido := cierto fin
+        si palabra_del_cargador("sinsonido") <> nulo entonces sin_sonido := cierto fin
         ; (CAPA-BSD) «sonido=bsd», «sonido=solobsd», «sonido=bsdreloj» o «sonido=nuestro»: qué
         ; controladores prueba el servicio (los traídos de BSD o los nuestros)
-        si buscar(línea_del_cargador(), "sonido=solobsd") <> nulo entonces
+        si palabra_del_cargador("sonido=solobsd") <> nulo entonces
             driver_pedido := 2
-        sino si buscar(línea_del_cargador(), "sonido=bsdreloj") <> nulo entonces
+        sino si palabra_del_cargador("sonido=bsdreloj") <> nulo entonces
             driver_pedido := 4
-        sino si buscar(línea_del_cargador(), "sonido=bsd") <> nulo entonces
+        sino si palabra_del_cargador("sonido=bsd") <> nulo entonces
             driver_pedido := 1
-        sino si buscar(línea_del_cargador(), "sonido=nuestro") <> nulo entonces
+        sino si palabra_del_cargador("sonido=nuestro") <> nulo entonces
             driver_pedido := 3
         fin
-        si buscar(línea_del_cargador(), "pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
-        si buscar(línea_del_cargador(), "sinred") <> nulo entonces
+        si palabra_del_cargador("pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
+        si palabra_del_cargador("sinred") <> nulo entonces
             apagada := cierto
-        sino si buscar(línea_del_cargador(), "conred") <> nulo entonces
+        sino si palabra_del_cargador("conred") <> nulo entonces
             lanza_red()
-        sino si buscar(línea_del_cargador(), "escritorio") <> nulo y buscar(línea_del_cargador(), "instalar") = nulo y (pci_busca(0x020000, 0xFF0000, NO_HAY_PCI) <> NO_HAY_PCI o Usbmovil.aparato <> Usb.NINGUNO o wifi_por_sdio()) entonces
+        sino si palabra_del_cargador("escritorio") <> nulo y palabra_del_cargador("instalar") = nulo y (pci_busca(0x020000, 0xFF0000, NO_HAY_PCI) <> NO_HAY_PCI o Usbmovil.aparato <> Usb.NINGUNO o wifi_por_sdio()) entonces
             lanza_red()                         ; ((MÓVIL) o un móvil por USB; (RTL8723BS) o una tableta con el Wi-Fi por SDIO)
         fin
         ; (MÓVIL) el móvil que se enchufe (o active el anclaje) en marcha pone
         ; en marcha el servicio de red, si no lo está (salvo con «sinred»)
-        si no apagada y buscar(línea_del_cargador(), "instalar") = nulo entonces Usbmovil.lanzador := nat32(dirección(lanza_red_movil)) fin
-        si buscar(línea_del_cargador(), "instalar") <> nulo entonces
+        si no apagada y palabra_del_cargador("instalar") = nulo entonces Usbmovil.lanzador := nat32(dirección(lanza_red_movil)) fin
+        si palabra_del_cargador("instalar") <> nulo entonces
             ; el programa que instala el sistema en el disco duro (la
             ; pantalla es suya: esta consola espera a que acabe). (0.8.12b, el
             ; Acer One 10) Se le dice «sinacpi» si la línea del cargador lo
@@ -2121,13 +2121,13 @@ módulo Semilla
             ; tiene 8042 (su puerto 64h lee FFh: la entrada de emergencia de lo
             ; instalado no puede dejar el USB, que es su teclado)
             args_instalar[0] := 0
-            si buscar(línea_del_cargador(), "sinacpi") <> nulo entonces concatenar(args_instalar, "sinacpi ") fin
-            si buscar(línea_del_cargador(), "registro") <> nulo entonces concatenar(args_instalar, "registro ") fin
-            si buscar(línea_del_cargador(), "hidwindows") <> nulo entonces concatenar(args_instalar, "hidwindows ") fin     ; (CD-USB-2.3)
-            si buscar(línea_del_cargador(), "sin8042") <> nulo o meter_puerto(0x64) = 0xFF entonces concatenar(args_instalar, "sin8042 ") fin
+            si palabra_del_cargador("sinacpi") <> nulo entonces concatenar(args_instalar, "sinacpi ") fin
+            si palabra_del_cargador("registro") <> nulo entonces concatenar(args_instalar, "registro ") fin
+            si palabra_del_cargador("hidwindows") <> nulo entonces concatenar(args_instalar, "hidwindows ") fin     ; (CD-USB-2.3)
+            si palabra_del_cargador("sin8042") <> nulo o meter_puerto(0x64) = 0xFF entonces concatenar(args_instalar, "sin8042 ") fin
             ; y «sdhci=...» (las controladoras SD/eMMC de «modo ACPI» dadas a mano:
             ; sin \SDHCI.TXT, lo instalado las lleva en su línea)
-            p_args := buscar(línea_del_cargador(), "sdhci=")
+            p_args := palabra_del_cargador("sdhci=")
             si p_args <> nulo entonces
                 k_args := longitud(args_instalar)
                 mientras k_args < 120 y p_args[0] > ' ' hacer
@@ -2142,10 +2142,10 @@ módulo Semilla
                 Sdacpi.línea_sdhci(dirección(args_instalar[longitud(args_instalar)]), 120 - longitud(args_instalar))
             fin
             si args_instalar[0] = 0 entonces lanza("INSTALAR.BIN", nulo) sino lanza("INSTALAR.BIN", dirección(args_instalar[0])) fin
-        sino si buscar(línea_del_cargador(), "escritorio") <> nulo entonces
+        sino si palabra_del_cargador("escritorio") <> nulo entonces
             apunta0("arranque: paso: el escritorio\n")      ; (TERMO)
             arranca()
-        sino si buscar(línea_del_cargador(), "ordenes") <> nulo entonces
+        sino si palabra_del_cargador("ordenes") <> nulo entonces
             ordenes_de_usuario(cierto)          ; (USUARIOS) del que entre
         fin
         escribir("Escriba «ayuda».\n")
