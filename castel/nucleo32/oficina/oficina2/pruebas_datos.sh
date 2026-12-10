@@ -267,6 +267,15 @@ tot=$(pdftotext -layout num.pdf - 2> /dev/null | grep -E '^ +[0-9.,]+ +[0-9.,]+ 
 if [ "$c" = "1.234" ] && [ "$tot" = " 2.234 1.236,5" ] && grep -q "celda 1,1 (Cantidad) = «1.234»" vnum.txt && [ -z "$(asan vnum.txt)" ]; then
   ok "(revisión) F2 + Intro en «1.234» lo deja en 1234 y el total del informe suma los valores (2.234)"
 else ko "(revisión) los números al cambiarlos: «$c», total «$tot»$(asan vnum.txt)"; fi
+# (revisión 10/12/2026) dos tablas que solo se distinguen pasada la letra 63:
+# la larga no se enseña (antes salían dos con el mismo nombre, y borrar la
+# segunda borraba la primera); una con un campo de 70 letras no se abre
+rm -f largo.sqlite; L63=$(printf 'N%.0s' $(seq 63))
+sqlite3 largo.sqlite "CREATE TABLE \"$L63\" (a TEXT); CREATE TABLE \"${L63}XYZ\" (b TEXT); CREATE TABLE C (\"${L63}XYZ\" TEXT);" 2> /dev/null
+l1=$(lim "$D" --tablas largo.sqlite 2>&1)
+if [ "$(grep -c "^$L63 " <<< "$l1")" = 1 ] && grep -q "más de 63 letras: no se enseña" <<< "$l1" && grep -q "^C (0): *$" <<< "$l1" && ! grep -q -E 'Sanitizer|runtime error' <<< "$l1"; then
+  ok "(revisión) los nombres de más de 63 letras: la tabla no se enseña (no se confunde con otra) y la del campo largo no se abre"
+else ko "(revisión) los nombres largos: $(cut -c1-80 <<< "$l1" | paste -sd '|')"; fi
 png $(cd "$T/cap" && ls d-*.ppm | sed 's/\.ppm$//')
 echo "  (las capturas: $T/png)"
 echo "== Datos: $nok bien, $fail mal"

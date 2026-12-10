@@ -527,8 +527,14 @@ int dm_tablas(char nombres[][DM_NOMBRE], int max)
 		return 0;
 	if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_hispa\\_%' ESCAPE '\\' ORDER BY name COLLATE ES", -1, &st, NULL) != SQLITE_OK)
 		return 0;
+	/* (revisión 10/12/2026) un nombre de más de 63 octetos no cabe: cortado,
+	 * se confundía con otra tabla que se llamara como el trozo (y al
+	 * borrarla se borraba LA OTRA). La que no cabe no se enseña */
 	while (n < max && sqlite3_step(st) == SQLITE_ROW)
-		copia(nombres[n++], col_txt(st, 0), DM_NOMBRE);
+		if (largo(col_txt(st, 0)) < DM_NOMBRE)
+			copia(nombres[n++], col_txt(st, 0), DM_NOMBRE);
+		else
+			dice("datos: la tabla «%.40s…» tiene un nombre de más de %d letras: no se enseña", col_txt(st, 0), DM_NOMBRE - 1);
 	sqlite3_finalize(st);
 	return n;
 }
@@ -585,6 +591,14 @@ int dm_lee_tabla(const char *nombre, dm_tabla *t)
 		dm_campo *c = &t->c[t->n++];
 		int tp = -1;
 
+		if (largo(col_txt(st, 1)) >= sizeof c->nombre || largo(nombre) >= sizeof t->nombre) {
+			/* (revisión 10/12/2026) cortado se confundiría con otro */
+			sqlite3_finalize(m);
+			sqlite3_finalize(st);
+			fmt(ultimo_error, sizeof ultimo_error, "La tabla «%.40s» tiene un nombre o un campo de más de %d letras: Datos no la abre", nombre, DM_NOMBRE - 1);
+			memset(t, 0, sizeof *t);
+			return -1;
+		}
 		copia(c->nombre, col_txt(st, 1), sizeof c->nombre);
 		sqlite3_reset(m);
 		sqlite3_bind_text(m, 1, nombre, -1, SQLITE_TRANSIENT);
@@ -1821,7 +1835,7 @@ int dm_consultas(char nombres[][DM_NOMBRE], int max)
 	if (!db || sqlite3_prepare_v2(db, "SELECT nombre FROM _hispa_consultas ORDER BY nombre COLLATE ES", -1, &st, NULL) != SQLITE_OK)
 		return 0;
 	while (n < max && sqlite3_step(st) == SQLITE_ROW)
-		if (sqlite3_column_type(st, 0) != SQLITE_NULL)
+		if (sqlite3_column_type(st, 0) != SQLITE_NULL && largo(col_txt(st, 0)) < DM_NOMBRE)
 			copia(nombres[n++], col_txt(st, 0), DM_NOMBRE);
 	sqlite3_finalize(st);
 	return n;
