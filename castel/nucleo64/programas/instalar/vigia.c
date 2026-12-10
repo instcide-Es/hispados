@@ -286,6 +286,27 @@ static void __attribute__((noreturn)) hijo(int fd)
 	_exit(0);
 }
 
+/* [B1, B2] la razón que manda el hijo: hasta n octetos (y como mucho 200),
+ * sin caracteres de control (un salto de línea metería líneas falsas en el
+ * registro); lo que no se ve, «?» */
+static void razon_limpia(char *d, size_t cabe, const char *o, size_t n)
+{
+	size_t k = 0, i;
+
+	if (!cabe)
+		return;
+	if (n > 200)
+		n = 200;
+	for (i = 0; i < n && o[i] && k + 1 < cabe; i++) {
+		unsigned char c = (unsigned char)o[i];
+
+		d[k++] = (c < 0x20 || c == 0x7f) ? '?' : (char)c;
+	}
+	d[k] = 0;
+	if (!k)
+		snprintf(d, cabe, "sin razón");
+}
+
 /* lo que manda el hijo, con su plazo. 0 bien (cat y fir, con un 0 detrás);
  * -1 sin red o el servidor (por_que); -2 otro fallo */
 static int baja_catalogo(uint8_t **cat, size_t *n, uint8_t **fir, size_t *nf, char *por_que, size_t cabe)
@@ -353,12 +374,18 @@ static int baja_catalogo(uint8_t **cat, size_t *n, uint8_t **fir, size_t *nf, ch
 		b[lleva] = 0;
 		nl = memchr(b, '\n', lleva);
 		if (b[0] == 'E' && nl) {
+			/* [B1, B2] solo «E red », «E servidor » y «E otro », hasta el
+			 * salto de línea, con largo máximo y sin caracteres de control:
+			 * ni leer más allá del final ni meter líneas en ACTUALIZA.REG */
+			size_t pre = !strncmp((char *)b, "E red ", 6) ? 6 : !strncmp((char *)b, "E servidor ", 11) ? 11 : !strncmp((char *)b, "E otro ", 7) ? 7 : 0;
+
 			*nl = 0;
-			if (!strncmp((char *)b, "E red ", 6) || !strncmp((char *)b, "E servidor ", 11)) {
-				snprintf(por_que, cabe, "%s", strchr((char *)b + 2, ' ') + 1);
-				r = -1;
+			if (!pre) {
+				snprintf(por_que, cabe, "lo que ha mandado el que baja no se entiende");
 			} else {
-				snprintf(por_que, cabe, "%s", (char *)b + 2 + strcspn((char *)b + 2, " ") + 1);
+				razon_limpia(por_que, cabe, (char *)b + pre, (size_t)(nl - (char *)b) - pre);
+				if (pre != 7)
+					r = -1;
 			}
 		} else if (b[0] == 'C' && nl && sscanf((char *)b, "C %zu %zu", &a, &f) == 2 && a <= CAT_MAX && f <= 4096 &&
 			   (size_t)(nl - (char *)b) + 1 + a + f == lleva && WIFEXITED(st) && WEXITSTATUS(st) == 0) {
