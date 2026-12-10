@@ -3214,7 +3214,11 @@ for hc in xhci ehci; do
     espera_a "escritorio: en marcha" 50 $Z/c$hc.sal; sleep 3
     monz "mouse_move -360 285" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 1
     monz "screendump $G/c1$hc.ppm" 0.6
-    monz "mouse_move 20 -150" 0.2; monz "mouse_move 20 -147" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 5
+    # (0.8.23) el menú Inicio nuevo (Anclados y Más usados, con sus títulos)
+    # baja la lista unos 20 puntos: el clic, 20 más abajo (en Facturas, no en
+    # Naves), y luego otros 20 arriba para que lo siguiente siga igual
+    monz "mouse_move 20 -150" 0.2; monz "mouse_move 20 -127" 0.4; monz "mouse_button 1" 0.2; monz "mouse_button 0" 5
+    monz "mouse_move 0 -20" 0.3
     monz "screendump $G/c2$hc.ppm" 0.6
     # (los saltos grandes, en dos: con la rueda, el ratón PS/2 manda cuatro
     # octetos y en la cola de QEMU, de 16, caben 4 paquetes de 127 puntos por
