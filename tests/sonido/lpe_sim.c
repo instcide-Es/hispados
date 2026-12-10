@@ -500,6 +500,7 @@ static void pasa(struct tarjeta *t, u32 us)
  *   sofcuentas con cuentas de usuario y el fichero (bueno) solo en la memoria USB (X:\FIRMWARE): ni se mira
  *   sofusb     sin cuentas (la memoria de prueba) y el fichero en X:\FIRMWARE: se carga, como siempre
  *   sofsis     con cuentas y el fichero en \HISPA\FIRMWARE: se carga
+ *   sofvuelta  (C2) el manifiesto dice que su primer elemento está «en» FFFFFFF9h: no se lee fuera del fichero; los buzones, los de siempre
  * La suma buena es la del sof-byt.ri 2.2 de verdad (la prueba «sofreal» con SOF_RI); el fichero de mentira
  * de las demás solo vale porque aquí (LPE_SIM) se da su suma por conocida (sof_suma_prueba) */
 extern int dsp_modo, dsp_mal, dsp_cargas, dsp_mensajes, dsp_arranques, dsp_pico;
@@ -516,7 +517,7 @@ static int sof_espera = 1, sof_real;
 static void sof_prepara(const char *e)
 {
 	static u8 f[600000];
-	u32 n = dsp_fichero(f, !strcmp(e, "sofroto") ? 1 : 0);
+	u32 n = dsp_fichero(f, !strcmp(e, "sofroto") ? 1 : !strcmp(e, "sofvuelta") ? 3 : 0);
 	const char *real = getenv("SOF_RI");
 	FILE *a;
 

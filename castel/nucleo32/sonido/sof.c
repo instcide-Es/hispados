@@ -451,7 +451,10 @@ static int listo(void)
 	if (fw_n > 16 && !memcmp(fw, "XMan", 4)) {
 		u32 fin = lee32(fw + 4), t;
 
-		for (o = lee32(fw + 8); fin <= fw_n && o >= 16 && o + 8 <= fin; o += t) {
+		/* (auditoría 10/12/2026, C2) «o» lo dice el fichero: con FFFFFFF9h, «o + 8» daba la vuelta, pasaba
+		 * por bueno y se leían unos octetos de antes de fw[]. Ahora, sin sumas que puedan dar la vuelta:
+		 * fin dentro de lo leído, y o entre 16 y fin - 8 (luego t <= fin - o: o + t tampoco se pasa) */
+		for (o = lee32(fw + 8); fin >= 16 && fin <= fw_n && o >= 16 && o <= fin - 8; o += t) {
 			t = lee32(fw + o + 4);
 			if (t < 8 || t > fin - o)
 				break;

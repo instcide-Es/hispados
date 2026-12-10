@@ -432,7 +432,7 @@ u32 dsp_fichero(u8 *d, int roto)
 		memcpy(d, "XMan", 4);
 		p = (u32 *)d;
 		o = 16 + 48 + 8 + (u32)sizeof w;
-		p[1] = o, p[2] = 16, p[3] = 0x01000000;
+		p[1] = o, p[2] = roto == 3 ? 0xFFFFFFF9u : 16, p[3] = 0x01000000;	/* (C2) con 3: el primer elemento, «en» FFFFFFF9h */
 		memset(d + 16, 0, 48);
 		p[4] = 0, p[5] = 48;
 		p[16] = 1, p[17] = 8 + (u32)sizeof w;

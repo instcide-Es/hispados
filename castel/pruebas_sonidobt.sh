@@ -38,7 +38,7 @@ for e in acer lento ram separa separa2 separa4 alreves sindma sincodec otrocodec
 done
 # ---- (SONIDO-SOF) con el firmware libre SOF en el DSP (sof.c), contra el DSP de mentira (tests/sonido/dsp_sim.c) ----
 # «sofreal» lee, si está, el fichero de verdad (SOF_RI=.../sof-byt.ri: no va en el repositorio); si no, el de mentira
-for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin sofsuma sofcuentas sofusb sofsis; do
+for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin sofsuma sofcuentas sofusb sofsis sofvuelta; do
   mkdir -p $X/d-$e
   LPE_SIM_DIR=$X/d-$e $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
@@ -70,6 +70,9 @@ S=$X/sofusb.txt
 mira "(C1) sin cuentas (la memoria de prueba), el de X:\\FIRMWARE se carga como hasta ahora, con la suma comprobada" "^SOF: el firmware, en X:.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
 S=$X/sofsis.txt
 mira "(C1) con cuentas, el de \\HISPA\\FIRMWARE (la zona protegida) se carga" "^SOF: hay cuentas de usuario" "^SOF: el firmware, en .HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
+S=$X/sofvuelta.txt
+if grep -q "^SOF: los buzones, de el fichero" $S; then ko "(C2) con el primer elemento del manifiesto «en» FFFFFFF9h se han tomado ventanas del fichero"
+else mira "(C2) el manifiesto con su primer elemento «en» FFFFFFF9h (o + 8 daba la vuelta): no se lee fuera del fichero; los buzones de siempre, y suena" "^SOF: buzones: DSP 144000h (1024), anfitrión 144400h (1024), flujos 144A00h (512)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"; fi
 # la suma que lleva SONIDO.BIN es la de tools/firmware_sof.sh
 if grep -q "^SUMA=48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12$" $R/tools/firmware_sof.sh &&
    [ "$(grep -A1 '^static const u8 suma_sof_22' $R/castel/nucleo32/sonido/sof.c | grep -o '0x[0-9a-f][0-9a-f]' | tr -d '\n' | sed 's/0x//g')" = 48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12 ]; then
