@@ -17,8 +17,10 @@ O=build/tls-pentium
 mkdir -p $O/bearssl
 # el día del último cambio de tls.c (para que el binario no cambie con el día en que se hace):
 # la hora del PC que diga una fecha de antes no se cree (tls.c, «LA HORA»)
-DIA=$(git log -1 --format=%cd --date=format:%Y%m%d -- castel/nucleo32/tls/tls.c 2> /dev/null || true)
-[ -n "$DIA" ] || DIA=$(date +%Y%m%d)
+# En UTC (la hora del núcleo es UTC): con la hora de aquí, un cambio hecho entre las 00 y las 01
+# (las 23 a las 00 en UTC) daba el día siguiente, y el reloj de QEMU, aún en el anterior, no se creía
+DIA=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d -- castel/nucleo32/tls/tls.c 2> /dev/null || true)
+[ -n "$DIA" ] || DIA=$(date -u +%Y%m%d)
 BF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables
     -fno-builtin -fno-tree-loop-distribute-patterns -ffunction-sections -fdata-sections
     -Iw32/inc -Iterceros/bearssl/inc -Iterceros/bearssl/src
