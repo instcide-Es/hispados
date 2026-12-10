@@ -89,7 +89,7 @@ módulo Hispa64
     constante VERSIÓN = "0.16.4"
     constante MB1 = 0x2BADB002
     constante MB2 = 0x36D76289
-    constante MAX_MÓDULOS = 128                 ; (16 hasta la etapa 6; 64 hasta la 10 e: con los de la 10 f ya eran 65)
+    constante MAX_MÓDULOS = 192                 ; (16 hasta la etapa 6; 64 hasta la 10 e: con los de la 10 f ya eran 65; 128 hasta el programa GPU: con él eran 129 y el último, libstdc++.so.6, se quedaba fuera sin decir nada)
 
     variable magia, info: nat32
     variable info_largo: nat64
