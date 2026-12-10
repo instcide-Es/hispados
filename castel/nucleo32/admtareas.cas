@@ -409,6 +409,10 @@ módulo Admtareas
         f := puntero(t)
         mientras nat32(f) + 4 <= fin_ y f[0] <> 127 hacer
             si f[1] < 4 entonces romper fin
+            ; (AUDITORÍA A4, 10/12/2026) la parte fija de la ficha, entera dentro de
+            ; la tabla: antes solo se miraban sus 4 primeros octetos y se leía
+            ; hasta f[1Fh] (y los textos desde f + f[1]) de una ficha cortada
+            si nat32(f) + nat32(f[1]) > fin_ entonces romper fin
             si f[0] = 17 y f[1] >= 0x15 entonces
                 mb := nat32(f[0x0C]) ob (nat32(f[0x0D]) << 8)
                 si mb = 0x7FFF y f[1] >= 0x20 entonces
@@ -430,9 +434,12 @@ módulo Admtareas
                         d[1] := mb
                         d[2] := nat32(tipo_memoria(f[0x12]))
                         formatear(módulos[n_módulos], 64, "%s: %u MB %s", d)
-                        si vel <> 0 y vel <> 0xFFFF entonces
+                        ; (AUDITORÍA A4) la velocidad, en lo que queda de los 64 (antes
+                        ; «24» desde el final del texto: con un sitio de 31 letras y
+                        ; una medida larga se pasaba del renglón)
+                        si vel <> 0 y vel <> 0xFFFF y longitud(módulos[n_módulos]) + 14 <= 64 entonces
                             d[0] := vel
-                            formatear(dirección(módulos[n_módulos][longitud(módulos[n_módulos])]), 24, " a %u MHz", d)
+                            formatear(dirección(módulos[n_módulos][longitud(módulos[n_módulos])]), 64 - longitud(módulos[n_módulos]), " a %u MHz", d)
                         fin
                         n_módulos := n_módulos + 1
                     fin
