@@ -248,6 +248,10 @@ int fa_nif_valido(const char *nif, const char **por);
 /* ---- el libro de facturas emitidas, en CSV (con «;» y la coma
  * decimal; del año, o todas con 0; solo las emitidas) ---- */
 u32 fa_csv(const fa_libro *b, int ano, char **t);
+/* un texto de un CSV (con «;»): entre comillas si hace falta y, si empieza
+ * por = + - @ (o un tabulador o un retorno), con un apóstrofo delante: así la
+ * hoja de cálculo no lo toma por una fórmula */
+void fa_csv_campo(bufer *b, const char *s);
 
 /* ---- el PDF de una factura (facturas_pdf.c): 0 si va bien. (auditoría
  * 06/12/2026) el de un borrador lleva en cada página, bien visible,

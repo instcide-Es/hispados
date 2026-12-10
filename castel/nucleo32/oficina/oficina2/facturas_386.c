@@ -510,21 +510,9 @@ mal:
 }
 
 /* ---- las recibidas, en CSV ---- */
-static void campo(bufer *o, const char *s)
-{
-	int com = strchr(s, ';') || strchr(s, '"') || strchr(s, '\n');
-
-	if (com)
-		buf_c(o, '"');
-	for (; *s; s++) {
-		if (*s == '"')
-			buf_c(o, '"');
-		buf_c(o, (u8)*s);
-	}
-	if (com)
-		buf_c(o, '"');
-}
-
+/* (revisión 10/12/2026) los textos, con fa_csv_campo (como el de las
+ * emitidas): antes iban tal cual, y un proveedor «=1+2» o «@SUM(...)» la hoja
+ * de cálculo de la gestoría lo tomaba por una fórmula */
 u32 fa_csv_recibidas(const fa_libro *b, int ano, char **t)
 {
 	bufer o = { 0 };
@@ -541,12 +529,13 @@ u32 fa_csv_recibidas(const fa_libro *b, int ano, char **t)
 			continue;
 		fa_totales_de(f, &tt);
 		fa_fecha_txt(f->fecha, a, sizeof a);
-		buf_fmt(&o, "%s;", a);
-		campo(&o, f->numero);
+		fa_csv_campo(&o, a);
 		buf_c(&o, ';');
-		campo(&o, f->c_nombre);
+		fa_csv_campo(&o, f->numero);
 		buf_c(&o, ';');
-		campo(&o, f->c_nif);
+		fa_csv_campo(&o, f->c_nombre);
+		buf_c(&o, ';');
+		fa_csv_campo(&o, f->c_nif);
 		fa_importe(tt.base, a, sizeof a, 0);
 		buf_fmt(&o, ";%s", a);
 		fa_importe(tt.iva, a, sizeof a, 0);

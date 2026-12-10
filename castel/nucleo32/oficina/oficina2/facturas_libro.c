@@ -1415,7 +1415,7 @@ int fa_nif_valido(const char *nif, const char **por)
 }
 
 /* ---- el CSV ---- */
-static void csv_campo(bufer *b, const char *s)
+void fa_csv_campo(bufer *b, const char *s)
 {
 	/* (auditoría 06/12/2026) textos (número, nombre, NIF): lo que empieza por
 	 * = + - @, tabulador o retorno, con un apóstrofo delante (si no, la hoja
@@ -1474,13 +1474,13 @@ u32 fa_csv(const fa_libro *b, int ano, char **t)
 			buf_txt(&o, a);
 		}
 		buf_c(&o, ';');
-		csv_campo(&o, f->numero);
+		fa_csv_campo(&o, f->numero);
 		buf_c(&o, ';');
-		csv_campo(&o, f->rectifica);
+		fa_csv_campo(&o, f->rectifica);
 		buf_c(&o, ';');
-		csv_campo(&o, f->c_nombre);
+		fa_csv_campo(&o, f->c_nombre);
 		buf_c(&o, ';');
-		csv_campo(&o, f->c_nif);
+		fa_csv_campo(&o, f->c_nif);
 		fa_importe(tt.base, a, sizeof a, 0);
 		buf_fmt(&o, ";%s", a);
 		fa_importe(tt.iva, a, sizeof a, 0);

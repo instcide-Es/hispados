@@ -418,6 +418,11 @@ printf "${CAB}[factura]\nestado=emitida\nnumero=2026-001\nserie=2026-\nnum=1\niv
 r1=$(cd "$T/rv" && "$F" --rectifica r1.fac 2026-001 "Error de precio" 2>&1 && "$F" --totales r1.fac 'Borrador 1' 2>&1)
 if grep -q "^total: -121,00$" <<< "$r1" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r1"; then ok "(revisión) la rectificativa de una factura con el IVA incluido: −121,00 (como la original)"
 else ko "(revisión) la rectificativa con el IVA incluido: $(grep total <<< "$r1")"; fi
+# el CSV de las recibidas no deja fórmulas (=, +, -, @) a la hoja de cálculo
+printf "${CAB}[recibida]\nnumero==1+2\nfecha=2026-11-01\nc_nombre=@SUM(1+1)*cmd|' /C calc'!A0\nc_nif=-2+3\nlinea=x\t1\t10\t0\t21\t\n" > "$T/rv/r2.fac"
+r2=$(cd "$T/rv" && "$F" --recibidas r2.fac r2.csv 2>&1; cat r2.csv)
+if grep -q "^01/11/2026;'=1+2;'@SUM(1+1)\*cmd|' /C calc'!A0;'-2+3;10,00;" <<< "$r2" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r2"; then ok "(revisión) el CSV de las recibidas: «=1+2», «@SUM...» y «-2+3» con el apóstrofo delante"
+else ko "(revisión) el CSV de las recibidas: $(tail -1 <<< "$r2")"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]
