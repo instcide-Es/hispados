@@ -1467,11 +1467,14 @@ u32 fa_csv(const fa_libro *b, int ano, char **t)
 		char a[48];
 
 		fa_totales_de(f, &tt);
+		/* (revisión 10/12/2026) las fechas y el cobro también con
+		 * fa_csv_campo: vienen del .FAC tal cual («fecha==1+1») */
 		fa_fecha_txt(f->fecha, a, sizeof a);
-		buf_fmt(&o, "%s;", a);
+		fa_csv_campo(&o, a);
+		buf_c(&o, ';');
 		if (f->operacion[0] && strcmp(f->operacion, f->fecha)) {
 			fa_fecha_txt(f->operacion, a, sizeof a);
-			buf_txt(&o, a);
+			fa_csv_campo(&o, a);
 		}
 		buf_c(&o, ';');
 		fa_csv_campo(&o, f->numero);
@@ -1492,10 +1495,12 @@ u32 fa_csv(const fa_libro *b, int ano, char **t)
 		fa_importe(tt.total, a, sizeof a, 0);
 		buf_fmt(&o, ";%s;", a);
 		if (f->cobrada) {
-			char c[16];
+			char c[16], e[40];
 
 			fa_fecha_txt(f->cobro, c, sizeof c);
-			buf_fmt(&o, "Cobrada %s\n", c);
+			snprintf(e, sizeof e, "Cobrada %s", c);
+			fa_csv_campo(&o, e);
+			buf_c(&o, '\n');
 		} else
 			buf_txt(&o, "Pendiente\n");
 	}

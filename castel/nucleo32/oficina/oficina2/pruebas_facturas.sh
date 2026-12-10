@@ -423,6 +423,12 @@ printf "${CAB}[recibida]\nnumero==1+2\nfecha=2026-11-01\nc_nombre=@SUM(1+1)*cmd|
 r2=$(cd "$T/rv" && "$F" --recibidas r2.fac r2.csv 2>&1; cat r2.csv)
 if grep -q "^01/11/2026;'=1+2;'@SUM(1+1)\*cmd|' /C calc'!A0;'-2+3;10,00;" <<< "$r2" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r2"; then ok "(revisión) el CSV de las recibidas: «=1+2», «@SUM...» y «-2+3» con el apóstrofo delante"
 else ko "(revisión) el CSV de las recibidas: $(tail -1 <<< "$r2")"; fi
+# el CSV de las emitidas: la fecha y el cobro de un .FAC ajeno, sin fórmulas ni renglones de más
+printf "${CAB}[factura]\nestado=emitida\nnumero=2026-001\nserie=2026-\nnum=1\nfecha==1+1\ncobrada=1\ncobro=x\\\\n=2+2;y\nlinea=x\t1\t10\t0\t21\t\n" > "$T/rv/r3.fac"
+r3=$(cd "$T/rv" && "$F" --csv r3.fac r3.csv 2>&1; cat r3.csv)
+if [ "$(wc -l < "$T/rv/r3.csv")" = 3 ] && grep -q "^'=1+1;;2026-001;.*;\"Cobrada x$" <<< "$r3" && ! grep -q -E 'Sanitizer|runtime error' <<< "$r3"; then
+  ok "(revisión) el CSV de las emitidas: la fecha «=1+1» con su apóstrofo y el cobro con un salto, entre comillas"
+else ko "(revisión) el CSV de las emitidas: $(tail -2 <<< "$r3" | paste -sd '|')"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]
