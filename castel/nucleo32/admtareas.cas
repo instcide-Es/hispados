@@ -32,7 +32,7 @@
 ; =============================================================================
 módulo Admtareas
 
-    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj
+    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj, Cuentas     ; (AUDITORÍA A1) Cuentas: quién ha entrado y si es administrador
 
     ; ---- los colores (los de la casa, con contraste alto) ----
     constante BLANCO = 0xFFFFFF
@@ -1485,6 +1485,51 @@ módulo Admtareas
         aviso_hasta := tics + 5 * HZ
     fin
 
+    ; (AUDITORÍA A1, 10/12/2026) ¿puede quien está delante de la pantalla
+    ; terminar la tarea t? Nulo si puede; si no, el porqué (para decírselo).
+    ; Antes solo se miraba que no fuera del núcleo: un usuario normal
+    ; terminaba RED.BIN, ACPI.BIN, TLS.BIN, WIFI.BIN o SSHD, la sesión de SSH
+    ; de otro, lo de la consola remota o un PAQUETES que pone al día el
+    ; sistema. El Administrador corre en el núcleo: los permisos de los
+    ; programas no le alcanzan, así que la regla va aquí:
+    ;   - lo del núcleo y el PAQUETES de lo firmado (a medias dejaría el
+    ;     sistema a medio poner): nadie;
+    ;   - sin cuentas (la memoria de arranque, el primer arranque) todos son
+    ;     administradores: lo demás, como antes;
+    ;   - con cuentas, un administrador: lo demás (los servicios, pulsando
+    ;     dos veces);
+    ;   - un usuario normal: solo lo suyo (uid = el de la sesión) que no sea
+    ;     un servicio, ni de una sesión de SSH, ni de la consola remota, ni
+    ;     esté en modo administrador;
+    ;   - nadie dentro (la pantalla de entrada): nada.
+    función por_qué_no(t: puntero a Tarea): puntero a byte
+        si no t.usuario entonces devolver "Las tareas del núcleo no se pueden terminar." fin
+        si t.firmada entonces devolver "Está poniendo al día el sistema: no se puede terminar a medias." fin
+        si no hay_cuentas entonces devolver nulo fin
+        si sesión = 0 entonces devolver "Nadie ha entrado: no se puede terminar nada." fin
+        si es_admin_uid(sesión) entonces devolver nulo fin
+        si t.servicio entonces devolver "Es un servicio del sistema: solo lo puede terminar un administrador." fin
+        si t.visita <> 0 o t.consola_remota entonces devolver "Es de la consola remota: solo lo puede terminar un administrador." fin
+        si t.remota entonces devolver "Es de una sesión de SSH: solo lo puede terminar un administrador." fin
+        si t.uid <> sesión entonces devolver "No es suyo (es de otro usuario o del sistema): solo un administrador." fin
+        si t.admin o t.eleva_programas entonces devolver "Está en modo administrador: solo lo puede terminar un administrador." fin
+        devolver nulo
+    fin
+
+    ; lo dice (en la ventana y en el registro) y da falso si no puede
+    función se_puede_terminar(t: puntero a Tarea): bool
+        variable m, n: puntero a byte
+        m := por_qué_no(t)
+        si m = nulo entonces devolver cierto fin
+        avisa(m)
+        n := t.nombre
+        si n = nulo entonces n := "?" fin
+        tomar_consola()
+        imprimir3("tareas: no se termina la tarea %u (%s): %s\n", t.id, nat32(n), nat32(m))
+        soltar_consola()
+        devolver falso
+    fin
+
     función terminar_programa()
         variable k: ent32
         variable t: puntero a Tarea
@@ -1493,6 +1538,8 @@ módulo Admtareas
         si k < 0 entonces devolver fin
         t := tarea_de(ventanas[k].dueño)
         si t <> nulo entonces
+            si t.líder <> nulo entonces t := t.líder fin
+            si no se_puede_terminar(t) entonces devolver fin     ; (AUDITORÍA A1)
             acabar_tarea(t)
             tomar_consola()
             imprimir2("escritorio: termino la tarea %u (%s)\n", t.id, nat32(dirección(ventanas[k].título[0])))
@@ -1508,10 +1555,7 @@ módulo Admtareas
             devolver
         fin
         si t.líder <> nulo entonces t := t.líder fin
-        si no t.usuario entonces
-            avisa("Las tareas del núcleo no se pueden terminar.")
-            devolver
-        fin
+        si no se_puede_terminar(t) entonces devolver fin         ; (AUDITORÍA A1)
         si t.servicio y (confirma_id <> t.id o tics - confirma_tic > 5 * HZ) entonces
             confirma_id := t.id
             confirma_tic := tics
