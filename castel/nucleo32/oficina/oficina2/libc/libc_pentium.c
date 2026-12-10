@@ -8,7 +8,7 @@
  * (enteros en la memoria al leer; a trozos al escribir: lo de so.h), la
  * hora, y unas pocas de POSIX (mkdir, stat, unlink...) sobre so.h. Las
  * rutas, las de so.h («C:\DOCUMENT\x»); una «/» vale por «\».
- * No hay variables de entorno (getenv da NULL) ni más procesos (getpid 1).
+ * No hay variables de entorno (getenv da NULL); getpid da el número de la tarea.
  */
 #include <stdarg.h>
 #include <stddef.h>
@@ -312,7 +312,16 @@ int setenv(const char *n, const char *v, int s)
 	return 0;
 }
 
-int getpid(void) { return 1; }
+/* (revisión 10/12/2026) el número de la tarea (la llamada 5): antes, 1
+ * siempre, y dos programas que guardaban el mismo archivo a la vez
+ * escribían los dos en «X.1.tmp» (o64_escribe) */
+int getpid(void)
+{
+	unsigned r;
+
+	__asm__ volatile("int $0x80" : "=a"(r) : "a"(5), "b"(0), "c"(0), "d"(0) : "memory");
+	return r >= 0xFFFFFFF0u || r == 0 ? 1 : (int)(r & 0x7FFFFFFF);
+}
 int getuid(void) { return 0; }
 
 void exit(int c)
