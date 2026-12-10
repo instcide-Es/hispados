@@ -15,6 +15,7 @@
 #                                 se compilan en build/ la primera vez)
 #   SONAR, *.WAV, MMEZCLA         [adelgaza] el sonido (hazsonido.sh)
 #   WIFID, WIFI                   [etapa 13] el servicio Wi-Fi y su orden (wifi/hazwifi.sh)
+#   PRUEBAWIFI                    [h64-prueba-wifi] la prueba de estabilidad del Wi-Fi (wifi/hazwifi.sh)
 #   SEGURIDAD, WG, TAILSCALE,     [tanda 7] la seguridad y la red privada
 #   ESCUDO, ESCUDOD, SSH, SSHD,   (seguridad/hazseguridad.sh)
 #   MSEG
@@ -55,7 +56,7 @@ if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/seguridad/hazseguridad.s
 # [etapa 13] el Wi-Fi: WIFID (el servicio, sin biblioteca) y WIFI (la orden, con musl): wifi/hazwifi.sh
 if command -v gcc > /dev/null && command -v ld > /dev/null; then
   "$AQUI/wifi/hazwifi.sh" "$S" > /dev/null
-  MUSL="$MUSL WIFID"; [ -f "$S/WIFI" ] && MUSL="$MUSL WIFI"
+  MUSL="$MUSL WIFID"; [ -f "$S/WIFI" ] && MUSL="$MUSL WIFI"; [ -f "$S/PRUEBAWIFI" ] && MUSL="$MUSL PRUEBAWIFI"
 fi
 # [etapa 14] la NVIDIA: NVIDIAD (el servicio, de momento la sonda; con musl): nvidia/haznvidia.sh
 if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/nvidia/haznvidia.sh" "$S" | tail -1 | cut -d: -f2)"; fi

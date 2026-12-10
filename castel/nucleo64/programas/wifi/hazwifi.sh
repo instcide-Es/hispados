@@ -8,6 +8,8 @@
 # las Broadcom; ath9k de Linux, ISC, para las Atheros), los mismos fuentes que
 # WIFI.BIN de Hispa-Pentium, para 64 bits (-DHL_H64), como un programa ELF64
 # estático sin biblioteca. Y WIFI, la orden (wifi.c, con musl:
+# [h64-prueba-wifi] y PRUEBAWIFI, la prueba de estabilidad, pruebawifi.c, con
+# libcurl y BearSSL;
 # CC_MUSL=ruta de musl-gcc o el cruzado; si no, la de build/musl).
 # Con «chip», WIFISIM: el mismo, con el modelo de la BCM43224 de
 # tests/wifi/tarjeta_sim.c dentro (el controlador de verdad contra una tarjeta
@@ -79,6 +81,18 @@ if [ -z "$CHIP" ]; then
   if [ -x "$M" ]; then
     nice "$M" -O2 -Wall -Wno-unused-result -fno-stack-protector -static -I"$AQUI" -o "$SAL/WIFI" "$AQUI/wifi.c"
     strip --strip-unneeded "$SAL/WIFI"
+    # [h64-prueba-wifi] PRUEBAWIFI, la prueba de estabilidad del Wi-Fi
+    # (pruebawifi.c, docs/64/HISPA-64.md, sección 76), con libcurl y BearSSL
+    # (los de hazcurl.sh, como ACTUALIZAR)
+    OC=$RAIZ/build/curl-obj; OB=$RAIZ/build/bearssl64-obj
+    if [ -f "$OC/libcurl.a" ] && [ -f "$OB/libbearssl.a" ] && [ -f "$OC/src/ca_embed.o" ]; then
+      nice "$M" -O2 -Wall -Wno-unused-result -fno-stack-protector -static -DCURL_STATICLIB -I"$AQUI" \
+        -I"$RAIZ/terceros/curl/include" -I"$RAIZ/terceros/bearssl/inc" -o "$SAL/PRUEBAWIFI" "$AQUI/pruebawifi.c" \
+        "$OC/src/ca_embed.o" "$OC/libcurl.a" "$OB/libbearssl.a" -pthread
+      strip --strip-unneeded "$SAL/PRUEBAWIFI"
+    else
+      echo "hazwifi: sin libcurl ni BearSSL (hazcurl.sh): sin PRUEBAWIFI" >&2
+    fi
   else
     echo "hazwifi: sin musl ($M): sin la orden WIFI" >&2
   fi

@@ -1439,6 +1439,25 @@ módulo Ip64
         dhcp_manda(i, 1)
     fin
 
+    ; [h64-prueba-wifi] renovar ya la concesión de DHCP de la interfaz i (la
+    ; ioctl 0x89F0 de red64.cas; la usa PRUEBAWIFI): lo mismo que se hace solo
+    ; a la mitad de la concesión (dhcp_tic), pero ahora. 0, o -11 (EAGAIN) si
+    ; esa interfaz no tiene ahora una IP de DHCP con el enlace puesto
+    público función dhcp_renueva_ya(i: nat32): ent64
+        variable x: puntero a Ifz
+        variable r: ent64
+        r := -11
+        cierra_mutex(dirección(red_m))
+        x := ifz(i)
+        si x.dhcp_estado = D_HECHO y x.enlace <> 0 y x.ip <> 0 entonces
+            x.dhcp_próximo := 0
+            r := 0
+        fin
+        abre_mutex(dirección(red_m))
+        si r = 0 entonces avisa_red() fin
+        devolver r
+    fin
+
     ; lo que contesta el servidor (d: el mensaje, sin UDP)
     función entra_dhcp(i: nat32, d: nat64, n: nat32)
         variable x: puntero a Ifz
