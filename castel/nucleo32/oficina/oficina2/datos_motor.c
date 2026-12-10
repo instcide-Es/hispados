@@ -1695,8 +1695,11 @@ int dm_pon_valor(const char *tabla, i64 id, const char *campo, const char *texto
 		case TC_NUMERO:
 		case TC_MONEDA:
 			/* (vuelta del 10/12/2026) un número entero se guarda como
-			 * entero (INTEGER), exacto; con double, más allá de 2^53 cambiaba */
-			if (tp == TC_NUMERO && dm_lee_entero(texto, &v.i)) {
+			 * entero (INTEGER), exacto; con double, más allá de 2^53 cambiaba.
+			 * (2.ª) también en una cantidad: un MONEY de otra base con
+			 * 9007199254740993 quedaba en ...992 (una cantidad con céntimos,
+			 * «12,50», no es un entero: sigue como REAL, redondeada) */
+			if (dm_lee_entero(texto, &v.i)) {
 				v.t = 1;
 				break;
 			}

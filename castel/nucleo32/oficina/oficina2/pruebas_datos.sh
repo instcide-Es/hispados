@@ -272,19 +272,23 @@ else ko "(revisión) los números al cambiarlos: «$c», total «$tot»$(asan vn
 # F2 + Intro los deja como estaban (enteros, con el mismo valor); y (637daf91)
 # un REAL como 0,1 o 1234,5678901234567 tampoco cambia con F2 + Intro
 rm -f ent.sqlite
-sqlite3 ent.sqlite "CREATE TABLE T (n INTEGER, r REAL); INSERT INTO T VALUES (1234567890123456789, 0.1);
-  INSERT INTO T VALUES (9007199254740993, 1234.5678901234567); INSERT INTO T VALUES (123456789012345678, 9007199254740992.0);" 2> /dev/null
+sqlite3 ent.sqlite "CREATE TABLE T (n INTEGER, r REAL, m MONEY); INSERT INTO T VALUES (1234567890123456789, 0.1, 1234567890123456789);
+  INSERT INTO T VALUES (9007199254740993, 1234.5678901234567, 9007199254740993); INSERT INTO T VALUES (123456789012345678, 9007199254740992.0, 12);" 2> /dev/null
 e0=$(lim "$D" --consulta ent.sqlite T 2>&1)
 printf 'tecla f2\ntecla ret\npasa 1\ntecla f2\ntecla ret\npasa 1\ntecla f2\ntecla ret\npasa 1\n' > gent.txt
 printf 'tecla tab\ntecla f2\ntecla ret\npasa 1\ntecla f2\ntecla ret\npasa 1\ntecla f2\ntecla ret\npasa 1\n' > gent2.txt
 OFI_GUION=$T/w/gent.txt OFI_VENTANA=1024x700 lim "$D" ent.sqlite > vent.txt 2>&1
 OFI_GUION=$T/w/gent2.txt OFI_VENTANA=1024x700 lim "$D" ent.sqlite >> vent.txt 2>&1
-e1=$(sqlite3 ent.sqlite "SELECT n, typeof(n), typeof(r), r IN (0.1, 1234.5678901234567, 9007199254740992.0) FROM T ORDER BY rowid" 2> /dev/null | paste -sd ' ')
-ne=$(grep -c "^datos: celda [1-3],[12] " vent.txt)
+# (vuelta, 2.ª) y la columna MONEY (una cantidad): también enteros exactos
+printf 'tecla tab\ntecla tab\ntecla f2\ntecla ret\npasa 1\ntecla f2\ntecla ret\npasa 1\ntecla f2\ntecla ret\npasa 1\n' > gent3.txt
+OFI_GUION=$T/w/gent3.txt OFI_VENTANA=1024x700 lim "$D" ent.sqlite >> vent.txt 2>&1
+e1=$(sqlite3 ent.sqlite "SELECT n, typeof(n), typeof(r), r IN (0.1, 1234.5678901234567, 9007199254740992.0), m, typeof(m) FROM T ORDER BY rowid" 2> /dev/null | paste -sd ' ')
+ne=$(grep -c "^datos: celda [1-3],[123] " vent.txt)
 if grep -q "^1.234.567.890.123.456.789"$'\t' <<< "$e0" && grep -q "^9.007.199.254.740.993"$'\t' <<< "$e0" && grep -q "^123.456.789.012.345.678"$'\t' <<< "$e0" \
-   && [ "$e1" = "1234567890123456789|integer|real|1 9007199254740993|integer|real|1 123456789012345678|integer|real|1" ] \
-   && [ "$ne" -ge 6 ] && [ -z "$(asan vent.txt)" ]; then
-  ok "(vuelta) los INTEGER de una base ajena se ven enteros (1.234.567.890.123.456.789, 9.007.199.254.740.993) y F2 + Intro en las 6 celdas los deja iguales: enteros, y los REAL (0,1, 1234,5678901234567) con su valor"
+   && [ "$e1" = "1234567890123456789|integer|real|1|1234567890123456789|integer 9007199254740993|integer|real|1|9007199254740993|integer 123456789012345678|integer|real|1|12|integer" ] \
+   && grep -q $'\t9.007.199.254.740.993,00 €$' <<< "$e0" \
+   && [ "$ne" -ge 9 ] && [ -z "$(asan vent.txt)" ]; then
+  ok "(vuelta) los INTEGER de una base ajena se ven enteros (1.234.567.890.123.456.789, 9.007.199.254.740.993) y F2 + Intro en las 9 celdas los deja iguales: enteros (también en la columna MONEY: 9.007.199.254.740.993,00 €), y los REAL (0,1, 1234,5678901234567) con su valor"
 else ko "(vuelta) los enteros: «$(head -4 <<< "$e0" | paste -sd '|')»; tras F2 + Intro: «$e1»; $ne celdas cambiadas$(asan vent.txt)"; fi
 # (revisión 10/12/2026) dos tablas que solo se distinguen pasada la letra 63:
 # la larga no se enseña (antes salían dos con el mismo nombre, y borrar la
