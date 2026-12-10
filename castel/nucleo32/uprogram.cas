@@ -1252,7 +1252,18 @@ módulo UProgram
         caja(x + 2 * LA, yy + LT + 14 * E, bw, LT, C_BORDE)
         caja(x + 2 * LA + 1, yy + LT + 14 * E + 1, bw - 2, LT - 2, C_GRIS)
         si av_total > 0 entonces
-            si av_hecho >= av_total entonces w := bw - 4 sino w := ((bw - 4) * ent32(av_hecho)) div ent32(av_total) fin
+            ; (10/12/2026) mientras DESCARGA trae un paquete, lo hecho y el
+            ; total van en octetos: (bw - 4) por los octetos se pasaba de 2^31
+            ; a partir de unos 5 MB y la barra desaparecía o se salía (Carlos,
+            ; bajando el antivirus: al 81 %). Como en uactual.cas (880ce794):
+            ; primero las milésimas, y la cuenta con el ancho ya no desborda
+            si av_hecho >= av_total entonces
+                w := bw - 4
+            sino
+                q := ent32(av_hecho div ((av_total div 1000) + 1))
+                si q > 1000 entonces q := 1000 fin
+                w := ((bw - 4) * q) div 1000
+            fin
             si w > 0 entonces caja(x + 2 * LA + 2, yy + LT + 14 * E + 2, w, LT - 4, C_VERDE) fin
         sino
             q := ent32((tics() div 3) mod 100)
