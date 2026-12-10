@@ -1184,6 +1184,10 @@ módulo Vfs64
             fin
             hecho := hecho + nat64(r)
             si nat64(r) < t entonces devolver ent64(hecho) fin
+            ; (a medias de una escritura grande no se suelta el VFS: si la
+            ; transacción de antes sigue escribiéndose y lo sucio ya no
+            ; cabría en la siguiente, se la espera aquí)
+            si al_soltar_vfs <> 0 y cb_diario_tope() entonces cb_diario_espera() fin
             si al_soltar_vfs <> 0 y cb_diario_lleno() entonces llama_v(al_soltar_vfs) fin
         fin
         devolver ent64(hecho)

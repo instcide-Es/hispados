@@ -75,7 +75,8 @@ módulo Discos64
         disco: nat32                ; el disco de abajo, o NADA
         sig: nat32                  ; el siguiente en su cubo
         usado: nat32
-        diario: nat32               ; [etapa 11 a] 1: sucio y del diario (solo lo escribe la confirmación)
+        diario: nat32               ; [etapa 11 a] 1: sucio y del diario (solo lo escribe la confirmación);
+                                    ; 2: en vuelo (su copia va camino del disco: ni se escribe ni se echa)
     fin
     variable cajas: puntero a Caja
     público variable cb_n: nat32                ; cuántas (con su página)
@@ -721,6 +722,62 @@ módulo Discos64
         devolver cierto
     fin
 
+    ; ---- escribir varios bloques seguidos de una vez ----
+    ; Cada caja es una página suelta, y de una en una cada bloque de 4 KB es
+    ; una orden al disco. En un disco de verdad da igual; en una memoria USB
+    ; (cada orden son tres envíos, y las baratas tardan milésimas en cada
+    ; una) es la diferencia entre 200 KB/s y varios MB/s: en la prueba de la
+    ; cámara en el ASUS GL553VD (Camara-1) el vídeo se guardaba a 200 KB/s
+    ; en la casa de la memoria, y con el VFS tomado mientras. Por eso al
+    ; vaciar y al confirmar el diario los bloques que van seguidos en el
+    ; disco se copian a un sitio de páginas seguidas (JUNTA bloques: 128 KB)
+    ; y salen en una sola orden. Con el mutex de la caché.
+    constante JUNTA = 32
+    variable junta_fís: nat64                   ; el sitio (0: no lo hay: de uno en uno, como antes)
+    variable junta_pedida: bool
+    variable ac_n: nat32                        ; los bloques que lleva
+    variable ac_disco: nat32
+    variable ac_lba, ac_sig: nat64              ; el primer sector, y el que tendría que ser el siguiente
+    público variable cb_juntas, cb_juntados: nat64  ; órdenes de varios bloques, y los bloques que han llevado
+
+    ; lo que lleva, al disco
+    función ac_vacía(): bool
+        variable bien: bool
+        si ac_n = 0 entonces devolver cierto fin
+        bien := es_abajo(ac_disco, ac_lba, ac_sig - ac_lba, junta_fís, cierto)
+        si ac_n > 1 entonces
+            cb_juntas := cb_juntas + 1
+            cb_juntados := cb_juntados + nat64(ac_n)
+        fin
+        ac_n := 0
+        devolver bien
+    fin
+
+    ; la página fís va a los n sectores desde lba del disco (de abajo) d: se
+    ; junta con lo que lleva si va justo detrás; si no, lo que lleva sale antes
+    función ac_pon(d: nat32, lba: nat64, n: nat64, fís: nat64): bool
+        si no junta_pedida entonces
+            junta_pedida := cierto
+            junta_fís := pide_seguidos(JUNTA, 1)
+        fin
+        ; (sin sitio, o un bloque que no es una página entera: el del final de un disco, tal cual)
+        si junta_fís = 0 o n * dk_sector[d] <> BLOQUE entonces
+            si no ac_vacía() entonces devolver falso fin
+            devolver es_abajo(d, lba, n, fís, cierto)
+        fin
+        si ac_n > 0 y (d <> ac_disco o lba <> ac_sig o ac_n = JUNTA) entonces
+            si no ac_vacía() entonces devolver falso fin
+        fin
+        si ac_n = 0 entonces
+            ac_disco := d
+            ac_lba := lba
+        fin
+        copia_oct(virt(junta_fís) + nat64(ac_n) * BLOQUE, virt(fís), BLOQUE)
+        ac_n := ac_n + 1
+        ac_sig := lba + n
+        devolver cierto
+    fin
+
     ; (con el mutex) la caja del bloque b del disco de abajo d: la busca o la
     ; trae (leyéndola, si «leer»); NADA si el disco falla
     función trae(d: nat32, b: nat64, leer: bool): nat32
@@ -851,7 +908,9 @@ módulo Discos64
                 cb_sucios := cb_sucios + 1
             fin
             ; [etapa 11 a] un bloque de la casa: va por el diario
-            si c.diario = 0 y ab = dj_disco y b >= dj_p_ini y b < dj_p_fin entonces
+            ; (también la que está en vuelo: lo que va al disco es su copia de
+            ; antes; esta, para la siguiente transacción)
+            si c.diario <> 1 y ab = dj_disco y b >= dj_p_ini y b < dj_p_fin entonces
                 c.diario := 1
                 dj_sucios := dj_sucios + 1
             fin
@@ -870,7 +929,8 @@ módulo Discos64
         variable i, k: nat32
         variable n: ent64
         variable c: puntero a Caja
-        variable mal: bool
+        variable mal, mal_ac: bool
+        variable p, ns_: nat64
         n := 0
         mal := falso
         cierra_mutex(dirección(cb_mutex))
@@ -879,14 +939,35 @@ módulo Discos64
         si del_todo y dj_disco <> NADA y (d = NADA o d = dj_disco) entonces
             si no confirma_() entonces mal := cierto fin
         fin
-        ; (por orden de bloque, más o menos: de cubo en cubo no; de caja en caja)
+        ; (por orden de bloque, más o menos: de cubo en cubo no; de caja en caja;
+        ; los que van seguidos en el disco, juntos en una orden: ac_pon). Primero
+        ; todos al disco y luego, si ha ido bien, limpios (si no, siguen sucios
+        ; todos y se escribirán otra vez)
+        mal_ac := falso
         i := 0
-        mientras i < cb_n hacer
+        mientras i < cb_n y no mal_ac hacer
             c := caja(i)
             si c.disco <> NADA y c.sucio_desde <> 0 y c.diario = 0 y (d = NADA o c.disco = d) y (antes = 0 o c.sucio_desde < antes) entonces
-                si escribe_caja(i) entonces n := n + 1 sino mal := cierto fin
+                ns_ := sectores_de(c.disco, c.bloque, p)
+                si ns_ > 0 y no ac_pon(c.disco, p, ns_, c.fís) entonces mal_ac := cierto fin
             fin
             i := i + 1
+        fin
+        si no ac_vacía() entonces mal_ac := cierto fin
+        si mal_ac entonces
+            mal := cierto
+        sino
+            i := 0
+            mientras i < cb_n hacer
+                c := caja(i)
+                si c.disco <> NADA y c.sucio_desde <> 0 y c.diario = 0 y (d = NADA o c.disco = d) y (antes = 0 o c.sucio_desde < antes) entonces
+                    c.sucio_desde := 0
+                    cb_sucios := cb_sucios - 1
+                    cb_escritos := cb_escritos + 1
+                    n := n + 1
+                fin
+                i := i + 1
+            fin
         fin
         si del_todo entonces
             k := 0
@@ -956,7 +1037,8 @@ módulo Discos64
         i := 0
         mientras i < cb_n hacer
             c := caja(i)
-            si c.disco = ab y c.sucio_desde = 0 entonces
+            ; (las que están en vuelo no: en el disco aún no está lo suyo)
+            si c.disco = ab y c.sucio_desde = 0 y c.diario = 0 entonces
                 quita_del_cubo(i)
                 c.disco := NADA
             fin
@@ -1080,6 +1162,16 @@ módulo Discos64
         dj_p_ini := dk_base[p] div 8
         dj_p_fin := (dk_base[p] + dk_sectores[p]) div 8
         dj_sucios := 0
+        ; el sitio de la foto y el hilo que la escribe (sin sitio: como siempre)
+        si vuelo_fís = 0 y vuelo_hilo = nulo entonces
+            vuelo_cajas := puntero(nat64(reserva(nat64(VUELO) * 4)))
+            vuelo_bloques := puntero(nat64(reserva(nat64(VUELO) * 8)))
+            si vuelo_cajas <> nulo y vuelo_bloques <> nulo entonces vuelo_fís := pide_seguidos(DJ_DESC + VUELO, 1) fin
+            si vuelo_fís <> 0 entonces
+                vuelo_hilo := crea(nat64(dirección(hilo_diario_)), 0, "diario", NORMAL, CUALQUIERA)
+                si vuelo_hilo = nulo entonces vuelo_fís := 0 fin
+            fin
+        fin
         dj_disco := ab
         devolver cierto
     fin
@@ -1092,6 +1184,9 @@ módulo Discos64
     ; cabe, o a la cuarta parte de la caché)
     público función cb_diario_lleno(): bool
         si dj_disco = NADA entonces devolver falso fin
+        ; (con sitio para la foto: la mitad de lo que cabe en ella, 2 MB; así
+        ; cada vuelo es corto y lo sucio cabe siempre en el siguiente)
+        si vuelo_fís <> 0 y dj_sucios >= VUELO div 2 entonces devolver cierto fin
         devolver dj_sucios >= nat64(dj_cabe) div 2 o dj_sucios >= nat64(cb_n) div 4
     fin
 
@@ -1102,10 +1197,27 @@ módulo Discos64
 
     ; (con el mutex) una transacción con las n cajas de dj_lista
     función transacción(n: nat32): bool
-        variable j, d, k: nat32
-        variable pos, seq: nat64
+        variable j, d, k, salto, x: nat32
+        variable pos, seq, ns_: nat64
         variable c: puntero a Caja
         variable crc: nat32
+        ; la lista, por orden de bloque (de Shell): así lo que va seguido en el
+        ; disco (un archivo que se escribe de un tirón) sale junto
+        salto := n div 2
+        mientras salto > 0 hacer
+            j := salto
+            mientras j < n hacer
+                x := dj_lista[j]
+                k := j
+                mientras k >= salto y caja(dj_lista[k - salto]).bloque > caja(x).bloque hacer
+                    dj_lista[k] := dj_lista[k - salto]
+                    k := k - salto
+                fin
+                dj_lista[k] := x
+                j := j + 1
+            fin
+            salto := salto div 2
+        fin
         seq := dj_seq + 1
         d := nat32((64 + nat64(n) * 16 + 4095) div 4096)
         k := 0
@@ -1127,16 +1239,18 @@ módulo Discos64
             j := j + 1
         fin
         crc := 0
+        ; al diario: el descriptor y los bloques, que van seguidos (ac_pon: de 128 KB en 128 KB)
         k := 0
         mientras k < d hacer
-            si no dj_es(nat64(k), dj_desc[k], cierto) entonces devolver falso fin
+            si no ac_pon(dj_disco, (dj_ini + nat64(k)) * 8, 8, dj_desc[k]) entonces devolver falso fin
             k := k + 1
         fin
         j := 0
         mientras j < n hacer
-            si no dj_es(nat64(d) + nat64(j), caja(dj_lista[j]).fís, cierto) entonces devolver falso fin
+            si no ac_pon(dj_disco, (dj_ini + nat64(d) + nat64(j)) * 8, 8, caja(dj_lista[j]).fís) entonces devolver falso fin
             j := j + 1
         fin
+        si no ac_vacía() entonces devolver falso fin
         si dj_prueba = 1 y n >= 50 entonces
             ; (la prueba: el corte, con todo menos la confirmación; en una
             ; transacción de las grandes, las del programa de la prueba)
@@ -1156,11 +1270,26 @@ módulo Discos64
             ; (la prueba: el corte, confirmado y sin poner en su sitio)
             si dj_aviso <> 0 entonces llama_aviso(dj_aviso) fin
         fin
-        ; en su sitio
+        ; en su sitio (la lista va por orden de bloque: los seguidos, juntos); y
+        ; cuando están todos, limpios
         j := 0
         mientras j < n hacer
             c := caja(dj_lista[j])
-            si no escribe_caja(dj_lista[j]) entonces devolver falso fin
+            si c.sucio_desde <> 0 entonces
+                ns_ := sectores_de(c.disco, c.bloque, pos)
+                si ns_ > 0 y no ac_pon(c.disco, pos, ns_, c.fís) entonces devolver falso fin
+            fin
+            j := j + 1
+        fin
+        si no ac_vacía() entonces devolver falso fin
+        j := 0
+        mientras j < n hacer
+            c := caja(dj_lista[j])
+            si c.sucio_desde <> 0 entonces
+                c.sucio_desde := 0
+                cb_sucios := cb_sucios - 1
+                cb_escritos := cb_escritos + 1
+            fin
             c.diario := 0
             dj_sucios := dj_sucios - 1
             j := j + 1
@@ -1191,16 +1320,276 @@ módulo Discos64
         devolver c
     fin
 
+    ; ---- la transacción «en vuelo»: confirmar sin parar a nadie ----
+    ; Confirmar es escribir dos veces lo sucio (en el diario y en su sitio) y
+    ; tres órdenes de vaciar la caché del disco: en una memoria USB, segundos.
+    ; Hecho con el mutex del VFS tomado (transacción, arriba), todo el que
+    ; abre, cierra o lee un archivo espera esos segundos: en la prueba de la
+    ; cámara en el ASUS GL553VD (Camara-1), grabando vídeo en la casa de la
+    ; memoria, el escritorio entero se quedaba parado a ratos (cada 2 s abre
+    ; /dev/energia) y con él el puntero del ratón.
+    ; Ahora, entre dos operaciones del VFS (con su mutex: un estado entero,
+    ; como siempre) solo se hace la FOTO de lo sucio: cada caja se copia a un
+    ; sitio de páginas seguidas (vuelo_fís: el descriptor y, detrás, los
+    ; bloques, por orden) y queda «en vuelo» (diario = 2: limpia para la
+    ; caché, pero ni se echa ni se lee del disco, que aún no tiene lo suyo).
+    ; El hilo «diario» escribe esa foto sin ningún mutex: al diario de un
+    ; tirón (va seguida), la confirmación, vaciar, cada bloque a su sitio
+    ; (los seguidos, juntos) y vaciar. Mientras, todos siguen: lo que
+    ; escriban en una caja en vuelo la deja sucia para la transacción
+    ; siguiente (lo del disco es la copia). Al acabar (remata_), las que
+    ; siguen en vuelo quedan limpias; si el disco ha fallado, sucias otra vez.
+    ; Una transacción cada vez: quien confirma a la manera de siempre (fsync,
+    ; sync, apagar, la caché llena) espera antes a que el vuelo aterrice.
+    ; Si lo sucio no cabe en el sitio (VUELO bloques) o no hay sitio, se
+    ; confirma como siempre.
+    constante VUELO = 1024                      ; bloques de una foto (4 MB)
+    variable vuelo_fís: nat64                   ; DJ_DESC + VUELO páginas seguidas (0: no hay: como siempre)
+    variable vuelo_cajas: puntero a nat32       ; las cajas de la foto
+    variable vuelo_bloques: puntero a nat64     ; y sus bloques (del disco de abajo)
+    variable vuelo_n, vuelo_d: nat32            ; cuántas, y las páginas de su descriptor
+    variable vuelo_seq: nat64
+    variable vuelo_activo: bool                 ; hay una foto camino del disco (o ya en él, sin rematar)
+    variable vuelo_io_hecho: bool               ; el hilo ha acabado de escribirla
+    variable vuelo_bien: bool                   ; y ha ido bien
+    variable vuelo_aviso: Suceso                ; al hilo: hay foto
+    variable vuelo_hilo: puntero a Hilo
+    público variable dj_vuelos, dj_vuelos_mal: nat64
+
+    ; (con el mutex de la caché) el vuelo que ya está en el disco, rematado
+    función remata_()
+        variable j: nat32
+        variable c: puntero a Caja
+        si no vuelo_activo o no vuelo_io_hecho entonces devolver fin
+        j := 0
+        mientras j < vuelo_n hacer
+            c := caja(vuelo_cajas[j])
+            ; (la caja puede no ser ya la misma: el disco se ha quitado)
+            si c.disco = dj_disco y c.bloque = vuelo_bloques[j] y c.diario = 2 entonces
+                si vuelo_bien entonces
+                    c.diario := 0
+                sino
+                    ; no ha llegado al disco: sucia otra vez, para la siguiente
+                    c.diario := 1
+                    dj_sucios := dj_sucios + 1
+                    si c.sucio_desde = 0 entonces
+                        c.sucio_desde := ahora_ns() ob 1
+                        cb_sucios := cb_sucios + 1
+                    fin
+                fin
+            fin
+            j := j + 1
+        fin
+        si vuelo_bien entonces
+            dj_seq := vuelo_seq
+            dj_confirmadas := dj_confirmadas + 1
+            dj_bloques := dj_bloques + nat64(vuelo_n)
+            dj_vuelos := dj_vuelos + 1
+        sino
+            dj_vuelos_mal := dj_vuelos_mal + 1
+        fin
+        vuelo_activo := falso
+    fin
+
+    ; (con el mutex de la caché) espera a que el vuelo aterrice, y lo remata.
+    ; El hilo escribe sin este mutex: se le puede esperar con él tomado
+    función aterriza_()
+        mientras vuelo_activo y no vuelo_io_hecho hacer duerme_ms(1) fin
+        remata_()
+    fin
+
+    ; (el hilo «diario», sin ningún mutex) la foto, al disco
+    función vuela_(): bool
+        variable j, k, n, d: nat32
+        variable base, t: nat64
+        n := vuelo_n
+        d := vuelo_d
+        base := vuelo_fís + nat64(DJ_DESC - d) * 4096
+        ; al diario: el descriptor y los bloques, que van seguidos en la memoria y en el disco
+        si no es_abajo(dj_disco, dj_ini * 8, nat64(d + n) * 8, base, cierto) entonces devolver falso fin
+        ; la confirmación (dj_conf es de quien confirma: uno cada vez)
+        ceros(virt(dj_conf), 4096)
+        pon_m32(virt(dj_conf), 0x43343648)            ; «H64CONF1»
+        pon_m32(virt(dj_conf) + 4, 0x31464E4F)
+        pon_m64(virt(dj_conf) + 8, vuelo_seq)
+        pon_m32(virt(dj_conf) + 16, n)
+        pon_m32(virt(dj_conf) + 20, d)
+        t := nat64(reserva(nat64(d) * 4))
+        si t = 0 entonces devolver falso fin
+        k := 0
+        mientras k < d hacer
+            pon_m32(t + nat64(k) * 4, crc32r(virt(base) + nat64(k) * 4096, 4096))
+            k := k + 1
+        fin
+        pon_m32(virt(dj_conf) + 24, crc32r(t, nat64(d) * 4))
+        libera(puntero(t))
+        si no dj_es(nat64(d) + nat64(n), dj_conf, cierto) entonces devolver falso fin
+        si no vacía_abajo(dj_disco) entonces devolver falso fin
+        ; en su sitio: los que van seguidos, en una orden
+        j := 0
+        mientras j < n hacer
+            k := j + 1
+            mientras k < n y vuelo_bloques[k] = vuelo_bloques[k - 1] + 1 hacer k := k + 1 fin
+            si no es_abajo(dj_disco, vuelo_bloques[j] * 8, nat64(k - j) * 8, vuelo_fís + nat64(DJ_DESC + j) * 4096, cierto) entonces devolver falso fin
+            si k - j > 1 entonces
+                cb_juntas := cb_juntas + 1
+                cb_juntados := cb_juntados + nat64(k - j)
+            fin
+            j := k
+        fin
+        devolver vacía_abajo(dj_disco)
+    fin
+
+    función hilo_diario_(arg: nat64)
+        mientras cierto hacer
+            espera_plazo(dirección(vuelo_aviso), 1000000000)
+            rearma(dirección(vuelo_aviso))
+            si vuelo_activo y no vuelo_io_hecho entonces
+                vuelo_bien := vuela_()
+                vuelo_io_hecho := cierto
+                ; Este hilo no toma NUNCA el mutex de la caché: quien confirma a
+                ; la manera de siempre lo espera con ese mutex tomado
+                ; (aterriza_), y si este hilo se pusiera a la cola del mutex
+                ; para rematar un vuelo mientras otro ya ha despegado, ninguno
+                ; de los dos acabaría (pasó en la primera prueba: MCASA con
+                ; fsync, parado para siempre). Lo remata el primero que pase:
+                ; el siguiente que confirme, o el hilo de la casa cada segundo
+                ; (cb_diario_remata)
+            fin
+        fin
+    fin
+
+    ; (con el mutex del VFS tomado: entre dos operaciones) lo sucio del
+    ; diario, a confirmar: la foto, y que vuele. Falso si no se ha podido
+    ; ahora porque el vuelo de antes sigue en el aire (lo sucio se queda para
+    ; luego); cierto si está en vuelo, confirmado o no había nada
+    público función cb_diario_despega(): bool
+        variable i, j, k, n, d, salto, x: nat32
+        variable c: puntero a Caja
+        variable pos, base: nat64
+        variable r: bool
+        si dj_disco = NADA entonces devolver cierto fin
+        cierra_mutex(dirección(cb_mutex))
+        remata_()
+        si vuelo_activo entonces
+            abre_mutex(dirección(cb_mutex))
+            devolver falso
+        fin
+        si dj_sucios = 0 entonces
+            abre_mutex(dirección(cb_mutex))
+            devolver cierto
+        fin
+        ; (con las pruebas del corte en un momento exacto del diario,
+        ; «prueba=cortediario1|2», también como siempre: ahí quien se para es
+        ; quien confirma, con todo parado, y dice dónde sin que nadie escriba
+        ; a la vez en la consola)
+        si vuelo_fís = 0 o dj_prueba <> 0 o dj_sucios > VUELO o dj_sucios > nat64(dj_cabe) entonces
+            ; como siempre
+            r := confirma_()
+            abre_mutex(dirección(cb_mutex))
+            devolver r
+        fin
+        ; las cajas, por orden de bloque
+        n := 0
+        i := 0
+        mientras i < cb_n y n < VUELO hacer
+            c := caja(i)
+            si c.disco = dj_disco y c.diario = 1 y c.sucio_desde <> 0 entonces
+                vuelo_cajas[n] := i
+                n := n + 1
+            fin
+            i := i + 1
+        fin
+        si n = 0 entonces
+            abre_mutex(dirección(cb_mutex))
+            devolver cierto
+        fin
+        salto := n div 2
+        mientras salto > 0 hacer
+            j := salto
+            mientras j < n hacer
+                x := vuelo_cajas[j]
+                k := j
+                mientras k >= salto y caja(vuelo_cajas[k - salto]).bloque > caja(x).bloque hacer
+                    vuelo_cajas[k] := vuelo_cajas[k - salto]
+                    k := k - salto
+                fin
+                vuelo_cajas[k] := x
+                j := j + 1
+            fin
+            salto := salto div 2
+        fin
+        ; la foto: el descriptor (sus d páginas, justo antes de los bloques) y cada bloque
+        d := nat32((64 + nat64(n) * 16 + 4095) div 4096)
+        base := virt(vuelo_fís) + nat64(DJ_DESC - d) * 4096
+        ceros(base, nat64(d) * 4096)
+        vuelo_seq := dj_seq + 1
+        pon_m32(base, 0x52494448)                     ; «HDIR» (H64DIAR1)
+        pon_m32(base + 4, 0x31524149)
+        pon_m64(base + 8, vuelo_seq)
+        pon_m32(base + 16, n)
+        pon_m32(base + 20, d)
+        j := 0
+        mientras j < n hacer
+            c := caja(vuelo_cajas[j])
+            copia_oct(virt(vuelo_fís) + nat64(DJ_DESC + j) * 4096, virt(c.fís), 4096)
+            vuelo_bloques[j] := c.bloque
+            pos := 64 + nat64(j) * 16
+            pon_m64(base + pos, c.bloque - dj_p_ini)
+            pon_m32(base + pos + 8, crc32r(virt(vuelo_fís) + nat64(DJ_DESC + j) * 4096, 4096))
+            ; en vuelo: limpia para la caché
+            c.diario := 2
+            c.sucio_desde := 0
+            cb_sucios := cb_sucios - 1
+            dj_sucios := dj_sucios - 1
+            j := j + 1
+        fin
+        vuelo_n := n
+        vuelo_d := d
+        vuelo_io_hecho := falso
+        vuelo_bien := falso
+        vuelo_activo := cierto
+        abre_mutex(dirección(cb_mutex))
+        señala(dirección(vuelo_aviso))
+        devolver cierto
+    fin
+
+    ; (el hilo de la casa, cada segundo) el vuelo que ya esté en el disco, rematado
+    público función cb_diario_remata()
+        si dj_disco = NADA o no vuelo_activo o no vuelo_io_hecho entonces devolver fin
+        cierra_mutex(dirección(cb_mutex))
+        remata_()
+        abre_mutex(dirección(cb_mutex))
+    fin
+
+    ; ¿hay que esperar al vuelo antes de seguir ensuciando? (lo sucio ya no
+    ; cabría en la foto siguiente con una operación más)
+    público función cb_diario_tope(): bool
+        devolver dj_disco <> NADA y vuelo_activo y dj_sucios + 320 >= VUELO
+    fin
+
+    ; (sin ningún mutex) espera a que el vuelo que hay aterrice (30 s lo más)
+    público función cb_diario_espera()
+        variable i: nat32
+        i := 0
+        mientras vuelo_activo y no vuelo_io_hecho y i < 30000 hacer
+            duerme_ms(1)
+            i := i + 1
+        fin
+    fin
+
     ; (con el mutex) lo sucio del diario, confirmado y en su sitio
     función confirma_(): bool
         variable i, n: nat32
         variable c: puntero a Caja
+        ; (una transacción cada vez: la que está en vuelo, antes)
+        aterriza_()
         si dj_disco = NADA o dj_sucios = 0 entonces devolver cierto fin
         n := 0
         i := 0
         mientras i < cb_n hacer
             c := caja(i)
-            si c.disco = dj_disco y c.diario <> 0 y c.sucio_desde <> 0 entonces
+            si c.disco = dj_disco y c.diario = 1 y c.sucio_desde <> 0 entonces
                 si n = dj_cabe entonces
                     ; (no cabe en una: en varias, y al arrancar se comprobará)
                     dj_medias := cierto

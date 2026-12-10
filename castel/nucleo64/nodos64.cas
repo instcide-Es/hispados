@@ -393,6 +393,16 @@ módulo Nodos64
         ; se confirma (Casa64)
         si al_soltar_vfs <> 0 y cb_diario_lleno() entonces llama_n(al_soltar_vfs) fin
         abre_mutex(dirección(vfs_mutex))
+        ; (la cámara, Camara-1) si lo sucio se acerca a lo que cabe en una
+        ; transacción y la de antes sigue escribiéndose (el disco no da para
+        ; más), quien escribe espera aquí, ya sin el mutex (los demás siguen),
+        ; y la confirma al acabar la otra
+        si al_soltar_vfs <> 0 y cb_diario_tope() entonces
+            cb_diario_espera()
+            cierra_mutex(dirección(vfs_mutex))
+            si al_soltar_vfs <> 0 y cb_diario_lleno() entonces llama_n(al_soltar_vfs) fin
+            abre_mutex(dirección(vfs_mutex))
+        fin
     fin
 
     ; [etapa 11 a] la función de Casa64 que confirma el diario (o 0), y el
