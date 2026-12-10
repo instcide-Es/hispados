@@ -39,7 +39,7 @@
  *   ACTUALIZA.REG   el registro (con la fecha; a los 64 KB pasa a .RE1)
  * Lo que hace, también por la salida («ACTUALIZAR: vigía: ...»).
  *
- *   ACTUALIZAR --vigia           el vigía (uno solo: un socket abstracto de candado)
+ *   ACTUALIZAR --vigia           el vigía (uno solo: flock de /casa/.hispa/actualizar-vigia.lck)
  *   ACTUALIZAR --vigia --una     mirar una vez, ahora, y acabar
  *   ACTUALIZAR mirar [si|no]     (administrador) encender o apagar el vigía
  */
@@ -56,6 +56,7 @@
 #include <signal.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/file.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -78,7 +79,7 @@
 #define REINTENTO 3600		/* sin red o sin servidor: otra vez dentro de una hora */
 #define PLAZO_HIJO 240		/* lo más que puede tardar el hijo en bajar el catálogo (s) */
 #define CAT_MAX TOPE_CATALOGO
-#define CANDADO "hispa-actualizar-vigia"
+#define CANDADO "/casa/.hispa/actualizar-vigia.lck"	/* [B6] (solo uid 0, con cuentas) */
 
 static int candado = -1;		/* el socket de «uno solo» (el hijo lo cierra) */
 static struct {
@@ -721,20 +722,20 @@ int vigia_principal(const char *args)
 			avisa_pendiente();
 		return r;
 	}
-	/* uno solo (aunque VENTANAS arranque otra vez): un socket abstracto de candado */
-	{
-		struct sockaddr_un a;
-		socklen_t l;
-
-		candado = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-		memset(&a, 0, sizeof a);
-		a.sun_family = AF_UNIX;
-		memcpy(a.sun_path + 1, CANDADO, strlen(CANDADO));
-		l = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + strlen(CANDADO));
-		if (candado < 0 || bind(candado, (struct sockaddr *)&a, l)) {
-			fprintf(stderr, "ACTUALIZAR: vigía: ya hay otro en marcha\n");
-			return 0;
-		}
+	/* uno solo (aunque VENTANAS arranque otra vez). [B6] Con flock en un
+	 * archivo de /casa/.hispa, que con cuentas solo abre uid 0: el socket
+	 * abstracto de antes lo podía coger cualquiera (un usuario que lo
+	 * atase antes dejaba el equipo sin vigía). El cerrojo se suelta solo
+	 * si el vigía muere */
+	haz_carpetas("/casa/.hispa");
+	candado = open(CANDADO, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+	if (candado < 0) {
+		fprintf(stderr, "ACTUALIZAR: vigía: no se puede abrir %s (%s)\n", CANDADO, strerror(errno));
+		return 1;
+	}
+	if (flock(candado, LOCK_EX | LOCK_NB)) {
+		fprintf(stderr, "ACTUALIZAR: vigía: ya hay otro en marcha (%s)\n", CANDADO);
+		return 0;
 	}
 	setsid();
 	setpriority(PRIO_PROCESS, 0, 10);
