@@ -402,6 +402,14 @@ if grep -q 'más de 8 tipos de IVA distintos' <<< "$tp1" && grep -q 'fuera de lo
    && ! grep -q -E 'Sanitizer|runtime error' <<< "$tp1$tp2"; then
   ok "(auditoría) no se emite un borrador con más de 8 tipos de IVA ni uno con un precio fuera de los topes"
 else ko "(auditoría) los topes: «$(head -c 300 <<< "$tp1")» «$(head -c 300 <<< "$tp2")»"; fi
+# (revisión 10/12/2026, USUARIOS) el libro sin decir ruta, con usuarios: en
+# los documentos de quien ha entrado, no en \DOCUMENT (de todos)
+mkdir -p "$T/u/C:/DOCUMENT" "$T/u/C:/USUARIOS/ANA"
+printf 'tecla ctrl-g\npasa 1\n' > "$T/u/g.txt"
+(cd "$T/u" && OFI_CARPETA= OFI_USUARIO='C:\USUARIOS\ANA' OFI_GUION=g.txt OFI_VENTANA=1024x700 "$F" > "$T/u.txt" 2>&1)
+if [ -f "$T/u/C:/USUARIOS/ANA/DOCUMENT/Facturas.fac" ] && [ ! -f "$T/u/C:/DOCUMENT/Facturas.fac" ] && [ -z "$(asan "$T/u.txt")" ]; then
+  ok "(revisión) con usuarios, el libro de facturas va a C:\\USUARIOS\\ANA\\DOCUMENT (no a \\DOCUMENT, de todos)"
+else ko "(revisión) el libro con usuarios: $(cd "$T/u" && find . -name '*.fac' | paste -sd ' ')$(asan "$T/u.txt")"; fi
 command -v pdftoppm > /dev/null && pdftoppm -r 80 -png -f 1 -l 1 f2.pdf "$T/cap/pdf-2026-0002" && pdftoppm -r 80 -png -f 1 -l 1 "$T/w/fr.pdf" "$T/cap/pdf-R2026-0001"
 echo "== Facturas: $nok bien, $fail mal"
 [ "$fail" = 0 ]

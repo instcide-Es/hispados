@@ -47,7 +47,8 @@ int ah_cambia(ah_dialogo *d);
  * (cancelado), 2 hay que abrirlo otra vez (se ha entrado en una carpeta o
  * se ha subido: ah_cuadro y abrirlo) */
 int ah_cerrado(ah_dialogo *d, int id);
-/* la carpeta de Documentos («C:\DOCUMENT», o «C:» si no la hay) */
+/* la carpeta de Documentos: con usuarios, la suya («C:\USUARIOS\ANA\DOCUMENT»);
+ * sin ellos, «C:\DOCUMENT», o «C:» si no la hay */
 void ah_documentos(char *d, u32 cabe);
 
 #endif

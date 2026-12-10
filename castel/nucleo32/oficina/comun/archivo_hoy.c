@@ -16,6 +16,17 @@ void ah_documentos(char *d, u32 cabe)
 {
 	char u = so_unidad_sistema();
 
+	/* (USUARIOS, revisión 10/12/2026) con usuarios, los suyos:
+	 * «C:\USUARIOS\ANA\DOCUMENT», como Pluma y Cuentas de Hispa-386
+	 * (docs/PENTIUM.md, «Dónde se trabaja»). \DOCUMENT es de todos
+	 * (permisos.cas): ahí el libro de facturas (con los datos de los
+	 * clientes) o la base de Datos los leería cualquiera */
+	if (cabe > 10 && so_carpeta_usuario(d, cabe - 10)) {
+		anade(d, "\\DOCUMENT", cabe);
+		so_haz_carpeta(d);
+		if (so_existe(d) == 2)
+			return;
+	}
 	fmt(d, cabe, "%c:\\DOCUMENT", u);
 	if (so_existe(d) != 2)
 		fmt(d, cabe, "%c:", u);

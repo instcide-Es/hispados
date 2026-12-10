@@ -1725,7 +1725,7 @@ static void orden(int id)
 	case O_IMPRIMIR:
 		if (!f)
 			break;
-		fmt(t, sizeof t, "%s/facturas-%s.pdf", hoy_carpeta(), "imprimir");
+		fmt(t, sizeof t, "%s%cfacturas-imprimir.pdf", hoy_carpeta(), strchr(hoy_carpeta(), ':') ? '\\' : '/');
 		if (pdf_de(sel_f, t) == 0) {
 			char n[40];
 
