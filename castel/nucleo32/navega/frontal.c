@@ -74,7 +74,7 @@ struct box *html_get_box_tree(struct hlcache_handle *h);   /* (html/html_save.h)
 typedef uint32_t u32;
 typedef uint8_t u8;
 
-#define VERSION_NAVEGADOR "0.2.8"
+#define VERSION_NAVEGADOR "0.2.10"
 
 /* ---- medidas (puntos) ---- */
 #define PEST_H 30              /* las pestañas */
@@ -1373,13 +1373,49 @@ static void menu(int x, int y, const char *opciones, u32 grises, u32 etiqueta)
   m.x = x; m.y = y; m.opciones = opciones; m.inactivas = grises; m.etiqueta = etiqueta;
   sc(SC_MENU, vent, (u32)&m, 0);
 }
+/* (Carlos, 10/12/2026) «Usar esta como página de inicio»: la de ahora (solo
+ * http y https) pasa a ser la del arranque y la del botón Inicio, de quien
+ * la pone: en INICIO.TXT de sus datos (surf_datos: su carpeta con usuarios;
+ * sin ellos, junto al programa), que se lee después de NAVEGA.INI */
+static int se_puede_inicio(void)
+{
+  nsurl *u = actual ? browser_window_access_url(actual->bw) : NULL;
+  const char *t = u ? nsurl_access(u) : NULL;
+  return t && (!strncasecmp(t, "http://", 7) || !strncasecmp(t, "https://", 8)) && strlen(t) < sizeof inicio && !strpbrk(t, "\r\n");
+}
+static void pon_inicio(void)
+{
+  char n[320];
+  FILE *f;
+  if (!se_puede_inicio()) return;
+  snprintf(inicio, sizeof inicio, "%s", nsurl_access(browser_window_access_url(actual->bw)));
+  snprintf(n, sizeof n, "%s\\INICIO.TXT", surf_datos);
+  f = fopen(n, "w");
+  if (f) { fprintf(f, "%s\r\n", inicio); fclose(f); }
+  pent_serie("navega: p\xc3\xa1gina de inicio %s (%s)", inicio, f ? n : "no se ha podido guardar");
+  frontal_aviso_estado(f ? "Ahora es la p\xc3\xa1gina de inicio." : "No se ha podido guardar la p\xc3\xa1gina de inicio.");
+}
+static void lee_inicio_propio(void)
+{
+  char n[320], l[400];
+  FILE *f;
+  snprintf(n, sizeof n, "%s\\INICIO.TXT", surf_datos);
+  f = fopen(n, "r");
+  if (!f) return;
+  if (fgets(l, sizeof l, f)) {
+    l[strcspn(l, "\r\n")] = 0;
+    if (!strncasecmp(l, "http://", 7) || !strncasecmp(l, "https://", 8)) snprintf(inicio, sizeof inicio, "%s", l);
+  }
+  fclose(f);
+}
 static void menu_principal(void)
 {
   char op[400], s[128];
   servidor_actual(s, sizeof s);
   snprintf(op, sizeof op, "Nueva pesta\xa4" "a (Ctrl+T)|Cerrar la pesta\xa4" "a (Ctrl+W)|-|Copiar la direcci\xa2n|Ver las descargas|"
-           "%s|-|P\xa0gina de inicio|Acerca del Navegador|-|Salir", texto_version());
-  menu(b_r[B_MENU].x + b_r[B_MENU].w - 230, b_r[B_MENU].y + b_r[B_MENU].h, op, s[0] ? 0 : 1u << 5, MENU_PRINCIPAL);
+           "%s|-|P\xa0gina de inicio|Usar esta como p\xa0gina de inicio|Acerca del Navegador|-|Salir", texto_version());
+  menu(b_r[B_MENU].x + b_r[B_MENU].w - 230, b_r[B_MENU].y + b_r[B_MENU].h, op,
+       (s[0] ? 0 : 1u << 5) | (se_puede_inicio() ? 0 : 1u << 8), MENU_PRINCIPAL);
 }
 static void copia_texto(const char *u8)
 {
@@ -1414,8 +1450,9 @@ static void elegido(u32 etiqueta, u32 op)
     }
     case 5: cambia_version(); break;
     case 7: ir(inicio); break;
-    case 8: acerca(); break;
-    case 10: salir = 1; break;
+    case 8: pon_inicio(); break;
+    case 9: acerca(); break;
+    case 11: salir = 1; break;
     }
   } else if (etiqueta == MENU_PAGINA) {
     int hay = menu_enlace[0] != 0;
@@ -1830,6 +1867,7 @@ int navega_principal(void)
   datos_del_usuario();                 /* (AUDITORÍA P6) */
   snprintf(frontal_descargas, sizeof frontal_descargas, "%c:\\DESCARGA", surf_carpeta[0]);
   lee_ini();
+  lee_inicio_propio();            /* (10/12/2026) la de «Usar esta como página de inicio» */
   movil_lee();
   http_agente = agente_de;
   pent_serie("navega: Navegador %s, en %s", VERSION_NAVEGADOR, surf_carpeta);
