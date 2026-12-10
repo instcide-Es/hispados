@@ -63,6 +63,10 @@ módulo Usbhid
         k_mapa, k_mapa_min, k_mapa_n: nat32     ; o un bit por tecla: su primer octeto, la primera tecla y cuántas (0: no hay)
         k_largo: nat32                          ; los octetos de ese informe
         k_dichos: nat32                         ; los informes ya apuntados en el registro (los 12 primeros)
+        ; (TECLADO-NUMÉRICO) el informe de salida de las luces (la página de usos 08h), según el descriptor
+        k_luz: bool                             ; el descriptor lo trae
+        k_luz_con_id: bool                      ; y va con su identificador delante
+        k_luz_id: nat32                         ; ese identificador
         sordo: bool                             ; una interfaz que solo se lee (lo que llega no se usa)
         luces_cuándo: nat32                     ; (CD-USB-2.2) el tic en que se le ponen las luces por primera vez (luces = LUCES_LUEGO)
         llegados, fallados: nat32               ; (CD-USB-2.1) los informes que han llegado y las veces que su tubería ha fallado
@@ -166,7 +170,57 @@ módulo Usbhid
         fin
     fin
 
+    ; (TECLADO-NUMÉRICO) dos palabras de la línea del cargador, para las
+    ; memorias de prueba:
+    ;  - «teclascrudas»: TODOS los informes de los teclados USB (hasta 3000),
+    ;    con sus octetos, y todas las luces que se les ponen, al registro
+    ;    (ARRANQUE.TXT): para ver en el equipo de verdad qué manda cada
+    ;    tecla. (Lo que se teclee queda escrito: nada de contraseñas de verdad.)
+    ;    (B1, auditoría del 10/12/2026) SOLO en una memoria de prueba (el
+    ;    sistema arrancado de una memoria USB o del cargador, sin instalar):
+    ;    en un sistema instalado la palabra no hace nada y se dice por qué.
+    ;    Y sin ella, de los 12 primeros informes de cada teclado se apunta
+    ;    solo cuántos octetos traen, nunca los octetos: \ARRANQUE.TXT está en
+    ;    la raíz, lo lee cualquiera (y la visita remota), y lo primero que se
+    ;    teclea en un sistema instalado es la contraseña de entrada.
+    ;  - «numincrustado»: la reserva para un portátil sin teclado numérico
+    ;    aparte cuyo teclado no haga caso de la luz de Bloq Num: con nuestro
+    ;    Bloq Num apagado, las teclas del numérico (los usos 59h a 62h: 1 a 9
+    ;    y 0) son las letras que llevan pintadas encima: J K L U I O 7 8 9 M.
+    variable crudas, incrustado, palabras_miradas: bool
+    variable de_incrustado: arreglo [11] de byte = "\x0D\x0E\x0F\x18\x0C\x12\x24\x25\x26\x10"
+
+    función mira_palabras()
+        si palabras_miradas entonces devolver fin
+        palabras_miradas := cierto
+        crudas := buscar(línea_del_cargador(), "teclascrudas") <> nulo
+        incrustado := buscar(línea_del_cargador(), "numincrustado") <> nulo
+        si incrustado entonces apunta0("usb: «numincrustado»: con Bloq Num apagado, las teclas del numérico de un teclado USB son J K L U I O 7 8 9 M (un portátil sin teclado numérico aparte)\n") fin
+    fin
+
+    ; (B1) dónde corre el sistema, para «teclascrudas»: aún no se sabe (los
+    ; octetos no se apuntan), una memoria de prueba (sí) o instalado (nunca).
+    ; Lo dice semilla.cas en cuanto elige la unidad del sistema
+    constante SITIO_NO_SE = 0
+    constante SITIO_PRUEBA = 1
+    constante SITIO_INSTALADO = 2
+    variable crudas_sitio: nat32
+
+    público función sistema_para_crudas(de_prueba: bool)
+        mira_palabras()
+        si de_prueba entonces
+            crudas_sitio := SITIO_PRUEBA
+            si crudas entonces apunta0("usb: «teclascrudas»: todos los informes de los teclados USB y sus luces, al registro\n") fin
+        sino
+            crudas_sitio := SITIO_INSTALADO
+            si crudas entonces apunta0("usb: «teclascrudas» no se obedece: solo vale en una memoria de prueba (el sistema arrancado de una memoria USB, sin instalar) y este corre desde el disco: lo tecleado, también las contraseñas, quedaría a la vista en \\ARRANQUE.TXT. De cada informe de un teclado USB solo se apunta cuántos octetos trae\n") fin
+        fin
+    fin
+
     función código_de(ref h: Hid, uso: nat32): nat32
+        si incrustado y uso >= 0x59 y uso <= 0x62 y no bloq_num_puesto() entonces
+            uso := de_incrustado[uso - 0x59]
+        fin
         si h.cambiada entonces
             si uso = 0x35 entonces
                 uso := 0x64
@@ -298,6 +352,9 @@ módulo Usbhid
         variable hay_id, hay_min, mío: bool
         h.k_con_id := falso
         h.k_id := 0
+        h.k_luz := falso
+        h.k_luz_con_id := falso
+        h.k_luz_id := 0
         h.k_mods := NINGUNO
         h.k_teclas := 0
         h.k_n := 0
@@ -389,6 +446,15 @@ módulo Usbhid
                         fin
                     fin
                     pos := pos + tam * cuenta
+                sino si etiq = 9 entonces
+                    ; (TECLADO-NUMÉRICO) una salida: las luces (la página 08h) y
+                    ; el identificador del informe en que van
+                    si no hay_min entonces uso_pág := página fin
+                    si uso_pág = 8 y v yb 1 = 0 y no h.k_luz entonces
+                        h.k_luz := cierto
+                        h.k_luz_con_id := hay_id
+                        h.k_luz_id := id
+                    fin
                 fin
                 ; (tras cada elemento principal, los locales se olvidan)
                 hay_min := falso
@@ -418,21 +484,31 @@ módulo Usbhid
     variable solo_pasar: bool                   ; (pruebas) el informe se pasa a «ocho» y no se dan sus teclas
     función informe_teclado_crudo(ref h: Hid, p: puntero a byte, r: nat32)
         variable i, k, u, b: nat32
+        variable octetos: bool
         ; (solo al registro, sin escribirlo: la pantalla de texto es del que teclea)
-        si h.k_dichos < 12 entonces
+        ; (B1) los octetos (lo tecleado), solo con «teclascrudas» y en una
+        ; memoria de prueba; si no, de los 12 primeros, cuántos son y nada más
+        octetos := crudas y crudas_sitio = SITIO_PRUEBA
+        si h.k_dichos < 12 o (octetos y h.k_dichos < 3000) entonces
             h.k_dichos := h.k_dichos + 1
             dk[0] := h.aparato
             dk[1] := r
-            formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos):", dk)
-            apunta_solo(renglón_k)
-            i := 0
-            mientras i < r y i < 16 hacer
-                dk[0] := p[i]
-                formatear(renglón_k, 80, " %02X", dk)
+            si octetos entonces
+                registro_con_teclas := cierto
+                formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos):", dk)
                 apunta_solo(renglón_k)
-                i := i + 1
+                i := 0
+                mientras i < r y i < 16 hacer
+                    dk[0] := p[i]
+                    formatear(renglón_k, 80, " %02X", dk)
+                    apunta_solo(renglón_k)
+                    i := i + 1
+                fin
+                apunta_solo("\n")
+            sino
+                formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos)\n", dk)
+                apunta_solo(renglón_k)
             fin
-            apunta_solo("\n")
         fin
         si no h.k_desc entonces
             si r >= 8 entonces informe_teclado(h, p) fin
@@ -1067,6 +1143,7 @@ módulo Usbhid
             si hids[n].largo < 8 entonces hids[n].largo := 8 fin
             prepara_teclado(n, a, interfaz, arranque)       ; (TECLADO-INFORMES)
             teclados := teclados + 1
+            mira_palabras()                     ; (TECLADO-NUMÉRICO)
             ; (0.8.10) las luces, las del núcleo (Bloq Num apagado al
             ; arrancar): el firmware puede dejar Bloq Num encendido y los
             ; teclados sin teclado numérico aparte dan números en U I O...
@@ -1084,6 +1161,9 @@ módulo Usbhid
                 d[2] := nat32("bien")
                 si hids[n].luces = 0xFF entonces d[2] := nat32("no lo acepta") fin
                 apunta("usb: teclado (aparato %u): Bloq Num %s (SET_REPORT de las luces: %s)\n", d)
+                si hids[n].k_desc y hids[n].k_luz y hids[n].k_luz_con_id entonces
+                    apunta2("usb: teclado (aparato %u): las luces van en el informe %u, con su identificador delante (dos octetos)\n", a, hids[n].k_luz_id)
+                fin
             fin
         sino
             ; un ratón de arranque: botones, X e Y, un octeto cada uno
@@ -1181,13 +1261,32 @@ módulo Usbhid
     fin
 
     ; (0.8.10) las luces del teclado, como las tiene el núcleo (SET_REPORT
-    ; del informe de salida 0); si no lo acepta, luces se queda en FFh
+    ; del informe de salida 0); si no lo acepta, luces se queda en FFh.
+    ; (TECLADO-NUMÉRICO) En el protocolo de informes, si el descriptor da un
+    ; identificador al informe de las luces, el informe es ese identificador
+    ; y detrás las luces (dos octetos), y se pide con él (wValue 02xxh), como
+    ; hacen Windows y Linux. Desde que el teclado va por su descriptor
+    ; (TECLADO-INFORMES, 0.8.19) se le seguía mandando el de arranque (un
+    ; octeto, informe 0): el teclado de la funda del Acer One 10 (ITE
+    ; 06CB:2968, las teclas en el informe 1) decía que sí y no se enteraba;
+    ; se quedaba con el Bloq Num que le dejó el firmware (encendido) y, como
+    ; no tiene teclado numérico aparte, U I O J K L M 7 8 9 daban siempre las
+    ; teclas del numérico: flechas con nuestro Bloq Num apagado y números con
+    ; él encendido; letras, nunca.
     función pon_luces(ref h: Hid)
         variable l: arreglo [4] de byte
         variable v: nat32
+        variable r: ent32
         v := luces_usb()
-        l[0] := byte(v)
-        si control(h.aparato, 0x21, 0x09, 0x0200, h.interfaz, l, 1) >= 0 entonces
+        si h.k_desc y h.k_luz y h.k_luz_con_id entonces
+            l[0] := byte(h.k_luz_id)
+            l[1] := byte(v)
+            r := control(h.aparato, 0x21, 0x09, 0x0200 ob (h.k_luz_id yb 0xFF), h.interfaz, l, 2)
+        sino
+            l[0] := byte(v)
+            r := control(h.aparato, 0x21, 0x09, 0x0200, h.interfaz, l, 1)
+        fin
+        si r >= 0 entonces
             h.luces := v
         sino
             h.luces := 0xFF
@@ -1306,7 +1405,7 @@ módulo Usbhid
                         apunta_solo(renglón_k)
                     sino
                     pon_luces(hids[i])
-                    si luces_dichas < 16 entonces
+                    si luces_dichas < 16 o crudas entonces
                         luces_dichas := luces_dichas + 1
                         apunta2("usb: teclado (aparato %u): luces %02Xh (bit 0, Bloq Num; bit 1, Bloq Mayús)\n", hids[i].aparato, luces_usb())
                     fin

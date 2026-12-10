@@ -185,6 +185,7 @@ módulo UPaquetes
     variable buf: puntero a byte                ; TROZO octetos
     variable sis: byte                          ; la letra de la unidad del sistema
     variable base: arreglo [40] de byte         ; «C:\HISPA\PAQUETES»
+    variable letra_sis: arreglo [2] de byte     ; (ACER-PAQUETES) la letra de la unidad del sistema, como texto
     variable versión_núcleo: arreglo [16] de byte
     variable forzar: bool
     variable corte: nat32                       ; (las pruebas) pararse tras ese cambio, como si se fuera la luz
@@ -2719,8 +2720,14 @@ módulo UPaquetes
         si no escribe_diario() entonces
             borrar(diario)
             ; (PROTEGE) solo escribe en el sistema el PAQUETES.BIN del sistema
-            si diario_denegado entonces devolver mal("acceso denegado a C:\\HISPA\\PAQUETES: solo instala el PAQUETES del sistema (el de C:\\HISPA), no una copia de otra carpeta") fin
-            devolver mal("no se puede escribir en C:\\HISPA\\PAQUETES (¿se ha arrancado con «escritura»?)")
+            ; (ACER-PAQUETES) con la unidad de verdad (la del sistema: «base»), no «C:» a mano
+            si diario_denegado entonces
+                escribir("paquetes: acceso denegado a ", base, ": solo instala el PAQUETES del sistema (el de ")
+                escribir(letra_sis, ":\\HISPA), no una copia de otra carpeta\n")
+                devolver falso
+            fin
+            escribir("paquetes: no se puede escribir en ", base, " (¿se ha arrancado con «escritura»?)\n")
+            devolver falso
         fin
         si no cambia() entonces
             deshaz()
@@ -3936,7 +3943,8 @@ módulo UPaquetes
         r := pedir_admin_con(MOTIVO_INSTALAR)
         si r = 1 entonces devolver cierto fin
         si r = DENEGADO entonces
-            escribir("paquetes: acceso denegado a C:\\HISPA\\PAQUETES: solo instala el PAQUETES del sistema (el de C:\\HISPA), no una copia de otra carpeta\n")
+            escribir("paquetes: acceso denegado a ", base, ": solo instala el PAQUETES del sistema (el de ")
+            escribir(letra_sis, ":\\HISPA), no una copia de otra carpeta\n")
         sino
             escribir("paquetes: Para instalar hace falta la contraseña de un administrador\n")
         fin
@@ -4033,6 +4041,8 @@ módulo UPaquetes
         si no espera_su_turno() entonces devolver 1 fin     ; (VENTANA-ÚNICA) de uno en uno
         Textos32.copiar(base, r)
         concatenar(base, "\\PAQUETES")
+        letra_sis[0] := sis
+        letra_sis[1] := 0
         en_base("DIARIO.TXT", diario)
         en_base("HECHO.TXT", hecho)
         si con_avance entonces

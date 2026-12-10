@@ -2618,6 +2618,10 @@ módulo Escritorio
         variable m: nat32
         si del_sistema = NINGUNA o no escribible(del_sistema) entonces devolver fin
         si no instalado() y palabra_del_cargador("registro") = nulo entonces devolver fin
+        ; (B1, auditoría del 10/12/2026) un registro con lo tecleado
+        ; («teclascrudas», en una memoria de prueba) nunca va al
+        ; ARRANQUE.TXT de un sistema instalado
+        si registro_con_teclas y instalado() entonces devolver fin
         m := abrir_archivo(del_sistema, "\\ARRANQUE.TXT", PARA_CREAR)
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
