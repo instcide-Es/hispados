@@ -1311,10 +1311,19 @@ void dm_celda_editable(const dm_resultado *r, int fila, int campo, char *d, u32 
 		return;
 	if (dm_celda_numero(r, fila, campo, &x)) {
 		/* sin millares, con la coma, y todas sus cifras: lo que vuelve a dar
-		 * el mismo número al leerlo («1234,5», «-0,125», «1e+20») */
+		 * el mismo número al leerlo («1234,5», «-0,125», «1e+20»). Hasta 17
+		 * cifras (auditoría 10/12/2026): con 15 siempre, F2 e Intro cambiaban
+		 * 1234567890123456789 y 9007199254740992 (2^53) sin tocarlos; se
+		 * prueba con 15, 16 y 17 y vale la primera que vuelve a dar x (así
+		 * 0,1 sigue siendo «0,1» y no «0,10000000000000001») */
 		char t[64], *p;
+		int pr;
 
-		snprintf(t, sizeof t, "%.15g", x);
+		for (pr = 15; pr <= 17; pr++) {
+			snprintf(t, sizeof t, "%.*g", pr, x);
+			if (strtod(t, NULL) == x)
+				break;
+		}
 		if ((p = strchr(t, '.')))
 			*p = ',';
 		copia(d, t, cabe);
