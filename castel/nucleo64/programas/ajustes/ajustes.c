@@ -1844,6 +1844,14 @@ static void cada_rato(void)
 			dice("ajustes: %s: código %d", hijo_que, c);
 			hijo_admin = 0;
 			sucio = 1;
+		} else if (r < 0 && errno == ECHILD) {
+			/* [h64-aviso-actualizar] la capa «so» ignora SIGCHLD (sin zombis):
+			 * el hijo ya no está y su código no se sabe. Antes se quedaba
+			 * «aún está abierto lo de antes» para siempre; ahora se vuelve a
+			 * leer lo de fuera (el interruptor, lo de ACTUALIZA.CFG) */
+			dice("ajustes: %s: acabado", hijo_que);
+			hijo_admin = 0;
+			sucio = 1;
 		}
 	}
 	/* (el reloj, la batería y el Wi-Fi: cada segundo, si se ven) */

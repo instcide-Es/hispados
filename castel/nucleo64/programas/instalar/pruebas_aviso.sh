@@ -297,11 +297,12 @@ if arranca apaga-en-ajustes 2026-12-19T09:00:00 0 -nic user,model=e1000 && entra
     && espera "$S" "^VENTANAS: arranca /AJUSTES" 30 && sleep 4 && raton 1021 427 clic \
     && espera "$S" "^AJUSTES: ajustes: mirar cada día si hay actualizaciones: no\|^ajustes: mirar cada día" 10 \
     && espera "$S" "contraseña" 20 && sleep 1.5 && foto 08-apagar-pide-contrasena && teclas "$CLAVE{intro}" \
-    && espera "$S" "Mirar cada día si hay actualizaciones: no\.\|mirar cada día si hay actualizaciones: no (lo ha cambiado" 30 && sleep 3 && foto 09-ajustes-mirar-apagado && b8a=1
+    && espera "$S" "Mirar cada día si hay actualizaciones: no\.\|mirar cada día si hay actualizaciones: no (lo ha cambiado" 30 \
+    && espera "$S" "ajustes: no mirar cada día si hay actualizaciones: \(acabado\|código 0\)" 10 && sleep 2 && foto 09-ajustes-mirar-apagado && b8a=1
 fi
 apaga
 if [ $b8a = 1 ] && [ "$(lee_sis ACTUALIZA.CFG | tr -d '\n')" = "mirar=no" ] && grep -q 'mirar cada día si hay actualizaciones: no (lo ha cambiado el administrador)' <<< "$(lee_sis ACTUALIZA.REG)"; then
-  ok "8 a. en Ajustes › Actualizaciones, el interruptor «Mirar cada día si hay actualizaciones»: pide la contraseña de la administradora (ADMIN) y «ACTUALIZAR mirar no» deja mirar=no (y lo apunta en el registro)"
+  ok "8 a. en Ajustes › Actualizaciones, el interruptor «Mirar cada día si hay actualizaciones»: pide la contraseña de la administradora (ADMIN) y «ACTUALIZAR mirar no» deja mirar=no (y lo apunta en el registro); Ajustes se entera de que ADMIN ha acabado y enseña «No»"
 else ko "8 a. apagarlo en Ajustes ($b8a): $(lee_sis ACTUALIZA.CFG) $(serie "$S" | grep -iE 'ajustes|admin|mirar' | tail -5 | cut -c1-100 | paste -sd '|')"; fi
 
 # 8. «Mirar cada día» apagado: no mira nada (el servidor no recibe nada); Ajustes › Actualizaciones lo enseña
