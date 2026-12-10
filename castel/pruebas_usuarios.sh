@@ -410,7 +410,9 @@ else ko "el escritorio:"; grep "Administrador de tareas\|^tareas: abierto el adm
 #    arriba» (..), USUARIOS.TXT y una nota suya: solo sale la suya; las otras
 #    tres ni se miran, y al aprender se van del .DAT;
 #  - (A1) Bea no termina un servicio ni una tarea del núcleo (se le dice por
-#    qué) y sí un programa suyo; Ana sí termina el servicio (pulsando dos veces).
+#    qué) y sí un programa suyo; Ana sí termina el servicio, pero (auditoría
+#    del 10/12, segunda vuelta) con el modo administrador confirmado: la
+#    ventanita del núcleo le pide su contraseña (no le basta ser administradora).
 local largo99='C:\USUARIOS\BEA\DOCUMENT\AAAAAAAA\BBBBBBBB\CCCCCCCC\DDDDDDDD\EEEEEEEE\FFFFFFFF\GGGGGGGG\ABCDEFG.TXT'
 cp $X/s2.img $X/at.img && mcopy -o -i $X/at.img $X/U3.TXT ::HISPA/USUARIOS.TXT || ko "(auditoría 10/12) no se ha podido hacer el disco"
 mmd -i $X/at.img ::USUARIOS/ANA/DOCUMENT ::USUARIOS/BEA/DOCUMENT ::USUARIOS/BEA/AJUSTES 2> /dev/null
@@ -428,7 +430,7 @@ CAPTURAS=$X ESCRIBE=1 SATA=$X/at.img MEMORIA=128 MODULOS= ARRANQUE="escritorio e
   ":tecla ctrl-shift-esc" ":pausa 2" ":tecla 2" ":pausa 2" ":busca S 0 60 800 560 Servicio" ":clic @S" ":pausa 1" ":tecla delete" ":pausa 1" ":captura at2" \
   ":busca N 0 60 800 560 Del núcleo" ":clic @N" ":pausa 1" ":tecla delete" ":pausa 1" ":captura at3" ":tecla 1" ":pausa 1" ":tecla delete" ":pausa 2" \
   ":tecla meta_l-l" ":pausa 7" ":tecla ctrl-alt-delete" ":pausa 1" ":escribe uno2tres" ":tecla ret" ":pausa 8" ":captura at4" \
-  ":tecla ctrl-shift-esc" ":pausa 2" ":tecla 2" ":pausa 2" ":busca T 0 60 800 560 Servicio" ":clic @T" ":pausa 1" ":tecla delete" ":pausa 1" ":captura at5" ":tecla delete" ":pausa 2" ":captura at6" > $X/at.sal 2>&1
+  ":tecla ctrl-shift-esc" ":pausa 2" ":tecla 2" ":pausa 2" ":busca T 0 60 800 560 Servicio" ":clic @T" ":pausa 1" ":tecla delete" ":pausa 3" ":captura at5" ":escribe uno2tres" ":tecla ret" ":pausa 10" ":captura at6" > $X/at.sal 2>&1
 tr -d '\r' < $X/at.sal > $X/at.txt
 S=$X/at.txt
 mirabuscas "(auditoría 10/12) con el escritorio"
@@ -455,10 +457,12 @@ mira "(auditoría A1) Bea (normal) no termina un servicio ni una tarea del núcl
 miracap "(auditoría A1) y se lo dice en la ventana: «Es un servicio del sistema: solo lo puede terminar un administrador.»" at2 \
   negrita 0 300 800 600 "Es un servicio del sistema: solo lo puede terminar un administrador."
 miracap "(auditoría A1) «Las tareas del núcleo no se pueden terminar.»" at3 negrita 0 300 800 600 "Las tareas del núcleo no se pueden terminar."
-miracap "(auditoría A1) Ana (administradora), el mismo servicio: la primera vez se le pide que pulse otra vez" at5 negrita 0 300 800 600 "Es un servicio del sistema: pulse «Terminar proceso» otra vez para terminarlo."
-n=$(grep -c '^escritorio: termino el proceso [0-9]* (' $S)
-if [ "$n" = 1 ] && [ "$(grep -c '^tareas: no se termina la tarea' $S)" = 2 ]; then ok "(auditoría A1) Ana lo termina a la segunda (un solo proceso terminado en toda la sesión: el de Ana; los dos «no» son los de Bea)"
-else ko "(auditoría A1) procesos terminados: $n (1); negativas: $(grep -c '^tareas: no se termina la tarea' $S) (2)"; fi
+miracap "(auditoría 10/12) Ana (administradora), el mismo servicio: la ventanita del núcleo le pide su contraseña" at5 \
+  negrita 0 0 800 600 "Administrador de tareas pide el modo administrador" texto 0 0 800 600 "Para terminar un servicio o un programa de otro"
+n=$(grep -c '^escritorio: termino la tarea [0-9]* (.*), con el modo administrador confirmado$' $S)
+if [ "$n" = 1 ] && grep -q '^permisos: el Administrador de tareas, confirmado en la pantalla' $S && [ "$(grep -c '^escritorio: termino el proceso [0-9]* (' $S)" = 0 ] \
+  && [ "$(grep -c '^tareas: no se termina la tarea' $S)" = 2 ]; then ok "(auditoría 10/12) Ana lo termina tras escribir su contraseña (uno solo, el suyo, y con el modo administrador confirmado; los dos «no» son los de Bea)"
+else ko "(auditoría 10/12) terminados con el modo administrador: $n (1); sin él: $(grep -c '^escritorio: termino el proceso [0-9]* (' $S) (0); negativas: $(grep -c '^tareas: no se termina la tarea' $S) (2)"; grep "^permisos: el Administrador\|^escritorio: termino" $S | head -4 | sed 's/^/        /'; fi
 if ! grep -q "excepción\|^\*\*\* " $S; then ok "(auditoría 10/12) en ese arranque, ni una excepción ni una queja del núcleo"
 else ko "(auditoría 10/12) el núcleo se ha quejado:"; grep "excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi
 # ---- 4. SSH con los usuarios ----

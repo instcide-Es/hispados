@@ -1503,6 +1503,7 @@ módulo Usuario
             caso 1: devolver "Para instalar hace falta la contraseña de un administrador"
             caso 2: devolver "Para cambiar las cuentas hace falta la contraseña de un administrador"
             caso 3: devolver "Para abrir «Dejar entrar a Claude» (la consola remota)"
+            caso 4: devolver "Para terminar un servicio o un programa de otro"
         fin
         devolver "(cambiar y borrar los archivos del sistema)"
     fin
@@ -1638,6 +1639,33 @@ módulo Usuario
                 devolver 0
         fin
         devolver NO_VALE
+    fin
+
+    ; (AUDITORÍA 10/12/2026, el Administrador de tareas) terminar un servicio,
+    ; lo de otro usuario, lo de SSH o de la consola remota, o lo que está en
+    ; modo administrador: como el resto del sistema, con el modo administrador
+    ; CONFIRMADO en la pantalla (la contraseña de quien ha entrado, si la
+    ; tiene; si no, «Sí, dárselo»), no solo por ser su cuenta de administrador.
+    ; Solo con cuentas, con alguien dentro que sea administrador y con el
+    ; escritorio en marcha. La llama una tarea del núcleo aparte (admtareas.cas,
+    ; confirma_y_termina), nunca el escritorio: la ventanita la atiende él.
+    ; Cierto si se confirma
+    público función confirma_admin_de_la_sesión(): bool
+        variable c: puntero a Cuenta
+        variable sí: bool
+        si no hay_cuentas o sesión = 0 o no es_admin_uid(sesión) entonces devolver falso fin
+        si no escritorio_en_marcha o no hay_pantalla entonces devolver falso fin
+        c := de_id(sesión)
+        tomar(cerrojo_admin)
+        motivo_admin := 4
+        si c <> nulo y c.clave[0] <> 0 entonces sí := pide_clave_en_pantalla(c) sino sí := pregunta_en_pantalla() fin
+        soltar(cerrojo_admin)
+        si sí entonces
+            imprimir1("permisos: el Administrador de tareas, confirmado en la pantalla (la tarea %u)\n", actual.id)
+        sino
+            imprimir1("permisos: el Administrador de tareas, no confirmado en la pantalla (la tarea %u)\n", actual.id)
+        fin
+        devolver sí
     fin
 
     ; =========================================================================

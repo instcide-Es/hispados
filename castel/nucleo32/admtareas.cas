@@ -32,7 +32,7 @@
 ; =============================================================================
 módulo Admtareas
 
-    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj, Cuentas     ; (AUDITORÍA A1) Cuentas: quién ha entrado y si es administrador
+    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj, Cuentas, Usuario     ; (AUDITORÍA A1) Cuentas: quién ha entrado y si es administrador; (auditoría 10/12) Usuario: el modo administrador confirmado
 
     ; ---- los colores (los de la casa, con contraste alto) ----
     constante BLANCO = 0xFFFFFF
@@ -1509,6 +1509,13 @@ módulo Admtareas
     ;     un servicio, ni de una sesión de SSH, ni de la consola remota, ni
     ;     esté en modo administrador;
     ;   - nadie dentro (la pantalla de entrada): nada.
+    ;
+    ; (auditoría 10/12/2026) a un administrador ya no le basta su tipo de
+    ; cuenta: para lo que no es suyo de siempre (pide_confirmar) hace falta
+    ; el modo administrador confirmado en la pantalla, como en el resto del
+    ; sistema (se_puede_terminar). La consola remota no llega aquí: la visita
+    ; entra solo por SSH, sin la pantalla ni el teclado del escritorio, y el
+    ; Administrador solo se maneja desde la pantalla
     función por_qué_no(t: puntero a Tarea): puntero a byte
         si no t.usuario entonces devolver "Las tareas del núcleo no se pueden terminar." fin
         si t.firmada entonces devolver "Está poniendo al día el sistema: no se puede terminar a medias." fin
@@ -1523,10 +1530,59 @@ módulo Admtareas
         devolver nulo
     fin
 
+    ; (auditoría 10/12/2026) con cuentas, ¿es t de las que piden a un
+    ; administrador el modo administrador confirmado? Las mismas que a un
+    ; usuario normal le están prohibidas: un servicio, lo de la consola remota
+    ; o de SSH, lo de otro (o del sistema) y lo que está en modo administrador
+    función pide_confirmar(t: puntero a Tarea): bool
+        si t.servicio o t.visita <> 0 o t.consola_remota o t.remota entonces devolver cierto fin
+        si t.uid <> sesión o t.admin o t.eleva_programas entonces devolver cierto fin
+        devolver falso
+    fin
+
+    ; la confirmación, en una tarea del núcleo aparte (la ventanita de la
+    ; contraseña la atiende el escritorio: él no puede quedarse esperándola).
+    ; Una sola a la vez; se termina solo si al acabar sigue la misma tarea, la
+    ; misma persona dentro y la regla lo deja
+    variable conf_en_marcha: bool
+    variable conf_sesión: nat32
+    función confirma_y_termina(id: nat32)
+        variable t: puntero a Tarea
+        variable sí: bool
+        sí := confirma_admin_de_la_sesión()
+        t := tarea_de(id)
+        si sí y t <> nulo y t.id = id y sesión = conf_sesión y por_qué_no(t) = nulo entonces
+            acabar_tarea(t)
+            tomar_consola()
+            imprimir2("escritorio: termino la tarea %u (%s), con el modo administrador confirmado\n", t.id, nat32(t.nombre))
+            soltar_consola()
+            avisa("Terminado.")
+        sino si no sí entonces
+            avisa("No se ha terminado: hace falta el modo administrador.")
+        fin
+        conf_en_marcha := falso
+    fin
+
     ; lo dice (en la ventana y en el registro) y da falso si no puede
+    ; (o si la confirmación sigue en otra tarea: ella lo termina)
     función se_puede_terminar(t: puntero a Tarea): bool
         variable m, n: puntero a byte
         m := por_qué_no(t)
+        si m = nulo y hay_cuentas y pide_confirmar(t) entonces
+            si conf_en_marcha entonces
+                m := "Ya se está pidiendo el modo administrador."
+            sino
+                conf_en_marcha := cierto
+                conf_sesión := sesión
+                si crear_tarea("Administrador de tareas", nat32(dirección(confirma_y_termina)), t.id) = nulo entonces
+                    conf_en_marcha := falso
+                    m := "No se puede pedir el modo administrador ahora."
+                sino
+                    avisa("Para terminarlo hace falta el modo administrador: confírmelo en la ventanita.")
+                    devolver falso
+                fin
+            fin
+        fin
         si m = nulo entonces devolver cierto fin
         avisa(m)
         n := t.nombre
