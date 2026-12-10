@@ -7,8 +7,10 @@
 # usb-redir), con pantallazos:
 #   1. «sí»: se abre la Cámara; el escritorio pregunta «¿Dejar que «CAMARA»
 #      use la cámara?» (camara-pregunta.png); S: se enciende, se ve la imagen
-#      y sale «Cámara encendida» en la barra (camara-encendida.png); Esc: se
-#      cierra la Cámara, la cámara se apaga y el aviso se quita
+#      y sale «Cámara encendida» en la barra (camara-encendida.png), en
+#      espejo: la marca de la izquierda de la cámara (marca.py), a la
+#      derecha; E: sin espejo, a la izquierda (camara-sin-espejo.png); Esc:
+#      se cierra la Cámara, la cámara se apaga y el aviso se quita
 #      (camara-apagada.png). Lo dice también la propia cámara: encendida una
 #      vez, y solo después del sí.
 #   2. «no»: lo mismo, pero N: la Cámara dice «No se ha dado permiso para
@@ -18,7 +20,8 @@
 #      órdenes por segundo), tramas de 60 KB a 30 por segundo, y el ratón
 #      moviéndose todo el rato. El vídeo tiene que llevar (casi) todas las
 #      imágenes y durar lo que duró, el puntero no se puede quedar parado, y
-#      la casa tiene que quedar bien (fsck.fat).
+#      la casa tiene que quedar bien (fsck.fat). Antes, una foto con la vista
+#      en espejo: en la casa, sin voltear (la marca, a la izquierda).
 # PROGRAMAS: los de hazlos.sh. Deja en SALIDA los .png y lo que se dijo por
 # el puerto serie. QEMU y la cámara, en su grupo (setsid), parados con
 # «kill -- -GRUPO». Acaba con «== CÁMARA (escritorio): N bien, M mal ==».
@@ -120,6 +123,16 @@ if espera "^VENTANAS: la cámara: permiso a «CAMARA» ([0-9]*), esta vez" 20 &&
   if [ "${r:-0}" -gt 100 ] && [ "${n:-99999}" -lt 2000 ]; then ok "con «S» (sí, esta vez): la cámara se enciende (lo dice ella), en la ventana se ve la imagen y en la barra sale el aviso «Cámara encendida» ($r puntos de su borde rojo) (camara-encendida.png)"
   else ko "con «S»: en la pantalla, $r puntos del aviso en la barra y $n del fondo de «sin imagen» en el centro"; fi
 else ko "con «S» no se enciende: $(serie "$W/s.txt" | grep -E '^VENTANAS: la cámara|^camara:|^Cámara|^CAMARAD' | tail -5 | cut -c1-160 | paste -sd '|')"; fi
+# el espejo, en la pantalla de verdad: la ventana va en el centro, y la marca (arriba a la izquierda en lo que da la
+# cámara) tiene que salir a la derecha; con E, a la izquierda
+m1=$([ -s "$W/encendida.ppm" ] && python3 -I "$C/marca.py" "$W/encendida.ppm" | head -1)
+teclea "e"
+sleep 3
+foto sin-espejo
+m2=$([ -s "$W/sin-espejo.ppm" ] && python3 -I "$C/marca.py" "$W/sin-espejo.ppm" | head -1)
+if [ "${m1%% *}" = derecha ] && [ "${m2%% *}" = izquierda ]; then
+  ok "la vista, en espejo: lo que la cámara tiene a su izquierda sale a la derecha de la pantalla ($m1); con E, sin espejo, a la izquierda ($m2) (camara-encendida.png, camara-sin-espejo.png)"
+else ko "el espejo en la pantalla: con él, «$m1»; con E, «$m2»"; fi
 teclea "{esc}"
 if espera_camara si " APAGADA " 40; then
   sleep 3
@@ -168,6 +181,9 @@ if PROGS_DE="$P" nice "$AQUI/imagen.sh" "$W/img3" prueba "apagar sinpruebas escr
     teclea "s"
     if espera_camara lenta " ENCENDIDA variante" 30; then
       sleep 5
+      # (una foto antes, con la vista en espejo, que es lo de serie: se tiene que guardar sin voltear)
+      teclea " "
+      espera "Foto guardada en Imágenes" 30 || true
       teclea "g"
       python3 -I "$C/raton_mira.py" "$W/m.sock" "$W" 15 > "$W/raton.txt" 2>&1
       teclea "g"
@@ -198,6 +214,7 @@ for i in range(16):
   if [ -n "${c_ini:-}" ] && dd if="$W/lenta.img" of="$W/casa.part" bs=512 skip="$c_ini" count="$c_tam" status=none; then
     fsck.fat -n "$W/casa.part" > "$W/casafsck.txt" 2>&1; fc=$?
     mcopy -n -s -i "$W/casa.part" "::Vídeos" "$W/casa/" 2> /dev/null
+    mcopy -n -s -i "$W/casa.part" "::Imágenes" "$W/casa/" 2> /dev/null
   else fc=99; fi
   fv=$(ls "$W"/casa/Vídeos/*.avi 2> /dev/null | head -1)
   # el vídeo por dentro: las casillas (a 30 por segundo), las que llevan imagen y el hueco más largo
@@ -226,6 +243,10 @@ print(n, sum(1 for x in t if x), hueco, ritmo // escala if escala else 0)' "$fv"
   if [ "$fc" = 0 ] && grep -q "^Casa: cerrada bien (" "$s"; then
     ok "(disco lento) la casa, después: «$(grep -a '^Casa: cerrada bien (' "$s" | tail -1 | cut -c7-)» y fsck.fat sin nada que decir"
   else ko "(disco lento) la casa, después: fsck.fat acaba con $fc ($(tail -2 "$W/casafsck.txt" 2> /dev/null | paste -sd '|')); $(grep -a '^Casa: ' "$s" | tail -2 | cut -c1-160 | paste -sd '|')"; fi
+  fj=$(ls "$W"/casa/Imágenes/*.jpg 2> /dev/null | head -1); mf=""
+  [ -n "$fj" ] && ffmpeg -v error -y -i "$fj" -f image2 -c:v ppm "$W/foto.ppm" > /dev/null 2>&1 && mf=$(python3 -I "$C/marca.py" "$W/foto.ppm" | head -1)
+  if [ "${mf%% *}" = izquierda ]; then ok "(disco lento) la foto hecha con la vista en espejo está en la casa sin voltear, como le ven a uno los demás (la marca, a la izquierda: $mf)"
+  else ko "(disco lento) la foto con la vista en espejo: «$fj», la marca «$mf»"; fi
   rm -f "$W/lenta.img" "$W/casa.part" "$W"/p[0-9]*.ppm
 else ko "imagen.sh no hace la imagen con la casa: $(tail -2 "$W/img3.txt" | paste -sd ' ')"; fi
 echo "== CÁMARA (escritorio): $BIEN bien, $MAL mal =="

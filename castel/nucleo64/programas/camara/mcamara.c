@@ -124,7 +124,9 @@ static void al_saco(void *c, void *datos, int n)
     struct saco *s = c;
     if (n > 0 && s->n + (uint32_t)n <= s->cabe) { memcpy(s->d + s->n, datos, (size_t)n); s->n += (uint32_t)n; }
 }
-/* el dibujo de la trama k: franjas de color que se mueven, un degradado y un cuadro */
+/* el dibujo de la trama k: franjas de color que se mueven, un degradado y un cuadro; y, arriba a la izquierda, la
+ * marca del espejo: un cuadrado magenta puro (255, 0, 255; ningún otro punto de la imagen tiene tanto rojo y azul
+ * con tan poco verde), quieto, para ver si la Cámara la enseña volteada (a la derecha) y la guarda sin voltear */
 static void dibuja(uint8_t *rgb, int k)
 {
     for (int y = 0; y < ALTO; y++)
@@ -135,6 +137,7 @@ static void dibuja(uint8_t *rgb, int k)
             p[1] = (uint8_t)((f & 2 ? 190 : 30) + x / 16);
             p[2] = (uint8_t)((f & 4 ? 210 : 50) - y / 16);
             if (x > 200 + 5 * k && x < 300 + 5 * k && y > 180 && y < 260) { p[0] = 250; p[1] = 250; p[2] = (uint8_t)(10 * k); }
+            if (x >= 16 && x < 112 && y >= 16 && y < 112) { p[0] = 255; p[1] = 0; p[2] = 255; }
         }
 }
 /* quita las tablas de Huffman (los segmentos FFC4 de antes de FFDA): así mandan el MJPEG las cámaras */

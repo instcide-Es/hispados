@@ -15,7 +15,13 @@
  *   - «Grabar vídeo» (G) y «Parar»: un .AVI con las imágenes en JPEG (sin
  *     códecs con patentes y sin sonido) en Vídeos, «Vídeo AAAA-MM-DD
  *     HH.MM.SS.avi»; mientras graba, «● Grabando 0:07»;
- *   - «Apagar la cámara» / «Encender la cámara» (Intro).
+ *   - «Apagar la cámara» (A) / «Encender la cámara» (Intro);
+ *   - «Espejo: sí» / «Espejo: no» (E): la imagen de la ventana, volteada de
+ *     izquierda a derecha, como un espejo (lo de serie, como en todos los
+ *     sistemas: si uno se echa a su derecha, se ve a la derecha). Es solo lo
+ *     que se ve: la foto y el vídeo se guardan sin voltear, como le ven a uno
+ *     los demás (como Windows y Android), y lo dice abajo. Lo elegido se
+ *     guarda, como lo de la poca luz, en CASA/.config/camara.txt.
  * Nada se distingue solo por el color: cada estado lleva su forma y su
  * palabra. Esc cierra. Opciones (las pruebas): «--dice» cuenta lo que hace;
  * «--espera=N» espera a tener N imágenes antes de atender; «--oscuro» y
@@ -101,6 +107,8 @@ static u32 ritmo_real;                  /* décimas de imagen por segundo que da
 static u32 ritmo_pedido;                /* las que dijo que daría */
 static int luz_hay, luz_clara;          /* con poca luz: ¿se puede elegir?; 1: más clara (y más lenta), 0: más fluida */
 static int luz_pedida = -1;             /* (la ventana pide cambiarlo: 0 o 1) */
+static int espejo = 1;                  /* (solo de la ventana) la imagen se ve como en un espejo */
+static int img_volteada;                /* (solo de la ventana) img ya está volteada */
 
 /* la cola de lo que hay que guardar (con mx) */
 enum { P_FOTO, P_EMPIEZA, P_TRAMA, P_PARA };
@@ -126,7 +134,7 @@ static lienzo L;
 static int v, U, AN, AL;
 static int cara_n, cara_b;
 static int capturas;
-enum { Z_NADA, Z_ENCENDER, Z_FOTO, Z_GRABAR, Z_LUZ };
+enum { Z_NADA, Z_ENCENDER, Z_FOTO, Z_GRABAR, Z_ESPEJO, Z_LUZ };
 static struct { int x, y, an, al, que; } zs[8];
 static int nz, foco = Z_FOTO;
 
@@ -348,41 +356,82 @@ static void *hilo_guarda(void *nada)
 }
 
 /* ============================================================ el hilo de la cámara */
-/* lo que el usuario eligió para cuando hay poca luz (se guarda: no hay que decírselo cada vez): 1 más clara,
- * 0 más fluida, -1 nada elegido. En CASA/.config/camara.txt */
-static int luz_elegida = -2;
-static void luz_ruta(char *r, size_t cabe)
+/* lo que el usuario ha elegido (se guarda: no hay que decírselo cada vez), en CASA/.config/camara.txt, una
+ * línea por cosa: «poca_luz=clara» o «poca_luz=fluida» (si no hay, lo que traiga la cámara) y «espejo=si» o
+ * «espejo=no» (si no hay, sí). Lo escriben dos hilos (la luz, el de la cámara; el espejo, la ventana): con su
+ * cerrojo, y siempre las dos cosas */
+static pthread_mutex_t mx_ajustes = PTHREAD_MUTEX_INITIALIZER;
+static int luz_elegida = -2;            /* 1 más clara, 0 más fluida, -1 nada elegido, -2 sin leer */
+static int espejo_elegido = 1;
+static void ajustes_ruta(char *r, size_t cabe)
 {
     const char *casa = getenv("HOME");
     snprintf(r, cabe, "%s/.config/camara.txt", casa && casa[0] ? casa : "/casa");
 }
-static int luz_guardada(void)
+static void ajustes_lee(void)
 {
+    /* (con mx_ajustes) */
     if (luz_elegida == -2) {
         char r[300], l[80];
         FILE *f;
         luz_elegida = -1;
-        luz_ruta(r, sizeof r);
+        ajustes_ruta(r, sizeof r);
         f = fopen(r, "r");
         while (f && fgets(l, sizeof l, f)) {
             if (!strncmp(l, "poca_luz=fluida", 15)) luz_elegida = 0;
             if (!strncmp(l, "poca_luz=clara", 14)) luz_elegida = 1;
+            if (!strncmp(l, "espejo=no", 9)) espejo_elegido = 0;
+            if (!strncmp(l, "espejo=si", 9)) espejo_elegido = 1;
         }
         if (f) fclose(f);
     }
-    return luz_elegida;
 }
-static void luz_guarda(int clara)
+static void ajustes_escribe(void)
 {
+    /* (con mx_ajustes) */
     char r[300], c[300];
     const char *casa = getenv("HOME");
     FILE *f;
-    luz_elegida = clara;
     snprintf(c, sizeof c, "%s/.config", casa && casa[0] ? casa : "/casa");
     mkdir(c, 0755);
-    luz_ruta(r, sizeof r);
+    ajustes_ruta(r, sizeof r);
     f = fopen(r, "w");
-    if (f) { fprintf(f, "poca_luz=%s\n", clara ? "clara" : "fluida"); fclose(f); }
+    if (!f) return;
+    if (luz_elegida >= 0) fprintf(f, "poca_luz=%s\n", luz_elegida ? "clara" : "fluida");
+    fprintf(f, "espejo=%s\n", espejo_elegido ? "si" : "no");
+    fclose(f);
+}
+static int luz_guardada(void)
+{
+    pthread_mutex_lock(&mx_ajustes);
+    ajustes_lee();
+    int r = luz_elegida;
+    pthread_mutex_unlock(&mx_ajustes);
+    return r;
+}
+static void luz_guarda(int clara)
+{
+    pthread_mutex_lock(&mx_ajustes);
+    ajustes_lee();
+    luz_elegida = clara;
+    ajustes_escribe();
+    pthread_mutex_unlock(&mx_ajustes);
+}
+static int espejo_guardado(void)
+{
+    pthread_mutex_lock(&mx_ajustes);
+    ajustes_lee();
+    int r = espejo_elegido;
+    pthread_mutex_unlock(&mx_ajustes);
+    return r;
+}
+static void espejo_guarda(int si)
+{
+    pthread_mutex_lock(&mx_ajustes);
+    ajustes_lee();
+    espejo_elegido = si;
+    ajustes_escribe();
+    pthread_mutex_unlock(&mx_ajustes);
 }
 
 /* con poca luz: pregunta (2) o pone (0 más fluida, 1 más clara); lo que queda, o -1 si la cámara no deja elegir */
@@ -631,6 +680,19 @@ static void descomprime(void)
     if (!px) return;                        /* (una que no se deja descomprimir: se queda la de antes) */
     free(img);
     img = px; img_an = w; img_al = h;
+    img_volteada = 0;
+}
+
+/* (la ventana) img, como se tiene que ver: volteada de izquierda a derecha si va en espejo (se voltea la que hay,
+ * una vez: en la ventana, no en el hilo de la cámara, y nunca lo que se guarda) */
+static void voltea_si_toca(void)
+{
+    if (!img || img_volteada == espejo) return;
+    for (int y = 0; y < img_al; y++) {
+        u32 *a = img + (size_t)y * img_an, *b = a + img_an - 1;
+        while (a < b) { u32 t = *a; *a++ = *b; *b-- = t; }
+    }
+    img_volteada = espejo;
 }
 
 static void pinta(void)
@@ -647,6 +709,7 @@ static void pinta(void)
     u32 ritmo_real_c, ritmo_pedido_c;
 
     descomprime();
+    voltea_si_toca();
     pthread_mutex_lock(&mx);
     e = estado; gr = grabando; num = img_num;
     if (gr) seg = (u32)((ns() - graba_t0) / 1000000000ull);
@@ -666,13 +729,19 @@ static void pinta(void)
     }
     indicador(AN - U, U - U / 4, e == E_ENCENDIDA);
     /* la imagen */
-    ix = U; iy = U * 4; ian = AN - 2 * U; ial = AL - iy - U * 7;
+    ix = U; iy = U * 4; ian = AN - 2 * U; ial = AL - iy - U * 10 - U / 2;
     lz_rect(&L, ix, iy, ian, ial, 0x101010);
     lz_marco(&L, ix - 1, iy - 1, ian + 2, ial + 2, ui_t->raya_fuerte);
     if (e == E_ENCENDIDA && img && img_an > 0 && img_al > 0) {
         an_i = ian; al_i = (int)((long long)ian * img_al / img_an);
         if (al_i > ial) { al_i = ial; an_i = (int)((long long)ial * img_an / img_al); }
         lz_imagen(&L, img, img_an, img_al, ix + (ian - an_i) / 2, iy + (ial - al_i) / 2, an_i, al_i, 0);
+        if (capturas) {
+            /* (las pruebas: dónde está la imagen en la ventana, para mirar si va volteada) */
+            static int dicha[4];
+            int r[4] = { ix + (ian - an_i) / 2, iy + (ial - al_i) / 2, an_i, al_i };
+            if (memcmp(r, dicha, sizeof r)) { memcpy(dicha, r, sizeof r); dice("camara: la imagen, en %d %d %d %d", r[0], r[1], r[2], r[3]); }
+        }
         if (gr) {
             snprintf(t, sizeof t, "Grabando %u:%02u", seg / 60, seg % 60);
             int w = ancho(t, U, 1) + U * 3;
@@ -692,10 +761,14 @@ static void pinta(void)
     /* los botones */
     y = iy + ial + U;
     x = U;
-    x += boton(x, y, e == E_ENCENDIDA ? "Apagar la cámara" : "Encender la cámara", Z_ENCENDER, e == E_PIDIENDO, e != E_ENCENDIDA) + U;
+    x += boton(x, y, e == E_ENCENDIDA ? "Apagar la cámara (A)" : "Encender la cámara (Intro)", Z_ENCENDER, e == E_PIDIENDO, e != E_ENCENDIDA) + U;
     x += boton(x, y, "Hacer una foto (Espacio)", Z_FOTO, e != E_ENCENDIDA || !num, e == E_ENCENDIDA) + U;
-    x += boton(x, y, gr ? "Parar de grabar (G)" : "Grabar vídeo (G)", Z_GRABAR, e != E_ENCENDIDA || !num, 0) + U;
-    /* con poca luz, lo que se prefiere (si la cámara deja elegir): el botón dice lo que hará */
+    boton(x, y, gr ? "Parar de grabar (G)" : "Grabar vídeo (G)", Z_GRABAR, e != E_ENCENDIDA || !num, 0);
+    /* la segunda fila: cómo se ve. El espejo dice cómo está (con la palabra); lo de la poca luz (si la cámara deja
+     * elegir), lo que hará */
+    y += U * 3 + U / 2;
+    x = U;
+    x += boton(x, y, espejo ? "Espejo: sí (E)" : "Espejo: no (E)", Z_ESPEJO, 0, 0) + U;
     if (e == E_ENCENDIDA && luz_hay_c) boton(x, y, luz_clara_c ? "Más fluida (L)" : "Más clara (L)", Z_LUZ, 0, 0);
     /* lo último que ha pasado (un rato; «Guardando el vídeo», mientras dure); si no, lo que conviene saber */
     if (aviso_vivo) txt(U, y + U * 4 + U / 2, aviso_c, ui_t->tinta, U, 0);
@@ -703,6 +776,8 @@ static void pinta(void)
         txt(U, y + U * 4 + U / 2, "Hay poca luz y la cámara va despacio. Con «Más fluida» (L) irá deprisa, algo más oscura.", ui_t->tinta, U, 0);
     else if (lenta)
         txt(U, y + U * 4 + U / 2, "Hay poca luz y la cámara da menos imágenes por segundo. Con más luz irá mejor.", ui_t->tinta, U, 0);
+    else if (espejo)
+        txt(U, y + U * 4 + U / 2, "Aquí se ve como en un espejo. Las fotos y los vídeos se guardan como le ven los demás.", ui_t->tinta_gris, U, 0);
     else txt(U, y + U * 4 + U / 2, "Las fotos se guardan en Imágenes y los vídeos en Vídeos.", ui_t->tinta_gris, U, 0);
     snprintf(dicho_ahora, sizeof dicho_ahora, "camara: pinta: %s%s; %s; %s", e == E_ENCENDIDA ? "ENCENDIDA" : e == E_PIDIENDO ? "pidiendo permiso" : e == E_FALLO ? "fallo: " : "apagada",
              e == E_FALLO ? fallo_c : "", num ? "con imagen" : "sin imagen", gr ? "grabando" : aviso_c[0] ? aviso_c : "sin avisos");
@@ -751,6 +826,13 @@ static void haz(int que)
         luz_pedida = !luz_clara;
     pthread_cond_broadcast(&cv);
     pthread_mutex_unlock(&mx);
+    if (que == Z_ESPEJO) {
+        /* (solo la ventana: ni la cámara ni lo que se guarda se enteran) */
+        espejo = !espejo;
+        espejo_guarda(espejo);
+        if (capturas) dice("camara: espejo: %s", espejo ? "sí" : "no");
+        return;
+    }
     if (capturas && que != Z_ENCENDER && que != Z_LUZ) {
         /* (las pruebas, con su guion: el reloj de mentira no deja pasar el tiempo de verdad) hasta que la foto
          * esté hecha, o el vídeo lleve 8 imágenes, o esté cerrado: 5 s lo más */
@@ -784,13 +866,14 @@ int ofi_principal(const char *args)
     if ((p = strstr(args, "--espera="))) espera = atoi(p + 9);
     pide_crudo = strstr(args, "--crudo") != NULL;
     elige_tema(args);
+    espejo = espejo_guardado();
     letras_inicia();
     so_pantalla_entera(&pan, &pal);
     U = ui_letra_para(pan, pal);
     lz_ui_tamano(U);
     cara_n = letra_cara(FAM_SANS, 0, 0, NULL);
     cara_b = letra_cara(FAM_SANS, 1, 0, NULL);
-    AN = U * 54; AL = U * 46;
+    AN = U * 54; AL = U * 49;
     so_pantalla(&pan, &pal);
     if (AN > pan) AN = pan;
     if (AL > pal - 8) AL = pal - 8;
@@ -806,6 +889,7 @@ int ofi_principal(const char *args)
     if (pthread_create(&h, &at, hilo_camara, NULL) != 0) return 1;
     pinta();
     dice("camara: abierta (%dx%d, letra %d, tema %s)", AN, AL, U, ui_t->oscuro ? "oscuro" : "claro");
+    if (capturas) dice("camara: espejo: %s", espejo ? "sí" : "no");
     if (espera > 0) {
         /* (las pruebas) hasta tener esas imágenes, o que no se pueda: 20 s lo más */
         for (int i = 0; i < 2000; i++) {
@@ -846,10 +930,17 @@ int ofi_principal(const char *args)
                 if (k == SO_ESC) break;
                 if (k == ' ') haz(Z_FOTO);
                 else if (k == 'g' || k == 'G') haz(Z_GRABAR);
-                else if (k == 'e' || k == 'E') haz(Z_ENCENDER);
+                else if (k == 'e' || k == 'E') haz(Z_ESPEJO);
+                else if (k == 'a' || k == 'A') haz(Z_ENCENDER);
                 else if (k == 'l' || k == 'L') haz(Z_LUZ);
-                else if (k == SO_TAB) foco = foco >= Z_GRABAR ? Z_ENCENDER : foco + 1;
-                else if (k == SO_INTRO) haz(foco);
+                else if (k == SO_TAB) foco = foco >= Z_LUZ ? Z_ENCENDER : foco + 1;
+                else if (k == SO_INTRO) {
+                    /* (apagada, Intro la enciende, sea cual sea el botón señalado) */
+                    pthread_mutex_lock(&mx);
+                    int apagada = estado == E_APAGADA || estado == E_FALLO;
+                    pthread_mutex_unlock(&mx);
+                    haz(apagada ? Z_ENCENDER : foco);
+                }
             }
         }
         if (cambia) pinta();

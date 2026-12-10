@@ -11,7 +11,10 @@
 #      son, octeto a octeto, las que mandó la cámara; con tramas malas; a
 #      granel; sin permiso; apagada desde fuera; sin comprimir, YUY2), el
 #      vídeo .AVI y la foto (por dentro y, si está, con ffprobe y ffmpeg), y
-#      la ventana (CAMARA, con su guion: verse, la foto, grabar, apagar).
+#      la ventana (CAMARA, con su guion: verse, la foto, grabar, apagar); y
+#      el espejo: la vista sale volteada (la marca magenta de la izquierda de
+#      las tramas, a la derecha: marca.py), E lo quita y lo pone, se acuerda
+#      la vez siguiente, y la foto se guarda sin voltear.
 #   3. En QEMU, la lógica dentro de Hispa-64 (MCAMARA con musl), con 4 y con
 #      1 procesador.
 #   4. En QEMU, con la cámara USB de mentira (camara_falsa.py por usb-redir:
@@ -190,7 +193,7 @@ pasa 7
 captura 3-grabando
 escribe g
 captura 4-video
-escribe e
+escribe a
 pasa 1
 captura 5-apagada
 cerrar
@@ -200,7 +203,7 @@ fin_servicio ventana
 if [ $c = 0 ] && grep -q "^camara: pinta: ENCENDIDA; con imagen; sin avisos$" "$E2/ventana.txt" && grep -q "^camara: pinta: ENCENDIDA; con imagen; Foto guardada en Imágenes: «Foto .*\.jpg»$" "$E2/ventana.txt" \
    && grep -q "^camara: pinta: ENCENDIDA; con imagen; grabando$" "$E2/ventana.txt" && grep -q "^camara: pinta: ENCENDIDA; con imagen; Vídeo guardado en Vídeos: «Vídeo .*\.avi»$" "$E2/ventana.txt" \
    && grep -q "^camara: pinta: apagada; " "$E2/ventana.txt" && grep -q "^camara: cerrada (1 fotos, 1 vídeos)$" "$E2/ventana.txt" && [ -z "$(asan "$E2/ventana.txt")" ] && [ -s "$E2/capturas/3-grabando.ppm" ]; then
-  ok "(Linux) la Cámara (la ventana, con su guion): se enciende y se ve; Intro, la foto; G, graba («Grabando»); G, lo guarda; E, la apaga; al cerrar, 1 foto y 1 vídeo"
+  ok "(Linux) la Cámara (la ventana, con su guion): se enciende y se ve; Intro, la foto; G, graba («Grabando»); G, lo guarda; A, la apaga; al cerrar, 1 foto y 1 vídeo"
 else ko "(Linux) la Cámara (código $c): $(grep -E '^camara:|Sanitizer|runtime' "$E2/ventana.txt" | tail -4 | cut -c1-160 | paste -sd '|')"; fi
 fj=$(ls "$E2"/casa/Imágenes/Foto*.jpg 2> /dev/null | head -1); fv=$(ls "$E2"/casa/Vídeos/Vídeo*.avi 2> /dev/null | head -1)
 s1=$([ -n "$fj" ] && python3 -I -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$fj" 2> /dev/null)
@@ -216,6 +219,40 @@ if command -v ffprobe > /dev/null && command -v ffmpeg > /dev/null && [ -n "$fv"
     ok "(Linux) el vídeo de la Cámara, con ffprobe y ffmpeg: mjpeg, 640 x 480, a 30 por segundo, y se descomprime sin una queja (con sus casillas vacías)"
   else ko "(Linux) ffprobe o ffmpeg con el vídeo de la Cámara: $f $(head -2 "$E2/ffmpeg3.txt" 2> /dev/null | cut -c1-200 | paste -sd '|')"; fi
 fi
+# h) el espejo: la imagen de la ventana se ve volteada (lo de serie), la foto se guarda sin voltear, E lo quita y lo
+# pone, y se acuerda la vez siguiente. Las tramas llevan arriba a la izquierda la marca magenta (marca.py)
+servicio espejo
+mkdir -p "$E2/casa3" "$E2/capturas3"
+printf 'captura e1-espejo\ntecla ret\nescribe e\ncaptura e2-sin-espejo\ncerrar\n' > "$E2/guion-espejo.txt"
+HOME="$E2/casa3" OFI_GUION="$E2/guion-espejo.txt" OFI_CAPTURAS="$E2/capturas3" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/espejo1.txt" 2>&1; c1=$?
+fin_servicio espejo
+servicio espejo2
+printf 'captura e3-recordado\nescribe e\ncaptura e4-espejo-otra-vez\ncerrar\n' > "$E2/guion-espejo2.txt"
+HOME="$E2/casa3" OFI_GUION="$E2/guion-espejo2.txt" OFI_CAPTURAS="$E2/capturas3" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/espejo2.txt" 2>&1; c2=$?
+fin_servicio espejo2
+marca() {   # SALIDA_DE_CAMARA CAPTURA -> «derecha N X Y», «izquierda ...» o «nada»
+  local r
+  r=$(sed -n 's/^camara: la imagen, en \([0-9]* [0-9]* [0-9]* [0-9]*\)$/\1/p' "$1" | tail -1)
+  [ -n "$r" ] && [ -s "$2" ] && python3 -I "$P/marca.py" "$2" $r 2>&1 | head -1
+}
+m1=$(marca "$E2/espejo1.txt" "$E2/capturas3/e1-espejo.ppm"); m2=$(marca "$E2/espejo1.txt" "$E2/capturas3/e2-sin-espejo.ppm")
+m3=$(marca "$E2/espejo2.txt" "$E2/capturas3/e3-recordado.ppm"); m4=$(marca "$E2/espejo2.txt" "$E2/capturas3/e4-espejo-otra-vez.ppm")
+e1=$(grep "^camara: espejo: " "$E2/espejo1.txt" | cut -d' ' -f3 | paste -sd ' '); e2=$(grep "^camara: espejo: " "$E2/espejo2.txt" | cut -d' ' -f3 | paste -sd ' ')
+if [ $c1 = 0 ] && [ $c2 = 0 ] && [ "$e1" = "sí no" ] && [ "$e2" = "no sí" ] && [ "${m1%% *}" = derecha ] && [ "${m2%% *}" = izquierda ] && [ "${m3%% *}" = izquierda ] \
+   && [ "${m4%% *}" = derecha ] && [ "$(cut -d' ' -f4 <<< "$m1")" -lt 30 ] && grep -qx "espejo=si" "$E2/casa3/.config/camara.txt" \
+   && [ -z "$(asan "$E2/espejo1.txt")$(asan "$E2/espejo2.txt")" ]; then
+  ok "(Linux) el espejo: la vista sale volteada (la marca de la izquierda de la cámara, a la derecha: $m1); con E, sin voltear ($m2); la vez siguiente se acuerda (sin espejo: $m3) y E lo pone otra vez ($m4; en .config/camara.txt, «espejo=si»)"
+else ko "(Linux) el espejo (códigos $c1 $c2): espejo «$e1» y «$e2»; la marca: «$m1», «$m2», «$m3», «$m4»; $(cat "$E2/casa3/.config/camara.txt" 2> /dev/null | paste -sd ' '); $(asan "$E2/espejo1.txt" | cut -c1-120)"; fi
+fj=$(ls "$E2"/casa3/Imágenes/Foto*.jpg 2> /dev/null | head -1)
+s1=$([ -n "$fj" ] && python3 -I -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$fj" 2> /dev/null)
+case " $SUMAS " in *" $s1 "*) x=1 ;; *) x=0 ;; esac
+mf=""
+if command -v ffmpeg > /dev/null && [ -n "$fj" ]; then
+  ffmpeg -v error -y -i "$fj" -f image2 -c:v ppm "$E2/foto-espejo.ppm" > /dev/null 2>&1 && mf=$(python3 -I "$P/marca.py" "$E2/foto-espejo.ppm" 2>&1 | head -1)
+else mf="izquierda (sin ffmpeg: solo la suma)"; fi
+if [ $x = 1 ] && [ "${mf%% *}" = izquierda ]; then
+  ok "(Linux) la foto hecha con la vista en espejo se guarda sin voltear, como le ven a uno los demás: es, octeto a octeto, la imagen de la cámara (la marca, a la izquierda: $mf)"
+else ko "(Linux) la foto con el espejo puesto: «$fj» ($s1, $([ $x = 1 ] && echo "es de la cámara" || echo "no es de la cámara")); la marca: «$mf»"; fi
 # g) una cámara sin MJPEG (o si se le pide): el vídeo sin comprimir (YUY2), por el servicio y por la ventana
 servicio crudo
 timeout 120 "$A/bin/MCAMSRV" ver 5 crudo > "$E2/crudo.txt" 2>&1; c=$?
