@@ -13334,6 +13334,28 @@ desde qué sitio del driver) y, con una señal, en qué instrucción está
 prueba 6. Después de parar bien vendrá lo de verdad: las interrupciones de
 la tarjeta y que calcule algo.
 
+### Lo que enseñó la prueba 6 del Asus: un hilo, un solo objeto hilo
+
+El volcado de hilos lo dijo a la primera: el hilo del arranque esperaba,
+sin plazo, a «un suceso de aviso» en una dirección redonda (…8000h), y uno
+de los tres hilos del driver no contestaba a «dime dónde estás». En el
+driver (+1A33CB0h): para parar un hilo suyo pone una marca, le avisa con un
+suceso y **espera a su objeto hilo**, que el propio hilo guardó leyéndolo
+por `GS:188h` (`KeGetCurrentThread` es una macro: no llama a nadie). Aquí
+cada hilo del driver tenía dos «objetos hilo»: la página de `GS:188h` (a
+ceros: por eso parecía un suceso de aviso sin señalar) y otro nuestro, que
+era el que se señalaba al acabar. El hilo acababa (por eso no contestaba) y
+nadie señalaba el objeto que esperaba el arranque.
+
+Ahora cada hilo tiene **un solo objeto hilo**, la página de `GS:188h`, con
+su cabecera de objeto de la clase «hilo»: es lo que dan
+`KeGetCurrentThread`, el asa de `PsCreateSystemThread` y
+`ObReferenceObjectByHandle`, y lo que se señala cuando el hilo acaba. El
+volcado dice además los hilos que ya han acabado. (La cuenta de llamadas
+durante la espera, unas 1400 por segundo, era lo que parecía: la rutina de
+interrupción, a la que se llama cada milisegundo, y dos veces por segundo
+un reloj del driver con su DPC y su trabajo en cola.)
+
 ### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
 
 `Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
@@ -13341,7 +13363,8 @@ misma con el ACPI de la tarjeta, tras el resultado de la primera; y
 `WDDM-NVIDIA-3/`, con los hijos de ACPI como los da Windows, tras el de la
 segunda; `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`; y
 `WDDM-NVIDIA-5/`, con un solo procesador de verdad, con la que arrancó; y
-`WDDM-NVIDIA-6/`, que dice dónde está cada hilo si no para): Hispa-64 desde la
+`WDDM-NVIDIA-6/`, que dice dónde está cada hilo si no para; y
+`WDDM-NVIDIA-7/`, con un solo objeto hilo por hilo, para que pare): Hispa-64 desde la
 memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
 (prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
 **solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
