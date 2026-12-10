@@ -281,6 +281,10 @@ static int original_valido(const char *o)
 			return 0;
 	if (o[0] == '/')
 		return 1;	/* (el anfitrión: las pruebas) */
+#ifndef OFI_PENTIUM
+	if (o[0] != '\\' && !strchr(o, ':'))
+		return 1;	/* (el anfitrión: una ruta relativa, ya sin «..») */
+#endif
 	if (!((o[0] >= 'A' && o[0] <= 'Z') || (o[0] >= 'a' && o[0] <= 'z')) || o[1] != ':' || o[2] != '\\')
 		return 0;
 	resto = o + 2;
