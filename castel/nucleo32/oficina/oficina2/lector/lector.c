@@ -1445,7 +1445,11 @@ static void guarda_form(const char *r)
 	if (so_renombra(tmp, r)) {
 		so_borra(r);
 		if (so_renombra(tmp, r)) {
-			avisa("No se ha podido guardar en %s", r);
+			/* (revisión 10/12/2026) lo guardado no se pierde: se dice
+			 * dónde está (antes solo «no se ha podido», y el .guardando
+			 * se quedaba sin que nadie lo supiera) */
+			avisa("No se ha podido poner el nombre %s. Lo guardado está en %s: cámbiele el nombre", sin_carpeta(r), tmp);
+			dice("lector: no se puede renombrar %s a %s: se queda", tmp, r);
 			return;
 		}
 	}
