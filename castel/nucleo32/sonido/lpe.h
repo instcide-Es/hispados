@@ -44,7 +44,8 @@ void lpe_paso_fin(void);
 #define LPE_P_SOF_CORRER 62
 #define LPE_P_SOF_TOPOLOGIA 63
 #define LPE_P_SOF_FLUJO 64
-int sof_firmware(void);			/* los octetos de \FIRMWARE\SOF-BYT.RI, o 0 si no está o no vale */
+int sof_firmware(void);			/* los octetos de SOF-BYT.RI, o 0 si no está, no vale o su suma no es la conocida */
+int sof_rechazado(void);		/* había fichero, pero su suma SHA-256 no es la conocida: no se ha cargado */
 int sof_arranca(int ssp, u32 anillo_fis, u8 *tabla, u32 tabla_fis);	/* 1: cargado, en marcha y con su tubería */
 int sof_empezar(void);			/* el flujo en marcha: el DSP lee el anillo */
 u32 sof_posicion(void);
@@ -58,6 +59,8 @@ void lpe_bar_escribe(u32 off, u32 v);
 u64 lpe_us(void);
 void lpe_espera_us(u32 us);
 int lpe_archivo(const char *ruta, void *d, u32 cabe);	/* los octetos leídos, o -1 */
+int lpe_hay_cuentas(void);		/* ¿hay (o hubo) cuentas de usuario? (USUARIOS.* en la lista de \HISPA) */
+void lpe_sha256(const void *d, u32 n, u8 r[32]);
 
 /* ---- rt5640.c ---- */
 int rt_lee(u8 reg, u16 *v);
@@ -92,6 +95,7 @@ int sim_archivo(const char *nombre, char *d, u32 n, int escribir);
 u32 sim_bar_lee(u32 off);		/* (SONIDO-SOF) la zona del LPE con su DSP de mentira (tests/sonido/dsp_sim.c) */
 void sim_bar_escribe(u32 off, u32 v);
 int sim_archivo_ruta(const char *ruta, void *d, u32 cabe);	/* lee (los octetos, o -1) o escribe (0 si va) */
+int sim_hay_cuentas(void);
 void sim_clavado(void);			/* el equipo, clavado a propósito (lpe_clava) */
 #endif
 

@@ -71,7 +71,7 @@
  * (SONIDO-SOF, 09/12/2026) EL CAMINO BUENO ES CON FIRMWARE. Lo de arriba (el
  * SSP y el DMA a mano, con el DSP parado) no llegó a sonar en el Acer One 10
  * en las memorias Sonido-2 a 6: ese DMA es del DSP y se para tras su primera
- * vuelta. Si está \FIRMWARE\SOF-BYT.RI (el firmware libre Sound Open
+ * vuelta. Si está \HISPA\FIRMWARE\SOF-BYT.RI (el firmware libre Sound Open
  * Firmware), tras encender el códec se carga en el DSP y es él quien lleva
  * el SSP y el DMA (sof.c; con_sof() aquí). Lo de arriba queda para cuando no
  * está el fichero. SONIDO.INI: lpe_sof=0 (no usar SOF), sof_tono=1.
@@ -81,6 +81,7 @@
 #else
 #include "sonido.h"
 #include "lpe.h"
+#include "cripto.h"
 #endif
 
 /* ---- las zonas de registros ---- */
@@ -516,6 +517,46 @@ int lpe_archivo(const char *ruta, void *d, u32 cabe)
 	return h_lee_archivo(ruta, d, cabe);
 #endif
 }
+
+/* (auditoría 10/12/2026, C1; SB-4) ¿hay (o hubo) cuentas de usuario? Como
+ * WIFI.BIN y BT.BIN: se mira en la LISTA de \HISPA (abrir USUARIOS.TXT no
+ * vale: con cuentas es un secreto y la zona protegida se lo niega a todos,
+ * como si no estuviera). USUARIOS.TXT, .NUE, .LOG o .ROT: las mismas señales
+ * de «hubo cuentas» que Cuentas. Con cuentas, sof.c solo mira \HISPA\FIRMWARE */
+int lpe_hay_cuentas(void)
+{
+#ifdef LPE_SIM
+	return sim_hay_cuentas();
+#else
+	struct {
+		char nombre[13];
+		u8 atributos;
+		u16 reservado;
+		u32 tam;
+		u16 fecha, hora;
+		u32 cluster, libre;
+	} e;
+	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	int hay = 0, j;
+
+	if (ES_ERROR(m))
+		return 0;
+	while (!hay && sc(SC_ENTRADA, m, (u32)&e, 0) == 1) {
+		e.nombre[12] = 0;
+		for (j = 0; e.nombre[j]; j++)
+			if (e.nombre[j] >= 'a' && e.nombre[j] <= 'z')
+				e.nombre[j] -= 32;
+		if (!strcmp(e.nombre, "USUARIOS.TXT") || !strcmp(e.nombre, "USUARIOS.NUE") || !strcmp(e.nombre, "USUARIOS.LOG") || !strcmp(e.nombre, "USUARIOS.ROT"))
+			hay = 1;
+	}
+	sc(SC_CERRAR, m, 0, 0);
+	return hay;
+#endif
+}
+
+#ifndef LPE_SIM
+void lpe_sha256(const void *d, u32 n, u8 r[32]) { sha256(d, n, r); }
+#endif
 
 /* ---- el SSP ---- */
 #define S(o) (puerto * 0x1000 + (o))
@@ -1659,13 +1700,14 @@ int lpe_buscar(struct tarjeta *t)
 	lpe_apunta("patillas (GPSUS): la del códec %08Xh = %08Xh; las del AMCR: %08Xh = %08Xh y %08Xh = %08Xh", ficha.pad_int,
 		   ficha.pad_int ? LEE(Z_SUS, ficha.pad_int & 0xFFF) : 0, ficha.am_pad[0], ficha.am_pad[0] ? LEE(Z_SUS, ficha.am_pad[0] & 0xFFF) : 0,
 		   ficha.am_pad[1], ficha.am_pad[1] ? LEE(Z_SUS, ficha.am_pad[1] & 0xFFF) : 0);
-	/* (SONIDO-SOF) con el firmware libre SOF (\FIRMWARE\SOF-BYT.RI), el SSP y
+	/* (SONIDO-SOF) con el firmware libre SOF (\HISPA\FIRMWARE\SOF-BYT.RI), el SSP y
 	 * el DMA los lleva el DSP, como en Linux: es el camino bueno. Sin el
 	 * fichero (o con «lpe_sof=0» en SONIDO.INI), lo de antes: a mano */
 	if (!ini_n("lpe_sof", 1))
 		lpe_apunta("SOF: «lpe_sof=0» en SONIDO.INI: sin firmware, el SSP y el DMA a mano");
 	else if (!sof_firmware())
-		lpe_apunta("SOF: no está el firmware (SOF-BYT.RI en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE): sin él, el SSP y el DMA a mano (en el Acer One 10 no llega a sonar)");
+		lpe_apunta(sof_rechazado() ? "SOF: el SOF-BYT.RI que hay no es el conocido (su suma SHA-256 no coincide) y no se carga: sin firmware, el SSP y el DMA a mano (en el Acer One 10 no llega a sonar)" :
+			   "SOF: no está el firmware (SOF-BYT.RI en \\HISPA\\FIRMWARE; sin cuentas de usuario, también en X:\\FIRMWARE y \\FIRMWARE): sin él, el SSP y el DMA a mano (en el Acer One 10 no llega a sonar)");
 	else {
 		char q[80];
 
@@ -1912,7 +1954,9 @@ int lpe_buscar(struct tarjeta *t)
 		else if (fuera_de_plazo())
 			error_("el sonido tarda demasiado en arrancar (más de 45 s): se deja (mire SONIDO.LOG)");
 		else
-			error_(sof_firmware() ? "el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)" : "falta el firmware SOF del LPE (SOF-BYT.RI en \\FIRMWARE): sin él no suena");
+			error_(sof_firmware() ? "el DMA del LPE no da vueltas en ningún modo (mire SONIDO.LOG)" :
+			       sof_rechazado() ? "el SOF-BYT.RI que hay no es el firmware conocido (su suma no coincide)" :
+			       "falta el firmware SOF del LPE (SOF-BYT.RI en \\HISPA\\FIRMWARE): sin él no suena");
 		rt5640_apaga();
 		return 0;
 	}

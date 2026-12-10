@@ -38,7 +38,7 @@ for e in acer lento ram separa separa2 separa4 alreves sindma sincodec otrocodec
 done
 # ---- (SONIDO-SOF) con el firmware libre SOF en el DSP (sof.c), contra el DSP de mentira (tests/sonido/dsp_sim.c) ----
 # «sofreal» lee, si está, el fichero de verdad (SOF_RI=.../sof-byt.ri: no va en el repositorio); si no, el de mentira
-for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin; do
+for e in sof sofreal sofcae sofmuere sofquieto sofno sofi2s sofroto sofsin sofsuma sofcuentas sofusb sofsis; do
   mkdir -p $X/d-$e
   LPE_SIM_DIR=$X/d-$e $R/build/lpe_sim $e > $X/$e.txt 2>&1
   if grep -q "^prueba: 0 fallos$" $X/$e.txt && ! grep -q "^prueba: MAL" $X/$e.txt; then
@@ -55,6 +55,31 @@ S=$X/sofno.txt
 mira "(SONIDO-SOF) el firmware que no arranca: se dice, con los registros, y el DSP queda en reinicio" "^SOF: el firmware no dice «listo» en 3 segundos" "^NO VA: el firmware SOF no arranca en el DSP del LPE"
 S=$X/sofroto.txt
 mira "(SONIDO-SOF) el fichero que no es un firmware de SOF no se carga: lo de antes (a mano)" "^SOF: .*SOF-BYT.RI (.*) no vale: no es un firmware de SOF" "^EN MARCHA: SSP0, DMA con el anillo en "
+# (auditoría 10/12/2026, C1) el firmware corre en un DSP con DMA a toda la memoria: solo el conocido (SHA-256), y con cuentas solo de \HISPA\FIRMWARE
+S=$X/sofsuma.txt
+mira "(C1) un SOF-BYT.RI bien hecho pero que no es el conocido (otra suma SHA-256) NO se carga, y se dice con su suma: lo de antes (a mano)" \
+  "^SOF: .HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos) NO SE CARGA: su suma SHA-256 ([0-9a-f]\{64\}) no es la del sof-byt.ri 2.2 del proyecto SOF (48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12)" \
+  "^SOF: el SOF-BYT.RI que hay no es el conocido (su suma SHA-256 no coincide) y no se carga" "^EN MARCHA: SSP0, DMA con el anillo en " \
+  "^prueba: BIEN: (C1) el fichero que no es el conocido (otra suma SHA-256): al DSP no se le escribe NADA"
+if ! grep -q "^SOF: el firmware, en \|^SOF: el DSP, fuera del reinicio" $S; then ok "(C1) (y ni se analiza ni se toca el DSP)"; else ko "(C1) con la suma mala ha seguido: $(grep -m1 '^SOF: el firmware, en \|^SOF: el DSP' $S)"; fi
+S=$X/sofcuentas.txt
+mira "(C1) con cuentas de usuario, el SOF-BYT.RI de la memoria USB (X:\\FIRMWARE) ni se mira, aunque sea el bueno: solo \\HISPA\\FIRMWARE" \
+  "^SOF: hay cuentas de usuario: el firmware solo se mira en .HISPA.FIRMWARE de la unidad del sistema" "^SOF: no está el firmware (SOF-BYT.RI en .HISPA.FIRMWARE" \
+  "^prueba: BIEN: (C1) con cuentas, el fichero de la memoria USB (X:.FIRMWARE) ni se mira: al DSP no se le escribe NADA"
+S=$X/sofusb.txt
+mira "(C1) sin cuentas (la memoria de prueba), el de X:\\FIRMWARE se carga como hasta ahora, con la suma comprobada" "^SOF: el firmware, en X:.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
+S=$X/sofsis.txt
+mira "(C1) con cuentas, el de \\HISPA\\FIRMWARE (la zona protegida) se carga" "^SOF: hay cuentas de usuario" "^SOF: el firmware, en .HISPA.FIRMWARE.SOF-BYT.RI (8960 octetos; la suma SHA-256 es la conocida)$" "^EN MARCHA: SSP0, con el firmware SOF 2.2.0"
+# la suma que lleva SONIDO.BIN es la de tools/firmware_sof.sh
+if grep -q "^SUMA=48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12$" $R/tools/firmware_sof.sh &&
+   [ "$(grep -A1 '^static const u8 suma_sof_22' $R/castel/nucleo32/sonido/sof.c | grep -o '0x[0-9a-f][0-9a-f]' | tr -d '\n' | sed 's/0x//g')" = 48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12 ]; then
+  ok "(C1) la suma que lleva sof.c es la de tools/firmware_sof.sh (48b632b2...bcb12)"
+else ko "(C1) la suma de sof.c no es la de tools/firmware_sof.sh"; fi
+# tools/firmware_sof.sh: lo bajado que no da la suma se BORRA (y no queda el .RI que hubiera de antes); sin red: de un fichero
+mkdir -p $X/baja/FIRMWARE; echo "no soy el firmware" > $X/baja/otro.ri; echo viejo > $X/baja/FIRMWARE/SOF-BYT.RI
+if ! FIRMWARE_SOF_URL=file://$X/baja/otro.ri bash $R/tools/firmware_sof.sh $X/baja > $X/baja.txt 2>&1 && [ -z "$(ls $X/baja/FIRMWARE)" ] && grep -q "se ha BORRADO" $X/baja.txt; then
+  ok "(C1) tools/firmware_sof.sh: lo bajado que no da la suma conocida se borra, sale con error y no queda ningún SOF-BYT.RI en la carpeta"
+else ko "(C1) tools/firmware_sof.sh deja un fichero con la suma mala: $(ls $X/baja/FIRMWARE | tr '\n' ' ') $(tail -1 $X/baja.txt)"; fi
 S=$X/acer.txt
 mira "el Acer de mentira: el LPE a D0, el reloj del códec, el SSP0 medido (96000 entradas por segundo: 25 MHz, una muestra por entrada) y el DMA dando vueltas a la DRAM con la lista enlazada" \
   "^LPE: estaba dormido: a D0" "^PMC: .* forzado a 19,2 MHz (ahora 5h)$" "^SSP0: reloj de 25000000 Hz; cada entrada de la cola es una muestra$" \
@@ -76,7 +101,7 @@ mira "(SONIDO-6) el DMA que se para tras cada vuelta y solo vuelve parándolo y 
   "^ESCALERA 5 (parar el canal y arrancarlo otra vez desde el principio): la lectura, de [0-9]* a [0-9]* del anillo: SE MUEVE" \
   "^EN MARCHA: SSP0, DMA con el anillo en la memoria del equipo y recarga reanimada, handshake 1$" "^PRUEBA: un tono largo por el DMA"
 S=$X/sindma.txt
-mira "sin DMA que dé vueltas (y sin el firmware SOF): lo dice (falta el firmware), con los registros, y no se queda a medias" "^NO VA: falta el firmware SOF del LPE (SOF-BYT.RI en .FIRMWARE): sin él no suena" "^FOTO del DMA (al no ir): SAR "
+mira "sin DMA que dé vueltas (y sin el firmware SOF): lo dice (falta el firmware), con los registros, y no se queda a medias" "^NO VA: falta el firmware SOF del LPE (SOF-BYT.RI en .HISPA.FIRMWARE): sin él no suena" "^FOTO del DMA (al no ir): SAR "
 S=$X/prueba.txt
 mira "con lpe_prueba=1 (la memoria de prueba): 1 y 2 pitidos por el SSP0 (altavoces, auriculares), 3 y 4 por el SSP2" \
   "^PRUEBA: 1 pitido(s) por el SSP0 y los ALTAVOCES$" "^PRUEBA: 2 pitido(s) por el SSP0 y los AURICULARES$" "^PRUEBA: 3 pitido(s) por el SSP2 y los ALTAVOCES$" \

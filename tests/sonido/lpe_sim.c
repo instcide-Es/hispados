@@ -104,13 +104,22 @@ void sim_clavado(void)
 	exit(77);
 }
 
-/* (SONIDO-SOF) el firmware SOF: el servicio lo busca en X:\FIRMWARE, \FIRMWARE y \HISPA\FIRMWARE; aquí solo está en la tercera (SOF-BYT.RI en LPE_SIM_DIR) */
+/* (SONIDO-SOF) el firmware SOF: el servicio lo busca en \HISPA\FIRMWARE y, sin cuentas de usuario, también en X:\FIRMWARE y \FIRMWARE;
+ * aquí está en una sola carpeta (SOF-BYT.RI en LPE_SIM_DIR): \HISPA\FIRMWARE, o la memoria USB (X:\FIRMWARE) en «sofusb» y «sofcuentas» */
+static const char *fw_carpeta = "\\HISPA\\FIRMWARE\\";
+static int hay_cuentas;
 int sim_archivo_ruta(const char *ruta, void *d, u32 cabe)
 {
-	if (strncmp(ruta, "\\HISPA\\FIRMWARE\\", 16))
+	size_t n = strlen(fw_carpeta);
+
+	if (strncmp(ruta, fw_carpeta, n))
 		return -1;
-	return sim_archivo(ruta + 16, d, cabe, 0);
+	return sim_archivo(ruta + n, d, cabe, 0);
 }
+int sim_hay_cuentas(void) { return hay_cuentas; }
+/* (auditoría 10/12/2026, C1) la suma del fichero: la SHA-256 de verdad de SONIDO.BIN (hispac/cripto.c) */
+void sha256(const void *d, u32 n, u8 r[32]);
+void lpe_sha256(const void *d, u32 n, u8 r[32]) { sha256(d, n, r); }
 
 /* ---- la memoria ---- */
 static u8 dram[ANILLO], dram_l[4096], ram[ANILLO], ram_l[4096];
@@ -485,7 +494,14 @@ static void pasa(struct tarjeta *t, u32 us)
  *   sofno     no dice «listo» nunca: no va (y por qué), con el DSP parado otra vez
  *   sofi2s    dice que no a la configuración del I2S: no va
  *   sofroto   el fichero no vale (sin la marca): como si no estuviera (el camino sin firmware)
- *   sofsin    «lpe_sof=0» en SONIDO.INI: el camino sin firmware aunque esté el fichero */
+ *   sofsin    «lpe_sof=0» en SONIDO.INI: el camino sin firmware aunque esté el fichero
+ * (auditoría 10/12/2026, C1: el firmware corre en un DSP con DMA a toda la memoria)
+ *   sofsuma    un fichero bien hecho pero que NO es el conocido (otra suma SHA-256): no se carga, y se dice
+ *   sofcuentas con cuentas de usuario y el fichero (bueno) solo en la memoria USB (X:\FIRMWARE): ni se mira
+ *   sofusb     sin cuentas (la memoria de prueba) y el fichero en X:\FIRMWARE: se carga, como siempre
+ *   sofsis     con cuentas y el fichero en \HISPA\FIRMWARE: se carga
+ * La suma buena es la del sof-byt.ri 2.2 de verdad (la prueba «sofreal» con SOF_RI); el fichero de mentira
+ * de las demás solo vale porque aquí (LPE_SIM) se da su suma por conocida (sof_suma_prueba) */
 extern int dsp_modo, dsp_mal, dsp_cargas, dsp_mensajes, dsp_arranques, dsp_pico;
 extern double dsp_leido;
 extern u32 dsp_i2s[8];
@@ -493,7 +509,9 @@ u32 dsp_fichero(u8 *d, int roto);
 int dsp_cargado_bien(void);
 int dsp_parado(void);
 int dsp_sonando(void);
-static int sof_espera = 1;
+extern u8 sof_suma_prueba[32];
+extern int sof_suma_prueba_hay;
+static int sof_espera = 1, sof_real;
 
 static void sof_prepara(const char *e)
 {
@@ -505,7 +523,16 @@ static void sof_prepara(const char *e)
 	if (!strcmp(e, "sofreal") && real && (a = fopen(real, "rb"))) {
 		n = (u32)fread(f, 1, sizeof f, a);
 		fclose(a);
+		sof_real = 1;	/* (el de verdad: tiene que valer con la suma que lleva SONIDO.BIN, sin ayuda) */
 	}
+	if (!sof_real && strcmp(e, "sofsuma")) {
+		sha256(f, n, sof_suma_prueba);
+		sof_suma_prueba_hay = 1;
+	}
+	if (!strcmp(e, "sofcuentas") || !strcmp(e, "sofsis"))
+		hay_cuentas = 1;
+	if (!strcmp(e, "sofcuentas") || !strcmp(e, "sofusb"))
+		fw_carpeta = "X:\\FIRMWARE\\";
 	sim_archivo("SOF-BYT.RI", (char *)f, n, 1);
 	strcpy(ini_texto, "sof_tono=1\r\n");
 	if (!strcmp(e, "sofcae"))
@@ -671,8 +698,12 @@ int main(int argc, char **argv)
 	printf("tiempos: lpe_buscar ha tardado %.1f s; las interrupciones, tapadas %d veces, %.2f ms la que más\n", ahora / 1e6, tapadas, tapado_max / 1000);
 	mira(tapado_max < 10000, "las interrupciones no están tapadas nunca más de 10 ms seguidos (un tic del reloj)");
 	mira(ahora < 50e6, "lpe_buscar acaba dentro de su plazo (45 s, y lo que dure el último paso)");
-	if (!strncmp(e, "sof", 3) && strcmp(e, "sofroto") && strcmp(e, "sofsin"))
+	if (!strncmp(e, "sof", 3) && strcmp(e, "sofroto") && strcmp(e, "sofsin") && strcmp(e, "sofsuma") && strcmp(e, "sofcuentas"))
 		return sof_mira(e, &t, r);
+	if (!strcmp(e, "sofroto") || !strcmp(e, "sofsuma") || !strcmp(e, "sofcuentas"))
+		mira(dsp_cargas == 0 && shim[0] == 0x7, !strcmp(e, "sofroto") ? "el fichero que no vale: al DSP no se le escribe nada (sigue parado y en reinicio)" :
+		     !strcmp(e, "sofsuma") ? "(C1) el fichero que no es el conocido (otra suma SHA-256): al DSP no se le escribe NADA (sigue parado y en reinicio)" :
+		     "(C1) con cuentas, el fichero de la memoria USB (X:\\FIRMWARE) ni se mira: al DSP no se le escribe NADA");
 	if (!strcmp(e, "i2cmuere"))
 		mira(i2c_fallidas == 3, "el códec que deja de contestar: a las 3 transferencias fallidas ya no se le habla");
 	if (!strcmp(e, "sefrena")) {

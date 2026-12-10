@@ -163,6 +163,26 @@ int formatear(char *d, int cabe, const char *p, ...)
 	va_end(va);
 	return n;
 }
+/* (auditoría 10/12/2026, C1) sin cuentas (se lee de «X:»); la suma, la de sha256sum: aquí el fichero es el de verdad
+ * y tiene que valer con la suma que lleva sof.c */
+int lpe_hay_cuentas(void) { return 0; }
+void lpe_sha256(const void *d, u32 n, u8 r[32])
+{
+	char orden[600], hex[80] = "";
+	FILE *f;
+	unsigned v;
+	int k;
+
+	(void)d, (void)n;
+	memset(r, 0, 32);
+	snprintf(orden, sizeof orden, "sha256sum -- '%s'", fichero);
+	if (!(f = popen(orden, "r")))
+		return;
+	if (fgets(hex, sizeof hex, f))
+		for (k = 0; k < 32 && sscanf(hex + 2 * k, "%2x", &v) == 1; k++)
+			r[k] = (u8)v;
+	pclose(f);
+}
 int lpe_archivo(const char *ruta, void *d, u32 cabe)
 {
 	FILE *f;

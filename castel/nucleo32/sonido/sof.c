@@ -9,8 +9,10 @@
  * el que lleva su SSP y su DMA (como en Linux, donde estas tabletas suenan
  * así); aquí solo se hace lo que hace el anfitrión:
  *
- *  1. el fichero del firmware (\FIRMWARE\SOF-BYT.RI; el usuario lo pone: no
- *     va dentro de Hispa-Pentium): su manifiesto extendido («XMan»), la
+ *  1. el fichero del firmware (\HISPA\FIRMWARE\SOF-BYT.RI, o \FIRMWARE de la
+ *     memoria de prueba si no hay cuentas; el usuario lo pone: no va dentro
+ *     de Hispa-Pentium; solo se carga si su suma SHA-256 es la del
+ *     sof-byt.ri 2.2 conocido): su manifiesto extendido («XMan»), la
  *     cabecera «Reef», los módulos y sus bloques, cada uno con el sitio de
  *     la IRAM o de la DRAM del DSP al que va;
  *  2. el DSP: reinicio y parado (RST + STALL del CSR del SHIM), FUERA DEL
@@ -189,34 +191,102 @@ static u32 bloques(int poner, char *por_que, int cabe)
 	return total;
 }
 
+/* (auditoría 10/12/2026, C1; la norma SB-4 del 03/12, como WIFI.BIN, BT.BIN
+ * y semilla.cas) El firmware corre DENTRO del DSP, y ese DSP tiene un DMA
+ * que llega a toda la memoria física del equipo (Bay Trail no tiene IOMMU):
+ * quien pone el fichero, escribe en el núcleo. Por eso:
+ *  - con cuentas de usuario, solo se mira \HISPA\FIRMWARE de la unidad del
+ *    sistema (la zona protegida: solo la escribe un administrador). X: es la
+ *    memoria USB que esté puesta, y \FIRMWARE y C:\FIRMWARE, de la raíz, los
+ *    puede hacer cualquier usuario. Sin cuentas (la memoria de prueba, o el
+ *    equipo de uno solo), también X:\FIRMWARE y \FIRMWARE, como hasta ahora;
+ *  - y SIEMPRE, esté donde esté, el fichero tiene que ser EL sof-byt.ri 2.2
+ *    que publica el proyecto SOF (el que baja tools/firmware_sof.sh), octeto
+ *    a octeto: se le hace la suma SHA-256 ANTES de mirar nada de lo que
+ *    lleva dentro; si no es la conocida, ni se analiza ni se carga, y se dice. */
+static const u8 suma_sof_22[32] = { 0x48, 0xb6, 0x32, 0xb2, 0x45, 0xdd, 0xb5, 0x2f, 0x12, 0x1b, 0x78, 0xb3, 0xfe, 0xa4, 0xfc, 0xd2,
+				    0x32, 0xbb, 0x61, 0x85, 0xf8, 0x69, 0xe7, 0xd1, 0x7d, 0xeb, 0x91, 0xae, 0xe7, 0x1b, 0xcb, 0x12 };
+#ifdef LPE_SIM
+/* solo en las pruebas del anfitrión (tests/sonido): la suma de su firmware
+ * de mentira. En SONIDO.BIN esto no existe: la única suma buena es la de arriba */
+u8 sof_suma_prueba[32];
+int sof_suma_prueba_hay;
+#endif
+static int rechazado;			/* había fichero, pero su suma no es la conocida */
+
+static const char *const sitios_todos[] = { "X:\\FIRMWARE\\SOF-BYT.RI", "\\FIRMWARE\\SOF-BYT.RI", "\\HISPA\\FIRMWARE\\SOF-BYT.RI", "C:\\FIRMWARE\\SOF-BYT.RI",
+					    "C:\\HISPA\\FIRMWARE\\SOF-BYT.RI", 0 };
+static const char *const sitios_sistema[] = { "\\HISPA\\FIRMWARE\\SOF-BYT.RI", 0 };
+
+static int suma_conocida(const u8 *s)
+{
+	u32 k, d = 0;
+
+#ifdef LPE_SIM
+	if (sof_suma_prueba_hay) {
+		for (k = 0; k < 32; k++)
+			d |= (u32)(s[k] ^ sof_suma_prueba[k]);
+		if (!d)
+			return 1;
+		d = 0;
+	}
+#endif
+	for (k = 0; k < 32; k++)
+		d |= (u32)(s[k] ^ suma_sof_22[k]);
+	return !d;
+}
+
+/* ¿había un SOF-BYT.RI que no se ha querido cargar (su suma no es la conocida)? */
+int sof_rechazado(void) { return rechazado; }
+
 /* ¿está el firmware? Lo busca y lo lee: sus octetos, o 0 */
 int sof_firmware(void)
 {
-	static const char *const sitios[] = { "X:\\FIRMWARE\\SOF-BYT.RI", "\\FIRMWARE\\SOF-BYT.RI", "\\HISPA\\FIRMWARE\\SOF-BYT.RI", "C:\\FIRMWARE\\SOF-BYT.RI",
-					      "C:\\HISPA\\FIRMWARE\\SOF-BYT.RI", 0 };
-	char q[120];
-	int k, n;
+	const char *const *sitios;
+	char q[120], hex[65];
+	u8 suma[32];
+	int k, n, j;
 
 	if (fw_n)
 		return (int)fw_n;
+	rechazado = 0;
+	if (lpe_hay_cuentas()) {
+		sitios = sitios_sistema;
+		lpe_apunta("SOF: hay cuentas de usuario: el firmware solo se mira en \\HISPA\\FIRMWARE de la unidad del sistema (no en la memoria USB ni en \\FIRMWARE)");
+	} else
+		sitios = sitios_todos;
 	for (k = 0; sitios[k]; k++) {
 		n = lpe_archivo(sitios[k], fw, FW_MAX);
 		if (n <= 0)
 			continue;
-		fw_n = (u32)n;
-		formatear(fw_ruta, sizeof fw_ruta, "%s", sitios[k]);
 		if ((u32)n >= FW_MAX) {
 			lpe_apunta("SOF: %s es demasiado grande (más de %u octetos): no se usa", sitios[k], FW_MAX);
-			fw_n = 0;
 			continue;
 		}
+		/* la suma, antes de mirar nada de dentro */
+		lpe_sha256(fw, (u32)n, suma);
+		if (!suma_conocida(suma)) {
+			for (j = 0; j < 32; j++) {
+				hex[2 * j] = "0123456789abcdef"[suma[j] >> 4];
+				hex[2 * j + 1] = "0123456789abcdef"[suma[j] & 15];
+			}
+			hex[64] = 0;
+			lpe_apunta("SOF: %s (%d octetos) NO SE CARGA: su suma SHA-256 (%s) no es la del sof-byt.ri 2.2 del proyecto SOF "
+				   "(48b632b245ddb52f121b78b3fea4fcd232bb6185f869e7d17deb91aee71bcb12). Bájelo otra vez con tools/firmware_sof.sh",
+				   sitios[k], n, hex);
+			rechazado = 1;
+			continue;
+		}
+		fw_n = (u32)n;
+		formatear(fw_ruta, sizeof fw_ruta, "%s", sitios[k]);
 		q[0] = 0;
 		if (!bloques(0, q, sizeof q)) {
 			lpe_apunta("SOF: %s (%d octetos) no vale: %s", sitios[k], n, q);
 			fw_n = 0;
 			continue;
 		}
-		lpe_apunta("SOF: el firmware, en %s (%d octetos)", sitios[k], n);
+		rechazado = 0;
+		lpe_apunta("SOF: el firmware, en %s (%d octetos; la suma SHA-256 es la conocida)", sitios[k], n);
 		return n;
 	}
 	return 0;

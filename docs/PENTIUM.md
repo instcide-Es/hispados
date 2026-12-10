@@ -15848,7 +15848,12 @@ vuelta. Ahora `SONIDO.BIN` carga en el DSP el firmware libre **Sound Open
 Firmware** (SOF 2.2, `sof-byt.ri`: BSD de 3 cláusulas y MIT; ese DSP no pide
 firma) y le habla por su IPC 3, como Linux (`nucleo32/sonido/sof.c`):
 
-- el fichero: `SOF-BYT.RI` en `X:\FIRMWARE`, `\FIRMWARE` o `\HISPA\FIRMWARE`.
+- el fichero: `SOF-BYT.RI` en `\HISPA\FIRMWARE` de la unidad del sistema; sin
+  cuentas de usuario (la memoria de prueba), también en `X:\FIRMWARE` y
+  `\FIRMWARE`. Solo se carga si su suma SHA-256 es la del `sof-byt.ri` 2.2
+  conocido (la lleva `sof.c`; se comprueba antes de mirar nada de dentro): ese
+  firmware corre en un DSP con DMA a toda la memoria del equipo, sin IOMMU
+  (auditoría del 10/12/2026, norma SB-4). Si no coincide, no se carga y se dice.
   **No va en el repositorio ni en lo publicado**: lo pone quien tiene el
   equipo (`tools/firmware_sof.sh CARPETA` lo baja de `sof-bin` con su licencia
   y comprueba su suma). Sin el fichero (o con `lpe_sof=0` en `SONIDO.INI`), lo
