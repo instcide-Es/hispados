@@ -58,6 +58,7 @@ void  nt_toma(ULONG_PTR *c);
 struct nt_hilo_dato {
     pthread_t t; int tid; const char *clase;
     volatile int irql, cpu;                     /* cpu: 0 no, 1 lo espera, 2 lo tiene */
+    volatile int acabado;                       /* el hilo ya ha acabado */
     volatile const char *espera; volatile PVOID espera_que; volatile int espera_sin_plazo; volatile unsigned long long espera_desde;
     volatile PVOID espera_vuelta;               /* la dirección del driver desde la que se llamó */
 };

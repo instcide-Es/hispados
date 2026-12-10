@@ -97,6 +97,7 @@ void nt_hilos_dice(void)
             snprintf(e, sizeof e, "ESPERA en %s%s, objeto %p, %s, desde hace %llu ms; llamado desde %s", que, obj, (void *)h->espera_que, h->espera_sin_plazo ? "SIN plazo" : "con plazo",
                      (ahora - h->espera_desde) / 10000, v ? nt_donde(v) : "?");
         }
+        if (h->acabado) { wd_di("    - %s (n.º %d): ya ha ACABADO", h->clase, h->tid); continue; }
         wd_di("    - %s (n.º %d): IRQL %d%s; %s", h->clase, h->tid, h->irql, h->cpu == 2 ? ", TIENE «el procesador»" : "", e);
         if (con_foto && !pthread_equal(h->t, pthread_self())) {
             foto_hecha = 0;
@@ -160,16 +161,17 @@ static int vig_paso(greg_t *g)
     return 1;
 }
 
+static __thread unsigned char *bloque_dado;            /* el bloque de GS ya hecho para este hilo (los que crea el driver) */
+static unsigned char *hilo_bloque(void);
 void nt_hilo_prepara(void)
 {
     /* Lo que el código de un driver lee por GS sin llamar a nadie: el
      * hilo actual (GS:188h), el número de procesador (GS:184h), el propio
      * bloque (GS:18h) y el del procesador (GS:20h). Está en wdm.h. */
     hilo_apunta();
-    unsigned char *b = mmap(NULL, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (b == MAP_FAILED) wd_muere("sin memoria para el bloque del procesador");
-    uint64_t yo = (uint64_t)(uintptr_t)b, prcb = yo + 0x180, hilo = yo + 0x8000;
-    memcpy(b + 0x18, &yo, 8); memcpy(b + 0x20, &prcb, 8); memcpy(b + 0x188, &hilo, 8);
+    unsigned char *b = bloque_dado ? bloque_dado : hilo_bloque();
+    if (!b) wd_muere("sin memoria para el bloque del procesador");
+    uint64_t yo = (uint64_t)(uintptr_t)b;
     nt_vigila(b + 0x8000, 0x8000, "el hilo (KTHREAD)");
     if (wd_vigila > 1) nt_vigila(b, 0x8000, "el bloque del procesador (KPCR; el KPRCB, en +180h)");
 #ifdef SYS_arch_prctl
@@ -304,14 +306,32 @@ wd_di("  el hilo: %s, con el IRQL en %u", getpid() == (pid_t)syscall(SYS_gettid)
 /* ---- sucesos, hilos y esperas: un cerrojo y una condición para todos ---- */
 pthread_mutex_t ob_m = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t ob_c;
-struct hilo { CABECERA c; pthread_t t; MS void (*rutina)(PVOID); PVOID ctx; };
-static __thread struct hilo *este_hilo;
-/* el hilo de ahora, como «objeto» (para los mutantes y PsGetCurrentThreadId): el
- * del driver si lo es; si no, el bloque de mentira que hay en GS:188h */
+/* Cada hilo tiene UN solo «objeto hilo» (KTHREAD): el que el driver lee por GS:188h sin llamar a nadie, que es también
+ * el que dan KeGetCurrentThread y ObReferenceObjectByHandle con el asa de PsCreateSystemThread, y el que se señala
+ * cuando el hilo acaba. Empieza por una cabecera de objeto de la clase «hilo», como en Windows: se puede esperar a que
+ * acabe. (Visto en el Asus GL553V: el driver de NVIDIA guarda el hilo leído por GS y, para pararlo, le avisa y espera
+ * a ese objeto; aquí el que se señalaba al acabar era OTRO, uno nuestro, y StopDevice no volvía nunca.) */
+struct hilo { unsigned char *bloque; pthread_t t; MS void (*rutina)(PVOID); PVOID ctx; };
 PVOID nt_hilo_actual(void)
 {
-    if (este_hilo) return este_hilo;
     PVOID h; __asm__ volatile("mov %%gs:0x188, %0" : "=r"(h)); return h;
+}
+/* el bloque de GS de un hilo (KPCR de mentira): en +8000h, su objeto hilo */
+static unsigned char *hilo_bloque(void)
+{
+    unsigned char *b = mmap(NULL, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (b == MAP_FAILED) return NULL;
+    uint64_t yo = (uint64_t)(uintptr_t)b, prcb = yo + 0x180, hilo = yo + 0x8000;
+    memcpy(b + 0x18, &yo, 8); memcpy(b + 0x20, &prcb, 8); memcpy(b + 0x188, &hilo, 8);
+    ((CABECERA *)(b + 0x8000))->Type = T_HILO;
+    return b;
+}
+/* el hilo acaba: su objeto queda señalado (quien esperaba a que acabase, sigue) */
+static void hilo_acabado(void)
+{
+    CABECERA *c = nt_hilo_actual();
+    if (nt_yo) nt_yo->acabado = 1;
+    pthread_mutex_lock(&ob_m); c->SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
 }
 /* ¿está «señalado» para el que espera? (con ob_m tomado) */
 int ob_listo(CABECERA *c)
@@ -381,26 +401,27 @@ static MS void KeStallExecutionProcessor(ULONG micro)
 static void *hilo_entra(void *v)
 {
     struct hilo *h = v;
+    bloque_dado = h->bloque;
     nt_hilo_prepara(); nt_hilo_clase("un hilo del propio driver (PsCreateSystemThread)");
     h->rutina(h->ctx);
-    pthread_mutex_lock(&ob_m); h->c.SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
+    hilo_acabado();
     return NULL;
 }
-static void *hilo_entra2(void *v) { este_hilo = v; return hilo_entra(v); }
 static MS NTSTATUS PsCreateSystemThread(HANDLE *h, ULONG acceso, PVOID atr, HANDLE proc, PVOID id, MS void (*rutina)(PVOID), PVOID ctx)
 {
     struct hilo *n = calloc(1, sizeof *n);
     if (!n) return STATUS_NO_MEMORY;
-    n->c.Type = T_HILO; n->rutina = rutina; n->ctx = ctx;
+    n->rutina = rutina; n->ctx = ctx; n->bloque = hilo_bloque();
+    if (!n->bloque) { free(n); return STATUS_NO_MEMORY; }
+    PVOID objeto = n->bloque + 0x8000;                   /* el asa es el objeto mismo: su KTHREAD */
     pthread_attr_t a; pthread_attr_init(&a); pthread_attr_setstacksize(&a, 1 << 20);
-    if (pthread_create(&n->t, &a, hilo_entra2, n)) { free(n); return STATUS_UNSUCCESSFUL; }
-    *h = n; wd_traza("nt: hilo del driver %p", (void *)n);
+    if (pthread_create(&n->t, &a, hilo_entra, n)) { free(n); return STATUS_UNSUCCESSFUL; }
+    *h = objeto; wd_traza("nt: hilo del driver %p", objeto);
     return STATUS_SUCCESS;
 }
 static MS NTSTATUS PsTerminateSystemThread(NTSTATUS s)
 {
-    struct hilo *h = este_hilo;
-    if (h) { pthread_mutex_lock(&ob_m); h->c.SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); }
+    hilo_acabado();
     pthread_exit(NULL);
 }
 static MS LONG KeSetPriorityThread(PVOID hilo, LONG p) { return 8; }
@@ -741,6 +762,15 @@ static MS int pr_c(char *d, size_t n, const char *fmt, ...)
 { __builtin_ms_va_list ap; __builtin_ms_va_start(ap, fmt); int r = ms_vsnprintf(d, n, fmt, ap); __builtin_ms_va_end(ap); return r; }
 static int pr_mal;
 static void mira(int bien, const char *que) { if (!bien) { pr_mal++; wd_di("  MAL:  %s", que); } else wd_di("  bien: %s", que); }
+/* (--prueba) un hilo como los del driver de NVIDIA: guarda su objeto hilo leído por GS:188h, espera un aviso y acaba */
+static PVOID pr_hilo_gs, pr_hilo_ke; static KEVENT pr_hilo_aviso;
+static MS void pr_hilo_driver(PVOID x)
+{
+    __asm__ volatile("mov %%gs:0x188, %0" : "=r"(pr_hilo_gs));
+    pr_hilo_ke = nt_hilo_actual();
+    KeSetEvent(x, 0, 0);
+    KeWaitForSingleObject(&pr_hilo_aviso, 0, 0, 0, NULL);
+}
 int nt_prueba(void)
 {
     static const WCHAR f1[] = { '%','s','=','%','d',' ','%','0','4','X',' ','%','w','Z',' ','%','I','6','4','u',' ','%','S',0 };
@@ -799,6 +829,19 @@ int nt_prueba(void)
     mira(nt_pr_lee(h, &u, 2, buf, sizeof buf, &hace) == STATUS_OBJECT_NAME_NOT_FOUND, "el registro: un valor que no está");
     mira(nt_busca("NTOSKRNL.EXE", "KeSetEvent") && nt_busca("hal.dll", "KeStallExecutionProcessor") && !nt_busca("otra.dll", "KeSetEvent"),
          "las importaciones se dan solo de ntoskrnl.exe y HAL.dll (sin distinguir mayúsculas)");
+    {   /* parar un hilo como lo hace el driver de NVIDIA: avisarle y esperar a SU objeto hilo (el de GS:188h) */
+        KEVENT listo; KeInitializeEvent(&listo, T_AVISO, 0); KeInitializeEvent(&pr_hilo_aviso, T_AVISO, 0);
+        HANDLE asa = NULL; LONGLONG plazo = -50000000;                                   /* 5 s */
+        NTSTATUS r1 = PsCreateSystemThread(&asa, 0, NULL, NULL, NULL, pr_hilo_driver, &listo);
+        NTSTATUS r2 = r1 == STATUS_SUCCESS ? KeWaitForSingleObject(&listo, 0, 0, 0, &plazo) : -1;
+        PVOID objeto = NULL; NTSTATUS r3 = asa ? ObReferenceObjectByHandle(asa, 0, NULL, 0, &objeto, NULL) : -1;
+        LONGLONG cero = 0; NTSTATUS antes = pr_hilo_gs ? KeWaitForSingleObject(pr_hilo_gs, 0, 0, 0, &cero) : -1;
+        KeSetEvent(&pr_hilo_aviso, 0, 0);
+        NTSTATUS r4 = pr_hilo_gs ? KeWaitForSingleObject(pr_hilo_gs, 0, 0, 0, &plazo) : -1;
+        mira(r1 == STATUS_SUCCESS && r2 == STATUS_SUCCESS && r3 == STATUS_SUCCESS && pr_hilo_gs && objeto == pr_hilo_gs && pr_hilo_ke == pr_hilo_gs && pr_hilo_gs != nt_hilo_actual(),
+             "un hilo del driver: su objeto hilo es uno solo (el de GS:188h, el de KeGetCurrentThread y el del asa de PsCreateSystemThread)");
+        mira(antes == STATUS_TIMEOUT && r4 == STATUS_SUCCESS, "parar un hilo como el driver de NVIDIA: se le avisa y se espera a su objeto hilo; mientras corre no está señalado y, al acabar, sí");
+    }
     /* la arena */
     static struct maquina m; size_t tam = 8u << 20;
     m.arena = malloc(tam); m.arena_n = tam; m.trozo_seguido = 2u << 20; m.nombre = "de prueba"; maq = &m;
