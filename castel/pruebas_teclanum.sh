@@ -22,7 +22,11 @@
 #           sin Bloq Num no escribe números y con él sí;
 #        3. la reserva «numincrustado»: un teclado que no hace caso de
 #           ninguna luz escribe las letras igualmente; y «teclascrudas» deja
-#           cada informe en ARRANQUE.TXT (la memoria de prueba).
+#           cada informe en ARRANQUE.TXT (la memoria de prueba);
+#        4. (B1, auditoría del 10/12/2026) lo tecleado no queda a la vista:
+#           sin «teclascrudas», de los 12 primeros informes solo se apunta
+#           cuántos octetos traen; y en un sistema instalado, «teclascrudas»
+#           no se obedece (se dice por qué) y tampoco se apuntan.
 #
 #   B. Arrancado de la memoria (X:) sin instalar, «Programas y
 #      actualizaciones» decía «No se puede escribir en C:\HISPA\PAQUETES»
@@ -41,8 +45,9 @@ rm -f $X/redir$n $X/vivo$n $X/$n.mlog
 # (el PID exacto de usbmando.py, el que se lanza aquí: se para ese y nada más)
 USBMANDO_LOG=$X/$n.mlog USBMANDO_VE=$X/vivo$n python3 -I $AQUI/../tests/tools/usbmando.py $X/redir$n $perfil "$@" > $X/$n.err 2>&1 &
 mp=$!
+# (con TN_USB=imagen, esa imagen es una memoria USB, en su EHCI: la memoria de prueba)
 env SERIE_VIVA=$X/vivo$n MODULOS= MAQUINA=pc,i8042=off ARRANQUE="$arr" ${TN_DISCO:+ESCRIBE=1 DISCO=$TN_DISCO} \
-  QEMU_MAS="-device qemu-xhci,id=u -chardev socket,id=rd,path=$X/redir$n,server=on,wait=off -device usb-redir,chardev=rd,bus=u.0" \
+  QEMU_MAS="-device qemu-xhci,id=u -chardev socket,id=rd,path=$X/redir$n,server=on,wait=off -device usb-redir,chardev=rd,bus=u.0${TN_USB:+ -device usb-ehci,id=m -drive id=mu,file=$TN_USB,format=raw,if=none -device usb-storage,bus=m.0,drive=mu}" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 150 1 ${TN_HASTA:-eco finfin»}" ":pausa ${TN_PAUSA:-1}" > $X/$n.sal 2>&1
 # (al cerrar QEMU, el teclado de mentira acaba solo y deja su registro)
 for k in $(seq 50); do kill -0 "$mp" 2> /dev/null || break; sleep .1; done
@@ -96,23 +101,57 @@ else ko "(TECLADO-NUMÉRICO) las luces del teclado de sobremesa: $(grep "^luces"
 
 # ---- A3. la reserva («numincrustado») y los informes crudos («teclascrudas») ----
 if ! $AQUI/nucleo32/disco.sh $X/d.img 16 > $X/disco.txt 2>&1; then ko "no se puede hacer el disco: $(tail -2 $X/disco.txt)"; return; fi
-TN_DISCO=$X/d.img TN_HASTA="desconocido: finfin" TN_PAUSA=12 USBMANDO_SORDO=1 tn_teclado s acer "ordenes registro numincrustado teclascrudas" \
+cp $X/d.img $X/d0.img
+# (B1) la memoria de prueba: el sistema sin instalar en una memoria USB (X:)
+TN_USB=$X/d.img TN_HASTA="desconocido: finfin" TN_PAUSA=12 USBMANDO_SORDO=1 tn_teclado s acer "ordenes escritura=usb unidad=X registro numincrustado teclascrudas" \
   espera "1 teclado" wait 5 teclas "echo uiojklm789+" wait 1 teclas "finfin+" wait 2 teclas "salir+" wait 2 teclas "apagar+" wait 3
 S=$X/s.txt
 mira "(TECLADO-NUMÉRICO) «numincrustado»: un teclado que no hace caso de ninguna luz (manda siempre las teclas del numérico) escribe las letras igualmente con nuestro Bloq Num apagado" \
   "^usb: «numincrustado»: con Bloq Num apagado, las teclas del numérico de un teclado USB son J K L U I O 7 8 9 M" \
-  "^C:.>echo uiojklm789$" "^uiojklm789$" "desconocido: finfin "
+  "^X:.>echo uiojklm789$" "^uiojklm789$" "desconocido: finfin "
 if grep -q "^luces: .*sordo" $X/s.mlog && grep -q "^tecla: uso 5c (luces 01)$" $X/s.mlog && ! grep -q "^tecla: uso 18 " $X/s.mlog; then ok "(TECLADO-NUMÉRICO) y de verdad mandaba las del numérico (la U, el uso 5Ch: nunca el 18h)"
 else ko "(TECLADO-NUMÉRICO) el teclado sordo no ha hecho de sordo: $(grep "^luces\|uso 18\|uso 5c" $X/s.mlog | head -3 | tr '\n' ' ')"; fi
 saca $X/d.img ARRANQUE.TXT $X/arranque.txt
 tr -d '\r' < $X/arranque.txt 2> /dev/null | iconv -f CP437 -t UTF-8 > $X/arranque.u 2> /dev/null
 S=$X/arranque.u
-mira "(TECLADO-NUMÉRICO) «teclascrudas»: en ARRANQUE.TXT queda cada informe del teclado tal como llega (la U: 01 00 00 5C; y todo suelto) y las luces que se le ponen" \
+mira "(TECLADO-NUMÉRICO) «teclascrudas» en la memoria de prueba (el sistema sin instalar, en una memoria USB): en ARRANQUE.TXT queda cada informe del teclado tal como llega (la U: 01 00 00 5C; y todo suelto) y las luces que se le ponen" \
   "^usb: «teclascrudas»: todos los informes de los teclados USB y sus luces, al registro$" \
   "^usb: informe de un teclado (aparato [0-9]*, 9 octetos): 01 00 00 5C 00 00 00 00 00$" \
   "^usb: informe de un teclado (aparato [0-9]*, 9 octetos): 01 00 00 00 00 00 00 00 00$"
 k=$(grep -c "^usb: informe de un teclado" $S)
 if [ "$k" -ge 40 ]; then ok "(TECLADO-NUMÉRICO) y son todos ($k informes: sin «teclascrudas», solo los 12 primeros)"; else ko "(TECLADO-NUMÉRICO) en ARRANQUE.TXT solo hay $k informes del teclado"; fi
+
+# ---- A4. (B1, auditoría del 10/12/2026) lo tecleado no queda a la vista en ARRANQUE.TXT ----
+# tn_arranque IMAGEN: su ARRANQUE.TXT, a $X/arranque.u; k: los informes
+# apuntados sin octetos; kk: los que llevan octetos
+tn_arranque() {
+saca $1 ARRANQUE.TXT $X/arranque.txt
+tr -d '\r' < $X/arranque.txt 2> /dev/null | iconv -f CP437 -t UTF-8 > $X/arranque.u 2> /dev/null
+S=$X/arranque.u
+k=$(grep -c "^usb: informe de un teclado (aparato [0-9]*, 9 octetos)$" $S)
+kk=$(grep -c "^usb: informe de un teclado.*:" $S)
+}
+# 1. sin «teclascrudas» (lo de siempre: aquí, un disco sin instalar con «registro»)
+cp $X/d0.img $X/d1.img
+TN_DISCO=$X/d1.img TN_HASTA="desconocido: finfin" TN_PAUSA=12 tn_teclado n acer "ordenes registro" \
+  espera "1 teclado" wait 5 teclas "echo secreto+" wait 1 teclas "finfin+" wait 2 teclas "salir+" wait 2 teclas "apagar+" wait 3
+tn_arranque $X/d1.img
+if grep -q "^secreto$" $X/n.txt && [ "$k" = 12 ] && [ "$kk" = 0 ] && ! grep -q "teclascrudas" $S; then
+  ok "(TECLADO-NUMÉRICO) sin «teclascrudas», de los 12 primeros informes de un teclado USB solo queda en ARRANQUE.TXT cuántos octetos traen (12 renglones «9 octetos»): nada de lo tecleado («secreto»)"
+else ko "(TECLADO-NUMÉRICO) sin «teclascrudas», ARRANQUE.TXT lleva lo tecleado, o no lleva los 12 informes ($k sin octetos, $kk con ellos): $(grep -m2 "informe de un teclado" $S | tr '\n' ' ')"; fi
+# 2. un sistema instalado (los programas en \HISPA) arrancado con «teclascrudas»
+rm -rf $X/h; mkdir -p $X/h
+dd if=/dev/zero of=$X/inst.img bs=1M count=16 status=none; mkfs.fat -F 16 -n HISPA $X/inst.img > /dev/null
+mmd -i $X/inst.img ::HISPA && mcopy -n -i $X/d0.img '::*.BIN' $X/h/ > /dev/null 2>&1 && mcopy -i $X/inst.img $X/h/*.BIN ::HISPA/ || ko "(TECLADO-NUMÉRICO) no se puede hacer el disco del sistema instalado"
+TN_DISCO=$X/inst.img TN_HASTA="desconocido: finfin" TN_PAUSA=12 tn_teclado i acer "ordenes registro teclascrudas" \
+  espera "1 teclado" wait 5 teclas "echo secreto+" wait 1 teclas "finfin+" wait 2 teclas "salir+" wait 2 teclas "apagar+" wait 3
+tn_arranque $X/inst.img
+mira "(TECLADO-NUMÉRICO) en un sistema instalado, «teclascrudas» no se obedece, y se dice por qué (en la pantalla y en ARRANQUE.TXT)" \
+  "^usb: «teclascrudas» no se obedece: solo vale en una memoria de prueba .*: lo tecleado, también las contraseñas, quedaría a la vista en .ARRANQUE.TXT. De cada informe de un teclado USB solo se apunta cuántos octetos trae$"
+if grep -q "^secreto$" $X/i.txt && [ "$k" = 12 ] && [ "$kk" = 0 ] && ! grep -q "todos los informes de los teclados USB" $S $X/i.txt; then
+  ok "(TECLADO-NUMÉRICO) y en su ARRANQUE.TXT no queda nada de lo tecleado («secreto»): solo los 12 renglones de siempre, sin octetos"
+else ko "(TECLADO-NUMÉRICO) el sistema instalado con «teclascrudas» deja lo tecleado en ARRANQUE.TXT, o no lleva los 12 informes ($k sin octetos, $kk con ellos): $(grep -m2 "informe de un teclado" $S | tr '\n' ' ')"; fi
+if ! grep -aq "excepción\|\*\*\*" $X/s.txt $X/n.txt $X/i.txt; then ok "(TECLADO-NUMÉRICO) y el núcleo no se queja"; else ko "(TECLADO-NUMÉRICO) el núcleo se queja: $(grep -ah "excepción\|\*\*\*" $X/s.txt $X/n.txt $X/i.txt | head -2 | tr '\n' ' ')"; fi
 
 # ---- B. PAQUETES arrancado de la memoria, con un disco de otro en C: ----
 if ! $AQUI/nucleo32/disco.sh $X/pu0.img 16 panel > $X/disco.txt 2>&1; then ko "no se puede hacer la memoria: $(tail -2 $X/disco.txt)"; return; fi

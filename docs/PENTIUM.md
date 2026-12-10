@@ -15870,8 +15870,11 @@ como siempre. En el registro: «las luces van en el informe 1, con su
 identificador delante (dos octetos)».
 
 Dos palabras de la línea del cargador para las memorias de prueba:
-`teclascrudas` (todos los informes de los teclados USB y sus luces, a
-ARRANQUE.TXT; sin ella, los 12 primeros) y `numincrustado` (la reserva: con
+`teclascrudas` (todos los informes de los teclados USB, con sus octetos, y sus
+luces, a ARRANQUE.TXT; solo en una memoria de prueba —el sistema sin instalar,
+arrancado de una memoria USB—: en un sistema instalado no se obedece y se dice
+por qué; sin ella, de los 12 primeros solo cuántos octetos traen, nunca lo
+tecleado: ARRANQUE.TXT lo lee cualquiera) y `numincrustado` (la reserva: con
 nuestro Bloq Num apagado, las teclas 1 a 9 y 0 del numérico de un teclado USB
 son J K L U I O 7 8 9 M; para un teclado que no hiciera caso de la luz).
 

@@ -172,10 +172,17 @@ módulo Usbhid
 
     ; (TECLADO-NUMÉRICO) dos palabras de la línea del cargador, para las
     ; memorias de prueba:
-    ;  - «teclascrudas»: TODOS los informes de los teclados USB (hasta 3000)
-    ;    y todas las luces que se les ponen, al registro (ARRANQUE.TXT), no
-    ;    solo los 12 primeros: para ver en el equipo de verdad qué manda cada
+    ;  - «teclascrudas»: TODOS los informes de los teclados USB (hasta 3000),
+    ;    con sus octetos, y todas las luces que se les ponen, al registro
+    ;    (ARRANQUE.TXT): para ver en el equipo de verdad qué manda cada
     ;    tecla. (Lo que se teclee queda escrito: nada de contraseñas de verdad.)
+    ;    (B1, auditoría del 10/12/2026) SOLO en una memoria de prueba (el
+    ;    sistema arrancado de una memoria USB o del cargador, sin instalar):
+    ;    en un sistema instalado la palabra no hace nada y se dice por qué.
+    ;    Y sin ella, de los 12 primeros informes de cada teclado se apunta
+    ;    solo cuántos octetos traen, nunca los octetos: \ARRANQUE.TXT está en
+    ;    la raíz, lo lee cualquiera (y la visita remota), y lo primero que se
+    ;    teclea en un sistema instalado es la contraseña de entrada.
     ;  - «numincrustado»: la reserva para un portátil sin teclado numérico
     ;    aparte cuyo teclado no haga caso de la luz de Bloq Num: con nuestro
     ;    Bloq Num apagado, las teclas del numérico (los usos 59h a 62h: 1 a 9
@@ -188,8 +195,26 @@ módulo Usbhid
         palabras_miradas := cierto
         crudas := buscar(línea_del_cargador(), "teclascrudas") <> nulo
         incrustado := buscar(línea_del_cargador(), "numincrustado") <> nulo
-        si crudas entonces apunta0("usb: «teclascrudas»: todos los informes de los teclados USB y sus luces, al registro\n") fin
         si incrustado entonces apunta0("usb: «numincrustado»: con Bloq Num apagado, las teclas del numérico de un teclado USB son J K L U I O 7 8 9 M (un portátil sin teclado numérico aparte)\n") fin
+    fin
+
+    ; (B1) dónde corre el sistema, para «teclascrudas»: aún no se sabe (los
+    ; octetos no se apuntan), una memoria de prueba (sí) o instalado (nunca).
+    ; Lo dice semilla.cas en cuanto elige la unidad del sistema
+    constante SITIO_NO_SE = 0
+    constante SITIO_PRUEBA = 1
+    constante SITIO_INSTALADO = 2
+    variable crudas_sitio: nat32
+
+    público función sistema_para_crudas(de_prueba: bool)
+        mira_palabras()
+        si de_prueba entonces
+            crudas_sitio := SITIO_PRUEBA
+            si crudas entonces apunta0("usb: «teclascrudas»: todos los informes de los teclados USB y sus luces, al registro\n") fin
+        sino
+            crudas_sitio := SITIO_INSTALADO
+            si crudas entonces apunta0("usb: «teclascrudas» no se obedece: solo vale en una memoria de prueba (el sistema arrancado de una memoria USB, sin instalar) y este corre desde el disco: lo tecleado, también las contraseñas, quedaría a la vista en \\ARRANQUE.TXT. De cada informe de un teclado USB solo se apunta cuántos octetos trae\n") fin
+        fin
     fin
 
     función código_de(ref h: Hid, uso: nat32): nat32
@@ -459,21 +484,31 @@ módulo Usbhid
     variable solo_pasar: bool                   ; (pruebas) el informe se pasa a «ocho» y no se dan sus teclas
     función informe_teclado_crudo(ref h: Hid, p: puntero a byte, r: nat32)
         variable i, k, u, b: nat32
+        variable octetos: bool
         ; (solo al registro, sin escribirlo: la pantalla de texto es del que teclea)
-        si h.k_dichos < 12 o (crudas y h.k_dichos < 3000) entonces
+        ; (B1) los octetos (lo tecleado), solo con «teclascrudas» y en una
+        ; memoria de prueba; si no, de los 12 primeros, cuántos son y nada más
+        octetos := crudas y crudas_sitio = SITIO_PRUEBA
+        si h.k_dichos < 12 o (octetos y h.k_dichos < 3000) entonces
             h.k_dichos := h.k_dichos + 1
             dk[0] := h.aparato
             dk[1] := r
-            formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos):", dk)
-            apunta_solo(renglón_k)
-            i := 0
-            mientras i < r y i < 16 hacer
-                dk[0] := p[i]
-                formatear(renglón_k, 80, " %02X", dk)
+            si octetos entonces
+                registro_con_teclas := cierto
+                formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos):", dk)
                 apunta_solo(renglón_k)
-                i := i + 1
+                i := 0
+                mientras i < r y i < 16 hacer
+                    dk[0] := p[i]
+                    formatear(renglón_k, 80, " %02X", dk)
+                    apunta_solo(renglón_k)
+                    i := i + 1
+                fin
+                apunta_solo("\n")
+            sino
+                formatear(renglón_k, 80, "usb: informe de un teclado (aparato %u, %u octetos)\n", dk)
+                apunta_solo(renglón_k)
             fin
-            apunta_solo("\n")
         fin
         si no h.k_desc entonces
             si r >= 8 entonces informe_teclado(h, p) fin

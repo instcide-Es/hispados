@@ -728,15 +728,37 @@ módulo Semilla
         devolver falso
     fin
 
+    ; (B1, auditoría del 10/12/2026) ¿corre el sistema desde una memoria de
+    ; prueba? Sin instalar (los programas en la raíz, no en \HISPA) y desde
+    ; una memoria USB o desde los módulos del cargador
+    función es_memoria_de_prueba(): bool
+        si del_sistema >= MAX_UNIDADES entonces devolver falso fin
+        si no unidades[del_sistema].hay entonces devolver falso fin
+        si instalado() entonces devolver falso fin
+        si unidades[del_sistema].clase = U_MEMORIA entonces devolver cierto fin
+        devolver unidades[del_sistema].clase = U_FAT y discos[unidades[del_sistema].disco].clase = DE_USB
+    fin
+
     ; lo apuntado en el registro del arranque, a ARRANQUE.TXT, en la unidad
     ; del sistema (o donde diga elige_registro)
     variable registro_guardado: bool            ; (TRAVELMATE-2) la última vez se pudo escribir
+    variable teclas_dicho: bool
 
     función guarda_registro()
         variable m, u: nat32
         u := del_sistema
         si unidad_registro <> NINGUNA y unidades[unidad_registro].hay entonces u := unidad_registro fin
         registro_guardado := falso
+        ; (B1) un registro con lo tecleado («teclascrudas», arrancado de una
+        ; memoria de prueba) no se deja nunca en un sistema instalado (si la
+        ; memoria se quita, la unidad del sistema pasa a ser el disco)
+        si registro_con_teclas y u = del_sistema y instalado() entonces
+            si no teclas_dicho entonces
+                teclas_dicho := cierto
+                apunta0("arranque: el registro lleva lo tecleado («teclascrudas»): no se guarda en ARRANQUE.TXT del sistema instalado\n")
+            fin
+            devolver
+        fin
         m := abrir_archivo(u, "\\ARRANQUE.TXT", PARA_CREAR)
         si m < PRIMER_ERROR entonces
             escribir_archivo(m, registro, registro_largo)
@@ -1460,6 +1482,10 @@ módulo Semilla
         fin
         si buscar(línea_del_cargador(), "unidad=") <> nulo entonces pedida := opción("unidad=") fin
         elige_sistema(pedida)
+        ; (B1) «teclascrudas» (lo tecleado, al registro) solo vale en una
+        ; memoria de prueba: el sistema sin instalar, y en una memoria USB o
+        ; en los módulos del cargador (no en un disco de dentro)
+        Usbhid.sistema_para_crudas(es_memoria_de_prueba())
         ; (BAY-TRAIL) una tableta con LPSS en modo ACPI (el Acer One 10): con lo
         ; aprendido, sin ACPI (« sinacpi» a la línea); sin ello, ACPI.BIN lo
         ; aprende en este arranque (aprende_con_acpi)
