@@ -16352,6 +16352,83 @@ del I2S y el flujo no se pueden probar ahí (ese QEMU se para). **En el equipo
 de verdad está sin probar**: la memoria es `Acer-One-10/Sonido-7`. El estudio:
 `Estudios/Acer-One-10-sonido-SOF.md` (FTP).
 
+## 14 quinquequadragies. La 0.8.23: lo que se juntó y la batería (rama pentium-0823, 10/12/2026)
+
+Sobre la 0.8.22 publicada (12e1bccc). Se juntó, en este orden:
+`seg-0822` (11873a53, Claude 1: la auditoría de la 0.8.22: casilla de cada
+puerto USB, el anonimizador del informe, el aviso NTFS una vez por memoria,
+el vigilante de la RTL8139 en una red callada, PING con la entrada ARP
+caducada, el consentimiento del informe y el 307/308, las autoridades de más
+de la unidad del sistema y el tope de 4 intentos también en los
+concentradores); `seg-instalar-2` y `seg-instalar-3` (efb785fa, Claude 1:
+palabra_del_cargador, tirar lo tecleado antes de las confirmaciones, cómo
+volver, lo libre con datos, 2 TB y 4Kn; y los cuadros de Mi equipo que
+borran, formatean o reemplazan, con «No» por delante y Esc en «¿Reemplazar?»);
+`admin-tareas-rendimiento` (sección 14 quadragies); `oficina-pentium` (con
+`oficina-pentium-menus`: secciones 14 unquadragies y duoquadragies);
+`acer-teclado-numerico` (14 tresquadragies) y `acer-sonido-sof` (14
+quatuorquadragies). Los conflictos: este documento (todas añadían al final:
+juntadas en orden, con los números de sección seguidos), la lista de `SOLO`
+de `castel/pruebas.sh` (teclanum, oficina2 y retro) y `guarda_arranque` de
+`escritorio.cas` (palabra_del_cargador de seg-instalar-2 con el B1 del
+teclado).
+
+Lo de la auditoría del 10/12 que se hizo al juntar:
+
+- **El Administrador de tareas**: terminar un servicio, lo de otro usuario,
+  lo de SSH o de la consola remota o lo que está en modo administrador pide
+  el modo administrador **confirmado** (la contraseña de quien ha entrado, o
+  «Sí, dárselo» si no la tiene), no solo el tipo de cuenta; también
+  «Terminar programa» con un servicio con ventana. Lo pide una tarea del
+  núcleo aparte («Administrador de tareas», `confirma_y_termina`), con
+  `Usuario.confirma_admin_de_la_sesión` (el motivo 4, que la 157 no deja
+  pedir). La visita de la consola remota entra solo por SSH, sin la pantalla
+  ni el teclado del escritorio: el Administrador no está a su alcance.
+- **La oficina 2**: `dm_celda_editable` escribe el número con 15, 16 o 17
+  cifras (la primera que da el mismo número); `hoy_carpeta` y `ah_documentos`
+  fallan cerrado (con cuentas, nunca a `\DOCUMENT`); el `original=` de una
+  copia de recuperación se valida (ruta entera, sin «..», fuera de `\HISPA` y
+  de las carpetas de otros); y `terceros/sqlite/LEEME.txt` vuelve a tener la
+  nota de Hispa-64.
+- Las opciones nuevas de la línea del cargador (`tareastraza`,
+  `teclascrudas`, `numincrustado`), con `palabra_del_cargador`.
+- `tls/hacer.sh`: la fecha de `TLS.BIN`, en UTC (la parte tls fallaba entre
+  las 00 y las 01).
+- «Programas y actualizaciones»: la barra con el avance en octetos (al bajar
+  un paquete) se calcula por milésimas (se iba hacia el 81 % del antivirus).
+- El Navegador 0.2.10: «Usar esta como página de inicio» (INICIO.TXT de cada
+  usuario, tras NAVEGA.INI).
+- Lo que sacó la batería: la tarea que pide el modo administrador se llama
+  «Tareas» (con «Administrador de tareas» la ventanita decía «Administrador d»,
+  el nombre se corta a 15 letras); la barra por milésimas, exacta también con
+  pocos (al quitar, 3 archivos: no se veía); el grupo «Toda la Oficina» con
+  los cinco nuevos; la parte 07 con el menú Inicio nuevo (el rótulo «Hispa-Pentium
+  0.8.23» y el clic en Facturas, 20 puntos más abajo); y `original=` relativo
+  en el anfitrión (las pruebas de Presentaciones).
+
+Lo que no: la llamada 224 con 5 (el registro del arranque, `termo.cas`) se
+deja como está: lo mismo está en `\ARRANQUE.TXT`, que puede leer cualquiera
+(también la visita: `Permisos.visita_puede`), y DISPOSIT lo usa para el
+informe de un usuario normal; limitarla rompería el informe sin cerrar nada
+(sin las teclas ya, salvo `teclascrudas` en una memoria de prueba).
+
+Versiones: base 0.8.23, red 0.8.23, wifi 0.8.23, Mi equipo 0.9.15, paquetes
+1.9.8, tls 0.8.13, sonido 1.4, el Navegador 0.2.10, pintura 2.0.4, pluma
+2.0.6, cuentas 2.0.3 y compat 1.0.4; nuevos, presenta, publica, facturas,
+datos y lector 2.0. Los demás, iguales octeto a octeto a los de la 0.8.22.
+
+La batería (PC de Albinyana, 77 partes, sobre 29a076e6): 7943 bien y 11 mal,
+todos de pruebas o de cosas arregladas después y repetidas solas: 06 y 07
+(3 cada una: el rótulo y el clic del menú Inicio nuevo) dan 125/0 la 07 en el
+PC y, como root en el VPS, 07 125/0 y 06 194/0; paquetes (el grupo de la
+oficina) 123/0 en el VPS; programas (la barra) 102/0; usuarios (el nombre de
+la tarea) 181/0; oficina2 (Presentaciones con `original=` relativo; y los 2 de
+Datos porque el PC no tiene la orden `sqlite3`) 77/0 en el VPS. Esta vez
+multimedia (76/0) y sonidobt (155/0) salieron bien a la primera. Como root en
+el VPS, además: dispositivos 115/0, informe 87/0, red 86/0. Los seis arranques
+de los medios (CD y memoria; BIOS, UEFI de 64 y de 32) llegan al escritorio y
+el teclado español de la memoria del Acer va (ñ, \ y @).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
