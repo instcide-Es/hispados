@@ -480,15 +480,33 @@ static int lee_catalogo(void)
 			ui_dice("MAL: la serie del catálogo baja (%llu < %llu)", (unsigned long long)serie, (unsigned long long)vista);
 			return -1;
 		}
-		if (serie > vista) {
-			char t[32];
-
-			snprintf(t, sizeof t, "%llu\n", (unsigned long long)serie);
-			escribe_todo(SIS "/ACTUALIZA.SER", t, strlen(t));
-		}
+		if (serie > vista && escribe_serie(serie))
+			ui_dice("MAL: no se puede apuntar la serie %llu en %s (%s)", (unsigned long long)serie, SIS "/ACTUALIZA.SER", strerror(errno));
 	}
 	ui_dice("el catálogo: serie %llu; el sistema %s; %d paquetes", (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", n_paq);
 	return 0;
+}
+
+/* [B5] la serie vista, en ACTUALIZA.SER sin dejarlo nunca a medias (un corte
+ * a mitad dejaba el archivo vacío: el suelo contra la vuelta atrás, a 0):
+ * ACTUALIZA.SNU con fsync y renombrar; luego, leído otra vez. 0 bien */
+int escribe_serie(uint64_t s)
+{
+	char t[32];
+	size_t n;
+	uint8_t *d;
+	int r;
+
+	snprintf(t, sizeof t, "%llu\n", (unsigned long long)s);
+	if (escribe_todo(SIS "/ACTUALIZA.SNU", t, strlen(t)) || rename(SIS "/ACTUALIZA.SNU", SIS "/ACTUALIZA.SER"))
+		return -1;
+	sync();
+	d = lee_todo(SIS "/ACTUALIZA.SER", &n);
+	r = d && strtoull((char *)d, NULL, 10) == s ? 0 : -1;
+	free(d);
+	if (r)
+		errno = EIO;
+	return r;
 }
 
 /* [h64-aviso-actualizar] la firma (Ed25519, con la clave de la familia) y lo

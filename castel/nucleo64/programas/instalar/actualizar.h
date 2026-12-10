@@ -35,6 +35,7 @@ uint8_t *baja_mem(const char *archivo, size_t *n);
 int catalogo_de(uint8_t *cat, size_t n, const uint8_t *fir, size_t nf);
 int compara_versiones(const char *a, const char *b);
 int instalado(const char *nombre, char *ver, int cabe);
+int escribe_serie(uint64_t s);	/* [B5] ACTUALIZA.SER, atómico y comprobado */
 
 /* vigia.c */
 int vigia_principal(const char *args);

@@ -600,12 +600,9 @@ static int mira(void)
 		return 0;
 	}
 	est.serie = serie;
-	if (serie > ser_sis) {
-		char t[32];
-
-		snprintf(t, sizeof t, "%llu\n", (unsigned long long)serie);
-		escribe_todo(SIS "/ACTUALIZA.SER", t, strlen(t));
-	}
+	if (serie > ser_sis && escribe_serie(serie))
+		apunta("MAL: no se puede apuntar la serie %llu en ACTUALIZA.SER (%s): sigue la de ACTUALIZA.AVI", (unsigned long long)serie,
+		       strerror(errno));
 	apunta("el catálogo, con su firma buena (Ed25519, %s): serie %llu; el sistema %s; %d paquetes", nombre_clave,
 	       (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", n_paq);
 	k = pendientes(lista, sizeof lista, texto, sizeof texto);
