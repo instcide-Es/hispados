@@ -249,14 +249,17 @@ static int pagina_de_destino(pobj *dest, int hondo);
 
 static pobj *busca_nombre(pobj *arbol, const char *nombre, u32 n)
 {
-	/* el árbol de nombres (/Names /Dests): sin recursión, con pila */
+	/* el árbol de nombres (/Names /Dests): sin recursión, con pila.
+	 * (revisión 10/12/2026) Con tope de nodos: un nodo hijo de sí mismo (o
+	 * dos que se tienen de hijos) daba vueltas sin fin y el Lector se
+	 * quedaba colgado al abrir el PDF */
 	pobj *pila[32];
-	int np = 0;
+	int np = 0, vistos = 0;
 
 	if (!arbol)
 		return NULL;
 	pila[np++] = arbol;
-	while (np > 0) {
+	while (np > 0 && vistos++ < 20000) {
 		pobj *nd = pila[--np], *ns = dic_r(doc, nd, "Names"), *ks = dic_r(doc, nd, "Kids");
 		u32 i;
 
@@ -271,7 +274,7 @@ static pobj *busca_nombre(pobj *arbol, const char *nombre, u32 n)
 			for (i = 0; i < ks->n && np < 32; i++) {
 				pobj *k = resuelve(doc, ks->u.v[i]);
 
-				if (k && k->t == O_DICC)
+				if (k && k->t == O_DICC && k != nd)
 					pila[np++] = k;
 			}
 	}

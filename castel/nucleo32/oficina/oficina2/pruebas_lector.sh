@@ -70,5 +70,37 @@ OFI_GUION=g5.txt OFI_VENTANA=800x546 "$P" alta.pdf > "$T/g5.txt" 2>&1
 if [ -s "$T/cap/lector-1024.ppm" ] && [ -s "$T/cap/lector-800.ppm" ] && [ -z "$(asan "$T/g4.txt")$(asan "$T/g5.txt")" ]; then
   ok "las capturas: 1024×700 y 800×546 (en $T/cap)"
 else ko "las capturas$(asan "$T/g4.txt")$(asan "$T/g5.txt")"; fi
+# ---- 5. (revisión 10/12/2026) los PDF hostiles ----
+# /Names /Dests con un nodo hijo de sí mismo; /AcroForm con un campo cuyos
+# /Kids son él mismo (40 veces, y 3 veces en 16 niveles): el Lector se
+# quedaba colgado
+python3 -I - "$T/w" <<'PY'
+import sys
+d = sys.argv[1]
+def pdf(objs):
+    out = b"%PDF-1.7\n"; offs = []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out)); out += b"%d 0 obj\n" % i + o.encode("latin-1") + b"\nendobj\n"
+    x = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs:
+        out += b"%010d 00000 n \n" % o
+    return out + b"trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+pag = "<</Type/Pages/Kids[3 0 R]/Count 1>>"
+pg = "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>"
+open(d + "/h-nombres.pdf", "wb").write(pdf(["<</Type/Catalog/Pages 2 0 R/Outlines 4 0 R/Names<</Dests 5 0 R>>>>", pag, pg,
+    "<</Type/Outlines/First 6 0 R/Count 1>>", "<</Kids[5 0 R]>>", "<</Title(uno)/Parent 4 0 R/Dest(nada)>>"]))
+for k, n in ((3, "h-campos3"), (40, "h-campos40")):
+    open(d + "/%s.pdf" % n, "wb").write(pdf(["<</Type/Catalog/Pages 2 0 R/AcroForm<</Fields[4 0 R]>>>>", pag, pg,
+        "<</T(a)/FT/Tx/Rect[0 0 10 10]/Kids[" + " ".join(["4 0 R"] * k) + "]>>"]))
+PY
+bien_h=1; mal_h=""
+for a in "--marcadores h-nombres.pdf" "--campos h-campos3.pdf" "--campos h-campos40.pdf"; do
+  # shellcheck disable=SC2086
+  timeout 20 "$P" $a > "$T/h.txt" 2>&1; rc=$?
+  if [ $rc = 124 ] || [ -n "$(asan "$T/h.txt")" ]; then bien_h=0; mal_h="$mal_h $a (código $rc)$(asan "$T/h.txt")"; fi
+done
+if [ $bien_h = 1 ]; then ok "(revisión) los PDF hostiles (un árbol de nombres y un formulario que son hijos de sí mismos) se abren sin colgarse"
+else ko "(revisión) los PDF hostiles:$mal_h"; fi
 echo "== El Lector: $nok bien, $fail mal"
 [ $fail = 0 ]

@@ -248,9 +248,10 @@ int form_lee(pdoc *d, campo_pdf **sal, int *n)
 	struct {
 		pobj *a;	/* el arreglo de los hijos */
 		u32 k;
+		u32 num;	/* (el campo del que son hijos: 0 los de /Fields) */
 		char nombre[160];
 	} pila[16];
-	int np = 0;
+	int np = 0, vistos = 0;
 
 	*n = 0;
 	*sal = NULL;
@@ -259,11 +260,17 @@ int form_lee(pdoc *d, campo_pdf **sal, int *n)
 	c = pide(sizeof *c * MAX_CAMPOS);
 	pila[0].a = fs;
 	pila[0].k = 0;
+	pila[0].num = 0;
 	pila[0].nombre[0] = 0;
 	np = 1;
-	while (np > 0) {
+	/* (revisión 10/12/2026) un campo que es hijo de sí mismo (o de uno de los
+	 * de arriba) no se vuelve a bajar, y como mucho se miran 20.000: con
+	 * /Kids repetidos (el mismo campo tres veces en cada nivel, 16 niveles)
+	 * eran 3^16 vueltas y el Lector se quedaba colgado */
+	while (np > 0 && vistos++ < 20000) {
 		pobj *ref, *f, *kids, *t;
 		char nom[160], parte[120];
+		int j, ciclo = 0;
 
 		if (pila[np - 1].k >= pila[np - 1].a->n) {
 			np--;
@@ -286,9 +293,15 @@ int form_lee(pdoc *d, campo_pdf **sal, int *n)
 			/* ¿los hijos son campos (con /T) o los widgets de este? */
 			pobj *k0 = resuelve(d, kids->u.v[0]);
 
+			for (j = 1; j < np; j++)
+				if (pila[j].num == ref->u.ref.num)
+					ciclo = 1;
+			if (ciclo)
+				continue;
 			if (k0 && k0->t == O_DICC && dic_r(d, k0, "T") && np < 16) {
 				pila[np].a = kids;
 				pila[np].k = 0;
+				pila[np].num = ref->u.ref.num;
 				snprintf(pila[np].nombre, sizeof pila[np].nombre, "%s", nom);
 				np++;
 			} else {
