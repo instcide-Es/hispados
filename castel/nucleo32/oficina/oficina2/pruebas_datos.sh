@@ -247,6 +247,14 @@ printf 'clic %s %s\nelige 0\n' "$(mx '&?')" "$MY" > gm2.txt
 OFI_CARPETA=$T/cfg-vacia OFI_GUION=$T/w/gm2.txt OFI_VENTANA=800x600 lim "$D" > vm2.txt 2>&1
 if grep -q 'cuadro «Las teclas de Datos»' vm2.txt && ! grep -q "^datos: base" vm2.txt && [ -z "$(asan vm2.txt)" ]; then ok "«?» > «Ayuda» sin base abierta: el cuadro de las teclas"
 else ko "la ayuda sin base: $(grep -E 'cuadro|elegido' vm2.txt | paste -sd '|')$(asan vm2.txt)"; fi
+# (revisión 10/12/2026) una base ajena con _hispa_consultas a NULL (nombre o tabla)
+rm -f nulos.sqlite
+sqlite3 nulos.sqlite "CREATE TABLE T (a TEXT); INSERT INTO T VALUES ('x'); CREATE TABLE _hispa_consultas (nombre TEXT, tabla TEXT, definicion TEXT);
+  INSERT INTO _hispa_consultas VALUES (NULL, NULL, NULL); INSERT INTO _hispa_consultas VALUES ('q', NULL, NULL);" 2> /dev/null
+n1=$(lim "$D" --tablas nulos.sqlite 2>&1); n2=$(lim "$D" --consulta nulos.sqlite q 2>&1)
+if grep -q "^T (1): a=Texto" <<< "$n1" && grep -q "consulta q" <<< "$n1" && ! grep -q -E 'Sanitizer|runtime error' <<< "$n1$n2"; then
+  ok "(revisión) una base con consultas guardadas a NULL se abre (sin leer de NULL)"
+else ko "(revisión) las consultas a NULL: $(head -c 300 <<< "$n1$n2" | paste -sd '|')"; fi
 png $(cd "$T/cap" && ls d-*.ppm | sed 's/\.ppm$//')
 echo "  (las capturas: $T/png)"
 echo "== Datos: $nok bien, $fail mal"

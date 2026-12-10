@@ -508,6 +508,16 @@ int dm_nombre_valido(const char *n)
 	return 1;
 }
 
+/* (revisión 10/12/2026) el texto de una columna, «» si es NULL: en una base
+ * ajena (_hispa_consultas escrita a mano) nombre, tabla o definición pueden
+ * serlo, y copia() no admite NULL */
+static const char *col_txt(sqlite3_stmt *st, int i)
+{
+	const char *s = (const char *)sqlite3_column_text(st, i);
+
+	return s ? s : "";
+}
+
 int dm_tablas(char nombres[][DM_NOMBRE], int max)
 {
 	sqlite3_stmt *st;
@@ -518,7 +528,7 @@ int dm_tablas(char nombres[][DM_NOMBRE], int max)
 	if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_hispa\\_%' ESCAPE '\\' ORDER BY name COLLATE ES", -1, &st, NULL) != SQLITE_OK)
 		return 0;
 	while (n < max && sqlite3_step(st) == SQLITE_ROW)
-		copia(nombres[n++], (const char *)sqlite3_column_text(st, 0), DM_NOMBRE);
+		copia(nombres[n++], col_txt(st, 0), DM_NOMBRE);
 	sqlite3_finalize(st);
 	return n;
 }
@@ -575,7 +585,7 @@ int dm_lee_tabla(const char *nombre, dm_tabla *t)
 		dm_campo *c = &t->c[t->n++];
 		int tp = -1;
 
-		copia(c->nombre, (const char *)sqlite3_column_text(st, 1), sizeof c->nombre);
+		copia(c->nombre, col_txt(st, 1), sizeof c->nombre);
 		sqlite3_reset(m);
 		sqlite3_bind_text(m, 1, nombre, -1, SQLITE_TRANSIENT);
 		sqlite3_bind_text(m, 2, c->nombre, -1, SQLITE_TRANSIENT);
@@ -1762,7 +1772,8 @@ int dm_consultas(char nombres[][DM_NOMBRE], int max)
 	if (!db || sqlite3_prepare_v2(db, "SELECT nombre FROM _hispa_consultas ORDER BY nombre COLLATE ES", -1, &st, NULL) != SQLITE_OK)
 		return 0;
 	while (n < max && sqlite3_step(st) == SQLITE_ROW)
-		copia(nombres[n++], (const char *)sqlite3_column_text(st, 0), DM_NOMBRE);
+		if (sqlite3_column_type(st, 0) != SQLITE_NULL)
+			copia(nombres[n++], col_txt(st, 0), DM_NOMBRE);
 	sqlite3_finalize(st);
 	return n;
 }
@@ -1795,7 +1806,7 @@ int dm_lee_consulta(const char *nombre, dm_consulta *q)
 		const char *d = (const char *)sqlite3_column_text(st, 1);
 
 		copia(q->nombre, nombre, sizeof q->nombre);
-		copia(q->tabla, (const char *)sqlite3_column_text(st, 0), sizeof q->tabla);
+		copia(q->tabla, col_txt(st, 0), sizeof q->tabla);
 		while (d && *d) {
 			char t[20];
 
