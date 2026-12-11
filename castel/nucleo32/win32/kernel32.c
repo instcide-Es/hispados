@@ -391,8 +391,8 @@ static void ahora(SYSTEMTIME *s)
 u32 tics_ms(void) { return sys_tics() * 10; }
 
 /* ---- el proceso ---- */
-char linea_ordenes[400];
-static WCHAR linea_w[400];
+char linea_ordenes[700];   /* (INSTALA) eran 400 */
+static WCHAR linea_w[700];   /* (INSTALA) */
 static char *entorno;
 static WCHAR *entorno_w;
 extern void (*al_salir_user)(void);
@@ -524,7 +524,7 @@ API(char *) GetCommandLineA(void) { return linea_ordenes; }
 API(WCHAR *) GetCommandLineW(void)
 {
 	if (!linea_w[0])
-		a_w(linea_w, linea_ordenes, 400);
+		a_w(linea_w, linea_ordenes, 700);
 	return linea_w;
 }
 typedef struct { u32 cb; char *res, *escritorio, *titulo; u32 x, y, xs, ys, xc, yc, relleno, fl; u16 show, cbr2; void *r2; HANDLE in, out, err; } STARTUPINFOA;
@@ -1172,7 +1172,7 @@ API(i32) GetLocaleInfoW(u32 lc, u32 t, WCHAR *d, i32 cabe)
 typedef struct { HANDLE proc, hilo; u32 pid, tid; } PROCESS_INFORMATION;
 API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL her, u32 fl, void *ent, const char *dir, void *si, PROCESS_INFORMATION *pi)
 {
-	char prog[200], args[300], c1[200], c2[300], antes[200];
+	char prog[200], args[600], c1[200], c2[600], antes[200];   /* (INSTALA) los argumentos, hasta 511 (MAX_ARGS del núcleo) */
 	const char *p;
 	u32 t, ficha = 0;
 	HANDLE h;
@@ -1234,7 +1234,7 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 	{
 		u32 proceso_ficha_nueva(void);
 		if (fl & 4) {
-			char c3[300];
+			char c3[600];
 			ficha = proceso_ficha_nueva();
 			if (!ficha) {
 				pon_error(5);

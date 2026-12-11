@@ -255,7 +255,7 @@ módulo Usuario
 
     constante MAX_PROGRAMA = 0x800000           ; lo más que mide un programa en el disco (8 MB desde la 0.8.3: el Navegador)
     constante MAX_RUTA = 260                    ; (VFAT) lo que cabe de una ruta entera, con su 0 (antes 128; 260 como Windows)
-    constante MAX_ARGS = 128
+    constante MAX_ARGS = 512                    ; (INSTALA) eran 128: el instalador de Inno Setup lanza el suyo con /SL5="..." y lo de la línea de órdenes (unos 200)
 
     ; lo que se da de una unidad (la llamada 43; es la misma de llamadas.cas)
     público tipo Info_unidad = estructura

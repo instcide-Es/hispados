@@ -715,6 +715,15 @@ static void haz_mnu(Enlace *e, const WCHAR *lnk)
   u32 n = 0, k;
   HANDLE f;
   if (!donde || !e->ruta[0]) return;
+  /* (INSTALA) solo de un programa (.EXE, .COM, .BAT): el menú de Hispa lanza
+   * «programa=» tal cual; un documento o una carpeta se quedan en su .LNK */
+  {
+    u32 l = wlen(e->ruta);
+    WCHAR x0, x1, x2;
+    if (l < 4 || e->ruta[l - 4] != '.') return;
+    x0 = e->ruta[l - 3] | 32; x1 = e->ruta[l - 2] | 32; x2 = e->ruta[l - 1] | 32;
+    if (!((x0 == 'e' && x1 == 'x' && x2 == 'e') || (x0 == 'c' && x1 == 'o' && x2 == 'm') || (x0 == 'b' && x1 == 'a' && x2 == 't'))) return;
+  }
   ruta_mnu(lnk, r, sizeof r);
   if (!r[0]) return;
   /* el nombre: el del .LNK sin carpeta ni «.lnk» (lo que enseña Windows) */

@@ -200,7 +200,9 @@ static LRESULT entra(HWND h, Wnd *w, u32 fl, EDITSTREAM *es)
 	}
 	if (!crudo.d)
 		mete(&crudo, 0), crudo.n = 0;
-	if ((fl & 3) == SF_RTF || (crudo.n > 5 && !memcmp(crudo.d, "{\\rtf", 5)))
+	/* RTF si lo es de verdad (con SF_RTF y algo que no empieza por «{\rtf», como
+	 * RichEdit: se pone como texto; Inno Setup manda así su licencia .TXT) */
+	if (crudo.n > 5 && !memcmp(crudo.d, "{\\rtf", 5))
 		de_rtf((const u8 *)crudo.d, crudo.n, &t);
 	else if (fl & SF_UNICODE) {
 		for (k = 0; k + 1 < crudo.n; k += 2)

@@ -10,7 +10,7 @@
 
 static char ruta_437[160];		/* (ESCUDO) la ruta tal cual llega (en la 437) */
 
-extern char linea_ordenes[400];
+extern char linea_ordenes[700];
 void prepara_entorno(void);
 void prepara_objs(void);
 Modulo *cargar_exe(const char *ruta, int *falta);
@@ -196,7 +196,7 @@ static u32 __attribute__((used)) llama_entrada(void)
 /* (entrada.asm) */
 int w32_principal(void)
 {
-	char args[400], *p;
+	char args[600], *p;   /* (INSTALA) eran 400 */
 	u32 n, pila, tam_pila, pe, ficha_espera = 0;
 	int falta = 0;
 	__asm__ volatile("fninit");
@@ -260,7 +260,7 @@ int w32_principal(void)
 		ficha_espera = proceso_ficha_de_args(p);   /* (HL-ANTOLOGÍA) CREATE_SUSPENDED */
 	}
 	{
-		char resto[300];
+		char resto[600];
 		a1252(resto, p, sizeof resto);
 		if (strchr(ruta_exe, ' '))
 			fmt(linea_ordenes, sizeof linea_ordenes, "\"%s\"%s%s", ruta_exe, resto[0] ? " " : "", resto);

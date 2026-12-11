@@ -1379,12 +1379,27 @@ static i32 l_dir(Wnd *w, Lista *l, u32 at, const char *patron, int combo)
 	return ult;
 }
 /* lo común de LB_* y CB_* (los de la lista) */
+/* (INSTALA) LBS_OWNERDRAWVARIABLE: WM_MEASUREITEM de cada elemento al meterlo
+ * (no al crear la lista, como hace Windows: antes, el de Delphi de Inno
+ * Setup (TNewCheckListBox) pedía el elemento 0 de una lista vacía); la
+ * altura de todos es la mayor que se ha pedido */
+static void l_mide(Wnd *w, Lista *l, i32 p, LPARAM lp)
+{
+	struct { u32 tipo, id, item, an, al; u32 dato; } mi;
+	if (p < 0 || !(w->estilo & LBS_OWNERDRAWVARIABLE) || !w->padre)
+		return;
+	mi.tipo = 2; mi.id = (u32)w->menu; mi.item = (u32)p; mi.an = 0; mi.al = l->alto ? l->alto : 16;
+	mi.dato = (w->estilo & 0x40) ? 0 : (u32)lp;
+	SendMessageA((HWND)w->padre, WM_MEASUREITEM, (WPARAM)w->menu, (LPARAM)&mi);
+	if (mi.al > (u32)l->alto && mi.al < 256)
+		l->alto = mi.al;
+}
 static LRESULT l_mensaje(Wnd *w, Lista *l, u32 m, WPARAM wp, LPARAM lp, int *hecho)
 {
 	*hecho = 1;
 	switch (m) {
-	case 0x180: { i32 p = l_meter(w, l, -1, (const char *)lp, (w->estilo & LBS_SORT) != 0); l_barra(w, l); InvalidateRect((HWND)w, 0, TRUE); return p; }
-	case 0x181: { i32 p = l_meter(w, l, (i32)wp, (const char *)lp, 0); l_barra(w, l); InvalidateRect((HWND)w, 0, TRUE); return p; }
+	case 0x180: { i32 p = l_meter(w, l, -1, (const char *)lp, (w->estilo & LBS_SORT) != 0); l_mide(w, l, p, lp); l_barra(w, l); InvalidateRect((HWND)w, 0, TRUE); return p; }
+	case 0x181: { i32 p = l_meter(w, l, (i32)wp, (const char *)lp, 0); l_mide(w, l, p, lp); l_barra(w, l); InvalidateRect((HWND)w, 0, TRUE); return p; }
 	case 0x182:                                           /* LB_DELETESTRING */
 		if ((i32)wp < 0 || (i32)wp >= l->n)
 			return -1;
@@ -1476,7 +1491,7 @@ API(LRESULT) proc_lista(HWND h, u32 m, WPARAM wp, LPARAM lp)
 		return r;
 	switch (m) {
 	case WM_CREATE:
-		if (w->estilo & (LBS_OWNERDRAWFIXED | LBS_OWNERDRAWVARIABLE)) {
+		if ((w->estilo & LBS_OWNERDRAWFIXED) && !(w->estilo & LBS_OWNERDRAWVARIABLE)) {   /* (INSTALA) la variable, al meter cada uno */
 			struct { u32 tipo, id, item, an, al; u32 dato; } mi = { 2, (u32)w->menu, 0, 0, 16, 0 };
 			SendMessageA((HWND)w->padre, WM_MEASUREITEM, (WPARAM)w->menu, (LPARAM)&mi);
 			if (mi.al)

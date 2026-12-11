@@ -498,6 +498,10 @@ static void crear_en_nucleo(Wnd *w, int oculta)
 	char t[64];
 	if (w->vn)
 		return;
+	/* (INSTALA) una de 0 x 0 (la ventana de TApplication de Delphi, que no
+	 * se ve): sin ventana del núcleo (ni en la barra de tareas) */
+	if (w->r.right <= w->r.left && w->r.bottom <= w->r.top)
+		return;
 	w->nucleo_marco = con_titulo(w);
 	medida_nucleo(w, &an, &al);
 	if (!w->nucleo_marco)
@@ -690,7 +694,7 @@ API(HWND) CreateWindowExA(u32 ex, const char *cn, const char *nombre, u32 estilo
 			w->estilo |= WS_CAPTION | WS_CLIPSIBLINGS;
 		w->dueno = padre ? raiz_de(padre) : 0;
 		colgar(w, escritorio, 1);
-		if (an == (i32)0x80000000 || an == 0) {
+		if (an == (i32)0x80000000 || (an == 0 && al != 0)) {   /* (INSTALA) 0 x 0 es 0 x 0 (la de TApplication de Delphi) */
 			an = pantalla_an * 2 / 3;
 			al = pantalla_al * 2 / 3;
 			if (an == (i32)0x80000000) an = 640;
@@ -2143,9 +2147,12 @@ API(LRESULT) DefWindowProcA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 		}
 		return 0;
 	case WM_SYSCHAR: {
+		/* (INSTALA) como Windows: Alt+letra es WM_SYSCOMMAND SC_KEYMENU a la
+		 * ventana de primer nivel (Delphi saca de ahí los atajos de sus
+		 * controles, «&Acepto»: CM_DIALOGCHAR); con la de siempre, su menú */
 		Wnd *r = raiz_de(w);
-		if (r && r->menu && wp != ' ')
-			menu_tecla(r, wp, 1);
+		if (r && wp != ' ')
+			SendMessageA((HWND)r, WM_SYSCOMMAND, 0xF100, wp);
 		return 0;
 	}
 	case WM_CTLCOLORMSGBOX: case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORBTN:
@@ -2308,12 +2315,15 @@ static void colocar(Wnd *w, i32 x, i32 y, i32 an, i32 al, u32 fl)
 		enviar(w, WM_WINDOWPOSCHANGED, 0, (LPARAM)&wp);
 	}
 }
+BOOL WINAPI SetWindowPos(HWND h, HWND tras, i32 x, i32 y, i32 an, i32 al, u32 fl);
 API(BOOL) MoveWindow(HWND h, i32 x, i32 y, i32 an, i32 al, BOOL pintar)
 {
 	Wnd *w = wnd(h);
 	(void)pintar;
 	if (!w)
 		return FALSE;
+	if (es_raiz(w) && !w->vn)
+		return SetWindowPos(h, 0, x, y, an, al, 0x14);   /* (INSTALA) la de 0 x 0, por el mismo camino */
 	colocar(w, x, y, an, al, 0);
 	return TRUE;
 }
@@ -2326,6 +2336,11 @@ API(BOOL) SetWindowPos(HWND h, HWND tras, i32 x, i32 y, i32 an, i32 al, u32 fl)
 		donde_nucleo(w);
 	if (!(fl & 3) || (fl & 3) != 3)
 		colocar(w, x, y, an, al, fl);
+	/* (INSTALA) una de 0 x 0 que ya mide algo y se ve: ahora, su ventana del núcleo */
+	if (es_raiz(w) && !w->vn && (w->estilo & WS_VISIBLE) && w->r.right > w->r.left && w->r.bottom > w->r.top) {
+		w->estilo &= ~WS_VISIBLE;
+		ShowWindow(h, (fl & 0x10) ? 8 : 5);
+	}
 	if (!(fl & 4)) {                         /* el orden */
 		if (!es_raiz(w)) {
 			if (tras == 0 || tras == (HWND)-1) {       /* HWND_TOP, HWND_TOPMOST */
