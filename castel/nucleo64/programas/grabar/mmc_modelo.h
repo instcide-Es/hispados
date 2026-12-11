@@ -59,6 +59,8 @@ void mod_prepara(modelo *m, const char *unidad);
 void mod_mete(modelo *m, const char *disco, int con_datos);
 void mod_saca(modelo *m);
 void mod_suelta(modelo *m);
+/* (las pruebas de leer) un disco ya grabado y cerrado con esta imagen dentro */
+void mod_carga(modelo *m, const void *d, uint32_t sectores);
 /* lo grabado: n octetos desde el sector lba (0 si se ha podido) */
 int mod_lee(modelo *m, uint32_t lba, void *d, uint32_t n);
 /* el transporte (mmc_manda_fn) */

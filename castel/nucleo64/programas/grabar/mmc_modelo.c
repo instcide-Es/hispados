@@ -101,6 +101,15 @@ int mod_lee(modelo *m, uint32_t lba, void *d, uint32_t n)
     return 0;
 }
 
+void mod_carga(modelo *m, const void *d, uint32_t sectores)
+{
+    if (sectores > m->capacidad) sectores = m->capacidad;
+    for (uint32_t i = 0; i < m->n_trozos; i++) { free(m->trozos[i]); m->trozos[i] = NULL; }
+    for (uint32_t i = 0; i < sectores; i++) pon_sector(m, i, (const uint8_t *)d + (size_t)i * SECTOR);
+    m->escritos = sectores;
+    m->estado = 2;
+}
+
 void mod_saca(modelo *m)
 {
     suelta_trozos(m);
