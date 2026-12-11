@@ -20,6 +20,16 @@
 ;  el ICH7 del Toshiba NB250 lo pedía); ST = 1 e IDENTIFY. Un lector de CD
 ;  (ATAPI) u otra cosa no es un disco (se dice y se deja).
 ;
+;  [grabar] (sección 76) Los lectores y grabadoras de CD, DVD y Blu-ray
+;  (ATAPI) se apuntan aparte («lectores»: no son discos de Discos64): su
+;  página de tablas y 64 KB seguidos para los datos de una orden. Una orden
+;  ATAPI es PACKET (A0h) en el FIS, con el bit «A» de su cabecera y el
+;  paquete SCSI (MMC) en ACMD (0x40 de la tabla de la orden); los datos, por
+;  DMA (el rasgo 1 del FIS). Si falla, el registro de error (TFD) da la clave
+;  y se pide REQUEST SENSE: el sentido entero (la clave, ASC y ASCQ) para
+;  quien la mandó (Optico64, las llamadas 650 a 656). Lo aprendido en
+;  Hispa-Pentium (nucleo32/ahcicd.cas, probado en el ASUS GL553VD).
+;
 ;  Órdenes: IDENTIFY, READ DMA EXT, WRITE DMA EXT (LBA de 48 bits) y FLUSH
 ;  CACHE EXT. Una orden en marcha por puerto (su mutex). Las interrupciones,
 ;  por MSI si la controladora lo tiene (la de QEMU, la de los Intel de hoy);
@@ -63,6 +73,7 @@ módulo Ahci64
     constante CMD_ACTIVO = 0x10000000
     constante CMD_ALPE = 0x04000000
     constante CMD_ASP = 0x08000000
+    constante CMD_ATAPI = 0x01000000            ; [grabar] el aparato es ATAPI (para su luz)
     constante CAP_SSS = 0x08000000
     constante FIRMA_ATAPI = 0xEB140101
     constante FIRMA_MULTI = 0x96690101
@@ -91,6 +102,20 @@ módulo Ahci64
     público variable sa_interrupciones, sa_sin_aviso, sa_órdenes, sa_fallos: nat64
     público variable sa_sectores_leídos, sa_sectores_escritos: nat64
     público variable sa_motivo: puntero a byte
+
+    ; ---- [grabar] los lectores y grabadoras de CD, DVD y BD (ATAPI) ----
+    público constante MAX_LECT = 2
+    público constante LECT_OCTETOS = 65536      ; lo más que lleva una orden (16 páginas seguidas)
+    constante L_PÁGS = 16
+    público variable sa_n_lect: nat32
+    variable l_ctl, l_puerto: arreglo [MAX_LECT] de nat32
+    variable l_tablas, l_datos: arreglo [MAX_LECT] de nat64          ; (físicas)
+    variable l_suceso: arreglo [MAX_LECT] de Suceso
+    variable l_visto: arreglo [MAX_LECT] de nat32
+    variable l_modelo: arreglo [MAX_LECT] de arreglo [41] de byte
+    variable l_sentido: arreglo [MAX_LECT] de arreglo [18] de byte
+    público variable l_hecho: nat32                 ; los octetos que ha movido la última orden (PRDBC)
+    público variable l_órdenes, l_fallos: nat64
 
     función lee(c: nat32, r: nat32): nat32
         devolver m32(c_regs[c] + r)
@@ -213,6 +238,17 @@ módulo Ahci64
                     fin
                     d := d + 1
                 fin
+                ; [grabar] y los lectores
+                d := 0
+                mientras d < sa_n_lect hacer
+                    si l_ctl[d] = c y (is_ >> l_puerto[d]) yb 1 <> 0 entonces
+                        x := lee(c, pu(l_puerto[d], P_IS))
+                        pon(c, pu(l_puerto[d], P_IS), x)
+                        l_visto[d] := l_visto[d] ob x
+                        señala(dirección(l_suceso[d]))
+                    fin
+                    d := d + 1
+                fin
                 pon(c, IS, is_)
             fin
             c := c + 1
@@ -303,6 +339,176 @@ módulo Ahci64
         devolver bien
     fin
 
+    ; -------------------------------------------------------------------------
+    ;  [grabar] Los lectores (ATAPI)
+    ; -------------------------------------------------------------------------
+    ; el puerto del lector l, parado y otra vez en marcha (tras un fallo)
+    función rearranca_l(l: nat32)
+        variable c, p: nat32
+        c := l_ctl[l]
+        p := l_puerto[l]
+        pon(c, pu(p, P_CMD), lee(c, pu(p, P_CMD)) yb (nob nat32(CMD_ST)))
+        espera(c, pu(p, P_CMD), CMD_CR, 0, 600)
+        pon(c, pu(p, P_SERR), 0xFFFFFFFF)
+        pon(c, pu(p, P_IS), 0xFFFFFFFF)
+        pon(c, pu(p, P_CMD), lee(c, pu(p, P_CMD)) ob CMD_ST)
+    fin
+
+    ; una orden al lector l: con orden = A0h, el paquete de 16 octetos en
+    ; «cdb» (una dirección del núcleo); si no, la orden ATA «orden» sin paquete.
+    ; «octetos» van (escribe) o vienen de su memoria (l_datos), por DMA; hasta
+    ; «plazo» milésimas. 0 bien; 1 el lector dice que no (l_sentido); 2 no
+    ; contesta. (Con el cerrojo de quien la manda: Optico64)
+    función manda_l(l: nat32, orden: nat32, cdb: nat64, octetos: nat32, escribe: bool, plazo: nat64): nat32
+        variable c, p, vueltas, is_, err: nat32
+        variable t, t0: nat64
+        variable bien, a_tiempo: bool
+        c := l_ctl[l]
+        p := l_puerto[l]
+        t := virt(l_tablas[l])
+        l_hecho := 0
+        si no espera(c, pu(p, P_TFD), 0x88, 0, 2000) entonces rearranca_l(l) fin
+        a_cero(t, 32)
+        a_cero(t + 0x500, 0x90)
+        pon_m32(t, 5)
+        si orden = 0xA0 entonces pon_m32(t, m32(t) ob 0x20) fin           ; ATAPI
+        si escribe entonces pon_m32(t, m32(t) ob 0x40) fin
+        si octetos <> 0 entonces pon_m32(t, m32(t) ob 0x10000) fin
+        pon_m64(t + 8, l_tablas[l] + 0x500)
+        pon_m8(t + 0x500, 0x27)
+        pon_m8(t + 0x501, 0x80)
+        pon_m8(t + 0x502, orden)
+        si orden = 0xA0 entonces
+            si octetos <> 0 entonces pon_m8(t + 0x503, 1) fin            ; los datos, por DMA
+            pon_m8(t + 0x505, 0xFE)                     ; (la cuenta de PIO: no se usa)
+            pon_m8(t + 0x506, 0xFF)
+            copia(t + 0x540, cdb, 16)
+        fin
+        si octetos <> 0 entonces
+            pon_m64(t + 0x580, l_datos[l])
+            pon_m32(t + 0x58C, ((octetos + 1) yb 0xFFFFFFFE) - 1)
+        fin
+        l_visto[l] := 0
+        rearma(dirección(l_suceso[l]))
+        pon(c, pu(p, P_IS), 0xFFFFFFFF)
+        ensamblador
+            db 0x0F, 0xAE, 0xF0         ; mfence
+        fin
+        pon(c, pu(p, P_CI), 1)
+        l_órdenes := l_órdenes + 1
+        bien := cierto
+        a_tiempo := cierto
+        t0 := ahora_ns()
+        vueltas := 0
+        mientras lee(c, pu(p, P_CI)) yb 1 <> 0 y bien hacer
+            is_ := lee(c, pu(p, P_IS)) ob l_visto[l]
+            si is_ yb 0x78000000 <> 0 entonces bien := falso fin
+            si ahora_ns() - t0 > plazo * 1000000 entonces
+                bien := falso
+                a_tiempo := falso
+            fin
+            vueltas := vueltas + 1
+            si bien entonces
+                si vueltas < 400 o no va entonces
+                    pausa()
+                sino si c_modo[c] <> NINGUNA y tic_va entonces
+                    espera_plazo(dirección(l_suceso[l]), 20000000)
+                    rearma(dirección(l_suceso[l]))
+                sino
+                    cede()
+                fin
+            fin
+        fin
+        is_ := lee(c, pu(p, P_IS)) ob l_visto[l]
+        si is_ yb 0x78000000 <> 0 o lee(c, pu(p, P_TFD)) yb 0x01 <> 0 entonces bien := falso fin
+        l_hecho := m32(t + 4)
+        si bien entonces devolver 0 fin
+        l_fallos := l_fallos + 1
+        err := (lee(c, pu(p, P_TFD)) >> 8) yb 0xFF
+        rearranca_l(l)
+        a_cero(nat64(dirección(l_sentido[l][0])), 18)
+        si no a_tiempo entonces devolver 2 fin
+        si orden <> 0xA0 entonces devolver 2 fin
+        ; el sentido entero: REQUEST SENSE (03h), 18 octetos
+        a_cero(t + 0x600, 16)
+        pon_m8(t + 0x600, 0x03)
+        pon_m8(t + 0x604, 18)
+        si manda_l(l, 0xA0, t + 0x600, 18, falso, 3000) = 0 y m8(virt(l_datos[l])) yb 0x70 = 0x70 entonces
+            copia(nat64(dirección(l_sentido[l][0])), virt(l_datos[l]), 18)
+        sino
+            ; (si ni eso: la clave del registro de error)
+            l_sentido[l][0] := 0x70
+            l_sentido[l][2] := byte(err >> 4)
+            l_sentido[l][7] := 10
+        fin
+        l_hecho := 0
+        devolver 1
+    fin
+
+    ; el puerto p de la controladora c tiene un lector: ya en marcha (ST) con
+    ; las tablas de la página del hueco d (se le quitan); su memoria de datos
+    ; y quién es (IDENTIFY PACKET DEVICE)
+    función apunta_lector(c: nat32, p: nat32, d: nat32): bool
+        variable l, w: nat32
+        variable id: nat64
+        si sa_n_lect >= MAX_LECT entonces devolver falso fin
+        l := sa_n_lect
+        l_ctl[l] := c
+        l_puerto[l] := p
+        l_tablas[l] := d_tablas[d]
+        d_tablas[d] := 0
+        si l_datos[l] = 0 entonces l_datos[l] := pide_seguidos(L_PÁGS, 1) fin
+        si l_datos[l] = 0 o (no c_s64[c] y l_datos[l] + L_PÁGS * 4096 > nat64(1) << 32) entonces
+            escribir("  SATA: puerto ", p, ": un lector de CD o DVD (ATAPI), pero sin memoria para él\n")
+            devolver falso
+        fin
+        pon(c, pu(p, P_CMD), lee(c, pu(p, P_CMD)) ob CMD_ATAPI)
+        sa_n_lect := sa_n_lect + 1
+        si manda_l(l, 0xA1, 0, 512, falso, 5000) <> 0 entonces
+            escribir("  SATA: puerto ", p, ": un lector de CD o DVD (ATAPI) que no contesta a IDENTIFY PACKET DEVICE\n")
+            sa_n_lect := sa_n_lect - 1
+            devolver falso
+        fin
+        id := virt(l_datos[l])
+        w := 0
+        mientras w < 40 hacer
+            l_modelo[l][w] := byte(m8(id + 54 + (w xob 1)))
+            si l_modelo[l][w] < 32 o l_modelo[l][w] > 126 entonces l_modelo[l][w] := ' ' fin
+            w := w + 1
+        fin
+        mientras w > 0 y l_modelo[l][w - 1] = ' ' hacer w := w - 1 fin
+        l_modelo[l][w] := 0
+        si c_modo[c] <> NINGUNA entonces pon(c, pu(p, P_IE), IE_PUERTO) fin
+        escribir("  SATA: puerto ", p, ": un lector o grabadora de CD/DVD/BD (ATAPI): «", dirección(l_modelo[l][0]), "» (el lector ", l, "; lo lleva el servicio GRABAD)\n")
+        devolver cierto
+    fin
+
+    ; ---- lo que pide Optico64 ----
+    público función lect_modelo(l: nat32): puntero a byte
+        devolver dirección(l_modelo[l][0])
+    fin
+
+    público función lect_puerto(l: nat32): nat32
+        devolver l_puerto[l]
+    fin
+
+    ; su memoria de datos (virtual): ahí se dejan los octetos que van, y se
+    ; recogen los que vienen
+    público función lect_datos(l: nat32): nat64
+        devolver virt(l_datos[l])
+    fin
+
+    público función lect_sentido(l: nat32): nat64
+        devolver nat64(dirección(l_sentido[l][0]))
+    fin
+
+    ; el paquete cdb (16 octetos, en el núcleo); dir 0 sin datos, 1 vienen, 2 van
+    público función lect_paquete(l: nat32, cdb: nat64, dir: nat32, octetos: nat32, plazo: nat64): nat32
+        si l >= sa_n_lect o octetos > LECT_OCTETOS entonces devolver 2 fin
+        si dir = 0 entonces octetos := 0 fin
+        devolver manda_l(l, 0xA0, cdb, octetos, dir = 2, plazo)
+    fin
+
     ; el puerto p de la controladora c: si hay un disco, a la lista
     función mira_puerto(c: nat32, p: nat32)
         variable d, firma, w: nat32
@@ -355,7 +561,8 @@ módulo Ahci64
         si firma = FIRMA_ATAPI o firma = FIRMA_MULTI o firma = FIRMA_SEMB entonces
             si firma = FIRMA_ATAPI entonces
                 sa_atapi := sa_atapi + 1
-                escribir("  SATA: puerto ", p, ": un lector de CD o DVD (ATAPI): no es un disco\n")
+                si apunta_lector(c, p, d) entonces devolver fin      ; [grabar]
+                escribir("  SATA: puerto ", p, ": un lector de CD o DVD (ATAPI): no se usa\n")
             sino
                 escribir("  SATA: puerto ", p, ": no es un disco (firma ")
                 hex(nat64(firma))
@@ -493,6 +700,28 @@ módulo Ahci64
             pon(c, pu(p, P_CMD), lee(c, pu(p, P_CMD)) ob CMD_ST)
             si c_modo[c] <> NINGUNA entonces pon(c, pu(p, P_IE), IE_PUERTO) fin
             si lee(c, pu(p, P_SSTS)) yb 0x0F = 3 entonces n := n + 1 fin
+            d := d + 1
+        fin
+        ; [grabar] los lectores, igual (con su página de tablas de antes)
+        d := 0
+        mientras d < sa_n_lect hacer
+            c := l_ctl[d]
+            p := l_puerto[d]
+            si enciende_puerto(c, p) entonces espera_enlace(c, p, 1000) fin
+            para_puerto(c, p)
+            pon(c, pu(p, P_CLB), nat32(l_tablas[d]))
+            pon(c, pu(p, P_CLB + 4), nat32(l_tablas[d] >> 32))
+            pon(c, pu(p, P_FB), nat32(l_tablas[d] + 0x400))
+            pon(c, pu(p, P_FB + 4), nat32((l_tablas[d] + 0x400) >> 32))
+            pon(c, pu(p, P_IE), 0)
+            pon(c, pu(p, P_CMD), lee(c, pu(p, P_CMD)) ob CMD_FRE)
+            espera(c, pu(p, P_CMD), CMD_FR, CMD_FR, 500)
+            pon(c, pu(p, P_SERR), 0xFFFFFFFF)
+            pon(c, pu(p, P_IS), 0xFFFFFFFF)
+            espera(c, pu(p, P_TFD), 0x88, 0, 5000)
+            pon(c, pu(p, P_SERR), 0xFFFFFFFF)
+            pon(c, pu(p, P_CMD), lee(c, pu(p, P_CMD)) ob CMD_ST ob CMD_ATAPI)
+            si c_modo[c] <> NINGUNA entonces pon(c, pu(p, P_IE), IE_PUERTO) fin
             d := d + 1
         fin
         c := 0

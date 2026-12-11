@@ -52,7 +52,7 @@
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64, Partes64, Usbbt64, Termo64, Usbcam64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64, Partes64, Usbbt64, Termo64, Usbcam64, Optico64
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -2900,6 +2900,7 @@ módulo Sistema
             caso 610: r := hispa_wifi(p, a1, a2, a3, a4, a5)           ; [etapa 13] hispa_wifi (Wlan64: el servicio WIFID y la orden WIFI)
             caso 620, 621, 622, 623, 624, 625, 626, 627, 628, 629: r := hispa_bt(p, n, a1, a2, a3)     ; [Bluetooth] Usbbt64: el servicio BTD, la orden BT y su ventana
             caso 640, 641, 642, 643, 644, 645, 646, 647, 648, 649: r := hispa_cam(p, n, a1, a2, a3)     ; [la cámara] Usbcam64: el servicio CAMARAD, el permiso y el aviso del escritorio
+            caso 650, 651, 652, 653, 654, 655, 656: r := hispa_opt(p, n, a1, a2, a3)     ; [grabar] Optico64: el servicio GRABAD, el permiso de grabar y la pregunta del escritorio
             caso 630: r := hispa_nvidia(p, a1, a2, a3, a4, a5)         ; [etapa 14] hispa_nvidia ([0.14] la 630: la 620 a 629 son del Bluetooth) (Nvidia64: el servicio NVIDIAD)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)

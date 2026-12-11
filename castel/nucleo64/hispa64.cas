@@ -69,7 +69,7 @@ módulo Hispa64
     importar Es64, Acpi64, Reloj64, Apic64, Pci64, PorCpu64, Cerrojo, Hilos64, Smp64, PrSmp64
     importar Entradas, Espacios, Unidad64, Procesos, Sistema, PrProc64
     importar Msi64, Nvme64, Ahci64, Discos64, Nodos64, Fat64, Exfat64, Vfs64, PrDisc64
-    importar Raton64, Usbvigia, Usbhid64, Xhci64, Usbbt64, Usbcam64
+    importar Raton64, Usbvigia, Usbhid64, Xhci64, Usbbt64, Usbcam64, Optico64
     importar Tty64, Teclas64
     importar I2chid64
     importar PrMusl64
@@ -163,7 +163,7 @@ módulo Hispa64
     ; la memoria USB, no para un disco con usuarios.
     función de_prueba(pal: puntero a byte): bool
         si pal[0] = 'p' y pal[1] = 'r' y pal[2] = 'u' y pal[3] = 'e' y pal[4] = 'b' y pal[5] = 'a' y pal[6] = '=' entonces devolver cierto fin
-        devolver iguales(pal, "sincasa") o iguales(pal, "escribir") o iguales(pal, "camara=permitida")
+        devolver iguales(pal, "sincasa") o iguales(pal, "escribir") o iguales(pal, "camara=permitida") o iguales(pal, "grabar=permitida")
     fin
 
     función iguales(a: puntero a byte, b: puntero a byte): bool
@@ -2061,6 +2061,7 @@ módulo Hispa64
             fin
             si p <> nulo entonces
                 cam_escritorio(p.id)            ; [la cámara] el único que contesta por el usuario
+                opt_escritorio(p.id)            ; [grabar] y el único que da el permiso de grabar
                 ; ([estable] hasta que acabe, o el botón: 250 ms como mucho; antes, cada 20 ms)
                 mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
                 si botón entonces devolver cierto fin
@@ -2338,6 +2339,9 @@ módulo Hispa64
         ; [la cámara] el servicio CAMARAD, si hay una cámara USB (y el hilo que la vigila);
         ; «camara=permitida»: sin escritorio, la cámara se deja encender (las pruebas)
         si tic_va entonces arranca_cam(tiene("camara=permitida")) fin
+        ; [grabar] el servicio GRABAD, si hay un lector o grabadora de CD/DVD/BD (ATAPI);
+        ; «grabar=permitida»: sin escritorio, se deja grabar (las pruebas); «singrabar»: nada
+        si tic_va entonces arranca_opt(tiene("singrabar"), tiene("grabar=permitida")) fin
         si tiene("prueba=isotira") entonces iso_prueba_tira := 300 fin      ; (las pruebas: 300 sucesos del flujo, perdidos)
         ; [etapa 14] la NVIDIA: el servicio NVIDIAD (la sonda), si hay una (o «nvidia=simula|edu»);
         ; con «nvidia=prueba,apagar» (la memoria de la prueba), se apaga el equipo al acabar

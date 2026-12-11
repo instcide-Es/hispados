@@ -1,0 +1,443 @@
+; =============================================================================
+;  optico64.cas - Hispa-64, los lectores y grabadoras de CD, DVD y Blu-ray
+;  (docs/64/HISPA-64.md, sección 76): lo del núcleo.
+;
+;  Como la cámara (usbcam64.cas): el núcleo lleva solo el transporte (los
+;  paquetes MMC por AHCI, Ahci64.lect_paquete) y lo que no se le puede dejar
+;  a un programa: **cambiar el disco**. Lo demás (qué unidad es, qué disco
+;  tiene, grabar, comprobar, borrar) lo hace un servicio, GRABAD
+;  (programas/grabar), en el anillo 3 y sin ser administrador: solo recibe
+;  las unidades ópticas, nunca los discos duros (sus paquetes van solo a los
+;  puertos con la firma de ATAPI).
+;
+;  Las órdenes que cambian el disco (WRITE, SYNCHRONIZE CACHE, CLOSE
+;  TRACK/SESSION, RESERVE TRACK, SEND CUE SHEET, MODE SELECT, BLANK, FORMAT
+;  UNIT, SEND OPC, SEND DISC STRUCTURE) solo pasan mientras hay una
+;  grabación con el permiso del usuario: el servicio lo pide (la 653) con
+;  el texto de lo que va a pasar, y el escritorio que ha lanzado el núcleo
+;  se lo pregunta al usuario («¿Grabar el disco?»). Las que ni leen ni
+;  graban (WRITE BUFFER, que cambia el programa de la unidad; las de cada
+;  fabricante), nunca.
+;
+;  Las **llamadas 650 a 656** (con los argumentos de Linux: rdi, rsi, rdx):
+;    650  apuntarse como el servicio (solo el administrador: el GRABAD que
+;         lanza el núcleo; luego deja de serlo)                    -> 0
+;    651  el lector rdi: lo que se sabe de él (64 octetos a rsi: el número,
+;         el puerto SATA, 6 de reserva, el modelo de IDENTIFY, 40) -> cuántos hay
+;    652  un paquete: rsi apunta a 64 octetos: el lector (8 bits), la
+;         dirección (0 nada, 1 viene, 2 va), lo que mide el paquete, 1 de
+;         reserva, los octetos (32), el plazo en ms (32), lo movido (32, sale),
+;         el paquete (16), el sentido (18, sale), 6 de reserva, y la
+;         dirección de los datos (64)   -> 0 bien; 1 la unidad dice que no
+;         (el sentido); EACCES una orden de cambiar el disco sin permiso;
+;         EPERM una que no se deja nunca
+;    653  (el servicio) pedir el permiso de grabar para el proceso rdi,
+;         esperando hasta rsi ms; rdx el texto de lo que va a pasar (hasta
+;         511 octetos, UTF-8)  -> 1 sí (desde ahora, las órdenes de cambiar
+;         el disco pasan); EACCES no; ETIMEDOUT nadie ha contestado
+;    654  (el servicio) la grabación ha acabado: ya no pasan     -> 0
+;    655  (el escritorio) rdi 0: quién pide permiso (struct de 816 octetos a
+;         rsi: el proceso y su usuario, de 64 bits; su nombre, 32; su ruta,
+;         256; el texto, 512) -> 1 hay uno; rdi 1: la respuesta para el
+;         proceso rsi (rdx 1 sí, 0 no); rdi 2: esperar novedades desde la
+;         cuenta rsi, hasta rdx ms -> la cuenta; rdi 3: soy el escritorio
+;    656  (cualquiera) cómo está: 8 de 64 bits a rdi (el servicio, los
+;         lectores, grabando, para qué proceso, quién pide permiso, órdenes,
+;         fallos, desde cuándo graba en ns); rsi (si no es 0) el nombre del
+;         programa (32)
+;
+;  Sin escritorio (la consola) el permiso lo da el administrador: si quien
+;  pide es del administrador (la orden GRABAR de la consola ya le ha
+;  preguntado), sí; si no, no. «grabar=permitida» (solo las pruebas): sí.
+;  «singrabar»: nada de esto. Un hilo («grabadora») lanza GRABAD cuando hay
+;  un lector y no hay servicio.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Optico64
+
+    importar Cifras64, Es64, Fisica64, Monton64, Reloj64, Hilos64, Sinc64, Procesos, Unidad64, Ahci64
+
+    constante EPERM = -1
+    constante EINTR = -4
+    constante EACCES = -13
+    constante EFAULT = -14
+    constante EBUSY = -16
+    constante ENODEV = -19
+    constante EINVAL = -22
+    constante ETIMEDOUT = -110
+    constante TEXTO = 512
+    constante PIDE = 816
+
+    público variable sin_opt: bool
+    variable listo: bool
+    variable m_opt: Mutex                       ; un paquete a la vez
+
+    ; el permiso
+    variable grabando: bool                     ; las órdenes de cambiar el disco pasan
+    variable gr_pid: nat64                      ; para quién se graba
+    variable gr_desde: nat64
+    variable gr_nombre: arreglo [32] de byte
+    variable pen_pid: nat64                     ; el que espera la respuesta (0: nadie)
+    variable pen_resp: nat32                    ; 0 esperando, 1 sí, 2 no
+    variable pen_texto: arreglo [TEXTO] de byte
+    variable pen_hecho: Suceso
+    variable escritorio: nat64
+    variable permitida: bool
+    variable novedades: nat64
+    variable hay_novedad: Suceso
+    público variable opt_órdenes, opt_negadas: nat64
+
+    ; el servicio
+    público variable opt_serv: nat64
+    variable seguidas: nat32
+    variable lanzado_ns: nat64
+    variable puede_lanzar: bool
+    variable hilo_opt: puntero a Hilo
+
+    función ceros(d: nat64, n: nat64)
+        ensamblador
+            mov rdi, {d}
+            mov rcx, {n}
+            xor eax, eax
+            rep stosb
+        fin
+    fin
+
+    función copia(a: nat64, de: nat64, n: nat64)
+        ensamblador
+            mov rdi, {a}
+            mov rsi, {de}
+            mov rcx, {n}
+            rep movsb
+        fin
+    fin
+
+    función novedad()
+        novedades := novedades + 1
+        señala(dirección(hay_novedad))
+    fin
+
+    ; 0: leer o preguntar (siempre); 1: cambia el disco (con el permiso); 2: nunca
+    función clase_de(op: nat32): nat32
+        según op
+            caso 0x00, 0x03, 0x12, 0x1A, 0x5A, 0x1B, 0x1E, 0x25, 0x28, 0xA8, 0x43, 0x46, 0x4A, 0x51, 0x52, 0x5C: devolver 0
+            caso 0xAD, 0x23, 0xAC, 0xBB, 0xB6, 0xBE, 0xB9, 0x42, 0x2B, 0xBD: devolver 0
+            caso 0x2A, 0xAA, 0x2E, 0x35, 0x5B, 0x53, 0x5D, 0x55, 0x15, 0xA1, 0x04, 0x54, 0xBF: devolver 1
+        fin
+        devolver 2
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El servicio
+    ; -------------------------------------------------------------------------
+    función es_servicio(p: puntero a Proceso): bool
+        devolver opt_serv <> 0 y p.id = opt_serv
+    fin
+
+    función acaba_grabar(por: puntero a byte)
+        si grabando entonces
+            escribir("Grabadora: la grabación para «", dirección(gr_nombre[0]), "» (", gr_pid, ") ha acabado (", por, ")\n")
+            grabando := falso
+            gr_pid := 0
+            novedad()
+        fin
+    fin
+
+    función mira_servicio()
+        si opt_serv <> 0 y no pid_vivo(opt_serv) entonces
+            escribir("Grabadora: el servicio (", opt_serv, ") ha acabado\n")
+            opt_serv := 0
+            acaba_grabar("el servicio ha acabado")
+            pen_pid := 0
+            señala(dirección(pen_hecho))
+        fin
+    fin
+
+    función apunta_(p: puntero a Proceso): ent64
+        si no es_admin(p) entonces devolver EPERM fin
+        mira_servicio()
+        si opt_serv <> 0 y opt_serv <> p.id entonces devolver EBUSY fin
+        opt_serv := p.id
+        seguidas := 0
+        devolver 0
+    fin
+
+    función info_(p: puntero a Proceso, i: nat64, v: nat64): ent64
+        variable t: arreglo [64] de byte
+        variable m: puntero a byte
+        variable j: nat32
+        ceros(nat64(dirección(t[0])), 64)
+        si i < nat64(sa_n_lect) entonces
+            t[0] := byte(i)
+            t[1] := byte(lect_puerto(nat32(i)))
+            m := lect_modelo(nat32(i))
+            j := 0
+            mientras j < 39 y m[j] <> 0 hacer
+                t[8 + j] := m[j]
+                j := j + 1
+            fin
+        fin
+        si v <> 0 y no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        devolver ent64(sa_n_lect)
+    fin
+
+    función paquete_(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [64] de byte
+        variable d: nat64
+        variable l, dir, octetos, plazo, clase, r, h: nat32
+        si no copia_de(p, nat64(dirección(t[0])), v, 64) entonces devolver EFAULT fin
+        d := nat64(dirección(t[0]))
+        l := nat32(t[0])
+        dir := nat32(t[1])
+        octetos := m32(d + 4)
+        plazo := m32(d + 8)
+        d := m64(d + 56)
+        si l >= sa_n_lect entonces devolver ENODEV fin
+        si dir > 2 o octetos > LECT_OCTETOS entonces devolver EINVAL fin
+        si plazo = 0 o plazo > 3600000 entonces plazo := 60000 fin
+        clase := clase_de(nat32(t[16]))
+        si clase = 2 entonces
+            opt_negadas := opt_negadas + 1
+            devolver EPERM
+        fin
+        si clase = 1 y no grabando entonces
+            opt_negadas := opt_negadas + 1
+            escribir("Grabadora: la orden ")
+            hex(nat64(t[16]))
+            escribir(" cambia el disco y no hay permiso del usuario: no pasa\n")
+            devolver EACCES
+        fin
+        cierra_mutex(dirección(m_opt))
+        si dir = 2 y octetos > 0 y no copia_de(p, lect_datos(l), d, nat64(octetos)) entonces
+            abre_mutex(dirección(m_opt))
+            devolver EFAULT
+        fin
+        opt_órdenes := opt_órdenes + 1
+        r := lect_paquete(l, nat64(dirección(t[16])), dir, octetos, nat64(plazo))
+        h := l_hecho
+        si h > octetos entonces h := octetos fin
+        pon_m32(nat64(dirección(t[12])), h)
+        si r = 1 entonces copia(nat64(dirección(t[32])), lect_sentido(l), 18) fin
+        si r = 0 y dir = 1 y h > 0 entonces
+            si no copia_a(p, d, lect_datos(l), nat64(h)) entonces
+                abre_mutex(dirección(m_opt))
+                devolver EFAULT
+            fin
+        fin
+        abre_mutex(dirección(m_opt))
+        si no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        si r = 2 entonces devolver -5 fin           ; EIO: no contesta
+        devolver ent64(r)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El permiso
+    ; -------------------------------------------------------------------------
+    función hay_escritorio(): bool
+        si escritorio <> 0 y no pid_vivo(escritorio) entonces escritorio := 0 fin
+        devolver escritorio <> 0
+    fin
+
+    función empieza_grabar(pid: nat64)
+        variable exe: arreglo [256] de byte
+        variable uid: nat64
+        grabando := cierto
+        gr_pid := pid
+        gr_desde := ahora_ns()
+        gr_nombre[0] := 0
+        nombre_de_pid(pid, dirección(gr_nombre[0]), dirección(exe[0]), uid)
+        gr_nombre[31] := 0
+        escribir("Grabadora: con permiso para grabar, para «", dirección(gr_nombre[0]), "» (", pid, ")\n")
+        novedad()
+    fin
+
+    función permiso_(p: puntero a Proceso, pid: nat64, ms: nat64, vt: nat64): ent64
+        variable t0, uid: nat64
+        variable nombre: arreglo [32] de byte
+        variable exe: arreglo [256] de byte
+        si pid = 0 o no pid_vivo(pid) entonces devolver EINVAL fin
+        si grabando entonces devolver EBUSY fin
+        ceros(nat64(dirección(pen_texto[0])), TEXTO)
+        si vt <> 0 y no copia_de(p, nat64(dirección(pen_texto[0])), vt, TEXTO - 1) entonces
+            ; (el texto puede acabar antes de 511 octetos: se copia lo que haya, a trozos)
+            ceros(nat64(dirección(pen_texto[0])), TEXTO)
+            si no copia_de(p, nat64(dirección(pen_texto[0])), vt, 128) entonces devolver EFAULT fin
+        fin
+        pen_texto[TEXTO - 1] := 0
+        si no hay_escritorio() entonces
+            uid := 1
+            nombre_de_pid(pid, dirección(nombre[0]), dirección(exe[0]), uid)
+            si permitida o uid = 0 entonces
+                empieza_grabar(pid)
+                devolver 1
+            fin
+            escribir("Grabadora: el proceso ", pid, " quiere grabar, pero no hay escritorio donde el usuario dé el permiso ni es del administrador: no\n")
+            devolver EACCES
+        fin
+        si pen_pid <> 0 y pen_pid <> pid entonces devolver EBUSY fin
+        si ms > 600000 entonces ms := 600000 fin
+        rearma(dirección(pen_hecho))
+        pen_resp := 0
+        pen_pid := pid
+        escribir("Grabadora: se pregunta al usuario por el proceso ", pid, "\n")
+        novedad()
+        t0 := ahora_ns()
+        mientras pen_resp = 0 y pen_pid = pid y ahora_ns() - t0 < ms * 1000000 hacer
+            espera_plazo(dirección(pen_hecho), 100000000)
+            rearma(dirección(pen_hecho))
+            si interrumpido(p) entonces
+                pen_pid := 0
+                novedad()
+                devolver EINTR
+            fin
+            si no pid_vivo(pid) o no hay_escritorio() entonces romper fin
+        fin
+        si pen_pid <> pid o pen_resp = 0 entonces
+            si pen_pid = pid entonces pen_pid := 0 fin
+            novedad()
+            devolver ETIMEDOUT
+        fin
+        pen_pid := 0
+        novedad()
+        si pen_resp = 1 entonces
+            empieza_grabar(pid)
+            devolver 1
+        fin
+        devolver EACCES
+    fin
+
+    función escritorio_(p: puntero a Proceso, op: nat64, a: nat64, b: nat64): ent64
+        variable t: arreglo [PIDE] de byte
+        variable d, uid, t0: nat64
+        si op = 3 entonces
+            si no es_admin(p) entonces devolver EPERM fin
+            si hay_escritorio() y escritorio <> p.id entonces devolver EBUSY fin
+            escritorio := p.id
+            devolver 0
+        fin
+        si no hay_escritorio() o p.id <> escritorio entonces devolver EPERM fin
+        si op = 2 entonces
+            si b > 10000 entonces b := 10000 fin
+            t0 := ahora_ns()
+            mientras novedades = a y ahora_ns() - t0 < b * 1000000 hacer
+                rearma(dirección(hay_novedad))
+                si novedades <> a entonces romper fin
+                espera_plazo(dirección(hay_novedad), 500000000)
+                si interrumpido(p) entonces devolver EINTR fin
+            fin
+            devolver ent64(novedades yb 0x7FFFFFFF)
+        fin
+        si op = 0 entonces
+            si pen_pid = 0 o pen_resp <> 0 entonces devolver 0 fin
+            d := nat64(dirección(t[0]))
+            ceros(d, PIDE)
+            uid := 0
+            si no nombre_de_pid(pen_pid, dirección(t[16]), dirección(t[48]), uid) entonces devolver 0 fin
+            pon_m64(d, pen_pid)
+            pon_m64(d + 8, uid)
+            t[47] := 0
+            t[303] := 0
+            copia(d + 304, nat64(dirección(pen_texto[0])), TEXTO)
+            t[PIDE - 1] := 0
+            si no copia_a(p, a, d, PIDE) entonces devolver EFAULT fin
+            devolver 1
+        fin
+        si op = 1 entonces
+            si pen_pid = 0 o pen_pid <> a o pen_resp <> 0 entonces devolver 0 fin
+            si b <> 0 entonces
+                pen_resp := 1
+                escribir("Grabadora: el usuario dice que sí (proceso ", a, ")\n")
+            sino
+                pen_resp := 2
+                escribir("Grabadora: el usuario dice que no (proceso ", a, ")\n")
+            fin
+            señala(dirección(pen_hecho))
+            devolver 1
+        fin
+        devolver EINVAL
+    fin
+
+    función estado_(p: puntero a Proceso, v: nat64, vt: nat64): ent64
+        variable t: arreglo [8] de nat64
+        mira_servicio()
+        t[0] := opt_serv
+        t[1] := nat64(sa_n_lect)
+        t[2] := 0
+        si grabando entonces t[2] := 1 fin
+        t[3] := gr_pid
+        t[4] := 0
+        si pen_resp = 0 entonces t[4] := pen_pid fin
+        t[5] := opt_órdenes
+        t[6] := l_fallos
+        t[7] := 0
+        si grabando entonces t[7] := ahora_ns() - gr_desde fin
+        si v <> 0 y no copia_a(p, v, nat64(dirección(t[0])), 64) entonces devolver EFAULT fin
+        si vt <> 0 y no copia_a(p, vt, nat64(dirección(gr_nombre[0])), 32) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; las llamadas 650 a 656
+    público función hispa_opt(p: puntero a Proceso, n: nat64, a: nat64, b: nat64, c: nat64): ent64
+        si sin_opt o no listo entonces devolver ENODEV fin
+        si n = 656 entonces devolver estado_(p, a, b) fin
+        si n = 655 entonces devolver escritorio_(p, a, b, c) fin
+        si n = 650 entonces devolver apunta_(p) fin
+        mira_servicio()
+        si no es_servicio(p) entonces devolver EPERM fin
+        según nat16(n)
+            caso 651: devolver info_(p, a, b)
+            caso 652: devolver paquete_(p, b)
+            caso 653: devolver permiso_(p, a, b, c)
+            caso 654:
+                acaba_grabar("lo dice el servicio")
+                devolver 0
+        fin
+        devolver EINVAL
+    fin
+
+    público función opt_escritorio(pid: nat64)
+        escritorio := pid
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  El hilo «grabadora»: lanza GRABAD cuando hay un lector y no hay servicio
+    ; -------------------------------------------------------------------------
+    función lanza_grabad()
+        variable pr: puntero a Proceso
+        si busca_archivo("GRABAD") < 0 entonces
+            escribir("Grabadora: hay un lector de CD/DVD, pero no está el servicio GRABAD en la unidad\n")
+            seguidas := 99
+            devolver
+        fin
+        escribir("Grabadora: se arranca el servicio («GRABAD --serie»)\n")
+        pr := lanza("GRABAD --serie")
+        seguidas := seguidas + 1
+        si pr = nulo entonces
+            escribir("Grabadora: no se ha podido arrancar el servicio GRABAD: ", motivo, "\n")
+            devolver
+        fin
+        lanzado_ns := ahora_ns()
+    fin
+
+    función hilo_(arg: nat64)
+        mientras cierto hacer
+            duerme_ms(500)
+            mira_servicio()
+            si puede_lanzar y opt_serv = 0 y sa_n_lect > 0 y seguidas < 3 y (lanzado_ns = 0 o ahora_ns() - lanzado_ns > 5000000000) entonces
+                lanza_grabad()
+            fin
+        fin
+    fin
+
+    ; (Hispa64, al arrancar, con los procesos ya en marcha)
+    público función arranca_opt(sin: bool, permitida_: bool)
+        sin_opt := sin
+        si sin_opt entonces devolver fin
+        listo := cierto
+        permitida := permitida_
+        si sa_n_lect = 0 entonces devolver fin
+        puede_lanzar := cierto
+        lanza_grabad()
+        hilo_opt := crea(nat64(dirección(hilo_)), 0, "grabadora", NORMAL, CUALQUIERA)
+    fin
+fin Optico64.
