@@ -33,7 +33,7 @@
 ; =============================================================================
 módulo Accesos
 
-    importar Fat, Unidades, Monton, Usuario, Textos32, Unica
+    importar Fat, Unidades, Monton, Usuario, Textos32, Unica, Cuentas    ; (INSTALA) Cuentas: la carpeta del que ha entrado
 
     público constante MAX_ACCESOS = 32          ; (MENÚ) eran 6: ahora van en «Todos los programas»
     público constante LADO_ICONO = 32
@@ -221,6 +221,41 @@ módulo Accesos
         n_accesos := n_accesos + 1
     fin
 
+    ; (INSTALA) los accesos que deja un instalador de Windows en el menú Inicio
+    ; (IShellLink de OLE32.DLL, docs/PENTIUM.md §14 quater sexies): en
+    ; \USUARIOS\<USUARIO>\MENU, la carpeta del que ha entrado (\MENU es del
+    ; sistema y un programa de Windows no puede escribir ahí). Sin cuentas,
+    ; la carpeta es la que se hace WIN32.BIN (diagnostico.c): las letras y
+    ; cifras del nombre, hasta 8, en mayúsculas; o USUARIO
+    variable carpeta_menú: arreglo [64] de byte
+    función lee_carpeta_del_usuario()
+        variable n: puntero a byte
+        variable i, j: nat32
+        variable ch: byte
+        copiar(carpeta_menú, "\\USUARIOS\\")
+        n := carpeta_de(sesión)
+        si n[0] <> 0 entonces
+            si longitud(n) < 40 entonces concatenar(carpeta_menú, n) fin
+        sino
+            n := nombre_de_sesión()
+            j := longitud(carpeta_menú)
+            i := 0
+            mientras n[i] <> 0 y j < 19 hacer
+                ch := n[i]
+                si ch >= 'a' y ch <= 'z' entonces ch := ch - 32 fin
+                si (ch >= 'A' y ch <= 'Z') o (ch >= '0' y ch <= '9') o ch = '_' o ch = '-' entonces
+                    carpeta_menú[j] := ch
+                    j := j + 1
+                fin
+                i := i + 1
+            fin
+            carpeta_menú[j] := 0
+            si j = 10 entonces concatenar(carpeta_menú, "USUARIO") fin
+        fin
+        concatenar(carpeta_menú, "\\MENU")
+        lee_carpeta(carpeta_menú)
+    fin
+
     ; vuelve a leer los accesos; da cuántos hay
     público función lee_accesos(): nat32
         variable i: nat32
@@ -235,6 +270,7 @@ módulo Accesos
             lee_carpeta("\\HISPA\\MENU")
             lee_carpeta("\\MENU")
             tipos_de_paquetes()
+            lee_carpeta_del_usuario()           ; (INSTALA) los de los instaladores de Windows (sin paquete: su «tipo=»)
         fin
         acceso_instalar()
         devolver n_accesos
