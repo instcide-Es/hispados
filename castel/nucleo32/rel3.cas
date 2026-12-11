@@ -1,0 +1,342 @@
+; =============================================================================
+;  rel3.cas - (3C589) la 3Com EtherLink III de PC Card (3C589, 3C589B/C/D: la
+;  del ThinkPad 380XD de Carlos) en el servicio de red de Hispa-Pentium
+;  (RED.BIN). La enciende y la configura el núcleo (cardbus.cas y
+;  pccard.cas: la corriente, el CIS, sus 16 puertos y el COR en 10000h) y se
+;  la da a RED.BIN con la llamada 101 (EBX = FDh); aquí, lo de la tarjeta:
+;  ¿contesta?, su MAC (de la EEPROM), ponerla en marcha, enviar, recibir y
+;  el enlace. Sin interrupción: RED.BIN la mira cada tic (en Hispa-Pentium
+;  los zócalos van sin interrupciones; lo que llega se queda en su FIFO,
+;  unos 6 K, hasta que se mira).
+;
+;  Fuentes: la documentación pública de la familia EtherLink III de 3Com y,
+;  para ver qué hace la tarjeta, 3c589_cs.c de Linux (GPL-2.0), solo leído;
+;  el mismo camino que HSPRED en Hispa-DOS (drivers/hspred.asm, sección
+;  .el3, rama red-3c589). El código es nuestro.
+;  Registros por «ventanas» de 16 puertos: la orden (escribir) y el estado
+;  (leer) en +0Eh de todas (bits 15-13: la ventana; 12: ocupada). La 0, la
+;  configuración y la EEPROM (+0Ah la orden: 80h + palabra; +0Ch el dato);
+;  la 1, la de trabajo: +0 el FIFO (enviar y recibir), +08h el estado de la
+;  recepción (bit 15: no hay trama entera; 14: con error; 10-0: octetos),
+;  +0Bh la pila del estado del envío, +0Ch lo libre del FIFO de envío; la
+;  2, la dirección de la tarjeta; la 4, el diagnóstico (+04h) y el medio
+;  (+0Ah: bit 11, el pulso del enlace del 10BASE-T). Siempre se deja en la 1.
+;  Con «cardbusprueba=3c589» (las pruebas) los puertos no son de verdad: los
+;  imita rel3sim.cas.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Rel3
+
+    importar Rbase, Rel3sim, Mem32
+
+    ; lo que da el núcleo (red.cas, red_pccard): 16 palabras
+    público tipo Red_pccard = estructura
+        base: nat32                             ; sus 16 puertos
+        irq: nat32                              ; 0: sin interrupción (se mira)
+        manfid: nat32                           ; fabricante (arriba) y tarjeta (abajo): 01010589h
+        zócalo: nat32
+        cor: nat32                              ; lo que dice su COR
+        sim: nat32                              ; 1: la de mentira de las pruebas
+        nombre: arreglo [40] de byte            ; lo que dice su CIS (VERS_1)
+    fin
+
+    público variable info: Red_pccard
+    variable io: nat32
+    variable sim: bool
+    variable en_marcha: bool
+    público variable prod, fab: nat32           ; de su EEPROM: el producto (9058h, la 3C589D) y el fabricante (6D50h)
+    variable tx_errores, rx_errores, fallos, ida_dicha: nat32
+
+    ; ---- los puertos (o el modelo, en las pruebas) ----
+    función e16(off: nat32): nat32
+        si sim entonces devolver Rel3sim.lee16(off) fin
+        devolver entra16(io + off)
+    fin
+    función e8(off: nat32): nat32
+        si sim entonces devolver Rel3sim.lee8(off) fin
+        devolver entra8(io + off)
+    fin
+    función s16(off: nat32, v: nat32)
+        si sim entonces
+            Rel3sim.pon16(off, v)
+            devolver
+        fin
+        sale16(io + off, v)
+    fin
+    función s8(off: nat32, v: nat32)
+        si sim entonces
+            Rel3sim.pon8(off, v)
+            devolver
+        fin
+        sale8(io + off, v)
+    fin
+
+    función orden(v: nat32)
+        s16(0x0E, v)
+    fin
+
+    ; la orden v y esperar a que acabe (CmdBusy, el bit 12 del estado), con tope
+    función orden_espera(v: nat32)
+        variable i: nat32
+        orden(v)
+        para i desde 1 hasta 2000 hacer
+            si e16(0x0E) yb 0x1000 = 0 entonces devolver fin
+            espera_us(1)
+        fin
+    fin
+
+    función ventana(n: nat32)
+        orden(0x0800 ob n)
+    fin
+
+    ; la palabra n de la EEPROM (ventana 0): tarda unos 162 µs
+    función eeprom(n: nat32): nat32
+        variable i: nat32
+        s16(0x0A, 0x80 ob (n yb 0x3F))
+        para i desde 1 hasta 4000 hacer
+            si e16(0x0A) yb 0x8000 = 0 entonces romper fin
+            espera_us(1)
+        fin
+        devolver e16(0x0C)
+    fin
+
+    ; ¿hay una que se sepa llevar? (lo pregunta al núcleo)
+    público función hay(): bool
+        llenar(puntero(nat32(dirección(info))), tamaño(Red_pccard), 0)
+        si red_pccard(puntero(nat32(dirección(info)))) <> 0 entonces devolver falso fin
+        devolver info.manfid = 0x01010589 y info.base <> 0
+    fin
+
+    público función es_simulada(): bool
+        devolver info.sim = 1
+    fin
+
+    ; ¿contesta? En la ventana 1 el estado dice 001 en los bits 15-13; en la
+    ; 0, 000; FFFFh es que no hay nada en esos puertos
+    función contesta(ref s1: nat32, ref s0: nat32): bool
+        ventana(1)
+        s1 := e16(0x0E)
+        ventana(0)
+        s0 := e16(0x0E)
+        devolver (s1 yb 0xE000) = 0x2000 y (s0 yb 0xE000) = 0
+    fin
+
+    ; la pone en marcha y deja su MAC en mac. Falso si no contesta o su
+    ; EEPROM no da una MAC que valga
+    público función el3_iniciar(mac: puntero a byte): bool
+        variable s0, s1, i, v, todo_y, todo_o: nat32
+        io := info.base
+        sim := info.sim = 1
+        en_marcha := falso
+        si sim entonces Rel3sim.prepara(info.cor) fin
+        apunta4("3c589: 3Com 3C589D (EtherLink III, PC Card) en el zócalo %u, puertos %04X; su COR dice %02X", info.zócalo, io, info.cor, 0)
+        si info.nombre[0] <> 0 entonces apunta4("3c589: su CIS dice «%s»", nat32(dirección(info.nombre[0])), 0, 0, 0) fin
+        si sim entonces apunta("3c589: (de prueba: «cardbusprueba=3c589»; sus puertos, de rel3sim.cas, y su cable, la e1000 de QEMU)") fin
+        si no contesta(s1, s0) entonces
+            apunta4("3c589: (!) no contesta en sus puertos (estado en la ventana 1: %04X; en la 0: %04X)", s1, s0, 0, 0)
+            devolver falso
+        fin
+        fab := e16(0)
+        ; encendida y el registro de recursos como en la PC Card (3F00h: la
+        ; IRQ «3», la de verdad la lleva el puente)
+        s16(0x04, 1)
+        s16(0x08, 0x3F00)
+        orden_espera(0x5800)                    ; TxReset
+        orden_espera(0x2800)                    ; RxReset
+        ; la MAC: las palabras 0-2 de la EEPROM, primero el octeto alto
+        prod := eeprom(3)
+        para i desde 0 hasta 2 hacer
+            v := eeprom(i)
+            mac[i * 2] := byte(v >> 8)
+            mac[i * 2 + 1] := byte(v)
+        fin
+        apunta4("3c589: estado en la ventana 1 %04X, en la 0 %04X; fabricante %04X, producto %04X (EEPROM)", s1, s0, fab, prod)
+        si mac[0] = 0x60 y mac[1] = 0x60 entonces
+            apunta("3c589: (!) la EEPROM da 6060h: sus puertos chocan con los de otro aparato")
+            devolver falso
+        fin
+        todo_y := 0xFF
+        todo_o := 0
+        para i desde 0 hasta 5 hacer
+            todo_y := todo_y yb nat32(mac[i])
+            todo_o := todo_o ob nat32(mac[i])
+        fin
+        si todo_y = 0xFF o todo_o = 0 entonces
+            apunta("3c589: (!) su EEPROM no da una MAC que valga")
+            devolver falso
+        fin
+        ; la ventana 2: la dirección de la tarjeta
+        ventana(2)
+        para i desde 0 hasta 5 hacer s8(i, mac[i]) fin
+        ; el medio: 10BASE-T (ventana 0, +06h = 0) y sin BNC (StopCoax); en la
+        ; 4, el pulso del enlace, el «jabber» y la luz (+0Ah = 00C1h)
+        ventana(0)
+        s16(0x06, 0)
+        orden(0xB800)                           ; StopCoax
+        ventana(4)
+        s16(0x0A, 0x00C1)
+        orden(0xB000)                           ; StatsDisable
+        ventana(1)
+        orden(0x7000)                           ; SetIntrEnb: ninguna (se mira)
+        orden(0x68FF)                           ; AckIntr: todo visto
+        ; y a trabajar
+        orden(0x8005)                           ; SetRxFilter: la nuestra y las de difusión
+        orden(0x2000)                           ; RxEnable
+        orden(0x4800)                           ; TxEnable
+        orden(0x78FF)                           ; SetStatusEnb: todo a la vista
+        orden(0x68FF)
+        en_marcha := cierto
+        apunta4("3c589: en marcha, sin interrupción (se mira cada tic); enlace: %u", nat32(el3_enlace()), 0, 0, 0)
+        devolver cierto
+    fin
+
+    ; ¿se ha sacado? (sus puertos dan FFFFh). Se dice una vez
+    función sacada(): bool
+        si sim entonces devolver falso fin
+        si e16(0x0E) <> 0xFFFF entonces devolver falso fin
+        si ida_dicha = 0 entonces
+            ida_dicha := 1
+            apunta("3c589: (!) no contesta (FFFFh): ¿se ha sacado la tarjeta?")
+        fin
+        devolver cierto
+    fin
+
+    ; la pila del estado del envío (+0Bh): se vacía; con un error, el envío
+    ; otra vez en marcha (y con «jabber» o «underrun», reiniciado antes)
+    función vacía_pila()
+        variable k, e: nat32
+        para k desde 1 hasta 32 hacer
+            e := e8(0x0B)
+            si e yb 0x84 = 0 entonces devolver fin
+            si e yb 0x38 <> 0 entonces
+                tx_errores := tx_errores + 1
+                si e yb 0x30 <> 0 entonces orden_espera(0x5800) fin      ; TxReset
+                orden(0x4800)                                           ; TxEnable
+            fin
+            s8(0x0B, e)
+        fin
+    fin
+
+    público función el3_enviar(p: puntero a byte, n: nat32): bool
+        variable t, total, i: nat32
+        si no en_marcha o sacada() entonces devolver falso fin
+        si n > 1514 entonces devolver falso fin
+        t := n
+        si t < 60 entonces t := 60 fin
+        total := (t + 3) yb nob nat32(3)
+        ; ¿cabe? (lo libre del FIFO de envío, +0Ch)
+        i := 0
+        mientras e16(0x0C) < total + 4 hacer
+            i := i + 1
+            si i > 20000 entonces
+                tx_errores := tx_errores + 1
+                devolver falso
+            fin
+            espera_us(1)
+        fin
+        s16(0, t)                               ; el largo (sin pedir aviso al acabar)
+        s16(0, 0)
+        i := 0
+        mientras i + 1 < n hacer
+            s16(0, nat32(p[i]) ob (nat32(p[i + 1]) << 8))
+            i := i + 2
+        fin
+        si i < n entonces
+            s16(0, nat32(p[i]))                 ; el impar, con un 0 detrás
+            i := i + 2
+        fin
+        ; el relleno: hasta 60 y hasta múltiplo de 4
+        mientras i < total hacer
+            s16(0, 0)
+            i := i + 2
+        fin
+        vacía_pila()
+        devolver cierto
+    fin
+
+    ; la trama que haya en el FIFO de recepción, a «destino»: su largo; 0 si
+    ; no hay; 0xFFFFFFFF si había una que no valía (ya tirada: la siguiente)
+    público función el3_recibir(destino: puntero a byte): nat32
+        variable s, n, i, w: nat32
+        si no en_marcha o sacada() entonces devolver 0 fin
+        s := e16(0x08)
+        si s yb 0x8000 <> 0 entonces devolver 0 fin
+        n := s yb 0x07FF
+        si s yb 0x4000 <> 0 o n < 14 o n > 1514 entonces
+            rx_errores := rx_errores + 1
+            orden_espera(0x4000)                ; RxDiscard
+            devolver 0xFFFFFFFF
+        fin
+        i := 0
+        mientras i < n hacer
+            w := e16(0)
+            destino[i] := byte(w)
+            si i + 1 < n entonces destino[i + 1] := byte(w >> 8) fin
+            i := i + 2
+        fin
+        orden_espera(0x4000)                    ; RxDiscard: a la siguiente
+        devolver n
+    fin
+
+    ; lo que hay que hacer cada vez que se mira: el estado del envío y, si
+    ; ha fallado el adaptador, lo que diga el diagnóstico (ventana 4)
+    público función el3_atender()
+        variable e, d: nat32
+        si no en_marcha o sacada() entonces devolver fin
+        e := e16(0x0E)
+        si (e yb 0xE000) <> 0x2000 entonces
+            ; (no está en la ventana 1: alguien la ha cambiado)
+            ventana(1)
+            e := e16(0x0E)
+        fin
+        si e yb 0x04 <> 0 entonces vacía_pila() fin
+        si e yb 0x02 <> 0 entonces
+            fallos := fallos + 1
+            ventana(4)
+            d := e16(0x04)
+            ventana(1)
+            si fallos <= 4 entonces apunta4("3c589: fallo del adaptador (diagnóstico del FIFO %04X)", d, 0, 0, 0) fin
+            si d yb 0x0400 <> 0 entonces
+                orden_espera(0x5800)
+                orden(0x4800)
+            fin
+            si d yb 0x2000 <> 0 entonces
+                orden_espera(0x2800)
+                orden(0x8005)
+                orden(0x2000)
+            fin
+        fin
+        orden(0x6800 ob 0x6B)                   ; AckIntr
+    fin
+
+    ; el enlace: el pulso del 10BASE-T (ventana 4, +0Ah, bit 11)
+    público función el3_enlace(): bool
+        variable v: nat32
+        si no en_marcha o sacada() entonces devolver falso fin
+        ventana(4)
+        v := e16(0x0A)
+        ventana(1)
+        devolver v yb 0x0800 <> 0
+    fin
+
+    público función el3_parar()
+        si no en_marcha entonces devolver fin
+        en_marcha := falso
+        si sacada() entonces devolver fin
+        orden(0x7000)                           ; sin interrupciones
+        orden(0x1800)                           ; RxDisable
+        orden(0x5000)                           ; TxDisable
+        orden(0x68FF)
+        ventana(4)
+        s16(0x0A, 0)                            ; sin el pulso del enlace
+        ventana(0)                              ; (ahí no interrumpe) y el registro
+        s16(0x08, 0x0F00)                       ; de recursos sin IRQ, como Linux
+    fin
+
+    ; las cuentas, al registro (IPCONFIG /TODO)
+    público función el3_detalle()
+        apunta4_callado("3c589: errores al enviar %u, tramas malas al recibir %u, fallos del adaptador %u", tx_errores, rx_errores, fallos, 0)
+        si sim entonces apunta4_callado("3c589 de prueba: avisos del modelo %u; tramas entradas %u, salidas %u, perdidas por el FIFO lleno %u", Rel3sim.avisos, Rel3sim.entradas, Rel3sim.salidas, Rel3sim.desbordes) fin
+    fin
+
+fin Rel3.

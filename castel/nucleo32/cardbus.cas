@@ -135,6 +135,8 @@ módulo Cardbus
                                                 ; puertos o sin sitio para su memoria (apagada); 14 la corriente no
                                                 ; queda bien (apagada); 15 se ha sacado en marcha (apagada); 16 no
                                                 ; dice «lista» (apagada)
+                                                ; (3C589) 17 la de red 3Com 3C589 (EtherLink III), configurada
+                                                ; para RED.BIN; 18 la 3C589 no se deja configurar (apagada)
         funcid: nat32                           ; (16 bits) lo que dice ser (FUNCID: 4 disco, 6 red, 2 módem...)
         puertos16: nat32                        ; (16 bits) los 16 puertos de su disco
         disco: nat32                            ; (16 bits) su número en discos.cas
@@ -476,6 +478,17 @@ módulo Cardbus
                         zócalos[z - 1].control := 0
                         apunta2("cardbus: zócalo %u: la tarjeta de disco se ha sacado (estado del zócalo %08Xh): sin corriente; su disco ya no está\n", z - 1, e)
                     fin
+                sino si zócalos[z - 1].qué = 17 y no sim_cb entonces
+                    ; (3C589) la de red: si se saca, fuera la corriente y
+                    ; RED.BIN deja de verla (sus puertos dan FFFFh)
+                    e := lee(z - 1, Z_ESTADO)
+                    si e = 0xFFFFFFFF o e yb E_CD <> 0 o e yb E_16 = 0 entonces
+                        Pccard.quita_red(z - 1)
+                        apaga16(z - 1)
+                        zócalos[z - 1].qué := 15
+                        zócalos[z - 1].control := 0
+                        apunta2("cardbus: zócalo %u: la tarjeta de red se ha sacado (estado del zócalo %08Xh): sin corriente\n", z - 1, e)
+                    fin
                 fin
             fin
         fin
@@ -590,6 +603,13 @@ módulo Cardbus
             devolver
         fin
         zócalos[z].funcid := Pccard.t16[z].funcid
+        ; (3C589) la 3Com EtherLink III de PC Card (FUNCID 6, red; MANFID
+        ; 0101h, 3Com, y 0589h, la 3C589/B/C/D): 16 puertos, su COR y para
+        ; RED.BIN. Con «sin3c589», como antes (apagada)
+        si Pccard.t16[z].funcid = 6 y Pccard.t16[z].manfid = 0x01010589 y palabra_del_cargador("sin3c589") = nulo entonces
+            enciende_3c589(z)
+            devolver
+        fin
         si Pccard.t16[z].funcid <> 4 entonces
             ; no es un disco: no se lleva; apagada otra vez
             apaga16(z)
@@ -616,6 +636,39 @@ módulo Cardbus
         fin
         zócalos[z].disco := Discos.añade_pccard(z)
         zócalos[z].qué := 8
+        si no vigía_hay entonces
+            vigía_hay := cierto
+            crear_tarea("pccard", nat32(dirección(vigía)), 0)
+        fin
+    fin
+
+    ; (3C589) la 3Com del zócalo z (ya con corriente y su CIS leído): sus 16
+    ; puertos (como los del disco: libres, de FCF0h abajo; la tarjeta mira 10
+    ; líneas, pero solo le llega lo de la ventana del puente), su COR, y para
+    ; RED.BIN. No se le toca ningún registro suyo: eso es de RED.BIN
+    ; (rel3.cas), que mira si contesta y lee su MAC
+    función enciende_3c589(z: nat32)
+        variable p: nat32
+        p := busca_puertos16()
+        si p = 0 entonces
+            apaga16(z)
+            zócalos[z].qué := 13
+            devolver
+        fin
+        zócalos[z].puertos16 := p
+        si no Pccard.configura_red(z, p) entonces
+            apunta3("cardbus: zócalo %u: la 3Com 3C589 no se deja configurar (su COR, en %Xh, dice %02Xh): apagada\n", z, Pccard.t16[z].cor_dir, Pccard.t16[z].cor)
+            apaga16(z)
+            zócalos[z].qué := 18
+            devolver
+        fin
+        si lee(z, Z_ESTADO) yb E_CD <> 0 entonces
+            apaga16(z)
+            zócalos[z].qué := 15
+            devolver
+        fin
+        zócalos[z].qué := 17
+        Pccard.publica_red(z, sim_cb)
         si no vigía_hay entonces
             vigía_hay := cierto
             crear_tarea("pccard", nat32(dirección(vigía)), 0)
@@ -777,6 +830,9 @@ módulo Cardbus
                     si t[17] = 0x6D entonces e := 10 fin
                 fin
                 si t[14] = 0x72 entonces e := 8 fin
+                ; (3C589) «=3c589», la 3Com EtherLink III (solo de 5 V, como
+                ; la 3C589D): su CIS; sus puertos los imita RED.BIN (rel3sim.cas)
+                si t[14] = 0x33 y t[15] = 0x63 y t[16] = 0x35 entonces e := 11 fin
             fin
             m0 := reservar_marco()
             m1 := reservar_marco()
@@ -789,7 +845,7 @@ módulo Cardbus
                 x[1] := 0x6C
                 si e >= 6 entonces
                     sim_atributos := reservar_marco()
-                    si sim_atributos <> 0 entonces sim_cis(sim_atributos, e = 8) fin
+                    si sim_atributos <> 0 entonces sim_cis(sim_atributos, e) fin
                 fin
             fin
         fin
@@ -841,17 +897,26 @@ módulo Cardbus
     constante CIS_CF_LARGO = 155
     constante CIS_RED = "\x01\x03\xDC\x00\xFF\x15\x11\x04\x01ACCTON\x00EN2216\x00\xFF\x21\x02\x06\x00\x1A\x05\x01\x20\xF8\x03\x03\x1B\x07\xE0\x81\x18\x69\x30\xBC\x86\x14"
     constante CIS_RED_LARGO = 45
+    ; (3C589) el de una 3C589D (lo que dice la de verdad: DEVICE sin memoria,
+    ; VERS_1 «3Com Corporation 3C589D TP/BNC LAN Card Ver. 2a», MANFID
+    ; 0101h/0589h, FUNCID red, CONFIG con el COR en 10000h, de 3 octetos, y
+    ; la entrada 1: E/S de 16 puertos con 10 líneas, 8/16 bits, IRQ por nivel)
+    constante CIS_3C589 = "\x01\x02\x00\xFF\x15\x3A\x04\x013Com Corporation\x003C589D\x00TP/BNC LAN Card Ver. 2a\x00000002\x00\xFF\x20\x04\x01\x01\x89\x05\x21\x02\x06\x00\x1A\x06\x02\x03\x00\x00\x01\x03\x1B\x09\xC1\x01\x19\x01\x55\x6A\x30\xB8\xDE\x14"
+    constante CIS_3C589_LARGO = 94
 
-    función sim_cis(página: nat32, de_red: bool)
+    función sim_cis(página: nat32, variante: nat32)
         variable p, de: puntero a byte
         variable i, n: nat32
         p := puntero(página)
         llenar(p, 0x1000, 0xFF)
         de := CIS_CF
         n := CIS_CF_LARGO
-        si de_red entonces
+        si variante = 8 entonces
             de := CIS_RED
             n := CIS_RED_LARGO
+        sino si variante = 11 entonces
+            de := CIS_3C589
+            n := CIS_3C589_LARGO
         fin
         para i desde 0 hasta n - 1 hacer p[i * 2] := de[i] fin
         p[n * 2] := 0x00                        ; (NO_LINK, sin datos)
@@ -866,7 +931,15 @@ módulo Cardbus
             caso 0x68321217: devolver "O2Micro OZ6832/6833"
             caso 0x68361217: devolver "O2Micro OZ6836/6860"
             caso 0x68121217: devolver "O2Micro OZ6812"
+            caso 0xAC12104C: devolver "TI PCI1130"
+            caso 0xAC15104C: devolver "TI PCI1131"
             caso 0xAC16104C: devolver "TI PCI1250"
+            caso 0xAC17104C: devolver "TI PCI1220"
+            caso 0xAC19104C: devolver "TI PCI1221"
+            caso 0xAC1A104C: devolver "TI PCI1210"
+            caso 0xAC1D104C: devolver "TI PCI1251A"
+            caso 0xAC1E104C: devolver "TI PCI1211"
+            caso 0xAC1F104C: devolver "TI PCI1251B"
             caso 0xAC1B104C: devolver "TI PCI1450"
             caso 0xAC1C104C: devolver "TI PCI1225"
             caso 0xAC50104C: devolver "TI PCI1410"
@@ -973,6 +1046,18 @@ módulo Cardbus
                     d[1] := nat32(nombre_funcid(zócalos[z - 1].funcid))
                     d[2] := nat32(dirección(Pccard.t16[z - 1].nombre[0]))
                     apunta("tarjeta de 16 bits que no es un disco (FUNCID %u: %s; %s): aún no se lleva en Hispa-Pentium; apagada", d)
+                caso 17:
+                    d[0] := zócalos[z - 1].voltios div 10
+                    d[1] := zócalos[z - 1].voltios mod 10
+                    d[2] := nat32(dirección(Pccard.t16[z - 1].nombre[0]))
+                    d[3] := zócalos[z - 1].puertos16
+                    apunta("tarjeta de red de 16 bits a %u,%u V: 3Com 3C589D (EtherLink III, PC Card) (%s), en los puertos %04Xh", d)
+                    d[0] := Pccard.t16[z - 1].índice
+                    d[1] := Pccard.t16[z - 1].cor_dir
+                    d[2] := Pccard.t16[z - 1].cor
+                    apunta(" (configuración %u; su COR, en %Xh, dice %02Xh); sin interrupción: la mira RED.BIN", d)
+                    enseña_exca(z - 1)
+                caso 18: apunta0("tarjeta de red 3Com 3C589 (16 bits): no se deja configurar (su COR); apagada")
                 caso 10: apunta0("tarjeta de 16 bits: su CIS no se lee (o no dice dónde se configura); apagada")
                 caso 11: apunta0("tarjeta de 16 bits de una tensión que no se le da (5 V en un zócalo que no los da, o X,X/Y,Y V): no se enciende")
                 caso 12: apunta0("tarjeta ATA de 16 bits: su disco no contesta; apagada")

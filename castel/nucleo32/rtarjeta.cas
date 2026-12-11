@@ -10,6 +10,9 @@
 ;    - Marvell Yukon 2 «Optima» 88E8059 (la del HP Mini 5103): ryukon.cas
 ;    - (RTL8168) Realtek RTL8111/8168 y su familia (8101/8102/8105/8106, 8169,
 ;      8411, 8117: la del ASUS GL553VD y la del Toshiba NB250): rrtl.cas
+;    - (3C589) la 3Com EtherLink III de PC Card (3C589D: la del ThinkPad
+;      380XD), que no es del PCI: la configura el núcleo (cardbus.cas) y
+;      se lleva por sus puertos, sin interrupción: rel3.cas
 ;  Cada una con sus anillos de descriptores y sus búferes en memoria física
 ;  seguida (la llamada 94), los registros a la vista (la 95) o por los
 ;  puertos, y su interrupción (la 98: si llega, despierta al servicio).
@@ -17,7 +20,7 @@
 ; =============================================================================
 módulo Rtarjeta
 
-    importar Rbase, Ryukon, Rrtl, Rwifi, Rmovil, Mem32, Textos32, Formato, Llamadas
+    importar Rbase, Ryukon, Rrtl, Rwifi, Rmovil, Rel3, Rel3sim, Mem32, Textos32, Formato, Llamadas
 
     público constante T_NINGUNA = 0
     público constante T_E1000 = 1
@@ -26,6 +29,8 @@ módulo Rtarjeta
     público constante T_WIFI = 4                ; (WIFI) el servicio Wi-Fi (WIFI.BIN): rwifi.cas
     público constante T_RTL8168 = 5             ; (RTL8168) rrtl.cas
     público constante T_MOVIL = 6               ; (MÓVIL) el móvil por USB (el anclaje de USB de Android): rmovil.cas
+    público constante T_EL3 = 7                 ; (3C589) la 3Com EtherLink III de PC Card (3C589D): rel3.cas
+    público constante PCI_PCCARD = 0xFFFFFFFE   ; (3C589) en pci_tarjeta: no es del PCI, es una PC Card de 16 bits
     público constante MAX_TRAMA = 1518
 
     público variable tarjeta: nat32
@@ -761,10 +766,83 @@ módulo Rtarjeta
 
     ; busca la tarjeta en el bus PCI y la pone en marcha. Falso si no hay
     ; ninguna que se sepa llevar (o no arranca).
+    ; (3C589, las pruebas) la e1000 de QEMU que hace de «cable» de la 3C589D
+    ; de mentira (rel3sim.cas): la primera Intel PRO/1000 del PCI
+    variable cable_sim: bool
+    variable trama_sim: arreglo [1536] de byte
+    función prepara_cable_sim(): bool
+        variable bus, ap, a, id: nat32
+        para bus desde 0 hasta 7 hacer
+            para ap desde 0 hasta 31 hacer
+                a := (bus << 16) ob (ap << 11)
+                id := pci_leer(a, 0)
+                si id <> 0xFFFFFFFF y id <> 0 y clase_de(id) = T_E1000 entonces
+                    pci_escribir16(a, 4, (pci_leer16(a, 4) ob 7) yb nob nat32(0x400))
+                    si e_iniciar(a) entonces
+                        ; (todo lo que pase por el cable: lo que va a la MAC de
+                        ; la 3Com no es para la de la e1000)
+                        e_pon(E_RCTL, e_lee(E_RCTL) ob 0x18)
+                        pci_cable := a                  ; (la que hace DMA: la e1000)
+                        apunta4("3c589 de prueba: su cable, la e1000 %04X:%04X en %02X:%02X", id yb 0xFFFF, id >> 16, bus, ap)
+                        devolver cierto
+                    fin
+                fin
+            fin
+        fin
+        apunta("3c589 de prueba: (!) no hay una e1000 que haga de cable")
+        devolver falso
+    fin
+
+    ; (3C589) lo que sale de la 3C589D de mentira, por la e1000
+    función cable_sim_saca()
+        variable n, k: nat32
+        k := 0
+        n := Rel3sim.saca(dirección(trama_sim[0]))
+        mientras n > 0 y k < 16 hacer
+            e_enviar(dirección(trama_sim[0]), n)
+            n := Rel3sim.saca(dirección(trama_sim[0]))
+            k := k + 1
+        fin
+    fin
+
+    ; (3C589) y lo que llega por la e1000, a la 3C589D de mentira (una trama)
+    función cable_sim_mete()
+        variable n: nat32
+        n := e_recibir(dirección(trama_sim[0]))
+        si n > 0 y n <> 0xFFFFFFFF entonces Rel3sim.entra(dirección(trama_sim[0]), n) fin
+    fin
+
+    ; (3C589) la 3Com de PC Card, si el núcleo ha dejado una configurada
+    función buscar_pccard(): bool
+        si no Rel3.hay() entonces devolver falso fin
+        cable_sim := Rel3.es_simulada()
+        si cable_sim y no prepara_cable_sim() entonces devolver falso fin
+        si no Rel3.el3_iniciar(dirección(mac[0])) entonces
+            apunta("  la 3Com 3C589 no se ha podido poner en marcha")
+            devolver falso
+        fin
+        copiar(nombre_tarjeta, "3Com 3C589D (EtherLink III, PC Card)")
+        tarjeta := T_EL3
+        pci_tarjeta := PCI_PCCARD
+        id_tarjeta := 0x05890101                ; (MANFID: 0101h 3Com, 0589h la 3C589)
+        irq_tarjeta := 0
+        devolver cierto
+    fin
+
     público función buscar_tarjeta(): bool
         variable bus, ap, fu, a, id, c, cab, orden: nat32
         variable ok: bool
         tarjeta := T_NINGUNA
+        ; (3C589) la tarjeta de red PC Card de 16 bits (la ha puesto ahí quien
+        ; la usa: va primero)
+        si buscar_pccard() entonces
+            tarjeta_cable := tarjeta
+            apunta4("MAC %02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3])
+            apunta4("MAC ...:%02X:%02X", mac[4], mac[5], 0, 0)
+            usa_irq := falso
+            si no cable_sim entonces pci_cable := 0xFFFFFFFF fin     ; (no hace DMA)
+            devolver cierto
+        fin
         para bus desde 0 hasta 31 hacer
             para ap desde 0 hasta 31 hacer
                 para fu desde 0 hasta 7 hacer
@@ -842,6 +920,9 @@ módulo Rtarjeta
             caso T_RTL8168: ok := rtl_enviar(p, n)      ; (RTL8168)
             caso T_WIFI: ok := Rwifi.enviar(p, n)       ; (WIFI)
             caso T_MOVIL: ok := Rmovil.enviar(p, n)     ; (MÓVIL)
+            caso T_EL3:                                 ; (3C589)
+                ok := Rel3.el3_enviar(p, n)
+                si cable_sim entonces cable_sim_saca() fin
         fin
         si ok entonces
             enviadas := enviadas + 1
@@ -867,6 +948,9 @@ módulo Rtarjeta
                 caso T_YUKON: n := yk_recibir(destino)
                 caso T_RTL8168: n := rtl_recibir(destino)
                 caso T_MOVIL: n := Rmovil.recibir(destino)      ; (MÓVIL)
+                caso T_EL3:                                     ; (3C589)
+                    si cable_sim entonces cable_sim_mete() fin
+                    n := Rel3.el3_recibir(destino)
             fin
             si n <> 0xFFFFFFFF entonces romper fin
         fin
@@ -918,6 +1002,7 @@ módulo Rtarjeta
         variable lin: arreglo [200] de byte
         variable i: nat32
         variable igual: bool
+        si tarjeta = T_EL3 entonces Rel3.el3_detalle() fin       ; (3C589)
         si tarjeta <> T_RTL8139 entonces
             apunta4_callado("ahora: tramas: %u recibidas, %u enviadas, %u con error", recibidas, enviadas, errores, 0)
             devolver
@@ -947,6 +1032,12 @@ módulo Rtarjeta
             caso T_RTL8139: r_atiende()
             caso T_YUKON: yk_atender()
             caso T_RTL8168: rtl_atender()
+            caso T_EL3:                                 ; (3C589)
+                Rel3.el3_atender()
+                si cable_sim entonces
+                    e_lee(E_ICR)
+                    cable_sim_saca()
+                fin
         fin
     fin
 
@@ -963,6 +1054,7 @@ módulo Rtarjeta
             caso T_RTL8139: devolver entra8(r_io + R_MSR) yb 4 = 0
             caso T_YUKON: devolver yk_enlace()
             caso T_RTL8168: devolver rtl_enlace()
+            caso T_EL3: devolver Rel3.el3_enlace()     ; (3C589)
         fin
         devolver falso
     fin
@@ -981,6 +1073,7 @@ módulo Rtarjeta
                 devolver 100
             caso T_YUKON: devolver yk_velocidad()
             caso T_RTL8168: devolver rtl_velocidad()
+            caso T_EL3: devolver 10                     ; (3C589) 10BASE-T
             caso T_WIFI: devolver 54                    ; (WIFI) 802.11g
             caso T_MOVIL: devolver vel_movil            ; (MÓVIL) la del USB
         fin
@@ -1068,6 +1161,13 @@ módulo Rtarjeta
                 sale8(r_io + R_CR, 0)
             caso T_YUKON: yk_parar()
             caso T_RTL8168: rtl_parar()
+            caso T_EL3:                                 ; (3C589)
+                Rel3.el3_parar()
+                si cable_sim entonces
+                    e_pon(E_IMC, 0xFFFFFFFF)
+                    e_pon(E_RCTL, 0)
+                    e_pon(E_TCTL, 0)
+                fin
         fin
         pon_irq(0)
         tarjeta := T_NINGUNA

@@ -76,10 +76,15 @@ módulo Uipconf
         si info.estado = RED_SIN_TARJETA entonces
             escribir("  No hay ninguna tarjeta de red que Hispa-Pentium sepa llevar\n")
             escribir("  (las que lleva: Intel PRO/1000, Realtek RTL8139 y RTL8111/8168, Marvell Yukon 88E8059;\n")
+            escribir("  la 3Com 3C589 de PC Card;\n")
             escribir("  los adaptadores de red USB de CDC-ECM, como el Realtek RTL8153;\n")
             escribir("  y el móvil por USB: en Android, Ajustes > Conexión y compartir > Anclaje de USB).\n")
         sino
-            si info.pci = 0xFFFFFFFF entonces
+            si info.pci = 0xFFFFFFFE entonces
+                ; (3C589) una tarjeta PC Card de 16 bits: no es del PCI (MANFID)
+                imprimir3("  Tarjeta . . . . . . . : %s (PC Card %04X:%04X, sin IRQ: se mira)\n", nat32(dirección(info.tarjeta[0])), info.id_pci yb 0xFFFF, info.id_pci >> 16)
+                escribir("  Por . . . . . . . . . : la ranura PC Card (de 16 bits)\n")
+            sino si info.pci = 0xFFFFFFFF entonces
                 ; (MÓVIL) el móvil por USB (el anclaje de USB de Android): no es del PCI
                 imprimir3("  Tarjeta . . . . . . . : %s (USB %04X:%04X)\n", nat32(dirección(info.tarjeta[0])), info.id_pci yb 0xFFFF, info.id_pci >> 16)
                 si buscar(dirección(info.tarjeta[0]), "CDC-ECM") <> nulo entonces

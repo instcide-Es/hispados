@@ -410,6 +410,11 @@ módulo Dispositivos
                 caso 14: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: la corriente no queda bien; apagada")
                 caso 15: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: se ha sacado; sin corriente")
                 caso 16: Textos32.copiar(uno.detalle, "tarjeta de 16 bits: no dice «lista»; apagada")
+                ; (3C589) la de red 3Com: la configura cardbus.cas y la lleva RED.BIN (rel3.cas)
+                caso 17:
+                    dd[0] := zócalos[k].puertos16
+                    formatear(uno.detalle, 80, "3Com 3C589D (EtherLink III, PC Card): red, puertos %04Xh", dd)
+                caso 18: Textos32.copiar(uno.detalle, "3Com 3C589 (PC Card): no se deja configurar; apagada")
                 caso 4: formatear(uno.detalle, 80, "bus %u: la tarjeta CardBus no contesta", dd)
                 caso 5: Textos32.copiar(uno.detalle, "los registros del zócalo no contestan")
                 caso 6: Textos32.copiar(uno.detalle, "tarjeta CardBus que no es de 3,3 V: no se enciende")

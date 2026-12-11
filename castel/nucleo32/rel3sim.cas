@@ -1,0 +1,369 @@
+; =============================================================================
+;  rel3sim.cas - (3C589, LAS PRUEBAS) la 3Com EtherLink III de PC Card
+;  (3C589D) de mentira, para probar rel3.cas en QEMU, que no tiene ni puente
+;  CardBus ni EtherLink III. Con «cardbusprueba=3c589» en la línea del
+;  cargador, cardbus.cas configura una 3C589D de mentira (su CIS, en una
+;  página de la RAM) y RED.BIN, en vez de ir a los puertos, va aquí: un
+;  modelo de la tarjeta (ventanas, orden y estado, EEPROM, FIFO de envío y de
+;  recepción, el filtro de lo que recibe) cuyo «cable» es la e1000 de QEMU
+;  (rtarjeta.cas le pasa lo que sale y lo que entra). Así DHCP, PING y
+;  DESCARGAR van de punta a punta por el controlador de la 3Com.
+;
+;  El modelo es el de Hispa-DOS (tests/pcmcia/el3_sim.py, rama red-3c589),
+;  escrito con la documentación pública de la familia EtherLink III y lo que
+;  hace 3c589_cs.c de Linux (GPL-2.0, solo leído). Vigila lo que hace el
+;  controlador y lo cuenta como «aviso» (se apuntan los primeros): E/S con la
+;  tarjeta sin configurar (el COR a 0), el FIFO fuera de la ventana 1, de 8
+;  bits, o con octetos de más; tramas sin rellenar a 60 o enviadas con el
+;  envío parado; leer más allá de la trama o sin trama; RxDiscard sin trama;
+;  órdenes con la tarjeta ocupada (CmdBusy); la EEPROM leída antes de acabar;
+;  un registro de recursos que no es el de la PC Card (3F00h). Sin
+;  interrupción (en Hispa-Pentium RED.BIN la mira).
+;  NO demuestra que la 3C589D de verdad se porte así: eso, en el ThinkPad
+;  380XD (ARRANQUE.TXT, RED.LOG y PRUEBA.TXT de su CF).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Rel3sim
+
+    importar Rbase, Mem32
+
+    constante MAX_RX = 8                        ; tramas en el FIFO de recepción
+    constante TAM_RX = 1536
+    constante CABE_RX = 6144                    ; lo que cabe (como la tarjeta: unos 6 K)
+    constante MAX_SAL = 8                       ; tramas que esperan a salir por el «cable»
+    constante PROD_3C589D = 0x9058
+
+    público variable avisos: nat32
+    público variable desbordes, entradas, salidas: nat32
+    variable configurada: bool
+    variable ventana, st, stenb, intenb, filtro: nat32
+    variable rx_on, tx_on: bool
+    variable activa, dircfg, recursos, medio: nat32
+    variable estación: arreglo [8] de byte
+    variable mac: arreglo [8] de byte
+    variable ee: arreglo [64] de nat32
+    variable ee_ocupada, ee_dato, ocupada: nat32
+    ; el FIFO de envío
+    variable tx: arreglo [1600] de byte
+    variable tx_n: nat32
+    ; el de recepción: MAX_RX tramas en anillo
+    variable rx: arreglo [12288] de byte        ; MAX_RX * TAM_RX
+    variable rx_largo: arreglo [8] de nat32
+    variable rx_pri, rx_cuántas, rx_pos: nat32
+    ; lo que sale por el «cable»
+    variable sal: arreglo [12288] de byte       ; MAX_SAL * TAM_RX
+    variable sal_largo: arreglo [8] de nat32
+    variable sal_pri, sal_cuántas: nat32
+
+    función aviso(t: puntero a byte, v: nat32)
+        avisos := avisos + 1
+        si avisos <= 12 entonces apunta4("3c589 de prueba: AVISO: %s (%04X)", nat32(t), v, 0, 0) fin
+    fin
+
+    ; la tarjeta recién configurada (cor: lo que dice su COR) y su MAC (la
+    ; de su EEPROM)
+    público función prepara(cor: nat32)
+        variable i: nat32
+        configurada := (cor yb 0x3F) <> 0
+        ; 00:60:08 es de 3Com; lo demás, como el de las pruebas de Hispa-DOS
+        mac[0] := 0x00
+        mac[1] := 0x60
+        mac[2] := 0x08
+        mac[3] := 0x12
+        mac[4] := 0xAB
+        mac[5] := 0xCD
+        para i desde 0 hasta 63 hacer ee[i] := 0 fin
+        para i desde 0 hasta 2 hacer
+            ee[i] := (nat32(mac[i * 2]) << 8) ob nat32(mac[i * 2 + 1])
+            ee[10 + i] := ee[i]
+        fin
+        ee[3] := PROD_3C589D
+        ee[7] := 0x6D50
+        ee[9] := 0x3F00
+        reinicia()
+    fin
+
+    función reinicia()
+        ventana := 0
+        st := 0
+        stenb := 0
+        intenb := 0
+        filtro := 0
+        rx_on := falso
+        tx_on := falso
+        activa := 0
+        dircfg := 0
+        recursos := 0
+        medio := 0
+        ee_ocupada := 0
+        ee_dato := 0xFFFF
+        ocupada := 0
+        tx_n := 0
+        rx_pri := 0
+        rx_cuántas := 0
+        rx_pos := 0
+    fin
+
+    función causas(): nat32
+        variable v: nat32
+        v := st yb 0xEE
+        si rx_cuántas > 0 y rx_on entonces v := v ob 0x10 fin
+        devolver v
+    fin
+
+    función estado(): nat32
+        variable v: nat32
+        v := (causas() ob (st yb 1)) yb stenb
+        si ocupada > 0 entonces
+            v := v ob 0x1000
+            ocupada := ocupada - 1
+        fin
+        devolver v ob (ventana << 13)
+    fin
+
+    función orden(v: nat32)
+        variable c, p: nat32
+        c := v >> 11
+        p := v yb 0x7FF
+        si ocupada > 0 y (c = 5 o c = 8 o c = 11) entonces aviso("orden con la tarjeta ocupada (CmdBusy)", v) fin
+        según nat16(c)
+            caso 0:
+                reinicia()
+            caso 1:
+                si p > 6 entonces aviso("ventana que no hay", p) fin
+                ventana := p yb 7
+            caso 3: rx_on := falso
+            caso 4: rx_on := cierto
+            caso 5:
+                rx_cuántas := 0
+                rx_pri := 0
+                rx_pos := 0
+                rx_on := falso
+                ocupada := 2
+            caso 8:
+                si rx_cuántas = 0 entonces
+                    aviso("RxDiscard sin trama", v)
+                sino
+                    rx_pri := (rx_pri + 1) mod MAX_RX
+                    rx_cuántas := rx_cuántas - 1
+                fin
+                rx_pos := 0
+                ocupada := 1
+            caso 9: tx_on := cierto
+            caso 10: tx_on := falso
+            caso 11:
+                tx_n := 0
+                tx_on := falso
+                ocupada := 2
+            caso 12: st := st ob 0x40
+            caso 13: st := st yb nob (p yb 0xEF)
+            caso 14: intenb := p yb 0xFF
+            caso 15: stenb := p yb 0xFF
+            caso 16: filtro := p yb 0x0F
+            caso 2, 17, 18, 19, 21, 22, 23: devolver
+            si no: aviso("orden desconocida", v)
+        fin
+    fin
+
+    función en_rx(): nat32
+        variable i, t: nat32
+        t := 0
+        para i desde 1 hasta rx_cuántas hacer t := t + rx_largo[(rx_pri + i - 1) mod MAX_RX] + 8 fin
+        devolver t
+    fin
+
+    ; una trama del «cable» (sin CRC): la guarda si la quiere el filtro
+    público función entra(t: puntero a byte, n: nat32)
+        variable difusión, propia, multi: bool
+        variable i, k: nat32
+        si n < 14 o n > 1514 entonces devolver fin
+        si no rx_on entonces devolver fin
+        difusión := cierto
+        propia := cierto
+        para i desde 0 hasta 5 hacer
+            si t[i] <> 0xFF entonces difusión := falso fin
+            si t[i] <> estación[i] entonces propia := falso fin
+        fin
+        multi := nat32(t[0]) yb 1 <> 0 y no difusión
+        si no ((filtro yb 1 <> 0 y propia) o (filtro yb 4 <> 0 y difusión) o (filtro yb 2 <> 0 y multi) o filtro yb 8 <> 0) entonces devolver fin
+        si n < 60 entonces k := 60 sino k := n fin
+        si rx_cuántas >= MAX_RX o en_rx() + k + 8 > CABE_RX entonces
+            desbordes := desbordes + 1
+            devolver
+        fin
+        i := (rx_pri + rx_cuántas) mod MAX_RX
+        llenar(dirección(rx[i * TAM_RX]), TAM_RX, 0)
+        copiar_memoria(dirección(rx[i * TAM_RX]), t, n)
+        rx_largo[i] := k
+        rx_cuántas := rx_cuántas + 1
+        entradas := entradas + 1
+    fin
+
+    ; la trama siguiente que ha salido por el «cable», a «destino»: su largo
+    ; (0: ninguna)
+    público función saca(destino: puntero a byte): nat32
+        variable n: nat32
+        si sal_cuántas = 0 entonces devolver 0 fin
+        n := sal_largo[sal_pri]
+        copiar_memoria(destino, dirección(sal[sal_pri * TAM_RX]), n)
+        sal_pri := (sal_pri + 1) mod MAX_SAL
+        sal_cuántas := sal_cuántas - 1
+        devolver n
+    fin
+
+    función fifo_tx(v: nat32)
+        variable largo, total, i: nat32
+        si ventana <> 1 entonces aviso("FIFO de envío fuera de la ventana 1", ventana) fin
+        si tx_n + 2 > 1600 entonces
+            aviso("FIFO de envío desbordado", tx_n)
+            tx_n := 0
+            devolver
+        fin
+        tx[tx_n] := byte(v)
+        tx[tx_n + 1] := byte(v >> 8)
+        tx_n := tx_n + 2
+        si tx_n < 4 entonces devolver fin
+        largo := (nat32(tx[0]) ob (nat32(tx[1]) << 8)) yb 0x7FF
+        total := 4 + ((largo + 3) yb nob nat32(3))
+        si tx_n < total entonces devolver fin
+        tx_n := 0
+        si no tx_on entonces
+            aviso("trama enviada con el envío parado", largo)
+            devolver
+        fin
+        si largo < 60 entonces aviso("trama sin rellenar a 60", largo) fin
+        si largo > 1514 entonces
+            aviso("trama demasiado larga", largo)
+            devolver
+        fin
+        si sal_cuántas >= MAX_SAL entonces
+            aviso("el cable no da abasto", largo)
+            devolver
+        fin
+        i := (sal_pri + sal_cuántas) mod MAX_SAL
+        copiar_memoria(dirección(sal[i * TAM_RX]), dirección(tx[4]), largo)
+        sal_largo[i] := largo
+        sal_cuántas := sal_cuántas + 1
+        salidas := salidas + 1
+    fin
+
+    función fifo_rx(): nat32
+        variable t, lím, r: nat32
+        si ventana <> 1 entonces aviso("FIFO de recepción fuera de la ventana 1", ventana) fin
+        si rx_cuántas = 0 entonces
+            aviso("FIFO de recepción leído sin trama", 0)
+            devolver 0xFFFF
+        fin
+        t := rx_pri * TAM_RX
+        lím := (rx_largo[rx_pri] + 3) yb nob nat32(3)
+        si rx_pos + 2 > lím entonces aviso("FIFO de recepción: leído más allá de la trama", rx_pos) fin
+        r := 0
+        si rx_pos + 1 < TAM_RX entonces r := nat32(rx[t + rx_pos]) ob (nat32(rx[t + rx_pos + 1]) << 8) fin
+        rx_pos := rx_pos + 2
+        devolver r
+    fin
+
+    ; ---- los puertos: lo que RED.BIN haría con entra16/sale16 (off, 0-0Fh) ----
+    público función lee16(off: nat32): nat32
+        si no configurada entonces
+            aviso("E/S a la tarjeta sin configurar (el COR a 0)", off)
+            devolver 0xFFFF
+        fin
+        si off = 0x0E entonces devolver estado() fin
+        si ventana = 1 y off = 0 entonces devolver fifo_rx() fin
+        según nat16(ventana)
+            caso 0:
+                según nat16(off)
+                    caso 0: devolver 0x6D50
+                    caso 2: devolver PROD_3C589D
+                    caso 4: devolver activa
+                    caso 6: devolver dircfg
+                    caso 8: devolver recursos
+                    caso 0x0A:
+                        si ee_ocupada > 0 entonces
+                            ee_ocupada := ee_ocupada - 1
+                            devolver 0x8000
+                        fin
+                        devolver 0
+                    caso 0x0C:
+                        si ee_ocupada > 0 entonces aviso("EEPROM leída antes de acabar", 0) fin
+                        devolver ee_dato
+                fin
+            caso 1:
+                según nat16(off)
+                    caso 8:
+                        si rx_cuántas = 0 o no rx_on entonces devolver 0x8000 fin
+                        devolver rx_largo[rx_pri]
+                    caso 0x0C: devolver 2044
+                fin
+            caso 4:
+                si off = 0x0A entonces
+                    ; el pulso del enlace (bit 11), con el 10BASE-T puesto (bit 7)
+                    si medio yb 0x80 <> 0 entonces devolver medio ob 0x0800 fin
+                    devolver medio
+                fin
+        fin
+        devolver 0
+    fin
+
+    público función lee8(off: nat32): nat32
+        si no configurada entonces
+            aviso("E/S a la tarjeta sin configurar (el COR a 0)", off)
+            devolver 0xFF
+        fin
+        si off = 0x0E o off = 0x08 o (ventana = 0 y (off = 0x0A o off = 0x0C)) entonces aviso("registro de 16 bits leído con 8", off) fin
+        si ventana = 1 y off = 0x0B entonces devolver 0 fin    ; (la pila del estado del envío: vacía)
+        devolver (lee16(off yb nob nat32(1)) >> ((off yb 1) * 8)) yb 0xFF
+    fin
+
+    público función pon16(off: nat32, v: nat32)
+        v := v yb 0xFFFF
+        si no configurada entonces
+            aviso("E/S a la tarjeta sin configurar (el COR a 0)", off)
+            devolver
+        fin
+        si off = 0x0E entonces
+            orden(v)
+            devolver
+        fin
+        si ventana = 1 y off = 0 entonces
+            fifo_tx(v)
+            devolver
+        fin
+        según nat16(ventana)
+            caso 0:
+                según nat16(off)
+                    caso 4: activa := v
+                    caso 6: dircfg := v
+                    caso 8:
+                        recursos := v
+                        si v <> 0x3F00 y (v yb 0x0FFF) <> 0x0F00 entonces aviso("registro de recursos (en la PC Card: 3F00h)", v) fin
+                    caso 0x0A:
+                        si v yb 0xC0 <> 0x80 entonces aviso("orden de la EEPROM", v) fin
+                        si ee_ocupada > 0 entonces aviso("orden a la EEPROM ocupada", v) fin
+                        ee_dato := ee[v yb 0x3F]
+                        ee_ocupada := 3
+                fin
+            caso 4:
+                si off = 0x0A entonces medio := v fin
+        fin
+    fin
+
+    público función pon8(off: nat32, v: nat32)
+        si no configurada entonces
+            aviso("E/S a la tarjeta sin configurar (el COR a 0)", off)
+            devolver
+        fin
+        si off = 0x0E o (ventana = 1 y off = 0) entonces
+            aviso("orden o FIFO con un acceso de 8 bits", off)
+            devolver
+        fin
+        si ventana = 2 y off < 6 entonces
+            estación[off] := byte(v)
+            devolver
+        fin
+        si ventana = 1 y off = 0x0B entonces devolver fin       ; (fuera de la pila: no hay nada)
+        aviso("escritura de 8 bits donde no se espera", (ventana << 8) ob off)
+    fin
+
+fin Rel3sim.

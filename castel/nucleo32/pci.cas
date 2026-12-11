@@ -597,7 +597,8 @@ módulo Pci
     ;  5, la buena, con una zona de 256 puertos además (su registro base 1).
     ;  (TRAVELMATE-2) Y de 16 bits: 6, una CompactFlash (admite 3,3 y 5 V); 7,
     ;  una tarjeta ATA solo de 5 V; 8, una de red; 9, la de 5 V en un zócalo que
-    ;  no da 5 V; 10, la CF cuya corriente no queda bien. Su CIS (en una página
+    ;  no da 5 V; 10, la CF cuya corriente no queda bien; (3C589) 11, la 3Com
+    ;  3C589D (de red, solo de 5 V: sus puertos los imita RED.BIN, rel3sim.cas). Su CIS (en una página
     ;  de la RAM que hace de memoria de atributos) lo pone cardbus.cas; el disco
     ;  es uno de QEMU en los puertos que se le dan (FCF0h: -device isa-ide).
     ; -------------------------------------------------------------------------
@@ -630,7 +631,7 @@ módulo Pci
             caso 5: sim_es := cierto
             ; (TRAVELMATE-2) las de 16 bits (cardbus.cas: enciende16; pccard.cas)
             caso 6, 8: p[2] := 0x30000C18       ; de 16 bits, que admite 3,3 y 5 V (una CF; el 8, una de red)
-            caso 7: p[2] := 0x30000418          ; de 16 bits, solo de 5 V
+            caso 7, 11: p[2] := 0x30000418      ; de 16 bits, solo de 5 V ((3C589) el 11: la 3Com 3C589D)
             caso 9: p[2] := 0x20000418          ; de 16 bits, solo de 5 V, en un zócalo que solo da 3,3 V
             caso 10: p[2] := 0x30000E10         ; de 16 bits, «Vcc mal» y sin ciclo de corriente
         fin

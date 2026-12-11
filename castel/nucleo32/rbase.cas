@@ -142,6 +142,13 @@ módulo Rbase
         devolver llamada(101, 0xFF, c, 0)
     fin
 
+    ; (3C589) la tarjeta de red PC Card de 16 bits que ha dejado configurada
+    ; el núcleo (cardbus.cas): a p, 64 octetos (rel3.cas: Red_pccard) -> 0, o
+    ; un error (no hay, o un núcleo de antes)
+    público función red_pccard(p: puntero a byte): nat32
+        devolver llamada(101, 0xFD, nat32(p), 0)
+    fin
+
     público función pon_irq(n: nat32): bool
         devolver llamada(98, n, 0, 0) = 0
     fin

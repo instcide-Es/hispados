@@ -63,7 +63,7 @@
 ; =============================================================================
 módulo Red
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Pozo, Usbmovil
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Pozo, Usbmovil, Pccard
 
     ; ---- lo que dice la llamada 97 (y pone el servicio con la 96) ----
     público constante RED_NADA = 0              ; no hay servicio de red
@@ -802,11 +802,38 @@ módulo Red
                 ; Cuentas_red); EBX = FEh: WIFI.BIN dice la red a la que está
                 ; conectado (ECX el nombre, EDX su largo, hasta 32; 0: ninguna)
                 si a = 0xFF o a = 0xFE entonces devolver cuentas_de_servicio(a, b, c) fin
+                ; (3C589) EBX = FDh: RED.BIN pide la tarjeta de red PC Card de 16
+                ; bits que ha dejado configurada cardbus.cas (a ECX, una
+                ; Red_pccard: 16 palabras) -> 0, o SIN_TARJETA_16 si no hay
+                si a = 0xFD entonces
+                    si no actual.servicio o no es_servicio() entonces devolver NO_VALE fin
+                    devolver red_pccard(b)
+                fin
                 ; (MÓVIL) el móvil por USB (usbmovil.cas): solo el servicio de red
                 si no actual.servicio o no es_servicio() entonces devolver NO_VALE fin
                 devolver móvil(a yb 0xFF, a >> 8, b, c)
         fin
         devolver NO_VALE
+    fin
+
+    ; ---- (3C589) la tarjeta de red PC Card de 16 bits, para RED.BIN ----
+    ; La misma estructura que la de rel3.cas (Red_pccard): si cambia una, la otra
+    constante SIN_TARJETA_16 = 0xFFFFFFEE
+    función red_pccard(b: nat32): nat32
+        variable p: puntero a nat32
+        variable i: nat32
+        si no puede(b, 64, cierto) entonces devolver NO_VALE fin
+        si no Pccard.red_hay entonces devolver SIN_TARJETA_16 fin
+        p := puntero(b)
+        para i desde 0 hasta 15 hacer p[i] := 0 fin
+        p[0] := Pccard.red_base
+        p[1] := Pccard.red_irq
+        p[2] := Pccard.red_manfid
+        p[3] := Pccard.red_zócalo
+        p[4] := Pccard.red_cor
+        si Pccard.red_sim entonces p[5] := 1 fin
+        copiar_hasta(puntero(b + 24), dirección(Pccard.red_nombre[0]), 40)
+        devolver 0
     fin
 
     ; ---- (ADMIN-TAREAS) lo que el Administrador de tareas enseña de la red ----

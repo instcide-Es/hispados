@@ -80,6 +80,8 @@ módulo Pccard
         modelo: arreglo [41] de byte
         nombre: arreglo [48] de byte            ; de VERS_1: el fabricante y el producto
         est_ata, err_ata: nat32                 ; el último estado y el último error del disco (para decirlo)
+        manfid: nat32                           ; (3C589) MANFID: el fabricante (arriba) y la tarjeta (abajo); 0 si no lo dice
+        índice_es: nat32                        ; (3C589) la primera configuración (no la 0) que da E/S, sea como sea
     fin
 
     público variable t16: arreglo [MAX_T16] de Tarjeta16
@@ -90,6 +92,15 @@ módulo Pccard
     ; puente sea de mentira (un disco de QEMU puesto ahí)
     variable cerrojo: Cerrojo
     variable identidad: arreglo [256] de nat16
+
+    ; (3C589) la tarjeta de RED de 16 bits que ha dejado configurada
+    ; cardbus.cas (la 3Com EtherLink III, 3C589D): para RED.BIN, que la pide
+    ; con la llamada 101 (EBX = FDh: red.cas). red_hay a falso si no hay (o si
+    ; se ha sacado)
+    público variable red_hay: bool
+    público variable red_zócalo, red_base, red_irq, red_manfid, red_cor: nat32
+    público variable red_sim: bool              ; (las pruebas) «cardbusprueba=3c589»: sus puertos los imita RED.BIN
+    público variable red_nombre: arreglo [48] de byte
 
     función espera_ms(ms: nat32)
         dormir((ms + 9) div 10 + 1)
@@ -134,10 +145,13 @@ módulo Pccard
         t16[z].página := 0xFFFFFFFF
     fin
 
-    ; el octeto «dir» de la memoria de atributos (hasta 64 K)
+    ; el octeto «dir» de la memoria de atributos (hasta 64 MB: lo que da el
+    ; desplazamiento de 14 bits de la ventana; (3C589) el COR de las 3Com está
+    ; en 10000h, por encima de los 64 K de antes)
+    constante TOPE_ATRIBUTOS = 0x4000000
     función atributo(z: nat32, dir: nat32): nat32
         variable p: puntero a byte
-        si dir >= 0x10000 entonces devolver 0xFF fin
+        si dir >= TOPE_ATRIBUTOS entonces devolver 0xFF fin
         si t16[z].página <> (dir yb 0xF000) entonces abre_atributos(z, dir yb 0xF000) fin
         p := puntero(t16[z].atrib)
         devolver nat32(p[dir yb 0xFFF])
@@ -145,7 +159,7 @@ módulo Pccard
 
     función pon_atributo(z: nat32, dir: nat32, v: nat32)
         variable p: puntero a byte
-        si dir >= 0x10000 entonces devolver fin
+        si dir >= TOPE_ATRIBUTOS entonces devolver fin
         si t16[z].página <> (dir yb 0xF000) entonces abre_atributos(z, dir yb 0xF000) fin
         p := puntero(t16[z].atrib)
         p[dir yb 0xFFF] := byte(v)
@@ -228,6 +242,8 @@ módulo Pccard
         t16[z].índice := 0
         t16[z].líneas := 0
         t16[z].nombre[0] := 0
+        t16[z].manfid := 0
+        t16[z].índice_es := 0
         ; el CIS está en las direcciones pares
         para i desde 0 hasta 255 hacer cis[i] := byte(atributo(z, i * 2)) fin
         ; la primera tupla es la de la memoria de la tarjeta (DEVICE, 01h);
@@ -262,6 +278,10 @@ módulo Pccard
                     fin
                     mientras n > 0 y t16[z].nombre[n - 1] = ' ' hacer n := n - 1 fin
                     t16[z].nombre[n] := 0
+                caso 0x20:
+                    ; (3C589) MANFID: el fabricante y la tarjeta (dos y dos
+                    ; octetos, el bajo primero): 0101h y 0589h, la 3Com 3C589
+                    si l >= 4 entonces t16[z].manfid := ((nat32(cis[p + 2]) ob (nat32(cis[p + 3]) << 8)) << 16) ob nat32(cis[p + 4]) ob (nat32(cis[p + 5]) << 8) fin
                 caso 0x21:
                     si l >= 1 entonces t16[z].funcid := cis[p + 2] fin
                 caso 0x22:
@@ -292,6 +312,9 @@ módulo Pccard
                     fin
                     ; la primera (que no sea la 0, la de memoria) con 16
                     ; puertos en cualquier sitio: 4 líneas y sin rangos
+                    ; (3C589) y la primera que da E/S, sea como sea (las de
+                    ; red decodifican 10 líneas: la 3Com, 16 puertos en la 1)
+                    si da_es y idx <> 0 y t16[z].índice_es = 0 entonces t16[z].índice_es := idx fin
                     si da_es y idx <> 0 y t16[z].índice = 0 y (es yb 0x1F) = 4 y es yb 0x80 = 0 entonces
                         t16[z].índice := idx
                         t16[z].líneas := es yb 0x1F
@@ -310,7 +333,7 @@ módulo Pccard
     ; los 16 puertos «base»: la ventana de E/S, el modo E/S sin IRQ y el COR.
     ; Falso si el CIS no dice dónde está el COR.
     público función configura(z: nat32, base: nat32): bool
-        si t16[z].cor_dir = 0 o t16[z].cor_dir >= 0x10000 entonces devolver falso fin
+        si t16[z].cor_dir = 0 o t16[z].cor_dir >= TOPE_ATRIBUTOS entonces devolver falso fin
         ; (sin ninguna entrada de «E/S en cualquier sitio»: la 1, que es la
         ; de todas las tarjetas ATA)
         si t16[z].índice = 0 entonces
@@ -338,6 +361,57 @@ módulo Pccard
         x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) ob 0x40)
         espera_ms(50)
         devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (3C589) Configurarla como tarjeta de red (la 3Com EtherLink III)
+    ; -------------------------------------------------------------------------
+    ; la tarjeta del zócalo z, con su CIS ya leído, como tarjeta de E/S en los
+    ; 16 puertos «base»: la ventana de E/S 0 de 16 bits SIEMPRE (los
+    ; registros de la 3Com son de 16 bits: con el ancho que dijese la tarjeta,
+    ; IOIS16, algunos puentes parten la palabra; lo mismo hace Linux,
+    ; IO_DATA_PATH_WIDTH_16), el modo E/S SIN interrupción (RED.BIN la mira:
+    ; en Hispa-Pentium los zócalos van sin interrupciones) y la configuración
+    ; (la primera que da E/S; si el CIS no lo dice, la 1) en el COR, con la
+    ; interrupción por nivel. El COR de las 3Com está en 10000h. Falso si el
+    ; CIS no dice dónde está el COR, o si no se queda lo escrito en él.
+    público función configura_red(z: nat32, base: nat32): bool
+        si t16[z].cor_dir = 0 o t16[z].cor_dir >= TOPE_ATRIBUTOS entonces devolver falso fin
+        t16[z].índice := t16[z].índice_es
+        si t16[z].índice = 0 entonces t16[z].índice := 1 fin
+        t16[z].base := base
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) yb nob 0xC0)
+        x_pon(z, X_ES0 + 0, base)
+        x_pon(z, X_ES0 + 1, base >> 8)
+        x_pon(z, X_ES0 + 2, base + 15)
+        x_pon(z, X_ES0 + 3, (base + 15) >> 8)
+        x_pon(z, X_ES0_DESPL, 0)
+        x_pon(z, X_ES0_DESPL + 1, 0)
+        x_pon(z, X_ES_CONTROL, (x_lee(z, X_ES_CONTROL) yb 0xF0) ob 0x01)   ; (la ventana 0: 16 bits, fijo)
+        x_pon(z, X_CONTROL, 0x60)
+        pon_atributo(z, t16[z].cor_dir, (t16[z].índice yb 0x3F) ob 0x40)
+        espera_ms(20)
+        t16[z].cor := atributo(z, t16[z].cor_dir)
+        cierra_atributos(z)
+        x_pon(z, X_VENTANAS, x_lee(z, X_VENTANAS) ob 0x40)
+        espera_ms(50)
+        devolver (t16[z].cor yb 0x3F) = (t16[z].índice yb 0x3F)
+    fin
+
+    ; (3C589) la deja para RED.BIN (o, con nada, ya no hay)
+    público función publica_red(z: nat32, sim: bool)
+        red_zócalo := z
+        red_base := t16[z].base
+        red_irq := 0
+        red_manfid := t16[z].manfid
+        red_cor := t16[z].cor
+        red_sim := sim
+        copiar_hasta(red_nombre, dirección(t16[z].nombre[0]), 47)
+        red_hay := cierto
+    fin
+
+    público función quita_red(z: nat32)
+        si red_hay y red_zócalo = z entonces red_hay := falso fin
     fin
 
     ; todo cerrado (antes de quitar la corriente): las ventanas, y la
