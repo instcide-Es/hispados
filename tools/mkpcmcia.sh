@@ -78,7 +78,9 @@ salir() { tecla ctrl-esc; sleep 1; tecla up; sleep 0.4; tecla ret; sleep 2; tecl
   send 'ECHO =I1=' 1
   send 'INSTALL' 4
   send 'S' 4                # crear la partición con todo el disco
-  send 'N' 4                # FAT16 (sin la «compatibilidad con discos grandes»)
+  # FAT16 (sin la «compatibilidad con discos grandes»: solo lo pregunta con
+  # 512 MB o más, BIG_MIN de utils/fdisk.asm)
+  [ "$CFMB" -ge 512 ] && send 'N' 4
   send 'S' 6                # darle formato e instalar
   sleep 45
   send 'ECHO =I2=' 2
