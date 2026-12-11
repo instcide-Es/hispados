@@ -1004,10 +1004,15 @@ API(char *) lstrcpyA(char *d, const char *s) { return strcpy(d, s); }
 API(char *) lstrcpynA(char *d, const char *s, i32 n) { if (n > 0) copia_n(d, s, n); return d; }
 API(char *) lstrcatA(char *d, const char *s) { return strcat(d, s); }
 API(WCHAR *) lstrcpyW(WCHAR *d, const WCHAR *s) { WCHAR *r = d; while ((*d++ = *s++)) ; return r; }
-API(i32) lstrcmpA(const char *a, const char *b) { i32 r = strcmp(a, b); return r < 0 ? -1 : r > 0; }
-API(i32) lstrcmpiA(const char *a, const char *b) { i32 r = stricmp_(a, b); return r < 0 ? -1 : r > 0; }
-API(i32) lstrcmpW(const WCHAR *a, const WCHAR *b) { while (*a && *a == *b) a++, b++; return *a < *b ? -1 : *a > *b; }
-API(i32) lstrcmpiW(const WCHAR *a, const WCHAR *b) { while (*a && mayus(*a) == mayus(*b)) a++, b++; return mayus(*a) < mayus(*b) ? -1 : mayus(*a) > mayus(*b); }
+/* (0.8.24) lstrcmp(i) con un puntero nulo, como Windows: los dos nulos son
+ * iguales y el nulo va antes que cualquier texto. FASMW compara así la ruta
+ * de cada pestaña al abrir un archivo, y la de «Untitled» es nula: se caía
+ * (EXCEPTION_ACCESS_VIOLATION en stricmp_, al leer de 0) */
+#define NULOS_CMP(a, b) do { if (!(a) || !(b)) return (a) == (b) ? 0 : (a) ? 1 : -1; } while (0)
+API(i32) lstrcmpA(const char *a, const char *b) { i32 r; NULOS_CMP(a, b); r = strcmp(a, b); return r < 0 ? -1 : r > 0; }
+API(i32) lstrcmpiA(const char *a, const char *b) { i32 r; NULOS_CMP(a, b); r = stricmp_(a, b); return r < 0 ? -1 : r > 0; }
+API(i32) lstrcmpW(const WCHAR *a, const WCHAR *b) { NULOS_CMP(a, b); while (*a && *a == *b) a++, b++; return *a < *b ? -1 : *a > *b; }
+API(i32) lstrcmpiW(const WCHAR *a, const WCHAR *b) { NULOS_CMP(a, b); while (*a && mayus(*a) == mayus(*b)) a++, b++; return mayus(*a) < mayus(*b) ? -1 : mayus(*a) > mayus(*b); }
 API(i32) MulDiv(i32 a, i32 b, i32 c)
 {
 	i64 r;
