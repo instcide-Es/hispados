@@ -12,8 +12,16 @@
  *                 de serie 3.072; más de 32.768 se parten en dos lecturas)
  *   CAM_APAGA_EN  N: tras N lecturas el «núcleo» la apaga solo (como cuando
  *                 se quita el permiso)
+ *   CAM_DOS       «1»: dos cámaras (la segunda, «Segunda de mentira»,
+ *                 13D3:5655, con el mismo descriptor)
  * Si en el trato se le pide el formato 2 (YUY2, sin comprimir), manda tramas
- * crudas de 640 x 480 (614.400 octetos; el octeto i vale i mod 251). */
+ * crudas de 640 x 480 (614.400 octetos; el octeto i vale i mod 251). En
+ * MJPEG, las del tamaño pedido: 640 x 480 (tNN.sin), 320 x 240 (qNN.sin) y
+ * 1280 x 720 (gNN.sin). Los mandos de la imagen (la unidad de proceso 2 del
+ * descriptor: el brillo, de -64 a 64; el contraste, de 0 a 95; la
+ * saturación, de 0 a 100) los guarda y los dice por la salida de errores
+ * («cámara de mentira: MANDO brillo 10»), lo mismo que qué cámara se
+ * enciende («cámara de mentira: ENCENDIDA la cámara 1»). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <pthread.h>
@@ -27,9 +35,12 @@
 
 static uint8_t desc[16384];
 static size_t ndesc;
-static uint8_t *tramas[100];
-static uint32_t ltramas[100];
-static int ntramas, listo;
+static uint8_t *tramas[3][100];     /* 640 x 480, 320 x 240 y 1280 x 720 */
+static uint32_t ltramas[3][100];
+static int ntramas[3], listo, dos, cam_encendida;
+/* los mandos de la imagen: el brillo, el contraste y la saturación (selectores 2, 3 y 7) */
+static const int32_t MANDO_MIN[3] = { -64, 0, 0 }, MANDO_MAX[3] = { 64, 95, 100 }, MANDO_SERIE[3] = { 0, 32, 64 };
+static int32_t mando[3] = { 0, 32, 64 };
 static pthread_mutex_t mf = PTHREAD_MUTEX_INITIALIZER;
 static int encendida, granel, fallos, lecturas, apaga_en;
 static uint32_t carga = 3072;
@@ -66,14 +77,24 @@ static void prepara(void)
         s[2] = (uint8_t)m; s[3] = (uint8_t)(m >> 8);
         memcpy(desc, s, m); ndesc = m;
     }
-    for (int i = 0; t && i < 100; i++) {
-        snprintf(nombre, sizeof nombre, "%s/t%02d.sin", t, i);
-        if (!(f = fopen(nombre, "rb"))) break;
-        tramas[i] = malloc(400000);
-        ltramas[i] = (uint32_t)fread(tramas[i], 1, 400000, f);
-        fclose(f);
-        ntramas = i + 1;
-    }
+    dos = getenv("CAM_DOS") && atoi(getenv("CAM_DOS"));
+    for (int z = 0; z < 3; z++)
+        for (int i = 0; t && i < 100; i++) {
+            snprintf(nombre, sizeof nombre, "%s/%c%02d.sin", t, "tqg"[z], i);
+            if (!(f = fopen(nombre, "rb"))) break;
+            tramas[z][i] = malloc(2000000);
+            ltramas[z][i] = (uint32_t)fread(tramas[z][i], 1, 2000000, f);
+            fclose(f);
+            ntramas[z] = i + 1;
+        }
+}
+
+/* el tamaño del trato (formato 1, MJPEG: 1, 1280 x 720; 2, 640 x 480; 3, 320 x 240) -> qué tramas */
+static int juego(void)
+{
+    if (trato[2] != 1) return 0;
+    int z = trato[3] == 3 ? 1 : trato[3] == 1 ? 2 : 0;
+    return ntramas[z] ? z : 0;
 }
 
 static void mete(const uint8_t *p, size_t n)
@@ -88,6 +109,7 @@ static void mete(const uint8_t *p, size_t n)
 static void otra_trama(void)
 {
     static uint8_t pq[70000];
+    (void)cam_encendida;
     static uint8_t cruda[640 * 480 * 2];
     int k = n_trama++;
     const uint8_t *t;
@@ -97,8 +119,9 @@ static void otra_trama(void)
         if (!cruda[1]) for (uint32_t i = 0; i < sizeof cruda; i++) cruda[i] = (uint8_t)(i % 251);
         t = cruda; n = sizeof cruda;
     } else {
-        if (!ntramas) return;
-        t = tramas[k % ntramas]; n = ltramas[k % ntramas];
+        int z = juego();
+        if (!ntramas[z]) return;
+        t = tramas[z][k % ntramas[z]]; n = ltramas[z][k % ntramas[z]];
     }
     int con_error = fallos && k % 7 == 6, pierde = fallos && k % 11 == 10, basura = fallos && k % 13 == 12;
     if (c > sizeof pq - 12) c = sizeof pq - 12;
@@ -132,12 +155,12 @@ long cam_falsa(long n, long a, long b, long c)
     case SYS_CAM_INFO: {
         struct cam_info *i = (struct cam_info *)b;
         memset(i, 0, sizeof *i);
-        if (ndesc) {
-            i->fabricante = 0x13D3; i->producto = 0x5654; i->version = 0x100; i->velocidad = 3; i->control = 0; i->flujo = 1;
+        if (ndesc && (a == 0 || (a == 1 && dos))) {
+            i->fabricante = 0x13D3; i->producto = (uint16_t)(0x5654 + a); i->version = 0x100; i->velocidad = 3; i->control = 0; i->flujo = 1;
             i->granel = granel ? 0x81 : 0; i->descriptor = (uint32_t)ndesc; i->cambios = 1;
-            snprintf(i->nombre, sizeof i->nombre, "Camara de mentira");
+            snprintf(i->nombre, sizeof i->nombre, a ? "Segunda de mentira" : "Camara de mentira");
         }
-        r = ndesc ? 1 : 0;
+        r = ndesc ? 1 + dos : 0;
         break;
     }
     case SYS_CAM_DESCRIPTOR: memcpy((void *)b, desc, (size_t)c < ndesc ? (size_t)c : ndesc); r = (long)ndesc; break;
@@ -145,12 +168,25 @@ long cam_falsa(long n, long a, long b, long c)
         int tipo = (int)(a >> 8 & 255), pet = (int)(a >> 16 & 255), valor = (int)(b & 0xFFFF), indice = (int)(b >> 16 & 0xFFFF), largo = (int)(b >> 32 & 0xFFFF);
         uint8_t *d = (uint8_t *)c;
         r = -EIO;
-        if ((indice & 255) == 1 && (valor >> 8 == 1 || valor >> 8 == 2)) {
+        int cual = valor >> 8 == 2 ? 0 : valor >> 8 == 3 ? 1 : valor >> 8 == 7 ? 2 : -1;
+        if (indice == 0x0200 && cual >= 0) {
+            /* los mandos de la unidad de proceso */
+            static const char *const nom[3] = { "brillo", "contraste", "saturación" };
+            int32_t v = 0;
+            if (tipo == 0xA1 && pet == 0x86 && largo >= 1) { d[0] = 3; r = 1; }
+            else if (tipo == 0xA1 && largo >= 2 && pet >= 0x81 && pet <= 0x87 && pet != 0x85 && pet != 0x86) {
+                v = pet == 0x81 ? mando[cual] : pet == 0x82 ? MANDO_MIN[cual] : pet == 0x83 ? MANDO_MAX[cual] : pet == 0x84 ? 1 : MANDO_SERIE[cual];
+                d[0] = (uint8_t)v; d[1] = (uint8_t)((uint32_t)v >> 8); r = 2;
+            } else if (tipo == 0x21 && pet == 0x01 && largo >= 2) {
+                v = cual == 0 ? (int16_t)(d[0] | d[1] << 8) : (d[0] | d[1] << 8);
+                if (v >= MANDO_MIN[cual] && v <= MANDO_MAX[cual]) { mando[cual] = v; r = 2; fprintf(stderr, "cámara de mentira: MANDO %s %d\n", nom[cual], (int)v); }
+            }
+        } else if ((indice & 255) == 1 && (valor >> 8 == 1 || valor >> 8 == 2)) {
             if (tipo == 0x21 && pet == 1 && largo >= 26) {
                 memset(trato, 0, sizeof trato);
                 memcpy(trato, d, largo < 34 ? (size_t)largo : 34);
                 if (trato[2] < 1 || trato[2] > 2) { trato[2] = 1; trato[3] = 2; }
-                uint32_t mx = 614400;
+                uint32_t mx = trato[2] == 1 && trato[3] == 1 ? 1843200 : trato[2] == 1 && trato[3] == 3 ? 153600 : 614400;
                 trato[18] = (uint8_t)mx; trato[19] = (uint8_t)(mx >> 8); trato[20] = (uint8_t)(mx >> 16); trato[21] = (uint8_t)(mx >> 24);
                 trato[22] = (uint8_t)carga; trato[23] = (uint8_t)(carga >> 8); trato[24] = (uint8_t)(carga >> 16); trato[25] = (uint8_t)(carga >> 24);
                 if (valor >> 8 == 2) firme = 1;
@@ -170,7 +206,11 @@ long cam_falsa(long n, long a, long b, long c)
     case SYS_CAM_ENCENDER:
         if (encendida) r = -EBUSY;
         else if (!firme) r = -EIO;
-        else { encendida = 1; lecturas = 0; cola_n = cola_o = 0; n_trama = 0; fid = 0; r = 0; }
+        else {
+            encendida = 1; lecturas = 0; cola_n = cola_o = 0; n_trama = 0; fid = 0; r = 0;
+            cam_encendida = (int)(a & 255);
+            fprintf(stderr, "cámara de mentira: ENCENDIDA la cámara %d (formato %u, tamaño %u)\n", cam_encendida, trato[2], trato[3]);
+        }
         break;
     case SYS_CAM_APAGAR: encendida = 0; firme = 0; r = 0; break;
     case SYS_CAM_RECIBE: {

@@ -65,6 +65,10 @@ struct cam_camara {
      * el 3, el tiempo de exposición...). 0 si no lo hay */
     uint8_t terminal_camara;
     uint32_t mandos_camara;
+    /* la unidad de proceso [3.7.2.5]: su número y los mandos de la imagen que dice tener (bmControls: el bit 0, el
+     * brillo; el 1, el contraste; el 3, la saturación...). 0 si no la hay */
+    uint8_t unidad_proceso;
+    uint32_t mandos_proceso;
     uint16_t n_modos, n_caminos;
     uint16_t modos_fuera, caminos_fuera;        /* los que no han cabido en las listas */
     struct cam_modo modos[CAM_MAX_MODOS];

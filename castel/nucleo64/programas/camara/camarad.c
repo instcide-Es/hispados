@@ -16,7 +16,13 @@
  *   - un hilo recoge los paquetes (la 645), junta las tramas, les pone las
  *     tablas de Huffman a las MJPEG y guarda la última entera; los
  *     programas se la llevan cuando quieren (CO_TRAMA);
- *   - la apaga (la 646) cuando el programa lo pide o se va.
+ *   - la apaga (la 646) cuando el programa lo pide o se va;
+ *   - con varias cámaras (el núcleo lleva dos), la que elija el programa
+ *     (CO_CAMARAS, CO_ELIGE);
+ *   - los mandos de la imagen de la propia cámara (CO_MANDOS, CO_MANDO):
+ *     el brillo, el contraste y la saturación de su unidad de proceso
+ *     (GET_MIN, GET_MAX, GET_DEF, GET_RES, GET_CUR y SET_CUR), solo los que
+ *     tenga; así no se gasta procesador en retocar cada imagen.
  * Un programa a la vez. Sin opciones; «--serie», lo dice todo por la salida.
  *
  * Con -DCAM_ANFITRION (las pruebas en Linux, sin núcleo): las llamadas van a
@@ -60,6 +66,8 @@ static struct cam_info info;
 static struct cam_camara cam;
 static int hay_camara, volcada;
 static uint32_t cambios_vistos = 0xFFFFFFFFu;
+static int cam_k, cam_k_visto = -1;   /* la cámara con la que se trabaja (el número del núcleo) y la que está leída */
+static struct cs_mandos mandos;     /* los mandos de la imagen (se leen al encender) */
 
 static int encendida;               /* la tiene «dueno» */
 static int dueno = -1;              /* el descriptor del programa que la tiene */
@@ -107,30 +115,42 @@ static uint64_t ns(void)
 }
 
 /* ---------------------------------------------------------------- la cámara */
-/* lo que ofrece la primera cámara (si ha cambiado lo enchufado, otra vez) */
+/* lo que ofrece la cámara elegida (si ha cambiado lo enchufado, otra vez). Si la elegida ya no está y no está
+ * encendida, la primera que haya */
+static int info_de(int k, struct cam_info *i)
+{
+    memset(i, 0, sizeof *i);
+    long n = SC(SYS_CAM_INFO, k, (long)i, 0);
+    return n > 0 && i->descriptor > 0;
+}
 static void mira_camara(void)
 {
     struct cam_info i;
-    memset(&i, 0, sizeof i);
-    long n = SC(SYS_CAM_INFO, 0, (long)&i, 0);
-    if (n <= 0) {
+    int k;
+    if (!info_de(cam_k, &i) && dueno < 0) {
+        for (k = 0; k < CS_MAX_CAMARAS; k++)
+            if (info_de(k, &i)) { cam_k = k; break; }
+        if (k == CS_MAX_CAMARAS) info_de(cam_k, &i);
+    }
+    if (!i.descriptor) {
         if (hay_camara) dice("ya no hay cámara");
         hay_camara = 0;
         cambios_vistos = i.cambios;
         return;
     }
-    if (hay_camara && i.cambios == cambios_vistos) return;
+    if (hay_camara && i.cambios == cambios_vistos && cam_k == cam_k_visto) return;
     cambios_vistos = i.cambios;
+    cam_k_visto = cam_k;
     hay_camara = 0;
     info = i;
     info.nombre[sizeof info.nombre - 1] = 0;
-    long l = SC(SYS_CAM_DESCRIPTOR, 0, (long)desc, sizeof desc);
+    long l = SC(SYS_CAM_DESCRIPTOR, cam_k, (long)desc, sizeof desc);
     if (l < 9) { dice("la cámara no da su descriptor (%ld)", l); return; }
     if (l > (long)sizeof desc) l = sizeof desc;
     if (cam_lee_descriptor(desc, (size_t)l, &cam) <= 0) { dice("%04X:%04X: en su descriptor (%ld octetos) no hay vídeo que se entienda", info.fabricante, info.producto, l); return; }
     hay_camara = 1;
     volcada = 0;
-    dice("cámara %04X:%04X «%s»: UVC %x.%02x, %d modos, %d caminos", info.fabricante, info.producto, info.nombre, cam.version >> 8, cam.version & 255,
+    dice("cámara %d, %04X:%04X «%s»: UVC %x.%02x, %d modos, %d caminos", cam_k, info.fabricante, info.producto, info.nombre, cam.version >> 8, cam.version & 255,
          cam.n_modos, cam.n_caminos);
 }
 
@@ -159,7 +179,7 @@ static void vuelca_camara(void)
 
 static long control(int tipo, int peticion, int valor, int indice, uint8_t *d, int n)
 {
-    return SC(SYS_CAM_CONTROL, 0 | tipo << 8 | peticion << 16, (long)((uint64_t)(uint16_t)valor | (uint64_t)(uint16_t)indice << 16 | (uint64_t)n << 32), (long)d);
+    return SC(SYS_CAM_CONTROL, cam_k | tipo << 8 | peticion << 16, (long)((uint64_t)(uint16_t)valor | (uint64_t)(uint16_t)indice << 16 | (uint64_t)n << 32), (long)d);
 }
 
 /* Con poca luz [UVC 1.1, 4.2.2.1.3, «Auto-Exposure Priority»]: con la exposición automática, la cámara puede
@@ -182,6 +202,64 @@ static int poca_luz(int que)
     if (control(0xA1, 0x81, CT_AE_PRIORIDAD << 8, indice, b, 1) < 1) return -1;
     if (que == 0 || que == 1) dice("con poca luz: %s (prioridad de exposición %u)", b[0] ? "más clara, aunque dé menos imágenes por segundo" : "más fluida, aunque se vea más oscura", b[0]);
     return b[0] ? 1 : 0;
+}
+
+/* Los mandos de la imagen [UVC 1.5, 4.2.2.3: el brillo (PU_BRIGHTNESS_CONTROL, 0x02: dos octetos con
+ * signo), el contraste (0x03) y la saturación (0x07: sin signo)], de la unidad de proceso de la cámara (a su
+ * interfaz de control). De cada uno: si lo tiene (bmControls, y GET_INFO dice que se lee y se cambia y que no lo
+ * lleva un automático), su mínimo, su máximo, el de serie, el paso y el de ahora. (Con m) */
+static const uint8_t PU_MANDO[CM_N] = { 0x02, 0x03, 0x07 }, PU_BIT[CM_N] = { 0, 1, 3 }, PU_CON_SIGNO[CM_N] = { 1, 0, 0 };
+static const char *const PU_NOMBRE[CM_N] = { "brillo", "contraste", "saturación" };
+static int lee_mando(int i, int peticion, int32_t *v)
+{
+    uint8_t b[2] = { 0, 0 };
+    if (control(0xA1, peticion, PU_MANDO[i] << 8, cam.unidad_proceso << 8 | info.control, b, 2) < 2) return -1;
+    uint32_t x = (uint32_t)b[0] | (uint32_t)b[1] << 8;
+    *v = PU_CON_SIGNO[i] ? (int32_t)(int16_t)x : (int32_t)x;
+    return 0;
+}
+static void lee_mandos(void)
+{
+    char t[300];
+    size_t k = 0;
+    memset(&mandos, 0, sizeof mandos);
+    for (int i = 0; i < CM_N; i++) {
+        struct cs_mando *x = &mandos.m[i];
+        uint8_t inf = 0;
+        if (!hay_camara || !cam.unidad_proceso || !(cam.mandos_proceso >> PU_BIT[i] & 1)) continue;
+        /* GET_INFO: el bit 0, se lee; el 1, se cambia; el 2, ahora lo lleva un automático (si no lo contesta, se prueba igual) */
+        if (control(0xA1, 0x86, PU_MANDO[i] << 8, cam.unidad_proceso << 8 | info.control, &inf, 1) == 1 && ((inf & 3) != 3 || (inf & 4))) continue;
+        if (lee_mando(i, 0x82, &x->min) || lee_mando(i, 0x83, &x->max) || lee_mando(i, 0x87, &x->serie) || lee_mando(i, 0x81, &x->ahora)) continue;
+        if (lee_mando(i, 0x84, &x->paso) || x->paso <= 0) x->paso = 1;
+        if (x->min >= x->max) continue;
+        if (x->serie < x->min) x->serie = x->min;
+        if (x->serie > x->max) x->serie = x->max;
+        x->hay = 1;
+    }
+    for (int i = 0; i < CM_N; i++) {
+        const struct cs_mando *x = &mandos.m[i];
+        if (x->hay) k += (size_t)snprintf(t + k, sizeof t - k, "%s%s de %d a %d (de serie %d, de %d en %d), ahora %d", k ? "; " : "", PU_NOMBRE[i], x->min, x->max, x->serie,
+                                          x->paso, x->paso, x->ahora);
+        else k += (size_t)snprintf(t + k, sizeof t - k, "%s%s, no", k ? "; " : "", PU_NOMBRE[i]);
+        if (k >= sizeof t) k = sizeof t - 1;
+    }
+    dice("  los mandos de la imagen (la unidad de proceso %u, sus mandos %06X): %s", cam.unidad_proceso, cam.mandos_proceso, t);
+}
+/* pone el mando i a v (dentro de lo que deja, en su paso); 0 bien, -1 si no lo tiene. (Con m) */
+static int pon_mando(int i, int32_t v)
+{
+    struct cs_mando *x;
+    uint8_t b[2];
+    if (i < 0 || i >= CM_N || !mandos.m[i].hay) return -1;
+    x = &mandos.m[i];
+    if (v < x->min) v = x->min;
+    if (v > x->max) v = x->max;
+    v = x->min + (v - x->min) / x->paso * x->paso;
+    b[0] = (uint8_t)v; b[1] = (uint8_t)((uint32_t)v >> 8);
+    if (control(0x21, 0x01, PU_MANDO[i] << 8, cam.unidad_proceso << 8 | info.control, b, 2) < 0) dice("la cámara no acepta %s %d", PU_NOMBRE[i], v);
+    if (lee_mando(i, 0x81, &x->ahora)) x->ahora = v;
+    dice("  %s: %d (pedido %d)", PU_NOMBRE[i], x->ahora, v);
+    return 0;
 }
 
 /* el compañero de USB 3 del extremo de esa variante: la ráfaga, el
@@ -402,7 +480,7 @@ static int enciende(int fd, uint32_t ancho, uint32_t alto, uint32_t por_segundo,
     carga_granel = dicho.paquete_max;
     /* 5. encender: lo hace el núcleo, y solo con el permiso */
     r = SC(SYS_CAM_ENCENDER,
-           (long)(0ull | (uint64_t)(es_granel ? 0 : c->variante) << 8 | (uint64_t)c->extremo << 16 | (uint64_t)c->paquete << 24 | (uint64_t)c->intervalo << 40
+           (long)((uint64_t)cam_k | (uint64_t)(es_granel ? 0 : c->variante) << 8 | (uint64_t)c->extremo << 16 | (uint64_t)c->paquete << 24 | (uint64_t)c->intervalo << 40
                   | (uint64_t)rafaga << 48 | (uint64_t)mult << 56),
            (long)octetos, quien.pid);
     if (r < 0) {
@@ -435,6 +513,7 @@ static int enciende(int fd, uint32_t ancho, uint32_t alto, uint32_t por_segundo,
              luz < 0 ? "la cámara no deja elegir" : luz ? "la cámara baja el ritmo para dar más luz a cada imagen (prioridad de exposición 1)" : "la cámara no baja el ritmo (prioridad de exposición 0)",
              cam.terminal_camara, cam.mandos_camara);
     }
+    lee_mandos();
     ritmo_t0 = ns(); ritmo_n0 = 0;
     return CE_BIEN;
 }
@@ -497,6 +576,7 @@ static void *atiende(void *arg)
             e.encendida = dueno >= 0;
             e.tuya = dueno == fd;
             e.usuario = (uint32_t)getuid();
+            e.elegida = (uint32_t)cam_k;
             pthread_mutex_unlock(&m);
             if (responde(fd, p.orden, CE_BIEN, &e, sizeof e, NULL, 0)) goto fuera;
         } else if (p.orden == CO_ENCENDER) {
@@ -521,6 +601,47 @@ static void *atiende(void *arg)
             }
             pthread_mutex_unlock(&m);
             if (responde(fd, p.orden, r, &v, r == CE_BIEN ? sizeof v : 0, NULL, 0)) goto fuera;
+        } else if (p.orden == CO_CAMARAS) {
+            struct cs_camaras cs;
+            struct cam_info i;
+            memset(&cs, 0, sizeof cs);
+            pthread_mutex_lock(&m);
+            mira_camara();
+            for (int k = 0; k < CS_MAX_CAMARAS; k++)
+                if (info_de(k, &i)) {
+                    struct cs_camara *x = &cs.c[cs.n++];
+                    x->fabricante = i.fabricante; x->producto = i.producto; x->indice = (uint32_t)k;
+                    memcpy(x->nombre, i.nombre, sizeof x->nombre);
+                    x->nombre[sizeof x->nombre - 1] = 0;
+                }
+            cs.elegida = (uint32_t)cam_k;
+            pthread_mutex_unlock(&m);
+            if (responde(fd, p.orden, CE_BIEN, &cs, sizeof cs, NULL, 0)) goto fuera;
+        } else if (p.orden == CO_ELIGE) {
+            struct cam_info i;
+            int r = CE_BIEN;
+            pthread_mutex_lock(&m);
+            if (dueno >= 0) r = CE_OCUPADA;
+            else if (p.a >= CS_MAX_CAMARAS || !info_de((int)p.a, &i)) r = CE_SIN_CAMARA;
+            else if ((int)p.a != cam_k) {
+                cam_k = (int)p.a;
+                hay_camara = 0;
+                mira_camara();
+                dice("elegida la cámara %d («%s»)", cam_k, info.nombre);
+            }
+            pthread_mutex_unlock(&m);
+            if (responde(fd, p.orden, r, NULL, 0, NULL, 0)) goto fuera;
+        } else if (p.orden == CO_MANDOS || p.orden == CO_MANDO) {
+            struct cs_mandos x;
+            int r = CE_APAGADA;
+            pthread_mutex_lock(&m);
+            if (dueno == fd && encendida) {
+                r = CE_BIEN;
+                if (p.orden == CO_MANDO && pon_mando((int)p.a, (int32_t)p.b)) r = CE_PEDIDO;
+            }
+            x = mandos;
+            pthread_mutex_unlock(&m);
+            if (responde(fd, p.orden, r, &x, r == CE_BIEN ? sizeof x : 0, NULL, 0)) goto fuera;
         } else if (p.orden == CO_TRAMA) {
             struct cs_trama t;
             struct timespec hasta;

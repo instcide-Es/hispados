@@ -18,7 +18,14 @@ clase vídeo (UVC 1.10) como las de los portátiles, entera:
     una cámara de verdad), por el extremo isócrono 0x81 o a granel;
   - con --fallos, como las cámaras de verdad cuando van mal: cada 7 tramas
     una con el bit de error, y cada 11 una con un paquete que llega mal (un
-    error de transacción: la controladora lo da por perdido).
+    error de transacción: la controladora lo da por perdido);
+  - la resolución del trato: las tramas de 640 x 480 (tNN.sin), de 320 x 240
+    (qNN.sin) o de 1280 x 720 (gNN.sin), si las hay; a 320 x 240 pide menos
+    octetos por microtrama (800: otra variante, como las de verdad);
+  - los mandos de la imagen de su unidad de proceso (el brillo, el contraste
+    y la saturación: GET_INFO, GET_MIN, GET_MAX, GET_RES, GET_DEF, GET_CUR y
+    SET_CUR), que apunta («MANDO brillo 10»);
+  - --nombre y --producto: otra cámara (para probar con dos enchufadas).
 
 Y apunta en --registro todo lo que le piden, con su hora: así las pruebas
 comprueban desde fuera que la cámara solo ha estado «encendida» (mandando)
@@ -63,13 +70,19 @@ class Camara:
         self.conf = open(a.descriptor, 'rb').read()
         if a.granel:
             self.conf = self.a_granel(self.conf)
-        self.tramas = [open(f, 'rb').read() for f in sorted(glob.glob(os.path.join(a.tramas, 't*.sin')))]
-        if not self.tramas:
+        # las tramas de cada tamaño del MJPEG (tamaño 2: 640 x 480; 3: 320 x 240; 1: 1280 x 720)
+        self.juegos = {}
+        for tam, letra in ((2, 't'), (3, 'q'), (1, 'g')):
+            j = [open(f, 'rb').read() for f in sorted(glob.glob(os.path.join(a.tramas, letra + '[0-9]*.sin')))]
+            if j and a.gorda:
+                # tramas tan grandes como las de una cámara de verdad con algo delante (unos 60 KB a 640 x 480): la
+                # misma imagen, con segmentos de comentario (FFFE) detrás del principio (FFD8) hasta «gorda» octetos
+                j = [self.engorda(t, a.gorda, k) for k, t in enumerate(j)]
+            if j:
+                self.juegos[tam] = j
+        if 2 not in self.juegos:
             sys.exit('camara_falsa.py: no hay tramas (t*.sin) en ' + a.tramas)
-        if a.gorda:
-            # tramas tan grandes como las de una cámara de verdad con algo delante (unos 60 KB a 640 x 480): la
-            # misma imagen, con segmentos de comentario (FFFE) detrás del principio (FFD8) hasta «gorda» octetos
-            self.tramas = [self.engorda(t, a.gorda, k) for k, t in enumerate(self.tramas)]
+        self.tramas = self.juegos[2]
         self.variante = 0
         self.iso = False            # el extremo isócrono está mandando
         self.trato = bytearray(34)  # lo último acordado («probe»)
@@ -86,6 +99,9 @@ class Camara:
         self.prioridad = 1
         # los tamaños del MJPEG y del YUY2 de la cámara de mentira: (formato, tamaño) -> lo más de una trama
         self.maximos = {(1, 1): 1843200, (1, 2): 614400, (1, 3): 153600, (2, 1): 614400, (2, 2): 1843200}
+        # los mandos de la imagen (selector: nombre, mínimo, máximo, de serie, con signo)
+        self.mandos = {2: ['brillo', -64, 64, 0, True], 3: ['contraste', 0, 95, 32, False], 7: ['saturación', 0, 100, 64, False]}
+        self.mando = {k: v[3] for k, v in self.mandos.items()}
 
     @staticmethod
     def engorda(t, hasta, k):
@@ -190,14 +206,14 @@ class Camara:
             clase, k = valor >> 8, valor & 255
             if clase == 1:
                 velocidad = 0x0110 if self.a.plena else 0x0200
-                resp = struct.pack('<BBHBBBBHHHBBBB', 18, 1, velocidad, 0xEF, 2, 1, 64, 0x13D3, 0x5654, 0x0100, 1, 2, 0, 1)
+                resp = struct.pack('<BBHBBBBHHHBBBB', 18, 1, velocidad, 0xEF, 2, 1, 64, 0x13D3, self.a.producto, 0x0100, 1, 2, 0, 1)
             elif clase == 2 and k == 0:
                 resp = self.conf
             elif clase == 3:
                 if k == 0:
                     resp = bytes([4, 3, 0x0A, 0x0C])
                 else:
-                    t = {1: 'Hispa', 2: 'Camara de mentira'}.get(k)
+                    t = {1: 'Hispa', 2: self.a.nombre}.get(k)
                     if t is None:
                         estado = PARADA
                     else:
@@ -221,7 +237,7 @@ class Camara:
                     if struct.unpack_from('<I', t, 4)[0] == 0:
                         struct.pack_into('<I', t, 4, 333333)
                     struct.pack_into('<I', t, 18, self.maximos[(formato, tam)])
-                    struct.pack_into('<I', t, 22, self.a.carga)
+                    struct.pack_into('<I', t, 22, min(self.a.carga, 800) if (formato, tam) == (1, 3) else self.a.carga)
                     if cual == 1:
                         self.trato = t
                         self.apunta('TRATO probe formato', formato, 'tamaño', tam, 'ritmo', struct.unpack_from('<I', t, 4)[0])
@@ -229,6 +245,8 @@ class Camara:
                         self.trato = t
                         self.firme = True
                         self.apunta('TRATO commit formato', formato, 'tamaño', tam, 'ritmo', struct.unpack_from('<I', t, 4)[0])
+                        self.tramas = self.juegos.get(tam if formato == 1 else 2, self.juegos[2])
+                        self.n_trama = 0
             elif tipo == 0xA1 and peticion in (0x81, 0x82, 0x83, 0x87):
                 resp = bytes(self.trato)
             elif tipo == 0xA1 and peticion == 0x85:
@@ -248,8 +266,27 @@ class Camara:
                 resp = b'\x03'
             else:
                 estado = PARADA
+        elif tipo in (0x21, 0xA1) and (indice & 255) == 0 and (indice >> 8) == self.unidad_proceso() and (valor >> 8) in self.mandos:
+            # los mandos de la imagen de la unidad de proceso: dos octetos (el brillo, con signo)
+            sel = valor >> 8
+            nombre, mn, mx, serie, signo = self.mandos[sel]
+            f = '<h' if signo else '<H'
+            if tipo == 0x21 and peticion == 0x01 and len(datos) >= 2:
+                v = struct.unpack_from(f, datos)[0]
+                if mn <= v <= mx:
+                    self.mando[sel] = v
+                    self.apunta('MANDO', nombre, v)
+                else:
+                    estado = PARADA
+            elif tipo == 0xA1 and peticion == 0x86:
+                resp = b'\x03'
+            elif tipo == 0xA1 and peticion in (0x81, 0x82, 0x83, 0x84, 0x87):
+                v = {0x81: self.mando[sel], 0x82: mn, 0x83: mx, 0x84: 1, 0x87: serie}[peticion]
+                resp = struct.pack(f, v)
+            else:
+                estado = PARADA
         else:
-            # (lo demás, también los mandos de la imagen de la interfaz de control: no se sabe)
+            # (lo demás: no se sabe)
             self.apunta('CONTROL sin atender tipo %02x petición %02x valor %04x índice %04x' % (tipo, peticion, valor, indice))
             estado = PARADA
         resp = resp[:largo]
@@ -261,6 +298,15 @@ class Camara:
         o, d = 0, self.conf
         while o + 2 <= len(d) and d[o] >= 2:
             if d[o + 1] == 0x24 and d[o] >= 16 and d[o + 2] == 0x02 and d[o + 4] == 0x01 and d[o + 5] == 0x02 and d[o + 14] >= 1 and d[o + 15] & 4:
+                return d[o + 3]
+            o += d[o]
+        return 0
+
+    def unidad_proceso(self):
+        """El número de la unidad de proceso del descriptor (0 si no la hay)."""
+        o, d = 0, self.conf
+        while o + 2 <= len(d) and d[o] >= 2:
+            if d[o + 1] == 0x24 and d[o] >= 9 and d[o + 2] == 0x05:
                 return d[o + 3]
             o += d[o]
         return 0
@@ -391,7 +437,7 @@ class Camara:
         self.apunta('QEMU', cuerpo[:64].split(b'\0')[0].decode('ascii', 'replace'))
         self.manda(INTERFACES, self.interfaces())
         self.manda(EXTREMOS, self.extremos())
-        self.manda(CONECTA, struct.pack('<BBBBHHH', 1 if self.a.plena else 2, 0xEF, 2, 1, 0x13D3, 0x5654, 0x0100))
+        self.manda(CONECTA, struct.pack('<BBBBHHH', 1 if self.a.plena else 2, 0xEF, 2, 1, 0x13D3, self.a.producto, 0x0100))
         threading.Thread(target=self.hilo_granel if self.a.granel else self.hilo_iso, daemon=True).start()
         lcab = 16 if self.id64 else 12
         while self.vivo:
@@ -474,6 +520,8 @@ def main():
                    help='como con poca luz: con la prioridad de exposición a 1 (lo de serie) da la cuarta parte de las tramas')
     p.add_argument('--fallos', action='store_true', help='con tramas malas de vez en cuando')
     p.add_argument('--plena', action='store_true', help='de velocidad plena (USB 1.1)')
+    p.add_argument('--nombre', default='Camara de mentira', help='su nombre (el del aparato USB)')
+    p.add_argument('--producto', type=lambda x: int(x, 0), default=0x5654, help='su número de producto (de serie 0x5654)')
     p.add_argument('--verboso', action='store_true')
     a = p.parse_args()
     try:

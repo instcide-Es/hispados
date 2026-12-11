@@ -59,6 +59,12 @@ struct cam_nucleo {
 #define CO_POCA_LUZ 5           /* (quien la tiene encendida) con poca luz: a = 1, más clara (la cámara baja el ritmo para
                                  * dar más luz a cada imagen); 0, más fluida (el ritmo no baja); 2, solo preguntar
                                  * -> uint32_t: lo que queda (1 o 0). CE_PEDIDO si la cámara no deja elegir */
+#define CO_CAMARAS 6            /* las cámaras enchufadas -> struct cs_camaras */
+#define CO_ELIGE 7              /* a: la cámara (su «indice» en cs_camaras) con la que se trabaja desde ahora -> nada.
+                                 * CE_OCUPADA si está encendida (apagarla antes); CE_SIN_CAMARA si no está */
+#define CO_MANDOS 8             /* (quien la tiene encendida) los mandos de la imagen -> struct cs_mandos */
+#define CO_MANDO 9              /* (quien la tiene encendida) a: CM_BRILLO...; b: el valor (int32_t) -> struct cs_mandos.
+                                 * CE_PEDIDO si la cámara no tiene ese mando */
 
 #define CE_BIEN 0
 #define CE_SIN_CAMARA -1        /* no hay cámara */
@@ -86,9 +92,23 @@ struct cs_estado {
     uint32_t n_modos;
     struct cs_modo modos[CS_MAX_MODOS];
     uint32_t usuario;           /* con qué usuario corre el servicio (no el administrador) */
-    uint32_t reserva;
+    uint32_t elegida;           /* el «indice» de la cámara de la que se habla (cs_camaras) */
 };
 struct cs_encendida { uint32_t ancho, alto, formato, por_segundo; };
+
+/* las cámaras enchufadas (el núcleo lleva dos a la vez) */
+#define CS_MAX_CAMARAS 4
+struct cs_camara { uint16_t fabricante, producto; uint32_t indice; char nombre[40]; };
+struct cs_camaras { uint32_t n, elegida; struct cs_camara c[CS_MAX_CAMARAS]; };
+
+/* los mandos de la imagen: los de la unidad de proceso de la propia cámara [UVC 1.5, 4.2.2.3], así no se gasta
+ * procesador en retocar cada imagen. Solo los que ofrece la cámara (hay = 1); los valores, como ella los cuenta */
+#define CM_BRILLO 0
+#define CM_CONTRASTE 1
+#define CM_SATURACION 2
+#define CM_N 3
+struct cs_mando { int32_t min, max, serie, paso, ahora; uint32_t hay; };
+struct cs_mandos { struct cs_mando m[CM_N]; };
 struct cs_trama {
     uint32_t numero, ancho, alto, formato;
     uint64_t ns;                /* cuándo llegó (el reloj que no retrocede) */

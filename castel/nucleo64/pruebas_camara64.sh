@@ -14,7 +14,14 @@
 #      la ventana (CAMARA, con su guion: verse, la foto, grabar, apagar); y
 #      el espejo: la vista sale volteada (la marca magenta de la izquierda de
 #      las tramas, a la derecha: marca.py), E lo quita y lo pone, se acuerda
-#      la vez siguiente, y la foto se guarda sin voltear.
+#      la vez siguiente, y la foto se guarda sin voltear. Camara-4: girar
+#      180° (MCAMARA gira: sin descomprimir, iguales a la original dada la
+#      vuelta; la vista, la foto y cada imagen del vídeo, octeto a octeto
+#      como las de la cámara giradas), la cuadrícula (solo en la pantalla),
+#      el temporizador (la cuenta atrás, y Esc la para), la resolución (las
+#      tramas del tamaño elegido; mientras se graba no se deja), el brillo y
+#      el color (los mandos de la cámara: se ponen, se recuerdan para esa
+#      cámara y «Restablecer» los deja de serie) y dos cámaras (cuál).
 #   3. En QEMU, la lógica dentro de Hispa-64 (MCAMARA con musl), con 4 y con
 #      1 procesador.
 #   4. En QEMU, con la cámara USB de mentira (camara_falsa.py por usb-redir:
@@ -24,7 +31,9 @@
 #      interrupciones; a granel; apagarla y volverla a encender; un programa
 #      que acaba sin apagarla (la apaga el sistema); sucesos perdidos (el
 #      flujo se repone); con poca luz (la cámara da menos imágenes de las
-#      que dijo: se le pide más fluida); desenchufarla a media faena y enchufar otra en
+#      que dijo: se le pide más fluida); Camara-4: las tres resoluciones de
+#      la cámara de mentira (cada una con su variante), los mandos de la
+#      imagen y dos cámaras enchufadas; desenchufarla a media faena y enchufar otra en
 #      caliente, y suspender (S3) con la cámara encendida (por el monitor
 #      de QEMU); y LA INTIMIDAD: sin el
 #      permiso del usuario la cámara no se enciende (lo dice la propia
@@ -69,6 +78,7 @@ una logica "$B1" "$A/bin/MCAMARA" logica
 una vuelca "^MCAMARA vuelca: todo bien (503 octetos)$" "$A/bin/MCAMARA" vuelca "$A/camara.bin"
 una lista "^  Hispa-64 elegiría: MJPEG a 640 x 480, 30 por segundo$" "$A/bin/MCAMARA" lista "$A/camara.bin"
 una hostil "$B2" "$A/bin/MCAMARA" hostil
+una gira "^MCAMARA gira: todo bien" "$A/bin/MCAMARA" gira
 # un archivo que no es de una cámara: lo dice y no se cae
 head -c 300 /dev/urandom > "$A/ruido.bin"
 timeout 60 "$A/bin/MCAMARA" lista "$A/ruido.bin" > "$A/ruido.txt" 2>&1; c=$?
@@ -78,7 +88,7 @@ else ko "(Linux) MCAMARA lista con ruido (código $c): $(head -2 "$A/ruido.txt" 
 # ---- 2. el servicio y la Cámara, en Linux ----
 sumas_de() { python3 -I -c '
 import glob, sys, zlib
-print(" ".join("%08X" % zlib.crc32(open(f, "rb").read()) for f in sorted(glob.glob(sys.argv[1] + "/t*.jpg"))))' "$1"; }
+print(" ".join("%08X" % zlib.crc32(open(f, "rb").read()) for f in sorted(glob.glob(sys.argv[1] + "/" + (sys.argv[2] if len(sys.argv) > 2 else "t") + "[0-9]*.jpg"))))' "$@"; }
 # ¿son todas las tramas de $1 (lo que dice MCAMSRV) de las de la cámara, y cuántas hay?
 tramas_bien() {   # ARCHIVO -> «N» si todas son de las buenas; «MAL ...» si alguna no
   local n=0 s
@@ -271,6 +281,162 @@ if [ $c = 0 ] && grep -q "^camara: cerrada (1 fotos, 1 vídeos)$" "$E2/ventana-c
    && [ "$(head -c 2 "$fj" 2> /dev/null | od -An -tx1 | tr -d ' ')" = ffd8 ] && grep -q "YUY2 a 640 x 480" "$E2/ventana-cruda.servicio.txt"; then
   ok "(Linux) la Cámara con el vídeo sin comprimir («--crudo»): se ve, y la foto y el vídeo los hace ella en JPEG (un .AVI de $(cut -d' ' -f1 <<< "$v") imágenes)"
 else ko "(Linux) la Cámara con el vídeo sin comprimir (código $c): $(grep -E '^camara:|Sanitizer|runtime' "$E2/ventana-cruda.txt" | tail -3 | cut -c1-160 | paste -sd '|'); el vídeo: $(tail -1 <<< "$v" | cut -c1-100)"; fi
+
+# ---- Camara-4 ----
+crc() { python3 -I -c 'import sys, zlib; print("%08X" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$1" 2> /dev/null; }
+# las tramas de la cámara, giradas 180° (MCAMARA girala): cómo tienen que salir la foto y el vídeo con «Girar 180°»
+mkdir -p "$E2/giradas"
+for f in "$E2"/tramas/t[0-9]*.jpg; do "$A/bin/MCAMARA" girala "$f" "$E2/giradas/$(basename "$f")" > /dev/null 2>&1; done
+SUMAS_G=$(sumas_de "$E2/giradas")
+SUMAS_Q=$(sumas_de "$E2/tramas" q); SUMAS_GR=$(sumas_de "$E2/tramas" g)
+# ¿son todas las imágenes del .AVI de las de esa lista (de sumas)? -> «N» (las que llevan imagen), o lo que falla
+avi_de() { python3 -I -c '
+import struct, sys, zlib
+d = open(sys.argv[1], "rb").read(); bien = set(sys.argv[2].split()); o = d.index(b"movi", 200) + 4; n = 0
+while d[o:o + 4] == b"00dc":
+    l = struct.unpack_from("<I", d, o + 4)[0]
+    if l:
+        s = "%08X" % zlib.crc32(d[o + 8:o + 8 + l])
+        if s not in bien: print("MAL: una imagen del vídeo (%s) no es de las de la cámara giradas" % s); sys.exit()
+        n += 1
+    o += 8 + l + (l & 1)
+print(n)' "$1" "$2" 2>&1; }
+# la marca, en una foto (ffmpeg): «izquierda N X Y»
+marca_foto() { [ -n "$1" ] && ffmpeg -v error -y -i "$1" -f image2 -c:v ppm "$1.ppm" > /dev/null 2>&1 && python3 -I "$P/marca.py" "$1.ppm" 2>&1 | head -1; }
+# i) girar 180°, la cuadrícula y el temporizador
+servicio girar
+mkdir -p "$E2/casa4" "$E2/capturas4"
+cat > "$E2/guion-girar.txt" <<'GUION'
+escribe c
+escribe v
+captura g1-girada-espejo
+escribe e
+captura g2-girada
+escribe t
+escribe  
+tecla esc
+captura g3-cancelada
+escribe  
+captura g4-cuenta
+pasa 1
+captura g5-foto
+escribe g
+pasa 2
+escribe g
+pasa 1
+escribe v
+captura g6-sin-girar
+cerrar
+GUION
+HOME="$E2/casa4" OFI_GUION="$E2/guion-girar.txt" OFI_CAPTURAS="$E2/capturas4" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/girar.txt" 2>&1; c=$?
+fin_servicio girar
+m1=$(marca "$E2/girar.txt" "$E2/capturas4/g1-girada-espejo.ppm"); m2=$(marca "$E2/girar.txt" "$E2/capturas4/g2-girada.ppm"); m6=$(marca "$E2/girar.txt" "$E2/capturas4/g6-sin-girar.ppm")
+if [ $c = 0 ] && [ "${m1%% *}" = izquierda ] && [ "$(cut -d' ' -f4 <<< "$m1")" -gt 70 ] && [ "${m2%% *}" = derecha ] && [ "$(cut -d' ' -f4 <<< "$m2")" -gt 70 ] \
+   && [ "${m6%% *}" = izquierda ] && [ "$(cut -d' ' -f4 <<< "$m6")" -lt 30 ] && grep -q "^camara: girar: sí$" "$E2/girar.txt" && [ -z "$(asan "$E2/girar.txt")" ]; then
+  ok "(Linux) girar 180° (V): la vista, girada (la marca de arriba a la izquierda, abajo: con el espejo, a la izquierda, $m1; sin él, a la derecha, $m2); sin girar otra vez, arriba ($m6)"
+else ko "(Linux) girar 180° (código $c): la marca «$m1», «$m2», «$m6»; $(grep -E 'Sanitizer|runtime' "$E2/girar.txt" | head -2 | cut -c1-120)"; fi
+# la cuadrícula se ve en la pantalla: rayas blancas de arriba abajo a un tercio y a dos tercios de la imagen
+cuad=$(r=$(sed -n 's/^camara: la imagen, en \([0-9]* [0-9]* [0-9]* [0-9]*\)$/\1/p' "$E2/girar.txt" | tail -1); python3 -I -c '
+import sys
+d = open(sys.argv[1], "rb").read(); c = d.split(b"\n", 3); an, al = map(int, c[1].split()); px = c[3]
+x, y, w, h = map(int, sys.argv[2:6]); n = 0
+for k in (1, 2):
+    cx = x + w * k // 3
+    n += all(px[3 * (yy * an + cx):3 * (yy * an + cx) + 3] == b"\xff\xff\xff" for yy in range(y + 2, y + h - 2, 7))
+print(n)' "$E2/capturas4/g2-girada.ppm" $r 2>&1)
+if [ "$cuad" = 2 ] && grep -q "^camara: cuadrícula: sí$" "$E2/girar.txt"; then ok "(Linux) la cuadrícula (C): en la pantalla, las rayas de los tercios"
+else ko "(Linux) la cuadrícula: «$cuad»"; fi
+fj=$(ls "$E2"/casa4/Imágenes/Foto*.jpg 2> /dev/null | head -1); nf=$(ls "$E2"/casa4/Imágenes/Foto*.jpg 2> /dev/null | wc -l)
+s1=$([ -n "$fj" ] && crc "$fj"); mf=$(marca_foto "$fj")
+case " $SUMAS_G " in *" $s1 "*) x=1 ;; *) x=0 ;; esac
+if [ "$nf" = 1 ] && [ $x = 1 ] && [ "${mf%% *}" = derecha ] && [ "$(cut -d' ' -f4 <<< "$mf")" -gt 70 ] && grep -q "^camara: foto cancelada$" "$E2/girar.txt" \
+   && grep -q "^camara: cuenta atrás: [12]$" "$E2/girar.txt" && grep -q "^camara: temporizador: 3 s$" "$E2/girar.txt"; then
+  ok "(Linux) el temporizador (T, 3 s): la cuenta atrás; Esc la para (sin foto); la otra, la foto girada: octeto a octeto la de la cámara girada sin descomprimir (la marca abajo a la derecha: $mf), y sin la cuadrícula"
+else ko "(Linux) el temporizador y la foto girada: $nf fotos, «$fj» ($s1, $([ $x = 1 ] && echo "girada bien" || echo "no es una de la cámara girada")), la marca «$mf»; $(grep -E '^camara: (foto|cuenta|temporizador)' "$E2/girar.txt" | paste -sd '|' | cut -c1-200)"; fi
+fv=$(ls "$E2"/casa4/Vídeos/Vídeo*.avi 2> /dev/null | head -1)
+v=$([ -n "$fv" ] && avi_de "$fv" "$SUMAS_G")
+if grep -q "^[1-9][0-9]*$" <<< "$v" && grep -q "^girar=no$" "$E2/casa4/.config/camara.txt" && grep -q "^cuadricula=si$" "$E2/casa4/.config/camara.txt" && grep -q "^temporizador=3$" "$E2/casa4/.config/camara.txt"; then
+  ok "(Linux) el vídeo con «Girar 180°»: sus $v imágenes, todas, octeto a octeto las de la cámara giradas; y se recuerda (.config/camara.txt: $(grep -E '^(girar|cuadricula|temporizador)=' "$E2/casa4/.config/camara.txt" | paste -sd ' '))"
+else ko "(Linux) el vídeo girado: «$fv» → $v; $(cat "$E2/casa4/.config/camara.txt" 2> /dev/null | paste -sd ' ')"; fi
+# j) la resolución: 320 x 240, 1280 x 720 (la foto, de las suyas), y mientras se graba no se deja; la próxima vez, la misma
+servicio resolucion
+mkdir -p "$E2/casa5" "$E2/capturas5"
+cat > "$E2/guion-res.txt" <<'GUION'
+escribe r
+captura r1-lista
+tecla abajo
+tecla ret
+captura r2-320
+escribe r
+tecla arriba
+tecla arriba
+tecla ret
+escribe  
+captura r3-1280
+escribe g
+escribe r
+captura r4-grabando
+escribe g
+cerrar
+GUION
+HOME="$E2/casa5" OFI_GUION="$E2/guion-res.txt" OFI_CAPTURAS="$E2/capturas5" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/res1.txt" 2>&1; c1=$?
+fin_servicio resolucion
+servicio resolucion2
+printf 'captura r5-recordada\ncerrar\n' > "$E2/guion-res2.txt"
+HOME="$E2/casa5" OFI_GUION="$E2/guion-res2.txt" OFI_CAPTURAS="$E2/capturas5" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/res2.txt" 2>&1; c2=$?
+fin_servicio resolucion2
+e1=$(grep "^camara: encendida: " "$E2/res1.txt" | cut -d' ' -f3,4 | paste -sd ' '); e2=$(grep "^camara: encendida: " "$E2/res2.txt" | cut -d' ' -f3,4 | paste -sd ' ')
+fj=$(ls "$E2"/casa5/Imágenes/Foto*.jpg 2> /dev/null | head -1); s1=$([ -n "$fj" ] && crc "$fj")
+case " $SUMAS_GR " in *" $s1 "*) x=1 ;; *) x=0 ;; esac
+if [ $c1 = 0 ] && [ $c2 = 0 ] && [ "$e1" = "MJPEG 640x480, MJPEG 320x240, MJPEG 1280x720," ] && [ "$e2" = "MJPEG 1280x720," ] && [ $x = 1 ] \
+   && grep -q "^camara: no se deja: Mientras se graba no se puede cambiar la resolución" "$E2/res1.txt" && ! grep -q "^camara: lista: resolución" <<< "$(sed -n '/^camara: pinta: ENCENDIDA; con imagen; grabando$/,$p' "$E2/res1.txt")" \
+   && grep -q "encendida para el proceso [0-9]*: MJPEG a 320 x 240" "$E2/resolucion.servicio.txt" && grep -q "encendida para el proceso [0-9]*: MJPEG a 1280 x 720" "$E2/resolucion.servicio.txt" \
+   && grep -qx "resolucion=1280x720" "$E2/casa5/.config/camara.txt" && [ -z "$(asan "$E2/res1.txt")$(asan "$E2/res2.txt")" ]; then
+  ok "(Linux) la resolución (R, la lista): 640 x 480, luego 320 x 240 y 1280 x 720 (el servicio, apagada y encendida con lo nuevo); la foto a 1280 x 720 es una de las de la cámara de ese tamaño; mientras se graba no se deja y lo dice; la próxima vez, la misma ($e2)"
+else ko "(Linux) la resolución (códigos $c1 $c2): «$e1» y «$e2»; la foto $s1 ($x); $(grep -E '^camara: no se deja|Sanitizer|runtime' "$E2/res1.txt" | head -2 | cut -c1-160 | paste -sd '|')"; fi
+# k) el brillo y el color: a la cámara, se recuerdan para ella, se ponen solos la vez siguiente, y «Restablecer»
+servicio mandos
+mkdir -p "$E2/casa6" "$E2/capturas6"
+printf 'escribe i\ntecla der\ntecla der\ntecla abajo\ntecla izq\ncaptura k1-brillo\ntecla esc\ncerrar\n' > "$E2/guion-k1.txt"
+HOME="$E2/casa6" OFI_GUION="$E2/guion-k1.txt" OFI_CAPTURAS="$E2/capturas6" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/k1.txt" 2>&1; c1=$?
+fin_servicio mandos
+cp "$E2/casa6/.config/camara.txt" "$E2/k1.ajustes.txt" 2> /dev/null
+servicio mandos2
+printf 'escribe i\nescribe r\ncaptura k2-restablecido\ntecla esc\ncerrar\n' > "$E2/guion-k2.txt"
+HOME="$E2/casa6" OFI_GUION="$E2/guion-k2.txt" OFI_CAPTURAS="$E2/capturas6" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/k2.txt" 2>&1; c2=$?
+fin_servicio mandos2
+if [ $c1 = 0 ] && [ $c2 = 0 ] && grep -q "MANDO brillo 12$" "$E2/mandos.servicio.txt" && grep -q "MANDO contraste 28$" "$E2/mandos.servicio.txt" \
+   && grep -qx "mando=13D3:5654 brillo 12" "$E2/k1.ajustes.txt" && grep -qx "mando=13D3:5654 contraste 28" "$E2/k1.ajustes.txt" \
+   && [ "$(grep -c "MANDO" "$E2/mandos2.servicio.txt")" -ge 4 ] && grep -q "MANDO brillo 12$" "$E2/mandos2.servicio.txt" && grep -q "MANDO brillo 0$" "$E2/mandos2.servicio.txt" \
+   && grep -q "MANDO contraste 32$" "$E2/mandos2.servicio.txt" && ! grep -q "^mando=" "$E2/casa6/.config/camara.txt" && grep -q "^camara: lista: brillo y color$" "$E2/k1.txt" \
+   && [ -z "$(asan "$E2/k1.txt")$(asan "$E2/k2.txt")$(asan "$E2/mandos.servicio.txt")$(asan "$E2/mandos2.servicio.txt")" ]; then
+  ok "(Linux) brillo y color (I): con las flechas, a la cámara (brillo 12, contraste 28: sus mandos, no el procesador); se recuerdan para esa cámara ($(grep '^mando=' "$E2/k1.ajustes.txt" | paste -sd ' ')) y la vez siguiente se ponen solos; «Restablecer» (R) los deja como de serie y se olvidan"
+else ko "(Linux) brillo y color (códigos $c1 $c2): $(grep MANDO "$E2/mandos.servicio.txt" | paste -sd ' ' | cut -c1-120) / $(grep MANDO "$E2/mandos2.servicio.txt" | paste -sd ' ' | cut -c1-160); $(paste -sd ' ' "$E2/k1.ajustes.txt" 2> /dev/null)"; fi
+# l) dos cámaras: la lista, la segunda; la vez siguiente, la misma; y el servicio solo (MCAMSRV camaras y mandos)
+servicio dos CAM_DOS=1
+mkdir -p "$E2/casa7" "$E2/capturas7"
+printf 'escribe m\ncaptura d1-camaras\ntecla abajo\ntecla ret\ncaptura d2-segunda\ncerrar\n' > "$E2/guion-d1.txt"
+HOME="$E2/casa7" OFI_GUION="$E2/guion-d1.txt" OFI_CAPTURAS="$E2/capturas7" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/d1.txt" 2>&1; c1=$?
+fin_servicio dos
+servicio dos2 CAM_DOS=1
+printf 'captura d3-recordada\ncerrar\n' > "$E2/guion-d2.txt"
+HOME="$E2/casa7" OFI_GUION="$E2/guion-d2.txt" OFI_CAPTURAS="$E2/capturas7" timeout 120 "$A/bin/CAMARA" --dice --espera=5 > "$E2/d2.txt" 2>&1; c2=$?
+fin_servicio dos2
+if [ $c1 = 0 ] && [ $c2 = 0 ] && grep -q "^camara: encendida: MJPEG 640x480, 30 por segundo (cámara 1 de 2, «Segunda de mentira»)$" "$E2/d1.txt" \
+   && grep -q "ENCENDIDA la cámara 1 " "$E2/dos.servicio.txt" && grep -q "ENCENDIDA la cámara 1 " "$E2/dos2.servicio.txt" && ! grep -q "ENCENDIDA la cámara 0 " "$E2/dos2.servicio.txt" \
+   && grep -qx "camara=13D3:5655" "$E2/casa7/.config/camara.txt" && [ -z "$(asan "$E2/d1.txt")$(asan "$E2/d2.txt")" ]; then
+  ok "(Linux) dos cámaras: el botón «Cámara» (M) y su lista; con la segunda («Segunda de mentira») encendida la segunda, y la vez siguiente, esa directamente"
+else ko "(Linux) dos cámaras (códigos $c1 $c2): $(grep -E '^camara: encendida' "$E2/d1.txt" "$E2/d2.txt" | cut -c1-160 | paste -sd '|'); $(grep ENCENDIDA "$E2/dos2.servicio.txt" | paste -sd ' ')"; fi
+servicio dos3 CAM_DOS=1
+timeout 120 "$A/bin/MCAMSRV" camaras > "$E2/camaras.txt" 2>&1; c=$?
+fin_servicio dos3
+servicio mandos3
+timeout 120 "$A/bin/MCAMSRV" mandos > "$E2/mandos.txt" 2>&1; c3=$?
+fin_servicio mandos3
+if [ $c = 0 ] && [ $c3 = 0 ] && grep -q "^MCAMSRV camaras: todo bien (2 cámaras)$" "$E2/camaras.txt" && [ "$(tramas_bien "$E2/camaras.txt")" = 20 ] && grep -q "^MCAMSRV mandos: todo bien$" "$E2/mandos.txt" \
+   && [ -z "$(asan "$E2/camaras.txt")$(asan "$E2/mandos.txt")" ]; then
+  ok "(Linux) el servicio, solo (MCAMSRV): dos cámaras, cada una se elige y da sus tramas (y encendida no se deja cambiar); los mandos: se dicen, se ponen, se quedan en su máximo y vuelven a los de serie"
+else ko "(Linux) MCAMSRV camaras y mandos (códigos $c $c3): $(grep -E 'MAL|todo bien|Sanitizer' "$E2/camaras.txt" "$E2/mandos.txt" | head -4 | cut -c1-160 | paste -sd '|')"; fi
 para_grupos
 # (SOLO_LINUX=1: hasta aquí, sin QEMU)
 if [ "${SOLO_LINUX:-0}" = 1 ]; then echo "== CÁMARA: $BIEN bien, $MAL mal =="; [ "$MAL" = 0 ]; exit; fi
@@ -442,6 +608,61 @@ if grep -q "MCAMSRV luz: todo bien" "$s" && [ "${lc:-99}" -ge 5 ] && [ "${lc:-99
   ok "(QEMU) con poca luz: de serie la cámara da $lc imágenes por segundo de las 30 que dijo (y el servicio lo dice); se le pide más fluida (la prioridad de exposición, a 0) y da $lf; más clara otra vez, $lo"
 else ko "(QEMU) con poca luz ($lc, $lf, $lo): $(grep -E 'MAL|MCAMSRV luz|con poca luz|^Sistema parado' "$s" | head -5 | cut -c1-200 | paste -sd '|'); la cámara: $(grep -c PRIORIDAD "$Q/i.camara.txt") cambios"; fi
 en_orden i "con poca luz"
+
+# j) Camara-4: la resolución, de punta a punta (el trato, la variante con el ancho de banda que pide cada una, el
+#    isócrono): 320 x 240 (la cámara de mentira pide entonces 800 octetos por microtrama: la variante 5), 1280 x 720 y
+#    640 x 480 (3.072: la 7), cada una con sus tramas; y los mandos de la imagen (el brillo, a la cámara)
+tramas_de() {   # ARCHIVO «SUMAS» -> «N» si todas son de esas; «MAL ...» si alguna no
+  local n=0 x
+  while read -r x; do
+    case " $2 " in *" $x "*) n=$((n + 1)) ;; *) echo "MAL: $x"; return ;; esac
+  done < <(sed -n 's/^.*trama [0-9]*: [0-9]* octetos, suma \([0-9A-F]*\)$/\1/p' "$1")
+  echo "$n"
+}
+mkdir -p "$Q/j"
+printf 'MCAMSRV ver 20 320x240\nMCAMSRV ver 20 1280x720\nMCAMSRV ver 20\nMCAMSRV mandos\nMCAMSRV estado\n' > "$Q/j/RED.PRB"
+vuelta j 2 "apagar sinmusl camara=permitida" ""
+s=$Q/j.serie.txt
+sed -n '1,/^MCAMSRV ver: todo bien (20 tramas/p' "$s" > "$Q/j1.txt"
+sed -n '/^MCAMSRV ver: todo bien (20 tramas/,$p' "$s" | sed -n '2,/^MCAMSRV ver: todo bien (20 tramas/p' > "$Q/j2.txt"
+sed -n '/^encendida: MJPEG a 640 x 480/,$p' "$s" > "$Q/j3.txt"
+n1=$(tramas_de "$Q/j1.txt" "$SUMAS_Q"); n2=$(tramas_de "$Q/j2.txt" "$SUMAS_GR"); n3=$(sed -n '1,/^MCAMSRV ver: todo bien/p' "$Q/j3.txt" > "$Q/j3b.txt"; tramas_de "$Q/j3b.txt" "$SUMAS")
+v=$(grep -E " VARIANTE [1-9]" "$Q/j.camara.txt" | sed 's/.* VARIANTE \([0-9]\).*/\1/' | paste -sd ' ')
+if [ "$n1" = 20 ] && [ "$n2" = 20 ] && [ "$n3" = 20 ] && grep -q "^encendida: MJPEG a 320 x 240, 30 por segundo$" "$s" && grep -q "^encendida: MJPEG a 1280 x 720, 30 por segundo$" "$s" \
+   && [ "$v" = "5 7 7 7" ] && [ "$(grep -c "^MCAMSRV ver: todo bien (20 tramas, 0 rotas" "$s")" = 3 ]; then
+  ok "(QEMU) la resolución, de punta a punta: 320 x 240 (la cámara pide 800 octetos por microtrama: la variante 5), 1280 x 720 y 640 x 480 (3.072: la 7), 20 tramas de cada una, octeto a octeto las de su tamaño"
+else ko "(QEMU) la resolución: $n1, $n2 y $n3 tramas buenas; las variantes «$v»; $(grep -E '^MAL|^encendida|^MCAMSRV ver|^Sistema parado' "$s" | head -5 | cut -c1-160 | paste -sd '|')"; fi
+if grep -q "^MCAMSRV mandos: todo bien$" "$s" && grep -q " MANDO brillo 20$" "$Q/j.camara.txt" && grep -q " MANDO brillo 64$" "$Q/j.camara.txt" && grep -q " MANDO brillo 0$" "$Q/j.camara.txt" \
+   && grep -q "los mandos de la imagen (la unidad de proceso 2" "$s"; then
+  ok "(QEMU) los mandos de la imagen, por el USB de verdad: el servicio lee los de la unidad de proceso de la cámara ($(grep -o 'brillo de -64 a 64[^;]*' "$s" | head -1)) y se los pone (la cámara apunta el brillo 20, 64 y 0)"
+else ko "(QEMU) los mandos: $(grep -E '^MAL|^MCAMSRV mandos|los mandos de la imagen' "$s" | head -4 | cut -c1-200 | paste -sd '|'); la cámara: $(grep MANDO "$Q/j.camara.txt" | paste -sd ' ' | cut -c1-200)"; fi
+en_orden j "la resolución y los mandos"
+
+# k) Camara-4: dos cámaras enchufadas a la vez (el núcleo lleva dos): cada una se elige y da lo suyo, y solo se
+#    enciende la elegida (lo dicen ellas)
+mkdir -p "$Q/k"
+printf 'MCAMSRV camaras\nMCAMSRV estado\n' > "$Q/k/RED.PRB"
+setsid timeout 400 python3 -I "$P/camara_falsa.py" --enchufe "$Q/k1.sock" --descriptor "$A/camara.bin" --tramas "$E2/tramas" --registro "$Q/k1.camara.txt" > /dev/null 2>&1 &
+k1=$!; GRUPOS="$GRUPOS $k1"
+setsid timeout 400 python3 -I "$P/camara_falsa.py" --enchufe "$Q/k2.sock" --descriptor "$A/camara.bin" --tramas "$E2/tramas" --registro "$Q/k2.camara.txt" --nombre "Segunda de mentira" --producto 0x5655 > /dev/null 2>&1 &
+k2=$!; GRUPOS="$GRUPOS $k2"
+for i in $(seq 100); do [ -S "$Q/k1.sock" ] && [ -S "$Q/k2.sock" ] && break; sleep 0.1; done
+# shellcheck disable=SC2086
+(cd "$Q" && exec setsid timeout 300 qemu-system-x86_64 $KV -kernel "$NUC" -initrd "$SIM,$Q/k/RED.PRB,$Q/prog/CAMARAD,$Q/prog/MCAMSRV" -append "apagar sinmusl camara=permitida" \
+  -display none -serial file:"$Q/k.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp 2 -rtc base=utc -nic none -device qemu-xhci,id=xhci \
+  -chardev socket,id=cam1,path="$Q/k1.sock" -device usb-redir,chardev=cam1,bus=xhci.0 -chardev socket,id=cam2,path="$Q/k2.sock" -device usb-redir,chardev=cam2,bus=xhci.0) > "$Q/k.qemu.txt" 2>&1 &
+q=$!; GRUPOS="$GRUPOS $q"
+wait "$q"; COD=$?
+sleep 0.5
+para_grupos
+serie "$Q/k.txt" > "$Q/k.serie.txt"
+s=$Q/k.serie.txt
+n=$(tramas_bien "$s")
+if [ "$n" = 20 ] && grep -q "^MCAMSRV camaras: todo bien (2 cámaras)$" "$s" && grep -q "«Segunda de mentira» 13D3:5655" "$s" && grep -q "^MCAMSRV camaras: «Segunda de mentira»: 10 tramas$" "$s" \
+   && grep -q "^MCAMSRV camaras: «Camara de mentira»: 10 tramas$" "$s" && [ "$(grep -c " ENCENDIDA " "$Q/k1.camara.txt")" = 1 ] && [ "$(grep -c " ENCENDIDA " "$Q/k2.camara.txt")" = 1 ]; then
+  ok "(QEMU) dos cámaras enchufadas a la vez: el servicio dice las dos ($(grep '^MCAMSRV camaras: 2:' "$s" | cut -c18-140)); se elige la segunda y da 10 tramas, luego la primera y otras 10; cada una dice que la han encendido una vez"
+else ko "(QEMU) dos cámaras ($n buenas): $(grep -E '^MAL|^MCAMSRV camaras|^Sistema parado' "$s" | head -5 | cut -c1-160 | paste -sd '|'); ellas: $(grep -c ' ENCENDIDA ' "$Q/k1.camara.txt") y $(grep -c ' ENCENDIDA ' "$Q/k2.camara.txt")"; fi
+en_orden k "dos cámaras"
 
 # g) desenchufarla a media faena y volverla a enchufar (por el monitor de QEMU): se apaga sola, el programa se
 #    entera, nada se queda colgado, y la de después funciona sin volver a arrancar nada

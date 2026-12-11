@@ -30,6 +30,7 @@ static void lleva_a(uint8_t *a, const uint8_t *de, size_t n)
 #define SUB_VIDEO 2
 #define VC_CABECERA 0x01
 #define VC_TERMINAL_ENTRADA 0x02
+#define VC_UNIDAD_PROCESO 0x05
 #define TT_CAMARA 0x0201
 #define VS_FORMATO_CRUDO 0x04
 #define VS_TAMANO_CRUDO 0x05
@@ -134,6 +135,11 @@ int cam_lee_descriptor(const uint8_t *d, size_t n, struct cam_camara *c)
                 uint32_t k, n_m = p[14];
                 c->terminal_camara = p[3];
                 for (k = 0; k < n_m && k < 4 && 15 + k < largo; k++) c->mandos_camara |= (uint32_t)p[15 + k] << (8 * k);
+            } else if (p[2] == VC_UNIDAD_PROCESO && largo >= 9 && !c->unidad_proceso && p[3]) {
+                /* [3.7.2.5] bControlSize (el octavo) octetos de bmControls desde el noveno */
+                uint32_t k, n_m = p[7];
+                c->unidad_proceso = p[3];
+                for (k = 0; k < n_m && k < 4 && 8 + k < largo; k++) c->mandos_proceso |= (uint32_t)p[8 + k] << (8 * k);
             }
         } else if (tipo == D_DE_CLASE && largo >= 3 && l.video == SUB_VIDEO) {
             uint8_t subtipo = p[2];

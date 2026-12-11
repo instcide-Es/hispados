@@ -39,12 +39,15 @@ mkdir -p "$O"
 # la lógica, con todos los avisos
 # shellcheck disable=SC2086
 "$CC" $CF -Wall -Wextra -Wconversion -Wno-sign-conversion -c "$AQUI/uvc.c" -o "$O/uvc.o"
+# girar 180° un JPEG sin descomprimirlo (la foto y el vídeo de una cámara montada al revés), con todos los avisos
+# shellcheck disable=SC2086
+"$CC" $CF -Wall -Wextra -Wconversion -Wno-sign-conversion -c "$AQUI/jgira.c" -o "$O/jgira.o"
 # la prueba (stb_image, de terceros, va dentro de mcamara.c: sus avisos, no)
 # shellcheck disable=SC2086
 "$CC" $CF -Wall -Wextra -Wno-unused-function -Wno-sign-compare -Wno-missing-field-initializers -Wno-unused-but-set-variable -Wno-unused-parameter \
   -I"$AQUI" -I"$R/terceros/stb" -c "$AQUI/mcamara.c" -o "$O/mcamara.o"
 # shellcheck disable=SC2086
-"$CC" $CF $LD -o "$S/MCAMARA" "$O/mcamara.o" "$O/uvc.o" -lm
+"$CC" $CF $LD -o "$S/MCAMARA" "$O/mcamara.o" "$O/jgira.o" "$O/uvc.o" -lm
 HECHOS="MCAMARA"
 # el servicio y su prueba (docs/64/HISPA-64.md, sección 75), con todos los avisos
 W="-Wall -Wextra -Wconversion -Wno-sign-conversion"
@@ -77,7 +80,7 @@ if [ "$MODO" = musl ]; then
     # shellcheck disable=SC2086
     "$CC" $VF $VW -c "$AQUI/camara.c" -o "$O/camara.o"
     # shellcheck disable=SC2086
-    "$CC" $CF $LD -pthread -o "$S/CAMARA" "$O/camara.o" "$O/cam_cliente.o" "$O/avi.o" "$O/uvc.o" "$O/v_ui.o" "$O/v_iconos.o" "$O/v_cinta.o" \
+    "$CC" $CF $LD -pthread -o "$S/CAMARA" "$O/camara.o" "$O/cam_cliente.o" "$O/avi.o" "$O/jgira.o" "$O/uvc.o" "$O/v_ui.o" "$O/v_iconos.o" "$O/v_cinta.o" \
       "$V/comun_texto.o" "$V/comun_ttf.o" "$V/comun_letras.o" "$V/comun_lienzo.o" "$V/letras_dejavu.o" "$V/so_hispa64.o" -lm
     HECHOS="$HECHOS CAMARA"
   fi
@@ -95,7 +98,7 @@ else
   # shellcheck disable=SC2086
   "$CC" $VF $VW -c "$AQUI/camara.c" -o "$O/camara.o"
   # shellcheck disable=SC2086
-  "$CC" $CF $LD -pthread -o "$S/CAMARA" "$O/camara.o" "$O/cam_cliente.o" "$O/avi.o" "$O/uvc.o" $BASE "$O/letras_dejavu.o" -lm
+  "$CC" $CF $LD -pthread -o "$S/CAMARA" "$O/camara.o" "$O/cam_cliente.o" "$O/avi.o" "$O/jgira.o" "$O/uvc.o" $BASE "$O/letras_dejavu.o" -lm
   HECHOS="$HECHOS CAMARA"
 fi
 [ "$MODO" = musl ] && for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done

@@ -19,6 +19,12 @@
  *        vuelta (lo despierta quien prueba), comprueba que el sistema la
  *        había apagado antes de dormir, la enciende otra vez (el permiso es
  *        el mismo: no se vuelve a preguntar) y recibe otras 10
+ *   MCAMSRV mandos    la enciende y prueba los mandos de la imagen (el
+ *        brillo, el contraste y la saturación de la propia cámara): los
+ *        dice, pone el brillo 20 por encima del de serie y lo lee, pide uno
+ *        que se sale (se queda en el máximo) y los deja como de serie
+ *   MCAMSRV camaras   las cámaras enchufadas; con dos, enciende la segunda
+ *        (CO_ELIGE) y recibe 10 tramas, y luego la primera y otras 10
  *   MCAMSRV estado    lo que dice el núcleo: «apagada» o «ENCENDIDA para ...»
  *   MCAMSRV espera MS  no hace nada durante MS milésimas
  * Cada una acaba con «MCAMSRV X: todo bien (...)» o con sus «MAL:». */
@@ -293,6 +299,92 @@ static int luz(void)
     return 0;
 }
 
+/* los mandos de la imagen */
+static void dice_mandos(const char *que, const struct cs_mandos *m)
+{
+    static const char *const N[CM_N] = { "brillo", "contraste", "saturación" };
+    printf("MCAMSRV mandos: %s:", que);
+    for (int i = 0; i < CM_N; i++)
+        if (m->m[i].hay) printf(" %s %d (de %d a %d, de serie %d, de %d en %d);", N[i], m->m[i].ahora, m->m[i].min, m->m[i].max, m->m[i].serie, m->m[i].paso, m->m[i].paso);
+        else printf(" %s, no;", N[i]);
+    printf("\n");
+}
+
+static int mandos_prueba(void)
+{
+    struct cs_encendida en;
+    struct cs_mandos m, x;
+    uint32_t l;
+    int fd = conecta(), r;
+    if (fd < 0) { printf("MAL: no está el servicio de la cámara (CAMARAD)\n"); return 1; }
+    comprueba(cam_pide(fd, CO_MANDOS, 0, 0, 0, &m, sizeof m, &l) == CE_APAGADA, "apagada, no se le puede tocar el brillo");
+    r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, 0, &en, sizeof en, &l);
+    if (r != CE_BIEN) { printf("MAL: no se enciende: %s (%d)\n", cam_error_texto(r), r); return 1; }
+    r = cam_pide(fd, CO_MANDOS, 0, 0, 0, &m, sizeof m, &l);
+    comprueba(r == CE_BIEN && l == sizeof m, "dice sus mandos");
+    dice_mandos("los de la cámara", &m);
+    if (!m.m[CM_BRILLO].hay) {
+        printf("MCAMSRV mandos: la cámara no tiene brillo\n");
+    } else {
+        int32_t quiero = m.m[CM_BRILLO].serie + 20;
+        r = cam_pide(fd, CO_MANDO, CM_BRILLO, (uint32_t)quiero, 0, &x, sizeof x, &l);
+        comprueba(r == CE_BIEN && l == sizeof x && x.m[CM_BRILLO].ahora == quiero, "el brillo, 20 por encima del de serie");
+        r = cam_pide(fd, CO_MANDO, CM_BRILLO, (uint32_t)(m.m[CM_BRILLO].max + 1000), 0, &x, sizeof x, &l);
+        comprueba(r == CE_BIEN && x.m[CM_BRILLO].ahora == m.m[CM_BRILLO].max, "uno que se sale se queda en el máximo");
+        dice_mandos("cambiado", &x);
+        for (int i = 0; i < CM_N; i++)
+            if (m.m[i].hay) comprueba(cam_pide(fd, CO_MANDO, (uint32_t)i, (uint32_t)m.m[i].serie, 0, &x, sizeof x, &l) == CE_BIEN && x.m[i].ahora == m.m[i].serie, "y como de serie");
+        dice_mandos("restablecido", &x);
+    }
+    comprueba(cam_pide(fd, CO_MANDO, 7, 0, 0, &x, sizeof x, &l) == CE_PEDIDO, "un mando que no hay: no se entiende");
+    comprueba(cam_pide(fd, CO_APAGAR, 0, 0, 0, NULL, 0, &l) == CE_BIEN, "se apaga");
+    close(fd);
+    if (mal) return 1;
+    printf("MCAMSRV mandos: todo bien\n");
+    return 0;
+}
+
+/* con dos cámaras: cada una la suya */
+static int camaras_prueba(void)
+{
+    struct cs_camaras cs;
+    struct cs_encendida en;
+    struct cs_trama t;
+    uint8_t *d = NULL;
+    uint32_t cabe = 0, l;
+    int fd = conecta(), r;
+    if (fd < 0) { printf("MAL: no está el servicio de la cámara (CAMARAD)\n"); return 1; }
+    r = cam_pide(fd, CO_CAMARAS, 0, 0, 0, &cs, sizeof cs, &l);
+    comprueba(r == CE_BIEN && l == sizeof cs, "dice las cámaras");
+    printf("MCAMSRV camaras: %u:", cs.n);
+    for (uint32_t i = 0; i < cs.n && i < CS_MAX_CAMARAS; i++) printf(" %u «%s» %04X:%04X%s;", cs.c[i].indice, cs.c[i].nombre, cs.c[i].fabricante, cs.c[i].producto, cs.c[i].indice == cs.elegida ? " (la elegida)" : "");
+    printf("\n");
+    for (int vuelta = 0; vuelta < 2 && cs.n >= 2; vuelta++) {
+        const struct cs_camara *c = &cs.c[vuelta == 0 ? 1 : 0];
+        uint32_t vista = 0;
+        int n = 0;
+        r = cam_pide(fd, CO_ELIGE, c->indice, 0, 0, NULL, 0, &l);
+        comprueba(r == CE_BIEN, "se elige otra cámara");
+        r = cam_pide(fd, CO_ENCENDER, 640 | 480 << 16, 30, 0, &en, sizeof en, &l);
+        if (r != CE_BIEN) { printf("MAL: «%s» no se enciende: %s (%d)\n", c->nombre, cam_error_texto(r), r); break; }
+        comprueba(cam_pide(fd, CO_ELIGE, cs.c[0].indice, 0, 0, NULL, 0, &l) == CE_OCUPADA, "encendida, no se deja cambiar de cámara");
+        while (n < 10 && (r = cam_trama(fd, vista, 2000, &t, &d, &cabe)) == 1) {
+            vista = t.numero;
+            printf("trama %u: %u octetos, suma %08X\n", t.numero, t.reserva, crc32(d, t.reserva));
+            n++;
+        }
+        comprueba(n == 10, "diez tramas de esa cámara");
+        printf("MCAMSRV camaras: «%s»: %d tramas\n", c->nombre, n);
+        comprueba(cam_pide(fd, CO_APAGAR, 0, 0, 0, NULL, 0, &l) == CE_BIEN, "se apaga");
+    }
+    comprueba(cam_pide(fd, CO_ELIGE, 9, 0, 0, NULL, 0, &l) == CE_SIN_CAMARA, "una cámara que no está no se elige");
+    close(fd);
+    free(d);
+    if (mal) return 1;
+    printf("MCAMSRV camaras: todo bien (%u cámaras)\n", cs.n);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -312,7 +404,9 @@ int main(int argc, char **argv)
     if (argc >= 2 && !strcmp(argv[1], "estado")) return estado();
     if (argc >= 2 && !strcmp(argv[1], "duerme")) return duerme();
     if (argc >= 2 && !strcmp(argv[1], "luz")) return luz();
+    if (argc >= 2 && !strcmp(argv[1], "mandos")) return mandos_prueba();
+    if (argc >= 2 && !strcmp(argv[1], "camaras")) return camaras_prueba();
     if (argc >= 3 && !strcmp(argv[1], "espera")) { usleep((useconds_t)atoi(argv[2]) * 1000u); return 0; }
-    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | duerme | luz | estado | espera MS\n");
+    printf("uso: MCAMSRV ver N [CARPETA] [ANCHOxALTO] [crudo] | negado | muere | duerme | luz | mandos | camaras | estado | espera MS\n");
     return 2;
 }

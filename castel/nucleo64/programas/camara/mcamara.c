@@ -25,13 +25,27 @@
  *                            camara_falsa.py) escribe N tramas (de serie
  *                            24) del vídeo de la prueba: tNN.sin (sin tablas
  *                            de Huffman: lo que manda la cámara) y tNN.jpg
- *                            (con ellas: lo que tiene que dar el servicio)
+ *                            (con ellas: lo que tiene que dar el servicio),
+ *                            de 640 x 480; y las mismas de 320 x 240 (qNN) y
+ *                            de 1280 x 720 (gNN), para elegir la resolución
+ *   MCAMARA gira             girar 180° un JPEG sin descomprimirlo (jgira.c):
+ *                            de varios tamaños y submuestreos, con y sin
+ *                            marcas de reinicio, sin tablas (como las manda
+ *                            la cámara); girada se ve como la original dada
+ *                            la vuelta, dos veces es la misma; los bordes
+ *                            que no se pueden, se dicen; y 20.000 rotas, sin
+ *                            escribir fuera de su sitio
+ *   MCAMARA girala ENTRADA SALIDA  ese JPEG, girado 180° (jgira.c): para que
+ *                            las pruebas sepan cómo tienen que salir la foto
+ *                            y el vídeo de la Cámara con «Girar 180°»
  * Cada una dice «MCAMARA X: todo bien (...)» o sus «MAL:», y acaba con 0 o 1. */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "uvc.h"
+#include "jgira.h"
+#include <time.h>
 
 #define STBI_ONLY_JPEG
 #define STBI_NO_STDIO
@@ -127,11 +141,13 @@ static void al_saco(void *c, void *datos, int n)
 /* el dibujo de la trama k: franjas de color que se mueven, un degradado y un cuadro; y, arriba a la izquierda, la
  * marca del espejo: un cuadrado magenta puro (255, 0, 255; ningún otro punto de la imagen tiene tanto rojo y azul
  * con tan poco verde), quieto, para ver si la Cámara la enseña volteada (a la derecha) y la guarda sin voltear */
-static void dibuja(uint8_t *rgb, int k)
+static void dibuja_de(uint8_t *rgb, int k, int an, int al)
 {
-    for (int y = 0; y < ALTO; y++)
-        for (int x = 0; x < ANCHO; x++) {
-            uint8_t *p = rgb + 3 * (y * ANCHO + x);
+    for (int yy = 0; yy < al; yy++)
+        for (int xx = 0; xx < an; xx++) {
+            /* (el dibujo es el de 640 x 480, a la escala del tamaño pedido) */
+            int x = xx * ANCHO / an, y = yy * ALTO / al;
+            uint8_t *p = rgb + 3 * (yy * an + xx);
             int f = ((x + 8 * k) / 80) % 7;
             p[0] = (uint8_t)((f & 1 ? 200 : 40) + y / 12);
             p[1] = (uint8_t)((f & 2 ? 190 : 30) + x / 16);
@@ -140,6 +156,7 @@ static void dibuja(uint8_t *rgb, int k)
             if (x >= 16 && x < 112 && y >= 16 && y < 112) { p[0] = 255; p[1] = 0; p[2] = 255; }
         }
 }
+static void dibuja(uint8_t *rgb, int k) { dibuja_de(rgb, k, ANCHO, ALTO); }
 /* quita las tablas de Huffman (los segmentos FFC4 de antes de FFDA): así mandan el MJPEG las cámaras */
 static uint32_t sin_tablas(const uint8_t *e, uint32_t n, uint8_t *s)
 {
@@ -187,6 +204,7 @@ static int logica(void)
     comprueba(cam_lee_descriptor(des, ndes, &c) == 5 && c.n_modos == 5 && !c.modos_fuera && !c.caminos_fuera, "en el descriptor de la cámara hay cinco modos");
     comprueba(c.terminal_camara == 1 && c.mandos_camara == 0x0E, "y el terminal de la cámara, con sus mandos (el modo, la prioridad y el tiempo de exposición)");
     comprueba(c.version == 0x0110 && c.hay_control && c.interfaz_control == 0, "UVC 1.10, con el control en la interfaz 0");
+    comprueba(c.unidad_proceso == 2 && c.mandos_proceso == 0x177F, "y la unidad de proceso (la 2), con sus mandos: el brillo, el contraste, la saturación...");
     const struct cam_modo *m = c.modos;
     comprueba(m[0].clase == CAM_MJPEG && m[1].clase == CAM_MJPEG && m[2].clase == CAM_MJPEG && m[3].clase == CAM_CRUDO && m[4].clase == CAM_CRUDO
               && !strcmp(m[0].letras, "MJPG") && !strcmp(m[3].letras, "YUY2") && m[3].bits == 16 && m[0].interfaz == 1,
@@ -450,21 +468,164 @@ static int escribe_archivo(const char *nombre, const uint8_t *d, size_t n)
 }
 static int tramas(const char *carpeta, int cuántas)
 {
-    static uint8_t rgb[ANCHO * ALTO * 3], jpg[400000], sinh[400000], con[400000];
+    static const struct { char letra; int an, al; } T[3] = { { 't', 640, 480 }, { 'q', 320, 240 }, { 'g', 1280, 720 } };
+    static uint8_t rgb[1280 * 720 * 3], jpg[2000000], sinh[2000000], con[2000000];
     char nombre[600];
-    for (int i = 0; i < cuántas; i++) {
+    for (int z = 0; z < 3; z++)
+        for (int i = 0; i < cuántas; i++) {
+            struct saco sc = { jpg, 0, sizeof jpg };
+            dibuja_de(rgb, i, T[z].an, T[z].al);
+            if (!stbi_write_jpg_to_func(al_saco, &sc, T[z].an, T[z].al, 3, rgb, 80) || sc.n < 1000) { printf("MAL: no se ha podido hacer el JPEG %c%d\n", T[z].letra, i); return 1; }
+            uint32_t nc = sin_tablas(jpg, sc.n, sinh);
+            long nt = nc ? cam_mjpeg_con_tablas(sinh, nc, con, sizeof con) : -1;
+            if (nt <= 0) { printf("MAL: la trama %c%d no se deja quitar y poner las tablas\n", T[z].letra, i); return 1; }
+            snprintf(nombre, sizeof nombre, "%s/%c%02d.sin", carpeta, T[z].letra, i);
+            if (!escribe_archivo(nombre, sinh, nc)) { printf("MAL: no se puede escribir %s\n", nombre); return 1; }
+            snprintf(nombre, sizeof nombre, "%s/%c%02d.jpg", carpeta, T[z].letra, i);
+            if (!escribe_archivo(nombre, con, (size_t)nt)) { printf("MAL: no se puede escribir %s\n", nombre); return 1; }
+        }
+    printf("MCAMARA tramas: todo bien (%d tramas de %d x %d, y otras tantas de 320 x 240 y de 1280 x 720)\n", cuántas, ANCHO, ALTO);
+    return 0;
+}
+
+/* ---------------------------------------------------------------- MCAMARA gira */
+/* ¿se ve b (an x al, RGB) como a dada la vuelta? Lo más que se aparta un punto y, en milésimas, lo que se aparta de media */
+static void compara_girada(const uint8_t *a, const uint8_t *b, int an, int al, int *peor, long *media)
+{
+    long suma = 0;
+    *peor = 0;
+    for (int y = 0; y < al; y++)
+        for (int x = 0; x < an; x++)
+            for (int q = 0; q < 3; q++) {
+                int d = (int)a[3 * ((al - 1 - y) * an + (an - 1 - x)) + q] - (int)b[3 * (y * an + x) + q];
+                if (d < 0) d = -d;
+                if (d > *peor) *peor = d;
+                suma += d;
+            }
+    *media = suma * 1000 / ((long)an * al * 3);
+}
+
+static uint64_t ns_ahora(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+
+/* dónde está la marca magenta (el centro de sus puntos, en tantos por ciento): -1 si no está */
+static int marca_en(const uint8_t *p, int an, int al, int *cx, int *cy)
+{
+    long n = 0, sx = 0, sy = 0;
+    for (int y = 0; y < al; y++)
+        for (int x = 0; x < an; x++) {
+            const uint8_t *q = p + 3 * (y * an + x);
+            if (q[0] > 230 && q[2] > 230 && q[1] < 60) { n++; sx += x; sy += y; }
+        }
+    if (n < 50) return -1;
+    *cx = (int)(100 * sx / n / an);
+    *cy = (int)(100 * sy / n / al);
+    return 0;
+}
+
+static int gira(void)
+{
+    static uint8_t rgb[1280 * 720 * 3], jpg[2000000], sinh[2000000], con[2000000], g1[2200000], g2[2200000], r1[2200000], r2[2200000];
+    struct jgira_sitio w = { NULL, 0 };
+    static const struct { int an, al, calidad; const char *que; } C[5] = {
+        { 640, 480, 80, "640 x 480, el color a la cuarta parte (4:2:0)" },
+        { 640, 480, 95, "640 x 480, el color entero (4:4:4)" },
+        { 320, 240, 80, "320 x 240" },
+        { 1280, 720, 80, "1280 x 720" },
+        { 176, 144, 80, "176 x 144" },
+    };
+    int peor_todas = 0, cuantas = 0;
+    for (int z = 0; z < 5; z++) {
+        int an = C[z].an, al = C[z].al, w1, h1, k1, w2, h2, k2, peor, cx, cy;
+        long media;
+        char que[200];
         struct saco sc = { jpg, 0, sizeof jpg };
-        dibuja(rgb, i);
-        if (!stbi_write_jpg_to_func(al_saco, &sc, ANCHO, ALTO, 3, rgb, 80) || sc.n < 1000) { printf("MAL: no se ha podido hacer el JPEG %d\n", i); return 1; }
+        dibuja_de(rgb, 3 + z, an, al);
+        if (!stbi_write_jpg_to_func(al_saco, &sc, an, al, 3, rgb, C[z].calidad)) { comprueba(0, "no se ha podido hacer el JPEG de la prueba"); continue; }
+        /* tal cual la manda la cámara (sin tablas) y con sus tablas puestas (como la da el servicio) */
         uint32_t nc = sin_tablas(jpg, sc.n, sinh);
-        long nt = nc ? cam_mjpeg_con_tablas(sinh, nc, con, sizeof con) : -1;
-        if (nt <= 0) { printf("MAL: la trama %d no se deja quitar y poner las tablas\n", i); return 1; }
-        snprintf(nombre, sizeof nombre, "%s/t%02d.sin", carpeta, i);
-        if (!escribe_archivo(nombre, sinh, nc)) { printf("MAL: no se puede escribir %s\n", nombre); return 1; }
-        snprintf(nombre, sizeof nombre, "%s/t%02d.jpg", carpeta, i);
-        if (!escribe_archivo(nombre, con, (size_t)nt)) { printf("MAL: no se puede escribir %s\n", nombre); return 1; }
+        long nt = cam_mjpeg_con_tablas(sinh, nc, con, sizeof con);
+        long a = jgira_180(con, (size_t)nt, g1, sizeof g1, &w);
+        long b = jgira_180(sinh, nc, r1, sizeof r1, &w);
+        snprintf(que, sizeof que, "%s: se gira (%ld)", C[z].que, a);
+        comprueba(a > 0 && b > 0, que);
+        if (a <= 0 || b <= 0) continue;
+        uint8_t *o = stbi_load_from_memory(con, (int)nt, &w1, &h1, &k1, 3), *x = stbi_load_from_memory(g1, (int)a, &w2, &h2, &k2, 3);
+        comprueba(o && x && w1 == an && h1 == al && w2 == an && h2 == al, "la girada se descomprime, del mismo tamaño");
+        if (o && x && w2 == an && h2 == al) {
+            compara_girada(o, x, an, al, &peor, &media);
+            if (peor > peor_todas) peor_todas = peor;
+            snprintf(que, sizeof que, "%s: girada se ve como la original dada la vuelta (se aparta %d como mucho, %ld milésimas de media)", C[z].que, peor, media);
+            comprueba(peor <= 4 && media <= 300, que);
+            comprueba(marca_en(o, an, al, &cx, &cy) == 0 && cx < 50 && cy < 50 && marca_en(x, an, al, &cx, &cy) == 0 && cx > 50 && cy > 50,
+                      "la marca de arriba a la izquierda, girada, abajo a la derecha");
+            cuantas++;
+        }
+        stbi_image_free(o);
+        stbi_image_free(x);
+        /* dos veces: la misma imagen (los mismos coeficientes, las mismas tablas), igual que codificarla otra vez sin girar */
+        long c2 = jgira_180(g1, (size_t)a, g2, sizeof g2, &w), c0 = jgira_recodifica(con, (size_t)nt, r2, sizeof r2, &w, 0, -1);
+        comprueba(c2 > 0 && c2 == c0 && !memcmp(g2, r2, (size_t)c2), "girada dos veces es, octeto a octeto, la misma imagen codificada otra vez");
+        comprueba(c0 == nt && !memcmp(r2, con, (size_t)nt), "y codificada otra vez sin girar, la de la cámara tal cual (la codificación es la misma)");
+        /* sin tablas: igual que con ellas, salvo las tablas */
+        comprueba(b + CAM_TABLAS_LARGO == a && !memcmp(r1 + (b - 200), g1 + (a - 200), 200), "sin tablas (como la manda la cámara) se gira igual, con las de serie");
+        /* con marcas de reinicio (muchas cámaras las ponen): cada 3 MCU */
+        long d = jgira_recodifica(con, (size_t)nt, r1, sizeof r1, &w, 0, 3);
+        long e = d > 0 ? jgira_180(r1, (size_t)d, r2, sizeof r2, &w) : -100;
+        uint8_t *p1 = d > 0 ? stbi_load_from_memory(r1, (int)d, &w1, &h1, &k1, 3) : NULL, *p2 = e > 0 ? stbi_load_from_memory(r2, (int)e, &w2, &h2, &k2, 3) : NULL;
+        uint8_t *p0 = stbi_load_from_memory(con, (int)nt, &w1, &h1, &k1, 3), *p3 = stbi_load_from_memory(g1, (int)a, &w2, &h2, &k2, 3);
+        int dri = 0;
+        for (long i = 0; d > 0 && i + 1 < d; i++)
+            if (r1[i] == 0xFF && r1[i + 1] >= 0xD0 && r1[i + 1] <= 0xD7) dri++;
+        snprintf(que, sizeof que, "%s, con marcas de reinicio cada 3 MCU (%d): se ve igual, y girada se ve igual que girada sin ellas", C[z].que, dri);
+        comprueba(d > 0 && e > 0 && dri > 10 && p0 && p1 && p2 && p3 && !memcmp(p0, p1, (size_t)an * al * 3) && !memcmp(p2, p3, (size_t)an * al * 3), que);
+        stbi_image_free(p0); stbi_image_free(p1); stbi_image_free(p2); stbi_image_free(p3);
     }
-    printf("MCAMARA tramas: todo bien (%d tramas de %d x %d)\n", cuántas, ANCHO, ALTO);
+    /* los bordes: 100 x 100 no son MCU enteras (de 16 x 16): no se gira así */
+    {
+        struct saco sc = { jpg, 0, sizeof jpg };
+        dibuja_de(rgb, 1, 100, 100);
+        stbi_write_jpg_to_func(al_saco, &sc, 100, 100, 3, rgb, 80);
+        comprueba(jgira_180(jpg, sc.n, g1, sizeof g1, &w) == JG_BORDES, "100 x 100 (no son MCU enteras): «los bordes», para girarla a mano");
+        comprueba(jgira_recodifica(jpg, sc.n, g1, sizeof g1, &w, 0, -1) == (long)sc.n && !memcmp(g1, jpg, sc.n), "(y sin girar, sí: la misma)");
+        comprueba(jgira_180(jpg, sc.n, g1, 500, &w) == JG_BORDES && jgira_180(rgb, 5000, g1, sizeof g1, &w) == JG_NO_SE, "lo que no es JPEG, se dice");
+    }
+    /* lo que tarda: 1280 x 720, como en el vídeo (comprimir otra vez cada imagen tardaría mucho más) */
+    struct saco sc = { jpg, 0, sizeof jpg };
+    dibuja_de(rgb, 7, 1280, 720);
+    stbi_write_jpg_to_func(al_saco, &sc, 1280, 720, 3, rgb, 80);
+    uint64_t t0 = ns_ahora();
+    int vueltas = 0;
+    long ga = 0;
+    while (vueltas < 40) { ga = jgira_180(jpg, sc.n, g1, sizeof g1, &w); vueltas++; }
+    uint64_t gira_us = (ns_ahora() - t0) / 1000 / (uint64_t)vueltas;
+    comprueba(ga > 0 && jgira_180(jpg, sc.n, g1, (size_t)ga - 1, &w) == JG_NO_CABE, "si no cabe, se dice");
+    /* rotas: cortadas, con octetos cambiados... nunca se escribe ni se lee fuera (ASan; y centinelas) */
+    static uint8_t mala[400000];
+    uint32_t nc = sin_tablas(jpg, sc.n, sinh);
+    int rotas = 0, dichas = 0;
+    for (int i = 0; i < 20000; i++) {
+        size_t n = nc;
+        memcpy(mala, sinh, n);
+        int que = (int)(azar() % 4);
+        if (que == 0) n = 2 + azar() % (uint32_t)(n - 2);
+        else for (int k = 0; k < 1 + (int)(azar() % 8); k++) mala[azar() % n] = (uint8_t)azar();
+        if (que == 3) mala[2 + azar() % 600] = (uint8_t)azar();             /* en la cabecera */
+        memset(g2 + 300000, 0xA5, 64);
+        long r = jgira_180(mala, n, g2, 300000, &w);
+        if (r < 0) rotas++; else dichas++;
+        for (int k = 0; k < 64; k++)
+            if (g2[300000 + k] != 0xA5) { comprueba(0, "una imagen rota ha escrito fuera de su sitio"); i = 20000; break; }
+    }
+    jgira_suelta(&w);
+    if (mal) { printf("MCAMARA gira: %d MAL de %d\n", mal, hechas); return 1; }
+    printf("MCAMARA gira: todo bien (%d comprobaciones; %d imágenes giradas sin descomprimir, iguales a la original dada la vuelta (se apartan %d como mucho); "
+           "1280 x 720 en %llu µs; 20.000 rotas: %d dichas y %d giradas igual, sin salirse)\n",
+           hechas, cuantas, peor_todas, (unsigned long long)gira_us, rotas, dichas);
     return 0;
 }
 
@@ -497,6 +658,19 @@ static int lista(const char *nombre)
         else { isocronos++; if (c.caminos[i].octetos > mayor) mayor = c.caminos[i].octetos; }
     }
     if (isocronos) printf("  Envío isócrono: %d caminos, hasta %u octetos por microtrama\n", isocronos, (unsigned)mayor);
+    if (c.unidad_proceso) {
+        /* los mandos de la unidad de proceso [UVC 1.5, tabla 3-8, bmControls] */
+        static const char *const P[19] = { "brillo", "contraste", "tono", "saturación", "nitidez", "gamma", "temperatura del blanco",
+                                           "componentes del blanco", "compensación del contraluz", "ganancia", "frecuencia de la red",
+                                           "tono automático", "temperatura del blanco automática", "componentes del blanco automáticos",
+                                           "multiplicador digital", "límite del multiplicador", "norma de vídeo analógico",
+                                           "bloqueo del vídeo analógico", "contraste automático" };
+        printf("  Unidad de proceso %u, mandos (%06X):", c.unidad_proceso, (unsigned)c.mandos_proceso);
+        for (int i = 0; i < 19; i++)
+            if (c.mandos_proceso >> i & 1) printf(" %s;", P[i]);
+        printf("\n  La Cámara deja cambiar: %s%s%s%s\n", c.mandos_proceso & 1 ? "brillo " : "", c.mandos_proceso & 2 ? "contraste " : "",
+               c.mandos_proceso & 8 ? "saturación" : "", c.mandos_proceso & 11 ? "" : "nada");
+    } else printf("  Sin unidad de proceso: la Cámara no deja cambiar el brillo, el contraste ni la saturación\n");
     if (c.modos_fuera || c.caminos_fuera) printf("  (no han cabido %u modos y %u caminos)\n", c.modos_fuera, c.caminos_fuera);
     struct cam_pedido pide = { 640, 480, 30, CAM_MEJOR_MJPEG };
     struct cam_eleccion e;
@@ -522,7 +696,20 @@ int main(int argc, char **argv)
         printf("MCAMARA vuelca: todo bien (%u octetos)\n", (unsigned)ndes);
         return 0;
     }
+    if (argc >= 2 && !strcmp(argv[1], "gira")) return gira();
+    if (argc >= 4 && !strcmp(argv[1], "girala")) {
+        static uint8_t e[4000000], g[4600000];
+        struct jgira_sitio w = { NULL, 0 };
+        FILE *f = fopen(argv[2], "rb");
+        size_t n = f ? fread(e, 1, sizeof e, f) : 0;
+        if (f) fclose(f);
+        long r = n ? jgira_180(e, n, g, sizeof g, &w) : -100;
+        jgira_suelta(&w);
+        if (r <= 0 || !escribe_archivo(argv[3], g, (size_t)r)) { printf("MAL: %s no se gira (%ld)\n", argv[2], r); return 1; }
+        printf("MCAMARA girala: todo bien (%ld octetos)\n", r);
+        return 0;
+    }
     if (argc >= 3 && !strcmp(argv[1], "tramas")) return tramas(argv[2], argc >= 4 && atoi(argv[3]) > 0 && atoi(argv[3]) <= 99 ? atoi(argv[3]) : 24);
-    printf("uso: MCAMARA logica | hostil [N] | lista ARCHIVO | vuelca ARCHIVO | tramas CARPETA [N]\n");
+    printf("uso: MCAMARA logica | hostil [N] | lista ARCHIVO | vuelca ARCHIVO | tramas CARPETA [N] | gira | girala ENTRADA SALIDA\n");
     return 2;
 }
