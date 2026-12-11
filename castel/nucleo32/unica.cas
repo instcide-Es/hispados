@@ -314,6 +314,18 @@ módulo Unica
         devolver n
     fin
 
+    ; (380XD) lo libre por debajo de lo cual no se lanza nada: 8 MB; en los
+    ; equipos de poca memoria (menos de 128 MB), la dieciseisava parte (2 MB
+    ; con 32 MB: el ThinkPad 380XD se quedaba con 7 MB y no abría nada)
+    función memoria_mínima(): nat32
+        variable t: nat32
+        t := marcos_totales()
+        si t >= 32768 entonces devolver MEMORIA_MÍNIMA fin
+        t := t div 16
+        si t < 384 entonces t := 384 fin
+        devolver t
+    fin
+
     ; ¿se puede lanzar otro programa? Si no, falso, y el motivo (para un
     ; aviso) en motivo_de_tope()
     público función hay_sitio(): bool
@@ -325,7 +337,7 @@ módulo Unica
         sino si cuántas_tareas() + TAREAS_DE_SOBRA >= MAX_TAREAS entonces
             datos[0] := cuántas_tareas()
             formatear(motivo, 160, "Hay demasiados programas en marcha (%u). Cierre alguno para abrir otro.", datos)
-        sino si marcos_libres() < MEMORIA_MÍNIMA entonces
+        sino si marcos_libres() < memoria_mínima() entonces
             datos[0] := marcos_libres() div 256
             formatear(motivo, 160, "Queda muy poca memoria (%u MB libres). Cierre algún programa para abrir otro.", datos)
         sino

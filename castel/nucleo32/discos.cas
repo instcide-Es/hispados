@@ -34,7 +34,7 @@ módulo Discos
 
     ; ---- los permisos de escritura ----
     público constante SIN_PERMISO = 0           ; no se escribe en ningún disco
-    público constante PERMISO_USB = 1           ; solo en las memorias USB
+    público constante PERMISO_USB = 1           ; solo en las memorias USB ((3C589) y en las tarjetas PC Card de disco: también se sacan)
     público constante PERMISO_TODOS = 2         ; en todos
     público constante PERMISO_INTERNOS = 3      ; solo en los de dentro (para instalar: la memoria USB de arranque no se toca)
 
@@ -88,10 +88,16 @@ módulo Discos
         Ata.escritura := el_permiso = PERMISO_TODOS o el_permiso = PERMISO_INTERNOS
         Ahci.escritura := Ata.escritura
         Sdhci.escritura := Ata.escritura                ; (SDHCI) las tarjetas SD y el eMMC, como los de dentro
-        Pccard.escritura := Ata.escritura               ; (TRAVELMATE-2) y las tarjetas PC Card de disco
+        ; (TRAVELMATE-2) y las tarjetas PC Card de disco; (3C589, 380XD) que
+        ; también se sacan, como las memorias USB: con «escritura=usb» (la línea
+        ; de las memorias de prueba) se escribe en ellas. El ThinkPad 380XD
+        ; arranca de una CF por la ranura PC Card y su ARRANQUE.TXT no tenía
+        ; dónde ir (la 0.8.17 ni veía la tarjeta; con la 0.8.18-0.8.24, de
+        ; solo lectura con esa línea). El disco duro de dentro, como siempre
+        Pccard.escritura := Ata.escritura o el_permiso = PERMISO_USB
         Usbalm.escritura := el_permiso = PERMISO_USB o el_permiso = PERMISO_TODOS
         para d desde 0 hasta MAX_DISCOS - 1 hacer
-            discos[d].escribible := discos[d].hay y discos[d].clase <> DE_CD y discos[d].clase <> DE_IMAGEN y (el_permiso = PERMISO_TODOS o (el_permiso = PERMISO_USB y discos[d].clase = DE_USB) o (el_permiso = PERMISO_INTERNOS y discos[d].clase <> DE_USB))
+            discos[d].escribible := discos[d].hay y discos[d].clase <> DE_CD y discos[d].clase <> DE_IMAGEN y (el_permiso = PERMISO_TODOS o (el_permiso = PERMISO_USB y (discos[d].clase = DE_USB o discos[d].clase = DE_PCCARD)) o (el_permiso = PERMISO_INTERNOS y discos[d].clase <> DE_USB))
         fin
     fin
 

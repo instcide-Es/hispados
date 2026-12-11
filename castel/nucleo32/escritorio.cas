@@ -4510,6 +4510,8 @@ módulo Escritorio
     variable rodados_dichos, rodados_tic: nat32
     variable campos_auto_dichos: nat32
     variable registro_guardado, registro_tic: nat32
+    variable autoprueba_hecha: bool             ; (380XD) «autoprueba»: la Consola con \AUTOPRUE.BAT, una vez
+    variable autoprueba_tic: nat32
 
     ; ¿hay un teclado de verdad? (el 8042 de un portátil, uno USB o uno Bluetooth)
     función hay_teclado(): bool
@@ -4855,6 +4857,16 @@ módulo Escritorio
                     guarda_arranque()
                 fin
                 si arranque_hecho entonces vigila_forma() fin     ; (TABLETA) la forma de uso: ¿hay teclado?
+                ; (380XD) «autoprueba» (las memorias de prueba): a los 25 s de
+                ; salir el escritorio, la Consola con \AUTOPRUE.BAT (lo que
+                ; hay que probar en ese equipo; lo apunta en su PRUEBA.TXT)
+                si arranque_hecho y no autoprueba_hecha y tics - autoprueba_tic > 25 * HZ entonces
+                    autoprueba_hecha := cierto
+                    si palabra_del_cargador("autoprueba") <> nulo entonces
+                        apunta1("escritorio: la prueba sola (autoprueba): la Consola con \\AUTOPRUE.BAT; quedan %u K libres\n", marcos_libres() * 4)
+                        lanza("\\CONSOLA.BIN", "\\AUTOPRUE.BAT")
+                    fin
+                fin
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin
             dormir(1)
@@ -5040,6 +5052,7 @@ módulo Escritorio
         sino
             lanza_vigilante_agenda()
         fin
+        autoprueba_tic := tics                  ; (380XD)
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
         ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
         si palabra_del_cargador("termo") <> nulo entonces

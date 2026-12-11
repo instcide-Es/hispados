@@ -1391,6 +1391,7 @@ módulo Semilla
         ; (TRAVELMATE) los puentes CardBus: las tarjetas de 32 bits, PCI
         ; detrás del puente (la Wi-Fi), antes de que las busquen los servicios
         Cardbus.prepara()
+        apunta1("memoria: tras los discos y las PC Card, %u K libres\n", marcos_libres() * 4)
         ; el USB: las controladoras, lo que hay enchufado, los teclados y
         ; ratones y las memorias (con «sinusb», se queda como lo dejó la BIOS)
         si palabra_del_cargador("sinusb") = nulo entonces
@@ -2077,6 +2078,10 @@ módulo Semilla
         pinta_ahora()
         imprimir3("memoria: %u MB, %u marcos libres; paginación activa; %u programas de usuario.\n",
                   (límite + 0xFFFFF) div 0x100000, marcos_libres(), módulos())
+        ; (380XD, poca memoria) también al registro (ARRANQUE.TXT): lo que hay,
+        ; lo que ya está en uso (el núcleo, la pantalla y lo que ha traído el
+        ; cargador: los módulos, la unidad M:) y lo libre
+        apunta3("memoria: %u K en total; %u K libres al arrancar; %u módulos del cargador (la unidad M:)\n", marcos_totales() * 4, marcos_libres() * 4, módulos())
         busca_discos()
         pinta_ahora()                           ; (UEFI)
         ; (UEFI, para las pruebas) «pruebapse36»: lo de poner a la vista la

@@ -59,7 +59,12 @@
 #      los registros ExCA, y el disco: se lee, se escribe con «escritura» y
 #      queda sano; y lo que no: una de red, una de 5 V en un zócalo que no
 #      los da, la corriente que no queda bien, el disco que no contesta y
-#      «sinpccard16» acaban sin corriente y sin disco.
+#      «sinpccard16» acaban sin corriente y sin disco. (3C589, 380XD) Y con
+#      «escritura=usb» la tarjeta de disco se escribe (como una memoria USB).
+#  31. (3C589) la 3Com EtherLink III de PC Card (3C589D, la del ThinkPad
+#      380XD), con «cardbusprueba=3c589»: cardbus.cas la configura, RED.BIN
+#      la lleva (rel3.cas) y sus puertos los imita rel3sim.cas, con la e1000
+#      de QEMU de cable: DHCP, IPCONFIG, PING, DESCARGAR y 0 avisos del modelo.
 parte_travelmate() {
 echo "== Hispa-Pentium: el Acer TravelMate 632XV (OHCI, ALi M5451, CardBus O2Micro) =="
 local X=$P/travelmate N=$AQUI/nucleo32 S K BIN
@@ -383,8 +388,65 @@ if [ -f $X/DISPOSIT.BIN ]; then
     esac
     if grep -a -q "(PC Card)\.$\|pccard\.cas" $S; then ko "PC Card «$c16»: sale un disco de tarjeta"; else ok "PC Card «$c16»: no hay disco de tarjeta"; fi
   done
+  # (3C589, 380XD) con «escritura=usb» (la línea de las memorias de prueba) la tarjeta PC Card de disco también se
+  # escribe, como una memoria USB: el ThinkPad 380XD arranca de una CF por la ranura PC Card y ARRANQUE.TXT va ahí
+  cp $P/d16.img $X/cfu.img
+  MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes unidad=M cardbusprueba=ata escritura=usb" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0 ${CF//cf.img/cfu.img}" \
+    nice $N/probar.sh $BIN ":pausa 4" "copy c:\\textos\\largo.txt c:\\copia.txt" ":pausa 2" "disposit /informe" ":pausa 6" salir apagar > $X/pcatau.sal 2>&1
+  tr -d '\r' < $X/pcatau.sal > $X/pcatau.txt; S=$X/pcatau.txt
+  saca $X/cfu.img TEXTOS/LARGO.TXT $X/pculargo.txt; saca $X/cfu.img COPIA.TXT $X/pcucopia.txt
+  if grep -a -q "MB; unidades C:; se puede escribir$" $S && sano $X/cfu.img && [ -s $X/pcucopia.txt ] && cmp -s $X/pculargo.txt $X/pcucopia.txt; then
+    ok "(3C589, 380XD) PC Card ATA con «escritura=usb»: se escribe en ella como en una memoria USB (lo copiado, igual; la tarjeta, sana)"
+  else ko "(3C589, 380XD) PC Card ATA con «escritura=usb»: no se escribe (o no queda bien)"; fi
   if ! grep -a -q "excepción\|\*\*\*" $X/pc*.sal; then ok "PC Card de 16 bits: ni una excepción del núcleo en todas las arrancadas"
   else ko "PC Card: hay excepciones: $(grep -a -l 'excepción\|\*\*\*' $X/pc*.sal | head -3)"; fi
+fi
+# ---- 31. (3C589) la 3Com EtherLink III de PC Card (3C589D, la del ThinkPad 380XD), de punta a punta ----
+# «cardbusprueba=3c589»: en el zócalo 0 del O2Micro de mentira, una tarjeta de 16 bits solo de 5 V con el CIS de una
+# 3C589D (MANFID 0101h/0589h, el COR en 10000h); cardbus.cas la configura (16 puertos, el COR) y RED.BIN la lleva con
+# rel3.cas; sus puertos los imita rel3sim.cas (ventanas, EEPROM, FIFO, filtro; cuenta los «avisos») y su cable es la
+# e1000 de QEMU. DHCP, IPCONFIG, PING y DESCARGAR (contra servidor_prueba.py), y lo descargado igual
+if [ -f $X/DISPOSIT.BIN ]; then
+  mkdir -p $X/srv
+  python3 -I $N/servidor_prueba.py $X/srv > $X/srv.txt 2>&1 &
+  local SPID=$! U
+  for _ in $(seq 50); do [ -s $X/srv/puerto ] && break; sleep 0.1; done
+  U=http://10.0.2.2:$(cat $X/srv/puerto 2> /dev/null)
+  if $N/disco.sh $X/dred.img 16 red > $X/dred.txt 2>&1 && mcopy -o -i $X/dred.img $X/DISPOSIT.BIN ::DISPOSIT.BIN; then
+    ESCRIBE=1 DISCO=$X/dred.img MODULOS= ARRANQUE="ordenes cardbusprueba=3c589" QEMU_MAS="-nic user,model=e1000" \
+      nice $N/probar.sh $BIN ":pausa 3" ipconfig ":pausa 2" "ping -n 3 10.0.2.2" ":pausa 3" "descargar $U/grande.bin" ":pausa 6" \
+      "descargar $U/trozos.bin" ":pausa 4" "ipconfig /todo" ":pausa 2" "disposit /informe" ":pausa 6" apagar > $X/el3.sal 2>&1
+    tr -d '\r' < $X/el3.sal > $X/el3.txt; S=$X/el3.txt
+    mira "(3C589) cardbus.cas: la 3Com del zócalo 0, a 5 V (solo de 5 V: control 22h), su CIS (3Com, MANFID 0101h/0589h), la configuración 1 en su COR de 10000h (41h), la ventana de E/S de 16 bits fija (07h: 01h) y sin IRQ (ExCA 03h = 60h)" \
+      "estado del zócalo 30000418h, control (la corriente) 22h: tarjeta de red de 16 bits a 5,0 V: 3Com 3C589D (EtherLink III, PC Card) (3Com Corporation 3C589D TP/BNC LAN Card Ver\. 2), en los puertos FCF0h (configuración 1; su COR, en 10000h, dice 41h); sin interrupción: la mira RED\.BIN; ExCA: estado 6Ch, corriente 80h, control 60h, ventanas 40h, E/S FCF0h-FCFFh (07h: 01h)$"
+    mira "(3C589) RED.BIN: la toma (rel3.cas), contesta en sus ventanas, la MAC de su EEPROM (00:60:08, de 3Com), en marcha sin interrupción y con enlace; DHCP" \
+      "^red: 3c589: 3Com 3C589D (EtherLink III, PC Card) en el zócalo 0, puertos FCF0; su COR dice 41$" \
+      "^red: 3c589: estado en la ventana 1 2000, en la 0 0000; fabricante 6D50, producto 9058 (EEPROM)$" \
+      "^red: 3c589: en marcha, sin interrupción (se mira cada tic); enlace: 1$" "^red: MAC 00:60:08:12$" \
+      "^red: DHCP: IP 10.0.2.15, máscara 255.255.255.0, puerta 10.0.2.2, DNS 10.0.2.3$"
+    mira "(3C589) IPCONFIG: la 3Com de PC Card, su MAC y el enlace a 10 Mbit/s" \
+      "^  Tarjeta . . . . . . . : 3Com 3C589D (EtherLink III, PC Card) (PC Card 0101:0589, sin IRQ: se mira)$" "^  MAC . . . . . . . . . : 00:60:08:12:AB:CD$" \
+      "^  Enlace  . . . . . . . : sí, a 10 Mbit/s$" "^  Dirección IP  . . . . : 10.0.2.15$"
+    mira "(3C589) PING a la puerta de enlace por la 3Com: tres respuestas, ninguna perdida" "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0 (0% perdidos)$"
+    mira "(3C589) DESCARGAR por la 3Com: 400 K y 150 K (en trozos)" "^Hecho: GRANDE.BIN, 409600 octetos" "^Hecho: TROZOS.BIN, 150001 octetos"
+    mira "(3C589) el modelo de la tarjeta no ha visto nada mal hecho (0 avisos), y en el informe de dispositivos el zócalo dice qué es" \
+      "^red: 3c589 de prueba: avisos del modelo 0; tramas entradas [1-9][0-9]*, salidas [1-9][0-9]*" "^       Detalle: 3Com 3C589D (EtherLink III, PC Card): red, puertos FCF0h$"
+    if grep -a -q "3c589 de prueba: AVISO" $S; then ko "(3C589) el modelo ha visto cosas mal hechas: $(grep -a '3c589 de prueba: AVISO' $S | head -3 | tr '\n' ' ')"; fi
+    local iguales=1
+    for f in GRANDE.BIN:grande.bin TROZOS.BIN:trozos.bin; do
+      saca $X/dred.img ${f%%:*} $X/x.bin && cmp -s $X/x.bin $X/srv/${f##*:} || iguales=0
+    done
+    if [ $iguales = 1 ] && sano $X/dred.img; then ok "(3C589) lo descargado por la 3Com es igual octeto a octeto que lo del servidor, y el disco queda sano"
+    else ko "(3C589) lo descargado por la 3Com no es igual (o el disco no queda sano)"; fi
+    # con «sin3c589», como antes: no se lleva y se apaga
+    MODULOS=$X/DISPOSIT.BIN,$X/ORDENES.BIN ARRANQUE="ordenes unidad=M cardbusprueba=3c589 sin3c589" QEMU_MAS="-device pci-ohci,id=o -device usb-kbd,bus=o.0" \
+      nice $N/probar.sh $BIN ":pausa 4" salir apagar > $X/el3no.sal 2>&1
+    tr -d '\r' < $X/el3no.sal > $X/el3no.txt; S=$X/el3no.txt
+    mira "(3C589) con «sin3c589», la 3Com no se configura: se dice qué es y se apaga (como antes)" \
+      "control (la corriente) 00h: tarjeta de 16 bits que no es un disco (FUNCID 6: red; 3Com Corporation 3C589D TP/BNC LAN Card Ver\. 2): aún no se lleva en Hispa-Pentium; apagada$"
+    if ! grep -a -q "excepción\|\*\*\*" $X/el3.sal $X/el3no.sal; then ok "(3C589) ni una excepción del núcleo"; else ko "(3C589) hay excepciones"; fi
+  else ko "(3C589) disco.sh no hace el disco con la red"; fi
+  kill $SPID 2> /dev/null
 fi
 }
 
