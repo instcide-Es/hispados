@@ -24,6 +24,12 @@ static const c_saber SABER[] = {
 	{ "URLMON.DLL", "Red", "abrir y bajar direcciones de Internet", 0, NULL },
 	{ "IPHLPAPI.DLL", "Red", "los datos de la red (la dirección, las tarjetas)", 0, NULL },
 	{ "MPR.DLL", "Red", "las unidades de red de Windows", 1, NULL },
+	/* (INSTALA, 11/12/2026) las del instalador de Carlos (Inno Setup 5 en Unicode) */
+	{ "MSIMG32.DLL", "Dibujo", "las transparencias y los degradados (AlphaBlend, GradientFill)", 0, NULL },
+	{ "SHFOLDER.DLL", "Escritorio", "las carpetas especiales (la de los programas, el menú Inicio)", 0, NULL },
+	{ "RICHED20.DLL", "Ventanas", "el texto con formato (las licencias de los instaladores)", 0, NULL },
+	{ "RICHED32.DLL", "Ventanas", "el texto con formato (la versión 1.0)", 0, NULL },
+	{ "MSFTEDIT.DLL", "Ventanas", "el texto con formato (la de Windows XP SP1 y después)", 0, NULL },
 	{ "NETAPI32.DLL", "Red", "la red de Windows (dominios y carpetas compartidas)", 1, NULL },
 	{ "WINMM.DLL", "Sonido", "el sonido, la música MIDI, el CD de música y el reloj fino", 0, NULL },
 	{ "MSACM32.DLL", "Sonido", "comprimir y descomprimir sonido (ADPCM, MP3...)", 0, NULL },

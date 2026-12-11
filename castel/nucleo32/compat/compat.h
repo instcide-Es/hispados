@@ -11,7 +11,7 @@
 #define COMPAT_H
 #include "so.h"
 
-#define COMPAT_VERSION "1.0"
+#define COMPAT_VERSION "1.1"   /* (INSTALA) 1.1: MSIMG32, SHFOLDER y RichEdit en saber.c */
 #define RUTA_MAX 260
 
 /* ---- lo que dice WIN32 COMPRUEBA, leído (informe.c) ---- */

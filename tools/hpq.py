@@ -715,7 +715,13 @@ SISTEMA = [
     # timeBeginPeriod y los mandos USB. Con una base de antes (sin la 250) hace
     # lo de siempre
     # (0.8.19) 1.5: lo que pedía Half-Life 1 «Anthology» (SHLWAPI, IMM32, OLEAUT32, IPHLPAPI, XINPUT, DWMAPI, colas de temporizadores, CreateProcess...) y los iconos con topes (pide la base 0.8.19)
-    ('win32', '1.5', 'Programas de Windows de 32 bits y juegos: hilos, SEH, registro, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
+    # (INSTALA, 11/12/2026) 1.6: lo que pedía el instalador de Carlos (Inno Setup 5
+    # en Unicode): las ventanas en Unicode, las W que faltaban, MSIMG32, MPR,
+    # SHFOLDER, RichEdit, VERSION y SHELL32 de verdad, los ganchos, el MDI,
+    # COMCTL32 (listas de imágenes, barras planas), OLE32 (IShellLink: el
+    # acceso del menú Inicio) y OLEAUT32 (SAFEARRAY, VariantChangeType). Vale
+    # con la base de antes; con la 0.8.24, el acceso sale en el menú Inicio
+    ('win32', '1.6', 'Programas de Windows de 32 bits, juegos e instaladores: hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -1063,7 +1069,8 @@ OPCIONALES = [
     # (0.8.18) 1.0.2: (auditoría del 02/12/2026) las DLL a \WIN32 desde una carpeta del sistema, con la suma mirada otra vez
     # (0.8.19) 1.0.3: la carpeta del usuario con su motivo (y una temporal si no se escribe), desde otras unidades, comillas (pide la base 0.8.19)
     # (0.8.23) 1.0.4: la biblioteca común de la oficina, al día (la oficina 2)
-    ('compat', '1.0.4', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+    # (INSTALA, 11/12/2026) 1.1.0: el asistente 1.1 (MSIMG32, SHFOLDER y RichEdit, con su para qué), con win32 1.6
+    ('compat', '1.1.0', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
      'base >= ' + VERSION_0819 + ', win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),
