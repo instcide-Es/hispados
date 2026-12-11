@@ -15,6 +15,12 @@
 #     4100): prepararlos (BAR0, 44h, IRQ por ISA), la CF a 3,3 o 5 V por el
 #     zócalo, leer y escribir con la ñ, quitarla en caliente, la NE2000 con
 #     HSPRED, una CardBus de 32 bits (no se enciende), modo V86 y PCMBOOT.
+#     Y la 3Com 3C589D (EtherLink III, tests/pcmcia/el3_sim.py): HSPPCM la
+#     configura (COR en 10000h, 16 puertos, IRQ con una interrupción de
+#     mentira, la MAC de su EEPROM), HSPRED la usa (envía, recibe, la
+#     interrupción de flanco, sin IRQ, /INFO con el enlace, /U), por los
+#     puentes del ThinkPad 380XD (TI PCI1131 o PCI1250) y de punta a punta:
+#     CONFRED (DHCP), PING y DESCARGAR con una «red de casa» simulada.
 #  2) QEMU, el disquete PCMCIA en un equipo sin PCMCIA: PCMBOOT lo dice y
 #     arranca Hispa-DOS del disquete; HSPPCM no se queda; PCMCIA /INFORME
 #     deja A:\PCMCIA.TXT con lo que contestan los puertos; teclado español.
@@ -37,7 +43,7 @@
 set -u
 cd "$(dirname "$0")/.."
 B=${B:-build}
-make -s B=$B pcmcia $B/HSPRED.COM $B/BUSCAR.COM $B/CONFRED.COM $B/PING.COM $B/KERNEL.SYS $B/COMMAND.COM $B/KEYB.COM $B/UNIDADES.COM $B/EDIT.COM > /dev/null || { echo "make pcmcia falla"; exit 1; }
+make -s B=$B pcmcia $B/HSPRED.COM $B/BUSCAR.COM $B/CONFRED.COM $B/PING.COM $B/DESCARGAR.COM $B/KERNEL.SYS $B/COMMAND.COM $B/KEYB.COM $B/UNIDADES.COM $B/EDIT.COM > /dev/null || { echo "make pcmcia falla"; exit 1; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export MTOOLS_SKIP_CHECK=1
@@ -69,6 +75,12 @@ if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
     grep -c '^  ok ' $T/sim.txt | sed 's/^/  OK   el simulador: /; s/$/ comprobaciones/'
   else
     cat $T/sim.txt; ko "el simulador"
+  fi
+  if timeout 900 python3 -I tests/pcmcia/el3_sim.py $B/HSPPCM.SYS $B/PCMCIA.COM $B/HSPRED.COM $B/CONFRED.COM $B/PING.COM $B/DESCARGAR.COM > $T/el3.txt 2>&1 \
+     && tail -n 1 $T/el3.txt | grep -q '^BIEN'; then
+    grep -c '^  ok ' $T/el3.txt | sed 's/^/  OK   la 3Com 3C589D (el3_sim): /; s/$/ comprobaciones/'
+  else
+    cat $T/el3.txt; ko "la 3Com 3C589D (el3_sim)"
   fi
 else
   echo "  (sin /dev/kvm: se salta)"
