@@ -1,0 +1,13 @@
+RED PCMCIA (3Com EtherLink III 3C589D)
+
+1. Grabe red-disquete.img con GrabarDisquetes.
+2. Arranque Hispa-486 (o Hispa-386) como siempre, salga a Hispa-DOS
+   (Salir > Volver a Hispa-DOS), meta el disquete y escriba:  A:\INSTALA
+3. Apague. Meta la 3C589D con su cable (el conector de la tarjeta y el
+   cable de red, puesto en el router) y encienda como siempre. Al
+   arrancar debe salir:
+      PCMCIA: red 3Com EtherLink III (3Com 3C589D) en E/S ...
+4. Salga a Hispa-DOS y escriba:  PRUEBRED   (debe dar una IP)
+
+Si no va, mande de C:\  RED.TXT, RED.LOG y PCMCIA.TXT (o una foto).
+Para dejarlo como estaba: C:\CONFIG.ANT y C:\AUTOEXEC.ANT.

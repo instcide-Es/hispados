@@ -355,6 +355,7 @@ disco al volver al intérprete). Por eso el mensaje final pide reiniciar.
 | Marvell Yukon 2 «Optima» 88E8059 (y «Optima 2», 88E8079) | `11AB:4381`, `11AB:4382` | ⚠️ **Hecha y sin probar en un equipo de verdad** (18/11/2026): es la de cable del HP Mini 5103. QEMU no la emula; se prueba contra un modelo del chip (`tests/run_yukon_tests.sh`). Ver «Marvell Yukon 88E8059 (HP Mini 5103)». |
 | Adaptador **USB**-Ethernet con la clase estándar CDC-ECM (Realtek RTL8152/RTL8153 y otros) | USB `0BDA:8153`... | ✅ probada en QEMU (`-device usb-net`), con las cuatro clases de controladora USB y detrás de un concentrador. ⚠️ En un adaptador de verdad, **sin probar**. La lleva `HSPUSB.SYS`: ver «Adaptadores USB-Ethernet (CDC-ECM)». |
 | **NE2000 PCMCIA** (PC Card de 16 bits: Accton EN2216/EN2212 y las demás de `pcnet_cs`) y **NE2000 ISA** | — (PCMCIA/ISA) | ⚠️ Hecha el 02/12/2026 para el **Compaq Armada 1130T** (Accton EN2216), **sin probar en la tarjeta de verdad**. La configura `HSPPCM.SYS` (docs/PCMCIA.md, «Tarjetas de red») y `HSPRED` la toma sola; una ISA, con `/NE:300,10`. Probada contra un modelo (PCIC + DP8390, `tests/pcmcia/pcic_sim.py`) y en QEMU (`-device ne2k_isa`) de punta a punta. Ver «NE2000 PCMCIA e ISA». |
+| **3Com EtherLink III 3C589D** (PC Card de 16 bits; y 3C589, 3C589B/C) | — (PCMCIA) | ⚠️ Hecha el 11/12/2026 para el **IBM ThinkPad 380XD** (la 3C589D-TP de Carlos), **sin probar en la tarjeta de verdad**. La configura `HSPPCM.SYS` (docs/PCMCIA.md, «3Com EtherLink III (3C589)») y `HSPRED` la toma sola. QEMU no tiene EtherLink III: probada contra un modelo (`tests/pcmcia/el3_sim.py`), de punta a punta (DHCP, PING, DESCARGAR). Ver «3Com 3C589 (PC Card)». |
 | DEC 21140/21140A y 21143 «Tulip» | `1011:0009`, `1011:0019` | ✅ probada en QEMU (`-device tulip`, que se presenta como 21143). ⚠️ La 21140A es el «Adaptador de red heredado» de **Hyper-V**, pero en Hyper-V **no se ha probado**. En tarjetas de verdad, sin probar y sin elección del medio (ver «Límites de las tarjetas nuevas»). |
 
 No se hacen (paravirtualizadas, sin nada que ver con las anteriores y muy
@@ -835,6 +836,84 @@ más esperas. Para eso, el disquete de la prueba
 de HSPRED) y `C:\PCMCIA.TXT`; `PRUEBRED` deja `C:\RED.TXT` (`HSPRED /INFO`,
 `CONFRED` y `PING`).
 
+### 3Com 3C589 (PC Card)
+
+Para el **IBM ThinkPad 380XD** (Pentium MMX, dos ranuras PC Card) con la
+**3Com EtherLink III 3C589D-TP** de Carlos (10BASE-T). Igual que la NE2000
+PCMCIA: la prepara HSPPCM y HSPRED la toma sola, en Hispa-386 y en
+Hispa-486 (son los mismos programas).
+
+```
+CONFIG.SYS:    DEVICE=C:\HISPADOS\HSPPCM.SYS
+               PCMCIA: red 3Com EtherLink III (3Com 3C589D) en E/S 0300h, IRQ 10; la usará HSPRED.
+AUTOEXEC.BAT:  C:\HISPADOS\HSPRED /AUTO
+               Tarjeta EtherLink III PCMCIA (3Com 3C589D), MAC 00:60:08:12:AB:CD, IRQ 10, ...
+```
+
+- **HSPPCM** (docs/PCMCIA.md, «3Com EtherLink III (3C589)») la reconoce por
+  el CIS (MANFID 0101h/0589h), le da 16 puertos (300h, 310h...), escribe su
+  COR (en 10000h), mira que conteste (sus ventanas), lee la MAC de su
+  EEPROM, le busca una IRQ que llegue de verdad (con una interrupción de
+  mentira, `FakeIntr`) y la publica con `R_CHIP` = 1.
+- **HSPRED** (`card` = `C_EL3`; sección de quita y pon `.el3`: a las demás
+  tarjetas no les cuesta nada residente) hace lo que hace Linux al abrirla
+  (`tc589_reset`): `TxReset` y `RxReset`, la MAC en la ventana 2, el medio
+  10BASE-T (ventana 0, +06h = 0; `StopCoax`; en la 4, +0Ah = 00C1h: el pulso
+  del enlace, el «jabber» y la luz), sin contadores, y en marcha (filtro «la
+  nuestra y difusión», `RxEnable`, `TxEnable`, todo el estado a la vista).
+  Siempre en la **ventana 1** (lo que la cambia, con las interrupciones
+  cerradas).
+  - **Enviar**: espera a que quepa (+0Ch, lo libre del FIFO), escribe el
+    largo y una palabra a 0, la trama (rellena a 60) y ceros hasta 4; vacía
+    la pila del estado del envío (+0Bh: con un error, `TxReset` si hace
+    falta y `TxEnable`).
+  - **Recibir**: mientras +08h diga que hay una trama entera, se leen los 14
+    primeros octetos, se pregunta al programa (como con todas) y se lee el
+    resto a su búfer; luego `RxDiscard`. Con error, se tira.
+  - **La interrupción** es de flanco (ISA, por el PCIC): mientras se
+    atiende, sin permiso (la línea baja); se vuelve a dar al acabar y, si ha
+    llegado otra trama entretanto, una interrupción de mentira para que la
+    línea suba otra vez. Así va con las dos formas de entender la línea de
+    la EtherLink III. Un «fallo del adaptador» se arregla como Linux
+    (diagnóstico del FIFO, ventana 4: `TxReset` o `RxReset`).
+  - **Sin IRQ** (`/IRQ:0` de HSPPCM o ninguna que llegue): en cada tic del
+    reloj, como la NE2000.
+  - **El enlace** (`/INFO`, `INT 2Fh AX=DA01h`): el bit 11 del medio
+    (ventana 4), 10 Mbit/s.
+  - `/U`: sin interrupciones, sin recibir ni enviar, el pulso del enlace
+    apagado y en la ventana 0 con el registro de recursos a 0F00h (como
+    Linux al cerrarla).
+- Escrito con la documentación pública de la familia EtherLink III de 3Com
+  y, para ver qué hace la tarjeta, `3c589_cs.c` y `3c509.c` de Linux
+  (GPL-2.0), solo leídos. Ningún controlador de 3Com ni de Microsoft.
+- Ocupa residente lo mismo que la NE2000 PCMCIA más 656 octetos (la sección
+  `.el3`).
+
+**Las pruebas** (`tests/pcmcia/el3_sim.py`, en `tests/run_pcmcia_tests.sh`):
+ver docs/PCMCIA.md, «Las pruebas». En QEMU no se puede: no emula ninguna
+EtherLink III. Lo de QEMU que sí vale: que lo de siempre sigue igual
+(`tests/run_red_tests.sh`, con la NE2000 ISA de HSPPCMR, y
+`tests/run_pcmcia_tests.sh`).
+
+**Lo que no demuestran**: que la 3C589D se porte como el modelo (el COR en
+10000h, la EEPROM, la línea de la interrupción, que acepte tramas a ritmo
+sin más esperas) ni que el puente del 380XD (TI PCI1131 o PCI1250, ver
+docs/PCMCIA.md) lleve la IRQ por ISA. Si algo falla, en `C:\RED.LOG` y
+`C:\PCMCIA.TXT` está lo que hace falta: el CIS en hexadecimal, el COR, las
+ventanas («estado 0000h en la ventana 0 y 2000h en la 1»), el fabricante y
+el producto de la EEPROM, la IRQ que llegó (o «la IRQ n no llega»).
+
+**La prueba en el 380XD** (Hispa486-1, `tools/mkprueba_380xd.sh`): la CF
+de 256 MiB con Hispa-486 que arranca de la ranura PC Card (por la BIOS; o
+con el disquete de PCMBOOT), con HSPPCM en CONFIG.SYS, `HSPRED /AUTO
+/DEPURA` y la prueba sola antes del escritorio (`\PRUEBA\PRUEBA.BAT`:
+`PCMCIA`, `HSPRED /INFO`, `CONFRED`, `PING`, `DESCARGAR` de 4,7 MB, el
+sonido, el teclado español y `EQUIPO /INFORME`), todo guardado en la misma
+tarjeta. Ver docs/PCMCIA.md, «Arrancado de la tarjeta por la BIOS».
+`tests/run_prueba_380xd_tests.sh` la arranca en QEMU (con HSPPCMR y una
+`ne2k_isa`, una Sound Blaster 16 y la red de usuario) contestando como lo
+haría Carlos.
+
 ### Las tarjetas de los portátiles de las pruebas
 
 Sacado de los informes de `DIAGNOSTICO` (`INFORMES\...\INFORME.TXT` y los
@@ -845,6 +924,7 @@ volcados `PCI\*.BIN`, clase 02h):
 | Lenovo A275 | **Realtek RTL8111EP/8168EP** (`10EC:8168`, rev. 0Eh, subsistema `17AA:511F`; en 01:00.0, puertos 2400h, IRQ 5; con las funciones DASH 01:00.1-4: dos puertos serie, IPMI y un EHCI) | Realtek RTL8822BE (`10EC:B822`, en 03:00.0, clase FFh) |
 | HP Mini 5103 (los dos) | **Marvell Yukon 88E8059 «Yukon Optima»** (`11AB:4381`, rev. 11h, subsistema `103C:1608`): en HSPRED desde el 18/11/2026, **pendiente de probar** | Broadcom BCM43224 (`14E4:4353`) |
 | Compaq Armada 1130T | — (PCMCIA): **Accton EN2216** (NE2000 PC Card), con `HSPPCM` + `HSPRED` desde el 02/12/2026, **pendiente de probar** | — |
+| IBM ThinkPad 380XD | — (PCMCIA, puente TI PCI1131 o PCI1250): **3Com EtherLink III 3C589D-TP**, con `HSPPCM` + `HSPRED` desde el 11/12/2026, **pendiente de probar** (falta saber el procesador, la memoria, el sonido y si arranca de CD para hacer la memoria de prueba) | — |
 | MacBook Air 2012 | — (no tiene; el adaptador de Apple por Thunderbolt es una Broadcom BCM57762, `tg3`). Con un adaptador USB Realtek RTL8153 (`0BDA:8153`, «USB-C a Ethernet Gigabit con concentrador de 3 puertos»): por CDC-ECM, **pendiente de probar** | Broadcom BCM43224 (`14E4:4353`) |
 
 - **A275**: la RTL8168 de `HSPRED` funciona en el Toshiba NB250 (otra
@@ -1345,11 +1425,12 @@ una cadena caducada.
 | HSPRED con la PCnet | 13.424 | 7.840 (descriptores, bloque de inicialización, 4 búferes de recepción y uno de envío) | — |
 | HSPRED con la Tulip | 13.328 | 7.776 (descriptores, 4 búferes de recepción y uno de envío) | — |
 | HSPRED con un adaptador USB (CDC-ECM) | 5.152 | ninguno (los búferes son de HSPUSB: ver USB.md) | — |
+| HSPRED con la 3Com 3C589 (PC Card) | 5.824 (lo de la NE2000 PCMCIA, 5.168, y 656 de su sección) | ninguno (sus FIFO son de la tarjeta) | — |
 | HSPRED con la Marvell Yukon | de 16.368 a 18.928 (16.512 en la prueba) | de 9.840 a 12.400 (tres anillos, cada uno al principio de una página, y 4 búferes de recepción y uno de envío repartidos por los huecos, también el de antes del primer anillo) | — |
 
-La PCnet, la Tulip, el adaptador USB y la Yukon no les cuestan nada a las demás: su
-parte residente (582, 556, 152 y 1.516 octetos) va en cuatro secciones «de quita y
-pon» del archivo, ensambladas las cuatro para la misma dirección (justo detrás de la pila), y la instalación
+La PCnet, la Tulip, el adaptador USB, la Yukon y la 3Com no les cuestan nada a las demás: su
+parte residente (582, 556, 152, 1.516 y 655 octetos) va en cinco secciones «de quita y
+pon» del archivo, ensambladas las cinco para la misma dirección (justo detrás de la pila), y la instalación
 deja en la memoria solo la de la tarjeta encontrada, si es una de ellas. Las
 otras cuatro siguen juntas en la parte común (se podrían pasar al mismo
 sistema: la NE2000 bajaría a unos 3 KB). Los nombres de las tarjetas ya no
@@ -1500,7 +1581,11 @@ tardan más de un tic entre una conexión y la siguiente.
   falta» en «Adaptadores USB-Ethernet».
 - **Más tarjetas**: Intel e1000e integradas (ICH8 en adelante: I217/I218/I219,
   con otro PHY), virtio-net (para las máquinas virtuales), 3Com 3c59x/3c90x.
-  Tarjetas ISA (NE2000 ISA, 3c509) con su dirección en la línea de órdenes.
+  La 3Com 3c509 ISA (la misma EtherLink III que la 3C589 de PC Card: lo de
+  `.el3` valdría, faltaría buscarla por su puerto de identificación 110h)
+  con su dirección en la línea de órdenes.
+- **3Com 3C589D** (ThinkPad 380XD): probarla en el equipo (ver «3Com 3C589
+  (PC Card)»).
 - **Wi-Fi**: **Decisión (Carlos, 17/11/2026): en Hispa-386 no se hace Wi-Fi**
   (HSPRED solo enseña la tarjeta); es de Hispa-486. Hecho el 18/11/2026 para
   la Broadcom BCM43224, con WPA2-Personal: `HSPWIFI` (otro controlador de paquetes, con

@@ -1,4 +1,4 @@
-# PCMCIA: tarjetas de disco (CompactFlash) y de red (NE2000) en Hispa-386 e Hispa-486
+# PCMCIA: tarjetas de disco (CompactFlash) y de red (NE2000, 3Com 3C589) en Hispa-386 e Hispa-486
 
 Para los portátiles de los 90 con ranuras PCMCIA (PC Card de 16 bits), como
 el **Compaq Armada 1130T** del taller: una tarjeta CompactFlash con su
@@ -14,11 +14,12 @@ Hispa-486 aunque la BIOS no sepa arrancar de la ranura (casi ninguna de la
 | `PCMBOOT.SYS` (`boot/pcmboot.asm`) | El arranque desde la tarjeta: antes de que haya DOS, pone la tarjeta como disco 80h de la BIOS y arranca de ella. Va en un disquete. |
 | `bootpcm.bin` (`boot/boot.asm` con `-DPCMBOOT`) | El sector de arranque de ese disquete: el de siempre, pero carga `PCMBOOT.SYS` en vez de `KERNEL.SYS`. |
 | `lib/pcic_red.inc` | Las tarjetas de **red** NE2000 (Accton EN2216...): puertos, IRQ, COR, MAC y nombre para HSPRED. Solo en HSPPCM. Ver «Tarjetas de red». |
+| `lib/pcic_el3.inc` | Las tarjetas de **red 3Com EtherLink III** (3C589, 3C589B/C/D): 16 puertos, el COR en 10000h, la IRQ, la MAC de su EEPROM. Solo en HSPPCM. Ver «3Com EtherLink III (3C589)». |
 | `lib/pcic.inc`, `lib/pcic_def.inc` | Lo común: el controlador 82365, la tarjeta (encender, CIS, configurar) y el disco ATA. Lo usan `HSPPCM.SYS` y `PCMBOOT.SYS`; `pcic_def.inc` (los registros y las estructuras) también `PCMCIA.COM`. |
 | `lib/pcic_cbini.inc`, `lib/pcic_cb.inc`, `lib/pcic_cbio.inc` | Los **puentes CardBus** del PCI (TI PCI1xxx, O2Micro, Ricoh, ENE...): buscarlos y prepararlos (al arrancar), la corriente por el registro del zócalo (residente) y lo común con `PCMCIA.COM` (configuración PCI, registros en la memoria, nombres). Ver «Puentes CardBus». |
 | `tools/mkpcmcia.sh` | Los medios: el disquete (`build/pcmcia-disquete.img`) y la imagen de Hispa-486 para la CF (`build/hispa486-cf.img` y `.zip`). `make pcmcia-medios`. |
 | `sistema/pcmcia/` | `CONFIG.SYS`, `AUTOEXEC.BAT` y `LEEME.TXT` del disquete. |
-| `tests/pcmcia/pcic_sim.py`, `tests/run_pcmcia_tests.sh` | Las pruebas (abajo). |
+| `tests/pcmcia/pcic_sim.py`, `tests/pcmcia/el3_sim.py`, `tests/run_pcmcia_tests.sh` | Las pruebas (abajo). |
 | `tools/mkred_pcmcia.sh`, `sistema/pcmcia/red/` | El disquete de la red PCMCIA para un Hispa-DOS ya instalado (`INSTALA.BAT`). |
 
 `HSPPCM.SYS` y `PCMCIA.COM` van en `\HISPADOS` de las imágenes USB (las dos
@@ -124,6 +125,19 @@ del zócalo (0-1Fh) y los ExCA de la memoria (800h-83Fh, sin el 804h, que se
 borra al leerlo); y en cada ranura de un puente, la función, la BAR0 y el
 estado y el control del zócalo en ese momento.
 
+**El IBM ThinkPad 380XD** lleva, según las fuentes, un **TI PCI1131**
+(104C:AC15: la guía del usuario de IBM dice «Texas Instruments PCI-1131
+CardBus Controller», dos líneas en el Administrador de dispositivos) o un
+PCI1250A (104C:AC16, en algún foro). **Los dos los sabe HSPPCM** (el 1131,
+con su 91h; el 1250, con su 93h) y los dos están en las pruebas con la
+3C589D (`tests/pcmcia/el3_sim.py`, «380XD»). El PCI1130/1131 en modo «ISA»
+(92h = 02h, las IRQ por patillas paralelas) se deja como lo deje la BIOS;
+solo «solo PCI» (00) se cambia a «ISA en serie». **Sin probar en el
+equipo**: cuál es lo dirá la primera línea del registro («Puente CardBus
+00:xx.x TI PCI1131 (104C:AC15)...»). Los INF del Windows 98 que trae el
+380XD (en francés) tienen los dos (`PCMCIA.INF`: AC12h, AC15h, AC16h), sin
+decir cuál es el suyo.
+
 Escrito con el estándar PC Card (el puente CardBus) y el manual público del
 TI PCI1250; para ver qué hace cada puente, `yenta_socket.c`, `ti113x.h` e
 `i82092.c` de Linux (GPL-2.0), solo leídos. **El 82365 ISA del Armada sigue
@@ -191,8 +205,8 @@ de 0:46Ch.
   escribe lo pendiente: la FAT y el FSInfo) y la del controlador: `FLUSH
   CACHE` y `STANDBY IMMEDIATE` a la tarjeta y la ranura sin corriente. Hasta
   que se saque, no se vuelve a usar.
-- Una tarjeta de **red** NE2000 (FUNCID 06h) se configura para HSPRED y
-  queda encendida (ver «Tarjetas de red»); una de otra clase (un módem) se
+- Una tarjeta de **red** NE2000 o 3Com 3C589 (FUNCID 06h) se configura para
+  HSPRED y queda encendida (ver «Tarjetas de red»); una de otra clase (un módem) se
   apunta en el registro y se apaga; una que falla no se vuelve a probar
   hasta sacarla.
 - Si el sistema ha arrancado **desde la tarjeta** (PCMBOOT, ver abajo), la
@@ -202,9 +216,10 @@ de 0:46Ch.
   red**: sin unidad, sin tocar la ranura de PCMBOOT (de ella copia lo que
   sabe PCMBOOT, para PCMCIA.COM) y con su INT 2Fh para HSPRED
   (`I_ORIGEN` = 2; PCMCIA.COM lo trata como PCMBOOT).
-- Ocupa unos **11,1 KB** (el código, también el de las tarjetas de red, las
+- Ocupa unos **12,8 KB** (el código, también el de las tarjetas de red, las
   dos ranuras con su CIS, un sector y 1,5 KB de registro; eran 7,3 KB antes
-  de la red). Admite DEVICEHIGH.
+  de la red, 11,2 KB con los puentes CardBus y 1,6 KB más con la 3Com
+  3C589). Admite DEVICEHIGH.
 - `/IRQ:n`: la IRQ de la tarjeta de red (por omisión, la primera libre que
   llegue; `/IRQ:0`, ninguna: HSPRED por sondeo).
 
@@ -269,14 +284,86 @@ siguiente «¿ha cambiado?» del disco, pero HSPRED ya no se entera. `PCMCIA`
 la enseña («tarjeta de red NE2000 lista (para HSPRED), Accton EN2216, E/S
 0300h, IRQ 10»).
 
+Con **dos tarjetas de red** (una en cada ranura), la segunda no mira los
+puertos de la primera (leer en los de una NE2000 puede reiniciarla: +1Fh) ni
+toma su IRQ (en ISA no se comparte). HSPRED usa la primera.
+
+### Las tarjetas de red de PC Card
+
+| Tarjeta | Chip | Estado |
+|---|---|---|
+| Accton EN2216 (y las NE2000 de `pcnet_cs`: EN2212, Allied Telesis, Kingston, IBM...) | NE2000 (DP8390) | ⚠️ Hecha el 02/12/2026 para el Compaq Armada 1130T; **sin probar en la tarjeta de verdad**. Probada contra el modelo y en QEMU (`ne2k_isa`). |
+| **3Com 3C589D** (y 3C589, 3C589B/C: MANFID 0101h/0589h) | EtherLink III | ⚠️ Hecha el 11/12/2026 para el **IBM ThinkPad 380XD**; **sin probar en la tarjeta de verdad**. Probada contra un modelo (`tests/pcmcia/el3_sim.py`), también de punta a punta (DHCP, PING, DESCARGAR). QEMU no tiene EtherLink III. |
+| 3Com 3C562 (red y módem), 3C574 (Fast EtherLink), 3CCFE575 (CardBus) | — | No se hacen (no hay ninguna en el taller): la 3C562 y la 3C574 se parecen a la 3C589 pero con otras cosas (dos funciones, MII); la 3CCFE575 es CardBus de 32 bits (Hispa-Pentium). |
+
+### 3Com EtherLink III (3C589)
+
+La **3Com EtherLink III 3C589D-TP** de Carlos, para el **IBM ThinkPad
+380XD**. `lib/pcic_el3.inc`, escrito con el estándar PC Card, la
+documentación pública de la familia EtherLink III de 3Com y, para ver qué
+hace la tarjeta, el `3c589_cs.c` de Linux (GPL-2.0), solo leído. Cuando el
+CIS dice FUNCID 06h y **MANFID 0101h (3Com) / 0589h**, `pc_red` le pasa la
+tarjeta a `el_red` en vez de tratarla como NE2000:
+
+1. **La entrada**: la primera `CFTABLE_ENTRY` con E/S (la 1 en las 3C589;
+   sin ninguna, la 1, como Linux).
+2. **Los 16 puertos**: los de su rango si el CIS los dice (y están libres);
+   si no, el primer hueco de 16 que se lea todo FFh entre **300h, 310h,
+   320h, 340h, 350h, 360h** y 100h-1C0h (nunca 200h-2FFh, de la Sound
+   Blaster, ni 330h, el MPU-401). La tarjeta no mira la dirección: Linux
+   también la pone donde quiere.
+3. **El COR**, en la dirección de la tupla CONFIG, que en las 3Com es
+   **10000h** (3 octetos: `R_CFGBH` lleva los bits 16-23; la ventana de
+   memoria se pone en esa página): el índice con el bit 6 (interrupción por
+   nivel).
+4. **La ventana de E/S 0** sobre los 16 puertos, **siempre de 16 bits**
+   (07h = 01h, como el `IO_DATA_PATH_WIDTH_16` de Linux); tarjeta de E/S.
+5. **¿Contesta?** Sus registros van por **ventanas** (la orden en +0Eh,
+   `SelectWindow`): en la ventana 1 el estado (+0Eh) dice 001 en los bits
+   15-13 y en la 0, 000. Si no cambian, «la tarjeta de red 3Com no
+   contesta» y se apaga.
+6. **Encendida**: +04h = 1 y el **registro de recursos** (+08h) a 3F00h,
+   como manda Linux para la PC Card (la IRQ de verdad la lleva el PCIC).
+7. **La MAC**: las palabras 0-2 de su **EEPROM** (ventana 0: +0Ah la orden
+   80h + palabra, se espera a que se vaya «ocupada», bit 15, y +0Ch el
+   dato), el octeto alto primero. 6060h en la primera es que los puertos
+   chocan con otro aparato (lo dice y se apaga); toda a FFh o a 0, tampoco.
+8. **La IRQ**: como en la NE2000 (`/IRQ:n`, o la primera de 10, 11, 9, 5 y 3
+   que admita el CIS, que no use nadie y que llegue de verdad), pero la
+   interrupción de prueba es una **de mentira** (la orden `FakeIntr`, que
+   pone IntReq, con su permiso), en la ventana 1 (en la 0 la tarjeta no
+   interrumpe). Después, la tarjeta se queda callada (sin permiso de
+   interrupción) hasta HSPRED.
+9. **El nombre**: «3Com» y el producto de VERS_1 («3Com Corporation»
+   «3C589D» «TP/BNC LAN Card Ver. 2a» → «3Com 3C589D»).
+
+La ranura queda en `RE_RED` con **`R_CHIP` = 1** (`RC_EL3`; 0 es la
+NE2000), y HSPRED la toma sola (docs/RED.md, «3Com 3C589 (PC Card)»). Al
+cargarse, en el registro:
+
+    Ranura 1: red 3Com EtherLink III (3Com 3C589D): configuración 01h (COR 41h en 010000h), E/S 0300h-030Fh, 16 bits.
+    Ranura 1: IRQ 10, MAC 00:60:08:12:AB:CD (de su EEPROM).
+    Ranura 1: 3Com: fabricante 6D50h (EEPROM 6D50h), producto 9058h; estado 0000h en la ventana 0 y 2000h en la 1.
+    PCMCIA: red 3Com EtherLink III (3Com 3C589D) en E/S 0300h, IRQ 10; la usará HSPRED.
+
+y `PCMCIA` la enseña como «tarjeta de red 3Com EtherLink III lista (para
+HSPRED), 3Com 3C589D, E/S 0300h, IRQ 10».
+
+Y un arreglo de paso: la `FUNCE` 01h 01h de una tarjeta de red es
+«tecnología: Ethernet», no «interfaz ATA»; ya no se toma por un disco (en
+PCMBOOT, que no lleva lo de la red, una tarjeta así habría pasado por
+disco).
+
 **HSPPCMR.SYS** (`-DPRUEBA_RED`, solo para las pruebas): QEMU no tiene
 PCMCIA; sin PCIC, publica la `ne2k_isa` de QEMU (300h) como la tarjeta de
 red de la ranura 1, con la misma prueba de la IRQ, para probar HSPRED de
 punta a punta (DHCP, PING, DESCARGAR) tal como en el Armada.
 
-### El disquete para el Armada
+### El disquete para el Armada (y el 380XD)
 
-`tools/mkred_pcmcia.sh` hace `build/red-disquete.img`: HSPPCM.SYS,
+`tools/mkred_pcmcia.sh` hace `build/red-disquete.img` (con
+`TARJETA=3c589`, el LEEME de la 3Com 3C589D, `sistema/pcmcia/red/LEEME3C.TXT`;
+lo demás, igual): HSPPCM.SYS,
 PCMCIA.COM y HSPRED.COM nuevos, `INSTALA.BAT`, `PRUEBRED.BAT` y `LEEME.TXT`
 (`sistema/pcmcia/red/`). `A:\INSTALA`, en un Hispa-DOS instalado en C::
 
@@ -289,6 +376,52 @@ PCMCIA.COM y HSPRED.COM nuevos, `INSTALA.BAT`, `PRUEBRED.BAT` y `LEEME.TXT`
 - dos veces seguidas no añade nada dos veces.
 
 `PRUEBRED` deja en `C:\RED.TXT` `HSPRED /INFO`, `CONFRED` y dos `PING`.
+
+## Arrancado de la tarjeta por la BIOS (ThinkPad 380XD)
+
+Algunas BIOS de portátil saben arrancar de una tarjeta PC Card ATA: la del
+**IBM ThinkPad 380XD** tiene «PCMCIA» en su orden de arranque. La BIOS
+enciende la tarjeta, la configura (normalmente en los puertos del IDE, 1F0h
+o 170h, o con una ventana de memoria) y la usa por su INT 13h: el sistema
+corre desde ella sin PCMBOOT. Si HSPPCM la apagara o la volviera a
+configurar, el sistema se quedaría sin disco. Así que, al cargarse (desde
+el 11/12/2026):
+
+- una ranura con la tarjeta **encendida, fuera de reinicio y con ventanas**
+  de memoria (HSPPCM siempre apaga las suyas) o de E/S **fuera de los sitios
+  donde las pone HSPPCM** (100h-1E0h y 300h-360h) es **de la BIOS**: no se
+  toca nada (ni sus registros del PCIC, ni su COR, ni el disco). En el
+  registro: «Ranura 1: tarjeta preparada por la BIOS (E/S 01F0h): se ha
+  arrancado de ella; es el disco del sistema y no se toca.»;
+- HSPPCM se queda, como con PCMBOOT, **solo para la tarjeta de red** de la
+  otra ranura (`I_ORIGEN` = 3, sin unidad); sin tarjeta de red, no se queda;
+- `PCMCIA` dice «arranque desde la tarjeta, por la BIOS» y `/QUITAR` no la
+  quita;
+- una tarjeta que dejó configurada el propio HSPPCM (un reinicio en
+  caliente) está en uno de sus sitios y se prepara como siempre.
+
+De paso, la búsqueda del segundo chip (`pc_espejo`) deja la ventana de E/S 1
+de las dos ranuras como estaba (antes la dejaba a 0: la del puerto de
+control, 3F6h, de una tarjeta de la BIOS).
+
+**La prueba del 380XD** (`tools/mkprueba_380xd.sh`, «Hispa486-1»): la imagen
+de la CF de «Los medios» pero de **256 MiB** (`CFMB`; FAT16, dentro de los
+1024 cilindros y los 504 MB de las BIOS de entonces; en una CF de 1 GB el
+resto queda sin usar), con HSPPCM en CONFIG.SYS (detrás de HSPXMS: el núcleo
+lee solo 4 KB), HSPRED con `/DEPURA` y, antes del escritorio (`VENTANAS
+/800`), la primera vez, `\PRUEBA\PRUEBA.BAT` (`sistema/pcmcia/380xd/`): la PC
+Card (`PCMCIA` y su informe), `HSPRED /INFO`, `CONFRED`, `PING`, `DESCARGAR`
+de 4,7 MB, el sonido (`HSPSND /INFO`, un pitido con `SONAR` y la pregunta),
+el teclado español (Ñ, AltGr+º, AltGr+2 con `ELEGIR`, cada pregunta con 30
+s de plazo) y `EQUIPO /INFORME`, todo en `\PRUEBA` y `\INFORMES` de la
+misma tarjeta. Con el disquete de PCMBOOT de plan B, por si la BIOS no
+arranca de la tarjeta.
+
+**Lo que no se sabe**: si el arranque por la BIOS usa las extensiones de
+INT 13h (LBA). Los sectores de arranque de Hispa-DOS leen por LBA si las hay;
+si no, por CHS con la geometría del BPB (16 cabezas y 63 sectores, la que
+pone PARTIR en QEMU): si la BIOS diera otra (una CF de 1 GB tiene más de 1024
+cilindros y podría traducirla), «Disk?». Entonces, el disquete de PCMBOOT.
 
 ## PCMBOOT: arrancar desde la tarjeta
 
@@ -430,6 +563,40 @@ contestan los puertos 3E0h y 3E2h (registro 00h de las cuatro ranuras).
    ranuras de 368 octetos) y la de red en la otra ranura (sin unidad, la de
    PCMBOOT intacta, HSPRED por la ranura 2) y sin ella (no se queda); una
    que no contesta.
+   **La 3Com 3C589D** (`tests/pcmcia/el3_sim.py`, sobre lo de
+   `pcic_sim.py`): un modelo de la tarjeta con el CIS de una 3C589D (VERS_1
+   «3Com Corporation» «3C589D»..., MANFID 0101h/0589h, las FUNCE de red, el
+   COR en 10000h, la entrada 1 de 16 puertos con su máscara de IRQ), sus
+   ventanas 0, 1, 2, 4 y 6, la orden y el estado (con «ocupada»), la
+   EEPROM (162 µs por palabra), el FIFO de envío (el largo, la trama y el
+   relleno a 4) y el de recepción (estado, leer, `RxDiscard`), los filtros,
+   el medio (el pulso del enlace) y la interrupción de la forma **más
+   estricta**: IntLatch solo cuando sube una causa con permiso, la línea
+   solo con IntLatch y en la ventana 0 nada (y otra prueba con la lectura
+   contraria: cualquier causa con permiso la levanta). El modelo se queja
+   de órdenes con la tarjeta ocupada, FIFO fuera de la ventana 1, tramas sin
+   rellenar a 60 o con octetos de más, leer de más, la dirección con
+   accesos de 16 bits, el registro de recursos que no sea 3F00h... Prueba:
+   HSPPCM la configura (el COR en 10000h, 300h-30Fh de 16 bits, la IRQ 10
+   con la interrupción de mentira, la MAC de la EEPROM, el registro, INT 2Fh
+   con `R_CHIP` = 1, PCMCIA y su informe con el CIS) y **HSPRED de verdad**:
+   la toma, envía (15 tramas de 60 a 1504 octetos), recibe 40 de una en una
+   y a ráfagas, las que llegan **mientras atiende la interrupción** (sin la
+   de mentira al acabar, se quedaban esperando: la prueba lo ve), una con
+   error (se tira), un «fallo del adaptador» (RxReset y en marcha otra vez),
+   `/INFO` con el enlace (y sin el cable), `/U` y volver a cargarlo. Y: la
+   IRQ 10 de una tarjeta PCI y la 11 sin cablear (la 9, en la ranura 2);
+   `/IRQ:0` (por sondeo); con una CF en la otra ranura y un CIS con el COR
+   en 800h y la E/S en 340h; 300h ocupado (310h); la EEPROM con 6060h; una
+   que no contesta; **la NE2000 y la 3Com a la vez** (300h-31Fh e IRQ 10;
+   320h e IRQ 11: ni los puertos ni la IRQ de la otra); los dos puentes que
+   puede llevar el **ThinkPad 380XD** (TI PCI1131, con su 91h, y PCI1250)
+   con HSPRED; y **de punta a punta** con una «red de casa» hecha en el
+   simulador (ARP, DHCP, eco ICMP y un servidor HTTP con su TCP): `CONFRED`
+   (DHCP: 10.0.2.15), `PING 10.0.2.2 /N:3`, `DESCARGAR` de 150.000 octetos
+   (idéntico al original) y un 404, con las sumas de IP, ICMP y TCP
+   comprobadas. Unos 25 segundos. Probado que la prueba caza el fallo:
+   quitando la interrupción de mentira de HSPRED, 10 MAL.
 2. **QEMU, el disquete PCMCIA sin PCMCIA**: PCMBOOT lo dice, con una tecla
    arranca Hispa-DOS del disquete, HSPPCM no se queda y dice por qué,
    `A:\PCMCIA.TXT` con los puertos, y el teclado español (ñ, \, @, Ñ).
@@ -454,6 +621,14 @@ De punta a punta por la red (DHCP, PING, DESCARGAR, DNS): `tests/run_red_tests.s
 (docs/RED.md, «Pruebas»).
 
 ### Lo que no demuestran
+
+Que la 3C589D de Carlos y el puente del ThinkPad 380XD se porten como los
+modelos: ¿el COR está en 10000h?, ¿da la tarjeta 6D50h y 9058h?, ¿cómo
+lleva la línea de la interrupción (IntLatch o cualquier causa: las dos se
+prueban)?, ¿llegan las IRQ del puente por ISA (el modo de 92h que deje la
+BIOS de IBM)?, ¿la ventana del CIS pasa al puente? Para eso, el informe de
+la prueba (`PCMCIA.TXT`, con el CIS en hexadecimal, y `RED.LOG`), ver
+docs/RED.md, «3Com 3C589 (PC Card)».
 
 Que el TI PCI1250 del OmniBook se porte como el modelo (¿el 02h de los
 ExCA a la par del zócalo?, ¿llega la IRQ en serie?, ¿la ventana del CIS en
