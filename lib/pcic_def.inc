@@ -61,6 +61,10 @@ R_IRQ       equ 366             ; IRQ de la tarjeta (0 = sin IRQ: por sondeo)
 R_ANCHO     equ 367             ; 16 o 8 (bits de la ventana de E/S)
 R_MAC       equ 368             ; MAC de la memoria de atributos (0 si no hay)
 R_NOMBRE    equ 374             ; «Accton EN2216» (de VERS_1), 24 con el 0
+R_CFGBH     equ 398             ; bits 16-23 de la dirección del COR (3Com: 10000h)
+R_CHIP      equ 399             ; RC_*: qué chip de red es (con RE_RED)
+RC_NE       equ 0               ; NE2000 (DP8390): Accton EN2216...
+RC_EL3      equ 1               ; 3Com EtherLink III (3C589)
 ; ---- puente CardBus (lib/pcic_cb.inc); solo si I_RTAM >= R_TAMCB ----
 R_CB        equ 400             ; 1 = ranura de un puente CardBus (PCI)
 R_CBFL      equ 401             ; CF_*: lo que se le ha puesto
@@ -78,7 +82,7 @@ RE_LISTA    equ 2               ; disco ATA preparado
 RE_NODISCO  equ 3               ; otra clase de tarjeta (módem, red...)
 RE_FALLO    equ 4
 RE_QUITADA  equ 5               ; «quitar con seguridad»: apagada hasta sacarla
-RE_RED      equ 6               ; tarjeta de red NE2000 configurada (HSPRED)
+RE_RED      equ 6               ; tarjeta de red configurada (HSPRED; R_CHIP dice cuál)
 
 FA_ENERGIA  equ 1               ; no se enciende
 FA_READY    equ 2               ; no dice «preparada»

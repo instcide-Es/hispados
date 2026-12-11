@@ -29,6 +29,8 @@
 ;  lib/pcic_red.inc les da 32 puertos (300h, 320h...; o /P:), una IRQ que
 ;  llegue de verdad (o /IRQ:n; /IRQ:0, ninguna: por sondeo) y su COR, y las
 ;  deja en las ranuras (R_ESTADO = RE_RED, R_IO, R_IRQ, R_MAC...) para HSPRED.
+;  Y las 3Com EtherLink III (3C589; MANFID 0101h/0589h): lib/pcic_el3.inc les
+;  da 16 puertos, el COR (en 10000h), la IRQ y la MAC de su EEPROM (R_CHIP).
 ;  Con -DPRUEBA_RED (HSPPCMR.SYS, solo para las pruebas en QEMU, que no tiene
 ;  PCMCIA): sin PCIC; la «tarjeta» es la ne2k_isa ya puesta en /P: (300h).
 ; =============================================================================
@@ -36,7 +38,7 @@
         bits 16
         org 0
 
-VERSION     equ 0x0101              ; 1.1 (tarjetas de red)
+VERSION     equ 0x0102              ; 1.2 (tarjetas de red: NE2000 y 3Com 3C589)
 %define PC_RED
 LOG_TAM     equ 1536
 
@@ -784,6 +786,10 @@ dice_red:
         jne .l
         mov byte [cs:hay_red], 1
         mov si, msg_red1
+        cmp byte [cs:bp+R_CHIP], RC_EL3
+        jne .n3
+        mov si, msg_red1e
+.n3:
         call log_s
         cmp byte [cs:bp+R_NOMBRE], 0
         je .nn
@@ -883,6 +889,7 @@ msg_letra   db "X:. Antes de sacarla: PCMCIA /QUITAR", 13, 10, 0
 msg_espera  db "PCMCIA: sin tarjeta de disco por ahora; al meterla será la unidad "
 msg_letra2  db "X:.", 13, 10, 0
 msg_red1    db "PCMCIA: red NE2000", 0
+msg_red1e   db "PCMCIA: red 3Com EtherLink III", 0
 msg_red2    db " en E/S ", 0
 msg_red3    db "h, IRQ ", 0
 msg_red4    db "; la usará HSPRED.", 13, 10, 0
@@ -898,7 +905,8 @@ msg_ayuda   db "HSPPCM.SYS: tarjetas de disco PCMCIA (CompactFlash, PC Card ATA)
             db "  /P:hhh puertos de la tarjeta (16; por omisión, el primer hueco desde 100h)", 13, 10
             db "  /M:hhhh segmento de 4 KB para leer el CIS (por omisión, desde D000h)", 13, 10
             db "  /IRQ:n la IRQ de la tarjeta de red (por omisión, una libre; 0: ninguna)", 13, 10
-            db "  Las tarjetas de red NE2000 (Accton EN2216...) quedan listas para HSPRED.", 13, 10
+            db "  Las tarjetas de red NE2000 (Accton EN2216...) y 3Com 3C589 quedan listas", 13, 10
+            db "  para HSPRED.", 13, 10
             db "  La orden PCMCIA enseña lo que hay y quita la tarjeta con seguridad.", 13, 10, "$"
 
 ; los puentes CardBus: buscarlos y prepararlos (solo al cargarse)

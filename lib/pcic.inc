@@ -975,6 +975,7 @@ pc_cis:
         mov byte [cs:bp+R_FUNC], 0xFF
         mov byte [cs:bp+R_ATA], 0
         mov word [cs:bp+R_CFGB], 0x200
+        mov byte [cs:bp+R_CFGBH], 0
         mov byte [cs:bp+R_IDX], 0xFF
         mov byte [cs:bp+R_LINEAS], 0
         mov byte [cs:cis_defl], 0
@@ -1003,6 +1004,8 @@ pc_cis:
 .no21:
         cmp al, 0x22                ; FUNCE: 01 01 = interfaz ATA
         jne .no22
+        cmp byte [cs:bp+R_FUNC], 6  ; (en una de red, 01 01 es «tecnología:
+        je .sig                     ; Ethernet», no ATA)
         cmp word [cs:di], 0x0101
         jne .sig
         mov byte [cs:bp+R_ATA], 1
@@ -1017,6 +1020,10 @@ pc_cis:
         test al, al
         jz .cfg
         mov dh, [cs:di+3]
+        cmp al, 2                   ; 3 octetos o más: el COR por encima de
+        jb .cfg                     ; FFFFh (las 3Com, en 10000h)
+        mov ah, [cs:di+4]
+        mov [cs:bp+R_CFGBH], ah
 .cfg:
         mov [cs:bp+R_CFGB], dx
         jmp .sig

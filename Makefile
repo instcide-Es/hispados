@@ -453,6 +453,8 @@ $(B)/gen/lib/pcic_def.inc: lib/pcic_def.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_red.inc: lib/pcic_red.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
+$(B)/gen/lib/pcic_el3.inc: lib/pcic_el3.inc tools/cp437.py | $(B)
+	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_cb.inc: lib/pcic_cb.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_cbio.inc: lib/pcic_cbio.inc tools/cp437.py | $(B)
@@ -460,7 +462,7 @@ $(B)/gen/lib/pcic_cbio.inc: lib/pcic_cbio.inc tools/cp437.py | $(B)
 $(B)/gen/lib/pcic_cbini.inc: lib/pcic_cbini.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 PCIC_INC = $(B)/gen/lib/pcic.inc $(B)/gen/lib/pcic_def.inc $(B)/gen/lib/pcic_cb.inc $(B)/gen/lib/pcic_cbio.inc $(B)/gen/lib/pcic_cbini.inc
-$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc | $(B)
+$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc $(B)/gen/lib/pcic_el3.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 # HSPPCMR.SYS: HSPPCM para las pruebas en QEMU (sin PCIC: la ne2k_isa en 300h)
 $(B)/HSPPCMR.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc | $(B)

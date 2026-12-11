@@ -11,6 +11,7 @@
 ;  atributos (0FF0h) de algunas marcas, el reinicio por el puerto +1Fh, la
 ;  ventana de 32 puertos de 16 bits «automática» (IOIS16) y el COR con el
 ;  bit de interrupción por nivel. docs/PCMCIA.md, «Tarjetas de red».
+;  Las 3Com EtherLink III (3C589) van aparte, en lib/pcic_el3.inc (R_CHIP).
 ; =============================================================================
 
 RED_MAXENT  equ 8                   ; entradas CFTABLE que se guardan
@@ -40,6 +41,16 @@ pc_red:
         push edi
         call red_cis
         call red_nombre
+        mov byte [cs:bp+R_CHIP], RC_NE
+%ifndef PRUEBA_RED
+        ; ¿una 3Com EtherLink III (3C589)? Lo suyo, en lib/pcic_el3.inc
+        call el_es_3com
+        jnc .ne
+        call el_red
+        jc .mal
+        jmp .irq
+.ne:
+%endif
         ; ---- la entrada y los 32 puertos ----
         mov si, red_ent
         movzx cx, byte [cs:red_n]
@@ -162,7 +173,14 @@ pc_red:
         call red_mac_atrib
 %endif
         ; ---- la IRQ ----
+.irq:
         call red_irq
+%ifndef PRUEBA_RED
+        cmp byte [cs:bp+R_CHIP], RC_EL3
+        jne .lista
+        call el_calla               ; sin interrupciones hasta HSPRED
+.lista:
+%endif
         ; ---- lista ----
         mov byte [cs:bp+R_ESTADO], RE_RED
         mov byte [cs:bp+R_FALLO], 0
@@ -741,6 +759,19 @@ red_irq_libres:
         jb .d
         mov bx, si
 .r:
+        ; ni la de la tarjeta de red de la otra ranura (ISA: no se comparte)
+        movzx cx, byte [cs:info+I_NRAN]
+        mov di, ranuras
+.o:
+        cmp di, bp
+        je .os
+        cmp byte [cs:di+R_ESTADO], RE_RED
+        jne .os
+        movzx ax, byte [cs:di+R_IRQ]
+        btr bx, ax
+.os:
+        add di, R_TAM
+        loop .o
         pop es
         pop si
         pop di
@@ -797,6 +828,15 @@ red_prueba_irq:
         out 0x21, al
 .pr:
         mov byte [cs:rp_visto], 0
+        mov al, [cs:bp+R_CHIP]
+        mov [cs:rp_chip], al
+%ifndef PRUEBA_RED
+        cmp al, RC_EL3
+        jne .dp
+        call el_irq_pide            ; la 3Com: una interrupción de mentira
+        jmp .pedida
+.dp:
+%endif
         ; el DP8390: parado, en bucle, octetos; DMA remoto de 2 octetos
         RPORT 0
         mov al, 0x21
@@ -832,6 +872,7 @@ red_prueba_irq:
         RPORT 0x10
         in al, dx
         in al, dx
+.pedida:
         sti
         mov cx, 10
 .w:
@@ -842,6 +883,13 @@ red_prueba_irq:
         loop .w
 .ya:
         cli
+%ifndef PRUEBA_RED
+        cmp byte [cs:rp_chip], RC_EL3
+        jne .dp2
+        call el_calla
+        jmp .fuera
+.dp2:
+%endif
         RPORT 0x0F
         xor al, al
         out dx, al
@@ -851,6 +899,7 @@ red_prueba_irq:
         RPORT 0
         mov al, 0x21
         out dx, al
+.fuera:
         mov al, [cs:rp_m2]
         out 0xA1, al
         mov al, [cs:rp_m1]
@@ -868,12 +917,24 @@ rp_isr:
         push dx
         inc byte [cs:rp_visto]
         mov dx, [cs:rp_base]
+%ifndef PRUEBA_RED
+        cmp byte [cs:rp_chip], RC_EL3
+        jne .dp
+        add dx, 0x0E                ; 3Com: sin interrupciones (la línea
+        mov ax, 0x7000              ; baja) y la de mentira, vista
+        out dx, ax
+        mov ax, 0x6841
+        out dx, ax
+        jmp .eoi
+.dp:
+%endif
         add dx, 0x0F
         xor al, al
         out dx, al                  ; IMR = 0: la línea baja
         sub dx, 0x0F - 0x07
         mov al, 0xFF
         out dx, al
+.eoi:
         mov al, 0x20
         cmp byte [cs:rp_irq], 8
         jb .m
@@ -889,6 +950,10 @@ red_log:
         pushad
         call log_ranura
         mov si, t_r_red
+        cmp byte [cs:bp+R_CHIP], RC_EL3
+        jne .tn
+        mov si, t_r_red3
+.tn:
         call log_s
         cmp byte [cs:bp+R_NOMBRE], 0
         je .nn
@@ -909,6 +974,11 @@ red_log:
         call log_h2
         mov si, t_r_en
         call log_s
+        mov al, [cs:bp+R_CFGBH]
+        test al, al
+        jz .cb
+        call log_h2
+.cb:
         mov ax, [cs:bp+R_CFGB]
         call log_h4
         mov si, t_r_es
@@ -919,6 +989,10 @@ red_log:
         call log_s
         mov ax, [cs:bp+R_IO]
         add ax, 31
+        cmp byte [cs:bp+R_CHIP], RC_EL3
+        jne .n32
+        sub ax, 16                  ; la 3Com: 16 puertos
+.n32:
         call log_h4
         mov si, t_r_h
         call log_s
@@ -966,9 +1040,19 @@ red_log:
 .mn:
         loop .ml
         mov si, t_r_atrib
+        cmp byte [cs:bp+R_CHIP], RC_EL3
+        jne .ma
+        mov si, t_r_eeprom
+.ma:
         call log_s
 .f:
         call log_nl
+%ifndef PRUEBA_RED
+        cmp byte [cs:bp+R_CHIP], RC_EL3
+        jne .r
+        call el_log                 ; la 3Com: lo que dice de sí misma
+.r:
+%endif
         popad
         ret
 
@@ -1005,6 +1089,7 @@ rp_visto    db 0
 rp_m1       db 0
 rp_m2       db 0
 rp_base     dw 0
+rp_chip     db 0
 rp_viejo    dd 0
 
 t_r_noio    db "no hay 32 puertos libres para la tarjeta de red (300h, 320h, 340h, 360h, 100h-1E0h).", 0
@@ -1013,6 +1098,8 @@ t_r_nocont  db "la tarjeta de red no contesta en sus puertos (¿no es una NE2000
 t_r_irqno   db "la IRQ ", 0
 t_r_irqno2  db " no llega (se prueba otra).", 0
 t_r_red     db "red NE2000", 0
+t_r_red3    db "red 3Com EtherLink III", 0
+t_r_eeprom  db " (de su EEPROM).", 0
 t_r_paren   db " (", 0
 t_r_conf    db ": configuración ", 0
 t_r_cor     db "h (COR ", 0
@@ -1027,3 +1114,7 @@ t_r_sondeo  db "ninguna (HSPRED mirará la tarjeta en cada tic del reloj)", 0
 t_r_mac     db ", MAC ", 0
 t_r_prom    db "la de su PROM (la lee HSPRED).", 0
 t_r_atrib   db " (de la memoria de atributos).", 0
+
+%ifndef PRUEBA_RED
+%include "pcic_el3.inc"
+%endif

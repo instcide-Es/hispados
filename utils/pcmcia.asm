@@ -331,6 +331,12 @@ estado_texto:
 .v:
         shl si, 1
         mov si, [t_estados+si]
+        cmp byte [fs:bp+R_ESTADO], RE_RED
+        jne .e3
+        cmp byte [fs:bp+R_CHIP], RC_EL3
+        jne .e3
+        mov si, t_e6e
+.e3:
         call sal_s
         cmp byte [fs:bp+R_ESTADO], RE_LISTA
         jne .nl
@@ -1169,6 +1175,7 @@ nom_def     db "?:\PCMCIA.TXT", 0
 
 t_estados   dw t_e0, t_e1, t_e2, t_e3, t_e4, t_e5, t_e6
 t_e6        db "tarjeta de red NE2000 lista (para HSPRED)", 0
+t_e6e       db "tarjeta de red 3Com EtherLink III lista (para HSPRED)", 0
 t_red_es    db ", E/S ", 0
 t_red_irq   db "h, IRQ ", 0
 t_red_sond  db "ninguna (por sondeo)", 0
