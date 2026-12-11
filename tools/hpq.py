@@ -670,7 +670,8 @@ SISTEMA = [
     # AC'97 de Intel; BSD de 2 y 3 cláusulas, terceros/bsd/LICENCIAS.md), de prueba: van detrás de los
     # nuestros («sonido=» en SONIDO.INI); lo que dice el de BSD, a ARRANQUE.TXT (la llamada 193: pide la base 0.8.20)
     # (0.8.23) 1.4: el LPE de las tabletas Bay Trail con el firmware SOF (aparte; solo el conocido, por su SHA-256)
-    ('sonido', '1.4', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
+    # (0.8.24) 1.5: el firmware SOF, en la unidad DEL SISTEMA (SC_INFO_UNIDAD); si no se sabe cuál es, no se carga
+    ('sonido', '1.5', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
      'base >= ' + VERSION_0820, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV'),
@@ -979,19 +980,21 @@ OPCIONALES = [
     # (OFICINA-2) la oficina 2 entera: Presentaciones 2, Publicaciones 2, Facturas 2, Datos 2 y el Lector de PDF 2
     # (castel/nucleo32/oficina/oficina2/paquete.sh PROGRAMA; tipo «oficina»): los de la Oficina 64 en 32 bits,
     # con la cara de Pluma 2 y Cuentas 2. Con cada uno instalado, el menú lo enseña en lugar del de Hispa-386
-    ('presenta', '2.0', 'Presentaciones 2: diapositivas con temas, el pase a pantalla completa y el clasificador (.HPRE, .PPTX y .ODP; exporta a PDF)',
+    # (0.8.24) presenta, publica y facturas 2.0.1: original= de la copia de recuperación, comprobado también en
+    # Hispa-Pentium («/», ruta_original.c); datos 2.0.1: eso y los INTEGER y MONEY exactos, el menos de −0,01
+    ('presenta', '2.0.1', 'Presentaciones 2: diapositivas con temas, el pase a pantalla completa y el clasificador (.HPRE, .PPTX y .ODP; exporta a PDF)',
      'base >= ' + VERSION_0820, [
         ('PRESENTA.BIN', r'\HISPA\PRESENTA.BIN'), ('PRESENTA/LEEME.TXT', r'\HISPA\PRESENTA\LEEME.TXT'),
         ('MENU/PRESENTA.MNU', r'\HISPA\MENU\PRESENTA.MNU'), ('MENU/PRESENTA.ICP', r'\HISPA\MENU\PRESENTA.ICP')]),
-    ('publica', '2.0', 'Publicaciones 2: carteles, dípticos, trípticos y tarjetas con marcos enlazados y guías (.HPUB; exporta a PDF)',
+    ('publica', '2.0.1', 'Publicaciones 2: carteles, dípticos, trípticos y tarjetas con marcos enlazados y guías (.HPUB; exporta a PDF)',
      'base >= ' + VERSION_0820, [
         ('PUBLICA.BIN', r'\HISPA\PUBLICA.BIN'), ('PUBLICA/LEEME.TXT', r'\HISPA\PUBLICA\LEEME.TXT'),
         ('MENU/PUBLICA.MNU', r'\HISPA\MENU\PUBLICA.MNU'), ('MENU/PUBLICA.ICP', r'\HISPA\MENU\PUBLICA.ICP')]),
-    ('facturas', '2.0', 'Facturas 2: clientes, productos, series sin huecos, IVA, recargo e IRPF, rectificativas, la factura en PDF y el libro en CSV',
+    ('facturas', '2.0.1', 'Facturas 2: clientes, productos, series sin huecos, IVA, recargo e IRPF, rectificativas, la factura en PDF y el libro en CSV',
      'base >= ' + VERSION_0820, [
         ('FACTURAS.BIN', r'\HISPA\FACTURAS.BIN'), ('FACTURAS/LEEME.TXT', r'\HISPA\FACTURAS\LEEME.TXT'),
         ('MENU/FACTURAS.MNU', r'\HISPA\MENU\FACTURAS.MNU'), ('MENU/FACTURAS.ICP', r'\HISPA\MENU\FACTURAS.ICP')]),
-    ('datos', '2.0', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
+    ('datos', '2.0.1', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
      'base >= ' + VERSION_0820, [
         ('DATOS.BIN', r'\HISPA\DATOS.BIN'), ('DATOS/LEEME.TXT', r'\HISPA\DATOS\LEEME.TXT'),
         ('MENU/DATOS.MNU', r'\HISPA\MENU\DATOS.MNU'), ('MENU/DATOS.ICP', r'\HISPA\MENU\DATOS.ICP')]),
