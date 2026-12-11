@@ -176,6 +176,9 @@ int main(void)
 	/* ---- _TrackMouseEvent (la de USER32) ---- */
 	{
 		u32 t[4] = { 16, 2, (u32)w, 400 };                            /* TME_LEAVE */
+		POINT cen = { 40, 40 };
+		ClientToScreen(w, &cen);
+		SetCursorPos(cen.x, cen.y);                                   /* (la flecha, encima: si no, la deja al momento) */
 		r = _TrackMouseEvent(t);
 		t[1] = 0x40000000; t[2] = 0;                                  /* TME_QUERY */
 		a = _TrackMouseEvent(t);

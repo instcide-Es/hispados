@@ -7778,6 +7778,108 @@ del navegador interno (libcef), que no hacen falta. Lo que sí, todo, en
   HLAVEN y el juego de mentira `HLANTO` con las mismas importaciones que el
   de Carlos: `WIN32 COMPRUEBA` dice «está todo».
 
+### 14 quater sexies. Lo que pedía el instalador de Half-Life de Carlos (INSTALA, rama `pentium-0824`)
+
+*11/12/2026. Carlos pasó por el Asistente de compatibilidad (§14 quinvicies)
+el `SETUP.EXE` de su Half-Life (1.321.984 octetos): «instalador», faltaban 105
+funciones y dos DLL enteras (MSIMG32 y MPR). Lo de cada cosa lleva la marca
+«(INSTALA)».*
+
+| | |
+|---|---|
+| ![La licencia (RichEdit20W) del instalador de Inno Setup 5.6.1, en español](pentium/instala/licencia.png) | ![La carpeta de destino](pentium/instala/carpeta.png) |
+| ![Acabado: «Ejecutar Inno Setup»](pentium/instala/final.png) | ![Inno Setup Compiler, abierto, y en el menú Inicio de Hispa](pentium/instala/menu.png) |
+
+**Qué es.** El `Setup.e32` de **Inno Setup 5.5–5.6 en Unicode** (hecho con
+Delphi 2009, la VCL), puesto con `UseSetupLdr=no` (como en un CD: el
+`SETUP.EXE` y, al lado, `setup-0.bin` y `setup-1.bin`). Se ve por el patrón:
+las 98 funciones que faltaban (y las 5 de MPR y la de MSIMG32) son todas de
+las 486 que importa el `Setup.e32` de la 5.5.9 y de la 5.6.1 (sus listas, sacadas
+de los instaladores oficiales de jrsoftware.org); `TransactNamedPipe` es su
+ayudante de 64 bits, `MPR.DLL` es el árbol de carpetas de «Examinar» y
+`MSIMG32` es `AlphaBlend` (la imagen del asistente). El tamaño no casa con
+ninguno de los dos (le añade el icono y la versión del juego). Con WIN32 1.6,
+**las 486 están**.
+
+**Lo de fondo: las ventanas en Unicode** (`win32/unicode.c`). Un programa de
+Delphi 2009 es Unicode de arriba abajo (`RegisterClassW`, `SendMessageW`,
+`CallWindowProcW`, `DefWindowProcW`) y WIN32.BIN guardaba todo en la 1252 con
+`SendMessageW = SendMessageA`: el título salía con una letra. Ahora, como
+Windows, cada procedimiento es de ANSI o de Unicode (los de dentro, de ANSI;
+los del programa, según con qué se registraron o se pusieron: `RegisterClassW`,
+`SetWindowLongW`...) y, al pasar un mensaje de un lado al otro, se traducen
+los textos que lleva: `WM_SETTEXT`, `WM_GETTEXT`, `WM_CHAR`, `CREATESTRUCT`
+(y el de MDI), `EM_REPLACESEL`/`EM_GETLINE`, `LB_`/`CB_` con textos (también
+en las subclases de Delphi, que crean una clase suya y llaman al
+procedimiento de `LISTBOX` con `CallWindowProcW`). `GetMessageW` da las letras
+en Unicode; `IsWindowUnicode` dice la verdad. Lo que no cabe en la 1252 sale
+como «?» (en español cabe todo).
+
+**La versión de Windows.** Un programa en Unicode no puede correr en un 98:
+a él se le dice **Windows XP SP3** (5.1.2600, NT, `OSVERSIONINFOEX` con su
+service pack); a los demás, el 98 de siempre. Como en Windows, la variable
+`__COMPAT_LAYER` (`WIN98`, `WIN2000`, `WINXPSP3`...) lo cambia. (Inno Setup
+Unicode no corre en «plataforma 1».)
+
+**Lo demás** (todo con la documentación pública; Wine y ReactOS, solo para
+saber cómo se porta Windows):
+
+| Dónde | Qué |
+|---|---|
+| USER32 (`unicode.c`, `rico.c`) | las W de menús (`InsertMenuItemW`...), clases, `FindWindow(Ex)W` (el título sin mayúsculas), `DrawTextExW` (con «...»), `SendMessageTimeoutW`, `SendNotifyMessageW` (un HWND de otro proceso da `ERROR_INVALID_WINDOW_HANDLE` sin leerlo: `m_de_monton`); **los ganchos de verdad** (`WH_CBT`, `WH_GETMESSAGE`, `WH_KEYBOARD`, `WH_MOUSE`, `WH_CALLWNDPROC(RET)`); el teclado (la distribución española: `LoadKeyboardLayoutW`, `GetKeyboardLayoutList`...); **MDI** (`MDICLIENT`, `DefFrameProc`, `DefMDIChildProc`, `CreateMDIWindow`); **RichEdit** (`RichEdit20W/20A`, `RICHEDIT50W`, `RICHEDIT`: un EDIT con `EM_STREAMIN` de texto o RTF, `EM_GETTEXTRANGE`...) |
+| KERNEL32 (`instala.c`) | las W de perfiles, átomos, mutex, carpetas; **los `.INI` sin carpeta** (WIN.INI) van a la carpeta del usuario, como hace Vista con lo que no se puede escribir en la de Windows (aquí, `\WIN32`, de la zona protegida); los calendarios en español; `SetThreadLocale`; OVERLAPPED (acaba al momento, desde su posición) y `GetOverlappedResult`; **las tuberías con nombre no las hay**: `CreateNamedPipe` da `ERROR_NOT_SUPPORTED`, abrir o esperar una, `ERROR_FILE_NOT_FOUND`, y las operaciones con lo que no es una tubería, `ERROR_INVALID_FUNCTION`; `SetDllDirectory`, `SetProcessDEPPolicy`; la línea de órdenes de un programa hasta 511 (el núcleo: `MAX_ARGS`) |
+| ADVAPI32, VERSION, SHFOLDER | las W; **VERSION de verdad**: el recurso de versión del archivo (sin cargarlo), `VerQueryValue` (en A, el texto en su sitio detrás del bloque); las DLL de dentro, en la carpeta del sistema, con versión propia (SHFOLDER 6.0.2900.5512: Inno Setup la mira antes de usarla) |
+| SHELL32 | `ShellExecute(Ex)` con las asociaciones de Hispa (`ASOCIA.TXT`), `SHGetFileInfo`, `ExtractIcon` (de los recursos del disco, sin ejecutar nada), las PIDL (una ruta), `SHGetMalloc`, `SHBrowseForFolder` (un cuadro propio, en español, con su aviso), las carpetas especiales del menú Inicio y demás (`\USUARIOS\<USUARIO>\MENUINIC\PROGRAMA`...) |
+| COMDLG32 | `GetOpenFileNameW`, `GetSaveFileNameW` (el cuadro de siempre) |
+| GDI32, MSIMG32 (`msimg32.c`) | `AlphaBlend` (constante y por punto, premultiplicado), `TransparentBlt`, `GradientFill`; `ExtFloodFill`, `LineDDA`, `GetDCOrgEx`; `AddFontResource` lee el .TTF/.TTC/.FON y apunta sus caras (se dibujan con la letra de siempre); `EnumFontsW` |
+| MPR (`mpr.c`) | sin red de Windows: `ERROR_NO_NETWORK`, y de una unidad que hay, `ERROR_NOT_CONNECTED` |
+| COMCTL32 (`w32/comctl32.c`) | las listas de imágenes rehechas (`DrawEx`, el arrastre, `Read`/`Write` en un IStream), las barras planas, `_TrackMouseEvent`, los mensajes W de la barra de estado y las pestañas |
+| OLE32 (`w32/dx/ole32.c`) y OLEAUT32 (`oleaut32.c`) | GUID y ProgID, IMalloc; **`CLSID_ShellLink`** (`IShellLinkA/W`, `IPersistFile`): el `.LNK` de [MS-SHLLINK] y, si cae en el menú Inicio o el escritorio, un `.MNU` en `\USUARIOS\<USUARIO>\MENU`, que **el menú Inicio de Hispa lee desde la 0.8.24** (`accesos.cas`); SAFEARRAY, `VariantChangeType` (en español), IErrorInfo, objetos activos; las bibliotecas de tipos no se leen (`TYPE_E_CANTLOADLIBRARY`) |
+
+**Paquetes**: `win32` **1.6**; `compat` **1.1.0** (el asistente 1.1: MSIMG32,
+SHFOLDER y RichEdit, con su para qué).
+
+**Pruebas** (la parte 33, `SOLO=win32juegos`): INSK32 e INOLE en la Consola,
+INSVEN (con una letra .TTF de mentira) e INCC en el escritorio; y, si se ha
+bajado (`tests/thirdparty/fetch_inno.sh`: el instalador de Inno Setup 5.6.1
+Unicode, libre, que se instala a sí mismo), **el instalador de punta a punta**
+(abajo).
+
+**De punta a punta** (probado en QEMU, 11/12/2026): el instalador de Inno
+Setup 5.6.1 Unicode (su SetupLdr saca el `Setup.e32` a `C:\is-XXXXX.tmp` y lo
+lanza con `/SL5="..."`): **sin preguntar** (`/VERYSILENT`, en la batería)
+instala en `C:\PRUEBA` sus 30 archivos, los cinco accesos (`.LNK`) en
+`MENUINIC\PROGRAMA\Inno Setup 5`, el de Hispa (`.MNU`) del compilador y la
+clave para desinstalarlo, y su registro dice «Windows version: 5.1.2600 SP3»
+e «Installation process succeeded»; **con el asistente**, en español (elegir
+el idioma, la licencia, la carpeta, el grupo del menú, ISPP, las tareas,
+instalar y «Finalizar», que abre el **Inno Setup Compiler**: otro programa de
+Delphi en Unicode), y el compilador sale en el menú Inicio.
+
+**De compromiso** (dicho claro): Alt+letra (los atajos «&Acepto» de Delphi)
+aún no llega a los controles del asistente: se usa el ratón o el tabulador;
+las casillas de las listas de Inno (`TNewCheckListBox`, de dibujo propio) se
+ven pequeñas; el texto de dentro es de la 1252; las
+bibliotecas de tipos no se leen; `VariantChangeType` desde un objeto y
+`VT_DECIMAL`, no; `SHGetFileInfo` no da la lista de iconos del sistema; las
+barras planas se ven como las normales; RichEdit sin letras ni colores;
+`SetDllDirectory` no cambia dónde se buscan las DLL; el árbol de carpetas
+(`SysTreeView32`, lo de «Examinar» de Inno Setup) aún no está.
+
+**Lo que haría falta para Half-Life (aún no: cuando Carlos pase su `hl.exe`).**
+Con el juego instalado, pasar por el Asistente **la carpeta entera** (`hl.exe`
+y sus DLL: `hw.dll`, `sw.dll`, `cl_dlls\client.dll`, `dlls\hl.dll`,
+`vgui.dll`, `mss32.dll`/`a3dapi.dll`...) y mirar, sobre todo: `OPENGL32.DLL`
+(lo que pide `hw.dll` de OpenGL 1.1 y de `wglGetProcAddress`: HispaGL ya
+tiene 1.1; las extensiones que busca, `GL_ARB_multitexture` y
+`GL_EXT_texture_env_combine`, se dan por `glGetString`), `DDRAW.DLL` y si pide
+**Direct3D** (`D3DIM.DLL`/`D3DIM700.DLL` o `IDirect3D` por `QueryInterface`
+de DirectDraw: aún no lo hay; con `-gl` o `-soft` no hace falta), `DINPUT.DLL`,
+`DSOUND.DLL` (y `EAX`), `WINMM.DLL` (el CD de música), `WSOCK32.DLL` y lo que
+diga de MFC o del CRT. Lo hecho para el Half-Life de Steam (§14 quater
+quater y quinquies) cubre casi todo el motor; lo que falte, saldrá en el
+informe.
+
 ## 14 sexies. La seguridad: la zona protegida, los secretos y los servicios (PROTEGE)
 
 *21/11/2026, rama `pentium-protege`, por la revisión de seguridad de ese día

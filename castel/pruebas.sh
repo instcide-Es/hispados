@@ -5398,6 +5398,7 @@ O=("cd \\JUEGOS" "FALTA" ":pausa 3" "SINDLL" ":pausa 3" "WIN32 COMPRUEBA FALTA.E
    "HLNET /SINRED" ":pausa 5" "cd \\JUEGOS\\JUEGO99" "WIN32 COMPRUEBA C:\\JUEGOS\\JUEGO99" ":pausa 5" "WIN32 COMPRUEBA JUEGO.EXE /CON C:\\JUEGOS\\JUEGO99" ":pausa 5"
    "WIN32 COMPRUEBA JUEGO.EXE /MAQUINA" ":pausa 4" "JUEGO" ":pausa 5"
    "cd \\JUEGOS" "HLAK32" ":pausa 30" "HLASHL" ":pausa 8" "WIN32 COMPRUEBA C:\\JUEGOS\\HLANTO" ":pausa 6"
+   "INSK32" ":pausa 12" "INSK32 /XP" ":pausa 4" "INOLE" ":pausa 10"
    "cd \\PRUEBAS" "K32PRUE" ":pausa 5" "HOLAC" ":pausa 2")
 ESCRIBE=1 DISCO=$J/c.img ARRANQUE=ordenes MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN "${O[@]}" > $J/consola.sal 2>&1
 tr -d '\r' < $J/consola.sal | grep -v '^\[w32\]' > $J/consola.txt
@@ -5524,6 +5525,49 @@ mira "(HL-ANTOLOGÍA) SHELL32: CommandLineToArgvW con las reglas de las comillas
   "^shgetfolderpathw: 0 appdata | 0 C:.WIN32 | 80070057$" "^dragqueryfilew: 0$" "^waveoutw: 0 \[Formato de sonido no admitido.\] \(2\|11\)$" "^ole32: 8007000e 0 suelto 80070057$" "^FIN HLASHL$"
 mira "(HL-ANTOLOGÍA) el juego de mentira con las importaciones del Half-Life 1 «Anthology» (hw, sw, vgui2, vstdlib, tier0, avcodec, SDL2, steamclient, su cargador y hl2): WIN32 COMPRUEBA, está todo" \
   "^SDL2.DLL: DLL$" "^STEAMCLIENT.DLL: DLL$" "^VGUI2.DLL: DLL$" "^En total: 12 archivos; está todo (no falta nada).$"
+# (INSTALA) lo que pedía el instalador de Carlos (Inno Setup 5 en Unicode), sin ventana: INSK32 e INOLE
+mira "(INSTALA) la versión: un programa de consola en ANSI ve el 98; con __COMPAT_LAYER=WINXPSP3, un XP SP3 (GetVersion, GetVersionExW con OSVERSIONINFOEXW)" \
+  "^getversion: 4.10 9x 0 | ex: 4.10 67766222 1 \[ A \] 0.0 0 1$" "^getversion: 5.1 nt 2600 | ex: 5.1 2600 2 \[Service Pack 3\] 3.0 100 1$" "^FIN INSK32 /XP$"
+mira "(INSTALA) KERNEL32 en W: lstrcpynW, los perfiles (el WIN.INI, en la carpeta del usuario), OpenMutexW (con «Global\\»), los átomos, GetWindowsDirectoryW, GetShortPathNameW, GetDiskFreeSpaceW, GetComputerNameW" \
+  "^lstrcpynw: \[Hola\] 1 nulo$" "^privateprofilew: 1 5 0041.00f1.006f.0020.20ac | borrar: 7 \[borrada\]$" "^profilew: 1 5 \[valor\] | seccion_borrada: \[sin\]$" \
+  "^openmutexw: nulo 2 | creado: si abre$" "^globalatomw: si igual 20 00c1.0074$" "^windowsdirectoryw: 8 \[C:.WIN32\] | corto: 9$" \
+  "^shortpathnamew: 20 \[C:.JUEGOS.INSK32.EXE\] | nohay: 0 2$" "^diskfreespacew: 1 512 con_total$" "^computernamew: corto 0 111 pide_mas | 1 su_largo$"
+mira "(INSTALA) KERNEL32: los calendarios (EnumCalendarInfo, en español), SetThreadLocale, OVERLAPPED (al momento, desde su posición, EOF, ERROR_IO_INCOMPLETE) y las tuberías con nombre que no hay (los errores de Windows)" \
+  "^enumcalendarinfow: era 1 1 \[d. C.\] | corta 1 5 \[dd/MM/yyyy\] | dia1 1 \[lunes\] | malo 0 1004 | a 1 \[diciembre\] | twodigit 2 2049$" \
+  "^setthreadlocale: 1 0409 | malo 0 87 | vuelve 0c0a$" "^overlapped_escribe: 1 0 1 5 | lee 1 4 \[89AB\] | fin 0 38 0 38 | pendiente 0 996$" \
+  "^namedpipe: invalido 50 | nombre_malo: invalido 123 | transact: 0 1 | setstate: 0 6 | wait: 0 2 | call: 0 2$"
+mira "(INSTALA) ADVAPI32 en W; VERSION de verdad (su recurso, en W y en A; lo que no lo tiene o no existe; las DLL de dentro en la carpeta del sistema, SHFOLDER 6.0.2900.5512 y su SHGetFolderPathW); MPR sin red de Windows" \
+  "^lookupprivilegevaluew: 1 19 | getusernamew: corto 0 122 pide_mas | 1 con_el_0$" \
+  "^versioninfo: tam 1 | fija feef04bd 00010002 00030004 52 | traduccion 0c0a 04b0 4 | texto \[Prueba del instalador\] 22 | nohay 0 1813$" \
+  "^versioninfo_a: \[Hispa-Pentium\] 14 \[1.2.3.4\] | sin_recurso: 0 1813 | nohay: 0 2$" \
+  "^shfolder: 1 00060000 0b541588 | kernel32 00050001 0a281588 | fuera_del_sistema 0 2 | loadlibrary si SHGetFolderPathW | programas 0 existe$" \
+  "^wnetgetconnectionw: 2250 | nohay 1200 | universal 2250 | openenum 1222 algo | enum 6 5 | close 6$"
+mira "(INSTALA) SHELL32: las PIDL, SHGetMalloc, ShellExecuteExW (un hijo con su código), sin asociación, SHGetFileInfoW, ExtractIconW (de los recursos del disco)" \
+  "^pidl: 0 1 con_ruta | shgetmalloc 0 alloc su_tam$" "^shellexecuteexw: 1 inst proceso 7 | nohay 2 | sin_asociacion 31 | verbo 31$" \
+  "^shgetfileinfow: 1 \[INSK32.EXE\] \[Aplicaci.n\] 40000034 | carpeta 1 \[Carpeta de archivos\] | atributos 1 \[Documento de texto\] | nohay 0 | icono 1 si$" \
+  "^extracticonw: 1 icono | otro nulo | sin_iconos 0 | texto 1$" "^FIN INSK32$"
+mira "(INSTALA) OLE32: los GUID en texto, los ProgID del registro (HKCR), lo que no hace nada, IMalloc" \
+  "^clsidfromstring: 00000000 1 | mal: 800401f3 800401f3 | nulo: 00000000 1$" "^stringfromclsid: 00000000 {1CF2B120-547D-101B-8E65-08002B2BD119} | guid2: 39 {00021401-0000-0000-C000-000000000046} 0$" \
+  "^iidfromstring: 00000000 1 | mal: 80070057 | isequalguid: 1 0$" "^clsidfromprogid: 00000000 12345678 f0 | nohay: 800401f3 | por_clsidfromstring: 00000000 1 | progidfromclsid: 00000000 Hispa.Prueba.1 80040154$" \
+  "^cofreeunused: si | codisconnect: 00000000 80070057$" "^cogetmalloc: 00000000 pide 1 1 | otro_contexto: 80070057$"
+mira "(INSTALA) el acceso directo: CLSID_ShellLink (IShellLinkW, IShellLinkA, IPersistFile), el .LNK de [MS-SHLLINK], leerlo de vuelta y el .MNU de Hispa en la carpeta del usuario" \
+  "^cocreateinstance: 00000000 objeto | otra_clase: 80040154 | fabrica: 00000000 00000000 objeto$" \
+  "^shelllinkw: 00000000 C:.PROGRAMAS.HOLA.HOLA.EXE | args: /saluda \"a todos\" | icono: C:.PROGRAMAS.HOLA.HOLA.EXE 2 | tecla: 0648 | mostrar: 7$" \
+  "^shelllinka: 00000000 C:.PROGRAMAS.HOLA.HOLA.EXE | desc: Hola, programa de prueba | dir: C:.PROGRAMAS.HOLA$" "^programas: 00000000 " \
+  "^persistfile: 00000000 classid: 1 | sucio: 0 | save: 00000000 | sucio: 1 | curfile: 00000000 el_suyo$" "^lnk: 329 4c 1 000000f6 | ruta: C:.PROGRAMAS.HOLA.HOLA.EXE | nombre: 24 Ho$" \
+  "^load: 00000000 C:.PROGRAMAS.HOLA.HOLA.EXE | /saluda \"a todos\" | Hola, programa de prueba | 2 0648 7 | nohay: 80030002$" \
+  "^mnu: hay | nombre=Hola | programa=.PROGRAMAS.HOLA.HOLA.EXE | argumentos=/saluda \"a todos\" | escritorio=no | tipo=Programas de Windows | lnk=el_suyo$"
+mira "(INSTALA) OLEAUT32: SAFEARRAY (dos dimensiones, por columnas, cotas, bloqueos, copia, Redim; de BSTR, VARIANT e interfaces; un VARIANT con la matriz)" \
+  "^safearray: si 2 4 | dim1: 1 3 | dim2: -2 1 | dim3: 8002000b | vt: 3$" "^elementos: 21 10 | fuera: 8002000b | access: 8 1 | destroy_bloqueado: 8002000d | unlock_de_mas: 8000ffff | copia: 30 | redim: 00000000 5 6 9 | destroy: 00000000 00000000$" \
+  "^bstr: hola 4 copia | vacio: nulo | variant: 8 dentro | variant_matriz: 00000000 copia 00000000 00000000$" "^unknown: 2 3 1 | malo: nulo$"
+mira "(INSTALA) OLEAUT32: VariantChangeType (en español, al par, desbordes), las fechas, VariantCopyInd" \
+  "^changetype: bstr_r8 00000000 12345 | i4 00000000 1234 | i2_desborda 8002000a | no_numero 80020005 | r8_i4 00000000 2 | r8_bstr 00000000 2,5 -0,000125 | i4_bstr -42 | ui1_desborda 8002000a | bool 00000000 -1 True Falso$" \
+  "^fecha: 11/12/2026 18:00:00 | 00000000 32707 | null: 80020005 | empty: 00000000 3 0 | cy: 12,3456 | objeto: 80020005$" \
+  "^copyind: 00000000 3 77 | 8 por referencia copia | variant: 5 3 | en_si: 00000000 3 77 | changetype_byref: 00000000 77$"
+mira "(INSTALA) OLEAUT32: IErrorInfo, los objetos activos y las bibliotecas de tipos (sin lector: TYPE_E_CANTLOADLIBRARY)" \
+  "^errorinfo: 00000000 si | set: 00000000 | get: 00000000 1 No se puede copiar Instalador 42 | suelto: 0 | otra_vez: 00000001 nulo | reservado: 80070057$" \
+  "^activeobject: 800401e3 | register: 00000000 1 2 | get: 00000000 el_suyo 3 | revoke: 00000000 1 80070057 | ya_no: 800401e3$" \
+  "^loadtypelib: 80029c4a nulo | existe: 80029c4a | ex: 80029c4a | register_nulo: 80070057 | query: 8002801d | loadreg: 8002801d | unregister: 8002801d | apuntada: 00000000 C:.PROGRAMAS.HOLA.HOLA.TLB 80029c4a | quitada: 00000000 8002801d$" "^FIN INOLE$"
 mira "y lo de antes sigue igual (K32PRUE y HOLAC, con los hilos y el cerrojo grande)" "^tls: si 1234$" "^interlocked: 6 6 10 20$" "^FIN K32PRUE$" "^Primo 100: 541$"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en toda esa sesión, ni una excepción ni una queja del núcleo (las de SEH las recoge el programa)"
 else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
@@ -5532,7 +5576,8 @@ cp $J/d.img $J/v.img
 M=(); for _ in 1 2 3 4 5 6 7 8 9; do M+=(":monitor mouse_move 100 0"); done
 CAPTURAS=$G ESCRIBE=1 DISCO=$J/v.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
   ":escribe \\JUEGOS\\JUEGOV" ":tecla ret" ":pausa 5" "${M[@]}" ":pausa 3" "${M[@]}" ":pausa 6" \
-  ":escribe \\JUEGOS\\HLVEN" ":tecla ret" ":pausa 8" ":escribe \\JUEGOS\\HLAVEN" ":tecla ret" ":pausa 4" "${M[@]}" ":pausa 22" > $J/juegov.sal 2>&1
+  ":escribe \\JUEGOS\\HLVEN" ":tecla ret" ":pausa 8" ":escribe \\JUEGOS\\HLAVEN" ":tecla ret" ":pausa 4" "${M[@]}" ":pausa 22" \
+  ":escribe \\JUEGOS\\INSVEN" ":tecla ret" ":pausa 40" ":escribe \\JUEGOS\\INCC" ":tecla ret" ":pausa 15" > $J/juegov.sal 2>&1   # (INSTALA) INSVEN e INCC
 mtype -i $J/v.img ::JUEGOS/JUEGOV.TXT 2>/dev/null | tr -d '\r' > $J/juegov.txt
 S=$J/juegov.txt
 mira "GetVersionEx (4.10), QueryPerformanceCounter y timeGetTime a su paso (Sleep(100): 100 ms), timeBeginPeriod" "^version: 4.10 1$" "^timebeginperiod: 0$" "^qpc: mhz sube$" "^sleep100: bien bien$"
@@ -5554,9 +5599,79 @@ mira "(HL-ANTOLOGÍA) la entrada en crudo: RegisterRawInputDevices y WM_INPUT co
   "^rawinput_registro: 1 0 87$" "^rawinput: llegan a_la_derecha 0$" "^rawinput_datos: 0 16 | -1 87 | -1 6 | -1 122$"
 mira "(HL-ANTOLOGÍA) TrackMouseEvent (WM_MOUSEHOVER con el ratón quieto y WM_MOUSELEAVE al salir), arrastrar y soltar de OLE32 (con OleInitialize), los avisos de aparatos, DwmGetWindowAttribute, UnregisterClassW" \
   "^trackmouseevent: 1 hover leave | query: 1 0$" "^dragdrop: 0 80040101 0 80040100 refs 0$" "^devicenotification: si 1$" "^dwm: 0 su_rectangulo$" "^unregisterclassw: 1 0 1411$" "^FIN HLAVEN$"
+# (INSTALA) las ventanas en Unicode y lo de USER32, GDI32, MSIMG32, COMDLG32, SHELL32 y COMCTL32 del instalador de Carlos
+mtype -i $J/v.img ::JUEGOS/INSVEN.TXT 2>/dev/null | tr -d '\r' > $J/insven.txt
+S=$J/insven.txt
+mira "(INSTALA) un programa en Unicode ve un XP SP3; su ventana de Unicode (CREATESTRUCTW con su título), WH_CBT (HCBT_CREATEWND; y que no la deje crear)" \
+  "^version: 5.1 nt 2600 | ex: 5.1 2600 2 \[Service Pack 3\] 3 100 1$" \
+  "^ventana: si 1 1 \[0049.006e.0073.0074.0061.006c.0061.0063.0069.00f3.006e.0020.2013.0020.0050.0072.0075.0065.0062.0061.0020.20ac\]$" "^cbt: 1 la_ventana$" "^cbt_no: nulo 1$"
+mira "(INSTALA) los textos entre ANSI y Unicode: WM_SETTEXT y WM_GETTEXT (por la W y por la A), WM_CHAR (PostMessageW, GetMessageW, de la A), un EDIT subclasificado por SetWindowLongW (EM_REPLACESEL, EM_GETLINE)" \
+  "^settextw: 1 \[0053.0065.00f1.0061.006c.0020.20ac\] | gettextw: 7 \[0053.0065.00f1.0061.006c.0020.20ac\] | gettexta: 7 f1 80$" "^settexta: \[004d.0061.00f1.0061.006e.0061.0020\]$" \
+  "^wm_char: 20ac 20ac | desde_a: 00f1$" "^edit: 0 1 | settext \[0041.00f1.006f.0020.00f1.0061.006e.0064.00fa\] \[f1 f1\] | replacesel 11 \[0020.20ac\] | getline 11 00f1$"
+mira "(INSTALA) una clase propia sobre LISTBOX (GetClassInfoW y CallWindowProcW, como Delphi): LB_ADDSTRING, LB_GETTEXT, LB_FINDSTRINGEXACT, y por la A; los menús en W" \
+  "^lista: 1 pasan 9 9 \[0053.0065.0067.0075.006e.0064.0061.0020.20ac\] | find 0 | a \[20\]$" \
+  "^menuw: 1 1 2 | string 7 \[0026.0041.0062.0072.0069.0072.2026\] | iteminfo 1 6 \[0026.0053.0065.00f1.0061.006c\] | setitem \[004f.0074.0072.006f.0020.20ac\] | largo 6$"
+mira "(INSTALA) las clases en W, SendMessageTimeoutW y SendNotifyMessageW (un HWND de otro proceso: ERROR_INVALID_WINDOW_HANDLE, sin leerlo), RegisterClipboardFormatW, FindWindowW (sin mayúsculas), DrawTextExW (con «...»)" \
+  "^classlongw: 6 6 16 | wndproc el_suyo | timeout 1 8 | ajena 0 1400 | notify 1 0 1400$" "^clipboardformatw: igual$" "^findwindoww: la_ventana sin_mayusculas nulo | ex el_edit la_lista$" \
+  "^charnextw: 1 1$" "^drawtextexw: 32 32 | elipsis \[Un text...\]$"
+mira "(INSTALA) el teclado (la distribución española), los ganchos (WH_GETMESSAGE, WH_KEYBOARD, quitarlos), el MDI (MDICLIENT, DefFrameProcW, CreateMDIWindowW, DefMDIChildProcW), RichEdit20W (EM_STREAMIN con RTF, EM_GETTEXTRANGE)" \
+  "^teclado: 0c0a0c0a \[0000040A\] 1 0c0a0c0a 0c0a0c0a | intro \[Intro\] \[A\]$" "^ganchos: msg 1 tecla 1 | quitar 1 0 1404$" \
+  "^mdi: cliente llena_el_marco | hija si 1 activa \[0048.0069.006a.0061.0020.00f1\] | cerrar cerrada$" "rango 2 \[de\] | eventmask 0 1$"
+mira "(INSTALA) MSIMG32 (AlphaBlend constante y por punto, TransparentBlt, GradientFill en rectángulo y triángulo) y GDI32 (ExtFloodFill, LineDDA, GetDCOrgEx, GetTextExtentPointW, las letras de un .TTF)" \
+  "^alphablend: 1 80007f 0000ff | por_punto 1 40007f | fuera 0 87$" "^transparentblt: 1 ff0000 00ff00$" \
+  "^gradientfill: 1 000000 7f7f7f efefef | v 000000 efefef | triangulo 1 0f0fdf 808080 | malo 0 87$" \
+  "^extfloodfill: 1 0000ff 000000 ffffff | superficie 1 0000ff 0000ff | en_el_borde 0$" "^linedda: 10 8$" "^getdcorgex: lo_de_dentro | memoria 0 0$" \
+  "^textextentpointw: mide mas_largo$" "^addfontresourcew: 1 1 1 | quitar 1 0 0 | no_es_letra 0$"
+mira "(INSTALA) GetOpenFileNameW y SHBrowseForFolderW (con su aviso BFFM_INITIALIZED y BFFM_SETSELECTIONW), contestados por un temporizador" \
+  "^getopenfilenamew: 1 1 \[C:.JUEGOS.INSK32.EXE\] \[INSK32.EXE\] 10 17$" "^shbrowseforfolderw: pidl 1 77 \[C:.JUEGOS\] \[JUEGOS\]$" "^FIN INSVEN$"
+mtype -i $J/v.img ::JUEGOS/INCC.TXT 2>/dev/null | tr -d '\r' > $J/incc.txt
+S=$J/incc.txt
+mira "(INSTALA) COMCTL32, las barras planas (FlatSB_* sobre las de USER32, sus propiedades por ventana) y _TrackMouseEvent (la de USER32)" \
+  "^flatsb: 1 0 40 | info: 55 1 0 100 10 55 | user32: 55 | range: 0 100$" "^flatsb_prop: 1 123456 como_el_sistema | winstyle: 0 con_vscroll | sin_iniciar: 0 | show: 1 1 | uninitialize: 0 1$" \
+  "^trackmouseevent: 1 1 leave la_ventana | malo: 0 87$"
+mira "(INSTALA) COMCTL32, las listas de imágenes: el color de fondo, SetImageCount, DrawEx (transparente, fondo, el de la lista, la máscara, la mezcla al 50 %, un trozo), GetImageInfo, Copy, Merge, Duplicate, ReplaceIcon" \
+  "^imagelist: si 0 2 | bkcolor: ffffffff ffffffff 00ff00 | setimagecount: 1 5 2$" \
+  "^drawex_transparente: 1 ffffff 0000ff | fondo: 00ffff 0000ff | el_de_la_lista: 00ff00 | mascara: ffffff 000000 | blend50: 7f007f ffffff | trozo: ff0000 ffffff$" \
+  "^imageinfo: 1 16 0 32 16 con_mapas | copy_swap: 1 ff0000 | merge: 20 20 ffffff 0000ff ff0000 | duplicate: 2 00ff00 | replaceicon: 0 1$"
+mira "(INSTALA) COMCTL32, ImageList_Write y ImageList_Read en un IStream (el formato «IL» de Windows) y SetIconSize (las quita)" \
+  "^imagelist_write: 1 3344 IL 0101 | read: si 2 16x16 00ff00 3344 | puntos: ffffff 0000ff ff0000$" "^imagelist_read_malo: nulo$" "^seticonsize: 1 0 24x24$"
+mira "(INSTALA) COMCTL32, arrastrar una imagen por la ventana (pinta con su punto caliente, repone el fondo al moverla, esconderla y salir)" \
+  "^drag: 1 1 0000ff ffffff | getdragimage: si 50 50 2 3 | dragmove: 1 ffffff 0000ff | shownolock: ffffff 0000ff | dragleave: 1 ffffff | enddrag: nulo$"
+mira "(INSTALA) COMCTL32, los mensajes en Unicode de la barra de estado y de las pestañas (ñ y €, ida y vuelta)" \
+  "^statusw: si \[Listo\] | settextw: 1 9 0061 20ac 80$" "^tabw: 0 1 \[Pesta" "\] 00f1 | setitemw: 1 \[Otra\] | corto: \[Ot\]$" "^FIN INCC$"
 S=$J/juegov.sal
 if ! grep -q "excepción\|\*\*\*" $S; then ok "JUEGOV: ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
+# (INSTALA) el instalador de punta a punta: el de Inno Setup 5.6.1 Unicode (libre:
+# se instala a sí mismo), si se ha bajado (tests/thirdparty/fetch_inno.sh). Su
+# SetupLdr saca el Setup.e32 de Delphi 2009 (lo mismo que el SETUP.EXE de Carlos)
+# a C:\is-XXXXX.tmp y lo lanza con /SL5="..." (la línea de órdenes, más de 128);
+# sin preguntar (/VERYSILENT), a C:\PRUEBA: los archivos, los accesos del menú
+# Inicio (.LNK) y los de Hispa (.MNU), y la clave para desinstalarlo
+INNO=$AQUI/../tests/thirdparty/dl/inno/innosetup-5.6.1-unicode.exe
+if [ -f $INNO ]; then
+  cp $J/d.img $J/e.img
+  mcopy -o -i $J/e.img $INNO ::JUEGOS/ISETUP.EXE
+  ESCRIBE=1 DISCO=$J/e.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
+    ":escribe \\JUEGOS\\ISETUP.EXE /SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=C:\\PRUEBA /MERGETASKS=!fileassoc /LOG=C:\\PRUEBA.LOG" ":tecla ret" ":pausa 90" > $J/inno.sal 2>&1
+  mtype -i $J/e.img ::PRUEBA.LOG 2>/dev/null | tr -d '\r' > $J/inno.log
+  S=$J/inno.log
+  mira "(INSTALA) el instalador de Inno Setup 5.6.1 Unicode (SetupLdr y su Setup.e32 de Delphi 2009), sin preguntar: un XP SP3, los archivos, los accesos del menú Inicio y la clave para desinstalarlo" \
+    "Windows version: 5.1.2600 SP3" "Dest filename: C:.PRUEBA.Compil32.exe" "Dest filename: C:.USUARIOS.USUARIO.MENUINIC.PROGRAMA.Inno Setup 5.Inno Setup Compiler.lnk" \
+    "Successfully created the icon." "Creating new uninstall key: HKEY_LOCAL_MACHINE.Software.Microsoft.Windows.CurrentVersion.Uninstall.Inno Setup 5_is1" "Installation process succeeded."
+  if ! grep -q "Exception message\|Error\|failed" $S; then ok "(INSTALA) y sin una excepción ni un error en su registro"; else ko "(INSTALA) el registro del instalador dice: $(grep "Exception\|Error\|failed" $S | head -3 | tr '\n' ' ')"; fi
+  mtype -i $J/e.img ::PRUEBA/Compil32.exe 2>/dev/null | head -c 2 > $J/inno.mz
+  if [ "$(cat $J/inno.mz)" = MZ ] && mdir -i $J/e.img ::PRUEBA/unins000.exe > /dev/null 2>&1; then ok "(INSTALA) C:\\PRUEBA\\Compil32.exe y su desinstalador (unins000.exe), en el disco"; else ko "(INSTALA) no están C:\\PRUEBA\\Compil32.exe o unins000.exe"; fi
+  for f in $(mdir -b -i $J/e.img ::USUARIOS/USUARIO/MENU 2>/dev/null | grep -i '\.MNU$'); do mtype -i $J/e.img "$f"; done | tr -d '\r' > $J/inno.mnu
+  S=$J/inno.mnu
+  mira "(INSTALA) el acceso de Hispa del programa (\\USUARIOS\\USUARIO\\MENU, el .MNU que lee el menú Inicio), sin los de documentos ni carpetas" \
+    "^nombre=Inno Setup Compiler$" "^programa=.PRUEBA.Compil32.exe$" "^tipo=Programas de Windows$"
+  if [ "$(grep -c '^nombre=' $S)" = 1 ]; then ok "(INSTALA) y solo ese (los otros cuatro son un .CHM, una carpeta y dos .HTM: se quedan en su .LNK)"; else ko "(INSTALA) .MNU: $(grep '^nombre=' $S | tr '\n' ' ')"; fi
+  if mtype -i $J/e.img ::USUARIOS/EQUIPO.REG 2>/dev/null | grep -q 'Uninstall.Inno Setup 5_is1'; then ok "(INSTALA) la clave para desinstalarlo, en \\USUARIOS\\EQUIPO.REG (HKLM)"; else ko "(INSTALA) no está la clave de desinstalar en EQUIPO.REG"; fi
+  if ! grep -q "excepción\|\*\*\*" $J/inno.sal; then ok "(INSTALA) ni una excepción ni una queja del núcleo"; else ko "(INSTALA) el núcleo se ha quejado: $(grep "excepción\|\*\*\*" $J/inno.sal | head -2 | tr '\n' ' ')"; fi
+else
+  echo "  (sin el instalador de Inno Setup: tests/thirdparty/fetch_inno.sh)"
+fi
 # 3. UDP: cliente (contra el eco de aquí) y servidor (en el 27015, llevado desde fuera)
 mkdir -p $J/eco
 FU=$((20000 + RANDOM % 20000))
