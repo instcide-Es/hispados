@@ -70,6 +70,12 @@ módulo Hiddesc
         t_cuenta_bit, t_cuenta_bits: nat32      ; Contact Count (0D:54); 0 bits: no lo tiene
         t_largo: nat32                  ; los octetos de ese informe (sin el identificador)
         t_botón_bit, t_n_botones: nat32 ; (TABLETA-4) los botones de ese informe (un touchpad de precisión: el botón de debajo); 0 botones: ninguno
+        ; (TABLETA-USB, 0.8.24) un puntero ABSOLUTO con botones y sin «tocando»:
+        ; la «Tableta USB» de VirtualBox (la que pone por omisión) y la
+        ; usb-tablet de QEMU. Sus X e Y, en los t_x_... y t_y_...; sus
+        ; botones, en t_botón_bit y t_n_botones; su rueda (relativa), aquí
+        tableta: bool
+        t_rueda_bit, t_rueda_bits: nat32
         malo: bool                      ; el descriptor se acaba a medias o lleva algo que no se entiende
     fin
 
@@ -428,11 +434,16 @@ módulo Hiddesc
                 fin
             fin
         fin
-        ; (TABLETA) sin «tocando»: el primer botón, si se ha pedido
-        si absoluto_con_botón y no d.táctil entonces
+        ; (TABLETA-USB, 0.8.24) sin «tocando»: el primer informe con botones y
+        ; X e Y absolutos es una tableta (un ratón absoluto: la flecha va
+        ; adonde dice). Antes solo se buscaba con «tabletausb» y no había
+        ; quien la usara de otra manera: la Tableta USB de VirtualBox se
+        ; quedaba sin controlador y, como VirtualBox le manda el ratón en
+        ; cuanto se configura, la flecha no se movía
+        si no d.táctil entonces
             para k desde 0 hasta n_ids hacer
-                si k < n_ids y no d.táctil y botón_bit[k] <> 0xFFFF y ax_b[k] <> 0xFFFF y ay_b[k] <> 0xFFFF entonces
-                    d.táctil := cierto
+                si k < n_ids y no d.tableta y botón_bit[k] <> 0xFFFF y ax_b[k] <> 0xFFFF y ay_b[k] <> 0xFFFF entonces
+                    d.tableta := cierto
                     d.t_id := ids[k]
                     d.t_toque_bit := botón_bit[k]
                     d.t_x_bit := ax_b[k]
@@ -446,7 +457,19 @@ módulo Hiddesc
                     d.t_cuenta_bit := 0
                     d.t_cuenta_bits := 0
                     d.t_largo := (bits_ent[k] + 7) >> 3
+                    d.t_botón_bit := botón_bit[k]
+                    d.t_n_botones := botón_n[k]
+                    d.t_rueda_bit := rueda_b[k]
+                    d.t_rueda_bits := rueda_n[k]
                 fin
+            fin
+            ; (TABLETA) con «tabletausb» (las pruebas del modo tableta), como
+            ; una pantalla táctil: el primer botón es tocar
+            si absoluto_con_botón y d.tableta entonces
+                d.táctil := cierto
+                d.tableta := falso
+                d.t_botón_bit := 0              ; (como antes de la 0.8.24)
+                d.t_n_botones := 0
             fin
         fin
         devolver d.ratón
@@ -577,6 +600,34 @@ módulo Hiddesc
         si yy > d.t_y_máx entonces yy := d.t_y_máx fin
         dedos := 0xFFFFFFFF
         si d.t_cuenta_bits <> 0 y (d.t_cuenta_bit + d.t_cuenta_bits + 7) >> 3 <= n entonces dedos := campo_n(p, d.t_cuenta_bit, d.t_cuenta_bits) fin
+        devolver cierto
+    fin
+
+    ; (TABLETA-USB, 0.8.24) un informe de la tableta (p, n octetos, con su
+    ; identificador si lo lleva): dónde (ya entre su mínimo y su máximo), los
+    ; botones (los tres primeros) y la rueda. Falso si no es el suyo o viene
+    ; corto
+    público función lee_tableta(ref d: Diseño, p: puntero a byte, n: nat32, ref x: nat32, ref yy: nat32, ref botones: nat32, ref rueda: ent32): bool
+        variable nb: nat32
+        si no d.tableta entonces devolver falso fin
+        si d.con_id entonces
+            si n = 0 o p[0] <> d.t_id entonces devolver falso fin
+            p := p + 1
+            n := n - 1
+        fin
+        si (d.t_x_bit + d.t_x_bits + 7) >> 3 > n o (d.t_y_bit + d.t_y_bits + 7) >> 3 > n entonces devolver falso fin
+        x := campo_n(p, d.t_x_bit, d.t_x_bits)
+        yy := campo_n(p, d.t_y_bit, d.t_y_bits)
+        si x < d.t_x_mín entonces x := d.t_x_mín fin
+        si x > d.t_x_máx entonces x := d.t_x_máx fin
+        si yy < d.t_y_mín entonces yy := d.t_y_mín fin
+        si yy > d.t_y_máx entonces yy := d.t_y_máx fin
+        botones := 0
+        nb := d.t_n_botones
+        si nb > 3 entonces nb := 3 fin
+        si nb <> 0 y (d.t_botón_bit + nb + 7) >> 3 <= n entonces botones := campo_n(p, d.t_botón_bit, nb) fin
+        rueda := 0
+        si d.t_rueda_bits <> 0 y (d.t_rueda_bit + d.t_rueda_bits + 7) >> 3 <= n entonces rueda := campo(p, d.t_rueda_bit, d.t_rueda_bits) fin
         devolver cierto
     fin
 

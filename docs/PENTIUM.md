@@ -16429,6 +16429,54 @@ el VPS, además: dispositivos 115/0, informe 87/0, red 86/0. Los seis arranques
 de los medios (CD y memoria; BIOS, UEFI de 64 y de 32) llegan al escritorio y
 el teclado español de la memoria del Acer va (ñ, \ y @).
 
+## 14 sexquadragies. El ratón en VirtualBox: la Tableta USB (rama pentium-0824, 11/12/2026, «(TABLETA-USB)»)
+
+**El fallo** (Carlos, 11/12/2026): «Hispa-Pentium en VirtualBox: el ratón ha
+dejado de funcionar» tras actualizar a la 0.8.23; con «Ratón PS/2» en
+VirtualBox › Configuración › Sistema › Dispositivo apuntador, funciona.
+
+**La causa.** VirtualBox pone por omisión la **«Tableta USB»** (80EE:0021): un
+ratón **absoluto** (interfaz HID 3/0/0, sin protocolo de arranque; su informe,
+8 octetos: botones, rueda, rueda horizontal, relleno, X e Y de 16 bits de 0 a
+7FFFh; `UsbMouse.cpp`). En cuanto el sistema la **configura**
+(SET_CONFIGURATION, lo de enumerar), VirtualBox le manda el ratón a ella
+(`pfnReportModes` con lo absoluto) y el PS/2 no recibe nada. `usbhid.cas` la
+enumeraba y la dejaba sin controlador (ni teclado, ni ratón relativo, ni
+mando; el Administrador de dispositivos la daba «SIN CONTROLADOR»): la flecha
+no se movía. No es de la 0.8.23: la 0.8.22 hace exactamente lo mismo con la
+tableta (comprobado en QEMU con las dos ISO: movimientos absolutos, nada). En
+QEMU no se veía porque su usb-tablet solo se queda con el ratón cuando el
+sistema la lee, y las pruebas movían el ratón PS/2 (`mouse_move`). La rama
+`tableta-usb` (8877c99c, 25/11) lo intentó y nunca se juntó.
+
+**El arreglo.**
+- `hiddesc.cas`: el primer informe con botones y X e Y **absolutos** y sin
+  «tocando» es una **tableta** (`d.tableta`, con su mínimo y su máximo, sus
+  botones y su rueda relativa); `lee_tableta` lo saca de cada informe. Con
+  `tabletausb` (las pruebas del modo tableta) sigue siendo una pantalla táctil.
+- `usbhid.cas`: una interfaz HID de protocolo 0 que no es mando y es tableta,
+  **un ratón** (cuenta en `ratones`, `hay_ratón_usb`; el Administrador la da
+  «ratón»): `informe_tableta` (los 3 primeros, al registro: «usb: la tableta
+  (aparato N) dice: x, y, botones, rueda»).
+- `raton.cas`: `ratón_tableta` lleva la flecha al punto (sin la velocidad del
+  Panel), con los botones del ratón (los del zurdo, cambiados) y la flecha a
+  la vista.
+- `sintableta` en la línea del cargador: como antes (la reserva; y las pruebas
+  del Administrador de dispositivos y del informe, que usan la tableta como
+  lo que no tiene controlador).
+
+**Las pruebas** (la 77, `SOLO=vbox`, `pruebas_vbox.sh`): la Tableta USB de
+VirtualBox con su descriptor de verdad (`tests/tools/usbmando.py`, perfil
+`vbox`, por usb-redir; contesta STALL a las peticiones de la clase HID, como
+la de verdad) y la usb-tablet de QEMU en OHCI, EHCI y xHCI: solo por la
+tableta (QMP, sin el ratón PS/2), el botón secundario en (300, 200) saca el
+menú del tapiz **ahí**. Con el núcleo de la 0.8.23, 5 fallos. `probar.sh`
+gana `:dobletab` y `:clicdtab` (solo por la tableta) y, con una usb-tablet
+que el núcleo lleva, cada orden del ratón la lleva también al punto (QEMU le
+da a ella los botones); `maquina` (las partes 16 y 17, el CD «como
+VirtualBox») hace lo mismo con la medida de la pantalla que dice el puerto
+serie.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

@@ -52,6 +52,7 @@ módulo Usbhid
         táctil: bool                            ; (TABLETA) una pantalla táctil USB (o la tableta de QEMU con «tabletausb»)
         seguidos: nat32                         ; (TABLETA-3) los fallos de su tubería desde la última lectura buena
         ptp: bool                               ; (TABLETA-4) un touchpad de precisión: sus dedos (el modo de entrada a 3)
+        tableta: bool                           ; (TABLETA-USB, 0.8.24) un ratón absoluto (la Tableta USB de VirtualBox, la usb-tablet de QEMU)
         de_ptp, de_ratón: nat32                 ; (TABLETA-4) los informes de cada clase que han llegado
         seg, en_seg, máx_seg: nat32             ; (TABLETA-4) los de los dedos en el segundo de ahora y los más en uno
         ; (TECLADO-INFORMES) el teclado por su descriptor de informe (los receptores inalámbricos)
@@ -826,6 +827,29 @@ módulo Usbhid
         toque_de_fuera_n(x, mx, yy, my, tocando, dedos)       ; (TOUCHPAD-TÁCTIL) con los dedos
     fin
 
+    ; (TABLETA-USB, 0.8.24) un informe de la tableta: la flecha, adonde dice
+    ; (de su mínimo a su máximo), los botones y la rueda. Los 3 primeros que
+    ; se mueven, al registro
+    función informe_tableta(ref h: Hid, p: puntero a byte, n: nat32)
+        variable x, yy, b: nat32
+        variable r: ent32
+        variable d: arreglo [5] de nat32
+        si no lee_tableta(h.dis, p, n, x, yy, b, r) entonces devolver fin
+        x := x - h.dis.t_x_mín
+        yy := yy - h.dis.t_y_mín
+        si (h.movidos yb 0xFF) < 3 entonces
+            h.movidos := h.movidos + 1
+            d[0] := h.aparato
+            d[1] := x
+            d[2] := yy
+            d[3] := b
+            d[4] := nat32(r)
+            apunta("usb: la tableta (aparato %u) dice: x %u, y %u, botones %u, rueda %d\n", d)
+        fin
+        ratón_tableta(x, h.dis.t_x_máx - h.dis.t_x_mín, yy, h.dis.t_y_máx - h.dis.t_y_mín, b)
+        si r <> 0 y r > -16 y r < 16 entonces ruedado(r) fin
+    fin
+
     función informe_ratón(ref h: Hid, p: puntero a byte, n: nat32)
         variable b: nat32
         variable d: arreglo [5] de nat32
@@ -1106,6 +1130,22 @@ módulo Usbhid
                 apunta2("usb: pantalla táctil (aparato %u, %04X): tocar es un clic, mantener el secundario y arrastrar con el dedo\n", a, aparatos[a].producto)
             sino si prepara_mando(n, a) entonces
                 ; (el mando, ya preparado)
+            sino si hids[n].dis.tableta y palabra_del_cargador("sintableta") = nulo entonces
+                ; (TABLETA-USB, 0.8.24) un ratón ABSOLUTO: la «Tableta USB» de
+                ; VirtualBox (la que pone por omisión) y la usb-tablet de QEMU.
+                ; Hasta la 0.8.23 no se atendía: VirtualBox le manda el ratón en
+                ; cuanto se configura (SET_CONFIGURATION, lo de enumerar) y el
+                ; PS/2 se quedaba sin nada: la flecha no se movía. Con
+                ; «sintableta» en la línea del cargador, como antes (sin
+                ; controlador: la reserva, y las pruebas del Administrador de
+                ; dispositivos, que la usan como lo que no tiene controlador)
+                hids[n].tableta := cierto
+                d[0] := a
+                d[1] := hids[n].dis.t_x_máx
+                d[2] := hids[n].dis.t_y_máx
+                d[3] := hids[n].dis.t_n_botones
+                apunta("usb: tableta (aparato %u): un ratón absoluto, X hasta %u e Y hasta %u, %u botones", d)
+                apunta1(", rueda de %u bits: la flecha va adonde dice\n", hids[n].dis.t_rueda_bits)
             sino si hids[n].dis.ratón entonces
                 ; (RATÓN-USB, 0.8.17) un ratón sin protocolo de arranque (la
                 ; interfaz de algunos receptores inalámbricos: protocolo 0, en
@@ -1128,6 +1168,9 @@ módulo Usbhid
         si no idle_dado entonces control(a, 0x21, 0x0A, 0, interfaz, nulo, 0) fin
         si hids[n].ptp entonces
             ratones := ratones + 1               ; (TABLETA-4) el touchpad de precisión
+            hay_ratón_usb := cierto
+        sino si hids[n].tableta entonces
+            ratones := ratones + 1               ; (TABLETA-USB) la tableta
             hay_ratón_usb := cierto
         sino si hids[n].táctil entonces
             pantallas_táctiles := pantallas_táctiles + 1            ; (TABLETA)
@@ -1366,6 +1409,8 @@ módulo Usbhid
                                 informe_ptp(hids[i], tubo_datos(hids[i].tubo), nat32(r))       ; (TABLETA-4)
                             sino si hids[i].táctil entonces
                                 informe_táctil(hids[i], tubo_datos(hids[i].tubo), nat32(r))    ; (TABLETA)
+                            sino si hids[i].tableta entonces
+                                informe_tableta(hids[i], tubo_datos(hids[i].tubo), nat32(r))   ; (TABLETA-USB)
                             sino si hids[i].mando <> 0 entonces
                                 informe_mando(hids[i], tubo_datos(hids[i].tubo), nat32(r))     ; (MULTIMEDIA)
                             sino si hids[i].teclado entonces
@@ -1532,6 +1577,10 @@ módulo Usbhid
                     ratones := ratones - 1
                     hids[i].ptp := falso
                     tp_usb := falso
+                sino si hids[i].tableta entonces
+                    ratón_de_fuera(0, 0, 0)             ; (TABLETA-USB) sus botones, sueltos
+                    ratones := ratones - 1
+                    hids[i].tableta := falso
                 sino si hids[i].táctil entonces
                     toque_de_fuera(0, 1, 0, 1, falso)   ; (TABLETA) el dedo, suelto
                     pantallas_táctiles := pantallas_táctiles - 1

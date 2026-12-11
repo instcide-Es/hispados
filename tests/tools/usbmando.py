@@ -24,6 +24,12 @@ uso: usbmando.py SOCKET PERFIL orden...
           empieza con ella encendida, como lo deja el firmware, y solo hace
           caso de las luces bien mandadas: el informe 1, dos octetos) o
           tecladopc (un teclado USB de sobremesa, sin identificadores)
+          o vbox (TABLETA-USB: la «Tableta USB» de VirtualBox, 80EE:0021, la
+          que pone por omisión, con su descriptor de verdad (UsbMouse.cpp):
+          interfaz 3/0/0, sin protocolo de arranque, X e Y ABSOLUTOS de 16
+          bits (0 a 7FFFh), 5 botones, rueda y rueda horizontal; como la de
+          verdad, a las peticiones de la clase HID (SET_IDLE, SET_PROTOCOL...)
+          contesta STALL)
           Con USBMANDO_SORDO=1, el de la Acer no hace caso de ninguna luz (se
           queda con el numérico incrustado puesto: para «numincrustado»).
   teclas TEXTO   (acer, tecladopc) pulsa y suelta cada letra (a-z, 0-9, el
@@ -35,6 +41,8 @@ uso: usbmando.py SOCKET PERFIL orden...
   raton DX DY B  (receptor) un movimiento del ratón, en el formato que toque:
                  el de arranque (3 octetos) tras SET_PROTOCOL 0; si no, el
                  informe 2 (identificador, 16 botones, X e Y de 12 bits, rueda)
+  tableta X Y B  (vbox) la flecha al punto X, Y (de 0 a 32767) con los
+                 botones B (bit 0, el izquierdo), como manda VirtualBox
   rep HEX        manda un informe (bytes en hexadecimal)
   wait SEGUNDOS
   espera TEXTO   espera a que TEXTO salga (otra vez) en el registro de la
@@ -152,6 +160,24 @@ def perfil(nombre):
         dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x200, 0, 0, 0, 64, ids[0], ids[1], 0x004, 0, 0, 0, 1)
         return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81, 'teclado': nombre,
                 'ifs': [(0, 3, 1, 1)], 'eps': [(0x81, 10, 0, 16)]}
+    if nombre == 'vbox':
+        # (TABLETA-USB) g_UsbHidTReportDesc de VirtualBox (src/VBox/Devices/
+        # Input/UsbMouse.cpp): el informe, 8 octetos sin identificador: BB ZZ
+        # WW 00 XXXX YYYY (botones, rueda, rueda horizontal, relleno, X e Y)
+        rd = bytes.fromhex(
+            '05010902A1010901A100'
+            '050919012905150025019505750181029501750381 03'
+            '050109381581257F750895018106'
+            '050C0A38029501810675089501 8103'
+            '0501093009311500 26FF7F350046FF7F75109502 8102'
+            'C0C0'.replace(' ', ''))
+        cfg = struct.pack('<BBHBBBBB', 9, 2, 9 + 9 + 9 + 7, 1, 1, 0, 0x80, 50)
+        cfg += struct.pack('<BBBBBBBBB', 9, 4, 0, 0, 1, 3, 0, 0, 0)
+        cfg += struct.pack('<BBHBBBH', 9, 0x21, 0x110, 0, 1, 0x22, len(rd))
+        cfg += struct.pack('<BBBBHB', 7, 5, 0x81, 3, 8, 10)
+        dev = struct.pack('<BBHBBBBHHHBBBB', 18, 1, 0x110, 0, 0, 0, 8, 0x80EE, 0x0021, 0x100, 0, 0, 0, 1)
+        return {'dev': dev, 'cfg': cfg, 'informe': rd, 'ep': 0x81, 'vbox': True,
+                'ifs': [(0, 3, 0, 0)], 'eps': [(0x81, 8, 0, 8)]}
     if nombre in ('receptor', 'receptor0'):
         # (RATÓN-USB) el receptor de un ratón inalámbrico («2.4G Receiver», como
         # el Logitech Unifying), lo del HP Mini 5103 de la biblioteca: el ratón,
@@ -262,6 +288,8 @@ class Mando:
                 out = self.p['informe']
         elif rt in (0x80, 0x81, 0x82) and req == 0:   # GET_STATUS
             out = b'\0\0'
+        elif rt == 0x21 and self.p.get('vbox'):
+            out = None                          # (vbox) las de la clase HID: STALL, como la de verdad
         elif rt == 0x21 and req in (0x09, 0x0A, 0x0B):   # SET_REPORT, SET_IDLE, SET_PROTOCOL
             out = b''
             if self.p.get('teclado'):
@@ -387,6 +415,12 @@ def main():
                 xy = (dx & 0xFFF) | ((dy & 0xFFF) << 12)
                 m.informe(bytes([2, b & 0xFF, b >> 8]) + xy.to_bytes(3, 'little') + bytes([0, 0]))
             vivo = m.atender(0.02)
+            i += 4
+        elif a[i] == 'tableta':
+            # (vbox) TABLETA X Y B: la flecha al punto X, Y (de 0 a 32767), botones B
+            x, y, b = int(a[i + 1]), int(a[i + 2]), int(a[i + 3])
+            m.informe(bytes([b & 0x1F, 0, 0, 0]) + struct.pack('<HH', x & 0x7FFF, y & 0x7FFF))
+            vivo = m.atender(0.3)
             i += 4
         elif a[i] == 'dedos':
             # (pantalla) DEDOS X Y N T: N dedos (0: ninguno) en el punto X, Y

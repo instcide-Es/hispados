@@ -160,7 +160,7 @@ PY
   local SM="-smbios type=1,manufacturer=Hispa-Pruebas,product=Portatil-X1,version=1.0,serial=SERIE-SECRETA-123,uuid=12345678-90ab-cdef-1234-567890abcdef,sku=SKU-SECRETO,family=Familia-X -smbios type=2,manufacturer=Placas-SA,product=PL-9,serial=PLACA-SECRETA-9,asset=INVENTARIO-7 -smbios type=0,vendor=BIOS-SA,version=2.3,date=01/02/2020"
   local M="$Y/ACPI.BIN,$Y/DISPOSIT.BIN,$Y/ORDENES.BIN,$Y/RED.BIN,$Y/TLS.BIN" UH="https://10.0.2.2:$PT/informe/enviar.php"
   cp $Y/d.img $Y/e.img
-  ESCRIBE=1 DISCO=$Y/e.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes conred acpicada=1" QEMU_MAS="$SM -nic user,model=e1000 -device usb-ehci,id=e -device usb-tablet,bus=e.0" \
+  ESCRIBE=1 DISCO=$Y/e.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes conred acpicada=1 sintableta" QEMU_MAS="$SM -nic user,model=e1000 -device usb-ehci,id=e -device usb-tablet,bus=e.0" \
     $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 8" "m:\\disposit /enviar /si /servidor=$UH" ":hasta 60 1 disposit: informe: [EN]" \
     "m:\\disposit /enviar /si /servidor=$UH" ":hasta 40 2 disposit: informe: [EN]" \
     "m:\\disposit /enviar /si /servidor=http://10.0.2.2:$PPB/informe/enviar.php" ":hasta 40 3 disposit: informe: [EN]" ":pausa 1" > $Y/a.sal 2>&1
@@ -303,7 +303,7 @@ time.sleep(600)' $Y/mudo.puerto > /dev/null 2>&1 &
   kill $PID_C $PID_T2 $PID_M 2> /dev/null; wait $PID_C $PID_T2 $PID_M 2> /dev/null
   # ---- 3. sin red ----
   cp $Y/d.img $Y/s.img
-  ESCRIBE=1 DISCO=$Y/s.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes acpicada=1" QEMU_MAS="-device usb-ehci,id=e -device usb-tablet,bus=e.0" \
+  ESCRIBE=1 DISCO=$Y/s.img MEMORIA=128 MODULOS=$M ARRANQUE="ordenes acpicada=1 sintableta" QEMU_MAS="-device usb-ehci,id=e -device usb-tablet,bus=e.0" \
     $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 8" "m:\\disposit /enviar /si /servidor=$UH" ":hasta 60 1 disposit: informe: NO" ":pausa 1" > $Y/s.sal 2>&1
   tr -d '\r' < $Y/s.sal > $Y/s.txt
   S=$Y/s.txt
@@ -317,7 +317,7 @@ time.sleep(600)' $Y/mudo.puerto > /dev/null 2>&1 &
   # ---- 4. en el escritorio (sin red: nada sale de esta máquina) ----
   cp $Y/d.img $Y/w.img
   mdel -i $Y/w.img ::HISPA/USUARIOS.TXT
-  CAPTURAS=$G ESCRIBE=1 SATA=$Y/w.img MODULOS=$Y/ACPI.BIN,$Y/DISPOSIT.BIN,$Y/EQUIPO.BIN ARRANQUE="escritorio unidad=M acpicada=1" \
+  CAPTURAS=$G ESCRIBE=1 SATA=$Y/w.img MODULOS=$Y/ACPI.BIN,$Y/DISPOSIT.BIN,$Y/EQUIPO.BIN ARRANQUE="escritorio unidad=M acpicada=1 sintableta" \
     QEMU_MAS="-device usb-ehci,id=e -device usb-tablet,bus=e.0" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 7" \
     ":clicd 63 40" ":pausa 1" ":clic 100 70" ":pausa 4" ":captura id1" ":tecla tab" ":tecla ret" ":pausa 3" ":captura id2" ":tecla pgdn" ":pausa 1" ":captura id3" \
     ":tecla esc" ":pausa 1" ":captura id4" ":clic 236 503" ":pausa 3" ":clic 84 527" ":raton 600 300" ":pausa 6" ":captura id5" ":tecla ret" ":pausa 1" ":captura id6" > $Y/w.sal 2>&1

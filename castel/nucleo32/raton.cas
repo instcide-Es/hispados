@@ -685,6 +685,26 @@ módulo Raton
         reponer(b)
     fin
 
+    ; (TABLETA-USB, 0.8.24) una tableta USB (la «Tableta USB» de VirtualBox,
+    ; la usb-tablet de QEMU: usbhid.cas): un ratón ABSOLUTO. La flecha va al
+    ; punto x (de 0 a x_tope) e yy (de 0 a y_tope) de la pantalla, sin la
+    ; velocidad del Panel (lo que dice es dónde está), con la flecha a la
+    ; vista (no es un dedo) y los botones como los de un ratón (los del zurdo,
+    ; cambiados)
+    público función ratón_tableta(x: nat32, x_tope: nat32, yy: nat32, y_tope: nat32, botones: nat32)
+        variable b: nat32
+        variable px, py: ent32
+        si ancho = 0 o alto = 0 o x_tope = 0 o y_tope = 0 o x_tope = 0xFFFFFFFF o y_tope = 0xFFFFFFFF entonces devolver fin
+        si x > x_tope entonces x := x_tope fin
+        si yy > y_tope entonces yy := y_tope fin
+        px := ent32((x * nat32(ancho)) div (x_tope + 1))
+        py := ent32((yy * nat32(alto)) div (y_tope + 1))
+        b := sin_interrupciones()
+        movido(px - ratón_x, py - ratón_y, botones_de(botones))
+        último_toque := falso
+        reponer(b)
+    fin
+
     ; (TABLETA) una pantalla táctil USB (o la tableta de QEMU, usb-tablet: un
     ; puntero absoluto con botones), como la de i2chid.cas: tocar y soltar
     ; sin moverse, un clic; mantener 0,8 s sin moverse, el botón secundario;

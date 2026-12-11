@@ -54,13 +54,18 @@
 # puerto serie: «teclado: tecla NOMBRE X Y»); «:tocaprop K», la propuesta K;
 # «:tocavar K», la variante K (de las de mantener una tecla); «:escribetec
 # texto», cada letra con su tecla; «:giro G», lo que se da es de la pantalla
-# girada G grados; «:tocaicono NOMBRE», el icono de la pantalla
+# girada G grados; «:dobletab X Y», (TABLETA-USB) un doble clic solo por la
+# tableta, sin el ratón PS/2 (como VirtualBox); «:clicdtab X Y», el botón
+# secundario, igual; «:tocaicono NOMBRE», el icono de la pantalla
 # de inicio del modo tableta («tableta: icono NOMBRE en (X, Y)»); «:tocaen
 # PREFIJO», donde dice la última línea «PREFIJO en (X, Y)» (los botones del
 # modo tableta: «tableta: ajuste Girar ya», «tableta: pregunta 0»...).
 # (TOUCHPAD-TÁCTIL) «:dedo mueve DX DY | toque | doble | medio DX DY» (la pantalla
 # táctil como touchpad: dedo_qmp.py) y «:tocaclave TEXTO» (el teclado del núcleo
 # de la pantalla de entrada).
+# (TABLETA-USB, 0.8.24) Con una usb-tablet en QEMU_MAS y sin «tabletausb» ni
+# «sintableta» en ARRANQUE, el núcleo la lleva como ratón (absoluto): cada
+# orden del ratón la lleva también al punto (QEMU le da a ella los botones).
 # Necesita python3, nasm, qemu-system-i386 y socat.
 set -u
 export LC_ALL=C.UTF-8
@@ -180,8 +185,14 @@ ir() {
     mon "mouse_move $sx $sy" 0.05
     dx=$((dx - sx)); dy=$((dy - sy))
   done
+  # (TABLETA-USB, 0.8.24) con una usb-tablet que el núcleo lleva como ratón
+  # (sin «tabletausb» ni «sintableta»), QEMU le manda a ella los botones, con
+  # su punto: la tableta también va ahí (por QMP)
+  [ -n "$TAB_RATON" ] && dedo_l $1 $2
   RX=$1; RY=$2; sleep 0.25
 }
+TAB_RATON=
+case " ${QEMU_MAS:-} " in *usb-tablet*) case " ${ARRANQUE:-} " in *" tabletausb "*|*" sintableta "*) ;; *) TAB_RATON=1 ;; esac ;; esac
 # (TABLETA) el dedo, por QMP (input-send-event: abs de 0 a 32767 en lo ancho y lo alto de la pantalla)
 qmp() { printf '{"execute":"qmp_capabilities"}\n%s\n' "$1" | socat -t 1 - UNIX-CONNECT:$T/qmp > /dev/null 2>&1; sleep "${2:-0.05}"; }
 PAN_AN=${PANTALLA%x*}; PAN_AL=${PANTALLA#*x}
@@ -198,7 +209,7 @@ fis() {
 }
 dedo_l() { dedo_a $(fis $1 $2) $3; }
 dedo_a() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$(($1 * 32768 / PAN_AN))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$(($2 * 32768 / PAN_AL))}}]}}" "${3:-0.05}"; }
-dedo_b() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":$1,\"button\":\"left\"}}]}}" "${2:-0.05}"; }
+dedo_b() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":$1,\"button\":\"${3:-left}\"}}]}}" "${2:-0.05}"; }
 toca() { dedo_l $1 $2 0.1; dedo_b true 0.12; dedo_b false 0.35; }
 mantiene() { dedo_l $1 $2 0.1; dedo_b true $3; dedo_b false 0.4; }
 desliza() { local i; dedo_l $1 $2 0.1; dedo_b true 0.1; for i in 1 2 3 4 5 6 7 8; do dedo_l $(($1 + ($3 - $1) * i / 8)) $(($2 + ($4 - $2) * i / 8)) 0.06; done; dedo_b false 0.4; }
@@ -282,6 +293,8 @@ for orden in "${ORDENES[@]}"; do
     ":texto "*) sleep 0.4; pantalla; cp $T/pantalla.txt "${CAPTURAS:-/tmp}/${orden:7}.txt"; continue ;;
     ":giro "*) GIRO=${orden:6}; continue ;;
     ":toca "*) set -- ${orden:6}; toca $1 $2; continue ;;
+    ":clicdtab "*) set -- ${orden:10}; dedo_l $1 $2 0.1; dedo_b true 0.15 right; dedo_b false 0.5 right; continue ;;      # (TABLETA-USB) el botón secundario, SOLO por la tableta
+    ":dobletab "*) set -- ${orden:10}; dedo_l $1 $2 0.1; dedo_b true 0.06; dedo_b false 0.06; dedo_b true 0.06; dedo_b false 0.5; continue ;;      # (TABLETA-USB) doble clic SOLO por la tableta (como VirtualBox)
     ":mantiene "*) set -- ${orden:10}; mantiene $1 $2 $3; continue ;;
     ":desliza "*) set -- ${orden:9}; desliza $1 $2 $3 $4; continue ;;
     ":tocatecla "*) xy=$(donde tecla "${orden:11}"); [ -n "$xy" ] && toca $xy; continue ;;

@@ -380,6 +380,11 @@
 #      identificador; un teclado de mentira con su descriptor de verdad, por usb-redir), un teclado USB
 #      de sobremesa (su numérico, como iba), «numincrustado» y «teclascrudas»; y «Programas y
 #      actualizaciones» arrancado de la memoria con un disco de otro en C: (dice lo que pasa y no lo toca).
+#  77. (TABLETA-USB, SOLO=vbox) El ratón en VirtualBox (pruebas_vbox.sh): la «Tableta USB» que pone
+#      VirtualBox por omisión (un ratón absoluto; VirtualBox le manda el ratón en cuanto se configura
+#      y el PS/2 se queda sin nada): con su descriptor de verdad (usb-redir, STALL a la clase HID) y la
+#      usb-tablet de QEMU en OHCI, EHCI y xHCI, solo por la tableta, el clic llega donde dice; y
+#      «sintableta», como antes (11/12/2026: «el ratón ha dejado de funcionar»).
 #  73. (SONIDO-BT, INFORME-TODO, SOLO=sonidobt) El sonido de las tabletas Bay Trail (pruebas_sonidobt.sh):
 #      lpe.c y rt5640.c de SONIDO.BIN contra un LPE y un RT5640 de mentira (build/lpe_sim, trece
 #      escenarios), y acpi_sim con lo del sonido de la DSDT de verdad del Acer One 10: \LPE.TXT y
@@ -610,6 +615,7 @@
 #   SOLO=tactil ./pruebas.sh      la primera y la 61 (TÁCTIL: la pantalla táctil del Acer One 10; pruebas_tactil.sh)
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
+#   SOLO=vbox ./pruebas.sh        la primera y la 77 (TABLETA-USB: la Tableta USB de VirtualBox, un ratón absoluto; pruebas_vbox.sh)
 #   SOLO=teclanum ./pruebas.sh    la primera y la 76 (TECLADO-NUMÉRICO: el teclado sin numérico aparte del Acer One 10 y PAQUETES arrancado de la memoria; pruebas_teclanum.sh)
 #   SOLO=capabsd ./pruebas.sh     la primera y la 75 (CAPA-BSD: controladores de sonido de OpenBSD sin tocar, como módulos .HBD; pruebas_capabsd.sh)
 #   SOLO=travelmate ./pruebas.sh  la primera y la 66 (TRAVELMATE: OHCI, ALi M5451 y CardBus; pruebas_travelmate.sh)
@@ -755,6 +761,7 @@ PY
 . $AQUI/pruebas_travelmate.sh      # (TRAVELMATE) la parte 66, como parte_travelmate
 . $AQUI/pruebas_capabsd.sh         # (CAPA-BSD) la parte 75, como parte_capabsd
 . $AQUI/pruebas_teclanum.sh        # (TECLADO-NUMÉRICO) la parte 76, como parte_teclanum
+. $AQUI/pruebas_vbox.sh            # (TABLETA-USB) la parte 77, como parte_vbox
 . $AQUI/pruebas_movil.sh           # (MÓVIL) la parte 55, como parte_movil
 . $AQUI/pruebas_bt.sh              # (BLUETOOTH) la parte 56, como parte_bt
 . $AQUI/pruebas_btuart.sh          # (BT-UART) la parte 64, como parte_btuart
@@ -785,7 +792,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -4466,13 +4473,25 @@ fi   # apagar de verdad y la batería
 # K..., :texto N, :captura N, :clic X Y, :monitor ORDEN, :espera S REGEX:
 # hasta que salga REGEX por el puerto serie, como mucho S segundos; :centro X Y:
 # la flecha está ahí, al arrancar con otra medida que 800 x 600); lo que
-# sale por el puerto serie, en $V/NOMBRE.sal (lo usan las partes 16 y 17)
+# sale por el puerto serie, en $V/NOMBRE.sal (lo usan las partes 16 y 17).
+# (TABLETA-USB, 0.8.24) Con una usb-tablet en las opciones (la de VirtualBox,
+# VBOX_PC), el núcleo la lleva: QEMU le manda los botones a ella (con su
+# punto, no el del ratón PS/2), así que cada :clic lleva también la tableta
+# al mismo punto (por QMP, de 0 a 32767 en la medida que dice el puerto serie)
+maq_abs() {    # maq_abs NOMBRE X Y: la tableta, al punto X Y de la pantalla de ahora
+  local an=800 al=600 m
+  m=$(tr -d '\r' < $V/$1.sal 2> /dev/null | grep -ao 'en marcha, [0-9]* x [0-9]*\|^pantalla: [0-9]*x[0-9]* con' | tail -n 1 | grep -o '[0-9][0-9]*[ x]*[0-9][0-9]*$\|[0-9][0-9]*x[0-9][0-9]*')
+  case "$m" in *x*) m=${m// /}; an=${m%x*}; al=${m#*x} ;; esac
+  printf '{"execute":"qmp_capabilities"}\n{"execute":"input-send-event","arguments":{"events":[{"type":"abs","data":{"axis":"x","value":%d}},{"type":"abs","data":{"axis":"y","value":%d}}]}}\n' \
+    $(($2 * 32768 / an)) $(($3 * 32768 / al)) | socat -t 1 - UNIX-CONNECT:$V/qmp > /dev/null 2>&1
+  sleep 0.1
+}
 maquina() {
   local n=$1 o=$2 p x y s rx=400 ry=300 sx sy dx dy
   shift 2
-  rm -f $V/mon
+  rm -f $V/mon $V/qmp
   # shellcheck disable=SC2086
-  qemu-system-i386 $o -display none -monitor unix:$V/mon,server,nowait -serial file:$V/$n.sal -rtc base=localtime > /dev/null 2>&1 &
+  qemu-system-i386 $o -display none -monitor unix:$V/mon,server,nowait -qmp unix:$V/qmp,server,nowait -serial file:$V/$n.sal -rtc base=localtime > /dev/null 2>&1 &
   QPID=$!
   for ((i = 0; i < 40; i++)); do [ -S $V/mon ] && break; sleep 0.1; done
   for p in "$@"; do
@@ -4496,6 +4515,7 @@ for f in range(25): print('|' + bytes(d[f * 160:(f + 1) * 160:2]).decode('cp437'
           printf 'mouse_move %s %s\n' $sx $sy | socat - UNIX-CONNECT:$V/mon > /dev/null 2>&1; sleep 0.05
           dx=$((dx - sx)); dy=$((dy - sy))
         done
+        case " $o " in *usb-tablet*) maq_abs $n $1 $2 ;; esac      # (TABLETA-USB)
         rx=$1; ry=$2; sleep 0.25
         printf 'mouse_button 1\n' | socat - UNIX-CONNECT:$V/mon > /dev/null 2>&1; sleep 0.2
         printf 'mouse_button 0\n' | socat - UNIX-CONNECT:$V/mon > /dev/null 2>&1; sleep 0.4 ;;
@@ -4834,7 +4854,7 @@ mkfs.fat -C -F 16 -n SATA $Y/sata.img 65536 > /dev/null
 # memoria (D:); las propiedades (General, Controlador, Recursos); copiar el
 # informe; e Inicio > Configuración > «Administrador de dispositivos...»
 USBS="-device usb-ehci,id=e -device usb-kbd,bus=e.0 -device usb-mouse,bus=e.0 -device usb-tablet,bus=e.0 -drive id=mu,file=$Y/mem.img,format=raw,if=none -device usb-storage,bus=e.0,drive=mu"
-CAPTURAS=$G ESCRIBE=1 SATA=$Y/sata.img SOLO_LECTURA=1 MODULOS=$Y/ACPI.BIN,$Y/DISPOSIT.BIN,$Y/EQUIPO.BIN,$Y/RED.BIN ARRANQUE="escritorio escritura=usb unidad=M acpicada=1" \
+CAPTURAS=$G ESCRIBE=1 SATA=$Y/sata.img SOLO_LECTURA=1 MODULOS=$Y/ACPI.BIN,$Y/DISPOSIT.BIN,$Y/EQUIPO.BIN,$Y/RED.BIN ARRANQUE="escritorio escritura=usb unidad=M acpicada=1 sintableta" \
   QEMU_MAS="-S $SSDT -nic user,model=e1000 $USBS" $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN "${PUESTA[@]}" ":monitor cont" ":pausa 7" \
   ":clicd 63 40" ":pausa 1" ":captura dv1" ":clic 100 70" ":pausa 4" ":captura dv2a" ":tecla shift-bracket_right" ":pausa 1" ":captura dv2" ":clic 395 81" ":pausa 3" ":captura dv3" \
   ":tecla down" ":tecla ret" ":pausa 4" ":captura dv4" ":clic 228 140" ":raton 400 450" ":pausa 1" ":captura dv5" ":clic 323 140" ":raton 400 450" ":pausa 1" ":captura dv6" \
@@ -7402,6 +7422,8 @@ if parte08 capabsd; then parte_capabsd; else echo "  (SOLO=${SOLO08:-$SOLO}: sin
 
 # ------------------------- 76. (TECLADO-NUMÉRICO) el teclado del Acer One 10 y PAQUETES desde la memoria (pruebas_teclanum.sh)
 if parte08 teclanum; then parte_teclanum; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el teclado numérico incrustado)"; fi
+# ------------------------- 77. (TABLETA-USB) el ratón en VirtualBox: la Tableta USB (pruebas_vbox.sh)
+if parte08 vbox; then parte_vbox; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la Tableta USB de VirtualBox)"; fi
 # ------------------------- 55. (MÓVIL) el móvil por USB (pruebas_movil.sh)
 if parte08 movil; then parte_movil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el móvil por USB)"; fi
 # ------------------------- 56. (BLUETOOTH) el Bluetooth (pruebas_bt.sh)
