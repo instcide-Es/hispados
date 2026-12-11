@@ -1,0 +1,77 @@
+PRUEBA HISPA486-1 - IBM THINKPAD 380XD (@FECHA@)
+Hispa-486 0.9.37 en la tarjeta CompactFlash, arrancando desde la ranura
+PC Card, con la tarjeta de red 3Com 3C589D. La prueba es automática: al
+arrancar mira la PC Card, la red (pide una dirección, hace ping y baja un
+archivo de 4,7 MB), el sonido y el teclado, y lo guarda todo en la misma
+tarjeta. Luego sale el escritorio en 800x600.
+
+LO QUE HACE FALTA
+- La tarjeta CompactFlash de 1 GB con su adaptador PC Card.
+- La 3Com 3C589D con su cable (el «dongle») y un cable de red al router.
+- Un lector de tarjetas en el PC de Windows.
+- (Por si acaso) un disquete y la disquetera del ThinkPad.
+
+1. GRABAR LA TARJETA (en el PC)
+   - Mire cuánto es la tarjeta (en la etiqueta: 1 GB). La imagen ocupa
+     solo 256 MB al principio: el resto de la tarjeta se queda sin usar.
+     Vale cualquier tarjeta de 256 MB o más.
+   - Descomprima hispa486-380xd.zip (clic derecho, «Extraer todo»): sale
+     hispa486-380xd.img. Compruebe que su número coincide con
+     SHA256SUMS.txt si quiere (no hace falta).
+   - Abra Rufus, elija la tarjeta (CUIDADO: la de la CF, no otro disco),
+     pulse SELECCIONAR, elija hispa486-380xd.img y EMPEZAR. Si pregunta
+     algo, «modo imagen DD». También vale balenaEtcher con el .zip tal cual.
+     OJO: SE BORRA TODO LO QUE TENGA LA CF.
+     Si Windows pregunta si quiere formatearla: NO.
+
+2. LAS TARJETAS EN EL THINKPAD (apagado)
+   - La CF (en su adaptador) en la ranura de ABAJO.
+   - La 3Com 3C589D en la ranura de ARRIBA, con su cable y el cable de red
+     enchufado al router.
+   (Si la BIOS solo arranca de una de las dos ranuras, cámbielas.)
+
+3. LA BIOS: ARRANCAR DE LA PC CARD
+   - Encienda y pulse F1 cuando salga el logo de IBM (entra en «Easy-Setup»
+     o «Configuración»).
+   - Vaya a «Start up» / «Arranque» (Boot sequence). Ahora está:
+     FDD-1, HDD, Network, FDD-2, PCMCIA, CDROM.
+   - Suba PCMCIA por delante de HDD:  FDD-1, PCMCIA, HDD, ...
+     (en algunas, con las flechas y las teclas + y -; o elija PCMCIA en la
+     casilla 2).
+   - Guarde y salga (F10 o «Save and Exit»). Sin disquete puesto.
+
+4. ARRANCAR
+   - Debe arrancar Hispa-DOS desde la CF (sale el menú de arranque: deje
+     «Normal», a los 5 s sigue solo).
+   - Mientras arranca debe salir la línea:
+       PCMCIA: red 3Com EtherLink III (3Com 3C589D) en E/S ...
+   - Luego, la prueba (6 pasos). Al final pregunta si ha sonado un pitido
+     (S o N) y pide pulsar Ñ, AltGr+º (\) y AltGr+2 (@). Si no hace nada,
+     cada pregunta pasa sola a los 30 s.
+   - Después sale el escritorio de Hispa-486.
+
+5. SI NO ARRANCA DE LA CF (sale Windows, o «Disk?», o un error)
+   - Plan B, con disquete: grabe pcmcia-disquete.img en un disquete con
+     GrabarDisquetes, como los otros. Deje la BIOS como estaba (o como
+     quiera: con el disquete primero), meta el disquete y encienda: el
+     disquete arranca Hispa-486 desde la CF (PCMBOOT) y la prueba es la
+     misma.
+   - Apunte qué sale en la pantalla (o una foto).
+
+6. QUÉ MANDAR
+   Apague, saque la CF y métala en el lector del PC. En la tarjeta están:
+   - la carpeta PRUEBA (INFORME.TXT, RED.LOG, PCMCIA.TXT, DESCARGA.TXT,
+     EQUIPO.TXT);
+   - la carpeta INFORMES (el informe del equipo, EQUIPO01);
+   - PCMCIA.TXT de la raíz.
+   Súbalo todo al FTP, a esta misma carpeta (Hispa486-1). Y una foto de la
+   pantalla si algo ha salido raro.
+
+7. PARA VOLVER A WINDOWS 98
+   Ponga en la BIOS el orden de antes (HDD antes que PCMCIA) o saque la
+   CF. Windows 98 no se toca: está en el disco duro y la prueba no lo usa.
+
+Lo que no se sabe todavía y dirá la prueba: si la BIOS arranca de la PC
+Card, qué controladora PC Card lleva (TI PCI1131 o PCI1250), si la
+interrupción de la 3Com llega, y si el sonido Crystal está en modo Sound
+Blaster (si no, el siguiente paso es un controlador propio para la Crystal).
