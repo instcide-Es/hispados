@@ -4001,5 +4001,9 @@ NUCLEO="$T/HISPA64.BIN" PROGS="$T/prog" "$AQUI/pruebas_camara64.sh" "$T/camara" 
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/camara.txt")))
 NUCLEO_DE="$T" "$AQUI/capturas_camara64.sh" "$T/prog" "$T/camara/escritorio" > "$T/camara-escritorio.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/camara-escritorio.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara-escritorio.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/camara-escritorio.txt")))
+# [grabar] grabar CD, DVD y Blu-ray (sección 78), con este núcleo: pruebas_grabar64.sh (en Linux, la
+# lógica, el servicio, la orden y la ventana con la grabadora de mentira; en QEMU, el lector ATAPI de QEMU)
+NUCLEO="$T/HISPA64.BIN" "$AQUI/pruebas_grabar64.sh" "$T/grabar" > "$T/grabar.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/grabar.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/grabar.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/grabar.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]

@@ -31,6 +31,7 @@
 
 static int fd;
 static int sin_preguntar;
+static int dicho_no;            /* ha acabado con «GRABAR: NO» (no se puede: no se ha tocado nada) */
 
 static int estado(struct gs_estado *e, int mirar)
 {
@@ -176,6 +177,7 @@ static int graba(const char *ruta, uint32_t flags, int comprobar_solo)
     if (r != GE_BIEN) {
         printf("%s\n", n ? m : gr_error_texto(r));
         printf("GRABAR: NO: %s\n", n ? m : gr_error_texto(r));
+        dicho_no = 1;
         return 1;
     }
     estado(&e, 0);
@@ -197,7 +199,7 @@ static int borra(void)
     }
     r = gr_pide(fd, GO_BORRAR, 0, 0, NULL, 0, -1, m, sizeof m - 1, &n);
     m[n < sizeof m ? n : sizeof m - 1] = 0;
-    if (r != GE_BIEN) { printf("%s\nGRABAR: NO: %s\n", n ? m : gr_error_texto(r), n ? m : gr_error_texto(r)); return 1; }
+    if (r != GE_BIEN) { printf("%s\nGRABAR: NO: %s\n", n ? m : gr_error_texto(r), n ? m : gr_error_texto(r)); dicho_no = 1; return 1; }
     estado(&e, 0);
     return sigue(e.numero);
 }
@@ -267,7 +269,20 @@ static void ayuda(void)
            "  GRABAR COPIAR /ruta destino  copiar un archivo del disco\n");
 }
 
+static int orden(int argc, char **argv);
+static int espera_no;
+
+/* (las pruebas) «--espera-no»: bien (0) si acaba diciendo que no se puede, sin tocar nada */
 int main(int argc, char **argv)
+{
+    int r;
+    for (int i = 2; i < argc; i++) if (!strcmp(argv[i], "--espera-no")) espera_no = 1;
+    r = orden(argc, argv);
+    if (espera_no) return dicho_no ? 0 : 1;
+    return r;
+}
+
+static int orden(int argc, char **argv)
 {
     const char *o = argc > 1 ? argv[1] : "INFO";
     uint32_t flags = 0;
@@ -275,6 +290,7 @@ int main(int argc, char **argv)
     int na = 0;
     for (int i = 2; i < argc; i++) {
         if (!strcmp(argv[i], "--si")) sin_preguntar = 1;
+        else if (!strcmp(argv[i], "--espera-no")) continue;
         else if (!strcmp(argv[i], "--sin-comprobar")) flags |= GG_SIN_COMPROBAR;
         else if (!strcmp(argv[i], "--tao")) flags |= GG_TAO;
         else if (!strcmp(argv[i], "--despacio")) flags |= GG_DESPACIO;

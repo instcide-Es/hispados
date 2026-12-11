@@ -405,6 +405,10 @@ rm -f "$Q" "$S/marca.txt" "$S/leeme.txt" "$S/largo.txt" "$S/patron.bin"
 python3 -I "$AQUI/programas/hazcasa.py" --formatea "$K" $(( F3 - I3 + 1 )) 32768 "$I3"
 printf 'Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\nDescargas, lo del navegador...) queda aqu\xc3\xad, en esta partici\xc3\xb3n.\r\n' > "$S/casa.txt"
 mcopy -i "$K" "$S/casa.txt" "::LEEME.TXT"
+# [grabar] CASA_EXTRA=CARPETA: lo de esa carpeta, a la casa (la memoria de una
+# prueba del taller: Grabar-1 lleva en Documentos su PRUEBA.ISO, que en la de
+# pruebas, de 40 MB, no cabe)
+if [ -n "${CASA_EXTRA:-}" ]; then mcopy -s -i "$K" "$CASA_EXTRA"/* ::; fi
 dd if="$K" of="$I" bs=512 seek="$I3" conv=notrunc,sparse status=none
 rm -f "$K" "$S/casa.txt"
 if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${VDI:-0}" = 1 ]; then

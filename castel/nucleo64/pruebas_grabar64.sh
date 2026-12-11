@@ -31,10 +31,12 @@ GRUPOS=""
 para_grupos() { local g; for g in $GRUPOS; do [ "$g" -gt 1 ] 2> /dev/null && kill -- -"$g" 2> /dev/null; done; GRUPOS=""; }
 trap para_grupos EXIT
 echo "== Hispa-64: grabar discos =="
-# ---- 1. en Linux ----
+# ---- 1. en Linux ---- (SOLO_QEMU=1: no)
+if [ "${SOLO_QEMU:-0}" != 1 ]; then
 nice "$P/pruebas_grabar.sh" "$T/linux" > "$T/linux.txt" 2>&1
 grep -E '^  (bien|MAL):' "$T/linux.txt" | sed 's/^  bien: /  bien: (Linux) /; s/^  MAL: /  MAL:  (Linux) /'
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/linux.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/linux.txt")))
+fi
 if [ "${SOLO_LINUX:-0}" = 1 ]; then echo "== GRABAR: $BIEN bien, $MAL mal =="; [ "$MAL" = 0 ]; exit; fi
 
 # ---- 2. en QEMU ----
@@ -61,8 +63,8 @@ GRABAR PRUEBA-NUCLEO
 GRABAR LISTA /
 GRABAR COPIAR /grande.bin /tmp/grande.bin
 GRABAR COMPROBAR /joliet.iso
-GRABAR IMAGEN /joliet.iso --si
-GRABAR BORRAR --si
+GRABAR IMAGEN /joliet.iso --si --espera-no
+GRABAR BORRAR --si --espera-no
 GRABAR SACAR
 GRABAR INFO
 GRABAR METER
@@ -102,7 +104,7 @@ for cpus in 4 1; do
   mira $n "GRABAR IMAGEN en un disco de solo leer: lo dice y no lo toca" "GRABAR: NO: El disco es un"
   mira $n "GRABAR BORRAR: no es regrabable" "no se puede borrar (solo se borran los regrabables"
   mira $n "GRABAR SACAR: la bandeja fuera" "GRABAR: SACAR bien"
-  mira $n "y entonces INFO dice que está abierta" "El disco: la bandeja está abierta."
+  mira $n "y entonces INFO dice que no hay disco (QEMU no dice «bandeja abierta»)" "El disco: no hay disco."
   mira $n "GRABAR METER: dentro otra vez, con el disco" "GRABAR: METER bien"
   mira $n "MGRABAR dentro de Hispa-64 (musl)" "MGRABAR: [0-9]* bien, 0 mal"
   if grep -q "Grabadora: con permiso para grabar" "$Q/$n.serie.txt"; then ko "(QEMU, $n) se ha dado permiso de grabar sin pedirlo"; else ok "(QEMU, $n) nadie ha tenido permiso de grabar (ni hacía falta)"; fi
@@ -114,8 +116,8 @@ vuelta sindisco 2 "-drive media=cdrom,if=none,id=cd0 -device ide-cd,drive=cd0,bu
 mira sindisco "sin disco: el servicio lo dice" "GRABAD: el disco: sin disco"
 mira sindisco "sin disco: GRABAR lo dice" "El disco: no hay disco."
 # sin lector: nada de esto
-vuelta sinlector 2 ""
-if grep -q "GRABAD" "$Q/sinlector.serie.txt"; then ko "(QEMU, sinlector) sin lector se arranca GRABAD"; else ok "(QEMU, sinlector) sin lector no se arranca GRABAD"; fi
+vuelta sinlector 2 "-nodefaults"   # (sin -nodefaults, el q35 trae su lector)
+if grep -q "Grabadora: se arranca el servicio" "$Q/sinlector.serie.txt"; then ko "(QEMU, sinlector) sin lector se arranca GRABAD"; else ok "(QEMU, sinlector) sin lector no se arranca GRABAD"; fi
 mira sinlector "sin lector: GRABAR dice que no hay servicio" "GRABAR: MAL: sin servicio"
 para_grupos
 echo "== GRABAR: $BIEN bien, $MAL mal =="

@@ -274,6 +274,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 14 | Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | **empezada (30/11)**: la 14a, la sonda de solo leer (nvidia64, la llamada 620 y NVIDIAD; sección 48) | — |
 | — | La multimedia (en paralelo) | **la base, hecha (30/11, rama `h64-multimedia`)**: el Mirador (fotos de hoy: WebP, AVIF y HEIC; la galería, el zoom suave, EXIF, las diapositivas), Pintura con capas y WebP, y el Reproductor (música, radio por Internet, podcasts y vídeo ligero), en el paquete «multimedia» (sección 44). Quedan el CD de música (cuando el núcleo lea ATAPI) y la pantalla completa de verdad (la de `h64-juegos`) | — |
 | — | Los juegos (en paralelo) | **la base, hecha (30/11, rama `h64-juegos`)**: los mandos USB HID en el núcleo (`/dev/input/js*`, MANDOS.INI de Hispa-Pentium), SDL 2 con vídeo, sonido y mandos propios, Hispa-Nes, Hispa-System e Hispa-Spectrum, SERPIENTE, LADRILLOS, JUEGOS y «Configurar mando», en el paquete «juegos» (sección 46). Quedan los mandos XInput, OpenGL, el tic de una vez | — |
+| — | Grabar CD, DVD y Blu-ray (en paralelo) | **etapas 1 a 3, hechas (11/12, rama `h64-grabar-discos`)**: el estudio de MMC-6, los lectores ATAPI por AHCI en el núcleo con las llamadas 650 a 656 (las órdenes que cambian el disco, solo con el permiso del usuario), el servicio GRABAD sin ser administrador, leer ISO 9660, Joliet y UDF, grabar una imagen de una vez (SAO/DAO) y comprobarla con SHA-256, borrar los regrabables, «Grabar disco» y la orden GRABAR (sección 78). Quedan la 4 (discos de datos de archivos; los discos en Archivos) y la 5 (Blu-ray completo, varias sesiones) | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
 que llama `pruebas64.sh`), una imagen USB en
@@ -13385,3 +13386,260 @@ el servicio y la ventana, no en QEMU: la cámara de mentira solo manda
 MJPEG), cámaras con solo formatos crudos que no sean YUY2, el sonido del
 vídeo, elegir el tamaño en la ventana (pide 640 × 480 a 30), ni la cámara
 en Hispa-Pentium (hace falta el isócrono en EHCI y UHCI).
+
+
+## 78. Grabar CD, DVD y Blu-ray: el lector ATAPI, el servicio GRABAD y «Grabar disco» (11/12/2026, rama `h64-grabar-discos`)
+
+(Sobre `hispa64-camara`, 0bac1d0c: la cabeza que arranca en el Asus. De
+pruebas: sin publicar.) Encargo de Carlos del 11/12: «Hispa-64 tiene que
+aprender a grabar CD, DVD, Blu-ray». Hoy usa el Asus GL553VD con Windows
+solo para grabar los CD de Hispa; la idea es instalar Hispa-64 en ese Asus.
+Su grabadora es una **HL-DT-ST DVDRAM GUE1N** (LG, extraplana; la vio
+Hispa-Pentium con HSPCD en el puerto SATA 2 de la AHCI 8086:A103): graba
+CD-R/RW, DVD±R/RW, DVD+R DL y DVD-RAM; Blu-ray no.
+
+Las etapas: **1** el estudio, **2** que el sistema sepa qué unidad hay, qué
+disco tiene y qué graba, y leer los discos de datos, **3** grabar una
+imagen ISO de una vez, comprobarla y borrar los regrabables, con la ventana
+«Grabar disco» y la orden GRABAR (las tres, hechas aquí); **4** grabar un
+disco de datos de archivos y carpetas y **5** el Blu-ray completo y los
+discos de varias sesiones (planificadas, al final).
+
+### El estudio (etapa 1)
+
+Todo va por **MMC-6** («SCSI Multimedia Commands», T10/1836-D) sobre ATAPI:
+la orden ATA PACKET (A0h) lleva un paquete SCSI de 12 octetos. En AHCI es
+un FIS de orden con A0h, el bit «A» (ATAPI) en la cabecera de la orden, el
+paquete en ACMD (0x40 de la tabla de la orden) y los datos por DMA (el
+rasgo 1 del FIS); si falla, el registro de error da la clave y REQUEST
+SENSE (03h), la clave, el ASC y el ASCQ. Las órdenes que hacen falta:
+
+| Orden | Para qué |
+|---|---|
+| INQUIRY (12h), IDENTIFY PACKET DEVICE (A1h, ATA) | quién es |
+| GET CONFIGURATION (46h) | **qué sabe**: la lista de perfiles (08h CD-ROM, 09h CD-R, 0Ah CD-RW, 10h DVD-ROM, 11h DVD-R, 12h DVD-RAM, 13h/14h DVD-RW, 15h/16h DVD-R DL, 1Ah DVD+RW, 1Bh DVD+R, 2Bh DVD+R DL, 40h BD-ROM, 41h/42h BD-R, 43h BD-RE) y los rasgos: 002Dh (pista a pista, TAO), 002Eh (disco de una vez, SAO; su bit BUF), 002Fh (DVD-R); la cabecera, el perfil del disco de ahora |
+| TEST UNIT READY (00h) | la bandeja: 02/3A/02 abierta, 02/3A/01 sin disco, 02/04/xx «espere», 06/28 disco nuevo |
+| READ DISC INFORMATION (51h) | vacío, abierto o cerrado; borrable; sesiones y pistas |
+| READ TRACK INFORMATION (52h) | la siguiente dirección escribible (NWA) y lo que cabe |
+| READ CAPACITY (25h), READ FORMAT CAPACITIES (23h) | lo que se lee; si un DVD+RW o un BD-RE está formateado y los formatos que admite |
+| MODE SENSE/SELECT (5Ah/55h), página 05h | la forma de escribir: el tipo (1 TAO, 2 SAO/DAO), el modo de pista (4 datos en CD, 5 en DVD), el bloque (8: modo 1, 2048), **BUFE** (la protección contra los cortes), multisesión 00b (el disco queda cerrado) |
+| SEND CUE SHEET (5Dh) | el pliego del CD de una vez: la entrada, la pista 1 (índice 0 en el −150 e índice 1 en el 0, datos de 2048) y la salida |
+| RESERVE TRACK (53h) | el DVD-R de una vez (DAO): lo que va a medir |
+| WRITE(10) (2Ah) / WRITE(12) (AAh) | escribir: 32 sectores (64 KB) cada vez |
+| SYNCHRONIZE CACHE (35h) | que acabe de escribir lo que tiene en su memoria (con Immed, y esperar) |
+| CLOSE TRACK/SESSION (5Bh) | cerrar la pista (001b), la sesión (010b) o el disco (110b, DVD+R y BD-R) |
+| BLANK (A1h) | borrar CD-RW y DVD-RW (01b: lo mínimo, rápido) |
+| FORMAT UNIT (04h) | formatear DVD+RW (26h) y BD-RE (30h, con zona de repuesto) |
+| SET CD SPEED (BBh), SET STREAMING (B6h) | la velocidad (de serie, la que elige la unidad) |
+| START STOP UNIT (1Bh), PREVENT ALLOW (1Eh) | sacar y meter la bandeja; no dejar sacarla mientras graba |
+
+Cómo se graba cada disco, de una vez y cerrándolo: **CD-R/RW**, la página
+05h con SAO y BUFE, el pliego, los 150 sectores del hueco desde el −150 (los
+manda el equipo, ceros) y la imagen desde el 0 (como poco 300 sectores:
+una pista de 4 s), y SYNCHRONIZE CACHE; si la unidad no sabe SAO, pista a
+pista (TAO), con 150 sectores de relleno por la lectura anticipada, y
+cerrar la pista y la sesión. **DVD-R, DVD-RW**: DAO, RESERVE TRACK y
+escribir desde el 0. **DVD+R (DL), BD-R**: escribir seguido desde la NWA,
+cerrar la pista y el disco. **DVD+RW, BD-RE, DVD-RAM**: formatear si hace
+falta y escribir desde el 0. Mientras la unidad dice «espere, que tengo la
+memoria llena» (02/04/08) se vuelve a mandar lo mismo; la protección
+contra los cortes la lleva la unidad (BUFE), y si no la tiene y se corta,
+03/0C/09: se dice («se ha cortado el chorro de datos: el disco no vale»).
+
+De referencia, para entender lo que hacen las unidades de verdad, se ha
+estudiado **libburn/cdrskin** (GPL-2.0 o posterior): el pliego de un CD de
+datos de una pista (entrada con la forma 14h, el índice 0 de la pista 1 con
+la forma 10h en el −150, que manda el equipo; la salida con 14h) es el mismo
+que el nuestro; y «blank=fast» de un DVD+RW formateado es dejarlo sin
+sistema de archivos. Nada de código de fuera: lo nuestro está escrito desde
+la norma.
+
+### Las piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Los lectores ATAPI | `ahci64.cas` (`apunta_lector`, `manda_l`, `lect_paquete`) | Los puertos con la firma de ATAPI ya no se dejan: su página de tablas, 64 KB seguidos para los datos, IDENTIFY PACKET DEVICE, la orden PACKET por DMA, REQUEST SENSE si falla, su interrupción y, al volver de S3, otra vez en marcha. Hasta dos |
+| El transporte y el permiso | `optico64.cas` (nuevo), las **llamadas 650 a 656** | Darle al servicio los paquetes **solo para los lectores** (nunca a los discos duros); las órdenes que cambian el disco, **solo con el permiso del usuario**; lanzar GRABAD |
+| La lógica | `programas/grabar/mmc.c` | MMC-6: qué sabe la unidad, qué disco hay, grabar, comprobar (SHA-256, `sha256.c`), borrar, la bandeja. C portable: no sabe de dónde salen los paquetes |
+| Leer discos de datos | `programas/grabar/discofs.c` | ISO 9660, sus nombres largos de Joliet y UDF (1.02 a 2.01, mapas de tipo 1), sin fiarse de lo que lee |
+| El servicio | `programas/grabar/grabad.c` → `GRABAD` | El trato con la unidad, un trabajo a la vez en su hilo; sin ser administrador |
+| La pregunta | `programas/ventanas/grabar_v.c` (en `VENTANAS`) | «¿Grabar el disco?» / «¿Borrar el disco?» con lo que va a pasar; «Grabando disco» en la barra |
+| La ventana | `programas/grabar/grabadisco.c` → `GRABADISCO` («Grabar disco», en Inicio › Multimedia) | Tres pasos, la barra, el resultado |
+| La orden | `programas/grabar/grabar.c` → `GRABAR` | Lo mismo en la consola, y LISTA y COPIAR de un disco de datos |
+
+### Lo del núcleo: `optico64.cas` y las llamadas 650 a 656
+
+Como la cámara (sección 75): el núcleo lleva el transporte y lo que no se le
+puede dejar a un programa. Aquí eso es **cambiar el disco**.
+
+| Llamada | Quién | Qué |
+|---|---|---|
+| 650 | GRABAD (lanzado por el núcleo, uid 0; luego deja de serlo) | apuntarse como el servicio |
+| 651 | el servicio | lo que se sabe del lector (el puerto, el modelo de IDENTIFY) |
+| 652 | el servicio | un paquete (64 octetos: el lector, la dirección, el paquete, los datos; salen lo movido y el sentido). Las de leer y preguntar pasan siempre; **las que cambian el disco** (WRITE, SYNCHRONIZE CACHE, CLOSE, RESERVE, SEND CUE SHEET, MODE SELECT, BLANK, FORMAT UNIT, SEND OPC, SEND DISC STRUCTURE), **solo mientras hay una grabación con permiso** (si no, EACCES); las demás (WRITE BUFFER, que cambia el programa de la unidad; las de cada fabricante), **nunca** (EPERM) |
+| 653 | el servicio | pedir el permiso de grabar para un proceso, con el texto de lo que va a pasar (hasta 511 octetos): lo pregunta el escritorio |
+| 654 | el servicio | la grabación ha acabado: ya no pasan |
+| 655 | **solo el escritorio** que ha lanzado el núcleo (o uno del administrador desde la consola, si no hay otro) | quién pide permiso y su texto; contestar; esperar novedades |
+| 656 | cualquiera | cómo está: el servicio, los lectores, si se graba y para quién |
+
+Sin escritorio (la consola), da el permiso el administrador: la orden GRABAR
+ya ha preguntado, y el núcleo lo da si quien lo pide es del administrador;
+si no, no. `grabar=permitida` (solo las pruebas: no vale con el sistema
+instalado, como `camara=permitida`); `singrabar`: nada de esto. Un hilo
+del núcleo («grabadora») lanza GRABAD cuando hay un lector y no hay
+servicio (hasta tres veces seguidas). Cada permiso y cada orden negada lo
+dice el núcleo en la consola (ARRANQUE.TXT).
+
+### El servicio: GRABAD
+
+Se apunta, abre `\0hispa-grabar` y **deja de ser administrador** (65534). Al
+empezar cuenta, aunque no se grabe nada, lo que es la unidad (IDENTIFY,
+INQUIRY, **los perfiles y los rasgos de GET CONFIGURATION**, lo que lee y lo
+que graba, si sabe SAO, TAO y BUF) y el disco; y **prueba la regla del
+núcleo**: manda una orden de cambiar el disco (SYNCHRONIZE CACHE, que de
+todos modos no cambia nada) sin permiso y dice si el núcleo la para («no
+pasa: bien»). Lo que le piden los programas:
+
+- `GO_ESTADO`: la unidad, el disco y el trabajo (fase, hecho, total,
+  resultado, el porqué, el SHA-256 de la imagen y del disco).
+- `GO_GRABAR`: el programa abre la imagen y **pasa su descriptor**
+  (SCM_RIGHTS): el servicio no puede abrir los archivos del usuario. Mira
+  el disco: si no hay, si la bandeja está abierta, si la unidad no lo
+  graba, **si no está vacío** (un sobrescribible con un sistema de
+  archivos tampoco), si no cabe: lo dice y **no pregunta ni toca nada**.
+  Si se puede, pide el permiso con el texto («Se va a grabar «x.iso» (63 MB)
+  en el CD-R vacío que hay en la grabadora. Lo que se grabe ya no se podrá
+  cambiar ni borrar. Tardará unos 3 minutos y luego se comprobará
+  leyéndolo.») y, con el sí, el trabajo: grabar, leer el disco y
+  compararlo octeto a octeto con la imagen (y su SHA-256).
+- `GO_BORRAR` (con su pregunta), `GO_BANDEJA`, `GO_SECTORES` (para leer
+  discos de datos), `GO_COMPRUEBA`.
+
+Con `--serie` (como lo lanza el núcleo) lo cuenta todo: el trabajo, cada 5 s
+cómo va, y cómo acaba.
+
+### La ventana: «Grabar disco» (GRABADISCO)
+
+Para personas mayores: tres pasos numerados, la letra grande, cada botón con
+su tecla, y nada solo por el color (lo apagado va con la letra aclarada y el
+borde de puntos; el resultado, con su marca ✓ o ✗ **y** su frase).
+
+1. **La imagen del disco**: «Elegir la imagen... (E)», el cuadro de abrir de
+   siempre (Imágenes de disco, .ISO). Si no lleva ISO 9660 ni UDF, se
+   avisa.
+2. **El disco de la grabadora**, en llano: «Hay un CD-R vacío: caben 702
+   MB.», «No hay ningún disco en la grabadora.», «El DVD+RW no está vacío
+   (tiene «X»). No se tocará. Si quiere aprovecharlo, pulse «Borrar el
+   disco».»; «Sacar la bandeja (S)» / «Meter la bandeja (S)», y «Borrar el
+   disco (B)» si es un regrabable con algo.
+3. **Grabar el disco (G)**: solo se puede pulsar si hay imagen, el disco está
+   vacío y cabe; al lado, por qué no. Al pulsarlo, **el sistema pregunta**
+   (la pregunta de VENTANAS, encima de todo, con el texto del servicio;
+   «No» de serie). Luego el recuadro con la fase («Grabando el disco...»,
+   «Acabando y cerrando el disco...», «Comprobando: leyendo el disco y
+   comparándolo con la imagen...»), «No saque el disco ni apague el equipo
+   hasta que acabe», la barra con su número y los MB; **la barra no se
+   quita** hasta empezar otra cosa. Al acabar: «Grabado y comprobado:
+   correcto» (con lo que tardó y el principio del SHA-256) o «No se ha
+   grabado bien» y por qué.
+
+`GRABADISCO --imagen RUTA` empieza con esa imagen elegida (para Archivos).
+
+### La orden: GRABAR
+
+`GRABAR` (qué grabadora hay, qué graba y qué disco tiene), `GRABAR IMAGEN
+x.iso` (con `--sin-comprobar`, `--tao`, `--despacio`), `GRABAR BORRAR`,
+`GRABAR COMPROBAR x.iso`, `GRABAR SACAR` / `METER`, `GRABAR LISTA
+[/carpeta]` y `GRABAR COPIAR /ruta destino` (los discos de datos: ISO
+9660, Joliet y UDF, por el servicio). Antes de grabar o borrar dice lo que
+va a pasar y pide que se escriba SI; la barra, de texto; la última línea
+dice cómo ha acabado («GRABAR: GRABADO Y COMPROBADO: CORRECTO»).
+
+### Cómo se ha probado
+
+QEMU no graba: su `ide-cd` (y `scsi-cd`) es de solo leer. Por eso hay una
+**grabadora de mentira** (`programas/grabar/mmc_modelo.c`, como
+`iwl_modelo.c` o MCAMARA): contesta las órdenes MMC como una de verdad
+(la GUE1N del Asus: sus perfiles, SAO, TAO y BUF; o una de Blu-ray, un
+lector de DVD, una sin SAO, una sin BUF), guarda lo grabado y **es
+estricta**: escribir donde no toca (fuera de la NWA, sin la página 05h, sin
+el pliego, sin reservar la pista), cerrar un SAO que no ha llegado a su
+salida, borrar un CD-R... da el error que daría una unidad. Y con fallos a
+propósito: el corte del chorro de datos (con BUFE la unidad lo salva; sin,
+03/0C/09), «espere» (02/04/08), un sector defectuoso, un sector leído
+distinto, el disco cambiado a mitad, la bandeja abierta, y una unidad
+**hostil** (contesta a voleo).
+
+`castel/nucleo64/pruebas_grabar64.sh`: **RESULTADO_TOTAL**.
+
+| Dónde | Qué |
+|---|---|
+| Linux, ASan y UBSan: MGRABAR | **MGRABAR_N**: la unidad (lo que graba), la bandeja; grabar y comprobar en CD-R (SAO; sin redondear; pequeña; TAO), CD-RW, DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW sin formatear, BD-R y BD-RE: **lo grabado es la imagen octeto a octeto** y su SHA-256; lo que no se toca (un CD-R grabado, un DVD+RW con datos, la bandeja abierta, sin disco, un DVD-ROM, un BD-R en una de DVD, un CD-R en un lector): **0 órdenes de escribir**; los fallos; borrar los cuatro regrabables y grabarlos después; 3.000 vueltas con la unidad hostil; ISO 9660, Joliet y UDF (con imágenes de genisoimage) y 2.000 discos de basura |
+| Linux: el servicio y la orden | GRABAD de verdad con el núcleo de mentira (`grabar_anfitrion.c`, con la misma regla de la 652) y GRABAR: INFO; grabar en CD-R, DVD-R, DVD+R, DVD+RW, BD-R y en TAO, con lo grabado igual a la imagen y **una pregunta**; lo que no se toca **sin preguntar**; el usuario dice que no / nadie contesta: **nada escrito**; el texto de la pregunta; los fallos; borrar; LISTA y COPIAR de discos ISO 9660, Joliet y UDF; COMPROBAR; la bandeja |
+| Linux: la ventana | GRABADISCO con la ventana de mentira de la oficina y su guion, en claro y en oscuro: grabar y comprobar («correcto»), con un disco grabado «Grabar» no hace nada, sin disco, sin permiso, borrar. Los pantallazos, en `Pruebas/Pendientes/Capturas/Grabar-64/` |
+| QEMU (el lector de QEMU, `ide-cd` en la AHCI del q35), con 4 y con 1 procesador | El núcleo ve el lector («QEMU DVD-ROM»); GRABAD arranca, deja de ser administrador, cuenta GET CONFIGURATION y el disco; **la regla del núcleo** (sin permiso no pasa; otro programa ni manda paquetes ni se hace el servicio); INFO; LISTA de un disco con Joliet (la ñ); COPIAR 1 MB; **COMPROBAR: el disco entero leído por DMA es igual que la imagen, con el mismo SHA-256 que en el anfitrión**; IMAGEN en un disco que no se graba: lo dice y no lo toca; BORRAR: no es regrabable; SACAR y METER; MGRABAR dentro de Hispa-64; sin disco; sin lector, sin GRABAD |
+
+### La prueba en el Asus: Grabar-1
+
+`Pruebas/Pendientes/ASUS-GL553V/Grabar-1/`: la memoria USB (como Camara-3),
+con `PRUEBA.ISO` (una imagen de unos 60 MB con un LEEME, en la unidad
+PRUEBAS) y el LEEME en llano. **Lo primero no gasta discos**: al arrancar,
+GRABAD apunta en ARRANQUE.TXT qué es la unidad y qué sabe grabar (GET
+CONFIGURATION), y Carlos abre «Grabar disco» con el CD de música puesto (el
+de la prueba CD-musica) y luego sin disco. Solo después, con un CD-R virgen
+(y, si tiene, un DVD-R), grabar PRUEBA.ISO, mirar «Grabado y comprobado:
+correcto» y leer el CD en Windows. El teclado español, en el Bloc de notas.
+
+### Lo que no está (y las etapas 4 y 5)
+
+- **Los discos de datos en Archivos.** Se leen por la orden GRABAR (LISTA y
+  COPIAR); que salgan como una unidad más en Archivos pide un sistema de
+  archivos de solo leer en el núcleo (ISO 9660/Joliet/UDF sobre los
+  sectores de 2048 del lector, con el cambio de disco) o un puente del VFS
+  al servicio: va con la etapa 4. UDF 2.50 (los BD con «metadatos») aún
+  no: esos discos se leen por su ISO 9660 si lo llevan.
+- **El CD de música** (READ CD, la extracción digital) tampoco, aunque el
+  transporte ya está.
+- **Cancelar a mitad** de una grabación no se deja (el disco no valdría);
+  sí cerrar la ventana: el disco se graba hasta el final.
+- **Ninguna grabación de verdad aún**: todo lo de arriba es con la
+  grabadora de mentira y el lector de QEMU. Lo que más puede dar guerra en
+  la GUE1N: el pliego del SAO (si la unidad lo rechaza, `GRABAR IMAGEN
+  --tao` graba pista a pista), los tiempos de la calibración del láser (la
+  primera escritura puede tardar segundos: el plazo es de 60 s), y las
+  esperas largas de cerrar (hasta 40 minutos un DVD+R DL).
+
+**Etapa 4 (planificada): grabar un disco de datos de archivos y carpetas.**
+1. Hacer la imagen por dentro, sin archivo intermedio: un generador de ISO
+   9660 (nivel 3, para archivos de más de 4 GB en trozos) con **Joliet**
+   (nombres de hasta 103 letras, con ñ y tildes) y **Rock Ridge** (permisos
+   y enlaces para Linux), y **UDF 1.02** puente (el mismo árbol, los mismos
+   datos: lo leen Windows, macOS y los reproductores) para DVD y BD; el
+   árbol de carpetas en memoria, los sectores de las carpetas y de cada
+   archivo calculados antes, y luego se va escribiendo «al vuelo» por el
+   mismo `mmc_graba` (su lector de la imagen pasa a ser el generador).
+   Pruebas: genisoimage/xorriso y discofs.c leen lo hecho; `isoinfo -d`.
+2. La ventana: «Grabar archivos» (arrastrar desde Archivos o elegir), con
+   lo que ocupa contra lo que cabe, el nombre del disco, y la misma
+   pregunta y la misma barra; la orden `GRABAR DATOS carpeta`.
+3. Los discos en Archivos: el sistema de archivos de solo leer del núcleo
+   (con discofs.c pasado a Castel o el puente del VFS al servicio), con el
+   aviso de «disco nuevo» (GET EVENT STATUS NOTIFICATION) y expulsar desde
+   Archivos.
+
+**Etapa 5 (planificada): el Blu-ray completo y los discos de varias sesiones.**
+1. Blu-ray: BD-R con formato (zona de repuesto, «defect management»: FORMAT
+   UNIT 00h/32h con su lista) o sin él (lo de hoy), el modo POW de BD-R
+   (pseudo-sobrescritura), BD-R DL/TL/QL (BDXL: 50, 100 y 128 GB), UDF 2.50
+   con el archivo de metadatos (lo que lleva cualquier BD de datos), y la
+   velocidad (SET STREAMING con las de GET PERFORMANCE).
+2. Varias sesiones: añadir a un disco abierto (CD-R/RW TAO con multisesión
+   01b; DVD+R/BD-R con CLOSE SESSION 010b sin cerrar el disco; DVD-R en
+   incremental, tipo 0 con el tamaño de enlace), el ISO 9660 de la nueva
+   sesión que enlaza con el de la anterior (las carpetas viejas copiadas y
+   las nuevas añadidas), y la lectura de la última sesión (READ TOC, forma 1).
+3. La ventana: «Añadir al disco» (si el disco está abierto) y «Cerrar el
+   disco»; en un DVD+RW/BD-RE, hacer crecer el ISO en el sitio (como
+   growisofs).
+Para la 5 hace falta una grabadora de Blu-ray en el taller (la del Asus no
+lo es).
