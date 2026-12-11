@@ -116,7 +116,7 @@ class Tarjeta3C589:
         self.filtro = 0
         self.rx_on = self.tx_on = False
         self.activa = 0
-        self.dircfg = 0
+        self.dircfg = 0xC000            # (al encenderse, BNC: como una TP/BNC que no se configura)
         self.recursos = 0
         self.medio = 0
         self.estacion = bytearray(6)
@@ -127,6 +127,7 @@ class Tarjeta3C589:
         self.rx = []                    # [trama, error]
         self.rx_pos = 0
         self.diag = 0
+        self.fallidas = 0
         self.irq_vistas = 0
         self.desbordes = 0
         self.irq()
@@ -278,13 +279,20 @@ class Tarjeta3C589:
                     self.vm.aviso('trama de %d octetos (sin rellenar a 60)' % largo)
                 if largo > 1514:
                     self.vm.aviso('trama de %d octetos' % largo)
+                if self.dircfg >> 14 != 0:
+                    # por el BNC sin coaxial: 16 colisiones (la trama no sale)
+                    antes = self.causas()
+                    self.tx_pila.append(0x88)
+                    self.sube(antes)
+                    self.fallidas += 1
+                    return
                 self.enviadas.append(t)
                 if self.al_enviar:
                     self.al_enviar(t)
 
     def recibe(self, t, error=False):
         """Una trama del cable (sin CRC) -> True si la tarjeta la guarda."""
-        if not self.rx_on or not self.cable:
+        if not self.rx_on or not self.cable or self.dircfg >> 14 != 0:
             return False
         dst = t[:6]
         f = self.filtro
@@ -410,11 +418,14 @@ class Tarjeta3C589:
                 if off == 0x04:
                     return self.diag
                 if off == 0x0A:
-                    x = self.medio
-                    if self.medio & 0x80:
-                        x |= 0x8000
-                        if self.cable:
-                            x |= 0x0800
+                    x = self.medio & 0x00FF
+                    if self.dircfg >> 14 == 0:
+                        if self.medio & 0x80:
+                            x |= 0x8000         # 10BASE-T con el pulso del enlace
+                            if self.cable:
+                                x |= 0x0800     # y el pulso, visto
+                    elif self.dircfg >> 14 == 3:
+                        x |= 0x4000             # BNC
                     return x
                 return 0
             if off == 0x0A:
@@ -531,6 +542,10 @@ def hspred_3c(vm, red, nic, irq, ranura=1, io=0x300, sondeo=False):
     comprueba('Bus:             PCMCIA (HSPPCM, ranura %d)' % ranura in info and
               'Puertos:         %04Xh, 16 bits' % io in info,
               '/INFO: el bus PCMCIA, la ranura, los puertos y el ancho')
+    comprueba('Transceptor:     10BASE-T (TP, RJ-45) (ventana 0 +06h: 0000h); medio (ventana 4 +0Ah) 88C1h' in info
+              and 'Envío (3Com):    último estado con error 00h; «jabber» 0, «underrun» 0, 16 colisiones 0, FIFO sin vaciarse 0' in info,
+              '/INFO: el transceptor (10BASE-T, aunque la tarjeta se encienda en BNC), el medio y los errores de envío (%r)'
+              % [x for x in info.split('\r\n') if 'Transceptor' in x or 'Envío' in x])
     comprueba('Enlace:          sí, 10 Mbit/s' in info and nic.ventana == 1,
               '/INFO: el enlace (el pulso del 10BASE-T, ventana 4) y vuelve a la 1 (%r)'
               % [x for x in info.split('\r\n') if 'Enlace' in x])
@@ -588,6 +603,10 @@ def prueba_tarjeta(sys_, com, red):
     inf = vm.archivos.get('C:\\P.TXT', b'').decode('cp437')
     comprueba('red 3Com EtherLink III' in inf and '20 04 01 01 89 05' in inf.upper(),
               '/INFORME: el registro y el CIS (MANFID 0101h/0589h)')
+    comprueba('Puertos: 0300h-030Fh; configuración (COR) 41h, en la dirección 010000h de atributos; IRQ 10' in inf
+              and 'Ranura 1: 3Com: EEPROM 0060 0812 ABCD 9058 0000 0000 0000 6D50 0000 3F00 0060 0812 ABCD' in inf,
+              '/INFORME: 16 puertos, el COR en 010000h, la IRQ 10 y las 16 palabras de la EEPROM (%r)'
+              % [x for x in inf.split('\r\n') if 'COR' in x or 'EEPROM 0' in x])
     if red:
         hspred_3c(vm, red, nic, 10)
         fin, t2 = vm.programa(red, '/U', seg=0x7000)
@@ -598,6 +617,29 @@ def prueba_tarjeta(sys_, com, red):
         fin, t2 = vm.programa(red, '', seg=0x3000)
         comprueba(fin == 'residente' and nic.rx_on and nic.ventana == 1, 'y se vuelve a cargar')
         fin, t2 = vm.programa(red, '/U', seg=0x7000)
+
+    print('-- 3C589: HSPRED /MEDIO:BNC (sin coaxial: 16 colisiones) y lo dice /INFO --')
+    vm = P.nueva_vm('pd6722')
+    nic = Tarjeta3C589(vm)
+    vm.pcic.meter(0, nic)
+    P.init_drv(vm, sys_)
+    if red:
+        P.reloj_en_marcha(vm)
+        fin, t = vm.programa(red, '/MEDIO:BNC', seg=0x3000)
+        comprueba(fin == 'residente' and nic.dircfg == 0xC000 and nic.medio == 0x0001,
+                  '/MEDIO:BNC: ventana 0 +06h = C000h y sin el pulso del enlace (%04Xh, %04Xh)' % (nic.dircfg, nic.medio))
+        vm.pkt(ax=0x0201, bx=0xFFFF, cx=0, dx=0, si=0, di=0x0100, ds=0x5000, es=0x5000)
+        arp = trama(b'\xff' * 6, MAC_3C, 0x0806, 42)
+        vm.wmem(0x53000, arp)
+        for i in range(3):
+            vm.pkt(ax=0x0400, cx=len(arp), si=0x3000)
+        P.espera_tramas(vm, 1, plazo=0.3)
+        fin, info = vm.programa(red, '/INFO', seg=0x7000)
+        comprueba('Transceptor:     10BASE2 (BNC, coaxial) (ventana 0 +06h: C000h)' in info and
+                  'último estado con error 88h' in info and nic.fallidas == 3 and 'Enlace:          no' in info,
+                  '/INFO: BNC, el último estado 88h (16 colisiones) y sin enlace (%r)'
+                  % [x for x in info.split('\r\n') if 'Transceptor' in x or 'Envío' in x or 'Enlace' in x])
+        vm.programa(red, '/U', seg=0x7000)
 
     print('-- 3C589: la IRQ 10 la tiene una tarjeta PCI y la 11 no está cableada: la 9; en la ranura 2 --')
     vm = P.nueva_vm('pd6722')

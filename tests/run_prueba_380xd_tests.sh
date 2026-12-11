@@ -1,13 +1,13 @@
 #!/bin/bash
-# La prueba Hispa486-1 del ThinkPad 380XD (tools/mkprueba_380xd.sh) en QEMU:
+# La prueba Hispa486-2 del ThinkPad 380XD (tools/mkprueba_380xd.sh) en QEMU:
 # la imagen de la CF como disco IDE (QEMU no tiene PCMCIA: HSPPCM.SYS se
 # cambia por HSPPCMR.SYS, que publica una ne2k_isa en 300h como la tarjeta de
 # red de la ranura 1, como en tests/run_pcmcia_tests.sh), una Sound Blaster
 # 16 y la red de usuario (sin salida: la descarga de actualiza.hispados.es
 # falla, y se mira que lo dice y sigue). Arranca sola: CONFIG.SYS con
 # HSPPCM, AUTOEXEC.BAT con HSPRED /DEPURA y PRUEBA.BAT la primera vez; se le
-# contesta como lo haría Carlos (S al pitido, Ñ, AltGr+º y AltGr+2 con el
-# teclado español), sale el escritorio en 800x600, y en la imagen quedan
+# contesta como lo haría Carlos (S al pitido; el teclado del 380XD es
+# francés y no se prueba), sale el escritorio en 800x600, y en la imagen quedan
 # \PRUEBA\INFORME.TXT, RED.LOG, PCMCIA.TXT, EQUIPO.TXT, HECHA.TXT y
 # \INFORMES\EQUIPO01. La segunda vez ya no la repite.
 #   tests/run_prueba_380xd_tests.sh [carpeta de mkprueba_380xd.sh]
@@ -33,7 +33,7 @@ cp --sparse=always "$D/hispa486-380xd.img" $T/cf.img
 OFF=$(python3 -I -c 'import struct,sys; d=open(sys.argv[1],"rb").read(512); print(struct.unpack_from("<I", d, 0x1C6)[0]*512)' $T/cf.img)
 P=$T/cf.img@@$OFF
 mcopy -o -i $P $B/HSPPCMR.SYS ::HISPADOS/HSPPCM.SYS
-echo "== La prueba del ThinkPad 380XD (Hispa486-1), en QEMU =="
+echo "== La prueba del ThinkPad 380XD (Hispa486-2), en QEMU =="
 mtype -i $P ::CONFIG.SYS | tr -d '\r' > $T/config.sys
 mtype -i $P ::AUTOEXEC.BAT | tr -d '\r' > $T/autoexec.bat
 check $T/config.sys 'HISPADOS\HSPPCM.SYS'
@@ -57,9 +57,6 @@ arranca() {   # $1 = número; lo demás, lo que hace mientras
 primera() {
   espera 'PRUEBA DEL THINKPAD 380XD' 240 || return
   espera 'Ha sonado el pitido' 400 && { sleep 1; tecla s; }
-  espera 'Pulse la tecla' 60 && { sleep 1; tecla semicolon; }
-  espera 'sale \' 60 && { sleep 1; tecla alt_r-grave_accent; }
-  espera 'sale @' 60 && { sleep 1; tecla alt_r-2; }
   espera 'PRUEBA ACABADA' 300
   sleep 40
   salir
@@ -67,7 +64,7 @@ primera() {
 }
 arranca 1 primera
 check $T/l1.txt "PCMCIA: red NE2000 (QEMU ne2k_isa) en E/S 0300h, IRQ 10; la usará HSPRED."
-check $T/l1.txt "PRUEBA DEL THINKPAD 380XD (Hispa486-1)"
+check $T/l1.txt "PRUEBA DEL THINKPAD 380XD (Hispa486-2)"
 check $T/l1.txt "6/6 Informe del equipo: hecho."
 check $T/l1.txt "PRUEBA ACABADA."
 check $T/l1.txt "Hispa Ventanas ha terminado."
@@ -81,9 +78,7 @@ check $T/informe.txt "== 5. DESCARGAR (4.721.831 octetos) =="
 check $T/informe.txt "BLASTER="
 check $T/informe.txt "Sound Blaster"
 check $T/informe.txt "Pitido: SI ha sonado."
-check $T/informe.txt "Tecla Ñ: bien."
-check $T/informe.txt "Tecla \\: bien."
-check $T/informe.txt "Tecla @: bien."
+check $T/informe.txt "== 2b. Red (HSPRED /INFO, 10 s después: el medio, el enlace) =="
 check $T/informe.txt "== Fin =="
 for f in HECHA.TXT RED.LOG PCMCIA.TXT EQUIPO.TXT DESCARGA.TXT; do
   if mdir -i $P ::PRUEBA/$f > /dev/null 2>&1; then ok "\\PRUEBA\\$f"; else ko "falta \\PRUEBA\\$f"; fi

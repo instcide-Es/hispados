@@ -224,6 +224,17 @@ el_red:
         je .nomac
         test al, al
         jz .nomac
+        ; ---- las 16 primeras palabras de la EEPROM, para el registro ----
+        xor bx, bx
+.ee:
+        call el_eeprom
+        push bx
+        shl bx, 1
+        mov [cs:el_ee+bx], ax
+        pop bx
+        inc bl
+        cmp bl, 16
+        jb .ee
         ; ---- el nombre y, para la prueba de la IRQ, la ventana 1 ----
         call el_nombre
         mov ax, EL_VENTANA | 1
@@ -462,6 +473,19 @@ el_log:
         mov si, t_el_l6
         call log_s
         call log_nl
+        call log_ranura
+        mov si, t_el_l7
+        call log_s
+        xor bx, bx
+.e:
+        mov ax, [cs:el_ee+bx]
+        call log_h4
+        mov al, ' '
+        call log_c
+        add bx, 2
+        cmp bx, 32
+        jb .e
+        call log_nl
         popad
         ret
 
@@ -476,6 +500,7 @@ el_fabe     dw 0
 el_prod     dw 0
 el_st0      dw 0
 el_st1      dw 0
+el_ee       times 16 dw 0
 
 t_el_noio   db "no hay 16 puertos libres para la tarjeta de red (300h-360h, 100h-1C0h).", 0
 t_el_nocont db "la tarjeta de red 3Com no contesta en sus puertos (sus ventanas no cambian).", 0
@@ -487,3 +512,4 @@ t_el_l3     db "h), producto ", 0
 t_el_l4     db "h; estado ", 0
 t_el_l5     db "h en la ventana 0 y ", 0
 t_el_l6     db "h en la 1.", 0
+t_el_l7     db "3Com: EEPROM ", 0

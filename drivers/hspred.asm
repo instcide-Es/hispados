@@ -3495,6 +3495,7 @@ el_send:
         jae .cabe
         call io_wait
         loop .f
+        inc word [cs:el_nlleno]     ; (para /INFO: el FIFO no se vacía)
         popf
         stc
         ret
@@ -3546,6 +3547,19 @@ el_txpop:
         test al, 0x38
         jz .pop
         inc dword [cs:st_eout]
+        mov [cs:el_txult], al       ; (para /INFO)
+        test al, 0x20
+        jz .t1
+        inc word [cs:el_njab]
+.t1:
+        test al, 0x10
+        jz .t2
+        inc word [cs:el_nund]
+.t2:
+        test al, 0x08
+        jz .t3
+        inc word [cs:el_ncol]
+.t3:
         push ax
         test al, 0x30
         jz .en
@@ -3626,6 +3640,13 @@ el_trabajo:
 .r:
         ret
 el_st       dw 0
+; (para /INFO; los lee la otra copia de HSPRED en el residente: mismos
+; desplazamientos)
+el_txult    db 0                    ; el último estado del envío con error
+el_njab     dw 0                    ; errores de envío: «jabber»
+el_nund     dw 0                    ; «underrun»
+el_ncol     dw 0                    ; 16 colisiones (sin portadora en BNC)
+el_nlleno   dw 0                    ; el FIFO de envío no se vacía
 
 ; «fallo del adaptador»: lo que diga el diagnóstico del FIFO (ventana 4, +04h)
 el_fallo:
@@ -3856,6 +3877,10 @@ init:
         pop ds
         mov byte [yk_live], 1
 .ny:
+        cmp byte [card], C_EL3      ; la 3Com: sus rutinas, a su sitio
+        jne .ne3                    ; (el_info cambia de ventana)
+        call el_place
+.ne3:
         mov ax, 0xDA01
         int 0x2F
         mov [i_link], ax
@@ -4224,6 +4249,36 @@ parse:
         mov byte [o_ne8], 1
         jmp .end
 .ymem:
+        mov al, [si]                ; ¿/MEDIO:TP|BNC|AUI? (la 3Com)
+        call upcase
+        cmp al, 'E'
+        jne .ymem2
+        mov al, [si+1]
+        call upcase
+        cmp al, 'D'
+        jne .ymem2
+        add si, 4                   ; «EDIO»
+        lodsb
+        cmp al, ':'
+        je .med
+        cmp al, '='
+        jne .bad
+.med:
+        lodsb
+        call upcase
+        mov ah, 1
+        cmp al, 'T'                 ; TP
+        je .medok
+        mov ah, 2
+        cmp al, 'B'                 ; BNC
+        je .medok
+        mov ah, 3
+        cmp al, 'A'                 ; AUI
+        jne .bad
+.medok:
+        mov [o_medio], ah
+        jmp .word
+.ymem2:
         mov byte [o_ymode], 2
         jmp .word
 .yio:
@@ -4442,6 +4497,7 @@ o_int       db 0
 o_dbg       db 0                    ; /DEPURA
 o_ymode     db 0                    ; Yukon: 1 = /PUERTOS, 2 = /MEMORIA
 o_poll      db 0                    ; Yukon: /SONDEO
+o_medio     db 0                    ; 3Com: /MEDIO (0 TP por omisión, 1 TP, 2 BNC, 3 AUI)
 o_ne        dw 0                    ; /NE: los puertos
 o_neirq     db 0                    ; /NE: la IRQ (0 = sin IRQ)
 o_ne8       db 0                    ; /NE:...,8
@@ -5598,15 +5654,21 @@ us_vec      db 0
 ; ---- 3Com EtherLink III de PC Card (3C589) ----
 ; La configuró HSPPCM (16 puertos, IRQ, COR; la MAC de su EEPROM en pcm_mac).
 ; Aquí: lo que hace Linux al abrirla (tc589_reset), sin recibir todavía.
-el_init:
-        ; su parte residente, a su sitio: en el archivo va detrás de las de
-        ; la PCnet, la Tulip, el USB y la Yukon
+; su parte residente, a su sitio: en el archivo va detrás de las de la
+; PCnet, la Tulip, el USB y la Yukon (también para /INFO con el residente)
+el_place:
+        push es
         push ds
         pop es
         mov si, pn_end + TU_LEN + US_LEN + YK_LEN
         mov di, el_base
         mov cx, EL_LEN
         rep movsb
+        pop es
+        ret
+
+el_init:
+        call el_place
         mov word [res_end], el_end
         mov si, msg_noio
         cmp word [iob], 0
@@ -5700,21 +5762,38 @@ el_init:
         out dx, al
         inc dx
         loop .p
-        ; el medio: 10BASE-T (ventana 0, +06h = 0) y sin BNC (StopCoax); en
-        ; la 4, el pulso del enlace, el «jabber» y la luz (+0Ah = 00C1h)
+        ; el medio (el transceptor, ventana 0 +06h, bits 15-14), como Linux
+        ; (tc589_set_xcvr): 10BASE-T (00; StopCoax y, en la ventana 4, el
+        ; pulso del enlace, el «jabber» y la luz: +0Ah = 00C1h), o con
+        ; /MEDIO:BNC (11; StartCoax; +0Ah = 0001h) o /MEDIO:AUI (01). Se pone
+        ; siempre: lo que traiga la tarjeta al encenderse no vale.
         mov ax, 0x0800
         call el_cmd
         mov dx, [iob]
         add dx, 6
-        xor ax, ax
+        xor ax, ax                  ; TP
+        mov bx, 0xB800              ; StopCoax
+        mov cx, 0x00C1
+        cmp byte [o_medio], 2
+        jne .mn
+        mov ax, 0xC000              ; BNC
+        mov bx, 0x1000              ; StartCoax
+        mov cx, 0x0001
+        jmp .mp
+.mn:
+        cmp byte [o_medio], 3
+        jne .mp
+        mov ax, 0x4000              ; AUI
+        mov cx, 0x0001
+.mp:
         out dx, ax
-        mov ax, 0xB800              ; StopCoax
+        mov ax, bx
         call el_cmd
         mov ax, 0x0804
         call el_cmd
         mov dx, [iob]
         add dx, 0x0A
-        mov ax, 0x00C1
+        mov ax, cx
         out dx, ax
         mov ax, 0xB000              ; StatsDisable: sin contadores
         call el_cmd
@@ -7217,11 +7296,124 @@ show_short:
 
 show_info:
         call show_info0
+        cmp byte [card], C_EL3
+        jne .n3
+        call el_info
+.n3:
         cmp byte [card], C_YUKON
         jne .r
         call yk_info
 .r:
         ret
+
+; /INFO de la 3Com: el transceptor y el medio, los diagnósticos de la red y
+; del FIFO (ventana 4) y los errores de envío por tipo (del residente)
+el_info:
+        pushf
+        cli
+        mov ax, 0x0800
+        call el_cmd
+        mov dx, [iob]
+        add dx, 6
+        in ax, dx
+        mov [ei_dir], ax
+        mov ax, 0x0804
+        call el_cmd
+        mov dx, [iob]
+        add dx, 4
+        in ax, dx
+        mov [ei_fifo], ax
+        add dx, 2
+        in ax, dx
+        mov [ei_red], ax
+        add dx, 4
+        in ax, dx
+        mov [ei_medio], ax
+        mov ax, 0x0801
+        call el_cmd
+        popf
+        mov si, msg_el_tr
+        call puts
+        mov ax, [ei_dir]
+        shr ax, 14
+        mov si, msg_el_tp
+        test ax, ax
+        jz .t
+        mov si, msg_el_aui
+        cmp ax, 1
+        je .t
+        mov si, msg_el_bnc
+        cmp ax, 3
+        je .t
+        mov si, msg_el_otro
+.t:
+        call puts
+        mov si, msg_el_r1
+        call puts
+        mov ax, [ei_dir]
+        call hex4
+        mov si, msg_el_r2
+        call puts
+        mov ax, [ei_medio]
+        call hex4
+        mov si, msg_el_r3
+        call puts
+        mov ax, [ei_red]
+        call hex4
+        mov si, msg_el_r4
+        call puts
+        mov ax, [ei_fifo]
+        call hex4
+        mov si, msg_el_r5
+        call puts
+        ; los errores de envío, del residente (o de esta copia)
+        push ds
+        mov ax, [res_seg]
+        test ax, ax
+        jz .e
+        mov ds, ax
+.e:
+        mov al, [el_txult]
+        mov bx, [el_njab]
+        mov cx, [el_nund]
+        mov dx, [el_ncol]
+        mov di, [el_nlleno]
+        pop ds
+        push di
+        push dx
+        push cx
+        push bx
+        push ax
+        mov si, msg_el_e1
+        call puts
+        pop ax
+        call hex2
+        mov si, msg_el_e2
+        call puts
+        pop ax
+        movzx eax, ax
+        call putdec
+        mov si, msg_el_e3
+        call puts
+        pop ax
+        movzx eax, ax
+        call putdec
+        mov si, msg_el_e4
+        call puts
+        pop ax
+        movzx eax, ax
+        call putdec
+        mov si, msg_el_e5
+        call puts
+        pop ax
+        movzx eax, ax
+        call putdec
+        call crlf
+        ret
+ei_dir      dw 0
+ei_fifo     dw 0
+ei_red      dw 0
+ei_medio    dw 0
 show_info0:
         mov si, msg_i_card
         call puts
@@ -7740,6 +7932,21 @@ msg_i_8     db "h, 8 bits", 0
 msg_i_poll2 db " (sin IRQ: se mira la tarjeta en cada tic del reloj)", 0
 msg_ne_nomac db "La tarjeta NE2000 no da una dirección MAC válida (¿son esos sus puertos?).", 13, 10, 0
 msg_el_nocont db "La tarjeta 3Com no contesta en sus puertos (sus ventanas no cambian).", 13, 10, 0
+msg_el_tr   db "Transceptor:     ", 0
+msg_el_tp   db "10BASE-T (TP, RJ-45)", 0
+msg_el_bnc  db "10BASE2 (BNC, coaxial)", 0
+msg_el_aui  db "AUI", 0
+msg_el_otro db "¿?", 0
+msg_el_r1   db " (ventana 0 +06h: ", 0
+msg_el_r2   db "h); medio (ventana 4 +0Ah) ", 0
+msg_el_r3   db "h, red (+06h) ", 0
+msg_el_r4   db "h, FIFO (+04h) ", 0
+msg_el_r5   db "h", 13, 10, 0
+msg_el_e1   db "Envío (3Com):    último estado con error ", 0
+msg_el_e2   db "h; «jabber» ", 0
+msg_el_e3   db ", «underrun» ", 0
+msg_el_e4   db ", 16 colisiones ", 0
+msg_el_e5   db ", FIFO sin vaciarse ", 0
 msg_el_nomac db "La tarjeta 3Com no da una dirección MAC válida (su EEPROM).", 13, 10, 0
 msg_s3u     db ", por HSPUSB, controlador de paquetes en INT ", 0
 msg_s4      db ", controlador de paquetes en INT ", 0

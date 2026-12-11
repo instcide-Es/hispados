@@ -1,9 +1,14 @@
-PRUEBA HISPA486-1 - IBM THINKPAD 380XD (@FECHA@)
+PRUEBA HISPA486-2 - IBM THINKPAD 380XD (@FECHA@)
 Hispa-486 0.9.37 en la tarjeta CompactFlash, arrancando desde la ranura
-PC Card, con la tarjeta de red 3Com 3C589D. La prueba es automática: al
+PC Card, con la tarjeta de red 3Com 3C589D. Es la segunda: la primera
+(Hispa486-1) arrancó bien de la CF y vio la 3Com, pero la red no tuvo
+enlace. Ahora la prueba pone la 3Com en el conector de cable (10BASE-T,
+el RJ-45), espera 10 segundos al enlace y apunta cómo está antes y
+después, con más datos de la tarjeta. La prueba es automática: al
 arrancar mira la PC Card, la red (pide una dirección, hace ping y baja un
-archivo de 4,7 MB), el sonido y el teclado, y lo guarda todo en la misma
-tarjeta. Luego sale el escritorio en 800x600.
+archivo de 4,7 MB) y el sonido, y lo guarda todo en la misma tarjeta.
+Luego sale el escritorio en 800x600. El teclado del 380XD es francés: en
+esta prueba no se mira (su distribución está pendiente).
 
 LO QUE HACE FALTA
 - La tarjeta CompactFlash de 1 GB con su adaptador PC Card.
@@ -25,10 +30,11 @@ LO QUE HACE FALTA
      Si Windows pregunta si quiere formatearla: NO.
 
 2. LAS TARJETAS EN EL THINKPAD (apagado)
-   - La CF (en su adaptador) en la ranura de ABAJO.
-   - La 3Com 3C589D en la ranura de ARRIBA, con su cable y el cable de red
-     enchufado al router.
-   (Si la BIOS solo arranca de una de las dos ranuras, cámbielas.)
+   - Como en la Hispa486-1, que arrancó bien: la CF en la ranura 2 y la
+     3Com en la ranura 1, con su cable y el cable de red enchufado (al
+     switch vale).
+   - El adaptador de la 3C589D no tiene luz: es normal (solo la llevan
+     las 3C589E).
 
 3. LA BIOS: ARRANCAR DE LA PC CARD
    - Encienda y pulse F1 cuando salga el logo de IBM (entra en «Easy-Setup»
@@ -45,9 +51,9 @@ LO QUE HACE FALTA
      «Normal», a los 5 s sigue solo).
    - Mientras arranca debe salir la línea:
        PCMCIA: red 3Com EtherLink III (3Com 3C589D) en E/S ...
-   - Luego, la prueba (6 pasos). Al final pregunta si ha sonado un pitido
-     (S o N) y pide pulsar Ñ, AltGr+º (\) y AltGr+2 (@). Si no hace nada,
-     cada pregunta pasa sola a los 30 s.
+   - Luego, la prueba (6 pasos; en el paso 2 espera 10 s). Al final
+     pregunta si ha sonado un pitido: pulse S (sí) o N (no). Si no
+     contesta, a los 30 s pasa sola.
    - Después sale el escritorio de Hispa-486.
 
 5. SI NO ARRANCA DE LA CF (sale Windows, o «Disk?», o un error)

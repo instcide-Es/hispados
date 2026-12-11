@@ -725,8 +725,10 @@ informe_ranura:
         call sal_s
         mov ax, [fs:bp+R_IO]
         add ax, 15
-        cmp byte [fs:bp+R_FUNC], 6  ; la de red: 32 puertos
-        jne .p16
+        cmp byte [fs:bp+R_FUNC], 6  ; la de red: 32 puertos (la NE2000; la
+        jne .p16                    ; 3Com, 16)
+        cmp byte [fs:bp+R_CHIP], RC_EL3
+        je .p16
         add ax, 16
 .p16:
         call sal_h4
@@ -736,10 +738,29 @@ informe_ranura:
         call sal_h2
         mov si, t_cor2
         call sal_s
+        mov al, [fs:bp+R_CFGBH]     ; (3Com: 010000h)
+        test al, al
+        jz .cb
+        call sal_h2
+.cb:
         mov ax, [fs:bp+R_CFGB]
         call sal_h4
         mov si, t_cor3
         call sal_s
+        ; la IRQ: la de la tarjeta de red (R_IRQ); el disco va sin IRQ
+        mov si, t_cor4
+        cmp byte [fs:bp+R_ESTADO], RE_RED
+        jne .ci
+        movzx eax, byte [fs:bp+R_IRQ]
+        test al, al
+        jz .ci
+        mov si, t_cor5
+        call sal_s
+        call sal_d
+        jmp .cf
+.ci:
+        call sal_s
+.cf:
         call sal_nl
         cmp dword [fs:bp+R_SECT], 0
         je .cis
@@ -1259,7 +1280,9 @@ t_ata       db ", interfaz ATA (FUNCE)", 0
 t_puertos   db "    Puertos: ", 0
 t_cor       db "h; configuración (COR) ", 0
 t_cor2      db "h, en la dirección ", 0
-t_cor3      db "h de atributos; sin IRQ (sondeo)", 0
+t_cor3      db "h de atributos; ", 0
+t_cor4      db "sin IRQ (sondeo)", 0
+t_cor5      db "IRQ ", 0
 t_modelo    db "    Disco: «", 0
 t_serie     db "», serie «", 0
 t_fw        db "», versión «", 0
