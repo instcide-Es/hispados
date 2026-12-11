@@ -471,7 +471,28 @@ static int carpeta_de(i32 csidl, char *d, u32 cabe)
 	if (l > 3 && u[l - 1] == '\\')
 		u[--l] = 0;
 	switch (csidl & 0xFF) {
-	case 0x00: case 0x10: sub = "ESCRITORIO"; break;          /* DESKTOP, DESKTOPDIRECTORY */
+	case 0x00: case 0x10: case 0x19: sub = "ESCRITORIO"; break;   /* DESKTOP, DESKTOPDIRECTORY, (INSTALA) COMMON_DESKTOPDIRECTORY */
+	/* (INSTALA) el menú Inicio (los accesos que se guardan aquí, ole32.c los
+	 * apunta también en <usuario>\MENU, que lee el menú de Hispa) y lo demás
+	 * que piden los instaladores; los «comunes», en la carpeta del usuario */
+	case 0x0B: case 0x16: sub = "MENUINIC"; break;            /* STARTMENU, COMMON_STARTMENU */
+	case 0x02: case 0x17: sub = "MENUINIC\\PROGRAMA"; break; /* PROGRAMS, COMMON_PROGRAMS */
+	case 0x07: case 0x18: sub = "MENUINIC\\PROGRAMA\\INICIO"; break;   /* STARTUP, COMMON_STARTUP */
+	case 0x30: case 0x2F: sub = "MENUINIC\\PROGRAMA\\HERRAMIE"; break; /* ADMINTOOLS, COMMON_ADMINTOOLS */
+	case 0x28: case 0x2E: sub = ""; break;                    /* PROFILE, COMMON_DOCUMENTS */
+	case 0x14: sub = "LETRAS"; break;                         /* FONTS */
+	case 0x06: case 0x1F: sub = "FAVORITO"; break;            /* FAVORITES, COMMON_FAVORITES */
+	case 0x08: sub = "RECIENTE"; break;                       /* RECENT */
+	case 0x09: sub = "ENVIARA"; break;                        /* SENDTO */
+	case 0x15: case 0x2D: sub = "PLANTILL"; break;            /* TEMPLATES, COMMON_TEMPLATES */
+	case 0x13: sub = "APPDATA\\RED"; break;                   /* NETHOOD */
+	case 0x1B: sub = "APPDATA\\IMPRESOR"; break;              /* PRINTHOOD */
+	case 0x21: sub = "APPDATA\\COOKIES"; break;               /* COOKIES */
+	case 0x22: sub = "APPDATA\\HISTORIA"; break;              /* HISTORY */
+	case 0x3B: sub = "APPDATA\\LOCAL\\GRABAR"; break;        /* CDBURN_AREA */
+	case 0x2B: case 0x2C:                                     /* PROGRAM_FILES_COMMON(X86) */
+		fmt(d, cabe, "%c:\\PROGRAMAS\\COMUNES", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+		return 1;
 	case 0x05: sub = ""; break;                               /* PERSONAL: Mis documentos */
 	case 0x1A: sub = "APPDATA"; break;                        /* APPDATA */
 	case 0x1C: sub = "APPDATA\\LOCAL"; break;                 /* LOCAL_APPDATA */
@@ -527,6 +548,31 @@ static i32 folder_path(i32 csidl, char *d)
 	}
 	copia_n(d, r, 260);
 	return 0;
+}
+/* (INSTALA) la A, por el mismo camino (antes daba \WIN32 para todas) */
+API(i32) SHGetFolderPathA(HWND h, i32 csidl, HANDLE t, u32 f, char *d)
+{
+	i32 r;
+	(void)h; (void)t; (void)f;
+	if (!d)
+		return 0x80070057;
+	d[0] = 0;
+	r = folder_path(csidl, d);
+	if (r && r != (i32)0x80070002)
+		d[0] = 0;
+	return r;
+}
+API(BOOL) SHGetSpecialFolderPathA(HWND h, char *d, i32 csidl, BOOL crear)
+{
+	return SHGetFolderPathA(h, csidl | (crear ? 0x8000 : 0), 0, 0, d) == 0;
+}
+API(BOOL) SHGetSpecialFolderPathW(HWND h, WCHAR *d, i32 csidl, BOOL crear)
+{
+	char b[260];
+	if (!d || SHGetFolderPathA(h, csidl | (crear ? 0x8000 : 0), 0, 0, b))
+		return FALSE;
+	a_w(d, b, 260);
+	return TRUE;
 }
 API(i32) SHGetFolderPathW(HWND h, i32 csidl, HANDLE t, u32 f, WCHAR *d)
 {

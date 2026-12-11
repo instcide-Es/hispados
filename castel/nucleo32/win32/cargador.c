@@ -21,6 +21,9 @@ extern const Ord ord_wsock32[], ord_ws2_32[];      /* (HL) red.c: los números d
 extern const Exp exp_shlwapi[], exp_imm32[], exp_oleaut32[], exp_iphlpapi[], exp_xinput9_1_0[], exp_dwmapi[];
 extern const u32 n_shlwapi, n_imm32, n_oleaut32, n_iphlpapi, n_xinput9_1_0, n_dwmapi;
 extern const Ord ord_oleaut32[];                   /* pequenas.c: los números de OLEAUT32 */
+/* (INSTALA) las que pedía el instalador de Carlos (Inno Setup 5 en Unicode) */
+extern const Exp exp_msimg32[], exp_mpr[], exp_shfolder[], exp_riched20[];
+extern const u32 n_msimg32, n_mpr, n_shfolder, n_riched20;
 static const struct { const char *nombre; const Exp *t; const u32 *n; const Ord *o; } propias[] = {
 	{ "KERNEL32.DLL", exp_kernel32, &n_kernel32, 0 },
 	{ "USER32.DLL", exp_user32, &n_user32, 0 },
@@ -44,6 +47,13 @@ static const struct { const char *nombre; const Exp *t; const u32 *n; const Ord 
 	{ "XINPUT1_3.DLL", exp_xinput9_1_0, &n_xinput9_1_0, 0 },
 	{ "XINPUT1_4.DLL", exp_xinput9_1_0, &n_xinput9_1_0, 0 },
 	{ "DWMAPI.DLL", exp_dwmapi, &n_dwmapi, 0 },
+	/* (INSTALA) */
+	{ "MSIMG32.DLL", exp_msimg32, &n_msimg32, 0 },
+	{ "MPR.DLL", exp_mpr, &n_mpr, 0 },
+	{ "SHFOLDER.DLL", exp_shfolder, &n_shfolder, 0 },
+	{ "RICHED20.DLL", exp_riched20, &n_riched20, 0 },     /* (las clases RichEdit son de USER32: rico.c) */
+	{ "RICHED32.DLL", exp_riched20, &n_riched20, 0 },
+	{ "MSFTEDIT.DLL", exp_riched20, &n_riched20, 0 },
 };
 
 /* (HL) el nombre de la función número «n» de una DLL de dentro (0 si no lo tiene) */

@@ -73,6 +73,24 @@ hacer hlared -i WS2_32.dll:getaddrinfo,freeaddrinfo,inet_pton,inet_ntop,InetPton
   -i IPHLPAPI.dll:GetAdaptersInfo,GetAdaptersAddresses
 hacer hlaven -i USER32.dll:RegisterClassW,CreateWindowExW,DefWindowProcW,SetPropW,GetPropW,GetPropA,GetClassInfoW,GetWindowTextLengthW,SetWindowRgn,RegisterRawInputDevices,GetRawInputData,TrackMouseEvent,RegisterDeviceNotificationW,UnregisterDeviceNotification,UnregisterClassW \
   -i GDI32.dll:CreateEllipticRgn,CreateRectRgn,DeleteObject -i DWMAPI.dll:DwmGetWindowAttribute -l build/OLE32.DLL
+# (INSTALA) lo que pedía el instalador de Carlos (el SETUP.EXE de su Half-Life:
+# Inno Setup 5 en Unicode, 11/12/2026): INSK32 (lo que no necesita ventana),
+# INSVEN (las ventanas en Unicode, USER32, GDI32, MSIMG32, COMDLG32 y SHELL32;
+# con PRUEBA.TTF, una letra de mentira), INCC (COMCTL32) e INOLE (OLE32 y
+# OLEAUT32)
+make -s build/COMCTL32.DLL > /dev/null
+IADV=ADVAPI32.dll:LookupPrivilegeValueW,GetUserNameW
+IVER=VERSION.dll:GetFileVersionInfoSizeW,GetFileVersionInfoW,VerQueryValueW,GetFileVersionInfoSizeA,GetFileVersionInfoA,VerQueryValueA
+IMPR=MPR.dll:WNetGetConnectionW,WNetGetUniversalNameW,WNetOpenEnumW,WNetEnumResourceW,WNetCloseEnum
+ISH=SHELL32.dll:ShellExecuteW,ShellExecuteExW,SHGetFileInfoW,ExtractIconW,SHGetPathFromIDListW,SHGetSpecialFolderLocation,SHGetMalloc,SHBrowseForFolderW
+hacer insk32 -i $IADV -i $IVER -i $IMPR -i $ISH --res tests/juegos/insk32.rc
+IUS=USER32.dll:SendMessageW,SendMessageA,PostMessageW,GetMessageW,PeekMessageW,DispatchMessageW,DispatchMessageA,CallWindowProcW,SetWindowLongW,GetWindowLongW,IsWindowUnicode,IsWindow,SetWindowTextW,GetWindowTextW,GetWindowTextA,SetWindowTextA,GetDlgItem,CharNextW,CreateMenu,CreatePopupMenu,DestroyMenu,InsertMenuW,InsertMenuItemW,GetMenuItemInfoW,SetMenuItemInfoW,GetMenuStringW,GetMenuItemCount,GetClassLongW,SetClassLongW,SendMessageTimeoutW,SendNotifyMessageW,RegisterClipboardFormatW,RegisterClipboardFormatA,FindWindowW,FindWindowExW,DrawTextExW,SetWindowsHookExW,UnhookWindowsHookEx,CallNextHookEx,LoadKeyboardLayoutW,GetKeyboardLayoutNameW,GetKeyboardLayoutList,ActivateKeyboardLayout,GetKeyNameTextW,DefFrameProcW,DefMDIChildProcW,CreateMDIWindowW,SetTimer,KillTimer,MoveWindow,GetWindowRect,GetParent,RegisterClassW,GetClassInfoW,CreateWindowExW,DefWindowProcW
+IGD=GDI32.dll:CreateDIBSection,SelectObject,CreateSolidBrush,GetPixel,SetPixel,Rectangle,GetStockObject,ExtFloodFill,LineDDA,GetDCOrgEx,AddFontResourceW,RemoveFontResourceW,EnumFontsW,GetTextExtentPointW,CreateCompatibleDC,DeleteDC,DeleteObject
+hacer insven -i $IUS -i $IGD -i MSIMG32.dll:AlphaBlend,TransparentBlt,GradientFill -i COMDLG32.dll:GetOpenFileNameW,GetSaveFileNameW -i $ISH -i $IVER
+python3 -I tests/juegos/haz_ttf.py "$SAL/PRUEBA.TTF"
+hacer incc -i USER32.dll:SendMessageW,GetDesktopWindow -l build/COMCTL32.DLL
+hacer inole -i OLEAUT32.dll:SafeArrayCreate,SafeArrayCreateVector,SafeArrayDestroy,SafeArrayGetDim,SafeArrayGetElemsize,SafeArrayGetLBound,SafeArrayGetUBound,SafeArrayGetElement,SafeArrayPutElement,SafeArrayPtrOfIndex,SafeArrayAccessData,SafeArrayUnaccessData,SafeArrayLock,SafeArrayUnlock,SafeArrayCopy,SafeArrayRedim,SafeArrayGetVartype,VariantChangeType,VariantChangeTypeEx,VariantCopyInd,VariantClear,SysAllocString,SysFreeString,SysStringLen,CreateErrorInfo,SetErrorInfo,GetErrorInfo,GetActiveObject,RegisterActiveObject,RevokeActiveObject,LoadTypeLib,LoadTypeLibEx,RegisterTypeLib,UnRegisterTypeLib,QueryPathOfRegTypeLib,LoadRegTypeLib \
+  -i ADVAPI32.dll:RegCreateKeyExA,RegSetValueExA,RegCloseKey -i SHELL32.dll:SHGetFolderPathW -l build/OLE32.DLL
 # y el juego de mentira con las mismas importaciones (WIN32 COMPRUEBA: «está todo»)
 python3 -I tests/juegos/hlanto.py "$SAL/HLANTO" $O/hlanto > /dev/null
 # (HL) el «juego de mentira» de 1999: el .EXE y VGUI.DLL en la raíz, las del mod en sus subcarpetas

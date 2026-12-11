@@ -12,9 +12,11 @@ POR_ARCHIVO = {'kernel32': 'KERNEL32', 'archivos': 'KERNEL32', 'user32': 'USER32
                'controles': 'USER32', 'menus': 'USER32', 'dialogos': 'USER32',
                'dx': 'USER32', 'recursos': 'USER32', 'gdi32': 'GDI32', 'comdlg32': 'COMDLG32', 'otros': 'ADVAPI32',
                'red': 'WSOCK32', 'registro': 'ADVAPI32', 'wininet': 'WININET',
-               'user32mas': 'USER32', 'shlwapi': 'SHLWAPI'}   # (HL-ANTOLOGÍA) k32mas, procesos, colas: KERNEL32; pequenas: por sus marcas
+               'user32mas': 'USER32', 'shlwapi': 'SHLWAPI',   # (HL-ANTOLOGÍA) k32mas, procesos, colas: KERNEL32; pequenas: por sus marcas
+               'unicode': 'USER32', 'rico': 'USER32', 'msimg32': 'MSIMG32', 'mpr': 'MPR', 'oleaut32': 'OLEAUT32'}   # (INSTALA) instala.c: por sus marcas
 TODAS = ['KERNEL32', 'USER32', 'GDI32', 'COMDLG32', 'ADVAPI32', 'SHELL32', 'WSOCK32', 'VERSION', 'WINSPOOL', 'WININET',
-         'SHLWAPI', 'IMM32', 'OLEAUT32', 'IPHLPAPI', 'XINPUT9_1_0', 'DWMAPI']   # (HL-ANTOLOGÍA)
+         'SHLWAPI', 'IMM32', 'OLEAUT32', 'IPHLPAPI', 'XINPUT9_1_0', 'DWMAPI',   # (HL-ANTOLOGÍA)
+         'MSIMG32', 'MPR', 'SHFOLDER', 'RICHED20']   # (INSTALA)
 tablas = {d: [] for d in TODAS}
 for f in sys.argv[2:]:
     dll = POR_ARCHIVO.get(os.path.splitext(os.path.basename(f))[0], 'KERNEL32')

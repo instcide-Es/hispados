@@ -95,6 +95,7 @@ typedef struct Clase {
 	u16 atomo;
 	u8 *datos_clase;
 	int propia;              /* de dentro (BUTTON, EDIT...) */
+	int unicode;             /* (INSTALA) registrada con RegisterClassW: su procedimiento es de Unicode */
 	struct Clase *sig;
 } Clase;
 
@@ -135,6 +136,9 @@ typedef struct Wnd {
 	/* los controles de dentro */
 	void *ctl;
 	struct Wnd *activa_antes;
+	int unicode;             /* (INSTALA) su procedimiento es de Unicode (unicode.c) */
+	int dlg_w;               /* (INSTALA) el de su cuadro (DialogBoxParamW...), también */
+	int tipo_ctl;            /* (INSTALA) el control de dentro que hay debajo (unicode.c: T_EDIT...) */
 } Wnd;
 #define MAGIA_WND 0x576E6448
 
@@ -303,6 +307,17 @@ LRESULT WINAPI proc_combo(HWND, u32, WPARAM, LPARAM);
 LRESULT WINAPI proc_barra(HWND, u32, WPARAM, LPARAM);
 void barra_pintar(HDC h, RECT r, Barra *b, int vertical, int activa);
 int barra_clic(Wnd *w, Barra *b, RECT r, int vertical, i32 x, i32 y, u32 msg, HWND a_quien, HWND ctl);
+
+/* (INSTALA) unicode.c: los mensajes entre los procedimientos de ANSI y los de Unicode */
+LRESULT llama_proc(WNDPROC p, int pw, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp, int viene_w);
+LRESULT enviar_w(Wnd *w, u32 m, WPARAM wp, LPARAM lp);
+void proc_apunta(void *p, int w);
+int proc_es_w(void *p);          /* 1 Unicode, 0 ANSI, -1 no se sabe */
+LRESULT ganchos_llama(int tipo, int cod, WPARAM wp, LPARAM lp, int *hay);
+int ganchos_hay(int tipo);
+WCHAR *w_dup(const char *s);
+char *a_dup(const WCHAR *s);
+u32 wlen(const WCHAR *s);
 
 /* dialogos.c */
 LRESULT WINAPI DefDlgProcA(HWND h, u32 m, WPARAM wp, LPARAM lp);

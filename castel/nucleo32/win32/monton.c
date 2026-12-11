@@ -265,6 +265,11 @@ void m_soltar(void *p)
 	meter(b);
 }
 
+/* (INSTALA) ¿cae dentro del montón que hay? (un HWND de otro proceso no se lee) */
+int m_de_monton(const void *p, u32 n)
+{
+	return (u32)p >= M_INI && (u32)p + n <= puesto && (u32)p + n > (u32)p;
+}
 u32 m_tam(void *p)
 {
 	if (!p)

@@ -141,6 +141,8 @@ typedef struct { u16 vt, r1, r2, r3; union { u32 v32; u64 v64; BSTR b; void **un
 #define VT_BYREF 0x4000
 #define VT_ARRAY 0x2000
 #define DISP_E_BADVARTYPE 0x80020008u
+u32 sa_variant_suelta(void *a);              /* (INSTALADOR) oleaut32.c: las SAFEARRAY */
+u32 sa_variant_copia(void *a, void **r);
 API(void) VariantInit(VARIANT_ *v) { if (v) v->vt = 0; }
 static void suelta_iu(void **o) { if (o && *o) ((u32 (WINAPI *)(void *))(((void **)*o)[2]))(o); }
 static void toma_iu(void **o) { if (o && *o) ((u32 (WINAPI *)(void *))(((void **)*o)[1]))(o); }
@@ -149,9 +151,11 @@ API(u32) VariantClear(VARIANT_ *v)
 	if (!v)
 		return 0x80070057;                        /* E_INVALIDARG */
 	if (!(v->vt & VT_BYREF)) {
-		if ((v->vt & VT_ARRAY))
-			return DISP_E_BADVARTYPE;             /* (los SAFEARRAY no se saben soltar aún) */
-		if (v->vt == VT_BSTR)
+		if ((v->vt & VT_ARRAY)) {             /* (INSTALADOR) la matriz: oleaut32.c */
+			u32 r = sa_variant_suelta(v->u.unk);
+			if (r)
+				return r;
+		} else if (v->vt == VT_BSTR)
 			SysFreeString(v->u.b);
 		else if (v->vt == VT_UNKNOWN || v->vt == VT_DISPATCH)
 			suelta_iu(v->u.unk);
@@ -166,14 +170,18 @@ API(u32) VariantCopy(VARIANT_ *d, const VARIANT_ *s)
 		return 0x80070057;
 	if (d == s)
 		return 0;
-	if ((s->vt & VT_ARRAY) && !(s->vt & VT_BYREF))
-		return DISP_E_BADVARTYPE;
 	r = VariantClear(d);
 	if (r)
 		return r;
 	*d = *s;
 	if (!(s->vt & VT_BYREF)) {
-		if (s->vt == VT_BSTR && s->u.b) {
+		if ((s->vt & VT_ARRAY) && s->u.unk) {     /* (INSTALADOR) una copia de la matriz: oleaut32.c */
+			r = sa_variant_copia(s->u.unk, (void **)&d->u.unk);
+			if (r) {
+				d->vt = 0;
+				return r;
+			}
+		} else if (s->vt == VT_BSTR && s->u.b) {
 			d->u.b = SysAllocStringLen(s->u.b, SysStringLen(s->u.b));
 			if (!d->u.b) {
 				d->vt = 0;
@@ -188,7 +196,18 @@ API(u32) VariantCopy(VARIANT_ *d, const VARIANT_ *s)
 const Ord ord_oleaut32[] = {
 	{ 2, "SysAllocString" }, { 3, "SysReAllocString" }, { 4, "SysAllocStringLen" }, { 5, "SysReAllocStringLen" },
 	{ 6, "SysFreeString" }, { 7, "SysStringLen" }, { 8, "VariantInit" }, { 9, "VariantClear" }, { 10, "VariantCopy" },
-	{ 149, "SysStringByteLen" }, { 150, "SysAllocStringByteLen" }, { 0, 0 }
+	{ 149, "SysStringByteLen" }, { 150, "SysAllocStringByteLen" },
+	/* (INSTALA) los de oleaut32.c (SAFEARRAY, VariantChangeType, IErrorInfo, objetos activos, bibliotecas de tipos) */
+	{ 11, "VariantCopyInd" }, { 12, "VariantChangeType" }, { 15, "SafeArrayCreate" }, { 16, "SafeArrayDestroy" },
+	{ 17, "SafeArrayGetDim" }, { 18, "SafeArrayGetElemsize" }, { 19, "SafeArrayGetUBound" }, { 20, "SafeArrayGetLBound" },
+	{ 21, "SafeArrayLock" }, { 22, "SafeArrayUnlock" }, { 23, "SafeArrayAccessData" }, { 24, "SafeArrayUnaccessData" },
+	{ 25, "SafeArrayGetElement" }, { 26, "SafeArrayPutElement" }, { 27, "SafeArrayCopy" }, { 33, "RegisterActiveObject" },
+	{ 34, "RevokeActiveObject" }, { 35, "GetActiveObject" }, { 36, "SafeArrayAllocDescriptor" }, { 37, "SafeArrayAllocData" },
+	{ 38, "SafeArrayDestroyDescriptor" }, { 39, "SafeArrayDestroyData" }, { 40, "SafeArrayRedim" }, { 41, "SafeArrayAllocDescriptorEx" },
+	{ 42, "SafeArrayCreateEx" }, { 43, "SafeArrayCreateVectorEx" }, { 77, "SafeArrayGetVartype" }, { 147, "VariantChangeTypeEx" },
+	{ 148, "SafeArrayPtrOfIndex" }, { 161, "LoadTypeLib" }, { 162, "LoadRegTypeLib" }, { 163, "RegisterTypeLib" },
+	{ 164, "QueryPathOfRegTypeLib" }, { 183, "LoadTypeLibEx" }, { 186, "UnRegisterTypeLib" }, { 200, "GetErrorInfo" },
+	{ 201, "SetErrorInfo" }, { 202, "CreateErrorInfo" }, { 411, "SafeArrayCreateVector" }, { 0, 0 }
 };
 
 /* ===========================================================================

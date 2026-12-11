@@ -539,25 +539,52 @@ API(void) GetStartupInfoA(STARTUPINFOA *s)
 	s->err = (HANDLE)-12;
 }
 API(void) GetStartupInfoW(STARTUPINFOA *s) { GetStartupInfoA(s); s->titulo = 0; }
-API(u32) GetVersion(void) { return 0xC0000A04u; }         /* Windows 98: 4.10 */
+/* (INSTALA) Windows 98 (4.10), o un XP SP3 para un programa en Unicode
+ * (instala.c, version_win) */
+void version_win(u32 *v, const char **csd);
+API(u32) GetVersion(void)
+{
+	u32 v[6];
+	const char *c;
+	version_win(v, &c);
+	return v[3] == 2 ? v[0] | (v[1] << 8) | (v[2] << 16) : 0xC0000000u | v[0] | (v[1] << 8);
+}
 typedef struct { u32 tam, mayor, menor, comp, plat; char csd[128]; } OSVERSIONINFOA;
-API(BOOL) GetVersionExA(OSVERSIONINFOA *v)
+/* OSVERSIONINFO(EX): tam, mayor, menor, compilación, plataforma, el texto
+ * (128 o 256 caracteres) y, si es EX (156 o 284 octetos), el service pack,
+ * la suite y el tipo (VER_NT_WORKSTATION) */
+static BOOL version_ex(u8 *p, int ancho)
 {
-	if (!v)
+	u32 v[6], tam, txt = ancho ? 256 : 128;   /* (128 caracteres) */
+	const char *c;
+	if (!p)
 		return FALSE;
-	v->mayor = 4; v->menor = 10; v->comp = 0x040A07CE; v->plat = 1;
-	memset(v->csd, 0, sizeof v->csd);
-	strcpy(v->csd, " A ");
+	tam = *(u32 *)p;
+	if (tam != 20 + txt && tam != 20 + txt + 8) {
+		pon_error(122);              /* ERROR_INSUFFICIENT_BUFFER */
+		return FALSE;
+	}
+	version_win(v, &c);
+	((u32 *)p)[1] = v[0];
+	((u32 *)p)[2] = v[1];
+	((u32 *)p)[3] = v[3] == 2 ? v[2] : (v[0] << 24 | v[1] << 16 | v[2]);
+	((u32 *)p)[4] = v[3];
+	memset(p + 20, 0, txt);
+	if (ancho)
+		a_w((WCHAR *)(p + 20), c, 128);
+	else
+		copia_n((char *)(p + 20), c, 128);
+	if (tam == 20 + txt + 8) {
+		*(u16 *)(p + 20 + txt) = (u16)v[4];
+		*(u16 *)(p + 22 + txt) = (u16)v[5];
+		*(u16 *)(p + 24 + txt) = v[3] == 2 ? 0x100 : 0;   /* VER_SUITE_SINGLEUSERTS */
+		p[26 + txt] = 1;                                 /* VER_NT_WORKSTATION */
+		p[27 + txt] = 0;
+	}
 	return TRUE;
 }
-API(BOOL) GetVersionExW(u32 *v)
-{
-	if (!v)
-		return FALSE;
-	v[1] = 4; v[2] = 10; v[3] = 0x040A07CE; v[4] = 1;
-	memset(v + 5, 0, 256);
-	return TRUE;
-}
+API(BOOL) GetVersionExA(OSVERSIONINFOA *v) { return version_ex((u8 *)v, 0); }
+API(BOOL) GetVersionExW(u32 *v) { return version_ex((u8 *)v, 1); }
 
 /* el entorno: lo de siempre y lo de ENTORNO.TXT (carpeta de Win32) */
 void prepara_entorno(void)
@@ -1094,7 +1121,7 @@ API(i32) CompareStringW(u32 lc, u32 fl, const WCHAR *a, i32 na, const WCHAR *b, 
 }
 API(u32) GetUserDefaultLCID(void) { return 0x0C0A; }     /* español (moderno) */
 API(u32) GetSystemDefaultLCID(void) { return 0x0C0A; }
-API(u32) GetThreadLocale(void) { return 0x0C0A; }
+API(u32) GetThreadLocale(void) { extern u32 locale_del_hilo(void); return locale_del_hilo(); }   /* (INSTALA) SetThreadLocale: instala.c */
 API(u16) GetUserDefaultLangID(void) { return 0x0C0A; }
 API(u16) GetSystemDefaultLangID(void) { return 0x0C0A; }
 API(u16) GetUserDefaultUILanguage(void) { return 0x0C0A; }
@@ -1551,14 +1578,30 @@ API(BOOL) FreeResource(HGLOBAL h) { (void)h; return FALSE; }
 API(u32) SizeofResource(HMODULE h, HRSRC r) { (void)h; return r ? *(u32 *)((u32)r + 4) : 0; }
 
 /* ---- los .INI ---- */
+/* (INSTALA) un .INI sin carpeta (WIN.INI, el de un programa) es de la de
+ * Windows, \WIN32, que es de la zona protegida: como hace Windows Vista con
+ * lo que un programa no puede escribir ahí, se guarda en la carpeta del
+ * usuario (la copia de él manda al leer; si no la hay, la de \WIN32) */
+extern char carpeta_usuario[128];
+static void ini_sitio(const char *archivo, char *r, u32 cabe, int escribir)
+{
+	Entrada e;
+	if (strchr(archivo, '\\') || strchr(archivo, ':')) {
+		copia_n(r, archivo, cabe);
+		return;
+	}
+	if (carpeta_usuario[0]) {
+		fmt(r, cabe, "%s%s", carpeta_usuario, archivo);
+		if (escribir || entrada_de(r, &e, 0))
+			return;
+	}
+	fmt(r, cabe, "%s%s", carpeta_w32, archivo);
+}
 static char *ini_leer(const char *archivo, u32 *n)
 {
 	char r[200], c[200], *b;
 	u32 m, t;
-	if (!strchr(archivo, '\\') && !strchr(archivo, ':'))
-		fmt(r, sizeof r, "%s%s", carpeta_w32, archivo);
-	else
-		copia_n(r, archivo, sizeof r);
+	ini_sitio(archivo, r, sizeof r, 0);   /* (INSTALA) */
 	a437(c, r, sizeof c);
 	m = sys_abrir(c, 0);
 	if (ES_ERROR(m)) {
@@ -1577,10 +1620,7 @@ static char *ini_leer(const char *archivo, u32 *n)
 static void ini_ruta(const char *archivo, char *c, u32 cabe)
 {
 	char r[200];
-	if (!strchr(archivo, '\\') && !strchr(archivo, ':'))
-		fmt(r, sizeof r, "%s%s", carpeta_w32, archivo);
-	else
-		copia_n(r, archivo, sizeof r);
+	ini_sitio(archivo, r, sizeof r, 1);   /* (INSTALA) */
 	a437(c, r, cabe);
 }
 /* la línea siguiente (sin espacios a los lados); da dónde sigue */

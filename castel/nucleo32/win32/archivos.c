@@ -462,13 +462,33 @@ API(BOOL) ReadConsoleInputW(HANDLE h, u8 *r, u32 n, u32 *leidos) { return ReadCo
 API(BOOL) PeekConsoleInputW(HANDLE h, u8 *r, u32 n, u32 *leidos) { return PeekConsoleInputA(h, r, n, leidos); }
 
 /* ---- leer y escribir ---- */
+void overlapped_hecho(void *ov, u32 hecho, u32 error);   /* (INSTALA) instala.c */
 API(BOOL) ReadFile(HANDLE h, void *d, u32 n, u32 *leidos, void *sol)
 {
 	Obj *o = obj(h);
 	u32 r;
-	(void)sol;
 	if (leidos)
 		*leidos = 0;
+	/* (INSTALA) con OVERLAPPED: desde su posición, y se apunta al acabar (al momento) */
+	if (sol && o && o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF) {
+		u32 *ov = sol;
+		BOOL b;
+		if (ES_ERROR(sys_mover(o->fd, ov[2], 0))) {
+			overlapped_hecho(sol, 0, 38);
+			pon_error(38);
+			return FALSE;
+		}
+		r = 0;
+		b = ReadFile(h, d, n, &r, 0);
+		overlapped_hecho(sol, r, b ? (r == 0 && n ? 38 : 0) : ultimo_error);
+		if (leidos)
+			*leidos = r;
+		if (b && r == 0 && n) {
+			pon_error(38);           /* ERROR_HANDLE_EOF, como Windows con OVERLAPPED */
+			return FALSE;
+		}
+		return b;
+	}
 	if (!o) {
 		pon_error(6);
 		return FALSE;
@@ -498,9 +518,25 @@ API(BOOL) WriteFile(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
 {
 	Obj *o = obj(h);
 	u32 r;
-	(void)sol;
 	if (esc)
 		*esc = 0;
+	if (sol && o && o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF) {   /* (INSTALA) desde su posición */
+		u32 *ov = sol;
+		BOOL b;
+		r = 0;
+		if (ov[2] != 0xFFFFFFFF && ES_ERROR(sys_mover(o->fd, ov[2], 0))) {
+			overlapped_hecho(sol, 0, 87);
+			pon_error(87);
+			return FALSE;
+		}
+		if (ov[2] == 0xFFFFFFFF)
+			sys_mover(o->fd, 0, 2);     /* (0xFFFFFFFF: al final) */
+		b = WriteFile(h, p, n, &r, 0);
+		overlapped_hecho(sol, r, b ? 0 : ultimo_error);
+		if (esc)
+			*esc = r;
+		return b;
+	}
 	if (!o) {
 		pon_error(6);
 		return FALSE;
@@ -997,7 +1033,17 @@ API(u32) GetFullPathNameW(const WCHAR *r, u32 n, WCHAR *d, WCHAR **parte)
 	}
 	return k;
 }
-API(u32) GetShortPathNameA(const char *a, char *b, u32 n) { copia_n(b, a, n); return strlen(b); }
+API(u32) GetShortPathNameA(const char *a, char *b, u32 n)   /* (INSTALA) si no existe, ERROR_FILE_NOT_FOUND; si no cabe, lo que hace falta */
+{
+	u32 l;
+	if (!a) { pon_error(87); return 0; }
+	if (GetFileAttributesA(a) == 0xFFFFFFFF) { pon_error(2); return 0; }
+	l = strlen(a);
+	if (!b || n <= l)
+		return l + 1;
+	strcpy(b, a);
+	return l;
+}
 API(u32) GetLongPathNameA(const char *a, char *b, u32 n) { copia_n(b, a, n); return strlen(b); }
 API(u32) SearchPathA(const char *ruta, const char *n, const char *ext, u32 cabe, char *d, char **parte)
 {

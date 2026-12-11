@@ -1,0 +1,3 @@
+# (INSTALA) los recursos de INSK32.EXE: un icono y su versión (VERSION.DLL los lee)
+ICON 1
+VERSION 1.2.3.4 "Prueba del instalador" "Hispa-Pentium"

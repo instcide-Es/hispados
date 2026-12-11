@@ -1527,6 +1527,30 @@ API(COLORREF) SetPixel(HDC h, i32 x, i32 y, COLORREF c)
 	return c & 0xFFFFFF;
 }
 API(BOOL) SetPixelV(HDC h, i32 x, i32 y, COLORREF c) { return SetPixel(h, x, y, c) != 0xFFFFFFFF; }
+/* (INSTALA) para msimg32.c (AlphaBlend, GradientFill, ExtFloodFill...): el
+ * recorte del DC, y leer y poner un punto en sus coordenadas lógicas */
+const Region *dc_clip(Dc *d) { return clip_ef(d); }
+int dc_lee(Dc *d, i32 x, i32 y, u32 *v)
+{
+	i32 a = sx(d, x), b = sy(d, y);
+	if (!d->s || a < 0 || b < 0 || a >= d->s->an || b >= d->s->al)
+		return 0;
+	*v = d->s->bpp == 32 ? ((u32 *)fila(d->s, b))[a] : color_de(d->s, leer(d->s, a, b));
+	return 1;
+}
+int dc_pon(Dc *d, const Region *c, i32 x, i32 y, u32 v)
+{
+	i32 a = sx(d, x), b = sy(d, y);
+	if (!d->s || a < 0 || b < 0 || a >= d->s->an || b >= d->s->al || !en_clip(c, a, b))
+		return 0;
+	if (d->s->bpp == 32 && !d->s->mono && !d->w)
+		((u32 *)fila(d->s, b))[a] = v;               /* (una sección DIB: con su alfa) */
+	else
+		poner_rgb(d->s, a, b, v & 0xFFFFFF);
+	return 1;
+}
+void dc_ensucia(Dc *d) { if (d->w) ensuciar(raiz_de(d->w), &d->tope); }
+u32 dc_brocha(Dc *d) { return d->brocha && d->brocha->tipo == G_BROCHA ? rgb(d->brocha->u.brocha.color) : 0xFFFFFF; }
 API(COLORREF) GetPixel(HDC h, i32 x, i32 y)
 {
 	Dc *d = dc(h);
@@ -2312,18 +2336,20 @@ typedef i32 (WINAPI *FONTPROC)(const void *, const void *, u32, LPARAM);
 API(i32) EnumFontFamiliesExA(HDC h, const LOGFONTA *l, FONTPROC f, LPARAM lp, u32 fl)
 {
 	static const char *caras[] = { "System", "Fixedsys", "Courier New", "Arial", "MS Sans Serif" };
+	extern const char *letra_anadida(u32 k);   /* (INSTALA) las de AddFontResource (msimg32.c) */
 	u32 k;
 	(void)fl;
-	for (k = 0; k < 5; k++) {
+	for (k = 0; k < 5 || letra_anadida(k - 5); k++) {
+		const char *cara = k < 5 ? caras[k] : letra_anadida(k - 5);
 		u8 elf[156 + 32];
 		TEXTMETRICA tm;
 		LOGFONTA *e = (LOGFONTA *)elf;
-		if (l && l->cara[0] && stricmp_(l->cara, caras[k]))
+		if (l && l->cara[0] && stricmp_(l->cara, cara))
 			continue;
 		memset(elf, 0, sizeof elf);
 		e->alto = 16; e->peso = 400; e->paso_familia = k < 3 ? 0x31 : 0x22;
-		strcpy(e->cara, caras[k]);
-		strcpy((char *)elf + 60, caras[k]);
+		copia_n(e->cara, cara, 32);
+		copia_n((char *)elf + 60, cara, 64);
 		GetTextMetricsA(h, &tm);
 		if (!f(elf, &tm, 4, lp))
 			return 0;
@@ -2339,15 +2365,10 @@ API(i32) EnumFontFamiliesA(HDC h, const char *c, FONTPROC f, LPARAM lp)
 	return EnumFontFamiliesExA(h, &l, f, lp, 0);
 }
 API(i32) EnumFontsA(HDC h, const char *c, FONTPROC f, LPARAM lp) { return EnumFontFamiliesA(h, c, f, lp); }
-API(i32) AddFontResourceA(const char *n) { (void)n; return 0; }
-API(BOOL) RemoveFontResourceA(const char *n) { (void)n; return FALSE; }
+/* (INSTALA) AddFontResourceA y RemoveFontResourceA (y las Ex), de verdad: msimg32.c */
 /* (HL-ANTOLOGÍA) lo que pedían hw.dll, sw.dll y vgui2.dll del Half-Life 1
  * de Carlos. Las letras de los archivos (.TTF, .FON) no se saben cargar:
  * AddFontResourceEx da 0 (no se ha añadido ninguna), como AddFontResource */
-API(i32) AddFontResourceExA(const char *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return 0; }
-API(i32) AddFontResourceExW(const WCHAR *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return 0; }
-API(BOOL) RemoveFontResourceExA(const char *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return FALSE; }
-API(BOOL) RemoveFontResourceExW(const WCHAR *n, u32 fl, void *r) { (void)n; (void)fl; (void)r; return FALSE; }
 API(BOOL) GetCharABCWidthsW(HDC h, u32 a, u32 b, i32 *w)
 {
 	if (!dc(h) || !w || b < a) {

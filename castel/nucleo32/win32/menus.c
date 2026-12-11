@@ -23,7 +23,7 @@
 Menu *menu(HMENU h)
 {
 	Menu *m = (Menu *)h;
-	if (!m || (u32)m < 0x10000 || (u32)m >= 0x7FBF0000 || ((u32)m & 3) || m->magia != MAGIA_MENU)
+	if (!m || (u32)m < 0x10000 || (u32)m >= 0x7FBF0000 || ((u32)m & 3) || !m_de_monton(m, sizeof *m) || m->magia != MAGIA_MENU)   /* (INSTALA) */
 		return 0;
 	return m;
 }

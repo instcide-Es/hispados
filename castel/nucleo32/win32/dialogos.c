@@ -77,6 +77,7 @@ static Wnd *primero_tab(Wnd *d)
 			return w;
 	return 0;
 }
+static int dlg_w_creando;           /* (INSTALA) lo crea una W: su DLGPROC es de Unicode */
 static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc, LPARAM param, int modal)
 {
 	const u16 *p = (const u16 *)t;
@@ -153,6 +154,8 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 		return 0;
 	d->es_dialogo = 1;
 	d->dlgproc = proc;
+	d->dlg_w = dlg_w_creando;           /* (INSTALA) */
+	dlg_w_creando = 0;
 	if (!clase[0] && !clase_id)
 		d->proc = DefDlgProcA;
 	if (letra)
@@ -231,6 +234,7 @@ API(HWND) CreateDialogParamA(HINSTANCE inst, const char *n, HWND p, DLGPROC f, L
 API(HWND) CreateDialogParamW(HINSTANCE inst, const WCHAR *n, HWND p, DLGPROC f, LPARAM lp)
 {
 	char b[64];
+	dlg_w_creando = 1;                  /* (INSTALA) */
 	if ((u32)n < 0x10000)
 		return CreateDialogParamA(inst, (const char *)n, p, f, lp);
 	de_w(b, n, sizeof b);
@@ -286,13 +290,14 @@ API(i32) DialogBoxParamA(HINSTANCE inst, const char *n, HWND p, DLGPROC f, LPARA
 API(i32) DialogBoxParamW(HINSTANCE inst, const WCHAR *n, HWND p, DLGPROC f, LPARAM lp)
 {
 	char b[64];
+	dlg_w_creando = 1;                  /* (INSTALA) */
 	if ((u32)n < 0x10000)
 		return DialogBoxParamA(inst, (const char *)n, p, f, lp);
 	de_w(b, n, sizeof b);
 	return DialogBoxParamA(inst, b, p, f, lp);
 }
-API(i32) DialogBoxIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { return DialogBoxIndirectParamA(inst, t, p, f, lp); }
-API(HWND) CreateDialogIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { return crear_dialogo(inst, t, p, f, lp, 0); }
+API(i32) DialogBoxIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { dlg_w_creando = 1; return DialogBoxIndirectParamA(inst, t, p, f, lp); }   /* (INSTALA) */
+API(HWND) CreateDialogIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { dlg_w_creando = 1; return crear_dialogo(inst, t, p, f, lp, 0); }
 API(BOOL) EndDialog(HWND h, i32 r)
 {
 	Wnd *d = wnd(h);
@@ -328,7 +333,7 @@ API(LRESULT) DefDlgProcA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 	if (d->dlgproc) {
 		LRESULT r;
 		d->dlg_res = 0;
-		r = d->dlgproc(h, m, wp, lp);
+		r = d->dlg_w ? llama_proc((WNDPROC)d->dlgproc, 1, d, h, m, wp, lp, 0) : d->dlgproc(h, m, wp, lp);   /* (INSTALA) */
 		if (!wnd(h))
 			return 0;
 		if (r) {
@@ -403,7 +408,7 @@ API(LRESULT) DefDlgProcA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 	}
 	return DefWindowProcA(h, m, wp, lp);
 }
-API(LRESULT) DefDlgProcW(HWND h, u32 m, WPARAM wp, LPARAM lp) { return DefDlgProcA(h, m, wp, lp); }
+API(LRESULT) DefDlgProcW(HWND h, u32 m, WPARAM wp, LPARAM lp) { return llama_proc(DefDlgProcA, 0, wnd(h), h, m, wp, lp, 1); }   /* (INSTALA) */
 static int tabulable(Wnd *w)
 {
 	return (w->estilo & WS_TABSTOP) && (w->estilo & WS_VISIBLE) && !(w->estilo & WS_DISABLED);
@@ -541,7 +546,16 @@ API(BOOL) IsDialogMessageA(HWND hd, MSG *m)
 	DispatchMessageA(m);
 	return TRUE;
 }
-API(BOOL) IsDialogMessageW(HWND hd, MSG *m) { return IsDialogMessageA(hd, m); }
+API(BOOL) IsDialogMessageW(HWND hd, MSG *m)   /* (INSTALA) la letra, de vuelta a la 1252 */
+{
+	MSG a;
+	if (!m)
+		return FALSE;
+	a = *m;
+	if ((a.message == WM_CHAR || a.message == WM_SYSCHAR) && (a.wParam & 0xFFFF) >= 0x80)
+		a.wParam = de_uni((u16)a.wParam);
+	return IsDialogMessageA(hd, &a);
+}
 API(HWND) GetDlgItem(HWND h, i32 id)
 {
 	Wnd *d = wnd(h), *w;
@@ -558,7 +572,7 @@ API(LRESULT) SendDlgItemMessageA(HWND h, i32 id, u32 m, WPARAM wp, LPARAM lp)
 	HWND c = GetDlgItem(h, id);
 	return c ? SendMessageA(c, m, wp, lp) : 0;
 }
-API(LRESULT) SendDlgItemMessageW(HWND h, i32 id, u32 m, WPARAM wp, LPARAM lp) { return SendDlgItemMessageA(h, id, m, wp, lp); }
+API(LRESULT) SendDlgItemMessageW(HWND h, i32 id, u32 m, WPARAM wp, LPARAM lp) { extern LRESULT WINAPI SendMessageW(HWND, u32, WPARAM, LPARAM); HWND c = GetDlgItem(h, id); return c ? SendMessageW(c, m, wp, lp) : 0; }   /* (INSTALA) */
 API(BOOL) SetDlgItemTextA(HWND h, i32 id, const char *t) { HWND c = GetDlgItem(h, id); return c && SetWindowTextA(c, t); }
 API(BOOL) SetDlgItemTextW(HWND h, i32 id, const WCHAR *t) { char b[1024]; de_w(b, t, sizeof b); return SetDlgItemTextA(h, id, b); }
 API(u32) GetDlgItemTextA(HWND h, i32 id, char *d, i32 n)

@@ -219,28 +219,12 @@ API(void) DragAcceptFiles(HWND h, BOOL a) { (void)h; (void)a; }
 API(u32) DragQueryFile(HANDLE d, u32 i, char *b, u32 n) { (void)d; (void)i; (void)b; (void)n; return 0; }
 API(u32) DragQueryFileA(HANDLE d, u32 i, char *b, u32 n) { (void)d; (void)i; (void)b; (void)n; return 0; }
 API(void) DragFinish(HANDLE d) { (void)d; }
-API(HINSTANCE) ShellExecuteA(HWND h, const char *op, const char *f, const char *p, const char *dir, i32 v)
-{
-	char l[400];
-	(void)h; (void)op; (void)v;
-	fmt(l, sizeof l, "%s%s%s", f ? f : "", p ? " " : "", p ? p : "");
-	if (CreateProcessA(0, l, 0, 0, 0, 0, 0, dir, 0, 0))
-		return (HINSTANCE)33;
-	return (HINSTANCE)2;
-}
-API(void *) SHBrowseForFolderA(void *b) { (void)b; return 0; }
-API(BOOL) SHGetPathFromIDListA(void *l, char *d) { (void)l; d[0] = 0; return FALSE; }
-API(i32) SHGetSpecialFolderPathA(HWND h, char *d, i32 c, BOOL cr) { (void)h; (void)c; (void)cr; strcpy(d, carpeta_w32); return TRUE; }
-API(i32) SHGetFolderPathA(HWND h, i32 c, HANDLE t, u32 f, char *d) { (void)h; (void)c; (void)t; (void)f; strcpy(d, carpeta_w32); if (strlen(d) > 3) d[strlen(d) - 1] = 0; return 0; }
-API(HICON) ExtractIconA(HINSTANCE i, const char *f, u32 n) { (void)i; (void)f; (void)n; return 0; }
-API(u32) SHGetFileInfoA(const char *p, u32 a, void *i, u32 n, u32 f) { (void)p; (void)a; (void)f; memset(i, 0, n); return 0; }
+/* (INSTALA) ShellExecuteA, SHBrowseForFolderA, SHGetPathFromIDListA, ExtractIconA y
+ * SHGetFileInfoA, de verdad: instala.c; SHGetFolderPathA y SHGetSpecialFolderPathA: user32mas.c */
 API(BOOL) Shell_NotifyIconA(u32 m, void *d) { (void)m; (void)d; return TRUE; }
 API(void) SHChangeNotify(i32 e, u32 f, const void *a, const void *b) { (void)e; (void)f; (void)a; (void)b; }
 
-/* == VERSION == */
-API(u32) GetFileVersionInfoSizeA(const char *f, u32 *h) { (void)f; if (h) *h = 0; return 0; }
-API(BOOL) GetFileVersionInfoA(const char *f, u32 h, u32 n, void *d) { (void)f; (void)h; (void)n; (void)d; return FALSE; }
-API(BOOL) VerQueryValueA(const void *b, const char *s, void **d, u32 *n) { (void)b; (void)s; *d = 0; *n = 0; return FALSE; }
+/* (INSTALA) VERSION, de verdad: instala.c */
 
 /* == WINSPOOL == */
 API(BOOL) EnumPrintersA(u32 f, char *n, u32 l, u8 *b, u32 c, u32 *nec, u32 *r) { (void)f; (void)n; (void)l; (void)b; (void)c; *nec = 0; *r = 0; return TRUE; }

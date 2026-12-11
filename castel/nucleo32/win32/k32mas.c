@@ -682,6 +682,10 @@ static BOOL verifica(const u8 *v, int ancho, u32 tipo, u64 m)
 	u32 mayor = *(const u32 *)(v + 4), menor = *(const u32 *)(v + 8), comp = *(const u32 *)(v + 12), plat = *(const u32 *)(v + 16);
 	u16 spmay = *(const u16 *)(v + tail), spmen = *(const u16 *)(v + tail + 2);
 	int ok = 1;
+	u32 w[6];                          /* (INSTALA) la que se dice: 98 o XP SP3 (instala.c) */
+	const char *csd;
+	extern void version_win(u32 *v, const char **csd);
+	version_win(w, &csd);
 	if (!tipo || !m) {
 		pon_error(ERROR_INVALID_PARAMETER);
 		return FALSE;
@@ -689,7 +693,7 @@ static BOOL verifica(const u8 *v, int ancho, u32 tipo, u64 m)
 	/* mayor, menor y service pack van juntos, de lo más a lo menos (como MSDN) */
 	if (tipo & (2 | 1 | 0x20 | 0x10)) {
 		u32 c = (u32)(m >> 3) & 7;     /* (la del mayor manda) */
-		u64 nuestra = ((u64)4 << 48) | ((u64)10 << 32), pide = 0;
+		u64 nuestra = ((u64)w[0] << 48) | ((u64)w[1] << 32) | ((u64)w[4] << 16) | w[5], pide = 0;
 		if (!c) c = (u32)m & 7;
 		if (!c) c = (u32)(m >> 15) & 7;
 		if (tipo & 2) pide |= (u64)mayor << 48;
@@ -697,7 +701,9 @@ static BOOL verifica(const u8 *v, int ancho, u32 tipo, u64 m)
 		if (tipo & 1) pide |= (u64)menor << 32;
 		else nuestra &= ~((u64)0xFFFF << 32);
 		if (tipo & 0x20) pide |= (u64)spmay << 16;
+		else nuestra &= ~((u64)0xFFFF << 16);
 		if (tipo & 0x10) pide |= spmen;
+		else nuestra &= ~(u64)0xFFFF;
 		switch (c) {
 		case 1: ok = nuestra == pide; break;
 		case 2: ok = nuestra > pide; break;
@@ -708,11 +714,11 @@ static BOOL verifica(const u8 *v, int ancho, u32 tipo, u64 m)
 		}
 	}
 	if (ok && (tipo & 4))
-		ok = compara(1998, comp, (u32)(m >> 6) & 7);
+		ok = compara(w[2], comp, (u32)(m >> 6) & 7);
 	if (ok && (tipo & 8))
-		ok = compara(1, plat, (u32)(m >> 9) & 7);
+		ok = compara(w[3], plat, (u32)(m >> 9) & 7);
 	if (ok && (tipo & 0x40))
-		ok = !*(const u16 *)(v + tail + 4);   /* (sin suites) */
+		ok = w[3] == 2 ? ((*(const u16 *)(v + tail + 4) & ~0x100) == 0) : !*(const u16 *)(v + tail + 4);   /* (la de un XP: SINGLEUSERTS) */
 	if (ok && (tipo & 0x80))
 		ok = compara(1, v[tail + 6], (u32)(m >> 21) & 7);   /* VER_NT_WORKSTATION */
 	if (!ok) {

@@ -157,6 +157,7 @@ void *m_cero(u32 n);
 void m_soltar(void *p);
 void *m_cambiar(void *p, u32 n);
 u32 m_tam(void *p);
+int m_de_monton(const void *p, u32 n);       /* (INSTALA) */
 u32 v_reservar(u32 dir, u32 n, int poner);   /* VirtualAlloc: da la dirección (0 si no) */
 int v_soltar(u32 dir, u32 n);
 int v_hay(u32 dir, u32 n);

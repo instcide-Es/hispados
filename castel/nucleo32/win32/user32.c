@@ -147,6 +147,8 @@ API(u16) RegisterClassA(const WNDCLASSA *w)
 {
 	Clase *c = clase_nueva(w->nombre, w->estilo, w->proc, w->extra_c, w->extra, w->inst, w->ic, w->cur, w->fondo, w->menu);
 	traza("RegisterClassA(%s) = %x", (u32)w->nombre < 0x10000 ? "#" : w->nombre, c ? c->atomo : 0);
+	if (c && !c->propia)
+		proc_apunta((void *)w->proc, 0);   /* (INSTALA) de ANSI */
 	return c ? c->atomo : 0;
 }
 API(u16) RegisterClassExA(const WNDCLASSEXA *w)
@@ -154,7 +156,22 @@ API(u16) RegisterClassExA(const WNDCLASSEXA *w)
 	Clase *c = clase_nueva(w->nombre, w->estilo, w->proc, w->extra_c, w->extra, w->inst, w->ic, w->cur, w->fondo, w->menu);
 	if (c)
 		c->icono_peq = w->ic_peq;
+	if (c && !c->propia)
+		proc_apunta((void *)w->proc, 0);   /* (INSTALA) de ANSI */
 	return c ? c->atomo : 0;
+}
+/* (INSTALA) la clase recién registrada es de Unicode: su procedimiento también */
+static u16 clase_w(u16 at, WNDPROC p)
+{
+	Clase *c;
+	if (!at)
+		return 0;
+	for (c = clases; c; c = c->sig)
+		if (c->atomo == at && !c->propia) {
+			c->unicode = 1;
+			proc_apunta((void *)p, 1);
+		}
+	return at;
 }
 API(u16) RegisterClassW(const WNDCLASSA *w)
 {
@@ -162,7 +179,7 @@ API(u16) RegisterClassW(const WNDCLASSA *w)
 	char n[64], m[64];
 	if ((u32)w->nombre >= 0x10000) { de_w(n, (const WCHAR *)w->nombre, sizeof n); a.nombre = n; }
 	if ((u32)w->menu >= 0x10000) { de_w(m, (const WCHAR *)w->menu, sizeof m); a.menu = m; }
-	return RegisterClassA(&a);
+	return clase_w(RegisterClassA(&a), w->proc);   /* (INSTALA) */
 }
 API(u16) RegisterClassExW(const WNDCLASSEXA *w)
 {
@@ -170,7 +187,7 @@ API(u16) RegisterClassExW(const WNDCLASSEXA *w)
 	char n[64], m[64];
 	if ((u32)w->nombre >= 0x10000) { de_w(n, (const WCHAR *)w->nombre, sizeof n); a.nombre = n; }
 	if ((u32)w->menu >= 0x10000) { de_w(m, (const WCHAR *)w->menu, sizeof m); a.menu = m; }
-	return RegisterClassExA(&a);
+	return clase_w(RegisterClassExA(&a), w->proc);   /* (INSTALA) */
 }
 API(BOOL) UnregisterClassA(const char *n, HINSTANCE i)
 {
@@ -283,8 +300,8 @@ API(u16) GetClassWord(HWND h, i32 i) { return (u16)GetClassLongA(h, i); }
 Wnd *wnd(HWND h)
 {
 	Wnd *w = (Wnd *)h;
-	if (!w || (u32)w < 0x10000 || (u32)w >= 0x7FBF0000 || ((u32)w & 3) || w->magia != MAGIA_WND)
-		return 0;
+	if (!w || (u32)w < 0x10000 || (u32)w >= 0x7FBF0000 || ((u32)w & 3) || !m_de_monton(w, sizeof *w) || w->magia != MAGIA_WND)
+		return 0;   /* (INSTALA) m_de_monton: el HWND de otro proceso (el de /SL5= de Inno Setup) no se lee */
 	return w;
 }
 API(BOOL) IsWindow(HWND h) { Wnd *w = wnd(h); return w && !w->destruida; }
@@ -652,6 +669,7 @@ API(HWND) CreateWindowExA(u32 ex, const char *cn, const char *nombre, u32 estilo
 	w->magia = MAGIA_WND;
 	w->clase = c;
 	w->proc = c->proc;
+	w->unicode = c->unicode;            /* (INSTALA) */
 	w->estilo = estilo;
 	w->exestilo = ex;
 	w->inst = inst;
@@ -702,6 +720,14 @@ API(HWND) CreateWindowExA(u32 ex, const char *cn, const char *nombre, u32 estilo
 	cs.param = param; cs.inst = inst; cs.menu = hmenu; cs.padre = hp;
 	cs.al = w->r.bottom - w->r.top; cs.an = w->r.right - w->r.left; cs.y = w->r.top; cs.x = w->r.left;
 	cs.estilo = w->estilo; cs.nombre = nombre; cs.clase = cn; cs.ex = ex;
+	if (ganchos_hay(5)) {              /* (INSTALA) WH_CBT, HCBT_CREATEWND: puede decir que no */
+		struct { void *cs; HWND tras; } cbt = { &cs, 0 };
+		if (ganchos_llama(5, 3, (WPARAM)w, (LPARAM)&cbt, 0)) {
+			traza("el gancho CBT no deja crearla");
+			DestroyWindow((HWND)w);
+			return 0;
+		}
+	}
 	if (!enviar(w, WM_NCCREATE, 0, (LPARAM)&cs)) {
 		traza("WM_NCCREATE dice que no");
 		DestroyWindow((HWND)w);
@@ -741,6 +767,8 @@ static void destruir(Wnd *w)
 	Wnd *h;
 	if (!wnd((HWND)w) || w->destruida)
 		return;
+	if (ganchos_hay(5))                /* (INSTALA) WH_CBT, HCBT_DESTROYWND */
+		ganchos_llama(5, 4, (WPARAM)w, 0, 0);
 	w->destruida = 1;
 	if (captura == w)
 		captura = 0;
@@ -1145,11 +1173,37 @@ static POINT pos_msg;
  * llevan los mensajes que salen de él (GetMessageTime) */
 static u32 hora_ev;
 static int con_hora_ev;
+static LRESULT enviar_con_ganchos(Wnd *w, u32 m, WPARAM wp, LPARAM lp, int viene_w);
 LRESULT enviar(Wnd *w, u32 m, WPARAM wp, LPARAM lp)
 {
 	if (!w || !w->proc)
 		return 0;
-	return w->proc((HWND)w, m, wp, lp);
+	if (ganchos_hay(4) || ganchos_hay(12))     /* (INSTALA) WH_CALLWNDPROC(RET) */
+		return enviar_con_ganchos(w, m, wp, lp, 0);
+	return llama_proc(w->proc, w->unicode, w, (HWND)w, m, wp, lp, 0);   /* (INSTALA) */
+}
+/* (INSTALA) lo mismo, con el mensaje en Unicode (SendMessageW, DispatchMessageW) */
+LRESULT enviar_w(Wnd *w, u32 m, WPARAM wp, LPARAM lp)
+{
+	if (!w || !w->proc)
+		return 0;
+	if (ganchos_hay(4) || ganchos_hay(12))
+		return enviar_con_ganchos(w, m, wp, lp, 1);
+	return llama_proc(w->proc, w->unicode, w, (HWND)w, m, wp, lp, 1);
+}
+/* (INSTALA) WH_CALLWNDPROC antes y WH_CALLWNDPROCRET después (CWPSTRUCT y CWPRETSTRUCT) */
+static LRESULT enviar_con_ganchos(Wnd *w, u32 m, WPARAM wp, LPARAM lp, int viene_w)
+{
+	struct { LPARAM lp; WPARAM wp; u32 m; HWND h; } c = { lp, wp, m, (HWND)w };
+	struct { LRESULT r; LPARAM lp; WPARAM wp; u32 m; HWND h; } cr;
+	LRESULT r;
+	ganchos_llama(4, 0, 1, (LPARAM)&c, 0);
+	if (!wnd((HWND)w))
+		return 0;
+	r = llama_proc(w->proc, w->unicode, w, (HWND)w, m, wp, lp, viene_w);
+	cr.r = r; cr.lp = lp; cr.wp = wp; cr.m = m; cr.h = (HWND)w;
+	ganchos_llama(12, 0, 1, (LPARAM)&cr, 0);
+	return r;
 }
 void poner_mensaje(Wnd *w, u32 m, WPARAM wp, LPARAM lp)
 {
@@ -1180,9 +1234,33 @@ API(LRESULT) SendMessageA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 		return 0;
 	return enviar(w, m, wp, lp);
 }
-API(LRESULT) SendMessageW(HWND h, u32 m, WPARAM wp, LPARAM lp) { return SendMessageA(h, m, wp, lp); }
-API(LRESULT) SendMessageTimeoutA(HWND h, u32 m, WPARAM wp, LPARAM lp, u32 f, u32 t, u32 *r) { LRESULT v = SendMessageA(h, m, wp, lp); (void)f; (void)t; if (r) *r = v; return 1; }
-API(BOOL) SendNotifyMessageA(HWND h, u32 m, WPARAM wp, LPARAM lp) { SendMessageA(h, m, wp, lp); return TRUE; }
+API(LRESULT) SendMessageW(HWND h, u32 m, WPARAM wp, LPARAM lp)   /* (INSTALA) */
+{
+	Wnd *w = wnd(h);
+	if (h == (HWND)0xFFFF) {             /* HWND_BROADCAST */
+		Wnd *o;
+		for (o = escritorio->hijas; o; o = o->sig)
+			enviar_w(o, m, wp, lp);
+		return 0;
+	}
+	if (!w)
+		return 0;
+	return enviar_w(w, m, wp, lp);
+}
+API(LRESULT) SendMessageTimeoutA(HWND h, u32 m, WPARAM wp, LPARAM lp, u32 f, u32 t, u32 *r)
+{
+	LRESULT v;
+	(void)f; (void)t;
+	if (h != (HWND)0xFFFF && !wnd(h)) {   /* (INSTALA) ERROR_INVALID_WINDOW_HANDLE */
+		pon_error(1400);
+		return 0;
+	}
+	v = SendMessageA(h, m, wp, lp);
+	if (r)
+		*r = v;
+	return 1;
+}
+API(BOOL) SendNotifyMessageA(HWND h, u32 m, WPARAM wp, LPARAM lp) { if (h != (HWND)0xFFFF && !wnd(h)) { pon_error(1400); return FALSE; } SendMessageA(h, m, wp, lp); return TRUE; }   /* (INSTALA) */
 API(BOOL) PostMessageA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 {
 	Wnd *w = wnd(h);
@@ -1197,11 +1275,17 @@ API(BOOL) PostMessageA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 	poner_mensaje(w, m, wp, lp);
 	return TRUE;
 }
-API(BOOL) PostMessageW(HWND h, u32 m, WPARAM wp, LPARAM lp) { return PostMessageA(h, m, wp, lp); }
+API(BOOL) PostMessageW(HWND h, u32 m, WPARAM wp, LPARAM lp)   /* (INSTALA) la cola guarda las letras en la 1252 */
+{
+	if (m == WM_CHAR || m == 0x103 || m == WM_SYSCHAR || m == 0x107)
+		wp = (wp & 0xFFFF) < 0x80 ? wp : de_uni((u16)wp);
+	return PostMessageA(h, m, wp, lp);
+}
 API(BOOL) PostThreadMessageA(u32 id, u32 m, WPARAM wp, LPARAM lp) { (void)id; poner_mensaje(0, m, wp, lp); return TRUE; }
 API(void) PostQuitMessage(i32 c) { hay_quit = 1; codigo_quit = c; traza("PostQuitMessage(%d)", c); }
-API(LRESULT) CallWindowProcA(WNDPROC p, HWND h, u32 m, WPARAM wp, LPARAM lp) { return p ? p(h, m, wp, lp) : 0; }
-API(LRESULT) CallWindowProcW(WNDPROC p, HWND h, u32 m, WPARAM wp, LPARAM lp) { return p ? p(h, m, wp, lp) : 0; }
+/* (INSTALA) un procedimiento que no se sabe de qué clase es: de la de quien llama */
+API(LRESULT) CallWindowProcA(WNDPROC p, HWND h, u32 m, WPARAM wp, LPARAM lp) { return llama_proc(p, proc_es_w((void *)p) == 1, wnd(h), h, m, wp, lp, 0); }
+API(LRESULT) CallWindowProcW(WNDPROC p, HWND h, u32 m, WPARAM wp, LPARAM lp) { return llama_proc(p, proc_es_w((void *)p) != 0, wnd(h), h, m, wp, lp, 1); }
 API(BOOL) InSendMessage(void) { return FALSE; }
 API(BOOL) ReplyMessage(LRESULT r) { (void)r; return FALSE; }
 API(u32) GetMessagePos(void) { return MAKELONG(pos_msg.x, pos_msg.y); }
@@ -1649,6 +1733,11 @@ static void activar(Wnd *raiz, int si)
 	if (si) {
 		if (activa == raiz)
 			return;
+		if (ganchos_hay(5)) {             /* (INSTALA) WH_CBT, HCBT_ACTIVATE */
+			struct { BOOL raton; HWND antes; } ca = { FALSE, (HWND)antes };
+			if (ganchos_llama(5, 5, (WPARAM)raiz, (LPARAM)&ca, 0))
+				return;
+		}
 		if (!antes)
 			enviar(raiz, WM_ACTIVATEAPP, 1, 0);
 		activa = raiz;
@@ -1810,6 +1899,17 @@ static int saca(MSG *m, HWND h, u32 a, u32 b, int quitar)
 					continue;
 				return saca(m, h, a, b, quitar);
 			}
+			/* (INSTALA) WH_KEYBOARD y WH_MOUSE: si el gancho dice que no, el mensaje se tira */
+			if (m->message >= 0x100 && m->message <= 0x109 && m->message != WM_CHAR && m->message != WM_SYSCHAR && ganchos_hay(2)) {
+				u32 fl = (u32)m->lParam;
+				if (ganchos_llama(2, quitar ? 0 : 3, m->wParam, fl, 0) && quitar)
+					return saca(m, h, a, b, quitar);
+			}
+			if (m->message >= 0x200 && m->message <= 0x20E && ganchos_hay(7)) {
+				struct { POINT pt; HWND w; u32 prueba, extra; } mh = { m->pt, m->hwnd, 1, 0 };
+				if (ganchos_llama(7, quitar ? 0 : 3, m->message, (LPARAM)&mh, 0) && quitar)
+					return saca(m, h, a, b, quitar);
+			}
 			return 1;
 		}
 	}
@@ -1863,20 +1963,32 @@ API(BOOL) PeekMessageA(MSG *m, HWND h, u32 a, u32 b, u32 quitar)
 	prepara_user();
 	dx_tic();
 	bomba(0);
-	if (algo(m, h, a, b, quitar & 1))
+	if (algo(m, h, a, b, quitar & 1)) {
+		if (ganchos_hay(3))          /* (INSTALA) WH_GETMESSAGE */
+			ganchos_llama(3, 0, quitar & 1, (LPARAM)m, 0);
 		return TRUE;
+	}
 	presentar_todo();
 	return FALSE;
 }
-API(BOOL) PeekMessageW(MSG *m, HWND h, u32 a, u32 b, u32 q) { return PeekMessageA(m, h, a, b, q); }
+/* (INSTALA) en Unicode, las letras (WM_CHAR...) como de 16 bits */
+static void msg_a_w(MSG *m)
+{
+	if (m->message == WM_CHAR || m->message == 0x103 || m->message == WM_SYSCHAR || m->message == 0x107)
+		m->wParam = (m->wParam & 0xFFFF0000u & 0) | a_uni((u8)m->wParam);
+}
+API(BOOL) PeekMessageW(MSG *m, HWND h, u32 a, u32 b, u32 q) { BOOL r = PeekMessageA(m, h, a, b, q); if (r) msg_a_w(m); return r; }
 API(BOOL) GetMessageA(MSG *m, HWND h, u32 a, u32 b)
 {
 	prepara_user();
 	for (;;) {
 		dx_tic();
 		bomba(0);
-		if (algo(m, h, a, b, 1))
+		if (algo(m, h, a, b, 1)) {
+			if (ganchos_hay(3))          /* (INSTALA) WH_GETMESSAGE */
+				ganchos_llama(3, 0, 1, (LPARAM)m, 0);
 			return m->message != WM_QUIT;
+		}
 		presentar_todo();
 		{
 			u32 f = falta_temp();
@@ -1884,7 +1996,7 @@ API(BOOL) GetMessageA(MSG *m, HWND h, u32 a, u32 b)
 		}
 	}
 }
-API(BOOL) GetMessageW(MSG *m, HWND h, u32 a, u32 b) { return GetMessageA(m, h, a, b); }
+API(BOOL) GetMessageW(MSG *m, HWND h, u32 a, u32 b) { BOOL r = GetMessageA(m, h, a, b); msg_a_w(m); return r; }
 API(BOOL) WaitMessage(void)
 {
 	MSG m;
@@ -1925,7 +2037,17 @@ API(LRESULT) DispatchMessageA(const MSG *m)
 	}
 	return enviar(w, m->message, m->wParam, m->lParam);
 }
-API(LRESULT) DispatchMessageW(const MSG *m) { return DispatchMessageA(m); }
+API(LRESULT) DispatchMessageW(const MSG *m)   /* (INSTALA) el mensaje viene en Unicode */
+{
+	Wnd *w = wnd(m->hwnd);
+	if (m->message == WM_TIMER && m->lParam)
+		return DispatchMessageA(m);
+	if (!w)
+		return 0;
+	if (m->message == WM_PAINT)
+		return DispatchMessageA(m);
+	return enviar_w(w, m->message, m->wParam, m->lParam);
+}
 /* el bucle de un cuadro modal (DialogBox, MessageBox): hasta que *fin */
 void bucle_modal(Wnd *w, i32 *fin)
 {
@@ -2060,7 +2182,7 @@ API(LRESULT) DefWindowProcA(HWND h, u32 m, WPARAM wp, LPARAM lp)
 	}
 	return 0;
 }
-API(LRESULT) DefWindowProcW(HWND h, u32 m, WPARAM wp, LPARAM lp) { return DefWindowProcA(h, m, wp, lp); }
+API(LRESULT) DefWindowProcW(HWND h, u32 m, WPARAM wp, LPARAM lp) { return llama_proc(DefWindowProcA, 0, wnd(h), h, m, wp, lp, 1); }   /* (INSTALA) */
 
 /* ---------------------------------------------------------------------------
  *  Enseñar, mover, el tamaño
@@ -2383,18 +2505,16 @@ API(i32) GetWindowTextA(HWND h, char *d, i32 n)
 	d[0] = 0;
 	return SendMessageA(h, WM_GETTEXT, n, (LPARAM)d);
 }
-API(i32) GetWindowTextW(HWND h, WCHAR *d, i32 n)
+API(i32) GetWindowTextW(HWND h, WCHAR *d, i32 n)   /* (INSTALA) por WM_GETTEXT en Unicode */
 {
-	char b[1024];
-	i32 r = GetWindowTextA(h, b, sizeof b);
-	if (n <= 0)
+	if (!wnd(h) || n <= 0 || !d)
 		return 0;
-	a_w(d, b, n);
-	return MIN(r, n - 1);
+	d[0] = 0;
+	return SendMessageW(h, WM_GETTEXT, n, (LPARAM)d);
 }
 API(i32) GetWindowTextLengthA(HWND h) { return wnd(h) ? SendMessageA(h, WM_GETTEXTLENGTH, 0, 0) : 0; }
 API(BOOL) SetWindowTextA(HWND h, const char *t) { return wnd(h) ? SendMessageA(h, WM_SETTEXT, 0, (LPARAM)t) != 0 : FALSE; }
-API(BOOL) SetWindowTextW(HWND h, const WCHAR *t) { char b[1024]; de_w(b, t, sizeof b); return SetWindowTextA(h, b); }
+API(BOOL) SetWindowTextW(HWND h, const WCHAR *t) { return wnd(h) ? SendMessageW(h, WM_SETTEXT, 0, (LPARAM)t) != 0 : FALSE; }   /* (INSTALA) */
 API(i32) InternalGetWindowText(HWND h, WCHAR *d, i32 n) { return GetWindowTextW(h, d, n); }
 static i32 *dlg_largos(Wnd *w, i32 i)
 {
@@ -2433,7 +2553,14 @@ API(i32) SetWindowLongA(HWND h, i32 i, i32 v)
 		return 0;
 	a = GetWindowLongA(h, i);
 	switch (i) {
-	case -4: w->proc = (WNDPROC)v; return a;
+	case -4:
+		/* (INSTALA) un procedimiento puesto por la A es de ANSI, salvo que
+		 * sea uno de Unicode que se sabe (el de antes, que se repone) */
+		w->proc = (WNDPROC)v;
+		w->unicode = proc_es_w((void *)v) == 1;
+		if (proc_es_w((void *)v) < 0)
+			proc_apunta((void *)v, 0);
+		return a;
 	case -6: w->inst = (HINSTANCE)v; return a;
 	case -8: if (!(w->estilo & WS_CHILD)) w->dueno = wnd((HWND)v); return a;
 	case -12: w->menu = (HMENU)v; return a;
@@ -2460,7 +2587,20 @@ API(i32) SetWindowLongA(HWND h, i32 i, i32 v)
 	return a;
 }
 API(i32) GetWindowLongW(HWND h, i32 i) { return GetWindowLongA(h, i); }
-API(i32) SetWindowLongW(HWND h, i32 i, i32 v) { return SetWindowLongA(h, i, v); }
+API(i32) SetWindowLongW(HWND h, i32 i, i32 v)
+{
+	Wnd *w = wnd(h);
+	int e = proc_es_w((void *)v);      /* (antes de la A, que apunta los que no se saben como de ANSI) */
+	i32 a = SetWindowLongA(h, i, v);
+	if (w && i == -4) {                 /* (INSTALA) por la W: de Unicode, salvo uno de ANSI que se sabe */
+		w->unicode = e != 0;
+		if (e < 0)
+			proc_apunta((void *)v, 1);
+	}
+	if (w && i == 4 && w->es_dialogo) /* DWL_DLGPROC */
+		w->dlg_w = 1;
+	return a;
+}
 API(u16) GetWindowWord(HWND h, i32 i) { return (u16)GetWindowLongA(h, i); }
 API(u16) SetWindowWord(HWND h, i32 i, u16 v) { return (u16)SetWindowLongA(h, i, v); }
 API(HWND) GetParent(HWND h)
@@ -2554,7 +2694,7 @@ API(HWND) FindWindowA(const char *c, const char *n)
 			continue;
 		if (c && (u32)c < 0x10000 && w->clase->atomo != (u32)c)
 			continue;
-		if (n && (!w->texto || strcmp(w->texto, n)))
+		if (n && (!w->texto || stricmp_(w->texto, n)))   /* (INSTALA) como Windows */
 			continue;
 		return (HWND)w;
 	}
@@ -2565,10 +2705,14 @@ API(HWND) FindWindowExA(HWND p, HWND tras, const char *c, const char *n)
 	Wnd *w, *pp = p ? wnd(p) : escritorio;
 	if (!pp)
 		return 0;
+	if (tras && !wnd(tras))
+		return 0;
 	for (w = tras ? wnd(tras)->sig : pp->hijas; w; w = w->sig) {
 		if (c && (u32)c >= 0x10000 && stricmp_(w->clase->nombre, c))
 			continue;
-		if (n && (!w->texto || strcmp(w->texto, n)))
+		if (c && (u32)c < 0x10000 && w->clase->atomo != (u32)c)   /* (INSTALA) */
+			continue;
+		if (n && (!w->texto || stricmp_(w->texto, n)))
 			continue;
 		return (HWND)w;
 	}
@@ -2664,6 +2808,8 @@ API(HWND) SetFocus(HWND h)
 		return (HWND)antes;
 	if (w && !IsWindowEnabled(h))
 		return 0;
+	if (ganchos_hay(5) && ganchos_llama(5, 9, (WPARAM)w, (LPARAM)antes, 0))   /* (INSTALA) HCBT_SETFOCUS */
+		return 0;
 	if (w && raiz_de(w) && raiz_de(w) != activa && raiz_de(w)->vn) {
 		sys_ventana_op(3, raiz_de(w)->vn, 0);
 		activar(raiz_de(w), 1);
@@ -2726,7 +2872,7 @@ API(BOOL) EnableWindow(HWND h, BOOL e)
 	return !antes;
 }
 API(BOOL) IsWindowEnabled(HWND h) { Wnd *w = wnd(h); return w && !(w->estilo & WS_DISABLED); }
-API(BOOL) IsWindowUnicode(HWND h) { (void)h; return FALSE; }
+API(BOOL) IsWindowUnicode(HWND h) { Wnd *w = wnd(h); return w && w->unicode; }   /* (INSTALA) */
 
 /* ---------------------------------------------------------------------------
  *  El teclado
@@ -2858,7 +3004,7 @@ API(i32) GetKeyNameTextA(i32 lp, char *d, i32 n)
 }
 API(HANDLE) GetKeyboardLayout(u32 t) { (void)t; return (HANDLE)0x0C0A0C0A; }
 API(i32) GetKeyboardType(i32 t) { return t == 0 ? 4 : t == 2 ? 12 : 0; }
-API(HANDLE) LoadKeyboardLayoutA(const char *n, u32 f) { (void)n; (void)f; return (HANDLE)0x0C0A0C0A; }
+/* (INSTALA) LoadKeyboardLayoutA y las demás del teclado: unicode.c */
 API(BOOL) GetKeyboardLayoutNameA(char *d) { strcpy(d, "0000040A"); return TRUE; }
 API(void) keybd_event(u8 vk, u8 sc, u32 f, u32 x) { (void)vk; (void)sc; (void)f; (void)x; }
 API(void) mouse_event(u32 f, u32 x, u32 y, u32 d, u32 e) { (void)f; (void)x; (void)y; (void)d; (void)e; }
@@ -3511,11 +3657,7 @@ API(BOOL) SetDoubleClickTime(u32 t) { (void)t; return TRUE; }
 API(BOOL) MessageBeep(u32 t) { sc(193, 3, 0, (t & 0xF0) == 0x10 ? 3 : 2); return TRUE; }
 API(BOOL) FlashWindow(HWND h, BOOL b) { (void)h; (void)b; return TRUE; }
 API(BOOL) FlashWindowEx(void *f) { (void)f; return TRUE; }
-API(HANDLE) SetWindowsHookExA(i32 i, void *f, HINSTANCE m, u32 t) { (void)i; (void)f; (void)m; (void)t; return (HANDLE)0x5555; }
-API(HANDLE) SetWindowsHookA(i32 i, void *f) { (void)i; (void)f; return (HANDLE)0x5555; }
-API(BOOL) UnhookWindowsHookEx(HANDLE h) { (void)h; return TRUE; }
-API(BOOL) UnhookWindowsHook(i32 i, void *f) { (void)i; (void)f; return TRUE; }
-API(LRESULT) CallNextHookEx(HANDLE h, i32 c, WPARAM wp, LPARAM lp) { (void)h; (void)c; (void)wp; (void)lp; return 0; }
+/* (INSTALA) los ganchos (SetWindowsHookEx...), de verdad: unicode.c */
 API(BOOL) WinHelpA(HWND h, const char *f, u32 c, u32 d) { (void)h; (void)f; (void)c; (void)d; return FALSE; }
 API(BOOL) DragDetect(HWND h, POINT p) { (void)h; (void)p; return FALSE; }
 API(u32) GetGuiResources(HANDLE p, u32 f) { (void)p; (void)f; return 0; }
@@ -3908,6 +4050,11 @@ void prepara_user(void)
 	escritorio->r.right = pantalla_an;
 	escritorio->r.bottom = pantalla_al;
 	registrar_propias();
+	{
+		extern void registrar_mdi(void), registrar_rico(void);
+		registrar_mdi();                 /* (INSTALA) MDICLIENT */
+		registrar_rico();                /* (INSTALA) RichEdit20W y las demás */
+	}
 	escritorio->clase = clase_de("#32770");
 	escritorio->proc = DefWindowProcA;
 	al_salir_user = al_salir;

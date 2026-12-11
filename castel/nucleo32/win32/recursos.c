@@ -505,7 +505,7 @@ API(i32) TranslateAcceleratorA(HWND h, HACCEL ha, MSG *m)
 }
 /* EXPORTA TranslateAccelerator=TranslateAcceleratorA */
 API(i32) TranslateAcceleratorW(HWND h, HACCEL a, MSG *m) { return TranslateAcceleratorA(h, a, m); }
-API(BOOL) TranslateMDISysAccel(HWND h, MSG *m) { (void)h; (void)m; return FALSE; }
+/* (INSTALA) TranslateMDISysAccel, de verdad: unicode.c */
 
 /* ---------------------------------------------------------------------------
  *  DrawText
@@ -675,7 +675,56 @@ API(i32) DrawTextW(HDC h, const WCHAR *t, i32 n, RECT *r, u32 f)
 		b[k] = de_uni(t[k]);
 	return DrawTextA(h, b, n, r, f);
 }
-API(i32) DrawTextExA(HDC h, char *t, i32 n, RECT *r, u32 f, void *p) { (void)p; return DrawTextA(h, t, n, r, f); }
+/* (INSTALA) DrawTextExA: con los márgenes de DRAWTEXTPARAMS (cbSize, iTabLength,
+ * iLeftMargin, iRightMargin, uiLengthDrawn) y, en una línea, los «...» de
+ * DT_END_ELLIPSIS, DT_PATH_ELLIPSIS y DT_WORD_ELLIPSIS (con DT_MODIFYSTRING,
+ * lo que queda se devuelve en el texto) */
+BOOL WINAPI GetTextExtentPoint32A(HDC h, const char *t, i32 n, SIZE *s);
+API(i32) DrawTextExA(HDC h, char *t, i32 n, RECT *r, u32 f, void *p)
+{
+	i32 *dp = p, res;
+	RECT rr;
+	char *c = 0;
+	if (!t || !r)
+		return 0;
+	if (n < 0)
+		n = strlen(t);
+	rr = *r;
+	if (dp && dp[0] >= 20) {
+		rr.left += dp[2];
+		rr.right -= dp[3];
+		dp[4] = n;
+	}
+	if ((f & (0x8000 | 0x4000 | 0x40000)) && !(f & 0x400)) {
+		SIZE s;
+		i32 an = rr.right - rr.left, k;
+		GetTextExtentPoint32A(h, t, n, &s);
+		if (s.cx > an) {
+			SIZE e;
+			GetTextExtentPoint32A(h, "...", 3, &e);
+			c = m_pedir(n + 4);
+			for (k = n; k > 0; k--) {
+				GetTextExtentPoint32A(h, t, k, &s);
+				if (s.cx + e.cx <= an)
+					break;
+			}
+			memcpy(c, t, k);
+			strcpy(c + k, "...");
+			if (f & 0x10000)                 /* DT_MODIFYSTRING */
+				strcpy(t, c);
+			res = DrawTextA(h, c, k + 3, &rr, f & ~(0x8000 | 0x4000 | 0x40000 | 0x10000));
+			m_soltar(c);
+			goto fin;
+		}
+	}
+	res = DrawTextA(h, t, n, &rr, f & ~(0x8000 | 0x4000 | 0x40000 | 0x10000));
+fin:
+	if (f & 0x400) {                         /* DT_CALCRECT: lo que mide, con los márgenes */
+		r->bottom = rr.bottom;
+		r->right = rr.right + (dp && dp[0] >= 20 ? dp[3] : 0);
+	}
+	return res;
+}
 API(BOOL) GrayStringA(HDC h, HBRUSH b, void *f, LPARAM d, i32 n, i32 x, i32 y, i32 an, i32 al)
 {
 	COLORREF c = SetTextColor(h, GetSysColor(COLOR_GRAYTEXT));

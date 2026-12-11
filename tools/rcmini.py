@@ -37,6 +37,33 @@ import os, struct, sys
 
 RT_ICON, RT_MENU, RT_DIALOG, RT_STRING, RT_GROUP_ICON = 3, 4, 5, 6, 14
 RT_CURSOR, RT_BITMAP, RT_ACCELERATOR, RT_GROUP_CURSOR = 1, 2, 9, 12
+RT_VERSION = 16
+
+
+def version(v, desc, prod):
+    """(INSTALA) VS_VERSIONINFO: cada nodo es wLength, wValueLength, wType,
+    la clave (UTF-16, con su 0), relleno a 4, el valor (a 4) y sus hijos"""
+    def nodo(clave, valor, tipo, hijos=b'', vl=None):
+        c = (clave + '\0').encode('utf-16-le')
+        cab = 6 + len(c)
+        cab += (-cab) % 4
+        val = valor + b'\0' * ((-len(valor)) % 4)
+        cuerpo = val + hijos
+        if vl is None:
+            vl = len(valor) // 2 if tipo == 1 else len(valor)
+        d = struct.pack('<HHH', cab + len(cuerpo), vl, tipo) + c + b'\0' * ((-(6 + len(c))) % 4) + cuerpo
+        return d + b'\0' * ((-len(d)) % 4)
+
+    def texto(clave, t):
+        return nodo(clave, (t + '\0').encode('utf-16-le'), 1)
+    n = [int(x) for x in v.split('.')] + [0, 0, 0, 0]
+    ms, ls = n[0] << 16 | n[1], n[2] << 16 | n[3]
+    fijo = struct.pack('<13I', 0xFEEF04BD, 0x10000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0)
+    tabla = nodo('0C0A04B0', b'', 1, texto('CompanyName', 'Hispa-DOS') + texto('FileDescription', desc) +
+                 texto('FileVersion', v) + texto('ProductName', prod) + texto('ProductVersion', v), vl=0)
+    sfi = nodo('StringFileInfo', b'', 1, tabla, vl=0)
+    vfi = nodo('VarFileInfo', b'', 1, nodo('Translation', struct.pack('<HH', 0x0C0A, 1200), 0), vl=0)
+    return nodo('VS_VERSION_INFO', fijo, 0, sfi + vfi)
 # las teclas virtuales con nombre (las que no son una letra o una cifra)
 VKS = {'VK_BACK': 8, 'VK_TAB': 9, 'VK_RETURN': 13, 'VK_ESCAPE': 27, 'VK_SPACE': 32, 'VK_PRIOR': 33,
        'VK_NEXT': 34, 'VK_END': 35, 'VK_HOME': 36, 'VK_LEFT': 37, 'VK_UP': 38, 'VK_RIGHT': 39,
@@ -278,6 +305,8 @@ def compila(texto, carpeta, rva):
             rec.setdefault(RT_ACCELERATOR, {})[nombre(tr[1], n)] = lee_aceleradores(lec, n)
         elif p == 'MENU':
             rec.setdefault(RT_MENU, {})[nombre(tr[1], n)] = struct.pack('<HH', 0, 0) + lee_menu(lec, n)
+        elif p == 'VERSION':
+            rec.setdefault(RT_VERSION, {})[1] = version(tr[1][1], tr[2][1] if len(tr) > 2 else '', tr[3][1] if len(tr) > 3 else '')
         elif p == 'DIALOG':
             if len(tr) < 6:
                 sys.exit(f'recursos, línea {n}: DIALOG nombre x y ancho alto "título"')
