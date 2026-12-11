@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/discofs.h - Hispa-64: leer los discos de datos
- * (docs/64/HISPA-64.md, sección 76): ISO 9660 (ECMA-119), sus nombres
+ * (docs/64/HISPA-64.md, sección 78): ISO 9660 (ECMA-119), sus nombres
  * largos de Joliet y UDF (ECMA-167 con OSTA UDF 1.02 a 2.01, con mapas de
  * partición de tipo 1: los de los DVD y los discos grabados de hoy). Escrito
  * por nosotros desde las normas; solo lee, y no se fía de lo que lee (un

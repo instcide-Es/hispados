@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/discofs.c - Hispa-64: leer ISO 9660, Joliet y
- * UDF (docs/64/HISPA-64.md, sección 76; discofs.h). Desde ECMA-119,
+ * UDF (docs/64/HISPA-64.md, sección 78; discofs.h). Desde ECMA-119,
  * ECMA-167 y OSTA UDF 2.01; nuestro. */
 #include <stdio.h>
 #include <stdlib.h>

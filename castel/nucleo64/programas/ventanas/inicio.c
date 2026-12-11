@@ -97,6 +97,7 @@ static const programa PR[] = {
 	{ "/MIRADOR", "Mirador", "Fotos e imágenes", "fotos imagenes ver", C_MULTIMEDIA, IC_FOTO, 0x00727F },
 	{ "/PINTURA", "Pintura", "Dibujo", "dibujar pintar dibujo", C_MULTIMEDIA, IC_PALETA, 0xAD1457 },
 	{ "/CAMARA", "Cámara", "Verse, hacer fotos y grabar vídeo", "camara webcam foto fotos video grabar verse espejo", C_MULTIMEDIA, IC_CAMARA, 0x283593 },
+	{ "/GRABADISCO", "Grabar disco", "Grabar CD, DVD y Blu-ray", "grabar disco cd dvd bluray blu-ray iso imagen grabadora quemar regrabable borrar", C_MULTIMEDIA, IC_DISCO, 0x37474F },
 	{ "/REPRODUC", "Reproductor", "Música, radio y vídeo", "musica radio video sonido peliculas", C_MULTIMEDIA, IC_PLAY, 0xC23A0E },
 	{ "/JUEGOS", "Juegos", "Juegos y consolas", "jugar juegos consolas mandos", C_JUEGOS, IC_MANDO, 0x7B1FA2 },
 	{ "/CALCULADORA", "Calculadora", "Sumas y cuentas", "calcular sumar cuentas", C_ACCESORIOS, IC_CALCULADORA, 0x37474F },

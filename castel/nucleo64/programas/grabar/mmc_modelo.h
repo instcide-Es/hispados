@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/mmc_modelo.h - una grabadora de mentira para
- * las pruebas (docs/64/HISPA-64.md, sección 76): como QEMU no graba (su
+ * las pruebas (docs/64/HISPA-64.md, sección 78): como QEMU no graba (su
  * ide-cd y su scsi-cd son de solo leer), esta unidad contesta las órdenes
  * MMC como una de verdad, guarda lo grabado y es estricta (escribir donde
  * no toca, sin la página 05h, sin el pliego... da el error de una unidad).

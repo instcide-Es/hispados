@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/grabar.c - GRABAR, la orden de la consola para
- * grabar discos (docs/64/HISPA-64.md, sección 76); lo mismo que la ventana
+ * grabar discos (docs/64/HISPA-64.md, sección 78); lo mismo que la ventana
  * «Grabar disco» (GRABADISCO), hablando con el servicio GRABAD:
  *
  *   GRABAR                      qué grabadora hay, qué sabe grabar y qué disco tiene
@@ -279,6 +279,19 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--tao")) flags |= GG_TAO;
         else if (!strcmp(argv[i], "--despacio")) flags |= GG_DESPACIO;
         else if (na < 4) args[na++] = argv[i];
+    }
+    if (!strcasecmp(o, "PRUEBA-NUCLEO")) {
+        /* (las pruebas) quien no es el servicio no manda paquetes ni se hace el servicio */
+        struct opt_orden q;
+        long r1, r2;
+        memset(&q, 0, sizeof q);
+        q.ncdb = 12;
+        q.cdb[0] = 0x2A;
+        r1 = opt_sc(SYS_OPT_PAQUETE, 0, (long)&q, 0);
+        r2 = opt_sc(SYS_OPT_APUNTA, 0, 0, 0);
+        printf("GRABAR PRUEBA-NUCLEO: un paquete de otro programa: %ld; hacerse el servicio: %ld; %s\n", r1, r2,
+               r1 == -EPERM && (r2 == -EPERM || r2 == -EBUSY) ? "bien" : "MAL");
+        return r1 == -EPERM && (r2 == -EPERM || r2 == -EBUSY) ? 0 : 1;
     }
     if (!strcasecmp(o, "AYUDA") || !strcmp(o, "--ayuda") || !strcmp(o, "-h")) { ayuda(); return 0; }
     for (int vez = 0; (fd = gr_conecta()) < 0 && vez < 20; vez++) usleep(250000);

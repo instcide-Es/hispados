@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/graba64.h - grabar discos en Hispa-64
- * (docs/64/HISPA-64.md, sección 76): las llamadas 650 a 656 del núcleo
+ * (docs/64/HISPA-64.md, sección 78): las llamadas 650 a 656 del núcleo
  * (castel/nucleo64/optico64.cas), que usa el servicio GRABAD (grabad.c); la
  * 655 y la 656, el escritorio (VENTANAS: la pregunta «¿Grabar el disco?»);
  * y lo que se dicen el servicio y los programas (GRABAR, la ventana «Grabar

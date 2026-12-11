@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/mmc.h - Hispa-64, grabar CD, DVD y Blu-ray
- * (docs/64/HISPA-64.md, sección 76): la lógica de los lectores y grabadores
+ * (docs/64/HISPA-64.md, sección 78): la lógica de los lectores y grabadores
  * según «SCSI Multimedia Commands» (MMC-6), escrita por nosotros desde la
  * norma. No sabe de dónde salen los paquetes: se le da la función que los
  * manda (en Hispa-64, la llamada 652 del núcleo, que los lleva por AHCI con

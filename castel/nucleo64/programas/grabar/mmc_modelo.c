@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/mmc_modelo.c - una grabadora de mentira para
- * las pruebas (docs/64/HISPA-64.md, sección 76; mmc_modelo.h). Contesta
+ * las pruebas (docs/64/HISPA-64.md, sección 78; mmc_modelo.h). Contesta
  * como dice MMC-6 y es estricta: lo que una unidad de verdad rechazaría,
  * aquí también se rechaza, con su sentido. */
 #include <stdio.h>

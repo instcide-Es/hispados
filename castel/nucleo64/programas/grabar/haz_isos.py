@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/grabar/haz_isos.py CARPETA - las imágenes de prueba del
-# lector de discos de datos (discofs.c; docs/64/HISPA-64.md, sección 76), con
+# lector de discos de datos (discofs.c; docs/64/HISPA-64.md, sección 78), con
 # genisoimage: iso9660.iso (ISO 9660 a secas, 8.3), joliet.iso (con Joliet,
 # nombres largos con ñ) y udf.iso (UDF 1.02 con su ISO 9660 al lado). Y
 # prueba.iso, la de grabar (unos 60 MB: un CD-R de verdad tarda ~1 minuto).

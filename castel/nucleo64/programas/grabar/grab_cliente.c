@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/grab_cliente.c - lo que usan los programas para
- * hablar con el servicio GRABAD (graba64.h; docs/64/HISPA-64.md, sección 76). */
+ * hablar con el servicio GRABAD (graba64.h; docs/64/HISPA-64.md, sección 78). */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <stddef.h>

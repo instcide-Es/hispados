@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/grabad.c - GRABAD, el servicio de la grabadora
- * de CD, DVD y Blu-ray de Hispa-64 (docs/64/HISPA-64.md, sección 76).
+ * de CD, DVD y Blu-ray de Hispa-64 (docs/64/HISPA-64.md, sección 78).
  *
  * Lo lanza el núcleo cuando hay un lector ATAPI (optico64.cas): se apunta
  * (la 650), abre su enchufe de Unix («\0hispa-grabar») y deja de ser
@@ -567,6 +567,18 @@ int main(int argc, char **argv)
     pon_unidad();
     cuenta_unidad();
     mira(1);
+    {
+        /* la prueba de la regla del núcleo: sin permiso, una orden de cambiar el disco
+         * (SYNCHRONIZE CACHE: aunque pasara, no cambia nada) no tiene que llegar a la unidad */
+        struct opt_orden o;
+        long q;
+        memset(&o, 0, sizeof o);
+        o.ncdb = 12;
+        o.cdb[0] = 0x35;
+        o.plazo_ms = 10000;
+        q = SC(SYS_OPT_PAQUETE, 0, (long)&o, 0);
+        di("la regla del núcleo: sin permiso del usuario, una orden de cambiar el disco %s", q == -EACCES ? "no pasa: bien" : "PASA: MAL");
+    }
     e = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     memset(&d, 0, sizeof d);
     d.sun_family = AF_UNIX;

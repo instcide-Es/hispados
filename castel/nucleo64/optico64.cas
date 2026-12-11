@@ -1,6 +1,6 @@
 ; =============================================================================
 ;  optico64.cas - Hispa-64, los lectores y grabadoras de CD, DVD y Blu-ray
-;  (docs/64/HISPA-64.md, sección 76): lo del núcleo.
+;  (docs/64/HISPA-64.md, sección 78): lo del núcleo.
 ;
 ;  Como la cámara (usbcam64.cas): el núcleo lleva solo el transporte (los
 ;  paquetes MMC por AHCI, Ahci64.lect_paquete) y lo que no se le puede dejar

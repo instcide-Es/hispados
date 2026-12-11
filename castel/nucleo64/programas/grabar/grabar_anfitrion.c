@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/grabar_anfitrion.c - el núcleo de mentira para
- * probar GRABAD en Linux (docs/64/HISPA-64.md, sección 76): las llamadas
+ * probar GRABAD en Linux (docs/64/HISPA-64.md, sección 78): las llamadas
  * 650 a 656 como las de optico64.cas (con la misma regla: las órdenes que
  * cambian el disco solo pasan con el permiso), contra la grabadora de
  * mentira (mmc_modelo.c). Lo que se quiere, por variables de entorno:
@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "graba64.h"
 #include "mmc_modelo.h"
 
@@ -106,6 +107,12 @@ long grabar_falso(long n, long a, long b, long c)
         if (k == 2 || (k == 1 && !grabando)) { negadas++; r = k == 2 ? -EPERM : -EACCES; break; }
         if (k == 1) pasan++;
         if (o->largo > 65536) { r = -EINVAL; break; }
+        if (getenv("GRABAR_LENTO") && (o->cdb[0] == 0x2A || o->cdb[0] == 0x28)) {
+            /* (las capturas: que la barra se vea avanzar) */
+            pthread_mutex_unlock(&mu);
+            usleep((useconds_t)atoi(getenv("GRABAR_LENTO")) * 1000);
+            pthread_mutex_lock(&mu);
+        }
         r = mod_manda(&M, o->cdb, o->ncdb, o->dir, (void *)(uintptr_t)o->datos, o->largo, o->plazo_ms, &o->hecho, o->sentido);
         if (k == 1 || o->cdb[0] == 0x1B) cuenta();
         break;

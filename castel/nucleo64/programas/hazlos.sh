@@ -22,6 +22,7 @@
 #   NVIDIAD                       [etapa 14] el servicio de la NVIDIA (nvidia/haznvidia.sh)
 #   BTD, BT, BLUETOOTH            [Bluetooth] el servicio, la orden y la ventana (bt/hazbt.sh)
 #   CAMARAD, CAMARA, MCAMARA, MCAMSRV  [la cámara] el servicio, la ventana y sus pruebas (camara/hazcamara.sh)
+#   GRABAD, GRABAR, GRABADISCO, MGRABAR  [grabar] el servicio, la orden, la ventana y la prueba (grabar/hazgrabar.sh)
 # Uso: hazlos.sh SALIDA   (dice en la última línea los que ha hecho)
 set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -63,6 +64,8 @@ if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/bt/hazbt.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [la cámara] CAMARAD (el servicio), CAMARA (la ventana) y sus pruebas (MCAMARA, MCAMSRV): camara/hazcamara.sh
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/camara/hazcamara.sh" "$S" musl | tail -1 | cut -d: -f2)"; fi
+# [grabar] GRABAD (el servicio), GRABAR (la orden), GRABADISCO (la ventana) y MGRABAR (la prueba): grabar/hazgrabar.sh
+if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/grabar/hazgrabar.sh" "$S" musl | tail -1 | cut -d: -f2)"; fi
 # [adelgaza] el sonido: SONAR, los sonidos del sistema y MMEZCLA (hazsonido.sh)
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/hazsonido.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [juegos] MMANDOS, la prueba de los mandos de juegos (con «mandosim»; sin SDL: el

@@ -20,7 +20,7 @@
 ;  el ICH7 del Toshiba NB250 lo pedía); ST = 1 e IDENTIFY. Un lector de CD
 ;  (ATAPI) u otra cosa no es un disco (se dice y se deja).
 ;
-;  [grabar] (sección 76) Los lectores y grabadoras de CD, DVD y Blu-ray
+;  [grabar] (sección 78) Los lectores y grabadoras de CD, DVD y Blu-ray
 ;  (ATAPI) se apuntan aparte («lectores»: no son discos de Discos64): su
 ;  página de tablas y 64 KB seguidos para los datos de una orden. Una orden
 ;  ATAPI es PACKET (A0h) en el FIS, con el bit «A» de su cabecera y el

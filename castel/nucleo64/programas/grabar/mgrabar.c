@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/mgrabar.c - MGRABAR, la prueba de la lógica de
- * grabar (docs/64/HISPA-64.md, sección 76): mmc.c contra la grabadora de
+ * grabar (docs/64/HISPA-64.md, sección 78): mmc.c contra la grabadora de
  * mentira (mmc_modelo.c), en Linux (con ASan y UBSan) y dentro de Hispa-64
  * (con musl). Que lo grabado sea la imagen octeto a octeto, que un disco con
  * algo no se toque nunca, los fallos (el corte, «espere», un defecto, lo

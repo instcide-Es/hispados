@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/programas/grabar/pruebas_grabar.sh [CARPETA] - grabar discos en
-# Linux (docs/64/HISPA-64.md, sección 76), con ASan y UBSan: MGRABAR (la
+# Linux (docs/64/HISPA-64.md, sección 78), con ASan y UBSan: MGRABAR (la
 # lógica contra la grabadora de mentira y el lector de ISO/Joliet/UDF) y el
 # servicio GRABAD de verdad con el núcleo de mentira (grabar_anfitrion.c)
 # y la orden GRABAR: grabar y comprobar, lo que no se toca, el permiso, los
@@ -53,6 +53,7 @@ igual_iso() { [ -f "$T/$1.volcado" ] && cmp -s -n "$(stat -c %s "$ISO")" "$ISO" 
 GRABAR_DISCO=cd-r vuelta info INFO
 mira "INFO: la grabadora y lo que graba" 'grep -q "HL-DT-ST DVDRAM GUE1N" $T/info.txt && grep -q "Graba: CD-R, CD-RW, DVD-R, DVD-RW, DVD-R DL, DVD+R, DVD+RW, DVD+R DL, DVD-RAM" $T/info.txt && grep -q "El disco: CD-R, vacío; caben 702 MB" $T/info.txt'
 mira "el servicio cuenta lo de la unidad para el taller (GET CONFIGURATION)" 'grep -q "GRABAD: GET CONFIGURATION: .*0009 CD-R" $T/info.serv && grep -q "GRABAD: CD: pista a pista (TAO) sí, disco de una vez (SAO) sí, sin cortes (BUF) sí" $T/info.serv'
+mira "la regla del núcleo (la prueba de GRABAD al empezar): sin permiso no pasa" 'grep -q "una orden de cambiar el disco no pasa: bien" $T/info.serv'
 mira "INFO no manda ni una orden de cambiar el disco" '[ "$(c info de_escribir)" = "" ] || [ "$(c info de_escribir)" = 0 ]'
 
 for d in cd-r dvd-r dvd+r dvd+rw; do
@@ -60,7 +61,7 @@ for d in cd-r dvd-r dvd+r dvd+rw; do
   mira "IMAGEN en un $d: «Grabado y comprobado: correcto»" 'grep -q "GRABAR: GRABADO Y COMPROBADO: CORRECTO" $T/graba-$d.txt'
   mira "IMAGEN en un $d: lo grabado es la imagen, octeto a octeto" 'igual_iso graba-$d'
   mira "IMAGEN en un $d: el SHA-256 del disco es el de la imagen" 'grep -q "$(sha256sum "$ISO" | cut -c1-64)" $T/graba-$d.txt'
-  mira "IMAGEN en un $d: una pregunta, y nada pasa sin ella (0 negadas)" '[ "$(c graba-$d permisos)" = 1 ] && [ "$(c graba-$d negadas)" = 0 ] && [ "$(c graba-$d bloqueada)" = 0 ]'
+  mira "IMAGEN en un $d: una pregunta, y nada pasa sin ella (0 negadas)" '[ "$(c graba-$d permisos)" = 1 ] && [ "$(c graba-$d negadas)" = 1 ] && [ "$(c graba-$d bloqueada)" = 0 ]'
 done
 GRABAR_UNIDAD=bd GRABAR_DISCO=bd-r vuelta graba-bd IMAGEN "$ISO" --si
 mira "IMAGEN en un BD-R (una grabadora de Blu-ray)" 'grep -q "GRABAR: GRABADO Y COMPROBADO: CORRECTO" $T/graba-bd.txt && igual_iso graba-bd'
@@ -86,7 +87,7 @@ mira "una imagen de 800 MB en un CD-R: no cabe" 'grep -q "no cabe en este CD-R" 
 
 # el permiso
 GRABAR_DISCO=cd-r GRABAR_PERMISO=no vuelta sinpermiso IMAGEN "$ISO" --si
-mira "el usuario dice que no: no se graba nada" 'grep -q "No se ha dado permiso para grabar" $T/sinpermiso.txt && [ "$(c sinpermiso de_escribir)" = 0 ] && [ "$(c sinpermiso negadas)" = 0 ]'
+mira "el usuario dice que no: no se graba nada" 'grep -q "No se ha dado permiso para grabar" $T/sinpermiso.txt && [ "$(c sinpermiso de_escribir)" = 0 ] && [ "$(c sinpermiso negadas)" = 1 ]'
 GRABAR_DISCO=cd-r GRABAR_PERMISO=nadie vuelta nadie IMAGEN "$ISO" --si
 mira "nadie contesta: no se graba nada" 'grep -q "Nadie ha contestado" $T/nadie.txt && [ "$(c nadie de_escribir)" = 0 ]'
 mira "la pregunta dice lo que va a pasar" 'grep -Eq "Se va a grabar «prueba.iso» \([0-9]+ MB\) en el CD-R vacío que hay en la grabadora. Lo que se grabe ya no se podrá cambiar ni borrar." $T/graba-cd-r.serv'
@@ -124,6 +125,37 @@ GRABAR_DISCO=cd-r GRABAR_CARGA=$ISO vuelta comprueba COMPROBAR "$ISO"
 mira "COMPROBAR un disco con la imagen" 'grep -q "GRABAR: COMPROBADO: IGUAL" $T/comprueba.txt'
 GRABAR_DISCO=cd-r vuelta saca SACAR
 mira "SACAR la bandeja" 'grep -q "GRABAR: SACAR bien" $T/saca.txt'
+# la ventana «Grabar disco» (GRABADISCO), con la ventana de mentira de la
+# oficina (su guion y sus capturas, en $T/cap; en claro y en oscuro)
+"$AQUI/hazgrabar.sh" "$T/v" asan > "$T/hazgrabar.txt" 2>&1 || { mal "no compila GRABADISCO"; }
+mkdir -p "$T/cap"; chmod 777 "$T/cap"
+ventana() {   # NOMBRE GUION ARGUMENTOS... (con el entorno del servicio)
+  local n=$1 g=$2; shift 2
+  printf '%b' "$g" > "$T/$n.guion"
+  unshare -n -- bash -c '
+    T=$1; n=$2; shift 2
+    "$T/v/GRABAD" --serie > "$T/$n.serv" 2>&1 &
+    S=$!
+    sleep 0.5
+    OFI_GUION=$T/$n.guion OFI_CAPTURAS=$T/cap timeout 300 "$T/v/GRABADISCO" "$@" > "$T/$n.txt" 2>&1 < /dev/null
+    kill $S 2> /dev/null; wait $S 2> /dev/null
+  ' _ "$T" "$n" "$@"
+}
+PASA=""; for i in $(seq 1 12); do PASA="${PASA}pasa 1\n"; done
+MUCHO=""; for i in $(seq 1 90); do MUCHO="${MUCHO}pasa 1\n"; done
+for tema in claro oscuro; do
+  GRABAR_DISCO=cd-r GRABAR_LENTO=40 ventana "v-graba-$tema" "pasa 1\ncaptura grabar-1-listo-$tema\nescribe g\n${PASA}captura grabar-2-grabando-$tema\n${MUCHO}captura grabar-3-correcto-$tema\n" --$tema --imagen "$ISO"
+  mira "la ventana ($tema): grabar y comprobar, «correcto»" 'grep -q "grabadisco: el trabajo 1 acaba: BIEN" $T/v-graba-$tema.txt && [ -s $T/cap/grabar-3-correcto-$tema.ppm ] && [ -s $T/cap/grabar-2-grabando-$tema.ppm ]'
+done
+GRABAR_DISCO=cd-r:datos ventana v-novacio "pasa 1\ncaptura grabar-4-no-vacio\nescribe g\npasa 1\n" --imagen "$ISO"
+mira "la ventana: con un disco grabado, «Grabar» no hace nada" '[ -s $T/cap/grabar-4-no-vacio.ppm ] && ! grep -q "grabadisco: pide GRABAR" $T/v-novacio.txt'
+GRABAR_DISCO= ventana v-sindisco "pasa 1\ncaptura grabar-5-sin-disco\n"
+mira "la ventana: sin disco y sin imagen" '[ -s $T/cap/grabar-5-sin-disco.ppm ]'
+GRABAR_DISCO=cd-r GRABAR_PERMISO=no ventana v-sinpermiso "pasa 1\nescribe g\npasa 1\npasa 1\npasa 1\ncaptura grabar-6-sin-permiso\n" --imagen "$ISO"
+mira "la ventana: el usuario dice que no" 'grep -q "grabadisco: no: No se ha dado permiso" $T/v-sinpermiso.txt'
+GRABAR_DISCO=dvd+rw:datos GRABAR_LENTO=5 ventana v-borra "pasa 1\ncaptura grabar-7-borrar\nescribe b\n${MUCHO}captura grabar-8-borrado\n"
+mira "la ventana: borrar un DVD+RW" 'grep -q "grabadisco: el trabajo 1 acaba: BIEN" $T/v-borra.txt'
+for f in "$T"/cap/*.ppm; do pnmtopng "$f" > "${f%.ppm}.png" 2> /dev/null && rm -f "$f"; done
 # ASan/UBSan: nada en ningún registro
 mira "ASan y UBSan: nada" '! grep -l -E "ERROR: AddressSanitizer|runtime error|LeakSanitizer" $T/*.txt $T/*.serv 2> /dev/null | grep -q .'
 echo "pruebas_grabar: $BIEN bien, $MAL mal (en $T)"

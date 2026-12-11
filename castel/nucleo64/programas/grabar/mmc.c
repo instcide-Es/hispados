@@ -1,6 +1,6 @@
 /* Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  * nucleo64/programas/grabar/mmc.c - Hispa-64, grabar CD, DVD y Blu-ray
- * (docs/64/HISPA-64.md, sección 76): la lógica, según «SCSI Multimedia
+ * (docs/64/HISPA-64.md, sección 78): la lógica, según «SCSI Multimedia
  * Commands - 6» (MMC-6, T10/1836-D) y «SCSI Primary Commands» (SPC-3).
  * Escrita por nosotros; para entender qué hacen las unidades de verdad se
  * ha estudiado libburn/cdrskin (GPL-2.0 o posterior): el pliego del disco
@@ -53,7 +53,7 @@ static uint64_t ahora_ms(void)
 
 static void motivo(mmc_unidad *u, const char *t)
 {
-    snprintf(u->motivo, sizeof u->motivo, "%s", t);
+    snprintf(u->motivo, sizeof u->motivo, "%.199s", t);
 }
 
 void mmc_prepara(mmc_unidad *u, mmc_manda_fn manda, void *yo)
