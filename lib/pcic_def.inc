@@ -117,7 +117,7 @@ CF_NOBAR    equ 4               ; BAR0 sin contestar: sin registros del zócalo
 ; ---- lo que se enseña (INT 2Fh AX=DD00h / INT 13h AX=DD00h) ----
 I_FIRMA     equ 0               ; "HPCM"
 I_VER       equ 4               ; formato: 1
-I_ORIGEN    equ 5               ; 0 HSPPCM.SYS, 1 PCMBOOT (arranque), 2 HSPPCM solo para la red (con PCMBOOT)
+I_ORIGEN    equ 5               ; 0 HSPPCM.SYS, 1 PCMBOOT (arranque), 2 HSPPCM solo para la red (con PCMBOOT), 3 lo mismo arrancado por la BIOS
 I_PUERTO    equ 6
 I_IDENT     equ 8               ; registro 00h
 I_CHIP      equ 9               ; Cirrus: registro 1Fh

@@ -106,8 +106,8 @@ ayuda:
 
 ; ---- quitar con seguridad ----
 quitar:
-        cmp byte [origen], 1
-        jne .q
+        cmp byte [origen], 0
+        je .q
         mov dx, msg_sistema
         call pon_dos
         mov ax, 0x4C01
@@ -151,9 +151,12 @@ busca:
         cmp bx, 0x4850
         jne .boot
         mov byte [origen], 0
-        cmp byte [es:di+I_ORIGEN], 2    ; HSPPCM solo para la red, con PCMBOOT:
-        jne .tengo                      ; su información (las dos ranuras), pero
-        mov byte [origen], 1            ; el disco es el del sistema
+        cmp byte [es:di+I_ORIGEN], 2    ; HSPPCM solo para la red, con PCMBOOT
+        jb .tengo                       ; (2) o arrancado de la tarjeta por la
+        mov byte [origen], 1            ; BIOS (3): su información (las dos
+        cmp byte [es:di+I_ORIGEN], 3    ; ranuras), pero el disco es el del
+        jne .tengo                      ; sistema
+        mov byte [origen], 2
         jmp .tengo
 .boot:
         mov ax, 0xDD00
@@ -258,6 +261,9 @@ linea_chip:
         cmp byte [origen], 0
         je .o
         mov si, t_lleva_boot
+        cmp byte [origen], 2
+        jne .o
+        mov si, t_lleva_bios
 .o:
         call sal_s
         call sal_nl
@@ -1165,7 +1171,7 @@ nombre_archivo:
 
 modo        db 0                    ; 0 resumen, 1 informe, 2 quitar, 3 mirar
 calla       db 0
-origen      db 0                    ; 0 HSPPCM, 1 PCMBOOT
+origen      db 0                    ; 0 HSPPCM, 1 PCMBOOT, 2 la BIOS (arrancado de la tarjeta)
 quit_ran    db 0
 inf_off     dw 0
 inf_seg     dw 0
@@ -1217,6 +1223,7 @@ t_h_coma    db "h, ", 0
 t_nranuras  db " ranura(s)", 0
 t_lleva_drv db " (HSPPCM.SYS)", 0
 t_lleva_boot db " (arranque desde la tarjeta, PCMBOOT)", 0
+t_lleva_bios db " (arranque desde la tarjeta, por la BIOS)", 0
 t_sinunidad db "Sin tarjeta de disco preparada.", 0
 t_seria     db " Al meterla será la unidad ", 0
 t_unidad    db "La tarjeta de disco es la unidad ", 0

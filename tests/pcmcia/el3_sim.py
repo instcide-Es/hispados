@@ -668,6 +668,55 @@ def prueba_tarjeta(sys_, com, red):
         fin, t2 = vm.programa(red, '', seg=0x3000)
         comprueba(fin == 'fin' and 'No se ha encontrado ninguna tarjeta de red' in t2, 'HSPRED: sin tarjeta')
 
+    print('-- 380XD: arrancado de la CF POR LA BIOS (ranura 1, en 1F0h) y la 3C589 en la 2 --')
+    f, tgt = P.imagen_mbr(32)
+
+    def cf_de_la_bios(vm, base):
+        cf = P.Tarjeta(vm, P.carga_img(f))
+        vm.pcic.meter(0, cf)
+        r = vm.pcic.r[0]
+        r[2] = 0xD0                         # (la encendió la BIOS)
+        r[3] = 0x60
+        r[6] = 0x40
+        r[7] = 0x01
+        r[8:12] = bytes([base & 0xFF, base >> 8, (base + 15) & 0xFF, (base + 15) >> 8])
+        r[0x0C:0x10] = bytes([0xF6, 0x03, 0xF7, 0x03])
+        vm.pcic.suelta[0] = 0
+        vm.pcic.voltios[0] = 50
+        cf.cor = 0x01
+        return cf
+    vm = P.nueva_vm('pd6722')
+    cf = cf_de_la_bios(vm, 0x1F0)
+    nic = Tarjeta3C589(vm)
+    vm.pcic.meter(1, nic)
+    ant = bytes(vm.pcic.r[0])
+    r, txt, g = P.init_drv(vm, sys_)
+    comprueba(r[0x0D] == 0 and g and 'Ranura 1: tarjeta preparada por la BIOS (E/S 01F0h): se ha arrancado de ella' in txt
+              and 'arrancado desde la tarjeta (por la BIOS); HSPPCM se' in txt,
+              'la CF que dejó la BIOS (1F0h): «el disco del sistema», sin unidad y solo para la red (%r)'
+              % txt.replace('\r\n', ' | ')[-400:])
+    comprueba(bytes(vm.pcic.r[0]) == ant and cf.cor == 0x01 and not cf.ordenes,
+              'su ranura, intacta: los registros del PCIC (también la ventana 1, la de 3F6h), el COR y el disco')
+    comprueba('PCMCIA: red 3Com EtherLink III (3Com 3C589D) en E/S 0300h, IRQ 10; la usará HSPRED.' in txt,
+              'y la 3C589D de la ranura 2, lista')
+    fin, out = vm.programa(com, seg=0x7000, args='')
+    comprueba('por la BIOS' in out and 'tarjeta de red 3Com EtherLink III lista' in out,
+              'PCMCIA: «arranque desde la tarjeta, por la BIOS» y la de red (%r)' % out.replace('\r\n', ' | ')[:300])
+    fin, out = vm.programa(com, seg=0x7000, args='/QUITAR')
+    comprueba(bytes(vm.pcic.r[0]) == ant and 'disco del sistema' in out, 'PCMCIA /QUITAR no la quita: es el disco del sistema')
+    if red:
+        hspred_3c(vm, red, nic, 10, ranura=2)
+    vm = P.nueva_vm('pd6722')
+    cf_de_la_bios(vm, 0x1F0)
+    r, txt, g = P.init_drv(vm, sys_)
+    comprueba(r[0x0D] == 0 and not g and 'por la BIOS) y no hay' in txt, 'sin tarjeta de red, no se queda')
+    vm = P.nueva_vm('pd6722')
+    cf = cf_de_la_bios(vm, 0x100)
+    r, txt, g = P.init_drv(vm, sys_)
+    comprueba(r[0x0D] == 1 and 'la tarjeta es la unidad X:' in txt and 'BIOS' not in txt,
+              'una CF que dejó HSPPCM (100h, reinicio en caliente) se prepara como siempre')
+    comprueba(not vm.avisos, 'sin quejas del modelo (%s)' % vm.avisos[:5])
+
     print('-- 3C589 y la NE2000 (Accton EN2216) a la vez: cada una con lo suyo, sin repetir puertos ni IRQ --')
     vm = P.nueva_vm('pd6722')
     ne = P.TarjetaRed(vm)

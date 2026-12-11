@@ -303,6 +303,18 @@ pc_busca:
 ; CS:BP = ranura nueva (la segunda) -> CF si es la primera repetida
 pc_espejo:
         push ax
+        push bx
+        ; (11/12/2026) lo que había, se deja como estaba: si se ha arrancado
+        ; de la tarjeta por la BIOS, sus ventanas son las del disco del sistema
+        mov al, PC_IO1
+        call pc_rd
+        mov bl, al                  ; la nueva
+        push bp
+        mov bp, ranuras
+        mov al, PC_IO1
+        call pc_rd
+        mov bh, al                  ; la primera
+        pop bp
         mov ax, PC_IO1 | (0xA5 << 8)
         call pc_wr                  ; en la nueva, A5h
         push bp
@@ -313,13 +325,16 @@ pc_espejo:
         mov al, PC_IO1
         call pc_rd                  ; la nueva: ¿sigue con A5h?
         push ax
-        mov ax, PC_IO1
+        mov al, PC_IO1
+        mov ah, bl
         call pc_wr
         push bp
         mov bp, ranuras
+        mov ah, bh
         call pc_wr
         pop bp
         pop ax
+        pop bx
         cmp al, 0xA5
         je .ok
         stc

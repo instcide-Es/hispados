@@ -458,6 +458,12 @@ init:
 .hay:
         call pc_log_chip
         call pc_elige_mem           ; (auditoría 05/12/2026) la ventana, ya: es la nuestra
+        ; ¿arrancado de la tarjeta por la BIOS (sin PCMBOOT)? Su ranura es
+        ; el disco del sistema: como con PCMBOOT, ni tocarla
+        cmp byte [cs:solo_red], 0
+        jne .yaorig
+        call de_la_bios
+.yaorig:
         ; cada ranura: sin interrupción de cambios pero con su aviso (el
         ; bit de «tarjeta metida o sacada» del registro 04h solo se pone
         ; con él), apagada si estaba vacía
@@ -469,7 +475,7 @@ init:
         add bp, ranuras
         cmp byte [cs:solo_red], 0
         je .rr
-        call de_pcmboot             ; la del disco de PCMBOOT: ni tocarla
+        call de_sistema             ; la del disco del sistema: ni tocarla
         jnc .rr
         inc cx
         jmp .r
@@ -527,6 +533,9 @@ init:
         cmp byte [cs:hay_red], 0
         jne .gancho
         mov dx, msg_pcmboot
+        cmp byte [cs:info+I_ORIGEN], 3
+        jne .no_carga
+        mov dx, msg_bios
         jmp .no_carga
 .gancho:
         ; INT 2Fh
@@ -565,6 +574,9 @@ init:
         cmp byte [cs:solo_red], 0
         je .su
         mov si, msg_solored
+        cmp byte [cs:info+I_ORIGEN], 3
+        jne .fin
+        mov si, msg_solobios
         jmp .fin
 .su:
         cmp byte [cs:info+I_UNIDAD], 0xFF
@@ -772,6 +784,105 @@ de_pcmboot:
         clc
         ret
 
+;  ¿la ranura CS:BP es la del disco del sistema? (PCMBOOT o la BIOS) -> CF
+de_sistema:
+        cmp byte [cs:info+I_ORIGEN], 3
+        jne de_pcmboot
+        push ax
+        mov al, [cs:bp+R_NUM]
+        cmp al, [cs:bios_ran]
+        pop ax
+        je .si
+        clc
+        ret
+.si:
+        stc
+        ret
+
+; (11/12/2026) Arrancado de la tarjeta POR LA BIOS (el ThinkPad 380XD tiene
+; «PCMCIA» en su orden de arranque): la BIOS deja la tarjeta encendida, fuera
+; de reinicio y con sus ventanas, y la usa por su INT 13h. Apagarla o
+; volverla a configurar dejaría el sistema sin disco. Una ranura así (con
+; ventanas de memoria, que HSPPCM siempre apaga, o de E/S fuera de los
+; sitios que pone HSPPCM: 1F0h, 170h...) es de la BIOS: no se toca, como la
+; de PCMBOOT (I_ORIGEN = 3, «solo red»). Una que dejó HSPPCM (un reinicio en
+; caliente) está en uno de sus sitios y se prepara otra vez.
+de_la_bios:
+        pushad
+        xor cx, cx
+.l:
+        cmp cl, [cs:info+I_NRAN]
+        jae .r
+        imul bp, cx, R_TAM
+        add bp, ranuras
+        inc cx
+        call pc_mira
+        jne .l
+        mov al, PC_POWER
+        call pc_rd
+        test al, 0x10               ; con Vcc
+        jz .l
+        mov al, PC_INTCTL
+        call pc_rd
+        test al, 0x40               ; fuera de reinicio
+        jz .l
+        mov al, PC_ADDRWIN
+        call pc_rd
+        mov bl, al
+        xor dx, dx
+        test bl, 0x1F               ; ventanas de memoria: de la BIOS
+        jnz .suya
+        test bl, 0xC0               ; sin ventanas de E/S: nada que guardar
+        jz .l
+        mov al, PC_IO0
+        test bl, 0x40
+        jnz .w0
+        mov al, PC_IO1
+.w0:
+        push ax
+        call pc_rd
+        mov dl, al
+        pop ax
+        inc al
+        call pc_rd
+        mov dh, al
+        mov si, bios_nuestros
+.n:
+        mov ax, [cs:si]
+        add si, 2
+        test ax, ax
+        jz .suya
+        cmp ax, dx
+        je .l                       ; uno de los nuestros
+        jmp .n
+.suya:
+        mov al, [cs:bp+R_NUM]
+        mov [cs:bios_ran], al
+        mov [cs:info+I_UNIDAD], al
+        mov [cs:bp+R_IO], dx
+        mov byte [cs:bp+R_ESTADO], RE_LISTA
+        mov byte [cs:bp+R_FUNC], 4
+        mov byte [cs:bp+R_CSC], 0
+        mov byte [cs:solo_red], 1
+        mov byte [cs:info+I_ORIGEN], 3
+        call log_ranura
+        mov si, t_bios1
+        call log_s
+        mov ax, dx
+        call log_h4
+        mov si, t_bios2
+        call log_s
+        call log_nl
+.r:
+        popad
+        ret
+; los sitios donde pone HSPPCM sus tarjetas (disco, NE2000, 3Com)
+bios_nuestros dw 0x100, 0x110, 0x120, 0x140, 0x160, 0x180, 0x1A0, 0x1C0, 0x1E0
+            dw 0x300, 0x310, 0x320, 0x340, 0x350, 0x360, 0
+bios_ran    db 0xFF
+t_bios1     db "tarjeta preparada por la BIOS (E/S ", 0
+t_bios2     db "h): se ha arrancado de ella; es el disco del sistema y no se toca.", 0
+
 ;  «PCMCIA: red NE2000 ... en E/S xxxxh, IRQ n.» por cada tarjeta de red
 dice_red:
         mov byte [cs:eco], 1
@@ -894,6 +1005,10 @@ msg_red2    db " en E/S ", 0
 msg_red3    db "h, IRQ ", 0
 msg_red4    db "; la usará HSPRED.", 13, 10, 0
 msg_red5    db "ninguna (por sondeo); la usará HSPRED.", 13, 10, 0
+msg_solobios db "PCMCIA: el sistema ha arrancado desde la tarjeta (por la BIOS); HSPPCM se", 13, 10
+            db "queda solo para la tarjeta de red.", 13, 10, 0
+msg_bios    db "PCMCIA: el sistema ha arrancado desde la tarjeta (por la BIOS) y no hay", 13, 10
+            db "tarjeta de red: HSPPCM no hace falta y no se carga.", 13, 10, "$"
 msg_pcmboot db "PCMCIA: el sistema ha arrancado desde la tarjeta (PCMBOOT) y no hay tarjeta", 13, 10
             db "de red: HSPPCM no hace falta y no se carga.", 13, 10, "$"
 msg_nopcic  db "PCMCIA: no hay controlador PCMCIA (82365 o compatible) en 3E0h ni en", 13, 10
