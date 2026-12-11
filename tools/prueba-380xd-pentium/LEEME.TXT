@@ -1,0 +1,120 @@
+HISPA-PENTIUM 0.8.24 + 3COM 3C589D - IBM THINKPAD 380XD (12/12/2026)
+=====================================================================
+Hispa-Pentium 0.8.24 (de pruebas) con la tarjeta de red 3Com 3C589D de
+PC Card. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o
+posterior.
+
+Qué hay de nuevo para este ThinkPad (respecto a la 0.8.24 que ya grabó):
+ - La tarjeta de red 3Com 3C589D (EtherLink III, PC Card): Hispa-Pentium
+   ya la lleva (solo se ha probado con una tarjeta simulada).
+ - La tarjeta CF de la que arranca ya se puede ESCRIBIR: ARRANQUE.TXT, el
+   informe de la red (RED.LOG) y el de la prueba (PRUEBA.TXT) se guardan
+   en la propia CF. Con la 0.8.17 no se guardaba nada.
+ - Poca memoria (32 MB): la entrada 1 del menú NO copia los programas a la
+   memoria (los lee de la CF) y deja abrir programas con menos memoria
+   libre (antes avisaba «Queda muy poca memoria (7 MB libres)»).
+   ARRANQUE.TXT dice cuánta memoria queda tras cargar cada cosa.
+ - Una prueba que va SOLA: la red (DHCP, ping y dos descargas), el
+   sonido y el informe de dispositivos.
+
+Archivos:
+   hispa-pentium-0.8.24-380xd-3c589.img.gz   la imagen (comprimida)
+   SHA256SUMS.txt                            las sumas de comprobación
+   LEEME.TXT                                 esto
+
+
+PASO 1. GRABAR LA CF (en el PC con Windows)
+-------------------------------------------
+ 1. Descomprima hispa-pentium-0.8.24-380xd-3c589.img.gz con 7-Zip (botón
+    derecho > 7-Zip > Extraer aquí). Sale hispa-pentium-0.8.24-380xd-3c589.img,
+    de 256 MB (la CF es de 1 GB: el resto se queda sin usar, es normal).
+ 2. Meta la CF en el lector de tarjetas del PC y abra Rufus.
+ 3. En «Dispositivo», elija la CF (si no sale: «Propiedades avanzadas de
+    la unidad» > «Mostrar discos USB»).
+ 4. «SELECCIONAR» > el archivo .img. «EMPEZAR». Si pregunta cómo escribir:
+    «Imagen DD». Avisa de que se borra la CF: acepte.
+ 5. Al poner «PREPARADO», cierre Rufus y saque la CF.
+
+
+PASO 2. LAS TARJETAS EN EL THINKPAD (con el ThinkPad APAGADO)
+-------------------------------------------------------------
+ - La CF, con su adaptador de PC Card, en la MISMA ranura en la que
+   arrancó la 0.8.17.
+ - La 3Com 3C589D en la OTRA ranura, con su cable (el «dongle») puesto y
+   el cable de red de la 3Com al router.
+ - El cargador enchufado.
+
+
+PASO 3. LA BIOS: PCMCIA DELANTE DEL DISCO DURO (una sola vez)
+-------------------------------------------------------------
+ Ahora el orden es: FDD-1, HDD, Network, FDD-2, PCMCIA, CDROM. Con HDD
+ delante arranca el Windows del disco duro.
+ 1. Encienda y, en cuanto salga el logotipo de IBM, pulse F1 (varias
+    veces) hasta que salga la configuración de la BIOS.
+ 2. Entre en «Startup» (o «Start up» / «Boot»): sale la lista del orden.
+ 3. Lleve PCMCIA arriba, delante de HDD (con las flechas elija PCMCIA y
+    súbala; en este modelo se sube con la tecla «+» o moviéndola con las
+    flechas y Intro, según lo que diga abajo la pantalla). Debe quedar:
+    FDD-1, PCMCIA, HDD... (o PCMCIA la primera).
+ 4. Salga guardando los cambios («Exit» > «Save changes», o F10/Intro
+    según diga la pantalla). El ThinkPad se reinicia.
+ (Si le resulta más fácil: deje el orden como está y arranque con F12,
+ si su BIOS lo tiene, eligiendo PCMCIA.)
+
+
+PASO 4. LA PRUEBA (va sola)
+---------------------------
+ 1. Sale el menú de Hispa-Pentium. No toque nada: a los 10 segundos
+    arranca sola la entrada «1. ThinkPad 380XD: la prueba sola».
+ 2. Sale el escritorio. A los 25 segundos se abre sola la Consola y hace
+    la prueba: pide la dirección al router, hace ping, baja un archivo
+    pequeño y otro de 7 MB (por la 3Com, a 10 Mbit/s: unos minutos), mira
+    el sonido y saca el informe de dispositivos. NO toque nada hasta que
+    ponga «PRUEBA ACABADA».
+    El sonido: lo más seguro es que NO suene nada (el sonido Crystal de
+    este ThinkPad aún no lo lleva Hispa-Pentium; la prueba solo mira qué
+    es). Si oye un pitido, apúntelo.
+    Mire la luz de la 3Com (en el dongle o en la tarjeta): si se enciende
+    o parpadea.
+
+
+PASO 5. EL TECLADO
+------------------
+ En la Consola, cuando ponga «PRUEBA ACABADA», escriba esta línea tal
+ cual y pulse Intro:
+
+     ECHO ñ\@ >> PRUEBA.TXT
+
+   ñ  = la tecla de la derecha de la L
+   \  = AltGr + la tecla de la izquierda del 1
+   @  = AltGr + 2
+   >  = Mayúsculas + la tecla de la izquierda de la Z (dos veces)
+
+ Espere UN MINUTO (ARRANQUE.TXT se guarda cada 30 segundos) y apague:
+ Inicio > Apagar.
+
+
+SI ALGO NO VA
+-------------
+ - Si con la 1 no llega al escritorio (se queda en negro o se reinicia):
+   vuelva a arrancar y elija «2. ... con los programas en memoria».
+ - Si tampoco: la «4. ... la consola del nucleo»: haga una FOTO de la
+   pantalla (dice qué discos y tarjetas ve y cuánta memoria queda).
+ - La «3» es el intérprete de órdenes en texto (sin escritorio): ahí
+   también se puede escribir AUTOPRUE y Intro para hacer la prueba.
+
+
+QUÉ MANDAR
+----------
+ Saque la CF, métala en el lector del PC y copie de ella:
+   PRUEBA.TXT     (la prueba: la red, el sonido, los dispositivos)
+   ARRANQUE.TXT   (lo que encontró el sistema al arrancar y la memoria)
+   RED.LOG        (lo que apuntó la red)
+ Súbalos al FTP, a la carpeta
+   HispaDOS/Pruebas/Pendientes/ThinkPad 380XD/Pentium-0824/resultados
+ y diga:
+   - qué entrada del menú usó (1, 2, 3 o 4) y si llegó al escritorio;
+   - si se abrió sola la Consola y si puso «PRUEBA ACABADA»;
+   - si sonó algo y si se encendió la luz de la 3Com;
+   - si salió el aviso «Queda muy poca memoria».
+ Si la CF no tiene esos archivos, mande una foto de la pantalla.

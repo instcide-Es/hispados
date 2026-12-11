@@ -4946,6 +4946,7 @@ no hay tarjeta, sigue en marcha para contestarlo (y no se relanza).
 | Realtek RTL8139 (y la D-Link DFE-538TX) | `10EC:8139`, `1186:1300` | por los puertos; anillo de recepción de 8 K (con WRAP) y cuatro búferes de envío. **Probada en QEMU**; en el Acer TravelMate 632XV de verdad (06/12/2026) cogía IP y nada más: ver «La RTL8139 en un equipo de verdad», abajo. |
 | Marvell Yukon 2 «Optima» 88E8059 (la del HP Mini 5103; y la 88E8079) | `11AB:4381`, `11AB:4382` | pasada de la de Hispa-DOS (`drivers/hspred.asm`, docs/RED.md «Marvell Yukon 88E8059»): el mismo orden de registros y los mismos valores, por memoria; tres anillos (estado, recepción, envío) en páginas propias. **Sin probar en el equipo**: QEMU no la emula (y la de Hispa-DOS tampoco se ha probado aún allí). Cada paso de su puesta en marcha se apunta. |
 | Realtek RTL8111/8168 y su familia, «r8169» (la RTL8111H del ASUS GL553VD, 10EC:8168 rev. 15h; la RTL810xE del Toshiba NB250, 10EC:8136; 8169, 8101/8102/8105/8106, 8411, 8117; y la D-Link DGE-528T) | `10EC:8168`, `8169`, `8136`, `8167`, `8161`, `2502`, `2600`; `1186:4300` | `rrtl.cas` (23/11, marcado «(RTL8168)»): pasada de la de Hispa-DOS (`r68_*` de `drivers/hspred.asm`, la que va en el Toshiba) con lo que docs/RED.md, «RTL8168: lo que falta para las revisiones modernas», dice que hace r8169 en las 8111E-VL/F/G/H/EP. Registros por la memoria (el BAR de memoria por debajo de 4 GB: el BAR2 de 64 bits en la 8168) o por los puertos (BAR0; `RealtekPuertos=SI` en `RED.INI` lo obliga); 16 descriptores de recepción con búferes de 2 K y 8 de envío. **Probada en QEMU** contra la RTL8139 en modo C+ (abajo); **sin probar en la 8168 de verdad** (el ASUS). |
+| 3Com 3C589D (EtherLink III, PC Card; y las 3C589, 3C589B/C: la del IBM ThinkPad 380XD) | no es del PCI: PC Card de 16 bits, MANFID `0101:0589` | `rel3.cas` (12/12, «(3C589)»): la configura el núcleo (`cardbus.cas`, `pccard.cas`: 16 puertos, el COR en 10000h) y RED.BIN la lleva por sus puertos, **sin interrupción** (se mira cada tic). **3Com 3C589D — sin probar en la tarjeta de verdad**: probada en QEMU con una de mentira (`rel3sim.cas`) de punta a punta. Ver «La 3Com 3C589D de PC Card», abajo. |
 
 Antes de nada, la tarjeta pasa a **D0** (el estado de energía de trabajar) por
 su capacidad PCI de gestión de energía, por si otro sistema la dejó dormida
@@ -4972,6 +4973,137 @@ cerrada, un octeto de vez en cuando para preguntar; lo desordenado se tira (se
 repite el ACK); FIN en los dos sentidos, RST a lo que no es de ninguna
 conexión. Sin escuchar en un puerto (de momento solo se conecta), sin
 reensamblar desordenado ni retransmisión rápida.
+
+### La 3Com 3C589D de PC Card (rama `pentium-3c589`, 12/12/2026, «(3C589)»)
+
+> **A medias (12/12/2026): parado por Carlos** (el 380XD sigue con Hispa-486
+> hasta que tenga más RAM). Probado: la 31 de `pruebas_travelmate.sh` (la
+> 3C589D de mentira de punta a punta) y las partes 1-12 y 9 de esa batería
+> sin cambios. **Sin correr**: la 30 con «escritura=usb», el resto de la
+> batería y `pruebas.sh`; **la imagen del 380XD no se ha hecho** (el guion
+> `tools/prueba-380xd-pentium/hacer.sh` no se ha llegado a ejecutar entero).
+
+La tarjeta de red del **IBM ThinkPad 380XD** de Carlos (Pentium II 266, 32 MB;
+dos ranuras PC Card con un puente CardBus TI PCI1131 `104C:AC15` o PCI1250
+`104C:AC16`): una **3Com 3C589D-TP** (EtherLink III de PC Card, de 16 bits,
+solo de 5 V). Lo mismo que hace HSPPCM/HSPRED en Hispa-DOS (rama
+`red-3c589`: `lib/pcic_el3.inc`, la sección `.el3` de `drivers/hspred.asm`,
+docs/PCMCIA.md y docs/RED.md «3Com 3C589»), escrito de nuevo en Castel.
+Fuentes: la documentación pública de la familia EtherLink III y lo que hace
+`3c589_cs.c` de Linux (GPL-2.0), solo leído.
+
+**En el núcleo** (`cardbus.cas`, `enciende16` → `enciende_3c589`): una
+tarjeta de 16 bits cuyo CIS dice **FUNCID 6** (red) y **MANFID 0101h/0589h**
+(3Com, 3C589) ya no se apaga: a la tensión que diga el zócalo (la 3C589D es
+solo de 5 V: control 22h, Vpp igual que Vcc, nunca 12 V), 16 puertos libres
+(`busca_puertos16`, como los de la CF: de FCF0h abajo; la tarjeta decodifica
+10 líneas pero solo le llega lo de la ventana del puente), la ventana de E/S
+0 de **16 bits fija** (ExCA 07h bit 0: los registros de la 3Com son de 16
+bits; como Linux, `IO_DATA_PATH_WIDTH_16`), la tarjeta en modo E/S **sin
+IRQ** (ExCA 03h = 60h: en Hispa-Pentium los zócalos van sin interrupciones)
+y la configuración 1 (la primera del CIS con E/S) en el **COR, que en las
+3Com está en 10000h** (la tupla CONFIG de 3 octetos): `pccard.cas` lee ahora
+la memoria de atributos hasta 64 MB (antes, 64 K) y saca el MANFID. Se
+comprueba que el COR se queda (41h). El núcleo **no toca ningún registro de
+la tarjeta**: la deja publicada (`Pccard.publica_red`) y RED.BIN la pide con
+la **llamada 101 con EBX = FDh** (a ECX, una `Red_pccard` de 16 palabras: los
+puertos, la IRQ —0—, el MANFID, el zócalo, el COR, si es de prueba y el nombre
+del CIS). La tarea `pccard` la vigila: si se saca, fuera la corriente.
+Con `sin3c589`, como antes (se dice qué es y se apaga). En ARRANQUE.TXT:
+«tarjeta de red de 16 bits a 5,0 V: 3Com 3C589D (EtherLink III, PC Card)
+(...), en los puertos FCF0h (configuración 1; su COR, en 10000h, dice 41h);
+sin interrupción: la mira RED.BIN; ExCA: ...»; en el Administrador de
+dispositivos, el zócalo: «3Com 3C589D (EtherLink III, PC Card): red, puertos
+FCF0h».
+
+**En RED.BIN** (`rel3.cas`, tipo `T_EL3` de `rtarjeta.cas`; va antes que las
+del PCI): ¿contesta? (en la ventana 1 el estado dice 001 en los bits 15-13;
+en la 0, 000); +04h = 1 y el registro de recursos +08h = 3F00h; TxReset y
+RxReset (esperando CmdBusy); la MAC de las palabras 0-2 de la EEPROM (ventana
+0: +0Ah = 80h + palabra, esperar el bit 15, leer +0Ch; el octeto alto primero;
+6060h es que los puertos chocan); la MAC a la ventana 2; 10BASE-T (ventana 0,
++06h = 0), StopCoax, ventana 4 +0Ah = 00C1h, StatsDisable; ventana 1;
+SetRxFilter 8005h (la nuestra y difusión), RxEnable, TxEnable, SetStatusEnb
+78FFh, sin interrupciones. **Enviar**: esperar lo libre (+0Ch), la palabra
+del largo y otra a 0, la trama rellena a 60 y a múltiplo de 4, y vaciar la pila
+del estado del envío (+0Bh: con «jabber» o «underrun», TxReset y TxEnable).
+**Recibir** (cada tic): +08h (bit 15, no hay entera; 14, con error; 10-0 el
+largo), leer el FIFO y RxDiscard. **El enlace**: el bit 11 de +0Ah en la
+ventana 4. «Fallo del adaptador»: el diagnóstico del FIFO (ventana 4, +04h).
+Si sus puertos dan FFFFh, se ha sacado (se dice una vez). IPCONFIG la enseña
+como «(PC Card 0101:0589, sin IRQ: se mira)» (`pci_tarjeta` = FFFFFFFEh).
+
+**Sin interrupción, de momento.** El FIFO de recepción es de unos 6 K y se
+mira cada tic (10 ms): con una descarga larga a 10 Mbit/s pueden perderse
+tramas (TCP las repite). La interrupción se puede llevar por la IRQ PCI del
+puente (bit 7 del control del puente a 0, ExCA 03h bit 4 en los TI, y en los
+PCI113x el `CardControl` 91h con PCI_IRQ_ENA y PCI_IREQ) o por una ISA libre
+(ExCA 03h bits 0-3): **siguiente paso**, cuando el ARRANQUE.TXT del 380XD diga
+cómo tiene su BIOS el puente (la IRQ de 3Ch y el modo de 92h) y qué IRQ
+quedan libres.
+
+**El puente del 380XD.** `cardbus.cas` no distingue fabricantes para las
+tarjetas de 16 bits (todo es Yenta: los registros del zócalo y los ExCA en
+BAR0 + 800h), así que el TI PCI1131 y el PCI1250 van por el mismo camino que
+el O2Micro del TravelMate; ahora se les dice el nombre (PCI1130/1131,
+1210/1211, 1220/1221, 1250, 1251A/B). **Sin probar en un puente TI**: lo dirá
+el ARRANQUE.TXT del 380XD (la línea «cardbus: zócalo n: TI PCI1131 ...»).
+
+**La CF de arranque se escribe.** El 380XD arranca de una CF por la ranura
+PC Card (la BIOS la configura y GRUB carga de ella). Con la línea de las
+memorias de prueba (`escritura=usb`) la tarjeta PC Card de disco era de
+solo lectura y ARRANQUE.TXT no tenía dónde ir; ahora `escritura=usb` vale
+también para las tarjetas PC Card de disco (se sacan, como las memorias),
+no para el disco duro de dentro. La CF se vuelve a encender y configurar al
+arrancar (como en el TravelMate; GRUB ya ha cargado todo). Prueba: la 30 de
+`pruebas_travelmate.sh`, con «escritura=usb».
+
+**Poca memoria (32 MB).** El aviso «Queda muy poca memoria (7 MB libres)»
+salía porque `unica.cas` no lanzaba nada con menos de 8 MB libres; ahora, en
+los equipos de menos de 128 MB, el tope es la dieciseisava parte de la RAM (2
+MB con 32 MB). Y ARRANQUE.TXT dice la memoria al arrancar («memoria: N K en
+total; N K libres al arrancar; N módulos del cargador»), tras los discos y
+las PC Card, y lo que queda tras cargar cada programa (los 60 primeros:
+«memoria: se carga X (N K); quedan N K libres»). La imagen del 380XD arranca
+**sin módulos** (los programas se leen de la CF: la unidad M: no gasta RAM) y
+con `sinbt`.
+
+**«autoprueba».** En la línea del cargador: a los 25 s de salir el
+escritorio, la Consola con `\AUTOPRUE.BAT` (lo que hay que probar en ese
+equipo; para las imágenes de prueba).
+
+**Las pruebas** (`pruebas_travelmate.sh`, la 31): `cardbusprueba=3c589` pone
+en el zócalo 0 del O2Micro de mentira una tarjeta de 16 bits solo de 5 V con
+el CIS de una 3C589D; `rel3sim.cas` hace de la tarjeta (ventanas, orden y
+estado con CmdBusy, EEPROM con su espera, FIFO de envío y de recepción, el
+filtro; cuenta como «aviso» lo mal hecho: FIFO fuera de la ventana 1, tramas
+sin rellenar, leer más allá de la trama, RxDiscard sin trama, órdenes con la
+tarjeta ocupada...) y su cable es la e1000 de QEMU (en modo promiscuo): DHCP,
+IPCONFIG, PING, DESCARGAR (400 K y 150 K, iguales octeto a octeto) y 0
+avisos. Y con `sin3c589`, apagada como antes. **No demuestra que la 3C589D de
+verdad se porte así.**
+
+**La imagen de prueba** (`tools/prueba-380xd-pentium/hacer.sh`): la memoria
+USB publicada de la 0.8.24 (256 MB, FAT16) con el núcleo, RED.BIN e
+IPCONFIG.BIN de esta rama, AUTOPRUE.BAT, RED.INI (`Registro=SI`) y cuatro
+entradas delante en el menú (la prueba sola sin módulos; con módulos; el
+intérprete de órdenes; la consola del núcleo). En el FTP:
+`Pruebas/Pendientes/ThinkPad 380XD/Pentium-0824/`.
+
+**Pendiente:**
+- la interrupción de la 3C589 (arriba);
+- **el sonido del 380XD**: un Crystal CS4237B/CS4236B (PnP; SB Pro y WSS).
+  SONIDO.BIN solo lleva la Sound Blaster 16 (DSP 4 o más): el Crystal en
+  modo SB Pro dice DSP 3.x y se queda en «sin 16 bits (no se lleva)». Hace
+  falta un controlador propio (Windows Sound System / CS4231: 16 bits, por
+  DMA de 8 bits) o el modo SB Pro (8 bits): **siguiente paso**, con lo que
+  diga PRUEBA.TXT (`SONIDO /ESTADO`);
+- la NE2000 de PC Card (la Accton EN2216 del CIS de prueba): sigue «aún no se
+  lleva» en Hispa-Pentium;
+- **la disquetera**: Hispa-Pentium no tiene controlador de disquetera (el
+  informe no podía ir a un disquete en el 380XD);
+- quitar servicios que no hacen falta en 32 MB (además de `sinbt`): lo dirán
+  las líneas «memoria: se carga ...» del ARRANQUE.TXT del 380XD.
 
 ### La RTL8111/8168 (rrtl.cas, 23/11)
 
