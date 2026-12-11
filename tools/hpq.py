@@ -474,6 +474,10 @@ VERSION_0822 = '0.8.22'
 # la oficina 2 con los menús de Pluma, el teclado y el sonido del Acer One 10 (en pruebas), los
 # arreglos de INSTALAR y de Mi equipo (seg-instalar-2 y 3) y la auditoría de la 0.8.22 (seg-0822)
 VERSION_0823 = '0.8.23'
+# (0.8.24, 11/12/2026) el ratón de VirtualBox (la «Tableta USB»: TABLETA-USB), la línea de órdenes
+# de 511 caracteres y el menú Inicio de cada usuario (INSTALA: los accesos que deja un instalador
+# de Windows), y los arreglos de la auditoría de la 0.8.23 (original=, SOF en la unidad del sistema)
+VERSION_0824 = '0.8.24'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -488,7 +492,8 @@ SISTEMA = [
     # (0.8.21) y los arreglos de INSTALAR (seg-instalar: C1, A1, C2, A4, M2, M3)
     # (0.8.22) y el USB (tope de 4 intentos al enumerar, un puerto no quita el aparato de otro) y el aviso NTFS
     # (0.8.23) y el Administrador de tareas, el menú Inicio con Buscar, el teclado del Acer, el sonido SOF y seg-instalar-2/3
-    ('base', VERSION_0823, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.24) y la Tableta USB de VirtualBox (TABLETA-USB), la línea de órdenes de 511 y el menú Inicio de cada usuario (INSTALA)
+    ('base', VERSION_0824, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
