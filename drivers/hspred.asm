@@ -75,6 +75,10 @@
 ;     ISA con /NE:. 16 u 8 bits según su PROM (o ,8); la IRQ es de flanco
 ;     (ISA): ne_isr baja y sube su IMR para que llegue la siguiente; sin IRQ,
 ;     se mira en cada tic del reloj (INT 08h), como /SONDEO.
+;   - 3Com EtherLink III de PC Card (3C589, 3C589B/C/D): también la
+;     configura HSPPCM (lib/pcic_el3.inc; R_CHIP = RC_EL3) y HSPRED la toma
+;     de ahí. Registros por ventanas, FIFO por E/S programada, 10BASE-T.
+;     De quita y pon (sección .el3).
 ;  Y, si no hay ninguna de ésas, un adaptador USB-Ethernet con la clase
 ;  estándar CDC-ECM, que lleva HSPUSB.SYS (lib/usb_red.inc): HSPRED lo
 ;  encuentra por INT 2Fh AX=DB00h y es una tarjeta más, también de quita y
@@ -104,7 +108,7 @@
 
 ; Secciones. «.text» es lo residente común a todas las tarjetas (y, por ahora,
 ; las cuatro primeras); «.init», la instalación, que se descarta. Entre las
-; dos van las tarjetas «de quita y pon» (PCnet, Tulip), cada una en su
+; dos van las tarjetas «de quita y pon» (PCnet, Tulip, USB, Yukon, 3Com), cada una en su
 ; sección: todas se ensamblan para la MISMA dirección (ov_base, justo detrás
 ; de la pila: vfollows=.text) y la instalación deja en ese sitio solo la de
 ; la tarjeta encontrada (la primera ya está en su sitio; la segunda la copia
@@ -116,7 +120,8 @@
         section .tulip follows=.pcnet vfollows=.text align=1 valign=1
         section .usb follows=.tulip vfollows=.text align=1 valign=1
         section .yukon follows=.usb vfollows=.text align=1 valign=1
-        section .init follows=.yukon
+        section .el3 follows=.yukon vfollows=.text align=1 valign=1
+        section .init follows=.el3
         section .text
 
 NH          equ 8                   ; manejadores (tipos de paquete)
@@ -132,6 +137,7 @@ C_PCNET     equ 5
 C_TULIP     equ 6
 C_USB       equ 7                   ; adaptador USB con CDC-ECM, por HSPUSB
 C_YUKON     equ 8                   ; Marvell Yukon 2 Optima (88E8059)
+C_EL3       equ 9                   ; 3Com EtherLink III de PC Card (3C589), por HSPPCM
 
 ; configuración IP compartida (cfg, 30 octetos)
 CFG_FLAGS   equ 0                   ; bit 0 válida, bit 1 por DHCP
@@ -3420,6 +3426,368 @@ yk_end:
 YK_LEN      equ yk_end - yk_base
 
 ; =============================================================================
+;  3Com EtherLink III de PC Card (3C589, 3C589B/C/D). La configura HSPPCM
+;  (lib/pcic_el3.inc: 16 puertos, IRQ, COR, la MAC de su EEPROM) y la
+;  publica con R_CHIP = RC_EL3; HSPRED la toma de ahí (find_pcm). Sección de
+;  quita y pon: solo queda residente si la tarjeta es ésta.
+;
+;  Fuentes: la documentación pública de la familia EtherLink III de 3Com y,
+;  para ver qué hace la tarjeta, 3c589_cs.c y 3c509.c de Linux (GPL-2.0),
+;  solo leídos. Registros por «ventanas» de 16 puertos: la orden (escribir)
+;  y el estado (leer) en +0Eh en todas; la 1 es la de trabajo: +0 el FIFO
+;  (enviar y recibir), +08h el estado de la recepción (bit 15: no hay
+;  trama entera; 14: con error; 10-0: octetos), +0Bh la pila del estado del
+;  envío, +0Ch lo libre del FIFO de envío. La 4, el medio (+0Ah: bit 11, el
+;  pulso del enlace del 10BASE-T). Siempre se deja en la ventana 1 (y lo
+;  que la cambia, con las interrupciones cerradas).
+;  Enviar: la palabra del largo y otra a 0, la trama y relleno hasta 4;
+;  recibir: leer lo que diga +08h y «descartar» (RxDiscard) para la
+;  siguiente. La interrupción: de flanco en ISA (el PCIC); mientras se
+;  atiende, sin permiso (la línea baja) y al volver se pone otra vez; si
+;  quedó algo, una de mentira (FakeIntr) para que suba de nuevo.
+; =============================================================================
+        section .el3
+el_base:
+
+EL_OK       equ 0x0053              ; IntLatch, AdapterFailure, RxComplete e IntReq
+
+; AX = orden -> a la tarjeta. Destroza DX.
+el_cmd:
+        mov dx, [cs:iob]
+        add dx, 0x0E
+        out dx, ax
+        ret
+
+; orden AX y esperar a que acabe (CmdBusy, bit 12 del estado), con tope
+el_cmdw:
+        push cx
+        call el_cmd
+        mov cx, 2000
+.w:
+        in ax, dx
+        test ah, 0x10
+        jz .r
+        loop .w
+.r:
+        pop cx
+        ret
+
+; DS:SI = paquete, CX = longitud
+el_send:
+        pushf
+        cli
+        mov bp, cx                  ; lo de verdad
+        cmp cx, 60
+        jae .l
+        mov cx, 60
+.l:
+        mov bx, cx                  ; lo que sale (60 como poco)
+        add cx, 3 + 4
+        and cx, 0xFFFC              ; en el FIFO: el largo + la trama, a 4
+        ; ¿cabe? (TX_FREE, +0Ch)
+        mov dx, [cs:iob]
+        add dx, 0x0C
+        mov di, cx
+        mov cx, 60000
+.f:
+        in ax, dx
+        cmp ax, di
+        jae .cabe
+        call io_wait
+        loop .f
+        popf
+        stc
+        ret
+.cabe:
+        mov dx, [cs:iob]            ; el FIFO (+0)
+        mov ax, bx
+        out dx, ax
+        xor ax, ax
+        out dx, ax
+        mov cx, bp
+        shr cx, 1
+        rep outsw
+        mov cx, bx                  ; palabras que faltan: (bx + 3) / 4 * 2
+        add cx, 3
+        shr cx, 2
+        shl cx, 1
+        mov ax, bp
+        shr ax, 1
+        sub cx, ax
+        test bp, 1
+        jz .rel
+        lodsb                       ; el impar, con un 0 detrás
+        xor ah, ah
+        out dx, ax
+        dec cx
+.rel:
+        xor ax, ax
+        jcxz .ya
+.r0:
+        out dx, ax
+        loop .r0
+.ya:
+        call el_txpop
+        popf
+        clc
+        ret
+
+; la pila del estado del envío (+0Bh): se vacía; con un error, el envío otra
+; vez en marcha (y con «jabber» o «underrun», reiniciado antes)
+el_txpop:
+        push cx
+        mov cx, 32
+.l:
+        mov dx, [cs:iob]
+        add dx, 0x0B
+        in al, dx
+        test al, 0x84
+        jz .r
+        test al, 0x38
+        jz .pop
+        inc dword [cs:st_eout]
+        push ax
+        test al, 0x30
+        jz .en
+        mov ax, 0x5800              ; TxReset
+        call el_cmdw
+.en:
+        mov ax, 0x4800              ; TxEnable
+        call el_cmd
+        pop ax
+.pop:
+        mov dx, [cs:iob]
+        add dx, 0x0B
+        out dx, al                  ; fuera de la pila
+        loop .l
+.r:
+        pop cx
+        ret
+
+; la interrupción (de flanco: ver arriba). Siempre «era nuestra»: la IRQ no
+; se comparte (la tarjeta está sola en su línea del PCIC).
+el_isr_isa:
+        mov ax, 0x7000              ; SetIntrEnb 0: la línea baja
+        call el_cmd
+        call el_trabajo
+        mov ax, 0x7000 | EL_OK
+        call el_cmd
+        in ax, dx
+        test al, 0x10               ; ¿llegó otra mientras?
+        jz .r
+        mov ax, 0x6000              ; FakeIntr: que suba otra vez
+        call el_cmd
+.r:
+        clc
+        ret
+
+; sin IRQ: desde el reloj, y que siga la BIOS
+el_sondeo:
+        call el_trabajo
+        stc
+        ret
+
+el_trabajo:
+        mov cx, 16
+.l:
+        push cx
+        mov dx, [cs:iob]
+        add dx, 0x0E
+        in ax, dx
+        cmp ax, 0xFFFF              ; sacada
+        je .fin
+        mov bx, ax
+        and bx, 0xE000
+        cmp bx, 0x2000              ; no está en la ventana 1: no es nuestra
+        jne .fin
+        mov [cs:el_st], ax
+        test al, 0x10               ; RxComplete
+        jz .nrx
+        call el_drain
+.nrx:
+        test byte [cs:el_st], 0x04  ; TxComplete
+        jz .ntx
+        call el_txpop
+.ntx:
+        test byte [cs:el_st], 0x02  ; AdapterFailure
+        jz .nf
+        call el_fallo
+.nf:
+        mov ax, 0x6800 | 0x6B       ; AckIntr: IntLatch, AdapterFailure,
+        call el_cmd                 ; TxAvailable, RxEarly, IntReq
+        in ax, dx
+        pop cx
+        test al, 0x17
+        jz .r
+        loop .l
+        ret
+.fin:
+        pop cx
+.r:
+        ret
+el_st       dw 0
+
+; «fallo del adaptador»: lo que diga el diagnóstico del FIFO (ventana 4, +04h)
+el_fallo:
+        inc dword [cs:st_ein]
+        mov ax, 0x0804
+        call el_cmd
+        mov dx, [cs:iob]
+        add dx, 0x04
+        in ax, dx
+        mov [cs:el_diag], ax
+        mov ax, 0x0801
+        call el_cmd
+        test byte [cs:el_diag+1], 0x04  ; Tx overrun
+        jz .rx
+        mov ax, 0x5800
+        call el_cmdw
+        mov ax, 0x4800
+        call el_cmd
+.rx:
+        test byte [cs:el_diag+1], 0x20  ; Rx underrun
+        jz .r
+        mov ax, 0x2800              ; RxReset
+        call el_cmdw
+        mov ax, 0x8005              ; SetRxFilter: la nuestra y difusión
+        call el_cmd
+        mov ax, 0x2000              ; RxEnable
+        call el_cmd
+.r:
+        ret
+el_diag     dw 0
+
+; las tramas que hay enteras en el FIFO de recepción
+el_drain:
+        mov cx, 32
+.l:
+        push cx
+        mov dx, [cs:iob]
+        add dx, 0x08
+        in ax, dx
+        test ah, 0x80               ; ninguna entera
+        jnz .fin
+        test ah, 0x40               ; con error
+        jnz .err
+        and ax, 0x07FF
+        cmp ax, 14
+        jb .err
+        cmp ax, 1514
+        ja .err
+        mov bp, ax
+        ; la cabecera, a rx_tmp (rx_find la mira)
+        push ds
+        pop es
+        mov di, rx_tmp
+        mov dx, [cs:iob]
+        mov cx, 7
+        rep insw
+        mov cx, bp
+        call rx_find
+        jc .tira
+        ; ES:DI = el búfer del programa: la cabecera y lo demás del FIFO
+        mov si, rx_tmp
+        mov cx, 7
+        rep movsw
+        mov dx, [cs:iob]
+        mov cx, [rx_len]
+        sub cx, 14
+        shr cx, 1
+        rep insw
+        test byte [rx_len], 1
+        jz .par
+        in ax, dx
+        stosb
+.par:
+        mov ax, 0x4000              ; RxDiscard: a la siguiente
+        call el_cmdw
+        call rx_done
+        jmp .sig
+.err:
+        inc dword [cs:st_ein]
+.tira:
+        mov ax, 0x4000
+        call el_cmdw
+.sig:
+        pop cx
+        loop .l
+        ret
+.fin:
+        pop cx
+        ret
+
+el_start:
+        mov ax, 0x8005              ; SetRxFilter: la nuestra y difusión
+        call el_cmd
+        mov ax, 0x2000              ; RxEnable
+        call el_cmd
+        mov ax, 0x4800              ; TxEnable
+        call el_cmd
+        mov ax, 0x78FF              ; SetStatusEnb: todo a la vista
+        call el_cmd
+        mov ax, 0x68FF              ; AckIntr: todo visto
+        call el_cmd
+        mov ax, 0x7000 | EL_OK      ; SetIntrEnb (sin IRQ, por sondeo: no
+        cmp byte [cs:irq], 0        ; hace falta)
+        jne .i
+        mov ax, 0x7000
+.i:
+        call el_cmd
+        ret
+
+el_stop:
+        pushf
+        cli
+        mov ax, 0x7000              ; sin interrupciones
+        call el_cmd
+        mov ax, 0x1800              ; RxDisable
+        call el_cmd
+        mov ax, 0x5000              ; TxDisable
+        call el_cmd
+        mov ax, 0x68FF
+        call el_cmd
+        mov ax, 0x0804              ; ventana 4: sin el pulso del enlace
+        call el_cmd
+        mov dx, [cs:iob]
+        add dx, 0x0A
+        xor ax, ax
+        out dx, ax
+        mov ax, 0x0800              ; ventana 0 (ahí no interrumpe) y el
+        call el_cmd                 ; registro de recursos sin IRQ, como Linux
+        mov dx, [cs:iob]
+        add dx, 0x08
+        mov ax, 0x0F00
+        out dx, ax
+        popf
+        ret
+
+; AL = enlace (el pulso del 10BASE-T, bit 11 del medio, ventana 4); AH = 1
+; (10 Mbit/s) con enlace
+el_link:
+        push dx
+        pushf
+        cli
+        mov ax, 0x0804
+        call el_cmd
+        mov dx, [cs:iob]
+        add dx, 0x0A
+        in ax, dx
+        push ax
+        mov ax, 0x0801
+        call el_cmd
+        pop ax
+        popf
+        pop dx
+        test ah, 0x08
+        mov ax, 0x0100 | 1
+        jnz .r
+        xor ax, ax
+.r:
+        ret
+el_end:
+EL_LEN      equ el_end - el_base
+
+; =============================================================================
 ;  Instalación (se descarta)
 ; =============================================================================
         section .init
@@ -4160,7 +4528,7 @@ card_tab:
         db C_YUKON
         dw 0
 card_names  dw 0, name_ne, name_8139, name_e1000, name_8168, name_pcnet
-            dw name_tulip, name_usb, name_yukon
+            dw name_tulip, name_usb, name_yukon, name_elpcm
 ; los nombres: el de la tarjeta encontrada se copia a card_name (residente)
 name_ne     db "NE2000 PCI", 0
 name_8139   db "Realtek RTL8139", 0
@@ -4178,6 +4546,7 @@ name_tu43   db "DEC 21143 (Tulip)", 0
 name_usb    db "Adaptador USB (CDC-ECM)", 0
 name_neisa  db "NE2000 ISA", 0
 name_nepcm  db "NE2000 PCMCIA", 0
+name_elpcm  db "EtherLink III PCMCIA", 0
 
 ; DS:SI = nombre -> card_name (como mucho 35 letras) y name_ptr
 set_name:
@@ -4278,6 +4647,12 @@ find_pcm:
         ret
 .si:
         mov byte [card], C_NE
+        cmp dx, R_CHIP + 1          ; (un HSPPCM sin R_CHIP: NE2000)
+        jb .ne
+        cmp byte [es:bx+R_CHIP], RC_EL3
+        jne .ne
+        mov byte [card], C_EL3      ; la 3Com 3C589 (el_init)
+.ne:
         mov byte [ne_bus], 2
         mov ax, [es:bx+R_IO]
         mov [iob], ax
@@ -4293,9 +4668,12 @@ find_pcm:
         mov [pcm_mac], eax
         mov ax, [es:bx+R_MAC+4]
         mov [pcm_mac+4], ax
-        ; «NE2000 PCMCIA (Accton EN2216)»
+        ; «NE2000 PCMCIA (Accton EN2216)», «EtherLink III PCMCIA (3Com 3C589D)»
         mov di, pcm_nombre
         mov si, name_nepcm
+        cmp byte [card], C_EL3
+        jne .c1
+        mov si, name_elpcm
 .c1:
         lodsb
         test al, al
@@ -4401,6 +4779,8 @@ show_dev:
 ;  -> CF = 1 y SI = mensaje si no se puede
 ; -----------------------------------------------------------------------------
 card_init:
+        cmp byte [card], C_EL3      ; la 3Com de PC Card (HSPPCM)
+        je el_init
         cmp byte [ne_bus], 0        ; NE2000 ISA o PCMCIA: sin PCI
         jne ne_init
         cmp byte [card], C_USB
@@ -5213,6 +5593,152 @@ us_init:
         ret
 us_blk      dd 0
 us_vec      db 0
+
+
+; ---- 3Com EtherLink III de PC Card (3C589) ----
+; La configuró HSPPCM (16 puertos, IRQ, COR; la MAC de su EEPROM en pcm_mac).
+; Aquí: lo que hace Linux al abrirla (tc589_reset), sin recibir todavía.
+el_init:
+        ; su parte residente, a su sitio: en el archivo va detrás de las de
+        ; la PCnet, la Tulip, el USB y la Yukon
+        push ds
+        pop es
+        mov si, pn_end + TU_LEN + US_LEN + YK_LEN
+        mov di, el_base
+        mov cx, EL_LEN
+        rep movsb
+        mov word [res_end], el_end
+        mov si, msg_noio
+        cmp word [iob], 0
+        je .f
+        ; ¿contesta? (en la ventana 1 el estado dice 001 en los bits 15-13;
+        ; en la 0, 000)
+        mov si, msg_el_nocont
+        mov ax, 0x0801
+        call el_cmd
+        in ax, dx
+        and ax, 0xE000
+        cmp ax, 0x2000
+        jne .f
+        mov ax, 0x0800
+        call el_cmd
+        in ax, dx
+        test ax, 0xE000
+        jnz .f
+        ; encendida y el registro de recursos como en la PC Card (3F00h)
+        mov dx, [iob]
+        add dx, 4
+        mov ax, 1
+        out dx, ax
+        add dx, 4
+        mov ax, 0x3F00
+        out dx, ax
+        mov ax, 0x5800              ; TxReset
+        call el_cmdw
+        mov ax, 0x2800              ; RxReset
+        call el_cmdw
+        ; la MAC: la que leyó HSPPCM de la EEPROM; si no, de la EEPROM
+        mov si, pcm_mac
+        mov cx, 6
+        xor al, al
+.z:
+        or al, [si]
+        inc si
+        loop .z
+        test al, al
+        jz .ee
+        mov si, pcm_mac
+        mov di, mac
+        mov cx, 6
+        rep movsb
+        jmp .vale
+.ee:
+        xor bx, bx
+        mov di, mac
+.ew:
+        mov dx, [iob]
+        add dx, 0x0A
+        mov ax, bx
+        or ax, 0x0080
+        out dx, ax
+        mov cx, 4000
+.eb:
+        in ax, dx
+        test ax, 0x8000
+        jz .eo
+        loop .eb
+.eo:
+        add dx, 2
+        in ax, dx
+        xchg al, ah
+        stosw
+        inc bx
+        cmp bx, 3
+        jb .ew
+.vale:
+        mov si, mac
+        mov cx, 6
+        mov ax, 0xFF00
+.v:
+        and ah, [si]
+        or al, [si]
+        inc si
+        loop .v
+        mov si, msg_el_nomac
+        cmp ah, 0xFF
+        je .f
+        test al, al
+        jz .f
+        ; ventana 2: la dirección de la tarjeta
+        mov ax, 0x0802
+        call el_cmd
+        mov dx, [iob]
+        mov si, mac
+        mov cx, 6
+.p:
+        lodsb
+        out dx, al
+        inc dx
+        loop .p
+        ; el medio: 10BASE-T (ventana 0, +06h = 0) y sin BNC (StopCoax); en
+        ; la 4, el pulso del enlace, el «jabber» y la luz (+0Ah = 00C1h)
+        mov ax, 0x0800
+        call el_cmd
+        mov dx, [iob]
+        add dx, 6
+        xor ax, ax
+        out dx, ax
+        mov ax, 0xB800              ; StopCoax
+        call el_cmd
+        mov ax, 0x0804
+        call el_cmd
+        mov dx, [iob]
+        add dx, 0x0A
+        mov ax, 0x00C1
+        out dx, ax
+        mov ax, 0xB000              ; StatsDisable: sin contadores
+        call el_cmd
+        mov ax, 0x0801              ; a trabajar, en la 1
+        call el_cmd
+        mov ax, 0x7000              ; sin interrupciones hasta el_start
+        call el_cmd
+        mov ax, 0x68FF
+        call el_cmd
+        mov word [c_send], el_send
+        mov word [c_isr], el_isr_isa
+        cmp byte [irq], 0
+        jne .ci
+        mov word [c_isr], el_sondeo
+.ci:
+        mov word [c_stop], el_stop
+        mov word [c_link], el_link
+        mov word [c_start], el_start
+        mov word [need_dma], 0
+        clc
+        ret
+.f:
+        stc
+        ret
 
 ; ---- Marvell Yukon 2 Optima (88E8059) ----
 ; Lo que se hace una sola vez: reinicio y encendido del chip, el PHY (con la
@@ -7213,6 +7739,8 @@ msg_i_16    db "h, 16 bits", 0
 msg_i_8     db "h, 8 bits", 0
 msg_i_poll2 db " (sin IRQ: se mira la tarjeta en cada tic del reloj)", 0
 msg_ne_nomac db "La tarjeta NE2000 no da una dirección MAC válida (¿son esos sus puertos?).", 13, 10, 0
+msg_el_nocont db "La tarjeta 3Com no contesta en sus puertos (sus ventanas no cambian).", 13, 10, 0
+msg_el_nomac db "La tarjeta 3Com no da una dirección MAC válida (su EEPROM).", 13, 10, 0
 msg_s3u     db ", por HSPUSB, controlador de paquetes en INT ", 0
 msg_s4      db ", controlador de paquetes en INT ", 0
 msg_s5      db "h", 13, 10, 0
