@@ -809,10 +809,69 @@ API(u32) GetFileVersionInfoSizeW(const WCHAR *f, u32 *h)
 	de_w(b, f, sizeof b);
 	return GetFileVersionInfoSizeA(b, h);
 }
+/* (AUDITORÍA 0.8.25, M2) Los búferes que ha llenado GetFileVersionInfoA (y
+ * su tamaño): VerQueryValueA pone la copia en ANSI de un texto detrás del
+ * árbol solo en uno de estos y si cabe; en otro (el recurso de LockResource,
+ * un bloque hecho a mano), en una copia suya (ver_copias). Antes se fiaba del
+ * wLength del archivo y de lo que hubiera detrás: con un wLength de 0xFFFC,
+ * escribía 64 K fuera del búfer. */
+#define VER_BUFERES 16
+static struct { const u8 *d; u32 n, l; } ver_bufs[VER_BUFERES];   /* (l: el largo de su raíz, por si el búfer ya es otro) */
+static u32 ver_sig;
+static u32 ver_tam_de(const void *d)
+{
+	u32 k;
+	for (k = 0; k < VER_BUFERES; k++)
+		if (ver_bufs[k].d == d)
+			return ver_bufs[k].l == *(const u16 *)d ? ver_bufs[k].n : 0;
+	return 0;
+}
+static void ver_apunta(const void *d, u32 n)
+{
+	u32 k;
+	for (k = 0; k < VER_BUFERES; k++)
+		if (ver_bufs[k].d == d) {
+			ver_bufs[k].n = n;
+			ver_bufs[k].l = *(const u16 *)d;
+			return;
+		}
+	ver_bufs[ver_sig].d = d;
+	ver_bufs[ver_sig].n = n;
+	ver_bufs[ver_sig].l = *(const u16 *)d;
+	ver_sig = (ver_sig + 1) % VER_BUFERES;
+}
+static int nodo_vale(const u8 *n, const u8 *fin, u32 *off, u32 *vb);
+/* el bloque v (t octetos, de version_de) al búfer del programa (d, n) */
+static BOOL ver_copia(const u8 *v, u32 t, u32 n, void *d)
+{
+	u32 l, o, vb;
+	/* (AUDITORÍA 0.8.25, M2) la raíz, como mucho lo leído y lo que cabe; y
+	 * que valga (su clave dentro de ella): si no, como si no tuviera */
+	l = t >= 6 ? *(const u16 *)v : 0;
+	if (l > t)
+		l = t;
+	if (l > n)
+		l = n;
+	memset(d, 0, n);
+	if (l < 6) {
+		pon_error(1813);
+		return FALSE;
+	}
+	memcpy(d, v, MIN(t, n));
+	*(u16 *)d = (u16)l;                  /* (cortado: hasta donde cabe) */
+	if (!nodo_vale(d, (u8 *)d + l, &o, &vb)) {
+		memset(d, 0, n);
+		pon_error(1813);
+		return FALSE;
+	}
+	ver_apunta(d, n);
+	return TRUE;
+}
 API(BOOL) GetFileVersionInfoA(const char *f, u32 h, u32 n, void *d)
 {
 	u32 t = 0;
 	u8 *v;
+	BOOL r;
 	(void)h;
 	if (!d || !n) {
 		pon_error(87);
@@ -821,12 +880,9 @@ API(BOOL) GetFileVersionInfoA(const char *f, u32 h, u32 n, void *d)
 	v = version_de(f, &t);
 	if (!v)
 		return FALSE;
-	memset(d, 0, n);
-	memcpy(d, v, MIN(t, n));
-	if (n >= 2 && t > n)
-		*(u16 *)d = (u16)n;          /* (cortado: hasta donde cabe) */
+	r = ver_copia(v, t, n, d);
 	m_soltar(v);
-	return TRUE;
+	return r;
 }
 API(BOOL) GetFileVersionInfoW(const WCHAR *f, u32 h, u32 n, void *d)
 {
@@ -840,22 +896,55 @@ API(BOOL) GetFileVersionInfoW(const WCHAR *f, u32 h, u32 n, void *d)
 }
 API(BOOL) GetFileVersionInfoExW(u32 fl, const WCHAR *f, u32 h, u32 n, void *d) { (void)fl; return GetFileVersionInfoW(f, h, n, d); }
 API(u32) GetFileVersionInfoSizeExW(u32 fl, const WCHAR *f, u32 *h) { (void)fl; return GetFileVersionInfoSizeW(f, h); }
-/* buscar en el bloque: «\», «\VarFileInfo\Translation», «\StringFileInfo\0C0A04B0\FileVersion» */
-static const u8 *nodo_busca(const u8 *n, const char *camino, u32 *vl, u16 *tipo, const u8 **val)
+/* (AUDITORÍA 0.8.25, M2) ¿vale el nodo n, que tiene que acabar antes de
+ * «fin»? Su largo (al menos la cabecera), su clave (acaba dentro) y dónde
+ * empieza su valor (off) y cuánto mide de verdad (vb, en octetos: lo que
+ * dice wValueLength, como mucho hasta el final del nodo) */
+static int nodo_vale(const u8 *n, const u8 *fin, u32 *off, u32 *vb)
+{
+	u32 disp, largo, vlen, kl;
+	if (n >= fin)
+		return 0;
+	disp = (u32)(fin - n);
+	if (disp < 6)
+		return 0;
+	largo = *(const u16 *)n;
+	vlen = *(const u16 *)(n + 2);
+	if (largo < 6 || largo > disp)
+		return 0;
+	for (kl = 0; 6 + 2 * kl + 2 <= largo && *(const u16 *)(n + 6 + 2 * kl); kl++)
+		;
+	if (6 + 2 * kl + 2 > largo)
+		return 0;
+	*off = (6 + 2 * (kl + 1) + 3) & ~3u;
+	if (*off > largo)
+		*off = largo;
+	*vb = *(const u16 *)(n + 4) == 1 ? vlen * 2 : vlen;
+	if (*vb > largo - *off)
+		*vb = largo - *off;
+	return 1;
+}
+/* buscar en el bloque: «\», «\VarFileInfo\Translation», «\StringFileInfo\0C0A04B0\FileVersion».
+ * (AUDITORÍA 0.8.25, M2) Cada nodo, dentro del de arriba (fin): antes se
+ * fiaba de los largos del archivo y leía y daba punteros fuera */
+static const u8 *nodo_busca(const u8 *n, const u8 *fin, const char *camino, u32 *vl, u16 *tipo, const u8 **val)
 {
 	while (*camino == '\\')
 		camino++;
 	for (;;) {
-		u16 largo = *(const u16 *)n, vlen = *(const u16 *)(n + 2), ty = *(const u16 *)(n + 4);
-		const WCHAR *clave = (const WCHAR *)(n + 6);
-		u32 kl = wlen(clave), off = (6 + 2 * (kl + 1) + 3) & ~3u;
-		const u8 *v = n + off, *h, *fin = n + largo;
+		u32 off, vb, k;
+		u16 ty;
+		const u8 *h, *nfin;
 		char parte[64];
-		u32 k;
+		int esta = 0;
+		if (!nodo_vale(n, fin, &off, &vb))
+			return 0;
+		ty = *(const u16 *)(n + 4);
+		nfin = n + *(const u16 *)n;
 		if (!*camino) {
-			*vl = vlen;
+			*vl = ty == 1 ? vb / 2 : vb;
 			*tipo = ty;
-			*val = v;
+			*val = n + off;
 			return n;
 		}
 		for (k = 0; camino[k] && camino[k] != '\\' && k + 1 < sizeof parte; k++)
@@ -864,23 +953,33 @@ static const u8 *nodo_busca(const u8 *n, const char *camino, u32 *vl, u16 *tipo,
 		camino += k;
 		while (*camino == '\\')
 			camino++;
-		/* las hijas, tras el valor (en caracteres si es texto) */
-		h = v + (((ty == 1 ? vlen * 2 : vlen) + 3) & ~3u);
-		while (h + 6 < fin) {
-			u16 hl = *(const u16 *)h;
+		/* las hijas, tras el valor (en caracteres si es texto), dentro de este nodo */
+		k = off + ((vb + 3) & ~3u);
+		h = n + k;
+		while (k + 6 <= (u32)(nfin - n)) {
+			u32 hl = *(const u16 *)h, j, cabe;
 			char hc[64];
-			if (hl < 6)
+			if (hl < 6 || hl > (u32)(nfin - h))
 				break;
-			de_w(hc, (const WCHAR *)(h + 6), sizeof hc);
-			if (!stricmp_(hc, parte))
+			cabe = (hl - 6) / 2;
+			for (j = 0; j < cabe && j + 1 < sizeof hc && ((const u16 *)(h + 6))[j]; j++)
+				hc[j] = (char)de_uni(((const u16 *)(h + 6))[j]);
+			hc[j] = 0;
+			if (!stricmp_(hc, parte)) {
+				esta = 1;
 				break;
-			h += (hl + 3) & ~3u;
+			}
+			k += (hl + 3) & ~3u;
+			h = n + k;
 		}
-		if (h + 6 >= fin || *(const u16 *)h < 6)
+		if (!esta)
 			return 0;
+		fin = nfin;
 		n = h;
 	}
 }
+/* el final del bloque: lo que dice su raíz */
+static const u8 *ver_fin(const void *b) { return (const u8 *)b + *(const u16 *)b; }
 API(BOOL) VerQueryValueW(const void *b, const WCHAR *sub, void **d, u32 *n)
 {
 	char c[200];
@@ -892,7 +991,7 @@ API(BOOL) VerQueryValueW(const void *b, const WCHAR *sub, void **d, u32 *n)
 		return FALSE;
 	}
 	de_w(c, sub, sizeof c);
-	if (!nodo_busca(b, c, &vl, &ty, &val) || (!vl && strcmp(c, "\\") && *c)) {
+	if (!nodo_busca(b, ver_fin(b), c, &vl, &ty, &val) || (!vl && strcmp(c, "\\") && *c)) {
 		*d = 0;
 		if (n)
 			*n = 0;
@@ -904,16 +1003,21 @@ API(BOOL) VerQueryValueW(const void *b, const WCHAR *sub, void **d, u32 *n)
 		*n = vl;                          /* (los textos: en caracteres, con el 0) */
 	return TRUE;
 }
+/* (AUDITORÍA 0.8.25, M2) las copias en ANSI de los textos de un bloque que
+ * no ha llenado GetFileVersionInfoA: aquí (un anillo; valen hasta que se
+ * han pedido otros 8 K) */
+static char ver_copias[8192];
+static u32 ver_copias_n;
 API(BOOL) VerQueryValueA(const void *b, const char *sub, void **d, u32 *n)
 {
-	u32 vl, k;
+	u32 vl, k, tb;
 	u16 ty;
 	const u8 *val;
 	if (!b || !sub || !d) {
 		pon_error(87);
 		return FALSE;
 	}
-	if (!nodo_busca(b, sub, &vl, &ty, &val) || (!vl && strcmp(sub, "\\") && *sub)) {
+	if (!nodo_busca(b, ver_fin(b), sub, &vl, &ty, &val) || (!vl && strcmp(sub, "\\") && *sub)) {
 		*d = 0;
 		if (n)
 			*n = 0;
@@ -921,11 +1025,23 @@ API(BOOL) VerQueryValueA(const void *b, const char *sub, void **d, u32 *n)
 		return FALSE;
 	}
 	if (ty == 1) {
-		/* un texto: su copia en ANSI va detrás del recurso, en un sitio
-		 * que es solo suyo (la mitad de su posición en el bloque) */
-		u32 tot = (*(const u16 *)b + 3) & ~3u;
-		char *a = (char *)b + tot + (u32)(val - (const u8 *)b) / 2;
+		/* un texto: su copia en ANSI va detrás del árbol, en un sitio que es
+		 * solo suyo (la mitad de su posición en el bloque), si el búfer es
+		 * de GetFileVersionInfoA y cabe; si no, en ver_copias */
+		u32 tot = (*(const u16 *)b + 3) & ~3u, en = tot + (u32)(val - (const u8 *)b) / 2;
 		const WCHAR *w = (const WCHAR *)val;
+		char *a;
+		tb = ver_tam_de(b);
+		if (tb && en < tb && vl < tb - en)
+			a = (char *)b + en;
+		else {
+			if (vl >= sizeof ver_copias / 2)
+				vl = sizeof ver_copias / 2 - 1;
+			if (ver_copias_n + vl + 1 > sizeof ver_copias)
+				ver_copias_n = 0;
+			a = ver_copias + ver_copias_n;
+			ver_copias_n += vl + 1;
+		}
 		for (k = 0; k < vl && w[k]; k++)
 			a[k] = (char)de_uni(w[k]);
 		a[k] = 0;

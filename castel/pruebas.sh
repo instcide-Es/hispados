@@ -5228,6 +5228,13 @@ echo "== Hispa-Pentium: los programas de Windows de 32 bits y DirectX (WIN32.BIN
 V=$P/w32
 mkdir -p $V $G
 export MTOOLS_SKIP_CHECK=1
+# 0. (AUDITORÍA 0.8.25) los arneses de anfitrión de WIN32.BIN (nucleo32/win32/anfitrion/):
+# cada archivo de C, en Linux, en 32 bits, con ASan y UBSan, con lo que se
+# salía en la auditoría del 12/12/2026 (VERSION, recursos, .LNK, Unicode,
+# SAFEARRAY, las letras, ImageList...) y miles de datos al azar
+if bash $AQUI/nucleo32/win32/anfitrion/prueba.sh $V/anf > $V/anf.txt 2>&1; then
+  ok "(auditoría 0.8.25) los arneses de anfitrión de WIN32.BIN con ASan y UBSan: $(grep -c '^BIEN ' $V/anf.txt) comprobaciones bien ($(tail -n 1 $V/anf.txt | sed 's/^anfitrion: //'))"
+else ko "(auditoría 0.8.25) los arneses de anfitrión de WIN32.BIN:"; grep '^MAL \|^    #' $V/anf.txt | head -12 | sed 's/^/        /'; fi
 if bash $AQUI/nucleo32/win32/disco.sh $V/d.img > $V/disco.txt 2>&1; then
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $V/semilla.asm > /dev/null 2>&1 && nasm -f bin $V/semilla.asm -o $V/SEMILLA.BIN
 HAY_TP=0; mdir -i $V/d.img ::NASM > /dev/null 2>&1 && HAY_TP=1
