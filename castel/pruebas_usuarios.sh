@@ -18,6 +18,11 @@
 #      administrador, ni instala; SALIR, y la entrada en texto: Ana con una
 #      contraseña mala y con la buena; el modo administrador con SU
 #      contraseña. El azar del núcleo no se repite de un arranque a otro.
+#      (auditoría 0.8.25, M3 y B4) USU32.EXE, un programa de Windows, de
+#      Biblioteca, de Ana y de Ana con el modo administrador: su nombre, su
+#      carpeta (la de su cuenta), su registro, TEMP y «Archivos de programa»
+#      (la suya; \PROGRAMAS solo con el modo administrador), los temporales
+#      del azar; y un sistema de antes con «Francisco Javier» (FRANCISC).
 #   3. Con el escritorio: la pantalla de entrada (Ctrl+Alt+Supr y el logo no
 #      la saltan), la contraseña mala, la buena, ADMIN en la Consola (la
 #      ventanita del núcleo pide la contraseña), cerrar la sesión y entrar
@@ -294,7 +299,7 @@ cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
   "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "usu32 ana" ":pausa 8" \
-  "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
+  "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "usu32 admin" ":pausa 8" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
 S=$X/t2.txt
 mira "al arrancar entra sola Biblioteca (normal, sin contraseña)" "^cuentas: 3 usuarios (USUARIOS.TXT); administradores: 1$" "^Entra Biblioteca (sin contraseña)\.$" "^espia: soy el usuario 3; administrador: no$"
@@ -333,6 +338,20 @@ if saca $X/s2.img USUARIOS/BIBLIOTE/REGISTRO.REG $X/regb.reg && grep -q '^\[HKEY
    && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/rega.reg && ! mdir -i $X/s2.img ::USUARIOS/USUARIO > /dev/null 2>&1; then
   ok "(auditoría 0.8.25, M3) desde fuera: el HKCU de cada uno en su REGISTRO.REG (\\USUARIOS\\BIBLIOTE y \\USUARIOS\\ANA), y ni rastro de \\USUARIOS\\USUARIO"
 else ko "(auditoría 0.8.25, M3) el registro de Biblioteca o de Ana no está en su carpeta, o hay \\USUARIOS\\USUARIO: $(mdir -b -i $X/s2.img ::USUARIOS 2> /dev/null | tr '\n' ' ')"; fi
+# (AUDITORÍA 0.8.25, B4) TEMP, en su carpeta (otro usuario no ve ni cambia el
+# is-XXXXX.tmp de un instalador); los nombres temporales, del azar (antes,
+# 01A3, 01A4...); y «Archivos de programa»: la suya, salvo en el modo
+# administrador (\PROGRAMAS, de todos)
+mira "(auditoría 0.8.25, B4) Biblioteca (normal): TEMP y «Archivos de programa», en su carpeta; dos temporales distintos, hechos" \
+  "^usu32 temp: [0-9]* \[C:.USUARIOS.BIBLIOTE.TEMP.\] existe si$" "^usu32 variable_temp: \[C:.USUARIOS.BIBLIOTE.TEMP\]$" \
+  "^usu32 temporales: hechos distintos en_el_disco$" "^usu32 temporal1: \[C:.USUARIOS.BIBLIOTE.TEMP.is-[0-9A-F]\{4\}\.TMP\]$" \
+  "^usu32 carpeta archivos_de_programa: 0 \[C:.USUARIOS.BIBLIOTE.PROGRAMAS\]$"
+t1=$(sed -n 's/^usu32 temporal1: .*is-\([0-9A-F]*\)\.TMP\]$/\1/p' $S); t2=$(sed -n 's/^usu32 temporal2: .*is-\([0-9A-F]*\)\.TMP\]$/\1/p' $S)
+if [ -n "$t1" ] && [ -n "$t2" ] && [ "$t1" != 01A3 ] && [ $(( 16#$t2 - 16#$t1 )) != 1 ]; then ok "(auditoría 0.8.25, B4) los nombres temporales no se saben de antemano (is-$t1 e is-$t2: ni 01A3 ni seguidos)"
+else ko "(auditoría 0.8.25, B4) los nombres temporales: is-$t1 e is-$t2 (01A3 y seguidos: los de antes)"; fi
+mira "(auditoría 0.8.25, B4) Ana (administradora) sin el modo administrador: «Archivos de programa», la suya; con él, \\PROGRAMAS (de todos)" \
+  "^ana carpeta archivos_de_programa: 0 \[C:.USUARIOS.ANA.PROGRAMAS\]$" "^ana temp: [0-9]* \[C:.USUARIOS.ANA.TEMP.\] existe si$" \
+  "^admin carpeta archivos_de_programa: 0 \[C:.PROGRAMAS\]$" "^admin FIN USU32$"
 # (AUDITORÍA 0.8.25, M3) sin cuentas de verdad (HISPA.INI con «Francisco Javier»,
 # sin USUARIOS.TXT): la carpeta de su nombre, la misma para WIN32.BIN que para
 # el núcleo (8 letras: FRANCISC; el menú Inicio la hacía de 9)

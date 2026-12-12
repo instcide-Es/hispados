@@ -2106,6 +2106,13 @@ módulo Usuario
                 p[0] := 0
                 carpeta_de_trabajo(actual.uid, p, c)
                 devolver longitud(p)
+            caso 8:
+                ; (AUDITORÍA 0.8.25, B4) ¿está en el modo administrador (pedido y
+                ; confirmado; sin cuentas, siempre)? 1 o 0. Para WIN32.BIN: solo
+                ; entonces instala en \PROGRAMAS (de todos); si no, en la carpeta
+                ; del usuario (\USUARIOS\<él>\PROGRAMAS). La visita, nunca
+                si actual.visita = 0 y admin_elevado(actual) entonces devolver 1 fin
+                devolver 0
         fin
         devolver NO_VALE
     fin

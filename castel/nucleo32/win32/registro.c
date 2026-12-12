@@ -37,6 +37,7 @@ static int cargado, sucia[2];
 extern char carpeta_usuario[128];
 void diag_apunta(const char *f, ...);
 extern char letra_sistema;
+void carpeta_programas(char *d, u32 cabe);   /* (AUDITORÍA 0.8.25, B4) user32mas.c */
 
 /* ---- las abiertas (HKEY) ---- */
 #define MAX_ABIERTAS 128
@@ -467,6 +468,19 @@ static void guarda(int colmena)
 }
 void registro_guarda(void) { if (cargado) { guarda(0); guarda(1); } }
 
+/* (AUDITORÍA 0.8.25, B4) ProgramFilesDir y CommonFilesDir, los de
+ * SHGetFolderPath (eran \PROGRAMA, que no es la carpeta de nadie):
+ * \PROGRAMAS en el modo administrador; si no, la del usuario. Tras leer
+ * EQUIPO.REG: lo que dejó ahí otro usuario no vale para este */
+static void pon_programas(void)
+{
+	Clave *c = sigue_ruta(raiz_lm, "Software\\Microsoft\\Windows\\CurrentVersion", 1, 0);
+	char t[160];
+	carpeta_programas(t, sizeof t - 10);
+	pon_valor(c, "ProgramFilesDir", 1, (const u8 *)t, strlen(t) + 1);
+	fmt(t + strlen(t), 10, "\\COMUNES");
+	pon_valor(c, "CommonFilesDir", 1, (const u8 *)t, strlen(t) + 1);
+}
 /* lo que hay de fábrica en HKLM (lo que miran algunos programas e instaladores) */
 static void de_fabrica(void)
 {
@@ -477,10 +491,6 @@ static void de_fabrica(void)
 	pon_valor(c, "VersionNumber", 1, (const u8 *)"4.10.2222", 10);
 	pon_valor(c, "Version", 1, (const u8 *)"Windows 98", 11);
 	pon_valor(c, "ProductName", 1, (const u8 *)"Hispa-Pentium", 14);
-	fmt(t, sizeof t, "%c:\\PROGRAMA", letra_sistema ? letra_sistema : 'C');
-	pon_valor(c, "ProgramFilesDir", 1, (const u8 *)t, strlen(t) + 1);
-	fmt(t, sizeof t, "%c:\\PROGRAMA\\COMUNES", letra_sistema ? letra_sistema : 'C');
-	pon_valor(c, "CommonFilesDir", 1, (const u8 *)t, strlen(t) + 1);
 	copia_n(t, carpeta_w32, sizeof t);
 	if (strlen(t) > 3)
 		t[strlen(t) - 1] = 0;
@@ -511,6 +521,7 @@ static void carga(void)
 	de_fabrica();
 	lee_archivo(1);
 	lee_archivo(0);
+	pon_programas();                    /* (AUDITORÍA 0.8.25, B4) */
 	sucia[0] = sucia[1] = 0;
 }
 static void ensucia(Clave *c) { if (c && c->colmena < 2) sucia[c->colmena] = 1; }

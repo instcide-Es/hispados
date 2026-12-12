@@ -587,6 +587,30 @@ API(BOOL) GetVersionExA(OSVERSIONINFOA *v) { return version_ex((u8 *)v, 0); }
 API(BOOL) GetVersionExW(u32 *v) { return version_ex((u8 *)v, 1); }
 
 /* el entorno: lo de siempre y lo de ENTORNO.TXT (carpeta de Win32) */
+/* (AUDITORÍA 0.8.25, B4) la carpeta temporal: <carpeta del usuario>\TEMP
+ * (hecha si no está), que solo ve y escribe él; antes, la raíz de la unidad
+ * del sistema, de todos: otro usuario podía cambiar a mitad el is-XXXXX.tmp
+ * de un instalador de Inno. Sin carpeta del usuario, la raíz, como antes.
+ * Con la barra al final si «barra» */
+extern char carpeta_usuario[128];
+void carpeta_temp(char *d, u32 cabe, int barra)
+{
+	Entrada e;
+	if (carpeta_usuario[0]) {
+		char c4[160];
+		fmt(d, cabe, "%sTEMP", carpeta_usuario);
+		if (!entrada_de(d, &e, 0)) {
+			a437(c4, d, sizeof c4);
+			sys_crear_carpeta(c4);
+		}
+		if (entrada_de(d, &e, 0) && (e.atributos & 0x10)) {
+			if (barra)
+				fmt(d, cabe, "%sTEMP\\", carpeta_usuario);
+			return;
+		}
+	}
+	fmt(d, cabe, "%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+}
 void prepara_entorno(void)
 {
 	char t[1200], *p;
@@ -598,8 +622,9 @@ void prepara_entorno(void)
 		*p = 0;
 	o += fmt(t + o, sizeof t - o, "COMSPEC=%c:\\ORDENES.BIN", carpeta_w32[0] ? carpeta_w32[0] : 'C') + 1;
 	o += fmt(t + o, sizeof t - o, "PATH=%s;%s", exe_dir, carpeta_w32) + 1;
-	o += fmt(t + o, sizeof t - o, "TEMP=%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C') + 1;
-	o += fmt(t + o, sizeof t - o, "TMP=%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C') + 1;
+	carpeta_temp(c, sizeof c, 0);       /* (AUDITORÍA 0.8.25, B4) la del usuario */
+	o += fmt(t + o, sizeof t - o, "TEMP=%s", c) + 1;
+	o += fmt(t + o, sizeof t - o, "TMP=%s", c) + 1;
 	o += fmt(t + o, sizeof t - o, "WINDIR=%s", carpeta_w32) + 1;
 	if (o > 0 && t[o - 2] == '\\') { t[o - 2] = 0; o--; }
 	{
@@ -1906,8 +1931,8 @@ API(u32) GetWindowsDirectoryA(char *d, u32 n) { return GetSystemDirectoryA(d, n)
 API(u32) GetSystemWindowsDirectoryA(char *d, u32 n) { return GetSystemDirectoryA(d, n); }
 API(u32) GetTempPathA(u32 n, char *d)
 {
-	char t[8];
-	fmt(t, sizeof t, "%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+	char t[160];
+	carpeta_temp(t, sizeof t, 1);       /* (AUDITORÍA 0.8.25, B4) la del usuario */
 	if (n <= strlen(t))
 		return strlen(t) + 1;
 	strcpy(d, t);
@@ -1915,7 +1940,7 @@ API(u32) GetTempPathA(u32 n, char *d)
 }
 API(u32) GetTempPathW(u32 n, WCHAR *d)
 {
-	char b[16];
+	char b[160];
 	u32 r = GetTempPathA(sizeof b, b);
 	if (n <= r)
 		return r + 1;

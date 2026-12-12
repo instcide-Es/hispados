@@ -1152,24 +1152,42 @@ API(BOOL) GetVolumeInformationA(const char *r, char *nom, u32 nn, u32 *serie, u3
 	if (sist && ns) copia_n(sist, "FAT", ns);
 	return TRUE;
 }
+/* (AUDITORÍA 0.8.25, B4) El número, del azar del núcleo (la 210): antes
+ * subía de uno en uno desde 0x1A3 y el nombre se sabía de antemano (otro
+ * programa lo podía crear antes, o cambiarlo). Se crea con CREATE_NEW: si
+ * otro lo ha hecho entretanto, otro número. Sin azar (un núcleo de antes),
+ * la hora y un contador */
 API(u32) GetTempFileNameA(const char *ruta, const char *pre, u32 u, char *d)
 {
-	static u32 n = 0x1A2;
+	static u32 n;
 	Entrada e;
 	char p[4];
+	u32 intento;
 	copia_n(p, pre ? pre : "TMP", 4);
-	for (;;) {
-		u32 v = u ? u : ++n;
+	for (intento = 0; intento < 65536; intento++) {
+		u32 v = u;
+		if (!v) {
+			if (sc(210, LIN(&v), 4, 0) != 4)
+				v = sys_tics() * 2654435761u + (++n) * 40503u;
+			v &= 0xFFFF;
+			if (!v)
+				continue;
+		}
 		fmt(d, 260, "%s%s%s%04X.TMP", ruta, ruta[0] && ruta[strlen(ruta) - 1] != '\\' ? "\\" : "", p, v & 0xFFFF);
-		if (u || !entrada_de(d, &e, 0)) {
-			if (!u) {
-				HANDLE h = CreateFileA(d, 0x40000000, 0, 0, 1, 0, 0);
-				if (h != INVALID_HANDLE_VALUE)
-					CloseHandle(h);
-			}
+		if (u)
 			return v & 0xFFFF;
+		if (!entrada_de(d, &e, 0)) {
+			HANDLE h = CreateFileA(d, 0x40000000, 0, 0, 1 /* CREATE_NEW */, 0, 0);
+			if (h != INVALID_HANDLE_VALUE) {
+				CloseHandle(h);
+				return v & 0xFFFF;
+			}
+			if (GetLastError() != 80 && GetLastError() != 183)
+				return 0;              /* (no se puede escribir ahí: como Windows, 0) */
 		}
 	}
+	pon_error(80);
+	return 0;
 }
 
 /* ---- archivos en memoria (CreateFileMapping: se lee entero) ---- */

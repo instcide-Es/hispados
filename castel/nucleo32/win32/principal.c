@@ -227,8 +227,8 @@ int w32_principal(void)
 	if (!strnicmp_(args, "COMPRUEBA", 9) && (args[9] == ' ' || !args[9])) {
 		char resto[400];
 		busca_carpeta();
-		prepara_entorno();
 		prepara_carpeta_usuario();
+		prepara_entorno();              /* (AUDITORÍA 0.8.25, B4) tras la carpeta del usuario: TEMP va en ella */
 		a1252(resto, args + 9, sizeof resto);
 		sys_salir(comprueba(resto));
 	}
@@ -268,8 +268,8 @@ int w32_principal(void)
 			fmt(linea_ordenes, sizeof linea_ordenes, "%s%s%s", ruta_exe, resto[0] ? " " : "", resto);
 	}
 	busca_carpeta();
-	prepara_entorno();
 	prepara_carpeta_usuario();          /* (JUEGOS) \USUARIOS\<usuario>: el registro de WIN32 */
+	prepara_entorno();                  /* (AUDITORÍA 0.8.25, B4) tras la carpeta del usuario: TEMP va en ella */
 	{
 		char t[16];
 		if (GetEnvironmentVariableA("HISPA32", t, sizeof t) && (t[0] == 'T' || t[0] == 't'))

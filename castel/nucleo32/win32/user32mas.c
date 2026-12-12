@@ -459,6 +459,27 @@ API(u32) DragQueryFileW(HANDLE d, u32 i, WCHAR *b, u32 n)
 		a_w(b, t, n);
 	return r;
 }
+/* (AUDITORÍA 0.8.25, B4) «Archivos de programa»: \PROGRAMAS (de todos) solo
+ * en el modo administrador (o sin cuentas: la llamada 200, 8); si no, la de
+ * la carpeta del usuario (\USUARIOS\<él>\PROGRAMAS), que solo ve y escribe
+ * él. Antes, \PROGRAMAS siempre: libre para todos, otro usuario podía
+ * cambiar el .EXE instalado. Con un núcleo de antes (sin la 200, 8), como
+ * antes. La usan SHGetFolderPath y el ProgramFilesDir de HKLM (registro.c) */
+void carpeta_programas(char *d, u32 cabe)
+{
+	u32 r = sc(200, 8, 0, 0), l;
+	if (r == 0 && carpeta_usuario[0]) {
+		copia_n(d, carpeta_usuario, cabe);
+		l = strlen(d);
+		if (l + 10 < cabe) {
+			if (l && d[l - 1] == '\\')
+				d[--l] = 0;
+			fmt(d + l, cabe - l, "\\PROGRAMAS");
+			return;
+		}
+	}
+	fmt(d, cabe, "%c:\\PROGRAMAS", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+}
 /* SHGetFolderPath: las carpetas de siempre, en la del usuario (la de su
  * registro y WIN32.LOG) o en la de Win32; con CSIDL_FLAG_CREATE se hacen */
 static int carpeta_de(i32 csidl, char *d, u32 cabe)
@@ -491,7 +512,9 @@ static int carpeta_de(i32 csidl, char *d, u32 cabe)
 	case 0x22: sub = "APPDATA\\HISTORIA"; break;              /* HISTORY */
 	case 0x3B: sub = "APPDATA\\LOCAL\\GRABAR"; break;        /* CDBURN_AREA */
 	case 0x2B: case 0x2C:                                     /* PROGRAM_FILES_COMMON(X86) */
-		fmt(d, cabe, "%c:\\PROGRAMAS\\COMUNES", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+		carpeta_programas(d, cabe);                          /* (AUDITORÍA 0.8.25, B4) */
+		l = strlen(d);
+		fmt(d + l, cabe - l, "\\COMUNES");
 		return 1;
 	case 0x05: sub = ""; break;                               /* PERSONAL: Mis documentos */
 	case 0x1A: sub = "APPDATA"; break;                        /* APPDATA */
@@ -506,7 +529,7 @@ static int carpeta_de(i32 csidl, char *d, u32 cabe)
 			d[l - 1] = 0;
 		return 1;
 	case 0x26: case 0x2A:                                     /* PROGRAM_FILES(X86) */
-		fmt(d, cabe, "%c:\\PROGRAMAS", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+		carpeta_programas(d, cabe);                          /* (AUDITORÍA 0.8.25, B4) */
 		return 1;
 	default:
 		return 0;

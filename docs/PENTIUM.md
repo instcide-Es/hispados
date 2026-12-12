@@ -10268,7 +10268,7 @@ cada uno. Encender, apagar y el puerto, solo un administrador.
 
 | | |
 |---|---|
-| 200 | lo de los usuarios: 0, cuántos (0: sin usuarios); 1, la ficha número ECX (64 octetos: `Ficha_usuario`) a EDX; 2, el número del de la tarea; 3, ¿administrador?; 4, su carpeta; 5, el que ha entrado; 6 (0.8.11, solo PAQUETES), un usuario normal pone al día con el catálogo firmado: desde ahí escribe en la zona del sistema; 7 (0.8.25), su carpeta de trabajo («\USUARIOS\CARLOS», a ECX, caben EDX): la de su cuenta o, sin carpeta, la de su nombre; la misma para WIN32.BIN, el Bloc, COMPAT y la carpeta MENU que lee el menú Inicio |
+| 200 | lo de los usuarios: 0, cuántos (0: sin usuarios); 1, la ficha número ECX (64 octetos: `Ficha_usuario`) a EDX; 2, el número del de la tarea; 3, ¿administrador?; 4, su carpeta; 5, el que ha entrado; 6 (0.8.11, solo PAQUETES), un usuario normal pone al día con el catálogo firmado: desde ahí escribe en la zona del sistema; 7 (0.8.25), su carpeta de trabajo («\USUARIOS\CARLOS», a ECX, caben EDX): la de su cuenta o, sin carpeta, la de su nombre; la misma para WIN32.BIN, el Bloc, COMPAT y la carpeta MENU que lee el menú Inicio; 8 (0.8.25), ¿en el modo administrador? (1 o 0; sin cuentas, 1): WIN32.BIN instala en \PROGRAMAS (de todos) solo entonces; si no, en \USUARIOS\<él>\PROGRAMAS, y su TEMP es \USUARIOS\<él>\TEMP |
 | 201 | (solo `USUARIOS.BIN`) crear, quitar, cambiar, la contraseña: un `Pedido_usuario` |
 | 202 | (solo `SSHD.BIN`) ¿es esa su contraseña? / el de una llave ya comprobada: el siguiente programa que lance será suyo |
 | 209 | (solo el `ARGON2.BIN` que pone el núcleo) el pedido y el resumen |
