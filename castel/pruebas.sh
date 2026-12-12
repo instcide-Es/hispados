@@ -5702,6 +5702,22 @@ DISCO=$J/t2.img ARRANQUE=ordenes MODULOS= MEMORIA=64 $AQUI/nucleo32/probar.sh $J
 tr -d '\r' < $J/teclas2.sal > $J/teclas2.txt
 S=$J/teclas2.txt
 mira "(ALT-GR) y en el intérprete de órdenes de Hispa: lo mismo con Alt Gr y como VirtualBox" "^Añ\\\\@.|#~\[\]{}Z$" "^B\\\\@|#~\[\]{}Z$"
+# (0.8.25, ÁRBOL) el árbol de COMCTL32 (SysTreeView32), el que le faltaba al
+# «Examinar...» de Inno Setup (salía vacío): ARBOL (tests/juegos/arbol.c), las
+# unidades y, al desplegar, sus carpetas de verdad; el teclado (derecha
+# despliega, abajo, derecha, izquierda, Inicio, Intro) y lo que ve (F2)
+cp $J/d.img $J/a.img
+CAPTURAS=$G ESCRIBE=1 DISCO=$J/a.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
+  ":escribe \\JUEGOS\\ARBOL" ":tecla ret" ":pausa 6" ":tecla right" ":pausa 2" ":tecla down" ":tecla down" ":tecla right" ":pausa 2" ":captura arb1" \
+  ":tecla left" ":tecla left" ":tecla home" ":tecla kp_add" ":pausa 1" ":tecla ret" ":pausa 1" ":tecla f2" ":pausa 3" > $J/arbol.sal 2>&1
+mtype -i $J/a.img ::JUEGOS/ARBOL.TXT 2>/dev/null | tr -d '\r' > $J/arbol.txt
+S=$J/arbol.txt
+mira "(ÁRBOL) SysTreeView32 en un programa de Unicode: las unidades; al desplegar (TVN_ITEMEXPANDINGW), sus carpetas de verdad; los hijos «de vuelta» (TVN_GETDISPINFOW); elegir con el teclado (TVN_SELCHANGEDW); Intro (NM_RETURN)" \
+  "^arbol: si$" "^unidades: [1-9]" "^expanding: desplegar$" "^selchanged: \[.*\] teclado$" "^intro$" "^elegido: \[C:\]$" "^su_padre: \[\]$" \
+  "^cuenta: [0-9]* | avisos: expanding [2-9] selchanged [1-9][0-9]* dispinfo si delete 0$"
+mira "(ÁRBOL) HITTEST y GETITEMRECT de la primera fila, SORTCHILDREN, DELETEITEM (con TVN_DELETEITEMW) y vaciarlo" \
+  "^hittest: la_primera 4 | rect: 1 0 con_ancho$" "^ordenados: \[AAA\] ... \[ZZZ\]$" "^borrar: 1 1$" "^vacio: 0$" "^FIN ARBOL$"
+miracap "(ÁRBOL) y se ve: C: desplegada con sus carpetas (JUEGOS, WIN32...)" arb1 texto 0 0 800 600 "C:" texto 0 0 800 600 "JUEGOS" texto 0 0 800 600 "WIN32"
 # 3. UDP: cliente (contra el eco de aquí) y servidor (en el 27015, llevado desde fuera)
 mkdir -p $J/eco
 FU=$((20000 + RANDOM % 20000))

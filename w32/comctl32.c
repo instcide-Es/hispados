@@ -12,6 +12,7 @@
  *  - la barra de progreso (msctls_progress32): PBM_SETRANGE, PBM_SETPOS,
  *    PBM_DELTAPOS, PBM_SETSTEP, PBM_STEPIT;
  *  - las listas de imágenes (ImageList_Create, _Add, _Draw...), lo justo;
+ *  - (0.8.25) el árbol (SysTreeView32): ver «el árbol», abajo;
  *  - InitCommonControls (el número 17, por el que la importan muchos) e
  *    InitCommonControlsEx.
  * Con el aspecto de Hispa Ventanas (los colores del sistema de su USER32).
@@ -1379,6 +1380,835 @@ static int WINAPI pb_proc(HANDLE w, u32 m, u32 wp, u32 lp)
   return antes;
 }
 
+/* ---- el árbol (SysTreeView32) ----
+ * (0.8.25) El de Windows 95 lo bastante entero para el «Examinar...» de Inno
+ * Setup (su TFolderTreeView: las unidades y las carpetas, que va llenando al
+ * desplegar con TVN_ITEMEXPANDING) y para los programas que lo usan:
+ * TVM_INSERTITEM, DELETEITEM, EXPAND, GETITEM, SETITEM, GETNEXTITEM,
+ * SELECTITEM, ENSUREVISIBLE, HITTEST, SORTCHILDREN(CB), GETITEMRECT,
+ * SETIMAGELIST, GETCOUNT, los colores, la altura y la sangría, en A y en W;
+ * los textos, las imágenes y los hijos «de vuelta» (TVN_GETDISPINFO); los
+ * avisos TVN_SELCHANGING/SELCHANGED, ITEMEXPANDING/ITEMEXPANDED, DELETEITEM,
+ * KEYDOWN, NM_CLICK, NM_DBLCLK, NM_RETURN, en Unicode si la madre lo es
+ * (WM_NOTIFYFORMAT, o IsWindowUnicode); los estilos TVS_HASBUTTONS,
+ * HASLINES, LINESATROOT y SHOWSELALWAYS; el teclado (flechas, Inicio, Fin,
+ * Re Pág, Av Pág, + y -, Intro) y el ratón (un clic elige, en el botón o
+ * con dos clics despliega, la rueda), con su barra de desplazamiento. Los
+ * textos, por dentro en la 1252. Sala limpia: la documentación pública. */
+#define WM_SETFOCUS 0x0007
+#define WM_KILLFOCUS 0x0008
+#define WM_SETFONT 0x0030
+#define WM_GETFONT 0x0031
+#define WM_GETDLGCODE 0x0087
+#define WM_KEYDOWN 0x0100
+#define WM_CHAR 0x0102
+#define WM_VSCROLL 0x0115
+#define WM_LBUTTONDBLCLK 0x0203
+#define WM_RBUTTONDOWN 0x0204
+#define WM_MOUSEWHEEL 0x020A
+#define WM_NOTIFYFORMAT 0x0055
+#define WM_STYLECHANGED 0x007D
+#define TV_FIRST 0x1100
+#define TVM_INSERTITEMA (TV_FIRST + 0)
+#define TVM_DELETEITEM (TV_FIRST + 1)
+#define TVM_EXPAND (TV_FIRST + 2)
+#define TVM_GETITEMRECT (TV_FIRST + 4)
+#define TVM_GETCOUNT (TV_FIRST + 5)
+#define TVM_GETINDENT (TV_FIRST + 6)
+#define TVM_SETINDENT (TV_FIRST + 7)
+#define TVM_GETIMAGELIST (TV_FIRST + 8)
+#define TVM_SETIMAGELIST (TV_FIRST + 9)
+#define TVM_GETNEXTITEM (TV_FIRST + 10)
+#define TVM_SELECTITEM (TV_FIRST + 11)
+#define TVM_GETITEMA (TV_FIRST + 12)
+#define TVM_SETITEMA (TV_FIRST + 13)
+#define TVM_EDITLABELA (TV_FIRST + 14)
+#define TVM_GETEDITCONTROL (TV_FIRST + 15)
+#define TVM_GETVISIBLECOUNT (TV_FIRST + 16)
+#define TVM_HITTEST (TV_FIRST + 17)
+#define TVM_CREATEDRAGIMAGE (TV_FIRST + 18)
+#define TVM_SORTCHILDREN (TV_FIRST + 19)
+#define TVM_ENSUREVISIBLE (TV_FIRST + 20)
+#define TVM_SORTCHILDRENCB (TV_FIRST + 21)
+#define TVM_ENDEDITLABELNOW (TV_FIRST + 22)
+#define TVM_GETISEARCHSTRINGA (TV_FIRST + 23)
+#define TVM_SETTOOLTIPS (TV_FIRST + 24)
+#define TVM_GETTOOLTIPS (TV_FIRST + 25)
+#define TVM_SETINSERTMARK (TV_FIRST + 26)
+#define TVM_SETITEMHEIGHT (TV_FIRST + 27)
+#define TVM_GETITEMHEIGHT (TV_FIRST + 28)
+#define TVM_SETBKCOLOR (TV_FIRST + 29)
+#define TVM_SETTEXTCOLOR (TV_FIRST + 30)
+#define TVM_GETBKCOLOR (TV_FIRST + 31)
+#define TVM_GETTEXTCOLOR (TV_FIRST + 32)
+#define TVM_SETSCROLLTIME (TV_FIRST + 33)
+#define TVM_GETSCROLLTIME (TV_FIRST + 34)
+#define TVM_SETINSERTMARKCOLOR (TV_FIRST + 37)
+#define TVM_GETITEMSTATE (TV_FIRST + 39)
+#define TVM_SETLINECOLOR (TV_FIRST + 40)
+#define TVM_GETLINECOLOR (TV_FIRST + 41)
+#define TVM_SETEXTENDEDSTYLE (TV_FIRST + 44)
+#define TVM_GETEXTENDEDSTYLE (TV_FIRST + 45)
+#define TVM_INSERTITEMW (TV_FIRST + 50)
+#define TVM_GETITEMW (TV_FIRST + 62)
+#define TVM_SETITEMW (TV_FIRST + 63)
+#define TVM_GETISEARCHSTRINGW (TV_FIRST + 64)
+#define TVM_EDITLABELW (TV_FIRST + 65)
+#define CCM_SETUNICODEFORMAT 0x2005
+#define CCM_GETUNICODEFORMAT 0x2006
+#define TVIF_TEXT 1
+#define TVIF_IMAGE 2
+#define TVIF_PARAM 4
+#define TVIF_STATE 8
+#define TVIF_HANDLE 0x10
+#define TVIF_SELECTEDIMAGE 0x20
+#define TVIF_CHILDREN 0x40
+#define TVIS_SELECTED 2
+#define TVIS_DROPHILITED 8
+#define TVIS_BOLD 0x10
+#define TVIS_EXPANDED 0x20
+#define TVIS_EXPANDEDONCE 0x40
+#define TVS_HASBUTTONS 1
+#define TVS_HASLINES 2
+#define TVS_LINESATROOT 4
+#define TVS_SHOWSELALWAYS 0x20
+#define TVE_COLLAPSE 1
+#define TVE_EXPAND 2
+#define TVE_TOGGLE 3
+#define TVE_COLLAPSERESET 0x8000
+#define TVGN_ROOT 0
+#define TVGN_NEXT 1
+#define TVGN_PREVIOUS 2
+#define TVGN_PARENT 3
+#define TVGN_CHILD 4
+#define TVGN_FIRSTVISIBLE 5
+#define TVGN_NEXTVISIBLE 6
+#define TVGN_PREVIOUSVISIBLE 7
+#define TVGN_DROPHILITE 8
+#define TVGN_CARET 9
+#define TVGN_LASTVISIBLE 10
+#define TVC_UNKNOWN 0
+#define TVC_BYMOUSE 1
+#define TVC_BYKEYBOARD 2
+#define TVHT_NOWHERE 1
+#define TVHT_ONITEMICON 2
+#define TVHT_ONITEMLABEL 4
+#define TVHT_ONITEMINDENT 8
+#define TVHT_ONITEMBUTTON 0x10
+#define TVHT_ONITEMRIGHT 0x20
+#define TVHT_ABOVE 0x100
+#define TVHT_BELOW 0x200
+#define TVN_SELCHANGINGA (-401)
+#define TVN_SELCHANGEDA (-402)
+#define TVN_GETDISPINFOA (-403)
+#define TVN_ITEMEXPANDINGA (-405)
+#define TVN_ITEMEXPANDEDA (-406)
+#define TVN_DELETEITEMA (-409)
+#define TVN_KEYDOWN (-412)
+#define TVN_SELCHANGINGW (-450)
+#define TVN_SELCHANGEDW (-451)
+#define TVN_GETDISPINFOW (-452)
+#define TVN_ITEMEXPANDINGW (-454)
+#define TVN_ITEMEXPANDEDW (-455)
+#define TVN_DELETEITEMW (-458)
+#define NM_CLICK (-2)
+#define NM_DBLCLK (-3)
+#define NM_RETURN (-4)
+#define NM_RCLICK (-5)
+#define NM_SETFOCUS (-7)
+#define NM_KILLFOCUS (-8)
+#define TVI_ROOT ((NODO *)0xFFFF0000u)
+#define TVI_FIRST ((NODO *)0xFFFF0001u)
+#define TVI_LAST ((NODO *)0xFFFF0002u)
+#define TVI_SORT ((NODO *)0xFFFF0003u)
+#define CALLBACK_TEXTO ((char *)-1)
+#define I_CALLBACK (-1)
+#define SB_VERT 1
+#define SIF_RANGE 1
+#define SIF_PAGE 2
+#define SIF_POS 4
+#define SIF_DISABLENOSCROLL 8
+#define COLOR_WINDOWTEXT 8
+#define COLOR_HIGHLIGHTTEXT 14
+#define COLOR_GRAYTEXT 17
+#define COLOR_BTNSHADOW 16
+typedef struct { u32 cbSize, fMask; int nMin, nMax; u32 nPage; int nPos, nTrackPos; } SCROLLINFO;
+
+int WINAPI IsWindowUnicode(HANDLE);
+HANDLE WINAPI SetFocus(HANDLE);
+HANDLE WINAPI GetFocus(void);
+short WINAPI GetKeyState(int);
+int WINAPI MoveToEx(HANDLE, int, int, POINT *);
+int WINAPI LineTo(HANDLE, int, int);
+HANDLE WINAPI CreatePen(int, int, u32);
+int WINAPI DrawFocusRect(HANDLE, const RECT *);
+int WINAPI GetTextExtentPoint32A(HANDLE, const char *, int, POINT *);
+HANDLE WINAPI CreateSolidBrush(u32);
+
+/* TVITEM (A y W son iguales: el texto, de una u otra) y lo que lo lleva */
+typedef struct { u32 mask; void *hItem; u32 state, stateMask; void *pszText; int cchTextMax, iImage, iSelectedImage, cChildren; u32 lParam; } TVITEM_;
+typedef struct { void *hParent, *hInsertAfter; TVITEM_ item; } TVINS;
+typedef struct { NMHDR hdr; u32 action; TVITEM_ viejo, nuevo; POINT pt; } NMTV;
+typedef struct { NMHDR hdr; TVITEM_ item; } NMTVDI;
+typedef struct { NMHDR hdr; u16 vk; u32 flags; } NMTVKEY;
+typedef struct { POINT pt; u32 flags; void *hItem; } TVHIT;
+typedef int (WINAPI *TV_COMPARA)(u32, u32, u32);
+typedef struct { void *hParent; TV_COMPARA f; u32 lp; } TVSORTCB_;
+
+#define MAGIA_NODO 0x4F444F4Eu
+typedef struct NODO {
+  u32 magia;
+  struct NODO *padre, *hijo, *sig, *ant;
+  char *texto;                  /* CALLBACK_TEXTO: lo da la madre */
+  int img, simg, hijos;         /* I_CALLBACK: lo da la madre */
+  u32 estado, lp;
+} NODO;
+typedef struct {
+  HANDLE w;
+  NODO raiz;
+  NODO *sel, *caliente;
+  LISTA *imgs, *estados;
+  int alto_fijo, sangria, arriba, unicode, n;
+  u32 fondo, letra, lineas;
+  HANDLE fuente;
+  int en_aviso;
+} ARBOL;
+
+static ARBOL *ar(HANDLE w) { return datos(w); }
+static NODO *nodo(ARBOL *a, void *h)
+{
+  NODO *n = h;
+  if (!h || (u32)h >= 0xFFFF0000u) return NULL;
+  return n->magia == MAGIA_NODO ? n : NULL;
+  (void)a;
+}
+static int ar_alto(ARBOL *a)
+{
+  int h = a->alto_fijo > 0 ? a->alto_fijo : 18;
+  if (a->imgs && a->imgs->cy + 2 > h && a->alto_fijo <= 0) h = a->imgs->cy + 2;
+  return h;
+}
+static int nivel(NODO *n) { int k = 0; while (n->padre && n->padre->padre) { k++; n = n->padre; } return k; }
+static int desplegado(NODO *n) { return (n->estado & TVIS_EXPANDED) != 0; }
+/* el siguiente que se ve (bajando: los hijos si está desplegado) */
+static NODO *sig_visible(ARBOL *a, NODO *n)
+{
+  if (!n) return a->raiz.hijo;
+  if (n->hijo && desplegado(n)) return n->hijo;
+  while (n && n != &a->raiz) {
+    if (n->sig) return n->sig;
+    n = n->padre;
+  }
+  return NULL;
+}
+static NODO *ultimo_visible_de(NODO *n) { while (n->hijo && desplegado(n)) { n = n->hijo; while (n->sig) n = n->sig; } return n; }
+static NODO *ant_visible(ARBOL *a, NODO *n)
+{
+  if (!n) return NULL;
+  if (n->ant) return ultimo_visible_de(n->ant);
+  return n->padre == &a->raiz ? NULL : n->padre;
+}
+/* su fila (desde el primero), o -1 si no se ve (un padre plegado) */
+static int fila_de(ARBOL *a, NODO *n)
+{
+  NODO *p; int k = 0;
+  for (p = n->padre; p && p != &a->raiz; p = p->padre) if (!desplegado(p)) return -1;
+  for (p = sig_visible(a, NULL); p; p = sig_visible(a, p), k++) if (p == n) return k;
+  return -1;
+}
+static int filas(ARBOL *a) { NODO *p; int k = 0; for (p = sig_visible(a, NULL); p; p = sig_visible(a, p)) k++; return k; }
+static NODO *de_fila(ARBOL *a, int f) { NODO *p; int k = 0; if (f < 0) return NULL; for (p = sig_visible(a, NULL); p; p = sig_visible(a, p), k++) if (k == f) return p; return NULL; }
+static int caben(ARBOL *a) { RECT c; GetClientRect(a->w, &c); return c.bottom / ar_alto(a); }
+static void ar_barra(ARBOL *a)
+{
+  SCROLLINFO s; int n = filas(a), c = caben(a);
+  if (a->arriba > n - c) a->arriba = n - c;
+  if (a->arriba < 0) a->arriba = 0;
+  s.cbSize = sizeof s; s.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+  s.nMin = 0; s.nMax = n > 0 ? n - 1 : 0; s.nPage = c > 0 ? c : 1; s.nPos = a->arriba; s.nTrackPos = 0;
+  SetScrollInfo(a->w, SB_VERT, &s, 1);
+}
+static void ar_pinta_ya(ARBOL *a) { ar_barra(a); InvalidateRect(a->w, NULL, 1); }
+
+/* ---- los avisos a la madre ---- */
+static int ar_aviso(ARBOL *a, void *n, int codigo_a, int codigo_w)
+{
+  NMHDR *h = n;
+  int r;
+  h->hwndFrom = a->w; h->idFrom = GetDlgCtrlID(a->w); h->code = a->unicode ? codigo_w : codigo_a;
+  a->en_aviso++;
+  r = SendMessageA(GetParent(a->w), WM_NOTIFY, h->idFrom, (u32)n);
+  a->en_aviso--;
+  return r;
+}
+static void item_de(NODO *n, TVITEM_ *it)
+{
+  int k; char *p = (char *)it;
+  for (k = 0; k < (int)sizeof *it; k++) p[k] = 0;
+  if (!n) return;
+  it->mask = TVIF_HANDLE | TVIF_PARAM | TVIF_STATE | TVIF_IMAGE | TVIF_SELECTEDIMAGE;
+  it->hItem = n; it->state = n->estado; it->stateMask = 0xFFFF; it->lParam = n->lp;
+  it->iImage = n->img; it->iSelectedImage = n->simg;
+}
+/* lo «de vuelta» (texto, imagen, hijos): TVN_GETDISPINFO; el texto, a t (1252) */
+static void ar_pide(ARBOL *a, NODO *n, u32 que, char *t, int cabe, int *img, int *simg, int *hijos)
+{
+  NMTVDI d;
+  u16 w[260];
+  char b[260];
+  item_de(n, &d.item);
+  d.item.mask = que | TVIF_HANDLE | TVIF_PARAM;
+  w[0] = 0; b[0] = 0;
+  d.item.pszText = a->unicode ? (void *)w : (void *)b;
+  d.item.cchTextMax = 260;
+  ar_aviso(a, &d, TVN_GETDISPINFOA, TVN_GETDISPINFOW);
+  if ((que & TVIF_TEXT) && t) {
+    if (!d.item.pszText) t[0] = 0;
+    else if (a->unicode) de_w_(t, (const u16 *)d.item.pszText, cabe);
+    else { int k; const char *s = d.item.pszText; for (k = 0; s[k] && k + 1 < cabe; k++) t[k] = s[k]; t[k] = 0; }
+  }
+  if (img) *img = d.item.iImage;
+  if (simg) *simg = d.item.iSelectedImage;
+  if (hijos) *hijos = d.item.cChildren;
+}
+static void texto_de(ARBOL *a, NODO *n, char *t, int cabe)
+{
+  int k;
+  if (n->texto == CALLBACK_TEXTO) { ar_pide(a, n, TVIF_TEXT, t, cabe, NULL, NULL, NULL); return; }
+  for (k = 0; n->texto && n->texto[k] && k + 1 < cabe; k++) t[k] = n->texto[k];
+  t[k] = 0;
+}
+static int tiene_hijos(ARBOL *a, NODO *n)
+{
+  int h;
+  if (n->hijo) return 1;
+  if (n->hijos == I_CALLBACK) { h = 0; ar_pide(a, n, TVIF_CHILDREN, NULL, 0, NULL, NULL, &h); return h != 0; }
+  return n->hijos != 0;
+}
+static int imagen_de(ARBOL *a, NODO *n, int elegido)
+{
+  int i = elegido ? n->simg : n->img, x = 0, y = 0;
+  if (i == I_CALLBACK) { ar_pide(a, n, elegido ? TVIF_SELECTEDIMAGE : TVIF_IMAGE, NULL, 0, &x, &y, NULL); i = elegido ? y : x; }
+  return i;
+}
+
+/* ---- meter y quitar ---- */
+static int ar_cmp(ARBOL *a, NODO *x, NODO *y)
+{
+  char p[260], q[260]; int k;
+  texto_de(a, x, p, sizeof p); texto_de(a, y, q, sizeof q);
+  for (k = 0; p[k] && ((u8)p[k] | 32) == ((u8)q[k] | 32); k++) ;
+  return (int)((u8)p[k] | 32) - (int)((u8)q[k] | 32);
+}
+static void engancha(ARBOL *a, NODO *padre, NODO *tras, NODO *n)
+{
+  NODO *p;
+  n->padre = padre;
+  if (tras == TVI_SORT) {
+    tras = TVI_FIRST;
+    for (p = padre->hijo; p && ar_cmp(a, p, n) <= 0; p = p->sig) tras = p;
+  } else if (tras != TVI_FIRST) {
+    NODO *t = nodo(a, tras);
+    if (!t || t->padre != padre) { tras = TVI_LAST; }
+  }
+  if (tras == TVI_LAST) {
+    for (p = padre->hijo; p && p->sig; p = p->sig) ;
+    tras = p ? p : TVI_FIRST;
+  }
+  if (tras == TVI_FIRST) {
+    n->sig = padre->hijo; n->ant = NULL;
+    if (padre->hijo) padre->hijo->ant = n;
+    padre->hijo = n;
+  } else {
+    NODO *t = tras;
+    n->ant = t; n->sig = t->sig;
+    if (t->sig) t->sig->ant = n;
+    t->sig = n;
+  }
+}
+static void pon_item(ARBOL *a, NODO *n, const TVITEM_ *it, int w)
+{
+  if (it->mask & TVIF_TEXT) {
+    if (n->texto != CALLBACK_TEXTO) suelta(n->texto);
+    if (it->pszText == (void *)-1) n->texto = CALLBACK_TEXTO;
+    else n->texto = w ? copia_w((const u16 *)it->pszText) : copia((const char *)it->pszText);
+  }
+  if (it->mask & TVIF_IMAGE) n->img = it->iImage;
+  if (it->mask & TVIF_SELECTEDIMAGE) n->simg = it->iSelectedImage;
+  if (it->mask & TVIF_CHILDREN) n->hijos = it->cChildren;
+  if (it->mask & TVIF_PARAM) n->lp = it->lParam;
+  if (it->mask & TVIF_STATE) {
+    u32 m = it->stateMask & ~TVIS_SELECTED;   /* (elegir, con TVM_SELECTITEM) */
+    n->estado = (n->estado & ~m) | (it->state & m);
+  }
+  (void)a;
+}
+static NODO *ar_mete(ARBOL *a, const TVINS *in, int w)
+{
+  NODO *n, *padre;
+  if (!in) return NULL;
+  padre = in->hParent == NULL || in->hParent == (void *)TVI_ROOT ? &a->raiz : nodo(a, in->hParent);
+  if (!padre) return NULL;
+  n = pide(sizeof *n);
+  if (!n) return NULL;
+  n->magia = MAGIA_NODO;
+  pon_item(a, n, &in->item, w);
+  if (!(in->item.mask & TVIF_CHILDREN)) n->hijos = 0;
+  engancha(a, padre, (NODO *)in->hInsertAfter, n);
+  a->n++;
+  ar_pinta_ya(a);
+  return n;
+}
+static void ar_quita(ARBOL *a, NODO *n, int avisa)
+{
+  while (n->hijo) ar_quita(a, n->hijo, avisa);
+  if (n == &a->raiz) return;
+  if (avisa) {
+    NMTV v;
+    char *p = (char *)&v; int k;
+    for (k = 0; k < (int)sizeof v; k++) p[k] = 0;
+    item_de(n, &v.viejo);
+    ar_aviso(a, &v, TVN_DELETEITEMA, TVN_DELETEITEMW);
+  }
+  if (n->ant) n->ant->sig = n->sig; else n->padre->hijo = n->sig;
+  if (n->sig) n->sig->ant = n->ant;
+  if (a->sel == n) a->sel = NULL;
+  if (a->caliente == n) a->caliente = NULL;
+  if (n->texto != CALLBACK_TEXTO) suelta(n->texto);
+  n->magia = 0;
+  suelta(n);
+  a->n--;
+}
+
+/* ---- desplegar y elegir ---- */
+static int ar_despliega(ARBOL *a, NODO *n, u32 accion, u32 como)
+{
+  NMTV v; int k; char *p = (char *)&v; u32 que = accion & 3;
+  if (!n) return 0;
+  if (que == TVE_TOGGLE) que = desplegado(n) ? TVE_COLLAPSE : TVE_EXPAND;
+  if (que == TVE_EXPAND && desplegado(n)) return 1;
+  if (que == TVE_COLLAPSE && !desplegado(n) && !(accion & TVE_COLLAPSERESET)) return 1;
+  if (que == TVE_EXPAND && !n->hijo && !tiene_hijos(a, n)) return 0;
+  for (k = 0; k < (int)sizeof v; k++) p[k] = 0;
+  item_de(n, &v.nuevo);
+  v.action = que;
+  if (!(n->estado & TVIS_EXPANDEDONCE) || que == TVE_COLLAPSE || !n->hijo) {
+    if (ar_aviso(a, &v, TVN_ITEMEXPANDINGA, TVN_ITEMEXPANDINGW)) return 0;   /* (no lo quiere) */
+  }
+  if (que == TVE_EXPAND) n->estado |= TVIS_EXPANDED | TVIS_EXPANDEDONCE;
+  else {
+    n->estado &= ~TVIS_EXPANDED;
+    /* lo elegido, dentro: pasa a este */
+    if (a->sel) { NODO *q; for (q = a->sel->padre; q; q = q->padre) if (q == n) { a->sel->estado &= ~TVIS_SELECTED; a->sel = n; n->estado |= TVIS_SELECTED; break; } }
+    if (accion & TVE_COLLAPSERESET) { while (n->hijo) ar_quita(a, n->hijo, 1); n->estado &= ~TVIS_EXPANDEDONCE; }
+  }
+  item_de(n, &v.nuevo);
+  ar_aviso(a, &v, TVN_ITEMEXPANDEDA, TVN_ITEMEXPANDEDW);
+  ar_pinta_ya(a);
+  (void)como;
+  return 1;
+}
+static void ar_ve(ARBOL *a, NODO *n)            /* TVM_ENSUREVISIBLE */
+{
+  NODO *p; int f, c;
+  if (!n) return;
+  for (p = n->padre; p && p != &a->raiz; p = p->padre) if (!desplegado(p)) ar_despliega(a, p, TVE_EXPAND, TVC_UNKNOWN);
+  f = fila_de(a, n); c = caben(a);
+  if (f < 0) return;
+  if (f < a->arriba) a->arriba = f;
+  else if (c > 0 && f >= a->arriba + c) a->arriba = f - c + 1;
+  ar_pinta_ya(a);
+}
+static int ar_elige(ARBOL *a, NODO *n, u32 como)
+{
+  NMTV v; int k; char *p = (char *)&v;
+  if (n == a->sel) { if (n) ar_ve(a, n); return 1; }
+  for (k = 0; k < (int)sizeof v; k++) p[k] = 0;
+  item_de(a->sel, &v.viejo); item_de(n, &v.nuevo); v.action = como;
+  if (ar_aviso(a, &v, TVN_SELCHANGINGA, TVN_SELCHANGINGW)) return 0;
+  if (a->sel) a->sel->estado &= ~TVIS_SELECTED;
+  a->sel = n;
+  if (n) { n->estado |= TVIS_SELECTED; ar_ve(a, n); }
+  item_de(a->sel, &v.nuevo);
+  ar_aviso(a, &v, TVN_SELCHANGEDA, TVN_SELCHANGEDW);
+  InvalidateRect(a->w, NULL, 1);
+  return 1;
+}
+
+/* ---- dónde está cada cosa ---- */
+static int x_de(ARBOL *a, NODO *n)             /* donde empieza su botón (o su icono) */
+{
+  int raiz = (GetWindowLongA(a->w, -16) & TVS_LINESATROOT) ? 1 : 0;
+  return 2 + (nivel(n) + raiz) * a->sangria;
+}
+static int ar_rect(ARBOL *a, NODO *n, int solo_texto, RECT *r)
+{
+  int f = n ? fila_de(a, n) : -1, h = ar_alto(a); RECT c;
+  if (f < 0) return 0;
+  GetClientRect(a->w, &c);
+  r->top = (f - a->arriba) * h; r->bottom = r->top + h;
+  if (!solo_texto) { r->left = 0; r->right = c.right; return 1; }
+  {
+    char t[260]; POINT s; HANDLE dc = GetDC(a->w), vf = NULL;
+    if (a->fuente) vf = SelectObject(dc, a->fuente);
+    texto_de(a, n, t, sizeof t);
+    s.x = 8 * largo(t); s.y = 0;
+    GetTextExtentPoint32A(dc, t, largo(t), &s);
+    if (vf) SelectObject(dc, vf);
+    ReleaseDC(a->w, dc);
+    r->left = x_de(a, n) + (a->imgs ? a->imgs->cx + 3 : 0);
+    r->right = r->left + s.x + 4;
+  }
+  return 1;
+}
+static NODO *ar_toca(ARBOL *a, int x, int y, u32 *fl)
+{
+  RECT c; int h = ar_alto(a); NODO *n; int xb, xt;
+  GetClientRect(a->w, &c);
+  *fl = 0;
+  if (y < 0) { *fl = TVHT_ABOVE; return NULL; }
+  if (y >= c.bottom) { *fl = TVHT_BELOW; return NULL; }
+  n = de_fila(a, a->arriba + y / h);
+  if (!n) { *fl = TVHT_NOWHERE; return NULL; }
+  xb = x_de(a, n);
+  xt = xb + (a->imgs ? a->imgs->cx + 3 : 0);
+  if (x < xb - a->sangria) *fl = TVHT_ONITEMINDENT;
+  else if (x < xb) *fl = (GetWindowLongA(a->w, -16) & TVS_HASBUTTONS) && tiene_hijos(a, n) ? TVHT_ONITEMBUTTON : TVHT_ONITEMINDENT;
+  else if (a->imgs && x < xt) *fl = TVHT_ONITEMICON;
+  else {
+    RECT r;
+    ar_rect(a, n, 1, &r);
+    *fl = x < r.right ? TVHT_ONITEMLABEL : TVHT_ONITEMRIGHT;
+  }
+  return n;
+}
+
+/* ---- dibujar ---- */
+static void raya(HANDLE dc, int x1, int y1, int x2, int y2) { MoveToEx(dc, x1, y1, NULL); LineTo(dc, x2, y2); }
+static void ar_pinta(ARBOL *a)
+{
+  PAINTSTRUCT ps; RECT c, r; int h = ar_alto(a), f, st = GetWindowLongA(a->w, -16);
+  HANDLE dc = BeginPaint(a->w, &ps), pluma, vp, vf = NULL, fondo;
+  NODO *n;
+  int foco = GetFocus() == a->w;
+  GetClientRect(a->w, &c);
+  fondo = a->fondo != CLR_NONE ? CreateSolidBrush(a->fondo) : NULL;
+  FillRect(dc, &c, fondo ? fondo : GetSysColorBrush(COLOR_WINDOW));
+  if (fondo) DeleteObject(fondo);
+  if (a->fuente) vf = SelectObject(dc, a->fuente);
+  pluma = CreatePen(0, 1, a->lineas != CLR_NONE ? a->lineas : GetSysColor(COLOR_BTNSHADOW));
+  vp = SelectObject(dc, pluma);
+  SetBkMode(dc, TRANSPARENT);
+  for (n = de_fila(a, a->arriba), f = 0; n && f * h < c.bottom + h; n = sig_visible(a, n), f++) {
+    int y = f * h, xb = x_de(a, n), mid = y + h / 2, xi = xb, el = n == a->sel, hay = tiene_hijos(a, n);
+    char t[260];
+    /* las líneas: a su padre y a sus hermanos */
+    if (st & TVS_HASLINES) {
+      NODO *p;
+      int raiz = (st & TVS_LINESATROOT) || n->padre != &a->raiz;
+      if (raiz) {
+        int xl = xb - a->sangria / 2;
+        raya(dc, xl, mid, xb, mid);
+        raya(dc, xl, n->ant || n->padre != &a->raiz ? y : mid, xl, n->sig ? y + h : mid + 1);
+        for (p = n->padre; p && p != &a->raiz; p = p->padre)
+          if (p->sig && (p->padre != &a->raiz || (st & TVS_LINESATROOT))) { int xp = x_de(a, p) - a->sangria / 2; raya(dc, xp, y, xp, y + h); }
+      }
+    }
+    /* el botón: un cuadrito con + o - */
+    if ((st & TVS_HASBUTTONS) && hay && ((st & TVS_LINESATROOT) || n->padre != &a->raiz)) {
+      int xc = xb - a->sangria / 2;
+      r.left = xc - 4; r.top = mid - 4; r.right = xc + 5; r.bottom = mid + 5;
+      FillRect(dc, &r, GetSysColorBrush(COLOR_WINDOW));
+      raya(dc, r.left, r.top, r.right - 1, r.top); raya(dc, r.right - 1, r.top, r.right - 1, r.bottom - 1);
+      raya(dc, r.right - 1, r.bottom - 1, r.left, r.bottom - 1); raya(dc, r.left, r.bottom - 1, r.left, r.top);
+      {
+        HANDLE pn = CreatePen(0, 1, GetSysColor(COLOR_WINDOWTEXT)), vv = SelectObject(dc, pn);
+        raya(dc, xc - 2, mid, xc + 3, mid);
+        if (!desplegado(n)) raya(dc, xc, mid - 2, xc, mid + 3);
+        SelectObject(dc, vv); DeleteObject(pn);
+      }
+    }
+    if (a->imgs) {
+      int i = imagen_de(a, n, el);
+      if (i >= 0) il_dibuja(a->imgs, i, dc, xb, y + (h - a->imgs->cy) / 2, 0, 0, 0, 0, CLR_NONE, CLR_DEFAULT, ILD_TRANSPARENT | (n->estado & ILD_OVERLAYMASK), 0);
+      xi += a->imgs->cx + 3;
+    }
+    texto_de(a, n, t, sizeof t);
+    {
+      POINT s; s.x = 8 * largo(t); s.y = 0;
+      GetTextExtentPoint32A(dc, t, largo(t), &s);
+      r.left = xi; r.top = y + 1; r.right = xi + s.x + 4; r.bottom = y + h - 1;
+      if (el && (foco || (st & TVS_SHOWSELALWAYS))) {
+        FillRect(dc, &r, GetSysColorBrush(foco ? COLOR_HIGHLIGHT : COLOR_BTNFACE));
+        SetTextColor(dc, GetSysColor(foco ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
+      } else
+        SetTextColor(dc, a->letra != CLR_NONE ? a->letra : GetSysColor(COLOR_WINDOWTEXT));
+      r.left += 2;
+      DrawTextA(dc, t, -1, &r, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      r.left -= 2;
+      if (el && foco) DrawFocusRect(dc, &r);
+    }
+  }
+  SelectObject(dc, vp); DeleteObject(pluma);
+  if (vf) SelectObject(dc, vf);
+  EndPaint(a->w, &ps);
+}
+
+/* ---- dar un elemento (TVM_GETITEM) ---- */
+static int ar_da(ARBOL *a, TVITEM_ *it, int w)
+{
+  NODO *n = it ? nodo(a, it->hItem) : NULL;
+  if (!n) return 0;
+  if (it->mask & TVIF_TEXT) {
+    if (it->pszText && it->cchTextMax > 0) {
+      char t[260];
+      texto_de(a, n, t, sizeof t);
+      if (w) a_w_((u16 *)it->pszText, t, it->cchTextMax);
+      else { int k; char *d = it->pszText; for (k = 0; t[k] && k + 1 < it->cchTextMax; k++) d[k] = t[k]; d[k] = 0; }
+    }
+  }
+  if (it->mask & TVIF_IMAGE) it->iImage = n->img;
+  if (it->mask & TVIF_SELECTEDIMAGE) it->iSelectedImage = n->simg;
+  if (it->mask & TVIF_CHILDREN) it->cChildren = n->hijos == I_CALLBACK ? I_CALLBACK : (n->hijo ? 1 : n->hijos);
+  if (it->mask & TVIF_PARAM) it->lParam = n->lp;
+  if (it->mask & TVIF_STATE) it->state = n->estado & (it->stateMask ? it->stateMask : 0xFFFF);
+  return 1;
+}
+static NODO *ar_siguiente(ARBOL *a, NODO *n, u32 como)
+{
+  switch (como & 0xF) {
+  case TVGN_ROOT: return a->raiz.hijo;
+  case TVGN_NEXT: return n ? n->sig : NULL;
+  case TVGN_PREVIOUS: return n ? n->ant : NULL;
+  case TVGN_PARENT: return n && n->padre != &a->raiz ? n->padre : NULL;
+  case TVGN_CHILD: return n ? n->hijo : a->raiz.hijo;
+  case TVGN_FIRSTVISIBLE: return de_fila(a, a->arriba);
+  case TVGN_NEXTVISIBLE: return n && fila_de(a, n) >= 0 ? sig_visible(a, n) : NULL;
+  case TVGN_PREVIOUSVISIBLE: return n && fila_de(a, n) >= 0 ? ant_visible(a, n) : NULL;
+  case TVGN_DROPHILITE: return a->caliente;
+  case TVGN_CARET: return a->sel;
+  case TVGN_LASTVISIBLE: { NODO *p = a->raiz.hijo; if (!p) return NULL; while (p->sig) p = p->sig; return ultimo_visible_de(p); }
+  }
+  return NULL;
+}
+static void ordena(ARBOL *a, NODO *padre, TV_COMPARA f, u32 lp, int recursivo)
+{
+  NODO *lista = padre->hijo, *p, *q, *sig;
+  padre->hijo = NULL;
+  for (p = lista; p; p = sig) {                 /* por inserción, estable */
+    NODO *tras = NULL;
+    sig = p->sig;
+    for (q = padre->hijo; q; q = q->sig) {
+      int c = f ? f(q->lp, p->lp, lp) : ar_cmp(a, q, p);
+      if (c > 0) break;
+      tras = q;
+    }
+    p->ant = tras;
+    p->sig = tras ? tras->sig : padre->hijo;
+    if (p->sig) p->sig->ant = p;
+    if (tras) tras->sig = p; else padre->hijo = p;
+  }
+  if (recursivo) for (p = padre->hijo; p; p = p->sig) if (p->hijo) ordena(a, p, f, lp, 1);
+}
+static void ar_tecla(ARBOL *a, u32 vk)
+{
+  NODO *n = a->sel, *m = NULL;
+  int c = caben(a), k;
+  NMTVKEY t;
+  t.vk = (u16)vk; t.flags = 0;
+  if (ar_aviso(a, &t, TVN_KEYDOWN, TVN_KEYDOWN)) return;
+  if (!n) { if (a->raiz.hijo) ar_elige(a, a->raiz.hijo, TVC_BYKEYBOARD); return; }
+  switch (vk) {
+  case 0x26: m = ant_visible(a, n); break;                         /* arriba */
+  case 0x28: m = sig_visible(a, n); break;                         /* abajo */
+  case 0x24: m = a->raiz.hijo; break;                              /* Inicio */
+  case 0x23: m = ar_siguiente(a, NULL, TVGN_LASTVISIBLE); break;  /* Fin */
+  case 0x21: m = n; for (k = 1; k < c && ant_visible(a, m); k++) m = ant_visible(a, m); break;   /* Re Pág */
+  case 0x22: m = n; for (k = 1; k < c && sig_visible(a, m); k++) m = sig_visible(a, m); break;   /* Av Pág */
+  case 0x25:                                                       /* izquierda: plegar, o al padre */
+    if (desplegado(n) && n->hijo) ar_despliega(a, n, TVE_COLLAPSE, TVC_BYKEYBOARD);
+    else if (n->padre != &a->raiz) m = n->padre;
+    break;
+  case 0x27:                                                       /* derecha: desplegar, o al primer hijo */
+    if (!desplegado(n)) ar_despliega(a, n, TVE_EXPAND, TVC_BYKEYBOARD);
+    else m = n->hijo;
+    break;
+  case 0x6B: case 0xBB: ar_despliega(a, n, TVE_EXPAND, TVC_BYKEYBOARD); break;     /* + */
+  case 0x6D: case 0xBD: ar_despliega(a, n, TVE_COLLAPSE, TVC_BYKEYBOARD); break;   /* - */
+  case 0x0D: { NMHDR h; ar_aviso(a, &h, NM_RETURN, NM_RETURN); break; }
+  }
+  if (m) ar_elige(a, m, TVC_BYKEYBOARD);
+}
+static int WINAPI arbol_proc(HANDLE w, u32 m, u32 wp, u32 lp)
+{
+  ARBOL *a = ar(w);
+  if (m == WM_CREATE) {
+    a = pide(sizeof *a);
+    if (!a) return -1;
+    a->w = w; a->sangria = 19; a->fondo = a->letra = a->lineas = CLR_NONE;
+    SetWindowLongA(w, GWL_USERDATA, (int)a);
+    /* ¿avisos en Unicode? Lo que diga la madre (WM_NOTIFYFORMAT, NF_QUERY);
+     * si no dice nada, si su ventana lo es */
+    {
+      int r = SendMessageA(GetParent(w), WM_NOTIFYFORMAT, (u32)w, 3);
+      a->unicode = r == 2 ? 1 : r == 1 ? 0 : IsWindowUnicode(GetParent(w)) != 0;
+    }
+    ar_barra(a);
+    return 0;
+  }
+  if (!a) return DefWindowProcA(w, m, wp, lp);
+  switch (m) {
+  case WM_DESTROY:
+    ar_quita(a, &a->raiz, 1);
+    SetWindowLongA(w, GWL_USERDATA, 0);
+    suelta(a);
+    return 0;
+  case WM_NOTIFYFORMAT:
+    if (lp == 4) {                      /* NF_REQUERY */
+      int r = SendMessageA(GetParent(w), WM_NOTIFYFORMAT, (u32)w, 3);
+      a->unicode = r == 2 ? 1 : r == 1 ? 0 : IsWindowUnicode(GetParent(w)) != 0;
+    }
+    return a->unicode ? 2 : 1;
+  case CCM_SETUNICODEFORMAT: { int v = a->unicode; a->unicode = wp != 0; return v; }
+  case CCM_GETUNICODEFORMAT: return a->unicode;
+  case WM_SETFONT: a->fuente = (HANDLE)wp; if (lp) ar_pinta_ya(a); return 0;
+  case WM_GETFONT: return (int)a->fuente;
+  case WM_SIZE: ar_barra(a); return 0;
+  case WM_GETDLGCODE: return 0x81;      /* DLGC_WANTARROWS | DLGC_WANTCHARS */
+  case WM_SETFOCUS: case WM_KILLFOCUS: {
+    NMHDR h;
+    InvalidateRect(w, NULL, 1);
+    ar_aviso(a, &h, m == WM_SETFOCUS ? NM_SETFOCUS : NM_KILLFOCUS, m == WM_SETFOCUS ? NM_SETFOCUS : NM_KILLFOCUS);
+    return 0;
+  }
+  case WM_PAINT: ar_pinta(a); return 0;
+  case WM_KEYDOWN: ar_tecla(a, wp); return 0;
+  case WM_CHAR: return 0;
+  case WM_VSCROLL: {
+    int c = caben(a);
+    switch (wp & 0xFFFF) {
+    case 0: a->arriba--; break;
+    case 1: a->arriba++; break;
+    case 2: a->arriba -= c; break;
+    case 3: a->arriba += c; break;
+    case 4: case 5: a->arriba = (short)(wp >> 16); break;
+    case 6: a->arriba = 0; break;
+    case 7: a->arriba = filas(a); break;
+    }
+    ar_pinta_ya(a);
+    return 0;
+  }
+  case WM_MOUSEWHEEL:
+    a->arriba -= 3 * ((short)(wp >> 16)) / 120;
+    ar_pinta_ya(a);
+    return 0;
+  case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: case WM_RBUTTONDOWN: {
+    u32 fl; NODO *n = ar_toca(a, (short)(lp & 0xFFFF), (short)(lp >> 16), &fl);
+    NMHDR h;
+    if (GetFocus() != w) SetFocus(w);
+    if (m == WM_RBUTTONDOWN) { ar_aviso(a, &h, NM_RCLICK, NM_RCLICK); return 0; }
+    if (!n) return 0;
+    if (fl & TVHT_ONITEMBUTTON) { ar_despliega(a, n, TVE_TOGGLE, TVC_BYMOUSE); return 0; }
+    if (m == WM_LBUTTONDBLCLK) {
+      if (!ar_aviso(a, &h, NM_DBLCLK, NM_DBLCLK)) ar_despliega(a, n, TVE_TOGGLE, TVC_BYMOUSE);
+      return 0;
+    }
+    if (fl & (TVHT_ONITEMLABEL | TVHT_ONITEMICON | TVHT_ONITEMRIGHT | TVHT_ONITEMINDENT)) ar_elige(a, n, TVC_BYMOUSE);
+    ar_aviso(a, &h, NM_CLICK, NM_CLICK);
+    return 0;
+  }
+  case TVM_INSERTITEMA: return (int)ar_mete(a, (const TVINS *)lp, 0);
+  case TVM_INSERTITEMW: return (int)ar_mete(a, (const TVINS *)lp, 1);
+  case TVM_DELETEITEM: {
+    NODO *n = lp == 0 || lp == (u32)TVI_ROOT ? &a->raiz : nodo(a, (void *)lp);
+    if (!n) return 0;
+    ar_quita(a, n, 1);
+    ar_pinta_ya(a);
+    return 1;
+  }
+  case TVM_EXPAND: return ar_despliega(a, nodo(a, (void *)lp), wp, TVC_UNKNOWN);
+  case TVM_GETITEMRECT: {
+    RECT *r = (RECT *)lp;
+    NODO *n = r ? nodo(a, *(void **)r) : NULL;
+    return n ? ar_rect(a, n, wp != 0, r) : 0;
+  }
+  case TVM_GETCOUNT: return a->n;
+  case TVM_GETINDENT: return a->sangria;
+  case TVM_SETINDENT: a->sangria = (int)wp < 8 ? 8 : (int)wp > 100 ? 100 : (int)wp; ar_pinta_ya(a); return 1;
+  case TVM_GETIMAGELIST: return (int)(wp == 2 ? a->estados : a->imgs);
+  case TVM_SETIMAGELIST: {
+    LISTA *v = wp == 2 ? a->estados : a->imgs, *l = il((HANDLE)lp);
+    if (wp == 2) a->estados = l; else a->imgs = l;
+    ar_pinta_ya(a);
+    return (int)v;
+  }
+  case TVM_GETNEXTITEM: return (int)ar_siguiente(a, nodo(a, (void *)lp), wp);
+  case TVM_SELECTITEM: {
+    NODO *n = nodo(a, (void *)lp);
+    if ((wp & 0xF) == TVGN_CARET) return ar_elige(a, n, TVC_UNKNOWN);
+    if ((wp & 0xF) == TVGN_DROPHILITE) {
+      if (a->caliente) a->caliente->estado &= ~TVIS_DROPHILITED;
+      a->caliente = n;
+      if (n) n->estado |= TVIS_DROPHILITED;
+      InvalidateRect(w, NULL, 1);
+      return 1;
+    }
+    if ((wp & 0xF) == TVGN_FIRSTVISIBLE && n) { int f = fila_de(a, n); if (f >= 0) { a->arriba = f; ar_pinta_ya(a); } return f >= 0; }
+    return 0;
+  }
+  case TVM_GETITEMA: return ar_da(a, (TVITEM_ *)lp, 0);
+  case TVM_GETITEMW: return ar_da(a, (TVITEM_ *)lp, 1);
+  case TVM_SETITEMA: case TVM_SETITEMW: {
+    TVITEM_ *it = (TVITEM_ *)lp;
+    NODO *n = it ? nodo(a, it->hItem) : NULL;
+    if (!n) return 0;
+    pon_item(a, n, it, m == TVM_SETITEMW);
+    InvalidateRect(w, NULL, 1);
+    return 1;
+  }
+  case TVM_GETITEMSTATE: { NODO *n = nodo(a, (void *)wp); return n ? (int)(n->estado & lp) : 0; }
+  case TVM_EDITLABELA: case TVM_EDITLABELW: case TVM_GETEDITCONTROL: case TVM_CREATEDRAGIMAGE: case TVM_GETTOOLTIPS: case TVM_SETTOOLTIPS:
+    return 0;
+  case TVM_ENDEDITLABELNOW: case TVM_SETINSERTMARK: case TVM_SETSCROLLTIME: case TVM_GETSCROLLTIME: case TVM_SETINSERTMARKCOLOR:
+    return 0;
+  case TVM_GETISEARCHSTRINGA: case TVM_GETISEARCHSTRINGW: return 0;
+  case TVM_GETVISIBLECOUNT: return caben(a);
+  case TVM_HITTEST: {
+    TVHIT *t = (TVHIT *)lp;
+    if (!t) return 0;
+    t->hItem = ar_toca(a, t->pt.x, t->pt.y, &t->flags);
+    return (int)t->hItem;
+  }
+  case TVM_SORTCHILDREN: {
+    NODO *n = lp == 0 || lp == (u32)TVI_ROOT ? &a->raiz : nodo(a, (void *)lp);
+    if (!n) return 0;
+    ordena(a, n, NULL, 0, wp != 0);
+    ar_pinta_ya(a);
+    return 1;
+  }
+  case TVM_SORTCHILDRENCB: {
+    TVSORTCB_ *s = (TVSORTCB_ *)lp;
+    NODO *n = !s ? NULL : s->hParent == NULL || s->hParent == (void *)TVI_ROOT ? &a->raiz : nodo(a, s->hParent);
+    if (!n || !s->f) return 0;
+    ordena(a, n, s->f, s->lp, wp != 0);
+    ar_pinta_ya(a);
+    return 1;
+  }
+  case TVM_ENSUREVISIBLE: { NODO *n = nodo(a, (void *)lp); if (!n) return 0; ar_ve(a, n); return 1; }
+  case TVM_SETITEMHEIGHT: { int v = ar_alto(a); a->alto_fijo = (int)wp == -1 ? 0 : (int)wp; ar_pinta_ya(a); return v; }
+  case TVM_GETITEMHEIGHT: return ar_alto(a);
+  case TVM_SETBKCOLOR: { u32 v = a->fondo; a->fondo = lp; InvalidateRect(w, NULL, 1); return v == CLR_NONE ? -1 : (int)v; }
+  case TVM_GETBKCOLOR: return a->fondo == CLR_NONE ? -1 : (int)a->fondo;
+  case TVM_SETTEXTCOLOR: { u32 v = a->letra; a->letra = lp; InvalidateRect(w, NULL, 1); return v == CLR_NONE ? -1 : (int)v; }
+  case TVM_GETTEXTCOLOR: return a->letra == CLR_NONE ? -1 : (int)a->letra;
+  case TVM_SETLINECOLOR: { u32 v = a->lineas; a->lineas = lp; InvalidateRect(w, NULL, 1); return (int)v; }
+  case TVM_GETLINECOLOR: return (int)a->lineas;
+  case TVM_SETEXTENDEDSTYLE: case TVM_GETEXTENDEDSTYLE: return 0;
+  case WM_STYLECHANGED: ar_pinta_ya(a); return 0;
+  }
+  return DefWindowProcA(w, m, wp, lp);
+}
+
 /* ---- inicio ---- */
 static HANDLE yo;
 static int hechas;
@@ -1400,6 +2230,7 @@ static void registra_todas(void)
   registra("msctls_statusbar32", sb_proc);
   registra("SysTabControl32", tab_proc);
   registra("msctls_progress32", pb_proc);
+  registra("SysTreeView32", arbol_proc);       /* (0.8.25) */
 }
 void WINAPI InitCommonControls(void) { registra_todas(); }
 int WINAPI InitCommonControlsEx(const void *p) { registra_todas(); return 1; }

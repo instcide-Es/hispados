@@ -96,6 +96,8 @@ hacer inole -i OLEAUT32.dll:SafeArrayCreate,SafeArrayCreateVector,SafeArrayDestr
 hacer usu32 -i ADVAPI32.dll:GetUserNameA,RegCreateKeyExA,RegSetValueExA,RegCloseKey -i SHELL32.dll:SHGetFolderPathA
 # (0.8.25) TECLAS: Alt Gr en un EDIT de Unicode, uno de ANSI y un RichEdit
 hacer teclas -i USER32.dll:SendMessageW,GetMessageW,DispatchMessageW,GetWindowTextW,GetWindowTextA,RegisterClassW,CreateWindowExW,DefWindowProcW
+# (0.8.25) ARBOL: el árbol de COMCTL32 (SysTreeView32) con las unidades y carpetas de verdad
+hacer arbol -i USER32.dll:SendMessageW,GetMessageW,DispatchMessageW,RegisterClassW,CreateWindowExW,DefWindowProcW -l build/COMCTL32.DLL
 # y el juego de mentira con las mismas importaciones (WIN32 COMPRUEBA: «está todo»)
 python3 -I tests/juegos/hlanto.py "$SAL/HLANTO" $O/hlanto > /dev/null
 # (HL) el «juego de mentira» de 1999: el .EXE y VGUI.DLL en la raíz, las del mod en sus subcarpetas
