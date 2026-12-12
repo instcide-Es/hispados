@@ -761,6 +761,16 @@ módulo Controles
     ; solo (el del campo con el foco) ----
     público variable cursor: nat32
     variable cursor_de: nat32                   ; el campo del cursor (si cambia el foco, al final)
+    ; (SELECCIÓN) lo elegido del campo con el foco: de sel_ancla al cursor (-1:
+    ; nada). Mayús y las flechas, Inicio o Fin lo eligen; Ctrl+A, todo; Ctrl+C
+    ; y Ctrl+X lo copian (y lo cortan) al portapapeles del sistema (el de los
+    ; programas de Windows también); Ctrl+V, Supr, Retroceso o una letra lo
+    ; sustituyen. Con el ratón: campo_ratón (dos clics, la palabra; tres, todo)
+    público variable sel_ancla: ent32 = -1
+    variable campo_oculto: bool                 ; el del foco es de contraseña: no se copia
+    variable campo_ini: ent32                   ; la primera letra que se ve del campo del foco
+    constante CTRL_A = 1
+    constante CTRL_X = 24
 
     público función alto_caja(): ent32
         devolver LT + 12 * E
@@ -799,13 +809,21 @@ módulo Controles
         si id = foco y cursor_de <> id entonces
             cursor_de := id
             cursor := nat32(n)
+            sel_ancla := -1                     ; (SELECCIÓN)
         fin
         si id = foco y cursor > nat32(n) entonces cursor := nat32(n) fin
+        si id = foco y sel_ancla > n entonces sel_ancla := n fin
+        si id = foco entonces campo_oculto := oculto fin
         ; lo que se ve: si no cabe, hasta el cursor (por lo que mide cada letra)
         cabe := an - 6 * E - LA
         ini := 0
         si id = foco entonces
             mientras ini < ent32(cursor) y ancho_ne(p + nat32(ini), nat32(ent32(cursor) - ini), M, falso) > cabe hacer ini := ini + 1 fin
+        fin
+        si id = foco entonces campo_ini := ini fin
+        si id = foco y no solo_ver y sel_ancla >= 0 y sel_ancla <> ent32(cursor) entonces
+            ; (SELECCIÓN) lo elegido: fondo azul claro con su borde azul (no solo el color)
+            pinta_elegido(x + 3 * E, yy, al, p, ini, n, cabe)
         fin
         texto_ne(x + 3 * E, yy + 6 * E, p + nat32(ini), caben_ne(p + nat32(ini), nat32(n - ini), cabe, M, falso), C_TINTA, M, falso)
         si id = foco y no solo_ver entonces
@@ -856,11 +874,7 @@ módulo Controles
     ; (CLAVES, 0.8.17) una tecla en una casilla de contraseña: Ctrl+V pega
     ; (la primera línea del portapapeles); lo demás, como campo_tecla
     público función clave_tecla(t: puntero a byte, cabe: nat32, c: nat32): bool
-        si c = CTRL_V entonces
-            pega(t, cabe, cursor)
-            devolver cierto
-        fin
-        devolver campo_tecla(t, cabe, c)
+        devolver campo_tecla(t, cabe, c)       ; (SELECCIÓN) Ctrl+V, allí (y lo elegido de una contraseña no se copia)
     fin
 
     ; lo mismo, con el rótulo a la izquierda (en «an_rótulo» puntos): ocupa
@@ -870,12 +884,156 @@ módulo Controles
         devolver campo_de(id, x + an_rótulo, yy, an - an_rótulo, "", t, falso, solo_ver)
     fin
 
+    ; (SELECCIÓN) el fondo de lo elegido (de las letras que se ven, desde «ini»)
+    función pinta_elegido(x0: ent32, yy: ent32, al: ent32, p: puntero a byte, ini: ent32, n: ent32, cabe: ent32)
+        variable a, b, xa, xb: ent32
+        a := sel_ancla
+        b := ent32(cursor)
+        si a > b entonces
+            a := ent32(cursor)
+            b := sel_ancla
+        fin
+        si a < ini entonces a := ini fin
+        si b > n entonces b := n fin
+        si b <= a entonces devolver fin
+        xa := x0 + ancho_ne(p + nat32(ini), nat32(a - ini), M, falso)
+        xb := x0 + ancho_ne(p + nat32(ini), nat32(b - ini), M, falso)
+        si xb > x0 + cabe entonces xb := x0 + cabe fin
+        si xb <= xa entonces devolver fin
+        caja(xa - 1, yy + 3 * E, xb - xa + 2, al - 6 * E, C_AZUL)
+        caja(xa, yy + 3 * E + 1, xb - xa, al - 6 * E - 2, 0xBFDBFE)
+    fin
+
+    ; (SELECCIÓN) ¿hay algo elegido? (y dónde: de «a» a «b», sin el «b»)
+    función hay_elegido(n: nat32, ref a: nat32, ref b: nat32): bool
+        si sel_ancla < 0 entonces devolver falso fin
+        si nat32(sel_ancla) > n entonces sel_ancla := ent32(n) fin
+        si nat32(sel_ancla) = cursor entonces devolver falso fin
+        a := nat32(sel_ancla)
+        b := cursor
+        si a > b entonces
+            a := cursor
+            b := nat32(sel_ancla)
+        fin
+        devolver cierto
+    fin
+
+    ; (SELECCIÓN) quita lo elegido de t (el cursor, donde empezaba)
+    función quita_elegido(t: puntero a byte, n: nat32)
+        variable a, b, i: nat32
+        si no hay_elegido(n, a, b) entonces
+            sel_ancla := -1
+            devolver
+        fin
+        i := a
+        mientras b + (i - a) <= n hacer
+            t[i] := t[b + (i - a)]
+            i := i + 1
+        fin
+        cursor := a
+        sel_ancla := -1
+    fin
+
+    ; (SELECCIÓN) todo lo del campo con el foco, elegido (como Ctrl+A)
+    público función campo_elige_todo(t: puntero a byte)
+        cursor_de := foco
+        sel_ancla := 0
+        cursor := longitud(t)
+    fin
+
+    ; (SELECCIÓN) un clic en el campo id (ya con el foco), en x: el cursor ahí
+    ; (con Mayús, elige hasta ahí); dos clics, la palabra; tres, todo
+    público función campo_ratón(id: nat32, t: puntero a byte, x: ent32, veces_: nat32, mayús: bool)
+        variable i, n, k, a, b: ent32
+        i := índice(id)
+        si i < 0 entonces devolver fin
+        n := ent32(longitud(t))
+        si veces_ >= 3 entonces
+            campo_elige_todo(t)
+            devolver
+        fin
+        ; la letra del punto: lo que se ve empieza en campo_ini (si era el del cursor)
+        si cursor_de <> id entonces campo_ini := 0 fin
+        si campo_ini > n entonces campo_ini := 0 fin
+        k := campo_ini
+        mientras k < n y ctl[i].x + 3 * E + ancho_ne(t + nat32(campo_ini), nat32(k - campo_ini + 1), M, falso) - ancho_ne(t + nat32(k), 1, M, falso) div 2 <= x hacer k := k + 1 fin
+        si cursor_de <> id entonces
+            cursor_de := id
+            sel_ancla := -1
+        fin
+        si veces_ = 2 entonces
+            ; la palabra (lo que hay entre espacios, barras o puntos)
+            a := k
+            mientras a > 0 y no separa(t[a - 1]) hacer a := a - 1 fin
+            b := k
+            mientras b < n y no separa(t[b]) hacer b := b + 1 fin
+            sel_ancla := a
+            cursor := nat32(b)
+            devolver
+        fin
+        si mayús entonces
+            si sel_ancla < 0 entonces sel_ancla := ent32(cursor) fin
+        sino
+            sel_ancla := -1
+        fin
+        cursor := nat32(k)
+    fin
+
+    función separa(c: byte): bool
+        devolver c = ' ' o c = '\\' o c = '/' o c = '.' o c = ':' o c = ','
+    fin
+
     ; una tecla en un campo (t: lo escrito; caben «cabe» octetos con el 0).
-    ; Da cierto si la ha usado (letras, Retroceso, Supr, flechas, Inicio, Fin)
+    ; Da cierto si la ha usado (letras, Retroceso, Supr, flechas, Inicio, Fin;
+    ; (SELECCIÓN) con Mayús, las flechas, Inicio y Fin eligen; Ctrl+A, todo;
+    ; Ctrl+C y Ctrl+X, si hay algo elegido; Ctrl+V pega)
     público función campo_tecla(t: puntero a byte, cabe: nat32, c: nat32): bool
-        variable n, i: nat32
+        variable n, i, a, b: nat32
         n := longitud(t)
         si cursor > n entonces cursor := n fin
+        ; (SELECCIÓN)
+        si c = TECLA_IZQUIERDA o c = TECLA_DERECHA o c = TECLA_INICIO o c = TECLA_FIN entonces
+            si mods_tecla yb MOD_MAYÚS <> 0 entonces
+                si sel_ancla < 0 entonces sel_ancla := ent32(cursor) fin
+            sino si hay_elegido(n, a, b) entonces
+                ; sin Mayús, con algo elegido: las flechas van a su principio o a su final
+                sel_ancla := -1
+                si c = TECLA_IZQUIERDA entonces
+                    cursor := a
+                    devolver cierto
+                fin
+                si c = TECLA_DERECHA entonces
+                    cursor := b
+                    devolver cierto
+                fin
+            sino
+                sel_ancla := -1
+            fin
+        fin
+        si c = CTRL_A entonces
+            sel_ancla := 0
+            cursor := n
+            devolver cierto
+        fin
+        si c = CTRL_C o c = CTRL_X entonces
+            si no hay_elegido(n, a, b) entonces devolver falso fin
+            si no campo_oculto entonces al_portapapeles(t + a, b - a) fin
+            si c = CTRL_X entonces quita_elegido(t, n) fin
+            devolver cierto
+        fin
+        si c = CTRL_V entonces
+            quita_elegido(t, n)
+            pega(t, cabe, cursor)
+            devolver cierto
+        fin
+        si (c = 8 o c = TECLA_SUPR) y hay_elegido(n, a, b) entonces
+            quita_elegido(t, n)
+            devolver cierto
+        fin
+        si c >= ' ' y c < 0x100 y c <> 127 y hay_elegido(n, a, b) entonces
+            quita_elegido(t, n)
+            n := longitud(t)
+        fin
         si c = 8 entonces
             si cursor > 0 entonces
                 para i desde cursor - 1 hasta n - 1 hacer t[i] := t[i + 1] fin
@@ -1600,6 +1758,7 @@ módulo Controles
         marcado: bool                           ; elegido, con g.varios (se ve como el elegido)
         grupo: nat32                            ; va antes el de grupo menor (las carpetas antes que los archivos)
         clave: nat32                            ; el número por el que se ordena la columna g.col_clave (el tamaño, la fecha)
+        rango: nat32                            ; (ICONOS-EXE) el grupo de la columna g.col_tipo (los programas, los documentos...)
     fin
     público tipo Rejilla = estructura
         r: puntero a Renglón                     ; los renglones
@@ -1624,6 +1783,7 @@ módulo Controles
         con_iconos: bool                        ; los renglones llevan su icono (Renglón.icono)
         varios: bool                            ; se eligen varios (Renglón.marcado); «sel» es donde está el cursor
         col_clave, col_clave2: ent32            ; las columnas que se ordenan por Renglón.clave (y .id2); -1: ninguna
+        col_tipo: ent32                         ; (ICONOS-EXE) la que se ordena por Renglón.rango y, dentro, por la primera (el nombre); -1: ninguna
         suelta: bool                            ; (RUEDA) desplazada con la rueda: lo que se ve ya no sigue a la elegida
     fin
 
@@ -1650,6 +1810,7 @@ módulo Controles
         g.varios := falso
         g.col_clave := -1
         g.col_clave2 := -1
+        g.col_tipo := -1
         rejilla_vaciar(g)
         devolver cierto
     fin
@@ -1691,6 +1852,7 @@ módulo Controles
         g.r[k].marcado := falso
         g.r[k].grupo := 0
         g.r[k].clave := 0
+        g.r[k].rango := 0
         para c desde 0 hasta MAX_COLS - 1 hacer g.r[k].celdas[c][0] := 0 fin
         g.medido_m := 0
         g.n := g.n + 1
@@ -1767,6 +1929,19 @@ módulo Controles
         variable r: ent32
         ; (explorador) el grupo, siempre antes; y las columnas de número
         si g.r[a].grupo <> g.r[b].grupo entonces devolver g.r[a].grupo < g.r[b].grupo fin
+        si g.col_tipo >= 0 y g.orden_col = g.col_tipo entonces
+            ; (ICONOS-EXE) por grupos (en el explorador: los programas, los documentos, las
+            ; imágenes...) y, dentro de cada uno, por la primera columna (el nombre)
+            si g.r[a].rango <> g.r[b].rango entonces
+                si g.orden_baja entonces devolver g.r[a].rango > g.r[b].rango fin
+                devolver g.r[a].rango < g.r[b].rango
+            fin
+            ta := dirección(g.r[a].celdas[0][0])
+            tb := dirección(g.r[b].celdas[0][0])
+            i := 0
+            mientras ta[i] <> 0 y llana(ta[i]) = llana(tb[i]) hacer i := i + 1 fin
+            devolver ent32(llana(ta[i])) - ent32(llana(tb[i])) < 0
+        fin
         si g.orden_col = g.col_clave o g.orden_col = g.col_clave2 entonces
             na := g.r[a].clave
             nb := g.r[b].clave

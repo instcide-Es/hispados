@@ -796,9 +796,24 @@ módulo Llamadas
 
     ; el suceso siguiente de la ventana (una tecla, el ratón, cerrar...):
     ; cierto si lo hay. Con «espera», se queda hasta que llegue uno.
+    ; (SELECCIÓN) las teclas de cambio (MOD_...) de la última tecla que ha
+    ; llegado (por suceso o suceso_con_hora): los campos de texto
+    ; (Controles.campo_tecla) eligen con Mayús y las flechas
+    público variable mods_tecla: nat32
+
+    función apunta_mods(ref s: Suceso)
+        si s.clase = EV_TECLA entonces
+            mods_tecla := s.c yb (MOD_MAYÚS ob MOD_CONTROL ob MOD_ALT)
+            si s.b yb TECLA_CON_MAYÚS <> 0 entonces mods_tecla := mods_tecla ob MOD_MAYÚS fin
+        fin
+    fin
+
     público función suceso(v: nat32, ref s: Suceso, espera: bool): bool
-        si espera entonces devolver llamada(35, v, nat32(dirección(s)), 1) = 1 fin
-        devolver llamada(35, v, nat32(dirección(s)), 0) = 1
+        variable r: nat32
+        si espera entonces r := llamada(35, v, nat32(dirección(s)), 1) sino r := llamada(35, v, nat32(dirección(s)), 0) fin
+        si r <> 1 entonces devolver falso fin
+        apunta_mods(s)
+        devolver cierto
     fin
 
     ; (MULTIMEDIA) lo mismo y, en «hora», cuándo pasó (µs desde el arranque,
@@ -814,6 +829,7 @@ módulo Llamadas
         s.b := d[2]
         s.c := d[3]
         hora := d[4]
+        apunta_mods(s)                          ; (SELECCIÓN)
         devolver cierto
     fin
 

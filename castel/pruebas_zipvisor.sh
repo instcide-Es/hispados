@@ -77,7 +77,8 @@ mcopy -i $Y/g.img $Y/BIN/COMPRIM.BIN $Y/LINUX.ZIP $Y/ZC.ZIP ::
 # (0.8.7) en C:\ está también AZAR.SEM (la semilla del azar, USUARIOS): LINUX.ZIP, en la cuarta fila;
 # (LETRAS-FUERA) y LETRAS.HLS (las letras del modo tableta, de disco.sh), que va
 # delante: LINUX.ZIP es el segundo de la cuarta fila (el primero es LETRAS.HLS)
-SES=(":pausa 2" ":doble 60 40" ":pausa 3" ":doble 330 160" ":pausa 2" ":doble 356 390" ":pausa 3" ":raton 790 590" ":captura z1"
+# (ICONOS-EXE) Mi equipo ordena de siempre por tipo (los programas delante): por el nombre, como antes
+SES=(":pausa 2" ":doble 60 40" ":pausa 3" ":doble 330 160" ":pausa 2" ":tecla alt-v" ":tecla down down down down down ret" ":pausa 2" ":doble 356 390" ":pausa 3" ":raton 790 590" ":captura z1"
  ":doble 100 181" ":pausa 1" ":raton 790 590" ":captura z2" ":tecla backspace" ":pausa 1"
  ":clic 108 94" ":pausa 1" ":captura z3" ":tecla ret" ":pausa 3" ":captura z4" ":tecla esc" ":pausa 1"
  ":clic 120 201" ":clic 490 94" ":pausa 1" ":captura z5" ":tecla ret" ":pausa 3"

@@ -3132,7 +3132,9 @@ API(BOOL) SetCaretBlinkTime(u32 t) { (void)t; return TRUE; }
  *  El portapapeles (el del sistema: la llamada 40; solo texto)
  * ------------------------------------------------------------------------- */
 static int pp_abierto;
-static HGLOBAL pp_dato;
+static HGLOBAL pp_dato, pp_dato_w;         /* (ICONOS-EXE) lo de CF_TEXT y lo de CF_UNICODETEXT */
+u16 a_uni(u8 c);
+u8 de_uni(u16 w);
 static HWND pp_dueno;
 API(BOOL) OpenClipboard(HWND h) { pp_abierto = 1; pp_dueno = h; return TRUE; }
 API(BOOL) CloseClipboard(void) { pp_abierto = 0; return TRUE; }
@@ -3150,6 +3152,21 @@ API(HANDLE) SetClipboardData(u32 f, HANDLE h)
 		sys_portapapeles(0, b, o);
 		m_soltar(b);
 		pp_cambios_propios++;
+	} else if (f == 13 && h) {               /* (ICONOS-EXE) CF_UNICODETEXT: a la 1252 y a la 437 */
+		const WCHAR *t = h;
+		u32 n = 0, k, o = 0;
+		char *b;
+		while (t[n] && n < (1u << 24))
+			n++;
+		b = m_pedir(n + 1);
+		if (b) {
+			for (k = 0; k < n; k++)
+				if (t[k] != '\r')
+					b[o++] = a437c(de_uni(t[k]));
+			sys_portapapeles(0, b, o);
+			m_soltar(b);
+			pp_cambios_propios++;
+		}
 	}
 	return h;
 }
@@ -3157,7 +3174,7 @@ API(HANDLE) GetClipboardData(u32 f)
 {
 	u32 n, k, o = 0;
 	char *b, *t;
-	if (f != 1 && f != 7)
+	if (f != 1 && f != 7 && f != 13)
 		return 0;
 	n = sys_portapapeles(2, 0, 0);
 	if (ES_ERROR(n) || !n)
@@ -3167,6 +3184,24 @@ API(HANDLE) GetClipboardData(u32 f)
 	if (ES_ERROR(n)) {
 		m_soltar(b);
 		return 0;
+	}
+	if (f == 13) {
+		/* (ICONOS-EXE) CF_UNICODETEXT: lo del sistema (la 437), en UTF-16, con CR LF */
+		WCHAR *w;
+		m_soltar(pp_dato_w);
+		pp_dato_w = w = m_pedir((n * 2 + 1) * sizeof(WCHAR));
+		if (!w) {
+			m_soltar(b);
+			return 0;
+		}
+		for (k = 0; k < n; k++) {
+			if (b[k] == '\n' && (!k || b[k - 1] != '\r'))
+				w[o++] = '\r';
+			w[o++] = a_uni(a1252c((u8)b[k]));
+		}
+		w[o] = 0;
+		m_soltar(b);
+		return pp_dato_w;
 	}
 	m_soltar(pp_dato);
 	pp_dato = t = m_pedir(n * 2 + 1);
@@ -3182,13 +3217,14 @@ API(HANDLE) GetClipboardData(u32 f)
 API(BOOL) IsClipboardFormatAvailable(u32 f)
 {
 	u32 n;
-	if (f != 1 && f != 7)
+	if (f != 1 && f != 7 && f != 13)
 		return FALSE;
 	n = sys_portapapeles(2, 0, 0);
 	return !ES_ERROR(n) && n > 0;
 }
-API(i32) CountClipboardFormats(void) { return IsClipboardFormatAvailable(1) ? 2 : 0; }
-API(u32) EnumClipboardFormats(u32 f) { if (!IsClipboardFormatAvailable(1)) return 0; return f == 0 ? 1 : f == 1 ? 7 : 0; }
+/* (ICONOS-EXE) los tres: CF_TEXT, CF_OEMTEXT y CF_UNICODETEXT (como Windows, que convierte solo) */
+API(i32) CountClipboardFormats(void) { return IsClipboardFormatAvailable(1) ? 3 : 0; }
+API(u32) EnumClipboardFormats(u32 f) { if (!IsClipboardFormatAvailable(1)) return 0; return f == 0 ? 1 : f == 1 ? 7 : f == 7 ? 13 : 0; }
 API(u32) RegisterClipboardFormatA(const char *n) { return 0xC000 + (AddAtomA(n) & 0x3FFF); }
 API(HWND) GetClipboardOwner(void) { return pp_dueno; }
 API(HWND) SetClipboardViewer(HWND h) { (void)h; return 0; }

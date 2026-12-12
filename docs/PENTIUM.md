@@ -2243,6 +2243,55 @@ borra). El explorador lo lanza para cada imagen que se ve, de una en una y
 sin esperar (sigue respondiendo mientras), y guarda hasta 120 en su
 memoria. Sin `MINIAT.BIN`, o sin sitio, el icono de imagen.
 
+**Los iconos de los programas** (ICONOS-EXE, equipo 0.9.16): un `.EXE`,
+`.DLL`, `.SCR`, `.CPL`, `.OCX` de Windows que trae su icono en los recursos
+(`RT_GROUP_ICON` y `RT_ICON`) sale con **el suyo**, como en Windows, y un
+`.ICO`, con su dibujo: el de 32 x 32 en los iconos y el de 16 x 16 en la
+lista y los detalles (la imagen más cercana, mejor de más que de menos;
+BMP de 1, 4, 8, 24 y 32 bits, con su máscara o su canal alfa, o PNG hasta
+256 x 256). Los lee **`MINIAT /ICONOS LISTA SALIDA`** (`miniat/icono_pe.c`,
+en C portable): de hasta 48 de una vez, sin parar la ventana (como las
+miniaturas), y en otra tarea: un archivo roto o hecho a mala idea no tumba
+el explorador (y el lector, además, no se fía de nada: lee a trozos, como
+mucho 1 MB por imagen, mira cada desplazamiento restando, recorre el árbol
+de recursos a tres niveles fijos; la prueba lo pasa con ASan y miles de
+cambios al azar). Lo leído se recuerda por la ruta, la fecha y el tamaño
+(192 iconos, 512 archivos): una carpeta con muchos, la segunda vez, al
+momento. La salida: «HPIX», cuántos y, de cada uno, su estado (0 el suyo,
+1 Windows sin icono, 2 MS-DOS, 3 Windows 3.x, 4 nada) y sus 32 x 32 y 16
+x 16 puntos 0xAARRGGBB; para los iconos, `Iconos.IC_PROPIO + hueco`.
+Si no trae icono, el de **su clase, cada una con su forma** (no solo el
+color): los de Hispa (`.BIN`, `.HVP`), la ventanita verde con el triángulo
+de «arrancar»; los de Windows, **dos ventanas** una encima de otra; los de
+**MS-DOS** (un `.EXE` sin PE, los `.COM` y los `.BAT`), una ventana de
+esquinas rectas con la **pantalla negra y «C>_»**; los paquetes (`.HPQ`),
+la caja. En Detalles, el tipo en palabras: «Programa Windows», «Programa
+MS-DOS», «Programa Win 3.x», «Programa de Hispa», «Salvapantallas»... El
+dock, el tapiz y el menú Inicio ponen los de clase (el suyo, de momento,
+solo Mi equipo).
+
+**El orden** (ICONOS-EXE): de siempre, **por tipo**: las carpetas, luego
+**los programas** (de Hispa, de Windows, de MS-DOS, los `.BAT` y los
+paquetes) y luego lo demás por grupos (documentos, imágenes, música,
+vídeo, comprimidos, imágenes de disco, lo demás), cada grupo por el
+nombre. Ver › «Ordenar por el nombre / el tamaño / el tipo / la fecha» (con
+la marca del que está; otra vez, al revés) o un clic en el rótulo de
+Detalles lo cambian, y **se recuerda** para todas las carpetas en
+`\USUARIOS\<usuario>\EQUIPO.INI` (`orden=tipo|nombre|tamano|fecha`,
+`baja=si|no`).
+
+**Elegir texto** (SELECCIÓN, en `controles.cas`: vale para los campos de
+todos los programas): **Mayús** con las flechas, Inicio o Fin elige;
+**Ctrl+A**, todo; **Ctrl+C** y **Ctrl+X** copian (y cortan) lo elegido al
+portapapeles del sistema (no el de una contraseña); **Ctrl+V**, Supr,
+Retroceso o una letra lo sustituyen; con el ratón, un clic pone el cursor,
+Mayús y un clic eligen hasta ahí, **dos clics** la palabra y **tres**,
+todo. Lo elegido, sobre azul claro **con su borde** (no solo el color). En
+la dirección de Mi equipo, como en Windows: F4, Ctrl+L, el primer clic y
+el doble eligen **la ruta entera** (para copiarla y pegarla, por ejemplo,
+en la carpeta de un instalador de Windows: el portapapeles es el mismo, y
+Win32 lo da por `CF_TEXT`, `CF_OEMTEXT` y `CF_UNICODETEXT`).
+
 **Las unidades que van y vienen**: con `EV_UNIDADES` (una memoria USB que
 se enchufa o se quita, un CD que se mete o se saca, una imagen que se
 monta o se desmonta: `MEDIO_CD`, el 4, y `MEDIO_IMAGEN`, el 5, con el icono
