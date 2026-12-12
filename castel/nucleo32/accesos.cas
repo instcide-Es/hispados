@@ -242,13 +242,18 @@ módulo Accesos
     fin
 
     función lee_carpeta(carpeta: puntero a byte, del_usuario: bool)
-        variable m, r, n: nat32
+        variable m, r, n, vistas: nat32
         variable e: Entrada
         variable nombre: arreglo [16] de byte
         m := abrir_archivo(del_sistema, carpeta, PARA_LEER)
         si m >= PRIMER_ERROR entonces devolver fin
         r := leer_entrada(m, dirección(e))
-        mientras r = 1 y n_accesos < MAX_ACCESOS hacer
+        vistas := 0
+        ; (AUDITORÍA 0.8.25) en la del usuario, como mucho 512 entradas: con miles
+        ; de archivos (los escribe cualquier programa suyo) el menú tardaba cada
+        ; vez que se abría
+        mientras r = 1 y n_accesos < MAX_ACCESOS y (no del_usuario o vistas < 512) hacer
+            vistas := vistas + 1
             n := 0
             mientras e.nombre[n] <> 0 y n < 12 hacer
                 nombre[n] := e.nombre[n]

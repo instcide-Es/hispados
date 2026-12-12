@@ -1538,6 +1538,15 @@ int dc_lee(Dc *d, i32 x, i32 y, u32 *v)
 	*v = d->s->bpp == 32 ? ((u32 *)fila(d->s, b))[a] : color_de(d->s, leer(d->s, a, b));
 	return 1;
 }
+/* (AUDITORÍA 0.8.25) la superficie, en las coordenadas lógicas del DC
+ * (x0, y0 incluidas; x1, y1 no): para no recorrer lo que cae fuera */
+void dc_limites(Dc *d, i32 *x0, i32 *y0, i32 *x1, i32 *y1)
+{
+	i32 ox = sx(d, 0), oy = sy(d, 0);
+	*x0 = -ox; *y0 = -oy;
+	*x1 = d->s ? d->s->an - ox : *x0;
+	*y1 = d->s ? d->s->al - oy : *y0;
+}
 int dc_pon(Dc *d, const Region *c, i32 x, i32 y, u32 v)
 {
 	i32 a = sx(d, x), b = sy(d, y);

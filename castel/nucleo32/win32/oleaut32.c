@@ -586,7 +586,10 @@ static int lee_double(const WCHAR *s, double *r)
 		s++;
 		if (*s == '-' || *s == '+') exneg = *s++ == '-';
 		if (*s < '0' || *s > '9') return 0;
-		while (*s >= '0' && *s <= '9') ex = ex * 10 + (*s++ - '0');
+		/* (AUDITORÍA 0.8.25) «1e999999999»: mil millones de vueltas (y el int
+		 * se salía); pasado de 400 ya es infinito (o cero) */
+		while (*s >= '0' && *s <= '9') { if (ex < 100000) ex = ex * 10 + (*s - '0'); s++; }
+		if (ex > 400) ex = 400;
 		while (ex--) v = exneg ? v / 10 : v * 10;
 	}
 	while (*s == ' ' || *s == '\t') s++;

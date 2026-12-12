@@ -70,6 +70,12 @@ int main(void)
 	dice(!SafeArrayCreate(VT_VARIANT, 3, b), "sa: 4096 x 4096 x 4096 de VARIANT: nulo");
 	a = SafeArrayCreateVector(VT_UI1, 0, 0);
 	dice(a && !SafeArrayDestroy(a), "sa: un vector vacío");
+	/* (informativo) un número con un exponente enorme: al momento (antes, mil millones de vueltas) */
+	{
+		static const WCHAR t[] = { '1', 'e', '9', '9', '9', '9', '9', '9', '9', '9', '9', 0 }, t2[] = { '2', ',', '5', 'e', '2', 0 };
+		double r = 0, r2 = 0;
+		dice(lee_double(t, &r) && r > 1e300 && lee_double(t2, &r2) && r2 == 250.0, "sa: (informativo) «1e999999999» al momento (infinito) y «2,5e2» = 250");
+	}
 	/* al azar */
 	srand(8);
 	for (k = 0; k < 20000; k++) {

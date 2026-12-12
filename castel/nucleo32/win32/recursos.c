@@ -703,6 +703,8 @@ API(i32) DrawTextExA(HDC h, char *t, i32 n, RECT *r, u32 f, void *p)
 			SIZE e;
 			GetTextExtentPoint32A(h, "...", 3, &e);
 			c = m_pedir(n + 4);
+			if (!c)
+				goto sin_puntos;            /* (AUDITORÍA 0.8.25) sin memoria: el texto tal cual */
 			for (k = n; k > 0; k--) {
 				GetTextExtentPoint32A(h, t, k, &s);
 				if (s.cx + e.cx <= an)
@@ -717,6 +719,7 @@ API(i32) DrawTextExA(HDC h, char *t, i32 n, RECT *r, u32 f, void *p)
 			goto fin;
 		}
 	}
+sin_puntos:
 	res = DrawTextA(h, t, n, &rr, f & ~(0x8000 | 0x4000 | 0x40000 | 0x10000));
 fin:
 	if (f & 0x400) {                         /* DT_CALCRECT: lo que mide, con los márgenes */

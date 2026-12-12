@@ -154,7 +154,7 @@ static void de_rtf(const u8 *s, u32 n, Buf *b)
 			else if (!strcmp(pal, "rquote")) mete(b, (char)0x92);
 			else if (!strcmp(pal, "ldblquote")) mete(b, (char)0x93);
 			else if (!strcmp(pal, "rdblquote")) mete(b, (char)0x94);
-			else if (!strcmp(pal, "uc")) uc = hay_num ? num : 1;
+			else if (!strcmp(pal, "uc")) uc = hay_num && num >= 0 && num <= 16 ? num : 1;   /* (AUDITORÍA 0.8.25) \uc-5 o enorme: 1 */
 			else if (!strcmp(pal, "u")) {           /* \uN y luego uc letras de sustituto */
 				u16 w = (u16)(num < 0 ? num + 65536 : num);
 				mete(b, (char)de_uni(w));
@@ -195,6 +195,8 @@ static LRESULT entra(HWND h, Wnd *w, u32 fl, EDITSTREAM *es)
 		es->error = es->f(es->cookie, trozo, sizeof trozo, &hecho);
 		if (es->error || hecho <= 0)
 			break;
+		if (hecho > (i32)sizeof trozo)
+			hecho = sizeof trozo;           /* (AUDITORÍA 0.8.25) dice más de lo que cabe: no se lee de más */
 		for (k = 0; k < (u32)hecho; k++)
 			mete(&crudo, (char)trozo[k]);
 	}

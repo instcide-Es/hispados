@@ -25,6 +25,7 @@ Dc *dc(HDC h);
 const Region *dc_clip(Dc *d);
 int dc_lee(Dc *d, i32 x, i32 y, u32 *v);
 int dc_pon(Dc *d, const Region *c, i32 x, i32 y, u32 v);
+void dc_limites(Dc *d, i32 *x0, i32 *y0, i32 *x1, i32 *y1);
 void dc_ensucia(Dc *d);
 u32 dc_brocha(Dc *d);
 u32 rgb(COLORREF c);
@@ -45,14 +46,14 @@ API(BOOL) AlphaBlend(HDC hd, i32 xd, i32 yd, i32 wd, i32 hd_, HDC hs, i32 xs, i3
 	Dc *d = dc(hd), *s = dc(hs);
 	u32 op = bf & 0xFF, sca = (bf >> 16) & 0xFF, fmt_ = (bf >> 24) & 0xFF;
 	const Region *c;
-	i32 x, y;
+	i32 x, y, x0a, y0a, x1a, y1a;
 	if (!d || !s || !d->s || !s->s) {
 		pon_error(6);
 		return FALSE;
 	}
 	/* lo que no vale: tamaños negativos, salirse del origen, otra operación */
 	if (op != 0 || wd < 0 || hd_ < 0 || ws < 0 || hs_ < 0 || xs < 0 || ys < 0 ||
-	    xs + ws > s->s->an || ys + hs_ > s->s->al || (fmt_ & ~1u)) {
+	    ws > s->s->an - xs || hs_ > s->s->al - ys || (fmt_ & ~1u)) {      /* (AUDITORÍA 0.8.25) restando */
 		pon_error(87);
 		return FALSE;
 	}
@@ -63,10 +64,20 @@ API(BOOL) AlphaBlend(HDC hd, i32 xd, i32 yd, i32 wd, i32 hd_, HDC hs, i32 xs, i3
 		return FALSE;
 	}
 	c = dc_clip(d);
-	for (y = 0; y < hd_; y++)
-		for (x = 0; x < wd; x++) {
+	/* (AUDITORÍA 0.8.25) solo lo que cae en el destino (con un ancho de
+	 * 2^31, eran miles de millones de vueltas), y en 64 bits */
+	{
+		i32 lx0, ly0, lx1, ly1;
+		dc_limites(d, &lx0, &ly0, &lx1, &ly1);
+		x0a = (i64)lx0 > (i64)xd ? (i32)((i64)lx0 - xd) : 0;
+		y0a = (i64)ly0 > (i64)yd ? (i32)((i64)ly0 - yd) : 0;
+		x1a = (i64)xd + wd > lx1 ? (i32)((i64)lx1 - xd) : wd;
+		y1a = (i64)yd + hd_ > ly1 ? (i32)((i64)ly1 - yd) : hd_;
+	}
+	for (y = y0a; y < y1a; y++)
+		for (x = x0a; x < x1a; x++) {
 			u32 sp, dp, r, g, b, a;
-			i32 ox = xs + x * ws / wd, oy = ys + y * hs_ / hd_;
+			i32 ox = xs + (i32)((i64)x * ws / wd), oy = ys + (i32)((i64)y * hs_ / hd_);
 			if (!dc_lee(s, ox, oy, &sp) || !dc_lee(d, xd + x, yd + y, &dp))
 				continue;
 			if (fmt_ & 1) {
@@ -96,7 +107,7 @@ API(BOOL) AlphaBlend(HDC hd, i32 xd, i32 yd, i32 wd, i32 hd_, HDC hs, i32 xs, i3
  * ------------------------------------------------------------------------- */
 /* TRIVERTEX: x, y y el color en 16 bits por canal (R, G, B, A) */
 typedef struct { i32 x, y; u16 r, g, b, a; } TRIVERTEX;
-static u32 mezcla(const TRIVERTEX *a, const TRIVERTEX *b, i32 k, i32 n)
+static u32 mezcla(const TRIVERTEX *a, const TRIVERTEX *b, i64 k, i64 n)
 {
 	u32 r, g, bl, al;
 	if (n <= 0)
@@ -107,12 +118,13 @@ static u32 mezcla(const TRIVERTEX *a, const TRIVERTEX *b, i32 k, i32 n)
 	al = (u32)(((i64)a->a * (n - k) + (i64)b->a * k) / n) >> 8;
 	return (al << 24) | (r << 16) | (g << 8) | bl;
 }
-static int area2(i32 ax, i32 ay, i32 bx, i32 by, i32 cx, i32 cy) { return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); }
+static i64 area2(i64 ax, i64 ay, i64 bx, i64 by, i64 cx, i64 cy) { return (bx - ax) * (cy - ay) - (by - ay) * (cx - ax); }   /* (AUDITORÍA 0.8.25) en 64 bits */
 API(BOOL) GradientFill(HDC h, const TRIVERTEX *v, u32 nv, const void *malla, u32 nm, u32 modo)
 {
 	Dc *d = dc(h);
 	const Region *c;
 	u32 k;
+	i32 lx0, ly0, lx1, ly1;
 	if (!d || !d->s) {
 		pon_error(6);
 		return FALSE;
@@ -122,6 +134,7 @@ API(BOOL) GradientFill(HDC h, const TRIVERTEX *v, u32 nv, const void *malla, u32
 		return FALSE;
 	}
 	c = dc_clip(d);
+	dc_limites(d, &lx0, &ly0, &lx1, &ly1);
 	for (k = 0; k < nm; k++) {
 		if (modo < 2) {
 			/* GRADIENT_RECT: los dos vértices (arriba a la izquierda y abajo a la derecha) */
@@ -142,14 +155,16 @@ API(BOOL) GradientFill(HDC h, const TRIVERTEX *v, u32 nv, const void *malla, u32
 				a = b;
 				b = t;
 			}
-			for (y = y0; y < y1; y++)
-				for (x = x0; x < x1; x++)
-					dc_pon(d, c, x, y, modo == 0 ? mezcla(a, b, x - x0, x1 - x0) : mezcla(a, b, y - y0, y1 - y0));
+			/* (AUDITORÍA 0.8.25) solo lo que cae en la superficie, y en 64 bits */
+			for (y = MAX(y0, ly0); y < MIN(y1, ly1); y++)
+				for (x = MAX(x0, lx0); x < MIN(x1, lx1); x++)
+					dc_pon(d, c, x, y, modo == 0 ? mezcla(a, b, (i64)x - x0, (i64)x1 - x0) : mezcla(a, b, (i64)y - y0, (i64)y1 - y0));
 		} else {
 			/* GRADIENT_TRIANGLE: con las coordenadas baricéntricas */
 			const u32 *g = (const u32 *)malla + 3 * k;
 			const TRIVERTEX *a, *b, *e;
-			i32 x0, y0, x1, y1, x, y, t;
+			i32 x0, y0, x1, y1, x, y;
+			i64 t;
 			if (g[0] >= nv || g[1] >= nv || g[2] >= nv) {
 				pon_error(87);
 				return FALSE;
@@ -160,16 +175,16 @@ API(BOOL) GradientFill(HDC h, const TRIVERTEX *v, u32 nv, const void *malla, u32
 				continue;
 			x0 = MIN(a->x, MIN(b->x, e->x)); x1 = MAX(a->x, MAX(b->x, e->x));
 			y0 = MIN(a->y, MIN(b->y, e->y)); y1 = MAX(a->y, MAX(b->y, e->y));
-			for (y = y0; y <= y1; y++)
-				for (x = x0; x <= x1; x++) {
-					i32 w0 = area2(b->x, b->y, e->x, e->y, x, y), w1 = area2(e->x, e->y, a->x, a->y, x, y), w2 = area2(a->x, a->y, b->x, b->y, x, y);
+			for (y = MAX(y0, ly0); y <= MIN(y1, ly1 - 1); y++)
+				for (x = MAX(x0, lx0); x <= MIN(x1, lx1 - 1); x++) {
+					i64 w0 = area2(b->x, b->y, e->x, e->y, x, y), w1 = area2(e->x, e->y, a->x, a->y, x, y), w2 = area2(a->x, a->y, b->x, b->y, x, y);
 					u32 r, gg, bl, al;
 					if ((t > 0 && (w0 < 0 || w1 < 0 || w2 < 0)) || (t < 0 && (w0 > 0 || w1 > 0 || w2 > 0)))
 						continue;
-					r = (u32)(((i64)a->r * w0 + (i64)b->r * w1 + (i64)e->r * w2) / t) >> 8;
-					gg = (u32)(((i64)a->g * w0 + (i64)b->g * w1 + (i64)e->g * w2) / t) >> 8;
-					bl = (u32)(((i64)a->b * w0 + (i64)b->b * w1 + (i64)e->b * w2) / t) >> 8;
-					al = (u32)(((i64)a->a * w0 + (i64)b->a * w1 + (i64)e->a * w2) / t) >> 8;
+					r = (u32)(((double)a->r * w0 + (double)b->r * w1 + (double)e->r * w2) / (double)t) >> 8;
+					gg = (u32)(((double)a->g * w0 + (double)b->g * w1 + (double)e->g * w2) / (double)t) >> 8;
+					bl = (u32)(((double)a->b * w0 + (double)b->b * w1 + (double)e->b * w2) / (double)t) >> 8;
+					al = (u32)(((double)a->a * w0 + (double)b->a * w1 + (double)e->a * w2) / (double)t) >> 8;
 					dc_pon(d, c, x, y, ((al & 255) << 24) | ((r & 255) << 16) | ((gg & 255) << 8) | (bl & 255));
 				}
 		}
