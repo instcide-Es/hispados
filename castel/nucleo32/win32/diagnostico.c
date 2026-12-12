@@ -22,27 +22,44 @@ void nombre_dll(const char *r, char *d, u32 cabe);   /* cargador.c */
 u32 abrir_dll_desde(const char *carpeta, const char *nombre, char *ruta);
 extern char letra_sistema;
 
-/* la carpeta del usuario, hecha si no está (con la letra del sistema) */
+/* la carpeta del usuario, hecha si no está (con la letra del sistema).
+ * (AUDITORÍA 0.8.25, M3) La que dice el núcleo (la llamada 200, 7: la de la
+ * cuenta del que corre el programa; sin cuentas, la de su nombre), la misma
+ * que leen el menú Inicio (su MENU), el Bloc y COMPAT. Antes se deducía aquí
+ * del nombre (GetUserNameA, que daba siempre «Usuario»): \USUARIOS\USUARIO
+ * para todos. Con un núcleo de antes, como entonces (con el nombre de verdad) */
 void prepara_carpeta_usuario(void)
 {
-	char u[64], n[12], c[160], c4[160];
-	u32 tam = sizeof u, k, j = 0;
+	char u[64], n[12], c[160], c4[160], k4[64];
+	u32 tam = sizeof u, k, j = 0, r;
+	char l = letra_sistema ? letra_sistema : 'C';
 	Entrada e;
-	u[0] = 0;
-	GetUserNameA(u, &tam);
-	for (k = 0; u[k] && j < 8; k++) {
-		int ch = mayus((u8)u[k]);
-		if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
-			n[j++] = (char)ch;
+	k4[0] = 0;
+	r = sc(200, 7, LIN(k4), sizeof k4);
+	if (!ES_ERROR(r) && r > 10 && r < sizeof k4 && k4[0] == '\\') {
+		k4[r] = 0;
+		/* (en la 437; son letras y cifras, pero por si acaso) */
+		a1252(c4, k4, sizeof c4);
+		fmt(c, sizeof c, "%c:%s", l, c4);
+	} else {
+		u[0] = 0;
+		GetUserNameA(u, &tam);
+		for (k = 0; u[k] && j < 8; k++) {
+			int ch = mayus((u8)u[k]);
+			if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))
+				n[j++] = (char)ch;
+		}
+		n[j] = 0;
+		if (!j)
+			strcpy(n, "USUARIO");
+		fmt(c, sizeof c, "%c:\\USUARIOS\\%s", l, n);
 	}
-	n[j] = 0;
-	if (!j)
-		strcpy(n, "USUARIO");
-	fmt(c, sizeof c, "%c:\\USUARIOS", letra_sistema ? letra_sistema : 'C');
-	a437(c4, c, sizeof c4);
-	if (!entrada_de(c, &e, 0))
-		sys_crear_carpeta(c4);
-	fmt(c, sizeof c, "%c:\\USUARIOS\\%s", letra_sistema ? letra_sistema : 'C', n);
+	fmt(c4, sizeof c4, "%c:\\USUARIOS", l);
+	if (!entrada_de(c4, &e, 0)) {
+		char d4[160];
+		a437(d4, c4, sizeof d4);
+		sys_crear_carpeta(d4);
+	}
 	a437(c4, c, sizeof c4);
 	if (!entrada_de(c, &e, 0))
 		sys_crear_carpeta(c4);

@@ -234,13 +234,17 @@ fin UFalsa.
 CAS
 python3 -I $AQUI/ccastel.py $X/ufalsa.cas -o $X/ufalsa.asm -I $AQUI/nucleo32 > $X/ufalsa.txt 2>&1 && nasm -f bin $X/ufalsa.asm -o $X/FALSA.BIN >> $X/ufalsa.txt 2>&1 || hechos=0
 $AQUI/nucleo32/disco.sh $X/vivo.img 32 red ssh > $X/disco.txt 2>&1 && mcopy -n -i $X/vivo.img '::*.BIN' $X/v/ > /dev/null 2>&1 || hechos=0
+# (AUDITORÍA 0.8.25, M3) WIN32.BIN, sus DLL y USU32.EXE (tests/juegos/usu32.c): lo
+# que un programa de Windows sabe del usuario y dónde deja sus cosas
+bash $AQUI/nucleo32/win32/hacer.sh $X/WIN32.BIN $X/w32 > $X/w32.txt 2>&1 && bash $AQUI/nucleo32/win32/juegos.sh $X/jp >> $X/w32.txt 2>&1 || hechos=0
 printf '[hispa]\r\nusuario=Ana\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPA.INI
 printf 'wifi: un diagnóstico de prueba\r\n' > $X/WIFI.LOG
 mkfs.fat -F 32 -s 1 -n HISPA -C $X/sis.img 65536 > /dev/null && mmd -i $X/sis.img ::HISPA ::HISPA/PAQUETES ::DOCUMENT \
   && mcopy -i $X/sis.img $X/v/ORDENES.BIN $X/v/RED.BIN $X/v/IPCONFIG.BIN $X/v/DESCARGA.BIN $X/v/SSHD.BIN $X/v/ARGON2.BIN $X/v/HOLA.BIN \
        $X/v/BLOC.BIN $X/v/CONSOLA.BIN $X/v/EQUIPO.BIN $X/PAQUETES.BIN $X/USUARIOS.BIN $X/HISPA.INI $X/WIFI.LOG ::HISPA/ \
-  && mcopy -i $X/sis.img $X/ESPIA.BIN $X/FALSA.BIN :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN || hechos=0
-if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o los discos de las pruebas de los usuarios: $(tail -n 2 $X/disco.txt) $(tail -n 2 $X/hpq.txt)"; return; fi
+  && mcopy -i $X/sis.img $X/ESPIA.BIN $X/FALSA.BIN :: && mcopy -i $X/sis.img $X/SEMILLA.BIN ::HISPA/NUCLEO.BIN \
+  && mcopy -i $X/sis.img $X/WIN32.BIN ::HISPA/ && mmd -i $X/sis.img ::WIN32 && mcopy -i $X/sis.img $X/w32/* ::WIN32/ && mcopy -i $X/sis.img $X/jp/USU32.EXE :: || hechos=0
+if [ $hechos != 1 ]; then ko "no se han podido hacer los programas o los discos de las pruebas de los usuarios: $(tail -n 2 $X/disco.txt) $(tail -n 2 $X/hpq.txt) $(tail -n 2 $X/w32.txt)"; return; fi
 ok "el disco de las pruebas: un sistema de antes (HISPA.INI con «usuario=Ana», sin USUARIOS.TXT) con USUARIOS.BIN, ARGON2.BIN, PAQUETES (la clave de prueba), la red y SSHD"
 python3 -I $AQUI/nucleo32/servidor_prueba.py $X/srv $X/raiz > $X/srv.txt 2>&1 &
 SPID=$!
@@ -288,8 +292,8 @@ else ko "falta SERIE.TXT (100), AZAR.SEM o las carpetas de los usuarios"; fi
 # ---- 2. el arranque siguiente: entra sola Biblioteca ----
 cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
-  "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
+  "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "usu32 ana" ":pausa 8" \
   "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
 S=$X/t2.txt
@@ -317,6 +321,31 @@ if saca $X/s2.img USUARIOS/BIBLIOTE/DOCUMENT/MIO.TXT $X/m.txt && ! mdir -i $X/s2
    && saca $X/s2.img USUARIOS/ANA/DOCUMENT/SECRETO.TXT $X/sec2.txt && ! mdir -i $X/s2.img ::USUARIOS/OTRO > /dev/null 2>&1 && sano $X/s2.img; then
   ok "y en el disco: lo de Biblioteca en su carpeta; el secreto de Ana, en su sitio; nada suyo en la de Ana; ni \\USUARIOS\\OTRO"
 else ko "el disco no queda como tiene que quedar tras el arranque de Biblioteca"; fi
+# (AUDITORÍA 0.8.25, M3) un programa de Windows de Biblioteca (normal, nombre de 10
+# letras): su nombre de verdad (GetUserNameA daba siempre «Usuario», la llamada
+# 68 sin tamaño), el del equipo, y su carpeta, la de su cuenta (BIBLIOTE), no
+# \USUARIOS\USUARIO (de nadie: ni la podía hacer); y lo mismo con Ana
+mira "(auditoría 0.8.25, M3) un programa de Windows de Biblioteca: su nombre (también con el búfer corto), el del equipo y su carpeta, la de su cuenta" \
+  "^usu32 usuario: 1 \[Biblioteca\] 11$" "^usu32 usuario_corto: 0 122 11$" "^usu32 equipo: 1 \[PRUEBA\]$" "^usu32 carpeta perfil: 0 \[C:.USUARIOS.BIBLIOTE\]$" \
+  "^usu32 carpeta programas_menu: 0 \[C:.USUARIOS.BIBLIOTE.MENUINIC.PROGRAMA\]$" "^usu32 registro: 0$" "^usu32 FIN USU32$"
+mira "(auditoría 0.8.25, M3) y el de Ana, en la suya" "^ana usuario: 1 \[Ana\] 4$" "^ana carpeta perfil: 0 \[C:.USUARIOS.ANA\]$" "^ana FIN USU32$"
+if saca $X/s2.img USUARIOS/BIBLIOTE/REGISTRO.REG $X/regb.reg && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/regb.reg && saca $X/s2.img USUARIOS/ANA/REGISTRO.REG $X/rega.reg \
+   && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/rega.reg && ! mdir -i $X/s2.img ::USUARIOS/USUARIO > /dev/null 2>&1; then
+  ok "(auditoría 0.8.25, M3) desde fuera: el HKCU de cada uno en su REGISTRO.REG (\\USUARIOS\\BIBLIOTE y \\USUARIOS\\ANA), y ni rastro de \\USUARIOS\\USUARIO"
+else ko "(auditoría 0.8.25, M3) el registro de Biblioteca o de Ana no está en su carpeta, o hay \\USUARIOS\\USUARIO: $(mdir -b -i $X/s2.img ::USUARIOS 2> /dev/null | tr '\n' ' ')"; fi
+# (AUDITORÍA 0.8.25, M3) sin cuentas de verdad (HISPA.INI con «Francisco Javier»,
+# sin USUARIOS.TXT): la carpeta de su nombre, la misma para WIN32.BIN que para
+# el núcleo (8 letras: FRANCISC; el menú Inicio la hacía de 9)
+cp $X/sis.img $X/fj.img && printf '[hispa]\r\nusuario=Francisco Javier\r\nequipo=PRUEBA\r\nteclado=es\r\n' > $X/HISPAFJ.INI && mcopy -o -i $X/fj.img $X/HISPAFJ.INI ::HISPA/HISPA.INI
+ESCRIBE=1 SATA=$X/fj.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "usu32 fj" ":pausa 8" > $X/fj.sal 2>&1
+tr -d '\r' < $X/fj.sal > $X/fj.txt
+S=$X/fj.txt
+mira "(auditoría 0.8.25, M3) un sistema de antes con «Francisco Javier» (sin USUARIOS.TXT): su nombre y la carpeta de su nombre, FRANCISC (8 letras, como la del núcleo)" \
+  "^fj usuario: 1 \[Francisco Javier\] 17$" "^fj carpeta perfil: 0 \[C:.USUARIOS.FRANCISC\]$" "^fj FIN USU32$"
+if saca $X/fj.img USUARIOS/FRANCISC/REGISTRO.REG $X/regf.reg && grep -q 'Usu32' $X/regf.reg && ! mdir -i $X/fj.img ::USUARIOS/USUARIO > /dev/null 2>&1 && ! mdir -i $X/fj.img ::USUARIOS/FRANCISCO > /dev/null 2>&1; then
+  ok "(auditoría 0.8.25, M3) y en el disco: \\USUARIOS\\FRANCISC\\REGISTRO.REG (ni USUARIO ni FRANCISCO)"
+else ko "(auditoría 0.8.25, M3) la carpeta de «Francisco Javier»: $(mdir -b -i $X/fj.img ::USUARIOS 2> /dev/null | tr '\n' ' ')"; fi
+S=$X/t2.txt
 # otro arranque del mismo disco (con la misma semilla que tendrá el de SSH: el
 # azar no debe salir igual aunque AZAR.SEM sea la misma)
 cp $X/s2.img $X/s3.img

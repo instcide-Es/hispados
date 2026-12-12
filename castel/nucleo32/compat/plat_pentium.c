@@ -103,13 +103,24 @@ int plat_comprueba(const char *args, const char *salida, int *codigo, void (*esp
 }
 
 /* el nombre de la carpeta del usuario, como lo hace WIN32.BIN
- * (diagnostico.c, prepara_carpeta_usuario): las letras y cifras de su
- * nombre, en mayúsculas, hasta 8 */
+ * (diagnostico.c, prepara_carpeta_usuario). (AUDITORÍA 0.8.25, M3) La que
+ * dice el núcleo (la llamada 200, 7, Cuentas.carpeta_de_trabajo: la misma
+ * para WIN32.BIN, el menú Inicio y el Bloc); con un núcleo de antes, las
+ * letras y cifras de su nombre, en mayúsculas, hasta 8 */
 static void carpeta_win32(char *d, u32 cabe)
 {
-	char b[64], n[12];
-	u32 k, j = 0;
+	char b[64], n[12], t[64];
+	u32 k, j = 0, r;
 
+	r = sc(200, 7, (u32)t, sizeof t);
+	if (!ES_ERROR(r) && r > 10 && r < sizeof t && t[0] == '\\') {
+		char u8_[200];
+
+		t[r] = 0;
+		de437_a_utf8((const u8 *)t, r, u8_, sizeof u8_);
+		fmt(d, cabe, "%c:%s", sistema(), u8_);
+		return;
+	}
 	b[0] = 0;
 	sc(68, 1, (u32)b, sizeof b);
 	if (!b[0])
@@ -119,7 +130,7 @@ static void carpeta_win32(char *d, u32 cabe)
 
 		if (ch >= 'a' && ch <= 'z')
 			ch = (char)(ch - 32);
-		if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-')
+		if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))
 			n[j++] = ch;
 	}
 	n[j] = 0;

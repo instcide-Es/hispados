@@ -515,7 +515,8 @@ API(i32) gethostname(char *d, i32 n)
 {
 	char b[64], c[64];
 	b[0] = 0;
-	sc(68, 3, LIN(b), 0);
+	sc(68, 3, LIN(b), sizeof b);         /* (AUDITORÍA 0.8.25, M3) con el tamaño: con 0, no escribe */
+	b[sizeof b - 1] = 0;
 	if (!b[0])
 		strcpy(b, "HISPA-PENTIUM");
 	a1252(c, b, sizeof c);

@@ -1,0 +1,61 @@
+/* USU32.EXE - (AUDITORÍA 0.8.25, M3 y B4) lo que un programa de Windows sabe
+ * del usuario que lo corre y dónde deja sus cosas: su nombre
+ * (GetUserNameA, también con el búfer corto), el del equipo
+ * (GetComputerNameA), su perfil, sus documentos, el menú Inicio y «Archivos
+ * de programa» (SHGetFolderPathA), TEMP (GetTempPathA y la variable), dos
+ * nombres temporales (GetTempFileNameA) y una clave de HKCU (se guarda en
+ * su REGISTRO.REG). Lo corre castel/pruebas_usuarios.sh con usuarios de
+ * nombre largo («Biblioteca»): antes de la 0.8.25, todo iba a
+ * \USUARIOS\USUARIO.
+ *   USU32 [MARCA]   (MARCA, delante de cada línea; si no, «usu32»)
+ * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
+#include "j.h"
+BOOL WINAPI GetUserNameA(char *, u32 *);
+BOOL WINAPI GetComputerNameA(char *, u32 *);
+i32 WINAPI SHGetFolderPathA(HWND, i32, HANDLE, u32, char *);
+u32 WINAPI GetTempPathA(u32, char *);
+u32 WINAPI GetTempFileNameA(const char *, const char *, u32, char *);
+u32 WINAPI GetEnvironmentVariableA(const char *, char *, u32);
+
+BOOL WINAPI DeleteFileA(const char *);
+u32 WINAPI GetFileAttributesA(const char *);
+int main(int argc, char **argv)
+{
+	const char *p = argc > 1 ? argv[1] : "usu32";   /* (lo que va delante de cada línea) */
+	char b[300], t[300], t2[300];
+	u32 n, r;
+	HKEY k;
+	static const struct { i32 c; const char *q; } carpetas[] = { { 0x28, "perfil" }, { 0x05, "documentos" }, { 0x02, "programas_menu" }, { 0x26, "archivos_de_programa" }, { 0x1A, "appdata" } };
+	n = sizeof b;
+	r = GetUserNameA(b, &n);
+	printf("%s usuario: %d [%s] %u\n", p, r, b, n);
+	n = 3;
+	r = GetUserNameA(b, &n);
+	printf("%s usuario_corto: %d %u %u\n", p, r, GetLastError(), n);
+	n = sizeof b;
+	r = GetComputerNameA(b, &n);
+	printf("%s equipo: %d [%s]\n", p, r, b);
+	for (n = 0; n < sizeof carpetas / sizeof *carpetas; n++) {
+		b[0] = 0;
+		r = SHGetFolderPathA(NULL, carpetas[n].c, NULL, 0, b);
+		printf("%s carpeta %s: %d [%s]\n", p, carpetas[n].q, r, b);
+	}
+	r = GetTempPathA(sizeof t, t);
+	printf("%s temp: %u [%s] existe %s\n", p, r, t, GetFileAttributesA(t) != 0xFFFFFFFFu ? "si" : "no");
+	b[0] = 0;
+	GetEnvironmentVariableA("TEMP", b, sizeof b);
+	printf("%s variable_temp: [%s]\n", p, b);
+	r = GetTempFileNameA(t, "is-", 0, b);
+	n = GetTempFileNameA(t, "is-", 0, t2);
+	printf("%s temporales: %s %s %s\n", p, r && n ? "hechos" : "no", strcmp(b, t2) ? "distintos" : "IGUALES", GetFileAttributesA(b) != 0xFFFFFFFFu ? "en_el_disco" : "no_estan");
+	printf("%s temporal1: [%s]\n", p, b);
+	printf("%s temporal2: [%s]\n", p, t2);
+	DeleteFileA(b);
+	DeleteFileA(t2);
+	r = RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Usu32", 0, 0, 0, KEY_ALL_ACCESS, 0, &k, &n);
+	RegSetValueExA(k, "Quien", 0, REG_SZ, (const u8 *)"usu32", 6);
+	RegCloseKey(k);
+	printf("%s registro: %d\n", p, r);
+	printf("%s FIN USU32\n", p);
+	return 0;
+}

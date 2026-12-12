@@ -221,8 +221,17 @@ módulo Cuentas
     ; mayúsculas, 8+3); 0xFFFFFFFF si no es de nadie
     público función dueño_de_carpeta(c: puntero a byte): nat32
         variable i: nat32
+        variable f: arreglo [12] de byte
         para i desde 0 hasta MAX_CUENTAS - 1 hacer
             si cuentas[i].usada y cuentas[i].carpeta[0] <> 0 y iguales_sin_caja(dirección(cuentas[i].carpeta[0]), c) entonces devolver cuentas[i].id fin
+        fin
+        ; (AUDITORÍA 0.8.25, M3) un sistema de antes (el usuario de HISPA.INI,
+        ; aún sin contraseña ni carpeta): la de su nombre (carpeta_de_trabajo,
+        ; la que le dará carpeta_para) es suya; si no, sus programas de Windows
+        ; no tenían dónde dejar su registro
+        si implícitas y cuentas[0].usada y cuentas[0].carpeta[0] = 0 entonces
+            carpeta_de_nombre(dirección(cuentas[0].nombre[0]), f)
+            si iguales_sin_caja(f, c) entonces devolver cuentas[0].id fin
         fin
         devolver 0xFFFFFFFF
     fin
@@ -465,16 +474,18 @@ módulo Cuentas
     ; -------------------------------------------------------------------------
     ;  Guardar
     ; -------------------------------------------------------------------------
-    ; una carpeta para el nombre n: sus letras y cifras, en mayúsculas, hasta
-    ; 8; sin repetir (con una cifra al final)
-    función carpeta_para(c: puntero a Cuenta)
-        variable f: arreglo [12] de byte
+    ; la carpeta de un nombre: sus letras y cifras, en mayúsculas, hasta 8
+    ; (las letras con acento, sin él); «USUARIO» si no tiene ninguna. (AUDITORÍA
+    ; 0.8.25, M3) La misma para una cuenta (carpeta_para) y, sin cuentas, para
+    ; el usuario de HISPA.INI (carpeta_de_trabajo): WIN32.BIN cortaba a 8,
+    ; accesos.cas a 9 (con «_» y «-») y COMPAT y el Bloc, a su manera
+    público función carpeta_de_nombre(nombre: puntero a byte, f: puntero a byte)
         variable i, k: nat32
         variable x: byte
         k := 0
         i := 0
-        mientras c.nombre[i] <> 0 y k < 8 hacer
-            x := c.nombre[i]
+        mientras nombre[i] <> 0 y k < 8 hacer
+            x := nombre[i]
             ; (las letras con acento, a la de sin: á à â ä a la A...)
             según x
                 caso 0xA0, 0x85, 0x83, 0x84, 0x86, 0x8E, 0x8F: x := 'A'
@@ -494,6 +505,37 @@ módulo Cuentas
         fin
         f[k] := 0
         si k = 0 entonces copiar(f, "USUARIO") fin
+    fin
+
+    ; (AUDITORÍA 0.8.25, M3) la carpeta de trabajo del usuario uid en la unidad
+    ; del sistema («\USUARIOS\CARLOS»): la de su cuenta; sin cuenta o aún sin
+    ; carpeta, la de su nombre (o la del que ha entrado, o la del usuario de
+    ; HISPA.INI). La de WIN32.BIN (su registro, sus .INI, sus carpetas de
+    ; Windows y la carpeta MENU), la del Bloc, la de COMPAT y la que lee el
+    ; menú Inicio: una sola (la llamada 200, 7)
+    público función carpeta_de_trabajo(uid: nat32, destino: puntero a byte, cabe: nat32)
+        variable c: puntero a Cuenta
+        variable f: arreglo [12] de byte
+        c := de_id(uid)
+        si c = nulo entonces c := de_id(sesión) fin
+        si c <> nulo y c.carpeta[0] <> 0 entonces
+            copiar_hasta(f, dirección(c.carpeta[0]), 12)
+        sino si c <> nulo entonces
+            carpeta_de_nombre(dirección(c.nombre[0]), f)
+        sino
+            carpeta_de_nombre(nombre_de_sesión(), f)
+        fin
+        copiar_hasta(destino, "\\USUARIOS\\", cabe)
+        si longitud(destino) + longitud(f) < cabe entonces concatenar(destino, f) fin
+    fin
+
+    ; una carpeta para el nombre n: sus letras y cifras, en mayúsculas, hasta
+    ; 8; sin repetir (con una cifra al final)
+    función carpeta_para(c: puntero a Cuenta)
+        variable f: arreglo [12] de byte
+        variable k: nat32
+        variable x: byte
+        carpeta_de_nombre(dirección(c.nombre[0]), f)
         ; (NUL, CON, PRN, AUX... no valen en la FAT)
         si iguales(f, "CON") o iguales(f, "NUL") o iguales(f, "PRN") o iguales(f, "AUX") entonces concatenar(f, "1") fin
         k := longitud(f)

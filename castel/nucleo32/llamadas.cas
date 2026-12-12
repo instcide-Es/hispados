@@ -376,6 +376,13 @@ módulo Llamadas
         devolver llamada(200, 4, nat32(destino), cabe)
     fin
 
+    ; (AUDITORÍA 0.8.25, M3) su carpeta de trabajo («\USUARIOS\CARLOS»; sin
+    ; cuentas, la de su nombre), la misma para todos (WIN32.BIN, el menú
+    ; Inicio, el Bloc, COMPAT): su largo, o un error (un núcleo de antes)
+    público función mi_carpeta_de_trabajo(destino: puntero a byte, cabe: nat32): nat32
+        devolver llamada(200, 7, nat32(destino), cabe)
+    fin
+
     ; (solo USUARIOS.BIN) crear, quitar, cambiar, la contraseña
     público función pedir_usuarios(ref p: Pedido_usuario): nat32
         devolver llamada(201, 0, nat32(dirección(p)), 0)

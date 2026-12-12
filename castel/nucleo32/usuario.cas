@@ -2095,6 +2095,17 @@ módulo Usuario
                     imprimir2("permisos: PAQUETES de %s pone al día lo del catálogo firmado (la tarea %u)\n", nat32(nombre_de_uid(actual.uid)), actual.id)
                 fin
                 devolver 0
+            caso 7:
+                ; (AUDITORÍA 0.8.25, M3) su carpeta de trabajo («\USUARIOS\CARLOS»,
+                ; en la 437 y sin la letra), a b (caben c): la de su cuenta y, sin
+                ; cuentas, la del nombre del usuario (Cuentas.carpeta_de_trabajo).
+                ; Para WIN32.BIN, el Bloc y COMPAT, que la deducían cada uno a su
+                ; manera (WIN32, siempre \USUARIOS\USUARIO). Da su largo
+                si c < 2 o no puede(b, c, cierto) entonces devolver NO_VALE fin
+                p := puntero(b)
+                p[0] := 0
+                carpeta_de_trabajo(actual.uid, p, c)
+                devolver longitud(p)
         fin
         devolver NO_VALE
     fin

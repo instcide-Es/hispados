@@ -91,6 +91,9 @@ python3 -I tests/juegos/haz_ttf.py "$SAL/PRUEBA.TTF"
 hacer incc -i USER32.dll:SendMessageW,GetDesktopWindow -l build/COMCTL32.DLL
 hacer inole -i OLEAUT32.dll:SafeArrayCreate,SafeArrayCreateVector,SafeArrayDestroy,SafeArrayGetDim,SafeArrayGetElemsize,SafeArrayGetLBound,SafeArrayGetUBound,SafeArrayGetElement,SafeArrayPutElement,SafeArrayPtrOfIndex,SafeArrayAccessData,SafeArrayUnaccessData,SafeArrayLock,SafeArrayUnlock,SafeArrayCopy,SafeArrayRedim,SafeArrayGetVartype,VariantChangeType,VariantChangeTypeEx,VariantCopyInd,VariantClear,SysAllocString,SysFreeString,SysStringLen,CreateErrorInfo,SetErrorInfo,GetErrorInfo,GetActiveObject,RegisterActiveObject,RevokeActiveObject,LoadTypeLib,LoadTypeLibEx,RegisterTypeLib,UnRegisterTypeLib,QueryPathOfRegTypeLib,LoadRegTypeLib \
   -i ADVAPI32.dll:RegCreateKeyExA,RegSetValueExA,RegCloseKey -i SHELL32.dll:SHGetFolderPathW -l build/OLE32.DLL
+# (AUDITORÍA 0.8.25, M3 y B4) USU32: el usuario, sus carpetas, TEMP y su HKCU
+# (lo corre pruebas_usuarios.sh, con usuarios de nombre largo)
+hacer usu32 -i ADVAPI32.dll:GetUserNameA,RegCreateKeyExA,RegSetValueExA,RegCloseKey -i SHELL32.dll:SHGetFolderPathA
 # y el juego de mentira con las mismas importaciones (WIN32 COMPRUEBA: «está todo»)
 python3 -I tests/juegos/hlanto.py "$SAL/HLANTO" $O/hlanto > /dev/null
 # (HL) el «juego de mentira» de 1999: el .EXE y VGUI.DLL en la raíz, las del mod en sus subcarpetas

@@ -12,12 +12,25 @@ API(BOOL) GetUserNameA(char *d, u32 *n)
 {
 	char b[64];
 	b[0] = 0;
-	sc(68, 1, LIN(b), 0);
+	/* (AUDITORÍA 0.8.25, M3) con el tamaño: con 0, el núcleo no escribe
+	 * nada (NO_VALE) y era siempre «Usuario» */
+	sc(68, 1, LIN(b), sizeof b);
+	b[sizeof b - 1] = 0;
 	if (!b[0])
 		strcpy(b, "Usuario");
 	{
 		char c[64];
 		a1252(c, b, sizeof c);
+		if (!n) {
+			pon_error(87);
+			return FALSE;
+		}
+		/* (como Windows: si no cabe, ERROR_INSUFFICIENT_BUFFER y lo que hace falta) */
+		if (!d || *n < strlen(c) + 1) {
+			*n = strlen(c) + 1;
+			pon_error(122);
+			return FALSE;
+		}
 		copia_n(d, c, *n);
 	}
 	*n = strlen(d) + 1;

@@ -252,12 +252,27 @@ módulo BlocArc
     variable ini_buf: puntero a byte
     variable ini_n, ini_i: nat32
 
-    ; la carpeta del usuario (con su «\» al final), en carpeta_usr; y ruta_ini
+    ; la carpeta del usuario (con su «\» al final), en carpeta_usr; y ruta_ini.
+    ; (AUDITORÍA 0.8.25, M3) La que dice el núcleo (la llamada 200, 7: la de
+    ; su cuenta o, sin cuentas, la de su nombre), la misma que la de WIN32.BIN
+    ; y el menú Inicio; con un núcleo de antes, deducida de su nombre
     público función prepara_ini(letra_: nat32)
         variable u: arreglo [64] de byte
         variable nombre_: arreglo [12] de byte
         variable i, j: nat32
         variable c: byte
+        u[0] := 0
+        j := mi_carpeta_de_trabajo(u, 64)
+        si no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces
+            carpeta_usr[0] := byte(letra_)
+            carpeta_usr[1] := ':'
+            carpeta_usr[2] := 0
+            concatenar(carpeta_usr, u)
+            concatenar(carpeta_usr, "\\")
+            copiar(ruta_ini, carpeta_usr)
+            concatenar(ruta_ini, "BLOC.INI")
+            devolver
+        fin
         nombre_usuario(u, 64)
         j := 0
         i := 0
