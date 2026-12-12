@@ -13354,6 +13354,174 @@ La memoria es `Pruebas/Pendientes/ASUS-GL553V/Camara-3/`. Lleva lo de
 siempre: a la de Camara-2 se le colaron, en `\boot\prog`, las pruebas de las
 bibliotecas de Ladybird (MCXX, MICU, MSKIA...), que la cámara no usa.
 
+### Camara-4: brillo y color, temporizador, resolución, cámara, girar y cuadrícula (11/12/2026)
+
+Carlos, con Camara-3 en el ASUS: el espejo va y las fotos se guardan sin
+él. Dijo también «a la hora de reproducir en pantalla sí se pone en modo
+espejo y se quita». Mirado: **la Cámara no tiene forma de revisar lo
+guardado** (no hay galería ni vista de la última foto); las fotos se ven
+con el visor y los vídeos con el reproductor, y ninguno de los dos lee
+`.config/camara.txt` ni sabe del espejo (solo `camara.c` lo usa). Lo que se
+pone y se quita con E es la vista en vivo, que es lo que tiene que hacer.
+No hay nada que arreglar; si viera algo en espejo en el visor o el
+reproductor, lo dirá con Camara-4 (el LEEME se lo pregunta).
+
+El paquete que aprobó, cada cosa con su botón (que dice cómo está, con la
+palabra) y su tecla:
+
+| Tecla | Botón | Qué hace |
+|---|---|---|
+| C | «Cuadrícula: sí / no» | Las líneas de los tercios encima de la imagen (una raya blanca con su sombra: se ve sobre lo claro y lo oscuro). Solo en la ventana: la foto y el vídeo son las tramas de la cámara, sin pasar por el lienzo |
+| T | «Temporizador: sin / 3 s / 5 s / 10 s» | «Hacer una foto en 3 s (Espacio)»: una cuenta atrás grande en el centro de la imagen («Foto en camino · Esc: no hacerla»); al llegar a cero, la foto es la imagen que llega entonces (la hace el hilo de la cámara, no la ventana). Esc, o el mismo botón (que mientras dice «No hacer la foto (Esc)»), la para: «Foto cancelada.». Si la cámara se apaga, también |
+| I | «Brillo y color» | Una lista encima de la imagen con el brillo, el contraste y la saturación **de la propia cámara** (abajo), con [−], su pista (con la marca de lo de serie), [+] y el valor; flechas arriba y abajo para elegir, izquierda y derecha para cambiar (de 1/20 del recorrido en 1/20, en el paso de la cámara), «Restablecer (R)» y «Cerrar (Esc)». Solo salen los que tenga la cámara; si no tiene ninguno, lo dice |
+| R | «Resolución: 640 × 480» | La lista de las que da la cámara, de mayor a menor, una por tamaño, «1280 × 720 · hasta 30 por segundo»: MJPEG si la hay; si de un tamaño solo la da sin comprimir, esa («· sin comprimir»). La de ahora, «· la de ahora». Flechas e Intro, o el ratón |
+| M | «Cámara: nombre» | Solo si hay más de una enchufada (el núcleo lleva dos): cuál |
+| V | «Girar 180°: sí / no» | Para una cámara montada al revés: la vista, la foto y el vídeo |
+
+Arriba, junto al nombre de la cámara, la resolución de ahora y las imágenes
+por segundo que llegan de verdad («· 1280 × 720 · 15 por segundo»; mientras
+cambia, «cambiando...»). **Mientras se graba** no se deja cambiar la
+resolución, la cámara ni el giro (el vídeo saldría a medias): los botones
+salen en gris pero se pueden pulsar, y abajo dice por qué en llano
+(«Mientras se graba no se puede cambiar la resolución. Pare de grabar (G) y
+cámbiela.»). El brillo sí se deja (lo hace la cámara). Todo se recuerda en
+`.config/camara.txt` (`girar=`, `cuadricula=`, `temporizador=`,
+`resolucion=1280x720`, `camara=13D3:5654` y, de cada cámara, los mandos
+que no estén como de serie: `mando=13D3:5654 brillo 12`; lo de una cámara
+no vale para otra). Los botones van en tres filas (las acciones; cómo se
+ve; la cámara) y, si una no cabe en el ancho de la ventana, sigue debajo.
+
+**El brillo y el color, en la cámara (CAMARAD).** Los mandos de la unidad
+de proceso [UVC 1.5, 4.2.2.3]: `uvc.c` lee del descriptor su número y su
+`bmControls` (bit 0 el brillo, 1 el contraste, 3 la saturación); al
+encender, CAMARAD pregunta de cada uno GET_INFO (que se lea y se cambie, y
+que no lo lleve un automático), GET_MIN, GET_MAX, GET_DEF, GET_RES y
+GET_CUR (dos octetos; el brillo, con signo), y los cambia con SET_CUR,
+dentro de lo que deja y en su paso (órdenes nuevas `CO_MANDOS` y
+`CO_MANDO`, solo para quien la tiene encendida). No se gasta procesador en
+retocar ninguna imagen. «Restablecer» los pone a GET_DEF y los olvida. Al
+encender, la Cámara pone los que el usuario dejó en esa cámara. Lo apunta
+en ARRANQUE.TXT («los mandos de la imagen (la unidad de proceso 2...):
+brillo de -64 a 64...» y cada cambio).
+
+**La cámara del ASUS** (su descriptor, de la prueba Camara-2, con
+`MCAMARA lista`): unidad de proceso 2, mandos 00157F: brillo, contraste,
+tono, saturación, nitidez, gamma, temperatura del blanco, compensación del
+contraluz, frecuencia de la red y temperatura del blanco automática. **Tiene
+los tres** que se enseñan. Resoluciones en MJPEG: 1280 × 720, 640 × 480,
+640 × 360, 352 × 288, 320 × 240, 176 × 144 y 160 × 120, todas hasta 30 por
+segundo (sin comprimir, las mismas, y 1280 × 720 solo hasta 10: como hay
+MJPEG, no salen en la lista). Una sola cámara: el botón «Cámara» no sale.
+
+**La resolución y el ancho de banda.** Cambiar es apagar y encender con lo
+nuevo sobre la misma conexión (el permiso es del proceso: no se pregunta
+otra vez; el aviso de la barra se apaga y se enciende). Al apagar, el
+núcleo quita el extremo isócrono (Configure Endpoint con «quitar») y pone
+la variante 0, así que el ancho de banda queda libre; al encender, el trato
+dice los octetos por microtrama que pide la cámara para lo nuevo y se elige
+la variante más estrecha que los dé, con su Configure Endpoint. Si algo
+falla (el USB no tiene ese ancho de banda, la cámara no acepta el trato),
+se vuelve a la resolución y la cámara de antes y lo dice («No se ha podido
+poner 1280 × 720 (...). Sigue como estaba: 640 × 480.»). Las imágenes por
+segundo de verdad se miden otra vez desde el cambio. Solo se guarda lo que
+ha salido bien.
+
+**Varias cámaras (CAMARAD).** `CO_CAMARAS` (las enchufadas, con su número
+del núcleo) y `CO_ELIGE` (con la cámara apagada; encendida, «ocupada»).
+Todas las llamadas al núcleo llevan ya el número de la elegida (antes,
+siempre la 0). Si la elegida se desenchufa, se pasa a la que quede.
+
+**Girar 180°, sin descomprimir (`jgira.c`).** La vista se gira en la
+ventana (con el espejo a la vez, es darle la vuelta de arriba abajo). Lo
+guardado no se puede girar con una marca, como con el espejo: ni el JPEG
+de las cámaras (que no lleva EXIF) ni el MJPEG del .AVI tienen forma de
+decir «gírala» que entiendan los reproductores. Descomprimir, girar y
+comprimir otra vez cada imagen costaría, a 1280 × 720 y 30 por segundo,
+más de un procesador entero en el hilo que guarda (la cola se llenaría y
+volverían los cortes de Camara-1) y la dejaría peor. La forma barata: un
+JPEG son bloques de 8 × 8 con los coeficientes de su DCT, y girar 180° es
+poner los bloques del revés y cambiar el signo de los coeficientes de
+frecuencia impar (cos((2(7−x)+1)uπ/16) = (−1)^u cos((2x+1)uπ/16)). Solo hay
+que deshacer y rehacer la codificación de Huffman, con las mismas tablas
+(T.81, F.1.2 y F.2.2): sin perder nada (la imagen girada es la de la cámara
+dada la vuelta, punto a punto) y en unos 2 ms a 1280 × 720. Vale para lo
+que mandan las cámaras: «baseline» o secuencial de 8 bits, un barrido,
+cualquier submuestreo, con o sin marcas de reinicio. Si la imagen no mide
+un número entero de MCU (en el ASUS podría pasar con 640 × 360 o
+160 × 120 si su MJPEG es 4:2:0: 360 y 120 no son múltiplos de 16), los
+bloques del borde llevan relleno que girado quedaría a la vista, y esa
+imagen se gira a mano (descomprimir, girar, comprimir a calidad 90): a esos
+tamaños pequeños cuesta poco. El vídeo sin comprimir (YUY2) se gira antes
+de comprimirlo, que ya se hacía. Lo hace el hilo que guarda: ni la cámara
+ni la ventana se enteran.
+
+**Cómo se ha probado.** La cámara de mentira (las dos: la de Linux,
+`camara_anfitrion.c`, y la de QEMU, `camara_falsa.py`) contesta ahora a los
+mandos de su unidad de proceso (brillo de −64 a 64, contraste de 0 a 95,
+saturación de 0 a 100) y los apunta; manda las tramas del tamaño del trato
+(`MCAMARA tramas` hace también las de 320 × 240, qNN, y 1280 × 720, gNN, con
+la marca magenta escalada), y a 320 × 240 pide 800 octetos por microtrama
+(la variante 5, como una de verdad); y puede ser otra (`--nombre`,
+`--producto`; `CAM_DOS=1` en Linux).
+- `MCAMARA gira` (Linux, ASan y UBSan): cinco imágenes (640 × 480 en 4:2:0
+  y en 4:4:4, 320 × 240, 1280 × 720, 176 × 144), giradas sin descomprimir,
+  se ven **iguales punto a punto** que la original dada la vuelta (se
+  apartan 0); dos veces es, octeto a octeto, la misma imagen; sin tablas
+  (como las manda la cámara) igual; con marcas de reinicio cada 3 MCU
+  (puestas por el propio `jgira_recodifica`, porque en el PC no hay
+  `cjpeg` ni `jpegtran`) igual; 100 × 100 dice «los bordes»; y 20.000
+  imágenes rotas sin salirse de su sitio. 1280 × 720 en unos 11 ms con ASan
+  (sin él, unos 2).
+- `pruebas_camara64.sh` en el PC de Albinyana (QEMU 10.2 con KVM): **66 bien,
+  0 mal** (las 32 de Linux, 14 más que Camara-3). En Linux, con su guion: la
+  vista girada (con el espejo, la marca abajo a la izquierda; sin él, abajo
+  a la derecha) y otra vez derecha; las rayas de la cuadrícula en la
+  pantalla; el temporizador (la cuenta atrás; Esc la para y no hay foto; la
+  otra foto, **octeto a octeto la de la cámara girada con `MCAMARA girala`**,
+  sin cuadrícula); el vídeo girado, sus 161 imágenes todas así; la
+  resolución (640 × 480, 320 × 240 y 1280 × 720; la foto a 1280 × 720, una
+  de las de la cámara de ese tamaño; mientras graba no se deja y lo dice; la
+  vez siguiente, la misma); el brillo y el contraste a la cámara, recordados
+  para ella, puestos solos la vez siguiente y «Restablecer»; dos cámaras
+  (la segunda, y la vez siguiente esa directamente); y MCAMSRV `camaras` y
+  `mandos`. En QEMU, por el xHCI: **20 tramas de cada resolución, octeto a
+  octeto las de su tamaño, por la variante 5 (320 × 240, 800 octetos) y la 7
+  (3.072)**; los mandos por el USB (la cámara apunta el brillo 20, 64, que es
+  su máximo, y 0); y **dos cámaras enchufadas a la vez**: el servicio dice
+  las dos, se elige una y otra, cada una da sus 10 tramas y dice que la han
+  encendido una sola vez.
+- `capturas_camara64.sh` (Hispa-64 por UEFI, el escritorio): **15 bien, 0
+  mal**. En la pantalla de verdad: C y V (la marca abajo a la derecha), la
+  lista de resoluciones y 320 × 240 (la cámara, apagada y encendida por la
+  variante 5), el brillo (la cámara apunta 6 y 12, y «Restablecer» 0, 32 y
+  64), la cuenta atrás y su foto; y con la casa en el disco lento (200
+  órdenes por segundo), tramas de 60 KB y el ratón moviéndose, una foto con
+  espejo (sin voltear), otra girada y **15 s de vídeo girado: 402 imágenes
+  en 461 casillas, el hueco más largo de 2**, el puntero movido en 37 de 37
+  pantallazos y la casa bien: girar no cuesta imágenes (los cortes de
+  Camara-1 no vuelven).
+- La memoria Camara-4 entera en QEMU, como la usará Carlos (los pasos del
+  LEEME, la cámara de mentira con poca luz y tramas de 60 KB): en la casa,
+  cuatro fotos (la cancelada no está), **ninguna con las rayas de la
+  cuadrícula**, dos de 640 × 480 y dos de 1280 × 720 (la última, girada),
+  y dos vídeos de 1280 × 720 (el segundo, girado); en ARRANQUE.TXT, los
+  mandos y cada cambio; arrancada otra vez, la Cámara sale a 1280 × 720, le
+  pone a la cámara el brillo 12 y el contraste 28, y sigue girada; y el
+  teclado español en el Bloc de notas («ñ Ñ \ @ € ç ¿? áéíóú»).
+
+Lo que se vio al probar y se arregló: con poca luz, «(la cámara va
+despacio)» detrás de las imágenes por segundo se metía debajo de la pastilla
+«Cámara encendida»; se ha quitado (abajo ya se explica) y el nombre de la
+cámara se acorta con «...» si no cabe. Una vez, al cambiar a 1280 × 720 con
+la casa en la memoria, el escritorio dijo «una vuelta ha tardado 501 ms
+(pintar, 479)»: es la ventana de la Cámara pintando a la vez que se
+reparte la memoria del cambio; no se repite y no para el puntero.
+
+No se ha pasado la batería entera (`pruebas.sh`): el núcleo no se ha tocado
+(todo es de CAMARAD, la Cámara y las pruebas).
+
+La memoria es `Pruebas/Pendientes/ASUS-GL553V/Camara-4/`.
+
 ### Lo que NO está probado
 
 **Ninguna cámara de verdad.** Todo lo de arriba es con la cámara de mentira
@@ -13383,5 +13551,10 @@ Tampoco: cámaras de USB 3 (está escrito, sin probar), cámaras de velocidad
 plena (lo mismo), el vídeo sin comprimir por el xHCI (probado en Linux con
 el servicio y la ventana, no en QEMU: la cámara de mentira solo manda
 MJPEG), cámaras con solo formatos crudos que no sean YUY2, el sonido del
-vídeo, elegir el tamaño en la ventana (pide 640 × 480 a 30), ni la cámara
-en Hispa-Pentium (hace falta el isócrono en EHCI y UHCI).
+vídeo, ni la cámara
+en Hispa-Pentium (hace falta el isócrono en EHCI y UHCI). De Camara-4:
+los mandos y el cambio de resolución en una cámara de verdad (el ancho de
+banda de otra variante en el xHCI del ASUS), el giro sin descomprimir con
+el MJPEG de verdad del ASUS (si sus imágenes no miden MCU enteras, se gira
+a mano: ARRANQUE.TXT no lo dice; la Cámara lo dice con «--dice»), y dos
+cámaras de verdad.
