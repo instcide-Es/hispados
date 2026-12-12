@@ -207,6 +207,9 @@ static int es_de_letra(u32 m)
 typedef struct { u32 c[12]; } CS;
 /* MDICREATESTRUCT: la clase, el título, la instancia, x, y, cx, cy, el estilo y lParam */
 typedef struct { u32 c[9]; } MCS;
+/* (AUDITORÍA 0.8.25, B8) el MDICREATESTRUCT de la hija que está creando
+ * proc_mdi (el lpParam de su CreateWindowExA), o nulo: solo ese se traduce */
+static const void *mdi_creando;
 
 /* (AUDITORÍA 0.8.25, B7) Lo que cabe en el búfer de paso de WM_GETTEXT: lo
  * que dice el programa (wp), como mucho lo que mide el texto (si wp es muy
@@ -251,8 +254,10 @@ static LRESULT de_a_a_w(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 		WCHAR *mn = 0, *mk = 0;
 		if (n) c.c[9] = (u32)n;
 		if (k) c.c[10] = (u32)k;
-		/* (una hija de MDI: lpCreateParams es su MDICREATESTRUCT) */
-		if ((c.c[11] & 0x40) && c.c[0]) {
+		/* (una hija de MDI: lpCreateParams es su MDICREATESTRUCT; (AUDITORÍA
+		 * 0.8.25, B8) solo si la crea proc_mdi: con CreateWindowExA y
+		 * WS_EX_MDICHILD, el programa pone lo que quiere en lpParam) */
+		if ((c.c[11] & 0x40) && c.c[0] && c.c[0] == (u32)mdi_creando) {
 			mc = *(const MCS *)c.c[0];
 			if (mc.c[0] >= 0x10000) mc.c[0] = (u32)(mk = w_dup((const char *)mc.c[0]));
 			if (mc.c[1] >= 0x10000) mc.c[1] = (u32)(mn = w_dup((const char *)mc.c[1]));
@@ -341,7 +346,7 @@ static LRESULT de_w_a_a(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 		char *mn = 0, *mk = 0;
 		if (n) c.c[9] = (u32)n;
 		if (k) c.c[10] = (u32)k;
-		if ((c.c[11] & 0x40) && c.c[0]) {
+		if ((c.c[11] & 0x40) && c.c[0] && c.c[0] == (u32)mdi_creando) {      /* (AUDITORÍA 0.8.25, B8) */
 			mc = *(const MCS *)c.c[0];
 			if (mc.c[0] >= 0x10000) mc.c[0] = (u32)(mk = a_dup((const WCHAR *)mc.c[0]));
 			if (mc.c[1] >= 0x10000) mc.c[1] = (u32)(mn = a_dup((const WCHAR *)mc.c[1]));
@@ -860,8 +865,13 @@ static LRESULT WINAPI proc_mdi(HWND h, u32 msg, WPARAM wp, LPARAM lp)
 		if (!c)
 			return 0;
 		st = WS_CHILD | WS_CLIPSIBLINGS | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | (c[7] & ~(WS_POPUP)) | WS_VISIBLE;
-		n = CreateWindowExA(WS_EX_MDICHILD, (const char *)c[0], (const char *)c[1], st, (i32)c[3], (i32)c[4], (i32)c[5], (i32)c[6],
-			h, (HMENU)(m->primer_id + m->n), (HINSTANCE)c[2], (void *)c);
+		{
+			const void *antes = mdi_creando;
+			mdi_creando = c;                 /* (AUDITORÍA 0.8.25, B8) */
+			n = CreateWindowExA(WS_EX_MDICHILD, (const char *)c[0], (const char *)c[1], st, (i32)c[3], (i32)c[4], (i32)c[5], (i32)c[6],
+				h, (HMENU)(m->primer_id + m->n), (HINSTANCE)c[2], (void *)c);
+			mdi_creando = antes;
+		}
 		if (n) {
 			m->n++;
 			mdi_activa(w, wnd(n));

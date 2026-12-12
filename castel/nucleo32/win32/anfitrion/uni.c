@@ -1,4 +1,4 @@
-/* anfitrion/uni.c - (AUDITORÍA 0.8.25, B7) la traducción de ANSI a
+/* anfitrion/uni.c - (AUDITORÍA 0.8.25, B7 y B8) la traducción de ANSI a
  * Unicode de los mensajes (unicode.c) en Linux, con ASan y UBSan:
  * WM_GETTEXT con wParam 0xFFFFFFFF y 0x7FFFFFFF (B7); WM_NCCREATE de una
  * ventana con WS_EX_MDICHILD cuyo lpCreateParams no es un MDICREATESTRUCT
@@ -95,6 +95,20 @@ static LRESULT WINAPI proc_w(HWND h, u32 m, WPARAM wp, LPARAM lp)
 	}
 	return 0;
 }
+/* el que recibe WM_NCCREATE: mira lo que le llega en lpCreateParams */
+static u32 visto_cp, visto_clase0, visto_letras;
+static LRESULT WINAPI proc_crea(HWND h, u32 m, WPARAM wp, LPARAM lp)
+{
+	(void)h; (void)m; (void)wp;
+	visto_cp = ((const u32 *)lp)[0];
+	visto_clase0 = 0;
+	visto_letras = 0;
+	if (mdi_creando) {                      /* (solo entonces es un MDICREATESTRUCT: se mira) */
+		visto_clase0 = ((const u32 *)visto_cp)[0];
+		visto_letras = visto_clase0 ? ((const WCHAR *)visto_clase0)[0] | (u32)((const WCHAR *)visto_clase0)[3] << 16 : 0;
+	}
+	return 1;
+}
 /* como menus.c: con texto y cch, copia hasta cch + 1; sin texto, da el largo */
 BOOL WINAPI GetMenuItemInfoA(HMENU h, u32 cual, BOOL pos, MII *mi)
 {
@@ -145,6 +159,28 @@ int main(void)
 	memset(ba, 0, 64);
 	r = llama_proc(proc_w, 1, 0, 0, WM_GETTEXT, 0x7FFFFFFFu, (LPARAM)ba, 0);
 	dice(r == 41 && es_texto_a(ba), "uni: (B7) WM_GETTEXT en ANSI con wParam 0x7FFFFFFF a uno que no dice su largo: 4096, y el título entero");
+
+	/* B8: lpCreateParams, 8 octetos al final de una página (la siguiente, sin permiso) */
+	pg = mmap(0, 8192, 3, 0x22, -1, 0);
+	par = (u32 *)(pg + 4096 - 8);
+	mprotect(pg + 4096, 4096, 0);
+	par[0] = par[1] = 0;
+	memset(cs, 0, sizeof cs);
+	cs[0] = (u32)par;
+	cs[11] = 0x40;                          /* WS_EX_MDICHILD */
+	visto_cp = 0;
+	llama_proc(proc_crea, 1, 0, 0, WM_NCCREATE, 0, (LPARAM)cs, 0);
+	dice(visto_cp == (u32)par, "uni: (B8) WM_NCCREATE con WS_EX_MDICHILD y un lpCreateParams del programa (8 octetos): llega tal cual, sin leerlo como MDICREATESTRUCT");
+	/* el de proc_mdi: sí se traduce */
+	memset(&mc, 0, sizeof mc);
+	mc.c[0] = (u32)clase;
+	mc.c[1] = (u32)titulo;
+	cs[0] = (u32)&mc;
+	mdi_creando = &mc;
+	llama_proc(proc_crea, 1, 0, 0, WM_NCCREATE, 0, (LPARAM)cs, 0);
+	mdi_creando = 0;
+	dice(visto_cp && visto_cp != (u32)&mc && visto_clase0 && visto_letras == ('H' | (u32)'a' << 16),
+		"uni: (B8) y el MDICREATESTRUCT que pone proc_mdi: traducido (la clase, en Unicode)");
 
 	free(bw);
 	free(ba);
