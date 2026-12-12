@@ -41,6 +41,7 @@ SIN_CERROJO = {'ExitProcess', 'ExitThread', 'RaiseException', 'RtlUnwind', 'Ente
                'SetCriticalSectionSpinCount', 'TlsGetValue', 'TlsSetValue', 'FlsGetValue', 'FlsSetValue',
                'GetCurrentThreadId', 'GetCurrentThread', 'GetCurrentProcess', 'GetCurrentProcessId',
                'GetLastError', 'SetLastError', 'GetTickCount', 'RtlCaptureContext',
+               'RtlMoveMemory', 'RtlFillMemory', 'RtlZeroMemory',   # (REPACK)
                'HispaVuelveExcepcion'}
 def trampolin(s):
     return s if s in SIN_CERROJO or s.startswith('Interlocked') else 'gc_t_' + s

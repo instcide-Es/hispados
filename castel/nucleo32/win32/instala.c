@@ -1444,6 +1444,219 @@ API(i32) SHGetMalloc(void **m)
 	*m = &el_malloc;
 	return 0;
 }
+
+/* ---- (REPACK) IShellFolder (SHGetDesktopFolder, el de ISDone.dll): una
+ * carpeta, con su ruta («» la del escritorio, la raíz); sus elementos, las
+ * listas de aquí (una ruta entera). Lo que no se puede sin el Explorador
+ * (EnumObjects, la vista, los menús), E_NOTIMPL ---- */
+typedef struct { void *vt; u32 refs; char ruta[260]; } Carpeta;
+static const void *const ca_vt[];
+static Carpeta *carpeta_nueva(const char *ruta)
+{
+	Carpeta *c = m_cero(sizeof *c);
+	if (!c)
+		return 0;
+	c->vt = (void *)ca_vt;
+	c->refs = 1;
+	copia_n(c->ruta, ruta, sizeof c->ruta);
+	return c;
+}
+/* la ruta entera de un elemento relativo a la carpeta «c» (las listas de
+ * aquí llevan ya la ruta entera; la vacía es la propia carpeta) */
+static int ruta_en(Carpeta *c, const void *l, char *d)
+{
+	const char *r = l ? ruta_de_pidl(l) : 0;
+	if (r) {
+		copia_n(d, r, 260);
+		return 1;
+	}
+	if (l && *(const u16 *)l == 0 && c->ruta[0]) {
+		copia_n(d, c->ruta, 260);
+		return 1;
+	}
+	return 0;
+}
+static i32 WINAPI ca_qi(Carpeta *c, const u32 *iid, void **o)
+{
+	/* IUnknown y IShellFolder {000214E6-0000-0000-C000-000000000046} */
+	if (o && iid && (iid[0] == 0 || iid[0] == 0x000214E6) && iid[1] == 0 && iid[2] == 0xC0 && iid[3] == 0x46000000) {
+		c->refs++;
+		*o = c;
+		return 0;
+	}
+	if (o)
+		*o = 0;
+	return 0x80004002;
+}
+static u32 WINAPI ca_addref(Carpeta *c) { return ++c->refs; }
+static u32 WINAPI ca_release(Carpeta *c)
+{
+	u32 r = --c->refs;
+	if (!r)
+		m_soltar(c);
+	return r;
+}
+static i32 WINAPI ca_parse(Carpeta *c, HWND h, void *bc, const WCHAR *n, u32 *comidos, void **l, u32 *at)
+{
+	char b[300], t[300];
+	u32 a;
+	(void)h; (void)bc;
+	if (!n || !l)
+		return 0x80070057;
+	*l = 0;
+	de_w(b, n, sizeof b);
+	if (c->ruta[0] && !strchr(b, ':') && b[0] != '\\')
+		fmt(t, sizeof t, "%s%s%s", c->ruta, c->ruta[strlen(c->ruta) - 1] == '\\' ? "" : "\\", b);
+	else
+		copia_n(t, b, sizeof t);
+	a = GetFileAttributesA(t);
+	if (a == 0xFFFFFFFF)
+		return 0x80070002;                   /* HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) */
+	if (comidos) {
+		u32 k;
+		for (k = 0; n[k]; k++)
+			;
+		*comidos = k;
+	}
+	if (at)
+		*at &= 0x40000000 | 0x20000000 | (a & 0x10 ? 0x80000000u : 0);   /* SFGAO_FILESYSTEM, FOLDER, FILESYSANCESTOR... */
+	*l = pidl_de(t);
+	return *l ? 0 : 0x8007000E;
+}
+static i32 WINAPI ca_enum(Carpeta *c, HWND h, u32 f, void **e) { (void)c; (void)h; (void)f; if (e) *e = 0; return 0x80004001; }
+static i32 WINAPI ca_bind(Carpeta *c, const void *l, void *bc, const u32 *iid, void **o)
+{
+	char r[260];
+	Carpeta *n;
+	i32 v;
+	(void)bc;
+	if (!o)
+		return 0x80070057;
+	*o = 0;
+	if (!ruta_en(c, l, r) || GetFileAttributesA(r) == 0xFFFFFFFF || !(GetFileAttributesA(r) & 0x10))
+		return 0x80070057;
+	n = carpeta_nueva(r);
+	if (!n)
+		return 0x8007000E;
+	v = ca_qi(n, iid, o);
+	ca_release(n);
+	return v;
+}
+static i32 WINAPI ca_bind2(Carpeta *c, const void *l, void *bc, const u32 *iid, void **o) { (void)c; (void)l; (void)bc; (void)iid; if (o) *o = 0; return 0x80004001; }
+static i32 WINAPI ca_compare(Carpeta *c, u32 lp, const void *a, const void *b)
+{
+	char x[260], y[260];
+	int r;
+	(void)lp;
+	if (!ruta_en(c, a, x))
+		x[0] = 0;
+	if (!ruta_en(c, b, y))
+		y[0] = 0;
+	r = stricmp_(x, y);
+	return r < 0 ? 0xFFFF : r > 0 ? 1 : 0;   /* (en la parte baja: -1, 0, 1) */
+}
+static i32 WINAPI ca_vista(Carpeta *c, HWND h, const u32 *iid, void **o) { (void)c; (void)h; (void)iid; if (o) *o = 0; return 0x80004001; }
+static i32 WINAPI ca_atributos(Carpeta *c, u32 n, const void **l, u32 *at)
+{
+	u32 k, todas = 0xFFFFFFFF;
+	if (!at)
+		return 0x80070057;
+	for (k = 0; k < n; k++) {
+		char r[260];
+		u32 a, e;
+		if (!l || !ruta_en(c, l[k], r) || (a = GetFileAttributesA(r)) == 0xFFFFFFFF)
+			return 0x80070057;
+		e = 0x40000000 | 0x10 | 0x20 | 0x10000000;     /* SFGAO_FILESYSTEM, CANRENAME, CANDELETE, FILESYSANCESTOR */
+		if (a & 0x10)
+			e |= 0x20000000 | 0x80000000u;             /* SFGAO_FOLDER, HASSUBFOLDER */
+		else
+			e = (e & ~0x10000000u) | 0x00400000;       /* SFGAO_STREAM */
+		if (a & 1)
+			e |= 0x00040000;                           /* SFGAO_READONLY */
+		todas &= e;
+	}
+	*at &= todas;
+	return 0;
+}
+static i32 WINAPI ca_ui(Carpeta *c, HWND h, u32 n, const void **l, const u32 *iid, u32 *r, void **o) { (void)c; (void)h; (void)n; (void)l; (void)iid; (void)r; if (o) *o = 0; return 0x80004001; }
+/* STRRET: uType (STRRET_WSTR 0, STRRET_CSTR 2) y la unión de 260 */
+static i32 WINAPI ca_nombre(Carpeta *c, const void *l, u32 fl, u32 *st)
+{
+	char r[260];
+	const char *n;
+	WCHAR *w;
+	if (!st)
+		return 0x80070057;
+	if (!ruta_en(c, l, r)) {
+		if (!l || *(const u16 *)l)
+			return 0x80070057;
+		copia_n(r, "Escritorio", sizeof r);          /* (el escritorio, la raíz) */
+	}
+	n = r;
+	if ((fl & 0x8000) == 0 && (fl & 1)) {               /* SHGDN_INFOLDER sin FORPARSING: solo el nombre */
+		const char *p = strrchr(r, '\\');
+		if (p && p[1])
+			n = p + 1;
+	}
+	w = CoTaskMemAlloc_((strlen(n) + 1) * 2);
+	if (!w)
+		return 0x8007000E;
+	a_w(w, n, strlen(n) + 1);
+	st[0] = 0;
+	st[1] = (u32)w;
+	return 0;
+}
+static i32 WINAPI ca_ponnombre(Carpeta *c, HWND h, const void *l, const WCHAR *n, u32 fl, void **o) { (void)c; (void)h; (void)l; (void)n; (void)fl; if (o) *o = 0; return 0x80004001; }
+static const void *const ca_vt[] = { ca_qi, ca_addref, ca_release, ca_parse, ca_enum, ca_bind, ca_bind2, ca_compare, ca_vista, ca_atributos, ca_ui, ca_nombre, ca_ponnombre };
+API(i32) SHGetDesktopFolder(void **o)
+{
+	if (!o)
+		return 0x80070057;
+	*o = carpeta_nueva("");
+	return *o ? 0 : 0x8007000E;
+}
+/* (REPACK) lo que se sabe de un elemento: SHGDFIL_FINDDATA (1, el
+ * WIN32_FIND_DATA de FindFirstFile) y SHGDFIL_DESCRIPTIONID (3: archivo o
+ * carpeta); SHGDFIL_NETRESOURCE (2), no (no hay red de Windows) */
+static i32 datos_de_lista(void *sf, const void *l, i32 que, void *d, i32 n, int ancho)
+{
+	extern HANDLE WINAPI FindFirstFileA(const char *r, void *d);
+	extern HANDLE WINAPI FindFirstFileW(const WCHAR *r, void *d);
+	extern BOOL WINAPI FindClose(HANDLE h);
+	Carpeta *c = sf;
+	char r[260];
+	u32 a;
+	if (!d || !l || !c || c->vt != (void *)ca_vt || !ruta_en(c, l, r))
+		return 0x80070057;
+	a = GetFileAttributesA(r);
+	if (a == 0xFFFFFFFF)
+		return 0x80070002;
+	if (que == 1) {
+		HANDLE h;
+		if (n < (ancho ? 592 : 320))
+			return 0x80070057;
+		if (ancho) {
+			WCHAR w[260];
+			a_w(w, r, 260);
+			h = FindFirstFileW(w, d);
+		} else
+			h = FindFirstFileA(r, d);
+		if (h == INVALID_HANDLE_VALUE)
+			return 0x80004005;                  /* E_FAIL */
+		FindClose(h);
+		return 0;
+	}
+	if (que == 3) {
+		if (n < 20)
+			return 0x80070057;
+		memset(d, 0, 20);
+		*(u32 *)d = a & 0x10 ? 3 : 2;          /* SHDID_FS_DIRECTORY, SHDID_FS_FILE */
+		return 0;
+	}
+	return 0x80004001;
+}
+API(i32) SHGetDataFromIDListA(void *sf, const void *l, i32 que, void *d, i32 n) { return datos_de_lista(sf, l, que, d, n, 0); }
+API(i32) SHGetDataFromIDListW(void *sf, const void *l, i32 que, void *d, i32 n) { return datos_de_lista(sf, l, que, d, n, 1); }
 /* la memoria de COM: la de OLE32.DLL si se puede (la misma que libera el
  * programa con CoTaskMemFree), y si no, la del montón */
 static void *(WINAPI *co_alloc)(u32);

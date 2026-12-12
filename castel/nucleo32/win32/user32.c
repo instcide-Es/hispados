@@ -3227,6 +3227,8 @@ API(i32) CountClipboardFormats(void) { return IsClipboardFormatAvailable(1) ? 3 
 API(u32) EnumClipboardFormats(u32 f) { if (!IsClipboardFormatAvailable(1)) return 0; return f == 0 ? 1 : f == 1 ? 7 : f == 7 ? 13 : 0; }
 API(u32) RegisterClipboardFormatA(const char *n) { return 0xC000 + (AddAtomA(n) & 0x3FFF); }
 API(HWND) GetClipboardOwner(void) { return pp_dueno; }
+API(HWND) GetOpenClipboardWindow(void) { return pp_abierto ? pp_dueno : 0; }   /* (REPACK) */
+API(HWND) GetClipboardViewer(void) { return 0; }          /* (REPACK) nadie mira el portapapeles (SetClipboardViewer no apunta) */
 API(HWND) SetClipboardViewer(HWND h) { (void)h; return 0; }
 API(BOOL) ChangeClipboardChain(HWND a, HWND b) { (void)a; (void)b; return TRUE; }
 API(i32) GetPriorityClipboardFormat(u32 *l, i32 n) { i32 k; for (k = 0; k < n; k++) if (IsClipboardFormatAvailable(l[k])) return l[k]; return -1; }
@@ -3844,6 +3846,11 @@ API(BOOL) CharToOemA(const char *s, char *d) { a437(d, s, 0x7FFFFFFF); return TR
 API(BOOL) OemToCharA(const char *s, char *d) { a1252(d, s, 0x7FFFFFFF); return TRUE; }
 API(BOOL) CharToOemBuffA(const char *s, char *d, u32 n) { u32 k; for (k = 0; k < n; k++) d[k] = a437c((u8)s[k]); return TRUE; }
 API(BOOL) OemToCharBuffA(const char *s, char *d, u32 n) { u32 k; for (k = 0; k < n; k++) d[k] = a1252c((u8)s[k]); return TRUE; }
+/* (REPACK) las de Unicode (unarc.dll: los nombres para la consola) */
+API(BOOL) CharToOemBuffW(const WCHAR *s, char *d, u32 n) { u32 k; if (!s || !d) return FALSE; for (k = 0; k < n; k++) d[k] = a437c(de_uni(s[k])); return TRUE; }
+API(BOOL) OemToCharBuffW(const char *s, WCHAR *d, u32 n) { u32 k; if (!s || !d) return FALSE; for (k = 0; k < n; k++) d[k] = a_uni(a1252c((u8)s[k])); return TRUE; }
+API(BOOL) CharToOemW(const WCHAR *s, char *d) { u32 k; if (!s || !d) return FALSE; for (k = 0; s[k]; k++) d[k] = a437c(de_uni(s[k])); d[k] = 0; return TRUE; }
+API(BOOL) OemToCharW(const char *s, WCHAR *d) { u32 k; if (!s || !d) return FALSE; for (k = 0; s[k]; k++) d[k] = a_uni(a1252c((u8)s[k])); d[k] = 0; return TRUE; }
 API(i32) wvsprintfA(char *d, const char *f, va_list va) { return formato_win(d, 1025, f, va); }
 EXPC(i32) wsprintfA(char *d, const char *f, ...)
 {

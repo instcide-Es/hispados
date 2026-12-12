@@ -226,6 +226,106 @@ API(BOOL) GetFileSecurityA(const char *f, u32 que, u8 *d, u32 n, u32 *nec) { (vo
 API(BOOL) SetFileSecurityA(const char *f, u32 que, const u8 *d) { (void)f; (void)que; (void)d; return TRUE; }
 API(BOOL) GetUserObjectSecurity(HANDLE h, u32 *que, u8 *d, u32 n, u32 *nec) { (void)h; (void)que; return da_descriptor(d, n, nec); }
 API(BOOL) SetUserObjectSecurity(HANDLE h, u32 *que, const u8 *d) { (void)h; (void)que; (void)d; return TRUE; }
+/* (REPACK) las de Unicode (_SHFOLDR.DLL del instalador de Carlos) */
+API(BOOL) GetFileSecurityW(const WCHAR *f, u32 que, u8 *d, u32 n, u32 *nec) { (void)f; (void)que; return da_descriptor(d, n, nec); }
+API(BOOL) SetFileSecurityW(const WCHAR *f, u32 que, const u8 *d) { (void)f; (void)que; (void)d; return TRUE; }
+/* (REPACK) la ACE número «i» de una ACL (las de InitializeAcl y AddAccessAllowedAce) */
+API(BOOL) GetAce(const u8 *a, u32 i, void **ace)
+{
+	u32 k, pos = 8;
+	if (!IsValidAcl(a) || !ace || i >= *(const u16 *)(a + 4)) {
+		pon_error(87);
+		return FALSE;
+	}
+	for (k = 0; k < i; k++)
+		pos += *(const u16 *)(a + pos + 2);
+	*ace = (void *)(a + pos);
+	return TRUE;
+}
+/* (REPACK) el nombre de una cuenta por su SID: los conocidos, con los
+ * nombres de un Windows en español; cualquier otro, el usuario de ahora en
+ * este equipo. SID_NAME_USE: 1 usuario, 4 alias, 5 grupo conocido */
+BOOL WINAPI GetComputerNameA(char *d, u32 *n);
+static BOOL cuenta_de_sid(const u8 *s, char *nombre, char *dominio, u32 *uso)
+{
+	static const struct { u8 aut, n; u32 sub[2]; const char *nombre, *dominio; u32 uso; } conocidos[] = {
+		{ 1, 1, { 0, 0 }, "Todos", "", 5 },                         /* S-1-1-0 */
+		{ 5, 1, { 18, 0 }, "SYSTEM", "NT AUTHORITY", 5 },            /* S-1-5-18 */
+		{ 5, 1, { 19, 0 }, "SERVICIO LOCAL", "NT AUTHORITY", 5 },    /* S-1-5-19 */
+		{ 5, 1, { 20, 0 }, "SERVICIO DE RED", "NT AUTHORITY", 5 },   /* S-1-5-20 */
+		{ 5, 1, { 11, 0 }, "Usuarios autentificados", "NT AUTHORITY", 5 },
+		{ 5, 1, { 4, 0 }, "INTERACTIVE", "NT AUTHORITY", 5 },
+		{ 5, 2, { 32, 544 }, "Administradores", "BUILTIN", 4 },
+		{ 5, 2, { 32, 545 }, "Usuarios", "BUILTIN", 4 },
+		{ 5, 2, { 32, 546 }, "Invitados", "BUILTIN", 4 },
+		{ 5, 2, { 32, 547 }, "Usuarios avanzados", "BUILTIN", 4 },
+	};
+	u32 k, j;
+	if (!IsValidSid(s)) {
+		pon_error(1337);           /* ERROR_INVALID_SID */
+		return FALSE;
+	}
+	for (k = 0; k < sizeof conocidos / sizeof conocidos[0]; k++) {
+		if (s[1] != conocidos[k].n || s[7] != conocidos[k].aut || s[2] || s[3] || s[4] || s[5] || s[6])
+			continue;
+		for (j = 0; j < s[1] && *(const u32 *)(s + 8 + 4 * j) == conocidos[k].sub[j]; j++)
+			;
+		if (j == s[1]) {
+			copia_n(nombre, conocidos[k].nombre, 64);
+			copia_n(dominio, conocidos[k].dominio, 64);
+			*uso = conocidos[k].uso;
+			return TRUE;
+		}
+	}
+	{
+		u32 n = 64;
+		if (!GetUserNameA(nombre, &n))
+			copia_n(nombre, "Usuario", 64);
+		n = 64;
+		if (!GetComputerNameA(dominio, &n))
+			copia_n(dominio, "HISPA", 64);
+	}
+	*uso = 1;
+	return TRUE;
+}
+static BOOL nombre_de_sid(const u8 *s, void *nombre, u32 *cn, void *dom, u32 *cd, u32 *uso, int ancho)
+{
+	char a[64], b[64];
+	u32 u = 0, la, lb, k;
+	if (!cn || !cd) {
+		pon_error(87);
+		return FALSE;
+	}
+	if (!cuenta_de_sid(s, a, b, &u))
+		return FALSE;
+	la = strlen(a);
+	lb = strlen(b);
+	if (*cn <= la || *cd <= lb || !nombre || !dom) {
+		*cn = la + 1;
+		*cd = lb + 1;
+		pon_error(122);
+		return FALSE;
+	}
+	for (k = 0; k <= la; k++) {
+		if (ancho)
+			((WCHAR *)nombre)[k] = a_uni((u8)a[k]);
+		else
+			((char *)nombre)[k] = a[k];
+	}
+	for (k = 0; k <= lb; k++) {
+		if (ancho)
+			((WCHAR *)dom)[k] = a_uni((u8)b[k]);
+		else
+			((char *)dom)[k] = b[k];
+	}
+	*cn = la;
+	*cd = lb;
+	if (uso)
+		*uso = u;
+	return TRUE;
+}
+API(BOOL) LookupAccountSidA(const char *sis, const u8 *s, char *n, u32 *cn, char *d, u32 *cd, u32 *uso) { (void)sis; return nombre_de_sid(s, n, cn, d, cd, uso, 0); }
+API(BOOL) LookupAccountSidW(const WCHAR *sis, const u8 *s, WCHAR *n, u32 *cn, WCHAR *d, u32 *cd, u32 *uso) { (void)sis; return nombre_de_sid(s, n, cn, d, cd, uso, 1); }
 
 /* == SHELL32 == */
 API(void) DragAcceptFiles(HWND h, BOOL a) { (void)h; (void)a; }

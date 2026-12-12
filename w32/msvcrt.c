@@ -1302,6 +1302,12 @@ int _wunlink(const wchar_t *w) { return _wremove(w); }
 int _wrename(const wchar_t *a, const wchar_t *c) { char b[262], d[262]; return rename(ancho_a_nombre(a, b), ancho_a_nombre(c, d)); }
 int _wopen(const wchar_t *w, int m, ...) { char b[262]; return _open(ancho_a_nombre(w, b), m); }
 int _wmkdir(const wchar_t *w) { char b[262]; return _mkdir(ancho_a_nombre(w, b)); }
+int _wrmdir(const wchar_t *w) { char b[262]; return _rmdir(ancho_a_nombre(w, b)); }   /* (REPACK) unarc.dll */
+/* (REPACK) girar los bits (unarc.dll: _lrotr en sus sumas de comprobación) */
+unsigned int _rotl(unsigned int v, int n) { n &= 31; return n ? (v << n) | (v >> (32 - n)) : v; }
+unsigned int _rotr(unsigned int v, int n) { n &= 31; return n ? (v >> n) | (v << (32 - n)) : v; }
+unsigned long _lrotl(unsigned long v, int n) { return _rotl(v, n); }
+unsigned long _lrotr(unsigned long v, int n) { return _rotr(v, n); }
 FILE *tmpfile(void) {
   static int n;
   char nom[32]; snprintf(nom, sizeof nom, "~HW%05u.TMP", (GetTickCount() + n++) % 100000);

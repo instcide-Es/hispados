@@ -831,6 +831,272 @@ u32 sa_variant_suelta(void *a) { return (u32)SafeArrayDestroy(a); }
 u32 sa_variant_copia(void *a, void **r) { return (u32)SafeArrayCopy(a, (SAFEARRAY_ **)r); }
 
 /* ===========================================================================
+ *  (REPACK) Las cuentas con VARIANT (VarAdd, VarCmp...) y las conversiones
+ *  de texto (VarI4FromStr...): las busca por GetProcAddress la unidad
+ *  Variants de Delphi (el SETUP.EXE de Inno Setup y su Pascal Script). Los
+ *  enteros, en 64 bits (I4 si cabe; si no, I8); con coma, en double (R8);
+ *  CY con CY o enteros, CY; una fecha más o menos un número, fecha; dos
+ *  textos que se suman, juntos; NULL con cualquiera, NULL.
+ * =========================================================================== */
+#define DISP_E_DIVBYZERO ((HRESULT)0x80020012)
+enum { OP_SUMA, OP_RESTA, OP_POR, OP_ENTRE, OP_DIV, OP_MOD, OP_Y, OP_O, OP_XO };
+/* el valor de un VARIANT (VT_BYREF quitado) para las cuentas: 1 entero, 2 double, 0 no vale */
+static int valor_op(const VARIANT_ *v, VARIANT_ *t, i64 *e, double *x)
+{
+	t->vt = VT_EMPTY;
+	if (VariantCopyInd(t, v))
+		return 0;
+	if (t->vt == VT_BSTR) {
+		VARIANT_ r;
+		r.vt = VT_EMPTY;
+		if (cambia(&r, t, 0x400, 0, VT_R8))
+			return 0;
+		*x = r.u.r8;
+		return 2;
+	}
+	if (t->vt == VT_I8 || t->vt == VT_UI8) {
+		*e = (i64)t->u.v64;
+		*x = (double)*e;
+		return 1;
+	}
+	if (!como_double(t, x))
+		return 0;
+	if (t->vt == VT_EMPTY || t->vt == VT_BOOL || es_entera(t->vt)) {
+		*e = a_entero(*x);
+		return 1;
+	}
+	return 2;
+}
+static void pon_entero(VARIANT_ *r, i64 v)
+{
+	r->r1 = r->r2 = r->r3 = 0;
+	r->u.v64 = 0;
+	if (v >= -2147483647LL - 1 && v <= 2147483647LL) {
+		r->vt = VT_I4;
+		r->u.v32 = (u32)(i32)v;
+	} else {
+		r->vt = VT_I8;
+		r->u.v64 = (u64)v;
+	}
+}
+static HRESULT var_op(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r, int op)
+{
+	VARIANT_ ta, tb;
+	i64 ea = 0, eb = 0;
+	double xa = 0, xb = 0;
+	int ka, kb;
+	u32 va, vb;
+	HRESULT h = S_OK;
+	if (!a || !b || !r)
+		return E_INVALIDARG;
+	va = (a->vt & VT_BYREF) ? a->vt & ~VT_BYREF : a->vt;
+	vb = (b->vt & VT_BYREF) ? b->vt & ~VT_BYREF : b->vt;
+	if (va == VT_NULL || vb == VT_NULL) {
+		r->vt = VT_NULL;
+		return S_OK;
+	}
+	/* dos textos que se suman: juntos */
+	if (op == OP_SUMA && va == VT_BSTR && vb == VT_BSTR) {
+		const WCHAR *x = (a->vt & VT_BYREF) ? *(BSTR *)a->u.p : a->u.b, *y = (b->vt & VT_BYREF) ? *(BSTR *)b->u.p : b->u.b;
+		u32 lx = x ? SysStringLen((BSTR)x) : 0, ly = y ? SysStringLen((BSTR)y) : 0;
+		BSTR n = SysAllocStringLen(0, lx + ly);
+		if (!n)
+			return E_OUTOFMEMORY;
+		if (lx)
+			memcpy(n, x, lx * 2);
+		if (ly)
+			memcpy(n + lx, y, ly * 2);
+		r->vt = VT_BSTR;
+		r->u.b = n;
+		return S_OK;
+	}
+	ka = valor_op(a, &ta, &ea, &xa);
+	kb = valor_op(b, &tb, &eb, &xb);
+	VariantClear(&ta);
+	VariantClear(&tb);
+	if (!ka || !kb)
+		return DISP_E_TYPEMISMATCH;
+	if (op >= OP_DIV) {
+		/* los de enteros: con los double redondeados */
+		if (ka == 2) ea = a_entero(redondea(xa));
+		if (kb == 2) eb = a_entero(redondea(xb));
+		if ((op == OP_Y || op == OP_O || op == OP_XO) && va == VT_BOOL && vb == VT_BOOL) {
+			i16 v = (i16)(op == OP_Y ? ea & eb : op == OP_O ? ea | eb : ea ^ eb);
+			r->vt = VT_BOOL;
+			r->u.v64 = 0;
+			r->u.i2 = v ? -1 : 0;
+			return S_OK;
+		}
+		if ((op == OP_DIV || op == OP_MOD) && eb == 0)
+			return DISP_E_DIVBYZERO;
+		pon_entero(r, op == OP_DIV ? ea / eb : op == OP_MOD ? ea % eb : op == OP_Y ? ea & eb : op == OP_O ? ea | eb : ea ^ eb);
+		return S_OK;
+	}
+	if (op == OP_ENTRE) {
+		if (xb == 0)
+			return DISP_E_DIVBYZERO;
+		r->vt = VT_R8;
+		r->u.r8 = xa / xb;
+		return S_OK;
+	}
+	if (ka == 1 && kb == 1) {
+		i64 v = op == OP_SUMA ? ea + eb : op == OP_RESTA ? ea - eb : ea * eb;
+		/* (si no cabe en 64 bits, en double) */
+		double d = op == OP_SUMA ? xa + xb : op == OP_RESTA ? xa - xb : xa * xb;
+		if (d > 9.2e18 || d < -9.2e18) {
+			r->vt = VT_R8;
+			r->u.r8 = d;
+		} else
+			pon_entero(r, v);
+		return S_OK;
+	}
+	{
+		double d = op == OP_SUMA ? xa + xb : op == OP_RESTA ? xa - xb : xa * xb;
+		u32 vt = VT_R8;
+		if ((va == VT_DATE) != (vb == VT_DATE) && op != OP_POR)
+			vt = VT_DATE;                    /* fecha ± número */
+		else if ((va == VT_CY || vb == VT_CY) && va != VT_R4 && va != VT_R8 && vb != VT_R4 && vb != VT_R8 && va != VT_BSTR && vb != VT_BSTR)
+			vt = VT_CY;
+		h = de_double(d, vt, r);
+		if (h == DISP_E_OVERFLOW && vt != VT_R8)
+			h = de_double(d, VT_R8, r);
+	}
+	return h;
+}
+API(HRESULT) VarAdd(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_SUMA); }
+API(HRESULT) VarSub(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_RESTA); }
+API(HRESULT) VarMul(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_POR); }
+API(HRESULT) VarDiv(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_ENTRE); }
+API(HRESULT) VarIdiv(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_DIV); }
+API(HRESULT) VarMod(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_MOD); }
+API(HRESULT) VarAnd(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_Y); }
+API(HRESULT) VarOr(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_O); }
+API(HRESULT) VarXor(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r) { return var_op(a, b, r, OP_XO); }
+static HRESULT var_uno(const VARIANT_ *a, VARIANT_ *r, int no)
+{
+	VARIANT_ t;
+	i64 e = 0;
+	double x = 0;
+	int k;
+	u32 va;
+	if (!a || !r)
+		return E_INVALIDARG;
+	va = (a->vt & VT_BYREF) ? a->vt & ~VT_BYREF : a->vt;
+	if (va == VT_NULL) {
+		r->vt = VT_NULL;
+		return S_OK;
+	}
+	k = valor_op(a, &t, &e, &x);
+	VariantClear(&t);
+	if (!k)
+		return DISP_E_TYPEMISMATCH;
+	if (no) {
+		if (k == 2)
+			e = a_entero(redondea(x));
+		if (va == VT_BOOL) {
+			r->vt = VT_BOOL;
+			r->u.v64 = 0;
+			r->u.i2 = e ? 0 : -1;
+			return S_OK;
+		}
+		pon_entero(r, ~e);
+		return S_OK;
+	}
+	if (va == VT_BOOL || k == 1) {
+		pon_entero(r, -e);
+		if (va == VT_I2 && -e >= -32768 && -e <= 32767) {
+			r->vt = VT_I2;
+			r->u.v64 = 0;
+			r->u.i2 = (i16)-e;
+		}
+		return S_OK;
+	}
+	return de_double(-x, va == VT_BSTR ? VT_R8 : va, r);
+}
+API(HRESULT) VarNeg(const VARIANT_ *a, VARIANT_ *r) { return var_uno(a, r, 0); }
+API(HRESULT) VarNot(const VARIANT_ *a, VARIANT_ *r) { return var_uno(a, r, 1); }
+/* VARCMP_LT 0, VARCMP_EQ 1, VARCMP_GT 2, VARCMP_NULL 3; con NORM_IGNORECASE (1), sin mayúsculas */
+API(HRESULT) VarCmp(const VARIANT_ *a, const VARIANT_ *b, u32 lc, u32 fl)
+{
+	VARIANT_ ta, tb;
+	i64 ea = 0, eb = 0;
+	double xa = 0, xb = 0;
+	int ka, kb;
+	u32 va, vb;
+	(void)lc;
+	if (!a || !b)
+		return E_INVALIDARG;
+	va = (a->vt & VT_BYREF) ? a->vt & ~VT_BYREF : a->vt;
+	vb = (b->vt & VT_BYREF) ? b->vt & ~VT_BYREF : b->vt;
+	if (va == VT_NULL || vb == VT_NULL)
+		return 3;
+	if (va == VT_BSTR && vb == VT_BSTR) {
+		const WCHAR *x = (a->vt & VT_BYREF) ? *(BSTR *)a->u.p : a->u.b, *y = (b->vt & VT_BYREF) ? *(BSTR *)b->u.p : b->u.b;
+		u32 lx = x ? SysStringLen((BSTR)x) : 0, ly = y ? SysStringLen((BSTR)y) : 0, k;
+		for (k = 0; k < lx && k < ly; k++) {
+			u32 cx = x[k], cy = y[k];
+			if (fl & 1) {
+				cx = mayus(de_uni((u16)cx));
+				cy = mayus(de_uni((u16)cy));
+			}
+			if (cx != cy)
+				return cx < cy ? 0 : 2;
+		}
+		return lx == ly ? 1 : lx < ly ? 0 : 2;
+	}
+	/* un texto con un número: el texto es mayor (como Windows) */
+	if (va == VT_BSTR)
+		return 2;
+	if (vb == VT_BSTR)
+		return 0;
+	ka = valor_op(a, &ta, &ea, &xa);
+	kb = valor_op(b, &tb, &eb, &xb);
+	VariantClear(&ta);
+	VariantClear(&tb);
+	if (!ka || !kb)
+		return DISP_E_TYPEMISMATCH;
+	if (ka == 1 && kb == 1)
+		return ea < eb ? 0 : ea == eb ? 1 : 2;
+	return xa < xb ? 0 : xa == xb ? 1 : 2;
+}
+/* de un texto: como VariantChangeTypeEx de un VT_BSTR */
+static HRESULT de_texto(const WCHAR *s, u32 lc, u32 fl, u32 vt, VARIANT_ *r)
+{
+	VARIANT_ v;
+	if (!s || !r)
+		return E_INVALIDARG;
+	v.vt = VT_BSTR;
+	v.r1 = v.r2 = v.r3 = 0;
+	v.u.b = (BSTR)s;
+	r->vt = VT_EMPTY;
+	r->u.v64 = 0;
+	return cambia(r, &v, lc, fl, vt);
+}
+API(HRESULT) VarI4FromStr(const WCHAR *s, u32 lc, u32 fl, i32 *o) { VARIANT_ r; HRESULT h; if (!o) return E_INVALIDARG; h = de_texto(s, lc, fl, VT_I4, &r); if (!h) *o = (i32)r.u.v32; return h; }
+API(HRESULT) VarR4FromStr(const WCHAR *s, u32 lc, u32 fl, float *o) { VARIANT_ r; HRESULT h; if (!o) return E_INVALIDARG; h = de_texto(s, lc, fl, VT_R4, &r); if (!h) *o = r.u.r4; return h; }
+API(HRESULT) VarR8FromStr(const WCHAR *s, u32 lc, u32 fl, double *o) { VARIANT_ r; HRESULT h; if (!o) return E_INVALIDARG; h = de_texto(s, lc, fl, VT_R8, &r); if (!h) *o = r.u.r8; return h; }
+API(HRESULT) VarDateFromStr(const WCHAR *s, u32 lc, u32 fl, double *o) { VARIANT_ r; HRESULT h; if (!o) return E_INVALIDARG; h = de_texto(s, lc, fl, VT_DATE, &r); if (!h) *o = r.u.r8; return h; }
+API(HRESULT) VarCyFromStr(const WCHAR *s, u32 lc, u32 fl, u64 *o) { VARIANT_ r; HRESULT h; if (!o) return E_INVALIDARG; h = de_texto(s, lc, fl, VT_CY, &r); if (!h) *o = r.u.v64; return h; }
+API(HRESULT) VarBoolFromStr(const WCHAR *s, u32 lc, u32 fl, i16 *o) { VARIANT_ r; HRESULT h; if (!o) return E_INVALIDARG; h = de_texto(s, lc, fl, VT_BOOL, &r); if (!h) *o = r.u.i2; return h; }
+/* a texto: como VariantChangeTypeEx a VT_BSTR */
+static HRESULT a_texto(VARIANT_ *v, u32 lc, u32 fl, BSTR *o)
+{
+	VARIANT_ r;
+	HRESULT h;
+	if (!o)
+		return E_INVALIDARG;
+	v->r1 = v->r2 = v->r3 = 0;
+	r.vt = VT_EMPTY;
+	h = cambia(&r, v, lc, fl, VT_BSTR);
+	if (!h)
+		*o = r.u.b;
+	return h;
+}
+API(HRESULT) VarBstrFromCy(u64 cy, u32 lc, u32 fl, BSTR *o) { VARIANT_ v; v.vt = VT_CY; v.u.v64 = cy; return a_texto(&v, lc, fl, o); }
+API(HRESULT) VarBstrFromDate(double f, u32 lc, u32 fl, BSTR *o) { VARIANT_ v; v.vt = VT_DATE; v.u.r8 = f; return a_texto(&v, lc, fl, o); }
+API(HRESULT) VarBstrFromBool(i16 b, u32 lc, u32 fl, BSTR *o) { VARIANT_ v; v.vt = VT_BOOL; v.u.v64 = 0; v.u.i2 = b; return a_texto(&v, lc, fl, o); }
+
+/* ===========================================================================
  *  Los errores de COM: CreateErrorInfo (un objeto con ICreateErrorInfo e
  *  IErrorInfo) y el de cada hilo (SetErrorInfo, GetErrorInfo)
  * ========================================================================= */
