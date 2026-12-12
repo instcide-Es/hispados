@@ -297,6 +297,11 @@
 #      colores sobre claro y oscuro (mira_punteros.py), para zurdos, los anillos, el
 #      rastro, sin restos; el Panel > Ratón > Puntero y PUNTERO.INI; (RATÓN-USB) el ratón
 #      de un receptor inalámbrico por las UHCI compañeras (con y sin protocolo de arranque).
+#  80. (ICONOS-EXE, SELECCIÓN, SOLO=iconosexe) Los iconos de los programas en Mi
+#      equipo (pruebas_iconosexe.sh): el lector de iconos de los .EXE y los .ICO
+#      (icono_pe.c) con ASan y su «fuzz»; cada programa con el suyo o el de su clase;
+#      «Por tipo» de siempre, y el orden recordado; elegir texto en la dirección y la
+#      ruta pegada en el EDIT de un programa de Windows (y al revés).
 #  47. (ICONOS, SOLO=iconos) Los iconos del tapiz (pruebas_iconos.sh): 30 a 1024 x 600 y
 #      a 800 x 600, ninguno en la barra ni en el dock (mira_iconos.py); organizar por
 #      nombre, tipo, tamaño y fecha; arrastrar; la cuadrícula, la automática, el teclado,
@@ -743,6 +748,7 @@ PY
 . $AQUI/pruebas_pintura.sh         # (PINTURA32) la parte 45, como parte_pintura
 . $AQUI/pruebas_cortes.sh          # (CORTES) la parte 37, como parte_cortes
 . $AQUI/pruebas_iconos.sh          # (ICONOS) la parte 47, como parte_iconos
+. $AQUI/pruebas_iconosexe.sh       # (ICONOS-EXE) la parte 80, como parte_iconosexe
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
 . $AQUI/pruebas_touchpad.sh        # (TOUCHPAD) la parte 50, como parte_touchpad
 . $AQUI/pruebas_sdhci.sh           # (SDHCI) la parte 53, como parte_sdhci
@@ -792,7 +798,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -1967,7 +1973,7 @@ ZEX="210 120 790 470"      # (0.8.18) donde el explorador (a 800 x 600) enseña 
 CAPTURAS=$G DISCO=$P/d16.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 2" ":doble 60 186" ":pausa 4" ":doble 150 140" ":raton 400 300" ":captura b1" ":tecla ctrl-c" \
   ":clicd 300 75" ":captura b2" ":clic 320 188" ":pausa 1" ":captura b3" ":clicd 180 585" ":captura b4" ":clic 200 421" ":pausa 1" ":captura b5" ":arrastra 743 523 643 423" \
   ":pausa 1" ":captura b6" ":clic 40 585" ":clic 80 176" ":pausa 2" ":tecla ctrl-v" ":captura b7" ":clicd 300 75" ":clic 320 221" ":pausa 1" ":captura b8" ":doble 60 40" ":pausa 2" \
-  ":captura b9" ":busca U 210 120 790 470 negrita HISPA (C:)" ":doble @U" ":pausa 1" ":raton 400 488" ":captura b10" ":busca L 210 120 790 470 LEEME.TXT" ":doble @L+0-30" ":pausa 2" ":captura b11" ":clicd 150 540" ":clic 200 523" ":pausa 1" ":captura b12" > $G/menus2.sal 2>&1
+  ":captura b9" ":busca U 210 120 790 470 negrita HISPA (C:)" ":doble @U" ":pausa 1" ":tecla alt-v" ":tecla down down down down down ret" ":pausa 1" ":raton 400 488" ":captura b10" ":busca L 210 120 790 470 LEEME.TXT" ":doble @L+0-30" ":pausa 2" ":captura b11" ":clicd 150 540" ":clic 200 523" ":pausa 1" ":captura b12" > $G/menus2.sal 2>&1
 S=$G/menus2.sal
 mira "dos clics en el icono «Consola» la abren" "escritorio: lanzo .CONSOLA.BIN (la tarea [0-9]*)"
 miracap "en la Consola, dos clics seleccionan una palabra de lo que hay en la pantalla" b1 rgb 97 133 $RES rgb 206 146 $RES nrgb 213 133 $RES texto 92 128 100 136 "Hispa-Pentium:"
@@ -2046,7 +2052,10 @@ if bash $AQUI/nucleo32/miniat/hacer.sh $G/MINIAT.BIN > $G/miniat.txt 2>&1; then 
 # el icono, que está 30 puntos más arriba («@L+0-30»). Lo que «:busca» no
 # encuentre es un fallo (mirabuscas), y el orden y la rejilla de los iconos se
 # miran aparte (miraorden).
-SES=(":pausa 2" ":captura ex1" ":doble 60 40" ":pausa 3" ":captura ex2" ":busca U $ZEX negrita HISPA (C:)" ":doble @U" ":pausa 2" ":raton 400 488" ":captura ex3"
+# (ICONOS-EXE) Mi equipo ordena de siempre «Por tipo» (los programas, delante): aquí, Ver >
+# «Ordenar por el nombre» al entrar en C:, para que LEEME.TXT quepa en la pantalla (pruebas_iconosexe.sh
+# prueba lo de siempre)
+SES=(":pausa 2" ":captura ex1" ":doble 60 40" ":pausa 3" ":captura ex2" ":busca U $ZEX negrita HISPA (C:)" ":doble @U" ":pausa 2" ":tecla alt-v" ":tecla down down down down down ret" ":pausa 1" ":raton 400 488" ":captura ex3"
  ":tecla alt-v" ":tecla down down down down ret" ":pausa 1" ":captura ex4"
  ":tecla ret" ":pausa 1" ":tecla alt-v" ":tecla down ret" ":pausa 6" ":captura ex5"
  ":tecla alt-v" ":tecla down down ret" ":tecla backspace" ":pausa 1"
@@ -7501,6 +7510,8 @@ if parte08 pintura; then parte_pintura; else echo "  (SOLO=${SOLO08:-$SOLO}: sin
 if parte08 cortes; then parte_cortes; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los cortes de la red)"; fi   # (CORTES)
 # ------------------------- 47. (ICONOS) los iconos del tapiz (pruebas_iconos.sh)
 if parte08 iconos; then parte_iconos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los iconos del tapiz)"; fi
+# ------------------------- 80. (ICONOS-EXE) los iconos de los programas en Mi equipo, «Por tipo» y elegir texto (pruebas_iconosexe.sh)
+if parte08 iconosexe; then parte_iconosexe; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los iconos de los programas)"; fi
 if parte08 compat; then parte_compat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Asistente de compatibilidad)"; fi   # (COMPAT) la 49
 # ------------------------- 50. (TOUCHPAD) el touchpad (pruebas_touchpad.sh)
 if parte08 touchpad; then parte_touchpad; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el touchpad)"; fi
