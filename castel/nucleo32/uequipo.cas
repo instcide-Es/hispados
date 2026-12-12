@@ -3641,11 +3641,26 @@ módulo UEquipo
     ; =========================================================================
     constante NOMBRES_ORDEN = "nombre|tamano|tipo|fecha"
 
+    ; (0.8.25) La carpeta, la que dice el núcleo (la llamada 200, 7: la de su
+    ; cuenta o, sin cuentas, la de su nombre), la misma que la del Bloc, la de
+    ; WIN32.BIN y la del menú Inicio; con un núcleo de antes, de su nombre
     función prepara_ini()
         variable u: arreglo [64] de byte
         variable nombre_: arreglo [12] de byte
         variable i, j, l: nat32
         variable c: byte
+        l := unidad(0)
+        si es_error(l) entonces l := 'C' fin
+        u[0] := 0
+        j := mi_carpeta_de_trabajo(u, 64)
+        si no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces
+            ruta_ini[0] := byte(l)
+            ruta_ini[1] := ':'
+            ruta_ini[2] := 0
+            concatenar(ruta_ini, u)
+            concatenar(ruta_ini, "\\EQUIPO.INI")
+            devolver
+        fin
         nombre_usuario(u, 64)
         j := 0
         i := 0
@@ -3659,8 +3674,6 @@ módulo UEquipo
         fin
         nombre_[j] := 0
         si j = 0 entonces copiar(nombre_, "USUARIO") fin
-        l := unidad(0)
-        si es_error(l) entonces l := 'C' fin
         ruta_ini[0] := byte(l)
         ruta_ini[1] := 0
         concatenar(ruta_ini, ":\\USUARIOS\\")

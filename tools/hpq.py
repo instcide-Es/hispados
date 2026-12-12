@@ -478,6 +478,10 @@ VERSION_0823 = '0.8.23'
 # de 511 caracteres y el menú Inicio de cada usuario (INSTALA: los accesos que deja un instalador
 # de Windows), y los arreglos de la auditoría de la 0.8.23 (original=, SOF en la unidad del sistema)
 VERSION_0824 = '0.8.24'
+# (0.8.25, 12/12/2026) los iconos de los programas en Mi equipo (ICONOS-EXE), «Por tipo» de siempre,
+# elegir/copiar/pegar el texto de los campos (SELECCIÓN, controles.cas), Alt Gr como lo manda
+# VirtualBox, el espacio libre de GetDiskFreeSpace, el árbol de COMCTL32 y la auditoría de la 0.8.24
+VERSION_0825 = '0.8.25'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -493,7 +497,8 @@ SISTEMA = [
     # (0.8.22) y el USB (tope de 4 intentos al enumerar, un puerto no quita el aparato de otro) y el aviso NTFS
     # (0.8.23) y el Administrador de tareas, el menú Inicio con Buscar, el teclado del Acer, el sonido SOF y seg-instalar-2/3
     # (0.8.24) y la Tableta USB de VirtualBox (TABLETA-USB), la línea de órdenes de 511 y el menú Inicio de cada usuario (INSTALA)
-    ('base', VERSION_0824, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.25) y una sola carpeta de trabajo (la llamada 200, 7), Alt Gr con Ctrl y la selección de texto de los campos
+    ('base', VERSION_0825, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
