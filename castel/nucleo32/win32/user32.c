@@ -1448,12 +1448,24 @@ static Wnd *destino_teclas(void)
 		return foco;
 	return r;
 }
+static int ctrl_de_altgr;            /* (0.8.25) el Ctrl izquierdo que pone Alt Gr, como Windows */
 static void tecla_msg(u32 k, int baja, int repite)
 {
 	u32 vk = vk_de(k), lp, m;
 	Wnd *d = destino_teclas();
 	if (!vk)
 		return;
+	/* (0.8.25) Alt Gr (el Alt derecho, con el teclado español) es Ctrl+Alt,
+	 * como en Windows: así su letra llega como WM_CHAR (no WM_SYSCHAR, que
+	 * un EDIT no escribe y DefWindowProc toma por el menú) y el programa ve
+	 * Ctrl y Alt pulsados. Con VirtualBox (que manda Ctrl izquierdo + Alt
+	 * derecho) el Ctrl ya está: no se pone otro */
+	if (vk == 0x12 && k >= 128 && sc_es_teclado()) {
+		if (baja && !repite && !(vk_pulsada[0x11] & 0x80)) {
+			ctrl_de_altgr = 1;
+			tecla_msg(0x1D, 1, 0);
+		}
+	}
 	if (vk == 0x10) vk_pulsada[k == 0x36 ? 0xA1 : 0xA0] = baja ? 0x80 : 0;
 	if (vk == 0x11) vk_pulsada[k >= 128 ? 0xA3 : 0xA2] = baja ? 0x80 : 0;
 	if (vk == 0x12) vk_pulsada[k >= 128 ? 0xA5 : 0xA4] = baja ? 0x80 : 0;
@@ -1475,6 +1487,10 @@ static void tecla_msg(u32 k, int baja, int repite)
 		return;                          /* (HL-ANTOLOGÍA) RIDEV_NOLEGACY: solo la cruda */
 	if (d)
 		poner_mensaje(d, m, vk, lp);
+	if (vk == 0x12 && k >= 128 && !baja && ctrl_de_altgr) {
+		ctrl_de_altgr = 0;
+		tecla_msg(0x1D, 0, 0);
+	}
 }
 /* la llamada 181, para los dos que la usan (los mensajes y DirectInput):
  * cada uno se lleva las teclas pulsadas y soltadas entre dos miradas suyas */
@@ -2955,7 +2971,7 @@ API(i16) VkKeyScanExA(char c, HANDLE l) { (void)l; return VkKeyScanA(c); }
  * (consola.cas): el español y el de EE. UU., en la página del núcleo */
 static const char es_normal[59] = "\0\0331234567890'\xAD\x08\tqwertyuiop`+\r\0asdfghjkl\xA4'\xA7\0\x87zxcvbnm,.-\0*\0 ";
 static const char es_mayus[59] = "\0\033!\"\xFA$%&/()=?\xA8\x08\tQWERTYUIOP^*\r\0ASDFGHJKL\xA5\"\xA6\0\x80ZXCVBNM;:_\0*\0 ";
-static const char es_altgr[59] = "\0\0|@#~\0\xAA\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0[]\0\0\0\0\0\0\0\0\0\0\0\0{\\\0}";
+static const char es_altgr[59] = "\0\0|@#~\0\xAA\0\0\0\0\0\0\0\0\0\0\xF4\0\0\0\0\0\0\0[]\0\0\0\0\0\0\0\0\0\0\0\0{\\\0}";
 static const char us_normal[59] = "\0\0331234567890-=\x08\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./\0*\0 ";
 static const char us_mayus[59] = "\0\033!@#$%^&*()_+\x08\tQWERTYUIOP{}\r\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
 API(i32) ToAscii(u32 vk, u32 sc, const u8 *e, u16 *d, u32 f)

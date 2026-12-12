@@ -238,7 +238,7 @@ módulo Consola
     ; los traduce). Con las interrupciones tapadas.
     función llega_código(código: nat32)
         variable c: nat32
-        variable era_extendida: bool
+        variable era_extendida, g, ctrl_de_verdad: bool
         si pausa > 0 entonces
             pausa := pausa - 1                          ; lo que queda de la tecla Pausa: nada
             devolver
@@ -371,8 +371,20 @@ módulo Consola
             muerta := 0
             a_la_cola(TECLA_MAYÚS_TAB)
         sino si código < 0x80 entonces
-            c := letra_de(código)
-            si control entonces
+            ; (0.8.25) Ctrl con Alt Gr (o con Alt) es Alt Gr, como en Windows:
+            ; VirtualBox manda Alt Gr como Ctrl izquierdo + Alt derecho, y así
+            ; Alt Gr+º («\»), Alt Gr+2 («@»)... no daban nada (se tomaban por
+            ; Ctrl+tecla, y la que no es letra no da nada)
+            ctrl_de_verdad := control y no ((alt_gr o alt) y español)
+            si control y no ctrl_de_verdad entonces
+                g := alt_gr
+                alt_gr := cierto
+                c := letra_de(código)
+                alt_gr := g
+            sino
+                c := letra_de(código)
+            fin
+            si ctrl_de_verdad entonces
                 ; Ctrl y una letra: su número de control (Ctrl+C es el 3)
                 c := us_normal[código yb 0x3F]
                 si código <= 0x39 y c >= 'a' y c <= 'z' entonces

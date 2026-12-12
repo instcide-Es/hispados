@@ -5679,6 +5679,29 @@ if [ -f $INNO ]; then
 else
   echo "  (sin el instalador de Inno Setup: tests/thirdparty/fetch_inno.sh)"
 fi
+# (0.8.25, ALT-GR) Alt Gr en los programas de Windows y en los de Hispa: en la
+# 0.8.24, con VirtualBox (que manda Alt Gr como Ctrl izquierdo + Alt derecho),
+# Alt Gr+º no daba «\» (el núcleo lo tomaba por Ctrl+tecla); y en WIN32, Alt Gr
+# solo llegaba como WM_SYSCHAR (un EDIT no lo escribe). TECLAS (tests/juegos/
+# teclas.c): un EDIT de Unicode, uno de ANSI y un RichEdit; en cada uno,
+# ñ \ @ € | # ~ [ ] { } con Alt Gr y luego como VirtualBox
+VB=(":tecla semicolon" ":tecla ctrl-alt_r-grave_accent" ":tecla ctrl-alt_r-2" ":tecla ctrl-alt_r-e" ":tecla ctrl-alt_r-1" ":tecla ctrl-alt_r-3" ":tecla ctrl-alt_r-4" ":tecla ctrl-alt_r-bracket_left" ":tecla ctrl-alt_r-bracket_right" ":tecla ctrl-alt_r-apostrophe" ":tecla ctrl-alt_r-backslash")
+cp $J/d.img $J/t.img
+ESCRIBE=1 DISCO=$J/t.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
+  ":escribe \\JUEGOS\\TECLAS" ":tecla ret" ":pausa 6" ":escribe ñ\\@€|#~[]{}" "${VB[@]}" ":tecla f2" ":pausa 1" \
+  ":escribe ñ\\@€|#~[]{}" "${VB[@]}" ":tecla f2" ":pausa 1" ":escribe ñ\\@€|#~[]{}" "${VB[@]}" ":tecla f2" ":pausa 3" > $J/teclas.sal 2>&1
+mtype -i $J/t.img ::JUEGOS/TECLAS.TXT 2>/dev/null | tr -d '\r' > $J/teclas.txt
+S=$J/teclas.txt
+UNO="f1 5c 40 20ac 7c 23 7e 5b 5d 7b 7d"
+mira "(ALT-GR) Alt Gr en un EDIT de Unicode, uno de ANSI y un RichEdit de un programa de Windows: ñ \\ @ € | # ~ [ ] { }, con Alt Gr y como lo manda VirtualBox (Ctrl + Alt Gr)" \
+  "^cajas: si si si$" "^edit_w: $UNO $UNO$" "^edit_a (1252): ${UNO//20ac/80} ${UNO//20ac/80}$" "^rico: $UNO $UNO$" "^FIN TECLAS$"
+# y en uno de Hispa (el intérprete de órdenes, en la pantalla de texto)
+cp $J/d.img $J/t2.img
+DISCO=$J/t2.img ARRANQUE=ordenes MODULOS= MEMORIA=64 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN ":pausa 2" ":escribe echo A" "${VB[@]}" ":escribe Z" ":tecla ret" ":pausa 1" \
+  ":escribe echo B\\@|#~[]{}Z" ":tecla ret" ":pausa 1" > $J/teclas2.sal 2>&1
+tr -d '\r' < $J/teclas2.sal > $J/teclas2.txt
+S=$J/teclas2.txt
+mira "(ALT-GR) y en el intérprete de órdenes de Hispa: lo mismo con Alt Gr y como VirtualBox" "^Añ\\\\@.|#~\[\]{}Z$" "^B\\\\@|#~\[\]{}Z$"
 # 3. UDP: cliente (contra el eco de aquí) y servidor (en el 27015, llevado desde fuera)
 mkdir -p $J/eco
 FU=$((20000 + RANDOM % 20000))
