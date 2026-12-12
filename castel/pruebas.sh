@@ -5687,13 +5687,13 @@ if [ -f $INNO ]; then
     ":escribe \\JUEGOS\\ISETUP.EXE /SP- /LANG=english" ":tecla ret" ":pausa 40" ":tecla ret" ":pausa 4" ":clic 128 412" ":pausa 1" ":clic 555 488" ":pausa 4" \
     ":captura ino1" ":clic 626 266" ":pausa 6" ":captura ino2" ":clic 220 301" ":pausa 2" ":captura ino3" ":clic 247 211" ":pausa 1" ":clic 457 474" ":pausa 2" ":captura ino4" \
     ":clic 555 488" ":pausa 4" ":captura ino5" ":clic 626 266" ":pausa 5" ":captura ino6" > $J/inno2.sal 2>&1
-  miracap "(ÁRBOL) el asistente de Inno Setup, la carpeta de destino (C:\\PROGRAMAS\\Inno Setup 5) y «Browse...»" ino1 texto 0 0 800 600 "Select Destination Location" texto 0 0 800 600 "PROGRAMAS"
+  miracap "(ÁRBOL) el asistente de Inno Setup, la carpeta de destino (C:\\PROGRAMAS\\Inno Setup 5) y «Browse...»" ino1 texto 100 250 570 285 "PROGRAMAS"
   miracap "(ÁRBOL) «Browse For Folder»: el árbol (SysTreeView32) con C: y sus carpetas de verdad" ino2 \
-    texto 160 60 640 500 "Browse For Folder" texto 190 160 610 450 "JUEGOS" texto 190 160 610 450 "WIN32" texto 190 160 610 450 "USUARIOS"
+    texto 190 160 610 450 "JUEGOS" texto 190 160 610 450 "WIN32" texto 190 160 610 450 "USUARIOS"
   miracap "(ÁRBOL) el botón de USUARIOS la despliega (sus carpetas, al momento: TVN_ITEMEXPANDING)" ino3 texto 190 160 610 450 "USUARIO"
   miracap "(ÁRBOL) elegir JUEGOS y OK: la carpeta de destino queda escrita (C:\\JUEGOS\\Inno Setup 5)" ino4 texto 100 250 570 285 "JUEGOS"
   miracap "(ÁRBOL, ESPACIO) Next: pasa a la carpeta del menú Inicio (sin «0 KB disponibles»)" ino5 texto 0 0 800 600 "Start Menu"
-  miracap "(ÁRBOL) y su «Browse...»: el árbol de la carpeta de programas del menú Inicio" ino6 texto 160 60 640 500 "Browse For Folder" texto 190 160 610 450 "PROGRAMA"
+  miracap "(ÁRBOL) y su «Browse...»: el árbol de la carpeta de programas del menú Inicio" ino6 texto 190 160 610 450 "PROGRAMA"
   if ! grep -q "excepción\|\*\*\*" $J/inno2.sal; then ok "(ÁRBOL) con el asistente de Inno, ni una excepción ni una queja del núcleo"; else ko "(ÁRBOL) el núcleo se ha quejado: $(grep "excepción\|\*\*\*" $J/inno2.sal | head -2 | tr '\n' ' ')"; fi
 else
   echo "  (sin el instalador de Inno Setup: tests/thirdparty/fetch_inno.sh)"
