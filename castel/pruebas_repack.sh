@@ -83,9 +83,9 @@ mira "(REPACK) como Inno con ISDone: la DLL desde la carpeta temporal (LoadLibra
   "^arc_isdprue: si$" "^isd_carga: si FreeArcExtract UnloadDLL$" "^unarcp: codecs 2, semaforos 300 de 300$" "^isd_paso: filename 0 REPACK.TXT$" "^isd_paso: write 2040 -$" "^isd_extrae: 0$"
 mira "(REPACK) y con la suma que no cuadra, el error de unarc (-12, «failed CRC check»), sin romperse" \
   "^isd_paso: error -12 ERROR: file C:.RPKD.MALA.REPACK.TXT failed CRC check$" "^arc_resultado: -12$"
-if mtype -i $X/d.img ::RPKD/REPACK.TXT 2>/dev/null | head -1 | grep -q "^L.nea 01 de la prueba de los instaladores repack."; then ok "(REPACK) C:\\RPKD\\REPACK.TXT, en el disco"; else ko "(REPACK) no está C:\\RPKD\\REPACK.TXT"; fi
-if mtype -i $X/d.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | tr -d '\r' > $X/win32.log && grep -aq "la DllMain de DMFALLA.DLL (1) ha fallado: excepci.n 0xc0000005 en DMFALLA.DLL+0x" $X/win32.log \
-   && grep -aq "la DllMain de DMNO.DLL ha dicho que no (FALSE)" $X/win32.log && ! grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA" $X/win32.log; then
+if mtype -i $X/d.img ::RPKD/REPACK.TXT 2>/dev/null | head -1 | LC_ALL=C grep -aq "^L.nea 01 de la prueba de los instaladores repack."; then ok "(REPACK) C:\\RPKD\\REPACK.TXT, en el disco"; else ko "(REPACK) no está C:\\RPKD\\REPACK.TXT"; fi
+if mtype -i $X/d.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | tr -d '\r' > $X/win32.log && LC_ALL=C grep -aq "la DllMain de DMFALLA.DLL (1) ha fallado: excepci.n 0xc0000005 en DMFALLA.DLL+0x" $X/win32.log \
+   && LC_ALL=C grep -aq "la DllMain de DMNO.DLL ha dicho que no (FALSE)" $X/win32.log && ! LC_ALL=C grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA" $X/win32.log; then
   ok "(REPACK) WIN32.LOG dice qué DllMain ha fallado y por qué (y ni una excepción sin manejador ni una función que falte)"
 else ko "(REPACK) WIN32.LOG no tiene lo que debe: $(grep -a "DllMain\|EXCEPCI\|FALTA" $X/win32.log | head -4 | tr '\n' ' ')"; fi
 # ---- 4. la unarc.dll de verdad ----
@@ -118,7 +118,7 @@ if [ -n "$real" ] && [ -f $D/ISDone.dll ] && [ -f $INNO ]; then
     "ISPRUEBA: ISDoneInit=1" "ISPRUEBA: progreso 1000 1000" "ISPRUEBA: ISArcExtract=1" "Installation process succeeded."
   if mtype -i $X/e.img ::ISDEST/TestFile.txt 2>/dev/null > $X/isdest.txt && [ "$(stat -c %s $X/isdest.txt)" = 681 ]; then ok "(REPACK) C:\\ISDEST\\TestFile.txt, extraído por el instalador (681 octetos)"
   else ko "(REPACK) el instalador no ha extraído C:\\ISDEST\\TestFile.txt"; fi
-  if ! grep -q "excepción\|\*\*\*" $X/inno.sal && ! mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA\|no quedan HANDLE"; then
+  if ! grep -q "excepción\|\*\*\*" $X/inno.sal && ! mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | LC_ALL=C grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA\|no quedan HANDLE"; then
     ok "(REPACK) ni una excepción sin manejador, ni una función que falte, ni la tabla de HANDLE llena"
   else ko "(REPACK) algo se ha quejado: $(grep "excepción\|\*\*\*" $X/inno.sal | head -2 | tr '\n' ' ') $(mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | grep -a "EXCEPCI\|FALTA\|HANDLE" | head -2 | tr '\n' ' ')"; fi
 else
