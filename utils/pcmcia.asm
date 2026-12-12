@@ -343,6 +343,12 @@ estado_texto:
         jne .e3
         mov si, t_e6e
 .e3:
+        cmp byte [fs:bp+R_ESTADO], RE_RED
+        jne .e4
+        cmp byte [fs:bp+R_CHIP], RC_HERMES
+        jne .e4
+        mov si, t_e6w
+.e4:
         call sal_s
         cmp byte [fs:bp+R_ESTADO], RE_LISTA
         jne .nl
@@ -730,6 +736,9 @@ informe_ranura:
         cmp byte [fs:bp+R_CHIP], RC_EL3
         je .p16
         add ax, 16
+        cmp byte [fs:bp+R_CHIP], RC_HERMES
+        jne .p16
+        add ax, 32                  ; (la Wi-Fi Hermes, 64)
 .p16:
         call sal_h4
         mov si, t_cor
@@ -1203,6 +1212,7 @@ nom_def     db "?:\PCMCIA.TXT", 0
 t_estados   dw t_e0, t_e1, t_e2, t_e3, t_e4, t_e5, t_e6
 t_e6        db "tarjeta de red NE2000 lista (para HSPRED)", 0
 t_e6e       db "tarjeta de red 3Com EtherLink III lista (para HSPRED)", 0
+t_e6w       db "tarjeta Wi-Fi Hermes lista (para HSPWIFI)", 0
 t_red_es    db ", E/S ", 0
 t_red_irq   db "h, IRQ ", 0
 t_red_sond  db "ninguna (por sondeo)", 0

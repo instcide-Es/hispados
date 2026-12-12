@@ -51,7 +51,7 @@
 ;  INT 2Fh AH=DCh (para la orden WIFI y Hispa Ventanas):
 ;    AL=00h -> AL = FFh, BX = 5746h («WF»), CX = versión
 ;    AL=01h  llamar al núcleo: CX = función (wifi/nucleo/llamadas.h, de la 2
-;            a la 14), DS:SI = petición (dobles palabras; las direcciones,
+;            a la 14 y de la 16 a la 18), DS:SI = petición (dobles palabras; las direcciones,
 ;            lineales: segmento*16+desplazamiento) -> DX:AX = resultado
 ;    AL=02h -> ES:BX = datos del residente: +0 el archivo del registro
 ;            (ASCIIZ, vacío si no hay), +64 opciones (bit 0 simulada, bit 1
@@ -86,6 +86,7 @@ LL_REGISTRO equ 10
 LL_PARA     equ 13
 LL_MAC      equ 14
 LL_MONTA    equ 15
+LL_NOMBRE   equ 16
 
 ; selectores de la tabla propia
 SEL_C32     equ 0x08                ; código de 32 bits, base = el bloque
@@ -904,10 +905,13 @@ int2f:
 .w1:
         cmp al, 1
         jne .w2
-        ; llamar al núcleo: CX = función (2 a 14), DS:SI = petición
+        ; llamar al núcleo: CX = función (2 a 14 y 16 a 18; la 15 es solo
+        ; del arranque), DS:SI = petición
         cmp cx, 2
         jb .wno
-        cmp cx, 14
+        cmp cx, 15
+        je .wno
+        cmp cx, 18
         ja .wno
         push ebx
         push ds
@@ -1346,6 +1350,14 @@ init:
         mov dword [p_ini+4], BLOQUE_KB * 1024
         movzx eax, byte [opciones]
         mov [p_ini+24], eax
+        ; una Wi-Fi Hermes de PC Card (Lucent WaveLAN/ORiNOCO) preparada por
+        ; HSPPCM: su puerto base, para el núcleo (0 = ninguna; las del PCI
+        ; las busca él)
+        mov dword [p_ini+28], 0
+        call rp_wifi_pcm
+        jc .sin_pcm
+        mov [p_ini+28], dx
+.sin_pcm:
         xor edx, edx
         mov dx, cs
         shl edx, 4
@@ -1392,7 +1404,24 @@ init:
         call nuc
         PASO "radio en marcha y dirección MAC leída; ahora, el mensaje de la tarjeta y los vectores"
         test byte [opciones], 1
-        jz .nom
+        jnz .simn
+        ; el nombre de la tarjeta, del núcleo (LL_NOMBRE): «Wi-Fi » y el suyo
+        xor edx, edx
+        mov dx, cs
+        shl edx, 4
+        lea eax, [edx + card_name + 6]
+        mov [pet], eax
+        mov dword [pet+4], 36 - 6
+        add edx, pet
+        mov eax, LL_NOMBRE
+        call nuc
+        test eax, eax
+        jg .nom
+        mov dword [card_name+6], 'Broa'     ; (sin nombre: el de siempre)
+        mov dword [card_name+10], 'dcom'
+        mov byte [card_name+14], 0
+        jmp .nom
+.simn:
         mov si, n_sim
         mov di, card_name
 .cn:
@@ -1512,6 +1541,10 @@ fin_mal_callado:
 auto_pci:
         cmp byte [rp_haywifi], 0    ; HAYWIFI=SI en RED.INI (las pruebas): la hay
         jne .si_hay
+        push dx
+        call rp_wifi_pcm            ; una Hermes de PC Card (HSPPCM): la hay
+        pop dx
+        jnc .si_hay
         pushad
         mov ax, 0xB101
         xor edi, edi
@@ -2337,7 +2370,7 @@ x_des       dd 0
 x_tam       dd 0                    ; octetos de verdad del archivo copiado
 relleno     dd 0                    ; del principio del bloque de XMS a la base alineada
 x_mov       times 16 db 0           ; longitud, origen (0, puntero), destino (bloque, desplazamiento)
-p_ini       times 7 dd 0            ; struct ll_inicio
+p_ini       times 8 dd 0            ; struct ll_inicio
 tbuf_cab    times 32 db 0
 ruta_bin    db "A:\HISPADOS\HSPWIFI.BIN", 0
 ruta_fw     db "A:\HISPADOS\BCM43XX.FW", 0

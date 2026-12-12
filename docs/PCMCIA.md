@@ -1,4 +1,4 @@
-# PCMCIA: tarjetas de disco (CompactFlash) y de red (NE2000, 3Com 3C589) en Hispa-386 e Hispa-486
+# PCMCIA: tarjetas de disco (CompactFlash), de red (NE2000, 3Com 3C589) y Wi-Fi (Lucent WaveLAN) en Hispa-386 e Hispa-486
 
 Para los portátiles de los 90 con ranuras PCMCIA (PC Card de 16 bits), como
 el **Compaq Armada 1130T** del taller: una tarjeta CompactFlash con su
@@ -15,6 +15,7 @@ Hispa-486 aunque la BIOS no sepa arrancar de la ranura (casi ninguna de la
 | `bootpcm.bin` (`boot/boot.asm` con `-DPCMBOOT`) | El sector de arranque de ese disquete: el de siempre, pero carga `PCMBOOT.SYS` en vez de `KERNEL.SYS`. |
 | `lib/pcic_red.inc` | Las tarjetas de **red** NE2000 (Accton EN2216...): puertos, IRQ, COR, MAC y nombre para HSPRED. Solo en HSPPCM. Ver «Tarjetas de red». |
 | `lib/pcic_el3.inc` | Las tarjetas de **red 3Com EtherLink III** (3C589, 3C589B/C/D): 16 puertos, el COR en 10000h, la IRQ, la MAC de su EEPROM. Solo en HSPPCM. Ver «3Com EtherLink III (3C589)». |
+| `lib/pcic_wl.inc` | Las **Wi-Fi con el chip Hermes** (Lucent WaveLAN/IEEE, ORiNOCO Silver/Gold, PC24E-H-ET): 64 puertos de 16 bits, el COR (3E0h), sin IRQ; las mueve HSPWIFI. Solo en HSPPCM. Ver «Wi-Fi Hermes (Lucent WaveLAN)». |
 | `lib/pcic.inc`, `lib/pcic_def.inc` | Lo común: el controlador 82365, la tarjeta (encender, CIS, configurar) y el disco ATA. Lo usan `HSPPCM.SYS` y `PCMBOOT.SYS`; `pcic_def.inc` (los registros y las estructuras) también `PCMCIA.COM`. |
 | `lib/pcic_cbini.inc`, `lib/pcic_cb.inc`, `lib/pcic_cbio.inc` | Los **puentes CardBus** del PCI (TI PCI1xxx, O2Micro, Ricoh, ENE...): buscarlos y prepararlos (al arrancar), la corriente por el registro del zócalo (residente) y lo común con `PCMCIA.COM` (configuración PCI, registros en la memoria, nombres). Ver «Puentes CardBus». |
 | `tools/mkpcmcia.sh` | Los medios: el disquete (`build/pcmcia-disquete.img`) y la imagen de Hispa-486 para la CF (`build/hispa486-cf.img` y `.zip`). `make pcmcia-medios`. |
@@ -294,6 +295,7 @@ toma su IRQ (en ISA no se comparte). HSPRED usa la primera.
 |---|---|---|
 | Accton EN2216 (y las NE2000 de `pcnet_cs`: EN2212, Allied Telesis, Kingston, IBM...) | NE2000 (DP8390) | ⚠️ Hecha el 02/12/2026 para el Compaq Armada 1130T; **sin probar en la tarjeta de verdad**. Probada contra el modelo y en QEMU (`ne2k_isa`). |
 | **3Com 3C589D** (y 3C589, 3C589B/C: MANFID 0101h/0589h) | EtherLink III | ⚠️ Hecha el 11/12/2026 para el **IBM ThinkPad 380XD**; **sin probar en la tarjeta de verdad**. Probada contra un modelo (`tests/pcmcia/el3_sim.py`), también de punta a punta (DHCP, PING, DESCARGAR). QEMU no tiene EtherLink III. |
+| **Lucent WaveLAN/IEEE, ORiNOCO Silver/Gold** (PC24E-H-ET; MANFID 0156h/0002h) | Hermes I (Wi-Fi 802.11b) | ⚠️ Hecha el 12/12/2026 para el **IBM ThinkPad 380XD**; **sin probar en la tarjeta de verdad**. Probada contra modelos (`tests/pcmcia/wl_sim.py` y el del firmware, `tests/wifi/hermes_modelo.c`), también de punta a punta (WEP, DHCP, PING) en QEMU. Solo abierta y WEP: docs/WIFI.md, «Lucent WaveLAN / ORiNOCO». |
 | 3Com 3C562 (red y módem), 3C574 (Fast EtherLink), 3CCFE575 (CardBus) | — | No se hacen (no hay ninguna en el taller): la 3C562 y la 3C574 se parecen a la 3C589 pero con otras cosas (dos funciones, MII); la 3CCFE575 es CardBus de 32 bits (Hispa-Pentium). |
 
 ### 3Com EtherLink III (3C589)
@@ -358,6 +360,67 @@ disco).
 PCMCIA; sin PCIC, publica la `ne2k_isa` de QEMU (300h) como la tarjeta de
 red de la ranura 1, con la misma prueba de la IRQ, para probar HSPRED de
 punta a punta (DHCP, PING, DESCARGAR) tal como en el Armada.
+
+### Wi-Fi Hermes (Lucent WaveLAN)
+
+La **Lucent WaveLAN/ORiNOCO PC24E-H-ET** de Carlos, para el **ThinkPad
+380XD**. `lib/pcic_wl.inc`, escrito con el estándar PC Card, la
+documentación pública del Hermes/Prism y, para ver qué hace la tarjeta, el
+`orinoco_cs.c`/`hermes.c` de Linux (GPL-2.0), solo leídos. HSPPCM solo
+**prepara la ranura**; lo de dentro (el firmware: buscar, WEP, enviar) lo
+lleva el núcleo Wi-Fi (`wifi/nucleo/radio_hermes.c`, docs/WIFI.md). Cuando
+el CIS dice FUNCID 06h y **MANFID 0156h (Lucent/Agere) / 0002h** (o, sin
+MANFID, «WaveLAN» u «ORiNOCO» en VERS_1), `pc_red` se la pasa a `wl_red`:
+
+1. **La entrada**: la primera `CFTABLE_ENTRY` con 64 puertos o más (6
+   líneas de dirección); si no, la primera con E/S; sin ninguna, la 1.
+2. **Los 64 puertos**: los de su rango si el CIS los dice (alineados a 64,
+   libres y sin pisar la otra ranura); si no, el primer hueco de 64 que se
+   lea todo FFh entre **100h, 180h, 300h y 140h** (ni 200h-2FFh, de la Sound
+   Blaster; 140h el último: en el 380XD la BIOS pone la CF de arranque en
+   170h). La tarjeta no mira la dirección.
+3. **El COR**, en la dirección de la tupla CONFIG (en las Lucent, **3E0h**):
+   el índice con el bit 6. Se vuelve a leer, para el registro.
+4. **La ventana de E/S 0** sobre los 64 puertos, **siempre de 16 bits**
+   (07h = 01h): el Hermes solo habla por palabras. Tarjeta de E/S **sin
+   IRQ** (03h = 60h).
+5. **¿Contesta?** Hasta 1 s a que el registro de órdenes deje de leerse
+   FFFFh (el firmware arranca tras el COR); luego **SWSUPPORT0** (+28h)
+   tiene que guardar lo que se le escribe (7D1Fh y 1234h; queda 7D1Fh, la
+   marca de Linux). Si no, «la tarjeta Wi-Fi Hermes no contesta en sus
+   puertos» y se apaga.
+6. **Callada**: sin interrupciones de la tarjeta (+32h = 0) y todo visto
+   (+34h = FFFFh). La MAC, no: está en el firmware y la lee el núcleo.
+7. **El nombre**: la primera palabra del fabricante y el producto de VERS_1
+   («Lucent Technologies» «WaveLAN/IEEE» → «Lucent WaveLAN/IEEE»).
+
+La ranura queda en `RE_RED` con **`R_CHIP` = 2** (`RC_HERMES`), `R_IRQ` = 0 y
+`R_MAC` a cero. **HSPRED no la toma** (`find_pcm` la salta: es de HSPWIFI) y
+`rp_wifi_pcm` (`lib/redpref.inc`) la encuentra para HSPWIFI (su puerto),
+HSPRED /AUTO y WIFI (hay Wi-Fi). Al cargarse, en el registro:
+
+    Ranura 1: Wi-Fi Hermes (Lucent WaveLAN/IEEE): configuración 01h (COR 41h en 03E0h), E/S 0100h-013Fh, 16 bits.
+    Ranura 1: IRQ ninguna (el núcleo Wi-Fi, HSPWIFI, mirará la tarjeta en cada tic del reloj), MAC la de su firmware (la lee HSPWIFI).
+    Ranura 1: Hermes: registro de órdenes 0000h, sucesos 0000h, SWSUPPORT0 7D1Fh (contesta); COR leído 41h.
+    PCMCIA: Wi-Fi Hermes (Lucent WaveLAN/IEEE) en E/S 0100h, IRQ ninguna (por sondeo); la usará HSPWIFI (WIFI REDES).
+
+y `PCMCIA` la enseña como «tarjeta Wi-Fi Hermes lista (para HSPWIFI),
+Lucent WaveLAN/IEEE, E/S 0100h, IRQ ninguna (por sondeo)».
+
+**Para otras tarjetas de 16 bits**: el camino es el mismo para todas las de
+red (FUNCID 06h): `pc_red` lee las entradas del CIS (`red_cis`), mira el
+MANFID y se la pasa a la rutina de su familia (`el_red`, `wl_red` o la
+NE2000), que elige los puertos (`pc_puertos_libres`, sin pisar la otra
+ranura), escribe el COR (también por encima de FFFFh), abre la ventana de
+E/S y comprueba que contesta; y la publica con su `R_CHIP` para el
+controlador que la mueve. Una familia nueva es un `pcic_xxx.inc` con esas
+tres o cuatro rutinas, un `RC_` nuevo y sus textos.
+
+Y un arreglo de paso: el `R_CHIP` de la Hermes no lo toma HSPRED, y en un
+puente CardBus (el modelo del TI PCI1250), la ventana de E/S 1 de la ranura
+que dejó la BIOS pierde el octeto alto de su final (0Fh: 03h → 00h) también
+con la 3Com: en el 380XD de verdad ya vale 00h (su `PCMCIA.TXT`), así que no
+cambia nada allí; está apuntado para mirarlo.
 
 ### El disquete para el Armada (y el 380XD)
 

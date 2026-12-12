@@ -1,0 +1,13 @@
+; LA RED WI-FI PARA LA PRUEBA DEL THINKPAD 380XD (Hispa486-3)
+; Escriba aquí, en el PC, el nombre de la red y su clave WEP, igual que en
+; el router (las mayúsculas cuentan). Cambie solo lo que va detrás del «=».
+;
+; La clave WEP puede ser:
+;   - de 64 bits:  10 cifras (0-9 y A-F), por ejemplo 1234567890
+;                  o 5 letras, por ejemplo hispa
+;   - de 128 bits: 26 cifras, por ejemplo 12345678901234567890123456
+;                  o 13 letras
+; Si la red es abierta (sin clave), deje CLAVE= vacío.
+; Las líneas que empiezan por «;» no cuentan.
+RED=HispaWEP
+CLAVE=1234567890

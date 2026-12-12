@@ -14,7 +14,11 @@
 ;                  1 CABLE, 2 WIFI; [rp_haywifi] = 1 con HAYWIFI=SI (solo
 ;                  para las pruebas: como si hubiera una tarjeta Wi-Fi)
 ;    rp_wifi_pci   ¿hay una tarjeta Wi-Fi de las de rp_ids? (BIOS del PCI)
-;                  CF=0 sí; CF=1 no, o no hay BIOS del PCI
+;                  o una Wi-Fi Hermes de PC Card que haya preparado HSPPCM
+;                  (rp_wifi_pcm). CF=0 sí; CF=1 no, o no hay BIOS del PCI
+;    rp_wifi_pcm   ¿una Wi-Fi Hermes de PC Card (Lucent WaveLAN/ORiNOCO)
+;                  preparada por HSPPCM (INT 2Fh AX=DD00h, R_CHIP = 2)?
+;                  CF=0 sí y DX = su puerto base; CF=1 no
 ;  Las claves, sin distinguir mayúsculas; se aceptan espacios alrededor del
 ;  «=»; las líneas que empiezan por «;», «#» o «[» (secciones) no cuentan.
 ; =============================================================================
@@ -147,6 +151,10 @@ rp_leer:
         ret
 
 rp_wifi_pci:
+        push dx
+        call rp_wifi_pcm            ; la de PC Card (HSPPCM)
+        pop dx
+        jnc .ya
         pushad
         mov ax, 0xB101
         xor edi, edi
@@ -180,6 +188,62 @@ rp_wifi_pci:
 .no:
         popad
         stc
+.ya:
+        ret
+
+; (los de lib/pcic_def.inc: la cabecera «HPCM» y la ranura)
+RPW_NRAN    equ 11
+RPW_RAN     equ 18
+RPW_RTAM    equ 20
+RPW_ESTADO  equ 0
+RPW_IO      equ 8
+RPW_CHIP    equ 399
+RPW_RED     equ 6
+RPW_HERMES  equ 2
+rp_wifi_pcm:
+        push ax
+        push bx
+        push cx
+        push di
+        push es
+        mov ax, 0xDD00
+        xor bx, bx
+        int 0x2F
+        cmp al, 0xFF
+        jne .no
+        cmp bx, 0x4850
+        jne .no
+        cmp dword [es:di], 'HPCM'
+        jne .no
+        cmp word [es:di+RPW_RTAM], RPW_CHIP + 1
+        jb .no
+        movzx cx, byte [es:di+RPW_NRAN]
+        jcxz .no
+        mov bx, [es:di+RPW_RAN]
+.l:
+        cmp byte [es:bx+RPW_ESTADO], RPW_RED
+        jne .s
+        cmp byte [es:bx+RPW_CHIP], RPW_HERMES
+        je .si
+.s:
+        add bx, [es:di+RPW_RTAM]
+        loop .l
+.no:
+        pop es
+        pop di
+        pop cx
+        pop bx
+        pop ax
+        stc
+        ret
+.si:
+        mov dx, [es:bx+RPW_IO]
+        pop es
+        pop di
+        pop cx
+        pop bx
+        pop ax
+        clc
         ret
 
 ; las tarjetas Wi-Fi que sabe usar HSPWIFI (lib/wifi_ids.inc)

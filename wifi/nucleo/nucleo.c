@@ -20,6 +20,13 @@ int ath_monta(struct radio **r);
 int ath_enciende(void);
 void ath_cuentas(d32 *bien, d32 *mal, int *vel);
 void ath_resumen(void);
+int hermes_busca(void);
+int hermes_monta(struct radio **r);
+int hermes_enciende(void);
+void hermes_cuentas(d32 *bien, d32 *mal, int *vel);
+void hermes_resumen(void);
+extern const struct completa hermes_completa;
+u32 hl_pcm_io;		/* (HERMES) el puerto de la Wi-Fi de PC Card que preparó HSPPCM */
 
 /* Las tarjetas que se saben llevar: cada una con su «radio» (el controlador
  * de Linux que la mueve y lo que lo une a w80211.c). Se usa la primera que
@@ -32,12 +39,16 @@ struct conductor {
 	int (*enciende)(void);
 	void (*cuentas)(d32 *bien, d32 *mal, int *vel);
 	void (*resumen)(void);
+	const struct completa *fm;	/* (HERMES) la tarjeta lo hace todo: sin w80211 */
 };
 static const struct conductor conductores[] = {
 	{ "Broadcom BCM43224/43225/4313 (brcmsmac)", brcm_busca, brcm_monta, brcm_enciende, brcm_cuentas, NULL },
 	{ "Atheros AR9285/AR9280/AR9287 (ath9k)", ath_busca, ath_monta, ath_enciende, ath_cuentas, ath_resumen },
+	{ "Lucent WaveLAN/ORiNOCO de PC Card (Hermes; abierta y WEP)", hermes_busca, hermes_monta, hermes_enciende,
+	  hermes_cuentas, hermes_resumen, &hermes_completa },
 };
 static const struct conductor *cond;
+static const struct completa *fm;	/* (HERMES) con una tarjeta «full MAC» */
 
 #ifdef CHIP_SIMULADO
 /* núcleo de pruebas (HSPWSIM.BIN): el controlador de verdad contra el modelo
@@ -163,6 +174,7 @@ static int inicia(struct ll_inicio *p)
 	hl_nivel = (p->opciones & LL_OP_DETALLE) ? 3 : 2;
 	hl_pantalla = (p->opciones & LL_OP_PANTALLA) != 0;
 	simulada = (p->opciones & LL_OP_SIMULA) != 0;
+	hl_pcm_io = p->pcm_io;
 	tope = fin_nucleo;
 	if (p->fw_tam[0])
 		tope = p->fw_des[0] + p->fw_tam[0];
@@ -195,6 +207,17 @@ static int inicia(struct ll_inicio *p)
 		return -21;
 	}
 	hl_log(2, "Procesador: %u MHz (TSC)\n", hl_tsc_khz() / 1000);
+#ifdef HERMES_MODELO
+	/* núcleo de pruebas (HSPWHERM.BIN): la Lucent WaveLAN es el modelo de
+	 * tests/wifi/hermes_modelo.c, en el puerto 100h */
+	if (!hl_pcm_io) {
+		void hm_qemu(void);
+		hm_qemu();
+		hl_pcm_io = 0x100;
+	}
+#endif
+	if (hl_pcm_io)
+		hl_log(2, "PC Card: HSPPCM ha preparado una Wi-Fi Hermes en la E/S %04Xh\n", hl_pcm_io);
 	if (simulada) {
 		hl_log(2, "RADIO SIMULADA: red «%s», canal 6 (para probar sin la tarjeta)\n", "HispaPrueba");
 		sim_configura("HispaPrueba", "clave de prueba", 6);
@@ -217,6 +240,7 @@ static int inicia(struct ll_inicio *p)
 		r = conductores[t].busca();
 		if (r == 0) {
 			cond = &conductores[t];
+			fm = cond->fm;
 			hl_log(2, "Se usa la radio de las %s\n", cond->familia);
 		}
 	}
@@ -263,7 +287,8 @@ static int enciende(void)
 	canal_real = la_radio->canal; la_radio->canal = canal_sim;
 	sondear_real = la_radio->sondear; la_radio->sondear = sondear_sim;
 #endif
-	w80211_inicia(la_radio);
+	if (!fm)
+		w80211_inicia(la_radio);
 	listo = 1;
 	hl_monton_info(&t, &u, &pk);
 	if (hl_monton_repasa() < 0)
@@ -303,7 +328,9 @@ static int llamada(u32 fn, u32 dir)
 	case LL_ENCIENDE:
 		return enciende();
 	case LL_SONDEA:
-		if (listo) {
+		if (listo && fm) {
+			fm->sondear();
+		} else if (listo) {
 			la_radio->sondear();
 			w80211_tic();
 		}
@@ -320,11 +347,16 @@ static int llamada(u32 fn, u32 dir)
 	case LL_ENVIA:
 		if (!listo)
 			return -1;
+		if (fm)
+			return fm->enviar_eth(hl_virt(p[0]), p[1]);
 		return w80211_enviar_eth(hl_virt(p[0]), p[1]);
 	case LL_BARRE:
 		if (!listo)
 			return -1;
-		w80211_barrer();
+		if (fm)
+			fm->barrer();
+		else
+			w80211_barrer();
 		return 0;
 	case LL_REDES: {
 		struct w_red *l;
@@ -332,7 +364,7 @@ static int llamada(u32 fn, u32 dir)
 		int n, i;
 		if (!listo)
 			return 0;
-		n = w80211_redes(&l);
+		n = fm ? fm->redes(&l) : w80211_redes(&l);
 		if (n > (int)p[1])
 			n = p[1];
 		for (i = 0; i < n; i++, s++) {
@@ -348,12 +380,32 @@ static int llamada(u32 fn, u32 dir)
 	case LL_CONECTA:
 		if (!listo)
 			return -1;
+		if (fm) {
+			/* con la PMK de WPA2: esta tarjeta no puede (conectar lo
+			 * deja apuntado como fallo de seguridad) */
+			fm->conectar(hl_virt(p[0]), p[1], p[2] ? hl_virt(p[2]) : NULL, p[2] ? 32 : 0);
+			return 0;
+		}
 		w80211_conectar(hl_virt(p[0]), p[1], p[2] ? hl_virt(p[2]) : NULL);
 		return 0;
+	case LL_CONECTA_WEP:
+		if (!listo)
+			return -1;
+		if (!fm || !(fm->capac & LL_CAP_WEP) || (p[3] != 5 && p[3] != 13))
+			return -2;
+		fm->conectar(hl_virt(p[0]), p[1], hl_virt(p[2]), p[3]);
+		return 0;
+	case LL_CAPAC:
+		if (simulada || !fm)
+			return LL_CAP_WPA2;
+		return fm->capac;
 	case LL_DESCONECTA:
 		if (!listo)
 			return -1;
-		w80211_desconectar();
+		if (fm)
+			fm->desconectar();
+		else
+			w80211_desconectar();
 		return 0;
 	case LL_ESTADO: {
 		struct w_info *i = hl_virt(p[0]);
@@ -361,7 +413,10 @@ static int llamada(u32 fn, u32 dir)
 			memset(i, 0, sizeof(*i));
 			return -1;
 		}
-		w80211_estado(i);
+		if (fm)
+			fm->estado(i);
+		else
+			w80211_estado(i);
 		if (p[2] == 1) {
 			/* para el registro: cómo está todo */
 			u32 t, u, pk;

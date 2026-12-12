@@ -455,6 +455,8 @@ $(B)/gen/lib/pcic_red.inc: lib/pcic_red.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_el3.inc: lib/pcic_el3.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
+$(B)/gen/lib/pcic_wl.inc: lib/pcic_wl.inc tools/cp437.py | $(B)
+	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_cb.inc: lib/pcic_cb.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 $(B)/gen/lib/pcic_cbio.inc: lib/pcic_cbio.inc tools/cp437.py | $(B)
@@ -462,7 +464,7 @@ $(B)/gen/lib/pcic_cbio.inc: lib/pcic_cbio.inc tools/cp437.py | $(B)
 $(B)/gen/lib/pcic_cbini.inc: lib/pcic_cbini.inc tools/cp437.py | $(B)
 	python3 tools/cp437.py $< $@
 PCIC_INC = $(B)/gen/lib/pcic.inc $(B)/gen/lib/pcic_def.inc $(B)/gen/lib/pcic_cb.inc $(B)/gen/lib/pcic_cbio.inc $(B)/gen/lib/pcic_cbini.inc
-$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc $(B)/gen/lib/pcic_el3.inc | $(B)
+$(B)/HSPPCM.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc $(B)/gen/lib/pcic_el3.inc $(B)/gen/lib/pcic_wl.inc | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 # HSPPCMR.SYS: HSPPCM para las pruebas en QEMU (sin PCIC: la ne2k_isa en 300h)
 $(B)/HSPPCMR.SYS: drivers/hsppcm.asm $(PCIC_INC) $(B)/gen/lib/pcic_red.inc | $(B)
@@ -663,6 +665,24 @@ $(B)/HSPWSIM.BIN: $(B)/wifi/entrada.o $(WIFI_CL) $(WIFI_CP) $(WIFI_CA) wifi/nucl
 	ld -m elf_i386 --no-warn-rwx-segments -z noexecstack -T wifi/nucleo/nucleo.ld -o $(B)/wifichip/nucleo.elf \
 	    $(B)/wifi/entrada.o $(WIFI_CL) $(WIFI_CP) $(WIFI_CA)
 	objcopy -O binary $(B)/wifichip/nucleo.elf $@
+# (HERMES) la Lucent WaveLAN de PC Card: el controlador (radio_hermes.c)
+# contra el modelo de la tarjeta (tests/wifi/hermes_modelo.c), en el
+# anfitrión; y HSPWHERM.BIN, el núcleo de verdad con el modelo dentro, para
+# QEMU (tests/run_hermes_tests.sh lo copia como HSPWIFI.BIN)
+$(B)/hermes_prueba: tests/wifi/hermes_prueba.c tests/wifi/hermes_modelo.c tests/wifi/hermes_modelo.h wifi/nucleo/radio_hermes.c wifi/nucleo/nucleo.h wifi/nucleo/llamadas.h | $(B)
+	gcc -std=gnu11 -O2 -Wall -Wno-unused -fno-builtin -DHERMES_MODELO -Iwifi/nucleo -Itests/wifi -o $@ \
+	    tests/wifi/hermes_prueba.c tests/wifi/hermes_modelo.c wifi/nucleo/radio_hermes.c
+WIFI_HMF = $(WIFI_CF) -DHERMES_MODELO -Itests/wifi
+$(B)/wifiherm:
+	mkdir -p $(B)/wifiherm
+$(B)/wifiherm/%.o: %.c $(WIFI_DEP) tests/wifi/hermes_modelo.h | $(B)/wifiherm
+	nice gcc $(WIFI_HMF) -Wall -Wno-unused -Wno-packed-not-aligned -c $< -o $@
+WIFI_HO = $(filter-out $(B)/wifi/nucleo.o $(B)/wifi/radio_hermes.o,$(WIFI_OP)) \
+          $(B)/wifiherm/nucleo.o $(B)/wifiherm/radio_hermes.o $(B)/wifiherm/hermes_modelo.o
+$(B)/HSPWHERM.BIN: $(B)/wifi/entrada.o $(WIFI_OL) $(WIFI_HO) $(WIFI_OA) wifi/nucleo/nucleo.ld
+	ld -m elf_i386 --no-warn-rwx-segments -z noexecstack -T wifi/nucleo/nucleo.ld -o $(B)/wifiherm/nucleo.elf \
+	    $(B)/wifi/entrada.o $(WIFI_OL) $(WIFI_HO) $(WIFI_OA)
+	objcopy -O binary $(B)/wifiherm/nucleo.elf $@
 # la prueba del anfitrión (tests/run_wifi_tests.sh)
 $(B)/prueba_wifi: tests/wifi/prueba_wifi.c wifi/nucleo/wpa.c wifi/nucleo/w80211.c wifi/nucleo/sim.c wifi/nucleo/nucleo.h | $(B)
 	gcc -std=gnu11 -O2 -Wall -fno-builtin -Iwifi/nucleo -o $@ tests/wifi/prueba_wifi.c wifi/nucleo/wpa.c wifi/nucleo/w80211.c wifi/nucleo/sim.c
@@ -1337,7 +1357,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) $(PCMCIA) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(PCMCIA) $(B)/CDSIMU.COM $(B)/CDLEE.COM $(B)/VDSTEST.COM $(B)/CDXTEST.COM $(B)/CDPRUEBA.COM $(CDX) $(B)/PMPRUEBA.COM $(B)/PKTARP.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(B)/hermes_prueba $(B)/HSPWHERM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 # los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)
@@ -1524,6 +1544,7 @@ test: $(TEST_DEPS)
 	tests/run_js_tests.sh $(IMG)
 	tests/run_red_usb_tests.sh $(IMG)
 	tests/run_wifi_tests.sh $(IMG)
+	tests/run_hermes_tests.sh $(IMG)
 	tests/run_acpi_tests.sh $(IMG)
 	tests/run_wifi_ventana_tests.sh $(IMG)
 	tests/run_consola_tests.sh $(IMG)

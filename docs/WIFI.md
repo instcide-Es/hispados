@@ -205,7 +205,7 @@ arriba sigue siendo el de siempre y no se pulsa.
 - 2,4 GHz, canales 1 a 13 (el 12 y el 13, solo tras oír una baliza), 802.11b/g
   (hasta 54 Mbit/s). Sin 802.11n ni 5 GHz por ahora (la tarjeta los tiene; el
   controlador de la radio también: falta la parte de gestión).
-- **No**: WEP, WPA antigua (TKIP), WPA2 en modo mixto con la clave de grupo
+- **No** (las Broadcom y Atheros): WEP, WPA antigua (TKIP), WPA2 en modo mixto con la clave de grupo
   TKIP, WPA2-Empresa (802.1X), WPA3 solo. `WIFI REDES` lo dice en cada red y
   `WIFI CONECTAR` explica por qué no.
 - Reconexión: si el punto de acceso nos echa o deja de oírse 8 segundos, busca
@@ -621,6 +621,162 @@ ha vuelto y lo que dice `WIFI REDES`, por si la pantalla no pintara).
 Pendiente de saber en ese equipo: por qué con `/PANTALLA` no se vio nada (el
 registro nuevo lleva el estado del vídeo en cada paso).
 
+## Lucent WaveLAN / ORiNOCO de PC Card (chip Hermes I)
+
+> **Estado (12/12/2026): sin probar en la tarjeta de verdad.** Hecha para la
+> **Lucent WaveLAN/ORiNOCO PC24E-H-ET** de Carlos (Silver o Gold, MAC
+> 00:02:2D:09:52:D7) en el **IBM ThinkPad 380XD** (Pentium II, TI PCI1250).
+> Probada contra un modelo de la tarjeta (ver «Pruebas» abajo); la prueba
+> real es la Hispa486-3 (`tools/mkprueba_380xd_wifi.sh`).
+
+La primera Wi-Fi **de PC Card de 16 bits** (5 V, la de los portátiles de los
+90): 802.11b (11 Mbit/s), **redes abiertas y WEP de 64 y 128 bits**. Su
+chip, el **Hermes I** de Lucent/Agere, **no puede con WPA ni WPA2** (no tiene
+TKIP ni AES; WPA2 es de 2004 y el chip de 1999). Se dice claramente:
+
+- `WIFI REDES` termina con «Esta tarjeta (Lucent WaveLAN/ORiNOCO, chip
+  Hermes I) solo puede con redes abiertas y con WEP. Con WPA o WPA2 NO
+  puede.» y, si se sabe que una red es WPA2, la enseña como «WPA2 (esta
+  tarjeta no puede)».
+- `WIFI CONECTAR` a una red WPA/WPA2: «Esa red usa WPA o WPA2 y esta tarjeta
+  NO puede con ellas... Para usarla, ponga en el router una red con WEP (o
+  abierta).», sin intentarlo.
+- Con los firmwares de antes de la 9.x, la búsqueda de Lucent **solo dice
+  si la red va cifrada**, no si es WEP o WPA: salen como «WEP o WPA (no se
+  sabe)». `WIFI CONECTAR` pide entonces una clave WEP y, si no conecta,
+  añade «Si esa red usa WPA o WPA2 (casi todos los routers de hoy), esta
+  tarjeta no puede con ella...». Con un firmware 9.x (búsqueda extendida,
+  con los elementos de la baliza) sí se distingue.
+
+```
+C:\>WIFI REDES
+Buscando redes...
+
+N.º  Red                              Canal  Señal         Seguridad
+  1  Biblioteca                         1  ████ -48 dBm  abierta
+  2  HispaWEP                           6  ████ -55 dBm  WEP o WPA (no se sabe)
+
+Para conectar: WIFI CONECTAR número  (o el nombre)
+Esta tarjeta (Lucent WaveLAN/ORiNOCO, chip Hermes I) solo puede con redes
+abiertas y con WEP. Con WPA o WPA2 NO puede.
+
+C:\>WIFI CONECTAR HispaWEP 1234567890
+Conectando con «HispaWEP»...
+Conectado a «HispaWEP» (señal -55 dBm).
+La red queda guardada en RED.INI. Ahora: CONFRED
+```
+
+### La clave WEP
+
+`WIFI CONECTAR red clave` (o preguntada sin enseñarla, o de un archivo con
+`/F:`): **5 o 13 letras** tal cual, o **10 o 26 cifras hexadecimales**
+(64 o 128 bits; 0-9 y A-F). Otra longitud: «Una clave WEP tiene 5 o 13
+letras (o 10 o 26 cifras hexadecimales: 0-9 y A-F).». Se guarda en
+`RED.INI` como `WIFIWEP=` y las cifras hexadecimales (no hay nada que
+«preparar», como la PMK de WPA2); `WIFI /AUTO` la usa. `WIFIWEP=` también
+admite la clave escrita a mano (5/13 letras o 10/26 cifras).
+
+Con la **autenticación abierta** (la que usa casi todo router con WEP), el
+punto de acceso acepta la conexión con cualquier clave y, si no es la suya,
+lo que llega no se puede descifrar. El controlador lo vigila: si tras
+conectar llegan tramas que la tarjeta no sabe descifrar y ninguna buena,
+`WIFI` (y `WIFI CONECTAR`, que mira 3 segundos) avisa: «Atención: llegan
+tramas que la tarjeta no puede descifrar: la clave WEP no parece la del
+router.». Si el punto de acceso rechaza la autenticación abierta (algunos
+solo admiten la de **clave compartida**), se prueba sola la compartida; con
+ella, una clave mala sí es «la contraseña no es la de esta red».
+
+### `WIFI CONECTAR /F:archivo`
+
+La red y la clave de un archivo de texto con las líneas `RED=nombre` y
+`CLAVE=clave` (sin espacios alrededor del «=»; las demás líneas no cuentan;
+la marca UTF-8 del Bloc de notas, si está, se salta). Es para las pruebas:
+el ThinkPad 380XD tiene **teclado francés** y así Carlos escribe la red en
+el PC, en la CF, y no hay que teclear nada. Sin `RED=`: «El archivo no dice
+la red (una línea RED=nombre).».
+
+### Cómo está hecho
+
+```
+ HSPPCM.SYS (lib/pcic_wl.inc)      la PC Card: CIS, COR, 64 puertos, sin IRQ
+        │  INT 2Fh AX=DD00h: la ranura con R_CHIP = 2 (RC_HERMES)
+ HSPWIFI.COM ── rp_wifi_pcm (lib/redpref.inc): su puerto, en ll_inicio.pcm_io
+        │
+ HSPWIFI.BIN: nucleo.c ── struct completa (full MAC) ── radio_hermes.c
+        │  inw/outw a los 64 puertos (sin DMA, sin interrupción)
+     Hermes I (su firmware, en la flash de la tarjeta)
+```
+
+- **La PC Card** (`lib/pcic_wl.inc`, docs/PCMCIA.md, «Wi-Fi Hermes»): HSPPCM
+  la reconoce por el CIS (FUNCID 06h y MANFID 0156h/0002h; sin MANFID, por
+  «WaveLAN» u «ORiNOCO» en VERS_1), le da 64 puertos de 16 bits (100h,
+  180h, 300h o 140h, el primer hueco libre), escribe el COR y mira que
+  contesta (SWSUPPORT0 guarda lo escrito). Sin IRQ. La deja publicada con
+  `R_CHIP = RC_HERMES` (2): **HSPRED no la toma** (es Wi-Fi) y `rp_wifi_pci`
+  (HSPRED /AUTO, WIFI, HSPWIFI /AUTO) la cuenta como tarjeta Wi-Fi.
+- **El residente** (`drivers/hspwifi.asm`): el mismo de siempre; pasa el
+  puerto al núcleo (`ll_inicio.pcm_io`) y pide el nombre de la tarjeta al
+  núcleo (`LL_NOMBRE`: antes decía siempre «Broadcom BCM43224», también con
+  la Atheros).
+- **El núcleo**: la tarjeta es **full MAC** (su firmware busca, se asocia y
+  cifra), así que no pasa por `w80211.c`: `nucleo.c` llama a `struct
+  completa` (`nucleo.h`) en vez de a w80211 (buscar, lista, conectar,
+  desconectar, estado, enviar, sondear). Dos llamadas nuevas del residente:
+  `LL_CAPAC` (17: qué seguridad sabe la tarjeta; las demás, WPA2) y
+  `LL_CONECTA_WEP` (18). El núcleo pasa a la versión 0.12.
+- **El controlador** (`wifi/nucleo/radio_hermes.c`, escrito aquí con la
+  documentación pública del Hermes/Prism y, para ver qué hace la tarjeta de
+  verdad, el `orinoco`/`hermes` de Linux, GPL-2.0, solo leído): la puesta a
+  cero (`INIT`), quién es (NICID, PRIID, STAID: la versión del firmware), la
+  MAC (FC01h), los canales y si tiene WEP; un búfer de envío (`ALLOC`);
+  estación (FC00h = 1), la red deseada (FC02h/FC04h) y el WEP de Agere
+  (FC20h, FC21h, las 4 claves en FCB0h, FCB1h) **con el puerto parado**; la
+  búsqueda (`INQUIRE` F101h, o F102h en los 9.x), el estado del enlace
+  (F200h), el envío (descriptor + 802.3 con LLC/SNAP, `TX|RECL`) y la
+  recepción (descriptor, desencapsulado LLC/SNAP a Ethernet II, tramas sin
+  descifrar contadas). Todo por sondeo, en cada tic, como las demás.
+- **Nada que cargar**: el firmware va en la flash de la tarjeta. Nada de
+  código ni firmware cerrado en el repositorio.
+
+Al registro (`/REG:`, `WIFI REGISTRO`): la E/S, la versión del firmware
+(«FIRMWARE Lucent/Agere 7.52»), la MAC, los canales, cada red vista (nombre,
+canal, señal, seguridad, BSSID), cada cambio del enlace y, en `WIFI
+REGISTRO`, un resumen «HERMES: ...» con las cuentas.
+
+### Pruebas
+
+`tests/run_hermes_tests.sh` (en `make test`):
+
+1. `build/hermes_prueba` (anfitrión): el controlador contra un **modelo del
+   Hermes** (`tests/wifi/hermes_modelo.c`: las órdenes, el BAP, los RID, los
+   sucesos, las tramas de información, el envío y la recepción; redes
+   abierta, WEP 64, WEP 128, WEP solo con clave compartida y WPA2; un punto
+   de acceso con ARP, DHCP y eco), con un firmware 7.52 y con un 9.48: 90
+   comprobaciones. El modelo **se queja** de lo que la tarjeta no perdonaría
+   (configurar con el puerto en marcha, una orden sin dar por vista la
+   anterior, leer fuera del búfer, un descriptor de envío mal...). Probado
+   que caza fallos metidos a propósito (la longitud de la clave a 0: 6
+   fallos; sin el control de envío: 2).
+2. `tests/pcmcia/wl_sim.py` (KVM): HSPPCM con la tarjeta simulada (CIS de
+   una Lucent, COR en 3E0h, 64 puertos solo de 16 bits): en un PD6722 y en
+   los puentes del 380XD con la CF de arranque que deja la BIOS en 170h;
+   PCMCIA, HSPRED (no la toma; con la 3Com al lado, toma la 3Com) y HSPWIFI
+   /AUTO (la ve).
+3. QEMU con `HSPWHERM.BIN` (el núcleo de verdad con el modelo dentro, en
+   100h; `HAYWIFI=SI`): WIFI REDES, WPA2 que no puede, WEP de 64 con clave
+   mala (el aviso), clave de longitud mala, WEP de 128 por cifras, CONFRED
+   (DHCP 192.168.88.50), PING, RED.INI (`WIFIWEP=`), DESCONECTAR y /AUTO,
+   la clave preguntada (asteriscos), `/F:` con la marca UTF-8, el registro.
+
+`tests/run_prueba_380xd_wifi_tests.sh`: la imagen de la prueba Hispa486-3
+entera en QEMU (con el modelo en vez de la tarjeta) y el teclado español.
+
+**Lo que no demuestran**: que la tarjeta de Carlos se porte como el modelo
+(el tiempo de la puesta a cero, qué firmware lleva, si la búsqueda de su
+firmware contesta con el puerto en marcha y sin red, si el puente del
+380XD pasa bien los accesos de 16 bits a 100h). Eso, el `WIFI.LOG` de la
+prueba Hispa486-3.
+
 ## Lo que sigue
 
 - **Probarlo en el HP Mini** y corregir con el registro.
@@ -637,3 +793,6 @@ registro nuevo lleva el estado del vídeo en cada paso).
   Atheros (`ath9k`, sin microcódigo). La gestión, WPA2 y el residente valen
   para todas: solo cambia la «radio».
 - La capa NDIS para controladores de Windows XP (ver «Decisiones»).
+- (Hermes) WEP en la ventanita de Hispa Ventanas (ahora dice «no admitida»:
+  con la WaveLAN, la orden `WIFI`); las tarjetas Prism 2/2.5/3 (Intersil,
+  el mismo juego de órdenes con otros RID) y la interrupción de la PC Card.

@@ -4694,7 +4694,12 @@ find_pcm:
         jcxz .no
 .l:
         cmp byte [es:bx+R_ESTADO], RE_RED
-        je .si
+        jne .otra
+        cmp dx, R_CHIP + 1          ; (un HSPPCM sin R_CHIP: NE2000)
+        jb .si
+        cmp byte [es:bx+R_CHIP], RC_HERMES
+        jne .si                     ; (la Wi-Fi Hermes es de HSPWIFI)
+.otra:
         add bx, dx
         loop .l
 .no:

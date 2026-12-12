@@ -7,6 +7,9 @@
 ;  WIFI CONECTAR red [clave]  conecta (red: su nombre, o su número en la
 ;                             lista de WIFI REDES); si la red pide contraseña
 ;                             y no se da, la pregunta sin enseñarla
+;  WIFI CONECTAR /F:archivo   lo mismo, con la red y la clave de un archivo de
+;                             texto (RED=nombre y CLAVE=clave: para las pruebas,
+;                             sin teclear; se escribe en el PC)
 ;  WIFI DESCONECTAR           corta la conexión
 ;  WIFI OLVIDAR               además, la quita de RED.INI
 ;  WIFI /AUTO                 conecta con la red guardada en RED.INI (para
@@ -16,7 +19,11 @@
 ;  Usa HSPWIFI (INT 2Fh AH=DCh); si no está cargado, lo carga él (salvo con
 ;  HSPEMM o sin tarjeta: lo dice; con /AUTO, callado). Al conectar guarda en
 ;  \HISPADOS\RED.INI de la unidad de arranque el nombre (WIFI=) y la clave ya
-;  preparada (WIFICLAVE=, 64 cifras: la PMK de WPA2, no la contraseña).
+;  preparada (WIFICLAVE=, 64 cifras: la PMK de WPA2, no la contraseña), o la
+;  clave WEP (WIFIWEP=, 10 o 26 cifras hexadecimales).
+;  La Lucent WaveLAN/ORiNOCO de PC Card (chip Hermes I) solo sabe redes
+;  abiertas y WEP (64 y 128 bits): lo pregunta al núcleo (LL_CAPAC) y, ante
+;  una red WPA o WPA2, lo dice claro en vez de intentarlo.
 ;  Ver docs/WIFI.md.
 ; =============================================================================
         cpu 386
@@ -31,6 +38,10 @@ LL_ESTADO   equ 9
 LL_REGISTRO equ 10
 LL_PMK_E    equ 11
 LL_PMK_S    equ 12
+LL_CAPAC    equ 17
+LL_CON_WEP  equ 18
+CAP_WEP     equ 1
+CAP_WPA2    equ 2
 
 ; struct w_info (wifi/nucleo/nucleo.h)
 I_ESTADO    equ 0
@@ -79,6 +90,7 @@ start:
         je ayuda
         call carga_wifi
 .si:
+        call capacidades
         call palabra
         mov al, [si]
         cmp al, 13
@@ -144,6 +156,20 @@ salir_bien:
         call registro_auto
         mov ax, 0x4C00
         int 0x21
+
+; ---- qué seguridad sabe llevar la tarjeta -> [capac] (un HSPWIFI de antes,
+; sin LL_CAPAC: WPA2, la de las Broadcom y Atheros) ----
+capacidades:
+        mov byte [capac], CAP_WPA2
+        mov cx, LL_CAPAC
+        call nucleo
+        test ax, ax
+        jz .r
+        cmp ax, 3
+        ja .r
+        mov [capac], al
+.r:
+        ret
 
 ; ---- ¿está HSPWIFI? ZF=1 sí ----
 hay_wifi:
@@ -562,14 +588,8 @@ cmd_redes:
         mov si, m_dbm
         call puts
         ; seguridad
-        movzx bx, byte [di + R_SEG]
-        cmp bx, 5
-        jbe .s
-        mov bx, 4
-.s:
-        shl bx, 1
-        mov si, [t_seg + bx]
-        call puts
+        mov al, [di + R_SEG]
+        call pon_seg
         call crlf
         add di, R_LEN
         inc bp
@@ -577,7 +597,40 @@ cmd_redes:
         jb .l
         mov si, m_pie
         call puts
+        test byte [capac], CAP_WPA2
+        jnz .fin
+        mov si, m_solowep
+        call puts
+.fin:
         jmp salir_bien
+
+; AL = la seguridad (W_SEG_*) -> su nombre, según lo que sepa la tarjeta
+pon_seg:
+        push bx
+        push si
+        movzx bx, al
+        cmp bx, 6
+        jbe .s
+        mov bx, 4
+.s:
+        shl bx, 1
+        mov si, [t_seg + bx]
+        test byte [capac], CAP_WEP
+        jz .nw
+        cmp al, 1
+        jne .nw
+        mov si, s_wep_si
+.nw:
+        test byte [capac], CAP_WPA2
+        jnz .p
+        cmp al, 3
+        jne .p
+        mov si, s_wpa2_no
+.p:
+        call puts
+        pop si
+        pop bx
+        ret
 
 ; lanzar la búsqueda y esperar a que acabe (unos 2 segundos)
 buscar:
@@ -701,14 +754,8 @@ pinta_estado:
         call barras
         mov si, m_coma
         call puts
-        movzx bx, byte [info + I_SEG]
-        cmp bx, 5
-        jbe .s
-        mov bx, 4
-.s:
-        shl bx, 1
-        mov si, [t_seg + bx]
-        call puts
+        mov al, [info + I_SEG]
+        call pon_seg
         mov si, m_cierra2
         call puts
         mov si, m_ap
@@ -716,6 +763,10 @@ pinta_estado:
         mov si, info + I_BSSID
         call pon_mac
         call crlf
+        cmp byte [info + I_FALLO], 6    ; (WEP) llegan tramas que no se descifran
+        jne .mac
+        mov si, m_wepdudosa
+        call puts
 .mac:
         mov si, m_mimac
         call puts
@@ -786,6 +837,19 @@ pon_mac:
 cmd_conectar:
         cmp byte [si], 13
         je uso
+        cmp byte [si], '/'
+        jne .args
+        mov al, [si+1]
+        and al, 0xDF
+        cmp al, 'F'
+        jne .args
+        cmp byte [si+2], ':'
+        jne .args
+        add si, 3
+        call lee_archivo_red
+        jc salir1
+        jmp .tras_args
+.args:
         ; el nombre: entre comillas o hasta el blanco
         mov di, ssid
         xor cx, cx
@@ -838,6 +902,7 @@ cmd_conectar:
 .kz:
         mov byte [di], 0
         mov [clave_n], cl
+.tras_args:
         ; ¿un número de la lista? (si hay una búsqueda a medias, se espera)
         call espera_busqueda
         call lista
@@ -888,11 +953,31 @@ cmd_conectar:
         mov [ssid_n], cl
         rep movsb
         mov al, [bx + R_SEG]
+        mov [red_seg], al
         mov byte [con_clave], 0
         test al, al
         jz .conecta                 ; abierta
+        ; WEP (o «cifrada» sin saber cuál, la búsqueda de las Lucent viejas):
+        ; con la tarjeta que sabe WEP
+        cmp al, 1
+        je .eswep
+        cmp al, 6
+        jne .nowep
+.eswep:
+        test byte [capac], CAP_WEP
+        jnz .wep
+        jmp .noadm
+.nowep:
+        ; WPA2 y las demás WPA: la tarjeta que no puede lo dice claro
+        test byte [capac], CAP_WPA2
+        jnz .siwpa
+        mov si, m_nowpa
+        call puts
+        jmp salir1
+.siwpa:
         cmp al, 3
         je .wpa2
+.noadm:
         mov si, m_noseg
         call puts
         movzx bx, al
@@ -906,6 +991,27 @@ cmd_conectar:
         mov si, m_noseg2
         call puts
         jmp salir1
+.wep:
+        mov byte [con_clave], 2
+        cmp byte [clave_n], 0
+        jne .haywep
+        mov si, m_pidewep
+        call puts
+        call pide_clave
+        jc salir1
+.haywep:
+        call wep_lee
+        jnc .wepbien
+        mov si, m_wepmal
+        call puts
+        jmp salir1
+.wepbien:
+        ; la clave escrita, fuera de la memoria
+        mov di, clave
+        mov cx, 65
+        xor al, al
+        rep stosb
+        jmp .conecta
 .wpa2:
         mov byte [con_clave], 1
         cmp byte [clave_n], 0
@@ -982,13 +1088,24 @@ conecta:
         movzx eax, byte [ssid_n]
         mov [pet+4], eax
         mov dword [pet+8], 0
+        mov dword [pet+12], 0
+        mov cx, LL_CONECTA
         cmp byte [con_clave], 0
         je .sin
+        cmp byte [con_clave], 2
+        je .wep
         mov bx, pmk
         call lineal
         mov [pet+8], eax
+        jmp .sin
+.wep:
+        mov bx, wep
+        call lineal
+        mov [pet+8], eax
+        movzx eax, byte [wep_n]
+        mov [pet+12], eax
+        mov cx, LL_CON_WEP
 .sin:
-        mov cx, LL_CONECTA
         call nucleo
         mov si, m_conectando2
         call puts
@@ -1039,8 +1156,20 @@ conecta:
 .f2:
         shl bx, 1
         mov si, [t_fallo + bx]
+        cmp bx, 7 * 2               ; seguridad, con una tarjeta sin WPA2
+        jne .f3
+        test byte [capac], CAP_WPA2
+        jnz .f3
+        mov si, f_7h
+.f3:
         call puts
         call crlf
+        ; (WEP) si la red podía ser WPA (la búsqueda no lo sabe), decirlo
+        cmp byte [con_clave], 2
+        jne .nowpa
+        mov si, m_quizawpa
+        call puts
+.nowpa:
         ; que no lo siga intentando solo con una clave mala
         cmp byte [callado], 0
         jne .deja
@@ -1066,6 +1195,27 @@ conecta:
         call num_signo
         mov si, m_dbm3
         call puts
+        ; WEP: con la autenticación abierta el punto de acceso acepta
+        ; cualquier clave; si la clave no es, lo que llega no se descifra.
+        ; Se mira 3 segundos (salvo con /AUTO)
+        cmp byte [con_clave], 2
+        jne .ip
+        cmp byte [callado], 0
+        jne .ip
+        mov bp, 55
+.wc:
+        call espera_tic
+        jc .ip
+        call estado
+        cmp byte [info + I_FALLO], 6
+        je .wmal
+        dec bp
+        jnz .wc
+        jmp .ip
+.wmal:
+        mov si, m_wepdudosa
+        call puts
+.ip:
         ; la configuración IP que hubiera es de otra red: que se pida otra vez
         ; (salvo con HSPWIFI /JUNTO: esa configuración es la de HSPRED)
         mov ax, 0xDC02
@@ -1241,6 +1391,182 @@ hex_a_pmk:
         stc
         ret
 
+; clave/clave_n -> la clave WEP en wep/wep_n: 5 o 13 letras tal cual, o 10
+; o 26 cifras hexadecimales. CF si no es ninguna de las dos. Lo conserva todo
+wep_lee:
+        pusha
+        movzx cx, byte [clave_n]
+        mov si, clave
+        mov di, wep
+        cmp cx, 5
+        je .asc
+        cmp cx, 13
+        je .asc
+        cmp cx, 10
+        je .hex
+        cmp cx, 26
+        je .hex
+        jmp .mal
+.asc:
+        mov [wep_n], cl
+        rep movsb
+        jmp .bien
+.hex:
+        shr cx, 1
+        mov [wep_n], cl
+        mov dx, cx
+.h:
+        call hex_a_pmk.cifra
+        jc .mal
+        shl al, 4
+        mov ah, al
+        call hex_a_pmk.cifra
+        jc .mal
+        or al, ah
+        stosb
+        dec dx
+        jnz .h
+.bien:
+        popa
+        clc
+        ret
+.mal:
+        popa
+        stc
+        ret
+
+; WIFI CONECTAR /F:archivo: SI = la ruta -> ssid/ssid_n y clave/clave_n de
+; las líneas RED= y CLAVE= (como las escribe el Bloc de notas: con o sin la
+; marca UTF-8 del principio). CF si no se puede (ya lo ha dicho)
+lee_archivo_red:
+        mov di, arch_ruta
+        mov cx, 78
+.r:
+        mov al, [si]
+        cmp al, ' '
+        jbe .rf
+        stosb
+        inc si
+        loop .r
+.rf:
+        mov byte [di], 0
+        mov byte [ssid_n], 0
+        mov byte [clave_n], 0
+        mov dx, arch_ruta
+        mov ax, 0x3D00
+        int 0x21
+        jc .noarch
+        mov bx, ax
+        mov dx, ini_buf
+        mov cx, INI_MAX
+        mov ah, 0x3F
+        int 0x21
+        pushf
+        push ax
+        mov ah, 0x3E
+        int 0x21
+        pop ax
+        popf
+        jc .noarch
+        mov si, ini_buf
+        mov bp, si
+        add bp, ax
+        cmp ax, 3
+        jb .lin
+        cmp word [si], 0xBBEF       ; la marca UTF-8 (EF BB BF)
+        jne .lin
+        cmp byte [si+2], 0xBF
+        jne .lin
+        add si, 3
+.lin:
+        cmp si, bp
+        jae .fin
+        cmp byte [si], ' '
+        je .blanco
+        cmp byte [si], 9
+        jne .k
+.blanco:
+        inc si
+        jmp .lin
+.k:
+        push si
+        mov di, k_red
+        call ini_clave.cmp
+        jnc .esred
+        pop si
+        push si
+        mov di, k_clave
+        call ini_clave.cmp
+        jnc .esclave
+        pop si
+        jmp .salta
+.esred:
+        add sp, 2
+        mov di, ssid
+        mov dx, 32
+        call .valor
+        mov [ssid_n], cl
+        jmp .salta
+.esclave:
+        add sp, 2
+        mov di, clave
+        mov dx, 64
+        call .valor
+        mov byte [di], 0
+        mov [clave_n], cl
+.salta:
+        cmp si, bp
+        jae .fin
+        lodsb
+        cmp al, 10
+        jne .salta
+        jmp .lin
+.fin:
+        cmp byte [ssid_n], 0
+        je .sinred
+        clc
+        ret
+.noarch:
+        mov si, m_noarch
+        call puts
+        mov si, arch_ruta
+        call puts
+        call crlf
+        stc
+        ret
+.sinred:
+        mov si, m_sinred
+        call puts
+        stc
+        ret
+; copiar el valor (hasta el fin de la línea, DX como mucho) a DI -> CX
+; octetos, sin los blancos del final; SI queda al final de la línea
+.valor:
+        xor cx, cx
+.v:
+        cmp si, bp
+        jae .vf
+        mov al, [si]
+        cmp al, 13
+        je .vf
+        cmp al, 10
+        je .vf
+        inc si
+        cmp cx, dx
+        jae .v
+        stosb
+        inc cx
+        jmp .v
+.vf:
+        jcxz .vr
+        cmp byte [di-1], ' '
+        ja .vr
+        dec di
+        dec cx
+        jmp .vf
+.vr:
+        ret
+
 ; =============================================================================
 ;  WIFI DESCONECTAR / OLVIDAR / /AUTO
 ; =============================================================================
@@ -1296,13 +1622,19 @@ ini_carga:
 .r:
         ret
 
-; SI = principio de una línea -> AL = 1 si es WIFI=, 2 si WIFICLAVE=, 0 otra;
-; BX = donde empieza el valor
+; SI = principio de una línea -> AL = 1 si es WIFI=, 2 si WIFICLAVE=, 3 si
+; WIFIWEP=, 0 otra; BX = donde empieza el valor
 ini_clave:
         push si
         mov di, k_wificlave
         call .cmp
         mov al, 2
+        jnc .r
+        pop si
+        push si
+        mov di, k_wifiwep
+        call .cmp
+        mov al, 3
         jnc .r
         pop si
         push si
@@ -1373,6 +1705,34 @@ lee_ini:
         pop si
         jmp .salta
 .n2:
+        cmp al, 3
+        jne .n3
+        ; WIFIWEP=clave (10 o 26 cifras; también 5 o 13 letras, escrita a mano)
+        push si
+        mov si, bx
+        mov di, clave
+        xor cx, cx
+.wc:
+        cmp si, bp
+        jae .wf
+        lodsb
+        cmp al, 13
+        je .wf
+        cmp al, 10
+        je .wf
+        cmp cx, 26
+        jae .wc
+        stosb
+        inc cx
+        jmp .wc
+.wf:
+        mov [clave_n], cl
+        call wep_lee
+        pop si
+        jc .salta
+        mov byte [con_clave], 2
+        jmp .salta
+.n3:
         cmp al, 2
         jne .salta
         push si
@@ -1456,6 +1816,18 @@ guarda_ini:
         call .escribe
         cmp byte [con_clave], 0
         je .cierra
+        cmp byte [con_clave], 2
+        jne .pmk
+        ; WIFIWEP= y la clave WEP en hexadecimal
+        mov dx, k_wep_l
+        mov cx, 8
+        call .escribe
+        mov si, wep
+        mov di, hexbuf
+        movzx cx, byte [wep_n]
+        push cx
+        jmp .h
+.pmk:
         mov dx, k_clave_l
         mov cx, 10
         call .escribe
@@ -1463,6 +1835,7 @@ guarda_ini:
         mov si, pmk
         mov di, hexbuf
         mov cx, 32
+        push cx
 .h:
         lodsb
         mov ah, al
@@ -1472,8 +1845,9 @@ guarda_ini:
         and al, 15
         call .cifra
         loop .h
+        pop cx
+        shl cx, 1
         mov dx, hexbuf
-        mov cx, 64
         call .escribe
         mov dx, k_nl
         mov cx, 2
@@ -1771,13 +2145,17 @@ t_ordenes:
         db "/A", 0
         dw 0
 
-t_seg       dw s_abierta, s_wep, s_wpa, s_wpa2, s_otra, s_wpa2t
+t_seg       dw s_abierta, s_wep, s_wpa, s_wpa2, s_otra, s_wpa2t, s_cifrada
 s_abierta   db "abierta", 0
 s_wep       db "WEP (no se admite)", 0
 s_wpa       db "WPA antigua (no se admite)", 0
 s_wpa2      db "WPA2", 0
 s_otra      db "otra (no se admite)", 0
 s_wpa2t     db "WPA2 con TKIP (no se admite)", 0
+s_cifrada   db "WEP o WPA (no se sabe)", 0
+s_wep_si    db "WEP", 0
+s_wpa2_no   db "WPA2 (esta tarjeta no puede)", 0
+f_7h        db "esa red usa WPA o WPA2 y esta tarjeta solo sabe WEP.", 0
 
 t_fallo     dw f_0, f_1, f_2, f_3, f_4, f_5, f_6, f_7, f_8, f_9, f_10
 f_0         db "todavía se está intentando.", 0
@@ -1811,8 +2189,10 @@ m_uso       db "WIFI: la red inalámbrica (Wi-Fi) de Hispa-486", 13, 10, 13, 10
             db "  WIFI OLVIDAR               la corta y la quita de RED.INI", 13, 10
             db "  WIFI /AUTO                 conecta con la red guardada (para AUTOEXEC.BAT)", 13, 10
             db "  WIFI REGISTRO [archivo]    guarda el registro del controlador", 13, 10, 13, 10
-            db "Admite redes abiertas y con WPA2-Personal (AES). La red y su clave ya", 13, 10
-            db "preparada se guardan en \HISPADOS\RED.INI. Después: CONFRED, PING...", 13, 10, 0
+            db "  WIFI CONECTAR /F:archivo   la red y la clave de un archivo (RED= y CLAVE=)", 13, 10, 13, 10
+            db "Admite redes abiertas y con WPA2-Personal (AES); la Lucent WaveLAN (Hermes),", 13, 10
+            db "abiertas y WEP. La red y su clave se guardan en \HISPADOS\RED.INI.", 13, 10
+            db "Después: CONFRED, PING...", 13, 10, 0
 m_buscando  db "Buscando redes...", 13, 10, 0
 m_ninguna   db "No se ve ninguna red.", 13, 10, 0
 m_cab       db 13, 10, "N.º  Red                              Canal  Señal         Seguridad", 13, 10, 0
@@ -1854,6 +2234,19 @@ m_hecho     db "Conectado a «", 0
 m_hecho2    db "» (señal ", 0
 m_dbm3      db " dBm).", 13, 10, 0
 m_guardada  db "La red queda guardada en RED.INI. Ahora: CONFRED", 13, 10, 0
+m_solowep   db "Esta tarjeta (Lucent WaveLAN/ORiNOCO, chip Hermes I) solo puede con redes", 13, 10
+            db "abiertas y con WEP. Con WPA o WPA2 NO puede.", 13, 10, 0
+m_nowpa     db "Esa red usa WPA o WPA2 y esta tarjeta NO puede con ellas: la Lucent", 13, 10
+            db "WaveLAN/ORiNOCO (chip Hermes I) solo sabe redes abiertas y WEP.", 13, 10
+            db "Para usarla, ponga en el router una red con WEP (o abierta).", 13, 10, 0
+m_quizawpa  db "Si esa red usa WPA o WPA2 (casi todos los routers de hoy), esta tarjeta", 13, 10
+            db "no puede con ella: solo sabe WEP. Si es WEP, mire que la clave sea la misma.", 13, 10, 0
+m_pidewep   db "La red pide una clave WEP: 5 o 13 letras, o 10 o 26 cifras hexadecimales.", 13, 10, 0
+m_wepmal    db "Una clave WEP tiene 5 o 13 letras (o 10 o 26 cifras hexadecimales: 0-9 y A-F).", 13, 10, 0
+m_wepdudosa db "  Atención: llegan tramas que la tarjeta no puede descifrar: la clave WEP no", 13, 10
+            db "  parece la del router. Escriba la misma que tiene puesta el router.", 13, 10, 0
+m_noarch    db "No se puede leer el archivo ", 0
+m_sinred    db "El archivo no dice la red (una línea RED=nombre).", 13, 10, 0
 m_olvidada  db "Red quitada de RED.INI.", 13, 10, 0
 m_descon    db "Wi-Fi desconectado.", 13, 10, 0
 m_noini     db "No se ha podido escribir RED.INI.", 13, 10, 0
@@ -1862,13 +2255,20 @@ m_noreg     db "No se puede escribir ", 0
 
 k_wifi      db "WIFI", 0
 k_wificlave db "WIFICLAVE", 0
+k_wifiwep   db "WIFIWEP", 0
+k_wep_l     db "WIFIWEP="
+k_red       db "RED", 0
+k_clave     db "CLAVE", 0
 k_wifi_l    db "WIFI="
 k_clave_l   db "WIFICLAVE="
 k_nl        db 13, 10
 ini_ruta    db "A:\HISPADOS\RED.INI", 0
 reg_def     db "A:\WIFI.LOG", 0
 callado     db 0
-con_clave   db 0
+con_clave   db 0                    ; 0 abierta, 1 WPA2 (pmk), 2 WEP (wep)
+capac       db CAP_WPA2
+red_seg     db 0
+wep_n       db 0
 ssid_n      db 0
 clave_n     db 0
 nredes      dw 0
@@ -1886,6 +2286,8 @@ pet         resd 4
 ssid        resb 34
 clave       resb 66
 pmk         resb 32
+wep         resb 14
+arch_ruta   resb 80
 hexbuf      resb 64
 reg_ruta    resb 64
 info        resb I_LEN + 8

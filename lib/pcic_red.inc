@@ -50,6 +50,14 @@ pc_red:
         jc .mal
         jmp .irq
 .ne:
+        ; ¿una Wi-Fi con el chip Hermes (Lucent WaveLAN/ORiNOCO)? Lo suyo, en
+        ; lib/pcic_wl.inc: sin IRQ (la mira el núcleo Wi-Fi en cada tic)
+        call wl_es_hermes
+        jnc .nw
+        call wl_red
+        jc .mal
+        jmp .lista
+.nw:
 %endif
         ; ---- la entrada y los 32 puertos ----
         mov si, red_ent
@@ -179,8 +187,8 @@ pc_red:
         cmp byte [cs:bp+R_CHIP], RC_EL3
         jne .lista
         call el_calla               ; sin interrupciones hasta HSPRED
-.lista:
 %endif
+.lista:
         ; ---- lista ----
         mov byte [cs:bp+R_ESTADO], RE_RED
         mov byte [cs:bp+R_FALLO], 0
@@ -954,6 +962,10 @@ red_log:
         jne .tn
         mov si, t_r_red3
 .tn:
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .tw
+        mov si, t_r_redw
+.tw:
         call log_s
         cmp byte [cs:bp+R_NOMBRE], 0
         je .nn
@@ -993,6 +1005,10 @@ red_log:
         jne .n32
         sub ax, 16                  ; la 3Com: 16 puertos
 .n32:
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .n64
+        add ax, 32                  ; la Hermes: 64
+.n64:
         call log_h4
         mov si, t_r_h
         call log_s
@@ -1015,6 +1031,10 @@ red_log:
         jmp .mac
 .sond:
         mov si, t_r_sondeo
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .sd
+        mov si, t_r_sondeow
+.sd:
         call log_s
 .mac:
         mov si, t_r_mac
@@ -1024,6 +1044,10 @@ red_log:
         cmp word [cs:bp+R_MAC+4], 0
         jne .hm
         mov si, t_r_prom
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .pr
+        mov si, t_r_promw
+.pr:
         call log_s
         jmp .f
 .hm:
@@ -1052,6 +1076,10 @@ red_log:
         jne .r
         call el_log                 ; la 3Com: lo que dice de sí misma
 .r:
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .r2
+        call wl_log                 ; la Hermes: cómo ha contestado
+.r2:
 %endif
         popad
         ret
@@ -1099,6 +1127,9 @@ t_r_irqno   db "la IRQ ", 0
 t_r_irqno2  db " no llega (se prueba otra).", 0
 t_r_red     db "red NE2000", 0
 t_r_red3    db "red 3Com EtherLink III", 0
+t_r_redw    db "Wi-Fi Hermes", 0
+t_r_sondeow db "ninguna (el núcleo Wi-Fi, HSPWIFI, mirará la tarjeta en cada tic del reloj)", 0
+t_r_promw   db "la de su firmware (la lee HSPWIFI).", 0
 t_r_eeprom  db " (de su EEPROM).", 0
 t_r_paren   db " (", 0
 t_r_conf    db ": configuración ", 0
@@ -1117,4 +1148,5 @@ t_r_atrib   db " (de la memoria de atributos).", 0
 
 %ifndef PRUEBA_RED
 %include "pcic_el3.inc"
+%include "pcic_wl.inc"
 %endif

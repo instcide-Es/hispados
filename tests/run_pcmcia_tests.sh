@@ -15,6 +15,9 @@
 #     4100): prepararlos (BAR0, 44h, IRQ por ISA), la CF a 3,3 o 5 V por el
 #     zócalo, leer y escribir con la ñ, quitarla en caliente, la NE2000 con
 #     HSPRED, una CardBus de 32 bits (no se enciende), modo V86 y PCMBOOT.
+#     Y la Wi-Fi Lucent WaveLAN (Hermes, tests/pcmcia/wl_sim.py): HSPPCM la
+#     prepara (COR en 3E0h, 64 puertos, sin IRQ), HSPRED no la toma y
+#     HSPWIFI /AUTO la ve (lo de dentro: tests/run_hermes_tests.sh).
 #     Y la 3Com 3C589D (EtherLink III, tests/pcmcia/el3_sim.py): HSPPCM la
 #     configura (COR en 10000h, 16 puertos, IRQ con una interrupción de
 #     mentira, la MAC de su EEPROM), HSPRED la usa (envía, recibe, la
@@ -43,7 +46,7 @@
 set -u
 cd "$(dirname "$0")/.."
 B=${B:-build}
-make -s B=$B pcmcia $B/HSPRED.COM $B/BUSCAR.COM $B/CONFRED.COM $B/PING.COM $B/DESCARGAR.COM $B/KERNEL.SYS $B/COMMAND.COM $B/KEYB.COM $B/UNIDADES.COM $B/EDIT.COM > /dev/null || { echo "make pcmcia falla"; exit 1; }
+make -s B=$B pcmcia $B/HSPRED.COM $B/HSPWIFI.COM $B/BUSCAR.COM $B/CONFRED.COM $B/PING.COM $B/DESCARGAR.COM $B/KERNEL.SYS $B/COMMAND.COM $B/KEYB.COM $B/UNIDADES.COM $B/EDIT.COM > /dev/null || { echo "make pcmcia falla"; exit 1; }
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export MTOOLS_SKIP_CHECK=1
@@ -81,6 +84,12 @@ if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
     grep -c '^  ok ' $T/el3.txt | sed 's/^/  OK   la 3Com 3C589D (el3_sim): /; s/$/ comprobaciones/'
   else
     cat $T/el3.txt; ko "la 3Com 3C589D (el3_sim)"
+  fi
+  if timeout 900 python3 -I tests/pcmcia/wl_sim.py $B/HSPPCM.SYS $B/PCMCIA.COM $B/HSPRED.COM $B/HSPWIFI.COM > $T/wl.txt 2>&1 \
+     && tail -n 1 $T/wl.txt | grep -q '^BIEN'; then
+    grep -c '^  ok ' $T/wl.txt | sed 's/^/  OK   la Wi-Fi Lucent WaveLAN (wl_sim): /; s/$/ comprobaciones/'
+  else
+    cat $T/wl.txt; ko "la Wi-Fi Lucent WaveLAN (wl_sim)"
   fi
 else
   echo "  (sin /dev/kvm: se salta)"

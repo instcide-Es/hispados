@@ -1,0 +1,106 @@
+PRUEBA HISPA486-3 - WI-FI EN EL IBM THINKPAD 380XD (@FECHA@)
+Hispa-486 (@VERSION@) en la tarjeta CompactFlash, arrancando desde la
+ranura PC Card, con la tarjeta Wi-Fi Lucent WaveLAN/ORiNOCO PC24E-H-ET
+(la del chip Hermes I) en la otra ranura.
+
+La prueba es automática: busca las redes, se conecta a la suya con la
+clave WEP que usted escriba en el PC (no hay que teclear nada en el
+ThinkPad), pide una dirección, hace ping, baja un archivo de 4,7 MB y lo
+guarda todo en la misma tarjeta CF. Luego sale el escritorio.
+
+OJO: ESTA TARJETA SOLO SABE WEP (o red abierta). Con WPA o WPA2 NO puede:
+es un chip de 1999. Para la prueba hace falta una red WEP.
+
+LO QUE HACE FALTA
+- La tarjeta CompactFlash con su adaptador PC Card.
+- La Wi-Fi Lucent WaveLAN/ORiNOCO PC24E-H-ET.
+- Un router (o un punto de acceso) donde poner una red WEP de prueba.
+- Un lector de tarjetas en el PC de Windows.
+
+1. LA RED WEP EN EL ROUTER
+   En la configuración Wi-Fi del router, haga una red (o una red de
+   invitados) con:
+   - Nombre (SSID): el que quiera, por ejemplo HispaWEP (sin eñes ni
+     acentos, para no liarse).
+   - Seguridad: WEP. Autenticación: «Abierta» / «Open System» (o
+     «Automática»).
+   - Clave: la más fácil es una de 64 bits de 10 cifras, por ejemplo
+       1234567890
+     (en algunos routers se llama «40 bits» o «64 bits», «hexadecimal»).
+     Si quiere, después pruebe una de 128 bits: 26 cifras, por ejemplo
+       12345678901234567890123456
+     (si su tarjeta es «Silver», puede que solo sepa la de 64 bits; la
+     «Gold», las dos).
+   - Modo 802.11b (o b/g mezclado). Canal: cualquiera del 1 al 11.
+   La clave tiene que ser EXACTAMENTE la misma en el router y en el
+   archivo del paso 3.
+
+2. GRABAR LA TARJETA CF (en el PC)
+   - Descomprima hispa486-380xd-wifi.zip (clic derecho, «Extraer todo»):
+     sale hispa486-380xd-wifi.img.
+   - Abra Rufus, elija la tarjeta CF (CUIDADO: la de la CF, no otro
+     disco), SELECCIONAR, elija hispa486-380xd-wifi.img y EMPEZAR («modo
+     imagen DD» si pregunta). También vale balenaEtcher con el .zip.
+     OJO: SE BORRA TODO LO QUE TENGA LA CF.
+     Si Windows pregunta si quiere formatearla: NO.
+
+3. ESCRIBIR LA RED Y LA CLAVE (en el PC, sin sacar la CF)
+   - Saque y vuelva a meter la CF en el lector: aparece una unidad nueva.
+   - Abra en ella el archivo WIFI.TXT con el Bloc de notas.
+   - Cambie las dos últimas líneas por las de su red, por ejemplo:
+       RED=HispaWEP
+       CLAVE=1234567890
+     (el nombre, igual que en el router, mayúsculas incluidas).
+   - Guarde (Ctrl+G) y cierre. Expulse la CF («Quitar hardware con
+     seguridad»).
+
+4. LAS TARJETAS EN EL THINKPAD (apagado)
+   - La CF en la misma ranura que en las pruebas anteriores (la 2).
+   - La Wi-Fi Lucent en la otra (la 1, donde estaba la 3Com), con la
+     parte de la antena (la que abulta) hacia fuera.
+   - La BIOS ya está para arrancar de la PC Card (lo hizo en la Hispa486-1).
+     Si no: F1 al encender, «Start up», PCMCIA delante de HDD, F10.
+
+5. ARRANCAR
+   - Debe arrancar Hispa-DOS desde la CF (menú de arranque: deje
+     «Normal», a los 5 s sigue solo).
+   - Mientras arranca debe salir la línea:
+       PCMCIA: Wi-Fi Hermes (Lucent WaveLAN/IEEE) en E/S 0100h, ...
+   - Luego, la prueba (6 pasos). Enseña las redes que ve y si se ha
+     conectado. La descarga del paso 6 puede tardar unos minutos.
+   - Al final sale el escritorio de Hispa-486.
+
+6. QUÉ MANDAR
+   Apague, saque la CF y métala en el lector del PC. Suba al FTP, a esta
+   carpeta, dentro de «resultados»:
+   - la carpeta PRUEBA entera (INFORME.TXT, WIFI.LOG, WIFI2.LOG,
+     PCMCIA.TXT, CONECTA.TXT, DESCARGA.TXT);
+   - una foto de la pantalla si algo ha salido raro.
+   (Los archivos .TXT y .LOG se leen con el Bloc de notas.)
+
+7. SI QUIERE PROBAR A MANO (en el ThinkPad, teclado francés)
+   Salga del escritorio a la línea de órdenes (menú Inicio, Salir) y
+   escriba, por ejemplo:
+       WIFI REDES
+       WIFI CONECTAR HispaWEP 1234567890
+       CONFRED
+   Hispa-DOS pone el teclado en ESPAÑOL, y el del 380XD es FRANCÉS
+   (AZERTY): las teclas no dicen lo que sale. Lo que cambia:
+     para la A pulse la tecla Q      para la Q pulse la tecla A
+     para la Z pulse la tecla W      para la W pulse la tecla Z
+     para la M pulse la tecla ,      para la Ñ pulse la tecla M
+     el punto (.) es la tecla :      la coma (,) es la tecla ;
+     el guion (-) es la tecla !      los dos puntos (:) = Mayús + tecla :
+     la barra \ = AltGr + la tecla ² (arriba a la izquierda)
+     la arroba @ = AltGr + la tecla é/2
+     Los números, la fila de arriba SIN Mayúsculas.
+   Por eso la clave de solo cifras (1234567890) es la más cómoda.
+   Para repetir la prueba entera: \PRUEBA\PRUEBA (\ = AltGr + ²).
+
+8. PARA VOLVER A WINDOWS 98
+   En la BIOS, HDD antes que PCMCIA, o saque la CF. Windows 98 no se toca.
+
+Lo que dirá la prueba: si la tarjeta contesta y su versión de firmware,
+su MAC (la de la etiqueta: 00:02:2D:09:52:D7), qué redes ve (con canal,
+señal y si van abiertas o cifradas), si se conecta con WEP y si la red
+funciona (dirección, ping y descarga).

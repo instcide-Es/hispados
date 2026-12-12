@@ -56,6 +56,26 @@ struct radio {
 };
 extern struct radio *radio;
 
+/* (HERMES) una tarjeta «full MAC»: su firmware hace él solo la búsqueda, la
+ * autenticación, la asociación y el cifrado (WEP), y se le dan y se le piden
+ * tramas Ethernet (la Lucent WaveLAN/ORiNOCO, chip Hermes). nucleo.c la usa
+ * en vez de w80211.c (que es para las «soft MAC»). Más abajo, struct w_red y
+ * struct w_info, que son las mismas para las dos. */
+struct w_red;
+struct w_info;
+struct completa {
+	void (*sondear)(void);			/* atender la tarjeta y la máquina de estados */
+	void (*barrer)(void);
+	int (*barriendo)(void);
+	int (*redes)(struct w_red **lista);
+	/* clave: NULL red abierta; clave_n 5 o 13: WEP. (WPA2 no: lo dice capac) */
+	void (*conectar)(const o8 *ssid, int n, const o8 *clave, int clave_n);
+	void (*desconectar)(void);
+	void (*estado)(struct w_info *i);
+	int (*enviar_eth)(const o8 *trama, int n);	/* Ethernet II */
+	unsigned capac;				/* LL_CAP_* */
+};
+
 /* ------------------------------------------------------- gestión 802.11 */
 #define W_MAX_REDES 24
 struct w_red {
@@ -79,6 +99,7 @@ struct w_red {
 #define W_SEG_WPA2 3		/* WPA2-Personal con CCMP */
 #define W_SEG_OTRA 4		/* WPA2-Empresa, WPA3 solo... */
 #define W_SEG_WPA2_TKIP 5	/* WPA2 con la clave de grupo TKIP (modo mixto) */
+#define W_SEG_CIFRADA 6		/* (HERMES) cifrada, sin saber si es WEP o WPA: la búsqueda de los firmwares viejos de Lucent solo da el bit «privacy» */
 
 enum w_estado {
 	W_PARADO, W_BUSCANDO, W_AUTENTICANDO, W_ASOCIANDO, W_CLAVES, W_CONECTADO

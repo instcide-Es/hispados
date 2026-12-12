@@ -901,6 +901,10 @@ dice_red:
         jne .n3
         mov si, msg_red1e
 .n3:
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .n4
+        mov si, msg_red1w
+.n4:
         call log_s
         cmp byte [cs:bp+R_NOMBRE], 0
         je .nn
@@ -925,6 +929,9 @@ dice_red:
         jmp .p
 .s:
         mov si, msg_red5
+        cmp byte [cs:bp+R_CHIP], RC_HERMES
+        jne .p
+        mov si, msg_red5w
 .p:
         call log_s
         jmp .l
@@ -1001,10 +1008,12 @@ msg_espera  db "PCMCIA: sin tarjeta de disco por ahora; al meterla será la unid
 msg_letra2  db "X:.", 13, 10, 0
 msg_red1    db "PCMCIA: red NE2000", 0
 msg_red1e   db "PCMCIA: red 3Com EtherLink III", 0
+msg_red1w   db "PCMCIA: Wi-Fi Hermes", 0
 msg_red2    db " en E/S ", 0
 msg_red3    db "h, IRQ ", 0
 msg_red4    db "; la usará HSPRED.", 13, 10, 0
 msg_red5    db "ninguna (por sondeo); la usará HSPRED.", 13, 10, 0
+msg_red5w   db "ninguna (por sondeo); la usará HSPWIFI (WIFI REDES).", 13, 10, 0
 msg_solobios db "PCMCIA: el sistema ha arrancado desde la tarjeta (por la BIOS); HSPPCM se", 13, 10
             db "queda solo para la tarjeta de red.", 13, 10, 0
 msg_bios    db "PCMCIA: el sistema ha arrancado desde la tarjeta (por la BIOS) y no hay", 13, 10
