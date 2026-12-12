@@ -208,6 +208,20 @@ typedef struct { u32 c[12]; } CS;
 /* MDICREATESTRUCT: la clase, el título, la instancia, x, y, cx, cy, el estilo y lParam */
 typedef struct { u32 c[9]; } MCS;
 
+/* (AUDITORÍA 0.8.25, B7) Lo que cabe en el búfer de paso de WM_GETTEXT: lo
+ * que dice el programa (wp), como mucho lo que mide el texto (si wp es muy
+ * grande: con wp = 0xFFFFFFFF o 0x7FFFFFFF, «2 * (wp + 1)» pedía 0 octetos y
+ * se copiaba el título entero encima). Si no lo dice, 4096 */
+static u32 cabe_texto(WNDPROC p, HWND h, WPARAM wp)
+{
+	LRESULT l;
+	u32 c;
+	if (wp <= 4096)
+		return wp;
+	l = p(h, WM_GETTEXTLENGTH, 0, 0);
+	c = l > 0 && (u32)l < 0x100000 ? (u32)l + 1 : 4096;
+	return c < wp ? c : wp;
+}
 /* un mensaje de ANSI a un procedimiento de Unicode */
 static LRESULT de_a_a_w(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 {
@@ -258,11 +272,13 @@ static LRESULT de_a_a_w(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 		return r;
 	}
 	if (m == WM_GETTEXT && wp && lp) {
-		WCHAR *b = m_cero(2 * (wp + 1));
+		u32 cabe = cabe_texto(p, h, wp), k;
+		WCHAR *b = m_cero(2 * (cabe + 1));
 		char *d = (char *)lp;
-		u32 k;
-		r = p(h, m, wp, (LPARAM)b);
-		for (k = 0; k + 1 < wp && b[k]; k++)
+		if (!b)
+			return 0;
+		r = p(h, m, cabe, (LPARAM)b);
+		for (k = 0; k + 1 < cabe && b[k]; k++)
 			d[k] = (char)de_uni(b[k]);
 		d[k] = 0;
 		m_soltar(b);
@@ -345,11 +361,13 @@ static LRESULT de_w_a_a(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 		return r;
 	}
 	if (m == WM_GETTEXT && wp && lp) {
-		char *b = m_cero(wp + 1);
+		u32 cabe = cabe_texto(p, h, wp), k;
+		char *b = m_cero(cabe + 1);
 		WCHAR *d = (WCHAR *)lp;
-		u32 k;
-		r = p(h, m, wp, (LPARAM)b);
-		for (k = 0; k + 1 < wp && b[k]; k++)
+		if (!b)
+			return 0;
+		r = p(h, m, cabe, (LPARAM)b);
+		for (k = 0; k + 1 < cabe && b[k]; k++)
 			d[k] = a_uni((u8)b[k]);
 		d[k] = 0;
 		m_soltar(b);
