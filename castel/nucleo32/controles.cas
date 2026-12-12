@@ -769,8 +769,8 @@ módulo Controles
     público variable sel_ancla: ent32 = -1
     variable campo_oculto: bool                 ; el del foco es de contraseña: no se copia
     variable campo_ini: ent32                   ; la primera letra que se ve del campo del foco
-    público constante CTRL_A = 1
-    público constante CTRL_X = 24
+    constante CTRL_A = 1
+    constante CTRL_X = 24
 
     público función alto_caja(): ent32
         devolver LT + 12 * E

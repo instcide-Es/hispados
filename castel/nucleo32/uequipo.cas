@@ -220,7 +220,7 @@ módulo UEquipo
     variable tmp_min: arreglo [32] de byte
 
     ; ---- (ICONOS-EXE) los iconos de los programas (MINIAT /ICONOS) ----
-    constante MAX_HUECOS = 192                  ; los iconos que se tienen a la vez (32 x 32 y 16 x 16)
+    constante MAX_PROPIOS = 192                  ; los iconos que se tienen a la vez (32 x 32 y 16 x 16)
     constante MAX_GUARDADOS = 512               ; lo que se recuerda de cada archivo (con icono o sin él)
     constante LOTE = 48                         ; los que se piden de una vez
     tipo Guardado = estructura
@@ -230,7 +230,7 @@ módulo UEquipo
         hueco: ent32
     fin
     variable guardados: puntero a Guardado
-    variable n_guardados, n_huecos: nat32
+    variable n_guardados, n_usados: nat32      ; (no «n_huecos»: es el de Particiones, el de los trozos sin usar)
     variable sin_iconos: bool                   ; no hay MINIAT.BIN, o memoria, o sitio para sus archivos
     variable tarea_ic: nat32
     variable ic_en_marcha: bool
@@ -3485,10 +3485,10 @@ módulo UEquipo
             h := -1
             si est = 0 entonces
                 ; su hueco (si ya no caben más, se lee y se tira: el de su clase)
-                si n_huecos < MAX_HUECOS entonces
-                    h := ent32(n_huecos)
-                    p32 := propios32 + n_huecos * 1024
-                    p16 := propios16 + n_huecos * 256
+                si n_usados < MAX_PROPIOS entonces
+                    h := ent32(n_usados)
+                    p32 := propios32 + n_usados * 1024
+                    p16 := propios16 + n_usados * 256
                 sino
                     p32 := dirección(sobra[0])
                     p16 := dirección(sobra[0])
@@ -3497,7 +3497,7 @@ módulo UEquipo
                     bien := falso
                     romper
                 fin
-                si h >= 0 entonces n_huecos := n_huecos + 1 sino est := 1 fin
+                si h >= 0 entonces n_usados := n_usados + 1 sino est := 1 fin
             fin
             dice_icono(dirección(lote_ruta[i][0]), est)
             si n_guardados < MAX_GUARDADOS entonces
@@ -3534,8 +3534,8 @@ módulo UEquipo
     ; al cambiar de carpeta: si lo recordado está casi lleno, se empieza de nuevo
     función suelta_iconos()
         si ic_en_marcha entonces devolver fin
-        si n_huecos > MAX_HUECOS * 3 div 4 o n_guardados > MAX_GUARDADOS * 3 div 4 entonces
-            n_huecos := 0
+        si n_usados > MAX_PROPIOS * 3 div 4 o n_guardados > MAX_GUARDADOS * 3 div 4 entonces
+            n_usados := 0
             n_guardados := 0
         fin
     fin
@@ -3561,15 +3561,15 @@ módulo UEquipo
             borrar(tmp_lst)
         fin
         si guardados = nulo entonces
-            bp := más_memoria(MAX_GUARDADOS * tamaño(Guardado) + MAX_HUECOS * (1024 + 256) * 4)
+            bp := más_memoria(MAX_GUARDADOS * tamaño(Guardado) + MAX_PROPIOS * (1024 + 256) * 4)
             si bp = nulo entonces
                 sin_iconos := cierto
                 devolver falso
             fin
             guardados := puntero(bp)
             propios32 := puntero(bp + MAX_GUARDADOS * tamaño(Guardado))
-            propios16 := propios32 + MAX_HUECOS * 1024
-            n_propios := MAX_HUECOS
+            propios16 := propios32 + MAX_PROPIOS * 1024
+            n_propios := MAX_PROPIOS
         fin
         ; lo recordado, a los items; y los que faltan, al lote (primero los que se ven)
         cambió := falso
