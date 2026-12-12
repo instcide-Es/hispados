@@ -621,6 +621,80 @@ ahora pone el registro y espera a `ResumeThread`, y eso sí), las regiones
 con forma, los métodos de entrada de Asia, los mandos por XInput y las
 letras `.TTF`.
 
+## Lo que pedían los instaladores «repack» (REPACK)
+
+El instalador del Half-Life de Carlos (12/12/2026, Hispa-Pentium 0.8.25) es
+un «repack»: Inno Setup con **ISDone.dll** (la DLL que extrae), la
+**unarc.dll** de FreeArc y un códec **CLS-MSC.DLL**. Llegaba a la extracción
+y se paraba: `GetProcAddress(SETUP.EXE, FreeArcExtract): no está` (es lo que
+apunta `GetProcAddress` con un HMODULE **nulo**, que, como en Windows, es el
+programa: ISDone había recibido NULL de su `LoadLibrary` de unarc.dll) y
+luego saltos a 0x1 y a 0x0. Lo que había detrás (WIN32 1.8):
+
+- **El cargador llamaba a DllMain sin protegerse.** Como Windows, ahora
+  guarda EBX, ESI, EDI y EBP y vuelve a poner la pila al acabar
+  (`seh_llama_dllmain`, `seh.c`). La entrada de CLS-MSC.DLL vuelve con un
+  `ret` sin quitar sus 3 argumentos (o no guarda los registros): Windows lo
+  aguanta; aquí la pila quedaba 12 octetos corrida, la carga de unarc.dll
+  (que carga los `cls-*.dll` dentro de su DllMain) «volvía» con 0 y lo que
+  seguía saltaba a los argumentos de DllMain tomados como direcciones (1 y
+  0). La firma está en el registro de Carlos: EAX 1 (el TRUE de DllMain),
+  EDX la base de la DLL (346C0000) y ECX su entrada (346C4584), los mismos
+  que deja la prueba `DMRET` con el cargador de antes. Una excepción que se
+  le escapa a una DllMain ya no sube a quien llamó a `LoadLibrary` (ISDone
+  seguía en su manejador con la DLL a medias): se apunta en `WIN32.LOG`
+  («la DllMain de X ha fallado: excepción ... en ...») y la carga falla con
+  `ERROR_DLL_INIT_FAILED` (1114); si dice FALSE, igual (y antes se le dice
+  `DLL_PROCESS_DETACH`). Las DLL que se importan al arrancar: «No se ha
+  podido iniciar X (su DllMain ha fallado), que necesita Y».
+- **Las vueltas de `gc_puente`.** Si una excepción saltaba por encima de una
+  de nuestras funciones y se recogía más arriba (una DllMain que la recoge
+  ella misma, un `try/except` de Delphi) y lo siguiente era la vuelta de
+  otra de las nuestras de más arriba (la `LoadLibrary` que corría esa
+  DllMain), se volvía a la dirección vieja de la que no volvió. Ahora
+  `gc_vuelta` (`gc_sale`, `hilos.c`) toma la vuelta apuntada con su sitio de
+  la pila y quita (soltando el cerrojo) las de llamadas que no volvieron.
+- **La tabla de HANDLE era de 96.** unarc.dll pide más de 200 semáforos para
+  los búferes de cada método de un `.arc` (y los «repack» encadenan
+  varios): al llenarse, `CreateSemaphoreW` daba NULL y la extracción acababa
+  en «failed CRC check» (-12) y «can't close file» (-6). Ahora hasta 15360
+  (los HANDLE, de 0x1000 a 0xF000), en trozos de 256 que se piden al montón
+  según hacen falta; si se llena, queda apuntado en `WIN32.LOG` («no quedan
+  HANDLE»).
+- **Lo que faltaba** (`repack.c` y en su sitio): KERNEL32 `RtlMoveMemory`,
+  `RtlFillMemory`, `RtlZeroMemory` (también en NTDLL: los importan las DLL
+  de Delphi), `GetConsoleTitleW`, `SetConsoleTitleW`,
+  `GetProcessWorkingSetSize(Ex)`, `SetProcessWorkingSetSize`,
+  `SetSearchPathMode`, `GetNativeSystemInfo`, `SearchPathW`,
+  `GetTempFileNameW` (con estas dos, el compilador de Inno, `ISCC.EXE` con
+  ISPP, compila dentro de Hispa-Pentium), `ExpandEnvironmentStringsW`,
+  `FindResourceExW` (por idioma), `EnumResourceTypesA/W`,
+  `EnumResourceNamesA/W` y `EnumResourceLanguagesA/W`; NTDLL
+  `NtQueryInformationFile` (el nombre del archivo de un HANDLE —se guarda la
+  ruta al abrirlo—, su tamaño, la posición...) y `NtQuerySystemInformation`
+  (lo básico, la hora, el procesador y los HANDLE de archivos abiertos);
+  USER32 `CharToOemW`, `OemToCharW` (y las `Buff`), `GetClipboardViewer`,
+  `GetOpenClipboardWindow`, `GetProcessWindowStation`, `GetThreadDesktop` y
+  `GetUserObjectInformationA/W`; ADVAPI32 `GetAce`, `GetFileSecurityW`,
+  `SetFileSecurityW` y `LookupAccountSidA/W` (con los nombres de un Windows
+  en español); SHELL32 `SHGetDesktopFolder` (un `IShellFolder`:
+  `ParseDisplayName`, `BindToObject`, `CompareIDs`, `GetAttributesOf`,
+  `GetDisplayNameOf`) y `SHGetDataFromIDListA/W`; OLEAUT32 las cuentas y
+  conversiones que busca la unidad Variants de Delphi (`VarAdd`, `VarSub`,
+  `VarMul`, `VarDiv`, `VarIdiv`, `VarMod`, `VarAnd`, `VarOr`, `VarXor`,
+  `VarNeg`, `VarNot`, `VarCmp`, `VarI4FromStr`, `VarR4FromStr`,
+  `VarR8FromStr`, `VarDateFromStr`, `VarCyFromStr`, `VarBoolFromStr`,
+  `VarBstrFromCy`, `VarBstrFromDate`, `VarBstrFromBool`); MSVCRT `_lrotr`,
+  `_lrotl`, `_rotr`, `_rotl` y `_wrmdir`.
+
+**Probarlo sin el instalador de nadie.** `tests/thirdparty/fetch_repack.sh`
+baja la unarc.dll de FreeArc y un `.arc` de prueba (del repositorio
+SharpUnarc, MIT) e ISDone.dll 0.6 (gratuita pero **no libre**: solo para las
+pruebas de aquí; nunca entra en el repositorio ni en un paquete). La parte 81
+(`SOLO=repack`) lo usa si está: un instalador de Inno Setup 5.6.1 con ISDone
+y unarc.dll (`tests/juegos/repack/PRUEBA.ISS`) se compila con `ISCC.EXE`
+dentro de Hispa-Pentium y extrae el archivo.
+
 ## Las pruebas
 
 `castel/pruebas.sh`, parte 18 (`SOLO=win32 ./pruebas.sh`; también en `SOLO=32`
@@ -666,3 +740,11 @@ OLE32, DWM) y el juego de mentira `HLANTO` (`tests/juegos/hlanto.py`: un
 vstdlib, tier0, avcodec-53, SDL2, steamclient, su cargador y `BIN\HL2.EXE`—
 con lo que importaban y faltaba): `WIN32 COMPRUEBA C:\JUEGOS\HLANTO` dice
 «está todo».
+
+(REPACK) La parte 81 (`SOLO=repack`, `castel/pruebas_repack.sh`): REPACK
+(las funciones nuevas una a una y 400 HANDLE a la vez), `REPACK /DLLMAIN`
+(DMCDECL, DMRET, DMCOGE, DMFALLA y DMNO: DllMain que se portan mal),
+`REPACK /ARC` con las DLL de mentira propias (`tests/juegos/repack/`:
+ISDPRUE como ISDone, UNARC como la de FreeArc, con sus códecs cargados en su
+DllMain y 300 semáforos; y la suma que no cuadra) y, si se han bajado, la
+unarc.dll de verdad y el instalador de Inno compilado dentro.

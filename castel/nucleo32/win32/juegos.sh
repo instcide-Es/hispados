@@ -98,6 +98,28 @@ hacer usu32 -i ADVAPI32.dll:GetUserNameA,RegCreateKeyExA,RegSetValueExA,RegClose
 hacer teclas -i USER32.dll:SendMessageW,GetMessageW,DispatchMessageW,GetWindowTextW,GetWindowTextA,RegisterClassW,CreateWindowExW,DefWindowProcW
 # (0.8.25) ARBOL: el árbol de COMCTL32 (SysTreeView32) con las unidades y carpetas de verdad
 hacer arbol -i USER32.dll:SendMessageW,GetMessageW,DispatchMessageW,RegisterClassW,CreateWindowExW,DefWindowProcW -l build/COMCTL32.DLL
+# (REPACK) lo que piden los instaladores «repack» (Inno Setup + ISDone.dll +
+# unarc.dll de FreeArc + códecs cls-*.dll; el SETUP.EXE del Half-Life de
+# Carlos, 12/12/2026): REPACK (las funciones nuevas), sus DLL de mentira en
+# RPK (ISDPRUE, como ISDone; UNARC, como la de FreeArc; CLS-PRUE, como
+# CLS-MSC) con PRUEBA.ARC, y las DllMain que se portan mal en DM
+hacer repack --res tests/juegos/repack.rc -i USER32.dll:CharToOemW,OemToCharW,GetProcessWindowStation,GetUserObjectInformationW,GetClipboardViewer,GetOpenClipboardWindow \
+  -i NTDLL.dll:NtQueryInformationFile,NtQuerySystemInformation -i ADVAPI32.dll:AllocateAndInitializeSid,FreeSid,LookupAccountSidW,InitializeAcl,AddAccessAllowedAce,GetAce \
+  -i SHELL32.dll:SHGetDesktopFolder,SHGetDataFromIDListA,SHGetPathFromIDListA,ILFree
+mkdir -p "$SAL/RPK" "$SAL/DM"
+for d in isdprue:ISDPRUE unarcp:UNARC clsprue:CLS-PRUE; do
+  $CC -c tests/juegos/repack/${d%%:*}.c -o $O/${d%%:*}.o
+  python3 tools/elf2pe.py --dll -i USER32.dll:CharToOemW -l build/MSVCRT.DLL -o "$SAL/RPK/${d##*:}.DLL" $O/${d%%:*}.o
+done
+mv "$SAL/RPK/UNARC.DLL" "$SAL/RPK/unarc.dll"
+mv "$SAL/RPK/CLS-PRUE.DLL" "$SAL/RPK/cls-prue.dll"
+python3 -I tests/juegos/repack/haz_arc.py "$SAL/RPK/PRUEBA.ARC" "$SAL/RPK/MALA.ARC"
+for v in DMCDECL DMRET DMCOGE DMFALLA DMNO; do
+  $CC -D$v -c tests/juegos/repack/dmprue.c -o $O/$v.o
+  python3 tools/elf2pe.py --dll -i USER32.dll:CharUpperBuffA -o "$SAL/DM/$v.DLL" $O/$v.o
+done
+# (el códec de entrada mínima, «ret» sin quitar los argumentos, como el CLS-MSC de Carlos)
+cp "$SAL/DM/DMRET.DLL" "$SAL/RPK/cls-ret.dll"
 # y el juego de mentira con las mismas importaciones (WIN32 COMPRUEBA: «está todo»)
 python3 -I tests/juegos/hlanto.py "$SAL/HLANTO" $O/hlanto > /dev/null
 # (HL) el «juego de mentira» de 1999: el .EXE y VGUI.DLL en la raíz, las del mod en sus subcarpetas

@@ -1,0 +1,7 @@
+# (REPACK) los recursos de REPACK.EXE: los tipos, nombres e idiomas que recorre
+ICON 1
+STRING 1 "uno"
+STRING 17 "diecisiete"
+MENU "PRINCIPAL"
+  ITEM "&Salir" 100
+END
