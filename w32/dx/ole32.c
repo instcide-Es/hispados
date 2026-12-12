@@ -587,7 +587,8 @@ static int lnk_lee(Enlace *e, const u8 *d, u32 n)
     char r[LARGO];
     if (o + 0x1C > n) return 0;
     tam = r32(d + o);
-    if (tam < 0x1C || o + tam > n) return 0;
+    /* (AUDITORÍA 0.8.25, B6) restando: con LinkInfoSize 0xFFFFFFF0, «o + tam» daba la vuelta y se leía fuera */
+    if (tam < 0x1C || tam > n - o) return 0;
     if (r32(d + o + 8) & 1) {
       u32 l = 0, j;
       bas = r32(d + o + 0x10);
@@ -701,7 +702,9 @@ static u32 linea(char *d, const char *k, const WCHAR *v, u32 max)
   if (!oem || !oem(t, o, j + 1)) hx_copia(o, t, LARGO);
   for (j = 0; k[j]; j++) d[n++] = k[j];
   d[n++] = '=';
-  for (j = 0; o[j]; j++) d[n++] = o[j];
+  /* (AUDITORÍA 0.8.25, B6) sin saltos de línea ni otros de control: unos
+   * argumentos (SetArguments) con «\r\nprograma=...» añadían líneas al .MNU */
+  for (j = 0; o[j]; j++) d[n++] = (u8)o[j] < 0x20 ? ' ' : o[j];
   d[n++] = '\r';
   d[n++] = '\n';
   return n;
