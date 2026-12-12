@@ -1230,7 +1230,10 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 	}
 	if (app)
 		copia_n(prog, app, sizeof prog);
-	if (!strchr(prog, '.'))
+	/* (AUDITORÍA 0.8.25, B9) sin strcat sobre los búferes de 200: un
+	 * programa de 199 letras se salía 4 octetos con «.EXE», y la carpeta
+	 * del programa más el nombre, hasta 200 */
+	if (!strchr(prog, '.') && strlen(prog) + 5 <= sizeof prog)
 		strcat(prog, ".EXE");
 	{
 		char e[200];
@@ -1243,9 +1246,11 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 			q = strrchr(d, '\\');
 			if (q)
 				q[1] = 0;
-			strcat(d, prog);
-			if (entrada_de(d, &en, 0))
-				copia_n(e, d, sizeof e);
+			if (strlen(d) + strlen(prog) < sizeof d) {
+				strcat(d, prog);
+				if (entrada_de(d, &en, 0))
+					copia_n(e, d, sizeof e);
+			}
 		}
 		a437(c1, e, sizeof c1);
 	}

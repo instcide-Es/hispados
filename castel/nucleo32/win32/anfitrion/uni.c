@@ -1,4 +1,4 @@
-/* anfitrion/uni.c - (AUDITORÍA 0.8.25, B7 y B8) la traducción de ANSI a
+/* anfitrion/uni.c - (AUDITORÍA 0.8.25, B7, B8 y B9) la traducción de ANSI a
  * Unicode de los mensajes (unicode.c) en Linux, con ASan y UBSan:
  * WM_GETTEXT con wParam 0xFFFFFFFF y 0x7FFFFFFF (B7); WM_NCCREATE de una
  * ventana con WS_EX_MDICHILD cuyo lpCreateParams no es un MDICREATESTRUCT
@@ -182,6 +182,22 @@ int main(void)
 	dice(visto_cp && visto_cp != (u32)&mc && visto_clase0 && visto_letras == ('H' | (u32)'a' << 16),
 		"uni: (B8) y el MDICREATESTRUCT que pone proc_mdi: traducido (la clase, en Unicode)");
 
+	/* B9 */
+	memset(&mi, 0, sizeof mi);
+	mi.tam = 48;
+	mi.mask = 0x40;
+	mi.texto = (char *)bw;
+	mi.cch = 0x7FFFFFFFu;
+	memset(bw, 0, 2 * 64);
+	dice(GetMenuItemInfoW(0, 0, 0, &mi) && es_texto_w(bw) && mi.cch == 41, "uni: (B9) GetMenuItemInfoW con cch 0x7FFFFFFF: el búfer de paso, de lo que mide el texto");
+	mi.cch = 0xFFFFFFFFu;
+	memset(bw, 0, 2 * 64);
+	dice(GetMenuItemInfoW(0, 0, 0, &mi) && es_texto_w(bw), "uni: (B9) y con 0xFFFFFFFF («cch + 1» daba 0)");
+	mi.cch = 6;
+	dice(GetMenuItemInfoW(0, 0, 0, &mi) && bw[4] == 'i' && !bw[5], "uni: (B9) y con 6: «Un ti» (lo que cabe)");
+	r = llama_proc(proc_lista, 0, 0, 0, LB_GETTEXT, 0, (LPARAM)bw, 1);
+	dice(r == -1, "uni: (B9) LB_GETTEXT de una lista que dice medir 0x7FFFFFFF: LB_ERR (antes, «2 * (n + 2)» daba la vuelta; en Unicode a una de dentro)");
+	dice(GetMenuStringW(0, 0, bw, 64, 0) == 0, "uni: (B9) GetMenuStringW con un largo enorme: 0, sin pedir memoria que no hay");
 	free(bw);
 	free(ba);
 	printf("%s\n", mal ? "uni: HAY FALLOS" : "uni: todo bien");

@@ -294,7 +294,10 @@ static LRESULT de_a_a_w(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 		WCHAR *b;
 		if (n < 0)
 			return n;
-		b = m_cero(2 * (n + 2));
+		/* (AUDITORÍA 0.8.25, B9) un largo enorme no da la vuelta; y sin memoria, LB_ERR */
+		b = n < 0x1000000 ? m_cero(2 * (n + 2)) : 0;
+		if (!b)
+			return -1;
 		r = p(h, m, wp, (LPARAM)b);
 		if (r >= 0) {
 			u32 k;
@@ -308,6 +311,8 @@ static LRESULT de_a_a_w(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 	if (m == EM_GETLINE && tipo == T_EDIT && lp) {
 		u32 n = *(u16 *)lp, k;
 		WCHAR *b = m_cero(2 * (n + 2));
+		if (!b)
+			return 0;                        /* (AUDITORÍA 0.8.25, B9) */
 		*(u16 *)b = (u16)n;
 		r = p(h, m, wp, (LPARAM)b);
 		for (k = 0; k < (u32)r && k < n; k++)
@@ -383,7 +388,9 @@ static LRESULT de_w_a_a(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 		char *b;
 		if (n < 0)
 			return n;
-		b = m_cero(n + 2);
+		b = n < 0x1000000 ? m_cero(n + 2) : 0;      /* (AUDITORÍA 0.8.25, B9) */
+		if (!b)
+			return -1;
 		r = p(h, m, wp, (LPARAM)b);
 		if (r >= 0) {
 			u32 k;
@@ -397,6 +404,8 @@ static LRESULT de_w_a_a(WNDPROC p, Wnd *w, HWND h, u32 m, WPARAM wp, LPARAM lp)
 	if (m == EM_GETLINE && tipo == T_EDIT && lp) {
 		u32 n = *(u16 *)lp, k;
 		char *b = m_cero(n + 4);
+		if (!b)
+			return 0;                        /* (AUDITORÍA 0.8.25, B9) */
 		*(u16 *)b = (u16)n;
 		r = p(h, m, wp, (LPARAM)b);
 		for (k = 0; k < (u32)r && k < n; k++)
@@ -622,8 +631,10 @@ API(i32) DrawTextExW(HDC h, WCHAR *t, i32 n, RECT *r, u32 f, void *p)
 {
 	extern i32 WINAPI DrawTextExA(HDC h, char *t, i32 n, RECT *r, u32 f, void *p);
 	u32 l = n < 0 ? wlen(t) : (u32)n, k;
-	char *b = m_cero(l + 8);
+	char *b = l < 0x1000000 ? m_cero(l + 8) : 0;
 	i32 res;
+	if (!b)
+		return 0;                            /* (AUDITORÍA 0.8.25, B9) */
 	for (k = 0; k < l; k++)
 		b[k] = (char)de_uni(t[k]);
 	res = DrawTextExA(h, b, (i32)l, r, f, p);
@@ -686,8 +697,24 @@ API(BOOL) GetMenuItemInfoW(HMENU h, u32 cual, BOOL pos, MII *mi)
 	a.tam = 48;
 	cch = mi->cch;
 	if ((mi->mask & 0x50) && mi->texto && cch) {
-		b = m_cero(cch + 1);
+		/* (AUDITORÍA 0.8.25, B9) el búfer de paso, de lo que mide el texto
+		 * (antes, de cch: con 0x7FFFFFFF o 0xFFFFFFFF, «cch + 1» no cabía o
+		 * daba la vuelta) */
+		MII q = *mi;
+		u32 cabe;
+		q.tam = 48;
+		q.texto = 0;
+		q.cch = 0;
+		cabe = GetMenuItemInfoA(h, cual, pos, &q) && q.cch < 0x100000 ? q.cch + 1 : 1;
+		if (cabe > cch)
+			cabe = cch;
+		b = m_cero(cabe + 1);
+		if (!b) {
+			pon_error(8);
+			return FALSE;
+		}
 		a.texto = b;
+		a.cch = cabe;
 	} else
 		a.texto = 0;
 	r = GetMenuItemInfoA(h, cual, pos, &a);
@@ -731,7 +758,9 @@ API(i32) GetMenuStringW(HMENU h, u32 id, WCHAR *d, i32 n, u32 fl)
 	char *b;
 	if (!d || n <= 0)
 		return l;
-	b = m_cero(l + 2);
+	b = l >= 0 && l < 0x100000 ? m_cero(l + 2) : 0;
+	if (!b)
+		return 0;                            /* (AUDITORÍA 0.8.25, B9) */
 	GetMenuStringA(h, id, b, l + 1, fl);
 	a_w(d, b, n);
 	m_soltar(b);
@@ -848,6 +877,8 @@ static LRESULT WINAPI proc_mdi(HWND h, u32 msg, WPARAM wp, LPARAM lp)
 	if (msg == WM_CREATE) {
 		const u32 *cs = (const u32 *)lp, *cc = cs ? (const u32 *)cs[0] : 0;
 		w->ctl = m_cero(sizeof(Mdi));
+		if (!w->ctl)
+			return -1;                       /* (AUDITORÍA 0.8.25, B9) sin memoria: no se crea */
 		if (cc) {
 			((Mdi *)w->ctl)->menu_ventana = (HANDLE)cc[0];
 			((Mdi *)w->ctl)->primer_id = cc[1];
