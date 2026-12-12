@@ -7653,7 +7653,7 @@ sys.stdout.buffer.write(''.join('linea %06d con algo de texto para llenar\r\n' %
   cp $W/d.img $W/m.img
   CAPTURAS=$G DISCO=$W/m.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $W/SEMILLA.BIN \
     ":pausa 3" ":doble 62 185" ":pausa 3" "bloc muestra.cas" ":pausa 4" ":doble 60 40" ":pausa 4" ":arrastra 795 497 470 430" ":pausa 2" ":doble 300 160" ":pausa 3" \
-    ":arrastra 356 310 550 300" ":pausa 3" ":captura bl17" > $W/c.sal 2>&1
+    ":busca A 0 0 800 560 A2.TXT" ":arrastra @A+0-30 550 300" ":pausa 3" ":captura bl17" > $W/c.sal 2>&1     # (ICONOS-EXE) A2.TXT, donde esté (Mi equipo ordena por tipo)
   miracap "un archivo (A2.TXT) arrastrado desde Mi equipo y soltado en el Bloc se abre en otra pestaña" bl17 texto 120 454 132 466 'C:\A2.TXT   Lín 1, Col 1'
   # 2d. Ver: las líneas largas partidas (como siempre) y sin partir; los
   # espacios, los tabuladores y los finales de línea, con su dibujo
