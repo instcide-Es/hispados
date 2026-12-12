@@ -251,10 +251,11 @@ else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | se
 # Reproductor (exoper.cas); se arrastra la ventana abajo y, desde Mi equipo,
 # se suelta en ella una hoja .CUE (EV_SOLTADO y la llamada 173); y el menú de
 # la nota de la bandeja (la 135): la primera opción, pausa
+# (ICONOS-EXE) Mi equipo ordena de siempre por tipo (los programas delante): en M:, por el nombre, como antes
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uequipo.cas -o $Y/uequipo.asm > /dev/null && nasm -f bin $Y/uequipo.asm -o $Y/EQUIPO.BIN
 CAPTURAS=$G MEMORIA=256 MODULOS=$Y/ORDENES.BIN,$Y/CONSOLA.BIN,$Y/SONIDO.BIN,$Y/INICIO.WAV,$Y/REPRODUC.BIN,$Y/ESCALA.OGG,$Y/TONOS.CUE,$Y/TONOS.BIN,$Y/EQUIPO.BIN \
   ARRANQUE=escritorio QEMU_MAS="$KVM -audiodev wav,id=snd0,path=$Y/eq.wav,out.frequency=48000 -device intel-hda -device hda-duplex,audiodev=snd0" \
-  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 60 40" ":pausa 3" ":doble 580 160" ":pausa 3" ":doble 452 160" ":pausa 5" ":captura re4" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 6" ":doble 60 40" ":pausa 3" ":doble 580 160" ":pausa 3" ":tecla alt-v" ":tecla down down down down down ret" ":pausa 2" ":doble 452 160" ":pausa 5" ":captura re4" \
   ":arrastra 300 42 300 330" ":pausa 2" ":arrastra 545 235 300 540" ":pausa 3" ":clicd 726 585" ":pausa 1" ":captura re5" ":tecla down" ":tecla ret" ":pausa 2" > $Y/eq.sal 2>&1
 tr -d '\r' < $Y/eq.sal > $Y/eq.txt
 S=$Y/eq.txt
