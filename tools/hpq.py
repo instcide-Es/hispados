@@ -512,10 +512,12 @@ SISTEMA = [
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: bloc 1.0.3
     # (0.8.18) 1.0.4: al no poder guardar, el motivo del núcleo (la llamada 252: «NTFS: Windows está en
     # hibernación...», «NTFS: no se cerró bien...»); la 1.0.3 de la 0.8.17 sale con los textos de antes
-    ('bloc', '1.0.4', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
+    # (0.8.25) 1.0.5: la selección de texto de los campos (controles.cas) y BLOC.INI en la carpeta de trabajo (la 200, 7)
+    ('bloc', '1.0.5', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
     # (TABLETA, 0.8.16) la Consola recibe las teclas del teclado en pantalla
     # (BAY-TRAIL, 0.8.17) «CONSOLA orden»: el intérprete hace esa orden y sigue (ORDENES /K; el icono «Instalar Hispa-Pentium»)
-    ('consola', VERSION_0818, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
+    # (0.8.25) 0.8.25: la selección de texto de los campos (controles.cas) y Alt Gr
+    ('consola', VERSION_0825, 'La Consola: el intérprete de órdenes en una ventana', 'base >= 0.7', [('CONSOLA.BIN', r'\HISPA\CONSOLA.BIN')]),
     # (explorador, dispositivos) el explorador de archivos, sus miniaturas y el Administrador de dispositivos
     # (REPRODUCTOR) la 0.9.3: la música (.MP3, .OGG, .FLAC, .WAV, .CUE...) se abre con el Reproductor si está
     # (0.8.8) la 0.9.4: una sola «Editar con Pintura» (Pintura 2 o, sin ella, la de la oficina)
@@ -539,7 +541,8 @@ SISTEMA = [
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
     # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('ejemplos', VERSION_0820, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= ' + VERSION_0820, [
+    # (0.8.25) 0.8.25: MUESTRA, con la selección de texto de los campos (controles.cas)
+    ('ejemplos', VERSION_0825, 'Programas de ejemplo: HOLA, ECO, PRUEBA, BUCLE y MUESTRA (los controles de las ventanas)', 'base >= ' + VERSION_0820, [
         ('HOLA.BIN', r'\HISPA\HOLA.BIN'), ('ECO.BIN', r'\HISPA\ECO.BIN'),
         ('PRUEBA.BIN', r'\HISPA\PRUEBA.BIN'), ('BUCLE.BIN', r'\HISPA\BUCLE.BIN'), ('MUESTRA.BIN', r'\HISPA\MUESTRA.BIN')]),
     # (ACCESORIOS, 21/11/2026) la Calculadora, el Reloj y el Mapa de caracteres,
@@ -550,7 +553,8 @@ SISTEMA = [
     # (0.8.13) 1.1.1: (RUEDA, rama paq-grupos) la rueda en la cinta de la Calculadora y en las vueltas del Reloj
     # (TABLETA, 0.8.16) 1.1.2: los campos (controles.cas) dicen al núcleo dónde se escribe (el teclado en pantalla)
     # (0.8.20) 1.1.3: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('accesori', '1.1.3', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= ' + VERSION_0820, [
+    # (0.8.25) 1.1.4: la selección de texto en sus campos (controles.cas)
+    ('accesori', '1.1.4', 'Accesorios: la Calculadora (científica y de oficina: euros, IVA y cinta), el Reloj (calendario con festivos, alarma, cronómetro y cuenta atrás) y el Mapa de caracteres', 'base >= ' + VERSION_0820, [
         ('CALC.BIN', r'\HISPA\CALC.BIN'), ('RELOJ.BIN', r'\HISPA\RELOJ.BIN'), ('CARACTER.BIN', r'\HISPA\CARACTER.BIN'),
         ('CALC.MNU', r'\HISPA\MENU\CALC.MNU'), ('RELOJ.MNU', r'\HISPA\MENU\RELOJ.MNU'), ('CARACTER.MNU', r'\HISPA\MENU\CARACTER.MNU'),
         ('CALC.ICP', r'\HISPA\MENU\CALC.ICP'), ('RELOJ.ICP', r'\HISPA\MENU\RELOJ.ICP'), ('CARACT.ICP', r'\HISPA\MENU\CARACT.ICP')]),
@@ -582,7 +586,8 @@ SISTEMA = [
     # (0.8.19) 1.9.6: la barra de «Actualizar todo» ya no se desborda al 24 % (Acer One 10)
     # (0.8.20) 1.9.7: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.23) 1.9.8: la barra al bajar un paquete grande (el antivirus, al 81 %) y lo que dice arrancado de la memoria (ACER-PAQUETES)
-    ('paquetes', '1.9.8', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
+    # (0.8.25) 1.9.9: la selección de texto de los campos (controles.cas)
+    ('paquetes', '1.9.9', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
@@ -657,7 +662,8 @@ SISTEMA = [
     # (0.8.18, TRASLADO-FW) con cuentas, el firmware de C:\FIRMWARE lo traslada el núcleo a \HISPA\FIRMWARE (base 0.8.18)
     # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.23) la 0.8.23: el nombre de la red conectada, para el Administrador de tareas (un núcleo de antes no hace nada)
-    ('wifi', VERSION_0823, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    # (0.8.25) 0.8.25: REDWIFI, con la selección de texto de los campos (controles.cas)
+    ('wifi', VERSION_0825, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_0820 + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -736,7 +742,8 @@ SISTEMA = [
     # COMCTL32 (listas de imágenes, barras planas), OLE32 (IShellLink: el
     # acceso del menú Inicio) y OLEAUT32 (SAFEARRAY, VariantChangeType). Vale
     # con la base de antes; con la 0.8.24, el acceso sale en el menú Inicio
-    ('win32', '1.6', 'Programas de Windows de 32 bits, juegos e instaladores: hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
+    # (0.8.25) 1.7: el árbol (SysTreeView32), GetDiskFreeSpace de la unidad de la ruta, Alt Gr, CF_UNICODETEXT, la carpeta de trabajo (200, 7), TEMP del usuario y la auditoría de la 0.8.24
+    ('win32', '1.7', 'Programas de Windows de 32 bits, juegos e instaladores: hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -960,7 +967,8 @@ OPCIONALES = [
     # (VFAT, 0.8.18) 1.0.2: los nombres largos al guardar («\\DOCUMENT\\Nuevo documento.pdf»): pide la base 0.8.18
     # (0.8.19) 1.0.3: (auditoría del 02/12, BAJOS) stb_truetype con sus topes
     # (0.8.20) 1.0.4: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('pdf', '1.0.4', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
+    # (0.8.25) 1.0.5: la selección de texto de los campos (controles.cas)
+    ('pdf', '1.0.5', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
      'base >= ' + VERSION_0820, [
         ('PDF.BIN', r'\HISPA\PDF.BIN'), ('HISPAPDF.BIN', r'\HISPA\HISPAPDF.BIN'), ('PDF/LEEME.TXT', r'\HISPA\PDF\LEEME.TXT'),
         ('MENU/HISPAPDF.MNU', r'\HISPA\MENU\HISPAPDF.MNU'), ('MENU/HISPAPDF.ICP', r'\HISPA\MENU\HISPAPDF.ICP')]),
@@ -1023,7 +1031,8 @@ OPCIONALES = [
     # /VIGILAR) al entrar cada usuario y dice la próxima cita en el reloj
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: agenda 1.0.1
     # (0.8.20) 1.0.2: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
-    ('agenda', '1.0.2', 'Agenda: citas, tareas y cumpleaños con avisos (aunque esté cerrada), festivos de España y de cada comunidad, repeticiones e importar y exportar .ICS',
+    # (0.8.25) 1.0.3: la selección de texto de los campos (controles.cas)
+    ('agenda', '1.0.3', 'Agenda: citas, tareas y cumpleaños con avisos (aunque esté cerrada), festivos de España y de cada comunidad, repeticiones e importar y exportar .ICS',
      'base >= ' + VERSION_0820, [
         ('AGENDA.BIN', r'\HISPA\AGENDA.BIN'), ('AGENDA/LEEME.TXT', r'\HISPA\AGENDA\LEEME.TXT'),
         ('MENU/AGENDA.MNU', r'\HISPA\MENU\AGENDA.MNU'), ('MENU/AGENDA.ICP', r'\HISPA\MENU\AGENDA.ICP')]),
@@ -1087,7 +1096,8 @@ OPCIONALES = [
     # (0.8.19) 1.0.3: la carpeta del usuario con su motivo (y una temporal si no se escribe), desde otras unidades, comillas (pide la base 0.8.19)
     # (0.8.23) 1.0.4: la biblioteca común de la oficina, al día (la oficina 2)
     # (INSTALA, 11/12/2026) 1.1.0: el asistente 1.1 (MSIMG32, SHFOLDER y RichEdit, con su para qué), con win32 1.6
-    ('compat', '1.1.0', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+    # (0.8.25) 1.1.1: la carpeta de trabajo (la llamada 200, 7)
+    ('compat', '1.1.1', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
      'base >= ' + VERSION_0819 + ', win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),
