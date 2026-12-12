@@ -358,11 +358,22 @@ static HANDLE dib32(int an, int al, u32 **bits)
 }
 static u32 *pi(LISTA *l, int i, int x, int y) { return l->pimg + y * l->cx * l->cap + i * l->cx + x; }
 static u32 *pm(LISTA *l, int i, int x, int y) { return l->pmsk + y * l->cx * l->cap + i * l->cx + x; }
+/* (AUDITORÍA 0.8.25) con topes, en 64 bits: cx * cap daba la vuelta
+ * (ImageList_SetImageCount(0x7FFFFFFF), una ImageList_Read con 32767 x
+ * 32767) y se pedía una tira pequeña que luego se escribía entera */
+#define IL_LADO 4096                    /* el lado de una imagen, como mucho */
+#define IL_MAX 0x10000                  /* las imágenes de una lista */
+#define IL_PUNTOS 0x1000000u            /* los puntos de una tira (64 MB) */
 static int il_cabe(LISTA *l, int cuantas)
 {
   HANDLE ni, nm = NULL; u32 *bi, *bm = NULL; int cap, y;
+  if (cuantas < 0 || cuantas > IL_MAX) return 0;
   if (cuantas <= l->cap && l->img) return 1;
-  cap = cuantas + (l->crece > 0 ? l->crece : 4);
+  cap = cuantas + (l->crece > 0 && l->crece < IL_MAX ? l->crece : 4);
+  if ((unsigned long long)l->cx * cap * l->cy > IL_PUNTOS) {
+    cap = cuantas;
+    if ((unsigned long long)l->cx * cap * l->cy > IL_PUNTOS) return 0;
+  }
   ni = dib32(l->cx * cap, l->cy, &bi);
   if (!ni || !bi) { if (ni) DeleteObject(ni); return 0; }
   if (l->flags & ILC_MASK) {
@@ -418,7 +429,7 @@ static int il_casillas(LISTA *l, HANDLE mapa)
 HANDLE WINAPI ImageList_Create(int cx, int cy, u32 flags, int n, int crece)
 {
   LISTA *l;
-  if (cx <= 0 || cy <= 0) return NULL;
+  if (cx <= 0 || cy <= 0 || cx > IL_LADO || cy > IL_LADO) return NULL;   /* (AUDITORÍA 0.8.25) */
   l = pide(sizeof *l);
   if (!l) return NULL;
   l->magia = MAGIA_IL; l->cx = cx; l->cy = cy; l->flags = flags; l->bk = CLR_NONE;
@@ -507,7 +518,7 @@ int WINAPI ImageList_GetImageCount(HANDLE h) { LISTA *l = il(h); return l ? l->n
 int WINAPI ImageList_SetImageCount(HANDLE h, u32 n)
 {
   LISTA *l = il(h); int k;
-  if (!l || !il_cabe(l, n)) return 0;
+  if (!l || n > IL_MAX || !il_cabe(l, (int)n)) return 0;      /* (AUDITORÍA 0.8.25) */
   for (k = l->n; k < (int)n; k++) il_vacia(l, k);
   l->n = n;
   return 1;
@@ -523,7 +534,7 @@ int WINAPI ImageList_GetIconSize(HANDLE h, int *cx, int *cy)
 int WINAPI ImageList_SetIconSize(HANDLE h, int cx, int cy)
 {
   LISTA *l = il(h);
-  if (!l || cx <= 0 || cy <= 0) return 0;
+  if (!l || cx <= 0 || cy <= 0 || cx > IL_LADO || cy > IL_LADO) return 0;
   if (l->img) DeleteObject(l->img);
   if (l->msk) DeleteObject(l->msk);
   l->img = l->msk = NULL; l->pimg = l->pmsk = NULL;
@@ -579,6 +590,7 @@ HANDLE WINAPI ImageList_Merge(HANDLE h1, int i1, HANDLE h2, int i2, int dx, int 
 {
   LISTA *a = il(h1), *b = il(h2), *n; int x0, y0, an, al, x, y;
   if (!a || !b || i1 < 0 || i1 >= a->n || i2 < 0 || i2 >= b->n) return NULL;
+  if (dx < -IL_LADO || dx > IL_LADO || dy < -IL_LADO || dy > IL_LADO) return NULL;   /* (AUDITORÍA 0.8.25) sin vueltas */
   x0 = dx < 0 ? dx : 0; y0 = dy < 0 ? dy : 0;
   an = (a->cx > dx + b->cx ? a->cx : dx + b->cx) - x0;
   al = (a->cy > dy + b->cy ? a->cy : dy + b->cy) - y0;
@@ -608,6 +620,7 @@ static int il_dibuja(LISTA *l, int i, HANDLE dc, int x, int y, int an, int al, i
 {
   HANDLE t, a, va; u32 *b; int px, py, cuartos;
   if (!l || i < 0 || i >= l->n || !dc) return 0;
+  if (xb < 0 || yb < 0 || xb >= l->cx || yb >= l->cy) return 0;   /* (AUDITORÍA 0.8.25) un xBitmap negativo leía fuera */
   if (an <= 0 || an > l->cx - xb) an = l->cx - xb;
   if (al <= 0 || al > l->cy - yb) al = l->cy - yb;
   if (an <= 0 || al <= 0) return 0;
@@ -868,6 +881,10 @@ static int il_bmp_le(void *st, LISTA *l, int masc)
   off = lee32(h + 10); an = lee32(h + 18); al = (int)lee32(h + 22); bpp = lee16(h + 28); comp = lee32(h + 30); npal = lee32(h + 46);
   if (al < 0) { al = -al; abajo = 0; }
   if (!an || !al || an > 16384 || al > 16384 || (comp != 0 && comp != 3) || off < 54 || off - 54 > 1024 + 12) return 0;
+  /* (AUDITORÍA 0.8.25) solo las profundidades que se saben leer: con otra
+   * (2, 64...) la fila medía menos de lo que se leía de ella */
+  if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 16 && bpp != 24 && bpp != 32) return 0;
+  if (l->cx <= 0 || l->cy <= 0) return 0;
   if (bpp <= 8 && !npal) npal = 1u << bpp;
   if (off > 54) {                               /* la paleta (o las máscaras de BI_BITFIELDS) y lo que haya */
     pal = pide(off - 54);

@@ -15,9 +15,9 @@ RAIZ=$(readlink -f "$W/../../..")
 O=$(readlink -f "${1:?uso: prueba.sh CARPETA [ARNÉS...]}")
 shift
 mkdir -p "$O"
-ARNESES=${*:-ver lnk uni sa ttc}
+ARNESES=${*:-ver lnk uni sa ttc il}
 export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1
-CF="-m32 -g -O1 -fno-builtin -fno-strict-aliasing -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -w -I$W -I$RAIZ/w32/dx"
+CF="-m32 -g -O1 -fno-builtin -fno-strict-aliasing -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -w -I$W -I$RAIZ/w32/dx -I$RAIZ/w32"
 LF="-Wl,--unresolved-symbols=ignore-all"
 n=0 m=0
 for a in $ARNESES; do
