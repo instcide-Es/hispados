@@ -23,17 +23,17 @@ int mapa_otro_usa(Obj *o);
 
 void prepara_objs(void)
 {
-	objs[0].tipo = O_CONSOLA_ENT;
-	objs[1].tipo = O_CONSOLA_SAL;
-	objs[2].tipo = O_CONSOLA_SAL;
+	objs_(0).tipo = O_CONSOLA_ENT;
+	objs_(1).tipo = O_CONSOLA_SAL;
+	objs_(2).tipo = O_CONSOLA_SAL;
 }
 void cerrar_todo(void)
 {
 	int i;
 	for (i = 3; i < MAX_OBJ; i++)
-		if (objs[i].tipo == O_ARCHIVO || objs[i].tipo == O_BUSQUEDA) {
-			sys_cerrar(objs[i].fd);
-			objs[i].tipo = 0;
+		if (objs_(i).tipo == O_ARCHIVO || objs_(i).tipo == O_BUSQUEDA) {
+			sys_cerrar(objs_(i).fd);
+			objs_(i).tipo = 0;
 		}
 }
 static void nombre_437(const char *n, char *d, u32 cabe)
@@ -106,6 +106,10 @@ API(HANDLE) CreateFileA(const char *n, u32 acceso, u32 comp, void *seg, u32 como
 	}
 	obj(h)->fd = m;
 	obj(h)->escribe = modo != 0;
+	{
+		void obj_pon_ruta(HANDLE h, const char *n);   /* (REPACK) kernel32.c */
+		obj_pon_ruta(h, n);
+	}
 	pon_error(existe && (como == 2 || como == 4) ? 183 : 0);
 	return h;
 }
@@ -292,7 +296,8 @@ API(BOOL) SetStdHandle(u32 n, HANDLE h)
 	int i = n == (u32)-10 ? 0 : n == (u32)-11 ? 1 : n == (u32)-12 ? 2 : -1;
 	if (i < 0 || !o)
 		return FALSE;
-	objs[i] = *o;
+	objs_(i) = *o;
+	objs_(i).ruta = 0;          /* (REPACK) la ruta es del otro: no se suelta dos veces */
 	return TRUE;
 }
 API(BOOL) WriteConsoleA(HANDLE h, const void *p, u32 n, u32 *esc, void *r)
@@ -1247,15 +1252,15 @@ static Obj *mapa_por_nombre(const char *n)
 	if (!n || !n[0])
 		return 0;
 	for (i = 3; i < MAX_OBJ; i++)
-		if (objs[i].tipo == O_MAPA && objs[i].patron[0] && !stricmp_(objs[i].patron, n))
-			return &objs[i];
+		if (objs_(i).tipo == O_MAPA && objs_(i).patron[0] && !stricmp_(objs_(i).patron, n))
+			return &objs_(i);
 	return 0;
 }
 int mapa_otro_usa(Obj *o)
 {
 	int i;
 	for (i = 3; i < MAX_OBJ; i++)
-		if (&objs[i] != o && objs[i].tipo == O_MAPA && objs[i].f == o->f)
+		if (&objs_(i) != o && objs_(i).tipo == O_MAPA && objs_(i).f == o->f)
 			return 1;
 	return 0;
 }

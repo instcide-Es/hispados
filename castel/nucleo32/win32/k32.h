@@ -15,9 +15,20 @@ typedef struct {
 	void *f, *arg;
 	char patron[64];        /* (búsquedas) */
 	u32 escribe;            /* abierto para escribir */
+	char *ruta;             /* (REPACK) los archivos: la ruta entera con la que se abrieron (en el montón) */
 } Obj;
-#define MAX_OBJ 96
-extern Obj objs[MAX_OBJ];
+/* (REPACK) Eran 96, en una tabla fija: unarc.dll de FreeArc pide más de
+ * 200 semáforos para los búferes de cada método de un archivo .arc (y los
+ * «repack» encadenan varios), y al quedarse sin HANDLE la extracción fallaba.
+ * Ahora, hasta 15360 (los HANDLE, de 0x1000 a 0xF000: por debajo de 0x10000),
+ * en trozos de 256 que se piden al montón según hacen falta */
+#define MAX_OBJ 15360
+#define OBJ_TROZO 256
+extern Obj *obj_trozos[MAX_OBJ / OBJ_TROZO];
+extern Obj obj_vacio;
+/* el objeto número i (uno vacío, si su trozo aún no se ha pedido) */
+static inline Obj *obj_n(u32 i) { Obj *t = obj_trozos[i / OBJ_TROZO]; return t ? &t[i % OBJ_TROZO] : &obj_vacio; }
+#define objs_(i) (*obj_n(i))
 HANDLE nuevo_obj(int tipo);
 Obj *obj(HANDLE h);
 void cerrar_todo(void);

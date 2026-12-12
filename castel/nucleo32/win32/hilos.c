@@ -163,16 +163,41 @@ __asm__(".text\n"
 	"1:\n  popl %edx\n  popl %ecx\n  popl %eax\n"
 	"2:\n  ret\n"
 	"gc_vuelta:\n"
+	/* (REPACK) la vuelta de verdad, la apuntada con este mismo sitio de la
+	 * pila (gc_sale): las de encima son de llamadas de dentro que no
+	 * volvieron (una excepción que saltó por encima de una de las nuestras
+	 * y se recogió más arriba, sin otra llamada entre medias que las
+	 * limpiara); antes se tomaba la última, y se volvía a un sitio viejo */
 	"  pushl %eax\n  pushl %eax\n  pushl %ecx\n  pushl %edx\n"
-	"  movl %fs:0xFC4, %edx\n"
-	"  decl %edx\n"
-	"  movl %edx, %fs:0xFC4\n"
-	"  movl %fs:0xFC0, %ecx\n"
-	"  movl (%ecx,%edx,8), %eax\n"
+	"  leal 12(%esp), %eax\n"          /* la pila al volver, menos 4 (gc_sale: «tope») */
+	"  pushl %eax\n"
+	"  call gc_sale\n"
+	"  addl $4, %esp\n"
 	"  movl %eax, 12(%esp)\n"
-	"  call gc_suelta\n"
 	"  popl %edx\n  popl %ecx\n  popl %eax\n"
 	"  ret\n");
+/* (REPACK) «tope»: lo más alto que puede tener el sitio de la vuelta de la
+ * llamada que acaba (la pila al volver, menos 4: la función ya ha quitado
+ * sus argumentos, así que su sitio está en tope o por debajo). Las vueltas
+ * apuntadas tienen sitios cada vez más bajos (las de dentro, más abajo): la
+ * suya es la más alta de las que no pasan de «tope»; las de encima de ella
+ * en la lista (más abajo en la pila) son de llamadas que no volvieron. Las
+ * quita todas, soltando el cerrojo una vez por cada una, y da adónde volver */
+u32 __attribute__((used)) gc_sale(u32 tope)
+{
+	u32 *v = (u32 *)teb_lee(TEB_VUELTAS), n = teb_lee(TEB_NVUELTAS), r = 0;
+	while (n > 1 && v[2 * (n - 2) + 1] <= tope) {
+		n--;                     /* (la de debajo también vale: esta es vieja) */
+		gc_suelta();
+	}
+	if (n) {
+		n--;
+		r = v[2 * n];
+		gc_suelta();
+	}
+	teb_pon(TEB_NVUELTAS, n);
+	return r;
+}
 
 /* esperar en una dirección (soltando el cerrojo grande mientras tanto) */
 u32 fx_espera(volatile void *a, u32 v, u32 ms)
@@ -272,7 +297,7 @@ static void dll_hilos(u32 por_que)
 	Modulo *m;
 	for (m = modulos; m; m = m->sig)
 		if (!m->es_exe && !m->propias && m->entrada && m->iniciada && !m->sin_hilos)
-			((DM)m->entrada)((HANDLE)m->base, por_que, 0);
+			seh_llama_dllmain((void *)m->entrada, (HANDLE)m->base, por_que, 0, 0);   /* (REPACK) protegida */
 }
 void tls_de_imagen(u32 teb, int llama);   /* principal.c */
 

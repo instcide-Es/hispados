@@ -162,6 +162,9 @@ u32 v_reservar(u32 dir, u32 n, int poner);   /* VirtualAlloc: da la dirección (
 int v_soltar(u32 dir, u32 n);
 int v_hay(u32 dir, u32 n);
 
+/* seh.c: (REPACK) la DllMain de una DLL, protegida (como en Windows) */
+#define DLLMAIN_EXCEPCION 0xDEAD0001u
+u32 seh_llama_dllmain(void *f, HANDLE h, u32 por_que, void *res, u32 *exc);
 /* cargador.c: los módulos */
 typedef struct Exp { const char *nombre; void *f; } Exp;
 /* (HL) las que se importan por número: el número y su nombre (red.c) */

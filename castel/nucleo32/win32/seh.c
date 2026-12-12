@@ -291,6 +291,62 @@ API(void) RtlUnwind(void *destino, void *adonde, REC *rec, void *valor)
 	}
 }
 
+/* ---------------------------------------------------------------------------
+ *  (REPACK) La entrada de una DLL (DllMain), como la llama el cargador de
+ *  Windows: guardando EBX, ESI, EDI y EBP y volviendo a poner la pila al
+ *  acabar (una DllMain «cdecl», que no quita sus 3 argumentos, o una que no
+ *  guarda los registros, no estropea a quien carga), y dentro de un marco de
+ *  SEH propio: si una excepción se le escapa a la DllMain, no sube a quien
+ *  llamó a LoadLibrary (como hacía antes: un ISDone.dll seguía en su propio
+ *  manejador con la DLL a medias); se apunta y la carga falla, como en
+ *  Windows (ERROR_DLL_INIT_FAILED). Da lo que da la DllMain, o
+ *  DLLMAIN_EXCEPCION con *exc = el código (y exc[1], dónde).
+ * ------------------------------------------------------------------------- */
+typedef struct { MARCO m; u32 *exc; } MARCO_DM;
+u32 seh_llama_dllmain(void *f, HANDLE h, u32 por_que, void *res, u32 *exc);
+extern char dm_recupera[];
+static u32 __attribute__((used)) dm_manejador(REC *r, MARCO_DM *m, CTX *c, void *dc)
+{
+	(void)dc;
+	if (r->banderas & (EXCEPTION_UNWINDING | EXCEPTION_EXIT_UNWIND))
+		return 1;                       /* ExceptionContinueSearch */
+	if (m->exc) {
+		m->exc[0] = r->codigo;
+		m->exc[1] = r->dir;
+	}
+	/* los marcos de dentro de la DllMain, deshechos (sus «finally»); luego,
+	 * se sigue en dm_recupera con la pila en este marco */
+	RtlUnwind(m, 0, r, 0);
+	c->esp = (u32)m;
+	c->ebp = (u32)m;
+	c->eip = (u32)dm_recupera;
+	c->eax = DLLMAIN_EXCEPCION;
+	return 0;                               /* ExceptionContinueExecution */
+}
+__asm__(".text\n"
+	".globl seh_llama_dllmain\n"
+	"seh_llama_dllmain:\n"
+	"  pushl %ebp\n  pushl %ebx\n  pushl %esi\n  pushl %edi\n"
+	/* el marco: siguiente, manejador y dónde dejar la excepción */
+	"  pushl 36(%esp)\n"                 /* exc (el 5.º argumento: 4 guardados + la vuelta + 4) */
+	"  pushl $dm_manejador\n"
+	"  pushl %fs:0\n"
+	"  movl %esp, %fs:0\n"
+	"  movl %esp, %ebp\n"
+	/* (EBP: el marco; encima, los 4 guardados, la vuelta y los argumentos) */
+	"  pushl 44(%ebp)\n"                 /* lpReserved */
+	"  pushl 40(%ebp)\n"                 /* fdwReason */
+	"  pushl 36(%ebp)\n"                 /* hinstDLL */
+	"  call *32(%ebp)\n"
+	".globl dm_recupera\n"
+	"dm_recupera:\n"
+	"  movl %ebp, %esp\n"                /* (la pila, aunque fuera cdecl) */
+	"  popl %ecx\n"
+	"  movl %ecx, %fs:0\n"
+	"  addl $8, %esp\n"
+	"  popl %edi\n  popl %esi\n  popl %ebx\n  popl %ebp\n"
+	"  ret\n");
+
 /* el despachador, al núcleo (principal.c, al empezar) */
 void seh_prepara(void)
 {

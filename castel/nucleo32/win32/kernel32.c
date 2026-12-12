@@ -95,17 +95,61 @@ void a_w(WCHAR *d, const char *s, u32 cabe)
 }
 
 /* ---- los objetos (HANDLE) ---- */
-Obj objs[MAX_OBJ];
+/* (REPACK) en trozos de OBJ_TROZO (k32.h): el primero, aquí (con la
+ * consola); los demás, del montón cuando se llenan los de antes */
+static Obj trozo0[OBJ_TROZO];
+Obj *obj_trozos[MAX_OBJ / OBJ_TROZO] = { trozo0 };
+Obj obj_vacio;                  /* (el de un trozo que no hay: tipo 0, no se escribe) */
+static int avisado_lleno;
+/* (REPACK) la ruta entera con la que se abrió cada archivo (CreateFileA),
+ * para NtQueryInformationFile (FileNameInformation) */
+void ruta_entera(const char *r, char *d, u32 cabe);
+void obj_pon_ruta(HANDLE h, const char *n)
+{
+	char e[300];
+	Obj *o = obj(h);
+	if (!o)
+		return;
+	if (o->ruta)
+		m_soltar(o->ruta);
+	ruta_entera(n, e, sizeof e);
+	o->ruta = m_pedir(strlen(e) + 1);
+	if (o->ruta)
+		strcpy(o->ruta, e);
+}
+const char *obj_ruta_de(HANDLE h)
+{
+	Obj *o = obj(h);
+	return o && o->tipo == O_ARCHIVO ? o->ruta : 0;
+}
 HANDLE nuevo_obj(int tipo)
 {
-	int i;
-	for (i = 3; i < MAX_OBJ; i++)
-		if (!objs[i].tipo) {
-			memset(&objs[i], 0, sizeof objs[i]);
-			objs[i].tipo = tipo;
+	u32 i;
+	for (i = 3; i < MAX_OBJ; i++) {
+		Obj *t = obj_trozos[i / OBJ_TROZO];
+		if (!t) {
+			t = m_cero(OBJ_TROZO * sizeof(Obj));
+			if (!t)
+				break;
+			obj_trozos[i / OBJ_TROZO] = t;
+		}
+		if (!t[i % OBJ_TROZO].tipo) {
+			Obj *o = &t[i % OBJ_TROZO];
+			if (o->ruta)
+				m_soltar(o->ruta);
+			memset(o, 0, sizeof *o);
+			o->tipo = tipo;
 			return (HANDLE)(0x1000 + i * 4);
 		}
-	pon_error(4);
+	}
+	/* sin sitio: como Windows sin memoria para otro HANDLE; queda apuntado
+	 * (una vez) en WIN32.LOG, que si no el programa falla sin decir por qué */
+	if (!avisado_lleno) {
+		void diag_apunta(const char *f, ...);
+		avisado_lleno = 1;
+		diag_apunta("no quedan HANDLE: los %u están en uso (el programa no ha cerrado los suyos)", MAX_OBJ - 3);
+	}
+	pon_error(8);                  /* ERROR_NOT_ENOUGH_MEMORY */
 	return 0;
 }
 Obj *obj(HANDLE h)
@@ -116,9 +160,9 @@ Obj *obj(HANDLE h)
 	else if (v == (u32)-12) v = 0x1008;
 	if (v < 0x1000 || ((v - 0x1000) & 3) || (v - 0x1000) / 4 >= MAX_OBJ)
 		return 0;
-	if (!objs[(v - 0x1000) / 4].tipo)
+	if (!objs_((v - 0x1000) / 4).tipo)
 		return 0;
-	return &objs[(v - 0x1000) / 4];
+	return &objs_((v - 0x1000) / 4);
 }
 
 /* ---- las rutas ---- */
@@ -481,8 +525,8 @@ API(HMODULE) LoadLibraryA(const char *n)
 	traza("LoadLibraryA(%s) = %x", n, m ? m->base : 0);
 	if (!m) {
 		void diag_apunta(const char *f, ...);   /* (JUEGOS) */
-		diag_apunta("LoadLibrary(%s): %s", n, f == 1 ? "no se encuentra" : f == 4 ? "le falta una DLL" : f == 3 ? "no hay memoria" : "no es una DLL de 32 bits");
-		pon_error(f == 1 ? 126 : 193);
+		diag_apunta("LoadLibrary(%s): %s", n, f == 1 ? "no se encuentra" : f == 4 ? "le falta una DLL" : f == 3 ? "no hay memoria" : f == 5 ? "su DllMain ha fallado" : "no es una DLL de 32 bits");
+		pon_error(f == 1 ? 126 : f == 5 ? 1114 : 193);     /* (REPACK) 1114: ERROR_DLL_INIT_FAILED */
 		return 0;
 	}
 	return (HMODULE)m->base;

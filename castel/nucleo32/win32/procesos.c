@@ -131,9 +131,9 @@ void proceso_acabado(u32 pid, u32 c)
 {
 	int k;
 	for (k = 0; k < MAX_OBJ; k++)
-		if ((objs[k].tipo == O_PROCESO || objs[k].tipo == O_HILO_FUERA) && objs[k].a == pid && !objs[k].hecho) {
-			objs[k].hecho = 1;
-			objs[k].codigo = c;
+		if ((objs_(k).tipo == O_PROCESO || objs_(k).tipo == O_HILO_FUERA) && objs_(k).a == pid && !objs_(k).hecho) {
+			objs_(k).hecho = 1;
+			objs_(k).codigo = c;
 		}
 }
 /* ResumeThread de uno de esos (hilos.c): da la cuenta de antes */
@@ -205,9 +205,9 @@ BOOL proceso_acaba(HANDLE h, u32 c)
 	{
 		int k;
 		for (k = 0; k < MAX_OBJ; k++)
-			if (objs[k].tipo == O_HILO_FUERA && objs[k].a == o->a && objs[k].b) {
-				proceso_ficha_quita(objs[k].b);
-				objs[k].b = 0;
+			if (objs_(k).tipo == O_HILO_FUERA && objs_(k).a == o->a && objs_(k).b) {
+				proceso_ficha_quita(objs_(k).b);
+				objs_(k).b = 0;
 			}
 	}
 	return TRUE;

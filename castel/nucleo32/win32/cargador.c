@@ -509,7 +509,10 @@ static int importar(Modulo *m, u32 *fl)
 		Modulo *o = mod_cargar(dll, &f);
 		if (!o) {
 			char t[200];
-			fmt(t, sizeof t, "No se encuentra %s, que necesita %s.", dll, m->nombre);
+			if (f == 5)       /* (REPACK) */
+				fmt(t, sizeof t, "No se ha podido iniciar %s (su DllMain ha fallado), que necesita %s.", dll, m->nombre);
+			else
+				fmt(t, sizeof t, "No se encuentra %s, que necesita %s.", dll, m->nombre);
 			diag_falta_dll(m->nombre, dll);     /* (JUEGOS) */
 			extern void error_carga(const char *);
 			error_carga(t);
@@ -548,14 +551,33 @@ static int importar(Modulo *m, u32 *fl)
 	return 1;
 }
 
-static void dllmain(Modulo *m, u32 por_que)
+/* (REPACK) da 0 si la DllMain ha dicho FALSE o se le ha escapado una
+ * excepción (y lo apunta en WIN32.LOG); 1 si no */
+static int dllmain_x(Modulo *m, u32 por_que, u32 *hubo_exc)
 {
-	typedef BOOL (WINAPI *DM)(HANDLE, u32, void *);
+	u32 exc[2] = { 0, 0 }, r;
 	if (m->es_exe || m->propias || !m->entrada)
-		return;
+		return 1;
 	traza("DllMain de %s (%u)", m->nombre, por_que);
-	((DM)m->entrada)((HANDLE)m->base, por_que, 0);
+	r = seh_llama_dllmain((void *)m->entrada, (HANDLE)m->base, por_que, 0, exc);
+	if (r == DLLMAIN_EXCEPCION && exc[0]) {
+		void diag_apunta(const char *f, ...);
+		void diag_donde(u32 dir, char *d, u32 cabe);
+		char d[48];
+		diag_donde(exc[1], d, sizeof d);
+		diag_apunta("la DllMain de %s (%u) ha fallado: excepción 0x%08x en %s", m->nombre, por_que, exc[0], d);
+		if (hubo_exc)
+			*hubo_exc = 1;
+		return 0;
+	}
+	if (por_que == 1 && !r) {
+		void diag_apunta(const char *f, ...);
+		diag_apunta("la DllMain de %s ha dicho que no (FALSE): no se carga", m->nombre);
+		return 0;
+	}
+	return 1;
 }
+static int dllmain(Modulo *m, u32 por_que) { return dllmain_x(m, por_que, 0); }
 
 /* carga la DLL «nombre» (o da la que ya está, con una cuenta más) */
 Modulo *mod_cargar(const char *nombre, int *falta)
@@ -590,7 +612,26 @@ Modulo *mod_cargar(const char *nombre, int *falta)
 	m = cargar_pe(nombre, n, 0, falta);
 	if (m && !m->iniciada) {
 		m->iniciada = 1;
-		dllmain(m, 1);
+		u32 exc_antes = 0;
+		if (!dllmain_x(m, 1, &exc_antes)) {
+			/* (REPACK) como Windows: si su DllMain dice FALSE (o falla), la
+			 * DLL no se queda (LoadLibrary da NULL, ERROR_DLL_INIT_FAILED);
+			 * con FALSE, antes se le dice DLL_PROCESS_DETACH */
+			Modulo **p;
+			if (!exc_antes)
+				dllmain(m, 0);
+			m->iniciada = 0;
+			if (!m->es_exe)
+				v_soltar(m->base, 0);
+			for (p = &modulos; *p; p = &(*p)->sig)
+				if (*p == m) {
+					*p = m->sig;
+					break;
+				}
+			m_soltar(m);
+			*falta = 5;
+			return 0;
+		}
 	}
 	return m;
 }
