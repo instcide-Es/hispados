@@ -106,6 +106,7 @@ módulo UEquipo
         extra: arreglo [MAX_RUTA] de byte       ; (papelera) de dónde era; (buscar) su carpeta
         unidad: ent32                           ; (Mi equipo) su sitio en «us»
         miniatura: ent32                        ; -1: sin mirar; -2: no hay; -3: haciéndose; si no, su hueco
+        propio: ent32                           ; (ICONOS-EXE) su icono de programa: -1 sin mirar; -2 no hay; -3 haciéndose; -4 de Windows 3.x; si no, su hueco (IC_PROPIO + él)
     fin
     variable items: puntero a Item
     variable n_items: nat32
@@ -217,6 +218,33 @@ módulo UEquipo
     variable tarea_min: nat32
     variable item_min: ent32 = -1
     variable tmp_min: arreglo [32] de byte
+
+    ; ---- (ICONOS-EXE) los iconos de los programas (MINIAT /ICONOS) ----
+    constante MAX_HUECOS = 192                  ; los iconos que se tienen a la vez (32 x 32 y 16 x 16)
+    constante MAX_GUARDADOS = 512               ; lo que se recuerda de cada archivo (con icono o sin él)
+    constante LOTE = 48                         ; los que se piden de una vez
+    tipo Guardado = estructura
+        ruta: arreglo [MAX_RUTA] de byte
+        fecha, tamaño: nat32
+        estado: nat32                           ; el de MINIAT (0 su icono, 1 Windows, 2 DOS, 3 Windows 3.x, 4 nada)
+        hueco: ent32
+    fin
+    variable guardados: puntero a Guardado
+    variable n_guardados, n_huecos: nat32
+    variable sin_iconos: bool                   ; no hay MINIAT.BIN, o memoria, o sitio para sus archivos
+    variable tarea_ic: nat32
+    variable ic_en_marcha: bool
+    variable lote_ruta: arreglo [LOTE] de arreglo [MAX_RUTA] de byte
+    variable lote_fecha, lote_tamaño: arreglo [LOTE] de nat32
+    variable n_lote: nat32
+    variable tmp_lst, tmp_ic: arreglo [32] de byte
+
+    ; ---- (ICONOS-EXE) el orden de las carpetas, recordado (EQUIPO.INI, en
+    ; la carpeta del usuario): 0 nombre, 1 tamaño, 2 tipo (lo de siempre:
+    ; las carpetas, los programas y lo demás por tipo), 3 fecha ----
+    variable orden_pref: nat32 = 2
+    variable orden_pref_baja: bool
+    variable ruta_ini: arreglo [96] de byte
 
     ; ---- (DISCOS) formatear y particionar ----
     constante C_PELIGRO = 0xB91C1C              ; los avisos de que se pierde algo
@@ -392,8 +420,14 @@ módulo UEquipo
         letra := 0
         si carpeta entonces devolver IC_CARPETA fin
         extensión(nombre, e)
-        si iguales(e, "TXT") o iguales(e, "BAT") o iguales(e, "INI") o iguales(e, "MNU") o iguales(e, "CFG") entonces devolver IC_TEXTO fin
-        si iguales(e, "BIN") o iguales(e, "HVP") o iguales(e, "EXE") o iguales(e, "COM") entonces devolver IC_PROGRAMA fin
+        si iguales(e, "TXT") o iguales(e, "INI") o iguales(e, "MNU") o iguales(e, "CFG") entonces devolver IC_TEXTO fin
+        ; (ICONOS-EXE) los programas, cada uno con el suyo (no el de un documento): los
+        ; de Hispa; los de Windows (luego, el icono que traigan, o el de DOS si lo son);
+        ; los de MS-DOS (y los .BAT); y los paquetes de Hispa, su caja
+        si iguales(e, "BIN") o iguales(e, "HVP") entonces devolver IC_PROGRAMA fin
+        si iguales(e, "EXE") o iguales(e, "SCR") o iguales(e, "CPL") entonces devolver IC_PROGRAMA_WIN fin
+        si iguales(e, "COM") o iguales(e, "BAT") entonces devolver IC_PROGRAMA_DOS fin
+        si iguales(e, "HPQ") entonces devolver IC_PAQUETE fin
         si iguales(e, "BMP") o iguales(e, "PNG") o iguales(e, "JPG") o iguales(e, "JPEG") o iguales(e, "GIF") o iguales(e, "PCX") o iguales(e, "TGA") o iguales(e, "PPM") o iguales(e, "ICO") entonces devolver IC_IMAGEN fin
         si iguales(e, "PLU") entonces
             letra := 'P'
@@ -419,10 +453,23 @@ módulo UEquipo
         fin
         extensión(dirección(it.corto[0]), e)
         según nat16(it.clase)
-            caso IC_TEXTO:
-                si iguales(e, "BAT") entonces copiar(destino, "Archivo de \xA2rdenes") sino copiar(destino, "Texto") fin
+            caso IC_TEXTO: copiar(destino, "Texto")
             caso IC_PROGRAMA:
-                si iguales(e, "HVP") entonces copiar(destino, "Programa de Ventanas") sino copiar(destino, "Programa") fin
+                si iguales(e, "HVP") entonces copiar(destino, "Programa de Ventanas") sino copiar(destino, "Programa de Hispa") fin
+            caso IC_PROGRAMA_WIN:
+                ; (ICONOS-EXE) (que quepa en las 18 letras de la columna)
+                si iguales(e, "SCR") entonces
+                    copiar(destino, "Salvapantallas")
+                sino si iguales(e, "CPL") entonces
+                    copiar(destino, "Panel de control")
+                sino si it.propio = -4 entonces
+                    copiar(destino, "Programa Win 3.x")
+                sino
+                    copiar(destino, "Programa Windows")
+                fin
+            caso IC_PROGRAMA_DOS:
+                si iguales(e, "BAT") entonces copiar(destino, "Archivo de \xA2rdenes") sino copiar(destino, "Programa MS-DOS") fin
+            caso IC_PAQUETE: copiar(destino, "Paquete de Hispa")
             caso IC_DOCUMENTO:
                 si it.letra = 'P' entonces copiar(destino, "Documento de Pluma") fin
                 si it.letra = 'C' entonces copiar(destino, "Hoja de Cuentas") fin
@@ -594,6 +641,7 @@ módulo UEquipo
         llenar(puntero(items + k), tamaño(Item), 0)
         items[k].unidad := -1
         items[k].miniatura := -1
+        items[k].propio := -1                   ; (ICONOS-EXE)
         n_items := n_items + 1
         devolver ent32(k)
     fin
@@ -638,8 +686,14 @@ módulo UEquipo
                 rejilla_columna(g, "Modificado", 16, falso)
                 g.col_clave := 1
                 g.col_clave2 := 3
+                g.col_tipo := 2                 ; (ICONOS-EXE) por tipo: los programas arriba
         fin
         g.orden_col := 0
+        si lugar = L_CARPETA entonces
+            ; (ICONOS-EXE) en las carpetas, el orden elegido (EQUIPO.INI; si no, por tipo)
+            g.orden_col := ent32(orden_pref)
+            g.orden_baja := orden_pref_baja
+        fin
     fin
 
     ; el renglón de la rejilla del item k (con sus celdas, según dónde se está)
@@ -650,8 +704,9 @@ módulo UEquipo
         it := item(k)
         r := renglón_nuevo(g, R_NORMAL, nat32(k))
         si r < 0 entonces devolver fin
-        renglón(g, r).icono := it.clase
+        renglón(g, r).icono := icono_de(valor(it))      ; (ICONOS-EXE)
         renglón(g, r).letra := it.letra
+        renglón(g, r).rango := rango_de(valor(it))      ; (ICONOS-EXE) por tipo: los programas, los primeros
         si it.carpeta entonces renglón(g, r).grupo := 0 sino renglón(g, r).grupo := 1 fin
         renglón(g, r).clave := it.tamaño
         renglón(g, r).id2 := it.fecha
@@ -735,7 +790,7 @@ módulo UEquipo
         col := g.orden_col
         baja := g.orden_baja
         columnas_de()
-        si col >= 0 y nat32(col) < g.n_cols entonces
+        si lugar <> L_CARPETA y col >= 0 y nat32(col) < g.n_cols entonces
             g.orden_col := col
             g.orden_baja := baja
         fin
@@ -783,7 +838,7 @@ módulo UEquipo
             mientras entrada_larga(m, e, largo) hacer
                 si e.nombre[0] = '.' o e.atributos yb 0x08 <> 0 entonces seguir fin
                 si no ocultos y e.atributos yb (OCULTO ob DE_SISTEMA) <> 0 entonces seguir fin
-                si iguales(dirección(e.nombre[0]), "MINIAT.TMP") entonces seguir fin
+                si iguales(dirección(e.nombre[0]), "MINIAT.TMP") o iguales(dirección(e.nombre[0]), "ICONOS.TMP") o iguales(dirección(e.nombre[0]), "ICONOS.LST") entonces seguir fin
                 si item_de_entrada(e, largo, ruta) < 0 entonces romper fin
             fin
             cerrar(m)
@@ -987,6 +1042,7 @@ módulo UEquipo
         fin
         si antes >= 0 y antes < vistos() entonces g.sel := antes fin
         suelta_miniaturas()
+        suelta_iconos()                         ; (ICONOS-EXE)
     fin
 
     función aviso_si_vacío()
@@ -1726,7 +1782,7 @@ módulo UEquipo
             fin
             si i = destino_arr y arrastrando entonces Controles.borde(x, yy, n + 28, 20, 2, 0x15803D) fin
             si es_cursor entonces Controles.borde(x + 19, yy, n + 8, 20, 1, C_TEXTO) fin
-            icono(lz, x, yy + 2, 16, it.clase, it.letra, 0)
+            icono(lz, x, yy + 2, 16, icono_de(valor(it)), it.letra, 0)
             corto_en(x + 23, yy + 2, dirección(it.largo[0]), an - 26, tinta, falso)
             devolver
         fin
@@ -1792,10 +1848,10 @@ módulo UEquipo
             si it.miniatura >= 0 entonces
                 pinta_miniatura(it.miniatura, x + (an - LADO_MIN) div 2, yy + 4)
             sino
-                icono(lz, x + (an - 48) div 2, yy + 12, 48, it.clase, it.letra, 0)
+                icono(lz, x + (an - 48) div 2, yy + 12, 48, icono_de(valor(it)), it.letra, 0)
             fin
         sino
-            icono(lz, x + (an - 32) div 2, yy + 2, 32, it.clase, it.letra, 0)
+            icono(lz, x + (an - 32) div 2, yy + 2, 32, icono_de(valor(it)), it.letra, 0)
         fin
         ; el nombre: hasta dos renglones de an/8 letras
         n := ent32(longitud(dirección(it.largo[0])))
@@ -1870,7 +1926,7 @@ módulo UEquipo
             si x + i > ancho entonces x := ancho - i fin
             redondo(x, yy, i, 22, 4, C_TEXTO, C_TEXTO)
             redondo(x + 1, yy + 1, i - 2, 20, 3, 0xFFFBEA, 0xFFF1C2)
-            si primero_marcado() >= 0 entonces icono(lz, x + 4, yy + 3, 16, item(primero_marcado()).clase, item(primero_marcado()).letra, 0) fin
+            si primero_marcado() >= 0 entonces icono(lz, x + 4, yy + 3, 16, icono_de(valor(item(primero_marcado()))), item(primero_marcado()).letra, 0) fin
             letras(x + 24, yy + 3, texto_, C_TEXTO)
         fin
     fin
@@ -2088,7 +2144,7 @@ módulo UEquipo
         variable k: nat32
         marco_cuadro(500, 120 + ent32(n_prop) * 20 + 120)
         yy := dy + 38
-        si de_quién >= 0 entonces icono(lz, dx + 16, yy, 32, item(de_quién).clase, item(de_quién).letra, 0) fin
+        si de_quién >= 0 entonces icono(lz, dx + 16, yy, 32, icono_de(valor(item(de_quién))), item(de_quién).letra, 0) fin
         k := 0
         mientras k < n_prop hacer
             si k = 0 entonces
@@ -2749,8 +2805,10 @@ módulo UEquipo
             copiar_hasta(nombre_nuevo, dirección(item(k).largo[0]), MAX_LARGO)     ; (VFAT) el que se ve, el largo
             abre_cuadro(D_NOMBRE, "Cambiar el nombre")
         fin
-        Controles.cursor := longitud(nombre_nuevo)
-        reemplaza := cierto
+        ; (SELECCIÓN) el nombre, elegido entero: lo que se escribe lo sustituye
+        ; (y con las flechas, Mayús, Ctrl+C... se toca como en Windows)
+        campo_elige_todo(nombre_nuevo)
+        reemplaza := falso
     fin
 
     función acepta_nombre()
@@ -3299,6 +3357,399 @@ módulo UEquipo
     fin
 
     ; =========================================================================
+    ;  (ICONOS-EXE) Los iconos de los programas: los que traen los de Windows
+    ;  (y los .ICO), leídos por MINIAT /ICONOS (icono_pe.c, en otra tarea: un
+    ;  archivo roto no tumba la ventana) de LOTE en LOTE, sin parar la
+    ;  ventana (como las miniaturas); y lo leído, recordado por la ruta, la
+    ;  fecha y el tamaño (una carpeta con muchos, la segunda vez, al momento)
+    ; =========================================================================
+
+    ; el icono con que se pinta: el suyo, si lo trae; si no, el de su clase
+    función icono_de(ref it: Item): nat32
+        si it.propio >= 0 entonces devolver IC_PROPIO + nat32(it.propio) fin
+        devolver it.clase
+    fin
+
+    ; el grupo de «Por tipo» (dentro de los archivos: las carpetas van antes
+    ; siempre): 0 los programas, 1 los documentos, 2 las imágenes, 3 la
+    ; música, 4 el vídeo, 5 los comprimidos, 6 las imágenes de disco, 7 lo demás
+    función rango_de(ref it: Item): nat32
+        variable e: arreglo [8] de byte
+        según nat16(it.clase)
+            caso IC_PROGRAMA, IC_PROGRAMA_WIN, IC_PROGRAMA_DOS, IC_PAQUETE: devolver 0
+            caso IC_TEXTO, IC_DOCUMENTO: devolver 1
+            caso IC_IMAGEN: devolver 2
+            caso IC_MÚSICA: devolver 3
+        fin
+        extensión(dirección(it.corto[0]), e)
+        si iguales(e, "PDF") o iguales(e, "DOC") o iguales(e, "DOCX") o iguales(e, "ODT") o iguales(e, "RTF") o iguales(e, "CSV") o iguales(e, "XLS") o iguales(e, "XLSX") o iguales(e, "ODS") o iguales(e, "HTM") o iguales(e, "HTML") o iguales(e, "MD") o iguales(e, "PRE") o iguales(e, "PUB") o iguales(e, "DAT") entonces devolver 1 fin
+        si iguales(e, "WAV") o iguales(e, "MP3") o iguales(e, "OGG") o iguales(e, "FLA") o iguales(e, "FLAC") o iguales(e, "MID") o iguales(e, "MOD") o iguales(e, "XM") o iguales(e, "OPUS") o iguales(e, "CDA") o iguales(e, "VOC") entonces devolver 3 fin
+        si iguales(e, "AVI") o iguales(e, "MP4") o iguales(e, "MPG") o iguales(e, "MPEG") o iguales(e, "MKV") o iguales(e, "WEBM") o iguales(e, "MOV") o iguales(e, "FLI") o iguales(e, "FLC") entonces devolver 4 fin
+        si iguales(e, "ZIP") o iguales(e, "7Z") o iguales(e, "RAR") o iguales(e, "GZ") o iguales(e, "TGZ") o iguales(e, "TAR") o iguales(e, "CAB") o iguales(e, "LZH") o iguales(e, "ARJ") o iguales(e, "BZ2") o iguales(e, "XZ") entonces devolver 5 fin
+        si iguales(e, "ISO") o iguales(e, "IMG") o iguales(e, "IMA") o iguales(e, "VHD") entonces devolver 6 fin
+        devolver 7
+    fin
+
+    ; ¿se le mira el icono? (los de Windows, sus bibliotecas y los .ICO; no en la Papelera)
+    función pide_icono(ref it: Item): bool
+        variable e: arreglo [8] de byte
+        si it.carpeta o lugar = L_PAPELERA o lugar = L_EQUIPO o lugar = L_CD o it.ruta[0] = 0 entonces devolver falso fin
+        extensión(dirección(it.corto[0]), e)
+        devolver iguales(e, "EXE") o iguales(e, "DLL") o iguales(e, "SCR") o iguales(e, "CPL") o iguales(e, "OCX") o iguales(e, "ICO")
+    fin
+
+    ; lo recordado de esa ruta (con esa fecha y ese tamaño), o -1
+    función guardado_de(r: puntero a byte, fecha: nat32, tam: nat32): ent32
+        variable i: nat32
+        si guardados = nulo entonces devolver -1 fin
+        i := 0
+        mientras i < n_guardados hacer
+            si guardados[i].fecha = fecha y guardados[i].tamaño = tam y iguales(dirección(guardados[i].ruta[0]), r) entonces devolver ent32(i) fin
+            i := i + 1
+        fin
+        devolver -1
+    fin
+
+    ; lo recordado, al item
+    función aplica_guardado(ref it: Item, ref gu: Guardado)
+        it.propio := -2
+        según nat16(gu.estado)
+            caso 0: si gu.hueco >= 0 entonces it.propio := gu.hueco fin
+            caso 2: si it.clase = IC_PROGRAMA_WIN entonces it.clase := IC_PROGRAMA_DOS fin   ; un .EXE de MS-DOS
+            caso 3: it.propio := -4                                                             ; uno de Windows 3.x
+        fin
+    fin
+
+    ; con los iconos nuevos, los renglones (su icono y su tipo), sin moverlos
+    función refresca_renglones()
+        variable r: nat32
+        variable t: arreglo [48] de byte
+        r := 0
+        mientras r < g.n hacer
+            si g.r[r].id < n_items entonces
+                g.r[r].icono := icono_de(valor(item(ent32(g.r[r].id))))
+                si lugar = L_CARPETA entonces
+                    tipo_de(valor(item(ent32(g.r[r].id))), t)
+                    celda(g, ent32(r), 2, t)
+                fin
+            fin
+            r := r + 1
+        fin
+    fin
+
+    ; dónde van la lista y lo de MINIAT: la primera unidad en la que se puede escribir
+    función sitio_iconos(): bool
+        si no sitio_temporal() entonces devolver falso fin
+        tmp_lst[0] := tmp_min[0]
+        tmp_lst[1] := 0
+        concatenar(tmp_lst, ":\\ICONOS.LST")
+        tmp_ic[0] := tmp_min[0]
+        tmp_ic[1] := 0
+        concatenar(tmp_ic, ":\\ICONOS.TMP")
+        devolver cierto
+    fin
+
+    ; por el puerto serie (las pruebas): «equipo: icono de C:\X.EXE: 0 (el suyo)»
+    función dice_icono(r: puntero a byte, est: nat32)
+        variable d: arreglo [3] de nat32
+        d[0] := nat32(r)
+        d[1] := est
+        según nat16(est)
+            caso 0: d[2] := nat32("el suyo")
+            caso 1: d[2] := nat32("de Windows, sin icono")
+            caso 2: d[2] := nat32("de MS-DOS")
+            caso 3: d[2] := nat32("de Windows 3.x")
+            si no: d[2] := nat32("no es un programa")
+        fin
+        formatear(dirección(texto_[0]), 300, "equipo: icono de %s: %u (%s)\n", d)
+        escribir(texto_)
+    fin
+
+    ; lo que ha dejado MINIAT /ICONOS, a lo recordado (y a los items)
+    función lee_iconos()
+        variable m, i, n, est: nat32
+        variable cab: arreglo [2] de nat32
+        variable sobra: arreglo [1024] de nat32
+        variable h: ent32
+        variable p32, p16: puntero a nat32
+        variable bien: bool
+        m := abrir(tmp_ic)
+        bien := no es_error(m)
+        si bien entonces bien := leer(m, puntero(dirección(cab[0])), 8) = 8 y cab[0] = 0x58495048 y cab[1] = n_lote fin
+        i := 0
+        mientras bien y i < n_lote hacer
+            si leer(m, puntero(dirección(est)), 4) <> 4 o est > 4 entonces
+                bien := falso
+                romper
+            fin
+            h := -1
+            si est = 0 entonces
+                ; su hueco (si ya no caben más, se lee y se tira: el de su clase)
+                si n_huecos < MAX_HUECOS entonces
+                    h := ent32(n_huecos)
+                    p32 := propios32 + n_huecos * 1024
+                    p16 := propios16 + n_huecos * 256
+                sino
+                    p32 := dirección(sobra[0])
+                    p16 := dirección(sobra[0])
+                fin
+                si leer(m, puntero(p32), 4096) <> 4096 o leer(m, puntero(p16), 1024) <> 1024 entonces
+                    bien := falso
+                    romper
+                fin
+                si h >= 0 entonces n_huecos := n_huecos + 1 sino est := 1 fin
+            fin
+            dice_icono(dirección(lote_ruta[i][0]), est)
+            si n_guardados < MAX_GUARDADOS entonces
+                n := n_guardados
+                copiar_hasta(dirección(guardados[n].ruta[0]), dirección(lote_ruta[i][0]), MAX_RUTA)
+                guardados[n].fecha := lote_fecha[i]
+                guardados[n].tamaño := lote_tamaño[i]
+                guardados[n].estado := est
+                guardados[n].hueco := h
+                n_guardados := n_guardados + 1
+            fin
+            i := i + 1
+        fin
+        si no es_error(m) entonces cerrar(m) fin
+        ; lo que no se ha podido leer: sin icono propio (el de su clase), recordado igual
+        mientras i < n_lote y n_guardados < MAX_GUARDADOS hacer
+            n := n_guardados
+            copiar_hasta(dirección(guardados[n].ruta[0]), dirección(lote_ruta[i][0]), MAX_RUTA)
+            guardados[n].fecha := lote_fecha[i]
+            guardados[n].tamaño := lote_tamaño[i]
+            guardados[n].estado := 4
+            guardados[n].hueco := -1
+            n_guardados := n_guardados + 1
+            i := i + 1
+        fin
+        ; los que esperaban: otra vez a mirar (ahora, en lo recordado)
+        i := 0
+        mientras i < n_items hacer
+            si items[i].propio = -3 entonces items[i].propio := -1 fin
+            i := i + 1
+        fin
+    fin
+
+    ; al cambiar de carpeta: si lo recordado está casi lleno, se empieza de nuevo
+    función suelta_iconos()
+        si ic_en_marcha entonces devolver fin
+        si n_huecos > MAX_HUECOS * 3 div 4 o n_guardados > MAX_GUARDADOS * 3 div 4 entonces
+            n_huecos := 0
+            n_guardados := 0
+        fin
+    fin
+
+    ; un poco de trabajo de los iconos: cierto si queda algo por hacer
+    función trabaja_iconos(): bool
+        variable i, k, x, yy, pasada: ent32
+        variable r, m: nat32
+        variable cambió: bool
+        variable args: arreglo [80] de byte
+        variable it: puntero a Item
+        variable bp: puntero a byte
+        si sin_iconos entonces devolver falso fin
+        si ic_en_marcha entonces
+            r := acabada(tarea_ic)
+            si r = Llamadas.SIGUE entonces
+                dormir(1)
+                devolver cierto
+            fin
+            ic_en_marcha := falso
+            lee_iconos()
+            borrar(tmp_ic)
+            borrar(tmp_lst)
+        fin
+        si guardados = nulo entonces
+            bp := más_memoria(MAX_GUARDADOS * tamaño(Guardado) + MAX_HUECOS * (1024 + 256) * 4)
+            si bp = nulo entonces
+                sin_iconos := cierto
+                devolver falso
+            fin
+            guardados := puntero(bp)
+            propios32 := puntero(bp + MAX_GUARDADOS * tamaño(Guardado))
+            propios16 := propios32 + MAX_HUECOS * 1024
+            n_propios := MAX_HUECOS
+        fin
+        ; lo recordado, a los items; y los que faltan, al lote (primero los que se ven)
+        cambió := falso
+        n_lote := 0
+        para pasada desde 0 hasta 1 hacer
+            i := 0
+            mientras i < vistos() y n_lote < LOTE hacer
+                k := de_vista(i)
+                it := item(k)
+                si it.propio = -1 y (pasada = 1 o vista = V_DETALLES o sitio_de(i, x, yy)) entonces
+                    si no pide_icono(valor(it)) entonces
+                        it.propio := -2
+                    sino
+                        r := nat32(guardado_de(dirección(it.ruta[0]), it.fecha, it.tamaño))
+                        si ent32(r) >= 0 entonces
+                            aplica_guardado(valor(it), guardados[r])
+                            cambió := cierto
+                        sino
+                            copiar_hasta(dirección(lote_ruta[n_lote][0]), dirección(it.ruta[0]), MAX_RUTA)
+                            lote_fecha[n_lote] := it.fecha
+                            lote_tamaño[n_lote] := it.tamaño
+                            n_lote := n_lote + 1
+                            it.propio := -3
+                        fin
+                    fin
+                fin
+                i := i + 1
+            fin
+        fin
+        si cambió entonces
+            refresca_renglones()
+            pinta()
+        fin
+        si n_lote = 0 entonces devolver cambió fin
+        ; la lista, a su archivo, y MINIAT a leerlos
+        si no sitio_iconos() entonces
+            sin_iconos := cierto
+            devolver falso
+        fin
+        m := crear(tmp_lst)
+        si es_error(m) entonces
+            sin_iconos := cierto
+            devolver falso
+        fin
+        i := 0
+        mientras i < ent32(n_lote) hacer
+            escribir_archivo(m, dirección(lote_ruta[i][0]), longitud(dirección(lote_ruta[i][0])))
+            escribir_archivo(m, "\r\n", 2)
+            i := i + 1
+        fin
+        cerrar(m)
+        copiar(args, "/ICONOS ")
+        concatenar(args, tmp_lst)
+        concatenar(args, " ")
+        concatenar(args, tmp_ic)
+        tarea_ic := lanzar("\\MINIAT.BIN", args)
+        si es_error(tarea_ic) entonces
+            sin_iconos := cierto
+            borrar(tmp_lst)
+            devolver falso
+        fin
+        ic_en_marcha := cierto
+        devolver cierto
+    fin
+
+    ; =========================================================================
+    ;  (ICONOS-EXE) El orden de las carpetas, recordado: EQUIPO.INI, en
+    ;  \USUARIOS\<usuario> de la unidad del programa («orden=tipo», «baja=no»)
+    ; =========================================================================
+    constante NOMBRES_ORDEN = "nombre|tamano|tipo|fecha"
+
+    función prepara_ini()
+        variable u: arreglo [64] de byte
+        variable nombre_: arreglo [12] de byte
+        variable i, j, l: nat32
+        variable c: byte
+        nombre_usuario(u, 64)
+        j := 0
+        i := 0
+        mientras u[i] <> 0 y j < 8 hacer
+            c := mayúscula(u[i])
+            si (c >= 'A' y c <= 'Z') o (c >= '0' y c <= '9') o c = '_' o c = '-' entonces
+                nombre_[j] := c
+                j := j + 1
+            fin
+            i := i + 1
+        fin
+        nombre_[j] := 0
+        si j = 0 entonces copiar(nombre_, "USUARIO") fin
+        l := unidad(0)
+        si es_error(l) entonces l := 'C' fin
+        ruta_ini[0] := byte(l)
+        ruta_ini[1] := 0
+        concatenar(ruta_ini, ":\\USUARIOS\\")
+        concatenar(ruta_ini, nombre_)
+        concatenar(ruta_ini, "\\EQUIPO.INI")
+    fin
+
+    función lee_ini()
+        variable m, n, i, k: nat32
+        variable t: arreglo [256] de byte
+        variable v: arreglo [16] de byte
+        variable p: puntero a byte
+        m := abrir(ruta_ini)
+        si es_error(m) entonces devolver fin
+        n := leer(m, puntero(dirección(t[0])), 255)
+        cerrar(m)
+        si es_error(n) entonces devolver fin
+        t[n] := 0
+        p := buscar(t, "orden=")
+        si p <> nulo entonces
+            p := p + 6
+            k := 0
+            mientras k < 15 y p[k] <> 0 y p[k] <> '\r' y p[k] <> '\n' hacer
+                v[k] := p[k]
+                k := k + 1
+            fin
+            v[k] := 0
+            para i desde 0 hasta 3 hacer
+                opción_de(NOMBRES_ORDEN, i, dirección(t[200]), 16)
+                si iguales(v, dirección(t[200])) entonces orden_pref := i fin
+            fin
+        fin
+        orden_pref_baja := buscar(t, "baja=si") <> nulo
+    fin
+
+    función guarda_ini()
+        variable c: arreglo [96] de byte
+        variable v: arreglo [16] de byte
+        variable m, n: nat32
+        ; la carpeta del usuario (y \USUARIOS), si no están
+        copiar(c, ruta_ini)
+        n := longitud(c)
+        mientras n > 0 y c[n - 1] <> '\\' hacer n := n - 1 fin
+        si n = 0 entonces devolver fin
+        c[n - 1] := 0
+        n := longitud(c)
+        mientras n > 3 y c[n - 1] <> '\\' hacer n := n - 1 fin
+        si n > 3 entonces
+            c[n - 1] := 0
+            crear_carpeta(c)
+            c[n - 1] := '\\'
+        fin
+        crear_carpeta(c)
+        m := crear(ruta_ini)
+        si es_error(m) entonces devolver fin
+        copiar(texto_, "; Mi equipo: el orden de las carpetas (nombre, tamano, tipo o fecha)\r\norden=")
+        opción_de(NOMBRES_ORDEN, orden_pref, v, 16)
+        concatenar(texto_, v)
+        si orden_pref_baja entonces concatenar(texto_, "\r\nbaja=si\r\n") sino concatenar(texto_, "\r\nbaja=no\r\n") fin
+        escribir_archivo(m, texto_, longitud(texto_))
+        cerrar(m)
+    fin
+
+    ; tras cada suceso: si el orden de la carpeta ha cambiado (el menú Ver o
+    ; un clic en el rótulo de una columna), se recuerda
+    función mira_orden()
+        si lugar <> L_CARPETA o g.orden_col < 0 o g.orden_col > 3 entonces devolver fin
+        si nat32(g.orden_col) = orden_pref y g.orden_baja = orden_pref_baja entonces devolver fin
+        orden_pref := nat32(g.orden_col)
+        orden_pref_baja := g.orden_baja
+        guarda_ini()
+        escribir("equipo: el orden, recordado: ")
+        escribir(dirección(opción_texto(orden_pref)[0]))
+        si orden_pref_baja entonces escribir(" (al rev\x82s)") fin
+        escribir("\n")
+    fin
+
+    variable texto_orden: arreglo [16] de byte
+    función opción_texto(k: nat32): puntero a byte
+        opción_de(NOMBRES_ORDEN, k, texto_orden, 16)
+        devolver texto_orden
+    fin
+
+    función marca_orden(c: nat32): puntero a byte
+        si lugar = L_CARPETA y g.orden_col = ent32(c) entonces devolver "\xAF " fin
+        devolver "  "
+    fin
+
+    ; =========================================================================
     ;  Los menús
     ; =========================================================================
     función marca_vista(v_: nat32): puntero a byte
@@ -3333,7 +3784,16 @@ módulo UEquipo
                 concatenar(texto_, marca_vista(V_LISTA))
                 concatenar(texto_, "Lista|")
                 concatenar(texto_, marca_vista(V_DETALLES))
-                concatenar(texto_, "Detalles|-|Ordenar por el nombre|Ordenar por el tama\xA4o|Ordenar por el tipo|Ordenar por la fecha|-|")
+                concatenar(texto_, "Detalles|-|")
+                ; (ICONOS-EXE) con su marca el que está (por tipo: los programas, arriba)
+                concatenar(texto_, marca_orden(0))
+                concatenar(texto_, "Ordenar por el nombre|")
+                concatenar(texto_, marca_orden(1))
+                concatenar(texto_, "Ordenar por el tama\xA4o|")
+                concatenar(texto_, marca_orden(2))
+                concatenar(texto_, "Ordenar por el tipo (los programas, arriba)|")
+                concatenar(texto_, marca_orden(3))
+                concatenar(texto_, "Ordenar por la fecha|-|")
                 si ocultos entonces concatenar(texto_, "Esconder los ocultos") sino concatenar(texto_, "Ense\xA4ar los ocultos") fin
                 concatenar(texto_, "|-|Actualizar       F5")
                 menú(Controles.v, men_x(k), men_y(), texto_, 0, k ob CON_FLECHAS)
@@ -4415,8 +4875,8 @@ módulo UEquipo
                 devolver
             caso TECLA_F1 + 3, 12:
                 foco := ID_DIRECCIÓN
-                Controles.cursor := longitud(dirección_)
-                reemplaza := cierto
+                campo_elige_todo(dirección_)    ; (SELECCIÓN) la ruta, elegida entera (para copiarla o escribir otra)
+                reemplaza := falso
                 devolver
             caso TECLA_F1 + 4:
                 aviso[0] := 0
@@ -4527,7 +4987,12 @@ módulo UEquipo
                 devolver
             fin
             foco := id
-            si clase_de(id) <> K_CAMPO entonces pulsa_cuadro(id) fin
+            si clase_de(id) <> K_CAMPO entonces
+                pulsa_cuadro(id)
+            sino si texto_del_campo(id) <> nulo entonces
+                campo_ratón(id, texto_del_campo(id), x, veces_, mods yb CON_MAYÚS <> 0)    ; (SELECCIÓN)
+                reemplaza := falso
+            fin
             devolver
         fin
         m := menú_en_barra(x, yy)
@@ -4607,11 +5072,33 @@ módulo UEquipo
         id := control_en(x, yy)
         si id = 0 entonces devolver fin
         si clase_de(id) = K_CAMPO entonces
-            foco := id
+            ; (SELECCIÓN) en la dirección, como en Windows: el primer clic (y el doble)
+            ; elige la ruta entera; luego, un clic pone el cursor y Mayús+clic elige
+            si id = ID_DIRECCIÓN y (foco <> id o veces_ = 2) entonces
+                foco := id
+                campo_elige_todo(dirección_)
+                reemplaza := falso
+            sino
+                foco := id
+                si texto_del_campo(id) <> nulo entonces campo_ratón(id, texto_del_campo(id), x, veces_, mods yb CON_MAYÚS <> 0) fin
+                reemplaza := falso
+            fin
         sino
             si clase_de(id) <> K_HERRAMIENTA entonces foco := id fin
             pulsa(id)
         fin
+    fin
+
+    ; (SELECCIÓN) el texto de un campo (para el ratón), o nulo
+    función texto_del_campo(id: nat32): puntero a byte
+        si cuadro = D_NADA entonces
+            si id = ID_DIRECCIÓN entonces devolver dirección_ fin
+            si id = ID_B_CAMPO entonces devolver que_buscar fin
+            devolver nulo
+        fin
+        si cuadro = D_NOMBRE y id = ID_D entonces devolver nombre_nuevo fin
+        si cuadro = D_ABRIR_CON y id = ID_D + 1 entonces devolver otro_prog fin
+        devolver nulo
     fin
 
     ; la carpeta en la que caería lo que se arrastra (en lo de dentro o en el árbol)
@@ -4860,6 +5347,8 @@ módulo UEquipo
         k := ent32(libre) - alto - 32
         si k < 0 o libre = 0 entonces k := 0 fin
         colocar(Controles.v, (ent32(sw) - ancho - 8) div 2, k)
+        prepara_ini()                           ; (ICONOS-EXE) el orden recordado
+        lee_ini()
         lee_unidades()
         hace_árbol()
         foco := ID_CONTENIDO
@@ -4875,7 +5364,7 @@ módulo UEquipo
         si lugar = L_CARPETA entonces título(Controles.v, ruta) fin
         pinta()
         mientras no sale hacer
-            si trabaja_miniaturas() entonces
+            si trabaja_miniaturas() o trabaja_iconos() entonces       ; (ICONOS-EXE) y los iconos de los programas
                 si no suceso_con_hora(Controles.v, s, falso, hora) entonces seguir fin
             sino si zip_tarea <> 0 entonces
                 ; (ZIP) Comprimidos está haciendo un ZIP aquí: al acabar, se mira otra vez
@@ -4921,6 +5410,7 @@ módulo UEquipo
                 caso EV_CERRAR: sale := cierto
             fin
             si sale entonces romper fin
+            mira_orden()                        ; (ICONOS-EXE) el orden elegido, recordado
             si lugar = L_CARPETA entonces título(Controles.v, ruta) sino título(Controles.v, dirección_) fin
             pinta()
         fin

@@ -895,11 +895,11 @@ módulo Inicio
             i := i + 1
         fin
         ; los programas de Windows de ejemplo (el paquete win32)
-        nuevo_de_ruta("Calculadora", "\\HISPA32\\CALC32.EXE", nulo, C_WINDOWS, IC_PROGRAMA)
-        nuevo_de_ruta("Hola, Windows", "\\HISPA32\\HOLA32.EXE", nulo, C_WINDOWS, IC_PROGRAMA)
-        nuevo_de_ruta("Controles de Windows", "\\HISPA32\\CTL32.EXE", nulo, C_WINDOWS, IC_PROGRAMA)
-        nuevo_de_ruta("Menús de Windows", "\\HISPA32\\MENU32.EXE", nulo, C_WINDOWS, IC_PROGRAMA)
-        nuevo_de_ruta("Avisos de Windows", "\\HISPA32\\AVISO32.EXE", nulo, C_WINDOWS, IC_PROGRAMA)
+        nuevo_de_ruta("Calculadora", "\\HISPA32\\CALC32.EXE", nulo, C_WINDOWS, IC_PROGRAMA_WIN)
+        nuevo_de_ruta("Hola, Windows", "\\HISPA32\\HOLA32.EXE", nulo, C_WINDOWS, IC_PROGRAMA_WIN)
+        nuevo_de_ruta("Controles de Windows", "\\HISPA32\\CTL32.EXE", nulo, C_WINDOWS, IC_PROGRAMA_WIN)
+        nuevo_de_ruta("Menús de Windows", "\\HISPA32\\MENU32.EXE", nulo, C_WINDOWS, IC_PROGRAMA_WIN)
+        nuevo_de_ruta("Avisos de Windows", "\\HISPA32\\AVISO32.EXE", nulo, C_WINDOWS, IC_PROGRAMA_WIN)
         ; los de ejemplo (el paquete ejemplos)
         nuevo_de_ruta("Muestra de controles", "\\MUESTRA.BIN", nulo, C_DESARROLLO, IC_PROGRAMA)
         ; el sistema
@@ -936,6 +936,14 @@ módulo Inicio
     ;  Los dibujos propios
     ; -------------------------------------------------------------------------
     ; el icono de un programa, de ese lado (16, 20, 24 o 32)
+    ; (ICONOS-EXE) ¿acaba en .EXE (sin mirar mayúsculas)?
+    función acaba_en_exe(t: puntero a byte): bool
+        variable n: nat32
+        n := longitud(t)
+        si n < 4 o t[n - 4] <> '.' entonces devolver falso fin
+        devolver mayúscula(t[n - 3]) = 'E' y mayúscula(t[n - 2]) = 'X' y mayúscula(t[n - 1]) = 'E'
+    fin
+
     función icono_prog(ref l: Lienzo, x: ent32, yy: ent32, lado: ent32, k: nat32)
         variable p: puntero a nat32
         variable f, c: ent32
@@ -943,7 +951,8 @@ módulo Inicio
         si progs[k].icono = 0 entonces
             p := progs[k].icp
             si p = nulo entonces
-                icono(l, x, yy, lado, IC_PROGRAMA, 0, 0)
+                ; (ICONOS-EXE) uno de Windows (un .EXE) sin su .ICP: el de los programas de Windows
+                si acaba_en_exe(progs[k].programa) entonces icono(l, x, yy, lado, IC_PROGRAMA_WIN, 0, 0) sino icono(l, x, yy, lado, IC_PROGRAMA, 0, 0) fin
                 devolver
             fin
             para f desde 0 hasta lado - 1 hacer

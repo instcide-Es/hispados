@@ -525,7 +525,11 @@ SISTEMA = [
     # (0.8.21) 0.9.13: (seg-instalar, C1) un disco sin tabla con algo dentro (Linux...) ya no es «en blanco»
     # (0.8.22) 0.9.14: el informe de dispositivos (anonimizador de palabras enteras, ACPI, el aviso NTFS, sin la reserva sin cifrar, la tarjeta de red y la tabla ARP al final)
     # (0.8.23) 0.9.15: los cuadros que borran, formatean o reemplazan tiran lo tecleado antes, «No» por delante y Esc en ¿Reemplazar? (seg-instalar-3); el informe (seg-0822: anonimizador, consentimiento, 307/308)
-    ('equipo', '0.9.15', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
+    # (ICONOS-EXE) 0.9.16: los programas con su icono (el que traen los de Windows en sus recursos, y los .ICO,
+    # leídos aparte por MINIAT /ICONOS; si no, uno de Hispa, de Windows o de MS-DOS, cada uno con su forma); «Por tipo»
+    # (las carpetas, los programas y lo demás por grupos), el orden de siempre y recordado (EQUIPO.INI); y (SELECCIÓN)
+    # elegir el texto de la dirección y de los campos (Mayús y las flechas, Ctrl+A, Ctrl+C/X/V, dos y tres clics)
+    ('equipo', '0.9.16', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17

@@ -359,8 +359,12 @@ módulo Dock
             e[2] := mayúscula(ruta[n - 1])
             e[3] := 0
         fin
-        si iguales(e, "TXT") o iguales(e, "BAT") o iguales(e, "INI") o iguales(e, "MNU") entonces devolver IC_TEXTO fin
-        si iguales(e, "BIN") o iguales(e, "HVP") o iguales(e, "EXE") entonces devolver IC_PROGRAMA fin
+        si iguales(e, "TXT") o iguales(e, "INI") o iguales(e, "MNU") entonces devolver IC_TEXTO fin
+        si iguales(e, "BIN") o iguales(e, "HVP") entonces devolver IC_PROGRAMA fin
+        ; (ICONOS-EXE) los de Windows, los de MS-DOS (y los .BAT) y los paquetes, cada uno con el suyo
+        si iguales(e, "EXE") o iguales(e, "SCR") o iguales(e, "CPL") entonces devolver IC_PROGRAMA_WIN fin
+        si iguales(e, "COM") o iguales(e, "BAT") entonces devolver IC_PROGRAMA_DOS fin
+        si iguales(e, "HPQ") entonces devolver IC_PAQUETE fin
         si iguales(e, "BMP") o iguales(e, "PNG") o iguales(e, "JPG") o iguales(e, "GIF") o iguales(e, "PCX") o iguales(e, "TGA") o iguales(e, "PPM") o iguales(e, "ICO") entonces devolver IC_IMAGEN fin
         devolver IC_ARCHIVO
     fin

@@ -4,9 +4,12 @@
 ;  (dock.cas, en el núcleo). Diseño propio: azules y verdes, esquinas
 ;  redondas, y cada clase con su FORMA (no solo su color: hay quien no
 ;  distingue los colores): la carpeta, la hoja con renglones (un texto), la
-;  hoja con un monte (una imagen), la ventanita (un programa), la hoja con
-;  su letra (los documentos de la oficina), el disco duro, la memoria USB,
-;  el CD, la memoria, el equipo, la papelera (vacía o con papeles)...
+;  hoja con un monte (una imagen), los programas (la ventanita de Hispa con
+;  su triángulo de «arrancar»; dos ventanas, uno de Windows; la pantalla
+;  negra con «C>», uno de MS-DOS; o el icono que trae el programa: los
+;  IC_PROPIO), la hoja con su letra (los documentos de la oficina), el
+;  disco duro, la memoria USB, el CD, la memoria, el equipo, la papelera
+;  (vacía o con papeles)...
 ;
 ;  Se dibujan en un lienzo (grafico.cas) de cualquier lado: las medidas
 ;  están pensadas para 32 puntos y se escalan (16 para las listas, 32 para
@@ -38,6 +41,22 @@ módulo Iconos
     público constante IC_PAQUETE = 18           ; «Programas y actualizaciones»
     público constante IC_DISCO_SIN = 19         ; un disco sin nada que se pueda leer
     público constante IC_MÚSICA = 20            ; (CD-MÚSICA) una pista de un CD de música (la hoja con una nota)
+    ; (ICONOS-EXE) los programas, cada clase con su forma (ninguna es una hoja):
+    ; IC_PROGRAMA, la ventanita de Hispa con el triángulo de «arrancar»;
+    ; IC_PROGRAMA_WIN, dos ventanas una encima de otra (uno de Windows sin
+    ; su icono); IC_PROGRAMA_DOS, una ventana de esquinas rectas con la
+    ; pantalla negra y «C>_» (uno de MS-DOS, un .COM o un .BAT)
+    público constante IC_PROGRAMA_WIN = 21
+    público constante IC_PROGRAMA_DOS = 22
+
+    ; (ICONOS-EXE) los iconos que trae cada programa (los lee MINIAT.BIN de
+    ; sus recursos): IC_PROPIO + h es el hueco h de propios32 (32 x 32) y
+    ; propios16 (16 x 16), puntos 0xAARRGGBB; los pone quien los lee (Mi
+    ; equipo), y si no hay (o h no está), sale el de un programa de Windows
+    público constante IC_PROPIO = 0x10000
+    público variable propios32: puntero a nat32
+    público variable propios16: puntero a nat32
+    público variable n_propios: nat32
 
     constante BLANCO = 0xFFFFFF
     constante TRAZO = 0x2C4468                  ; el borde de casi todos (oscuro: se ve sobre claro y sobre azul)
@@ -122,15 +141,80 @@ módulo Iconos
         r(8, 26, 17, 1, TRAZO)
     fin
 
-    ; una ventanita: el título verde con su botón, y lo de dentro blanco
-    función ventanita()
-        rr(1, 4, 30, 24, 3, TRAZO, TRAZO)
+    ; (ICONOS-EXE) un programa de Hispa: la ventanita con su barra (verde) y,
+    ; dentro, el triángulo de «arrancar» (sin renglones: no es una hoja)
+    función programa_hispa()
+        variable k, a: ent32
+        rr(1, 4, 30, 25, 3, TRAZO, TRAZO)
         rr(2, 5, 28, 6, 2, 0x5CC45E, 0x2A8A3C)
-        r(2, 10, 28, 17, BLANCO)
         r(24, 6, 4, 4, BLANCO)
-        r(5, 14, 10, 2, 0x5A7396)
-        r(5, 18, 16, 2, 0x5A7396)
-        r(5, 22, 7, 2, 0x5A7396)
+        r(2, 11, 28, 17, 0xEAF6EC)
+        para k desde 0 hasta 10 hacer
+            a := (k * 6) div 10
+            r(11 + k, 13 + a, 1, 13 - 2 * a, 0x1F6B33)
+        fin
+    fin
+
+    ; (ICONOS-EXE) uno de Windows sin su icono: dos ventanas, la de detrás
+    ; arriba a la derecha, y en la de delante un botón
+    función programa_windows()
+        rr(9, 1, 22, 17, 2, TRAZO, TRAZO)
+        r(10, 2, 20, 4, 0x8FB2E0)
+        r(10, 6, 20, 11, 0xF2F6FC)
+        rr(1, 10, 23, 20, 2, TRAZO, TRAZO)
+        rr(2, 11, 21, 5, 1, 0x3F86E0, 0x1D4ED8)
+        r(18, 12, 3, 3, BLANCO)
+        r(2, 16, 21, 13, BLANCO)
+        r(5, 19, 15, 2, 0x8FA3C2)
+        r(11, 23, 9, 4, TRAZO)
+        r(12, 24, 7, 2, 0xC9D7EA)
+    fin
+
+    ; (ICONOS-EXE) uno de MS-DOS: una ventana de esquinas rectas, la barra
+    ; gris y la pantalla negra con «C>» y el cursor
+    función programa_dos()
+        variable t: nat32
+        t := 0xE5E7EB
+        r(1, 4, 30, 25, TRAZO)
+        r(2, 5, 28, 5, 0xB8BEC8)
+        r(24, 6, 4, 3, BLANCO)
+        r(2, 10, 28, 18, 0x000000)
+        ; la C
+        r(5, 13, 6, 2, t)
+        r(4, 14, 2, 10, t)
+        r(5, 23, 6, 2, t)
+        ; el >
+        li(13, 14, 18, 19, t)
+        li(13, 15, 17, 19, t)
+        li(18, 19, 13, 24, t)
+        li(17, 19, 13, 23, t)
+        ; el cursor
+        r(21, 22, 6, 3, t)
+    fin
+
+    ; (ICONOS-EXE) el icono propio h (IC_PROPIO + h), con su transparencia
+    función propio(ref l: Lienzo, x: ent32, yy: ent32, lado: ent32, h: nat32)
+        variable p: puntero a nat32
+        variable s, f, c: ent32
+        variable px, a: nat32
+        si lado <= 20 entonces
+            p := propios16 + h * 256
+            s := 16
+        sino
+            p := propios32 + h * 1024
+            s := 32
+        fin
+        para f desde 0 hasta lado - 1 hacer
+            para c desde 0 hasta lado - 1 hacer
+                px := p[nat32(f * s div lado) * nat32(s) + nat32(c * s div lado)]
+                a := px >> 24
+                si a >= 250 entonces
+                    punto(l, x + c, yy + f, px yb 0xFFFFFF)
+                sino si a > 0 entonces
+                    punto(l, x + c, yy + f, mezcla(leer_punto(l, x + c, yy + f), px yb 0xFFFFFF, a + (a >> 7)))
+                fin
+            fin
+        fin
     fin
 
     función disco_duro(con_nada: bool)
@@ -274,6 +358,14 @@ módulo Iconos
         ox := x
         oy := yy
         ld := lado
+        si clase >= IC_PROPIO entonces
+            ; (ICONOS-EXE) el que trae el programa (o, si no está, el de Windows)
+            si propios32 <> nulo y propios16 <> nulo y clase - IC_PROPIO < n_propios y lado > 0 entonces
+                propio(l, x, yy, lado, clase - IC_PROPIO)
+                devolver
+            fin
+            clase := IC_PROGRAMA_WIN
+        fin
         según nat16(clase)
             caso IC_CARPETA: carpeta(falso)
             caso IC_CARPETA_ARRIBA: carpeta(cierto)
@@ -283,7 +375,9 @@ módulo Iconos
             caso IC_IMAGEN:
                 hoja()
                 paisaje()
-            caso IC_PROGRAMA: ventanita()
+            caso IC_PROGRAMA: programa_hispa()
+            caso IC_PROGRAMA_WIN: programa_windows()
+            caso IC_PROGRAMA_DOS: programa_dos()
             caso IC_DOCUMENTO:
                 si tinte = 0 entonces tinte := tinte_de(letra_) fin
                 hoja()
