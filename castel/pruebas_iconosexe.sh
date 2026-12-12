@@ -62,8 +62,10 @@ if ! $AQUI/nucleo32/disco.sh $X/d.img 16 > $X/disco.txt 2>&1; then ko "no se pue
 bash $AQUI/nucleo32/miniat/hacer.sh $X/MINIAT.BIN > $X/miniat.txt 2>&1 || { ko "no se puede hacer MINIAT.BIN: $(tail -2 $X/miniat.txt)"; return; }
 mcopy -i $X/d.img $X/MINIAT.BIN ::
 mmd -i $X/d.img ::PROGS ::PROGS/SUB
-for f in DIANA.EXE ROMBO.EXE GOTA.EXE TABLERO.EXE UNBIT.EXE DIANA64.EXE SINICONO.EXE DOSPROG.EXE WIN16.EXE MSDOS.COM ROTO02.EXE ROTO03.EXE ROTO07.EXE ROTO12.ICO DIANA.ICO PIEZA.DLL CUADROS.SCR; do
-  mcopy -i $X/d.img $E/$f ::PROGS/
+# (con nombres de hasta 10 letras: el rótulo, en un renglón; y 19, que quepan en la pantalla)
+for f in DIANA.EXE ROMBO.EXE GOTA.EXE TABLERO.EXE:TABLA.EXE DIANA64.EXE:D64.EXE SINICONO.EXE:SINIC.EXE DOSPROG.EXE:DOSP.EXE WIN16.EXE:AW16.EXE \
+         MSDOS.COM ROTO03.EXE ROTO12.ICO DIANA.ICO PIEZA.DLL CUADROS.SCR:CUAD.SCR; do
+  mcopy -i $X/d.img $E/${f%%:*} ::PROGS/${f##*:}
 done
 printf 'hola\r\n' > $X/NOTA.TXT; printf '@echo hola\r\n' > $X/LOTE2.BAT; head -c 300 /dev/zero > $X/MUSICA.WAV
 mcopy -i $X/d.img $X/NOTA.TXT $X/LOTE2.BAT $X/MUSICA.WAV ::PROGS/
@@ -77,24 +79,24 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$X/d.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32
   ":tecla alt-v" ":tecla down down down down down ret" ":pausa 2" ":captura ie5" ":tecla alt-f4" ":pausa 2" > $X/a.sal 2>&1
 S=$X/a.sal
 mira "MINIAT /ICONOS lee los iconos de los programas, aparte (por el puerto serie, cada uno): los que lo traen, los de Windows sin él, los de MS-DOS, los de Windows 3.x y los rotos" \
-  "equipo: icono de C:.PROGS.DIANA.EXE: 0 (el suyo)" "equipo: icono de C:.PROGS.GOTA.EXE: 0 (el suyo)" "equipo: icono de C:.PROGS.DIANA64.EXE: 0 (el suyo)" \
+  "equipo: icono de C:.PROGS.DIANA.EXE: 0 (el suyo)" "equipo: icono de C:.PROGS.GOTA.EXE: 0 (el suyo)" "equipo: icono de C:.PROGS.D64.EXE: 0 (el suyo)" \
   "equipo: icono de C:.PROGS.ROTO12.ICO: 4 " "equipo: icono de C:.PROGS.DIANA.ICO: 0 (el suyo)" "equipo: icono de C:.PROGS.PIEZA.DLL: 0 (el suyo)" \
-  "equipo: icono de C:.PROGS.SINICONO.EXE: 1 " "equipo: icono de C:.PROGS.DOSPROG.EXE: 2 " "equipo: icono de C:.PROGS.WIN16.EXE: 3 " \
-  "equipo: icono de C:.PROGS.ROTO02.EXE: 1 " "equipo: icono de C:.PROGS.ROTO03.EXE: 1 " "equipo: icono de C:.PROGS.ROTO07.EXE: 1 "
+  "equipo: icono de C:.PROGS.SINIC.EXE: 1 " "equipo: icono de C:.PROGS.DOSP.EXE: 2 " "equipo: icono de C:.PROGS.AW16.EXE: 3 " \
+  "equipo: icono de C:.PROGS.ROTO03.EXE: 1 " "equipo: icono de C:.PROGS.CUAD.SCR: 0 (el suyo)"
 if ! grep -aq "excepción\|\*\*\*" $S; then ok "ni una excepción ni una queja del núcleo (con los rotos)"; else ko "el núcleo se ha quejado:"; grep -ah "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
 miraorden "«Por tipo», el orden de siempre: la carpeta, los programas (de Hispa, de Windows, de MS-DOS y los .BAT) por su nombre, y luego los documentos, las imágenes (.ICO), la música y lo demás" ie1 \
-  SUB CUADROS.SCR DIANA.EXE DIANA64.EXE DOSPROG.EXE GOTA.EXE HOLA.BIN LOTE2.BAT MSDOS.COM ROMBO.EXE ROTO02.EXE ROTO03.EXE ROTO07.EXE SINICONO.EXE TABLERO.EXE UNBIT.EXE WIN16.EXE NOTA.TXT DIANA.ICO ROTO12.ICO MUSICA.WAV PIEZA.DLL
-python3 -I $AQUI/nucleo32/mira_captura.py -d $G/ie1.ppm texto $ZEX DIANA.EXE texto $ZEX GOTA.EXE texto $ZEX ROMBO.EXE texto $ZEX TABLERO.EXE texto $ZEX DIANA64.EXE \
-  texto $ZEX DIANA.ICO texto $ZEX PIEZA.DLL texto $ZEX SINICONO.EXE texto $ZEX DOSPROG.EXE texto $ZEX MSDOS.COM texto $ZEX HOLA.BIN texto $ZEX ROTO03.EXE texto $ZEX NOTA.TXT > $X/d1.txt 2>&1
+  SUB AW16.EXE CUAD.SCR D64.EXE DIANA.EXE DOSP.EXE GOTA.EXE HOLA.BIN LOTE2.BAT MSDOS.COM ROMBO.EXE ROTO03.EXE SINIC.EXE TABLA.EXE NOTA.TXT DIANA.ICO ROTO12.ICO MUSICA.WAV PIEZA.DLL
+python3 -I $AQUI/nucleo32/mira_captura.py -d $G/ie1.ppm texto $ZEX DIANA.EXE texto $ZEX GOTA.EXE texto $ZEX ROMBO.EXE texto $ZEX TABLA.EXE texto $ZEX D64.EXE \
+  texto $ZEX DIANA.ICO texto $ZEX PIEZA.DLL texto $ZEX SINIC.EXE texto $ZEX DOSP.EXE texto $ZEX MSDOS.COM texto $ZEX HOLA.BIN texto $ZEX ROTO03.EXE texto $ZEX NOTA.TXT texto $ZEX AW16.EXE > $X/d1.txt 2>&1
 # (lo que se mira de cada icono, desde su esquina: el centro de los que traen el suyo; el blanco de
 # la ventana de delante de los de Windows; el negro de la pantalla de los de MS-DOS; el triángulo de los de Hispa)
-if $MI $G/ie1.ppm $X/d1.txt 32 DIANA.EXE:16:16:CC3333 GOTA.EXE:16:18:3C96F0 ROMBO.EXE:12:12:3CC85A TABLERO.EXE:3:3:FAD228:60 DIANA64.EXE:16:16:DC2828 \
-     DIANA.ICO:16:16:DC2828 PIEZA.DLL:12:12:3CC85A SINICONO.EXE:4:27:FFFFFF:10 ROTO03.EXE:4:27:FFFFFF:10 DOSPROG.EXE:26:13:000000:10 MSDOS.COM:26:13:000000:10 \
+if $MI $G/ie1.ppm $X/d1.txt 32 DIANA.EXE:16:16:CC3333 GOTA.EXE:16:18:3C96F0 ROMBO.EXE:12:12:3CC85A TABLA.EXE:3:3:FAD228:60 D64.EXE:16:16:DC2828 \
+     DIANA.ICO:16:16:DC2828 PIEZA.DLL:12:12:3CC85A SINIC.EXE:4:27:FFFFFF:10 ROTO03.EXE:4:27:FFFFFF:10 AW16.EXE:4:27:FFFFFF:10 DOSP.EXE:26:13:000000:10 MSDOS.COM:26:13:000000:10 \
      HOLA.BIN:14:19:1F6B33:30 NOTA.TXT:8:4:FFFFFF:10 > $X/m1.txt 2>&1; then
   ok "en la vista de iconos, cada uno con el suyo (32 x 32: el BMP de 8 bits, el PNG, el de alfa a medias, el de 24 bits, el de 64 bits, el .ICO y la DLL) y, si no, el de su clase: Windows (dos ventanas), MS-DOS (la pantalla negra) e Hispa (el triángulo)"
 else ko "los iconos de la vista de iconos:"; sed 's/^/        /' $X/m1.txt | head -8; fi
-python3 -I $AQUI/nucleo32/mira_captura.py -d $G/ie2.ppm texto $ZEX DIANA.EXE texto $ZEX GOTA.EXE texto $ZEX DOSPROG.EXE texto $ZEX SINICONO.EXE > $X/d2.txt 2>&1
-if $MI $G/ie2.ppm $X/d2.txt 16 DIANA.EXE:8:8:DC2828:60 GOTA.EXE:8:9:3C96F0:50 DOSPROG.EXE:13:6:000000:20 > $X/m2.txt 2>&1; then
+python3 -I $AQUI/nucleo32/mira_captura.py -d $G/ie2.ppm texto $ZEX DIANA.EXE texto $ZEX GOTA.EXE texto $ZEX DOSP.EXE texto $ZEX SINIC.EXE > $X/d2.txt 2>&1
+if $MI $G/ie2.ppm $X/d2.txt 16 DIANA.EXE:8:8:DC2828:60 GOTA.EXE:8:9:3C96F0:50 DOSP.EXE:13:6:000000:20 > $X/m2.txt 2>&1; then
   ok "y en la de lista, los de 16 x 16 (el que trae de 16, o el de 256 reducido)"
 else ko "los iconos de la vista de lista:"; sed 's/^/        /' $X/m2.txt | head -8; fi
 miracap "en Detalles, el tipo en palabras (no solo el icono): de Windows, de MS-DOS, de Windows 3.x, de Hispa, salvapantallas, órdenes" ie3 \
@@ -102,14 +104,14 @@ miracap "en Detalles, el tipo en palabras (no solo el icono): de Windows, de MS-
   texto 210 120 790 470 "Programa de Hispa" texto 210 120 790 470 "Salvapantallas" texto 210 120 790 470 "Archivo de"
 miracap "el menú Ver: «Ordenar por el tipo (los programas, arriba)», con su marca (el que está)" ie4 texto 100 40 790 580 "Ordenar por el tipo (los programas, arriba)"
 mira "«Ordenar por el nombre» (menú Ver), recordado" "equipo: el orden, recordado: nombre"
-miraorden "y ya por el nombre (las carpetas, delante)" ie5 SUB CUADROS.SCR DIANA.EXE DIANA.ICO DIANA64.EXE DOSPROG.EXE GOTA.EXE HOLA.BIN LOTE2.BAT MSDOS.COM MUSICA.WAV NOTA.TXT PIEZA.DLL
+miraorden "y ya por el nombre (las carpetas, delante)" ie5 SUB AW16.EXE CUAD.SCR D64.EXE DIANA.EXE DIANA.ICO DOSP.EXE GOTA.EXE HOLA.BIN LOTE2.BAT MSDOS.COM MUSICA.WAV NOTA.TXT PIEZA.DLL
 saca $X/d.img USUARIOS/USUARIO/EQUIPO.INI $X/equipo.ini
 if [ -f $X/equipo.ini ] && grep -q "^orden=nombre" $X/equipo.ini && grep -q "^baja=no" $X/equipo.ini && fsck.fat -n $X/d.img > /dev/null 2>&1; then
   ok "en \\USUARIOS\\USUARIO\\EQUIPO.INI: orden=nombre (y el disco, sano)"
 else ko "EQUIPO.INI no guarda el orden: $(tr -d '\r' < $X/equipo.ini 2> /dev/null | tr '\n' ' ')"; mdir -i $X/d.img ::USUARIOS 2>&1 | head -4 | sed 's/^/        /'; fi
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/d.img ARRANQUE=escritorio MODULOS= $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
   ":tecla f4" ":escribe C:\\PROGS" ":tecla ret" ":pausa 6" ":raton 790 590" ":captura ie6" > $X/b.sal 2>&1
-miraorden "al abrir Mi equipo otra vez: por el nombre (lo recordado)" ie6 SUB CUADROS.SCR DIANA.EXE DIANA.ICO DIANA64.EXE DOSPROG.EXE GOTA.EXE HOLA.BIN LOTE2.BAT
+miraorden "al abrir Mi equipo otra vez: por el nombre (lo recordado)" ie6 SUB AW16.EXE CUAD.SCR D64.EXE DIANA.EXE DIANA.ICO DOSP.EXE GOTA.EXE HOLA.BIN LOTE2.BAT
 S=$X/b.sal
 if grep -aq "equipo: icono de C:.PROGS.DIANA.EXE: 0" $S; then ok "y los iconos, otra vez leídos (es otra vez el programa: lo recordado es de cada ventana)"; else ko "al abrirlo otra vez, no se leen los iconos"; fi
 # ---- 3. (SELECCIÓN) la dirección, y la ruta de Mi equipo a un programa de Windows ----
@@ -130,16 +132,35 @@ CAPTURAS=$G ESCRIBE=1 DISCO=$X/s.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $A
   ":tecla ctrl-v" ":pausa 1" ":captura is4" ":tecla ctrl-a" ":tecla ctrl-c" ":tecla esc" ":tecla alt-f4" ":pausa 2" \
   ":doble 60 186" ":pausa 4" ":escribe \\PEGAR32.EXE" ":tecla ret" ":pausa 6" ":tecla ctrl-v" ":pausa 2" ":captura is5" ":pausa 10" \
   ":tecla meta_l-d" ":pausa 1" ":doble 60 40" ":pausa 3" ":tecla f4" ":tecla ctrl-v" ":pausa 1" ":captura is6" > $X/c.sal 2>&1
-miracap "F4: la ruta, elegida entera (el fondo azul claro con su borde: no solo el color)" is1 texto 90 40 700 80 "C:\\PROGS" rgb 101 56 BFDBFE 30
-miracap "Fin y Mayús+cinco flechas a la izquierda: «PROGS», elegido" is2 texto 90 40 700 80 "C:\\PROGS"
-miracap "Ctrl+X lo corta: queda «C:\\»" is3 texto 90 40 700 80 "C:\\" notexto 90 40 700 80 "PROGS"
-miracap "y Ctrl+V lo pega: «C:\\PROGS» otra vez" is4 texto 90 40 700 80 "C:\\PROGS"
+miracap "F4: la ruta, elegida entera (el fondo azul claro con su borde: no solo el color)" is1 texto 90 88 740 122 "C:\\PROGS" rgb 108 98 BFDBFE 30
+miracap "Fin y Mayús+cinco flechas a la izquierda: «PROGS», elegido (y «C:\\», no)" is2 texto 90 88 740 122 "ROGS" rgb 168 98 BFDBFE 30 nrgb 108 98 BFDBFE 30
+miracap "Ctrl+X lo corta: queda «C:\\»" is3 texto 90 88 740 122 "C:\\" notexto 90 88 740 122 "PROGS"
+miracap "y Ctrl+V lo pega: «C:\\PROGS» otra vez" is4 texto 90 88 740 122 "C:\\PROGS"
 saca $X/s.img PEGAR.TXT $X/pegar.out; tr -d '\r' < $X/pegar.out > $X/pegar.res 2> /dev/null
 S=$X/pegar.res
 # «C:\PROGS» en UTF-16: 0043.003a.005c.0050.0052.004f.0047.0053
 mira "la ruta copiada en Mi equipo (Ctrl+A, Ctrl+C) y pegada con Ctrl+V en el EDIT de un programa de Windows (el de la carpeta de un instalador), y el portapapeles por CF_TEXT y por CF_UNICODETEXT" \
   "^edit: 8 \[0043.003a.005c.0050.0052.004f.0047.0053\]$" "^formatos: 1 1$" "^cf_text: \[C:.PROGS\]$" "^cf_unicodetext: \[0043.003a.005c.0050.0052.004f.0047.0053\]$" "^FIN PEGAR$"
-miracap "y al revés: lo que el programa de Windows pone por CF_UNICODETEXT («C:\\AñO...»), pegado en la dirección de Mi equipo" is6 texto 90 40 700 80 "C:\\AñO"
+miracap "y al revés: lo que el programa de Windows pone por CF_UNICODETEXT («C:\\AñO...»), pegado en la dirección de Mi equipo" is6 texto 90 88 740 122 "C:\\AñO"
 S=$X/c.sal
 if ! grep -aq "excepción\|\*\*\*" $S; then ok "ni una excepción ni una queja del núcleo (elegir, copiar y pegar)"; else ko "el núcleo se ha quejado:"; grep -ah "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
+# ---- 4. (lo que pidió Carlos) la ruta, de Mi equipo al instalador de Inno Setup 5.6.1 (si se ha
+# bajado: tests/thirdparty/fetch_inno.sh): en la dirección se escribe C:\DESTINO (no existe: no se
+# entra), Ctrl+A y Ctrl+C; el instalador, en español: Intro (el idioma), «Acepto el acuerdo» y
+# Siguiente; en la carpeta de destino, Inicio, Mayús+Fin y Ctrl+V; y Siguiente hasta Instalar
+local INNO=$AQUI/../tests/thirdparty/dl/inno/innosetup-5.6.1-unicode.exe
+if [ -f $INNO ]; then
+  cp $X/s.img $X/i.img
+  mmd -i $X/i.img ::JUEGOS 2> /dev/null; mcopy -o -i $X/i.img $INNO ::JUEGOS/ISETUP.EXE
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/i.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+    ":tecla f4" ":escribe C:\\DESTINO" ":tecla ctrl-a" ":tecla ctrl-c" ":pausa 1" ":tecla esc" ":tecla alt-f4" ":pausa 2" ":doble 60 186" ":pausa 4" \
+    ":escribe \\JUEGOS\\ISETUP.EXE /SP- /LOG=C:\\INNO.LOG" ":tecla ret" ":pausa 40" ":tecla ret" ":pausa 5" ":clic 128 412" ":pausa 1" ":clic 530 486" ":pausa 4" \
+    ":tecla home" ":tecla shift-end" ":tecla ctrl-v" ":pausa 2" ":captura ii1" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 120" > $X/i.sal 2>&1
+  miracap "la ruta escrita en Mi equipo (Ctrl+A, Ctrl+C), pegada con Ctrl+V en la carpeta de destino del instalador de Inno Setup" ii1 texto 100 250 600 285 "C:\\DESTINO"
+  mtype -i $X/i.img ::INNO.LOG 2> /dev/null | tr -d '\r' > $X/inno.log
+  S=$X/inno.log
+  mira "y el instalador instala ahí: C:\\DESTINO\\Compil32.exe (INNO.LOG)" "Dest filename: C:.DESTINO.Compil32.exe" "Installation process succeeded."
+else
+  echo "  (sin el instalador de Inno Setup: tests/thirdparty/fetch_inno.sh)"
+fi
 }
