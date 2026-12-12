@@ -9,6 +9,17 @@
  * La salida: «HPMI», el ancho y el alto (palabras de 32 bits, la baja
  * primero) y sus puntos 0x00RRGGBB, fila a fila. Acaba con 0 si ha ido
  * bien; 1, si no se ha podido leer la imagen; 2, si no se ha podido escribir.
+ *
+ * (ICONOS-EXE) Y los iconos de los programas de Windows y de los .ICO
+ * (icono_pe.c), de muchos de una vez:
+ *
+ *     MINIAT /ICONOS LISTA SALIDA
+ *
+ * LISTA: un archivo de texto con una ruta por renglón (como mucho 64). La
+ * salida: «HPIX», cuántos, y de cada uno su estado (ICP_..., icono_pe.h) y,
+ * si trae icono, el de 32 x 32 y el de 16 x 16 (0xAARRGGBB). Lo de cada
+ * archivo se lee a trozos (nunca entero) y la memoria se devuelve al acabar
+ * con cada uno.
  * Las llamadas al núcleo, por «int 0x80» (docs/PENTIUM.md, sección 6).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stddef.h>
@@ -32,13 +43,18 @@ static u32 llamada(u32 n, u32 a, u32 b, u32 c)
 /* ---- la memoria: la del final del programa, que crece (la llamada 17) ----
  * Va hacia delante y no se devuelve nada (el programa dura una imagen);
  * realloc copia. Cada trozo lleva delante lo que mide. */
+static u32 fin_memoria;                 /* (ICONOS-EXE) hasta dónde se ha pedido */
+
 void *malloc(size_t n)
 {
 	u32 r, t = (n + 15) & ~15u;
 
+	if (n > 0x10000000u)
+		return NULL;
 	r = llamada(17, t + 16, 0, 0);
 	if (ES_ERROR(r) || r == 0)
 		return NULL;
+	fin_memoria = r + t + 16;
 	*(u32 *)r = t;
 	return (void *)(r + 16);
 }
@@ -146,6 +162,7 @@ int strncmp(const char *a, const char *b, size_t n)
 #define STBI_MAX_DIMENSIONS 8192
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
+#include "icono_pe.h"
 
 /* el trozo número k de los argumentos (separados por espacios), a d */
 static int trozo(const char *a, int k, char *d, int cabe)
@@ -167,6 +184,121 @@ static int trozo(const char *a, int k, char *d, int cabe)
 	return n;
 }
 
+/* ===================================================================== */
+/*  (ICONOS-EXE) MINIAT /ICONOS LISTA SALIDA                              */
+/* ===================================================================== */
+#define MAX_LISTA 64
+#define LARGO_LISTA (MAX_LISTA * 264)
+
+unsigned char *icono_png(const unsigned char *d, unsigned int n, int *an, int *al)
+{
+	int comp;
+
+	if (n > 0x7FFFFFFFu)
+		return NULL;
+	return stbi_load_from_memory(d, (int)n, an, al, &comp, 4);
+}
+
+/* leer de un archivo abierto (su manejador, en ctx) desde pos */
+static unsigned int lee_archivo(void *ctx, unsigned int pos, void *b, unsigned int n)
+{
+	u32 m = (u32)ctx, r, hecho = 0;
+
+	r = llamada(19, m, pos, 0);
+	if (ES_ERROR(r) || r != pos)
+		return 0;
+	while (hecho < n) {
+		r = llamada(8, m, (u32)b + hecho, n - hecho);
+		if (ES_ERROR(r) || r == 0)
+			break;
+		hecho += r;
+	}
+	return hecho;
+}
+
+static int acaba_en_ico(const char *r)
+{
+	u32 n = strlen(r);
+
+	return n > 4 && r[n - 4] == '.' && (r[n - 3] | 32) == 'i' && (r[n - 2] | 32) == 'c' && (r[n - 1] | 32) == 'o';
+}
+
+static int iconos(const char *lista, const char *salida)
+{
+	static char texto[LARGO_LISTA + 1];
+	static u32 p32[1024], p16[256];
+	char *rutas[MAX_LISTA];
+	u32 m, s, n, i, k, nr = 0, cab[2], estado, marca, largo;
+	Fuente f;
+	char *c;
+
+	fin_memoria = llamada(17, 0, 0, 0);
+	if (ES_ERROR(fin_memoria))
+		fin_memoria = 0;
+	/* la lista, a la memoria (lo que quepa) */
+	m = llamada(7, (u32)lista, 0, 0);
+	if (ES_ERROR(m))
+		return 1;
+	n = 0;
+	while (n < LARGO_LISTA) {
+		k = llamada(8, m, (u32)texto + n, LARGO_LISTA - n);
+		if (ES_ERROR(k) || k == 0)
+			break;
+		n += k;
+	}
+	llamada(9, m, 0, 0);
+	texto[n] = 0;
+	for (c = texto; *c && nr < MAX_LISTA;) {
+		char *r = c;
+
+		while (*c && *c != '\r' && *c != '\n')
+			c++;
+		if (*c)
+			*c++ = 0;
+		while (*c == '\r' || *c == '\n')
+			c++;
+		if (*r)
+			rutas[nr++] = r;
+	}
+	s = llamada(7, (u32)salida, 2, 0);
+	if (ES_ERROR(s))
+		return 2;
+	cab[0] = 0x58495048;    /* «HPIX» */
+	cab[1] = nr;
+	if (llamada(18, s, (u32)cab, 8) != 8) {
+		llamada(9, s, 0, 0);
+		return 2;
+	}
+	for (i = 0; i < nr; i++) {
+		estado = ICP_NADA;
+		marca = fin_memoria;
+		m = llamada(7, (u32)rutas[i], 0, 0);
+		if (!ES_ERROR(m)) {
+			largo = llamada(13, m, 0, 0);
+			if (!ES_ERROR(largo)) {
+				f.lee = lee_archivo;
+				f.ctx = (void *)m;
+				f.largo = largo;
+				estado = (u32)icono_de_archivo(&f, acaba_en_ico(rutas[i]), p32, p16);
+			}
+			llamada(9, m, 0, 0);
+		}
+		/* lo pedido para este, se devuelve (la memoria crece hacia delante) */
+		if (marca && fin_memoria > marca) {
+			llamada(17, (u32)(0 - (fin_memoria - marca)), 0, 0);
+			fin_memoria = marca;
+		}
+		if (estado > ICP_NADA)
+			estado = ICP_NADA;
+		if (llamada(18, s, (u32)&estado, 4) != 4)
+			break;
+		if (estado == ICP_ICONO && (llamada(18, s, (u32)p32, sizeof p32) != sizeof p32 || llamada(18, s, (u32)p16, sizeof p16) != sizeof p16))
+			break;
+	}
+	llamada(9, s, 0, 0);
+	return i == nr ? 0 : 2;
+}
+
 int miniatura(void)
 {
 	static char args[400], entrada[200], salida[200], lado_t[16];
@@ -179,6 +311,11 @@ int miniatura(void)
 	if (ES_ERROR(n))
 		return 1;
 	args[n < sizeof(args) ? n : sizeof(args) - 1] = 0;
+	if (!strncmp(args, "/ICONOS ", 8)) {
+		if (!trozo(args, 1, entrada, sizeof(entrada)) || !trozo(args, 2, salida, sizeof(salida)))
+			return 1;
+		return iconos(entrada, salida);
+	}
 	if (!trozo(args, 0, entrada, sizeof(entrada)) || !trozo(args, 1, salida, sizeof(salida)))
 		return 1;
 	if (trozo(args, 2, lado_t, sizeof(lado_t))) {

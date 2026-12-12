@@ -3,7 +3,8 @@
 # nucleo32/miniat/hacer.sh SALIDA
 # Hace MINIAT.BIN, las miniaturas del explorador de archivos de Hispa-Pentium
 # (docs/PENTIUM.md, «El explorador de archivos»): miniat.c con stb_image
-# (terceros/stb, dominio público o MIT), enlazado para 0x40000000 como
+# (terceros/stb, dominio público o MIT) e icono_pe.c (los iconos de los
+# .EXE y los .ICO: MINIAT /ICONOS), enlazado para 0x40000000 como
 # programa del anillo 3 (como TLS.BIN, nucleo32/tls/hacer.sh). Necesita gcc
 # (con -m32), nasm, ld y objcopy. Sin «make -j».
 set -e
@@ -18,7 +19,10 @@ BF="-m32 -std=gnu11 -march=i586 -O2 -ffreestanding -fno-pic -fno-stack-protector
     -Icastel/nucleo32/miniat/inc -Iw32/inc -Iterceros/stb"
 # shellcheck disable=SC2086
 gcc $BF -w -c castel/nucleo32/miniat/miniat.c -o $O/miniat.o
+# (ICONOS-EXE) los iconos de los programas de Windows y de los .ICO
+# shellcheck disable=SC2086
+gcc $BF -Wall -Wextra -c castel/nucleo32/miniat/icono_pe.c -o $O/icono_pe.o
 nasm -f elf32 castel/nucleo32/miniat/entrada.asm -o $O/entrada.o
 ld -m elf_i386 --no-warn-rwx-segments -z noexecstack --gc-sections -T castel/nucleo32/miniat/pentium.ld -o $O/miniat.elf \
-  $O/entrada.o $O/miniat.o
+  $O/entrada.o $O/miniat.o $O/icono_pe.o
 objcopy -O binary $O/miniat.elf "$SAL"
