@@ -99,12 +99,40 @@ static u32 fl_de_vt(u32 vt)
 	}
 	return FADF_HAVEVARTYPE;
 }
+/* (AUDITORÍA 0.8.25) Las cuentas, en 64 bits y con tope: en 32, SafeArrayCreate
+ * con 65536 x 65536 de un octeto pedía 1 octeto (2^32 da 0) y Redim a
+ * 0x40000001 elementos de 4, otro tanto (y un memset de tamaño negativo).
+ * Más de SA_TOPE octetos (512 MB, más de lo que tiene WIN32.BIN) no se pide */
+#define SA_TOPE 0x20000000u
+static u64 sa_cuantos64(const SAFEARRAY_ *a)
+{
+	u64 n = 1;
+	u32 k;
+	for (k = 0; k < a->dims; k++)
+		if (!a->b[k].n)
+			return 0;                        /* (una dimensión vacía: ninguno) */
+	for (k = 0; k < a->dims; k++) {
+		n *= a->b[k].n;
+		if (n > 0xFFFFFFFFu)
+			return 0x100000000ull;           /* (demasiados: y sin dar la vuelta) */
+	}
+	return a->dims ? n : 0;
+}
+/* cuántos (si pasan de 2^32, 0xFFFFFFFF: solo para lo que ya tiene sus datos) */
 static u32 sa_cuantos(const SAFEARRAY_ *a)
 {
-	u32 n = 1, k;
-	for (k = 0; k < a->dims; k++)
-		n *= a->b[k].n;
-	return a->dims ? n : 0;
+	u64 n = sa_cuantos64(a);
+	return n > 0xFFFFFFFFu ? 0xFFFFFFFFu : (u32)n;
+}
+/* sus octetos, si caben en el tope (si no, 0) */
+static int sa_octetos(const SAFEARRAY_ *a, u32 *oct)
+{
+	u64 n = sa_cuantos64(a);
+	if (n > SA_TOPE || n * a->tam > SA_TOPE)
+		return 0;
+	n *= a->tam;
+	*oct = (u32)n;
+	return 1;
 }
 static u32 sa_vt(const SAFEARRAY_ *a)
 {
@@ -152,7 +180,8 @@ API(HRESULT) SafeArrayAllocData(SAFEARRAY_ *a)
 {
 	u32 n;
 	if (!a) return E_INVALIDARG;
-	n = sa_cuantos(a) * a->tam;
+	if (!sa_octetos(a, &n))
+		return E_OUTOFMEMORY;                /* (AUDITORÍA 0.8.25) */
 	a->datos = m_cero(n ? n : 1);
 	return a->datos ? S_OK : E_UNEXPECTED;
 }
@@ -269,9 +298,9 @@ API(HRESULT) SafeArrayUnaccessData(SAFEARRAY_ *a) { return SafeArrayUnlock(a); }
 /* dónde está un elemento: los índices en el orden de las dimensiones */
 static HRESULT sa_sitio(SAFEARRAY_ *a, const i32 *ix, u8 **r)
 {
-	u32 cel = 0, paso = 1, d;
+	u32 cel = 0, paso = 1, d, oct;
 	if (!a || !ix || !r) return E_INVALIDARG;
-	if (!a->datos) return E_INVALIDARG;
+	if (!a->datos || !sa_octetos(a, &oct)) return E_INVALIDARG;   /* (AUDITORÍA 0.8.25) dentro del tope: sin vueltas */
 	for (d = 0; d < a->dims; d++) {
 		const SABOUND *b = &a->b[a->dims - 1 - d];
 		i32 c = ix[d] - b->lb;
@@ -342,8 +371,9 @@ API(HRESULT) SafeArrayPutElement(SAFEARRAY_ *a, const i32 *ix, void *v)
 /* copia todo, con los BSTR, las interfaces y los VARIANT de dentro */
 static HRESULT sa_copia_datos(SAFEARRAY_ *s, SAFEARRAY_ *d)
 {
-	u32 n = sa_cuantos(s), k;
+	u32 n = sa_cuantos(s), k, oct;
 	if (!s->datos) return S_OK;
+	if (!sa_octetos(s, &oct)) return E_OUTOFMEMORY;   /* (AUDITORÍA 0.8.25) */
 	if (s->fl & FADF_BSTR) {
 		for (k = 0; k < n; k++) {
 			BSTR b = ((BSTR *)s->datos)[k];
@@ -392,18 +422,26 @@ API(HRESULT) SafeArrayCopyData(SAFEARRAY_ *s, SAFEARRAY_ *d)
 /* cambia la última dimensión (la de más a la derecha, la de paso mayor) */
 API(HRESULT) SafeArrayRedim(SAFEARRAY_ *a, const SABOUND *nb)
 {
-	u32 antes, ahora, resto;
+	u32 antes, ahora;
+	u64 resto, nuevo;
 	u8 *p;
 	if (!a || !nb) return E_INVALIDARG;
 	if (a->locks || (a->fl & FADF_FIXEDSIZE)) return DISP_E_ARRAYISLOCKED;
+	if (!sa_octetos(a, &antes)) return E_INVALIDARG;
 	antes = sa_cuantos(a);
-	resto = a->b[0].n ? antes / a->b[0].n : 0;
-	if (!a->b[0].n) {
+	/* (AUDITORÍA 0.8.25) en 64 bits y con tope: Redim a 0x40000001 de 4
+	 * octetos pedía 4 y hacía un memset de tamaño negativo */
+	{
 		u32 k;
 		resto = 1;
-		for (k = 1; k < a->dims; k++) resto *= a->b[k].n;
+		for (k = 1; k < a->dims; k++) {
+			resto *= a->b[k].n;
+			if (resto > 0xFFFFFFFFu) return E_OUTOFMEMORY;
+		}
 	}
-	ahora = resto * nb->n;
+	nuevo = resto * nb->n;
+	if (nuevo > SA_TOPE || nuevo * a->tam > SA_TOPE) return E_OUTOFMEMORY;
+	ahora = (u32)nuevo;
 	if (ahora < antes)
 		sa_limpia(a, a->datos + ahora * a->tam, antes - ahora);
 	{
