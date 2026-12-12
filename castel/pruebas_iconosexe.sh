@@ -157,9 +157,11 @@ if [ -f $INNO ]; then
     ":escribe \\JUEGOS\\ISETUP.EXE /SP- /LOG=C:\\INNO.LOG" ":tecla ret" ":pausa 40" ":tecla ret" ":pausa 5" ":clic 128 412" ":pausa 1" ":clic 530 486" ":pausa 4" \
     ":tecla home" ":tecla shift-end" ":tecla ctrl-v" ":pausa 2" ":captura ii1" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 4" ":tecla ret" ":pausa 120" > $X/i.sal 2>&1
   miracap "la ruta escrita en Mi equipo (Ctrl+A, Ctrl+C), pegada con Ctrl+V en la carpeta de destino del instalador de Inno Setup" ii1 texto 100 250 600 285 "C:\\DESTINO"
-  mtype -i $X/i.img ::INNO.LOG 2> /dev/null | tr -d '\r' > $X/inno.log
-  S=$X/inno.log
-  mira "y el instalador instala ahí: C:\\DESTINO\\Compil32.exe (INNO.LOG)" "Dest filename: C:.DESTINO.Compil32.exe" "Installation process succeeded."
+  # (el registro, INNO.LOG, se escribe al salir: el instalador se queda en «Finalizar»; se mira el disco)
+  mtype -i $X/i.img ::DESTINO/Compil32.exe 2> /dev/null | head -c 2 > $X/inno.mz
+  if [ "$(cat $X/inno.mz)" = MZ ] && mdir -i $X/i.img ::DESTINO/unins000.exe > /dev/null 2>&1; then
+    ok "y el instalador instala ahí: C:\\DESTINO\\Compil32.exe y su desinstalador, en el disco"
+  else ko "el instalador no ha instalado en C:\\DESTINO: $(mdir -b -i $X/i.img ::DESTINO 2>&1 | head -3 | tr '\n' ' ')"; fi
 else
   echo "  (sin el instalador de Inno Setup: tests/thirdparty/fetch_inno.sh)"
 fi
