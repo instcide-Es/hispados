@@ -28,6 +28,10 @@
 #      termina un servicio ni lo del núcleo, Ana sí; un «Reciente» con una
 #      ruta de 99 letras; y lo aprendido del buscador (BUSQUEDA.DAT) con
 #      rutas de otro usuario y de \HISPA puestas a mano: ni se miran.
+#   3 ter. (auditoría 0.8.25, M1) los .MNU de la carpeta MENU de Bea: el que
+#      lanza un programa de la carpeta de Ana y el que se llama como uno del
+#      sistema no se ponen; el suyo, en Programas de Windows, sin «unica=» ni
+#      el icono de Ana; y Ejecutar con el programa de Ana: acceso denegado.
 #   4. SSH con los usuarios (OpenSSH de aquí, por QEMU): Bea con su
 #      contraseña entra y es Bea; con otra, no; Biblioteca (sin contraseña),
 #      no; Ana con la llave de su carpeta; SSHD /ENCENDER, solo un administrador.
@@ -465,6 +469,46 @@ if [ "$n" = 1 ] && grep -q '^permisos: el Administrador de tareas, confirmado en
 else ko "(auditoría 10/12) terminados con el modo administrador: $n (1); sin él: $(grep -c '^escritorio: termino el proceso [0-9]* (' $S) (0); negativas: $(grep -c '^tareas: no se termina la tarea' $S) (2)"; grep "^permisos: el Administrador\|^escritorio: termino" $S | head -4 | sed 's/^/        /'; fi
 if ! grep -q "excepción\|^\*\*\* " $S; then ok "(auditoría 10/12) en ese arranque, ni una excepción ni una queja del núcleo"
 else ko "(auditoría 10/12) el núcleo se ha quejado:"; grep "excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi
+# ---- 3 ter. (AUDITORÍA 0.8.25, M1) los accesos de la carpeta MENU del usuario y lo que lanza el escritorio ----
+# Bea (normal) tiene en \USUARIOS\BEA\MENU (lo escribe cualquier programa suyo,
+# hasta un .EXE de Windows) tres .MNU puestos a mano:
+#  - MALO.MNU: «programa=» el HOLA.BIN de la carpeta de Ana (el escritorio lo
+#    lanzaba sin la llamada 41: puede_lanzar miraba la tarea que corre, del núcleo);
+#  - CONSOLA.MNU: se llama «Consola», como la del sistema;
+#  - BUENO.MNU: su HOLA.BIN, pero «tipo=Sistema», «unica=si», en el tapiz, y
+#    el icono, uno de la carpeta de Ana.
+# Y Ejecutar (Logo+R) con el HOLA.BIN de Ana (no) y con el suyo (sí).
+cp $X/s2.img $X/mn.img && mcopy -o -i $X/mn.img $X/U3.TXT ::HISPA/USUARIOS.TXT || ko "(auditoría 0.8.25, M1) no se ha podido hacer el disco"
+python3 -I -c "import struct,sys; open(sys.argv[1],'wb').write(b'HPIC'+struct.pack('<II',32,32)+b'\xff\x00\x00\xff'*1024)" $X/ICONO.ICP
+printf 'nombre=Hola de Ana\r\nprograma=\\USUARIOS\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/MALO.MNU
+printf 'nombre=Consola\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/CONSOLA.MNU
+printf 'nombre=Hola de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USUARIOS\\ANA\\ICONO.ICP\r\nescritorio=si\r\ntipo=Sistema\r\nunica=si\r\n' > $X/BUENO.MNU
+mmd -i $X/mn.img ::USUARIOS/BEA/MENU 2> /dev/null
+mcopy -o -i $X/mn.img $X/ICONO.ICP ::USUARIOS/ANA/ICONO.ICP && mcopy -o -i $X/mn.img $X/v/HOLA.BIN ::USUARIOS/BEA/HOLA.BIN \
+  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
+CAPTURAS=$X ESCRIBE=1 SATA=$X/mn.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 8" ":captura mn1" \
+  ":tecla meta_l" ":pausa 2" ":tecla esc" ":pausa 1" \
+  ":tecla meta_l-r" ":pausa 1" "\\usuarios\\ana\\hola.bin" ":pausa 3" ":captura mn2" ":tecla ret" ":pausa 1" \
+  ":tecla meta_l-r" ":pausa 1" "\\usuarios\\bea\\hola.bin" ":pausa 4" > $X/mn.sal 2>&1
+tr -d '\r' < $X/mn.sal > $X/mn.txt
+S=$X/mn.txt
+mira "(auditoría 0.8.25, M1) los .MNU de la carpeta de Bea: el que lanza un programa de la de Ana y el que se llama como uno del sistema no se ponen" \
+  "^cuentas: entra Bea (el usuario 2)$" "^accesos: .USUARIOS.BEA.MENU.MALO.MNU: su programa (.USUARIOS.ANA.HOLA.BIN) no es de este usuario: no se pone$" \
+  "^permisos: acceso denegado a .USUARIOS.ANA.HOLA.BIN para lanzarlo (el usuario 2, desde el escritorio)$" \
+  "^accesos: .USUARIOS.BEA.MENU.CONSOLA.MNU: se llama como uno del sistema («Consola»): no se pone$"
+mira "(auditoría 0.8.25, M1) el suyo sí, pero en Programas de Windows (no en «Sistema»), sin «unica=» y sin el icono de la carpeta de Ana" \
+  "^accesos: .USUARIOS.BEA.MENU.BUENO.MNU: su icono (.USUARIOS.ANA.ICONO.ICP) no es de este usuario: sin él$" \
+  "^accesos: del usuario: «Hola de Bea» (.USUARIOS.BEA.HOLA.BIN), en Programas de Windows$"
+miracap "(auditoría 0.8.25, M1) en el tapiz de Bea, «Hola de Bea»; ni «Hola de Ana» ni una segunda «Consola»" mn1 \
+  texto 0 0 800 560 "Hola de Bea" notexto 0 0 800 560 "Hola de Ana"
+n=$(grep -c '^escritorio: lanzo .USUARIOS.ANA.HOLA.BIN' $S)
+if [ "$n" = 0 ] && grep -q '^escritorio: lanzo .USUARIOS.BEA.HOLA.BIN' $S; then
+  ok "(auditoría 0.8.25, M1) Ejecutar (Logo+R): el HOLA.BIN de la carpeta de Ana no se lanza (acceso denegado, aunque lo lance el escritorio); el suyo, sí"
+else ko "(auditoría 0.8.25, M1) Ejecutar: lanzado el de Ana $n veces (0); el de Bea: $(grep -c '^escritorio: lanzo .USUARIOS.BEA.HOLA.BIN' $S) (1)"; fi
+miracap "(auditoría 0.8.25, M1) y lo dice: «No se puede abrir \\USUARIOS\\ANA\\HOLA.BIN: acceso denegado.»" mn2 texto 0 0 800 600 "No se puede abrir"
+if ! grep -q "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.25, M1) en ese arranque, ni una excepción ni una queja del núcleo"
+else ko "(auditoría 0.8.25, M1) el núcleo se ha quejado:"; grep "excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi
 # ---- 4. SSH con los usuarios ----
 if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   ssh-keygen -q -t ed25519 -N '' -f $X/clave -C ana

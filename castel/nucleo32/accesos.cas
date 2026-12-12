@@ -33,7 +33,7 @@
 ; =============================================================================
 módulo Accesos
 
-    importar Fat, Unidades, Monton, Usuario, Textos32, Unica, Cuentas    ; (INSTALA) Cuentas: la carpeta del que ha entrado
+    importar Fat, Unidades, Monton, Usuario, Textos32, Unica, Cuentas, Permisos, Formato    ; (INSTALA) Cuentas: la carpeta del que ha entrado; (AUDITORÍA 0.8.25, M1) Permisos
 
     público constante MAX_ACCESOS = 32          ; (MENÚ) eran 6: ahora van en «Todos los programas»
     público constante LADO_ICONO = 32
@@ -147,9 +147,52 @@ módulo Accesos
         r[i] := 0
     fin
 
-    ; un .MNU de la carpeta «carpeta» (con su barra al final)
-    función lee_uno(carpeta: puntero a byte, archivo: puntero a byte)
-        variable m, n, k: nat32
+    ; (AUDITORÍA 0.8.25, M1) los nombres de lo del sistema: los fijos del menú
+    ; Inicio y del tapiz y los de los .MNU del sistema (ya leídos: los «n»
+    ; primeros). Un acceso de la carpeta del usuario no se puede llamar así
+    variable fijos_sistema: arreglo [17] de puntero a byte
+    función nombre_del_sistema(nombre: puntero a byte, n: nat32): bool
+        variable i: nat32
+        fijos_sistema[0] := "Bloc de notas"
+        fijos_sistema[1] := "Consola"
+        fijos_sistema[2] := "Mi equipo"
+        fijos_sistema[3] := "Configuración"
+        fijos_sistema[4] := "Administrador de dispositivos"
+        fijos_sistema[5] := "Administrador de tareas"
+        fijos_sistema[6] := "Programas y actualizaciones"
+        fijos_sistema[7] := "Programas instalados"
+        fijos_sistema[8] := "Instalar Hispa-Pentium"
+        fijos_sistema[9] := "Calculadora"
+        fijos_sistema[10] := "Hola, Windows"
+        fijos_sistema[11] := "Controles de Windows"
+        fijos_sistema[12] := "Menús de Windows"
+        fijos_sistema[13] := "Avisos de Windows"
+        fijos_sistema[14] := "Muestra de controles"
+        fijos_sistema[15] := "Papelera"
+        fijos_sistema[16] := "Mis documentos"
+        para i desde 0 hasta 16 hacer
+            si iguales_sin_caja(nombre, fijos_sistema[i]) entonces devolver cierto fin
+        fin
+        i := 0
+        mientras i < n hacer
+            si iguales_sin_caja(nombre, dirección(accesos[i].nombre[0])) entonces devolver cierto fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; un .MNU de la carpeta «carpeta» (con su barra al final). (AUDITORÍA
+    ; 0.8.25, M1) Los de la carpeta del usuario (del_usuario: los escribe
+    ; cualquier programa suyo, hasta un .EXE de Windows) no valen lo que los
+    ; del sistema: su programa, solo si ese usuario lo puede lanzar (el de la
+    ; carpeta de otro, no: el escritorio no pasa por la llamada 41); su tipo,
+    ; siempre «Programas de Windows»; sin «unica=» (no se hace pasar por uno
+    ; de una sola ventana); ni con el nombre de uno del sistema (un
+    ; «Navegador» que no es el Navegador); y su icono, solo si lo podría leer
+    variable n_del_sistema: nat32
+    función lee_uno(carpeta: puntero a byte, archivo: puntero a byte, del_usuario: bool)
+        variable m, n, k, u: nat32
+        variable r: puntero a byte
         si n_accesos >= MAX_ACCESOS entonces devolver fin
         copiar(ruta, carpeta)
         concatenar(ruta, archivo)
@@ -162,21 +205,43 @@ módulo Accesos
         k := n_accesos
         si no valor_de("nombre", accesos[k].nombre, 32) o no valor_de("programa", accesos[k].programa, 80) entonces devolver fin
         sin_hispa(accesos[k].programa)          ; (BAY-TRAIL) sin instalar: \HISPA\X es \X
+        si del_usuario entonces
+            si accesos[k].nombre[0] = 0 o nombre_del_sistema(dirección(accesos[k].nombre[0]), n_del_sistema) entonces
+                imprimir2("accesos: %s: se llama como uno del sistema («%s»): no se pone\n", nat32(dirección(ruta[0])), nat32(dirección(accesos[k].nombre[0])))
+                devolver
+            fin
+            u := del_sistema
+            r := dirección(accesos[k].programa[0])
+            si r[0] <> 0 y r[1] = ':' entonces
+                u := por_letra(r[0])
+                r := r + 2
+            fin
+            si no usuario_puede_lanzar(sesión, u, r) entonces
+                imprimir2("accesos: %s: su programa (%s) no es de este usuario: no se pone\n", nat32(dirección(ruta[0])), nat32(dirección(accesos[k].programa[0])))
+                devolver
+            fin
+        fin
         valor_de("argumentos", accesos[k].argumentos, 80)
         valor_de("tipo", accesos[k].clase_menú, 32)           ; (MENÚ)
+        si del_usuario entonces copiar(accesos[k].clase_menú, "Programas de Windows") fin
         copiar_hasta(accesos[k].mnu, archivo, 16)
         accesos[k].en_escritorio := valor_de("escritorio", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S')
         accesos[k].icono := nulo
         si valor_de("icono", valor_, 80) entonces
             sin_hispa(valor_)
-            accesos[k].icono := lee_icono(valor_)
+            si no del_usuario o usuario_puede_leer(sesión, del_sistema, valor_) entonces
+                accesos[k].icono := lee_icono(valor_)
+            sino
+                imprimir2("accesos: %s: su icono (%s) no es de este usuario: sin él\n", nat32(dirección(ruta[0])), nat32(dirección(valor_[0])))
+            fin
         fin
-        ; (VENTANA-ÚNICA) «unica=si»: de una sola ventana
-        si valor_de("unica", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S') entonces apunta_acceso(dirección(accesos[k].programa[0]), dirección(accesos[k].argumentos[0])) fin
+        si del_usuario entonces imprimir2("accesos: del usuario: «%s» (%s), en Programas de Windows\n", nat32(dirección(accesos[k].nombre[0])), nat32(dirección(accesos[k].programa[0]))) fin
+        ; (VENTANA-ÚNICA) «unica=si»: de una sola ventana (los del usuario, no)
+        si no del_usuario y valor_de("unica", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S') entonces apunta_acceso(dirección(accesos[k].programa[0]), dirección(accesos[k].argumentos[0])) fin
         n_accesos := n_accesos + 1
     fin
 
-    función lee_carpeta(carpeta: puntero a byte)
+    función lee_carpeta(carpeta: puntero a byte, del_usuario: bool)
         variable m, r, n: nat32
         variable e: Entrada
         variable nombre: arreglo [16] de byte
@@ -194,7 +259,7 @@ módulo Accesos
                 copiar(ruta, carpeta)
                 concatenar(ruta, "\\")
                 copiar(valor_, ruta)
-                lee_uno(valor_, nombre)
+                lee_uno(valor_, nombre, del_usuario)
             fin
             r := leer_entrada(m, dirección(e))
         fin
@@ -253,7 +318,7 @@ módulo Accesos
             si j = 10 entonces concatenar(carpeta_menú, "USUARIO") fin
         fin
         concatenar(carpeta_menú, "\\MENU")
-        lee_carpeta(carpeta_menú)
+        lee_carpeta(carpeta_menú, cierto)
     fin
 
     ; vuelve a leer los accesos; da cuántos hay
@@ -267,9 +332,10 @@ módulo Accesos
         olvida_accesos()                        ; (VENTANA-ÚNICA) las reglas de los .MNU, otra vez
         si del_sistema = 0xFFFFFFFF entonces devolver 0 fin
         si no unidad_en_memoria() entonces
-            lee_carpeta("\\HISPA\\MENU")
-            lee_carpeta("\\MENU")
+            lee_carpeta("\\HISPA\\MENU", falso)
+            lee_carpeta("\\MENU", falso)
             tipos_de_paquetes()
+            n_del_sistema := n_accesos            ; (AUDITORÍA 0.8.25, M1) los del sistema, los primeros
             lee_carpeta_del_usuario()           ; (INSTALA) los de los instaladores de Windows (sin paquete: su «tipo=»)
         fin
         acceso_instalar()

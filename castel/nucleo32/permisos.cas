@@ -703,6 +703,27 @@ módulo Permisos
         devolver falso
     fin
 
+    ; (AUDITORÍA 0.8.25, M1) ¿podría lanzar ese programa el usuario uid? Lo
+    ; mismo que puede_lanzar, pero por el usuario y no por la tarea que corre:
+    ; para lo que lanza el NÚCLEO en nombre de quien ha entrado (el escritorio
+    ; y el menú Inicio: lanza(), y los accesos de su carpeta MENU, que lee
+    ; accesos.cas). Él corre sin permisos, así que puede_lanzar le decía que
+    ; sí a todo: un .MNU de la carpeta de Bea con «programa=» un programa de
+    ; la de Ana lo lanzaba. Sin usuarios, todo; el de otro, no (ni el del
+    ; sistema, uid 0, lo que haya en la carpeta de nadie)
+    público función usuario_puede_lanzar(uid: nat32, u: nat32, ruta: puntero a byte): bool
+        variable escriben, z, sello_u: nat32
+        variable secreto, solo, propio: bool
+        si no Cuentas.hay_cuentas entonces devolver cierto fin
+        z := mira(u, ruta, escriben, secreto, solo, sello_u, propio)
+        si (z = DE_USUARIO o z = DE_USUARIO_SELLADA) y (uid = 0 o uid <> escriben) entonces
+            denegados := denegados + 1
+            imprimir2("permisos: acceso denegado a %s para lanzarlo (el usuario %u, desde el escritorio)\n", nat32(ruta), uid)
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
     ; (USUARIOS) ¿puede la tarea que corre lanzar el programa de esa ruta? El
     ; de la carpeta de otro usuario, no (lo demás, como siempre)
     público función puede_lanzar(u: nat32, ruta: puntero a byte): bool

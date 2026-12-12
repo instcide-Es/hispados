@@ -47,7 +47,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas     ; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos     ; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -2720,10 +2720,28 @@ módulo Escritorio
     ; Escudo, «Programas y actualizaciones», el Panel...) y ya está abierto,
     ; trae su ventana delante en vez de abrir otra; y con el tope de ventanas
     ; (o sin tareas o memoria de sobra), lo dice en vez de lanzarlo
+    ; (AUDITORÍA 0.8.25, M1) Lo que lanza el escritorio lo carga el núcleo, sin
+    ; pasar por la llamada 41 (que mira puede_lanzar): aquí se mira por quien
+    ; ha entrado. Un programa de la carpeta de otro usuario, no (llegaba por
+    ; un .MNU de la carpeta MENU propia, por un atajo o por Ejecutar)
     función lanza(ruta: puntero a byte, args: puntero a byte)
         variable t: puntero a Tarea
-        variable e: nat32
+        variable e, u: nat32
         variable d: arreglo [2] de nat32
+        variable r: puntero a byte
+        u := del_sistema
+        r := ruta
+        si r[0] <> 0 y r[1] = ':' entonces
+            u := por_letra(r[0])
+            r := r + 2
+        fin
+        si no usuario_puede_lanzar(sesión, u, r) entonces
+            d[0] := nat32(ruta)
+            d[1] := nat32(texto_error(DENEGADO))
+            formatear(texto_aviso, 128, "No se puede abrir %s: %s.", d)
+            aviso(texto_aviso)
+            devolver
+        fin
         si ya_abierta(ruta, args, 0) <> 0 entonces devolver fin
         si no hay_sitio() entonces
             aviso(motivo_de_tope())
