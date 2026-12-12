@@ -2105,6 +2105,12 @@ módulo Usuario
                 p := puntero(b)
                 p[0] := 0
                 carpeta_de_trabajo(actual.uid, p, c)
+                ; la del usuario implícito (HISPA.INI, aún sin contraseña) no
+                ; la hace nadie (\USUARIOS es del núcleo): se hace aquí, si es suya
+                si hay_cuentas y actual.uid <> 0 y longitud(p) > 10 y longitud(p) < 24 y dueño_de_carpeta(p + 10) = actual.uid entonces
+                    crear_carpeta(del_sistema, "\\USUARIOS")
+                    crear_carpeta(del_sistema, p)
+                fin
                 devolver longitud(p)
             caso 8:
                 ; (AUDITORÍA 0.8.25, B4) ¿está en el modo administrador (pedido y

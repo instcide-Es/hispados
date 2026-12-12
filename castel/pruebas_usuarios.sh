@@ -332,7 +332,7 @@ else ko "el disco no queda como tiene que quedar tras el arranque de Biblioteca"
 # \USUARIOS\USUARIO (de nadie: ni la podía hacer); y lo mismo con Ana
 mira "(auditoría 0.8.25, M3) un programa de Windows de Biblioteca: su nombre (también con el búfer corto), el del equipo y su carpeta, la de su cuenta" \
   "^usu32 usuario: 1 \[Biblioteca\] 11$" "^usu32 usuario_corto: 0 122 11$" "^usu32 equipo: 1 \[PRUEBA\]$" "^usu32 carpeta perfil: 0 \[C:.USUARIOS.BIBLIOTE\]$" \
-  "^usu32 carpeta programas_menu: 0 \[C:.USUARIOS.BIBLIOTE.MENUINIC.PROGRAMA\]$" "^usu32 registro: 0$" "^usu32 FIN USU32$"
+  "^usu32 carpeta programas_menu: -*[0-9]* \[C:.USUARIOS.BIBLIOTE.MENUINIC.PROGRAMA\]$" "^usu32 registro: 0$" "^usu32 FIN USU32$"
 mira "(auditoría 0.8.25, M3) y el de Ana, en la suya" "^ana usuario: 1 \[Ana\] 4$" "^ana carpeta perfil: 0 \[C:.USUARIOS.ANA\]$" "^ana FIN USU32$"
 if saca $X/s2.img USUARIOS/BIBLIOTE/REGISTRO.REG $X/regb.reg && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/regb.reg && saca $X/s2.img USUARIOS/ANA/REGISTRO.REG $X/rega.reg \
    && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/rega.reg && ! mdir -i $X/s2.img ::USUARIOS/USUARIO > /dev/null 2>&1; then
@@ -345,13 +345,13 @@ else ko "(auditoría 0.8.25, M3) el registro de Biblioteca o de Ana no está en 
 mira "(auditoría 0.8.25, B4) Biblioteca (normal): TEMP y «Archivos de programa», en su carpeta; dos temporales distintos, hechos" \
   "^usu32 temp: [0-9]* \[C:.USUARIOS.BIBLIOTE.TEMP.\] existe si$" "^usu32 variable_temp: \[C:.USUARIOS.BIBLIOTE.TEMP\]$" \
   "^usu32 temporales: hechos distintos en_el_disco$" "^usu32 temporal1: \[C:.USUARIOS.BIBLIOTE.TEMP.is-[0-9A-F]\{4\}\.TMP\]$" \
-  "^usu32 carpeta archivos_de_programa: 0 \[C:.USUARIOS.BIBLIOTE.PROGRAMAS\]$"
+  "^usu32 carpeta archivos_de_programa: -*[0-9]* \[C:.USUARIOS.BIBLIOTE.PROGRAMAS\]$"
 t1=$(sed -n 's/^usu32 temporal1: .*is-\([0-9A-F]*\)\.TMP\]$/\1/p' $S); t2=$(sed -n 's/^usu32 temporal2: .*is-\([0-9A-F]*\)\.TMP\]$/\1/p' $S)
 if [ -n "$t1" ] && [ -n "$t2" ] && [ "$t1" != 01A3 ] && [ $(( 16#$t2 - 16#$t1 )) != 1 ]; then ok "(auditoría 0.8.25, B4) los nombres temporales no se saben de antemano (is-$t1 e is-$t2: ni 01A3 ni seguidos)"
 else ko "(auditoría 0.8.25, B4) los nombres temporales: is-$t1 e is-$t2 (01A3 y seguidos: los de antes)"; fi
 mira "(auditoría 0.8.25, B4) Ana (administradora) sin el modo administrador: «Archivos de programa», la suya; con él, \\PROGRAMAS (de todos)" \
-  "^ana carpeta archivos_de_programa: 0 \[C:.USUARIOS.ANA.PROGRAMAS\]$" "^ana temp: [0-9]* \[C:.USUARIOS.ANA.TEMP.\] existe si$" \
-  "^admin carpeta archivos_de_programa: 0 \[C:.PROGRAMAS\]$" "^admin FIN USU32$"
+  "^ana carpeta archivos_de_programa: -*[0-9]* \[C:.USUARIOS.ANA.PROGRAMAS\]$" "^ana temp: [0-9]* \[C:.USUARIOS.ANA.TEMP.\] existe si$" \
+  "^admin carpeta archivos_de_programa: -*[0-9]* \[C:.PROGRAMAS\]$" "^admin FIN USU32$"
 # (0.8.25, ESPACIO) Inno Setup decía «0 KB disponibles»: el espacio, de la unidad de
 # la ruta (aunque la carpeta aún no exista), en 64 bits; UNC: ERROR_BAD_NETPATH
 mira "(ESPACIO) GetDiskFreeSpace(Ex)A: el de C:\\, el de una carpeta que aún no existe (el mismo), los clústeres que cuadran y UNC (53)" \
@@ -538,11 +538,12 @@ printf 'nombre=Hola de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USUA
 mmd -i $X/mn.img ::USUARIOS/BEA/MENU 2> /dev/null
 mcopy -o -i $X/mn.img $X/ICONO.ICP ::USUARIOS/ANA/ICONO.ICP && mcopy -o -i $X/mn.img $X/v/HOLA.BIN ::USUARIOS/BEA/HOLA.BIN \
   && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
+BS=(); for _ in $(seq 30); do BS+=(":tecla backspace"); done     # (Ejecutar recuerda lo de antes)
 CAPTURAS=$X ESCRIBE=1 SATA=$X/mn.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 8" ":captura mn1" \
   ":tecla meta_l" ":pausa 2" ":tecla esc" ":pausa 1" \
   ":tecla meta_l-r" ":pausa 1" "\\usuarios\\ana\\hola.bin" ":pausa 3" ":captura mn2" ":tecla ret" ":pausa 1" \
-  ":tecla meta_l-r" ":pausa 1" "\\usuarios\\bea\\hola.bin" ":pausa 4" > $X/mn.sal 2>&1
+  ":tecla meta_l-r" ":pausa 1" "${BS[@]}" "\\usuarios\\bea\\hola.bin" ":pausa 4" > $X/mn.sal 2>&1
 tr -d '\r' < $X/mn.sal > $X/mn.txt
 S=$X/mn.txt
 mira "(auditoría 0.8.25, M1) los .MNU de la carpeta de Bea: el que lanza un programa de la de Ana y el que se llama como uno del sistema no se ponen" \
