@@ -335,7 +335,9 @@ static u32 be32(const u8 *p) { return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p
 static int cara_ttf(const u8 *f, u32 tam, u32 o, char *d, u32 cabe)
 {
 	u32 nt, k, nm = 0, nl = 0;
-	if (o + 12 > tam)
+	/* (AUDITORÍA 0.8.25) todo restando: el desplazamiento de una cara de un
+	 * .TTC (0xFFFFFFF8) daba la vuelta en «o + 12» y se leía fuera */
+	if (o > tam || tam - o < 12)
 		return 0;
 	nt = be16(f + o + 4);
 	for (k = 0; k < nt && o + 12 + 16 * k + 16 <= tam; k++)
@@ -343,7 +345,7 @@ static int cara_ttf(const u8 *f, u32 tam, u32 o, char *d, u32 cabe)
 			nm = be32(f + o + 12 + 16 * k + 8);
 			nl = be32(f + o + 12 + 16 * k + 12);
 		}
-	if (!nm || nm + 6 > tam || nm + nl > tam)
+	if (!nm || nm > tam || tam - nm < 6 || nl > tam - nm)
 		return 0;
 	{
 		u32 cuantos = be16(f + nm + 2), base = nm + be16(f + nm + 4), mejor = 0xFFFFFFFF, puntos = 0;
@@ -364,9 +366,10 @@ static int cara_ttf(const u8 *f, u32 tam, u32 o, char *d, u32 cabe)
 		{
 			const u8 *r = f + nm + 6 + 12 * mejor;
 			u32 l = be16(r + 8), off = base + be16(r + 10), j, o2 = 0;
-			if (off + l > tam)
+			if (off > tam || l > tam - off)
 				return 0;
-			for (j = 0; j < l && o2 + 1 < cabe; j += be16(r) == 3 ? 2 : 1)
+			/* (en UTF-16, de dos en dos: con un largo impar se leía uno más) */
+			for (j = 0; (be16(r) == 3 ? j + 1 < l : j < l) && o2 + 1 < cabe; j += be16(r) == 3 ? 2 : 1)
 				d[o2++] = be16(r) == 3 ? (char)de_uni(be16(f + off + j)) : (char)f[off + j];
 			d[o2] = 0;
 			return o2 > 0;
@@ -399,10 +402,12 @@ static u32 caras_de(const char *ruta, char caras[][32], u32 caben)
 		for (k = 0; k < nf && k < caben && 12 + 4 * k + 4 <= tam; k++)
 			if (cara_ttf(f, tam, be32(f + 12 + 4 * k), caras[n], 32))
 				n++;
-	} else if (f[0] == 'M' && f[1] == 'Z') {
-		/* un .FON (NE con letras de mapa de bits): la cara, de su FONTDIR (o su nombre) */
+	} else if (f[0] == 'M' && f[1] == 'Z' && tam >= 0x40) {
+		/* un .FON (NE con letras de mapa de bits): la cara, de su FONTDIR (o su nombre).
+		 * (AUDITORÍA 0.8.25) Con 0x40 octetos al menos (un «MZ» de 12 leía
+		 * f + 0x3C fuera), y restando */
 		u32 ne = *(u32 *)(f + 0x3C);
-		if (ne + 2 < tam && f[ne] == 'N' && f[ne + 1] == 'E') {
+		if (ne < tam && tam - ne > 2 && f[ne] == 'N' && f[ne + 1] == 'E') {
 			const char *b = strrchr(ruta, '\\');
 			u32 k;
 			copia_n(caras[0], b ? b + 1 : ruta, 32);

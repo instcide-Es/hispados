@@ -15,7 +15,7 @@ RAIZ=$(readlink -f "$W/../../..")
 O=$(readlink -f "${1:?uso: prueba.sh CARPETA [ARNÉS...]}")
 shift
 mkdir -p "$O"
-ARNESES=${*:-ver lnk uni sa}
+ARNESES=${*:-ver lnk uni sa ttc}
 export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1
 CF="-m32 -g -O1 -fno-builtin -fno-strict-aliasing -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -w -I$W -I$RAIZ/w32/dx"
 LF="-Wl,--unresolved-symbols=ignore-all"
@@ -30,6 +30,7 @@ sys.path.insert(0, sys.argv[1])
 import rcmini
 open(sys.argv[2], 'wb').write(rcmini.version('1.2.3.4', 'Prueba', 'Producto'))
 " "$RAIZ/tools" "$O/v.bin" && args=("$O/v.bin") ;;
+    ttc) python3 -I "$RAIZ/tests/juegos/haz_ttf.py" "$O/PRUEBA.TTF" && args=("$O/PRUEBA.TTF") ;;
   esac
   if ! gcc $CF "$AQUI/$a.c" -o "$O/$a" $LF > "$O/$a.gcc" 2>&1; then
     echo "MAL $a: no compila: $(grep -m 3 -i error "$O/$a.gcc" | tr '\n' ' ')"
