@@ -19,6 +19,8 @@ u32 WINAPI GetEnvironmentVariableA(const char *, char *, u32);
 
 BOOL WINAPI DeleteFileA(const char *);
 u32 WINAPI GetFileAttributesA(const char *);
+BOOL WINAPI GetDiskFreeSpaceExA(const char *, u64 *, u64 *, u64 *);
+BOOL WINAPI GetDiskFreeSpaceA(const char *, u32 *, u32 *, u32 *, u32 *);
 int main(int argc, char **argv)
 {
 	const char *p = argc > 1 ? argv[1] : "usu32";   /* (lo que va delante de cada línea) */
@@ -52,6 +54,19 @@ int main(int argc, char **argv)
 	printf("%s temporal2: [%s]\n", p, t2);
 	DeleteFileA(b);
 	DeleteFileA(t2);
+	/* (0.8.25) el espacio libre: de la unidad de la ruta, aunque la carpeta aún no exista; UNC, no */
+	{
+		u64 a = 0, to = 0, li = 0, a2 = 0;
+		u32 sp = 0, bp = 0, cl = 0, ct = 0;
+		BOOL e1 = GetDiskFreeSpaceExA("C:\\", &a, &to, &li), e2 = GetDiskFreeSpaceExA("C:\\PROGRAMAS\\NO\\EXISTE\\AUN", &a2, 0, 0), e3;
+		printf("%s espacio: %d %s %s | carpeta_nueva: %d %s\n", p, e1, a > 0 ? "libre" : "SIN_LIBRE", to >= li && to > 0 ? "total_bien" : "TOTAL_MAL", e2, a2 == a ? "igual" : "DISTINTO");
+		e3 = GetDiskFreeSpaceA("C:\\", &sp, &bp, &cl, &ct);
+		{
+			BOOL e4 = GetDiskFreeSpaceExA("\\\\SERVIDOR\\X\\", &a, 0, 0);
+			u32 er = GetLastError();
+			printf("%s espacio_a: %d %u %u %s | unc: %d %u\n", p, e3, sp, bp, (u64)cl * sp * bp == li ? "cuadra" : "NO_CUADRA", e4, er);
+		}
+	}
 	r = RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\Usu32", 0, 0, 0, KEY_ALL_ACCESS, 0, &k, &n);
 	RegSetValueExA(k, "Quien", 0, REG_SZ, (const u8 *)"usu32", 6);
 	RegCloseKey(k);

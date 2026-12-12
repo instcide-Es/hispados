@@ -1121,25 +1121,72 @@ API(u32) GetLogicalDriveStringsA(u32 n, char *d)
 	d[o] = 0;
 	return o;
 }
+/* (0.8.25) El espacio de la unidad de la RUTA (antes, siempre el de la unidad
+ * de trabajo del programa, sin mirar la ruta: el instalador de Inno Setup
+ * lanzado desde el CD veía «0 KB disponibles» en C:). La ruta puede ser
+ * «C:\», una carpeta que aún no existe (la de destino: vale su unidad),
+ * relativa o nula (la de trabajo); una UNC («\\servidor\...»), no hay red de
+ * Windows: ERROR_BAD_NETPATH. Lo de la unidad, de la llamada 43 (el total
+ * y lo libre en K; FAT, exFAT y NTFS); los clústeres, de 1 K (2 sectores de
+ * 512). Si el núcleo aún no ha contado lo libre (0xFFFFFFFF), se le pregunta
+ * otra vez un poco después; si sigue sin saberse, el total (mejor que
+ * decir que no cabe nada) */
+typedef struct { u8 letra, clase, medio, sl; u32 total, libre, sist; char n[41], et[12]; u8 q, rel[2]; } INFO_U;
+void WINAPI Sleep(u32 ms);
+static int espacio_de(const char *r, u64 *total_k, u64 *libre_k)
+{
+	char e[300];
+	INFO_U i;
+	u32 u, intento;
+	char l;
+	if (r && (r[0] == '\\' || r[0] == '/') && (r[1] == '\\' || r[1] == '/')) {
+		pon_error(53);                        /* ERROR_BAD_NETPATH */
+		return 0;
+	}
+	ruta_entera(r && r[0] ? r : ".", e, sizeof e);
+	l = (char)mayus((u8)e[0]);
+	if (l < 'A' || l > 'Z' || e[1] != ':') {
+		pon_error(3);
+		return 0;
+	}
+	for (intento = 0; intento < 20; intento++) {
+		for (u = 0; u < 26; u++) {
+			if (sc(43, u, LIN(&i), 0) != 1)
+				break;
+			if (mayus(i.letra) == (u8)l)
+				break;
+		}
+		if (u >= 26 || mayus(i.letra) != (u8)l) {
+			pon_error(3);                    /* ERROR_PATH_NOT_FOUND: no hay esa unidad */
+			return 0;
+		}
+		if (i.libre != 0xFFFFFFFFu)
+			break;
+		Sleep(50);
+	}
+	*total_k = i.total;
+	*libre_k = i.libre == 0xFFFFFFFFu ? i.total : (i.sl ? 0 : i.libre);
+	return 1;
+}
 API(BOOL) GetDiskFreeSpaceA(const char *r, u32 *spc, u32 *bps, u32 *libres, u32 *total)
 {
-	u32 cl = sys_dato(6), li = sys_dato(7), to = sys_dato(8);
-	(void)r;
-	if (!cl)
-		cl = 4096;
-	if (spc) *spc = cl / 512;
+	u64 t, l;
+	if (!espacio_de(r, &t, &l))
+		return FALSE;
+	if (spc) *spc = 2;                   /* (de 1 K: así cuadra con lo de Ex, octeto a octeto) */
 	if (bps) *bps = 512;
-	if (libres) *libres = li == 0xFFFFFFFF ? 0x10000 : li;
-	if (total) *total = to;
+	if (libres) *libres = (u32)l;
+	if (total) *total = (u32)t;
 	return TRUE;
 }
 API(BOOL) GetDiskFreeSpaceExA(const char *r, u64 *a, u64 *t, u64 *l)
 {
-	u32 spc, bps, li, to;
-	GetDiskFreeSpaceA(r, &spc, &bps, &li, &to);
-	if (a) *a = (u64)li * spc * bps;
-	if (t) *t = (u64)to * spc * bps;
-	if (l) *l = (u64)li * spc * bps;
+	u64 tk, lk;
+	if (!espacio_de(r, &tk, &lk))
+		return FALSE;
+	if (a) *a = lk * 1024;
+	if (t) *t = tk * 1024;
+	if (l) *l = lk * 1024;
 	return TRUE;
 }
 API(BOOL) GetVolumeInformationA(const char *r, char *nom, u32 nn, u32 *serie, u32 *largo, u32 *fl, char *sist, u32 ns)

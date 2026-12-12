@@ -352,6 +352,10 @@ else ko "(auditoría 0.8.25, B4) los nombres temporales: is-$t1 e is-$t2 (01A3 y
 mira "(auditoría 0.8.25, B4) Ana (administradora) sin el modo administrador: «Archivos de programa», la suya; con él, \\PROGRAMAS (de todos)" \
   "^ana carpeta archivos_de_programa: 0 \[C:.USUARIOS.ANA.PROGRAMAS\]$" "^ana temp: [0-9]* \[C:.USUARIOS.ANA.TEMP.\] existe si$" \
   "^admin carpeta archivos_de_programa: 0 \[C:.PROGRAMAS\]$" "^admin FIN USU32$"
+# (0.8.25, ESPACIO) Inno Setup decía «0 KB disponibles»: el espacio, de la unidad de
+# la ruta (aunque la carpeta aún no exista), en 64 bits; UNC: ERROR_BAD_NETPATH
+mira "(ESPACIO) GetDiskFreeSpace(Ex)A: el de C:\\, el de una carpeta que aún no existe (el mismo), los clústeres que cuadran y UNC (53)" \
+  "^usu32 espacio: 1 libre total_bien | carpeta_nueva: 1 igual$" "^usu32 espacio_a: 1 2 512 cuadra | unc: 0 53$"
 # (AUDITORÍA 0.8.25, M3) sin cuentas de verdad (HISPA.INI con «Francisco Javier»,
 # sin USUARIOS.TXT): la carpeta de su nombre, la misma para WIN32.BIN que para
 # el núcleo (8 letras: FRANCISC; el menú Inicio la hacía de 9)
