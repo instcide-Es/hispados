@@ -1140,9 +1140,6 @@ módulo Usbhid
                 ; controlador: la reserva, y las pruebas del Administrador de
                 ; dispositivos, que la usan como lo que no tiene controlador)
                 hids[n].tableta := cierto
-                ; (AUDITORÍA 0.8.25) como la táctil: su informe entero (si mide más
-                ; de lo que se pedía, el resto se quedaba sin leer)
-                si hids[n].largo < hids[n].dis.t_largo + 1 entonces hids[n].largo := 64 fin
                 d[0] := a
                 d[1] := hids[n].dis.t_x_máx
                 d[2] := hids[n].dis.t_y_máx
