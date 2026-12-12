@@ -2,7 +2,8 @@
  * un PE (instala.c) en Linux, con ASan y UBSan: el árbol de VS_VERSIONINFO
  * con largos que mienten, el búfer más corto que el recurso, el bloque que
  * no ha llenado GetFileVersionInfoA (el de LockResource) y miles al azar;
- * los directorios de recursos que dan la vuelta (rsrc_busca, rsrc_entrada).
+ * (B5) los directorios de recursos que dan la vuelta (rsrc_busca,
+ * rsrc_entrada) y un .ICO con su imagen más allá del final (ExtractIconA).
  * Se incluye instala.c entero (sus funciones de dentro, static, también);
  * lo de fuera que no se usa aquí lo deja sin resolver el enlazador.
  *   ver BLOQUE.BIN    (el de tools/rcmini.py: «1.2.3.4», «Prueba»)
@@ -12,6 +13,7 @@
 
 int printf(const char *, ...);
 void *malloc(unsigned long);
+void *calloc(unsigned long, unsigned long);
 void free(void *);
 int rand(void);
 void srand(unsigned);
@@ -48,6 +50,27 @@ int stricmp_(const char *a, const char *b)
 	while (*a && (*a | 32) == (*b | 32))
 		a++, b++;
 	return (*a | 32) - (*b | 32);
+}
+
+/* (B5) un .ICO de mentira para ExtractIconA (en memoria) */
+static u8 ico[64];
+static u32 ico_tam, ico_pos;
+u32 WINAPI GetFileAttributesA(const char *n) { (void)n; return 0x20; }
+void a437(char *d, const char *s, u32 cabe) { u32 k; for (k = 0; s[k] && k + 1 < cabe; k++) d[k] = s[k]; d[k] = 0; }
+u32 sys_abrir(const char *n, u32 m) { (void)n; (void)m; ico_pos = 0; return 3; }
+u32 sys_largo(u32 m) { (void)m; return ico_tam; }
+u32 sys_mover(u32 m, i32 c, u32 o) { (void)m; (void)o; ico_pos = (u32)c; return ico_pos; }
+u32 sys_leer(u32 m, void *d, u32 n) { (void)m; if (ico_pos > ico_tam) return 0; if (n > ico_tam - ico_pos) n = ico_tam - ico_pos; memcpy(d, ico + ico_pos, n); ico_pos += n; return n; }
+void sys_cerrar(u32 m) { (void)m; }
+static u32 icono_leido;
+HICON WINAPI CreateIconFromResourceEx(const u8 *p, u32 tam, BOOL i, u32 v, i32 an, i32 al, u32 fl)
+{
+	u32 k, x = 0;
+	(void)i; (void)v; (void)an; (void)al; (void)fl;
+	for (k = 0; k < tam; k++)               /* (lo lee entero: ASan ve si se sale) */
+		x += p[k];
+	icono_leido = x + 1;
+	return (HICON)7;
 }
 
 static int mal;
@@ -138,6 +161,38 @@ int main(int argc, char **argv)
 	dice(VerQueryValueA(x, "\\StringFileInfo\\0C0A04B0\\FileDescription", &val, &vl) && igual(val, "Prueba") && ((u8 *)val < x || (u8 *)val >= x + t),
 		"ver: (M2) el recurso de LockResource (sin sitio detrás): «Prueba», y sin escribir detrás de él");
 	free(x);
+
+	/* 7. (B5) rsrc_busca: el tamaño del dato (0xFFFFFF00) daba la vuelta y daba un puntero */
+	{
+		Rsrc R;
+		u32 tam = 0;
+		u8 *p;
+		R.tam = 0x200; R.raiz = 0; R.rva = 0x1000; R.sec = calloc(1, R.tam);
+		*(u16 *)(R.sec + 14) = 1; *(u32 *)(R.sec + 16) = 3; *(u32 *)(R.sec + 20) = 0x80000020;
+		*(u16 *)(R.sec + 0x20 + 14) = 1; *(u32 *)(R.sec + 0x30) = 1; *(u32 *)(R.sec + 0x34) = 0x80000040;
+		*(u16 *)(R.sec + 0x40 + 14) = 1; *(u32 *)(R.sec + 0x50) = 0x409; *(u32 *)(R.sec + 0x54) = 0x60;
+		*(u32 *)(R.sec + 0x60) = 0x1000 + 0x100; *(u32 *)(R.sec + 0x64) = 0xFFFFFF00u;
+		p = rsrc_busca(&R, 3, 1, 0, 0, &tam);
+		dice(!p, "ver: (B5) rsrc_busca, un dato de 0xFFFFFF00 octetos en 0x100 de una sección de 0x200: nulo (antes, un puntero con ese tamaño)");
+		*(u32 *)(R.sec + 0x64) = 0x100;
+		p = rsrc_busca(&R, 3, 1, 0, 0, &tam);
+		dice(p == R.sec + 0x100 && tam == 0x100, "ver: (B5) y el mismo con 0x100 octetos (cabe justo): sí");
+		*(u32 *)(R.sec + 0x54) = 0x1F8;  /* la entrada del dato, a 8 del final (le faltan 8) */
+		dice(!rsrc_busca(&R, 3, 1, 0, 0, &tam), "ver: (B5) la entrada del dato a 8 octetos del final: nulo");
+		/* rsrc_entrada con la raíz en 0xFFFFFFF0 («dir + 16» daba 0) */
+		R.raiz = 0xFFFFFFF0u;
+		dice(!rsrc_entrada(&R, R.raiz, 3, 0, 0) && !rsrc_cuantos(&R, 3), "ver: (B5) rsrc_entrada y rsrc_cuantos con la raíz en 0xFFFFFFF0: nada (antes, leía fuera)");
+		free(R.sec);
+	}
+	/* 8. (B5) ExtractIconA de un .ICO con la imagen en 0xFFFFFFF0 (con 0x20 de largo, la suma daba la vuelta) */
+	memset(ico, 0, sizeof ico);
+	*(u16 *)(ico + 2) = 1; *(u16 *)(ico + 4) = 1;
+	*(u32 *)(ico + 6 + 8) = 0x20; *(u32 *)(ico + 6 + 12) = 0xFFFFFFF0u;
+	ico_tam = 40;
+	icono_leido = 0;
+	dice(ExtractIconA(0, "C:\\X.ICO", 0) == 0 && !icono_leido, "ver: (B5) ExtractIconA, un .ICO con su imagen en 0xFFFFFFF0: ninguno (antes, leía fuera)");
+	*(u32 *)(ico + 6 + 8) = 18; *(u32 *)(ico + 6 + 12) = 22;
+	dice(ExtractIconA(0, "C:\\X.ICO", 0) == (HICON)7 && icono_leido, "ver: (B5) y con la imagen dentro (22 + 18 = 40): sí");
 
 	/* 6. al azar: 30.000 bloques con octetos cambiados (largos, tipos, claves) */
 	srand(25);

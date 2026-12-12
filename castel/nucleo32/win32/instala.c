@@ -592,7 +592,7 @@ static int rsrc_abre(const char *ruta, Rsrc *R, u32 *error)
 		if (!leer_en(fd, pe + 24 + opt + 40 * k, x, 40))
 			break;
 		va = *(u32 *)(x + 12); vt = *(u32 *)(x + 8); rt = *(u32 *)(x + 16); rp = *(u32 *)(x + 20);
-		if (rva_rsrc >= va && rva_rsrc < va + (vt > rt ? vt : rt)) {
+		if (rva_rsrc >= va && rva_rsrc - va < (vt > rt ? vt : rt)) {      /* (AUDITORÍA 0.8.25, B5) restando */
 			if (!rt || rt > (64u << 20) || !(R->sec = m_pedir(rt)) || !leer_en(fd, rp, R->sec, rt)) {
 				m_soltar(R->sec);
 				R->sec = 0;
@@ -601,6 +601,12 @@ static int rsrc_abre(const char *ruta, Rsrc *R, u32 *error)
 			R->tam = rt;
 			R->rva = va;
 			R->raiz = rva_rsrc - va;
+			/* (AUDITORÍA 0.8.25, B5) la raíz, dentro de lo leído (con un
+			 * VirtualSize mayor que lo que hay en el archivo, se salía) */
+			if (R->raiz >= R->tam) {
+				m_soltar(R->sec);
+				R->sec = 0;
+			}
 			break;
 		}
 	}
@@ -613,7 +619,8 @@ static u32 rsrc_entrada(Rsrc *R, u32 dir, u32 id, int por_n, u32 n)
 {
 	u16 nn, ni;
 	u32 j, e = dir + 16;
-	if (dir + 16 > R->tam)
+	/* (AUDITORÍA 0.8.25, B5) restando: «dir + 16» daba la vuelta (0xFFFFFFF0) */
+	if (dir > R->tam || R->tam - dir < 16)
 		return 0;
 	nn = *(u16 *)(R->sec + dir + 12);
 	ni = *(u16 *)(R->sec + dir + 14);
@@ -637,11 +644,13 @@ static u8 *rsrc_busca(Rsrc *R, u32 tipo, u32 id, int por_n, u32 n, u32 *tam)
 	if (!e || (e & 0x80000000u))
 		return 0;
 	d = R->raiz + e;
-	if (d + 16 > R->tam)
+	/* (AUDITORÍA 0.8.25, B5) restando: las sumas daban la vuelta (un tamaño
+	 * de 0xFFFFFF00 pasaba y daba un puntero con ese tamaño) */
+	if (d < R->raiz || d > R->tam || R->tam - d < 16)
 		return 0;
 	rva = *(u32 *)(R->sec + d);
 	t = *(u32 *)(R->sec + d + 4);
-	if (rva < R->rva || rva - R->rva + t > R->tam)
+	if (rva < R->rva || rva - R->rva > R->tam || t > R->tam - (rva - R->rva))
 		return 0;
 	*tam = t;
 	return R->sec + rva - R->rva;
@@ -653,7 +662,7 @@ static u32 rsrc_cuantos(Rsrc *R, u32 tipo)
 	if (!e || !(e & 0x80000000u))
 		return 0;
 	d = R->raiz + (e & 0x7FFFFFFF);
-	if (d + 16 > R->tam)
+	if (d < R->raiz || d > R->tam || R->tam - d < 16)      /* (AUDITORÍA 0.8.25, B5) restando */
 		return 0;
 	return (u32)*(u16 *)(R->sec + d + 12) + *(u16 *)(R->sec + d + 14);
 }
@@ -1596,7 +1605,7 @@ API(HICON) ExtractIconA(HINSTANCE i, const char *f, u32 n)
 		b = tam > 22 && tam < (1u << 20) ? m_pedir(tam) : 0;
 		if (b && leer_en(fd, 0, b, tam) && *(u16 *)(b + 2) == 1) {
 			u32 bt = *(u32 *)(b + 6 + 8), bo = *(u32 *)(b + 6 + 12);
-			if (bo + bt <= tam)
+			if (bo <= tam && bt <= tam - bo)      /* (AUDITORÍA 0.8.25, B5) restando: «bo + bt» daba la vuelta */
 				h = CreateIconFromResourceEx(b + bo, bt, TRUE, 0x30000, 32, 32, 0);
 		}
 		m_soltar(b);
