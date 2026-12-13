@@ -504,6 +504,14 @@ módulo Permisos
         ; (USUARIOS) \USUARIOS y las carpetas de cada uno
         si Cuentas.hay_cuentas y empieza_por(forma, "\\USUARIOS") y (forma[9] = 0 o forma[9] = '\\') entonces
             si forma[9] = 0 o forma[10] = 0 entonces devolver USUARIOS_RAÍZ fin
+            ; (AUDITORÍA 0.8.26) \USUARIOS\EQUIPO.REG, la HKEY_LOCAL_MACHINE de los
+            ; programas de Windows (registro.c): la lee cualquiera y la escribe
+            ; solo el modo administrador. Antes era «la carpeta EQUIPO.REG», de
+            ; nadie: ni se leía (sin los valores que deja un instalador)
+            si iguales(dirección(forma[9]), "\\EQUIPO.REG") entonces
+                escriben := NADIE
+                devolver PROTEGIDA
+            fin
             i := 10
             mientras forma[i] <> 0 y forma[i] <> '\\' hacer i := i + 1 fin
             secreto := iguales(dirección(forma[i]), "\\AJUSTES\\AUTORIZA.TXT")

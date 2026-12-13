@@ -7,7 +7,14 @@
  *                       diagnostico.c, la del registro de WIN32)
  *   HKEY_LOCAL_MACHINE  \USUARIOS\EQUIPO.REG (de todos los usuarios), con
  *                       unos valores de fábrica debajo (los de un Windows
- *                       98 con DirectX 7: los miran algunos instaladores)
+ *                       98 con DirectX 7: los miran algunos instaladores).
+ *                       (AUDITORÍA 0.8.26) La lee cualquiera y la escribe
+ *                       solo el modo administrador (permisos.cas); sin él,
+ *                       lo que un programa cambia en HKLM se guarda en
+ *                       \USUARIOS\<usuario>\EQUIPO.REG (solo lo cambiado, y
+ *                       se lee encima de la de todos), como el «VirtualStore»
+ *                       de Windows: antes se decía que sí, se perdía al
+ *                       salir y cada RegCloseKey lo volvía a intentar
  *   HKEY_CLASSES_ROOT   es HKLM\Software\Classes; HKEY_USERS\.DEFAULT, HKCU
  * Los archivos son de texto, como los .REG de REGEDIT4 (se pueden mirar y
  * cambiar con el Bloc de notas), con las letras del sistema.
@@ -30,10 +37,14 @@
 #define E_MAS 234
 #define E_NOMAS 259
 
-typedef struct Valor { char nombre[80]; u32 tipo, tam; u8 *datos; struct Valor *sig; } Valor;
-typedef struct Clave { char nombre[80]; struct Clave *padre, *hijos, *sig; Valor *valores; int borrada; int colmena; } Clave;
+/* (AUDITORÍA 0.8.26) «tocado»/«tocada»: cambiado por este usuario sin el modo
+ * administrador (va a su EQUIPO.REG) */
+typedef struct Valor { char nombre[80]; u32 tipo, tam; u8 *datos; struct Valor *sig; int tocado; } Valor;
+typedef struct Clave { char nombre[80]; struct Clave *padre, *hijos, *sig; Valor *valores; int borrada; int colmena; int tocada; } Clave;
 static Clave *raiz_cu, *raiz_lm, *raiz_vacia;
 static int cargado, sucia[2];
+static int lm_admin;      /* ¿se puede escribir la HKLM de todos? (modo administrador, o sin cuentas) */
+static int marcar;        /* lo que se cambie ahora, «tocado» */
 extern char carpeta_usuario[128];
 void diag_apunta(const char *f, ...);
 extern char letra_sistema;
@@ -85,6 +96,7 @@ static Clave *nueva_clave(Clave *padre, const char *n, u32 largo)
 	memcpy(c->nombre, n, largo);
 	c->nombre[largo] = 0;
 	c->padre = padre;
+	c->tocada = marcar;
 	if (padre) {
 		/* en orden (sin mirar mayúsculas), como las enseña Windows */
 		Clave **p = &padre->hijos;
@@ -173,6 +185,8 @@ static int pon_valor(Clave *c, const char *n, u32 tipo, const u8 *d, u32 tam)
 	v->tipo = tipo;
 	v->datos = nuevo;
 	v->tam = t2;
+	if (marcar)
+		v->tocado = 1;
 	return 1;
 }
 
@@ -181,6 +195,8 @@ static void ruta_de(int colmena, char *d, u32 cabe)
 {
 	if (colmena == 0)
 		fmt(d, cabe, "%sREGISTRO.REG", carpeta_usuario);
+	else if (colmena == 2)
+		fmt(d, cabe, "%sEQUIPO.REG", carpeta_usuario);   /* (AUDITORÍA 0.8.26) lo de HKLM de este usuario */
 	else
 		fmt(d, cabe, "%c:\\USUARIOS\\EQUIPO.REG", letra_sistema ? letra_sistema : 'C');
 }
@@ -282,7 +298,7 @@ static void lee_archivo(int colmena)
 	char *t, *l;
 	Clave *c = 0;
 	ruta_de(colmena, r, sizeof r);
-	if (colmena == 0 && !carpeta_usuario[0])
+	if (colmena != 1 && !carpeta_usuario[0])
 		return;
 	a437(r4, r, sizeof r4);
 	m = sys_abrir(r4, 0);
@@ -377,19 +393,30 @@ static void sale_texto(const char *s)
 	}
 	sale("\"");
 }
-static void escribe_clave(Clave *c, char *ruta, u32 largo)
+/* (AUDITORÍA 0.8.26) con «solo»: solo lo tocado (el EQUIPO.REG del usuario) */
+static int con_tocado(Clave *c)
+{
+	Valor *v;
+	for (v = c->valores; v; v = v->sig)
+		if (v->tocado)
+			return 1;
+	return 0;
+}
+static void escribe_clave(Clave *c, char *ruta, u32 largo, int solo)
 {
 	Clave *h;
 	Valor *v;
 	u32 k;
 	if (c->borrada)
 		return;
-	if (c->valores || !c->hijos) {
+	if (solo ? (c->tocada && !c->hijos) || con_tocado(c) : c->valores || !c->hijos) {
 		sale("\r\n[");
 		sale(ruta);
 		sale("]\r\n");
 		for (v = c->valores; v; v = v->sig) {
 			char t[16];
+			if (solo && !v->tocado)
+				continue;
 			if (v->nombre[0])
 				sale_texto(v->nombre);
 			else
@@ -423,21 +450,36 @@ static void escribe_clave(Clave *c, char *ruta, u32 largo)
 			continue;
 		ruta[largo] = '\\';
 		memcpy(ruta + largo + 1, h->nombre, n + 1);
-		escribe_clave(h, ruta, largo + 1 + n);
+		escribe_clave(h, ruta, largo + 1 + n, solo);
 		ruta[largo] = 0;
 	}
 }
 static void guarda(int colmena)
 {
+	static int avisado[2], dicho_lm;
 	char r[160], r4[160], ruta[600];
 	Clave *raiz = colmena ? raiz_lm : raiz_cu;
+	int solo = colmena == 1 && !lm_admin;    /* (AUDITORÍA 0.8.26) a la suya, lo tocado */
 	if (!sucia[colmena] || (colmena == 0 && !carpeta_usuario[0]))
 		return;
-	ruta_de(colmena, r, sizeof r);
+	if (solo && !carpeta_usuario[0]) {
+		sucia[colmena] = 0;                  /* (sin carpeta: queda en memoria) */
+		return;
+	}
+	ruta_de(solo ? 2 : colmena, r, sizeof r);
+	if (solo && !dicho_lm) {
+		dicho_lm = 1;
+		diag_apunta("registro: HKEY_LOCAL_MACHINE solo se escribe en el modo administrador; lo cambiado se guarda en %s", r);
+	}
 	a437(r4, r, sizeof r4);
 	em = sys_abrir(r4, 2);
 	if (ES_ERROR(em)) {
-		diag_apunta("registro: no se puede guardar %s (error %x)", r, em);
+		/* (AUDITORÍA 0.8.26) una vez, no en cada RegCloseKey: queda en memoria */
+		if (!avisado[colmena]) {
+			avisado[colmena] = 1;
+			diag_apunta("registro: no se puede guardar %s (error %x); lo cambiado queda solo mientras dure el programa", r, em);
+		}
+		sucia[colmena] = 0;
 		return;
 	}
 	ebuf = m_pedir(8192);
@@ -454,7 +496,7 @@ static void guarda(int colmena)
 			u32 n = strlen(ruta);
 			ruta[n] = '\\';
 			strcpy(ruta + n + 1, h->nombre);
-			escribe_clave(h, ruta, strlen(ruta));
+			escribe_clave(h, ruta, strlen(ruta), solo);
 			ruta[n] = 0;
 		}
 	}
@@ -520,8 +562,18 @@ static void carga(void)
 	raiz_vacia->colmena = 2;
 	de_fabrica();
 	lee_archivo(1);
+	/* (AUDITORÍA 0.8.26) ¿la HKLM de todos se puede escribir? En el modo
+	 * administrador (la 200, 8) o sin cuentas (la 200, 0: 0). Si no, encima,
+	 * lo de este usuario (su EQUIPO.REG), que sigue siendo suyo */
+	lm_admin = sc(200, 0, 0, 0) == 0 || sc(200, 8, 0, 0) == 1;
+	if (!lm_admin) {
+		marcar = 1;
+		lee_archivo(2);
+		marcar = 0;
+	}
 	lee_archivo(0);
 	pon_programas();                    /* (AUDITORÍA 0.8.25, B4) */
+	marcar = !lm_admin;
 	sucia[0] = sucia[1] = 0;
 }
 static void ensucia(Clave *c) { if (c && c->colmena < 2) sucia[c->colmena] = 1; }

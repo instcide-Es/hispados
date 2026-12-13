@@ -374,6 +374,18 @@ else ko "(auditoría 0.8.25, B4) los nombres temporales: is-$t1 e is-$t2 (01A3 y
 mira "(auditoría 0.8.25, B4) Ana (administradora) sin el modo administrador: «Archivos de programa», la suya; con él, \\PROGRAMAS (de todos)" \
   "^ana carpeta archivos_de_programa: -*[0-9]* \[C:.USUARIOS.ANA.PROGRAMAS\]$" "^ana temp: [0-9]* \[C:.USUARIOS.ANA.TEMP.\] existe si$" \
   "^admin carpeta archivos_de_programa: -*[0-9]* \[C:.PROGRAMAS\]$" "^admin FIN USU32$"
+# (AUDITORÍA 0.8.26) HKEY_LOCAL_MACHINE (\USUARIOS\EQUIPO.REG): sin el modo
+# administrador ni se leía (era «la carpeta EQUIPO.REG», de nadie) y lo
+# escrito se perdía, con una línea en WIN32.LOG por cada RegCloseKey. Ahora
+# la lee cualquiera, la escribe el modo administrador y lo de cada uno va a
+# su \USUARIOS\<él>\EQUIPO.REG (como el VirtualStore de Windows)
+mira "(auditoría 0.8.26) HKLM: Biblioteca y Ana (sin el modo administrador) y Ana con él la cambian (sin un «no se puede guardar»)" \
+  "^usu32 hklm_pon: 0$" "^ana hklm_pon: 0$" "^admin hklm_pon: 0$" "registro: HKEY_LOCAL_MACHINE solo se escribe en el modo administrador; lo cambiado se guarda en C:.USUARIOS.BIBLIOTE.EQUIPO.REG"
+n=$(grep -c "registro: no se puede guardar" $S)
+if saca $X/s2.img USUARIOS/EQUIPO.REG $X/eq.reg && grep -q '^"admin"="admin"' $X/eq.reg && ! grep -q '"usu32"\|"ana"' $X/eq.reg \
+   && saca $X/s2.img USUARIOS/BIBLIOTE/EQUIPO.REG $X/eqb.reg && grep -q '^"usu32"="usu32"' $X/eqb.reg && ! grep -q '"admin"\|DirectX\|ProgramFilesDir' $X/eqb.reg && [ "$n" = 0 ]; then
+  ok "(auditoría 0.8.26) desde fuera: lo del modo administrador en \\USUARIOS\\EQUIPO.REG (de todos); lo de Biblioteca, solo lo suyo, en su EQUIPO.REG; ni un «no se puede guardar»"
+else ko "(auditoría 0.8.26) HKLM en el disco: EQUIPO.REG: $(grep -c . $X/eq.reg 2> /dev/null) líneas, $(grep '"admin"\|"usu32"' $X/eq.reg 2> /dev/null | tr '\n' ' '); el de Biblioteca: $(grep '"admin"\|"usu32"\|ProgramFiles' $X/eqb.reg 2> /dev/null | tr '\n' ' '); «no se puede guardar»: $n"; fi
 # (0.8.25, ESPACIO) Inno Setup decía «0 KB disponibles»: el espacio, de la unidad de
 # la ruta (aunque la carpeta aún no exista), en 64 bits; UNC: ERROR_BAD_NETPATH
 mira "(ESPACIO) GetDiskFreeSpace(Ex)A: el de C:\\, el de una carpeta que aún no existe (el mismo), los clústeres que cuadran y UNC (53)" \
@@ -394,8 +406,11 @@ S=$X/t2.txt
 # otro arranque del mismo disco (con la misma semilla que tendrá el de SSH: el
 # azar no debe salir igual aunque AZAR.SEM sea la misma)
 cp $X/s2.img $X/s3.img
-ESCRIBE=1 SATA=$X/s3.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" > $X/t3.sal 2>&1
+ESCRIBE=1 SATA=$X/s3.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32 tres" ":pausa 8" > $X/t3.sal 2>&1
 local sal3; sal3=$(tr -d '\r' < $X/t3.sal | sed -n 's/^espia: azar //p')
+if tr -d '\r' < $X/t3.sal | grep -q '^tres hklm_admin: \[admin\]$' && tr -d '\r' < $X/t3.sal | grep -q '^tres hklm_pon: 0$'; then
+  ok "(auditoría 0.8.26) HKLM: Biblioteca (normal) lee lo que dejó el modo administrador en \\USUARIOS\\EQUIPO.REG (con lo suyo encima)"
+else ko "(auditoría 0.8.26) HKLM: Biblioteca no lee lo del modo administrador: $(tr -d '\r' < $X/t3.sal | grep 'hklm\|EQUIPO.REG' | head -3 | tr '\n' ' ')"; fi
 # (AUDITORÍA P6) al entrar Ana, sus secretos de \HISPA, a su AJUSTES (y fuera
 # de \HISPA), apuntados en MIGRADO.TXT; y la Consola de Ana (sin el sello del
 # Navegador) no lee sus galletas

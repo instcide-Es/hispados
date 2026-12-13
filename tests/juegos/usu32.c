@@ -111,6 +111,23 @@ int main(int argc, char **argv)
 	RegSetValueExA(k, "Quien", 0, REG_SZ, (const u8 *)"usu32", 6);
 	RegCloseKey(k);
 	printf("%s registro: %d\n", p, r);
+	/* (AUDITORÍA 0.8.26) HKLM: la lee cualquiera (lo que dejó el modo
+	 * administrador, «admin»); sin el modo administrador, lo que se cambia va
+	 * a su EQUIPO.REG; con él, al de todos */
+	{
+		char v[64];
+		u32 t = 0, l = sizeof v;
+		v[0] = 0;
+		if (RegOpenKeyExA(HKEY_LOCAL_MACHINE, "Software\\Usu32", 0, KEY_ALL_ACCESS, &k) == 0) {
+			RegQueryValueExA(k, "admin", 0, &t, (u8 *)v, &l);
+			RegCloseKey(k);
+		}
+		printf("%s hklm_admin: [%s]\n", p, v);
+		r = RegCreateKeyExA(HKEY_LOCAL_MACHINE, "Software\\Usu32", 0, 0, 0, KEY_ALL_ACCESS, 0, &k, &n);
+		RegSetValueExA(k, p, 0, REG_SZ, (const u8 *)p, strlen(p) + 1);
+		RegCloseKey(k);
+		printf("%s hklm_pon: %d\n", p, r);
+	}
 	printf("%s FIN USU32\n", p);
 	return 0;
 }
