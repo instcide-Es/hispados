@@ -297,7 +297,7 @@ else ko "falta SERIE.TXT (100), AZAR.SEM o las carpetas de los usuarios"; fi
 # ---- 2. el arranque siguiente: entra sola Biblioteca ----
 cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "usu32 carrera" ":pausa 15" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
   "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "usu32 ana" ":pausa 8" \
   "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "usu32 admin" ":pausa 8" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
@@ -333,6 +333,13 @@ else ko "el disco no queda como tiene que quedar tras el arranque de Biblioteca"
 mira "(auditoría 0.8.25, M3) un programa de Windows de Biblioteca: su nombre (también con el búfer corto), el del equipo y su carpeta, la de su cuenta" \
   "^usu32 usuario: 1 \[Biblioteca\] 11$" "^usu32 usuario_corto: 0 122 11$" "^usu32 equipo: 1 \[PRUEBA\]$" "^usu32 carpeta perfil: 0 \[C:.USUARIOS.BIBLIOTE\]$" \
   "^usu32 carpeta programas_menu: -*[0-9]* \[C:.USUARIOS.BIBLIOTE.MENUINIC.PROGRAMA\]$" "^usu32 registro: 0$" "^usu32 FIN USU32$"
+# (AUDITORÍA 0.8.26, N1) la 200,7 componía la ruta en el búfer del programa y la
+# volvía a leer de allí para mirar el dueño y crear la carpeta: un hilo que la
+# cambia sin parar hacía crear \HISPA\CARRERA (cualquier carpeta de C:)
+mira "(auditoría 0.8.26, N1) la 200,7 desde un hilo mientras otro le cambia el búfer (3000 veces): el núcleo no crea \\HISPA\\CARRERA" \
+  "^carrera: 3000 llamadas (la ultima da [0-9]*); .HISPA.CARRERA no_existe$"
+if ! mdir -i $X/s2.img ::HISPA/CARRERA > /dev/null 2>&1; then ok "(auditoría 0.8.26, N1) y desde fuera: ni rastro de \\HISPA\\CARRERA"
+else ko "(auditoría 0.8.26, N1) el núcleo ha creado \\HISPA\\CARRERA (la carrera de la 200,7)"; fi
 mira "(auditoría 0.8.25, M3) y el de Ana, en la suya" "^ana usuario: 1 \[Ana\] 4$" "^ana carpeta perfil: 0 \[C:.USUARIOS.ANA\]$" "^ana FIN USU32$"
 if saca $X/s2.img USUARIOS/BIBLIOTE/REGISTRO.REG $X/regb.reg && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/regb.reg && saca $X/s2.img USUARIOS/ANA/REGISTRO.REG $X/rega.reg \
    && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/rega.reg && ! mdir -i $X/s2.img ::USUARIOS/USUARIO > /dev/null 2>&1; then

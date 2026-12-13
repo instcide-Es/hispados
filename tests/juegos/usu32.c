@@ -8,6 +8,9 @@
  * nombre largo («Biblioteca»): antes de la 0.8.25, todo iba a
  * \USUARIOS\USUARIO.
  *   USU32 [MARCA]   (MARCA, delante de cada línea; si no, «usu32»)
+ *   USU32 carrera   (AUDITORÍA 0.8.26, N1) la llamada 200,7 desde un hilo
+ *                   mientras otro cambia el búfer a «\HISPA\CARRERA»: el
+ *                   núcleo no debe crear esa carpeta (la del sistema)
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "j.h"
 BOOL WINAPI GetUserNameA(char *, u32 *);
@@ -21,6 +24,41 @@ BOOL WINAPI DeleteFileA(const char *);
 u32 WINAPI GetFileAttributesA(const char *);
 BOOL WINAPI GetDiskFreeSpaceExA(const char *, u64 *, u64 *, u64 *);
 BOOL WINAPI GetDiskFreeSpaceA(const char *, u32 *, u32 *, u32 *, u32 *);
+/* (AUDITORÍA 0.8.26, N1) el búfer que se le da al núcleo en la 200,7 y el
+ * hilo que lo cambia sin parar (los hilos comparten la memoria) */
+#define BASE_W32 0x40000000u
+static volatile char carrera_b[32];
+static volatile int carrera_fin;
+static u32 sc4(u32 n, u32 a, u32 b, u32 c)
+{
+	u32 r;
+	__asm__ volatile("int $0x80" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c) : "memory");
+	return r;
+}
+static u32 WINAPI carrera_hilo(void *x)
+{
+	static const char malo[] = "\\HISPA\\CARRERA";
+	u32 i;
+	(void)x;
+	while (!carrera_fin)
+		for (i = 0; i < sizeof malo; i++)
+			carrera_b[i] = malo[i];
+	return 0;
+}
+static int carrera(void)
+{
+	HANDLE h;
+	u32 i, r = 0;
+	h = CreateThread(0, 0, carrera_hilo, 0, 0, 0);
+	for (i = 0; i < 3000; i++)
+		r = sc4(200, 7, (u32)carrera_b + BASE_W32, sizeof carrera_b);
+	carrera_fin = 1;
+	WaitForSingleObject(h, INFINITE);
+	printf("carrera: 3000 llamadas (la ultima da %u); \\HISPA\\CARRERA %s\n", r,
+	       GetFileAttributesA("C:\\HISPA\\CARRERA") != 0xFFFFFFFFu ? "EXISTE" : "no_existe");
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *p = argc > 1 ? argv[1] : "usu32";   /* (lo que va delante de cada línea) */
@@ -28,6 +66,8 @@ int main(int argc, char **argv)
 	u32 n, r;
 	HKEY k;
 	static const struct { i32 c; const char *q; } carpetas[] = { { 0x28, "perfil" }, { 0x05, "documentos" }, { 0x02, "programas_menu" }, { 0x26, "archivos_de_programa" }, { 0x1A, "appdata" } };
+	if (!strcmp(p, "carrera"))
+		return carrera();
 	n = sizeof b;
 	r = GetUserNameA(b, &n);
 	printf("%s usuario: %d [%s] %u\n", p, r, b, n);

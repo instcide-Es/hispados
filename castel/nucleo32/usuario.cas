@@ -2060,6 +2060,7 @@ módulo Usuario
 
     función atender_usuarios_200(a: nat32, b: nat32, c: nat32): nat32
         variable p: puntero a byte
+        variable r: arreglo [24] de byte
         según nat16(a)
             caso 0:
                 si hay_cuentas entonces devolver n_cuentas() fin
@@ -2101,17 +2102,27 @@ módulo Usuario
                 ; cuentas, la del nombre del usuario (Cuentas.carpeta_de_trabajo).
                 ; Para WIN32.BIN, el Bloc y COMPAT, que la deducían cada uno a su
                 ; manera (WIN32, siempre \USUARIOS\USUARIO). Da su largo
+                ; (AUDITORÍA 0.8.26, N1) la ruta se compone, se comprueba y se
+                ; crea en «r», del núcleo, y solo al final se copia al programa:
+                ; antes se hacía en su búfer y se volvía a leer de allí, y otro
+                ; hilo suyo podía cambiarla entre la comprobación del dueño y
+                ; crear_carpeta (una carpeta vacía en cualquier sitio de C:)
                 si c < 2 o no puede(b, c, cierto) entonces devolver NO_VALE fin
-                p := puntero(b)
-                p[0] := 0
-                carpeta_de_trabajo(actual.uid, p, c)
+                carpeta_de_trabajo(actual.uid, r, 24)
                 ; la del usuario implícito (HISPA.INI, aún sin contraseña) no
-                ; la hace nadie (\USUARIOS es del núcleo): se hace aquí, si es suya
-                si hay_cuentas y actual.uid <> 0 y longitud(p) > 10 y longitud(p) < 24 y dueño_de_carpeta(p + 10) = actual.uid entonces
+                ; la hace nadie (\USUARIOS es del núcleo): se hace aquí, si es
+                ; suya. La visita de la consola remota, nunca
+                si hay_cuentas y actual.uid <> 0 y actual.visita = 0 y longitud(r) > 10 y longitud(r) < 24 y dueño_de_carpeta(dirección(r[10])) = actual.uid entonces
                     crear_carpeta(del_sistema, "\\USUARIOS")
-                    crear_carpeta(del_sistema, p)
+                    crear_carpeta(del_sistema, r)
                 fin
-                devolver longitud(p)
+                ; (si no cabe entera, nada: media ruta sería otra carpeta)
+                p := puntero(b)
+                si no copiar_hasta(p, r, c) entonces
+                    p[0] := 0
+                    devolver 0
+                fin
+                devolver longitud(r)
             caso 8:
                 ; (AUDITORÍA 0.8.25, B4) ¿está en el modo administrador (pedido y
                 ; confirmado; sin cuentas, siempre)? 1 o 0. Para WIN32.BIN: solo
