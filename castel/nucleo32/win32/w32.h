@@ -86,6 +86,8 @@ u32 sys_leer(u32 m, void *d, u32 n);
 u32 sys_escribir_archivo(u32 m, const void *p, u32 n);
 void sys_cerrar(u32 m);
 u32 sys_mover(u32 m, i32 cuanto, u32 origen);
+u32 sys_mover_a(u32 m, u32 pos);	/* (0.8.29) a esa posición desde el principio, también de 2 GB a 4 GB */
+#define POS_TOPE 0xFFFFFFEFu	/* (0.8.29) la última posición de un archivo que lleva el núcleo */
 u32 sys_cortar(u32 m);
 u32 sys_largo(u32 m);
 u32 sys_entrada_larga(u32 m, Entrada *e, char *largo);

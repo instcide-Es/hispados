@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-"""tests/juegos/repack/haz_arc_grande.py SALIDA.ARC [MEGAS] [--lista LISTA.TXT]
+"""tests/juegos/repack/haz_arc_grande.py SALIDA.ARC [MEGAS] [--lista LISTA.TXT] [--relleno MEGAS2]
 
 (REPACK, 0.8.27) Hace un archivo .arc de FreeArc GRANDE para medir lo que
 tarda la unarc.dll de verdad en extraerlo dentro de Hispa-Pentium (la
@@ -21,7 +21,13 @@ El contenido es variado y comprimible (texto, tablas de números, código de
 mentira, bloques repetidos lejos, y un 15 % de azar que no comprime), y
 siempre el mismo para el mismo tamaño (azar con semilla). Escribe además
 LISTA.TXT con «nombre tamaño crc32» de cada archivo, para comprobar lo
-extraído. Python sin nada de fuera (lzma, zlib)."""
+extraído. Python sin nada de fuera (lzma, zlib).
+
+(0.8.29, ARCHIVOS GRANDES) Con --relleno MEGAS2, un cuarto bloque «storing»
+con MEGAS2 megas más (archivos RELLENOnn.BIN de hasta 1 GB, en
+VALVE\\RELLENO), escrito a trozos, sin tenerlo en memoria: para un .arc de
+más de 2 GB (el de Carlos, 2,6 GB) o de más de 4 GB. Lo de dentro sale de un
+mega al azar girado en cada trozo: no comprime, y cada mega es distinto."""
 import lzma, random, struct, sys, zlib
 
 MB = 1 << 20
@@ -167,6 +173,11 @@ def main():
         k = args.index('--lista')
         lista = args[k + 1]
         del args[k:k + 2]
+    relleno = 0
+    if '--relleno' in args:
+        k = args.index('--relleno')
+        relleno = int(args[k + 1])
+        del args[k:k + 2]
     salida = args[0]
     megas = int(args[1]) if len(args) > 1 else 300
     r = random.Random(0x0827 + megas)
@@ -241,6 +252,24 @@ def main():
 
     metodos = ['rep:96mb+delta+lzma:64mb:normal:bt4:32', 'lzma:16mb:normal:bt4:32', 'storing']
     flujos = [flujo1, flujo2, flujo3]
+    nb = 3
+    # (los de --relleno: nombre, carpeta, tamaño, crc; se escriben luego, a trozos)
+    grandes = []
+    if relleno:
+        metodos.append('storing')
+        nb = 4
+        base_r = azar(r, MB)
+        k = 0
+        quedan = relleno
+        while quedan > 0:
+            m = min(quedan, 1024)
+            grandes.append(['RELLENO%02d.BIN' % k, 'VALVE\\RELLENO', m * MB, 0])
+            quedan -= m
+            k += 1
+
+    def trozo_relleno(i):
+        g = (i * 4099) % MB
+        return base_r[g:] + base_r[:g]
 
     with open(salida, 'wb') as f:
         # un bloque de cabecera vacío al principio (el primero de la lista
@@ -251,35 +280,52 @@ def main():
         for fl in flujos:
             pos_datos.append(f.tell())
             f.write(fl)
+        largos = [len(fl) for fl in flujos]
+        if grandes:
+            pos_datos.append(f.tell())
+            i = 0
+            for g in grandes:
+                c = 0
+                for _ in range(g[2] // MB):
+                    t = trozo_relleno(i)
+                    i += 1
+                    c = zlib.crc32(t, c)
+                    f.write(t)
+                g[3] = c & 0xFFFFFFFF
+            largos.append(f.tell() - pos_datos[-1])
         # ---- el directorio ----
-        carpetas = sorted(set(a[1] for a in archivos))
+        carpetas = sorted(set([a[1] for a in archivos] + [g[1] for g in grandes]))
         d = bytearray()
-        d += entero(3)
+        d += entero(nb)
         for b in range(3):
             d += entero(sum(1 for a in archivos if a[3] == b))
+        if grandes:
+            d += entero(len(grandes))
         for m in metodos:
             d += cadena(m)
         pos_dir = f.tell()
-        for b in range(3):
+        for b in range(nb):
             d += entero(pos_dir - pos_datos[b])
-        for fl in flujos:
-            d += entero(len(fl))
+        for t in largos:
+            d += entero(t)
         d += entero(len(carpetas))
         for c in carpetas:
             d += cadena(c)
         orden = sorted(archivos, key=lambda a: a[3])     # (por bloques, en su orden)
-        for a in orden:
+        # (nombre, carpeta, tamaño, crc) de todos, los del relleno al final
+        todos = [(a[0], a[1], len(a[2]), crc(a[2])) for a in orden] + [tuple(g) for g in grandes]
+        for a in todos:
             d += cadena(a[0])
-        for a in orden:
+        for a in todos:
             d += entero(carpetas.index(a[1]))
-        for a in orden:
-            d += entero(len(a[2]))
-        for a in orden:
+        for a in todos:
+            d += entero(a[2])
+        for a in todos:
             d += struct.pack('<I', 1765000000)
-        for a in orden:
+        for a in todos:
             d += b'\0'
-        for a in orden:
-            d += struct.pack('<I', crc(a[2]))
+        for a in todos:
+            d += struct.pack('<I', a[3])
         d = bytes(d)
         f.write(d)
         # ---- el pie: la lista de los bloques de control ----
@@ -297,11 +343,11 @@ def main():
         f.write(ds + struct.pack('<I', crc(ds)))
     if lista:
         with open(lista, 'w') as l:
-            for a in orden:
-                l.write('%s\\%s %d %08x\n' % (a[1], a[0], len(a[2]), crc(a[2])))
+            for a in todos:
+                l.write('%s\\%s %d %08x\n' % (a[1], a[0], a[2], a[3]))
     print('%s: %d archivos, %d MB dentro, %d MB el .arc (%s)' % (
-        salida, len(archivos), sum(len(a[2]) for a in archivos) // MB,
-        (pos_pie + len(p) + len(ds) + 4) // MB, ', '.join('%s %d MB' % (m, len(fl) // MB) for m, fl in zip(metodos, flujos))))
+        salida, len(todos), sum(a[2] for a in todos) // MB,
+        (pos_pie + len(p) + len(ds) + 4) // MB, ', '.join('%s %d MB' % (m, t // MB) for m, t in zip(metodos, largos))))
 
 
 if __name__ == '__main__':

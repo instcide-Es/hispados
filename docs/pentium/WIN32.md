@@ -764,6 +764,81 @@ detrás de ISDone, y otra vez al volver; con la unarc.dll de verdad y con la
 de mentira, que ahora trabaja como ella (un hilo que extrae y el de quien
 llama diciendo los pasos, con dos sucesos).
 
+### Los archivos de más de 2 GB (0.8.29)
+
+Con la 0.8.27, el instalador del Half-Life de Carlos (Inno + ISDone +
+unarc.dll + CLS-LOLZ.DLL, desde el CD D: de VirtualBox) llegaba al 50 % en
+25 minutos y acababa con «Unable to read data! Unarc.dll returned an error
+code: -6 / ERROR: file read operation failed» y, en `WIN32.LOG`,
+`EXCEPCIÓN SIN MANEJADOR 0xc0000005 en UNARC.DLL+0x285a` (EDX = a742ab9eh).
+Sus `.arc` miden 2.740.395 KB, 1.438.937 KB y 2.921 KB: el primero pasa de
+2 GB, y **a742ab9eh = 2.806.164.382 octetos es su tamaño**. La función de
+unarc que falla busca el pie del `.arc` («ArC\1» en los últimos 4 K):
+`_filelengthi64`, y si mide más de 4 K, `_lseeki64(final - 4 K)` y `_read`
+de 4 K a un búfer de la pila. Pero `_filelengthi64` de MSVCRT era
+`return _filelength(fd)` (un `long`): 2,6 GB salían **negativos**
+(-1.488.802.914), unarc tomaba el archivo por pequeño, leía «todo» (2,8 GB)
+en su búfer de 4 K de la pila y fallaba. Toda la cadena iba en 32 bits con
+signo:
+
+- MSVCRT: `_lseeki64` era `_lseek(fd, (long)d, ...)` (la parte alta, tirada),
+  `_filelengthi64`, `_ftelli64`, `_fseeki64`, `fgetpos`/`fsetpos` y
+  `_fstati64`, igual; `_stati64` no miraba la parte alta del tamaño.
+- KERNEL32: `SetFilePointer` daba error 87 con cualquier parte alta distinta
+  de 0 o -1 (y no la ponía al día), `SetFilePointerEx` tiraba la alta,
+  `GetFileSizeEx` no distinguía 0xFFFFFFFF de un error y `ReadFile`/`WriteFile`
+  con OVERLAPPED no miraban `OffsetHigh`.
+- El núcleo lleva las posiciones en 32 bits **sin signo** (hasta 0xFFFFFFEF),
+  pero su llamada 19 (mover) toma el desplazamiento **con signo**: más de 2 GB
+  desde el principio era «antes del principio».
+
+Ahora (`archivos.c`, `sys.c`, `w32/msvcrt.c`): `mueve64` calcula la posición
+en 64 bits desde el principio, desde donde está o desde el final, y la lleva
+al núcleo con `sys_mover_a` (de 2 GB a 4 GB, en dos pasos: 2 GB - 1 desde el
+principio y el resto desde ahí); `SetFilePointer` con su parte alta (y sin
+ella, el desplazamiento con signo, como Windows), `SetFilePointerEx`,
+`GetFileSize[Ex]` sin signo (`GetLastError` = 0 cuando 0xFFFFFFFF es un
+tamaño), OVERLAPPED con `Offset`/`OffsetHigh`; en MSVCRT, `_lseeki64`,
+`_telli64` (nueva), `_filelengthi64`, `_chsize_s` (nueva), `_fseeki64`,
+`_ftelli64`, `fgetpos`/`fsetpos`, `_stati64`, `_fstati64` y
+`_findfirsti64`/`_findnexti64` (nuevas) en 64 bits; las de 32 (`_lseek`,
+`_tell`, `_filelength`, `ftell`, `fseek`) dan -1 y `EINVAL` si no cabe en un
+`long`, como las de Microsoft. Más allá de lo que lleva el núcleo (4 GB menos
+17 octetos), `SetFilePointer` da `INVALID_SET_FILE_POINTER` con el error 87,
+sin mover. (`CopyFileA`, de paso, ya no da por buena una copia cuya lectura
+ha fallado.)
+
+**Un cerrojo por archivo** (AUDITORÍA rel-0827 [5]). Desde la 0.8.27,
+`ReadFile` y `WriteFile` sueltan el cerrojo grande mientras trabaja el disco;
+así, «mover y leer» de un OVERLAPPED ya no iban juntos (dos hilos con el
+mismo HANDLE leían en el sitio del otro), una lectura de más de 256 K (que el
+núcleo hace a trozos) se mezclaba con la de otro hilo, y otro hilo podía
+cerrar el HANDLE a media lectura. Ahora cada objeto de archivo tiene su
+cerrojo (`uso`, un futex sobre las llamadas 184/185): lo toman `ReadFile`,
+`WriteFile`, `SetFilePointer[Ex]` y `CloseHandle`. Las de un mismo HANDLE van
+de una en una; las de HANDLE distintos, a la vez.
+
+**Lo que pedía además el registro de Carlos** (`k32mas.c`, `hilos.c`):
+`IsWow64Process` (FALSE: no es un proceso de 32 bits en un Windows de 64) e
+`IsWow64Process2`, `GetLargePageMinimum` (0), los cerrojos SRW
+(`InitializeSRWLock`, `Acquire`/`Release`/`TryAcquireSRWLock*`), las
+variables de condición (`InitializeConditionVariable`,
+`SleepConditionVariableCS`/`SRW`, `Wake[All]ConditionVariable`: un contador
+que sube con cada Wake; quien duerme espera mientras siga como lo vio antes
+de soltar su cerrojo, así no se pierde un Wake), `InitOnceInitialize` e
+`InitOnceExecuteOnce`, y las de la configuración regional por su nombre
+(`LocaleNameToLCID`, `LCIDToLocaleName`, `LCMapStringEx`, `CompareStringEx`,
+`GetLocaleInfoEx`, `GetUserDefaultLocaleName`, `GetSystemDefaultLocaleName`,
+`IsValidLocaleName`: «es-ES» es 0C0Ah, y unos pocos más).
+
+**Probarlo** (parte 82, `SOLO=grandes`, larga: `castel/pruebas_grandes.sh`):
+`GRANDE.EXE` (`tests/juegos/grande.c`) con un archivo de 2.806.164.382
+octetos (el tamaño del de Carlos) con marcas en 0, justo antes y después de
+2 GB, en 2,5 GB y al final, desde el disco (FAT32), desde un CD del IDE y
+desde uno de SATA; y la unarc.dll de verdad con un `.arc` de más de 2 GB
+(`haz_arc_grande.py --relleno 2700`: un cuarto bloque «storing» escrito a
+trozos), extraído entero desde el CD y desde el disco.
+
 ## Las pruebas
 
 `castel/pruebas.sh`, parte 18 (`SOLO=win32 ./pruebas.sh`; también en `SOLO=32`
@@ -809,6 +884,10 @@ OLE32, DWM) y el juego de mentira `HLANTO` (`tests/juegos/hlanto.py`: un
 vstdlib, tier0, avcodec-53, SDL2, steamclient, su cargador y `BIN\HL2.EXE`—
 con lo que importaban y faltaba): `WIN32 COMPRUEBA C:\JUEGOS\HLANTO` dice
 «está todo».
+
+(ARCHIVOS GRANDES) La parte 82 (`SOLO=grandes` o `GRANDES=1`; larga, gasta
+unos 6 GB de disco en `GRANDES_DIR`): lo de «Los archivos de más de 2 GB»,
+arriba.
 
 (REPACK) La parte 81 (`SOLO=repack`, `castel/pruebas_repack.sh`): REPACK
 (las funciones nuevas una a una y 400 HANDLE a la vez), `REPACK /DLLMAIN`

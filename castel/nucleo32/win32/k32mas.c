@@ -750,3 +750,92 @@ API(u8) SystemFunction036(void *b, u32 n)
 	}
 	return 1;
 }
+
+/* ---------------------------------------------------------------------------
+ *  (0.8.29) Lo de Vista en adelante que pedían un «repack» (CLS-LOLZ.DLL):
+ *  IsWow64Process (no es un proceso de 32 bits en un Windows de 64),
+ *  GetLargePageMinimum (sin páginas grandes) y las de la configuración
+ *  regional por su nombre («es-ES»), sobre las de LCID.
+ * ------------------------------------------------------------------------- */
+/* == KERNEL32 == */
+API(BOOL) IsWow64Process(HANDLE h, BOOL *w) { (void)h; if (!w) { pon_error(998); return FALSE; } *w = FALSE; return TRUE; }
+API(BOOL) IsWow64Process2(HANDLE h, u16 *p, u16 *n) { (void)h; if (p) *p = 0; if (n) *n = 0x014C; return TRUE; }   /* IMAGE_FILE_MACHINE_UNKNOWN / I386 */
+API(u32) GetLargePageMinimum(void) { return 0; }
+static const struct { const char *n; u32 lcid; } locales[] = {
+	{ "es-ES", 0x0C0A }, { "es", 0x0C0A }, { "es-ES_tradnl", 0x040A }, { "ca-ES", 0x0403 }, { "ca", 0x0403 },
+	{ "gl-ES", 0x0456 }, { "eu-ES", 0x042D }, { "en-US", 0x0409 }, { "en", 0x0409 }, { "en-GB", 0x0809 },
+	{ "fr-FR", 0x040C }, { "de-DE", 0x0407 }, { "it-IT", 0x0410 }, { "pt-PT", 0x0816 }, { "pt-BR", 0x0416 },
+	{ "es-MX", 0x080A }, { "es-AR", 0x2C0A }, { "ru-RU", 0x0419 }, { "", 0x007F },
+};
+static int igual_w(const WCHAR *w, const char *a)
+{
+	for (; *w && *a; w++, a++) {
+		u32 x = *w, y = (u8)*a;
+		if (x >= 'A' && x <= 'Z') x += 32;
+		if (y >= 'A' && y <= 'Z') y += 32;
+		if (x != y)
+			return 0;
+	}
+	return *w == 0 && *a == 0;
+}
+/* el LCID de un nombre (NULL: el del usuario; «»: el invariante); 0 si no se conoce */
+static u32 lcid_de(const WCHAR *n)
+{
+	u32 k;
+	if (!n || igual_w(n, "!x-sys-default-locale"))
+		return 0x0C0A;
+	for (k = 0; k < sizeof locales / sizeof locales[0]; k++)
+		if (igual_w(n, locales[k].n))
+			return locales[k].lcid;
+	return 0;
+}
+API(u32) LocaleNameToLCID(const WCHAR *n, u32 fl)
+{
+	u32 r = lcid_de(n);
+	(void)fl;
+	if (!r)
+		pon_error(87);
+	return r;
+}
+API(i32) LCIDToLocaleName(u32 lc, WCHAR *d, i32 cabe, u32 fl)
+{
+	u32 k;
+	const char *n = 0;
+	(void)fl;
+	if (lc == 0x0400 || lc == 0x0800 || lc == 0)
+		lc = 0x0C0A;
+	for (k = 0; k < sizeof locales / sizeof locales[0] && !n; k++)
+		if (locales[k].lcid == lc)
+			n = locales[k].n;
+	if (!n) {
+		pon_error(87);
+		return 0;
+	}
+	if (!cabe)
+		return strlen(n) + 1;
+	if ((i32)strlen(n) + 1 > cabe) {
+		pon_error(122);
+		return 0;
+	}
+	for (k = 0; n[k]; k++)
+		d[k] = (u8)n[k];
+	d[k] = 0;
+	return k + 1;
+}
+API(i32) GetUserDefaultLocaleName(WCHAR *d, i32 cabe) { return LCIDToLocaleName(0x0C0A, d, cabe, 0); }
+API(i32) GetSystemDefaultLocaleName(WCHAR *d, i32 cabe) { return LCIDToLocaleName(0x0C0A, d, cabe, 0); }
+API(BOOL) IsValidLocaleName(const WCHAR *n) { return lcid_de(n) != 0; }
+i32 WINAPI LCMapStringW(u32 lc, u32 fl, const WCHAR *s, i32 n, WCHAR *d, i32 cabe);
+i32 WINAPI CompareStringW(u32 lc, u32 fl, const WCHAR *a, i32 na, const WCHAR *b, i32 nb);
+i32 WINAPI GetLocaleInfoW(u32 lc, u32 t, WCHAR *d, i32 cabe);
+API(i32) LCMapStringEx(const WCHAR *n, u32 fl, const WCHAR *s, i32 ns, WCHAR *d, i32 cabe, void *v, void *r, u32 h)
+{
+	(void)v; (void)r; (void)h;
+	return LCMapStringW(lcid_de(n) ? lcid_de(n) : 0x0C0A, fl, s, ns, d, cabe);
+}
+API(i32) CompareStringEx(const WCHAR *n, u32 fl, const WCHAR *a, i32 na, const WCHAR *b, i32 nb, void *v, void *r, u32 h)
+{
+	(void)v; (void)r; (void)h;
+	return CompareStringW(lcid_de(n) ? lcid_de(n) : 0x0C0A, fl, a, na, b, nb);
+}
+API(i32) GetLocaleInfoEx(const WCHAR *n, u32 t, WCHAR *d, i32 cabe) { return GetLocaleInfoW(lcid_de(n) ? lcid_de(n) : 0x0C0A, t, d, cabe); }

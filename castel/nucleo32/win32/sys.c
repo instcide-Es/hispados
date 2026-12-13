@@ -29,6 +29,21 @@ u32 sys_leer(u32 m, void *d, u32 n) { return sc(8, m, LIN(d), n); }
 u32 sys_escribir_archivo(u32 m, const void *p, u32 n) { return sc(18, m, LIN(p), n); }
 void sys_cerrar(u32 m) { sc(9, m, 0, 0); }
 u32 sys_mover(u32 m, i32 cuanto, u32 origen) { return sc(19, m, (u32)cuanto, origen); }
+/* (0.8.29, ARCHIVOS GRANDES) a la posición «pos» desde el principio, sin
+ * signo: la llamada 19 toma el desplazamiento con signo (más de 2 GB desde
+ * el principio sería «antes del principio»), así que lo de 2 GB en adelante
+ * va en dos pasos (2 GB - 1 desde el principio y el resto desde ahí). El
+ * núcleo lleva las posiciones en 32 bits sin signo, hasta 0xFFFFFFEF. */
+u32 sys_mover_a(u32 m, u32 pos)
+{
+	u32 r;
+	if (pos < 0x80000000u)
+		return sc(19, m, pos, 0);
+	r = sc(19, m, 0x7FFFFFFFu, 0);
+	if (ES_ERROR(r))
+		return r;
+	return sc(19, m, pos - 0x7FFFFFFFu, 1);
+}
 u32 sys_cortar(u32 m) { return sc(20, m, 0, 0); }
 u32 sys_largo(u32 m) { return sc(13, m, 0, 0); }
 u32 sys_entrada_larga(u32 m, Entrada *e, char *largo) { return sc(28, m, LIN(e), LIN(largo)); }

@@ -136,6 +136,37 @@ API(HANDLE) CreateFileW(const WCHAR *n, u32 a, u32 c, void *s, u32 como, u32 f, 
 	de_w(b, n, sizeof b);
 	return CreateFileA(b, a, c, s, como, f, p);
 }
+/* (0.8.29, AUDITORÍA rel-0827 [5]) el cerrojo de cada archivo abierto:
+ * ReadFile y WriteFile sueltan el cerrojo grande mientras trabaja el disco
+ * (0.8.27), así que mover y leer (OVERLAPPED: su desplazamiento) ya no iban
+ * juntos, y dos hilos con el mismo HANDLE leían o escribían en el sitio del
+ * otro; una lectura de más de 256 K (que el núcleo hace a trozos) se
+ * mezclaba con la de otro hilo; y otro hilo podía cerrar el HANDLE a media
+ * lectura. Ahora cada operación con la posición de un archivo (ReadFile,
+ * WriteFile, SetFilePointer[Ex], CloseHandle) lo toma: las de un mismo
+ * HANDLE van de una en una, y las de HANDLE distintos, a la vez. Un futex
+ * de los de siempre: 0 libre, 1 tomado, 2 tomado y alguien espera. */
+static void obj_toma(Obj *o)
+{
+	u32 c = __sync_val_compare_and_swap(&o->uso, 0, 1);
+	if (!c)
+		return;
+	if (c != 2)
+		c = __sync_lock_test_and_set(&o->uso, 2);
+	while (c) {
+		fx_espera(&o->uso, 2, 0xFFFFFFFFu);
+		c = __sync_lock_test_and_set(&o->uso, 2);
+	}
+}
+static void obj_suelta(Obj *o)
+{
+	if (__sync_fetch_and_sub(&o->uso, 1) != 1) {
+		o->uso = 0;
+		fx_despierta(&o->uso, 1);
+	}
+}
+/* ¿es un archivo de verdad (con su fd)? Los que se cierran con cerrojo */
+static int con_cerrojo(Obj *o) { return o && o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF; }
 API(BOOL) CloseHandle(HANDLE h)
 {
 	Obj *o = obj(h);
@@ -147,11 +178,32 @@ API(BOOL) CloseHandle(HANDLE h)
 	}
 	if ((u32)h < 0x100C)
 		return TRUE;          /* (la consola) */
+	if (con_cerrojo(o)) {
+		/* (0.8.29) espera a que acabe lo que otro hilo hace con él */
+		obj_toma(o);
+		if (o->tipo != O_ARCHIVO) {     /* (ya lo ha cerrado otro) */
+			obj_suelta(o);
+			pon_error(6);
+			return FALSE;
+		}
+		if (o->dups) {            /* (AUDITORÍA 0.8.26, [3]) un duplicado: sigue abierto */
+			o->dups--;
+			obj_suelta(o);
+			return TRUE;
+		}
+		/* (AUDITORÍA 0.8.26, [4]) el fd, solo si no lo comparte otro (SetStdHandle) */
+		if (obj_suelta_fd(o))
+			sys_cerrar(o->fd);
+		o->fd = 0xFFFFFFFF;
+		o->tipo = 0;
+		obj_suelta(o);
+		return TRUE;
+	}
 	if (o->dups) {            /* (AUDITORÍA 0.8.26, [3]) un duplicado: sigue abierto */
 		o->dups--;
 		return TRUE;
 	}
-	if ((o->tipo == O_ARCHIVO || o->tipo == O_BUSQUEDA) && o->fd != 0xFFFFFFFF && obj_suelta_fd(o))
+	if (o->tipo == O_BUSQUEDA && o->fd != 0xFFFFFFFF && obj_suelta_fd(o))
 		sys_cerrar(o->fd);
 	if (o->tipo == O_MAPA && !mapa_otro_usa(o))     /* (HL) con nombre, el último */
 		m_soltar(o->f);
@@ -328,6 +380,7 @@ API(BOOL) SetStdHandle(u32 n, HANDLE h)
 		return TRUE;
 	nuevo = *o;
 	nuevo.dups = 0;
+	nuevo.uso = 0;           /* (0.8.29) su propio cerrojo, libre */
 	nuevo.ruta = 0;
 	if (o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF) {
 		if (!o->usos) {
@@ -520,7 +573,33 @@ API(BOOL) PeekConsoleInputW(HANDLE h, u8 *r, u32 n, u32 *leidos) { return PeekCo
 
 /* ---- leer y escribir ---- */
 void overlapped_hecho(void *ov, u32 hecho, u32 error);   /* (INSTALA) instala.c */
+static u32 mueve64(u32 fd, i64 d, u32 desde, u64 *nueva);
+static BOOL lee_obj(HANDLE h, void *d, u32 n, u32 *leidos, void *sol);
+static BOOL escribe_obj(HANDLE h, const void *p, u32 n, u32 *esc, void *sol);
+/* (0.8.29) con el cerrojo del archivo (con_cerrojo: lee_obj y escribe_obj, sin él) */
 API(BOOL) ReadFile(HANDLE h, void *d, u32 n, u32 *leidos, void *sol)
+{
+	Obj *o = obj(h);
+	BOOL b;
+	if (!con_cerrojo(o))
+		return lee_obj(h, d, n, leidos, sol);
+	obj_toma(o);
+	b = lee_obj(h, d, n, leidos, sol);
+	obj_suelta(o);
+	return b;
+}
+API(BOOL) WriteFile(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
+{
+	Obj *o = obj(h);
+	BOOL b;
+	if (!con_cerrojo(o))
+		return escribe_obj(h, p, n, esc, sol);
+	obj_toma(o);
+	b = escribe_obj(h, p, n, esc, sol);
+	obj_suelta(o);
+	return b;
+}
+static BOOL lee_obj(HANDLE h, void *d, u32 n, u32 *leidos, void *sol)
 {
 	Obj *o = obj(h);
 	u32 r;
@@ -530,13 +609,15 @@ API(BOOL) ReadFile(HANDLE h, void *d, u32 n, u32 *leidos, void *sol)
 	if (sol && o && o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF) {
 		u32 *ov = sol;
 		BOOL b;
-		if (ES_ERROR(sys_mover(o->fd, ov[2], 0))) {
+		u64 x;
+		/* (0.8.29) Offset y OffsetHigh: los 64 bits (más de 2 GB, también) */
+		if (mueve64(o->fd, (i64)(((u64)ov[3] << 32) | ov[2]), 0, &x)) {
 			overlapped_hecho(sol, 0, 38);
 			pon_error(38);
 			return FALSE;
 		}
 		r = 0;
-		b = ReadFile(h, d, n, &r, 0);
+		b = lee_obj(h, d, n, &r, 0);
 		overlapped_hecho(sol, r, b ? (r == 0 && n ? 38 : 0) : ultimo_error);
 		if (leidos)
 			*leidos = r;
@@ -578,7 +659,7 @@ API(BOOL) ReadFile(HANDLE h, void *d, u32 n, u32 *leidos, void *sol)
 		*leidos = r;
 	return TRUE;
 }
-API(BOOL) WriteFile(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
+static BOOL escribe_obj(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
 {
 	Obj *o = obj(h);
 	u32 r;
@@ -587,15 +668,16 @@ API(BOOL) WriteFile(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
 	if (sol && o && o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF) {   /* (INSTALA) desde su posición */
 		u32 *ov = sol;
 		BOOL b;
+		u64 x;
+		int al_final = ov[2] == 0xFFFFFFFF && ov[3] == 0xFFFFFFFF;
 		r = 0;
-		if (ov[2] != 0xFFFFFFFF && ES_ERROR(sys_mover(o->fd, ov[2], 0))) {
+		/* (0.8.29) Offset y OffsetHigh: los 64 bits; los dos a 0xFFFFFFFF: al final */
+		if (mueve64(o->fd, al_final ? 0 : (i64)(((u64)ov[3] << 32) | ov[2]), al_final ? 2 : 0, &x)) {
 			overlapped_hecho(sol, 0, 87);
 			pon_error(87);
 			return FALSE;
 		}
-		if (ov[2] == 0xFFFFFFFF)
-			sys_mover(o->fd, 0, 2);     /* (0xFFFFFFFF: al final) */
-		b = WriteFile(h, p, n, &r, 0);
+		b = escribe_obj(h, p, n, &r, 0);
 		overlapped_hecho(sol, r, b ? 0 : ultimo_error);
 		if (esc)
 			*esc = r;
@@ -642,49 +724,94 @@ API(BOOL) WriteFile(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
 	}
 	return TRUE;
 }
+/* (0.8.29, ARCHIVOS GRANDES) mueve la posición del archivo fd a d (con
+ * signo, 64 bits) desde el principio (0), de donde está (1) o del final (2),
+ * como SetFilePointerEx: 0 si va bien (y la posición nueva en *nueva), o el
+ * error de Windows. Antes, SetFilePointer no miraba la parte alta y el núcleo
+ * tomaba más de 2 GB desde el principio por «antes del principio»: la
+ * unarc.dll de un «repack» con un .arc de 2,6 GB no podía ir a su final. El
+ * núcleo lleva las posiciones en 32 bits sin signo: más allá de 0xFFFFFFEF,
+ * ERROR_INVALID_PARAMETER. */
+static u32 mueve64(u32 fd, i64 d, u32 desde, u64 *nueva)
+{
+	u32 r;
+	i64 base = 0, x;
+	*nueva = 0;
+	if (desde > 2)
+		return 87;
+	if (desde == 1 || desde == 2) {
+		r = desde == 1 ? sys_mover(fd, 0, 1) : sys_largo(fd);
+		if (ES_ERROR(r))
+			return error_de(r);
+		base = r;
+	}
+	x = base + d;
+	if (x < 0)
+		return 131;                     /* ERROR_NEGATIVE_SEEK */
+	if ((u64)x > POS_TOPE)
+		return 87;
+	r = sys_mover_a(fd, (u32)x);
+	if (ES_ERROR(r))
+		return error_de(r);
+	*nueva = r;
+	return 0;
+}
 API(u32) SetFilePointer(HANDLE h, i32 d, i32 *alto, u32 desde)
 {
 	Obj *o = obj(h);
-	u32 r;
+	u64 x;
+	u32 e;
 	if (!o || o->tipo != O_ARCHIVO) {
 		if (o && o->tipo != O_ARCHIVO)
 			return 0;
 		pon_error(6);
 		return 0xFFFFFFFF;
 	}
-	if (alto) {
-		if (*alto && !(*alto == -1 && d < 0)) {
-			pon_error(87);
-			return 0xFFFFFFFF;
-		}
-		*alto = 0;
-	}
-	if (o->fd == 0xFFFFFFFF)
+	if (o->fd == 0xFFFFFFFF) {
+		if (alto)
+			*alto = 0;
 		return 0;
-	if (desde == 0 && d < 0) {
-		pon_error(131);
-		return 0xFFFFFFFF;
 	}
-	r = sys_mover(o->fd, d, desde);
-	if (ES_ERROR(r)) {
-		pon_error(error_de(r));
-		return 0xFFFFFFFF;
+	/* con «alto», el desplazamiento es de 64 bits (alto:d); sin él, d con signo */
+	obj_toma(o);
+	e = o->tipo == O_ARCHIVO ? mueve64(o->fd, alto ? (i64)(((u64)(u32)*alto << 32) | (u32)d) : (i64)d, desde, &x) : 6;
+	obj_suelta(o);
+	if (e) {
+		pon_error(e);
+		return 0xFFFFFFFF;              /* INVALID_SET_FILE_POINTER (y *alto como estaba) */
 	}
-	pon_error(0);
-	return r;
+	if (alto)
+		*alto = (i32)(x >> 32);
+	pon_error(0);                           /* (0xFFFFFFFF puede ser una posición: GetLastError lo dice) */
+	return (u32)x;
 }
 API(BOOL) SetFilePointerEx(HANDLE h, i64 d, i64 *nueva, u32 desde)
 {
-	u32 r = SetFilePointer(h, (i32)d, 0, desde);
-	if (r == 0xFFFFFFFF && GetLastError())
+	Obj *o = obj(h);
+	u64 x = 0;
+	u32 e;
+	if (!o || o->tipo != O_ARCHIVO) {
+		pon_error(6);
 		return FALSE;
+	}
+	if (o->fd != 0xFFFFFFFF) {
+		obj_toma(o);
+		e = o->tipo == O_ARCHIVO ? mueve64(o->fd, d, desde, &x) : 6;
+		obj_suelta(o);
+		if (e) {
+			pon_error(e);
+			return FALSE;
+		}
+	}
 	if (nueva)
-		*nueva = r;
+		*nueva = (i64)x;
+	pon_error(0);
 	return TRUE;
 }
 API(u32) GetFileSize(HANDLE h, u32 *alto)
 {
 	Obj *o = obj(h);
+	u32 r;
 	if (alto)
 		*alto = 0;
 	if (!o || o->tipo != O_ARCHIVO) {
@@ -693,14 +820,20 @@ API(u32) GetFileSize(HANDLE h, u32 *alto)
 	}
 	if (o->fd == 0xFFFFFFFF)
 		return 0;
-	return sys_largo(o->fd);
+	r = sys_largo(o->fd);
+	if (ES_ERROR(r)) {
+		pon_error(error_de(r));
+		return 0xFFFFFFFF;              /* INVALID_FILE_SIZE */
+	}
+	pon_error(0);                           /* (0.8.29) de 2 GB a 4 GB, sin signo: con GetLastError() = 0 */
+	return r;
 }
 API(BOOL) GetFileSizeEx(HANDLE h, i64 *t)
 {
-	u32 r = GetFileSize(h, 0);
-	if (r == 0xFFFFFFFF)
+	u32 alto, r = GetFileSize(h, &alto);
+	if (r == 0xFFFFFFFF && GetLastError())
 		return FALSE;
-	*t = r;
+	*t = (i64)(((u64)alto << 32) | r);     /* (0.8.29) sin signo: 2,6 GB no es negativo */
 	return TRUE;
 }
 API(u32) GetFileType(HANDLE h)
@@ -819,6 +952,8 @@ API(BOOL) CopyFileA(const char *a, const char *b, BOOL si_esta)
 	m_soltar(buf);
 	sys_cerrar(m1);
 	sys_cerrar(m2);
+	if (ES_ERROR(n))                /* (0.8.29) si leer ha fallado (un CD que no lee), no es una copia buena */
+		return resultado(n);
 	return TRUE;
 }
 API(BOOL) CopyFileW(const WCHAR *a, const WCHAR *b, BOOL s) { char x[300], y[300]; de_w(x, a, sizeof x); de_w(y, b, sizeof y); return CopyFileA(x, y, s); }
@@ -1390,7 +1525,7 @@ API(HANDLE) CreateFileMappingA(HANDLE f, void *s, u32 prot, u32 alto, u32 bajo, 
 		u32 pos = sys_mover(o->fd, 0, 1);
 		sys_mover(o->fd, 0, 0);
 		sys_leer(o->fd, obj(h)->f, t);
-		sys_mover(o->fd, (i32)pos, 0);
+		sys_mover_a(o->fd, pos);
 	}
 	if (n)
 		copia_n(obj(h)->patron, n, sizeof obj(h)->patron);

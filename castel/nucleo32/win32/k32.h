@@ -22,6 +22,7 @@ typedef struct {
 	 * con el original: «usos» cuenta los dos, y el fd se cierra con el último */
 	u32 dups;
 	u32 *usos;
+	volatile u32 uso;       /* (0.8.29) el cerrojo de la E/S del archivo: 0 libre, 1 tomado, 2 y alguien espera */
 } Obj;
 /* (REPACK) Eran 96, en una tabla fija: unarc.dll de FreeArc pide más de
  * 200 semáforos para los búferes de cada método de un archivo .arc (y los

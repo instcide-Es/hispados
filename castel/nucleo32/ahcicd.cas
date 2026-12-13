@@ -56,6 +56,7 @@ módulo Ahcicd
         mientras (reg_atapi(p, d) yb máscara) <> valor_ hacer
             vueltas := vueltas + 1
             si tics > tope o vueltas > 60000000 entonces devolver falso fin
+            espera_cediendo(vueltas)            ; (0.8.29) con respiro (KVM)
         fin
         devolver cierto
     fin
@@ -118,6 +119,7 @@ módulo Ahcicd
         mientras reg_atapi(p, P_CI) yb 1 <> 0 y bien hacer
             k := k + 1
             si reg_atapi(p, P_IS) yb IS_TFES <> 0 o tics > tope o k > 200000000 entonces bien := falso fin
+            espera_cediendo(k)                  ; (0.8.29) con respiro (KVM)
         fin
         si reg_atapi(p, P_IS) yb IS_TFES <> 0 o reg_atapi(p, P_TFD) yb 0x01 <> 0 entonces bien := falso fin
         si no bien entonces

@@ -1618,7 +1618,13 @@ módulo Fat
             k := n - hechos
             si k > TROZO entonces k := TROZO fin
             r := leer_trozo(m, destino + hechos, k)
-            si r >= PRIMER_ERROR entonces devolver r fin
+            ; (0.8.29, AUDITORÍA rel-0827 [6]) si falla a medias, lo leído (la
+            ; posición ya ha avanzado): como al escribir. El fallo sale en la
+            ; lectura siguiente
+            si r >= PRIMER_ERROR entonces
+                si hechos > 0 entonces devolver hechos fin
+                devolver r
+            fin
             hechos := hechos + r
             si r < k entonces romper fin
         fin

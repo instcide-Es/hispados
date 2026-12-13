@@ -641,6 +641,30 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
   palabra en palabra el disco IDE de VirtualBox iba a unos 100 KB/s (el
   instalador «repack» del Half-Life de Carlos, días para acabar; WIN32.md,
   «La lentitud de los repack»).
+  **(0.8.29) Con KVM y VirtualBox, y lo del CD.** Copiar del CD del IDE al
+  disco C: con KVM fallaba («el disco falla»; sin KVM, bien). Con las trazas
+  de QEMU (`-trace ide_*,cd_read_sector*,thread_pool_*`): un READ(10) del
+  lector por PIO con una tanda (DRQ) de 32 K hace que QEMU lea del segundo
+  sector en adelante **de golpe desde la CPU virtual** (`cd_read_sector_sync`),
+  y la E/S siguiente del canal primario queda enviada sin acabar nunca: BSY
+  (D0h) para siempre o, por DMA, el bus maestro activo con el disco libre
+  (50h). Ahora `atapi.cas` pide en PIO **una tanda por sector** (2048; 2352
+  en READ CD), como un lector de verdad, y lee **por DMA de bus maestro**
+  (en «Los CD y los DVD»). Y de paso (AUDITORÍA rel-0827): el DMA de los
+  discos solo con un **modo elegido** (IDENTIFY 88, UDMA, con CRC; o 63,
+  multipalabra, y solo si la BIOS lo ha dicho con el bit 5/6 del estado del
+  bus maestro: si no, PIO, y el arranque lo dice); una orden por DMA es
+  buena solo con el bus maestro parado y sin error; las esperas, **por
+  tiempo** (30 s por orden, como Linux; 31 s tras reiniciar el canal; 3 s
+  al buscar los discos), con un tope de vueltas por si el reloj no corre;
+  tras un fallo, SRST de más de 5 µs **esperando a que el disco quede libre**
+  y esa orden en PIO; **PIO para siempre al tercer fallo** (antes, al
+  primero). Entre mirada y mirada al estado de un aparato, un **respiro** sin
+  tocar puertos (`Tareas.respiro`: 20 µs desde la mirada 16, 100 µs desde la
+  1000): en una máquina virtual cada lectura de un puerto es una salida al
+  anfitrión con el cerrojo grande de QEMU tomado. Lo que falla queda en el
+  registro del arranque («ata: una orden por DMA ... no acaba a tiempo»,
+  «ata: no se puede leer el sector ...»).
 - **SATA** (`ahci.cas`, desde la 0.6): una controladora **AHCI** (PCI clase 01,
   subclase 06, interfaz 01: la busca `pci.cas`). Sus registros están en la
   memoria (el registro base número 5), muy por encima de la RAM: se ponen a la
@@ -1236,6 +1260,21 @@ vías, y **monta imágenes de disco** como si fueran un CD más.
   «A»** en la cabecera de la orden y el paquete en **ACMD** (0x40 de la tabla),
   con los datos por **DMA**. Si falla, el registro de error (en TFD) dice la
   clave, y el puerto se para y se vuelve a arrancar.
+  **(0.8.29) El lector del IDE por DMA.** Si la controladora IDE del PCI
+  tiene bus maestro (`Ata.bus_maestro_de`: el del secundario es el del
+  primario + 8) y el lector sabe DMA (IDENTIFY PACKET, palabra 49) con un
+  modo elegido (como los discos), READ(10) va por DMA: PACKET con
+  «features» = 1 (y el bit del sentido si la palabra 62 lo pide), el bus
+  maestro en marcha tras el paquete, 64 K por orden en 16 páginas del
+  núcleo; buena solo si el bus maestro ha movido toda la tabla. Si el
+  lector dice que no (un disco que no lee, uno cambiado), como en PIO
+  (REQUEST SENSE); si falla el DMA, DEVICE RESET (08h: no SRST, que
+  reiniciaría también el otro del canal), esa orden en PIO y, al tercer
+  fallo, ese lector en PIO hasta apagar. Con «cd=pio» en la línea del
+  cargador, siempre PIO. El arranque lo dice: «cd: el lector del disco N
+  lee por DMA de bus maestro». Medido (QEMU, KVM, 300 MB del CD al disco
+  C:): 0.8.27, «el disco falla»; 0.8.29, 25 s por DMA, 94 s con «cd=pio»,
+  22 s con el lector en SATA (AHCI) y 25 s sin KVM.
 - **USB** (`usbalm.cas`): un aparato de almacenamiento cuyo INQUIRY dice
   **clase 5** es un lector (sin disco puede no estar listo ni decir cuánto mide:
   no se le pregunta al enchufarlo); se aceptan también las subclases 02 (ATAPI)
