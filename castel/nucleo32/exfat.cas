@@ -137,6 +137,14 @@ módulo Exfat
 
     ; el último conjunto de entradas que se ha visto
     variable h_set: arreglo [2048] de byte      ; (MAX_SEC + 1) * 32
+    ; (AUDITORÍA 0.8.26, la pila del núcleo) las copias de un conjunto que
+    ; hacen renombra, pon_set_nuevo y busca_hueco: eran variables suyas, 2 K
+    ; cada una en la pila de 8 K de la tarea (renombrar en exFAT llegaba a
+    ; unos 6.700 octetos). Aquí, como h_set: todo lo de este módulo corre con
+    ; el cerrojo de los archivos (fat.cas) tomado
+    variable ren_viejo: arreglo [2048] de byte
+    variable set_copia: arreglo [2048] de byte
+    variable hueco_copia: arreglo [2048] de byte
     variable h_pos, h_n: nat32                  ; dónde está y cuántas entradas tiene
     variable h_nombre: arreglo [256] de nat16
     variable h_largo: nat32
@@ -975,10 +983,9 @@ módulo Exfat
     ; que vio busca_en (creciendo la carpeta si hace falta). Deja en h_pos dónde.
     función pon_set_nuevo(v: nat32, ref d: Dir): nat32
         variable pos, vueltas: nat32
-        variable copia: arreglo [2048] de byte
         variable n: nat32
         n := h_n
-        copiar_memoria(dirección(copia[0]), dirección(h_set[0]), n * 32)
+        copiar_memoria(dirección(set_copia[0]), dirección(h_set[0]), n * 32)
         pos := h_hueco
         si pos = NINGUNO entonces
             pos := h_fin
@@ -992,8 +999,8 @@ módulo Exfat
                 fin
             fin
         fin
-        si no pon_ents(v, d, pos, dirección(copia[0]), n) entonces devolver MAL fin
-        copiar_memoria(dirección(h_set[0]), dirección(copia[0]), n * 32)
+        si no pon_ents(v, d, pos, dirección(set_copia[0]), n) entonces devolver MAL fin
+        copiar_memoria(dirección(h_set[0]), dirección(set_copia[0]), n * 32)
         h_n := n
         h_pos := pos
         devolver 0
@@ -1880,8 +1887,9 @@ módulo Exfat
         variable d, d2: Dir
         variable nombre, nombre2: puntero a byte
         variable n, n2, r, pos, k, nn, viejo_n, i: nat32
-        variable viejo: arreglo [2048] de byte
+        variable viejo: puntero a byte
         variable misma: bool
+        viejo := dirección(ren_viejo[0])
         si v >= VOLS entonces devolver MAL fin
         si no vols[v].hay entonces devolver MAL fin
         si vols[v].ro entonces devolver PROTEGIDO fin
@@ -1896,7 +1904,7 @@ módulo Exfat
         si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
         viejo_n := h_n
         pos := h_pos
-        copiar_memoria(dirección(viejo[0]), dirección(h_set[0]), viejo_n * 32)
+        copiar_memoria(viejo, dirección(h_set[0]), viejo_n * 32)
         ; (auditoría 02/12/2026, MEDIO) una carpeta, no dentro de sí misma ni de
         ; una suya: se mira por los clusters de cada carpeta del camino nuevo
         ; (antes, por el texto: con «\.\A\B\X», el nombre corto o «_» se
@@ -1923,7 +1931,7 @@ módulo Exfat
         nn := (q_largo + 14) div 15
         h_n := 2 + nn
         llenar(dirección(h_set[0]), h_n * 32, 0)
-        copiar_memoria(dirección(h_set[0]), dirección(viejo[0]), 64)
+        copiar_memoria(dirección(h_set[0]), viejo, 64)
         h_set[1] := 1 + nn
         h_set[35] := q_largo
         pon16(dirección(h_set[36]), suma_nombre(v, dirección(q_nombre[0]), q_largo))
@@ -1962,12 +1970,11 @@ módulo Exfat
 
     ; el hueco para n entradas en la carpeta d (a h_hueco y h_fin), sin buscar nombre
     función busca_hueco(v: nat32, ref d: Dir, n: nat32)
-        variable copia: arreglo [2048] de byte
         variable cn: nat32
         cn := h_n
-        copiar_memoria(dirección(copia[0]), dirección(h_set[0]), cn * 32)
+        copiar_memoria(dirección(hueco_copia[0]), dirección(h_set[0]), cn * 32)
         busca_en(v, d, "\x01", 1, n)            ; (un nombre que no puede estar)
-        copiar_memoria(dirección(h_set[0]), dirección(copia[0]), cn * 32)
+        copiar_memoria(dirección(h_set[0]), dirección(hueco_copia[0]), cn * 32)
         h_n := cn
     fin
 

@@ -889,10 +889,27 @@ módulo Usuario
         devolver atender_puntero(a, b, c)
     fin
 
+    ; (AUDITORÍA 0.8.26, la pila del núcleo) la 10 (lanzar), con sus
+    ; argumentos (512 octetos) en su marco: antes estaban en el de atender y
+    ; los pagaba cada llamada (también renombrar en exFAT, la más honda)
+    función atender_lanzar(a: nat32, b: nat32): nat32
+        variable t: puntero a Tarea
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable args: arreglo [MAX_ARGS] de byte
+        variable r, u: nat32
+        si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
+        args[0] := 0
+        si b <> 0 y no texto_de_usuario(b, args, MAX_ARGS) entonces devolver NO_VALE fin
+        si no puede_lanzar(u, ruta) entonces devolver DENEGADO fin     ; (USUARIOS) de la carpeta de otro, no
+        t := carga_de(u, ruta, args, r)
+        si t = nulo entonces devolver r fin
+        devolver t.id
+    fin
+
     función atender(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable t: puntero a Tarea
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
-        variable args: arreglo [MAX_ARGS] de byte
+        variable args: arreglo [16] de byte     ; (el nombre de un cerrojo, la 239)
         variable r, u: nat32
         variable p: puntero a byte
         según n
@@ -955,13 +972,7 @@ módulo Usuario
                 fin
                 devolver cerrar_archivo(a)
             caso 10:
-                si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
-                args[0] := 0
-                si b <> 0 y no texto_de_usuario(b, args, MAX_ARGS) entonces devolver NO_VALE fin
-                si no puede_lanzar(u, ruta) entonces devolver DENEGADO fin     ; (USUARIOS) de la carpeta de otro, no
-                t := carga_de(u, ruta, args, r)
-                si t = nulo entonces devolver r fin
-                devolver t.id
+                devolver atender_lanzar(a, b)
             caso 11:
                 t := tarea_de(a)
                 si t = nulo o t.padre <> actual.id entonces devolver NO_VALE fin

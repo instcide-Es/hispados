@@ -24,6 +24,14 @@ módulo Tareas
 
     público constante MAX_TAREAS = 32           ; (JUEGOS) 32: los hilos de los programas de Windows también son tareas
     público constante PILA = 8192               ; la pila del núcleo de cada tarea
+    ; (AUDITORÍA 0.8.26) la pila del núcleo de cada tarea es un bloque del
+    ; montón, sin página de guarda: al hacerla se llena de RELLENO y se le
+    ; pone un CENTINELA al fondo (16 octetos). Se mira en cada cambio de tarea
+    ; (si falta, se ha pasado del fondo: lo dice con «***» en vez de pisar el
+    ; montón sin avisar) y, al acabar la tarea, lo que queda de RELLENO dice
+    ; hasta dónde ha llegado (la marca de agua, que miran las pruebas)
+    constante CENTINELA = 0x5AC0FE5A
+    constante RELLENO = 0xA5A5A5A5
 
     ; los estados de una tarea
     público constante LIBRE = 0                 ; la ficha no se usa
@@ -144,6 +152,10 @@ módulo Tareas
     público variable tareas: arreglo [MAX_TAREAS] de Tarea
     público variable actual: puntero a Tarea
     variable ociosa: puntero a Tarea
+    variable pila_rota: nat32                   ; (AUDITORÍA 0.8.26) la tarea con el centinela pisado (0: ninguna)
+    variable pila_rota_dicha: bool
+    variable pila_rota_nombre: arreglo [16] de byte
+    público variable pila_máx: nat32            ; la marca de agua más honda hasta ahora (de las tareas acabadas)
     variable listas: Cola
     variable dormidas: Cola
     variable siguiente_id: nat32
@@ -294,7 +306,23 @@ módulo Tareas
     ; su marco, que es lo que devuelve. (Con las interrupciones tapadas.)
     función cambiar(marco: nat32): nat32
         variable t: puntero a Tarea
+        variable q: puntero a nat32
+        variable i: nat32
         actual.marco := marco
+        ; (AUDITORÍA 0.8.26) ¿se ha pasado del fondo de su pila del núcleo? (se
+        ; dice luego, fuera del cambio de tarea: revisa_pilas)
+        si actual.pila <> nulo y pila_rota = 0 entonces
+            q := puntero(actual.pila)
+            si q[0] <> CENTINELA o q[1] <> CENTINELA o q[2] <> CENTINELA o q[3] <> CENTINELA entonces
+                pila_rota := actual.id
+                i := 0
+                mientras i < 15 y actual.nombre[i] <> 0 hacer
+                    pila_rota_nombre[i] := actual.nombre[i]
+                    i := i + 1
+                fin
+                pila_rota_nombre[i] := 0
+            fin
+        fin
         si actual.estado = CORRIENDO entonces
             actual.estado := LISTA
             si actual <> ociosa entonces meter(listas, actual) fin
@@ -587,6 +615,44 @@ módulo Tareas
         devolver nulo
     fin
 
+    ; (AUDITORÍA 0.8.26) la pila nueva: llena de RELLENO, con el CENTINELA al fondo
+    función prepara_pila(p: puntero a byte)
+        variable q: puntero a nat32
+        variable i: nat32
+        q := puntero(p)
+        para i desde 0 hasta PILA div 4 - 1 hacer q[i] := RELLENO fin
+        para i desde 0 hasta 3 hacer q[i] := CENTINELA fin
+    fin
+    ; lo usado de una pila (lo que ya no es RELLENO, desde el fondo)
+    función pila_usada(p: puntero a byte): nat32
+        variable q: puntero a nat32
+        variable i: nat32
+        q := puntero(p)
+        i := 4
+        mientras i < PILA div 4 y q[i] = RELLENO hacer i := i + 1 fin
+        devolver PILA - i * 4
+    fin
+    ; lo que se ha visto en el cambio de tarea, dicho (una vez); y la marca de
+    ; agua de una tarea que acaba (si es la más honda, de 512 en 512 desde 1 K)
+    público función revisa_pilas()
+        si pila_rota <> 0 y no pila_rota_dicha entonces
+            pila_rota_dicha := cierto
+            imprimir2("*** tareas: la tarea %u (%s) se ha pasado del fondo de su pila del núcleo (8192 octetos)\n", pila_rota, nat32(dirección(pila_rota_nombre[0])))
+        fin
+    fin
+    función mide_pila(t: puntero a Tarea)
+        variable u: nat32
+        si t.pila = nulo entonces devolver fin
+        revisa_pilas()
+        u := pila_usada(t.pila)
+        si u > pila_máx entonces
+            si u >= 1024 y u div 512 > pila_máx div 512 entonces
+                imprimir2("tareas: pila del núcleo: hasta %u octetos de 8192 (%s)\n", u, nat32(t.nombre))
+            fin
+            pila_máx := u
+        fin
+    fin
+
     ; una ficha con su pila; sin meterla en ninguna cola
     función nueva(nombre: puntero a byte): puntero a Tarea
         variable t: puntero a Tarea
@@ -597,6 +663,8 @@ módulo Tareas
         si t = nulo entonces devolver nulo fin
         p := reservar(PILA)
         si p = nulo entonces devolver nulo fin
+        prepara_pila(p)                         ; (AUDITORÍA 0.8.26)
+        revisa_pilas()
         siguiente_id := siguiente_id + 1
         t.id := siguiente_id
         ; el nombre se copia: el de un programa del disco no dura más que su carga
@@ -911,6 +979,7 @@ módulo Tareas
             bloquear()
         fin
         c := t.código
+        mide_pila(t)                            ; (AUDITORÍA 0.8.26)
         liberar(t.pila)
         si t.args <> nulo entonces
             liberar(t.args)
@@ -1134,6 +1203,7 @@ módulo Tareas
                 t := dirección(tareas[i])
                 si t.estado <> LIBRE y t.líder = actual entonces
                     si t.estado = ACABADA entonces
+                        mide_pila(t)                    ; (AUDITORÍA 0.8.26)
                         liberar(t.pila)
                         si dueño_x87 = t entonces dueño_x87 := nulo fin
                         t.líder := nulo
