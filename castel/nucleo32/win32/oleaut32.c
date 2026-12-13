@@ -929,6 +929,12 @@ static HRESULT var_op(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r, int op)
 		}
 		if ((op == OP_DIV || op == OP_MOD) && eb == 0)
 			return DISP_E_DIVBYZERO;
+		/* (AUDITORÍA 0.8.26, [10]) INT64_MIN / -1 no cabe (en C, sin
+		 * definir; en el 386, una excepción): entre -1, en u64 */
+		if ((op == OP_DIV || op == OP_MOD) && eb == -1) {
+			pon_entero(r, op == OP_MOD ? 0 : (i64)(0 - (u64)ea));
+			return S_OK;
+		}
 		pon_entero(r, op == OP_DIV ? ea / eb : op == OP_MOD ? ea % eb : op == OP_Y ? ea & eb : op == OP_O ? ea | eb : ea ^ eb);
 		return S_OK;
 	}
@@ -940,7 +946,9 @@ static HRESULT var_op(const VARIANT_ *a, const VARIANT_ *b, VARIANT_ *r, int op)
 		return S_OK;
 	}
 	if (ka == 1 && kb == 1) {
-		i64 v = op == OP_SUMA ? ea + eb : op == OP_RESTA ? ea - eb : ea * eb;
+		/* ((AUDITORÍA 0.8.26, [10]) en u64: si se pasa de 64 bits no es
+		 * C sin definir; ese caso va en double, aquí debajo) */
+		i64 v = (i64)(op == OP_SUMA ? (u64)ea + (u64)eb : op == OP_RESTA ? (u64)ea - (u64)eb : (u64)ea * (u64)eb);
 		/* (si no cabe en 64 bits, en double) */
 		double d = op == OP_SUMA ? xa + xb : op == OP_RESTA ? xa - xb : xa * xb;
 		if (d > 9.2e18 || d < -9.2e18) {
@@ -1003,11 +1011,16 @@ static HRESULT var_uno(const VARIANT_ *a, VARIANT_ *r, int no)
 		return S_OK;
 	}
 	if (va == VT_BOOL || k == 1) {
-		pon_entero(r, -e);
-		if (va == VT_I2 && -e >= -32768 && -e <= 32767) {
+		i64 n;
+		/* (AUDITORÍA 0.8.26, [10]) -INT64_MIN no cabe en 64 bits: en double */
+		if (e == (i64)0x8000000000000000ull)
+			return de_double(9223372036854775808.0, VT_R8, r);
+		n = (i64)(0 - (u64)e);
+		pon_entero(r, n);
+		if (va == VT_I2 && n >= -32768 && n <= 32767) {
 			r->vt = VT_I2;
 			r->u.v64 = 0;
-			r->u.i2 = (i16)-e;
+			r->u.i2 = (i16)n;
 		}
 		return S_OK;
 	}

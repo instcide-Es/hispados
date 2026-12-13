@@ -1656,6 +1656,12 @@ static void stbi__skip(stbi__context *s, int n)
          return;
       }
    }
+   /* (Hispa, AUDITORIA 0.8.26) sin pasar del final: con n hasta 0x7FFFFFFF,
+    * en 32 bits el puntero daba la vuelta y se volvia a leer de fuera */
+   if (n > (int) (s->img_buffer_end - s->img_buffer)) {
+      s->img_buffer = s->img_buffer_end;
+      return;
+   }
    s->img_buffer += n;
 }
 #endif

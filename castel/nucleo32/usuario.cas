@@ -14,7 +14,8 @@
 ;    6  leer una tecla (EBX = 0: la espera; 1: solo si la hay) -> la letra, o 0
 ;    7  abrir el archivo o la carpeta de nombre EBX, del modo ECX (0: leer;
 ;       1: leer y escribir; 2: crearlo, o dejarlo vacío; 3: escribir al
-;       final, creándolo si no está)                 -> su manejador
+;       final, creándolo si no está; 4: crearlo solo si no está, si no
+;       YA_EXISTE, mirado y creado de una vez)         -> su manejador
 ;    8  leer del archivo EBX, a ECX, hasta EDX octetos -> los leídos (0: el final)
 ;    9  cerrar el archivo EBX
 ;   10  lanzar el programa de nombre EBX, con los argumentos ECX (un texto, o 0)
@@ -383,6 +384,30 @@ módulo Usuario
         variable dada: arreglo [MAX_RUTA] de byte
         si no texto_de_usuario(dir, dada, MAX_RUTA) entonces devolver falso fin
         devolver ruta_entera(dada, destino, MAX_RUTA, u)
+    fin
+
+    ; (AUDITORÍA 0.8.26, A1 ALTO) la ruta de un programa que se va a lanzar
+    ; (las llamadas 10 y 41). Un nombre en la raíz pedido SIN letra
+    ; («\MINIAT.BIN», «\COMPRIM.BIN», «\ORDENES.BIN»: así lanzan los programas
+    ; del sistema a los suyos) es SIEMPRE el del sistema (su \HISPA o, sin
+    ; instalar, la raíz de la memoria de arranque: carga_de_con, AUDITORÍA FABLE
+    ; A4), aunque la unidad de trabajo sea otra. Antes se buscaba primero en la
+    ; de trabajo: Mi equipo, mirando un USB o un CD, lanzaba el \MINIAT.BIN de
+    ; su raíz solo con abrir la carpeta (y con su modo administrador). Para el
+    ; de otra unidad, la letra («D:\X.BIN»)
+    función ruta_de_programa(dir: nat32, destino: puntero a byte, ref u: nat32): bool
+        variable dada: arreglo [MAX_RUTA] de byte
+        variable i: nat32
+        si no texto_de_usuario(dir, dada, MAX_RUTA) entonces devolver falso fin
+        si no ruta_entera(dada, destino, MAX_RUTA, u) entonces devolver falso fin
+        si es_barra(dada[0]) y u <> del_sistema y del_sistema < MAX_UNIDADES entonces
+            i := 1
+            mientras dada[i] <> 0 y no es_barra(dada[i]) y dada[i] <> ':' hacer i := i + 1 fin
+            si dada[i] = 0 entonces u := del_sistema fin
+            ; (y lo de \HISPA\, que solo es del sistema: «\HISPA\RATON.BIN»)
+            si i = 6 y es_barra(dada[6]) y mayús(dada[1]) = 'H' y mayús(dada[2]) = 'I' y mayús(dada[3]) = 'S' y mayús(dada[4]) = 'P' y mayús(dada[5]) = 'A' entonces u := del_sistema fin
+        fin
+        devolver cierto
     fin
 
     ; ¿es esa carpeta (su ruta entera, en la unidad u) la de trabajo de
@@ -888,10 +913,27 @@ módulo Usuario
         devolver atender_puntero(a, b, c)
     fin
 
+    ; (AUDITORÍA 0.8.26, la pila del núcleo) la 10 (lanzar), con sus
+    ; argumentos (512 octetos) en su marco: antes estaban en el de atender y
+    ; los pagaba cada llamada (también renombrar en exFAT, la más honda)
+    función atender_lanzar(a: nat32, b: nat32): nat32
+        variable t: puntero a Tarea
+        variable ruta: arreglo [MAX_RUTA] de byte
+        variable args: arreglo [MAX_ARGS] de byte
+        variable r, u: nat32
+        si no ruta_de_programa(a, ruta, u) entonces devolver NO_VALE fin       ; (AUDITORÍA 0.8.26, A1)
+        args[0] := 0
+        si b <> 0 y no texto_de_usuario(b, args, MAX_ARGS) entonces devolver NO_VALE fin
+        si no puede_lanzar(u, ruta) entonces devolver DENEGADO fin     ; (USUARIOS) de la carpeta de otro, no
+        t := carga_de(u, ruta, args, r)
+        si t = nulo entonces devolver r fin
+        devolver t.id
+    fin
+
     función atender(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable t: puntero a Tarea
         variable ruta, ruta2: arreglo [MAX_RUTA] de byte
-        variable args: arreglo [MAX_ARGS] de byte
+        variable args: arreglo [16] de byte     ; (el nombre de un cerrojo, la 239)
         variable r, u: nat32
         variable p: puntero a byte
         según n
@@ -954,13 +996,7 @@ módulo Usuario
                 fin
                 devolver cerrar_archivo(a)
             caso 10:
-                si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
-                args[0] := 0
-                si b <> 0 y no texto_de_usuario(b, args, MAX_ARGS) entonces devolver NO_VALE fin
-                si no puede_lanzar(u, ruta) entonces devolver DENEGADO fin     ; (USUARIOS) de la carpeta de otro, no
-                t := carga_de(u, ruta, args, r)
-                si t = nulo entonces devolver r fin
-                devolver t.id
+                devolver atender_lanzar(a, b)
             caso 11:
                 t := tarea_de(a)
                 si t = nulo o t.padre <> actual.id entonces devolver NO_VALE fin
@@ -2060,6 +2096,7 @@ módulo Usuario
 
     función atender_usuarios_200(a: nat32, b: nat32, c: nat32): nat32
         variable p: puntero a byte
+        variable r: arreglo [24] de byte
         según nat16(a)
             caso 0:
                 si hay_cuentas entonces devolver n_cuentas() fin
@@ -2101,17 +2138,27 @@ módulo Usuario
                 ; cuentas, la del nombre del usuario (Cuentas.carpeta_de_trabajo).
                 ; Para WIN32.BIN, el Bloc y COMPAT, que la deducían cada uno a su
                 ; manera (WIN32, siempre \USUARIOS\USUARIO). Da su largo
+                ; (AUDITORÍA 0.8.26, N1) la ruta se compone, se comprueba y se
+                ; crea en «r», del núcleo, y solo al final se copia al programa:
+                ; antes se hacía en su búfer y se volvía a leer de allí, y otro
+                ; hilo suyo podía cambiarla entre la comprobación del dueño y
+                ; crear_carpeta (una carpeta vacía en cualquier sitio de C:)
                 si c < 2 o no puede(b, c, cierto) entonces devolver NO_VALE fin
-                p := puntero(b)
-                p[0] := 0
-                carpeta_de_trabajo(actual.uid, p, c)
+                carpeta_de_trabajo(actual.uid, r, 24)
                 ; la del usuario implícito (HISPA.INI, aún sin contraseña) no
-                ; la hace nadie (\USUARIOS es del núcleo): se hace aquí, si es suya
-                si hay_cuentas y actual.uid <> 0 y longitud(p) > 10 y longitud(p) < 24 y dueño_de_carpeta(p + 10) = actual.uid entonces
+                ; la hace nadie (\USUARIOS es del núcleo): se hace aquí, si es
+                ; suya. La visita de la consola remota, nunca
+                si hay_cuentas y actual.uid <> 0 y actual.visita = 0 y longitud(r) > 10 y longitud(r) < 24 y dueño_de_carpeta(dirección(r[10])) = actual.uid entonces
                     crear_carpeta(del_sistema, "\\USUARIOS")
-                    crear_carpeta(del_sistema, p)
+                    crear_carpeta(del_sistema, r)
                 fin
-                devolver longitud(p)
+                ; (si no cabe entera, nada: media ruta sería otra carpeta)
+                p := puntero(b)
+                si no copiar_hasta(p, r, c) entonces
+                    p[0] := 0
+                    devolver 0
+                fin
+                devolver longitud(r)
             caso 8:
                 ; (AUDITORÍA 0.8.25, B4) ¿está en el modo administrador (pedido y
                 ; confirmado; sin cuentas, siempre)? 1 o 0. Para WIN32.BIN: solo
@@ -3309,10 +3356,13 @@ módulo Usuario
     constante MAX_PORTAPAPELES = 65536
     variable portapapeles: puntero a byte
     variable en_portapapeles: nat32
+    variable sello_portapapeles: nat32          ; (AUDITORÍA 0.8.26) el sello del programa que lo ha puesto
     variable cerrojo_portapapeles: Cerrojo
 
     ; a = 0: guarda los c octetos de b; a = 1: copia lo que hay a b (hasta
-    ; c octetos) y dice cuántos; a = 2: cuántos hay
+    ; c octetos) y dice cuántos; a = 2: cuántos hay; (AUDITORÍA 0.8.26) a = 3:
+    ; el sello del programa que lo ha puesto (SELLO_EQUIPO: Mi equipo; así
+    ; sabe que una lista de archivos para CORTAR es suya y no de otro programa)
     función atender_portapapeles(a: nat32, b: nat32, c: nat32): nat32
         variable m: puntero a byte
         variable r: nat32
@@ -3335,6 +3385,7 @@ módulo Usuario
                 si portapapeles <> nulo entonces liberar(portapapeles) fin
                 portapapeles := m
                 en_portapapeles := c
+                sello_portapapeles := actual.sello
                 soltar(cerrojo_portapapeles)
                 devolver c
             caso 1:
@@ -3347,6 +3398,8 @@ módulo Usuario
                 devolver r
             caso 2:
                 devolver en_portapapeles
+            caso 3:
+                devolver sello_portapapeles
         fin
         devolver NO_VALE
     fin
@@ -3496,7 +3549,7 @@ módulo Usuario
             caso 41:
                 ; lanzar un programa y soltarlo: no es hijo de nadie (al
                 ; acabar lo recoge el núcleo), ni hereda el terminal
-                si no ruta_de_usuario(a, ruta, u) entonces devolver NO_VALE fin
+                si no ruta_de_programa(a, ruta, u) entonces devolver NO_VALE fin      ; (AUDITORÍA 0.8.26, A1)
                 opciones[0] := 0
                 si b <> 0 y no texto_de_usuario(b, opciones, MAX_ARGS) entonces devolver NO_VALE fin
                 si no puede_lanzar(u, ruta) entonces devolver DENEGADO fin     ; (AUDITORÍA, medio) como la 10: de la carpeta de otro, no
@@ -3864,6 +3917,10 @@ módulo Usuario
             ; (0.8.15, Fable M3) un servicio (RED, TLS, SONIDO...) no hereda el
             ; modo administrador de quien lo despierta: lo suyo lo da su sello
             si servicio entonces t.admin := falso fin
+            ; (AUDITORÍA 0.8.26, A1) MINIAT (las miniaturas y los iconos de los
+            ; .EXE de Mi equipo) lee archivos de cualquiera: nunca con el modo
+            ; administrador de quien lo lanza
+            si iguales_sin_caja(nombre, "MINIAT.BIN") entonces t.admin := falso fin
             ; (0.8.18, ADMIN-VENTANA) el PAQUETES del sistema que lanza
             ; «Programas y actualizaciones» en modo administrador nace con él
             ; (y solo ese: lo demás que lance la ventana, como siempre, sin él)

@@ -850,6 +850,37 @@ static void ver_apunta(const void *d, u32 n)
 	ver_sig = (ver_sig + 1) % VER_BUFERES;
 }
 static int nodo_vale(const u8 *n, const u8 *fin, u32 *off, u32 *vb);
+/* (AUDITORÍA 0.8.26) Las copias en ANSI de los textos se hacen aquí, una vez,
+ * en GetFileVersionInfoA (dentro de los «n» octetos que da el programa, que
+ * son suyos): detrás del árbol, la marca «FE2X» (como Windows) y cada texto
+ * en la mitad de su posición. VerQueryValueA ya solo las lee (antes las
+ * escribía él, y reconocía el búfer por su dirección: uno más pequeño puesto
+ * en el mismo sitio con el mismo árbol hacía que escribiese detrás) */
+static void ver_ansi(u8 *d, u32 n, const u8 *nodo, const u8 *fin)
+{
+	u32 tot = (*(const u16 *)d + 3) & ~3u, off, vb, k, en;
+	const u8 *h, *nfin;
+	if (!nodo_vale(nodo, fin, &off, &vb))
+		return;
+	nfin = nodo + *(const u16 *)nodo;
+	if (*(const u16 *)(nodo + 4) == 1 && vb) {
+		const WCHAR *w = (const WCHAR *)(nodo + off);
+		en = tot + (u32)(nodo + off - d) / 2;
+		for (k = 0; k < vb / 2 && en + k + 1 < n && w[k]; k++)
+			d[en + k] = (u8)de_uni(w[k]);
+		if (en + k < n)
+			d[en + k] = 0;
+	}
+	/* las hijas */
+	k = off + ((vb + 3) & ~3u);
+	for (h = nodo + k; k + 6 <= (u32)(nfin - nodo); h = nodo + k) {
+		u32 hl = *(const u16 *)h;
+		if (hl < 6 || hl > (u32)(nfin - h))
+			break;
+		ver_ansi(d, n, h, nfin);
+		k += (hl + 3) & ~3u;
+	}
+}
 /* el bloque v (t octetos, de version_de) al búfer del programa (d, n) */
 static BOOL ver_copia(const u8 *v, u32 t, u32 n, void *d)
 {
@@ -872,6 +903,13 @@ static BOOL ver_copia(const u8 *v, u32 t, u32 n, void *d)
 		memset(d, 0, n);
 		pon_error(1813);
 		return FALSE;
+	}
+	{
+		u32 tot = (l + 3) & ~3u;
+		if (tot + 4 <= n) {
+			memcpy((u8 *)d + tot, "FE2X", 4);
+			ver_ansi(d, n, d, (u8 *)d + l);
+		}
 	}
 	ver_apunta(d, n);
 	return TRUE;
@@ -1034,16 +1072,27 @@ API(BOOL) VerQueryValueA(const void *b, const char *sub, void **d, u32 *n)
 		return FALSE;
 	}
 	if (ty == 1) {
-		/* un texto: su copia en ANSI va detrás del árbol, en un sitio que es
-		 * solo suyo (la mitad de su posición en el bloque), si el búfer es
-		 * de GetFileVersionInfoA y cabe; si no, en ver_copias */
+		/* un texto: su copia en ANSI, la que dejó GetFileVersionInfoA detrás
+		 * del árbol (la mitad de su posición en el bloque), si el búfer es
+		 * uno de los suyos, lleva la marca y la copia es la de este texto
+		 * (solo se lee); si no, en ver_copias */
 		u32 tot = (*(const u16 *)b + 3) & ~3u, en = tot + (u32)(val - (const u8 *)b) / 2;
 		const WCHAR *w = (const WCHAR *)val;
-		char *a;
+		char *a = 0;
 		tb = ver_tam_de(b);
-		if (tb && en < tb && vl < tb - en)
-			a = (char *)b + en;
-		else {
+		if (tb && tot + 4 <= tb && en < tb && vl < tb - en && !memcmp((const u8 *)b + tot, "FE2X", 4)) {
+			const char *c = (const char *)b + en;
+			for (k = 0; k < vl && w[k] && c[k] == (char)de_uni(w[k]); k++)
+				;
+			if ((k == vl || !w[k]) && !c[k])
+				a = (char *)c;
+		}
+		if (a) {
+			*d = a;
+			if (n)
+				*n = vl;
+			return TRUE;
+		} else {
 			if (vl >= sizeof ver_copias / 2)
 				vl = sizeof ver_copias / 2 - 1;
 			if (ver_copias_n + vl + 1 > sizeof ver_copias)

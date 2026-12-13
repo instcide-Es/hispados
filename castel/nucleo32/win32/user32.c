@@ -3140,18 +3140,34 @@ API(BOOL) OpenClipboard(HWND h) { pp_abierto = 1; pp_dueno = h; return TRUE; }
 API(BOOL) CloseClipboard(void) { pp_abierto = 0; return TRUE; }
 extern u32 pp_cambios_propios;       /* (HL-ANTOLOGÍA) GetClipboardSequenceNumber */
 API(BOOL) EmptyClipboard(void) { sys_portapapeles(0, "", 0); pp_cambios_propios++; return TRUE; }
+/* (AUDITORÍA 0.8.26, [9]) el texto, al sistema (la 437, sin los CR): si el
+ * núcleo no lo toma (más de 64 K) o no hay memoria, NULL (antes daba h,
+ * como si se hubiera puesto) */
+static HANDLE pp_pon(HANDLE h, char *b, u32 o)
+{
+	u32 r = sys_portapapeles(0, b, o);
+	m_soltar(b);
+	if (ES_ERROR(r)) {
+		pon_error(8);             /* ERROR_NOT_ENOUGH_MEMORY */
+		return 0;
+	}
+	pp_cambios_propios++;
+	return h;
+}
 API(HANDLE) SetClipboardData(u32 f, HANDLE h)
 {
 	if ((f == 1 || f == 7) && h) {          /* CF_TEXT, CF_OEMTEXT */
 		const char *t = h;
 		u32 n = strlen(t), k, o = 0;
 		char *b = m_pedir(n + 1);
+		if (!b) {
+			pon_error(8);
+			return 0;
+		}
 		for (k = 0; k < n; k++)
 			if (t[k] != '\r')
 				b[o++] = f == 1 ? a437c((u8)t[k]) : t[k];
-		sys_portapapeles(0, b, o);
-		m_soltar(b);
-		pp_cambios_propios++;
+		return pp_pon(h, b, o);
 	} else if (f == 13 && h) {               /* (ICONOS-EXE) CF_UNICODETEXT: a la 1252 y a la 437 */
 		const WCHAR *t = h;
 		u32 n = 0, k, o = 0;
@@ -3159,14 +3175,14 @@ API(HANDLE) SetClipboardData(u32 f, HANDLE h)
 		while (t[n] && n < (1u << 24))
 			n++;
 		b = m_pedir(n + 1);
-		if (b) {
-			for (k = 0; k < n; k++)
-				if (t[k] != '\r')
-					b[o++] = a437c(de_uni(t[k]));
-			sys_portapapeles(0, b, o);
-			m_soltar(b);
-			pp_cambios_propios++;
+		if (!b) {
+			pon_error(8);
+			return 0;
 		}
+		for (k = 0; k < n; k++)
+			if (t[k] != '\r')
+				b[o++] = a437c(de_uni(t[k]));
+		return pp_pon(h, b, o);
 	}
 	return h;
 }
@@ -3180,6 +3196,8 @@ API(HANDLE) GetClipboardData(u32 f)
 	if (ES_ERROR(n) || !n)
 		return 0;
 	b = m_pedir(n + 1);
+	if (!b)                                  /* (AUDITORÍA 0.8.26, [9]) */
+		return 0;
 	n = sys_portapapeles(1, b, n);
 	if (ES_ERROR(n)) {
 		m_soltar(b);
@@ -3205,6 +3223,10 @@ API(HANDLE) GetClipboardData(u32 f)
 	}
 	m_soltar(pp_dato);
 	pp_dato = t = m_pedir(n * 2 + 1);
+	if (!t) {                                /* (AUDITORÍA 0.8.26, [9]) */
+		m_soltar(b);
+		return 0;
+	}
 	for (k = 0; k < n; k++) {
 		if (b[k] == '\n' && (!k || b[k - 1] != '\r'))
 			t[o++] = '\r';

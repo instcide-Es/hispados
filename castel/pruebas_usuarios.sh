@@ -154,6 +154,16 @@ módulo UEspia
         abre("leer USUARIOS.TXT", abrir("\\HISPA\\USUARIOS.TXT"))
         abre("leer AZAR.SEM", abrir("\\HISPA\\AZAR.SEM"))
         abre("escribir en su carpeta", crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\MIO.TXT"))
+        ; (AUDITORÍA 0.8.26, B4) el modo 4 de la 7: crear solo si no está (el
+        ; CREATE_NEW de Windows), mirado y creado de una vez; el que ya está, ni
+        ; se abre ni se vacía
+        i := crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\NUEVO4.TXT")
+        si no es_error(i) entonces
+            escribir_archivo(i, "dato", 4)
+            cerrar(i)
+        fin
+        abre("crear solo si no está (modo 4), uno que ya está", sc(7, nat32("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\NUEVO4.TXT"), 4, 0))
+        abre("crear solo si no está (modo 4), uno nuevo", sc(7, nat32("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\OTRO4.TXT"), 4, 0))
         abre("leer el diagnóstico del Wi-Fi (WIFI.LOG)", abrir("\\HISPA\\WIFI.LOG"))
         ; ((DISCOS, 0.8.16) un sector de dentro del volumen: los de las
         ; tablas de particiones y el primero de cada una sí se leen)
@@ -297,7 +307,7 @@ else ko "falta SERIE.TXT (100), AZAR.SEM o las carpetas de los usuarios"; fi
 # ---- 2. el arranque siguiente: entra sola Biblioteca ----
 cp $X/s1.img $X/s2.img
 ESCRIBE=1 SATA=$X/s2.img MEMORIA=128 MODULOS= ARRANQUE=ordenes \
-  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
+  $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32" ":pausa 8" "usu32 carrera" ":pausa 15" "admin" ":pausa 1" "paquetes instala nota" ":pausa 2" "sshd /encender" ":pausa 2" \
   "salir" ":pausa 2" "Ana" ":pausa 1" "mal" ":pausa 6" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "usu32 ana" ":pausa 8" \
   "type \\usuarios\\ana\\document\\secreto.txt" ":pausa 1" "type \\usuarios\\ana\\ajustes\\navega\\surfgal.txt" ":pausa 1" "admin" ":pausa 1" "uno2tres" ":pausa 6" "usu32 admin" ":pausa 8" "type \\hispa\\usuarios.txt" ":pausa 1" "admin no" ":pausa 1" > $X/t2.sal 2>&1
 tr -d '\r' < $X/t2.sal > $X/t2.txt
@@ -307,6 +317,11 @@ mira "Biblioteca no lee ni ve la carpeta de Ana, ni escribe en ella, ni borra ni
   "^espia: leer el secreto de Ana: no (acceso denegado" "^espia: ver la carpeta de Ana: no (acceso denegado" "^espia: escribir en la carpeta de Ana: no (acceso denegado" \
   "^espia: borrar el secreto de Ana: no (acceso denegado" "^espia: llevarse el secreto de Ana: no (acceso denegado" "^espia: hacer una carpeta en .USUARIOS: no (acceso denegado" \
   "^espia: lanzar un programa de la carpeta de Ana: no (acceso denegado" "^espia: escribir en su carpeta: SE PUEDE$"
+mira "(auditoría 0.8.26, B4) la 7 con el modo 4 (crear solo si no está): el que ya está, no (ya existe) y no se vacía; uno nuevo, sí" \
+  "^espia: crear solo si no está (modo 4), uno que ya está: no (" "^espia: crear solo si no está (modo 4), uno nuevo: SE PUEDE$"
+if saca $X/s2.img USUARIOS/BIBLIOTE/DOCUMENT/NUEVO4.TXT $X/n4.txt && [ "$(cat $X/n4.txt)" = dato ] && grep -q '^espia: crear solo si no está (modo 4), uno que ya está: no (.*[Yy]a ' $X/t2.txt; then
+  ok "(auditoría 0.8.26, B4) y desde fuera: NUEVO4.TXT sigue con lo suyo («dato»); el error, «ya existe»"
+else ko "(auditoría 0.8.26, B4) NUEVO4.TXT: «$(cat $X/n4.txt 2> /dev/null)» (dato); $(grep 'modo 4' $X/t2.txt | head -2 | tr '\n' ' ')"; fi
 # (auditoría 02/12/2026, BAJO) la 170 (los atributos): antes, solo se le negaba a la visita
 mira "ni sabe si existe un archivo en la carpeta de Ana, ni sus atributos (la 170): acceso denegado" "^espia: los atributos del secreto de Ana (la 170): no (acceso denegado"
 mira "ni lee USUARIOS.TXT ni AZAR.SEM, ni el disco en crudo, ni pone la hora, ni el modo administrador, ni las llamadas de USUARIOS.BIN, SSHD y ARGON2.BIN" \
@@ -333,6 +348,13 @@ else ko "el disco no queda como tiene que quedar tras el arranque de Biblioteca"
 mira "(auditoría 0.8.25, M3) un programa de Windows de Biblioteca: su nombre (también con el búfer corto), el del equipo y su carpeta, la de su cuenta" \
   "^usu32 usuario: 1 \[Biblioteca\] 11$" "^usu32 usuario_corto: 0 122 11$" "^usu32 equipo: 1 \[PRUEBA\]$" "^usu32 carpeta perfil: 0 \[C:.USUARIOS.BIBLIOTE\]$" \
   "^usu32 carpeta programas_menu: -*[0-9]* \[C:.USUARIOS.BIBLIOTE.MENUINIC.PROGRAMA\]$" "^usu32 registro: 0$" "^usu32 FIN USU32$"
+# (AUDITORÍA 0.8.26, N1) la 200,7 componía la ruta en el búfer del programa y la
+# volvía a leer de allí para mirar el dueño y crear la carpeta: un hilo que la
+# cambia sin parar hacía crear \HISPA\CARRERA (cualquier carpeta de C:)
+mira "(auditoría 0.8.26, N1) la 200,7 desde un hilo mientras otro le cambia el búfer (3000 veces): el núcleo no crea \\HISPA\\CARRERA" \
+  "^carrera: 3000 llamadas (la ultima da [0-9]*); .HISPA.CARRERA no_existe$"
+if ! mdir -i $X/s2.img ::HISPA/CARRERA > /dev/null 2>&1; then ok "(auditoría 0.8.26, N1) y desde fuera: ni rastro de \\HISPA\\CARRERA"
+else ko "(auditoría 0.8.26, N1) el núcleo ha creado \\HISPA\\CARRERA (la carrera de la 200,7)"; fi
 mira "(auditoría 0.8.25, M3) y el de Ana, en la suya" "^ana usuario: 1 \[Ana\] 4$" "^ana carpeta perfil: 0 \[C:.USUARIOS.ANA\]$" "^ana FIN USU32$"
 if saca $X/s2.img USUARIOS/BIBLIOTE/REGISTRO.REG $X/regb.reg && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/regb.reg && saca $X/s2.img USUARIOS/ANA/REGISTRO.REG $X/rega.reg \
    && grep -q '^\[HKEY_CURRENT_USER.Software.Usu32\]' $X/rega.reg && ! mdir -i $X/s2.img ::USUARIOS/USUARIO > /dev/null 2>&1; then
@@ -352,6 +374,18 @@ else ko "(auditoría 0.8.25, B4) los nombres temporales: is-$t1 e is-$t2 (01A3 y
 mira "(auditoría 0.8.25, B4) Ana (administradora) sin el modo administrador: «Archivos de programa», la suya; con él, \\PROGRAMAS (de todos)" \
   "^ana carpeta archivos_de_programa: -*[0-9]* \[C:.USUARIOS.ANA.PROGRAMAS\]$" "^ana temp: [0-9]* \[C:.USUARIOS.ANA.TEMP.\] existe si$" \
   "^admin carpeta archivos_de_programa: -*[0-9]* \[C:.PROGRAMAS\]$" "^admin FIN USU32$"
+# (AUDITORÍA 0.8.26) HKEY_LOCAL_MACHINE (\USUARIOS\EQUIPO.REG): sin el modo
+# administrador ni se leía (era «la carpeta EQUIPO.REG», de nadie) y lo
+# escrito se perdía, con una línea en WIN32.LOG por cada RegCloseKey. Ahora
+# la lee cualquiera, la escribe el modo administrador y lo de cada uno va a
+# su \USUARIOS\<él>\EQUIPO.REG (como el VirtualStore de Windows)
+mira "(auditoría 0.8.26) HKLM: Biblioteca y Ana (sin el modo administrador) y Ana con él la cambian (sin un «no se puede guardar»)" \
+  "^usu32 hklm_pon: 0$" "^ana hklm_pon: 0$" "^admin hklm_pon: 0$" "registro: HKEY_LOCAL_MACHINE solo se escribe en el modo administrador; lo cambiado se guarda en C:.USUARIOS.BIBLIOTE.EQUIPO.REG"
+n=$(grep -c "registro: no se puede guardar" $S)
+if saca $X/s2.img USUARIOS/EQUIPO.REG $X/eq.reg && grep -q '^"admin"="admin"' $X/eq.reg && ! grep -q '"usu32"\|"ana"' $X/eq.reg \
+   && saca $X/s2.img USUARIOS/BIBLIOTE/EQUIPO.REG $X/eqb.reg && grep -q '^"usu32"="usu32"' $X/eqb.reg && ! grep -q '"admin"\|DirectX\|ProgramFilesDir' $X/eqb.reg && [ "$n" = 0 ]; then
+  ok "(auditoría 0.8.26) desde fuera: lo del modo administrador en \\USUARIOS\\EQUIPO.REG (de todos); lo de Biblioteca, solo lo suyo, en su EQUIPO.REG; ni un «no se puede guardar»"
+else ko "(auditoría 0.8.26) HKLM en el disco: EQUIPO.REG: $(grep -c . $X/eq.reg 2> /dev/null) líneas, $(grep '"admin"\|"usu32"' $X/eq.reg 2> /dev/null | tr '\n' ' '); el de Biblioteca: $(grep '"admin"\|"usu32"\|ProgramFiles' $X/eqb.reg 2> /dev/null | tr '\n' ' '); «no se puede guardar»: $n"; fi
 # (0.8.25, ESPACIO) Inno Setup decía «0 KB disponibles»: el espacio, de la unidad de
 # la ruta (aunque la carpeta aún no exista), en 64 bits; UNC: ERROR_BAD_NETPATH
 mira "(ESPACIO) GetDiskFreeSpace(Ex)A: el de C:\\, el de una carpeta que aún no existe (el mismo), los clústeres que cuadran y UNC (53)" \
@@ -372,8 +406,11 @@ S=$X/t2.txt
 # otro arranque del mismo disco (con la misma semilla que tendrá el de SSH: el
 # azar no debe salir igual aunque AZAR.SEM sea la misma)
 cp $X/s2.img $X/s3.img
-ESCRIBE=1 SATA=$X/s3.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" > $X/t3.sal 2>&1
+ESCRIBE=1 SATA=$X/s3.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "usu32 tres" ":pausa 8" > $X/t3.sal 2>&1
 local sal3; sal3=$(tr -d '\r' < $X/t3.sal | sed -n 's/^espia: azar //p')
+if tr -d '\r' < $X/t3.sal | grep -q '^tres hklm_admin: \[admin\]$' && tr -d '\r' < $X/t3.sal | grep -q '^tres hklm_pon: 0$'; then
+  ok "(auditoría 0.8.26) HKLM: Biblioteca (normal) lee lo que dejó el modo administrador en \\USUARIOS\\EQUIPO.REG (con lo suyo encima)"
+else ko "(auditoría 0.8.26) HKLM: Biblioteca no lee lo del modo administrador: $(tr -d '\r' < $X/t3.sal | grep 'hklm\|EQUIPO.REG' | head -3 | tr '\n' ' ')"; fi
 # (AUDITORÍA P6) al entrar Ana, sus secretos de \HISPA, a su AJUSTES (y fuera
 # de \HISPA), apuntados en MIGRADO.TXT; y la Consola de Ana (sin el sello del
 # Navegador) no lee sus galletas
@@ -535,14 +572,26 @@ python3 -I -c "import struct,sys; open(sys.argv[1],'wb').write(b'HPIC'+struct.pa
 printf 'nombre=Hola de Ana\r\nprograma=\\USUARIOS\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/MALO.MNU
 printf 'nombre=Consola\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/CONSOLA.MNU
 printf 'nombre=Hola de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USUARIOS\\ANA\\ICONO.ICP\r\nescritorio=si\r\ntipo=Sistema\r\nunica=si\r\n' > $X/BUENO.MNU
+# (AUDITORÍA 0.8.26, M1) y por arriba, con «..» (mira() solo miraba el texto y
+# la FAT sigue el «..» de verdad): PUNTOS1 (\USUARIOS\BEA\..\ANA, le parecía de
+# Bea), PUNTOS2 (\DOCUMENT\..\USUARIOS\ANA, le parecía libre) y PUNTOS3 (su
+# programa, pero el icono de Ana por arriba)
+printf 'nombre=Puntos de Ana\r\nprograma=\\USUARIOS\\BEA\\..\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/PUNTOS1.MNU
+printf 'nombre=Libre de Ana\r\nprograma=\\DOCUMENT\\..\\USUARIOS\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/PUNTOS2.MNU
+printf 'nombre=Icono de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USUARIOS\\BEA\\..\\ANA\\ICONO.ICP\r\n' > $X/PUNTOS3.MNU
+# (AUDITORÍA 0.8.26) y los que se llaman como uno del sistema con otras letras:
+# «Configuracion» (sin tilde), «  ayuda » (con espacios y en minúsculas)
+printf 'nombre=Configuracion\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/SINACEN.MNU
+printf 'nombre=  ayuda \r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/AYUDA.MNU
 mmd -i $X/mn.img ::USUARIOS/BEA/MENU 2> /dev/null
 mcopy -o -i $X/mn.img $X/ICONO.ICP ::USUARIOS/ANA/ICONO.ICP && mcopy -o -i $X/mn.img $X/v/HOLA.BIN ::USUARIOS/BEA/HOLA.BIN \
-  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
+  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU $X/PUNTOS1.MNU $X/PUNTOS2.MNU $X/PUNTOS3.MNU $X/SINACEN.MNU $X/AYUDA.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
 BS=(); for _ in $(seq 30); do BS+=(":tecla backspace"); done     # (Ejecutar recuerda lo de antes)
 CAPTURAS=$X ESCRIBE=1 SATA=$X/mn.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 8" ":captura mn1" \
   ":tecla meta_l" ":pausa 2" ":tecla esc" ":pausa 1" \
   ":tecla meta_l-r" ":pausa 1" "\\usuarios\\ana\\hola.bin" ":pausa 3" ":captura mn2" ":tecla ret" ":pausa 1" \
+  ":tecla meta_l-r" ":pausa 1" "${BS[@]}" "\\usuarios\\bea\\..\\ana\\hola.bin" ":pausa 3" ":tecla ret" ":pausa 1" \
   ":tecla meta_l-r" ":pausa 1" "${BS[@]}" "\\usuarios\\bea\\hola.bin" ":pausa 4" > $X/mn.sal 2>&1
 tr -d '\r' < $X/mn.sal > $X/mn.txt
 S=$X/mn.txt
@@ -559,6 +608,18 @@ n=$(grep -c '^escritorio: lanzo .USUARIOS.ANA.HOLA.BIN' $S)
 if [ "$n" = 0 ] && grep -q '^escritorio: lanzo .USUARIOS.BEA.HOLA.BIN' $S; then
   ok "(auditoría 0.8.25, M1) Ejecutar (Logo+R): el HOLA.BIN de la carpeta de Ana no se lanza (acceso denegado, aunque lo lance el escritorio); el suyo, sí"
 else ko "(auditoría 0.8.25, M1) Ejecutar: lanzado el de Ana $n veces (0); el de Bea: $(grep -c '^escritorio: lanzo .USUARIOS.BEA.HOLA.BIN' $S) (1)"; fi
+mira "(auditoría 0.8.26, M1) con «..»: el .MNU que lanza el de Ana desde la carpeta de Bea, el que pasa por \\DOCUMENT y el icono de Ana por arriba, no se ponen" \
+  "^accesos: .USUARIOS.BEA.MENU.PUNTOS1.MNU: su programa (.USUARIOS.BEA.\.\..ANA.HOLA.BIN) no es de este usuario: no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.PUNTOS2.MNU: su programa (.DOCUMENT.\.\..USUARIOS.ANA.HOLA.BIN) no es de este usuario: no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.PUNTOS3.MNU: su icono (.USUARIOS.BEA.\.\..ANA.ICONO.ICP) no es de este usuario: sin él$" \
+  "^accesos: del usuario: «Icono de Bea» (.USUARIOS.BEA.HOLA.BIN), en Programas de Windows$"
+mira "(auditoría 0.8.26) ni «Configuracion» (sin tilde) ni «  ayuda » (espacios, minúsculas): se llaman como uno del sistema" \
+  "^accesos: .USUARIOS.BEA.MENU.SINACEN.MNU: se llama como uno del sistema («Configuracion»): no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.AYUDA.MNU: se llama como uno del sistema («[ ]*ayuda[ ]*»): no se pone$"
+miracap "(auditoría 0.8.26, M1) ni «Puntos de Ana» ni «Libre de Ana» en el tapiz de Bea" mn1 notexto 0 0 800 560 "Puntos de Ana" notexto 0 0 800 560 "Libre de Ana"
+if ! grep -qi '^escritorio: lanzo .*\.\.' $S && grep -qi '^permisos: acceso denegado a .usuarios.bea.\.\..ana.hola.bin para lanzarlo' $S; then
+  ok "(auditoría 0.8.26, M1) Ejecutar con \\usuarios\\bea\\..\\ana\\hola.bin: acceso denegado, no se lanza"
+else ko "(auditoría 0.8.26, M1) Ejecutar con «..»: $(grep -i 'lanzo .*\.\.\|denegado a .*\.\.' $S | head -2 | tr '\n' ' ')"; fi
 miracap "(auditoría 0.8.25, M1) y lo dice: «No se puede abrir \\USUARIOS\\ANA\\HOLA.BIN: acceso denegado.»" mn2 texto 0 0 800 600 "No se puede abrir"
 if ! grep -q "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.25, M1) en ese arranque, ni una excepción ni una queja del núcleo"
 else ko "(auditoría 0.8.25, M1) el núcleo se ha quejado:"; grep "excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi

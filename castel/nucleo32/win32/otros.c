@@ -130,16 +130,35 @@ API(BOOL) InitializeAcl(u8 *a, u32 n, u32 rev)
 	return TRUE;
 }
 API(BOOL) IsValidAcl(const u8 *a) { return a && (a[0] == 2 || a[0] == 4) && *(const u16 *)(a + 2) >= 8; }
+/* (AUDITORÍA 0.8.26, [8]) dónde empieza la ACE número «i» (i = la cuenta:
+ * dónde acaba la última), recorriendo dentro del tamaño de la ACL (AclSize):
+ * antes se sumaban los tamaños de las ACE sin compararlos con ella. 0 si
+ * alguna ACE no cabe o dice medir menos que su cabecera */
+static u32 acl_pos(const u8 *a, u32 i)
+{
+	u32 k, pos = 8, tam = *(const u16 *)(a + 2), t;
+	for (k = 0; k < i; k++) {
+		if (pos + 4 > tam)
+			return 0;
+		t = *(const u16 *)(a + pos + 2);
+		if (t < 4 || t > tam - pos)
+			return 0;
+		pos += t;
+	}
+	return pos;
+}
 static BOOL ace_mas(u8 *a, u8 tipo, u8 fl, u32 masc, const u8 *sid)
 {
-	u32 l = GetLengthSid(sid), pos = 8, k, n;
+	u32 l = GetLengthSid(sid), pos = 8, n;
 	if (!IsValidAcl(a) || !l) {
 		pon_error(87);
 		return FALSE;
 	}
 	n = *(u16 *)(a + 4);
-	for (k = 0; k < n; k++)
-		pos += *(u16 *)(a + pos + 2);
+	if (!(pos = acl_pos(a, n))) {
+		pon_error(1336);       /* ERROR_INVALID_ACL */
+		return FALSE;
+	}
 	if (pos + 8 + l > *(u16 *)(a + 2)) {
 		pon_error(1344);       /* ERROR_ALLOTTED_SPACE_EXCEEDED */
 		return FALSE;
@@ -163,9 +182,11 @@ API(BOOL) GetAclInformation(const u8 *a, u32 *d, u32 n, u32 c)
 		return TRUE;
 	}
 	if (c == 2 && n >= 12) {           /* AclSizeInformation: cuántas, usado, libre */
-		u32 k, pos = 8;
-		for (k = 0; k < *(const u16 *)(a + 4); k++)
-			pos += *(const u16 *)(a + pos + 2);
+		u32 pos = acl_pos(a, *(const u16 *)(a + 4));
+		if (!pos) {
+			pon_error(1336);
+			return FALSE;
+		}
 		d[0] = *(const u16 *)(a + 4);
 		d[1] = pos;
 		d[2] = *(const u16 *)(a + 2) - pos;
@@ -232,13 +253,16 @@ API(BOOL) SetFileSecurityW(const WCHAR *f, u32 que, const u8 *d) { (void)f; (voi
 /* (REPACK) la ACE número «i» de una ACL (las de InitializeAcl y AddAccessAllowedAce) */
 API(BOOL) GetAce(const u8 *a, u32 i, void **ace)
 {
-	u32 k, pos = 8;
+	u32 pos;
 	if (!IsValidAcl(a) || !ace || i >= *(const u16 *)(a + 4)) {
 		pon_error(87);
 		return FALSE;
 	}
-	for (k = 0; k < i; k++)
-		pos += *(const u16 *)(a + pos + 2);
+	/* (la que se da, con su cabecera dentro y lo que dice medir también) */
+	if (!(pos = acl_pos(a, i)) || !acl_pos(a, i + 1)) {
+		pon_error(1336);
+		return FALSE;
+	}
 	*ace = (void *)(a + pos);
 	return TRUE;
 }

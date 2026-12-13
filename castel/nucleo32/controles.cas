@@ -873,8 +873,16 @@ módulo Controles
 
     ; (CLAVES, 0.8.17) una tecla en una casilla de contraseña: Ctrl+V pega
     ; (la primera línea del portapapeles); lo demás, como campo_tecla
+    ; (AUDITORÍA 0.8.26, B3) campo_oculto solo se ponía al pintar: una tecla
+    ; antes de pintar (o tras pintar otro campo) dejaba copiar lo elegido de la
+    ; contraseña con Ctrl+C. Aquí, siempre oculto
     público función clave_tecla(t: puntero a byte, cabe: nat32, c: nat32): bool
-        devolver campo_tecla(t, cabe, c)       ; (SELECCIÓN) Ctrl+V, allí (y lo elegido de una contraseña no se copia)
+        variable antes, r: bool
+        antes := campo_oculto
+        campo_oculto := cierto
+        r := campo_tecla(t, cabe, c)       ; (SELECCIÓN) Ctrl+V, allí (y lo elegido de una contraseña no se copia)
+        campo_oculto := antes
+        devolver r
     fin
 
     ; lo mismo, con el rótulo a la izquierda (en «an_rótulo» puntos): ocupa

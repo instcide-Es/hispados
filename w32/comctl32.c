@@ -316,6 +316,7 @@ typedef struct {
   HANDLE img, msk;              /* las dos tiras (secciones DIB) */
   u32 *pimg, *pmsk;             /* sus puntos: 0x00RRGGBB */
   int ovl[4];                   /* ImageList_SetOverlayImage */
+  void *viva_sig;               /* (0.8.28) la siguiente de las vivas */
 } LISTA;
 #define MAGIA_IL 0x4C494861
 #define ILC_MASK 1
@@ -346,7 +347,17 @@ HANDLE WINAPI GetModuleHandleA(const char *);
 void *WINAPI GetProcAddress(HANDLE, const char *);
 
 static void copia_m(void *d, const void *s, u32 n) { u8 *a = d; const u8 *b = s; while (n--) *a++ = *b++; }
-static LISTA *il(HANDLE h) { LISTA *l = h; return l && l->magia == MAGIA_IL ? l : NULL; }
+/* (AUDITORÍA 0.8.26) las listas vivas, apuntadas: un HANDLE de una lista ya
+ * destruida (el de TVM_SETIMAGELIST tras ImageList_Destroy, o uno
+ * cualquiera) se reconoce sin leer la memoria a la que apunta */
+static LISTA *vivas;
+static LISTA *il(HANDLE h)
+{
+  LISTA *l;
+  if (!h) return NULL;
+  for (l = vivas; l; l = l->viva_sig) if (l == (LISTA *)h) return l->magia == MAGIA_IL ? l : NULL;
+  return NULL;
+}
 static u32 rgb_de(u32 c) { return ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF); }   /* COLORREF -> 0x00RRGGBB */
 static HANDLE dib32(int an, int al, u32 **bits)
 {
@@ -437,6 +448,7 @@ HANDLE WINAPI ImageList_Create(int cx, int cy, u32 flags, int n, int crece)
   l->crece = crece > 0 ? crece : 4;
   l->ovl[0] = l->ovl[1] = l->ovl[2] = l->ovl[3] = -1;
   if (!il_cabe(l, n > 0 ? n : 1)) { suelta(l); return NULL; }
+  l->viva_sig = vivas; vivas = l;
   return l;
 }
 int WINAPI ImageList_Destroy(HANDLE h)
@@ -445,6 +457,7 @@ int WINAPI ImageList_Destroy(HANDLE h)
   if (!l) return 0;
   if (l->img) DeleteObject(l->img);
   if (l->msk) DeleteObject(l->msk);
+  { LISTA **p; for (p = &vivas; *p; p = (LISTA **)&(*p)->viva_sig) if (*p == l) { *p = l->viva_sig; break; } }
   l->magia = 0;
   suelta(l);
   return 1;
@@ -879,9 +892,16 @@ static int il_bmp_le(void *st, LISTA *l, int masc)
 {
   u8 h[54], *pal = NULL, *bits = NULL; u32 off, an, bpp, comp, npal, paso, y, x, tam; int al, abajo = 1, ok = 0;
   if (!st_le(st, h, 54) || h[0] != 'B' || h[1] != 'M' || lee32(h + 14) < 40) return 0;
-  off = lee32(h + 10); an = lee32(h + 18); al = (int)lee32(h + 22); bpp = lee16(h + 28); comp = lee32(h + 30); npal = lee32(h + 46);
-  if (al < 0) { al = -al; abajo = 0; }
-  if (!an || !al || an > 16384 || al > 16384 || (comp != 0 && comp != 3) || off < 54 || off - 54 > 1024 + 12) return 0;
+  off = lee32(h + 10); an = lee32(h + 18); bpp = lee16(h + 28); comp = lee32(h + 30); npal = lee32(h + 46);
+  /* (AUDITORÍA 0.8.26) el alto, con su signo, en u32: con 0x80000000, «al =
+   * -al» seguía negativo, pasaba los topes y el bucle leía fuera */
+  {
+    u32 ah = lee32(h + 22);
+    if (ah & 0x80000000u) { ah = 0u - ah; abajo = 0; }
+    if (!ah || ah > 16384) return 0;
+    al = (int)ah;
+  }
+  if (!an || al <= 0 || an > 16384 || al > 16384 || (comp != 0 && comp != 3) || off < 54 || off - 54 > 1024 + 12) return 0;
   /* (AUDITORÍA 0.8.25) solo las profundidades que se saben leer: con otra
    * (2, 64...) la fila medía menos de lo que se leía de ella */
   if (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 16 && bpp != 24 && bpp != 32) return 0;
@@ -899,7 +919,7 @@ static int il_bmp_le(void *st, LISTA *l, int masc)
     const u8 *f = bits + (abajo ? (al - 1 - y) : y) * paso;
     for (x = 0; x < an; x++) {
       u32 c, ix = 0; int i = (y / l->cy) * (an / l->cx) + x / l->cx;
-      if (i >= l->n || x / l->cx >= an / l->cx) continue;
+      if (i < 0 || i >= l->n || x / l->cx >= an / l->cx) continue;
       switch (bpp) {
       case 1: ix = (f[x / 8] >> (7 - x % 8)) & 1; break;
       case 4: ix = (f[x / 2] >> (x % 2 ? 0 : 4)) & 15; break;
@@ -1556,8 +1576,10 @@ typedef int (WINAPI *TV_COMPARA)(u32, u32, u32);
 typedef struct { void *hParent; TV_COMPARA f; u32 lp; } TVSORTCB_;
 
 #define MAGIA_NODO 0x4F444F4Eu
+#define MAGIA_BORRANDO 0x4F525242u      /* (0.8.28) con su TVN_DELETEITEM en curso */
 typedef struct NODO {
-  u32 magia;
+  u32 magia;                    /* MAGIA_NODO vivo; 0 quitado, esperando a soltarse */
+  struct NODO *pend;            /* (0.8.28) los quitados, hasta que se sueltan */
   struct NODO *padre, *hijo, *sig, *ant;
   char *texto;                  /* CALLBACK_TEXTO: lo da la madre */
   int img, simg, hijos;         /* I_CALLBACK: lo da la madre */
@@ -1572,20 +1594,33 @@ typedef struct {
   u32 fondo, letra, lineas;
   HANDLE fuente;
   int en_aviso;
+  /* (AUDITORÍA 0.8.26) lo que se quita mientras se atiende un mensaje del
+   * árbol (sobre todo desde un aviso a la madre: TVN_DELETEITEM,
+   * TVN_SELCHANGING, TVN_ITEMEXPANDING, TVN_GETDISPINFO) sale enseguida del
+   * árbol y nodo() ya no lo da, pero la memoria se suelta al acabar el
+   * mensaje de fuera (dentro = 0): quien lo tenía a mano no cae en memoria
+   * soltada; WM_DESTROY desde un aviso, igual (muerto) */
+  int dentro, muerto, ordenando;
+  NODO *pend;
 } ARBOL;
 
 static ARBOL *ar(HANDLE w) { return datos(w); }
+/* (AUDITORÍA 0.8.26) el nodo «h» si está vivo y es de ESTE árbol (antes,
+ * uno de otro árbol valía: se enganchaba o se quitaba en el que no era) */
 static NODO *nodo(ARBOL *a, void *h)
 {
-  NODO *n = h;
-  if (!h || (u32)h >= 0xFFFF0000u) return NULL;
-  return n->magia == MAGIA_NODO ? n : NULL;
-  (void)a;
+  NODO *n = h, *p;
+  int k;
+  if (!h || (u32)h >= 0xFFFF0000u || n->magia != MAGIA_NODO) return NULL;
+  for (p = n, k = 0; p->padre && k <= a->n; p = p->padre, k++) ;
+  return p == &a->raiz ? n : NULL;
 }
+static int vivo(NODO *n) { return n && n->magia == MAGIA_NODO; }
+static LISTA *ar_imgs(ARBOL *a) { return il(a->imgs); }
 static int ar_alto(ARBOL *a)
 {
   int h = a->alto_fijo > 0 ? a->alto_fijo : 18;
-  if (a->imgs && a->imgs->cy + 2 > h && a->alto_fijo <= 0) h = a->imgs->cy + 2;
+  if (ar_imgs(a) && ar_imgs(a)->cy + 2 > h && a->alto_fijo <= 0) h = ar_imgs(a)->cy + 2;
   return h;
 }
 static int nivel(NODO *n) { int k = 0; while (n->padre && n->padre->padre) { k++; n = n->padre; } return k; }
@@ -1706,7 +1741,9 @@ static void engancha(ARBOL *a, NODO *padre, NODO *tras, NODO *n)
   n->padre = padre;
   if (tras == TVI_SORT) {
     tras = TVI_FIRST;
+    a->ordenando++;              /* (0.8.28: nada se quita mientras se compara) */
     for (p = padre->hijo; p && ar_cmp(a, p, n) <= 0; p = p->sig) tras = p;
+    a->ordenando--;
   } else if (tras != TVI_FIRST) {
     NODO *t = nodo(a, tras);
     if (!t || t->padre != padre) { tras = TVI_LAST; }
@@ -1763,28 +1800,42 @@ static void ar_quita(ARBOL *a, NODO *n, int avisa)
 {
   while (n->hijo) ar_quita(a, n->hijo, avisa);
   if (n == &a->raiz) return;
-  if (avisa) {
+  if (n->magia != MAGIA_NODO && n->magia != MAGIA_BORRANDO) return;   /* (ya quitado) */
+  if (avisa && n->magia == MAGIA_NODO) {
     NMTV v;
     char *p = (char *)&v; int k;
     for (k = 0; k < (int)sizeof v; k++) p[k] = 0;
     item_de(n, &v.viejo);
+    n->magia = MAGIA_BORRANDO;  /* (0.8.28: nodo() ya no lo da; si la madre lo quita otra vez, nada) */
     ar_aviso(a, &v, TVN_DELETEITEMA, TVN_DELETEITEMW);
+    if (n->magia != MAGIA_BORRANDO) return;   /* (lo ha quitado ya quien recibía el aviso, con su padre) */
+    while (n->hijo) ar_quita(a, n->hijo, avisa);    /* (si le ha metido hijos) */
   }
   if (n->ant) n->ant->sig = n->sig; else n->padre->hijo = n->sig;
   if (n->sig) n->sig->ant = n->ant;
   if (a->sel == n) a->sel = NULL;
   if (a->caliente == n) a->caliente = NULL;
-  if (n->texto != CALLBACK_TEXTO) suelta(n->texto);
   n->magia = 0;
-  suelta(n);
+  n->pend = a->pend;            /* (se suelta al acabar el mensaje) */
+  a->pend = n;
   a->n--;
+}
+/* lo quitado, soltado de verdad (al acabar el mensaje de fuera) */
+static void ar_suelta_quitados(ARBOL *a)
+{
+  while (a->pend) {
+    NODO *n = a->pend;
+    a->pend = n->pend;
+    if (n->texto != CALLBACK_TEXTO) suelta(n->texto);
+    suelta(n);
+  }
 }
 
 /* ---- desplegar y elegir ---- */
 static int ar_despliega(ARBOL *a, NODO *n, u32 accion, u32 como)
 {
   NMTV v; int k; char *p = (char *)&v; u32 que = accion & 3;
-  if (!n) return 0;
+  if (!vivo(n)) return 0;
   if (que == TVE_TOGGLE) que = desplegado(n) ? TVE_COLLAPSE : TVE_EXPAND;
   if (que == TVE_EXPAND && desplegado(n)) return 1;
   if (que == TVE_COLLAPSE && !desplegado(n) && !(accion & TVE_COLLAPSERESET)) return 1;
@@ -1794,6 +1845,7 @@ static int ar_despliega(ARBOL *a, NODO *n, u32 accion, u32 como)
   v.action = que;
   if (!(n->estado & TVIS_EXPANDEDONCE) || que == TVE_COLLAPSE || !n->hijo) {
     if (ar_aviso(a, &v, TVN_ITEMEXPANDINGA, TVN_ITEMEXPANDINGW)) return 0;   /* (no lo quiere) */
+    if (!vivo(n)) return 0;     /* (0.8.28: lo ha quitado en el aviso) */
   }
   if (que == TVE_EXPAND) n->estado |= TVIS_EXPANDED | TVIS_EXPANDEDONCE;
   else {
@@ -1822,10 +1874,12 @@ static void ar_ve(ARBOL *a, NODO *n)            /* TVM_ENSUREVISIBLE */
 static int ar_elige(ARBOL *a, NODO *n, u32 como)
 {
   NMTV v; int k; char *p = (char *)&v;
+  if (n && !vivo(n)) return 0;
   if (n == a->sel) { if (n) ar_ve(a, n); return 1; }
   for (k = 0; k < (int)sizeof v; k++) p[k] = 0;
   item_de(a->sel, &v.viejo); item_de(n, &v.nuevo); v.action = como;
   if (ar_aviso(a, &v, TVN_SELCHANGINGA, TVN_SELCHANGINGW)) return 0;
+  if (n && !vivo(n)) return 0;  /* (0.8.28: lo ha quitado en el aviso) */
   if (a->sel) a->sel->estado &= ~TVIS_SELECTED;
   a->sel = n;
   if (n) { n->estado |= TVIS_SELECTED; ar_ve(a, n); }
@@ -1856,7 +1910,7 @@ static int ar_rect(ARBOL *a, NODO *n, int solo_texto, RECT *r)
     GetTextExtentPoint32A(dc, t, largo(t), &s);
     if (vf) SelectObject(dc, vf);
     ReleaseDC(a->w, dc);
-    r->left = x_de(a, n) + (a->imgs ? a->imgs->cx + 3 : 0);
+    r->left = x_de(a, n) + (ar_imgs(a) ? ar_imgs(a)->cx + 3 : 0);
     r->right = r->left + s.x + 4;
   }
   return 1;
@@ -1871,16 +1925,16 @@ static NODO *ar_toca(ARBOL *a, int x, int y, u32 *fl)
   n = de_fila(a, a->arriba + y / h);
   if (!n) { *fl = TVHT_NOWHERE; return NULL; }
   xb = x_de(a, n);
-  xt = xb + (a->imgs ? a->imgs->cx + 3 : 0);
+  xt = xb + (ar_imgs(a) ? ar_imgs(a)->cx + 3 : 0);
   if (x < xb - a->sangria) *fl = TVHT_ONITEMINDENT;
   else if (x < xb) *fl = (GetWindowLongA(a->w, -16) & TVS_HASBUTTONS) && tiene_hijos(a, n) ? TVHT_ONITEMBUTTON : TVHT_ONITEMINDENT;
-  else if (a->imgs && x < xt) *fl = TVHT_ONITEMICON;
+  else if (ar_imgs(a) && x < xt) *fl = TVHT_ONITEMICON;
   else {
     RECT r;
     ar_rect(a, n, 1, &r);
     *fl = x < r.right ? TVHT_ONITEMLABEL : TVHT_ONITEMRIGHT;
   }
-  return n;
+  return vivo(n) ? n : NULL;    /* (0.8.28: un aviso de por medio lo ha podido quitar) */
 }
 
 /* ---- dibujar ---- */
@@ -1928,12 +1982,14 @@ static void ar_pinta(ARBOL *a)
         SelectObject(dc, vv); DeleteObject(pn);
       }
     }
-    if (a->imgs) {
+    if (ar_imgs(a)) {
       int i = imagen_de(a, n, el);
-      if (i >= 0) il_dibuja(a->imgs, i, dc, xb, y + (h - a->imgs->cy) / 2, 0, 0, 0, 0, CLR_NONE, CLR_DEFAULT, ILD_TRANSPARENT | (n->estado & ILD_OVERLAYMASK), 0);
-      xi += a->imgs->cx + 3;
+      LISTA *l = ar_imgs(a);    /* (0.8.28: otra vez, tras el aviso; si se ha destruido, nada) */
+      if (i >= 0 && l) il_dibuja(l, i, dc, xb, y + (h - l->cy) / 2, 0, 0, 0, 0, CLR_NONE, CLR_DEFAULT, ILD_TRANSPARENT | (n->estado & ILD_OVERLAYMASK), 0);
+      if (l) xi += l->cx + 3;
     }
     texto_de(a, n, t, sizeof t);
+    if (!vivo(n)) { InvalidateRect(a->w, NULL, 1); break; }   /* (0.8.28: quitado en un aviso: se pinta otra vez) */
     {
       POINT s; s.x = 8 * largo(t); s.y = 0;
       GetTextExtentPoint32A(dc, t, largo(t), &s);
@@ -1991,7 +2047,16 @@ static NODO *ar_siguiente(ARBOL *a, NODO *n, u32 como)
   }
   return NULL;
 }
+static void ordena2(ARBOL *a, NODO *padre, TV_COMPARA f, u32 lp, int recursivo);
+/* (0.8.28) mientras se ordena, nada se quita (la comparación de la madre o
+ * su TVN_GETDISPINFO podrían quitar nodos de la lista a medio ordenar) */
 static void ordena(ARBOL *a, NODO *padre, TV_COMPARA f, u32 lp, int recursivo)
+{
+  a->ordenando++;
+  ordena2(a, padre, f, lp, recursivo);
+  a->ordenando--;
+}
+static void ordena2(ARBOL *a, NODO *padre, TV_COMPARA f, u32 lp, int recursivo)
 {
   NODO *lista = padre->hijo, *p, *q, *sig;
   padre->hijo = NULL;
@@ -2008,15 +2073,16 @@ static void ordena(ARBOL *a, NODO *padre, TV_COMPARA f, u32 lp, int recursivo)
     if (p->sig) p->sig->ant = p;
     if (tras) tras->sig = p; else padre->hijo = p;
   }
-  if (recursivo) for (p = padre->hijo; p; p = p->sig) if (p->hijo) ordena(a, p, f, lp, 1);
+  if (recursivo) for (p = padre->hijo; p; p = p->sig) if (p->hijo) ordena2(a, p, f, lp, 1);
 }
 static void ar_tecla(ARBOL *a, u32 vk)
 {
-  NODO *n = a->sel, *m = NULL;
+  NODO *n, *m = NULL;
   int c = caben(a), k;
   NMTVKEY t;
   t.vk = (u16)vk; t.flags = 0;
   if (ar_aviso(a, &t, TVN_KEYDOWN, TVN_KEYDOWN)) return;
+  n = a->sel;                   /* (0.8.28: tras el aviso, que puede haberlo quitado) */
   if (!n) { if (a->raiz.hijo) ar_elige(a, a->raiz.hijo, TVC_BYKEYBOARD); return; }
   switch (vk) {
   case 0x26: m = ant_visible(a, n); break;                         /* arriba */
@@ -2039,7 +2105,24 @@ static void ar_tecla(ARBOL *a, u32 vk)
   }
   if (m) ar_elige(a, m, TVC_BYKEYBOARD);
 }
+static int WINAPI arbol_proc2(HANDLE w, u32 m, u32 wp, u32 lp);
+/* (AUDITORÍA 0.8.26) cada mensaje cuenta en «dentro»; al acabar el de fuera
+ * se sueltan los nodos quitados y, si se destruyó, el árbol */
 static int WINAPI arbol_proc(HANDLE w, u32 m, u32 wp, u32 lp)
+{
+  ARBOL *a = ar(w);
+  int r;
+  if (!a || m == WM_CREATE) return arbol_proc2(w, m, wp, lp);
+  a->dentro++;
+  r = arbol_proc2(w, m, wp, lp);
+  if (--a->dentro == 0) {
+    if (a->muerto && a->raiz.hijo && !a->ordenando) ar_quita(a, &a->raiz, 1);
+    ar_suelta_quitados(a);
+    if (a->muerto && !a->dentro) suelta(a);
+  }
+  return r;
+}
+static int WINAPI arbol_proc2(HANDLE w, u32 m, u32 wp, u32 lp)
 {
   ARBOL *a = ar(w);
   if (m == WM_CREATE) {
@@ -2059,9 +2142,11 @@ static int WINAPI arbol_proc(HANDLE w, u32 m, u32 wp, u32 lp)
   if (!a) return DefWindowProcA(w, m, wp, lp);
   switch (m) {
   case WM_DESTROY:
-    ar_quita(a, &a->raiz, 1);
+    /* (0.8.28) el árbol se suelta al acabar el mensaje de fuera: si se
+     * destruye desde un aviso suyo, quien lo avisaba sigue con memoria buena */
+    a->muerto = 1;
+    if (!a->ordenando) ar_quita(a, &a->raiz, 1);
     SetWindowLongA(w, GWL_USERDATA, 0);
-    suelta(a);
     return 0;
   case WM_NOTIFYFORMAT:
     if (lp == 4) {                      /* NF_REQUERY */
@@ -2121,7 +2206,7 @@ static int WINAPI arbol_proc(HANDLE w, u32 m, u32 wp, u32 lp)
   case TVM_INSERTITEMW: return (int)ar_mete(a, (const TVINS *)lp, 1);
   case TVM_DELETEITEM: {
     NODO *n = lp == 0 || lp == (u32)TVI_ROOT ? &a->raiz : nodo(a, (void *)lp);
-    if (!n) return 0;
+    if (!n || a->ordenando || a->muerto) return 0;   /* (0.8.28: no mientras se ordena) */
     ar_quita(a, n, 1);
     ar_pinta_ya(a);
     return 1;
@@ -2135,9 +2220,9 @@ static int WINAPI arbol_proc(HANDLE w, u32 m, u32 wp, u32 lp)
   case TVM_GETCOUNT: return a->n;
   case TVM_GETINDENT: return a->sangria;
   case TVM_SETINDENT: a->sangria = (int)wp < 8 ? 8 : (int)wp > 100 ? 100 : (int)wp; ar_pinta_ya(a); return 1;
-  case TVM_GETIMAGELIST: return (int)(wp == 2 ? a->estados : a->imgs);
+  case TVM_GETIMAGELIST: return (int)(wp == 2 ? il(a->estados) : ar_imgs(a));
   case TVM_SETIMAGELIST: {
-    LISTA *v = wp == 2 ? a->estados : a->imgs, *l = il((HANDLE)lp);
+    LISTA *v = wp == 2 ? il(a->estados) : ar_imgs(a), *l = il((HANDLE)lp);
     if (wp == 2) a->estados = l; else a->imgs = l;
     ar_pinta_ya(a);
     return (int)v;
@@ -2176,7 +2261,7 @@ static int WINAPI arbol_proc(HANDLE w, u32 m, u32 wp, u32 lp)
   case TVM_HITTEST: {
     TVHIT *t = (TVHIT *)lp;
     if (!t) return 0;
-    t->hItem = ar_toca(a, t->pt.x, t->pt.y, &t->flags);
+    t->hItem = ar_toca(a, t->pt.x, t->pt.y, &t->flags);     /* (vivo, o nulo) */
     return (int)t->hItem;
   }
   case TVM_SORTCHILDREN: {

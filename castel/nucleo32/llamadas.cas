@@ -37,6 +37,7 @@ módulo Llamadas
     público constante PARA_ESCRIBIR = 1         ; uno que ya está, para leer y escribir
     público constante PARA_CREAR = 2            ; nuevo (si ya estaba, se queda vacío), para escribir
     público constante PARA_AÑADIR = 3           ; para escribir al final (si no estaba, se crea)
+    público constante PARA_NUEVO = 4            ; (0.8.28) nuevo; si ya hay algo con ese nombre, YA_EXISTE
 
     ; ---- desde dónde se mueve la posición: mover(m, cuánto, ...) ----
     público constante DESDE_INICIO = 0
@@ -1012,6 +1013,12 @@ módulo Llamadas
     ; cuántas letras hay guardadas
     público función en_portapapeles(): nat32
         devolver llamada(40, 2, 0, 0)
+    fin
+
+    ; (0.8.28) el sello del programa que lo ha puesto (15: Mi equipo; un
+    ; núcleo de antes da un error)
+    público función sello_del_portapapeles(): nat32
+        devolver llamada(40, 3, 0, 0)
     fin
 
     ; lanza un programa y lo suelta: no hay que esperarlo (lo recoge el

@@ -95,7 +95,7 @@ hacer inole -i OLEAUT32.dll:SafeArrayCreate,SafeArrayCreateVector,SafeArrayDestr
   -i ADVAPI32.dll:RegCreateKeyExA,RegSetValueExA,RegCloseKey -i SHELL32.dll:SHGetFolderPathW -l build/OLE32.DLL
 # (AUDITORÍA 0.8.25, M3 y B4) USU32: el usuario, sus carpetas, TEMP y su HKCU
 # (lo corre pruebas_usuarios.sh, con usuarios de nombre largo)
-hacer usu32 -i ADVAPI32.dll:GetUserNameA,RegCreateKeyExA,RegSetValueExA,RegCloseKey -i SHELL32.dll:SHGetFolderPathA
+hacer usu32 -i ADVAPI32.dll:GetUserNameA,RegCreateKeyExA,RegSetValueExA,RegCloseKey,RegOpenKeyExA,RegQueryValueExA -i SHELL32.dll:SHGetFolderPathA
 # (0.8.25) TECLAS: Alt Gr en un EDIT de Unicode, uno de ANSI y un RichEdit
 hacer teclas -i USER32.dll:SendMessageW,GetMessageW,DispatchMessageW,GetWindowTextW,GetWindowTextA,RegisterClassW,CreateWindowExW,DefWindowProcW
 # (0.8.25) ARBOL: el árbol de COMCTL32 (SysTreeView32) con las unidades y carpetas de verdad

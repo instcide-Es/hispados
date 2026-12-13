@@ -513,7 +513,11 @@ API(u32) GetModuleFileNameW(HMODULE h, WCHAR *d, u32 n)
 	a_w(d, b, n);
 	return r < n ? r : n - 1;
 }
-API(HMODULE) LoadLibraryA(const char *n)
+/* (AUDITORÍA 0.8.26, [1]) LoadLibraryEx con sus banderas: las de «solo
+ * mirar» (AS_DATAFILE, _EXCLUSIVE, AS_IMAGE_RESOURCE, DONT_RESOLVE_DLL_
+ * REFERENCES) la ponen en memoria sin importar ni llamar a su entrada, para
+ * leer sus recursos (iconos, versión) sin ejecutar nada de ella */
+static HMODULE carga_lib(const char *n, u32 b)
 {
 	int f = 0;
 	Modulo *m;
@@ -521,8 +525,8 @@ API(HMODULE) LoadLibraryA(const char *n)
 		pon_error(87);
 		return 0;
 	}
-	m = mod_cargar(n, &f);
-	traza("LoadLibraryA(%s) = %x", n, m ? m->base : 0);
+	m = mod_cargar_ex(n, b, &f);
+	traza("LoadLibraryExA(%s, 0x%x) = %x", n, b, m ? m->base : 0);
 	if (!m) {
 		void diag_apunta(const char *f, ...);   /* (JUEGOS) */
 		diag_apunta("LoadLibrary(%s): %s", n, f == 1 ? "no se encuentra" : f == 4 ? "le falta una DLL" : f == 3 ? "no hay memoria" : f == 5 ? "su DllMain ha fallado" : "no es una DLL de 32 bits");
@@ -531,14 +535,25 @@ API(HMODULE) LoadLibraryA(const char *n)
 	}
 	return (HMODULE)m->base;
 }
+API(HMODULE) LoadLibraryA(const char *n) { return carga_lib(n, 0); }
 API(HMODULE) LoadLibraryW(const WCHAR *n)
 {
 	char b[200];
+	if (!n)
+		return carga_lib(0, 0);
 	de_w(b, n, sizeof b);
 	return LoadLibraryA(b);
 }
-API(HMODULE) LoadLibraryExA(const char *n, HANDLE f, u32 b) { (void)f; (void)b; return LoadLibraryA(n); }
-API(HMODULE) LoadLibraryExW(const WCHAR *n, HANDLE f, u32 b) { (void)f; (void)b; return LoadLibraryW(n); }
+API(HMODULE) LoadLibraryExA(const char *n, HANDLE f, u32 b) { (void)f; return carga_lib(n, b); }
+API(HMODULE) LoadLibraryExW(const WCHAR *n, HANDLE f, u32 b)
+{
+	char a[200];
+	(void)f;
+	if (!n)
+		return carga_lib(0, b);
+	de_w(a, n, sizeof a);
+	return carga_lib(a, b);
+}
 API(BOOL) FreeLibrary(HMODULE h)
 {
 	Modulo *m = mod_de(h);
@@ -636,9 +651,15 @@ API(BOOL) GetVersionExW(u32 *v) { return version_ex((u8 *)v, 1); }
  * del sistema, de todos: otro usuario podía cambiar a mitad el is-XXXXX.tmp
  * de un instalador de Inno. Sin carpeta del usuario, la raíz, como antes.
  * Con la barra al final si «barra» */
+/* (AUDITORÍA 0.8.26, B4) si no se puede hacer su TEMP (el disco lleno, de
+ * solo lectura...), su carpeta misma (también solo suya) y no la raíz, que
+ * es de todos; y se apunta en WIN32.LOG, una vez. Solo sin carpeta del
+ * usuario (sin cuentas: todo es de todos), la raíz */
 extern char carpeta_usuario[128];
 void carpeta_temp(char *d, u32 cabe, int barra)
 {
+	static int avisado;
+	void diag_apunta(const char *f, ...);
 	Entrada e;
 	if (carpeta_usuario[0]) {
 		char c4[160];
@@ -652,6 +673,14 @@ void carpeta_temp(char *d, u32 cabe, int barra)
 				fmt(d, cabe, "%sTEMP\\", carpeta_usuario);
 			return;
 		}
+		if (!avisado) {
+			avisado = 1;
+			diag_apunta("TEMP: no se ha podido hacer %s; los temporales van a %s", d, carpeta_usuario);
+		}
+		copia_n(d, carpeta_usuario, cabe);
+		if (!barra && strlen(d) > 3 && d[strlen(d) - 1] == '\\')
+			d[strlen(d) - 1] = 0;
+		return;
 	}
 	fmt(d, cabe, "%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C');
 }
@@ -1323,6 +1352,25 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 			copia_n(c2, c3, sizeof c2);
 		}
 	}
+	/* (AUDITORÍA 0.8.26, [5]) los HANDLE, antes de lanzarlo: con la tabla
+	 * llena, nuevo_obj da 0 y se escribía en obj(0), nulo */
+	{
+		HANDLE hh = 0;
+		h = nuevo_obj(O_PROCESO);
+		if (h && pi && !(hh = nuevo_obj(O_HILO_FUERA))) {
+			obj(h)->tipo = 0;
+			h = 0;
+		}
+		if (!h) {
+			void proceso_ficha_quita(u32 f);
+			if (ficha)
+				proceso_ficha_quita(ficha);
+			pon_error(8);
+			return FALSE;
+		}
+		if (pi)
+			pi->hilo = hh;
+	}
 	antes[0] = 0;
 	if (dir) {
 		char d[200];
@@ -1338,15 +1386,17 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 	if (ES_ERROR(t)) {
 		void proceso_ficha_quita(u32 f);
 		proceso_ficha_quita(ficha);
+		obj(h)->tipo = 0;
+		if (pi && obj(pi->hilo))
+			obj(pi->hilo)->tipo = 0;
 		pon_error(error_de(t));
 		return FALSE;
 	}
-	h = nuevo_obj(O_PROCESO);
 	obj(h)->a = t;
 	if (pi) {
-		HANDLE proceso_hilo_de(u32 pid, u32 ficha);
 		pi->proc = h;
-		pi->hilo = proceso_hilo_de(t, ficha);   /* (HL-ANTOLOGÍA) su hilo principal */
+		obj(pi->hilo)->a = t;           /* (HL-ANTOLOGÍA) su hilo principal (proceso_hilo_de) */
+		obj(pi->hilo)->b = ficha;
 		pi->pid = t;
 		pi->tid = t;
 	} else if (ficha) {
@@ -1386,10 +1436,37 @@ API(u32) WinExec(const char *l, u32 v)
 	return 33;
 }
 API(HANDLE) OpenProcess(u32 a, BOOL h, u32 id) { (void)a; (void)h; (void)id; pon_error(5); return 0; }
-API(BOOL) DuplicateHandle(HANDLE p1, HANDLE h, HANDLE p2, HANDLE *d, u32 a, BOOL her, u32 o)
+/* (AUDITORÍA 0.8.26, [3]) Antes hacía *d = h sin más: cerrar el duplicado
+ * cerraba el original (y su número se daba luego a otro archivo), sin mirar
+ * d nulo ni DUPLICATE_CLOSE_SOURCE. Ahora el duplicado es el mismo número
+ * con una cuenta más (Obj.dups): CloseHandle cierra de verdad con la
+ * última. Las seudo (GetCurrentProcess, GetCurrentThread) y la consola, tal
+ * cual. Con DUPLICATE_CLOSE_SOURCE (1) se cierra el de origen */
+BOOL WINAPI CloseHandle(HANDLE h);
+API(BOOL) DuplicateHandle(HANDLE p1, HANDLE h, HANDLE p2, HANDLE *d, u32 a, BOOL her, u32 op)
 {
-	(void)p1; (void)p2; (void)a; (void)her; (void)o;
-	*d = h;
+	Obj *o = obj(h);
+	(void)p1; (void)p2; (void)a; (void)her;
+	if (h == (HANDLE)-1 || h == (HANDLE)-2 || (o && (u32)h < 0x100C) || (o && (u32)h >= 0xFFFFFFF4u)) {
+		if (d)
+			*d = h;
+		return TRUE;
+	}
+	if (!o) {
+		pon_error(6);
+		return FALSE;
+	}
+	if (op & 1) {               /* DUPLICATE_CLOSE_SOURCE: el de origen se va y el nuevo es él */
+		if (d)
+			*d = h;
+		else
+			CloseHandle(h);
+		return TRUE;
+	}
+	if (d) {
+		o->dups++;
+		*d = h;
+	}
 	return TRUE;
 }
 
@@ -1567,57 +1644,14 @@ API(u32) LocalSize(HGLOBAL h) { return m_tam(h); }
 API(HGLOBAL) LocalHandle(const void *p) { return (HGLOBAL)p; }
 
 /* ---- los recursos ---- */
-static int mismo_nombre(u32 rsrc, u32 e, const char *n)
-{
-	u16 *s = (u16 *)(rsrc + (e & 0x7FFFFFFF));
-	u32 k;
-	for (k = 0; k < s[0]; k++)
-		if (!n[k] || mayus(s[1 + k]) != mayus(n[k]))
-			return 0;
-	return n[k] == 0;
-}
-static u32 rs_busca(u32 rsrc, u32 dir, const char *n)
-{
-	u16 nn = *(u16 *)(dir + 12), ni = *(u16 *)(dir + 14);
-	u32 *e = (u32 *)(dir + 16), k;
-	if ((u32)n < 0x10000) {
-		for (k = nn; k < (u32)nn + ni; k++)
-			if (e[k * 2] == (u32)n)
-				return e[k * 2 + 1];
-		return 0;
-	}
-	if (n[0] == '#') {
-		u32 v = 0;
-		const char *p = n + 1;
-		while (*p >= '0' && *p <= '9')
-			v = v * 10 + *p++ - '0';
-		return rs_busca(rsrc, dir, (const char *)v);
-	}
-	for (k = 0; k < nn; k++)
-		if ((e[k * 2] & 0x80000000) && mismo_nombre(rsrc, e[k * 2], n))
-			return e[k * 2 + 1];
-	return 0;
-}
-/* el recurso (tipo, nombre) del módulo: su ficha de datos (o 0) */
+/* el recurso (tipo, nombre) del módulo: su ficha de datos (o 0). (AUDITORÍA
+ * 0.8.26, [2]) La busca repack.c (rs_busca_ficha), con todo acotado a la
+ * sección; el idioma, el primero que haya */
+u32 rs_busca_ficha(Modulo *m, const void *tipo, const void *nombre, u16 idioma, int ancho, u32 *error);
 u32 recurso_ficha(Modulo *m, const char *tipo, const char *nombre)
 {
-	u32 e, d;
-	if (!m || !m->rsrc)
-		return 0;
-	e = rs_busca(m->rsrc, m->rsrc, tipo);
-	if (!(e & 0x80000000))
-		return 0;
-	e = rs_busca(m->rsrc, m->rsrc + (e & 0x7FFFFFFF), nombre);
-	if (!(e & 0x80000000))
-		return 0;
-	/* el idioma: el primero */
-	d = m->rsrc + (e & 0x7FFFFFFF);
-	if (*(u16 *)(d + 12) + *(u16 *)(d + 14) == 0)
-		return 0;
-	e = *(u32 *)(d + 16 + 4);
-	if (e & 0x80000000)
-		return 0;
-	return m->rsrc + e;
+	u32 error;
+	return rs_busca_ficha(m, tipo, nombre, 0, 0, &error);
 }
 void *recurso(HMODULE h, const char *tipo, const char *nombre, u32 *tam)
 {

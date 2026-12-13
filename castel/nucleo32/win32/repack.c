@@ -189,22 +189,67 @@ static Modulo *mod_rsrc(HMODULE h)
 		pon_error(6);
 		return 0;
 	}
-	if (!m->rsrc) {
+	if (!m->rsrc || m->rsrc_tam < 16) {
 		pon_error(1812);          /* ERROR_RESOURCE_DATA_NOT_FOUND */
 		return 0;
 	}
 	return m;
 }
+/* (AUDITORÍA 0.8.26, [2]) Todo lo que se lee de la sección, dentro de ella:
+ * antes se recorría sin mirar m->rsrc_tam (un directorio que dice 1000
+ * entradas en 32 octetos, un nombre o un directorio con el desplazamiento
+ * fuera, una ficha de datos que apunta a 2 GB más allá). Todo va por
+ * desplazamientos desde el principio de .rsrc y se mide antes de leer.
+ * ¿caben «n» octetos desde «off»? */
+static int rs_cabe(const Modulo *m, u32 off, u32 n)
+{
+	return off <= m->rsrc_tam && n <= m->rsrc_tam - off;
+}
+/* el directorio de «off»: cuántas entradas tiene (en *nn, las de nombre);
+ * 0 si él o sus entradas no caben en la sección */
+static u32 rs_dir(const Modulo *m, u32 off, u32 *nn)
+{
+	u32 t;
+	if (!rs_cabe(m, off, 16))
+		return 0;
+	t = (u32)*(u16 *)(m->rsrc + off + 12) + *(u16 *)(m->rsrc + off + 14);
+	if (!rs_cabe(m, off + 16, t * 8))
+		return 0;
+	if (nn)
+		*nn = *(u16 *)(m->rsrc + off + 12);
+	return t;
+}
+/* el nombre de la entrada «e» (u16 largo y sus letras), o 0 si no cabe */
+static const u16 *rs_nombre(const Modulo *m, u32 e)
+{
+	u32 off = e & 0x7FFFFFFF;
+	if (!rs_cabe(m, off, 2) || !rs_cabe(m, off, 2 + 2u * *(u16 *)(m->rsrc + off)))
+		return 0;
+	return (const u16 *)(m->rsrc + off);
+}
+/* la ficha de datos de «off» (RVA, tamaño, página de códigos, 0): su
+ * dirección si cabe en la sección y lo que dice está dentro de la imagen */
+static u32 rs_ficha(const Modulo *m, u32 off)
+{
+	u32 f, rva, t;
+	if ((off & 0x80000000) || !rs_cabe(m, off, 16))
+		return 0;
+	f = m->rsrc + off;
+	rva = *(u32 *)f;
+	t = *(u32 *)(f + 4);
+	if (rva > m->tam || t > m->tam - rva)
+		return 0;
+	return f;
+}
 /* ¿es «n» (número si < 0x10000; si no, texto UTF-16 o de la 1252) el nombre de la entrada «e»? */
-static int casa(u32 rsrc, u32 e, const void *n, int ancho)
+static int casa(const Modulo *m, u32 e, const void *n, int ancho)
 {
 	const u16 *s;
 	u32 k;
 	if ((u32)n < 0x10000)
 		return !(e & 0x80000000) && (e & 0xFFFF) == (u32)n;
-	if (!(e & 0x80000000))
+	if (!(e & 0x80000000) || !(s = rs_nombre(m, e)))
 		return 0;
-	s = (const u16 *)(rsrc + (e & 0x7FFFFFFF));
 	if (ancho) {
 		const WCHAR *w = n;
 		for (k = 0; k < s[0]; k++)
@@ -235,62 +280,77 @@ static const void *nombre_o_numero(const void *n, int ancho)
 	}
 	return (const void *)(v & 0xFFFF);
 }
-/* la entrada del directorio «dir» que se llama «n»: su valor (0 si no está) */
-static u32 entrada(u32 rsrc, u32 dir, const void *n, int ancho)
+/* la entrada del directorio de «off» que se llama «n»: su valor (0 si no está) */
+static u32 entrada(const Modulo *m, u32 off, const void *n, int ancho)
 {
-	u32 *e = (u32 *)(dir + 16), k, t = *(u16 *)(dir + 12) + *(u16 *)(dir + 14);
+	u32 t = rs_dir(m, off, 0), k, *e = (u32 *)(m->rsrc + off + 16);
 	n = nombre_o_numero(n, ancho);
 	for (k = 0; k < t; k++)
-		if (casa(rsrc, e[k * 2], n, ancho))
+		if (casa(m, e[k * 2], n, ancho))
 			return e[k * 2 + 1];
+	return 0;
+}
+/* (0.8.28) el recurso (tipo, nombre, idioma) de «m»: su ficha de datos, o 0
+ * con *error (1813, 1814 o 1815). Idioma 0: el que haya (el primero). Lo
+ * usan también FindResource, LoadString, LoadIcon... (kernel32.c) */
+u32 rs_busca_ficha(Modulo *m, const void *tipo, const void *nombre, u16 idioma, int ancho, u32 *error)
+{
+	u32 e, d, k, t, *en, primero = 0, f;
+	*error = 1812;
+	if (!m || !m->rsrc)
+		return 0;
+	e = entrada(m, 0, tipo, ancho);
+	if (!(e & 0x80000000)) {
+		*error = 1813;            /* ERROR_RESOURCE_TYPE_NOT_FOUND */
+		return 0;
+	}
+	e = entrada(m, e & 0x7FFFFFFF, nombre, ancho);
+	if (!(e & 0x80000000)) {
+		*error = 1814;            /* ERROR_RESOURCE_NAME_NOT_FOUND */
+		return 0;
+	}
+	d = e & 0x7FFFFFFF;
+	t = rs_dir(m, d, 0);
+	en = (u32 *)(m->rsrc + d + 16);
+	for (k = 0; k < t; k++) {
+		if (!(f = rs_ficha(m, en[k * 2 + 1])))
+			continue;
+		if (!primero)
+			primero = f;
+		if ((en[k * 2] & 0xFFFF) == idioma)
+			return f;
+	}
+	/* sin ese idioma: el neutro (0) lo busca en cualquiera, como Windows;
+	 * uno concreto que no está, ERROR_RESOURCE_LANG_NOT_FOUND */
+	if (idioma == 0 && primero)
+		return primero;
+	*error = 1815;
 	return 0;
 }
 static HRSRC busca_idioma(HMODULE h, const void *tipo, const void *nombre, u16 idioma, int ancho)
 {
 	Modulo *m = mod_rsrc(h);
-	u32 e, d, k, t, *en, primero = 0;
+	u32 error, f;
 	if (!m)
 		return 0;
-	e = entrada(m->rsrc, m->rsrc, tipo, ancho);
-	if (!(e & 0x80000000)) {
-		pon_error(1813);          /* ERROR_RESOURCE_TYPE_NOT_FOUND */
-		return 0;
-	}
-	e = entrada(m->rsrc, m->rsrc + (e & 0x7FFFFFFF), nombre, ancho);
-	if (!(e & 0x80000000)) {
-		pon_error(1814);          /* ERROR_RESOURCE_NAME_NOT_FOUND */
-		return 0;
-	}
-	d = m->rsrc + (e & 0x7FFFFFFF);
-	t = *(u16 *)(d + 12) + *(u16 *)(d + 14);
-	en = (u32 *)(d + 16);
-	for (k = 0; k < t; k++) {
-		if (en[k * 2 + 1] & 0x80000000)
-			continue;
-		if (!primero)
-			primero = m->rsrc + en[k * 2 + 1];
-		if ((en[k * 2] & 0xFFFF) == idioma)
-			return (HRSRC)(m->rsrc + en[k * 2 + 1]);
-	}
-	/* sin ese idioma: el neutro (0) lo busca en cualquiera, como Windows;
-	 * uno concreto que no está, ERROR_RESOURCE_LANG_NOT_FOUND */
-	if (idioma == 0 && primero)
-		return (HRSRC)primero;
-	pon_error(1815);
-	return 0;
+	f = rs_busca_ficha(m, tipo, nombre, idioma, ancho, &error);
+	if (!f)
+		pon_error(error);
+	return (HRSRC)f;
 }
 API(HRSRC) FindResourceExW(HMODULE h, const WCHAR *tipo, const WCHAR *nombre, u16 idioma) { return busca_idioma(h, tipo, nombre, idioma, 1); }
 
 /* el nombre de la entrada «e» para dárselo al que enumera: un número
- * (MAKEINTRESOURCE) o el texto, en «b» (UTF-16 o la 1252) */
-static void *nombre_de(u32 rsrc, u32 e, void *b, u32 cabe, int ancho)
+ * (MAKEINTRESOURCE) o el texto, en «b» (UTF-16 o la 1252; vacío si su
+ * nombre se sale de la sección) */
+static void *nombre_de(const Modulo *m, u32 e, void *b, u32 cabe, int ancho)
 {
 	const u16 *s;
-	u32 k;
+	u32 k = 0;
 	if (!(e & 0x80000000))
 		return (void *)(e & 0xFFFF);
-	s = (const u16 *)(rsrc + (e & 0x7FFFFFFF));
-	for (k = 0; k < s[0] && k + 1 < cabe; k++) {
+	s = rs_nombre(m, e);
+	for (; s && k < s[0] && k + 1 < cabe; k++) {
 		if (ancho)
 			((WCHAR *)b)[k] = s[1 + k];
 		else
@@ -312,10 +372,10 @@ static BOOL enum_tipos(HMODULE h, ENUM_TIPO f, i32 lp, int ancho)
 			pon_error(87);
 		return FALSE;
 	}
-	t = *(u16 *)(m->rsrc + 12) + *(u16 *)(m->rsrc + 14);
+	t = rs_dir(m, 0, 0);
 	e = (u32 *)(m->rsrc + 16);
 	for (k = 0; k < t; k++)
-		if (!f(h ? h : (HMODULE)m->base, nombre_de(m->rsrc, e[k * 2], b, 128, ancho), lp))
+		if (!f(h ? h : (HMODULE)m->base, nombre_de(m, e[k * 2], b, 128, ancho), lp))
 			return FALSE;
 	return TRUE;
 }
@@ -329,16 +389,16 @@ static BOOL enum_nombres(HMODULE h, const void *tipo, ENUM_NOMBRE f, i32 lp, int
 			pon_error(87);
 		return FALSE;
 	}
-	e = entrada(m->rsrc, m->rsrc, tipo, ancho);
+	e = entrada(m, 0, tipo, ancho);
 	if (!(e & 0x80000000)) {
 		pon_error(1813);
 		return FALSE;
 	}
-	d = m->rsrc + (e & 0x7FFFFFFF);
-	t = *(u16 *)(d + 12) + *(u16 *)(d + 14);
-	en = (u32 *)(d + 16);
+	d = e & 0x7FFFFFFF;
+	t = rs_dir(m, d, 0);
+	en = (u32 *)(m->rsrc + d + 16);
 	for (k = 0; k < t; k++)
-		if (!f(h ? h : (HMODULE)m->base, tipo, nombre_de(m->rsrc, en[k * 2], b, 128, ancho), lp))
+		if (!f(h ? h : (HMODULE)m->base, tipo, nombre_de(m, en[k * 2], b, 128, ancho), lp))
 			return FALSE;
 	return TRUE;
 }
@@ -351,19 +411,19 @@ static BOOL enum_idiomas(HMODULE h, const void *tipo, const void *nombre, ENUM_I
 			pon_error(87);
 		return FALSE;
 	}
-	e = entrada(m->rsrc, m->rsrc, tipo, ancho);
+	e = entrada(m, 0, tipo, ancho);
 	if (!(e & 0x80000000)) {
 		pon_error(1813);
 		return FALSE;
 	}
-	e = entrada(m->rsrc, m->rsrc + (e & 0x7FFFFFFF), nombre, ancho);
+	e = entrada(m, e & 0x7FFFFFFF, nombre, ancho);
 	if (!(e & 0x80000000)) {
 		pon_error(1814);
 		return FALSE;
 	}
-	d = m->rsrc + (e & 0x7FFFFFFF);
-	t = *(u16 *)(d + 12) + *(u16 *)(d + 14);
-	en = (u32 *)(d + 16);
+	d = e & 0x7FFFFFFF;
+	t = rs_dir(m, d, 0);
+	en = (u32 *)(m->rsrc + d + 16);
 	for (k = 0; k < t; k++)
 		if (!f(h ? h : (HMODULE)m->base, tipo, nombre, (u16)(en[k * 2] & 0xFFFF), lp))
 			return FALSE;

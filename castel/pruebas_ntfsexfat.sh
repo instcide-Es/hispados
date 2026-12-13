@@ -61,8 +61,12 @@ done
 # 1b. exFAT, escribir
 S=$X/escribe.sal
 $C "$(printf '%s' "e4096.img|exfat|0|rw|pon:\\Canción de cuna para dormir a los niños.txt=nuevo.bin|md:\\Carpeta nueva|pon:\\Carpeta nueva\\otro.bin=nuevo.bin|añade:\\Año nuevo.txt=nuevo.bin|borra:\\grande.bin|ren:\\justo4k.dat=\\Fotos del verano\\movido con un nombre muy largo de verdad.dat|ren:\\vacio.txt=\\VACIO.TXT|corta:\\Carpeta nueva\\otro.bin=1000|hueco:\\Carpeta nueva\\otro.bin=50000|md:\\borrame|rd:\\borrame|rd:\\Documentos|atr:\\VACIO.TXT=1|borra:\\VACIO.TXT|info" | iconv -f UTF-8 -t CP437)" 2>&1 | iconv -f CP437 -t UTF-8 > $S
+# (AUDITORÍA 0.8.26, B4) el modo 4 (aparte: las órdenes no pasan de 512 octetos)
+$C "$(printf '%s' "e4096.img|exfat|0|rw|nuevo:\\Año nuevo.txt|nuevo:\\Recién hecho.txt|nuevo:\\Recién hecho.txt" | iconv -f UTF-8 -t CP437)" 2>&1 | iconv -f CP437 -t UTF-8 >> $S
 mira "exFAT, escribir (en Linux): crear con nombres largos y acentos, carpetas, añadir, borrar, cambiar de nombre (a otra carpeta y de mayúsculas), cortar, alargar con un hueco; lo que no se puede, no" \
   "^pon .Canción de cuna para dormir a los niños.txt: 300000 octetos$" "^md .Carpeta nueva: 0$" "^ren .justo4k.dat .* 0$" "^rd .Documentos: FFFFFFF4$" "^borra .VACIO.TXT: FFFFFFF5$" "^corta: 0$" "^hueco: 1$" "estado 0$"
+mira "(auditoría 0.8.26, B4) exFAT, el modo 4 (crear solo si no está): con uno que ya está, YA_EXISTE y no lo vacía; uno nuevo, se crea; otra vez, YA_EXISTE" \
+  "^nuevo .Año nuevo.txt: FFFFFFF7$" "^nuevo .Recién hecho.txt: 0$" "^nuevo .Recién hecho.txt: FFFFFFF7$"
 python3 -I $F/exfat.py mira $X/e4096.img --arbol > $X/escribe.mira; r=$?
 python3 -I - "$X" > $X/escribe.esp <<'EOF'
 import sys, zlib
@@ -161,6 +165,14 @@ ord_ne "md $LX:\\bucledelargo"; ord_ne "md $LX:\\bucledelargo\\hijo"; ord_ne "re
 ord_ne "copy $LX:\\muchos\\*.txt $LX:\\muchos2" 600; ord_ne "dir $LX:\\"
 ESCRIBE=1 SATA=$X/q.img ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN,$X/FSMIRA.BIN $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN "${ORD[@]}" salir disco apagar > $X/q.sal 2>&1
 S=$X/q.sal                      # (probar.sh ya lo da en UTF-8)
+# (AUDITORÍA 0.8.26) la pila del núcleo (8 K por tarea, sin página de guarda):
+# renombrar en exFAT era el camino más hondo (unos 6.700 octetos, con tres
+# copias de 2 K en la pila y los 512 de los argumentos de atender). Su marca de
+# agua (lo que el núcleo dice al acabar ORDENES) y el centinela del fondo
+p=$(tr -d '\r' < $S | sed -n 's/^tareas: pila del núcleo: hasta \([0-9]*\) octetos.*/\1/p' | sort -n | tail -1)
+if ! grep -q "^\*\*\* tareas: .*pila del núcleo" $S && [ -n "$p" ] && [ "$p" -lt 6144 ]; then
+  ok "(auditoría 0.8.26) la pila del núcleo de ORDENES tras COPY, REN y MD en exFAT y NTFS: hasta $p octetos de 8192 (la marca de agua), sin pasarse del fondo (el centinela)"
+else ko "(auditoría 0.8.26) la pila del núcleo: marca de agua «${p:-no se dice}» (menos de 6144), $(grep -c '^\*\*\* tareas' $S) avisos de desborde"; fi
 mira "(auditoría 02/12/2026) exFAT: una carpeta no se mueve dentro de una suya (por su nombre corto, BUCLED~1, tampoco), y sigue donde estaba" \
   "^No puedo llamar .*x a .*bucledelargo: " "[Hh][Ii][Jj][Oo]"
 if [ $hay_ntfs = 1 ]; then

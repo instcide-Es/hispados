@@ -46,6 +46,7 @@ módulo Accesos
         icono: puntero a nat32                  ; 32 x 32 puntos (o nulo)
         clase_menú: arreglo [32] de byte        ; (MENÚ) su carpeta de «Todos los programas» («»: no se sabe)
         mnu: arreglo [16] de byte               ; (MENÚ) el nombre de su .MNU (para buscar su paquete)
+        del_usuario: bool                       ; (AUDITORÍA 0.8.26) de su carpeta MENU (con flechita en el tapiz)
     fin
     variable accesos: arreglo [MAX_ACCESOS] de Acceso
     público variable n_accesos: nat32
@@ -70,6 +71,9 @@ módulo Accesos
 
     público función en_escritorio(i: nat32): bool
         devolver accesos[i].en_escritorio
+    fin
+    público función es_del_usuario(i: nat32): bool
+        devolver i < n_accesos y accesos[i].del_usuario
     fin
 
     público función icono_de(i: nat32): puntero a nat32
@@ -149,8 +153,39 @@ módulo Accesos
 
     ; (AUDITORÍA 0.8.25, M1) los nombres de lo del sistema: los fijos del menú
     ; Inicio y del tapiz y los de los .MNU del sistema (ya leídos: los «n»
-    ; primeros). Un acceso de la carpeta del usuario no se puede llamar así
-    variable fijos_sistema: arreglo [17] de puntero a byte
+    ; primeros). Un acceso de la carpeta del usuario no se puede llamar así.
+    ; (AUDITORÍA 0.8.26) Comparados por sus letras y cifras, sin acentos ni
+    ; mayúsculas (lo demás no cuenta): «Configuracion», «Consola » o «Mi
+    ; ·equipo» pasaban por otros; y con «Ayuda», «Ejecutar...» y «Apagar
+    ; equipo». Un nombre sin ninguna letra ni cifra, tampoco
+    variable fijos_sistema: arreglo [20] de puntero a byte
+    variable esencia_a: arreglo [40] de byte
+    variable esencia_b: arreglo [40] de byte
+    función esencia(nombre: puntero a byte, f: puntero a byte)
+        variable i, k: nat32
+        variable x: byte
+        k := 0
+        i := 0
+        mientras nombre[i] <> 0 y k < 39 hacer
+            x := nombre[i]
+            según x
+                caso 0xA0, 0x85, 0x83, 0x84, 0x86, 0x8E, 0x8F, 0xB5, 0xB6, 0xB7: x := 'A'
+                caso 0x82, 0x8A, 0x88, 0x89, 0x90, 0xBD, 0xBE: x := 'E'
+                caso 0xA1, 0x8D, 0x8C, 0x8B, 0xC7, 0xCF, 0xD0: x := 'I'
+                caso 0xA2, 0x95, 0x93, 0x94, 0x99, 0xD1, 0xD2, 0xD3, 0xD4: x := 'O'
+                caso 0xA3, 0x97, 0x96, 0x81, 0x9A, 0xD6, 0xD7, 0xD8: x := 'U'
+                caso 0xA4, 0xA5: x := 'N'
+                caso 0x87, 0x80: x := 'C'
+            fin
+            x := mayúscula(x)
+            si (x >= 'A' y x <= 'Z') o (x >= '0' y x <= '9') entonces
+                f[k] := x
+                k := k + 1
+            fin
+            i := i + 1
+        fin
+        f[k] := 0
+    fin
     función nombre_del_sistema(nombre: puntero a byte, n: nat32): bool
         variable i: nat32
         fijos_sistema[0] := "Bloc de notas"
@@ -170,12 +205,19 @@ módulo Accesos
         fijos_sistema[14] := "Muestra de controles"
         fijos_sistema[15] := "Papelera"
         fijos_sistema[16] := "Mis documentos"
-        para i desde 0 hasta 16 hacer
-            si iguales_sin_caja(nombre, fijos_sistema[i]) entonces devolver cierto fin
+        fijos_sistema[17] := "Ayuda"
+        fijos_sistema[18] := "Ejecutar..."
+        fijos_sistema[19] := "Apagar equipo"
+        esencia(nombre, esencia_a)
+        si esencia_a[0] = 0 entonces devolver cierto fin
+        para i desde 0 hasta 19 hacer
+            esencia(fijos_sistema[i], esencia_b)
+            si iguales(esencia_a, esencia_b) entonces devolver cierto fin
         fin
         i := 0
         mientras i < n hacer
-            si iguales_sin_caja(nombre, dirección(accesos[i].nombre[0])) entonces devolver cierto fin
+            esencia(dirección(accesos[i].nombre[0]), esencia_b)
+            si iguales(esencia_a, esencia_b) entonces devolver cierto fin
             i := i + 1
         fin
         devolver falso
@@ -225,6 +267,7 @@ módulo Accesos
         valor_de("tipo", accesos[k].clase_menú, 32)           ; (MENÚ)
         si del_usuario entonces copiar(accesos[k].clase_menú, "Programas de Windows") fin
         copiar_hasta(accesos[k].mnu, archivo, 16)
+        accesos[k].del_usuario := del_usuario
         accesos[k].en_escritorio := valor_de("escritorio", valor_, 80) y (valor_[0] = 's' o valor_[0] = 'S')
         accesos[k].icono := nulo
         si valor_de("icono", valor_, 80) entonces
@@ -286,6 +329,7 @@ módulo Accesos
         copiar(accesos[k_ins].argumentos, "INSTALAR")
         copiar(accesos[k_ins].clase_menú, "Sistema")
         accesos[k_ins].mnu[0] := 0
+        accesos[k_ins].del_usuario := falso
         accesos[k_ins].en_escritorio := cierto
         accesos[k_ins].icono := ic
         n_accesos := n_accesos + 1

@@ -192,6 +192,7 @@ módulo UEquipo
     variable confirma_texto: arreglo [160] de byte
     constante CF_BORRAR = 1
     constante CF_VACIAR = 2
+    constante CF_PEGAR = 3                      ; (AUDITORÍA 0.8.26) mover lo cortado por otro programa
     variable peligro_desde: nat32               ; (0.8.22) cuándo se abrió el cuadro que borra, formatea o reemplaza (µs, los 32 bits bajos)
     variable at_ro, at_oculto, at_archivo, at_sistema: bool
     variable at_antes: nat32
@@ -237,7 +238,8 @@ módulo UEquipo
     variable lote_ruta: arreglo [LOTE] de arreglo [MAX_RUTA] de byte
     variable lote_fecha, lote_tamaño: arreglo [LOTE] de nat32
     variable n_lote: nat32
-    variable tmp_lst, tmp_ic: arreglo [32] de byte
+    variable tmp_lst, tmp_ic: arreglo [96] de byte
+    variable ic_desde: nat32                    ; (AUDITORÍA 0.8.26, B2) cuándo se lanzó MINIAT /ICONOS (tics)
 
     ; ---- (ICONOS-EXE) el orden de las carpetas, recordado (EQUIPO.INI, en
     ; la carpeta del usuario): 0 nombre, 1 tamaño, 2 tipo (lo de siempre:
@@ -2488,10 +2490,35 @@ módulo UEquipo
         si cortar entonces d1(aviso, "Cortados %u: P\x82guelos donde vayan (Ctrl+V).", n) sino d1(aviso, "Copiados %u.", n) fin
     fin
 
+    ; (AUDITORÍA 0.8.26) Ctrl+V: la lista de archivos para CORTAR la puede
+    ; dejar en el portapapeles cualquier programa (hasta uno de Windows), y
+    ; pegarla MUEVE esos archivos aquí. Si no la ha puesto Mi equipo (el
+    ; núcleo dice el sello del que la ha puesto: la 40, 3), se pregunta antes
+    constante SELLO_EQUIPO = 15
+    ; (AUDITORÍA 0.8.26, A1 ALTO) «X:\MINIAT.BIN», con la letra de la unidad
+    ; del sistema: Mi equipo cambia su unidad de trabajo a la que mira, y
+    ; «\MINIAT.BIN» sin letra era el de la raíz de un USB o un CD (el núcleo
+    ; ya lo busca en el sistema, ruta_de_programa: esto, por si acaso)
+    variable ruta_sis: arreglo [24] de byte
+    función del_sistema_(nombre: puntero a byte): puntero a byte
+        variable i: nat32
+        ruta_sis[0] := 0
+        i := 0
+        mientras i < n_us hacer
+            si us[i].del_sistema = 1 y us[i].letra <> 0 entonces
+                ruta_sis[0] := us[i].letra
+                ruta_sis[1] := ':'
+                ruta_sis[2] := 0
+                romper
+            fin
+            i := i + 1
+        fin
+        concatenar(ruta_sis, nombre)
+        devolver dirección(ruta_sis[0])
+    fin
+
     función pega()
-        variable n, i, j: nat32
-        variable cortar: bool
-        variable r: arreglo [MAX_RUTA] de byte
+        variable n, i: nat32
         si lugar <> L_CARPETA entonces devolver fin
         si no escribible(ruta) entonces
             copiar(aviso, "En esta unidad no se puede escribir.")
@@ -2503,6 +2530,26 @@ módulo UEquipo
             copiar(aviso, "En el portapapeles no hay archivos.")
             devolver
         fin
+        si empieza_por(dirección(porta[10]), "CORTAR") y sello_del_portapapeles() <> SELLO_EQUIPO entonces
+            n := 0
+            i := 10
+            mientras porta[i] <> 0 hacer
+                si porta[i] = '\n' y porta[i + 1] <> 0 y porta[i + 1] <> '\n' entonces n := n + 1 fin
+                i := i + 1
+            fin
+            d1(confirma_texto, "\xA8Mover aqu\xA1 %u archivos? La lista no la ha puesto Mi equipo, sino otro programa.", n)
+            confirma := CF_PEGAR
+            abre_cuadro(D_CONFIRMA, "Pegar")
+            foco := ID_D + 1                    ; (el foco, en «No»)
+            devolver
+        fin
+        pega_lista()
+    fin
+    ; lo que hay en «porta» (ya leído por pega)
+    función pega_lista()
+        variable i, j: nat32
+        variable cortar: bool
+        variable r: arreglo [MAX_RUTA] de byte
         cortar := empieza_por(dirección(porta[10]), "CORTAR")
         si cortar entonces empieza(TR_MOVER) sino empieza(TR_COPIAR) fin
         i := 10
@@ -3342,7 +3389,7 @@ módulo UEquipo
                 concatenar(args, " ")
                 concatenar(args, tmp_min)
                 concatenar(args, " 64")
-                tarea_min := lanzar("\\MINIAT.BIN", args)
+                tarea_min := lanzar(del_sistema_("\\MINIAT.BIN"), args)
                 si es_error(tarea_min) entonces
                     sin_miniaturas := cierto
                     devolver falso
@@ -3437,15 +3484,43 @@ módulo UEquipo
         fin
     fin
 
-    ; dónde van la lista y lo de MINIAT: la primera unidad en la que se puede escribir
-    función sitio_iconos(): bool
-        si no sitio_temporal() entonces devolver falso fin
-        tmp_lst[0] := tmp_min[0]
-        tmp_lst[1] := 0
-        concatenar(tmp_lst, ":\\ICONOS.LST")
-        tmp_ic[0] := tmp_min[0]
-        tmp_ic[1] := 0
-        concatenar(tmp_ic, ":\\ICONOS.TMP")
+    ; dónde van la lista y lo de MINIAT. (AUDITORÍA 0.8.26, B1) En la carpeta
+    ; del usuario (la 200, 7), en la unidad del sistema, y con el número de
+    ; esta tarea («IC000012.LST» y «.TMP»): antes, X:\ICONOS.LST e ICONOS.TMP en
+    ; la raíz de la primera unidad escribible, con nombre fijo (otro usuario
+    ; leía las rutas de la carpeta privada que se mira; dos ventanas se
+    ; pisaban). Sin carpeta del usuario (sin cuentas), en esa raíz, con el
+    ; número de la tarea. (Si la carpeta del usuario aún no existe, en esa raíz:
+    ; «en_raíz»)
+    función sitio_iconos(en_raíz: bool): bool
+        variable u: arreglo [64] de byte
+        variable nombre_: arreglo [16] de byte
+        variable j, t, k: nat32
+        t := mi_tarea()
+        copiar(nombre_, "\\IC000000")
+        k := 9
+        mientras k >= 4 hacer
+            nombre_[k] := byte('0' + t mod 10)
+            t := t div 10
+            k := k - 1
+        fin
+        u[0] := 0
+        j := mi_carpeta_de_trabajo(u, 64)
+        tmp_lst[0] := 0
+        si no en_raíz y no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces
+            copiar(tmp_lst, del_sistema_(u))
+            si tmp_lst[1] <> ':' entonces tmp_lst[0] := 0 fin
+        fin
+        si tmp_lst[0] = 0 entonces
+            si no sitio_temporal() entonces devolver falso fin
+            tmp_lst[0] := tmp_min[0]
+            tmp_lst[1] := ':'
+            tmp_lst[2] := 0
+        fin
+        concatenar(tmp_lst, nombre_)
+        copiar(tmp_ic, tmp_lst)
+        concatenar(tmp_lst, ".LST")
+        concatenar(tmp_ic, ".TMP")
         devolver cierto
     fin
 
@@ -3523,10 +3598,15 @@ módulo UEquipo
             n_guardados := n_guardados + 1
             i := i + 1
         fin
-        ; los que esperaban: otra vez a mirar (ahora, en lo recordado)
+        ; los que esperaban: otra vez a mirar (ahora, en lo recordado). (AUDITORÍA
+        ; 0.8.26, M2) Si no ha cabido en lo recordado (más de 512 programas en
+        ; la carpeta), -2: el de su clase; antes volvían a -1 y se pedían otra
+        ; vez para siempre (MINIAT sin parar)
         i := 0
         mientras i < n_items hacer
-            si items[i].propio = -3 entonces items[i].propio := -1 fin
+            si items[i].propio = -3 entonces
+                si ent32(guardado_de(dirección(items[i].ruta[0]), items[i].fecha, items[i].tamaño)) >= 0 entonces items[i].propio := -1 sino items[i].propio := -2 fin
+            fin
             i := i + 1
         fin
     fin
@@ -3552,10 +3632,19 @@ módulo UEquipo
         si ic_en_marcha entonces
             r := acabada(tarea_ic)
             si r = Llamadas.SIGUE entonces
-                dormir(1)
-                devolver cierto
+                ; (AUDITORÍA 0.8.26, B2) un .EXE hecho para que tarde (cientos de
+                ; miles de lecturas): a los 10 segundos, se acaba
+                si tics() - ic_desde < 1000 entonces
+                    dormir(1)
+                    devolver cierto
+                fin
+                acabar_hija(tarea_ic)
+                r := esperar(tarea_ic)
+                r := 255
             fin
             ic_en_marcha := falso
+            ; (AUDITORÍA 0.8.26, B1) lo de MINIAT, solo si ha acabado bien
+            si r <> 0 entonces borrar(tmp_ic) fin
             lee_iconos()
             borrar(tmp_ic)
             borrar(tmp_lst)
@@ -3605,11 +3694,12 @@ módulo UEquipo
         fin
         si n_lote = 0 entonces devolver cambió fin
         ; la lista, a su archivo, y MINIAT a leerlos
-        si no sitio_iconos() entonces
+        si no sitio_iconos(falso) entonces
             sin_iconos := cierto
             devolver falso
         fin
         m := crear(tmp_lst)
+        si es_error(m) y sitio_iconos(cierto) entonces m := crear(tmp_lst) fin
         si es_error(m) entonces
             sin_iconos := cierto
             devolver falso
@@ -3625,7 +3715,9 @@ módulo UEquipo
         concatenar(args, tmp_lst)
         concatenar(args, " ")
         concatenar(args, tmp_ic)
-        tarea_ic := lanzar("\\MINIAT.BIN", args)
+        borrar(tmp_ic)                          ; (AUDITORÍA 0.8.26, B1) no vale uno puesto de antemano
+        ic_desde := tics()
+        tarea_ic := lanzar(del_sistema_("\\MINIAT.BIN"), args)
         si es_error(tarea_ic) entonces
             sin_iconos := cierto
             borrar(tmp_lst)
@@ -4847,6 +4939,7 @@ módulo UEquipo
                 si id = ID_D entonces
                     si confirma = CF_BORRAR entonces borra(cierto) fin
                     si confirma = CF_VACIAR entonces vacía() fin
+                    si confirma = CF_PEGAR entonces pega_lista() fin
                 fin
             caso D_AYUDA:
                 cuadro := D_NADA
@@ -5219,7 +5312,7 @@ módulo UEquipo
         cerrar(m)
         copiar(args, "/COMPRIMIR ")
         concatenar(args, lista)
-        zip_tarea := lanzar("\\COMPRIM.BIN", args)
+        zip_tarea := lanzar(del_sistema_("\\COMPRIM.BIN"), args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0
             borrar(lista)
@@ -5248,7 +5341,7 @@ módulo UEquipo
         k := primero_marcado()
         si k < 0 entonces devolver fin
         si hay_programa("\\PINTURA.BIN") entonces
-            t := lanzar("\\PINTURA.BIN", dirección(item(k).ruta[0]))
+            t := lanzar(del_sistema_("\\PINTURA.BIN"), dirección(item(k).ruta[0]))
         sino
             t := abre_con("\\HVPRUN.BIN", "\\OFICINA\\PINTURA.HVP %1", dirección(item(k).ruta[0]))
         fin
@@ -5281,7 +5374,7 @@ módulo UEquipo
         si k < 0 entonces devolver fin
         copiar(args, "/EXTRAER ")
         concatenar(args, dirección(item(k).ruta[0]))
-        zip_tarea := lanzar("\\COMPRIM.BIN", args)
+        zip_tarea := lanzar(del_sistema_("\\COMPRIM.BIN"), args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0
             copiar(aviso, "Falta Comprimidos (el paquete \xAEcomprim\xAF: Programas y actualizaciones).")

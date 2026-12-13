@@ -168,7 +168,7 @@ Modulo *mod_por_nombre(const char *nombre)
 	nombre_base(nombre, n, sizeof n);
 	alias(n);
 	for (m = modulos; m; m = m->sig)
-		if (!strcmp(m->nombre, n))
+		if (!strcmp(m->nombre, n) && !m->solo_ver)    /* (0.8.28) las de solo mirar, no (como GetModuleHandle en Windows) */
 			return m;
 	return 0;
 }
@@ -187,6 +187,8 @@ Modulo *mod_de(HANDLE h)
 static void *exp_de(Modulo *m, const char *nombre, u32 ordinal);
 void *mod_funcion(Modulo *m, const char *nombre)
 {
+	if (m->solo_ver == 2)          /* (0.8.28) cargada como datos: no tiene funciones */
+		return 0;
 	if ((u32)nombre < 0x10000)
 		return exp_de(m, 0, (u32)nombre);
 	return exp_de(m, nombre, 0);
@@ -375,10 +377,13 @@ static void alias(char *n);
 void nombre_dll(const char *r, char *d, u32 cabe);
 
 static int importar(Modulo *m, u32 *falta);
+static void suelta_deps(Modulo *m);
 
 /* carga un PE (es_exe: el programa). Da el módulo o 0 (y en *falta, por qué:
- * 1 no está, 2 no es un PE de 386, 3 no hay memoria, 4 le falta una DLL) */
-static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe, int *falta)
+ * 1 no está, 2 no es un PE de 386, 3 no hay memoria, 4 le falta una DLL).
+ * (AUDITORÍA 0.8.26, [1]) solo_ver: 0 lo normal; 1 sin importar ni entrada
+ * (DONT_RESOLVE_DLL_REFERENCES); 2 como datos: además sin reubicar */
+static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe, int solo_ver, int *falta)
 {
 	u8 cab[1024];
 	char ruta[128];
@@ -413,7 +418,7 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 		u32 rel = *(u32 *)(cab + pe + 24 + 96 + 5 * 8);
 		/* ((JUEGOS) sin .reloc pero sin la marca de «quitados», como
 		 * Windows: se puede poner en otro sitio, no hay nada que cambiar) */
-		if ((!rel && es_exe) || (*(u16 *)(cab + pe + 22) & 1)) {
+		if (solo_ver != 2 && ((!rel && es_exe) || (*(u16 *)(cab + pe + 22) & 1))) {
 			aviso_serie("%s no cabe en 0x%x y no se puede reubicar", ruta, ib);
 			*falta = 3;
 			sys_cerrar(f);
@@ -449,13 +454,25 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	mo->tam = tam;
 	mo->es_exe = es_exe;
 	mo->refs = 1;
-	pe = base + *(u32 *)(base + 0x3C);
-	mo->entrada = *(u32 *)(pe + 24 + 16) ? base + *(u32 *)(pe + 24 + 16) : 0;
-	mo->rsrc = *(u32 *)(pe + 24 + 96 + 2 * 8) ? base + *(u32 *)(pe + 24 + 96 + 2 * 8) : 0;
-	mo->rsrc_tam = *(u32 *)(pe + 24 + 96 + 2 * 8 + 4);
-	/* los reubicados */
+	mo->solo_ver = solo_ver;
+	/* (la cabecera, de la copia de arriba: la de la memoria la pone el archivo
+	 * y podría decir otra cosa) */
+	pe = base + *(u32 *)(cab + 0x3C);
+	/* (0.8.28) una que se carga solo para mirarla no tiene entrada: ni
+	 * DllMain ni, si es un .EXE, su punto de entrada */
+	mo->entrada = !solo_ver && *(u32 *)(pe + 24 + 16) ? base + *(u32 *)(pe + 24 + 16) : 0;
+	/* (AUDITORÍA 0.8.26, [2]) los recursos, dentro de la imagen: lo que la
+	 * cabecera diga de más se recorta (los de repack.c miden con rsrc_tam) */
+	{
+		u32 rva = *(u32 *)(pe + 24 + 96 + 2 * 8), rt = *(u32 *)(pe + 24 + 96 + 2 * 8 + 4);
+		if (rva && rva < tam) {
+			mo->rsrc = base + rva;
+			mo->rsrc_tam = rt < tam - rva ? rt : tam - rva;
+		}
+	}
+	/* los reubicados (como datos, no: nadie va a ejecutar nada de ahí) */
 	delta = base - ib;
-	if (delta) {
+	if (delta && solo_ver != 2) {
 		u32 rel = *(u32 *)(pe + 24 + 96 + 5 * 8), rt = *(u32 *)(pe + 24 + 96 + 5 * 8 + 4), o = 0;
 		*(u32 *)(pe + 24 + 28) = base;
 		while (rel && o + 8 <= rt) {
@@ -474,11 +491,26 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	modulos = mo;
 	if (es_exe)
 		mod_exe = mo;
-	traza("cargado %s en 0x%x (%u octetos)", mo->ruta, base, tam);
-	{
+	traza("cargado %s en 0x%x (%u octetos)%s", mo->ruta, base, tam, solo_ver == 2 ? " como datos" : solo_ver ? " sin resolver" : "");
+	if (!solo_ver) {
 		u32 fl = 0;
 		if (!importar(mo, &fl)) {
 			*falta = 4;
+			/* ((0.8.28) una DLL a la que le falta otra no se queda a medias:
+			 * se sueltan las que sí había cargado y ella) */
+			if (!es_exe) {
+				Modulo **p;
+				for (p = &modulos; *p; p = &(*p)->sig)
+					if (*p == mo) {
+						*p = mo->sig;
+						break;
+					}
+				suelta_deps(mo);
+				if (--mo->refs <= 0) {
+					v_soltar(mo->base, 0);
+					m_soltar(mo);
+				}
+			}
 			return 0;
 		}
 	}
@@ -507,6 +539,17 @@ static int importar(Modulo *m, u32 *fl)
 		u32 *iat = (u32 *)(m->base + *(u32 *)(d + 16));
 		int f = 0;
 		Modulo *o = mod_cargar(dll, &f);
+		if (o) {
+			/* ([6]) apuntada: se suelta con ella */
+			Modulo **nd = m_pedir((m->ndeps + 1) * sizeof *nd);
+			if (nd) {
+				if (m->ndeps)
+					memcpy(nd, m->deps, m->ndeps * sizeof *nd);
+				m_soltar(m->deps);
+				m->deps = nd;
+				m->deps[m->ndeps++] = o;
+			}
+		}
 		if (!o) {
 			char t[200];
 			if (f == 5)       /* (REPACK) */
@@ -579,16 +622,38 @@ static int dllmain_x(Modulo *m, u32 por_que, u32 *hubo_exc)
 }
 static int dllmain(Modulo *m, u32 por_que) { return dllmain_x(m, por_que, 0); }
 
+/* (0.8.28) las DLL que ha cargado «m» al importar, soltadas (una vez) */
+static void suelta_deps(Modulo *m)
+{
+	Modulo **d = m->deps;
+	u32 n = m->ndeps, k;
+	m->deps = 0;
+	m->ndeps = 0;
+	for (k = 0; k < n; k++)
+		mod_soltar(d[k]);
+	m_soltar(d);
+}
+
 /* carga la DLL «nombre» (o da la que ya está, con una cuenta más) */
-Modulo *mod_cargar(const char *nombre, int *falta)
+Modulo *mod_cargar(const char *nombre, int *falta) { return mod_cargar_ex(nombre, 0, falta); }
+/* (AUDITORÍA 0.8.26, [1]) con las banderas de LoadLibraryEx: con
+ * LOAD_LIBRARY_AS_DATAFILE (2), _EXCLUSIVE (0x40) o AS_IMAGE_RESOURCE (0x20),
+ * como datos (ni importa, ni reubica, ni DllMain, ni punto de entrada); con
+ * DONT_RESOLVE_DLL_REFERENCES (1), reubicada pero sin importar ni DllMain.
+ * Antes se tiraban: abrir un .EXE ajeno para leer su icono o su versión
+ * ejecutaba su código (su entrada como si fuera una DllMain) */
+Modulo *mod_cargar_ex(const char *nombre, u32 banderas, int *falta)
 {
 	char n[32];
 	Modulo *m;
 	u32 k;
+	int solo_ver = banderas & 0x62 ? 2 : banderas & 1 ? 1 : 0;
 	nombre_base(nombre, n, sizeof n);
 	alias(n);
+	/* la que ya está: una normal vale para todo (como en Windows); una de
+	 * solo mirar, solo para otra de solo mirar igual */
 	for (m = modulos; m; m = m->sig)
-		if (!strcmp(m->nombre, n)) {
+		if (!strcmp(m->nombre, n) && (!m->solo_ver || m->solo_ver == solo_ver)) {
 			m->refs++;
 			return m;
 		}
@@ -609,26 +674,35 @@ Modulo *mod_cargar(const char *nombre, int *falta)
 			modulos = m;
 			return m;
 		}
-	m = cargar_pe(nombre, n, 0, falta);
-	if (m && !m->iniciada) {
+	m = cargar_pe(nombre, n, 0, solo_ver, falta);
+	if (m && !solo_ver && !m->iniciada) {
 		m->iniciada = 1;
 		u32 exc_antes = 0;
 		if (!dllmain_x(m, 1, &exc_antes)) {
 			/* (REPACK) como Windows: si su DllMain dice FALSE (o falla), la
 			 * DLL no se queda (LoadLibrary da NULL, ERROR_DLL_INIT_FAILED);
-			 * con FALSE, antes se le dice DLL_PROCESS_DETACH */
+			 * con FALSE, antes se le dice DLL_PROCESS_DETACH.
+			 * (AUDITORÍA 0.8.26, [6]) Sale de la lista y suelta las que
+			 * cargó al importar; pero si alguien tiene otra cuenta de ella
+			 * (se cargó a sí misma en su DllMain, una importación circular)
+			 * se queda hasta que la suelte, y la imagen NO se quita de la
+			 * memoria: hilos, clases de ventana o funciones que haya dejado
+			 * apuntando ahí durante su DllMain no caen en memoria soltada */
 			Modulo **p;
 			if (!exc_antes)
 				dllmain(m, 0);
 			m->iniciada = 0;
-			if (!m->es_exe)
-				v_soltar(m->base, 0);
+			m->entrada = 0;
 			for (p = &modulos; *p; p = &(*p)->sig)
 				if (*p == m) {
 					*p = m->sig;
 					break;
 				}
-			m_soltar(m);
+			m->sig = 0;
+			suelta_deps(m);
+			m->imagen_fija = 1;      /* (la imagen se queda; mod_soltar no la quita) */
+			if (--m->refs <= 0)
+				m_soltar(m);
 			*falta = 5;
 			return 0;
 		}
@@ -641,7 +715,7 @@ Modulo *cargar_exe(const char *ruta, int *falta)
 {
 	char n[32];
 	nombre_base(ruta, n, sizeof n);
-	return cargar_pe(ruta, n, 1, falta);
+	return cargar_pe(ruta, n, 1, 0, falta);
 }
 
 void mod_soltar(Modulo *m)
@@ -650,23 +724,63 @@ void mod_soltar(Modulo *m)
 	if (!m || m->es_exe || --m->refs > 0)
 		return;
 	if (!m->propias) {
-		dllmain(m, 0);
-		v_soltar(m->base, 0);
+		if (m->iniciada) {
+			m->iniciada = 0;
+			dllmain(m, 0);
+		}
 	}
 	for (p = &modulos; *p; p = &(*p)->sig)
 		if (*p == m) {
 			*p = m->sig;
 			break;
 		}
+	suelta_deps(m);                  /* (0.8.28) y las que cargó ella */
+	if (!m->propias && !m->imagen_fija)
+		v_soltar(m->base, 0);
 	m_soltar(m);
+}
+
+/* (AUDITORÍA 0.8.26, [6]) las DLL de ahora, cada una con una cuenta más,
+ * para llamar a sus DllMain sin recorrer la lista mientras tanto (una
+ * DllMain puede soltarse a sí misma o a otra con FreeLibrary). Da cuántas
+ * (y en *v la lista, que se suelta con mods_suelta) */
+u32 mods_toma(Modulo ***v)
+{
+	Modulo *m, **l;
+	u32 n = 0;
+	for (m = modulos; m; m = m->sig)
+		n++;
+	*v = l = m_pedir((n ? n : 1) * sizeof *l);
+	if (!l)
+		return 0;
+	n = 0;
+	for (m = modulos; m; m = m->sig) {
+		m->refs++;
+		l[n++] = m;
+	}
+	return n;
+}
+void mods_suelta(Modulo **v, u32 n)
+{
+	u32 k;
+	for (k = 0; k < n; k++)
+		mod_soltar(v[k]);
+	m_soltar(v);
 }
 
 void mods_acabar(void)
 {
-	Modulo *m;
-	for (m = modulos; m; m = m->sig)
-		if (!m->es_exe && !m->propias && m->iniciada) {
-			m->iniciada = 0;
-			dllmain(m, 0);
+	Modulo **v;
+	u32 n = mods_toma(&v), k;
+	for (k = 0; k < n; k++)
+		if (!v[k]->es_exe && !v[k]->propias && v[k]->iniciada) {
+			v[k]->iniciada = 0;
+			dllmain(v[k], 0);
 		}
+	if (v) {
+		/* (al acabar el programa no se sueltan: solo se devuelve la cuenta) */
+		for (k = 0; k < n; k++)
+			v[k]->refs--;
+		m_soltar(v);
+	}
 }

@@ -293,11 +293,18 @@ static void hilo_suelta(Hilo *h)
 /* las DLL, al empezar y al acabar un hilo (DLL_THREAD_ATTACH = 2, DETACH = 3) */
 static void dll_hilos(u32 por_que)
 {
-	typedef BOOL (WINAPI *DM)(HANDLE, u32, void *);
-	Modulo *m;
-	for (m = modulos; m; m = m->sig)
+	/* (AUDITORÍA 0.8.26, [6]) sobre una foto de la lista con una cuenta más
+	 * de cada una: una DllMain que se suelta a sí misma (FreeLibrary) o a
+	 * otra ya no deja el recorrido en memoria soltada */
+	Modulo **v, *m;
+	u32 n = mods_toma(&v), k;
+	for (k = 0; k < n; k++) {
+		m = v[k];
 		if (!m->es_exe && !m->propias && m->entrada && m->iniciada && !m->sin_hilos)
 			seh_llama_dllmain((void *)m->entrada, (HANDLE)m->base, por_que, 0, 0);   /* (REPACK) protegida */
+	}
+	if (v)
+		mods_suelta(v, n);
 }
 void tls_de_imagen(u32 teb, int llama);   /* principal.c */
 
