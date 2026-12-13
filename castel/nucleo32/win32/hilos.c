@@ -1185,3 +1185,124 @@ API(u32) FlsAlloc(void *f) { (void)f; return TlsAlloc(); }
 API(BOOL) FlsFree(u32 k) { return TlsFree(k); }
 API(void *) FlsGetValue(u32 k) { return TlsGetValue(k); }
 API(BOOL) FlsSetValue(u32 k, void *v) { return TlsSetValue(k, v); }
+
+/* =========================================================================
+ *  (0.8.29) Los cerrojos SRW, las variables de condición y INIT_ONCE (de
+ *  Vista en adelante; las pedía el CLS-LOLZ.DLL de un «repack»): una palabra
+ *  cada uno, con esperar y despertar en ella (184 y 185).
+ *  SRWLOCK: bit 0, alguien la tiene para escribir; de 2 en 2, los que leen.
+ *  CONDITION_VARIABLE: un contador que sube con cada Wake*; quien duerme
+ *  espera mientras siga como lo vio antes de soltar su cerrojo (así no se
+ *  pierde un Wake entre soltar y dormir).
+ * ========================================================================= */
+API(void) InitializeSRWLock(volatile u32 *l) { *l = 0; }
+API(void) AcquireSRWLockExclusive(volatile u32 *l)
+{
+	u32 v;
+	for (;;) {
+		v = *l;
+		if (!v && !cmpxchg(l, 0, 1))
+			return;
+		if (!k_hilos) {
+			*l = 1;                 /* (sin hilos de verdad nadie más la tiene) */
+			return;
+		}
+		if (v)
+			fx_espera(l, v, 0xFFFFFFFFu);
+	}
+}
+API(void) AcquireSRWLockShared(volatile u32 *l)
+{
+	u32 v;
+	for (;;) {
+		v = *l;
+		if (!(v & 1) && cmpxchg(l, v, v + 2) == v)
+			return;
+		if (!k_hilos) {
+			*l = 2;
+			return;
+		}
+		if (v & 1)
+			fx_espera(l, v, 0xFFFFFFFFu);
+	}
+}
+API(BOOL) TryAcquireSRWLockExclusive(volatile u32 *l) { return cmpxchg(l, 0, 1) == 0; }
+API(BOOL) TryAcquireSRWLockShared(volatile u32 *l)
+{
+	u32 v = *l;
+	return !(v & 1) && cmpxchg(l, v, v + 2) == v;
+}
+API(void) ReleaseSRWLockExclusive(volatile u32 *l)
+{
+	xchg(l, 0);
+	fx_despierta(l, TODOS);
+}
+API(void) ReleaseSRWLockShared(volatile u32 *l)
+{
+	if (xadd(l, (u32)-2) == 2)
+		fx_despierta(l, TODOS);
+}
+API(void) InitializeConditionVariable(volatile u32 *c) { *c = 0; }
+API(void) WakeConditionVariable(volatile u32 *c) { xadd(c, 1); fx_despierta(c, 1); }
+API(void) WakeAllConditionVariable(volatile u32 *c) { xadd(c, 1); fx_despierta(c, TODOS); }
+/* espera a que despierten c (con el cerrojo ya suelto); FALSE y
+ * ERROR_TIMEOUT (1460) si se acaba el tiempo */
+static BOOL condicion_espera(volatile u32 *c, u32 visto, u32 ms)
+{
+	if (!k_hilos) {
+		/* (sin hilos de verdad nadie más puede despertar: como mucho, el tiempo) */
+		if (ms != 0xFFFFFFFFu)
+			Sleep(ms);
+		pon_error(1460);
+		return FALSE;
+	}
+	if (fx_espera(c, visto, ms) == 1) {
+		pon_error(1460);
+		return FALSE;
+	}
+	return TRUE;
+}
+API(BOOL) SleepConditionVariableCS(volatile u32 *c, void *cs, u32 ms)
+{
+	u32 visto = *c;
+	BOOL r;
+	LeaveCriticalSection(cs);
+	r = condicion_espera(c, visto, ms);
+	EnterCriticalSection(cs);
+	return r;
+}
+API(BOOL) SleepConditionVariableSRW(volatile u32 *c, volatile u32 *l, u32 ms, u32 fl)
+{
+	u32 visto = *c;
+	BOOL r;
+	if (fl & 1)                              /* CONDITION_VARIABLE_LOCKMODE_SHARED */
+		ReleaseSRWLockShared(l);
+	else
+		ReleaseSRWLockExclusive(l);
+	r = condicion_espera(c, visto, ms);
+	if (fl & 1)
+		AcquireSRWLockShared(l);
+	else
+		AcquireSRWLockExclusive(l);
+	return r;
+}
+/* INIT_ONCE: 0, sin hacer; 1, haciéndose; 2, hecho (y el contexto, aparte) */
+typedef BOOL (WINAPI *INIT_ONCE_FN)(volatile u32 *, void *, void **);
+API(void) InitOnceInitialize(volatile u32 *o) { *o = 0; }
+API(BOOL) InitOnceExecuteOnce(volatile u32 *o, INIT_ONCE_FN f, void *p, void **ctx)
+{
+	for (;;) {
+		u32 v = cmpxchg(o, 0, 1);
+		if (v == 2)
+			return TRUE;
+		if (v == 0) {
+			BOOL r = f(o, p, ctx);
+			*o = r ? 2 : 0;
+			fx_despierta(o, TODOS);
+			return r;
+		}
+		if (!k_hilos)
+			return FALSE;
+		fx_espera(o, 1, 0xFFFFFFFFu);
+	}
+}
