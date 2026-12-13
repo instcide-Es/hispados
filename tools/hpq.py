@@ -490,6 +490,7 @@ VERSION_0826 = '0.8.26'
 VERSION_0827 = '0.8.27'
 # (0.8.28, 13/12/2026) versión de seguridad: los arreglos de la auditoría 0.8.26 (el MINIAT.BIN de
 # un USB ya no se ejecuta, «..» en lo que el núcleo lanza o lee, la llamada 200,7 sin carrera, CREATE_NEW atómico, HKLM)
+# y (pentium-0829) los archivos de más de 2 GB en WIN32/MSVCRT, un cerrojo por archivo y el CD del IDE por DMA y con KVM
 VERSION_0828 = '0.8.28'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
