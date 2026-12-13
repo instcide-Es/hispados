@@ -16,6 +16,12 @@ typedef struct {
 	char patron[64];        /* (búsquedas) */
 	u32 escribe;            /* abierto para escribir */
 	char *ruta;             /* (REPACK) los archivos: la ruta entera con la que se abrieron (en el montón) */
+	/* (AUDITORÍA 0.8.26, [3] y [4]) DuplicateHandle da el mismo número con
+	 * una cuenta más (dups): CloseHandle lo cierra de verdad con la última.
+	 * Un archivo puesto como entrada o salida (SetStdHandle) comparte su fd
+	 * con el original: «usos» cuenta los dos, y el fd se cierra con el último */
+	u32 dups;
+	u32 *usos;
 } Obj;
 /* (REPACK) Eran 96, en una tabla fija: unarc.dll de FreeArc pide más de
  * 200 semáforos para los búferes de cada método de un archivo .arc (y los
@@ -30,6 +36,7 @@ extern Obj obj_vacio;
 static inline Obj *obj_n(u32 i) { Obj *t = obj_trozos[i / OBJ_TROZO]; return t ? &t[i % OBJ_TROZO] : &obj_vacio; }
 #define objs_(i) (*obj_n(i))
 HANDLE nuevo_obj(int tipo);
+int obj_suelta_fd(Obj *o);     /* (0.8.28) archivos.c */
 Obj *obj(HANDLE h);
 void cerrar_todo(void);
 void hilo_cierra(Obj *o);      /* (JUEGOS) hilos.c */

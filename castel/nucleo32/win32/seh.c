@@ -295,7 +295,10 @@ API(void) RtlUnwind(void *destino, void *adonde, REC *rec, void *valor)
  *  (REPACK) La entrada de una DLL (DllMain), como la llama el cargador de
  *  Windows: guardando EBX, ESI, EDI y EBP y volviendo a poner la pila al
  *  acabar (una DllMain «cdecl», que no quita sus 3 argumentos, o una que no
- *  guarda los registros, no estropea a quien carga), y dentro de un marco de
+ *  guarda EBX, ESI ni EDI, no estropea a quien carga; EBP SÍ lo tiene que
+ *  guardar, como manda la convención: es lo que dice dónde está el marco al
+ *  volver; (AUDITORÍA 0.8.26) antes el comentario decía que también
+ *  aguantaba una que no guardase EBP, y no es así), y dentro de un marco de
  *  SEH propio: si una excepción se le escapa a la DllMain, no sube a quien
  *  llamó a LoadLibrary (como hacía antes: un ISDone.dll seguía en su propio
  *  manejador con la DLL a medias); se apunta y la carga falla, como en

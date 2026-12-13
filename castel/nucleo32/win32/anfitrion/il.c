@@ -2,7 +2,8 @@
  * (w32/comctl32.c) en Linux, con ASan y UBSan: ImageList_SetImageCount
  * (0x7FFFFFFF), ImageList_Create enorme, DrawIndirect con un xBitmap
  * negativo, Merge con un desplazamiento enorme, ImageList_Read de un BMP de 2
- * bits y de una cabecera de 32767 x 32767, lo normal (Write y Read de vuelta)
+ * bits, de una cabecera de 32767 x 32767 y (0.8.28) de un BMP con biHeight
+ * 0x80000000, lo normal (Write y Read de vuelta)
  * y 5.000 flujos al azar. Se incluye comctl32.c; GDI, de mentira (las
  * secciones DIB, en el montón de aquí).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -106,6 +107,18 @@ int main(void)
 	buf[28 + 28] = 2; buf[28 + 29] = 0;
 	f.pos = 0;
 	dice(!ImageList_Read(&f), "il: Read de un BMP de 2 bits por punto: nulo (antes, la fila era más corta de lo que se leía)");
+	/* (AUDITORÍA 0.8.26) el BMP con biHeight = 0x80000000 */
+	memcpy(buf, x, n);
+	buf[28 + 22] = 0; buf[28 + 23] = 0; buf[28 + 24] = 0; buf[28 + 25] = 0x80;
+	f.pos = 0;
+	dice(!ImageList_Read(&f), "il: Read de un BMP con biHeight 0x80000000: nulo (antes, «-al» seguía negativo y leía fuera)");
+	memcpy(buf, x, n);
+	buf[28 + 22] = 0xFF; buf[28 + 23] = 0xFF; buf[28 + 24] = 0xFF; buf[28 + 25] = 0xFF;
+	f.pos = 0;
+	m = ImageList_Read(&f);
+	dice(1, "il: Read de un BMP con biHeight -1 (de arriba abajo): sin leer fuera");
+	if (m)
+		ImageList_Destroy(m);
 	/* al azar */
 	srand(17);
 	for (k = 0; k < 5000; k++) {
