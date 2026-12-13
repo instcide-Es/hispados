@@ -2,6 +2,7 @@
  * un PE (instala.c) en Linux, con ASan y UBSan: el árbol de VS_VERSIONINFO
  * con largos que mienten, el búfer más corto que el recurso, el bloque que
  * no ha llenado GetFileVersionInfoA (el de LockResource) y miles al azar;
+ * (0.8.28) VerQueryValueA ya no escribe detrás del árbol;
  * (B5) los directorios de recursos que dan la vuelta (rsrc_busca,
  * rsrc_entrada) y un .ICO con su imagen más allá del final (ExtractIconA).
  * Se incluye instala.c entero (sus funciones de dentro, static, también);
@@ -161,6 +162,24 @@ int main(int argc, char **argv)
 	dice(VerQueryValueA(x, "\\StringFileInfo\\0C0A04B0\\FileDescription", &val, &vl) && igual(val, "Prueba") && ((u8 *)val < x || (u8 *)val >= x + t),
 		"ver: (M2) el recurso de LockResource (sin sitio detrás): «Prueba», y sin escribir detrás de él");
 	free(x);
+
+	/* 6. (AUDITORÍA 0.8.26) el búfer de GetFileVersionInfoA, y luego, en el
+	 * mismo sitio, «otro» más pequeño con el mismo árbol (lo de detrás ya no
+	 * es suyo): VerQueryValueA no escribe detrás del árbol (antes, ponía ahí
+	 * la copia en ANSI porque reconocía el búfer por su dirección) */
+	d = pide(n);
+	ver_copia(v, t, n, d);
+	{
+		u32 tot = (*(u16 *)d + 3) & ~3u, j, igual_d = 1;
+		dice(!memcmp(d + tot, "FE2X", 4), "ver: GetFileVersionInfoA deja la marca FE2X y las copias en ANSI detrás del árbol");
+		memset(d + tot, 0xEE, n - tot);
+		k = VerQueryValueA(d, "\\StringFileInfo\\0C0A04B0\\FileDescription", &val, &vl);
+		for (j = tot; j < n; j++)
+			if (d[j] != 0xEE)
+				igual_d = 0;
+		dice(k && igual(val, "Prueba") && igual_d, "ver: otro búfer en la misma dirección: VerQueryValueA da «Prueba» sin escribir detrás del árbol");
+	}
+	free(d);
 
 	/* 7. (B5) rsrc_busca: el tamaño del dato (0xFFFFFF00) daba la vuelta y daba un puntero */
 	{
