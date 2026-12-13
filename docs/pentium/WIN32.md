@@ -695,7 +695,48 @@ pruebas de aquí; nunca entra en el repositorio ni en un paquete). La parte 81
 y unarc.dll (`tests/juegos/repack/PRUEBA.ISS`) se compila con `ISCC.EXE`
 dentro de Hispa-Pentium y extrae el archivo.
 
-## Las pruebas
+### La lentitud de los «repack» y el ratón congelado (0.8.27)
+
+Con la 0.8.26 el instalador del Half-Life de Carlos ya extraía en VirtualBox
+(1 GB, un procesador), pero a un 0,2 % en 20 minutos, y el ratón se quedaba
+quieto ratos cada vez más largos (4 s, 8 s, 20 s; casi un minuto al lanzar un
+programa), también con 4 procesadores y 4 GB. **No era WIN32**: medido en QEMU
+con KVM y el disco en la controladora IDE (la PIIX, la de VirtualBox), con un
+`.arc` de FreeArc hecho aquí (`tests/juegos/repack/haz_arc_grande.py`:
+rep+delta+lzma, lzma y storing) y la unarc.dll de verdad:
+
+- **El perfil** (el EIP del procesador, por el monitor de QEMU, con el mapa de
+  símbolos del núcleo): el 95 % de las muestras en `Ata.lleva_sector` y
+  `Ata.trae_sector`. El disco IDE iba en PIO **palabra a palabra** (`in ax,
+  dx` / `out dx, ax`), y en una máquina virtual cada palabra es una salida al
+  anfitrión: unos 100 KB/s. Con la controladora SATA (AHCI, que ya iba por
+  DMA) lo mismo tardaba 3 s en vez de 106.
+- **El ratón**: el cerrojo de los archivos (`fat.cas`) se tenía lo que
+  tardaba la orden entera. unarc.dll escribe a trozos de 8 MB, y el
+  escritorio (el menú Inicio, sus iconos, lanzar un programa) esperaba
+  detrás: con `LATENCIA.EXE` (otro programa que abre y lee un archivo cada
+  20 ms mientras se extrae), hasta **43 s** de espera, 19 veces más de 1 s.
+
+Lo arreglado (en el núcleo, no en WIN32): el **DMA de bus maestro** para el
+IDE (`ata.cas`, READ DMA / WRITE DMA de 64 K, con vuelta a PIO si falla), `rep
+insw` / `rep outsw` cuando hay que ir en PIO (también el CD ATAPI y la PC
+Card), 64 K por orden en AHCI (antes 4 K), la FAT a trozos de 256 K soltando
+el cerrojo entre uno y otro y, en WIN32, `ReadFile` y `WriteFile` sin el
+cerrojo grande mientras trabaja el disco (los otros hilos del programa
+siguen). Medido igual (KVM, IDE, 1 GB, 1 procesador):
+
+| | 0.8.26 | 0.8.27 |
+|---|---|---|
+| `.arc` de 12 MB (5 MB comprimido) | 106 s (0,11 MB/s) | 1,8 s |
+| `.arc` de 300 MB (128 MB comprimido) | 27 MB en 233 s (horas) | 24 s (12,5 MB/s) |
+| lo mismo en SATA (AHCI) | 47 s | 20 s |
+| la peor espera de otro programa por el disco | 43 s | 0,27 s |
+
+Con 4 procesadores y 4 GB, igual (Hispa-Pentium usa uno). Sin KVM (QEMU
+emulando el procesador) el de 12 MB, 9,5 s. La unarc.dll en un Windows de
+verdad descomprime LZMA a unas decenas de MB/s: lo de aquí es del mismo
+orden. La parte 81 lo comprueba (abajo: REPACK, 6).
+
 
 `castel/pruebas.sh`, parte 18 (`SOLO=win32 ./pruebas.sh`; también en `SOLO=32`
 y `SOLO=08`): los de consola en el intérprete de órdenes; los de ventanas en el
@@ -747,4 +788,9 @@ con lo que importaban y faltaba): `WIN32 COMPRUEBA C:\JUEGOS\HLANTO` dice
 `REPACK /ARC` con las DLL de mentira propias (`tests/juegos/repack/`:
 ISDPRUE como ISDone, UNARC como la de FreeArc, con sus códecs cargados en su
 DllMain y 300 semáforos; y la suma que no cuadra) y, si se han bajado, la
-unarc.dll de verdad y el instalador de Inno compilado dentro.
+unarc.dll de verdad y el instalador de Inno compilado dentro. (0.8.27) Y la
+velocidad: un `.arc` de 48 MB (`haz_arc_grande.py`) en un disco IDE de 400 MB
+con 1 GB y un procesador, extraído con `LATENCIA.EXE` leyendo otro archivo
+cada 20 ms a la vez: los archivos con su CRC, el arranque diciendo que el IDE
+va por DMA, nadie esperando más de 1 s y, con KVM, al menos 4 MB/s
+(`REPACK_MB`, `REPACK_MBS`).
