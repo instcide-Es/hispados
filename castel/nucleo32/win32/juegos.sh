@@ -111,7 +111,7 @@ hacer repack --res tests/juegos/repack.rc -i USER32.dll:CharToOemW,OemToCharW,Ge
 mkdir -p "$SAL/RPK" "$SAL/DM"
 for d in isdprue:ISDPRUE unarcp:UNARC clsprue:CLS-PRUE; do
   $CC -c tests/juegos/repack/${d%%:*}.c -o $O/${d%%:*}.o
-  python3 tools/elf2pe.py --dll -i USER32.dll:CharToOemW -l build/MSVCRT.DLL -o "$SAL/RPK/${d##*:}.DLL" $O/${d%%:*}.o
+  python3 tools/elf2pe.py --dll -i USER32.dll:CharToOemW,CharUpperBuffA -l build/MSVCRT.DLL -o "$SAL/RPK/${d##*:}.DLL" $O/${d%%:*}.o
 done
 mv "$SAL/RPK/UNARC.DLL" "$SAL/RPK/unarc.dll"
 mv "$SAL/RPK/CLS-PRUE.DLL" "$SAL/RPK/cls-prue.dll"

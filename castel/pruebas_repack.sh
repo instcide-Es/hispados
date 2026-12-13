@@ -19,6 +19,15 @@
 #      temporal), la UNARC.DLL de mentira con sus códecs cargados dentro de
 #      su DllMain (cls-prue.dll, con RtlMoveMemory, y cls-ret.dll), 300
 #      semáforos a la vez, y la suma que no cuadra (MALA.ARC: -12).
+#      (0.8.27) La de mentira trabaja como la de verdad (un hilo que extrae
+#      y el de quien llama diciendo los pasos), e ISDPRUE llama a WIN32
+#      desde su función de vuelta (como el guion de Inno detrás de ISDone:
+#      KERNEL32 y USER32, con cerrojo y sin él) y otra vez al volver de
+#      FreeArcExtract, donde fallaba un GetTickCount («al leer de 0x208c»):
+#      su fflush(stdout) tomaba por FILE los saltos «jmp [iat]» de la DLL
+#      (j.h importaba el dato _iob por su nombre, y elf2pe.py daba la
+#      dirección de su salto) y pisaba los de al lado. Ahora elf2pe.py no
+#      enlaza un dato de una DLL tomado por su nombre (se prueba aquí).
 #   4. Si se ha bajado (tests/thirdparty/fetch_repack.sh): la unarc.dll de
 #      verdad de FreeArc extrae TestArchive.arc (TestFile.txt, 681 octetos).
 #   5. Y si además está Inno Setup 5.6.1 (fetch_inno.sh) y ISDone.dll (que
@@ -91,6 +100,21 @@ mira "(REPACK) como Inno con ISDone: la DLL desde la carpeta temporal (LoadLibra
   "^arc_isdprue: si$" "^isd_carga: si FreeArcExtract UnloadDLL$" "^unarcp: codecs 2, semaforos 300 de 300$" "^isd_paso: filename 0 REPACK.TXT$" "^isd_paso: write 2040 -$" "^isd_extrae: 0$"
 mira "(REPACK) y con la suma que no cuadra, el error de unarc (-12, «failed CRC check»), sin romperse" \
   "^isd_paso: error -12 ERROR: file C:.RPKD.MALA.REPACK.TXT failed CRC check$" "^arc_resultado: -12$"
+# (0.8.27) las llamadas a WIN32 desde la función de vuelta y al volver, en cada extracción
+local nv=2; [ -n "$real" ] && nv=3
+if [ "$(grep -c "^isd_vuelta: con llamadas a WIN32 desde la funcion de vuelta, 0 mal; despues, 0 mal; su codigo, intacto; stdout, el de MSVCRT$" $S)" = $nv ] && [ "$(grep -c "^isd_vuelta:" $S)" = $nv ]; then
+  ok "(REPACK) la función de vuelta de FreeArcExtract llama a WIN32 (GetTickCount, lstrlenA, GetModuleHandleA, GetModuleFileNameA, CharUpperBuffA, Set/GetLastError y fflush(stdout)) con el otro hilo esperando, y otra vez al volver: todo bien, el código de la DLL intacto y stdout es el de MSVCRT ($nv extracciones)"
+else ko "(REPACK) las llamadas a WIN32 desde la función de vuelta de FreeArcExtract (debían ser $nv, bien): $(grep "^isd_vuelta:" $S | tr '\n' ' ')"; fi
+# (0.8.27) elf2pe.py: un dato de una DLL (_iob de MSVCRT) no se enlaza por su nombre, sí por su casilla
+printf 'typedef struct { char *p; int n; } F;\nextern F _iob[];\nint fflush(F *);\nint WINAPI_(void) { return fflush(&_iob[1]); }\n' > $X/dato_mal.c
+printf 'typedef struct { char *p; int n; } F;\nextern F *__imp__iob;\nint fflush(F *);\nint WINAPI_(void) { return fflush(__imp__iob + 1); }\n' > $X/dato_bien.c
+if gcc -m32 -march=i586 -O2 -ffreestanding -fno-pic -fno-builtin -fno-asynchronous-unwind-tables -c $X/dato_mal.c -o $X/dato_mal.o 2> $X/dato.txt \
+   && gcc -m32 -march=i586 -O2 -ffreestanding -fno-pic -fno-builtin -fno-asynchronous-unwind-tables -c $X/dato_bien.c -o $X/dato_bien.o 2>> $X/dato.txt \
+   && ! python3 -I $AQUI/../tools/elf2pe.py --dll -l $AQUI/../build/MSVCRT.DLL -o $X/DATOMAL.DLL $X/dato_mal.o >> $X/dato.txt 2>&1 \
+   && grep -q "«_iob» es un dato de MSVCRT.DLL" $X/dato.txt && [ ! -s $X/DATOMAL.DLL ] \
+   && python3 -I $AQUI/../tools/elf2pe.py --dll -l $AQUI/../build/MSVCRT.DLL -o $X/DATOBIEN.DLL $X/dato_bien.o >> $X/dato.txt 2>&1 && [ -s $X/DATOBIEN.DLL ]; then
+  ok "(REPACK) elf2pe.py no enlaza un dato de una DLL tomado por su nombre («extern FILE _iob[]»: daría la dirección de su salto) y sí por su casilla de la IAT (__imp__iob)"
+else ko "(REPACK) elf2pe.py y los datos de una DLL: $(tail -2 $X/dato.txt | tr '\n' ' ')"; fi
 if mtype -i $X/d.img ::RPKD/REPACK.TXT 2>/dev/null | head -1 | LC_ALL=C grep -aq "^L.nea 01 de la prueba de los instaladores repack."; then ok "(REPACK) C:\\RPKD\\REPACK.TXT, en el disco"; else ko "(REPACK) no está C:\\RPKD\\REPACK.TXT"; fi
 if mtype -i $X/d.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | tr -d '\r' > $X/win32.log && LC_ALL=C grep -aq "la DllMain de DMFALLA.DLL (1) ha fallado: excepci.n 0xc0000005 en DMFALLA.DLL+0x" $X/win32.log \
    && LC_ALL=C grep -aq "la DllMain de DMNO.DLL ha dicho que no (FALSE)" $X/win32.log && ! LC_ALL=C grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA" $X/win32.log; then

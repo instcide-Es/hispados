@@ -23,8 +23,13 @@ typedef u32 (__attribute__((stdcall)) *HILO_F)(void *);
 
 /* ---- MSVCRT ---- */
 typedef struct { char *p; int n; char *b; int f, fd, ch, tam; char *t; } FILE;
-extern FILE _iob[];
-#define stdout (&_iob[1])
+/* (0.8.27) _iob es un DATO de MSVCRT.DLL: se importa por su casilla de la
+ * IAT (__imp__iob), como hacen los programas de Visual C++. Con «extern FILE
+ * _iob[]» elf2pe daba la dirección del salto «jmp [iat]» de _iob (código), y
+ * fflush(stdout) escribía encima de los saltos de al lado: ahora elf2pe ya
+ * no lo enlaza */
+extern FILE *__imp__iob;
+#define stdout (__imp__iob + 1)
 int printf(const char *, ...);
 int sprintf(char *, const char *, ...);
 int _snprintf(char *, u32, const char *, ...);

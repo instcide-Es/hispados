@@ -8,7 +8,12 @@
  *    «extrae» un archivo de mentira (PRUEBA.ARC: el nombre en la primera
  *    línea, la suma de comprobación en la segunda y el contenido detrás),
  *    comprobando la suma con _lrotr de MSVCRT y diciendo cada paso como
- *    unarc.dll (total, filename, write; error con -12 si no cuadra).
+ *    unarc.dll (total, filename, write; error con -12 si no cuadra);
+ *  - (0.8.27) y lo hace con sus hilos, como ella: el trabajo, en un hilo
+ *    aparte; cada paso se lo pide al hilo que llamó a FreeArcExtract (un
+ *    suceso «hay un paso», otro «hecho»), que es quien llama a la función
+ *    de vuelta: así la función de ISDone (y el guion de Inno detrás) corre
+ *    en el hilo del instalador mientras el otro espera.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdarg.h>
 #include "../j.h"
@@ -56,32 +61,33 @@ static void busca_codecs(void)
 	FindClose(f);
 }
 int UnloadDLL(void) { return 0; }
-int FreeArcExtract(PASO paso, ...)
+/* lo que se le pide al hilo de quien llama: un paso, o que acabe */
+static struct { PASO paso; HANDLE hay, hecho; const char *que, *t, *dest, *arc; int a, b, r, fin; } ped;
+static int pide(const char *que, int a, int b, const char *t)
 {
-	const char *a[16], *dest = "", *arc = 0;
+	if (!ped.paso)
+		return 0;
+	ped.que = que; ped.a = a; ped.b = b; ped.t = t;
+	SetEvent(ped.hay);
+	WaitForSingleObject(ped.hecho, INFINITE);
+	return ped.r;
+}
+static u32 WINAPI trabaja(void *x)
+{
+	const char *dest = ped.dest, *arc = ped.arc;
 	char sal[300], *b;
 	HANDLE sem[300];
-	va_list va;
-	int n = 0, k, malos = 0, r = 0;
+	int k, malos = 0, r = 0;
 	FILE *f;
 	u32 tam, suma, l1, l2;
-	va_start(va, paso);
-	while (n < 16 && (a[n] = va_arg(va, const char *)) && a[n][0])
-		n++;
-	va_end(va);
-	for (k = 0; k < n; k++)
-		if (!strncmp(a[k], "-dp", 3))
-			dest = a[k] + 3;
-	if (n)
-		arc = a[n - 1];
+	(void)x;
 	for (k = 0; k < 300; k++)
 		if (!(sem[k] = CreateSemaphoreW(0, 0, 1, 0)))
 			malos++;
 	printf("unarcp: codecs %d, semaforos %d de 300\n", codecs, 300 - malos);
 	f = arc ? fopen(arc, "rb") : 0;
 	if (!f || malos) {
-		if (paso)
-			paso("error", malos ? -2 : -1, 0, malos ? "ERROR: no hay memoria (semaforos)" : "ERROR: no se abre el archivo");
+		pide("error", malos ? -2 : -1, 0, malos ? "ERROR: no hay memoria (semaforos)" : "ERROR: no se abre el archivo");
 		r = -1;
 		goto fin;
 	}
@@ -100,8 +106,7 @@ int FreeArcExtract(PASO paso, ...)
 	if (l1 && b[l1 - 1] == '\r')
 		b[l1 - 1] = 0;
 	sscanf(b + l1 + 1, "%x", &suma);
-	if (paso)
-		paso("total", 0, (int)tam, "");
+	pide("total", 0, (int)tam, "");
 	{
 		u16 w[64];
 		char oem[64];
@@ -110,12 +115,11 @@ int FreeArcExtract(PASO paso, ...)
 		w[k] = 0;
 		CharToOemW(w, oem);     /* (como unarc.dll, el nombre para la consola) */
 	}
-	if (paso)
-		paso("filename", 0, (int)(tam - l2 - 1), b);
+	pide("filename", 0, (int)(tam - l2 - 1), b);
+	pide("read", 0, 0, "");
 	if (suma_prueba((u8 *)b + l2 + 1, tam - l2 - 1) != suma) {
 		sprintf(sal, "ERROR: file %s\\%s failed CRC check", dest, b);
-		if (paso)
-			paso("error", -12, 0, sal);
+		pide("error", -12, 0, sal);
 		r = -12;
 	} else {
 		sprintf(sal, "%s\\%s", dest, b);
@@ -123,8 +127,7 @@ int FreeArcExtract(PASO paso, ...)
 		if (f) {
 			fwrite(b + l2 + 1, 1, tam - l2 - 1, f);
 			fclose(f);
-			if (paso)
-				paso("write", (int)(tam - l2 - 1), 0, "");
+			pide("write", (int)(tam - l2 - 1), 0, "");
 		} else
 			r = -6;
 	}
@@ -133,7 +136,48 @@ fin:
 	for (k = 0; k < 300; k++)
 		if (sem[k])
 			CloseHandle(sem[k]);
-	return r;
+	ped.fin = 1;
+	SetEvent(ped.hay);
+	return (u32)r;
+}
+int FreeArcExtract(PASO paso, ...)
+{
+	const char *a[16];
+	va_list va;
+	int n = 0, k;
+	u32 r = (u32)-1, id;
+	HANDLE h;
+	va_start(va, paso);
+	while (n < 16 && (a[n] = va_arg(va, const char *)) && a[n][0])
+		n++;
+	va_end(va);
+	memset(&ped, 0, sizeof ped);
+	ped.paso = paso;
+	ped.dest = "";
+	for (k = 0; k < n; k++)
+		if (!strncmp(a[k], "-dp", 3))
+			ped.dest = a[k] + 3;
+	if (n)
+		ped.arc = a[n - 1];
+	ped.hay = CreateEventA(0, 0, 0, 0);
+	ped.hecho = CreateEventA(0, 0, 0, 0);
+	h = CreateThread(0, 0, trabaja, 0, 0, &id);
+	if (!h || !ped.hay || !ped.hecho)
+		return -2;
+	/* el bucle de unarc.dll: esperar un paso, decirlo, y que siga el otro */
+	for (;;) {
+		WaitForSingleObject(ped.hay, INFINITE);
+		if (ped.fin)
+			break;
+		ped.r = paso(ped.que, ped.a, ped.b, ped.t);
+		SetEvent(ped.hecho);
+	}
+	WaitForSingleObject(h, INFINITE);
+	GetExitCodeThread(h, &r);
+	CloseHandle(h);
+	CloseHandle(ped.hay);
+	CloseHandle(ped.hecho);
+	return (int)r;
 }
 BOOL WINAPI DllMain(HANDLE h, u32 r, void *x)
 {

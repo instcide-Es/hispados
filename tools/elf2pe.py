@@ -21,7 +21,10 @@
 # KERNEL32.dll si no lo dice. Para no escribir las listas a mano: -l UNA.DLL
 # importa de esa DLL (un PE ya hecho, como build/MSVCRT.DLL) lo que exporte, y
 # -t ventanas/win32.inc importa de USER32.dll y GDI32.dll lo que haya en la
-# tabla de funciones de Hispa Ventanas. Con --res recursos.rc se añade la
+# tabla de funciones de Hispa Ventanas. Un DATO de una DLL de -l (_iob de
+# MSVCRT) no se puede tomar por su nombre (lo que hay con ese nombre es un
+# salto «jmp [iat]»): se importa por su casilla, «extern T *__imp_nombre;», y
+# si no, no se enlaza. Con --res recursos.rc se añade la
 # sección .rsrc (textos, menús, diálogos e iconos: el formato, sencillo, está
 # en tools/rcmini.py). Con --reloc se añade la sección .reloc (para
 # probar que el cargador reubica). Hecho a partir de la especificación pública
@@ -33,26 +36,36 @@ SEC_AL, ARCH_AL = 0x1000, 0x200
 def al(x, a):
     return (x + a - 1) // a * a
 
-def exporta(nombre):
-    """los nombres que exporta una DLL (un PE)"""
+def exporta(nombre, datos=None):
+    """los nombres que exporta una DLL (un PE); en «datos» (un conjunto), los
+    que no son código: están en una sección que no lo lleva (.data, .bss)"""
     d = open(nombre, 'rb').read()
     pe = struct.unpack_from('<I', d, 0x3C)[0]
     nsec, topc = struct.unpack_from('<H', d, pe + 6)[0], struct.unpack_from('<H', d, pe + 20)[0]
     erva = struct.unpack_from('<I', d, pe + 24 + 96)[0]
     secs = [struct.unpack_from('<IIII', d, pe + 24 + topc + 40 * k + 8) for k in range(nsec)]
+    car = [struct.unpack_from('<I', d, pe + 24 + topc + 40 * k + 36)[0] for k in range(nsec)]
     def pos(rva):
         for vt, va, ta, pa in secs:
             if va <= rva < va + max(vt, ta):
                 return rva - va + pa
         sys.exit(f'{nombre}: RVA fuera de las secciones')
+    def es_dato(rva):
+        for (vt, va, ta, pa), c in zip(secs, car):
+            if va <= rva < va + max(vt, ta):
+                return not (c & 0x20000020)     # ni «código» ni «se ejecuta»
+        return False
     if not erva:
         return []
     e = pos(erva)
     n, pnom = struct.unpack_from('<I', d, e + 24)[0], pos(struct.unpack_from('<I', d, e + 32)[0])
+    pfun, pord = pos(struct.unpack_from('<I', d, e + 28)[0]), pos(struct.unpack_from('<I', d, e + 36)[0])
     sal = []
     for k in range(n):
         q = pos(struct.unpack_from('<I', d, pnom + 4 * k)[0])
         sal.append(d[q: d.index(b'\0', q)].decode())
+        if datos is not None and es_dato(struct.unpack_from('<I', d, pfun + 4 * struct.unpack_from('<H', d, pord + 2 * k)[0])[0]):
+            datos.add(sal[-1])
     return sal
 
 def tabla_hv(nombre):
@@ -123,10 +136,15 @@ def main():
                 f, n = f.split('@')
                 por_numero[f] = int(n)
             dll_de[f] = dll
+    # (0.8.27) los datos que exportan las DLL de -l (_iob, _adjust_fdiv...):
+    # solo se pueden importar por su casilla de la IAT («__imp_nombre»)
+    datos_dll = {}
     for x in a.l:
         dll = x.replace('\\', '/').split('/')[-1]
-        for f in exporta(x):
-            dll_de.setdefault(f, dll)
+        dd = set()
+        for f in exporta(x, dd):
+            if dll_de.setdefault(f, dll) == dll and f in dd:
+                datos_dll[f] = dll
     for x in a.t:
         for f, dll in tabla_hv(x).items():
             dll_de.setdefault(f, dll)
@@ -263,6 +281,13 @@ def main():
         if n.startswith('__imp_') and n[6:] in casilla:
             return casilla[n[6:]]
         if n in salto:
+            # (0.8.27) un dato de una DLL tomado por su nombre daba la
+            # dirección de su salto («jmp [iat]», código): fflush(stdout) con
+            # «extern FILE _iob[]» escribía encima de los saltos de al lado
+            # (un GetTickCount de después, a 0x208c). Así no se enlaza
+            if n in datos_dll and n not in glob:
+                sys.exit(f'{objs[oi].nombre}: «{n}» es un dato de {datos_dll[n]}, no una función: no se puede tomar por su nombre '
+                         f'(daría la dirección de un salto); se importa por su casilla, «extern T *__imp_{n};» y «(*__imp_{n})»')
             return base + rva_t + salto[n]
         sys.exit(f'símbolo sin resolver: {n}')
     # los reubicados

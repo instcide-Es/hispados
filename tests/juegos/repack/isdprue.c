@@ -10,44 +10,77 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "../j.h"
 #define TRUE 1
+int WINAPI lstrlenA(const char *);
+u32 WINAPI CharUpperBuffA(char *, u32);
 static HANDLE yo;
 static int pasos;
 /* (0.8.27, RENDIMIENTO) el reloj, para medir la extracción de un .arc
  * grande (haz_arc_grande.py): cada 4 MB leídos del archivo, cuánto lleva */
 static u32 t0, mb_visto, mb_escrito, t_ultimo, peor;
-static unsigned long long tsc0;
-static u32 tsc_ms;      /* los ciclos de 1 ms, /16384 */
-static u32 mseg(void)
+/* (0.8.27) las llamadas a WIN32 desde la función de vuelta (como el guion
+ * de Inno, al que ISDone llama desde aquí mismo y que llama a KERNEL32 y a
+ * USER32) y las que no han dado lo que debían */
+static u32 v_llamadas, v_mal, v_tics;
+/* unas cuantas de las nuestras: sin cerrojo (GetTickCount, Get/SetLastError)
+ * y por el trampolín del cerrojo grande (lstrlenA, GetModuleHandleA,
+ * GetModuleFileNameA, CharUpperBuffA de USER32). Da cuántas van mal */
+static u32 como_inno(const char *que)
 {
-	unsigned long long t;
-	__asm__ volatile("rdtsc" : "=A"(t));
-	return tsc_ms ? (u32)((t - tsc0) >> 14) / tsc_ms : 0;
+	char m[300];
+	u32 mal = 0, t = GetTickCount(), n;
+	if ((i32)(t - v_tics) < 0)
+		mal++;
+	v_tics = t;
+	if (lstrlenA(que) != (int)strlen(que))
+		mal++;
+	if (!GetModuleHandleA(0))
+		mal++;
+	n = GetModuleFileNameA(yo, m, sizeof m);
+	if (n < 12 || strcmp(m + n - 12, "\\ISDPRUE.DLL"))
+		mal++;
+	strcpy(m, "vuelta");
+	if (CharUpperBuffA(m, 6) != 6 || strcmp(m, "VUELTA"))
+		mal++;
+	SetLastError(1234);
+	if (GetLastError() != 1234)
+		mal++;
+	return mal;
+}
+/* la suma de su sección de código (con los saltos a lo importado, «jmp
+ * [iat]»): nadie tiene que escribir ahí */
+static u32 suma_codigo(void)
+{
+	u8 *p = (u8 *)yo, *s = p + *(u32 *)(p + 0x3C) + 24 + *(u16 *)(p + *(u32 *)(p + 0x3C) + 20);
+	u32 k, x = 0, va = *(u32 *)(s + 12), n = *(u32 *)(s + 8);
+	for (k = 0; k < n; k++)
+		x = x * 31 + p[va + k];
+	return x;
 }
 /* lo que llama FreeArcExtract: «total», «filename», «read», «write», «error»... */
 static int WINAPI paso(const char *que, int a, int b, const char *t)
 {
 	if (pasos++ < 12)
 		printf("isd_paso: %s %d %s\n", que, a, !strcmp(que, "filename") || !strcmp(que, "error") ? t : "-");
+	v_llamadas++;
+	v_mal += como_inno(que);
 	if (!strcmp(que, "write") && a > (int)mb_escrito)
 		mb_escrito = a;
 	if (!strcmp(que, "read") && a >= (int)mb_visto + 4) {
-		/* (el reloj del procesador, sin llamar a WIN32 desde aquí: ver
-		 * WIN32.md, «Una llamada desde la función de vuelta») */
-		u32 ahora = mseg();
+		u32 ahora = GetTickCount();
 		if (ahora - t_ultimo > peor)
 			peor = ahora - t_ultimo;
 		mb_visto = a - a % 4;
 		printf("isd_avance: %u MB leidos, %u MB escritos, %u ms\n", mb_visto, mb_escrito, ahora - t0);
-		fflush(stdout);
 		t_ultimo = ahora;
 	}
+	fflush(stdout);
 	return 0;
 }
 typedef int (*FAE)(void *, ...);
 int WINAPI Extrae(const char *arc, const char *dest)
 {
 	char r[300], dp[300];
-	u32 n, k;
+	u32 n, k, suma, tam = *(u32 *)((u8 *)yo + *(u32 *)((u8 *)yo + 0x3C) + 24 + 56), despues;
 	HANDLE h;
 	FAE f;
 	void *u;
@@ -63,24 +96,21 @@ int WINAPI Extrae(const char *arc, const char *dest)
 	if (!f)
 		return -100;
 	sprintf(dp, "-dp%s", dest);
-	{
-		/* los ciclos de un milisegundo: los de 200 ms de GetTickCount */
-		unsigned long long a, b;
-		u32 g = GetTickCount(), h;
-		while ((h = GetTickCount()) == g)
-			;
-		__asm__ volatile("rdtsc" : "=A"(a));
-		while (GetTickCount() - h < 200)
-			;
-		__asm__ volatile("rdtsc" : "=A"(b));
-		tsc_ms = ((u32)(b - a) / (GetTickCount() - h)) >> 14;
-		tsc0 = b;
-	}
-	t0 = t_ultimo = 0;
+	fflush(stdout);
+	suma = suma_codigo();
+	t0 = t_ultimo = v_tics = GetTickCount();
 	x = f((void *)paso, "x", "-o+", dp, "--", arc, (char *)0);
 	printf("isd_extrae: %d\n", x);
 	fflush(stdout);
-	printf("isd_tiempo: %u ms, %u MB escritos, el peor tramo de 4 MB leidos %u ms\n", mseg(), mb_escrito, peor);
+	printf("isd_tiempo: %u ms, %u MB escritos, el peor tramo de 4 MB leidos %u ms\n", GetTickCount() - t0, mb_escrito, peor);
+	/* (0.8.27) y después de volver de FreeArcExtract, las mismas (aquí
+	 * fallaba un GetTickCount: «al leer de 0x208c», su salto pisado por el
+	 * fflush(stdout) de la función de vuelta, que tomaba por FILE los
+	 * saltos de la DLL: j.h y elf2pe.py) */
+	despues = como_inno("despues") + (GetProcAddress(h, "FreeArcExtract") != (void *)f);
+	printf("isd_vuelta: %s llamadas a WIN32 desde la funcion de vuelta, %u mal; despues, %u mal; su codigo, %s; stdout, %s\n",
+	       v_llamadas ? "con" : "sin", v_mal, despues, suma_codigo() == suma ? "intacto" : "PISADO",
+	       (u32)stdout - (u32)yo < tam ? "DENTRO DE LA DLL" : "el de MSVCRT");
 	fflush(stdout);
 	return x;
 }

@@ -737,6 +737,34 @@ emulando el procesador) el de 12 MB, 9,5 s. La unarc.dll en un Windows de
 verdad descomprime LZMA a unas decenas de MB/s: lo de aquí es del mismo
 orden. La parte 81 lo comprueba (abajo: REPACK, 6).
 
+**Una llamada desde la función de vuelta** (0.8.27). Midiendo la extracción
+de un `.arc` con la unarc.dll de verdad, la DLL de prueba (`ISDPRUE.DLL`)
+acababa, después de volver de `FreeArcExtract`, con
+`EXCEPTION_ACCESS_VIOLATION en ISDPRUE.DLL+0x1588, al leer de 0x0000208c`
+en un `GetTickCount`, y solo si su función de vuelta llamaba a WIN32. No era
+de WIN32.BIN ni del cerrojo grande: era **de la prueba**. `j.h` declaraba
+`extern FILE _iob[]` y `stdout` como `&_iob[1]`, pero `_iob` es un **dato**
+de MSVCRT.DLL, y `elf2pe.py`, a todo símbolo importado tomado por su nombre,
+le da la dirección de su salto (`jmp [iat]`, 8 octetos de código): `stdout`
+era «el salto de `_iob` más 32», o sea, el salto de cuatro funciones más
+allá, y `fflush(stdout)` lo tomaba por un `FILE` (sus banderas, los octetos
+altos de la dirección del salto siguiente: según dónde se cargara la DLL,
+«de lectura» —y entonces `cnt = 0; ptr = base`— o nada). Con la DLL en
+0x30110000 el salto de `GetTickCount` pasaba de `FF 25 88 20 11 30 90 90` a
+`FF 25 8C 20 00 00 00 00` (`jmp [0x208C]`). Lo enseñó un punto de vigilancia
+en esos octetos (el gdbstub de QEMU): los escribe `fflush` de MSVCRT.DLL con
+EBX = la dirección del salto. Ahora `stdout` se importa por su casilla de la
+IAT (`__imp__iob`, como los programas de Visual C++) y `elf2pe.py` **no
+enlaza** un dato de una DLL de `-l` tomado por su nombre (mira en qué
+sección de la DLL está lo exportado: «`_iob` es un dato de MSVCRT.DLL, no
+una función»). Y queda probado lo que importaba (parte 81): la función de
+vuelta de `FreeArcExtract` llama a KERNEL32 y a USER32 (con el cerrojo
+grande y sin él) mientras el hilo que extrae espera, como el guion de Inno
+detrás de ISDone, y otra vez al volver; con la unarc.dll de verdad y con la
+de mentira, que ahora trabaja como ella (un hilo que extrae y el de quien
+llama diciendo los pasos, con dos sucesos).
+
+## Las pruebas
 
 `castel/pruebas.sh`, parte 18 (`SOLO=win32 ./pruebas.sh`; también en `SOLO=32`
 y `SOLO=08`): los de consola en el intérprete de órdenes; los de ventanas en el
