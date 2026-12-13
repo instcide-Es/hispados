@@ -192,6 +192,7 @@ módulo UEquipo
     variable confirma_texto: arreglo [160] de byte
     constante CF_BORRAR = 1
     constante CF_VACIAR = 2
+    constante CF_PEGAR = 3                      ; (AUDITORÍA 0.8.26) mover lo cortado por otro programa
     variable peligro_desde: nat32               ; (0.8.22) cuándo se abrió el cuadro que borra, formatea o reemplaza (µs, los 32 bits bajos)
     variable at_ro, at_oculto, at_archivo, at_sistema: bool
     variable at_antes: nat32
@@ -2488,10 +2489,13 @@ módulo UEquipo
         si cortar entonces d1(aviso, "Cortados %u: P\x82guelos donde vayan (Ctrl+V).", n) sino d1(aviso, "Copiados %u.", n) fin
     fin
 
+    ; (AUDITORÍA 0.8.26) Ctrl+V: la lista de archivos para CORTAR la puede
+    ; dejar en el portapapeles cualquier programa (hasta uno de Windows), y
+    ; pegarla MUEVE esos archivos aquí. Si no la ha puesto Mi equipo (el
+    ; núcleo dice el sello del que la ha puesto: la 40, 3), se pregunta antes
+    constante SELLO_EQUIPO = 15
     función pega()
-        variable n, i, j: nat32
-        variable cortar: bool
-        variable r: arreglo [MAX_RUTA] de byte
+        variable n, i: nat32
         si lugar <> L_CARPETA entonces devolver fin
         si no escribible(ruta) entonces
             copiar(aviso, "En esta unidad no se puede escribir.")
@@ -2503,6 +2507,26 @@ módulo UEquipo
             copiar(aviso, "En el portapapeles no hay archivos.")
             devolver
         fin
+        si empieza_por(dirección(porta[10]), "CORTAR") y sello_del_portapapeles() <> SELLO_EQUIPO entonces
+            n := 0
+            i := 10
+            mientras porta[i] <> 0 hacer
+                si porta[i] = '\n' y porta[i + 1] <> 0 y porta[i + 1] <> '\n' entonces n := n + 1 fin
+                i := i + 1
+            fin
+            d1(confirma_texto, "\xA8Mover aqu\xA1 %u archivos? La lista no la ha puesto Mi equipo, sino otro programa.", n)
+            confirma := CF_PEGAR
+            abre_cuadro(D_CONFIRMA, "Pegar")
+            foco := ID_D + 1                    ; (el foco, en «No»)
+            devolver
+        fin
+        pega_lista()
+    fin
+    ; lo que hay en «porta» (ya leído por pega)
+    función pega_lista()
+        variable i, j: nat32
+        variable cortar: bool
+        variable r: arreglo [MAX_RUTA] de byte
         cortar := empieza_por(dirección(porta[10]), "CORTAR")
         si cortar entonces empieza(TR_MOVER) sino empieza(TR_COPIAR) fin
         i := 10
@@ -4847,6 +4871,7 @@ módulo UEquipo
                 si id = ID_D entonces
                     si confirma = CF_BORRAR entonces borra(cierto) fin
                     si confirma = CF_VACIAR entonces vacía() fin
+                    si confirma = CF_PEGAR entonces pega_lista() fin
                 fin
             caso D_AYUDA:
                 cuadro := D_NADA

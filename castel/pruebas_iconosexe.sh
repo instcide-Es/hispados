@@ -144,6 +144,33 @@ mira "la ruta copiada en Mi equipo (Ctrl+A, Ctrl+C) y pegada con Ctrl+V en el ED
 miracap "y al revés: lo que el programa de Windows pone por CF_UNICODETEXT («C:\\AñO...»), pegado en la dirección de Mi equipo" is6 texto 90 88 740 122 "C:\\AñO"
 S=$X/c.sal
 if ! grep -aq "excepción\|\*\*\*" $S; then ok "ni una excepción ni una queja del núcleo (elegir, copiar y pegar)"; else ko "el núcleo se ha quejado:"; grep -ah "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
+# ---- 3 bis. (AUDITORÍA 0.8.26) una lista de archivos para CORTAR que no ha puesto Mi equipo ----
+# CORTA.BIN (un programa cualquiera) deja en el portapapeles la marca de Mi
+# equipo, «CORTAR» y C:\PROGS\X.TXT; en Mi equipo, en C:\DEST, Ctrl+V: antes lo
+# MOVÍA sin preguntar; ahora pregunta («¿Mover aquí 1 archivos?...», el foco en
+# «No») y con Esc no se mueve
+cat > $X/ucorta.cas <<'CAS'
+módulo UCorta
+    modelo usuario
+    importar Llamadas, Textos32
+    variable t: arreglo [80] de byte
+    función principal(): byte
+        copiar(t, "\x01ARCHIVOS CORTAR\nC:\\PROGS\\X.TXT\n")
+        si al_portapapeles(t, longitud(t)) entonces escribir("corta: puesto\n") fin
+        devolver 0
+    fin
+fin UCorta.
+CAS
+if python3 -I $AQUI/ccastel.py $X/ucorta.cas -o $X/ucorta.asm -I $AQUI/nucleo32 > $X/ucorta.txt 2>&1 && nasm -f bin $X/ucorta.asm -o $X/CORTA.BIN >> $X/ucorta.txt 2>&1; then
+  cp $X/s.img $X/k.img && printf 'no me muevas\r\n' > $X/X.TXT && mcopy -o -i $X/k.img $X/X.TXT ::PROGS/X.TXT && mmd -i $X/k.img ::DEST && mcopy -o -i $X/k.img $X/CORTA.BIN ::
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/k.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 186" ":pausa 4" \
+    ":escribe \\CORTA.BIN" ":tecla ret" ":pausa 3" ":tecla alt-f4" ":pausa 2" ":doble 60 40" ":pausa 3" ":tecla f4" ":escribe C:\\DEST" ":tecla ret" ":pausa 3" \
+    ":tecla ctrl-v" ":pausa 2" ":captura ik1" ":tecla esc" ":pausa 2" > $X/k.sal 2>&1
+  miracap "(auditoría 0.8.26) Ctrl+V en Mi equipo con una lista para CORTAR puesta por otro programa: pregunta antes de mover" ik1 texto 0 0 800 600 "Mover aqu"
+  if mdir -i $X/k.img ::PROGS/X.TXT > /dev/null 2>&1 && ! mdir -i $X/k.img ::DEST/X.TXT > /dev/null 2>&1; then
+    ok "(auditoría 0.8.26) y con Esc no se mueve: C:\\PROGS\\X.TXT sigue en su sitio (antes iba a C:\\DEST sin preguntar)"
+  else ko "(auditoría 0.8.26) Mi equipo ha movido X.TXT a C:\\DEST sin que se dijera que sí: $(mdir -b -i $X/k.img ::DEST 2>&1 | tr '\n' ' ')"; fi
+else ko "CORTA.BIN no compila: $(head -3 $X/ucorta.txt)"; fi
 # ---- 4. (lo que pidió Carlos) la ruta, de Mi equipo al instalador de Inno Setup 5.6.1 (si se ha
 # bajado: tests/thirdparty/fetch_inno.sh): en la dirección se escribe C:\DESTINO (no existe: no se
 # entra), Ctrl+A y Ctrl+C; el instalador, en español: Intro (el idioma), «Acepto el acuerdo» y

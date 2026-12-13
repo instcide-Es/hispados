@@ -3332,10 +3332,13 @@ módulo Usuario
     constante MAX_PORTAPAPELES = 65536
     variable portapapeles: puntero a byte
     variable en_portapapeles: nat32
+    variable sello_portapapeles: nat32          ; (AUDITORÍA 0.8.26) el sello del programa que lo ha puesto
     variable cerrojo_portapapeles: Cerrojo
 
     ; a = 0: guarda los c octetos de b; a = 1: copia lo que hay a b (hasta
-    ; c octetos) y dice cuántos; a = 2: cuántos hay
+    ; c octetos) y dice cuántos; a = 2: cuántos hay; (AUDITORÍA 0.8.26) a = 3:
+    ; el sello del programa que lo ha puesto (SELLO_EQUIPO: Mi equipo; así
+    ; sabe que una lista de archivos para CORTAR es suya y no de otro programa)
     función atender_portapapeles(a: nat32, b: nat32, c: nat32): nat32
         variable m: puntero a byte
         variable r: nat32
@@ -3358,6 +3361,7 @@ módulo Usuario
                 si portapapeles <> nulo entonces liberar(portapapeles) fin
                 portapapeles := m
                 en_portapapeles := c
+                sello_portapapeles := actual.sello
                 soltar(cerrojo_portapapeles)
                 devolver c
             caso 1:
@@ -3370,6 +3374,8 @@ módulo Usuario
                 devolver r
             caso 2:
                 devolver en_portapapeles
+            caso 3:
+                devolver sello_portapapeles
         fin
         devolver NO_VALE
     fin

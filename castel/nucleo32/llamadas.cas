@@ -1015,6 +1015,12 @@ módulo Llamadas
         devolver llamada(40, 2, 0, 0)
     fin
 
+    ; (0.8.28) el sello del programa que lo ha puesto (15: Mi equipo; un
+    ; núcleo de antes da un error)
+    público función sello_del_portapapeles(): nat32
+        devolver llamada(40, 3, 0, 0)
+    fin
+
     ; lanza un programa y lo suelta: no hay que esperarlo (lo recoge el
     ; núcleo al acabar). Da su número de tarea, o un error.
     público función lanzar_suelto(nombre: puntero a byte, args: puntero a byte): nat32
