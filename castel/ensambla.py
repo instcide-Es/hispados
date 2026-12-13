@@ -62,6 +62,7 @@ SUELTAS = {'cld': 0xFC, 'std': 0xFD, 'cli': 0xFA, 'sti': 0xFB, 'clc': 0xF8, 'stc
            'cdq': 0x99, 'cwde': 0x98, 'lodsd': 0xAD, 'stosd': 0xAB, 'movsd': 0xA5, 'cmpsd': 0xA7,
            'scasd': 0xAF, 'pushad': 0x60, 'popad': 0x61, 'pushfd': 0x9C, 'popfd': 0x9D, 'iretd': 0xCF,
            'pusha': 0x60, 'popa': 0x61, 'int3': 0xCC,
+           'insb': 0x6C, 'insw': 0x6D, 'insd': 0x6D, 'outsb': 0x6E, 'outsw': 0x6F, 'outsd': 0x6F,
            'cdqe': 0x98, 'cqo': 0x99, 'iretq': 0xCF, 'lodsq': 0xAD, 'stosq': 0xAB, 'movsq': 0xA5,
            'cmpsq': 0xA7, 'scasq': 0xAF}
 # [CASTEL64] las sueltas de dos octetos (0Fh y otro)
@@ -69,6 +70,7 @@ SUELTAS2 = {'syscall': 0x05, 'sysret': 0x07, 'rdmsr': 0x32, 'wrmsr': 0x30, 'cpui
 # las sueltas que son de 16 o de 32 bits (las otras van como diga «bits»): en
 # el otro modo llevan delante el prefijo 66h
 TAM_SUELTA = {'cwd': 2, 'cbw': 2, 'lodsw': 2, 'stosw': 2, 'movsw': 2, 'cmpsw': 2, 'scasw': 2,
+              'insw': 2, 'outsw': 2, 'insd': 4, 'outsd': 4,
               'cdq': 4, 'cwde': 4, 'lodsd': 4, 'stosd': 4, 'movsd': 4, 'cmpsd': 4, 'scasd': 4,
               'pushad': 4, 'popad': 4, 'pushfd': 4, 'popfd': 4, 'iretd': 4,
               'cdqe': 8, 'cqo': 8, 'iretq': 8, 'lodsq': 8, 'stosq': 8, 'movsq': 8, 'cmpsq': 8, 'scasq': 8}
