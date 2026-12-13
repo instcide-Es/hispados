@@ -471,13 +471,19 @@ módulo Discos
         devolver Sdhci.texto_informe()
     fin
 
-    ; cómo se llama la clase de un disco, para enseñarla
-    ; (0.8.27) los puertos del bus maestro de los discos IDE si van por DMA
-    ; (0: en PIO)
+    ; (0.8.27) los puertos del bus maestro de los discos IDE si alguno va por
+    ; DMA (0: todos en PIO)
     público función dma_ide(): nat32
+        si no Ata.con_dma(0) y no Ata.con_dma(1) entonces devolver 0 fin
         devolver Ata.puertos_dma()
     fin
 
+    ; (0.8.29) los discos IDE que saben DMA pero van en PIO (sin un modo elegido)
+    público función dma_ide_negado(): nat32
+        devolver Ata.dma_negado
+    fin
+
+    ; cómo se llama la clase de un disco, para enseñarla
     público función nombre_de_clase(clase: nat32): puntero a byte
         según clase
             caso DE_ATA: devolver "IDE"

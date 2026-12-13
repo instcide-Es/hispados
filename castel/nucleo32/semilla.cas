@@ -1456,6 +1456,7 @@ módulo Semilla
                 dd[1] := nat32(dirección(discos[d].modelo[0]))
                 dd[2] := nat32(nombre_de_vía(discos[d].cuál))
                 apunta("disco %u: %s, lector de CD o DVD (%s).\n", dd)
+                si cd_por_dma(discos[d].cuál) entonces apunta1("cd: el lector del disco %u lee por DMA de bus maestro.\n", d) fin
             sino si discos[d].hay entonces
                 monta_disco(d)
                 dd[0] := d
@@ -1484,6 +1485,7 @@ módulo Semilla
         fin
         ; (0.8.27) el disco IDE por DMA de bus maestro (ata.cas)
         si dma_ide() <> 0 entonces apunta1("ata: los discos IDE van por DMA de bus maestro (puertos %xh).\n", dma_ide()) fin
+        si dma_ide_negado() <> 0 entonces apunta1("ata: %u disco(s) IDE saben DMA pero van en PIO: la BIOS no ha elegido un modo UDMA (ni uno multipalabra preparado).\n", dma_ide_negado()) fin
         prepara_cd()                                    ; (CD) los discos de los lectores, y la tarea que los mira
         arranque_a_x()
         monta_memoria()

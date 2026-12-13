@@ -13,12 +13,22 @@
 ;  vez. Se le pregunta quién es con IDENTIFY PACKET DEVICE (A1h). Sin
 ;  interrupciones: se mira el estado (con un tope de tiempo, que un lector
 ;  que se pone a girar tarda unos segundos).
+;  (0.8.29) Los datos de READ(10) van por DMA de bus maestro si la
+;  controladora IDE del PCI lo tiene (la PIIX de VirtualBox y de QEMU) y el
+;  lector tiene elegido un modo UDMA (o uno multipalabra que la BIOS ha
+;  preparado: los bits 5/6 del estado del bus maestro), como los discos de
+;  ata.cas: 64 K por orden, por 16 páginas del núcleo. Si una orden por DMA
+;  falla (no lo que diga el lector: un disco que no lee, un disco cambiado),
+;  se reinicia el lector (DEVICE RESET), esa orden va en PIO y, al tercer
+;  fallo, ese lector en PIO hasta apagar. Y entre mirada y mirada al estado,
+;  un respiro (Tareas.respiro): con KVM, mirarlo sin parar no dejaba a QEMU
+;  acabar la lectura.
 ;  En el canal primario se usa el cerrojo de ata.cas (los discos están ahí).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Atapi
 
-    importar Ata, Tareas
+    importar Ata, Tareas, Registro, Marcos, Mem32, Multiboot
 
     público constante MAX_IDE_CD = 4
 
@@ -35,6 +45,9 @@ módulo Atapi
         canal: nat32                            ; 0: primario; 1: secundario
         unidad: nat32                           ; 0: maestro; 1: esclavo
         modelo: arreglo [41] de byte
+        dma: bool                               ; (0.8.29) READ(10) por DMA de bus maestro
+        dmadir: bool                            ; (0.8.29) pide el sentido del DMA en «features» (IDENTIFY 62, bit 15)
+        fallos_dma: nat32
     fin
 
     público variable lectores_ide: arreglo [MAX_IDE_CD] de Lector_ide
@@ -44,6 +57,17 @@ módulo Atapi
 
     variable cerrojo2: Cerrojo                  ; el del canal secundario
     variable identidad: arreglo [256] de nat16
+
+    ; ---- (0.8.29) el DMA de bus maestro, por canal ----
+    público constante MAX_DMA_CD = 65536        ; lo más de una orden por DMA (16 páginas)
+    constante PÁGINAS_CD = 16
+    constante BM_ACTIVO = 0x01
+    constante BM_ERROR = 0x02
+    constante BM_INT = 0x04
+    variable bm_cd: arreglo [2] de nat32        ; los puertos del bus maestro de cada canal (0: sin DMA)
+    variable prd_cd: arreglo [2] de nat32       ; la tabla de trozos de cada canal (una página)
+    variable datos_cd: arreglo [32] de nat32    ; 16 páginas por canal
+    público variable dma_cd_usado, dma_cd_fallos: nat32
 
     función base(c: nat32): nat32
         si c = 0 entonces devolver 0x1F0 fin
@@ -78,6 +102,7 @@ módulo Atapi
         mientras meter_puerto(control(c)) yb OCUPADO <> 0 hacer
             vueltas := vueltas + 1
             si tics > tope o vueltas > 60000000 entonces devolver falso fin
+            espera_cediendo(vueltas)            ; (0.8.29) con respiro: sin martillear el puerto (KVM)
         fin
         devolver cierto
     fin
@@ -117,6 +142,149 @@ módulo Atapi
         fin
     fin
 
+    ; (0.8.29) el bus maestro del canal c y sus páginas; falso si no hay
+    función prepara_dma(c: nat32): bool
+        variable i: nat32
+        si bm_cd[c] = 0 entonces
+            bm_cd[c] := Ata.bus_maestro_de(c)
+            si bm_cd[c] = 0 entonces devolver falso fin
+            bm_cd[c] := bm_cd[c] + c * 8
+        fin
+        si prd_cd[c] = 0 entonces prd_cd[c] := reservar_marco() fin
+        si prd_cd[c] = 0 entonces devolver falso fin
+        para i desde 0 hasta PÁGINAS_CD - 1 hacer
+            si datos_cd[c * PÁGINAS_CD + i] = 0 entonces datos_cd[c * PÁGINAS_CD + i] := reservar_marco() fin
+            si datos_cd[c * PÁGINAS_CD + i] = 0 entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
+    público función con_dma(l: nat32): bool
+        devolver l < MAX_IDE_CD y lectores_ide[l].hay y lectores_ide[l].dma
+    fin
+
+    función saca32(puerto: nat32, v: nat32)
+        ensamblador
+            mov edx, {puerto}
+            mov eax, {v}
+            out dx, eax
+        fin
+    fin
+
+    ; (0.8.29) el paquete cdb (un READ(10)) por DMA, «octetos» (múltiplo de
+    ; 2048, hasta MAX_DMA_CD) a destino, con el canal ya tomado. Da 0 si va
+    ; bien; 1 si el lector dice que no (error_ide: lo pregunta cdrom.cas,
+    ; como en PIO); 2 si el DMA falla (y se ha reiniciado el lector: se
+    ; repite en PIO).
+    función por_dma(l: nat32, cdb: puntero a byte, octetos: nat32, destino: puntero a byte): nat32
+        variable c, b, bmp, n, i, k, est, tope, r: nat32
+        variable e: byte
+        variable t: puntero a nat32
+        variable bien, lenta: bool
+        c := lectores_ide[l].canal
+        b := base(c)
+        bmp := bm_cd[c]
+        n := (octetos + 4095) div 4096
+        t := puntero(prd_cd[c])
+        para i desde 1 hasta n hacer
+            k := 4096
+            si i = n entonces k := (octetos - (n - 1) * 4096) ob 0x80000000 fin
+            t[(i - 1) * 2] := datos_cd[c * PÁGINAS_CD + i - 1]
+            t[(i - 1) * 2 + 1] := k
+        fin
+        si no espera_libre(c, 100) entonces devolver 2 fin
+        sacar_puerto(b + 6, 0xA0 ob (lectores_ide[l].unidad << 4))
+        pausa(c)
+        si no espera_libre(c, 100) entonces devolver 2 fin
+        sacar_puerto(bmp, 0)
+        saca32(bmp + 4, prd_cd[c])
+        sacar_puerto(bmp + 2, meter_puerto(bmp + 2) ob BM_ERROR ob BM_INT)
+        sacar_puerto(bmp, 8)                            ; hacia la memoria
+        si lectores_ide[l].dmadir entonces sacar_puerto(b + 1, 5) sino sacar_puerto(b + 1, 1) fin   ; DMA (y el sentido: al anfitrión)
+        sacar_puerto(b + 4, 0xFE)
+        sacar_puerto(b + 5, 0xFF)
+        sacar_puerto(b + 7, ORDEN_PAQUETE)
+        pausa(c)
+        bien := espera_libre(c, 100)
+        si bien entonces
+            e := meter_puerto(b + 7)
+            si e yb (ERROR ob FALLO) <> 0 entonces
+                error_ide := meter_puerto(b + 1)
+                devolver 1
+            fin
+            bien := e yb PIDE_DATOS <> 0
+        fin
+        r := 2
+        lenta := falso
+        si bien entonces
+            lleva_palabras(b, cdb, 6)
+            sacar_puerto(bmp, 9)                        ; ¡en marcha!
+            tope := tics + 2000                         ; 20 s: puede estar poniéndose a girar
+            i := 0
+            mientras cierto hacer
+                i := i + 1
+                est := meter_puerto(bmp + 2)
+                e := meter_puerto(control(c))
+                si est yb BM_ERROR <> 0 entonces
+                    bien := falso
+                    romper
+                fin
+                si e yb (OCUPADO ob PIDE_DATOS) = 0 y (est yb BM_ACTIVO = 0 o est yb BM_INT <> 0 o e yb (ERROR ob FALLO) <> 0) entonces romper fin
+                si (tics > tope y i > 1000) o i > 400000000 entonces
+                    bien := falso
+                    lenta := cierto
+                    romper
+                fin
+                espera_cediendo(i)
+            fin
+            est := meter_puerto(bmp + 2)
+            sacar_puerto(bmp, 0)
+            e := meter_puerto(b + 7)                    ; (y se da por vista)
+            sacar_puerto(bmp + 2, meter_puerto(bmp + 2) ob BM_ERROR ob BM_INT)
+            si bien y e yb (ERROR ob FALLO) <> 0 entonces
+                error_ide := meter_puerto(b + 1)
+                devolver 1
+            fin
+            ; buena solo si el bus maestro ha movido toda la tabla él solo
+            si bien y est yb (BM_ACTIVO ob BM_ERROR) = 0 y e yb (OCUPADO ob PIDE_DATOS) = 0 entonces r := 0 fin
+        sino
+            sacar_puerto(bmp, 0)
+        fin
+        si r = 0 entonces
+            i := 0
+            mientras octetos > 0 hacer
+                k := octetos
+                si k > 4096 entonces k := 4096 fin
+                copiar_memoria(destino, puntero(datos_cd[c * PÁGINAS_CD + i]), k)
+                destino := destino + k
+                octetos := octetos - k
+                i := i + 1
+            fin
+            dma_cd_usado := dma_cd_usado + 1
+            devolver 0
+        fin
+        ; falla el DMA: el lector, reiniciado (DEVICE RESET; no SRST, que
+        ; reiniciaría también el otro del canal), hasta 31 s a que quede libre
+        dma_cd_fallos := dma_cd_fallos + 1
+        lectores_ide[l].fallos_dma := lectores_ide[l].fallos_dma + 1
+        si dma_cd_fallos <= 8 entonces
+            apunta3("cd: una lectura por DMA (%u octetos) %s (estado %xh)", octetos, nat32(si_no(lenta, "no acaba a tiempo", "falla")), e)
+            apunta1("; el bus maestro %xh: esa, por PIO\n", est)
+        fin
+        si lectores_ide[l].fallos_dma >= 3 entonces lectores_ide[l].dma := falso fin
+        sacar_puerto(b + 6, 0xA0 ob (lectores_ide[l].unidad << 4))
+        pausa(c)
+        sacar_puerto(b + 7, 0x08)
+        pausa(c)
+        espera_libre(c, 3100)
+        devolver 2
+    fin
+
+    función si_no(x: bool, a: puntero a byte, b: puntero a byte): puntero a byte
+        si x entonces devolver a fin
+        devolver b
+    fin
+
     ; ¿hay un lector ATAPI de CD o DVD en ese canal y esa unidad? Si lo hay,
     ; lo apunta.
     función mira(c: nat32, u: nat32)
@@ -145,6 +313,18 @@ módulo Atapi
         n := cuántos_ide
         lectores_ide[n].canal := c
         lectores_ide[n].unidad := u
+        lectores_ide[n].dma := falso
+        lectores_ide[n].fallos_dma := 0
+        lectores_ide[n].dmadir := identidad[62] yb 0x8000 <> 0
+        si identidad[49] yb 0x100 <> 0 y palabra_del_cargador("cd=pio") = nulo y prepara_dma(c) entonces
+            ; un modo elegido: UDMA (la 88, si la 53 dice que vale), o
+            ; multipalabra (la 63) preparado por la BIOS (bit 5 + unidad)
+            si identidad[53] yb 4 <> 0 y identidad[88] yb 0x7F00 <> 0 entonces
+                lectores_ide[n].dma := cierto
+            sino si identidad[63] yb 0x0700 <> 0 y meter_puerto(bm_cd[c] + 2) yb (0x20 << u) <> 0 entonces
+                lectores_ide[n].dma := cierto
+            fin
+        fin
         para i desde 0 hasta 19 hacer
             lectores_ide[n].modelo[i * 2] := identidad[27 + i] >> 8
             lectores_ide[n].modelo[i * 2 + 1] := identidad[27 + i]
@@ -187,6 +367,16 @@ módulo Atapi
         b := base(c)
         toma(c)
         error_ide := 0
+        ; (0.8.29) READ(10), por DMA si se puede
+        si lectores_ide[l].dma y cdb[0] = 0x28 y octetos > 0 y octetos <= MAX_DMA_CD y octetos mod 2048 = 0 entonces
+            k := por_dma(l, cdb, octetos, destino)
+            si k <> 2 entonces
+                si k = 0 entonces traídos_ide := octetos fin
+                suelta(c)
+                devolver k = 0
+            fin
+            error_ide := 0
+        fin
         bien := espera_libre(c, 100)
         si bien entonces
             sacar_puerto(b + 6, 0xA0 ob (lectores_ide[l].unidad << 4))
@@ -196,6 +386,14 @@ módulo Atapi
         si bien entonces
             límite := octetos
             si límite = 0 o límite > TANDA entonces límite := TANDA fin
+            ; (0.8.29) al leer sectores, de sector en sector (cada tanda, uno):
+            ; con tandas de varios, QEMU lee del segundo en adelante de golpe
+            ; desde la CPU virtual (cd_read_sector_sync) y, con KVM, la E/S
+            ; siguiente del otro canal (el disco C:) no acababa nunca: BSY para
+            ; siempre («el disco falla» copiando de un CD). Y es lo que hacen
+            ; los lectores de verdad: un sector por tanda.
+            si (cdb[0] = 0x28 o cdb[0] = 0xA8) y límite > 2048 entonces límite := 2048 fin
+            si cdb[0] = 0xBE y límite > 2352 entonces límite := 2352 fin
             sacar_puerto(b + 1, 0)                      ; por PIO
             sacar_puerto(b + 4, límite)
             sacar_puerto(b + 5, límite >> 8)

@@ -137,12 +137,19 @@ módulo Cdrom
         cdb[0] := código
     fin
 
+    ; (0.8.29) ¿lee el lector l por DMA de bus maestro? (los del IDE)
+    público función cd_por_dma(l: nat32): bool
+        si l >= MAX_LECTORES entonces devolver falso fin
+        devolver lectores[l].hay y lectores[l].clase = L_IDE y Atapi.con_dma(lectores[l].cuál)
+    fin
+
     ; lo más que trae una orden por la vía del lector l
     función lo_más(l: nat32): nat32
         según lectores[l].clase
             caso L_SATA: devolver MAX_OCTETOS_SATA
             caso L_USB: devolver MAX_OCTETOS_USB
         fin
+        si Atapi.con_dma(lectores[l].cuál) entonces devolver MAX_DMA_CD fin     ; (0.8.29) 64 K por DMA
         devolver 32768
     fin
 

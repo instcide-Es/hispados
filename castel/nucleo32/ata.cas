@@ -23,7 +23,7 @@
 ; =============================================================================
 módulo Ata
 
-    importar Tareas, Pci, Marcos, Multiboot, Mem32
+    importar Tareas, Pci, Marcos, Multiboot, Mem32, Registro
 
     ; ---- los puertos del canal primario ----
     constante DATOS = 0x1F0
@@ -46,7 +46,17 @@ módulo Ata
     constante ORDEN_ASENTAR = 0xE7
     constante ORDEN_IDENTIFICAR = 0xEC
 
-    constante PACIENCIA = 4000000               ; las veces que se mira el estado antes de rendirse
+    ; (0.8.29) lo que se espera al disco, en centésimas de segundo (antes, 4
+    ; millones de vueltas mirando el estado: con KVM o VirtualBox, unos pocos
+    ; segundos; y un disco de verdad, o el del anfitrión de una máquina
+    ; virtual, puede tardar más en acabar una escritura). 30 s por orden,
+    ; como Linux (libata); 31 s tras reiniciar el canal, lo que da la norma
+    ; ATA a un disco para quedar libre; 3 s al buscar los discos al arrancar.
+    constante PLAZO_ORDEN = 3000
+    constante PLAZO_REINICIO = 3100
+    constante PLAZO_BUSCAR = 300
+    constante VUELTAS_MÁS = 400000000          ; (por si el reloj no corre: interrupciones tapadas)
+    variable plazo: nat32 = PLAZO_ORDEN
 
     público constante SECTOR = 512
     público constante DISCOS = 2
@@ -82,6 +92,8 @@ módulo Ata
     variable prd: nat32                         ; la tabla de trozos (una página)
     variable dma_datos: nat32                   ; 16 páginas seguidas
     variable dma_disco: arreglo [DISCOS] de bool
+    variable modo_udma, modo_mdma: arreglo [DISCOS] de nat32    ; (0.8.29) los bits del modo elegido (IDENTIFY 88 y 63)
+    público variable dma_negado: nat32          ; (0.8.29) los discos que saben DMA pero van en PIO (sin modo elegido)
     público variable dma_usado: nat32           ; las órdenes hechas por DMA
     público variable dma_fallos: nat32          ; las que fallaron (y se volvió a PIO)
 
@@ -95,10 +107,15 @@ módulo Ata
     fin
 
     ; espera a que el disco no esté ocupado; falso si se pasa de tiempo
+    ; (plazo, en centésimas)
     función espera_libre(): bool
-        variable i: nat32
-        para i desde 1 hasta PACIENCIA hacer
+        variable i, tope: nat32
+        tope := tics + plazo
+        i := 0
+        mientras i < VUELTAS_MÁS hacer
+            i := i + 1
             si meter_puerto(ORDEN) yb OCUPADO = 0 entonces devolver cierto fin
+            si tics > tope entonces devolver falso fin
             espera_cediendo(i)                  ; (0.8.18) si tarda, que corran las demás
         fin
         devolver falso
@@ -107,14 +124,18 @@ módulo Ata
     ; espera a que el disco tenga un sector que dar; falso si da un error o se
     ; pasa de tiempo
     función espera_datos(): bool
-        variable i: nat32
+        variable i, tope: nat32
         variable e: byte
-        para i desde 1 hasta PACIENCIA hacer
+        tope := tics + plazo
+        i := 0
+        mientras i < VUELTAS_MÁS hacer
+            i := i + 1
             e := meter_puerto(ORDEN)
             si e yb OCUPADO = 0 entonces
                 si e yb (ERROR ob FALLO_DISCO) <> 0 entonces devolver falso fin
                 si e yb PIDE_DATOS <> 0 entonces devolver cierto fin
             fin
+            si tics > tope entonces devolver falso fin
             espera_cediendo(i)                  ; (0.8.18)
         fin
         devolver falso
@@ -145,13 +166,17 @@ módulo Ata
     ; espera a que el disco acabe lo que está haciendo; falso si da un error
     ; o se pasa de tiempo
     función espera_hecho(): bool
-        variable i: nat32
+        variable i, tope: nat32
         variable e: byte
-        para i desde 1 hasta PACIENCIA hacer
+        tope := tics + plazo
+        i := 0
+        mientras i < VUELTAS_MÁS hacer
+            i := i + 1
             e := meter_puerto(ORDEN)
             si e yb OCUPADO = 0 entonces
                 devolver e yb (ERROR ob FALLO_DISCO) = 0
             fin
+            si tics > tope entonces devolver falso fin
             espera_cediendo(i)                  ; (0.8.18)
         fin
         devolver falso
@@ -179,6 +204,12 @@ módulo Ata
         trae_sector(puntero(dirección(identidad)))
         discos[u].lba := identidad[49] yb 0x200 <> 0
         dma_disco[u] := identidad[49] yb 0x100 <> 0      ; (0.8.27) sabe DMA
+        ; (0.8.29, AUDITORÍA rel-0827 [1]) el modo de DMA ELEGIDO (el que dejó
+        ; la BIOS con SET FEATURES): UDMA en la 88 (si la 53 dice que vale),
+        ; multipalabra en la 63
+        modo_udma[u] := 0
+        si identidad[53] yb 4 <> 0 entonces modo_udma[u] := (identidad[88] >> 8) yb 0x7F fin
+        modo_mdma[u] := (identidad[63] >> 8) yb 0x07
         discos[u].sectores := nat32(identidad[60]) ob (nat32(identidad[61]) << 16)
         ; el modelo: 40 letras, de dos en dos y con cada par al revés
         para i desde 0 hasta 19 hacer
@@ -200,9 +231,11 @@ módulo Ata
         tomar(cerrojo)
         sacar_puerto(CONTROL, 2)                ; sin interrupciones del disco: se mira el estado
         n := 0
+        plazo := PLAZO_BUSCAR                   ; (0.8.29) al buscar, no 30 s por un hueco vacío
         para u desde 0 hasta DISCOS - 1 hacer
             si identifica(u) entonces n := n + 1 fin
         fin
+        plazo := PLAZO_ORDEN
         si n > 0 entonces busca_bus_maestro() fin
         soltar(cerrojo)
         devolver n
@@ -226,11 +259,52 @@ módulo Ata
                     pci_enciende(a)
                     bm := p
                     sacar_puerto(bm, 0)                     ; parado
+                    elige_dma(meter_puerto(bm + 2))
                     devolver
                 fin
             fin
             a := pci_busca(0x010100, 0xFFFF00, a)
         fin
+    fin
+
+    ; (0.8.29, AUDITORÍA rel-0827 [1]) DMA solo con un modo elegido: UDMA
+    ; (lleva CRC: si los tiempos no son los buenos, el disco da un error y se
+    ; vuelve a PIO), o multipalabra si además la BIOS ha dicho en el estado
+    ; del bus maestro (bit 5, el maestro; 6, el esclavo) que lo ha preparado
+    ; (sin CRC: con otros tiempos, datos malos sin error). Si no, PIO. En
+    ; QEMU (UDMA5 en la 88; los bits 5 y 6 nunca) y en VirtualBox (UDMA2), DMA.
+    función elige_dma(estado: nat32)
+        variable u: nat32
+        para u desde 0 hasta DISCOS - 1 hacer
+            si discos[u].hay y dma_disco[u] entonces
+                si modo_udma[u] = 0 y (modo_mdma[u] = 0 o estado yb (0x20 << u) = 0) entonces
+                    dma_disco[u] := falso
+                    dma_negado := dma_negado + 1
+                fin
+            fin
+        fin
+    fin
+
+    ; (0.8.29) para atapi.cas: los puertos del bus maestro de la controladora
+    ; IDE del PCI cuyo canal c (0, el primario; 1, el secundario) está en los
+    ; puertos de siempre («compatible»: el bit 0 o el 2 de la interfaz a 0).
+    ; 0 si no la hay (o con «ata=pio»). El del canal secundario es este + 8.
+    público función bus_maestro_de(c: nat32): nat32
+        variable a, ifz, p: nat32
+        si palabra_del_cargador("ata=pio") <> nulo entonces devolver 0 fin
+        a := pci_busca(0x010100, 0xFFFF00, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            ifz := pci_leer8(a, 0x09)
+            si ifz yb 0x80 <> 0 y ifz yb (1 << (c * 2)) = 0 entonces
+                p := pci_puertos(a, 4)
+                si p <> 0 entonces
+                    pci_enciende(a)
+                    devolver p
+                fin
+            fin
+            a := pci_busca(0x010100, 0xFFFF00, a)
+        fin
+        devolver 0
     fin
 
     público función puertos_dma(): nat32
@@ -240,6 +314,11 @@ módulo Ata
     ; ¿hay DMA para el disco u? (el canal primario solo: ata.cas)
     público función con_dma(u: nat32): bool
         devolver bm <> 0 y u < DISCOS y dma_disco[u]
+    fin
+
+    función si_no(c: bool, a: puntero a byte, b: puntero a byte): puntero a byte
+        si c entonces devolver a fin
+        devolver b
     fin
 
     función saca32(puerto: nat32, v: nat32)
@@ -255,7 +334,7 @@ módulo Ata
     función por_dma(u: nat32, lba: nat32, k: nat32, escribe: bool): bool
         variable t: puntero a nat32
         variable i, e, est, tope: nat32
-        variable bien: bool
+        variable bien, lenta: bool
         t := puntero(prd)
         para i desde 0 hasta PÁGINAS_DMA - 1 hacer
             t[i * 2] := dma_datos + i * 4096
@@ -264,7 +343,10 @@ módulo Ata
         ; la última entrada, la que acaba en los k sectores (bit 31: la última)
         i := (k * SECTOR + 4095) div 4096 - 1
         t[i * 2 + 1] := (k * SECTOR - i * 4096) ob 0x80000000
-        si no espera_libre() entonces devolver falso fin
+        si no espera_libre() entonces
+            dma_fallos := dma_fallos + 1        ; (0.8.29, AUDITORÍA rel-0827 [4]) también cuenta
+            devolver falso
+        fin
         sacar_puerto(bm, 0)
         saca32(bm + 4, prd)
         sacar_puerto(bm + 2, meter_puerto(bm + 2) ob BM_ERROR ob BM_INT)   ; (se limpian escribiendo un 1)
@@ -279,7 +361,8 @@ módulo Ata
         ; hasta que el disco acaba (ni ocupado ni el bus maestro activo), sin
         ; mirar el estado de verdad (lo limpiaría): el alternativo
         bien := cierto
-        tope := tics + 300                      ; 3 s
+        lenta := falso
+        tope := tics + PLAZO_ORDEN              ; (0.8.29) 30 s (eran 3: con KVM, una escritura en un disco del anfitrión que tardaba más acababa con el DMA y el disco)
         i := 0
         mientras cierto hacer
             i := i + 1
@@ -290,12 +373,20 @@ módulo Ata
                 romper
             fin
             si e yb OCUPADO = 0 y (est yb BM_ACTIVO = 0 o est yb BM_INT <> 0 o e yb (ERROR ob FALLO_DISCO) <> 0) entonces romper fin
-            si tics > tope y i > 1000 entonces
+            ; (0.8.29, AUDITORÍA rel-0827 [3]) y un tope de vueltas, por si el
+            ; reloj no corre (las interrupciones tapadas)
+            si (tics > tope y i > 1000) o i > VUELTAS_MÁS entonces
                 bien := falso
+                lenta := cierto
                 romper
             fin
             espera_cediendo(i)
         fin
+        ; (0.8.29, AUDITORÍA rel-0827 [2]) solo es buena si el bus maestro ha
+        ; parado él solo (ha movido todo lo de la tabla) y sin error: con el
+        ; disco libre y el bus maestro aún activo, el aparato ha movido menos
+        est := meter_puerto(bm + 2)
+        si est yb (BM_ACTIVO ob BM_ERROR) <> 0 entonces bien := falso fin
         sacar_puerto(bm, 0)                     ; parado
         e := meter_puerto(ORDEN)                ; (y se da por vista la orden)
         sacar_puerto(bm + 2, meter_puerto(bm + 2) ob BM_ERROR ob BM_INT)
@@ -304,13 +395,26 @@ módulo Ata
             dma_usado := dma_usado + 1
             devolver cierto
         fin
-        ; falla: el canal, reiniciado (SRST), y desde ahora en PIO
+        ; falla: el canal, reiniciado (SRST, más de 5 µs) y esperando a que
+        ; el disco quede libre (hasta 31 s: si una orden seguía en marcha,
+        ; acaba antes); esa orden se repite en PIO y, al tercer fallo, todo
+        ; en PIO hasta apagar (0.8.29: antes, 3 s de plazo, PIO para siempre
+        ; al primer fallo y sin esperar al disco tras reiniciarlo; con KVM y
+        ; el disco del anfitrión lento, la orden en PIO siguiente se
+        ; encontraba el disco aún ocupado y fallaba: «el disco falla»)
         dma_fallos := dma_fallos + 1
-        bm := 0
+        si dma_fallos <= 8 entonces
+            apunta3("ata: una orden por DMA (sector %u, %u sectores, %s)", lba, k, nat32(si_no(escribe, "escribir", "leer")))
+            apunta3(" %s (estado %xh, bus maestro %xh): canal reiniciado; esa orden, por PIO\n", nat32(si_no(lenta, "no acaba a tiempo", "falla")), e, est)
+        fin
+        si dma_fallos >= 3 entonces bm := 0 fin
         sacar_puerto(CONTROL, 6)
-        pausa()
+        para i desde 1 hasta 60 hacer e := meter_puerto(CONTROL) fin       ; (cada lectura, 100 ns o más: 6 µs)
         sacar_puerto(CONTROL, 2)
+        pausa()
+        plazo := PLAZO_REINICIO
         espera_libre()
+        plazo := PLAZO_ORDEN
         devolver falso
     fin
 
@@ -360,7 +464,10 @@ módulo Ata
             lba := lba + k
             n := n - k
         fin
-        si no bien entonces fallos_de_disco := fallos_de_disco + 1 fin
+        si no bien entonces
+            fallos_de_disco := fallos_de_disco + 1
+            si fallos_de_disco <= 8 entonces apunta3("ata: no se puede %s el sector %u (estado %xh)\n", nat32("leer"), lba, meter_puerto(CONTROL)) fin
+        fin
         soltar(cerrojo)
         devolver bien
     fin
@@ -416,7 +523,10 @@ módulo Ata
             lba := lba + k
             n := n - k
         fin
-        si no bien entonces fallos_de_disco := fallos_de_disco + 1 fin
+        si no bien entonces
+            fallos_de_disco := fallos_de_disco + 1
+            si fallos_de_disco <= 8 entonces apunta3("ata: no se puede %s el sector %u (estado %xh)\n", nat32("escribir"), lba, meter_puerto(CONTROL)) fin
+        fin
         soltar(cerrojo)
         devolver bien
     fin
