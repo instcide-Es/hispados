@@ -90,7 +90,7 @@ módulo Atapi
             mov ecx, {n}
             mov edx, {puerto}
             cld
-            rep insw                            ; (0.8.27) de una vez: en una máquina virtual, cada «in» suelto es una salida al anfitrión
+            db 0xF3, 0x66, 0x6D                 ; rep insw: (0.8.27) de una vez; en una máquina virtual, cada «in» suelto es una salida al anfitrión (en octetos: NASM 2 y 3 ponen los prefijos en distinto orden)
         fin
     fin
 
@@ -113,7 +113,7 @@ módulo Atapi
             mov ecx, {n}
             mov edx, {puerto}
             cld
-            rep outsw                           ; (0.8.27) de una vez (como al leer)
+            db 0xF3, 0x66, 0x6F                 ; rep outsw: (0.8.27) de una vez (como al leer)
         fin
     fin
 
