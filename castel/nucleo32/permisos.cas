@@ -460,8 +460,7 @@ módulo Permisos
         devolver 0
     fin
 
-    ; (AUDITORÍA 0.8.26, M1) ¿lleva la ruta un trozo hecho solo de puntos
-    ; («.», «..», «...»)? La FAT los sigue de verdad (a_once los acepta como un
+    ; (AUDITORÍA 0.8.26, M1) ¿lleva la ruta un trozo «.» o «..»? La FAT los sigue de verdad (a_once los acepta como un
     ; trozo más) y mira() solo mira el texto: \USUARIOS\ANA\..\BEA\X.BIN le
     ; parecía de Ana y \DOCUMENT\..\USUARIOS\BEA\X.BIN, libre. ruta_entera
     ; (las llamadas 10, 41...) los quita antes; lo que llega sin pasar por
@@ -474,7 +473,9 @@ módulo Permisos
             si r[i] = '.' y (i = 0 o r[i - 1] = '\\' o r[i - 1] = '/' o r[i - 1] = ':') entonces
                 j := i
                 mientras r[j] = '.' hacer j := j + 1 fin
-                si r[j] = 0 o r[j] = '\\' o r[j] = '/' entonces devolver cierto fin
+                ; (solo «.» y «..»: «...» no es nada para la FAT, que dice
+                ; NOMBRE_MALO, como antes)
+                si j - i <= 2 y (r[j] = 0 o r[j] = '\\' o r[j] = '/') entonces devolver cierto fin
             fin
             i := i + 1
         fin
