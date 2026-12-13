@@ -3490,8 +3490,9 @@ módulo UEquipo
     ; la raíz de la primera unidad escribible, con nombre fijo (otro usuario
     ; leía las rutas de la carpeta privada que se mira; dos ventanas se
     ; pisaban). Sin carpeta del usuario (sin cuentas), en esa raíz, con el
-    ; número de la tarea
-    función sitio_iconos(): bool
+    ; número de la tarea. (Si la carpeta del usuario aún no existe, en esa raíz:
+    ; «en_raíz»)
+    función sitio_iconos(en_raíz: bool): bool
         variable u: arreglo [64] de byte
         variable nombre_: arreglo [16] de byte
         variable j, t, k: nat32
@@ -3506,7 +3507,7 @@ módulo UEquipo
         u[0] := 0
         j := mi_carpeta_de_trabajo(u, 64)
         tmp_lst[0] := 0
-        si no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces
+        si no en_raíz y no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces
             copiar(tmp_lst, del_sistema_(u))
             si tmp_lst[1] <> ':' entonces tmp_lst[0] := 0 fin
         fin
@@ -3693,11 +3694,12 @@ módulo UEquipo
         fin
         si n_lote = 0 entonces devolver cambió fin
         ; la lista, a su archivo, y MINIAT a leerlos
-        si no sitio_iconos() entonces
+        si no sitio_iconos(falso) entonces
             sin_iconos := cierto
             devolver falso
         fin
         m := crear(tmp_lst)
+        si es_error(m) y sitio_iconos(cierto) entonces m := crear(tmp_lst) fin
         si es_error(m) entonces
             sin_iconos := cierto
             devolver falso
