@@ -488,6 +488,9 @@ VERSION_0826 = '0.8.26'
 # (0.8.27, 13/12/2026) el disco IDE por DMA de bus maestro (la lentitud de los instaladores y el ratón
 # que se paraba en VirtualBox), rep insw/outsw, AHCI de 64 K por orden y la FAT y ReadFile/WriteFile a trozos
 VERSION_0827 = '0.8.27'
+# (0.8.28, 13/12/2026) versión de seguridad: los arreglos de la auditoría 0.8.26 (el MINIAT.BIN de
+# un USB ya no se ejecuta, «..» en lo que el núcleo lanza o lee, la llamada 200,7 sin carrera, CREATE_NEW atómico, HKLM)
+VERSION_0828 = '0.8.28'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -505,7 +508,8 @@ SISTEMA = [
     # (0.8.24) y la Tableta USB de VirtualBox (TABLETA-USB), la línea de órdenes de 511 y el menú Inicio de cada usuario (INSTALA)
     # (0.8.25) y una sola carpeta de trabajo (la llamada 200, 7), Alt Gr con Ctrl y la selección de texto de los campos
     # (0.8.27) y el disco IDE por DMA de bus maestro, rep insw/outsw, AHCI de 64 K y la FAT a trozos de 256 K
-    ('base', VERSION_0827, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.28) y los arreglos de seguridad de la auditoría 0.8.26
+    ('base', VERSION_0828, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
