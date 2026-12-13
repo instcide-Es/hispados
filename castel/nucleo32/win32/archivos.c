@@ -510,7 +510,14 @@ API(BOOL) ReadFile(HANDLE h, void *d, u32 n, u32 *leidos, void *sol)
 	}
 	if (o->fd == 0xFFFFFFFF)
 		return TRUE;
-	r = sys_leer(o->fd, d, n);
+	{
+		/* (0.8.27) el disco tarda: sin el cerrojo grande, para que los
+		 * otros hilos del programa sigan (la unarc.dll de FreeArc
+		 * descomprime en uno mientras otro escribe) */
+		u32 fd = o->fd, k = gc_suelta_todo();
+		r = sys_leer(fd, d, n);
+		gc_retoma(k);
+	}
 	if (ES_ERROR(r)) {
 		pon_error(error_de(r));
 		return FALSE;
@@ -565,7 +572,12 @@ API(BOOL) WriteFile(HANDLE h, const void *p, u32 n, u32 *esc, void *sol)
 		pon_error(5);
 		return FALSE;
 	}
-	r = n ? sys_escribir_archivo(o->fd, p, n) : 0;
+	r = 0;
+	if (n) {
+		u32 fd = o->fd, k = gc_suelta_todo();   /* (0.8.27) como al leer */
+		r = sys_escribir_archivo(fd, p, n);
+		gc_retoma(k);
+	}
 	if (ES_ERROR(r)) {
 		pon_error(error_de(r));
 		return FALSE;
