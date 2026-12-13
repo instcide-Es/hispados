@@ -5236,6 +5236,37 @@ miracap "el CD virtual sale en Mi equipo («CD virtual», con lo que tiene)" cd1
 miracap "y su menú (el botón secundario): «Expulsar»" cd18c texto 335 242 355 267 "Expulsar"
 miracap "y «Expulsar» la quita de Mi equipo" cd18d notexto 216 190 460 212 "(E:)" texto 10 474 700 490 "desmontada"
 mira "y «Expulsar» la desmonta" "cd: E: la imagen C:.DISCOS.PRUEBA\.ISO (sectores de 2048)$" "cd: E: imagen desmontada\.$" "escritorio: globo: Imagen desmontada: E:"
+# 7. (0.8.29) el CD del IDE y el disco C: en el IDE, con KVM (como VirtualBox):
+# copiar 64 MB del CD al disco. Con la 0.8.27 fallaba («el disco falla»:
+# QEMU leía de golpe los sectores de una tanda de 32 K desde la CPU virtual
+# y la escritura siguiente del disco no acababa nunca). Por DMA (el lector y
+# el disco) y con «cd=pio» (el lector en PIO, de sector en sector). Sin
+# KVM, solo por DMA (lo de KVM no se puede probar)
+rm -rf $L/kvm; mkdir -p $L/kvm/cd
+python3 -I -c "import random; r = random.Random(829); open('$L/kvm/cd/GRANDE64.BIN', 'wb').write(r.randbytes(64 << 20))"
+$HAZISO -J -V KVM -o $L/kvm/k.iso $L/kvm/cd
+kvm=; [ -r /dev/kvm ] && [ -w /dev/kvm ] && kvm=-enable-kvm
+for m in dma ${kvm:+pio}; do
+  rm -f $L/kvm/k.img; truncate -s 200M $L/kvm/k.img; mkfs.fat -F 32 -n HISPA $L/kvm/k.img > /dev/null
+  rm -rf $L/kvm/gd; mkdir -p $L/kvm/gd; mcopy -s -i $P/d32.img '::*' $L/kvm/gd/ && mcopy -s -i $L/kvm/k.img $L/kvm/gd/* :: && rm -rf $L/kvm/gd
+  ex=; [ $m = pio ] && ex=cd=pio
+  rm -f $L/kvm/rel.txt
+  RELOJ_A=$L/kvm/rel.txt ESCRIBE=1 DISCO=$L/kvm/k.img MAQUINA=pc ARRANQUE="ordenes $ex" MODULOS= MEMORIA=256 \
+    QEMU_MAS="$kvm -smp 1 -drive id=cd,file=$L/kvm/k.iso,media=cdrom,if=none,readonly=on -device ide-cd,drive=cd,bus=ide.1,unit=0" \
+    $AQUI/nucleo32/probar.sh $L/SEMILLA.BIN ":pausa 2" ":reloj copia" "copy d:\\grande64.bin c:\\grande64.bin" ":hasta 300 2 C:.>" ":reloj fin" > $L/kvm/$m.sal 2>&1
+  tr -d '\r' < $L/kvm/$m.sal > $L/kvm/$m.txt
+  S=$L/kvm/$m.txt
+  t=$(python3 -I -c "
+import sys
+d = dict(l.split()[0:2:1] for l in open('$L/kvm/rel.txt') if l.strip())
+print('%.1f' % (float(d['fin']) - float(d['copia'])))" 2>/dev/null)
+  if [ $m = dma ]; then mira "(0.8.29) el lector del IDE lee por DMA de bus maestro, y los discos también" "^cd: el lector del disco [0-9]* lee por DMA de bus maestro\.$" "^ata: los discos IDE van por DMA"; fi
+  rm -f $L/sacado; mcopy -n -i $L/kvm/k.img ::GRANDE64.BIN $L/sacado 2> /dev/null
+  if cmp -s $L/sacado $L/kvm/cd/GRANDE64.BIN && ! grep -q "el disco falla\|^ata: no se puede\|^ata: una orden por DMA\|^cd: una lectura por DMA" $S; then
+    ok "(0.8.29) copiar 64 MB del CD del IDE al disco IDE${kvm:+ con KVM} ($m): igual, en ${t:-?} s, sin un fallo del disco"
+  else ko "(0.8.29) copiar 64 MB del CD del IDE al disco IDE${kvm:+ con KVM} ($m): $(grep "falla\|^ata:\|^cd: una" $S | head -3 | tr '\n' ' ')"; fi
+done
+rm -rf $L/kvm
 fi   # la ISO de prueba
 else
   echo "  (SOLO=${SOLO08:-$SOLO}: sin los CD y DVD)"
