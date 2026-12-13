@@ -472,6 +472,12 @@ módulo Discos
     fin
 
     ; cómo se llama la clase de un disco, para enseñarla
+    ; (0.8.27) los puertos del bus maestro de los discos IDE si van por DMA
+    ; (0: en PIO)
+    público función dma_ide(): nat32
+        devolver Ata.puertos_dma()
+    fin
+
     público función nombre_de_clase(clase: nat32): puntero a byte
         según clase
             caso DE_ATA: devolver "IDE"

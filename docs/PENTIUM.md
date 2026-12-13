@@ -213,7 +213,7 @@ cuarta parte, los discos y el USB).
 | `tareas.cas` (Tareas) | Las **tareas**: fichas, colas, el **reloj que cambia de tarea**, `ceder`, `dormir`, `bloquear`/`despertar_tarea`, `terminar` y `esperar`; los **cerrojos** (`tomar`, `soltar`) y las tareas huérfanas (sección 5). |
 | `consola.cas` (Consola) | El **teclado** (el PS/2, por la IRQ 1, o uno USB: el español, con teclas muertas, Alt Gr y Bloq Mayús; su cola de letras, `leer_tecla`; Ctrl+C) y la **pantalla**, cada uno con su cerrojo: `escribir_trozo` (una ristra entera sin que se cuele otra tarea), `borrar_pantalla` (secciones 5 y 9). |
 | `pci.cas` (Pci) | El **bus PCI**: leer y escribir la configuración de cada aparato (puertos `0xCF8` y `0xCFC`) y buscar los de una clase (la controladora SATA, las de USB), también detrás de los puentes. |
-| `ata.cas` (Ata) | Los **discos duros ATA** del canal IDE primario, en PIO y con LBA de 28 bits: `identificar` (IDENTIFY: modelo y sectores), `leer_sectores`, `escribir_sectores` y `asentar` (sección 7). |
+| `ata.cas` (Ata) | Los **discos duros ATA** del canal IDE primario, con LBA de 28 bits, por **DMA de bus maestro** si la controladora PCI IDE lo tiene (0.8.27) y si no en PIO: `identificar` (IDENTIFY: modelo y sectores), `leer_sectores`, `escribir_sectores` y `asentar` (sección 7). |
 | `ahci.cas` (Ahci) | Los **discos SATA** de una controladora **AHCI**: los puertos, IDENTIFY, leer y escribir por **DMA** con **LBA de 48 bits** (sección 7). |
 | `discos.cas` (Discos) | **Los discos, sean de la clase que sean** (IDE, SATA, USB): una tabla, y leer, escribir y asentar sin saber qué hay debajo. Lleva el **permiso de escritura** de cada disco. |
 | `fat.cas` (Fat) | El **sistema de archivos FAT12/16/32**, para leer y escribir, con **varios volúmenes montados a la vez**: abrir por la ruta, leer, escribir, cortar, borrar, cambiar de nombre, hacer y borrar carpetas, los nombres largos, los clusters libres (sección 7). |
@@ -623,6 +623,24 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
   estado hasta que el dato está, con un tope de vueltas por si el disco no
   contesta. Es lo que llevan los PC de antes y los de después puestos en modo
   «IDE» (el HP Mini 5103).
+  **(0.8.27) DMA de bus maestro.** Si hay una controladora IDE en el PCI (clase
+  01, subclase 01) con bus maestro (el bit 7 de la interfaz) y su canal
+  primario en los puertos de siempre (el bit 0 a 0: la PIIX de VirtualBox y de
+  QEMU, las de los portátiles en modo IDE), y el disco dice que sabe DMA
+  (IDENTIFY, palabra 49, bit 8), leer y escribir van por **READ DMA** /
+  **WRITE DMA**: 64 K por orden, en 16 páginas del núcleo (una entrada de la
+  tabla de trozos, PRD, por página) y de ahí adonde se piden; se mira el
+  estado alternativo y el del bus maestro hasta que acaba, cediendo el
+  procesador. Si una orden da error o no acaba en 3 s, se para el bus
+  maestro, se reinicia el canal (SRST) y desde ese momento todo va en PIO (y
+  esa orden se repite en PIO). Con `ata=pio` en la línea del cargador, PIO
+  siempre. El arranque lo dice: «ata: los discos IDE van por DMA de bus
+  maestro (puertos ...h)». Y en PIO los sectores pasan con `rep insw` /
+  `rep outsw`, de una vez (también en `atapi.cas` y `pccard.cas`). Por qué:
+  en una máquina virtual cada `in`/`out` es una salida al anfitrión, y de
+  palabra en palabra el disco IDE de VirtualBox iba a unos 100 KB/s (el
+  instalador «repack» del Half-Life de Carlos, días para acabar; WIN32.md,
+  «La lentitud de los repack»).
 - **SATA** (`ahci.cas`, desde la 0.6): una controladora **AHCI** (PCI clase 01,
   subclase 06, interfaz 01: la busca `pci.cas`). Sus registros están en la
   memoria (el registro base número 5), muy por encima de la RAM: se ponen a la
@@ -636,8 +654,9 @@ tocarlos. Solo la pila del núcleo usa el del anillo 0.
   dan sus tablas y se vuelve a poner en marcha. Órdenes: IDENTIFY, **READ DMA
   EXT** y **WRITE DMA EXT** (LBA de 48 bits; las de 28 si el disco es de los de
   antes) y FLUSH CACHE. Los datos van por **DMA**: el disco los deja (o los
-  toma) él solo en una página del núcleo, ocho sectores por orden, y de ahí se
-  copian adonde se piden. Sin interrupciones: se mira el puerto hasta que la
+  toma) él solo en 16 páginas seguidas del núcleo, 128 sectores (64 K) por
+  orden (0.8.27; antes una página, ocho sectores; si no hay 16 páginas
+  seguidas, como antes), y de ahí se copian adonde se piden. Sin interrupciones: se mira el puerto hasta que la
   orden sale de la lista (o el disco da un error: entonces se para y se
   arranca el puerto, para que valga la siguiente). Los sectores se cuentan en
   32 bits: hasta 2 TB. Es lo que llevan el Toshiba NB250 (8086:27C1) y casi
@@ -738,7 +757,13 @@ guarda una carpeta de trabajo por unidad, como hace el DOS.)
   cada uno (dónde empieza, su clase, sus FAT, sus clusters libres...) está en
   su ficha, y las funciones trabajan con uno, «el que está en uso»; al pasar
   de uno a otro, lo que quedara por escribir del primero va a su disco. Un
-  cerrojo para todos: las tareas entran en la FAT de una en una.
+  cerrojo para todos: las tareas entran en la FAT de una en una. (0.8.27) Lo
+  que se lee o se escribe de más de 256 K va a trozos de 256 K, soltando el
+  cerrojo entre uno y otro (pasa en orden al que espera): antes un programa
+  que escribía 8 MB de una vez (la unarc.dll de los instaladores «repack», la
+  carga de un `.EXE` grande) tenía el cerrojo lo que tardaba el disco, y el
+  escritorio, al abrir el menú Inicio o leer un icono, esperaba detrás con el
+  ratón quieto.
 - **Rutas** con `\` o `/`, con carpetas (`TEXTOS\PIRATA.TXT`), sin distinguir
   mayúsculas (la letra de la unidad la quita antes `usuario.cas`, que es quien
   sabe de unidades). Nombres de 8+3, y los largos (abajo).

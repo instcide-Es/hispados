@@ -66,6 +66,8 @@ ASH="SHLWAPI.dll:PathFileExistsA,PathRemoveFileSpecA,PathFindFileNameA,PathFindE
 AIM="IMM32.dll:ImmGetContext,ImmReleaseContext,ImmCreateContext,ImmDestroyContext,ImmGetCompositionStringW,ImmSetConversionStatus,ImmGetConversionStatus"
 AOA="OLEAUT32.dll:SysAllocString@2,SysFreeString@6,SysStringLen@7,VariantInit@8,VariantClear@9,VariantCopy@10"
 hacer hlak32 -i ADVAPI32.dll:SystemFunction036
+# (0.8.27) lo que espera un programa por el disco mientras otro trabaja con él
+hacer latencia
 # shellcheck disable=SC2086
 hacer hlashl -i $AU -i $AG -i $AS -i $ASH -i $AIM -i $AOA -i XINPUT9_1_0.dll:XInputGetState,XInputGetCapabilities \
   -i DWMAPI.dll:DwmIsCompositionEnabled,DwmGetWindowAttribute,DwmSetWindowAttribute -l build/OLE32.DLL

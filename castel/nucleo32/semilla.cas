@@ -1482,6 +1482,8 @@ módulo Semilla
                 escribir("el disco es de solo lectura (para escribir en él: «escritura» en la línea del cargador).\n")
             fin
         fin
+        ; (0.8.27) el disco IDE por DMA de bus maestro (ata.cas)
+        si dma_ide() <> 0 entonces apunta1("ata: los discos IDE van por DMA de bus maestro (puertos %xh).\n", dma_ide()) fin
         prepara_cd()                                    ; (CD) los discos de los lectores, y la tarea que los mira
         arranque_a_x()
         monta_memoria()

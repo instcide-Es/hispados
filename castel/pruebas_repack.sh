@@ -26,6 +26,14 @@
 #      compila tests/juegos/repack/PRUEBA.ISS (Inno + ISDone + unarc, como un
 #      «repack») DENTRO de Hispa-Pentium, y el instalador que sale extrae el
 #      archivo con ISArcExtract, sin ventanas (/VERYSILENT).
+#   6. (0.8.27, RENDIMIENTO) con la unarc.dll de verdad, un .arc grande hecho
+#      aquí (tests/juegos/repack/haz_arc_grande.py, REPACK_MB megas dentro, 48
+#      si no se dice: rep+delta+lzma, lzma y storing) en un disco IDE de 400
+#      MB, con 1 GB y un procesador (la máquina de Carlos): todos los
+#      archivos con su CRC, el disco por DMA de bus maestro y, con KVM (si
+#      /dev/kvm se puede abrir), al menos REPACK_MBS MB/s (4 si no se dice;
+#      la 0.8.26 iba a 0,12 MB/s y la 0.8.27 pasa de 6). Sin KVM (QEMU
+#      emulando el procesador) solo se dice la velocidad.
 
 parte_repack() {
 echo "== Hispa-Pentium: los instaladores «repack» (Inno Setup + ISDone + unarc.dll de FreeArc) (REPACK) =="
@@ -123,5 +131,50 @@ if [ -n "$real" ] && [ -f $D/ISDone.dll ] && [ -f $INNO ]; then
   else ko "(REPACK) algo se ha quejado: $(grep "excepción\|\*\*\*" $X/inno.sal | head -2 | tr '\n' ' ') $(mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | grep -a "EXCEPCI\|FALTA\|HANDLE" | head -2 | tr '\n' ' ')"; fi
 else
   echo "  (sin Inno Setup o sin ISDone.dll: tests/thirdparty/fetch_inno.sh y fetch_repack.sh)"
+fi
+# ---- 6. (0.8.27) la velocidad: un .arc grande, en un disco IDE ----
+if [ -n "$real" ] && python3 -I -c "import lzma" 2>/dev/null; then
+  local MB=${REPACK_MB:-48} kvm= v ms mal=0 n=0
+  [ -r /dev/kvm ] && [ -w /dev/kvm ] && kvm=-enable-kvm
+  python3 -I $AQUI/../tests/juegos/repack/haz_arc_grande.py $X/G.ARC $MB --lista $X/g.txt > $X/haz.txt 2>&1
+  rm -rf $X/gd; mkdir -p $X/gd
+  rm -f $X/g.img; truncate -s 400M $X/g.img; mkfs.fat -F 32 -n HISPA $X/g.img > /dev/null
+  mcopy -s -i $X/d.img '::*' $X/gd/ && mcopy -s -i $X/g.img $X/gd/* :: && rm -rf $X/gd
+  mmd -i $X/g.img ::JUEGOS/RPKG
+  mcopy -o -i $X/g.img $X/jp/RPK/ISDPRUE.DLL $D/unarc.dll ::JUEGOS/RPKG/
+  mcopy -o -i $X/g.img $X/G.ARC ::G.ARC
+  # (LATENCIA.EXE la lanza y, mientras extrae, cada 20 ms abre y lee un
+  # archivo pequeño, como el escritorio al abrir el menú Inicio)
+  ESCRIBE=1 DISCO=$X/g.img ARRANQUE=ordenes MODULOS= MEMORIA=1024 QEMU_MAS="$kvm -smp 1" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+    "cd \\JUEGOS" "LATENCIA C:\\JUEGOS\\REPACK.EXE REPACK.EXE /ARC C:\\JUEGOS\\RPKG C:\\G.ARC C:\\GRANDE" ":hasta 1500 1 ^latencia:" > $X/grande.sal 2>&1
+  tr -d '\r' < $X/grande.sal | grep -v '^\[w32\]' > $X/grande.txt
+  S=$X/grande.txt
+  mira "(REPACK, 0.8.27) el disco IDE va por DMA de bus maestro (el de VirtualBox y QEMU: la PIIX)" "^ata: los discos IDE van por DMA de bus maestro (puertos [0-9A-Fa-f]*h)\.$"
+  mira "(REPACK, 0.8.27) la unarc.dll de FreeArc extrae el .arc grande de $MB MB (rep+delta+lzma, lzma y storing)" "^isd_extrae: 0$" "^arc_resultado: 0$"
+  # (el ratón congelado: otro programa no espera por el disco más de 1 s)
+  v=$(sed -n 's/^latencia: \([0-9]*\) lecturas, la peor \([0-9]*\) ms, \([0-9]*\) por encima.*/\1 \2 \3/p' $S | tail -1)
+  if [ -n "$v" ] && [ "$(echo $v | cut -d' ' -f1)" -gt 10 ] && [ "$(echo $v | cut -d' ' -f3)" = 0 ]; then
+    ok "(REPACK, 0.8.27) mientras extrae, otro programa abre y lee un archivo cada 20 ms sin esperar más de 1 s (lecturas, la peor en ms: $(echo $v | cut -d' ' -f1-2))"
+  else ko "(REPACK, 0.8.27) otro programa espera por el disco mientras se extrae: $(grep '^latencia:' $S | tail -1)"; fi
+  while read -r nom tam c; do
+    n=$((n + 1))
+    v=$(mtype -i $X/g.img "::GRANDE/$(echo "$nom" | tr '\\' /)" 2>/dev/null | python3 -I -c "import sys,zlib;d=sys.stdin.buffer.read();print('%d %08x'%(len(d),zlib.crc32(d)&0xffffffff))")
+    [ "$v" = "$tam $c" ] || { mal=$((mal + 1)); echo "        $nom: $v (debía ser $tam $c)"; }
+  done < $X/g.txt
+  if [ $n -gt 0 ] && [ $mal = 0 ]; then ok "(REPACK, 0.8.27) los $n archivos extraídos, con su tamaño y su CRC"; else ko "(REPACK, 0.8.27) $mal de $n archivos extraídos mal o que faltan"; fi
+  ms=$(sed -n 's/^isd_tiempo: \([0-9]*\) ms.*/\1/p' $S | tail -1)
+  if [ -n "$ms" ] && [ "$ms" -gt 0 ]; then
+    v=$(python3 -I -c "print('%.1f' % ($MB * 1000.0 / $ms))")
+    if [ -n "$kvm" ]; then
+      if python3 -I -c "import sys; sys.exit(0 if $MB * 1000.0 / $ms >= ${REPACK_MBS:-4} else 1)"; then
+        ok "(REPACK, 0.8.27) la velocidad con KVM: $v MB/s ($MB MB en $ms ms; hacen falta ${REPACK_MBS:-4})"
+      else ko "(REPACK, 0.8.27) la velocidad con KVM: $v MB/s ($MB MB en $ms ms), menos de ${REPACK_MBS:-4}"; fi
+    else
+      echo "  (sin KVM: $v MB/s, $MB MB en $ms ms; la velocidad solo se comprueba con KVM)"
+    fi
+  else ko "(REPACK, 0.8.27) no se sabe lo que ha tardado (isd_tiempo)"; fi
+  rm -f $X/g.img $X/G.ARC
+else
+  echo "  (sin la unarc.dll de FreeArc o sin el lzma de Python: la prueba de la velocidad no se hace)"
 fi
 }

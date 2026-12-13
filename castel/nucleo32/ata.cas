@@ -233,6 +233,10 @@ módulo Ata
         fin
     fin
 
+    público función puertos_dma(): nat32
+        devolver bm
+    fin
+
     ; ¿hay DMA para el disco u? (el canal primario solo: ata.cas)
     público función con_dma(u: nat32): bool
         devolver bm <> 0 y u < DISCOS y dma_disco[u]
