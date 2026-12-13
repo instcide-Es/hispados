@@ -895,6 +895,21 @@ módulo UOrdenes
             fin
             devolver
         fin
+        ; (AUDITORÍA 0.8.26, A1) «\X.BIN» sin letra, el núcleo lo busca
+        ; siempre en el sistema: lo que se escribe aquí («\HOLA.BIN» estando en
+        ; D:) es de la unidad de trabajo, así que se le pone su letra
+        si es_barra(ruta[0]) y longitud(ruta) + 3 < LÍNEA entonces
+            c := unidad(0)
+            si c >= 'A' y c <= 'Z' entonces
+                k := longitud(ruta) + 1
+                mientras k > 0 hacer
+                    ruta[k + 1] := ruta[k - 1]
+                    k := k - 1
+                fin
+                ruta[0] := byte(c)
+                ruta[1] := ':'
+            fin
+        fin
         t := lanzar(ruta, args)
         si es_error(t) entonces
             no_puedo("lanzar", ruta, t)

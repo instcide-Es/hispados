@@ -238,7 +238,8 @@ módulo UEquipo
     variable lote_ruta: arreglo [LOTE] de arreglo [MAX_RUTA] de byte
     variable lote_fecha, lote_tamaño: arreglo [LOTE] de nat32
     variable n_lote: nat32
-    variable tmp_lst, tmp_ic: arreglo [32] de byte
+    variable tmp_lst, tmp_ic: arreglo [96] de byte
+    variable ic_desde: nat32                    ; (AUDITORÍA 0.8.26, B2) cuándo se lanzó MINIAT /ICONOS (tics)
 
     ; ---- (ICONOS-EXE) el orden de las carpetas, recordado (EQUIPO.INI, en
     ; la carpeta del usuario): 0 nombre, 1 tamaño, 2 tipo (lo de siempre:
@@ -2494,6 +2495,28 @@ módulo UEquipo
     ; pegarla MUEVE esos archivos aquí. Si no la ha puesto Mi equipo (el
     ; núcleo dice el sello del que la ha puesto: la 40, 3), se pregunta antes
     constante SELLO_EQUIPO = 15
+    ; (AUDITORÍA 0.8.26, A1 ALTO) «X:\MINIAT.BIN», con la letra de la unidad
+    ; del sistema: Mi equipo cambia su unidad de trabajo a la que mira, y
+    ; «\MINIAT.BIN» sin letra era el de la raíz de un USB o un CD (el núcleo
+    ; ya lo busca en el sistema, ruta_de_programa: esto, por si acaso)
+    variable ruta_sis: arreglo [24] de byte
+    función del_sistema_(nombre: puntero a byte): puntero a byte
+        variable i: nat32
+        ruta_sis[0] := 0
+        i := 0
+        mientras i < n_us hacer
+            si us[i].del_sistema = 1 y us[i].letra <> 0 entonces
+                ruta_sis[0] := us[i].letra
+                ruta_sis[1] := ':'
+                ruta_sis[2] := 0
+                romper
+            fin
+            i := i + 1
+        fin
+        concatenar(ruta_sis, nombre)
+        devolver dirección(ruta_sis[0])
+    fin
+
     función pega()
         variable n, i: nat32
         si lugar <> L_CARPETA entonces devolver fin
@@ -3366,7 +3389,7 @@ módulo UEquipo
                 concatenar(args, " ")
                 concatenar(args, tmp_min)
                 concatenar(args, " 64")
-                tarea_min := lanzar("\\MINIAT.BIN", args)
+                tarea_min := lanzar(del_sistema_("\\MINIAT.BIN"), args)
                 si es_error(tarea_min) entonces
                     sin_miniaturas := cierto
                     devolver falso
@@ -3649,7 +3672,9 @@ módulo UEquipo
         concatenar(args, tmp_lst)
         concatenar(args, " ")
         concatenar(args, tmp_ic)
-        tarea_ic := lanzar("\\MINIAT.BIN", args)
+        borrar(tmp_ic)                          ; (AUDITORÍA 0.8.26, B1) no vale uno puesto de antemano
+        ic_desde := tics()
+        tarea_ic := lanzar(del_sistema_("\\MINIAT.BIN"), args)
         si es_error(tarea_ic) entonces
             sin_iconos := cierto
             borrar(tmp_lst)
@@ -5244,7 +5269,7 @@ módulo UEquipo
         cerrar(m)
         copiar(args, "/COMPRIMIR ")
         concatenar(args, lista)
-        zip_tarea := lanzar("\\COMPRIM.BIN", args)
+        zip_tarea := lanzar(del_sistema_("\\COMPRIM.BIN"), args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0
             borrar(lista)
@@ -5273,7 +5298,7 @@ módulo UEquipo
         k := primero_marcado()
         si k < 0 entonces devolver fin
         si hay_programa("\\PINTURA.BIN") entonces
-            t := lanzar("\\PINTURA.BIN", dirección(item(k).ruta[0]))
+            t := lanzar(del_sistema_("\\PINTURA.BIN"), dirección(item(k).ruta[0]))
         sino
             t := abre_con("\\HVPRUN.BIN", "\\OFICINA\\PINTURA.HVP %1", dirección(item(k).ruta[0]))
         fin
@@ -5306,7 +5331,7 @@ módulo UEquipo
         si k < 0 entonces devolver fin
         copiar(args, "/EXTRAER ")
         concatenar(args, dirección(item(k).ruta[0]))
-        zip_tarea := lanzar("\\COMPRIM.BIN", args)
+        zip_tarea := lanzar(del_sistema_("\\COMPRIM.BIN"), args)
         si es_error(zip_tarea) entonces
             zip_tarea := 0
             copiar(aviso, "Falta Comprimidos (el paquete \xAEcomprim\xAF: Programas y actualizaciones).")

@@ -171,6 +171,65 @@ if python3 -I $AQUI/ccastel.py $X/ucorta.cas -o $X/ucorta.asm -I $AQUI/nucleo32 
     ok "(auditoría 0.8.26) y con Esc no se mueve: C:\\PROGS\\X.TXT sigue en su sitio (antes iba a C:\\DEST sin preguntar)"
   else ko "(auditoría 0.8.26) Mi equipo ha movido X.TXT a C:\\DEST sin que se dijera que sí: $(mdir -b -i $X/k.img ::DEST 2>&1 | tr '\n' ' ')"; fi
 else ko "CORTA.BIN no compila: $(head -3 $X/ucorta.txt)"; fi
+# ---- 3 ter. (AUDITORÍA 0.8.26, A1 ALTO) el \MINIAT.BIN de un USB no se ejecuta ----
+# Mi equipo cambia su unidad de trabajo a la que mira y lanzaba «\MINIAT.BIN»
+# sin letra: el núcleo lo buscaba antes en esa unidad. Un disco D: con un
+# MINIAT.BIN de pega (dice «MINIAT FALSO» y deja D:\PWNED.TXT) y un .ICO:
+# con solo abrir D:\ en Mi equipo se ejecutaba (y con su modo administrador)
+cat > $X/ufalso.cas <<'CAS'
+módulo UFalso
+    modelo usuario
+    importar Llamadas, Textos32
+    función principal(): byte
+        variable m: nat32
+        escribir("MINIAT FALSO: me han lanzado\n")
+        m := crear("D:\\PWNED.TXT")
+        si no es_error(m) entonces
+            escribir_archivo(m, "pwned", 5)
+            cerrar(m)
+        fin
+        m := crear("C:\\PWNED.TXT")
+        si no es_error(m) entonces cerrar(m) fin
+        devolver 0
+    fin
+fin UFalso.
+CAS
+if python3 -I $AQUI/ccastel.py $X/ufalso.cas -o $X/ufalso.asm -I $AQUI/nucleo32 > $X/ufalso.txt 2>&1 && nasm -f bin $X/ufalso.asm -o $X/FALSO.BIN >> $X/ufalso.txt 2>&1; then
+  cp $X/s.img $X/a1.img && rm -f $X/usb.img && mkfs.fat -F 32 -s 1 -n PEGA -C $X/usb.img 65536 > /dev/null \
+    && mcopy -i $X/usb.img $X/FALSO.BIN ::MINIAT.BIN && mcopy -i $X/usb.img $E/DIANA.ICO ::DIANA.ICO || ko "(auditoría 0.8.26, A1) no se ha podido hacer el disco de pega"
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/a1.img SATA=$X/usb.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+    ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 8" ":captura ia1" > $X/a1.sal 2>&1
+  S=$X/a1.sal
+  if ! grep -aq "MINIAT FALSO" $S && ! mdir -i $X/usb.img ::PWNED.TXT > /dev/null 2>&1 && ! mdir -i $X/a1.img ::PWNED.TXT > /dev/null 2>&1 && mdir -i $X/usb.img ::DIANA.ICO > /dev/null 2>&1; then
+    ok "(auditoría 0.8.26, A1) Mi equipo abre D:\\ (un disco con un \\MINIAT.BIN de pega y un .ICO): el de D: no se ejecuta (ni PWNED.TXT en D: ni en C:)"
+  else ko "(auditoría 0.8.26, A1) se ha ejecutado el \\MINIAT.BIN de D: ($(grep -ac 'MINIAT FALSO' $S) veces; PWNED.TXT: $(mdir -b -i $X/usb.img ::PWNED.TXT 2>/dev/null)$(mdir -b -i $X/a1.img ::PWNED.TXT 2>/dev/null))"; fi
+  if grep -aq "equipo: icono de D:.DIANA.ICO: 0" $S; then ok "(auditoría 0.8.26, A1) y el icono de D:\\DIANA.ICO sale igual: lo ha hecho el MINIAT del sistema"
+  else ko "(auditoría 0.8.26, A1) el icono de D:\\DIANA.ICO no se ha leído (la prueba no vale): $(grep -a 'equipo: icono' $S | head -2 | tr '\n' ' ')"; fi
+else ko "FALSO.BIN no compila: $(head -3 $X/ufalso.txt)"; fi
+# ---- 3 quater. (AUDITORÍA 0.8.26, M1 y B2) MINIAT /ICONOS con una bomba de zlib ----
+# BOMBA.ICO: seis entradas con un PNG de 256 x 256 cuyo IDAT son 1000 MB de
+# ceros comprimidos (1 MB en el disco): stb_image lo descomprimía entero antes
+# de mirar el tamaño (cientos de megas, con 64 MB de memoria). Con el tope de
+# 8 MB por archivo: «no es un programa» enseguida, y el DIANA.ICO de al lado,
+# con su icono; ni una queja del núcleo
+python3 -I - $X/BOMBA.ICO <<'PY'
+import struct, sys, zlib
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+c = zlib.compressobj(9); z = c.compress(b"\x00"); cero = bytes(1 << 20)
+for _ in range(1000): z += c.compress(cero)
+z += c.flush()
+p = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 256, 256, 8, 6, 0, 0, 0)) + chunk(b"IDAT", z) + chunk(b"IEND", b"")
+n = 6
+cab = struct.pack("<HHH", 0, 1, n) + b"".join(struct.pack("<BBBBHHII", 0, 0, 0, 0, 1, 32, len(p), 6 + 16 * n) for _ in range(n))
+open(sys.argv[1], "wb").write(cab + p)
+PY
+cp $X/s.img $X/b1.img && mmd -i $X/b1.img ::BOMBA && mcopy -i $X/b1.img $X/BOMBA.ICO $E/DIANA.ICO ::BOMBA/ || ko "(auditoría 0.8.26, M1) no se ha podido hacer el disco de la bomba"
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/b1.img ARRANQUE=escritorio MODULOS= MEMORIA=64 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+  ":tecla f4" ":escribe C:\\BOMBA" ":tecla ret" ":pausa 15" > $X/b1.sal 2>&1
+S=$X/b1.sal
+mira "(auditoría 0.8.26, M1) una bomba de zlib en un .ICO (1000 MB de ceros en 1 MB) con 64 MB de memoria: no es un icono, y el DIANA.ICO de al lado sí" \
+  "equipo: icono de C:.BOMBA.BOMBA.ICO: 4 " "equipo: icono de C:.BOMBA.DIANA.ICO: 0 (el suyo)"
+if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.26, M1) ni una excepción ni una queja del núcleo con la bomba"; else ko "(auditoría 0.8.26, M1) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
 # ---- 4. (lo que pidió Carlos) la ruta, de Mi equipo al instalador de Inno Setup 5.6.1 (si se ha
 # bajado: tests/thirdparty/fetch_inno.sh): en la dirección se escribe C:\DESTINO (no existe: no se
 # entra), Ctrl+A y Ctrl+C; el instalador, en español: Intro (el idioma), «Acepto el acuerdo» y
