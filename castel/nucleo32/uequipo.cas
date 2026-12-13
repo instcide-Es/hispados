@@ -3484,15 +3484,42 @@ módulo UEquipo
         fin
     fin
 
-    ; dónde van la lista y lo de MINIAT: la primera unidad en la que se puede escribir
+    ; dónde van la lista y lo de MINIAT. (AUDITORÍA 0.8.26, B1) En la carpeta
+    ; del usuario (la 200, 7), en la unidad del sistema, y con el número de
+    ; esta tarea («IC000012.LST» y «.TMP»): antes, X:\ICONOS.LST e ICONOS.TMP en
+    ; la raíz de la primera unidad escribible, con nombre fijo (otro usuario
+    ; leía las rutas de la carpeta privada que se mira; dos ventanas se
+    ; pisaban). Sin carpeta del usuario (sin cuentas), en esa raíz, con el
+    ; número de la tarea
     función sitio_iconos(): bool
-        si no sitio_temporal() entonces devolver falso fin
-        tmp_lst[0] := tmp_min[0]
-        tmp_lst[1] := 0
-        concatenar(tmp_lst, ":\\ICONOS.LST")
-        tmp_ic[0] := tmp_min[0]
-        tmp_ic[1] := 0
-        concatenar(tmp_ic, ":\\ICONOS.TMP")
+        variable u: arreglo [64] de byte
+        variable nombre_: arreglo [16] de byte
+        variable j, t, k: nat32
+        t := mi_tarea()
+        copiar(nombre_, "\\IC000000")
+        k := 9
+        mientras k >= 4 hacer
+            nombre_[k] := byte('0' + t mod 10)
+            t := t div 10
+            k := k - 1
+        fin
+        u[0] := 0
+        j := mi_carpeta_de_trabajo(u, 64)
+        tmp_lst[0] := 0
+        si no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces
+            copiar(tmp_lst, del_sistema_(u))
+            si tmp_lst[1] <> ':' entonces tmp_lst[0] := 0 fin
+        fin
+        si tmp_lst[0] = 0 entonces
+            si no sitio_temporal() entonces devolver falso fin
+            tmp_lst[0] := tmp_min[0]
+            tmp_lst[1] := ':'
+            tmp_lst[2] := 0
+        fin
+        concatenar(tmp_lst, nombre_)
+        copiar(tmp_ic, tmp_lst)
+        concatenar(tmp_lst, ".LST")
+        concatenar(tmp_ic, ".TMP")
         devolver cierto
     fin
 
@@ -3570,10 +3597,15 @@ módulo UEquipo
             n_guardados := n_guardados + 1
             i := i + 1
         fin
-        ; los que esperaban: otra vez a mirar (ahora, en lo recordado)
+        ; los que esperaban: otra vez a mirar (ahora, en lo recordado). (AUDITORÍA
+        ; 0.8.26, M2) Si no ha cabido en lo recordado (más de 512 programas en
+        ; la carpeta), -2: el de su clase; antes volvían a -1 y se pedían otra
+        ; vez para siempre (MINIAT sin parar)
         i := 0
         mientras i < n_items hacer
-            si items[i].propio = -3 entonces items[i].propio := -1 fin
+            si items[i].propio = -3 entonces
+                si ent32(guardado_de(dirección(items[i].ruta[0]), items[i].fecha, items[i].tamaño)) >= 0 entonces items[i].propio := -1 sino items[i].propio := -2 fin
+            fin
             i := i + 1
         fin
     fin
@@ -3599,10 +3631,19 @@ módulo UEquipo
         si ic_en_marcha entonces
             r := acabada(tarea_ic)
             si r = Llamadas.SIGUE entonces
-                dormir(1)
-                devolver cierto
+                ; (AUDITORÍA 0.8.26, B2) un .EXE hecho para que tarde (cientos de
+                ; miles de lecturas): a los 10 segundos, se acaba
+                si tics() - ic_desde < 1000 entonces
+                    dormir(1)
+                    devolver cierto
+                fin
+                acabar_hija(tarea_ic)
+                r := esperar(tarea_ic)
+                r := 255
             fin
             ic_en_marcha := falso
+            ; (AUDITORÍA 0.8.26, B1) lo de MINIAT, solo si ha acabado bien
+            si r <> 0 entonces borrar(tmp_ic) fin
             lee_iconos()
             borrar(tmp_ic)
             borrar(tmp_lst)

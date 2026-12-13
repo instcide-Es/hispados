@@ -44,12 +44,20 @@ static u32 llamada(u32 n, u32 a, u32 b, u32 c)
  * Va hacia delante y no se devuelve nada (el programa dura una imagen);
  * realloc copia. Cada trozo lleva delante lo que mide. */
 static u32 fin_memoria;                 /* (ICONOS-EXE) hasta dónde se ha pedido */
+/* (AUDITORÍA 0.8.26, M1) con /ICONOS, hasta dónde puede llegar la memoria de
+ * cada archivo (0: sin tope). Un PNG dentro de un .ICO (una «bomba» de zlib)
+ * hacía pedir a stb_image cientos de megas antes de mirar el tamaño: con
+ * este tope, el malloc falla y stb_image da el archivo por malo */
+#define TOPE_ICONOS (8u * 1024 * 1024)
+static u32 tope_memoria;
 
 void *malloc(size_t n)
 {
 	u32 r, t = (n + 15) & ~15u;
 
 	if (n > 0x10000000u)
+		return NULL;
+	if (tope_memoria && (fin_memoria > tope_memoria || t + 16 > tope_memoria - fin_memoria))
 		return NULL;
 	r = llamada(17, t + 16, 0, 0);
 	if (ES_ERROR(r) || r == 0)
@@ -164,7 +172,8 @@ int strncmp(const char *a, const char *b, size_t n)
 #include "stb_image.h"
 #include "icono_pe.h"
 
-/* el trozo número k de los argumentos (separados por espacios), a d */
+/* el trozo número k de los argumentos (separados por espacios), a d. (Para
+ * /ICONOS: las dos rutas las pone Mi equipo, sin espacios) */
 static int trozo(const char *a, int k, char *d, int cabe)
 {
 	int n = 0;
@@ -199,11 +208,17 @@ unsigned char *icono_png(const unsigned char *d, unsigned int n, int *an, int *a
 	return stbi_load_from_memory(d, (int)n, an, al, &comp, 4);
 }
 
-/* leer de un archivo abierto (su manejador, en ctx) desde pos */
+/* leer de un archivo abierto (su manejador, en ctx) desde pos. (AUDITORÍA
+ * 0.8.26, B2) Como mucho LECTURAS por archivo: un .EXE hecho para que tarde
+ * pedía 160.000 lecturas (dos llamadas al sistema cada una) */
+#define LECTURAS 4096
+static u32 lecturas;
 static unsigned int lee_archivo(void *ctx, unsigned int pos, void *b, unsigned int n)
 {
 	u32 m = (u32)ctx, r, hecho = 0;
 
+	if (++lecturas > LECTURAS)
+		return 0;
 	r = llamada(19, m, pos, 0);
 	if (ES_ERROR(r) || r != pos)
 		return 0;
@@ -272,6 +287,8 @@ static int iconos(const char *lista, const char *salida)
 	for (i = 0; i < nr; i++) {
 		estado = ICP_NADA;
 		marca = fin_memoria;
+		tope_memoria = marca ? marca + TOPE_ICONOS : 0;     /* (AUDITORÍA 0.8.26, M1) */
+		lecturas = 0;                                       /* (AUDITORÍA 0.8.26, B2) */
 		m = llamada(7, (u32)rutas[i], 0, 0);
 		if (!ES_ERROR(m)) {
 			largo = llamada(13, m, 0, 0);
@@ -283,6 +300,7 @@ static int iconos(const char *lista, const char *salida)
 			}
 			llamada(9, m, 0, 0);
 		}
+		tope_memoria = 0;
 		/* lo pedido para este, se devuelve (la memoria crece hacia delante) */
 		if (marca && fin_memoria > marca) {
 			llamada(17, (u32)(0 - (fin_memoria - marca)), 0, 0);
@@ -316,14 +334,48 @@ int miniatura(void)
 			return 1;
 		return iconos(entrada, salida);
 	}
-	if (!trozo(args, 0, entrada, sizeof(entrada)) || !trozo(args, 1, salida, sizeof(salida)))
-		return 1;
-	if (trozo(args, 2, lado_t, sizeof(lado_t))) {
-		lado = 0;
-		for (i = 0; lado_t[i] >= '0' && lado_t[i] <= '9'; i++)
-			lado = lado * 10 + (lado_t[i] - '0');
-		if (lado < 8 || lado > 256)
-			lado = 64;
+	/* (AUDITORÍA 0.8.26) «ENTRADA SALIDA [LADO]», pero la ENTRADA (una imagen
+	 * del usuario) puede llevar espacios: «P.PNG OTRO.XXX .PNG» hacía
+	 * escribir la miniatura en OTRO.XXX. Se parte desde el final: el lado
+	 * (si son cifras) y la salida (la pone Mi equipo, sin espacios); lo de
+	 * delante, entero, es la entrada */
+	{
+		int f = (int)strlen(args), k, cifras;
+
+		while (f > 0 && args[f - 1] == ' ')
+			args[--f] = 0;
+		k = f;
+		while (k > 0 && args[k - 1] != ' ')
+			k--;
+		cifras = k < f;
+		for (i = (u32)k; (int)i < f; i++)
+			if (args[i] < '0' || args[i] > '9')
+				cifras = 0;
+		if (cifras) {
+			trozo(args + k, 0, lado_t, sizeof(lado_t));
+			lado = 0;
+			for (i = 0; lado_t[i] >= '0' && lado_t[i] <= '9'; i++)
+				lado = lado * 10 + (lado_t[i] - '0');
+			if (lado < 8 || lado > 256)
+				lado = 64;
+			while (k > 0 && args[k - 1] == ' ')
+				k--;
+			args[k] = 0;
+			f = k;
+		}
+		k = f;
+		while (k > 0 && args[k - 1] != ' ')
+			k--;
+		if (k == 0 || !trozo(args + k, 0, salida, sizeof(salida)))
+			return 1;
+		while (k > 0 && args[k - 1] == ' ')
+			k--;
+		args[k] = 0;
+		for (k = 0; args[k] == ' '; k++)
+			;
+		if (!args[k] || strlen(args + k) >= sizeof(entrada))
+			return 1;
+		memcpy(entrada, args + k, strlen(args + k) + 1);
 	}
 	/* el archivo, entero a la memoria */
 	m = llamada(7, (u32)entrada, 0, 0);
