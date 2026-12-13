@@ -47,7 +47,13 @@ termo_discos() {
   s0=$(cat $D/ide.img $D/sata.img $D/nvme.img | sha256sum)
   cp $Y/termo.img $Y/d.img
   mdel -i $Y/d.img@@1M ::TERMO/INFORME.TXT > /dev/null 2>&1
-  TQ_HASTA=td_informe_hecho TQ_TOPE=600 TQ_ACPI="-drive file=$D/ide.img,format=raw,if=ide,index=0 -device ahci,id=ah -drive file=$D/sata.img,format=raw,if=none,id=sa -device ide-hd,drive=sa,bus=ah.0,serial=SATA1234ABCD -drive file=$D/nvme.img,format=raw,if=none,id=nv -device nvme,drive=nv,serial=NVME5678WXYZ" \
+  # (0.8.27) el IDE va ya por DMA de bus maestro (ata.cas): sus 64 MB se leen
+  # en un par de segundos y la lectura acababa antes de que empezara la prueba
+  # de esfuerzo, así que la pausa no llegaba a verse. Para que la lectura siga
+  # en marcha cuando empieza la carga (como cuando el IDE iba en PIO, lento),
+  # QEMU le pone al IDE un tope de 8 MB/s (throttling): lo mismo con DMA que
+  # en PIO, y sin depender de lo ocupado que esté el anfitrión
+  TQ_HASTA=td_informe_hecho TQ_TOPE=600 TQ_ACPI="-drive file=$D/ide.img,format=raw,if=ide,index=0,throttling.bps-total=8388608 -device ahci,id=ah -drive file=$D/sata.img,format=raw,if=none,id=sa -device ide-hd,drive=sa,bus=ah.0,serial=SATA1234ABCD -drive file=$D/nvme.img,format=raw,if=none,id=nv -device nvme,drive=nv,serial=NVME5678WXYZ" \
     termo_qemu $Y/d.img td1 300 "-cpu Haswell" "44:sendkey 1" "46:sendkey c" "47:espera termo: carga en marcha" "60:$C" "60:o /b 0x71 91" "61:espera termo: fin de la carga a los" "72:$C" "72:o /b 0x71 50"
   s1=$(cat $D/ide.img $D/sata.img $D/nvme.img | sha256sum)
   if [ "$s0" = "$s1" ]; then ok "(DISCOS) los tres discos de dentro (IDE, SATA y NVMe), sin un solo octeto cambiado"; else ko "(DISCOS) ¡se ha escrito en un disco de dentro!"; fi
