@@ -167,6 +167,14 @@ módulo Consola
         a_la_cola(c)
     fin
 
+    ; (AUDITORÍA 0.8.26) la de la tabla de EE. UU., sin mayúsculas, de un
+    ; código; 0 fuera de la tabla (59). Antes se leía «us_normal[código yb
+    ; 0x3F]» (hasta el 63) y, con el logo, cualquier código de menos de 0x80
+    función us_letra(código: nat32): byte
+        si código >= 59 entonces devolver 0 fin
+        devolver us_normal[código]
+    fin
+
     ; la letra de una tecla, por su código (0 si no es de letra); las teclas
     ; muertas dan su número (de AGUDO a DIÉRESIS)
     función letra_de(código: nat32): nat32
@@ -304,11 +312,11 @@ módulo Consola
             bloqueo := no bloqueo
         sino si código = 0x45 entonces
             bloq_num := no bloq_num                     ; Bloq Num
-        sino si desviado y logo_abajo y código < 0x80 y us_normal[código] >= 'a' y us_normal[código] <= 'z' entonces
+        sino si desviado y logo_abajo y us_letra(código) >= 'a' y us_letra(código) <= 'z' entonces
             ; (MENÚ) el logo y una letra: Logo+E, Logo+D, Logo+R, Logo+L
             muerta := 0
             logo_usado := cierto
-            a_la_cola(TECLA_LOGO_LETRA + nat32(us_normal[código]) - 'a')
+            a_la_cola(TECLA_LOGO_LETRA + nat32(us_letra(código)) - 'a')
         sino si desviado y código = 0x53 y control y alt entonces
             a_la_cola(TECLA_TAREAS)                     ; (MENÚ) Ctrl+Alt+Supr (el del teclado numérico)
         sino si desviado y código = 0x01 y control y mayúsculas entonces
@@ -360,10 +368,10 @@ módulo Consola
             ; Ctrl+Tab y Ctrl+Mayús+Tab: las pestañas (controles-erp, 21/11)
             muerta := 0
             si mayúsculas entonces a_la_cola(TECLA_CTRL_MAYÚS_TAB) sino a_la_cola(TECLA_CTRL_TAB) fin
-        sino si alt y desviado y código <= 0x39 y us_normal[código] >= 'a' y us_normal[código] <= 'z' entonces
+        sino si alt y desviado y us_letra(código) >= 'a' y us_letra(código) <= 'z' entonces
             ; Alt+letra: los menús de las ventanas (controles-erp, 21/11)
             muerta := 0
-            a_la_cola(TECLA_ALT + nat32(us_normal[código]) - 'a')
+            a_la_cola(TECLA_ALT + nat32(us_letra(código)) - 'a')
         sino si código = 0x0F y mayúsculas entonces
             ; Mayús+Tab, para el escritorio: el control de antes (clicgest-pentium, 20/11);
             ; (TAB, 0.8.19) y en la pantalla de texto: el intérprete de órdenes
@@ -386,8 +394,8 @@ módulo Consola
             fin
             si ctrl_de_verdad entonces
                 ; Ctrl y una letra: su número de control (Ctrl+C es el 3)
-                c := us_normal[código yb 0x3F]
-                si código <= 0x39 y c >= 'a' y c <= 'z' entonces
+                c := us_letra(código)
+                si c >= 'a' y c <= 'z' entonces
                     muerta := 0
                     c := c - 0x60
                     ; Ctrl+C acaba los programas en marcha; si no hay ninguno
