@@ -513,7 +513,11 @@ API(u32) GetModuleFileNameW(HMODULE h, WCHAR *d, u32 n)
 	a_w(d, b, n);
 	return r < n ? r : n - 1;
 }
-API(HMODULE) LoadLibraryA(const char *n)
+/* (AUDITORÍA 0.8.26, [1]) LoadLibraryEx con sus banderas: las de «solo
+ * mirar» (AS_DATAFILE, _EXCLUSIVE, AS_IMAGE_RESOURCE, DONT_RESOLVE_DLL_
+ * REFERENCES) la ponen en memoria sin importar ni llamar a su entrada, para
+ * leer sus recursos (iconos, versión) sin ejecutar nada de ella */
+static HMODULE carga_lib(const char *n, u32 b)
 {
 	int f = 0;
 	Modulo *m;
@@ -521,8 +525,8 @@ API(HMODULE) LoadLibraryA(const char *n)
 		pon_error(87);
 		return 0;
 	}
-	m = mod_cargar(n, &f);
-	traza("LoadLibraryA(%s) = %x", n, m ? m->base : 0);
+	m = mod_cargar_ex(n, b, &f);
+	traza("LoadLibraryExA(%s, 0x%x) = %x", n, b, m ? m->base : 0);
 	if (!m) {
 		void diag_apunta(const char *f, ...);   /* (JUEGOS) */
 		diag_apunta("LoadLibrary(%s): %s", n, f == 1 ? "no se encuentra" : f == 4 ? "le falta una DLL" : f == 3 ? "no hay memoria" : f == 5 ? "su DllMain ha fallado" : "no es una DLL de 32 bits");
@@ -531,14 +535,25 @@ API(HMODULE) LoadLibraryA(const char *n)
 	}
 	return (HMODULE)m->base;
 }
+API(HMODULE) LoadLibraryA(const char *n) { return carga_lib(n, 0); }
 API(HMODULE) LoadLibraryW(const WCHAR *n)
 {
 	char b[200];
+	if (!n)
+		return carga_lib(0, 0);
 	de_w(b, n, sizeof b);
 	return LoadLibraryA(b);
 }
-API(HMODULE) LoadLibraryExA(const char *n, HANDLE f, u32 b) { (void)f; (void)b; return LoadLibraryA(n); }
-API(HMODULE) LoadLibraryExW(const WCHAR *n, HANDLE f, u32 b) { (void)f; (void)b; return LoadLibraryW(n); }
+API(HMODULE) LoadLibraryExA(const char *n, HANDLE f, u32 b) { (void)f; return carga_lib(n, b); }
+API(HMODULE) LoadLibraryExW(const WCHAR *n, HANDLE f, u32 b)
+{
+	char a[200];
+	(void)f;
+	if (!n)
+		return carga_lib(0, b);
+	de_w(a, n, sizeof a);
+	return carga_lib(a, b);
+}
 API(BOOL) FreeLibrary(HMODULE h)
 {
 	Modulo *m = mod_de(h);
@@ -1567,57 +1582,14 @@ API(u32) LocalSize(HGLOBAL h) { return m_tam(h); }
 API(HGLOBAL) LocalHandle(const void *p) { return (HGLOBAL)p; }
 
 /* ---- los recursos ---- */
-static int mismo_nombre(u32 rsrc, u32 e, const char *n)
-{
-	u16 *s = (u16 *)(rsrc + (e & 0x7FFFFFFF));
-	u32 k;
-	for (k = 0; k < s[0]; k++)
-		if (!n[k] || mayus(s[1 + k]) != mayus(n[k]))
-			return 0;
-	return n[k] == 0;
-}
-static u32 rs_busca(u32 rsrc, u32 dir, const char *n)
-{
-	u16 nn = *(u16 *)(dir + 12), ni = *(u16 *)(dir + 14);
-	u32 *e = (u32 *)(dir + 16), k;
-	if ((u32)n < 0x10000) {
-		for (k = nn; k < (u32)nn + ni; k++)
-			if (e[k * 2] == (u32)n)
-				return e[k * 2 + 1];
-		return 0;
-	}
-	if (n[0] == '#') {
-		u32 v = 0;
-		const char *p = n + 1;
-		while (*p >= '0' && *p <= '9')
-			v = v * 10 + *p++ - '0';
-		return rs_busca(rsrc, dir, (const char *)v);
-	}
-	for (k = 0; k < nn; k++)
-		if ((e[k * 2] & 0x80000000) && mismo_nombre(rsrc, e[k * 2], n))
-			return e[k * 2 + 1];
-	return 0;
-}
-/* el recurso (tipo, nombre) del módulo: su ficha de datos (o 0) */
+/* el recurso (tipo, nombre) del módulo: su ficha de datos (o 0). (AUDITORÍA
+ * 0.8.26, [2]) La busca repack.c (rs_busca_ficha), con todo acotado a la
+ * sección; el idioma, el primero que haya */
+u32 rs_busca_ficha(Modulo *m, const void *tipo, const void *nombre, u16 idioma, int ancho, u32 *error);
 u32 recurso_ficha(Modulo *m, const char *tipo, const char *nombre)
 {
-	u32 e, d;
-	if (!m || !m->rsrc)
-		return 0;
-	e = rs_busca(m->rsrc, m->rsrc, tipo);
-	if (!(e & 0x80000000))
-		return 0;
-	e = rs_busca(m->rsrc, m->rsrc + (e & 0x7FFFFFFF), nombre);
-	if (!(e & 0x80000000))
-		return 0;
-	/* el idioma: el primero */
-	d = m->rsrc + (e & 0x7FFFFFFF);
-	if (*(u16 *)(d + 12) + *(u16 *)(d + 14) == 0)
-		return 0;
-	e = *(u32 *)(d + 16 + 4);
-	if (e & 0x80000000)
-		return 0;
-	return m->rsrc + e;
+	u32 error;
+	return rs_busca_ficha(m, tipo, nombre, 0, 0, &error);
 }
 void *recurso(HMODULE h, const char *tipo, const char *nombre, u32 *tam)
 {

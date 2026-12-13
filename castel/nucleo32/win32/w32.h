@@ -180,15 +180,28 @@ typedef struct Modulo {
 	int es_exe, refs, iniciada;
 	int sin_hilos;          /* (JUEGOS) DisableThreadLibraryCalls: sin DllMain de los hilos */
 	u32 rsrc, rsrc_tam;
+	/* (AUDITORÍA 0.8.26, [1]) cargada con LoadLibraryEx solo para mirarla:
+	 * 1 sin resolver (DONT_RESOLVE_DLL_REFERENCES: reubicada, sin importar ni
+	 * DllMain), 2 de datos (AS_DATAFILE, AS_IMAGE_RESOURCE: tampoco reubicada;
+	 * GetProcAddress no da nada); 0 la normal */
+	int solo_ver;
+	/* ([6]) las DLL que ha cargado al importar (una cuenta de cada una): se
+	 * sueltan con ella */
+	struct Modulo **deps;
+	u32 ndeps;
+	int imagen_fija;        /* ([6]) su DllMain falló: la imagen no se quita de la memoria */
 	struct Modulo *sig;
 } Modulo;
 extern Modulo *modulos, *mod_exe;
 Modulo *mod_cargar(const char *nombre, int *falta);
+Modulo *mod_cargar_ex(const char *nombre, u32 banderas, int *falta);   /* (0.8.28) las de LoadLibraryEx */
 Modulo *mod_de(HANDLE h);
 Modulo *mod_por_nombre(const char *nombre);
 void *mod_funcion(Modulo *m, const char *nombre);
 void mod_soltar(Modulo *m);
 void mods_acabar(void);
+u32 mods_toma(Modulo ***v);           /* (0.8.28) las de ahora, con una cuenta más */
+void mods_suelta(Modulo **v, u32 n);
 extern char ruta_exe[160], carpeta_w32[128];
 
 /* kernel32.c */
