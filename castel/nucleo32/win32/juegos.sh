@@ -41,6 +41,7 @@ hacer hilos
 hacer seh
 hacer reg -i $REG
 hacer crt
+hacer grande   # (0.8.29, ARCHIVOS GRANDES) más de 2 GB: castel/pruebas_grandes.sh
 hacer juegov -l build/DDRAW.DLL -l build/DINPUT.DLL
 hacer redudp -i $RED
 hacer sonj -l build/DSOUND.DLL

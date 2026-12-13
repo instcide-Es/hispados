@@ -308,6 +308,10 @@
 #      FALSE), 400 HANDLE a la vez, la extracción con DLL de mentira y, si se han bajado
 #      (fetch_repack.sh, fetch_inno.sh), con la unarc.dll de verdad y con un instalador
 #      de Inno compilado DENTRO (ISCC.EXE) que extrae con ISDone.
+#  82. (ARCHIVOS GRANDES, SOLO=grandes; larga, solo así o con GRANDES=1) Más de 2 GB
+#      desde un programa de Windows (pruebas_grandes.sh): GRANDE.EXE (KERNEL32 y MSVCRT
+#      con un archivo de 2,6 GB) en el disco, en un CD del IDE y en uno de SATA, y la
+#      unarc.dll de verdad con un .arc de 2,7 GB desde el CD y desde el disco.
 #  47. (ICONOS, SOLO=iconos) Los iconos del tapiz (pruebas_iconos.sh): 30 a 1024 x 600 y
 #      a 800 x 600, ninguno en la barra ni en el dock (mira_iconos.py); organizar por
 #      nombre, tipo, tamaño y fecha; arrastrar; la cuadrícula, la automática, el teclado,
@@ -756,6 +760,7 @@ PY
 . $AQUI/pruebas_iconos.sh          # (ICONOS) la parte 47, como parte_iconos
 . $AQUI/pruebas_iconosexe.sh       # (ICONOS-EXE) la parte 80, como parte_iconosexe
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
+. $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
 . $AQUI/pruebas_touchpad.sh        # (TOUCHPAD) la parte 50, como parte_touchpad
 . $AQUI/pruebas_sdhci.sh           # (SDHCI) la parte 53, como parte_sdhci
@@ -805,7 +810,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -7587,6 +7592,8 @@ if parte08 iconos; then parte_iconos; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 iconosexe; then parte_iconosexe; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los iconos de los programas)"; fi
 # ------------------------- 81. (REPACK) los instaladores «repack»: Inno + ISDone + unarc.dll (pruebas_repack.sh)
 if parte08 repack; then parte_repack; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los instaladores «repack»)"; fi
+# ------------------------- 82. (ARCHIVOS GRANDES) más de 2 GB desde Windows, del disco y del CD (pruebas_grandes.sh; larga: solo SOLO=grandes)
+if parte08 grandes; then parte_grandes; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los archivos grandes)"; fi
 if parte08 compat; then parte_compat; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el Asistente de compatibilidad)"; fi   # (COMPAT) la 49
 # ------------------------- 50. (TOUCHPAD) el touchpad (pruebas_touchpad.sh)
 if parte08 touchpad; then parte_touchpad; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el touchpad)"; fi
