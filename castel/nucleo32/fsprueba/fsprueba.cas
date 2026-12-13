@@ -381,6 +381,11 @@ módulo FsPrueba
             si es_ntfs entonces r := NtfsEsc.escribe(14, número(ruta2), buf, 1) sino r := Exfat.escribe(14, número(ruta2), buf, 1) fin
             cierra(14)
             imprimir1("hueco: %X\n", r)
+        sino si empieza_por(q, "nuevo:") entonces
+            ; (AUDITORÍA 0.8.26, B4) el modo 4: crear solo si no está (si no, YA_EXISTE, sin tocarlo)
+            m := abre(q + 6, 4, 14, tam, carpeta, atr)
+            si no es_error(m) entonces cierra(14) fin
+            imprimir2("nuevo %s: %X\n", nat32(q + 6), m)
         sino si empieza_por(q, "corta:") entonces
             parte_igual(q + 6)
             m := abre(ruta, PARA_ESCRIBIR, 14, tam, carpeta, atr)

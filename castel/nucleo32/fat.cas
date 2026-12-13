@@ -46,6 +46,11 @@ módulo Fat
     público constante PARA_ESCRIBIR = 1              ; uno que ya está, para leer y escribir
     público constante PARA_CREAR = 2                 ; nuevo (si ya estaba, se queda vacío), para escribir
     público constante PARA_AÑADIR = 3                ; para escribir al final (si no estaba, se crea)
+    ; (AUDITORÍA 0.8.26, B4) nuevo de verdad: si ya hay algo con ese nombre,
+    ; YA_EXISTE (sin tocarlo). Se mira y se crea con el cerrojo tomado: el
+    ; CREATE_NEW de Windows miraba antes (entrada_de) y abría con PARA_CREAR,
+    ; que vacía lo que otro hubiera hecho entre medias
+    público constante PARA_NUEVO = 4
 
     ; ---- desde dónde se mueve la posición ----
     público constante DESDE_INICIO = 0
@@ -1521,12 +1526,14 @@ módulo Fat
         a.cambiado := falso
         r := camina(ruta, d, nombre, n)
         si r = ES_RAÍZ entonces
+            si modo = PARA_NUEVO entonces devolver YA_EXISTE fin
             si modo <> PARA_LEER entonces devolver ES_CARPETA fin
             pon_raíz(a)
             devolver 0
         fin
         si r <> 0 entonces devolver r fin
         si busca_en(d, nombre, n, h) entonces
+            si modo = PARA_NUEVO entonces devolver YA_EXISTE fin
             si modo = PARA_LEER entonces
                 si está_abierto(h.sector, h.despl, cierto) entonces devolver EN_USO fin
                 entra(a, h)
@@ -1558,13 +1565,13 @@ módulo Fat
         devolver 0
     fin
 
-    ; abre un archivo o una carpeta, de ese modo (PARA_LEER, PARA_ESCRIBIR, PARA_CREAR o
-    ; PARA_AÑADIR): da su manejador, o un error (NO_HAY...)
+    ; abre un archivo o una carpeta, de ese modo (PARA_LEER, PARA_ESCRIBIR, PARA_CREAR,
+    ; PARA_AÑADIR o PARA_NUEVO): da su manejador, o un error (NO_HAY, YA_EXISTE...)
     público función abrir_archivo(v: nat32, ruta: puntero a byte, modo: nat32): nat32
         variable i, r: nat32
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
-        si modo > PARA_AÑADIR entonces devolver MAL fin
+        si modo > PARA_NUEVO entonces devolver MAL fin
         si volúmenes[v].iso entonces devolver abre_en_iso(v, ruta, modo) fin    ; (CD)
         si volúmenes[v].ext <> 0 entonces devolver abre_en_ext(v, ruta, modo) fin    ; (NTFS-EXFAT)
         ; sin permiso para escribir en el disco (ata.cas), todo es de solo lectura

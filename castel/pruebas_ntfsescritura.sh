@@ -60,7 +60,7 @@ ntfs a.img 'info' 'pon:\Canción de cuna para dormir a los niños.txt=nuevo.bin'
   'añade:\Año nuevo.txt=nuevo.bin' 'borra:\grande.bin' 'ren:\Año nuevo.txt=\Documentos\Año viejo, con un nombre muy largo de verdad.txt' \
   'ren:\pequeño.txt=\PEQUEÑO.TXT' 'ren:\Carpeta nueva=\Documentos\Carpeta movida' 'corta:\Documentos\Carpeta movida\otro.bin=1000' \
   'hueco:\Documentos\Carpeta movida\otro.bin=50000' 'md:\borrame' 'rd:\borrame' 'rd:\Documentos' 'atr:\PEQUEÑO.TXT=1' 'borra:\PEQUEÑO.TXT' \
-  'escribe:\Comprimidos\texto.txt' 'pon:\Tres megas.bin=tres.bin' 'pon:\NOMBRE.TXT=corto.txt' 'pon:\con:dos puntos.txt=corto.txt' 'pon:\CON=corto.txt' \
+  'escribe:\Comprimidos\texto.txt' 'pon:\Tres megas.bin=tres.bin' 'nuevo:\Tres megas.bin' 'nuevo:\Recién hecho.txt' 'nuevo:\Recién hecho.txt' 'pon:\NOMBRE.TXT=corto.txt' 'pon:\con:dos puntos.txt=corto.txt' 'pon:\CON=corto.txt' \
   'borra:\Enlaces\otro nombre más largo todavía para el mismo archivo 05.txt' \
   'ren:\Enlaces\otro nombre más largo todavía para el mismo archivo 07.txt=\Enlace movido.txt' \
   'añade:\Enlaces\original con un nombre bastante largo.txt=nuevo.bin' 'añade:\partido.bin=nuevo.bin' 'hueco:\disperso.bin=3000000' 'info' > $S
@@ -70,6 +70,8 @@ mira "NTFS de 4 K, escribir (en Linux): crear con nombres largos con ñ y acento
   "^pon .Tres megas.bin: 3000000 octetos$" "^pon .NOMBRE.TXT: 6 octetos$" "^pon .con:dos puntos.txt: error FFFFFFF3$" "^pon .CON: error FFFFFFF3$" \
   "^borra .Enlaces.otro nombre más largo todavía para el mismo archivo 05.txt: 0 motivo 0$" "^ren .Enlaces.otro nombre más largo todavía para el mismo archivo 07.txt .Enlace movido.txt: 0$" \
   "^pon .partido.bin: 300000 octetos$"
+mira "(auditoría 0.8.26, B4) NTFS, el modo 4 (crear solo si no está): con uno que ya está, YA_EXISTE (y el juez lo ve entero); uno nuevo, se crea; otra vez, YA_EXISTE" \
+  "^nuevo .Tres megas.bin: FFFFFFF7$" "^nuevo .Recién hecho.txt: 0$" "^nuevo .Recién hecho.txt: FFFFFFF7$"
 if $J $X/a.img > $X/a.juez 2>&1; then
   if grep -q "^A .Documentos.Año viejo, con un nombre muy largo de verdad.txt|300021|$c2$" $X/a.img.juez.mira && grep -q "^A .Canción de cuna para dormir a los niños.txt|300000|$c1$" $X/a.img.juez.mira \
      && grep -q "^A .Documentos.Carpeta movida.otro.bin|50001|$c3$" $X/a.img.juez.mira && grep -q "^A .Tres megas.bin|3000000|$c4$" $X/a.img.juez.mira \

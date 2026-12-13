@@ -37,6 +37,7 @@ módulo Llamadas
     público constante PARA_ESCRIBIR = 1         ; uno que ya está, para leer y escribir
     público constante PARA_CREAR = 2            ; nuevo (si ya estaba, se queda vacío), para escribir
     público constante PARA_AÑADIR = 3           ; para escribir al final (si no estaba, se crea)
+    público constante PARA_NUEVO = 4            ; (0.8.28) nuevo; si ya hay algo con ese nombre, YA_EXISTE
 
     ; ---- desde dónde se mueve la posición: mover(m, cuánto, ...) ----
     público constante DESDE_INICIO = 0

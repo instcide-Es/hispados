@@ -154,6 +154,16 @@ módulo UEspia
         abre("leer USUARIOS.TXT", abrir("\\HISPA\\USUARIOS.TXT"))
         abre("leer AZAR.SEM", abrir("\\HISPA\\AZAR.SEM"))
         abre("escribir en su carpeta", crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\MIO.TXT"))
+        ; (AUDITORÍA 0.8.26, B4) el modo 4 de la 7: crear solo si no está (el
+        ; CREATE_NEW de Windows), mirado y creado de una vez; el que ya está, ni
+        ; se abre ni se vacía
+        i := crear("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\NUEVO4.TXT")
+        si no es_error(i) entonces
+            escribir_archivo(i, "dato", 4)
+            cerrar(i)
+        fin
+        abre("crear solo si no está (modo 4), uno que ya está", sc(7, nat32("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\NUEVO4.TXT"), 4, 0))
+        abre("crear solo si no está (modo 4), uno nuevo", sc(7, nat32("\\USUARIOS\\BIBLIOTE\\DOCUMENT\\OTRO4.TXT"), 4, 0))
         abre("leer el diagnóstico del Wi-Fi (WIFI.LOG)", abrir("\\HISPA\\WIFI.LOG"))
         ; ((DISCOS, 0.8.16) un sector de dentro del volumen: los de las
         ; tablas de particiones y el primero de cada una sí se leen)
@@ -307,6 +317,11 @@ mira "Biblioteca no lee ni ve la carpeta de Ana, ni escribe en ella, ni borra ni
   "^espia: leer el secreto de Ana: no (acceso denegado" "^espia: ver la carpeta de Ana: no (acceso denegado" "^espia: escribir en la carpeta de Ana: no (acceso denegado" \
   "^espia: borrar el secreto de Ana: no (acceso denegado" "^espia: llevarse el secreto de Ana: no (acceso denegado" "^espia: hacer una carpeta en .USUARIOS: no (acceso denegado" \
   "^espia: lanzar un programa de la carpeta de Ana: no (acceso denegado" "^espia: escribir en su carpeta: SE PUEDE$"
+mira "(auditoría 0.8.26, B4) la 7 con el modo 4 (crear solo si no está): el que ya está, no (ya existe) y no se vacía; uno nuevo, sí" \
+  "^espia: crear solo si no está (modo 4), uno que ya está: no (" "^espia: crear solo si no está (modo 4), uno nuevo: SE PUEDE$"
+if saca $X/s2.img USUARIOS/BIBLIOTE/DOCUMENT/NUEVO4.TXT $X/n4.txt && [ "$(cat $X/n4.txt)" = dato ] && grep -q '^espia: crear solo si no está (modo 4), uno que ya está: no (.*[Yy]a ' $X/t2.txt; then
+  ok "(auditoría 0.8.26, B4) y desde fuera: NUEVO4.TXT sigue con lo suyo («dato»); el error, «ya existe»"
+else ko "(auditoría 0.8.26, B4) NUEVO4.TXT: «$(cat $X/n4.txt 2> /dev/null)» (dato); $(grep 'modo 4' $X/t2.txt | head -2 | tr '\n' ' ')"; fi
 # (auditoría 02/12/2026, BAJO) la 170 (los atributos): antes, solo se le negaba a la visita
 mira "ni sabe si existe un archivo en la carpeta de Ana, ni sus atributos (la 170): acceso denegado" "^espia: los atributos del secreto de Ana (la 170): no (acceso denegado"
 mira "ni lee USUARIOS.TXT ni AZAR.SEM, ni el disco en crudo, ni pone la hora, ni el modo administrador, ni las llamadas de USUARIOS.BIN, SSHD y ARGON2.BIN" \

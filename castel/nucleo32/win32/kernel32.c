@@ -636,9 +636,15 @@ API(BOOL) GetVersionExW(u32 *v) { return version_ex((u8 *)v, 1); }
  * del sistema, de todos: otro usuario podía cambiar a mitad el is-XXXXX.tmp
  * de un instalador de Inno. Sin carpeta del usuario, la raíz, como antes.
  * Con la barra al final si «barra» */
+/* (AUDITORÍA 0.8.26, B4) si no se puede hacer su TEMP (el disco lleno, de
+ * solo lectura...), su carpeta misma (también solo suya) y no la raíz, que
+ * es de todos; y se apunta en WIN32.LOG, una vez. Solo sin carpeta del
+ * usuario (sin cuentas: todo es de todos), la raíz */
 extern char carpeta_usuario[128];
 void carpeta_temp(char *d, u32 cabe, int barra)
 {
+	static int avisado;
+	void diag_apunta(const char *f, ...);
 	Entrada e;
 	if (carpeta_usuario[0]) {
 		char c4[160];
@@ -652,6 +658,14 @@ void carpeta_temp(char *d, u32 cabe, int barra)
 				fmt(d, cabe, "%sTEMP\\", carpeta_usuario);
 			return;
 		}
+		if (!avisado) {
+			avisado = 1;
+			diag_apunta("TEMP: no se ha podido hacer %s; los temporales van a %s", d, carpeta_usuario);
+		}
+		copia_n(d, carpeta_usuario, cabe);
+		if (!barra && strlen(d) > 3 && d[strlen(d) - 1] == '\\')
+			d[strlen(d) - 1] = 0;
+		return;
 	}
 	fmt(d, cabe, "%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C');
 }

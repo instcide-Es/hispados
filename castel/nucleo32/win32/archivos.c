@@ -74,8 +74,11 @@ API(HANDLE) CreateFileA(const char *n, u32 acceso, u32 comp, void *seg, u32 como
 	}
 	switch (como) {
 	case 1:                                    /* CREATE_NEW */
+		/* (AUDITORÍA 0.8.26, B4) el modo 4 del núcleo: crear solo si no está,
+		 * mirado y creado de una vez. Antes se miraba aquí (entrada_de) y se
+		 * abría con el 2, que vacía lo que otro hubiera hecho entre medias */
 		if (existe) { pon_error(80); return INVALID_HANDLE_VALUE; }
-		modo = 2;
+		modo = 4;
 		break;
 	case 2: modo = 2; break;                   /* CREATE_ALWAYS */
 	case 3:                                    /* OPEN_EXISTING */
@@ -96,7 +99,7 @@ API(HANDLE) CreateFileA(const char *n, u32 acceso, u32 comp, void *seg, u32 como
 	m = sys_abrir(c, modo);
 	traza("CreateFileA(%s, %x, %u) = %x", n, acceso, como, m);
 	if (ES_ERROR(m)) {
-		pon_error(error_de(m));
+		pon_error(como == 1 && m == E_YA_EXISTE ? 80 : error_de(m));   /* ERROR_FILE_EXISTS */
 		return INVALID_HANDLE_VALUE;
 	}
 	h = nuevo_obj(O_ARCHIVO);

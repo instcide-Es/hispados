@@ -58,6 +58,7 @@ módulo Exfat
     constante PARA_ESCRIBIR = 1
     constante PARA_CREAR = 2
     constante PARA_AÑADIR = 3
+    constante PARA_NUEVO = 4                    ; (AUDITORÍA 0.8.26, B4) si ya está, YA_EXISTE
     constante SOLO_LECTURA = 0x01
     constante CARPETA = 0x10
     constante ARCHIVAR = 0x20
@@ -1394,6 +1395,7 @@ módulo Exfat
         si r <> 0 entonces devolver r fin
         si n = 0 entonces
             ; la raíz
+            si modo = PARA_NUEVO entonces devolver YA_EXISTE fin
             si modo <> PARA_LEER entonces devolver ES_CARPETA fin
             llenar(puntero(dirección(fichas[i])), tamaño(Ficha), 0)
             fichas[i].vol := v
@@ -1408,6 +1410,7 @@ módulo Exfat
             devolver 0
         fin
         si busca_en(v, d, nombre, n, 2 + (n + 14) div 15) entonces
+            si modo = PARA_NUEVO entonces devolver YA_EXISTE fin
             si modo = PARA_LEER entonces
                 si abierto_en(v, d, h_pos, cierto) entonces devolver EN_USO fin
                 llena_ficha(i, v, d)

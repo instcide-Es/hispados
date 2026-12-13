@@ -14,7 +14,8 @@
 ;    6  leer una tecla (EBX = 0: la espera; 1: solo si la hay) -> la letra, o 0
 ;    7  abrir el archivo o la carpeta de nombre EBX, del modo ECX (0: leer;
 ;       1: leer y escribir; 2: crearlo, o dejarlo vacío; 3: escribir al
-;       final, creándolo si no está)                 -> su manejador
+;       final, creándolo si no está; 4: crearlo solo si no está, si no
+;       YA_EXISTE, mirado y creado de una vez)         -> su manejador
 ;    8  leer del archivo EBX, a ECX, hasta EDX octetos -> los leídos (0: el final)
 ;    9  cerrar el archivo EBX
 ;   10  lanzar el programa de nombre EBX, con los argumentos ECX (un texto, o 0)
