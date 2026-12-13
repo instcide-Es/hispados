@@ -60,6 +60,7 @@ void a437(char *d, const char *s, u32 cabe) { u32 k; for (k = 0; s[k] && k + 1 <
 u32 sys_abrir(const char *n, u32 m) { (void)n; (void)m; ico_pos = 0; return 3; }
 u32 sys_largo(u32 m) { (void)m; return ico_tam; }
 u32 sys_mover(u32 m, i32 c, u32 o) { (void)m; (void)o; ico_pos = (u32)c; return ico_pos; }
+u32 sys_mover_a(u32 m, u32 pos) { (void)m; ico_pos = pos; return ico_pos; }   /* (0.8.29) */
 u32 sys_leer(u32 m, void *d, u32 n) { (void)m; if (ico_pos > ico_tam) return 0; if (n > ico_tam - ico_pos) n = ico_tam - ico_pos; memcpy(d, ico + ico_pos, n); ico_pos += n; return n; }
 void sys_cerrar(u32 m) { (void)m; }
 static u32 icono_leido;
