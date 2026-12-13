@@ -195,7 +195,7 @@ módulo UFalso
 fin UFalso.
 CAS
 if python3 -I $AQUI/ccastel.py $X/ufalso.cas -o $X/ufalso.asm -I $AQUI/nucleo32 > $X/ufalso.txt 2>&1 && nasm -f bin $X/ufalso.asm -o $X/FALSO.BIN >> $X/ufalso.txt 2>&1; then
-  cp $X/s.img $X/a1.img && rm -f $X/usb.img && mkfs.fat -F 32 -s 1 -n PEGA -C $X/usb.img 65536 > /dev/null \
+  cp $X/s.img $X/a1.img && mcopy -o -i $X/a1.img $X/MINIAT.BIN :: && rm -f $X/usb.img && mkfs.fat -F 32 -s 1 -n PEGA -C $X/usb.img 65536 > /dev/null \
     && mcopy -i $X/usb.img $X/FALSO.BIN ::MINIAT.BIN && mcopy -i $X/usb.img $E/DIANA.ICO ::DIANA.ICO || ko "(auditoría 0.8.26, A1) no se ha podido hacer el disco de pega"
   CAPTURAS=$G ESCRIBE=1 DISCO=$X/a1.img SATA=$X/usb.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
     ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 8" ":captura ia1" > $X/a1.sal 2>&1
@@ -223,7 +223,7 @@ n = 6
 cab = struct.pack("<HHH", 0, 1, n) + b"".join(struct.pack("<BBBBHHII", 0, 0, 0, 0, 1, 32, len(p), 6 + 16 * n) for _ in range(n))
 open(sys.argv[1], "wb").write(cab + p)
 PY
-cp $X/s.img $X/b1.img && mmd -i $X/b1.img ::BOMBA && mcopy -i $X/b1.img $X/BOMBA.ICO $E/DIANA.ICO ::BOMBA/ || ko "(auditoría 0.8.26, M1) no se ha podido hacer el disco de la bomba"
+cp $X/s.img $X/b1.img && mcopy -o -i $X/b1.img $X/MINIAT.BIN :: && mmd -i $X/b1.img ::BOMBA && mcopy -i $X/b1.img $X/BOMBA.ICO $E/DIANA.ICO ::BOMBA/ || ko "(auditoría 0.8.26, M1) no se ha podido hacer el disco de la bomba"
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/b1.img ARRANQUE=escritorio MODULOS= MEMORIA=64 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
   ":tecla f4" ":escribe C:\\BOMBA" ":tecla ret" ":pausa 15" > $X/b1.sal 2>&1
 S=$X/b1.sal
