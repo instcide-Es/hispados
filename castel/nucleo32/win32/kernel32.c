@@ -1338,6 +1338,25 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 			copia_n(c2, c3, sizeof c2);
 		}
 	}
+	/* (AUDITORÍA 0.8.26, [5]) los HANDLE, antes de lanzarlo: con la tabla
+	 * llena, nuevo_obj da 0 y se escribía en obj(0), nulo */
+	{
+		HANDLE hh = 0;
+		h = nuevo_obj(O_PROCESO);
+		if (h && pi && !(hh = nuevo_obj(O_HILO_FUERA))) {
+			obj(h)->tipo = 0;
+			h = 0;
+		}
+		if (!h) {
+			void proceso_ficha_quita(u32 f);
+			if (ficha)
+				proceso_ficha_quita(ficha);
+			pon_error(8);
+			return FALSE;
+		}
+		if (pi)
+			pi->hilo = hh;
+	}
 	antes[0] = 0;
 	if (dir) {
 		char d[200];
@@ -1353,15 +1372,17 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 	if (ES_ERROR(t)) {
 		void proceso_ficha_quita(u32 f);
 		proceso_ficha_quita(ficha);
+		obj(h)->tipo = 0;
+		if (pi && obj(pi->hilo))
+			obj(pi->hilo)->tipo = 0;
 		pon_error(error_de(t));
 		return FALSE;
 	}
-	h = nuevo_obj(O_PROCESO);
 	obj(h)->a = t;
 	if (pi) {
-		HANDLE proceso_hilo_de(u32 pid, u32 ficha);
 		pi->proc = h;
-		pi->hilo = proceso_hilo_de(t, ficha);   /* (HL-ANTOLOGÍA) su hilo principal */
+		obj(pi->hilo)->a = t;           /* (HL-ANTOLOGÍA) su hilo principal (proceso_hilo_de) */
+		obj(pi->hilo)->b = ficha;
 		pi->pid = t;
 		pi->tid = t;
 	} else if (ficha) {
@@ -1401,10 +1422,37 @@ API(u32) WinExec(const char *l, u32 v)
 	return 33;
 }
 API(HANDLE) OpenProcess(u32 a, BOOL h, u32 id) { (void)a; (void)h; (void)id; pon_error(5); return 0; }
-API(BOOL) DuplicateHandle(HANDLE p1, HANDLE h, HANDLE p2, HANDLE *d, u32 a, BOOL her, u32 o)
+/* (AUDITORÍA 0.8.26, [3]) Antes hacía *d = h sin más: cerrar el duplicado
+ * cerraba el original (y su número se daba luego a otro archivo), sin mirar
+ * d nulo ni DUPLICATE_CLOSE_SOURCE. Ahora el duplicado es el mismo número
+ * con una cuenta más (Obj.dups): CloseHandle cierra de verdad con la
+ * última. Las seudo (GetCurrentProcess, GetCurrentThread) y la consola, tal
+ * cual. Con DUPLICATE_CLOSE_SOURCE (1) se cierra el de origen */
+BOOL WINAPI CloseHandle(HANDLE h);
+API(BOOL) DuplicateHandle(HANDLE p1, HANDLE h, HANDLE p2, HANDLE *d, u32 a, BOOL her, u32 op)
 {
-	(void)p1; (void)p2; (void)a; (void)her; (void)o;
-	*d = h;
+	Obj *o = obj(h);
+	(void)p1; (void)p2; (void)a; (void)her;
+	if (h == (HANDLE)-1 || h == (HANDLE)-2 || (o && (u32)h < 0x100C) || (o && (u32)h >= 0xFFFFFFF4u)) {
+		if (d)
+			*d = h;
+		return TRUE;
+	}
+	if (!o) {
+		pon_error(6);
+		return FALSE;
+	}
+	if (op & 1) {               /* DUPLICATE_CLOSE_SOURCE: el de origen se va y el nuevo es él */
+		if (d)
+			*d = h;
+		else
+			CloseHandle(h);
+		return TRUE;
+	}
+	if (d) {
+		o->dups++;
+		*d = h;
+	}
 	return TRUE;
 }
 

@@ -15,9 +15,9 @@ RAIZ=$(readlink -f "$W/../../..")
 O=$(readlink -f "${1:?uso: prueba.sh CARPETA [ARNÉS...]}")
 shift
 mkdir -p "$O"
-ARNESES=${*:-ver lnk uni sa ttc il carga rs tv}
+ARNESES=${*:-ver lnk uni sa ttc il carga rs tv hnd}
 export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1
-CF="-m32 -g -O1 -fno-builtin -fno-strict-aliasing -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -w -I$W -I$RAIZ/w32/dx -I$RAIZ/w32"
+CF="-m32 -g -O1 -fno-builtin -fno-strict-aliasing -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -w -I$W -I$RAIZ/w32/dx -I$RAIZ/w32 -I$O"
 LF="-Wl,--unresolved-symbols=ignore-all"
 n=0 m=0
 for a in $ARNESES; do
@@ -31,8 +31,14 @@ import rcmini
 open(sys.argv[2], 'wb').write(rcmini.version('1.2.3.4', 'Prueba', 'Producto'))
 " "$RAIZ/tools" "$O/v.bin" && args=("$O/v.bin") ;;
     ttc) python3 -I "$RAIZ/tests/juegos/haz_ttf.py" "$O/PRUEBA.TTF" && args=("$O/PRUEBA.TTF") ;;
+    hnd) python3 -I "$W/hazdatos.py" "$O/datos.h" ;;     # (0.8.28: kernel32.c lo incluye)
   esac
-  if ! gcc $CF "$AQUI/$a.c" -o "$O/$a" $LF > "$O/$a.gcc" 2>&1; then
+  # (0.8.28) los que llevan otro archivo de C entero aparte (que no cabe con
+  # el suyo en una sola unidad): se compila solo y se enlaza
+  objs=()
+  : > "$O/$a.gcc"
+  case $a in hnd) gcc $CF -c "$W/kernel32.c" -o "$O/$a-k32.o" >> "$O/$a.gcc" 2>&1 && objs=("$O/$a-k32.o") ;; esac
+  if ! gcc $CF "$AQUI/$a.c" "${objs[@]}" -o "$O/$a" $LF -Wl,--allow-multiple-definition >> "$O/$a.gcc" 2>&1; then
     echo "MAL $a: no compila: $(grep -m 3 -i error "$O/$a.gcc" | tr '\n' ' ')"
     m=$((m + 1))
     continue

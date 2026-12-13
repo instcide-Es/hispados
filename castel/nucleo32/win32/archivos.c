@@ -27,12 +27,26 @@ void prepara_objs(void)
 	objs_(1).tipo = O_CONSOLA_SAL;
 	objs_(2).tipo = O_CONSOLA_SAL;
 }
+/* (AUDITORÍA 0.8.26, [4]) el fd de un archivo que comparte otro (SetStdHandle):
+ * 1 si es el último (hay que cerrarlo), 0 si lo sigue usando el otro */
+int obj_suelta_fd(Obj *o)
+{
+	u32 *u = o->usos;
+	o->usos = 0;
+	if (!u)
+		return 1;
+	if (--*u > 0)
+		return 0;
+	m_soltar(u);
+	return 1;
+}
 void cerrar_todo(void)
 {
 	int i;
 	for (i = 3; i < MAX_OBJ; i++)
 		if (objs_(i).tipo == O_ARCHIVO || objs_(i).tipo == O_BUSQUEDA) {
-			sys_cerrar(objs_(i).fd);
+			if (objs_(i).fd != 0xFFFFFFFF && obj_suelta_fd(&objs_(i)))
+				sys_cerrar(objs_(i).fd);
 			objs_(i).tipo = 0;
 		}
 }
@@ -130,7 +144,11 @@ API(BOOL) CloseHandle(HANDLE h)
 	}
 	if ((u32)h < 0x100C)
 		return TRUE;          /* (la consola) */
-	if ((o->tipo == O_ARCHIVO || o->tipo == O_BUSQUEDA) && o->fd != 0xFFFFFFFF)
+	if (o->dups) {            /* (AUDITORÍA 0.8.26, [3]) un duplicado: sigue abierto */
+		o->dups--;
+		return TRUE;
+	}
+	if ((o->tipo == O_ARCHIVO || o->tipo == O_BUSQUEDA) && o->fd != 0xFFFFFFFF && obj_suelta_fd(o))
 		sys_cerrar(o->fd);
 	if (o->tipo == O_MAPA && !mapa_otro_usa(o))     /* (HL) con nombre, el último */
 		m_soltar(o->f);
@@ -290,14 +308,45 @@ API(HANDLE) GetStdHandle(u32 n)
 	pon_error(6);
 	return INVALID_HANDLE_VALUE;
 }
+/* (AUDITORÍA 0.8.26, [4]) antes se copiaba el objeto tal cual: al cerrar el
+ * original (CloseHandle), la entrada o la salida se quedaba con su fd ya
+ * cerrado (y luego, con el de otro archivo que tomase ese número). Ahora
+ * los dos comparten el fd con una cuenta de usos (y la ruta, copiada) */
 API(BOOL) SetStdHandle(u32 n, HANDLE h)
 {
-	Obj *o = obj(h);
+	Obj *o = obj(h), *s, nuevo;
 	int i = n == (u32)-10 ? 0 : n == (u32)-11 ? 1 : n == (u32)-12 ? 2 : -1;
-	if (i < 0 || !o)
+	if (i < 0 || !o) {
+		pon_error(6);
 		return FALSE;
-	objs_(i) = *o;
-	objs_(i).ruta = 0;          /* (REPACK) la ruta es del otro: no se suelta dos veces */
+	}
+	s = &objs_(i);
+	if (o == s)
+		return TRUE;
+	nuevo = *o;
+	nuevo.dups = 0;
+	nuevo.ruta = 0;
+	if (o->tipo == O_ARCHIVO && o->fd != 0xFFFFFFFF) {
+		if (!o->usos) {
+			o->usos = m_pedir(sizeof *o->usos);
+			if (!o->usos) {
+				pon_error(8);
+				return FALSE;
+			}
+			*o->usos = 1;
+		}
+		(*o->usos)++;
+		nuevo.usos = o->usos;
+		if (o->ruta && (nuevo.ruta = m_pedir(strlen(o->ruta) + 1)))
+			strcpy(nuevo.ruta, o->ruta);
+	} else
+		nuevo.usos = 0;
+	/* lo que hubiera antes ahí (un archivo de otro SetStdHandle), soltado */
+	if (s->tipo == O_ARCHIVO && s->fd != 0xFFFFFFFF && s->usos && obj_suelta_fd(s))
+		sys_cerrar(s->fd);
+	if (s->ruta)
+		m_soltar(s->ruta);
+	*s = nuevo;
 	return TRUE;
 }
 API(BOOL) WriteConsoleA(HANDLE h, const void *p, u32 n, u32 *esc, void *r)
@@ -977,7 +1026,12 @@ API(BOOL) FindNextFileW(HANDLE h, WIN32_FIND_DATAW *d)
 	return TRUE;
 }
 API(HANDLE) FindFirstFileExA(const char *r, u32 n, WIN32_FIND_DATAA *d, u32 o, void *f, u32 x) { (void)n; (void)o; (void)f; (void)x; return FindFirstFileA(r, d); }
-API(HANDLE) FindFirstChangeNotificationA(const char *r, BOOL s, u32 f) { (void)r; (void)s; (void)f; return nuevo_obj(O_CAMBIOS); }
+API(HANDLE) FindFirstChangeNotificationA(const char *r, BOOL s, u32 f)
+{
+	HANDLE h = nuevo_obj(O_CAMBIOS);
+	(void)r; (void)s; (void)f;
+	return h ? h : INVALID_HANDLE_VALUE;     /* (AUDITORÍA 0.8.26, [5]) sin sitio: no 0 */
+}
 API(BOOL) FindNextChangeNotification(HANDLE h) { (void)h; return TRUE; }
 API(BOOL) FindCloseChangeNotification(HANDLE h) { return CloseHandle(h); }
 
