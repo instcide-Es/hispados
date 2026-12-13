@@ -542,14 +542,26 @@ python3 -I -c "import struct,sys; open(sys.argv[1],'wb').write(b'HPIC'+struct.pa
 printf 'nombre=Hola de Ana\r\nprograma=\\USUARIOS\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/MALO.MNU
 printf 'nombre=Consola\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/CONSOLA.MNU
 printf 'nombre=Hola de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USUARIOS\\ANA\\ICONO.ICP\r\nescritorio=si\r\ntipo=Sistema\r\nunica=si\r\n' > $X/BUENO.MNU
+# (AUDITORÍA 0.8.26, M1) y por arriba, con «..» (mira() solo miraba el texto y
+# la FAT sigue el «..» de verdad): PUNTOS1 (\USUARIOS\BEA\..\ANA, le parecía de
+# Bea), PUNTOS2 (\DOCUMENT\..\USUARIOS\ANA, le parecía libre) y PUNTOS3 (su
+# programa, pero el icono de Ana por arriba)
+printf 'nombre=Puntos de Ana\r\nprograma=\\USUARIOS\\BEA\\..\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/PUNTOS1.MNU
+printf 'nombre=Libre de Ana\r\nprograma=\\DOCUMENT\\..\\USUARIOS\\ANA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/PUNTOS2.MNU
+printf 'nombre=Icono de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USUARIOS\\BEA\\..\\ANA\\ICONO.ICP\r\n' > $X/PUNTOS3.MNU
+# (AUDITORÍA 0.8.26) y los que se llaman como uno del sistema con otras letras:
+# «Configuracion» (sin tilde), «  ayuda » (con espacios y en minúsculas)
+printf 'nombre=Configuracion\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/SINACEN.MNU
+printf 'nombre=  ayuda \r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/AYUDA.MNU
 mmd -i $X/mn.img ::USUARIOS/BEA/MENU 2> /dev/null
 mcopy -o -i $X/mn.img $X/ICONO.ICP ::USUARIOS/ANA/ICONO.ICP && mcopy -o -i $X/mn.img $X/v/HOLA.BIN ::USUARIOS/BEA/HOLA.BIN \
-  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
+  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU $X/PUNTOS1.MNU $X/PUNTOS2.MNU $X/PUNTOS3.MNU $X/SINACEN.MNU $X/AYUDA.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
 BS=(); for _ in $(seq 30); do BS+=(":tecla backspace"); done     # (Ejecutar recuerda lo de antes)
 CAPTURAS=$X ESCRIBE=1 SATA=$X/mn.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 8" ":captura mn1" \
   ":tecla meta_l" ":pausa 2" ":tecla esc" ":pausa 1" \
   ":tecla meta_l-r" ":pausa 1" "\\usuarios\\ana\\hola.bin" ":pausa 3" ":captura mn2" ":tecla ret" ":pausa 1" \
+  ":tecla meta_l-r" ":pausa 1" "${BS[@]}" "\\usuarios\\bea\\..\\ana\\hola.bin" ":pausa 3" ":tecla ret" ":pausa 1" \
   ":tecla meta_l-r" ":pausa 1" "${BS[@]}" "\\usuarios\\bea\\hola.bin" ":pausa 4" > $X/mn.sal 2>&1
 tr -d '\r' < $X/mn.sal > $X/mn.txt
 S=$X/mn.txt
@@ -566,6 +578,18 @@ n=$(grep -c '^escritorio: lanzo .USUARIOS.ANA.HOLA.BIN' $S)
 if [ "$n" = 0 ] && grep -q '^escritorio: lanzo .USUARIOS.BEA.HOLA.BIN' $S; then
   ok "(auditoría 0.8.25, M1) Ejecutar (Logo+R): el HOLA.BIN de la carpeta de Ana no se lanza (acceso denegado, aunque lo lance el escritorio); el suyo, sí"
 else ko "(auditoría 0.8.25, M1) Ejecutar: lanzado el de Ana $n veces (0); el de Bea: $(grep -c '^escritorio: lanzo .USUARIOS.BEA.HOLA.BIN' $S) (1)"; fi
+mira "(auditoría 0.8.26, M1) con «..»: el .MNU que lanza el de Ana desde la carpeta de Bea, el que pasa por \\DOCUMENT y el icono de Ana por arriba, no se ponen" \
+  "^accesos: .USUARIOS.BEA.MENU.PUNTOS1.MNU: su programa (.USUARIOS.BEA.\.\..ANA.HOLA.BIN) no es de este usuario: no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.PUNTOS2.MNU: su programa (.DOCUMENT.\.\..USUARIOS.ANA.HOLA.BIN) no es de este usuario: no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.PUNTOS3.MNU: su icono (.USUARIOS.BEA.\.\..ANA.ICONO.ICP) no es de este usuario: sin él$" \
+  "^accesos: del usuario: «Icono de Bea» (.USUARIOS.BEA.HOLA.BIN), en Programas de Windows$"
+mira "(auditoría 0.8.26) ni «Configuracion» (sin tilde) ni «  ayuda » (espacios, minúsculas): se llaman como uno del sistema" \
+  "^accesos: .USUARIOS.BEA.MENU.SINACEN.MNU: se llama como uno del sistema («Configuracion»): no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.AYUDA.MNU: se llama como uno del sistema («[ ]*ayuda[ ]*»): no se pone$"
+miracap "(auditoría 0.8.26, M1) ni «Puntos de Ana» ni «Libre de Ana» en el tapiz de Bea" mn1 notexto 0 0 800 560 "Puntos de Ana" notexto 0 0 800 560 "Libre de Ana"
+if ! grep -qi '^escritorio: lanzo .*\.\.' $S && grep -qi '^permisos: acceso denegado a .usuarios.bea.\.\..ana.hola.bin para lanzarlo' $S; then
+  ok "(auditoría 0.8.26, M1) Ejecutar con \\usuarios\\bea\\..\\ana\\hola.bin: acceso denegado, no se lanza"
+else ko "(auditoría 0.8.26, M1) Ejecutar con «..»: $(grep -i 'lanzo .*\.\.\|denegado a .*\.\.' $S | head -2 | tr '\n' ' ')"; fi
 miracap "(auditoría 0.8.25, M1) y lo dice: «No se puede abrir \\USUARIOS\\ANA\\HOLA.BIN: acceso denegado.»" mn2 texto 0 0 800 600 "No se puede abrir"
 if ! grep -q "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.25, M1) en ese arranque, ni una excepción ni una queja del núcleo"
 else ko "(auditoría 0.8.25, M1) el núcleo se ha quejado:"; grep "excepción\|^\*\*\* " $S | head -3 | sed 's/^/        /'; fi

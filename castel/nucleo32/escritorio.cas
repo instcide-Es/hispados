@@ -592,7 +592,12 @@ módulo Escritorio
                 según iconos[i].acción
                     caso AM_EQUIPO: icono_equipo(tapiz, x + (CELDA_AN - 32) div 2, yy + 3)
                     caso AM_BLOC: icono_hoja_grande(tapiz, x + (CELDA_AN - 26) div 2, yy + 3)
-                    caso AM_ACCESO: icono_acceso(tapiz, x + (CELDA_AN - LADO_ICONO) div 2, yy + 3, iconos[i].dato, 1)
+                    caso AM_ACCESO:
+                        icono_acceso(tapiz, x + (CELDA_AN - LADO_ICONO) div 2, yy + 3, iconos[i].dato, 1)
+                        ; (AUDITORÍA 0.8.26) el de la carpeta MENU del usuario (lo
+                        ; escribe cualquier programa suyo), con la flechita: no
+                        ; se confunde con uno del sistema
+                        si es_del_usuario(iconos[i].dato) entonces marca_acceso(tapiz, x + (CELDA_AN - LADO_ICONO) div 2, yy + 3, LADO_ICONO) fin
                     caso AM_ATAJO:
                         ; (dock) el icono de su clase, con la flechita de los accesos
                         icono(tapiz, x + (CELDA_AN - 32) div 2, yy + 3, 32, atajos[iconos[i].dato].clase, 0, 0)
