@@ -550,7 +550,7 @@ API(BOOL) GetUserNameW(WCHAR *d, u32 *n)
 static int leer_en(u32 fd, u32 en, void *d, u32 n)
 {
 	u32 r;
-	if (ES_ERROR(sys_mover(fd, en, 0)))
+	if (ES_ERROR(sys_mover_a(fd, en)))
 		return 0;
 	r = sys_leer(fd, d, n);
 	return !ES_ERROR(r) && r == n;

@@ -683,15 +683,30 @@ int _write(int fd, const void *buf, unsigned n) {
   if (j && escribe_crudo(fd, t, j) < 0) return -1;
   return k;
 }
-long _lseek(int fd, long d, int como) {
+/* (0.8.29, ARCHIVOS GRANDES) las posiciones, de 64 bits: SetFilePointer con
+ * su parte alta. Antes _lseeki64 y _filelengthi64 pasaban por las de 32 bits
+ * con signo, y un archivo de 2,6 GB medía «-1.488.802.914»: la unarc.dll de
+ * FreeArc leía entonces su pie (lo último del .arc) con ese largo, en un
+ * búfer de 4 K de la pila, y acababa en 0xc0000005 (el instalador del
+ * Half-Life de Carlos, 13/12/2026). Las de 32 bits (_lseek, _tell,
+ * _filelength, ftell, fseek), como las de Microsoft: lo que no cabe en un
+ * long es -1 con EINVAL (la posición sí se mueve). */
+s64 _lseeki64(int fd, s64 d, int como) {
   if (!fd_vale(fd)) return -1;
   fds[fd].fin_texto = 0;
-  u32 r = SetFilePointer(fds[fd].h, d, NULL, como);
-  if (r == 0xFFFFFFFF) { error_win(); return -1; }
-  return r;
+  int alto = (int)((u64)d >> 32);
+  u32 r = SetFilePointer(fds[fd].h, (int)(u32)d, &alto, como);
+  if (r == 0xFFFFFFFF && GetLastError()) { error_win(); return -1; }
+  return (s64)(((u64)(u32)alto << 32) | r);
 }
-s64 _lseeki64(int fd, s64 d, int como) { return _lseek(fd, (long)d, como); }
+long _lseek(int fd, long d, int como) {
+  s64 r = _lseeki64(fd, d, como);
+  if (r < 0) return -1;
+  if (r > 0x7FFFFFFF) { errno_v = EINVAL; return -1; }
+  return (long)r;
+}
 long _tell(int fd) { return _lseek(fd, 0, 1); }
+s64 _telli64(int fd) { return _lseeki64(fd, 0, 1); }
 int _setmode(int fd, int modo) {
   if (!fd_vale(fd)) return -1;
   int viejo = fds[fd].binario ? O_BINARY : O_TEXT;
@@ -701,22 +716,34 @@ int _setmode(int fd, int modo) {
 int _isatty(int fd) { return fd_vale(fd) && fds[fd].dispositivo; }
 long _get_osfhandle(int fd) { return fd_vale(fd) ? (long)fds[fd].h : -1; }
 int _open_osfhandle(long h, int modo) { return fd_nuevo((HANDLE)h, (modo & O_BINARY) != 0); }
-long _filelength(int fd) { return fd_vale(fd) ? (long)GetFileSize(fds[fd].h, NULL) : -1; }
-s64 _filelengthi64(int fd) { return _filelength(fd); }
-int _chsize(int fd, long tam) {
+s64 _filelengthi64(int fd) {
   if (!fd_vale(fd)) return -1;
-  u32 ahora = SetFilePointer(fds[fd].h, 0, NULL, 1);
-  SetFilePointer(fds[fd].h, tam, NULL, 0);
-  int r = SetEndOfFile(fds[fd].h) ? 0 : -1;
-  SetFilePointer(fds[fd].h, ahora, NULL, 0);
-  if (r) error_win();
-  return r;
+  u32 alto = 0, r = GetFileSize(fds[fd].h, &alto);
+  if (r == 0xFFFFFFFF && GetLastError()) { error_win(); return -1; }
+  return (s64)(((u64)alto << 32) | r);
 }
+long _filelength(int fd) {
+  s64 r = _filelengthi64(fd);
+  if (r > 0x7FFFFFFF) { errno_v = EINVAL; return -1; }
+  return (long)r;
+}
+int _chsize_s(int fd, s64 tam) {
+  if (!fd_vale(fd)) return errno_v = EBADF;
+  if (tam < 0) return errno_v = EINVAL;
+  s64 ahora = _lseeki64(fd, 0, 1);
+  if (ahora < 0 || _lseeki64(fd, tam, 0) < 0) return errno_v;
+  int r = SetEndOfFile(fds[fd].h) ? 0 : -1;
+  if (r) error_win();
+  _lseeki64(fd, ahora, 0);
+  return r ? errno_v : 0;
+}
+int _chsize(int fd, long tam) { return _chsize_s(fd, tam) ? -1 : 0; }
 int _commit(int fd) { return fd_vale(fd) && FlushFileBuffers(fds[fd].h) ? 0 : -1; }
 int _eof(int fd) {
   if (!fd_vale(fd)) return -1;
-  u32 p = SetFilePointer(fds[fd].h, 0, NULL, 1);
-  return p >= GetFileSize(fds[fd].h, NULL);
+  s64 p = _lseeki64(fd, 0, 1), t = _filelengthi64(fd);
+  if (p < 0 || t < 0) return -1;
+  return p >= t;
 }
 int _dup(int fd) { if (!fd_vale(fd)) return -1; return fd_nuevo(fds[fd].h, fds[fd].binario); }
 
@@ -927,27 +954,33 @@ int feof(FILE *f) { return (f->flag & F_FIN) != 0; }
 int ferror(FILE *f) { return (f->flag & F_ERR) != 0; }
 void clearerr(FILE *f) { f->flag &= ~(F_FIN | F_ERR); }
 int _fileno(FILE *f) { return f->file; }
-long ftell(FILE *f) {
-  long p = _lseek(f->file, 0, 1);
+/* (0.8.29) en 64 bits; ftell y fseek, las de 32 (-1 y EINVAL si no cabe) */
+s64 _ftelli64(FILE *f) {
+  s64 p = _lseeki64(f->file, 0, 1);
   if (p < 0) return -1;
   if (f->flag & F_ESC) p += f->ptr - f->base;
   else if (f->flag & F_LEE) p -= f->cnt;
   if (f->charbuf) p--;
   return p;
 }
-s64 _ftelli64(FILE *f) { return ftell(f); }
-int fseek(FILE *f, long d, int como) {
-  if (como == 1) d = ftell(f) + d, como = 0;
+long ftell(FILE *f) {
+  s64 p = _ftelli64(f);
+  if (p > 0x7FFFFFFF) { errno_v = EINVAL; return -1; }
+  return (long)p;
+}
+int _fseeki64(FILE *f, s64 d, int como) {
+  if (como == 1) { s64 p = _ftelli64(f); if (p < 0) return -1; d = p + d; como = 0; }
+  if (como == 0 && d < 0) { errno_v = EINVAL; return -1; }
   fflush(f);
   f->cnt = 0; f->ptr = f->base; f->charbuf = 0;
   f->flag &= ~F_FIN;
   if (f->flag & F_LEEESC) f->flag &= ~(F_LEE | F_ESC);
-  return _lseek(f->file, d, como) < 0 ? -1 : 0;
+  return _lseeki64(f->file, d, como) < 0 ? -1 : 0;
 }
-int _fseeki64(FILE *f, s64 d, int como) { return fseek(f, (long)d, como); }
+int fseek(FILE *f, long d, int como) { return _fseeki64(f, d, como); }
 void rewind(FILE *f) { fseek(f, 0, 0); clearerr(f); }
-int fgetpos(FILE *f, s64 *p) { long x = ftell(f); if (x < 0) return -1; *p = x; return 0; }
-int fsetpos(FILE *f, const s64 *p) { return fseek(f, (long)*p, 0); }
+int fgetpos(FILE *f, s64 *p) { s64 x = _ftelli64(f); if (x < 0) return -1; *p = x; return 0; }
+int fsetpos(FILE *f, const s64 *p) { return _fseeki64(f, *p, 0); }
 int setvbuf(FILE *f, char *b, int modo, size_t t) {
   fflush(f);
   if (f->flag & F_MIBUF) free(f->base);
@@ -1250,7 +1283,7 @@ static int stat_comun(const char *n, u16 *modo, s64 *tam, long *mt, u32 *unidad)
   *modo = (f.atrib & 0x10) ? 0x4000 | 0x1FF : 0x8000 | ((f.atrib & 1) ? 0x16D : 0x1B6);
   const char *x = strrchr(t, '.');
   if (x && !(f.atrib & 0x10) && (!_stricmp(x, ".exe") || !_stricmp(x, ".com") || !_stricmp(x, ".bat"))) *modo |= 0x49;
-  *tam = f.tam_lo;
+  *tam = (s64)(((u64)f.tam_hi << 32) | f.tam_lo);
   *mt = t_de_ft(&f.e);
   return 0;
 }
@@ -1274,7 +1307,7 @@ int _wstat(const wchar_t *w, struct stat_ms *s) { char b[262]; return _stat(anch
 static int fstat_comun(int fd, u16 *m, s64 *t) {
   if (!fd_vale(fd)) return -1;
   if (fds[fd].dispositivo) { *m = 0x2000 | 0x1B6; *t = 0; }
-  else { *m = 0x8000 | 0x1B6; *t = GetFileSize(fds[fd].h, NULL); }
+  else { *m = 0x8000 | 0x1B6; *t = _filelengthi64(fd); if (*t < 0) return -1; }   /* (0.8.29) sin signo */
   return 0;
 }
 int _fstati64(int fd, struct stati64_ms *s) {
@@ -1877,6 +1910,28 @@ int _findnext(long h, struct finddata_ms *d) {
   return 0;
 }
 int _findclose(long h) { return FindClose((HANDLE)h) ? 0 : -1; }
+/* (0.8.29) las de 64 bits (struct _finddatai64_t: el tamaño en 64) */
+struct finddatai64_ms { u32 attrib; time_t c, a, e; s64 size __attribute__((aligned(8))); char name[260]; } __attribute__((aligned(8)));
+static void pon_findi64(struct finddatai64_ms *d, const FINDA *f) {
+  struct finddata_ms x;
+  pon_find(&x, f);
+  d->attrib = x.attrib; d->c = x.c; d->a = x.a; d->e = x.e;
+  d->size = (s64)(((u64)f->tam_hi << 32) | f->tam_lo);
+  strcpy(d->name, x.name);
+}
+long _findfirsti64(const char *p, struct finddatai64_ms *d) {
+  FINDA f;
+  HANDLE h = FindFirstFileA(p, &f);
+  if (h == INVALID) { error_win(); errno_v = ENOENT; return -1; }
+  pon_findi64(d, &f);
+  return (long)h;
+}
+int _findnexti64(long h, struct finddatai64_ms *d) {
+  FINDA f;
+  if (!FindNextFileA((HANDLE)h, &f)) { errno_v = ENOENT; return -1; }
+  pon_findi64(d, &f);
+  return 0;
+}
 int _getdrive(void) { char b[260]; GetCurrentDirectoryA(sizeof b, b); return b[0] >= 'a' ? b[0] - 'a' + 1 : b[0] - 'A' + 1; }
 int _chdrive(int u) { char b[4] = { (char)('A' + u - 1), ':', 0 }; return SetCurrentDirectoryA(b) ? 0 : -1; }
 char *_getdcwd(int u, char *b, int n) { (void)u; return _getcwd(b, n); }

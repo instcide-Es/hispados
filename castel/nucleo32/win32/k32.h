@@ -16,6 +16,7 @@ typedef struct {
 	char patron[64];        /* (búsquedas) */
 	u32 escribe;            /* abierto para escribir */
 	char *ruta;             /* (REPACK) los archivos: la ruta entera con la que se abrieron (en el montón) */
+	volatile u32 uso;       /* (0.8.29) el cerrojo de la E/S del archivo: 0 libre, 1 tomado, 2 y alguien espera */
 } Obj;
 /* (REPACK) Eran 96, en una tabla fija: unarc.dll de FreeArc pide más de
  * 200 semáforos para los búferes de cada método de un archivo .arc (y los
