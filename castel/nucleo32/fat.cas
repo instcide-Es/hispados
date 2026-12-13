@@ -1595,7 +1595,30 @@ módulo Fat
     fin
 
     ; lee hasta n octetos del archivo: da los leídos (0 al final), o MAL
+    ; (0.8.27) Lo grande, a trozos de TROZO octetos, soltando el cerrojo
+    ; entre uno y otro: antes, quien leía o escribía 8 MB de una vez (un
+    ; programa de Windows, la carga de un .EXE grande) tenía el cerrojo de
+    ; los archivos los segundos que tardaba el disco, y todo lo demás que
+    ; tocaba un archivo (el escritorio: el menú Inicio, sus iconos) esperaba
+    ; detrás, con el ratón quieto. El cerrojo pasa al que espera (en orden)
+    ; al soltarlo: cada trozo, como mucho, lo que tarda el disco en 256 K.
+    constante TROZO = 262144
     público función leer_archivo(m: nat32, destino: puntero a byte, n: nat32): nat32
+        variable hechos, k, r: nat32
+        si n <= TROZO entonces devolver leer_trozo(m, destino, n) fin
+        hechos := 0
+        mientras hechos < n hacer
+            k := n - hechos
+            si k > TROZO entonces k := TROZO fin
+            r := leer_trozo(m, destino + hechos, k)
+            si r >= PRIMER_ERROR entonces devolver r fin
+            hechos := hechos + r
+            si r < k entonces romper fin
+        fin
+        devolver hechos
+    fin
+
+    función leer_trozo(m: nat32, destino: puntero a byte, n: nat32): nat32
         variable r: nat32
         tomar(cerrojo)
         si no vale(m) o abiertos[m].carpeta entonces
@@ -1641,6 +1664,24 @@ módulo Fat
     ; escribe n octetos en el archivo, desde su posición (crece si hace
     ; falta): da los escritos (menos de n si el disco se llena), o un error
     público función escribir_archivo(m: nat32, origen: puntero a byte, n: nat32): nat32
+        variable hechos, k, r: nat32
+        si n <= TROZO entonces devolver escribir_trozo(m, origen, n) fin
+        hechos := 0
+        mientras hechos < n hacer
+            k := n - hechos
+            si k > TROZO entonces k := TROZO fin
+            r := escribir_trozo(m, origen + hechos, k)
+            si r >= PRIMER_ERROR entonces
+                si hechos = 0 entonces devolver r fin
+                devolver hechos         ; (lo escrito hasta el fallo: quien llama ve que falta)
+            fin
+            hechos := hechos + r
+            si r < k entonces romper fin
+        fin
+        devolver hechos
+    fin
+
+    función escribir_trozo(m: nat32, origen: puntero a byte, n: nat32): nat32
         variable r: nat32
         tomar(cerrojo)
         si no vale(m) o abiertos[m].carpeta o no abiertos[m].escribe entonces
