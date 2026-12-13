@@ -98,7 +98,11 @@ módulo Ahci
     constante ORDEN_SMART = 0xB0                ; (TERMO) solo sus subórdenes de leer: orden_salud
     variable rasgo_smart: nat32
 
-    constante POR_VEZ = 8                       ; los sectores de cada orden (una página)
+    constante POR_VEZ = 8                       ; los sectores de cada orden (una página), si no hay más
+    ; (0.8.27) los de cada orden con 16 páginas seguidas para los datos (64 K):
+    ; en una máquina virtual cada orden son varias salidas al anfitrión (los
+    ; registros del puerto) y de 4 K en 4 K el disco no pasaba de unos pocos MB/s
+    constante POR_VEZ_GRANDE = 128
 
     público tipo Sata = estructura
         hay: bool
@@ -107,6 +111,7 @@ módulo Ahci
         sectores: nat32                         ; (hasta 2 TB: lo que cabe en 32 bits)
         tablas: nat32                           ; su página: lista, FIS y tabla de la orden
         datos: nat32                            ; su página para los datos
+        por_vez: nat32                          ; (0.8.27) los sectores que caben en ella (8, o 128 con 16 páginas seguidas)
         modelo: arreglo [41] de byte
     fin
 
@@ -358,7 +363,14 @@ módulo Ahci
         satas[s].hay := falso
         satas[s].puerto := p
         si satas[s].tablas = 0 entonces satas[s].tablas := reservar_marco() fin
-        si satas[s].datos = 0 entonces satas[s].datos := reservar_marco() fin
+        si satas[s].datos = 0 entonces
+            satas[s].datos := reservar_seguidos(POR_VEZ_GRANDE div 8)
+            satas[s].por_vez := POR_VEZ_GRANDE
+            si satas[s].datos = 0 entonces
+                satas[s].datos := reservar_marco()
+                satas[s].por_vez := POR_VEZ
+            fin
+        fin
         si satas[s].tablas = 0 o satas[s].datos = 0 entonces devolver fin
         llenar(puntero(satas[s].tablas), 0x600, 0)
         pon(del_puerto(p, P_CLB), satas[s].tablas)
@@ -635,7 +647,7 @@ módulo Ahci
         bien := cierto
         mientras bien y n > 0 hacer
             k := n
-            si k > POR_VEZ entonces k := POR_VEZ fin
+            si k > satas[s].por_vez entonces k := satas[s].por_vez fin
             bien := manda(s, orden, lba, k, k * SECTOR, falso)
             si bien entonces
                 copiar_memoria(destino, puntero(satas[s].datos), k * SECTOR)
@@ -661,7 +673,7 @@ módulo Ahci
         bien := cierto
         mientras bien y n > 0 hacer
             k := n
-            si k > POR_VEZ entonces k := POR_VEZ fin
+            si k > satas[s].por_vez entonces k := satas[s].por_vez fin
             copiar_memoria(puntero(satas[s].datos), origen, k * SECTOR)
             bien := manda(s, orden, lba, k, k * SECTOR, cierto)
             si bien entonces
