@@ -89,10 +89,8 @@ módulo Atapi
             mov edi, {destino}
             mov ecx, {n}
             mov edx, {puerto}
-        .otra:
-            in ax, dx
-            stosw
-            loop .otra
+            cld
+            rep insw                            ; (0.8.27) de una vez: en una máquina virtual, cada «in» suelto es una salida al anfitrión
         fin
     fin
 
@@ -114,10 +112,8 @@ módulo Atapi
             mov esi, {origen}
             mov ecx, {n}
             mov edx, {puerto}
-        .otra:
-            lodsw
-            out dx, ax
-            loop .otra
+            cld
+            rep outsw                           ; (0.8.27) de una vez (como al leer)
         fin
     fin
 
