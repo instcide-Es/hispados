@@ -10,11 +10,20 @@
 ;  tenga guardado (FLUSH CACHE). No se usa la interrupción del disco (se le
 ;  dice que no la dé): se mira el estado hasta que tiene (o quiere) el dato.
 ;  Un cerrojo hace que las tareas usen el canal de una en una.
+;  (0.8.27) DMA de bus maestro: si la controladora IDE del PCI lo tiene (la
+;  PIIX de VirtualBox y de QEMU, las de los portátiles en modo IDE) y el
+;  disco dice que sabe (IDENTIFY, palabra 49), leer y escribir van por DMA
+;  (READ DMA / WRITE DMA, 64 K por orden, por 16 páginas del núcleo y de
+;  ahí adonde se pide), sin pasar palabra a palabra por el puerto de datos.
+;  En una máquina virtual cada palabra era una salida al anfitrión: la
+;  extracción de un instalador «repack» en VirtualBox iba a unos pocos KB/s.
+;  Si una orden por DMA falla o no acaba, se vuelve a PIO para siempre (y
+;  esa orden se repite en PIO). Con «ata=pio» en la línea del cargador, PIO.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Ata
 
-    importar Tareas
+    importar Tareas, Pci, Marcos, Multiboot, Mem32
 
     ; ---- los puertos del canal primario ----
     constante DATOS = 0x1F0
@@ -60,6 +69,21 @@ módulo Ata
 
     variable cerrojo: Cerrojo
     variable identidad: arreglo [256] de nat16
+
+    ; ---- (0.8.27) el DMA de bus maestro (PCI IDE, el canal primario) ----
+    constante POR_DMA = 128                     ; los sectores de cada orden (64 K)
+    constante PÁGINAS_DMA = 16
+    constante ORDEN_LEER_DMA = 0xC8
+    constante ORDEN_ESCRIBIR_DMA = 0xCA
+    constante BM_ACTIVO = 0x01                  ; (el estado del bus maestro)
+    constante BM_ERROR = 0x02
+    constante BM_INT = 0x04
+    variable bm: nat32                          ; sus puertos (0: sin DMA)
+    variable prd: nat32                         ; la tabla de trozos (una página)
+    variable dma_datos: nat32                   ; 16 páginas seguidas
+    variable dma_disco: arreglo [DISCOS] de bool
+    público variable dma_usado: nat32           ; las órdenes hechas por DMA
+    público variable dma_fallos: nat32          ; las que fallaron (y se volvió a PIO)
 
     ; lo que tarda el disco en poner su estado al día: cuatro lecturas (400 ns)
     función pausa()
@@ -154,6 +178,7 @@ módulo Ata
         si no espera_datos() entonces devolver falso fin
         trae_sector(puntero(dirección(identidad)))
         discos[u].lba := identidad[49] yb 0x200 <> 0
+        dma_disco[u] := identidad[49] yb 0x100 <> 0      ; (0.8.27) sabe DMA
         discos[u].sectores := nat32(identidad[60]) ob (nat32(identidad[61]) << 16)
         ; el modelo: 40 letras, de dos en dos y con cada par al revés
         para i desde 0 hasta 19 hacer
@@ -178,8 +203,111 @@ módulo Ata
         para u desde 0 hasta DISCOS - 1 hacer
             si identifica(u) entonces n := n + 1 fin
         fin
+        si n > 0 entonces busca_bus_maestro() fin
         soltar(cerrojo)
         devolver n
+    fin
+
+    ; (0.8.27) la controladora IDE del PCI con bus maestro cuyo canal primario
+    ; es el de siempre (0x1F0, «compatible»: el bit 0 de la interfaz a 0)
+    función busca_bus_maestro()
+        variable a, ifz, p: nat32
+        bm := 0
+        si palabra_del_cargador("ata=pio") <> nulo entonces devolver fin
+        a := pci_busca(0x010100, 0xFFFF00, NO_HAY_PCI)
+        mientras a <> NO_HAY_PCI hacer
+            ifz := pci_leer8(a, 0x09)
+            si ifz yb 0x80 <> 0 y ifz yb 0x01 = 0 entonces
+                p := pci_puertos(a, 4)
+                si p <> 0 entonces
+                    si prd = 0 entonces prd := reservar_marco() fin
+                    si dma_datos = 0 entonces dma_datos := reservar_seguidos(PÁGINAS_DMA) fin
+                    si prd = 0 o dma_datos = 0 entonces devolver fin
+                    pci_enciende(a)
+                    bm := p
+                    sacar_puerto(bm, 0)                     ; parado
+                    devolver
+                fin
+            fin
+            a := pci_busca(0x010100, 0xFFFF00, a)
+        fin
+    fin
+
+    ; ¿hay DMA para el disco u? (el canal primario solo: ata.cas)
+    público función con_dma(u: nat32): bool
+        devolver bm <> 0 y u < DISCOS y dma_disco[u]
+    fin
+
+    función saca32(puerto: nat32, v: nat32)
+        ensamblador
+            mov edx, {puerto}
+            mov eax, {v}
+            out dx, eax
+        fin
+    fin
+
+    ; una orden por DMA de k sectores (k <= POR_DMA), con los datos en
+    ; dma_datos. Da falso si falla o no acaba (y entonces se deja el DMA)
+    función por_dma(u: nat32, lba: nat32, k: nat32, escribe: bool): bool
+        variable t: puntero a nat32
+        variable i, e, est, tope: nat32
+        variable bien: bool
+        t := puntero(prd)
+        para i desde 0 hasta PÁGINAS_DMA - 1 hacer
+            t[i * 2] := dma_datos + i * 4096
+            t[i * 2 + 1] := 4096
+        fin
+        ; la última entrada, la que acaba en los k sectores (bit 31: la última)
+        i := (k * SECTOR + 4095) div 4096 - 1
+        t[i * 2 + 1] := (k * SECTOR - i * 4096) ob 0x80000000
+        si no espera_libre() entonces devolver falso fin
+        sacar_puerto(bm, 0)
+        saca32(bm + 4, prd)
+        sacar_puerto(bm + 2, meter_puerto(bm + 2) ob BM_ERROR ob BM_INT)   ; (se limpian escribiendo un 1)
+        si escribe entonces sacar_puerto(bm, 0) sino sacar_puerto(bm, 8) fin   ; (bit 3: hacia la memoria)
+        sacar_puerto(UNIDAD, 0xE0 ob (u << 4) ob ((lba >> 24) yb 0x0F))
+        sacar_puerto(CUENTA, k)
+        sacar_puerto(LBA_BAJO, lba)
+        sacar_puerto(LBA_MEDIO, lba >> 8)
+        sacar_puerto(LBA_ALTO, lba >> 16)
+        si escribe entonces sacar_puerto(ORDEN, ORDEN_ESCRIBIR_DMA) sino sacar_puerto(ORDEN, ORDEN_LEER_DMA) fin
+        si escribe entonces sacar_puerto(bm, 1) sino sacar_puerto(bm, 9) fin      ; ¡en marcha!
+        ; hasta que el disco acaba (ni ocupado ni el bus maestro activo), sin
+        ; mirar el estado de verdad (lo limpiaría): el alternativo
+        bien := cierto
+        tope := tics + 300                      ; 3 s
+        i := 0
+        mientras cierto hacer
+            i := i + 1
+            est := meter_puerto(bm + 2)
+            e := meter_puerto(CONTROL)
+            si est yb BM_ERROR <> 0 entonces
+                bien := falso
+                romper
+            fin
+            si e yb OCUPADO = 0 y (est yb BM_ACTIVO = 0 o est yb BM_INT <> 0 o e yb (ERROR ob FALLO_DISCO) <> 0) entonces romper fin
+            si tics > tope y i > 1000 entonces
+                bien := falso
+                romper
+            fin
+            espera_cediendo(i)
+        fin
+        sacar_puerto(bm, 0)                     ; parado
+        e := meter_puerto(ORDEN)                ; (y se da por vista la orden)
+        sacar_puerto(bm + 2, meter_puerto(bm + 2) ob BM_ERROR ob BM_INT)
+        si e yb (ERROR ob FALLO_DISCO ob PIDE_DATOS ob OCUPADO) <> 0 entonces bien := falso fin
+        si bien entonces
+            dma_usado := dma_usado + 1
+            devolver cierto
+        fin
+        ; falla: el canal, reiniciado (SRST), y desde ahora en PIO
+        dma_fallos := dma_fallos + 1
+        bm := 0
+        sacar_puerto(CONTROL, 6)
+        pausa()
+        sacar_puerto(CONTROL, 2)
+        espera_libre()
+        devolver falso
     fin
 
     ; trae n sectores del disco u, desde el sector lba, a destino. Da falso si
@@ -191,6 +319,17 @@ módulo Ata
         si no discos[u].hay o lba >= discos[u].sectores o n > discos[u].sectores - lba entonces devolver falso fin
         tomar(cerrojo)
         bien := cierto
+        ; (0.8.27) por DMA mientras se pueda; si falla, lo que quede, en PIO
+        mientras n > 0 y con_dma(u) hacer
+            k := n
+            si k > POR_DMA entonces k := POR_DMA fin
+            si no por_dma(u, lba, k, falso) entonces romper fin
+            copiar_memoria(destino, puntero(dma_datos), k * SECTOR)
+            destino := destino + k * SECTOR
+            sectores_leídos := sectores_leídos + k
+            lba := lba + k
+            n := n - k
+        fin
         mientras bien y n > 0 hacer
             k := n
             si k > 255 entonces k := 255 fin
@@ -231,6 +370,17 @@ módulo Ata
         si no discos[u].hay o lba >= discos[u].sectores o n > discos[u].sectores - lba entonces devolver falso fin
         tomar(cerrojo)
         bien := cierto
+        ; (0.8.27) por DMA mientras se pueda; si falla, lo que quede, en PIO
+        mientras n > 0 y con_dma(u) hacer
+            k := n
+            si k > POR_DMA entonces k := POR_DMA fin
+            copiar_memoria(puntero(dma_datos), origen, k * SECTOR)
+            si no por_dma(u, lba, k, cierto) entonces romper fin
+            origen := origen + k * SECTOR
+            sectores_escritos := sectores_escritos + k
+            lba := lba + k
+            n := n - k
+        fin
         mientras bien y n > 0 hacer
             k := n
             si k > 255 entonces k := 255 fin
