@@ -444,6 +444,10 @@ módulo Ahci
             devolver
         fin
         satas[s].sectores := nat32(id[60]) ob (nat32(id[61]) << 16)
+        ; (0.8.29, AUDITORÍA DE APARATOS, AP-M9) con LBA28 no se pasa de 2^28
+        ; sectores (128 GB): un disco que diga más haría caer las escrituras de
+        ; más arriba, sin los 4 bits de arriba, en los sectores de abajo
+        si satas[s].sectores > 0x0FFFFFFF entonces satas[s].sectores := 0x0FFFFFFF fin
         si id[83] yb 0x400 <> 0 entonces
             satas[s].lba48 := cierto
             si id[102] <> 0 o id[103] <> 0 entonces
