@@ -708,7 +708,7 @@ SISTEMA = [
     # sistema y la carpeta de los documentos (castel/nucleo32/hvprun/poficina.inc)
     # (0.8.13) 0.10.1: el guardar seguro de la 0.9.31 (api.inc 98 a 102, ventanas/guardar.inc y
     # hvprun/pguardar.inc): los .HVP de la oficina 1.1.1 guardan por ahí
-    ('hvprun', '0.10.1', 'HVPRUN: los programas de Hispa Ventanas dentro del escritorio (con su sonido, la rueda y Alt+letra)', 'base >= 0.7', [
+    ('hvprun', '0.10.2', 'HVPRUN: los programas de Hispa Ventanas dentro del escritorio (con su sonido, la rueda y Alt+letra)', 'base >= 0.7', [
         ('HVPRUN.BIN', r'\HISPA\HVPRUN.BIN')]),
     # (OFICINA2) la oficina 1.1: con Datos, el Lector, Publicaciones y
     # Presentaciones, y los tipos de letra en todos sus tamaños (TIPOS12/24/32)

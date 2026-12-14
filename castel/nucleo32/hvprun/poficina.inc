@@ -181,21 +181,22 @@ pan_alt_letra:
 alt_codigos db 0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26, 0x32
             db 0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D, 0x15, 0x2C
 
-; el módulo (\OFICINA\PLUMA.HVP), si se ha dado sin la letra y no está en la
-; unidad de trabajo, en la del sistema: Mi equipo abre un documento de una
-; memoria USB (D:\CARTA.PLU) con la unidad de trabajo en la suya, y la
-; oficina está en la del sistema (C:\OFICINA)
+; el módulo (\OFICINA\PLUMA.HVP), si se ha dado sin la letra y desde la
+; raíz («\...»), SIEMPRE en la unidad del sistema: Mi equipo abre un documento
+; de una memoria USB (D:\CARTA.PLU) con la unidad de trabajo en la suya, y la
+; oficina está en la del sistema (C:\OFICINA). (AUDITORÍA 0.8.28, R2) Antes se
+; probaba primero en la unidad de trabajo: un USB con su propio
+; \OFICINA\MIRADOR.HVP lo ejecutaba con un doble clic a una imagen suya.
+; Con la letra, donde se dice; sin barra delante (relativo), en la carpeta de
+; trabajo, como lo pide quien lo lanza
 p_modulo_del_sistema:
         pushad
         cmp byte [p_aux+1], ':'
         je .x                       ; (con su letra: donde se dice)
-        mov esi, hvp_ruta
-        xor al, al
-        call dos_abrir
-        jc .busca
-        mov ebx, eax
-        call dos_cerrar
-        jmp .x
+        cmp byte [p_aux], '\'
+        je .busca
+        cmp byte [p_aux], '/'
+        jne .x                      ; (relativo: en la de trabajo)
 .busca:
         xor esi, esi
 .b:
