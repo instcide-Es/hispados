@@ -1082,6 +1082,11 @@ int motor_pop3(Sesion *s)
 	}
 	memset(&l, 0, sizeof l);
 	l.cabe = p.n + 1;
+	/* (AUDITORÍA 0.8.28, CO1) el producto, comprobado (pop3.c ya pone tope) */
+	if (l.cabe > 0xFFFFFFFFu / 72) {
+		err = 1;
+		goto fin;
+	}
 	l.uidl = so_pide(l.cabe * 72);
 	l.num = so_pide(l.cabe * sizeof(u32));
 	l.tam = so_pide(l.cabe * sizeof(u32));

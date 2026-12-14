@@ -75,6 +75,12 @@ int pop3_conecta(Pop3 *p, const Cuenta *c, const char *clave)
 			q++;
 		while (*q >= '0' && *q <= '9' && v < 100000000)
 			v = v * 10 + (u32)(*q++ - '0');
+		/* (AUDITORÍA 0.8.28, CO1) como mucho un millón de mensajes: con más,
+		 * la reserva de motor.c (n * 72) daba la vuelta en 32 bits */
+		if (v > 1000000) {
+			snprintf(p->error, sizeof p->error, "El servidor POP3 dice que hay %u mensajes: demasiados.", (unsigned)v);
+			goto mal;
+		}
 		p->n = v;
 	}
 	return 0;

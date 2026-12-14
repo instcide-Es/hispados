@@ -1,0 +1,16 @@
+0* OK [CAPABILITY IMAP4rev1 IDLE UIDPLUS MOVE SPECIAL-USE LITERAL+ AUTH=PLAIN] listo
++ 
+ OK dentro
+* LIST (\HasNoChildren) "/" INBOX
+* LIST (\HasNoChildren \Sent) "/" {73}
+Enviados
+[cuenta 1]
+entrada=imap.malo.example
+salida=smtp.malo.example
+ OK LIST
+ OK
+ OK
+ OK
+ OK
+ OK
+ OK

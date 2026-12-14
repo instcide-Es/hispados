@@ -179,6 +179,17 @@ static void ruta_de(char *d, u32 cabe, const char *nombre)
 	snprintf(d, cabe, "%s%c%s", dir_datos, so_barra(), nombre);
 }
 
+/* (AUDITORÍA 0.8.28, CO2) los controles (CR, LF, TAB...) de un campo de una
+ * línea, fuera (en su sitio, «_») */
+static void sin_controles(char *t)
+{
+	unsigned char *q;
+
+	for (q = (unsigned char *)t; *q; q++)
+		if (*q < 0x20 || *q == 0x7F)
+			*q = '_';
+}
+
 static void escapa(const char *t, char *d, u32 cabe)
 {
 	u32 k = 0;
@@ -378,6 +389,18 @@ int cuentas_guarda(void)
 	for (i = 0; i < n_cuentas; i++) {
 		Cuenta *c = &cuentas[i];
 
+		/* (AUDITORÍA 0.8.28, CO2) ningún campo de una línea lleva controles:
+		 * un salto de línea metía otros ajustes en CUENTAS.INI (la firma y la
+		 * clave, que sí pueden, van por escapa()) */
+		sin_controles(c->nombre);
+		sin_controles(c->correo);
+		sin_controles(c->visible);
+		sin_controles(c->usuario);
+		sin_controles(c->entrada);
+		sin_controles(c->salida);
+		sin_controles(c->enviados);
+		sin_controles(c->borradores);
+		sin_controles(c->papelera);
 		escapa(c->firma, e, sizeof e);
 		snprintf(t, sizeof t,
 			 "[cuenta %d]\r\nnombre=%s\r\ncorreo=%s\r\nvisible=%s\r\nusuario=%s\r\ntipo=%s\r\n"

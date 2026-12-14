@@ -905,6 +905,17 @@ static int de_list(Imap *m, void *u, u32 num, const u8 *c, u32 cn, Tok *t)
 	tok_copia(v, n, com, f->crudo, sizeof f->crudo);
 	if (!f->crudo[0])
 		return 0;
+	/* (AUDITORÍA 0.8.28, CO2) un nombre con controles (CR, LF...) no se
+	 * admite: acababa en CARPETAS.LST y, como enviados=/borradores=, en
+	 * CUENTAS.INI, donde un salto de línea mete otros ajustes (un servidor
+	 * hostil se ponía «permitir_sin_cifrar=si») */
+	{
+		const unsigned char *q;
+
+		for (q = (const unsigned char *)f->crudo; *q; q++)
+			if (*q < 0x20 || *q == 0x7F)
+				return 0;
+	}
 	if (!strcmp(f->crudo, "INBOX") || (strlen(f->crudo) == 5 && empieza(f->crudo, "inbox"))) {
 		snprintf(f->crudo, sizeof f->crudo, "INBOX");
 		snprintf(f->nombre, sizeof f->nombre, "Bandeja de entrada");
