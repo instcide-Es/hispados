@@ -230,6 +230,48 @@ S=$X/b1.sal
 mira "(auditoría 0.8.26, M1) una bomba de zlib en un .ICO (1000 MB de ceros en 1 MB) con 64 MB de memoria: no es un icono, y el DIANA.ICO de al lado sí" \
   "equipo: icono de C:.BOMBA.BOMBA.ICO: 4 " "equipo: icono de C:.BOMBA.DIANA.ICO: 0 (el suyo)"
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.26, M1) ni una excepción ni una queja del núcleo con la bomba"; else ko "(auditoría 0.8.26, M1) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
+# ---- 3 quinquies. (AUDITORÍA rel-0828) las MINIATURAS, con tope como /ICONOS ----
+# BOMBA.PNG: 4500 x 4500 puntos (20 millones) de ceros en 80 KB: MINIAT, en
+# la vista de miniaturas, la descomprimía entera (unos 160 MB, varios
+# segundos). Ahora, como mucho 16 millones de puntos y 10 octetos por punto:
+# sin miniatura enseguida, y la PEQUE.PNG de al lado, con la suya (F8 tres
+# veces: de los iconos, a la lista, a los detalles y a las miniaturas)
+python3 -I - $X/BOMBA.PNG $X/PEQUE.PNG <<'PY2'
+import struct, sys, zlib
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+def png(an, al, fila):
+    c = zlib.compressobj(9); z = b"".join(c.compress(fila) for _ in range(al)) + c.flush()
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", an, al, 8, 6, 0, 0, 0)) + chunk(b"IDAT", z) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png(4500, 4500, bytes(1 + 4500 * 4)))
+open(sys.argv[2], "wb").write(png(48, 48, b"\x00" + b"\xd0\x20\x20\xff" * 48))
+PY2
+cp $X/s.img $X/b2.img && mcopy -o -i $X/b2.img $X/MINIAT.BIN :: && mmd -i $X/b2.img ::FOTOS && mcopy -i $X/b2.img $X/BOMBA.PNG $X/PEQUE.PNG ::FOTOS/ || ko "(auditoría rel-0828) no se ha podido hacer el disco de las miniaturas"
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/b2.img ARRANQUE=escritorio MODULOS= MEMORIA=512 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+  ":tecla f4" ":escribe C:\\FOTOS" ":tecla ret" ":pausa 3" ":tecla f8" ":tecla f8" ":tecla f8" ":pausa 20" > $X/b2.sal 2>&1
+S=$X/b2.sal
+mira "(auditoría rel-0828) en la vista de miniaturas, una PNG de 20 millones de puntos en 80 KB: sin miniatura (antes, se descomprimía entera), y la de al lado, con la suya" \
+  "equipo: miniatura de C:.FOTOS.BOMBA.PNG: no" "equipo: miniatura de C:.FOTOS.PEQUE.PNG: s"
+if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría rel-0828) ni una excepción ni una queja del núcleo con las miniaturas"; else ko "(auditoría rel-0828) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
+# ---- 3 sexies. (AUDITORÍA rel-0828) un lote de iconos acabado por tiempo no se recuerda «sin icono» ----
+# D: (SATA) con unos .EXE, frenado a una lectura por segundo (el monitor de
+# QEMU): MINIAT /ICONOS no acaba el lote en 10 s y Mi equipo lo acaba. Antes,
+# los que no había leído se recordaban como «no es un programa» y, con el
+# disco ya rápido, al volver a la carpeta no se miraban más (sin su icono
+# hasta reiniciar Mi equipo); ahora se miran otra vez
+rm -f $X/lote.img && mkfs.fat -F 32 -s 1 -n LOTE -C $X/lote.img 65536 > /dev/null && mmd -i $X/lote.img ::PROGS \
+  && for f in DIANA.EXE ROMBO.EXE GOTA.EXE DIANA64.EXE SINICONO.EXE DOSPROG.EXE WIN16.EXE PIEZA.DLL CUADROS.SCR; do mcopy -i $X/lote.img $E/$f ::PROGS/$f || break; done \
+  || ko "(auditoría rel-0828) no se ha podido hacer el disco del lote"
+cp $X/s.img $X/l1.img && mcopy -o -i $X/l1.img $X/MINIAT.BIN ::
+CAPTURAS=$G ESCRIBE=1 DISCO=$X/l1.img SATA=$X/lote.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+  ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 4" ":monitor block_set_io_throttle dsata 0 0 0 1 0 0" ":tecla f4" ":escribe D:\\PROGS" ":tecla ret" ":pausa 25" \
+  ":monitor block_set_io_throttle dsata 0 0 0 0 0 0" ":pausa 5" ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 3" ":tecla f4" ":escribe D:\\PROGS" ":tecla ret" ":pausa 15" > $X/l1.sal 2>&1
+S=$X/l1.sal
+# (los 9 acaban con su línea «icono de»: los del primer lote que se leyeron
+# antes de acabarlo y, al volver, los demás; antes, los demás no salían)
+n1=$(grep -ao "equipo: icono de D:.PROGS.[A-Z0-9]*\.[A-Z]*" $S | sort -u | wc -l)
+if [ "$n1" = 9 ] && grep -aq "equipo: icono de D:.PROGS.DIANA.EXE: 0" $S; then
+  ok "(auditoría rel-0828) un lote de iconos acabado a los 10 s (D: frenado): los que no se leyeron no se recuerdan «sin icono»; con el disco ya rápido, al volver, los 9 con el suyo"
+else ko "(auditoría rel-0828) el lote acabado por tiempo: $n1 de 9 con su icono: $(grep -a 'equipo: icono de D:' $S | head -4 | tr '\n' ' ')"; fi
 # ---- 4. (lo que pidió Carlos) la ruta, de Mi equipo al instalador de Inno Setup 5.6.1 (si se ha
 # bajado: tests/thirdparty/fetch_inno.sh): en la dirección se escribe C:\DESTINO (no existe: no se
 # entra), Ctrl+A y Ctrl+C; el instalador, en español: Intro (el idioma), «Acepto el acuerdo» y
