@@ -4981,6 +4981,12 @@ módulo Escritorio
         t.terminal := 0
         t.salida := SIN_SALIDA
         t.padre := 1
+        ; (AUDITORÍA 0.8.28, K1) en la unidad del sistema y su raíz, como los
+        ; servicios: si no, heredaba las de quien lo pide (ESCRITORIO tecleado
+        ; en D:\>) y toda la sesión gráfica (y lo que lanza, que las hereda de
+        ; ella) nacía mirando a D:
+        t.carpeta[0] := 0
+        t.unidad := 0
         desviado := cierto
         escritorio_en_marcha := cierto
         tomar_consola()
