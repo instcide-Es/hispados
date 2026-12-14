@@ -243,9 +243,11 @@ if python3 -I $AQUI/ccastel.py $X/ujuego.cas -o $X/ujuego.asm -I $AQUI/nucleo32 
       ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir$k" > $X/r$k.sal 2>&1
   done
   # (y lo mismo con Mi equipo en el modo administrador: Herramientas > Modo
-  # administrador..., «Sí, dárselo»; el JUEGO.BIN de D: no lo hereda)
+  # administrador..., «Sí, dárselo»; el JUEGO.BIN de D: no lo hereda).
+  # (El rótulo «Herramientas» lleva su letra subrayada y :busca no lo ve: el
+  # clic, en su sitio; la pregunta del núcleo, con la flecha e Intro, como ADMIN)
   CAPTURAS=$G ESCRIBE=1 DISCO=$X/r5.img SATA=$X/u5.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
-    ":busca H 0 0 800 120 Herramientas" ":clic @H" ":pausa 1" ":busca M 0 0 800 400 Modo administrador..." ":clic @M" ":pausa 2" ":busca S 0 0 800 600 Sí, dárselo" ":clic @S" ":pausa 2" \
+    ":clic 283 46" ":pausa 1" ":busca M 0 0 800 400 Modo administrador..." ":clic @M" ":pausa 2" ":captura ir5p" ":tecla down" ":tecla ret" ":pausa 2" \
     ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir5" > $X/r5.sal 2>&1
   S=$X/r1.sal
   if ! grep -aq "MINIAT FALSO" $S && ! mdir -i $X/u1.img ::PWNED.TXT > /dev/null 2>&1 && ! mdir -i $X/r1.img ::PWNED.TXT > /dev/null 2>&1; then
@@ -287,6 +289,7 @@ CAS
       ok "(auditoría 0.8.28) «\\\\FALSO.BIN», «\\.\\FALSO.BIN» y «\\A\\..\\FALSO.BIN» sin letra, desde D:: los tres son el del sistema (la regla, sobre la ruta resuelta)"
     else ko "(auditoría 0.8.28) una ruta sin letra con rodeos lanza el FALSO.BIN de D: ($(grep -ac 'MINIAT FALSO' $S) veces; $(grep -a 'LANZA' $S | tr '\n' ' '))"; fi
   else ko "LANZA.BIN no compila: $(head -3 $X/ulanza.txt)"; fi
+  miracap "(auditoría 0.8.28) Herramientas > Modo administrador... en Mi equipo: la pregunta del núcleo («Sí, dárselo»)" ir5p texto 0 0 800 600 "EQUIPO.BIN pide el modo administrador" texto 0 0 800 600 "Sí, dárselo"
   S=$X/r5.sal
   if grep -aq "permisos: modo administrador para EQUIPO.BIN" $S && grep -aq "JUEGO EN MARCHA" $S && grep -aq "JUEGO admin: NO" $S && ! grep -aq "JUEGO admin: SI" $S; then
     ok "(auditoría 0.8.28) con Mi equipo en el modo administrador, el D:\\JUEGO.BIN que abre no lo hereda"
@@ -316,7 +319,7 @@ S=$X/b1.sal
 mira "(auditoría 0.8.26, M1) una bomba de zlib en un .ICO (1000 MB de ceros en 1 MB) con 64 MB de memoria: no es un icono, y el DIANA.ICO de al lado sí" \
   "equipo: icono de C:.BOMBA.BOMBA.ICO: 4 " "equipo: icono de C:.BOMBA.DIANA.ICO: 0 (el suyo)"
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.26, M1) ni una excepción ni una queja del núcleo con la bomba"; else ko "(auditoría 0.8.26, M1) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
-# ---- 3 quinquies. (AUDITORÍA rel-0828) las MINIATURAS, con tope como /ICONOS ----
+# ---- 3 septies. (AUDITORÍA rel-0828) las MINIATURAS, con tope como /ICONOS ----
 # BOMBA.PNG: 4500 x 4500 puntos (20 millones) de ceros en 80 KB: MINIAT, en
 # la vista de miniaturas, la descomprimía entera (unos 160 MB, varios
 # segundos). Ahora, como mucho 16 millones de puntos y 10 octetos por punto:
@@ -338,7 +341,7 @@ S=$X/b2.sal
 mira "(auditoría rel-0828) en la vista de miniaturas, una PNG de 20 millones de puntos en 80 KB: sin miniatura (antes, se descomprimía entera), y la de al lado, con la suya" \
   "equipo: miniatura de C:.FOTOS.BOMBA.PNG: no" "equipo: miniatura de C:.FOTOS.PEQUE.PNG: s"
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría rel-0828) ni una excepción ni una queja del núcleo con las miniaturas"; else ko "(auditoría rel-0828) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
-# ---- 3 sexies. (AUDITORÍA rel-0828) un lote de iconos acabado por tiempo no se recuerda «sin icono» ----
+# ---- 3 octies. (AUDITORÍA rel-0828) un lote de iconos acabado por tiempo no se recuerda «sin icono» ----
 # D: (SATA) con unos .EXE, frenado a una lectura por segundo (el monitor de
 # QEMU): MINIAT /ICONOS no acaba el lote en 10 s y Mi equipo lo acaba. Antes,
 # los que no había leído se recordaban como «no es un programa» y, con el
