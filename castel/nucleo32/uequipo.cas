@@ -240,6 +240,8 @@ módulo UEquipo
     variable n_lote: nat32
     variable tmp_lst, tmp_ic: arreglo [96] de byte
     variable ic_desde: nat32                    ; (AUDITORÍA 0.8.26, B2) cuándo se lanzó MINIAT /ICONOS (tics)
+    variable ic_matado: bool                    ; (AUDITORÍA rel-0828) el último lote se acabó por tiempo
+    variable min_desde: nat32                   ; (AUDITORÍA rel-0828) cuándo se lanzó MINIAT para una miniatura (tics)
 
     ; ---- (ICONOS-EXE) el orden de las carpetas, recordado (EQUIPO.INI, en
     ; la carpeta del usuario): 0 nombre, 1 tamaño, 2 tipo (lo de siempre:
@@ -3344,6 +3346,15 @@ módulo UEquipo
         devolver cierto
     fin
 
+    ; (AUDITORÍA rel-0828) a la serie: «equipo: miniatura de X: sí/no» (las pruebas)
+    función di_miniatura(r: puntero a byte, t: puntero a byte)
+        variable d: arreglo [2] de nat32
+        d[0] := nat32(r)
+        d[1] := nat32(t)
+        formatear(dirección(texto_[0]), 300, "equipo: miniatura de %s: %s\n", d)
+        escribir(texto_)
+    fin
+
     ; un poco de trabajo de las miniaturas: cierto si queda algo por hacer
     función trabaja_miniaturas(): bool
         variable i, x, yy, k: ent32
@@ -3353,15 +3364,24 @@ módulo UEquipo
         si item_min >= 0 entonces
             r := acabada(tarea_min)
             si r = Llamadas.SIGUE entonces
-                dormir(1)
-                devolver cierto
+                ; (AUDITORÍA rel-0828) como con los iconos: una imagen hecha para
+                ; que tarde, a los 10 segundos se acaba (y se queda sin miniatura)
+                si tics() - min_desde < 1000 entonces
+                    dormir(1)
+                    devolver cierto
+                fin
+                acabar_hija(tarea_min)
+                r := esperar(tarea_min)
+                r := 255
             fin
             si item_min < ent32(n_items) entonces
                 si r = 0 y n_miniaturas < MAX_MINIATURAS y lee_miniatura(n_miniaturas) entonces
                     item(item_min).miniatura := ent32(n_miniaturas)
                     n_miniaturas := n_miniaturas + 1
+                    di_miniatura(dirección(item(item_min).ruta[0]), "sí")
                 sino
                     item(item_min).miniatura := -2
+                    di_miniatura(dirección(item(item_min).ruta[0]), "no")
                 fin
             fin
             borrar(tmp_min)
@@ -3390,6 +3410,7 @@ módulo UEquipo
                 concatenar(args, tmp_min)
                 concatenar(args, " 64")
                 tarea_min := lanzar(del_sistema_("\\MINIAT.BIN"), args)
+                min_desde := tics()
                 si es_error(tarea_min) entonces
                     sin_miniaturas := cierto
                     devolver falso
@@ -3587,8 +3608,12 @@ módulo UEquipo
             i := i + 1
         fin
         si no es_error(m) entonces cerrar(m) fin
-        ; lo que no se ha podido leer: sin icono propio (el de su clase), recordado igual
-        mientras i < n_lote y n_guardados < MAX_GUARDADOS hacer
+        ; lo que no se ha podido leer: sin icono propio (el de su clase), recordado igual.
+        ; (AUDITORÍA rel-0828) Salvo si el lote se acabó por tiempo (un CD o un USB
+        ; lento con 48 programas): esos no se recuerdan «sin icono»; se quedan con
+        ; el de su clase mientras se ve la carpeta (-2, abajo) y se miran otra vez
+        ; la próxima vez que se abra
+        mientras no ic_matado y i < n_lote y n_guardados < MAX_GUARDADOS hacer
             n := n_guardados
             copiar_hasta(dirección(guardados[n].ruta[0]), dirección(lote_ruta[i][0]), MAX_RUTA)
             guardados[n].fecha := lote_fecha[i]
@@ -3641,11 +3666,13 @@ módulo UEquipo
                 acabar_hija(tarea_ic)
                 r := esperar(tarea_ic)
                 r := 255
+                ic_matado := cierto
             fin
             ic_en_marcha := falso
             ; (AUDITORÍA 0.8.26, B1) lo de MINIAT, solo si ha acabado bien
             si r <> 0 entonces borrar(tmp_ic) fin
             lee_iconos()
+            ic_matado := falso
             borrar(tmp_ic)
             borrar(tmp_lst)
         fin

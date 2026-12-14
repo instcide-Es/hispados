@@ -46,7 +46,8 @@ void error_carga(const char *t) { (void)t; }
 void a437(char *d, const char *s, u32 cabe) { copia_n(d, s, cabe); }
 u32 WINAPI GetEnvironmentVariableA(const char *n, char *d, u32 cabe) { (void)n; if (cabe) d[0] = 0; return 0; }
 int traza_si;
-void ruta_entera(const char *n, char *d, u32 cabe) { copia_n(d, n, cabe); }
+/* (la carpeta de trabajo: D:\ ) */
+void ruta_entera(const char *n, char *d, u32 cabe) { if (strchr(n, ':')) copia_n(d, n, cabe); else fmt(d, cabe, "D:\\%s", n); }
 
 /* ---- la memoria virtual: cada reserva, en el montón de aquí (ASan ve
  * lo que se lee o se escribe fuera, y lo que se usa tras soltarla) ---- */
@@ -87,7 +88,7 @@ u32 v_tam_zona(u32 base) { int k; for (k = 0; k < 64; k++) if (reservas[k] == ba
 
 /* ---- el disco: unos archivos en memoria ---- */
 typedef struct { const char *nombre; u8 *d; u32 n; } ARCH;
-static ARCH archs[8];
+static ARCH archs[16];
 static int narchs;
 static struct { int a; u32 pos; } abiertos[16];
 u32 sys_abrir(const char *nombre, u32 modo)
@@ -99,7 +100,7 @@ u32 sys_abrir(const char *nombre, u32 modo)
 		if (*p == '\\' || *p == '/' || *p == ':')
 			b = p + 1;
 	for (k = 0; k < narchs; k++)
-		if (!strcmp(archs[k].nombre, b))
+		if (strchr(archs[k].nombre, '\\') ? !strcmp(archs[k].nombre, nombre) : !strcmp(archs[k].nombre, b))
 			for (j = 0; j < 16; j++)
 				if (!abiertos[j].a) {
 					abiertos[j].a = k + 1;
@@ -259,7 +260,9 @@ int main(void)
 	}
 	m = mod_cargar_ex("X.EXE", 2, &f);
 	m2 = mod_cargar("X2.EXE", &f);
-	dice(m2 && m2 != m && llamadas_x == 1, "[1] la normal (LoadLibrary) de otra sí llama a su entrada, y no reutiliza la de datos");
+	/* (AUDITORÍA rel-0828, C4: antes, LoadLibrary de un .EXE llamaba a su
+	 * entrada como si fuera una DllMain: llamadas_x era 1) */
+	dice(m2 && m2 != m && llamadas_x == 0, "[1] la normal (LoadLibrary) de otra no reutiliza la de datos; (C4) y, siendo un .EXE sin la marca de DLL, no se llama a su entrada");
 	if (m2)
 		mod_soltar(m2);
 	if (m)
@@ -311,6 +314,96 @@ int main(void)
 		mod_soltar(m2);
 	}
 #endif
+	/* (AUDITORÍA rel-0828) las cabeceras de un PE ajeno, acotadas */
+	{
+		/* C1: una segunda sección con VirtualAddress 0xFFFFFFF0 y 0x20 octetos:
+		 * «va + traw» daba la vuelta y se escribía 16 octetos ANTES de la imagen */
+		u8 *h = haz_pe(1, 0x1400, 0, 0, 0), *pe = h + 0x40, *s2 = pe + 24 + 0xE0 + 40;
+		*(u16 *)(pe + 6) = 2;
+		memcpy(s2, ".malo", 5);
+		*(u32 *)(s2 + 8) = 0x20; *(u32 *)(s2 + 12) = 0xFFFFFFF0; *(u32 *)(s2 + 16) = 0x20; *(u32 *)(s2 + 20) = SEC;
+		archivo("H1.DLL", h);
+		m = mod_cargar_ex("H1.DLL", 2, &f);
+		dice(1, "[C1] una sección con VirtualAddress 0xFFFFFFF0 (como datos): sin escribir delante de la imagen (con el de antes, ASan: heap-buffer-overflow WRITE)");
+		if (m)
+			mod_soltar(m);
+	}
+	{
+		/* C1: SizeOfImage de 0x200, más pequeño que lo que se lee de cabeceras (0x400) */
+		u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40;
+		*(u32 *)(pe + 24 + 56) = 0x200;
+		*(u32 *)(pe + 24 + 60) = 0x400;
+		archivo("H2.DLL", h);
+		m = mod_cargar_ex("H2.DLL", 2, &f);
+		dice(m == 0 && f == 2, "[C1] SizeOfImage de 0x200 (menos que las cabeceras): no es un PE que se cargue (antes, se escribían 0x400 en 0x200)");
+		/* la entrada fuera de la imagen, y un opcional sin el directorio de reubicaciones */
+		*(u32 *)(pe + 24 + 56) = 0x3000;
+		*(u32 *)(pe + 24 + 16) = 0x7FFFFFF0;
+		f = 0;
+		m = mod_cargar_ex("H2.DLL", 0, &f);
+		dice(m == 0 && f == 2, "[C1] la entrada fuera de la imagen: no se carga");
+		*(u32 *)(pe + 24 + 16) = 0;
+		*(u16 *)(pe + 20) = 96 + 2 * 8;
+		f = 0;
+		m = mod_cargar_ex("H2.DLL", 2, &f);
+		dice(m == 0 && f == 2, "[C1] un opcional que no llega al directorio de reubicaciones: no se carga");
+	}
+	{
+		/* C2: reubicaciones que apuntan fuera (pg = 0x7FFFFFF0) y una tabla que
+		 * dice ser más grande que la imagen; con DONT_RESOLVE_DLL_REFERENCES */
+		u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40, *r = h + SEC + 0x400;   /* (RVA 0x1400) */
+		*(u32 *)(pe + 24 + 96 + 40) = 0x1400;
+		*(u32 *)(pe + 24 + 96 + 44) = 0x7FFFF000;
+		*(u32 *)(r + 0) = 0x7FFFFFF0; *(u32 *)(r + 4) = 12; *(u16 *)(r + 8) = 0x3FF0; *(u16 *)(r + 10) = 0x3000;
+		*(u32 *)(r + 12) = 0x2000; *(u32 *)(r + 16) = 0x7FFFFFF0;          /* (un bloque que dice medir casi 2 GB) */
+		archivo("H3.DLL", h);
+		f = 0;
+		m = mod_cargar_ex("H3.DLL", 1, &f);
+		dice(m != 0, "[C2] reubicaciones con pg 0x7FFFFFF0 y una tabla de 0x7FFFF000: se carga sin escribir fuera (con el de antes, ASan)");
+		if (m)
+			mod_soltar(m);
+		/* y las buenas siguen: una en 0x1800, dentro */
+		*(u32 *)(pe + 24 + 96 + 44) = 12;
+		*(u32 *)(r + 0) = 0x1000; *(u32 *)(r + 4) = 12; *(u16 *)(r + 8) = 0x3800; *(u16 *)(r + 10) = 0;
+		*(u32 *)(h + SEC + 0x800) = 0x10001234;
+		f = 0;
+		m = mod_cargar_ex("H3.DLL", 1, &f);
+		dice(m && *(u32 *)(m->base + 0x1800) == 0x10001234 - 0x10000000 + m->base, "[C2] una reubicación buena (0x1800) se sigue aplicando");
+		if (m)
+			mod_soltar(m);
+	}
+	{
+		/* C3: una sección con VirtualAddress 0 pisa la cabecera en memoria (con
+		 * ceros): los recursos se toman de la copia leída del archivo */
+		u8 *h = haz_pe(1, 0, 0, 0x1200, 0x100), *pe = h + 0x40, *s2 = pe + 24 + 0xE0 + 40;
+		pon_rsrc(h);
+		*(u16 *)(pe + 6) = 2;
+		memcpy(s2, ".pisa", 5);
+		*(u32 *)(s2 + 8) = 0x400; *(u32 *)(s2 + 12) = 0; *(u32 *)(s2 + 16) = 0x400; *(u32 *)(s2 + 20) = SEC + 0xA00;   /* (ceros) */
+		archivo("H4.DLL", h);
+		f = 0;
+		m = mod_cargar_ex("H4.DLL", 2, &f);
+		dice(m && m->rsrc == m->base + 0x1200, "[C3] la cabecera en memoria pisada por una sección en 0: los recursos, los de la cabecera del archivo (antes, ninguno)");
+		if (m)
+			mod_soltar(m);
+	}
+	{
+		/* (AUDITORÍA rel-0828) S.DLL en la carpeta de trabajo (D:\, un USB) y
+		 * en la del sistema (C:\WIN32\): se toma la del sistema */
+		char r[128];
+		u32 a;
+		archs[narchs].nombre = "D:\\S.DLL"; archs[narchs].d = x2; archs[narchs].n = SEC + 0x1000; narchs++;
+		archs[narchs].nombre = "C:\\WIN32\\S.DLL"; archs[narchs].d = x2; archs[narchs].n = SEC + 0x1000; narchs++;
+		copia_n(carpeta_w32, "C:\\WIN32\\", sizeof carpeta_w32);
+		r[0] = 0;
+		a = abrir_dll_desde("", "S.DLL", r);
+		dice(!ES_ERROR(a) && !strcmp(r, "C:\\WIN32\\S.DLL"), "[DLL] S.DLL en la carpeta de trabajo y en \\WIN32: la del sistema primero (antes, la de trabajo)");
+		if (!ES_ERROR(a))
+			sys_cerrar(a);
+		r[0] = 0;
+		a = abrir_dll_desde("", "T.DLL", r);
+		dice(ES_ERROR(a), "[DLL] una que no está en ninguna: no se abre");
+	}
 	printf("carga: %d mal\n", mal);
 	return mal != 0;
 }

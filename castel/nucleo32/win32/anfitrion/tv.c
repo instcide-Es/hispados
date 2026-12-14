@@ -114,6 +114,65 @@ static void nuevo(HANDLE w)
 	mete(w, 0, "segundo");
 }
 
+/* (AUDITORÍA rel-0828) la comparación de TVM_SORTCHILDRENCB mete un nodo
+ * tras el que se está colocando, u ordena otra vez */
+unsigned alarm(unsigned);
+static void *hs[8], *metido;
+static int cmp_modo, otro_orden = -1;
+static int WINAPI compara(u32 x, u32 y, u32 lp)
+{
+	(void)lp;
+	if (cmp_modo == 1) {
+		TVINS in;
+		cmp_modo = 0;
+		memset(&in, 0, sizeof in);
+		in.hInsertAfter = hs[y];
+		in.item.mask = TVIF_TEXT | TVIF_PARAM;
+		in.item.pszText = "intruso";
+		in.item.lParam = 7;
+		metido = (void *)arbol_proc((HANDLE)1, TVM_INSERTITEMA, 0, (u32)&in);
+	} else if (cmp_modo == 2) {
+		cmp_modo = 0;
+		otro_orden = arbol_proc((HANDLE)1, TVM_SORTCHILDREN, 0, 0);
+	}
+	return (int)y - (int)x;          /* (al revés: hay que mover) */
+}
+static int hermanos(HANDLE w)
+{
+	void *n = (void *)arbol_proc(w, TVM_GETNEXTITEM, TVGN_ROOT, 0);
+	int k = 0;
+	while (n && k < 100) {
+		k++;
+		n = (void *)arbol_proc(w, TVM_GETNEXTITEM, TVGN_NEXT, (u32)n);
+	}
+	return k;
+}
+static void prueba_orden(HANDLE w)
+{
+	int k;
+	TVSORTCB_ s;
+	arbol_proc(w, WM_CREATE, 0, 0);
+	for (k = 0; k < 4; k++) {
+		TVINS in;
+		memset(&in, 0, sizeof in);
+		in.hInsertAfter = TVI_LAST;
+		in.item.mask = TVIF_TEXT | TVIF_PARAM;
+		in.item.pszText = "n";
+		in.item.lParam = k;
+		hs[k] = (void *)arbol_proc(w, TVM_INSERTITEMA, 0, (u32)&in);
+	}
+	s.hParent = 0; s.f = compara; s.lp = 0;
+	alarm(20);                       /* (con el de antes se cuelga: el ciclo) */
+	cmp_modo = 1;
+	arbol_proc(w, TVM_SORTCHILDRENCB, 0, (u32)&s);
+	dice(metido == 0 && hermanos(w) == 4 && arbol_proc(w, TVM_GETCOUNT, 0, 0) == 4, "tv: (rel-0828) TVM_INSERTITEM desde la comparación de TVM_SORTCHILDRENCB: no (antes, la lista en ciclo y el árbol colgado)");
+	cmp_modo = 2;
+	arbol_proc(w, TVM_SORTCHILDRENCB, 0, (u32)&s);
+	dice(otro_orden == 0 && hermanos(w) == 4, "tv: (rel-0828) TVM_SORTCHILDREN dentro de otro orden: no");
+	alarm(0);
+	arbol_proc(w, WM_DESTROY, 0, 0);
+}
+
 int main(void)
 {
 	HANDLE w = (HANDLE)1, w2 = (HANDLE)2, l;
@@ -158,6 +217,7 @@ int main(void)
 	dice(arbol_proc(w, TVM_GETIMAGELIST, 0, 0) == 0, "tv: la lista de imágenes destruida: el árbol pinta sin ella y TVM_GETIMAGELIST da nulo");
 	dice(!ImageList_GetImageCount(l), "tv: ... y ImageList_GetImageCount de la destruida no lee su memoria");
 	arbol_proc(w, WM_DESTROY, 0, 0);
+	prueba_orden(w);
 	printf("tv: %d mal\n", mal);
 	return mal != 0;
 }

@@ -22,6 +22,11 @@ typedef struct _IO_FILE FILE;
 FILE *fopen(const char *, const char *);
 unsigned long fread(void *, unsigned long, unsigned long, FILE *);
 int fclose(FILE *);
+typedef union { char c[64]; long a; } HILO_ATR;
+int pthread_attr_init(HILO_ATR *);
+int pthread_attr_setstacksize(HILO_ATR *, unsigned long);
+int pthread_create(unsigned long *, HILO_ATR *, void *(*)(void *), void *);
+int pthread_join(unsigned long, void **);
 
 /* lo de fuera que sí se llama */
 void *m_pedir(u32 n) { return malloc(n ? n : 1); }
@@ -104,6 +109,35 @@ static u8 *nodo_de(u8 *b, u32 t, const char *c)
 }
 /* un búfer de verdad para el programa, justo de su tamaño (ASan ve si se sale) */
 static void *pide(u32 n) { return malloc(n); }
+
+/* (AUDITORÍA rel-0828, R2) un árbol de 8191 nodos de 8 octetos, uno dentro
+ * de otro, en un hilo con 128 K de pila (WIN32.BIN da 256 K como poco) */
+static u8 *hondo_v, *hondo_d;
+static BOOL hondo_r;
+static void *hondo_hilo(void *a)
+{
+	(void)a;
+	hondo_r = ver_copia(hondo_v, 0xFFF8, 2 * 0xFFF8 + 8, hondo_d);
+	return 0;
+}
+static int prueba_honda(void)
+{
+	u32 o;
+	unsigned long h;
+	HILO_ATR at;
+	hondo_v = calloc(1, 0x10000);
+	hondo_d = malloc(2 * 0xFFF8 + 8);
+	for (o = 0; o + 8 <= 0xFFF8; o += 8)
+		*(u16 *)(hondo_v + o) = (u16)(0xFFF8 - o);     /* wLength; wValueLength 0, wType 0, clave «» */
+	pthread_attr_init(&at);
+	pthread_attr_setstacksize(&at, 128 * 1024);
+	if (pthread_create(&h, &at, hondo_hilo, 0))
+		return 0;
+	pthread_join(h, 0);
+	free(hondo_v);
+	free(hondo_d);
+	return hondo_r;
+}
 
 int main(int argc, char **argv)
 {
@@ -237,6 +271,7 @@ int main(int argc, char **argv)
 		free(d);
 	}
 	dice(1, "ver: 30.000 bloques al azar (GetFileVersionInfoA y VerQueryValueA/W): ni una lectura ni una escritura fuera");
+	dice(prueba_honda(), "ver: (R2) un árbol de 8191 niveles (nodos de 8 octetos) en un hilo de 128 K de pila: sin caerse (tope de 16 niveles)");
 	printf("%s\n", mal ? "ver: HAY FALLOS" : "ver: todo bien");
 	return mal;
 }

@@ -1783,7 +1783,10 @@ static void pon_item(ARBOL *a, NODO *n, const TVITEM_ *it, int w)
 static NODO *ar_mete(ARBOL *a, const TVINS *in, int w)
 {
   NODO *n, *padre;
-  if (!in) return NULL;
+  /* (AUDITORÍA rel-0828, BAJO) nada se mete mientras se ordena: desde la
+   * comparación de TVM_SORTCHILDRENCB, un nodo metido tras el que se está
+   * colocando dejaba la lista de hermanos en un ciclo y el árbol colgado */
+  if (!in || a->ordenando) return NULL;
   padre = in->hParent == NULL || in->hParent == (void *)TVI_ROOT ? &a->raiz : nodo(a, in->hParent);
   if (!padre) return NULL;
   n = pide(sizeof *n);
@@ -2266,7 +2269,7 @@ static int WINAPI arbol_proc2(HANDLE w, u32 m, u32 wp, u32 lp)
   }
   case TVM_SORTCHILDREN: {
     NODO *n = lp == 0 || lp == (u32)TVI_ROOT ? &a->raiz : nodo(a, (void *)lp);
-    if (!n) return 0;
+    if (!n || a->ordenando) return 0;      /* (AUDITORÍA rel-0828: ni ordenar dentro de otro orden) */
     ordena(a, n, NULL, 0, wp != 0);
     ar_pinta_ya(a);
     return 1;
@@ -2274,7 +2277,7 @@ static int WINAPI arbol_proc2(HANDLE w, u32 m, u32 wp, u32 lp)
   case TVM_SORTCHILDRENCB: {
     TVSORTCB_ *s = (TVSORTCB_ *)lp;
     NODO *n = !s ? NULL : s->hParent == NULL || s->hParent == (void *)TVI_ROOT ? &a->raiz : nodo(a, s->hParent);
-    if (!n || !s->f) return 0;
+    if (!n || !s->f || a->ordenando) return 0;
     ordena(a, n, s->f, s->lp, wp != 0);
     ar_pinta_ya(a);
     return 1;

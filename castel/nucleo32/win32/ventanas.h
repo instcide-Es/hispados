@@ -294,7 +294,7 @@ void menu_barra_pintar(Wnd *w);
 int menu_barra_clic(Wnd *w, i32 x, i32 y);   /* (en el lienzo) */
 void menu_suceso(Wnd *raiz, u32 opcion, u32 etiqueta);
 int menu_tecla(Wnd *w, u32 vk, int alt);
-HMENU menu_de_recurso(const u8 *p, int ex, const u8 **fin);
+HMENU menu_de_recurso(const u8 *p, u32 tam, const u8 **fin);
 i32 alto_menu(Wnd *w);
 int menu_abierto(void);
 
