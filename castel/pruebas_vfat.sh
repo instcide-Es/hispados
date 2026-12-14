@@ -147,8 +147,13 @@ def pon(c, v):
             d[o:o + 2] = struct.pack('<H', w)
         elif clase == 16: d[b + 2 * c:b + 2 * c + 2] = struct.pack('<H', v)
         else: d[b + 4 * c:b + 4 * c + 4] = struct.pack('<I', v)
-ro, rl = (ri * bps, raiz * 32) if raiz else (sec(struct.unpack_from('<I', d, 44)[0]), spc * bps)
-for o in range(ro, ro + rl, 32):
+def fat32(c): return struct.unpack_from('<I', d, rsvd * bps + 4 * c)[0] & 0x0FFFFFFF
+if raiz: sitios = range(ri * bps, ri * bps + raiz * 32, 32)
+else:
+    sitios, c = [], struct.unpack_from('<I', d, 44)[0]
+    while 2 <= c < 0x0FFFFFF8 and len(sitios) < 65536:        # (la raíz de FAT32, de cluster en cluster)
+        sitios += range(sec(c), sec(c) + spc * bps, 32); c = fat32(c)
+for o in sitios:
     if d[o:o + 11] == b'CICLO      ':
         c = struct.unpack_from('<H', d, o + 20)[0] << 16 | struct.unpack_from('<H', d, o + 26)[0]
         d[sec(c):sec(c) + spc * bps] = b'\xE5' * (spc * bps)
