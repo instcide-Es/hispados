@@ -90,3 +90,4 @@ Cambios (todos marcados «[HISPA]»):
   html/box_construct.c, box_normalise.c
                                colspan y rowspan como en HTML (hasta 1000 y
                                65534): la cuenta de las columnas daba la vuelta
+  libcss/src/select/bloom.h    (0.8.29) 1u << bit (1 << 31 no cabe en un int)
