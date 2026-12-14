@@ -16194,6 +16194,38 @@ usuarios 167/0 y 181/0 (las 14 nuevas), protege 80/0 y 80/0, paquetes 123/0
 y 123/0, remota 90/0 y 90/0, y 06 177/3 y 177/3 (los mismos tres de antes:
 el rótulo «versión 0.8.20» y la oficina del disco instalado por EHCI).
 
+### La auditoría del núcleo del 14/12/2026 (Claude 1): K-C1, K-C2 y K-A1 (0.8.28)
+
+El núcleo es expulsable: el reloj puede pasar a otra tarea a mitad de una
+llamada, y otra tarea puede entrar en la misma. Lo que una llamada sin
+privilegio guarde en una **variable del módulo** mientras trabaja es de todas.
+
+- **K-C1 (la 226,8, la ficha del equipo; termoram.cas)**: `fe_d`, `fe_n` y
+  `fe_cabe` apuntaban al búfer del programa; con dos tareas, el 0 final caía
+  fuera de lo comprobado (en el montón del núcleo). Ahora la ficha se compone
+  una vez (el SMBIOS no cambia), con `fe_cerrojo`, en `fe_lista` (del núcleo),
+  y cada llamada copia de ahí mín(largo, c − 1) y su 0.
+- **K-C2 (la 155, la lista de dispositivos; dispositivos.cas)**: `destino`,
+  `cabe` y `n` eran el búfer del programa (y con b = 0, una dirección sin
+  mirar). Ahora `lista_para`: la lista entera en un bloque del montón, con
+  `cerrojo_lista`; sin el cerrojo, se copian las que caben (con b = 0, «a» ni
+  se toca).
+- **K-A1 (la 183, 0 y 2; win32.cas)**: la entrada del hilo y el despachador,
+  por debajo de 0x80000000 (el segmento 0x33 llega hasta 0x7FFFFFFF: con EIP
+  más allá, el `iretd` daba un #GP en el anillo 0 en un equipo de verdad); y
+  lo del programa se lee una sola vez.
+- El barrido de la misma clase (Claude 2): **registro.cas** (la 250,10 la hace
+  cualquiera: mirar el tope y escribir leyendo otra vez `registro_largo`
+  pasaba de `registro[]`; ahora `pon_letra`, de una vez sin interrupciones) y
+  **unica.cas** (la 41 antes del escritorio: dos `pon_del_sistema` a la vez
+  escribían detrás de `reglas[]`; ahora `prepara()` y `pon()` de una vez).
+
+La prueba (parte 8, con PRUEBA.BIN): «prueba carrera 1500», cuatro PRUEBA.BIN
+golpeando a la vez la 226,8 (2 octetos en lo alto de la pila y 4096) y la 155
+(256 fichas, y 0 con 0xB9000); luego `monton`. Con el núcleo de antes:
+«montón (revisar): la cabecera del bloque de 0xC0000010 está estropeada» y «la
+tarea 9 ha quitado una página que el núcleo estaba usando»; con el nuevo, sano.
+
 ### Las pruebas
 
 En la parte 23 (`SOLO=menu`), el apartado 4: el Administrador por sus
