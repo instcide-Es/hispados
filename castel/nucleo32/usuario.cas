@@ -1313,8 +1313,11 @@ módulo Usuario
                 devolver I2chid.de_acpi(a)
             caso 160:
                 ; (SDHCI) el servicio de ACPI da una controladora SD/eMMC de
-                ; «modo ACPI» (0: ya están todas): sdacpi.cas
-                si no actual.servicio entonces devolver NO_VALE fin
+                ; «modo ACPI» (0: ya están todas): sdacpi.cas.
+                ; (AUDITORÍA 14/12 de Claude 1, K-M3) solo el servicio de ACPI
+                ; (antes, cualquier servicio: RED.BIN, SONIDO.BIN...), y la zona
+                ; se mira como la de \SDHCI.TXT (sdacpi.cas, de_servicio)
+                si no actual.servicio o actual.id <> servicio_acpi() entonces devolver NO_VALE fin
                 si a = 0 entonces devolver de_servicio(nulo) fin
                 si no puede(a, tamaño(Ficha_sdhci), falso) entonces devolver NO_VALE fin
                 copiar_memoria(puntero(nat32(dirección(ficha_sd))), puntero(a), tamaño(Ficha_sdhci))

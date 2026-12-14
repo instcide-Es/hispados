@@ -160,6 +160,13 @@ módulo Sdacpi
             devolver 0
         fin
         emmc := f.clase = S_EMMC
+        ; (AUDITORÍA 14/12 de Claude 1, K-M3) como recuerda() con \SDHCI.TXT: la
+        ; dirección, la de un aparato de verdad (no la RAM ni lo del núcleo)
+        ; antes de que usa() la mapee y escriba en sus registros
+        si (f.base yb 0xFF) <> 0 o no zona_de_aparato(f.base, 0x100) o (clase_de_la_zona(f.base, 0x100) <> 0xFFFFFFFF y clase_de_la_zona(f.base, 0x100) <> 0x0805) entonces
+            apunta1("sdhci: %08X (de ACPI) no es la zona de un aparato: no se usa\n", f.base)
+            devolver 0
+        fin
         si conocida(f.base) entonces
             apunta0("sdhci: ya estaba (por el PCI, o dada a mano)\n")
             devolver 0
