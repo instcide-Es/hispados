@@ -373,11 +373,22 @@ int cuentas_lee(void)
 	return n_cuentas;
 }
 
+/* (AUDITORÍA 0.8.28, CO2 bis) ¿ha cabido la línea entera? (snprintf
+ * corta sin decirlo: con las tres carpetas largas que da el servidor y una
+ * firma larga, la línea «firma=» se quedaba sin su CR/LF y al releer la
+ * clave acababa dentro de la firma: se perdía, y salía en los correos) */
+static int cabe_entera(int r, size_t cabe)
+{
+	return r >= 0 && (size_t)r < cabe;
+}
+
 int cuentas_guarda(void)
 {
-	char r[260], nueva[260], t[1400], e[1300];
+	/* t: lo más largo de una cuenta son unos 2.950 octetos (los campos de
+	 * Cuenta a tope y la firma con todos sus «\n»), y e, la firma así */
+	char r[260], nueva[260], t[4096], e[1300];
 	void *f;
-	int i, ok = 0;
+	int i, ok = 0, corta = 0;
 
 	ruta_de(nueva, sizeof nueva, "CUENTAS.NUE");
 	ruta_de(r, sizeof r, "CUENTAS.INI");
@@ -402,7 +413,7 @@ int cuentas_guarda(void)
 		sin_controles(c->borradores);
 		sin_controles(c->papelera);
 		escapa(c->firma, e, sizeof e);
-		snprintf(t, sizeof t,
+		corta |= !cabe_entera(snprintf(t, sizeof t,
 			 "[cuenta %d]\r\nnombre=%s\r\ncorreo=%s\r\nvisible=%s\r\nusuario=%s\r\ntipo=%s\r\n"
 			 "entrada=%s\r\npuerto_entrada=%u\r\ncifrado_entrada=%s\r\nsalida=%s\r\npuerto_salida=%u\r\ncifrado_salida=%s\r\n"
 			 "permitir_sin_cifrar=%s\r\nguardar_clave=%s\r\ndejar_en_servidor=%s\r\nmax_kb=%u\r\navisar=%s\r\n"
@@ -411,17 +422,25 @@ int cuentas_guarda(void)
 			 c->entrada, (unsigned)c->puerto_entrada, texto_modo(c->modo_entrada), c->salida, (unsigned)c->puerto_salida,
 			 texto_modo(c->modo_salida), c->sin_cifrar ? "si" : "no", c->guardar_clave ? "si" : "no",
 			 c->dejar_en_servidor ? "si" : "no", (unsigned)c->max_kb, c->avisar ? "si" : "no", c->enviados,
-			 c->borradores, c->papelera, e);
+			 c->borradores, c->papelera, e), sizeof t);
+		if (corta)
+			break;
 		ok |= so_escribe(f, t, (u32)strlen(t));
 		if (c->guardar_clave && c->clave[0]) {
 			escapa(c->clave, e, sizeof e);
-			snprintf(t, sizeof t, "clave=%s\r\n", e);
-			ok |= so_escribe(f, t, (u32)strlen(t));
+			corta |= !cabe_entera(snprintf(t, sizeof t, "clave=%s\r\n", e), sizeof t);
+			if (!corta)
+				ok |= so_escribe(f, t, (u32)strlen(t));
 			memset(t, 0, sizeof t);
 			memset(e, 0, sizeof e);
 		}
 	}
-	if (so_cierra(f) || ok) {
+	memset(t, 0, sizeof t);
+	memset(e, 0, sizeof e);
+	/* (lo que no cabe entero no se guarda: CUENTAS.INI se queda como estaba) */
+	if (so_cierra(f) || ok || corta) {
+		if (corta)
+			so_apunta("cuentas: una línea de CUENTAS.INI no cabe entera: no se guarda");
 		so_borra(nueva);
 		return -1;
 	}
@@ -516,16 +535,20 @@ int ajustes_guarda(void)
 	void *f;
 	int ok;
 
-	ruta_de(r, sizeof r, "CORREO.INI");
-	f = so_abre(r, SO_CREAR);
-	if (!f)
-		return -1;
-	snprintf(t, sizeof t,
+	/* (AUDITORÍA 0.8.28, CO2 bis) entero o nada: antes de abrir (y vaciar) CORREO.INI */
+	if (!cabe_entera(snprintf(t, sizeof t,
 		 "# Los ajustes de Correo (Hispa-Pentium)\r\nmax_mensaje_kb=%u\r\nmax_almacen_mb=%u\r\ncada_min=%u\r\nhtml=%s\r\n"
 		 "hilos=%s\r\navisar=%s\r\nispdb=%s\r\norden=%d\r\norden_baja=%s\r\n",
 		 (unsigned)ajustes.max_mensaje_kb, (unsigned)ajustes.max_almacen_mb, (unsigned)ajustes.cada_min,
 		 ajustes.html ? "si" : "no", ajustes.hilos ? "si" : "no", ajustes.avisar ? "si" : "no", ajustes.ispdb,
-		 ajustes.orden_col, ajustes.orden_baja ? "si" : "no");
+		 ajustes.orden_col, ajustes.orden_baja ? "si" : "no"), sizeof t)) {
+		so_apunta("cuentas: CORREO.INI no cabe entero: no se guarda");
+		return -1;
+	}
+	ruta_de(r, sizeof r, "CORREO.INI");
+	f = so_abre(r, SO_CREAR);
+	if (!f)
+		return -1;
 	ok = so_escribe(f, t, (u32)strlen(t));
 	return so_cierra(f) || ok ? -1 : 0;
 }

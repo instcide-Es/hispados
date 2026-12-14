@@ -1219,7 +1219,8 @@ int asistente_cuenta(int ic)
 					aviso("Cuenta nueva", "No caben m\xc3\xa1s cuentas.");
 					return 0;
 				}
-				cuentas_guarda();
+				if (cuentas_guarda() < 0)
+					aviso("Cuentas", "No se han podido guardar las cuentas: CUENTAS.INI se queda como estaba.");
 				if (!recordar && ses) {
 					/* (la de la sesión, solo en la memoria) */
 				}
@@ -1470,7 +1471,8 @@ void ventana_ajustes(void)
 					if (v[i] == '|')
 						v[i] = '\n';
 				snprintf(ses->c->firma, sizeof ses->c->firma, "%s", v);
-				cuentas_guarda();
+				if (cuentas_guarda() < 0)
+					aviso("Cuentas", "No se han podido guardar las cuentas: CUENTAS.INI se queda como estaba.");
 			}
 		}
 		ajustes_guarda();

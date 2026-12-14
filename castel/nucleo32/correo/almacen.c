@@ -95,7 +95,7 @@ int alm_carpetas_guarda(int cuenta, const Carpeta *v, int n)
 {
 	char r[260], t[600];
 	void *f;
-	int i, mal = 0;
+	int i, mal = 0, r_;
 
 	alm_ruta(r, sizeof r, cuenta, 0, NULL);
 	so_haz_carpeta(r);
@@ -114,9 +114,15 @@ int alm_carpetas_guarda(int cuenta, const Carpeta *v, int n)
 		for (q = (unsigned char *)v[i].nombre; *q; q++)
 			if (*q < 0x20 || *q == 0x7F)
 				*q = '_';
-		snprintf(t, sizeof t, "%d|%u|%u|%u|%u|%u|%u|%s|%s\r\n", v[i].num, (unsigned)v[i].marcas, (unsigned)v[i].total,
+		r_ = snprintf(t, sizeof t, "%d|%u|%u|%u|%u|%u|%u|%s|%s\r\n", v[i].num, (unsigned)v[i].marcas, (unsigned)v[i].total,
 			 (unsigned)v[i].no_leidos, (unsigned)v[i].uidnext, (unsigned)v[i].uidvalidity, (unsigned)(u8)v[i].delim,
 			 v[i].crudo, v[i].nombre);
+		/* (AUDITORÍA 0.8.28, CO2 bis) una línea cortada (sin su CR/LF) se
+		 * juntaría con la siguiente: si no cabe entera, no se guarda */
+		if (r_ < 0 || (size_t)r_ >= sizeof t) {
+			mal = 1;
+			break;
+		}
 		mal |= so_escribe(f, t, (u32)strlen(t));
 	}
 	return so_cierra(f) || mal ? -1 : 0;
