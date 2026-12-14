@@ -6790,7 +6790,10 @@ ASUS GL553VD de referencia (i5-7300HQ, PL1 45 W) solo llegaba a 17,2 W.
   `fninit`, XMM a 0, MXCSR = 1F80h) con CR0.TS, y la excepción 7 se la da la
   primera vez. Así nunca hay en los registros nada de otro programa (ni
   leído por ejecución especulativa: LazyFP, CVE-2018-3665), y lo que no usa
-  coma flotante no paga nada. **Nada de AVX** (pide XSAVE, CR4.OSXSAVE,
+  coma flotante no paga nada. (0.8.29, K-M6) Sin FXSAVE, la limpia es una
+  plantilla de `fnsave` (la de `fninit` con los ocho registros a 0) que se
+  pone con `frstor`: `fninit` solo marca los registros como vacíos y una
+  tarea nueva leía con `fnsave` (o con los MMX) los de la anterior. **Nada de AVX** (pide XSAVE, CR4.OSXSAVE,
   XCR0 y el estado YMM: sección 16).
 - **La carga fuerte del Termómetro** (1.2): SSE2 en la tarea hija y en los
   demás procesadores (`termo.cas`, `termo_ap_fuerte`), elegible con F
@@ -7802,7 +7805,20 @@ C++ 6, OpenGL o DirectDraw), hecho y probado con programas propios
 - **Hilos de verdad**: cada hilo es una tarea del núcleo en el mismo espacio
   (llamada 183), con el número de su proceso (sus archivos, ventanas, sonido y
   red son del proceso) y su propia TEB (el núcleo pone la base del descriptor
-  0x43 de FS en cada cambio de tarea); `MAX_TAREAS` pasa a 32. Esperar en una
+  0x43 de FS en cada cambio de tarea); `MAX_TAREAS` pasa a 32 ((0.8.29) 64,
+  con cuota: abajo). (0.8.29, K-M4) FS y GS son de cada tarea: se guardan al
+  salir y se ponen al entrar; el de la TEB (0x43) solo a los hilos de Windows,
+  y un selector que no es del anillo 3, el nulo.
+- **(0.8.29, K-M1) Cuotas de las tablas del núcleo**: un programa (con sus
+  hilos y lo que ha lanzado y sigue ahí) no pasa de 24 tareas (de 64), 12
+  archivos abiertos (de 32), 8 pedidos a la red a la vez (de 32) y 3 canales
+  de sonido (de 8); y lo último de cada tabla (12 tareas, 8 archivos, 6
+  pedidos, 2 canales) es solo del sistema (`Tareas.de_sistema`: el núcleo y
+  el escritorio, los servicios, ORDENES y CONSOLA del sistema, PAQUETES,
+  INSTALAR, el asistente, Programas y actualizaciones, DESCARGA de PAQUETES y
+  lo que tiene el modo administrador). RED.BIN, igual por programa: 6
+  conexiones TCP (de 16), 6 puertos UDP (de 16) y 2 escuchas (de 4), sin
+  cuota para los servicios. Los cerrojos con nombre (239), 2 por programa. Esperar en una
   dirección y despertar (184 y 185, como un «futex»). En WIN32.BIN, un cerrojo
   grande (cada función exportada entra por un trampolín que lo toma; las que
   esperan lo sueltan); CRITICAL_SECTION, mutex (con nombre, abandonados),
