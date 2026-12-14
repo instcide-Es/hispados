@@ -400,12 +400,15 @@ módulo Usuario
         variable i: nat32
         si no texto_de_usuario(dir, dada, MAX_RUTA) entonces devolver falso fin
         si no ruta_entera(dada, destino, MAX_RUTA, u) entonces devolver falso fin
+        ; (AUDITORÍA 0.8.28) se decide sobre la ruta YA RESUELTA (destino: sin
+        ; «.», «..» ni barras de más), no sobre la dada: «\\X.BIN», «\.\X.BIN» o
+        ; «\A\..\X.BIN» también son «\X.BIN»
         si es_barra(dada[0]) y u <> del_sistema y del_sistema < MAX_UNIDADES entonces
             i := 1
-            mientras dada[i] <> 0 y no es_barra(dada[i]) y dada[i] <> ':' hacer i := i + 1 fin
-            si dada[i] = 0 entonces u := del_sistema fin
+            mientras destino[i] <> 0 y no es_barra(destino[i]) hacer i := i + 1 fin
+            si es_barra(destino[0]) y destino[i] = 0 entonces u := del_sistema fin
             ; (y lo de \HISPA\, que solo es del sistema: «\HISPA\RATON.BIN»)
-            si i = 6 y es_barra(dada[6]) y mayús(dada[1]) = 'H' y mayús(dada[2]) = 'I' y mayús(dada[3]) = 'S' y mayús(dada[4]) = 'P' y mayús(dada[5]) = 'A' entonces u := del_sistema fin
+            si i = 6 y es_barra(destino[0]) y es_barra(destino[6]) y mayús(destino[1]) = 'H' y mayús(destino[2]) = 'I' y mayús(destino[3]) = 'S' y mayús(destino[4]) = 'P' y mayús(destino[5]) = 'A' entonces u := del_sistema fin
         fin
         devolver cierto
     fin
