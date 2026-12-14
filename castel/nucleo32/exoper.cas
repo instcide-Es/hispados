@@ -1181,7 +1181,10 @@ módulo Exoper
             sin_letra := dirección(ruta[2])
         fin
         si iguales(programa, "%1") entonces
-            copiar_hasta(prog, sin_letra, MAX_RUTA)
+            ; (AUDITORÍA 0.8.28, F1) el programa mismo (BIN=%1, EXE=%1): con su
+            ; letra («D:\JUEGO.BIN»). Sin ella, «\JUEGO.BIN» es para el núcleo
+            ; siempre el del sistema (A1): el de la raíz de un USB no se abría
+            copiar_hasta(prog, ruta, MAX_RUTA)
         sino
             copiar_hasta(prog, programa, MAX_RUTA)
         fin
