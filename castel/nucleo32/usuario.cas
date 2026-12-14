@@ -4073,7 +4073,7 @@ módulo Usuario
         variable en_hispa: arreglo [24] de byte
         variable de_dónde: puntero a byte
         variable sello: nat32
-        variable servicio: bool
+        variable servicio, fijo: bool
         si u >= MAX_UNIDADES entonces
             error := SIN_DISCO
             devolver nulo
@@ -4135,6 +4135,7 @@ módulo Usuario
         ; (PROTEGE) lo que es, por la ruta de la que se carga, no por su
         ; nombre (antes de que en_hispa sirva para otra cosa)
         sello := sello_de_carga(u, de_dónde, servicio)
+        fijo := u = del_sistema y de_sitio_fijo(de_dónde)        ; (AUDITORÍA 0.8.28) también antes de que en_hispa sirva para otra cosa
         ; [WIN32] un programa de Windows (empieza por «MZ»): lo corre
         ; WIN32.BIN, con su ruta entera delante de sus argumentos
         si no es_carpeta(m) y tamaño_archivo(m) > 64 entonces
@@ -4170,7 +4171,7 @@ módulo Usuario
             si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces nombre := p + 1 fin
             p := p + 1
         fin
-        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo, u = del_sistema y de_sitio_fijo(de_dónde))
+        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo, fijo)
         liberar(imagen)
         devolver t
     fin
