@@ -342,7 +342,7 @@ mira "(auditoría rel-0828) en la vista de miniaturas, una PNG de 20 millones de
   "equipo: miniatura de C:.FOTOS.BOMBA.PNG: no" "equipo: miniatura de C:.FOTOS.PEQUE.PNG: s"
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría rel-0828) ni una excepción ni una queja del núcleo con las miniaturas"; else ko "(auditoría rel-0828) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
 # ---- 3 octies. (AUDITORÍA rel-0828) un lote de iconos acabado por tiempo no se recuerda «sin icono» ----
-# D: (SATA) con unos .EXE, frenado a una lectura por segundo (el monitor de
+# D: (SATA) con unos .EXE, frenado a 512 octetos y una lectura por segundo (el monitor de
 # QEMU): MINIAT /ICONOS no acaba el lote en 10 s y Mi equipo lo acaba. Antes,
 # los que no había leído se recordaban como «no es un programa» y, con el
 # disco ya rápido, al volver a la carpeta no se miraban más (sin su icono
@@ -352,7 +352,7 @@ rm -f $X/lote.img && mkfs.fat -F 32 -s 1 -n LOTE -C $X/lote.img 65536 > /dev/nul
   || ko "(auditoría rel-0828) no se ha podido hacer el disco del lote"
 cp $X/s.img $X/l1.img && mcopy -o -i $X/l1.img $X/MINIAT.BIN ::
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/l1.img SATA=$X/lote.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
-  ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 4" ":monitor block_set_io_throttle dsata 0 0 0 1 0 0" ":tecla f4" ":escribe D:\\PROGS" ":tecla ret" ":pausa 25" \
+  ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 4" ":monitor block_set_io_throttle dsata 512 0 0 1 0 0" ":tecla f4" ":escribe D:\\PROGS" ":tecla ret" ":pausa 40" \
   ":monitor block_set_io_throttle dsata 0 0 0 0 0 0" ":pausa 5" ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 3" ":tecla f4" ":escribe D:\\PROGS" ":tecla ret" ":pausa 15" > $X/l1.sal 2>&1
 S=$X/l1.sal
 # (los 9 acaban con su línea «icono de»: los del primer lote que se leyeron
