@@ -205,17 +205,20 @@ p_modulo_del_sistema:
         mov eax, 43
         int 0x80
         cmp eax, 1
-        jne .x
+        jne .nada
         cmp dword [p_info+12], 1    ; del_sistema
         je .si
         inc esi
         cmp esi, 32
         jb .b
-        jmp .x
+        jmp .nada
 .si:
         mov al, [p_info]
         test al, al
-        jz .x
+        jnz .pon
+.nada:
+        mov al, '?'                 ; (sin unidad del sistema: nunca la de trabajo)
+.pon:
         mov [hvp_ruta], al          ; «C:\OFICINA\PLUMA.HVP»
 .x:
         popad
