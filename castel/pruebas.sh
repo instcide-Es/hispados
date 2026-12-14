@@ -1650,6 +1650,56 @@ mira "(K-A1) la 183,0 (un hilo) con la entrada fuera del segmento de Windows (0x
 if grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "montón (revisar)\|el montón pierde o se estropea\|excepción" $S; then
   ok "(K-C1, K-C2) y el montón del núcleo, después, sano (antes: «montón (revisar): la cabecera del bloque de 0xC0000010 está estropeada»)"
 else ko "(K-C1, K-C2) tras la carrera, el montón del núcleo: $(grep -m3 'montón\|excepción' $S | tr '\n' '|')"; fi
+# (0.8.29, CARRERAS; COMPROBACIÓN 0.8.28 de Claude 1, N1) la 226,5 (la prueba de la RAM del
+# Termómetro en los demás procesadores; solo con «termo» o el modo administrador) guardaba el
+# pedido en tr_copia, de todo el núcleo, sin cerrojo; y dos hilos de un mismo programa pasan los
+# dos por toma() (la ventana es del proceso). PRUEBA «ramhilos» (-smp 2): un hilo (la 183,0) pide
+# la 226,5 sin parar con el montón del núcleo como rango (no vale); el principal, una vez, con
+# 256 K suyos, mientras el núcleo despierta al otro procesador. Antes: el pedido del hilo pisaba
+# el del principal y el otro procesador llenaba del patrón el principio del montón del núcleo (en
+# el anillo 0), no la zona del principal. Ahora, de uno en uno (ram_cerrojo) y cada pedido en la
+# pila de quien llama
+ARRANQUE=termo QEMU_MAS="-smp 2" DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba ramhilos" ":hasta 120 1 ramhilos: la 226,6 da" salir monton tareas apagar > $P/ramhilos.sal 2>&1
+tr -d '\r' < $P/ramhilos.sal > $P/ramhilos.txt
+S=$P/ramhilos.txt
+mira "(N1) dos hilos de un programa piden a la vez la 226,5: el otro procesador llena la zona del que la pide bien, y el pedido del otro hilo (el núcleo como rango) no la pisa" \
+  "^ramhilos: el hilo ya pide la 226,5 con el núcleo como rango: cierto$" "^ramhilos: la 226,5 con mi zona: [1-9][0-9]* procesadores (motivo 0)$" \
+  "^ramhilos: mi zona, llena de 0x12345678: cierto (0 palabras distintas)$" "^ramhilos: la 226,6 da 1; acabado$"
+if grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "montón (revisar)\|el montón pierde o se estropea\|excepción\|El núcleo se para" $S; then
+  ok "(N1) y el montón del núcleo, después, sano (antes: el otro procesador escribía 0x55AA55AA en su principio)"
+else ko "(N1) tras ramhilos, el montón del núcleo: $(grep -m3 'montón\|excepción\|se para' $S | tr '\n' '|')"; fi
+# (0.8.29, CARRERAS; AUDITORÍA 14/12 de Claude 1, K-A2) el núcleo, esperando para escribir en
+# el búfer de un programa (la 8, la 35, la 90, la 246), se encontraba la página de SOLO LECTURA:
+# otro hilo suyo la había quitado (la 180) y había puesto encima las letras (la 264). Con
+# CR0.WP, fallo de protección en el anillo 0: «El núcleo se para». «pruebaprotegida» lo hace en
+# la 8 de 4093 octetos de PRUEBA.BIN (una página de la BIOS, ajena y de solo leer). Ahora se le
+# pone la página de reserva y se acaba el programa, no el núcleo
+ARRANQUE=pruebaprotegida DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba lee4093" "eco sigo" salir monton apagar > $P/protegida.sal 2>&1
+tr -d '\r' < $P/protegida.sal > $P/protegida.txt
+S=$P/protegida.txt
+mira "(K-A2) una página del búfer cambiada por otra de solo lectura a medias de la 8: se acaba ese programa, no el núcleo" \
+  "^lee4093: leo 4093 octetos de LEEME.TXT$" "^\*\*\* la tarea [0-9]* ha puesto de solo lectura una página en la que el núcleo estaba escribiendo: se acaba$" "^sigo$" \
+  "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$"
+grep -q "El núcleo se para\|^lee4093: leídos" $S && ko "(K-A2) el núcleo se ha parado o el programa ha seguido: $(grep -m2 'se para\|leídos' $S | tr '\n' '|')"
+# (K-A3) lo mismo con la página quitada y SIN marcos libres: atender_quitada no tenía con qué
+# reponerla y el núcleo se paraba. «pruebaagotada»: el núcleo se queda todos los marcos mientras
+# lee. Ahora es la página de reserva (apartada al arrancar), y se acaba el programa
+ARRANQUE=pruebaagotada DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba lee4093" "eco sigo" salir monton apagar > $P/agotada.sal 2>&1
+tr -d '\r' < $P/agotada.sal > $P/agotada.txt
+S=$P/agotada.txt
+mira "(K-A3) una página del búfer quitada a medias de la 8 sin un marco libre: la página de reserva; se acaba ese programa, no el núcleo" \
+  "^pruebaagotada: el núcleo se ha quedado todos los marcos libres (0)$" "^\*\*\* la tarea [0-9]* ha quitado una página que el núcleo estaba usando: se acaba$" "^sigo$" \
+  "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$"
+grep -q "El núcleo se para\|^lee4093: leídos" $S && ko "(K-A3) el núcleo se ha parado o el programa ha seguido: $(grep -m2 'se para\|leídos' $S | tr '\n' '|')"
+# (K-A3) y el suelo: un programa que pide memoria hasta que no le dan más ya no deja al núcleo
+# sin nada (antes, 0 marcos libres): le quedan al menos 256 (1 MB; 1/32 de la memoria)
+DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba come" "eco sigo" salir monton apagar > $P/come.sal 2>&1
+tr -d '\r' < $P/come.sal > $P/come.txt
+S=$P/come.txt
+L=$(sed -n 's/^come: me han dado [0-9]* páginas; quedan \([0-9]*\) marcos libres de [0-9]*$/\1/p' $S | head -1)
+if [ -n "$L" ] && [ "$L" -ge 256 ] && grep -q "^sigo$" $S && grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S; then
+  ok "(K-A3) un programa que se come la memoria se queda en el suelo del núcleo: quedan $L marcos libres, y el núcleo sigue"
+else ko "(K-A3) el programa que se come la memoria: $(grep -m3 '^come:\|montón:\|se para' $S | tr '\n' '|')"; fi
 # CLS: se mira la pantalla (lo que hay justo antes de la última orden)
 VER=1 DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes dir cls apagar > $P/cls.sal 2>&1
 if [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed -n '2p')" = '|C:\>' ] && [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed '1,2d' | grep -vc '^|$')" = 0 ]; then
@@ -1854,6 +1904,21 @@ S=$G/p0.sal
 mira "(auditoría P0) una página del programa quitada a medias de una llamada: se acaba ese programa (sin perder marcos), no el núcleo" \
   "^\*\*\* la tarea [0-9]* ha quitado una página que el núcleo estaba usando: se acaba$" "^ORDENES.BIN ha acabado con el código 254; marcos libres: \([0-9]*\) antes y \1 después$" "^> eco sigue$"
 grep -q "El núcleo se para" $S && ko "(auditoría P0) el núcleo se ha parado"
+# (0.8.29, CARRERAS; COMPROBACIÓN 0.8.28 de Claude 1, mod_abiertos) la unidad en memoria (M:):
+# mod_abiertos era de todos y sin cerrojo. PRUEBA «modcarrera»: el principal se pone en el
+# octeto 100000 de GRANDE.DAT (100100 octetos) y lee 4096, sin parar; un hilo suyo cierra ese
+# manejador y abre CHICO.DAT (40 octetos) en su hueco, y al revés. Antes, la 8 tomaba el módulo
+# y la posición del viejo y el largo del nuevo: «queda» daba la vuelta y se copiaban al programa
+# octetos de detrás del módulo (más de 100). Ahora, de uno en uno (mod_cerrojo)
+python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uprueba.cas -o $G/mod/x.asm > /dev/null 2>&1 && nasm -f bin $G/mod/x.asm -o $G/mod/PRUEBA.BIN
+head -c 100100 /dev/urandom > $G/mod/GRANDE.DAT
+head -c 40 /dev/urandom > $G/mod/CHICO.DAT
+MODULOS="$G/mod/ORDENES.BIN,$G/mod/PRUEBA.BIN,$G/mod/GRANDE.DAT,$G/mod/CHICO.DAT" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" "prueba modcarrera 3000" ":hasta 90 1 modcarrera: [0-9]* lecturas" apagar > $G/modcarrera.sal 2>&1
+tr -d '\r' < $G/modcarrera.sal > $G/modcarrera.txt
+S=$G/modcarrera.txt
+if grep -q "^modcarrera: [1-9][0-9]* lecturas; con octetos de detrás del módulo: 0; el hilo ha dado [1-9][0-9]* vueltas$" $S && ! grep -q "excepción\|El núcleo se para" $S; then
+  ok "(mod_abiertos) dos hilos leen, cierran y abren a la vez los módulos de M:: nunca se leen octetos de detrás del módulo ($(grep -m1 '^modcarrera: [0-9]* lecturas' $S | sed 's/^modcarrera: //'))"
+else ko "(mod_abiertos) la carrera en M:: $(grep -m3 '^modcarrera\|excepción\|se para' $S | tr '\n' '|')"; fi
 # (AUDITORÍA, medio) la 66 (reiniciar), de un programa normal: no (antes,
 # cualquiera, también desde una sesión SSH)
 MODULOS="$G/mod/ORDENES.BIN,$G/mod/REINICIA.BIN" ARRANQUE=ordenes $AQUI/nucleo32/probar.sh "" "reinicia" ":pausa 2" apagar > $G/r66.sal 2>&1

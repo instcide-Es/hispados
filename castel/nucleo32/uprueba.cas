@@ -17,6 +17,11 @@
 ;  programa sigue). (LETRAS-ANILLO3) Con «letras», las letras del sistema
 ;  (la llamada 264): a la vista, enteras, de solo lectura y sin contar como
 ;  suyas; con «letrasmal», escribe en ellas (y el núcleo lo acaba).
+;  (0.8.29, CARRERAS) Con «ramhilos», dos hilos suyos (la 183,0) piden a la
+;  vez la 226,5; con «modcarrera N», dos hilos leen y cierran a la vez un
+;  módulo de M:; con «lee4093», una 8 de 4093 octetos (la de las pruebas
+;  dirigidas «pruebaprotegida» y «pruebaagotada»); con «come», pide memoria
+;  hasta que no le dan más.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UPrueba
@@ -33,6 +38,17 @@ módulo UPrueba
     variable trozo: arreglo [777] de byte
     variable línea: arreglo [100] de byte
     variable d: arreglo [4] de nat32
+    ; (0.8.29, CARRERAS) un hilo de verdad (la 183,0): el núcleo lo arranca en
+    ; el segmento de los programas de Windows (base 0x40000000); «trampa» pone
+    ; los segmentos planos de los programas de Castel (0x1B y 0x23) y salta a
+    ; cuerpo_hilo, que hace lo que diga qué_hilo
+    variable trampa: arreglo [32] de byte
+    variable pila_h: arreglo [16384] de byte
+    variable teb_h: arreglo [8192] de byte
+    variable qué_hilo, vueltas_h, hilo_n: nat32
+    variable t_ram: arreglo [64] de nat32         ; (N1) el Trabajo_ram del hilo (el núcleo como rango)
+    variable t_mío: arreglo [64] de nat32         ; (N1) el del principal (un rango suyo)
+    variable mod_h: nat32                         ; (mod_abiertos) el manejador que el hilo cierra y abre
 
     ; escribe líneas enteras, cada una con una sola llamada al sistema;
     ; (0.8.16) entre una y otra, un rato sin llamar al sistema: en un
@@ -316,6 +332,195 @@ módulo UPrueba
         escribir("carrera: acabadas las cuatro\n")
     fin
 
+    ; ---- (0.8.29, CARRERAS) los hilos ----
+    función cuerpo_hilo()
+        variable h: nat32
+        si qué_hilo = 1 entonces
+            ; (N1) la 226,5 sin parar, con el montón del núcleo como rango: no
+            ; vale (rango_vale), pero antes pisaba el pedido de todos
+            mientras cierto hacer
+                ll(226, 5, nat32(dirección(t_ram[0])), 0)
+                vueltas_h := vueltas_h + 1
+            fin
+        fin
+        si qué_hilo = 2 entonces
+            ; (mod_abiertos) cierra el manejador del principal y abre en su
+            ; hueco CHICO.DAT (40 octetos); luego lo cierra y vuelve a abrir
+            ; GRANDE.DAT (en el mismo hueco: el mismo manejador)
+            mientras cierto hacer
+                cerrar(mod_h)
+                h := abrir("CHICO.DAT")
+                vueltas_h := vueltas_h + 1
+                cerrar(h)
+                h := abrir("GRANDE.DAT")
+            fin
+        fin
+        mientras cierto hacer dormir(100) fin
+    fin
+
+    ; arranca un hilo (la 183,0) que hace «qué»: su número, o un error
+    función lanza_hilo(qué: nat32): nat32
+        variable v: arreglo [3] de nat32
+        variable e, i: nat32
+        variable q: puntero a nat32
+        qué_hilo := qué
+        vueltas_h := 0
+        i := 0
+        trampa[0] := 0x66     ; mov ax, 23h
+        trampa[1] := 0xB8
+        trampa[2] := 0x23
+        trampa[3] := 0x00
+        trampa[4] := 0x8E     ; mov ds, ax
+        trampa[5] := 0xD8
+        trampa[6] := 0x8E     ; mov es, ax
+        trampa[7] := 0xC0
+        trampa[8] := 0x8E     ; mov ss, ax
+        trampa[9] := 0xD0
+        trampa[10] := 0x81     ; add esp, 40000000h
+        trampa[11] := 0xC4
+        trampa[12] := 0x00
+        trampa[13] := 0x00
+        trampa[14] := 0x00
+        trampa[15] := 0x40
+        trampa[16] := 0xEA     ; jmp 1Bh:cuerpo_hilo
+        q := puntero(dirección(trampa[17]))
+        valor(q) := nat32(dirección(cuerpo_hilo))
+        trampa[21] := 0x1B
+        trampa[22] := 0x00
+        e := nat32(dirección(trampa[0]))
+        v[0] := e - 0x40000000
+        v[1] := ((nat32(dirección(pila_h[0])) + 16384 - 64) yb 0xFFFFFFF0) - 0x40000000
+        v[2] := ((nat32(dirección(teb_h[0])) + 4095) yb 0xFFFFF000) - 0x40000000
+        devolver ll(183, 0, nat32(dirección(v[0])), 0)
+    fin
+
+    ; acaba el hilo h (la 183,5) y espera (hasta 5 s) a que ya no esté
+    función acaba_hilo(h: nat32)
+        variable k: nat32
+        ll(183, 5, h, 0)
+        k := 0
+        mientras k < 50 y ll(183, 6, h, 0) = 1 hacer
+            dormir(10)
+            k := k + 1
+        fin
+    fin
+
+    ; (COMPROBACIÓN 0.8.28 de Claude 1, N1) «ramhilos»: un hilo hace la 226,5
+    ; sin parar con el montón del núcleo como rango; el principal, una vez,
+    ; con un rango suyo de 256 K, mientras el núcleo despierta a los demás
+    ; procesadores (despierta_ap: unos 200 ms). Antes, el pedido del hilo
+    ; pisaba tr_copia (de todo el núcleo) y los demás procesadores llenaban
+    ; del patrón 0x55AA55AA el principio del montón del núcleo (en el anillo
+    ; 0) en vez de la zona del principal
+    función ramhilos()
+        variable p: puntero a byte
+        variable z: puntero a nat32
+        variable b, h, r, k, malas: nat32
+        p := más_memoria(256 * 1024 + 64)
+        si p = nulo entonces
+            escribir("ramhilos: sin memoria\n")
+            devolver
+        fin
+        b := (nat32(p) + 63) yb 0xFFFFFFC0
+        para k desde 0 hasta 63 hacer t_ram[k] := 0 fin
+        t_ram[0] := 1
+        t_ram[1] := 0x55AA55AA
+        t_ram[3] := 0xC0000000
+        t_ram[4] := 64
+        h := lanza_hilo(1)
+        escribir("ramhilos: el hilo de la 183,0 da ", h < 0x80000000, "\n")
+        si h >= 0x80000000 entonces devolver fin
+        k := 0
+        mientras k < 300 y vueltas_h < 20 hacer
+            dormir(1)
+            k := k + 1
+        fin
+        escribir("ramhilos: el hilo ya pide la 226,5 con el núcleo como rango: ", vueltas_h >= 20, "\n")
+        para k desde 0 hasta 63 hacer t_mío[k] := 0 fin
+        t_mío[0] := 1
+        t_mío[1] := 0x12345678
+        t_mío[3] := b
+        t_mío[4] := 256 * 1024
+        r := ll(226, 5, nat32(dirección(t_mío[0])), 0)
+        escribir("ramhilos: la 226,5 con mi zona: ", r, " procesadores (motivo ", t_mío[7], ")\n")
+        z := puntero(b)
+        malas := 0
+        para k desde 0 hasta 65535 hacer
+            si z[k] <> 0x12345678 entonces malas := malas + 1 fin
+        fin
+        escribir("ramhilos: mi zona, llena de 0x12345678: ", malas = 0, " (", malas, " palabras distintas)\n")
+        acaba_hilo(h)
+        r := ll(226, 6, 0, 0)
+        escribir("ramhilos: la 226,6 da ", r, "; acabado\n")
+    fin
+
+    ; (COMPROBACIÓN 0.8.28 de Claude 1, mod_abiertos) «modcarrera N»: la
+    ; unidad en memoria (M:) con GRANDE.DAT (100100 octetos) y CHICO.DAT (40).
+    ; El principal, N tics: se pone en el octeto 100000 de GRANDE.DAT y lee
+    ; 4096 (como mucho le tocan 100); el hilo, sin parar, cierra ese manejador
+    ; y abre CHICO.DAT en su hueco, y al revés. Antes, la 8 cogía el módulo y
+    ; la posición del viejo y el largo del nuevo: «queda» daba la vuelta y
+    ; copiaba octetos de detrás del módulo
+    función modcarrera(n: nat32)
+        variable p: puntero a byte
+        variable h, r, fin_, lecturas, demás, k: nat32
+        p := más_memoria(4096)
+        mod_h := abrir("GRANDE.DAT")
+        si es_error(mod_h) entonces
+            escribir("modcarrera: no está GRANDE.DAT\n")
+            devolver
+        fin
+        escribir("modcarrera: GRANDE.DAT mide ", largo_de(mod_h), "\n")
+        h := lanza_hilo(2)
+        si h >= 0x80000000 entonces
+            escribir("modcarrera: sin hilo\n")
+            devolver
+        fin
+        lecturas := 0
+        demás := 0
+        fin_ := tics() + n
+        mientras tics() < fin_ hacer
+            mover(mod_h, 100000, 0)
+            r := leer(mod_h, p, 4096)
+            si no es_error(r) entonces
+                lecturas := lecturas + 1
+                si r > 100 entonces demás := demás + 1 fin
+            fin
+        fin
+        acaba_hilo(h)
+        escribir("modcarrera: ", lecturas, " lecturas; con octetos de detrás del módulo: ", demás, "; el hilo ha dado ", vueltas_h, " vueltas\n")
+    fin
+
+    ; (AUDITORÍA 14/12 de Claude 1, K-A2 y K-A3) «lee4093»: una 8 de 4093
+    ; octetos (con «pruebaprotegida» o «pruebaagotada», el núcleo le cambia o
+    ; le quita la página a medias: este programa se acaba, el núcleo no)
+    función lee4093()
+        variable p: puntero a byte
+        variable m, r: nat32
+        p := más_memoria(8192)
+        m := abrir("LEEME.TXT")
+        escribir("lee4093: leo 4093 octetos de LEEME.TXT\n")
+        r := leer(m, p, 4093)
+        escribir("lee4093: leídos ", r, " (esto no tenía que salir)\n")
+    fin
+
+    ; (AUDITORÍA 14/12 de Claude 1, K-A3) «come»: pide memoria (de 1 MB, de
+    ; 64 K y de 4 K) hasta que no le dan más; cuántos marcos quedan libres
+    ; (antes, ninguno: el núcleo se quedaba sin nada)
+    función come()
+        variable k, trozo: nat32
+        k := 0
+        trozo := 1024 * 1024
+        mientras trozo >= 4096 hacer
+            mientras más_memoria(trozo) <> nulo hacer k := k + trozo div 4096 fin
+            trozo := trozo div 16
+        fin
+        d[0] := k
+        d[1] := dato(DATO_MARCOS_LIBRES)
+        d[2] := dato(DATO_MARCOS)
+        imprimir("come: me han dado %u páginas; quedan %u marcos libres de %u\n", d)
+    fin
+
     función principal(): byte
         variable p: puntero a byte
         variable n: nat32
@@ -339,6 +544,29 @@ módulo UPrueba
             fin
             si n = 0 entonces n := 1000 fin
             carrera(n)
+            devolver 0
+        fin
+        si iguales(modo, "ramhilos") entonces
+            ramhilos()
+            devolver 0
+        fin
+        si iguales(modo, "modcarrera") entonces
+            n := 0
+            p := dirección(quién[0])
+            mientras p[0] >= '0' y p[0] <= '9' hacer
+                n := n * 10 + nat32(p[0] - '0')
+                p := p + 1
+            fin
+            si n = 0 entonces n := 1000 fin
+            modcarrera(n)
+            devolver 0
+        fin
+        si iguales(modo, "lee4093") entonces
+            lee4093()
+            devolver 0
+        fin
+        si iguales(modo, "come") entonces
+            come()
             devolver 0
         fin
         si iguales(modo, "solo") entonces
