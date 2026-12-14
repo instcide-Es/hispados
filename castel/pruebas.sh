@@ -7254,8 +7254,9 @@ mira "con cable y Wi-Fi, en Automático: la red va por el cable (el Wi-Fi conect
   "^  Señal -47 dBm, canal 6; la red va por el cable (IP 10\.0\.2\.15)$"
 mira "«Usar: Wi-Fi»: RED.BIN cambia a la tarjeta Wi-Fi, pide la IP otra vez y el PING va por ella" "^red: Wi-Fi: se usa el Wi-Fi (Preferir=WIFI)$" "^red: la red va por el Wi-Fi$" \
   "^  Tarjeta . . . . . . . : Wi-Fi simulada (pruebas)" "^  Dirección IP  . . . . : 192\.168\.77\.10$" "^    Paquetes: enviados = 2, recibidos = 2, perdidos = 0"
-mira "«Usar: Automático»: otra vez el cable; «Usar: Cable»: WIFI.BIN se para" "^red: la red va por el cable$" "^  Tarjeta . . . . . . . : Intel PRO/1000 (e1000)" \
-  "^red: Wi-Fi: se usa solo el cable (Preferir=CABLE)$" "^wifi: RED.BIN usa el cable: el Wi-Fi se para$" "^red: Wi-Fi: WIFI.BIN ya no está$" "^  La red: solo por el cable (Usar: Cable)$"
+# (los avisos de RED.BIN y WIFI.BIN llegan a la consola cuando llegan: pueden salir pegados al «C:\>» de ORDENES; sin «^»)
+mira "«Usar: Automático»: otra vez el cable; «Usar: Cable»: WIFI.BIN se para" "red: la red va por el cable$" "^  Tarjeta . . . . . . . : Intel PRO/1000 (e1000)" \
+  "red: Wi-Fi: se usa solo el cable (Preferir=CABLE)$" "wifi: RED.BIN usa el cable: el Wi-Fi se para$" "red: Wi-Fi: WIFI.BIN ya no está$" "^  La red: solo por el cable (Usar: Cable)$"
 if saca $Wf/c.img RED.INI $Wf/red.ini && grep -q "^WifiSimulada=SI.$" $Wf/red.ini && grep -q "^Preferir=CABLE.$" $Wf/red.ini; then ok "RED.INI guarda lo elegido (Preferir=CABLE) y deja lo demás"
 else ko "RED.INI no queda bien:"; sed 's/^/        /' $Wf/red.ini 2> /dev/null; fi
 MEMORIA=64 DISCO=$Wf/c.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ipconfig ":pausa 3" > $Wf/cable2.sal 2>&1
