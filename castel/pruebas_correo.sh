@@ -39,6 +39,11 @@ while IFS= read -r l; do case "$l" in "  OK   "*) ok "fuzz: ${l#  OK   }" ;; "  
 python3 -I $C/pruebas/prueba_servidor.py > $Y/servidor.txt 2>&1
 if [ $? = 0 ]; then ok "el servidor de pruebas (IMAP, SMTP, POP3, autoconfiguración) contesta bien a imaplib, smtplib y poplib ($(grep -c '^  OK' $Y/servidor.txt) comprobaciones)"
 else ko "el servidor de pruebas: $(grep '^  FAIL' $Y/servidor.txt | head -3 | tr '\n' ' ')"; fi
+# (AUDITORÍA 0.8.28, CO1 y CO2) contra un servidor hostil (sus casos: un STAT
+# enorme en POP3 y un CR/LF en el nombre de una carpeta IMAP), en 32 bits
+bash $C/pruebas/hostil/hostil.sh $Y/hostil > $Y/hostil.txt 2>&1
+while IFS= read -r l; do case "$l" in "  OK   "*) ok "${l#  OK   }" ;; "  FAIL "*) ko "${l#  FAIL }" ;; esac; done < $Y/hostil.txt
+grep -q "^  OK \|^  FAIL" $Y/hostil.txt || ko "(auditoría 0.8.28) el servidor hostil no dice nada: $(tail -n 2 $Y/hostil.txt | tr '\n' ' ')"
 AN=$Y/correo-anfitrion
 if ! bash $C/anfitrion.sh $AN asan > $Y/anf.txt 2>&1; then ko "Correo no se compila en Linux: $(tail -n 3 $Y/anf.txt | tr '\n' ' ')"; return; fi
 BIN=$Y/CORREO.BIN
@@ -195,6 +200,45 @@ if [ -n "$f" ] && grep -q "^> " $f; then ok "la respuesta lleva In-Reply-To y la
 if grep -q "UID MOVE .* Archive\|UID MOVE .* \"Archive\"" $Y/srv/registro.txt; then ok "en el servidor: UID MOVE a Archive"; else ko "el servidor no ha visto el MOVE"; fi
 if grep -q "APPEND \"Drafts\" (\\\\Seen \\\\Draft)" $Y/srv/registro.txt; then ok "en el servidor: el borrador, APPEND a Drafts con \\Draft"; else ko "el servidor no ha visto el borrador"; fi
 if grep -q "excepción\|\*\*\*" $S; then ko "el núcleo se ha quejado: $(grep -m1 'excepción\|\*\*\*' $S)"; else ok "la ventana: ni una excepción ni una queja del núcleo"; fi
+# (AUDITORÍA 0.8.28, C1-C3) un .EML de una memoria (D:) abierto con la unidad
+# de trabajo en ella: Correo, del sistema, toma del SISTEMA su Escudo, su
+# carpeta y sus cuentas. Antes tomaba la unidad de trabajo por la del sistema:
+# al abrir un adjunto lanzaba el \HISPA\ESCUDO.BIN de la memoria (aquí, uno
+# de pega que dice «ESCUDO FALSO» y deja D:\PWNED.TXT)
+cat > $Y/ufalso.cas <<'CAS'
+módulo UFalsoEsc
+    modelo usuario
+    importar Llamadas, Textos32
+    función principal(): byte
+        variable m: nat32
+        escribir("ESCUDO FALSO: me han lanzado\n")
+        m := crear("D:\\PWNED.TXT")
+        si no es_error(m) entonces cerrar(m) fin
+        devolver 0
+    fin
+fin UFalsoEsc.
+CAS
+printf 'From: Luis <luis@prueba.test>\r\nTo: ana@prueba.test\r\nSubject: Con adjunto en la memoria\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="xyz"\r\n\r\n--xyz\r\nContent-Type: text/plain\r\n\r\nHola, va la nota.\r\n--xyz\r\nContent-Type: text/plain; name="nota.txt"\r\nContent-Disposition: attachment; filename="nota.txt"\r\n\r\nuna nota\r\n--xyz--\r\n' > $Y/M.EML
+if python3 -I $AQUI/ccastel.py $Y/ufalso.cas -o $Y/ufalso.asm -I $AQUI/nucleo32 > $Y/ufalso.txt 2>&1 && nasm -f bin $Y/ufalso.asm -o $Y/FALSOESC.BIN >> $Y/ufalso.txt 2>&1; then
+  cp $Y/v.img $Y/c1.img
+  rm -f $Y/c1u.img
+  mkfs.fat -F 32 -s 1 -n PEGA -C $Y/c1u.img 65536 > /dev/null && mmd -i $Y/c1u.img ::HISPA ::CORREO && mcopy -i $Y/c1u.img $Y/FALSOESC.BIN ::HISPA/ESCUDO.BIN && mcopy -i $Y/c1u.img $Y/M.EML ::M.EML
+  SES=(":pausa 3" ":doble 60 186" ":pausa 4" ":escribe d:" ":tecla ret" ":pausa 1" ":escribe c:\\correo.bin d:\\m.eml" ":tecla ret" ":pausa 12" ":captura c1a"
+    ":busca A 0 60 800 600 nota.txt" ":clic @A" ":pausa 2" ":captura c1b" ":clic 400 212" ":pausa 15" ":captura c1c" ":tecla ret" ":pausa 3" ":captura c1d")
+  CAPTURAS=$G ESCRIBE=1 DISCO=$Y/c1.img SATA=$Y/c1u.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN "${SES[@]}" > $Y/c1.sal 2>&1
+  tr -d '\r' < $Y/c1.sal > $Y/c1.txt
+  S=$Y/c1.txt
+  mira "(auditoría 0.8.28, C2-C3) Correo, del sistema, con la unidad de trabajo en la memoria: su carpeta, la del sistema (con la de antes, D:\\HISPA\\CORREO)" \
+    "^correo: Correo [0-9.]*: 1 cuentas, la carpeta C:"
+  mira "(auditoría 0.8.28, C1) Correo con un .EML de la memoria y la unidad de trabajo en ella: abre el mensaje y, al abrir su adjunto, el Escudo del sistema lo revisa" \
+    "correo: abierto el archivo d:.m.eml" "correo: adjunto C:.*nota.txt: Escudo dice 0"
+  if ! grep -q "ESCUDO FALSO" $S && ! mdir -i $Y/c1u.img ::PWNED.TXT > /dev/null 2>&1; then
+    ok "(auditoría 0.8.28, C1) el \\HISPA\\ESCUDO.BIN de la memoria no se ejecuta"
+  else ko "(auditoría 0.8.28, C1) se ha ejecutado el ESCUDO.BIN de la memoria ($(grep -c 'ESCUDO FALSO' $S) veces)"; fi
+  if [ "$(mdir -/ -b -i $Y/c1u.img ::CORREO ::HISPA 2> /dev/null | grep -v '^::/HISPA/ESCUDO.BIN$' | grep -c .)" = 0 ]; then
+    ok "(auditoría 0.8.28, C2-C3) y nada de Correo (cuentas, ajustes, mensajes) se lee de la memoria ni se escribe en ella"
+  else ko "(auditoría 0.8.28, C3) Correo ha escrito en la memoria: $(mdir -/ -b -i $Y/c1u.img ::CORREO 2>&1 | tr '\n' ' ')"; fi
+else ko "(auditoría 0.8.28, C1) el ESCUDO.BIN de pega no compila: $(head -3 $Y/ufalso.txt)"; fi
 # luego, sin red y a 800 x 600: dos paneles, lo guardado
 SES=(":pausa 3" ":doble 60 186" ":pausa 4" ":escribe correo" ":tecla ret" ":pausa 12" ":captura co20" ":tecla ctrl-f" ":tecla ctrl-a" ":escribe Caso 02" ":tecla ret" ":pausa 6"
  ":doble 400 147" ":pausa 6" ":captura co21")
