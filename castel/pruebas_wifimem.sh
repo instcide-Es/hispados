@@ -77,7 +77,7 @@ cp $X/sis.img $X/s.img
 arranca w1 "redwifi /estado" ":pausa 8" "redwifi /conectar HispaPrueba /auto" "clave de prueba" ":pausa 8" "redwifi /estado" \
   "type \\hispa\\wifi.ini" "type \\hispa\\wifi.llv" ":pausa 1"
 mira "(WIFIMEM) en el sistema instalado, Biblio2 (normal) conecta con la contraseña: la red queda recordada en C:\\HISPA\\WIFI.INI con una llave nueva (C:\\HISPA\\WIFI.LLV)" \
-  "^Entra Biblio2 (sin contraseña)\.$" "^wifi: WIFI.INI: ninguna red recordada (.HISPA.WIFI.INI)$" "^wifi: WIFI.LLV: llave nueva para cifrar las claves de WIFI.INI (.HISPA.WIFI.LLV)$" \
+  "^Entra Biblio2 (sin contraseña)\.$" "^wifi: WIFI.INI: ninguna red recordada (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$" "^wifi: WIFI.LLV: llave nueva para cifrar las claves de WIFI.INI (\([A-Z]:\)\{0,1\}.HISPA.WIFI.LLV)$" \
   "^wifi: La red «HispaPrueba» queda recordada en WIFI.INI (se conectará sola)$" "^Conectado a «HispaPrueba»$"
 mira "(WIFIMEM) y Biblio2 no puede leer ni WIFI.INI ni WIFI.LLV (solo WIFI.BIN y el modo administrador)" \
   "permisos: acceso denegado a .*[Ww][Ii][Ff][Ii]\.[Ii][Nn][Ii] para leer" "permisos: acceso denegado a .*[Ww][Ii][Ff][Ii]\.[Ll][Ll][Vv] para leer"
@@ -89,7 +89,7 @@ else ko "(WIFIMEM) WIFI.INI o WIFI.LLV no quedan como deben:"; cat $X/w1.ini 2> 
 # ---- 2. el arranque siguiente ----
 arranca w2 "ipconfig" ":pausa 10" "redwifi /estado"
 mira "(WIFIMEM) al arrancar otra vez: lee las redes de C:\\HISPA\\WIFI.INI, se conecta sola y RED.BIN pide la IP" \
-  "^wifi: WIFI.INI: 1 redes recordadas (.HISPA.WIFI.INI)$" "^wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
+  "^wifi: WIFI.INI: 1 redes recordadas (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$" "^wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
 if grep -q "llave nueva\|no lleva la firma" $S; then ko "(WIFIMEM) al arrancar otra vez se ha hecho otra llave o la firma no cuadra"; else ok "(WIFIMEM) y con la misma llave (ni llave nueva ni firmas que no cuadran)"; fi
 # (el registro de la vez anterior, en WIFIANT.LOG: el de una sesión que falló no se pierde al arrancar otra vez)
 if saca $X/s.img HISPA/WIFIANT.LOG $X/wa2.log && grep -q "queda recordada en WIFI.INI" $X/wa2.log && saca $X/s.img HISPA/WIFI.LOG $X/wl2.log \
@@ -106,7 +106,7 @@ if cmp -s $X/w1.ini $X/w3.ini && cmp -s $X/w1.llv $X/w3.llv && grep -q "^version
 else ko "(WIFIMEM) la actualización ha tocado WIFI.INI o WIFI.LLV (o no ha puesto la 9.0)"; fi
 arranca w4 "ipconfig" ":pausa 10" "redwifi /estado"
 mira "(WIFIMEM) y tras actualizar, al arrancar otra vez, sigue recordándola y se conecta sola" \
-  "^wifi: WIFI.INI: 1 redes recordadas (.HISPA.WIFI.INI)$" "^wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
+  "^wifi: WIFI.INI: 1 redes recordadas (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$" "^wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
 # ---- 4. un paquete firmado que trae \HISPA\WIFI.INI: no se pisa ----
 arranca w5 "paquetes actualiza /desde=c:\\paqm\\" ":pausa 15" ":pausa 1"
 saca $X/s.img HISPA/WIFI.INI $X/w5.ini; saca $X/s.img HISPA/WIFI.LLV $X/w5.llv
@@ -128,7 +128,7 @@ saca $X/s.img HISPA/WIFI.INI $X/w7.ini
 if [ -f $X/w7.ini ] && ! grep -q "^Red=" $X/w7.ini && grep -q "^; WIFI.INI" $X/w7.ini; then ok "(WIFIMEM) WIFI.INI ya no la lleva"
 else ko "(WIFIMEM) WIFI.INI sigue con la red olvidada:"; sed 's/^/        /' $X/w7.ini 2> /dev/null | head -6; fi
 arranca w8 "ipconfig" ":pausa 10" "redwifi /estado"
-mira "(WIFIMEM) y al arrancar otra vez, ninguna recordada" "^wifi: WIFI.INI: 0 redes recordadas (.HISPA.WIFI.INI)$"
+mira "(WIFIMEM) y al arrancar otra vez, ninguna recordada" "^wifi: WIFI.INI: 0 redes recordadas (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$"
 if grep -q "Se conecta sola" $S; then ko "(WIFIMEM) olvidada, se ha conectado sola"; else ok "(WIFIMEM) y no se conecta sola"; fi
 if ! cat $X/w[1-8].txt | grep -q "excepción\|^\*\*\* "; then ok "(WIFIMEM) en esos arranques, ni una excepción ni una queja del núcleo"
 else ko "(WIFIMEM) el núcleo se ha quejado:"; cat $X/w[1-8].txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi

@@ -7344,7 +7344,7 @@ else ko "WIFI.INI, WIFI.LLV o WIFI.LOG no son como deben:"; cat $Wf/wifi.ini 2> 
 MEMORIA=64 DISCO=$Wf/e.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh "" "ipconfig" ":pausa 8" "redwifi /estado" > $Wf/otra.sal 2>&1
 tr -d '\r' < $Wf/otra.sal > $Wf/otra.txt
 S=$Wf/otra.txt
-mira "al arrancar otra vez, se conecta sola a la red recordada (WIFI.INI) y RED.BIN pide la IP" "wifi: WIFI.INI: 1 redes recordadas (.WIFI.INI)$" \
+mira "al arrancar otra vez, se conecta sola a la red recordada (WIFI.INI) y RED.BIN pide la IP" "wifi: WIFI.INI: 1 redes recordadas (\([A-Z]:\)\{0,1\}.WIFI.INI)$" \
   "wifi: Se conecta sola a la red recordada «HispaPrueba» (-47 dBm)$" "red: DHCP: IP 192\.168\.77\.10" "^Conectado a «HispaPrueba»$"
 # 2 bis. WIFI.INI cambiado a mano (una cifra de la clave): la firma no cuadra y no se usa
 cp $Wf/e.img $Wf/t.img
@@ -7413,7 +7413,7 @@ tr -d '\r' < $Wf/k5.sal > $Wf/k5.txt
 S=$Wf/k5.txt
 mira "(SIN-ADMIN) la BCM4313 sin poder ponerse en marcha: el DIAGNÓSTICO (la tarjeta, dónde está en el PCI, el controlador) sin Registro=SI" \
   "^wifi: ==== DIAGN.STICO: la tarjeta está, pero no se ha podido poner en marcha ====$" "^wifi: Tarjeta: Broadcom 14E4:4727 en el PCI [0-9a-f:.]*; controlador: Broadcom" \
-  "^wifi: Este archivo está en .WIFI.LOG: cópielo a una memoria USB y páseselo a quien le ayude\.$" "^wifi: ==== FIN DEL DIAGN.STICO ====$"
+  "^wifi: Este archivo está en \([A-Z]:\)\{0,1\}.WIFI.LOG: cópielo a una memoria USB y páseselo a quien le ayude\.$" "^wifi: ==== FIN DEL DIAGN.STICO ====$"
 mira "(SIN-ADMIN) y REDWIFI /ESTADO (lo mismo que la ventana): qué tarjeta no se ha podido usar y dónde está el diagnóstico" \
   "^No se ha podido usar la tarjeta Broadcom 14E4:4727\.$" "^  El diagnóstico está en [A-Z]:.WIFI.LOG: páseselo a quien le ayude\.$"
 if saca $Wf/k5.img WIFI.LOG $Wf/k5.log && grep -aq "FIN DEL DIAGN" $Wf/k5.log && ! grep -aq "clave de prueba" $Wf/k5.log; then ok "(SIN-ADMIN) y WIFI.LOG, en el disco, con el diagnóstico (y sin contraseñas)"
