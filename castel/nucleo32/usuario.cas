@@ -3865,10 +3865,11 @@ módulo Usuario
     ; y esos argumentos (o nulo). Da la tarea; o nulo, y en «error» por qué.
     ; (PROTEGE) «sello» y «servicio»: lo que es (Permisos.sello_de_carga):
     ; se pone en su ficha antes de que pueda correr
-    ; (AUDITORÍA 0.8.28) el programa que se va a cargar es de la unidad del
-    ; sistema (o de la memoria del arranque): lo pone carga_de_con
-    variable carga_sistema: bool
-    función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32, del_núcleo: bool): puntero a Tarea
+    ; (AUDITORÍA 0.8.28) «del_sitio»: el programa se carga de su sitio fijo del
+    ; sistema (\X.BIN o \HISPA\X.BIN de la unidad del sistema, o la memoria
+    ; del arranque); lo dice carga_de_con. Es un argumento, no una variable
+    ; del módulo: dos cargas a la vez no se lo pisan
+    función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32, del_núcleo: bool, del_sitio: bool): puntero a Tarea
         variable c: puntero a Cabecera
         variable d, v, m, origen, cuánto, n, b: nat32
         variable t: puntero a Tarea
@@ -3949,7 +3950,7 @@ módulo Usuario
             ; documento hecho a mala idea se haría con el modo. Solo lo
             ; conservan el Bloc, la Consola y ORDENES del SISTEMA, con los que
             ; el administrador cambia a propósito (las asociaciones, ASOCIA.TXT)
-            si t.admin y actual.sello = SELLO_EQUIPO y no (carga_sistema y (iguales_sin_caja(nombre, "BLOC.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN") o iguales_sin_caja(nombre, "ORDENES.BIN"))) entonces t.admin := falso fin
+            si t.admin y actual.sello = SELLO_EQUIPO y no (del_sitio y (iguales_sin_caja(nombre, "BLOC.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN") o iguales_sin_caja(nombre, "ORDENES.BIN"))) entonces t.admin := falso fin
             ; (0.8.18, ADMIN-VENTANA) el PAQUETES del sistema que lanza
             ; «Programas y actualizaciones» en modo administrador nace con él
             ; (y solo ese: lo demás que lance la ventana, como siempre, sin él)
@@ -4016,7 +4017,7 @@ módulo Usuario
     público función cargar(i: nat32): puntero a Tarea
         variable t: puntero a Tarea
         variable e: nat32
-        t := cargar_imagen(módulo_nombre(i), módulo_inicio(i), módulo_final(i) - módulo_inicio(i), nulo, e, 0, falso, 0, cierto)
+        t := cargar_imagen(módulo_nombre(i), módulo_inicio(i), módulo_final(i) - módulo_inicio(i), nulo, e, 0, falso, 0, cierto, cierto)
         si t = nulo entonces imprimir1("%s\n", nat32(texto_error(e))) fin
         devolver t
     fin
@@ -4050,6 +4051,21 @@ módulo Usuario
 
     ; lo mismo, con la TEB del hilo principal (teb <> 0: WIN32.BIN, que la
     ; tiene desde que empieza)
+    ; (AUDITORÍA 0.8.28) ¿«\X.BIN» o «\HISPA\X.BIN»? (los sitios de los
+    ; programas del sistema, que solo cambia el administrador; no, por ejemplo,
+    ; un BLOC.BIN dejado en la carpeta de un usuario)
+    función de_sitio_fijo(r: puntero a byte): bool
+        variable i: nat32
+        si r[0] <> '\\' entonces devolver falso fin
+        i := 1
+        si mayús(r[1]) = 'H' y mayús(r[2]) = 'I' y mayús(r[3]) = 'S' y mayús(r[4]) = 'P' y mayús(r[5]) = 'A' y r[6] = '\\' entonces i := 7 fin
+        mientras r[i] <> 0 hacer
+            si r[i] = '\\' o r[i] = '/' o r[i] = ':' entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
     función carga_de_con(u: nat32, ruta: puntero a byte, args: puntero a byte, ref error: nat32, teb: nat32, del_núcleo: bool): puntero a Tarea
         variable m, largo, leídos: nat32
         variable imagen, nombre, p: puntero a byte
@@ -4070,8 +4086,7 @@ módulo Usuario
                 devolver nulo
             fin
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
-            carga_sistema := cierto
-            devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo)
+            devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo, cierto)
         fin
         ; (AUDITORÍA FABLE A4) en un sistema instalado, «\AGENDA.BIN» (en la
         ; raíz de la unidad del sistema) es antes el de \HISPA: la raíz la
@@ -4155,8 +4170,7 @@ módulo Usuario
             si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces nombre := p + 1 fin
             p := p + 1
         fin
-        carga_sistema := u = del_sistema
-        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo)
+        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo, u = del_sistema y de_sitio_fijo(de_dónde))
         liberar(imagen)
         devolver t
     fin
