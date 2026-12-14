@@ -15,7 +15,7 @@ RAIZ=$(readlink -f "$W/../../..")
 O=$(readlink -f "${1:?uso: prueba.sh CARPETA [ARNÉS...]}")
 shift
 mkdir -p "$O"
-ARNESES=${*:-ver lnk uni sa ttc il carga rs tv hnd ole ace pp mn dl}
+ARNESES=${*:-ver lnk uni sa ttc il carga rs tv hnd ole ace pp mn dl dg rc}
 export ASAN_OPTIONS=detect_leaks=0:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1
 CF="-m32 -g -O1 -fno-builtin -fno-strict-aliasing -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize=alignment -fno-sanitize-recover=undefined -w -I$W -I$RAIZ/w32/dx -I$RAIZ/w32 -I$O"
 LF="-Wl,--unresolved-symbols=ignore-all"
@@ -37,7 +37,10 @@ open(sys.argv[2], 'wb').write(rcmini.version('1.2.3.4', 'Prueba', 'Producto'))
   # el suyo en una sola unidad): se compila solo y se enlaza
   objs=()
   : > "$O/$a.gcc"
-  case $a in hnd) gcc $CF -c "$W/kernel32.c" -o "$O/$a-k32.o" >> "$O/$a.gcc" 2>&1 && objs=("$O/$a-k32.o") ;; esac
+  case $a in
+    hnd) gcc $CF -c "$W/kernel32.c" -o "$O/$a-k32.o" >> "$O/$a.gcc" 2>&1 && objs=("$O/$a-k32.o") ;;
+    rc) gcc $CF -c "$W/user32.c" -o "$O/$a-u32.o" >> "$O/$a.gcc" 2>&1 && gcc $CF -c "$W/gdi32.c" -o "$O/$a-g32.o" >> "$O/$a.gcc" 2>&1 && objs=("$O/$a-u32.o" "$O/$a-g32.o") ;;   # (0.8.29)
+  esac
   if ! gcc $CF "$AQUI/$a.c" "${objs[@]}" -o "$O/$a" $LF -Wl,--allow-multiple-definition >> "$O/$a.gcc" 2>&1; then
     echo "MAL $a: no compila: $(grep -m 3 -i error "$O/$a.gcc" | tr '\n' ' ')"
     m=$((m + 1))

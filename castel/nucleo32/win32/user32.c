@@ -3887,14 +3887,21 @@ API(i32) LoadStringA(HINSTANCE h, u32 id, char *d, i32 n)
 {
 	u32 tam;
 	const u16 *p = recurso(h, (const char *)6, (const char *)((id >> 4) + 1), &tam);
-	u32 k, i;
+	u32 k, i, q, o = 0;
 	if (!d || n <= 0)
 		return 0;
 	d[0] = 0;
 	if (!p)
 		return 0;
-	for (k = 0; k < (id & 15); k++)
-		p += *p + 1;
+	/* (0.8.29) el bloque de 16 textos (largo y letras), dentro del recurso:
+	 * antes se saltaba lo que dijera cada largo (un FF FF al final del
+	 * bloque leía 128 K más allá, y 16 de ellos, 2 MB) */
+	q = tam / 2;
+	for (k = 0; k < (id & 15) && o < q; k++)
+		o += 1 + p[o];
+	if (o >= q || p[o] > q - o - 1)
+		return 0;
+	p += o;
 	for (i = 0; i < *p && (i32)i + 1 < n; i++)
 		d[i] = de_uni(p[1 + i]);
 	d[i] = 0;

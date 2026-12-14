@@ -298,7 +298,8 @@ static int pe_valida(PeArch *a)
 	if (n < 0x200 || a->d[0] != 'M' || a->d[1] != 'Z')
 		return 0;
 	a->pe = *(u32 *)(a->d + 0x3C);
-	if (a->pe + 248 > n || memcmp(a->d + a->pe, "PE\0\0", 4) || *(u16 *)(a->d + a->pe + 4) != 0x14C)
+	/* (0.8.29) restando: con e_lfanew 0xFFFFFF80, «pe + 248» daba la vuelta */
+	if (a->pe > n - 248 || memcmp(a->d + a->pe, "PE\0\0", 4) || *(u16 *)(a->d + a->pe + 4) != 0x14C)
 		return 0;
 	a->nsec = *(u16 *)(a->d + a->pe + 6);
 	a->topc = *(u16 *)(a->d + a->pe + 20);
@@ -318,21 +319,48 @@ static int pe_leer(const char *ruta, PeArch *a)
 	}
 	return 1;
 }
-static void *pe_rva(PeArch *a, u32 rva)
+/* lo que hay en el archivo en la RVA «rva»: su dirección y, en *q, cuántos
+ * octetos quedan de su sección (y del archivo) desde ahí; 0 si nada.
+ * (0.8.29) Antes daba solo la dirección y quien la usaba leía lo que dijera
+ * el PE (descriptores, listas y nombres) más allá del final del archivo;
+ * «va + t» y «praw + (rva - va)» daban la vuelta */
+static u8 *pe_rva_q(PeArch *a, u32 rva, u32 *q)
 {
 	u32 k;
+	*q = 0;
 	for (k = 0; k < a->nsec; k++) {
 		u8 *s = a->d + a->pe + 24 + a->topc + k * 40;
 		u32 va = *(u32 *)(s + 12), vt = *(u32 *)(s + 8), traw = *(u32 *)(s + 16), praw = *(u32 *)(s + 20);
-		u32 t = vt > traw ? vt : traw;
-		if (rva >= va && rva < va + t) {
-			if (rva - va >= traw || praw + (rva - va) >= a->n)
+		u32 t = vt > traw ? vt : traw, o;
+		if (rva >= va && rva - va < t) {
+			o = rva - va;
+			if (o >= traw || praw > a->n || o >= a->n - praw)
 				return 0;
-			return a->d + praw + (rva - va);
+			*q = traw - o < a->n - praw - o ? traw - o : a->n - praw - o;
+			return a->d + praw + o;
 		}
 	}
-	if (rva < a->n && rva < 0x1000)
+	if (rva < a->n && rva < 0x1000) {
+		*q = a->n - rva;
 		return a->d + rva;
+	}
+	return 0;
+}
+/* «n» octetos en la RVA «rva» (0 si no están enteros en el archivo) */
+static void *pe_rva(PeArch *a, u32 rva, u32 n)
+{
+	u32 q;
+	u8 *p = pe_rva_q(a, rva, &q);
+	return p && n <= q ? p : 0;
+}
+/* un texto acabado en 0 en la RVA «rva» (0 si se sale) */
+static const char *pe_texto(PeArch *a, u32 rva)
+{
+	u32 q, k;
+	u8 *p = pe_rva_q(a, rva, &q);
+	for (k = 0; p && k < q; k++)
+		if (!p[k])
+			return (const char *)p;
 	return 0;
 }
 static u32 pe_dir(PeArch *a, int i, u32 *tam)
@@ -400,18 +428,19 @@ static int exporta(int k, const char *fn, u32 ord)
 	u32 *dir, *nom, j;
 	if (dlls[k].hay != 1 || !dlls[k].ed)
 		return 0;
-	dir = pe_rva(a, dlls[k].ed);
-	if (!dir)
+	/* (0.8.29) el directorio y sus listas, enteros en el archivo */
+	dir = pe_rva(a, dlls[k].ed, 40);
+	if (!dir || dir[5] > a->n / 4 || dir[6] > a->n / 4)
 		return 0;
 	if (!fn) {
-		u32 *f = pe_rva(a, dir[7]);
+		u32 *f = pe_rva(a, dir[7], dir[5] * 4);
 		return f && ord >= dir[4] && ord - dir[4] < dir[5] && f[ord - dir[4]];
 	}
-	nom = pe_rva(a, dir[8]);
+	nom = pe_rva(a, dir[8], dir[6] * 4);
 	if (!nom)
 		return 0;
 	for (j = 0; j < dir[6]; j++) {
-		const char *s = pe_rva(a, nom[j]);
+		const char *s = pe_texto(a, nom[j]);
 		if (s && !strcmp(s, fn))
 			return 1;
 	}
@@ -481,14 +510,18 @@ static void comprueba_pe(const char *ruta, const char *app_dll)
 	else
 		carpeta_de(ruta, carpeta, sizeof carpeta);
 	id = pe_dir(&a, 1, 0);
-	d = id ? pe_rva(&a, id) : 0;
-	for (; d && *(u32 *)(d + 12); d += 20) {
-		const char *dn = pe_rva(&a, *(u32 *)(d + 12));
-		u32 *ilt = pe_rva(&a, *(u32 *)d ? *(u32 *)d : *(u32 *)(d + 16));
+	/* (0.8.29) cada descriptor, su nombre y su lista, dentro del archivo:
+	 * antes se leían donde dijeran (y la lista, hasta encontrar un 0) */
+	for (j = 0; id && j <= a.n / 20 && (d = pe_rva(&a, id + j * 20, 20)) && *(u32 *)(d + 12); j++) {
+		const char *dn = pe_texto(&a, *(u32 *)(d + 12));
+		u32 il = *(u32 *)d ? *(u32 *)d : *(u32 *)(d + 16), *ilt = pe_rva(&a, il, 4), q;
 		char dll[32];
 		int prop, k = -1;
 		if (!dn || !ilt)
 			break;
+		/* (la lista, hasta su 0 o hasta donde acabe su sección) */
+		pe_rva_q(&a, il, &q);
+		q /= 4;
 		nombre_dll(dn, dll, sizeof dll);
 		ndll++;
 		prop = propia_tiene(dll, 0);
@@ -496,7 +529,7 @@ static void comprueba_pe(const char *ruta, const char *app_dll)
 			k = dll_de_fuera(dll, carpeta);
 			if (k < 0 || dlls[k].hay != 1) {
 				u32 n = 0;
-				for (; *ilt; ilt++)
+				for (; n < q && ilt[n]; )
 					n++;
 				di("  FALTA LA DLL %s (%u %s)%s", dll, n, plural(n, "función", "funciones"), k >= 0 && dlls[k].hay < 0 ? ": está, pero no es de 32 bits" : "");
 				dm("FALTADLL\t%s\t%s\t%u", ruta, dll, n);
@@ -521,7 +554,7 @@ static void comprueba_pe(const char *ruta, const char *app_dll)
 			}
 		} else
 			dm("USA\t%s\t%s\tWIN32.BIN", ruta, dll);
-		for (; *ilt; ilt++) {
+		for (; q && *ilt; ilt++, q--) {
 			const char *fn = 0;
 			char num[12];
 			u32 ord = 0;
@@ -531,7 +564,7 @@ static void comprueba_pe(const char *ruta, const char *app_dll)
 				ord = *ilt & 0xFFFF;
 				fmt(num, sizeof num, "#%u", ord);
 			} else {
-				const char *s = pe_rva(&a, *ilt + 2);
+				const char *s = pe_texto(&a, *ilt + 2);
 				fn = s ? s : "?";
 			}
 			if (prop)

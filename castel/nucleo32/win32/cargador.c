@@ -184,18 +184,20 @@ Modulo *mod_de(HANDLE h)
 }
 
 /* ---- las exportaciones ---- */
-static void *exp_de(Modulo *m, const char *nombre, u32 ordinal);
+static void *exp_de(Modulo *m, const char *nombre, u32 ordinal, int reenvios);
 static int en_imagen(Modulo *m, u32 r, u32 n);
 static int texto_en_imagen(Modulo *m, u32 r);
-void *mod_funcion(Modulo *m, const char *nombre)
+/* (0.8.29) «reenvios»: cuántas veces se ha reenviado ya esta búsqueda */
+static void *mod_funcion_n(Modulo *m, const char *nombre, int reenvios)
 {
 	if (m->solo_ver == 2)          /* (0.8.28) cargada como datos: no tiene funciones */
 		return 0;
 	if ((u32)nombre < 0x10000)
-		return exp_de(m, 0, (u32)nombre);
-	return exp_de(m, nombre, 0);
+		return exp_de(m, 0, (u32)nombre, reenvios);
+	return exp_de(m, nombre, 0, reenvios);
 }
-static void *exp_de(Modulo *m, const char *nombre, u32 ordinal)
+void *mod_funcion(Modulo *m, const char *nombre) { return mod_funcion_n(m, nombre, 0); }
+static void *exp_de(Modulo *m, const char *nombre, u32 ordinal, int reenvios)
 {
 	u32 *dir, *fun, *nom, ed, et, k, r = 0;
 	u16 *ord;
@@ -211,11 +213,11 @@ static void *exp_de(Modulo *m, const char *nombre, u32 ordinal)
 				return m->propias[k].f;
 		return 0;
 	}
-	{
-		u32 pe = m->base + *(u32 *)(m->base + 0x3C);
-		ed = *(u32 *)(pe + 0x78);
-		et = *(u32 *)(pe + 0x7C);
-	}
+	/* (0.8.29, N2) el directorio, el que se apuntó al cargar de la copia de
+	 * la cabecera: la de la memoria la pudo pisar una sección en la RVA 0 o
+	 * una reubicación (con e_lfanew 0x7FFFFFF0 se leía fuera) */
+	ed = m->dir_rva[0];
+	et = m->dir_tam[0];
 	/* (AUDITORÍA 0.8.28) la tabla de exportaciones de un archivo ajeno,
 	 * dentro de su imagen: el directorio, las tres listas (funciones,
 	 * nombres y números) y cada nombre acabado en 0 antes del final. Antes
@@ -242,12 +244,12 @@ static void *exp_de(Modulo *m, const char *nombre, u32 ordinal)
 		return 0;
 	if (r >= ed && r - ed < et) {
 		/* reenviada: «OTRA.Funcion». (AUDITORÍA 0.8.28) Como mucho 8 seguidas:
-		 * una que se reenvía a sí misma (o en círculo) se llamaba sin fin */
-		static int reenvios;
+		 * una que se reenvía a sí misma (o en círculo) se llamaba sin fin.
+		 * (0.8.29) La cuenta va con la búsqueda (era un «static» de todos:
+		 * dos hilos con GetProcAddress a la vez se la cambiaban) */
 		char d[48], *p;
 		Modulo *o;
 		int f;
-		void *x;
 		if (reenvios >= 8)
 			return 0;
 		copia_n(d, (const char *)(m->base + r), sizeof d < m->tam - r ? sizeof d : m->tam - r);
@@ -255,11 +257,8 @@ static void *exp_de(Modulo *m, const char *nombre, u32 ordinal)
 		if (!p)
 			return 0;
 		*p++ = 0;
-		reenvios++;
 		o = mod_cargar(d, &f);
-		x = o ? mod_funcion(o, p) : 0;
-		reenvios--;
-		return x;
+		return o ? mod_funcion_n(o, p, reenvios + 1) : 0;
 	}
 	return (void *)(m->base + r);
 }
@@ -410,6 +409,7 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	u8 cab[1024];
 	char ruta[128];
 	u32 f, pe, nsec, topc, ib, tam, tcab, base, k, delta;
+	u32 dir_rva[16] = { 0 }, dir_tam[16] = { 0 };
 	Modulo *mo;
 	if (es_exe) {
 		char c[160];
@@ -439,10 +439,27 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	 * imagen de 4 K a 1 G, y la entrada dentro de ella */
 	if (topc < 96 + 6 * 8 || tam < 0x1000 || tam > 0x40000000u || *(u32 *)(cab + pe + 24 + 16) >= tam)
 		goto no_pe;
+	/* (0.8.29, N2) los directorios, de la copia (cab) y una vez: los que
+	 * dice NumberOfRvaAndSizes y caben en el opcional; cada uno dentro de la
+	 * imagen (si empieza fuera, ninguno; si se pasa, recortado) */
+	{
+		u32 nd = *(u32 *)(cab + pe + 24 + 92), i;
+		if (nd > (topc - 96) / 8)
+			nd = (topc - 96) / 8;
+		if (nd > 16)
+			nd = 16;
+		for (i = 0; i < nd; i++) {
+			u32 r = *(u32 *)(cab + pe + 24 + 96 + i * 8), t = *(u32 *)(cab + pe + 24 + 96 + i * 8 + 4);
+			if (r && r < tam) {
+				dir_rva[i] = r;
+				dir_tam[i] = t < tam - r ? t : tam - r;
+			}
+		}
+	}
 	base = v_reservar(ib, tam, 1);
 	if (!base) {
 		/* donde quepa, si se puede reubicar */
-		u32 rel = *(u32 *)(cab + pe + 24 + 96 + 5 * 8);
+		u32 rel = dir_rva[5];
 		/* ((JUEGOS) sin .reloc pero sin la marca de «quitados», como
 		 * Windows: se puede poner en otro sitio, no hay nada que cambiar) */
 		if (solo_ver != 2 && ((!rel && es_exe) || (*(u16 *)(cab + pe + 22) & 1))) {
@@ -461,13 +478,27 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	/* las cabeceras y las secciones */
 	if (!tcab || tcab > tam)
 		tcab = 0x400;
-	if (!leer_en(f, 0, (void *)base, tcab < 4096 ? tcab : 4096))
+	if (tcab > 4096)
+		tcab = 4096;
+	if (!leer_en(f, 0, (void *)base, tcab))
 		goto mal;
 	for (k = 0; k < nsec; k++) {
 		u8 *s = cab + pe + 24 + topc + k * 40;
 		u32 va = *(u32 *)(s + 12), traw = *(u32 *)(s + 16), praw = *(u32 *)(s + 20), vt = *(u32 *)(s + 8);
 		if (vt && traw > vt)
 			traw = vt;
+		/* (0.8.29, N2) ninguna sección pisa la cabecera (Windows no carga
+		 * una así): lo que caiga por debajo de SizeOfHeaders no se pone */
+		if (va < tcab) {
+			u32 salta = tcab - va;
+			if (traw <= salta || praw > 0xFFFFFFFFu - salta)
+				traw = 0;
+			else {
+				traw -= salta;
+				praw += salta;
+				va = tcab;
+			}
+		}
 		/* (AUDITORÍA rel-0828, C1) sin que «va + traw» dé la vuelta: con
 		 * VirtualAddress 0xFFFFFFF0 se escribía delante de la imagen */
 		if (va >= tam)
@@ -479,6 +510,11 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	}
 	sys_cerrar(f);
 	mo = m_cero(sizeof *mo);
+	if (!mo) {
+		v_soltar(base, 0);
+		*falta = 3;
+		return 0;
+	}
 	copia_n(mo->nombre, base_nombre, sizeof mo->nombre);
 	copia_n(mo->ruta, ruta, sizeof mo->ruta);
 	mo->base = base;
@@ -486,6 +522,12 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	mo->es_exe = es_exe;
 	mo->refs = 1;
 	mo->solo_ver = solo_ver;
+	memcpy(mo->dir_rva, dir_rva, sizeof dir_rva);
+	memcpy(mo->dir_tam, dir_tam, sizeof dir_tam);
+	mo->tcab = tcab;
+	mo->subsistema = *(u16 *)(cab + pe + 24 + 68);
+	mo->ver_subsistema = (u32)*(u16 *)(cab + pe + 24 + 48) << 16 | *(u16 *)(cab + pe + 24 + 50);
+	mo->pila_reserva = *(u32 *)(cab + pe + 24 + 72);
 	/* (AUDITORÍA rel-0828, C3) la entrada, los recursos y las reubicaciones,
 	 * de la copia de la cabecera (cab): la de la memoria la puede haber
 	 * pisado una sección (con VirtualAddress 0) y decir otra cosa */
@@ -497,33 +539,32 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 		 * tampoco: su entrada no es una DllMain (programas viejos cargan así
 		 * otro .EXE para sus iconos) */
 		mo->entrada = !solo_ver && *(u32 *)(pc + 24 + 16) && (es_exe || (*(u16 *)(pc + 22) & 0x2000)) ? base + *(u32 *)(pc + 24 + 16) : 0;
-		pe = base + *(u32 *)(cab + 0x3C);
 	/* (AUDITORÍA 0.8.26, [2]) los recursos, dentro de la imagen: lo que la
 	 * cabecera diga de más se recorta (los de repack.c miden con rsrc_tam) */
-	{
-		u32 rva = *(u32 *)(pc + 24 + 96 + 2 * 8), rt = *(u32 *)(pc + 24 + 96 + 2 * 8 + 4);
-		if (rva && rva < tam) {
-			mo->rsrc = base + rva;
-			mo->rsrc_tam = rt < tam - rva ? rt : tam - rva;
-		}
+	if (dir_rva[2]) {
+		mo->rsrc = base + dir_rva[2];
+		mo->rsrc_tam = dir_tam[2];
 	}
 	/* los reubicados (como datos, no: nadie va a ejecutar nada de ahí) */
 	delta = base - ib;
 	if (delta && solo_ver != 2) {
-		u32 rel = *(u32 *)(pc + 24 + 96 + 5 * 8), rt = *(u32 *)(pc + 24 + 96 + 5 * 8 + 4), o = 0;
-		*(u32 *)(pe + 24 + 28) = base;
-		/* (AUDITORÍA rel-0828, C2) todo dentro de la imagen: la tabla
-		 * (rel + rt, sin dar la vuelta), cada bloque dentro de la tabla y
-		 * cada sitio que se cambia (pg + desplazamiento + 4) dentro de tam */
-		if (rel >= tam || rt > tam - rel)
-			rel = 0;
+		u32 rel = dir_rva[5], rt = dir_tam[5], o = 0;
+		/* (el ImageBase de la cabecera en memoria, si está en ella) */
+		if (pe + 24 + 32 <= tcab)
+			*(u32 *)(base + pe + 24 + 28) = base;
+		/* (AUDITORÍA rel-0828, C2) todo dentro de la imagen: la tabla (ya
+		 * recortada al apuntar los directorios), cada bloque dentro de la
+		 * tabla y cada sitio que se cambia (pg + desplazamiento + 4) dentro
+		 * de tam. (0.8.29, N2) Y nunca en la cabecera (por debajo de
+		 * SizeOfHeaders): una reubicación 0x303C en la página 0 cambiaba
+		 * e_lfanew y lo que se leyera luego de ella iba fuera */
 		while (rel && o + 8 <= rt) {
 			u32 pg = *(u32 *)(base + rel + o), n = *(u32 *)(base + rel + o + 4), j;
 			if (n < 8 || n > rt - o)
 				break;
 			for (j = 8; j + 2 <= n; j += 2) {
 				u16 e = *(u16 *)(base + rel + o + j);
-				if ((e >> 12) == 3 && pg < tam && (e & 0xFFF) + 4 <= tam - pg)
+				if ((e >> 12) == 3 && pg < tam && (e & 0xFFF) + 4 <= tam - pg && pg + (e & 0xFFF) >= tcab)
 					*(u32 *)(base + pg + (e & 0xFFF)) += delta;
 			}
 			o += n;
@@ -572,22 +613,75 @@ mal:
 /* (AUDITORÍA rel-0828, C1) ¿caben n octetos en la RVA r de la imagen? ¿y un
  * texto acabado en 0? (las cabeceras de un archivo ajeno, acotadas) */
 void error_carga(const char *);
-static int en_imagen(Modulo *m, u32 r, u32 n) { return r < m->tam && n <= m->tam - r; }
-static int texto_en_imagen(Modulo *m, u32 r)
+int mod_cabe(const Modulo *m, u32 r, u32 n) { return m && !m->propias && r < m->tam && n <= m->tam - r; }
+int mod_texto(const Modulo *m, u32 r)
 {
-	const char *t = (const char *)(m->base + r);
+	const char *t;
 	u32 k;
-	if (r >= m->tam)
+	if (!mod_cabe(m, r, 1))
 		return 0;
+	t = (const char *)(m->base + r);
 	for (k = 0; k < m->tam - r; k++)
 		if (!t[k])
 			return 1;
 	return 0;
 }
+/* (0.8.29, N2) el TLS de la imagen (directorio 9, de la copia de la
+ * cabecera): sus direcciones (VA, ya reubicadas) dentro de ella. Antes se
+ * leía de la cabecera en memoria y se usaba lo que dijera: «n + d[4] + 16»
+ * podía dar la vuelta y pedir 16 octetos para copiar 4 GB */
+#define TLS_CERO_MAX (64u << 20)
+int mod_tls(const Modulo *m, TlsImagen *t)
+{
+	u32 r, b, *d;
+	memset(t, 0, sizeof *t);
+	if (!m || m->propias || !(r = m->dir_rva[9]) || !mod_cabe(m, r, 24))
+		return 0;
+	b = m->base;
+	d = (u32 *)(b + r);
+	if (d[0] || d[1]) {
+		if (d[0] < b || d[1] < d[0] || !mod_cabe(m, d[0] - b, d[1] - d[0]))
+			return 0;
+		t->datos = d[0];
+		t->n = d[1] - d[0];
+	}
+	if (d[4] > TLS_CERO_MAX)
+		return 0;
+	t->cero = d[4];
+	t->indice = d[2] >= b && mod_cabe(m, d[2] - b, 4) ? d[2] : 0;
+	t->llamadas = d[3] >= b && mod_cabe(m, d[3] - b, 4) ? d[3] : 0;
+	return 1;
+}
+/* (0.8.29) ¿importa «m» la función «fn» (por nombre) de «dll»? Todo dentro
+ * de la imagen (instala.c: lo leía de la cabecera en memoria y sin topes) */
+int mod_importa(const Modulo *m, const char *dll, const char *fn)
+{
+	u32 d, b, il, v, k;
+	if (!m || m->propias || !m->dir_rva[1])
+		return 0;
+	b = m->base;
+	for (d = m->dir_rva[1]; mod_cabe(m, d, 20) && *(u32 *)(b + d + 12); d += 20) {
+		const u32 *e = (const u32 *)(b + d);
+		const char *n = (const char *)(b + e[3]);
+		if (!mod_texto(m, e[3]))
+			continue;
+		for (k = 0; n[k] && dll[k] && mayus((u8)n[k]) == mayus((u8)dll[k]); k++)
+			;
+		if (n[k] || dll[k])
+			continue;
+		for (il = e[0] ? e[0] : e[4]; mod_cabe(m, il, 4) && (v = *(u32 *)(b + il)); il += 4)
+			if (!(v & 0x80000000u) && v <= 0xFFFFFFFDu && mod_texto(m, v + 2) && !strcmp((const char *)(b + v + 2), fn))
+				return 1;
+	}
+	return 0;
+}
+static int en_imagen(Modulo *m, u32 r, u32 n) { return mod_cabe(m, r, n); }
+static int texto_en_imagen(Modulo *m, u32 r) { return mod_texto(m, r); }
 static int importar(Modulo *m, u32 *fl)
 {
-	u32 pe = m->base + *(u32 *)(m->base + 0x3C);
-	u32 id = *(u32 *)(pe + 24 + 96 + 8), d;
+	/* (0.8.29, N2) el directorio, el apuntado al cargar (de la copia de la
+	 * cabecera, no de la memoria: con e_lfanew pisado se leía fuera) */
+	u32 id = m->dir_rva[1], d;
 	(void)fl;
 	if (!id)
 		return 1;

@@ -11,6 +11,9 @@
  *      importar; una que se carga a sí misma en su DllMain y luego falla no
  *      deja una cuenta a memoria soltada; una DllMain que hace FreeLibrary
  *      de sí misma mientras se recorre la lista (como dll_hilos).
+ *  (0.8.29, N2) la cabecera en memoria pisada (una sección en la RVA 0, una
+ *      reubicación en la página 0): nada se lee de ella; el TLS (mod_tls) y
+ *      las importaciones del .EXE (mod_importa), acotados; los reenvíos.
  * Se incluye cargador.c; el disco y la memoria virtual, de mentira.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "../cargador.c"
@@ -438,6 +441,154 @@ int main(void)
 		m = mod_cargar("E2.DLL", &f);
 		dice(m && mod_funcion(m, "Algo") == 0, "[EXP] una función reenviada a sí misma («E2.Algo»): da 0 tras unas vueltas (con el de antes, sin fin: se acaba la pila)");
 	}
+	/* (0.8.29, N2: COMPROBACIÓN 0.8.28 de Claude 1, sus tres casos de
+	 * vcarga.c) la cabecera en memoria ya no se lee: e_lfanew de 0x7FFFFFF0
+	 * puesto por una sección en la RVA 0 o por una reubicación en la página
+	 * 0. Con el cargador de antes: SEGV de ASan en importar (cargador.c:590)
+	 * y en exp_de (cargador.c:216) */
+	{
+		int caso;
+		for (caso = 1; caso <= 3; caso++) {
+			u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40, *s2 = pe + 24 + 0xE0 + 40;
+			char nom[8] = "V1.DLL", que[200];
+			void *q;
+			nom[1] = '0' + caso;
+			*(u16 *)(pe + 6) = 2;
+			memcpy(s2, ".pisa", 5);
+			*(u32 *)(s2 + 8) = 0x400; *(u32 *)(s2 + 12) = 0; *(u32 *)(s2 + 16) = 0x400; *(u32 *)(s2 + 20) = SEC + 0xA00;
+			*(u32 *)(h + SEC + 0xA00 + 0x3C) = 0x7FFFFFF0;
+			*(u16 *)(pe + 24 + 68) = 2;                     /* (subsistema de ventanas) */
+			*(u32 *)(pe + 24 + 72) = 0x123000;              /* (la pila que pide) */
+			*(u16 *)(pe + 24 + 48) = 4; *(u16 *)(pe + 24 + 50) = 10;
+			if (caso == 3) {
+				/* sin sección en 0: una reubicación sobre e_lfanew (pg 0, 0x303C) */
+				*(u16 *)(pe + 6) = 1;
+				*(u32 *)(pe + 24 + 96 + 5 * 8) = 0x1400; *(u32 *)(pe + 24 + 96 + 5 * 8 + 4) = 12;
+				*(u32 *)(h + SEC + 0x400) = 0; *(u32 *)(h + SEC + 0x404) = 12; *(u16 *)(h + SEC + 0x408) = 0x303C;
+			}
+			archivo(caso == 1 ? "V1.DLL" : caso == 2 ? "V2.DLL" : "V3.DLL", h);
+			f = 0;
+			m = mod_cargar_ex(nom, caso == 1 ? 0 : 1, &f);
+			q = m ? mod_funcion(m, "Algo") : (void *)1;
+			fmt(que, sizeof que, "[N2] caso %d (%s): %s, sin leer fuera; GetProcAddress da 0", caso,
+			    caso == 1 ? "LoadLibrary" : "DONT_RESOLVE_DLL_REFERENCES",
+			    caso == 3 ? "una reubicación 0x303C en la página 0 (sobre e_lfanew)" : "una sección en la RVA 0 con e_lfanew 0x7FFFFFF0");
+			dice(m && !q, que);
+#ifndef VIEJO
+			if (m) {
+				dice(*(u32 *)(m->base + 0x3C) == 0x40, "[N2] ... y la cabecera en memoria sigue entera (ni la sección ni la reubicación la pisan)");
+				dice(m->subsistema == 2 && m->pila_reserva == 0x123000 && m->ver_subsistema == 0x4000A && m->tcab == SEC,
+				     "[N2] ... el subsistema, la pila y la versión, de la copia de la cabecera");
+				mod_soltar(m);
+			}
+#endif
+		}
+	}
+#ifndef VIEJO
+	{
+		/* (0.8.29, N2) una sección que empieza en 0x100 (dentro de la
+		 * cabecera, SizeOfHeaders 0x200): lo de debajo no se pone, lo de
+		 * encima sí, en su sitio */
+		u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40, *s2 = pe + 24 + 0xE0 + 40;
+		*(u16 *)(pe + 6) = 2;
+		memcpy(s2, ".medio", 6);
+		*(u32 *)(s2 + 8) = 0x200; *(u32 *)(s2 + 12) = 0x100; *(u32 *)(s2 + 16) = 0x200; *(u32 *)(s2 + 20) = SEC + 0xA00;
+		memset(h + SEC + 0xA00, 0xEE, 0x200);
+		archivo("V4.DLL", h);
+		f = 0;
+		m = mod_cargar_ex("V4.DLL", 2, &f);
+		dice(m && *(u32 *)(m->base + 0x3C) == 0x40 && *(u8 *)(m->base + 0x1FF) == 0 && *(u8 *)(m->base + 0x200) == 0xEE && *(u8 *)(m->base + 0x2FF) == 0xEE,
+		     "[N2] una sección que empieza dentro de la cabecera: lo que la pisaría no se pone; lo de después de SizeOfHeaders, sí");
+		if (m)
+			mod_soltar(m);
+	}
+	{
+		/* (0.8.29, N2) el TLS (directorio 9), acotado: mod_tls (lo usa
+		 * principal.c al empezar el proceso y cada hilo) */
+		u8 *h = haz_pe(0, 0, 0, 0, 0), *pe = h + 0x40;
+		TlsImagen t;
+		u32 *d, b;
+		*(u32 *)(pe + 24 + 96 + 9 * 8) = 0x1E00; *(u32 *)(pe + 24 + 96 + 9 * 8 + 4) = 24;
+		archivo("T1.EXE", h);
+		f = 0;
+		m = mod_cargar_ex("T1.EXE", 2, &f);
+		if (m) {
+			b = m->base;
+			d = (u32 *)(b + 0x1E00);
+			d[0] = b + 0x1000; d[1] = b + 0x1010; d[2] = b + 0x1020; d[3] = b + 0x1030; d[4] = 0x20;
+			dice(mod_tls(m, &t) && t.datos == b + 0x1000 && t.n == 0x10 && t.cero == 0x20 && t.indice == b + 0x1020 && t.llamadas == b + 0x1030,
+			     "[TLS] uno bueno: sus datos, su relleno, su índice y sus funciones");
+			d[1] = b + 0x1100; d[4] = 0xFFFFFF00;
+			dice(!mod_tls(m, &t), "[TLS] SizeOfZeroFill de 0xFFFFFF00 con 0x100 de datos («n + d[4] + 16» daba la vuelta: se pedían 16 octetos y se copiaban 256): no hay TLS");
+			d[4] = 0; d[1] = b + 0x7FFFFFF0;
+			dice(!mod_tls(m, &t), "[TLS] los datos acaban 2 GB más allá: no hay TLS");
+			d[1] = b + 0x1000 - 4;
+			dice(!mod_tls(m, &t), "[TLS] el final antes del principio: no hay TLS");
+			d[0] = 0x1000; d[1] = 0x1010;
+			dice(!mod_tls(m, &t), "[TLS] los datos fuera de la imagen (por debajo): no hay TLS");
+			d[0] = b + 0x1000; d[1] = b + 0x1010; d[2] = 0x7FFFFFF0; d[3] = b + 0x3000;
+			dice(mod_tls(m, &t) && !t.indice && !t.llamadas, "[TLS] el índice y las funciones fuera de la imagen: ni se escribe ni se llama");
+			m->dir_rva[9] = 0x2FF0;
+			dice(!mod_tls(m, &t), "[TLS] el directorio pegado al final de la imagen (no caben sus 24 octetos): no hay TLS");
+			mod_soltar(m);
+		}
+		/* NumberOfRvaAndSizes 9: el directorio 9 no está */
+		*(u32 *)(pe + 24 + 92) = 9;
+		archivo("T2.EXE", h);
+		f = 0;
+		m = mod_cargar_ex("T2.EXE", 2, &f);
+		dice(m && !m->dir_rva[9] && !mod_tls(m, &t), "[TLS] con NumberOfRvaAndSizes 9 no hay directorio 9 (antes se leía igual)");
+		if (m)
+			mod_soltar(m);
+	}
+	{
+		/* (0.8.29) mod_importa (instala.c, la versión de Windows que se
+		 * finge): una buena y unas que se salen de la imagen */
+		u8 *h = haz_pe(0, 0, 0x1000, 0, 0), *s = h + SEC;
+		strcpy((char *)s + 0x80, "user32.dll");
+		*(u32 *)(s + 0) = 0x1100; *(u32 *)(s + 12) = 0x1080; *(u32 *)(s + 16) = 0x1180;
+		*(u32 *)(s + 0x100) = 0x1200; *(u32 *)(s + 0x104) = 0x7FFFFFF0; *(u32 *)(s + 0x108) = 0x1210;
+		strcpy((char *)s + 0x202, "RegisterClassW");
+		strcpy((char *)s + 0x212, "CreateWindowExW");
+		/* la segunda: con el nombre fuera; la tercera, con la ILT fuera */
+		*(u32 *)(s + 20 + 0) = 0x1100; *(u32 *)(s + 20 + 12) = 0x7FFFFFF0;
+		*(u32 *)(s + 40 + 0) = 0x7FFFFFF0; *(u32 *)(s + 40 + 12) = 0x1080;
+		archivo("I1.EXE", h);
+		f = 0;
+		m = mod_cargar_ex("I1.EXE", 2, &f);
+		dice(m && mod_importa(m, "USER32.DLL", "RegisterClassW") && mod_importa(m, "USER32.DLL", "CreateWindowExW") && !mod_importa(m, "GDI32.DLL", "RegisterClassW") && !mod_importa(m, "USER32.DLL", "NoEsta"),
+		     "[IMP] mod_importa: las encuentra (la de nombre en 0x7FFFFFF0, y los descriptores con el nombre o la ILT fuera, se saltan sin leer fuera); las que no están, no");
+		/* el directorio pegado al final: el descriptor no cabe */
+		if (m) {
+			m->dir_rva[1] = 0x3000 - 12;
+			dice(!mod_importa(m, "USER32.DLL", "RegisterClassW"), "[IMP] un directorio de importaciones donde no cabe un descriptor: nada, sin leer fuera");
+			mod_soltar(m);
+		}
+	}
+	{
+		/* (0.8.29) GetProcAddress de una reenviada a otra DLL: la cuenta de
+		 * reenvíos es de cada búsqueda (antes, un «static» común a los hilos) */
+		u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40, *e = h + SEC + 0xC00;
+		u8 *h2 = haz_pe(1, 0, 0, 0, 0), *pe2 = h2 + 0x40, *e2 = h2 + SEC + 0xC00;
+		*(u32 *)(pe + 24 + 96) = 0x1C00; *(u32 *)(pe + 24 + 96 + 4) = 0x200;
+		*(u32 *)(e + 16) = 1; *(u32 *)(e + 20) = 1; *(u32 *)(e + 24) = 1;
+		*(u32 *)(e + 28) = 0x1D00; *(u32 *)(e + 32) = 0x1D40; *(u32 *)(e + 36) = 0x1D80;
+		*(u32 *)(h + SEC + 0xD00) = 0x1D90; *(u32 *)(h + SEC + 0xD40) = 0x1DC0;
+		strcpy((char *)h + SEC + 0xD90, "R2.Otra");
+		strcpy((char *)h + SEC + 0xDC0, "Algo");
+		*(u32 *)(pe2 + 24 + 96) = 0x1C00; *(u32 *)(pe2 + 24 + 96 + 4) = 0x100;
+		*(u32 *)(e2 + 16) = 1; *(u32 *)(e2 + 20) = 1; *(u32 *)(e2 + 24) = 1;
+		*(u32 *)(e2 + 28) = 0x1D00; *(u32 *)(e2 + 32) = 0x1D40; *(u32 *)(e2 + 36) = 0x1D80;
+		*(u32 *)(h2 + SEC + 0xD00) = 0x1E00; *(u32 *)(h2 + SEC + 0xD40) = 0x1DC0;
+		strcpy((char *)h2 + SEC + 0xDC0, "Otra");
+		archivo("R1.DLL", h); archivo("R2.DLL", h2);
+		f = 0;
+		m = mod_cargar("R1.DLL", &f);
+		m2 = mod_cargar("R2.DLL", &f);
+		dice(m && m2 && mod_funcion(m, "Algo") == (void *)(m2->base + 0x1E00) && mod_funcion(m, "Algo") == (void *)(m2->base + 0x1E00),
+		     "[EXP] una reenviada a otra DLL («R2.Otra») se resuelve, una y otra vez (la cuenta de reenvíos no se queda a medias)");
+	}
+#endif
 	printf("carga: %d mal\n", mal);
 	return mal != 0;
 }

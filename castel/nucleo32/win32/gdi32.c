@@ -2059,12 +2059,16 @@ HBITMAP mapa_de_dib(const u8 *p, u32 tam)
 	tabla = b->tam == 12 ? (b->tam + 3 * (((const u16 *)p)[5] <= 8 ? 1u << ((const u16 *)p)[5] : 0)) :
 		b->tam + 4 * (b->bpp <= 8 ? (b->usados ? b->usados : 1u << b->bpp) : (b->comp == 3 ? 3 : 0));
 	hace_falta = (u64)tabla + (u64)(((an * bpp + 31) / 32) * 4) * (u64)al;
-	if (b->tam != 12 && b->comp == 0 && hace_falta > tam)
+	/* (0.8.29) los puntos, dentro también con la cabecera vieja (de 12) y
+	 * con BI_BITFIELDS (3): antes solo se miraba con BI_RGB, y una de esas
+	 * que decía 16384 x 16384 se leía entera detrás del recurso (lo demás,
+	 * RLE, sup_de_bmi no lo lee) */
+	if ((b->tam == 12 || b->comp == 0 || b->comp == 3) && hace_falta > tam)
 		return 0;
 	if (tabla > tam)
 		return 0;
 	h = CreateDIBitmap(0, b, 4, p + tabla, p, 0);
-	if (h && b->tam != 12 && b->bpp == 1) {
+	if (h && b->tam != 12 && b->bpp == 1 && b->tam + 8 <= tam) {
 		/* (los de 1 bit que son blanco y negro: monocromos de verdad) */
 		const u32 *t = (const u32 *)(p + b->tam);
 		if ((t[0] & 0xFFFFFF) == 0 && (t[1] & 0xFFFFFF) == 0xFFFFFF)

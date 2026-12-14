@@ -192,6 +192,15 @@ typedef struct Modulo {
 	struct Modulo **deps;
 	u32 ndeps;
 	int imagen_fija;        /* ([6]) su DllMain falló: la imagen no se quita de la memoria */
+	/* (0.8.29, N2) lo de la cabecera que se usa después de cargar, tomado de
+	 * su copia leída del archivo (no de la memoria de la imagen, que no se
+	 * vuelve a leer: una sección o una reubicación pudo pisarla): los
+	 * directorios (RVA y tamaño, ya dentro de la imagen; 0 si no hay o se
+	 * salía), lo que ocupa la cabecera en memoria, el subsistema, su versión
+	 * ((mayor << 16) | menor) y la pila que pide */
+	u32 dir_rva[16], dir_tam[16];
+	u32 tcab;
+	u32 subsistema, ver_subsistema, pila_reserva;
 	struct Modulo *sig;
 } Modulo;
 extern Modulo *modulos, *mod_exe;
@@ -202,6 +211,13 @@ Modulo *mod_por_nombre(const char *nombre);
 void *mod_funcion(Modulo *m, const char *nombre);
 void mod_soltar(Modulo *m);
 void mods_acabar(void);
+int mod_cabe(const Modulo *m, u32 rva, u32 n);      /* (0.8.29) ¿caben n octetos en esa RVA de la imagen? */
+int mod_texto(const Modulo *m, u32 rva);           /* (0.8.29) ¿y un texto acabado en 0? */
+/* (0.8.29, N2) el TLS de la imagen (su directorio, acotado): direcciones ya
+ * comprobadas dentro de ella (0: no hay) */
+typedef struct { u32 datos, n, cero, indice, llamadas; } TlsImagen;
+int mod_tls(const Modulo *m, TlsImagen *t);
+int mod_importa(const Modulo *m, const char *dll, const char *fn);   /* (0.8.29) ¿la importa? */
 u32 mods_toma(Modulo ***v);           /* (0.8.28) las de ahora, con una cuenta más */
 void mods_suelta(Modulo **v, u32 n);
 extern char ruta_exe[160], carpeta_w32[128];
