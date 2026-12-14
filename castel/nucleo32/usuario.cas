@@ -2100,6 +2100,7 @@ módulo Usuario
     función atender_usuarios_200(a: nat32, b: nat32, c: nat32): nat32
         variable p: puntero a byte
         variable r: arreglo [24] de byte
+        variable n: nat32
         según nat16(a)
             caso 0:
                 si hay_cuentas entonces devolver n_cuentas() fin
@@ -2115,12 +2116,26 @@ módulo Usuario
             caso 4:
                 ; su carpeta («\USUARIOS\CARLOS»), a b (caben c)
                 si c < 2 o no puede(b, c, cierto) entonces devolver NO_VALE fin
+                ; (AUDITORÍA 0.8.28) se compone en «r», del núcleo, y se copia al
+                ; final, entera o nada: antes se componía en el búfer del
+                ; programa y se volvía a leer de allí (longitud, concatenar),
+                ; y otro hilo podía quitar el 0 entre medias (el núcleo
+                ; escribía detrás de los «c» octetos comprobados). La regla:
+                ; el núcleo nunca vuelve a leer lo que ha escrito en la
+                ; memoria del programa
                 p := puntero(b)
-                p[0] := 0
-                si carpeta_de(actual.uid)[0] = 0 entonces devolver 0 fin
-                copiar_hasta(p, "\\USUARIOS\\", c)
-                si longitud(p) + longitud(carpeta_de(actual.uid)) < c entonces concatenar(p, carpeta_de(actual.uid)) fin
-                devolver longitud(p)
+                r[0] := 0
+                si carpeta_de(actual.uid)[0] <> 0 entonces
+                    copiar_hasta(r, "\\USUARIOS\\", 24)
+                    si longitud(r) + longitud(carpeta_de(actual.uid)) < 24 entonces concatenar(r, carpeta_de(actual.uid)) sino r[0] := 0 fin
+                fin
+                n := longitud(r)
+                si n >= c entonces
+                    p[0] := 0
+                    devolver 0
+                fin
+                copiar_hasta(p, r, c)
+                devolver n
             caso 5:
                 devolver sesión
             caso 6:
