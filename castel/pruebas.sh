@@ -4174,6 +4174,17 @@ mira "DESCARGAR: con Content-Length, en trozos (chunked), hasta que se cierra, u
   "^DESCARGAR: no hay conexión segura con 10.0.2.2: no hay servicio TLS (falta TLS.BIN): no se pueden hacer conexiones cifradas\.$" "^Uso: DESCARGAR http\[s\]://servidor\[:puerto\]/camino \[archivo\]$"
 mira "Ctrl+C en medio de una descarga que no llega: el programa acaba, y la red sigue (IPCONFIG /TODO, con lo que ha apuntado el servicio)" \
   "^Guardando LENTO.BIN (1000000 octetos)^C$" "^Lo que ha apuntado el servicio de red:$" "^red: DHCP: IP 10.0.2.15" "^Este intérprete ocupa [0-9]* K. Tareas en marcha: 5\.$"
+# (0.8.29, K-M1, lo mismo en RED.BIN) sus tablas (conexiones TCP, puertos UDP, escuchas) no
+# tenían cuota: un programa abría los 8 UDP y nadie más (la hora por Internet...) tenía. Un
+# PRUEBA.BIN «acapara ... red» abre puertos UDP hasta que no le dejan: 6 (su cuota; de 16), y
+# NO_CONEXIÓN (E7h); y la red sigue (PING)
+DISCO=$R/d.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ipconfig ":pausa 2" "prueba cuotas 1 red" \
+  ":hasta 60 1 cuotas: lanzados" "ping -n 2 10.0.2.2" ":pausa 3" apagar > $R/cuotas.sal 2>&1
+tr -d '\r' < $R/cuotas.sal > $R/cuotas.txt
+S=$R/cuotas.txt
+mira "(K-M1) RED.BIN con cuota: 6 puertos UDP por programa (de 16) y luego «no quedan»; y la red sigue" \
+  "^acapara: 6 puertos UDP de la red (y el siguiente: FFFFFFE7h)$" "^red: la tarea [0-9]* ha llegado a su cuota de puertos UDP$" \
+  "^    Paquetes: enviados = 2, recibidos = 2, perdidos = 0 (0% perdidos)$"
 iguales=1
 for f in GRANDE.BIN:grande.bin TROZOS.BIN:trozos.bin CIERRA.BIN:cierra.bin TEXTOS/OTRA.TXT:ultima.txt; do
   saca $R/e.img ${f%%:*} $R/x.bin && cmp -s $R/x.bin $R/srv/${f##*:} || { iguales=0; echo "        ${f%%:*} no es igual"; }
