@@ -525,7 +525,9 @@ SISTEMA = [
     # (0.8.18) 1.0.4: al no poder guardar, el motivo del núcleo (la llamada 252: «NTFS: Windows está en
     # hibernación...», «NTFS: no se cerró bien...»); la 1.0.3 de la 0.8.17 sale con los textos de antes
     # (0.8.25) 1.0.5: la selección de texto de los campos (controles.cas) y BLOC.INI en la carpeta de trabajo (la 200, 7)
-    ('bloc', '1.0.5', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
+    # (0.8.28) bloc 1.0.6: BLOC.INI y sus lenguajes, de la unidad del sistema (la 43); escudo 0.2.4, cuentas 2.0.4,
+    # datos 2.0.2, comprim 1.0.4 y compat 1.1.2: la letra del sistema (la 43), las letras TrueType (T2), el ZIP (Z1) y el CAB de dentro (D1)
+    ('bloc', '1.0.6', 'El Bloc de notas: pestañas, buscar y reemplazar (con expresiones), colores según el lenguaje, UTF-8 y comparar', 'base >= ' + VERSION_087, [('BLOC.BIN', r'\HISPA\BLOC.BIN')]),    # (BLOC) la 1.0: el Bloc al nivel de un editor serio
     # (TABLETA, 0.8.16) la Consola recibe las teclas del teclado en pantalla
     # (BAY-TRAIL, 0.8.17) «CONSOLA orden»: el intérprete hace esa orden y sigue (ORDENES /K; el icono «Instalar Hispa-Pentium»)
     # (0.8.25) 0.8.25: la selección de texto de los campos (controles.cas) y Alt Gr
@@ -970,7 +972,7 @@ OPCIONALES = [
     # (los paquetes «escbase», «escmes» y «escdia», que hace tools/escudo_firmas.py)
     # (0.8.10) 0.2.2: sin la lista de paquetes, otra vez a los 10 s, y el aviso en corto (el HP Mini)
     # (0.8.19) 0.2.3: (auditoría del 02/12) dice lo que no ha podido mirar y mira un ZIP con algo delante
-    ('escudo', '0.2.3', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
+    ('escudo', '0.2.4', 'Escudo: el antivirus (con las firmas de ClamAV), para el equipo y para revisar memorias USB',
      'base >= 0.8.3, red >= 0.8.1, tls >= 0.8.1', [
         ('ESCUDO.BIN', r'\HISPA\ESCUDO.BIN'), ('ESCUDO/LEEME.TXT', r'\HISPA\ESCUDO\LEEME.TXT'),
         ('MENU/ESCUDO.MNU', r'\HISPA\MENU\ESCUDO.MNU'), ('MENU/ESCUDO.ICP', r'\HISPA\MENU\ESCUDO.ICP')]),
@@ -1004,7 +1006,7 @@ OPCIONALES = [
     # (VFAT, 0.8.18) 2.0.1: la oficina común (so_nombres_largos = 1): guarda con el nombre que se le da; pide la base 0.8.18
     # (0.8.19) 2.0.2: (auditoría del 02/12, BAJOS) las funciones con sus topes
     # (0.8.23) 2.0.3: la oficina 2 (la biblioteca común, abre los .CTA y .DIF de Hispa-8086, la carpeta de cada usuario)
-    ('cuentas', '2.0.3', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
+    ('cuentas', '2.0.4', 'Cuentas 2: la hoja de cálculo de 32 bits (.HOJ, .XLSX, .ODS y .CSV; gráficos; exporta a PDF)',
      'base >= ' + VERSION_0818, [
         ('CUENTAS.BIN', r'\HISPA\CUENTAS.BIN'), ('CUENTAS/LEEME.TXT', r'\HISPA\CUENTAS\LEEME.TXT'),
         ('MENU/CUENTAS.MNU', r'\HISPA\MENU\CUENTAS.MNU'), ('MENU/CUENTAS.ICP', r'\HISPA\MENU\CUENTAS.ICP')]),
@@ -1025,7 +1027,7 @@ OPCIONALES = [
      'base >= ' + VERSION_0820, [
         ('FACTURAS.BIN', r'\HISPA\FACTURAS.BIN'), ('FACTURAS/LEEME.TXT', r'\HISPA\FACTURAS\LEEME.TXT'),
         ('MENU/FACTURAS.MNU', r'\HISPA\MENU\FACTURAS.MNU'), ('MENU/FACTURAS.ICP', r'\HISPA\MENU\FACTURAS.ICP')]),
-    ('datos', '2.0.1', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
+    ('datos', '2.0.2', 'Datos 2: la base de datos (tablas, formularios, consultas e informes en PDF; SQLite y CSV)',
      'base >= ' + VERSION_0820, [
         ('DATOS.BIN', r'\HISPA\DATOS.BIN'), ('DATOS/LEEME.TXT', r'\HISPA\DATOS\LEEME.TXT'),
         ('MENU/DATOS.MNU', r'\HISPA\MENU\DATOS.MNU'), ('MENU/DATOS.ICP', r'\HISPA\MENU\DATOS.ICP')]),
@@ -1036,7 +1038,7 @@ OPCIONALES = [
     # (ZIP) Comprimidos y las órdenes ZIP y UNZIP (castel/nucleo32/comprim/paquete.sh; tipo «herramientas»)
     # (0.8.17) 1.0.2: (auditoría del 02/12/2026) el nombre Unicode (7075h) de los ZIP, a su medida
     # (VFAT, 0.8.18) 1.0.3: lo que se saca, con su nombre largo (antes INFORM~1.TXT): pide la base 0.8.18
-    ('comprim', '1.0.3', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= ' + VERSION_0818, [
+    ('comprim', '1.0.4', 'Comprimidos: los .ZIP como una carpeta (sacar, añadir y quitar, con contraseña) y las órdenes ZIP y UNZIP', 'base >= ' + VERSION_0818, [
         ('BIN/COMPRIM.BIN', r'\HISPA\COMPRIM.BIN'), ('BIN/ZIP.BIN', r'\HISPA\ZIP.BIN'), ('BIN/UNZIP.BIN', r'\HISPA\UNZIP.BIN'),
         ('COMPRIM.TXT', r'\HISPA\COMPRIM.TXT'), ('COMPRIM.MNU', r'\HISPA\MENU\COMPRIM.MNU'), ('COMPRIM.ICP', r'\HISPA\MENU\COMPRIM.ICP')]),
     # (MIRADOR) el Mirador, el visor de imágenes (castel/nucleo32/mirador/paquete.sh; tipo «multimedia»)
@@ -1111,7 +1113,7 @@ OPCIONALES = [
     # (0.8.23) 1.0.4: la biblioteca común de la oficina, al día (la oficina 2)
     # (INSTALA, 11/12/2026) 1.1.0: el asistente 1.1 (MSIMG32, SHFOLDER y RichEdit, con su para qué), con win32 1.6
     # (0.8.25) 1.1.1: la carpeta de trabajo (la llamada 200, 7)
-    ('compat', '1.1.1', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
+    ('compat', '1.1.2', 'Asistente de compatibilidad: qué le falta a un programa de Windows, explicado; avisa cuando ya está y pone los componentes de Microsoft',
      'base >= ' + VERSION_0819 + ', win32 >= 1.0', [
         ('BIN/COMPAT.BIN', r'\HISPA\COMPAT.BIN'), ('COMPAT/REDIST.LST', r'\HISPA\COMPAT\REDIST.LST'),
         ('COMPAT/COMPAT.INI', r'\HISPA\COMPAT\COMPAT.INI'), ('COMPAT/LEEME.TXT', r'\HISPA\COMPAT\LEEME.TXT'),
