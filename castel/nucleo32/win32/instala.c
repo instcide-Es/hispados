@@ -856,11 +856,17 @@ static int nodo_vale(const u8 *n, const u8 *fin, u32 *off, u32 *vb);
  * en la mitad de su posición. VerQueryValueA ya solo las lee (antes las
  * escribía él, y reconocía el búfer por su dirección: uno más pequeño puesto
  * en el mismo sitio con el mismo árbol hacía que escribiese detrás) */
-static void ver_ansi(u8 *d, u32 n, const u8 *nodo, const u8 *fin)
+/* (AUDITORÍA rel-0828, R2) como mucho VER_HONDO niveles: un recurso de 64 K
+ * con nodos de 8 octetos uno dentro de otro daba 8191 llamadas seguidas, y
+ * con la pila de 256 K de un hilo se caía el programa que miraba la versión
+ * de un .EXE ajeno (el árbol de verdad tiene 4: raíz, StringFileInfo, la
+ * tabla y cada texto) */
+#define VER_HONDO 16
+static void ver_ansi(u8 *d, u32 n, const u8 *nodo, const u8 *fin, u32 hondo)
 {
 	u32 tot = (*(const u16 *)d + 3) & ~3u, off, vb, k, en;
 	const u8 *h, *nfin;
-	if (!nodo_vale(nodo, fin, &off, &vb))
+	if (hondo > VER_HONDO || !nodo_vale(nodo, fin, &off, &vb))
 		return;
 	nfin = nodo + *(const u16 *)nodo;
 	if (*(const u16 *)(nodo + 4) == 1 && vb) {
@@ -877,7 +883,7 @@ static void ver_ansi(u8 *d, u32 n, const u8 *nodo, const u8 *fin)
 		u32 hl = *(const u16 *)h;
 		if (hl < 6 || hl > (u32)(nfin - h))
 			break;
-		ver_ansi(d, n, h, nfin);
+		ver_ansi(d, n, h, nfin, hondo + 1);
 		k += (hl + 3) & ~3u;
 	}
 }
@@ -908,7 +914,7 @@ static BOOL ver_copia(const u8 *v, u32 t, u32 n, void *d)
 		u32 tot = (l + 3) & ~3u;
 		if (tot + 4 <= n) {
 			memcpy((u8 *)d + tot, "FE2X", 4);
-			ver_ansi(d, n, d, (u8 *)d + l);
+			ver_ansi(d, n, d, (u8 *)d + l, 0);
 		}
 	}
 	ver_apunta(d, n);
