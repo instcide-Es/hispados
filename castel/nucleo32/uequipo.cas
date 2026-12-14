@@ -239,6 +239,11 @@ módulo UEquipo
     variable lote_fecha, lote_tamaño: arreglo [LOTE] de nat32
     variable n_lote: nat32
     variable tmp_lst, tmp_ic: arreglo [96] de byte
+    ; (AUDITORÍA 0.8.28) los argumentos de MINIAT /ICONOS: «/ICONOS » y esas dos
+    ; rutas (con 80 no cabían con una carpeta de cuenta de 11 letras). Del
+    ; módulo, no de la función (con 200 octetos en la pila de trabaja_iconos,
+    ; las pruebas de ICONOS-EXE se quedaban sin ningún icono)
+    variable ic_args: arreglo [208] de byte
     variable ic_desde: nat32                    ; (AUDITORÍA 0.8.26, B2) cuándo se lanzó MINIAT /ICONOS (tics)
     variable ic_matado: bool                    ; (AUDITORÍA rel-0828) el último lote se acabó por tiempo
     variable min_desde: nat32                   ; (AUDITORÍA rel-0828) cuándo se lanzó MINIAT para una miniatura (tics)
@@ -3650,7 +3655,6 @@ módulo UEquipo
         variable i, k, x, yy, pasada: ent32
         variable r, m: nat32
         variable cambió: bool
-        variable args: arreglo [200] de byte       ; (AUDITORÍA 0.8.28) «/ICONOS » y dos rutas de hasta 96 (con 80 no cabían con una carpeta de cuenta de 11 letras)
         variable it: puntero a Item
         variable bp: puntero a byte
         si sin_iconos entonces devolver falso fin
@@ -3738,13 +3742,13 @@ módulo UEquipo
             i := i + 1
         fin
         cerrar(m)
-        copiar(args, "/ICONOS ")
-        concatenar(args, tmp_lst)
-        concatenar(args, " ")
-        concatenar(args, tmp_ic)
+        copiar(ic_args, "/ICONOS ")
+        concatenar(ic_args, tmp_lst)
+        concatenar(ic_args, " ")
+        concatenar(ic_args, tmp_ic)
         borrar(tmp_ic)                          ; (AUDITORÍA 0.8.26, B1) no vale uno puesto de antemano
         ic_desde := tics()
-        tarea_ic := lanzar(del_sistema_("\\MINIAT.BIN"), args)
+        tarea_ic := lanzar(del_sistema_("\\MINIAT.BIN"), ic_args)
         si es_error(tarea_ic) entonces
             sin_iconos := cierto
             borrar(tmp_lst)
