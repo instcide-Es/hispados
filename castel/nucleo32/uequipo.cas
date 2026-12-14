@@ -3650,7 +3650,7 @@ módulo UEquipo
         variable i, k, x, yy, pasada: ent32
         variable r, m: nat32
         variable cambió: bool
-        variable args: arreglo [80] de byte
+        variable args: arreglo [200] de byte       ; (AUDITORÍA 0.8.28) «/ICONOS » y dos rutas de hasta 96 (con 80 no cabían con una carpeta de cuenta de 11 letras)
         variable it: puntero a Item
         variable bp: puntero a byte
         si sin_iconos entonces devolver falso fin
