@@ -22,6 +22,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "w32.h"
 #include "k32.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 #define API(t) t WINAPI
 
 #define R_HKCR 0x80000000u
@@ -47,7 +48,6 @@ static int lm_admin;      /* ¿se puede escribir la HKLM de todos? (modo adminis
 static int marcar;        /* lo que se cambie ahora, «tocado» */
 extern char carpeta_usuario[128];
 void diag_apunta(const char *f, ...);
-extern char letra_sistema;
 void carpeta_programas(char *d, u32 cabe);   /* (AUDITORÍA 0.8.25, B4) user32mas.c */
 
 /* ---- las abiertas (HKEY) ---- */
@@ -198,7 +198,7 @@ static void ruta_de(int colmena, char *d, u32 cabe)
 	else if (colmena == 2)
 		fmt(d, cabe, "%sEQUIPO.REG", carpeta_usuario);   /* (AUDITORÍA 0.8.26) lo de HKLM de este usuario */
 	else
-		fmt(d, cabe, "%c:\\USUARIOS\\EQUIPO.REG", letra_sistema ? letra_sistema : 'C');
+		fmt(d, cabe, "%c:\\USUARIOS\\EQUIPO.REG", hl_letra_sistema());	/* (0.8.29) «?» si no se sabe (antes «C») */
 }
 /* (sin cambiar «/» por «\», como hace a437 con las rutas) */
 static void a_sis(char *d, const char *s, u32 cabe)

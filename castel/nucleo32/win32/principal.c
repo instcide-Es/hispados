@@ -6,6 +6,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "w32.h"
 #include "k32.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 #include "../escudo/gancho_win32.h"	/* (ESCUDO) */
 
 static char ruta_437[160];		/* (ESCUDO) la ruta tal cual llega (en la 437) */
@@ -20,9 +21,6 @@ void (*al_salir_user)(void);
 int es_ventanas;                 /* el programa es de ventanas (subsistema 2) */
 void mensaje_fatal(const char *t);   /* user32.c: un cuadro (o la consola) */
 
-typedef struct { u8 letra, clase, medio, sl; u32 total, libre, sist; char n[41], et[12]; u8 q, rel[2]; } INFO_UNIDAD;
-
-char letra_sistema;               /* (JUEGOS) la de la unidad del sistema */
 void prepara_carpeta_usuario(void);   /* (JUEGOS) diagnostico.c */
 void diag_apunta(const char *f, ...);
 void diag_donde(u32 dir, char *d, u32 cabe);
@@ -32,18 +30,14 @@ int comprueba(const char *args);
 /* la carpeta de las DLL: \WIN32 de la unidad del sistema, o su \HISPA\WIN32 */
 static void busca_carpeta(void)
 {
-	u32 u;
-	INFO_UNIDAD i;
-	char l = 0, c[40];
+	char l, c[40];
 	Entrada e;
-	for (u = 0; u < 8; u++)
-		if (sc(43, u, LIN(&i), 0) == 1 && i.sist == 1 && i.letra) {
-			l = i.letra;
-			break;
-		}
-	if (!l)
-		l = 'C';
-	letra_sistema = l;
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, N3) la de la 43 por la
+	 * función de todos (hispac/letra_sistema.h); antes, aquí, miraba solo 8
+	 * fichas y, si no la encontraba, ponía «C»: el disco de dentro de un
+	 * portátil ajeno (o una memoria) hacía de sistema. Sin unidad del
+	 * sistema, «?»: no se abre nada de ella */
+	l = hl_letra_sistema();
 	fmt(c, sizeof c, "%c:\\WIN32", l);
 	if (entrada_de(c, &e, 0) && (e.atributos & 0x10)) {
 		fmt(carpeta_w32, sizeof carpeta_w32, "%c:\\WIN32\\", l);
@@ -84,7 +78,7 @@ static void aviso_con_compat(const char *t)
 	u32 k, m;
 	c[0] = 0;
 	for (k = 0; k < 2; k++) {
-		fmt(c, sizeof c, sitios[k], letra_sistema ? letra_sistema : 'C');
+		fmt(c, sizeof c, sitios[k], hl_letra_sistema());
 		a437(c4, c, sizeof c4);
 		m = sys_abrir(c4, 0);
 		if (!ES_ERROR(m)) {

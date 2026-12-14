@@ -11,6 +11,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "w32.h"
 #include "k32.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 #define API(t) t WINAPI
 
 #define ERROR_INVALID_HANDLE 6
@@ -478,7 +479,7 @@ void carpeta_programas(char *d, u32 cabe)
 			return;
 		}
 	}
-	fmt(d, cabe, "%c:\\PROGRAMAS", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+	fmt(d, cabe, "%c:\\PROGRAMAS", hl_letra_sistema());	/* (0.8.29) la del sistema; «?» si no se sabe (antes «C») */
 }
 /* SHGetFolderPath: las carpetas de siempre, en la del usuario (la de su
  * registro y WIN32.LOG) o en la de Win32; con CSIDL_FLAG_CREATE se hacen */

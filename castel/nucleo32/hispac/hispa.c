@@ -4,10 +4,11 @@
 #include <stdarg.h>
 #include "hispa.h"
 #include "monocypher.h"
+#include "letra_sistema.h"	/* (0.8.29) hl_letra_sistema(): la 43 */
 
 u32 h_hz = 100;
 char h_nombre_prog[16] = "c";
-char h_sistema = 'C';
+char h_sistema = '?';	/* (0.8.29) «?» hasta h_inicia (antes «C»: el disco de dentro, aunque no fuera el del sistema) */
 u32 h_cab[8];
 
 u32 h_tics(void) { return sc(SC_TICS, 0, 0, 0); }
@@ -402,16 +403,13 @@ static void azar_inicia(void)
 
 void h_inicia(const char *nombre)
 {
-	struct { u8 letra, clase, medio, solo; u32 total, libre, del_sistema; u8 resto[60]; } u;
-	u32 i;
-
 	h_copia(h_nombre_prog, nombre, sizeof h_nombre_prog);
 	h_hz = sc(SC_DATO, DATO_HZ, 0, 0);
 	if (!h_hz || ES_ERROR(h_hz))
 		h_hz = 100;
-	for (i = 0; i < 26 && sc(SC_INFO_UNIDAD, i, (u32)&u, 0) == 1; i++)
-		if (u.del_sistema == 1 && u.letra)
-			h_sistema = u.letra;
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la de la función de todos;
+	 * sin unidad del sistema, «?»: no se abre nada de ella */
+	h_sistema = hl_letra_sistema();
 	azar_inicia();
 }
 

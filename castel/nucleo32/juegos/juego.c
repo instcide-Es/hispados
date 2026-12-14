@@ -5,6 +5,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdarg.h>
 #include "juego.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 
 lienzo LZ;
 int jg_completa, jg_activa = 1, jg_cambio = 1, jg_salir, jg_mide;
@@ -602,17 +603,10 @@ typedef struct {
 
 static char letra_sistema(void)
 {
-	info_unidad u;
-	int i;
-
-	for (i = 0; i < 40; i++) {
-		memset(&u, 0, sizeof u);
-		if (sc(43, (u32)i, (u32)&u, 0) != 1)
-			break;
-		if (u.del_sistema && u.letra)
-			return (char)u.letra;
-	}
-	return 'C';
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la de la función de todos
+	 * (hispac/letra_sistema.h); sin unidad del sistema, «?» (antes «C»: el
+	 * disco de dentro, aunque no fuera el del sistema) */
+	return hl_letra_sistema();
 }
 
 const char *jg_usuario(void)

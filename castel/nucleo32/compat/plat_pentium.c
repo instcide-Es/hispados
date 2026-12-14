@@ -8,6 +8,7 @@
 #include <string.h>
 #include "plat.h"
 #include "texto.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 
 #define ES_ERROR(r) ((u32)(r) >= 0xFFFFFFF0u)
 #define ES_ERROR_RED(r) ((u32)(r) >= 0xFFFFFFE0u)
@@ -34,22 +35,14 @@ static u32 sc(u32 n, u32 a, u32 b, u32 c)
 
 static void a_437(const char *s, char *d, u32 cabe) { utf8_a_437(s, d, cabe); }
 
-/* la unidad del sistema (la de \HISPA), como ACTUALIZ */
+/* la unidad del sistema (la de \HISPA). (0.8.29, COMPROBACIÓN 0.8.28 de
+ * Claude 1) la de la función de todos (hispac/letra_sistema.h, la 43): la
+ * copia de aquí ponía «C» si no la encontraba (el commit de la 0.8.28 decía
+ * que Compat ya usaba so_unidad_sistema, y no era así). Sin unidad del
+ * sistema, «?»: no se lanza ni se lee nada de ella */
 static char sistema(void)
 {
-	static char u;
-	u8 i_[128];
-	u32 i;
-
-	if (u)
-		return u;
-	u = 'C';
-	for (i = 0; i < 26 && sc(43, i, (u32)i_, 0) == 1; i++)
-		if (i_[12] == 1 && i_[0]) {
-			u = (char)i_[0];
-			break;
-		}
-	return u;
+	return hl_letra_sistema();
 }
 
 static const char *motivo(u32 e);

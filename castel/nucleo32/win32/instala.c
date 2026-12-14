@@ -29,6 +29,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "ventanas.h"
 #include "k32.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 
 #define API(t) t WINAPI
 u32 WINAPI GetPrivateProfileStringA(const char *sec, const char *clave, const char *def, char *d, u32 cabe, const char *archivo);
@@ -1151,7 +1152,10 @@ static int asociado(const char *ext, char *prog, u32 cp, char *plantilla, u32 cp
 	char r[40], t[4096];
 	u32 fd, n = 0, el = strlen(ext), k;
 	const char *texto = siempre;
-	char u = carpeta_w32[0] ? carpeta_w32[0] : 'C';
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) el ASOCIA.TXT del SISTEMA:
+	 * con la letra de la carpeta de Win32 (que puede ser la del programa,
+	 * en una memoria USB) se leía el de la memoria */
+	char u = hl_letra_sistema();
 	fmt(r, sizeof r, "%c:\\HISPA\\ASOCIA.TXT", u);
 	fd = sys_abrir(r, 0);
 	if (ES_ERROR(fd)) {
@@ -1202,7 +1206,7 @@ static int asociado(const char *ext, char *prog, u32 cp, char *plantilla, u32 cp
 /* el programa de Hispa: en \HISPA o en la raíz de la unidad del sistema */
 static int busca_programa(const char *p, char *d, u32 cabe)
 {
-	char u = carpeta_w32[0] ? carpeta_w32[0] : 'C';
+	char u = hl_letra_sistema();	/* (0.8.29) la del sistema (antes la de Win32, que puede ser la del programa: un BLOC.BIN de la memoria) */
 	fmt(d, cabe, "%c:\\HISPA%s", u, p);
 	if (GetFileAttributesA(d) != 0xFFFFFFFF)
 		return 1;

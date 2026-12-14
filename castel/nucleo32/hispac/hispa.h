@@ -168,7 +168,7 @@ int h_base64(const u8 *d, int n, char *t, int cabe);
 int h_de_base64(const char *t, int n, u8 *d, int cabe);	/* los octetos, o -1 */
 
 /* los archivos: «ruta» completa, o h_ruta() para los del sistema */
-extern char h_sistema;			/* la letra de la unidad del sistema */
+extern char h_sistema;			/* la letra de la unidad del sistema (h_inicia; «?» si no se sabe) */
 void h_ruta(char *d, int cabe, const char *dentro);	/* «S:\HISPA\» + dentro (o «S:\» + dentro sin \HISPA) */
 int h_lee_archivo(const char *ruta, void *d, u32 cabe);	/* los octetos leídos, o -1 */
 int h_escribe_archivo(const char *ruta, const void *d, u32 n);	/* 0, o -1 */
