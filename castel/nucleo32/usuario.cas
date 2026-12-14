@@ -1146,6 +1146,22 @@ módulo Usuario
                     acaba_con_hijos(t, 0)
                     devolver 0
                 fin
+                ; (AUDITORÍA 14/12 de Claude 1, la «carrera en la 11») dos hilos
+                ; del mismo programa (con su mismo número: los dos son «el
+                ; padre») esperaban a la vez a la misma hija: el primero la
+                ; recogía y el segundo se quedaba esperando para siempre a una
+                ; ficha LIBRE (o a la tarea nueva de otro que cayera en ella, y
+                ; entonces la recogía él y el padre de verdad no despertaba).
+                ; Ahora quien la va a esperar se la aparta de una vez (sin
+                ; interrupciones, mirándola otra vez): solo uno la espera
+                r := sin_interrupciones()
+                t := tarea_de(a)
+                si t = nulo o t.padre <> actual.id o (t.esperador <> nulo y t.esperador <> actual) entonces
+                    reponer(r)
+                    devolver NO_VALE
+                fin
+                t.esperador := actual
+                reponer(r)
                 r := esperar(t)
                 revisa_ocupados()                       ; (DISCOS) si tenía un disco tomado (Ctrl+C a FORMATEAR), el disco vuelve
                 devolver r
