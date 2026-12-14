@@ -413,6 +413,7 @@ módulo Uartbt
     ; a 1, y 500 ms para que despierte; la UART, a 115200 baudios sin control
     ; de flujo (así empieza siempre la Realtek), con las colas vacías
     público función ub_reinicia()
+        variable i: nat32
         si no ub_hay entonces devolver fin
         pon(R_IER, 0)
         pon(R_FCR, 0x07)                        ; las colas, vacías y en marcha
@@ -429,7 +430,13 @@ módulo Uartbt
             apunta0("uart: el Bluetooth no tiene patillas en \\UART.TXT: no se le reinicia\n")
         fin
         pon(R_FCR, 0x07)
-        mientras lee(R_LSR) yb 1 <> 0 hacer lee(R_DATOS) fin
+        ; (0.8.29, AUDITORÍA DE APARATOS, AP-M2) lo que quede, a la basura;
+        ; con tope: una UART que diga siempre «hay datos» no deja salir
+        i := 0
+        mientras lee(R_LSR) yb 1 <> 0 y i < 4096 hacer
+            lee(R_DATOS)
+            i := i + 1
+        fin
     fin
 
     ; manda n octetos (con la cola de salida llena, espera; 50 ms sin sitio:
