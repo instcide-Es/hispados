@@ -259,8 +259,8 @@ static int leer_en(u32 m, u32 pos, void *d, u32 n)
  * (HL) Como Windows: un nombre sin carpeta se busca en la carpeta del .EXE
  * que arranca el programa (no en la de la DLL que lo importa: el
  * «valve\cl_dlls\client.dll» de un juego pide VGUI.DLL, que está junto a
- * HL.EXE), luego en la de trabajo, luego en la del sistema (\WIN32) y luego
- * en cada carpeta del PATH */
+ * HL.EXE), luego en la del sistema (\WIN32; AUDITORÍA rel-0828: antes que la
+ * de trabajo), luego en la de trabajo y luego en cada carpeta del PATH */
 static u32 prueba_en(const char *sitio, const char *nombre, char *ruta)
 {
 	char c[160];
@@ -292,8 +292,14 @@ u32 abrir_dll_desde(const char *carpeta, const char *nombre, char *ruta)
 		a437(c, ruta, sizeof c);
 		return sys_abrir(c, 0);
 	}
-	/* la carpeta del programa, la de trabajo, la del sistema y el PATH */
+	/* la carpeta del programa, la del sistema, la de trabajo y el PATH.
+	 * (AUDITORÍA rel-0828) La del sistema (\WIN32) ANTES que la de trabajo,
+	 * como Windows (SafeDllSearchMode): un programa lanzado desde un USB o un
+	 * CD (la carpeta de trabajo, la de un documento) ya no toma de allí una
+	 * DLL que se llame como una del sistema */
 	if (carpeta[0] && !ES_ERROR(m = prueba_en(carpeta, nombre, ruta)))
+		return m;
+	if (!ES_ERROR(m = prueba_en(carpeta_w32, nombre, ruta)))
 		return m;
 	{
 		char t[160];
@@ -304,8 +310,6 @@ u32 abrir_dll_desde(const char *carpeta, const char *nombre, char *ruta)
 		if (!ES_ERROR(m))
 			return m;
 	}
-	if (!ES_ERROR(m = prueba_en(carpeta_w32, nombre, ruta)))
-		return m;
 	camino[0] = 0;
 	GetEnvironmentVariableA("PATH", camino, sizeof camino);
 	for (p = camino; *p;) {

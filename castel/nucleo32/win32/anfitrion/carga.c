@@ -46,7 +46,8 @@ void error_carga(const char *t) { (void)t; }
 void a437(char *d, const char *s, u32 cabe) { copia_n(d, s, cabe); }
 u32 WINAPI GetEnvironmentVariableA(const char *n, char *d, u32 cabe) { (void)n; if (cabe) d[0] = 0; return 0; }
 int traza_si;
-void ruta_entera(const char *n, char *d, u32 cabe) { copia_n(d, n, cabe); }
+/* (la carpeta de trabajo: D:\ ) */
+void ruta_entera(const char *n, char *d, u32 cabe) { if (strchr(n, ':')) copia_n(d, n, cabe); else fmt(d, cabe, "D:\\%s", n); }
 
 /* ---- la memoria virtual: cada reserva, en el montón de aquí (ASan ve
  * lo que se lee o se escribe fuera, y lo que se usa tras soltarla) ---- */
@@ -99,7 +100,7 @@ u32 sys_abrir(const char *nombre, u32 modo)
 		if (*p == '\\' || *p == '/' || *p == ':')
 			b = p + 1;
 	for (k = 0; k < narchs; k++)
-		if (!strcmp(archs[k].nombre, b))
+		if (strchr(archs[k].nombre, '\\') ? !strcmp(archs[k].nombre, nombre) : !strcmp(archs[k].nombre, b))
 			for (j = 0; j < 16; j++)
 				if (!abiertos[j].a) {
 					abiertos[j].a = k + 1;
@@ -385,6 +386,23 @@ int main(void)
 		dice(m && m->rsrc == m->base + 0x1200, "[C3] la cabecera en memoria pisada por una sección en 0: los recursos, los de la cabecera del archivo (antes, ninguno)");
 		if (m)
 			mod_soltar(m);
+	}
+	{
+		/* (AUDITORÍA rel-0828) S.DLL en la carpeta de trabajo (D:\, un USB) y
+		 * en la del sistema (C:\WIN32\): se toma la del sistema */
+		char r[128];
+		u32 a;
+		archs[narchs].nombre = "D:\\S.DLL"; archs[narchs].d = x2; archs[narchs].n = SEC + 0x1000; narchs++;
+		archs[narchs].nombre = "C:\\WIN32\\S.DLL"; archs[narchs].d = x2; archs[narchs].n = SEC + 0x1000; narchs++;
+		copia_n(carpeta_w32, "C:\\WIN32\\", sizeof carpeta_w32);
+		r[0] = 0;
+		a = abrir_dll_desde("", "S.DLL", r);
+		dice(!ES_ERROR(a) && !strcmp(r, "C:\\WIN32\\S.DLL"), "[DLL] S.DLL en la carpeta de trabajo y en \\WIN32: la del sistema primero (antes, la de trabajo)");
+		if (!ES_ERROR(a))
+			sys_cerrar(a);
+		r[0] = 0;
+		a = abrir_dll_desde("", "T.DLL", r);
+		dice(ES_ERROR(a), "[DLL] una que no está en ninguna: no se abre");
 	}
 	printf("carga: %d mal\n", mal);
 	return mal != 0;
