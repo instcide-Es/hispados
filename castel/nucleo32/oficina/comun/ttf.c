@@ -321,6 +321,10 @@ static int glifo_bien(ttf *t, u32 g, int hondo)
 		return 1;	/* (vacío) */
 	if (b < a || b - a < 10)
 		return 0;
+	/* (AUDITORÍA 0.8.28, T2) y dentro del ARCHIVO: rd16 da 0 fuera de él y
+	 * aquí todo parecía bien, pero stb lo lee tal cual (más allá del final) */
+	if ((u64)t->glyf + b > n)
+		return 0;
 	p = t->glyf + a;
 	fin = t->glyf + b;
 	nc = (int)(int16_t)rd16(d, n, p);
@@ -370,6 +374,12 @@ static int glifo_bien(ttf *t, u32 g, int hondo)
 				return 0;
 			fl = rd16(d, n, q);
 			sub = rd16(d, n, q + 2);
+			/* (AUDITORÍA 0.8.28, T2) sin ARGS_ARE_XY_VALUES (2), puntos que
+			 * casan: stb no los sabe leer y no avanza por sus dos números, así
+			 * que lee lo de detrás como otro componente (un glifo cualquiera
+			 * que aquí nunca se ha comprobado, y fuera del archivo): no vale */
+			if (!(fl & 2))
+				return 0;
 			q += 4 + ((fl & 1) ? 4 : 2);
 			if (fl & 8)
 				q += 2;

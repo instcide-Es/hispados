@@ -535,10 +535,17 @@ const glifo_px *letra_dibujo(int cara, u32 glifo, int tam, int sub, int falsas)
 	if (gastado > 6u * 1024 * 1024)
 		letras_olvida();
 	c = &caras[cara];
+	esc = stbtt_ScaleForMappingEmToPixels(&c->f, tam / 4.0f);
+	/* (AUDITORÍA 0.8.28, T2) el de respaldo (el 0) también se comprueba: stb
+	 * lo dibujaba tal cual (leía fuera del archivo y, con un compuesto que se
+	 * nombra a sí mismo, se llamaba sin fin). Si tampoco vale, no se dibuja
+	 * nada (un hueco) */
 	if (!ttf_glifo_vale(&c->t, glifo))
 		glifo = 0;
-	esc = stbtt_ScaleForMappingEmToPixels(&c->f, tam / 4.0f);
-	stbtt_GetGlyphBitmapBoxSubpixel(&c->f, (int)glifo, esc, esc, sub / 3.0f, 0, &x0, &y0, &x1, &y1);
+	if (glifo == 0 && !ttf_glifo_vale(&c->t, 0))
+		x0 = y0 = x1 = y1 = 0;
+	else
+		stbtt_GetGlyphBitmapBoxSubpixel(&c->f, (int)glifo, esc, esc, sub / 3.0f, 0, &x0, &y0, &x1, &y1);
 	an = x1 - x0;
 	al = y1 - y0;
 	if (an < 0 || al < 0 || an > 2000 || al > 2000)
