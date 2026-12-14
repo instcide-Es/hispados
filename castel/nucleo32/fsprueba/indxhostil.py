@@ -10,6 +10,10 @@ al crear ahí un archivo, la hoja se parte y la entrada del medio sería esa.
                                      las de detrás (su largo, > 1032 y donde
                                      cae la mitad al meter una más)
     indxhostil.py hojas IMAGEN       las hojas: dónde, lo usado y sus nombres
+    indxhostil.py ciclo IMAGEN       (0.8.29, pega de DH-2) esa hoja pasa a
+                                     ser un nodo interno cuyas entradas tienen
+                                     todas por hijo a ella misma: recorrerlo
+                                     sin contar los bloques son k^16 visitas
 
 Solo mira los bloques INDX (4096, alineados a 4096) de un volumen hecho con
 mkntfs -c 4096 y ntfs-3g; los nombres, los de $FILE_NAME.
@@ -70,6 +74,32 @@ def main():
         return
     off, b, usado, reservado, es = la_mas_alta(d)
     e = es[0][1]
+    if que == 'ciclo':
+        vcn = struct.unpack_from('<Q', b, 0x10)[0]
+        eo = struct.unpack_from('<I', b, 0x18)[0]
+        o0 = 0x18 + eo
+        nuevas, sitio = bytearray(), reservado - eo - 24          # (lo que cabe, con la del final: 16 + 8)
+        for o, l, f, nombre in es[:-1]:
+            if len(nuevas) + l + 8 > sitio:
+                break
+            x = bytearray(b[o:o + l]) + struct.pack('<Q', vcn)
+            struct.pack_into('<H', x, 8, l + 8)
+            struct.pack_into('<I', x, 12, struct.unpack_from('<I', x, 12)[0] | 1)
+            nuevas += x
+        fin = bytearray(16) + struct.pack('<Q', vcn)
+        struct.pack_into('<H', fin, 8, 24)
+        struct.pack_into('<I', fin, 12, 3)
+        cuerpo = nuevas + fin
+        b[o0:o0 + len(cuerpo)] = cuerpo
+        struct.pack_into('<I', b, 0x1C, eo + len(cuerpo))
+        b[0x18 + 12] |= 1                                       # con hijos
+        d[off:off + 4096] = unfix(b)
+        open(img, 'wb').write(d)
+        n = 0; o = 0
+        while o < len(nuevas):
+            n += 1; o += struct.unpack_from('<H', nuevas, o + 8)[0]
+        print('ciclo: la hoja %#x (VCN %d) es ahora un nodo con %d entradas, todas con ella misma por hijo' % (off, vcn, n + 1))
+        return
     if que == 'libre':
         print((reservado - usado) // e)
         return

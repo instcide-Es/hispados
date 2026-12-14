@@ -3411,7 +3411,7 @@ for k in 1 2 3; do
   CARRERA+=(":monitor drive_add 0 if=none,id=mc$k,file=$Q/car$k.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=mc$k,id=memc$k" ":pausa 4" \
     "copy e:\\grande.bin e:\\copia.bin" ":pausa 3" ":monitor device_del memc$k" ":pausa 4")
 done
-ESCRIBE=1 DISCO=$Q/cc.img MODULOS= MAQUINA=pc,i8042=off ARRANQUE="ordenes usbprueba=carrera" QEMU_MAS="-device qemu-xhci,id=u" \
+ESCRIBE=1 DISCO=$Q/cc.img MODULOS= ARRANQUE="ordenes usbprueba=carrera" QEMU_MAS="-device qemu-xhci,id=u" \
   timeout 300 $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 1" "${CARRERA[@]}" "eco fin" ":hasta 30 1 ^fin" usb apagar > $Q/carrera.sal 2>&1
 S=$Q/carrera.sal
 mira "xHCI: una memoria quitada mientras una lectura espera el cerrojo (usbprueba=carrera), tres veces: lo pedido no llega al xHCI con el aparato ya quitado, y el sistema sigue" \
