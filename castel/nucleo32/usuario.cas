@@ -226,6 +226,10 @@ módulo Usuario
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
     ; la pone escritorio.cas, y se la llama por su dirección
     público variable prueba_quitada: bool          ; (AUDITORÍA P0) «pruebaquitada»: ver la 8
+    ; (AUDITORÍA 14/12 de Claude 1, K-A2 y K-A3) «pruebaprotegida» (1) y
+    ; «pruebaagotada» (2): ver la 8. Solo con 4093 octetos (lo pide PRUEBA.BIN)
+    público variable prueba_k: nat32
+    público constante PRUEBA_K_LARGO = 4093
     público variable al_escritorio: nat32
     público variable escritorio_en_marcha: bool
 
@@ -501,7 +505,55 @@ módulo Usuario
         dueño, cuál, pos: nat32
     fin
     variable mod_abiertos: arreglo [MOD_ABIERTOS] de Abierto_mod
+    ; (COMPROBACIÓN 0.8.28 de Claude 1, la clase de K-C1) mod_abiertos es de
+    ; todos: se abre, se lee, se mueve, se cierra y se mira, de uno en uno, y
+    ; cada cosa vuelve a mirar dentro que el manejador sigue abierto y es suyo.
+    ; Antes, un hilo leía «cuál» y «pos» y otro hilo del mismo programa (con
+    ; su mismo número) cerraba el manejador y abría otro módulo, más corto, en
+    ; el mismo hueco: «queda» (el largo del nuevo menos la posición del viejo)
+    ; daba la vuelta y se copiaban al programa octetos de detrás del módulo
+    variable mod_cerrojo: Cerrojo
     variable ficha_sd: Ficha_sdhci              ; (SDHCI) la de la llamada 160
+
+    ; (AUDITORÍA 14/12 de Claude 1, K-A2 y K-A3) las pruebas dirigidas de la 8,
+    ; una vez, después de mirar el búfer (como lo haría otro hilo del programa
+    ; a medias de la llamada):
+    ;  «pruebaprotegida»: su página se quita (la 180) y en su sitio se pone,
+    ;    de solo lectura y ajena, una de la BIOS (como las letras de la 264);
+    ;  «pruebaagotada»: su página se quita y, mientras se lee, el núcleo se
+    ;    queda con todos los marcos libres (como si un programa se los hubiera
+    ;    comido): atender_quitada no tiene ninguno que poner.
+    ; Antes de K-A2 y K-A3, las dos: «El núcleo se para»
+    función leer_con_prueba(a: nat32, b: nat32, c: nat32): nat32
+        variable r, m, cadena, sig: nat32
+        variable k: nat32
+        variable q: puntero a nat32
+        k := prueba_k
+        prueba_k := 0
+        r := desmapear(actual.cr3, b yb 0xFFFFF000)
+        si r <> 0 entonces soltar_marco(r) fin
+        cadena := 0
+        si k = 1 entonces
+            mapear(actual.cr3, b yb 0xFFFFF000, 0xF0000, USUARIO ob AJENO)
+        sino
+            m := reservar_marco()
+            mientras m <> 0 hacer
+                q := puntero(m)
+                valor(q) := cadena
+                cadena := m
+                m := reservar_marco()
+            fin
+            imprimir1("pruebaagotada: el núcleo se ha quedado todos los marcos libres (%u)\n", marcos_libres())
+        fin
+        r := leer_archivo(a, puntero(b), c)
+        mientras cadena <> 0 hacer
+            q := puntero(cadena)
+            sig := valor(q)
+            soltar_marco(cadena)
+            cadena := sig
+        fin
+        devolver r
+    fin
 
     ; ¿es la unidad del sistema la que está en memoria?
     público función unidad_en_memoria(): bool
@@ -547,60 +599,136 @@ módulo Usuario
         si modo <> PARA_LEER entonces devolver PROTEGIDO fin
         c := busca_módulo(ruta)
         si c = NO_HAY entonces devolver NO_HAY fin
+        tomar(mod_cerrojo)
         i := 0
         mientras i < MOD_ABIERTOS y mod_abiertos[i].usado hacer i := i + 1 fin
-        si i = MOD_ABIERTOS entonces devolver LLENO fin
+        si i = MOD_ABIERTOS entonces
+            soltar(mod_cerrojo)
+            devolver LLENO
+        fin
         mod_abiertos[i].usado := cierto
         mod_abiertos[i].dueño := actual.id
         mod_abiertos[i].cuál := c
         mod_abiertos[i].pos := 0
+        soltar(mod_cerrojo)
         devolver MOD_BASE + i
     fin
 
-    ; ¿es el manejador de un módulo abierto por la tarea que corre?
+    ; ¿es el manejador de un módulo abierto por la tarea que corre? (Solo
+    ; para elegir camino: lo que se hace con él lo vuelve a mirar con el
+    ; cerrojo, mío)
     función es_de_módulo(m: nat32): bool
         si m < MOD_BASE o m >= MOD_BASE + MOD_ABIERTOS entonces devolver falso fin
         devolver mod_abiertos[m - MOD_BASE].usado y mod_abiertos[m - MOD_BASE].dueño = actual.id
     fin
 
-    función tamaño_módulo(m: nat32): nat32
-        variable c: nat32
-        c := mod_abiertos[m - MOD_BASE].cuál
+    ; (con mod_cerrojo tomado) su ficha si sigue abierto y es de la tarea que
+    ; corre; si no, nulo
+    función mío(m: nat32): puntero a Abierto_mod
+        variable a: puntero a Abierto_mod
+        si m < MOD_BASE o m >= MOD_BASE + MOD_ABIERTOS entonces devolver nulo fin
+        a := dirección(mod_abiertos[m - MOD_BASE])
+        si no a.usado o a.dueño <> actual.id entonces devolver nulo fin
+        devolver a
+    fin
+
+    ; el largo del módulo c (0: la raíz)
+    función largo_módulo(c: nat32): nat32
         si c = MOD_RAÍZ entonces devolver 0 fin
         devolver módulo_final(c) - módulo_inicio(c)
     fin
 
+    ; la 13 de un módulo
+    función tamaño_módulo(m: nat32): nat32
+        variable a: puntero a Abierto_mod
+        variable n: nat32
+        tomar(mod_cerrojo)
+        a := mío(m)
+        n := MAL
+        si a <> nulo entonces n := largo_módulo(a.cuál) fin
+        soltar(mod_cerrojo)
+        devolver n
+    fin
+
+    ; la 9 de un módulo
+    función cerrar_módulo(m: nat32): nat32
+        variable a: puntero a Abierto_mod
+        variable r: nat32
+        tomar(mod_cerrojo)
+        a := mío(m)
+        r := MAL
+        si a <> nulo entonces
+            a.usado := falso
+            r := 0
+        fin
+        soltar(mod_cerrojo)
+        devolver r
+    fin
+
+    ; la 8 de un módulo: el módulo, el largo y la posición, de una vez (la
+    ; posición nunca pasa del largo del módulo que se copia: «queda» no da la
+    ; vuelta)
     función leer_módulo(m: nat32, destino: puntero a byte, n: nat32): nat32
-        variable c, pos, queda: nat32
-        c := mod_abiertos[m - MOD_BASE].cuál
-        si c = MOD_RAÍZ entonces devolver MAL fin
-        pos := mod_abiertos[m - MOD_BASE].pos
-        queda := tamaño_módulo(m) - pos
-        si n > queda entonces n := queda fin
+        variable a: puntero a Abierto_mod
+        variable c, pos, tam: nat32
+        tomar(mod_cerrojo)
+        a := mío(m)
+        si a = nulo o a.cuál = MOD_RAÍZ entonces
+            soltar(mod_cerrojo)
+            devolver MAL
+        fin
+        c := a.cuál
+        tam := largo_módulo(c)
+        pos := a.pos
+        si pos > tam entonces pos := tam fin
+        si n > tam - pos entonces n := tam - pos fin
         si n > 0 entonces copiar_memoria(destino, puntero(módulo_inicio(c) + pos), n) fin
-        mod_abiertos[m - MOD_BASE].pos := pos + n
+        a.pos := pos + n
+        soltar(mod_cerrojo)
         devolver n
     fin
 
     función mover_módulo(m: nat32, cuánto: nat32, origen: nat32): nat32
-        variable pos: nat32
+        variable a: puntero a Abierto_mod
+        variable pos, tam: nat32
+        tomar(mod_cerrojo)
+        a := mío(m)
+        si a = nulo entonces
+            soltar(mod_cerrojo)
+            devolver MAL
+        fin
+        tam := largo_módulo(a.cuál)
         según origen
             caso 0: pos := cuánto
-            caso 1: pos := mod_abiertos[m - MOD_BASE].pos + cuánto
-            caso 2: pos := tamaño_módulo(m) + cuánto
-            si no: devolver NO_VALE
+            caso 1: pos := a.pos + cuánto
+            caso 2: pos := tam + cuánto
+            si no:
+                soltar(mod_cerrojo)
+                devolver NO_VALE
         fin
-        si pos > tamaño_módulo(m) entonces pos := tamaño_módulo(m) fin
-        mod_abiertos[m - MOD_BASE].pos := pos
+        si pos > tam entonces pos := tam fin
+        a.pos := pos
+        soltar(mod_cerrojo)
         devolver pos
     fin
 
     ; la entrada siguiente de la raíz de la unidad en memoria: 1, o 0 si no
     ; hay más («largo», si no es nulo: su nombre largo, que es el mismo)
     función entrada_módulo(m: nat32, e: puntero a Entrada, largo: puntero a byte): nat32
+        variable r: nat32
+        tomar(mod_cerrojo)
+        r := entrada_módulo_uno(m, e, largo)
+        soltar(mod_cerrojo)
+        devolver r
+    fin
+
+    función entrada_módulo_uno(m: nat32, e: puntero a Entrada, largo: puntero a byte): nat32
         variable i, k, f, h: nat32
-        si mod_abiertos[m - MOD_BASE].cuál <> MOD_RAÍZ entonces devolver 0 fin
-        i := mod_abiertos[m - MOD_BASE].pos
+        variable a: puntero a Abierto_mod
+        a := mío(m)
+        si a = nulo entonces devolver 0 fin
+        si a.cuál <> MOD_RAÍZ entonces devolver 0 fin
+        i := a.pos
         si i >= módulos() entonces devolver 0 fin
         nombre_de_módulo(i, e.nombre)
         e.atributos := 1                        ; de solo lectura
@@ -619,15 +747,17 @@ módulo Usuario
             fin
             largo[k] := 0
         fin
-        mod_abiertos[m - MOD_BASE].pos := i + 1
+        a.pos := i + 1
         devolver 1
     fin
 
     función cerrar_módulos_de(dueño: nat32)
         variable i: nat32
+        tomar(mod_cerrojo)
         para i desde 0 hasta MOD_ABIERTOS - 1 hacer
             si mod_abiertos[i].usado y mod_abiertos[i].dueño = dueño entonces mod_abiertos[i].usado := falso fin
         fin
+        soltar(mod_cerrojo)
     fin
 
     ; lo que escribe un programa cuya salida va a un archivo: cada final de
@@ -772,20 +902,27 @@ módulo Usuario
                 si banderas_de(actual.cr3, v) yb AJENO <> 0 entonces devolver SIN_MEMORIA fin
                 v := v + PÁGINA
             fin
+            ; (AUDITORÍA 14/12 de Claude 1, K-A3) ni por debajo del suelo del
+            ; núcleo ni por encima del tope del programa (paginas.cas)
+            si no cabe_en_programa(actual.cr3, (redondear(nuevo, PÁGINA) - redondear(antes, PÁGINA)) div PÁGINA) entonces devolver SIN_MEMORIA fin
             v := redondear(antes, PÁGINA)
             mientras v < nuevo hacer
                 ; (auditoría P4b) si ya hay página (la 180 de WIN32 la pone por
                 ; encima del quiebre), se queda la que hay: mapear encima perdía
                 ; su marco para siempre
                 si banderas_de(actual.cr3, v) = 0 entonces
-                    m := reservar_marco()
+                    m := marco_de_programa()
                     si m = 0 o no mapear(actual.cr3, v, m, ESCRIBIR ob USUARIO) entonces
                         si m <> 0 entonces soltar_marco(m) fin
-                        ; lo que se había puesto, fuera
+                        ; lo que se había puesto, fuera ((K-A3) lo ajeno, nunca:
+                        ; la página de reserva de paginas.cas que otro hilo haya
+                        ; recibido mientras tanto no es suya)
                         mientras v > redondear(antes, PÁGINA) hacer
                             v := v - PÁGINA
-                            m := desmapear(actual.cr3, v)
-                            si m <> 0 entonces soltar_marco(m) fin
+                            si banderas_de(actual.cr3, v) yb AJENO = 0 entonces
+                                m := desmapear(actual.cr3, v)
+                                si m <> 0 entonces soltar_marco(m) fin
+                            fin
                         fin
                         devolver SIN_MEMORIA
                     fin
@@ -990,13 +1127,11 @@ módulo Usuario
                     r := desmapear(actual.cr3, b yb 0xFFFFF000)
                     si r <> 0 entonces soltar_marco(r) fin
                 fin
+                si prueba_k <> 0 y c = PRUEBA_K_LARGO y no es_de_módulo(a) entonces devolver leer_con_prueba(a, b, c) fin
                 si es_de_módulo(a) entonces devolver leer_módulo(a, puntero(b), c) fin
                 devolver leer_archivo(a, puntero(b), c)
             caso 9:
-                si es_de_módulo(a) entonces
-                    mod_abiertos[a - MOD_BASE].usado := falso
-                    devolver 0
-                fin
+                si es_de_módulo(a) entonces devolver cerrar_módulo(a) fin
                 devolver cerrar_archivo(a)
             caso 10:
                 devolver atender_lanzar(a, b)
@@ -1011,6 +1146,22 @@ módulo Usuario
                     acaba_con_hijos(t, 0)
                     devolver 0
                 fin
+                ; (AUDITORÍA 14/12 de Claude 1, la «carrera en la 11») dos hilos
+                ; del mismo programa (con su mismo número: los dos son «el
+                ; padre») esperaban a la vez a la misma hija: el primero la
+                ; recogía y el segundo se quedaba esperando para siempre a una
+                ; ficha LIBRE (o a la tarea nueva de otro que cayera en ella, y
+                ; entonces la recogía él y el padre de verdad no despertaba).
+                ; Ahora quien la va a esperar se la aparta de una vez (sin
+                ; interrupciones, mirándola otra vez): solo uno la espera
+                r := sin_interrupciones()
+                t := tarea_de(a)
+                si t = nulo o t.padre <> actual.id o (t.esperador <> nulo y t.esperador <> actual) entonces
+                    reponer(r)
+                    devolver NO_VALE
+                fin
+                t.esperador := actual
+                reponer(r)
                 r := esperar(t)
                 revisa_ocupados()                       ; (DISCOS) si tenía un disco tomado (Ctrl+C a FORMATEAR), el disco vuelve
                 devolver r
@@ -1178,8 +1329,11 @@ módulo Usuario
                 devolver I2chid.de_acpi(a)
             caso 160:
                 ; (SDHCI) el servicio de ACPI da una controladora SD/eMMC de
-                ; «modo ACPI» (0: ya están todas): sdacpi.cas
-                si no actual.servicio entonces devolver NO_VALE fin
+                ; «modo ACPI» (0: ya están todas): sdacpi.cas.
+                ; (AUDITORÍA 14/12 de Claude 1, K-M3) solo el servicio de ACPI
+                ; (antes, cualquier servicio: RED.BIN, SONIDO.BIN...), y la zona
+                ; se mira como la de \SDHCI.TXT (sdacpi.cas, de_servicio)
+                si no actual.servicio o actual.id <> servicio_acpi() entonces devolver NO_VALE fin
                 si a = 0 entonces devolver de_servicio(nulo) fin
                 si no puede(a, tamaño(Ficha_sdhci), falso) entonces devolver NO_VALE fin
                 copiar_memoria(puntero(nat32(dirección(ficha_sd))), puntero(a), tamaño(Ficha_sdhci))
@@ -3879,13 +4033,15 @@ módulo Usuario
         si error <> 0 entonces devolver nulo fin
         error := SIN_MEMORIA
         c := puntero(ini)
+        ; (K-A3) lo que ocupa cargado (y su pila), sin pasar del suelo ni del tope
+        si no cabe_en_programa(0, (redondear(c.vacío_fin, PÁGINA) - c.inicio) div PÁGINA + 1) entonces devolver nulo fin
         d := nuevo_espacio()
         si d = 0 entonces devolver nulo fin
         ; una página detrás de otra: un marco nuevo (a cero) y, encima, lo que
         ; toque del archivo (el marco se ve por la identidad)
         v := c.inicio
         mientras v < c.vacío_fin hacer
-            m := reservar_marco()
+            m := marco_de_programa()
             si m = 0 o no mapear(d, v, m, ESCRIBIR ob USUARIO) entonces
                 si m <> 0 entonces soltar_marco(m) fin
                 soltar_espacio(d)
@@ -3901,7 +4057,7 @@ módulo Usuario
         fin
         ; su pila: la última página de su zona; las de debajo las pondrá el
         ; fallo de página según baje
-        m := reservar_marco()
+        m := marco_de_programa()
         si m = 0 o no mapear(d, PILA_FINAL - PÁGINA, m, ESCRIBIR ob USUARIO) entonces
             si m <> 0 entonces soltar_marco(m) fin
             soltar_espacio(d)

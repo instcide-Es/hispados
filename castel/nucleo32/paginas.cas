@@ -176,6 +176,9 @@ módulo Paginas
             si entrada(directorio_núcleo, GRÁFICOS_INICIO + i * 0x400000, cierto, 0) = nulo entonces devolver falso fin
         fin
         si entrada(directorio_núcleo, APARATOS_INICIO, cierto, 0) = nulo entonces devolver falso fin
+        ; (K-A3) la página de reserva de atender_quitada y atender_protegida
+        reserva := reservar_marco()
+        si reserva = 0 entonces devolver falso fin
         activar_paginación(directorio_núcleo)
         activa := leer_cr0() yb 0x80000000 <> 0
         devolver activa
@@ -301,7 +304,7 @@ módulo Paginas
         si virtual < PILA_INICIO + PÁGINA o virtual >= PILA_FINAL entonces devolver falso fin
         si esp < PILA_INICIO o esp > PILA_FINAL o virtual + 64 < esp entonces devolver falso fin
         si banderas_de(dir, virtual) <> 0 entonces devolver falso fin
-        m := reservar_marco()
+        m := marco_de_programa()                ; (K-A3) sin tocar el suelo del núcleo
         si m = 0 entonces devolver falso fin
         si no mapear(dir, virtual yb DIRECCIÓN, m, ESCRIBIR ob USUARIO) entonces
             soltar_marco(m)
@@ -317,23 +320,112 @@ módulo Paginas
     ; el núcleo, a medias de una llamada (la 35 esperando un suceso, la 8
     ; leyendo del disco...), toca una página del programa (directorio dir) que
     ; ya no está: otro hilo suyo la ha quitado entre medias (la 17 o la 180).
-    ; Se le pone una a cero para que el núcleo acabe lo suyo sin pararse
-    ; (quien llama acaba después con el programa). Da falso si la dirección no
-    ; es del programa, si ya tenía página o si no quedan marcos.
+    ; Se le pone una para que el núcleo acabe lo suyo sin pararse (quien
+    ; llama acaba después con el programa). Da falso si la dirección no es
+    ; del programa o si ya tenía página.
+    ; (AUDITORÍA 14/12 de Claude 1, K-A3) Ya no es un marco nuevo: sin marcos
+    ; libres (un programa se los había comido) no se reponía y el núcleo se
+    ; paraba. Es SIEMPRE la página de reserva, una sola para todo el sistema,
+    ; apartada al arrancar: AJENA (al acabar el programa no vuelve a los
+    ; libres) y solo del núcleo (sin USUARIO: otro hilo del programa que la
+    ; toque desde el anillo 3 falla y se acaba, no ve lo que el núcleo deja
+    ; ahí). Lo que el núcleo escriba o lea en ella da igual: el programa se
+    ; acaba (y el núcleo ya no se fía de la memoria de los programas)
     público variable quitadas_atendidas: nat32
+    variable reserva: nat32                     ; (K-A3) el marco de la página de reserva
+
+    ; (K-A3) pone la página de reserva en la dirección virtual (de la zona del
+    ; programa), sobre su tabla (que tiene que estar: la página estaba)
+    función pon_reserva(dir: nat32, virtual: nat32): bool
+        variable e: puntero a nat32
+        si reserva = 0 entonces devolver falso fin
+        e := entrada(dir, virtual, falso, 0)
+        si e = nulo entonces devolver falso fin
+        valor(e) := reserva ob ESCRIBIR ob AJENO ob PRESENTE
+        si activa y leer_cr3() = dir entonces poner_cr3(dir) fin
+        devolver cierto
+    fin
+
     público función atender_quitada(dir: nat32, virtual: nat32): bool
-        variable m: nat32
         si dir = 0 o dir = directorio_núcleo entonces devolver falso fin
         si virtual < USUARIO_INICIO o virtual >= USUARIO_FINAL entonces devolver falso fin
         si banderas_de(dir, virtual) <> 0 entonces devolver falso fin
-        m := reservar_marco()
-        si m = 0 entonces devolver falso fin
-        si no mapear(dir, virtual yb DIRECCIÓN, m, ESCRIBIR ob USUARIO) entonces
-            soltar_marco(m)
-            devolver falso
-        fin
+        si no pon_reserva(dir, virtual yb DIRECCIÓN) entonces devolver falso fin
         quitadas_atendidas := quitadas_atendidas + 1
         devolver cierto
+    fin
+
+    ; (AUDITORÍA 14/12 de Claude 1, K-A2) lo mismo con una página que ahora es
+    ; de SOLO LECTURA: el núcleo miró (usuario_puede) que podía escribir ahí,
+    ; y otro hilo del programa la quitó (la 180) y puso encima otra de solo
+    ; leer (las letras de la 264, ajenas) antes de que el núcleo escribiera:
+    ; con CR0.WP, un fallo de protección en el anillo 0 y «El núcleo se para».
+    ; Lo que no deja escribir se cambia por la página de reserva (lo ajeno no
+    ; se suelta: no es suyo) y el programa se acaba. Una página suya de solo
+    ; leer (no las hay: todas las del programa son de escribir) no se toca:
+    ; da falso, como antes
+    público variable protegidas_atendidas: nat32
+    público función atender_protegida(dir: nat32, virtual: nat32): bool
+        variable e: puntero a nat32
+        si dir = 0 o dir = directorio_núcleo entonces devolver falso fin
+        si virtual < USUARIO_INICIO o virtual >= USUARIO_FINAL entonces devolver falso fin
+        e := entrada(dir, virtual, falso, 0)
+        si e = nulo entonces devolver falso fin
+        si valor(e) yb PRESENTE = 0 o valor(e) yb ESCRIBIR <> 0 o valor(e) yb AJENO = 0 entonces devolver falso fin
+        si no pon_reserva(dir, virtual yb DIRECCIÓN) entonces devolver falso fin
+        protegidas_atendidas := protegidas_atendidas + 1
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (AUDITORÍA 14/12 de Claude 1, K-A3) La memoria de los programas: un
+    ;  suelo para el núcleo y un tope por programa
+    ; -------------------------------------------------------------------------
+    ; Antes, un programa se podía quedar con todos los marcos (la 17, la 180,
+    ; su pila): el núcleo, después, no tenía con qué crecer (su montón, la
+    ; zona a la demanda, las tablas) y lo que fallaba era el núcleo. Ahora:
+    ;  - el SUELO: a los programas no se les da un marco si con él quedarían
+    ;    menos de suelo_programas() libres (1/32 de la memoria, y 1 MB como
+    ;    poco): eso queda para el núcleo;
+    ;  - el TOPE: un programa (un espacio de direcciones: con sus hilos) no
+    ;    pasa de tope_programa() páginas suyas (7/8 de la memoria).
+    ; Al que se pase, la llamada le da SIN_MEMORIA (la 17, la 180, cargarlo)
+    ; o, si es su pila la que crece, el fallo de página lo acaba a él
+    público función suelo_programas(): nat32
+        variable n: nat32
+        n := marcos_totales() div 32
+        si n < 256 entonces n := 256 fin
+        devolver n
+    fin
+
+    público función tope_programa(): nat32
+        devolver (marcos_totales() div 8) * 7
+    fin
+
+    ; las páginas suyas (sin las ajenas) del programa del directorio dir
+    público función páginas_de_programa(dir: nat32): nat32
+        variable t: nat32
+        devolver cuenta_páginas(dir, USUARIO_INICIO >> 22, (USUARIO_FINAL >> 22) - 1, t)
+    fin
+
+    ; ¿se le pueden dar n páginas más al programa del directorio dir (0: uno
+    ; que aún no tiene ninguna, el que se carga)?
+    público función cabe_en_programa(dir: nat32, n: nat32): bool
+        variable libres, usados: nat32
+        libres := marcos_libres()
+        si n > libres o libres - n < suelo_programas() entonces devolver falso fin
+        si n > tope_programa() entonces devolver falso fin
+        ; (solo se cuentan sus páginas si podría pasarse: si todo lo que
+        ; está ocupado, con lo que pide, no llega al tope, él tampoco)
+        usados := marcos_totales() - libres
+        si dir = 0 o usados + n <= tope_programa() entonces devolver cierto fin
+        devolver páginas_de_programa(dir) + n <= tope_programa()
+    fin
+
+    ; un marco para una página de un programa (0: no hay, o tocaría el suelo)
+    público función marco_de_programa(): nat32
+        si marcos_libres() <= suelo_programas() entonces devolver 0 fin
+        devolver reservar_marco()
     fin
 
     ; devuelve los marcos de la zona a la demanda (para volver a probarla)

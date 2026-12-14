@@ -599,7 +599,15 @@ escritorio está en marcha. Con un terminal, la 1, la 6 y la 16 van a él.)
 - **La memoria que crece** (el `sbrk` de siempre): `más_memoria(n)` pone páginas
   nuevas, a cero, detrás de lo que tiene el programa, y `menos_memoria(n)` las
   devuelve (tocar luego ahí es un fallo de página, y se acaba el programa). Al
-  acabar, todo vuelve a los marcos libres.
+  acabar, todo vuelve a los marcos libres. (0.8.29, K-A3) Con un **suelo** y un
+  **tope** (`paginas.cas`): a un programa no se le da un marco si con él quedarían
+  menos de 1/32 de la memoria libres (1 MB como poco: son del núcleo), ni pasa de
+  7/8 de la memoria; al que se pase, `más_memoria`, la 180 y cargarlo dan «sin
+  memoria» (y si es su pila la que crece, se acaba él, no el núcleo). Si el núcleo
+  toca una página del programa que otro hilo suyo ha quitado o ha cambiado por
+  una de solo lectura (la 264) a medias de una llamada, se le pone la **página de
+  reserva** (una sola, apartada al arrancar, solo del núcleo) y se acaba el
+  programa: el núcleo no se para, aunque no quede ningún marco libre.
 
 Lo que un programa no puede hacer (leer la memoria del núcleo: fallo de página de
 protección; `cli` o tocar un puerto: protección general) acaba con él (código 255)
