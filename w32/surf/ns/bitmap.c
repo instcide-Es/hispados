@@ -57,7 +57,7 @@ static void *bitmap_create(int width, int height, enum gui_bitmap_flags flags)
 	 * nada vacío ni de más de 64 MB (16 millones de puntos); antes, un BMP
 	 * de 4 x 0x10000004 hacía que la cuenta del tamaño diese la vuelta y se
 	 * escribía fuera de lo reservado */
-	if (width <= 0 || height <= 0 || (uint64_t)width * (uint64_t)height * 4 > 64u * 1024 * 1024) {
+	if (width <= 0 || height <= 0 || (uint64_t)width * (uint64_t)height * 4 > SURF_MAPA_TOPE) {
 		return NULL;
 	}
 
@@ -94,7 +94,8 @@ static unsigned char *bitmap_get_buffer(void *bitmap)
 	nsfb_t *bm = bitmap;
 	unsigned char *bmpptr;
 
-	assert(bm != NULL);
+	if (bm == NULL)
+		return NULL;	/* (AUDITORÍA 0.8.28, NV1: sin mapa; el assert no está con NDEBUG) */
 
 	nsfb_get_buffer(bm, &bmpptr, NULL);
 
@@ -113,7 +114,8 @@ static size_t bitmap_get_rowstride(void *bitmap)
 	nsfb_t *bm = bitmap;
 	int bmpstride;
 
-	assert(bm != NULL);
+	if (bm == NULL)
+		return 0;	/* (AUDITORÍA 0.8.28, NV1: sin mapa; el assert no está con NDEBUG) */
 
 	nsfb_get_buffer(bm, NULL, &bmpstride);
 
@@ -174,7 +176,8 @@ bool surf_bitmap_opaca(void *bitmap)
 	nsfb_t *bm = bitmap;
 	enum nsfb_format_e format;
 
-	assert(bm != NULL);
+	if (bm == NULL)
+		return false;	/* (AUDITORÍA 0.8.28, NV1: sin mapa; el assert no está con NDEBUG) */
 
 	nsfb_get_geometry(bm, NULL, NULL, &format);
 
@@ -189,7 +192,8 @@ static int bitmap_get_width(void *bitmap)
 	nsfb_t *bm = bitmap;
 	int width;
 
-	assert(bm != NULL);
+	if (bm == NULL)
+		return 0;	/* (AUDITORÍA 0.8.28, NV1: sin mapa; el assert no está con NDEBUG) */
 
 	nsfb_get_geometry(bm, &width, NULL, NULL);
 
@@ -201,7 +205,8 @@ static int bitmap_get_height(void *bitmap)
 	nsfb_t *bm = bitmap;
 	int height;
 
-	assert(bm != NULL);
+	if (bm == NULL)
+		return 0;	/* (AUDITORÍA 0.8.28, NV1: sin mapa; el assert no está con NDEBUG) */
 
 	nsfb_get_geometry(bm, NULL, &height, NULL);
 

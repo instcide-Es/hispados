@@ -18,6 +18,9 @@
 #define SURF_SEP "\\"
 #endif
 #define SURF_AGENTE "HispaSurf/" SURF_VERSION " (Hispa-486; NetSurf 3.11)"
+/* (AUDITORÍA 0.8.28, NV1) lo más que mide el mapa de una imagen de la página
+ * (ns/bitmap.c lo hace cumplir; imagen.c lo mira ANTES de descodificar) */
+#define SURF_MAPA_TOPE (64ull * 1024 * 1024)
 
 /* ns/plot.c (los dibujos de NetSurf framebuffer, GPL-2.0) */
 extern const struct plotter_table fb_plotters;

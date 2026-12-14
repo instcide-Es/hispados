@@ -44,10 +44,12 @@ static int ram_initialise(nsfb_t *nsfb)
 
     /* (Hispa, AUDITORÍA 0.8.28, NV1) la cuenta en 64 bits y con tope: en int
      * de 32 daba la vuelta y se reservaba de menos */
-    if (nsfb->width <= 0 || nsfb->height <= 0 || (uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8 > RAM_TOPE) {
+    /* (0.8.29) por debajo del tope (con 256 MB justos, la cuenta en int de
+     * los BITS ya daba la vuelta), y el tamaño contado en 64 bits */
+    if (nsfb->width <= 0 || nsfb->height <= 0 || (uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8 >= RAM_TOPE) {
         return -1;
     }
-    size = (nsfb->width * nsfb->height * nsfb->bpp) / 8;
+    size = (size_t)((uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8);
     fbptr = realloc(nsfb->ptr, size);
     if (fbptr == NULL) {
         return -1;
@@ -62,8 +64,8 @@ static int ram_initialise(nsfb_t *nsfb)
 static int
 ram_set_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e format)
 {
-    int startsize; 
-    int endsize;
+    size_t startsize; /* (Hispa, 0.8.29) en size_t, de la cuenta en 64 bits */
+    size_t endsize;
 
     int prev_width;
     int prev_height;
@@ -73,7 +75,7 @@ ram_set_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e format)
     prev_height = nsfb->height;
     prev_format = nsfb->format;
 
-    startsize = (nsfb->width * nsfb->height * nsfb->bpp) / 8;
+    startsize = (size_t)((uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8);
 
     if (width > 0) {
 	nsfb->width = width;
@@ -92,7 +94,7 @@ ram_set_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e format)
 
     /* (Hispa, AUDITORÍA 0.8.28, NV1) en 64 bits y con tope: si no, como si
      * no se pudiera reservar (todo como estaba) */
-    if ((uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8 > RAM_TOPE) {
+    if ((uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8 >= RAM_TOPE) {
         nsfb->width = prev_width;
         nsfb->height = prev_height;
         nsfb->format = prev_format;
@@ -101,7 +103,7 @@ ram_set_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e format)
     }
 
     /* reallocate surface memory if necessary */
-    endsize = (nsfb->width * nsfb->height * nsfb->bpp) / 8;
+    endsize = (size_t)((uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8);
     if ((nsfb->ptr != NULL) && (startsize != endsize)) {
         uint8_t *fbptr;
         fbptr = realloc(nsfb->ptr, endsize);
