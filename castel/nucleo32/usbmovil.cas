@@ -254,13 +254,18 @@ módulo Usbmovil
     fin
 
     ; 1: una petición de control al móvil: en «p», pide, petición, valor,
-    ; índice y n (hasta 1024); detrás (p + 20), los datos, que van o vienen
-    público función control_(gen: nat32, p: puntero a nat32): nat32
+    ; índice y n (hasta 1024); detrás (p + 20), los datos, que van o vienen.
+    ; «cabe»: los octetos de datos que se han comprobado de p + 20 en
+    ; adelante (red.cas, puede(p, 20 + cabe)): (0.8.29, AUDITORÍA DE
+    ; APARATOS, AP-M8) el n de p[4] (memoria del programa) no puede pasar
+    ; de ahí; antes solo se miraba que no pasara de 1024, y con cabe = 0 el
+    ; núcleo leía o escribía hasta 1024 octetos sin comprobar
+    público función control_(gen: nat32, p: puntero a nat32, cabe: nat32): nat32
         variable a, n: nat32
         a := aparato
         si a = NINGUNO o gen <> generación entonces devolver MV_NO_HAY fin
-        n := p[4]
-        si n > 1024 entonces devolver MV_FALLO fin
+        n := p[4]                               ; (una vez: el programa la puede cambiar mientras)
+        si n > 1024 o n > cabe entonces devolver MV_FALLO fin
         devolver de_usb(control(a, p[0], p[1], p[2], p[3], puntero(nat32(p) + 20), n))
     fin
 
