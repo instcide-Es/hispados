@@ -746,6 +746,12 @@ módulo Llamadas
         devolver llamada(28, m, nat32(dirección(e)), nat32(nombre)) = 1
     fin
 
+    ; (0.8.29) lo mismo, con lo que da el núcleo: 1 si la hay, 0 si se han
+    ; acabado, o un error (es_error: la carpeta no es válida o el disco falla)
+    público función entrada_larga_r(m: nat32, ref e: Entrada, nombre: puntero a byte): nat32
+        devolver llamada(28, m, nat32(dirección(e)), nat32(nombre))
+    fin
+
     ; lo que mide un archivo abierto
     público función largo_de(m: nat32): nat32
         devolver llamada(13, m, 0, 0)
