@@ -599,7 +599,8 @@ SISTEMA = [
     # (0.8.20) 1.9.7: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.23) 1.9.8: la barra al bajar un paquete grande (el antivirus, al 81 %) y lo que dice arrancado de la memoria (ACER-PAQUETES)
     # (0.8.25) 1.9.9: la selección de texto de los campos (controles.cas)
-    ('paquetes', '1.9.9', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
+    # (0.8.28) 1.9.10: ACTUALIZ y PROGRAMA lanzan «\PAQUETES.BIN» con la barra (el del sistema)
+    ('paquetes', '1.9.10', 'Programas y actualizaciones: PAQUETES y su ventana (pendientes, al día, instaladas, sin instalar y grupos, por tipos)', 'base >= ' + VERSION_0820 + ', nucleo >= 0.7', [
         ('PAQUETES.BIN', r'\HISPA\PAQUETES.BIN'), ('ACTUALIZ.BIN', r'\HISPA\ACTUALIZ.BIN'),
         ('PROGRAMA.BIN', r'\HISPA\PROGRAMA.BIN')]),
     # (JUEGOS) la 0.8.7: UDP sin esperar (rpila.cas: un juego lo pregunta en cada cuadro)
