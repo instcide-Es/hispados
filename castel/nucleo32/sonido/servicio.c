@@ -365,8 +365,13 @@ static int servicio(int arranque)
 	if (r)
 		return r == 0xFFFFFFF6 ? 0 : 1;	/* (EN_USO: ya hay uno) */
 	h_ruta(ruta_ini, sizeof ruta_ini, "SONIDO.INI");
-	r = h_lee_archivo(ruta_ini, ini_texto, sizeof ini_texto - 1);
-	ini_texto[r > 0 ? r : 0] = 0;
+	{
+		/* (AUDITORÍA 0.8.29, aparatos 2) con signo: sin SONIDO.INI, h_lee_archivo da -1;
+		 * en el u32 «r» era FFFFFFFFh, «r > 0» y se escribía ini_texto[-1] (un octeto
+		 * de antes del texto) */
+		int k = h_lee_archivo(ruta_ini, ini_texto, sizeof ini_texto - 1);
+		ini_texto[k > 0 ? k : 0] = 0;
+	}
 	/* lo guardado: el volumen, el silencio y los sonidos del sistema */
 	sc(SC_SONIDO, G_VOLUMEN, 0, ini_num("volumen", 80));
 	sc(SC_SONIDO, G_SILENCIO, 0, ini_num("silencio", 0) ? 1 : 0);

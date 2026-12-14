@@ -61,10 +61,26 @@ void mezcla_prepara(void)
 	}
 }
 
-static struct voz *voz_libre(void)
+/* (AUDITORÍA 0.8.29, aparatos 2) las 16 voces son de todos: antes, un programa que
+ * pedía .WAV sin parar por la 194 se quedaba con todas y los canales de los demás
+ * (la 190), los sonidos del sistema y los .WAV de otros se quedaban mudos. Ahora
+ * las que no son de canal, como mucho MAX_VOCES - MAX_CANALES (así cada canal del
+ * núcleo tiene siempre la suya), y las de la 194 de un mismo programa, como mucho
+ * VOCES_PROGRAMA. «clase»: la que va a ser; «dueno»: su programa (0: el sistema) */
+#define VOCES_SUELTAS (MAX_VOCES - MAX_CANALES)
+#define VOCES_PROGRAMA 4
+static struct voz *voz_libre(int clase, u32 dueno)
 {
-	int i;
+	int i, sueltas = 0, suyas = 0;
 
+	for (i = 0; i < MAX_VOCES; i++)
+		if (voces[i].clase != V_LIBRE && voces[i].clase != V_CANAL) {
+			sueltas++;
+			if (dueno && voces[i].dueno == dueno)
+				suyas++;
+		}
+	if (clase != V_CANAL && (sueltas >= VOCES_SUELTAS || (dueno && suyas >= VOCES_PROGRAMA)))
+		return 0;
 	for (i = 0; i < MAX_VOCES; i++)
 		if (voces[i].clase == V_LIBRE) {
 			memset(&voces[i], 0, sizeof voces[i]);
@@ -302,7 +318,7 @@ void mezcla_canales(struct para_servicio *p)
 			if (voces[j].clase == V_CANAL && voces[j].canal == i + 1)
 				v = &voces[j];
 		if (!v) {
-			v = voz_libre();
+			v = voz_libre(V_CANAL, c->dueno);
 			if (!v)
 				continue;
 			v->clase = V_CANAL;
@@ -323,7 +339,7 @@ int voz_memoria(const u8 *wav, u32 n, u32 id, u32 dueno, int lados, int volumen)
 	u32 hz, can, bits, largo, ini = wav_cabecera(wav, n, &hz, &can, &bits, &largo);
 	struct voz *v;
 
-	if (!ini || !(v = voz_libre()))
+	if (!ini || !(v = voz_libre(V_MEMORIA, dueno)))
 		return 0;
 	if (largo > n - ini)
 		largo = n - ini;
@@ -343,7 +359,7 @@ int voz_memoria(const u8 *wav, u32 n, u32 id, u32 dueno, int lados, int volumen)
 
 int voz_archivo(const char *ruta, u32 id, u32 dueno)
 {
-	struct voz *v = voz_libre();
+	struct voz *v = voz_libre(V_ARCHIVO, dueno);
 	u32 f, k, hz, can, bits, largo, ini;
 
 	if (!v)
@@ -376,7 +392,7 @@ int voz_archivo(const char *ruta, u32 id, u32 dueno)
 
 int voz_tono(u32 hz, u32 ms, int lados, int volumen)
 {
-	struct voz *v = voz_libre();
+	struct voz *v = voz_libre(V_TONO, 0);
 
 	if (!v)
 		return 0;
