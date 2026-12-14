@@ -290,18 +290,33 @@ módulo Sonido
     ; -------------------------------------------------------------------------
     ;  Lo de los programas
     ; -------------------------------------------------------------------------
+    ; (AUDITORÍA 14/12 de Claude 1, K-M5) la cola se pide ANTES de buscar el
+    ; canal, y el canal libre se busca y se aparta de una vez (sin
+    ; interrupciones): antes, reservar() (que puede ceder el procesador) iba
+    ; entre «está libre» y «es mío», y dos programas que abrían a la vez se
+    ; quedaban el mismo canal; la cola del primero (256 K del montón del
+    ; núcleo) se perdía para siempre
     función abrir(hz: nat32, forma: nat32): nat32
-        variable i, can, bits: nat32
+        variable i, can, bits, bi: nat32
         variable k: puntero a Canal
+        variable q: puntero a byte
         si no hay_tarjeta() entonces devolver NO_HAY fin
         can := forma yb 0xFF
         bits := (forma >> 8) yb 0xFF
         si hz < 4000 o hz > 96000 o (can <> 1 y can <> 2) o (bits <> 8 y bits <> 16) entonces devolver NO_VALE fin
+        k := nulo
+        para i desde 0 hasta MAX_CANALES - 1 hacer
+            si canales[i].dueño = 0 y canales[i].cola = nulo entonces k := dirección(canales[i]) fin
+        fin
+        si k = nulo entonces devolver EN_USO fin
+        q := reservar(COLA)
+        si q = nulo entonces devolver SIN_MEMORIA fin
+        bi := sin_interrupciones()
         para i desde 0 hasta MAX_CANALES - 1 hacer
             k := dirección(canales[i])
             si k.dueño = 0 y k.cola = nulo entonces
-                k.cola := reservar(COLA)
-                si k.cola = nulo entonces devolver SIN_MEMORIA fin
+                k.cola := q
+                k.dueño := actual.id                ; (apartado ya: nadie más lo coge)
                 k.hz := hz
                 k.canales := can
                 k.bits := bits
@@ -317,11 +332,13 @@ módulo Sonido
                 k.con_sonados := falso
                 k.nombre[0] := 0
                 si actual.nombre <> nulo entonces copiar_hasta(dirección(k.nombre[0]), actual.nombre, 16) fin
-                k.dueño := actual.id
                 cambios_sonido := cambios_sonido + 1
+                reponer(bi)
                 devolver i + 1
             fin
         fin
+        reponer(bi)
+        liberar(q)                              ; (otro se ha quedado el último mientras tanto)
         devolver EN_USO
     fin
 
