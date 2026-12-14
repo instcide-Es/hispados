@@ -827,10 +827,19 @@ módulo UOrdenes
     fin
 
     ; busca «orden» en la carpeta de trabajo y, si es un nombre suelto, en
-    ; las carpetas del PATH (como busca_en)
+    ; las carpetas del PATH (como busca_en).
+    ; (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, L2/N3) Sin modo administrador,
+    ; como el DOS: primero la carpeta de trabajo y luego el PATH. CON modo
+    ; administrador, al revés: primero el PATH (el de fábrica es el del
+    ; SISTEMA) y la carpeta de trabajo solo si no está ahí: tecleando PING en
+    ; D:\ con el modo puesto, el PING.BIN que hubiera en la memoria USB corría
+    ; con el modo administrador en vez del del sistema
     función busca(punto: bool, suelto: bool): nat32
         variable i, k, clase: nat32
-        clase := busca_en("", punto)
+        variable sistema_antes: bool
+        sistema_antes := suelto y es_admin()
+        clase := 0
+        si no sistema_antes entonces clase := busca_en("", punto) fin
         i := 0
         mientras clase = 0 y suelto y camino[i] <> 0 hacer
             k := 0
@@ -845,6 +854,7 @@ módulo UOrdenes
             si camino[i] = ';' entonces i := i + 1 fin
             si k > 0 entonces clase := busca_en(carpeta, punto) fin
         fin
+        si clase = 0 y sistema_antes entonces clase := busca_en("", punto) fin
         devolver clase
     fin
 
@@ -1145,14 +1155,26 @@ módulo UOrdenes
         variable p: puntero a byte
         variable na: nat32
         atender_corte(cierto)
-        camino[0] := unidad(0)                  ; el PATH de fábrica: la raíz de la unidad de trabajo
-        ; (y, en el sistema instalado, su carpeta \HISPA: los programas que
-        ; pone PAQUETES se lanzan por su nombre desde cualquier sitio)
-        Textos32.copiar(carpeta, camino)
-        concatenar(carpeta, "HISPA")
-        si es_carpeta(carpeta) entonces
-            concatenar(camino, ";")
-            concatenar(camino, carpeta)
+        ; el PATH de fábrica: la raíz de la unidad del SISTEMA (y, en el
+        ; sistema instalado, su carpeta \HISPA: los programas que pone
+        ; PAQUETES se lanzan por su nombre desde cualquier sitio).
+        ; (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, N3) Antes, la de la unidad
+        ; de TRABAJO: un ORDENES nacido en D: (lanzado desde D:\, o con doble
+        ; clic desde una memoria USB) tenía «D:\;D:\HISPA» y, al teclear PING,
+        ; corría el D:\PING.BIN de la memoria. Sin unidad del sistema (no
+        ; debería pasar), sin PATH: nunca la de trabajo
+        camino[0] := 0
+        si letra_del_sistema() <> '?' entonces
+            camino[0] := byte(letra_del_sistema())
+            camino[1] := ':'
+            camino[2] := '\\'
+            camino[3] := 0
+            Textos32.copiar(carpeta, camino)
+            concatenar(carpeta, "HISPA")
+            si es_carpeta(carpeta) entonces
+                concatenar(camino, ";")
+                concatenar(camino, carpeta)
+            fin
         fin
         ; (SSH) «ORDENES /C orden»: hace esa orden y acaba (lo de «ssh equipo orden»)
         na := argumentos(dirección(cruda[0]), LÍNEA)
