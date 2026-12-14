@@ -6249,6 +6249,19 @@ rm -rf $Q; mkdir -p $Q $G
 bash $AQUI/../tests/run_surf_seguridad_tests.sh $Q/seg > $Q/seg.txt 2>&1
 while IFS= read -r l; do case "$l" in "  OK   "*) ok "${l#  OK   }" ;; "  FAIL "*) ko "${l#  FAIL }" ;; esac; done < $Q/seg.txt
 grep -q "^  OK \|^  FAIL" $Q/seg.txt || ko "(auditoría 0.8.28) tests/run_surf_seguridad_tests.sh no dice nada: $(tail -n 2 $Q/seg.txt | tr '\n' ' ')"
+# (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) GetCurrentDirectoryA y
+# GetFullPathNameA de navega/sistema.c, sacados de él y compilados en el
+# anfitrión con un núcleo de mentira (trabajo en D:\DOCS, sistema en C:):
+# la carpeta de trabajo, con la letra de la unidad de TRABAJO (la 0.8.28
+# ponía la del sistema: «C:\DOCS»)
+mkdir -p $Q/rutas
+sed -n -e '/^static void limpia(/,/^}/p' -e '/^static char unidad_trabajo(void)/,/^}/p' -e '/^u32 WINAPI GetCurrentDirectoryA(/,/^}/p' \
+  -e '/^u32 WINAPI GetFullPathNameA(/,/^}/p' $AQUI/nucleo32/navega/sistema.c > $Q/rutas/rutas.inc
+if gcc -m32 -g -fsanitize=address,undefined -I$Q/rutas $AQUI/nucleo32/navega/prueba_rutas.c -o $Q/rutas/p > $Q/rutas/gcc.txt 2>&1; then
+  $Q/rutas/p > $Q/rutas/p.txt 2>&1
+  while IFS= read -r l; do case "$l" in "BIEN "*) ok "(0.8.29) navega/sistema.c: ${l#BIEN }" ;; "MAL "*) ko "(0.8.29) navega/sistema.c: ${l#MAL }" ;; esac; done < $Q/rutas/p.txt
+  grep -q "^BIEN \|^MAL " $Q/rutas/p.txt || ko "(0.8.29) navega/prueba_rutas.c no dice nada: $(tail -n 2 $Q/rutas/p.txt | tr '\n' ' ')"
+else ko "(0.8.29) navega/prueba_rutas.c no compila (gcc -m32): $(grep -m 2 -i error $Q/rutas/gcc.txt | tr '\n' ' ')"; fi
 python3 -I $AQUI/nucleo32/navega/servidor_pruebas.py $Q/srv > $Q/srv.txt 2>&1 &
 NPID=$!
 for _ in $(seq 100); do [ -s $Q/srv/puertos ] && break; sleep 0.1; done

@@ -99,6 +99,15 @@ static char unidad_sistema(void)
 {
 	return hl_letra_sistema();
 }
+/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la de TRABAJO (la 42 con 0):
+ * solo para las rutas del usuario sin letra (GetCurrentDirectoryA y una
+ * «\X» en GetFullPathNameA: las de la página, las descargas). Sin unidad de
+ * trabajo (no debería pasar), «?»: la ruta no se abre */
+static char unidad_trabajo(void)
+{
+	u32 u = sc(SC_UNIDAD, 0, 0, 0);
+	return u >= 'A' && u <= 'Z' ? (char)u : u >= 'a' && u <= 'z' ? (char)(u - 32) : '?';
+}
 static int existe(const char *n)
 {
 	u32 m = sc(SC_ABRIR, (u32)n, PARA_LEER, 0);
@@ -536,7 +545,10 @@ u32 WINAPI GetCurrentDirectoryA(u32 cabe, char *d)
 	u32 n = sc(SC_CARPETA, (u32)(t + 2), sizeof t - 3, 0);
 	if (ES_ERROR(n)) n = 0;
 	t[2 + n] = 0;
-	t[0] = unidad_sistema();
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la carpeta de trabajo es de
+	 * la unidad de TRABAJO: con la del sistema delante, una ruta relativa
+	 * con el trabajo en D: se resolvía en C: */
+	t[0] = unidad_trabajo();
 	t[1] = ':';
 	if (t[2] != '\\') {		/* (la raíz es «»; las demás, sin la barra: delante) */
 		int j;
@@ -578,7 +590,7 @@ u32 WINAPI GetFullPathNameA(const char *n, u32 cabe, char *d, char **parte)
 	if (t[300] && t[301] == ':') {
 		memcpy(t, t + 300, strlen(t + 300) + 1);
 	} else if (t[300] == '\\') {
-		t[0] = unidad_sistema(); t[1] = ':';
+		t[0] = unidad_trabajo(); t[1] = ':';	/* (0.8.29) «\X» del usuario: de la de trabajo */
 		memcpy(t + 2, t + 300, strlen(t + 300) + 1);
 	} else {
 		k = GetCurrentDirectoryA(300, t);
