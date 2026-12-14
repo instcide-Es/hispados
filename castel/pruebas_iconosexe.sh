@@ -232,13 +232,14 @@ if python3 -I $AQUI/ccastel.py $X/ujuego.cas -o $X/ujuego.asm -I $AQUI/nucleo32 
    && bash $AQUI/nucleo32/hvprun/hacer.sh $X/of > $X/of.txt 2>&1 && [ -f $X/FALSO.BIN ]; then
   cp $X/s.img $X/r1.img && mcopy -o -i $X/r1.img $X/MINIAT.BIN $X/of/HVPRUN.BIN :: && mmd -i $X/r1.img ::OFICINA && mcopy -i $X/r1.img $X/of/PLUMA.HVP $X/of/MIRADOR.HVP $X/of/*.DAT ::OFICINA/ \
     || ko "(auditoría 0.8.28) no se ha podido hacer el disco C:"
-  cp $X/r1.img $X/r2.img; cp $X/r1.img $X/r3.img; cp $X/r1.img $X/r5.img
+  cp $X/r1.img $X/r2.img; cp $X/r1.img $X/r3.img; cp $X/r1.img $X/r5.img; cp $X/r1.img $X/r6.img
   printf 'TXT=D:\\HISPA\\FALSO.BIN|%%1\r\n' > $X/ASOCIA.TXT; printf 'hola\r\n' > $X/LEEME.TXT; printf 'una carta\r\n' > $X/CARTA.PLU
   rm -f $X/u1.img $X/u2.img $X/u3.img
   mkfs.fat -F 32 -s 1 -n PEGA -C $X/u1.img 65536 > /dev/null && mmd -i $X/u1.img ::HISPA && mcopy -i $X/u1.img $X/ASOCIA.TXT $X/FALSO.BIN ::HISPA/ && mcopy -i $X/u1.img $X/LEEME.TXT :: \
     && mkfs.fat -F 32 -s 1 -n PEGA -C $X/u2.img 65536 > /dev/null && mmd -i $X/u2.img ::OFICINA && mcopy -i $X/u2.img $X/of/MIRADOR.HVP ::OFICINA/PLUMA.HVP && mcopy -i $X/u2.img $X/CARTA.PLU :: \
-    && mkfs.fat -F 32 -s 1 -n JUEGOS -C $X/u3.img 65536 > /dev/null && mcopy -i $X/u3.img $X/JUEGO.BIN :: && cp $X/u3.img $X/u5.img || ko "(auditoría 0.8.28) no se han podido hacer los discos D:"
-  for k in 1 2 3; do
+    && mkfs.fat -F 32 -s 1 -n JUEGOS -C $X/u3.img 65536 > /dev/null && mcopy -i $X/u3.img $X/JUEGO.BIN :: && cp $X/u3.img $X/u5.img \
+    && printf 'hola desde la memoria\r\n' > $X/NOTA6.TXT && mkfs.fat -F 32 -s 1 -n NOTAS -C $X/u6.img 65536 > /dev/null && mcopy -i $X/u6.img $X/NOTA6.TXT ::NOTA.TXT || ko "(auditoría 0.8.28) no se han podido hacer los discos D:"
+  for k in 1 2 3 6; do
     CAPTURAS=$G ESCRIBE=1 DISCO=$X/r$k.img SATA=$X/u$k.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
       ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir$k" > $X/r$k.sal 2>&1
   done
@@ -255,6 +256,11 @@ if python3 -I $AQUI/ccastel.py $X/ujuego.cas -o $X/ujuego.asm -I $AQUI/nucleo32 
   else ko "(auditoría 0.8.28, R1) el ASOCIA.TXT de D: ha decidido: se ha ejecutado su FALSO.BIN ($(grep -ac 'MINIAT FALSO' $S) veces)"; fi
   miracap "(auditoría 0.8.28, R2) doble clic a D:\\CARTA.PLU con un D:\\OFICINA\\PLUMA.HVP de pega (el Mirador): se abre la Pluma del sistema, no el .HVP del USB" ir2 \
     texto 0 0 800 600 "Pluma" notexto 0 0 800 600 "Mirador"
+  # (AUDITORÍA 0.8.28, barrido de clase (2)) el programa asociado nace en la
+  # unidad del SISTEMA y recibe la ruta ENTERA, con su letra: el Bloc (D:\NOTA.TXT)
+  # y la Pluma de la oficina por HVPRUN (D:\CARTA.PLU) abren el documento
+  miracap "(auditoría 0.8.28) doble clic a D:\\CARTA.PLU: la Pluma lo abre con su ruta entera («Pluma - D:\\CARTA.PLU» y su texto)" ir2 texto 0 0 800 600 "D:\\CARTA.PLU" texto 0 0 800 600 "na carta"
+  miracap "(auditoría 0.8.28) doble clic a D:\\NOTA.TXT: el Bloc lo abre con su ruta entera (y su texto)" ir6 texto 0 0 800 600 "desde la memoria"
   S=$X/r3.sal
   if grep -aq "JUEGO EN MARCHA" $S && mdir -i $X/u3.img ::JUEGO.OK > /dev/null 2>&1; then
     ok "(auditoría 0.8.28, F1) doble clic a D:\\JUEGO.BIN (un programa en la raíz de otra unidad): se lanza el de D: (con su letra)"

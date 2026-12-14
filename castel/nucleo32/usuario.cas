@@ -3868,8 +3868,9 @@ módulo Usuario
     ; (AUDITORÍA 0.8.28) «del_sitio»: el programa se carga de su sitio fijo del
     ; sistema (\X.BIN o \HISPA\X.BIN de la unidad del sistema, o la memoria
     ; del arranque); lo dice carga_de_con. Es un argumento, no una variable
-    ; del módulo: dos cargas a la vez no se lo pisan
-    función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32, del_núcleo: bool, del_sitio: bool): puntero a Tarea
+    ; del módulo: dos cargas a la vez no se lo pisan. «de_otra»: se carga de una
+    ; unidad que no es la del sistema (una memoria USB, un CD, otro disco)
+    función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32, del_núcleo: bool, del_sitio: bool, de_otra: bool): puntero a Tarea
         variable c: puntero a Cabecera
         variable d, v, m, origen, cuánto, n, b: nat32
         variable t: puntero a Tarea
@@ -3950,6 +3951,10 @@ módulo Usuario
             ; documento hecho a mala idea se haría con el modo. Solo lo
             ; conservan el Bloc, la Consola y ORDENES del SISTEMA, con los que
             ; el administrador cambia a propósito (las asociaciones, ASOCIA.TXT)
+            ; (AUDITORÍA 0.8.28, barrido de clase) y NADA cargado de una unidad
+            ; que no es la del sistema (un USB, un CD, otro disco) hereda el modo
+            ; administrador de quien lo lanza, sea quien sea
+            si de_otra entonces t.admin := falso fin
             si t.admin y actual.sello = SELLO_EQUIPO y no (del_sitio y (iguales_sin_caja(nombre, "BLOC.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN") o iguales_sin_caja(nombre, "ORDENES.BIN"))) entonces t.admin := falso fin
             ; (0.8.18, ADMIN-VENTANA) el PAQUETES del sistema que lanza
             ; «Programas y actualizaciones» en modo administrador nace con él
@@ -4017,7 +4022,7 @@ módulo Usuario
     público función cargar(i: nat32): puntero a Tarea
         variable t: puntero a Tarea
         variable e: nat32
-        t := cargar_imagen(módulo_nombre(i), módulo_inicio(i), módulo_final(i) - módulo_inicio(i), nulo, e, 0, falso, 0, cierto, cierto)
+        t := cargar_imagen(módulo_nombre(i), módulo_inicio(i), módulo_final(i) - módulo_inicio(i), nulo, e, 0, falso, 0, cierto, cierto, falso)
         si t = nulo entonces imprimir1("%s\n", nat32(texto_error(e))) fin
         devolver t
     fin
@@ -4086,7 +4091,7 @@ módulo Usuario
                 devolver nulo
             fin
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
-            devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo, cierto)
+            devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo, cierto, falso)
         fin
         ; (AUDITORÍA FABLE A4) en un sistema instalado, «\AGENDA.BIN» (en la
         ; raíz de la unidad del sistema) es antes el de \HISPA: la raíz la
@@ -4171,7 +4176,7 @@ módulo Usuario
             si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces nombre := p + 1 fin
             p := p + 1
         fin
-        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo, fijo)
+        t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo, fijo, u <> del_sistema)
         liberar(imagen)
         devolver t
     fin
@@ -4232,6 +4237,11 @@ módulo Usuario
             fin
             copiar_hasta(dirección(t.nombre_propio[0]), nombre, 16)
             t.nombre := dirección(t.nombre_propio[0])
+            ; (AUDITORÍA 0.8.28, barrido de clase) un .EXE de otra unidad (un USB):
+            ; WIN32.BIN es del sistema, pero el programa no; sin el modo
+            ; administrador de quien lo lanza (WIN32.BIN no llega a cargar el
+            ; .EXE antes de esto: lo hace tras sus propias llamadas)
+            si u <> del_sistema entonces t.admin := falso fin
         fin
         devolver t
     fin
