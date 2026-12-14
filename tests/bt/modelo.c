@@ -857,6 +857,9 @@ int mod_le_emparejados, mod_le_falla, mod_le_param;
 /* (AUDITORÍA 0.8.29, AP2-2) el aparato manda un Security Request en cuanto conecta (como
  * muchos teclados y ratones BLE); y los Pairing Request que le han llegado */
 int mod_le_pide_seguridad, mod_le_peticiones;
+/* (AUDITORÍA 0.8.29, AP2-9) un GATT que contesta con asas de antes de lo preguntado (1: las
+ * características; 2: los servicios); y cuántas búsquedas (10h y 08h) le han llegado */
+int mod_le_gatt_atras, mod_le_gatt_preguntas;
 int mod_le_clave_tam = 16;	/* (auditoría: KNOB) el tamaño de clave que propone en el Pairing Response */
 /* (Bluetooth-5) el ratón BLE como el «BT5.0 Mouse» del Acer: además de la
  * entrada de arranque, su mapa de informes (que se lee entero con Read Blob) y
@@ -1027,8 +1030,16 @@ static void att_r(struct remoto *r, const u8 *d, int n)
 		manda_l2(r, 4, o, 3);
 		return;
 	case 0x10:		/* Read By Group Type: los servicios */
+		mod_le_gatt_preguntas++;
 		if (t != 0x2800) {
 			att_error(r, 0x10, a, 0x10);
+			return;
+		}
+		if (mod_le_gatt_atras == 2) {
+			/* (AP2-9) siempre el mismo servicio, de antes de lo preguntado */
+			o[0] = 0x11, o[1] = 6;
+			pon16(o + 2, 0x0001), pon16(o + 4, 0x0003), pon16(o + 6, 0x1800);
+			manda_l2(r, 4, o, 8);
 			return;
 		}
 		if (a > H_SERV) {
@@ -1040,6 +1051,14 @@ static void att_r(struct remoto *r, const u8 *d, int n)
 		manda_l2(r, 4, o, 8);
 		return;
 	case 0x08:		/* Read By Type: las características */
+		mod_le_gatt_preguntas++;
+		if (mod_le_gatt_atras == 1 && t == 0x2803 && r->cifrado) {
+			/* (AP2-9) de una en una, y siempre la primera (de antes de lo preguntado) */
+			o[k++] = 0x09, o[k++] = 7;
+			pon16(o + k, 0x0002), o[k + 2] = 0x06, pon16(o + k + 3, H_PROTO), pon16(o + k + 5, 0x2A4E), k += 7;
+			manda_l2(r, 4, o, k);
+			return;
+		}
 		if (t != 0x2803) {
 			att_error(r, 0x08, a, 0x0A);
 			return;

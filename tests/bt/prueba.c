@@ -775,6 +775,31 @@ static void prueba_sin_pedir_brdr(void)
 	}
 }
 
+/* (AUDITORÍA 0.8.29, AP2-9) un GATT que contesta con asas de antes de lo preguntado:
+ * antes se volvía a preguntar desde ahí sin fin (y cada respuesta alargaba el plazo) */
+static void prueba_gatt_atras(void)
+{
+	int modo;
+
+	for (modo = 1; modo <= 2; modo++) {
+		printf("== BLE: un GATT que vuelve atrás (%s) ==\n", modo == 1 ? "las características" : "los servicios");
+		arranca(MOD_GENERICO);
+		bt_enciende();
+		mod_emparejable(R_BLE, 1);
+		bt_busca();
+		HASTA(20, !bt.buscando);
+		mod_le_gatt_atras = modo;
+		mod_le_gatt_preguntas = 0;
+		bt_empareja(dir_de(R_BLE));
+		HASTA(15, ap(R_BLE) && ap(R_BLE)->estado == A_LISTO);
+		mira(ap(R_BLE) && ap(R_BLE)->emparejado && ap(R_BLE)->estado == A_LISTO && ap(R_BLE)->le_paso == 0 && mod_le_gatt_preguntas < 10,
+		     modo == 1 ? "(auditoría 0.8.29, AP2-9) las características vuelven atrás: se acaba la búsqueda (pocas preguntas) y no se queda dando vueltas"
+			       : "(auditoría 0.8.29, AP2-9) los servicios vuelven atrás: se acaba la búsqueda (sin servicio HID) y no se queda dando vueltas");
+		printf("prueba: %d búsquedas del GATT\n", mod_le_gatt_preguntas);
+		mod_le_gatt_atras = 0;
+	}
+}
+
 static void prueba_ble_sin_pedir(void)
 {
 	struct aparato *a;
@@ -1191,6 +1216,7 @@ int main(int argc, char **argv)
 	prueba_ble_informes();
 	prueba_ble_sin_pedir();
 	prueba_sin_pedir_brdr();
+	prueba_gatt_atras();
 	prueba_sdp_inflado();
 	prueba_mando();
 	prueba_uart();

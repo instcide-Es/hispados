@@ -247,7 +247,7 @@ static void gatt_empieza(struct aparato *a)
 	a->le_paso = G_SERVICIOS;
 	a->g_ini = a->g_fin = 0;
 	a->h_proto = a->h_kb = a->h_ms = a->h_cccd = 0;
-	a->g_cur = 1;
+	a->g_cur = 0;		/* (lo ya recorrido: nada; se pregunta desde la 1) */
 	a->estado = A_SDP;
 	pon16(d + 1, 1);
 	pon16(d + 3, 0xFFFF);
@@ -304,6 +304,7 @@ static void gatt_desc(struct aparato *a)
 	for (; g->i < g->n; g->i++)
 		if (con_descriptores(&g->c[g->i]) && g->c[g->i].val < g->c[g->i].fin) {
 			a->le_paso = G_DESC;
+			a->g_cur = g->c[g->i].val + 1;	/* (AP2-9: desde dónde se pregunta) */
 			pon16(d + 1, g->c[g->i].val + 1);
 			pon16(d + 3, g->c[g->i].fin);
 			att(a, d, 5);
@@ -631,11 +632,26 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 	case G_SERVICIOS:
 		if (d[0] != 0x11 || n < 2 || !(l = d[1]) || l < 6)
 			return;
-		for (i = 2; i + l <= n; i += l) {
-			u16 ini = le16(d + i), fin = le16(d + i + 2);
-			if (l == 6 && le16(d + i + 4) == 0x1812 && !a->g_ini)
-				a->g_ini = ini, a->g_fin = fin;
-			a->g_cur = fin;
+		{
+			/* (AUDITORÍA 0.8.29, AP2-9) cada servicio, detrás del anterior: si el
+			 * aparato contesta con asas de antes (o fin < ini), se acaba la búsqueda.
+			 * Antes se preguntaba otra vez desde ahí, sin fin, y cada respuesta
+			 * alargaba el plazo (a->desde) */
+			u16 antes = a->g_cur;
+			for (i = 2; i + l <= n; i += l) {
+				u16 ini = le16(d + i), fin = le16(d + i + 2);
+				if (ini <= a->g_cur || fin < ini)
+					break;
+				if (l == 6 && le16(d + i + 4) == 0x1812 && !a->g_ini)
+					a->g_ini = ini, a->g_fin = fin;
+				a->g_cur = fin;
+			}
+			if (a->g_cur == antes && !a->g_ini) {
+				u8 e[5] = { 0x01, 0x10, 0, 0, 0x0A };
+				bt_log("GATT de %s: los servicios no avanzan (asa %04X): se acaba la búsqueda\n", bt_dir_corta(a->dir), antes);
+				att_llega(a, e, 5);
+				return;
+			}
 		}
 		if (a->g_cur == 0xFFFF || a->g_ini) {
 			if (!a->g_ini) {
@@ -658,25 +674,35 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 	case G_CARACT:
 		if (d[0] != 0x09 || n < 2 || (l = d[1]) < 7)
 			return;
-		for (i = 2; i + l <= n; i += l) {
-			u16 decl = le16(d + i), val = le16(d + i + 3), u = l == 7 ? le16(d + i + 5) : 0;
-			if (g->n < MAX_CAR) {
-				struct car *c = &g->c[g->n++];
-				memset(c, 0, sizeof *c);
-				c->decl = decl, c->val = val, c->uuid = u, c->props = d[i + 2];
+		/* (AUDITORÍA 0.8.29, AP2-9) cada característica, desde lo preguntado
+		 * (a->g_cur) y detrás de la anterior, dentro del servicio; si ninguna
+		 * avanza, se acaba (antes, una de antes hacía preguntar otra vez sin fin) */
+		{
+			u32 desde = a->g_cur;	/* (de 32: decl + 1 no da la vuelta) */
+			int avanza = 0;
+			for (i = 2; i + l <= n; i += l) {
+				u16 decl = le16(d + i), val = le16(d + i + 3), u = l == 7 ? le16(d + i + 5) : 0;
+				if (decl < desde || decl > a->g_fin)
+					break;
+				desde = decl + 1, avanza = 1;
+				if (g->n < MAX_CAR) {
+					struct car *c = &g->c[g->n++];
+					memset(c, 0, sizeof *c);
+					c->decl = decl, c->val = val, c->uuid = u, c->props = d[i + 2];
+				}
+				if (u == 0x2A4E)
+					a->h_proto = val;
+				else if (u == 0x2A22)
+					a->h_kb = val;
+				else if (u == 0x2A33)
+					a->h_ms = val;
+				a->g_cur = decl;
 			}
-			if (u == 0x2A4E)
-				a->h_proto = val;
-			else if (u == 0x2A22)
-				a->h_kb = val;
-			else if (u == 0x2A33)
-				a->h_ms = val;
-			a->g_cur = decl;
-		}
-		if (a->g_cur >= a->g_fin) {
-			u8 e[5] = { 0x01, 0x08, 0, 0, 0x0A };
-			att_llega(a, e, 5);
-			return;
+			if (!avanza || a->g_cur >= a->g_fin) {
+				u8 e[5] = { 0x01, 0x08, 0, 0, 0x0A };
+				att_llega(a, e, 5);
+				return;
+			}
 		}
 		a->g_cur++;
 		gatt_caract(a);
@@ -686,8 +712,14 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 		if (d[0] == 0x05 && n >= 2 && d[1] == 1) {
 			struct car *c = &g->c[g->i];
 			u16 ultima = 0;
+			u32 desde = a->g_cur;	/* (de 32: h + 1 no da la vuelta) */
 			for (i = 2; i + 4 <= n; i += 4) {
 				u16 h = le16(d + i), u = le16(d + i + 2);
+				/* (AUDITORÍA 0.8.29, AP2-9) desde lo preguntado, en orden y dentro de
+				 * su rango: antes, con asas de antes, se volvía a preguntar sin fin */
+				if (h < desde || h > c->fin)
+					break;
+				desde = h + 1;
 				ultima = h;
 				if (u == 0x2902)
 					c->cccd = h;
@@ -699,6 +731,7 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 			/* (si quedan más en su rango, se siguen pidiendo) */
 			if (ultima && ultima < c->fin) {
 				u8 q[5] = { 0x04 };
+				a->g_cur = ultima + 1;
 				pon16(q + 1, ultima + 1);
 				pon16(q + 3, c->fin);
 				att(a, q, 5);
