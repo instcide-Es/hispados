@@ -102,7 +102,7 @@ módulo Usb
     público variable solo_usb1: bool            ; («solousb1») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
     público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
     público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
-    público variable prueba_carrera: bool       ; (0.8.29, AP-A1) «usbprueba=carrera»: granel() se para entre mirar el aparato y tomar el cerrojo (espera_carrera)
+    público variable prueba_carrera: bool       ; (0.8.29, AP-A1) «usbprueba=carrera»: tubo_mira() se para entre mirar la tubería y tomar el cerrojo (espera_carrera)
     público variable carreras: nat32            ; (0.8.29, AP-A1) las peticiones cuyo aparato (o tubería) ya no estaba al tomar el cerrojo
     constante DATOS = 0x400
     constante MAX_DATOS = 1024
@@ -134,13 +134,14 @@ módulo Usb
     fin
 
     ; (AP-A1, pruebas: «usbprueba=carrera») la peor manera de cruzarse, a
-    ; propósito: una lectura grande (16 K, las de copiar un archivo; las de
-    ; montar son más cortas), ya mirado el aparato y antes de tomar el
-    ; cerrojo, espera a que lo marquen como ido (hasta 20 s) y luego a que
-    ; lo quiten del todo (otros 20 s como mucho)
-    función espera_carrera(i: nat32, n: nat32)
+    ; propósito: la tarea de los teclados y ratones (usbhid.cas, atiende), ya
+    ; mirada la tubería y antes de tomar el cerrojo, espera a que marquen el
+    ; aparato como ido (hasta 20 s) y luego a que lo quiten del todo (otros
+    ; 20 s como mucho): su tubería ya está cerrada y, en el xHCI, el anillo
+    ; soltado. (Con una memoria no se puede: quitarla espera al cerrojo de
+    ; fat.cas, que tiene quien lee, y la lectura acaba antes.)
+    función espera_carrera(i: nat32)
         variable k: nat32
-        si n < 16384 entonces devolver fin
         k := 0
         mientras aparatos[i].usado y no aparatos[i].ido y k < 400 hacer
             dormir(5)
@@ -233,7 +234,6 @@ módulo Usb
         variable r: ent32
         si i >= MAX_APARATOS entonces devolver T_FALLO fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver T_FALLO fin
-        si prueba_carrera entonces espera_carrera(i, n) fin       ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
         si no toma_si_sigue(i, e) entonces devolver T_FALLO fin           ; (AP-A1)
         si aparatos[i].hc_clase = HC_XHCI entonces
             r := Xhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
@@ -323,6 +323,7 @@ módulo Usb
         si no tubos[t].usado entonces devolver T_FALLO fin
         i := tubos[t].aparato
         si aparatos[i].ido entonces devolver T_FALLO fin
+        si prueba_carrera entonces espera_carrera(i) fin  ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
         si no toma_si_sigue_tubo(t, falso) entonces devolver T_FALLO fin  ; (AP-A1)
         i := tubos[t].aparato
         si aparatos[i].hc_clase = HC_XHCI entonces

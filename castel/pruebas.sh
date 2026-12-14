@@ -3393,30 +3393,26 @@ mira "escritorio: y desde la bandeja también se quita con seguridad; las dos me
 if [ "$(grep -c "^escritorio: globo: Ya puede quitar la memoria E:$" $S)" = 2 ] && ! grep -q "sin «quitar con seguridad»" $S && sano $Q/ea.img && sano $Q/eb.img; then
   ok "escritorio: las dos memorias se han quitado con seguridad (ninguna «a lo bruto») y quedan sanas (fsck.fat)"
 else ko "escritorio: las memorias no se han quitado con seguridad, o no quedan sanas:"; grep "globo\|aviso" $S | sed 's/^/        /' | head -8; fi
-# 6. (0.8.29, AUDITORÍA DE APARATOS, AP-A1 y AP-A2) una memoria quitada
-# MIENTRAS una petición espera el cerrojo del USB (xHCI): con
-# «usbprueba=carrera», cada lectura grande se para 0,3 s entre mirar el
-# aparato y tomar el cerrojo, y la memoria se quita (device_del) a mitad de
-# copiar un archivo de 4 MB, tres veces. Con el usb.cas de antes, la
-# petición llegaba al xHCI con el aparato ya quitado (su anillo, soltado y
-# a 0: se escribía en la dirección 0 + pos * 16): el cinturón del xHCI las
-# cuenta («N en el xHCI»). Ahora usb.cas lo mira otra vez con el cerrojo
-# tomado: ninguna llega al xHCI, el sistema sigue y la ranura se deshabilita
-# (ninguna sin deshabilitar)
+# 6. (0.8.29, AUDITORÍA DE APARATOS, AP-A1 y AP-A2) un teclado USB (xHCI)
+# quitado MIENTRAS la tarea de los teclados (usbhid.cas, atiende) ha mirado
+# su tubería y espera el cerrojo del USB: con «usbprueba=carrera», tubo_mira
+# espera ahí a que lo marquen como ido y lo quiten del todo (la peor manera
+# de cruzarse, siempre), tres veces. Con el usb.cas de antes, la petición
+# llegaba al xHCI con la tubería ya cerrada y su anillo soltado (se escribía
+# en un marco ya libre): el cinturón del xHCI las cuenta («N en el xHCI»).
+# Ahora usb.cas lo mira otra vez con el cerrojo tomado: ninguna llega al
+# xHCI, el sistema sigue y las ranuras se deshabilitan (ninguna sin)
 cp $P/d16.img $Q/cc.img
-dd if=/dev/urandom of=$Q/GRANDE.BIN bs=1M count=4 status=none
-for k in 1 2 3; do memoria $Q/car$k.img CARRERA$k; MTOOLS_SKIP_CHECK=1 mcopy -i $Q/car$k.img $Q/GRANDE.BIN ::GRANDE.BIN; done
 CARRERA=()
 for k in 1 2 3; do
-  CARRERA+=(":monitor drive_add 0 if=none,id=mc$k,file=$Q/car$k.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=mc$k,id=memc$k" ":hasta 90 $k Memoria USB conectada: E:" \
-    "copy e:\\grande.bin e:\\copia.bin" ":pausa 3" ":monitor device_del memc$k" ":pausa 4")
+  CARRERA+=(":monitor device_add usb-kbd,bus=u.0,id=kc$k" ":hasta 30 $k ; teclado$" ":pausa 2" ":monitor device_del kc$k" ":hasta 60 $k se desenchufa el aparato" ":pausa 3")
 done
 ESCRIBE=1 DISCO=$Q/cc.img MODULOS= ARRANQUE="ordenes usbprueba=carrera" QEMU_MAS="-device qemu-xhci,id=u" \
   timeout 300 $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 1" "${CARRERA[@]}" "eco fin" ":hasta 30 1 ^fin" salir usb apagar > $Q/carrera.sal 2>&1
 S=$Q/carrera.sal
-mira "xHCI: una memoria quitada mientras una lectura espera el cerrojo (usbprueba=carrera), tres veces: lo pedido no llega al xHCI con el aparato ya quitado, y el sistema sigue" \
-  "^fin$" "usb: peticiones a aparatos ya quitados: [1-9][0-9]* al tomar el cerrojo, 0 en el xHCI; ranuras sin deshabilitar: 0$"
-[ "$(grep -c "usb: se desenchufa el aparato" $S)" -ge 3 ] && ok "xHCI: las tres memorias se han desenchufado y quitado" || { ko "xHCI: no se han quitado las tres memorias:"; grep "usb: se \|peticiones" $S | sed 's/^/        /' | head -8; }
+mira "xHCI: un teclado quitado mientras su tarea espera el cerrojo con su tubería ya mirada (usbprueba=carrera), tres veces: lo pedido no llega al xHCI con el aparato ya quitado, y el sistema sigue" \
+  "^fin$" "usb: peticiones a aparatos ya quitados: [3-9][0-9]* al tomar el cerrojo, 0 en el xHCI; ranuras sin deshabilitar: 0$"
+[ "$(grep -c "usb: se desenchufa el aparato" $S)" -ge 3 ] && ok "xHCI: los tres teclados se han desenchufado y quitado" || { ko "xHCI: no se han quitado los tres teclados:"; grep "usb: se \|peticiones" $S | sed 's/^/        /' | head -8; }
 else
   echo "  (SOLO=${SOLO08:-$SOLO}: sin el USB en caliente)"
 fi   # el USB en caliente
