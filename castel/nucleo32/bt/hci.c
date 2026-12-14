@@ -346,6 +346,49 @@ int hci_espera(u16 op, const void *p, int n, u8 *r, int cabe, u32 tics)
 	return esp_n;
 }
 
+/* (AUDITORÍA 0.8.29, AP2-3) lo que de un paquete L2CAP de un enlace BLE (l2:
+ * su cabecera, largo y CID, y lo que sigue; n, lo que hay) se puede poner en
+ * BT.LOG, que lee cualquiera (el Administrador de dispositivos, la visita
+ * remota): en «t», en hexadecimal, la cabecera y hasta 8 octetos de la carga.
+ * Antes iban siempre 8: del SMP (CID 0006h) salían 3 de los 16 octetos de la
+ * LTK (Encryption Information) y de los avisos del ATT, las teclas de un
+ * teclado. Ahora, sin «Registro=TODO»: del SMP, solo el código; de lo del ATT
+ * que lleva valores (avisos, lecturas, escrituras), el código y el asa; lo
+ * demás (descubrir el GATT, señales L2CAP), como antes. «empieza»: 0 si es
+ * la continuación de un paquete (no se sabe de qué: nada de la carga) */
+static void acl_texto(char *t, int cabe, const u8 *l2, int n, int empieza)
+{
+	int m = 0, k = 0, i;
+
+	if (!empieza)
+		n = 0;
+	if (n >= 4) {
+		u16 cid = l2[2] | l2[3] << 8;
+		u8 op = n > 4 ? l2[4] : 0;
+
+		m = 8;
+		if (!bt_registro_todo && cid == 0x0006)
+			m = 1;
+		else if (!bt_registro_todo && cid == 0x0004)
+			switch (op) {
+			case 0x12: case 0x52: case 0xD2: case 0x16: case 0x17: case 0x1B: case 0x1D:
+				m = 3;	/* (escrituras y avisos: el código y el asa) */
+				break;
+			case 0x0B: case 0x0D: case 0x0F: case 0x21: case 0x23:
+				m = 1;	/* (respuestas con valores: el código) */
+				break;
+			}
+		if (m > n - 4)
+			m = n - 4;
+		m += 4;
+	}
+	t[0] = 0;
+	for (i = 0; i < m && k + 4 <= cabe; i++)
+		k += formatear(t + k, cabe - k, i ? " %02X" : "%02X", l2[i]);
+	if (empieza && n > m && k + 4 <= cabe)
+		formatear(t + k, cabe - k, " ...");
+}
+
 int hci_acl(u16 h, const u8 *d, int n)
 {
 	u8 b[1100];
@@ -362,10 +405,10 @@ int hci_acl(u16 h, const u8 *d, int n)
 	if (le && a->acl_dichos >= 20 && !bt_registro_todo)
 		a->acl_callados++;
 	else if (le) {
+		char t[48];
 		a->acl_dichos++;
-		bt_log("BLE: ACL a %s: CID %04X, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), n >= 4 ? d[2] | d[3] << 8 : 0,
-		       n, n > 4 ? d[4] : 0, n > 5 ? d[5] : 0, n > 6 ? d[6] : 0, n > 7 ? d[7] : 0, n > 8 ? d[8] : 0, n > 9 ? d[9] : 0, n > 10 ? d[10] : 0,
-		       n > 11 ? d[11] : 0);
+		acl_texto(t, sizeof t, d, n, 1);
+		bt_log("BLE: ACL a %s: CID %04X, %u octetos: %s\n", bt_dir_corta(a->dir), n >= 4 ? d[2] | d[3] << 8 : 0, n, t);
 	}
 	if (mtu > 1024)
 		mtu = 1024;
@@ -944,10 +987,10 @@ static void acl(const u8 *b, int n)
 	/* (MANDOS-1) solo los 20 primeros de cada enlace (los avisos del ratón son
 	 * miles); luego, cada 10 s, cuántos (bt_vuelta) */
 	if (a->le_con && (a->acl_dichos < 20 || bt_registro_todo)) {
+		char t[48];
 		a->acl_dichos++;
-		bt_log("BLE: ACL de %s: frontera %u, %u octetos: %02X %02X %02X %02X %02X %02X %02X %02X\n", bt_dir_corta(a->dir), pb, l,
-		       l > 0 ? b[4] : 0, l > 1 ? b[5] : 0, l > 2 ? b[6] : 0, l > 3 ? b[7] : 0, l > 4 ? b[8] : 0, l > 5 ? b[9] : 0, l > 6 ? b[10] : 0,
-		       l > 7 ? b[11] : 0);
+		acl_texto(t, sizeof t, b + 4, l < n - 4 ? l : n - 4, pb == 2 || pb == 0);
+		bt_log("BLE: ACL de %s: frontera %u, %u octetos: %s\n", bt_dir_corta(a->dir), pb, l, t);
 	} else if (a->le_con)
 		a->acl_callados++;
 	b += 4;

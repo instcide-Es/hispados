@@ -14921,7 +14921,10 @@ Home, Captura; X/Y y Rx/Ry las palancas, Z y Rz los gatillos). El DualShock
 4 y el mando de Switch (también el 3Fh por Bluetooth) vienen configurados
 de fábrica; la 250, 6 da el mando tal cual y la 250, 7 su configuración.
 BT.LOG: los ACL por BLE y los «aviso de...» (GATT), solo los 20 primeros
-de cada enlace y luego cuántos cada 10 s; las desconexiones que corta este
+de cada enlace y luego cuántos cada 10 s (0.8.29: `BT.LOG` lo lee
+cualquiera, así que, sin `Registro=TODO`, de los avisos de teclados y ratones
+—Report, entradas de arranque— solo el asa y el largo, y del SMP solo el
+código: ni lo tecleado ni trozos de la LTK); las desconexiones que corta este
 equipo dicen por qué («Desconectado de ...: lo ha pedido el usuario
 (olvidarlo)», al apagar el Bluetooth o al olvidar: el 16h que se ha pedido
 no es un fallo). El ratón BLE del Acer («BT5.0 Mouse»: 5 botones, X e Y de

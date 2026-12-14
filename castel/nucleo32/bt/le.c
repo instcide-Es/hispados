@@ -265,6 +265,13 @@ static const char *nombre_uuid(u16 u)
 	return "";
 }
 
+/* (AUDITORÍA 0.8.29, AP2-3) ¿lleva lo que se teclea o se mueve? (las Report y
+ * las de arranque: sus valores no van a BT.LOG) */
+static int aviso_secreto(u16 u)
+{
+	return u == 0x2A4D || u == 0x2A22 || u == 0x2A33 || u == 0x2A32;
+}
+
 /* ¿hace falta mirar sus descriptores? (las Report y las de arranque) */
 static int con_descriptores(struct car *c)
 {
@@ -443,10 +450,18 @@ static void notificacion(struct aparato *a, u16 h, const u8 *v, int n)
 		else {
 			char t[100];
 			int m = n > 24 ? 24 : n;
+			/* (AUDITORÍA 0.8.29, AP2-3) BT.LOG lo lee cualquiera: de los informes de un
+			 * teclado, un ratón o lo que no se sabe qué es (asa sin característica), sin
+			 * «Registro=TODO», solo el largo; eran las teclas (lo primero tras despertar
+			 * suele ser una contraseña). De un mando de juegos (MANDOS-1), sí */
+			if (!bt_registro_todo && !a->mando && (!c || aviso_secreto(c->uuid)))
+				m = 0;
 			g->notifs++;
 			for (k = 0; k < m; k++)
 				formatear(t + 2 * k, 3, "%02X", v[k]);
 			t[2 * m] = 0;
+			if (!m && n)
+				formatear(t, sizeof t, "(callados)");
 			bt_log("BLE: aviso de %s, asa %04X (%s%s, informe %u): %u octetos: %s\n", bt_dir_corta(a->dir), h, c ? nombre_uuid(c->uuid) : "?",
 			       c && !nombre_uuid(c->uuid)[0] ? "otra" : "", c ? c->rid : 0, n, t);
 		}

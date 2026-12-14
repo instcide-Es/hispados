@@ -599,6 +599,7 @@ static void prueba_ble(void)
 	/* el ratón: Just Works (y, como en el Acer, la primera vez no llega a
 	 * conectar: 3Eh; se intenta otra vez) */
 	mod_le_falla = 1;
+	reg_n = 0, reg_todo[0] = 0;	/* (AP2-3: para mirar BT.LOG desde aquí) */
 	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE: empieza (LE Create Connection)");
 	HASTA(20, ap(R_BLE)->estado == A_LISTO);
 	mira(mod_le_falla == 0 && strstr(ultimo_log, "") != 0, "(Bluetooth-3) la primera conexión no llega a hacerse (3Eh): otra vez, y sin mandar Disconnect a un enlace que ya no está");
@@ -643,6 +644,26 @@ static void prueba_ble(void)
 	HASTA(2, a->r_tec >= 0 && hid_ult_n[a->r_tec]);
 	mira(a->r_tec >= 0 && hid_clase[a->r_tec] == HID_TECLADO && hid_ult_n[a->r_tec] == 8 && hid_ult[a->r_tec][0] == 0x02 && hid_ult[a->r_tec][2] == 0x05,
 	     "lo que teclea llega al núcleo: un teclado de arranque (Mayús+B, 8 octetos)");
+	/* (AUDITORÍA 0.8.29, AP2-3) BT.LOG lo lee cualquiera: ni lo tecleado (los avisos
+	 * del teclado, en hexadecimal) ni trozos de las LTK (la Encryption Information
+	 * del SMP, en el volcado de los ACL) */
+	{
+		char h[40];
+		int i, k, sin_ltk = 1;
+		for (k = 0; k < 2; k++) {
+			const u8 *l = ap(k ? R_BLE_TECLADO : R_BLE)->le_ltk;
+			for (i = 0; i + 3 <= 16; i++) {
+				sprintf(h, "%02X %02X %02X", l[i], l[i + 1], l[i + 2]);
+				if (strstr(reg_todo, h))
+					sin_ltk = 0;
+			}
+		}
+		mira(reg_n > 0 && strstr(reg_todo, "SMP") && strstr(reg_todo, "BLE: ACL de") && sin_ltk,
+		     "(auditoría 0.8.29, AP2-3) BT.LOG: ni un trozo de las LTK del ratón y del teclado (antes, 3 octetos en el ACL del SMP)");
+		mira(strstr(reg_todo, "BLE: aviso de xx:xx:xx:xx:15:06") && !strstr(reg_todo, "020005") && !strstr(reg_todo, "1B 05 00 02") &&
+		     strstr(reg_todo, "8 octetos: (callados)"),
+		     "(auditoría 0.8.29, AP2-3) BT.LOG: los avisos del teclado, sin lo tecleado (solo el asa y el largo)");
+	}
 	/* BT.INI: los dos, con su LTK cifrada */
 	claves_texto(ini, sizeof ini, llv, 1);
 	mira(strstr(ini, "AparatoLE=0514BEBAADDE,1,3c2,2,") && strstr(ini, "AparatoLE=0615BEBAADDE,1,3c1,1,") && strstr(ini, "; Teclado BLE (teclado, BLE)"),
