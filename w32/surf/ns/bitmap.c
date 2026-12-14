@@ -53,15 +53,22 @@ static void *bitmap_create(int width, int height, enum gui_bitmap_flags flags)
 {
 	nsfb_t *bm;
 
+	/* (AUDITORÍA 0.8.28, NV1) las medidas las pone la imagen de la página:
+	 * nada vacío ni de más de 64 MB (16 millones de puntos); antes, un BMP
+	 * de 4 x 0x10000004 hacía que la cuenta del tamaño diese la vuelta y se
+	 * escribía fuera de lo reservado */
+	if (width <= 0 || height <= 0 || (uint64_t)width * (uint64_t)height * 4 > 64u * 1024 * 1024) {
+		return NULL;
+	}
+
 	bm = nsfb_new(NSFB_SURFACE_RAM);
 	if (bm == NULL) {
 		return NULL;
 	}
 
-	if ((flags & BITMAP_OPAQUE) == 0) {
-		nsfb_set_geometry(bm, width, height, NSFB_FMT_ABGR8888);
-	} else {
-		nsfb_set_geometry(bm, width, height, NSFB_FMT_XBGR8888);
+	if (nsfb_set_geometry(bm, width, height, (flags & BITMAP_OPAQUE) == 0 ? NSFB_FMT_ABGR8888 : NSFB_FMT_XBGR8888) != 0) {
+		nsfb_free(bm);
+		return NULL;
 	}
 
 	if (nsfb_init(bm) == -1) {

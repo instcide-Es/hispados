@@ -711,8 +711,13 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 	if (s != NULL) {
 		const char *val = dom_string_data(s);
 
-		if ('0' <= val[0] && val[0] <= '9')
-			box->columns = strtol(val, NULL, 10);
+		if ('0' <= val[0] && val[0] <= '9') {
+			/* (Hispa, AUDITORÍA 0.8.28, NV2) como HTML: como mucho
+			 * 1000 columnas (antes, un colspan enorme hacía que la
+			 * cuenta de box_normalise diese la vuelta) */
+			long v = strtol(val, NULL, 10);
+			box->columns = v < 0 ? 1 : v > 1000 ? 1000 : v;
+		}
 
 		dom_string_unref(s);
 	}
@@ -724,8 +729,11 @@ box_construct_element(struct box_construct_ctx *ctx, bool *convert_children)
 	if (s != NULL) {
 		const char *val = dom_string_data(s);
 
-		if ('0' <= val[0] && val[0] <= '9')
-			box->rows = strtol(val, NULL, 10);
+		if ('0' <= val[0] && val[0] <= '9') {
+			/* (Hispa, AUDITORÍA 0.8.28, NV2) como HTML: como mucho 65534 */
+			long v = strtol(val, NULL, 10);
+			box->rows = v < 0 ? 1 : v > 65534 ? 65534 : v;
+		}
 
 		dom_string_unref(s);
 	}

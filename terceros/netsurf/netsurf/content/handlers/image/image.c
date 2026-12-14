@@ -126,6 +126,11 @@ bool image_bitmap_plot(struct bitmap *bitmap,
 	plot_style_t fill_style;
 	struct rect area;
 
+	/* (Hispa, AUDITORÍA 0.8.28, NV1) sin imagen (no se ha podido hacer: el
+	 * GIF de medidas enormes da su cuadro «bien» sin ella), nada que pintar */
+	if (bitmap == NULL)
+		return false;
+
 	width = guit->bitmap->get_width(bitmap);
 	if (width == 1) {
 		height = guit->bitmap->get_height(bitmap);

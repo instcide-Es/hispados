@@ -17,6 +17,10 @@
 #include "nsfb.h"
 #include "surface.h"
 #include "plot.h"
+#include <stdint.h>
+
+/* (Hispa, AUDITORÍA 0.8.28, NV1) lo más que mide una superficie en memoria */
+#define RAM_TOPE ((uint64_t)256 * 1024 * 1024)
 
 #define UNUSED(x) ((x) = (x))
 
@@ -38,6 +42,11 @@ static int ram_initialise(nsfb_t *nsfb)
     size_t size;
     uint8_t *fbptr;
 
+    /* (Hispa, AUDITORÍA 0.8.28, NV1) la cuenta en 64 bits y con tope: en int
+     * de 32 daba la vuelta y se reservaba de menos */
+    if (nsfb->width <= 0 || nsfb->height <= 0 || (uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8 > RAM_TOPE) {
+        return -1;
+    }
     size = (nsfb->width * nsfb->height * nsfb->bpp) / 8;
     fbptr = realloc(nsfb->ptr, size);
     if (fbptr == NULL) {
@@ -80,6 +89,16 @@ ram_set_geometry(nsfb_t *nsfb, int width, int height, enum nsfb_format_e format)
 
     /* select soft plotters appropriate for format */
     select_plotters(nsfb);
+
+    /* (Hispa, AUDITORÍA 0.8.28, NV1) en 64 bits y con tope: si no, como si
+     * no se pudiera reservar (todo como estaba) */
+    if ((uint64_t)nsfb->width * (uint64_t)nsfb->height * (uint64_t)nsfb->bpp / 8 > RAM_TOPE) {
+        nsfb->width = prev_width;
+        nsfb->height = prev_height;
+        nsfb->format = prev_format;
+        select_plotters(nsfb);
+        return -1;
+    }
 
     /* reallocate surface memory if necessary */
     endsize = (nsfb->width * nsfb->height * nsfb->bpp) / 8;

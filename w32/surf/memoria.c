@@ -173,7 +173,10 @@ void *realloc(void *p, size_t n) {
   uint32_t q, tam;
   void *nuevo;
   if (!p) return malloc(n);
-  if (!n) { free(p); return NULL; }
+  /* (AUDITORÍA 0.8.28, NV2) con 0 no se suelta (se queda con lo mínimo): quien
+   * lo llama toma el NULL por «no hay memoria» y sigue con el puntero de antes,
+   * que se soltaba otra vez (doble liberación) */
+  if (!n) n = 1;
   t = (Trozo *)((char *)p - CAB);
   q = medida(n);
   tam = TAM(t);

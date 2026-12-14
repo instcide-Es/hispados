@@ -128,7 +128,7 @@ static nserror opciones(struct nsoption_s *d) {
 static unsigned ms(void) {
   struct timeval tv;
   gettimeofday(&tv, NULL);
-  return (unsigned)(tv.tv_sec * 1000 + tv.tv_usec / 1000);
+  return (unsigned)tv.tv_sec * 1000u + (unsigned)(tv.tv_usec / 1000);   /* (sin desbordar con long de 32 bits: tests/run_surf_seguridad_tests.sh) */
 }
 
 void ram_register_surface(void);

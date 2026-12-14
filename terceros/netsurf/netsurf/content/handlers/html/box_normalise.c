@@ -108,6 +108,12 @@ calculate_table_row(struct columns *col_info,
 	if (col_span == 0)
 		col_span = 1;
 
+	/* (Hispa, AUDITORÍA 0.8.28, NV2) sin dar la vuelta: como mucho 1000
+	 * por celda (ya acotado al leerlo) y la tabla, 100000 columnas */
+	if (col_span > 1000)
+		col_span = 1000;
+	if (cell_start_col > 100000)
+		return false;
 	cell_end_col = cell_start_col + col_span;
 
 	if (col_info->num_columns < cell_end_col) {
