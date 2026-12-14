@@ -28,6 +28,7 @@
 
 typedef unsigned int u32;
 typedef unsigned char u8;
+typedef unsigned long long u64;
 
 #define ES_ERROR(r) ((u32)(r) >= 0xFFFFFFF0u)
 #define MAX_ARCHIVO (24u * 1024 * 1024)
@@ -403,12 +404,26 @@ int miniatura(void)
 	/* (AUDITORÍA rel-0828) el modo de las miniaturas, con tope como /ICONOS:
 	 * stb_image pide lo que dice la cabecera (una «bomba» de zlib de unos KB
 	 * hacía pedir cientos de megas, y descomprimirlos). Como mucho 16 millones
-	 * de puntos (una foto de 16 MP), y la memoria de la imagen, como mucho 10
-	 * octetos por punto (la de salida, la que descomprime y la del JPEG
-	 * progresivo) más los 8 MB de /ICONOS */
-	if (!stbi_info_from_memory(datos, (int)largo, &w, &h, &comp) || w <= 0 || h <= 0 || (u32)w * (u32)h > MAX_PUNTOS_MIN)
+	 * de puntos (una foto de 16 MP), y la memoria de la imagen, como mucho 20
+	 * octetos por punto (la de salida, la que descomprime, la del JPEG
+	 * progresivo 4:4:4, 13, y la del PNG entrelazado, de 17 a 20, con esta
+	 * memoria que no devuelve nada: con 10 se quedaban sin miniatura fotos
+	 * corrientes, COMPROBACIÓN 0.8.28 de Claude 1), 3 veces lo que mide el
+	 * archivo (lo comprimido que stb copia o va juntando) y los 8 MB de
+	 * /ICONOS. En 64 bits, sin dar la vuelta. Un BMP de arriba abajo
+	 * dice su alto en negativo (stb_image lo da tal cual aquí, y lo pone en
+	 * positivo al leerlo): se quedaba sin miniatura */
+	if (!stbi_info_from_memory(datos, (int)largo, &w, &h, &comp) || w <= 0 || h == 0 || h < -STBI_MAX_DIMENSIONS)
 		return 1;
-	tope_memoria = fin_memoria + (u32)w * (u32)h * 10 + TOPE_ICONOS;
+	if (h < 0)
+		h = -h;
+	if ((u64)w * (u64)h > MAX_PUNTOS_MIN)
+		return 1;
+	{
+		u64 t = (u64)fin_memoria + (u64)w * (u64)h * 20 + 3 * (u64)largo + TOPE_ICONOS;
+
+		tope_memoria = t < 0xFFFFF000u ? (u32)t : 0xFFFFF000u;
+	}
 	img = stbi_load_from_memory(datos, (int)largo, &w, &h, &comp, 4);
 	tope_memoria = 0;
 	if (!img || w <= 0 || h <= 0)

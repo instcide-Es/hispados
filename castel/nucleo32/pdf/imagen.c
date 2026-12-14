@@ -42,6 +42,24 @@ static unsigned char *comprime_stbiw(unsigned char *d, int n, int *sal, int cali
 #define STB_IMAGE_WRITE_STATIC
 #include "stb_image_write.h"
 
+/* (COMPROBACIÓN 0.8.28 de Claude 1, miniaturas y sus hermanos) lo que mide
+ * la imagen, ANTES de descodificarla: stb_image pide lo que dice la cabecera
+ * (hasta 16384 x 16384 x 4: 1 GB) aunque el archivo sea de unos KB. Para
+ * pintar, como mucho hpdf_max_pixeles (pinta.c: 8 M en Hispa-Pentium); para
+ * hacer un PDF (CREA, y achicar las fotos al COMPRIMIR), 4 veces eso (las
+ * fotos de 24 MP de una cámara). El alto de un BMP de arriba abajo viene en
+ * negativo: su medida es la misma */
+extern u32 hpdf_max_pixeles;
+
+static int mide_bien(const u8 *d, u32 n, int *w, int *h, int *comp, u64 tope)
+{
+	if (!d || n == 0 || n > 0x7FFFFFFF || !stbi_info_from_memory(d, (int)n, w, h, comp))
+		return 0;
+	if (*h < 0 && *h > -STBI_MAX_DIMENSIONS - 1)
+		*h = -*h;
+	return *w > 0 && *h > 0 && (u64)*w * (u64)*h <= tope;
+}
+
 /* lo que escribe stb_image_write, a un búfer */
 typedef struct {
 	u8 *d;
@@ -102,7 +120,7 @@ u8 *jpeg_menor(const u8 *d, u32 n, int calidad, int lado, int *an, int *al, u32 
 	u8 *img, *peq = NULL;
 	pmem m;
 
-	if (!stbi_info_from_memory(d, (int)n, &w, &h, &comp))
+	if (!mide_bien(d, n, &w, &h, &comp, 4 * (u64)hpdf_max_pixeles))
 		return NULL;
 	if (comp != 1 && comp != 3)
 		return NULL;
@@ -176,6 +194,8 @@ u8 *imagen_a_archivo(pimagen *im, int jpg, int calidad, u32 *n)
 /* ---- leer una imagen cualquiera (para pintar: los JPEG de los PDF) ---- */
 u8 *decodifica_imagen(const u8 *d, u32 n, int *w, int *h, int *comp, int quiero)
 {
+	if (!mide_bien(d, n, w, h, comp, hpdf_max_pixeles))
+		return NULL;
 	return stbi_load_from_memory(d, (int)n, w, h, comp, quiero);
 }
 
@@ -201,6 +221,8 @@ u32 pagina_de_imagen(pnuevo *s, const u8 *datos, u32 n, ppapel *papel, const cha
 		*error = "no es una imagen que se conozca (JPG, PNG, BMP, GIF, TGA, PSD, PNM)";
 		return 0;
 	}
+	if (h < 0 && h > -STBI_MAX_DIMENSIONS - 1)
+		h = -h;		/* (un BMP de arriba abajo) */
 	img = o_nuevo(d, O_FLUJO);
 	dic = o_dicc(d);
 	img->u.f.dic = dic;
@@ -221,7 +243,8 @@ u32 pagina_de_imagen(pnuevo *s, const u8 *datos, u32 n, ppapel *papel, const cha
 		o_pon(d, dic, "Filter", o_nombre(d, "DCTDecode"));
 	} else {
 		int cw, gris = 1, alfa = 0;
-		u8 *px = stbi_load_from_memory(datos, (int)n, &w, &h, &cw, 4), *plano, *z;
+		/* (el JPEG va tal cual; lo demás se descodifica: con su tope) */
+		u8 *px = mide_bien(datos, n, &w, &h, &cw, 4 * (u64)hpdf_max_pixeles) ? stbi_load_from_memory(datos, (int)n, &w, &h, &cw, 4) : NULL, *plano, *z;
 		size_t i, t2 = (size_t)w * h;
 		u32 k;
 

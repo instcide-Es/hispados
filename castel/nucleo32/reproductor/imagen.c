@@ -29,7 +29,13 @@ u32 *imagen_a_medida(const u8 *d, u32 n, int lado)
 	u8 *p;
 	u32 *s;
 
-	if (!d || n < 8 || lado <= 0)
+	if (!d || n < 8 || n > 0x7FFFFFFF || lado <= 0)
+		return NULL;
+	/* (COMPROBACIÓN 0.8.28 de Claude 1) lo que mide, ANTES de descodificarla:
+	 * stb_image pide lo que dice la cabecera (hasta 8192 x 8192 x 4: 256 MB)
+	 * aunque la carátula sea de unos KB. Como mucho 16 millones de puntos (una
+	 * foto de 16 MP; las carátulas son de 600 x 600 o 1400 x 1400) */
+	if (!stbi_info_from_memory(d, (int)n, &w, &h, &c) || w <= 0 || h == 0 || (u64)w * (u64)(h < 0 ? -(i64)h : h) > 16u * 1024 * 1024)
 		return NULL;
 	p = stbi_load_from_memory(d, (int)n, &w, &h, &c, 4);
 	if (!p)

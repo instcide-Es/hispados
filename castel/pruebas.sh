@@ -7570,17 +7570,19 @@ PY
   # comprobación de los glifos de pdf/fuente.c no tenía el arreglo de T2 de
   # la oficina (lectura fuera en stb :1286), el punto suelto de T1 (:1783) y
   # las bombas de compuestos no acababan. Ahora la comprobación es UNA, la de
-  # oficina/comun/ttf_vale.h
+  # oficina/comun/ttf_vale.h. Y (0.8.29) IMG-jpeg-16000.pdf: una imagen de
+  # 16 x 16 cuyo JPEG dice 16000 x 16000: stb_image pedía 256 MB antes de que
+  # nadie mirase la medida (aquí, ASan para si se piden más de 200 MB)
   m=""
   for f in $AQUI/nucleo32/pdf/pruebas/casos/*.pdf; do
     for o in "MINIATURAS $f /LADO=88 /DESDE=1 /HASTA=3" "PAGINA $f 1 /LADO=500" "TEXTO $f"; do
       # shellcheck disable=SC2086
-      ASAN_OPTIONS=detect_leaks=0 timeout 30 $HP $o /CLAVE=x /SALIDA=$V/a/caso.sal > $V/a/caso.txt 2>&1
+      ASAN_OPTIONS=detect_leaks=0:max_allocation_size_mb=200 timeout 30 $HP $o /CLAVE=x /SALIDA=$V/a/caso.sal > $V/a/caso.txt 2>&1
       r=$?
       if [ $r = 124 ] || grep -q "Sanitizer\|runtime error" $V/a/caso.txt; then m="$m | $(basename $f) ${o%% *} ($r): $(grep -m1 -o 'ERROR: AddressSanitizer.*\|runtime error.*' $V/a/caso.txt | cut -c1-80)"; fi
     done
   done
-  [ -z "$m" ] && ok "(auditoría 0.8.28, T1, T2 y T4) $(ls $AQUI/nucleo32/pdf/pruebas/casos/*.pdf | wc -l) PDF con una TrueType a mala idea: miniaturas, página y texto sin salirse ni colgarse" || ko "PDF con una TrueType a mala idea:$m"
+  [ -z "$m" ] && ok "(auditoría 0.8.28, T1, T2 y T4, y la imagen enorme) $(ls $AQUI/nucleo32/pdf/pruebas/casos/*.pdf | wc -l) PDF a mala idea: miniaturas, página y texto sin salirse, sin colgarse ni pedir cientos de MB" || ko "PDF a mala idea:$m"
   t=$(grep -o "Documento [AB], p.gina [0-9]*" $V/a/e.txt | tr '\n' ';')
   [ "$t" = "Documento A, página 3;Documento A, página 1;Documento A, página 8;Documento A, página 9;Documento A, página 10;" ] && ok "EXTRAE 3,1,8-10 deja esas páginas en ese orden (su texto)" || ko "EXTRAE: el texto da «$t»"
   if [ "$(head -c 8 $V/a/p.png | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; then ok "IMAGENES escribe un PNG"; else ko "IMAGENES: no es un PNG"; fi
