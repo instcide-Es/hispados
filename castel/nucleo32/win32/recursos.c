@@ -33,6 +33,8 @@ static Icono *icono(HICON h)
 static Icono *icono_nuevo(i32 an, i32 al)
 {
 	Icono *i = m_cero(sizeof *i);
+	if (!i)
+		return 0;
 	i->magia = MAGIA_ICONO;
 	i->an = an;
 	i->al = al;
@@ -75,10 +77,13 @@ static Icono *de_imagen(const u8 *p, u32 tam)
 		for (x = 0; x < an; x++) {
 			const u8 *f = bits + (al - 1 - y) * paso;
 			u32 v = 0, a = 0xFF000000;
+			/* (0.8.29) un índice de color que no está en la tabla (biClrUsed
+			 * menor que lo que caben los puntos): negro, como Windows; antes
+			 * se leía detrás de la tabla, hasta 1 K más allá de la imagen */
 			switch (bpp) {
-			case 1: { u32 k = (f[x >> 3] >> (7 - (x & 7))) & 1; v = *(const u32 *)(col + k * 4); break; }
-			case 4: { u32 k = (f[x >> 1] >> ((x & 1) ? 0 : 4)) & 15; v = *(const u32 *)(col + k * 4); break; }
-			case 8: v = *(const u32 *)(col + f[x] * 4); break;
+			case 1: { u32 k = (f[x >> 3] >> (7 - (x & 7))) & 1; v = k < ncol ? *(const u32 *)(col + k * 4) : 0; break; }
+			case 4: { u32 k = (f[x >> 1] >> ((x & 1) ? 0 : 4)) & 15; v = k < ncol ? *(const u32 *)(col + k * 4) : 0; break; }
+			case 8: v = f[x] < ncol ? *(const u32 *)(col + f[x] * 4) : 0; break;
 			case 24: v = f[x * 3] | (f[x * 3 + 1] << 8) | (f[x * 3 + 2] << 16); break;
 			case 32: v = *(const u32 *)(f + x * 4); a = v & 0xFF000000; break;
 			}
@@ -159,9 +164,18 @@ static Icono *icono_de_recurso(HINSTANCE inst, const char *n, int cursor, i32 qu
 	const u8 *g = recurso(inst, (const char *)(cursor ? 12 : 14), n, &tam);
 	i32 dif = 1 << 30;
 	const u8 *img;
-	if (!g)
+	u32 ne;
+	if (!g || tam < 6)
 		return 0;
-	for (k = 0; k < ((const u16 *)g)[2]; k++) {
+	/* (0.8.29) las entradas del grupo (6 + 14 cada una), las que caben en
+	 * el recurso: antes se recorrían las que dijera (hasta 0xFFFF, 900 K
+	 * detrás); y uno sin ninguna, sin icono */
+	ne = ((const u16 *)g)[2];
+	if (ne > (tam - 6) / 14)
+		ne = (tam - 6) / 14;
+	if (!ne)
+		return 0;
+	for (k = 0; k < ne; k++) {
 		const u8 *e = g + 6 + k * 14;
 		i32 an = e[0] ? e[0] : 256, d = an > quiere ? an - quiere : quiere - an;
 		u32 bpp = ((const u16 *)(e + 6))[0];
@@ -175,6 +189,8 @@ static Icono *icono_de_recurso(HINSTANCE inst, const char *n, int cursor, i32 qu
 	if (!img)
 		return 0;
 	if (cursor) {
+		if (tam < 4)              /* (0.8.29: «tam - 4» daba la vuelta) */
+			return 0;
 		img += 4;                 /* (el punto caliente) */
 		tam -= 4;
 	}
@@ -292,7 +308,13 @@ API(BOOL) DrawIconEx(HDC h, i32 x, i32 y, HICON i, i32 an, i32 al, u32 paso, HBR
 	return TRUE;
 }
 API(HICON) LookupIconIdFromDirectory(const u8 *p, BOOL icono_) { (void)icono_; return (HICON)(u32)((const u16 *)(p + 6 + 12))[0]; }
-API(HICON) CreateIconFromResourceEx(const u8 *p, u32 tam, BOOL icono_, u32 v, i32 an, i32 al, u32 fl) { (void)v; (void)an; (void)al; (void)fl; return (HICON)de_imagen(icono_ ? p : p + 4, icono_ ? tam : tam - 4); }
+API(HICON) CreateIconFromResourceEx(const u8 *p, u32 tam, BOOL icono_, u32 v, i32 an, i32 al, u32 fl)
+{
+	(void)v; (void)an; (void)al; (void)fl;
+	if (!p || (!icono_ && tam < 4))        /* (0.8.29: «tam - 4» daba la vuelta) */
+		return 0;
+	return (HICON)de_imagen(icono_ ? p : p + 4, icono_ ? tam : tam - 4);
+}
 API(HICON) CreateIconFromResource(const u8 *p, u32 tam, BOOL icono_, u32 v) { return CreateIconFromResourceEx(p, tam, icono_, v, 0, 0, 0); }
 
 /* ---- los mapas de bits ---- */
@@ -331,7 +353,12 @@ static u8 *leer_archivo(const char *n, u32 *tam)
 	if (ES_ERROR(m))
 		return 0;
 	t = sys_largo(m);
-	b = m_pedir(t + 4);
+	/* (0.8.29) con tope (un .BMP o un .ICO no pasa de 64 MB): con un largo
+	 * de 4 GB, «t + 4» daba la vuelta y se leía en un bloque de 2 octetos */
+	if (ES_ERROR(t) || t > (64u << 20) || !(b = m_pedir(t + 4))) {
+		sys_cerrar(m);
+		return 0;
+	}
 	if (sys_leer(m, b, t) != t) {
 		m_soltar(b);
 		sys_cerrar(m);
@@ -341,18 +368,39 @@ static u8 *leer_archivo(const char *n, u32 *tam)
 	*tam = t;
 	return b;
 }
-/* un DIB (cabecera y puntos) -> una sección DIB con su formato */
-static HBITMAP seccion_de(const u8 *p)
+/* un DIB (cabecera y puntos, «tam» octetos) -> una sección DIB con su
+ * formato. (0.8.29) Lo que dice la cabecera, dentro de «tam»: antes no se
+ * sabía cuánto medía y un .BMP de 54 octetos que decía 1000 x 1000 copiaba
+ * 3 MB de lo que hubiera detrás */
+static HBITMAP seccion_de(const u8 *p, u32 tam)
 {
 	const u32 *h = (const u32 *)p;
 	void *bits;
 	HBITMAP b;
-	u32 bpp = ((const u16 *)p)[7], ncol = bpp <= 8 ? (h[8] ? h[8] : 1u << bpp) : (h[4] == 3 ? 3 : 0);
-	i32 al = (i32)h[2] < 0 ? -(i32)h[2] : (i32)h[2];
-	u32 tam = ((h[1] * bpp + 31) / 32) * 4 * al;
+	u32 bpp, ncol, paso;
+	i32 an, al;
+	u64 hace_falta;
+	if (!p || tam < 40 || h[0] < 40 || h[0] > tam)
+		return 0;
+	bpp = ((const u16 *)p)[7];
+	an = (i32)h[1];
+	al = (i32)h[2];
+	if (al < 0)
+		al = al == (i32)0x80000000 ? 0 : -al;
+	if (an < 1 || al < 1 || an > 16384 || al > 16384 || (bpp != 1 && bpp != 4 && bpp != 8 && bpp != 16 && bpp != 24 && bpp != 32))
+		return 0;
+	if (h[4] != 0 && h[4] != 3)          /* (RLE: CreateDIBSection no lo hace) */
+		return 0;
+	ncol = bpp <= 8 ? (h[8] ? h[8] : 1u << bpp) : (h[4] == 3 ? 3 : 0);
+	if (ncol > 256)
+		return 0;
+	paso = ((an * bpp + 31) / 32) * 4;
+	hace_falta = (u64)h[0] + ncol * 4 + (u64)paso * al;
+	if (hace_falta > tam)
+		return 0;
 	b = CreateDIBSection(0, p, 0, &bits, 0, 0);
 	if (b && bits)
-		memcpy(bits, p + h[0] + ncol * 4, tam);
+		memcpy(bits, p + h[0] + ncol * 4, paso * al);
 	return b;
 }
 API(HANDLE) LoadImageA(HINSTANCE inst, const char *n, u32 tipo, i32 an, i32 al, u32 fl)
@@ -364,11 +412,13 @@ API(HANDLE) LoadImageA(HINSTANCE inst, const char *n, u32 tipo, i32 an, i32 al, 
 		HANDLE r = 0;
 		if (!b)
 			return 0;
-		if (tipo == 0 && b[0] == 'B' && b[1] == 'M')
-			r = (fl & 0x2000) ? (HANDLE)seccion_de(b + 14) : (HANDLE)mapa_de_dib(b + 14, tam - 14);
+		/* (0.8.29) un .BMP de menos de 14 octetos («tam - 14» daba la
+		 * vuelta) y un .ICO con «off + t» que daba la vuelta: nada */
+		if (tipo == 0 && tam >= 14 && b[0] == 'B' && b[1] == 'M')
+			r = (fl & 0x2000) ? (HANDLE)seccion_de(b + 14, tam - 14) : (HANDLE)mapa_de_dib(b + 14, tam - 14);
 		else if ((tipo == 1 || tipo == 2) && tam > 22) {
 			u32 off = *(const u32 *)(b + 6 + 12), t = *(const u32 *)(b + 6 + 8);
-			if (off + t <= tam)
+			if (off <= tam && t <= tam - off)
 				r = (HANDLE)de_imagen(b + off + (tipo == 2 && 0 ? 4 : 0), t);
 		}
 		m_soltar(b);
@@ -378,7 +428,7 @@ API(HANDLE) LoadImageA(HINSTANCE inst, const char *n, u32 tipo, i32 an, i32 al, 
 		if (fl & 0x2000) {
 			u32 tam;
 			const u8 *p = recurso(inst, (const char *)2, n, &tam);
-			return p ? (HANDLE)seccion_de(p) : 0;
+			return p ? (HANDLE)seccion_de(p, tam) : 0;
 		}
 		return (HANDLE)LoadBitmapA(inst, n);
 	}
@@ -405,6 +455,8 @@ typedef struct { u32 magia; i32 n; struct { u8 fl; u16 tecla, orden; } e[1]; } A
 static Acel *nuevo_acel(i32 n)
 {
 	Acel *a = m_cero(sizeof(Acel) + n * 8);
+	if (!a)
+		return 0;
 	a->magia = MAGIA_ACEL;
 	a->n = n;
 	return a;
@@ -417,6 +469,8 @@ API(HACCEL) LoadAcceleratorsA(HINSTANCE inst, const char *n)
 	if (!p)
 		return 0;
 	a = nuevo_acel(tam / 8);
+	if (!a)
+		return 0;
 	for (k = 0; k < tam / 8; k++) {
 		a->e[k].fl = p[k * 4] & 0x7F;
 		a->e[k].tecla = p[k * 4 + 1];
