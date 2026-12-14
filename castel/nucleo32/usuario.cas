@@ -1140,11 +1140,14 @@ módulo Usuario
                 devolver atender_instalar(n, a, b, c)
             caso 130:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni quitar memorias USB
+                ; (0.8.29, AUDITORÍA 14/12 de Claude 1, bajo) ni otro usuario (una sesión de SSH)
+                si no del_escritorio() y no de_sistema(actual) entonces devolver DENEGADO fin
                 devolver Usbcal.quitar(a)
             caso 131:
                 devolver Unidades.cambios
             caso 132:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni expulsar el CD
+                si no del_escritorio() y no de_sistema(actual) entonces devolver DENEGADO fin     ; (0.8.29, bajo) ni otro usuario
                 devolver Cdcal.expulsar(a)                     ; (CD)
             caso 133:
                 ; (CD) montar una imagen de disco
@@ -1239,6 +1242,9 @@ módulo Usuario
                     devolver DENEGADO
                 fin
                 si a = 0 y no iguales_sin_caja(args, "PAQUETES") y cerrojos_libres() <= 1 y dueño_cerrojo(args) = 0 entonces devolver SIN_MEMORIA fin
+                ; (0.8.29, AUDITORÍA 14/12 de Claude 1, bajo) con cuota: un programa
+                ; no tiene más de 2 (son 8 para todos); lo del sistema, sin cuota
+                si a = 0 y no de_sistema(actual) y cerrojos_de(actual.id) >= 2 y dueño_cerrojo(args) <> actual.id entonces devolver SIN_MEMORIA fin
                 si a = 0 entonces devolver toma_cerrojo(args, actual.id) fin
                 si a = 1 entonces devolver suelta_cerrojo(args, actual.id) fin
                 si a = 2 entonces devolver dueño_cerrojo(args) fin

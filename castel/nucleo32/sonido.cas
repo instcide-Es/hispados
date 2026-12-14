@@ -615,6 +615,9 @@ módulo Sonido
                 si a < 1 o a > MAX_CANALES entonces devolver NO_VALE fin
                 k := dirección(canales[a - 1])
                 si k.dueño = 0 entonces devolver NO_VALE fin
+                ; (0.8.29, AUDITORÍA 14/12 de Claude 1, bajo) el de otro, solo el
+                ; mezclador (la ventana de SONIDO.BIN, por su sello) o el sistema
+                si k.dueño <> actual.id y actual.sello <> SELLO_SONIDO y no de_sistema(actual) entonces devolver NO_VALE fin
                 si v > 100 entonces v := 100 fin
                 k.volumen := v
                 cambios_sonido := cambios_sonido + 1
