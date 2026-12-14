@@ -314,8 +314,16 @@ u8 *ttf_subconjunto(const ttf *t, const u8 *usados, u32 *largo_)
 		o = tabla(d, n, guarda[k], &l);
 		if (!o)
 			continue;
-		if (iguales(guarda[k], "post") && l > 32)
-			l = 32;		/* (formato 3: sin los nombres de las letras) */
+		/* (AUDITORÍA 0.8.28, T3) post se deja en formato 3 (sus 32 primeros
+		 * octetos, sin los nombres de las letras) y se le escribe el formato
+		 * encima: si mide menos, es que está mal (y se escribía fuera del
+		 * bloque): no se copia (es optativa en un PDF). Las otras que se
+		 * tocan: head, de 54 o más (ttv_abre) */
+		if (iguales(guarda[k], "post")) {
+			if (l < 32)
+				continue;
+			l = 32;
+		}
 		tb[nt].nombre = guarda[k];
 		tb[nt].datos = d + o;
 		tb[nt++].n = l;
