@@ -548,6 +548,12 @@
 #      menú Inicio y el dock: una sola ventana, delante (y la minimizada, otra vez a
 #      la vista); 30 Blocs de notas: 16 y el aviso del tope; y dos PAQUETES a la
 #      vez: el segundo espera al primero (el cerrojo con nombre, la llamada 239).
+#  83. (0.8.29, SOLO=sello) El sello y «servicio» por quién lanza (pruebas_sello.sh):
+#      un programa cualquiera no hace de servicio con \HISPA\RED.BIN ni monta el
+#      túnel con WG.BIN /SERVICIO (sí con el modo administrador); un programa
+#      del sistema lee \HISPA y \MENU del sistema aunque trabaje en una memoria
+#      (y los de la memoria y ORDENES, lo suyo); \OFICINA\*.HVP protegido; la
+#      memoria del sistema que se quita no la sustituye otra con \ORDENES.BIN.
 #  63. (MULTIMEDIA, SOLO=multimedia) La API multimedia (docs/MULTIMEDIA.md;
 #      pruebas_multimedia.sh): MMPRUEBA.EXE con HD Audio y la VGA con retrazo
 #      de verdad, y con AC'97 y sin él (ritmo fijo de 60 Hz): el reloj en µs,
@@ -759,6 +765,7 @@ PY
 . $AQUI/pruebas_cortes.sh          # (CORTES) la parte 37, como parte_cortes
 . $AQUI/pruebas_iconos.sh          # (ICONOS) la parte 47, como parte_iconos
 . $AQUI/pruebas_iconosexe.sh       # (ICONOS-EXE) la parte 80, como parte_iconosexe
+. $AQUI/pruebas_sello.sh           # (0.8.29) la parte 83, como parte_sello
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
 . $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
@@ -810,7 +817,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -6869,8 +6876,8 @@ if [ $hechos = 1 ]; then
   mira "un programa que se llama RED.BIN (o TLS.BIN), lanzado de C:\\OTRA, no es un servicio: ni se apunta (91), ni memoria de DMA (94), ni dispositivos (156), ni ACPI (151), ni el sello de otro (158)" \
     "^falso: apuntarse como servicio (la 91): no (" "^falso: memoria de DMA (la 94): no (" "^falso: apuntar un dispositivo (la 156): no (" \
     "^falso: la memoria física de ACPI (la 151): no (" "^falso: el sello de otra tarea (la 158): no ("
-  mira "(auditoría 02/12/2026) «\\HISPA\\SSHD.BIN /SERVICIO» lanzado por un usuario con SSH apagado: no escucha (antes, hasta la primera vuelta)" \
-    "sshd: apagado (SSHD /ENCENDER para encenderlo): no se escucha$"
+  mira "(auditoría 02/12/2026; 0.8.29, K-M2) «\\HISPA\\SSHD.BIN /SERVICIO» lanzado por un usuario (sin el modo administrador): ni se lanza (antes, con SSH apagado, no escuchaba; y era un servicio)" \
+    "permisos: acceso denegado a poner en marcha el servicio .*SSHD.BIN /servicio (lo pide ORDENES.BIN)"
   mira "(0.8.5) ni poner el reloj del sistema (la 67: atrasarlo haría pasar certificados caducados): acceso denegado" \
     "^falso: poner el reloj del sistema (la 67): no (acceso denegado" "permisos: acceso denegado a poner el reloj del sistema"
   if [ "$(grep -c '^falso: apuntarse como servicio (la 91): no' $S)" = 2 ] && ! grep -q "SE PUEDE.*la 9[14]\|la 91.*SE PUEDE" $S; then ok "ni el RED.BIN de mentira ni el TLS.BIN de mentira (los dos se apuntarían por su nombre antes de la 0.8.4)"
@@ -7804,6 +7811,8 @@ if parte08 btuart; then parte_btuart; else echo "  (SOLO=${SOLO08:-$SOLO}: sin e
 if parte08 redusb; then parte_redusb; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la red por USB de cable)"; fi
 # ------------------------- 60. (VENTANA-ÚNICA) una sola ventana, el tope y PAQUETES de uno en uno (pruebas_unica.sh)
 if parte08 unica; then parte_unica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los programas de una sola ventana)"; fi
+# ------------------------- 83. (0.8.29) el sello y los servicios por quién los lanza, las carpetas del sistema sin letra (pruebas_sello.sh)
+if parte08 sello; then parte_sello; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el sello por quién lanza)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

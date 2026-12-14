@@ -8042,6 +8042,29 @@ el HTTPS de todos en claro.
   servicios (`RED.BIN`, `TLS.BIN`, `ACPI.BIN`) **solo** de su ruta fija
   (`cargar_servicio`): un `RED.BIN` puesto en la raíz de un sistema instalado
   no se usa.
+- **(0.8.29) El servicio, también por quién lo lanza.** La marca de servicio
+  solo la llevan los que pone en marcha el núcleo para lo suyo
+  (`cargar_servicio`, `cargar_como_servicio`), los que lanza otro servicio de
+  verdad (`RED.BIN` a `WIFI.BIN`) y, los que se encienden a mano (`WG`,
+  `TAILSCAL`, `SSHD`), con el modo administrador o desde su propio programa
+  lanzado por un administrador (`SSHD /ENCENDER`, «Conectar» de Tailscale).
+  Lo demás (un programa cualquiera, un acceso, «Ejecutar») carga el programa
+  sin la marca; y si pide su modo de servicio (`/SERVICIO`, `/ARRANQUE`,
+  `/VIGILAR`), ni se lanza: «permisos: acceso denegado a poner en marcha el
+  servicio...». Antes, `\HISPA\RED.BIN` lanzado por cualquiera antes que el
+  núcleo se apuntaba como el servicio (IOPL 3), y `WG /SERVICIO archivo`
+  montaba el túnel de ese archivo.
+- **(0.8.29) Las carpetas del sistema, sin letra.** Para un programa cargado
+  de la unidad del sistema, lo que pide sin letra en `\HISPA`, `\OFICINA`,
+  `\WIN32`, `\MENU` o `\FIRMWARE` es siempre de la unidad del sistema
+  (aunque trabaje en una memoria USB), y un nombre suelto que lanza
+  (`PAQUETES.BIN`) se busca antes en el sistema. Lo cargado de otra unidad
+  sigue con lo suyo; ORDENES pone la letra de trabajo a lo que teclea el
+  usuario (`TYPE \HISPA\X.TXT` en `D:\>` es de `D:`).
+- **(0.8.29)** `\OFICINA\*.HVP` (los programas de la oficina) también son de
+  la zona protegida; y si la memoria del sistema se quita, solo vuelve a ser la
+  del sistema esa misma (el número de serie de su volumen), no otra con un
+  `\ORDENES.BIN`.
 - **Los servicios, por su marca.** La 91 (`apuntarse`) mira el sello
   (`SELLO_RED`, `SELLO_TLS`), no el nombre; la 94, la 95 y la 98, además de ser
   la tarea apuntada, la marca de servicio; la 150 a la 152 y la 156, la marca.
