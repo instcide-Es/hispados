@@ -73,25 +73,9 @@ BOOL WINAPI CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL 
 /* lo importa el programa (del .EXE)? */
 static int exe_importa(const char *dll, const char *fn)
 {
-	u32 b, pe, id, d;
-	if (!mod_exe || !mod_exe->base)
-		return 0;
-	b = mod_exe->base;
-	pe = b + *(u32 *)(b + 0x3C);
-	id = *(u32 *)(pe + 24 + 96 + 8);
-	if (!id)
-		return 0;
-	for (d = b + id; *(u32 *)(d + 12); d += 20) {
-		const char *n = (const char *)(b + *(u32 *)(d + 12));
-		u32 *ilt;
-		if (stricmp_(n, dll))
-			continue;
-		ilt = (u32 *)(b + (*(u32 *)d ? *(u32 *)d : *(u32 *)(d + 16)));
-		for (; *ilt; ilt++)
-			if (!(*ilt & 0x80000000u) && !strcmp((const char *)(b + *ilt + 2), fn))
-				return 1;
-	}
-	return 0;
+	/* (0.8.29, N2) con el directorio que apuntó el cargador y todo dentro
+	 * de la imagen: antes, de la cabecera en memoria y sin topes */
+	return mod_importa(mod_exe, dll, fn);
 }
 /* 0: Windows 98; 1: Windows XP SP3; 2: Windows 2000 SP4; 3: Windows 95 */
 static int modo_v = -1;

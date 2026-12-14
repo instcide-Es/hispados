@@ -158,29 +158,27 @@ static void prepara_teb(u32 pila_tope, u32 pila_fondo)
 void tls_de_imagen(u32 teb, int llama)
 {
 	Modulo *m = mod_exe;
-	u32 pe, t, *d, n;
+	TlsImagen t;
 	u8 *bloque;
-	if (!m)
+	/* (0.8.29, N2) el directorio, el que apuntó el cargador de la copia de
+	 * la cabecera, y cada dirección dentro de la imagen (mod_tls): antes se
+	 * leía de la cabecera en memoria y «n + d[4] + 16» podía dar la vuelta */
+	if (!m || !mod_tls(m, &t))
 		return;
-	pe = m->base + *(u32 *)(m->base + 0x3C);
-	t = *(u32 *)(pe + 24 + 96 + 9 * 8);
-	if (!t)
-		return;
-	d = (u32 *)(m->base + t);
 	if (!llama || llama == 1) {
-		n = d[1] - d[0];
-		bloque = m_cero(n + d[4] + 16);
+		bloque = m_cero(t.n + t.cero + 16);
 		if (!bloque)
 			return;
-		memcpy(bloque, (void *)d[0], n);
+		if (t.n)
+			memcpy(bloque, (void *)t.datos, t.n);
 		((u32 *)(teb + 0xF80))[0] = (u32)bloque;
-		if (d[2])
-			*(u32 *)d[2] = 0;
+		if (t.indice)
+			*(u32 *)t.indice = 0;
 	}
-	if (llama && d[3]) {
+	if (llama && t.llamadas) {
 		typedef void (WINAPI *TLSF)(void *, u32, void *);
 		TLSF *f;
-		for (f = (TLSF *)d[3]; *f; f++)
+		for (f = (TLSF *)t.llamadas; mod_cabe(m, (u32)f - m->base, 4) && *f; f++)
 			(*f)((void *)m->base, (u32)llama, 0);
 	}
 }
@@ -197,7 +195,7 @@ static u32 __attribute__((used)) llama_entrada(void)
 int w32_principal(void)
 {
 	char args[600], *p;   /* (INSTALA) eran 400 */
-	u32 n, pila, tam_pila, pe, ficha_espera = 0;
+	u32 n, pila, tam_pila, ficha_espera = 0;
 	int falta = 0;
 	__asm__ volatile("fninit");
 	sc(183, 9, 0, 0);                   /* (JUEGOS) sin las primeras 64 K: el puntero nulo falla */
@@ -294,9 +292,9 @@ int w32_principal(void)
 		mensaje_fatal(t);
 		sys_salir(255);
 	}
-	pe = mod_exe->base + *(u32 *)(mod_exe->base + 0x3C);
-	es_ventanas = *(u16 *)(pe + 24 + 68) == 2;
-	tam_pila = *(u32 *)(pe + 24 + 72);
+	/* (0.8.29, N2) de la copia de la cabecera que apuntó el cargador */
+	es_ventanas = mod_exe->subsistema == 2;
+	tam_pila = mod_exe->pila_reserva;
 	if (tam_pila < 0x40000)
 		tam_pila = 0x40000;
 	if (tam_pila > 0x1000000)
@@ -312,7 +310,7 @@ int w32_principal(void)
 		teb[2] = pila;
 		((u32 *)PEB_DIR)[2] = mod_exe->base;
 	}
-	hilos_prepara(TEB_DIR, *(u32 *)(pe + 24 + 72) ? *(u32 *)(pe + 24 + 72) : 0x100000);   /* (la pila de los hilos: la que pide el .EXE) */
+	hilos_prepara(TEB_DIR, mod_exe->pila_reserva ? mod_exe->pila_reserva : 0x100000);   /* (la pila de los hilos: la que pide el .EXE) */
 	prepara_tls(mod_exe);
 	entrada_exe = mod_exe->entrada;
 	traza("a la entrada: %x (pila %x, %s)", entrada_exe, pila + tam_pila, es_ventanas ? "ventanas" : "consola");

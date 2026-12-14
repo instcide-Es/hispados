@@ -2035,15 +2035,13 @@ API(u32) GetTempPathW(u32 n, WCHAR *d)
 /* la versión de Windows para la que se hizo el programa (la de su cabecera) */
 API(u32) GetProcessVersion(u32 pid)
 {
-	u32 pe;
 	if (pid && pid != sys_tarea()) {
 		pon_error(87);
 		return 0;
 	}
 	if (!mod_exe)
 		return 0x00040000;
-	pe = mod_exe->base + *(u32 *)(mod_exe->base + 0x3C);
-	return (u32)*(u16 *)(pe + 24 + 48) << 16 | *(u16 *)(pe + 24 + 50);
+	return mod_exe->ver_subsistema;     /* (0.8.29, N2: de la copia de la cabecera) */
 }
 void mensaje_fatal(const char *t);
 API(void) FatalAppExitA(u32 accion, const char *m)
