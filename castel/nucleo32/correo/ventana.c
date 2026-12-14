@@ -957,7 +957,8 @@ static void del_menu(u32 etiqueta, u32 op)
 					vista_cierra();
 					motor_cierra(ses);
 					cuenta_quita(i);
-					cuentas_guarda();
+					if (cuentas_guarda() < 0)
+						aviso("Cuentas", "No se han podido guardar las cuentas: CUENTAS.INI se queda como estaba.");
 					cuenta_abierta = -1;
 					nlista = 0;
 					if (n_cuentas)

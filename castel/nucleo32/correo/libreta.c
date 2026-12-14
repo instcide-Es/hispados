@@ -108,7 +108,13 @@ int libreta_guarda(void)
 		return -1;
 	for (i = 0; i < n_libreta; i++)
 		if (libreta[i].usado) {
-			snprintf(t, sizeof t, "%u|%s\r\n", (unsigned)libreta[i].usado, libreta[i].correo[0]);
+			int r_ = snprintf(t, sizeof t, "%u|%s\r\n", (unsigned)libreta[i].usado, libreta[i].correo[0]);
+
+			/* (AUDITORÍA 0.8.28, CO2 bis) entera o nada (la dirección cabe: 128) */
+			if (r_ < 0 || (size_t)r_ >= sizeof t) {
+				mal = 1;
+				break;
+			}
 			mal |= so_escribe(f, t, (u32)strlen(t));
 		}
 	return so_cierra(f) || mal ? -1 : 0;
