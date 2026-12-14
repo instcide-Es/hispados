@@ -190,6 +190,90 @@ static int nombre_vale(const char *s)
     for (; *s; s++) if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') || (*s >= '0' && *s <= '9') || *s == '_' || *s == '-')) return 0;
     return 1;
 }
+/* ---- [W10] la salida a la pantalla, con reintentos acotados ----
+ * «La salida» es lo que hace que se vea la pantalla de Hispa-64 por el driver: poner el modo, tomar (o cambiar) la
+ * superficie del núcleo y pintarla entera. Si falla (el driver no pone el modo, no pinta, una presentación no acaba),
+ * se vuelve a intentar con pausas que crecen; a la cuarta seguida que falla, el servicio se rinde: para el driver
+ * (StopDevice: deja la tarjeta) y le pide al núcleo que la pantalla vuelva a la del firmware (el modo seguro). Cuenta
+ * igual al arrancar (la primera salida), al volver al modo de antes tras un cambio que no sale, y si deja de pintar
+ * en marcha. Un modo pedido que el driver no admite no es un fallo de la salida (se dice que no a quien lo pidió).
+ * Una que sale bien pone la cuenta a cero. */
+#define SALIDA_INTENTOS 4
+static const unsigned salida_pausa[SALIDA_INTENTOS] = { 0, 250, 750, 1500 };   /* ms antes del intento 2.º, 3.º y 4.º */
+struct salida { int seguidos; unsigned long fallos, recuperadas; int rendida; };
+/* tras cada intento (contando primero el de ahora): 0 ha ido bien; > 0, los ms que esperar antes de otro; -1, rendirse */
+static int salida_decide(struct salida *s, int bien)
+{
+    if (s->rendida) return -1;
+    if (bien) { if (s->seguidos) s->recuperadas++; s->seguidos = 0; return 0; }
+    s->fallos++; s->seguidos++;
+    if (s->seguidos >= SALIDA_INTENTOS) { s->rendida = 1; return -1; }
+    return (int)salida_pausa[s->seguidos];
+}
+static int falla_adrede, falla_cambio;                   /* (las pruebas) «fallasalida=N», «fallacambio=N»: las N siguientes salidas fallan a propósito */
+static unsigned nucleo_an, nucleo_al;                    /* la medida de la superficie que tiene ahora el núcleo (0: aún no la ha dado) */
+static long pide_superficie(unsigned an, unsigned al, long paginas)
+{
+    long v = wd640(12, an, al, paginas, 0);
+    if (!(v < 0 && v > -4096)) { nucleo_an = an; nucleo_al = al; }
+    return v;
+}
+/* un intento: el modo, la superficie (páginas: lo que reservar la primera vez) y pintarla entera. 0 bien */
+static int salida_pon(unsigned an, unsigned al, long paginas, const uint32_t **px, const char **por)
+{
+    if (falla_adrede > 0) { falla_adrede--; *por = "un fallo a propósito (las pruebas)"; return -1; }
+    if (dx_pon_modo(an, al)) { *por = "el driver no pone el modo"; return -1; }
+    if (!*px || nucleo_an != an || nucleo_al != al) {    /* (la misma medida: no se le vuelve a pedir; el escritorio no tiene que recolocarse) */
+        long v = pide_superficie(an, al, paginas);
+        if (v < 0 && v > -4096) { *por = "el núcleo no da la pantalla"; return -1; }
+        *px = (const uint32_t *)v;
+    }
+    if (dx_pinta(*px, an, al, an * 4, 0, 0, (int)an, (int)al)) { *por = "el driver no la pinta"; return -1; }
+    return 0;
+}
+/* la salida a an x al con sus reintentos; «ya» = 1 si viene de un fallo que aún no se ha contado. 0 bien, -1 rendido */
+static int salida(struct salida *s, unsigned an, unsigned al, long paginas, const uint32_t **px, int ya, const char *por_ya)
+{
+    int d = ya ? salida_decide(s, 0) : 0;
+    if (ya) wd_di("la salida a %ux%u falla (%s): intento %d de %d", an, al, por_ya, s->seguidos, SALIDA_INTENTOS);
+    for (;;) {
+        if (d < 0) { wd_di("la salida a %ux%u: %d intentos seguidos sin poder: se deja", an, al, SALIDA_INTENTOS); return -1; }
+        if (d > 0) usleep((useconds_t)d * 1000);
+        const char *por = "";
+        int bien = !salida_pon(an, al, paginas, px, &por);
+        int antes = s->seguidos;
+        d = salida_decide(s, bien);
+        if (bien) { if (antes) wd_di("la salida a %ux%u: bien al intento %d de %d (%lu fallos y %lu recuperadas hasta ahora)", an, al, antes + 1, SALIDA_INTENTOS, s->fallos, s->recuperadas); return 0; }
+        wd_di("la salida a %ux%u falla (%s): intento %d de %d", an, al, por, s->seguidos, SALIDA_INTENTOS);
+    }
+}
+/* rendirse: el driver deja la tarjeta y la pantalla vuelve a la del firmware */
+static void salida_rendida(struct salida *s)
+{
+    wd_di("RENDIDO: la salida por el driver no va (%lu fallos): se para el driver y la pantalla vuelve al modo seguro (la del firmware)", s->fallos);
+    dx_para();
+    long r = wd640(25, 0, 0, 0, 0);
+    wd_di(r == 0 ? "la pantalla ha vuelto a la del firmware" : "el núcleo no ha vuelto a la pantalla del firmware (%ld: no la tenía el driver, o no la hay)", r);
+}
+/* las pruebas de la política (wddmd --prueba) */
+static int sa_prueba(void)
+{
+    int mal = 0;
+#define MIRA(c, t) do { if (c) wd_di("  bien: %s", t); else { wd_di("  MAL: %s", t); mal++; } } while (0)
+    struct salida s; memset(&s, 0, sizeof s);
+    int a = salida_decide(&s, 0), b = salida_decide(&s, 1);
+    MIRA(a == 250 && b == 0 && s.seguidos == 0 && s.recuperadas == 1, "la salida: un fallo y luego bien (espera 250 ms, se recupera y la cuenta vuelve a cero)");
+    memset(&s, 0, sizeof s);
+    int r[4]; for (int i = 0; i < 4; i++) r[i] = salida_decide(&s, 0);
+    MIRA(r[0] == 250 && r[1] == 750 && r[2] == 1500 && r[3] == -1 && s.rendida && salida_decide(&s, 1) == -1,
+         "la salida: cuatro fallos seguidos (pausas de 250, 750 y 1500 ms; 2,5 s en total) y se rinde; rendida, no vuelve");
+    memset(&s, 0, sizeof s);
+    salida_decide(&s, 0); salida_decide(&s, 0); salida_decide(&s, 1); int c = salida_decide(&s, 0);
+    MIRA(c == 250 && s.seguidos == 1 && s.fallos == 3, "la salida: lo que cuenta son los fallos SEGUIDOS (dos, uno bien, y otro: empieza de nuevo)");
+#undef MIRA
+    return mal;
+}
+
 static void *hilo_guarda(void *x)
 {
     for (;;) { sleep(2); wd_guarda(); }
@@ -198,7 +282,7 @@ static void *hilo_guarda(void *x)
 static int servicio(const char *modo_)
 {
     char modo[256] = "", nombre[16] = "", sys[64], inf[64], may[16];
-    unsigned an = 0, al = 0; int prueba = 0, mira_jaula = 0, en_seco = 0, prueba_acpi = 0, prueba_hilos = 0, sigue = 0; unsigned sigue_s = 0;
+    unsigned an = 0, al = 0; int progreso = 0, prueba = 0, mira_jaula = 0, en_seco = 0, prueba_acpi = 0, prueba_hilos = 0, sigue = 0; unsigned sigue_s = 0;
     if (modo_ && *modo_) snprintf(modo, sizeof modo, "%s", modo_);
     else {
         FILE *f = fopen("/WDDM.CFG", "r");
@@ -218,6 +302,9 @@ static int servicio(const char *modo_)
         else if (!strncmp(p, "sigue", 5)) { sigue = 1; sigue_s = p[5] == '=' ? (unsigned)atoi(p + 6) : 0; }   /* [W3] el driver completo se queda en marcha: N segundos, o hasta que se apague el equipo */
         else if (!strcmp(p, "hilos")) prueba_hilos = 1;    /* (las pruebas) con el driver ya en marcha, dónde está cada hilo (lo que se dice si un paso no acaba) */
         else if (!strcmp(p, "acpi")) prueba_acpi = 1;      /* (las pruebas) los pedidos de ACPI que haría un driver de portátil */
+        else if (!strncmp(p, "fallasalida=", 12)) falla_adrede = atoi(p + 12);   /* [W10] (las pruebas) las N primeras salidas fallan a propósito */
+        else if (!strncmp(p, "fallacambio=", 12)) falla_cambio = atoi(p + 12);   /* [W10] (las pruebas) al primer cambio de modo, las N salidas siguientes fallan */
+        else if (!strcmp(p, "progreso")) progreso = 1;     /* [W10] (las pruebas) al driver «solo pantalla» de Red Hat: que avise al acabar cada presentación */
         else if (strchr(p, 'x')) sscanf(p, "%ux%u", &an, &al);
     }
     wd_di("WDDMD de Hispa-64: el servicio de los drivers de gráficos del fabricante (los de Windows)");
@@ -285,6 +372,7 @@ static int servicio(const char *modo_)
     wd_tarjeta(may, con_inf ? inf : NULL, (unsigned)bdf >> 8, (unsigned)bdf & 0xFF);
     nt_acpi_aparato();
     if (prueba_acpi) nt_acpi_prueba();
+    if (progreso) { nt_registro_pon("UsePresentProgress", 1); wd_di("se le pide al driver que avise al acabar cada presentación (UsePresentProgress = 1)"); }
 
 arranca:
     im_plazo = &im; pe_im = &im; vigia_s = 150; nt_hilo_clase("el del arranque (el que llama al driver: DriverEntry, AddDevice, StartDevice, StopDevice)"); pthread_t hp; pthread_create(&hp, NULL, hilo_plazo, NULL);
@@ -327,13 +415,15 @@ arranca:
     if (!an) { an = maq->pantalla_an; al = maq->pantalla_al; }
     int esta = 0; for (int i = 0; i < np; i++) esta |= pares[i * 2] == an && pares[i * 2 + 1] == al;
     if (!esta) { wd_di("el modo %ux%u no lo ofrece el driver: se pone 1024x768", an, al); an = 1024; al = 768; }
-    if (dx_pon_modo(an, al)) { snprintf(dx_resumen, sizeof dx_resumen, "el driver no ha puesto el modo %ux%u", an, al); goto mal; }
     char nom[96]; snprintf(nom, sizeof nom, "%s: %s", im.nombre, dx_resumen);
     wd640(16, (long)pares, np, (long)nom, 0);
-    long v = wd640(12, an, al, (long)((mayor + 4095) >> 12), 0);
-    if (v < 0 && v > -4096) { snprintf(dx_resumen, sizeof dx_resumen, "el núcleo no da la pantalla (%ld)", v); goto mal; }
-    const uint32_t *px = (const uint32_t *)v;
-    dx_pinta(px, an, al, an * 4, 0, 0, (int)an, (int)al);
+    /* [W10] la primera salida, con sus reintentos (antes: si fallaba una vez, el servicio se acababa) */
+    struct salida sal; memset(&sal, 0, sizeof sal);
+    const uint32_t *px = NULL; long paginas = (long)((mayor + 4095) >> 12);
+    if (salida(&sal, an, al, paginas, &px, 0, NULL)) {
+        snprintf(dx_resumen, sizeof dx_resumen, "la primera salida a %ux%u no va (%d intentos)", an, al, SALIDA_INTENTOS);
+        salida_rendida(&sal); goto mal;
+    }
     wd_di("RESUMEN: %s: %s; modo %ux%u puesto; la pantalla de Hispa-64 sale por el driver", im.nombre, dx_resumen, an, al);
     wd_di("LISTO %u %u", an, al);
     {   /* [W3] el estado, para quien lo pida (el programa GPU): el driver, el modo y lo que el driver cuente de la tarjeta */
@@ -341,11 +431,13 @@ arranca:
         snprintf(todo, sizeof todo, "%s: la pantalla sale por el driver de Windows, a %ux%u; %s%s%s", im.nombre, an, al, linea, linea[0] ? "; " : "", dx_interrupciones());
         if (maq->estado) maq->estado(todo);
         wd_di("%s", dx_interrupciones());
+        wd_di("%s", dx_vallas());
     }
     wd_guarda();
     wd640(19, 0, 0, 0, 0);
     if (prueba) {                                        /* las pruebas: un momento con la imagen, y fuera */
         for (int i = 0; i < 20; i++) { usleep(100000); dx_pinta(px, an, al, an * 4, 0, 0, (int)an, (int)al); }
+        wd_di("%s", dx_vallas());
         dx_para(); wd_guarda(); return 0;
     }
     unsigned long pintadas = 0, cambios = 0;
@@ -353,34 +445,52 @@ arranca:
         struct sigaction a; memset(&a, 0, sizeof a); a.sa_handler = pide_parar; sigaction(SIGTERM, &a, NULL);
     }
     for (;;) {
-        if (dx_pide_parar) { wd_di("se ha pedido parar (el equipo se apaga): se para el driver"); dx_para(); wd_di("PARADO BIEN"); wd_guarda(); return 0; }
+        if (dx_pide_parar) { wd_di("se ha pedido parar (el equipo se apaga): se para el driver"); wd_di("%s", dx_vallas()); dx_para(); wd_di("PARADO BIEN"); wd_guarda(); return 0; }
         uint32_t e[6] = { 0 };
         long q = wd640(13, (long)e, 500000000L, 0, 0);
         if (q < 0) { usleep(20000); continue; }
         if (q & 2) {                                     /* piden otro modo */
-            unsigned na = e[4], nl = e[5]; long res = -22;
-            if (!dx_pon_modo(na, nl)) {
-                long v2 = wd640(12, na, nl, 0, 0);
-                if (v2 < 0 && v2 > -4096) { res = v2; dx_pon_modo(an, al); }
-                else { px = (const uint32_t *)v2; an = na; al = nl; res = 0; cambios++; }
-            } else dx_pon_modo(an, al);
-            dx_pinta(px, an, al, an * 4, 0, 0, (int)an, (int)al);
-            wd640(14, res, 0, 0, 0);
+            unsigned na = e[4], nl = e[5]; long res = -22; const char *por = "";
+            if (falla_cambio > 0) { falla_adrede = falla_cambio; falla_cambio = 0; }   /* (las pruebas) */
+            /* el pedido, una vez: si el driver no lo admite, no es un fallo de la salida (se dice que no) */
+            if (falla_adrede > 0) { falla_adrede--; por = "un fallo a propósito (las pruebas)"; }
+            else if (dx_pon_modo(na, nl)) por = "el driver no pone ese modo";
+            else {
+                long v2 = pide_superficie(na, nl, 0);
+                if (v2 < 0 && v2 > -4096) { res = v2; por = "el núcleo no da la pantalla con esa medida"; }
+                else if (dx_pinta((const uint32_t *)v2, na, nl, na * 4, 0, 0, (int)na, (int)nl)) por = "el driver no la pinta";
+                else { px = (const uint32_t *)v2; an = na; al = nl; res = 0; cambios++; salida_decide(&sal, 1); }
+            }
+            /* si no: al modo de antes, que ES la salida (con sus reintentos; un pedido que el driver ha aceptado y
+             * luego no pinta ya cuenta como fallo de la salida) */
+            int rendido = 0;
+            if (res) {
+                wd_di("cambio de modo a %ux%u: no se ha podido (%s): se vuelve a %ux%u", na, nl, por, an, al);
+                int ya = strcmp(por, "el driver no pone ese modo") != 0;
+                rendido = salida(&sal, an, al, 0, &px, ya, por) != 0;
+            }
+            wd640(14, rendido ? -19 : res, 0, 0, 0);
+            if (rendido) { snprintf(dx_resumen, sizeof dx_resumen, "tras un cambio de modo, la salida no va"); salida_rendida(&sal); goto rendido_; }
             wd_di("cambio de modo a %ux%u: %s (ahora %ux%u; %lu cambios, %lu trozos pintados)", na, nl, res ? "NO se ha podido" : "hecho", an, al, cambios, pintadas);
             continue;
         }
-        if (q & 4) {                                     /* la consola: todo, diez veces por segundo */
-            dx_pinta(px, an, al, an * 4, 0, 0, (int)an, (int)al);
-            usleep(100000);
-            continue;
-        }
-        if (q & 1) {
-            int x0 = (int)e[0], y0 = (int)e[1], x1 = (int)e[2], y1 = (int)e[3];
+        int x0 = 0, y0 = 0, x1 = (int)an, y1 = (int)al;
+        if (q & 4) usleep(100000);                       /* la consola: todo, diez veces por segundo */
+        else if (q & 1) {
+            x0 = (int)e[0]; y0 = (int)e[1]; x1 = (int)e[2]; y1 = (int)e[3];
             if (x1 > (int)an) x1 = (int)an;
             if (y1 > (int)al) y1 = (int)al;
-            if (x0 < x1 && y0 < y1) { dx_pinta(px, an, al, an * 4, x0, y0, x1, y1); pintadas++; }
-        }
+        } else continue;
+        if (x0 >= x1 || y0 >= y1) continue;
+        if (!dx_pinta(px, an, al, an * 4, x0, y0, x1, y1)) { pintadas++; if (sal.seguidos) salida_decide(&sal, 1); continue; }
+        /* [W10] deja de pintar en marcha: la salida otra vez, con sus reintentos */
+        if (salida(&sal, an, al, 0, &px, 1, "el driver no pinta")) { snprintf(dx_resumen, sizeof dx_resumen, "en marcha, la salida dejó de ir"); salida_rendida(&sal); goto rendido_; }
     }
+rendido_:
+    wd_di("RESUMEN: %s: se ha rendido: %s; %s", sys, dx_resumen, dx_vallas());
+    wd_di("MAL");
+    wd_guarda();
+    return 1;
 mal:
     wd_di("RESUMEN: %s: NO ha ido: %s", sys, dx_resumen[0] ? dx_resumen : pe_error);
     wd_di("MAL");
@@ -411,7 +521,7 @@ int main(int argc, char **argv)
     }
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--servicio")) return servicio(i + 1 < argc ? argv[i + 1] : NULL);
-        else if (!strcmp(argv[i], "--prueba")) { nt_inicia(); int r = nt_prueba(); r += dx_prueba(); wd_di("RESULTADO de --prueba: %s", r ? "MAL" : "bien"); return r != 0; }
+        else if (!strcmp(argv[i], "--prueba")) { nt_inicia(); int r = nt_prueba(); r += es_prueba(); r += dx_prueba(); r += sa_prueba(); wd_di("RESULTADO de --prueba: %s", r ? "MAL" : "bien"); return r != 0; }
         else if (!strcmp(argv[i], "--mira")) mira = 1;
         else if (!strcmp(argv[i], "--mira=todo")) mira = 2;
         else if (!strcmp(argv[i], "--espera")) espera = 1;

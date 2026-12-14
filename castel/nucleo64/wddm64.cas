@@ -75,6 +75,9 @@ módulo Wddm64
     público variable wd_ancho, wd_alto: nat32   ; el modo puesto por el driver (0: no tiene la pantalla)
     variable gop_fís: nat64                     ; la pantalla del firmware, como estaba al arrancar
     variable gop_an, gop_al, gop_salto: nat32
+    variable gop_v: nat64                       ; [W10] dónde la ve el núcleo (para volver a ella: el modo seguro)
+    variable gop_oct: nat32                     ; [W10] octetos por punto
+    público variable wd_vueltas: nat64          ; [W10] las veces que la pantalla ha vuelto a la del firmware
     variable modos: arreglo [128] de nat32      ; los que ofrece el driver (ancho, alto)
     variable n_modos: nat32
     variable nombre: arreglo [96] de byte       ; el driver y el monitor, para Ajustes
@@ -113,8 +116,8 @@ módulo Wddm64
         si tomado <> NADA entonces
             pon_conf(tomado, 4, (conf(tomado, 4) yb 0xFFFB) ob (orden_antes yb 4))
             escribir("WDDM: el servicio (", wd_pid, ") ", por, ": la tarjeta, sin «bus master»")
-            si wd_ancho <> 0 entonces escribir("; la pantalla se queda como está (nadie la manda ya al driver)") fin
             escribir("\n")
+            vuelve_firmware("el servicio ya no está")
             int_quita()
             tomado := NADA
         fin
@@ -129,6 +132,12 @@ módulo Wddm64
 
     función mira_wd()
         si wd_pid <> 0 y no pid_vivo(wd_pid) entonces suelta_wd("ha acabado") fin
+    fin
+
+    ; [W10] (Procesos, al acabar un proceso) si era el servicio, se le suelta
+    ; en ese momento (y la pantalla vuelve a la del firmware si la tenía)
+    público función acaba_wd(pid: nat64, nada: nat64)
+        si wd_pid <> 0 y pid = wd_pid entonces suelta_wd("ha acabado") fin
     fin
 
     función vale(i: nat32): bool
@@ -166,7 +175,8 @@ módulo Wddm64
     ; mensajes como mucho; 0: quitarlas) -> modo << 8 | cuántos (modo 1 MSI,
     ; 2 MSI-X; 0: no tiene, se sondea); 22 [W3] esperar una interrupción
     ; (ns) -> qué mensajes han llegado (un bit cada uno; 0: se acabó el
-    ; plazo); 23 [W3] publicar el estado (un texto).
+    ; plazo); 23 [W3] publicar el estado (un texto); 25 [W10] rendirse: la
+    ; pantalla vuelve a la del firmware (el modo seguro).
     ; De los programas, además: 24 [W3] leer ese estado (puntero a 512).
     ; De los programas: 15 el estado (puntero a 8 nat64, puntero a 128 nat32
     ; de modos, puntero a 96 octetos del nombre); 17 pedir un modo (ancho,
@@ -197,6 +207,10 @@ módulo Wddm64
             caso 21: devolver int_pon_wd(a)
             caso 22: devolver int_espera_wd(p, a)
             caso 23: devolver est_pon_wd(p, a)
+            caso 25:
+                ; [W10] el servicio se rinde: la pantalla, a la del firmware
+                si vuelve_firmware("el servicio se rinde") entonces devolver 0 fin
+                devolver ENODEV
             caso 19:
                 wd_listo := cierto
                 devolver 0
@@ -231,8 +245,32 @@ módulo Wddm64
             gop_an := ancho_puntos()
             gop_al := alto_puntos()
             gop_salto := pant_salto()
+            gop_v := pant_base()
+            gop_oct := pant_octetos()
         fin
         devolver 0
+    fin
+
+    ; [W10] el modo seguro: si la pantalla la tenía el driver, vuelve a ser la
+    ; del firmware (la de antes del servicio, con sus medidas). Lo pide el
+    ; servicio cuando se rinde (su salida falla una y otra vez), y se hace
+    ; solo si el servicio acaba o cae con la pantalla tomada (antes se
+    ; quedaba como estaba: nadie la mandaba ya a la tarjeta)
+    función vuelve_firmware(por: puntero a byte): bool
+        si wd_ancho = 0 entonces devolver falso fin
+        si gop_fís = 0 o gop_v = 0 o gop_oct <> 4 entonces
+            escribir("WDDM: ", por, ": no hay pantalla del firmware de 32 bits a la que volver\n")
+            devolver falso
+        fin
+        si no vuelve_pantalla(gop_fís, gop_v, gop_an, gop_al, gop_salto) entonces
+            escribir("WDDM: ", por, ": no se puede volver a la pantalla del firmware\n")
+            devolver falso
+        fin
+        wd_ancho := 0
+        wd_alto := 0
+        wd_vueltas := wd_vueltas + 1
+        escribir("WDDM: ", por, ": la pantalla vuelve a la del firmware (modo seguro), ", gop_an, "x", gop_al, "\n")
+        devolver cierto
     fin
 
     función lee_wd(bus: nat32, df: nat32, r: nat32): ent64
@@ -880,6 +918,7 @@ módulo Wddm64
             devolver falso
         fin
         wd_arrancado := cierto
+        al_acabar_wd := nat64(dirección(acaba_wd))
         tope := 60000000000
         si prueba entonces tope := 300000000000 fin
         t0 := ahora_ns()

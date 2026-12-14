@@ -1019,16 +1019,30 @@ módulo Disp64
     ; tiene la pantalla la pone otra vez en su memoria con las medidas nuevas:
     ; se le avisa por /dev/input/event0 con EV_PANTALLA)
     público función pon_pantalla(física: nat64, an: nat32, al: nat32): bool
+        devolver cambia_a(física, virt(física), an, al, an * 4, cierto)
+    fin
+
+    ; [W10] (Wddm64) la pantalla vuelve a ser la del firmware (el «modo
+    ; seguro»: el servicio de los drivers de gráficos se ha rendido o ha
+    ; acabado): su memoria física, donde la ve el núcleo, sus medidas y su
+    ; salto. Solo de 32 bits por punto
+    público función vuelve_pantalla(física: nat64, v: nat64, an: nat32, al: nat32, salto: nat32): bool
+        devolver cambia_a(física, v, an, al, salto, falso)
+    fin
+
+    ; la pantalla pasa a ser otra: la superficie del driver (ram: memoria
+    ; normal del núcleo) o la de la tarjeta (la del firmware)
+    función cambia_a(física: nat64, v: nat64, an: nat32, al: nat32, salto: nat32, ram: bool): bool
         variable i: nat64
         cierra_mutex(dirección(fb_mutex))
         si hay() entonces
-            si no cambia_pantalla(virt(física), an, al, an * 4) entonces
+            si no cambia_pantalla(v, an, al, salto) entonces
                 abre_mutex(dirección(fb_mutex))
                 devolver falso
             fin
         sino
             ; (el equipo arrancó sin pantalla del firmware: la del driver es la primera)
-            si no abre(virt(física), an, al, an * 4, 32, 16, 8, 0) entonces
+            si no abre(v, an, al, salto, 32, 16, 8, 0) entonces
                 abre_mutex(dirección(fb_mutex))
                 devolver falso
             fin
@@ -1043,8 +1057,8 @@ módulo Disp64
         atrás := nulo
         atrás_n := 0
         fb_física := física
-        fb_ram := cierto
-        fb_l := (nat64(an) * 4 * al + 4095) yb (nob nat64(4095))
+        fb_ram := ram
+        fb_l := (nat64(salto) * al + 4095) yb (nob nat64(4095))
         fb_pantallas := fb_pantallas + 1
         abre_mutex(dirección(fb_mutex))
         ensucia(0, 0, an, al)
