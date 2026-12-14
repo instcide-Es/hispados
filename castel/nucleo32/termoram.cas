@@ -91,8 +91,19 @@ módulo Termoram
     variable sm_ep, sm_tabla, sm_largo, sm_ep_largo: nat32
 
     ; (INFORME-DISP) lo que va poniendo ficha_equipo
+    ; (AUDITORÍA 0.8.28 de Claude 1, K-C1) ya no en la memoria del programa: la
+    ; ficha se compone UNA vez (el SMBIOS no cambia), con el cerrojo, en
+    ; fe_lista, del núcleo; cada llamada copia de ahí lo que le cabe. Antes,
+    ; fe_d, fe_n y fe_cabe apuntaban al búfer del programa y, si el reloj
+    ; cambiaba de tarea a mitad, otra tarea con un búfer más grande subía fe_n
+    ; y el 0 final caía fuera de lo comprobado (en el montón del núcleo)
     variable fe_d: puntero a byte
     variable fe_n, fe_cabe: nat32
+    constante FE_MÁX = 4096
+    variable fe_lista: arreglo [FE_MÁX] de byte
+    variable fe_largo: nat32
+    variable fe_hecha: bool
+    variable fe_cerrojo: Cerrojo
 
     ; ---- los otros procesadores ----
     variable rp_base, rp_activos, rp_motivo, rp_lapic: nat32
@@ -471,8 +482,29 @@ módulo Termoram
         fin
     fin
 
-    ; la ficha del equipo (la 226, 8) en d: los octetos puestos (sin el 0)
+    ; la ficha del equipo (la 226, 8) en d (ya comprobado para «cabe» octetos):
+    ; los octetos puestos (sin el 0). Se compone una vez en fe_lista (del
+    ; núcleo, con el cerrojo) y aquí solo se copia: lo que se escribe en d no
+    ; depende de nada que otra tarea pueda cambiar a mitad
     función ficha_equipo(d: puntero a byte, cabe: nat32): nat32
+        variable k: nat32
+        si cabe < 2 entonces devolver 0 fin
+        tomar(fe_cerrojo)
+        si no fe_hecha entonces
+            fe_largo := compone_ficha(puntero(dirección(fe_lista)), FE_MÁX)
+            fe_hecha := cierto
+        fin
+        soltar(fe_cerrojo)
+        k := fe_largo
+        si k = 0 entonces devolver 0 fin
+        si k > cabe - 1 entonces k := cabe - 1 fin
+        copiar_memoria(d, puntero(dirección(fe_lista)), k)
+        d[k] := 0
+        devolver k
+    fin
+
+    ; compone la ficha en d (del núcleo, «cabe» octetos), con el cerrojo fe_cerrojo
+    función compone_ficha(d: puntero a byte, cabe: nat32): nat32
         variable f, s: puntero a byte
         variable tope, vistas, clases, módulos, mb: nat32
         variable x: arreglo [4] de nat32

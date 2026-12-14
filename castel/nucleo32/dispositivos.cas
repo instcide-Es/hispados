@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Atapi, Cdrom, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe, Pccard
+    importar Monton, Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Atapi, Cdrom, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe, Pccard
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -86,6 +86,7 @@ módulo Dispositivos
     fin
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
+    constante SIN_MEMORIA = 0xFFFFFFFA          ; (el de usuario.cas)
     constante MAX_APUNTADOS = 64
     constante MAX_PCI = 64
 
@@ -103,6 +104,13 @@ módulo Dispositivos
     variable usb_marca: arreglo [MAX_APARATOS] de arreglo [32] de byte
 
     ; mientras se hace la lista: adónde va y cuántas van
+    ; (AUDITORÍA 0.8.28 de Claude 1, K-C2) la lista se hace SIEMPRE en un bloque
+    ; del núcleo y con cerrojo_lista: estas variables las comparten todas las
+    ; tareas, y antes «destino» era el búfer del programa (y, con b = 0, una
+    ; dirección sin mirar): si el reloj cambiaba de tarea a mitad, otra tarea
+    ; seguía escribiendo fichas donde la primera dijo
+    variable cerrojo_lista: Cerrojo
+    constante MAX_LISTA = 256
     variable destino: puntero a Dispositivo
     variable cabe, n: nat32
     variable uno: Dispositivo                   ; la que se está llenando
@@ -1407,6 +1415,24 @@ módulo Dispositivos
         devolver n
     fin
 
+    ; (K-C2) la 155: la lista entera, en un bloque del núcleo con el cerrojo;
+    ; luego (ya sin él) se copian al programa las que le caben (b, ya
+    ; comprobado para «a»; con b = 0, «a» ni se toca). Da cuántas hay
+    función lista_para(a: nat32, b: nat32): nat32
+        variable t: puntero a byte
+        variable k, m: nat32
+        t := reservar(MAX_LISTA * tamaño(Dispositivo))
+        si t = nulo entonces devolver SIN_MEMORIA fin
+        tomar(cerrojo_lista)
+        k := lista(puntero(t), MAX_LISTA)
+        soltar(cerrojo_lista)
+        m := k
+        si m > b entonces m := b fin
+        si m > 0 entonces copiar_memoria(puntero(a), t, m * tamaño(Dispositivo)) fin
+        liberar(t)
+        devolver k
+    fin
+
     ; las llamadas 155 y 156 (usuario.cas)
     ;  155  la lista: a EBX, hasta ECX fichas (Dispositivo, 320 octetos cada
     ;       una)                                    -> cuántas hay
@@ -1416,9 +1442,9 @@ módulo Dispositivos
     público función atender_dispositivos(nn: nat32, a: nat32, b: nat32, c: nat32): nat32
         variable d: Dispositivo
         si nn = 155 entonces
-            si b > 256 entonces b := 256 fin
+            si b > MAX_LISTA entonces b := MAX_LISTA fin
             si b <> 0 y no usuario_puede(actual.cr3, a, b * tamaño(Dispositivo), cierto) entonces devolver NO_VALE fin
-            devolver lista(puntero(a), b)
+            devolver lista_para(a, b)
         fin
         si actual.id <> servicio_acpi() y (Red.servicio = nulo o actual <> Red.servicio) entonces devolver NO_VALE fin
         si b = 1 entonces

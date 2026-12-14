@@ -1632,6 +1632,24 @@ mira "(LETRAS-ANILLO3) sin LETRAS.HLS: el programa no las ve, sigue con la letra
   "^letras: la tarea [0-9]*, sin LETRAS.HLS (no está): la letra del sistema$" "^letras: no están (la letra del sistema)$" "^C:.>eco sigo$" "^sigo$"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "(LETRAS-ANILLO3) sin LETRAS.HLS, ni una excepción"; else ko "(LETRAS-ANILLO3) sin LETRAS.HLS, excepciones: $(grep -m2 'excepción\|\*\*\*' $S)"; fi
 rm -f $P/d16sin.img
+# (AUDITORÍA 0.8.28 de Claude 1, K-C1 y K-C2) dos llamadas que cualquiera puede hacer
+# guardaban el búfer del programa en variables de todo el núcleo: la 226,8 (la ficha del
+# equipo) y la 155 (la lista de dispositivos). Con dos programas a la vez (y el reloj
+# cambiando de tarea a mitad), el 0 final de la ficha caía fuera de lo comprobado, en el
+# montón del núcleo («montón (revisar)»). PRUEBA «carrera»: cuatro PRUEBA.BIN golpean a la
+# vez la 226,8 (2 octetos en lo alto de la pila y 4096) y la 155 (256 fichas, y 0 fichas
+# con una dirección que no es suya) durante 15 s; luego, el montón del núcleo, revisado
+DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba carrera 1500" ":hasta 60 1 carrera: acabadas las cuatro" salir monton tareas apagar > $P/carrera.sal 2>&1
+tr -d '\r' < $P/carrera.sal > $P/carrera.txt
+S=$P/carrera.txt
+mira "(K-C1, K-C2) cuatro programas golpean a la vez la 226,8 y la 155 (cada una contesta lo suyo: la ficha cortada a lo que cabe, la lista, y con 0 fichas ni se toca la dirección)" \
+  "^golpea corto: la 226,8 con 2 octetos da 1$" "^golpea largo: la 226,8 con 4096 octetos da [1-9][0-9]*$" \
+  "^golpea lista: la 155 con 256 fichas da [1-9][0-9]*$" "^golpea cero: la 155 con 0 fichas da [1-9][0-9]*$" "^carrera: acabadas las cuatro$"
+mira "(K-A1) la 183,0 (un hilo) con la entrada fuera del segmento de Windows (0xFFFFFFF0) y la 183,2 (el despachador) en 0x80000000: no valen" \
+  "^carrera: la 183,0 con la entrada 0xFFFFFFF0 da cierto$" "^carrera: la 183,2 con 0x80000000 da cierto$"
+if grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "montón (revisar)\|el montón pierde o se estropea\|excepción" $S; then
+  ok "(K-C1, K-C2) y el montón del núcleo, después, sano (antes: «montón (revisar): la cabecera del bloque de 0xC0000010 está estropeada»)"
+else ko "(K-C1, K-C2) tras la carrera, el montón del núcleo: $(grep -m3 'montón\|excepción' $S | tr '\n' '|')"; fi
 # CLS: se mira la pantalla (lo que hay justo antes de la última orden)
 VER=1 DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes dir cls apagar > $P/cls.sal 2>&1
 if [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed -n '2p')" = '|C:\>' ] && [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed '1,2d' | grep -vc '^|$')" = 0 ]; then

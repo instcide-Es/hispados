@@ -29,6 +29,7 @@ módulo UPrueba
 
     variable args: arreglo [128] de byte
     variable modo, quién: arreglo [40] de byte
+    variable grande: arreglo [4096] de byte       ; (K-C1) el búfer de «golpea largo»
     variable trozo: arreglo [777] de byte
     variable línea: arreglo [100] de byte
     variable d: arreglo [4] de nat32
@@ -248,6 +249,73 @@ módulo UPrueba
         escribir("abierto: sigo en marcha, y acabo\n")
     fin
 
+    ; (AUDITORÍA 0.8.28 de Claude 1, K-C1 y K-C2) una llamada al núcleo, tal cual
+    función ll(n: nat32, a: nat32, b: nat32, c: nat32): nat32
+        ensamblador
+            mov eax, {n}
+            mov ebx, {a}
+            mov ecx, {b}
+            mov edx, {c}
+            int 0x80
+        fin
+    fin
+
+    ; «golpea QUÉ»: repite una llamada sin parar (hasta que lo acaben):
+    ;   corto: la 226,8 (la ficha del equipo) con 2 octetos en lo alto de la pila
+    ;   largo: la 226,8 con 4096 (si la ficha fuese de todos, sube su largo)
+    ;   lista: la 155 (la lista de dispositivos) con 256 fichas
+    ;   cero:  la 155 con 0 fichas y la dirección 0xB9000 (no es suya)
+    función golpea()
+        variable r, a: nat32
+        variable p: puntero a byte
+        si iguales(quién, "corto") entonces
+            r := ll(226, 8, 0xBFFFFFFE, 2)
+            escribir("golpea corto: la 226,8 con 2 octetos da ", r, "\n")
+            mientras cierto hacer ll(226, 8, 0xBFFFFFFE, 2) fin
+        fin
+        si iguales(quién, "largo") entonces
+            r := ll(226, 8, nat32(dirección(grande[0])), 4096)
+            escribir("golpea largo: la 226,8 con 4096 octetos da ", r, "\n")
+            mientras cierto hacer ll(226, 8, nat32(dirección(grande[0])), 4096) fin
+        fin
+        si iguales(quién, "lista") entonces
+            p := más_memoria(256 * 320)
+            a := nat32(p)
+            r := ll(155, a, 256, 0)
+            escribir("golpea lista: la 155 con 256 fichas da ", r, "\n")
+            mientras cierto hacer ll(155, a, 256, 0) fin
+        fin
+        si iguales(quién, "cero") entonces
+            r := ll(155, 0x000B9000, 0, 0)
+            escribir("golpea cero: la 155 con 0 fichas da ", r, "\n")
+            mientras cierto hacer ll(155, 0x000B9000, 0, 0) fin
+        fin
+    fin
+
+    ; «carrera N»: lanza cuatro PRUEBA.BIN que golpean a la vez la 226,8 y la
+    ; 155, los deja N tics y los acaba
+    función carrera(n: nat32)
+        variable t: arreglo [4] de nat32
+        variable v: arreglo [3] de nat32
+        variable k: nat32
+        ; (K-A1) un hilo que empezaría fuera del segmento de los programas de
+        ; Windows (0x33 llega hasta 0x7FFFFFFF), y un despachador ahí: no valen
+        v[0] := 0xFFFFFFF0
+        v[1] := 0x10000
+        v[2] := 0
+        escribir("carrera: la 183,0 con la entrada 0xFFFFFFF0 da ", ll(183, 0, nat32(dirección(v[0])), 0) = 0xFFFFFFF9, "\n")
+        escribir("carrera: la 183,2 con 0x80000000 da ", ll(183, 2, 0x80000000, 0) = 0xFFFFFFF9, "\n")
+        t[0] := lanzar("PRUEBA.BIN", "golpea corto")
+        t[1] := lanzar("PRUEBA.BIN", "golpea largo")
+        t[2] := lanzar("PRUEBA.BIN", "golpea lista")
+        t[3] := lanzar("PRUEBA.BIN", "golpea cero")
+        escribir("carrera: lanzadas ", t[0], ", ", t[1], ", ", t[2], " y ", t[3], "; ", n, " tics\n")
+        dormir(n)
+        para k desde 0 hasta 3 hacer acabar_hija(t[k]) fin
+        para k desde 0 hasta 3 hacer esperar(t[k]) fin
+        escribir("carrera: acabadas las cuatro\n")
+    fin
+
     función principal(): byte
         variable p: puntero a byte
         variable n: nat32
@@ -257,6 +325,21 @@ módulo UPrueba
         si iguales(modo, "ruido") entonces
             ruido()
             devolver 9
+        fin
+        si iguales(modo, "golpea") entonces
+            golpea()
+            devolver 0
+        fin
+        si iguales(modo, "carrera") entonces
+            n := 0
+            p := dirección(quién[0])
+            mientras p[0] >= '0' y p[0] <= '9' hacer
+                n := n * 10 + nat32(p[0] - '0')
+                p := p + 1
+            fin
+            si n = 0 entonces n := 1000 fin
+            carrera(n)
+            devolver 0
         fin
         si iguales(modo, "solo") entonces
             dormir(40)
