@@ -765,7 +765,9 @@ módulo Permisos
         si actual = nulo entonces devolver cierto fin
         si no actual.usuario o actual.admin o no Cuentas.hay_cuentas entonces devolver cierto fin
         z := mira(u, ruta, escriben, secreto, solo, sello_u, propio)
-        si (z = DE_USUARIO o z = DE_USUARIO_SELLADA) y (actual.uid = 0 o actual.uid <> escriben) entonces
+        ; (AUDITORÍA 0.8.28) lo DUDOSO («.» o «..» en la ruta), también «no»
+        ; (hoy no llega: ruta_entera los quita antes; por si acaso)
+        si z = DUDOSA o ((z = DE_USUARIO o z = DE_USUARIO_SELLADA) y (actual.uid = 0 o actual.uid <> escriben)) entonces
             denegados := denegados + 1
             imprimir2("permisos: acceso denegado a %s para lanzarlo (%s)\n", nat32(ruta), nat32(actual.nombre))
             devolver falso

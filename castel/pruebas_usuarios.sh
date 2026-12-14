@@ -583,9 +583,10 @@ printf 'nombre=Icono de Bea\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nicono=\\USU
 # «Configuracion» (sin tilde), «  ayuda » (con espacios y en minúsculas)
 printf 'nombre=Configuracion\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/SINACEN.MNU
 printf 'nombre=  ayuda \r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/AYUDA.MNU
+printf 'nombre=ConsoIa\r\nprograma=\\USUARIOS\\BEA\\HOLA.BIN\r\nescritorio=si\r\n' > $X/PARECE.MNU     # (AUDITORÍA 0.8.28) con I mayúscula
 mmd -i $X/mn.img ::USUARIOS/BEA/MENU 2> /dev/null
 mcopy -o -i $X/mn.img $X/ICONO.ICP ::USUARIOS/ANA/ICONO.ICP && mcopy -o -i $X/mn.img $X/v/HOLA.BIN ::USUARIOS/BEA/HOLA.BIN \
-  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU $X/PUNTOS1.MNU $X/PUNTOS2.MNU $X/PUNTOS3.MNU $X/SINACEN.MNU $X/AYUDA.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
+  && mcopy -o -i $X/mn.img $X/MALO.MNU $X/CONSOLA.MNU $X/BUENO.MNU $X/PUNTOS1.MNU $X/PUNTOS2.MNU $X/PUNTOS3.MNU $X/SINACEN.MNU $X/AYUDA.MNU $X/PARECE.MNU ::USUARIOS/BEA/MENU/ || ko "(auditoría 0.8.25, M1) no se han podido poner los .MNU de Bea"
 BS=(); for _ in $(seq 30); do BS+=(":tecla backspace"); done     # (Ejecutar recuerda lo de antes)
 CAPTURAS=$X ESCRIBE=1 SATA=$X/mn.img MEMORIA=128 MODULOS= ARRANQUE="escritorio esperaentrada" \
   $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 6" ":tecla right" ":escribe secretas" ":tecla ret" ":pausa 8" ":captura mn1" \
@@ -615,7 +616,8 @@ mira "(auditoría 0.8.26, M1) con «..»: el .MNU que lanza el de Ana desde la c
   "^accesos: del usuario: «Icono de Bea» (.USUARIOS.BEA.HOLA.BIN), en Programas de Windows$"
 mira "(auditoría 0.8.26) ni «Configuracion» (sin tilde) ni «  ayuda » (espacios, minúsculas): se llaman como uno del sistema" \
   "^accesos: .USUARIOS.BEA.MENU.SINACEN.MNU: se llama como uno del sistema («Configuracion»): no se pone$" \
-  "^accesos: .USUARIOS.BEA.MENU.AYUDA.MNU: se llama como uno del sistema («[ ]*ayuda[ ]*»): no se pone$"
+  "^accesos: .USUARIOS.BEA.MENU.AYUDA.MNU: se llama como uno del sistema («[ ]*ayuda[ ]*»): no se pone$" \
+  "^accesos: .USUARIOS.BEA.MENU.PARECE.MNU: se llama como uno del sistema («ConsoIa»): no se pone$"
 miracap "(auditoría 0.8.26, M1) ni «Puntos de Ana» ni «Libre de Ana» en el tapiz de Bea" mn1 notexto 0 0 800 560 "Puntos de Ana" notexto 0 0 800 560 "Libre de Ana"
 if ! grep -qi '^escritorio: lanzo .*\.\.' $S && grep -qi '^permisos: acceso denegado a .usuarios.bea.\.\..ana.hola.bin para lanzarlo' $S; then
   ok "(auditoría 0.8.26, M1) Ejecutar con \\usuarios\\bea\\..\\ana\\hola.bin: acceso denegado, no se lanza"

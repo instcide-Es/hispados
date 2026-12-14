@@ -170,9 +170,9 @@ S=$X/q.sal                      # (probar.sh ya lo da en UTF-8)
 # copias de 2 K en la pila y los 512 de los argumentos de atender). Su marca de
 # agua (lo que el núcleo dice al acabar ORDENES) y el centinela del fondo
 p=$(tr -d '\r' < $S | sed -n 's/^tareas: pila del núcleo: hasta \([0-9]*\) octetos.*/\1/p' | sort -n | tail -1)
-if ! grep -q "^\*\*\* tareas: .*pila del núcleo" $S && [ -n "$p" ] && [ "$p" -lt 6144 ]; then
+if ! grep -q "^\*\*\* tareas: .*pila del núcleo" $S && [ -n "$p" ] && [ "$p" -lt 4096 ]; then
   ok "(auditoría 0.8.26) la pila del núcleo de ORDENES tras COPY, REN y MD en exFAT y NTFS: hasta $p octetos de 8192 (la marca de agua), sin pasarse del fondo (el centinela)"
-else ko "(auditoría 0.8.26) la pila del núcleo: marca de agua «${p:-no se dice}» (menos de 6144), $(grep -c '^\*\*\* tareas' $S) avisos de desborde"; fi
+else ko "(auditoría 0.8.26) la pila del núcleo: marca de agua «${p:-no se dice}» (menos de 4096), $(grep -c '^\*\*\* tareas' $S) avisos de desborde"; fi
 mira "(auditoría 02/12/2026) exFAT: una carpeta no se mueve dentro de una suya (por su nombre corto, BUCLED~1, tampoco), y sigue donde estaba" \
   "^No puedo llamar .*x a .*bucledelargo: " "[Hh][Ii][Jj][Oo]"
 if [ $hay_ntfs = 1 ]; then

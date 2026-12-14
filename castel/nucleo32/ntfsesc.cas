@@ -1699,7 +1699,23 @@ módulo NtfsEsc
     ; la MFT crece (64 registros más, en clusters seguidos si se puede,
     ; detrás de los que tiene): se les da forma en el disco, crece su
     ; $BITMAP si hace falta y, al final, el registro 0 (y su copia)
+    ; (AUDITORÍA 0.8.28, por si acaso) la MFT creciendo: una segunda entrada
+    ; (pide_reg -> crece_mft -> rl_escribe -> nueva_ext -> pide_reg) falla. Hoy
+    ; no se llega: crece_mft pone inos[S_MFT].sin_ext y nueva_ext no da
+    ; registros de extensión a la MFT; esto, si eso cambia algún día
+    variable creciendo_mft: bool
     función crece_mft(v: nat32): bool
+        variable r: bool
+        si creciendo_mft entonces
+            fallo := cierto
+            devolver falso
+        fin
+        creciendo_mft := cierto
+        r := crece_mft_(v)
+        creciendo_mft := falso
+        devolver r
+    fin
+    función crece_mft_(v: nat32): bool
         variable s, k, off, nuevos, cl, falta, lcn, n, i, ultimo, viejos, j, bytes, sec, x, cl_bm: nat32
         variable b: puntero a byte
         si vols[v].mft_lista entonces

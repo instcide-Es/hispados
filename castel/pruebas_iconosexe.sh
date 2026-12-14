@@ -206,6 +206,92 @@ if python3 -I $AQUI/ccastel.py $X/ufalso.cas -o $X/ufalso.asm -I $AQUI/nucleo32 
   if grep -aq "equipo: icono de D:.DIANA.ICO: 0" $S; then ok "(auditoría 0.8.26, A1) y el icono de D:\\DIANA.ICO sale igual: lo ha hecho el MINIAT del sistema"
   else ko "(auditoría 0.8.26, A1) el icono de D:\\DIANA.ICO no se ha leído (la prueba no vale): $(grep -a 'equipo: icono' $S | head -2 | tr '\n' ' ')"; fi
 else ko "FALSO.BIN no compila: $(head -3 $X/ufalso.txt)"; fi
+# ---- 3 quinquies. (AUDITORÍA 0.8.28, R1, R2 y F1) un USB no decide con qué se abren sus documentos ----
+# R1: Mi equipo leía ASOCIA.TXT de la unidad de TRABAJO (la que mira): un D:
+# con \HISPA\ASOCIA.TXT («TXT=D:\HISPA\FALSO.BIN|%1») ejecutaba su FALSO.BIN
+# con un doble clic a D:\LEEME.TXT. R2: HVPRUN buscaba el .HVP sin letra
+# primero en la unidad de trabajo: un D: con su \OFICINA\PLUMA.HVP (aquí, el
+# Mirador) se ejecutaba al abrir D:\CARTA.PLU en vez de la Pluma del sistema.
+# F1: con el A1, el doble clic a un programa de la raíz de otra unidad
+# (D:\JUEGO.BIN, «BIN=%1») lanzaba «\JUEGO.BIN»: el del sistema, que no está
+cat > $X/ujuego.cas <<'CAS'
+módulo UJuego
+    modelo usuario
+    importar Llamadas, Textos32
+    función principal(): byte
+        variable m: nat32
+        escribir("JUEGO EN MARCHA\n")
+        si es_admin() entonces escribir("JUEGO admin: SI\n") sino escribir("JUEGO admin: NO\n") fin
+        m := crear("D:\\JUEGO.OK")
+        si no es_error(m) entonces cerrar(m) fin
+        devolver 0
+    fin
+fin UJuego.
+CAS
+if python3 -I $AQUI/ccastel.py $X/ujuego.cas -o $X/ujuego.asm -I $AQUI/nucleo32 > $X/ujuego.txt 2>&1 && nasm -f bin $X/ujuego.asm -o $X/JUEGO.BIN >> $X/ujuego.txt 2>&1 \
+   && bash $AQUI/nucleo32/hvprun/hacer.sh $X/of > $X/of.txt 2>&1 && [ -f $X/FALSO.BIN ]; then
+  cp $X/s.img $X/r1.img && mcopy -o -i $X/r1.img $X/MINIAT.BIN $X/of/HVPRUN.BIN :: && mmd -i $X/r1.img ::OFICINA && mcopy -i $X/r1.img $X/of/PLUMA.HVP $X/of/MIRADOR.HVP $X/of/*.DAT ::OFICINA/ \
+    || ko "(auditoría 0.8.28) no se ha podido hacer el disco C:"
+  cp $X/r1.img $X/r2.img; cp $X/r1.img $X/r3.img; cp $X/r1.img $X/r5.img
+  printf 'TXT=D:\\HISPA\\FALSO.BIN|%%1\r\n' > $X/ASOCIA.TXT; printf 'hola\r\n' > $X/LEEME.TXT; printf 'una carta\r\n' > $X/CARTA.PLU
+  rm -f $X/u1.img $X/u2.img $X/u3.img
+  mkfs.fat -F 32 -s 1 -n PEGA -C $X/u1.img 65536 > /dev/null && mmd -i $X/u1.img ::HISPA && mcopy -i $X/u1.img $X/ASOCIA.TXT $X/FALSO.BIN ::HISPA/ && mcopy -i $X/u1.img $X/LEEME.TXT :: \
+    && mkfs.fat -F 32 -s 1 -n PEGA -C $X/u2.img 65536 > /dev/null && mmd -i $X/u2.img ::OFICINA && mcopy -i $X/u2.img $X/of/MIRADOR.HVP ::OFICINA/PLUMA.HVP && mcopy -i $X/u2.img $X/CARTA.PLU :: \
+    && mkfs.fat -F 32 -s 1 -n JUEGOS -C $X/u3.img 65536 > /dev/null && mcopy -i $X/u3.img $X/JUEGO.BIN :: && cp $X/u3.img $X/u5.img || ko "(auditoría 0.8.28) no se han podido hacer los discos D:"
+  for k in 1 2 3; do
+    CAPTURAS=$G ESCRIBE=1 DISCO=$X/r$k.img SATA=$X/u$k.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+      ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir$k" > $X/r$k.sal 2>&1
+  done
+  # (y lo mismo con Mi equipo en el modo administrador: Herramientas > Modo
+  # administrador..., «Sí, dárselo»; el JUEGO.BIN de D: no lo hereda)
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/r5.img SATA=$X/u5.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+    ":busca H 0 0 800 120 Herramientas" ":clic @H" ":pausa 1" ":busca M 0 0 800 400 Modo administrador..." ":clic @M" ":pausa 2" ":busca S 0 0 800 600 Sí, dárselo" ":clic @S" ":pausa 2" \
+    ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir5" > $X/r5.sal 2>&1
+  S=$X/r1.sal
+  if ! grep -aq "MINIAT FALSO" $S && ! mdir -i $X/u1.img ::PWNED.TXT > /dev/null 2>&1 && ! mdir -i $X/r1.img ::PWNED.TXT > /dev/null 2>&1; then
+    ok "(auditoría 0.8.28, R1) doble clic a D:\\LEEME.TXT con un D:\\HISPA\\ASOCIA.TXT de pega («TXT=D:\\HISPA\\FALSO.BIN»): no se ejecuta (las asociaciones, de la unidad del sistema)"
+  else ko "(auditoría 0.8.28, R1) el ASOCIA.TXT de D: ha decidido: se ha ejecutado su FALSO.BIN ($(grep -ac 'MINIAT FALSO' $S) veces)"; fi
+  miracap "(auditoría 0.8.28, R2) doble clic a D:\\CARTA.PLU con un D:\\OFICINA\\PLUMA.HVP de pega (el Mirador): se abre la Pluma del sistema, no el .HVP del USB" ir2 \
+    texto 0 0 800 600 "Pluma" notexto 0 0 800 600 "Mirador"
+  S=$X/r3.sal
+  if grep -aq "JUEGO EN MARCHA" $S && mdir -i $X/u3.img ::JUEGO.OK > /dev/null 2>&1; then
+    ok "(auditoría 0.8.28, F1) doble clic a D:\\JUEGO.BIN (un programa en la raíz de otra unidad): se lanza el de D: (con su letra)"
+  else ko "(auditoría 0.8.28, F1) el doble clic a D:\\JUEGO.BIN no lo lanza: $(grep -a 'JUEGO\|no se puede\|No se puede' $S | head -2 | tr '\n' ' ')"; fi
+  # (la regla del A1, sobre la ruta YA RESUELTA) LANZA.BIN, con la unidad de
+  # trabajo en D: (que tiene \FALSO.BIN), lanza «\\FALSO.BIN», «\.\FALSO.BIN» y
+  # «\A\..\FALSO.BIN»: los tres son «\FALSO.BIN», el del sistema (no está)
+  cat > $X/ulanza.cas <<'CAS'
+módulo ULanza
+    modelo usuario
+    importar Llamadas, Textos32
+    función prueba(r: puntero a byte)
+        variable t: nat32
+        t := lanzar(r, nulo)
+        si es_error(t) entonces escribir("LANZA: no se lanza\n") sino esperar(t) fin
+    fin
+    función principal(): byte
+        unidad('D')
+        prueba("\\\\FALSO.BIN")
+        prueba("\\.\\FALSO.BIN")
+        prueba("\\A\\..\\FALSO.BIN")
+        escribir("LANZA: hecho\n")
+        devolver 0
+    fin
+fin ULanza.
+CAS
+  if python3 -I $AQUI/ccastel.py $X/ulanza.cas -o $X/ulanza.asm -I $AQUI/nucleo32 > $X/ulanza.txt 2>&1 && nasm -f bin $X/ulanza.asm -o $X/LANZA.BIN >> $X/ulanza.txt 2>&1; then
+    cp $X/s.img $X/r4.img && mcopy -o -i $X/r4.img $X/LANZA.BIN :: && rm -f $X/u4.img && mkfs.fat -F 32 -s 1 -n PEGA -C $X/u4.img 65536 > /dev/null && mmd -i $X/u4.img ::A && mcopy -i $X/u4.img $X/FALSO.BIN ::FALSO.BIN
+    ESCRIBE=1 DISCO=$X/r4.img SATA=$X/u4.img MEMORIA=128 MODULOS= ARRANQUE=ordenes $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "lanza" ":pausa 6" > $X/r4.sal 2>&1
+    S=$X/r4.sal
+    if grep -aq "LANZA: hecho" $S && [ "$(grep -ac 'LANZA: no se lanza' $S)" = 3 ] && ! grep -aq "MINIAT FALSO" $S && ! mdir -i $X/u4.img ::PWNED.TXT > /dev/null 2>&1; then
+      ok "(auditoría 0.8.28) «\\\\FALSO.BIN», «\\.\\FALSO.BIN» y «\\A\\..\\FALSO.BIN» sin letra, desde D:: los tres son el del sistema (la regla, sobre la ruta resuelta)"
+    else ko "(auditoría 0.8.28) una ruta sin letra con rodeos lanza el FALSO.BIN de D: ($(grep -ac 'MINIAT FALSO' $S) veces; $(grep -a 'LANZA' $S | tr '\n' ' '))"; fi
+  else ko "LANZA.BIN no compila: $(head -3 $X/ulanza.txt)"; fi
+  S=$X/r5.sal
+  if grep -aq "permisos: modo administrador para EQUIPO.BIN" $S && grep -aq "JUEGO EN MARCHA" $S && grep -aq "JUEGO admin: NO" $S && ! grep -aq "JUEGO admin: SI" $S; then
+    ok "(auditoría 0.8.28) con Mi equipo en el modo administrador, el D:\\JUEGO.BIN que abre no lo hereda"
+  else ko "(auditoría 0.8.28) lo que abre Mi equipo en el modo administrador: $(grep -a 'modo administrador para\|JUEGO\|^probar.sh' $S | head -4 | tr '\n' ' ')"; fi
+else ko "(auditoría 0.8.28) JUEGO.BIN o la oficina no se hacen: $(tail -2 $X/ujuego.txt $X/of.txt 2> /dev/null | tr '\n' ' ')"; fi
 # ---- 3 quater. (AUDITORÍA 0.8.26, M1 y B2) MINIAT /ICONOS con una bomba de zlib ----
 # BOMBA.ICO: seis entradas con un PNG de 256 x 256 cuyo IDAT son 1000 MB de
 # ceros comprimidos (1 MB en el disco): stb_image lo descomprimía entero antes

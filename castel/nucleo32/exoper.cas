@@ -973,12 +973,29 @@ módulo Exoper
         devolver existe(r, c) y no c
     fin
 
+    ; (AUDITORÍA 0.8.28, R1 ALTO) la letra de la unidad del SISTEMA (0 si no
+    ; se sabe). Antes, ASOCIA.TXT y los programas se miraban en la unidad de
+    ; TRABAJO: con Mi equipo dentro de un USB, el \ASOCIA.TXT del USB decía con
+    ; qué programa (del USB) se abría cualquier documento
+    público función letra_del_sistema(): nat32
+        variable u: Info_unidad
+        variable i: nat32
+        i := 0
+        mientras i < 32 y info_unidad(i, u) hacer
+            si u.del_sistema = 1 y u.letra <> 0 entonces devolver nat32(u.letra) fin
+            i := i + 1
+        fin
+        devolver 0
+    fin
+
     ; dónde está ASOCIA.TXT: \HISPA\ASOCIA.TXT en un sistema instalado
     ; (si está la carpeta \HISPA); si no, \ASOCIA.TXT, en la unidad del sistema
+    ; (nunca en la de trabajo; sin unidad del sistema, «?:»: no se lee nada)
     función busca_asocia()
         variable c: bool
         variable letra: nat32
-        letra := unidad(0)
+        letra := letra_del_sistema()
+        si letra = 0 entonces letra := '?' fin
         ruta_asocia[0] := byte(letra)
         ruta_asocia[1] := 0
         concatenar(ruta_asocia, ":\\HISPA")
@@ -1164,7 +1181,10 @@ módulo Exoper
             sin_letra := dirección(ruta[2])
         fin
         si iguales(programa, "%1") entonces
-            copiar_hasta(prog, sin_letra, MAX_RUTA)
+            ; (AUDITORÍA 0.8.28, F1) el programa mismo (BIN=%1, EXE=%1): con su
+            ; letra («D:\JUEGO.BIN»). Sin ella, «\JUEGO.BIN» es para el núcleo
+            ; siempre el del sistema (A1): el de la raíz de un USB no se abría
+            copiar_hasta(prog, ruta, MAX_RUTA)
         sino
             copiar_hasta(prog, programa, MAX_RUTA)
         fin

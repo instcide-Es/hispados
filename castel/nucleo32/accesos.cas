@@ -178,6 +178,10 @@ módulo Accesos
                 caso 0x87, 0x80: x := 'C'
             fin
             x := mayúscula(x)
+            ; (AUDITORÍA 0.8.28) las que se parecen, como una: «ConsoIa» (I
+            ; mayúscula), «Pape1era», «C0nsola»
+            si x = 'L' o x = '1' entonces x := 'I' fin
+            si x = '0' entonces x := 'O' fin
             si (x >= 'A' y x <= 'Z') o (x >= '0' y x <= '9') entonces
                 f[k] := x
                 k := k + 1

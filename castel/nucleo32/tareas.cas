@@ -153,7 +153,6 @@ módulo Tareas
     público variable actual: puntero a Tarea
     variable ociosa: puntero a Tarea
     variable pila_rota: nat32                   ; (AUDITORÍA 0.8.26) la tarea con el centinela pisado (0: ninguna)
-    variable pila_rota_dicha: bool
     variable pila_rota_nombre: arreglo [16] de byte
     público variable pila_máx: nat32            ; la marca de agua más honda hasta ahora (de las tareas acabadas)
     variable listas: Cola
@@ -311,16 +310,23 @@ módulo Tareas
         actual.marco := marco
         ; (AUDITORÍA 0.8.26) ¿se ha pasado del fondo de su pila del núcleo? (se
         ; dice luego, fuera del cambio de tarea: revisa_pilas)
-        si actual.pila <> nulo y pila_rota = 0 entonces
+        ; (AUDITORÍA 0.8.28) y entonces la tarea se acaba (matar: al volver de
+        ; la llamada o en el anillo 3; debajo, el montón ya está pisado) y el
+        ; centinela se vuelve a poner: se ve también el desborde siguiente
+        si actual.pila <> nulo entonces
             q := puntero(actual.pila)
             si q[0] <> CENTINELA o q[1] <> CENTINELA o q[2] <> CENTINELA o q[3] <> CENTINELA entonces
-                pila_rota := actual.id
-                i := 0
-                mientras i < 15 y actual.nombre[i] <> 0 hacer
-                    pila_rota_nombre[i] := actual.nombre[i]
-                    i := i + 1
+                si pila_rota = 0 entonces
+                    pila_rota := actual.id
+                    i := 0
+                    mientras i < 15 y actual.nombre[i] <> 0 hacer
+                        pila_rota_nombre[i] := actual.nombre[i]
+                        i := i + 1
+                    fin
+                    pila_rota_nombre[i] := 0
                 fin
-                pila_rota_nombre[i] := 0
+                actual.matar := cierto
+                para i desde 0 hasta 3 hacer q[i] := CENTINELA fin
             fin
         fin
         si actual.estado = CORRIENDO entonces
@@ -634,10 +640,14 @@ módulo Tareas
     fin
     ; lo que se ha visto en el cambio de tarea, dicho (una vez); y la marca de
     ; agua de una tarea que acaba (si es la más honda, de 512 en 512 desde 1 K)
+    ; (AUDITORÍA 0.8.28) se dice cada vez (antes, solo la primera: pila_rota
+    ; no volvía a 0) y enseguida: también al volver de cada llamada (usuario.cas)
     público función revisa_pilas()
-        si pila_rota <> 0 y no pila_rota_dicha entonces
-            pila_rota_dicha := cierto
-            imprimir2("*** tareas: la tarea %u (%s) se ha pasado del fondo de su pila del núcleo (8192 octetos)\n", pila_rota, nat32(dirección(pila_rota_nombre[0])))
+        variable k: nat32
+        si pila_rota <> 0 entonces
+            k := pila_rota
+            imprimir2("*** tareas: la tarea %u (%s) se ha pasado del fondo de su pila del núcleo (8192 octetos): se acaba\n", k, nat32(dirección(pila_rota_nombre[0])))
+            pila_rota := 0
         fin
     fin
     función mide_pila(t: puntero a Tarea)
