@@ -1,90 +1,14 @@
 /* ttf.c - la oficina de 32 bits: las TrueType sin fiarse de ellas
- * (oficina/comun/ttf.h). La comprobación viene de Hispa-PDF
- * (castel/nucleo32/pdf/fuente.c).
+ * (oficina/comun/ttf.h). La comprobación de la letra y de cada glifo es la
+ * única, la de ttf_vale.h (la misma que la de Hispa-PDF y el Navegador).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <string.h>
 #include "ttf.h"
 #include "texto.h"
 
-static u32 rd16(const u8 *d, u32 n, u32 o) { return o + 2 <= n && o + 2 > o ? (u32)d[o] << 8 | d[o + 1] : 0; }
-static u32 rd32(const u8 *d, u32 n, u32 o) { return o + 4 <= n && o + 4 > o ? (u32)d[o] << 24 | (u32)d[o + 1] << 16 | (u32)d[o + 2] << 8 | d[o + 3] : 0; }
-
-/* una tabla: su sitio y lo que mide (0 si no está o se sale) */
-static u32 tabla(const u8 *d, u32 n, const char *nombre, u32 *largo_)
-{
-	u32 nt = rd16(d, n, 4), i;
-
-	*largo_ = 0;
-	if (12 + 16 * nt > n)
-		return 0;
-	for (i = 0; i < nt; i++) {
-		u32 r = 12 + 16 * i, off = rd32(d, n, r + 8), l = rd32(d, n, r + 12);
-
-		if (memcmp(d + r, nombre, 4) == 0) {
-			if (off > n || l > n - off)
-				return 0;
-			*largo_ = l;
-			return off;
-		}
-	}
-	return 0;
-}
-
-/* el glifo del carácter c en la subtabla cmap de «off» (formatos 0, 4, 6 y 12), mirando los límites */
-static u32 cmap_busca(const u8 *d, u32 n, u32 off, u32 c)
-{
-	u32 f;
-
-	if (!off || off >= n)
-		return 0;
-	f = rd16(d, n, off);
-	if (f == 0)
-		return c < 256 && off + 6 + c < n ? d[off + 6 + c] : 0;
-	if (f == 6) {
-		u32 primero = rd16(d, n, off + 6), cuantos = rd16(d, n, off + 8);
-
-		if (c < primero || c >= primero + cuantos)
-			return 0;
-		return rd16(d, n, off + 10 + 2 * (c - primero));
-	}
-	if (f == 4) {
-		u32 seg2 = rd16(d, n, off + 6), segs = seg2 / 2, i;
-		u32 fines = off + 14, inis = fines + seg2 + 2, deltas = inis + seg2, rangos = deltas + seg2;
-
-		if (c > 0xFFFF || rangos + seg2 > n)
-			return 0;
-		for (i = 0; i < segs; i++) {
-			u32 fin_ = rd16(d, n, fines + 2 * i), ini = rd16(d, n, inis + 2 * i);
-
-			if (c > fin_)
-				continue;
-			if (c < ini)
-				return 0;
-			{
-				u32 delta = rd16(d, n, deltas + 2 * i), ro = rd16(d, n, rangos + 2 * i), g;
-
-				if (!ro)
-					return (c + delta) & 0xFFFF;
-				g = rd16(d, n, rangos + 2 * i + ro + 2 * (c - ini));
-				return g ? (g + delta) & 0xFFFF : 0;
-			}
-		}
-		return 0;
-	}
-	if (f == 12) {
-		u32 grupos = rd32(d, n, off + 12), i;
-
-		if (grupos > (n - off) / 12)
-			return 0;
-		for (i = 0; i < grupos; i++) {
-			u32 a = rd32(d, n, off + 16 + 12 * i), b = rd32(d, n, off + 20 + 12 * i), g = rd32(d, n, off + 24 + 12 * i);
-
-			if (c >= a && c <= b)
-				return g + (c - a);
-		}
-	}
-	return 0;
-}
+#define rd16 ttv_rd16
+#define rd32 ttv_rd32
+#define tabla ttv_tabla
 
 /* un nombre de la tabla «name» (de Windows en UTF-16, o de Mac en latín) */
 static void nombre_de(const u8 *d, u32 n, u32 tb, u32 ln, u32 id, char *sal, u32 cabe)
@@ -126,7 +50,7 @@ static void nombre_de(const u8 *d, u32 n, u32 tb, u32 ln, u32 id, char *sal, u32
 
 int ttf_abre(ttf *t, const u8 *d, u32 n)
 {
-	u32 l, head, hhea, hmtx, maxp, loca, glyf, cmap, lh, lx, ll, lg, lm, lc, nl, ng, i, nt, os2, lo, nm, lnm;
+	u32 head, hhea, ng, i, os2, lo, nm, lnm;
 
 	memset(t, 0, sizeof *t);
 	if (n < 12)
@@ -143,82 +67,21 @@ int ttf_abre(ttf *t, const u8 *d, u32 n)
 	}
 	if (rd32(d, n, 0) != 0x00010000u && rd32(d, n, 0) != 0x74727565u)
 		return 0;	/* (las OpenType con CFF, no) */
-	nt = rd16(d, n, 4);
-	if (nt == 0 || 12 + 16 * nt > n)
+	/* las tablas, loca y la cabecera de cmap: la comprobación de ttf_vale.h */
+	if (!ttv_abre(&t->v, d, n))
 		return 0;
-	for (i = 0; i < nt; i++) {
-		u32 off = rd32(d, n, 12 + 16 * i + 8), largo_ = rd32(d, n, 12 + 16 * i + 12);
-
-		if (off > n || largo_ > n - off)
-			return 0;
-	}
-	head = tabla(d, n, "head", &l);
-	if (!head || l < 54)
+	head = t->v.head;
+	hhea = t->v.hhea;
+	t->cmap_uni = ttv_cmap_unicode(&t->v);
+	if (!t->cmap_uni)
 		return 0;
-	hhea = tabla(d, n, "hhea", &lh);
-	hmtx = tabla(d, n, "hmtx", &lx);
-	maxp = tabla(d, n, "maxp", &lm);
-	loca = tabla(d, n, "loca", &ll);
-	glyf = tabla(d, n, "glyf", &lg);
-	cmap = tabla(d, n, "cmap", &lc);
-	if (!hhea || lh < 36 || !hmtx || !maxp || lm < 6 || !loca || !glyf || !cmap || lc < 4)
-		return 0;
-	ng = rd16(d, n, maxp + 4);
-	nl = rd16(d, n, hhea + 34);
-	if (ng == 0 || nl == 0 || nl > ng)
-		return 0;
-	if ((u64)4 * nl + 2 * (u64)(ng - nl) > lx)
-		return 0;
-	t->loca_larga = rd16(d, n, head + 50);
-	if (t->loca_larga > 1)
-		return 0;
-	if ((u64)(ng + 1) * (t->loca_larga ? 4 : 2) > ll)
-		return 0;
-	if (4 + 8 * rd16(d, n, cmap + 2) > lc)
-		return 0;
-	{
-		u32 antes = 0;
-
-		for (i = 0; i <= ng; i++) {
-			u32 v = t->loca_larga ? rd32(d, n, loca + 4 * i) : 2 * rd16(d, n, loca + 2 * i);
-
-			if (v < antes || v > lg)
-				return 0;
-			antes = v;
-		}
-	}
-	/* la subtabla de Unicode */
-	{
-		u32 k = rd16(d, n, cmap + 2), mejor = 0, prio = 0;
-
-		for (i = 0; i < k; i++) {
-			u32 r = cmap + 4 + 8 * i, pl = rd16(d, n, r), en = rd16(d, n, r + 2), off = rd32(d, n, r + 4), p = 0;
-
-			if (off >= lc)
-				continue;
-			if (pl == 3 && en == 10)
-				p = 4;
-			else if (pl == 3 && en == 1)
-				p = 3;
-			else if (pl == 0)
-				p = 2;
-			else if (pl == 3 && en == 0)
-				p = 1;
-			if (p > prio) {
-				prio = p;
-				mejor = cmap + off;
-			}
-		}
-		if (!mejor)
-			return 0;
-		t->cmap_uni = mejor;
-	}
 	t->d = d;
 	t->n = n;
-	t->n_glifos = ng;
-	t->loca = loca;
-	t->glyf = glyf;
-	t->glyf_n = lg;
+	t->n_glifos = t->v.n_glifos;
+	t->loca = t->v.loca;
+	t->glyf = t->v.glyf;
+	t->glyf_n = t->v.glyf_n;
+	t->loca_larga = t->v.loca_larga;
 	t->em = rd16(d, n, head + 18);
 	if (t->em < 16 || t->em > 16384)
 		return 0;
@@ -285,6 +148,7 @@ int ttf_abre(ttf *t, const u8 *d, u32 n)
 		if (c <= ' ' || c >= 0x7F || strchr("()<>[]{}/%#", c))
 			t->postscript[i] = '-';
 	}
+	ng = t->n_glifos;
 	t->ok = so_pide(ng);
 	if (!t->ok)
 		return 0;
@@ -300,100 +164,7 @@ void ttf_cierra(ttf *t)
 
 u32 ttf_glifo(const ttf *t, u32 c)
 {
-	u32 g = cmap_busca(t->d, t->n, t->cmap_uni, c);
-
-	return g < t->n_glifos ? g : 0;
-}
-
-static int glifo_bien(ttf *t, u32 g, int hondo)
-{
-	const u8 *d = t->d;
-	u32 n = t->n, a, b, p, fin;
-	int nc;
-
-	if (g >= t->n_glifos || hondo > 4)
-		return 0;
-	if (t->ok[g])
-		return t->ok[g] == 1;
-	a = t->loca_larga ? rd32(d, n, t->loca + 4 * g) : 2 * rd16(d, n, t->loca + 2 * g);
-	b = t->loca_larga ? rd32(d, n, t->loca + 4 * g + 4) : 2 * rd16(d, n, t->loca + 2 * g + 2);
-	if (a == b)
-		return 1;	/* (vacío) */
-	if (b < a || b - a < 10)
-		return 0;
-	/* (AUDITORÍA 0.8.28, T2) y dentro del ARCHIVO: rd16 da 0 fuera de él y
-	 * aquí todo parecía bien, pero stb lo lee tal cual (más allá del final) */
-	if ((u64)t->glyf + b > n)
-		return 0;
-	p = t->glyf + a;
-	fin = t->glyf + b;
-	nc = (int)(int16_t)rd16(d, n, p);
-	if (nc >= 0) {
-		u32 q = p + 10, puntos, ins, i, xs = 0, ys = 0, ultimo = 0;
-
-		if (q + 2 * (u32)nc + 2 > fin)
-			return 0;
-		for (i = 0; i < (u32)nc; i++) {
-			u32 e = rd16(d, n, q + 2 * i);
-
-			if (i && e < ultimo)
-				return 0;
-			ultimo = e;
-		}
-		puntos = nc ? ultimo + 1 : 0;
-		ins = rd16(d, n, q + 2 * (u32)nc);
-		q += 2 * (u32)nc + 2 + ins;
-		for (i = 0; i < puntos;) {
-			u32 fl, rep = 1;
-
-			if (q >= fin)
-				return 0;
-			fl = d[q++];
-			if (fl & 8) {
-				if (q >= fin)
-					return 0;
-				rep += d[q++];
-			}
-			if (i + rep > puntos)
-				rep = puntos - i;
-			xs += rep * ((fl & 2) ? 1 : (fl & 16) ? 0 : 2);
-			ys += rep * ((fl & 4) ? 1 : (fl & 32) ? 0 : 2);
-			i += rep;
-		}
-		if ((u64)q + xs + ys > fin)
-			return 0;
-		return 1;
-	} else {
-		u32 q = p + 10, fl;
-		int k = 0;
-
-		do {
-			u32 sub;
-
-			if (q + 4 > fin || ++k > 64)
-				return 0;
-			fl = rd16(d, n, q);
-			sub = rd16(d, n, q + 2);
-			/* (AUDITORÍA 0.8.28, T2) sin ARGS_ARE_XY_VALUES (2), puntos que
-			 * casan: stb no los sabe leer y no avanza por sus dos números, así
-			 * que lee lo de detrás como otro componente (un glifo cualquiera
-			 * que aquí nunca se ha comprobado, y fuera del archivo): no vale */
-			if (!(fl & 2))
-				return 0;
-			q += 4 + ((fl & 1) ? 4 : 2);
-			if (fl & 8)
-				q += 2;
-			else if (fl & 0x40)
-				q += 4;
-			else if (fl & 0x80)
-				q += 8;
-			if (q > fin)
-				return 0;
-			if (sub == g || !glifo_bien(t, sub, hondo + 1))
-				return 0;
-		} while (fl & 0x20);
-		return 1;
-	}
+	return ttv_glifo_de(&t->v, t->cmap_uni, c);
 }
 
 int ttf_glifo_vale(ttf *t, u32 g)
@@ -404,7 +175,7 @@ int ttf_glifo_vale(ttf *t, u32 g)
 		return 0;
 	if (t->ok[g])
 		return t->ok[g] == 1;
-	r = glifo_bien(t, g, 0);
+	r = ttv_glifo_vale(&t->v, g);
 	t->ok[g] = (u8)(r ? 1 : 2);
 	return r;
 }
@@ -419,25 +190,30 @@ int ttf_avance(const ttf *t, u32 g)
 }
 
 /* ---- el subconjunto ---- */
-static void marca_compuestos(const ttf *t, u8 *usa, u32 g, int hondo)
+/* el glifo g y sus componentes, marcados en «usa». (AUDITORÍA 0.8.28, T4)
+ * Solo los glifos que valen (ttf_vale.h: dentro de los topes de hondura y de
+ * componentes) y cada uno UNA vez: un glifo ya marcado tiene ya marcado
+ * todo lo suyo. Antes se volvía a bajar por cada componente hasta 64 por
+ * nivel y 5 niveles (las bombas de compuestos no acababan) */
+static void marca_compuestos(const ttf *t, u8 *usa, u32 g)
 {
 	const u8 *d = t->d;
 	u32 n = t->n, a, b, q, fl;
-	int k = 0;
 
-	if (g >= t->n_glifos || hondo > 4 || t->ok[g] == 2)
+	if (g >= t->n_glifos || (usa[g >> 3] >> (g & 7) & 1))
+		return;
+	if (t->ok[g] == 2 || (!t->ok[g] && !ttv_glifo_vale(&t->v, g)))
 		return;
 	usa[g >> 3] |= (u8)(1 << (g & 7));
-	a = t->loca_larga ? rd32(d, n, t->loca + 4 * g) : 2 * rd16(d, n, t->loca + 2 * g);
-	b = t->loca_larga ? rd32(d, n, t->loca + 4 * g + 4) : 2 * rd16(d, n, t->loca + 2 * g + 2);
+	ttv_glifo_sitio(&t->v, g, &a, &b);
 	if (b - a < 10 || (int16_t)rd16(d, n, t->glyf + a) >= 0)
 		return;
+	/* (vale: sus componentes están dentro del glifo y son menos de
+	 * TTV_COMPONENTES, y bajar por ellos acaba en TTV_HONDO niveles) */
 	q = t->glyf + a + 10;
 	do {
 		u32 sub;
 
-		if (++k > 64)
-			return;
 		fl = rd16(d, n, q);
 		sub = rd16(d, n, q + 2);
 		q += 4 + ((fl & 1) ? 4 : 2);
@@ -447,7 +223,7 @@ static void marca_compuestos(const ttf *t, u8 *usa, u32 g, int hondo)
 			q += 4;
 		else if (fl & 0x80)
 			q += 8;
-		marca_compuestos(t, usa, sub, hondo + 1);
+		marca_compuestos(t, usa, sub);
 	} while (fl & 0x20);
 }
 
@@ -483,7 +259,7 @@ u8 *ttf_subconjunto(const ttf *t, const u8 *usados, u32 *largo_)
 	memset(usa, 0, ng / 8 + 1);
 	for (i = 0; i < ng; i++)
 		if (i == 0 || (usados[i >> 3] >> (i & 7) & 1))
-			marca_compuestos(t, usa, i, 0);
+			marca_compuestos(t, usa, i);
 	usa[0] |= 1;
 	/* glyf y loca nuevos (larga: 4 octetos) */
 	lg = 0;

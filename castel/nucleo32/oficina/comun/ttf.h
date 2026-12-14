@@ -1,12 +1,13 @@
 /* ttf.h - la oficina de 32 bits: las TrueType, leídas sin fiarse de ellas
  * (las pone el usuario en su carpeta: stb_truetype no mira los límites).
- * La comprobación es la de Hispa-PDF (castel/nucleo32/pdf/fuente.c:
- * tt_valida, glifo_bien y cmap_busca); aquí también el nombre de la
- * familia y el subconjunto para meterla en un PDF.
+ * La comprobación es la única de ttf_vale.h (la misma de Hispa-PDF y del
+ * Navegador); aquí también el nombre de la familia y el subconjunto para
+ * meterla en un PDF.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifndef OFI_TTF_H
 #define OFI_TTF_H
 #include "so.h"
+#include "ttf_vale.h"
 
 typedef struct {
 	const u8 *d;
@@ -19,6 +20,7 @@ typedef struct {
 	int negrita, cursiva;	/* de OS/2 o head.macStyle */
 	int cap;		/* el alto de las mayúsculas (aprox.) */
 	u8 *ok;			/* por glifo: 0 sin mirar, 1 bien, 2 mal */
+	ttv v;			/* la letra comprobada (ttf_vale.h) */
 	char familia[64], estilo[32], postscript[64];
 } ttf;
 

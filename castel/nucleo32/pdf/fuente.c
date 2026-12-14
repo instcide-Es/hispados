@@ -754,251 +754,32 @@ static void cmaps(pfuente *f, stbtt_fontinfo *tt)
 
 /* ---- la TrueType del PDF, comprobada (viene de Internet: stb_truetype
  * se fía de lo que lee) ---- */
-static u32 rd16(const u8 *d, u32 n, u32 o) { return o + 2 <= n ? (u32)d[o] << 8 | d[o + 1] : 0; }
-static u32 rd32(const u8 *d, u32 n, u32 o) { return o + 4 <= n ? (u32)d[o] << 24 | (u32)d[o + 1] << 16 | (u32)d[o + 2] << 8 | d[o + 3] : 0; }
-
-/* una tabla: su sitio y lo que mide (0 si no está o se sale) */
-static u32 tabla(const u8 *d, u32 n, const char *nombre, u32 *largo)
-{
-	u32 nt = rd16(d, n, 4), i;
-
-	*largo = 0;
-	if (12 + 16 * nt > n)
-		return 0;
-	for (i = 0; i < nt; i++) {
-		u32 r = 12 + 16 * i, off = rd32(d, n, r + 8), l = rd32(d, n, r + 12);
-
-		if (memcmp(d + r, nombre, 4) == 0) {
-			if (off > n || l > n - off)
-				return 0;
-			*largo = l;
-			return off;
-		}
-	}
-	return 0;
-}
-
-static int tt_valida(pfuente *f, const u8 *d, u32 n)
-{
-	u32 l, head, hhea, hmtx, maxp, loca, glyf, cmap, lh, lx, ll, lg, lm, lc, nl, ng, i, nt;
-
-	if (n < 12)
-		return 0;
-	nt = rd16(d, n, 4);
-	if (nt == 0 || 12 + 16 * nt > n)
-		return 0;
-	for (i = 0; i < nt; i++) {
-		u32 off = rd32(d, n, 12 + 16 * i + 8), largo = rd32(d, n, 12 + 16 * i + 12);
-
-		if (off > n || largo > n - off)
-			return 0;
-	}
-	head = tabla(d, n, "head", &l);
-	if (!head || l < 54)
-		return 0;
-	hhea = tabla(d, n, "hhea", &lh);
-	hmtx = tabla(d, n, "hmtx", &lx);
-	maxp = tabla(d, n, "maxp", &lm);
-	loca = tabla(d, n, "loca", &ll);
-	glyf = tabla(d, n, "glyf", &lg);
-	cmap = tabla(d, n, "cmap", &lc);
-	if (!hhea || lh < 36 || !hmtx || !maxp || lm < 6 || !loca || !glyf || !cmap || lc < 4)
-		return 0;
-	ng = rd16(d, n, maxp + 4);
-	nl = rd16(d, n, hhea + 34);
-	if (ng == 0 || nl == 0 || nl > ng)
-		return 0;
-	if ((u64)4 * nl + 2 * (u64)(ng - nl) > lx)
-		return 0;
-	f->loca_larga = rd16(d, n, head + 50);
-	if (f->loca_larga > 1)
-		return 0;
-	if ((u64)(ng + 1) * (f->loca_larga ? 4 : 2) > ll)
-		return 0;
-	if (4 + 8 * rd16(d, n, cmap + 2) > lc)
-		return 0;
-	/* loca: en orden y dentro de glyf */
-	{
-		u32 antes = 0;
-
-		for (i = 0; i <= ng; i++) {
-			u32 v = f->loca_larga ? rd32(d, n, loca + 4 * i) : 2 * rd16(d, n, loca + 2 * i);
-
-			if (v < antes || v > lg)
-				return 0;
-			antes = v;
-		}
-	}
-	f->tt_d = d;
-	f->tt_n = n;
-	f->n_glifos = ng;
-	f->loca = loca;
-	f->glyf = glyf;
-	f->glyf_n = lg;
-	return 1;
-}
-
-static int glifo_bien(pfuente *f, u32 g, int hondo)
-{
-	const u8 *d = f->tt_d;
-	u32 n = f->tt_n, a, b, p, fin;
-	int nc;
-
-	if (g >= f->n_glifos || hondo > 4)
-		return 0;
-	if (f->glifo_ok && f->glifo_ok[g])
-		return f->glifo_ok[g] == 1;
-	a = f->loca_larga ? rd32(d, n, f->loca + 4 * g) : 2 * rd16(d, n, f->loca + 2 * g);
-	b = f->loca_larga ? rd32(d, n, f->loca + 4 * g + 4) : 2 * rd16(d, n, f->loca + 2 * g + 2);
-	if (a == b)
-		return 1;	/* (vacío) */
-	if (b - a < 10)
-		return 0;
-	p = f->glyf + a;
-	fin = f->glyf + b;
-	nc = (int)(int16_t)rd16(d, n, p);
-	if (nc >= 0) {
-		u32 q = p + 10, puntos, ins, i, xs = 0, ys = 0, ultimo = 0;
-
-		if (q + 2 * (u32)nc + 2 > fin)
-			return 0;
-		for (i = 0; i < (u32)nc; i++) {
-			u32 e = rd16(d, n, q + 2 * i);
-
-			if (i && e < ultimo)
-				return 0;
-			ultimo = e;
-		}
-		puntos = nc ? ultimo + 1 : 0;
-		ins = rd16(d, n, q + 2 * (u32)nc);
-		q += 2 * (u32)nc + 2 + ins;
-		/* las banderas (con sus repeticiones) y lo que miden las x y las y */
-		for (i = 0; i < puntos;) {
-			u32 fl, rep = 1;
-
-			if (q >= fin)
-				return 0;
-			fl = d[q++];
-			if (fl & 8) {
-				if (q >= fin)
-					return 0;
-				rep += d[q++];
-			}
-			if (i + rep > puntos)
-				rep = puntos - i;	/* (stb para en los puntos) */
-			xs += rep * ((fl & 2) ? 1 : (fl & 16) ? 0 : 2);
-			ys += rep * ((fl & 4) ? 1 : (fl & 32) ? 0 : 2);
-			i += rep;
-		}
-		if ((u64)q + xs + ys > fin)
-			return 0;
-		return 1;
-	} else {
-		u32 q = p + 10, fl;
-		int k = 0;
-
-		do {
-			u32 sub;
-
-			if (q + 4 > fin || ++k > 64)
-				return 0;
-			fl = rd16(d, n, q);
-			sub = rd16(d, n, q + 2);
-			q += 4 + ((fl & 1) ? 4 : 2);
-			if (fl & 8)
-				q += 2;
-			else if (fl & 0x40)
-				q += 4;
-			else if (fl & 0x80)
-				q += 8;
-			if (q > fin)
-				return 0;
-			if (sub == g || !glifo_bien(f, sub, hondo + 1))
-				return 0;
-		} while (fl & 0x20);
-		return 1;
-	}
-}
-
+/* (AUDITORÍA 0.8.28, T2) la comprobación de la letra y de cada glifo es la
+ * ÚNICA de oficina/comun/ttf_vale.h: aquí había una copia de la de la
+ * oficina, y el arreglo de T2 de la 0.8.28 se quedó en la otra */
 static int glifo_vale(pdoc *d, pfuente *f, u32 g)
 {
 	int r;
 
-	if (!f->tt_d)
+	if (!f->vale.d)
 		return 1;	/* (las DejaVu) */
-	if (g >= f->n_glifos)
+	if (g >= f->vale.n_glifos)
 		return 0;
 	if (!f->glifo_ok) {
-		f->glifo_ok = ar_pide(d, f->n_glifos);
+		f->glifo_ok = ar_pide(d, f->vale.n_glifos);
 	}
 	if (f->glifo_ok[g])
 		return f->glifo_ok[g] == 1;
-	r = glifo_bien(f, g, 0);
+	r = ttv_glifo_vale(&f->vale, g);
 	f->glifo_ok[g] = (u8)(r ? 1 : 2);
 	return r;
 }
 
-/* el glifo del carácter c en la subtabla cmap de «off» (formatos 0, 4, 6 y 12), mirando los límites */
-static int cmap_busca(const u8 *d, u32 n, u32 off, u32 c)
-{
-	u32 fmt = rd16(d, n, off);
-
-	if (!off || off >= n)
-		return 0;
-	if (fmt == 0) {
-		return c < 256 && off + 6 + c < n ? d[off + 6 + c] : 0;
-	}
-	if (fmt == 6) {
-		u32 primero = rd16(d, n, off + 6), cuantos = rd16(d, n, off + 8);
-
-		if (c < primero || c >= primero + cuantos)
-			return 0;
-		return (int)rd16(d, n, off + 10 + 2 * (c - primero));
-	}
-	if (fmt == 4) {
-		u32 seg2 = rd16(d, n, off + 6), segs = seg2 / 2, i;
-		u32 fines = off + 14, inis = fines + seg2 + 2, deltas = inis + seg2, rangos = deltas + seg2;
-
-		if (c > 0xFFFF || rangos + seg2 > n)
-			return 0;
-		for (i = 0; i < segs; i++) {
-			u32 fin_ = rd16(d, n, fines + 2 * i), ini = rd16(d, n, inis + 2 * i);
-
-			if (c > fin_)
-				continue;
-			if (c < ini)
-				return 0;
-			{
-				u32 delta = rd16(d, n, deltas + 2 * i), ro = rd16(d, n, rangos + 2 * i), g;
-
-				if (!ro)
-					return (int)((c + delta) & 0xFFFF);
-				g = rd16(d, n, rangos + 2 * i + ro + 2 * (c - ini));
-				return g ? (int)((g + delta) & 0xFFFF) : 0;
-			}
-		}
-		return 0;
-	}
-	if (fmt == 12) {
-		u32 grupos = rd32(d, n, off + 12), i;
-
-		if (grupos > (n - off) / 12)
-			return 0;
-		for (i = 0; i < grupos; i++) {
-			u32 a = rd32(d, n, off + 16 + 12 * i), b = rd32(d, n, off + 20 + 12 * i), g = rd32(d, n, off + 24 + 12 * i);
-
-			if (c >= a && c <= b)
-				return (int)(g + (c - a));
-		}
-	}
-	return 0;
-}
-
 static int glifo_con(pfuente *f, u32 tabla_, u32 c)
 {
-	if (!tabla_ || !f->tt_d)
+	if (!tabla_ || !f->vale.d)
 		return 0;
-	return cmap_busca(f->tt_d, f->tt_n, tabla_, c);
+	return (int)ttv_cmap_busca(f->vale.d, f->vale.n, tabla_, c);
 }
 
 /* ¿la letra del PDF se puede usar? (de lo que trae: TrueType u OpenType) */
@@ -1029,8 +810,8 @@ static void programa(pdoc *d, pfuente *f, pobj *desc)
 	}
 	tt = ar_pide(d, sizeof(stbtt_fontinfo));
 	/* solo las TrueType (glyf), comprobadas; las CFF, con la DejaVu */
-	if (!tt_valida(f, datos, n) || !stbtt_InitFont(tt, datos, 0)) {
-		f->tt_d = NULL;
+	if (!ttv_abre(&f->vale, datos, n) || !stbtt_InitFont(tt, datos, 0)) {
+		f->vale.d = NULL;
 		return;
 	}
 	f->tt = tt;

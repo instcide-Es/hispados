@@ -548,7 +548,10 @@ const glifo_px *letra_dibujo(int cara, u32 glifo, int tam, int sub, int falsas)
 		stbtt_GetGlyphBitmapBoxSubpixel(&c->f, (int)glifo, esc, esc, sub / 3.0f, 0, &x0, &y0, &x1, &y1);
 	an = x1 - x0;
 	al = y1 - y0;
-	if (an < 0 || al < 0 || an > 2000 || al > 2000)
+	/* (0.8.29) ni un glifo de más de 6 em (ninguna letra de verdad pasa de 2
+	 * o 3; una .TTF a mala idea con todos sus glifos de 32767 unidades hacía
+	 * dibujar cientos de 2000 x 2000: segundos con cada tamaño) */
+	if (an < 0 || al < 0 || an > 2000 || al > 2000 || an > 6 * (tam / 4) + 16 || al > 6 * (tam / 4) + 16)
 		an = al = 0;
 	if (falsas & FALSA_NEGRITA)
 		extra = tam / 4 / 24 + 1;

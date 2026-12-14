@@ -4,6 +4,7 @@
 #ifndef HPDF_FUENTE_H
 #define HPDF_FUENTE_H
 #include "hpdf.h"
+#include "../oficina/comun/ttf_vale.h"
 
 typedef struct {
 	u32 desde, hasta;	/* los códigos */
@@ -31,8 +32,7 @@ typedef struct pfuente {
 	int simbolica;
 	u32 cmap30, cmap31, cmap10;
 	/* (la comprobación de la TrueType del PDF: stb_truetype no mira los límites) */
-	const u8 *tt_d;
-	u32 tt_n, n_glifos, loca, glyf, glyf_n, loca_larga;
+	ttv vale;		/* (la de ttf_vale.h, la misma que la de la oficina; .d NULL: sin comprobar) */
 	u8 *glifo_ok;		/* 0 sin mirar, 1 bien, 2 mal */
 	u16 *cid_gid;
 	u32 n_cid_gid;
