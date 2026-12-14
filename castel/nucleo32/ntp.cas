@@ -92,14 +92,25 @@ módulo Ntp
 
     ; lee un archivo pequeño de la carpeta del sistema (o de la raíz) a «llega_ini»
     variable llega_ini: arreglo [1100] de byte
+    ; (0.8.29, S3 de Claude 1) con la letra de la unidad del SISTEMA (la 43):
+    ; sin letra eran los de la unidad de trabajo, y PANEL.INI (los servidores
+    ; de hora) y TLS.HOR (el día mínimo creíble) los usan HORARED y el Panel
+    ; con su sello para poner el reloj. (El núcleo ya resuelve \HISPA\ en el
+    ; sistema: cambio (3); esto es la segunda defensa, y la raíz)
     función lee_del_sistema(nombre: puntero a byte, cabe: nat32): nat32
-        variable m, n: nat32
+        variable m, n, l: nat32
         variable ruta: arreglo [32] de byte
-        copiar(ruta, "\\HISPA\\")
+        l := letra_del_sistema()
+        si l = '?' entonces devolver 0 fin
+        ruta[0] := byte(l)
+        ruta[1] := ':'
+        ruta[2] := 0
+        concatenar(ruta, "\\HISPA\\")
         concatenar(ruta, nombre)
         m := abrir(ruta)
         si es_error(m) entonces
-            copiar(ruta, "\\")
+            ruta[2] := 0
+            concatenar(ruta, "\\")
             concatenar(ruta, nombre)
             m := abrir(ruta)
             si es_error(m) entonces devolver 0 fin
