@@ -318,33 +318,6 @@ void mezcla_canales(struct para_servicio *p)
 	}
 }
 
-u32 wav_cabecera(const u8 *d, u32 n, u32 *hz, u32 *canales, u32 *bits, u32 *largo)
-{
-	u32 k = 12, fmt = 0;
-
-	if (n < 44 || memcmp(d, "RIFF", 4) || memcmp(d + 8, "WAVE", 4))
-		return 0;
-	*hz = *canales = *bits = 0;
-	while (k + 8 <= n) {
-		u32 t = d[k + 4] | d[k + 5] << 8 | d[k + 6] << 16 | (u32)d[k + 7] << 24;
-
-		if (!memcmp(d + k, "fmt ", 4) && k + 24 <= n) {
-			fmt = d[k + 8] | d[k + 9] << 8;
-			*canales = d[k + 10] | d[k + 11] << 8;
-			*hz = d[k + 12] | d[k + 13] << 8 | d[k + 14] << 16;
-			*bits = d[k + 22] | d[k + 23] << 8;
-		} else if (!memcmp(d + k, "data", 4)) {
-			if ((fmt != 1 && fmt != 0xFFFE) || (*canales != 1 && *canales != 2) || (*bits != 8 && *bits != 16) ||
-			    *hz < 4000 || *hz > 96000)
-				return 0;
-			*largo = t;
-			return k + 8;
-		}
-		k += 8 + t + (t & 1);
-	}
-	return 0;
-}
-
 int voz_memoria(const u8 *wav, u32 n, u32 id, u32 dueno, int lados, int volumen)
 {
 	u32 hz, can, bits, largo, ini = wav_cabecera(wav, n, &hz, &can, &bits, &largo);
