@@ -60,6 +60,12 @@ módulo Unidades
     variable bases_vuelta: arreglo [5] de nat32         ; dónde empezaba cada una (su letra va con su sitio)
     variable n_vuelta: nat32
     variable sistema_ido: bool                  ; la unidad del sistema se ha desenchufado
+    ; (0.8.29, pega de la COMPROBACIÓN 0.8.28 de Claude 1) la firma del volumen
+    ; del sistema (su número de serie y sus sectores): si se va, solo vuelve a
+    ; ser la del sistema ESE volumen (antes, cualquier memoria con un
+    ; \ORDENES.BIN pasaba a serlo, y sus \HISPA\*.BIN tenían el sello)
+    variable firma_serie, firma_total: nat32
+    variable con_firma: bool
     público variable cambios: nat32             ; sube cada vez que aparece o desaparece una unidad
 
     ; la unidad que lleva esa letra (en mayúscula o minúscula), o NINGUNA
@@ -274,6 +280,17 @@ módulo Unidades
     público función elige_sistema(pedida: nat32)
         variable u, letra: nat32
         del_sistema := NINGUNA
+        ; (0.8.29) la del sistema se ha ido: solo ella (la misma firma) o M:
+        si sistema_ido y con_firma entonces
+            para letra desde 'A' hasta 'Z' hacer
+                u := por_letra(letra)
+                si u <> NINGUNA y del_sistema = NINGUNA entonces
+                    si tiene_sistema(u) y es_la_firma(u) entonces del_sistema := u fin
+                fin
+            fin
+            si del_sistema = NINGUNA entonces del_sistema := por_letra('M') fin
+            devolver
+        fin
         si pedida <> 0 entonces
             u := por_letra(pedida)
             si u <> NINGUNA entonces
@@ -294,6 +311,41 @@ módulo Unidades
                 si unidades[u].hay y del_sistema = NINGUNA entonces del_sistema := u fin
             fin
         fin
+        apunta_firma()
+    fin
+
+    ; (0.8.29) la firma de un volumen FAT: el número de serie de su sector de
+    ; arranque (0x43 en FAT32, 0x27 en FAT12 y 16) y sus sectores. Falso si no
+    ; es un volumen FAT de un disco o no se lee
+    función firma_de(u: nat32, ref serie: nat32, ref total_: nat32): bool
+        variable b: arreglo [512] de byte
+        variable k: nat32
+        si u >= MAX_UNIDADES - 1 o no unidades[u].hay o unidades[u].clase <> U_FAT entonces devolver falso fin
+        si volúmenes[u].ext <> 0 o volúmenes[u].iso entonces devolver falso fin
+        si no leer_sectores(unidades[u].disco, volúmenes[u].base, 1, dirección(b[0])) entonces devolver falso fin
+        k := 0x27
+        si volúmenes[u].clase = 32 entonces k := 0x43 fin
+        serie := nat32(b[k]) ob (nat32(b[k + 1]) << 8) ob (nat32(b[k + 2]) << 16) ob (nat32(b[k + 3]) << 24)
+        total_ := volúmenes[u].total
+        devolver cierto
+    fin
+
+    ; apunta la firma de la unidad del sistema (si es un volumen FAT)
+    función apunta_firma()
+        variable sr, tt: nat32
+        si del_sistema = NINGUNA o del_sistema >= MAX_UNIDADES entonces devolver fin
+        si firma_de(del_sistema, sr, tt) entonces
+            firma_serie := sr
+            firma_total := tt
+            con_firma := cierto
+        fin
+    fin
+
+    ; ¿es la unidad u el volumen del sistema que se apuntó?
+    función es_la_firma(u: nat32): bool
+        variable sr, tt: nat32
+        si no con_firma entonces devolver cierto fin
+        devolver firma_de(u, sr, tt) y sr = firma_serie y tt = firma_total
     fin
 
     ; (BAY-TRAIL) dónde está lo aprendido de ACPI en este equipo (\SDHCI.TXT,
@@ -429,10 +481,12 @@ módulo Unidades
         si sistema_ido y por_letra('X') = NINGUNA entonces
             para u desde 0 hasta MAX_UNIDADES - 2 hacer
                 si unidades[u].hay y unidades[u].clase = U_FAT y unidades[u].disco = d y sistema_ido entonces
-                    si tiene_sistema(u) entonces
+                    ; ((0.8.29) la misma memoria: su firma, si se sabe)
+                    si tiene_sistema(u) y es_la_firma(u) entonces
                         unidades[u].letra := 'X'
                         del_sistema := u
                         sistema_ido := falso
+                        apunta_firma()
                     fin
                 fin
             fin
