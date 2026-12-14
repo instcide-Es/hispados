@@ -471,7 +471,9 @@ int zip_abrir(zarchivo *z, const char *ruta)
 		/* el nombre, en UTF-8 */
 		/* (auditoría 02/12/2026, ALTO) a la medida de lo que se copie: el
 		 * nombre Unicode (extra 7075h) puede ser más largo que nn * 3 */
-		nombre = malloc((unicode && un > 0 && (size_t)un + 1 > nn * 3 + 2) ? (size_t)un + 1 : nn * 3 + 2);
+		/* (AUDITORÍA 0.8.28, Z1) con 2 de más: una carpeta por su atributo
+		 * lleva detrás «/» y el 0 (abajo); con «un + 1», el 0 caía fuera */
+		nombre = malloc((unicode && un > 0 && (size_t)un + 2 > nn * 3 + 2) ? (size_t)un + 2 : nn * 3 + 2);
 		if (!nombre) {
 			r = ZIP_E_MEMORIA;
 			goto mal;
