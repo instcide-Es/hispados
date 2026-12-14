@@ -416,7 +416,7 @@ static int registro(struct remoto *r, u8 *d)
 		d[0] = 0x35, d[1] = 0x00;	/* (Bluetooth-3) ningún registro */
 		return 2;
 	}
-	if (r->sdp_mal == 2 || r->sdp_mal == 3) {
+	if (r->sdp_mal == 2 || r->sdp_mal == 3 || r->sdp_mal == 4) {
 		/* (Bluetooth-4) un registro con un identificador de 32 bits (0A) por
 		 * delante, que no se deja recorrer, y luego 0001h (1124h) y 0206h */
 		static const u8 desc[] = {
@@ -427,8 +427,16 @@ static int registro(struct remoto *r, u8 *d)
 		int n = 0, k, s1, s2, s3, s4;
 		d[n++] = 0x35, s1 = n++;		/* la lista */
 		d[n++] = 0x35, s2 = n++;		/* el registro */
-		d[n++] = 0x0A, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0x0A, d[n++] = 0, d[n++] = 1, d[n++] = 0, d[n++] = 0;
+		if (r->sdp_mal != 4)	/* (el 4: un registro que sí se deja recorrer, hasta su nombre) */
+			d[n++] = 0x0A, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0x0A, d[n++] = 0, d[n++] = 1, d[n++] = 0, d[n++] = 0;
 		d[n++] = 0x09, d[n++] = 0x00, d[n++] = 0x01, d[n++] = 0x35, d[n++] = 3, d[n++] = 0x19, d[n++] = 0x11, d[n++] = 0x24;
+		if (r->sdp_mal == 4) {
+			/* (AUDITORÍA 0.8.29, AP2-5) su nombre (0100h), un texto con largo de 32 bits
+			 * 7FFFFFF0h: «i + dv + lv» daba la vuelta y se leía de antes de sdp.b */
+			d[n++] = 0x09, d[n++] = 0x01, d[n++] = 0x00;
+			d[n++] = 0x27, d[n++] = 0x7F, d[n++] = 0xFF, d[n++] = 0xFF, d[n++] = 0xF0;
+			d[n++] = 'M', d[n++] = 'a', d[n++] = 'n', d[n++] = 'd', d[n++] = 'o';
+		}
 		d[n++] = 0x09, d[n++] = 0x02, d[n++] = 0x06, d[n++] = 0x35, s3 = n++, d[n++] = 0x35, s4 = n++;
 		d[n++] = 0x08, d[n++] = 0x22, d[n++] = 0x25, d[n++] = sizeof desc;
 		for (k = 0; k < (int)sizeof desc; k++)

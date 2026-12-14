@@ -202,7 +202,7 @@ static void sdp_pide(struct canal *c)
 }
 
 /* un elemento de SDP: su clase y dónde están sus datos */
-static int elemento(const u8 *p, int n, int *clase, int *dentro)
+static int elemento_crudo(const u8 *p, int n, int *clase, int *dentro)
 {
 	int t, s, l;
 
@@ -232,6 +232,21 @@ static int elemento(const u8 *p, int n, int *clase, int *dentro)
 		return l;
 	}
 	return -1;
+}
+
+/* (AUDITORÍA 0.8.29, AP2-5) el largo de un elemento, siempre dentro de lo que hay:
+ * 0 <= largo <= n - dentro. Antes un largo de 32 bits (7FFFFFF0h...) pasaba, y las
+ * sumas de quien llama («j + d + l > n», con signo) podían dar la vuelta y dar por
+ * bueno un valor que caía detrás de sdp.b (a a->desc y a BT.LOG); y uno de tamaño
+ * fijo (16 octetos) en los últimos octetos se leía de más. Así ninguna suma de los
+ * de fuera pasa de n */
+static int elemento(const u8 *p, int n, int *clase, int *dentro)
+{
+	int l = elemento_crudo(p, n, clase, dentro);
+
+	if (l < 0 || *dentro > n || l > n - *dentro)
+		return -1;
+	return l;
 }
 
 /* busca dentro de lo de SDP el atributo «id» del primer registro: su valor */

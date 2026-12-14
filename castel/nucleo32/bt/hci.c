@@ -284,7 +284,8 @@ static int manda_ya(u16 op, const void *p, int n)
 	u8 b[260];
 
 	b[0] = op, b[1] = op >> 8, b[2] = n;
-	memcpy(b + 3, p, n);
+	if (n)
+		memcpy(b + 3, p, n);	/* (las órdenes sin nada: p es 0, y memcpy con 0 no vale) */
 	if (bt_registro_todo)
 		bt_log("HCI orden %04X (%u octetos)\n", op, n);
 	bt.ordenes_libres--;

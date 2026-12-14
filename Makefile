@@ -613,6 +613,9 @@ $(B)/lpe_sim: tests/sonido/lpe_sim.c tests/sonido/dsp_sim.c tests/sonido/lpe_sim
 	  $(B)/lpe_sim_cripto.o terceros/monocypher/monocypher.c
 $(B)/bt_prueba: tests/bt/prueba.c tests/bt/modelo.c tests/bt/modelo.h tests/bt/h5_sim.c tests/bt/h5_sim.h $(BT_PILA) castel/nucleo32/bt/bt.h | $(B)
 	gcc -std=gnu11 -O2 -Wall -Wno-unused -Icastel/nucleo32/bt -Itests/bt -Iterceros/monocypher -o $@ tests/bt/prueba.c tests/bt/modelo.c tests/bt/h5_sim.c $(BT_PILA) terceros/monocypher/monocypher.c
+# (AUDITORÍA 0.8.29) la misma prueba con ASan y UBSan (las sumas con signo que dan la vuelta, AP2-5)
+$(B)/bt_prueba_asan: tests/bt/prueba.c tests/bt/modelo.c tests/bt/modelo.h tests/bt/h5_sim.c tests/bt/h5_sim.h $(BT_PILA) castel/nucleo32/bt/bt.h | $(B)
+	gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wno-unused -Icastel/nucleo32/bt -Itests/bt -Iterceros/monocypher -o $@ tests/bt/prueba.c tests/bt/modelo.c tests/bt/h5_sim.c $(BT_PILA) terceros/monocypher/monocypher.c
 $(B)/usbredir_bt: tests/bt/usbredir_bt.c tests/bt/modelo.c tests/bt/modelo.h castel/nucleo32/bt/aes.c | $(B)
 	gcc -std=gnu11 -O2 -Wall -Wno-unused -Itests/bt -o $@ tests/bt/usbredir_bt.c tests/bt/modelo.c castel/nucleo32/bt/aes.c
 # (BT-UART) la Realtek RTL8723BS de mentira por el puerto serie de QEMU (el

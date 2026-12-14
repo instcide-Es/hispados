@@ -903,6 +903,17 @@ static void prueba_sdp_inflado(void)
 	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
 	a = ap(R_MANDO);
 	mira(a && a->desc_n != 0xE0 && a->desc_n <= 66, "(auditoría) el descriptor HID con un largo de más que lo que hay: no se copia lo de detrás");
+	/* (AUDITORÍA 0.8.29, AP2-5) un atributo con largo de 32 bits (7FFFFFF0h): antes la suma
+	 * con signo daba la vuelta y se leía fuera de sdp.b (con ASan: el fallo; sin él, a ciegas) */
+	bt_olvida(dir_de(R_MANDO));
+	HASTA(3, !ap(R_MANDO)->conectado);
+	mod_mando_sdp(R_MANDO, 4);
+	mod_emparejable(R_MANDO, 1);
+	bt_empareja(dir_de(R_MANDO));
+	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
+	a = ap(R_MANDO);
+	mira(a && a->estado == A_LISTO && a->es_hid && a->desc_n == 66 && strstr(bt_registro_texto(), "buscado a ojo"),
+	     "(auditoría 0.8.29, AP2-5) SDP con un largo de 32 bits (7FFFFFF0h): el registro no se deja recorrer y el descriptor se busca a ojo, sin leer fuera");
 	mod_mando_sdp(R_MANDO, 1);
 }
 

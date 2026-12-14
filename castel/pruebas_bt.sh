@@ -25,6 +25,13 @@ if make -s -C $R build/bt_prueba build/usbredir_bt > $X/make.txt 2>&1; then
   if $R/build/bt_prueba $X/fw > $X/anf.txt 2>&1 && grep -q ", 0 fallos" $X/anf.txt; then ok "en el anfitrión, la pila contra el modelo: $(tail -1 $X/anf.txt)"
   else ko "build/bt_prueba falla:"; grep "MAL\|FALLO" $X/anf.txt | head -8 | sed 's/^/        /'; tail -1 $X/anf.txt | sed 's/^/        /'; fi
 else ko "no se hacen build/bt_prueba y build/usbredir_bt: $(tail -2 $X/make.txt)"; return; fi
+# (AUDITORÍA 0.8.29) y lo mismo con ASan y UBSan: nada leído fuera ni sumas con signo que den la vuelta
+if make -s -C $R build/bt_prueba_asan > $X/make-asan.txt 2>&1; then
+  mkdir -p $X/fw-asan
+  if $R/build/bt_prueba_asan $X/fw-asan > $X/anf-asan.txt 2>&1 && grep -q ", 0 fallos" $X/anf-asan.txt && ! grep -q "runtime error\|ERROR: AddressSanitizer" $X/anf-asan.txt; then
+    ok "(auditoría 0.8.29) en el anfitrión, con ASan y UBSan: $(tail -1 $X/anf-asan.txt)"
+  else ko "build/bt_prueba_asan falla:"; grep -m 8 "MAL\|FALLO\|runtime error\|ERROR: AddressSanitizer" $X/anf-asan.txt | sed 's/^/        /'; fi
+else ko "no se hace build/bt_prueba_asan: $(tail -2 $X/make-asan.txt)"; fi
 # ---- 2. en QEMU (el núcleo, una vez; con BT_NUCLEO=archivo, ese) ----
 local K=${BT_NUCLEO:-}
 if [ -z "$K" ]; then
