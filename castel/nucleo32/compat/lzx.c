@@ -527,7 +527,10 @@ int lzx_trozo(lzx *z, u8 *d, u32 n)
 			u32 i = 0, cur = z->e8_pos;
 			i32 tam = (i32)z->e8_tam;
 
-			while (i < n - 10) {
+			/* (AUDITORÍA 0.8.28, D2) «i + 10 < n» y no «i < n - 10»: con un
+			 * trozo final de 7 a 9 octetos, n - 10 daba la vuelta (sin signo)
+			 * y se leía y escribía fuera del búfer */
+			while (i + 10 < n) {
 				if (d[i++] != 0xE8) {
 					cur++;
 					continue;

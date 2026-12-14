@@ -656,8 +656,24 @@ int red_saca_a(const c_redist *r, const char *ruta, const char *carpeta, red_ava
 	s.av = av;
 	s.u = u;
 	if (r->interior[0]) {
-		/* el CAB de dentro, a un archivo */
-		carpeta_bajadas(car, sizeof car);
+		/* el CAB de dentro, a un archivo. (AUDITORÍA 0.8.28, D1) Junto al
+		 * de fuera (en el modo administrador, \WIN32\~SACADO, que solo
+		 * escribe el administrador), no en la carpeta del usuario: se cierra
+		 * y se vuelve a abrir por su ruta, y entre medias otro programa del
+		 * usuario lo podía cambiar por uno con una DLL suya, que acababa en
+		 * \WIN32 para todos */
+		{
+			u32 k, b = 0;
+
+			fmt(car, sizeof car, "%s", ruta);
+			for (k = 0; car[k]; k++)
+				if (car[k] == '\\' || car[k] == '/')
+					b = k;
+			if (b)
+				car[b] = 0;
+			else
+				carpeta_bajadas(car, sizeof car);
+		}
 		une_ruta(tmp, sizeof tmp, car, "INTERIOR.CAB");
 		s.quiere = r->interior;
 		s.destino = tmp;
