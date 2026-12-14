@@ -133,6 +133,11 @@ módulo Tareas
         ; por la red (red.cas, lo que pide y lo que le vuelve): el Administrador
         ; de tareas estima con ellos (y con sus tics) su «uso de energía»
         es_octetos: nat32
+        ; (0.8.29, barrido de clase, cambio (3)) su programa se ha cargado de la
+        ; unidad del sistema (no de un USB, un CD u otro disco): lo que pide sin
+        ; letra en \HISPA, \OFICINA, \WIN32, \MENU o \FIRMWARE es siempre de
+        ; la unidad del sistema (usuario.cas, ruta_de_usuario)
+        de_sistema: bool
     fin
 
     público tipo Cola = estructura
@@ -730,6 +735,7 @@ módulo Tareas
         t.sello := 0                            ; (PROTEGE) lo pone quien la carga (usuario.cas)
         t.servicio := falso
         t.admin := falso
+        t.de_sistema := falso                   ; (0.8.29) lo pone quien la carga (usuario.cas)
         t.uid := 0                              ; (USUARIOS) lo pone quien la carga (usuario.cas)
         t.uid_hijo := 0
         t.remota := falso
@@ -1169,6 +1175,7 @@ módulo Tareas
         t.sello := l.sello                      ; (PROTEGE) lo que es el proceso
         t.servicio := l.servicio
         t.admin := l.admin
+        t.de_sistema := l.de_sistema            ; (0.8.29) un hilo, como su proceso
         t.uid := l.uid                          ; (USUARIOS) de quién es: el usuario del proceso (si no, un hilo
         t.uid_hijo := l.uid_hijo                ; sería «del sistema»); y cerrar la sesión acaba también sus hilos
         t.remota := l.remota
