@@ -311,12 +311,14 @@ módulo Tareas
         ; (AUDITORÍA 0.8.26) ¿se ha pasado del fondo de su pila del núcleo? (se
         ; dice luego, fuera del cambio de tarea: revisa_pilas)
         ; (AUDITORÍA 0.8.28) y entonces la tarea se acaba (matar: al volver de
-        ; la llamada o en el anillo 3; debajo, el montón ya está pisado) y el
-        ; centinela se vuelve a poner: se ve también el desborde siguiente
+        ; la llamada o en el anillo 3; debajo, el montón ya está pisado) y se
+        ; dice una vez por tarea. El centinela se vuelve a poner solo si la
+        ; pila de la tarea ya no lo usa (su marco, por encima de él): si no,
+        ; se pisarían los datos con los que está corriendo
         si actual.pila <> nulo entonces
             q := puntero(actual.pila)
             si q[0] <> CENTINELA o q[1] <> CENTINELA o q[2] <> CENTINELA o q[3] <> CENTINELA entonces
-                si pila_rota = 0 entonces
+                si pila_rota = 0 y no actual.matar entonces
                     pila_rota := actual.id
                     i := 0
                     mientras i < 15 y actual.nombre[i] <> 0 hacer
@@ -326,7 +328,9 @@ módulo Tareas
                     pila_rota_nombre[i] := 0
                 fin
                 actual.matar := cierto
-                para i desde 0 hasta 3 hacer q[i] := CENTINELA fin
+                si marco >= nat32(actual.pila) + 16 entonces
+                    para i desde 0 hasta 3 hacer q[i] := CENTINELA fin
+                fin
             fin
         fin
         si actual.estado = CORRIENDO entonces
