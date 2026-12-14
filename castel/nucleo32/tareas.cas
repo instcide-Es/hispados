@@ -22,7 +22,18 @@ módulo Tareas
 
     importar Cpu, Monton, Paginas, Formato, Pozo, Mmreloj     ; (MULTIMEDIA) Mmreloj: la hora en µs
 
-    público constante MAX_TAREAS = 32           ; (JUEGOS) 32: los hilos de los programas de Windows también son tareas
+    ; (JUEGOS) los hilos de los programas de Windows también son tareas
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) 64 (antes 32: con el
+    ; escritorio, sus servicios y un juego con sus hilos ya iba justo) y, sobre
+    ; todo, con CUOTA: un programa (él, sus hilos y lo que ha lanzado y sigue
+    ; ahí) no pasa de CUOTA_TAREAS, y las RESERVA_TAREAS últimas fichas son
+    ; solo para el sistema (de_sistema: el núcleo y el escritorio, los
+    ; servicios, ORDENES, PAQUETES... y lo del administrador). Antes, un
+    ; programa que creaba hilos sin parar (la 183,0) o lanzaba sin parar
+    ; llenaba la tabla y nadie más podía lanzar nada
+    público constante MAX_TAREAS = 64
+    público constante RESERVA_TAREAS = 12
+    público constante CUOTA_TAREAS = 24
     público constante PILA = 8192               ; la pila del núcleo de cada tarea
     ; (AUDITORÍA 0.8.26) la pila del núcleo de cada tarea es un bloque del
     ; montón, sin página de guarda: al hacerla se llena de RELLENO y se le
@@ -133,6 +144,17 @@ módulo Tareas
         ; por la red (red.cas, lo que pide y lo que le vuelve): el Administrador
         ; de tareas estima con ellos (y con sus tics) su «uso de energía»
         es_octetos: nat32
+        ; (0.8.29, K-M4) sus FS y GS (los del anillo 3): se guardan al salir
+        ; y se ponen al entrar (cambiar). Antes se quedaban los del que
+        ; corría antes: un programa que cambiaba FS rompía el fs:[0] (la
+        ; TEB) de los programas de Windows
+        fs, gs: nat32
+        ; (0.8.29, K-M1) de quién es la cuenta (la cuota): el número del
+        ; proceso que la ha lanzado o hecho (0: el núcleo); y si es del
+        ; sistema (lo pone usuario.cas al cargarla: ORDENES, CONSOLA,
+        ; PAQUETES...), que puede usar la reserva de las tablas
+        lanzada_por: nat32
+        sistema: bool
     fin
 
     público tipo Cola = estructura
@@ -193,6 +215,13 @@ módulo Tareas
     público constante SSE_SSE2 = 4
     variable fx_zona: arreglo [(MAX_TAREAS + 1) * 512 + 16] de byte   ; la de cada tarea y, al final, la limpia
     variable fx_base: nat32                     ; fx_zona, alineada a 16
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M6) sin FXSAVE (el Pentium y el
+    ; Pentium MMX: el Compaq Armada), la coma flotante limpia: la de fninit,
+    ; guardada con fnsave al arrancar y con los ocho registros a 0. fninit
+    ; solo marca los registros como vacíos, NO los borra: una tarea nueva
+    ; los leía tal cual (fnsave, fstenv o los MMX, que son los mismos) con
+    ; lo que había dejado la anterior. Ahora se pone esta con frstor
+    variable x87_limpia: arreglo [108] de byte
     variable teb_puesta: nat32                  ; (JUEGOS) la TEB del descriptor 0x43 (cpu.cas, pon_teb)
     variable pantalla: puntero a nat16 = puntero(0xB8000)
     público variable sin_segundos: bool         ; no se enseñan los segundos (la pantalla es de un programa: INSTALAR)
@@ -308,6 +337,7 @@ módulo Tareas
         variable q: puntero a nat32
         variable i: nat32
         actual.marco := marco
+        guarda_segmentos(actual)                ; (0.8.29, K-M4)
         ; (AUDITORÍA 0.8.26) ¿se ha pasado del fondo de su pila del núcleo? (se
         ; dice luego, fuera del cambio de tarea: revisa_pilas)
         ; (AUDITORÍA 0.8.28) y entonces la tarea se acaba (matar: al volver de
@@ -354,7 +384,49 @@ módulo Tareas
             pon_teb(t.teb)
             teb_puesta := t.teb
         fin
+        pon_segmentos(t)                        ; (0.8.29, K-M4) sus FS y GS
         devolver t.marco
+    fin
+
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M4) los FS y GS de la que sale
+    ; (los del anillo 3: la entrada al núcleo no los toca), a su ficha
+    función guarda_segmentos(t: puntero a Tarea)
+        variable f, g: nat32
+        ensamblador
+            xor eax, eax
+            mov ax, fs
+            mov {f}, eax
+            mov ax, gs
+            mov {g}, eax
+        fin
+        t.fs := f
+        t.gs := g
+    fin
+
+    ; el selector s, si le vale a t para FS o GS: el nulo, los del anillo 3
+    ; (los planos y los de Windows) y la TEB solo si es un hilo de Windows
+    ; (si no, la de otro); cualquier otro (uno del núcleo, el TSS, uno que
+    ; no existe), el nulo
+    función selector_de(t: puntero a Tarea, s: nat32): nat32
+        variable b: nat32
+        b := s yb 0xFFFC
+        si b = 0 entonces devolver 0 fin
+        si b = (CÓDIGO_USUARIO yb 0xFFFC) o b = (DATOS_USUARIO yb 0xFFFC) o b = (CÓDIGO_WIN32 yb 0xFFFC) o b = (DATOS_WIN32 yb 0xFFFC) entonces devolver b ob 3 fin
+        si b = (TEB_WIN32 yb 0xFFFC) y t.teb <> 0 entonces devolver TEB_WIN32 fin
+        devolver 0
+    fin
+
+    ; los FS y GS de la que entra (con el descriptor de su TEB ya puesto)
+    función pon_segmentos(t: puntero a Tarea)
+        variable f, g: nat32
+        f := selector_de(t, t.fs)
+        g := selector_de(t, t.gs)
+        ensamblador
+            mov eax, {f}
+            mov fs, ax
+            mov eax, {g}
+            mov gs, ax
+        fin
     fin
 
     ; (NAVEGADOR) CR0.TS: con ella encendida, la primera instrucción de coma
@@ -409,8 +481,11 @@ módulo Tareas
                 db 0x0F, 0xAE, 0x08             ; fxrstor [eax]
             fin
         sino si t = nulo entonces
+            ; (0.8.29, K-M6) la limpia de verdad (fninit no borra los registros)
+            p := nat32(dirección(x87_limpia[0]))
             ensamblador
-                db 0xDB, 0xE3                   ; fninit
+                mov eax, {p}
+                db 0xDD, 0x20                   ; frstor [eax]
             fin
         sino
             p := nat32(dirección(t.x87[0]))
@@ -432,7 +507,9 @@ módulo Tareas
                 quita_ts()
                 guarda_coma(dueño_x87)
                 dueño_x87 := nulo
-                si no t.x87_usado y sse yb SSE_FXSR <> 0 entonces repone_coma(nulo) fin
+                ; (0.8.29, K-M6) también sin FXSAVE: fnsave reinicia el x87
+                ; pero deja los registros con lo suyo
+                si no t.x87_usado entonces repone_coma(nulo) fin
             fin
             si t.x87_usado entonces
                 quita_ts()
@@ -500,7 +577,19 @@ módulo Tareas
             mov {ed}, edx
         .sin_cpuid:
         fin
-        si ed yb 0x1000000 = 0 entonces devolver fin       ; sin FXSAVE: fnsave
+        ; (0.8.29, K-M6) la limpia de fnsave (la que se usa sin FXSAVE): la de
+        ; fninit, con los ocho registros (del octeto 28 al 107) a 0
+        p := nat32(dirección(x87_limpia[0]))
+        ensamblador
+            db 0xDB, 0xE3                       ; fninit
+            mov eax, {p}
+            db 0xDD, 0x30                       ; fnsave [eax] (y lo reinicia otra vez)
+        fin
+        para i desde 28 hasta 107 hacer x87_limpia[i] := 0 fin
+        si ed yb 0x1000000 = 0 entonces             ; sin FXSAVE: fnsave
+            repone_coma(nulo)
+            devolver
+        fin
         sse := SSE_FXSR
         c4 := 0x200                                         ; OSFXSR
         si ed yb 0x2000000 <> 0 entonces
@@ -667,12 +756,57 @@ módulo Tareas
         fin
     fin
 
-    ; una ficha con su pila; sin meterla en ninguna cola
-    función nueva(nombre: puntero a byte): puntero a Tarea
+    ; (0.8.29, K-M1) ¿es t del sistema? El núcleo (sus tareas: el escritorio,
+    ; la consola...), los servicios, lo que usuario.cas marca al cargarlo
+    ; (ORDENES y CONSOLA del sistema, PAQUETES...) y lo que tiene el modo
+    ; administrador. Lo del sistema no tiene cuota y puede usar la reserva
+    ; de las tablas (tareas, archivos abiertos, huecos de red, canales de
+    ; sonido); lo demás, no
+    público función de_sistema(t: puntero a Tarea): bool
+        si t = nulo o no t.usuario entonces devolver cierto fin
+        devolver t.sistema o t.servicio o t.admin
+    fin
+
+    ; (0.8.29, K-M1) ¿puede la que corre hacer otra tarea (lanzar un programa
+    ; o un hilo)? Si es del sistema, mientras quede una ficha; si no, sin
+    ; tocar la reserva y sin pasar de su cuota: ella, sus hilos y lo que ha
+    ; lanzado y sigue ahí (también lo acabado que no ha recogido). (Con las
+    ; interrupciones tapadas)
+    variable cuota_dicha: nat32                 ; (el último proceso del que se ha dicho, para no repetirlo)
+    función cabe_tarea(): bool
+        variable i, usadas, suyas, pid: nat32
+        variable t: puntero a Tarea
+        si de_sistema(actual) entonces devolver cierto fin
+        pid := actual.id
+        usadas := 0
+        suyas := 0
+        para i desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[i])
+            si t.estado <> LIBRE entonces
+                usadas := usadas + 1
+                si t.id = pid o t.lanzada_por = pid entonces suyas := suyas + 1 fin
+            fin
+        fin
+        si usadas < MAX_TAREAS - RESERVA_TAREAS y suyas < CUOTA_TAREAS entonces devolver cierto fin
+        si cuota_dicha <> pid entonces
+            cuota_dicha := pid
+            si suyas >= CUOTA_TAREAS entonces
+                imprimir2("tareas: %s (la tarea %u) ha llegado a su cuota de tareas: no lanza ni hace más\n", nat32(actual.nombre), pid)
+            sino
+                imprimir2("tareas: %s (la tarea %u) no lanza ni hace más: lo que queda es del sistema\n", nat32(actual.nombre), pid)
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; una ficha con su pila; sin meterla en ninguna cola. (0.8.29, K-M1) Con
+    ; «con_cuota» (un programa o un hilo de la que corre), si cabe_tarea()
+    función nueva(nombre: puntero a byte, con_cuota: bool): puntero a Tarea
         variable t: puntero a Tarea
         variable p: puntero a byte
         variable i: nat32
         recoger_huérfanas()
+        si con_cuota y no cabe_tarea() entonces devolver nulo fin
         t := ficha_libre()
         si t = nulo entonces devolver nulo fin
         p := reservar(PILA)
@@ -748,6 +882,11 @@ módulo Tareas
         t.espera_dir := 0
         t.salir_pedido := falso
         t.salir_con := 0
+        t.fs := DATOS_USUARIO                   ; (0.8.29, K-M4) los planos del anillo 3
+        t.gs := DATOS_USUARIO
+        t.lanzada_por := 0                      ; (0.8.29, K-M1)
+        si actual <> nulo entonces t.lanzada_por := actual.id fin
+        t.sistema := falso
         devolver t
     fin
 
@@ -770,7 +909,7 @@ módulo Tareas
         variable p: puntero a nat32
         variable b, i: nat32
         b := sin_interrupciones()
-        t := nueva(nombre)
+        t := nueva(nombre, falso)
         si t = nulo entonces
             reponer(b)
             devolver nulo
@@ -799,7 +938,7 @@ módulo Tareas
         variable p: puntero a nat32
         variable b, i: nat32
         b := sin_interrupciones()
-        t := nueva(nombre)
+        t := nueva(nombre, cierto)              ; (0.8.29, K-M1) con la cuota de quien lo lanza
         si t = nulo entonces
             reponer(b)
             devolver nulo
@@ -842,7 +981,9 @@ módulo Tareas
         t.turnos := 1
         t.salida := SIN_SALIDA
         actual := t
-        ociosa := nueva("ociosa")
+        t.fs := DATOS_USUARIO                   ; (0.8.29, K-M4)
+        t.gs := DATOS_USUARIO
+        ociosa := nueva("ociosa", falso)
         ociosa.padre := 1
         crear_marco_ocioso()
         pon_puerta(0x20, nat32(dirección(reloj)), PUERTA_NÚCLEO)
@@ -1140,7 +1281,7 @@ módulo Tareas
         l := actual
         si l.líder <> nulo entonces l := l.líder fin
         b := sin_interrupciones()
-        t := nueva(l.nombre)
+        t := nueva(l.nombre, cierto)            ; (0.8.29, K-M1) con la cuota del proceso
         si t = nulo entonces
             reponer(b)
             devolver nulo
@@ -1165,6 +1306,9 @@ módulo Tareas
         t.id := l.id                            ; y el del proceso, para todo lo demás
         t.padre := 0                            ; (lo recoge el núcleo cuando acabe)
         t.teb := teb
+        si teb <> 0 entonces t.fs := TEB_WIN32 fin  ; (0.8.29, K-M4) su FS, el de su TEB
+        t.lanzada_por := l.id                   ; (0.8.29, K-M1) en la cuenta del proceso
+        t.sistema := l.sistema
         t.despachador := l.despachador
         t.sello := l.sello                      ; (PROTEGE) lo que es el proceso
         t.servicio := l.servicio
@@ -1219,6 +1363,7 @@ módulo Tareas
         variable b: nat32
         b := sin_interrupciones()
         actual.teb := lin
+        actual.fs := TEB_WIN32                  ; (0.8.29, K-M4)
         pon_teb(lin)
         teb_puesta := lin
         reponer(b)

@@ -44,7 +44,7 @@ módulo NtfsEsc
     constante ARCHIVAR = 0x20
 
     constante VOLS = 8
-    constante FICHAS = 17                       ; (las de ntfs.cas)
+    constante FICHAS = 33                       ; (las de ntfs.cas)
     constante NINGUNO = 0xFFFFFFFF
     constante TOPE = 0xFFFFFFEF
     constante MAX_REG = 4096

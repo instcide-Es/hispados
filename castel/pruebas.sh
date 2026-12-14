@@ -1588,7 +1588,7 @@ mira "leer un archivo de varios clusters a trozos de 777 octetos: lo mismo que h
   "^archivo: TEXTOS.LARGO.TXT mide 17600 octetos; leídos 17600 a trozos de 777, 400 líneas, suma $suma$" \
   "^archivo: al final ya no da más: cierto$" "^archivo: cerrado, ya no se deja leer: cierto$"
 mira "los archivos abiertos tienen un tope, y las direcciones que no son del programa no se tocan" \
-  "^abiertos: caben 16 a la vez; el siguiente: hay demasiados archivos abiertos$" "^abiertos: cerrados todos, se puede abrir otra vez: cierto$" \
+  "^abiertos: caben 12 a la vez; el siguiente: hay demasiados archivos abiertos$" "^abiertos: cerrados todos, se puede abrir otra vez: cierto$" \
   "^punteros: leer a la memoria del núcleo: cierto; a donde no tengo nada: cierto; un nombre que no es mío: cierto$" \
   "^punteros: un manejador que no existe: cierto; esperar a una tarea que no es mía: cierto$"
 mira "un programa lanza otros dos a la vez y los espera" "^soy el hijo uno$" "^y yo soy el dos$" \
@@ -1650,6 +1650,49 @@ mira "(K-A1) la 183,0 (un hilo) con la entrada fuera del segmento de Windows (0x
 if grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "montón (revisar)\|el montón pierde o se estropea\|excepción" $S; then
   ok "(K-C1, K-C2) y el montón del núcleo, después, sano (antes: «montón (revisar): la cabecera del bloque de 0xC0000010 está estropeada»)"
 else ko "(K-C1, K-C2) tras la carrera, el montón del núcleo: $(grep -m3 'montón\|excepción' $S | tr '\n' '|')"; fi
+# (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M6) sin FXSAVE (el Pentium y el Pentium MMX: el
+# Compaq Armada) la coma flotante «limpia» de una tarea nueva era la de fninit, que solo marca
+# los registros como vacíos: fnsave (o los MMX) daba los de la tarea anterior. PRUEBA
+# «x87sucio»: un PRUEBA.BIN deja pi en los ocho registros y duerme; el otro usa el x87 por
+# primera vez y mira los suyos (antes: «lo de OTRA (8 registros con su pi)»). Con -cpu pentium
+# (sin FXSR, lo dice CPUID) y con el de siempre (FXSAVE); y el primero, 100 vueltas con los suyos
+for cpu in pentium qemu32; do
+  DISCO=$P/d16.img QEMU_MAS="-cpu $cpu" $AQUI/nucleo32/probar.sh "" ordenes "prueba x87sucio" ":hasta 40 1 x87ensucia: [0-9]* de 100" salir apagar > $P/x87$cpu.sal 2>&1
+  tr -d '\r' < $P/x87$cpu.sal > $P/x87$cpu.txt
+  S=$P/x87$cpu.txt
+  [ $cpu = pentium ] && FX="falso" || FX="cierto"
+  mira "(K-M6, -cpu $cpu) una tarea nueva ve los registros del x87 limpios, no los de otra; y la otra, los suyos siempre" \
+    "^x87sucio: el procesador, con FXSAVE (FXSR): $FX;" "^x87sucio: lo que ve una tarea nueva en los registros del x87: nada (limpios)$" \
+    "^x87ensucia: 100 de 100 vueltas con los ocho registros con pi (los suyos)$"
+done
+# (0.8.29, K-M4) FS y GS no se guardaban por tarea: los de una se quedaban en la siguiente (un
+# programa rompía el fs:[0], la TEB, de los de Windows). PRUEBA «fsgs»: dos PRUEBA.BIN con FS y
+# GS distintos, 100 cambios de tarea cada uno (antes: muy pocas vueltas con los suyos); y uno
+# que pone en FS el de la TEB sin ser de Windows: tras cambiar de tarea, el nulo
+DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes "prueba fsgs" ":hasta 40 1 fsgs: acabados" salir apagar > $P/fsgs.sal 2>&1
+tr -d '\r' < $P/fsgs.sal > $P/fsgs.txt
+S=$P/fsgs.txt
+mira "(K-M4) cada tarea con sus FS y GS (los guarda y los pone el cambio de tarea), y el de la TEB solo a los de Windows" \
+  "^fsgs uno: 100 de 100 vueltas con mis FS y GS$" "^fsgs dos: 100 de 100 vueltas con mis FS y GS$" \
+  "^fsgs tres: con el FS de la TEB de Windows (43h) sin ser de Windows, tras cambiar de tarea: 0h$" "^fsgs: acabados los tres$"
+# (0.8.29, K-M1) las tablas del núcleo, sin cuota: un programa creaba hilos (la 183,0) o abría
+# archivos hasta llenarlas y nadie más lanzaba ni abría nada. PRUEBA «cuotas 3»: tres
+# PRUEBA.BIN «acapara» cogen cada uno todos los hilos y archivos que les dejan y se quedan
+# con ellos: el primero llega a su cuota (23 hilos: 24 tareas con él; 12 archivos), el
+# segundo a la reserva del sistema en las tareas (y a su cuota en los archivos), y el tercero
+# ni se lanza (cargarlo es abrir su archivo: lo que queda es del sistema); ninguno lanza otro
+# programa; y ORDENES (del sistema) sigue lanzando y abriendo (antes: «eco sigo» no salía)
+DISCO=$P/d16.img MEMORIA=64 $AQUI/nucleo32/probar.sh "" ordenes "prueba cuotas 3" ":hasta 90 1 cuotas: lanzados" "eco sigo" "type leeme.txt" hola salir tareas monton apagar > $P/cuotas.sal 2>&1
+tr -d '\r' < $P/cuotas.sal > $P/cuotas.txt
+S=$P/cuotas.txt
+mira "(K-M1) un programa que lo coge todo se queda en su cuota (23 hilos y 12 archivos), el segundo en la reserva del sistema, el tercero ni se lanza; y no lanzan más" \
+  "^acapara: 23 hilos (y el siguiente: no hay memoria" "^acapara: 12 archivos abiertos (y el siguiente: hay demasiados archivos abiertos)$" \
+  "^tareas: PRUEBA.BIN (la tarea [0-9]*) ha llegado a su cuota de tareas" "^tareas: PRUEBA.BIN (la tarea [0-9]*) no lanza ni hace más: lo que queda es del sistema$" \
+  "^fat: PRUEBA.BIN (la tarea [0-9]*) ha llegado a su cuota de archivos abiertos" "^fat: PRUEBA.BIN (la tarea [0-9]*) no abre más: los archivos que quedan son del sistema$" \
+  "^cuotas: no se puede lanzar el 3: hay demasiados archivos abiertos$"
+if [ "$(grep -c '^acapara: lanzar otro programa: hay demasiados archivos abiertos$' $S)" = 2 ] && [ "$(grep -c '^acapara: 12 archivos abiertos' $S)" = 2 ] && grep -q "^sigo$" $S && grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "excepción\|\*\*\*" $S; then
+  ok "(K-M1) con los tres acaparando, ORDENES sigue lanzando (ECO, HOLA) y abriendo (TYPE), los tres no lanzan nada más, y el montón sano"
+else ko "(K-M1) con los tres acaparando: $(grep -m4 '^acapara: lanzar\|^sigo$\|montón\|excepción\|\*\*\*' $S | tr '\n' '|')"; fi
 # CLS: se mira la pantalla (lo que hay justo antes de la última orden)
 VER=1 DISCO=$P/d16.img $AQUI/nucleo32/probar.sh "" ordenes dir cls apagar > $P/cls.sal 2>&1
 if [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed -n '2p')" = '|C:\>' ] && [ "$(sed -n '/^\[pantalla\]/,$p' $P/cls.sal | sed '1,2d' | grep -vc '^|$')" = 0 ]; then
@@ -6085,7 +6128,7 @@ if bash $AQUI/nucleo32/sonido/hacer.sh $Y > $Y/hacer.txt 2>&1; then
   ok "nucleo32/sonido/hacer.sh: SONIDO.BIN ($(stat -c %s $Y/SONIDO.BIN) octetos) y los sonidos del sistema (INICIO, APAGAR, AVISO y ERROR.WAV, hechos por hazwav.py)"
 else ko "nucleo32/sonido/hacer.sh no hace SONIDO.BIN: $(tail -n 2 $Y/hacer.txt)"; fi
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $Y/semilla.asm > /dev/null && nasm -f bin $Y/semilla.asm -o $Y/SEMILLA.BIN
-for u in uordenes:ORDENES uconsola:CONSOLA udisposi:DISPOSIT; do
+for u in uordenes:ORDENES uconsola:CONSOLA udisposi:DISPOSIT uprueba:PRUEBA; do
   python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${u%%:*}.cas -o $Y/${u%%:*}.asm > /dev/null && nasm -f bin $Y/${u%%:*}.asm -o $Y/${u##*:}.BIN
 done
 python3 -I $AQUI/../tests/tools/audio.py make $Y/P8.WAV 750 1000 11025 8 1
@@ -6140,6 +6183,21 @@ for tarjeta in "hda:-device intel-hda -device hda-duplex,audiodev=snd0" "ac97:-d
   if ! grep -q "excepción\|\*\*\*" $S; then ok "$n: ni una excepción ni una queja del núcleo"
   else ko "$n: el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 done
+# (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) los 8 canales, sin cuota: un programa los abría
+# todos y nadie más sonaba. PRUEBA.BIN «acapara» abren canales hasta que no les dejan: 3
+# cada uno (su cuota; el tercero ni se lanza: las tareas que quedan son del sistema), y los 2
+# últimos son del sistema: ORDENES sigue sonando: «SONIDO /TONO 440 1500» se oye (antes, con el primero, ya no)
+rm -f "${Y:?}/cuotas.wav"
+MODULOS=$Y/ORDENES.BIN,$Y/PRUEBA.BIN,$SIS ARRANQUE=ordenes QEMU_MAS="-audiodev wav,id=snd0,path=$Y/cuotas.wav -device AC97,audiodev=snd0" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN "sonido" ":pausa 2" "prueba cuotas 3" ":hasta 90 1 cuotas: lanzados" "sonido /tono 440 1500" ":pausa 3" > $Y/cuotas.sal 2>&1
+tr -d '\r' < $Y/cuotas.sal > $Y/cuotas.txt
+S=$Y/cuotas.txt
+mira "(K-M1) los canales de sonido con cuota: 3 por programa y los 2 últimos del sistema" \
+  "^acapara: 3 canales de sonido (y el siguiente: está en uso)$" \
+  "^sonido: PRUEBA.BIN (la tarea [0-9]*) ha llegado a su cuota de canales de sonido$"
+[ "$(grep -c '^acapara: 3 canales de sonido' $S)" = 2 ] || ko "(K-M1) no son dos con 3 canales: $(grep '^acapara: [0-9]* canales' $S | tr '\n' '|')"
+python3 -I $AQUI/nucleo32/sonido/oye.py $Y/cuotas.wav > $Y/cuotas.oye 2>&1
+cumple $Y/cuotas.oye 0 'hz >= 420 && hz <= 460 && dura >= 1300 && dura <= 1700' "(K-M1) con los tres acaparando, ORDENES (del sistema) suena: «SONIDO /TONO 440 1500», 440 Hz 1,5 s"
 # 2. el escritorio (HD Audio): el sonido de inicio, el altavoz de la bandeja (la
 # rueda, dos pasos arriba: 80 % -> 90 %, con su «clic» cada vez; un clic: la
 # ventanita del volumen), Configuración > Sonido y sus botones de probar, y apagar

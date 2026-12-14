@@ -4007,6 +4007,14 @@ módulo Usuario
             ; visita, Ctrl+C) mientras se cargaba: el hijo se acaba con él (si
             ; no, escapaba de acabar_visitas, que solo mira las que ya están)
             si actual <> nulo y actual.usuario y actual.matar y no del_núcleo entonces t.matar := cierto fin
+            ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) ¿es del sistema? (sin
+            ; cuota y con la reserva de las tablas: Tareas.de_sistema) Los
+            ; servicios, lo que instala y pone al día (PAQUETES, INSTALAR, el
+            ; asistente, Programas y actualizaciones, DESCARGA si lo lanza
+            ; PAQUETES) y el intérprete de órdenes y la consola del sistema
+            ; (de su sitio fijo): con ellos se cierra lo que se ha desmandado
+            t.sistema := t.visita = 0 y (t.servicio o t.sello = SELLO_PAQUETES o t.sello = SELLO_INSTALAR o t.sello = SELLO_ASISTE o t.sello = SELLO_ACTUALIZ o t.sello = SELLO_DESCARGA o (del_sitio y (iguales_sin_caja(nombre, "ORDENES.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN"))))
+            si teb <> 0 entonces t.fs := TEB_WIN32 fin   ; (0.8.29, K-M4) el FS de un programa de Windows: su TEB
         fin
         reponer(b)
         si t = nulo entonces
@@ -4032,10 +4040,19 @@ módulo Usuario
     ; del sistema. Da la tarea; o nulo, y en «error» por qué.
     público función cargar_archivo(ruta: puntero a byte, args: puntero a byte, ref error: nat32): puntero a Tarea
         variable u: nat32
+        variable entera: arreglo [MAX_RUTA] de byte
         u := del_sistema
         si ruta[0] <> 0 y ruta[1] = ':' entonces
             u := por_letra(ruta[0])
             ruta := ruta + 2
+        fin
+        ; (0.8.29, K-M1) las del núcleo son desde la raíz: «ORDENES.BIN» es
+        ; «\ORDENES.BIN» (y así es del sitio fijo de los del sistema: el
+        ; intérprete de órdenes de la pantalla de texto es del sistema)
+        si ruta[0] <> '\\' y longitud(ruta) + 2 < MAX_RUTA entonces
+            entera[0] := '\\'
+            copiar_hasta(dirección(entera[1]), ruta, MAX_RUTA - 1)
+            ruta := dirección(entera[0])
         fin
         devolver carga_de_núcleo(u, ruta, args, error)
     fin

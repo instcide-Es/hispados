@@ -28,11 +28,13 @@ módulo UPrueba
     constante RUIDOS = 120
 
     variable args: arreglo [128] de byte
-    variable modo, quién: arreglo [40] de byte
+    variable modo, quién, tercera: arreglo [40] de byte
     variable grande: arreglo [4096] de byte       ; (K-C1) el búfer de «golpea largo»
     variable trozo: arreglo [777] de byte
     variable línea: arreglo [100] de byte
     variable d: arreglo [4] de nat32
+    variable x87b: arreglo [108] de byte          ; (K-M6) lo que guarda fnsave
+    variable red_cab: arreglo [8] de nat32        ; (K-M1) un pedido a la red
 
     ; escribe líneas enteras, cada una con una sola llamada al sistema;
     ; (0.8.16) entre una y otra, un rato sin llamar al sistema: en un
@@ -316,12 +318,273 @@ módulo UPrueba
         escribir("carrera: acabadas las cuatro\n")
     fin
 
+
+    ; -------------------------------------------------------------------------
+    ;  (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M6) el x87 de una tarea nueva
+    ; -------------------------------------------------------------------------
+    ; CPUID 1, EDX (0 si no hay CPUID: no pasa en un Pentium)
+    función cpuid_edx(): nat32
+        variable e: nat32
+        ensamblador
+            push ebx
+            mov eax, 1
+            xor ecx, ecx
+            db 0x0F, 0xA2                       ; cpuid
+            pop ebx
+            mov {e}, edx
+        fin
+        devolver e
+    fin
+
+    ; fnsave a x87b (y lo deja como tras fninit; con frstor, se repone)
+    función guarda_x87()
+        variable p: nat32
+        p := nat32(dirección(x87b[0]))
+        ensamblador
+            mov eax, {p}
+            db 0xDD, 0x30                       ; fnsave [eax]
+        fin
+    fin
+    función repone_x87()
+        variable p: nat32
+        p := nat32(dirección(x87b[0]))
+        ensamblador
+            mov eax, {p}
+            db 0xDD, 0x20                       ; frstor [eax]
+        fin
+    fin
+
+    ; cuántos de los ocho registros de x87b son pi (fldpi: la mantisa
+    ; C90FDAA2 2168C235, el exponente 4000h), y si los otros octetos están a 0
+    función registros_pi(): nat32
+        variable i, n: nat32
+        variable q: puntero a nat32
+        n := 0
+        para i desde 0 hasta 7 hacer
+            q := puntero(nat32(dirección(x87b[28 + i * 10])))
+            si q[0] = 0x2168C235 y q[1] = 0xC90FDAA2 y x87b[28 + i * 10 + 8] = 0 y x87b[28 + i * 10 + 9] = 0x40 entonces n := n + 1 fin
+        fin
+        devolver n
+    fin
+    función registros_a_cero(): bool
+        variable i: nat32
+        para i desde 28 hasta 107 hacer
+            si x87b[i] <> 0 entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
+    ; «x87ensucia»: los ocho registros del x87 con pi; 100 vueltas de dormir
+    ; un tic (mientras, corren otras) mirando que siguen con pi
+    función x87ensucia()
+        variable k, bien: nat32
+        ensamblador
+            db 0xDB, 0xE3                       ; fninit
+            db 0xD9, 0xEB, 0xD9, 0xEB, 0xD9, 0xEB, 0xD9, 0xEB   ; fldpi (cuatro veces)
+            db 0xD9, 0xEB, 0xD9, 0xEB, 0xD9, 0xEB, 0xD9, 0xEB   ; y otras cuatro
+        fin
+        escribir("x87ensucia: los ocho registros del x87, con pi\n")
+        bien := 0
+        para k desde 1 hasta 100 hacer
+            dormir(1)
+            guarda_x87()
+            si registros_pi() = 8 entonces bien := bien + 1 fin
+            repone_x87()
+        fin
+        imprimir1("x87ensucia: %u de 100 vueltas con los ocho registros con pi (los suyos)\n", bien)
+    fin
+
+    ; «x87sucio»: lanza x87ensucia y, mientras él duerme con sus registros,
+    ; mira (la primera vez que esta tarea usa el x87) qué hay en los suyos
+    función x87sucio()
+        variable h, e, n: nat32
+        e := cpuid_edx()
+        escribir("x87sucio: el procesador, con FXSAVE (FXSR): ", sí_o_no(e yb 0x1000000 <> 0), "; con MMX: ", sí_o_no(e yb 0x800000 <> 0), "\n")
+        h := lanzar("PRUEBA.BIN", "x87ensucia")
+        si es_error(h) entonces
+            escribir("x87sucio: no se puede lanzar PRUEBA.BIN: ", texto_error(h), "\n")
+            devolver
+        fin
+        dormir(30)
+        guarda_x87()                            ; (lo primero que hace con el x87 esta tarea)
+        n := registros_pi()
+        si registros_a_cero() entonces
+            escribir("x87sucio: lo que ve una tarea nueva en los registros del x87: nada (limpios)\n")
+        sino
+            imprimir1("x87sucio: lo que ve una tarea nueva en los registros del x87: lo de OTRA (%u registros con su pi)\n", n)
+        fin
+        esperar(h)
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (0.8.29, K-M4) los FS y GS de cada tarea
+    ; -------------------------------------------------------------------------
+    función lee_fs(): nat32
+        variable f: nat32
+        ensamblador
+            xor eax, eax
+            mov ax, fs
+            mov {f}, eax
+        fin
+        devolver f
+    fin
+    función lee_gs(): nat32
+        variable g: nat32
+        ensamblador
+            xor eax, eax
+            mov ax, gs
+            mov {g}, eax
+        fin
+        devolver g
+    fin
+    función pon_fs_gs(f: nat32, g: nat32)
+        ensamblador
+            mov eax, {f}
+            mov fs, ax
+            mov eax, {g}
+            mov gs, ax
+        fin
+    fin
+
+    ; «fsgs uno|dos|tres»: uno pone FS = 1Bh y GS = 0; dos, FS = 0 y GS = 1Bh;
+    ; los dos, 100 veces, duermen un tic y miran que siguen los suyos. tres
+    ; pone en FS el de la TEB de Windows (43h: no es de Windows) y mira qué
+    ; tiene tras dormir
+    función fsgs()
+        variable f, g, k, bien: nat32
+        si iguales(quién, "tres") entonces
+            pon_fs_gs(0x43, 0x23)
+            dormir(5)
+            imprimir1("fsgs tres: con el FS de la TEB de Windows (43h) sin ser de Windows, tras cambiar de tarea: %Xh\n", lee_fs())
+            devolver
+        fin
+        f := 0x1B
+        g := 0
+        si iguales(quién, "dos") entonces
+            f := 0
+            g := 0x1B
+        fin
+        pon_fs_gs(f, g)
+        bien := 0
+        para k desde 1 hasta 100 hacer
+            dormir(1)
+            si lee_fs() = f y lee_gs() = g entonces bien := bien + 1 fin
+        fin
+        imprimir2("fsgs %s: %u de 100 vueltas con mis FS y GS\n", nat32(dirección(quién[0])), bien)
+    fin
+
+    función fsgs_todos()
+        variable a, b, c: nat32
+        a := lanzar("PRUEBA.BIN", "fsgs uno")
+        b := lanzar("PRUEBA.BIN", "fsgs dos")
+        c := lanzar("PRUEBA.BIN", "fsgs tres")
+        esperar(a)
+        esperar(b)
+        esperar(c)
+        escribir("fsgs: acabados los tres\n")
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (0.8.29, K-M1) las cuotas: un programa que lo coge todo
+    ; -------------------------------------------------------------------------
+    ; «acapara N»: crea hilos (la 183,0) hasta que no le dejan, abre
+    ; LEEME.TXT hasta que no le dejan, abre canales de sonido (la 190) hasta
+    ; que no le dejan, intenta lanzar otro programa, lo dice y se queda
+    ; dormido N tics con todo cogido
+    función acapara(n: nat32)
+        variable código: arreglo [16] de byte   ; (en la pila: se ve desde el segmento de Windows de los hilos)
+        variable v: arreglo [3] de nat32
+        variable h, a, c, r, k, e_h, e_a, e_c: nat32
+        ; el hilo: «mov eax, 3; mov ebx, 100; int 80h; jmp» (dormir 100 tics, sin fin)
+        código[0] := 0xB8
+        código[1] := 3
+        código[2] := 0
+        código[3] := 0
+        código[4] := 0
+        código[5] := 0xBB
+        código[6] := 100
+        código[7] := 0
+        código[8] := 0
+        código[9] := 0
+        código[10] := 0xCD
+        código[11] := 0x80
+        código[12] := 0xEB
+        código[13] := 0xF2
+        v[0] := nat32(dirección(código[0])) - 0x40000000   ; (CS 33h: base 40000000h)
+        v[1] := 0x7FFF0000
+        v[2] := 0x7FFE0000
+        h := 0
+        e_h := 0
+        mientras h < 200 y e_h = 0 hacer
+            r := ll(183, 0, nat32(dirección(v[0])), 0)
+            si es_error(r) entonces e_h := r sino h := h + 1 fin
+        fin
+        a := 0
+        e_a := 0
+        mientras a < 200 y e_a = 0 hacer
+            r := abrir("LEEME.TXT")
+            si es_error(r) entonces e_a := r sino a := a + 1 fin
+        fin
+        c := 0
+        e_c := 0
+        mientras c < 20 y e_c = 0 hacer
+            r := ll(190, 22050, 1 ob (16 << 8), 0)
+            si es_error(r) entonces e_c := r sino c := c + 1 fin
+        fin
+        imprimir2("acapara: %u hilos (y el siguiente: %s)\n", h, nat32(texto_error(e_h)))
+        imprimir2("acapara: %u archivos abiertos (y el siguiente: %s)\n", a, nat32(texto_error(e_a)))
+        imprimir2("acapara: %u canales de sonido (y el siguiente: %s)\n", c, nat32(texto_error(e_c)))
+        ; con «red»: puertos UDP de RED.BIN (la 90, O_UDP = 8) hasta que no le dejan
+        si iguales(tercera, "red") entonces
+            c := 0
+            r := 0
+            mientras c < 30 y r < 0xFFFFFFE0 hacer
+                para k desde 0 hasta 7 hacer red_cab[k] := 0 fin
+                red_cab[0] := 8
+                r := ll(90, nat32(dirección(red_cab[0])), 0, 0)
+                si r < 0xFFFFFFE0 entonces c := c + 1 fin
+            fin
+            imprimir2("acapara: %u puertos UDP de la red (y el siguiente: %Xh)\n", c, r)
+        fin
+        r := lanzar("ECO.BIN", "no tendría que salir")
+        si es_error(r) entonces
+            escribir("acapara: lanzar otro programa: ", texto_error(r), "\n")
+        sino
+            escribir("acapara: lanzar otro programa: lanzado\n")
+            esperar(r)
+        fin
+        escribir("acapara: lo tengo todo cogido\n")
+        para k desde 1 hasta n div 10 hacer dormir(10) fin
+    fin
+
+    ; «cuotas N»: lanza N «acapara» sueltos (que se quedan con todo 5 minutos)
+    función cuotas(n: nat32)
+        variable k, r: nat32
+        para k desde 1 hasta n hacer
+            si iguales(tercera, "red") entonces r := lanzar_suelto("PRUEBA.BIN", "acapara 30000 red") sino r := lanzar_suelto("PRUEBA.BIN", "acapara 30000") fin
+            si es_error(r) entonces escribir("cuotas: no se puede lanzar el ", k, ": ", texto_error(r), "\n") fin
+            dormir(150)
+        fin
+        escribir("cuotas: lanzados\n")
+    fin
+
+    función número(p: puntero a byte): nat32
+        variable n: nat32
+        n := 0
+        mientras p[0] >= '0' y p[0] <= '9' hacer
+            n := n * 10 + nat32(p[0] - '0')
+            p := p + 1
+        fin
+        devolver n
+    fin
+
     función principal(): byte
         variable p: puntero a byte
         variable n: nat32
         argumentos(args, 128)
         palabra(args, 0, modo, 40)
         palabra(args, 1, quién, 40)
+        palabra(args, 2, tercera, 40)
         si iguales(modo, "ruido") entonces
             ruido()
             devolver 9
@@ -339,6 +602,29 @@ módulo UPrueba
             fin
             si n = 0 entonces n := 1000 fin
             carrera(n)
+            devolver 0
+        fin
+        ; (0.8.29) K-M6, K-M4 y K-M1
+        si iguales(modo, "x87sucio") entonces
+            x87sucio()
+            devolver 0
+        fin
+        si iguales(modo, "x87ensucia") entonces
+            x87ensucia()
+            devolver 0
+        fin
+        si iguales(modo, "fsgs") entonces
+            si quién[0] = 0 entonces fsgs_todos() sino fsgs() fin
+            devolver 0
+        fin
+        si iguales(modo, "acapara") entonces
+            acapara(número(dirección(quién[0])))
+            devolver 0
+        fin
+        si iguales(modo, "cuotas") entonces
+            n := número(dirección(quién[0]))
+            si n = 0 entonces n := 1 fin
+            cuotas(n)
             devolver 0
         fin
         si iguales(modo, "solo") entonces

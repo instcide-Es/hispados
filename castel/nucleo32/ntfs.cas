@@ -62,7 +62,7 @@ módulo Ntfs
     público constante MOTIVO_TROCEADO = 10      ; demasiado troceado o con demasiados registros
 
     constante VOLS = 8
-    constante FICHAS = 17                       ; (las de fat.cas, MAX_ABIERTOS, y una más: la de mirar los atributos)
+    constante FICHAS = 33                       ; (las de fat.cas, MAX_ABIERTOS, y una más: la de mirar los atributos)
     constante NINGUNO = 0xFFFFFFFF
     constante MAYÚS = 0x600
     constante TOPE = 0xFFFFFFEF
