@@ -226,6 +226,10 @@ módulo Usuario
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
     ; la pone escritorio.cas, y se la llama por su dirección
     público variable prueba_quitada: bool          ; (AUDITORÍA P0) «pruebaquitada»: ver la 8
+    ; (AUDITORÍA 14/12 de Claude 1, K-A2 y K-A3) «pruebaprotegida» (1) y
+    ; «pruebaagotada» (2): ver la 8. Solo con 4093 octetos (lo pide PRUEBA.BIN)
+    público variable prueba_k: nat32
+    público constante PRUEBA_K_LARGO = 4093
     público variable al_escritorio: nat32
     público variable escritorio_en_marcha: bool
 
@@ -510,6 +514,46 @@ módulo Usuario
     ; daba la vuelta y se copiaban al programa octetos de detrás del módulo
     variable mod_cerrojo: Cerrojo
     variable ficha_sd: Ficha_sdhci              ; (SDHCI) la de la llamada 160
+
+    ; (AUDITORÍA 14/12 de Claude 1, K-A2 y K-A3) las pruebas dirigidas de la 8,
+    ; una vez, después de mirar el búfer (como lo haría otro hilo del programa
+    ; a medias de la llamada):
+    ;  «pruebaprotegida»: su página se quita (la 180) y en su sitio se pone,
+    ;    de solo lectura y ajena, una de la BIOS (como las letras de la 264);
+    ;  «pruebaagotada»: su página se quita y, mientras se lee, el núcleo se
+    ;    queda con todos los marcos libres (como si un programa se los hubiera
+    ;    comido): atender_quitada no tiene ninguno que poner.
+    ; Antes de K-A2 y K-A3, las dos: «El núcleo se para»
+    función leer_con_prueba(a: nat32, b: nat32, c: nat32): nat32
+        variable r, m, cadena, sig: nat32
+        variable k: nat32
+        variable q: puntero a nat32
+        k := prueba_k
+        prueba_k := 0
+        r := desmapear(actual.cr3, b yb 0xFFFFF000)
+        si r <> 0 entonces soltar_marco(r) fin
+        cadena := 0
+        si k = 1 entonces
+            mapear(actual.cr3, b yb 0xFFFFF000, 0xF0000, USUARIO ob AJENO)
+        sino
+            m := reservar_marco()
+            mientras m <> 0 hacer
+                q := puntero(m)
+                valor(q) := cadena
+                cadena := m
+                m := reservar_marco()
+            fin
+            imprimir1("pruebaagotada: el núcleo se ha quedado todos los marcos libres (%u)\n", marcos_libres())
+        fin
+        r := leer_archivo(a, puntero(b), c)
+        mientras cadena <> 0 hacer
+            q := puntero(cadena)
+            sig := valor(q)
+            soltar_marco(cadena)
+            cadena := sig
+        fin
+        devolver r
+    fin
 
     ; ¿es la unidad del sistema la que está en memoria?
     público función unidad_en_memoria(): bool
@@ -858,20 +902,27 @@ módulo Usuario
                 si banderas_de(actual.cr3, v) yb AJENO <> 0 entonces devolver SIN_MEMORIA fin
                 v := v + PÁGINA
             fin
+            ; (AUDITORÍA 14/12 de Claude 1, K-A3) ni por debajo del suelo del
+            ; núcleo ni por encima del tope del programa (paginas.cas)
+            si no cabe_en_programa(actual.cr3, (redondear(nuevo, PÁGINA) - redondear(antes, PÁGINA)) div PÁGINA) entonces devolver SIN_MEMORIA fin
             v := redondear(antes, PÁGINA)
             mientras v < nuevo hacer
                 ; (auditoría P4b) si ya hay página (la 180 de WIN32 la pone por
                 ; encima del quiebre), se queda la que hay: mapear encima perdía
                 ; su marco para siempre
                 si banderas_de(actual.cr3, v) = 0 entonces
-                    m := reservar_marco()
+                    m := marco_de_programa()
                     si m = 0 o no mapear(actual.cr3, v, m, ESCRIBIR ob USUARIO) entonces
                         si m <> 0 entonces soltar_marco(m) fin
-                        ; lo que se había puesto, fuera
+                        ; lo que se había puesto, fuera ((K-A3) lo ajeno, nunca:
+                        ; la página de reserva de paginas.cas que otro hilo haya
+                        ; recibido mientras tanto no es suya)
                         mientras v > redondear(antes, PÁGINA) hacer
                             v := v - PÁGINA
-                            m := desmapear(actual.cr3, v)
-                            si m <> 0 entonces soltar_marco(m) fin
+                            si banderas_de(actual.cr3, v) yb AJENO = 0 entonces
+                                m := desmapear(actual.cr3, v)
+                                si m <> 0 entonces soltar_marco(m) fin
+                            fin
                         fin
                         devolver SIN_MEMORIA
                     fin
@@ -1076,6 +1127,7 @@ módulo Usuario
                     r := desmapear(actual.cr3, b yb 0xFFFFF000)
                     si r <> 0 entonces soltar_marco(r) fin
                 fin
+                si prueba_k <> 0 y c = PRUEBA_K_LARGO y no es_de_módulo(a) entonces devolver leer_con_prueba(a, b, c) fin
                 si es_de_módulo(a) entonces devolver leer_módulo(a, puntero(b), c) fin
                 devolver leer_archivo(a, puntero(b), c)
             caso 9:
@@ -3962,13 +4014,15 @@ módulo Usuario
         si error <> 0 entonces devolver nulo fin
         error := SIN_MEMORIA
         c := puntero(ini)
+        ; (K-A3) lo que ocupa cargado (y su pila), sin pasar del suelo ni del tope
+        si no cabe_en_programa(0, (redondear(c.vacío_fin, PÁGINA) - c.inicio) div PÁGINA + 1) entonces devolver nulo fin
         d := nuevo_espacio()
         si d = 0 entonces devolver nulo fin
         ; una página detrás de otra: un marco nuevo (a cero) y, encima, lo que
         ; toque del archivo (el marco se ve por la identidad)
         v := c.inicio
         mientras v < c.vacío_fin hacer
-            m := reservar_marco()
+            m := marco_de_programa()
             si m = 0 o no mapear(d, v, m, ESCRIBIR ob USUARIO) entonces
                 si m <> 0 entonces soltar_marco(m) fin
                 soltar_espacio(d)
@@ -3984,7 +4038,7 @@ módulo Usuario
         fin
         ; su pila: la última página de su zona; las de debajo las pondrá el
         ; fallo de página según baje
-        m := reservar_marco()
+        m := marco_de_programa()
         si m = 0 o no mapear(d, PILA_FINAL - PÁGINA, m, ESCRIBIR ob USUARIO) entonces
             si m <> 0 entonces soltar_marco(m) fin
             soltar_espacio(d)

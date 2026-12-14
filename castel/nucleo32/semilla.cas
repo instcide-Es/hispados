@@ -185,6 +185,19 @@ módulo Semilla
                 devolver
             fin
         fin
+        ; (AUDITORÍA 14/12 de Claude 1, K-A2) el núcleo ESCRIBE en una página
+        ; del programa que ahora es de solo lectura: otro hilo suyo ha quitado
+        ; la que había (la 180) y ha puesto encima las letras (la 264) mientras
+        ; el núcleo esperaba para escribirle (la 8, la 35, la 90, la 246...).
+        ; Como con la quitada: la página de reserva y se acaba el programa,
+        ; no el núcleo
+        si código yb 7 = 3 y actual <> nulo entonces
+            si atender_protegida(actual.cr3, dir) entonces
+                imprimir1("\n*** la tarea %u ha puesto de solo lectura una página en la que el núcleo estaba escribiendo: se acaba\n", actual.id)
+                actual.matar := cierto
+                devolver
+            fin
+        fin
         ; (JUEGOS, SEH) un programa de Windows: a su despachador
         ensamblador
             mov {esp_u}, ebp
@@ -2133,6 +2146,8 @@ módulo Semilla
             driver_pedido := 3
         fin
         si palabra_del_cargador("pruebaquitada") <> nulo entonces Usuario.prueba_quitada := cierto fin   ; (AUDITORÍA P0)
+        si palabra_del_cargador("pruebaprotegida") <> nulo entonces Usuario.prueba_k := 1 fin    ; (K-A2)
+        si palabra_del_cargador("pruebaagotada") <> nulo entonces Usuario.prueba_k := 2 fin      ; (K-A3)
         si palabra_del_cargador("sinred") <> nulo entonces
             apagada := cierto
         sino si palabra_del_cargador("conred") <> nulo entonces

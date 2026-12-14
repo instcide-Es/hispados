@@ -94,6 +94,9 @@ módulo Win32
         n := (n + PÁGINA - 1) yb 0xFFFFF000
         ; en la zona del programa, por encima de lo suyo y por debajo de su pila
         si a < redondea_w(actual.quiebre, PÁGINA) o a + n < a o a + n > PILA_INICIO entonces devolver NO_VALE fin
+        ; (AUDITORÍA 14/12 de Claude 1, K-A3) ni por debajo del suelo del núcleo
+        ; ni por encima del tope del programa (paginas.cas)
+        si no quitar y no cabe_en_programa(actual.cr3, n div PÁGINA) entonces devolver SIN_MEMORIA fin
         v := a
         mientras v < a + n hacer
             si quitar entonces
@@ -102,7 +105,7 @@ módulo Win32
                     si f <> 0 entonces soltar_marco(f) fin
                 fin
             sino si banderas_de(actual.cr3, v) = 0 entonces
-                m := reservar_marco()
+                m := marco_de_programa()
                 si m = 0 o no mapear(actual.cr3, v, m, ESCRIBIR ob USUARIO) entonces
                     si m <> 0 entonces soltar_marco(m) fin
                     devolver SIN_MEMORIA
