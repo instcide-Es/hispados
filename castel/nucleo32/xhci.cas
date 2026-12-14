@@ -102,6 +102,7 @@ módulo Xhci
     ; código del xHCI (1 bien, 3 «babble», 4 error de la transacción, 6
     ; STALL, 13 corto...) o SIN_CÓDIGO si se pasó el tiempo. Para el registro.
     público constante SIN_CÓDIGO = 0xFF
+    constante SIN_RANURA = 11                   ; (0.8.29) «Slot Not Enabled Error»
     público variable último_código: nat32
     ; (0.8.29, AP-A1) las peticiones que han llegado aquí para un aparato ya
     ; quitado (sin ranura o sin anillo): no se mandan (antes se escribían en
@@ -636,7 +637,7 @@ módulo Xhci
             si xhcis[c].tubos[i - 1].ranura = a.ranura entonces tubo_cierra(c, i - 1) fin
         fin
         código := orden(c, 0, 0, (TRB_DESHABILITAR << 10) ob (a.ranura << 24))
-        bien := código = BIEN
+        bien := código = BIEN o código = SIN_RANURA     ; (si dice que no estaba habilitada, tampoco la usa)
         si bien entonces
             tabla := puntero(xhcis[c].tabla)
             tabla[a.ranura * 2] := 0

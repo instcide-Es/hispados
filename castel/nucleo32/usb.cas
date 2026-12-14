@@ -133,12 +133,19 @@ módulo Usb
         devolver sigue(tubos[t].aparato, NINGUNO)
     fin
 
-    ; (AP-A1, pruebas: «usbprueba=carrera») entre mirar el aparato y tomar el
-    ; cerrojo, 0,3 s; y si mientras tanto lo marcan como ido, hasta que lo
-    ; quiten del todo (como mucho 20 s): la peor manera de cruzarse
-    función espera_carrera(i: nat32)
+    ; (AP-A1, pruebas: «usbprueba=carrera») la peor manera de cruzarse, a
+    ; propósito: una lectura grande (16 K, las de copiar un archivo; las de
+    ; montar son más cortas), ya mirado el aparato y antes de tomar el
+    ; cerrojo, espera a que lo marquen como ido (hasta 20 s) y luego a que
+    ; lo quiten del todo (otros 20 s como mucho)
+    función espera_carrera(i: nat32, n: nat32)
         variable k: nat32
-        dormir(30)
+        si n < 16384 entonces devolver fin
+        k := 0
+        mientras aparatos[i].usado y no aparatos[i].ido y k < 400 hacer
+            dormir(5)
+            k := k + 1
+        fin
         k := 0
         mientras aparatos[i].usado y aparatos[i].ido y k < 400 hacer
             dormir(5)
@@ -226,7 +233,7 @@ módulo Usb
         variable r: ent32
         si i >= MAX_APARATOS entonces devolver T_FALLO fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver T_FALLO fin
-        si prueba_carrera entonces espera_carrera(i) fin  ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
+        si prueba_carrera entonces espera_carrera(i, n) fin       ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
         si no toma_si_sigue(i, e) entonces devolver T_FALLO fin           ; (AP-A1)
         si aparatos[i].hc_clase = HC_XHCI entonces
             r := Xhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
