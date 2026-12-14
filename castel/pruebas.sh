@@ -2004,7 +2004,7 @@ miracap "dos clics en «Mi equipo»: el explorador, con la unidad C: (el disco F
 # (0.8.18) los archivos, donde estén (la zona de los iconos del explorador: $ZEX): uno más en el disco de prueba no cambia la prueba
 miracap "dos clics en la unidad: sus archivos y sus carpetas" b10 negrita 30 10 40 20 "C:\\" texto $ZEX LEEME.TXT texto $ZEX AZAR.SEM texto $ZEX VACIA
 miraorden "en iconos: las carpetas delante y los archivos por su nombre, en su rejilla" b10 LARGOS TEXTOS VACIA AZAR.SEM BLOC.BIN HOLA.BIN LEEME.TXT LOTE.BAT
-miracap "y dos clics en un texto (en su icono) lo abren con el Bloc de notas" b11 negrita 198 142 206 150 "\\LEEME.TXT - Bloc de notas" \
+miracap "y dos clics en un texto (en su icono) lo abren con el Bloc de notas" b11 negrita 180 130 260 160 "C:\\LEEME.TXT - Bloc de notas" \
   texto 178 224 186 232 "Hispa-Pentium: un núcleo de 32 bits escrito en Castel."
 mirabuscas "Mi equipo desde el tapiz"
 miracap "«Acerca de Hispa-Pentium», desde el menú del tapiz: la versión y la licencia" b12 negrita 206 158 214 166 "Acerca de Hispa-Pentium" negrita 276 196 284 204 "Hispa-Pentium $VERSION_BASE" \
@@ -2115,7 +2115,7 @@ mira "el acceso, en la zona de los iconos: a la celda libre más cercana (no a l
 miracap "un programa soltado en el dock queda fijado" ex16 texto 615 529 625 539 "Fijado en el dock."
 miracap "buscar (F3) «pir» en la carpeta y las de dentro: lo encontrado, con su carpeta" ex17 negrita 236 172 256 192 PIRATA.TXT texto 290 172 560 192 "C:\\TEXTOS" \
   texto 103 475 113 485 "Encontrados: 2."
-miracap "dos clics en el acceso del tapiz (con Logo+D, que enseña el escritorio) lo abren con lo suyo (EQUIPO /ABRIR: el Bloc de notas)" ex18 negrita 149 89 159 99 "LEEME.TXT"
+miracap "dos clics en el acceso del tapiz (con Logo+D, que enseña el escritorio) lo abren con lo suyo (EQUIPO /ABRIR: el Bloc de notas)" ex18 negrita 120 80 220 105 "LEEME.TXT"
 miracap "el botón secundario en el dock: Abrir, Abrir otra ventana, Fijar, Quitar, Cerrar y Ocultar el dock" ex19 texto 329 501 339 511 "Ocultar el dock"
 miracap "«Ocultar el dock» lo quita (y lo de debajo se ve)" ex20 nrgb 400 504 0F3F8A 20
 saca $G/ex.img VACIA/NUEVO.TXT $G/nuevo.txt; saca $G/ex.img LEEME.TXT $G/leeme.txt
@@ -2582,7 +2582,7 @@ PY
     ":tecla f" ":pausa 1" ":tecla ret" ":pausa 5" ":raton 400 450" ":captura of10" ":clic 180 582" ":pausa 1" ":tecla c" ":tecla ret" ":pausa 5" ":captura of11" > $N/oficina2.sal 2>&1     # (ICONOS-EXE) por el nombre: la «c» elige CARTA.PLU (por tipo, antes van CLI.BIN y CONSOLA.BIN)
   miracap "Mi equipo abre una imagen con Mirador (MIRADOR.HVP): su nombre, lo que mide y la imagen" of10 negrita 30 20 42 32 "Mirador - FOTO.BMP" \
     texto 10 520 20 535 "FOTO.BMP" texto 108 519 120 531 "160 x 100"
-  miracap "y un documento de Pluma (.PLU) con Pluma: lo guardado antes, con sus acentos" of11 negrita 110 30 122 42 "Pluma - \\CARTA.PLU" \
+  miracap "y un documento de Pluma (.PLU) con Pluma: lo guardado antes, con sus acentos" of11 negrita 100 25 200 45 "Pluma - C:\\CARTA.PLU" \
     texto 146 142 158 154 "señor Pérez." texto 98 158 110 170 "Segunda línea."
 else ko "disco.sh no puede hacer el disco con la oficina: $(tail -n 1 $N/discoof.txt)"; fi
 
