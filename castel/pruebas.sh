@@ -3408,11 +3408,11 @@ dd if=/dev/urandom of=$Q/GRANDE.BIN bs=1M count=4 status=none
 for k in 1 2 3; do memoria $Q/car$k.img CARRERA$k; MTOOLS_SKIP_CHECK=1 mcopy -i $Q/car$k.img $Q/GRANDE.BIN ::GRANDE.BIN; done
 CARRERA=()
 for k in 1 2 3; do
-  CARRERA+=(":monitor drive_add 0 if=none,id=mc$k,file=$Q/car$k.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=mc$k,id=memc$k" ":pausa 4" \
+  CARRERA+=(":monitor drive_add 0 if=none,id=mc$k,file=$Q/car$k.img,format=raw" ":monitor device_add usb-storage,bus=u.0,drive=mc$k,id=memc$k" ":hasta 90 $k Memoria USB conectada: E:" \
     "copy e:\\grande.bin e:\\copia.bin" ":pausa 3" ":monitor device_del memc$k" ":pausa 4")
 done
 ESCRIBE=1 DISCO=$Q/cc.img MODULOS= ARRANQUE="ordenes usbprueba=carrera" QEMU_MAS="-device qemu-xhci,id=u" \
-  timeout 300 $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 1" "${CARRERA[@]}" "eco fin" ":hasta 30 1 ^fin" usb apagar > $Q/carrera.sal 2>&1
+  timeout 300 $AQUI/nucleo32/probar.sh $Q/SEMILLA.BIN ":pausa 1" "${CARRERA[@]}" "eco fin" ":hasta 30 1 ^fin" salir usb apagar > $Q/carrera.sal 2>&1
 S=$Q/carrera.sal
 mira "xHCI: una memoria quitada mientras una lectura espera el cerrojo (usbprueba=carrera), tres veces: lo pedido no llega al xHCI con el aparato ya quitado, y el sistema sigue" \
   "^fin$" "usb: peticiones a aparatos ya quitados: [1-9][0-9]* al tomar el cerrojo, 0 en el xHCI; ranuras sin deshabilitar: 0$"

@@ -102,7 +102,7 @@ módulo Usb
     público variable solo_usb1: bool            ; («solousb1») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
     público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
     público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
-    público variable prueba_carrera: bool       ; (0.8.29, AP-A1) «usbprueba=carrera»: granel() se para 0,3 s entre mirar el aparato y tomar el cerrojo (para quitarlo justo ahí)
+    público variable prueba_carrera: bool       ; (0.8.29, AP-A1) «usbprueba=carrera»: granel() se para entre mirar el aparato y tomar el cerrojo (espera_carrera)
     público variable carreras: nat32            ; (0.8.29, AP-A1) las peticiones cuyo aparato (o tubería) ya no estaba al tomar el cerrojo
     constante DATOS = 0x400
     constante MAX_DATOS = 1024
@@ -131,6 +131,19 @@ módulo Usb
         si no tubos[t].usado entonces devolver falso fin
         si de_granel y no tubos[t].granel entonces devolver falso fin
         devolver sigue(tubos[t].aparato, NINGUNO)
+    fin
+
+    ; (AP-A1, pruebas: «usbprueba=carrera») entre mirar el aparato y tomar el
+    ; cerrojo, 0,3 s; y si mientras tanto lo marcan como ido, hasta que lo
+    ; quiten del todo (como mucho 20 s): la peor manera de cruzarse
+    función espera_carrera(i: nat32)
+        variable k: nat32
+        dormir(30)
+        k := 0
+        mientras aparatos[i].usado y aparatos[i].ido y k < 400 hacer
+            dormir(5)
+            k := k + 1
+        fin
     fin
 
     ; (AP-A1) toma el cerrojo y mira si el aparato i (y su extremo e) sigue;
@@ -213,7 +226,7 @@ módulo Usb
         variable r: ent32
         si i >= MAX_APARATOS entonces devolver T_FALLO fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver T_FALLO fin
-        si prueba_carrera entonces dormir(30) fin       ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
+        si prueba_carrera entonces espera_carrera(i) fin  ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
         si no toma_si_sigue(i, e) entonces devolver T_FALLO fin           ; (AP-A1)
         si aparatos[i].hc_clase = HC_XHCI entonces
             r := Xhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
