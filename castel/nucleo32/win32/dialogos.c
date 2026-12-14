@@ -35,23 +35,30 @@ static i32 uy(i32 v) { return v * 2; }
 /* ---------------------------------------------------------------------------
  *  La plantilla
  * ------------------------------------------------------------------------- */
-static const u16 *palabra_o_numero(const u16 *p, char *d, u32 cabe, u32 *num)
+/* (AUDITORÍA rel-0828, C5) dentro de la plantilla (fin): da nulo si se sale */
+static const u16 *palabra_o_numero(const u16 *p, const u8 *fin, char *d, u32 cabe, u32 *num)
 {
 	u32 k = 0;
 	*num = 0;
 	d[0] = 0;
+	if (!p || (const u8 *)(p + 1) > fin)
+		return 0;
 	if (*p == 0)
 		return p + 1;
 	if (*p == 0xFFFF) {
+		if ((const u8 *)(p + 2) > fin)
+			return 0;
 		*num = p[1];
 		return p + 2;
 	}
-	while (*p) {
+	while ((const u8 *)(p + 1) <= fin && *p) {
 		if (k + 1 < cabe)
 			d[k++] = de_uni(*p);
 		p++;
 	}
 	d[k] = 0;
+	if ((const u8 *)(p + 1) > fin)
+		return 0;
 	return p + 1;
 }
 static const char *clase_propia(u32 n)
@@ -78,10 +85,14 @@ static Wnd *primero_tab(Wnd *d)
 	return 0;
 }
 static int dlg_w_creando;           /* (INSTALA) lo crea una W: su DLGPROC es de Unicode */
-static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc, LPARAM param, int modal)
+/* (AUDITORÍA rel-0828, C5) tam: los octetos de la plantilla del recurso (0:
+ * sin tope, la de memoria de DialogBoxIndirect, que es del propio programa):
+ * antes se recorría lo que dijera la plantilla, más allá de su final */
+static HWND crear_dialogo(HINSTANCE inst, const u8 *t, u32 tam, HWND padre, DLGPROC proc, LPARAM param, int modal)
 {
 	const u16 *p = (const u16 *)t;
-	int ex = p[0] == 1 && p[1] == 0xFFFF;
+	const u8 *fin = tam ? t + tam : (const u8 *)0xFFFFFFF0u;
+	int ex;
 	u32 estilo, exestilo, n, k, num;
 	i32 x, y, cx, cy;
 	char menu_n[64], clase[64], titulo[256], cara[64];
@@ -92,6 +103,15 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 	Wnd *d;
 	HFONT letra = 0;
 	RECT r;
+	if (!t || t + 18 > fin) {
+		pon_error(1813);
+		return 0;
+	}
+	ex = p[0] == 1 && p[1] == 0xFFFF;
+	if (ex && t + 26 > fin) {
+		pon_error(1813);
+		return 0;
+	}
 	if (ex) {
 		exestilo = *(const u32 *)(p + 4);
 		estilo = *(const u32 *)(p + 6);
@@ -105,9 +125,13 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 		x = (i16)p[5]; y = (i16)p[6]; cx = (i16)p[7]; cy = (i16)p[8];
 		p += 9;
 	}
-	p = palabra_o_numero(p, menu_n, sizeof menu_n, &menu_id);
-	p = palabra_o_numero(p, clase, sizeof clase, &clase_id);
-	p = palabra_o_numero(p, titulo, sizeof titulo, &num);
+	p = palabra_o_numero(p, fin, menu_n, sizeof menu_n, &menu_id);
+	p = palabra_o_numero(p, fin, clase, sizeof clase, &clase_id);
+	p = palabra_o_numero(p, fin, titulo, sizeof titulo, &num);
+	if (!p || ((estilo & DS_SETFONT) && (const u8 *)(p + (ex ? 3 : 1)) > fin)) {
+		pon_error(1813);
+		return 0;
+	}
 	cara[0] = 0;
 	if (estilo & DS_SETFONT) {
 		puntos = *p++;
@@ -116,7 +140,11 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 			cursiva = *(const u8 *)p;
 			p++;
 		}
-		p = palabra_o_numero(p, cara, sizeof cara, &num);
+		p = palabra_o_numero(p, fin, cara, sizeof cara, &num);
+		if (!p) {
+			pon_error(1813);
+			return 0;
+		}
 		letra = CreateFontA(-puntos * 4 / 3, 0, 0, 0, peso, cursiva, 0, 0, 0, 0, 0, 0, 0, cara);
 	}
 	/* la ventana del cuadro: lo de dentro mide (cx, cy) unidades */
@@ -170,6 +198,8 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 		const void *datos;
 		HWND hc;
 		p = (const u16 *)(((u32)p + 3) & ~3u);
+		if ((const u8 *)p + (ex ? 24 : 18) > fin)
+			break;                      /* (AUDITORÍA rel-0828, C5) */
 		if (ex) {
 			cex = *(const u32 *)(p + 2);
 			ce = *(const u32 *)(p + 4);
@@ -183,9 +213,13 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 			id = p[8];
 			p += 9;
 		}
-		p = palabra_o_numero(p, ccl, sizeof ccl, &ccl_id);
-		p = palabra_o_numero(p, ctit, sizeof ctit, &ctit_id);
+		p = palabra_o_numero(p, fin, ccl, sizeof ccl, &ccl_id);
+		p = palabra_o_numero(p, fin, ctit, sizeof ctit, &ctit_id);
+		if (!p || (const u8 *)(p + 1) > fin)
+			break;
 		extra = *p++;
+		if (extra > (u32)(fin - (const u8 *)p))
+			break;
 		datos = extra ? (const void *)p : 0;
 		p = (const u16 *)((const u8 *)p + extra);
 		if (ctit_id && !ctit[0]) {
@@ -216,20 +250,21 @@ static HWND crear_dialogo(HINSTANCE inst, const u8 *t, HWND padre, DLGPROC proc,
 		ShowWindow(h, 5);
 	return h;
 }
-static const u8 *plantilla(HINSTANCE inst, const char *n)
+static const u8 *plantilla(HINSTANCE inst, const char *n, u32 *tam)
 {
-	u32 tam;
-	return recurso(inst, (const char *)5, n, &tam);
+	*tam = 0;
+	return recurso(inst, (const char *)5, n, tam);
 }
-API(HWND) CreateDialogIndirectParamA(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { return crear_dialogo(inst, t, p, f, lp, 0); }
+API(HWND) CreateDialogIndirectParamA(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { return crear_dialogo(inst, t, 0, p, f, lp, 0); }
 API(HWND) CreateDialogParamA(HINSTANCE inst, const char *n, HWND p, DLGPROC f, LPARAM lp)
 {
-	const u8 *t = plantilla(inst, n);
-	if (!t) {
+	u32 tam;
+	const u8 *t = plantilla(inst, n, &tam);
+	if (!t || !tam) {
 		pon_error(1813);
 		return 0;
 	}
-	return crear_dialogo(inst, t, p, f, lp, 0);
+	return crear_dialogo(inst, t, tam, p, f, lp, 0);
 }
 API(HWND) CreateDialogParamW(HINSTANCE inst, const WCHAR *n, HWND p, DLGPROC f, LPARAM lp)
 {
@@ -270,22 +305,24 @@ static i32 modal(HWND h, HWND padre)
 		SetActiveWindow((HWND)dueno);
 	return r;
 }
-API(i32) DialogBoxIndirectParamA(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp)
+static i32 dialogo_modal(HINSTANCE inst, const void *t, u32 tam, HWND p, DLGPROC f, LPARAM lp)
 {
-	HWND h = crear_dialogo(inst, t, p, f, lp, 1);
+	HWND h = crear_dialogo(inst, t, tam, p, f, lp, 1);
 	if (!h)
 		return -1;
 	return modal(h, p);
 }
+API(i32) DialogBoxIndirectParamA(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { return dialogo_modal(inst, t, 0, p, f, lp); }
 API(i32) DialogBoxParamA(HINSTANCE inst, const char *n, HWND p, DLGPROC f, LPARAM lp)
 {
-	const u8 *t = plantilla(inst, n);
+	u32 tam;
+	const u8 *t = plantilla(inst, n, &tam);
 	traza("DialogBoxParamA(%x)", (u32)n);
-	if (!t) {
+	if (!t || !tam) {
 		pon_error(1813);
 		return -1;
 	}
-	return DialogBoxIndirectParamA(inst, t, p, f, lp);
+	return dialogo_modal(inst, t, tam, p, f, lp);
 }
 API(i32) DialogBoxParamW(HINSTANCE inst, const WCHAR *n, HWND p, DLGPROC f, LPARAM lp)
 {
@@ -297,7 +334,7 @@ API(i32) DialogBoxParamW(HINSTANCE inst, const WCHAR *n, HWND p, DLGPROC f, LPAR
 	return DialogBoxParamA(inst, b, p, f, lp);
 }
 API(i32) DialogBoxIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { dlg_w_creando = 1; return DialogBoxIndirectParamA(inst, t, p, f, lp); }   /* (INSTALA) */
-API(HWND) CreateDialogIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { dlg_w_creando = 1; return crear_dialogo(inst, t, p, f, lp, 0); }
+API(HWND) CreateDialogIndirectParamW(HINSTANCE inst, const void *t, HWND p, DLGPROC f, LPARAM lp) { dlg_w_creando = 1; return crear_dialogo(inst, t, 0, p, f, lp, 0); }
 API(BOOL) EndDialog(HWND h, i32 r)
 {
 	Wnd *d = wnd(h);

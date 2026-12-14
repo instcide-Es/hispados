@@ -344,49 +344,81 @@ API(HMENU) GetSystemMenu(HWND h, BOOL r)
 API(BOOL) GetMenuItemRect(HWND h, HMENU m, u32 i, RECT *r) { (void)h; (void)m; (void)i; SetRectEmpty_(r); return FALSE; }
 void SetRectEmpty_(RECT *r) { r->left = r->top = r->right = r->bottom = 0; }
 
-/* ---- de un recurso (MENU o MENUEX) ---- */
-static const u8 *uno_de_recurso(Menu *m, const u8 *p, int ex)
+/* ---- de un recurso (MENU o MENUEX) ----
+ * (AUDITORÍA rel-0828, C5) Dentro de los octetos del recurso (fin; sin él, el
+ * de LoadMenuIndirect, que es memoria del propio programa, sin tope de
+ * largo) y como mucho MENU_HONDO submenús uno dentro de otro: antes se
+ * recorría lo que dijera el recurso, más allá de su final. Da nulo si se
+ * sale (y el menú se queda con lo leído hasta ahí) */
+#define MENU_HONDO 16
+static const u8 *uno_de_recurso(Menu *m, const u8 *p, int ex, const u8 *fin, u32 hondo)
 {
+	if (hondo > MENU_HONDO)
+		return 0;
 	for (;;) {
 		if (ex) {
-			u32 tipo = *(const u32 *)p, estado = *(const u32 *)(p + 4), id = *(const u32 *)(p + 8);
-			u16 fl = *(const u16 *)(p + 12);
+			u32 tipo, estado, id;
+			u16 fl;
 			char t[256];
-			const u16 *s = (const u16 *)(p + 14);
+			const u16 *s;
 			u32 k;
-			for (k = 0; s[k] && k < 255; k++)
+			if (!p || p + 16 > fin)
+				return 0;
+			tipo = *(const u32 *)p; estado = *(const u32 *)(p + 4); id = *(const u32 *)(p + 8);
+			fl = *(const u16 *)(p + 12);
+			s = (const u16 *)(p + 14);
+			for (k = 0; (const u8 *)(s + k + 1) <= fin && s[k] && k < 255; k++)
 				t[k] = de_uni(s[k]);
 			t[k] = 0;
+			for (; (const u8 *)(s + k + 1) <= fin && s[k]; k++)
+				;
+			if ((const u8 *)(s + k + 1) > fin)
+				return 0;
 			p = (const u8 *)(s + k + 1);
 			p = (const u8 *)(((u32)p + 3) & ~3u);
 			if (fl & 1) {
 				Menu *sub = nuevo_menu();
+				if (p + 4 > fin)
+					return 0;
 				p += 4;                /* (la ayuda) */
-				p = uno_de_recurso(sub, p, 1);
+				p = uno_de_recurso(sub, p, 1, fin, hondo + 1);
 				meter(m, -1, MF_POPUP | (estado & (3 | MF_CHECKED)) | (tipo & (MF_SEPARATOR | MF_RADIO)), (u32)sub, t);
+				if (!p)
+					return 0;
 			} else
 				meter(m, -1, (estado & (3 | MF_CHECKED | MF_DEFAULT)) | (tipo & (MF_SEPARATOR | MF_RADIO | 0x60)), id, (tipo & MF_SEPARATOR) ? 0 : t);
 			if (fl & 0x80)
 				return p;
 		} else {
-			u16 fl = *(const u16 *)p, id = 0;
+			u16 fl, id = 0;
 			char t[256];
 			const u16 *s;
 			u32 k;
+			if (!p || p + 2 > fin)
+				return 0;
+			fl = *(const u16 *)p;
 			p += 2;
 			if (!(fl & MF_POPUP)) {
+				if (p + 2 > fin)
+					return 0;
 				id = *(const u16 *)p;
 				p += 2;
 			}
 			s = (const u16 *)p;
-			for (k = 0; s[k] && k < 255; k++)
+			for (k = 0; (const u8 *)(s + k + 1) <= fin && s[k] && k < 255; k++)
 				t[k] = de_uni(s[k]);
 			t[k] = 0;
+			for (; (const u8 *)(s + k + 1) <= fin && s[k]; k++)
+				;
+			if ((const u8 *)(s + k + 1) > fin)
+				return 0;
 			p = (const u8 *)(s + k + 1);
 			if (fl & MF_POPUP) {
 				Menu *sub = nuevo_menu();
-				p = uno_de_recurso(sub, p, 0);
+				p = uno_de_recurso(sub, p, 0, fin, hondo + 1);
 				meter(m, -1, (fl & ~0x80) | MF_POPUP, (u32)sub, t);
+				if (!p)
+					return 0;
 			} else
 				meter(m, -1, (fl & ~0x80) | (!id && !t[0] ? MF_SEPARATOR : 0), id, t[0] ? t : 0);
 			if (fl & 0x80)
@@ -394,16 +426,18 @@ static const u8 *uno_de_recurso(Menu *m, const u8 *p, int ex)
 		}
 	}
 }
-HMENU menu_de_recurso(const u8 *p, int ex, const u8 **fin)
+/* (AUDITORÍA rel-0828, C5) tam: los octetos del recurso (0: sin tope, el de LoadMenuIndirect) */
+HMENU menu_de_recurso(const u8 *p, u32 tam, const u8 **fin)
 {
 	Menu *m = nuevo_menu();
-	const u8 *f;
-	(void)ex;
-	if (*(const u16 *)p == 1) {
+	const u8 *f, *tope = tam ? p + tam : (const u8 *)0xFFFFFFF0u;
+	if (tam && tam < 4)
+		f = 0;
+	else if (*(const u16 *)p == 1) {
 		u16 off = *(const u16 *)(p + 2);
-		f = uno_de_recurso(m, p + 4 + off, 1);
+		f = uno_de_recurso(m, p + 4 + off, 1, tope, 0);
 	} else
-		f = uno_de_recurso(m, p + 4 + *(const u16 *)(p + 2), 0);
+		f = uno_de_recurso(m, p + 4 + *(const u16 *)(p + 2), 0, tope, 0);
 	if (fin)
 		*fin = f;
 	return (HMENU)m;
@@ -418,7 +452,7 @@ API(HMENU) LoadMenuA(HINSTANCE h, const char *n)
 		pon_error(1814);
 		return 0;
 	}
-	return menu_de_recurso(p, 0, 0);
+	return menu_de_recurso(p, tam, 0);
 }
 API(HMENU) LoadMenuW(HINSTANCE h, const WCHAR *n)
 {
