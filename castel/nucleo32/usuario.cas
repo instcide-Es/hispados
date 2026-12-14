@@ -3777,6 +3777,7 @@ módulo Usuario
         ; hacer nada, o al volver: no está a medias de nada del núcleo)
         si actual.matar entonces cortar_actual() fin
         r := atender(n, a, b, c)
+        revisa_pilas()          ; (AUDITORÍA 0.8.28) un desborde de la pila del núcleo, dicho enseguida
         si actual.matar entonces cortar_actual() fin
         ensamblador
             cli
