@@ -472,7 +472,13 @@ static u32 msf(const char *t)
 	}
 	if (m < 0 || s < 0 || f < 0)
 		return 0;
-	return (u32)((m * 60 + s) * 75 + f);
+	/* (analizadores de Claude 1, bajo) en 64 bits: con un .CUE de minutos
+	 * enormes, (m * 60 + s) * 75 se desbordaba con signo */
+	{
+		u64 v = ((u64)m * 60 + (u64)s) * 75 + (u64)f;
+
+		return v > 0xFFFFFFFFu ? 0xFFFFFFFFu : (u32)v;
+	}
 }
 
 /* lo de entre comillas (o la palabra) tras la orden */

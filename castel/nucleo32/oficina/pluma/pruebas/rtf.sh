@@ -66,5 +66,18 @@ else
 fi
 r=$(python3 -I $AQUI/rtf_fuzz.py $P rico.rtf r2.rtf --vueltas $V 2>&1 | tail -3)
 case "$r" in *" 0 fallos"*) ok "fuzz del lector RTF con ASan y UBSan: $(echo "$r" | head -1)";; *) ko "fuzz del lector RTF: $r";; esac
+# (0.8.29, analizadores de Claude 1, P5 y P6) sus RTF guardados (casos_rtf/),
+# leídos y exportados a PDF (maquetar y pintar) en menos de 30 s y sin quejas:
+# p5-*: «\u» de más de 0x10FFFF (un código de objeto que no era ninguno):
+# pinta_linea no avanzaba y Pluma se colgaba; p6-*: el nombre de una letra de
+# la tabla de letras se salía 2 octetos de nombre_letra[48]
+m=""
+for f in $AQUI/casos_rtf/*.rtf; do
+  cp "$f" caso.rtf
+  timeout 30 $P --convierte caso.rtf caso.pdf > caso.txt 2>&1
+  r=$?
+  if [ $r != 0 ] || grep -q "Sanitizer\|runtime error" caso.txt; then m="$m $(basename "$f") ($r: $(grep -m1 -o 'runtime error.*\|ERROR: AddressSanitizer: [a-z-]*' caso.txt | cut -c1-60))"; fi
+done
+[ -z "$m" ] && ok "los RTF guardados de los analizadores (P5: el código de más que colgaba Pluma; P6: el nombre de letra que se salía), leídos y pasados a PDF" || ko "RTF guardados:$m"
 echo "== RTF: $nok bien, $nko mal =="
 exit $((nko > 0))

@@ -380,8 +380,13 @@ int a_entero(const char *t)
 		t++;
 	if (*t == '-' || *t == '+')
 		neg = *t++ == '-';
-	while (*t >= '0' && *t <= '9')
-		v = v * 10 + (*t++ - '0');
+	/* (analizadores de Claude 1, bajo) sin pasar de 999.999.999: con más
+	 * cifras el int con signo se desbordaba */
+	while (*t >= '0' && *t <= '9') {
+		if (v < 100000000)
+			v = v * 10 + (*t - '0');
+		t++;
+	}
 	return neg ? -v : v;
 }
 
@@ -393,8 +398,11 @@ int decimas_de(const char *t)
 		t++;
 	if (*t == '-' || *t == '+')
 		neg = *t++ == '-';
-	while (*t >= '0' && *t <= '9')
-		v = v * 10 + (*t++ - '0');
+	while (*t >= '0' && *t <= '9') {
+		if (v < 100000000)	/* (lo mismo que a_entero: sin desbordarse) */
+			v = v * 10 + (*t - '0');
+		t++;
+	}
 	if (*t == ',' || *t == '.') {
 		t++;
 		if (*t >= '0' && *t <= '9') {

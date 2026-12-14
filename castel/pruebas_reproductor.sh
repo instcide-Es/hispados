@@ -71,6 +71,12 @@ ASAN_OPTIONS=detect_leaks=0:max_allocation_size_mb=128 timeout 60 $R caratula $Y
 if grep -q "^no .*BOMBA.PNG" $Y/caratula.txt && grep -q "^bien .*PEQUE.PNG" $Y/caratula.txt && ! grep -q "Sanitizer\|runtime error" $Y/caratula.txt; then
   ok "(comprobación 0.8.28) una carátula PNG de 8000 x 8000 en 240 KB: sin carátula y sin pedir 256 MB; la pequeña, con la suya"
 else ko "(comprobación 0.8.28) la carátula enorme: $(grep -m1 'ERROR: AddressSanitizer.*\|^no\|^bien' $Y/caratula.txt | cut -c1-120)"; fi
+# (0.8.29, analizadores de Claude 1, bajos) un .CUE con minutos enormes: a_entero
+# (util.c) y msf (lista.c) se desbordaban con signo (UBSan)
+printf 'FILE "x.wav" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 99999999999:00:00\n  TRACK 02 AUDIO\n    INDEX 01 2147483647:59:74\n' > $Y/MAL.CUE
+timeout 30 $R lista $Y/MAL.CUE > $Y/malcue.txt 2>&1
+if ! grep -q "runtime error\|Sanitizer" $Y/malcue.txt; then ok "(analizadores, bajos) un .CUE con minutos de 11 cifras: sin desbordarse"
+else ko "(analizadores, bajos) el .CUE con minutos enormes: $(grep -m1 -o '[a-z_]*\.c:[0-9]*:[0-9]*: runtime error.*' $Y/malcue.txt | cut -c1-120)"; fi
 # cada formato frente a ffmpeg (a su frecuencia, en 16 bits): los sin
 # pérdida, igual octeto a octeto; los otros, casi (la coma flotante)
 for f in escala.wav:999:WAV esc_24.wav:999:"WAV de 24 bits" esc_f32.wav:999:"WAV de coma flotante" esc_8.wav:999:"WAV de 8 bits mono a 22 kHz" \
