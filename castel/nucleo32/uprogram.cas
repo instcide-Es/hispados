@@ -410,7 +410,7 @@ módulo UProgram
         av_total := 0
         Textos32.copiar(av_texto, "Un momento...")
         redirigir(m)
-        tarea := lanzar("PAQUETES.BIN", a)
+        tarea := lanzar("\\PAQUETES.BIN", a)      ; (AUDITORÍA 0.8.28) con la barra: el del sistema, no el de la carpeta de trabajo heredada
         c := 255
         si no es_error(tarea) entonces
             ocupado := cierto
