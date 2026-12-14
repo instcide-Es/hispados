@@ -1456,6 +1456,7 @@ static void orden(const u8 *d, int n, int por_granel)
 		o[0] = 0;
 		memcpy(o + 1, p, 6);
 		cc(op, o, 7);
+		mod_io_si++;
 		if (!(r = por_dir(p)) || !r->emparejando)
 			return;
 		if (l != 9 || p[6] != 0x01)
@@ -1482,6 +1483,7 @@ static void orden(const u8 *d, int n, int por_granel)
 		o[0] = 0;
 		memcpy(o + 1, p, 6);
 		cc(op, o, 7);
+		mod_io_no++;
 		if ((r = por_dir(p)) && r->conectado)
 			acaba_emparejar(r, 0x18);
 		return;
@@ -1746,6 +1748,31 @@ int mod_conectado(int r) { return rem[r].conectado && rem[r].cifrado; }
 int mod_protocolo(int r) { return rem[r].conectado ? rem[r].protocolo : -1; }
 int mod_emparejado(int r) { return rem[r].con_clave; }
 void mod_apaga(int r) { rem[r].encendido = 0; }
+
+/* (AUDITORÍA 0.8.29, AP2-6) sucesos que el adaptador da cuando es el OTRO quien empieza a
+ * emparejar (o cambia la clave): un IO Capability Request y una Link Key Notification para
+ * la dirección del aparato i, sin que el anfitrión haya pedido nada; y lo que contesta el
+ * anfitrión al IO Capability Request (mod_io_si: IO Capability Reply; mod_io_no: Negative) */
+int mod_io_si, mod_io_no;
+void mod_io_sin_pedir(int i)
+{
+	u8 o[6];
+
+	memcpy(o, rem[i].dir, 6);
+	ev(0x31, o, 6);
+}
+
+void mod_clave_sin_pedir(int i)
+{
+	u8 p[23];
+	int k;
+
+	memcpy(p, rem[i].dir, 6);
+	for (k = 0; k < 16; k++)
+		p[6 + k] = 0xA0 + k;
+	p[22] = 0x04;
+	ev(0x18, p, 23);
+}
 
 /* (auditoría 02/12/2026) alguien con la dirección del aparato i (uno BLE)
  * llama por BR/EDR, como un teclado: Connection Request */

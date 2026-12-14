@@ -723,6 +723,44 @@ static void corre(u32 tics)
 		bt_vuelta();
 }
 
+/* (AUDITORÍA 0.8.29, AP2-6) por BR/EDR, lo que empieza el otro: una Link Key
+ * Notification para uno que solo se ha visto (antes: se guardaba la clave y quedaba
+ * emparejado sin que nadie lo pidiera) y un IO Capability Request de uno emparejado
+ * sin que se haya pedido emparejarlo otra vez (antes se contestaba que sí) */
+static void prueba_sin_pedir_brdr(void)
+{
+	struct aparato *t, *r;
+
+	printf("== BR/EDR: emparejar solo si se pide (Link Key Notification, IO Capability Request) ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_RATON, 1);
+	mod_emparejable(R_TECLADO, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	HASTA(5, ap(R_RATON) && ap(R_RATON)->nombre[0]);
+	bt_empareja(dir_de(R_RATON));
+	HASTA(20, ap(R_RATON)->estado == A_LISTO);
+	r = ap(R_RATON);
+	t = ap(R_TECLADO);
+	mira(r && r->emparejado && r->estado == A_LISTO && t && t->visto && !t->emparejado, "el ratón, emparejado; el teclado, solo visto");
+	if (!r || !t)
+		return;
+	guardados = 0;
+	mod_clave_sin_pedir(R_TECLADO);
+	HASTA(1, 0);
+	mira(!t->emparejado && t->clave[0] != 0xA0 && !guardados,
+	     "(auditoría 0.8.29, AP2-6) una Link Key Notification del teclado, que solo se ha visto: ni se guarda la clave ni queda emparejado");
+	mod_io_si = mod_io_no = 0;
+	mod_io_sin_pedir(R_RATON);
+	HASTA(1, 0);
+	mira(mod_io_no == 1 && mod_io_si == 0,
+	     "(auditoría 0.8.29, AP2-6) un IO Capability Request del ratón emparejado, sin pedir emparejarlo otra vez: se contesta que no");
+	mod_clave_sin_pedir(R_RATON);
+	HASTA(1, 0);
+	mira(r->emparejado && r->clave[0] == 0xA0, "una clave nueva del ratón emparejado (cambio de clave): se guarda, como antes");
+}
+
 static void prueba_ble_sin_pedir(void)
 {
 	struct aparato *a;
@@ -1127,6 +1165,7 @@ int main(int argc, char **argv)
 	prueba_ble();
 	prueba_ble_informes();
 	prueba_ble_sin_pedir();
+	prueba_sin_pedir_brdr();
 	prueba_sdp_inflado();
 	prueba_mando();
 	prueba_uart();

@@ -856,7 +856,12 @@ static void suceso(const u8 *s, int n)
 	case EV_IO_CAPA_REQUEST:
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
-		if (!a || (!a->quiere_emparejar && !a->emparejado)) {
+		/* (AUDITORÍA 0.8.29, AP2-6) solo si se ha pedido emparejarlo: antes valía con
+		 * que estuviera emparejado, y uno con su dirección que dijera haber perdido la
+		 * clave volvía a emparejar (con un ratón, Just Works; con un teclado, el código
+		 * que teclea él) sin que nadie lo pidiera. Si la clave ya no le vale, se dice
+		 * «emparéjelo otra vez» (EV_AUTH_COMPLETE) y lo pide el usuario */
+		if (!a || !a->quiere_emparejar) {
 			r[6] = 0x18;		/* «emparejar no se permite» */
 			hci_manda(OP_IO_CAPA_NEG, r, 7);
 			break;
@@ -897,7 +902,7 @@ static void suceso(const u8 *s, int n)
 		hci_manda(OP_USER_PASSKEY_NEG, r, 6);
 		break;
 	case EV_USER_PASSKEY_NOTIFY:
-		if (l >= 10 && (a = bt_aparato(p, 0))) {
+		if (l >= 10 && (a = bt_aparato(p, 0)) && a->quiere_emparejar) {	/* (AP2-6: ídem) */
 			em_pon(EM_TECLEAR, a, le32(p + 6) % 1000000);
 			bt_log("SSP: el código, a teclear en %s\n", bt_dir_corta(a->dir));
 		}
@@ -918,7 +923,12 @@ static void suceso(const u8 *s, int n)
 			bt_log("SSP con %s: no ha salido (%02X)\n", bt_dir_corta(a->dir), p[0]);
 		break;
 	case EV_LINK_KEY_NOTIFY:
-		if (l >= 23 && (a = bt_aparato(p, 0))) {
+		/* (AUDITORÍA 0.8.29, AP2-6) solo de uno que se está emparejando (o ya
+		 * emparejado: un cambio de clave); antes valía cualquiera que se hubiera
+		 * visto, y quedaba emparejado (y guardado en BT.INI) sin pedirlo */
+		if (l >= 23 && (a = bt_aparato(p, 0)) && !a->quiere_emparejar && !a->emparejado)
+			bt_log("Una clave de enlace para %s, que no se está emparejando: no se guarda\n", bt_dir_corta(a->dir));
+		else if (l >= 23 && a) {
 			memcpy(a->clave, p + 6, 16);
 			a->tipo_clave = p[22];
 			a->emparejado = 1;
