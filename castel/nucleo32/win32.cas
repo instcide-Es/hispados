@@ -254,19 +254,29 @@ módulo Win32
     función w_hilos(op: nat32, b: nat32): nat32
         variable d: puntero a nat32
         variable t, l: puntero a Tarea
+        variable entrada, arg, pila: nat32
         l := actual
         si l.líder <> nulo entonces l := l.líder fin
         según op
             caso 0:
                 si no usuario_puede(actual.cr3, b, 12, falso) entonces devolver NO_VALE fin
+                ; (AUDITORÍA 0.8.28 de Claude 1, K-A1) lo del programa, leído UNA
+                ; vez (otro hilo suyo podría cambiarlo entre mirarlo y usarlo), y
+                ; también la entrada: el segmento 0x33 llega hasta 0x7FFFFFFF y,
+                ; con EIP más allá, el iretd daría un #GP en el anillo 0 (en un
+                ; equipo de verdad: el núcleo se para)
                 d := puntero(b)
-                si d[2] yb (PÁGINA - 1) <> 0 o d[2] >= 0x7FFFF000 o d[1] >= 0x80000000 entonces devolver NO_VALE fin
-                t := crear_hilo(d[0], d[1], CÓDIGO_WIN32, DATOS_WIN32, d[2] + BASE_WIN32)
+                entrada := d[0]
+                arg := d[1]
+                pila := d[2]
+                si pila yb (PÁGINA - 1) <> 0 o pila >= 0x7FFFF000 o arg >= 0x80000000 o entrada >= 0x80000000 entonces devolver NO_VALE fin
+                t := crear_hilo(entrada, arg, CÓDIGO_WIN32, DATOS_WIN32, pila + BASE_WIN32)
                 si t = nulo entonces devolver SIN_MEMORIA fin
                 devolver t.hilo_id
             caso 1:
                 devolver actual.hilo_id
             caso 2:
+                si b >= 0x80000000 entonces devolver NO_VALE fin     ; (K-A1: es un EIP en el segmento 0x33)
                 l.despachador := b
                 devolver 0
             caso 3:
