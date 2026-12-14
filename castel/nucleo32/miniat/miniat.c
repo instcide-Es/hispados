@@ -49,6 +49,7 @@ static u32 fin_memoria;                 /* (ICONOS-EXE) hasta dónde se ha pedid
  * hacía pedir a stb_image cientos de megas antes de mirar el tamaño: con
  * este tope, el malloc falla y stb_image da el archivo por malo */
 #define TOPE_ICONOS (8u * 1024 * 1024)
+#define MAX_PUNTOS_MIN (16u * 1024 * 1024)
 static u32 tope_memoria;
 
 void *malloc(size_t n)
@@ -399,7 +400,17 @@ int miniatura(void)
 	llamada(9, m, 0, 0);
 	if (i < largo)
 		return 1;
+	/* (AUDITORÍA rel-0828) el modo de las miniaturas, con tope como /ICONOS:
+	 * stb_image pide lo que dice la cabecera (una «bomba» de zlib de unos KB
+	 * hacía pedir cientos de megas, y descomprimirlos). Como mucho 16 millones
+	 * de puntos (una foto de 16 MP), y la memoria de la imagen, como mucho 10
+	 * octetos por punto (la de salida, la que descomprime y la del JPEG
+	 * progresivo) más los 8 MB de /ICONOS */
+	if (!stbi_info_from_memory(datos, (int)largo, &w, &h, &comp) || w <= 0 || h <= 0 || (u32)w * (u32)h > MAX_PUNTOS_MIN)
+		return 1;
+	tope_memoria = fin_memoria + (u32)w * (u32)h * 10 + TOPE_ICONOS;
 	img = stbi_load_from_memory(datos, (int)largo, &w, &h, &comp, 4);
+	tope_memoria = 0;
 	if (!img || w <= 0 || h <= 0)
 		return 1;
 	/* lo que medirá: lo más que quepa en lado x lado, con su forma */
