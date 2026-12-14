@@ -357,7 +357,7 @@ módulo Atapi
     ; error_ide, su registro de error: la clave del porqué, en los 4 bits de
     ; arriba) o no contesta.
     público función paquete_ide(l: nat32, cdb: puntero a byte, octetos: nat32, destino: puntero a byte): bool
-        variable c, b, n, w, k, hecho, límite: nat32
+        variable c, b, n, w, k, hecho, límite, tirado: nat32
         variable e: byte
         variable bien: bool
         traídos_ide := 0
@@ -408,6 +408,7 @@ módulo Atapi
         fin
         si bien entonces lleva_palabras(b, cdb, 6) fin
         hecho := 0
+        tirado := 0
         mientras bien hacer
             pausa(c)
             ; (hasta 10 segundos: el lector puede estar poniéndose a girar)
@@ -436,6 +437,15 @@ módulo Atapi
             trae_palabras(b, destino + hecho, k)
             hecho := hecho + k * 2
             tira_palabras(b, w - k)
+            ; (0.8.29, AUDITORÍA DE APARATOS, AP-M1) un lector que no deja de
+            ; pedir datos (DRQ siempre puesto y una cuenta que no es 0) no
+            ; dejaba salir, con el cerrojo del canal (en el primario, el de
+            ; los discos): lo que da de más de lo pedido, se tira hasta 128 K
+            tirado := tirado + (w - k) * 2
+            si hecho + tirado > octetos + 0x20000 entonces
+                bien := falso
+                romper
+            fin
         fin
         traídos_ide := hecho
         suelta(c)
