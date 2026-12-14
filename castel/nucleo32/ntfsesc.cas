@@ -3015,6 +3015,15 @@ módulo NtfsEsc
     variable it_off, it_len, it_hijo: puntero a nat32
     variable it_n: nat32
     variable h_total: nat32
+    ; (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, pega de DH-2) recorre() solo
+    ; limitaba la hondura: un índice hostil con varias entradas que apuntan
+    ; al mismo hijo hacía un recorrido exponencial (con el cerrojo), y en
+    ; idx_rehace h_total podía dar la vuelta y la segunda pasada copiaba
+    ; sin mirar lo que cabe. Ahora se cuentan los bloques que se visitan (no
+    ; más que los que tiene el índice) y la copia no pasa de h_cabe
+    variable rv_vistos, rv_tope: nat32
+    variable h_cabe: nat32
+    constante MAX_REHACE = 0x4000000             ; (pega de DH-2) lo más que se rehace en memoria: 64 MB de entradas
     variable salta_u: puntero a nat16          ; la que no se copia
     variable salta_nl: nat32
     variable pozo: arreglo [4096] de nat32      ; los bloques que se pueden volver a usar
@@ -3030,6 +3039,22 @@ módulo NtfsEsc
         si hondura >= MAX_HONDO entonces
             fallo := cierto
             devolver falso
+        fin
+        si hondura = 0 entonces
+            rv_vistos := 0
+            rv_tope := NINGUNO
+        fin
+        si b <> RAÍZ entonces
+            ; (pega de DH-2) ningún bloque más de los que tiene el índice
+            si rv_tope = NINGUNO entonces
+                si no idx_trozos(s) entonces devolver falso fin
+                rv_tope := bloques_índice(v)
+            fin
+            rv_vistos := rv_vistos + 1
+            si rv_vistos > rv_tope entonces
+                fallo := cierto
+                devolver falso
+            fin
         fin
         oc := 0
         mientras cierto hacer
@@ -3048,7 +3073,7 @@ módulo NtfsEsc
             si hijo entonces x := el - 8 fin
             si salta_u = nulo o compara_clave(v, salta_u, salta_nl, p + oc, igual) <> 0 entonces
                 si copia entonces
-                    si it_n >= h_total entonces
+                    si it_n >= h_total o x > h_cabe - h_pos entonces       ; (pega de DH-2) y lo que cabe
                         fallo := cierto
                         devolver falso
                     fin
@@ -3060,6 +3085,10 @@ módulo NtfsEsc
                     it_hijo[it_n] := NINGUNO
                     h_pos := h_pos + x
                 sino
+                    si x > MAX_REHACE - h_total entonces     ; (pega de DH-2) sin dar la vuelta
+                        fallo := cierto
+                        devolver falso
+                    fin
                     h_total := h_total + x
                 fin
                 it_n := it_n + 1
@@ -3067,6 +3096,20 @@ módulo NtfsEsc
             oc := oc + el
         fin
         devolver cierto
+    fin
+
+    ; (pega de DH-2) los bloques que tiene el índice de la carpeta cuyos
+    ; trozos están en R_ÍNDICE (idx_trozos), en el volumen v; sin dar la vuelta
+    función bloques_índice(v: nat32): nat32
+        variable c, por: nat32
+        c := rl_vcns(R_ÍNDICE)
+        si vols[v].indx_tam = 0 entonces devolver 0 fin
+        si (nat32(1) << vols[v].cbits) >= vols[v].indx_tam entonces
+            por := (nat32(1) << vols[v].cbits) div vols[v].indx_tam
+            si c > 0x100000 div por entonces devolver 0x100000 fin
+            devolver c * por
+        fin
+        devolver c div (vols[v].indx_tam >> vols[v].cbits)
     fin
 
     ; los bloques en uso del índice (según $BITMAP), al pozo
@@ -3233,6 +3276,7 @@ módulo NtfsEsc
         h_pos := 0
         it_n := 0
         h_total := n
+        h_cabe := total
         si no recorre(s, RAÍZ, 0, cierto) o it_n <> n entonces
             liberar(base_)
             fallo := cierto
