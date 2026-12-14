@@ -30,6 +30,14 @@ módulo Usbbase
     público constante T_PARADA = -2             ; el aparato ha dicho que no (STALL)
     público constante T_ESPERA = -3             ; (tuberías) el informe no ha llegado todavía
 
+    ; (0.8.29, AUDITORÍA DE APARATOS) los octetos que han ido de n pedidos,
+    ; cuando la controladora dice los que han FALTADO («resto»): si dice que
+    ; faltan más de los pedidos, miente (y n - resto daría la vuelta): T_FALLO
+    público función octetos_de(n: nat32, resto: nat32): ent32
+        si resto > n entonces devolver T_FALLO fin
+        devolver ent32(n - resto)
+    fin
+
     ; (xHCI) un anillo de transferencias: su página y por dónde va
     público tipo Anillo = estructura
         base: nat32

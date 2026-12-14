@@ -102,12 +102,55 @@ módulo Usb
     público variable solo_usb1: bool            ; («solousb1») solo USB 1.1 (OHCI y UHCI): sin las xHCI y con las EHCI apartadas
     público variable prueba_paro_uhci: bool     ; (USB-PIIX4) «usbprueba=paro»: las pruebas (uhci.cas: prueba_paro; y la OHCI)
     público variable prueba_smm_ohci: bool      ; (TRAVELMATE) «usbprueba=smm»: las pruebas (ohci.cas: prueba_smm)
+    público variable prueba_carrera: bool       ; (0.8.29, AP-A1) «usbprueba=carrera»: granel() se para 0,3 s entre mirar el aparato y tomar el cerrojo (para quitarlo justo ahí)
+    público variable carreras: nat32            ; (0.8.29, AP-A1) las peticiones cuyo aparato (o tubería) ya no estaba al tomar el cerrojo
     constante DATOS = 0x400
     constante MAX_DATOS = 1024
 
     ; -------------------------------------------------------------------------
     ;  Hablar con un aparato, sea de la controladora que sea
     ; -------------------------------------------------------------------------
+    ; (0.8.29, AUDITORÍA DE APARATOS, AP-A1) lo que se mira de un aparato
+    ; ANTES de tomar el cerrojo puede no valer ya DESPUÉS: mientras se espera
+    ; el cerrojo, el aparato se puede desenchufar y quitar (quita, que en el
+    ; xHCI suelta sus anillos y pone su base a 0: la petición se escribía en
+    ; la dirección 0 o en un marco ya dado a otro), e incluso su ficha puede
+    ; ser ya de otro aparato. Por eso, con el cerrojo ya tomado, se mira otra
+    ; vez: ¿sigue el aparato i (y, si e no es NINGUNO, su extremo e)?
+    función sigue(i: nat32, e: nat32): bool
+        si i >= MAX_APARATOS entonces devolver falso fin
+        si no aparatos[i].usado o aparatos[i].ido entonces devolver falso fin
+        si e <> NINGUNO y e >= aparatos[i].n_extremos entonces devolver falso fin
+        devolver cierto
+    fin
+
+    ; lo mismo con la tubería t (con «de_granel», que sea a granel): sigue
+    ; abierta y su aparato, ahí
+    función sigue_tubo(t: nat32, de_granel: bool): bool
+        si t >= n_tubos entonces devolver falso fin
+        si no tubos[t].usado entonces devolver falso fin
+        si de_granel y no tubos[t].granel entonces devolver falso fin
+        devolver sigue(tubos[t].aparato, NINGUNO)
+    fin
+
+    ; (AP-A1) toma el cerrojo y mira si el aparato i (y su extremo e) sigue;
+    ; si no, lo suelta (y se cuenta). Da si sigue (con el cerrojo tomado).
+    función toma_si_sigue(i: nat32, e: nat32): bool
+        tomar(cerrojo)
+        si sigue(i, e) entonces devolver cierto fin
+        carreras := carreras + 1
+        soltar(cerrojo)
+        devolver falso
+    fin
+
+    función toma_si_sigue_tubo(t: nat32, de_granel: bool): bool
+        tomar(cerrojo)
+        si sigue_tubo(t, de_granel) entonces devolver cierto fin
+        carreras := carreras + 1
+        soltar(cerrojo)
+        devolver falso
+    fin
+
     ; una transferencia de control con el aparato a, sin tomar el cerrojo
     ; (la petición y los datos, ya en la página)
     función haz_control(ref a: Aparato, pide: nat32, petición: nat32, valor_: nat32, índice: nat32, n: nat32): ent32
@@ -139,6 +182,9 @@ módulo Usb
             fin
             intentos := intentos + 1
         fin
+        ; (0.8.29, AP-M7) más octetos de los pedidos: la controladora (o el
+        ; aparato) miente; quien llama copia r octetos a un búfer que mide n
+        si r > ent32(n) entonces r := T_FALLO fin
         último_r := r                           ; (UEFI)
         devolver r
     fin
@@ -151,7 +197,7 @@ módulo Usb
         variable r: ent32
         si i >= MAX_APARATOS o n > MAX_DATOS entonces devolver T_FALLO fin
         si no aparatos[i].usado o aparatos[i].ido entonces devolver T_FALLO fin
-        tomar(cerrojo)
+        si no toma_si_sigue(i, NINGUNO) entonces devolver T_FALLO fin     ; (AP-A1)
         si n <> 0 y pide yb 0x80 = 0 entonces copiar_memoria(puntero(página + DATOS), datos, n) fin
         r := haz_control(aparatos[i], pide, petición, valor_, índice, n)
         si r > 0 y pide yb 0x80 <> 0 entonces copiar_memoria(datos, puntero(página + DATOS), nat32(r)) fin
@@ -167,7 +213,8 @@ módulo Usb
         variable r: ent32
         si i >= MAX_APARATOS entonces devolver T_FALLO fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver T_FALLO fin
-        tomar(cerrojo)
+        si prueba_carrera entonces dormir(30) fin       ; (AP-A1, pruebas) el hueco donde se puede quitar el aparato
+        si no toma_si_sigue(i, e) entonces devolver T_FALLO fin           ; (AP-A1)
         si aparatos[i].hc_clase = HC_XHCI entonces
             r := Xhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -177,6 +224,7 @@ módulo Usb
         sino
             r := Uhci.granel(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e], datos, n, cs)
         fin
+        si r > ent32(n) entonces r := T_FALLO fin       ; (AP-M7) más de lo pedido: miente
         soltar(cerrojo)
         devolver r
     fin
@@ -186,7 +234,7 @@ módulo Usb
     público función quita_parada(i: nat32, e: nat32)
         si i >= MAX_APARATOS entonces devolver fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver fin
-        tomar(cerrojo)
+        si no toma_si_sigue(i, e) entonces devolver fin                   ; (AP-A1)
         haz_control(aparatos[i], 0x02, QUITA_CARACTERÍSTICA, 0, aparatos[i].extremos[e].número, 0)
         aparatos[i].extremos[e].alterna := 0
         soltar(cerrojo)
@@ -198,7 +246,7 @@ módulo Usb
         variable t, s: nat32
         si i >= MAX_APARATOS entonces devolver NINGUNO fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver NINGUNO fin
-        tomar(cerrojo)
+        si no toma_si_sigue(i, e) entonces devolver NINGUNO fin           ; (AP-A1)
         si aparatos[i].hc_clase = HC_XHCI entonces
             s := Xhci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -232,7 +280,8 @@ módulo Usb
         si no tubos[t].usado entonces devolver fin
         i := tubos[t].aparato
         si aparatos[i].ido entonces devolver fin
-        tomar(cerrojo)
+        si no toma_si_sigue_tubo(t, falso) entonces devolver fin          ; (AP-A1)
+        i := tubos[t].aparato
         si aparatos[i].hc_clase = HC_XHCI entonces
             Xhci.tubo_pide(aparatos[i].hc, tubos[t].suyo, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -254,7 +303,8 @@ módulo Usb
         si no tubos[t].usado entonces devolver T_FALLO fin
         i := tubos[t].aparato
         si aparatos[i].ido entonces devolver T_FALLO fin
-        tomar(cerrojo)
+        si no toma_si_sigue_tubo(t, falso) entonces devolver T_FALLO fin  ; (AP-A1)
+        i := tubos[t].aparato
         si aparatos[i].hc_clase = HC_XHCI entonces
             r := Xhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -264,6 +314,7 @@ módulo Usb
         sino
             r := Uhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         fin
+        si r > ent32(n) entonces r := T_FALLO fin       ; (AP-M7) más de lo pedido: miente
         soltar(cerrojo)
         devolver r
     fin
@@ -305,7 +356,11 @@ módulo Usb
         si i >= MAX_APARATOS entonces devolver NINGUNO fin
         si no aparatos[i].usado o aparatos[i].ido o e >= aparatos[i].n_extremos entonces devolver NINGUNO fin
         si aparatos[i].extremos[e].clase <> 2 o aparatos[i].extremos[e].número yb 0x80 = 0 entonces devolver NINGUNO fin
-        tomar(cerrojo)
+        si no toma_si_sigue(i, e) entonces devolver NINGUNO fin           ; (AP-A1)
+        si aparatos[i].extremos[e].clase <> 2 o aparatos[i].extremos[e].número yb 0x80 = 0 entonces
+            soltar(cerrojo)
+            devolver NINGUNO
+        fin
         si aparatos[i].hc_clase = HC_XHCI entonces
             s := Xhci.tubo_abre(aparatos[i].hc, aparatos[i], aparatos[i].extremos[e])
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -340,7 +395,8 @@ módulo Usb
         si no tubos[t].usado o no tubos[t].granel entonces devolver falso fin
         i := tubos[t].aparato
         si aparatos[i].ido entonces devolver falso fin
-        tomar(cerrojo)
+        si no toma_si_sigue_tubo(t, cierto) entonces devolver falso fin   ; (AP-A1)
+        i := tubos[t].aparato
         si aparatos[i].hc_clase = HC_XHCI entonces
             Xhci.tubo_pide_en(aparatos[i].hc, tubos[t].suyo, datos, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -363,7 +419,8 @@ módulo Usb
         si no tubos[t].usado o no tubos[t].granel entonces devolver T_FALLO fin
         i := tubos[t].aparato
         si aparatos[i].ido entonces devolver T_FALLO fin
-        tomar(cerrojo)
+        si no toma_si_sigue_tubo(t, cierto) entonces devolver T_FALLO fin  ; (AP-A1)
+        i := tubos[t].aparato
         si aparatos[i].hc_clase = HC_XHCI entonces
             r := Xhci.tubo_mira(aparatos[i].hc, tubos[t].suyo, n)
         sino si aparatos[i].hc_clase = HC_EHCI entonces
@@ -373,6 +430,7 @@ módulo Usb
         sino
             r := Uhci.asinc_mira(aparatos[i].hc, tubos[t].suyo, n)
         fin
+        si r > ent32(n) entonces r := T_FALLO fin       ; (AP-M7) más de lo pedido: miente
         soltar(cerrojo)
         devolver r
     fin
@@ -591,12 +649,23 @@ módulo Usb
         apunta_solo("\n")
     fin
 
+    ; (0.8.29, AP-A2) la ranura del xHCI del aparato i: si la controladora no
+    ; la deshabilita, sus páginas se quedan sin soltar (Xhci.quita_aparato), y
+    ; se dice
+    función quita_xhci(i: nat32)
+        variable r: nat32
+        r := aparatos[i].ranura
+        si no Xhci.quita_aparato(aparatos[i].hc, aparatos[i]) entonces
+            apunta3("usb: xHCI: la ranura %u no se deja deshabilitar (código %u): sus páginas quedan sin soltar (van %u)\n", r, Xhci.último_código, Xhci.perdidas)
+        fin
+    fin
+
     función no_se_deja(i: nat32, punto: nat32): nat32
         variable k, f: nat32
         variable p: puntero a byte
         ; (lo que se le haya dado, se suelta: la ranura del xHCI, la dirección)
         si aparatos[i].hc_clase = HC_XHCI entonces
-            Xhci.quita_aparato(aparatos[i].hc, aparatos[i])
+            quita_xhci(i)
         sino
             suelta_dir(aparatos[i].dir)
         fin
@@ -1354,7 +1423,7 @@ módulo Usb
         cambio := falso
         si c >= MAX_APARATOS entonces devolver 0 fin
         si no aparatos[c].usado o aparatos[c].ido o no aparatos[c].es_concentrador entonces devolver 0 fin
-        tomar(cerrojo)
+        si no toma_si_sigue(c, NINGUNO) entonces devolver 0 fin           ; (AP-A1)
         d := puntero(página + DATOS)
         e := 0
         r := haz_control(aparatos[c], 0xA3, PIDE_ESTADO, 0, p, 4)
@@ -1376,7 +1445,7 @@ módulo Usb
         variable r: nat32
         si c >= MAX_APARATOS entonces devolver NINGUNO fin
         si no aparatos[c].usado o aparatos[c].ido entonces devolver NINGUNO fin
-        tomar(cerrojo)
+        si no toma_si_sigue(c, NINGUNO) entonces devolver NINGUNO fin     ; (AP-A1)
         r := puerto_de_concentrador(c, p)
         soltar(cerrojo)
         devolver r
@@ -1412,6 +1481,10 @@ módulo Usb
         si i >= MAX_APARATOS entonces devolver fin
         si no aparatos[i].usado entonces devolver fin
         tomar(cerrojo)
+        si no aparatos[i].usado entonces        ; (AP-A1) ya quitado mientras se esperaba el cerrojo
+            soltar(cerrojo)
+            devolver
+        fin
         para j desde 0 hasta MAX_APARATOS - 1 hacer
             si aparatos[j].usado y j <> i y cuelga_de(j, i) entonces quita_uno(j) fin
         fin
@@ -1428,7 +1501,7 @@ módulo Usb
             fin
         fin
         si aparatos[i].hc_clase = HC_XHCI entonces
-            Xhci.quita_aparato(aparatos[i].hc, aparatos[i])
+            quita_xhci(i)
         sino
             suelta_dir(aparatos[i].dir)
         fin
@@ -1572,6 +1645,11 @@ módulo Usb
             si d[0] = 0x8086 entonces apunta2("; puertos USB 2 al xHCI %Xh, USB 3 %Xh", pci_leer(xhcis[c].pci, 0xD0), pci_leer(xhcis[c].pci, 0xD8)) fin
             apunta0("\n")
             c := c + 1
+        fin
+        ; (0.8.29, AP-A1 y AP-A2) lo pedido a aparatos ya quitados, y las
+        ; ranuras del xHCI que no se han dejado deshabilitar
+        si carreras <> 0 o Xhci.sin_aparato <> 0 o Xhci.perdidas <> 0 entonces
+            apunta3("usb: peticiones a aparatos ya quitados: %u al tomar el cerrojo, %u en el xHCI; ranuras sin deshabilitar: %u\n", carreras, Xhci.sin_aparato, Xhci.perdidas)
         fin
         ; (USB) las zonas de 64 bits que estaban por encima de los 4 GB
         si movidas <> 0 entonces
