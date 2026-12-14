@@ -79,13 +79,21 @@ módulo Unica
     ; -------------------------------------------------------------------------
     ;  Las reglas
     ; -------------------------------------------------------------------------
+    ; (AUDITORÍA 0.8.28) mirar el tope, copiar y contar, de una vez y con k local
     función pon(programa: puntero a byte, args: puntero a byte, modo: nat32, ventana_de: puntero a byte)
-        si n_reglas >= MAX_REGLAS entonces devolver fin
-        copiar_hasta(dirección(reglas[n_reglas].programa[0]), programa, 16)
-        copiar_hasta(dirección(reglas[n_reglas].args[0]), args, 40)
-        reglas[n_reglas].modo := modo
-        copiar_hasta(dirección(reglas[n_reglas].ventana_de[0]), ventana_de, 16)
-        n_reglas := n_reglas + 1
+        variable b, k: nat32
+        b := sin_interrupciones()
+        k := n_reglas
+        si k >= MAX_REGLAS entonces
+            reponer(b)
+            devolver
+        fin
+        copiar_hasta(dirección(reglas[k].programa[0]), programa, 16)
+        copiar_hasta(dirección(reglas[k].args[0]), args, 40)
+        reglas[k].modo := modo
+        copiar_hasta(dirección(reglas[k].ventana_de[0]), ventana_de, 16)
+        n_reglas := k + 1
+        reponer(b)
     fin
 
     ; los programas del sistema de una sola ventana
@@ -116,8 +124,17 @@ módulo Unica
         preparadas := cierto
     fin
 
+    ; (AUDITORÍA 0.8.28, la clase de K-C1, en el barrido de Claude 2) de una
+    ; vez: la 41 la puede hacer cualquiera y, antes del escritorio, dos tareas
+    ; a la vez entraban las dos en pon_del_sistema (n_reglas a 0 y a contar):
+    ; las dos pasaban el tope de pon() y escribían detrás de reglas[] (en
+    ; n_reglas, preparadas y sig_reciente). Solo copia textos: sin las
+    ; interrupciones es un momento
     función prepara()
+        variable b: nat32
+        b := sin_interrupciones()
         si no preparadas entonces pon_del_sistema() fin
+        reponer(b)
     fin
 
     ; (accesos.cas) se vuelven a leer los .MNU: fuera las reglas suyas
