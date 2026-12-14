@@ -3849,6 +3849,9 @@ módulo Usuario
     ; y esos argumentos (o nulo). Da la tarea; o nulo, y en «error» por qué.
     ; (PROTEGE) «sello» y «servicio»: lo que es (Permisos.sello_de_carga):
     ; se pone en su ficha antes de que pueda correr
+    ; (AUDITORÍA 0.8.28) el programa que se va a cargar es de la unidad del
+    ; sistema (o de la memoria del arranque): lo pone carga_de_con
+    variable carga_sistema: bool
     función cargar_imagen(nombre: puntero a byte, ini: nat32, largo: nat32, args: puntero a byte, ref error: nat32, sello: nat32, servicio: bool, teb: nat32, del_núcleo: bool): puntero a Tarea
         variable c: puntero a Cabecera
         variable d, v, m, origen, cuánto, n, b: nat32
@@ -3924,6 +3927,13 @@ módulo Usuario
             ; .EXE de Mi equipo) lee archivos de cualquiera: nunca con el modo
             ; administrador de quien lo lanza
             si iguales_sin_caja(nombre, "MINIAT.BIN") entonces t.admin := falso fin
+            ; (AUDITORÍA 0.8.28) y nada de lo que lance Mi equipo lo hereda
+            ; (los visores y los programas de los documentos: COMPRIM, PINTURA,
+            ; HVPRUN, el Reproductor, un programa de un USB...): con un
+            ; documento hecho a mala idea se haría con el modo. Solo lo
+            ; conservan el Bloc, la Consola y ORDENES del SISTEMA, con los que
+            ; el administrador cambia a propósito (las asociaciones, ASOCIA.TXT)
+            si t.admin y actual.sello = SELLO_EQUIPO y no (carga_sistema y (iguales_sin_caja(nombre, "BLOC.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN") o iguales_sin_caja(nombre, "ORDENES.BIN"))) entonces t.admin := falso fin
             ; (0.8.18, ADMIN-VENTANA) el PAQUETES del sistema que lanza
             ; «Programas y actualizaciones» en modo administrador nace con él
             ; (y solo ese: lo demás que lance la ventana, como siempre, sin él)
@@ -4044,6 +4054,7 @@ módulo Usuario
                 devolver nulo
             fin
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
+            carga_sistema := cierto
             devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo)
         fin
         ; (AUDITORÍA FABLE A4) en un sistema instalado, «\AGENDA.BIN» (en la
@@ -4128,6 +4139,7 @@ módulo Usuario
             si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces nombre := p + 1 fin
             p := p + 1
         fin
+        carga_sistema := u = del_sistema
         t := cargar_imagen(nombre, nat32(imagen), largo, args, error, sello, servicio, teb, del_núcleo)
         liberar(imagen)
         devolver t
