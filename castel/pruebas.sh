@@ -6203,6 +6203,12 @@ if parte08 navegador; then
 echo "== Hispa-Pentium: el Navegador (NetSurf con QuickJS, NAVEGA.BIN) =="
 Q=$P/nav
 rm -rf $Q; mkdir -p $Q $G
+# (AUDITORÍA 0.8.28, NV1 y NV2) el Navegador en el anfitrión, en 32 bits con
+# ASan y UBSan, con las páginas hechas a mala idea (imágenes de medidas
+# enormes y tablas con colspan enorme): tests/run_surf_seguridad_tests.sh
+bash $AQUI/../tests/run_surf_seguridad_tests.sh $Q/seg > $Q/seg.txt 2>&1
+while IFS= read -r l; do case "$l" in "  OK   "*) ok "${l#  OK   }" ;; "  FAIL "*) ko "${l#  FAIL }" ;; esac; done < $Q/seg.txt
+grep -q "^  OK \|^  FAIL" $Q/seg.txt || ko "(auditoría 0.8.28) tests/run_surf_seguridad_tests.sh no dice nada: $(tail -n 2 $Q/seg.txt | tr '\n' ' ')"
 python3 -I $AQUI/nucleo32/navega/servidor_pruebas.py $Q/srv > $Q/srv.txt 2>&1 &
 NPID=$!
 for _ in $(seq 100); do [ -s $Q/srv/puertos ] && break; sleep 0.1; done
@@ -6918,6 +6924,23 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
   else ko "lo devuelto no está, no es igual o no está en el registro"; fi
   sano $E/o.img
   grep -q "^$E/o.img: [0-9]* files" $P/fsck.txt && ok "y el disco queda sano (fsck.fat)" || { ko "el disco no queda sano:"; head -4 $P/fsck.txt | sed 's/^/        /'; }
+  # 2 bis. (AUDITORÍA 0.8.28, E1) el Escudo con la unidad de trabajo en una
+  # memoria (D:, la de un programa abierto con doble clic desde ella): las
+  # firmas, los ajustes y la cuarentena, los del SISTEMA. Antes tomaba la
+  # unidad de trabajo por la del sistema: D:\ESCUDO (aquí, con sus FIRMAS
+  # vacías) y daba EICAR por limpio
+  cp $E/d.img $E/e1s.img
+  rm -f $E/e1u.img
+  if mkfs.fat -F 32 -s 1 -n PEGA -C $E/e1u.img 65536 > /dev/null && mmd -i $E/e1u.img ::ESCUDO ::ESCUDO/FIRMAS && mcopy -i $E/e1u.img $E/p/ARCHIVOS/EICAR.COM ::EICAR.COM; then
+    ESCRIBE=1 DISCO=$E/e1s.img SATA=$E/e1u.img ARRANQUE="ordenes escritura" MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 3" "d:" ":pausa 1" "escudo /lista d:\\" ":pausa 10" > $E/e1.sal 2>&1
+    tr -d '\r' < $E/e1.sal > $E/e1.txt
+    S=$E/e1.txt
+    mira "(auditoría 0.8.28, E1) ESCUDO /LISTA D:\\ con la unidad de trabajo en una memoria (con su \\ESCUDO\\FIRMAS vacío): con las firmas del sistema, encuentra EICAR" \
+      "^[Dd]:.EICAR.COM: Eicar-Test-Signature ENCONTRADO$" "Encontrados: 1\.$"
+    if ! mdir -i $E/e1u.img ::ESCUDO/REGISTRO.TXT > /dev/null 2>&1 && ! mdir -i $E/e1u.img ::CUARENTE > /dev/null 2>&1; then
+      ok "(auditoría 0.8.28, E1) y no ha escrito nada suyo en la memoria (ni REGISTRO.TXT ni cuarentena)"
+    else ko "(auditoría 0.8.28, E1) el Escudo ha escrito lo suyo en la memoria: $(mdir -/ -b -i $E/e1u.img :: 2>&1 | tr '\n' ' ')"; fi
+  else ko "(auditoría 0.8.28, E1) no se ha podido hacer la memoria de pega"; fi
   # 3. en el escritorio: una memoria USB en caliente (EHCI) con EICAR suelto,
   # en un ZIP y un AUTORUN.INF; «¿Revisar la memoria?», Intro, la revisión;
   # a la cuarentena los dos; y la pestaña Cuarentena. Y ESCUDO /DESCARGA (lo

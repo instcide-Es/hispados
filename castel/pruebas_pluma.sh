@@ -31,6 +31,18 @@ if ! bash $PL/anfitrion.sh $HPL asan > $V/anf.txt 2>&1 || ! bash $PL/hacer.sh $V
   return
 fi
 ok "PLUMA.BIN se compila (-march=i586, sin CMOV: $(stat -c %s $V/PLUMA.BIN) octetos) y Pluma 2 en el anfitrión, con ASan y UBSan"
+# (AUDITORÍA 0.8.28, T2) las letras TrueType de la oficina con una .TTF hecha
+# a mala idea (de las mutaciones de Claude 1: un compuesto sin
+# ARGS_ARE_XY_VALUES que stb lee como otro componente, y el glifo 0 de
+# respaldo): con los objetos de Pluma de aquí arriba, con ASan y UBSan. Con
+# el código de antes, heap-buffer-overflow en stbtt__GetGlyphShapeTT
+OC=$AQUI/nucleo32/oficina/comun
+if gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I$OC -I$PL -I$AQUI/../terceros/stb -c $OC/prueba/prueba_ttf.c -o $V/prueba_ttf.o > $V/pttf.txt 2>&1 \
+   && gcc -fsanitize=address,undefined -o $V/prueba_ttf $V/prueba_ttf.o $(dirname $HPL)/obj-asan/*.o -lm -Wl,--allow-multiple-definition >> $V/pttf.txt 2>&1; then
+  if ASAN_OPTIONS=detect_leaks=0 timeout 120 $V/prueba_ttf $OC/prueba/casos/*.TTF > $V/pttf2.txt 2>&1 && ! grep -q "^MAL\|Sanitizer\|runtime error" $V/pttf2.txt; then
+    ok "(auditoría 0.8.28, T2) las letras TrueType con una .TTF hecha a mala idea (un compuesto que stb no sabe leer, el glifo 0 de respaldo): se dibujan sin salirse del archivo"
+  else ko "(auditoría 0.8.28, T2) la .TTF hecha a mala idea: $(grep -m1 'ERROR: AddressSanitizer\|runtime error\|^MAL' $V/pttf2.txt)"; fi
+else ko "(auditoría 0.8.28, T2) prueba_ttf.c no se compila: $(tail -n 2 $V/pttf.txt | tr '\n' ' ')"; fi
 # ---- 1. en el anfitrión ---- (PLUMA_SOLO_QEMU=1: sin esta, ni la 3)
 if [ -z "${PLUMA_SOLO_QEMU:-}" ]; then
 pl_partes() {     # el nombre, la orden; cuenta sus «bien»/«mal»

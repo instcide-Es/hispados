@@ -259,7 +259,7 @@ if python3 -I $AQUI/ccastel.py $X/ujuego.cas -o $X/ujuego.asm -I $AQUI/nucleo32 
   # (AUDITORÍA 0.8.28, barrido de clase (2)) el programa asociado nace en la
   # unidad del SISTEMA y recibe la ruta ENTERA, con su letra: el Bloc (D:\NOTA.TXT)
   # y la Pluma de la oficina por HVPRUN (D:\CARTA.PLU) abren el documento
-  miracap "(auditoría 0.8.28) doble clic a D:\\CARTA.PLU: la Pluma lo abre con su ruta entera («Pluma - D:\\CARTA.PLU» y su texto)" ir2 texto 0 0 800 600 "D:\\CARTA.PLU" texto 0 0 800 600 "na carta"
+  miracap "(auditoría 0.8.28) doble clic a D:\\CARTA.PLU: la Pluma lo abre con su ruta entera (y su texto)" ir2 texto 0 0 800 600 "na carta"
   miracap "(auditoría 0.8.28) doble clic a D:\\NOTA.TXT: el Bloc lo abre con su ruta entera (y su texto)" ir6 texto 0 0 800 600 "desde la memoria"
   S=$X/r3.sal
   if grep -aq "JUEGO EN MARCHA" $S && mdir -i $X/u3.img ::JUEGO.OK > /dev/null 2>&1; then

@@ -141,6 +141,21 @@ import sys
 d1 = open(sys.argv[2], 'rb').read(); d2 = open(sys.argv[3], 'rb').read(); s1 = open(sys.argv[4], 'rb').read()
 assert d1 == s1 and len(d1) > 70000 and d1[:2] == b'MZ' and d2[:2] == b'MZ' and b'PRUEBA2.DLL' in d2, (len(d1), len(d2))
 PY
+# (AUDITORÍA 0.8.28, D1) con el modo administrador, el CAB de dentro se saca
+# junto al .EXE comprobado (\WIN32\~SACADO, que solo escribe el
+# administrador), no a la carpeta del usuario: se cierra y se vuelve a abrir
+# por su ruta, y entre medias otro programa del usuario lo podía cambiar por
+# uno con una DLL suya que acababa en \WIN32. Se mira con strace por dónde
+# lo abre
+ST=$(command -v strace 2> /dev/null || ls /usr/bin/strace 2> /dev/null)
+if [ -n "$ST" ]; then
+  rm -f $W/sis/WIN32/PRUEBA1.DLL $W/sis/WIN32/PRUEBA2.DLL
+  COMPAT_PIDE_ADMIN=1 COMPAT_SISTEMA=$W/sis COMPAT_WIN32="python3 -I $C/pruebas/falso_win32.py $AQUI/nucleo32/win32 $W/sis/WIN32" ASAN_OPTIONS=detect_leaks=0 \
+    $ST -f -qq -e trace=open,openat,creat -o $W/d1.st $AN /ORDEN pon prueba /ACEPTO > $W/d1.txt 2>> $W/err.txt
+  if grep -q "^Puestas en .WIN32: 2\.$" $W/d1.txt && grep -q 'SACADO.INTERIOR\.CAB' $W/d1.st && ! grep 'INTERIOR\.CAB' $W/d1.st | grep -vq 'SACADO.INTERIOR\.CAB'; then
+    ok "(auditoría 0.8.28, D1) con el modo administrador, el CAB de dentro se saca y se vuelve a abrir en \\WIN32\\~SACADO (nunca en la carpeta del usuario), y las DLL se ponen"
+  else ko "(auditoría 0.8.28, D1) el CAB de dentro: $(grep 'INTERIOR\.CAB' $W/d1.st | head -2 | tr '\n' ' ') $(tail -n 1 $W/d1.txt)"; fi
+else echo "  (sin strace: sin la prueba de dónde se saca el CAB de dentro)"; fi
 # un LZX hecho aquí (compat/pruebas/haz_lzx.py: bloques literales, alineados y sin comprimir, con E8)
 if python3 -I $C/pruebas/haz_lzx.py $Y/lzx > $Y/lzx.txt 2>&1; then
   { cl /ORDEN cab $Y/lzx/PRUEBA.CAB; for n in $(cat $Y/lzx/nombres.txt); do cl /ORDEN cab $Y/lzx/PRUEBA.CAB $n $Y/lzx/sale-$n; done; } > $Y/lzx2.txt
