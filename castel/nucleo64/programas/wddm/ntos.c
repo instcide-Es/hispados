@@ -303,9 +303,8 @@ wd_di("  el hilo: %s, con el IRQL en %u", getpid() == (pid_t)syscall(SYS_gettid)
              (void *)p, nt_donde(p), si->si_addr, "el driver, o lo que le hemos dado, está mal");
 }
 
-/* ---- sucesos, hilos y esperas: un cerrojo y una condición para todos ---- */
+/* ---- sucesos, hilos y esperas: un cerrojo para todos; a cada objeto se despierta solo a los suyos (esperas.c) ---- */
 pthread_mutex_t ob_m = PTHREAD_MUTEX_INITIALIZER;
-pthread_cond_t ob_c;
 /* Cada hilo tiene UN solo «objeto hilo» (KTHREAD): el que el driver lee por GS:188h sin llamar a nadie, que es también
  * el que dan KeGetCurrentThread y ObReferenceObjectByHandle con el asa de PsCreateSystemThread, y el que se señala
  * cuando el hilo acaba. Empieza por una cabecera de objeto de la clase «hilo», como en Windows: se puede esperar a que
@@ -331,7 +330,7 @@ static void hilo_acabado(void)
 {
     CABECERA *c = nt_hilo_actual();
     if (nt_yo) nt_yo->acabado = 1;
-    pthread_mutex_lock(&ob_m); c->SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
+    pthread_mutex_lock(&ob_m); c->SignalState = 1; ob_despierta(c); pthread_mutex_unlock(&ob_m);
 }
 /* ¿está «señalado» para el que espera? (con ob_m tomado) */
 int ob_listo(CABECERA *c)
@@ -367,7 +366,7 @@ MS void KeInitializeEvent(KEVENT *e, int tipo, BOOLEAN puesto)
 MS LONG KeSetEvent(KEVENT *e, LONG inc, BOOLEAN espera)
 {
     pthread_mutex_lock(&ob_m); LONG a = e->SignalState; e->SignalState = 1;
-    pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); return a;
+    ob_despierta(e); pthread_mutex_unlock(&ob_m); return a;
 }
 static MS void KeClearEvent(KEVENT *e) { pthread_mutex_lock(&ob_m); e->SignalState = 0; pthread_mutex_unlock(&ob_m); }
 MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, LONGLONG *plazo)
@@ -377,9 +376,9 @@ MS NTSTATUS KeWaitForSingleObject(PVOID o, int razon, int modo, BOOLEAN alerta, 
     if (plazo) ob_fecha(&hasta, plazo);
     NT_ESPERA("KeWaitForSingleObject", o, !plazo);
     pthread_mutex_lock(&ob_m);
-    while (!ob_listo(c)) {
-        if (!plazo) pthread_cond_wait(&ob_c, &ob_m);
-        else if (pthread_cond_timedwait(&ob_c, &ob_m, &hasta) == ETIMEDOUT && !ob_listo(c)) { r = STATUS_TIMEOUT; break; }
+    for (int vez = 0; !ob_listo(c); vez++) {
+        if (vez) es_cuentas.en_balde++;                 /* despertado y aún no está: otro se lo ha llevado */
+        if (ob_espera1(c, plazo ? &hasta : NULL) == ETIMEDOUT && !ob_listo(c)) { r = STATUS_TIMEOUT; break; }
     }
     if (r == STATUS_SUCCESS) ob_toma(c);
     pthread_mutex_unlock(&ob_m);
@@ -746,8 +745,6 @@ void *nt_busca(const char *dll, const char *nombre)
 }
 void nt_inicia(void)
 {
-    pthread_condattr_t a; pthread_condattr_init(&a); pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
-    pthread_cond_init(&ob_c, &a);
     struct sigaction sa; memset(&sa, 0, sizeof sa);
     sa.sa_sigaction = al_tropezar; sa.sa_flags = SA_SIGINFO | SA_NODEFER;
     sigaction(SIGSEGV, &sa, NULL); sigaction(SIGILL, &sa, NULL); sigaction(SIGBUS, &sa, NULL); sigaction(SIGTRAP, &sa, NULL);

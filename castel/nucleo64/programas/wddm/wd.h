@@ -135,6 +135,7 @@ void nt_acpi_resumen(void);
 extern int dx_sin_msi, dx_sondeo;                       /* [W3] sin interrupciones por mensaje (se sondea, como antes); y sondear además por si acaso */
 extern volatile int dx_pide_parar; extern char dx_tarjeta[160];
 const char *dx_interrupciones(void);                    /* [W3] lo de las interrupciones, en una frase */
+const char *dx_vallas(void);                            /* [W10] las vallas (lo que la tarjeta dice que ha acabado) y las esperas, en una frase */
 int  dx_estado(char *t, size_t cabe, int decir);       /* [W3] lo que el driver cuenta de la tarjeta ahora (temperatura...), en una línea; 0 si no dice nada */
 int  wd_completo_sigue(const char *tarjeta, unsigned segundos);   /* [W3] el driver completo se queda en marcha (0: hasta que se pida parar) */
 void dx_memoria_resumen(void);                         /* la memoria que el driver ha pedido por dxgkrnl, en una línea */

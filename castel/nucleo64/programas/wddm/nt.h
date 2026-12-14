@@ -43,7 +43,36 @@ MS int ms_vsnwprintf(WCHAR *d, size_t cabe, const WCHAR *fmt, __builtin_ms_va_li
 MS int ms_vsnprintf(char *d, size_t cabe, const char *fmt, __builtin_ms_va_list ap);
 
 extern pthread_mutex_t ob_m;                            /* el cerrojo de todos los objetos en los que se espera */
-extern pthread_cond_t ob_c;
+/* [W10] las esperas por objeto (esperas.c): con ob_m tomado. ob_espera duerme hasta que avisen a alguno de esos
+ * objetos (0) o se pase el plazo (ETIMEDOUT); ob_despierta avisa solo a los que esperan ESE objeto */
+int   ob_espera(const void *const *objs, int n, const struct timespec *hasta);
+void  ob_despierta(const void *obj);
+static inline int ob_espera1(const void *obj, const struct timespec *hasta) { return ob_espera(&obj, 1, hasta); }
+struct es_cuentas {                                     /* (con ob_m) lo que se ha hecho, para medir */
+    unsigned long long esperas, avisos, despertados, miradas, en_balde, repetidos;
+};
+extern struct es_cuentas es_cuentas;
+/* [W10] las vallas (esperas.c): un número que solo sube; las esperas, en su registro, por orden de valor */
+struct v_registro;
+struct valla {
+    volatile uint64_t valor;
+    struct v_registro *volatile reg;                    /* se hace con la primera espera de verdad */
+    volatile int con32;                                 /* ya tiene un número de 32 bits (valla_publica32) */
+    const char *nombre;
+    volatile unsigned long long subidas, iguales, retrocesos, carreras, registros;
+    unsigned long long despertadas, siguen, dormidas, plazos, sin_dormir;   /* (las cuatro primeras, con el cerrojo del registro) */
+};
+uint64_t valla_valor(const struct valla *v);
+int   valla_publica(struct valla *v, uint64_t nuevo);   /* 1 sube, 0 igual, -1 retroceso (no se pone) */
+int   valla_publica32(struct valla *v, uint32_t id);    /* lo mismo con un número de 32 bits que da la vuelta */
+uint64_t valla_avanza(struct valla *v);                 /* uno más */
+int   valla_espera(struct valla *v, uint64_t objetivo, unsigned ms);   /* 0 llega; ETIMEDOUT */
+int   valla_espera_todas(struct valla *const *v, const uint64_t *objetivo, int n, unsigned ms);
+int   valla_esperan(struct valla *v);
+int   valla_lista(struct valla *v, uint64_t *objetivo, int *quien, int cabe);
+extern __thread int valla_quien;
+void  valla_limpia(struct valla *v);
+int   es_prueba(void);                                  /* las pruebas de esperas.c (wddmd --prueba) */
 extern __thread KIRQL irql_;
 int   ob_listo(CABECERA *c);
 void  ob_toma(CABECERA *c);

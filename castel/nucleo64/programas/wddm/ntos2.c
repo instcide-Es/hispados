@@ -196,7 +196,7 @@ static void *rel_hilo(void *x)
             struct dpc *d = toca->dpc;
             if (toca->periodo) toca->vence = ahora + (ULONGLONG)toca->periodo * 10000; else rel_quita(toca);
             pthread_mutex_unlock(&rel_m);
-            pthread_mutex_lock(&ob_m); toca->c.SignalState = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
+            pthread_mutex_lock(&ob_m); toca->c.SignalState = 1; ob_despierta(&toca->c); pthread_mutex_unlock(&ob_m);
             if (d) KeInsertQueueDpc(d, NULL, NULL);
             pthread_mutex_lock(&rel_m);
             continue;
@@ -300,7 +300,7 @@ static MS LONG KeReleaseMutex(struct mutante *m, BOOLEAN espera)
 {
     pthread_mutex_lock(&ob_m); LONG a = m->c.SignalState;
     if (m->c.SignalState < 1) m->c.SignalState++;
-    if (m->c.SignalState == 1) { m->dueno = NULL; pthread_cond_broadcast(&ob_c); }
+    if (m->c.SignalState == 1) { m->dueno = NULL; ob_despierta(m); }
     pthread_mutex_unlock(&ob_m); return a;
 }
 static MS void KeInitializeSemaphore(struct semaforo *s, LONG cuenta, LONG limite)
@@ -308,10 +308,27 @@ static MS void KeInitializeSemaphore(struct semaforo *s, LONG cuenta, LONG limit
 static MS LONG KeReleaseSemaphore(struct semaforo *s, LONG inc, LONG cuanto, BOOLEAN espera)
 {
     pthread_mutex_lock(&ob_m); LONG a = s->c.SignalState;
-    if (a + cuanto <= s->limite && cuanto > 0) { s->c.SignalState = a + cuanto; pthread_cond_broadcast(&ob_c); }
+    if (a + cuanto <= s->limite && cuanto > 0) { s->c.SignalState = a + cuanto; ob_despierta(s); }
     pthread_mutex_unlock(&ob_m); return a;
 }
 static MS LONG KeReadStateSemaphore(struct semaforo *s) { return s->c.SignalState; }
+/* (con ob_m) ¿se cumple la espera de varios? Si sí, se toman y se pone el resultado. Un objeto repetido cuenta y se
+ * toma UNA vez (un semáforo repetido en «todos» no se gasta dos veces; un suceso repetido no hace falta dos veces). */
+static int mira_varios(ULONG n, PVOID *o, int clase, NTSTATUS *r)
+{
+    int uno = -1, todos = 1;
+    for (ULONG i = 0; i < n; i++) { if (ob_listo(o[i])) { if (uno < 0) uno = (int)i; } else todos = 0; }
+    if (clase == 1) {                                   /* WaitAny: el primero listo */
+        if (uno < 0) return 0;
+        ob_toma(o[uno]); *r = (NTSTATUS)uno; return 1;
+    }
+    if (!todos) return 0;                               /* WaitAll */
+    for (ULONG i = 0; i < n; i++) {
+        int antes = 0; for (ULONG j = 0; j < i && !antes; j++) antes = o[j] == o[i];
+        if (!antes) ob_toma(o[i]);
+    }
+    *r = STATUS_SUCCESS; return 1;
+}
 static MS NTSTATUS KeWaitForMultipleObjects(ULONG n, PVOID *o, int clase, int razon, int modo, BOOLEAN alerta, LONGLONG *plazo, PVOID bloques)
 {
     NTSTATUS r = STATUS_TIMEOUT; struct timespec hasta;
@@ -319,18 +336,12 @@ static MS NTSTATUS KeWaitForMultipleObjects(ULONG n, PVOID *o, int clase, int ra
     if (plazo) ob_fecha(&hasta, plazo);
     NT_ESPERA("KeWaitForMultipleObjects (el primero)", o[0], !plazo);
     pthread_mutex_lock(&ob_m);
-    for (;;) {
-        int listos = 0, uno = -1;
-        for (ULONG i = 0; i < n; i++) if (ob_listo(o[i])) { listos++; if (uno < 0) uno = (int)i; }
-        if (clase == 1 && uno >= 0) { ob_toma(o[uno]); r = (NTSTATUS)uno; break; }          /* WaitAny */
-        if (clase == 0 && listos == (int)n) { for (ULONG i = 0; i < n; i++) ob_toma(o[i]); r = STATUS_SUCCESS; break; }
-        if (!plazo) pthread_cond_wait(&ob_c, &ob_m);
-        else if (pthread_cond_timedwait(&ob_c, &ob_m, &hasta) == ETIMEDOUT) {
-            /* una última mirada y, si no, se acabó el plazo */
-            listos = 0; uno = -1;
-            for (ULONG i = 0; i < n; i++) if (ob_listo(o[i])) { listos++; if (uno < 0) uno = (int)i; }
-            if (clase == 1 && uno >= 0) { ob_toma(o[uno]); r = (NTSTATUS)uno; }
-            else if (clase == 0 && listos == (int)n) { for (ULONG i = 0; i < n; i++) ob_toma(o[i]); r = STATUS_SUCCESS; }
+    for (int vez = 0;; vez++) {
+        int hecho = mira_varios(n, o, clase, &r);
+        if (hecho) break;
+        if (vez) es_cuentas.en_balde++;
+        if (ob_espera((const void *const *)o, (int)n, plazo ? &hasta : NULL) == ETIMEDOUT) {
+            mira_varios(n, o, clase, &r);               /* una última mirada y, si no, se acabó el plazo */
             break;
         }
     }
@@ -345,13 +356,13 @@ static void fm_toma(struct fmutex *m)
 {
     NT_ESPERA("un cerrojo rápido (fast o guarded mutex)", m, 1);
     pthread_mutex_lock(&ob_m);
-    while (m->cuenta != 1) pthread_cond_wait(&ob_c, &ob_m);
+    for (int vez = 0; m->cuenta != 1; vez++) { if (vez) es_cuentas.en_balde++; ob_espera1(m, NULL); }
     m->cuenta = 0; m->dueno = nt_hilo_actual();
     pthread_mutex_unlock(&ob_m);
     NT_ESPERA_FIN();
 }
 static void fm_suelta(struct fmutex *m)
-{ pthread_mutex_lock(&ob_m); m->cuenta = 1; m->dueno = NULL; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); }
+{ pthread_mutex_lock(&ob_m); m->cuenta = 1; m->dueno = NULL; ob_despierta(m); pthread_mutex_unlock(&ob_m); }
 static MS void ExAcquireFastMutex(struct fmutex *m) { KIRQL a = irql_; fm_toma(m); m->irql_antes = a; if (irql_ < 1) nt_pon_irql(1); }
 static MS void ExReleaseFastMutex(struct fmutex *m) { KIRQL a = (KIRQL)m->irql_antes; fm_suelta(m); nt_pon_irql(a); }
 static MS void ExAcquireFastMutexUnsafe(struct fmutex *m) { fm_toma(m); }
@@ -373,7 +384,7 @@ static MS BOOLEAN ExAcquireResourceExclusiveLite(struct recurso *r, BOOLEAN espe
     pthread_mutex_lock(&ob_m);
     while (!((r->escritor == 0 && r->lectores == 0) || r->dueno == yo)) {
         if (!espera) { bien = 0; break; }
-        pthread_cond_wait(&ob_c, &ob_m);
+        ob_espera1(r, NULL);
     }
     if (bien) { r->escritor++; r->dueno = yo; }
     pthread_mutex_unlock(&ob_m);
@@ -387,7 +398,7 @@ static MS BOOLEAN ExAcquireResourceSharedLite(struct recurso *r, BOOLEAN espera)
     pthread_mutex_lock(&ob_m);
     while (r->escritor && r->dueno != yo) {
         if (!espera) { bien = 0; break; }
-        pthread_cond_wait(&ob_c, &ob_m);
+        ob_espera1(r, NULL);
     }
     if (bien) { if (r->escritor) r->escritor++; else r->lectores++; }
     pthread_mutex_unlock(&ob_m);
@@ -399,12 +410,12 @@ static MS void ExReleaseResourceLite(struct recurso *r)
     pthread_mutex_lock(&ob_m);
     if (r->escritor > 0 && r->dueno == nt_hilo_actual()) { if (!--r->escritor) r->dueno = NULL; }
     else if (r->lectores > 0) r->lectores--;
-    pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m);
+    ob_despierta(r); pthread_mutex_unlock(&ob_m);
 }
 static MS BOOLEAN ExIsResourceAcquiredExclusiveLite(struct recurso *r) { return r->escritor > 0 && r->dueno == nt_hilo_actual(); }
 static MS ULONG ExIsResourceAcquiredSharedLite(struct recurso *r) { return r->escritor > 0 && r->dueno == nt_hilo_actual() ? (ULONG)r->escritor : (ULONG)r->lectores; }
 static MS void ExConvertExclusiveToSharedLite(struct recurso *r)
-{ pthread_mutex_lock(&ob_m); r->escritor = 0; r->dueno = NULL; r->lectores = 1; pthread_cond_broadcast(&ob_c); pthread_mutex_unlock(&ob_m); }
+{ pthread_mutex_lock(&ob_m); r->escritor = 0; r->dueno = NULL; r->lectores = 1; ob_despierta(r); pthread_mutex_unlock(&ob_m); }
 static MS PVOID ExEnterCriticalRegionAndAcquireResourceExclusive(struct recurso *r) { ExAcquireResourceExclusiveLite(r, 1); return NULL; }
 static MS void ExReleaseResourceAndLeaveCriticalRegion(struct recurso *r) { ExReleaseResourceLite(r); }
 static MS void KeEnterCriticalRegion(void) { }

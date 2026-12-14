@@ -369,7 +369,61 @@ static MS NTSTATUS cb_arranque(HANDLE h, struct pantalla_info *p)
 static MS NTSTATUS cb_arranque2(HANDLE h, struct pantalla_info *p, ULONG *marcas)
 { if (marcas) *marcas = 0; return cb_arranque(h, p); }
 static MS NTSTATUS cb_vidpn(HANDLE vidpn, ULONG version, const void **i) { *i = &iface_vidpn; return STATUS_SUCCESS; }
-static MS void cb_avisa_int(HANDLE h, PVOID datos) { }
+/* ---- [W10] lo que el driver cuenta por DxgkCbNotifyInterrupt (desde su rutina de interrupción): las vallas ----
+ * DXGKARGCB_NOTIFY_INTERRUPT_DATA: el tipo (4 octetos) y, en +8, lo de cada tipo. Lo que la tarjeta dice que ha acabado
+ * de cada motor (el «nodo») va a SU valla, que solo sube: un número viejo que llegue tarde no la hace retroceder (se
+ * cuenta). Las presentaciones de un driver «solo pantalla» que acaban más tarde (STATUS_PENDING) se cuentan en otra:
+ * antes de mandar otra se espera a que acabe la anterior. Las vueltas de la pantalla (vsync), en otra. */
+#define NODOS 8
+static struct valla v_nodo[NODOS], v_pres, v_vsync;
+static volatile unsigned long avisos_tipo[16], avisos_nodo_fuera, dma_fallos, pres_fallidas, pres_pendientes, pres_plazos;
+static volatile uint32_t dma_fallo_valla; static volatile NTSTATUS dma_fallo_estado;
+static uint64_t pres_espera;                            /* la presentación pendiente: hasta dónde tiene que llegar v_pres (0: ninguna) */
+static const char *const tipo_nombre[16] = { "?", "DMA acabado", "DMA desalojado", "vuelta de pantalla", "DMA con fallo", "vuelta de pantalla (solo pantalla)",
+    "progreso de una presentación", "vuelta con planos", "Miracast", "fallo de página", "vuelta con planos 2", "valla vigilada", "fallo de página de cola",
+    "cambio de contextos", "valla vigilada periódica", "vuelta con planos 3" };
+static MS void cb_avisa_int(HANDLE h, PVOID datos)
+{
+    if (!datos) return;
+    const unsigned char *d = datos; uint32_t tipo, a, b, c;
+    memcpy(&tipo, d, 4); memcpy(&a, d + 8, 4); memcpy(&b, d + 12, 4); memcpy(&c, d + 16, 4);
+    unsigned long n = __atomic_add_fetch(&avisos_tipo[tipo < 16 ? tipo : 0], 1, __ATOMIC_RELAXED);
+    if (n <= 3) wd_traza("dxgk: el driver avisa desde su interrupción: %s (tipo %u; %08X %08X %08X)", tipo_nombre[tipo < 16 ? tipo : 0], tipo, a, b, c);
+    switch (tipo) {
+    case 1:                                             /* DMA_COMPLETED: SubmissionFenceId, NodeOrdinal, EngineOrdinal */
+        if (b < NODOS) valla_publica32(&v_nodo[b], a); else __atomic_add_fetch(&avisos_nodo_fuera, 1, __ATOMIC_RELAXED);
+        break;
+    case 2:                                             /* DMA_PREEMPTED: PreemptionFenceId, LastCompletedFenceId, NodeOrdinal */
+        if (c < NODOS) valla_publica32(&v_nodo[c], b); else __atomic_add_fetch(&avisos_nodo_fuera, 1, __ATOMIC_RELAXED);
+        break;
+    case 4:                                             /* DMA_FAULTED: FaultedFenceId, Status, NodeOrdinal */
+        __atomic_add_fetch(&dma_fallos, 1, __ATOMIC_RELAXED); dma_fallo_valla = a; dma_fallo_estado = (NTSTATUS)b;
+        break;
+    case 3: case 5:                                     /* CRTC_VSYNC, DISPLAYONLY_VSYNC */
+        valla_avanza(&v_vsync);
+        break;
+    case 6:                                             /* DISPLAYONLY_PRESENT_PROGRESS: VidPnSourceId, ProgressId (0 acabada, 1 fallida) */
+        if (a == 0) { if (b == 1) __atomic_add_fetch(&pres_fallidas, 1, __ATOMIC_RELAXED); valla_avanza(&v_pres); }
+        break;
+    }
+}
+/* las vallas y las esperas, en una frase (para el estado, StopDevice y el resumen) */
+const char *dx_vallas(void)
+{
+    static char t[600]; size_t k = 0; unsigned long total = 0;
+    for (int i = 0; i < 16; i++) total += avisos_tipo[i];
+    k += (size_t)snprintf(t + k, sizeof t - k, "avisos del driver desde su interrupción: %lu", total);
+    for (int i = 0, uno = 0; i < 16 && k < sizeof t; i++) if (avisos_tipo[i]) { k += (size_t)snprintf(t + k, sizeof t - k, "%s %s %lu", uno ? "," : " (", tipo_nombre[i], avisos_tipo[i]); uno = 1; }
+    if (total && k < sizeof t) k += (size_t)snprintf(t + k, sizeof t - k, ")");
+    for (int i = 0; i < NODOS && k < sizeof t; i++) if (v_nodo[i].subidas || v_nodo[i].retrocesos)
+        k += (size_t)snprintf(t + k, sizeof t - k, "; valla del motor %d en %llu (%llu subidas, %llu retrocesos rechazados)", i, (unsigned long long)valla_valor(&v_nodo[i]), v_nodo[i].subidas, v_nodo[i].retrocesos);
+    if (k < sizeof t && (pres_pendientes || v_pres.subidas))
+        k += (size_t)snprintf(t + k, sizeof t - k, "; presentaciones que acaban después: %lu (avisos de acabada %llu, fallidas %lu, sin acabar en 1 s %lu)", pres_pendientes, v_pres.subidas, pres_fallidas, pres_plazos);
+    if (k < sizeof t && dma_fallos) k += (size_t)snprintf(t + k, sizeof t - k, "; trabajos con fallo %lu (el último, valla %u: %08X)", dma_fallos, dma_fallo_valla, (unsigned)dma_fallo_estado);
+    pthread_mutex_lock(&ob_m); struct es_cuentas e = es_cuentas; pthread_mutex_unlock(&ob_m);
+    if (k < sizeof t) snprintf(t + k, sizeof t - k, "; esperas en objetos de Windows: %llu (avisos %llu, despertados %llu, despertados en balde %llu)", e.esperas, e.avisos, e.despertados, e.en_balde);
+    return t;
+}
 static MS void cb_avisa_dpc(HANDLE h) { }
 static MS BOOLEAN cb_esta(HANDLE h, PVOID req, ULONG fl) { return 1; }
 static MS void cb_etw(PVOID guid, UCHAR tipo, USHORT n, PVOID d) { }
@@ -610,6 +664,24 @@ int dx_prueba(void)
         }
         MIRA(bien, "la lista de módulos (NtQuerySystemInformation, clase 11): sin sitio dice cuánto hace falta; luego, el núcleo (ntoskrnl.exe, que se puede leer) y lo demás, de 296 en 296");
         free(b); nt_imagen(NULL, 0);
+    }
+    {   /* [W10] lo que el driver avisa desde su interrupción: a las vallas, sin dejarlas retroceder */
+        unsigned char d[64]; uint32_t v;
+        #define AVISA(tipo_, a_, b_, c_) do { memset(d, 0, sizeof d); v = (tipo_); memcpy(d, &v, 4); v = (a_); memcpy(d + 8, &v, 4); v = (b_); memcpy(d + 12, &v, 4); v = (c_); memcpy(d + 16, &v, 4); cb_avisa_int(asa_, d); } while (0)
+        for (int i = 0; i < NODOS; i++) valla_limpia(&v_nodo[i]);
+        valla_limpia(&v_pres); valla_limpia(&v_vsync); memset((void *)avisos_tipo, 0, sizeof avisos_tipo); avisos_nodo_fuera = 0;
+        AVISA(1, 100, 0, 0); AVISA(1, 101, 0, 0); AVISA(1, 103, 0, 0); AVISA(1, 102, 0, 0);     /* el 102 llega tarde */
+        AVISA(2, 110, 104, 0);                                                                    /* desalojado: lo acabado, 104 */
+        AVISA(1, 7, 1, 0); AVISA(1, 5, 1, 0);                                                   /* el motor 1, con un retroceso */
+        AVISA(1, 1, 9, 0);                                                                        /* un motor que no hay */
+        AVISA(6, 0, 0, 0); AVISA(6, 0, 1, 0); AVISA(3, 0, 0, 0);
+        #undef AVISA
+        MIRA(valla_valor(&v_nodo[0]) == 104 && v_nodo[0].retrocesos == 1 && valla_valor(&v_nodo[1]) == 7 && v_nodo[1].retrocesos == 1 && avisos_nodo_fuera == 1
+             && valla_valor(&v_pres) == 2 && pres_fallidas == 1 && valla_valor(&v_vsync) == 1 && strstr(dx_vallas(), "valla del motor 0 en 104 (4 subidas, 1 retrocesos rechazados)"),
+             "DxgkCbNotifyInterrupt: lo acabado de cada motor, a su valla (100, 101, 103, 102 tarde, 104 al desalojar: queda en 104 y un retroceso); presentaciones y vueltas de pantalla, contadas");
+        if (wd_charla) wd_di("    %s", dx_vallas());
+        for (int i = 0; i < NODOS; i++) valla_limpia(&v_nodo[i]);
+        valla_limpia(&v_pres); valla_limpia(&v_vsync); memset((void *)avisos_tipo, 0, sizeof avisos_tipo); avisos_nodo_fuera = 0; pres_fallidas = 0;
     }
 #undef MIRA
     mem_dichas = 0; mem_seguida_total = mem_mdl_total = 0; mem_seguida_n = mem_mdl_n = 0;
@@ -881,8 +953,18 @@ int dx_pinta(const void *px, unsigned ancho, unsigned alto, unsigned paso, int x
     RECT s = { x0, y0, x1, y1 };
     struct arg_pinta a; memset(&a, 0, sizeof a);
     a.fuente = 0; a.px = px; a.octetos_px = 4; a.paso = (LONG)paso; a.nsucio = 1; a.sucio = &s;
+    /* [W10] si la anterior se quedó pendiente (el driver dijo STATUS_PENDING y avisa al acabar), se espera a que acabe
+     * antes de mandar otra: como mucho 1 s; si no acaba, es un fallo de la salida */
+    if (pres_espera) {
+        uint64_t hasta = pres_espera; pres_espera = 0;
+        if (valla_espera(&v_pres, hasta, 1000)) { pres_plazos++; wd_di("PresentDisplayOnly: la anterior no ha acabado en 1 s"); return -1; }
+    }
+    unsigned long fallidas = pres_fallidas;
+    uint64_t antes = valla_valor(&v_pres);
     NTSTATUS r = LLAMA(D_PresentDisplayOnly, f_pp)(ctx, &a);
     if (!NT_BIEN(r)) { wd_di("PresentDisplayOnly: %08X", (unsigned)r); return -1; }
+    if (r == STATUS_PENDING) { pres_pendientes++; pres_espera = antes + 1; }
+    if (pres_fallidas != fallidas) { wd_di("PresentDisplayOnly: el driver dice que una presentación ha fallado"); return -1; }
     return 0;
 }
 void dx_para(void)
@@ -917,7 +999,9 @@ int wd_completo(struct imagen *im, const char *servicio, const char *inf)
     ii.guid.Data1 = 0x48495350; ii.guid.Data2 = 0x4136; ii.guid.Data3 = 0x3634; ii.luid.LowPart = 0x1001;
     wd_paso = "StartDevice"; wd_di("paso 3: StartDevice (el driver enciende y reconoce la tarjeta)");
     wd_guarda();
+    ULONGLONG t_ini = nt_tiempo_100ns();
     r = LLAMA(D_StartDevice, MS NTSTATUS (*)(PVOID, PVOID, PVOID, ULONG *, ULONG *))(ctx, &ii, &nucleo, &n_fuentes, &n_hijos);
+    unsigned ms_ini = (unsigned)((nt_tiempo_100ns() - t_ini) / 10000);
     /* lo que haya dejado dicho de la tarjeta, vaya bien o mal */
     reg_resumen();
     char nombre[120] = "", mem[40] = ""; ULONG tipo, n; const void *d;
@@ -937,6 +1021,7 @@ int wd_completo(struct imagen *im, const char *servicio, const char *inf)
     snprintf(driver_nombre, sizeof driver_nombre, "%s", im->nombre);
     const char *sin = !n_fuentes && !n_hijos ? " (lo normal en un portátil con dos gráficas: la pantalla va por la de Intel; esta tarjeta no tiene salidas, solo calcula)" : "";
     wd_di("StartDevice: bien; %u fuente(s) de imagen, %u salida(s)%s", n_fuentes, n_hijos, sin);
+    wd_di("StartDevice ha tardado %u ms; %s", ms_ini, dx_vallas());
     snprintf(dx_resumen, sizeof dx_resumen, "DriverEntry: bien; AddDevice: bien; StartDevice: bien; %s%s; %u fuente(s) de imagen, %u salida(s)%s",
              *nombre ? nombre : "(la tarjeta no ha dicho su nombre)", mem, n_fuentes, n_hijos, sin);
     wd_guarda();
@@ -1051,6 +1136,7 @@ int wd_completo_sigue(const char *tarjeta, unsigned segundos)
                      linea[0] ? linea : "el driver no dice su estado", int_dice());
             if (maq && maq->estado) maq->estado(todo);
             wd_di("en marcha, %u s: %s", s, int_dice());
+            wd_di("en marcha, %u s: %s", s, dx_vallas());
             wd_guarda();
         }
         sleep(1);
@@ -1060,10 +1146,13 @@ int wd_completo_sigue(const char *tarjeta, unsigned segundos)
 }
 void wd_completo_para(void)
 {
+    wd_di("antes de parar: %s", dx_vallas());
     wd_paso = "StopDevice";
     if (ctx && dd.f[D_StopDevice]) {
+        ULONGLONG t0 = nt_tiempo_100ns();
         NTSTATUS r = LLAMA(D_StopDevice, MS NTSTATUS (*)(PVOID))(ctx);
         wd_di("StopDevice: %08X (%s; DPC %d)", (unsigned)r, int_dice(), dpc_veces);
+        wd_di("StopDevice ha tardado %u ms; %s", (unsigned)((nt_tiempo_100ns() - t0) / 10000), dx_vallas());
     }
     vigila = 0; if (vigia_t) pthread_join(vigia_t, NULL);
     wd_paso = "";
