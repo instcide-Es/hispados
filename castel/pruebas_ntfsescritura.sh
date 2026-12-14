@@ -181,6 +181,27 @@ for i in $(seq 1 10); do
 done
 if [ $malos = 0 ]; then ok "NTFS estropeado al azar (40 octetos en el arranque, la MFT y las carpetas, 10 veces), para escribir: ni se cuelga ni se sale"
 else ko "NTFS estropeado: $malos veces se ha colgado o se ha salido"; fi
+# 1h. (DISCO HOSTIL, DH-2) una entrada del índice de una carpeta más larga que
+# MAX_ENT (1024) en una hoja casi llena (fsprueba/indxhostil.py: la segunda se
+# traga las de detrás) y crear ahí un archivo: la hoja se partiría con ella en
+# medio. Con el ntfsesc.cas de antes se copiaba entera a ebuf[1024] (pisando lo
+# de al lado del núcleo) y el índice quedaba partido; ahora no se toca nada.
+H=$F/indxhostil.py
+rm -rf $X/mh; mkdir -p $X/mh; truncate -s 32M $X/h.img
+if mkntfs -F -Q -q -c 4096 -L HOSTIL $X/h.img > /dev/null 2>&1 && ntfs-3g $X/h.img $X/mh 2> /dev/null && mkdir $X/mh/CARPETA && fusermount -u $X/mh; then
+  i=1000
+  for r in 1 2 3 4 5 6 7 8; do
+    n=$(python3 -I $H libre $X/h.img 2> /dev/null || echo 40); [ "$n" = 0 ] && break
+    ntfs-3g $X/h.img $X/mh && for k in $(seq $i $((i + n - 1))); do : > $X/mh/CARPETA/A$k.TXT; done; fusermount -u $X/mh; i=$((i + n))
+  done
+  python3 -I $H estropea $X/h.img > $X/h.txt 2>&1; python3 -I $H hojas $X/h.img > $X/h0.txt
+  S=$X/h.sal
+  timeout 300 $C "h.img|ntfs|0|rw|pon:\\CARPETA\\A9999.TXT=corto.txt|crc:\\CARPETA\\A1000.TXT|arbol" > $S 2>&1; echo "código $?" >> $S
+  python3 -I $H hojas $X/h.img > $X/h1.txt
+  if grep -q "^hostil: .* mide 0x" $X/h.txt && cmp -s $X/h0.txt $X/h1.txt && grep -q "^pon .*A9999.TXT: error" $S && ! grep -q "A9999" <(grep -v "^pon" $S) && grep -q "^código 0$" $S; then
+    ok "NTFS hostil: una entrada del índice de más de 1024 octetos en una hoja casi llena ($(sed 's/^hostil: //' $X/h.txt)): crear ahí da error y el índice no se toca"
+  else ko "NTFS hostil (entrada del índice de más de 1024 octetos): $(cat $X/h.txt); $(grep -m2 "^pon\|^código" $S | tr '\n' ' ')"; diff $X/h0.txt $X/h1.txt | head -4 | sed 's/^/        /'; fi
+else ko "NTFS hostil: no se hace la imagen con mkntfs y ntfs-3g"; fusermount -u $X/mh 2> /dev/null; fi
 
 # ---- 2. cortes de luz ----
 # lo que ve ntfs-3g (de solo lectura): «A ruta|tamaño|CRC» de cada archivo

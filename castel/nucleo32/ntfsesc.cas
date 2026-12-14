@@ -2242,7 +2242,8 @@ módulo NtfsEsc
         si queda < 16 entonces devolver falso fin
         l := p16(p + 8)
         kl := p16(p + 10)
-        si l < 16 o l yb 7 <> 0 o l > queda entonces devolver falso fin
+        ; (DISCO HOSTIL, DH-2) nunca más de MAX_ENT: parte() la copia a ebuf
+        si l < 16 o l yb 7 <> 0 o l > queda o l > MAX_ENT entonces devolver falso fin
         último := p32(p + 12) yb 2 <> 0
         hijo := p32(p + 12) yb 1 <> 0
         si hijo y l < 24 entonces devolver falso fin
@@ -2869,6 +2870,7 @@ módulo NtfsEsc
         fin
         om := oc
         lm := l
+        si lm + 8 > MAX_ENT entonces devolver falso fin    ; (DH-2) ebuf: ella y el hijo que se le pone al subir
         ; la izquierda: lo de antes, y su final (con el hijo de la del medio)
         copiar_memoria(lnodo, tnodo, om)
         ll := om

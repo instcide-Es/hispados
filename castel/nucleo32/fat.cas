@@ -81,6 +81,7 @@ módulo Fat
     público constante MOTIVO_GRANDE = 3         ; de más de 4 GB (exFAT): no se abre para escribir
 
     constante NINGUNO = 0xFFFFFFFF
+    constante MAX_ENTRADAS_CARPETA = 65536      ; lo más que lleva una carpeta (2 MB, como Windows)
 
     tipo Bpb = estructura                       ; el principio del primer sector del volumen
         salto: arreglo [3] de byte
@@ -492,6 +493,13 @@ módulo Fat
             si a.posición >= raíz_entradas * 32 entonces devolver 0 fin
             devolver raíz_inicio + a.posición div SECTOR
         fin
+        ; (DISCO HOSTIL, DH-1) una carpeta no pasa de 2 MB: con su cadena en
+        ; ciclo (FAT[c] = c) y llena de borradas, listarla no acabaría nunca
+        ; (y con el cerrojo cogido)
+        si a.carpeta y a.posición >= MAX_ENTRADAS_CARPETA * 32 entonces
+            fallo := cierto
+            devolver 0
+        fin
         oc := sectores_cluster * SECTOR
         quiero := a.posición div oc
         ; (ESCUDO) lo que se sabe seguido desde el principio (de esta apertura)
@@ -525,6 +533,7 @@ módulo Fat
     función sector_para_escribir(ref a: Abierto): nat32
         variable oc, quiero, s: nat32
         si a.fija entonces devolver sector_de(a) fin
+        si a.carpeta y a.posición >= MAX_ENTRADAS_CARPETA * 32 entonces devolver 0 fin   ; (DH-1) ni crece más
         a.contiguo_serie := 0                   ; (ESCUDO) al escribir, la cadena puede cambiar: otra vez a contar
         oc := sectores_cluster * SECTOR
         quiero := a.posición div oc
@@ -1112,7 +1121,6 @@ módulo Fat
     ; cifras hexadecimales de la suma del nombre largo y ~1 a ~9
     ; (IN3F2A~1.TXT); y si también, ~10, ~11...
     ; Lo que se va a poner, en estas variables (con el cerrojo tomado):
-    constante MAX_ENTRADAS_CARPETA = 65536      ; lo más que lleva una carpeta (2 MB, como Windows)
     constante CANDIDATOS = 13                   ; los cortos que se prueban de una vez: ~1 a ~4 y 9 con la suma
     variable nv_u: arreglo [MAX_LARGO] de nat16 ; el nombre largo, en UTF-16
     variable nv_n: nat32                        ; sus letras (0: va sin nombre largo)

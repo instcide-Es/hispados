@@ -121,5 +121,48 @@ for c in ${VFAT_CLASES:-12 16 32}; do
   S=$X/r$c.sal
   mira "$que: al volver a arrancar, el núcleo lee lo que escribió, por sus nombres largos" "^01-LAP~1 FLA  *3  .*  01 - La primera\.flac$" \
     "^02-LAS~1 TXT  *6  .*  02 - La segunda canción\.txt$" "^signosC:" "^minusculasC:"
+  # 5. (DISCO HOSTIL, DH-1) una carpeta con su cadena en ciclo (FAT[c] = c) y
+  # su cluster lleno de borradas (0xE5, nunca la marca del final): «dir» vuelve
+  # (con el fat.cas de antes no acababa nunca, con el cerrojo cogido: todo el
+  # sistema de archivos colgado) y el disco se sigue usando
+  I=$X/ciclo$c.img
+  if ! $AQUI/nucleo32/disco.sh $I $c > $X/dciclo$c.txt 2>&1; then ko "$que: no se puede hacer el disco del ciclo: $(tail -1 $X/dciclo$c.txt)"; continue; fi
+  mmd -i $I ::CICLO && mcopy -i $I $X/vacio ::CICLO/DENTRO.TXT
+  python3 -I - $I > $X/ciclo$c.txt 2>&1 <<'PY'
+import sys, struct
+d = bytearray(open(sys.argv[1], 'rb').read())
+bps, spc, rsvd, nfat, raiz = struct.unpack_from('<HBHBH', d, 11)
+fsz = struct.unpack_from('<H', d, 22)[0] or struct.unpack_from('<I', d, 36)[0]
+tot = struct.unpack_from('<H', d, 19)[0] or struct.unpack_from('<I', d, 32)[0]
+ri = rsvd + nfat * fsz
+dat = ri + (raiz * 32 + bps - 1) // bps
+clase = 32 if raiz == 0 else (12 if (tot - dat) // spc < 4085 else 16)
+def sec(c): return (dat + (c - 2) * spc) * bps
+def pon(c, v):
+    for k in range(nfat):
+        b = (rsvd + k * fsz) * bps
+        if clase == 12:
+            o = b + c + c // 2; w = d[o] | d[o + 1] << 8
+            w = (w & 0x000F) | (v << 4) if c & 1 else (w & 0xF000) | v
+            d[o:o + 2] = struct.pack('<H', w)
+        elif clase == 16: d[b + 2 * c:b + 2 * c + 2] = struct.pack('<H', v)
+        else: d[b + 4 * c:b + 4 * c + 4] = struct.pack('<I', v)
+ro, rl = (ri * bps, raiz * 32) if raiz else (sec(struct.unpack_from('<I', d, 44)[0]), spc * bps)
+for o in range(ro, ro + rl, 32):
+    if d[o:o + 11] == b'CICLO      ':
+        c = struct.unpack_from('<H', d, o + 20)[0] << 16 | struct.unpack_from('<H', d, o + 26)[0]
+        d[sec(c):sec(c) + spc * bps] = b'\xE5' * (spc * bps)
+        pon(c, c)
+        open(sys.argv[1], 'wb').write(d)
+        print('ciclo: FAT%d, CICLO en el cluster %d' % (clase, c))
+        break
+else: print('ciclo: no está CICLO')
+PY
+  grep -q "^ciclo: FAT" $X/ciclo$c.txt || { ko "$que: no se hace el disco del ciclo: $(cat $X/ciclo$c.txt)"; continue; }
+  DISCO=$I MODULOS= MEMORIA=64 timeout 400 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ordenes "dir ciclo" ":hasta 120 2 C:.>" "echo DESPUES" \
+    ":hasta 30 1 ^DESPUES" "type leeme.txt" "dir textos" salir monton apagar > $X/ciclo$c.sal 2>&1
+  S=$X/ciclo$c.sal
+  mira "$que: (DISCO HOSTIL) una carpeta con su cadena en ciclo y llena de borradas: «dir» vuelve, el disco se sigue leyendo y el montón, sin fugas" \
+    "^DESPUES" "Directorio de C:.TEXTOS" "^montón sin fugas"
 done
 }
