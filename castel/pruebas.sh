@@ -5228,6 +5228,30 @@ DISCO=$L/r.img MAQUINA=pc ARRANQUE=ordenes MODULOS= QEMU_MAS="-drive id=cd,file=
   $AQUI/nucleo32/probar.sh $L/SEMILLA.BIN "dir d:\\" "type d:\\nombre_l.txt" salir apagar > $L/rr.sal 2>&1
 S=$L/rr.sal
 mira "un CD con Rock Ridge cuyo NM se sale de su registro: no se lee de fuera, y vale el nombre de ISO 9660" "^NOMBRE_L TXT " "^Rock Ridge con NM inflado$"
+# 1 ter. (0.8.29, DISCO HOSTIL, DH-3) un CD de 700 MB cuya raíz dice medir
+# 0x7FFFFFFF octetos, con su extensión en una zona de ceros: «dir» y abrir lo
+# que no está recorrían la carpeta sector a sector hasta el final del disco
+# (cientos de miles de lecturas, con el cerrojo de fat.cas cogido: todo el
+# sistema de archivos parado). Ahora la carpeta no pasa de 16 MB ni se sale
+# del volumen: «Carpeta no válida» en el acto, y el resto sigue
+rm -rf $L/hostil; mkdir -p $L/hostil; printf 'hostil\r\n' > $L/hostil/LEEME.TXT
+$HAZISO -V HOSTIL -o $L/hostil.iso $L/hostil
+python3 -I - $L/hostil.iso <<'PY2'
+import sys, struct
+d = bytearray(open(sys.argv[1], 'rb').read())
+p = 16 * 2048
+assert d[p:p + 6] == b'\x01CD001'
+d[p + 158:p + 166] = struct.pack('<I', 4000) + struct.pack('>I', 4000)                 # la extensión de la raíz: en los ceros
+d[p + 166:p + 174] = struct.pack('<I', 0x7FFFFFFF) + struct.pack('>I', 0x7FFFFFFF)     # y su tamaño
+open(sys.argv[1], 'wb').write(d)
+PY2
+truncate -s 700M $L/hostil.iso
+cp $P/d32.img $L/h.img
+DISCO=$L/h.img MAQUINA=pc ARRANQUE=ordenes MODULOS= QEMU_MAS="-drive id=cd,file=$L/hostil.iso,media=cdrom,if=none,format=raw -device ide-cd,drive=cd,id=lector,bus=ide.1,unit=0" \
+  $AQUI/nucleo32/probar.sh $L/SEMILLA.BIN "dir d:\\" "eco uno" ":hasta 20 1 ^uno" "type d:\\noesta.txt" "eco dos" ":hasta 20 1 ^dos" "dir" salir apagar > $L/hostil.sal 2>&1
+S=$L/hostil.sal
+mira "un CD hostil (la raíz de 0x7FFFFFFF octetos, en una zona de ceros): «dir» dice «Carpeta no válida» en el acto, abrir lo que no está falla enseguida y el disco C: se sigue leyendo" \
+  "cd: D: CD de datos: «HOSTIL»" "^Carpeta no válida (o el disco falla)" "^uno$" "^No puedo abrir d:.noesta.txt" "^dos$" "^ Directorio de C:.$"
 # 2. por AHCI: el q35, con el lector en un puerto SATA (la firma EB140101)
 cp $P/d16.img $L/q.img
 ESCRIBE=1 DISCO=$L/q.img MAQUINA=q35 ARRANQUE=ordenes MODULOS= QEMU_MAS="-drive id=cd,file=$L/joliet.iso,media=cdrom,if=none -device ide-cd,drive=cd,id=lector,bus=ide.2" \

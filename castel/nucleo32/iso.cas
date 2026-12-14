@@ -31,6 +31,14 @@ módulo Iso
     constante OCULTO = 0x02
     constante CARPETA = 0x10
     constante MAX_LARGO = 256
+    ; (0.8.29, DISCO HOSTIL, DH-3) una carpeta no mide más de 16 MB (de 65.000
+    ; a 400.000 entradas: ningún CD de verdad se acerca) ni se sale del
+    ; volumen; y una ruta no baja más de 64 carpetas (como exFAT). Antes, con
+    ; el tamaño de la raíz a 0x7FFFFFFF y su extensión llena de ceros, listar
+    ; o abrir una ruta que no está eran millones de lecturas con el cerrojo
+    ; de fat.cas cogido
+    constante MAX_CARPETA = 0x1000000
+    constante MAX_HONDO = 64
 
     tipo Vol = estructura
         hay: bool
@@ -38,6 +46,7 @@ módulo Iso
         joliet: bool                            ; los nombres, de su descriptor suplementario (UCS-2)
         rr: bool                                ; Rock Ridge (y sin Joliet): los nombres de sus NM
         raíz, raíz_tamaño: nat32
+        bloques: nat32                          ; (DH-3) los sectores del volumen (su PVD)
     fin
     variable vols: arreglo [VOLS] de Vol
 
@@ -252,10 +261,22 @@ módulo Iso
         hazcorto(largo)
     fin
 
+    ; (DH-3) ¿puede ser una carpeta la que empieza en el sector «inicio» y
+    ; mide «tam»? No más de MAX_CARPETA y dentro del volumen
+    función carpeta_vale(v: nat32, inicio: nat32, tam: nat32): bool
+        si tam > MAX_CARPETA entonces devolver falso fin
+        si inicio >= vols[v].bloques entonces devolver falso fin
+        devolver (tam + BLOQUE_ISO - 1) div BLOQUE_ISO <= vols[v].bloques - inicio
+    fin
+
     ; el registro siguiente de la carpeta (del sector «inicio», de «tamaño»
     ; octetos), desde «pos», a reg. Falso si se han acabado (o falla el disco).
     función siguiente_registro(v: nat32, inicio: nat32, tam: nat32, ref pos: nat32): bool
         variable b, de, n: nat32
+        si no carpeta_vale(v, inicio, tam) entonces
+            fallo := cierto
+            devolver falso
+        fin
         mientras pos < tam hacer
             b := pos div BLOQUE_ISO
             de := pos mod BLOQUE_ISO
@@ -374,6 +395,7 @@ módulo Iso
             fin
         fin
         si bloques = 0 o vols[v].raíz_tamaño = 0 entonces devolver 0 fin
+        vols[v].bloques := bloques
         vols[v].hay := cierto
         devolver bloques
     fin
@@ -400,7 +422,7 @@ módulo Iso
     ; Da 0, NO_HAY, NO_CARPETA o MAL.
     público función abre_iso(v: nat32, ruta: puntero a byte, ref inicio: nat32, ref tam: nat32, ref carpeta: bool): nat32
         variable p: puntero a byte
-        variable n, pos: nat32
+        variable n, pos, hondo: nat32
         variable visto: bool
         si v >= VOLS entonces devolver MAL fin
         si no vols[v].hay entonces devolver MAL fin
@@ -409,6 +431,7 @@ módulo Iso
         tam := vols[v].raíz_tamaño
         carpeta := cierto
         p := ruta
+        hondo := 0
         mientras valor(p) <> 0 hacer
             mientras valor(p) = '\\' o valor(p) = '/' hacer p := p + 1 fin
             si valor(p) = 0 entonces romper fin
@@ -421,6 +444,8 @@ módulo Iso
             p := p + n
             si no (n = 1 y trozo[0] = '.') entonces
                 si no carpeta entonces devolver NO_CARPETA fin
+                hondo := hondo + 1
+                si hondo > MAX_HONDO entonces devolver MAL fin       ; (DH-3)
                 pos := 0
                 visto := falso
                 mientras no visto y siguiente(v, inicio, tam, pos, cierto) hacer
