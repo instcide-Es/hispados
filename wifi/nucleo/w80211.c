@@ -113,6 +113,22 @@ static int pon_velocidades(o8 *t)
 	return 16;
 }
 
+/* (AUDITORÍA 0.8.29, AP2-12) el nombre de una red, para WIFI.LOG: lo dice el aire
+ * (o quien lo teclea) y puede llevar saltos de línea o ESC, que en WIFI.LOG
+ * fingían renglones («802.11: CONECTADO a ...») o mandaban órdenes a la consola
+ * al verlo. Los menores de 32 (y el 127), «?»; lo demás (UTF-8), tal cual. Solo
+ * para enseñarlo: para conectar se usa el nombre de verdad */
+static const char *nombre_log(const o8 *ssid)
+{
+	static char t[33];
+	int i;
+
+	for (i = 0; i < 32 && ssid[i]; i++)
+		t[i] = ssid[i] < 32 || ssid[i] == 127 ? '?' : (char)ssid[i];
+	t[i] = 0;
+	return t;
+}
+
 static void manda_sondeo(const o8 *ssid, int n)
 {
 	o8 t[100];
@@ -207,7 +223,7 @@ static void fin_barrido(void)
 
 		hl_log(2, "  ...:%02x:%02x canal %2d %4d dBm %-17s %s%s%s\n",
 		       r->bssid[4], r->bssid[5], r->canal, r->senal, nombre_seg(r->seguridad),
-		       nuestra ? "«" : "(otra red)", nuestra ? (const char *)r->ssid : "", nuestra ? "»" : "");
+		       nuestra ? "«" : "(otra red)", nuestra ? nombre_log(r->ssid) : "", nuestra ? "»" : "");
 	}
 	if (w.estado == W_CONECTADO) {
 		w.r->canal(w.ap.canal);
@@ -316,7 +332,7 @@ static void baliza(const o8 *t, int n, int senal, int canal_rx)
 	else
 		x.seguridad = W_SEG_ABIERTA;
 	x.visto = hl_jiffies();
-	/* los octetos raros del nombre, fuera (para enseñarlo) */
+	/* (los octetos raros del nombre se quitan solo para WIFI.LOG: nombre_log) */
 	for (r = w.redes; r < w.redes + w.nredes; r++)
 		if (memcmp(r->bssid, x.bssid, 6) == 0)
 			break;
@@ -421,7 +437,7 @@ static void empieza_conexion(void)
 			    (!m || r->senal > m->senal))
 				m = r;
 	if (!m) {
-		hl_log(1, "802.11: la red «%s» no aparece\n", w.ssid);
+		hl_log(1, "802.11: la red «%s» no aparece\n", nombre_log(w.ssid));
 		w.fallo = W_F_NO_ESTA;
 		estado(W_PARADO);
 		w.t_reintento = hl_jiffies() + T_REINTENTO;
@@ -429,12 +445,12 @@ static void empieza_conexion(void)
 	}
 	if ((m->seguridad == W_SEG_ABIERTA) != !w.con_clave || (w.con_clave && m->seguridad != W_SEG_WPA2)) {
 		if (m->seguridad == W_SEG_ABIERTA)
-			hl_log(0, "802.11: la red «%s» es abierta y se ha dado una contraseña\n", w.ssid);
+			hl_log(0, "802.11: la red «%s» es abierta y se ha dado una contraseña\n", nombre_log(w.ssid));
 		else if (m->seguridad == W_SEG_WPA2)
-			hl_log(0, "802.11: la red «%s» pide contraseña (WPA2)\n", w.ssid);
+			hl_log(0, "802.11: la red «%s» pide contraseña (WPA2)\n", nombre_log(w.ssid));
 		else
 			hl_log(0, "802.11: la red «%s» usa una seguridad que no se admite (%s); hace falta WPA2-Personal con AES\n",
-			       w.ssid, nombre_seg(m->seguridad));
+			       nombre_log(w.ssid), nombre_seg(m->seguridad));
 		w.fallo = W_F_SEGURIDAD;
 		estado(W_PARADO);
 		w.t_reintento = hl_jiffies() + 6 * T_REINTENTO;
@@ -443,7 +459,7 @@ static void empieza_conexion(void)
 	w.ap = *m;
 	w.senal = m->senal;
 	hl_log(2, "802.11: conectando con «%s» (...:%02x:%02x, canal %d, %d dBm, %s)\n",
-	       w.ap.ssid, m->bssid[4], m->bssid[5],
+	       nombre_log(w.ap.ssid), m->bssid[4], m->bssid[5],
 	       m->canal, m->senal, nombre_seg(m->seguridad));
 	w.r->canal(w.ap.canal);
 	w.r->bss(w.ap.bssid, 0, w.ap.intervalo, (w.ap.capacidad & 0x0400) != 0, w.ap.velocidades, w.ap.nvel);
@@ -468,7 +484,7 @@ void w80211_conectar(const o8 *ssid, int n, const o8 *pmk)
 	w.deprisa = 0;
 	w.fallo = W_F_NADA;
 	w.t_reintento = hl_jiffies();
-	hl_log(2, "802.11: se pide conectar con «%s»%s\n", w.ssid, pmk ? " (WPA2)" : " (abierta)");
+	hl_log(2, "802.11: se pide conectar con «%s»%s\n", nombre_log(w.ssid), pmk ? " (WPA2)" : " (abierta)");
 }
 
 void w80211_desconectar(void)
@@ -491,7 +507,7 @@ static void conectado(void)
 	w.fallo = W_F_NADA;
 	w.deprisa = 0;
 	w.t_oido = w.t_enviado = hl_jiffies();
-	hl_log(2, "802.11: CONECTADO a «%s»\n", w.ap.ssid);
+	hl_log(2, "802.11: CONECTADO a «%s»\n", nombre_log(w.ap.ssid));
 }
 
 static int canal_oido;		/* (INTEL) el canal en que llegó la trama, si la radio lo sabe */

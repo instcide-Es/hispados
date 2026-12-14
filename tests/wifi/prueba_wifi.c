@@ -27,9 +27,19 @@ static char marcas[16];		/* las tramas de prueba 0x88b5 que llegan */
 static int nmarcas;
 static long esperado, saltos, repes, rotos;	/* el chorro */
 
+static char registro[16384];	/* (AUDITORÍA 0.8.29, AP2-12) lo último de WIFI.LOG, para mirarlo */
+static int registro_n;
+
 void hl_log(int nivel, const char *f, ...)
 {
 	va_list a;
+	va_start(a, f);
+	if (registro_n < (int)sizeof registro - 400) {
+		int k = vsnprintf(registro + registro_n, sizeof registro - registro_n, f, a);
+		if (k > 0)
+			registro_n += k < (int)sizeof registro - registro_n ? k : (int)sizeof registro - registro_n - 1;
+	}
+	va_end(a);
 	if (!charla)
 		return;
 	va_start(a, f);
@@ -609,6 +619,26 @@ static void gemela(void)
 	sim_gemela = 0;
 }
 
+/* (AUDITORÍA 0.8.29, AP2-12) una red con saltos de línea y ESC en el nombre: se conecta
+ * igual (con su nombre de verdad), pero en WIFI.LOG van como «?» (antes fingían renglones) */
+static void nombres_raros(void)
+{
+	static const char raro[] = "Red\nCONECTADO a FALSA\x1b[2J";
+	o8 pmk[32];
+
+	registro_n = 0, registro[0] = 0;
+	sim_configura(raro, "clave de la prueba", 6);
+	w80211_inicia(sim_radio());
+	pmk_de("clave de la prueba", raro, pmk);
+	w80211_barrer();
+	corre(13 * 130 + 50);
+	w80211_conectar((const o8 *)raro, strlen(raro), pmk);
+	comprueba(espera_estado(W_CONECTADO, 4000), "(auditoría 0.8.29, AP2-12) con saltos de línea y ESC en el nombre de la red: conecta (con su nombre de verdad)");
+	comprueba(!strstr(registro, "\nCONECTADO a FALSA") && !strchr(registro, 0x1b) && strstr(registro, "CONECTADO a «Red?CONECTADO a FALSA?[2J»"),
+		  "(auditoría 0.8.29, AP2-12) WIFI.LOG: el nombre con «?» en vez de los octetos de control (ni renglones fingidos ni ESC)");
+	w80211_desconectar();
+}
+
 int main(int argc, char **argv)
 {
 	charla = argc > 1;
@@ -617,6 +647,7 @@ int main(int argc, char **argv)
 	suplicante();
 	gemela();
 	descarga_larga();
+	nombres_raros();
 	printf("Wi-Fi (anfitrión): %d comprobaciones, %d fallos\n", hechas, fallos);
 	return fallos != 0;
 }
