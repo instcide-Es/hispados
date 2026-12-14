@@ -166,6 +166,23 @@ miracap "el tapiz, ya la imagen (PAISAJE.JPG: de amarillo arriba a rojo abajo; a
 saca $Y/m.img FONDO.HPM $Y/fondo.hpm
 if [ -f $Y/fondo.hpm ] && [ "$(stat -c %s $Y/fondo.hpm)" = $((12 + 800 * 600 * 4)) ] && [ "$(head -c 4 $Y/fondo.hpm)" = HPMI ]; then ok "FONDO.HPM, en la raíz (sin instalar): «HPMI», 800 x 600 y sus puntos"
 else ko "no está FONDO.HPM, o no es lo que tiene que ser"; fi
+# (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) una PNG de 7000 x 7000 de ceros
+# en unos 200 KB (49 millones de puntos, más que MAX_PUNTOS): se miraba la
+# medida DESPUÉS de descodificarla (196 MB pedidos a stb_image). Ahora, antes:
+# «demasiado grande» enseguida, sin pedir nada; y ni una queja del núcleo
+python3 -I - $Y/GIGANTE.PNG <<'PYM'
+import struct, sys, zlib
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+c = zlib.compressobj(9); fila = bytes(1 + 7000 * 4); z = b"".join(c.compress(fila) for _ in range(7000)) + c.flush()
+open(sys.argv[1], "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 7000, 7000, 8, 6, 0, 0, 0)) + chunk(b"IDAT", z) + chunk(b"IEND", b""))
+PYM
+cp $Y/base.img $Y/g.img && mcopy -i $Y/g.img $Y/BIN/MIRADOR.BIN $Y/GIGANTE.PNG :: || ko "(comprobación 0.8.28) no se ha podido hacer el disco de la PNG gigante"
+CAPTURAS=$G ESCRIBE=1 DISCO=$Y/g.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" ":doble 60 186" ":pausa 4" \
+  ":escribe C:\\MIRADOR.BIN C:\\GIGANTE.PNG" ":tecla ret" ":pausa 8" > $Y/gigante.sal 2>&1
+S=$Y/gigante.sal
+mira "(comprobación 0.8.28) una PNG de 7000 x 7000 en 200 KB: «demasiado grande» sin descodificarla (antes, 196 MB a stb_image)" \
+  "^mirador: demasiado grande C:.GIGANTE.PNG (7000 x 7000), sin descodificarla"
+if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(comprobación 0.8.28) ni una excepción ni una queja del núcleo con la PNG gigante"; else ko "(comprobación 0.8.28) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
 # y al arrancar otra vez, el tapiz sigue siendo la imagen
 CAPTURAS=$G ESCRIBE=1 DISCO=$Y/m.img ARRANQUE=escritorio MODULOS= MEMORIA=64 $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN ":pausa 3" ":raton 600 300" ":captura v11" > $Y/otra.sal 2>&1
 miracap "al arrancar otra vez, el tapiz sigue siendo la imagen (amarillo arriba, rojo abajo)" v11 rgb 300 30 FCD204 30 rgb 100 540 BB331D 30

@@ -8,6 +8,7 @@
  *   repro lista ARCHIVO                     una .M3U, .PLS o .CUE: sus canciones
  *   repro duracion ARCHIVO                  la duración rápida
  *   repro fuzz ARCHIVO                      lo pasa por todo (para el fuzz: que no reviente)
+ *   repro caratula ARCHIVO...               la carátula de una imagen (imagen_a_medida): «bien» o «no»
  *   repro dsp                               el ecualizador, el remuestreador y la velocidad con tonos
  *   repro codifica FORMATO CALIDAD ENTRADA SALIDA   (COPIAR-CD) un WAV de CD (o PCM en crudo) a
  *                                           mp3|shine|flac|ogg|wav (CALIDAD: kbps, 0 = VBR, nivel...); y lo que tarda
@@ -24,6 +25,7 @@
 #include "../util.h"
 #include "../vista.h"
 #include "../cod.h"
+#include "../imagen.h"
 #include <time.h>
 
 void anfitrion_argumentos(int argc, char **argv);
@@ -400,6 +402,20 @@ int main(int argc, char **argv)
 
 		origen_de_ruta(&o, argv[2]);
 		printf("%u\n", duracion_rapida(&o));
+		return 0;
+	}
+	if (argc >= 3 && !strcmp(argv[1], "caratula")) {
+		int i;
+
+		for (i = 2; i < argc; i++) {
+			u32 n;
+			u8 *d = so_lee_todo(argv[i], &n, 64u * 1024 * 1024);
+			u32 *c = d ? imagen_a_medida(d, n, 96) : NULL;
+
+			printf("%s %s\n", c ? "bien" : "no", argv[i]);
+			so_suelta(c);
+			so_suelta(d);
+		}
 		return 0;
 	}
 	if (argc >= 3 && !strcmp(argv[1], "fuzz")) {
