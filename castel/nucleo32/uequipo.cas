@@ -218,7 +218,7 @@ módulo UEquipo
     variable sin_miniaturas: bool               ; no hay MINIAT.BIN (o sitio para su archivo)
     variable tarea_min: nat32
     variable item_min: ent32 = -1
-    variable tmp_min: arreglo [32] de byte
+    variable tmp_min: arreglo [64] de byte      ; (0.8.29) con sitio para la carpeta del usuario
 
     ; ---- (ICONOS-EXE) los iconos de los programas (MINIAT /ICONOS) ----
     constante MAX_PROPIOS = 192                  ; los iconos que se tienen a la vez (32 x 32 y 16 x 16)
@@ -3312,9 +3312,43 @@ módulo UEquipo
         copiar_lienzo(lz, x, yy, mp, 0, 0, LADO_MIN, LADO_MIN)
     fin
 
-    ; dónde deja MINIAT.BIN lo suyo: la primera unidad en la que se puede escribir
+    ; dónde deja MINIAT.BIN lo suyo (y, sin carpeta del usuario, la lista de
+    ; los iconos: sitio_iconos). (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1)
+    ; En la unidad del SISTEMA: en la carpeta del usuario (la 200, 7, como
+    ; los iconos), y si no está, en su raíz. Antes, en la primera unidad en
+    ; la que se pudiera escribir: con el sistema en una memoria (X:) era el
+    ; disco C: del equipo, y una memoria USB que estuviera delante recibía
+    ; X:\MINIAT.TMP. Solo si en la unidad del sistema no se puede escribir
+    ; (un CD sin instalar: el sistema es M:, en memoria) se busca otra, como
+    ; antes
     función sitio_temporal(): bool
-        variable i: nat32
+        variable i, j, l: nat32
+        variable u: arreglo [64] de byte
+        variable c: bool
+        l := letra_del_sistema()
+        si l = '?' entonces devolver falso fin       ; (sin unidad del sistema: sin miniaturas; nunca otra)
+        u[0] := 0
+        j := mi_carpeta_de_trabajo(u, 64)
+        si no es_error(j) y j > 10 y j < 48 y u[0] = '\\' entonces
+            tmp_min[0] := byte(l)
+            tmp_min[1] := ':'
+            tmp_min[2] := 0
+            concatenar(tmp_min, u)
+            si existe(tmp_min, c) y c entonces
+                concatenar(tmp_min, "\\MINIAT.TMP")
+                devolver cierto
+            fin
+        fin
+        i := 0
+        mientras i < n_us y us[i].letra <> byte(l) hacer i := i + 1 fin
+        si i >= n_us entonces devolver falso fin
+        si us[i].solo_lectura = 0 y us[i].clase <> 1 y us[i].medio <> MEDIO_CD entonces
+            tmp_min[0] := byte(l)
+            tmp_min[1] := 0
+            concatenar(tmp_min, ":\\MINIAT.TMP")
+            devolver cierto
+        fin
+        ; (la del sistema es de solo lectura: otra, como antes)
         i := 0
         mientras i < n_us hacer
             si us[i].letra <> 0 y us[i].solo_lectura = 0 y us[i].clase <> 1 y us[i].medio <> MEDIO_CD entonces
@@ -3372,7 +3406,7 @@ módulo UEquipo
     función trabaja_miniaturas(): bool
         variable i, x, yy, k: ent32
         variable r: nat32
-        variable args: arreglo [MAX_RUTA + 48] de byte
+        variable args: arreglo [MAX_RUTA + 80] de byte
         si vista <> V_MINIATURAS o sin_miniaturas o cuadro <> D_NADA entonces devolver falso fin
         si item_min >= 0 entonces
             r := acabada(tarea_min)
