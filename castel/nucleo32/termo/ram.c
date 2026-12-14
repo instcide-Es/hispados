@@ -36,6 +36,7 @@
 #include <stdarg.h>
 #include "ram.h"
 #include "ram_alg.h"
+#include "lanza.h"	/* (0.8.29) lanzar los del sistema, con su letra */
 
 #define SC_MSR 220
 #define SC_RAM 226
@@ -876,9 +877,7 @@ int ram_lanza(const char *carpeta, int completa, int simula_fallo)
 	rutas(carpeta);
 	escribe_r(r_est, "Empezando...", 12);
 	sc(SC_BORRAR, (u32)r_par, 0, 0);
-	x = sc(SC_LANZAR_SUELTO, (u32)"\\TERMO.BIN", (u32)arg, 0);
-	if (ES_ERROR(x))
-		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\TERMO.BIN", (u32)arg, 0);
+	x = termo_lanza_sistema("TERMO.BIN", arg);
 	if (ES_ERROR(x)) {
 		snprintf(aviso_m, sizeof aviso_m, "Memoria RAM: no se puede poner en marcha TERMO.BIN %s.", arg);
 		return 0;

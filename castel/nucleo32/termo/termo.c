@@ -40,6 +40,7 @@
 #include "nvidia.h"
 #include "potencia.h"
 #include "ram.h"
+#include "lanza.h"	/* (0.8.29) lanzar los del sistema, con su letra */
 
 static int mas_caliente(void);
 static void mira_envio(void);
@@ -2083,18 +2084,14 @@ static void lee_ap(void)
 /* la tarea hija de la carga (TERMO.BIN /CARGA=s): su número en «hija», o -1 */
 static void lanza_hija(int segundos)
 {
-	static const char *const donde[] = { "\\TERMO.BIN", "TERMO.BIN", "\\HISPA\\TERMO.BIN" };
 	char a[40];
-	int i;
+	u32 r;
 
 	snprintf(a, sizeof a, "/CARGA=%d%s", segundos, carga_fuerte ? " /FUERTE" : "");
 	hija = -1;
-	for (i = 0; i < 3 && hija < 0; i++) {
-		u32 r = sc(SC_LANZAR_SUELTO, (u32)donde[i], (u32)a, 0);
-
-		if (!ES_ERROR(r))
-			hija = (int)r;
-	}
+	r = termo_lanza_sistema("TERMO.BIN", a);	/* (0.8.29) el del sistema (antes, «TERMO.BIN» de la carpeta de trabajo, antes que \HISPA) */
+	if (!ES_ERROR(r))
+		hija = (int)r;
 }
 
 static void empieza(void)
@@ -4620,9 +4617,7 @@ static void lanza_envio(void)
 	escribe(r, "Empezando a enviar...", 21, 1);
 	suceso_log("Enviar a Carlos: se manda %s", carpeta);
 	vuelca_diferido(1);	/* (TERMO 1.2.1) que vaya el .LOG al día */
-	x = sc(SC_LANZAR_SUELTO, (u32)"\\TERMO.BIN", (u32)"/ENVIAR /VENTANA", 0);
-	if (ES_ERROR(x))
-		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\TERMO.BIN", (u32)"/ENVIAR /VENTANA", 0);
+	x = termo_lanza_sistema("TERMO.BIN", "/ENVIAR /VENTANA");
 	if (ES_ERROR(x)) {
 		char t[300];
 
@@ -4765,9 +4760,7 @@ static void lanza_mide(void)
 		return;
 	snprintf(r, sizeof r, "%s\\MIDE.EST", carpeta);
 	escribe(r, "Empezando...", 12, 1);
-	x = sc(SC_LANZAR_SUELTO, (u32)"\\TERMO.BIN", (u32)"/MIDE", 0);
-	if (ES_ERROR(x))
-		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\TERMO.BIN", (u32)"/MIDE", 0);
+	x = termo_lanza_sistema("TERMO.BIN", "/MIDE");
 	if (ES_ERROR(x)) {
 		snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: no se puede poner en marcha TERMO.BIN /MIDE.");
 		return;
@@ -4934,9 +4927,7 @@ static void lanza_terminal(void)
 			n += snprintf(a + n, sizeof a - (size_t)n, "-g %s\\SSH\\GRABA.BIN ", carpeta);
 		snprintf(a + n, sizeof a - (size_t)n, "-p %u %s@%s", pu, us, eq);
 	}
-	x = sc(SC_LANZAR_SUELTO, (u32)"\\SSH.BIN", (u32)a, 0);
-	if (ES_ERROR(x))
-		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\SSH.BIN", (u32)a, 0);
+	x = termo_lanza_sistema("SSH.BIN", a);
 	if (ES_ERROR(x))
 		snprintf(aviso_envio, sizeof aviso_envio, "Terminal: no se encuentra SSH.BIN (el paquete «ssh»).");
 	else {
