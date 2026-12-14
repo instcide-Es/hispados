@@ -802,6 +802,12 @@ static void mira_huecos(void)
 			if (y0 < 0) y0 = 0;
 			if (x1 > w->an) x1 = w->an;
 			if (y1 > w->al) y1 = w->al;
+			/* [W10] y a lo que el programa tiene DIBUJADO (su búfer; lo de
+			 * fuera es el fondo de la ventana, que no cambia por lo que
+			 * dibuje): con un búfer más pequeño que la ventana (aún sin
+			 * rehacer tras agrandarla), no se recompone de más */
+			if (w->px && x1 > w->ban) x1 = w->ban;
+			if (w->px && y1 > w->bal) y1 = w->bal;
 			if (!w->min && x1 > x0 && y1 > y0)
 				dana(w->x + x0, w->y + y0, x1 - x0, y1 - y0);
 		}

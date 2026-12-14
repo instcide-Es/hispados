@@ -13430,3 +13430,66 @@ reparte). Como el portátil tiene dos gráficas y la pantalla la lleva la
 Intel, arrancar el de NVIDIA no la toca: se ve todo en la consola, y queda
 en `WDDM.TXT` (se guarda cada 2 s: si algo se cuelga, dice hasta dónde
 llegó). A los 150 s sin acabar un paso, WDDMD lo dice y sale.
+
+### W10 (14/12/2026): esperas por objeto, vallas y una salida que no se rinde a la primera
+
+Ideas leídas en la descripción de unos cambios de LiberNT (GPL-3.0: solo
+se ha leído qué problema resolvían y cómo, en sus mensajes; su código no se
+ha mirado ni copiado). Diseño y código nuestros:
+
+- **Las esperas, por objeto** (`programas/wddm/esperas.c`). Hasta la W9,
+  todos los objetos de Windows (sucesos, mutantes, semáforos, relojes,
+  hilos, cerrojos rápidos, recursos) compartían un cerrojo y UNA condición:
+  cada aviso despertaba a todos los hilos que esperaban algo. Ahora cada hilo
+  se apunta, con su propia condición, en el cubo de cada objeto que espera
+  (64 cubos por la dirección del objeto) y un aviso despierta solo a los de
+  ese objeto. Medido en el VPS (`mide.c`, ida y vuelta entre dos hilos por
+  sucesos, con H hilos aparcados en otros sucesos):
+
+  | hilos aparcados | antes | ahora |
+  |---|---|---|
+  | 0  | 33 µs (CPU 32 µs) | 28 µs (CPU 28 µs) |
+  | 16 | 247 µs (CPU 441 µs) | 34 µs (CPU 33 µs) |
+  | 64 | 834 µs (CPU 1400 µs) | 31 µs (CPU 30 µs) |
+
+- **Esperas repetidas.** Un objeto repetido en una espera se apunta una
+  vez; en `KeWaitForMultipleObjects` de «todos», se toma una vez (un
+  semáforo repetido ya no se queda en -1).
+- **Las vallas** (`struct valla`): un número de 64 bits que solo sube, con
+  su registro de esperas ordenado por valor (a igual valor, por llegada). Al
+  publicar se despierta desde el principio y se para en la primera que pide
+  más. El registro se hace con la primera espera de verdad (una valla a la
+  que nadie espera no toma ningún cerrojo al publicar). Publicar compara y
+  cambia en una sola operación atómica que no deja bajar: un valor viejo
+  que llega tarde entre mirar y poner no la hace retroceder (se cuenta como
+  retroceso). Los números de 32 bits de las interrupciones se alargan
+  sabiendo dar la vuelta.
+- **Lo que el driver avisa desde su interrupción** (`DxgkCbNotifyInterrupt`,
+  que antes no hacía nada): lo acabado de cada motor (DMA acabado o
+  desalojado) a la valla de ese motor; los fallos, contados; las vueltas de
+  pantalla, a otra valla; y el progreso de las presentaciones de un driver
+  «solo pantalla». Si `PresentDisplayOnly` contesta `STATUS_PENDING`, antes
+  de mandar otra se espera (hasta 1 s) a que el driver diga que ha acabado.
+  Todo se dice en `WDDM.TXT` («avisos del driver desde su interrupción…;
+  valla del motor N…; esperas en objetos de Windows…»), con el tiempo de
+  `StartDevice` y `StopDevice`.
+- **La salida, con reintentos acotados** (`wddmd.c`): poner el modo, tomar
+  la superficie y pintarla. Si falla, otra vez con pausas de 250, 750 y
+  1500 ms; al cuarto fallo seguido el servicio se rinde: para el driver
+  (`StopDevice`) y pide al núcleo (llamada 640, operación 25) que la
+  pantalla vuelva a la del firmware (el modo seguro). Cuenta igual al
+  arrancar, al volver al modo de antes tras un cambio que no sale y si deja
+  de pintar en marcha. Un modo que el driver no admite no es un fallo de
+  la salida. El núcleo vuelve también a la pantalla del firmware si el
+  servicio acaba o cae con ella tomada (antes se quedaba congelada); lo sabe
+  al momento por un gancho al acabar el proceso (`al_acabar_wd`).
+- **`GPU MODO ANCHOxALTO`**: pedir un modo desde la consola (sin Ajustes).
+- **VENTANAS**: lo que un programa marca como sucio se recorta también a lo
+  que tiene dibujado (su búfer), no solo a la ventana.
+- Opciones de prueba de `wddm=`: `fallasalida=N`, `fallacambio=N` y
+  `progreso` (al driver de Red Hat, `UsePresentProgress = 1`: avisa de cada
+  presentación acabada). Prueba: `prueba_wddm_salida.sh` (cuatro arranques).
+
+En el Asus (prueba `WDDM-NVIDIA-10`) no se puede probar la salida (la
+pantalla la lleva la Intel); se mira que el driver de NVIDIA sigue igual
+de bien con las esperas nuevas y qué cuenta desde su interrupción.
