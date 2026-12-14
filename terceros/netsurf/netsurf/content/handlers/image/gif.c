@@ -302,7 +302,8 @@ static bool gif_redraw(struct content *c, struct content_redraw_data *data,
 	gif_content *gif = (gif_content *) c;
 	nsgif_bitmap_t *bitmap;
 
-	if (gif_get_frame(gif, &bitmap) != NSGIF_OK) {
+	/* (Hispa, AUDITORÍA 0.8.28, NV1) y con mapa (sin él, nada que pintar) */
+	if (gif_get_frame(gif, &bitmap) != NSGIF_OK || bitmap == NULL) {
 		return false;
 	}
 
@@ -387,7 +388,7 @@ static nsgif_bitmap_t *gif_get_bitmap(
 		return NULL;
 	}
 
-	return bitmap;
+	return bitmap;	/* (Hispa, NV1: puede ser NULL; quien lo pide ya lo mira) */
 }
 
 static content_type gif_content_type(void)
@@ -400,7 +401,9 @@ static bool gif_content_is_opaque(struct content *c)
 	gif_content *gif = (gif_content *) c;
 	nsgif_bitmap_t *bitmap;
 
-	if (gif_get_frame(gif, &bitmap) != NSGIF_OK) {
+	/* (Hispa, AUDITORÍA 0.8.28, NV1) sin mapa (bitmap_create no ha querido
+	 * un GIF enorme), no es opaco: get_opaque(NULL) cerraba el Navegador */
+	if (gif_get_frame(gif, &bitmap) != NSGIF_OK || bitmap == NULL) {
 		return false;
 	}
 

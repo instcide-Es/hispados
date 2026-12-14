@@ -23,6 +23,7 @@
 #include "desktop/gui_internal.h"
 #include "desktop/bitmap.h"
 #include "image/image_cache.h"
+#include "surf.h"
 
 #define STBI_NO_STDIO
 #define STBI_NO_HDR
@@ -67,10 +68,15 @@ static struct bitmap *im_descodifica(struct content *c) {
   uint8_t *o;
   size_t paso;
   bool opaca = true;
-  if (!d || !n) return NULL;
+  if (!d || !n || n > 0x7FFFFFFF) return NULL;
+  /* (AUDITORÍA 0.8.28, NV1) las medidas, ANTES de descodificar: stb haría el
+   * PNG o el JPEG entero (cientos de MB) para que luego bitmap_create no
+   * quisiera un mapa de más de SURF_MAPA_TOPE */
+  if (!stbi_info_from_memory(d, (int)n, &w, &h, &k) || w <= 0 || h <= 0 || (uint64_t)w * (uint64_t)h * 4 > SURF_MAPA_TOPE)
+    return NULL;
   px = stbi_load_from_memory(d, (int)n, &w, &h, &k, 4);
   if (!px) return NULL;
-  for (y = 0; y < w * h && opaca; y++) if (px[y * 4 + 3] != 255) opaca = false;
+  for (y = 0; y < w * h && opaca; y++) if (px[(size_t)y * 4 + 3] != 255) opaca = false;
   b = guit->bitmap->create(w, h, opaca ? BITMAP_OPAQUE : BITMAP_NONE);
   if (!b) { stbi_image_free(px); return NULL; }
   o = guit->bitmap->get_buffer(b);
