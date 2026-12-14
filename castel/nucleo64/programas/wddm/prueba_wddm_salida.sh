@@ -119,10 +119,9 @@ fi
 # 4. un cambio de modo tras el que la salida no vuelve: se rinde y vuelve la pantalla del firmware
 if arranca cuatro "jaula,fallacambio=9,1024x768" && llega cuatro; then   # (el driver, a otra medida que la del firmware: que se vea que vuelve)
     sleep 1; foto antes; M0=$(mide antes)
-    G=$(serie | grep -o 'modo seguro), [0-9x]*' | tail -1)
     OTRO=800x600; [ "$M0" = 800x600 ] && OTRO=1024x768
     teclas "GPU MODO $OTRO{intro}"
-    if espera '^WDDM: el servicio se rinde: la pantalla vuelve a la del firmware (modo seguro), [0-9x]*' 30 && hay '^wddm: RENDIDO: ' && hay '^wddm: la pantalla ha vuelto a la del firmware'; then
+    if espera '^\(/> \)\?WDDM: el servicio se rinde: la pantalla vuelve a la del firmware (modo seguro), [0-9x]*' 30 && hay '^wddm: RENDIDO: ' && hay '^wddm: la pantalla ha vuelto a la del firmware'; then
         G=$(serie | grep -o 'modo seguro), [0-9]*x[0-9]*' | tail -1 | grep -o '[0-9]*x[0-9]*$')
         ok "tras «GPU MODO $OTRO», 4 intentos sin poder volver: el servicio se rinde, para el driver y el núcleo pone otra vez la pantalla del firmware ($G)"
     else ko "rendirse tras un cambio: $(serie | grep 'RENDIDO\|modo seguro\|^wddm: la salida' | tail -3 | paste -sd '|' | cut -c1-300)"; G=""; fi
