@@ -243,9 +243,11 @@ if python3 -I $AQUI/ccastel.py $X/ujuego.cas -o $X/ujuego.asm -I $AQUI/nucleo32 
       ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir$k" > $X/r$k.sal 2>&1
   done
   # (y lo mismo con Mi equipo en el modo administrador: Herramientas > Modo
-  # administrador..., «Sí, dárselo»; el JUEGO.BIN de D: no lo hereda)
+  # administrador... y, en lo que pregunta el núcleo, «Sí, dárselo» (los
+  # sitios de la captura de 800 x 600, como pruebas_discos.sh); el JUEGO.BIN
+  # de D: no lo hereda)
   CAPTURAS=$G ESCRIBE=1 DISCO=$X/r5.img SATA=$X/u5.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
-    ":busca H 0 0 800 120 Herramientas" ":clic @H" ":pausa 1" ":busca M 0 0 800 400 Modo administrador..." ":clic @M" ":pausa 2" ":busca S 0 0 800 600 Sí, dárselo" ":clic @S" ":pausa 2" \
+    ":clic 283 46" ":pausa 1" ":clic 320 164" ":pausa 2" ":captura ir5a" ":clic 277 303" ":pausa 2" \
     ":tecla f4" ":escribe D:\\" ":tecla ret" ":pausa 6" ":tecla end" ":tecla ret" ":pausa 10" ":captura ir5" > $X/r5.sal 2>&1
   S=$X/r1.sal
   if ! grep -aq "MINIAT FALSO" $S && ! mdir -i $X/u1.img ::PWNED.TXT > /dev/null 2>&1 && ! mdir -i $X/r1.img ::PWNED.TXT > /dev/null 2>&1; then
