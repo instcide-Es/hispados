@@ -66,6 +66,7 @@ int mod_le_protocolo(int r);				/* el modo de protocolo: 0 arranque, 1 informes 
 extern int mod_le_emparejados;				/* los SMP que han acabado bien */
 extern int mod_le_falla;
 extern int mod_le_pide_seguridad, mod_le_peticiones;	/* (AUDITORÍA 0.8.29, AP2-2) el Security Request al conectar; los Pairing Request llegados */
+void mod_l2_grande(int r, int n);	/* (AUDITORÍA 0.8.29, AP2-1) un L2CAP de n octetos en un solo ACL */
 extern int mod_le_clave_tam;			/* (auditoría: KNOB) 16 de siempre; 1, la clave corta */
 extern int mod_le_informes;
 extern int mod_le_acer;

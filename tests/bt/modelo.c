@@ -317,6 +317,26 @@ static void manda_l2(struct remoto *r, u16 cid, const u8 *d, int n)
 	}
 }
 
+/* (AUDITORÍA 0.8.29, AP2-1) un paquete L2CAP de «n» octetos de carga en UN SOLO ACL (como
+ * los chips de verdad, que los mandan del tamaño de su búfer: 1021 la RTL8723BS), a un
+ * canal que no existe (el anfitrión lo tira); para ver que lo que viene detrás llega bien */
+void mod_l2_grande(int i, int n)
+{
+	struct remoto *r = &rem[i];
+	u8 b[1100];
+	int k;
+
+	if (n > (int)sizeof b - 8)
+		n = sizeof b - 8;
+	pon16(b, r->handle | 0x2000);
+	pon16(b + 2, 4 + n);
+	pon16(b + 4, n);
+	pon16(b + 6, 0x0077);
+	for (k = 0; k < n; k++)
+		b[8 + k] = (u8)(k * 7);
+	sale(DE_GRANEL, b, 8 + n);
+}
+
 static u8 sig_id = 0x80;
 
 static void senal(struct remoto *r, u8 cod, u8 id, const u8 *d, int n)

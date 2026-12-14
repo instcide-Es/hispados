@@ -269,6 +269,9 @@ int ua_recibe(u8 *d, int cabe, u32 espera);	/* lo que haya (espera como tr_recib
 int ua_velocidad(u32 baudios, int flujo);
 int ua_reinicia(void);
 /* h5.c: el HCI de 3 hilos por la UART (como tr_envia y tr_recibe) */
+/* (AUDITORÍA 0.8.29, AP2-1) el paquete HCI más grande que llega (una orden, 3 + 255, o un
+ * ACL, 4 + 1021): lo que da tr_recibe cabe siempre en un búfer de este tamaño */
+#define BT_MAX_PAQ 1100
 void h5_inicia(void);
 int h5_enlaza(u32 tics);		/* SYNC y CONFIG: 0 si el enlace está activo */
 int h5_activo(void);

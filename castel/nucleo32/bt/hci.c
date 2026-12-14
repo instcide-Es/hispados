@@ -256,7 +256,7 @@ static void junta(struct junta *j, const u8 *d, int n, int sucesos)
 /* lo que haya llegado (esperando hasta «espera» tics): 1 si ha llegado algo */
 int hci_recoge(u32 espera)
 {
-	u8 b[512];
+	u8 b[BT_MAX_PAQ];	/* (AUDITORÍA 0.8.29, AP2-1) antes 512: por la UART (H5) un ACL de más llegaba recortado */
 	int de, n, algo = 0;
 
 	while ((n = tr_recibe(b, sizeof b, &de, algo ? 0 : espera)) > 0) {

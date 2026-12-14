@@ -1049,6 +1049,21 @@ static void prueba_uart(void)
 	HASTA(3, mod_mueve(R_RATON, 3, 4, 0, 0) == 0);
 	HASTA(3, hid_ult_n[1]);
 	mira(hid_altas[1] == 1 && hid_ult_n[1] == 5 && hid_ult[1][2] == 3, "lo que mueve el ratón llega al núcleo");
+	/* (AUDITORÍA 0.8.29, AP2-1) un ACL de 600 octetos (más que los 512 de antes en
+	 * hci_recoge): antes llegaba recortado sin avisar, junta() cogía lo que le faltaba
+	 * del paquete siguiente y desde ahí todo descuadrado; ahora entero, y lo de detrás bien */
+	{
+		int k, bien = 0;
+		for (k = 0; k < 3; k++) {
+			hid_ult_n[1] = 0;
+			memset(hid_ult[1], 0, sizeof hid_ult[1]);
+			mod_l2_grande(R_RATON, 596);
+			HASTA(3, mod_mueve(R_RATON, 5 + k, 2, 0, 0) == 0);
+			HASTA(3, hid_ult_n[1]);
+			bien += hid_ult_n[1] == 5 && hid_ult[1][2] == 5 + k && hid_ult[1][3] == 2;
+		}
+		mira(bien == 3, "(auditoría 0.8.29, AP2-1) por la UART, tras un ACL de 600 octetos (tres veces), lo que mueve el ratón sigue llegando bien");
+	}
 	/* el chip se reinicia solo (como al volver de dormir): BT.BIN lo pone en marcha otra vez */
 	reinicia_pila();
 	bt.uart = 1;
