@@ -857,6 +857,7 @@ módulo UOrdenes
     ; programa se le espera
     función lanza(args: puntero a byte)
         variable i, k, t, c, clase: nat32
+        variable dicho: arreglo [LÍNEA] de byte
         variable punto, suelto: bool
         ; ¿lleva extensión? (un punto detrás de la última barra) ¿y carpeta?
         punto := falso
@@ -905,6 +906,8 @@ módulo UOrdenes
         ; (0.8.29, cambio (3)) y un nombre sin barra («PING.BIN», el de la
         ; carpeta de trabajo), con su carpeta: el núcleo buscaría antes el del
         ; sistema (un programa del sistema que lanza un nombre suelto)
+        ; (lo que se dice, como siempre: «SSH.BIN ha acabado...»)
+        copiar(dicho, ruta)
         si no es_barra(ruta[0]) y buscar_car(ruta, ':') = nulo entonces
             carpeta_actual(aquí, LÍNEA)
             k := longitud(aquí)
@@ -926,16 +929,17 @@ módulo UOrdenes
                 ruta[1] := ':'
             fin
         fin
+        si es_barra(dicho[0]) o buscar_car(dicho, ':') <> nulo entonces copiar(dicho, ruta) fin
         t := lanzar(ruta, args)
         si es_error(t) entonces
-            no_puedo("lanzar", ruta, t)
+            no_puedo("lanzar", dicho, t)
             devolver
         fin
         c := esperar(t)
         si c <> 0 y c <> CORTADA entonces
             ; (a la pantalla, aunque lo que escriba la orden vaya a un archivo)
             redirigir(SIN_SALIDA)
-            imprimir2("(%s ha acabado con el código %u)\n", nat32(dirección(ruta[0])), c)
+            imprimir2("(%s ha acabado con el código %u)\n", nat32(dirección(dicho[0])), c)
         fin
     fin
 
