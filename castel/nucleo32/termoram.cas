@@ -85,9 +85,21 @@ módulo Termoram
     fin
 
     variable dueño, dueño_cr3: nat32            ; quién tiene la ventana y los procesadores
+    ; (COMPROBACIÓN 0.8.28 de Claude 1, N1) las llamadas que tocan la ventana
+    ; y los procesadores (la 1, la 2, la 5 y la 6), de una en una, con toma()
+    ; dentro: dueño y dueño_cr3 son del PROCESO (la ventana está en su espacio
+    ; de direcciones, que comparten sus hilos de la 183), así que dos hilos
+    ; suyos pasaban los dos por toma(). Antes, un hilo con un rango bueno
+    ; esperaba en despierta_ap mientras otro hacía la 5 con el núcleo como
+    ; rango: su pedido pisaba tr_copia (de todos) y el primero repartía ese
+    ; rango a los demás procesadores, que escribían en el anillo 0. Y toma()
+    ; no era de una vez (duerme_ap espera dentro). Ahora cada pedido va en la
+    ; pila de quien llama (trabajo_de) y nadie más entra hasta que acaba
+    variable ram_cerrojo: Cerrojo
     variable bandera_pse_hecha: bool
-    ; el SMBIOS, ya buscado
+    ; el SMBIOS, ya buscado (con sm_cerrojo: ver asegura_smbios)
     variable sm_buscado: bool
+    variable sm_cerrojo: Cerrojo
     variable sm_ep, sm_tabla, sm_largo, sm_ep_largo: nat32
 
     ; (INFORME-DISP) lo que va poniendo ficha_equipo
@@ -347,11 +359,26 @@ módulo Termoram
         devolver d2
     fin
 
+    ; (COMPROBACIÓN 0.8.28 de Claude 1, K-C1 de la 226,8) el SMBIOS se busca
+    ; una vez, con sm_cerrojo, y «ya buscado» se pone al ACABAR: antes
+    ; busca_smbios lo ponía al principio y otra tarea que llegaba mientras
+    ; (la 226,8 de cualquiera, la 4, el Administrador de tareas) lo daba por
+    ; buscado sin tabla: la ficha del equipo salía con 0 octetos y fe_hecha
+    ; la dejaba vacía hasta reiniciar
+    función asegura_smbios()
+        si sm_buscado entonces devolver fin
+        tomar(sm_cerrojo)
+        si no sm_buscado entonces
+            busca_smbios()
+            sm_buscado := cierto
+        fin
+        soltar(sm_cerrojo)
+    fin
+
     función busca_smbios()
         variable f, ep, k, dir, alto, largo: nat32
         variable v: puntero a byte
         variable w: puntero a nat32
-        sm_buscado := cierto
         ep := 0
         si arrancado_por_uefi() entonces
             f := ep_uefi()
@@ -403,7 +430,7 @@ módulo Termoram
     ; (ADMIN-TAREAS) la tabla del SMBIOS (vista en el núcleo) y lo que mide:
     ; 0 si no hay. Para los módulos de memoria del Administrador de tareas
     público función tabla_smbios(ref largo: nat32): nat32
-        si no sm_buscado entonces busca_smbios() fin
+        asegura_smbios()
         largo := sm_largo
         si sm_largo = 0 entonces devolver 0 fin
         devolver sm_tabla
@@ -511,7 +538,7 @@ módulo Termoram
         variable tx: arreglo [64] de byte
         variable cl: arreglo [16] de byte
         módulos := 0
-        si no sm_buscado entonces busca_smbios() fin
+        asegura_smbios()
         si sm_tabla = 0 o sm_largo = 0 o cabe < 2 entonces devolver 0 fin
         fe_d := d
         fe_n := 0
@@ -1103,8 +1130,7 @@ módulo Termoram
         devolver usuario_puede(actual.cr3, v, n, cierto)
     fin
 
-    ; la 5: un trabajo en los demás procesadores
-    variable tr_copia: Trabajo_ram          ; (auditoría 02/12/2026) la 226,5, copiada (con toma())
+    ; la 5: un trabajo en los demás procesadores (con ram_cerrojo y toma())
     función trabajo(t: puntero a Trabajo_ram): nat32
         variable i, n, trozo, ini, fin_, k, espera, g, j: nat32
         variable p, e: puntero a nat32
@@ -1178,6 +1204,56 @@ módulo Termoram
         devolver t.procesadores
     fin
 
+    ; (N1) ¿es de quien llama (de su proceso) la ventana?
+    función es_dueño(): bool
+        devolver dueño <> 0 y dueño = actual.id y dueño_cr3 = actual.cr3
+    fin
+
+    ; (N1) la 5, con ram_cerrojo: el pedido, copiado en la pila de quien
+    ; llama (tr, de nadie más); los resultados, a su sitio al acabar.
+    ; (auditoría 02/12/2026, ALTO) con la copia: trabajo() lee inicio y largo
+    ; después de rango_vale (con esperas en medio) y otro hilo los podría
+    ; cambiar en la memoria del programa
+    función trabajo_de(b: nat32): nat32
+        variable tr: Trabajo_ram
+        variable k: nat32
+        tomar(ram_cerrojo)
+        si no toma() entonces
+            soltar(ram_cerrojo)
+            devolver NO_VALE
+        fin
+        copiar_memoria(puntero(nat32(dirección(tr))), puntero(b), tamaño(Trabajo_ram))
+        k := trabajo(dirección(tr))
+        soltar(ram_cerrojo)
+        copiar_memoria(puntero(b), puntero(nat32(dirección(tr))), tamaño(Trabajo_ram))
+        devolver k
+    fin
+
+    ; (N1) la 1, la 2 y la 6, con ram_cerrojo
+    función ventana_de(a: nat32, b: nat32, c: nat32): nat32
+        variable k: nat32
+        k := NO_VALE
+        tomar(ram_cerrojo)
+        si a = 1 entonces
+            si toma() entonces k := pon_ventana(b, c) fin
+        sino si a = 2 entonces
+            si es_dueño() entonces
+                quita_ventana(actual.cr3)
+                k := 1
+            fin
+        sino si a = 6 entonces
+            si es_dueño() entonces
+                duerme_ap()
+                quita_ventana(actual.cr3)
+                dueño := 0
+                dueño_cr3 := 0
+                k := 1
+            fin
+        fin
+        soltar(ram_cerrojo)
+        devolver k
+    fin
+
     ; la llamada 226 (usuario.cas)
     público función atender_ram(a: nat32, b: nat32, c: nat32): nat32
         variable p: puntero a nat32
@@ -1214,19 +1290,14 @@ módulo Termoram
                     p[4] := r.clase
                 fin
                 devolver 1
-            caso 1:
-                si no toma() entonces devolver NO_VALE fin
-                devolver pon_ventana(b, c)
-            caso 2:
-                si dueño <> actual.id entonces devolver NO_VALE fin
-                quita_ventana(actual.cr3)
-                devolver 1
+            caso 1, 2, 6:
+                devolver ventana_de(a, b, c)    ; (N1) con ram_cerrojo
             caso 3:
                 si no usuario_puede(actual.cr3, c, 8, cierto) entonces devolver NO_VALE fin
                 devolver física(b, puntero(c))
             caso 4:
                 si c < 64 o no usuario_puede(actual.cr3, b, c, cierto) entonces devolver NO_VALE fin
-                si no sm_buscado entonces busca_smbios() fin
+                asegura_smbios()
                 si sm_ep = 0 o sm_tabla = 0 entonces devolver 0 fin
                 llenar(puntero(b), 32, 0)
                 copiar_memoria(puntero(b), puntero(sm_ep), sm_ep_largo)
@@ -1236,15 +1307,7 @@ módulo Termoram
                 devolver 32 + k
             caso 5:
                 si no usuario_puede(actual.cr3, b, tamaño(Trabajo_ram), cierto) entonces devolver NO_VALE fin
-                si no toma() entonces devolver NO_VALE fin
-                ; (auditoría 02/12/2026, ALTO) con una copia en el núcleo:
-                ; trabajo() leía inicio y largo del programa otra vez después de
-                ; rango_vale (con esperas en medio), y otro hilo los podía
-                ; cambiar a la memoria del núcleo; los resultados, a su sitio
-                copiar_memoria(puntero(nat32(dirección(tr_copia))), puntero(b), tamaño(Trabajo_ram))
-                k := trabajo(dirección(tr_copia))
-                copiar_memoria(puntero(b), puntero(nat32(dirección(tr_copia))), tamaño(Trabajo_ram))
-                devolver k
+                devolver trabajo_de(b)          ; (N1) con ram_cerrojo y el pedido en la pila
             caso 7:
                 ; (la línea del cargador: «ramcompleta», la prueba completa al abrirse)
                 si c = 0 o no usuario_puede(actual.cr3, b, c, cierto) entonces devolver NO_VALE fin
@@ -1259,13 +1322,6 @@ módulo Termoram
                 ; (INFORME-DISP) la ficha del equipo, sin números de serie
                 si c < 2 o c > 4096 o no usuario_puede(actual.cr3, b, c, cierto) entonces devolver NO_VALE fin
                 devolver ficha_equipo(puntero(b), c)
-            caso 6:
-                si dueño <> actual.id entonces devolver NO_VALE fin
-                duerme_ap()
-                quita_ventana(actual.cr3)
-                dueño := 0
-                dueño_cr3 := 0
-                devolver 1
         fin
         devolver NO_VALE
     fin
