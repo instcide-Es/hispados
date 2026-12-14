@@ -826,6 +826,9 @@ static void intel(u16 op, const u8 *p, int n, int por_granel)
 void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
 void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
 int mod_le_emparejados, mod_le_falla, mod_le_param;
+/* (AUDITORÍA 0.8.29, AP2-2) el aparato manda un Security Request en cuanto conecta (como
+ * muchos teclados y ratones BLE); y los Pairing Request que le han llegado */
+int mod_le_pide_seguridad, mod_le_peticiones;
 int mod_le_clave_tam = 16;	/* (auditoría: KNOB) el tamaño de clave que propone en el Pairing Response */
 /* (Bluetooth-5) el ratón BLE como el «BT5.0 Mouse» del Acer: además de la
  * entrada de arranque, su mapa de informes (que se lee entero con Read Blob) y
@@ -905,6 +908,7 @@ static void smp_r(struct remoto *r, const u8 *d, int n)
 		return;
 	switch (d[0]) {
 	case 0x01:		/* Pairing Request */
+		mod_le_peticiones++;
 		if (n != 7) {
 			fallo("SMP: Pairing Request con el largo mal", n);
 			return;
@@ -1622,6 +1626,11 @@ void mod_tic(u32 t)
 		case P_LE_CONN:
 			if (le_pendiente && !r->conectado) {
 				le_conn_complete(r, 0);
+				if (mod_le_pide_seguridad) {
+					u8 q[2] = { 0x0B, 0x01 };	/* Security Request: enlazar */
+					fprintf(stderr, "modelo: BLE: «%s» pide seguridad (Security Request)\n", r->nombre);
+					manda_l2(r, 6, q, 2);
+				}
 				if (pend[i].r == R_BLE && !mod_le_falla)
 					programa(P_LE_PARAM, R_BLE, 5);
 				if (mod_le_falla > 0) {

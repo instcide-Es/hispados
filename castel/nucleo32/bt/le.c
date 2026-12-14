@@ -134,6 +134,22 @@ void le_para(void)
 	cancela();
 }
 
+/* (AUDITORÍA 0.8.29, AP2-2) al cancelar (bt_cancela) o al olvidar (le_olvida): la
+ * conexión pedida para emparejar «a» (0: cualquiera) y su SMP, fuera. Antes, al
+ * cancelar, «quiere» y la LE Create Connection seguían: si el aparato conectaba
+ * en los 15 s siguientes, se quedaba conectado sin clave y, con un Security
+ * Request suyo, se emparejaba con Just Works sin que nadie lo pidiera */
+void le_abandona(struct aparato *a)
+{
+	if (!a || quiere == a || pendiente == 2) {
+		cancela();
+		if (!a || quiere == a)
+			quiere = 0, crear_en = 0;
+	}
+	if (smp.a && (!a || smp.a == a))
+		smp.a = 0, smp.paso = 0;
+}
+
 void le_orden_falla(u16 op)
 {
 	if (op == OP_LE_CREATE_CONN) {
@@ -748,13 +764,16 @@ static void smp_llega(struct aparato *a, const u8 *d, int n)
 			pon16(p + 10, a->le_ediv);
 			memcpy(p + 12, a->le_ltk, 16);
 			hci_manda(OP_LE_START_ENC, p, 28);
-		} else if (!smp.a || smp.a != a || smp.paso == 0) {
-			/* (Bluetooth-4) sin clave: el Pairing Request (otra vez, si hace falta) */
+		} else if (a->quiere_emparejar && (!smp.a || smp.a != a || smp.paso == 0)) {
+			/* (Bluetooth-4) sin clave: el Pairing Request (otra vez, si hace falta);
+			 * (AUDITORÍA 0.8.29, AP2-2) solo si se ha pedido emparejarlo: antes iba
+			 * siempre, y con Just Works acababa emparejado sin que nadie lo pidiera */
 			u8 q[7] = { 0x01, 0x00, 0x00, 0x05, 16, 0x00, 0x01 };
 			smp.a = a, smp.paso = 1, smp.desde = bt_tics();
 			memcpy(smp.preq, q, 7);
 			manda(a, CID_SMP, q, 7);
-		}
+		} else if (!a->quiere_emparejar && !a->le_clave)
+			bt_log("SMP: no se ha pedido emparejar %s: no se le hace caso\n", bt_dir_corta(a->dir));
 		return;
 	}
 	if (smp.a != a)
@@ -924,7 +943,14 @@ void le_conectado(const u8 *p, int l)
 		a->estado = A_CIFRANDO;
 		hci_manda(OP_LE_START_ENC, q, 28);
 	} else {
+		/* (AUDITORÍA 0.8.29, AP2-2) ni se ha pedido emparejarlo ni tiene clave (la
+		 * conexión de un emparejar cancelado, o de uno olvidado que estaba en la lista
+		 * de aceptados): fuera. Antes se quedaba conectado (A_NADA) y su Security
+		 * Request lo emparejaba */
+		bt_log("BLE: %s ha conectado sin que se haya pedido emparejarlo y sin clave: se corta\n", bt_dir_corta(a->dir));
 		a->estado = A_NADA;
+		a->por_que = "no se ha pedido emparejarlo";
+		hci_manda(0x0406, (u8[]){ a->handle, a->handle >> 8, 0x13 }, 3);
 	}
 	bt_estado_cambia();
 }
@@ -1063,6 +1089,8 @@ int le_llega(struct aparato *a, u16 cid, const u8 *d, int n)
 
 int le_olvida(struct aparato *a)
 {
+	le_abandona(a);		/* (AUDITORÍA 0.8.29, AP2-2) */
+	a->quiere_emparejar = 0;
 	a->le_clave = 0;
 	memset(a->le_ltk, 0, 16);
 	memset(a->le_rand, 0, 8);

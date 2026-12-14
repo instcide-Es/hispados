@@ -281,6 +281,7 @@ int rtl_prepara(u16 pid);
 /* (BLE) le.c: conectar, el SMP, el GATT del servicio HID */
 int le_empareja(struct aparato *a);
 void le_para(void);			/* la conexión pendiente, cancelada (antes de buscar) */
+void le_abandona(struct aparato *a);	/* (AUDITORÍA 0.8.29, AP2-2) lo de emparejar «a» (0: cualquiera), fuera: la conexión pedida y el SMP */
 void le_conectado(const u8 *p, int l);	/* el subsuceso LE Connection Complete */
 void le_suceso(const u8 *p, int l);	/* (Bluetooth-4) los demás subsucesos LE */
 void le_cifrado(struct aparato *a, int bien);

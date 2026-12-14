@@ -709,6 +709,68 @@ static void prueba_ble(void)
 	mira(!strstr(ini, "AparatoLE=0514") && !mod_le_cifrado(R_BLE), "desconectado y fuera de BT.INI");
 }
 
+/* (AUDITORÍA 0.8.29, AP2-2) un aparato BLE que pide seguridad (Security Request) en
+ * cuanto conecta, como muchos teclados y ratones: solo se empareja si se ha pedido.
+ * Antes: al cancelar el emparejar (antes de conectar o con la conexión pendiente) la
+ * LE Create Connection seguía; el aparato conectaba, se quedaba sin clave (A_NADA) y
+ * su Security Request lo emparejaba con Just Works; y al olvidar uno, la lista de
+ * aceptados pendiente lo seguía dejando conectar, y se emparejaba otra vez */
+static void corre(u32 tics)
+{
+	u32 t0 = reloj;
+
+	while (reloj - t0 < tics)
+		bt_vuelta();
+}
+
+static void prueba_ble_sin_pedir(void)
+{
+	struct aparato *a;
+	int antes;
+
+	printf("== BLE: emparejar solo si se pide (Security Request; cancelar; olvidar) ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	mod_le_pide_seguridad = 1;
+	mod_le_peticiones = 0;
+	antes = mod_le_emparejados;
+	/* cancelar antes de que salga la LE Create Connection (1,5 s) */
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE (que pide seguridad al conectar) y cancelar enseguida");
+	bt_cancela();
+	HASTA(20, 0);
+	a = ap(R_BLE);
+	mira(!a->emparejado && !a->le_clave && !a->conectado && mod_le_peticiones == 0 && mod_le_emparejados == antes,
+	     "(auditoría 0.8.29, AP2-2) cancelado antes de conectar: no se conecta y no se le manda ningún Pairing Request");
+	/* cancelar con la conexión ya pedida (a los 1,55 s; el aparato contesta a los 0,2 s) */
+	mod_emparejable(R_BLE, 1);
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejarlo otra vez y cancelar con la LE Create Connection ya mandada");
+	corre(155);
+	bt_cancela();
+	HASTA(20, 0);
+	mira(!a->emparejado && !a->le_clave && !a->conectado && mod_le_peticiones == 0 && mod_le_emparejados == antes,
+	     "(auditoría 0.8.29, AP2-2) cancelado con la conexión pendiente: se cancela y no se empareja");
+	/* con el Security Request y pidiéndolo: se empareja como siempre */
+	mod_emparejable(R_BLE, 1);
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejarlo de verdad (con su Security Request)");
+	HASTA(20, a->estado == A_LISTO);
+	mira(a->emparejado && a->le_clave && a->estado == A_LISTO && mod_le_emparejados == antes + 1, "pedido: emparejado (Just Works), con su LTK y listo");
+	/* olvidarlo mientras se espera a los emparejados (la lista de aceptados) */
+	bt_apaga();
+	HASTA(2, !mod_le_cifrado(R_BLE));
+	bt_enciende();
+	HASTA(3, 0);
+	mod_le_peticiones = 0;
+	mira(bt_olvida(a->dir) == 0 && !a->le_clave, "apagado y encendido (esperando a que se anuncie) y olvidado");
+	mod_despierta(R_BLE);
+	HASTA(10, 0);
+	mira(!a->emparejado && !a->le_clave && !a->conectado && mod_le_peticiones == 0 && mod_le_emparejados == antes + 1,
+	     "(auditoría 0.8.29, AP2-2) olvidado: aunque se anuncie, no se le deja conectar ni se empareja otra vez");
+	mod_le_pide_seguridad = 0;
+}
+
 /* (Bluetooth-5) el ratón BLE con su mapa de informes (el «BT5.0 Mouse» del
  * Acer no mandaba nada por la entrada de arranque): como hogp de Linux, el
  * mapa entero (Read Blob), el protocolo de informes, los avisos de su Report
@@ -1049,6 +1111,7 @@ int main(int argc, char **argv)
 	prueba_intel();
 	prueba_ble();
 	prueba_ble_informes();
+	prueba_ble_sin_pedir();
 	prueba_sdp_inflado();
 	prueba_mando();
 	prueba_uart();

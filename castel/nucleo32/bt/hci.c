@@ -1349,6 +1349,8 @@ void bt_cancela(void)
 {
 	int i;
 
+	/* (AUDITORÍA 0.8.29, AP2-2) por BLE, la conexión pedida y el SMP, también fuera */
+	le_abandona(0);
 	for (i = 0; i < MAX_APARATOS; i++)
 		if (aparatos[i].usado && aparatos[i].quiere_emparejar)
 			fallo_conexion(&aparatos[i], "se ha cancelado");
