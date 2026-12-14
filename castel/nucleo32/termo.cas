@@ -739,6 +739,13 @@ módulo Termo
     variable gpu_hecho: arreglo [4] de nat32      ; las escrituras volátiles hechas (bits de la ficha, palabra 15)
     variable gpu_orden0: arreglo [4] de nat32     ; la orden PCI como estaba al verla la primera vez
     variable gpu_buscado: bool
+    ; (COMPROBACIÓN 0.8.28 de Claude 1, la clase de K-C1) la 225 entera, de una
+    ; en una: la lista de gráficas y de puertos (busca_gpu: «ya buscado» se
+    ; ponía al principio y otra tarea veía la lista a medias: «no hay tantos»),
+    ; las páginas del BAR0 (gpu_pag0 puesta y gpu_pag20 aún no: estado 3, y
+    ; dos tareas gastaban la zona de los aparatos dos veces) y las escrituras
+    ; volátiles (gpu_hecho)
+    variable gpu_cerrojo: Cerrojo
     variable puertos: arreglo [16] de nat32
     variable puertos_n: nat32
 
@@ -803,7 +810,6 @@ módulo Termo
     ; Express (raíz, 4; de bajada de un conmutador, 6)
     función busca_gpu()
         variable bus, ap, f, d, v, c, cab, cap: nat32
-        gpu_buscado := cierto
         gpu_cuantas := 0
         puertos_n := 0
         para bus desde 0 hasta 255 hacer
@@ -837,6 +843,7 @@ módulo Termo
                 fin
             fin
         fin
+        gpu_buscado := cierto                  ; (al acabar: ver gpu_cerrojo)
     fin
 
     ; una palabra del BAR0 (de la lista), con sus páginas ya vistas
@@ -893,7 +900,16 @@ módulo Termo
         devolver 1
     fin
 
+    ; la 225, con gpu_cerrojo
     función atender_gpu(i: nat32, dest: nat32, c: nat32): nat32
+        variable r: nat32
+        tomar(gpu_cerrojo)
+        r := atender_gpu_uno(i, dest, c)
+        soltar(gpu_cerrojo)
+        devolver r
+    fin
+
+    función atender_gpu_uno(i: nat32, dest: nat32, c: nat32): nat32
         variable p: puntero a nat32
         variable d, v, cap, bar, boot, chip, tam, pm, pu, ventana: nat32
         variable escribe: bool
