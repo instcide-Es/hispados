@@ -155,7 +155,7 @@ if bash $AQUI/nucleo32/disco.sh $V/m.img 32 oficina > $V/disco.txt 2>&1; then
   mcopy -o -i $V/m.img $V/t-lector/alta.pdf ::VACIA/CHARLA.PDF
   CAPTURAS=$G DISCO=$V/m.img ARRANQUE=escritorio MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $V/SEMILLA.BIN ":pausa 4" ":doble 60 48" ":pausa 4" ":doble 340 150" ":pausa 3" \
     ":busca VA 210 120 790 470 VACIA" ":doble @VA-0-20" ":pausa 3" ":busca PD 210 120 790 470 CHARLA.PDF" ":doble @PD-0-20" ":hasta 60 1 lector: lista" ":pausa 2" ":captura o2eq1" > $V/qemu4.sal 2>&1
-  if grep -a -q "lector: abierto .VACIA.CHARLA.PDF" $V/qemu4.sal && ! grep -q "^probar.sh: " $V/qemu4.sal; then ok "QEMU: Mi equipo abre un .PDF con el Lector de PDF 2 (dos clics en \\VACIA\\CHARLA.PDF)"
+  if grep -a -q "lector: abierto C:.VACIA.CHARLA.PDF" $V/qemu4.sal && ! grep -q "^probar.sh: " $V/qemu4.sal; then ok "QEMU: Mi equipo abre un .PDF con el Lector de PDF 2 (dos clics en \\VACIA\\CHARLA.PDF; recibe la ruta entera, C:\\VACIA\\CHARLA.PDF)"
   else ko "QEMU: Mi equipo no abre el .PDF con el Lector 2: $(grep -a 'lector:\|^probar.sh' $V/qemu4.sal | head -2 | tr -d '\r' | paste -sd '|')"; fi
 else ko "disco.sh (oficina): $(tail -n 2 $V/disco.txt)"; fi
 # ---- 5. a 800 x 600: los cinco con un menú desplegado ----

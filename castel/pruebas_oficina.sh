@@ -158,7 +158,7 @@ miracap "Pintura (PINTURA.HVP), del menú Multimedia" ofn1 negrita 100 60 400 85
 miracap "un rectángulo, guardado en los documentos: DIBUJO.BMP" ofn2 negrita 100 60 400 85 "Pintura - dibujo.BMP" distinto 150 180 150 80 $G/ofn1.ppm
 miracap "abierto otra vez desde Mi equipo (la clase BMP: el Mirador), con el rectángulo" ofn3 negrita 0 20 400 45 "Mirador - DIBUJO.BMP"
 miracap "Mi equipo: el menú del botón secundario de un PCX lleva «Editar con Pintura»" ofn4 texto 260 400 460 440 "Editar con Pintura"
-miracap "«Editar con Pintura» de EGA.PCX (cuatro planos, 16 colores): Pintura lo lee; se guardará como EGA.BMP" ofn5 negrita 100 60 400 85 "Pintura - \\IMAGENES\\EGA.BMP" \
+miracap "«Editar con Pintura» de EGA.PCX (cuatro planos, 16 colores): Pintura lo lee; se guardará como EGA.BMP" ofn5 negrita 100 60 400 85 "Pintura - C:\\IMAGENES\\EGA.BMP" \
   rgb 118 180 FF5555 40 rgb 142 180 55FF55 40 rgb 166 180 5555FF 40 rgb 190 180 FFFF55 40 texto 100 480 400 500 "96 x 64"
 saca $Y/of.img DOCUMENT/DIBUJO.BMP $Y/dibujo.bmp; saca $Y/of.img IMAGENES/EGA.BMP $Y/ega.bmp
 if [ "$(head -c 2 $Y/dibujo.bmp 2> /dev/null)" = BM ] && [ "$(head -c 2 $Y/ega.bmp 2> /dev/null)" = BM ] && cmp -s $Y/img/EGA.PCX <(mtype -i $Y/of.img ::IMAGENES/EGA.PCX 2> /dev/null); then
