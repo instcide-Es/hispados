@@ -88,7 +88,7 @@ u32 v_tam_zona(u32 base) { int k; for (k = 0; k < 64; k++) if (reservas[k] == ba
 
 /* ---- el disco: unos archivos en memoria ---- */
 typedef struct { const char *nombre; u8 *d; u32 n; } ARCH;
-static ARCH archs[16];
+static ARCH archs[32];
 static int narchs;
 static struct { int a; u32 pos; } abiertos[16];
 u32 sys_abrir(const char *nombre, u32 modo)
@@ -403,6 +403,40 @@ int main(void)
 		r[0] = 0;
 		a = abrir_dll_desde("", "T.DLL", r);
 		dice(ES_ERROR(a), "[DLL] una que no está en ninguna: no se abre");
+	}
+	{
+		/* (AUDITORÍA 0.8.28) la tabla de exportaciones de un archivo ajeno:
+		 * NumberOfFunctions enorme y un nombre en 0x7FFFFFF0 (GetProcAddress
+		 * leía fuera), y una función reenviada a sí misma («E2.Algo», sin fin) */
+		u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40, *e = h + SEC + 0xC00;     /* (RVA 0x1C00) */
+		int f = 0;
+		*(u32 *)(pe + 24 + 96) = 0x1C00; *(u32 *)(pe + 24 + 96 + 4) = 0x100;
+		*(u32 *)(e + 16) = 1;                       /* Base */
+		*(u32 *)(e + 20) = 0x7FFFFFFF;              /* NumberOfFunctions */
+		*(u32 *)(e + 24) = 1;                       /* NumberOfNames */
+		*(u32 *)(e + 28) = 0x1D00; *(u32 *)(e + 32) = 0x1D40; *(u32 *)(e + 36) = 0x1D80;
+		*(u32 *)(h + SEC + 0xD40) = 0x7FFFFFF0;     /* el nombre, muy lejos */
+		archivo("E1.DLL", h);
+		m = mod_cargar_ex("E1.DLL", 1, &f);
+		dice(m && mod_funcion(m, "Algo") == 0 && mod_funcion(m, (const char *)0x7000) == 0, "[EXP] exportaciones que se salen de la imagen (un nombre en 0x7FFFFFF0, 2.000 millones de funciones): GetProcAddress no lee fuera, da 0 (con el de antes, ASan)");
+		if (m)
+			mod_soltar(m);
+	}
+	{
+		u8 *h = haz_pe(1, 0, 0, 0, 0), *pe = h + 0x40, *e = h + SEC + 0xC00;
+		int f = 0;
+		*(u32 *)(pe + 24 + 96) = 0x1C00; *(u32 *)(pe + 24 + 96 + 4) = 0x200;
+		*(u32 *)(e + 16) = 1; *(u32 *)(e + 20) = 1; *(u32 *)(e + 24) = 1;
+		*(u32 *)(e + 28) = 0x1D00; *(u32 *)(e + 32) = 0x1D40; *(u32 *)(e + 36) = 0x1D80;
+		*(u32 *)(h + SEC + 0xD00) = 0x1D90;          /* la función: dentro de la tabla, reenviada */
+		*(u32 *)(h + SEC + 0xD40) = 0x1DC0;          /* su nombre */
+		*(u16 *)(h + SEC + 0xD80) = 0;
+		strcpy((char *)h + SEC + 0xD90, "E2.Algo");
+		strcpy((char *)h + SEC + 0xDC0, "Algo");
+		archivo("E2.DLL", h);
+		archivo("E2", h);
+		m = mod_cargar("E2.DLL", &f);
+		dice(m && mod_funcion(m, "Algo") == 0, "[EXP] una función reenviada a sí misma («E2.Algo»): da 0 tras unas vueltas (con el de antes, sin fin: se acaba la pila)");
 	}
 	printf("carga: %d mal\n", mal);
 	return mal != 0;

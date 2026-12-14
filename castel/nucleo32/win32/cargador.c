@@ -185,6 +185,8 @@ Modulo *mod_de(HANDLE h)
 
 /* ---- las exportaciones ---- */
 static void *exp_de(Modulo *m, const char *nombre, u32 ordinal);
+static int en_imagen(Modulo *m, u32 r, u32 n);
+static int texto_en_imagen(Modulo *m, u32 r);
 void *mod_funcion(Modulo *m, const char *nombre)
 {
 	if (m->solo_ver == 2)          /* (0.8.28) cargada como datos: no tiene funciones */
@@ -214,34 +216,50 @@ static void *exp_de(Modulo *m, const char *nombre, u32 ordinal)
 		ed = *(u32 *)(pe + 0x78);
 		et = *(u32 *)(pe + 0x7C);
 	}
-	if (!ed)
+	/* (AUDITORÍA 0.8.28) la tabla de exportaciones de un archivo ajeno,
+	 * dentro de su imagen: el directorio, las tres listas (funciones,
+	 * nombres y números) y cada nombre acabado en 0 antes del final. Antes
+	 * se leía lo que dijera (GetProcAddress de una DLL cargada sin resolver
+	 * o de una hecha a mala idea leía fuera de ella) */
+	if (!ed || !en_imagen(m, ed, 40))
 		return 0;
 	dir = (u32 *)(m->base + ed);
+	if (dir[5] > m->tam / 4 || dir[6] > m->tam / 4 || !en_imagen(m, dir[7], dir[5] * 4) || !en_imagen(m, dir[8], dir[6] * 4) || !en_imagen(m, dir[9], dir[6] * 2))
+		return 0;
 	fun = (u32 *)(m->base + dir[7]);
 	nom = (u32 *)(m->base + dir[8]);
 	ord = (u16 *)(m->base + dir[9]);
 	if (nombre) {
 		for (k = 0; k < dir[6]; k++)
-			if (!strcmp((const char *)(m->base + nom[k]), nombre)) {
-				r = fun[ord[k]];
+			if (texto_en_imagen(m, nom[k]) && !strcmp((const char *)(m->base + nom[k]), nombre)) {
+				if (ord[k] < dir[5])
+					r = fun[ord[k]];
 				break;
 			}
 	} else if (ordinal >= dir[4] && ordinal - dir[4] < dir[5])
 		r = fun[ordinal - dir[4]];
-	if (!r)
+	if (!r || r >= m->tam)
 		return 0;
-	if (r >= ed && r < ed + et) {
-		/* reenviada: «OTRA.Funcion» */
+	if (r >= ed && r - ed < et) {
+		/* reenviada: «OTRA.Funcion». (AUDITORÍA 0.8.28) Como mucho 8 seguidas:
+		 * una que se reenvía a sí misma (o en círculo) se llamaba sin fin */
+		static int reenvios;
 		char d[48], *p;
 		Modulo *o;
 		int f;
-		copia_n(d, (const char *)(m->base + r), sizeof d);
+		void *x;
+		if (reenvios >= 8)
+			return 0;
+		copia_n(d, (const char *)(m->base + r), sizeof d < m->tam - r ? sizeof d : m->tam - r);
 		p = strchr(d, '.');
 		if (!p)
 			return 0;
 		*p++ = 0;
+		reenvios++;
 		o = mod_cargar(d, &f);
-		return o ? mod_funcion(o, p) : 0;
+		x = o ? mod_funcion(o, p) : 0;
+		reenvios--;
+		return x;
 	}
 	return (void *)(m->base + r);
 }
