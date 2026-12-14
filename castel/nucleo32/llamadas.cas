@@ -693,6 +693,26 @@ módulo Llamadas
         devolver llamada(43, cuál, nat32(dirección(i)), 0) = 1
     fin
 
+    ; (AUDITORÍA 0.8.28, barrido de clase) la letra de la unidad del SISTEMA
+    ; ('C'...), la de la ficha con del_sistema = 1 (la 43). OJO: unidad(0) (la
+    ; 42) da la de TRABAJO, que con un doble clic desde una memoria USB es la
+    ; memoria: para los archivos y los programas del sistema, esta. Sin unidad
+    ; del sistema (no debería pasar), '?': no se abre nada. (En C, lo mismo:
+    ; hispac/letra_sistema.h)
+    público función letra_del_sistema(): nat32
+        variable u: Info_unidad
+        variable i: nat32
+        i := 0
+        mientras i < 32 y info_unidad(i, u) hacer
+            si u.del_sistema = 1 y u.letra <> 0 entonces
+                si u.letra >= 'a' y u.letra <= 'z' entonces devolver nat32(u.letra) - 32 fin
+                devolver nat32(u.letra)
+            fin
+            i := i + 1
+        fin
+        devolver '?'
+    fin
+
     ; la carpeta de trabajo, a «destino» (donde caben «cabe» octetos): «\» o
     ; «\UNA\OTRA». Da su largo.
     público función carpeta_actual(destino: puntero a byte, cabe: nat32): nat32

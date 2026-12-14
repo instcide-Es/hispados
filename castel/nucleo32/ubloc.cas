@@ -4028,8 +4028,7 @@ módulo UBloc
             args[n] := 0
         fin
         p := saltar_espacios(args)
-        letra_sistema := unidad(0)
-        si es_error(letra_sistema) entonces letra_sistema := 'C' fin
+        letra_sistema := letra_del_sistema()          ; (AUDITORÍA 0.8.28, barrido de clase) la 43, no la unidad de trabajo
         prepara_ini(letra_sistema)
         carga_lenguajes()
         ; sin ventana: las pruebas

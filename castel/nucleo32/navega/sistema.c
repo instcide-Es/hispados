@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "pentium.h"
+#include "../hispac/letra_sistema.h"    /* (AUDITORÍA 0.8.28) la letra del sistema, la 43 */
 
 typedef uint32_t u32;
 typedef uint16_t u16;
@@ -93,10 +94,10 @@ void WINAPI ExitProcess(u32 c)
 	for (;;) ;
 }
 char pent_carpeta[260];
+/* (AUDITORÍA 0.8.28, N2) la del SISTEMA (la 43), no la de trabajo (la 42) */
 static char unidad_sistema(void)
 {
-	u32 u = sc(SC_UNIDAD, 0, 0, 0);
-	return u >= 'A' && u <= 'Z' ? (char)u : u >= 'a' && u <= 'z' ? (char)(u - 32) : 'C';
+	return hl_letra_sistema();
 }
 static int existe(const char *n)
 {
@@ -117,9 +118,13 @@ static void busca_carpeta(void)
 		return;
 	for (k = 0; sitios[k]; k++) {
 		u32 i;
+		/* (AUDITORÍA 0.8.28) con la letra del sistema (sin ella, se miraba en
+		 * la unidad de trabajo) */
+		n[0] = unidad_sistema();
+		n[1] = ':';
 		for (i = 0; sitios[k][i]; i++)
-			n[i] = sitios[k][i];
-		memcpy(n + i, "\\NAVEGA.BIN", 12);
+			n[2 + i] = sitios[k][i];
+		memcpy(n + 2 + i, "\\NAVEGA.BIN", 12);
 		if (existe(n))
 			break;
 	}

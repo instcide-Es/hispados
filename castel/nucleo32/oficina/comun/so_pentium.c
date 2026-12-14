@@ -10,6 +10,7 @@
 #include <string.h>
 #include "so.h"
 #include "texto.h"
+#include "../../hispac/letra_sistema.h"    /* (AUDITORÍA 0.8.28) la letra del sistema, la 43 */
 
 #define ES_ERROR(r) ((u32)(r) >= 0xFFFFFFF0u)
 
@@ -585,11 +586,10 @@ int so_nombres_largos(void)
 	return 1;
 }
 
+/* (AUDITORÍA 0.8.28, O1) la del SISTEMA (la 43), no la de trabajo (la 42) */
 char so_unidad_sistema(void)
 {
-	u32 l = llamada(42, 0, 0, 0);
-
-	return ES_ERROR(l) || l < 'A' || l > 'Z' ? 'C' : (char)l;
+	return hl_letra_sistema();
 }
 
 /* (USUARIOS) la 200, 0 (¿hay cuentas?) y la 200, 4 («\USUARIOS\ANA», en la

@@ -11,6 +11,7 @@
 #include "mime.h"
 #include "pentium.h"
 #include "lienzo.h"
+#include "../hispac/letra_sistema.h"    /* (AUDITORÍA 0.8.28) la letra del sistema, la 43 */
 
 #define RUTA 260
 
@@ -203,17 +204,12 @@ int so_carpeta(const char *ruta, int (*f)(void *u, const char *nombre, u32 tam, 
 	return 0;
 }
 
-/* la unidad del sistema (la de trabajo al empezar: la de \HISPA) */
+/* la unidad del sistema. (AUDITORÍA 0.8.28, C1-C4) La de la 43, no la de
+ * trabajo (la 42): con un .EML abierto desde un USB, Correo lanzaba el
+ * ESCUDO.BIN del USB y leía y escribía allí sus cuentas y contraseñas */
 static char unidad_sis(void)
 {
-	static char u;
-
-	if (!u) {
-		u32 l = sc(SC_UNIDAD, 0, 0, 0);
-
-		u = (char)(l >= 'a' && l <= 'z' ? l - 32 : l >= 'A' && l <= 'Z' ? l : 'C');
-	}
-	return u;
+	return hl_letra_sistema();
 }
 
 static int hay_usuarios(void)
@@ -236,6 +232,14 @@ int so_carpeta_datos(char *d, int cabe)
 			while (r > 3 && t[r - 1] == '\\')
 				t[--r] = 0;
 			de437(t, u, sizeof u);
+			/* (AUDITORÍA 0.8.28, C3) «\USUARIOS\ANA» viene sin letra: es de
+			 * la unidad del sistema (sin ella, iba a la de trabajo: un USB) */
+			if (u[0] == '\\') {
+				char v[RUTA];
+
+				snprintf(v, sizeof v, "%c:%s", unidad_sis(), u);
+				snprintf(u, sizeof u, "%s", v);
+			}
 			/* (AUDITORÍA P6) en AJUSTES\CORREO: solo lo abren su dueño Y
 			 * Correo (el núcleo: DE_USUARIO_SELLADA). Lo de antes
 			 * (\USUARIOS\<c>\CORREO, que abría cualquier programa
@@ -282,6 +286,12 @@ int so_carpeta_documentos(char *d, int cabe)
 			while (r > 3 && t[r - 1] == '\\')
 				t[--r] = 0;
 			de437(t, u, sizeof u);
+			if (u[0] == '\\') {		/* (AUDITORÍA 0.8.28) con la letra del sistema */
+				char v[RUTA];
+
+				snprintf(v, sizeof v, "%c:%s", unidad_sis(), u);
+				snprintf(u, sizeof u, "%s", v);
+			}
 			snprintf(d, (size_t)cabe, "%s\\DOCUMENT", u);
 			if (so_existe(d, &c) && c)
 				return 0;

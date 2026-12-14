@@ -7,6 +7,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include <stdarg.h>
 #include "pentium.h"
+#include "../hispac/letra_sistema.h"    /* (AUDITORÍA 0.8.28) la letra del sistema, la 43 */
 
 /* ------------------------------------------------------------ biblioteca */
 void *memcpy(void *d, const void *o, size_t n)
@@ -515,10 +516,12 @@ u32 hora_ahora(void)
 	u32 h = sc(SC_DATO, DATO_FECHA, 0, 0) & 0xFFFF;
 	return (h >> 11) * 100 + ((h >> 5) & 63);
 }
+/* (AUDITORÍA 0.8.28, E1) la del SISTEMA (la 43), no la de trabajo (la 42):
+ * abierto desde un USB, el Escudo tomaba de él firmas, ajustes y cuarentena
+ * y daba por limpio lo que analizaba */
 int unidad_sistema(void)
 {
-	u32 u = sc(SC_UNIDAD, 0, 0, 0);
-	return u >= 'A' && u <= 'Z' ? (int)u : u >= 'a' && u <= 'z' ? (int)(u - 32) : 'C';
+	return hl_letra_sistema();
 }
 int info_unidad(u32 n, struct info_unidad *u) { return sc(SC_INFO_UNIDAD, n, (u32)u, 0) == 1; }
 u32 cambios_unidades(void) { return sc(SC_CAMBIOS_UNIDADES, 0, 0, 0); }

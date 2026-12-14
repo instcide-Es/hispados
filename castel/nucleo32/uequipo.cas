@@ -3056,12 +3056,20 @@ módulo UEquipo
     fin
 
     ; los programas que dejan los paquetes (los .MNU de \HISPA\MENU o \MENU)
-    función programas_de_paquetes(carpeta: puntero a byte)
+    ; (AUDITORÍA 0.8.28, X1) de la unidad del SISTEMA: sin letra se leían los
+    ; de la unidad que se mira (los .MNU de un USB llenaban «Abrir con...» y,
+    ; con «siempre», quedaban en el ASOCIA.TXT del sistema)
+    función programas_de_paquetes(sin_letra: puntero a byte)
         variable m, mm, n: nat32
         variable e: Entrada
         variable r: arreglo [MAX_RUTA] de byte
+        variable carpeta: arreglo [32] de byte
         variable t: arreglo [600] de byte
         variable nombre, prog: arreglo [80] de byte
+        carpeta[0] := byte(letra_del_sistema())
+        carpeta[1] := ':'
+        carpeta[2] := 0
+        concatenar(carpeta, sin_letra)
         m := abrir(carpeta)
         si es_error(m) entonces devolver fin
         mientras entrada(m, e) hacer
@@ -3772,8 +3780,7 @@ módulo UEquipo
         variable nombre_: arreglo [12] de byte
         variable i, j, l: nat32
         variable c: byte
-        l := unidad(0)
-        si es_error(l) entonces l := 'C' fin
+        l := letra_del_sistema()                 ; (AUDITORÍA 0.8.28, barrido de clase) la carpeta de la cuenta es de la unidad del sistema
         u[0] := 0
         j := mi_carpeta_de_trabajo(u, 64)
         si no es_error(j) y j > 10 y j < 64 y u[0] = '\\' entonces

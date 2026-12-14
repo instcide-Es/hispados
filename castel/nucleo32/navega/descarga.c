@@ -21,6 +21,7 @@
 #include "desktop/download.h"
 
 #include "pentium.h"
+#include "../hispac/letra_sistema.h"    /* (AUDITORÍA 0.8.28) la letra del sistema, la 43 */
 #include "frontal.h"
 
 int __attribute__((stdcall)) CreateDirectoryA(const char *, void *);
@@ -152,22 +153,32 @@ static void d_error(struct gui_download_window *d, const char *m)
   frontal_aviso_estado(t);
   pent_serie("navega: descarga: error %s", m ? m : "");
 }
-/* (ESCUDO) lo descargado, al antivirus si está (ESCUDO.BIN /DESCARGA: solo
- * dice algo si encuentra un virus; docs/PENTIUM.md, «Escudo») */
-static void a_escudo(const char *ruta)
+/* (ESCUDO) lo descargado, al antivirus (ESCUDO.BIN /DESCARGA: solo dice
+ * algo si encuentra un virus; docs/PENTIUM.md, «Escudo»).
+ * (AUDITORÍA 0.8.28, N1) SIEMPRE el Escudo del SISTEMA: antes se buscaba en
+ * la unidad de la carpeta de descargas (una memoria USB podía traer su
+ * propio ESCUDO.BIN, y se ejecutaba); y si no está o no se puede lanzar, se
+ * dice (antes la descarga quedaba sin analizar en silencio). 1 si se le ha
+ * dado; 0 si no */
+static int a_escudo(const char *ruta)
 {
   static const char *const sitios[] = { "\\HISPA\\ESCUDO.BIN", "\\ESCUDO.BIN" };
   char p[40], a[320];
   int k;
   for (k = 0; k < 2; k++) {
-    snprintf(p, sizeof p, "%c:%s", ruta[0], sitios[k]);
+    snprintf(p, sizeof p, "%c:%s", hl_letra_sistema(), sitios[k]);
     if (GetFileAttributesA(p) != 0xFFFFFFFFu) {
       snprintf(a, sizeof a, "/DESCARGA %s", ruta);
-      if (!ES_ERROR(sc(SC_LANZAR_SUELTO, (uint32_t)p, (uint32_t)a, 0)))
+      if (!ES_ERROR(sc(SC_LANZAR_SUELTO, (uint32_t)p, (uint32_t)a, 0))) {
         pent_serie("navega: descarga: a Escudo (%s)", p);
-      return;
+        return 1;
+      }
+      pent_serie("navega: descarga: Escudo (%s) no se ha podido lanzar: sin analizar", p);
+      return 0;
     }
   }
+  pent_serie("navega: descarga: sin Escudo en el sistema: sin analizar");
+  return 0;
 }
 
 static void d_hecha(struct gui_download_window *d)
@@ -176,10 +187,12 @@ static void d_hecha(struct gui_download_window *d)
   if (d->f) {
     fclose(d->f);
     kb(a, sizeof a, d->hecho);
-    snprintf(t, sizeof t, "Descargado: %s (%s)", d->ruta, a);
-    frontal_aviso_estado(t);
     pent_serie("navega: descarga: hecha %s, %u octetos", d->ruta, (unsigned)d->hecho);
-    a_escudo(d->ruta);                                  /* (ESCUDO) */
+    if (a_escudo(d->ruta))                              /* (ESCUDO) */
+      snprintf(t, sizeof t, "Descargado: %s (%s)", d->ruta, a);
+    else
+      snprintf(t, sizeof t, "Descargado: %s (%s), SIN ANALIZAR: falta Escudo, el antivirus (Programas y actualizaciones)", d->ruta, a);
+    frontal_aviso_estado(t);
   }
   free(d);
 }
