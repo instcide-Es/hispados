@@ -412,6 +412,11 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	tcab = *(u32 *)(cab + pe + 24 + 60);
 	if (pe + 24 + topc + nsec * 40 > sizeof cab)
 		goto no_pe;
+	/* (AUDITORÍA rel-0828, C1) las cabeceras de un archivo AJENO, acotadas:
+	 * el opcional con sus directorios hasta el de reubicaciones (el 5), una
+	 * imagen de 4 K a 1 G, y la entrada dentro de ella */
+	if (topc < 96 + 6 * 8 || tam < 0x1000 || tam > 0x40000000u || *(u32 *)(cab + pe + 24 + 16) >= tam)
+		goto no_pe;
 	base = v_reservar(ib, tam, 1);
 	if (!base) {
 		/* donde quepa, si se puede reubicar */
@@ -441,8 +446,12 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 		u32 va = *(u32 *)(s + 12), traw = *(u32 *)(s + 16), praw = *(u32 *)(s + 20), vt = *(u32 *)(s + 8);
 		if (vt && traw > vt)
 			traw = vt;
-		if (va + traw > tam)
-			traw = va < tam ? tam - va : 0;
+		/* (AUDITORÍA rel-0828, C1) sin que «va + traw» dé la vuelta: con
+		 * VirtualAddress 0xFFFFFFF0 se escribía delante de la imagen */
+		if (va >= tam)
+			traw = 0;
+		else if (traw > tam - va)
+			traw = tam - va;
 		if (traw && !leer_en(f, praw, (void *)(base + va), traw))
 			goto mal;
 	}
@@ -455,16 +464,22 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	mo->es_exe = es_exe;
 	mo->refs = 1;
 	mo->solo_ver = solo_ver;
-	/* (la cabecera, de la copia de arriba: la de la memoria la pone el archivo
-	 * y podría decir otra cosa) */
-	pe = base + *(u32 *)(cab + 0x3C);
-	/* (0.8.28) una que se carga solo para mirarla no tiene entrada: ni
-	 * DllMain ni, si es un .EXE, su punto de entrada */
-	mo->entrada = !solo_ver && *(u32 *)(pe + 24 + 16) ? base + *(u32 *)(pe + 24 + 16) : 0;
+	/* (AUDITORÍA rel-0828, C3) la entrada, los recursos y las reubicaciones,
+	 * de la copia de la cabecera (cab): la de la memoria la puede haber
+	 * pisado una sección (con VirtualAddress 0) y decir otra cosa */
+	{
+		u8 *pc = cab + pe;
+		/* (0.8.28) una que se carga solo para mirarla no tiene entrada: ni
+		 * DllMain ni, si es un .EXE, su punto de entrada. (AUDITORÍA rel-0828,
+		 * C4) Un .EXE cargado con LoadLibrary (sin la marca de DLL, 0x2000)
+		 * tampoco: su entrada no es una DllMain (programas viejos cargan así
+		 * otro .EXE para sus iconos) */
+		mo->entrada = !solo_ver && *(u32 *)(pc + 24 + 16) && (es_exe || (*(u16 *)(pc + 22) & 0x2000)) ? base + *(u32 *)(pc + 24 + 16) : 0;
+		pe = base + *(u32 *)(cab + 0x3C);
 	/* (AUDITORÍA 0.8.26, [2]) los recursos, dentro de la imagen: lo que la
 	 * cabecera diga de más se recorta (los de repack.c miden con rsrc_tam) */
 	{
-		u32 rva = *(u32 *)(pe + 24 + 96 + 2 * 8), rt = *(u32 *)(pe + 24 + 96 + 2 * 8 + 4);
+		u32 rva = *(u32 *)(pc + 24 + 96 + 2 * 8), rt = *(u32 *)(pc + 24 + 96 + 2 * 8 + 4);
 		if (rva && rva < tam) {
 			mo->rsrc = base + rva;
 			mo->rsrc_tam = rt < tam - rva ? rt : tam - rva;
@@ -473,19 +488,25 @@ static Modulo *cargar_pe(const char *nombre, const char *base_nombre, int es_exe
 	/* los reubicados (como datos, no: nadie va a ejecutar nada de ahí) */
 	delta = base - ib;
 	if (delta && solo_ver != 2) {
-		u32 rel = *(u32 *)(pe + 24 + 96 + 5 * 8), rt = *(u32 *)(pe + 24 + 96 + 5 * 8 + 4), o = 0;
+		u32 rel = *(u32 *)(pc + 24 + 96 + 5 * 8), rt = *(u32 *)(pc + 24 + 96 + 5 * 8 + 4), o = 0;
 		*(u32 *)(pe + 24 + 28) = base;
+		/* (AUDITORÍA rel-0828, C2) todo dentro de la imagen: la tabla
+		 * (rel + rt, sin dar la vuelta), cada bloque dentro de la tabla y
+		 * cada sitio que se cambia (pg + desplazamiento + 4) dentro de tam */
+		if (rel >= tam || rt > tam - rel)
+			rel = 0;
 		while (rel && o + 8 <= rt) {
 			u32 pg = *(u32 *)(base + rel + o), n = *(u32 *)(base + rel + o + 4), j;
-			if (n < 8)
+			if (n < 8 || n > rt - o)
 				break;
-			for (j = 8; j < n; j += 2) {
+			for (j = 8; j + 2 <= n; j += 2) {
 				u16 e = *(u16 *)(base + rel + o + j);
-				if ((e >> 12) == 3)
+				if ((e >> 12) == 3 && pg < tam && (e & 0xFFF) + 4 <= tam - pg)
 					*(u32 *)(base + pg + (e & 0xFFF)) += delta;
 			}
 			o += n;
 		}
+	}
 	}
 	mo->sig = modulos;
 	modulos = mo;
@@ -526,6 +547,21 @@ mal:
 	return 0;
 }
 
+/* (AUDITORÍA rel-0828, C1) ¿caben n octetos en la RVA r de la imagen? ¿y un
+ * texto acabado en 0? (las cabeceras de un archivo ajeno, acotadas) */
+void error_carga(const char *);
+static int en_imagen(Modulo *m, u32 r, u32 n) { return r < m->tam && n <= m->tam - r; }
+static int texto_en_imagen(Modulo *m, u32 r)
+{
+	const char *t = (const char *)(m->base + r);
+	u32 k;
+	if (r >= m->tam)
+		return 0;
+	for (k = 0; k < m->tam - r; k++)
+		if (!t[k])
+			return 1;
+	return 0;
+}
 static int importar(Modulo *m, u32 *fl)
 {
 	u32 pe = m->base + *(u32 *)(m->base + 0x3C);
@@ -533,12 +569,17 @@ static int importar(Modulo *m, u32 *fl)
 	(void)fl;
 	if (!id)
 		return 1;
-	for (d = m->base + id; *(u32 *)(d + 12); d += 20) {
+	for (d = m->base + id; en_imagen(m, d - m->base, 20) && *(u32 *)(d + 12); d += 20) {
 		const char *dll = (const char *)(m->base + *(u32 *)(d + 12));
 		u32 *ilt = (u32 *)(m->base + (*(u32 *)d ? *(u32 *)d : *(u32 *)(d + 16)));
 		u32 *iat = (u32 *)(m->base + *(u32 *)(d + 16));
 		int f = 0;
-		Modulo *o = mod_cargar(dll, &f);
+		Modulo *o;
+		if (!texto_en_imagen(m, *(u32 *)(d + 12)) || !en_imagen(m, (u32)ilt - m->base, 4) || !en_imagen(m, (u32)iat - m->base, 4)) {
+			error_carga("Las importaciones de este programa están mal hechas (se salen de su imagen).");
+			return 0;
+		}
+		o = mod_cargar(dll, &f);
 		if (o) {
 			/* ([6]) apuntada: se suelta con ella */
 			Modulo **nd = m_pedir((m->ndeps + 1) * sizeof *nd);
@@ -561,7 +602,7 @@ static int importar(Modulo *m, u32 *fl)
 			error_carga(t);
 			return 0;
 		}
-		for (; *ilt; ilt++, iat++) {
+		for (; en_imagen(m, (u32)ilt - m->base, 4) && en_imagen(m, (u32)iat - m->base, 4) && *ilt; ilt++, iat++) {
 			void *p;
 			const char *fn;
 			char num[12];
@@ -570,6 +611,8 @@ static int importar(Modulo *m, u32 *fl)
 				fmt(num, sizeof num, "#%u", *ilt & 0xFFFF);
 				fn = num;
 			} else {
+				if (*ilt > 0xFFFFFFFDu || !texto_en_imagen(m, *ilt + 2))
+					break;
 				fn = (const char *)(m->base + *ilt + 2);
 				p = mod_funcion(o, fn);
 			}
