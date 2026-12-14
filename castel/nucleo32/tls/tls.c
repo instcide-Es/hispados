@@ -1211,6 +1211,11 @@ static void conectar(struct pedido *p, const u8 *datos)
 
 	br_ssl_client_zero(&c->cc);
 	br_ssl_engine_set_versions(&c->cc.eng, BR_TLS12, BR_TLS12);
+	/* (AUDITORÍA 0.8.28, T1) sin renegociar: a un HelloRequest del servidor se
+	 * contesta con el aviso «no_renegotiation» y se sigue con las claves de
+	 * siempre (con la renegociación a medias no había por dónde enviar, y enviar()
+	 * giraba sin fin, con todo el servicio parado) */
+	br_ssl_engine_add_flags(&c->cc.eng, BR_OPT_NO_RENEGOTIATION);
 	br_ssl_engine_set_suites(&c->cc.eng, suites, sizeof suites / sizeof suites[0]);
 	br_ssl_engine_set_default_rsavrfy(&c->cc.eng);
 	br_ssl_engine_set_default_ecdsa(&c->cc.eng);
@@ -1261,13 +1266,14 @@ static void enviar(struct pedido *p, const u8 *datos)
 {
 	struct conex *c = de(p->cab[1], p->tarea);
 	br_ssl_engine_context *e;
-	u32 hecho = 0, n = p->largo;
+	u32 hecho = 0, n = p->largo, limite;
 
 	if (!c || !c->hecho) {
 		contesta(p->hueco, p->serie, NO_CONEXION, 0, 0, 0, 0, 0);
 		return;
 	}
 	e = &c->cc.eng;
+	limite = tics() + 15 * hz;
 	while (hecho < n) {
 		unsigned st;
 		size_t q;
@@ -1286,7 +1292,20 @@ static void enviar(struct pedido *p, const u8 *datos)
 			memcpy(b, datos + hecho, q);
 			br_ssl_engine_sendapp_ack(e, q);
 			hecho += q;
+			continue;
 		}
+		/* (AUDITORÍA 0.8.28, T1) no hay por dónde enviar: el motor espera algo
+		 * del servidor. Se lee de la red (un tic cada vez) y, si en 15 s no se
+		 * puede enviar, la conexión se da por rota: nunca se gira sin plazo
+		 * (el servicio es uno para todos los programas) */
+		if (tics() - limite < 0x80000000u) {
+			apunta("%s: el servidor no deja enviar en 15 s: se da la conexión por rota", c->servidor);
+			c->fin_tcp = 1;
+			c->error_red = TIEMPO;
+			contesta(p->hueco, p->serie, TIEMPO, 0, 0, 0, 0, 0);
+			return;
+		}
+		bombea(c, 1);
 	}
 	br_ssl_engine_flush(e, 0);
 	bombea(c, -1);

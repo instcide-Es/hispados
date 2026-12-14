@@ -5440,6 +5440,20 @@ lo que baja `curl`.
 son el paquete **`tls`** de `tools/hpq.py` (necesita `base` y `red`), con los
 demás del sistema en el catálogo firmado de `actualiza.sh`.
 
+**Sin renegociar, y enviar con plazo** (*14/12/2026, 0.8.28, tls 0.8.28*;
+auditoría de Claude 1, T1). `TLS.BIN` es uno para todos los programas: si un
+servidor pedía renegociar (un HelloRequest) y luego se callaba, BearSSL
+empezaba el apretón de manos nuevo, ya no había por dónde enviar y `enviar()`
+giraba sin leer de la red, para siempre: el sistema entero sin HTTPS hasta
+reiniciar. Ahora el motor lleva `BR_OPT_NO_RENEGOTIATION` (a un HelloRequest
+se contesta con el aviso `no_renegotiation` y se sigue con las claves de
+siempre) y `enviar()`, si no hay sitio para enviar, lee de la red y, a los 15 s,
+da esa conexión por rota (`TIEMPO`). La prueba (parte `tls`):
+`nucleo32/tls/servidor_reneg.c` (OpenSSL del anfitrión) pide renegociar delante
+de la primera respuesta y se calla; `HTTPS` con dos direcciones de ese servidor:
+el segundo pedido se da por perdido, va por una conexión nueva, y el servicio
+sigue contestando (`HTTPS /ESTADO` y una descarga de otro servidor).
+
 ### Lo que falta
 
 Reensamblar lo que llega desordenado y la retransmisión rápida (escuchar en un

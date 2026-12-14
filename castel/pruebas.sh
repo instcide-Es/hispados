@@ -4351,6 +4351,28 @@ if curl -s -m 10 -o $R/clic.htm https://clicgest.es/ && curl -s -m 10 -o $R/hisp
     ok "(con internet) lo bajado de https://clicgest.es/ y https://hispados.es/ es igual octeto a octeto que lo que baja curl ($(stat -c %s $R/x.htm) y $(stat -c %s $R/y.htm) octetos)"
   else ko "(con internet) lo bajado de clicgest.es o hispados.es no es igual que con curl"; fi
 else echo "  (esta máquina no llega a https://clicgest.es/: no se prueba contra internet)"; fi
+# (AUDITORÍA 0.8.28, T1) un servidor que pide RENEGOCIAR (HelloRequest, delante de la
+# respuesta) y se calla (nucleo32/tls/servidor_reneg.c, con el OpenSSL de aquí): el
+# pedido siguiente por esa conexión dejaba a TLS.BIN girando en enviar() para siempre,
+# y sin HTTPS a todo el sistema. Ahora no se renegocia (BR_OPT_NO_RENEGOTIATION) y
+# enviar() tiene plazo: el segundo pedido se queda sin respuesta (el servidor está
+# callado), se da por perdido y se pide otra vez por una conexión nueva; y el
+# servicio sigue contestando a todos
+if gcc -O2 -o $R/reneg $AQUI/nucleo32/tls/servidor_reneg.c -lssl -lcrypto > $R/reneg.txt 2>&1; then
+  setsid $R/reneg $R/srv/bueno.pem $R/srv/bueno.key $R/reneg.puertos 2> $R/reneg.err &
+  RPID=$!
+  for _ in $(seq 50); do [ -s $R/reneg.puertos ] && break; sleep 0.1; done
+  RN=https://10.0.2.2:$(grep "^reneg=" $R/reneg.puertos | cut -d= -f2)
+  DISCO=$R/d.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ":pausa 2" \
+    "https $RN/uno $RN/dos" ":hasta 150 1 ^== $RN/dos: " "https /estado" ":pausa 3" "descargar $B/ultima.txt -" ":pausa 4" > $R/rn.sal 2>&1
+  kill -- -$RPID 2> /dev/null; wait $RPID 2> /dev/null
+  tr -d '\r' < $R/rn.sal > $R/rn.txt
+  S=$R/rn.txt
+  if grep -q "^reneg: pedido renegociar (HelloRequest)" $R/reneg.err; then
+    mira "(T1) el servidor pide renegociar y se calla: TLS.BIN no renegocia, el segundo pedido se da por perdido y va por una conexión nueva, y el servicio sigue para todos" \
+      "^== $RN/uno: 200, 18 octetos" "^respuesta primera$" "^== $RN/dos: 200, 18 octetos" "^  Servicio  . . . . . . : TLS.BIN (BearSSL 0.6), TLS 1.2$" "^version=0.8$"
+  else ko "(T1) el servidor de la renegociación no ha llegado a pedirla: $(head -c 300 $R/reneg.err)"; fi
+else ko "(T1) no se hace nucleo32/tls/servidor_reneg.c (gcc con -lssl): $(tail -n 2 $R/reneg.txt)"; fi
 else ko "no se pueden poner en marcha los servidores HTTPS de prueba o hacer el disco: $(tail -n 1 $R/srv.txt) $(tail -n 1 $R/disco.txt)"; fi
 kill $SPID 2> /dev/null; wait $SPID 2> /dev/null
 else

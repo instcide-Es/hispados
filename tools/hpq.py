@@ -639,7 +639,8 @@ SISTEMA = [
     # (0.8.19) 0.8.11: TLS.BIN cambia de verdad (la biblioteca de los programas)
     # (0.8.22) 0.8.12: HTTPS.BIN cambia de verdad (la biblioteca de la red, redes.cas: detalle_red)
     # (0.8.23) 0.8.13: las autoridades de más, de \HISPA\RAICES y \RAICES de la unidad del sistema (seg-0822)
-    ('tls', '0.8.13', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    # (0.8.28) 0.8.28: (AUDITORÍA 0.8.28 de Claude 1, T1) TLS.BIN no renegocia (BR_OPT_NO_RENEGOTIATION) y enviar() tiene plazo
+    ('tls', '0.8.28', 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
