@@ -1770,6 +1770,14 @@ void mod_io_sin_pedir(int i)
 	ev(0x31, o, 6);
 }
 
+/* (AUDITORÍA 0.8.29, AP2-7) un suceso con menos octetos de los que lleva (0) */
+void mod_suceso_corto(int code)
+{
+	u8 o[1] = { 0 };
+
+	ev(code, o, 0);
+}
+
 void mod_clave_sin_pedir(int i)
 {
 	u8 p[23];

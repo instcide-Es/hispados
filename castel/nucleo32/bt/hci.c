@@ -669,7 +669,7 @@ static void suceso(const u8 *s, int n)
 		saca_cola();
 		break;
 	case EV_NUM_COMP_PKTS:
-		for (i = 0; i < p[0] && 1 + i * 4 + 4 <= l; i++)
+		for (i = 0; l >= 1 && i < p[0] && 1 + i * 4 + 4 <= l; i++)
 			bt.acl_libres += le16(p + 1 + i * 4 + 2);
 		if (bt.acl_libres > bt.acl_max)
 			bt.acl_libres = bt.acl_max;
@@ -678,13 +678,13 @@ static void suceso(const u8 *s, int n)
 		bt_log("El adaptador dice que ha tenido un fallo de hardware (%02X)\n", l ? p[0] : 0);
 		break;
 	case EV_INQUIRY_RESULT:
-		for (i = 0; i < p[0] && 1 + i * 14 + 14 <= l; i++) {
+		for (i = 0; l >= 1 && i < p[0] && 1 + i * 14 + 14 <= l; i++) {
 			const u8 *q = p + 1 + i * 14;
 			visto(q, q[6], le24(q + 9), le16(q + 12), 0, 0, 0);
 		}
 		break;
 	case EV_INQUIRY_RSSI:
-		for (i = 0; i < p[0] && 1 + i * 14 + 14 <= l; i++) {
+		for (i = 0; l >= 1 && i < p[0] && 1 + i * 14 + 14 <= l; i++) {
 			const u8 *q = p + 1 + i * 14;
 			visto(q, q[6], le24(q + 8), le16(q + 11), (s8)q[13], 0, 0);
 		}
@@ -823,6 +823,8 @@ static void suceso(const u8 *s, int n)
 		bt_estado_cambia();
 		break;
 	case EV_LINK_KEY_REQUEST:
+		if (l < 6)
+			break;		/* (AUDITORÍA 0.8.29, AP2-7: la dirección, entera; lo mismo en los de abajo) */
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
 		if (a && a->emparejado && !a->quiere_emparejar && clave_brdr_vale(a)) {	/* (ídem) */
@@ -833,6 +835,8 @@ static void suceso(const u8 *s, int n)
 		break;
 	case EV_PIN_REQUEST:
 		/* el emparejamiento de antes de 2.1: un teclado, el PIN tecleado en él */
+		if (l < 6)
+			break;
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
 		if (!a || !a->quiere_emparejar) {
@@ -855,6 +859,8 @@ static void suceso(const u8 *s, int n)
 		hci_manda(OP_PIN_REPLY, r, 23);
 		break;
 	case EV_IO_CAPA_REQUEST:
+		if (l < 6)
+			break;
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
 		/* (AUDITORÍA 0.8.29, AP2-6) solo si se ha pedido emparejarlo: antes valía con
@@ -882,6 +888,8 @@ static void suceso(const u8 *s, int n)
 		}
 		break;
 	case EV_USER_CONFIRM:
+		if (l < 10)
+			break;		/* (la dirección y el número) */
 		a = bt_aparato(p, 0);
 		memcpy(r, p, 6);
 		if (!a || !a->quiere_emparejar) {
@@ -899,6 +907,8 @@ static void suceso(const u8 *s, int n)
 		}
 		break;
 	case EV_USER_PASSKEY_REQ:
+		if (l < 6)
+			break;
 		memcpy(r, p, 6);
 		hci_manda(OP_USER_PASSKEY_NEG, r, 6);
 		break;

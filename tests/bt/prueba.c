@@ -759,6 +759,20 @@ static void prueba_sin_pedir_brdr(void)
 	mod_clave_sin_pedir(R_RATON);
 	HASTA(1, 0);
 	mira(r->emparejado && r->clave[0] == 0xA0, "una clave nueva del ratón emparejado (cambio de clave): se guarda, como antes");
+	/* (AUDITORÍA 0.8.29, AP2-7) sucesos más cortos de lo que deben (Link Key Request, PIN,
+	 * IO Capability, User Confirmation, User Passkey): antes se leía la dirección de lo que
+	 * quedara en el búfer y se contestaba a ella; ahora no se hace nada */
+	{
+		static const int cortos[] = { 0x17, 0x16, 0x31, 0x33, 0x34 };
+		u32 antes;
+		int k;
+		HASTA(1, 0);
+		antes = mod_ordenes;
+		for (k = 0; k < 5; k++)
+			mod_suceso_corto(cortos[k]);
+		HASTA(1, 0);
+		mira(mod_ordenes == antes, "(auditoría 0.8.29, AP2-7) sucesos sin sus octetos (17h, 16h, 31h, 33h, 34h): no se contesta nada");
+	}
 }
 
 static void prueba_ble_sin_pedir(void)
