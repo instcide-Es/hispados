@@ -313,7 +313,7 @@ ESCRIBE=1 SOLO_LECTURA=1 DISCO=$X/c.img ARRANQUE="ordenes unidad=X escritura=usb
   "compat /orden envia D:\\Juegos\\JuegoDeMentira /acepto" ":hasta 120 1 Mandado:\\|No se ha mandado:" ":pausa 1" \
   "type X:\\usuarios\\usuario\\compat\\testigo.txt" ":pausa 2" "echo fin-del-testigo" ":pausa 1" \
   "d:" ":pausa 1" "x:\\llena 9 /orden lista" ":hasta 60 1 llena: el Asistente acaba" ":pausa 1" "x:" ":pausa 1" \
-  "llena 0 /llena 1 /orden comprueba D:\\Juegos\\JuegoDeMentira" ":hasta 60 2 llena: el Asistente acaba" ":pausa 2" > $X/a.sal 2>&1
+  "llena 1 /llena 1 /orden comprueba D:\\Juegos\\JuegoDeMentira" ":hasta 60 2 llena: el Asistente acaba" ":pausa 2" > $X/a.sal 2>&1
 tr -d '\r' < $X/a.sal > $X/a.txt
 S=$X/a.txt
 mira "la memoria de arranque sin instalar (X: por USB, FAT16; C: con un sistema instalado y D: con el programa, los dos de solo lectura): se comprueba y queda en X:\\USUARIOS, sin avisos" \
@@ -328,7 +328,7 @@ mira "el núcleo: «\\COMPAT.BIN» pedido desde otra unidad (D:, como Mi equipo 
 # (0.8.29, K-M1: 12 por programa y 8 del sistema) dos LLENA.BIN: el primero coge sus 12 y el
 # segundo lo que queda hasta la reserva, y deja 1
 mira "con la tabla de archivos abiertos del sistema casi llena, el Asistente dice el motivo (antes: «No está WIN32.BIN (el paquete win32...)»)" \
-  "^llena: quedaban 12 sitios en la tabla de archivos abiertos; dejo 0$" "^llena: quedaban [0-9]* sitios en la tabla de archivos abiertos; dejo 1$" \
+  "^llena: quedaban 12 sitios en la tabla de archivos abiertos; dejo 1$" "^llena: quedaban [0-9]* sitios en la tabla de archivos abiertos; dejo 1$" \
   "^No se puede comprobar: No se puede poner en marcha WIN32.BIN: hay demasiados archivos abiertos (cierre algún programa y pruebe otra vez)\.$"
 # el sistema en memoria (M:, los módulos del cargador: «sin tocar los discos», el CD) y un disco en el que sí se escribe:
 # antes, «No se puede usar la carpeta del usuario (\USUARIOS)»; ahora, una carpeta temporal en C:, y se dice

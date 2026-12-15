@@ -8,9 +8,10 @@
 ;  con sus archivos, el Wi-Fi, el sonido...): castel/pruebas_compat.sh.
 ;  (0.8.29, K-M1) Con las cuotas, un programa no pasa de Fat.CUOTA_ABIERTOS
 ;  (12) y los RESERVA_ABIERTOS últimos son del sistema: uno solo ya no llena
-;  la tabla. «LLENA 0 /LLENA 1 /ORDEN ...»: este coge los suyos y lanza otro
-;  LLENA.BIN con el resto («1 /ORDEN ...»), que coge lo que quede hasta la
-;  reserva del sistema y lanza el Asistente
+;  la tabla. «LLENA 1 /LLENA 1 /ORDEN ...»: este coge los suyos, deja uno
+;  (lanzar es abrir el archivo del programa, y cuenta en su cuota) y lanza
+;  otro LLENA.BIN con el resto («1 /ORDEN ...»), que coge lo que quede hasta
+;  la reserva del sistema, deja uno y lanza el Asistente
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo ULlena
