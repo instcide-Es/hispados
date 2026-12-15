@@ -1352,11 +1352,30 @@ pick_frame:
         test bx, bx
         jz .auto
         and bx, 0xFC00
+        ; lo manda el usuario, pero tienen que ser 64 KB de memoria superior
+        ; libre (pgmap = 1, tras scan_upper; I= la fuerza) y no pasar de
+        ; EFFF: con F000 o la ROM de vídeo, build_pt0 llevaba esas páginas a
+        ; RAM y las ponía a cero (adiós a la BIOS: cuelgue al arrancar), y con
+        ; A000 tapaba la VGA. Si no, se dice y se elige solo.
         cmp bx, 0xA000
-        jb .auto
-        cmp bx, 0xF000
-        ja .auto
-        jmp .take                   ; lo manda el usuario
+        jb .malfr
+        cmp bx, 0xE000
+        ja .malfr
+        mov si, bx
+        shr si, 8
+        mov cx, 16
+.uf:
+        cmp byte [pgmap+si-0xA0], 1
+        jne .malfr
+        inc si
+        loop .uf
+        jmp .take
+.malfr:
+        push dx
+        mov dx, msg_badfr
+        mov ah, 9
+        int 0x21
+        pop dx
 .auto:
         ; [MEM-JUEGOS] de los sitios posibles, el que deja el mayor bloque
         ; de memoria superior seguido (y, si empatan, el segundo mayor; y si
@@ -1762,6 +1781,7 @@ a20_test:
 msg_pm      db "HSPEMM: el procesador ya está en modo protegido; no se instala.", 13, 10, "$"
 msg_uefi    db "HSPEMM: equipo UEFI (HispaBIOS): todavía no se puede usar el modo V86;", 13, 10
             db "        no se instala (sin memoria expandida EMS).", 13, 10, "$"
+msg_badfr   db "HSPEMM: FRAME= no son 64 KB de memoria superior libre (A000-EFFF); el marco se elige solo.", 13, 10, "$"
 msg_noxms   db "HSPEMM: falta el gestor XMS (cargue antes HSPXMS.SYS); no se instala.", 13, 10, "$"
 msg_nomem   db "HSPEMM: no hay memoria convencional para arrancar; no se instala.", 13, 10, "$"
 msg_noext   db "HSPEMM: no hay memoria extendida libre; no se instala.", 13, 10, "$"
