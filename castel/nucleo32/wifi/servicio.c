@@ -1779,18 +1779,48 @@ struct entrada_fat {
 /* (0.8.29, S1 de Claude 1) «\FIRMWARE» y «\HISPA\FIRMWARE», con la letra de
  * la unidad del sistema (pon_letra_fw): sin letra eran los de la de trabajo */
 static char fw_raiz[16] = "\\FIRMWARE", fw_hispa[24] = "\\HISPA\\FIRMWARE";
-static const char *carpetas_todas[] = { "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+/* (0.8.29, al integrar) las listas se hacen en pon_letra_fw sin repetidas:
+ * con el sistema en C: (lo de casi siempre), «\FIRMWARE» ya es C:\FIRMWARE y
+ * se buscaba (y se decía en el aviso) dos veces; con el sistema en X: (la
+ * memoria de arranque sin instalar), lo mismo con X:\FIRMWARE */
+static const char *carpetas_todas[6] = { "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
 /* (auditoría 02/12/2026; como SB-4/F23 de Hispa-64) con cuentas de usuario,
  * solo las carpetas del sistema: el firmware lo lee y lo analiza este
  * servicio, con DMA (la Intel), y X:\FIRMWARE, \FIRMWARE y C:\FIRMWARE los
  * puede escribir cualquiera (o venir en una memoria USB) */
-static const char *carpetas_sistema[] = { fw_hispa, "C:\\HISPA\\FIRMWARE", NULL };
+static const char *carpetas_sistema[3] = { fw_hispa, "C:\\HISPA\\FIRMWARE", NULL };
 static const char *const *carpetas_fw = carpetas_todas;
+
+/* d := las de «todas» (hasta su NULL), sin las que ya estén antes (sin
+ * mirar mayúsculas: «c:\FIRMWARE» y «C:\FIRMWARE» son la misma). d cabe
+ * siempre: tiene sitio para todas */
+static int misma_carpeta(const char *a, const char *b)
+{
+	for (; *a && *b; a++, b++)
+		if ((*a >= 'a' && *a <= 'z' ? *a - 32 : *a) != (*b >= 'a' && *b <= 'z' ? *b - 32 : *b))
+			return 0;
+	return *a == *b;
+}
+
+static void sin_repetidas(const char **d, const char *const *todas)
+{
+	int i, j, n = 0;
+
+	for (i = 0; todas[i]; i++) {
+		for (j = 0; j < n && !misma_carpeta(d[j], todas[i]); j++)
+			;
+		if (j == n)
+			d[n++] = todas[i];
+	}
+	d[n] = NULL;
+}
 
 static void pon_letra_fw(void)
 {
 	snprintf(fw_raiz, sizeof fw_raiz, "%c:\\FIRMWARE", hl_letra_sistema());
 	snprintf(fw_hispa, sizeof fw_hispa, "%c:\\HISPA\\FIRMWARE", hl_letra_sistema());
+	sin_repetidas(carpetas_todas, (const char *[]){ "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL });
+	sin_repetidas(carpetas_sistema, (const char *[]){ fw_hispa, "C:\\HISPA\\FIRMWARE", NULL });
 }
 
 /* (auditoría 03/12/2026) ¿hay (o hubo) cuentas? Se mira en la LISTA de

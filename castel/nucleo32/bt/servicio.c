@@ -315,8 +315,10 @@ void bt_log(const char *f, ...)
  * unidad de trabajo. El núcleo ya los resuelve en el sistema (cambio (3));
  * esto es la segunda defensa */
 static char fw_raiz[16] = "\\FIRMWARE", fw_hispa[24] = "\\HISPA\\FIRMWARE";
-static const char *const fw_todas[] = { "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
-static const char *const fw_sistema[] = { fw_hispa, "C:\\HISPA\\FIRMWARE", 0 };
+/* (0.8.29, al integrar) sin repetidas (fw_sin_repetidas, en fw_carpetas):
+ * con el sistema en C:, «\FIRMWARE» ya es C:\FIRMWARE y se miraba dos veces */
+static const char *fw_todas[6] = { "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
+static const char *fw_sistema[3] = { fw_hispa, "C:\\HISPA\\FIRMWARE", 0 };
 /* (BT-REINICIO, bluetoot 0.4) con cuentas, el firmware que se reconoce por lo
  * que lleva (el de la Realtek) también se miraba en C:\FIRMWARE, donde lo dejó
  * el INSTALAR de la 0.8.17. (bluetoot 0.5, TRASLADO-FW) Ya no: la raíz de la
@@ -338,6 +340,28 @@ struct bt_entrada {
  * lista de \HISPA: abrirlo no vale, porque con cuentas es un secreto y la
  * zona protegida se lo niega a BT.BIN (DENEGADO, como si no estuviera), y
  * así nunca se quedaba solo con las carpetas del sistema */
+static int fw_misma(const char *a, const char *b)
+{
+	for (; *a && *b; a++, b++)
+		if ((*a >= 'a' && *a <= 'z' ? *a - 32 : *a) != (*b >= 'a' && *b <= 'z' ? *b - 32 : *b))
+			return 0;
+	return *a == *b;
+}
+
+/* d := las de «todas», sin las que ya estén antes (d tiene sitio para todas) */
+static void fw_sin_repetidas(const char **d, const char *const *todas)
+{
+	int i, j, n = 0;
+
+	for (i = 0; todas[i]; i++) {
+		for (j = 0; j < n && !fw_misma(d[j], todas[i]); j++)
+			;
+		if (j == n)
+			d[n++] = todas[i];
+	}
+	d[n] = 0;
+}
+
 static const char *const *fw_carpetas(void)
 {
 	char h[12];
@@ -347,6 +371,8 @@ static const char *const *fw_carpetas(void)
 
 	formatear(fw_raiz, sizeof fw_raiz, "%c:\\FIRMWARE", h_sistema);		/* (0.8.29, S2) */
 	formatear(fw_hispa, sizeof fw_hispa, "%c:\\HISPA\\FIRMWARE", h_sistema);
+	fw_sin_repetidas(fw_todas, (const char *const[]){ "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 });
+	fw_sin_repetidas(fw_sistema, (const char *const[]){ fw_hispa, "C:\\HISPA\\FIRMWARE", 0 });
 	formatear(h, sizeof h, "%c:\\HISPA", h_sistema);
 	m = sc(SC_ABRIR, (u32)h, 0, 0);
 

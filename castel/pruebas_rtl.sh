@@ -57,7 +57,7 @@ MEMORIA=64 DISCO=$X/k.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/probar.sh "" 
 tr -d '\r' < $X/k.sal > $X/k.txt
 S=$X/k.txt
 mira "(RTL8723BS) WIFISIM.BIN: el SDIO y la RTL8723BS en el anillo 3 (la controladora, el modelo); el firmware, de \\FIRMWARE con su nombre largo" \
-  "^wifi: Se usa la radio de las Realtek RTL8723BS por SDIO" "^wifi: Firmware de la Realtek: .FIRMWARE.rtl8723bs_nic\.bin, 32108 octetos (versión 35\.0)$" \
+  "^wifi: Se usa la radio de las Realtek RTL8723BS por SDIO" "^wifi: Firmware de la Realtek: \([A-Z]:\)\{0,1\}.FIRMWARE.rtl8723bs_nic\.bin, 32108 octetos (versión 35\.0)$" \
   "^wifi: sdio: RCA 0001; CCCR 3, SDIO 4, SD 3; capacidades 13; fabricante 024C, tarjeta B723" "^wifi: sdio: lista: 4 bits, 50000 kHz (alta velocidad)" \
   "^wifi: rtl: MAC 40:9F:38:8B:23:01; cristal 22" "^wifi: rtl: firmware 35\.0 (firma 5301, 32108 octetos) en marcha" "^wifi: PASO 3 de 3 hecho: radio en marcha" \
   "^red: Wi-Fi Realtek RTL8723BS (SDIO)$"
@@ -84,7 +84,7 @@ tr -d '\r' < $X/i.sal > $X/i.txt
 S=$X/i.txt
 mira "(TRASLADO-FW) sistema instalado con cuentas y el firmware en C:\\FIRMWARE\\RTL872~1.BIN: el núcleo lo copia a \\HISPA\\FIRMWARE, WIFI.BIN lo lee ahí y el Wi-Fi conecta" \
   "^firmware: .FIRMWARE.RTL872~1\.BIN (32108 octetos), copiado a .HISPA.FIRMWARE" \
-  "^wifi: Firmware de la Realtek: .HISPA.FIRMWARE.RTL872~1\.BIN, 32108 octetos (versión 35\.0)$" "^wifi: PASO 3 de 3 hecho: radio en marcha" \
+  "^wifi: Firmware de la Realtek: \([A-Z]:\)\{0,1\}.HISPA.FIRMWARE.RTL872~1\.BIN, 32108 octetos (versión 35\.0)$" "^wifi: PASO 3 de 3 hecho: radio en marcha" \
   "^wifi: 802\.11: CONECTADO a «HispaPrueba»$" "^    Paquetes: enviados = 3, recibidos = 3, perdidos = 0"
 if cmp -s <(mcopy -n -i $X/i.img ::HISPA/FIRMWARE/RTL872~1.BIN - 2> /dev/null) $X/rtl8723bs_nic.bin; then ok "(TRASLADO-FW) y en el disco, octeto a octeto, en \\HISPA\\FIRMWARE"
 else ko "(TRASLADO-FW) \\HISPA\\FIRMWARE\\RTL872~1.BIN no está o no es el de C:\\FIRMWARE"; fi
@@ -95,7 +95,7 @@ MEMORIA=64 ESCRIBE=1 DISCO=$X/f.img ARRANQUE=ordenes MODULOS= $AQUI/nucleo32/pro
 tr -d '\r' < $X/f.sal > $X/f.txt
 S=$X/f.txt
 mira "(RTL8723BS) sin rtl8723bs_nic.bin: lo dice, dónde lo ha buscado y de dónde se baja; y el DIAGNÓSTICO, en WIFI.LOG" \
-  "^wifi: ERROR: FALTA EL FIRMWARE de la Realtek RTL8723BS (rtl8723bs_nic\.bin" "^wifi: ERROR:   Se ha buscado rtl8723bs_nic\.bin (y cualquier \.BIN con su cabecera) en: X:.FIRMWARE .FIRMWARE .HISPA.FIRMWARE C:.FIRMWARE C:.HISPA.FIRMWARE$" \
+  "^wifi: ERROR: FALTA EL FIRMWARE de la Realtek RTL8723BS (rtl8723bs_nic\.bin" "^wifi: ERROR:   Se ha buscado rtl8723bs_nic\.bin (y cualquier \.BIN con su cabecera) en: X:.FIRMWARE C:.FIRMWARE C:.HISPA.FIRMWARE$" \
   "^wifi: ERROR:   Póngalo en X:.FIRMWARE.rtl8723bs_nic\.bin de la memoria USB" "linux-firmware\.git/tree/rtlwifi" \
   "^wifi: ==== DIAGN.STICO: la tarjeta está, pero no se ha podido poner en marcha ====$" "^wifi: Tarjeta: Realtek RTL8723BS (SDIO); controlador: Realtek"
 # ---- 4. ACPI.BIN aprende la SDIO y cómo se enciende el chip; WIFI.BIN lo lee ----
