@@ -6,6 +6,11 @@
 ;      LLENA 2 /ORDEN comprueba D:\JUEGO     (deja 2)
 ;  Así se imita un equipo con muchos programas abiertos (un juego de Windows
 ;  con sus archivos, el Wi-Fi, el sonido...): castel/pruebas_compat.sh.
+;  (0.8.29, K-M1) Con las cuotas, un programa no pasa de Fat.CUOTA_ABIERTOS
+;  (12) y los RESERVA_ABIERTOS últimos son del sistema: uno solo ya no llena
+;  la tabla. «LLENA 0 /LLENA 1 /ORDEN ...»: este coge los suyos y lanza otro
+;  LLENA.BIN con el resto («1 /ORDEN ...»), que coge lo que quede hasta la
+;  reserva del sistema y lanza el Asistente
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo ULlena
@@ -44,7 +49,11 @@ módulo ULlena
             i := i + 1
         fin
         escribir("; dejo ", i, "\n")
-        t := lanzar("\\COMPAT.BIN", p)
+        si p[0] = '/' y (p[1] ob 0x20) = 'l' y (p[2] ob 0x20) = 'l' y (p[3] ob 0x20) = 'e' y (p[4] ob 0x20) = 'n' y (p[5] ob 0x20) = 'a' y p[6] = ' ' entonces
+            t := lanzar("\\LLENA.BIN", p + 7)
+        sino
+            t := lanzar("\\COMPAT.BIN", p)
+        fin
         si t >= 0xFFFFFFF0 entonces
             escribir("llena: no se puede lanzar el Asistente\n")
             r := 255
