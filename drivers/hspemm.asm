@@ -3047,6 +3047,11 @@ dma_in:
         ret
 
 ; recalcular el canal EDI tras escribir su dirección o su página
+; Si antes estaba traducido y ahora no, también se le vuelve a dar al
+; controlador la dirección del programa: con la página vieja (la del marco,
+; por ejemplo) y la dirección nueva sale una traducción de paso, y al
+; escribir la página buena el 8237 se quedaba con los 16 bits bajos de
+; aquella física (el DMA iba a otro sitio de la memoria convencional).
 dma_fix:
         pushad
         movzx eax, word [dma_addr+edi*2]
@@ -3058,27 +3063,35 @@ dma_fix:
 .a8:
         shl ecx, 16
         add eax, ecx                ; dirección lineal que quiere el programa
+        mov esi, [dma_delta+edi*4]  ; ESI = lo que tiene el controlador
         mov dword [dma_delta+edi*4], 0
+        mov ebx, eax                ; EBX = la que se le da al controlador
         cmp byte [vds_dis+edi], 0   ; [VDS] el driver ha pedido que no se traduzca
-        jne .r
+        jne .ya
         cmp eax, 0xA0000
-        jb .r
+        jb .ya
         cmp eax, 0x100000
-        jae .r
+        jae .ya
         mov ecx, eax
         shr ecx, 12
         mov ecx, [PT0_LIN+ecx*4]
         and ecx, ~0xFFF
-        mov ebx, eax
-        and ebx, 0xFFF
-        or ecx, ebx                 ; dirección física
+        mov edx, eax
+        and edx, 0xFFF
+        or ecx, edx                 ; dirección física
         cmp ecx, eax
-        je .r
+        je .ya
         cmp ecx, 0x1000000          ; el DMA del ISA no pasa de 16 MB
-        jae .r
+        jae .ya
         mov ebx, ecx                ; EBX = física
         sub ecx, eax
         mov [dma_delta+edi*4], ecx
+.ya:
+        cmp ebx, eax
+        jne .w                      ; traducida: se escribe
+        test esi, esi
+        jz .r                       ; ni antes ni ahora: la del programa ya está
+.w:
         ; escribirla en el controlador
         cmp edi, 4
         jae .w16
