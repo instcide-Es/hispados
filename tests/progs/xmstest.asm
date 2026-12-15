@@ -314,6 +314,53 @@ extra:
         mov si, m_crlf
         call puts
 .t4:
+        ; 3b) lado convencional (handle 0): seg:desp + longitud no puede pasar
+        ; de 110000h (FFFF:FFFF y la HMA; después, los bloques XMS de otros)
+        mov dword [mv+0], 0x1000        ; origen FFFF:FFF0 = 10FFE0h: se sale
+        mov word [mv+4], 0
+        mov word [mv+6], 0xFFF0
+        mov word [mv+8], 0xFFFF
+        mov ax, [handle]
+        mov [mv+10], ax
+        mov dword [mv+12], 0
+        call domove
+        mov si, m_co1
+        call convres
+        mov ax, [handle]                ; destino FFFF:FFF0: A6h (y sin
+        mov [mv+4], ax                  ; escribir: antes del arreglo copiaba
+        mov dword [mv+6], 0             ; lo leído arriba, los mismos octetos)
+        mov word [mv+10], 0
+        mov word [mv+12], 0xFFF0
+        mov word [mv+14], 0xFFFF
+        call domove
+        mov si, m_co2
+        call convres2
+        mov dword [mv+0], 0x1000        ; FFFF:F010 + 1000h = 110000h justo: vale
+        mov word [mv+4], 0
+        mov word [mv+6], 0xF010
+        mov word [mv+8], 0xFFFF
+        mov ax, [handle]
+        mov [mv+10], ax
+        mov dword [mv+12], 0
+        call domove
+        mov si, m_co3
+        push ax
+        call puts
+        pop ax
+        test ax, ax
+        jz .co3f
+        mov si, m_cook
+        call puts
+        jmp .t4b
+.co3f:
+        mov si, m_cofa
+        call puts
+        mov al, bl
+        xor ah, ah
+        call hex4
+        mov si, m_crlf
+        call puts
+.t4b:
         ; 4) 08h y 0Ch solo cambian los registros de 16 bits que devuelven
         mov eax, 0x12340800
         mov edx, 0x56780000
@@ -380,6 +427,32 @@ nox:
         mov ax, 0x4C02
         int 0x21
 
+; resultado de un movimiento que debía fallar con BL = A4h (convres) o A6h
+; (convres2); SI = qué se prueba
+convres:
+        mov cl, 0xA4
+        jmp convr
+convres2:
+        mov cl, 0xA6
+convr:
+        push ax
+        call puts
+        pop ax
+        test ax, ax
+        jnz .f
+        cmp bl, cl
+        jne .f
+        mov si, m_cook
+        jmp puts
+.f:
+        mov si, m_cofa
+        call puts
+        mov al, bl
+        xor ah, ah
+        call hex4
+        mov si, m_crlf
+        jmp puts
+
 hex4:
         push cx
         mov cx, 4
@@ -442,6 +515,11 @@ m_erf   db "XMS errors FAILED, got ", 0
 m_rg    db "XMS registers OK", 13, 10, 0
 m_rgf   db "XMS registers FAILED", 13, 10, 0
 mv      times 16 db 0
+m_co1   db "XMS convencional, origen pasado de 110000h: ", 0
+m_co2   db "XMS convencional, destino pasado de 110000h: ", 0
+m_co3   db "XMS convencional, justo hasta 110000h: ", 0
+m_cook  db "OK", 13, 10, 0
+m_cofa  db "FALLO, error ", 0
 m_ver   db "XMS version ", 0
 m_free  db "  largest free KB: ", 0
 m_tot   db "  total free KB: ", 0

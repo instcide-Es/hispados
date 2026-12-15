@@ -808,6 +808,9 @@ mv_run:
 ; DX = handle (0 = memoria convencional, EAX = seg:desp), EAX = desplazamiento,
 ; ECX = longitud -> EAX = dirección lineal; CF si no vale, con BL = 0 (handle)
 ; o 1 (el desplazamiento o la longitud se salen del bloque)
+; En la memoria convencional el «bloque» es lo que se alcanza con seg:desp,
+; el primer mega y la HMA: sin mirar la longitud, una mala copiaba más allá
+; de FFFF:FFFF y pisaba los bloques XMS de otros (desde HBASE).
 lin_addr:
         test dx, dx
         jnz .h
@@ -817,8 +820,18 @@ lin_addr:
         shl ebx, 4
         movzx eax, ax
         add eax, ebx
+        mov ebx, eax
+        add ebx, ecx
+        jc .badc
+        cmp ebx, HBASE
+        ja .badc
         pop ebx
         clc
+        ret
+.badc:
+        pop ebx
+        mov bl, 1
+        stc
         ret
 .h:
         push di
