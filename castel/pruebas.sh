@@ -6200,6 +6200,23 @@ export MTOOLS_SKIP_CHECK=1
 if bash $AQUI/nucleo32/sonido/hacer.sh $Y > $Y/hacer.txt 2>&1; then
   ok "nucleo32/sonido/hacer.sh: SONIDO.BIN ($(stat -c %s $Y/SONIDO.BIN) octetos) y los sonidos del sistema (INICIO, APAGAR, AVISO y ERROR.WAV, hechos por hazwav.py)"
 else ko "nucleo32/sonido/hacer.sh no hace SONIDO.BIN: $(tail -n 2 $Y/hacer.txt)"; fi
+# (AUDITORÍA 0.8.29, AP2-4) la cabecera de un .WAV (wav.c) en el anfitrión, con ASan y UBSan: un trozo
+# con largo FFFFFFF8h (o FFFFFFF0h...) colgaba SONIDO.BIN; ahora ese .WAV no vale y vuelve
+if gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wno-unused-function -DSONIDO_ANFITRION \
+     -I$AQUI/nucleo32/sonido/anfitrion -I$AQUI/nucleo32/sonido $AQUI/nucleo32/sonido/prueba_wav.c $AQUI/nucleo32/sonido/wav.c -o $Y/prueba_wav > $Y/pwav-cc.txt 2>&1; then
+  if timeout 60 $Y/prueba_wav > $Y/pwav.txt 2>&1; then
+    ok "(auditoría 0.8.29, AP2-4) wav_cabecera en el anfitrión con ASan y UBSan: $(tail -n 1 $Y/pwav.txt | sed 's/^prueba_wav: //') (los largos de trozo FFFFFFF8h, FFFFFFF0h... ya no cuelgan SONIDO.BIN)"
+  else ko "(auditoría 0.8.29, AP2-4) wav_cabecera en el anfitrión: $(grep -m 3 'FAIL\|runtime\|ERROR' $Y/pwav.txt | tr '\n' ' ')"; fi
+else ko "(auditoría 0.8.29, AP2-4) prueba_wav.c no compila: $(head -n 3 $Y/pwav-cc.txt)"; fi
+# (AUDITORÍA 0.8.29, aparatos 2) las voces de mezcla.c en el anfitrión (sin PIE: las direcciones van a sc()
+# en 32 bits): un programa que pide .WAV sin parar (la 194) ya no se queda con las 16 voces
+if gcc -std=gnu11 -O1 -g -no-pie -fno-pie -fsanitize=address,undefined -fno-sanitize-recover=undefined -Wall -Wno-unused-function -Wno-pointer-to-int-cast \
+     -Wno-int-to-pointer-cast -DSONIDO_ANFITRION -I$AQUI/nucleo32/sonido/anfitrion -I$AQUI/nucleo32/sonido $AQUI/nucleo32/sonido/prueba_mezcla.c \
+     $AQUI/nucleo32/sonido/wav.c -o $Y/prueba_mezcla > $Y/pmez-cc.txt 2>&1; then
+  if timeout 60 $Y/prueba_mezcla > $Y/pmez.txt 2>&1; then
+    ok "(auditoría 0.8.29) las voces de mezcla.c en el anfitrión con ASan y UBSan: $(tail -n 1 $Y/pmez.txt | sed 's/^prueba_mezcla: //') (los canales, el sistema y los demás programas siguen sonando)"
+  else ko "(auditoría 0.8.29) las voces de mezcla.c: $(grep -m 3 'FAIL\|runtime\|ERROR' $Y/pmez.txt | tr '\n' ' ')"; fi
+else ko "(auditoría 0.8.29) prueba_mezcla.c no compila: $(head -n 3 $Y/pmez-cc.txt)"; fi
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $Y/semilla.asm > /dev/null && nasm -f bin $Y/semilla.asm -o $Y/SEMILLA.BIN
 for u in uordenes:ORDENES uconsola:CONSOLA udisposi:DISPOSIT; do
   python3 -I $AQUI/ccastel.py $AQUI/nucleo32/${u%%:*}.cas -o $Y/${u%%:*}.asm > /dev/null && nasm -f bin $Y/${u%%:*}.asm -o $Y/${u##*:}.BIN

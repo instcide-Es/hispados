@@ -317,6 +317,26 @@ static void manda_l2(struct remoto *r, u16 cid, const u8 *d, int n)
 	}
 }
 
+/* (AUDITORÍA 0.8.29, AP2-1) un paquete L2CAP de «n» octetos de carga en UN SOLO ACL (como
+ * los chips de verdad, que los mandan del tamaño de su búfer: 1021 la RTL8723BS), a un
+ * canal que no existe (el anfitrión lo tira); para ver que lo que viene detrás llega bien */
+void mod_l2_grande(int i, int n)
+{
+	struct remoto *r = &rem[i];
+	u8 b[1100];
+	int k;
+
+	if (n > (int)sizeof b - 8)
+		n = sizeof b - 8;
+	pon16(b, r->handle | 0x2000);
+	pon16(b + 2, 4 + n);
+	pon16(b + 4, n);
+	pon16(b + 6, 0x0077);
+	for (k = 0; k < n; k++)
+		b[8 + k] = (u8)(k * 7);
+	sale(DE_GRANEL, b, 8 + n);
+}
+
 static u8 sig_id = 0x80;
 
 static void senal(struct remoto *r, u8 cod, u8 id, const u8 *d, int n)
@@ -396,7 +416,7 @@ static int registro(struct remoto *r, u8 *d)
 		d[0] = 0x35, d[1] = 0x00;	/* (Bluetooth-3) ningún registro */
 		return 2;
 	}
-	if (r->sdp_mal == 2 || r->sdp_mal == 3) {
+	if (r->sdp_mal == 2 || r->sdp_mal == 3 || r->sdp_mal == 4) {
 		/* (Bluetooth-4) un registro con un identificador de 32 bits (0A) por
 		 * delante, que no se deja recorrer, y luego 0001h (1124h) y 0206h */
 		static const u8 desc[] = {
@@ -407,8 +427,16 @@ static int registro(struct remoto *r, u8 *d)
 		int n = 0, k, s1, s2, s3, s4;
 		d[n++] = 0x35, s1 = n++;		/* la lista */
 		d[n++] = 0x35, s2 = n++;		/* el registro */
-		d[n++] = 0x0A, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0x0A, d[n++] = 0, d[n++] = 1, d[n++] = 0, d[n++] = 0;
+		if (r->sdp_mal != 4)	/* (el 4: un registro que sí se deja recorrer, hasta su nombre) */
+			d[n++] = 0x0A, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0, d[n++] = 0x0A, d[n++] = 0, d[n++] = 1, d[n++] = 0, d[n++] = 0;
 		d[n++] = 0x09, d[n++] = 0x00, d[n++] = 0x01, d[n++] = 0x35, d[n++] = 3, d[n++] = 0x19, d[n++] = 0x11, d[n++] = 0x24;
+		if (r->sdp_mal == 4) {
+			/* (AUDITORÍA 0.8.29, AP2-5) su nombre (0100h), un texto con largo de 32 bits
+			 * 7FFFFFF0h: «i + dv + lv» daba la vuelta y se leía de antes de sdp.b */
+			d[n++] = 0x09, d[n++] = 0x01, d[n++] = 0x00;
+			d[n++] = 0x27, d[n++] = 0x7F, d[n++] = 0xFF, d[n++] = 0xFF, d[n++] = 0xF0;
+			d[n++] = 'M', d[n++] = 'a', d[n++] = 'n', d[n++] = 'd', d[n++] = 'o';
+		}
 		d[n++] = 0x09, d[n++] = 0x02, d[n++] = 0x06, d[n++] = 0x35, s3 = n++, d[n++] = 0x35, s4 = n++;
 		d[n++] = 0x08, d[n++] = 0x22, d[n++] = 0x25, d[n++] = sizeof desc;
 		for (k = 0; k < (int)sizeof desc; k++)
@@ -826,6 +854,12 @@ static void intel(u16 op, const u8 *p, int n, int por_granel)
 void smp_c1(const u8 k[16], const u8 r[16], const u8 preq[7], const u8 pres[7], u8 iat, const u8 ia[6], u8 rat, const u8 ra[6], u8 sale[16]);
 void smp_s1(const u8 k[16], const u8 srand_[16], const u8 mrand[16], u8 sale[16]);
 int mod_le_emparejados, mod_le_falla, mod_le_param;
+/* (AUDITORÍA 0.8.29, AP2-2) el aparato manda un Security Request en cuanto conecta (como
+ * muchos teclados y ratones BLE); y los Pairing Request que le han llegado */
+int mod_le_pide_seguridad, mod_le_peticiones;
+/* (AUDITORÍA 0.8.29, AP2-9) un GATT que contesta con asas de antes de lo preguntado (1: las
+ * características; 2: los servicios); y cuántas búsquedas (10h y 08h) le han llegado */
+int mod_le_gatt_atras, mod_le_gatt_preguntas;
 int mod_le_clave_tam = 16;	/* (auditoría: KNOB) el tamaño de clave que propone en el Pairing Response */
 /* (Bluetooth-5) el ratón BLE como el «BT5.0 Mouse» del Acer: además de la
  * entrada de arranque, su mapa de informes (que se lee entero con Read Blob) y
@@ -905,6 +939,7 @@ static void smp_r(struct remoto *r, const u8 *d, int n)
 		return;
 	switch (d[0]) {
 	case 0x01:		/* Pairing Request */
+		mod_le_peticiones++;
 		if (n != 7) {
 			fallo("SMP: Pairing Request con el largo mal", n);
 			return;
@@ -995,8 +1030,16 @@ static void att_r(struct remoto *r, const u8 *d, int n)
 		manda_l2(r, 4, o, 3);
 		return;
 	case 0x10:		/* Read By Group Type: los servicios */
+		mod_le_gatt_preguntas++;
 		if (t != 0x2800) {
 			att_error(r, 0x10, a, 0x10);
+			return;
+		}
+		if (mod_le_gatt_atras == 2) {
+			/* (AP2-9) siempre el mismo servicio, de antes de lo preguntado */
+			o[0] = 0x11, o[1] = 6;
+			pon16(o + 2, 0x0001), pon16(o + 4, 0x0003), pon16(o + 6, 0x1800);
+			manda_l2(r, 4, o, 8);
 			return;
 		}
 		if (a > H_SERV) {
@@ -1008,6 +1051,14 @@ static void att_r(struct remoto *r, const u8 *d, int n)
 		manda_l2(r, 4, o, 8);
 		return;
 	case 0x08:		/* Read By Type: las características */
+		mod_le_gatt_preguntas++;
+		if (mod_le_gatt_atras == 1 && t == 0x2803 && r->cifrado) {
+			/* (AP2-9) de una en una, y siempre la primera (de antes de lo preguntado) */
+			o[k++] = 0x09, o[k++] = 7;
+			pon16(o + k, 0x0002), o[k + 2] = 0x06, pon16(o + k + 3, H_PROTO), pon16(o + k + 5, 0x2A4E), k += 7;
+			manda_l2(r, 4, o, k);
+			return;
+		}
 		if (t != 0x2803) {
 			att_error(r, 0x08, a, 0x0A);
 			return;
@@ -1432,6 +1483,7 @@ static void orden(const u8 *d, int n, int por_granel)
 		o[0] = 0;
 		memcpy(o + 1, p, 6);
 		cc(op, o, 7);
+		mod_io_si++;
 		if (!(r = por_dir(p)) || !r->emparejando)
 			return;
 		if (l != 9 || p[6] != 0x01)
@@ -1458,6 +1510,7 @@ static void orden(const u8 *d, int n, int por_granel)
 		o[0] = 0;
 		memcpy(o + 1, p, 6);
 		cc(op, o, 7);
+		mod_io_no++;
 		if ((r = por_dir(p)) && r->conectado)
 			acaba_emparejar(r, 0x18);
 		return;
@@ -1622,6 +1675,11 @@ void mod_tic(u32 t)
 		case P_LE_CONN:
 			if (le_pendiente && !r->conectado) {
 				le_conn_complete(r, 0);
+				if (mod_le_pide_seguridad) {
+					u8 q[2] = { 0x0B, 0x01 };	/* Security Request: enlazar */
+					fprintf(stderr, "modelo: BLE: «%s» pide seguridad (Security Request)\n", r->nombre);
+					manda_l2(r, 6, q, 2);
+				}
 				if (pend[i].r == R_BLE && !mod_le_falla)
 					programa(P_LE_PARAM, R_BLE, 5);
 				if (mod_le_falla > 0) {
@@ -1717,6 +1775,39 @@ int mod_conectado(int r) { return rem[r].conectado && rem[r].cifrado; }
 int mod_protocolo(int r) { return rem[r].conectado ? rem[r].protocolo : -1; }
 int mod_emparejado(int r) { return rem[r].con_clave; }
 void mod_apaga(int r) { rem[r].encendido = 0; }
+
+/* (AUDITORÍA 0.8.29, AP2-6) sucesos que el adaptador da cuando es el OTRO quien empieza a
+ * emparejar (o cambia la clave): un IO Capability Request y una Link Key Notification para
+ * la dirección del aparato i, sin que el anfitrión haya pedido nada; y lo que contesta el
+ * anfitrión al IO Capability Request (mod_io_si: IO Capability Reply; mod_io_no: Negative) */
+int mod_io_si, mod_io_no;
+void mod_io_sin_pedir(int i)
+{
+	u8 o[6];
+
+	memcpy(o, rem[i].dir, 6);
+	ev(0x31, o, 6);
+}
+
+/* (AUDITORÍA 0.8.29, AP2-7) un suceso con menos octetos de los que lleva (0) */
+void mod_suceso_corto(int code)
+{
+	u8 o[1] = { 0 };
+
+	ev(code, o, 0);
+}
+
+void mod_clave_sin_pedir(int i)
+{
+	u8 p[23];
+	int k;
+
+	memcpy(p, rem[i].dir, 6);
+	for (k = 0; k < 16; k++)
+		p[6 + k] = 0xA0 + k;
+	p[22] = 0x04;
+	ev(0x18, p, 23);
+}
 
 /* (auditoría 02/12/2026) alguien con la dirección del aparato i (uno BLE)
  * llama por BR/EDR, como un teclado: Connection Request */

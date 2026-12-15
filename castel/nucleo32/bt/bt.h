@@ -269,6 +269,9 @@ int ua_recibe(u8 *d, int cabe, u32 espera);	/* lo que haya (espera como tr_recib
 int ua_velocidad(u32 baudios, int flujo);
 int ua_reinicia(void);
 /* h5.c: el HCI de 3 hilos por la UART (como tr_envia y tr_recibe) */
+/* (AUDITORÍA 0.8.29, AP2-1) el paquete HCI más grande que llega (una orden, 3 + 255, o un
+ * ACL, 4 + 1021): lo que da tr_recibe cabe siempre en un búfer de este tamaño */
+#define BT_MAX_PAQ 1100
 void h5_inicia(void);
 int h5_enlaza(u32 tics);		/* SYNC y CONFIG: 0 si el enlace está activo */
 int h5_activo(void);
@@ -281,6 +284,7 @@ int rtl_prepara(u16 pid);
 /* (BLE) le.c: conectar, el SMP, el GATT del servicio HID */
 int le_empareja(struct aparato *a);
 void le_para(void);			/* la conexión pendiente, cancelada (antes de buscar) */
+void le_abandona(struct aparato *a);	/* (AUDITORÍA 0.8.29, AP2-2) lo de emparejar «a» (0: cualquiera), fuera: la conexión pedida y el SMP */
 void le_conectado(const u8 *p, int l);	/* el subsuceso LE Connection Complete */
 void le_suceso(const u8 *p, int l);	/* (Bluetooth-4) los demás subsucesos LE */
 void le_cifrado(struct aparato *a, int bien);

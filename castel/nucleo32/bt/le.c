@@ -134,6 +134,22 @@ void le_para(void)
 	cancela();
 }
 
+/* (AUDITORÍA 0.8.29, AP2-2) al cancelar (bt_cancela) o al olvidar (le_olvida): la
+ * conexión pedida para emparejar «a» (0: cualquiera) y su SMP, fuera. Antes, al
+ * cancelar, «quiere» y la LE Create Connection seguían: si el aparato conectaba
+ * en los 15 s siguientes, se quedaba conectado sin clave y, con un Security
+ * Request suyo, se emparejaba con Just Works sin que nadie lo pidiera */
+void le_abandona(struct aparato *a)
+{
+	if (!a || quiere == a || pendiente == 2) {
+		cancela();
+		if (!a || quiere == a)
+			quiere = 0, crear_en = 0;
+	}
+	if (smp.a && (!a || smp.a == a))
+		smp.a = 0, smp.paso = 0;
+}
+
 void le_orden_falla(u16 op)
 {
 	if (op == OP_LE_CREATE_CONN) {
@@ -231,7 +247,7 @@ static void gatt_empieza(struct aparato *a)
 	a->le_paso = G_SERVICIOS;
 	a->g_ini = a->g_fin = 0;
 	a->h_proto = a->h_kb = a->h_ms = a->h_cccd = 0;
-	a->g_cur = 1;
+	a->g_cur = 0;		/* (lo ya recorrido: nada; se pregunta desde la 1) */
 	a->estado = A_SDP;
 	pon16(d + 1, 1);
 	pon16(d + 3, 0xFFFF);
@@ -265,6 +281,13 @@ static const char *nombre_uuid(u16 u)
 	return "";
 }
 
+/* (AUDITORÍA 0.8.29, AP2-3) ¿lleva lo que se teclea o se mueve? (las Report y
+ * las de arranque: sus valores no van a BT.LOG) */
+static int aviso_secreto(u16 u)
+{
+	return u == 0x2A4D || u == 0x2A22 || u == 0x2A33 || u == 0x2A32;
+}
+
 /* ¿hace falta mirar sus descriptores? (las Report y las de arranque) */
 static int con_descriptores(struct car *c)
 {
@@ -281,6 +304,7 @@ static void gatt_desc(struct aparato *a)
 	for (; g->i < g->n; g->i++)
 		if (con_descriptores(&g->c[g->i]) && g->c[g->i].val < g->c[g->i].fin) {
 			a->le_paso = G_DESC;
+			a->g_cur = g->c[g->i].val + 1;	/* (AP2-9: desde dónde se pregunta) */
 			pon16(d + 1, g->c[g->i].val + 1);
 			pon16(d + 3, g->c[g->i].fin);
 			att(a, d, 5);
@@ -443,10 +467,18 @@ static void notificacion(struct aparato *a, u16 h, const u8 *v, int n)
 		else {
 			char t[100];
 			int m = n > 24 ? 24 : n;
+			/* (AUDITORÍA 0.8.29, AP2-3) BT.LOG lo lee cualquiera: de los informes de un
+			 * teclado, un ratón o lo que no se sabe qué es (asa sin característica), sin
+			 * «Registro=TODO», solo el largo; eran las teclas (lo primero tras despertar
+			 * suele ser una contraseña). De un mando de juegos (MANDOS-1), sí */
+			if (!bt_registro_todo && !a->mando && (!c || aviso_secreto(c->uuid)))
+				m = 0;
 			g->notifs++;
 			for (k = 0; k < m; k++)
 				formatear(t + 2 * k, 3, "%02X", v[k]);
 			t[2 * m] = 0;
+			if (!m && n)
+				formatear(t, sizeof t, "(callados)");
 			bt_log("BLE: aviso de %s, asa %04X (%s%s, informe %u): %u octetos: %s\n", bt_dir_corta(a->dir), h, c ? nombre_uuid(c->uuid) : "?",
 			       c && !nombre_uuid(c->uuid)[0] ? "otra" : "", c ? c->rid : 0, n, t);
 		}
@@ -600,11 +632,26 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 	case G_SERVICIOS:
 		if (d[0] != 0x11 || n < 2 || !(l = d[1]) || l < 6)
 			return;
-		for (i = 2; i + l <= n; i += l) {
-			u16 ini = le16(d + i), fin = le16(d + i + 2);
-			if (l == 6 && le16(d + i + 4) == 0x1812 && !a->g_ini)
-				a->g_ini = ini, a->g_fin = fin;
-			a->g_cur = fin;
+		{
+			/* (AUDITORÍA 0.8.29, AP2-9) cada servicio, detrás del anterior: si el
+			 * aparato contesta con asas de antes (o fin < ini), se acaba la búsqueda.
+			 * Antes se preguntaba otra vez desde ahí, sin fin, y cada respuesta
+			 * alargaba el plazo (a->desde) */
+			u16 antes = a->g_cur;
+			for (i = 2; i + l <= n; i += l) {
+				u16 ini = le16(d + i), fin = le16(d + i + 2);
+				if (ini <= a->g_cur || fin < ini)
+					break;
+				if (l == 6 && le16(d + i + 4) == 0x1812 && !a->g_ini)
+					a->g_ini = ini, a->g_fin = fin;
+				a->g_cur = fin;
+			}
+			if (a->g_cur == antes && !a->g_ini) {
+				u8 e[5] = { 0x01, 0x10, 0, 0, 0x0A };
+				bt_log("GATT de %s: los servicios no avanzan (asa %04X): se acaba la búsqueda\n", bt_dir_corta(a->dir), antes);
+				att_llega(a, e, 5);
+				return;
+			}
 		}
 		if (a->g_cur == 0xFFFF || a->g_ini) {
 			if (!a->g_ini) {
@@ -627,25 +674,35 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 	case G_CARACT:
 		if (d[0] != 0x09 || n < 2 || (l = d[1]) < 7)
 			return;
-		for (i = 2; i + l <= n; i += l) {
-			u16 decl = le16(d + i), val = le16(d + i + 3), u = l == 7 ? le16(d + i + 5) : 0;
-			if (g->n < MAX_CAR) {
-				struct car *c = &g->c[g->n++];
-				memset(c, 0, sizeof *c);
-				c->decl = decl, c->val = val, c->uuid = u, c->props = d[i + 2];
+		/* (AUDITORÍA 0.8.29, AP2-9) cada característica, desde lo preguntado
+		 * (a->g_cur) y detrás de la anterior, dentro del servicio; si ninguna
+		 * avanza, se acaba (antes, una de antes hacía preguntar otra vez sin fin) */
+		{
+			u32 desde = a->g_cur;	/* (de 32: decl + 1 no da la vuelta) */
+			int avanza = 0;
+			for (i = 2; i + l <= n; i += l) {
+				u16 decl = le16(d + i), val = le16(d + i + 3), u = l == 7 ? le16(d + i + 5) : 0;
+				if (decl < desde || decl > a->g_fin)
+					break;
+				desde = decl + 1, avanza = 1;
+				if (g->n < MAX_CAR) {
+					struct car *c = &g->c[g->n++];
+					memset(c, 0, sizeof *c);
+					c->decl = decl, c->val = val, c->uuid = u, c->props = d[i + 2];
+				}
+				if (u == 0x2A4E)
+					a->h_proto = val;
+				else if (u == 0x2A22)
+					a->h_kb = val;
+				else if (u == 0x2A33)
+					a->h_ms = val;
+				a->g_cur = decl;
 			}
-			if (u == 0x2A4E)
-				a->h_proto = val;
-			else if (u == 0x2A22)
-				a->h_kb = val;
-			else if (u == 0x2A33)
-				a->h_ms = val;
-			a->g_cur = decl;
-		}
-		if (a->g_cur >= a->g_fin) {
-			u8 e[5] = { 0x01, 0x08, 0, 0, 0x0A };
-			att_llega(a, e, 5);
-			return;
+			if (!avanza || a->g_cur >= a->g_fin) {
+				u8 e[5] = { 0x01, 0x08, 0, 0, 0x0A };
+				att_llega(a, e, 5);
+				return;
+			}
 		}
 		a->g_cur++;
 		gatt_caract(a);
@@ -655,8 +712,14 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 		if (d[0] == 0x05 && n >= 2 && d[1] == 1) {
 			struct car *c = &g->c[g->i];
 			u16 ultima = 0;
+			u32 desde = a->g_cur;	/* (de 32: h + 1 no da la vuelta) */
 			for (i = 2; i + 4 <= n; i += 4) {
 				u16 h = le16(d + i), u = le16(d + i + 2);
+				/* (AUDITORÍA 0.8.29, AP2-9) desde lo preguntado, en orden y dentro de
+				 * su rango: antes, con asas de antes, se volvía a preguntar sin fin */
+				if (h < desde || h > c->fin)
+					break;
+				desde = h + 1;
 				ultima = h;
 				if (u == 0x2902)
 					c->cccd = h;
@@ -668,6 +731,7 @@ static void att_llega(struct aparato *a, const u8 *d, int n)
 			/* (si quedan más en su rango, se siguen pidiendo) */
 			if (ultima && ultima < c->fin) {
 				u8 q[5] = { 0x04 };
+				a->g_cur = ultima + 1;
 				pon16(q + 1, ultima + 1);
 				pon16(q + 3, c->fin);
 				att(a, q, 5);
@@ -733,13 +797,16 @@ static void smp_llega(struct aparato *a, const u8 *d, int n)
 			pon16(p + 10, a->le_ediv);
 			memcpy(p + 12, a->le_ltk, 16);
 			hci_manda(OP_LE_START_ENC, p, 28);
-		} else if (!smp.a || smp.a != a || smp.paso == 0) {
-			/* (Bluetooth-4) sin clave: el Pairing Request (otra vez, si hace falta) */
+		} else if (a->quiere_emparejar && (!smp.a || smp.a != a || smp.paso == 0)) {
+			/* (Bluetooth-4) sin clave: el Pairing Request (otra vez, si hace falta);
+			 * (AUDITORÍA 0.8.29, AP2-2) solo si se ha pedido emparejarlo: antes iba
+			 * siempre, y con Just Works acababa emparejado sin que nadie lo pidiera */
 			u8 q[7] = { 0x01, 0x00, 0x00, 0x05, 16, 0x00, 0x01 };
 			smp.a = a, smp.paso = 1, smp.desde = bt_tics();
 			memcpy(smp.preq, q, 7);
 			manda(a, CID_SMP, q, 7);
-		}
+		} else if (!a->quiere_emparejar && !a->le_clave)
+			bt_log("SMP: no se ha pedido emparejar %s: no se le hace caso\n", bt_dir_corta(a->dir));
 		return;
 	}
 	if (smp.a != a)
@@ -909,7 +976,14 @@ void le_conectado(const u8 *p, int l)
 		a->estado = A_CIFRANDO;
 		hci_manda(OP_LE_START_ENC, q, 28);
 	} else {
+		/* (AUDITORÍA 0.8.29, AP2-2) ni se ha pedido emparejarlo ni tiene clave (la
+		 * conexión de un emparejar cancelado, o de uno olvidado que estaba en la lista
+		 * de aceptados): fuera. Antes se quedaba conectado (A_NADA) y su Security
+		 * Request lo emparejaba */
+		bt_log("BLE: %s ha conectado sin que se haya pedido emparejarlo y sin clave: se corta\n", bt_dir_corta(a->dir));
 		a->estado = A_NADA;
+		a->por_que = "no se ha pedido emparejarlo";
+		hci_manda(0x0406, (u8[]){ a->handle, a->handle >> 8, 0x13 }, 3);
 	}
 	bt_estado_cambia();
 }
@@ -1048,6 +1122,8 @@ int le_llega(struct aparato *a, u16 cid, const u8 *d, int n)
 
 int le_olvida(struct aparato *a)
 {
+	le_abandona(a);		/* (AUDITORÍA 0.8.29, AP2-2) */
+	a->quiere_emparejar = 0;
 	a->le_clave = 0;
 	memset(a->le_ltk, 0, 16);
 	memset(a->le_rand, 0, 8);

@@ -65,6 +65,13 @@ int mod_le_avisos(int r);				/* el anfitrión ha encendido los avisos (CCCD) */
 int mod_le_protocolo(int r);				/* el modo de protocolo: 0 arranque, 1 informes */
 extern int mod_le_emparejados;				/* los SMP que han acabado bien */
 extern int mod_le_falla;
+extern int mod_le_pide_seguridad, mod_le_peticiones;	/* (AUDITORÍA 0.8.29, AP2-2) el Security Request al conectar; los Pairing Request llegados */
+void mod_l2_grande(int r, int n);	/* (AUDITORÍA 0.8.29, AP2-1) un L2CAP de n octetos en un solo ACL */
+extern int mod_io_si, mod_io_no;			/* (AUDITORÍA 0.8.29, AP2-6) lo que contesta al IO Capability Request */
+void mod_io_sin_pedir(int r);				/* un IO Capability Request que el anfitrión no ha pedido */
+void mod_clave_sin_pedir(int r);
+void mod_suceso_corto(int code);				/* (AP2-7) un suceso sin sus octetos */			/* una Link Key Notification que el anfitrión no ha pedido */
+extern int mod_le_gatt_atras, mod_le_gatt_preguntas;	/* (AP2-9) un GATT que vuelve atrás; las búsquedas llegadas */
 extern int mod_le_clave_tam;			/* (auditoría: KNOB) 16 de siempre; 1, la clave corta */
 extern int mod_le_informes;
 extern int mod_le_acer;

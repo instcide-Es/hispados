@@ -589,11 +589,28 @@ static u32 paso_desde;
 enum { Z_ESTILO = Z_PESTANA + 4, Z_CONFIGURAR = Z_ESTILO + 3, Z_NUMEROS, Z_CASILLA, Z_PALANCAS = Z_CASILLA + 8, Z_EMPEZAR = Z_PALANCAS + 3,
        Z_VOLVER, Z_SALTAR, Z_NO_MAS, Z_REEMPIEZA, Z_QUE_TIENE, Z_FIN };
 
+/* (AUDITORÍA 0.8.29, AP3-1) el estilo, en 0..2, y las palancas, en 0..2: si la
+ * 250, 7 falla con el mando puesto, estilo_de se quedaba en -1 y se usaba de
+ * índice (estilo_nombre[-1], largo[-1][...], cara[-1][...]) al pulsar «Configurar
+ * mando»; y una configuración guardada con palancas 3 daba pal_nom[3]. Así: un
+ * mando de los de siempre (Xbox, con todo) */
+static void estilo_sano(int k)
+{
+	if (estilo_de[k] < 0 || estilo_de[k] > 2) {
+		estilo_de[k] = E_XBOX;
+		tiene_de[k] = 0x1F;
+		pal_de[k] = 2;
+	}
+	if (pal_de[k] < 0 || pal_de[k] > 2)
+		pal_de[k] = 2;
+}
+
 static void lee_conf(int k)
 {
 	cf_estado[k] = md[k][0] ? (int)sc(SC_MULTIMEDIA, 7, k, (u32)&cf[k]) : 0;
 	if (ES_ERROR((u32)cf_estado[k]))
 		cf_estado[k] = 0;
+	cf[k].ident[sizeof cf[k].ident - 1] = 0;	/* (AP3-1: se escribe con %s) */
 	if (cf_estado[k] && estilo_de[k] < 0) {
 		u32 f31 = cf[k].f[31];
 		const u32 *d = mc[k];
@@ -611,6 +628,8 @@ static void lee_conf(int k)
 			tiene_de[k] = estilo_de[k] == E_SENCILLO ? T_CRUCETA | T_CENTRALES : 0x1F;
 		}
 	}
+	if (md[k][0])
+		estilo_sano(k);
 }
 
 static void haz_plan(int k)
@@ -655,6 +674,7 @@ static void empieza_asistente(void)
 {
 	int k = md_elegido, i;
 
+	estilo_sano(k);
 	haz_plan(k);
 	memset(fuente, 0, sizeof fuente);
 	memset(hecho, 0, sizeof hecho);
@@ -892,11 +912,13 @@ static void estado_dibujo(int k, int vivo)
 
 static void pinta_vista(void)
 {
-	int k = md_elegido, e = estilo_de[k], i, n;
+	int k = md_elegido, e, i, n;
 	const u32 *d = md[k];
 	char t[200];
 	int conf = (d[0] >> 17) & 3;
 
+	estilo_sano(k);	/* (AP3-1) */
+	e = estilo_de[k];
 	if (conf) {
 		formatear(t, sizeof t, conf == 1 ? "Configurado por usted (MANDOS.INI)" : "Con la configuración de fábrica de este mando");
 		texto(16, 66, t, VERDE);
@@ -939,10 +961,12 @@ static void pinta_vista(void)
 
 static void pinta_casillas(void)
 {
-	int k = md_elegido, e = estilo_de[k], t = tiene_de[k], i;
+	int k = md_elegido, e, t, i;
 	static const char *const pal_nom[3] = { "Ninguna", "Una", "Dos" };
 	char u[80];
 
+	estilo_sano(k);	/* (AP3-1) */
+	e = estilo_de[k], t = tiene_de[k];
 	negrita(16, 66, "¿Qué tiene su mando? Marque lo que tiene: el asistente solo pedirá eso.", TINTA);
 	texto(16, 96, "Su dibujo:", TINTA);
 	for (i = 0; i < 3; i++)
@@ -966,9 +990,11 @@ static void pinta_casillas(void)
 
 static void pinta_asistente(void)
 {
-	int k = md_elegido, e = estilo_de[k], i, y;
+	int k = md_elegido, e, i, y;
 	char t[120], u[60];
 
+	estilo_sano(k);	/* (AP3-1) */
+	e = estilo_de[k];
 	if (paso < n_plan) {
 		formatear(t, sizeof t, "Paso %u de %u: %s", paso + 1, n_plan, pide_control(e, plan[paso], u, sizeof u));
 		negrita(16, 44, t, TINTA);

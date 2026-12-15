@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo32/sonido/hacer.sh CARPETA
 # (SONIDO) Hace, en CARPETA, el servicio de sonido de Hispa-Pentium
-# (SONIDO.BIN: servicio.c, mezcla.c, hda.c, ac97.c, ali5451.c, sb16.c y ventana.c, con
+# (SONIDO.BIN: servicio.c, mezcla.c, wav.c, hda.c, ac97.c, ali5451.c, sb16.c y ventana.c, con
 # lo común de hispac/ y la libc de TLS.BIN) y los sonidos del sistema
 # (INICIO.WAV, APAGAR.WAV, AVISO.WAV y ERROR.WAV, de hazwav.py), enlazado
 # para 0x40000000 como los demás programas en C del anillo 3. Los objetos,
@@ -41,7 +41,7 @@ objeto $HC/cripto.c $O/cripto.o
 OBJ=
 # (SONIDO-SOF) sof.c: el LPE con el firmware libre SOF; las estructuras de sus
 # mensajes, de las cabeceras del propio SOF (terceros/sof/v2.2, BSD-3-Clause)
-for f in servicio mezcla hda ac97 ali5451 sb16 lpe sof rt5640 ventana; do
+for f in servicio mezcla wav hda ac97 ali5451 sb16 lpe sof rt5640 ventana; do
   objeto $S/$f.c $O/$f.o -fexec-charset=CP437
   OBJ="$OBJ $O/$f.o"
 done

@@ -599,6 +599,7 @@ static void prueba_ble(void)
 	/* el ratón: Just Works (y, como en el Acer, la primera vez no llega a
 	 * conectar: 3Eh; se intenta otra vez) */
 	mod_le_falla = 1;
+	reg_n = 0, reg_todo[0] = 0;	/* (AP2-3: para mirar BT.LOG desde aquí) */
 	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE: empieza (LE Create Connection)");
 	HASTA(20, ap(R_BLE)->estado == A_LISTO);
 	mira(mod_le_falla == 0 && strstr(ultimo_log, "") != 0, "(Bluetooth-3) la primera conexión no llega a hacerse (3Eh): otra vez, y sin mandar Disconnect a un enlace que ya no está");
@@ -643,6 +644,26 @@ static void prueba_ble(void)
 	HASTA(2, a->r_tec >= 0 && hid_ult_n[a->r_tec]);
 	mira(a->r_tec >= 0 && hid_clase[a->r_tec] == HID_TECLADO && hid_ult_n[a->r_tec] == 8 && hid_ult[a->r_tec][0] == 0x02 && hid_ult[a->r_tec][2] == 0x05,
 	     "lo que teclea llega al núcleo: un teclado de arranque (Mayús+B, 8 octetos)");
+	/* (AUDITORÍA 0.8.29, AP2-3) BT.LOG lo lee cualquiera: ni lo tecleado (los avisos
+	 * del teclado, en hexadecimal) ni trozos de las LTK (la Encryption Information
+	 * del SMP, en el volcado de los ACL) */
+	{
+		char h[40];
+		int i, k, sin_ltk = 1;
+		for (k = 0; k < 2; k++) {
+			const u8 *l = ap(k ? R_BLE_TECLADO : R_BLE)->le_ltk;
+			for (i = 0; i + 3 <= 16; i++) {
+				sprintf(h, "%02X %02X %02X", l[i], l[i + 1], l[i + 2]);
+				if (strstr(reg_todo, h))
+					sin_ltk = 0;
+			}
+		}
+		mira(reg_n > 0 && strstr(reg_todo, "SMP") && strstr(reg_todo, "BLE: ACL de") && sin_ltk,
+		     "(auditoría 0.8.29, AP2-3) BT.LOG: ni un trozo de las LTK del ratón y del teclado (antes, 3 octetos en el ACL del SMP)");
+		mira(strstr(reg_todo, "BLE: aviso de xx:xx:xx:xx:15:06") && !strstr(reg_todo, "020005") && !strstr(reg_todo, "1B 05 00 02") &&
+		     strstr(reg_todo, "8 octetos: (callados)"),
+		     "(auditoría 0.8.29, AP2-3) BT.LOG: los avisos del teclado, sin lo tecleado (solo el asa y el largo)");
+	}
 	/* BT.INI: los dos, con su LTK cifrada */
 	claves_texto(ini, sizeof ini, llv, 1);
 	mira(strstr(ini, "AparatoLE=0514BEBAADDE,1,3c2,2,") && strstr(ini, "AparatoLE=0615BEBAADDE,1,3c1,1,") && strstr(ini, "; Teclado BLE (teclado, BLE)"),
@@ -686,6 +707,145 @@ static void prueba_ble(void)
 	HASTA(5, !mod_le_cifrado(R_BLE));
 	claves_texto(ini, sizeof ini, llv, 1);
 	mira(!strstr(ini, "AparatoLE=0514") && !mod_le_cifrado(R_BLE), "desconectado y fuera de BT.INI");
+}
+
+/* (AUDITORÍA 0.8.29, AP2-2) un aparato BLE que pide seguridad (Security Request) en
+ * cuanto conecta, como muchos teclados y ratones: solo se empareja si se ha pedido.
+ * Antes: al cancelar el emparejar (antes de conectar o con la conexión pendiente) la
+ * LE Create Connection seguía; el aparato conectaba, se quedaba sin clave (A_NADA) y
+ * su Security Request lo emparejaba con Just Works; y al olvidar uno, la lista de
+ * aceptados pendiente lo seguía dejando conectar, y se emparejaba otra vez */
+static void corre(u32 tics)
+{
+	u32 t0 = reloj;
+
+	while (reloj - t0 < tics)
+		bt_vuelta();
+}
+
+/* (AUDITORÍA 0.8.29, AP2-6) por BR/EDR, lo que empieza el otro: una Link Key
+ * Notification para uno que solo se ha visto (antes: se guardaba la clave y quedaba
+ * emparejado sin que nadie lo pidiera) y un IO Capability Request de uno emparejado
+ * sin que se haya pedido emparejarlo otra vez (antes se contestaba que sí) */
+static void prueba_sin_pedir_brdr(void)
+{
+	struct aparato *t, *r;
+
+	printf("== BR/EDR: emparejar solo si se pide (Link Key Notification, IO Capability Request) ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_RATON, 1);
+	mod_emparejable(R_TECLADO, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	HASTA(5, ap(R_RATON) && ap(R_RATON)->nombre[0]);
+	bt_empareja(dir_de(R_RATON));
+	HASTA(20, ap(R_RATON)->estado == A_LISTO);
+	r = ap(R_RATON);
+	t = ap(R_TECLADO);
+	mira(r && r->emparejado && r->estado == A_LISTO && t && t->visto && !t->emparejado, "el ratón, emparejado; el teclado, solo visto");
+	if (!r || !t)
+		return;
+	guardados = 0;
+	mod_clave_sin_pedir(R_TECLADO);
+	HASTA(1, 0);
+	mira(!t->emparejado && t->clave[0] != 0xA0 && !guardados,
+	     "(auditoría 0.8.29, AP2-6) una Link Key Notification del teclado, que solo se ha visto: ni se guarda la clave ni queda emparejado");
+	mod_io_si = mod_io_no = 0;
+	mod_io_sin_pedir(R_RATON);
+	HASTA(1, 0);
+	mira(mod_io_no == 1 && mod_io_si == 0,
+	     "(auditoría 0.8.29, AP2-6) un IO Capability Request del ratón emparejado, sin pedir emparejarlo otra vez: se contesta que no");
+	mod_clave_sin_pedir(R_RATON);
+	HASTA(1, 0);
+	mira(r->emparejado && r->clave[0] == 0xA0, "una clave nueva del ratón emparejado (cambio de clave): se guarda, como antes");
+	/* (AUDITORÍA 0.8.29, AP2-7) sucesos más cortos de lo que deben (Link Key Request, PIN,
+	 * IO Capability, User Confirmation, User Passkey): antes se leía la dirección de lo que
+	 * quedara en el búfer y se contestaba a ella; ahora no se hace nada */
+	{
+		static const int cortos[] = { 0x17, 0x16, 0x31, 0x33, 0x34 };
+		u32 antes;
+		int k;
+		HASTA(1, 0);
+		antes = mod_ordenes;
+		for (k = 0; k < 5; k++)
+			mod_suceso_corto(cortos[k]);
+		HASTA(1, 0);
+		mira(mod_ordenes == antes, "(auditoría 0.8.29, AP2-7) sucesos sin sus octetos (17h, 16h, 31h, 33h, 34h): no se contesta nada");
+	}
+}
+
+/* (AUDITORÍA 0.8.29, AP2-9) un GATT que contesta con asas de antes de lo preguntado:
+ * antes se volvía a preguntar desde ahí sin fin (y cada respuesta alargaba el plazo) */
+static void prueba_gatt_atras(void)
+{
+	int modo;
+
+	for (modo = 1; modo <= 2; modo++) {
+		printf("== BLE: un GATT que vuelve atrás (%s) ==\n", modo == 1 ? "las características" : "los servicios");
+		arranca(MOD_GENERICO);
+		bt_enciende();
+		mod_emparejable(R_BLE, 1);
+		bt_busca();
+		HASTA(20, !bt.buscando);
+		mod_le_gatt_atras = modo;
+		mod_le_gatt_preguntas = 0;
+		bt_empareja(dir_de(R_BLE));
+		HASTA(15, ap(R_BLE) && ap(R_BLE)->estado == A_LISTO);
+		mira(ap(R_BLE) && ap(R_BLE)->emparejado && ap(R_BLE)->estado == A_LISTO && ap(R_BLE)->le_paso == 0 && mod_le_gatt_preguntas < 10,
+		     modo == 1 ? "(auditoría 0.8.29, AP2-9) las características vuelven atrás: se acaba la búsqueda (pocas preguntas) y no se queda dando vueltas"
+			       : "(auditoría 0.8.29, AP2-9) los servicios vuelven atrás: se acaba la búsqueda (sin servicio HID) y no se queda dando vueltas");
+		printf("prueba: %d búsquedas del GATT\n", mod_le_gatt_preguntas);
+		mod_le_gatt_atras = 0;
+	}
+}
+
+static void prueba_ble_sin_pedir(void)
+{
+	struct aparato *a;
+	int antes;
+
+	printf("== BLE: emparejar solo si se pide (Security Request; cancelar; olvidar) ==\n");
+	arranca(MOD_GENERICO);
+	bt_enciende();
+	mod_emparejable(R_BLE, 1);
+	bt_busca();
+	HASTA(20, !bt.buscando);
+	mod_le_pide_seguridad = 1;
+	mod_le_peticiones = 0;
+	antes = mod_le_emparejados;
+	/* cancelar antes de que salga la LE Create Connection (1,5 s) */
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejar el ratón BLE (que pide seguridad al conectar) y cancelar enseguida");
+	bt_cancela();
+	HASTA(20, 0);
+	a = ap(R_BLE);
+	mira(!a->emparejado && !a->le_clave && !a->conectado && mod_le_peticiones == 0 && mod_le_emparejados == antes,
+	     "(auditoría 0.8.29, AP2-2) cancelado antes de conectar: no se conecta y no se le manda ningún Pairing Request");
+	/* cancelar con la conexión ya pedida (a los 1,55 s; el aparato contesta a los 0,2 s) */
+	mod_emparejable(R_BLE, 1);
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejarlo otra vez y cancelar con la LE Create Connection ya mandada");
+	corre(155);
+	bt_cancela();
+	HASTA(20, 0);
+	mira(!a->emparejado && !a->le_clave && !a->conectado && mod_le_peticiones == 0 && mod_le_emparejados == antes,
+	     "(auditoría 0.8.29, AP2-2) cancelado con la conexión pendiente: se cancela y no se empareja");
+	/* con el Security Request y pidiéndolo: se empareja como siempre */
+	mod_emparejable(R_BLE, 1);
+	mira(bt_empareja(dir_de(R_BLE)) == 0, "emparejarlo de verdad (con su Security Request)");
+	HASTA(20, a->estado == A_LISTO);
+	mira(a->emparejado && a->le_clave && a->estado == A_LISTO && mod_le_emparejados == antes + 1, "pedido: emparejado (Just Works), con su LTK y listo");
+	/* olvidarlo mientras se espera a los emparejados (la lista de aceptados) */
+	bt_apaga();
+	HASTA(2, !mod_le_cifrado(R_BLE));
+	bt_enciende();
+	HASTA(3, 0);
+	mod_le_peticiones = 0;
+	mira(bt_olvida(a->dir) == 0 && !a->le_clave, "apagado y encendido (esperando a que se anuncie) y olvidado");
+	mod_despierta(R_BLE);
+	HASTA(10, 0);
+	mira(!a->emparejado && !a->le_clave && !a->conectado && mod_le_peticiones == 0 && mod_le_emparejados == antes + 1,
+	     "(auditoría 0.8.29, AP2-2) olvidado: aunque se anuncie, no se le deja conectar ni se empareja otra vez");
+	mod_le_pide_seguridad = 0;
 }
 
 /* (Bluetooth-5) el ratón BLE con su mapa de informes (el «BT5.0 Mouse» del
@@ -782,6 +942,17 @@ static void prueba_sdp_inflado(void)
 	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
 	a = ap(R_MANDO);
 	mira(a && a->desc_n != 0xE0 && a->desc_n <= 66, "(auditoría) el descriptor HID con un largo de más que lo que hay: no se copia lo de detrás");
+	/* (AUDITORÍA 0.8.29, AP2-5) un atributo con largo de 32 bits (7FFFFFF0h): antes la suma
+	 * con signo daba la vuelta y se leía fuera de sdp.b (con ASan: el fallo; sin él, a ciegas) */
+	bt_olvida(dir_de(R_MANDO));
+	HASTA(3, !ap(R_MANDO)->conectado);
+	mod_mando_sdp(R_MANDO, 4);
+	mod_emparejable(R_MANDO, 1);
+	bt_empareja(dir_de(R_MANDO));
+	HASTA(20, ap(R_MANDO)->estado == A_LISTO);
+	a = ap(R_MANDO);
+	mira(a && a->estado == A_LISTO && a->es_hid && a->desc_n == 66 && strstr(bt_registro_texto(), "buscado a ojo"),
+	     "(auditoría 0.8.29, AP2-5) SDP con un largo de 32 bits (7FFFFFF0h): el registro no se deja recorrer y el descriptor se busca a ojo, sin leer fuera");
 	mod_mando_sdp(R_MANDO, 1);
 }
 
@@ -966,6 +1137,21 @@ static void prueba_uart(void)
 	HASTA(3, mod_mueve(R_RATON, 3, 4, 0, 0) == 0);
 	HASTA(3, hid_ult_n[1]);
 	mira(hid_altas[1] == 1 && hid_ult_n[1] == 5 && hid_ult[1][2] == 3, "lo que mueve el ratón llega al núcleo");
+	/* (AUDITORÍA 0.8.29, AP2-1) un ACL de 600 octetos (más que los 512 de antes en
+	 * hci_recoge): antes llegaba recortado sin avisar, junta() cogía lo que le faltaba
+	 * del paquete siguiente y desde ahí todo descuadrado; ahora entero, y lo de detrás bien */
+	{
+		int k, bien = 0;
+		for (k = 0; k < 3; k++) {
+			hid_ult_n[1] = 0;
+			memset(hid_ult[1], 0, sizeof hid_ult[1]);
+			mod_l2_grande(R_RATON, 596);
+			HASTA(3, mod_mueve(R_RATON, 5 + k, 2, 0, 0) == 0);
+			HASTA(3, hid_ult_n[1]);
+			bien += hid_ult_n[1] == 5 && hid_ult[1][2] == 5 + k && hid_ult[1][3] == 2;
+		}
+		mira(bien == 3, "(auditoría 0.8.29, AP2-1) por la UART, tras un ACL de 600 octetos (tres veces), lo que mueve el ratón sigue llegando bien");
+	}
 	/* el chip se reinicia solo (como al volver de dormir): BT.BIN lo pone en marcha otra vez */
 	reinicia_pila();
 	bt.uart = 1;
@@ -1028,6 +1214,9 @@ int main(int argc, char **argv)
 	prueba_intel();
 	prueba_ble();
 	prueba_ble_informes();
+	prueba_ble_sin_pedir();
+	prueba_sin_pedir_brdr();
+	prueba_gatt_atras();
 	prueba_sdp_inflado();
 	prueba_mando();
 	prueba_uart();

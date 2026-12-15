@@ -30,7 +30,7 @@
 #define H5_VENTANA 4
 #define H5_REENVIO 25		/* 250 ms (H5_ACK_TIMEOUT) */
 #define H5_SYNC_CADA 10		/* 100 ms (H5_SYNC_TIMEOUT) */
-#define MAX_PAQ 1100		/* una orden (3 + 255) o un ACL (4 + 1021) */
+#define MAX_PAQ BT_MAX_PAQ	/* una orden (3 + 255) o un ACL (4 + 1021) */
 #define N_COLA 8
 
 static const u8 sync_req[2] = { 0x01, 0x7e }, sync_rsp[2] = { 0x02, 0x7d };
@@ -370,9 +370,20 @@ int h5_recibe(u8 *d, int cabe, int *de, u32 espera)
 
 	if (!h5.l_n && procesa(espera) < 0)
 		return -1;
+	/* (AUDITORÍA 0.8.29, AP2-1) un paquete que no cabe en «d», entero fuera (y
+	 * contado): antes se daba RECORTADO y sin avisar, junta() (hci.c) cogía lo
+	 * que le faltaba del paquete siguiente y desde ahí los límites entre
+	 * paquetes ya no coincidían (octetos de carga leídos como una cabecera ACL)
+	 * hasta reiniciar. hci_recoge pide ya BT_MAX_PAQ, así que no debería pasar */
+	while (h5.l_n && listos[h5.l_ini].n > cabe) {
+		h5.malos++;
+		bt_log("H5: un paquete de %u octetos no cabe en %u: se tira entero\n", listos[h5.l_ini].n, cabe);
+		h5.l_ini = (h5.l_ini + 1) % N_LISTOS;
+		h5.l_n--;
+	}
 	if (!h5.l_n)
 		return 0;
-	n = listos[h5.l_ini].n < cabe ? listos[h5.l_ini].n : cabe;
+	n = listos[h5.l_ini].n;
 	memcpy(d, listos[h5.l_ini].d, n);
 	*de = listos[h5.l_ini].de;
 	h5.l_ini = (h5.l_ini + 1) % N_LISTOS;

@@ -644,14 +644,47 @@ static void firma(const u8 *ssid, int ns, const u8 *n, const u8 *c, u8 *f)
 	memcpy(f, m, 16);
 }
 
+/* (AP3-3) ¿está «t» en el texto «b»? */
+static int lleva(const char *b, const char *t)
+{
+	int j;
+
+	for (; *b; b++) {
+		for (j = 0; t[j] && b[j] == t[j]; j++)
+			;
+		if (!t[j])
+			return 1;
+	}
+	return 0;
+}
+
+/* (AUDITORÍA 0.8.29, AP3-3) la firma de una red ABIERTA: como la de las de
+ * WPA2, con «ABIERTA» de número y 32 ceros de clave (no se confunde con una
+ * de WPA2, que lleva su número al azar y su clave) */
+static void firma_abierta(const u8 *ssid, int ns, u8 *f)
+{
+	static const u8 n[8] = { 'A', 'B', 'I', 'E', 'R', 'T', 'A', 0 }, cero[32];
+
+	firma(ssid, ns, n, cero, f);
+}
+
 /* WIFI.INI: una línea «Red=AUTO,nombre en hexadecimal,clave» por red (la
- * clave, vacía: abierta; si no, «2:» y en hexadecimal el número de un solo
- * uso (8), la clave preparada cifrada (32) y la firma (16)), con un
- * comentario delante con el nombre a la vista */
+ * clave: «2:» y en hexadecimal el número de un solo uso (8), la clave
+ * preparada cifrada (32) y la firma (16); (0.8.29) una abierta, «A:» y su
+ * firma (16)), con un comentario delante con el nombre a la vista; y
+ * (0.8.29) «Firmadas=2»: todas van firmadas.
+ * (AUDITORÍA 0.8.29, AP3-3) Antes una abierta iba sin firma (la clave,
+ * vacía): quien pudiera escribir WIFI.INI metía un punto de acceso falso
+ * como red de confianza que se conecta sola. Ahora, en un WIFI.INI con
+ * «Firmadas=2», una línea sin firma no se usa (y se apunta). Uno de antes
+ * (sin «Firmadas=») se lee como siempre y se guarda otra vez, ya todo
+ * firmado: así las abiertas de los usuarios pasan solas. El formato del
+ * principio (32 octetos sin firma), solo si no hay ni «Firmadas=» ni
+ * ninguna línea «2:» (es de antes de la firma) */
 static void lee_recordadas(void)
 {
 	static char b[6000];
-	int n = lee_archivo("WIFI.INI", b, sizeof b - 1), i, viejas = 0, de_nue = 0;
+	int n = lee_archivo("WIFI.INI", b, sizeof b - 1), i, viejas = 0, de_nue = 0, firmadas, con_2;
 	char *l, *s;
 	void guarda_recordadas(void);
 
@@ -673,6 +706,8 @@ static void lee_recordadas(void)
 	}
 	b[n] = 0;
 	pon_llave();
+	firmadas = lleva(b, "\nFirmadas=") || memcmp(b, "Firmadas=", 9) == 0;
+	con_2 = lleva(b, ",2:");
 	for (l = b; *l && n_rec < MAX_RECORDADAS; ) {
 		char *fin = l;
 		while (*fin && *fin != '\n')
@@ -715,13 +750,42 @@ static void lee_recordadas(void)
 				}
 				ctr(t, t + 8, r->pmk, 32);
 				memset(t, 0, sizeof t);
+			} else if (s[0] == 'A' && s[1] == ':') {
+				/* (0.8.29) una abierta, firmada */
+				u8 f[16], g[16];
+				if (!hay_llave || de_hex(s + 2, g, 16) != 16) {
+					hl_log(0, "WIFI.INI: la red abierta «%s» no se puede comprobar (%s): no se usa\n", r->ssid,
+					       hay_llave ? "firma incompleta" : "sin WIFI.LLV");
+					l = fin;
+					continue;
+				}
+				firma_abierta(r->ssid, r->ssid_n, f);
+				if (memcmp(f, g, 16) != 0) {
+					hl_log(0, "WIFI.INI: la red abierta «%s» no lleva la firma de este equipo (cambiada, o de otro WIFI.LLV): no se usa\n", r->ssid);
+					l = fin;
+					continue;
+				}
+				r->abierta = 1;
+			} else if (firmadas) {
+				hl_log(0, "WIFI.INI: la red «%s» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa\n", r->ssid);
+				l = fin;
+				continue;
 			} else if (de_hex(s, c, 32) == 32) {
-				/* (el formato del principio: se lee y se guarda en el nuevo) */
+				/* (el formato del principio: se lee y se guarda en el nuevo; solo en
+				 * uno de entonces, sin ninguna línea «2:») */
+				if (con_2) {
+					hl_log(0, "WIFI.INI: la red «%s» va en el formato del principio, sin firma, junto a otras firmadas: no se usa\n", r->ssid);
+					memset(c, 0, sizeof c);
+					l = fin;
+					continue;
+				}
 				aes_descifra(&llave_vieja, c, r->pmk);
 				aes_descifra(&llave_vieja, c + 16, r->pmk + 16);
 				viejas++;
 			} else {
+				/* (una abierta de antes de la 0.8.29, sin firma: se guarda otra vez, firmada) */
 				r->abierta = 1;
+				viejas++;
 			}
 			memset(c, 0, sizeof c);
 			if (r->ssid_n)
@@ -732,6 +796,8 @@ static void lee_recordadas(void)
 	hl_log(2, "WIFI.INI: %d redes recordadas (%sWIFI.INI)\n", n_rec, carpeta);
 	for (i = 0; i < n_rec; i++)
 		hl_log(2, "  «%s»%s%s\n", rec[i].ssid, rec[i].abierta ? " (abierta)" : " (WPA2)", rec[i].autom ? ", se conecta sola" : "");
+	if (viejas)
+		hl_log(1, "WIFI.INI: %d redes sin firma (de antes de la 0.8.29): se guardan otra vez, firmadas\n", viejas);
 	if (viejas || de_nue)
 		guarda_recordadas();
 	memset(b, 0, sizeof b);
@@ -752,7 +818,7 @@ void guarda_recordadas(void)
 		      "; No se guarda la contrase\xa4""a: se guarda la clave ya preparada de la red,\r\n"
 		      "; cifrada y firmada con la llave de este equipo (WIFI.LLV), que est\xa0 al lado:\r\n"
 		      "; ofuscada (quien tenga los dos archivos puede entrar en esas redes).\r\n"
-		      "; No tocar a mano.\r\n");
+		      "; No tocar a mano.\r\nFirmadas=2\r\n");
 	for (i = 0; i < n_rec; i++) {
 		struct recordada *r = &rec[i];
 		u8 c[32];
@@ -777,6 +843,12 @@ void guarda_recordadas(void)
 			p = a_hex(p, t, 56);
 			memset(t, 0, sizeof t);
 			memset(c, 0, sizeof c);
+		} else {
+			u8 f[16];
+			firma_abierta(r->ssid, r->ssid_n, f);	/* (AP3-3) */
+			*p++ = 'A';
+			*p++ = ':';
+			p = a_hex(p, f, 16);
 		}
 		p += snprintf(p, 4, "\r\n");
 	}
@@ -1664,6 +1736,15 @@ static int carga_fw(int i, const char *archivo, const char *nombre)
 		return -1;
 	}
 	l = sc(SC_LARGO, m, 0, 0);
+	/* (AUDITORÍA 0.8.29, AP3-2) con tope, como el de las Intel y el de las Realtek:
+	 * con un largo de FFFFFFF0h o más, «l + 16» daba la vuelta (un búfer de nada y
+	 * se leía encima). El microcódigo es de 96 K y su cabecera de 180 octetos: de
+	 * 16 octetos a 1 MB (y un error de SC_LARGO, también fuera) */
+	if (l < 16 || l > 1024 * 1024) {
+		sc(SC_CERRAR, m, 0, 0);
+		hl_log(0, "%s: %u octetos no es un microcódigo de las Broadcom: no se usa\n", r, l);
+		return -1;
+	}
 	b = hl_malloc(l + 16);
 	n = b ? sc(SC_LEER, m, (u32)b, l) : 0;
 	sc(SC_CERRAR, m, 0, 0);
