@@ -2334,6 +2334,22 @@ svc_vds:
 ; interrupción con el procesador en anillo 0: solo puede ser la que despierta
 ; al HLT emulado; se refleja al programa V86, que sigue tras su HLT
 ring0_int:
+        ; #DB en el anillo 0: un punto de parada por hardware que un
+        ; depurador del programa V86 ha puesto (DR0-DR3, DR7) y que salta
+        ; cuando el monitor toca esa dirección. No es nuestro: se borra DR6
+        ; y se sigue (RF, por si era de instrucción), en vez de pararlo todo
+        ; con «error interno del monitor». [ESP] = vector, y sin código de
+        ; error: EIP, CS y EFLAGS detrás.
+        cmp dword [esp], 1
+        jne .nodb
+        push eax
+        xor eax, eax
+        mov dr6, eax
+        pop eax
+        or dword [esp+12], 0x10000  ; RF
+        add esp, 4
+        iretd
+.nodb:
         cmp byte [in_hlt], 0
         je fatal0
         mov byte [in_hlt], 0
@@ -2654,6 +2670,7 @@ gp_fault:
 .w7:
         cmp dl, 7
         jne .done
+        and eax, ~0x2000            ; sin GD: un MOV DRn del monitor daría #DB
         mov dr7, eax
         jmp .done
 .rddr:
@@ -2714,6 +2731,12 @@ gp_fault:
         mov ecx, cr0
         and ecx, ~0x6000002E
         or eax, ecx
+        mov ecx, eax                ; NW sin CD es una combinación no válida:
+        and ecx, 0x60000000         ; daría #GP aquí, en el anillo 0 (y el
+        cmp ecx, 0x20000000         ; monitor se pararía): sin NW
+        jne .wcok
+        and eax, ~0x20000000
+.wcok:
         mov cr0, eax
         jmp .done
 .wc3:
