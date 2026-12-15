@@ -263,6 +263,23 @@ static void sha256_texto(const u8 *d, u32 n, char *sal)
 
 /* un archivo leído entero; y, si es un PE, sus secciones para pasar de RVA al archivo */
 typedef struct { u8 *d; u32 n, pe, nsec, topc; } PeArch;
+/* (0.8.29, al integrar con las cuotas, K-M1) por qué no se ha podido abrir:
+ * antes, cualquier error al abrir era «no se encuentra», y con la tabla de
+ * archivos abiertos llena el Asistente decía «está todo» de un programa que
+ * no había podido leer. Ahora lee_entero da -2 si está y no se puede leer, y
+ * aquí queda el motivo */
+static u32 lee_error;
+static const char *motivo_lee(u32 e)
+{
+	switch (e) {
+	case E_LLENO: return "hay demasiados archivos abiertos (cierre algún programa y pruebe otra vez)";
+	case E_SIN_MEMORIA: return "no hay memoria";
+	case E_MAL: return "el disco falla";
+	case E_EN_USO: return "lo está usando otro programa";
+	case E_DENEGADO: return "acceso denegado";
+	}
+	return "no se puede abrir";
+}
 static int lee_entero(const char *ruta, PeArch *a)
 {
 	char c[200];
@@ -271,8 +288,10 @@ static int lee_entero(const char *ruta, PeArch *a)
 	a->n = 0;
 	a437(c, ruta, sizeof c);
 	m = sys_abrir(c, 0);
-	if (ES_ERROR(m))
-		return 0;
+	if (ES_ERROR(m)) {
+		lee_error = m;
+		return m == E_NO_HAY || m == E_SIN_DISCO || m == E_NO_CARPETA || m == E_NOMBRE_MALO || m == E_ES_CARPETA ? 0 : -2;
+	}
 	n = sys_largo(m);
 	if (ES_ERROR(n) || n > 0x4000000) {
 		sys_cerrar(m);
@@ -487,6 +506,11 @@ static void comprueba_pe(const char *ruta, const char *app_dll)
 	if (r == 0) {
 		di("%s: no se encuentra.", ruta);
 		dm("NOHAY\t%s", ruta);
+		return;
+	}
+	if (r == -2) {
+		di("%s: no se puede leer: %s.", ruta, motivo_lee(lee_error));
+		dm("NOLEE\t%s\t%s", ruta, motivo_lee(lee_error));
 		return;
 	}
 	if (r > 0)

@@ -13,6 +13,7 @@
  *      PROGRAMA <carpeta del programa>
  *      ARCHIVO <ruta> <ventanas|consola|dll|otro|no-pe> <tamaño> <sha256>
  *      NOHAY <ruta>
+ *      NOLEE <ruta> <motivo>     (0.8.29: está, pero no se ha podido leer)
  *      USA <archivo> <dll> <de dónde>
  *      FALTA <archivo> <dll> <función o #número>
  *      FALTADLL <archivo> <dll> <funciones>
@@ -130,6 +131,13 @@ static void linea_maquina(c_informe *i, const char *l)
 	char t[RUTA_MAX], r[RUTA_MAX];
 
 	campo(l, 0, t, sizeof t);
+	if (iguales(t, "NOLEE")) {
+		if (!i->no_lee[0]) {
+			campo(l, 1, i->no_lee, sizeof i->no_lee);
+			campo(l, 2, i->no_lee_motivo, sizeof i->no_lee_motivo);
+		}
+		return;
+	}
 	if (iguales(t, "ARCHIVO") || iguales(t, "NOHAY")) {
 		c_archivo *a = nuevo_archivo(i);
 
@@ -197,7 +205,7 @@ static void linea_maquina(c_informe *i, const char *l)
 /* ¿es una línea de /MAQUINA? (una palabra suya y un tabulador) */
 static int de_maquina(const char *l)
 {
-	static const char *const P[] = { "PROGRAMA\t", "ARCHIVO\t", "NOHAY\t", "USA\t", "FALTA\t", "FALTADLL\t", "RESUMEN\t", "TOTAL\t" };
+	static const char *const P[] = { "PROGRAMA\t", "ARCHIVO\t", "NOHAY\t", "NOLEE\t", "USA\t", "FALTA\t", "FALTADLL\t", "RESUMEN\t", "TOTAL\t" };
 	u32 k;
 
 	for (k = 0; k < sizeof P / sizeof P[0]; k++)

@@ -42,6 +42,8 @@ typedef struct {
 	u32 total_faltan;	/* lo que dice COMPRUEBA al final */
 	int leido_total;	/* (ha llegado hasta «En total») */
 	int maquina;		/* era la salida /MAQUINA */
+	char no_lee[RUTA_MAX];	/* (0.8.29) el primero que WIN32 no ha podido leer (NOLEE)... */
+	char no_lee_motivo[120];	/* ...y por qué */
 } c_informe;
 
 void inf_vacia(c_informe *i);

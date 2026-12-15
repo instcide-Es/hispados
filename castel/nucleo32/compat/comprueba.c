@@ -159,6 +159,13 @@ int comprueba(const char *ruta, c_informe *i, int con_sumas, char *error, u32 ca
 		return -1;
 	}
 	so_suelta(t);
+	/* (0.8.29) WIN32 no ha podido leer uno (la tabla de archivos abiertos
+	 * llena...): no se puede decir que esté todo */
+	if (i->no_lee[0]) {
+		fmt(error, cabe, "WIN32.BIN no ha podido leer %s: %s.", i->no_lee, i->no_lee_motivo[0] ? i->no_lee_motivo : "no se puede abrir");
+		inf_suelta(i);
+		return -1;
+	}
 	/* (el «/MAQUINA: no se encuentra» de un WIN32 de antes) */
 	if (!i->maquina)
 		for (k = 0; k < i->n_a; k++)

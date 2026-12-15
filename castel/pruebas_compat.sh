@@ -329,7 +329,10 @@ mira "el núcleo: «\\COMPAT.BIN» pedido desde otra unidad (D:, como Mi equipo 
 # segundo lo que queda hasta la reserva, y deja 1
 mira "con la tabla de archivos abiertos del sistema casi llena, el Asistente dice el motivo (antes: «No está WIN32.BIN (el paquete win32...)»)" \
   "^llena: quedaban 12 sitios en la tabla de archivos abiertos; dejo 1$" "^llena: quedaban [0-9]* sitios en la tabla de archivos abiertos; dejo 1$" \
-  "^No se puede comprobar: No se puede poner en marcha WIN32.BIN: hay demasiados archivos abiertos (cierre algún programa y pruebe otra vez)\.$"
+  "^No se puede comprobar: .*hay demasiados archivos abiertos (cierre algún programa y pruebe otra vez)\.$"
+# (0.8.29) con las cuotas, WIN32.BIN se pone en marcha pero no puede abrir el juego: antes decía
+# «[BIEN] JuegoDeMentira: está todo» (todo lo que no podía abrir era «no se encuentra»)
+sed -n '/llena 1 .llena/,$p' $S | grep -q "^\[BIEN\]" && ko "con la tabla casi llena, el Asistente da por bueno un programa que no ha podido leer: $(sed -n '/llena 1 .llena/,$p' $S | grep -m1 '^\[BIEN\]')"
 # el sistema en memoria (M:, los módulos del cargador: «sin tocar los discos», el CD) y un disco en el que sí se escribe:
 # antes, «No se puede usar la carpeta del usuario (\USUARIOS)»; ahora, una carpeta temporal en C:, y se dice
 mkfs.fat -F 32 -C $X/e.img 65536 > /dev/null && mmd -i $X/e.img ::JUEGOMEN && mcopy -i $X/e.img $J/JUEGOMEN/* ::JUEGOMEN/
