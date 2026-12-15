@@ -1272,7 +1272,7 @@ $(B)/ACCJUEGO.COM: tests/progs/accjuego.asm | $(B)
 	$(ASM) -o $@ $(B)/gen/$<
 
 # Lo que necesitan las pruebas (también lo usa tools/pruebas_pc.sh).
-TEST_DEPS = $(IMG) $(B)/VDSTEST.COM usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
+TEST_DEPS = $(IMG) $(B)/VDSTEST.COM $(B)/HSPPMAN.SYS usb usb486 cd cd486 paq paq486 h8086 $(B)/ACTPRUEB.COM $(B)/FIRMATST.COM nucprogs emmprogs joyprogs nesprogs smsprogs snesprogs mdprogs $(HVPJ) $(B)/LANZTEST.COM $(B)/ACCJUEGO.COM $(B)/prueba_wifi $(B)/chip_sim $(B)/HSPWSIM.BIN $(ACPI) $(B)/acpi_sim $(B)/CMOSW.COM $(B)/VTDON.COM $(B)/PITIDO.COM $(B)/HDAVIVO.COM
 
 para-pruebas: $(TEST_DEPS)
 # los disquetes de Hispa-8086 (run_reinicio_silencio_tests.sh los arranca)
@@ -1465,6 +1465,7 @@ test: $(TEST_DEPS)
 	tests/run_dpmilim_tests.sh $(IMG)
 	tests/run_emmlim_tests.sh $(IMG)
 	tests/run_emmdma_tests.sh $(IMG)
+	tests/run_pman_tests.sh $(IMG)
 	tests/run_f4gb_tests.sh $(IMG)
 	tests/run_fcbdev_tests.sh $(IMG)
 	tests/run_firma_tests.sh $(IMG)

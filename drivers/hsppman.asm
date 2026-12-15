@@ -59,6 +59,10 @@ interrupt:
         je init
         cmp al, 3                   ; IOCTL de entrada
         jne .hecho
+        ; el bloque es de 14 octetos y se escribe hasta el último: con una
+        ; cuenta menor se pisaría lo que haya detrás del búfer del programa
+        cmp word [es:bx+0x12], 14
+        jb .corto
         push es
         push bx
         les di, [es:bx+0x0E]        ; el bloque de petición
@@ -67,10 +71,15 @@ interrupt:
         pop es
 .hecho:
         mov word [es:bx+3], 0x0100
+.fin:
         pop es
         pop ds
         popad
         retf
+.corto:
+        mov word [es:bx+0x12], 0    ; nada transferido
+        mov word [es:bx+3], 0x810C  ; error: fallo general
+        jmp .fin
 
 ; ES:DI = bloque (Opcode, Status, Pointer1, Pointer2, Word1)
 peticion_ioctl:
