@@ -863,7 +863,7 @@ módulo Red
                 devolver Usbmovil.estado(puntero(p))
             caso 1:
                 si n > 1024 o no puede(p, 20 + n, cierto) entonces devolver NO_VALE fin
-                devolver control_(gen, puntero(p))
+                devolver control_(gen, puntero(p), n)       ; (AP-M8) p[4] no pasa de lo comprobado
             caso 2:
                 si n > Usbmovil.BÚFER o no puede(p, n, falso) entonces devolver NO_VALE fin
                 devolver Usbmovil.enviar(gen, puntero(p), n)

@@ -169,5 +169,62 @@ PY
   S=$X/ciclo$c.sal
   mira "$que: (DISCO HOSTIL) una carpeta con su cadena en ciclo y llena de borradas: «dir» vuelve, el disco se sigue leyendo y el montón, sin fugas" \
     "^DESPUES" "Directorio de C:.TEXTOS" "^montón sin fugas"
+  # (0.8.29, pega de DH-1) y «dir» lo dice (antes salía como vacía: «0 archivos»)
+  mira "$que: (DISCO HOSTIL) «dir» de la carpeta en ciclo dice «Carpeta no válida» (antes, vacía y sin error)" "^Carpeta no válida (o el disco falla)"
+  # 6. (0.8.29, pega de DH-1) un ARCHIVO de 4 GB cuya cadena va en ciclo de
+  # un sector de la FAT a otro (c1 -> c2 -> c1): ir a su final eran
+  # millones de pasos, con una lectura de la FAT en cada uno, con el
+  # cerrojo de fat.cas cogido. Ahora ninguna cadena pasa de los clusters
+  # del volumen: el error, en el acto, y el disco se sigue leyendo
+  I=$X/bucle$c.img
+  if ! $AQUI/nucleo32/disco.sh $I $c > $X/dbucle$c.txt 2>&1; then ko "$que: no se puede hacer el disco del bucle: $(tail -1 $X/dbucle$c.txt)"; continue; fi
+  head -c 4096 /dev/urandom > $X/bucle.bin; mcopy -i $I $X/bucle.bin ::BUCLE.BIN
+  python3 -I - $I > $X/bucle$c.txt 2>&1 <<'PY2'
+import sys, struct
+d = bytearray(open(sys.argv[1], 'rb').read())
+bps, spc, rsvd, nfat, raiz = struct.unpack_from('<HBHBH', d, 11)
+fsz = struct.unpack_from('<H', d, 22)[0] or struct.unpack_from('<I', d, 36)[0]
+tot = struct.unpack_from('<H', d, 19)[0] or struct.unpack_from('<I', d, 32)[0]
+ri = rsvd + nfat * fsz
+dat = ri + (raiz * 32 + bps - 1) // bps
+nc = (tot - dat) // spc
+clase = 32 if raiz == 0 else (12 if nc < 4085 else 16)
+def sec(c): return (dat + (c - 2) * spc) * bps
+def pon(c, v):
+    for k in range(nfat):
+        b = (rsvd + k * fsz) * bps
+        if clase == 12:
+            o = b + c + c // 2; w = d[o] | d[o + 1] << 8
+            w = (w & 0x000F) | (v << 4) if c & 1 else (w & 0xF000) | v
+            d[o:o + 2] = struct.pack('<H', w)
+        elif clase == 16: d[b + 2 * c:b + 2 * c + 2] = struct.pack('<H', v)
+        else: d[b + 4 * c:b + 4 * c + 4] = struct.pack('<I', v)
+def fat32(c): return struct.unpack_from('<I', d, rsvd * bps + 4 * c)[0] & 0x0FFFFFFF
+def off(c): return c * 3 // 2 if clase == 12 else c * clase // 8       # su sitio en la FAT
+if raiz: sitios = range(ri * bps, ri * bps + raiz * 32, 32)
+else:
+    sitios, c = [], struct.unpack_from('<I', d, 44)[0]
+    while 2 <= c < 0x0FFFFFF8 and len(sitios) < 65536:
+        sitios += range(sec(c), sec(c) + spc * bps, 32); c = fat32(c)
+for o in sitios:
+    if d[o:o + 11] == b'BUCLE   BIN':
+        c1 = struct.unpack_from('<H', d, o + 20)[0] << 16 | struct.unpack_from('<H', d, o + 26)[0]
+        c2 = c1 + 1
+        while c2 < nc + 1 and off(c2) // bps == off(c1) // bps: c2 += 1
+        c2 += 3                                     # (y no en el mismo sector que el de al lado)
+        assert c2 < nc + 2 and off(c2) // bps != off(c1) // bps
+        pon(c1, c2); pon(c2, c1)
+        d[o + 28:o + 32] = struct.pack('<I', 0xFFFFFFF0)     # 4 GB
+        open(sys.argv[1], 'wb').write(d)
+        print('bucle: FAT%d, BUCLE.BIN en %d <-> %d (sectores %d y %d de la FAT), %d clusters de %d octetos' % (clase, c1, c2, off(c1) // bps, off(c2) // bps, nc, spc * bps))
+        break
+else: print('bucle: no está BUCLE.BIN')
+PY2
+  grep -q "^bucle: FAT" $X/bucle$c.txt || { ko "$que: no se hace el disco del bucle: $(cat $X/bucle$c.txt)"; continue; }
+  DISCO=$I MODULOS= MEMORIA=64 timeout 200 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ordenes "prueba final bucle.bin" ":hasta 60 1 ^final: sigo" "echo DESPUES" \
+    ":hasta 30 1 ^DESPUES" "type leeme.txt" salir monton apagar > $X/bucle$c.sal 2>&1
+  S=$X/bucle$c.sal
+  mira "$que: (DISCO HOSTIL) un archivo de 4 GB con su cadena en ciclo entre dos sectores de la FAT: ir a su final y leer da error en el acto, el disco se sigue leyendo y el montón, sin fugas" \
+    "^final: al leer: " "^final: sigo en marcha" "^DESPUES" "^montón sin fugas"
 done
 }

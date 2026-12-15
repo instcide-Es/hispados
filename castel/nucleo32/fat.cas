@@ -502,6 +502,13 @@ módulo Fat
         fin
         oc := sectores_cluster * SECTOR
         quiero := a.posición div oc
+        ; (0.8.29, DISCO HOSTIL, pega de DH-1) ninguna cadena tiene más
+        ; clusters que el volumen: más allá, está en ciclo (un archivo de 4 GB
+        ; con FAT[c] = c eran hasta millones de pasos con el cerrojo cogido)
+        si quiero >= clusters entonces
+            fallo := cierto
+            devolver 0
+        fin
         ; (ESCUDO) lo que se sabe seguido desde el principio (de esta apertura)
         si a.serie = 0 o a.contiguo_serie <> a.serie entonces
             a.contiguo_serie := a.serie
@@ -537,6 +544,7 @@ módulo Fat
         a.contiguo_serie := 0                   ; (ESCUDO) al escribir, la cadena puede cambiar: otra vez a contar
         oc := sectores_cluster * SECTOR
         quiero := a.posición div oc
+        si quiero >= clusters entonces devolver 0 fin       ; (pega de DH-1) ni cabe, ni se recorre un ciclo
         si a.primero < 2 entonces
             s := reserva_cluster()
             si s = 0 entonces devolver 0 fin

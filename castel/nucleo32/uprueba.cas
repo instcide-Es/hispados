@@ -265,6 +265,25 @@ módulo UPrueba
         escribir("abierto: sigo en marcha, y acabo\n")
     fin
 
+    ; (0.8.29, DISCO HOSTIL, pega de DH-1) «final RUTA»: abre el archivo, va
+    ; a 16 octetos del final y los lee. Con un archivo de 4 GB cuya cadena
+    ; está en ciclo (de un sector de la FAT a otro), llegar al final eran
+    ; millones de pasos (y de lecturas) con el cerrojo de fat.cas cogido
+    función final()
+        variable m, r: nat32
+        m := abrir(quién)
+        si es_error(m) entonces
+            escribir("final: no se puede abrir ", dirección(quién[0]), ": ", texto_error(m), "\n")
+            devolver
+        fin
+        r := mover(m, -16, DESDE_FINAL)
+        si es_error(r) entonces escribir("final: al ir al final: ", texto_error(r), "\n") sino imprimir1("final: en %u\n", r) fin
+        r := leer(m, trozo, 16)
+        si es_error(r) entonces escribir("final: al leer: ", texto_error(r), "\n") sino imprimir1("final: leídos %u octetos\n", r) fin
+        cerrar(m)
+        escribir("final: sigo en marcha, y acabo\n")
+    fin
+
     ; (AUDITORÍA 0.8.28 de Claude 1, K-C1 y K-C2) una llamada al núcleo, tal cual
     función ll(n: nat32, a: nat32, b: nat32, c: nat32): nat32
         ensamblador
@@ -582,6 +601,10 @@ módulo UPrueba
         fin
         si iguales(modo, "abierto") entonces
             abierto()
+            devolver 0
+        fin
+        si iguales(modo, "final") entonces
+            final()
             devolver 0
         fin
         si iguales(modo, "letras") entonces

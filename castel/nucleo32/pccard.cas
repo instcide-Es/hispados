@@ -500,6 +500,10 @@ módulo Pccard
         trae_sector(b, puntero(dirección(identidad)))
         t16[z].lba := identidad[49] yb 0x200 <> 0
         t16[z].sectores := nat32(identidad[60]) ob (nat32(identidad[61]) << 16)
+        ; (0.8.29, AUDITORÍA DE APARATOS, AP-M9) con LBA28 no se pasa de 2^28
+        ; sectores (128 GB): un disco que diga más haría caer las escrituras de
+        ; más arriba, sin los 4 bits de arriba, en los sectores de abajo
+        si t16[z].sectores > 0x0FFFFFFF entonces t16[z].sectores := 0x0FFFFFFF fin
         para i desde 0 hasta 19 hacer
             t16[z].modelo[i * 2] := identidad[27 + i] >> 8
             t16[z].modelo[i * 2 + 1] := identidad[27 + i]

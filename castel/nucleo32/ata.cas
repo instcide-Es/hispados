@@ -211,6 +211,10 @@ módulo Ata
         si identidad[53] yb 4 <> 0 entonces modo_udma[u] := (identidad[88] >> 8) yb 0x7F fin
         modo_mdma[u] := (identidad[63] >> 8) yb 0x07
         discos[u].sectores := nat32(identidad[60]) ob (nat32(identidad[61]) << 16)
+        ; (0.8.29, AUDITORÍA DE APARATOS, AP-M9) con LBA28 no se pasa de 2^28
+        ; sectores (128 GB): un disco que diga más haría caer las escrituras de
+        ; más arriba, sin los 4 bits de arriba, en los sectores de abajo
+        si discos[u].sectores > 0x0FFFFFFF entonces discos[u].sectores := 0x0FFFFFFF fin
         ; el modelo: 40 letras, de dos en dos y con cada par al revés
         para i desde 0 hasta 19 hacer
             discos[u].modelo[i * 2] := identidad[27 + i] >> 8

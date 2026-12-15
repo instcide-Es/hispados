@@ -479,7 +479,7 @@ módulo UOrdenes
     fin
 
     función orden_dir(dónde: puntero a byte)
-        variable m, archivos, carpetas, octetos, libres, cluster, mía: nat32
+        variable m, archivos, carpetas, octetos, libres, cluster, mía, r: nat32
         variable punto: bool
         patrón[0] := 0
         copiar_hasta(ruta, dónde, LÍNEA)
@@ -511,7 +511,11 @@ módulo UOrdenes
         archivos := 0
         carpetas := 0
         octetos := 0
-        mientras entrada_larga(m, e, largo) y no corte() hacer
+        ; (0.8.29, DISCO HOSTIL: DH-1 y DH-3) si el núcleo da un error (una
+        ; carpeta con su cadena en ciclo o de un tamaño imposible, o el disco
+        ; que falla), se dice: antes salía como vacía
+        r := entrada_larga_r(m, e, largo)
+        mientras r = 1 y no corte() hacer
             punto := e.nombre[0] = '.' y patrón[0] <> 0
             si e.atributos yb OCULTO = 0 y no punto y casa_e(patrón) entonces
                 enseña_entrada()
@@ -522,8 +526,10 @@ módulo UOrdenes
                     octetos := octetos + e.tamaño
                 fin
             fin
+            r := entrada_larga_r(m, e, largo)
         fin
         cerrar(m)
+        si es_error(r) entonces escribir("Carpeta no válida (o el disco falla): se deja de leer aquí.\n") fin
         imprimir2("%8u archivos  %12u octetos\n", archivos, octetos)
         imprimir1("%8u carpetas", carpetas)
         libres := dato(DATO_CLUSTERS_LIBRES)

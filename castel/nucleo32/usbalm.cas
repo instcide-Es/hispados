@@ -52,6 +52,10 @@ módulo Usbalm
     variable etiqueta: nat32                    ; cada orden lleva un número, que vuelve en su estado
     variable scsi: arreglo [16] de byte         ; la orden SCSI que se va a mandar
     variable encontrada: nat32                  ; la última que ha apuntado mira()
+    ; (0.8.29, AUDITORÍA DE APARATOS, AP-M3) la última orden ha fallado en el
+    ; transporte (el envoltorio, los datos o el estado no han ido), y no
+    ; porque la memoria diga que no: callada, no tiene sentido insistir
+    variable transporte_falla: bool
 
     ; (MÓVIL) con «usbasinc» en la línea del cargador (las pruebas): lo que
     ; entra se recibe por la tubería a granel que no espera (granel_abre,
@@ -99,6 +103,7 @@ módulo Usbalm
         variable r: ent32
         variable i, a: nat32
         a := memorias[m].aparato
+        transporte_falla := cierto              ; (AP-M3) hasta que llegue su estado
         etiqueta := etiqueta + 1
         llenar(puntero(sobres), 0x60, 0)
         c := puntero(sobres)
@@ -139,6 +144,7 @@ módulo Usbalm
             reinicia(m)
             devolver falso
         fin
+        transporte_falla := falso
         devolver b[12] = 0
     fin
 
@@ -181,7 +187,7 @@ módulo Usbalm
 
     ; mira si esa interfaz del aparato a es una memoria y la apunta
     función mira(a: nat32, k: nat32)
-        variable m, i, entra, sale, lista: nat32
+        variable m, i, entra, sale, lista, tope: nat32
         variable p: puntero a byte
         variable bien: bool
         ; un sitio libre
@@ -211,7 +217,7 @@ módulo Usbalm
         prepara_orden(0x12)
         scsi[4] := 36
         si no orden(m, 6, 36, cierto) entonces
-            si no orden(m, 6, 36, cierto) entonces devolver fin
+            si no orden(m, 6, 36, cierto) entonces devolver fin     ; (la segunda, tras reiniciar la clase)
         fin
         para i desde 0 hasta 23 hacer memorias[m].modelo[i] := p[8 + i] fin
         i := 24
@@ -228,13 +234,20 @@ módulo Usbalm
             encontrada := m
             devolver
         fin
-        ; ¿está lista? (una memoria recién enchufada puede tardar)
+        ; ¿está lista? (una memoria recién enchufada puede tardar). (0.8.29,
+        ; AP-M3) Si no contesta (el transporte falla), se sale a la primera; y
+        ; en todo, no más de 20 s: antes, una memoria callada eran 20 vueltas
+        ; de esperas de 3 y 10 s (minutos) con tres cerrojos cogidos (el de
+        ; aquí, el de usbcal.cas y el de usb.cas): ni enchufes, ni otras
+        ; memorias, y el teclado y el ratón USB a tramos
         bien := falso
         lista := 0
-        mientras no bien y lista < 20 hacer
+        tope := tics + 2000
+        mientras no bien y lista < 20 y tics < tope hacer
             prepara_orden(0x00)
             bien := orden(m, 6, 0, falso)
             si no bien entonces
+                si transporte_falla entonces romper fin
                 pregunta_fallo(m)
                 espera_ms(100)
             fin

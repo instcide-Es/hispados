@@ -313,7 +313,7 @@ módulo Uhci
     ; en los TD de datos (los que hay entre «primero_datos» y «estado»).
     función ejecuta(c: nat32, ref a: Aparato, n: nat32, primero_datos: nat32, estado: nat32, cs: nat32, ref hechos: nat32): ent32
         variable q, t: puntero a nat32
-        variable tope, vueltas, i, e, tope_datos, tic: nat32
+        variable tope, vueltas, i, e, tope_datos, tic, l, m: nat32
         variable corto, acabado: bool
         q := puntero(uhcis[c].mem + D_TRABAJO)
         q[1] := uhcis[c].mem + D_TD
@@ -341,9 +341,18 @@ módulo Uhci
                     devolver T_FALLO
                 fin
                 si i >= primero_datos y i < tope_datos entonces
-                    hechos := hechos + ((e + 1) yb 0x7FF)
+                    l := (e + 1) yb 0x7FF               ; lo que ha llegado
+                    m := ((t[2] >> 21) + 1) yb 0x7FF    ; lo que se pedía
+                    ; (0.8.29, AUDITORÍA DE APARATOS, AP-M7) más de lo pedido
+                    ; en un TD: la controladora miente (y la suma pasaría de
+                    ; lo que mide el búfer)
+                    si l > m entonces
+                        q[1] := 1
+                        devolver T_FALLO
+                    fin
+                    hechos := hechos + l
                     ; ¿ha llegado menos de lo pedido? Ahí acaban los datos
-                    si ((e + 1) yb 0x7FF) < (((t[2] >> 21) + 1) yb 0x7FF) entonces
+                    si l < m entonces
                         si estado = NINGUNA entonces
                             q[1] := 1
                             devolver 0
@@ -522,10 +531,12 @@ módulo Uhci
         devolver t
     fin
 
-    ; pide hasta n octetos (como mucho MAX_GTD paquetes) a «datos» (física)
+    ; pide hasta n octetos (como mucho MAX_GTD paquetes) a «datos» (física).
+    ; (0.8.29, AP-M6) el último TD pide solo lo que falta hasta n (antes, un
+    ; paquete entero: hasta p - 1 octetos más allá de n)
     público función asinc_pide(c: nat32, t: nat32, datos: nat32, n: nat32)
         variable q, d: puntero a nat32
-        variable i, k, p, tg: nat32
+        variable i, k, p, tg, l: nat32
         p := uhcis[c].gpaquete
         k := (n + p - 1) div p
         si k > MAX_GTD entonces k := MAX_GTD fin
@@ -534,7 +545,9 @@ módulo Uhci
         para i desde 0 hasta k - 1 hacer
             d := puntero(uhcis[c].gmem + i * 0x20)
             si i = k - 1 entonces d[0] := 1 sino d[0] := (uhcis[c].gmem + (i + 1) * 0x20) ob 4 fin
-            d[2] := uhcis[c].gtoken ob (((tg + i) yb 1) << 19) ob (((p - 1) yb 0x7FF) << 21)
+            l := p
+            si n > i * p y n - i * p < p entonces l := n - i * p fin
+            d[2] := uhcis[c].gtoken ob (((tg + i) yb 1) << 19) ob (((l - 1) yb 0x7FF) << 21)
             d[3] := datos + i * p
             d[1] := ACTIVO ob 0x18000000 ob 0x20000000 ob uhcis[c].gbaja     ; tres intentos; si llega menos, se para
         fin
@@ -562,6 +575,10 @@ módulo Uhci
                 devolver T_FALLO
             fin
             l := (e + 1) yb 0x7FF
+            si l > ((d[2] >> 21) + 1) yb 0x7FF entonces        ; (0.8.29, AP-M7) más de lo pedido: miente
+                q[1] := 1
+                devolver T_FALLO
+            fin
             total := total + l
             si l < uhcis[c].gpaquete entonces
                 ; corto: ahí acaba

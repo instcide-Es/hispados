@@ -276,7 +276,7 @@ módulo Cardbus
                     fin
                     t := ((nob (m yb 0xFFFFFFFC)) + 1) yb 0xFFFF
                     v := (sig_io + t - 1) yb (0 - t)
-                    si t <> 0 y sig_io <> 0 y v + t <= zócalos[z].puertos_fin entonces
+                    si t <> 0 y sig_io <> 0 y v >= sig_io y v <= zócalos[z].puertos_fin y t <= zócalos[z].puertos_fin - v entonces     ; (0.8.29, AP-M11) sin dar la vuelta
                         pci_escribir(a, PCI_BAR0 + k * 4, v)
                         sig_io := v + t
                         orden := orden ob 0x01
@@ -291,7 +291,7 @@ módulo Cardbus
                     fin
                     t := (nob (m yb 0xFFFFFFF0)) + 1
                     v := (sig_mem + t - 1) yb (0 - t)
-                    si t <> 0 y v >= sig_mem y v + t <= zócalos[z].mem_fin entonces
+                    si t <> 0 y v >= sig_mem y v <= zócalos[z].mem_fin y t <= zócalos[z].mem_fin - v entonces     ; (0.8.29, AP-M11) sin dar la vuelta
                         pci_escribir(a, PCI_BAR0 + k * 4, v)
                         si zócalos[z].zona = 0 entonces zócalos[z].zona := v fin
                         sig_mem := v + t

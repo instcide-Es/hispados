@@ -201,6 +201,23 @@ if mkntfs -F -Q -q -c 4096 -L HOSTIL $X/h.img > /dev/null 2>&1 && ntfs-3g $X/h.i
   if grep -q "^hostil: .* mide 0x" $X/h.txt && cmp -s $X/h0.txt $X/h1.txt && grep -q "^pon .*A9999.TXT: error" $S && ! grep -q "A9999" <(grep -v "^pon" $S) && grep -q "^código 0$" $S; then
     ok "NTFS hostil: una entrada del índice de más de 1024 octetos en una hoja casi llena ($(sed 's/^hostil: //' $X/h.txt)): crear ahí da error y el índice no se toca"
   else ko "NTFS hostil (entrada del índice de más de 1024 octetos): $(cat $X/h.txt); $(grep -m2 "^pon\|^código" $S | tr '\n' ' ')"; diff $X/h0.txt $X/h1.txt | head -4 | sed 's/^/        /'; fi
+  # 1i. (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, pega de DH-2) una
+  # carpeta con 600 archivos, con 6 de sus hojas en cadena: cada una, nodo interno cuyas
+  # entradas tienen todas por hijo a la siguiente (fsprueba/indxhostil.py
+  # cadena): borrar la carpeta (vacía) la recorre. Con el ntfsesc.cas de
+  # antes, recorre() solo limitaba la hondura (16): k^5 visitas (millones)
+  # con el cerrojo; ahora no pasa de los bloques del índice: error en el acto
+  rm -f $X/hc.img; truncate -s 32M $X/hc.img
+  if mkntfs -F -Q -q -c 4096 -L CADENA $X/hc.img > /dev/null 2>&1 && ntfs-3g $X/hc.img $X/mh && mkdir $X/mh/CARPETA; then
+    for k in $(seq 1000 1599); do : > $X/mh/CARPETA/B$k.TXT; done
+  fi
+  fusermount -u $X/mh
+  python3 -I $H cadena $X/hc.img > $X/hc.txt 2>&1
+  S=$X/hc.sal
+  timeout 120 $C "hc.img|ntfs|0|rw|rd:\\CARPETA|pon:\\otro.txt=corto.txt|crc:\\otro.txt" > $S 2>&1; echo "código $?" >> $S
+  if grep -q "^cadena: " $X/hc.txt && grep -q "^rd .*CARPETA: [0-9A-F]" $S && ! grep -q "^rd .*CARPETA: 0$" $S && grep -q "^código 0$" $S; then
+    ok "NTFS hostil: hojas del índice en cadena, cada una con todas sus entradas hacia la siguiente ($(sed 's/^cadena: //' $X/hc.txt)): borrar la carpeta da error en el acto, sin recorrer todos los caminos"
+  else ko "NTFS hostil (hojas del índice en cadena): $(cat $X/hc.txt); $(grep -m3 "^rd\|^pon\|^código" $S | tr '\n' ' ')"; fi
 else ko "NTFS hostil: no se hace la imagen con mkntfs y ntfs-3g"; fusermount -u $X/mh 2> /dev/null; fi
 
 # ---- 2. cortes de luz ----
