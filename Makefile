@@ -1435,6 +1435,7 @@ test: $(TEST_DEPS)
 	tests/run_hispasnes_tests.sh $(IMG)
 	tests/run_hispadrv_tests.sh $(IMG)
 	tests/run_red_tests.sh $(IMG)
+	tests/run_red_v86_tests.sh $(IMG)
 	tests/run_yukon_tests.sh
 	tests/run_red32_tests.sh $(IMG)
 	tests/run_navegador_tests.sh $(IMG)
