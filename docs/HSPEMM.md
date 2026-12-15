@@ -206,9 +206,10 @@ Un solo fichero, `drivers/hspemm.asm`, con tres partes:
      la dirección cae en un UMB o en el marco EMS se programa la dirección
      física (y se devuelve la «virtual» al leerla). El búfer entero (con la
      cuenta) tiene que estar seguido en física, sin cruzar 64 KB (128 KB en
-     los canales 4-7) en física y bajo 16 MB; si no, el canal se queda con
-     la máscara puesta aunque el programa la quite (la BIOS da error de
-     plazo en vez de pisar memoria de otro). Además el núcleo pasa por
+     los canales 4-7) en física y bajo 16 MB; si no, y si la transferencia
+     escribe en memoria, el canal se queda con la máscara puesta aunque el
+     programa la quite (la BIOS da error de plazo en vez de pisar memoria de
+     otro; las de lectura, como el sonido, siguen). Además el núcleo pasa por
      un búfer bajo las lecturas y escrituras de disco de la BIOS con destino
      por encima de A000 (DMA de la disquetera, controladoras USB/AHCI).
    - **8254**: los modos 6 y 7 se escriben como 2 y 3 (son lo mismo, pero

@@ -3156,7 +3156,10 @@ dma_fix:
 ; escribir la dirección, la página o la cuenta (cada programa lo hace en un
 ; orden), y al destaparlo se deja como lo quiere el programa. Si todo el
 ; búfer es físico tal cual (memoria convencional, o por encima del mega), el
-; DMA es el del equipo: no se toca. Conserva todo.
+; DMA es el del equipo: no se toca. Solo se tapa lo que ESCRIBE en memoria
+; (modo de escritura, o el modo aún no se sabe): una transferencia de lectura
+; (memoria -> tarjeta, el sonido) que se sale solo lee otros datos, y
+; taparla dejaría al programa esperando una IRQ que no llega. Conserva todo.
 ; -----------------------------------------------------------------------------
 dma_mira:
         pushad
@@ -3216,6 +3219,8 @@ dma_mira:
         test ecx, esi
         jz .pon
 .tapa:
+        cmp byte [dma_lee+edi], 0   ; del 8237 a la memoria no: solo lee, no
+        jne .pon                    ; pisa nada (taparlo colgaría el sonido)
         mov bl, 1
 .pon:
         mov al, [dma_tapado+edi]
@@ -3270,6 +3275,8 @@ dma_mira:
 ;   0Fh/DEh  los cuatro: bit n = 1 tapar el canal n
 ;   0Eh/DCh  quitar todas las máscaras
 ;   0Dh/DAh  reinicio del controlador: todas puestas
+;   0Bh/D6h  modo: se anota si el canal solo lee de memoria (dma_lee) y se
+;            vuelve a mirar su búfer
 dma_mascara:
         push eax
         push ebx
@@ -3284,6 +3291,8 @@ dma_mascara:
         je .quitar
         cmp edx, 0x0D
         je .reinicio
+        cmp edx, 0x0B
+        je .modo
         mov esi, 4
         cmp edx, 0xD4
         je .uno
@@ -3293,6 +3302,8 @@ dma_mascara:
         je .quitar
         cmp edx, 0xDA
         je .reinicio
+        cmp edx, 0xD6
+        je .modo
 .sigue:
         clc
 .r:
@@ -3343,6 +3354,21 @@ dma_mascara:
         pop edx
         stc
         jmp .r
+.modo:
+        movzx ebx, al
+        and ebx, 3
+        add ebx, esi
+        mov cl, al
+        shr cl, 2
+        and cl, 3
+        cmp cl, 2                   ; 10b: lectura (de la memoria al aparato)
+        sete cl
+        mov [dma_lee+ebx], cl
+        push edi
+        mov edi, ebx
+        call dma_mira
+        pop edi
+        jmp .sigue
 .reinicio:
         mov cl, 0x0F                ; las cuatro con máscara
         call .anota
@@ -5258,6 +5284,7 @@ dma_page    resb 8
 vds_dis     resb 8                  ; [VDS] 810Bh: cuántas veces se ha pedido no traducir cada canal
 dma_tapado  resb 8                  ; 1: el búfer no vale en física, canal con máscara (dma_mira)
 dma_abierto resb 8                  ; 1: el programa quiere el canal sin máscara
+dma_lee     resb 8                  ; 1: modo de lectura (memoria -> aparato): no se tapa
 dma_ff      resb 2
 pic_master  resw 1
 pic_slave   resw 1
