@@ -658,6 +658,17 @@ init:
         mov si, msg_v86
         jmp fin_mal
 .real:
+        ; la línea A20 se abre por el puerto 92h (nuc): sin él (algunos 386)
+        ; se lee FFh, el bit 1 parecería «abierta» y el núcleo correría por
+        ; encima de 1 MB con ella cerrada. (Los equipos con ACPI lo tienen.)
+        in al, 0x92
+        cmp al, 0xFF
+        jne .p92
+        cmp byte [o_auto], 0
+        jne fin_mal_callado
+        mov si, msg_no92
+        jmp fin_mal
+.p92:
         ; gestor XMS
         mov ax, 0x4300
         int 0x2F
@@ -1774,6 +1785,7 @@ msg_noun1   db "No se puede descargar: otro programa residente se cargó despué
 msg_notres  db "HSPACPI no está cargado.", 13, 10, 0
 msg_apm     db "La BIOS de este equipo ya da la batería por APM: HSPACPI no hace falta", 13, 10
             db "(con /F se carga de todos modos).", 13, 10, 0
+msg_no92    db "Este equipo no tiene el puerto 92h (la línea A20): HSPACPI no puede ir.", 13, 10, 0
 msg_v86     db "HSPACPI no funciona con HSPEMM ni otro gestor de memoria expandida (modo V86).", 13, 10
             db "Quite HSPEMM.SYS de CONFIG.SYS para ver la batería.", 13, 10, 0
 msg_noxms   db "HSPACPI necesita memoria extendida: cargue HSPXMS.SYS en CONFIG.SYS.", 13, 10, 0
