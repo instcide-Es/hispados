@@ -162,7 +162,8 @@ gdt         dq 0
 
 ; =============================================================================
 ;  Llamar al núcleo: EAX = función, EDX = dirección lineal de la petición
-;  -> EAX = resultado (-97 si ya se estaba dentro). DS = CS. Conserva lo demás.
+;  -> EAX = resultado (-97 si ya se estaba dentro, -98 si el procesador está
+;  en modo V86: no se puede entrar). DS = CS. Conserva lo demás.
 ;  (Como en HSPWIFI.)
 ; =============================================================================
 nuc:
@@ -174,6 +175,20 @@ nuc:
         popf
         ret
 .libre:
+        ; ¿modo V86? (Windows 386 mejorado, o un gestor de memoria cargado
+        ; después): lgdt, lidt y mov cr0 darían un fallo de protección dentro
+        ; de la máquina virtual. Al instalar ya se mira; aquí, en cada
+        ; llamada, porque el reloj y la INT 2Fh siguen llegando con Windows.
+        ; (smsw no es privilegiada en V86.) EAX es la función: se guarda.
+        push ax
+        smsw ax
+        test al, 1
+        pop ax
+        jz .real
+        mov eax, -98
+        popf
+        ret
+.real:
         mov byte [en_nucleo], 1
         push ebx
         push ecx
@@ -317,6 +332,8 @@ paso:
         jz .uno
         cmp eax, -97                ; ocupado: dentro de un segundo
         je .luego
+        cmp eax, -98                ; modo V86 (Windows): luego, sin darlo por
+        je .luego                   ; muerto, que siga al salir de Windows
         mov byte [muerto], 1        ; el núcleo ha fallado: no se le llama más
 .luego:
         mov eax, 18
@@ -488,7 +505,8 @@ unload:
         jne .notours
         cmp [es:0x15*4+2], dx
         jne .notours
-        mov eax, LL_PARA
+        mov byte [muerto], 1        ; (primero: el reloj ya no lo llama, que
+        mov eax, LL_PARA            ; el núcleo se para y su memoria se va)
         xor edx, edx
         call nuc
         cli
@@ -640,6 +658,17 @@ init:
         mov si, msg_v86
         jmp fin_mal
 .real:
+        ; la línea A20 se abre por el puerto 92h (nuc): sin él (algunos 386)
+        ; se lee FFh, el bit 1 parecería «abierta» y el núcleo correría por
+        ; encima de 1 MB con ella cerrada. (Los equipos con ACPI lo tienen.)
+        in al, 0x92
+        cmp al, 0xFF
+        jne .p92
+        cmp byte [o_auto], 0
+        jne fin_mal_callado
+        mov si, msg_no92
+        jmp fin_mal
+.p92:
         ; gestor XMS
         mov ax, 0x4300
         int 0x2F
@@ -689,7 +718,32 @@ init:
         cmp dword [tbuf+4], 0x31434148  ; «HAC1»
         jne .mal_bin
         cmp dword [tbuf+24], LL_VER     ; [SALUD] y de esta versión
-        je .cab
+        jne .mal_bin
+        ; los topes de la cabecera: con los segmentos de 4 GB, un archivo
+        ; dañado que dijera más memoria, la pila o la tabla de interrupciones
+        ; fuera del bloque haría escribir (los datos a cero, la IDT) sobre la
+        ; memoria XMS de otros. Tamaño <= memoria <= bloque - 1 MB (lo que
+        ; deja copia_archivo para trabajar); la pila (alineada a 4) y la IDT
+        ; (256 octetos) dentro de la memoria y detrás de la cabecera.
+        mov ecx, [tbuf+12]              ; memoria (archivo y datos a cero)
+        cmp [tbuf+8], ecx
+        ja .mal_bin
+        cmp ecx, BLOQUE_KB * 1024 - 0x100000
+        ja .mal_bin
+        mov eax, [tbuf+16]              ; pila
+        cmp eax, 32
+        jb .mal_bin
+        cmp eax, ecx
+        ja .mal_bin
+        test al, 3
+        jnz .mal_bin
+        mov eax, [tbuf+20]              ; IDT
+        cmp eax, 32
+        jb .mal_bin
+        add eax, 256
+        jc .mal_bin
+        cmp eax, ecx
+        jbe .cab
 .mal_bin:
         mov si, msg_badbin
         jmp fin_mal
@@ -1731,6 +1785,7 @@ msg_noun1   db "No se puede descargar: otro programa residente se cargó despué
 msg_notres  db "HSPACPI no está cargado.", 13, 10, 0
 msg_apm     db "La BIOS de este equipo ya da la batería por APM: HSPACPI no hace falta", 13, 10
             db "(con /F se carga de todos modos).", 13, 10, 0
+msg_no92    db "Este equipo no tiene el puerto 92h (la línea A20): HSPACPI no puede ir.", 13, 10, 0
 msg_v86     db "HSPACPI no funciona con HSPEMM ni otro gestor de memoria expandida (modo V86).", 13, 10
             db "Quite HSPEMM.SYS de CONFIG.SYS para ver la batería.", 13, 10, 0
 msg_noxms   db "HSPACPI necesita memoria extendida: cargue HSPXMS.SYS en CONFIG.SYS.", 13, 10, 0

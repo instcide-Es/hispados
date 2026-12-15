@@ -204,7 +204,12 @@ Un solo fichero, `drivers/hspemm.asm`, con tres partes:
      programa (con sus UMB y su marco).
    - **DMA (8237)**: los registros de dirección y de página se vigilan; si
      la dirección cae en un UMB o en el marco EMS se programa la dirección
-     física (y se devuelve la «virtual» al leerla). Además el núcleo pasa por
+     física (y se devuelve la «virtual» al leerla). El búfer entero (con la
+     cuenta) tiene que estar seguido en física, sin cruzar 64 KB (128 KB en
+     los canales 4-7) en física y bajo 16 MB; si no, y si la transferencia
+     escribe en memoria, el canal se queda con la máscara puesta aunque el
+     programa la quite (la BIOS da error de plazo en vez de pisar memoria de
+     otro; las de lectura, como el sonido, siguen). Además el núcleo pasa por
      un búfer bajo las lecturas y escrituras de disco de la BIOS con destino
      por encima de A000 (DMA de la disquetera, controladoras USB/AHCI).
    - **8254**: los modos 6 y 7 se escriben como 2 y 3 (son lo mismo, pero
@@ -279,4 +284,5 @@ da igual en qué línea esté.
 - 55h/56h de EMS (mapear y saltar/llamar) y juegos de registros alternativos.
 - `INSTALLHIGH`; `DEVICEHIGH /L:` y `LH /L:` (se cargan sin más).
 - Liberar las páginas VCPI de un cliente que termina sin devolverlas.
-- DMA hacia páginas EMS por encima de 16 MB o que crucen páginas no seguidas.
+- Búfer de rebote para el DMA hacia páginas EMS por encima de 16 MB o que
+  crucen páginas no seguidas (ahora el canal se tapa y la BIOS da error).

@@ -42,6 +42,10 @@ if [ "$(grep -c 'XMS test OK' "$LOG.txt")" -ge 2 ]; then echo "  OK   XMS test O
 check "XMS realloc OK"
 check "XMS overlap OK"
 check "XMS errors OK"
+# lado convencional del 0Bh: seg:desp + longitud no pasa de 110000h
+check "XMS convencional, origen pasado de 110000h: OK"
+check "XMS convencional, destino pasado de 110000h: OK"
+check "XMS convencional, justo hasta 110000h: OK"
 check "XMS registers OK"
 [ $HAVEMEM = 1 ] && check "Extended (XMS)"
 if [ $fail -ne 0 ] || [ -n "${VERBOSE:-}" ]; then echo "--- salida ---"; cat "$LOG.txt"; fi

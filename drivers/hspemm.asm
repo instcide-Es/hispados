@@ -1352,11 +1352,30 @@ pick_frame:
         test bx, bx
         jz .auto
         and bx, 0xFC00
+        ; lo manda el usuario, pero tienen que ser 64 KB de memoria superior
+        ; libre (pgmap = 1, tras scan_upper; I= la fuerza) y no pasar de
+        ; EFFF: con F000 o la ROM de vídeo, build_pt0 llevaba esas páginas a
+        ; RAM y las ponía a cero (adiós a la BIOS: cuelgue al arrancar), y con
+        ; A000 tapaba la VGA. Si no, se dice y se elige solo.
         cmp bx, 0xA000
-        jb .auto
-        cmp bx, 0xF000
-        ja .auto
-        jmp .take                   ; lo manda el usuario
+        jb .malfr
+        cmp bx, 0xE000
+        ja .malfr
+        mov si, bx
+        shr si, 8
+        mov cx, 16
+.uf:
+        cmp byte [pgmap+si-0xA0], 1
+        jne .malfr
+        inc si
+        loop .uf
+        jmp .take
+.malfr:
+        push dx
+        mov dx, msg_badfr
+        mov ah, 9
+        int 0x21
+        pop dx
 .auto:
         ; [MEM-JUEGOS] de los sitios posibles, el que deja el mayor bloque
         ; de memoria superior seguido (y, si empatan, el segundo mayor; y si
@@ -1762,6 +1781,7 @@ a20_test:
 msg_pm      db "HSPEMM: el procesador ya está en modo protegido; no se instala.", 13, 10, "$"
 msg_uefi    db "HSPEMM: equipo UEFI (HispaBIOS): todavía no se puede usar el modo V86;", 13, 10
             db "        no se instala (sin memoria expandida EMS).", 13, 10, "$"
+msg_badfr   db "HSPEMM: FRAME= no son 64 KB de memoria superior libre (A000-EFFF); el marco se elige solo.", 13, 10, "$"
 msg_noxms   db "HSPEMM: falta el gestor XMS (cargue antes HSPXMS.SYS); no se instala.", 13, 10, "$"
 msg_nomem   db "HSPEMM: no hay memoria convencional para arrancar; no se instala.", 13, 10, "$"
 msg_noext   db "HSPEMM: no hay memoria extendida libre; no se instala.", 13, 10, "$"
@@ -1984,6 +2004,7 @@ trap_ports  dw 0x60, 0x64, 0x92, 0x43
             dw 0x81, 0x82, 0x83, 0x87, 0x89, 0x8A, 0x8B
             dw 0xC0, 0xC2, 0xC4, 0xC6, 0xC8, 0xCA, 0xCC, 0xCE, 0xD8, 0xDA
             dw 0x0A, 0x0B, 0x0F, 0xD4, 0xD6, 0xDE   ; [SB] modo y máscara del 8237
+            dw 0x0E, 0xDC           ; quitar todas las máscaras (ver dma_mascara)
             dw 0xFFFF
 
 ; -----------------------------------------------------------------------------
@@ -2259,6 +2280,10 @@ svc_vds:
         cmp byte [vds_dis+edx], 0xFF
         je .sobre
         inc byte [vds_dis+edx]
+        push edi
+        mov edi, edx
+        call dma_mira               ; deja de tapar: lo lleva el driver
+        pop edi
         jmp .ok
 .ena2:
         cmp byte [vds_dis+edx], 0
@@ -2309,6 +2334,22 @@ svc_vds:
 ; interrupción con el procesador en anillo 0: solo puede ser la que despierta
 ; al HLT emulado; se refleja al programa V86, que sigue tras su HLT
 ring0_int:
+        ; #DB en el anillo 0: un punto de parada por hardware que un
+        ; depurador del programa V86 ha puesto (DR0-DR3, DR7) y que salta
+        ; cuando el monitor toca esa dirección. No es nuestro: se borra DR6
+        ; y se sigue (RF, por si era de instrucción), en vez de pararlo todo
+        ; con «error interno del monitor». [ESP] = vector, y sin código de
+        ; error: EIP, CS y EFLAGS detrás.
+        cmp dword [esp], 1
+        jne .nodb
+        push eax
+        xor eax, eax
+        mov dr6, eax
+        pop eax
+        or dword [esp+12], 0x10000  ; RF
+        add esp, 4
+        iretd
+.nodb:
         cmp byte [in_hlt], 0
         je fatal0
         mov byte [in_hlt], 0
@@ -2629,6 +2670,7 @@ gp_fault:
 .w7:
         cmp dl, 7
         jne .done
+        and eax, ~0x2000            ; sin GD: un MOV DRn del monitor daría #DB
         mov dr7, eax
         jmp .done
 .rddr:
@@ -2689,6 +2731,12 @@ gp_fault:
         mov ecx, cr0
         and ecx, ~0x6000002E
         or eax, ecx
+        mov ecx, eax                ; NW sin CD es una combinación no válida:
+        and ecx, 0x60000000         ; daría #GP aquí, en el anillo 0 (y el
+        cmp ecx, 0x20000000         ; monitor se pararía): sin NW
+        jne .wcok
+        and eax, ~0x20000000
+.wcok:
         mov cr0, eax
         jmp .done
 .wc3:
@@ -2768,9 +2816,12 @@ port_out:
         cmp edx, 0x43
         je .p43
         call sb_dma_ctl             ; [SB] modo y máscara de los canales cedidos
+        call dma_mascara            ; CF = 1: ya escrito (canal tapado)
+        jc .r
         call dma_port
         jnc dma_out
         out dx, al
+.r:
         ret
 ; 8254: los modos 6 y 7 son el 2 y el 3 (así lo dice su hoja de datos), pero
 ; hay emuladores (QEMU, por ejemplo) que no lo saben y dejan el temporizador
@@ -2969,6 +3020,7 @@ dma_out:
         test bl, bl                 ; [SB]
         jz .r                       ; [SB]
         call sb_note_cnt            ; [SB]
+        call dma_mira               ; el búfer entero, con la cuenta nueva
         jmp .r                      ; [SB]
 .pagew:
         mov [dma_page+edi], cl
@@ -3047,6 +3099,11 @@ dma_in:
         ret
 
 ; recalcular el canal EDI tras escribir su dirección o su página
+; Si antes estaba traducido y ahora no, también se le vuelve a dar al
+; controlador la dirección del programa: con la página vieja (la del marco,
+; por ejemplo) y la dirección nueva sale una traducción de paso, y al
+; escribir la página buena el 8237 se quedaba con los 16 bits bajos de
+; aquella física (el DMA iba a otro sitio de la memoria convencional).
 dma_fix:
         pushad
         movzx eax, word [dma_addr+edi*2]
@@ -3058,27 +3115,35 @@ dma_fix:
 .a8:
         shl ecx, 16
         add eax, ecx                ; dirección lineal que quiere el programa
+        mov esi, [dma_delta+edi*4]  ; ESI = lo que tiene el controlador
         mov dword [dma_delta+edi*4], 0
+        mov ebx, eax                ; EBX = la que se le da al controlador
         cmp byte [vds_dis+edi], 0   ; [VDS] el driver ha pedido que no se traduzca
-        jne .r
+        jne .ya
         cmp eax, 0xA0000
-        jb .r
+        jb .ya
         cmp eax, 0x100000
-        jae .r
+        jae .ya
         mov ecx, eax
         shr ecx, 12
         mov ecx, [PT0_LIN+ecx*4]
         and ecx, ~0xFFF
-        mov ebx, eax
-        and ebx, 0xFFF
-        or ecx, ebx                 ; dirección física
+        mov edx, eax
+        and edx, 0xFFF
+        or ecx, edx                 ; dirección física
         cmp ecx, eax
-        je .r
+        je .ya
         cmp ecx, 0x1000000          ; el DMA del ISA no pasa de 16 MB
-        jae .r
+        jae .ya
         mov ebx, ecx                ; EBX = física
         sub ecx, eax
         mov [dma_delta+edi*4], ecx
+.ya:
+        cmp ebx, eax
+        jne .w                      ; traducida: se escribe
+        test esi, esi
+        jz .r                       ; ni antes ni ahora: la del programa ya está
+.w:
         ; escribirla en el controlador
         cmp edi, 4
         jae .w16
@@ -3117,7 +3182,266 @@ dma_fix:
         lea edx, [edi*4+0xC0-16]
         in al, dx
 .r:
+        call dma_mira               ; ¿vale el búfer entero en física?
         popad
+        ret
+
+; -----------------------------------------------------------------------------
+; ¿Puede el 8237 hacer el DMA del canal EDI tal como está programado? Solo se
+; traduce la dirección del principio (dma_fix), y el controlador sigue en
+; física sin saber de páginas: el búfer entero, [lin, lin+(cuenta+1) << (canal
+; >= 4)), tiene que estar en páginas de 4 KB físicamente seguidas, sin cruzar
+; un límite de 64 KB (128 KB en los canales 4-7) en física y bajo 16 MB. Si
+; no (un búfer en la memoria superior o en el marco EMS que en virtual no
+; cruza y en física sí, o que pasa de una página EMS a otra que no es la de
+; al lado), el canal se TAPA (bit de máscara) aunque el programa lo destape:
+; la BIOS da error de plazo en vez de pisar memoria de otro. Se mira tras
+; escribir la dirección, la página o la cuenta (cada programa lo hace en un
+; orden), y al destaparlo se deja como lo quiere el programa. Si todo el
+; búfer es físico tal cual (memoria convencional, o por encima del mega), el
+; DMA es el del equipo: no se toca. Solo se tapa lo que ESCRIBE en memoria
+; (modo de escritura, o el modo aún no se sabe): una transferencia de lectura
+; (memoria -> tarjeta, el sonido) que se sale solo lee otros datos, y
+; taparla dejaría al programa esperando una IRQ que no llega. Conserva todo.
+; -----------------------------------------------------------------------------
+dma_mira:
+        pushad
+        xor ebx, ebx                ; BL = 1: tapar
+        cmp byte [vds_dis+edi], 0   ; [VDS] el driver traduce por su cuenta
+        jne .pon
+        cmp dword [sb_dmaptr+edi*4], 0  ; [SB] canal cedido: no va al 8237
+        jne .pon
+        movzx eax, word [dma_addr+edi*2]
+        movzx ecx, byte [dma_page+edi]
+        movzx edx, word [dma_cnt+edi*2]
+        inc edx                     ; EDX = longitud en octetos
+        cmp edi, 4
+        jb .a8
+        shl eax, 1
+        and cl, 0xFE
+        shl edx, 1
+.a8:
+        shl ecx, 16
+        add eax, ecx                ; EAX = dirección lineal que quiere el programa
+        cmp eax, 0x100000
+        jae .pon                    ; no se traduce: es la física
+        call .fis
+        jc .tapa
+        mov ebp, ecx                ; EBP = física del principio
+        ; página a página (como 8103h de VDS): la física de cada una, seguida
+        mov esi, eax
+        and esi, 0xFFF
+        neg esi
+        add esi, 0x1000             ; ESI = lo que queda en la primera página
+.pag:
+        cmp esi, edx
+        jae .seguida
+        push eax
+        add eax, esi
+        call .fis
+        pop eax
+        jc .tapa
+        sub ecx, esi
+        cmp ecx, ebp
+        jne .tapa
+        add esi, 0x1000
+        jmp .pag
+.seguida:
+        cmp ebp, eax
+        je .pon                     ; física tal cual: el DMA del equipo
+        lea ecx, [ebp+edx]
+        cmp ecx, 0x1000000          ; el DMA del ISA no pasa de 16 MB
+        ja .tapa
+        dec ecx                     ; el último octeto
+        xor ecx, ebp
+        mov esi, 0xFFFF0000         ; el 8237 no cambia de página al pasar
+        cmp edi, 4                  ; de 64 KB (128 KB en los canales 4-7):
+        jb .lim                     ; volvería al principio de la suya
+        mov esi, 0xFFFE0000
+.lim:
+        test ecx, esi
+        jz .pon
+.tapa:
+        cmp byte [dma_lee+edi], 0   ; del 8237 a la memoria no: solo lee, no
+        jne .pon                    ; pisa nada (taparlo colgaría el sonido)
+        mov bl, 1
+.pon:
+        mov al, [dma_tapado+edi]
+        mov [dma_tapado+edi], bl
+        test bl, bl
+        jnz .masc                   ; tapado: con la máscara puesta
+        test al, al
+        jz .r                       ; ni lo estaba ni lo está
+        mov bl, [dma_abierto+edi]   ; ya vale: como lo quiere el programa
+        xor bl, 1
+.masc:
+        mov eax, edi
+        and al, 3
+        shl bl, 2
+        or al, bl                   ; bit 2: máscara puesta
+        mov edx, 0x0A
+        cmp edi, 4
+        jb .o
+        mov edx, 0xD4
+.o:
+        out dx, al
+.r:
+        popad
+        ret
+; EAX = lineal -> ECX = física (bajo el mega, la de PT0; encima, la misma);
+; CF = 1 si la página no está
+.fis:
+        mov ecx, eax
+        cmp eax, 0x100000
+        jae .fok
+        shr ecx, 12
+        mov ecx, [PT0_LIN+ecx*4]
+        test cl, 1
+        jz .fno
+        and ecx, ~0xFFF
+        push eax
+        and eax, 0xFFF
+        or ecx, eax
+        pop eax
+.fok:
+        clc
+        ret
+.fno:
+        stc
+        ret
+
+; OUT a los registros de máscara del 8237: se anota lo que quiere el programa
+; para cada canal (dma_abierto) y a los canales tapados (dma_tapado) se les
+; deja la máscara puesta. EDX = puerto, AL = dato -> CF = 1 si ya se ha
+; escrito aquí (si no, sigue su camino). Conserva todo.
+;   0Ah/D4h  un canal: bits 0-1 canal, bit 2 = 1 tapar
+;   0Fh/DEh  los cuatro: bit n = 1 tapar el canal n
+;   0Eh/DCh  quitar todas las máscaras
+;   0Dh/DAh  reinicio del controlador: todas puestas
+;   0Bh/D6h  modo: se anota si el canal solo lee de memoria (dma_lee) y se
+;            vuelve a mirar su búfer
+dma_mascara:
+        push eax
+        push ebx
+        push ecx
+        push esi
+        xor esi, esi                ; ESI = primer canal del controlador
+        cmp edx, 0x0A
+        je .uno
+        cmp edx, 0x0F
+        je .todos
+        cmp edx, 0x0E
+        je .quitar
+        cmp edx, 0x0D
+        je .reinicio
+        cmp edx, 0x0B
+        je .modo
+        mov esi, 4
+        cmp edx, 0xD4
+        je .uno
+        cmp edx, 0xDE
+        je .todos
+        cmp edx, 0xDC
+        je .quitar
+        cmp edx, 0xDA
+        je .reinicio
+        cmp edx, 0xD6
+        je .modo
+.sigue:
+        clc
+.r:
+        pop esi
+        pop ecx
+        pop ebx
+        pop eax
+        ret
+.uno:
+        movzx ebx, al
+        and ebx, 3
+        add ebx, esi
+        mov cl, al
+        shr cl, 2
+        and cl, 1
+        xor cl, 1
+        mov [dma_abierto+ebx], cl
+        test cl, cl
+        jz .sigue                   ; poner la máscara: sin más
+        cmp byte [dma_tapado+ebx], 0
+        je .sigue
+        or al, 4                    ; tapado: se queda con ella
+        out dx, al
+        stc
+        jmp .r
+.todos:
+        mov cl, al
+        call .anota
+        call .tapados               ; AH = los tapados
+        or al, ah
+        out dx, al
+        stc
+        jmp .r
+.quitar:
+        xor cl, cl                  ; las cuatro sin máscara
+        call .anota
+        call .tapados
+        test ah, ah
+        jz .sigue
+        mov al, ah                  ; quedan tapados: por el registro de todas
+        push edx
+        inc edx                     ; 0Eh -> 0Fh
+        cmp esi, 4
+        jb .q8
+        inc edx                     ; DCh -> DEh
+.q8:
+        out dx, al
+        pop edx
+        stc
+        jmp .r
+.modo:
+        movzx ebx, al
+        and ebx, 3
+        add ebx, esi
+        mov cl, al
+        shr cl, 2
+        and cl, 3
+        cmp cl, 2                   ; 10b: lectura (de la memoria al aparato)
+        sete cl
+        mov [dma_lee+ebx], cl
+        push edi
+        mov edi, ebx
+        call dma_mira
+        pop edi
+        jmp .sigue
+.reinicio:
+        mov cl, 0x0F                ; las cuatro con máscara
+        call .anota
+        jmp .sigue
+; CL bit n = 1: el programa quiere el canal ESI+n con máscara
+.anota:
+        push ebx
+        xor ebx, ebx
+.an:
+        mov ch, cl
+        and ch, 1
+        xor ch, 1
+        mov [dma_abierto+esi+ebx], ch
+        shr cl, 1
+        inc ebx
+        cmp ebx, 4
+        jb .an
+        pop ebx
+        ret
+; -> AH bit n = 1 si el canal ESI+n está tapado
+.tapados:
+        push ebx
+        xor ah, ah
+        mov ebx, 3
+.tp:
+        shl ah, 1
+        or ah, [dma_tapado+esi+ebx]
+        dec ebx
+        jns .tp
+        pop ebx
         ret
 
 ; =============================================================================
@@ -5001,6 +5325,9 @@ dma_addr    resw 8
 dma_latch   resw 8
 dma_page    resb 8
 vds_dis     resb 8                  ; [VDS] 810Bh: cuántas veces se ha pedido no traducir cada canal
+dma_tapado  resb 8                  ; 1: el búfer no vale en física, canal con máscara (dma_mira)
+dma_abierto resb 8                  ; 1: el programa quiere el canal sin máscara
+dma_lee     resb 8                  ; 1: modo de lectura (memoria -> aparato): no se tapa
 dma_ff      resb 2
 pic_master  resw 1
 pic_slave   resw 1

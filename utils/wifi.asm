@@ -422,12 +422,24 @@ upcase_ah:
         ret
 
 ; ---- llamar al núcleo: CX = función, la petición en «pet» -> DX:AX ----
+; (-98: el procesador está en modo V86, Windows en marcha: HSPWIFI no puede
+; entrar en su núcleo; se dice y se sale, en vez de tomar el -98 por un
+; número de redes o de octetos)
 nucleo:
         push si
         mov si, pet
         mov ax, 0xDC01
         int 0x2F
         pop si
+        cmp dx, 0xFFFF
+        jne .r
+        cmp ax, -98
+        jne .r
+        mov si, m_v86win
+        call puts
+        mov ax, 0x4C01
+        int 0x21
+.r:
         ret
 
 ; BX = desplazamiento -> EAX = dirección lineal
@@ -1795,6 +1807,7 @@ f_10        db "no ha contestado a tiempo.", 0
 m_cargando  db "Cargando el controlador Wi-Fi (HSPWIFI)...", 13, 10, 0
 m_v86       db "El Wi-Fi solo funciona en la configuración «Normal» (sin HSPEMM).", 13, 10
             db "Reinicie y elija «Normal».", 13, 10, 0
+m_v86win    db "El Wi-Fi no funciona con Windows en marcha: salga de Windows y vuelva a probar.", 13, 10, 0
 m_notarjeta db "Este equipo no tiene una tarjeta Wi-Fi de las que conoce Hispa-DOS.", 13, 10, 0
 m_nohw      db "No se encuentra el controlador Wi-Fi: ", 0
 hw_ruta     db "A:\HISPADOS\HSPWIFI.COM", 0

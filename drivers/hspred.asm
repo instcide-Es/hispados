@@ -1387,6 +1387,21 @@ r39_link:
 ; =============================================================================
 ;  Intel e1000 (8254x)
 ; =============================================================================
+; CF = 1 si el procesador está en modo V86. Se instala en modo real, pero
+; luego puede llegar Windows 386 mejorado (o un programa con su propio
+; monitor) y seguir llamando al controlador de paquetes y a la IRQ: ahí no
+; hay modo «irreal», y lgdt, mov cr0 o leer con FS más allá de 64 KB darían
+; un fallo de protección dentro de la máquina virtual. Entonces los
+; registros en memoria de la tarjeta no se alcanzan: se leen como FFFFFFFFh
+; (como una tarjeta que no está; las IRQ lo toman por «no es mía») y lo que
+; se escribe se pierde. Conserva todo menos CF.
+en_v86:
+        push ax
+        smsw ax
+        shr al, 1                   ; CF = PE
+        pop ax
+        ret
+
 ; DX = registro -> EAX
 e1_rd:
         cmp byte [cs:e_io], 0
@@ -1400,6 +1415,11 @@ e1_rd:
         pop dx
         ret
 .m:
+        call en_v86
+        jnc .m2
+        mov eax, 0xFFFFFFFF
+        ret
+.m2:
         push ebx
         movzx ebx, dx
         add ebx, [cs:mmio]
@@ -1422,11 +1442,14 @@ e1_wr:
         pop dx
         ret
 .m:
+        call en_v86
+        jc .r
         push ebx
         movzx ebx, dx
         add ebx, [cs:mmio]
         mov [fs:ebx], eax
         pop ebx
+.r:
         ret
 
 ; FS = segmento plano de 4 GB (modo «irreal»; solo en modo real) y A20
@@ -1435,6 +1458,8 @@ e1_wr:
 e1_flat:
         cmp byte [cs:e_io], 0
         jne .r
+        call en_v86                 ; en modo V86 no hay modo «irreal»
+        jc .r
         push eax
         push bx
         pushf
@@ -2728,12 +2753,23 @@ yk_ea:
         clc
         ret
 .m:
+        call en_v86
+        jc .v86
         xor bx, bx                  ; (por si el receptor de un programa ha
         mov fs, bx                  ; tocado FS: la base, a cero otra vez)
         movzx ebx, dx
         add ebx, [cs:mmio]
         stc
         ret
+.v86:
+        ; modo V86 (ver en_v86): a una palabra de relleno, FFFFFFFFh al leer
+        mov bx, cs
+        mov fs, bx
+        mov ebx, yk_nada
+        mov dword [cs:yk_nada], 0xFFFFFFFF
+        stc
+        ret
+yk_nada     dd 0
 
 ; DX = registro -> AL / AX / EAX. Conservan todo lo demás.
 yk_r8:
