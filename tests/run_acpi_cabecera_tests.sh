@@ -28,11 +28,11 @@ dana idt 20 0x400000
 cp $B/HSPACPI.BIN $T/bueno.BIN
 corre() {   # corre NOMBRE
   cp "$IMG" $T/$1.img
-  printf 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\nFILES=30\r\n' > $T/CONFIG.SYS
-  mcopy -o -i $T/$1.img $T/CONFIG.SYS ::CONFIG.SYS
+  printf 'DEVICE=A:\\HISPADOS\\HSPXMS.SYS\r\nFILES=30\r\n' > $T/$1.cfg
+  mcopy -o -i $T/$1.img $T/$1.cfg ::CONFIG.SYS
   mdel -i $T/$1.img ::HISPADOS/JUEGOS/SMS/BUZO.SMS ::HISPADOS/INSTALAR.COM ::HISPADOS/PARTIR.COM ::HISPADOS/FORMATEA.COM 2>/dev/null
-  cp $T/$1.BIN $T/HSPACPI.BIN
-  mcopy -o -i $T/$1.img $B/HSPACPI.COM $T/HSPACPI.BIN ::HISPADOS/
+  mcopy -o -i $T/$1.img $B/HSPACPI.COM ::HISPADOS/
+  mcopy -o -i $T/$1.img $T/$1.BIN ::HISPADOS/HSPACPI.BIN
   { sleep 7; printf 'A:\\HISPADOS\\HSPACPI\r'; sleep 8; printf 'A:\\HISPADOS\\HSPACPI /E\r'; sleep 3; printf 'ECHO fin-de-la-prueba\r'; sleep 2; } |
     timeout 40 qemu-system-i386 -display none -serial stdio -monitor none -parallel none -m 32 -net none \
       -acpitable file=tests/acpi/bateria-qemu.aml \
