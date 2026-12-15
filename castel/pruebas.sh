@@ -7238,6 +7238,19 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
     S=$E/g.txt
     mira "(0.8.29) el gancho de WIN32.BIN: antes de abrir C:\\HOLA32.EXE, ESCUDO /ANTES lo revisa (antes no se lanzaba nunca)" \
       "escudo: antes de abrir .*HOLA32.EXE: limpio"
+    # (0.8.29, sugerencia de Claude 1) un \HISPA\ESCUDO.BIN que está pero no se puede lanzar
+    # (aquí, uno que no es un programa): el .EXE se abre igual, pero ya no en silencio: lo dice
+    # por el puerto serie (antes callaba igual que sin Escudo, y así no se vio que no se lanzaba)
+    cp $E/d.img $E/g2.img
+    head -c 3000 /dev/urandom > $E/ESCUMALO.BIN
+    if mmd -i $E/g2.img ::HISPA ::WIN32 && mcopy -i $E/g2.img $E/WIN32.BIN ::HISPA/ && mcopy -i $E/g2.img $E/ESCUMALO.BIN ::HISPA/ESCUDO.BIN \
+       && mcopy -i $E/g2.img $E/w32/* ::WIN32/ && mcopy -i $E/g2.img $E/ej/HOLA32.EXE ::; then
+      ESCRIBE=1 DISCO=$E/g2.img ARRANQUE="ordenes escritura" MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 3" "hola32" ":pausa 10" > $E/g2.sal 2>&1
+      tr -d '\r' < $E/g2.sal > $E/g2.txt
+      S=$E/g2.txt
+      mira "(0.8.29) con un \\HISPA\\ESCUDO.BIN que no se puede lanzar, el gancho lo dice (y HOLA32 se abre igual)" \
+        "escudo: el gancho no puede lanzar .:.HISPA.ESCUDO.BIN (error [0-9a-f]*): el programa se abre sin revisar"
+    else ko "(0.8.29) no se ha podido hacer el disco del gancho con el Escudo malo"; fi
   else ko "(0.8.29) no se ha podido hacer WIN32.BIN o el disco del gancho: $(tail -n 2 $E/w32.txt)"; fi
   # 3. en el escritorio: una memoria USB en caliente (EHCI) con EICAR suelto,
   # en un ZIP y un AUTORUN.INF; «¿Revisar la memoria?», Intro, la revisión;

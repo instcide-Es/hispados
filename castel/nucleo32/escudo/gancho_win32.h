@@ -21,12 +21,12 @@
 #ifndef ESCUDO_GANCHO_WIN32_H
 #define ESCUDO_GANCHO_WIN32_H
 
-static inline unsigned escudo_llamada(unsigned n, unsigned a, unsigned b, unsigned c)
-{
-	unsigned r;
-	__asm__ volatile("int $0x80" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c) : "memory");
-	return r;
-}
+/* (0.8.29, sugerencia de Claude 1) las llamadas, con sc() de WIN32.BIN
+ * (win32/w32.h; antes un envoltorio propio con int 0x80), y lo que falla y
+ * no es «no está», dicho por el puerto serie (aviso_serie): antes «Escudo no
+ * instalado» y «no he podido lanzarlo» callaban igual, y así pasó
+ * inadvertido que el gancho no lanzaba Escudo nunca (37a23bca) */
+#include "../win32/w32.h"
 
 #include "../hispac/letra_sistema.h"	/* (0.8.29) hl_letra_sistema(): la 43 */
 
@@ -54,20 +54,25 @@ static int escudo_antes(const char *ruta)
 		 * LIN, w32.h): con la del puntero, que es relativa a la base de sus
 		 * segmentos (0x40000000), el núcleo no abría nada y Escudo no se
 		 * lanzaba nunca: los .EXE se abrían sin revisar, en silencio */
-		m = escudo_llamada(7, HL_DIRECCION(prog), 0, 0);		/* 7: abrir */
-		if (m >= 0xFFFFFFF0u)
+		m = sc(7, HL_DIRECCION(prog), 0, 0);			/* 7: abrir */
+		if (ES_ERROR(m)) {
+			if (m != E_NO_HAY && m != E_SIN_DISCO)
+				aviso_serie("escudo: el gancho no puede abrir %s (error %x): el programa se abre sin revisar", prog, m);
 			continue;
-		escudo_llamada(9, m, 0, 0);				/* 9: cerrar */
+		}
+		sc(9, m, 0, 0);						/* 9: cerrar */
 		j = 0;
 		for (s = "/ANTES "; *s; s++)
 			args[j++] = *s;
 		for (s = ruta; *s && j + 1 < sizeof args; s++)
 			args[j++] = *s;
 		args[j] = 0;
-		t = escudo_llamada(10, HL_DIRECCION(prog), HL_DIRECCION(args), 0);	/* 10: lanzar */
-		if (t >= 0xFFFFFFF0u)
+		t = sc(10, HL_DIRECCION(prog), HL_DIRECCION(args), 0);	/* 10: lanzar */
+		if (ES_ERROR(t)) {
+			aviso_serie("escudo: el gancho no puede lanzar %s (error %x): el programa se abre sin revisar", prog, t);
 			return 0;
-		return escudo_llamada(11, t, 0, 0) == 1;		/* 11: esperar: su código */
+		}
+		return sc(11, t, 0, 0) == 1;				/* 11: esperar: su código */
 	}
 	return 0;
 }
