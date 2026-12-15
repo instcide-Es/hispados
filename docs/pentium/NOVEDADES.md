@@ -63,6 +63,18 @@ programas que se portan mal, los aparatos raros y los archivos preparados.
   servicio, y un programa ya no se queda las 16 voces.
 - **Baterías**: las sumas de lo que dicen las baterías, con tope.
 
+**Los controladores para MS-DOS** (HSPEMM, HSPXMS, HSPPMAN, HSPACPI,
+HSPWIFI, HSPRED y HSPSND)
+
+- El DMA con memoria EMS o superior: el búfer entero se mira en memoria
+  física; si no se puede hacer bien, el canal se tapa y el programa recibe
+  un error en vez de pisar memoria de otro.
+- Con Windows 3.11 en modo 386 mejorado en marcha, los residentes de ACPI,
+  Wi-Fi y red ya no tumban Windows: esperan a que se salga de él.
+- Copias de memoria XMS, el IOCTL de HSPPMAN, FRAME= de HSPEMM, los registros
+  de depuración y el archivo HSPACPI.BIN, con topes; y el HD Audio con la
+  tarjeta por encima de 4 GB ya no escribe en la memoria baja.
+
 **Programas**
 
 - **Letras TrueType**: los tres fallos de las letras que quedaban de la 0.8.28
