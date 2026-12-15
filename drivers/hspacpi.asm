@@ -162,7 +162,8 @@ gdt         dq 0
 
 ; =============================================================================
 ;  Llamar al núcleo: EAX = función, EDX = dirección lineal de la petición
-;  -> EAX = resultado (-97 si ya se estaba dentro). DS = CS. Conserva lo demás.
+;  -> EAX = resultado (-97 si ya se estaba dentro, -98 si el procesador está
+;  en modo V86: no se puede entrar). DS = CS. Conserva lo demás.
 ;  (Como en HSPWIFI.)
 ; =============================================================================
 nuc:
@@ -174,6 +175,20 @@ nuc:
         popf
         ret
 .libre:
+        ; ¿modo V86? (Windows 386 mejorado, o un gestor de memoria cargado
+        ; después): lgdt, lidt y mov cr0 darían un fallo de protección dentro
+        ; de la máquina virtual. Al instalar ya se mira; aquí, en cada
+        ; llamada, porque el reloj y la INT 2Fh siguen llegando con Windows.
+        ; (smsw no es privilegiada en V86.) EAX es la función: se guarda.
+        push ax
+        smsw ax
+        test al, 1
+        pop ax
+        jz .real
+        mov eax, -98
+        popf
+        ret
+.real:
         mov byte [en_nucleo], 1
         push ebx
         push ecx
@@ -317,6 +332,8 @@ paso:
         jz .uno
         cmp eax, -97                ; ocupado: dentro de un segundo
         je .luego
+        cmp eax, -98                ; modo V86 (Windows): luego, sin darlo por
+        je .luego                   ; muerto, que siga al salir de Windows
         mov byte [muerto], 1        ; el núcleo ha fallado: no se le llama más
 .luego:
         mov eax, 18
