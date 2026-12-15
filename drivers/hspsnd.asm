@@ -4285,9 +4285,32 @@ sb_detect:
 .d16:
         mov [sb_hdma], ah
 .user:
+        ; la IRQ de BLASTER (I) solo vale si es de las que puede tener una
+        ; Sound Blaster: 2, 3, 5, 7, 9 o 10 (máscara 06ACh). Mal tecleada
+        ; (I0, I1, I6, I14...) sb_isr se quedaba con el reloj, el teclado o
+        ; el disco sin pasarlos al manejador anterior. Si no vale, se avisa y
+        ; se hace como sin I: la del mezclador (SB16) o la que diga el DSP.
         mov al, [bl_i]
         cmp al, 0xFF
         je .u1
+        cmp al, 15
+        ja .imal
+        push dx
+        push ax
+        mov dx, 0x06AC
+        movzx ax, al
+        bt dx, ax
+        pop ax
+        pop dx
+        jc .iok
+.imal:
+        mov byte [bl_i], 0xFF
+        push si
+        mov si, msg_sbirq
+        call puts
+        pop si
+        jmp .u1
+.iok:
         mov [sb_irq], al
 .u1:
         mov al, [bl_d]
@@ -4556,6 +4579,7 @@ rl_tail     times 128 db 0
 title_done  db 0
 relaunched  db 0
 msg_empty   db 0
+msg_sbirq   db "HSPSND: la IRQ de BLASTER (I) no es de una Sound Blaster (2, 3, 5, 7, 9 o 10): se usa la de la tarjeta.", 13, 10, 0
 msg_nofit   db "No hay memoria suficiente para cargar HSPSND.", 13, 10, 0
 
 sb_install:
