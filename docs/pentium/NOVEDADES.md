@@ -78,7 +78,7 @@ programas que se portan mal, los aparatos raros y los archivos preparados.
 - **Programas de Windows (Win32 1.9.2)**: un .EXE ajeno (sus cabeceras, sus
   recursos: textos, iconos, mapas de bits y cursores) se lee sin salirse de lo
   que mide el archivo, también en «WIN32 COMPRUEBA»; y el gancho de Escudo
-  vuelve a mirar los programas al lanzarlos (**Escudo 0.2.5**).
+  de Win32 vuelve a pasarle a Escudo los programas al lanzarlos.
 - **Correo 1.0.9**: CUENTAS.INI ya no se corta (se perdía la contraseña
   guardada), y sus archivos se guardan enteros o nada; los temporales del
   Correo y de Mi equipo (**Mi equipo 0.9.18**), en la unidad del sistema.
