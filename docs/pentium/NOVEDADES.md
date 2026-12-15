@@ -89,8 +89,10 @@ HSPWIFI, HSPRED y HSPSND)
   la carpeta de trabajo, con su letra.
 - **Programas de Windows (Win32 1.9.2)**: un .EXE ajeno (sus cabeceras, sus
   recursos: textos, iconos, mapas de bits y cursores) se lee sin salirse de lo
-  que mide el archivo, también en «WIN32 COMPRUEBA»; y el gancho de Escudo
-  de Win32 vuelve a pasarle a Escudo los programas al lanzarlos.
+  que mide el archivo, también en «WIN32 COMPRUEBA». Y, **lo más
+  importante de esta parte**: el antivirus Escudo no llegaba a mirar los
+  programas de Windows al lanzarlos (el aviso de Win32 a Escudo no le
+  llegaba nunca); ahora sí.
 - **Correo 1.0.9**: CUENTAS.INI ya no se corta (se perdía la contraseña
   guardada), y sus archivos se guardan enteros o nada; los temporales del
   Correo y de Mi equipo (**Mi equipo 0.9.18**), en la unidad del sistema.
