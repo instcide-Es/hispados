@@ -310,8 +310,13 @@ void bt_log(const char *f, ...)
  * (\HISPA\USUARIOS.TXT), solo las del sistema (SB-4 de la auditoría del
  * 02/12: el firmware lo analiza este servicio). Antes se miraba \FIRMWARE de
  * cualquier unidad (cualquier memoria USB puesta). */
-static const char *const fw_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
-static const char *const fw_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
+/* (0.8.29, S2 de Claude 1) «\FIRMWARE» y «\HISPA\FIRMWARE», con la letra de
+ * la unidad del sistema (h_sistema, de la 43): sin letra eran los de la
+ * unidad de trabajo. El núcleo ya los resuelve en el sistema (cambio (3));
+ * esto es la segunda defensa */
+static char fw_raiz[16] = "\\FIRMWARE", fw_hispa[24] = "\\HISPA\\FIRMWARE";
+static const char *const fw_todas[] = { "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", 0 };
+static const char *const fw_sistema[] = { fw_hispa, "C:\\HISPA\\FIRMWARE", 0 };
 /* (BT-REINICIO, bluetoot 0.4) con cuentas, el firmware que se reconoce por lo
  * que lleva (el de la Realtek) también se miraba en C:\FIRMWARE, donde lo dejó
  * el INSTALAR de la 0.8.17. (bluetoot 0.5, TRASLADO-FW) Ya no: la raíz de la
@@ -335,9 +340,15 @@ struct bt_entrada {
  * así nunca se quedaba solo con las carpetas del sistema */
 static const char *const *fw_carpetas(void)
 {
-	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	char h[12];
+	u32 m;
 	struct bt_entrada e;
 	int hay = 0;
+
+	formatear(fw_raiz, sizeof fw_raiz, "%c:\\FIRMWARE", h_sistema);		/* (0.8.29, S2) */
+	formatear(fw_hispa, sizeof fw_hispa, "%c:\\HISPA\\FIRMWARE", h_sistema);
+	formatear(h, sizeof h, "%c:\\HISPA", h_sistema);
+	m = sc(SC_ABRIR, (u32)h, 0, 0);
 
 	if (ES_ERROR(m))
 		return fw_todas;

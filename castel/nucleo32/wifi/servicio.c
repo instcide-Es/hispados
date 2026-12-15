@@ -53,6 +53,7 @@ int ath_monta(struct radio **r);
 int ath_enciende(void);
 void ath_cuentas(d32 *bien, d32 *mal, int *vel);
 void ath_resumen(void);
+#include "../hispac/letra_sistema.h"	/* (0.8.29) hl_letra_sistema: la unidad del sistema (la 43) */
 #include "iwl.h"			/* (INTEL) wifi/nucleo/radio_iwl.c */
 #include "rtl.h"			/* (RTL8723BS) wifi/nucleo/radio_rtl.c, por SDIO */
 int vsnprintf(char *buf, size_t tam, const char *f, va_list ap);
@@ -153,7 +154,7 @@ static int rtl_otra_vez;		/* (RTL8723BS) volver a buscarla (ACPI.BIN puede apren
 static int rtl_intentos;		/* (RTL8723BS) las veces que se ha vuelto a buscar */
 static char nombre_tarjeta[48] = "Wi-Fi";
 static u32 hz = 100;
-static char carpeta[16] = "\\";		/* «\HISPA\» o «\» */
+static char carpeta[16] = "\\";		/* «X:\HISPA\» o «X:\» (la letra de la unidad del sistema) */
 /* (0.8.11, SIN-ADMIN) el diagnóstico: WIFI.LOG se escribe siempre (sin
  * «Registro=SI», que solo puede poner un administrador), en \HISPA, donde
  * lo lee cualquiera (y lo copia a una memoria USB); nuevo en cada arranque
@@ -412,10 +413,17 @@ static void pon_en_lo_instalado(void)
 {
 	u32 m;
 	int r;
+	char pon[16], este[16];
 
-	if (carpeta[0] != '\\' || carpeta[1])
+	/* (solo si la carpeta es la raíz: la memoria de arranque; «X:\») */
+	if (carpeta[1] != ':' || carpeta[2] != '\\' || carpeta[3])
 		return;
-	m = sc(SC_ABRIR, (u32)"\\PONWIFI.TXT", 0, 0);
+	/* (0.8.29, hermano de S1) PONWIFI.TXT y este WIFI.BIN, los de la memoria
+	 * de arranque (la unidad del sistema), no los de la de trabajo: una
+	 * memoria cualquiera con los dos ponía su WIFI.BIN en C:\HISPA */
+	snprintf(pon, sizeof pon, "%sPONWIFI.TXT", carpeta);
+	snprintf(este, sizeof este, "%sWIFI.BIN", carpeta);
+	m = sc(SC_ABRIR, (u32)pon, 0, 0);
 	if (ES_ERROR(m))
 		return;
 	sc(SC_CERRAR, m, 0, 0);
@@ -432,7 +440,7 @@ static void pon_en_lo_instalado(void)
 	} else {
 		sc(SC_CERRAR, m, 0, 0);
 	}
-	r = copia_archivo("\\WIFI.BIN", "C:\\HISPA\\WIFI.BIN", 1);
+	r = copia_archivo(este, "C:\\HISPA\\WIFI.BIN", 1);
 	if (r == 0)
 		hl_log(2, "PONWIFI: lo instalado (C:\\HISPA\\WIFI.BIN) ya tiene este WIFI.BIN (%s)\n", WIFI_COMPILADO);
 	else if (r > 0)
@@ -1687,13 +1695,22 @@ struct entrada_fat {
 	u16 fecha, hora;
 	u32 cluster, libre;
 };
-static const char *const carpetas_todas[] = { "X:\\FIRMWARE", "\\FIRMWARE", "\\HISPA\\FIRMWARE", "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+/* (0.8.29, S1 de Claude 1) «\FIRMWARE» y «\HISPA\FIRMWARE», con la letra de
+ * la unidad del sistema (pon_letra_fw): sin letra eran los de la de trabajo */
+static char fw_raiz[16] = "\\FIRMWARE", fw_hispa[24] = "\\HISPA\\FIRMWARE";
+static const char *carpetas_todas[] = { "X:\\FIRMWARE", fw_raiz, fw_hispa, "C:\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
 /* (auditoría 02/12/2026; como SB-4/F23 de Hispa-64) con cuentas de usuario,
  * solo las carpetas del sistema: el firmware lo lee y lo analiza este
  * servicio, con DMA (la Intel), y X:\FIRMWARE, \FIRMWARE y C:\FIRMWARE los
  * puede escribir cualquiera (o venir en una memoria USB) */
-static const char *const carpetas_sistema[] = { "\\HISPA\\FIRMWARE", "C:\\HISPA\\FIRMWARE", NULL };
+static const char *carpetas_sistema[] = { fw_hispa, "C:\\HISPA\\FIRMWARE", NULL };
 static const char *const *carpetas_fw = carpetas_todas;
+
+static void pon_letra_fw(void)
+{
+	snprintf(fw_raiz, sizeof fw_raiz, "%c:\\FIRMWARE", hl_letra_sistema());
+	snprintf(fw_hispa, sizeof fw_hispa, "%c:\\HISPA\\FIRMWARE", hl_letra_sistema());
+}
 
 /* (auditoría 03/12/2026) ¿hay (o hubo) cuentas? Se mira en la LISTA de
  * \HISPA: abrir \HISPA\USUARIOS.TXT no vale, porque la zona protegida se
@@ -1703,8 +1720,12 @@ static const char *const *carpetas_fw = carpetas_todas;
 static int hay_cuentas_en_hispa(void)
 {
 	struct entrada_fat e;
-	u32 m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
+	char h[12];
+	u32 m;
 	int hay = 0, j;
+
+	snprintf(h, sizeof h, "%c:\\HISPA", hl_letra_sistema());	/* (0.8.29, S1) la del sistema */
+	m = sc(SC_ABRIR, (u32)h, 0, 0);
 
 	if (ES_ERROR(m))
 		return 0;
@@ -1723,6 +1744,7 @@ static int hay_cuentas_en_hispa(void)
 
 static void elige_carpetas_fw(void)
 {
+	pon_letra_fw();
 	carpetas_fw = hay_cuentas_en_hispa() ? carpetas_sistema : carpetas_todas;
 	hl_log(2, "Firmware: %s\n", carpetas_fw == carpetas_sistema ? "con cuentas, solo las carpetas del sistema (\\HISPA\\FIRMWARE)" : "sin cuentas, también X:\\FIRMWARE y \\FIRMWARE");
 }
@@ -2165,10 +2187,20 @@ int servicio_wifi(void)
 	hz = sc(SC_DATO, DATO_HZ, 0, 0);
 	if (!hz || ES_ERROR(hz))
 		hz = 100;
-	m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
-	if (!ES_ERROR(m)) {
-		sc(SC_CERRAR, m, 0, 0);
-		strcpy(carpeta, "\\HISPA\\");
+	/* (0.8.29, S1 de Claude 1) la carpeta, con la letra de la unidad del
+	 * SISTEMA: sin letra, era la de trabajo (WIFI.INI, WIFI.LLV y lo demás de
+	 * una memoria USB que se estuviera mirando). El núcleo ya lo resuelve en
+	 * el sistema (cambio (3)); esto es la segunda defensa */
+	snprintf(carpeta, sizeof carpeta, "%c:\\", hl_letra_sistema());
+	{
+		char h[12];
+
+		snprintf(h, sizeof h, "%c:\\HISPA", hl_letra_sistema());
+		m = sc(SC_ABRIR, (u32)h, 0, 0);
+		if (!ES_ERROR(m)) {
+			sc(SC_CERRAR, m, 0, 0);
+			snprintf(carpeta, sizeof carpeta, "%c:\\HISPA\\", hl_letra_sistema());
+		}
 	}
 	/* (nuevo en cada arranque; (SIN-ADMIN) el segundo WIFI.BIN del mismo
 	 * arranque sigue detrás: el diagnóstico del primero no se pierde) */

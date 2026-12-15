@@ -634,6 +634,8 @@ módulo UOrdenes
             devolver
         fin
         si no palabra_c(args, 1, destino, LÍNEA) entonces copiar(destino, ".") fin
+        con_letra(origen)                           ; (0.8.29) de la unidad de trabajo
+        con_letra(destino)
         a_carpeta := es_carpeta(destino)
         hechos := 0
         si tiene_comodín(nombre_de(origen)) entonces
@@ -712,6 +714,8 @@ módulo UOrdenes
             escribir("Faltan los nombres: REN viejo nuevo\n")
             devolver
         fin
+        con_letra(viejo)                            ; (0.8.29) de la unidad de trabajo
+        con_letra(nuevo)
         ; el nombre nuevo, sin carpeta, es en la misma carpeta que el viejo
         si nombre_de(nuevo) = dirección(nuevo[0]) entonces
             parte(viejo, ruta, orden, LÍNEA)
@@ -859,6 +863,7 @@ módulo UOrdenes
     ; programa se le espera
     función lanza(args: puntero a byte)
         variable i, k, t, c, clase: nat32
+        variable dicho: arreglo [LÍNEA] de byte
         variable punto, suelto: bool
         ; ¿lleva extensión? (un punto detrás de la última barra) ¿y carpeta?
         punto := falso
@@ -904,6 +909,20 @@ módulo UOrdenes
         ; (AUDITORÍA 0.8.26, A1) «\X.BIN» sin letra, el núcleo lo busca
         ; siempre en el sistema: lo que se escribe aquí («\HOLA.BIN» estando en
         ; D:) es de la unidad de trabajo, así que se le pone su letra
+        ; (0.8.29, cambio (3)) y un nombre sin barra («PING.BIN», el de la
+        ; carpeta de trabajo), con su carpeta: el núcleo buscaría antes el del
+        ; sistema (un programa del sistema que lanza un nombre suelto)
+        ; (lo que se dice, como siempre: «SSH.BIN ha acabado...»)
+        copiar(dicho, ruta)
+        si no es_barra(ruta[0]) y buscar_car(ruta, ':') = nulo entonces
+            carpeta_actual(aquí, LÍNEA)
+            k := longitud(aquí)
+            si k > 0 y longitud(ruta) + k + 4 < LÍNEA entonces
+                si no es_barra(aquí[k - 1]) entonces concatenar(aquí, "\\") fin
+                concatenar(aquí, ruta)
+                copiar(ruta, aquí)
+            fin
+        fin
         si es_barra(ruta[0]) y longitud(ruta) + 3 < LÍNEA entonces
             c := unidad(0)
             si c >= 'A' y c <= 'Z' entonces
@@ -916,16 +935,17 @@ módulo UOrdenes
                 ruta[1] := ':'
             fin
         fin
+        si es_barra(dicho[0]) o buscar_car(dicho, ':') <> nulo entonces copiar(dicho, ruta) fin
         t := lanzar(ruta, args)
         si es_error(t) entonces
-            no_puedo("lanzar", ruta, t)
+            no_puedo("lanzar", dicho, t)
             devolver
         fin
         c := esperar(t)
         si c <> 0 y c <> CORTADA entonces
             ; (a la pantalla, aunque lo que escriba la orden vaya a un archivo)
             redirigir(SIN_SALIDA)
-            imprimir2("(%s ha acabado con el código %u)\n", nat32(dirección(ruta[0])), c)
+            imprimir2("(%s ha acabado con el código %u)\n", nat32(dirección(dicho[0])), c)
         fin
     fin
 
@@ -979,6 +999,28 @@ módulo UOrdenes
         destino[n] := 0
     fin
 
+    ; (0.8.29, barrido de clase de Claude 1, cambio (3)) el núcleo busca
+    ; SIEMPRE en la unidad del sistema lo que un programa del sistema (como
+    ; este) pide sin letra en \HISPA, \OFICINA, \WIN32, \MENU o \FIRMWARE.
+    ; Lo que teclea el usuario es de la unidad de trabajo (TYPE \HISPA\X.TXT
+    ; en D:\> es D:\HISPA\X.TXT, como siempre): si la de trabajo no es la del
+    ; sistema, a la ruta que empieza por una barra se le pone su letra (como
+    ; al lanzar un programa). En la del sistema, nada cambia
+    función con_letra(r: puntero a byte)
+        variable c, k: nat32
+        ; (solo «\»: «/» es lo de las opciones, DIR /W)
+        si r[0] <> '\\' o longitud(r) + 3 >= LÍNEA entonces devolver fin
+        c := unidad(0)
+        si c < 'A' o c > 'Z' o c = letra_del_sistema() entonces devolver fin
+        k := longitud(r) + 1
+        mientras k > 0 hacer
+            r[k + 1] := r[k - 1]
+            k := k - 1
+        fin
+        r[0] := byte(c)
+        r[1] := ':'
+    fin
+
     ; -------------------------------------------------------------------------
     ;  Hacer una línea
     ; -------------------------------------------------------------------------
@@ -997,6 +1039,7 @@ módulo UOrdenes
         ; CD.. y CD\ (y ECHO.), sin espacio en medio
         si mayús[0] = 'C' y mayús[1] = 'D' y (mayús[2] = '.' o es_barra(mayús[2])) entonces
             un_nombre(saltar_espacios(trabajo) + 2, uno, LÍNEA)
+            con_letra(uno)                          ; (0.8.29) «CD\HISPA» en D:, de D:
             orden_cd(uno)
             devolver
         fin
@@ -1018,6 +1061,7 @@ módulo UOrdenes
         fin
         ; (NOMBRES-LARGOS) el nombre de las que llevan uno: entre comillas, o todo
         un_nombre(resto, uno, LÍNEA)
+        con_letra(uno)                              ; (0.8.29) DIR, TYPE, DEL, MD, RD, CD, MONTAR: de la unidad de trabajo
         si iguales(mayús, "AYUDA") o iguales(mayús, "?") o iguales(mayús, "HELP") entonces
             orden_ayuda()
         sino si iguales(mayús, "VER") entonces
@@ -1133,6 +1177,7 @@ módulo UOrdenes
                 escribir("Falta el nombre del archivo detrás de «>».\n")
                 devolver
             fin
+            con_letra(archivo)                      ; (0.8.29) «> \HISPA\X.TXT» en D:, de D:
             si añade entonces m := abrir_para(archivo, PARA_AÑADIR) sino m := crear(archivo) fin
             si es_error(m) entonces
                 no_puedo("escribir en", archivo, m)

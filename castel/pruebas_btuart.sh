@@ -179,10 +179,10 @@ mira "(TRASLADO-FW) en el sistema instalado, el núcleo copia el firmware de C:\
   "^firmware: .FIRMWARE.RTL872~1\.BIN ([0-9]* octetos), copiado a .HISPA.FIRMWARE" "^firmware: .FIRMWARE.RTL872~2\.BIN ([0-9]* octetos), copiado a .HISPA.FIRMWARE" \
   "^firmware: .FIRMWARE.MALO\.BIN no reconocido: no se traslada$" "^firmware: traslado de .FIRMWARE a .HISPA.FIRMWARE: 2 copiados, 0 ya estaban, 1 no reconocidos$"
 mira "(TRASLADO-FW, bluetoot 0.5) con cuentas, BT.BIN lo lee de \\HISPA\\FIRMWARE (por lo que lleva) y arranca" \
-  "^bt: Firmware rtl8723bs_fw.bin: [0-9]* octetos (.HISPA.FIRMWARE.RTL872~2\.BIN: con el nombre corto, reconocido por lo que lleva)" \
+  "^bt: Firmware rtl8723bs_fw.bin: [0-9]* octetos (\([A-Z]:\)\{0,1\}.HISPA.FIRMWARE.RTL872~2\.BIN: con el nombre corto, reconocido por lo que lleva)" \
   "^bt: Realtek: el firmware se ha cargado: LMP 365D" "^bt: Encendido: los emparejados se pueden conectar"
 mira "(bluetoot 0.4) BT.BIN ve que hay cuentas (USUARIOS.TXT en la lista de \\HISPA; abrirlo se lo niega la zona protegida) y mira solo las carpetas del sistema" \
-  "^bt: Firmware rtl8723bs_config-OBDA8723.bin: no está (mirado en .HISPA.FIRMWARE, C:.HISPA.FIRMWARE, solo las del sistema porque hay cuentas"
+  "^bt: Firmware rtl8723bs_config-OBDA8723.bin: no está (mirado en \([A-Z]:\)\{0,1\}.HISPA.FIRMWARE, C:.HISPA.FIRMWARE, solo las del sistema porque hay cuentas"
 if ! grep -q "acceso denegado a .HISPA.USUARIOS.TXT para leer (BT.BIN)" $S; then ok "(y ya no intenta abrir \\HISPA\\USUARIOS.TXT)"; else ko "BT.BIN sigue abriendo \\HISPA\\USUARIOS.TXT"; fi
 if grep -q "firmware bien" $X/uart2.txt; then ok "(y su firmware ha llegado entero y en orden)"; else ko "el firmware trasladado no ha llegado bien: $(tail -1 $X/uart2.txt)"; fi
 if cmp -s <(mcopy -n -i $X/c.img ::HISPA/FIRMWARE/RTL872~2.BIN - 2> /dev/null) $X/fw/FIRMWARE/rtl8723bs_fw.bin \

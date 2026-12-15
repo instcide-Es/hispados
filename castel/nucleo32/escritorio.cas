@@ -5019,9 +5019,10 @@ módulo Escritorio
                 si t <> nulo entonces t.padre := 0 fin
                 ; (SSH, TAILSCALE) el servidor SSH y Tailscale, si el usuario los dejó
                 ; encendidos (cada uno mira su .INI y, si no, acaba enseguida)
-                t := cargar_archivo("\\HISPA\\SSHD.BIN", "/ARRANQUE", an)
+                ; ((0.8.29, K-M2) como servicios: solo los pone así el núcleo)
+                t := cargar_como_servicio("\\HISPA\\SSHD.BIN", "/ARRANQUE", an)
                 si t <> nulo entonces t.padre := 0 fin
-                t := cargar_archivo("\\HISPA\\TAILSCAL.BIN", "/ARRANQUE", an)
+                t := cargar_como_servicio("\\HISPA\\TAILSCAL.BIN", "/ARRANQUE", an)
                 si t <> nulo entonces t.padre := 0 fin
                 ; (CORREO) el aviso del correo nuevo, si el usuario lo quiere (CORREO.INI: si no, acaba enseguida).
                 ; (0.8.7) Con usuarios, al entrar cada uno (lo_del_usuario): así es suyo (su

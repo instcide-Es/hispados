@@ -11,7 +11,8 @@
 ;  cada uno solo lo suyo: PAQUETES e INSTALAR, todo; los demás, lo que dice
 ;  su renglón. Los SECRETOS (las llaves de SSH, las semillas del azar, las
 ;  galletas del Navegador, la sesión de ClicGest...) solo los LEE su dueño.
-;  Todo lo demás (la raíz, \DOCUMENT, \OFICINA, las otras unidades) es libre.
+;  Todo lo demás (la raíz, \DOCUMENT, \OFICINA, las otras unidades) es libre
+;  ((0.8.29) menos los programas de la oficina, \OFICINA\*.HVP: nadie).
 ;
 ;  EL SELLO. Un programa es «de confianza» por la RUTA de la que lo carga el
 ;  núcleo, nunca por su nombre: el que está en \HISPA de la unidad del
@@ -522,6 +523,14 @@ módulo Permisos
             si sello_u <> 0 entonces devolver DE_USUARIO_SELLADA fin
             devolver DE_USUARIO
         fin
+        ; (0.8.29, pega de la COMPROBACIÓN 0.8.28 de Claude 1) los programas de
+        ; la oficina, \OFICINA\*.HVP (los pone INSTALAR o PAQUETES; los corre
+        ; HVPRUN para todos): nadie (antes cualquiera cambiaba PLUMA.HVP y el
+        ; siguiente que abriera un .PLU corría lo suyo)
+        si empieza_por(forma, "\\OFICINA\\") y es_hvp(forma) entonces
+            escriben := NADIE
+            devolver PROTEGIDA
+        fin
         en_hispa := falso
         rel := dirección(forma[1])
         si empieza_por(forma, "\\HISPA") y (forma[6] = 0 o forma[6] = '\\') entonces
@@ -553,6 +562,12 @@ módulo Permisos
             devolver PROTEGIDA
         fin
         devolver LIBRE
+    fin
+
+    función es_hvp(r: puntero a byte): bool
+        variable n: nat32
+        n := longitud(r)
+        devolver n >= 5 y r[n - 4] = '.' y r[n - 3] = 'H' y r[n - 2] = 'V' y r[n - 1] = 'P'
     fin
 
     función es_programa_suelto(r: puntero a byte): bool
@@ -790,6 +805,18 @@ módulo Permisos
             i := i + 1
         fin
         devolver SELLO_NINGUNO
+    fin
+
+    ; (0.8.29, K-M2) ¿es ese sello el de uno de los servicios (RED, TLS, WG...)?
+    público función sello_de_servicio(sello: nat32): bool
+        variable i: nat32
+        si sello = SELLO_NINGUNO entonces devolver falso fin
+        i := 0
+        mientras i < n_programas hacer
+            si programas[i].sello = sello entonces devolver programas[i].servicio fin
+            i := i + 1
+        fin
+        devolver falso
     fin
 
     ; (AUDITORÍA V3) el sello de un programa del sistema por su nombre
