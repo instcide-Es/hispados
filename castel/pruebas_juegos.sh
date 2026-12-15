@@ -70,7 +70,7 @@ rm -rf "${Y:?}/c"
 if JUEGOS_CARPETA='\JUEGOS' JUEGOS_ICONOS='\MENU' bash $J/hacer.sh $Y/c/BIN > $Y/hacer.txt 2>&1 && [ "$(ls $Y/c/BIN/*.BIN | wc -l)" = 8 ]; then
   ok "hacer.sh: los ocho programas ($(ls $Y/c/BIN | tr '\n' ' ')), para el Pentium (-march=i586: sin CMOV ni FCOMI), con sus accesos y sus iconos"
 else ko "hacer.sh no hace los juegos: $(tail -n 3 $Y/hacer.txt)"; return; fi
-if bash $J/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=juegos 1\.0\.1 JUEGOS.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=juegos juegos" $Y/paq/CATALOGO.LIN \
+if bash $J/paquete.sh $Y/paq > $Y/paq.txt 2>&1 && grep -q "^paquete=juegos 1\.0\.2 JUEGOS.HPQ" $Y/paq/CATALOGO.LIN && grep -q "^tipo=juegos juegos" $Y/paq/CATALOGO.LIN \
    && [ "$(python3 -I $AQUI/../tools/hpq.py mira $Y/paq/JUEGOS.HPQ | grep -c ' bien$')" = 25 ]; then
   ok "paquete.sh: el paquete «juegos» 1.0.1 (de tipo juegos): los ocho en \\HISPA\\JUEGOS, sus accesos y sus iconos en \\HISPA\\MENU y el LEEME"
 else ko "paquete.sh: $(tail -n 2 $Y/paq.txt)"; fi

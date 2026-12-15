@@ -33,7 +33,7 @@ bash $AQUI/hacer.sh $W/TERMO.BIN
 iconv -f UTF-8 -t CP437 $AQUI/AYUDA.txt | sed 's/$/\r/' > $W/TERMO.TXT
 python3 -I $RAIZ/tools/hpicono.py $AQUI/termo32.png $W/TERMO.ICP
 printf 'nombre=Termómetro\r\nprograma=\\HISPA\\TERMO.BIN\r\nargumentos=\r\nicono=\\HISPA\\MENU\\TERMO.ICP\r\nescritorio=no\r\ntipo=Herramientas\r\n' | iconv -f UTF-8 -t CP437 > $W/TERMO.MNU
-python3 -I "$HPQ" crea "$SAL/TERMO.HPQ" --nombre termo --version 1.2.2 \
+python3 -I "$HPQ" crea "$SAL/TERMO.HPQ" --nombre termo --version 1.2.3 \
   --descripcion "Termómetro: la temperatura del procesador y de las zonas de la BIOS, la prueba de esfuerzo y si hay que limpiar el ventilador" \
   --necesita "base >= 0.8.12" --tipo herramientas \
   $W/TERMO.BIN='\HISPA\TERMO.BIN' $W/TERMO.TXT='\HISPA\TERMO.TXT' $W/TERMO.MNU='\HISPA\MENU\TERMO.MNU' $W/TERMO.ICP='\HISPA\MENU\TERMO.ICP' > /dev/null
