@@ -46,6 +46,9 @@ programas que se portan mal, los aparatos raros y los archivos preparados.
   enrevesados, CD (ISO 9660) con carpetas desmesuradas, ATAPI, UHCI, xHCI,
   memorias USB que no contestan (se dejan en 20 s), discos LBA28, CardBus y el
   control del móvil: todos con topes, sin salirse de lo que miden.
+- **La hora y ACPI**: el reloj del equipo (la CMOS) se lee de una vez; si
+  el ACPI del equipo también lo usaba, a veces se leía otro dato (una
+  temperatura que salía con el valor de los minutos, o la hora mal).
 - Quitar un USB, expulsar el CD, los cerrojos con nombre y el volumen de otro
   canal de sonido ya no los puede tocar cualquier programa.
 
