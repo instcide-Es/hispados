@@ -505,7 +505,8 @@ unload:
         jne .notours
         cmp [es:0x15*4+2], dx
         jne .notours
-        mov eax, LL_PARA
+        mov byte [muerto], 1        ; (primero: el reloj ya no lo llama, que
+        mov eax, LL_PARA            ; el núcleo se para y su memoria se va)
         xor edx, edx
         call nuc
         cli
