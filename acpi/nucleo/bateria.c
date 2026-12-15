@@ -321,7 +321,7 @@ static void lee_info(int i, struct ll_bat *b)
 static void salud_cocina(void)
 {
 	struct ll_salud s;
-	u32 dis = 0, lle = 0;
+	u64 dis = 0, lle = 0;	/* (AUDITORÍA 0.8.29, AP3-6) sumas de varias baterías: en 64 bits */
 	int i, unidad = -1, mezcla = 0;
 
 	memset(&s, 0, sizeof s);
@@ -348,8 +348,11 @@ static void salud_cocina(void)
 		lle += d->llena;
 		s.nbat++;
 	}
-	if (s.nbat && !mezcla && dis)
-		s.pct = (unsigned char)((u64)lle * 100 / dis);
+	if (s.nbat && !mezcla && dis) {
+		u64 pct = lle * 100 / dis;
+
+		s.pct = (unsigned char)(pct > 100 ? 100 : pct);
+	}
 	s.lecturas = (unsigned short)ciclos;
 	salud = s;
 }
@@ -363,7 +366,8 @@ static void lectura(void)
 {
 	ACPI_OBJECT *p;
 	struct ll_apm a = apm;
-	u32 queda = 0, llena = 0, ritmo = 0, v;
+	u64 queda = 0, llena = 0, ritmo = 0;	/* (AUDITORÍA 0.8.29, AP3-6) sumas de varias baterías: en 64 bits */
+	u32 v;
 	int i, psr = 0, puestas = 0, validas = 0, cargando = 0, descargando = 0, critica = 0, ritmo_ok = 1;
 
 	hablar = ciclos < 2 || (ini.opciones & LL_OP_DETALLE && ciclos < 6);
@@ -465,7 +469,7 @@ suma:
 	else
 		a.ca = estado.ca = validas ? !descargando : puestas ? 0xFF : 1;
 	if (validas) {
-		u32 pct = (u32)((u64)queda * 100 / llena);
+		u64 pct = queda * 100 / llena;
 
 		if (pct > 100)
 			pct = 100;
@@ -489,7 +493,7 @@ suma:
 		antes = descargando;
 		if (descargando && ritmo_ok && ritmo && !recien &&
 		    ritmo >= llena / 50 && ritmo <= llena * 2) {
-			u32 m = (u32)((u64)queda * 60 / ritmo);
+			u64 m = queda * 60 / ritmo;
 
 			if (m && m < 0x7FFF)
 				a.minutos = 0x8000 | m;
@@ -506,7 +510,7 @@ suma:
 		else if (a.pct == 0xFF)
 			reg("batería puesta, nivel desconocido");
 		else
-			reg("%u %% (%u de %u %s)", a.pct, queda, llena, estado.bat[0].unidad ? "mAh" : "mWh");
+			reg("%u %% (%u de %u %s)", a.pct, (u32)queda, (u32)llena, estado.bat[0].unidad ? "mAh" : "mWh");
 		reg(a.ca == 1 ? ", con cable" : a.ca == 0 ? ", sin cable" : ", cable: no se sabe");
 		reg(cargando ? ", cargando" : descargando ? ", descargando" : "");
 		if (a.minutos != 0xFFFF)

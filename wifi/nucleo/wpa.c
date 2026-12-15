@@ -131,7 +131,7 @@ void pbkdf2_empieza(struct pbkdf2 *p, const char *clave, const o8 *ssid, int ssi
 	memset(p, 0, sizeof(*p));
 	p->clave_n = strlen(clave) > 63 ? 63 : strlen(clave);
 	memcpy(p->clave, clave, p->clave_n);
-	p->ssid_n = ssid_n > 32 ? 32 : ssid_n;
+	p->ssid_n = ssid_n > 32 ? 32 : ssid_n < 0 ? 0 : ssid_n;	/* (AUDITORÍA 0.8.29, AP3-5: 0..32) */
 	memcpy(p->ssid, ssid, p->ssid_n);
 	for (b = 0; b < 2; b++) {
 		o8 s[36];
@@ -168,6 +168,8 @@ void pbkdf2_sha1(const char *clave, const o8 *sal_, int sal_n, int vueltas, o8 *
 	o8 u[20], t[20], s[80];
 	int b, i, j, kn = strlen(clave);
 
+	if (sal_n < 0 || sal_n > (int)sizeof s - 4)
+		return;		/* (AUDITORÍA 0.8.29, AP3-5) la sal y sus 4 de detrás, en s[80] */
 	for (b = 1; nsal > 0; b++) {
 		memcpy(s, sal_, sal_n);
 		s[sal_n] = 0; s[sal_n + 1] = 0; s[sal_n + 2] = 0; s[sal_n + 3] = b;

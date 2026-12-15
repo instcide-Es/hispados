@@ -147,6 +147,17 @@ static void vectores(void)
 	while (!pbkdf2_sigue(&p, 4096, s))
 		;
 	igual(s, "becb93866bb8c3832cb777c2f559807c8c59afcb6eae734885001300a981cc62", "PMK con nombre de 32 letras");
+	/* (AUDITORÍA 0.8.29, AP3-5) largos fuera de sitio: una sal de 200 (en s[80]) no se copia
+	 * (antes, se escribía encima de la pila) y un nombre de largo negativo, a 0 */
+	{
+		static o8 sal_grande[200];
+		o8 z[20];
+		memset(z, 0x5A, sizeof z);
+		pbkdf2_sha1("password", sal_grande, sizeof sal_grande, 1, z, 20);
+		comprueba(z[0] == 0x5A && z[19] == 0x5A, "(auditoría 0.8.29, AP3-5) PBKDF2 con una sal de 200 octetos: no se hace (ni se sale de s[80])");
+		pbkdf2_empieza(&p, "password", (const o8 *)"IEEE", -5);
+		comprueba(p.ssid_n == 0, "(auditoría 0.8.29, AP3-5) la PMK con un nombre de largo negativo: largo 0");
+	}
 	/* PRF (IEEE 802.11i, H.6.3) */
 	memset(k, 0x0b, 20);
 	prf_sha1(k, 20, "prefix", (const o8 *)"Hi There", 8, s, 64);

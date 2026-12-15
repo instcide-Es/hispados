@@ -142,6 +142,7 @@ módulo UredWifi
         llenar(puntero(dirección(est)), tamaño(Estado_wifi), 0)
         copiar_memoria(puntero(dirección(est)), dirección(buf[0]), resp_largo)
         est.ssid[32] := 0
+        si est.ssid_n > 32 entonces est.ssid_n := 32 fin   ; (AUDITORÍA 0.8.29, AP3-4) se copia con ese largo a nom[40]: tope propio
         est.aviso[95] := 0
         est.tarjeta[47] := 0
         llamada(97, nat32(dirección(ip)), 0, 0)
@@ -166,6 +167,13 @@ módulo UredWifi
         si n > MAX_REDES entonces n := MAX_REDES fin
         copiar_memoria(puntero(dirección(redes[0])), dirección(buf[0]), n * tamaño(Red_wifi))
         n_redes := n
+        ; (AUDITORÍA 0.8.29, AP3-4) el largo del nombre, a 32 como mucho: se copia con
+        ; él a nom[40] y a buf; hoy WIFI.BIN ya lo limita, pero no se fía de eso
+        si n > 0 entonces
+            para i desde 0 hasta n - 1 hacer
+                si redes[i].ssid_n > 32 entonces redes[i].ssid_n := 32 fin
+            fin
+        fin
         si ant_n > 0 y n > 0 entonces
             para i desde 0 hasta n - 1 hacer
                 si redes[i].ssid_n = ant_n y comparar_memoria(dirección(redes[i].ssid[0]), dirección(ant[0]), ant_n) = 0 entonces elegida := ent32(i) fin
