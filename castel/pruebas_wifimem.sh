@@ -148,7 +148,7 @@ else ko "(auditoría 0.8.29, AP3-3) WIFI.INI no queda firmado:"; sed 's/^/      
 mdel -i $X/s.img ::HISPA/WIFI.INI > /dev/null 2>&1; mcopy -i $X/s.img $X/w10.ini ::HISPA/WIFI.INI
 arranca w10 "redwifi /estado" ":pausa 6"
 mira "(auditoría 0.8.29, AP3-3) una red abierta sin firma metida a mano en un WIFI.INI firmado: no se usa (siguen 2)" \
-  "^wifi: WIFI.INI: la red «Falsa» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa$" "^wifi: WIFI.INI: 2 redes recordadas (.HISPA.WIFI.INI)$"
+  "^wifi: ERROR: WIFI.INI: la red «Falsa» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa$" "^wifi: WIFI.INI: 2 redes recordadas (.HISPA.WIFI.INI)$"
 if ! cat $X/w[1-9].txt $X/w10.txt | grep -q "excepción\|^\*\*\* "; then ok "(WIFIMEM) en esos arranques, ni una excepción ni una queja del núcleo"
 else ko "(WIFIMEM) el núcleo se ha quejado:"; cat $X/w[1-9].txt $X/w10.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
 }
