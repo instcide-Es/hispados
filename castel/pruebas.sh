@@ -1959,7 +1959,10 @@ grep -q "El núcleo se para" $S && ko "(auditoría P0) el núcleo se ha parado"
 # octeto 100000 de GRANDE.DAT (100100 octetos) y lee 4096, sin parar; un hilo suyo cierra ese
 # manejador y abre CHICO.DAT (40 octetos) en su hueco, y al revés. Antes, la 8 tomaba el módulo
 # y la posición del viejo y el largo del nuevo: «queda» daba la vuelta y se copiaban al programa
-# octetos de detrás del módulo (más de 100). Ahora, de uno en uno (mod_cerrojo)
+# octetos de detrás del módulo. Ahora, de uno en uno (mod_cerrojo). (Al integrar la 0.8.29: más de
+# 100 octetos pueden ser los primeros de GRANDE.DAT, si el hilo la ha vuelto a abrir entre el «mover»
+# y el «leer»: eso vale; malo es lo que no sea eso. La ventana del fallo viejo es de unas pocas
+# instrucciones con un solo procesador: con el núcleo de 1cedbbcb no sale por tiempos)
 python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uprueba.cas -o $G/mod/x.asm > /dev/null 2>&1 && nasm -f bin $G/mod/x.asm -o $G/mod/PRUEBA.BIN
 head -c 100100 /dev/urandom > $G/mod/GRANDE.DAT
 head -c 40 /dev/urandom > $G/mod/CHICO.DAT

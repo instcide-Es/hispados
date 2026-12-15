@@ -481,17 +481,27 @@ módulo UPrueba
     ; 4096 (como mucho le tocan 100); el hilo, sin parar, cierra ese manejador
     ; y abre CHICO.DAT en su hueco, y al revés. Antes, la 8 cogía el módulo y
     ; la posición del viejo y el largo del nuevo: «queda» daba la vuelta y
-    ; copiaba octetos de detrás del módulo
+    ; copiaba octetos de detrás del módulo.
+    ; (0.8.29, al integrar) Leer MÁS de 100 octetos no basta para decir que
+    ; está mal: si el hilo vuelve a abrir GRANDE.DAT (en el mismo hueco, en
+    ; la posición 0) entre el «mover» y el «leer» del principal, le tocan sus
+    ; 4096 primeros, y eso es lo correcto. Lo malo es lo que NO sea eso: se
+    ; compara con esos 4096 primeros, leídos antes de lanzar el hilo
     función modcarrera(n: nat32)
-        variable p: puntero a byte
+        variable p, ref: puntero a byte
         variable h, r, fin_, lecturas, demás, k: nat32
         p := más_memoria(4096)
+        ref := más_memoria(4096)
         mod_h := abrir("GRANDE.DAT")
         si es_error(mod_h) entonces
             escribir("modcarrera: no está GRANDE.DAT\n")
             devolver
         fin
         escribir("modcarrera: GRANDE.DAT mide ", largo_de(mod_h), "\n")
+        si leer(mod_h, ref, 4096) <> 4096 entonces
+            escribir("modcarrera: no leo el principio de GRANDE.DAT\n")
+            devolver
+        fin
         h := lanza_hilo(2)
         si h >= 0x80000000 entonces
             escribir("modcarrera: sin hilo\n")
@@ -505,7 +515,12 @@ módulo UPrueba
             r := leer(mod_h, p, 4096)
             si no es_error(r) entonces
                 lecturas := lecturas + 1
-                si r > 100 entonces demás := demás + 1 fin
+                si r > 100 entonces
+                    ; (más de 100: solo vale si son los primeros de GRANDE.DAT)
+                    k := 0
+                    mientras k < r y k < 4096 y p[k] = ref[k] hacer k := k + 1 fin
+                    si k < r entonces demás := demás + 1 fin
+                fin
             fin
         fin
         acaba_hilo(h)
