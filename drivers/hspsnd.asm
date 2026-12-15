@@ -5032,11 +5032,33 @@ hda_init:
         mov di, 0x2C
         int 0x1A
         mov [lr_psub], ecx
-        ; BAR0 (memoria)
+        ; BAR0 (memoria). Tiene que ser de memoria (bit 0 = 0) y, si es de 64
+        ; bits (bits 2-1 = 10b), con la parte alta (14h) a cero: con la BAR
+        ; encima de 4 GB (lo normal en las plataformas Intel con UEFI) se
+        ; tomaba la parte baja y se escribía en la RAM de esa dirección (la
+        ; XMS de otro programa, o el monitor de HSPEMM). Si no vale, base 0:
+        ; el HD Audio no se usa (.fail, más abajo).
         mov bx, [pci_bdf]
         mov ax, 0xB10A
         mov di, 0x10
         int 0x1A
+        test cl, 1
+        jnz .barmal
+        mov al, cl
+        and al, 6
+        cmp al, 4
+        jne .bar32
+        push ecx
+        mov bx, [pci_bdf]
+        mov ax, 0xB10A
+        mov di, 0x14
+        int 0x1A
+        test ecx, ecx
+        pop ecx
+        jz .bar32
+.barmal:
+        xor ecx, ecx
+.bar32:
         and ecx, 0xFFFFFFF0
         mov [hda_base], ecx
         mov bx, [pci_bdf]
@@ -5871,12 +5893,20 @@ ac97_init:
         mov ax, 0xB10A
         mov di, 0x10
         int 0x1A
+        test cl, 1                  ; de E/S (bit 0 = 1); una BAR de memoria
+        jnz .nam                    ; no es un puerto: como sin puertos
+        xor cx, cx
+.nam:
         and cx, 0xFFFE
         mov [nam], cx
         mov bx, [pci_bdf]
         mov ax, 0xB10A
         mov di, 0x14
         int 0x1A
+        test cl, 1
+        jnz .nabm
+        xor cx, cx
+.nabm:
         and cx, 0xFFFE
         mov [nabm], cx
         ; sin puertos asignados (ICH6/7 con solo los BAR de memoria): nada
