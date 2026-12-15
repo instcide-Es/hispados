@@ -953,7 +953,7 @@ int principal(void)
 		uint32_t u = sc(SC_UNIDAD, 0, 0, 0);
 
 		if (argv[0][0] == '\\')
-			snprintf(r, sizeof(r), "%c:%s", (char)(u >= 'A' && u <= 'Z' ? u : 'C'), argv[0]);
+			snprintf(r, sizeof(r), "%c:%s", (char)(u >= 'A' && u <= 'Z' ? u : '?'), argv[0]);	/* (0.8.29) sin unidad de trabajo, «?» (antes «C») */
 		else
 			snprintf(r, sizeof(r), "%s", argv[0]);
 		abre(r);

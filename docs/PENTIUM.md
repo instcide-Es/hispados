@@ -1435,13 +1435,13 @@ tableta (las teclas `Tab` y `◀Tab` de la página de símbolos, `#+=`).
 | `REN viejo nuevo` | cambia el nombre de un archivo o de una carpeta; si el nuevo lleva carpeta (`REN A.TXT OTRA\A.TXT`), el archivo se mueve a ella |
 | `MD carpeta`, `RD carpeta` | hace una carpeta; borra una carpeta vacía |
 | `CD [carpeta]` | cambia de carpeta de trabajo (`CD ..` sube una, `CD \` va a la raíz; también `CD..` y `CD\`); sin nada, dice cuál es |
-| `PATH [carpetas]` | las carpetas donde se buscan los programas, separadas con `;` (de fábrica, `C:\`); `PATH ;` lo deja vacío; sin nada, lo enseña |
+| `PATH [carpetas]` | las carpetas donde se buscan los programas, separadas con `;` (de fábrica, la raíz de la unidad **del sistema**, `C:\`, y su `\HISPA` si está; nunca la de trabajo); `PATH ;` lo deja vacío; sin nada, lo enseña |
 | `ECHO texto` | escribe el texto (`ECHO.`, una línea en blanco; `ECHO OFF` y `ECHO ON`, en los archivos de órdenes) |
 | `REM ...` | un comentario |
 | `PAUSE` | «Pulse una tecla para seguir . . .» y la espera |
 | `ESCRITORIO` | pone en marcha el escritorio (sección 10); este intérprete, el de la pantalla de texto, acaba |
 | `SALIR` | acaba el intérprete (se vuelve a la consola del núcleo; en una ventana de la Consola, la cierra) |
-| cualquier otro nombre | **un programa** (`HOLA` o `HOLA.BIN`) o **un archivo de órdenes** (`LOTE` o `LOTE.BAT`): se busca en la carpeta de trabajo y luego en las del PATH (con una carpeta delante, `TEXTOS\ECO2`, solo ahí); lo que siga son sus argumentos. Un programa se lanza y se le espera; si acaba con un código distinto de 0, se dice. Si no existe: «Orden o nombre de programa desconocido». |
+| cualquier otro nombre | **un programa** (`HOLA` o `HOLA.BIN`) o **un archivo de órdenes** (`LOTE` o `LOTE.BAT`): se busca en la carpeta de trabajo y luego en las del PATH (con el modo administrador, al revés: primero el PATH, para que lo que corre con el modo sea lo del sistema; con una carpeta delante, `TEXTOS\ECO2`, solo ahí); lo que siga son sus argumentos. Un programa se lanza y se le espera; si acaba con un código distinto de 0, se dice. Si no existe: «Orden o nombre de programa desconocido». |
 
 (`DEL`, `REN`, `MD`, `RD`, `CD`, `COPY`, `PAUSE` y `SALIR` también valen como
 `ERASE`/`BORRAR`, `RENAME`, `MKDIR`, `RMDIR`, `CHDIR`, `COPIAR`, `PAUSA` y `EXIT`.)
@@ -2309,9 +2309,10 @@ copia o se borra como lo demás. «Carpetas» vuelve al árbol.
 **stb_image**, de `terceros/stb`, en C, como TLS.BIN), un programa aparte
 que lee la imagen (BMP, PNG, JPG, GIF, TGA, PSD, PNM), la deja en 64 x 64
 como mucho (con su forma; lo transparente, sobre blanco) y la escribe en un
-archivo (`HPMI`, el ancho, el alto y los puntos), en la primera unidad en
-la que se pueda escribir (`X:\MINIAT.TMP`, que el explorador no enseña y
-borra). El explorador lo lanza para cada imagen que se ve, de una en una y
+archivo (`HPMI`, el ancho, el alto y los puntos), en la unidad del sistema
+(en la carpeta del usuario o en la raíz: `MINIAT.TMP`, que el explorador no
+enseña y borra; solo si en la del sistema no se puede escribir, un CD sin
+instalar, en otra). El explorador lo lanza para cada imagen que se ve, de una en una y
 sin esperar (sigue respondiendo mientras), y guarda hasta 120 en su
 memoria. Sin `MINIAT.BIN`, o sin sitio, el icono de imagen.
 
@@ -12073,7 +12074,8 @@ si no, probando `imap.`, `mail.` y el dominio (993/143) y `smtp.`, `mail.`
   pasan por Escudo** antes de abrirse (`ESCUDO /DESCARGA`: si encuentra algo,
   su cuadro —cuarentena, borrarlo o dejarlo— y no se abre); un programa
   (.EXE, .COM, .BAT, .SCR, .JS, .VBS, .MSI, .LNK...) se pregunta además en
-  rojo; sin Escudo instalado, se avisa. Se sacan a `X:\CORREO.TMP` (o
+  rojo; sin Escudo instalado, se avisa. Se sacan a la unidad del sistema
+  (`C:\USUARIOS\<suya>\TEMP\CORREO.TMP` con usuarios; sin ellos,
   `C:\CORREO.TMP`) con un nombre de 8+3 y se abren con lo suyo (`EQUIPO
   /ABRIR`). Los nombres con carpetas (`../../etc/passwd`) se quedan sin ellas.
 - **La ventana** (`ventana.c`, `vista.c`, `redacta.c`, `dialogos.c`,

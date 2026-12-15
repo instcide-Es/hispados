@@ -715,7 +715,7 @@ static void abre_uno(int k)
 	if (!marca)
 		return;
 	/* la carpeta de paso: \COMPRIM.TMP en la unidad del ZIP */
-	tmp[0] = ruta_zip[1] == ':' ? ruta_zip[0] : 'C';
+	tmp[0] = ruta_zip[1] == ':' ? ruta_zip[0] : '?';	/* (0.8.29) sin letra, «?» (antes «C») */
 	tmp[1] = 0;
 	strcat(tmp, ":\\COMPRIM.TMP");
 	snprintf(pref, sizeof(pref), "%s", z.m[filas[k].miembro].nombre);
@@ -1319,7 +1319,7 @@ static void ruta_entera(const char *r, char *t, int cabe)
 		snprintf(t, (size_t)cabe, "%s", r);
 	} else if (r[0] == '\\') {
 		u = sc(SC_UNIDAD, 0, 0, 0);
-		snprintf(t, (size_t)cabe, "%c:%s", (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') ? (char)u : 'C', r);
+		snprintf(t, (size_t)cabe, "%c:%s", (u >= 'A' && u <= 'Z') || (u >= 'a' && u <= 'z') ? (char)u : '?', r);	/* (0.8.29) sin unidad de trabajo, «?» (antes «C») */
 	} else {
 		n = sc(SC_CARPETA, (uint32_t)c, sizeof(c) - 1, 0);
 		if (ES_ERROR(n) || n == 0 || n >= sizeof(c)) {

@@ -6365,6 +6365,19 @@ rm -rf $Q; mkdir -p $Q $G
 bash $AQUI/../tests/run_surf_seguridad_tests.sh $Q/seg > $Q/seg.txt 2>&1
 while IFS= read -r l; do case "$l" in "  OK   "*) ok "${l#  OK   }" ;; "  FAIL "*) ko "${l#  FAIL }" ;; esac; done < $Q/seg.txt
 grep -q "^  OK \|^  FAIL" $Q/seg.txt || ko "(auditoría 0.8.28) tests/run_surf_seguridad_tests.sh no dice nada: $(tail -n 2 $Q/seg.txt | tr '\n' ' ')"
+# (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) GetCurrentDirectoryA y
+# GetFullPathNameA de navega/sistema.c, sacados de él y compilados en el
+# anfitrión con un núcleo de mentira (trabajo en D:\DOCS, sistema en C:):
+# la carpeta de trabajo, con la letra de la unidad de TRABAJO (la 0.8.28
+# ponía la del sistema: «C:\DOCS»)
+mkdir -p $Q/rutas
+sed -n -e '/^static void limpia(/,/^}/p' -e '/^static char unidad_trabajo(void)/,/^}/p' -e '/^u32 WINAPI GetCurrentDirectoryA(/,/^}/p' \
+  -e '/^u32 WINAPI GetFullPathNameA(/,/^}/p' $AQUI/nucleo32/navega/sistema.c > $Q/rutas/rutas.inc
+if gcc -m32 -g -fsanitize=address,undefined -I$Q/rutas $AQUI/nucleo32/navega/prueba_rutas.c -o $Q/rutas/p > $Q/rutas/gcc.txt 2>&1; then
+  $Q/rutas/p > $Q/rutas/p.txt 2>&1
+  while IFS= read -r l; do case "$l" in "BIEN "*) ok "(0.8.29) navega/sistema.c: ${l#BIEN }" ;; "MAL "*) ko "(0.8.29) navega/sistema.c: ${l#MAL }" ;; esac; done < $Q/rutas/p.txt
+  grep -q "^BIEN \|^MAL " $Q/rutas/p.txt || ko "(0.8.29) navega/prueba_rutas.c no dice nada: $(tail -n 2 $Q/rutas/p.txt | tr '\n' ' ')"
+else ko "(0.8.29) navega/prueba_rutas.c no compila (gcc -m32): $(grep -m 2 -i error $Q/rutas/gcc.txt | tr '\n' ' ')"; fi
 python3 -I $AQUI/nucleo32/navega/servidor_pruebas.py $Q/srv > $Q/srv.txt 2>&1 &
 NPID=$!
 for _ in $(seq 100); do [ -s $Q/srv/puertos ] && break; sleep 0.1; done
@@ -6956,6 +6969,29 @@ if [ $hechos = 1 ]; then
     && saca $X/s1.img HISPA/SSH/LLAVE.SSH $X/l.bin && ! mdir -i $X/s1.img ::HISPA/NUEVA > /dev/null 2>&1 && ! mdir -i $X/s1.img ::HISPA/OTRA > /dev/null 2>&1 && ! saca $X/s1.img ORDENES.BIN $X/o.bin; then
     ok "y en el disco, desde fuera: sano; NUCLEO.BIN y RED.BIN, intactos; la nota de PAQUETES, el archivo del administrador, la nota del usuario y la llave de SSHD, puestos; nada más en \\HISPA"
   else ko "el disco no queda como tiene que quedar:"; mdir -/ -b -i $X/s1.img :: 2> /dev/null | head -20 | sed 's/^/        /'; fi
+  # 1 bis. (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, N3 y L2) el PATH de
+  # ORDENES: el de fábrica es el del SISTEMA («C:\;C:\HISPA»). Un ORDENES
+  # nacido en D: (lanzado estando en D:\CARPETA) tenía el de su unidad de
+  # trabajo («D:\;D:\HISPA») y, al teclear HOLA, corría el D:\HOLA.BAT de
+  # pega de la memoria en vez del C:\HISPA\HOLA.BIN. En D:\ mismo, sin modo
+  # administrador, gana el de la carpeta (como el DOS); con el modo puesto,
+  # el del sistema va antes
+  cp $X/sis.img $X/p1.img
+  rm -f $X/pega.img
+  printf '@ECHO pega: el HOLA de la memoria\r\n' > $X/HOLA.BAT
+  if mcopy -i $X/p1.img $X/v/HOLA.BIN ::HISPA/HOLA.BIN && mkfs.fat -F 16 -n PEGA -C $X/pega.img 16384 > /dev/null && mmd -i $X/pega.img ::CARPETA \
+     && mcopy -i $X/pega.img $X/HOLA.BAT ::; then
+    ESCRIBE=1 SATA=$X/p1.img MEMORIA=64 MODULOS= ARRANQUE=ordenes QEMU_MAS="-device usb-ehci,id=u -drive id=mp,file=$X/pega.img,format=raw,if=none,snapshot=on -device usb-storage,bus=u.0,drive=mp" \
+      $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "d:" "cd \\carpeta" "ordenes" ":pausa 2" "path" "hola" ":pausa 2" "cd \\" "hola" ":pausa 2" \
+      "admin" ":pausa 1" "s" "hola" ":pausa 2" "admin no" ":pausa 1" > $X/p1.sal 2>&1
+    tr -d '\r' < $X/p1.sal > $X/p1.txt
+    S=$X/p1.txt
+    mira "(0.8.29, N3) un ORDENES nacido en D: (desde D:\\CARPETA) lleva el PATH del sistema" "^PATH=C:.;C:.HISPA$"
+    ORDEN_HOLA=$(grep -o "hola desde el anillo 3\|pega: el HOLA de la memoria" $X/p1.txt | sed 's/^hola.*/SISTEMA/; s/^pega.*/MEMORIA/' | tr '\n' ' ')
+    if [ "$ORDEN_HOLA" = "SISTEMA MEMORIA SISTEMA " ]; then
+      ok "(0.8.29, N3 y L2) HOLA en D:\\CARPETA: el del sistema (C:\\HISPA); en D:\\ sin modo administrador, el de la carpeta (como el DOS); con el modo, el del sistema"
+    else ko "(0.8.29, N3 y L2) qué HOLA corre (en D:\\CARPETA, en D:\\, en D:\\ con ADMIN): $ORDEN_HOLA(tenía que ser SISTEMA MEMORIA SISTEMA)"; fi
+  else ko "(0.8.29) no se ha podido hacer la memoria de pega del PATH"; fi
   # 2. con el escritorio: ADMIN en la Consola saca la pregunta del núcleo (una ventanita suya, no del programa)
   cp $X/vivo.img $X/e.img
   mcopy -i $X/e.img $X/TECLEA.BIN ::TECLEA.BIN

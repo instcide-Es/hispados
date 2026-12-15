@@ -58,7 +58,8 @@ int so_carpeta(const char *ruta, int (*f)(void *u, const char *nombre, u32 tam, 
  * secreto de CORREO.BIN: solo lo lee él. Sin la barra del final */
 int so_carpeta_datos(char *d, int cabe);
 /* una carpeta de paso para los adjuntos que se abren con otro programa (la
- * tiene que poder leer ese programa, y Escudo): X:\CORREO.TMP, o la que haya */
+ * tiene que poder leer ese programa, y Escudo): en la unidad del sistema, la
+ * de TEMP del usuario (con usuarios) o \CORREO.TMP (sin ellos). 0 si está */
 int so_carpeta_paso(char *d, int cabe);
 /* la de los documentos del usuario (donde se guarda un adjunto, de entrada) */
 int so_carpeta_documentos(char *d, int cabe);

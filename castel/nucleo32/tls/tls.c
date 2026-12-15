@@ -80,7 +80,7 @@ static struct conex *conex[MAXC];
 static u8 pedido[64 + MAX_DATOS];
 static u8 trozo[MAX_DATOS];
 static u32 hz = 100, n_apretones, memoria_usada;
-static char carpeta[16] = "\\";		/* «\HISPA\» o «\» */
+static char carpeta[16] = "?:\\";		/* «C:\HISPA\» o «C:\», con la letra del sistema (0.8.29) */
 
 static u32 tics(void) { return sc(SC_TICS, 0, 0, 0); }
 
@@ -1455,10 +1455,22 @@ int servicio_tls(void)
 	hz = sc(SC_DATO, DATO_HZ, 0, 0);
 	if (!hz || ES_ERROR(hz))
 		hz = 100;
-	m = sc(SC_ABRIR, (u32)"\\HISPA", 0, 0);
-	if (!ES_ERROR(m)) {
-		sc(SC_CERRAR, m, 0, 0);
-		memcpy(carpeta, "\\HISPA\\", 8);
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) TLS.SEM, TLS.INI, TLS.HOR y
+	 * TLS.CCH, los de la unidad del SISTEMA, con su letra (como las RAICES):
+	 * sin ella eran los de la unidad de trabajo con que se arrancó TLS.BIN.
+	 * Sin unidad del sistema, «?:»: no se lee ni se escribe nada */
+	{
+		char u = unidad_del_sistema(), r[12];
+
+		if (!u)
+			u = '?';
+		formatear(r, sizeof r, "%c:\\HISPA", u);
+		formatear(carpeta, sizeof carpeta, "%c:\\", u);
+		m = sc(SC_ABRIR, (u32)r, 0, 0);
+		if (!ES_ERROR(m)) {
+			sc(SC_CERRAR, m, 0, 0);
+			formatear(carpeta, sizeof carpeta, "%c:\\HISPA\\", u);
+		}
 	}
 	pozo_inicia();
 	anclas_inicia();

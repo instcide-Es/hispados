@@ -10,6 +10,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "w32.h"
 #include "k32.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 
 char carpeta_usuario[128];      /* «C:\USUARIOS\CARLOS\» (en la 1252), o «» */
 static char ruta_log[160];
@@ -20,7 +21,6 @@ void WINAPI GetLocalTime(HORA_W *s);
 int propia_tiene(const char *dll, const char *fn);   /* cargador.c */
 void nombre_dll(const char *r, char *d, u32 cabe);   /* cargador.c */
 u32 abrir_dll_desde(const char *carpeta, const char *nombre, char *ruta);
-extern char letra_sistema;
 
 /* la carpeta del usuario, hecha si no está (con la letra del sistema).
  * (AUDITORÍA 0.8.25, M3) La que dice el núcleo (la llamada 200, 7: la de la
@@ -32,7 +32,7 @@ void prepara_carpeta_usuario(void)
 {
 	char u[64], n[12], c[160], c4[160], k4[64];
 	u32 tam = sizeof u, k, j = 0, r;
-	char l = letra_sistema ? letra_sistema : 'C';
+	char l = hl_letra_sistema();	/* (0.8.29) sin unidad del sistema, «?»: ni carpeta ni registro (antes, «C») */
 	Entrada e;
 	k4[0] = 0;
 	r = sc(200, 7, LIN(k4), sizeof k4);

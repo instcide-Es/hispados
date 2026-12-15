@@ -9,6 +9,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "w32.h"
 #include "k32.h"
+#include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 
 #define API(t) t WINAPI
 u32 ultimo_error;
@@ -180,7 +181,7 @@ void carpeta_de_trabajo(char *d, u32 cabe)
 	}
 	{
 		char t[170];
-		fmt(t, sizeof t, "%c:%s", (int)(ES_ERROR(l) || !l ? 'C' : l), c[0] ? c : "\\");
+		fmt(t, sizeof t, "%c:%s", (int)(ES_ERROR(l) || !l ? '?' : l), c[0] ? c : "\\");	/* (0.8.29) sin unidad de trabajo, «?» (antes «C») */
 		a1252(d, t, cabe);
 	}
 }
@@ -682,7 +683,10 @@ void carpeta_temp(char *d, u32 cabe, int barra)
 			d[strlen(d) - 1] = 0;
 		return;
 	}
-	fmt(d, cabe, "%c:\\", carpeta_w32[0] ? carpeta_w32[0] : 'C');
+	/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la raíz de la unidad del
+	 * SISTEMA (antes la de la carpeta de Win32, que puede ser la del
+	 * programa: un CD o una memoria; y «C» si no había) */
+	fmt(d, cabe, "%c:\\", hl_letra_sistema());
 }
 void prepara_entorno(void)
 {
@@ -693,7 +697,7 @@ void prepara_entorno(void)
 	p = strrchr(exe_dir, '\\');
 	if (p)
 		*p = 0;
-	o += fmt(t + o, sizeof t - o, "COMSPEC=%c:\\ORDENES.BIN", carpeta_w32[0] ? carpeta_w32[0] : 'C') + 1;
+	o += fmt(t + o, sizeof t - o, "COMSPEC=%c:\\ORDENES.BIN", hl_letra_sistema()) + 1;	/* (0.8.29) la del sistema */
 	o += fmt(t + o, sizeof t - o, "PATH=%s;%s", exe_dir, carpeta_w32) + 1;
 	carpeta_temp(c, sizeof c, 0);       /* (AUDITORÍA 0.8.25, B4) la del usuario */
 	o += fmt(t + o, sizeof t - o, "TEMP=%s", c) + 1;

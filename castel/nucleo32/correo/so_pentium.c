@@ -264,12 +264,36 @@ int so_carpeta_datos(char *d, int cabe)
 	return so_haz_carpeta(d);
 }
 
+/* (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, C4) la carpeta de paso de los
+ * adjuntos, SIEMPRE en la unidad del sistema: antes se probaba primero
+ * «X:\CORREO.TMP» con la letra fija (si una memoria USB recibía la X:, los
+ * adjuntos acababan en ella). Con usuarios, en la carpeta del usuario
+ * (\USUARIOS\ANA\TEMP\CORREO.TMP, la 200,4 con la letra del sistema): en
+ * la raíz, otro usuario podía leer los adjuntos abiertos; y si no se puede
+ * hacer, no se saca (se falla CERRADO, nunca a la de todos). Sin usuarios
+ * (todo es de todos), <sistema>:\CORREO.TMP, como antes */
 int so_carpeta_paso(char *d, int cabe)
 {
-	snprintf(d, (size_t)cabe, "X:\\CORREO.TMP");
-	if (!so_haz_carpeta(d))
-		return 0;
-	snprintf(d, (size_t)cabe, "%c:\\CORREO.TMP", unidad_sis());
+	char t[RUTA], u[RUTA];
+	char l = unidad_sis();
+
+	if (hay_usuarios()) {
+		u32 r = sc(SC_USUARIOS, 4, (u32)t, sizeof t);
+
+		if (ES_ERROR(r) || r <= 2 || r >= sizeof t || t[0] != '\\') {
+			snprintf(d, (size_t)cabe, "%c:\\USUARIOS\\?\\TEMP\\CORREO.TMP", l);
+			return -1;
+		}
+		t[r] = 0;
+		while (r > 3 && t[r - 1] == '\\')
+			t[--r] = 0;
+		de437(t, u, sizeof u);
+		snprintf(d, (size_t)cabe, "%c:%s\\TEMP", l, u);
+		so_haz_carpeta(d);
+		snprintf(d, (size_t)cabe, "%c:%s\\TEMP\\CORREO.TMP", l, u);
+		return so_haz_carpeta(d);
+	}
+	snprintf(d, (size_t)cabe, "%c:\\CORREO.TMP", l);
 	return so_haz_carpeta(d);
 }
 

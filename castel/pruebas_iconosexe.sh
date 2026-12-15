@@ -362,6 +362,21 @@ mira "(auditoría rel-0828) en la vista de miniaturas, una PNG de 20 millones de
 mira "(0.8.29, comprobación 0.8.28 de Claude 1) y con su miniatura un BMP de arriba abajo (alto negativo) y un PNG entrelazado de 3000 x 2000 (antes, sin ella)" \
   "equipo: miniatura de C:.FOTOS.ABAJO.BMP: s" "equipo: miniatura de C:.FOTOS.ENTRELA.PNG: s"
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría rel-0828) ni una excepción ni una queja del núcleo con las miniaturas"; else ko "(auditoría rel-0828) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
+# ---- 3 septies bis. (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) dónde deja
+# MINIAT.BIN lo suyo: en la unidad del SISTEMA. Aquí el sistema va en el
+# SATA (D:) y delante hay un disco de datos (C:, el IDE) con una carpeta
+# MINIAT.TMP: hasta la 0.8.28 se usaba la raíz de la primera unidad en la
+# que se podía escribir (C:\MINIAT.TMP, que aquí no se puede crear: sin
+# miniatura; en un equipo de verdad, el disco de dentro o una memoria USB);
+# ahora, la del sistema (D:), y la PNG pequeña tiene la suya
+rm -f $X/c3.img
+if mkfs.fat -F 16 -n DATOS -C $X/c3.img 16384 > /dev/null && mmd -i $X/c3.img ::MINIAT.TMP && cp $X/b2.img $X/b3.img; then
+  CAPTURAS=$G ESCRIBE=1 DISCO=$X/c3.img SATA=$X/b3.img ARRANQUE=escritorio MODULOS= MEMORIA=512 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
+    ":tecla f4" ":escribe D:\\FOTOS" ":tecla ret" ":pausa 3" ":tecla f8" ":tecla f8" ":tecla f8" ":pausa 20" > $X/b3.sal 2>&1
+  S=$X/b3.sal
+  mira "(0.8.29) con el sistema en D: y un disco C: delante, las miniaturas se hacen en la unidad del sistema (antes, en C:, la primera escribible: aquí, sin miniatura)" \
+    "equipo: miniatura de D:.FOTOS.PEQUE.PNG: s"
+else ko "(0.8.29) no se han podido hacer los discos de las miniaturas en D:"; fi
 # ---- 3 octies. (AUDITORÍA rel-0828) un lote de iconos acabado por tiempo no se recuerda «sin icono» ----
 # D: (SATA) con unos .EXE, frenado a 512 octetos y una lectura por segundo (el monitor de
 # QEMU): MINIAT /ICONOS no acaba el lote en 10 s y Mi equipo lo acaba. Antes,

@@ -10,6 +10,7 @@
 #else
 #include "juego.h"
 #include <stdarg.h>
+#include "lanza.h"	/* (0.8.29) lanzar los del sistema, con su letra */
 #endif
 #include "disco.h"
 
@@ -924,9 +925,7 @@ void disco_lanza(const char *carpeta)
 	sc(SC_BORRAR, (u32)r, 0, 0);
 	snprintf(r, sizeof r, "%s\\DISCOS.PAU", carpeta);
 	sc(SC_BORRAR, (u32)r, 0, 0);
-	x = sc(SC_LANZAR_SUELTO, (u32)"\\TERMO.BIN", (u32)"/DISCO", 0);
-	if (ES_ERROR(x))
-		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\TERMO.BIN", (u32)"/DISCO", 0);
+	x = termo_lanza_sistema("TERMO.BIN", "/DISCO");
 	lanzado = ES_ERROR(x) ? -1 : 1;
 }
 

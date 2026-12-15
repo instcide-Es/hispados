@@ -28,21 +28,24 @@ static inline unsigned escudo_llamada(unsigned n, unsigned a, unsigned b, unsign
 	return r;
 }
 
-extern char letra_sistema;	/* (principal.c) la unidad del sistema */
+#include "../hispac/letra_sistema.h"	/* (0.8.29) hl_letra_sistema(): la 43 */
 
 /* 1: no abrirlo (Escudo ha encontrado algo y no se ha pedido abrirlo igual) */
 static int escudo_antes(const char *ruta)
 {
 	/* (auditoría 02/12/2026, BAJO) solo el de \HISPA de la unidad del
-	 * sistema (letra_sistema, de busca_carpeta en principal.c): antes se
+	 * sistema (hispac/letra_sistema.h): antes se
 	 * buscaba en la unidad de trabajo (42), y un USB con su propio
-	 * ESCUDO.BIN (en \HISPA o en la raíz) se saltaba la revisión */
+	 * ESCUDO.BIN (en \HISPA o en la raíz) se saltaba la revisión.
+	 * (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la letra, de la función de
+	 * todos; sin unidad del sistema, «?» (antes «C»: el ESCUDO.BIN de un
+	 * disco que no es el del sistema) */
 	static const char *const sitios[1] = { "\\HISPA\\ESCUDO.BIN" };
 	char prog[32], args[300];
-	unsigned u = (unsigned char)letra_sistema, t, m, i, k, j;
+	unsigned u = (unsigned char)hl_letra_sistema(), t, m, i, k, j;
 	for (k = 0; k < 1; k++) {
 		const char *s = sitios[k];
-		prog[0] = (char)(u >= 'a' && u <= 'z' ? u - 32 : u >= 'A' && u <= 'Z' ? u : 'C');
+		prog[0] = (char)(u >= 'a' && u <= 'z' ? u - 32 : u >= 'A' && u <= 'Z' ? u : '?');
 		prog[1] = ':';
 		for (i = 0; s[i] && i + 3 < sizeof prog; i++)
 			prog[2 + i] = s[i];

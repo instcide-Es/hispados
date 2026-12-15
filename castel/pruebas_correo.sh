@@ -36,6 +36,17 @@ bash $C/pruebas/pruebas_mime.sh > $Y/mime.txt 2>&1
 while IFS= read -r l; do case "$l" in "  OK   "*) ok "MIME: ${l#  OK   }" ;; "  FAIL "*) ko "MIME: ${l#  FAIL }" ;; esac; done < $Y/mime.txt
 python3 -I $C/pruebas/fuzz.py $AQUI/../build/correo-pruebas/prueba_mime $C/pruebas/casos ${FUZZ_CORREO:-1500} 7 > $Y/fuzz.txt 2>&1
 while IFS= read -r l; do case "$l" in "  OK   "*) ok "fuzz: ${l#  OK   }" ;; "  FAIL "*) ko "fuzz: ${l#  FAIL }" ;; esac; done < $Y/fuzz.txt
+# (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1, C4) la carpeta de paso de los
+# adjuntos (so_carpeta_paso, sacada de so_pentium.c y compilada en el
+# anfitrión con un núcleo de mentira: el sistema en C: y una memoria en X:):
+# en el sistema, nunca en X: (la 0.8.28 probaba primero X:\CORREO.TMP)
+mkdir -p $Y/paso
+sed -n -e '/^static char unidad_sis(void)/,/^}/p' -e '/^static int hay_usuarios(void)/,/^}/p' -e '/^int so_carpeta_paso(/,/^}/p' $C/so_pentium.c > $Y/paso/paso.inc
+if gcc -m32 -g -fsanitize=address,undefined -I$Y/paso $C/pruebas/prueba_paso.c -o $Y/paso/p > $Y/paso/gcc.txt 2>&1; then
+  $Y/paso/p > $Y/paso/p.txt 2>&1
+  while IFS= read -r l; do case "$l" in "BIEN "*) ok "(0.8.29, C4) los adjuntos que se abren: ${l#BIEN }" ;; "MAL "*) ko "(0.8.29, C4) los adjuntos que se abren: ${l#MAL }" ;; esac; done < $Y/paso/p.txt
+  grep -q "^BIEN \|^MAL " $Y/paso/p.txt || ko "(0.8.29) correo/pruebas/prueba_paso.c no dice nada: $(tail -n 2 $Y/paso/p.txt | tr '\n' ' ')"
+else ko "(0.8.29) correo/pruebas/prueba_paso.c no compila (gcc -m32): $(grep -m 2 -i error $Y/paso/gcc.txt | tr '\n' ' ')"; fi
 python3 -I $C/pruebas/prueba_servidor.py > $Y/servidor.txt 2>&1
 if [ $? = 0 ]; then ok "el servidor de pruebas (IMAP, SMTP, POP3, autoconfiguración) contesta bien a imaplib, smtplib y poplib ($(grep -c '^  OK' $Y/servidor.txt) comprobaciones)"
 else ko "el servidor de pruebas: $(grep '^  FAIL' $Y/servidor.txt | head -3 | tr '\n' ' ')"; fi
