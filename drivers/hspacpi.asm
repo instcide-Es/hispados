@@ -706,7 +706,32 @@ init:
         cmp dword [tbuf+4], 0x31434148  ; «HAC1»
         jne .mal_bin
         cmp dword [tbuf+24], LL_VER     ; [SALUD] y de esta versión
-        je .cab
+        jne .mal_bin
+        ; los topes de la cabecera: con los segmentos de 4 GB, un archivo
+        ; dañado que dijera más memoria, la pila o la tabla de interrupciones
+        ; fuera del bloque haría escribir (los datos a cero, la IDT) sobre la
+        ; memoria XMS de otros. Tamaño <= memoria <= bloque - 1 MB (lo que
+        ; deja copia_archivo para trabajar); la pila (alineada a 4) y la IDT
+        ; (256 octetos) dentro de la memoria y detrás de la cabecera.
+        mov ecx, [tbuf+12]              ; memoria (archivo y datos a cero)
+        cmp [tbuf+8], ecx
+        ja .mal_bin
+        cmp ecx, BLOQUE_KB * 1024 - 0x100000
+        ja .mal_bin
+        mov eax, [tbuf+16]              ; pila
+        cmp eax, 32
+        jb .mal_bin
+        cmp eax, ecx
+        ja .mal_bin
+        test al, 3
+        jnz .mal_bin
+        mov eax, [tbuf+20]              ; IDT
+        cmp eax, 32
+        jb .mal_bin
+        add eax, 256
+        jc .mal_bin
+        cmp eax, ecx
+        jbe .cab
 .mal_bin:
         mov si, msg_badbin
         jmp fin_mal
