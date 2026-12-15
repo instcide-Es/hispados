@@ -16,6 +16,13 @@
 #ifndef HISPA_LETRA_SISTEMA_H
 #define HISPA_LETRA_SISTEMA_H
 
+/* la dirección que se le da al núcleo: la del puntero, salvo en los
+ * programas cuyos punteros no son la dirección de verdad (WIN32.BIN: LIN,
+ * w32.h, que la define antes de incluir esto) */
+#ifndef HL_DIRECCION
+#define HL_DIRECCION(p) ((unsigned int)(p))
+#endif
+
 static inline char hl_letra_sistema(void)
 {
 	static char letra;
@@ -27,7 +34,7 @@ static inline char hl_letra_sistema(void)
 	if (letra)
 		return letra;
 	for (i = 0; i < 32; i++) {
-		__asm__ volatile("int $0x80" : "=a"(r) : "a"(43u), "b"(i), "c"(&u), "d"(0u) : "memory");
+		__asm__ volatile("int $0x80" : "=a"(r) : "a"(43u), "b"(i), "c"(HL_DIRECCION(&u)), "d"(0u) : "memory");
 		if (r != 1)
 			break;
 		if (u.del_sistema == 1 && u.letra) {

@@ -50,7 +50,11 @@ static int escudo_antes(const char *ruta)
 		for (i = 0; s[i] && i + 3 < sizeof prog; i++)
 			prog[2 + i] = s[i];
 		prog[2 + i] = 0;
-		m = escudo_llamada(7, (unsigned)prog, 0, 0);		/* 7: abrir */
+		/* (0.8.29) con la dirección de VERDAD (HL_DIRECCION: en WIN32.BIN,
+		 * LIN, w32.h): con la del puntero, que es relativa a la base de sus
+		 * segmentos (0x40000000), el núcleo no abría nada y Escudo no se
+		 * lanzaba nunca: los .EXE se abrían sin revisar, en silencio */
+		m = escudo_llamada(7, HL_DIRECCION(prog), 0, 0);		/* 7: abrir */
 		if (m >= 0xFFFFFFF0u)
 			continue;
 		escudo_llamada(9, m, 0, 0);				/* 9: cerrar */
@@ -60,7 +64,7 @@ static int escudo_antes(const char *ruta)
 		for (s = ruta; *s && j + 1 < sizeof args; s++)
 			args[j++] = *s;
 		args[j] = 0;
-		t = escudo_llamada(10, (unsigned)prog, (unsigned)args, 0);	/* 10: lanzar */
+		t = escudo_llamada(10, HL_DIRECCION(prog), HL_DIRECCION(args), 0);	/* 10: lanzar */
 		if (t >= 0xFFFFFFF0u)
 			return 0;
 		return escudo_llamada(11, t, 0, 0) == 1;		/* 11: esperar: su código */

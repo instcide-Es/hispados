@@ -36,6 +36,7 @@ typedef u16 WCHAR;
 
 #define BASE_W32 0x40000000u          /* la base de los segmentos */
 #define LIN(p) ((u32)(p) + BASE_W32)  /* la dirección de verdad de un puntero */
+#define HL_DIRECCION(p) LIN(p)        /* (0.8.29) para hispac/letra_sistema.h */
 #define TEB_DIR 0x7FBF0000u           /* la TEB (FS), en el programa */
 #define PEB_DIR 0x7FBF1000u
 
