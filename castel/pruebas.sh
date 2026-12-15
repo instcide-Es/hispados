@@ -7017,6 +7017,23 @@ if $AQUI/nucleo32/disco.sh $E/d.img 32 escudo > $E/disco.txt 2>&1 && mmd -i $E/d
       ok "(auditoría 0.8.28, E1) y no ha escrito nada suyo en la memoria (ni REGISTRO.TXT ni cuarentena)"
     else ko "(auditoría 0.8.28, E1) el Escudo ha escrito lo suyo en la memoria: $(mdir -/ -b -i $E/e1u.img :: 2>&1 | tr '\n' ' ')"; fi
   else ko "(auditoría 0.8.28, E1) no se ha podido hacer la memoria de pega"; fi
+  # 2 ter. (0.8.29) el gancho de WIN32.BIN (escudo/gancho_win32.h): antes
+  # de abrir un .EXE lanza el ESCUDO /ANTES de C:\HISPA. Hasta la 0.8.28
+  # le daba al núcleo los punteros de WIN32.BIN tal cual (relativos a la
+  # base de sus segmentos, 0x40000000: hace falta LIN), no se abría nada y
+  # Escudo NO se lanzaba nunca: los .EXE se abrían sin revisar, en silencio.
+  # Y la letra del sistema de WIN32.BIN (hl_letra_sistema) con el mismo
+  # cuidado: sin él, «?»
+  cp $E/d.img $E/g.img
+  if bash $AQUI/nucleo32/win32/hacer.sh $E/WIN32.BIN $E/w32 $E/ej > $E/w32.txt 2>&1 && mmd -i $E/g.img ::HISPA ::WIN32 \
+     && mcopy -i $E/g.img $E/WIN32.BIN ::HISPA/ && mcopy -i $E/g.img ::ESCUDO.BIN $E/ESCUDO.BIN && mcopy -i $E/g.img $E/ESCUDO.BIN ::HISPA/ \
+     && mcopy -i $E/g.img $E/w32/* ::WIN32/ && mcopy -i $E/g.img $E/ej/HOLA32.EXE ::; then
+    ESCRIBE=1 DISCO=$E/g.img ARRANQUE="ordenes escritura" MODULOS= $AQUI/nucleo32/probar.sh "" ":pausa 3" "hola32" ":pausa 10" > $E/g.sal 2>&1
+    tr -d '\r' < $E/g.sal > $E/g.txt
+    S=$E/g.txt
+    mira "(0.8.29) el gancho de WIN32.BIN: antes de abrir C:\\HOLA32.EXE, ESCUDO /ANTES lo revisa (antes no se lanzaba nunca)" \
+      "escudo: antes de abrir .*HOLA32.EXE: limpio"
+  else ko "(0.8.29) no se ha podido hacer WIN32.BIN o el disco del gancho: $(tail -n 2 $E/w32.txt)"; fi
   # 3. en el escritorio: una memoria USB en caliente (EHCI) con EICAR suelto,
   # en un ZIP y un AUTORUN.INF; «¿Revisar la memoria?», Intro, la revisión;
   # a la cuarentena los dos; y la pestaña Cuarentena. Y ESCUDO /DESCARGA (lo
