@@ -4255,8 +4255,13 @@ módulo Usuario
             ; servicios, lo que instala y pone al día (PAQUETES, INSTALAR, el
             ; asistente, Programas y actualizaciones, DESCARGA si lo lanza
             ; PAQUETES) y el intérprete de órdenes y la consola del sistema
-            ; (de su sitio fijo): con ellos se cierra lo que se ha desmandado
-            t.sistema := t.visita = 0 y (t.servicio o t.sello = SELLO_PAQUETES o t.sello = SELLO_INSTALAR o t.sello = SELLO_ASISTE o t.sello = SELLO_ACTUALIZ o t.sello = SELLO_DESCARGA o (del_sitio y (iguales_sin_caja(nombre, "ORDENES.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN"))))
+            ; (de su sitio fijo): con ellos se cierra lo que se ha desmandado.
+            ; (0.8.29, al integrar con «sello», K-M2) y la copia a mano de un
+            ; servicio (sello_de_servicio: el sello solo lo lleva lo cargado de
+            ; \HISPA del sistema o de la unidad en memoria): «SONIDO /TONO»
+            ; desde ORDENES ya no es «servicio» (lo lanza un programa), pero es
+            ; del sistema y le toca la reserva de los canales
+            t.sistema := t.visita = 0 y (t.servicio o sello_de_servicio(t.sello) o t.sello = SELLO_PAQUETES o t.sello = SELLO_INSTALAR o t.sello = SELLO_ASISTE o t.sello = SELLO_ACTUALIZ o t.sello = SELLO_DESCARGA o (del_sitio y (iguales_sin_caja(nombre, "ORDENES.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN"))))
             si teb <> 0 entonces t.fs := TEB_WIN32 fin   ; (0.8.29, K-M4) el FS de un programa de Windows: su TEB
         fin
         reponer(b)
