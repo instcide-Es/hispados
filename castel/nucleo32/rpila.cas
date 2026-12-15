@@ -533,7 +533,8 @@ módulo Rpila
     ; =========================================================================
     ;  UDP
     ; =========================================================================
-    constante MAX_UDP = 8
+    ; (0.8.29, K-M1) 16 (antes 8) y con cuota por programa (ured.cas, CUOTA_UDP)
+    constante MAX_UDP = 16
     público constante PRIMER_UDP = 100          ; (el número de una conexión UDP: 100 + su sitio)
     constante COLA_UDP = 8192
     tipo Puerto_udp = estructura
@@ -667,6 +668,16 @@ módulo Rpila
                 formatear(destino + n, cabe - n, "escucha=udp %u %u\n", dirección(d[0]))
             fin
         fin
+    fin
+
+    ; (0.8.29, K-M1) los puertos UDP de un programa (por la cuota)
+    público función udps_de(dueño: nat32): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_UDP - 1 hacer
+            si udps[i].usado y udps[i].dueño = dueño entonces n := n + 1 fin
+        fin
+        devolver n
     fin
 
     público función udp_abrir(dueño: nat32, puerto: nat32): nat32

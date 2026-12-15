@@ -22,7 +22,7 @@
 ; =============================================================================
 módulo Fat
 
-    importar Discos, Tareas, Mem32, Fecha, Iso, Exfat, Ntfs, NtfsEsc, Nombres     ; (NTFS-EXFAT) Exfat, Ntfs; (NTFS-ESCRITURA) NtfsEsc; (VFAT) Nombres
+    importar Discos, Tareas, Mem32, Fecha, Iso, Exfat, Ntfs, NtfsEsc, Nombres, Formato     ; (NTFS-EXFAT) Exfat, Ntfs; (NTFS-ESCRITURA) NtfsEsc; (VFAT) Nombres
 
     ; ---- lo que devuelven las funciones cuando no puede ser ----
     público constante NO_HAY = 0xFFFFFFFF       ; no existe ese archivo
@@ -57,7 +57,16 @@ módulo Fat
     público constante DESDE_AQUÍ = 1
     público constante DESDE_FINAL = 2
 
-    público constante MAX_ABIERTOS = 16
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) 32 (antes 16) y con cuota:
+    ; un programa (con sus hilos) no tiene más de CUOTA_ABIERTOS a la vez, y
+    ; los RESERVA_ABIERTOS últimos son del sistema (Tareas.de_sistema: el
+    ; núcleo, que lee los programas que se lanzan, el escritorio, ORDENES, los
+    ; servicios...). Antes, uno que abría sin cerrar dejaba a todo el sistema
+    ; sin poder abrir (ni lanzar) nada. (exfat.cas y ntfs.cas: sus fichas, las
+    ; mismas)
+    público constante MAX_ABIERTOS = 32
+    público constante RESERVA_ABIERTOS = 8
+    público constante CUOTA_ABIERTOS = 12
 
     ; ---- los atributos de una entrada ----
     público constante SOLO_LECTURA = 0x01
@@ -1581,6 +1590,36 @@ módulo Fat
         devolver 0
     fin
 
+    ; (0.8.29, K-M1) el sitio para uno más de la tarea que corre (con el
+    ; cerrojo tomado): el primero libre, si no pasa de su cuota ni toca la
+    ; reserva (lo del sistema, sin cuota); si no, MAX_ABIERTOS
+    variable cuota_dicha: nat32
+    función sitio_abierto(): nat32
+        variable i, libre, usados, suyos: nat32
+        libre := MAX_ABIERTOS
+        usados := 0
+        suyos := 0
+        para i desde 0 hasta MAX_ABIERTOS - 1 hacer
+            si abiertos[i].usado entonces
+                usados := usados + 1
+                si abiertos[i].dueño = actual.id entonces suyos := suyos + 1 fin
+            sino si libre = MAX_ABIERTOS entonces
+                libre := i
+            fin
+        fin
+        si libre = MAX_ABIERTOS o de_sistema(actual) entonces devolver libre fin
+        si usados < MAX_ABIERTOS - RESERVA_ABIERTOS y suyos < CUOTA_ABIERTOS entonces devolver libre fin
+        si cuota_dicha <> actual.id entonces
+            cuota_dicha := actual.id
+            si suyos >= CUOTA_ABIERTOS entonces
+                imprimir2("fat: %s (la tarea %u) ha llegado a su cuota de archivos abiertos: no abre más\n", nat32(actual.nombre), actual.id)
+            sino
+                imprimir2("fat: %s (la tarea %u) no abre más: los archivos que quedan son del sistema\n", nat32(actual.nombre), actual.id)
+            fin
+        fin
+        devolver MAX_ABIERTOS
+    fin
+
     ; abre un archivo o una carpeta, de ese modo (PARA_LEER, PARA_ESCRIBIR, PARA_CREAR,
     ; PARA_AÑADIR o PARA_NUEVO): da su manejador, o un error (NO_HAY, YA_EXISTE...)
     público función abrir_archivo(v: nat32, ruta: puntero a byte, modo: nat32): nat32
@@ -1594,8 +1633,7 @@ módulo Fat
         si modo <> PARA_LEER y no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
-        i := 0
-        mientras i < MAX_ABIERTOS y abiertos[i].usado hacer i := i + 1 fin
+        i := sitio_abierto()                    ; (0.8.29, K-M1)
         si i = MAX_ABIERTOS entonces
             r := LLENO
         sino
@@ -2712,8 +2750,7 @@ módulo Fat
         variable carpeta: bool
         si modo <> PARA_LEER entonces devolver PROTEGIDO fin
         tomar(cerrojo)
-        i := 0
-        mientras i < MAX_ABIERTOS y abiertos[i].usado hacer i := i + 1 fin
+        i := sitio_abierto()                    ; (0.8.29, K-M1)
         si i = MAX_ABIERTOS entonces
             r := LLENO
         sino
@@ -2908,8 +2945,7 @@ módulo Fat
         fin
         si modo <> PARA_LEER y (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
-        i := 0
-        mientras i < MAX_ABIERTOS y abiertos[i].usado hacer i := i + 1 fin
+        i := sitio_abierto()                    ; (0.8.29, K-M1)
         si i = MAX_ABIERTOS entonces
             r := LLENO
         sino

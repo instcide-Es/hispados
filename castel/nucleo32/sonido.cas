@@ -69,7 +69,7 @@
 ; =============================================================================
 módulo Sonido
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj, Lpe, Registro     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Mmreloj, Lpe, Registro, Formato     ; (MULTIMEDIA) Mmreloj: la hora de lo ya sonado
 
     constante NO_HAY = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9
@@ -124,6 +124,13 @@ módulo Sonido
     constante O_CALLAR = 6                      ; se va a apagar: la tarjeta, parada y sin ruido
 
     público constante MAX_CANALES = 8
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) con cuota: un programa (con
+    ; sus hilos) no tiene más de CUOTA_CANALES abiertos, y los RESERVA_CANALES
+    ; últimos son del sistema (Tareas.de_sistema). Antes, uno abría los 8 y
+    ; nadie más sonaba. (MAX_CANALES no crece: va en Para_servicio y en
+    ; G_CANALES, lo que ven SONIDO.BIN y los programas)
+    constante RESERVA_CANALES = 2
+    constante CUOTA_CANALES = 3
     constante COLA = 262144                     ; lo que cabe en la cola de un canal (potencia de 2; (REPRODUCTOR) eran 64 K: 1,4 s a 48 kHz, para que no se corte con otro programa gastando el procesador)
     constante MAX_ÓRDENES = 16
     constante PRIMERA_VOZ = 0x100
@@ -290,56 +297,82 @@ módulo Sonido
     ; -------------------------------------------------------------------------
     ;  Lo de los programas
     ; -------------------------------------------------------------------------
-    ; (AUDITORÍA 14/12 de Claude 1, K-M5) la cola se pide ANTES de buscar el
-    ; canal, y el canal libre se busca y se aparta de una vez (sin
-    ; interrupciones): antes, reservar() (que puede ceder el procesador) iba
-    ; entre «está libre» y «es mío», y dos programas que abrían a la vez se
-    ; quedaban el mismo canal; la cola del primero (256 K del montón del
-    ; núcleo) se perdía para siempre
+    variable cuota_dicha: nat32                 ; (0.8.29, K-M1) el último programa del que se ha dicho
     función abrir(hz: nat32, forma: nat32): nat32
-        variable i, can, bits, bi: nat32
+        variable i, can, bits, bi, usados, suyos, libre: nat32
         variable k: puntero a Canal
-        variable q: puntero a byte
+        variable p: puntero a byte
         si no hay_tarjeta() entonces devolver NO_HAY fin
         can := forma yb 0xFF
         bits := (forma >> 8) yb 0xFF
         si hz < 4000 o hz > 96000 o (can <> 1 y can <> 2) o (bits <> 8 y bits <> 16) entonces devolver NO_VALE fin
-        k := nulo
-        para i desde 0 hasta MAX_CANALES - 1 hacer
-            si canales[i].dueño = 0 y canales[i].cola = nulo entonces k := dirección(canales[i]) fin
-        fin
-        si k = nulo entonces devolver EN_USO fin
-        q := reservar(COLA)
-        si q = nulo entonces devolver SIN_MEMORIA fin
+        ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M5) el canal se COGE (su
+        ; dueño, ya) con las interrupciones tapadas y luego se pide su cola:
+        ; antes se miraba «libre y sin cola» y se pedía la cola (que puede
+        ; esperar al cerrojo del montón) antes de cogerlo, y si el reloj
+        ; cambiaba de tarea en medio, dos programas cogían EL MISMO canal y la
+        ; cola de uno (256 K del montón del núcleo) se perdía para siempre.
+        ; (0.8.29, K-M1) y con la cuota del programa y la reserva del sistema
         bi := sin_interrupciones()
+        libre := MAX_CANALES
+        usados := 0
+        suyos := 0
         para i desde 0 hasta MAX_CANALES - 1 hacer
             k := dirección(canales[i])
             si k.dueño = 0 y k.cola = nulo entonces
-                k.cola := q
-                k.dueño := actual.id                ; (apartado ya: nadie más lo coge)
-                k.hz := hz
-                k.canales := can
-                k.bits := bits
-                k.volumen := 100
-                k.pausa := 0
-                k.al_acabar := 0
-                k.lee := 0
-                k.escribe := 0
-                k.sonados := 0                  ; (MULTIMEDIA)
-                k.tope := 0
-                k.hora_son := ahora_us()
-                k.dado := 0
-                k.con_sonados := falso
-                k.nombre[0] := 0
-                si actual.nombre <> nulo entonces copiar_hasta(dirección(k.nombre[0]), actual.nombre, 16) fin
-                cambios_sonido := cambios_sonido + 1
-                reponer(bi)
-                devolver i + 1
+                si libre = MAX_CANALES entonces libre := i fin
+            sino si k.dueño <> 0 entonces
+                usados := usados + 1
+                si k.dueño = actual.id entonces suyos := suyos + 1 fin
             fin
         fin
+        si libre < MAX_CANALES y no de_sistema(actual) y (usados >= MAX_CANALES - RESERVA_CANALES o suyos >= CUOTA_CANALES) entonces
+            libre := MAX_CANALES
+            si cuota_dicha <> actual.id entonces
+                cuota_dicha := actual.id
+                imprimir2("sonido: %s (la tarea %u) ha llegado a su cuota de canales de sonido\n", nat32(actual.nombre), actual.id)
+            fin
+        fin
+        si libre = MAX_CANALES entonces
+            reponer(bi)
+            devolver EN_USO
+        fin
+        k := dirección(canales[libre])
+        k.dueño := actual.id                    ; (cogido: sin cola, no suena ni se le da nada)
+        k.lee := 0
+        k.escribe := 0
         reponer(bi)
-        liberar(q)                              ; (otro se ha quedado el último mientras tanto)
-        devolver EN_USO
+        p := reservar(COLA)
+        si p = nulo entonces
+            k.dueño := 0
+            devolver SIN_MEMORIA
+        fin
+        k.hz := hz
+        k.canales := can
+        k.bits := bits
+        k.volumen := 100
+        k.pausa := 0
+        k.al_acabar := 0
+        k.sonados := 0                          ; (MULTIMEDIA)
+        k.tope := 0
+        k.hora_son := ahora_us()
+        k.dado := 0
+        k.con_sonados := falso
+        k.nombre[0] := 0
+        si actual.nombre <> nulo entonces copiar_hasta(dirección(k.nombre[0]), actual.nombre, 16) fin
+        bi := sin_interrupciones()
+        ; (si el programa ha acabado entre medias, suelta_canal ya lo ha soltado)
+        si k.dueño = actual.id y k.cola = nulo entonces
+            k.cola := p
+            p := nulo
+        fin
+        reponer(bi)
+        si p <> nulo entonces
+            liberar(p)
+            devolver NO_VALE
+        fin
+        cambios_sonido := cambios_sonido + 1
+        devolver libre + 1
     fin
 
     ; pasa n octetos de d (del programa) a la cola, esperando si está llena
@@ -582,6 +615,9 @@ módulo Sonido
                 si a < 1 o a > MAX_CANALES entonces devolver NO_VALE fin
                 k := dirección(canales[a - 1])
                 si k.dueño = 0 entonces devolver NO_VALE fin
+                ; (0.8.29, AUDITORÍA 14/12 de Claude 1, bajo) el de otro, solo el
+                ; mezclador (la ventana de SONIDO.BIN, por su sello) o el sistema
+                si k.dueño <> actual.id y actual.sello <> SELLO_SONIDO y no de_sistema(actual) entonces devolver NO_VALE fin
                 si v > 100 entonces v := 100 fin
                 k.volumen := v
                 cambios_sonido := cambios_sonido + 1

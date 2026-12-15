@@ -409,6 +409,18 @@ módulo Unica
         devolver n
     fin
 
+    ; (0.8.29) los que tiene el programa id (por su cuota: usuario.cas, la 239)
+    público función cerrojos_de(id: nat32): nat32
+        variable i, n: nat32
+        tomar(cerrojo_c)
+        n := 0
+        para i desde 0 hasta MAX_CERROJOS - 1 hacer
+            si c_dueño[i] = id entonces n := n + 1 fin
+        fin
+        soltar(cerrojo_c)
+        devolver n
+    fin
+
     público función toma_cerrojo(nombre: puntero a byte, id: nat32): nat32
         variable i, libre, r: nat32
         tomar(cerrojo_c)

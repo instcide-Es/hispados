@@ -385,7 +385,7 @@ módulo Usuario
     ; el nombre de archivo que da el programa, copiado al núcleo y con su
     ; ruta entera; en «u», su unidad. Falso si no es suyo o no cabe.
     ; (0.8.29, barrido de clase de Claude 1, cambio (3)) Para un programa
-    ; cargado de la unidad del sistema (Tarea.de_sistema), lo que pide SIN
+    ; cargado de la unidad del sistema (Tarea.de_la_unidad), lo que pide SIN
     ; letra en \HISPA, \OFICINA, \WIN32, \MENU o \FIRMWARE es SIEMPRE de la
     ; unidad del sistema, aunque su unidad de trabajo sea otra (un USB): antes
     ; el Wi-Fi leía WIFI.INI y el firmware, el Bluetooth BT.INI, HORARED y el
@@ -399,7 +399,7 @@ módulo Usuario
         variable dada: arreglo [MAX_RUTA] de byte
         si no texto_de_usuario(dir, dada, MAX_RUTA) entonces devolver falso fin
         si no ruta_entera(dada, destino, MAX_RUTA, u) entonces devolver falso fin
-        si es_barra(dada[0]) y u <> del_sistema y actual.de_sistema y de_la_carpeta_del_sistema(destino) entonces u := del_sistema fin
+        si es_barra(dada[0]) y u <> del_sistema y actual.de_la_unidad y de_la_carpeta_del_sistema(destino) entonces u := del_sistema fin
         devolver cierto
     fin
 
@@ -448,14 +448,14 @@ módulo Usuario
             si i = 6 y es_barra(destino[0]) y es_barra(destino[6]) y mayús(destino[1]) = 'H' y mayús(destino[2]) = 'I' y mayús(destino[3]) = 'S' y mayús(destino[4]) = 'P' y mayús(destino[5]) = 'A' entonces u := del_sistema fin
             ; ((0.8.29, cambio (3)) y, para un programa del sistema, lo de sus
             ; carpetas: \OFICINA\..., \WIN32\..., \MENU\..., \FIRMWARE\...)
-            si actual.de_sistema y de_la_carpeta_del_sistema(destino) entonces u := del_sistema fin
+            si actual.de_la_unidad y de_la_carpeta_del_sistema(destino) entonces u := del_sistema fin
         fin
         ; (0.8.29, barrido de clase de Claude 1, cambio (3); L1) un programa del
         ; sistema que lanza un nombre SIN barra ni letra («PAQUETES.BIN»): antes
         ; el del sistema que el de su carpeta de trabajo (un PAQUETES.BIN en la
         ; raíz de la memoria que se mira ya no le gana al de \HISPA). Si no está
         ; en el sistema, como siempre (su carpeta de trabajo)
-        si actual.de_sistema y sin_barras(dada) y está_en_el_sistema(dada) entonces
+        si actual.de_la_unidad y sin_barras(dada) y está_en_el_sistema(dada) entonces
             destino[0] := '\\'
             copiar_hasta(dirección(destino[1]), dada, MAX_RUTA - 1)
             u := del_sistema
@@ -1365,11 +1365,14 @@ módulo Usuario
                 devolver atender_instalar(n, a, b, c)
             caso 130:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni quitar memorias USB
+                ; (0.8.29, AUDITORÍA 14/12 de Claude 1, bajo) ni otro usuario (una sesión de SSH)
+                si no del_escritorio() y no de_sistema(actual) entonces devolver DENEGADO fin
                 devolver Usbcal.quitar(a)
             caso 131:
                 devolver Unidades.cambios
             caso 132:
                 si actual.visita <> 0 entonces devolver DENEGADO fin     ; (AUDITORÍA V3) ni expulsar el CD
+                si no del_escritorio() y no de_sistema(actual) entonces devolver DENEGADO fin     ; (0.8.29, bajo) ni otro usuario
                 devolver Cdcal.expulsar(a)                     ; (CD)
             caso 133:
                 ; (CD) montar una imagen de disco
@@ -1467,6 +1470,9 @@ módulo Usuario
                     devolver DENEGADO
                 fin
                 si a = 0 y no iguales_sin_caja(args, "PAQUETES") y cerrojos_libres() <= 1 y dueño_cerrojo(args) = 0 entonces devolver SIN_MEMORIA fin
+                ; (0.8.29, AUDITORÍA 14/12 de Claude 1, bajo) con cuota: un programa
+                ; no tiene más de 2 (son 8 para todos); lo del sistema, sin cuota
+                si a = 0 y no de_sistema(actual) y cerrojos_de(actual.id) >= 2 y dueño_cerrojo(args) <> actual.id entonces devolver SIN_MEMORIA fin
                 si a = 0 entonces devolver toma_cerrojo(args, actual.id) fin
                 si a = 1 entonces devolver suelta_cerrojo(args, actual.id) fin
                 si a = 2 entonces devolver dueño_cerrojo(args) fin
@@ -4187,7 +4193,7 @@ módulo Usuario
             ; administrador de quien lo lanza, sea quien sea
             si de_otra entonces t.admin := falso fin
             ; (0.8.29, barrido de clase, cambio (3)) ¿de la unidad del sistema?
-            t.de_sistema := no de_otra
+            t.de_la_unidad := no de_otra
             si t.admin y actual.sello = SELLO_EQUIPO y no (del_sitio y (iguales_sin_caja(nombre, "BLOC.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN") o iguales_sin_caja(nombre, "ORDENES.BIN"))) entonces t.admin := falso fin
             ; (0.8.29, pega de la COMPROBACIÓN 0.8.28 de Claude 1) y esos tres, solo
             ; con lo del sistema: doble clic a D:\NOTA.TXT abría el Bloc CON el
@@ -4244,6 +4250,14 @@ módulo Usuario
             ; visita, Ctrl+C) mientras se cargaba: el hijo se acaba con él (si
             ; no, escapaba de acabar_visitas, que solo mira las que ya están)
             si actual <> nulo y actual.usuario y actual.matar y no del_núcleo entonces t.matar := cierto fin
+            ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) ¿es del sistema? (sin
+            ; cuota y con la reserva de las tablas: Tareas.de_sistema) Los
+            ; servicios, lo que instala y pone al día (PAQUETES, INSTALAR, el
+            ; asistente, Programas y actualizaciones, DESCARGA si lo lanza
+            ; PAQUETES) y el intérprete de órdenes y la consola del sistema
+            ; (de su sitio fijo): con ellos se cierra lo que se ha desmandado
+            t.sistema := t.visita = 0 y (t.servicio o t.sello = SELLO_PAQUETES o t.sello = SELLO_INSTALAR o t.sello = SELLO_ASISTE o t.sello = SELLO_ACTUALIZ o t.sello = SELLO_DESCARGA o (del_sitio y (iguales_sin_caja(nombre, "ORDENES.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN"))))
+            si teb <> 0 entonces t.fs := TEB_WIN32 fin   ; (0.8.29, K-M4) el FS de un programa de Windows: su TEB
         fin
         reponer(b)
         si t = nulo entonces
@@ -4286,10 +4300,19 @@ módulo Usuario
     ; del sistema. Da la tarea; o nulo, y en «error» por qué.
     público función cargar_archivo(ruta: puntero a byte, args: puntero a byte, ref error: nat32): puntero a Tarea
         variable u: nat32
+        variable entera: arreglo [MAX_RUTA] de byte
         u := del_sistema
         si ruta[0] <> 0 y ruta[1] = ':' entonces
             u := por_letra(ruta[0])
             ruta := ruta + 2
+        fin
+        ; (0.8.29, K-M1) las del núcleo son desde la raíz: «ORDENES.BIN» es
+        ; «\ORDENES.BIN» (y así es del sitio fijo de los del sistema: el
+        ; intérprete de órdenes de la pantalla de texto es del sistema)
+        si ruta[0] <> '\\' y longitud(ruta) + 2 < MAX_RUTA entonces
+            entera[0] := '\\'
+            copiar_hasta(dirección(entera[1]), ruta, MAX_RUTA - 1)
+            ruta := dirección(entera[0])
         fin
         devolver carga_de_núcleo(u, ruta, args, error)
     fin

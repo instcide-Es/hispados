@@ -63,7 +63,7 @@
 ; =============================================================================
 módulo Red
 
-    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Pozo, Usbmovil
+    importar Tareas, Paginas, Marcos, Monton, Mem32, Cpu, Pci, Textos32, Permisos, Pozo, Usbmovil, Formato
 
     ; ---- lo que dice la llamada 97 (y pone el servicio con la 96) ----
     público constante RED_NADA = 0              ; no hay servicio de red
@@ -90,7 +90,16 @@ módulo Red
     constante SIN_MEMORIA = 0xFFFFFFFA
 
     público constante MAX_DATOS = 8192          ; lo más que va en un pedido o en una respuesta
-    constante MAX_HUECOS = 16
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1) 32 (antes 16) y con cuota:
+    ; los pedidos que esperan de un programa (con sus hilos) no pasan de
+    ; CUOTA_HUECOS, y los RESERVA_HUECOS últimos son del sistema
+    ; (Tareas.de_sistema: los servicios, como WIFI.BIN y TLS.BIN, que piden a
+    ; RED.BIN; PAQUETES y su DESCARGA...). Antes, un programa con 16 hilos
+    ; esperando en la red (una conexión que no contesta) dejaba a todos los
+    ; demás, servicios incluidos, sin red
+    constante MAX_HUECOS = 32
+    constante RESERVA_HUECOS = 6
+    constante CUOTA_HUECOS = 8
     constante H_LIBRE = 0
     constante H_PEDIDO = 1                      ; esperando a que el servicio lo coja
     constante H_EN_SERVICIO = 2                 ; lo tiene el servicio
@@ -131,6 +140,7 @@ módulo Red
     fin
 
     variable huecos: arreglo [MAX_HUECOS] de Hueco
+    variable cuota_dicha: nat32                 ; (0.8.29, K-M1) el último programa del que se ha dicho que ha llegado a su cuota
     variable serie: nat32
     ; (TLS) lo de los servicios: [0, MAX_TAREAS) el de red; detrás, el TLS; (WIFI) y el Wi-Fi
     variable usaron: arreglo [3 * MAX_TAREAS] de nat32  ; las tareas que han usado la red
@@ -258,7 +268,7 @@ módulo Red
     función pedir(a: nat32, b: nat32, c: nat32, d: nat32): nat32
         variable cab: puntero a nat32
         variable h: puntero a Hueco
-        variable i, largo, bi, r, sin: nat32
+        variable i, largo, bi, r, sin, usados, suyos: nat32
         sin := SIN_RED
         si d = A_TLS entonces sin := SIN_TLS fin
         si d = A_WIFI entonces sin := SIN_WIFI fin
@@ -285,12 +295,28 @@ módulo Red
         ; por ido a WIFI.BIN y cortaba las conexiones
         bi := sin_interrupciones()
         h := nulo
+        usados := 0
+        suyos := 0
         para i desde 0 hasta MAX_HUECOS - 1 hacer
-            si h = nulo y huecos[i].estado = H_LIBRE entonces h := dirección(huecos[i]) fin
+            si huecos[i].estado = H_LIBRE entonces
+                si h = nulo entonces h := dirección(huecos[i]) fin
+            sino
+                usados := usados + 1
+                si huecos[i].id = actual.id entonces suyos := suyos + 1 fin
+            fin
+        fin
+        ; (0.8.29, K-M1) la cuota del programa y la reserva del sistema
+        si h <> nulo y no de_sistema(actual) y (usados >= MAX_HUECOS - RESERVA_HUECOS o suyos >= CUOTA_HUECOS) entonces
+            h := nulo
+            si cuota_dicha <> actual.id entonces
+                cuota_dicha := actual.id
+                imprimir2("red: %s (la tarea %u) ha llegado a su cuota de pedidos a la red a la vez\n", nat32(actual.nombre), actual.id)
+            fin
         fin
         si h <> nulo entonces
             h.estado := H_LLENANDO
             h.tarea := actual                   ; (ya es de esta tarea: acabó() suelta los de la que acaba)
+            h.id := actual.id                   ; (0.8.29, K-M1) y de su proceso, para la cuota
         fin
         reponer(bi)
         si h = nulo entonces devolver SIN_MEMORIA fin

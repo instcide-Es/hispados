@@ -66,7 +66,7 @@ módulo Exfat
     público constante MOTIVO_GRANDE = 3         ; (fat.cas) de más de 4 GB: no se abre para escribir
 
     constante VOLS = 8                          ; (los de fat.cas: VOLÚMENES)
-    constante FICHAS = 16                       ; (los de fat.cas: MAX_ABIERTOS)
+    constante FICHAS = 32                       ; (los de fat.cas: MAX_ABIERTOS)
     constante NINGUNO = 0xFFFFFFFF
     constante MAYÚS = 0x600                     ; las letras de la tabla de mayúsculas que se guardan
     constante MAX_SEC = 63                      ; lo más de entradas secundarias de un conjunto

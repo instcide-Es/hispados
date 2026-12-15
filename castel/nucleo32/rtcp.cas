@@ -14,7 +14,9 @@ módulo Rtcp
 
     importar Rbase, Rpila, Llamadas, Mem32, Rcorta, Formato
 
-    constante MAX_CONEX = 8
+    ; (0.8.29, K-M1, lo mismo que en el núcleo) 16 (antes 8) y con cuota por
+    ; programa (ured.cas, CUOTA_CONEX): uno solo no las coge todas
+    constante MAX_CONEX = 16
     constante CABE_TX = 16384
     constante CABE_RX = 32768
     constante RTO_INICIAL = 100                 ; tics (1 s)
@@ -531,6 +533,24 @@ módulo Rtcp
     fin
 
     ; ¿es una conexión TCP (y no UDP) de ese programa?
+    ; (0.8.29, K-M1) las conexiones y los puertos en escucha de un programa (por la cuota)
+    público función conexiones_de(dueño: nat32): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_CONEX - 1 hacer
+            si conex[i].usada y no conex[i].suelta y conex[i].dueño = dueño entonces n := n + 1 fin
+        fin
+        devolver n
+    fin
+    público función escuchas_de(dueño: nat32): nat32
+        variable i, n: nat32
+        n := 0
+        para i desde 0 hasta MAX_ESCUCHAS - 1 hacer
+            si escuchas[i].usada y escuchas[i].dueño = dueño entonces n := n + 1 fin
+        fin
+        devolver n
+    fin
+
     público función es_tcp(s: nat32): bool
         devolver s >= 1 y s <= MAX_CONEX
     fin

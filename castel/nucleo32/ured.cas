@@ -22,6 +22,25 @@ módulo Ured
     constante RED_BUSCANDO = 3
     constante RED_CONECTADA = 4
 
+    ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M1: lo mismo en RED.BIN) lo más
+    ; que tiene un programa (con sus hilos: el mismo número de tarea) de cada
+    ; tabla: conexiones TCP (de 16), puertos UDP (de 16) y puertos en escucha
+    ; (de 4). Los servicios (TLS.BIN, WIFI.BIN, SSHD.BIN...), sin cuota. Antes,
+    ; uno abría las 8 conexiones (o los 8 UDP, o las 4 escuchas) y ni la hora
+    ; por Internet, ni PAQUETES, ni nadie tenían red
+    constante CUOTA_CONEX = 6
+    constante CUOTA_UDP = 6
+    constante CUOTA_ESCUCHAS = 2
+    variable cuota_dicha: nat32
+    función sin_cuota(t: nat32, n: nat32, cuota: nat32, qué: puntero a byte): bool
+        si n < cuota o es_servicio_tarea(t) entonces devolver falso fin
+        si cuota_dicha <> t entonces
+            cuota_dicha := t
+            apunta4("la tarea %u ha llegado a su cuota de %s", t, nat32(qué), 0, 0)
+        fin
+        devolver cierto
+    fin
+
     variable pedido: arreglo [64 + MAX_DATOS] de byte
     variable trama: arreglo [1536] de byte
     variable salida_wifi: arreglo [MAX_DATOS] de byte   ; (WIFI) lo que sale por el Wi-Fi, para WIFI.BIN
@@ -290,7 +309,13 @@ módulo Ured
             caso O_PING:
                 si f <> 0 entonces contestar(h, s, f, 0, 0, nulo, 0) sino hacer_ping(h, s, p.cab[1], p.cab[2], p.cab[3], p.cab[4]) fin
             caso O_CONECTAR:
-                si f <> 0 entonces contestar(h, s, f, 0, 0, nulo, 0) sino conectar(p.tarea, h, s, p.cab[1], p.cab[2], p.cab[3]) fin
+                si f <> 0 entonces
+                    contestar(h, s, f, 0, 0, nulo, 0)
+                sino si sin_cuota(p.tarea, conexiones_de(p.tarea), CUOTA_CONEX, "conexiones") entonces     ; (0.8.29, K-M1)
+                    contestar(h, s, NO_CONEXIÓN, 0, 0, nulo, 0)
+                sino
+                    conectar(p.tarea, h, s, p.cab[1], p.cab[2], p.cab[3])
+                fin
             caso O_ENVIAR:
                 si es_tcp(p.cab[1]) entonces
                     Rtcp.enviar(p.cab[1], p.tarea, h, s, datos, p.largo)
@@ -318,7 +343,13 @@ módulo Ured
                 ; ponga en el 22 antes que SSHD a recoger contraseñas)
                 si p.cab[1] < 1024 y no es_servicio_tarea(p.tarea) entonces
                     contestar(h, s, NO_VALE_RED, 0, 0, nulo, 0)
-                sino si tarjeta = T_NINGUNA entonces contestar(h, s, SIN_TARJETA, 0, 0, nulo, 0) sino contestar(h, s, escuchar(p.tarea, p.cab[1]), 0, 0, nulo, 0) fin
+                sino si tarjeta = T_NINGUNA entonces
+                    contestar(h, s, SIN_TARJETA, 0, 0, nulo, 0)
+                sino si sin_cuota(p.tarea, escuchas_de(p.tarea), CUOTA_ESCUCHAS, "puertos en escucha") entonces     ; (0.8.29, K-M1)
+                    contestar(h, s, NO_CONEXIÓN, 0, 0, nulo, 0)
+                sino
+                    contestar(h, s, escuchar(p.tarea, p.cab[1]), 0, 0, nulo, 0)
+                fin
             caso O_ACEPTAR:
                 aceptar(p.cab[1], p.tarea, h, s, p.cab[2])
             ; ---- (CORTAFUEGOS) el cortafuegos (Escudo) ----
@@ -392,6 +423,8 @@ módulo Ured
             caso O_UDP:
                 si tarjeta = T_NINGUNA entonces
                     contestar(h, s, SIN_TARJETA, 0, 0, nulo, 0)
+                sino si sin_cuota(p.tarea, udps_de(p.tarea), CUOTA_UDP, "puertos UDP") entonces     ; (0.8.29, K-M1)
+                    contestar(h, s, NO_CONEXIÓN, 0, 0, nulo, 0)
                 sino
                     contestar(h, s, udp_abrir(p.tarea, p.cab[1]), 0, 0, nulo, 0)
                 fin
