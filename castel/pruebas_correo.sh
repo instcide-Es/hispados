@@ -49,6 +49,17 @@ if ! bash $C/anfitrion.sh $AN asan > $Y/anf.txt 2>&1; then ko "Correo no se comp
 BIN=$Y/CORREO.BIN
 if bash $C/hacer.sh $BIN > $Y/hacer.txt 2>&1; then ok "CORREO.BIN se compila (-march=i586, sin CMOV: $(stat -c %s $BIN) octetos) y Correo en Linux, con ASan y UBSan"
 else ko "CORREO.BIN no se compila: $(tail -n 3 $Y/hacer.txt | tr '\n' ' ')"; return; fi
+# (AUDITORÍA 0.8.28, CO2 bis) CUENTAS.INI con todo a tope (tres carpetas de
+# 199 letras, firma de 599 con renglones, clave de 127), guardado y releído:
+# con el búfer de 1.400 de antes, la línea se cortaba y la clave se perdía
+# (acababa dentro de la firma). Con los objetos de Correo de aquí arriba
+if gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefined -I$C -c $C/pruebas/prueba_cuentas.c -o $Y/prueba_cuentas.o > $Y/pcu.txt 2>&1 \
+   && gcc -fsanitize=address,undefined -o $Y/prueba_cuentas $Y/prueba_cuentas.o $(ls $(dirname $AN)/obj-asan/*.o | grep -v '/principal\.o$') -lssl -lcrypto >> $Y/pcu.txt 2>&1; then
+  rm -rf $Y/dcu; mkdir -p $Y/dcu
+  if CORREO_DATOS=$Y/dcu ASAN_OPTIONS=detect_leaks=0 timeout 60 $Y/prueba_cuentas > $Y/pcu2.txt 2>&1 && grep -q "^bien" $Y/pcu2.txt && ! grep -q "Sanitizer\|runtime error" $Y/pcu2.txt; then
+    ok "(auditoría 0.8.28, CO2 bis) CUENTAS.INI con las carpetas, la firma y la clave a tope: de ida y vuelta, sin perder la clave"
+  else ko "(auditoría 0.8.28, CO2 bis) CUENTAS.INI a tope: $(grep -m1 '^MAL\|ERROR: AddressSanitizer\|runtime error' $Y/pcu2.txt)"; fi
+else ko "(auditoría 0.8.28, CO2 bis) prueba_cuentas.c no se compila: $(tail -n 2 $Y/pcu.txt | tr '\n' ' ')"; fi
 python3 -I $C/pruebas/servidor_correo.py $Y/srv > $Y/srv.txt 2>&1 &
 SPID=$!
 for _ in $(seq 150); do [ -s $Y/srv/puertos ] && break; sleep 0.2; done

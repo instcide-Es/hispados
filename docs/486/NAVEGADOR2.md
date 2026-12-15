@@ -220,7 +220,11 @@ ClicGest). Sin tocar ClicGest:
   (`font-family`) y, con `unicode-range`, solo si tienen la «A»; la página
   espera a que lleguen (como `font-display: block`), así se maqueta una vez.
   Si la hoja da a elegir, TTF/OTF y WOFF antes que WOFF2 (en un 486 Brotli
-  tarda más y gasta más memoria). **Bootstrap Icons** sale (el ojo, la lupa,
+  tarda más y gasta más memoria). (0.8.29) Cada letra y cada glifo pasan
+  antes por la comprobación de las TrueType de la oficina
+  (`castel/nucleo32/oficina/comun/ttf_vale.h`; stb_truetype no mira ningún
+  límite): solo se usan las de contornos TrueType (`glyf`); una OTF con
+  contornos CFF o una colección se queda con las nuestras. **Bootstrap Icons** sale (el ojo, la lupa,
   las flechas...) y la letra de ClicGest, **Plus Jakarta Sans** (variable:
   stb_truetype pinta su peso normal; la negrita se hace engordando 1-3 puntos
   la letra). Hasta 16 letras y 2,5 MB entre todas; se guardan de una página a

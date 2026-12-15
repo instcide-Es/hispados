@@ -277,7 +277,9 @@ static void letra(lector *l, u32 c)
 			}
 			l->nl_n = 0;
 			l->nombre_letra[0] = 0;
-		} else if (l->nl_n < 46) {
+		} else if (l->nl_n + 5 <= (int)sizeof l->nombre_letra) {
+			/* (P6, analizadores de Claude 1) utf8_pon escribe hasta 4 y el 0:
+			 * con «< 46» se salía 2 de nombre_letra[48] */
 			l->nl_n += utf8_pon(c, l->nombre_letra + l->nl_n);
 			l->nombre_letra[l->nl_n] = 0;
 		}
@@ -299,7 +301,7 @@ static void letra(lector *l, u32 c)
 			}
 			l->ne_n = 0;
 			l->nombre_est[0] = 0;
-		} else if (l->ne_n < 36) {
+		} else if (l->ne_n + 5 <= (int)sizeof l->nombre_est) {
 			l->ne_n += utf8_pon(c, l->nombre_est + l->ne_n);
 			l->nombre_est[l->ne_n] = 0;
 		}
@@ -326,6 +328,12 @@ static void letra(lector *l, u32 c)
 		return;
 	if (c < 0x20 && c != '\t')
 		return;
+	/* (P5, analizadores de Claude 1) lo que no es Unicode, fuera, como al
+	 * leer un .PLU (f_plu.c): «\u1200000» daba un código >= 0x110000 (de
+	 * los de imagen, campo o nota) que no era ninguno y Pluma se colgaba al
+	 * pintarlo; los objetos de verdad no vienen por aquí (par_inserta_uno) */
+	if ((c >= 0xD800 && c < 0xE000) || c > 0x10FFFF)
+		c = 0xFFFD;
 	/* el texto de un párrafo de fuera de la tabla: la tabla de antes se acaba */
 	if (l->en_tabla && !E(l)->intbl && !l->destino_par)
 		pon_tabla(l);

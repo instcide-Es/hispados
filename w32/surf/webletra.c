@@ -115,18 +115,44 @@ static bool empieza(const char *p, const char *b, const char *t) {
   return (size_t)(b - p) >= n && !strncasecmp(p, t, n);
 }
 
+/* (AUDITORÍA 0.8.28, NV3) el texto de la hoja NO acaba en 0 (es lo que ha
+ * llegado de la red, tal cual): nada de strstr, strtoul ni atoi, que siguen
+ * leyendo detrás; todo, entre a y b */
+static const char *busca(const char *a, const char *b, const char *t) {
+  size_t n = strlen(t);
+  for (; (size_t)(b - a) >= n; a++) if (!memcmp(a, t, n)) return a;
+  return NULL;
+}
+
+static unsigned long hex(const char *a, const char *b, const char **e) {
+  unsigned long x = 0;
+  for (; a < b; a++) {
+    int c = (unsigned char)*a, v = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+    if (v < 0) break;
+    if (x < 0x1000000) x = x * 16 + v;
+  }
+  *e = a;
+  return x;
+}
+
+static int entero(const char *a, const char *b) {
+  int x = 0;
+  for (; a < b && *a >= '0' && *a <= '9'; a++) if (x < 100000) x = x * 10 + (*a - '0');
+  return x;
+}
+
 /* ¿unicode-range tiene la «A»? */
 static bool con_la_a(const char *a, const char *b) {
   while (a < b) {
     unsigned long x, y;
-    char *e;
+    const char *e;
     while (a < b && (*a == ' ' || *a == ',' || *a == 'U' || *a == 'u' || *a == '+')) a++;
     if (a >= b) break;
-    x = strtoul(a, &e, 16);
+    x = hex(a, b, &e);
     if (e == a) { a++; continue; }
     y = x;
-    if (*e == '?') { while (*e == '?') { x <<= 4; y = (y << 4) | 15; e++; } }
-    else if (*e == '-') { const char *f = e + 1; y = strtoul(f, &e, 16); }
+    if (e < b && *e == '?') { while (e < b && *e == '?') { x <<= 4; y = (y << 4) | 15; e++; } }
+    else if (e < b && *e == '-') y = hex(e + 1, b, &e);
     if (x <= 0x41 && 0x41 <= y) return true;
     a = e;
   }
@@ -150,7 +176,7 @@ static void cara_de(const char *a, const char *b, const char *base) {
       else if (empieza(p, e, "font-weight")) {
         while (v < e && *v == ' ') v++;
         if (empieza(v, e, "bold")) peso = 700;
-        else if (*v >= '1' && *v <= '9') peso = atoi(v);
+        else if (v < e && *v >= '1' && *v <= '9') peso = entero(v, e);
       } else if (empieza(p, e, "font-style")) {
         while (v < e && *v == ' ') v++;
         cursiva = empieza(v, e, "italic") || empieza(v, e, "oblique");
@@ -191,10 +217,10 @@ static void cara_de(const char *a, const char *b, const char *base) {
             if (fm < f) {
               if (empieza(fm + 7, f, "\"woff2") || empieza(fm + 7, f, "'woff2") || empieza(fm + 7, f, "woff2")) pref = 3;
               else if (empieza(fm + 7, f, "\"woff") || empieza(fm + 7, f, "'woff") || empieza(fm + 7, f, "woff")) pref = 2;
-              else if (strstr(fm, "truetype") && strstr(fm, "truetype") < f) pref = 1;
-              else if (strstr(fm, "opentype") && strstr(fm, "opentype") < f) pref = 1;
-              else if (strstr(fm, "embedded") && strstr(fm, "embedded") < f) pref = 9;
-              else if (strstr(fm, "svg") && strstr(fm, "svg") < f) pref = 9;
+              else if (busca(fm, f, "truetype")) pref = 1;
+              else if (busca(fm, f, "opentype")) pref = 1;
+              else if (busca(fm, f, "embedded")) pref = 9;
+              else if (busca(fm, f, "svg")) pref = 9;
             } else {
               size_t l = (size_t)(u1 - u0);
               const char *qq = u0;

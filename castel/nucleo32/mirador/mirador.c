@@ -295,6 +295,20 @@ static int carga(const char *r)
 		snprintf(error_img, sizeof(error_img), "No se puede leer %s.", nombre);
 		return -1;
 	}
+	/* (COMPROBACIÓN 0.8.28 de Claude 1) lo que mide, ANTES de descodificarla:
+	 * stb_image pide lo que dice la cabecera (hasta 16384 x 16384 x 4, 1 GB)
+	 * aunque el archivo sea de unos KB, y luego se miraba MAX_PUNTOS. (El
+	 * alto de un BMP de arriba abajo viene en negativo: la misma medida) */
+	if (strcmp(clase, "ICO") && strcmp(clase, "CUR") && largo <= 0x7FFFFFFF && stbi_info_from_memory(datos, (int)largo, &w, &h, &c)) {
+		uint64_t aw = w < 0 ? 0 : (uint64_t)w, ah = h < 0 ? (uint64_t)0 - (uint64_t)(int64_t)h : (uint64_t)h;
+
+		if (aw * ah > MAX_PUNTOS) {
+			free(datos);
+			snprintf(error_img, sizeof(error_img), "%s es demasiado grande (%d x %d).", nombre, w, h < 0 ? -h : h);
+			serie("mirador: demasiado grande %s (%d x %d), sin descodificarla\n", ruta, w, h < 0 ? -h : h);
+			return -1;
+		}
+	}
 	if (!strcmp(clase, "ICO") || !strcmp(clase, "CUR"))
 		img = lee_ico(datos, largo, &w, &h), z = 1;
 	else if (largo > 6 && !memcmp(datos, "GIF", 3)) {

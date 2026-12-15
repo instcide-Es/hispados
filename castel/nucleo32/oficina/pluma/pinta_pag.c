@@ -241,6 +241,13 @@ static void pinta_linea(documento *d, const parrafo *p, u32 par, u32 nl, i32 x0,
 			tt[k - i0] = c2;
 			k++;
 		}
+		/* (P5, analizadores de Claude 1) un objeto que no es imagen, campo ni
+		 * nota (no debería llegar: los lectores los quitan) no se pinta, pero
+		 * se pasa: si no, el bucle no avanzaba nunca y Pluma se colgaba */
+		if (k == i0) {
+			k++;
+			continue;
+		}
 		da_texto(pt, tt, k - i0, xs + i0, base, &d->fl[fi], in, par, l->ini + i0);
 	}
 	/* 3. el subrayado y el tachado */

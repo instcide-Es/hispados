@@ -77,3 +77,17 @@ Cambios (todos marcados «[HISPA]»):
                                y al buscar dónde se ha dado) y sticky (top)
   html/layout.c, html/redraw.c un campo que JavaScript hace de texto (type)
                                tras hacer su caja: su textarea, al maquetar
+  (0.8.28 y 0.8.29, las auditorías de Claude 1: NV1 y NV2, marcados «(Hispa,
+  AUDITORÍA 0.8.28...)»)
+  libnsfb/src/surface/ram.c    el tamaño de la superficie en 64 bits y por
+                               debajo de 256 MB (en int daba la vuelta)
+  libnsgif/src/gif.c           un cuadro sin mapa (bitmap_create no lo quiere)
+                               no queda «hecho»: el siguiente pedido daba
+                               NSGIF_OK con el mapa NULL
+  image/gif.c                  sin mapa, ni pintar ni preguntar si es opaco
+                               (get_opaque(NULL) cerraba el Navegador)
+  image/image.c                sin imagen, nada que pintar
+  html/box_construct.c, box_normalise.c
+                               colspan y rowspan como en HTML (hasta 1000 y
+                               65534): la cuenta de las columnas daba la vuelta
+  libcss/src/select/bloom.h    (0.8.29) 1u << bit (1 << 31 no cabe en un int)

@@ -30,6 +30,10 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #define STBTT_assert(x) ((void)0)
 #include "stb_truetype.h"
+/* (AUDITORÍA 0.8.28, NV3) stb no mira ningún límite: las letras (las de la
+ * web, que llegan de cualquier página, y las nuestras) pasan antes por la
+ * comprobación única de las TrueType, la de la oficina y Hispa-PDF */
+#include "../../castel/nucleo32/oficina/comun/ttf_vale.h"
 
 /* los tipos: el nombre del archivo (8+3) en la carpeta de las letras */
 enum { T_SANS, T_SANS_N, T_SANS_C, T_SANS_NC, T_SERIF, T_SERIF_N, T_MONO, T_MONO_N, T_N };
@@ -44,6 +48,8 @@ static const char *const t_archivo[T_N] = {
 static struct {
   unsigned char *datos; stbtt_fontinfo f; int bien; int asc, desc, salto;
   char familia[48]; int peso, cursiva, peso_real, propio; size_t tam;
+  ttv v; uint32_t cmap_uni;   /* la letra comprobada (ttf_vale.h) y su subtabla de Unicode */
+  uint8_t *ok;                /* por glifo: 0 sin mirar, 1 bien, 2 mal (de la letra con datos propios) */
 } tipo[T_TOT];
 static uint32_t web_total;
 static char carpeta[260];
@@ -61,6 +67,32 @@ typedef struct {
 static Glifo glifo[GLIFOS];
 static uint32_t gris_total;   /* lo que ocupan los dibujos (octetos) */
 #define GRIS_MAX (256u << 10)
+
+/* comprueba la letra (d, n) y la deja lista en tipo[k]: solo las TrueType
+ * de una pieza (glyf) que pasan ttv_abre; ni las CFF ni las colecciones
+ * (stb las leería sin mirar nada). 0 si no vale */
+static int prepara(int k, unsigned char *d, size_t n) {
+  if (!d || n < 12 || n > 0x7FFFFFFF || !ttv_abre(&tipo[k].v, d, (uint32_t)n)) return 0;
+  tipo[k].cmap_uni = ttv_cmap_unicode(&tipo[k].v);
+  if (!tipo[k].cmap_uni || !stbtt_InitFont(&tipo[k].f, d, 0)) return 0;
+  tipo[k].ok = calloc(tipo[k].v.n_glifos, 1);
+  return tipo[k].ok != NULL;
+}
+
+/* el glifo de la letra c en el tipo k (0 si no la tiene) */
+static int glifo_uni(int k, uint32_t c) {
+  return (int)ttv_glifo_de(&tipo[k].v, tipo[k].cmap_uni, c);
+}
+
+/* ¿stb puede dibujar el glifo g del tipo k? (se guarda la respuesta) */
+static int glifo_vale(int k, int g) {
+  int r;
+  if (g < 0 || (uint32_t)g >= tipo[k].v.n_glifos) return 0;
+  if (tipo[k].ok[g]) return tipo[k].ok[g] == 1;
+  r = ttv_glifo_vale(&tipo[k].v, (uint32_t)g);
+  tipo[k].ok[g] = r ? 1 : 2;
+  return r;
+}
 
 static unsigned char *lee(const char *n, uint32_t *tam) {
   FILE *f = fopen(n, "rb");
@@ -81,10 +113,11 @@ bool letra_inicia(const char *dir) {
   snprintf(carpeta, sizeof carpeta, "%s", dir);
   for (k = 0; k < T_N; k++) {
     snprintf(n, sizeof n, "%s" SURF_SEP "%s", carpeta, t_archivo[k]);
-    tipo[k].datos = lee(n, NULL);
+    uint32_t tam = 0;
+    tipo[k].datos = lee(n, &tam);
     if (!tipo[k].datos) continue;
-    if (!stbtt_InitFont(&tipo[k].f, tipo[k].datos, stbtt_GetFontOffsetForIndex(tipo[k].datos, 0))) {
-      free(tipo[k].datos); tipo[k].datos = NULL; continue;
+    if (!prepara(k, tipo[k].datos, tam)) {
+      free(tipo[k].datos); free(tipo[k].ok); tipo[k].datos = NULL; tipo[k].ok = NULL; continue;
     }
     stbtt_GetFontVMetrics(&tipo[k].f, &tipo[k].asc, &tipo[k].desc, &tipo[k].salto);
     tipo[k].bien = 1;
@@ -96,7 +129,7 @@ bool letra_inicia(const char *dir) {
 void letra_fin(void) {
   int k;
   for (k = 0; k < GLIFOS; k++) free(glifo[k].gris);
-  for (k = 0; k < T_TOT; k++) if (k < T_N || tipo[k].propio) free(tipo[k].datos);
+  for (k = 0; k < T_TOT; k++) if (k < T_N || tipo[k].propio) { free(tipo[k].datos); free(tipo[k].ok); }
   memset(glifo, 0, sizeof glifo);
   memset(tipo, 0, sizeof tipo);
 }
@@ -162,23 +195,31 @@ static Glifo *glifo_de(int t, int px, uint32_t c) {
   Glifo *g = &glifo[h];
   stbtt_fontinfo *f;
   float esc;
-  int av, lsb, i, x0, y0, x1, y1, neg = (t & NEGRITA) >> 6, tt = t, ti = t & ~NEGRITA;
+  int av, lsb, i, x0, y0, x1, y1, neg = (t & NEGRITA) >> 6, tt = t, ti = t & ~NEGRITA, k = ti, dibuja;
   if (g->usada && g->letra == c && g->px == px && g->t == t) return g;
   if (!tipo[ti].bien) return NULL;
-  f = &tipo[ti].f;
-  i = stbtt_FindGlyphIndex(f, c);
+  i = glifo_uni(k, c);
   if (!i) {                             /* la letra no está en este tipo (ni el espacio, en los iconos): en otro */
-    int k;
-    for (k = 0; k < T_N; k++) if (tipo[k].bien && stbtt_FindGlyphIndex(&tipo[k].f, c)) { f = &tipo[k].f; break; }
-    i = stbtt_FindGlyphIndex(f, c);
+    int j;
+    for (j = 0; j < T_N; j++) if (tipo[j].bien && glifo_uni(j, c)) { k = j; break; }
+    i = glifo_uni(k, c);
   }
+  f = &tipo[k].f;
+  /* (NV3) el glifo, comprobado antes de dárselo a stb; si no vale, el 0, y si
+   * tampoco, nada (solo el avance: hmtx ya está comprobada) */
+  if (!glifo_vale(k, i)) i = 0;
+  dibuja = glifo_vale(k, i);
   if (g->gris) { gris_total -= g->w * g->h; free(g->gris); }
   memset(g, 0, sizeof *g);
   esc = stbtt_ScaleForMappingEmToPixels(f, (float)px);
   stbtt_GetGlyphHMetrics(f, i, &av, &lsb);
   g->letra = c; g->px = px; g->t = tt; g->usada = 1;
   g->avance = (int)(av * esc * 65536.0f + 0.5f);
-  stbtt_GetGlyphBitmapBox(f, i, esc, esc, &x0, &y0, &x1, &y1);
+  x0 = y0 = x1 = y1 = 0;
+  if (dibuja) stbtt_GetGlyphBitmapBox(f, i, esc, esc, &x0, &y0, &x1, &y1);
+  /* (y ni un glifo de más de 6 em: los de 32767 unidades de una letra a mala
+   * idea, cientos de dibujos enormes) */
+  if (x1 - x0 > 6 * px + 16 || y1 - y0 > 6 * px + 16) x1 = x0 = y1 = y0 = 0;
   if (x1 > x0 && y1 > y0 && c > ' ') {
     int w = x1 - x0 + neg, hh = y1 - y0;
     g->gris = malloc(w * hh);
@@ -317,16 +358,16 @@ struct gui_utf8_table *surf_tabla_utf8 = &tabla_utf8;
 #include "webletra.h"
 
 /* el peso de la letra (OS/2, usWeightClass); 400 si no lo dice */
-static int peso_de(const unsigned char *d, int ini) {
-  stbtt_uint32 o = stbtt__find_table((stbtt_uint8 *)d, ini, "OS/2");
+static int peso_de(const unsigned char *d, size_t n) {
+  uint32_t l, o = ttv_tabla(d, (uint32_t)n, "OS/2", &l);
   int p;
-  if (!o) return 400;
+  if (!o || l < 6) return 400;
   p = (d[o + 4] << 8) | d[o + 5];
   return p >= 100 && p <= 1000 ? p : 400;
 }
 
 bool letra_web(const char *familia, int peso, int cursiva, unsigned char *sfnt, size_t n) {
-  int k, libre = -1, ini;
+  int k, libre = -1;
   if (!sfnt || n < 12) return false;
   for (k = T_N; k < T_TOT; k++) {
     if (tipo[k].bien && !strcasecmp(tipo[k].familia, familia) && tipo[k].peso == peso && tipo[k].cursiva == cursiva)
@@ -334,8 +375,6 @@ bool letra_web(const char *familia, int peso, int cursiva, unsigned char *sfnt, 
     if (!tipo[k].bien && libre < 0) libre = k;
   }
   if (libre < 0 || web_total + n > WEB_MAX) { surf_reg("letra de la web %s: no cabe", familia); return false; }
-  ini = stbtt_GetFontOffsetForIndex(sfnt, 0);
-  if (ini < 0) return false;
   /* la misma letra que otra (Plus Jakarta Sans: una para todos los pesos): se comparte */
   for (k = T_N; k < T_TOT; k++)
     if (tipo[k].bien && tipo[k].propio && tipo[k].tam == n && !memcmp(tipo[k].datos, sfnt, n)) break;
@@ -345,11 +384,18 @@ bool letra_web(const char *familia, int peso, int cursiva, unsigned char *sfnt, 
     free(sfnt);
   } else {
     memset(&tipo[libre], 0, sizeof tipo[libre]);
-    if (!stbtt_InitFont(&tipo[libre].f, sfnt, ini)) return false;
+    /* (AUDITORÍA 0.8.28, NV3) la letra de la página, comprobada (las CFF y
+     * las colecciones, no: se queda la nuestra) */
+    if (!prepara(libre, sfnt, n)) {
+      surf_reg("letra de la web %s: no es una TrueType que se pueda usar", familia);
+      free(tipo[libre].ok);
+      memset(&tipo[libre], 0, sizeof tipo[libre]);
+      return false;
+    }
     tipo[libre].datos = sfnt;
     tipo[libre].propio = 1;
     tipo[libre].tam = n;
-    tipo[libre].peso_real = peso_de(sfnt, ini);
+    tipo[libre].peso_real = peso_de(sfnt, n);
     stbtt_GetFontVMetrics(&tipo[libre].f, &tipo[libre].asc, &tipo[libre].desc, &tipo[libre].salto);
     web_total += n;
   }

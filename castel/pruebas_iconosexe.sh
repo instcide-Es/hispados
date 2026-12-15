@@ -331,7 +331,7 @@ if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría 0.8.26, M1) ni una
 # segundos). Ahora, como mucho 16 millones de puntos y 10 octetos por punto:
 # sin miniatura enseguida, y la PEQUE.PNG de al lado, con la suya (F8 tres
 # veces: de los iconos, a la lista, a los detalles y a las miniaturas)
-python3 -I - $X/BOMBA.PNG $X/PEQUE.PNG <<'PY2'
+python3 -I - $X/BOMBA.PNG $X/PEQUE.PNG $X/ABAJO.BMP $X/ENTRELA.PNG <<'PY2'
 import struct, sys, zlib
 def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
 def png(an, al, fila):
@@ -339,13 +339,28 @@ def png(an, al, fila):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", an, al, 8, 6, 0, 0, 0)) + chunk(b"IDAT", z) + chunk(b"IEND", b"")
 open(sys.argv[1], "wb").write(png(4500, 4500, bytes(1 + 4500 * 4)))
 open(sys.argv[2], "wb").write(png(48, 48, b"\x00" + b"\xd0\x20\x20\xff" * 48))
+# (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) ABAJO.BMP: un BMP de arriba abajo
+# (alto -2): stb_image da su alto en negativo al medirlo y se quedaba sin
+# miniatura; ENTRELA.PNG: un PNG entrelazado (Adam7) de 3000 x 2000, que pide
+# unos 17 octetos por punto: con el tope de 10, sin miniatura
+fila = b"\x10\x20\xd0" * 2 + b"\0\0"
+open(sys.argv[3], "wb").write(b"BM" + struct.pack("<IHHI", 54 + 16, 0, 0, 54) + struct.pack("<IiiHHIIiiII", 40, 2, -2, 1, 24, 0, 16, 2835, 2835, 0, 0) + fila * 2)
+def png2(an, al, tipo, ent, crudo):
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", an, al, 8, tipo, 0, 0, ent)) + chunk(b"IDAT", zlib.compress(crudo, 9)) + chunk(b"IEND", b"")
+crudo = bytearray()
+for (x0, y0, dx, dy) in ((0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)):
+    pw = (3000 - x0 + dx - 1) // dx; ph = (2000 - y0 + dy - 1) // dy
+    crudo += (b"\0" + b"\x30\x90\x30" * pw) * ph
+open(sys.argv[4], "wb").write(png2(3000, 2000, 2, 1, bytes(crudo)))
 PY2
-cp $X/s.img $X/b2.img && mcopy -o -i $X/b2.img $X/MINIAT.BIN :: && mmd -i $X/b2.img ::FOTOS && mcopy -i $X/b2.img $X/BOMBA.PNG $X/PEQUE.PNG ::FOTOS/ || ko "(auditoría rel-0828) no se ha podido hacer el disco de las miniaturas"
+cp $X/s.img $X/b2.img && mcopy -o -i $X/b2.img $X/MINIAT.BIN :: && mmd -i $X/b2.img ::FOTOS && mcopy -i $X/b2.img $X/BOMBA.PNG $X/PEQUE.PNG $X/ABAJO.BMP $X/ENTRELA.PNG ::FOTOS/ || ko "(auditoría rel-0828) no se ha podido hacer el disco de las miniaturas"
 CAPTURAS=$G ESCRIBE=1 DISCO=$X/b2.img ARRANQUE=escritorio MODULOS= MEMORIA=512 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 2" ":doble 60 40" ":pausa 3" \
-  ":tecla f4" ":escribe C:\\FOTOS" ":tecla ret" ":pausa 3" ":tecla f8" ":tecla f8" ":tecla f8" ":pausa 20" > $X/b2.sal 2>&1
+  ":tecla f4" ":escribe C:\\FOTOS" ":tecla ret" ":pausa 3" ":tecla f8" ":tecla f8" ":tecla f8" ":pausa 30" > $X/b2.sal 2>&1
 S=$X/b2.sal
 mira "(auditoría rel-0828) en la vista de miniaturas, una PNG de 20 millones de puntos en 80 KB: sin miniatura (antes, se descomprimía entera), y la de al lado, con la suya" \
   "equipo: miniatura de C:.FOTOS.BOMBA.PNG: no" "equipo: miniatura de C:.FOTOS.PEQUE.PNG: s"
+mira "(0.8.29, comprobación 0.8.28 de Claude 1) y con su miniatura un BMP de arriba abajo (alto negativo) y un PNG entrelazado de 3000 x 2000 (antes, sin ella)" \
+  "equipo: miniatura de C:.FOTOS.ABAJO.BMP: s" "equipo: miniatura de C:.FOTOS.ENTRELA.PNG: s"
 if ! grep -aq "excepción\|^\*\*\* " $S; then ok "(auditoría rel-0828) ni una excepción ni una queja del núcleo con las miniaturas"; else ko "(auditoría rel-0828) el núcleo se ha quejado: $(grep -a 'excepción\|^\*\*\* ' $S | head -2 | tr '\n' ' ')"; fi
 # ---- 3 octies. (AUDITORÍA rel-0828) un lote de iconos acabado por tiempo no se recuerda «sin icono» ----
 # D: (SATA) con unos .EXE, frenado a 512 octetos y una lectura por segundo (el monitor de

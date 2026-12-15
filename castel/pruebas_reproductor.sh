@@ -54,6 +54,29 @@ F=$Y/f
 if ! python3 -I $RD/pruebas/haz_pruebas.py $F > $Y/haz.txt 2>&1; then ko "haz_pruebas.py: $(tail -n 2 $Y/haz.txt)"; return; fi
 C="python3 -I $RD/pruebas/compara.py"
 export ASAN_OPTIONS=detect_leaks=0
+# (0.8.29, COMPROBACIÓN 0.8.28 de Claude 1) la carátula, medida ANTES de
+# descodificarla: un PNG de 8000 x 8000 de ceros en 240 KB hacía pedir 256 MB
+# a stb_image (aquí, con ASan, se para si se piden más de 128 MB). Ahora, sin
+# carátula enseguida; y una pequeña, con la suya
+python3 -I - $Y/BOMBA.PNG $Y/PEQUE.PNG <<'PYC'
+import struct, sys, zlib
+def chunk(t, d): return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+def png(an, al, fila):
+    c = zlib.compressobj(9); z = b"".join(c.compress(fila) for _ in range(al)) + c.flush()
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", an, al, 8, 6, 0, 0, 0)) + chunk(b"IDAT", z) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png(8000, 8000, bytes(1 + 8000 * 4)))
+open(sys.argv[2], "wb").write(png(48, 48, b"\x00" + b"\xd0\x20\x20\xff" * 48))
+PYC
+ASAN_OPTIONS=detect_leaks=0:max_allocation_size_mb=128 timeout 60 $R caratula $Y/BOMBA.PNG $Y/PEQUE.PNG > $Y/caratula.txt 2>&1
+if grep -q "^no .*BOMBA.PNG" $Y/caratula.txt && grep -q "^bien .*PEQUE.PNG" $Y/caratula.txt && ! grep -q "Sanitizer\|runtime error" $Y/caratula.txt; then
+  ok "(comprobación 0.8.28) una carátula PNG de 8000 x 8000 en 240 KB: sin carátula y sin pedir 256 MB; la pequeña, con la suya"
+else ko "(comprobación 0.8.28) la carátula enorme: $(grep -m1 'ERROR: AddressSanitizer.*\|^no\|^bien' $Y/caratula.txt | cut -c1-120)"; fi
+# (0.8.29, analizadores de Claude 1, bajos) un .CUE con minutos enormes: a_entero
+# (util.c) y msf (lista.c) se desbordaban con signo (UBSan)
+printf 'FILE "x.wav" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 99999999999:00:00\n  TRACK 02 AUDIO\n    INDEX 01 2147483647:59:74\n' > $Y/MAL.CUE
+timeout 30 $R lista $Y/MAL.CUE > $Y/malcue.txt 2>&1
+if ! grep -q "runtime error\|Sanitizer" $Y/malcue.txt; then ok "(analizadores, bajos) un .CUE con minutos de 11 cifras: sin desbordarse"
+else ko "(analizadores, bajos) el .CUE con minutos enormes: $(grep -m1 -o '[a-z_]*\.c:[0-9]*:[0-9]*: runtime error.*' $Y/malcue.txt | cut -c1-120)"; fi
 # cada formato frente a ffmpeg (a su frecuencia, en 16 bits): los sin
 # pérdida, igual octeto a octeto; los otros, casi (la coma flotante)
 for f in escala.wav:999:WAV esc_24.wav:999:"WAV de 24 bits" esc_f32.wav:999:"WAV de coma flotante" esc_8.wav:999:"WAV de 8 bits mono a 22 kHz" \

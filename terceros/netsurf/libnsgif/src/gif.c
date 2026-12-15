@@ -696,6 +696,11 @@ static nsgif_error nsgif__update_bitmap(
 
 	bitmap = nsgif__bitmap_get(gif);
 	if (bitmap == NULL) {
+		/* (Hispa, AUDITORÍA 0.8.28, NV1) sin mapa (el cliente no lo ha
+		 * podido hacer: un GIF de medidas enormes), el cuadro NO queda
+		 * hecho: si no, la siguiente nsgif_frame_decode lo daba por bueno
+		 * («decoded_frame == frame») con NSGIF_OK y un mapa NULL */
+		gif->decoded_frame = NSGIF_FRAME_INVALID;
 		return NSGIF_ERR_OOM;
 	}
 
@@ -1956,7 +1961,7 @@ nsgif_error nsgif_frame_decode(
 		return NSGIF_ERR_BAD_FRAME;
 	}
 
-	if (gif->decoded_frame == frame) {
+	if (gif->decoded_frame == frame && gif->frame_image != NULL) {
 		*bitmap = gif->frame_image;
 		return NSGIF_OK;
 
