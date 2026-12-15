@@ -42,7 +42,7 @@
 ; =============================================================================
 módulo Energia
 
-    importar Cpu, Multiboot, Tareas, Paginas, Discos, Mem32, Textos32, Formato, Grafico     ; (MARCA-BAJA) Multiboot: lo que ha dejado el cargador en la memoria baja
+    importar Cpu, Multiboot, Tareas, Paginas, Discos, Mem32, Textos32, Formato, Grafico, Fecha     ; (0.8.29) Fecha: la CMOS; (MARCA-BAJA) Multiboot: lo que ha dejado el cargador en la memoria baja
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
     ; (REINICIO-SUAVE) la marca de por dónde se reinició (marca_método)
@@ -54,6 +54,9 @@ módulo Energia
     público constante MR_CF9_0E = 4
     público constante MR_TRIPLE = 5
     constante ESCRIBE = 0x100
+    ; (0.8.29) la 150 con CMOS: «a», el índice de la CMOS (lo que se pondría
+    ; en 0x70); se lee o se escribe su dato (0x71) de una vez (Fecha.cmos)
+    constante CMOS = 0x200
     constante VENTANA_INICIO = 0xB0000000       ; donde se le pone al servicio la memoria física
     constante VENTANA_FINAL = 0xBF000000
     público constante ORDEN_APAGAR = 1
@@ -219,6 +222,13 @@ módulo Energia
         si servicio = 0 o actual.id <> servicio entonces devolver NO_VALE fin
         según n
             caso 150:
+                si c yb CMOS <> 0 entonces
+                    si c yb ESCRIBE <> 0 entonces
+                        pon_cmos(a yb 0xFF, b yb 0xFF)
+                        devolver 0
+                    fin
+                    devolver cmos(a yb 0xFF)
+                fin
                 si c yb ESCRIBE <> 0 entonces
                     escribe_puerto(a yb 0xFFFF, c yb 7, b)
                     devolver 0

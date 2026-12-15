@@ -82,8 +82,20 @@ void mq_traza_lee(u32 fisica, u32 bits)
 	traza("lee memoria", fisica, bits / 8, 1);
 }
 
+/* (0.8.29) la CMOS (70h el índice, 71h el dato), como CF8h/CFCh: el índice
+ * se apunta aquí y el dato se lee o se escribe con él de una vez en el núcleo
+ * (SC_PUERTO con ES_CMOS, sin interrupciones). Antes eran dos llamadas, y si
+ * entre las dos el núcleo leía la hora (o cambiaba de tarea a quien la
+ * leía), el AML leía otro registro: el _TMP de una zona que lee la CMOS daba
+ * los minutos del reloj. 70h no se lee (en el PC es de solo escritura) */
+static u32 cmos_ind;
+
 u32 mq_es_lee(u32 p, u32 n)
 {
+	if (p == 0x70 && n == 1)
+		return cmos_ind;
+	if (p == 0x71 && n == 1)
+		return sc(SC_PUERTO, cmos_ind, 0, 1 | ES_CMOS);
 	if (p == 0xCF8 && n == 4)
 		return pci_dir;
 	if (p >= 0xCFC && p <= 0xCFF)
@@ -93,6 +105,15 @@ u32 mq_es_lee(u32 p, u32 n)
 
 void mq_es_escribe(u32 p, u32 n, u32 v)
 {
+	if (p == 0x70 && n == 1) {
+		cmos_ind = v & 0xFF;
+		return;
+	}
+	if (p == 0x71 && n == 1) {
+		traza("cmos", cmos_ind, v, 1);
+		sc(SC_PUERTO, cmos_ind, v, 1 | ES_ESCRIBE | ES_CMOS);
+		return;
+	}
 	if (p == 0xCF8 && n == 4) {
 		pci_dir = v;
 		return;

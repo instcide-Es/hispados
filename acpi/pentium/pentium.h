@@ -28,6 +28,7 @@
 #define SC_AVISO 161		/* (TÁCTIL 2) EBX un texto (página 437; «\n» parte las líneas): en grande en la pantalla */
 #define SC_ACPITEXTO 162	/* (INFORME-TODO) EBX 0, ECX el texto de todo lo de ACPI, EDX su largo: el núcleo lo guarda para DISPOSIT.BIN */
 #define ES_ESCRIBE 0x100
+#define ES_CMOS 0x200		/* (0.8.29) SC_PUERTO: EBX el índice de la CMOS; se lee o escribe su dato de una vez */
 #define ES_ERROR(r) ((r) >= 0xFFFFFFF0u)
 
 void mq_pon_rsdp(u32 d);

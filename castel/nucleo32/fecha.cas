@@ -20,9 +20,19 @@ módulo Fecha
     público variable zona: nat32 = 0            ; (Europa/Madrid, como el Panel por omisión)
     público variable con_verano: bool = cierto
 
-    función cmos(r: nat32): nat32
+    ; (0.8.29) el índice (0x70) y el dato (0x71), de una vez y sin
+    ; interrupciones: la CMOS es una para todos, y ACPI.BIN también la toca
+    ; (el AML de algunos equipos: la 150 con CMOS, energia.cas). Antes, si
+    ; entre el índice y el dato cambiaba de tarea, el otro ponía su índice y
+    ; se leía otro registro (el Termómetro por UEFI, en las pruebas, leía la
+    ; zona a 2 °C: los minutos del reloj, no la temperatura)
+    público función cmos(r: nat32): nat32
+        variable bi, v: nat32
+        bi := sin_interrupciones()
         sacar_puerto(0x70, r)
-        devolver meter_puerto(0x71)
+        v := meter_puerto(0x71)
+        reponer(bi)
+        devolver v
     fin
 
     función de_bcd(v: nat32): nat32
@@ -87,9 +97,12 @@ módulo Fecha
         devolver ((v div 10) << 4) ob (v mod 10)
     fin
 
-    función pon_cmos(r: nat32, v: nat32)
+    público función pon_cmos(r: nat32, v: nat32)
+        variable bi: nat32
+        bi := sin_interrupciones()
         sacar_puerto(0x70, r)
         sacar_puerto(0x71, v)
+        reponer(bi)
     fin
 
     ; pone en hora el reloj de pila del PC: la fecha y la hora, como las
