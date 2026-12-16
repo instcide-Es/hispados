@@ -1325,6 +1325,26 @@ módulo Exfat
         devolver n
     fin
 
+    ; (0.8.30, DISCO DAÑADO, DD-2) ¿no cabe en el volumen lo que dice el
+    ; conjunto (su primer cluster y lo que mide)? Con «sin FAT» (seguidos),
+    ; desde el primero hasta el final; con FAT, todos los clusters. Un
+    ; DataLength imposible en uno seguido hacía que, al añadirle algo (los
+    ; ceros hasta lo válido) o al borrarlo, se pisaran o se dieran por
+    ; libres los clusters de otros archivos (y la raíz, y el mapa de bits).
+    ; (Uno que cabe pero que dice más de lo suyo no se puede ver aquí.)
+    función no_cabe(v: nat32, primero: nat32, sin_fat: bool, tam: nat32, alto: nat32): bool
+        variable b, n, hay: nat32
+        si primero = 0 entonces devolver falso fin
+        si no vale_cluster(v, primero) entonces devolver cierto fin
+        b := vols[v].cbits
+        si (alto >> b) <> 0 entonces devolver cierto fin
+        n := (tam >> b) ob (alto << (32 - b))          ; (los clusters enteros; sin sumar, que no dé la vuelta)
+        hay := vols[v].clusters
+        si sin_fat entonces hay := vols[v].clusters + 2 - primero fin
+        si tam yb ((1 << b) - 1) <> 0 entonces devolver n >= hay fin
+        devolver n > hay
+    fin
+
     ; la ficha i, con el conjunto de h_set (que está en la carpeta d, en h_pos)
     función llena_ficha(i: nat32, v: nat32, ref d: Dir)
         llenar(puntero(dirección(fichas[i])), tamaño(Ficha), 0)
@@ -1426,6 +1446,7 @@ módulo Exfat
                 si set_atr() yb SOLO_LECTURA <> 0 entonces devolver PROTEGIDO fin
                 si abierto_en(v, d, h_pos, falso) entonces devolver EN_USO fin
                 llena_ficha(i, v, d)
+                si no_cabe(v, fichas[i].primero, fichas[i].sin_fat, fichas[i].tam, fichas[i].tam_alto) entonces devolver MAL fin   ; (0.8.30, DD-2)
                 si fichas[i].grande y modo <> PARA_CREAR entonces
                     motivo := MOTIVO_GRANDE
                     devolver PROTEGIDO
@@ -1797,7 +1818,12 @@ módulo Exfat
         ensucia(v)
         total := clusters_de(v, p32(dirección(copia[32 + 24])), p32(dirección(copia[32 + 28])))
         si tacha(v, d, pos, r) entonces
-            suelta(v, p32(dirección(copia[32 + 20])), copia[33] yb 2 <> 0, total, 0)
+            ; (0.8.30, DISCO DAÑADO, DD-2) si lo que dice no cabe, se quita la
+            ; entrada pero sus clusters se quedan como están (ocupados): se
+            ; pierde ese sitio, pero no se dan por libres los de otros
+            si no no_cabe(v, p32(dirección(copia[32 + 20])), copia[33] yb 2 <> 0, p32(dirección(copia[32 + 24])), p32(dirección(copia[32 + 28]))) entonces
+                suelta(v, p32(dirección(copia[32 + 20])), copia[33] yb 2 <> 0, total, 0)
+            fin
         fin
         acaba(v)
         si fallo entonces devolver MAL fin

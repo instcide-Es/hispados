@@ -549,6 +549,12 @@
 #      la vista); 30 Blocs de notas: 16 y el aviso del tope; y dos PAQUETES a la
 #      vez: el segundo espera al primero (el cerrojo con nombre, la llamada 239).
 #  83. (0.8.29, SOLO=sello) El sello y «servicio» por quién lanza (pruebas_sello.sh):
+#  84. (0.8.30, SOLO=hostil) Los discos dañados (pruebas_hostil.sh): DD-1 a DD-11 de la
+#      auditoría de Claude 1 del 16/12/2026, en Linux, con corre32 (fsprueba/fatprueba.cas:
+#      fat.cas entero) sobre volúmenes FAT12/16/32, exFAT, NTFS e ISO hechos aquí y
+#      estropeados en un sitio por fsprueba/hostil.py: error en vez de «bien», nada fuera
+#      del volumen, los demás archivos igual, nada colgado; con HOSTIL_ANTES=rel-0829, los
+#      sanos dan lo mismo, octeto a octeto, que con el código de antes.
 #      un programa cualquiera no hace de servicio con \HISPA\RED.BIN ni monta el
 #      túnel con WG.BIN /SERVICIO (sí con el modo administrador); un programa
 #      del sistema lee \HISPA y \MENU del sistema aunque trabaje en una memoria
@@ -624,6 +630,7 @@
 #   SOLO=ntfsexfat ./pruebas.sh   la primera y la 68 (NTFS-EXFAT: NTFS de solo lectura y exFAT; pruebas_ntfsexfat.sh)
 #   SOLO=ntfsescritura ./pruebas.sh  la primera y la 69 (NTFS-ESCRITURA: NTFS de leer y escribir; pruebas_ntfsescritura.sh)
 #   SOLO=vfat ./pruebas.sh        la primera y la 72 (VFAT: los nombres largos al crear, renombrar y borrar en la FAT; pruebas_vfat.sh)
+#   SOLO=hostil ./pruebas.sh      la primera y la 84 (0.8.30: los discos dañados, DD-1 a DD-11; pruebas_hostil.sh)
 #   SOLO=tab ./pruebas.sh         la primera y la 74 (TAB: el tabulador y los nombres largos en las órdenes; pruebas_tab.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
@@ -766,6 +773,7 @@ PY
 . $AQUI/pruebas_iconos.sh          # (ICONOS) la parte 47, como parte_iconos
 . $AQUI/pruebas_iconosexe.sh       # (ICONOS-EXE) la parte 80, como parte_iconosexe
 . $AQUI/pruebas_sello.sh           # (0.8.29) la parte 83, como parte_sello
+. $AQUI/pruebas_hostil.sh          # (0.8.30) la parte 84, como parte_hostil
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
 . $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
@@ -817,7 +825,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8061,6 +8069,8 @@ if parte08 redusb; then parte_redusb; else echo "  (SOLO=${SOLO08:-$SOLO}: sin l
 if parte08 unica; then parte_unica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los programas de una sola ventana)"; fi
 # ------------------------- 83. (0.8.29) el sello y los servicios por quién los lanza, las carpetas del sistema sin letra (pruebas_sello.sh)
 if parte08 sello; then parte_sello; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el sello por quién lanza)"; fi
+# ------------------------- 84. (0.8.30) los discos dañados (pruebas_hostil.sh)
+if parte08 hostil; then parte_hostil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los discos dañados)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
 # ------------------------------------- 35. (BLOC) el Bloc de notas 1.0

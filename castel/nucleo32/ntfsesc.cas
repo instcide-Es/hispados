@@ -497,6 +497,22 @@ módulo NtfsEsc
     ; -------------------------------------------------------------------------
     ; trae a la casilla s el archivo del registro n (y los registros de
     ; extensión que diga su lista de atributos). Da 0, o el error.
+    ; (0.8.30, DISCO DAÑADO, DD-4 y DD-6) ¿vale entero el registro b? Lo
+    ; reservado, lo de su volumen (si no, al crecer se salía de la casilla o
+    ; la carpeta ya no se abría); el primer atributo, detrás de la cabecera y
+    ; de las correcciones; y todos los atributos bien, hasta el final (mete,
+    ; quita y los demás los recorren sin mirar: un largo dañado copiaba casi
+    ; 4 GB o no avanzaba nunca)
+    función cadena_vale(b: puntero a byte, t: nat32): bool
+        variable off, usado: nat32
+        usado := p32(b + 24)
+        si p32(b + 28) <> t o usado > t o usado < 8 entonces devolver falso fin
+        off := primero(b)
+        si off < p16(b + 4) + p16(b + 6) * 2 entonces devolver falso fin
+        mientras atr_vale(b, off, t) hacer off := off + p32(b + off + 4) fin
+        devolver off yb 7 = 0 y off <= usado - 4 y p32(b + off) = AT_FIN
+    fin
+
     función carga(s: nat32, v: nat32, n: nat32): nat32
         variable b: puntero a byte
         variable off, i, l, r, k, e, tam: nat32
@@ -512,6 +528,7 @@ módulo NtfsEsc
         b := reg(s, 0)
         si no lee_r(v, n, b) entonces devolver MAL fin
         si p16(b + 22) yb 1 = 0 entonces devolver NO_HAY fin
+        si no cadena_vale(b, vols[v].reg_tam) entonces devolver MAL fin       ; (0.8.30, DD-4, DD-6)
         si p32(b + 32) <> 0 o p16(b + 36) <> 0 entonces devolver MAL fin
         inos[s].n := 1
         inos[s].num[0] := n
@@ -553,6 +570,7 @@ módulo NtfsEsc
                     si no lee_r(v, e, reg(s, k)) entonces devolver MAL fin
                     ; (ha de ser una extensión de este, en uso)
                     si p32(reg(s, k) + 32) <> n o p16(reg(s, k) + 22) yb 1 = 0 entonces devolver MAL fin
+                    si no cadena_vale(reg(s, k), vols[v].reg_tam) entonces devolver MAL fin       ; (0.8.30, DD-4, DD-6)
                     inos[s].num[k] := e
                     inos[s].cambio[k] := falso
                     inos[s].nuevo[k] := falso
@@ -693,7 +711,8 @@ módulo NtfsEsc
             fin
             i := i + 1
         fin
-        ; la lista, en su orden, en lsal
+        ; la lista, en su orden, en lsal ((0.8.30) sin ninguna, nada: «hasta n - 1» daría la vuelta)
+        si n = 0 entonces devolver falso fin
         j := 0
         para i desde 0 hasta n - 1 hacer
             copiar_memoria(dirección(lsal[j]), dirección(lbuf[orden[i]]), p16(dirección(lbuf[orden[i] + 4])))
@@ -2255,7 +2274,7 @@ módulo NtfsEsc
                 devolver cierto
             fin
             si kl < 66 o 16 + kl > l entonces devolver falso fin
-            si 66 + p[16 + 64] * 2 > kl entonces devolver falso fin
+            si p[16 + 64] = 0 o 66 + p[16 + 64] * 2 > kl entonces devolver falso fin       ; (0.8.30, DD-9)
         fin
         devolver cierto
     fin

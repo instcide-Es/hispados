@@ -282,9 +282,16 @@ módulo Iso
             de := pos mod BLOQUE_ISO
             si no trae(vols[v].disco, inicio + b) entonces devolver falso fin
             n := blq[de]
-            si n < 34 o de + n > BLOQUE_ISO entonces
+            si n = 0 entonces
                 ; (el resto del sector va vacío: los registros no cruzan de un sector a otro)
                 pos := (b + 1) * BLOQUE_ISO
+            sino si n < 34 o de + n > BLOQUE_ISO o blq[de + 32] = 0 o 33 + blq[de + 32] > n entonces
+                ; (0.8.30, DISCO DAÑADO, DD-10 y DD-9) un registro que no puede ser
+                ; (corto, que se sale del sector, sin nombre o con un nombre más
+                ; largo que él): un error, como en Linux. Antes se saltaba el
+                ; resto del sector sin decir nada (y lo que hubiera en él no se veía).
+                fallo := cierto
+                devolver falso
             sino
                 copiar_memoria(reg, dirección(blq[de]), n)
                 pos := pos + n
@@ -396,6 +403,11 @@ módulo Iso
         fin
         si bloques = 0 o vols[v].raíz_tamaño = 0 entonces devolver 0 fin
         vols[v].bloques := bloques
+        ; (0.8.30, [B] de la comprobación de la 0.8.29) en un disco de varias
+        ; sesiones, el PVD puede contar solo la última, y la raíz y las
+        ; carpetas caer más allá: lo que mide el disco de verdad, si es más
+        ; (el tope de 16 MB de cada carpeta sigue frenando al hostil)
+        si d < MAX_DISCOS y discos[d].hay y discos[d].bloque = 2048 y discos[d].sectores > bloques entonces vols[v].bloques := discos[d].sectores fin
         vols[v].hay := cierto
         devolver bloques
     fin

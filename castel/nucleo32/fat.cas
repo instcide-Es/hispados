@@ -154,6 +154,7 @@ módulo Fat
         iso: bool                               ; (CD) es de un volumen ISO 9660 (iso.cas): primero, su sector; índice, lo que mide la carpeta
         contiguo, contiguo_serie: nat32         ; (ESCUDO) los primeros «contiguo» clusters van seguidos (primero, primero + 1...): ir atrás no recorre la FAT (vale si contiguo_serie es su serie)
         ext: nat32                              ; (NTFS-EXFAT) EXT_EXFAT o EXT_NTFS: lo lleva exfat.cas o ntfs.cas (su ficha es la del mismo número)
+        ciclo_marca, ciclo_índice, ciclo_tope: nat32    ; (0.8.30, DH-1) para ver si su cadena vuelve atrás (en_ciclo)
     fin
 
     ; lo que se encuentra al recorrer una carpeta
@@ -353,6 +354,13 @@ módulo Fat
     constante FIN_CADENA = 0x0FFFFFFF
     función pon_fat(c: nat32, v: nat32)
         variable d: nat32
+        ; (0.8.30, DISCO DAÑADO, DD-1) un cluster que no es del volumen: su
+        ; sitio en la FAT caería fuera de ella (en la otra copia, en la raíz,
+        ; en los datos o detrás del volumen)
+        si c < 2 o c >= clusters + 2 entonces
+            fallo := cierto
+            devolver
+        fin
         si clase = 12 entonces
             d := c + c div 2
             si c yb 1 <> 0 entonces
@@ -443,6 +451,10 @@ módulo Fat
         cuenta_libres()
         i := 0
         mientras c >= 2 y c < clusters + 2 y i < clusters y no fallo hacer
+            ; (0.8.30, DISCO DAÑADO, DD-11) en una FAT32, la cadena de la raíz no
+            ; es de nadie más: un archivo que dice empezar en ella (o que llega
+            ; a ella) no se la lleva al borrarlo; se queda como está
+            si clase = 32 y c = raíz_cluster entonces devolver fin
             s := fat_de(c)
             pon_fat(c, 0)
             si libres <> NINGUNO entonces libres := libres + 1 fin
@@ -493,6 +505,33 @@ módulo Fat
         a.posición := 0
         a.cluster := a.primero
         a.índice := 0
+        a.ciclo_tope := 0
+    fin
+
+    ; (0.8.30, [C] de la comprobación de la 0.8.29: DH-1 incompleto) ¿vuelve
+    ; la cadena de a a un cluster ya visto, al pasar al s (el que va detrás
+    ; del de a.índice)? Como Brent: se guarda un cluster («la marca») y se
+    ; cambia por otro más adelante cada vez el doble de lejos; si la cadena
+    ; vuelve a la marca, da vueltas. Antes solo se cortaba a los «clusters»
+    ; pasos: en una FAT32 de 8 GB, un millón, con el cerrojo cogido. La marca
+    ; vale para lo que se recorre de seguido (y entre una llamada y otra); si
+    ; se vuelve atrás, se empieza otra vez.
+    función en_ciclo(ref a: Abierto, s: nat32): bool
+        variable k: nat32
+        k := a.índice + 1
+        si a.ciclo_tope = 0 o k <= a.ciclo_índice entonces
+            a.ciclo_marca := s
+            a.ciclo_índice := k
+            a.ciclo_tope := 2
+            devolver falso
+        fin
+        si s = a.ciclo_marca entonces devolver cierto fin
+        si k - a.ciclo_índice >= a.ciclo_tope entonces
+            a.ciclo_marca := s
+            a.ciclo_índice := k
+            si a.ciclo_tope < 0x40000000 entonces a.ciclo_tope := a.ciclo_tope * 2 fin
+        fin
+        devolver falso
     fin
 
     ; el sector del volumen donde cae la posición de a; 0 si ya no hay más
@@ -533,15 +572,30 @@ módulo Fat
                 a.índice := 0
             fin
         fin
-        si a.cluster < 2 o a.cluster >= clusters + 2 entonces devolver 0 fin
+        si a.cluster < 2 o a.cluster >= clusters + 2 entonces
+            ; (0.8.30, DISCO DAÑADO, DD-8) un primer cluster que no es del
+            ; volumen: un error, no un archivo vacío
+            si a.primero <> 0 entonces fallo := cierto fin
+            devolver 0
+        fin
         mientras a.índice < quiero hacer
             s := siguiente(a.cluster)
             si s = 0 entonces devolver 0 fin
+            si en_ciclo(a, s) entonces                  ; (0.8.30, DH-1)
+                fallo := cierto
+                devolver 0
+            fin
             si a.índice + 1 = a.contiguo y s = a.cluster + 1 entonces a.contiguo := a.contiguo + 1 fin   ; (ESCUDO)
             a.cluster := s
             a.índice := a.índice + 1
         fin
         devolver sector_de_cluster(a.cluster) + (a.posición mod oc) div SECTOR
+    fin
+
+    ; (0.8.30, DISCO DAÑADO, DD-11) ¿es c la raíz de una FAT32? (un archivo
+    ; que empiece en ella está mal: escribir en él o cortarlo se la llevaría)
+    función raíz_de_otro(c: nat32): bool
+        devolver clase = 32 y c = raíz_cluster
     fin
 
     ; lo mismo, para escribir: si la cadena no llega hasta la posición, se le
@@ -554,6 +608,14 @@ módulo Fat
         oc := sectores_cluster * SECTOR
         quiero := a.posición div oc
         si quiero >= clusters entonces devolver 0 fin       ; (pega de DH-1) ni cabe, ni se recorre un ciclo
+        ; (0.8.30, DISCO DAÑADO, DD-1) un primer cluster que no es del volumen:
+        ; antes se escribía donde cayera (hasta detrás del volumen, en la
+        ; partición de al lado) y se contestaba «bien». (DD-11) Ni uno de
+        ; FAT32 que empiece en la raíz: se la llevaría.
+        si a.primero >= clusters + 2 o (a.primero >= 2 y no a.carpeta y raíz_de_otro(a.primero)) entonces
+            fallo := cierto
+            devolver 0
+        fin
         si a.primero < 2 entonces
             s := reserva_cluster()
             si s = 0 entonces devolver 0 fin
@@ -570,10 +632,20 @@ módulo Fat
             s := siguiente(a.cluster)
             si s = 0 entonces
                 si fallo entonces devolver 0 fin
+                ; (0.8.30, DISCO DAÑADO, DD-8) la cadena se acaba antes que el
+                ; archivo: está rota. Alargarla desde ahí haría un archivo con
+                ; lo de otro en medio; mejor el error.
+                si no a.carpeta y a.tamaño > 0 y (a.tamaño - 1) div oc > a.índice entonces
+                    fallo := cierto
+                    devolver 0
+                fin
                 s := reserva_cluster()
                 si s = 0 entonces devolver 0 fin
                 pon_fat(a.cluster, s)
                 si a.carpeta y no limpia_cluster(s) entonces devolver 0 fin
+            sino si en_ciclo(a, s) entonces             ; (0.8.30, DH-1)
+                fallo := cierto
+                devolver 0
             fin
             a.cluster := s
             a.índice := a.índice + 1
@@ -617,7 +689,13 @@ módulo Fat
         mientras hechos < n hacer
             si no a.carpeta y a.posición >= a.tamaño entonces romper fin
             s := sector_de(a)
-            si s = 0 entonces romper fin
+            si s = 0 entonces
+                ; (0.8.30, DISCO DAÑADO, DD-8) la cadena se acaba antes que el
+                ; archivo (rota, o un tamaño que no es el suyo): un error. Antes,
+                ; la copia salía más corta y nadie se enteraba.
+                si no a.carpeta entonces fallo := cierto fin
+                romper
+            fin
             d := a.posición mod SECTOR
             si d = 0 y no a.fija y no a.carpeta y n - hechos >= SECTOR y a.tamaño - a.posición >= SECTOR entonces
                 ; (RÁPIDO) sectores enteros y seguidos: de una vez, derechos a su
@@ -702,6 +780,10 @@ módulo Fat
             devolver a.posición = tope
         fin
         si tope = a.tamaño entonces devolver cierto fin
+        si no a.carpeta y raíz_de_otro(a.primero) entonces           ; (0.8.30, DD-11)
+            fallo := cierto
+            devolver falso
+        fin
         si tope = 0 entonces
             suelta_cadena(a.primero)
             a.primero := 0
@@ -1630,7 +1712,7 @@ módulo Fat
         si volúmenes[v].iso entonces devolver abre_en_iso(v, ruta, modo) fin    ; (CD)
         si volúmenes[v].ext <> 0 entonces devolver abre_en_ext(v, ruta, modo) fin    ; (NTFS-EXFAT)
         ; sin permiso para escribir en el disco (ata.cas), todo es de solo lectura
-        si modo <> PARA_LEER y no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si modo <> PARA_LEER y (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
         i := sitio_abierto()                    ; (0.8.29, K-M1)
@@ -2006,7 +2088,7 @@ módulo Fat
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
         si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 0, ruta, nulo, 0) fin     ; (NTFS-EXFAT)
-        si no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
         r := camina(ruta, d, nombre, n)
@@ -2071,7 +2153,7 @@ módulo Fat
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
         si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 1, vieja, nueva, 0) fin     ; (NTFS-EXFAT)
-        si no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
         r := camina(vieja, d, nombre, n)
@@ -2160,7 +2242,7 @@ módulo Fat
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
         si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 2, ruta, nulo, nuevos) fin     ; (NTFS-EXFAT)
-        si nuevos <> 0xFFFFFFFF y no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si nuevos <> 0xFFFFFFFF y (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
         r := camina(ruta, d, nombre, n)
@@ -2194,7 +2276,7 @@ módulo Fat
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
         si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 3, ruta, nulo, 0) fin     ; (NTFS-EXFAT)
-        si no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
         r := camina(ruta, d, nombre, n)
@@ -2260,7 +2342,7 @@ módulo Fat
         si v >= VOLÚMENES entonces devolver SIN_DISCO fin
         si no volúmenes[v].montado entonces devolver SIN_DISCO fin
         si volúmenes[v].ext <> 0 entonces devolver cambia_ext(v, 4, ruta, nulo, 0) fin     ; (NTFS-EXFAT)
-        si no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si (volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco)) entonces devolver PROTEGIDO fin
         tomar(cerrojo)
         elige(v)
         r := camina(ruta, d, nombre, n)
@@ -2559,7 +2641,7 @@ módulo Fat
     ; montado como el volumen número v, listo para abrir archivos
     público función montar(v: nat32, d: nat32, inicio: nat32): bool
         variable b: puntero a Bpb
-        variable i, donde: nat32
+        variable i, donde, todos: nat32
         si v >= VOLÚMENES entonces devolver falso fin
         tomar(cerrojo)
         si en_uso < VOLÚMENES entonces
@@ -2600,7 +2682,17 @@ módulo Fat
                 sino
                     clase := 32
                 fin
-                montado := clusters > 0 y (clase = 32 o raíz_entradas <> 0)
+                ; (0.8.30, DISCO DAÑADO, DD-7) la FAT ha de llegar a todos los
+                ; clusters: los que no tienen sitio en ella no se usan (como
+                ; Linux: antes, sus entradas caían en la otra copia, en la raíz
+                ; o en los datos). Y la raíz de una FAT32, en el volumen. Si hay
+                ; que recortar, de solo lectura (Claude 1: es un disco mal hecho).
+                todos := clusters
+                si clase = 12 y fat_sectores < 0x800000 y ((clusters + 2) * 3 + 1) div 2 > fat_sectores * SECTOR entonces clusters := (fat_sectores * SECTOR * 2) div 3 - 2 fin
+                si clase = 16 y fat_sectores < 0x800000 y clusters + 2 > fat_sectores * 256 entonces clusters := fat_sectores * 256 - 2 fin
+                si clase = 32 y fat_sectores < 0x2000000 y clusters + 2 > fat_sectores * 128 entonces clusters := fat_sectores * 128 - 2 fin
+                montado := clusters > 0 y clusters < 0x0FFFFFF0 y (clase = 32 o raíz_entradas <> 0)
+                si clase = 32 y (raíz_cluster < 2 o raíz_cluster >= clusters + 2) entonces montado := falso fin
                 ; una FAT32 puede llevar al día una sola de sus copias
                 si clase = 32 y b.banderas yb 0x80 <> 0 entonces
                     si (b.banderas yb 0x0F) < copias entonces fat_inicio := fat_inicio + (b.banderas yb 0x0F) * fat_sectores fin
@@ -2620,7 +2712,7 @@ módulo Fat
         volúmenes[v].iso := falso
         volúmenes[v].ext := 0
         volúmenes[v].aviso := 0
-        volúmenes[v].solo_leer := falso
+        volúmenes[v].solo_leer := montado y clusters <> todos        ; (0.8.30, DD-7) recortado: de solo lectura
         volúmenes[v].clase := clase
         volúmenes[v].disco := disco
         volúmenes[v].base := base

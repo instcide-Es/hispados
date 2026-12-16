@@ -324,6 +324,14 @@ módulo Ntfs
             vl := p32(b + off + 16)
             vo := p16(b + off + 20)
             si vo > l o vl > l - vo entonces devolver falso fin
+            ; (0.8.30, DISCO DAÑADO, DD-3) $STANDARD_INFORMATION y $FILE_NAME,
+            ; con lo que han de medir: un $FILE_NAME de 0 letras hacía dar 4.294
+            ; millones de vueltas a «hasta nl - 1» (sin signo) escribiendo memoria
+            si t = 0x10 y vl < 48 entonces devolver falso fin
+            si t = 0x30 entonces
+                si vl < 68 entonces devolver falso fin
+                si b[off + vo + 64] = 0 o 66 + b[off + vo + 64] * 2 > vl entonces devolver falso fin
+            fin
         sino
             si l < 64 entonces devolver falso fin
             si p16(b + off + 32) >= l entonces devolver falso fin
@@ -894,7 +902,7 @@ módulo Ntfs
         si no último entonces
             si kl < 66 o 16 + kl > l entonces devolver falso fin
             nl := p[16 + 64]
-            si 66 + nl * 2 > kl entonces devolver falso fin
+            si nl = 0 o 66 + nl * 2 > kl entonces devolver falso fin       ; (0.8.30, DD-9: ni de 0 letras)
         fin
         devolver cierto
     fin
@@ -1634,6 +1642,13 @@ módulo Ntfs
                 si oc < fin_ y entrada_vale(p + oc, fin_ - oc, l, último, hijo) y no último y no hijo entonces
                     oc := oc + l
                     si oc < fin_ y entrada_vale(p + oc, fin_ - oc, l, último, hijo) y no último y no hijo entonces
+                        ; (0.8.30, DISCO DAÑADO, DD-5) la de al lado ha de ir detrás del
+                        ; cursor: con una desordenada, la lista volvía atrás y no
+                        ; acababa nunca (un DIR, una copia...)
+                        si compara_cursor(v, i, p + oc) >= 0 entonces
+                            fallo := cierto
+                            devolver falso
+                        fin
                         toma_entrada(p + oc)
                         fichas[i].cur_oc := oc
                         devolver cierto

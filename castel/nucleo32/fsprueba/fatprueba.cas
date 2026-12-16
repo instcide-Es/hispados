@@ -1,0 +1,235 @@
+; =============================================================================
+;  fsprueba/fatprueba.cas - (0.8.30, DISCOS DAÑADOS) fat.cas entero (y con él
+;  exfat.cas, ntfs.cas, ntfsesc.cas e iso.cas) en Linux, con corre32: el
+;  «disco» es un archivo de imagen (el Discos de mentira de aquí). Lo usa
+;  pruebas_hostil.sh. Argumentos, separados por «|»:
+;     imagen|x o iso|sector de inicio|ro o rw|orden|orden...
+;  Órdenes: arbol (cada archivo con su CRC), lista (sin CRC), crc:ruta,
+;  pon:ruta=archivo de Linux, mas:ruta=archivo (añade), borra:, md:, rd:,
+;  ren:vieja=nueva, libres, pronto.
+;  (Hecho por Claude 1 para su auditoría de discos dañados del 16/12/2026.)
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo FatPrueba
+    modelo usuario
+    importar Llamadas, Discos, Fat, Formato, Textos32, Mem32
+    variable args: arreglo [8192] de byte
+    variable buf: arreglo [65000] de byte
+    variable tabla: arreglo [256] de nat32
+    variable ent: Fat.Entrada
+    variable largo: arreglo [256] de byte
+    variable ruta: arreglo [1024] de byte
+    variable ruta2: arreglo [1024] de byte
+    variable vistos, tope: nat32
+    variable sin_crc: bool
+    función hazcrc()
+        variable i, k, c: nat32
+        para i desde 0 hasta 255 hacer
+            c := i
+            para k desde 0 hasta 7 hacer
+                si c yb 1 <> 0 entonces c := 0xEDB88320 xob (c >> 1) sino c := c >> 1 fin
+            fin
+            tabla[i] := c
+        fin
+    fin
+
+    función crc(c: nat32, p: puntero a byte, n: nat32): nat32
+        variable i: nat32
+        i := 0
+        mientras i < n hacer
+            c := tabla[(c xob p[i]) yb 0xFF] xob (c >> 8)
+            i := i + 1
+        fin
+        devolver c
+    fin
+
+
+    función crc_de(r: puntero a byte, trozo: nat32, ref leídos: nat32): nat32
+        variable m, n, c: nat32
+        leídos := 0
+        m := Fat.abrir_archivo(0, r, 0)
+        si m >= 0xFFFFFFF0 entonces devolver m fin
+        c := 0xFFFFFFFF
+        mientras cierto hacer
+            n := Fat.leer_archivo(m, buf, trozo)
+            si n >= 0xFFFFFFF0 entonces
+                Fat.cerrar_archivo(m)
+                devolver n
+            fin
+            si n = 0 entonces romper fin
+            c := crc(c, buf, n)
+            leídos := leídos + n
+            si leídos >= tope entonces
+                escribir("TOPE al leer ")
+                romper
+            fin
+        fin
+        Fat.cerrar_archivo(m)
+        devolver c xob 0xFFFFFFFF
+    fin
+    función árbol(r: puntero a byte, hondo: nat32)
+        variable m, n, c, l: nat32
+        variable mía: arreglo [1024] de byte
+        variable d: arreglo [6] de nat32
+        si hondo > 8 o longitud(r) > 600 entonces
+            escribir("HONDO\n")
+            devolver
+        fin
+        m := Fat.abrir_archivo(0, r, 0)
+        si m >= 0xFFFFFFF0 entonces
+            imprimir2("ERROR árbol %s: %X\n", nat32(r), m)
+            devolver
+        fin
+        mientras vistos < 30000 hacer
+            n := Fat.leer_entrada_larga(m, dirección(ent), largo, 256)
+            si n >= 0xFFFFFFF0 entonces
+                imprimir2("ERROR entrada en %s: %X\n", nat32(r), n)
+                romper
+            fin
+            si n = 0 entonces romper fin
+            vistos := vistos + 1
+            si no iguales(largo, ".") y no iguales(largo, "..") entonces
+                copiar(mía, r)
+                si longitud(mía) > 1 entonces concatenar(mía, "\\") fin
+                concatenar(mía, largo)
+                si ent.atributos yb 0x10 <> 0 entonces
+                    imprimir1("D %s\n", nat32(dirección(mía[0])))
+                    árbol(mía, hondo + 1)
+                sino
+                    d[0] := nat32(dirección(mía[0]))
+                    d[1] := ent.tamaño
+                    si sin_crc entonces
+                        imprimir2("A %s|%u\n", d[0], d[1])
+                    sino
+                        d[2] := crc_de(mía, 60000, l)
+                        d[3] := l
+                        imprimir("A %s|%u|%08X|%u\n", d)
+                    fin
+                fin
+            fin
+        fin
+        si vistos >= 30000 entonces escribir("TOPE entradas\n") fin
+        Fat.cerrar_archivo(m)
+    fin
+    función parte_igual(t: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y t[i] <> '=' hacer
+            ruta[i] := t[i]
+            i := i + 1
+        fin
+        ruta[i] := 0
+        ruta2[0] := 0
+        si t[i] = '=' entonces copiar(ruta2, t + i + 1) fin
+    fin
+    función pon_(modo: nat32)
+        variable h, m, n, r, total: nat32
+        h := abrir(ruta2)
+        si es_error(h) entonces
+            escribir("ERROR no está el de Linux\n")
+            devolver
+        fin
+        m := Fat.abrir_archivo(0, ruta, modo)
+        si m >= 0xFFFFFFF0 entonces
+            imprimir2("pon %s: error %X\n", nat32(dirección(ruta[0])), m)
+            cerrar(h)
+            devolver
+        fin
+        total := 0
+        mientras cierto hacer
+            n := leer(h, buf, 60000)
+            si es_error(n) o n = 0 entonces romper fin
+            r := Fat.escribir_archivo(m, buf, n)
+            si r >= 0xFFFFFFF0 entonces
+                imprimir1("pon: error al escribir %X\n", r)
+                romper
+            fin
+            total := total + r
+            si r < n entonces
+                escribir("pon: lleno\n")
+                romper
+            fin
+        fin
+        cerrar(h)
+        r := Fat.cerrar_archivo(m)
+        imprimir3("pon %s: %u octetos, cerrar %X\n", nat32(dirección(ruta[0])), total, r)
+    fin
+    función orden(q: puntero a byte)
+        variable i, l, c: nat32
+        variable t: arreglo [32] de byte
+        vistos := 0
+        si iguales(q, "arbol") entonces
+            árbol("\\", 0)
+        sino si iguales(q, "lista") entonces
+            sin_crc := cierto
+            árbol("\\", 0)
+            sin_crc := falso
+        sino si empieza_por(q, "crc:") entonces
+            c := crc_de(q + 4, 60000, l)
+            imprimir3("crc %s: %08X %u\n", nat32(q + 4), c, l)
+        sino si empieza_por(q, "pon:") entonces
+            parte_igual(q + 4)
+            pon_(2)
+        sino si empieza_por(q, "mas:") entonces
+            parte_igual(q + 4)
+            pon_(3)
+        sino si empieza_por(q, "borra:") entonces
+            imprimir2("borra %s: %X\n", nat32(q + 6), Fat.borrar_archivo(0, q + 6))
+        sino si empieza_por(q, "md:") entonces
+            imprimir2("md %s: %X\n", nat32(q + 3), Fat.crear_carpeta(0, q + 3))
+        sino si empieza_por(q, "rd:") entonces
+            imprimir2("rd %s: %X\n", nat32(q + 3), Fat.borrar_carpeta(0, q + 3))
+        sino si empieza_por(q, "ren:") entonces
+            parte_igual(q + 4)
+            imprimir2("ren %s: %X\n", nat32(dirección(ruta[0])), Fat.renombrar(0, ruta, ruta2))
+        sino si iguales(q, "libres") entonces
+            imprimir1("libres: %u\n", Fat.clusters_libres(0))
+        sino si iguales(q, "pronto") entonces
+            imprimir1("pronto: %u\n", Fat.clusters_libres_pronto(0))
+        sino
+            imprimir1("ERROR orden %s\n", nat32(q))
+        fin
+        imprimir2("  [%u leidos, %u escritos]\n", Discos.leídos, Discos.escritos)
+    fin
+    función principal(): byte
+        variable trozos: arreglo [64] de puntero a byte
+        variable n, i, inicio, r: nat32
+        variable bien: bool
+        hazcrc()
+        tope := 50000000
+        argumentos(args, 8192)
+        trozos[0] := dirección(args[0])
+        n := 1
+        i := 0
+        mientras args[i] <> 0 hacer
+            si args[i] = '|' y n < 64 entonces
+                args[i] := 0
+                trozos[n] := dirección(args[i + 1])
+                n := n + 1
+            fin
+            i := i + 1
+        fin
+        inicio := 0
+        texto_a_natural(trozos[2], inicio)
+        si no abre_imagen(0, trozos[0], iguales(trozos[3], "rw")) entonces
+            escribir("no se abre la imagen\n")
+            devolver 2
+        fin
+        si iguales(trozos[1], "iso") entonces
+            discos[0].bloque := 2048
+            discos[0].sectores := discos[0].sectores div 4
+            bien := Fat.montar_iso(0, 0)
+        sino
+            bien := Fat.montar(0, 0, inicio)
+        fin
+        si no bien entonces
+            imprimir1("no monta [%u leidos]\n", Discos.leídos)
+            devolver 1
+        fin
+        imprimir3("monta: clase %u, %u clusters, solo leer %u\n", volúmenes[0].clase, volúmenes[0].clusters, nat32(volúmenes[0].solo_leer))
+        para i desde 4 hasta n - 1 hacer orden(trozos[i]) fin
+        r := Fat.retirar(0)
+        imprimir1("fin %u\n", r)
+        devolver 0
+    fin
+fin FatPrueba.

@@ -17,6 +17,7 @@ módulo Discos
         hay: bool
         escribible: bool
         sectores: nat32
+        bloque: nat32
         m: nat32
     fin
     público variable discos: arreglo [MAX_DISCOS] de Disco
@@ -32,6 +33,7 @@ módulo Discos
         si para_escribir entonces m := abrir_para(ruta, PARA_ESCRIBIR) sino m := abrir(ruta) fin
         si es_error(m) entonces devolver falso fin
         discos[d].hay := cierto
+        discos[d].bloque := 512
         discos[d].m := m
         discos[d].escribible := para_escribir
         discos[d].sectores := largo_de(m) div 512
@@ -52,9 +54,9 @@ módulo Discos
             fallos := fallos + 1
             devolver falso
         fin
-        si lba >= 0x400000 entonces devolver falso fin          ; (las posiciones, de 31 bits)
-        si mover(discos[d].m, ent32(lba * 512), DESDE_INICIO) <> lba * 512 entonces devolver falso fin
-        si leer(discos[d].m, destino, n * 512) <> n * 512 entonces devolver falso fin
+        si lba >= 0x400000 * 512 div discos[d].bloque entonces devolver falso fin          ; (las posiciones, de 31 bits)
+        si mover(discos[d].m, ent32(lba * discos[d].bloque), DESDE_INICIO) <> lba * discos[d].bloque entonces devolver falso fin
+        si leer(discos[d].m, destino, n * discos[d].bloque) <> n * discos[d].bloque entonces devolver falso fin
         leídos := leídos + n
         devolver cierto
     fin
@@ -70,8 +72,8 @@ módulo Discos
             si corte_tras = 0 entonces devolver cierto fin
             corte_tras := corte_tras - 1
         fin
-        si mover(discos[d].m, ent32(lba * 512), DESDE_INICIO) <> lba * 512 entonces devolver falso fin
-        si escribir_archivo(discos[d].m, origen, n * 512) <> n * 512 entonces devolver falso fin
+        si mover(discos[d].m, ent32(lba * discos[d].bloque), DESDE_INICIO) <> lba * discos[d].bloque entonces devolver falso fin
+        si escribir_archivo(discos[d].m, origen, n * discos[d].bloque) <> n * discos[d].bloque entonces devolver falso fin
         escritos := escritos + n
         devolver cierto
     fin

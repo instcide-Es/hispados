@@ -1,0 +1,25 @@
+; =============================================================================
+;  fsprueba/tareas.cas - (0.8.30, DISCOS DAÑADOS) unas Tareas de mentira para
+;  fatprueba.cas: una sola tarea, del sistema, y cerrojos que solo cuentan.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Tareas
+    público tipo Tarea = estructura
+        id: nat32
+        nombre: puntero a byte
+    fin
+    público tipo Cerrojo = estructura
+        veces: nat32
+    fin
+    variable la: Tarea
+    público variable actual: puntero a Tarea = dirección(la)
+    público función tomar(ref c: Cerrojo)
+        c.veces := c.veces + 1
+    fin
+    público función soltar(ref c: Cerrojo)
+        c.veces := c.veces - 1
+    fin
+    público función de_sistema(t: puntero a Tarea): bool
+        devolver cierto
+    fin
+fin Tareas.
