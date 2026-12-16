@@ -8,6 +8,85 @@ Los fallos de seguridad se cuentan sin detalles que sirvan para aprovecharlos.
 **El Navegador sigue en pruebas**: mientras tanto, mejor no usarlo en páginas
 que no sean de fiar.
 
+## 0.8.30 (de pruebas y de seguridad; en preparación)
+
+Otra versión de arreglos: sobre todo, **los discos dañados**. La revisión del
+16/12 estropeó a propósito unas 9.100 imágenes de disco pequeñas (FAT, exFAT,
+NTFS e ISO, un campo cada vez) y encontró que un solo dato mal puesto, con
+una orden corriente, podía escribir fuera del volumen, borrar archivos de
+otros o parar el núcleo. Lo encontrado está arreglado. **No quiere decir que
+los discos dañados estén cubiertos del todo**: está mirado el código de los
+sistemas de archivos con esas imágenes y con las pruebas nuevas; queda sin
+mirar lo que pasa dentro del núcleo en general, las listas de atributos de
+NTFS, los archivos comprimidos de NTFS, los discos de sectores que no son de
+512 octetos y la carpeta $Extend.
+
+**Discos dañados**
+
+- **FAT**: un archivo cuyo primer cluster no es del volumen ya no escribe
+  detrás del volumen (en un disco de verdad, en la partición de al lado) ni
+  contesta «bien»: da error. Un archivo cuya cadena de clusters está rota da
+  error al leerlo (antes la copia salía más corta sin avisar) y al alargarlo.
+  Una cadena que da vueltas se ve enseguida (antes se recorría hasta tantas
+  veces como clusters tiene el volumen: en una memoria de 8 GB, más de un
+  minuto con el disco parado). Un volumen cuya FAT no llega a todos sus
+  clusters se lee con los que caben, y de solo lectura (como en Linux); una
+  FAT32 con la raíz fuera del volumen no se monta. En FAT32, un archivo que
+  dice empezar en la carpeta raíz no se escribe ni se corta, y al borrarlo la
+  raíz se queda.
+- **exFAT**: un archivo que dice medir más que todo el volumen ya no pisa ni
+  da por libres los archivos de otros al escribir en él o al borrarlo (al
+  borrarlo se quita su entrada; su sitio queda ocupado hasta que se repare el
+  disco).
+- **NTFS**: un nombre de 0 letras, un atributo con un largo imposible o un
+  registro que dice reservar otra cosa ya no paran el núcleo ni lo cuelgan al
+  escribir o cambiar de nombre: el archivo da error. Una carpeta con el
+  índice desordenado ya no se lista sin fin: da error.
+- **CD (ISO 9660)**: un registro de carpeta imposible da error en vez de
+  saltarse sin decir nada lo que quedaba de ese sector; y un disco de varias
+  sesiones cuyo primer descriptor solo cuenta la última se lee otra vez (la
+  0.8.29 lo daba por «carpeta no válida»).
+- Lo mismo que la 0.8.29 en un disco sano: las pruebas nuevas comparan, octeto
+  a octeto, lo que queda en volúmenes FAT12, FAT16, FAT32, exFAT y NTFS sanos
+  tras crear, añadir, borrar, hacer carpetas y cambiar de nombre.
+
+**Lo que la 0.8.29 dejó a medias**
+
+La 0.8.29 anunció arreglos que la revisión de después (15/12) encontró
+incompletos. Ahora sí:
+
+- **El túnel de WireGuard y los servicios que se encienden a mano**: un
+  programa cualquiera de la sesión de un administrador aún podía montar el
+  túnel por otro camino (WG /ENCENDER). Ahora WireGuard, el servidor SSH y
+  Tailscale solo se encienden, o se apagan o cambian, si los lanza el modo
+  administrador (o el escritorio; sin usuarios, como siempre).
+- **La reserva del sistema**: un programa aún se podía quedar los canales
+  de sonido de la reserva lanzando muchas veces SONIDO.BIN. Ahora la reserva
+  va por quién lanza, no por qué se lanza.
+- **Las redes Wi-Fi guardadas**: la marca de que todas van firmadas está
+  también fuera de WIFI.INI (WIFI.FIR); y el nombre de una red ya no mete
+  caracteres de control en WIFI.LOG (la 0.8.29 lo anunciaba, y aún pasaba).
+- **FAT con carpetas en ciclo**: ver «Discos dañados» (la cadena que da
+  vueltas).
+
+**Más arreglos**
+
+- HSPRED, HSPWIFI y HSPACPI ya no se descargan con /U mientras Windows está
+  en marcha (decían «descargado» y la tarjeta podía seguir escribiendo en la
+  memoria): piden salir antes de Windows.
+- Las imágenes BMP de cabecera nueva (V4 y V5) con máscaras de colores se
+  cargan otra vez en los programas de Windows (la 0.8.29 las rechazaba).
+- Un controlador USB 3 que dice no tener puertos, una tabla ACPI vacía o una
+  miniatura de alto 0 ya no hacen dar al núcleo (o al programa) cuatro mil
+  millones de vueltas.
+
+**Programas de Windows**
+
+- WIN32.LOG dice cómo arranca y cómo acaba cada programa (lo que ha lanzado,
+  sus mensajes de aviso) y WIN32 tiene ya las funciones del «thread pool» y
+  AreFileApisANSI que pedía Half-Life: es para saber por qué no arranca, no
+  quiere decir que ya arranque.
+
 ## 0.8.29 (de pruebas y de seguridad)
 
 Una versión de arreglos: lo que encontraron las revisiones del 14 y el 15/12
