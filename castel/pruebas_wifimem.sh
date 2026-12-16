@@ -135,13 +135,14 @@ if grep -q "Se conecta sola" $S; then ko "(WIFIMEM) olvidada, se ha conectado so
 AB=$(printf 'Abierta de antes' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
 FA=$(printf 'Falsa' | od -An -tx1 | tr -d ' \n' | tr a-f A-F)
 { printf '; WIFI.INI de antes de la 0.8.29\r\n'; grep -a "^Red=1,4869737061507275656261,2:" $X/w1.ini | tr -d '\r\n'; printf '\r\nRed=0,%s,\r\n' "$AB"; } > $X/w9.ini
-mdel -i $X/s.img ::HISPA/WIFI.INI > /dev/null 2>&1; mcopy -i $X/s.img $X/w9.ini ::HISPA/WIFI.INI
+# (0.8.30) de antes de la 0.8.29 de verdad: sin la marca de fuera (WIFI.FIR) tampoco
+mdel -i $X/s.img ::HISPA/WIFI.INI ::HISPA/WIFI.FIR > /dev/null 2>&1; mcopy -i $X/s.img $X/w9.ini ::HISPA/WIFI.INI
 arranca w9 "redwifi /estado" ":pausa 6"
 mira "(auditoría 0.8.29, AP3-3) un WIFI.INI de antes con una red abierta sin firma: se usa (2 recordadas) y se guarda otra vez, firmada" \
   "^wifi: WIFI.INI: 1 redes sin firma (de antes de la 0.8.29): se guardan otra vez, firmadas$" "^wifi: WIFI.INI: 2 redes recordadas (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$"
 saca $X/s.img HISPA/WIFI.INI $X/w9b.ini
-if [ -f $X/w9b.ini ] && grep -q "^Firmadas=2" $X/w9b.ini && grep -q "^Red=0,$AB,A:[0-9A-F]\{32\}" $X/w9b.ini && grep -q "^Red=1,4869737061507275656261,2:" $X/w9b.ini; then
-  ok "(auditoría 0.8.29, AP3-3) y WIFI.INI queda con «Firmadas=2», la abierta con su firma («A:») y la de WPA2 como estaba"
+if [ -f $X/w9b.ini ] && grep -q "^Firmadas=2" $X/w9b.ini && mdir -i $X/s.img ::HISPA/WIFI.FIR > /dev/null 2>&1 && grep -q "^Red=0,$AB,A:[0-9A-F]\{32\}" $X/w9b.ini && grep -q "^Red=1,4869737061507275656261,2:" $X/w9b.ini; then
+  ok "(auditoría 0.8.29, AP3-3) y WIFI.INI queda con «Firmadas=2», la abierta con su firma («A:») y la de WPA2 como estaba; y (0.8.30) la marca de fuera, WIFI.FIR"
 else ko "(auditoría 0.8.29, AP3-3) WIFI.INI no queda firmado:"; sed 's/^/        /' $X/w9b.ini 2> /dev/null | head -10; fi
 # ---- 8. (AP3-3) y una abierta sin firma metida a mano en ese WIFI.INI ya firmado: no se usa ----
 { cat $X/w9b.ini; printf 'Red=1,%s,\r\n' "$FA"; } > $X/w10.ini
@@ -149,6 +150,14 @@ mdel -i $X/s.img ::HISPA/WIFI.INI > /dev/null 2>&1; mcopy -i $X/s.img $X/w10.ini
 arranca w10 "redwifi /estado" ":pausa 6"
 mira "(auditoría 0.8.29, AP3-3) una red abierta sin firma metida a mano en un WIFI.INI firmado: no se usa (siguen 2)" \
   "^wifi: ERROR: WIFI.INI: la red «Falsa» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa$" "^wifi: WIFI.INI: 2 redes recordadas (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$"
-if ! cat $X/w[1-9].txt $X/w10.txt | grep -q "excepción\|^\*\*\* "; then ok "(WIFIMEM) en esos arranques, ni una excepción ni una queja del núcleo"
-else ko "(WIFIMEM) el núcleo se ha quejado:"; cat $X/w[1-9].txt $X/w10.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
+# ---- 9. (0.8.30, AP3-3 de la comprobación de la 0.8.29) quitada la línea «Firmadas=2» de ese
+# WIFI.INI y metida una abierta sin firma: con WIFI.FIR al lado, no se toma por uno de antes ----
+{ grep -av "^Firmadas=" $X/w9b.ini; printf 'Red=1,%s,\r\n' "$FA"; } > $X/w11.ini
+mdel -i $X/s.img ::HISPA/WIFI.INI > /dev/null 2>&1; mcopy -i $X/s.img $X/w11.ini ::HISPA/WIFI.INI
+arranca w11 "redwifi /estado" ":pausa 6"
+mira "(0.8.30, AP3-3) sin «Firmadas=2» en WIFI.INI pero con WIFI.FIR: la abierta sin firma no se usa (siguen 2) y no se toma por uno de antes de la 0.8.29" \
+  "^wifi: ERROR: WIFI.INI: la red «Falsa» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa$" "^wifi: WIFI.INI: 2 redes recordadas (\([A-Z]:\)\{0,1\}.HISPA.WIFI.INI)$"
+if grep -q "redes sin firma (de antes de la 0.8.29)" $S; then ko "(0.8.30, AP3-3) se ha tomado por un WIFI.INI de antes"; else ok "(0.8.30, AP3-3) y no se firma como si fuera de antes"; fi
+if ! cat $X/w[1-9].txt $X/w10.txt $X/w11.txt | grep -q "excepción\|^\*\*\* "; then ok "(WIFIMEM) en esos arranques, ni una excepción ni una queja del núcleo"
+else ko "(WIFIMEM) el núcleo se ha quejado:"; cat $X/w[1-9].txt $X/w10.txt $X/w11.txt | grep "excepción\|^\*\*\* " | head -3 | sed 's/^/        /'; fi
 }

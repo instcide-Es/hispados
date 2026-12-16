@@ -208,6 +208,22 @@ static int cada_linea = 1;
 static char pend[8192];
 static int pend_n;
 static int escribe_archivo(const char *nombre, const void *d, u32 n, int al_final);
+static void marca_firmadas(int *firmadas);	/* (0.8.30, AP3-3) */
+/* (0.8.30, AP2-12 de Claude 1) el nombre de una red, para WIFI.LOG: sin
+ * letras de control (un nombre con un salto de línea escribía en WIFI.LOG
+ * renglones que no eran suyos). Cuatro a la vez (en una misma línea, varias) */
+static const char *a_log(const void *ssid)
+{
+	static char b[4][33];
+	static int k;
+	const u8 *s = ssid;
+	char *d = b[k = (k + 1) & 3];
+	int i;
+	for (i = 0; i < 32 && s[i]; i++)
+		d[i] = s[i] < 32 || s[i] == 127 ? '?' : (char)s[i];
+	d[i] = 0;
+	return d;
+}
 
 static void vuelca_registro(void)
 {
@@ -707,6 +723,7 @@ static void lee_recordadas(void)
 	b[n] = 0;
 	pon_llave();
 	firmadas = lleva(b, "\nFirmadas=") || memcmp(b, "Firmadas=", 9) == 0;
+	marca_firmadas(&firmadas);
 	con_2 = lleva(b, ",2:");
 	for (l = b; *l && n_rec < MAX_RECORDADAS; ) {
 		char *fin = l;
@@ -733,18 +750,18 @@ static void lee_recordadas(void)
 			if (s[0] == '2' && s[1] == ':') {
 				u8 t[56], f[16];
 				if (!hay_llave) {
-					hl_log(0, "WIFI.INI: la clave de «%s» no se puede leer sin WIFI.LLV: no se usa\n", r->ssid);
+					hl_log(0, "WIFI.INI: la clave de «%s» no se puede leer sin WIFI.LLV: no se usa\n", a_log(r->ssid));
 					l = fin;
 					continue;
 				}
 				if (de_hex(s + 2, t, 56) != 56) {
-					hl_log(0, "WIFI.INI: la clave de «%s» está incompleta: no se usa\n", r->ssid);
+					hl_log(0, "WIFI.INI: la clave de «%s» está incompleta: no se usa\n", a_log(r->ssid));
 					l = fin;
 					continue;
 				}
 				firma(r->ssid, r->ssid_n, t, t + 8, f);
 				if (memcmp(f, t + 40, 16) != 0) {
-					hl_log(0, "WIFI.INI: la clave de «%s» no lleva la firma de este equipo (cambiada, o de otro WIFI.LLV): no se usa\n", r->ssid);
+					hl_log(0, "WIFI.INI: la clave de «%s» no lleva la firma de este equipo (cambiada, o de otro WIFI.LLV): no se usa\n", a_log(r->ssid));
 					l = fin;
 					continue;
 				}
@@ -754,27 +771,27 @@ static void lee_recordadas(void)
 				/* (0.8.29) una abierta, firmada */
 				u8 f[16], g[16];
 				if (!hay_llave || de_hex(s + 2, g, 16) != 16) {
-					hl_log(0, "WIFI.INI: la red abierta «%s» no se puede comprobar (%s): no se usa\n", r->ssid,
+					hl_log(0, "WIFI.INI: la red abierta «%s» no se puede comprobar (%s): no se usa\n", a_log(r->ssid),
 					       hay_llave ? "firma incompleta" : "sin WIFI.LLV");
 					l = fin;
 					continue;
 				}
 				firma_abierta(r->ssid, r->ssid_n, f);
 				if (memcmp(f, g, 16) != 0) {
-					hl_log(0, "WIFI.INI: la red abierta «%s» no lleva la firma de este equipo (cambiada, o de otro WIFI.LLV): no se usa\n", r->ssid);
+					hl_log(0, "WIFI.INI: la red abierta «%s» no lleva la firma de este equipo (cambiada, o de otro WIFI.LLV): no se usa\n", a_log(r->ssid));
 					l = fin;
 					continue;
 				}
 				r->abierta = 1;
 			} else if (firmadas) {
-				hl_log(0, "WIFI.INI: la red «%s» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa\n", r->ssid);
+				hl_log(0, "WIFI.INI: la red «%s» no lleva firma (y en este WIFI.INI van todas firmadas): no se usa\n", a_log(r->ssid));
 				l = fin;
 				continue;
 			} else if (de_hex(s, c, 32) == 32) {
 				/* (el formato del principio: se lee y se guarda en el nuevo; solo en
 				 * uno de entonces, sin ninguna línea «2:») */
 				if (con_2) {
-					hl_log(0, "WIFI.INI: la red «%s» va en el formato del principio, sin firma, junto a otras firmadas: no se usa\n", r->ssid);
+					hl_log(0, "WIFI.INI: la red «%s» va en el formato del principio, sin firma, junto a otras firmadas: no se usa\n", a_log(r->ssid));
 					memset(c, 0, sizeof c);
 					l = fin;
 					continue;
@@ -795,12 +812,30 @@ static void lee_recordadas(void)
 	}
 	hl_log(2, "WIFI.INI: %d redes recordadas (%sWIFI.INI)\n", n_rec, carpeta);
 	for (i = 0; i < n_rec; i++)
-		hl_log(2, "  «%s»%s%s\n", rec[i].ssid, rec[i].abierta ? " (abierta)" : " (WPA2)", rec[i].autom ? ", se conecta sola" : "");
+		hl_log(2, "  «%s»%s%s\n", a_log(rec[i].ssid), rec[i].abierta ? " (abierta)" : " (WPA2)", rec[i].autom ? ", se conecta sola" : "");
 	if (viejas)
 		hl_log(1, "WIFI.INI: %d redes sin firma (de antes de la 0.8.29): se guardan otra vez, firmadas\n", viejas);
 	if (viejas || de_nue)
 		guarda_recordadas();
 	memset(b, 0, sizeof b);
+}
+
+/* (0.8.30, AP3-3 de la comprobación de Claude 1) si las de este equipo ya van
+ * todas firmadas no lo dice solo WIFI.INI («Firmadas=2»): quien pudiera
+ * escribirlo quitaba esa línea, metía una red abierta y se tomaba por un
+ * WIFI.INI «de antes de la 0.8.29» (y se firmaba). La marca va también fuera,
+ * en WIFI.FIR (al lado, del equipo: regla_propia, como WIFI.INI y WIFI.LLV):
+ * si está (o está y no se puede leer), van todas firmadas. Si WIFI.INI lo
+ * dice y WIFI.FIR no está (uno de la 0.8.29, o tras instalar encima), se pone. */
+static void marca_firmadas(int *firmadas)
+{
+	char m[8];
+	if (lee_archivo("WIFI.FIR", m, sizeof m) >= 0 || error_lee != E_NO_HAY) {
+		*firmadas = 1;
+		return;
+	}
+	if (*firmadas && escribe_archivo("WIFI.FIR", "Firmadas=2\r\n", 12, 0) < 0)
+		hl_log(0, "no se puede escribir %sWIFI.FIR (la marca de que van todas firmadas)\n", carpeta);
 }
 
 void guarda_recordadas(void)
@@ -868,6 +903,10 @@ void guarda_recordadas(void)
 		}
 	}
 	memset(b, 0, sizeof b);
+	{
+		int f = 1;		/* (0.8.30, AP3-3) ya van todas firmadas: su marca, si falta */
+		marca_firmadas(&f);
+	}
 }
 
 static struct recordada *busca_rec(const u8 *ssid, int n)
@@ -887,7 +926,7 @@ static void recuerda(const u8 *ssid, int n, const u8 *pmk, int autom)
 		/* una red recordada con contraseña no pasa a abierta por conectar
 		 * con otra abierta del mismo nombre (sería una falsa): hay que
 		 * olvidarla antes, a propósito */
-		hl_log(1, "«%s» está recordada con contraseña: no se cambia a abierta\n", r->ssid);
+		hl_log(1, "«%s» está recordada con contraseña: no se cambia a abierta\n", a_log(r->ssid));
 		return;
 	}
 
@@ -1036,7 +1075,7 @@ static void conecta_sola(void)
 	if (i.ssid_n == m->ssid_n && memcmp(i.ssid, m->ssid, m->ssid_n) == 0 && c_abierta == m->abierta)
 		return;
 	c_recordar = 1;
-	hl_log(2, "Se conecta sola a la red recordada «%s» (%d dBm)\n", m->ssid, mejor);
+	hl_log(2, "Se conecta sola a la red recordada «%s» (%d dBm)\n", a_log(m->ssid), mejor);
 	empieza(m->ssid, m->ssid_n, m->abierta ? NULL : m->pmk, 0, 1);
 }
 
@@ -1051,7 +1090,7 @@ static void sigue_conexion(void)
 		if (pbkdf2_sigue(&pb, 256, c_pmk)) {
 			calculando = 0;
 			memset(&pb, 0, sizeof pb);
-			hl_log(2, "Clave de «%s» preparada\n", c_ssid);
+			hl_log(2, "Clave de «%s» preparada\n", a_log(c_ssid));
 			empieza(c_ssid, c_ssid_n, c_pmk, 1, c_autom);
 		}
 		return;
@@ -1075,9 +1114,9 @@ static void sigue_conexion(void)
 			/* la primera vez que conecta: se recuerda */
 			if (c_recordar) {
 				recuerda(c_ssid, c_ssid_n, (c_abierta || i.seguridad == W_SEG_ABIERTA) ? NULL : c_pmk, c_autom);
-				hl_log(2, "La red «%s» queda recordada en WIFI.INI%s\n", c_ssid, c_autom ? " (se conectará sola)" : "");
+				hl_log(2, "La red «%s» queda recordada en WIFI.INI%s\n", a_log(c_ssid), c_autom ? " (se conectará sola)" : "");
 			} else {
-				hl_log(2, "La red «%s» no se recuerda (así se ha pedido)\n", c_ssid);
+				hl_log(2, "La red «%s» no se recuerda (así se ha pedido)\n", a_log(c_ssid));
 			}
 			c_nueva = 0;
 		}
@@ -1101,7 +1140,7 @@ static void sigue_conexion(void)
 			w80211_desconectar();
 			c_nueva = 0;
 			a_mano = 1;
-			hl_log(1, "No se recuerda «%s»: %s\n", c_ssid, por[i.fallo]);
+			hl_log(1, "No se recuerda «%s»: %s\n", a_log(c_ssid), por[i.fallo]);
 		}
 		vuelca_registro();
 	}
@@ -1458,7 +1497,7 @@ static int conectar(const struct pedido *p, const u8 *d)
 			/* una red abierta con el nombre de una WPA2 recordada: puede
 			 * ser una falsa; no se conecta (para usarla, hay que olvidar
 			 * antes la recordada) */
-			hl_log(1, "«%s» está recordada con contraseña (WPA2) y esta es abierta: no se conecta (¿una red falsa?)\n", r->ssid);
+			hl_log(1, "«%s» está recordada con contraseña (WPA2) y esta es abierta: no se conecta (¿una red falsa?)\n", a_log(r->ssid));
 			avisa("Hay una red abierta que se llama como «%s», que se recordó con contraseña: puede ser falsa y no se usa.", r->ssid);
 			return W_R_GEMELA;
 		}
@@ -1500,7 +1539,7 @@ static int conectar(const struct pedido *p, const u8 *d)
 	calculando = 1;
 	w80211_desconectar();
 	avisa("Preparando la clave de «%s»...", c_ssid);
-	hl_log(2, "Se pide conectar con «%s» (con contraseña: se prepara la clave)\n", c_ssid);
+	hl_log(2, "Se pide conectar con «%s» (con contraseña: se prepara la clave)\n", a_log(c_ssid));
 	return W_R_BIEN;
 }
 

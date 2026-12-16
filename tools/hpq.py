@@ -805,7 +805,7 @@ def comprueba_lista(t, que):
 # USB): las redes Wi-Fi recordadas y su llave (WIFI.INI, WIFI.NUE, WIFI.LLV),
 # los aparatos Bluetooth (BT.INI, BT.LLV), los usuarios (USUARIOS.TXT,
 # USUARIOS.NUE), la semilla del azar (AZAR.SEM) y los ajustes (HISPA.INI)
-DEL_EQUIPO = {'WIFI.INI', 'WIFI.NUE', 'WIFI.LLV', 'BT.INI', 'BT.LLV', 'USUARIOS.TXT', 'USUARIOS.NUE', 'AZAR.SEM', 'HISPA.INI'}
+DEL_EQUIPO = {'WIFI.INI', 'WIFI.NUE', 'WIFI.LLV', 'WIFI.FIR', 'BT.INI', 'BT.LLV', 'USUARIOS.TXT', 'USUARIOS.NUE', 'AZAR.SEM', 'HISPA.INI'}
 
 
 def comprueba_destino(d):
