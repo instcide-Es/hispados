@@ -601,13 +601,30 @@ irq_unmask:
 
 ; =============================================================================
 ;  Descargar (/U o terminate). BL = 1: aunque haya manejadores en uso.
-;  DS = CS. -> AL = 0 hecho, 1 los vectores ya no son nuestros, 2 en uso
+;  DS = CS. -> AL = 0 hecho, 1 los vectores ya no son nuestros, 2 en uso,
+;  3 (0.8.30) con Windows en marcha (V86) y una tarjeta de registros en memoria
 ; =============================================================================
 unload:
         push es
         push bx
         push cx
         push dx
+        ; (0.8.30, [A] de la comprobación de Claude 1) en V86 los registros en
+        ; memoria no se alcanzan (en_v86): c_stop no paraba la tarjeta (la
+        ; e1000 seguía recibiendo, RCTL sin tocar) y se soltaban sus búferes
+        ; de DMA, que la tarjeta podía seguir escribiendo. Antes de tocar nada:
+        call en_v86
+        jnc .nov
+        cmp byte [card], C_YUKON
+        je .v86
+        cmp byte [card], C_E1000
+        jne .nov
+        cmp byte [e_io], 0
+        jne .nov
+.v86:
+        mov al, 3
+        jmp .r
+.nov:
         test bl, bl
         jnz .any
         mov bx, handles
@@ -3439,6 +3456,9 @@ init:
         jz .ue
         mov si, msg_noun1
         cmp al, 1
+        je .ue1
+        mov si, msg_nov86
+        cmp al, 3
         je .ue1
         mov si, msg_noun2
 .ue1:
@@ -6765,6 +6785,7 @@ msg_notres  db "HSPRED no está cargado.", 13, 10, 0
 msg_unloaded db "HSPRED descargado.", 13, 10, 0
 msg_noun1   db "No se puede descargar: hay otro programa residente cargado después.", 13, 10, 0
 msg_noun2   db "No se puede descargar: hay un programa usando la red.", 13, 10, 0
+msg_nov86   db "No se puede descargar con Windows en marcha (la tarjeta seguiría escribiendo en la memoria): salga de Windows y descárguelo.", 13, 10, 0
 msg_nocard  db "No se ha encontrado ninguna tarjeta de red que HSPRED sepa usar.", 13, 10
             db "(Un adaptador USB-Ethernet lo lleva HSPUSB.SYS, en CONFIG.SYS: tiene que", 13, 10
             db "estar cargado con /RED y con el adaptador conectado al arrancar.)", 13, 10, 0

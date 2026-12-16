@@ -786,13 +786,23 @@ rx_done:
 
 ; =============================================================================
 ;  Descargar. BL = 1: aunque haya programas usándolo.
-;  -> AL = 0 hecho, 1 otro programa tiene los vectores, 2 en uso
+;  -> AL = 0 hecho, 1 otro programa tiene los vectores, 2 en uso, 3 (0.8.30)
+;  con Windows en marcha (V86)
 ; =============================================================================
 unload:
         push es
         push bx
         push cx
         push dx
+        ; (0.8.30, [A] de la comprobación de Claude 1) en V86 no se llega al
+        ; núcleo (LL_PARA daba -98 y nadie lo miraba): la radio y su DMA
+        ; seguían y se soltaba su memoria. Antes de tocar nada:
+        smsw ax
+        test al, 1
+        jz .nov
+        mov al, 3
+        jmp .r
+.nov:
         test bl, bl
         jnz .any
         mov bx, handles
@@ -1077,6 +1087,9 @@ init:
         jz .ue
         mov si, msg_noun1
         cmp al, 1
+        je fin_mal
+        mov si, msg_nov86
+        cmp al, 3
         je fin_mal
         mov si, msg_noun2
         jmp fin_mal
@@ -2378,6 +2391,7 @@ msg_already db "HSPWIFI ya está cargado.", 13, 10, 0
 msg_unloaded db "HSPWIFI descargado.", 13, 10, 0
 msg_noun1   db "No se puede descargar: otro programa residente se cargó después.", 13, 10, 0
 msg_noun2   db "No se puede descargar: hay programas usando la red.", 13, 10, 0
+msg_nov86   db "No se puede descargar con Windows en marcha (la tarjeta seguiría escribiendo en la memoria): salga de Windows y descárguelo.", 13, 10, 0
 msg_notres  db "HSPWIFI no está cargado.", 13, 10, 0
 msg_quitada db "La red por cable no tiene enlace (sin cable): HSPRED descargado.", 13, 10, 0
 msg_hspred  db "La red va por el cable (HSPRED). Para usar el Wi-Fi:", 13, 10

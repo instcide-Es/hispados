@@ -485,11 +485,20 @@ int2f:
 .n6:
         iret
 
-; descargar -> AL = 0 hecho, 1 otro residente encima. DS = CS.
+; descargar -> AL = 0 hecho, 1 otro residente encima, 2 (0.8.30) con
+; Windows en marcha (V86). DS = CS.
 unload:
         push es
         push bx
         push dx
+        ; (0.8.30, [A] de la comprobación de Claude 1) en V86 no se llega al
+        ; núcleo: antes de poner «muerto» y soltar su memoria, nada
+        smsw ax
+        test al, 1
+        jz .nov
+        mov al, 2
+        jmp .r
+.nov:
         xor ax, ax
         mov es, ax
         mov dx, cs
@@ -615,6 +624,9 @@ init:
         test al, al
         jz .ue
         mov si, msg_noun1
+        cmp al, 2
+        jne fin_mal
+        mov si, msg_nov86a
         jmp fin_mal
 .ue:
         call puts
@@ -1782,6 +1794,7 @@ msg_usage   db "Uso: HSPACPI [/COMPLETO] [/CADA:s] [/V] [/REG:archivo] [/F]", 13
 msg_386     db "HSPACPI necesita un 386 o superior.", 13, 10, 0
 msg_unloaded db "HSPACPI descargado.", 13, 10, 0
 msg_noun1   db "No se puede descargar: otro programa residente se cargó después.", 13, 10, 0
+msg_nov86a  db "No se puede descargar con Windows en marcha: salga de Windows y descárguelo.", 13, 10, 0
 msg_notres  db "HSPACPI no está cargado.", 13, 10, 0
 msg_apm     db "La BIOS de este equipo ya da la batería por APM: HSPACPI no hace falta", 13, 10
             db "(con /F se carga de todos modos).", 13, 10, 0

@@ -31,6 +31,8 @@ send() { printf '%s\r' "$1"; sleep "${2:-1.5}"; }
   send "A:\\HISPADOS\\WINSIM B" 2
   send "PING 10.0.2.2 /N:2" 9
   send "ECHO tras-ping-en-v86" 1
+  send "HSPRED /U" 3
+  send "ECHO tras-u-en-v86" 1
   send "A:\\HISPADOS\\WINSIM A" 2
   send "ECHO sin-v86" 1
   send "PING 10.0.2.2 /N:2" 5
@@ -51,6 +53,9 @@ if sed -n '1,/=real=/p' $T/log.txt | grep -qF "Respuesta desde 10.0.2.2"; then o
 check "WINSIM B: modo V86"
 check "tras-ping-en-v86"
 if sed -n '/sin-v86/,$p' $T/log.txt | grep -qF "Respuesta desde 10.0.2.2"; then ok "al salir de Windows PING vuelve a ir"; else ko "al salir de Windows PING vuelve a ir"; fi
+# (0.8.30, [A] de Claude 1) /U con Windows en marcha: no se descarga (la e1000 seguía recibiendo y sus búferes se soltaban)
+if sed -n '/tras-ping-en-v86/,/tras-u-en-v86/p' $T/log.txt | grep -qF "No se puede descargar con Windows en marcha"; then ok "/U con Windows en marcha: no se descarga, y lo dice"; else ko "/U con Windows en marcha: no se descarga, y lo dice"; fi
+if sed -n '/sin-v86/,$p' $T/log.txt | grep -qF "HSPRED descargado."; then ok "al salir de Windows, /U sí descarga"; else ko "al salir de Windows, /U sí descarga"; fi
 check "fin-de-la-prueba"
 checkn "quiere pasar a modo protegido"
 checkn "WINSIM: FALLO"

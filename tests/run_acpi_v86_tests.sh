@@ -39,6 +39,8 @@ send() { printf '%s\r' "$1"; sleep "${2:-1.5}"; }
   send "A:\\HISPADOS\\HSPACPI /E" 5
   send "A:\\HISPADOS\\CMOSW 60 3C" 6
   send "ECHO tras-tics-en-v86" 1
+  send "A:\\HISPADOS\\HSPACPI /U" 3
+  send "ECHO tras-u-en-v86" 1
   send "A:\\HISPADOS\\WINSIM A" 2
   send "ECHO sin-v86" 5
   send "A:\\HISPADOS\\HSPACPI /E" 5
@@ -60,7 +62,9 @@ check "tras-tics-en-v86"
 check "sin-v86"
 # tras «salir de Windows» sigue leyendo: el 60 % puesto con el modo V86
 if sed -n '/sin-v86/,$p' $T/log.txt | grep -qF "Batería: 60 %"; then ok "al salir de Windows vuelve a leer (60 %)"; else ko "al salir de Windows vuelve a leer (60 %)"; fi
-check "HSPACPI descargado."
+# (0.8.30, [A] de Claude 1) /U con Windows en marcha: no se descarga
+if sed -n '/tras-tics-en-v86/,/tras-u-en-v86/p' $T/log.txt | grep -qF "No se puede descargar con Windows en marcha"; then ok "/U con Windows en marcha: no se descarga, y lo dice"; else ko "/U con Windows en marcha: no se descarga, y lo dice"; fi
+if sed -n '/sin-v86/,$p' $T/log.txt | grep -qF "HSPACPI descargado."; then ok "al salir de Windows, /U sí descarga"; else ko "HSPACPI descargado."; fi
 check "fin-de-la-prueba"
 checkn "quiere pasar a modo protegido"
 checkn "WINSIM: FALLO"

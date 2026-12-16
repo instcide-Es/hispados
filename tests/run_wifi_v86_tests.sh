@@ -36,6 +36,8 @@ send() { printf '%s\r' "$1"; sleep "${2:-1.5}"; }
   send "A:\\HISPADOS\\WINSIM B" 2
   send "WIFI REDES" 5
   send "ECHO tras-tics-en-v86" 4
+  send "HSPWIFI /U" 3
+  send "ECHO tras-u-en-v86" 1
   send "A:\\HISPADOS\\WINSIM A" 2
   send "ECHO sin-v86" 2
   send "WIFI REDES" 6
@@ -56,6 +58,9 @@ check "El Wi-Fi no funciona con Windows en marcha: salga de Windows y vuelva a p
 check "tras-tics-en-v86"
 check "sin-v86"
 if sed -n '/sin-v86/,$p' $T/log.txt | grep -qF "HispaPrueba"; then ok "al salir de Windows WIFI REDES vuelve a ir"; else ko "al salir de Windows WIFI REDES vuelve a ir"; fi
+# (0.8.30, [A] de Claude 1) /U con Windows en marcha: no se descarga (antes decía «descargado» sin parar la radio)
+if sed -n '/tras-tics-en-v86/,/tras-u-en-v86/p' $T/log.txt | grep -qF "No se puede descargar con Windows en marcha"; then ok "/U con Windows en marcha: no se descarga, y lo dice"; else ko "/U con Windows en marcha: no se descarga, y lo dice"; fi
+if sed -n '/sin-v86/,$p' $T/log.txt | grep -qF "HSPWIFI descargado."; then ok "al salir de Windows, /U sí descarga"; else ko "al salir de Windows, /U sí descarga"; fi
 check "fin-de-la-prueba"
 checkn "quiere pasar a modo protegido"
 checkn "WINSIM: FALLO"
