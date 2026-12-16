@@ -506,6 +506,12 @@ módulo Fat
         a.cluster := a.primero
         a.índice := 0
         a.ciclo_tope := 0
+        ; (0.8.30) lo que se sabe seguido (ESCUDO), otra vez a contar: un Abierto
+        ; de la pila (el de camina, el de REN...) traía «serie» y «contiguo» de
+        ; otro, y si coincidían, sector_de saltaba a primero + quiero en una
+        ; cadena que no va seguida (REN de una entrada partida entre dos
+        ; clusters tachaba en otro cluster: la vieja se quedaba, duplicada)
+        a.contiguo_serie := 0
     fin
 
     ; (0.8.30, [C] de la comprobación de la 0.8.29: DH-1 incompleto) ¿vuelve

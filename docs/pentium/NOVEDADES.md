@@ -37,11 +37,18 @@ NTFS, los archivos comprimidos de NTFS, los discos de sectores que no son de
 - **exFAT**: un archivo que dice medir más que todo el volumen ya no pisa ni
   da por libres los archivos de otros al escribir en él o al borrarlo (al
   borrarlo se quita su entrada; su sitio queda ocupado hasta que se repare el
-  disco).
+  disco). Y antes de poner a cero lo que va de lo válido a lo que mide, se
+  mira que ese sitio esté en uso en el mapa de bits.
 - **NTFS**: un nombre de 0 letras, un atributo con un largo imposible o un
   registro que dice reservar otra cosa ya no paran el núcleo ni lo cuelgan al
   escribir o cambiar de nombre: el archivo da error. Una carpeta con el
   índice desordenado ya no se lista sin fin: da error.
+- **NTFS, más**: un registro que dice reservar más de lo que mide, o la raíz
+  de un índice con un tamaño que da la vuelta, ya no hacen que crear un
+  archivo o una carpeta pare el núcleo: da error.
+- **FAT, cambiar de nombre**: un REN cuya entrada vieja quedaba partida entre
+  dos clusters de la carpeta podía, a veces, dejarla duplicada (lo que se
+  sabía «seguido» de otra carpeta se tomaba por de esta). Ya no.
 - **CD (ISO 9660)**: un registro de carpeta imposible da error en vez de
   saltarse sin decir nada lo que quedaba de ese sector; y un disco de varias
   sesiones cuyo primer descriptor solo cuenta la última se lee otra vez (la
@@ -76,9 +83,10 @@ incompletos. Ahora sí:
   memoria): piden salir antes de Windows.
 - Las imágenes BMP de cabecera nueva (V4 y V5) con máscaras de colores se
   cargan otra vez en los programas de Windows (la 0.8.29 las rechazaba).
-- Un controlador USB 3 que dice no tener puertos, una tabla ACPI vacía o una
-  miniatura de alto 0 ya no hacen dar al núcleo (o al programa) cuatro mil
-  millones de vueltas.
+- Un controlador USB 3 que dice no tener puertos, una tabla ACPI vacía, una
+  miniatura de alto 0 o un equipo sin aparatos en la lista ya no hacen dar al
+  núcleo (o al programa) cuatro mil millones de vueltas; y pedir los
+  registros de un aparato con un tamaño que da la vuelta, tampoco.
 
 **Programas de Windows**
 
