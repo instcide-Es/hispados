@@ -806,6 +806,20 @@ módulo UPrueba
         escribir("cuotas: lanzados\n")
     fin
 
+    ; (0.8.30, K-M1 de la comprobación de Claude 1) «tonos N»: lanza N
+    ; «SONIDO.BIN /TONO 330 20000» sueltos (copias a mano del servicio): antes
+    ; eran «del sistema» por lo que se lanzaba, no por quién, y se quedaban
+    ; con los 8 canales, la reserva incluida
+    función tonos(n: nat32)
+        variable k, r: nat32
+        para k desde 1 hasta n hacer
+            r := lanzar_suelto("SONIDO.BIN", "/TONO 330 20000")
+            si es_error(r) entonces escribir("tonos: no se puede lanzar el ", k, ": ", texto_error(r), "\n") fin
+            dormir(40)
+        fin
+        escribir("tonos: lanzados\n")
+    fin
+
     función número(p: puntero a byte): nat32
         variable n: nat32
         n := 0
@@ -880,6 +894,12 @@ módulo UPrueba
         fin
         si iguales(modo, "acapara") entonces
             acapara(número(dirección(quién[0])))
+            devolver 0
+        fin
+        si iguales(modo, "tonos") entonces
+            n := número(dirección(quién[0]))
+            si n = 0 entonces n := 1 fin
+            tonos(n)
             devolver 0
         fin
         si iguales(modo, "cuotas") entonces

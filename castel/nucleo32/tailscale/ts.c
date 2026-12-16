@@ -138,6 +138,15 @@ static void pon_ini(int encendido, const char *servidor, int derp)
 	h_escribe_archivo(r, t, k);
 }
 
+/* (0.8.30, U3 de Claude 1) ¿lo ha lanzado el modo administrador (o no hay
+ * usuarios)? Conectar deja Tailscale encendido para los arranques: antes lo
+ * hacía cualquier programa de la sesión de un administrador */
+static int sin_admin;
+static int lo_lanza_admin(void)
+{
+	return sc(SC_USUARIOS, 0, 0, 0) == 0 || sc(SC_USUARIOS, 9, 0, 0) == 1;
+}
+
 static int encendido(void)
 {
 	char t[600], v[16];
@@ -1293,7 +1302,10 @@ static void pinta_ventana(u32 v)
 	} else {
 		h_rectangulo(v, 16, y + 3, 10, 10, 0x9AA8B8);
 		h_texto_fondo(v, 32, y, "Desconectado", 12, TINTA, FONDO);
-		texto_437(v, 32, y + 20, ts_servidor, SUAVE, FONDO, 60);
+		if (sin_admin)
+			texto_437(v, 32, y + 20, "Conectar: solo en el modo administrador", 0xC0504D, FONDO, 60);
+		else
+			texto_437(v, 32, y + 20, ts_servidor, SUAVE, FONDO, 60);
 		boton(v, V_ANCHO - 150, y, 134, "Conectar", 2, 0x3FA24C);
 	}
 	y = 136;
@@ -1365,6 +1377,8 @@ static int ventana_ts(void)
 					if ((int)e.a >= b->x && (int)e.a < b->x + b->an && (int)e.b >= b->y && (int)e.b < b->y + b->al) {
 						if (b->accion == 1)
 							pon_ini(0, ts_servidor, derp_ini());
+						else if (b->accion == 2 && !lo_lanza_admin())
+							sin_admin = 1;
 						else if (b->accion == 2) {
 							char r[40];
 							u32 t;
@@ -1425,6 +1439,10 @@ int principal(void)
 		const char *u = a + 9;
 		u32 t;
 		int i;
+		if (!lo_lanza_admin()) {
+			h_escribe("Eso solo lo puede hacer un administrador, en el modo administrador.\n");
+			return 1;
+		}
 		while (*u == ' ')
 			u++;
 		if (*u)

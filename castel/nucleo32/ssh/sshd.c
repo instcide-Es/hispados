@@ -337,7 +337,11 @@ int con_usuarios(void)
 
 int soy_administrador(void)
 {
-	return !con_usuarios() || sc(SC_USUARIOS, 3, 0, 0) == 1;
+	/* (0.8.30, U3 de Claude 1) no basta con ser de un administrador (la 200,
+	 * 3: cualquier programa de su sesión lanzaba «SSHD /ENCENDER» y quedaba
+	 * encendido para los arranques): ha de lanzarlo el modo administrador
+	 * (la 200, 9; SSHD pierde el modo al cargarse, como servicio que es) */
+	return !con_usuarios() || sc(SC_USUARIOS, 9, 0, 0) == 1;
 }
 
 /* el nombre que llega por SSH (UTF-8), a la página 437 (la de los nombres) */

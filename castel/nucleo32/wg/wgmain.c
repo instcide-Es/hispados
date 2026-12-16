@@ -411,6 +411,13 @@ int principal(void)
 		char t[300], arg[200];
 		u32 tarea;
 		const char *f = a + 9;
+		/* (0.8.30, U3 de Claude 1) solo si lo lanza el modo administrador (o
+		 * sin usuarios): antes, cualquier programa montaba el túnel con el
+		 * archivo que dijera (y el núcleo ya no deja el /SERVICIO de después) */
+		if (sc(SC_USUARIOS, 0, 0, 0) != 0 && sc(SC_USUARIOS, 9, 0, 0) != 1) {
+			h_escribe("Eso solo lo puede hacer un administrador, en el modo administrador.\n");
+			return 1;
+		}
 		while (*f == ' ')
 			f++;
 		if (*f)

@@ -7,7 +7,7 @@
 #
 #   1. (K-M2, U3) SELLO.BIN, un programa cualquiera (C:\OTRA, sin modo
 #      administrador), lanza \HISPA\RED.BIN antes que el núcleo y \HISPA\WG.BIN
-#      /SERVICIO con un archivo suyo (D:\WG0.CNF: todo por el túnel). Antes:
+#      /SERVICIO (y, desde la 0.8.30, /ENCENDER) con un archivo suyo (D:\WG0.CNF: todo por el túnel). Antes:
 #      esa copia de RED.BIN se apuntaba como el servicio (IOPL 3) y WG montaba
 #      el túnel. Ahora: RED.BIN no se apunta (acaba con 1), WG /SERVICIO no se
 #      lanza (acceso denegado) y el de verdad (IPCONFIG) arranca; y con el modo
@@ -62,6 +62,10 @@ módulo USello
             c := acabada(t)
             si c = SIGUE entonces escribir("sello: el RED.BIN que he lanzado sigue en marcha (es el servicio de red)\n") sino escribir("sello: el RED.BIN que he lanzado acaba con ", c, "\n") fin
             dice("lanzar \\HISPA\\WG.BIN /SERVICIO D:\\WG0.CNF", lanzar_suelto("\\HISPA\\WG.BIN", "/SERVICIO D:\\WG0.CNF"))
+            ; (0.8.30, U3 de Claude 1) y por el otro camino: «WG /ENCENDER archivo»
+            ; (WG.BIN escribía WG.INI y se lanzaba a sí mismo con /SERVICIO)
+            t := lanzar("\\HISPA\\WG.BIN", "/ENCENDER D:\\WG0.CNF")
+            si es_error(t) entonces dice("lanzar \\HISPA\\WG.BIN /ENCENDER D:\\WG0.CNF", t) sino esperar(t) fin
             dormir(400)
         fin
         si iguales(args, "lee") entonces
@@ -127,7 +131,9 @@ mira "(K-M2) un programa cualquiera que lanza \\HISPA\\RED.BIN antes que el núc
   "^sello: el RED.BIN que he lanzado acaba con 1$"
 mira "(U3) ni «\\HISPA\\WG.BIN /SERVICIO D:\\WG0.CNF» (el túnel de su archivo, con todo el tráfico): acceso denegado, y el núcleo lo apunta (antes se lanzaba con su sello de servicio y montaba el túnel)" \
   "^sello: lanzar .*WG0.CNF: no (acceso denegado" "permisos: acceso denegado a poner en marcha el servicio .*WG.BIN /SERVICIO D:.WG0.CNF (lo pide SELLO.BIN)"
-if ! grep -q "^wg: Hispa-Pentium: WireGuard en marcha (10.66.0.2" <(sed -n '1,/^C:.>ipconfig/p' $S); then ok "(U3) y no hay túnel: WG no ha llegado a ponerlo"
+mira "(0.8.30, U3 de Claude 1) ni «\\HISPA\\WG.BIN /ENCENDER D:\\WG0.CNF» lanzado por un programa cualquiera: WG se niega (antes escribía WG.INI y se lanzaba a sí mismo con /SERVICIO: el túnel)" \
+  "^Eso solo lo puede hacer un administrador, en el modo administrador.$"
+if ! grep -q "WireGuard en marcha" <(sed -n '1,/^C:.>ipconfig/p' $S); then ok "(U3) y no hay túnel: WG no ha llegado a ponerlo (ni por /SERVICIO ni por /ENCENDER)"
 else ko "(U3) WG.BIN lanzado por un programa cualquiera ha montado el túnel"; fi
 mira "el servicio de red de verdad arranca después (lo pone el núcleo: IPCONFIG)" "^red: Hispa-Pentium 0.8: el servicio de red (RED.BIN)$" "^  Dirección IP  . . . . : 10.0.2.15$"
 mira "(cambio (3), S3, X1, L1) con la unidad de trabajo en la memoria, un programa cargado del sistema (C:\\OTRA\\SELLO.BIN) lee \\HISPA\\PANEL.INI y \\MENU del sistema y lanza el QUIEN.BIN del sistema (antes, los de la memoria)" \

@@ -6382,6 +6382,17 @@ mira "(K-M1) los canales de sonido con cuota: 3 por programa y los 2 últimos de
 [ "$(grep -c '^acapara: 3 canales de sonido' $S)" = 2 ] || ko "(K-M1) no son dos con 3 canales: $(grep '^acapara: [0-9]* canales' $S | tr '\n' '|')"
 python3 -I $AQUI/nucleo32/sonido/oye.py $Y/cuotas.wav > $Y/cuotas.oye 2>&1
 cumple $Y/cuotas.oye 0 'hz >= 420 && hz <= 460 && dura >= 1300 && dura <= 1700' "(K-M1) con los tres acaparando, ORDENES (del sistema) suena: «SONIDO /TONO 440 1500», 440 Hz 1,5 s"
+# (0.8.30, K-M1 de la comprobación de la 0.8.29) la reserva va por QUIÉN lanza: PRUEBA.BIN
+# (un programa cualquiera) lanza 8 «SONIDO.BIN /TONO»: los 6 primeros cogen canal y los
+# 2 últimos no (la reserva); ORDENES (del sistema) sigue sonando. Antes, las 8 copias del
+# servicio eran «del sistema» y ORDENES decía «No hay tarjeta de sonido»
+MODULOS=$Y/ORDENES.BIN,$Y/PRUEBA.BIN,$SIS ARRANQUE=ordenes QEMU_MAS="-device AC97" \
+  $AQUI/nucleo32/probar.sh $Y/SEMILLA.BIN "sonido" ":pausa 2" "prueba tonos 8" ":hasta 60 1 tonos: lanzados" ":pausa 2" "sonido /tono 440 1500" ":pausa 3" > $Y/tonos.sal 2>&1
+tr -d '\r' < $Y/tonos.sal > $Y/tonos.txt
+S=$Y/tonos.txt
+if [ "$(grep -c '^No hay tarjeta de sonido.$' $S)" = 2 ] && grep -q '^sonido: SONIDO.BIN (la tarea [0-9]*) ha llegado a su cuota de canales de sonido$' $S && grep -q '^tonos: lanzados$' $S; then
+  ok "(K-M1, 0.8.30) 8 «SONIDO /TONO» lanzados por un programa cualquiera: 6 suenan y los 2 últimos no (la reserva no es suya); el de ORDENES, sí"
+else ko "(K-M1, 0.8.30) los tonos de un programa cualquiera: $(grep -c '^No hay tarjeta de sonido.$' $S) sin canal (se esperaban 2); $(grep -m1 'cuota de canales' $S)"; fi
 # 2. el escritorio (HD Audio): el sonido de inicio, el altavoz de la bandeja (la
 # rueda, dos pasos arriba: 80 % -> 90 %, con su «clic» cada vez; un clic: la
 # ventanita del volumen), Configuración > Sonido y sus botones de probar, y apagar

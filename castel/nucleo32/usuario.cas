@@ -123,7 +123,9 @@
 ;       EDX -> 1, o 0 si no hay tantos; 2, el número del usuario de la tarea
 ;       (0: el sistema); 3, ¿es administrador? -> 1 o 0; 4, su carpeta
 ;       («\USUARIOS\CARLOS») a ECX (caben EDX) -> su largo (0: no tiene);
-;       5, el que ha entrado en la pantalla (0: nadie)
+;       5, el que ha entrado en la pantalla (0: nadie); 8, ¿en el modo
+;       administrador? -> 1 o 0; 9 (0.8.30), ¿la lanzó el modo administrador
+;       (o el núcleo), y es de un administrador? -> 1 o 0 (WG, SSHD, TAILSCAL)
 ;  201  (solo USUARIOS.BIN, Configuración › Usuarios) crear, quitar y
 ;       cambiar usuarios y contraseñas: EBX, un Pedido_usuario. Los demás,
 ;       solo un administrador; la contraseña propia, cada uno (con la de antes)
@@ -2418,6 +2420,13 @@ módulo Usuario
                 ; del usuario (\USUARIOS\<él>\PROGRAMAS). La visita, nunca
                 si actual.visita = 0 y admin_elevado(actual) entonces devolver 1 fin
                 devolver 0
+            caso 9:
+                ; (0.8.30, U3) ¿la lanzó el modo administrador (o el núcleo) y es
+                ; de un administrador? 1 o 0. Para WG, SSHD y TAILSCAL, que
+                ; pierden el modo al cargarse (son servicios): solo entonces
+                ; cambian si se encienden (lo que queda para el próximo arranque)
+                si actual.visita = 0 y actual.por_admin y persona_admin(actual) entonces devolver 1 fin
+                devolver 0
         fin
         devolver NO_VALE
     fin
@@ -4174,6 +4183,8 @@ módulo Usuario
             si sello = SELLO_DESCARGA y (actual = nulo o actual.sello <> SELLO_PAQUETES) entonces t.sello := SELLO_NINGUNO fin
             t.servicio := servicio
             t.admin := actual <> nulo y actual.usuario y actual.admin
+            ; (0.8.30, U3) ¿la lanza el modo administrador? (antes de quitarle el modo)
+            t.por_admin := actual = nulo o no actual.usuario o (actual.visita = 0 y (admin_elevado(actual) o (actual.por_admin y de_a_mano(actual.sello))))
             ; (0.8.15, Fable M3) un servicio (RED, TLS, SONIDO...) no hereda el
             ; modo administrador de quien lo despierta: lo suyo lo da su sello
             ; ((0.8.29) tampoco la copia que no es el servicio: sello_de_servicio)
@@ -4244,6 +4255,7 @@ módulo Usuario
                 t.sello := SELLO_NINGUNO
                 t.servicio := falso
                 t.admin := falso
+                t.por_admin := falso
                 t.remota := cierto
             fin
             ; (AUDITORÍA FABLE A3) quien lo lanza se está acabando («Echar» a la
@@ -4261,7 +4273,16 @@ módulo Usuario
             ; \HISPA del sistema o de la unidad en memoria): «SONIDO /TONO»
             ; desde ORDENES ya no es «servicio» (lo lanza un programa), pero es
             ; del sistema y le toca la reserva de los canales
-            t.sistema := t.visita = 0 y (t.servicio o sello_de_servicio(t.sello) o t.sello = SELLO_PAQUETES o t.sello = SELLO_INSTALAR o t.sello = SELLO_ASISTE o t.sello = SELLO_ACTUALIZ o t.sello = SELLO_DESCARGA o (del_sitio y (iguales_sin_caja(nombre, "ORDENES.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN"))))
+            ; (0.8.30, K-M1 de la comprobación de Claude 1) la copia a mano de un
+            ; servicio y los intérpretes, solo si los lanza algo del sistema (el
+            ; núcleo, el escritorio, un servicio, ORDENES del sistema, el modo
+            ; administrador): un programa cualquiera que lanzaba 8 veces
+            ; \SONIDO.BIN /TONO se quedaba con los 8 canales, la reserva
+            ; incluida (y lo mismo con ORDENES y CONSOLA y las tareas). Los de
+            ; instalar (PAQUETES, INSTALAR, el asistente, ACTUALIZ, DESCARGA de
+            ; PAQUETES) siguen siéndolo siempre: con la cuota llena tienen que
+            ; poder acabar lo que hacen
+            t.sistema := t.visita = 0 y (t.servicio o t.sello = SELLO_PAQUETES o t.sello = SELLO_INSTALAR o t.sello = SELLO_ASISTE o t.sello = SELLO_ACTUALIZ o t.sello = SELLO_DESCARGA o (de_sistema(actual) y (sello_de_servicio(t.sello) o (del_sitio y (iguales_sin_caja(nombre, "ORDENES.BIN") o iguales_sin_caja(nombre, "CONSOLA.BIN"))))))
             si teb <> 0 entonces t.fs := TEB_WIN32 fin   ; (0.8.29, K-M4) el FS de un programa de Windows: su TEB
         fin
         reponer(b)
@@ -4411,9 +4432,18 @@ módulo Usuario
         si actual = nulo o no actual.usuario entonces devolver falso fin
         si actual.visita <> 0 o actual.visita_hijo o actual.uid_hijo <> 0 entonces devolver falso fin
         si actual.servicio entonces devolver cierto fin
-        si sello <> SELLO_WG y sello <> SELLO_TAILSCAL y sello <> SELLO_SSHD entonces devolver falso fin
+        si no de_a_mano(sello) entonces devolver falso fin
         si actual.admin y admin_elevado(actual) entonces devolver cierto fin
-        devolver actual.sello = sello y persona_admin(actual)
+        ; (0.8.30, U3 de Claude 1) su propio programa, solo si a ESE lo lanzó el
+        ; modo administrador: «WG /ENCENDER archivo» desde un programa
+        ; cualquiera de la sesión de un administrador montaba el túnel (WG.BIN
+        ; se lanzaba a sí mismo con /SERVICIO); igual SSHD y TAILSCAL
+        devolver actual.sello = sello y persona_admin(actual) y actual.por_admin
+    fin
+
+    ; (0.8.30, U3) los servicios que se encienden a mano
+    función de_a_mano(sello: nat32): bool
+        devolver sello = SELLO_WG o sello = SELLO_TAILSCAL o sello = SELLO_SSHD
     fin
 
     ; lo mismo, con la TEB del hilo principal (teb <> 0: WIN32.BIN, que la

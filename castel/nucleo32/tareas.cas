@@ -124,6 +124,13 @@ módulo Tareas
         ; tiene (no escribe en el sistema) ni lo pasa a nada más. No se hereda
         eleva_programas: bool
         eleva_tics: nat32
+        ; (0.8.30, U3 de Claude 1) la lanzó el modo administrador (o el núcleo):
+        ; lo de quien la lanza, ANTES de quitárselo (a WG, TAILSCAL y SSHD se
+        ; les quita, porque son servicios). Solo con esto puede uno de ellos
+        ; ponerse en marcha como servicio a mano (servicio_a_mano) o cambiar
+        ; si se enciende (la 200, 9). Pasa de uno de esos tres a lo que lanza
+        ; (TAILSCALE /CONECTAR lanza SSHD /ENCENDER)
+        por_admin: bool
         ; (TERMO 1.2.1) de fondo: solo corre cuando no hay ninguna otra lista
         ; (la carga del Termómetro, TERMO.BIN /CARGA: con la de la 1.2, en
         ; un turno de 10 ms cada vez que otra tarea esperaba, el Termómetro,

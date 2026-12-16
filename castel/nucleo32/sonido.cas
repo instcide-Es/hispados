@@ -344,7 +344,11 @@ módulo Sonido
         reponer(bi)
         p := reservar(COLA)
         si p = nulo entonces
-            k.dueño := 0
+            ; ((0.8.30, pega de Claude 1) solo si sigue siendo suyo: entre medias
+            ; puede haberlo soltado suelta_canal y cogido otro)
+            bi := sin_interrupciones()
+            si k.dueño = actual.id y k.cola = nulo entonces k.dueño := 0 fin
+            reponer(bi)
             devolver SIN_MEMORIA
         fin
         k.hz := hz
