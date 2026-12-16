@@ -490,12 +490,12 @@ API(void) ExitThread(u32 c)
 	Hilo *h = hilo_actual();
 	if (!k_hilos) {
 		if (!hilo_n)
-			w32_salir(c);
+			w32_salir_por("ExitThread del hilo principal", c, (u32)__builtin_frame_address(0));
 		hilo_codigo = c;
 		__builtin_longjmp(hilo_vuelta, 1);
 	}
 	if (!h || h == &principal_h)
-		w32_salir(c);           /* el principal: se acaba el proceso */
+		w32_salir_por("ExitThread del hilo principal", c, (u32)__builtin_frame_address(0));   /* el principal: se acaba el proceso */
 	hilo_acaba(c);
 }
 API(u32) ResumeThread(HANDLE hd)

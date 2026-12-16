@@ -69,13 +69,90 @@ void prepara_carpeta_usuario(void)
 	}
 }
 
+/* (0.8.30, HL) de la 1252 a UTF-8: WIN32.LOG va en UTF-8 con BOM, para que
+ * se lea igual en Hispa (el Bloc lo reconoce), en Windows y en Linux. Antes
+ * iba en la 437 de Hispa: copiado a un Windows, la «á» (A0h en la 437) salía
+ * como un espacio duro, y «no está» se leía «no est » */
+u16 a_uni(u8 c);                        /* kernel32.c */
+static u32 a_utf8(char *d, const char *s, u32 cabe)
+{
+	u32 o = 0;
+	for (; *s; s++) {
+		u16 w = a_uni((u8)*s);
+		if (w < 0x80) {
+			if (o + 2 > cabe)
+				break;
+			d[o++] = (char)w;
+		} else if (w < 0x800) {
+			if (o + 3 > cabe)
+				break;
+			d[o++] = (char)(0xC0 | w >> 6);
+			d[o++] = (char)(0x80 | (w & 0x3F));
+		} else {
+			if (o + 4 > cabe)
+				break;
+			d[o++] = (char)(0xE0 | w >> 12);
+			d[o++] = (char)(0x80 | ((w >> 6) & 0x3F));
+			d[o++] = (char)(0x80 | (w & 0x3F));
+		}
+	}
+	d[o] = 0;
+	return o;
+}
+
+/* (0.8.30, HL) la primera vez de cada programa: si el registro es de antes
+ * (en la 437, sin BOM) o ha crecido demasiado, se aparta como WIN32.ANT y se
+ * empieza otro. Da el archivo abierto, al final, o un error */
+#define LOG_MAX (512u * 1024)
+static u32 abre_log(void)
+{
+	static int mirado;
+	static const char bom[3] = { (char)0xEF, (char)0xBB, (char)0xBF };
+	char r4[160];
+	u32 m;
+	a437(r4, ruta_log, sizeof r4);
+	m = sys_abrir(r4, 1);
+	if (!ES_ERROR(m) && !mirado) {
+		char b[3] = { 0, 0, 0 };
+		u32 l = sys_largo(m);
+		mirado = 1;
+		sys_mover(m, 0, 0);
+		if (l > LOG_MAX || (l && (sys_leer(m, b, 3) != 3 || memcmp(b, bom, 3)))) {
+			char a4[160];
+			u32 k;
+			sys_cerrar(m);
+			copia_n(a4, r4, sizeof a4);
+			k = strlen(a4);
+			if (k > 4 && !strcmp(a4 + k - 4, ".LOG")) {
+				strcpy(a4 + k - 4, ".ANT");
+				sys_borrar(a4);
+				sys_renombrar(r4, a4);
+			}
+			m = sys_abrir(r4, 2);
+			if (ES_ERROR(m))
+				return m;
+			sys_escribir_archivo(m, bom, 3);
+			return m;
+		}
+	}
+	if (ES_ERROR(m)) {
+		m = sys_abrir(r4, 2);
+		mirado = 1;
+		if (!ES_ERROR(m))
+			sys_escribir_archivo(m, bom, 3);
+		return m;
+	}
+	sys_mover(m, 0, 2);
+	return m;
+}
+
 /* añade una línea al registro (con la fecha, la hora y el programa) */
 void diag_apunta(const char *f, ...)
 {
-	char b[400], l[480], r4[160];
+	char b[400], l[480], u[960];
 	va_list va;
 	HORA_W h;
-	u32 m;
+	u32 m, n;
 	const char *prog = mod_exe ? mod_exe->nombre : "WIN32";
 	va_start(va, f);
 	formato_win(b, sizeof b, f, va);
@@ -85,23 +162,67 @@ void diag_apunta(const char *f, ...)
 		return;
 	GetLocalTime(&h);
 	fmt(l, sizeof l, "%02u/%02u/%04u %02u:%02u:%02u %s: %s\r\n", h.di, h.me, h.an, h.ho, h.mi, h.se, prog, b);
-	a437(r4, ruta_log, sizeof r4);
-	m = sys_abrir(r4, 1);
-	if (ES_ERROR(m))
-		m = sys_abrir(r4, 2);
+	m = abre_log();
 	if (ES_ERROR(m))
 		return;
-	sys_mover(m, 0, 2);
-	{
-		char l4[480];
-		a437(l4, l, sizeof l4);
-		/* (a437 cambia «/» por «\»: la fecha, tal cual) */
-		memcpy(l4, l, 10);
-		sys_escribir_archivo(m, l4, strlen(l4));
-	}
+	n = a_utf8(u, l, sizeof u);
+	sys_escribir_archivo(m, u, n);
 	sys_cerrar(m);
 	if (!log_listo)
 		log_listo = 1;
+}
+
+/* (0.8.30, HL) quién ha llamado: las direcciones de vuelta de la pila (desde
+ * «esp» hacia arriba, hasta 8 K) que caen en el código de un .EXE o una DLL
+ * de fuera justo detrás de una instrucción «call»: «MSVCRT.DLL+0x1a2b <
+ * HL.EXE+0x3c4d». Es una pista (sin marcos de pila no se puede saber de
+ * cierto), pero dice de qué módulo viene un ExitProcess */
+static inline u32 teb_lee4(void) { u32 v; __asm__ volatile("movl %%fs:4, %0" : "=r"(v)); return v; }
+void diag_pila(u32 esp, char *d, u32 cabe)
+{
+	u32 tope = teb_lee4(), p, n = 0, ultima = 0;
+	d[0] = 0;
+	if (!tope || tope < esp || esp & 3)
+		return;
+	if (tope - esp > 0x2000)
+		tope = esp + 0x2000;
+	for (p = esp; p + 4 <= tope && n < 5; p += 4) {
+		u32 v = *(u32 *)p;
+		Modulo *m;
+		if (v == ultima)
+			continue;               /* (la misma, otra vez: un resto en la pila) */
+		for (m = modulos; m; m = m->sig) {
+			const u8 *c;
+			char t[48];
+			if (m->propias || v < m->base + 0x1000 || v >= m->base + m->tam)
+				continue;
+			if (!v_hay((v - 6) & ~0xFFFu, 1) || !v_hay((v - 1) & ~0xFFFu, 1))
+				break;
+			c = (const u8 *)v;
+			if (c[-5] != 0xE8 && !(c[-6] == 0xFF && (c[-5] & 0x38) == 0x10) && !(c[-2] == 0xFF && (c[-1] & 0x38) == 0x10)
+			    && !(c[-3] == 0xFF && (c[-2] & 0x38) == 0x10))
+				break;
+			fmt(t, sizeof t, "%s%s+0x%x", n ? " < " : "", m->nombre, v - m->base);
+			if (strlen(d) + strlen(t) + 1 < cabe)
+				strcat(d, t);
+			n++;
+			ultima = v;
+			break;
+		}
+	}
+}
+
+/* (0.8.30, HL) cómo acaba el programa: una línea, siempre (w32_salir) */
+void diag_fin(const char *por, u32 c, u32 esp)
+{
+	char p[200], x[16];
+	p[0] = 0;
+	if (esp)
+		diag_pila(esp, p, sizeof p);
+	x[0] = 0;
+	if (c >= 0x80000000u)
+		fmt(x, sizeof x, " (0x%08x)", c);
+	diag_apunta("ACABA%s%s con el código %u%s%s%s", por ? ": " : "", por ? por : "", c, x, p[0] ? "; llamada desde " : "", p);
 }
 
 const char *diag_ruta_log(void) { return ruta_log[0] ? ruta_log : "el puerto serie"; }

@@ -5672,6 +5672,7 @@ O=("cd \\JUEGOS" "FALTA" ":pausa 3" "SINDLL" ":pausa 3" "WIN32 COMPRUEBA FALTA.E
    "WIN32 COMPRUEBA JUEGO.EXE /MAQUINA" ":pausa 4" "JUEGO" ":pausa 5"
    "cd \\JUEGOS" "HLAK32" ":pausa 30" "HLASHL" ":pausa 8" "WIN32 COMPRUEBA C:\\JUEGOS\\HLANTO" ":pausa 6"
    "INSK32" ":pausa 12" "INSK32 /XP" ":pausa 4" "INOLE" ":pausa 10"
+   "HLFIN" ":pausa 10" "HLFIN /SALE" ":pausa 3" "HLFIN /TERMINA" ":pausa 3" "HLFIN /HILO" ":pausa 3" "HLFIN /FILTRO" ":pausa 3" "HLFIN /RAPIDO" ":pausa 3"
    "cd \\PRUEBAS" "K32PRUE" ":pausa 5" "HOLAC" ":pausa 2")
 ESCRIBE=1 DISCO=$J/c.img ARRANQUE=ordenes MODULOS= MEMORIA=128 $AQUI/nucleo32/probar.sh $J/SEMILLA.BIN "${O[@]}" > $J/consola.sal 2>&1
 tr -d '\r' < $J/consola.sal | grep -v '^\[w32\]' > $J/consola.txt
@@ -5686,9 +5687,37 @@ mira "y de una carpeta entera (sus .EXE y sus .DLL, también los de dentro): HIL
 if [ "$(sed -n '/COMPRUEBA C:.JUEGOS/,/^En total/p' $S | grep -c '^  falta ')" = 2 ]; then ok "en C:\\JUEGOS, solo faltan las dos de FALTA.EXE (y la DLL de SINDLL)"; else ko "WIN32 COMPRUEBA C:\\JUEGOS: $(sed -n '/COMPRUEBA C:.JUEGOS/,/^En total/p' $S | grep '^  falta ' | head -5 | tr '\n' ' ')"; fi
 if mtype -i $J/c.img ::USUARIOS/USUARIO/WIN32.LOG > $J/win32.log 2>/dev/null && LC_ALL=C grep -q "FALTA.EXE: LLAMA A UNA QUE FALTA: KERNEL32.DLL!FuncionQueNoHay" $J/win32.log \
    && LC_ALL=C grep -q "FALTA.EXE: GetProcAddress(KERNEL32.DLL, OtraQueNoHay)" $J/win32.log && LC_ALL=C grep -q "no se encuentra NOHAY.DLL, que necesita SINDLL.EXE" $J/win32.log \
-   && LC_ALL=C grep -q "EXCEPCI.N SIN MANEJADOR: 0xc0000005" $J/win32.log; then
+   && LC_ALL=C grep -q "EXCEPCI.\{1,2\}N SIN MANEJADOR: 0xc0000005" $J/win32.log; then
   ok "\\USUARIOS\\USUARIO\\WIN32.LOG apunta, con la fecha y el programa, lo que falta, lo que falló y las excepciones sin manejador"
 else ko "WIN32.LOG no tiene lo que debe: $(head -c 300 $J/win32.log 2>/dev/null)"; fi
+# (0.8.30, HL) lo que pedía el Half-Life de Steam de 2023 (el thread pool y
+# AreFileApisANSI, por GetProcAddress) y cómo acaba un programa, en WIN32.LOG
+mira "(HL 2023) el thread pool de Vista: los trabajos (en otro hilo, esperar, cancelar los que no han empezado, SetEventWhenCallbackReturns), los temporizadores (una vez, periódico y parado, a una hora) y TrySubmitThreadpoolCallback" \
+  "^gpa_threadpool: si si si$" "^tp_trabajo: 5 en otro hilo$" "^tp_otra_vez: 6$" "^tp_cancelar: algunos y ninguno despues$" "^tp_evento_al_volver: 0$" \
+  "^tp_reloj_puesto_antes: 0$" "^tp_reloj_una_vez: 0 1$" "^tp_reloj_puesto_despues: 0$" "^tp_reloj_periodico: varias y parado$" "^tp_reloj_hora: 0$" "^tp_suelta: 1 0 99$"
+mira "(HL 2023) AreFileApisANSI y SetFileApisToOEM/ANSI; ShellExecute de steam:// (no hay programa: 31), CreateProcess de un .EXE que no hay, LoadLibrary y GetProcAddress que fallan, MessageBox sin escritorio" \
+  "^fileapis: 1 0 1$" "^shellexecute_steam: 31$" "^createprocess_steam: 0$" "^loadlibrary_sdl: nulo$" "^getprocaddress_nohay: nulo$" "^Half-Life: No se encuentra Steam.$" "^FIN HLFIN$" \
+  "(HLFIN.EXE ha acabado con el código 7)" "(HLFIN.EXE ha acabado con el código 41)" "(HLFIN.EXE ha acabado con el código 42)" "(HLFIN.EXE ha acabado con el código 43)" \
+  "(HLFIN.EXE ha acabado con el código 3221225477)" "(HLFIN.EXE ha acabado con el código 3221226505)"
+if grep -q "MAL" <(sed -n '/^gpa_threadpool/,/^FIN HLFIN/p' $S; grep "^hlfin\|MAL: " $S); then ko "(HL 2023) HLFIN dice MAL: $(grep 'MAL' $S | head -3 | tr '\n' ' ')"; else ok "(HL 2023) HLFIN: nada MAL (ni el filtro llamado con __fastfail, ni un programa que sigue tras acabar)"; fi
+L=$J/win32.log
+if [ "$(head -c 3 $L | od -An -tx1 | tr -d ' ')" = efbbbf ] && LC_ALL=C grep -aq "GetProcAddress(KERNEL32.DLL, NoHayEnHispa): no est$(printf '\xc3\xa1') (el programa sigue)" $L; then
+  ok "(0.8.30) WIN32.LOG va en UTF-8 con BOM: «no está» se lee bien también en Windows (antes, en la 437: «no est »)"
+else ko "(0.8.30) WIN32.LOG no va en UTF-8 con BOM: $(head -c 3 $L | od -An -tx1) $(LC_ALL=C grep -a NoHayEnHispa $L | od -c | head -3 | tr '\n' ' ')"; fi
+hlfin_log() { LC_ALL=C grep -aq "$1" $L && return 0; ko "(HL 2023) WIN32.LOG no dice «$1»: $(LC_ALL=C grep -a 'HLFIN' $L | tail -n 14 | tr '\r\n' '  ')"; return 1; }
+if hlfin_log "WIN32: ARRANCA: C:.JUEGOS.HLFIN.EXE$(printf '\r')" && hlfin_log "HLFIN.EXE: ShellExecute(open, steam://run/70): no hay programa para eso (31)" \
+   && hlfin_log "HLFIN.EXE: CreateProcess: C:.JUEGOS.STEAMNOHAY.EXE -applaunch 70: no se ha podido lanzar (error 2)" && hlfin_log "HLFIN.EXE: LoadLibrary(NOHAYSDL.DLL): no se encuentra" \
+   && hlfin_log "HLFIN.EXE: MessageBox .Half-Life.: No se encuentra Steam. Vuelva a intentarlo." \
+   && hlfin_log "HLFIN.EXE: ACABA: ExitProcess con el c.\{1,2\}digo 7; llamada desde MSVCRT.DLL+0x[0-9a-f]* < HLFIN.EXE+0x" \
+   && hlfin_log "HLFIN.EXE: ACABA: ExitProcess con el c.\{1,2\}digo 41; llamada desde HLFIN.EXE+0x" \
+   && hlfin_log "HLFIN.EXE: ACABA: TerminateProcess (el suyo) con el c.\{1,2\}digo 42; llamada desde HLFIN.EXE+0x" \
+   && hlfin_log "HLFIN.EXE: ACABA: ExitThread del hilo principal con el c.\{1,2\}digo 43; llamada desde HLFIN.EXE+0x" \
+   && hlfin_log "HLFIN.EXE: EXCEPCI.\{1,2\}N 0xc0000005 en HLFIN.EXE+0x[0-9a-f]*; direcci.\{1,2\}n 0x0, sin manejador: al filtro del programa (SetUnhandledExceptionFilter, en HLFIN.EXE+0x" \
+   && hlfin_log "HLFIN.EXE: ACABA: su filtro de excepciones lo ha decidido (EXCEPTION_EXECUTE_HANDLER) con el c.\{1,2\}digo 3221225477 (0xc0000005)" \
+   && hlfin_log "HLFIN.EXE: __fastfail(7) en HLFIN.EXE+0x[0-9a-f]*: abort() o std::terminate (FAST_FAIL_FATAL_APP_EXIT); se acaba sin manejadores" \
+   && hlfin_log "HLFIN.EXE: ACABA: __fastfail con el c.\{1,2\}digo 3221226505 (0xc0000409)"; then
+  ok "(HL 2023) WIN32.LOG dice cómo acaba cada programa (ExitProcess, TerminateProcess, ExitThread del principal, el filtro de excepciones, __fastfail; con desde dónde), lo que lanza (ShellExecute, CreateProcess), la DLL que no carga y el MessageBox"
+fi
 mira "hilos de verdad: cuatro que suman a la vez (Interlocked y CRITICAL_SECTION), esperar a todos, sus códigos y números, TLS de cada uno" \
   "^esperar_a_todos: 0$" "^interlocked: 80000$" "^critical_section: 80000$" "^codigos: 46$" "^ids_distintos: si$" "^tls_principal: 7$"
 mira "un hilo que no llama a nada corre a la vez que el principal (con el de HW32, que corre los hilos enteros, se quedaría colgado)" "^sin_fin_sigue: si$" "^sin_fin_acaba: 0 5$"

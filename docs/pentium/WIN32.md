@@ -225,6 +225,60 @@ dice, por cada archivo, sus DLL y sus funciones, cuáles faltan
 (`falta WINMM.DLL!mixerOpen`, `FALTA LA DLL A3D.DLL`) y el total; las DLL de
 fuera que piden (de su carpeta o de `\WIN32`) se miran también.
 
+**Cómo acaba cada programa (0.8.30, rama `pentium-hl`).** *16/12/2026: el
+Half-Life de Steam (2023, instalado del «repack») arrancaba y a los pocos
+segundos desaparecía; `WIN32.LOG` solo decía que no estaban
+`CreateThreadpoolWork`, `SubmitThreadpoolWork`, `CloseThreadpoolWork` y
+`AreFileApisANSI`, y nada de cómo había acabado.* Ahora `WIN32.LOG` lleva,
+una línea por cosa:
+
+- `ARRANCA: <línea de órdenes>` cada vez que arranca un programa de Windows.
+- `ACABA: <cómo> con el código N; llamada desde A < B < C`, siempre:
+  `ExitProcess`, `TerminateProcess (el suyo)`, `ExitThread del hilo
+  principal`, `su entrada ha vuelto`, `FatalAppExit`, `excepción sin
+  manejador`, `su filtro de excepciones lo ha decidido`, `__fastfail`, `ha
+  llamado a una función que falta`... Con «llamada desde», las direcciones de
+  vuelta de la pila de quien lo pidió (`MSVCRT.DLL+0x1a2b < HL.EXE+0x3c4d`):
+  una pista de qué módulo ha decidido acabar. También `ACABA` cuando no se
+  llega a cargar (Escudo, una DLL, la memoria de la pila).
+- `EXCEPCIÓN 0x... en X, sin manejador: al filtro del programa (...)` antes
+  de llamar al filtro de `SetUnhandledExceptionFilter` (el de informes de
+  fallos de un juego, el de su biblioteca de C): antes, si el filtro decía
+  «acaba», no quedaba nada apuntado. Y `UnhandledExceptionFilter: el
+  programa informa de un fallo` (abort() de Visual C++ la llama).
+- `__fastfail(N) en X`: la `int 29h` de Visual C++ 2012 en adelante (abort(),
+  `std::terminate`, la pila estropeada) acaba en el acto, sin manejadores ni
+  filtro, con `STATUS_STACK_BUFFER_OVERRUN` (0xC0000409), como en Windows.
+  Antes iba al filtro como un puntero malo.
+- `CreateProcess: <ruta> <argumentos>: lanzado (proceso N)` o `no se ha
+  podido lanzar`, y `ShellExecute(open, steam://run/70): no hay programa para
+  eso (31)`: un juego que lanza `steam.exe` (o pide `steam://`) y se cierra
+  queda dicho.
+- `MessageBox «título»: texto` (los del programa; los de WIN32 ya se
+  apuntaban), `LoadLibrary(X): no se encuentra` y `TerminateProcess de otro
+  proceso`.
+
+Y `WIN32.LOG` va en **UTF-8 con BOM** (el Bloc lo lee, y Windows y Linux
+también): antes iba en la 437 y, copiado a Windows, «no está» salía «no est »
+(la «á» de la 437 es el espacio duro de la 1252). Uno de antes (sin BOM) o de
+más de 512 KB se aparta como `WIN32.ANT` y se empieza otro.
+
+**El «thread pool» de Vista (0.8.30).** La biblioteca de C++ de Visual C++
+2015 en adelante (`std::async`, las tareas de PPL) pide por `GetProcAddress`
+`CreateThreadpoolWork`, `SubmitThreadpoolWork`,
+`WaitForThreadpoolWorkCallbacks` y `CloseThreadpoolWork`; están en `colas.c`,
+como las colas de temporizadores: cada trabajo tiene un hilo mientras tiene
+algo pendiente (sus llamadas, una detrás de otra). También los temporizadores
+(`CreateThreadpoolTimer`, `SetThreadpoolTimer` con tiempo relativo, a una
+hora o periódico, `IsThreadpoolTimerSet`, `WaitForThreadpoolTimerCallbacks`,
+`CloseThreadpoolTimer`), `TrySubmitThreadpoolCallback` y lo de la instancia
+(`SetEventWhenCallbackReturns`, `ReleaseMutexWhenCallbackReturns`,
+`LeaveCriticalSectionWhenCallbackReturns`, `FreeLibraryWhenCallbackReturns`,
+`CallbackMayRunLong`...). Y `AreFileApisANSI` (`TRUE`), `SetFileApisToANSI`
+y `SetFileApisToOEM` (se guarda; los nombres siguen en la 1252). La prueba:
+`HLFIN.EXE` (`tests/juegos/hlfin.c`, parte 33), que además acaba de cada
+una de las maneras de arriba y mira que `WIN32.LOG` lo diga.
+
 **Los hilos de verdad.** Un hilo es una tarea más del núcleo en el mismo espacio
 de direcciones (`tareas.cas`, `crear_hilo`; la llamada 183): lleva el mismo
 número de tarea que su proceso (así sus archivos, sus ventanas, su sonido y su

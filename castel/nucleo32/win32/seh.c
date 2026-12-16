@@ -136,15 +136,24 @@ static int recorre(REC *r, CTX *c)
 static void __attribute__((noreturn)) sin_manejador(REC *r, CTX *c)
 {
 	char t[500], d[48];
+	diag_donde(r->dir, d, sizeof d);
 	if (filtro) {
 		PUNTEROS p = { r, c };
-		i32 x = filtro(&p);
+		i32 x;
+		char df[48];
+		/* (0.8.30, HL) antes, si el filtro del programa (el suyo de informes
+		 * de fallos, el de su biblioteca de C...) decía «acaba», se acababa
+		 * sin apuntar nada: ni la excepción ni dónde. Ahora, una línea antes
+		 * de llamarlo (por si no vuelve: ExitProcess dirá desde dónde) */
+		diag_donde((u32)filtro, df, sizeof df);
+		diag_apunta("EXCEPCIÓN 0x%08x en %s%s%x, sin manejador: al filtro del programa (SetUnhandledExceptionFilter, en %s)", r->codigo, d,
+			    r->n >= 2 ? "; dirección 0x" : "", r->n >= 2 ? r->info[1] : 0, df);
+		x = filtro(&p);
 		if (x == -1)
 			vuelve_contexto(c);
 		if (x == 1)
-			w32_salir(r->codigo);
+			w32_salir_por("su filtro de excepciones lo ha decidido (EXCEPTION_EXECUTE_HANDLER)", r->codigo, 0);
 	}
-	diag_donde(r->dir, d, sizeof d);
 	if (r->codigo == 0xC0000005 && r->n >= 2)
 		fmt(t, sizeof t, "%s ha fallado: %s en %s, al %s 0x%08x.\n\nQueda apuntado en %s.", mod_exe ? mod_exe->nombre : "El programa",
 		    nombre_de(r->codigo), d, r->info[0] ? "escribir en" : "leer de", r->info[1], diag_ruta_log());
@@ -154,7 +163,7 @@ static void __attribute__((noreturn)) sin_manejador(REC *r, CTX *c)
 	diag_apunta("EXCEPCIÓN SIN MANEJADOR: 0x%08x en %s (EAX %x EBX %x ECX %x EDX %x ESI %x EDI %x EBP %x ESP %x)%s%x", r->codigo, d,
 		    c->eax, c->ebx, c->ecx, c->edx, c->esi, c->edi, c->ebp, c->esp, r->n >= 2 ? "; dirección 0x" : "", r->n >= 2 ? r->info[1] : 0);
 	mensaje_fatal(t);
-	w32_salir(r->codigo);
+	w32_salir_por("excepción sin manejador", r->codigo, 0);
 }
 
 /* lo común: con el registro y el contexto ya hechos */
@@ -163,7 +172,7 @@ static void __attribute__((noreturn)) despacha_rec(REC *r, CTX *c)
 	static int dentro;
 	if (dentro > 8) {
 		aviso_serie("SEH: excepciones dentro de excepciones: se acaba");
-		w32_salir(r->codigo);
+		w32_salir_por("excepciones dentro de excepciones (más de 8)", r->codigo, 0);
 	}
 	dentro++;
 	if (recorre(r, c)) {
@@ -199,6 +208,20 @@ void __attribute__((used, noreturn)) despacha(NUCLEO *k)
 	case 0: r.codigo = 0xC0000094; break;
 	case 6: r.codigo = 0xC000001D; break;
 	case 13:
+		/* (0.8.30, HL) __fastfail (int 29h: la puerta no es del anillo 3):
+		 * lo usan abort(), std::terminate y las comprobaciones de la pila de
+		 * Visual C++ 2012 en adelante. Windows acaba el programa en el acto,
+		 * sin manejadores ni filtro (STATUS_STACK_BUFFER_OVERRUN, con el
+		 * motivo en ECX); antes iba a su filtro como un puntero malo y, si
+		 * el filtro acababa el programa, no quedaba nada apuntado */
+		if (k->error == 0x29 * 8 + 2 && op == 0xCD && v_hay((k->eip + 1) & ~0xFFFu, 1) && *(u8 *)(k->eip + 1) == 0x29) {
+			char d[48];
+			diag_donde(k->eip, d, sizeof d);
+			diag_apunta("__fastfail(%u) en %s: %s; se acaba sin manejadores, como en Windows", k->ecx, d,
+				    k->ecx == 7 ? "abort() o std::terminate (FAST_FAIL_FATAL_APP_EXIT)" : k->ecx == 2 ? "la pila está estropeada (FAST_FAIL_STACK_COOKIE_CHECK_FAILURE)"
+				    : k->ecx == 5 ? "un parámetro que no vale (FAST_FAIL_INVALID_ARG)" : "el programa se rinde");
+			w32_salir_por("__fastfail", 0xC0000409, 0);
+		}
 		if (k->error == 3 * 8 + 2)
 			r.codigo = 0x80000003;          /* int 3 (la puerta 3 no es del anillo 3) */
 		else if (op == 0xFA || op == 0xFB || op == 0xF4 || (op >= 0xE4 && op <= 0xE7) || (op >= 0xEC && op <= 0xEF) || (op >= 0x6C && op <= 0x6F) || op == 0x0F)
@@ -356,8 +379,15 @@ void seh_prepara(void)
 	sc(183, 2, (u32)despacha, 0);
 }
 
+/* (0.8.30, HL) la llama la biblioteca de C de Visual C++ (abort(), las
+ * comprobaciones de la pila) para «informar del fallo» antes de acabar, y
+ * algunos programas desde su __except: se apunta */
 API(i32) UnhandledExceptionFilter(PUNTEROS *p)
 {
+	char d[48];
+	REC *r = p ? p->rec : 0;
+	diag_donde(r ? r->dir : (u32)__builtin_return_address(0), d, sizeof d);
+	diag_apunta("UnhandledExceptionFilter: el programa informa de un fallo (0x%08x en %s)", r ? r->codigo : 0, d);
 	if (filtro)
 		return filtro(p);
 	return 0;

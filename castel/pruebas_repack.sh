@@ -116,8 +116,8 @@ if gcc -m32 -march=i586 -O2 -ffreestanding -fno-pic -fno-builtin -fno-asynchrono
   ok "(REPACK) elf2pe.py no enlaza un dato de una DLL tomado por su nombre («extern FILE _iob[]»: daría la dirección de su salto) y sí por su casilla de la IAT (__imp__iob)"
 else ko "(REPACK) elf2pe.py y los datos de una DLL: $(tail -2 $X/dato.txt | tr '\n' ' ')"; fi
 if mtype -i $X/d.img ::RPKD/REPACK.TXT 2>/dev/null | head -1 | LC_ALL=C grep -aq "^L.nea 01 de la prueba de los instaladores repack."; then ok "(REPACK) C:\\RPKD\\REPACK.TXT, en el disco"; else ko "(REPACK) no está C:\\RPKD\\REPACK.TXT"; fi
-if mtype -i $X/d.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | tr -d '\r' > $X/win32.log && LC_ALL=C grep -aq "la DllMain de DMFALLA.DLL (1) ha fallado: excepci.n 0xc0000005 en DMFALLA.DLL+0x" $X/win32.log \
-   && LC_ALL=C grep -aq "la DllMain de DMNO.DLL ha dicho que no (FALSE)" $X/win32.log && ! LC_ALL=C grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA" $X/win32.log; then
+if mtype -i $X/d.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | tr -d '\r' > $X/win32.log && LC_ALL=C grep -aq "la DllMain de DMFALLA.DLL (1) ha fallado: excepci.\{1,2\}n 0xc0000005 en DMFALLA.DLL+0x" $X/win32.log \
+   && LC_ALL=C grep -aq "la DllMain de DMNO.DLL ha dicho que no (FALSE)" $X/win32.log && ! LC_ALL=C grep -aq "EXCEPCI.\{1,2\}N SIN MANEJADOR\|LLAMA A UNA QUE FALTA" $X/win32.log; then
   ok "(REPACK) WIN32.LOG dice qué DllMain ha fallado y por qué (y ni una excepción sin manejador ni una función que falte)"
 else ko "(REPACK) WIN32.LOG no tiene lo que debe: $(grep -a "DllMain\|EXCEPCI\|FALTA" $X/win32.log | head -4 | tr '\n' ' ')"; fi
 # ---- 4. la unarc.dll de verdad ----
@@ -150,7 +150,7 @@ if [ -n "$real" ] && [ -f $D/ISDone.dll ] && [ -f $INNO ]; then
     "ISPRUEBA: ISDoneInit=1" "ISPRUEBA: progreso 1000 1000" "ISPRUEBA: ISArcExtract=1" "Installation process succeeded."
   if mtype -i $X/e.img ::ISDEST/TestFile.txt 2>/dev/null > $X/isdest.txt && [ "$(stat -c %s $X/isdest.txt)" = 681 ]; then ok "(REPACK) C:\\ISDEST\\TestFile.txt, extraído por el instalador (681 octetos)"
   else ko "(REPACK) el instalador no ha extraído C:\\ISDEST\\TestFile.txt"; fi
-  if ! grep -q "excepción\|\*\*\*" $X/inno.sal && ! mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | LC_ALL=C grep -aq "EXCEPCI.N SIN MANEJADOR\|LLAMA A UNA QUE FALTA\|no quedan HANDLE"; then
+  if ! grep -q "excepción\|\*\*\*" $X/inno.sal && ! mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | LC_ALL=C grep -aq "EXCEPCI.\{1,2\}N SIN MANEJADOR\|LLAMA A UNA QUE FALTA\|no quedan HANDLE"; then
     ok "(REPACK) ni una excepción sin manejador, ni una función que falte, ni la tabla de HANDLE llena"
   else ko "(REPACK) algo se ha quejado: $(grep "excepción\|\*\*\*" $X/inno.sal | head -2 | tr '\n' ' ') $(mtype -i $X/e.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | grep -a "EXCEPCI\|FALTA\|HANDLE" | head -2 | tr '\n' ' ')"; fi
 else

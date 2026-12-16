@@ -502,6 +502,346 @@ API(BOOL) QueueUserWorkItem(TRABAJO f, void *arg, u32 fl)
 }
 
 /* =========================================================================
+ *  (0.8.30, HL) El «thread pool» de Vista: los trabajos (CreateThreadpoolWork,
+ *  SubmitThreadpoolWork, WaitForThreadpoolWorkCallbacks, CloseThreadpool-
+ *  Work), los temporizadores (CreateThreadpoolTimer, SetThreadpoolTimer,
+ *  IsThreadpoolTimerSet, WaitForThreadpoolTimerCallbacks, CloseThreadpool-
+ *  Timer) y TrySubmitThreadpoolCallback. La biblioteca de C++ de Visual C++
+ *  2015 en adelante (std::async, las tareas de PPL) los pide por
+ *  GetProcAddress; sin ellos, Half-Life (el de 2023) se cerraba sin decir
+ *  nada. Como lo de arriba: cada trabajo tiene un hilo mientras tiene algo
+ *  pendiente (sus llamadas van una detrás de otra; en Windows pueden ir a
+ *  la vez, pero ningún programa puede contar con eso) y cada temporizador,
+ *  el suyo. Lo de «cuando acabe la función» de la instancia
+ *  (SetEventWhenCallbackReturns...) se hace al volver la función. El
+ *  entorno (TP_CALLBACK_ENVIRON: el grupo, la prioridad) no se usa.
+ * ========================================================================= */
+typedef struct {
+	HANDLE evento, semaforo, mutex;
+	u32 semaforo_n;
+	void *seccion;
+	HMODULE dll;
+} Instancia;
+BOOL WINAPI ReleaseSemaphore(HANDLE h, i32 n, i32 *antes);
+BOOL WINAPI ReleaseMutex(HANDLE h);
+void WINAPI LeaveCriticalSection(void *c);
+BOOL WINAPI FreeLibrary(HMODULE h);
+/* llama a la función del programa (sin el cerrojo grande) y, al volver, lo
+ * que haya pedido su instancia */
+typedef void (WINAPI *TP_SIMPLE)(Instancia *, void *);
+static void llama_tp_x(void (WINAPI *f)(Instancia *, void *, void *), TP_SIMPLE s, void *ctx, void *obj)
+{
+	Instancia in;
+	u32 n;
+	memset(&in, 0, sizeof in);
+	n = gc_suelta_todo();
+	/* (stdcall: la que quita dos argumentos se llama con dos) */
+	if (s)
+		s(&in, ctx);
+	else
+		f(&in, ctx, obj);
+	gc_retoma(n);
+	if (in.seccion)
+		LeaveCriticalSection(in.seccion);
+	if (in.mutex)
+		ReleaseMutex(in.mutex);
+	if (in.semaforo)
+		ReleaseSemaphore(in.semaforo, in.semaforo_n, 0);
+	if (in.evento)
+		SetEvent(in.evento);
+	if (in.dll)
+		FreeLibrary(in.dll);
+}
+static void llama_tp(void (WINAPI *f)(Instancia *, void *, void *), void *ctx, void *obj) { llama_tp_x(f, 0, ctx, obj); }
+API(void) SetEventWhenCallbackReturns(Instancia *i, HANDLE e) { if (i) i->evento = e; }
+API(void) ReleaseSemaphoreWhenCallbackReturns(Instancia *i, HANDLE s, u32 n) { if (i) { i->semaforo = s; i->semaforo_n = n; } }
+API(void) ReleaseMutexWhenCallbackReturns(Instancia *i, HANDLE m) { if (i) i->mutex = m; }
+API(void) LeaveCriticalSectionWhenCallbackReturns(Instancia *i, void *c) { if (i) i->seccion = c; }
+API(void) FreeLibraryWhenCallbackReturns(Instancia *i, HMODULE m) { if (i) i->dll = m; }
+API(BOOL) CallbackMayRunLong(Instancia *i) { (void)i; return TRUE; }
+API(void) DisassociateCurrentThreadFromCallback(Instancia *i) { (void)i; }
+
+/* ---- los trabajos ---- */
+typedef void (WINAPI *TP_TRABAJO)(Instancia *, void *, void *);
+typedef struct Trabajo {
+	u32 magia;
+	TP_TRABAJO f;
+	void *ctx;
+	volatile int pendientes, corriendo;   /* (corriendo: tiene hilo) */
+	u32 tid;
+	int cerrado;
+} Trabajo;
+#define MAGIA_TRABAJO 0x4B524F57
+static Trabajo *trabajo_de(void *p)
+{
+	Trabajo *w = p;
+	return w && w->magia == MAGIA_TRABAJO ? w : 0;
+}
+static void trabajo_suelta(Trabajo *w)
+{
+	w->magia = 0;
+	m_soltar(w);
+}
+static u32 WINAPI hilo_trabajo(void *v)
+{
+	Trabajo *w = v;
+	gc_toma();
+	w->tid = GetCurrentThreadId();
+	while (w->pendientes > 0) {
+		w->pendientes--;
+		llama_tp(w->f, w->ctx, w);
+	}
+	w->corriendo = 0;
+	w->tid = 0;
+	if (w->cerrado)
+		trabajo_suelta(w);
+	gc_suelta_todo();
+	return 0;
+}
+API(void *) CreateThreadpoolWork(TP_TRABAJO f, void *ctx, void *entorno)
+{
+	Trabajo *w;
+	(void)entorno;
+	if (!f) {
+		pon_error(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	if (sin_hilos())
+		return 0;
+	w = m_cero(sizeof *w);
+	if (!w) {
+		pon_error(8);
+		return 0;
+	}
+	w->magia = MAGIA_TRABAJO;
+	w->f = f;
+	w->ctx = ctx;
+	return w;
+}
+API(void) SubmitThreadpoolWork(void *p)
+{
+	Trabajo *w = trabajo_de(p);
+	HANDLE h;
+	if (!w || w->cerrado)
+		return;
+	w->pendientes++;
+	if (w->corriendo)
+		return;                 /* (su hilo lo verá al acabar el de ahora) */
+	w->corriendo = 1;
+	h = CreateThread(0, 0x10000, hilo_trabajo, w, 0, 0);
+	if (!h) {
+		/* sin hilos libres: aquí mismo, como último remedio (el programa
+		 * no tiene cómo saber que no se ha podido) */
+		while (w->pendientes > 0) {
+			w->pendientes--;
+			llama_tp(w->f, w->ctx, w);
+		}
+		w->corriendo = 0;
+		return;
+	}
+	CloseHandle(h);
+}
+/* espera a que acaben (con «cancelar», los que no han empezado, fuera) */
+API(void) WaitForThreadpoolWorkCallbacks(void *p, BOOL cancelar)
+{
+	Trabajo *w = trabajo_de(p);
+	if (!w)
+		return;
+	if (cancelar)
+		w->pendientes = 0;
+	if (w->tid == GetCurrentThreadId())
+		return;                 /* (desde su propia función: se quedaría esperando siempre) */
+	espera_cero(&w->corriendo);
+}
+/* se suelta ya, o cuando acaben los que quedan (como Windows) */
+API(void) CloseThreadpoolWork(void *p)
+{
+	Trabajo *w = trabajo_de(p);
+	if (!w || w->cerrado)
+		return;
+	w->cerrado = 1;
+	if (!w->corriendo)
+		trabajo_suelta(w);
+}
+/* una función suelta, en su hilo */
+typedef struct { TP_SIMPLE f; void *ctx; } Suelta;
+static u32 WINAPI hilo_suelta(void *v)
+{
+	Suelta s = *(Suelta *)v;
+	gc_toma();
+	m_soltar(v);
+	llama_tp_x(0, s.f, s.ctx, 0);
+	gc_suelta_todo();
+	return 0;
+}
+API(BOOL) TrySubmitThreadpoolCallback(TP_SIMPLE f, void *ctx, void *entorno)
+{
+	Suelta *s;
+	HANDLE h;
+	(void)entorno;
+	if (!f) {
+		pon_error(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (sin_hilos())
+		return FALSE;
+	s = m_pedir(sizeof *s);
+	if (!s) {
+		pon_error(8);
+		return FALSE;
+	}
+	s->f = f;
+	s->ctx = ctx;
+	h = CreateThread(0, 0x10000, hilo_suelta, s, 0, 0);
+	if (!h) {
+		m_soltar(s);
+		return FALSE;
+	}
+	CloseHandle(h);
+	return TRUE;
+}
+
+/* ---- los temporizadores ---- */
+typedef struct { u32 lo, hi; } FT;
+void WINAPI GetSystemTimeAsFileTime(FT *f);
+typedef struct Reloj {
+	u32 magia;
+	TP_TRABAJO f;
+	void *ctx;
+	HANDLE despierta;
+	u32 cuando, periodo;     /* tics_ms */
+	int puesto, cerrado;
+	volatile int corriendo, vivo;
+	u32 tid;
+} Reloj;
+#define MAGIA_RELOJ 0x4A4F4C52
+static Reloj *reloj_de(void *p)
+{
+	Reloj *t = p;
+	return t && t->magia == MAGIA_RELOJ ? t : 0;
+}
+static u32 WINAPI hilo_reloj(void *v)
+{
+	Reloj *t = v;
+	gc_toma();
+	t->tid = GetCurrentThreadId();
+	while (!t->cerrado) {
+		u32 espera = INFINITO, ahora = tics_ms();
+		if (t->puesto) {
+			if ((i32)(t->cuando - ahora) <= 0) {
+				if (t->periodo) {
+					t->cuando += t->periodo;
+					if ((i32)(t->cuando - ahora) < 0)
+						t->cuando = ahora + t->periodo;
+				} else
+					t->puesto = 0;
+				t->corriendo = 1;
+				llama_tp(t->f, t->ctx, t);
+				t->corriendo = 0;
+				continue;
+			}
+			espera = t->cuando - ahora;
+		}
+		espera_objetos(1, &t->despierta, FALSE, espera);
+	}
+	CloseHandle(t->despierta);
+	t->magia = 0;
+	t->vivo = 0;
+	m_soltar(t);
+	gc_suelta_todo();
+	return 0;
+}
+API(void *) CreateThreadpoolTimer(TP_TRABAJO f, void *ctx, void *entorno)
+{
+	Reloj *t;
+	HANDLE h;
+	(void)entorno;
+	if (!f) {
+		pon_error(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	if (sin_hilos())
+		return 0;
+	t = m_cero(sizeof *t);
+	if (!t) {
+		pon_error(8);
+		return 0;
+	}
+	t->magia = MAGIA_RELOJ;
+	t->f = f;
+	t->ctx = ctx;
+	t->vivo = 1;
+	t->despierta = CreateEventA(0, FALSE, FALSE, 0);
+	h = t->despierta ? CreateThread(0, 0x10000, hilo_reloj, t, 0, 0) : 0;
+	if (!h) {
+		if (t->despierta)
+			CloseHandle(t->despierta);
+		m_soltar(t);
+		pon_error(8);
+		return 0;
+	}
+	CloseHandle(h);
+	return t;
+}
+/* cuándo: nulo (se quita), negativo (dentro de tanto, en centenas de ns),
+ * positivo (a esa hora, FILETIME) o cero (ya); cada «periodo» ms (0: una vez) */
+API(void) SetThreadpoolTimer(void *p, const FT *cuando, u32 periodo, u32 ventana)
+{
+	Reloj *t = reloj_de(p);
+	(void)ventana;
+	if (!t || t->cerrado)
+		return;
+	if (!cuando) {
+		t->puesto = 0;
+	} else {
+		i64 v = (i64)(((u64)cuando->hi << 32) | cuando->lo), ms;
+		if (v < 0)
+			ms = -v / 10000;
+		else if (v == 0)
+			ms = 0;
+		else {
+			FT a;
+			i64 ya;
+			GetSystemTimeAsFileTime(&a);
+			ya = (i64)(((u64)a.hi << 32) | a.lo);
+			ms = v > ya ? (v - ya) / 10000 : 0;
+		}
+		if (ms > 0x7FFFFFFF)
+			ms = 0x7FFFFFFF;
+		t->cuando = tics_ms() + (u32)ms;
+		t->periodo = periodo;
+		t->puesto = 1;
+	}
+	SetEvent(t->despierta);
+}
+API(BOOL) IsThreadpoolTimerSet(void *p)
+{
+	Reloj *t = reloj_de(p);
+	return t && t->puesto;
+}
+API(void) WaitForThreadpoolTimerCallbacks(void *p, BOOL cancelar)
+{
+	Reloj *t = reloj_de(p);
+	if (!t)
+		return;
+	if (cancelar)
+		t->puesto = 0;
+	if (t->tid == GetCurrentThreadId())
+		return;
+	espera_cero(&t->corriendo);
+}
+/* su hilo lo suelta (en cuanto acabe la función, si está corriendo) */
+API(void) CloseThreadpoolTimer(void *p)
+{
+	Reloj *t = reloj_de(p);
+	if (!t || t->cerrado)
+		return;
+	t->cerrado = 1;
+	t->puesto = 0;
+	SetEvent(t->despierta);
+}
+
+/* =========================================================================
  *  Las listas sin cerrojo (SList): la cabeza son 8 octetos (el primero, la
  *  profundidad y el número de cambios), cambiados de una vez con cmpxchg8b
  * ========================================================================= */

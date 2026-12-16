@@ -67,6 +67,9 @@ ASH="SHLWAPI.dll:PathFileExistsA,PathRemoveFileSpecA,PathFindFileNameA,PathFindE
 AIM="IMM32.dll:ImmGetContext,ImmReleaseContext,ImmCreateContext,ImmDestroyContext,ImmGetCompositionStringW,ImmSetConversionStatus,ImmGetConversionStatus"
 AOA="OLEAUT32.dll:SysAllocString@2,SysFreeString@6,SysStringLen@7,VariantInit@8,VariantClear@9,VariantCopy@10"
 hacer hlak32 -i ADVAPI32.dll:SystemFunction036
+# (0.8.30, HL) HLFIN: el thread pool y AreFileApisANSI (lo que pedía el
+# Half-Life de Steam de 2023) y cómo acaba un programa (WIN32.LOG)
+hacer hlfin -i SHELL32.dll:ShellExecuteA -i USER32.dll:MessageBoxA
 # (0.8.27) lo que espera un programa por el disco mientras otro trabaja con él
 hacer latencia
 # shellcheck disable=SC2086

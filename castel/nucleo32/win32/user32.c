@@ -4170,6 +4170,8 @@ void mensaje_fatal(const char *t)
 	char b[300];
 	aviso_serie("%s", t);
 	if (es_ventanas && sys_dato(13) == 1) {
+		extern int msg_interno;
+		msg_interno = 1;
 		MessageBoxA(0, t, "Hispa-Pentium", 0x10);
 		return;
 	}

@@ -123,7 +123,7 @@ void falta_funcion(const char *dll, const char *f, u32 desde)
 	fmt(t, sizeof t, "Falta la función %s!%s\n\n%s la ha llamado (desde %s) y Hispa-Pentium aún no la tiene: el programa tiene que acabar.\n\n"
 	    "Queda apuntado en %s. Mándenos una foto de este aviso.", dll, f, mod_exe ? mod_exe->nombre : "El programa", d, diag_ruta_log());
 	aviso_con_compat(t);
-	w32_salir(255);
+	w32_salir_por("ha llamado a una función que falta", 255, 0);
 }
 
 static void prepara_teb(u32 pila_tope, u32 pila_fondo)
@@ -179,6 +179,12 @@ void tls_de_imagen(u32 teb, int llama)
 static void prepara_tls(Modulo *m) { (void)m; tls_de_imagen(TEB_DIR, 1); }
 
 static u32 entrada_exe;
+/* (0.8.30, HL) la entrada del .EXE ha vuelto (sin ExitProcess): se acaba con
+ * lo que ha devuelto, como Windows, y se dice */
+void __attribute__((used, noreturn)) fin_de_entrada(u32 c)
+{
+	w32_salir_por("su entrada ha vuelto (return de main/WinMain)", c, 0);
+}
 static u32 __attribute__((used)) llama_entrada(void)
 {
 	typedef u32 (*ENT)(void);
@@ -274,15 +280,21 @@ int w32_principal(void)
 		void proceso_espera_ficha(u32 f);
 		proceso_espera_ficha(ficha_espera);   /* (HL-ANTOLOGÍA) hasta ResumeThread */
 	}
+	/* (0.8.30, HL) una línea por programa que arranca, con su línea de órdenes */
+	diag_apunta("ARRANCA: %s", linea_ordenes);
 	if (escudo_antes(ruta_437)) {
 		traza("WIN32: Escudo dice que %s no se abra", ruta_437);
+		diag_apunta("ACABA: Escudo no deja abrir %s", ruta_exe);
 		sys_salir(255);
 	}
 	if (!cargar_exe(ruta_exe, &falta)) {
 		char t[200];
-		if (falta == 4)
+		if (falta == 4) {
+			diag_apunta("ACABA: no se ha podido cargar (le falta una DLL o su DllMain ha fallado: lo de arriba)");
 			sys_salir(255);
+		}
 		fmt(t, sizeof t, falta == 1 ? "No se encuentra %s." : falta == 3 ? "No hay memoria para %s." : "%s no es un programa de Windows de 32 bits.", ruta_exe);
+		diag_apunta("ACABA: %s", t);
 		mensaje_fatal(t);
 		sys_salir(255);
 	}
@@ -295,6 +307,7 @@ int w32_principal(void)
 		tam_pila = 0x1000000;
 	pila = v_reservar(0, tam_pila, 1);
 	if (!pila) {
+		diag_apunta("ACABA: no hay memoria para la pila del programa (%u octetos)", tam_pila);
 		mensaje_fatal("No hay memoria para la pila del programa.");
 		sys_salir(255);
 	}
@@ -313,7 +326,7 @@ int w32_principal(void)
 		"movl %0, %%esp\n"
 		"call llama_entrada\n"
 		"pushl %%eax\n"
-		"call ExitProcess\n"
+		"call fin_de_entrada\n"
 		: : "r"(pila + tam_pila - 16) : "memory");
 	return 0;
 }

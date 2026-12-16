@@ -113,7 +113,7 @@ print('%d %08x' % (n, c & 0xffffffff))")
     [ "$v" = "$tam $c" ] || { mal=$((mal + 1)); echo "        $nom: $v (debía ser $tam $c)"; }
   done < $X/g.txt
   if [ $n -gt 0 ] && [ $mal = 0 ]; then ok "(GRANDES) $2: los $n archivos extraídos, con su tamaño y su CRC"; else ko "(GRANDES) $2: $mal de $n archivos extraídos mal o que faltan"; fi
-  if ! mtype -i $X/g.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | LC_ALL=C grep -aq "EXCEPCI.N SIN MANEJADOR"; then ok "(GRANDES) $2: ni una excepción sin manejador en WIN32.LOG"
+  if ! mtype -i $X/g.img ::USUARIOS/USUARIO/WIN32.LOG 2>/dev/null | LC_ALL=C grep -aq "EXCEPCI.\{1,2\}N SIN MANEJADOR"; then ok "(GRANDES) $2: ni una excepción sin manejador en WIN32.LOG"
   else ko "(GRANDES) $2: WIN32.LOG: $(mtype -i $X/g.img ::USUARIOS/USUARIO/WIN32.LOG | LC_ALL=C grep -a "EXCEPCI" | head -2 | tr '\n' ' ')"; fi
   v=$(sed -n 's/^isd_tiempo: \([0-9]*\) ms.*/\1/p' $S | tail -1)
   [ -n "$v" ] && echo "        ($2: $(python3 -I -c "print('%.1f MB/s, %d s' % ($MBA * 1000.0 / max($v, 1), $v // 1000))"))"

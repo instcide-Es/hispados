@@ -441,6 +441,18 @@ static WCHAR linea_w[700];   /* (INSTALA) */
 static char *entorno;
 static WCHAR *entorno_w;
 extern void (*al_salir_user)(void);
+/* (0.8.30, HL) por qué se acaba (lo dice quien llama a w32_salir_por) y la
+ * pila de quien lo pidió: WIN32.LOG lo apunta, una línea («ACABA: ...») */
+static const char *salida_por;
+static u32 salida_esp;
+void w32_salir_por(const char *por, u32 c, u32 esp)
+{
+	if (!salida_por) {
+		salida_por = por;
+		salida_esp = esp;
+	}
+	w32_salir(c);
+}
 void w32_salir(u32 c)
 {
 	static int saliendo;
@@ -452,7 +464,9 @@ void w32_salir(u32 c)
 	}
 	if (!saliendo) {
 		void registro_guarda(void);
+		void diag_fin(const char *por, u32 c, u32 esp);
 		saliendo = 1;
+		diag_fin(salida_por, c, salida_esp);
 		mods_acabar();
 		registro_guarda();          /* (JUEGOS) lo que haya cambiado del registro */
 		cerrar_todo();
@@ -461,12 +475,21 @@ void w32_salir(u32 c)
 	}
 	sys_salir(c);
 }
-API(void) ExitProcess(u32 c) { traza("ExitProcess(%u)", c); w32_salir(c); }
+API(void) ExitProcess(u32 c)
+{
+	traza("ExitProcess(%u)", c);
+	w32_salir_por("ExitProcess", c, (u32)__builtin_frame_address(0));
+}
 API(BOOL) TerminateProcess(HANDLE h, u32 c)
 {
 	BOOL proceso_acaba(HANDLE h, u32 c);
 	if (h == (HANDLE)-1)
-		w32_salir(c);
+		w32_salir_por("TerminateProcess (el suyo)", c, (u32)__builtin_frame_address(0));
+	{
+		void diag_apunta(const char *f, ...);
+		Obj *o = obj(h);
+		diag_apunta("TerminateProcess de otro proceso (%u) con el código %u", o ? o->a : 0, c);
+	}
 	return proceso_acaba(h, c);      /* (HL-ANTOLOGÍA) un hijo: procesos.c */
 }
 API(HANDLE) GetCurrentProcess(void) { return (HANDLE)-1; }
@@ -876,6 +899,14 @@ API(void) OutputDebugStringA(const char *s) { traza("depuración: %s", s); }
 /* (JUEGOS) SetUnhandledExceptionFilter, RaiseException, RtlUnwind, IsBad*Ptr...: seh.c */
 API(BOOL) IsProcessorFeaturePresent(u32 f) { return f == 0 || f == 2 || f == 3; }  /* FPU, RDTSC... */
 API(void) SetHandleCount(u32 n) { (void)n; }
+/* (0.8.30, HL) AreFileApisANSI y SetFileApisToANSI/OEM: los nombres de los
+ * archivos de las funciones «A» van en la 1252 (ANSI). Se guarda lo que pida
+ * el programa (la biblioteca de C de Visual C++ 2015 en adelante lo pregunta
+ * por GetProcAddress), pero los nombres siguen en la 1252 */
+static int apis_oem;
+API(BOOL) AreFileApisANSI(void) { return !apis_oem; }
+API(void) SetFileApisToANSI(void) { apis_oem = 0; }
+API(void) SetFileApisToOEM(void) { apis_oem = 1; }
 /* (SONIDO) Beep: un tono de verdad (cuadrado, suave), por un canal propio; sin
  * tarjeta, solo el tiempo */
 API(BOOL) Beep(u32 f, u32 d)
@@ -1280,6 +1311,7 @@ typedef struct { HANDLE proc, hilo; u32 pid, tid; } PROCESS_INFORMATION;
 API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL her, u32 fl, void *ent, const char *dir, void *si, PROCESS_INFORMATION *pi)
 {
 	char prog[200], args[600], c1[200], c2[600], antes[200];   /* (INSTALA) los argumentos, hasta 511 (MAX_ARGS del núcleo) */
+	char r1252[200];		/* (0.8.30, HL) la ruta del que se lanza, para WIN32.LOG */
 	const char *p;
 	u32 t, ficha = 0;
 	HANDLE h;
@@ -1330,6 +1362,7 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 			}
 		}
 		a437(c1, e, sizeof c1);
+		copia_n(r1252, e, sizeof r1252);
 	}
 	{
 		/* (HL-ANTOLOGÍA) los argumentos, a la del núcleo sin tocar las «/»
@@ -1387,6 +1420,15 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 	if (antes[0])
 		SetCurrentDirectoryA(antes);     /* (HL-ANTOLOGÍA) la del padre, como estaba */
 	traza("CreateProcessA(%s, %s) = %x", c1, c2, t);
+	{
+		/* (0.8.30, HL) qué lanza el programa: un juego que arranca otro
+		 * (steam.exe, su actualizador) y se cierra, queda dicho */
+		void diag_apunta(const char *f, ...);
+		if (ES_ERROR(t))
+			diag_apunta("CreateProcess: %s%s%s: no se ha podido lanzar (error %u)", r1252, args[0] ? " " : "", args, error_de(t));
+		else
+			diag_apunta("CreateProcess: %s%s%s: lanzado (proceso %u)", r1252, args[0] ? " " : "", args, t);
+	}
 	if (ES_ERROR(t)) {
 		void proceso_ficha_quita(u32 f);
 		proceso_ficha_quita(ficha);
@@ -2058,7 +2100,7 @@ API(void) FatalAppExitA(u32 accion, const char *m)
 		diag_apunta("FatalAppExit: %s", m ? m : "");
 	}
 	mensaje_fatal(t);
-	w32_salir(255);
+	w32_salir_por("FatalAppExit", 255, (u32)__builtin_frame_address(0));
 }
 API(void) FatalAppExitW(u32 accion, const WCHAR *m)
 {

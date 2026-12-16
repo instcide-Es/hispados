@@ -1200,6 +1200,19 @@ static int busca_programa(const char *p, char *d, u32 cabe)
 /* ShellExecute: un programa (.EXE, .COM, .BAT, .BIN) se lanza; lo demás,
  * con lo que diga ASOCIA.TXT. Da un HINSTANCE > 32 si va bien; si no, el
  * número de error (2 no está, 31 sin asociación, 8 sin memoria) */
+/* (0.8.30) «esquema:...» (dos letras o más: «C:» es una unidad) */
+static int es_esquema(const char *f)
+{
+	u32 k;
+	if (!((f[0] | 32) >= 'a' && (f[0] | 32) <= 'z'))
+		return 0;
+	for (k = 1; f[k] && f[k] != ':'; k++) {
+		char c = f[k];
+		if (!((c | 32) >= 'a' && (c | 32) <= 'z') && !(c >= '0' && c <= '9') && c != '+' && c != '-' && c != '.')
+			return 0;
+	}
+	return f[k] == ':' && k >= 2 && k < 15;
+}
 static u32 ejecuta(const char *op, const char *f, const char *p, const char *dir, PROCESS_INFORMATION *pi_)
 {
 	char r[300], l[700], ext[16], prog[160], pl[160];
@@ -1214,6 +1227,20 @@ static u32 ejecuta(const char *op, const char *f, const char *p, const char *dir
 	}
 	if (!strnicmp_(f, "http:", 5) || !strnicmp_(f, "https:", 6) || !strnicmp_(f, "mailto:", 7)) {
 		if (!asociado(f[0] == 'm' || f[0] == 'M' ? "MAILTO" : "HTTP", prog, sizeof prog, pl, sizeof pl))
+			return 31;
+		copia_n(r, f, sizeof r);
+		at = 0;
+	} else if (es_esquema(f)) {
+		/* (0.8.30, HL) «steam://run/70» y otros esquemas de URL que no son
+		 * de la web: con lo que diga ASOCIA.TXT (STEAM=...); si no, no hay
+		 * programa para eso (SE_ERR_NOASSOC), como un Windows sin Steam.
+		 * Antes se tomaba por un archivo («steam:\run\70.EXE») */
+		char esq[16];
+		u32 k;
+		for (k = 0; f[k] != ':' && k + 1 < sizeof esq; k++)
+			esq[k] = (char)mayus((u8)f[k]);
+		esq[k] = 0;
+		if (!asociado(esq, prog, sizeof prog, pl, sizeof pl))
 			return 31;
 		copia_n(r, f, sizeof r);
 		at = 0;
@@ -1285,11 +1312,21 @@ static u32 ejecuta(const char *op, const char *f, const char *p, const char *dir
 		return 42;
 	}
 }
+/* (0.8.30, HL) lo mismo, con una línea en WIN32.LOG: qué ha pedido abrir el
+ * programa y qué ha pasado (un juego que pide «steam://run/70» y se cierra) */
+static u32 ejecuta_y_apunta(const char *op, const char *f, const char *p, const char *dir, PROCESS_INFORMATION *pi)
+{
+	void diag_apunta(const char *f, ...);
+	u32 r = ejecuta(op, f, p, dir, pi);
+	diag_apunta("ShellExecute(%s, %s%s%s): %s (%u)", op && *op ? op : "open", f ? f : "", p && *p ? " " : "", p ? p : "",
+		    r > 32 ? "abierto" : r == 2 ? "no se encuentra" : r == 31 ? "no hay programa para eso" : r == 8 ? "no hay memoria" : "no se ha podido", r);
+	return r;
+}
 API(HINSTANCE) ShellExecuteA(HWND h, const char *op, const char *f, const char *p, const char *dir, i32 v)
 {
 	(void)h; (void)v;
 	traza("ShellExecuteA(%s, %s)", op ? op : "", f ? f : "");
-	return (HINSTANCE)ejecuta(op, f, p, dir, 0);
+	return (HINSTANCE)ejecuta_y_apunta(op, f, p, dir, 0);
 }
 API(HINSTANCE) ShellExecuteW(HWND h, const WCHAR *op, const WCHAR *f, const WCHAR *p, const WCHAR *dir, i32 v)
 {
@@ -1323,7 +1360,7 @@ static BOOL sei(SEI *s, int ancho)
 			strcpy(b, t);
 		}
 	}
-	r = ejecuta(ancho ? a : (const char *)s->op, ancho || ((s->mask & 4) && b) ? b : (const char *)s->f, ancho ? c : (const char *)s->p,
+	r = ejecuta_y_apunta(ancho ? a : (const char *)s->op, ancho || ((s->mask & 4) && b) ? b : (const char *)s->f, ancho ? c : (const char *)s->p,
 		ancho ? d : (const char *)s->dir, &pi);
 	m_soltar(a); m_soltar(b); m_soltar(c); m_soltar(d);
 	s->inst = (HINSTANCE)r;

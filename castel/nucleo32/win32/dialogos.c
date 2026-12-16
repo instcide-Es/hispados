@@ -693,6 +693,7 @@ BOOL WINAPI MessageBeep(u32 t);           /* (SONIDO) user32.c */
 /* (HL) un botón más (el 8) en el siguiente MessageBox de WIN32.BIN: el de
  * «Comprobar compatibilidad» de los avisos de lo que falta (principal.c) */
 const char *msg_boton_extra;
+int msg_interno;		/* (0.8.30) el siguiente MessageBox es de WIN32 (mensaje_fatal): no se apunta */
 API(i32) MessageBoxA(HWND padre, const char *texto, const char *titulo, u32 tipo)
 {
 	static const char *nombres[8] = { "", "Aceptar", "Cancelar", "Anular", "Reintentar", "Omitir", "Sí", "No" };
@@ -708,6 +709,19 @@ API(i32) MessageBoxA(HWND padre, const char *texto, const char *titulo, u32 tipo
 	msg_boton_extra = 0;
 	prepara_user();
 	traza("MessageBoxA(%s, %s)", titulo ? titulo : "", texto ? texto : "");
+	/* (0.8.30, HL) los avisos del programa, a WIN32.LOG (los de WIN32, que
+	 * ya se apuntan, no: msg_interno o el botón de más) */
+	if (!msg_interno && !extra) {
+		void diag_apunta(const char *f, ...);
+		char x[240];
+		u32 k;
+		copia_n(x, texto ? texto : "", sizeof x);
+		for (k = 0; x[k]; k++)
+			if (x[k] == '\r' || x[k] == '\n' || x[k] == '\t')
+				x[k] = ' ';
+		diag_apunta("MessageBox «%s»: %s", titulo ? titulo : "Error", x);
+	}
+	msg_interno = 0;
 	if (hay_icono)
 		MessageBeep(tipo & 0xF0);           /* (SONIDO) */
 	if (sys_dato(13) != 1) {

@@ -231,6 +231,9 @@ void a437(char *d, const char *s, u32 cabe);   /* de la 1252 a la del núcleo */
 void a1252(char *d, const char *s, u32 cabe);
 extern const u8 t1252_437[128], t437_1252[128];
 void w32_salir(u32 c) __attribute__((noreturn));
+/* (0.8.30, HL) lo mismo, diciendo por qué (WIN32.LOG: «ACABA: por...») y,
+ * con «esp», de dónde viene (las vueltas de la pila desde ahí) */
+void w32_salir_por(const char *por, u32 c, u32 esp) __attribute__((noreturn));
 void carpeta_de_trabajo(char *d, u32 cabe);
 void ruta_entera(const char *r, char *d, u32 cabe);
 u32 tics_ms(void);
