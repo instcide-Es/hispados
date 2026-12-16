@@ -24,6 +24,9 @@
 #      desordenada en una hoja del índice (DD-5) y una de 0 letras (DD-9);
 #   5. ISO 9660: un registro de 20 octetos (DD-10), y un disco de dos
 #      sesiones cuyo PVD solo cuenta la última ([B] de la 0.8.29);
+#   7. (con HOSTIL_QEMU=0, no) dentro del sistema, en QEMU, con disco SATA y
+#      tabla de particiones: las muestras de Claude 1 que con la 0.8.29
+#      paraban el núcleo, lo colgaban, no acababan un DIR o escribían fuera;
 #   6. los cinco volúmenes sanos: lo mismo que con el código de antes (con
 #      HOSTIL_ANTES=<rama o commit>, p. ej. rel-0829, que ha de estar en el
 #      git de $AQUI: se compila también el de entonces y se comparan las
@@ -222,5 +225,55 @@ if [ -n "${HOSTIL_ANTES:-}" ]; then
       ok "sano, $f: con el de $HOSTIL_ANTES, las mismas respuestas ($(grep -a -c '^A ' $X/s-nuevo.txt) archivos con su CRC) y la misma imagen, octeto a octeto, tras crear, añadir, borrar, carpetas y cambiar de nombre"
     else ko "sano, $f: distinto que con el de $HOSTIL_ANTES: $(diff $X/s-antes.txt $X/s-nuevo.txt | head -4 | tr '\n' ' ')"; fi
   done
+fi
+
+# ---- 7. dentro del sistema (QEMU): las muestras de Claude 1 (16/12, 18:26) con la 0.8.29
+# paraban el núcleo (excepción 14), lo colgaban, no acababan un DIR o escribían detrás
+# del volumen. Discos SATA con su tabla de particiones (los sanos de arriba, estropeados
+# igual); ORDENES con la orden de cada muestra y después VER (el sistema sigue).
+if [ "${HOSTIL_QEMU:-1}" = 1 ]; then
+  python3 -I $AQUI/ccastel.py $AQUI/nucleo32/semilla.cas -o $X/semilla.asm > /dev/null 2>&1 && nasm -f bin $X/semilla.asm -o $X/SEMILLA.BIN \
+    && python3 -I $AQUI/ccastel.py $AQUI/nucleo32/uordenes.cas -o $X/uo.asm > /dev/null 2>&1 && nasm -f bin $X/uo.asm -o $X/ORDENES.BIN \
+    || { ko "QEMU: semilla.cas o uordenes.cas no compilan"; return; }
+  hostil_qemu() {      # nombre imagen órdenes... -> $X/q-<nombre>.txt (en S)
+    local n=$1 i=$2; shift 2
+    ESCRIBE=1 SATA=$i ARRANQUE=ordenes MODULOS=$X/ORDENES.BIN timeout --foreground 240 $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":hasta 60 1 M:\\\\>" "$@" ":pausa 2" "ver" ":pausa 3" > $X/q-$n.sal 2>&1
+    tr -d '\r' < $X/q-$n.sal | iconv -f UTF-8 -t UTF-8 -c > $X/q-$n.txt; S=$X/q-$n.txt
+  }
+  hostil_vivo() { grep -aq "Intérprete de órdenes del anillo 3" $S && ! grep -aq "excepción\|^\*\*\* " $S; }
+  # DD-1: FAT16, el primer cluster de A.TXT fuera del volumen; «echo hola >> c:\a.txt»
+  if [ -s $X/f16.img ]; then
+    cp $X/f16.img $X/qf.img; python3 -I $F/hostil.py mbr $X/qf.img 06 $(cat $X/f16.sec) 64 > /dev/null || { ko "QEMU: no se hace la tabla de particiones"; return; }; cp $X/qf.img $X/qf0.img
+    python3 -I $F/hostil.py fat-primero $X/qf.img '\a.txt' > $X/h.txt; cp $X/qf.img $X/qf1.img
+    hostil_qemu fatfuera $X/qf.img "echo hola >> c:\\a.txt" ":pausa 4"
+    f=$(hostil_fuera $X/qf1.img $X/qf.img $(cat $X/f16.sec))
+    if hostil_vivo && [ "${f#fuera: 0 }" != "$f" ]; then ok "QEMU, DD-1: FAT16 en un disco con particiones, $(cut -c7- $X/h.txt): «echo hola >> c:\\a.txt» no escribe nada fuera del volumen (la 0.8.29 escribía detrás, sin error) y el sistema sigue"
+    else ko "QEMU, DD-1: $f; $(grep -a -m2 -i 'a.txt\|excepción' $S | tr '\n' ' ')"; fi
+  fi
+  if [ -s $X/n.img ]; then
+    # sano: lo mismo va bien
+    cp $X/n.img $X/qn.img
+    hostil_qemu sano $X/qn.img "ren c:\\partido.bin otro.bin" ":pausa 4" "dir c:\\muchos" ":pausa 15"
+    if hostil_vivo && [ "$(grep -a -c 'archivo n.mero 0[0-9]* con nombre largo' $S)" -ge 300 ] && ! grep -aq "No puedo llamar" $S; then ok "QEMU, NTFS sano: REN y «dir c:\\muchos» (300 archivos) van bien"
+    else ko "QEMU, NTFS sano: $(grep -a -c 'archivo n.mero' $S) de 300 en DIR; $(grep -a -m1 'No puedo\|excepción' $S)"; fi
+    # DD-4: el largo del $DATA en 0x18 (la 0.8.29: excepción 14) y en 0 (se colgaba)
+    for L in 0x18 0x0; do
+      cp $X/n.img $X/qn.img; python3 -I $F/hostil.py nt-largoatr $X/qn.img partido.bin $L > $X/h.txt
+      hostil_qemu ren$L $X/qn.img "ren c:\\partido.bin otro.bin" ":pausa 6"
+      if hostil_vivo && grep -aq "^No puedo llamar otro.bin a c:.partido.bin" $S; then ok "QEMU, DD-4: $(cut -c7- $X/h.txt): «ren c:\\partido.bin otro.bin» da error y el sistema sigue (la 0.8.29: $( [ $L = 0x0 ] && echo 'se colgaba' || echo 'excepción 14'))"
+      else ko "QEMU, DD-4 con el largo $L: $(grep -a -m2 'No puedo\|excepción\|ren c' $S | tr '\n' ' ')"; fi
+    done
+    # DD-3: $FILE_NAME de 0 letras; «echo hola >> c:\grande.bin» (la 0.8.29: excepción 14 al cerrarlo)
+    cp $X/n.img $X/qn.img; python3 -I $F/hostil.py nt-sinletras $X/qn.img grande.bin > $X/h.txt
+    hostil_qemu nt0 $X/qn.img "echo hola >> c:\\grande.bin" ":pausa 6"
+    if hostil_vivo; then ok "QEMU, DD-3: $(cut -c7- $X/h.txt): «echo hola >> c:\\grande.bin» y el sistema sigue (la 0.8.29: excepción 14)"
+    else ko "QEMU, DD-3: $(grep -a -m2 'excepción\|grande' $S | tr '\n' ' ')"; fi
+    # DD-5: una entrada desordenada en C:\MUCHOS; «dir c:\muchos» (la 0.8.29 no acababa)
+    cp $X/n.img $X/qn.img; python3 -I $F/hostil.py nt-desorden $X/qn.img 'archivo número 0150 con nombre largo.txt' > $X/h.txt
+    hostil_qemu nt64 $X/qn.img "dir c:\\muchos" ":pausa 20"
+    k=$(grep -a -c 'archivo n.mero' $S)
+    if hostil_vivo && [ $k -le 300 ]; then ok "QEMU, DD-5: una entrada desordenada en C:\\MUCHOS: «dir c:\\muchos» acaba ($k nombres; la 0.8.29 repetía sin fin) y el sistema sigue"
+    else ko "QEMU, DD-5: $k nombres en DIR; $(grep -a -m1 'excepción' $S)"; fi
+  fi
 fi
 }

@@ -7063,8 +7063,9 @@ if [ $hechos = 1 ]; then
     $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "\\otra\\red" ":pausa 2" "\\otra\\tls" ":pausa 2" \
     "copy \\document\\leeme.txt \\hispa\\nucleo.bin" "del \\hispa\\red.bin" "type \\hispa\\wifi.ini" "md \\hispa\\otra" "type \\hispa\\hispa.ini" \
     "\\otra\\paquetes instala d:\\paquetes\\nota.hpq" ":pausa 3" "paquetes instala d:\\paquetes\\nota.hpq" ":pausa 2" "s" ":pausa 4" \
-    "ipconfig" ":pausa 8" "\\hispa\\sshd.bin /servicio" ":pausa 4" "sshd /encender" ":pausa 25" "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" \
-    "admin" ":pausa 1" "s" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
+    "ipconfig" ":pausa 8" "\\hispa\\sshd.bin /servicio" ":pausa 4" "sshd /encender" ":pausa 2" \
+    "admin" ":pausa 1" "s" "sshd /encender" ":pausa 25" "copy \\document\\leeme.txt \\hispa\\admin.txt" "type \\hispa\\wifi.ini" "admin no" \
+    "type \\hispa\\ssh\\llave.ssh" "type \\hispa\\ssh\\sshd.ini" "del \\hispa\\admin.txt" ":pausa 1" > $X/t.sal 2>&1
   tr -d '\r' < $X/t.sal > $X/t.txt
   S=$X/t.txt
   mira "un programa que se llama RED.BIN (o TLS.BIN), lanzado de C:\\OTRA, no es un servicio: ni se apunta (91), ni memoria de DMA (94), ni dispositivos (156), ni ACPI (151), ni el sello de otro (158)" \
@@ -7098,6 +7099,8 @@ if [ $hechos = 1 ]; then
   if ! grep -q "^falso: apuntarse" <(sed -n '/^C:.>ipconfig/,$p' $S); then ok "el RED.BIN de mentira de la raíz no se lanza: el servicio sale de C:\\HISPA"
   else ko "el núcleo ha lanzado el RED.BIN de la raíz"; fi
   mira "la llave del servidor SSH no la lee nadie más (TYPE: acceso denegado); su SSHD.INI, sí" "^No puedo .*llave.ssh: acceso denegado" "^encendido=1$"
+  mira "(0.8.30, U3 de Claude 1) SSHD /ENCENDER sin el modo administrador: no (lo que queda encendido para los arranques, solo con el modo; antes bastaba con ser de un administrador)" \
+    "^Eso solo lo puede hacer un administrador\.$"
   mira "ADMIN: el núcleo pregunta (S o N) y, con S, se pueden cambiar los archivos del sistema y leer los secretos; ADMIN NO lo deja" \
     "El núcleo pregunta: ORDENES.BIN pide el MODO ADMINISTRADOR" "^permisos: modo administrador para ORDENES.BIN" "^Modo administrador: puede cambiar los archivos del sistema" \
     "^Red=AUTO,4361736100,secreto-de-la-wifi$" "^Modo administrador: dejado" "^No puedo borrar .*admin.txt: acceso denegado"

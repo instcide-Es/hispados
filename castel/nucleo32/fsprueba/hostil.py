@@ -16,7 +16,8 @@ falta, el número que se espera ver, tras «ESPERA »). Casos:
   fat32-enraiz RUTA      ese archivo de una FAT32 empieza en el cluster de la raíz (DD-11)
   ex-largo NOMBRE        un archivo exFAT seguido (sin FAT) mide más que el volumen (DD-2)
   nt-sinletras NOMBRE    el $FILE_NAME del registro de ese archivo, con 0 letras (DD-3)
-  nt-largoatr NOMBRE     el largo de un atributo de su registro, dañado (DD-4)
+  nt-largoatr NOMBRE [0xL]  el largo del $DATA de su registro, dañado (DD-4): 256 más, o L
+  mbr TIPO SECTORES      (no estropea) una tabla de particiones con una sola, desde INICIO (hostil.py mbr IMAGEN 06 N 64)
   nt-reservado NOMBRE    lo reservado del registro (de esa carpeta), distinto del de verdad (DD-6)
   nt-desorden NOMBRE     esa entrada de una hoja del índice, con un nombre que va detrás de la siguiente (DD-5)
   nt-entrada0 NOMBRE     esa entrada del índice, con 0 letras (DD-9)
@@ -153,10 +154,16 @@ class Ntfs:
 
 def main():
     caso, img = sys.argv[1], sys.argv[2]
-    arg = sys.argv[3] if len(sys.argv) > 3 and not sys.argv[3].isdigit() else None
+    arg = sys.argv[3] if len(sys.argv) > 3 and not sys.argv[3].isdigit() and caso != 'mbr' else None
     ini = int(sys.argv[-1]) if sys.argv[-1].isdigit() else 64
     b = bytearray(open(img, 'rb').read()); O = ini * 512
-    if caso.startswith('fat'):
+    if caso == 'mbr':
+        tipo, sec = int(sys.argv[3], 16), int(sys.argv[4])
+        b[0:512] = bytes(512)
+        struct.pack_into('<BBBBBBBBII', b, 446, 0x80, 0, 0, 0, tipo, 0, 0, 0, ini, sec)
+        b[510:512] = b'\x55\xAA'
+        print('tabla de particiones: una de tipo %02Xh, desde el sector %d, de %d sectores' % (tipo, ini, sec))
+    elif caso.startswith('fat'):
         f = Fat(b, O)
         if caso == 'fat-primero':
             e = f.busca(arg); viejo = f.primero(e)
@@ -223,8 +230,12 @@ def main():
                 print('DD-3: el $FILE_NAME de %s (registro %d), con 0 letras' % (arg, (o - n.mft) // n.rt))
             elif caso == 'nt-largoatr':
                 d = next(x for x in n.atributos(r) if u32(r, x) == 0x80)
-                p32(r, d + 4, u32(r, d + 4) + 0x100)
-                print('DD-4: el $DATA de %s, 256 octetos más largo de lo que es (se sale del registro usado)' % arg)
+                if len(sys.argv) > 4 and sys.argv[4].startswith('0x'):
+                    p32(r, d + 4, int(sys.argv[4], 16))
+                    print('DD-4: el $DATA de %s dice medir %s octetos' % (arg, sys.argv[4]))
+                else:
+                    p32(r, d + 4, u32(r, d + 4) + 0x100)
+                    print('DD-4: el $DATA de %s, 256 octetos más largo de lo que es (se sale del registro usado)' % arg)
             else:
                 p32(r, 28, n.rt // 2)
                 print('DD-6: el registro de %s dice reservar %d octetos (son %d)' % (arg, n.rt // 2, n.rt))
