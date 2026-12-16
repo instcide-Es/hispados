@@ -43,6 +43,7 @@ módulo Relojhpet
         t := puntero(mapear_aparato(dir, largo))
         si t = nulo entonces devolver 0 fin
         n := (largo - 36) div salto
+        si n = 0 entonces devolver 0 fin       ; (0.8.30) una RSDT/XSDT vacía: «hasta n - 1» daría la vuelta
         para i desde 0 hasta n - 1 hacer
             e := puntero(nat32(t) + 36 + i * salto)
             d := e[0]

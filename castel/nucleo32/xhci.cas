@@ -324,6 +324,9 @@ módulo Xhci
         xhcis[c].timbres := v + (cap[5] yb 0xFFFFFFFC)
         xhcis[c].rt := v + (cap[6] yb 0xFFFFFFE0)
         xhcis[c].puertos := hcs1 >> 24
+        ; (0.8.30) sin puertos, nada: «hasta puertos - 1» (sin signo) daría
+        ; 4.294 millones de vueltas escribiendo fuera de sus registros
+        si xhcis[c].puertos = 0 entonces devolver falla(pci, "dice no tener puertos (MaxPorts = 0)", hcs1) fin
         xhcis[c].ranuras := hcs1 yb 0xFF
         si xhcis[c].ranuras > MAX_RANURAS entonces xhcis[c].ranuras := MAX_RANURAS fin
         xhcis[c].contexto := 32

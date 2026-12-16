@@ -296,7 +296,7 @@ módulo UHpdf
                 pág[n_pág].an := c[0]
                 pág[n_pág].al := c[1]
                 pág[n_pág].mini := -1
-                si c[0] > 0 y n_minis < MAX_PÁG entonces
+                si c[0] > 0 y c[1] > 0 y n_minis < MAX_PÁG entonces       ; ((0.8.30) con alto 0, «hasta c[1] - 1» daba la vuelta)
                     p := minis + n_minis * LADO * LADO
                     para f desde 0 hasta c[1] - 1 hacer
                         leer(m, puntero(p + f * LADO), c[0] * 4)
