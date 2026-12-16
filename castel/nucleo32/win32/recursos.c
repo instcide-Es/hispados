@@ -391,7 +391,7 @@ static HBITMAP seccion_de(const u8 *p, u32 tam)
 		return 0;
 	if (h[4] != 0 && h[4] != 3)          /* (RLE: CreateDIBSection no lo hace) */
 		return 0;
-	ncol = bpp <= 8 ? (h[8] ? h[8] : 1u << bpp) : (h[4] == 3 ? 3 : 0);
+	ncol = bpp <= 8 ? (h[8] ? h[8] : 1u << bpp) : (h[4] == 3 && h[0] == 40 ? 3 : 0);	/* ((0.8.30, [E]) en las V4/V5, dentro) */
 	if (ncol > 256)
 		return 0;
 	paso = ((an * bpp + 31) / 32) * 4;

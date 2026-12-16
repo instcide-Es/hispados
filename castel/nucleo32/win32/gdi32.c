@@ -517,7 +517,7 @@ typedef struct { u32 tam; i32 an, al; u16 planos, bpp; u32 comp, tamimg; i32 xpp
 static int sup_de_bmi(Sup *s, const void *bmi_, const void *bits, u32 uso, Dc *d)
 {
 	const BIH *b = bmi_;
-	const u32 *tabla;
+	const u32 *tabla, *mas;
 	u32 n, k;
 	memset(s, 0, sizeof *s);
 	if (!b || b->tam < 12)
@@ -553,13 +553,16 @@ static int sup_de_bmi(Sup *s, const void *bmi_, const void *bits, u32 uso, Dc *d
 	if (b->comp != 0 && b->comp != 3)
 		return 0;        /* (RLE, no) */
 	tabla = (const u32 *)((const u8 *)bmi_ + b->tam);
+	/* (0.8.30, [E] de Claude 1) con BI_BITFIELDS las máscaras van en el
+	 * octeto 40: detrás de la cabecera de 40, y DENTRO de las V4/V5 (108, 124) */
+	mas = (const u32 *)((const u8 *)bmi_ + 40);
 	if (s->bpp == 16) {
-		if (b->comp == 3) { s->mr = tabla[0]; s->mg = tabla[1]; s->mb = tabla[2]; }
+		if (b->comp == 3) { s->mr = mas[0]; s->mg = mas[1]; s->mb = mas[2]; }
 		else { s->mr = 0x7C00; s->mg = 0x3E0; s->mb = 0x1F; }
 	}
-	if (s->bpp == 32 && b->comp == 3 && tabla[0] != 0xFF0000) {
+	if (s->bpp == 32 && b->comp == 3 && mas[0] != 0xFF0000) {
 		/* (32 bits con otras máscaras: como 16, por máscaras) */
-		s->mr = tabla[0]; s->mg = tabla[1]; s->mb = tabla[2];
+		s->mr = mas[0]; s->mg = mas[1]; s->mb = mas[2];
 	}
 	if (s->bpp <= 8) {
 		n = b->usados ? b->usados : 1u << s->bpp;
@@ -2057,7 +2060,7 @@ HBITMAP mapa_de_dib(const u8 *p, u32 tam)
 	if (an < 1 || al < 1 || an > MAX_LADO || al > MAX_LADO || bpp < 1 || bpp > 32)
 		return 0;
 	tabla = b->tam == 12 ? (b->tam + 3 * (((const u16 *)p)[5] <= 8 ? 1u << ((const u16 *)p)[5] : 0)) :
-		b->tam + 4 * (b->bpp <= 8 ? (b->usados ? b->usados : 1u << b->bpp) : (b->comp == 3 ? 3 : 0));
+		b->tam + 4 * (b->bpp <= 8 ? (b->usados ? b->usados : 1u << b->bpp) : (b->comp == 3 && b->tam == 40 ? 3 : 0));	/* ((0.8.30, [E]) en las V4/V5 van dentro) */
 	hace_falta = (u64)tabla + (u64)(((an * bpp + 31) / 32) * 4) * (u64)al;
 	/* (0.8.29) los puntos, dentro también con la cabecera vieja (de 12) y
 	 * con BI_BITFIELDS (3): antes solo se miraba con BI_RGB, y una de esas
