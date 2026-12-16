@@ -719,7 +719,7 @@ API(i32) MessageBoxA(HWND padre, const char *texto, const char *titulo, u32 tipo
 		for (k = 0; x[k]; k++)
 			if (x[k] == '\r' || x[k] == '\n' || x[k] == '\t')
 				x[k] = ' ';
-		diag_apunta("MessageBox «%s»: %s", titulo ? titulo : "Error", x);
+		diag_nota("MessageBox «%s»: %s", titulo ? titulo : "Error", x);
 	}
 	msg_interno = 0;
 	if (hay_icono)

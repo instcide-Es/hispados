@@ -5707,7 +5707,7 @@ else ko "(0.8.30) WIN32.LOG no va en UTF-8 con BOM: $(head -c 3 $L | od -An -tx1
 hlfin_log() { LC_ALL=C grep -aq "$1" $L && return 0; ko "(HL 2023) WIN32.LOG no dice «$1»: $(LC_ALL=C grep -a 'HLFIN' $L | tail -n 14 | tr '\r\n' '  ')"; return 1; }
 if hlfin_log "WIN32: ARRANCA: C:.JUEGOS.HLFIN.EXE$(printf '\r')" && hlfin_log "HLFIN.EXE: ShellExecute(open, steam://run/70): no hay programa para eso (31)" \
    && hlfin_log "HLFIN.EXE: CreateProcess: C:.JUEGOS.STEAMNOHAY.EXE -applaunch 70: no se ha podido lanzar (error 2)" && hlfin_log "HLFIN.EXE: LoadLibrary(NOHAYSDL.DLL): no se encuentra" \
-   && hlfin_log "HLFIN.EXE: MessageBox .Half-Life.: No se encuentra Steam. Vuelva a intentarlo." \
+   && hlfin_log "HLFIN.EXE: MessageBox .\{1,2\}Half-Life.\{1,2\}: No se encuentra Steam. Vuelva a intentarlo." \
    && hlfin_log "HLFIN.EXE: ACABA: ExitProcess con el c.\{1,2\}digo 7; llamada desde MSVCRT.DLL+0x[0-9a-f]* < HLFIN.EXE+0x" \
    && hlfin_log "HLFIN.EXE: ACABA: ExitProcess con el c.\{1,2\}digo 41; llamada desde HLFIN.EXE+0x" \
    && hlfin_log "HLFIN.EXE: ACABA: TerminateProcess (el suyo) con el c.\{1,2\}digo 42; llamada desde HLFIN.EXE+0x" \

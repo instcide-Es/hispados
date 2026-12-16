@@ -23,6 +23,7 @@ void mensaje_fatal(const char *t);   /* user32.c: un cuadro (o la consola) */
 
 void prepara_carpeta_usuario(void);   /* (JUEGOS) diagnostico.c */
 void diag_apunta(const char *f, ...);
+void diag_nota(const char *f, ...);
 void diag_donde(u32 dir, char *d, u32 cabe);
 const char *diag_ruta_log(void);
 int comprueba(const char *args);
@@ -281,20 +282,20 @@ int w32_principal(void)
 		proceso_espera_ficha(ficha_espera);   /* (HL-ANTOLOGÍA) hasta ResumeThread */
 	}
 	/* (0.8.30, HL) una línea por programa que arranca, con su línea de órdenes */
-	diag_apunta("ARRANCA: %s", linea_ordenes);
+	diag_nota("ARRANCA: %s", linea_ordenes);
 	if (escudo_antes(ruta_437)) {
 		traza("WIN32: Escudo dice que %s no se abra", ruta_437);
-		diag_apunta("ACABA: Escudo no deja abrir %s", ruta_exe);
+		diag_nota("ACABA: Escudo no deja abrir %s", ruta_exe);
 		sys_salir(255);
 	}
 	if (!cargar_exe(ruta_exe, &falta)) {
 		char t[200];
 		if (falta == 4) {
-			diag_apunta("ACABA: no se ha podido cargar (le falta una DLL o su DllMain ha fallado: lo de arriba)");
+			diag_nota("ACABA: no se ha podido cargar (le falta una DLL o su DllMain ha fallado: lo de arriba)");
 			sys_salir(255);
 		}
 		fmt(t, sizeof t, falta == 1 ? "No se encuentra %s." : falta == 3 ? "No hay memoria para %s." : "%s no es un programa de Windows de 32 bits.", ruta_exe);
-		diag_apunta("ACABA: %s", t);
+		diag_nota("ACABA: %s", t);
 		mensaje_fatal(t);
 		sys_salir(255);
 	}
@@ -307,7 +308,7 @@ int w32_principal(void)
 		tam_pila = 0x1000000;
 	pila = v_reservar(0, tam_pila, 1);
 	if (!pila) {
-		diag_apunta("ACABA: no hay memoria para la pila del programa (%u octetos)", tam_pila);
+		diag_nota("ACABA: no hay memoria para la pila del programa (%u octetos)", tam_pila);
 		mensaje_fatal("No hay memoria para la pila del programa.");
 		sys_salir(255);
 	}

@@ -146,18 +146,22 @@ static u32 abre_log(void)
 	return m;
 }
 
-/* añade una línea al registro (con la fecha, la hora y el programa) */
-void diag_apunta(const char *f, ...)
+/* añade una línea al registro (con la fecha, la hora y el programa); con
+ * «serie», también por el puerto serie (los fallos). (0.8.30) Las notas de
+ * lo que pasa (ARRANCA, ACABA, lo que se lanza, los MessageBox), solo al
+ * registro: por el puerto serie se colaban en medio de lo que escribe el
+ * programa (y de las pruebas) */
+static void diag_linea(int serie, const char *f, va_list va)
 {
 	char b[400], l[480], u[960];
-	va_list va;
 	HORA_W h;
 	u32 m, n;
 	const char *prog = mod_exe ? mod_exe->nombre : "WIN32";
-	va_start(va, f);
 	formato_win(b, sizeof b, f, va);
-	va_end(va);
-	aviso_serie("%s", b);
+	if (serie)
+		aviso_serie("%s", b);
+	else
+		traza("%s", b);
 	if (!ruta_log[0])
 		return;
 	GetLocalTime(&h);
@@ -170,6 +174,20 @@ void diag_apunta(const char *f, ...)
 	sys_cerrar(m);
 	if (!log_listo)
 		log_listo = 1;
+}
+void diag_apunta(const char *f, ...)
+{
+	va_list va;
+	va_start(va, f);
+	diag_linea(1, f, va);
+	va_end(va);
+}
+void diag_nota(const char *f, ...)
+{
+	va_list va;
+	va_start(va, f);
+	diag_linea(0, f, va);
+	va_end(va);
 }
 
 /* (0.8.30, HL) quién ha llamado: las direcciones de vuelta de la pila (desde
@@ -222,7 +240,7 @@ void diag_fin(const char *por, u32 c, u32 esp)
 	x[0] = 0;
 	if (c >= 0x80000000u)
 		fmt(x, sizeof x, " (0x%08x)", c);
-	diag_apunta("ACABA%s%s con el código %u%s%s%s", por ? ": " : "", por ? por : "", c, x, p[0] ? "; llamada desde " : "", p);
+	diag_nota("ACABA%s%s con el código %u%s%s%s", por ? ": " : "", por ? por : "", c, x, p[0] ? "; llamada desde " : "", p);
 }
 
 const char *diag_ruta_log(void) { return ruta_log[0] ? ruta_log : "el puerto serie"; }

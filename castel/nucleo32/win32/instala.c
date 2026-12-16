@@ -1318,7 +1318,7 @@ static u32 ejecuta_y_apunta(const char *op, const char *f, const char *p, const 
 {
 	void diag_apunta(const char *f, ...);
 	u32 r = ejecuta(op, f, p, dir, pi);
-	diag_apunta("ShellExecute(%s, %s%s%s): %s (%u)", op && *op ? op : "open", f ? f : "", p && *p ? " " : "", p ? p : "",
+	diag_nota("ShellExecute(%s, %s%s%s): %s (%u)", op && *op ? op : "open", f ? f : "", p && *p ? " " : "", p ? p : "",
 		    r > 32 ? "abierto" : r == 2 ? "no se encuentra" : r == 31 ? "no hay programa para eso" : r == 8 ? "no hay memoria" : "no se ha podido", r);
 	return r;
 }

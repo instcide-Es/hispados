@@ -488,7 +488,7 @@ API(BOOL) TerminateProcess(HANDLE h, u32 c)
 	{
 		void diag_apunta(const char *f, ...);
 		Obj *o = obj(h);
-		diag_apunta("TerminateProcess de otro proceso (%u) con el código %u", o ? o->a : 0, c);
+		diag_nota("TerminateProcess de otro proceso (%u) con el código %u", o ? o->a : 0, c);
 	}
 	return proceso_acaba(h, c);      /* (HL-ANTOLOGÍA) un hijo: procesos.c */
 }
@@ -1425,9 +1425,9 @@ API(BOOL) CreateProcessA(const char *app, char *linea, void *a, void *b, BOOL he
 		 * (steam.exe, su actualizador) y se cierra, queda dicho */
 		void diag_apunta(const char *f, ...);
 		if (ES_ERROR(t))
-			diag_apunta("CreateProcess: %s%s%s: no se ha podido lanzar (error %u)", r1252, args[0] ? " " : "", args, error_de(t));
+			diag_nota("CreateProcess: %s%s%s: no se ha podido lanzar (error %u)", r1252, args[0] ? " " : "", args, error_de(t));
 		else
-			diag_apunta("CreateProcess: %s%s%s: lanzado (proceso %u)", r1252, args[0] ? " " : "", args, t);
+			diag_nota("CreateProcess: %s%s%s: lanzado (proceso %u)", r1252, args[0] ? " " : "", args, t);
 	}
 	if (ES_ERROR(t)) {
 		void proceso_ficha_quita(u32 f);

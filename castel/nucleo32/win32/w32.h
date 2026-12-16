@@ -234,6 +234,7 @@ void w32_salir(u32 c) __attribute__((noreturn));
 /* (0.8.30, HL) lo mismo, diciendo por qué (WIN32.LOG: «ACABA: por...») y,
  * con «esp», de dónde viene (las vueltas de la pila desde ahí) */
 void w32_salir_por(const char *por, u32 c, u32 esp) __attribute__((noreturn));
+void diag_nota(const char *f, ...);   /* (0.8.30) una línea a WIN32.LOG, sin el puerto serie (diagnostico.c) */
 void carpeta_de_trabajo(char *d, u32 cabe);
 void ruta_entera(const char *r, char *d, u32 cabe);
 u32 tics_ms(void);
