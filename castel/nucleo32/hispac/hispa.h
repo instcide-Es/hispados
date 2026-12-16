@@ -126,6 +126,10 @@ struct suceso { u32 clase, a, b, c; };
 #define PRIMERA_SEGURA 0x1000
 #define MAX_DATOS 8192
 
+#ifdef HISPA_PRUEBA
+/* (0.8.30) las pruebas en Linux (p. ej. tailscale/prueba_control.c): la llamada, de fuera */
+u32 sc(u32 n, u32 a, u32 b, u32 c);
+#else
 static inline u32 sc(u32 n, u32 a, u32 b, u32 c)
 {
 	u32 r;
@@ -133,6 +137,7 @@ static inline u32 sc(u32 n, u32 a, u32 b, u32 c)
 	__asm__ __volatile__("int $0x80" : "=a"(r) : "a"(n), "b"(a), "c"(b), "d"(c) : "memory");
 	return r;
 }
+#endif
 
 /* ---- libc (nucleo32/tls/libc.c) ---- */
 int formatear(char *d, int cabe, const char *p, ...);

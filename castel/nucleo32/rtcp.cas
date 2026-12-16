@@ -484,7 +484,7 @@ módulo Rtcp
             fin
             si i + 1 >= hl entonces romper fin
             ol := p[i + 1]
-            si ol < 2 entonces romper fin
+            si ol < 2 o i + ol > hl entonces romper fin     ; ((0.8.30, RS-6) la opción, dentro de la cabecera)
             si op = 2 y ol = 4 entonces c.mss := mín(lee16(p + i + 2), 1460) fin
             i := i + ol
         fin
@@ -783,7 +783,7 @@ módulo Rtcp
                     fin
                     si i + 1 >= hl entonces romper fin
                     ol := p[i + 1]
-                    si ol < 2 entonces romper fin
+                    si ol < 2 o i + ol > hl entonces romper fin     ; ((0.8.30, RS-6) dentro de la cabecera)
                     si op = 2 y ol = 4 entonces c.mss := mín(lee16(p + i + 2), 1460) fin
                     i := i + ol
                 fin

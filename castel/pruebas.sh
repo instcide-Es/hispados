@@ -5181,6 +5181,11 @@ export MTOOLS_SKIP_CHECK=1
 if bash $AQUI/nucleo32/hispac/hacer.sh $R/bin > $R/hacer.txt 2>&1; then
   ok "nucleo32/hispac/hacer.sh: SSH.BIN, SSHD.BIN, WG.BIN y TAILSCAL.BIN con Monocypher ($(stat -c %s $R/bin/SSH.BIN), $(stat -c %s $R/bin/SSHD.BIN), $(stat -c %s $R/bin/WG.BIN) y $(stat -c %s $R/bin/TAILSCAL.BIN) octetos)"
 else ko "nucleo32/hispac/hacer.sh no los hace: $(tail -n 1 $R/hacer.txt)"; fi
+# (0.8.30, U1, RS-3 y RS-4 de Claude 1) el control de Tailscale, en Linux, con frames de
+# HTTP/2 que manda un servidor de control hostil (tailscale/prueba_control.sh)
+while IFS= read -r l; do
+  case "$l" in bien:*) ok "Tailscale, control: ${l#bien: }" ;; mal:*) ko "Tailscale, control: ${l#mal: }" ;; esac
+done < <(TMPDIR=$R bash $AQUI/nucleo32/tailscale/prueba_control.sh 2>&1)
 ssh-keygen -q -t ed25519 -N '' -f $R/clave -C prueba
 PS=$((30000 + RANDOM % 10000)); PH=$((PS + 1))
 bash $AQUI/nucleo32/hispac/prueba_red.sh sshd $R/sshd $PS

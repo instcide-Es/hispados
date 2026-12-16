@@ -222,7 +222,7 @@ módulo Https
             u_camino[0] := '/'
             k := 1
         fin
-        mientras p[i] <> 0 y p[i] <> '#' y k < 1022 hacer
+        mientras p[i] <> 0 y p[i] <> '#' y k < 1020 hacer     ; ((0.8.30, RS-1) un espacio son tres: con 1022, k + 2 se salía)
             ; (los espacios no van en una dirección)
             si p[i] = ' ' entonces
                 u_camino[k] := '%'

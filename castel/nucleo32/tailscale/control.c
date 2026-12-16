@@ -249,6 +249,20 @@ static int llena_crudo(u32 espera)
 	return 1;
 }
 
+/* (0.8.30, RS-2 de Claude 1) lo mismo, con un plazo (tics de h_tics): tras
+ * el 101, un servidor que no manda nada (o de octeto en octeto) dejaba
+ * TAILSCALE esperando para siempre */
+static int llena_plazo(u32 plazo)
+{
+	int r = llena_crudo(100);
+	if (r == 0 && (int)(h_tics() - plazo) >= 0) {
+		formatear(ts_error, sizeof ts_error, "el servidor de control no termina de contestar a /ts2021");
+		conectado = 0;
+		return -1;
+	}
+	return r;
+}
+
 /* el texto en claro que ha llegado (los registros ya abiertos) */
 static u8 claro[65536];
 static u32 n_claro;
@@ -259,9 +273,10 @@ static int claro_entero(void)
 {
 	if (n_claro < 9)
 		return 0;
+	/* ((0.8.30, RS-3) sin sumar: «9 + l» daba la vuelta) */
 	if (temprano && !memcmp(claro, "\xff\xff\xffTS", 5))
-		return n_claro >= 9 + ((u32)claro[5] << 24 | claro[6] << 16 | claro[7] << 8 | claro[8]);
-	return n_claro >= 9 + (claro[0] << 16 | claro[1] << 8 | claro[2]);
+		return n_claro - 9 >= ((u32)claro[5] << 24 | claro[6] << 16 | claro[7] << 8 | claro[8]);
+	return n_claro - 9 >= (u32)(claro[0] << 16 | claro[1] << 8 | claro[2]);
 }
 
 static int registros(u32 espera)
@@ -429,6 +444,10 @@ static int frames(void)
 		temprano = 0;
 		if (!memcmp(claro, "\xff\xff\xffTS", 5)) {
 			u32 l = (u32)claro[5] << 24 | claro[6] << 16 | claro[7] << 8 | claro[8];
+			if (l > sizeof claro - 9) {	/* (0.8.30, RS-3) no cabe: «9 + l» daba la vuelta */
+				conectado = 0;
+				return -1;
+			}
 			if (9 + l > n_claro) {
 				temprano = 1;
 				return 0;
@@ -444,7 +463,7 @@ static int frames(void)
 		u32 l = claro[0] << 16 | claro[1] << 8 | claro[2], tipo = claro[3], band = claro[4];
 		u32 id = (claro[5] & 0x7F) << 24 | claro[6] << 16 | claro[7] << 8 | claro[8];
 		u8 *p = claro + 9;
-		if (9 + l > sizeof claro) {
+		if (l > 16384 || 9 + l > sizeof claro) {	/* ((0.8.30, RS-3) el tamaño de frame de HTTP/2 que no hemos subido) */
 			conectado = 0;
 			return -1;
 		}
@@ -462,6 +481,10 @@ static int frames(void)
 				frame(H2_SETTINGS, 1, 0, 0, 0);
 			break;
 		case H2_PING:
+			if (l != 8) {			/* ((0.8.30, RS-4) un PING mide 8) */
+				conectado = 0;
+				return -1;
+			}
 			if (!(band & 1))
 				frame(H2_PING, 1, 0, p, 8);
 			break;
@@ -484,6 +507,10 @@ static int frames(void)
 					i = 1;		/* (relleno) */
 				if (band & 0x20)
 					i += 5;		/* (prioridad) */
+				if (i > l) {		/* ((0.8.30, RS-4) si no, «l - i» daba la vuelta) */
+					conectado = 0;
+					return -1;
+				}
 				/* «:status» es casi siempre lo primero: 0x88 es el 200 de la tabla */
 				if (!codigo_flujo) {
 					/* (antes del «:status» puede venir un cambio de tamaño de la tabla: 001xxxxx) */
@@ -515,10 +542,17 @@ static int frames(void)
 			if (id == flujo) {
 				u32 i = 0, k = l;
 				if (band & 8) {
+					/* (0.8.30, U1 de Claude 1) el relleno, no más que lo que hay: con
+					 * p[0] > l - 1, «l - 1 - p[0]» daba la vuelta y se copiaban casi 4 GB */
+					if (l < 1 || p[0] > l - 1) {
+						formatear(ts_error, sizeof ts_error, "el servidor de control manda un relleno que no puede ser");
+						conectado = 0;
+						return -1;
+					}
 					i = 1;
 					k = l - 1 - p[0];
 				}
-				if (n_cuerpo + k > cabe_cuerpo) {
+				if (n_cuerpo > cabe_cuerpo || k > cabe_cuerpo - n_cuerpo) {	/* (U1: sin sumar) */
 					formatear(ts_error, sizeof ts_error, "lo que manda el servidor de control no cabe");
 					conectado = 0;
 					return -1;
@@ -571,6 +605,7 @@ int ts_conecta(void)
 	char b64[160], pedido[600];
 	char prologo[40];
 	int n;
+	u32 plazo;
 
 	ts_desconecta();
 	if (parte_url() < 0)
@@ -622,23 +657,24 @@ int ts_conecta(void)
 	}
 	memcpy(crudo, resto, n_resto);
 	n_crudo = n_resto;
+	plazo = h_tics() + 20 * h_hz;		/* (RS-2) 20 s para lo que queda */
 	/* la respuesta de Noise: 3 + 48 */
 	while (n_crudo < 3) {
-		if (llena_crudo(100) < 0)
+		if (llena_plazo(plazo) < 0)
 			goto mal;
 	}
 	if (crudo[0] == 3) {
 		/* un error, en claro */
 		u32 l = crudo[1] << 8 | crudo[2];
 		while (n_crudo < 3 + l && n_crudo < sizeof crudo)
-			if (llena_crudo(100) < 0)
+			if (llena_plazo(plazo) < 0)
 				break;
 		crudo[n_crudo < sizeof crudo ? n_crudo : sizeof crudo - 1] = 0;
 		formatear(ts_error, sizeof ts_error, "el servidor de control dice: %s", (char *)crudo + 3);
 		goto mal;
 	}
 	while (n_crudo < 51)
-		if (llena_crudo(100) < 0)
+		if (llena_plazo(plazo) < 0)
 			goto mal;
 	if (crudo[0] != 2 || (crudo[1] << 8 | crudo[2]) != 48) {
 		formatear(ts_error, sizeof ts_error, "/ts2021: respuesta de Noise mal hecha");

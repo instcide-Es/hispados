@@ -455,7 +455,7 @@ static void mira_anuncio(struct aparato *a, const u8 *d, int n)
 		} else if (t == 0x19 && l >= 3)
 			a->aspecto = le16(d + i + 2);
 		else if ((t == 0x02 || t == 0x03) && l >= 3)
-			for (k = 0; k + 1 < l; k += 2)
+			for (k = 0; k + 2 < l; k += 2)	/* ((0.8.30, RS-6) los dos octetos, dentro: con k + 1 < l, el segundo se salía) */
 				if (le16(d + i + 2 + k) == 0x1812)
 					a->hid_le = 1;
 		i += 1 + l;

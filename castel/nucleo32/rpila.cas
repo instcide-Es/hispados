@@ -873,7 +873,7 @@ módulo Rpila
             largo := p[i + 1]
             si i + 2 + largo > n entonces romper fin
             según nat16(op)
-                caso 53: clase_m := p[i + 2]
+                caso 53: si largo >= 1 entonces clase_m := p[i + 2] fin      ; ((0.8.30, RS-6) con largo 0, era el octeto de la siguiente)
                 caso 54: si largo >= 4 entonces srv := lee_ip(p + i + 2) fin
                 caso 1: si largo >= 4 entonces m := lee_ip(p + i + 2) fin
                 caso 3: si largo >= 4 entonces r := lee_ip(p + i + 2) fin
@@ -882,6 +882,11 @@ módulo Rpila
             fin
             i := i + 2 + largo
         fin
+        ; (0.8.30, RS-5 de Claude 1) una oferta o un ACK con la IP 0 o la de
+        ; difusión no se toman (nos dejaban sin red, o con la de todos); y un
+        ; NAK, solo del servidor con el que se está hablando
+        si (clase_m = 2 o clase_m = 5) y (ofrecida = 0 o ofrecida = 0xFFFFFFFF) entonces devolver fin
+        si clase_m = 6 y dhcp_servidor <> 0 y srv <> dhcp_servidor entonces devolver fin
         si clase_m = 2 y dhcp_estado = D_BUSCANDO entonces
             ; una oferta: se pide
             dhcp_ofrecida := ofrecida
