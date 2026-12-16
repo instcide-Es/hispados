@@ -1028,17 +1028,24 @@ módulo Ntfs
     función busca_en(v: nat32, f: nat32): bool
         variable b, hondo, l, oc, fin_, k, n: nat32
         variable p: puntero a byte
-        variable último, hijo, sigue: bool
+        variable último, hijo, sigue, roto: bool
         variable c: ent32
         b := 0
         hondo := 0
         sigue := cierto
+        roto := falso
         mientras sigue y hondo < MAX_HONDO hacer
             sigue := falso
-            si no bloque(v, f, b, p, fin_) entonces romper fin
+            si no bloque(v, f, b, p, fin_) entonces
+                roto := cierto
+                romper
+            fin
             oc := 0
             mientras oc < fin_ hacer
-                si no entrada_vale(p + oc, fin_ - oc, l, último, hijo) entonces romper fin
+                si no entrada_vale(p + oc, fin_ - oc, l, último, hijo) entonces
+                    roto := cierto
+                    romper
+                fin
                 si último entonces
                     c := -1
                 sino
@@ -1076,7 +1083,10 @@ módulo Ntfs
             fin
             b := b + 1
         fin
-        fallo := falso
+        ; (0.8.30, SS-2 de Claude 1) si bajando por el árbol algo no valía y
+        ; de uno en uno tampoco está, es un fallo, no «no está»: si no, crear
+        ; seguía y escribía en una carpeta dañada (y el núcleo se paraba)
+        fallo := roto
         devolver falso
     fin
 

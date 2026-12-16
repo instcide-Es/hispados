@@ -154,6 +154,32 @@ módulo FatPrueba
         r := Fat.cerrar_archivo(m)
         imprimir3("pon %s: %u octetos, cerrar %X\n", nat32(dirección(ruta[0])), total, r)
     fin
+    variable nombre_m: arreglo [300] de byte
+    función muchos(crear: bool)
+        variable n, i, m, bien: nat32
+        variable d: arreglo [2] de nat32
+        n := 0
+        texto_a_natural(ruta2, n)
+        si crear entonces Fat.crear_carpeta(0, ruta) fin
+        bien := 0
+        para i desde 1 hasta n hacer
+            d[0] := nat32(dirección(ruta[0]))
+            d[1] := i
+            formatear(nombre_m, 300, "%s\\Archivo n\xA3mero %04u de la prueba de nombres largos.txt", d)
+            si crear entonces
+                m := Fat.abrir_archivo(0, nombre_m, 2)
+                si m < 0xFFFFFFF0 entonces
+                    Fat.cerrar_archivo(m)
+                    bien := bien + 1
+                fin
+            sino
+                si Fat.borrar_archivo(0, nombre_m) = 0 entonces bien := bien + 1 fin
+            fin
+        fin
+        si no crear entonces imprimir1("rd: %X\n", Fat.borrar_carpeta(0, ruta)) fin
+        imprimir2("muchos %s: %u bien\n", nat32(dirección(ruta[0])), bien)
+    fin
+
     función orden(q: puntero a byte)
         variable i, l, c: nat32
         variable t: arreglo [32] de byte
@@ -182,6 +208,14 @@ módulo FatPrueba
         sino si empieza_por(q, "ren:") entonces
             parte_igual(q + 4)
             imprimir2("ren %s: %X\n", nat32(dirección(ruta[0])), Fat.renombrar(0, ruta, ruta2))
+        sino si empieza_por(q, "muchos:") entonces
+            ; muchos:carpeta=N: N archivos de nombre largo en esa carpeta (y la crea)
+            parte_igual(q + 7)
+            muchos(cierto)
+        sino si empieza_por(q, "sinmuchos:") entonces
+            ; sinmuchos:carpeta=N: los borra, y la carpeta
+            parte_igual(q + 10)
+            muchos(falso)
         sino si iguales(q, "libres") entonces
             imprimir1("libres: %u\n", Fat.clusters_libres(0))
         sino si iguales(q, "pronto") entonces

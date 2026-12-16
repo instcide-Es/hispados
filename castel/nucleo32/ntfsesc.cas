@@ -256,6 +256,13 @@ módulo NtfsEsc
             fallo := cierto
             devolver falso
         fin
+        ; (0.8.30, SS-1 de Claude 1) lo reservado, no más que el registro, y lo
+        ; usado, no más que lo reservado: libre_en (reservado - usado) daba la
+        ; vuelta, todo «cabía» y hace_nr escribía en abuf (4 K) sin tope
+        si p32(b + 28) > vols[v].reg_tam o p32(b + 24) > p32(b + 28) entonces
+            fallo := cierto
+            devolver falso
+        fin
         devolver cierto
     fin
 
@@ -1219,11 +1226,12 @@ módulo NtfsEsc
             i := i + 1
         fin
         llenar(abuf, h, 0)
-        rl_cifra(r, i0, dirección(abuf[h]), 0, hasta_i, usados)
+        ; ((0.8.30, SS-1) con tope: lo que cabe en abuf)
+        rl_cifra(r, i0, dirección(abuf[h]), MAX_REG - h - 8, hasta_i, usados)
         ; (rl_cifra sin límite llega al final: se corta en i1)
         si hasta_i <> i1 entonces
             ; los de i0 a i1, otra vez, con el 0 del final
-            rl_cifra_hasta(r, i0, i1, dirección(abuf[h]), usados)
+            rl_cifra_hasta(r, i0, i1, dirección(abuf[h]), MAX_REG - h - 8, usados)
         fin
         l := (h + usados + 7) yb (nob 7)
         llenar(dirección(abuf[h + usados]), l - h - usados, 0)
@@ -1267,12 +1275,13 @@ módulo NtfsEsc
     fin
 
     ; como rl_cifra, de i0 a i1 (sin él), sin límite
-    función rl_cifra_hasta(r: nat32, i0: nat32, i1: nat32, d: puntero a byte, ref usados: nat32)
+    función rl_cifra_hasta(r: nat32, i0: nat32, i1: nat32, d: puntero a byte, cabe: nat32, ref usados: nat32)
         variable guarda_n, hasta_i: nat32
         guarda_n := rl_n[r]
         rl_n[r] := i1
-        rl_cifra(r, i0, d, 0, hasta_i, usados)
+        rl_cifra(r, i0, d, cabe, hasta_i, usados)
         rl_n[r] := guarda_n
+        si hasta_i < i1 entonces fallo := cierto fin       ; ((0.8.30, SS-1) no ha cabido: el atributo no vale)
     fin
 
     ; un registro de extensión nuevo para el archivo de la casilla s: lo pide
@@ -2402,7 +2411,9 @@ módulo NtfsEsc
             r := reg(s, k)
             eo := p32(r + val + 16)
             il := p32(r + val + 20)
-            si eo < 16 o il < eo + 16 o 16 + il > p32(r + off + 16) entonces
+            ; ((0.8.30, SS-2 de Claude 1) sin sumas que den la vuelta: con il =
+            ; FFFFFFF8h, «16 + il» era 8 y «md» paraba el núcleo)
+            si eo < 16 o il < 16 o p32(r + off + 16) < 16 o il > p32(r + off + 16) - 16 o eo > il - 16 entonces
                 fallo := cierto
                 devolver falso
             fin
@@ -2445,7 +2456,7 @@ módulo NtfsEsc
         fin
         eo := p32(dirección(nodo[24]))
         il := p32(dirección(nodo[28]))
-        si eo < 16 o il > vols[v].indx_tam - 24 o il < eo + 16 o p32(dirección(nodo[16])) <> vcn_de_bloque(v, b) entonces
+        si eo < 16 o il < 16 o il > vols[v].indx_tam - 24 o eo > il - 16 o p32(dirección(nodo[16])) <> vcn_de_bloque(v, b) entonces   ; ((0.8.30, SS-2) sin «eo + 16»)
             fallo := cierto
             devolver falso
         fin

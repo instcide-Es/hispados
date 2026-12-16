@@ -225,6 +225,7 @@ módulo Dispositivos
     función de_pci(a: nat32): nat32
         variable k: nat32
         variable f: puntero a Dispositivo
+        si n = 0 entonces devolver SIN_PADRE fin        ; ((0.8.30, SS-3) «hasta n - 1» daría la vuelta)
         para k desde 0 hasta n - 1 hacer
             f := ficha(k)
             si f <> nulo y f.bus = BUS_PCI y f.dirección = a entonces devolver k fin
@@ -235,6 +236,7 @@ módulo Dispositivos
     función de_bus(bus: nat32, dir: nat32): nat32
         variable k: nat32
         variable f: puntero a Dispositivo
+        si n = 0 entonces devolver SIN_PADRE fin        ; ((0.8.30, SS-3) «hasta n - 1» daría la vuelta)
         para k desde 0 hasta n - 1 hacer
             f := ficha(k)
             si f <> nulo y f.bus = bus y f.dirección = dir entonces devolver k fin
@@ -866,8 +868,9 @@ módulo Dispositivos
                 añade()
             fin
         fin
-        ; los que cuelgan de un concentrador, de él
-        para k desde primero hasta n - 1 hacer
+        ; los que cuelgan de un concentrador, de él ((0.8.30, SS-3) sin «hasta n - 1»: con n = 0 daba la vuelta)
+        k := primero
+        mientras k < n hacer
             f := ficha(k)
             si f <> nulo y f.dirección < MAX_APARATOS entonces
                 i := f.dirección
@@ -876,6 +879,7 @@ módulo Dispositivos
                     si h <> SIN_PADRE entonces f.padre := h fin
                 fin
             fin
+            k := k + 1
         fin
         ; y lo que no se ha dejado enumerar
         ; (TRAVELMATE-2) una ficha por puerto (no una por intento), sin los
@@ -921,11 +925,13 @@ módulo Dispositivos
                 p := SIN_PADRE
                 si Discos.discos[d].clase = DE_ATA entonces
                     lleva(EST_FUNCIONA, "ata.cas")
-                    para k desde 0 hasta n - 1 hacer
+                    k := 0                                  ; ((0.8.30, SS-3) sin «hasta n - 1»)
+                    mientras k < n hacer
                         f := ficha(k)
                         si p = SIN_PADRE y f <> nulo entonces
                             si f.bus = BUS_PCI y (f.clase >> 8) = 0x0101 entonces p := k fin
                         fin
+                        k := k + 1
                     fin
                 sino si Discos.discos[d].clase = DE_AHCI entonces
                     lleva(EST_FUNCIONA, "ahci.cas")
@@ -953,11 +959,13 @@ módulo Dispositivos
                             si lectores[l].cuál < MAX_IDE_CD entonces
                                 uno.dato3 := L_IDE ob (lectores_ide[lectores[l].cuál].canal << 8) ob (lectores_ide[lectores[l].cuál].unidad << 9)
                             fin
-                            para k desde 0 hasta n - 1 hacer
+                            k := 0                                  ; ((0.8.30, SS-3) sin «hasta n - 1»)
+                            mientras k < n hacer
                                 f := ficha(k)
                                 si p = SIN_PADRE y f <> nulo entonces
                                     si f.bus = BUS_PCI y (f.clase >> 8) = 0x0101 entonces p := k fin
                                 fin
+                                k := k + 1
                             fin
                         sino si lectores[l].clase = L_SATA entonces
                             lleva(EST_FUNCIONA, "ahcicd.cas")

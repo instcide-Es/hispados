@@ -569,6 +569,7 @@ módulo Red
     función registros(física: nat32, octetos: nat32): nat32
         variable d, n, i, v, z: nat32
         z := de_quién()
+        si octetos = 0 o octetos > 64 * PÁGINA entonces devolver NO_VALE fin     ; ((0.8.30, SS-5) antes de sumar: «d + octetos» daba la vuelta)
         d := física yb (PÁGINA - 1)
         n := (d + octetos + PÁGINA - 1) div PÁGINA
         si octetos = 0 o n > 64 o n_trozos[z] >= MAX_TROZOS entonces devolver NO_VALE fin

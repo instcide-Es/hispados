@@ -18,7 +18,8 @@ falta, el número que se espera ver, tras «ESPERA »). Casos:
   nt-sinletras NOMBRE    el $FILE_NAME del registro de ese archivo, con 0 letras (DD-3)
   nt-largoatr NOMBRE [0xL]  el largo del $DATA de su registro, dañado (DD-4): 256 más, o L
   mbr TIPO SECTORES      (no estropea) una tabla de particiones con una sola, desde INICIO (hostil.py mbr IMAGEN 06 N 64)
-  nt-reservado NOMBRE    lo reservado del registro (de esa carpeta), distinto del de verdad (DD-6)
+  nt-reservado NOMBRE [0xR]  lo reservado del registro (de esa carpeta), distinto del de verdad (DD-6)
+  nt-raizil NOMBRE       el $INDEX_ROOT de esa carpeta dice medir FFFFFFF8h (SS-2)
   nt-desorden NOMBRE     esa entrada de una hoja del índice, con un nombre que va detrás de la siguiente (DD-5)
   nt-entrada0 NOMBRE     esa entrada del índice, con 0 letras (DD-9)
   iso-registro           un registro de la raíz de un ISO, de 20 octetos (DD-10)
@@ -223,7 +224,14 @@ def main():
         else: sys.exit('hostil.py: no está ' + arg)
     elif caso.startswith('nt-'):
         n = Ntfs(b, O)
-        if caso in ('nt-sinletras', 'nt-largoatr', 'nt-reservado'):
+        if caso == 'nt-raizil':
+            o, r, a = n.registro_de(arg)
+            x = next(y for y in n.atributos(r) if u32(r, y) == 0x90)
+            v = x + u16(r, x + 20)
+            p32(r, v + 20, 0xFFFFFFF8)
+            n.guarda(o, r)
+            print('SS-2: el $INDEX_ROOT de %s dice medir FFFFFFF8h' % arg)
+        elif caso in ('nt-sinletras', 'nt-largoatr', 'nt-reservado'):
             o, r, a = n.registro_de(arg)
             if caso == 'nt-sinletras':
                 v = a + u16(r, a + 20); r[v + 64] = 0
@@ -237,8 +245,9 @@ def main():
                     p32(r, d + 4, u32(r, d + 4) + 0x100)
                     print('DD-4: el $DATA de %s, 256 octetos más largo de lo que es (se sale del registro usado)' % arg)
             else:
-                p32(r, 28, n.rt // 2)
-                print('DD-6: el registro de %s dice reservar %d octetos (son %d)' % (arg, n.rt // 2, n.rt))
+                res = int(sys.argv[4], 16) if len(sys.argv) > 4 and sys.argv[4].startswith('0x') else n.rt // 2
+                p32(r, 28, res)
+                print('DD-6: el registro de %s dice reservar %d octetos (son %d)' % (arg, res, n.rt))
             n.guarda(o, r)
         elif caso in ('nt-desorden', 'nt-entrada0'):
             for o, r in n.indx():

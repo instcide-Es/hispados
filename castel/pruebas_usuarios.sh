@@ -659,14 +659,14 @@ if command -v ssh > /dev/null && command -v ssh-keygen > /dev/null; then
   ) &
   FUERA=$!
   ESCRIBE=1 SATA=$X/h.img MEMORIA=128 MODULOS= ARRANQUE=ordenes QEMU_MAS="-netdev user,id=n0,hostfwd=tcp:127.0.0.1:$PS-:22 -device e1000,netdev=n0" \
-    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "sshd /encender" \
+    $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN ":pausa 3" "espia" ":pausa 3" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 6" "ordenes" ":pausa 2" "admin" ":pausa 1" "uno2tres" ":pausa 6" "sshd /encender" ":pausa 3" "admin no" \
     ":hasta 300 1 7 intentos seguidos que no valen" "salir" ":pausa 2" "salir" ":pausa 2" "Ana" ":pausa 1" "uno2tres" ":pausa 8" > $X/h.sal 2>&1
   wait $FUERA
   tr -d '\r' < $X/h.sal > $X/h.txt
   # (TYPE da el archivo tal cual: con sus CR LF)
   for f in $X/s_*.txt; do tr -d '\r' < $f > $f.l && mv $f.l $f; done
   S=$X/h.txt
-  mira "SSHD encendido por una administradora (Ana), con los usuarios" "^Servidor SSH encendido (puerto 22)" "red: tcp: escuchando en el puerto 22$"
+  mira "SSHD encendido por una administradora (Ana), con los usuarios (desde la 0.8.30, U3: en el modo administrador)" "^Servidor SSH encendido (puerto 22)" "red: tcp: escuchando en el puerto 22$"
   sal2=$(sed -n 's/^espia: azar //p' $X/h.txt)
   if [ ${#sal1} = 64 ] && [ ${#sal2} = 64 ] && [ ${#sal3} = 64 ] && [ "$sal1" != "$sal2" ] && [ "$sal3" != "$sal2" ] && [ "$sal1" != "$sal3" ]; then
     ok "el azar del núcleo (la llamada 210) no se repite: tres arranques, tres distintos (${sal1:0:12}..., ${sal3:0:12}..., ${sal2:0:12}...), también dos con la misma AZAR.SEM"

@@ -701,6 +701,7 @@ módulo Sonido
 
     función registros(física: nat32, octetos: nat32): nat32
         variable d, n, i, v: nat32
+        si octetos = 0 o octetos > 16 * PÁGINA entonces devolver NO_VALE fin     ; ((0.8.30, SS-5) antes de sumar)
         d := física yb (PÁGINA - 1)
         n := (d + octetos + PÁGINA - 1) div PÁGINA
         si octetos = 0 o n > 16 o n_trozos >= MAX_TROZOS entonces devolver NO_VALE fin

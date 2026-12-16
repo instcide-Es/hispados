@@ -25,8 +25,9 @@
 #   5. ISO 9660: un registro de 20 octetos (DD-10), y un disco de dos
 #      sesiones cuyo PVD solo cuenta la última ([B] de la 0.8.29);
 #   7. (con HOSTIL_QEMU=0, no) dentro del sistema, en QEMU, con disco SATA y
-#      tabla de particiones: las muestras de Claude 1 que con la 0.8.29
-#      paraban el núcleo, lo colgaban, no acababan un DIR o escribían fuera;
+#      tabla de particiones: las siete muestras de Claude 1 que con la 0.8.29
+#      paraban el núcleo, lo colgaban, no acababan un DIR, escribían fuera,
+#      vaciaban un exFAT o perdían una carpeta NTFS (y el NTFS sano);
 #   6. los cinco volúmenes sanos: lo mismo que con el código de antes (con
 #      HOSTIL_ANTES=<rama o commit>, p. ej. rel-0829, que ha de estar en el
 #      git de $AQUI: se compila también el de entonces y se comparan las
@@ -164,6 +165,16 @@ if command -v mkntfs > /dev/null && command -v ntfs-3g > /dev/null && python3 -I
   if grep -aq '^pon .Documentos.nuevo.bin: error' $S && grep -aq '^md .Documentos.otra: FFFFFF' $S && [ $c = 0 ] && ! grep -aq '^ERROR' $S; then
     ok "DD-6, NTFS: $(cut -c7- $X/h.txt): crear en ella da error, y la carpeta (y todo lo demás) se sigue leyendo entera"
   else ko "DD-6, NTFS: $(grep -a -E '^pon|^md|^ERROR' $S | head -3 | tr '\n' ' '); $c archivos distintos"; fi
+  # SS-1 (Claude 1, 20:32): lo reservado, MÁS que el registro (0x2000): libre_en daba de sobra
+  cp $X/n.img $X/c.img; python3 -I $F/hostil.py nt-reservado $X/c.img Documentos 0x2000 > $X/h.txt
+  S=$X/ss1.txt; hostil_corre c.img x 64 rw 'pon:\Documentos\nuevo.bin=nuevo.bin|pon:\Documentos\otro.bin=nuevo.bin|md:\Documentos\otra|arbol'
+  c=$(hostil_iguales $X/n.arbol 'nuevo.bin\|otro.bin\|otra')
+  if [ "$(grep -a -c -E '^pon .Documentos.*: error|^pon: error' $S)" -ge 2 ] && grep -aq '^md .Documentos.otra: FFFFFF' $S && [ $c = 0 ] && ! grep -aq '^ERROR\|COLGADO' $S; then
+    ok "SS-1, NTFS: $(cut -c7- $X/h.txt): crear en ella da error, y todo se sigue leyendo igual"
+  else ko "SS-1, NTFS: $(grep -a -E '^pon|^md|^ERROR|COLGADO' $S | head -3 | tr '\n' ' '); $c distintos"; fi
+  hostil_nt nt-raizil Comprimidos 'md:\Comprimidos\nueva|pon:\Comprimidos\otro.bin=nuevo.bin|lista'
+  if grep -aq '^md .Comprimidos.nueva: FFFFFF' $S && grep -aq -E '^pon .Comprimidos.otro.bin: error|^pon: error' $S && grep -aq '^fin' $S && ! grep -aq COLGADO $S; then ok "SS-2, NTFS: $(cut -c7- $X/h.txt): crear en ella da error (antes, «16 + il» daba la vuelta y «md» paraba el núcleo)"
+  else ko "SS-2, NTFS: $(grep -a -m2 -E '^md|^pon|COLGADO' $S | tr '\n' ' ') (código $r)"; fi
   hostil_nt nt-desorden 'archivo número 0150 con nombre largo.txt' 'lista'
   if grep -aq '^ERROR entrada en .Muchos' $S && ! grep -aq -E 'TOPE|COLGADO' $S && grep -aq '^fin' $S; then ok "DD-5, NTFS: $(cut -c7- $X/h.txt | cut -c1-90)...: listar la carpeta acaba, con error (antes no acababa nunca)"
   else ko "DD-5, NTFS: $(grep -a -m1 -E 'ERROR|TOPE|COLGADO' $S) (código $r, $(grep -a -c '^A ' $S) líneas)"; fi
@@ -250,6 +261,18 @@ if [ "${HOSTIL_QEMU:-1}" = 1 ]; then
     if hostil_vivo && [ "${f#fuera: 0 }" != "$f" ]; then ok "QEMU, DD-1: FAT16 en un disco con particiones, $(cut -c7- $X/h.txt): «echo hola >> c:\\a.txt» no escribe nada fuera del volumen (la 0.8.29 escribía detrás, sin error) y el sistema sigue"
     else ko "QEMU, DD-1: $f; $(grep -a -m2 -i 'a.txt\|excepción' $S | tr '\n' ' ')"; fi
   fi
+  # DD-2 (Claude 1, 19:24): exFAT, un archivo seguido que dice medir más que el volumen;
+  # «echo hola >> c:\medio.bin» (la 0.8.29: «el disco falla» y el disco quedaba vacío,
+  # 929 sectores a cero). Luego, el disco, mirado con el arnés
+  if [ -s $X/e.img ]; then
+    cp $X/e.img $X/qe.img; python3 -I $F/hostil.py ex-largo $X/qe.img medio.bin > $X/h.txt
+    hostil_qemu exmal $X/qe.img "echo hola >> c:\\medio.bin" ":pausa 4" "dir c:\\" ":pausa 2"
+    hostil_vivo; k=$?
+    S=$X/q-exmal.arbol; hostil_corre qe.img x 64 ro arbol
+    c=$(hostil_iguales $X/e.arbol 'medio.bin')
+    if [ $k = 0 ] && [ $c = 0 ]; then ok "QEMU, DD-2: $(cut -c7- $X/h.txt): «echo hola >> c:\\medio.bin» no escribe, y los demás archivos siguen enteros (la 0.8.29 dejaba el disco vacío)"
+    else ko "QEMU, DD-2: $c archivos distintos del sano; $(grep -a -m1 'excepción' $X/q-exmal.txt)"; fi
+  fi
   if [ -s $X/n.img ]; then
     # sano: lo mismo va bien
     cp $X/n.img $X/qn.img
@@ -268,6 +291,23 @@ if [ "${HOSTIL_QEMU:-1}" = 1 ]; then
     hostil_qemu nt0 $X/qn.img "echo hola >> c:\\grande.bin" ":pausa 6"
     if hostil_vivo; then ok "QEMU, DD-3: $(cut -c7- $X/h.txt): «echo hola >> c:\\grande.bin» y el sistema sigue (la 0.8.29: excepción 14)"
     else ko "QEMU, DD-3: $(grep -a -m2 'excepción\|grande' $S | tr '\n' ' ')"; fi
+    # DD-6 (Claude 1, 19:24): lo reservado del registro de una carpeta, cambiado; cuatro
+    # archivos nuevos en ella (la 0.8.29: los dos primeros «bien», los otros error y la
+    # carpeta ya no se abría: se perdía lo que tenía). Luego, el disco, mirado con el arnés
+    cp $X/n.img $X/qn.img; python3 -I $F/hostil.py nt-reservado $X/qn.img Documentos > $X/h.txt
+    hostil_qemu ntasig $X/qn.img "echo uno > c:\\Documentos\\n1.txt" ":pausa 2" "echo dos > c:\\Documentos\\n2.txt" ":pausa 2" \
+      "echo tres > c:\\Documentos\\n3.txt" ":pausa 2" "echo cuatro > c:\\Documentos\\n4.txt" ":pausa 2" "dir c:\\Documentos" ":pausa 3"
+    hostil_vivo; k=$?
+    S=$X/q-ntasig.arbol; hostil_corre qn.img x 64 ro arbol
+    c=$(hostil_iguales $X/n.arbol 'Documentos.n[1-4].txt')
+    if [ $k = 0 ] && [ $c = 0 ] && ! grep -aq '^ERROR' $S; then ok "QEMU, DD-6: $(cut -c7- $X/h.txt): cuatro archivos nuevos en ella, y después el disco entero se lee igual que el sano (la carpeta y lo suyo, enteros; la 0.8.29 la dejaba sin abrir)"
+    else ko "QEMU, DD-6: $c archivos distintos del sano; $(grep -a -m1 '^ERROR\|excepción' $S $X/q-ntasig.txt)"; fi
+    # SS-2 (Claude 1, 20:32): el $INDEX_ROOT de C:\COMPRIMIDOS dice medir FFFFFFF8h;
+    # «md c:\comprimidos\nueva» (la 0.8.29: excepción 14, el núcleo se para)
+    cp $X/n.img $X/qn.img; python3 -I $F/hostil.py nt-raizil $X/qn.img Comprimidos > $X/h.txt
+    hostil_qemu raiz50 $X/qn.img "md c:\\comprimidos\\nueva" ":pausa 4"
+    if hostil_vivo; then ok "QEMU, SS-2: $(cut -c7- $X/h.txt): «md c:\\comprimidos\\nueva» y el sistema sigue (la 0.8.29: excepción 14)"
+    else ko "QEMU, SS-2: $(grep -a -m2 'excepción\|nueva' $S | tr '\n' ' ')"; fi
     # DD-5: una entrada desordenada en C:\MUCHOS; «dir c:\muchos» (la 0.8.29 no acababa)
     cp $X/n.img $X/qn.img; python3 -I $F/hostil.py nt-desorden $X/qn.img 'archivo número 0150 con nombre largo.txt' > $X/h.txt
     hostil_qemu nt64 $X/qn.img "dir c:\\muchos" ":pausa 20"

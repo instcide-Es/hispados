@@ -1345,6 +1345,30 @@ módulo Exfat
         devolver n > hay
     fin
 
+    ; (0.8.30, DD-2, Claude 1 19:24) ¿están en el volumen, y EN USO en el mapa
+    ; de bits, los clusters de la cadena del número «desde_» al «tope_» (sin
+    ; él)? Antes de poner a cero lo que va de lo válido a lo que mide (al
+    ; abrir para escribir): si alguno está libre, lo que dice que mide no es
+    ; suyo, y no se escribe ni un cero. (Uno de otro archivo, en uso, no se
+    ; puede distinguir aquí.)
+    función tramo_en_uso(v: nat32, primero: nat32, sin_fat: bool, desde_: nat32, tope_: nat32): bool
+        variable c, k: nat32
+        si primero = 0 o desde_ >= tope_ entonces devolver cierto fin
+        c := primero
+        k := 0
+        mientras k < tope_ hacer
+            si no vale_cluster(v, c) entonces devolver falso fin
+            si k >= desde_ y no en_uso(v, c) entonces devolver falso fin
+            si fallo entonces devolver falso fin
+            k := k + 1
+            si k < tope_ entonces
+                si sin_fat entonces c := c + 1 sino c := fat_de(v, c) fin
+            fin
+            si k > vols[v].clusters entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
     ; la ficha i, con el conjunto de h_set (que está en la carpeta d, en h_pos)
     función llena_ficha(i: nat32, v: nat32, ref d: Dir)
         llenar(puntero(dirección(fichas[i])), tamaño(Ficha), 0)
@@ -1469,6 +1493,11 @@ módulo Exfat
                 sino si fichas[i].vdl < fichas[i].tam entonces
                     ; lo que va más allá de lo válido, a cero de verdad (si
                     ; no, al escribir se vería lo que hubiera en el disco)
+                    ; ((0.8.30, DD-2) sus clusters, en uso: antes del primer cero)
+                    si no tramo_en_uso(v, fichas[i].primero, fichas[i].sin_fat, fichas[i].vdl >> vols[v].cbits, clusters_de(v, fichas[i].tam, 0)) entonces
+                        acaba(v)
+                        devolver MAL
+                    fin
                     fichas[i].usado := cierto
                     si escribe_en(i, fichas[i].vdl, nulo, fichas[i].tam - fichas[i].vdl) = MAL entonces
                         fichas[i].usado := falso
