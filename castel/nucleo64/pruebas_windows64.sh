@@ -34,6 +34,8 @@ mkdir -p "$T"; T=$(cd "$T" && pwd)
 NU=${NUCLEO_DE:-$T}
 PR=${PROGS:-$T/prog}
 W=$T/windows64; rm -rf "$W"; mkdir -p "$W"
+# (QEMU 10.2 con KVM en el WSL: el latido, como pruebas.sh)
+mkdir -p "$W/bin"; ln -sfn "$AQUI/qemu-latido.sh" "$W/bin/qemu-system-x86_64"; export PATH="$W/bin:$PATH"
 BIEN=0; MAL=0
 ok() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
 ko() { echo "  MAL:  $*"; MAL=$((MAL + 1)); }
