@@ -1,0 +1,68 @@
+#!/bin/sh
+# haz_imagen.sh - hace la imagen de micro-SD de Hispa-ARM para la Raspberry Pi
+# 3B/3B+: 64 MiB, tabla MBR con una partición FAT32 (tipo 0x0C) desde 1 MiB,
+# con config.txt, kernel8.img, LEEME.TXT y el firmware de la GPU (bootcode.bin,
+# start.elf, fixup.dat y su LICENCE.broadcom), que se DESCARGA de
+# github.com/raspberrypi/firmware en el commit fijado en firmware.lst y se
+# comprueba con sha256 (si una suma no cuadra, no hay imagen).
+#
+# Reproducible: misma fecha (SOURCE_DATE_EPOCH), mismo número de volumen y
+# mkfs.vfat --invariant; sin ser root (mtools, sin montar nada).
+#
+#   ./haz_imagen.sh [carpeta]          (por omisión, construido/)
+#
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+set -eu
+AQUI=$(cd "$(dirname "$0")" && pwd)
+OUT=${1:-construido}
+case "$OUT" in /*) ;; *) OUT="$AQUI/$OUT" ;; esac
+VERSION=$(sed -n 's/^#define HISPA_ARM_VERSION "\(.*\)"/\1/p' "$AQUI/hispa.h")
+IMG="$OUT/Hispa-ARM-$VERSION-RPi3.img"
+FW="$OUT/firmware"
+: "${SOURCE_DATE_EPOCH:=1797465600}"	# 17/12/2026 00:00 UTC
+export SOURCE_DATE_EPOCH TZ=UTC
+
+[ -f "$OUT/kernel8.img" ] || { echo "Falta $OUT/kernel8.img: haz antes «make»." >&2; exit 1; }
+
+# 1. El firmware: descargar lo que falte y comprobar las sumas.
+mkdir -p "$FW"
+COMMIT=$(awk '$1 == "commit" { print $2 }' "$AQUI/firmware.lst")
+grep -E '^[0-9a-f]{64}  ' "$AQUI/firmware.lst" | while read -r suma nombre; do
+	if [ ! -f "$FW/$nombre" ] || ! echo "$suma  $FW/$nombre" | sha256sum -c --quiet - 2>/dev/null; then
+		echo "Descargo $nombre (firmware $COMMIT)..."
+		curl -sSfL --retry 3 -o "$FW/$nombre.part" \
+			"https://raw.githubusercontent.com/raspberrypi/firmware/$COMMIT/boot/$nombre"
+		mv "$FW/$nombre.part" "$FW/$nombre"
+	fi
+	if ! echo "$suma  $FW/$nombre" | sha256sum -c --quiet -; then
+		echo "La suma de $nombre NO cuadra: no hago la imagen." >&2
+		rm -f "$FW/$nombre"
+		exit 1
+	fi
+done
+echo "Firmware comprobado (sha256)."
+
+# 2. La partición FAT32 (63 MiB) aparte, y luego dentro de la imagen.
+PART="$OUT/particion.fat"
+rm -f "$PART" "$IMG"
+truncate -s 63M "$PART"
+mkfs.vfat -F 32 -s 1 -n HISPA-ARM -i 48495341 --invariant "$PART" >/dev/null
+for f in "$AQUI/config.txt" "$AQUI/LEEME.TXT" "$OUT/kernel8.img" \
+	 "$FW/bootcode.bin" "$FW/start.elf" "$FW/fixup.dat" "$FW/LICENCE.broadcom"; do
+	case "$f" in
+	*.TXT) sed 's/$/\r/' "$f" > "$OUT/.copia" ;;	# los LEEME, con CRLF (Windows)
+	*) cp "$f" "$OUT/.copia" ;;
+	esac
+	touch -d "@$SOURCE_DATE_EPOCH" "$OUT/.copia"
+	MTOOLS_SKIP_CHECK=1 mcopy -m -i "$PART" "$OUT/.copia" "::$(basename "$f")"
+done
+rm -f "$OUT/.copia"
+
+# 3. La imagen: 1 MiB para la tabla MBR y la partición detrás.
+truncate -s 64M "$IMG"
+printf 'label: dos\nlabel-id: 0x48495341\nstart=2048, type=c, bootable\n' | sfdisk -q "$IMG"
+dd if="$PART" of="$IMG" bs=1M seek=1 conv=notrunc status=none
+rm -f "$PART"
+echo "Imagen: $IMG ($(stat -c %s "$IMG") octetos)"
+MTOOLS_SKIP_CHECK=1 mdir -i "$IMG@@1M" :: | sed -n '/^[A-Za-z]/p' || true
+( cd "$OUT" && sha256sum "$(basename "$IMG")" kernel8.img )

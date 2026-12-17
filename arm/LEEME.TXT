@@ -1,0 +1,71 @@
+HISPA-ARM 0.0.1 «DE PRUEBAS»: EL PRIMER ARRANQUE EN LA RASPBERRY PI 3B+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Para qué: ver que Hispa-ARM (la gama ARM de la familia Hispa-DOS) arranca en
+la Raspberry Pi 3 Model B+ de verdad: que sale la pantalla con los datos de la
+placa, que el reloj avanza y que el LED verde parpadea. Todavía no hace nada
+más: es la etapa 0 (no hay teclado, ni disco, ni red).
+
+LO QUE HACE FALTA
+  - Una tarjeta micro-SD de 4 GB o más, cualquiera. SE BORRA ENTERA.
+  - Un lector de tarjetas en el PC con Windows.
+  - Un monitor o televisor con HDMI y su cable (HDMI grande en la Pi).
+  - La fuente de la Raspberry: 5 V y 2,5 A como mínimo, micro-USB.
+    (Con una floja, la pantalla lo dirá en «Alimentación».)
+  - El teclado todavía NO hace falta. Ni red, ni ratón.
+
+PASO A PASO
+
+1. Descomprima Hispa-ARM-0.0.1-RPi3.zip: sale Hispa-ARM-0.0.1-RPi3.img.
+   (Raspberry Pi Imager también acepta el .zip sin descomprimir.)
+
+2. Grábela en la micro-SD desde Windows, con UNO de estos:
+   - Raspberry Pi Imager: «Elegir sistema operativo» → baje del todo →
+     «Usar personalizada» (Use custom) → el .img. «Elegir almacenamiento» →
+     la micro-SD. Si pregunta por «personalizar ajustes», diga que NO.
+     Luego «Siguiente» / «Escribir».
+   - balenaEtcher: «Flash from file» → el .img → la micro-SD → «Flash».
+   - Rufus: Dispositivo = la micro-SD; «Seleccionar» → el .img; «Empezar».
+   ¡Cuidado de elegir la tarjeta y no otro disco!
+   Si Windows dice al acabar «hay que formatear el disco», diga que NO.
+
+3. Con la Pi desenchufada: meta la micro-SD, conecte el HDMI al monitor
+   (encendido) y, lo último, la alimentación.
+
+4. Lo que tiene que ver, en unos 5 segundos:
+   - Primero el arco iris de la Raspberry (es su firmware).
+   - Luego la pantalla de Hispa-ARM: fondo azul oscuro, arriba el cuadro
+     azul con la «H» y «Hispa-ARM», «versión 0.0.1 «de pruebas»».
+   - Los datos de SU placa: «Raspberry Pi 3 Model B+», la revisión, la
+     memoria (unos 950 MiB para el ARM y 64 para la GPU), los 4 últimos
+     del número de serie, la temperatura (40-60 °C es normal), la
+     frecuencia (1400 MHz) y «Alimentación: bien».
+   - En verde, «Encendido hace 00:00:07 (7 s)», que avanza cada segundo.
+   - El LED VERDE de la placa (el de actividad, junto al rojo) parpadea una
+     vez por segundo. Aunque la pantalla no salga, si el LED parpadea así,
+     Hispa-ARM está vivo.
+
+5. Para apagar: desenchufe la alimentación (no hay nada que guardar).
+
+QUÉ CONTARME (con una foto de la pantalla, si puede)
+  - ¿Sale la pantalla de Hispa-ARM? ¿Se leen bien las tildes y la ñ?
+  - ¿Qué pone en «Placa», «Temperatura», «Frecuencia» y «Alimentación»?
+  - ¿Avanza el reloj? ¿Parpadea el LED verde una vez por segundo?
+  - Si sale un recuadro ROJO con «EXCEPCIÓN», una foto de él: es un fallo y
+    dice dónde (el LED parpadea entonces deprisa).
+  - Si se queda en el arco iris o en negro: ¿qué hace el LED verde?
+
+PARA QUIEN TENGA UN CABLE SERIE (no hace falta)
+  Un adaptador USB-serie de 3,3 V (¡no de 5 V!) a las patas 6 (tierra),
+  8 (TX de la Pi) y 10 (RX), a 115200 8N1: Hispa-ARM cuenta lo mismo que en
+  pantalla y cada 10 segundos dice que sigue vivo. Va por la mini-UART;
+  para la PL011, quite la # de «#dtoverlay=disable-bt» en config.txt.
+
+LO QUE LLEVA LA TARJETA
+  kernel8.img       Hispa-ARM (el núcleo, de la familia Hispa-DOS)
+  config.txt        lo que lee el firmware al arrancar
+  bootcode.bin, start.elf, fixup.dat
+                    el firmware de la GPU de la Raspberry Pi (de Broadcom,
+                    descargado de github.com/raspberrypi/firmware y
+                    comprobado; su licencia en LICENCE.broadcom)
+  LEEME.TXT         esto

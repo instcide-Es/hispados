@@ -1,0 +1,22 @@
+# config.txt de Hispa-ARM 0.0.1 «de pruebas» (etapa 0) para la Raspberry Pi 3
+# (3B y 3B+). Lo lee el firmware de la GPU antes de arrancar Hispa-ARM.
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+# Arrancar en 64 bits (aarch64) con nuestro núcleo.
+arm_64bit=1
+kernel=kernel8.img
+
+# La serie del conector (patas 8 = TX y 10 = RX, 3,3 V, 115200 8N1).
+# Por omisión va por la «mini-UART». Para usar la PL011, quita la # de
+# dtoverlay=disable-bt (apaga el Bluetooth, que Hispa-ARM aún no usa).
+# Hispa-ARM escribe en las dos y dice en pantalla cuál está en las patas.
+enable_uart=1
+#dtoverlay=disable-bt
+
+# La pantalla: aunque el monitor se encienda tarde, que haya HDMI; sin
+# bordes negros. La resolución, la que diga el monitor.
+hdmi_force_hotplug=1
+disable_overscan=1
+
+# Memoria para la GPU (el framebuffer): 64 MiB bastan.
+gpu_mem=64

@@ -1,0 +1,98 @@
+/* cadena.c - lo mínimo de cadenas para el núcleo: memset, memcpy (gcc los
+ * llama solo) y formato(), un printf pequeño en español.
+ * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
+#include "hispa.h"
+
+#define va_start(a, f) __builtin_va_start(a, f)
+#define va_arg(a, t)   __builtin_va_arg(a, t)
+#define va_end(a)      __builtin_va_end(a)
+
+void *memset(void *d, int c, usize n)
+{
+	u8 *p = d;
+	while (n--)
+		*p++ = (u8)c;
+	return d;
+}
+
+void *memcpy(void *d, const void *s, usize n)
+{
+	u8 *p = d;
+	const u8 *q = s;
+	while (n--)
+		*p++ = *q++;
+	return d;
+}
+
+usize largo(const char *s)
+{
+	usize n = 0;
+	while (s[n])
+		n++;
+	return n;
+}
+
+int formato_v(char *b, int n, const char *f, va_list a)
+{
+	int i = 0;
+#define PON(ch) do { if (i < n - 1) b[i] = (ch); i++; } while (0)
+	for (; *f; f++) {
+		if (*f != '%') { PON(*f); continue; }
+		f++;
+		char relleno = ' ';
+		int ancho = 0, largo64 = 0;
+		if (*f == '0') { relleno = '0'; f++; }
+		while (*f >= '0' && *f <= '9')
+			ancho = ancho * 10 + (*f++ - '0');
+		while (*f == 'l') { largo64 = 1; f++; }
+		char t[24];
+		int k = 0, neg = 0;
+		u64 v;
+		switch (*f) {
+		case 's': {
+			const char *s = va_arg(a, const char *);
+			if (!s) s = "(nada)";
+			int l = (int)largo(s);
+			for (; l < ancho; l++) PON(' ');
+			while (*s) PON(*s++);
+			continue;
+		}
+		case 'c': PON((char)va_arg(a, int)); continue;
+		case '%': PON('%'); continue;
+		case 'd': {
+			i64 x = largo64 ? va_arg(a, i64) : va_arg(a, int);
+			if (x < 0) { neg = 1; v = (u64)-x; } else v = (u64)x;
+			do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+			break;
+		}
+		case 'u':
+			v = largo64 ? va_arg(a, u64) : va_arg(a, u32);
+			do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+			break;
+		case 'x': case 'X': {
+			const char *dig = *f == 'x' ? "0123456789abcdef" : "0123456789ABCDEF";
+			v = largo64 ? va_arg(a, u64) : va_arg(a, u32);
+			do { t[k++] = dig[v & 15]; v >>= 4; } while (v);
+			break;
+		}
+		default: PON('%'); PON(*f); continue;
+		}
+		if (neg && relleno == '0') { PON('-'); neg = 0; ancho--; }
+		for (int l = k + neg; l < ancho; l++) PON(relleno);
+		if (neg) PON('-');
+		while (k) PON(t[--k]);
+	}
+	if (n > 0)
+		b[i < n ? i : n - 1] = 0;
+	return i < n ? i : n - 1;
+#undef PON
+}
+
+int formato(char *b, int n, const char *f, ...)
+{
+	va_list a;
+	va_start(a, f);
+	int r = formato_v(b, n, f, a);
+	va_end(a);
+	return r;
+}

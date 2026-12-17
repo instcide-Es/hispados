@@ -1,0 +1,11 @@
+# firmware.lst - el firmware de la Raspberry Pi que haz_imagen.sh descarga al
+# hacer la imagen (NO está en el repositorio: es de Broadcom/Raspberry Pi, con
+# su licencia propia de redistribución, que va dentro de la imagen como
+# LICENCE.broadcom). Rama «stable» de github.com/raspberrypi/firmware, fijada
+# en este commit (01/06/2026); si se cambia, se cambian también las sumas.
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+commit 12eeaa12865869b07db760f4bbb7507ec6f1976c
+e8b59fe10a4daa3cd2b127479f40b9856cfe3677154e8f24ae2aa70e3bb7c8eb  bootcode.bin
+55049e2e35d6ddff3e5b93d6cface5cdc6df4e7ab1474af78d1af6ce8db4c9df  start.elf
+b2d19b8c300b5a4ddbd0fcff3a0f7de61a171046269d8724e74f616058417d4b  fixup.dat
+c7283ff51f863d93a275c66e3b4cb08021a5dd4d8c1e7acc47d872fbe52d3d6b  LICENCE.broadcom
