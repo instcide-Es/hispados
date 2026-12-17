@@ -12,7 +12,7 @@
 # (10.0.2.2 para QEMU), con catálogos firmados con esa clave y sistemas de
 # mentira (pequeños: el vigía solo baja el catálogo). Cada arranque, con
 # la hora del CMOS de otro día (-rtc base=...):
-#   1. sin novedad (el catálogo trae la 0.16.4, la instalada): no avisa;
+#   1. sin novedad (el catálogo trae la 0.17, la instalada): no avisa;
 #   2. con novedad (0.99.1), al día siguiente: avisa una vez, con la
 #      pantalla de entrada el aviso espera y sale al entrar; «Instalar
 #      ahora» pide la contraseña de la administradora y abre ACTUALIZAR, que

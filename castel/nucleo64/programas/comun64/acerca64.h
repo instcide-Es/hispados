@@ -6,7 +6,7 @@
  * de los derechos, tal cual (H64_COPYRIGHT), y dicen de qué sistema y de
  * qué versión son: h64_acerca_texto() hace el texto entero
  *
- *     NOMBRE, de Hispa-64 0.16.4.
+ *     NOMBRE, de Hispa-64 0.17.
  *     LO QUE HACE
  *
  *     Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
@@ -32,7 +32,7 @@
 /* la versión de esta compilación, si no se dice al compilar (la de verdad,
  * la de uname: VERSIÓN del núcleo, hispa64.cas) */
 #ifndef H64_VERSION
-#define H64_VERSION "0.16.4"
+#define H64_VERSION "0.17"
 #endif
 
 /* la versión del sistema: la de uname si es Hispa-64; si no (las pruebas en

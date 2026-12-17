@@ -2025,7 +2025,7 @@ módulo Sistema
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
         pon_texto(dirección(t[0]), 65, nombre_equipo())      ; [Hispa-Servidor, fase 3] el del equipo (era «hispa64»)
-        pon_texto(dirección(t[0]), 130, "0.16.4")
+        pon_texto(dirección(t[0]), 130, "0.17")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
