@@ -15737,6 +15737,21 @@ BitLocker, que Windows vuelva a ponerse el primero tras una actualización).
 El LEEME de la memoria de prueba (FTP `Pruebas/Pendientes/ASUS-GL553V/`)
 lo explica paso a paso, con lo de BitLocker y el inicio rápido.
 
+### Las pruebas
+
+- **La batería entera** (`castel/nucleo64/pruebas.sh`) en el PC de Albinyana
+  (17/12/2026, 238 min, sobre `c310959b`, el código de ahora): **887 bien,
+  0 mal** (con `pruebas_windows64.sh` dentro: 9/0).
+- Aparte (no están en `pruebas.sh`): `pruebas_aviso.sh` 15/0 (con el caso
+  10, el catálogo caducado), `pruebas_acerca64.sh` 6/0,
+  `pruebas_retro64.sh` 6/0, `prueba_wddm64.sh` 14/0,
+  `prueba_wddm_salida.sh` 11/0 y `prueba_wddm_acpi.sh` 19/0 (WDDM con la
+  llamada 660); `avisos_prueba` 25/0 como root.
+- La memoria de prueba del Asus (`Pruebas/Pendientes/ASUS-GL553V/Hispa64-0.17-Instalar/`),
+  arrancada en QEMU por UEFI como la arrancará Carlos: el escritorio, el
+  teclado español en el Bloc de notas (ñ Ñ \ @ € ç ¿? áéíóú) y el botón
+  «Instalar…» del menú Inicio.
+
 ### Novedades (para anunciar; solo lo probado)
 
 - **La cámara**: la Cámara de Hispa-64 con las cámaras USB (UVC, MJPEG):
