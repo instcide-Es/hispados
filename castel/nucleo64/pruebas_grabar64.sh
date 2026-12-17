@@ -77,7 +77,7 @@ vuelta() {
   # shellcheck disable=SC2086
   (cd "$Q" && exec setsid timeout 600 qemu-system-x86_64 $KV -kernel "$NUC" \
     -initrd "$SIM,$Q/RED.PRB,$Q/prog/GRABAD,$Q/prog/GRABAR,$Q/prog/MGRABAR,$Q/isos/joliet.iso,$Q/isos/iso9660.iso,$Q/isos/udf.iso" \
-    -append "apagar sinmusl" -display none -serial file:"$Q/$n.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp $cpus -rtc base=utc -nic none \
+    -append "apagar sinmusl grabar" -display none -serial file:"$Q/$n.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp $cpus -rtc base=utc -nic none \
     $cd) > "$Q/$n.qemu.txt" 2>&1 &
   q=$!; GRUPOS="$GRUPOS $q"
   wait "$q"; COD=$?

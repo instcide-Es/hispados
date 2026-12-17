@@ -2470,8 +2470,11 @@ módulo Hispa64
         ; «camara=permitida»: sin escritorio, la cámara se deja encender (las pruebas)
         si tic_va entonces arranca_cam(tiene("camara=permitida")) fin
         ; [grabar] el servicio GRABAD, si hay un lector o grabadora de CD/DVD/BD (ATAPI);
-        ; «grabar=permitida»: sin escritorio, se deja grabar (las pruebas); «singrabar»: nada
-        si tic_va entonces arranca_opt(tiene("singrabar"), tiene("grabar=permitida")) fin
+        ; «grabar=permitida»: sin escritorio, se deja grabar (las pruebas); «singrabar»: nada.
+        ; [0.17] con «apagar» (la batería), solo si se pide («grabar» o «grabar=permitida»):
+        ; el q35 de QEMU trae un lector de CD y GRABAD, arrancado al final de las pruebas,
+        ; escribía a la vez que el resumen del núcleo (las letras mezcladas)
+        si tic_va y (no tiene("apagar") o tiene("grabar") o tiene("grabar=permitida")) entonces arranca_opt(tiene("singrabar"), tiene("grabar=permitida")) fin
         si tiene("prueba=isotira") entonces iso_prueba_tira := 300 fin      ; (las pruebas: 300 sucesos del flujo, perdidos)
         ; [etapa 14] la NVIDIA: el servicio NVIDIAD (la sonda), si hay una (o «nvidia=simula|edu»);
         ; con «nvidia=prueba,apagar» (la memoria de la prueba), se apaga el equipo al acabar

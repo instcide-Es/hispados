@@ -15652,6 +15652,22 @@ No hay más ramas de Hispa-64 pendientes: la de la Intel 7265 es
 
 `0.17` (núcleo, `uname`, imagen.sh, Acerca de, avisos y pruebas).
 
+### Lo que sacó la batería entera al juntarlo todo
+
+- **Con 128 MB por multiboot** (las etapas 2, 3, 4 y 7 «pc»): la unidad en
+  memoria había crecido con la cámara, grabar, WDDM, el Wi-Fi y el servidor
+  (55,2 MB libres al arrancar) y MMAPA se quedaba sin memoria. Esas pruebas
+  ya no cargan lo que solo usa el escritorio por UEFI o sus propias pruebas
+  (ACERCA, CAMARA, GRABADISCO, PRUEBAWIFI, WDDMD, PANEL, MCAMARA, MCAMSRV,
+  MGRABAR), como ya se hacía con las letras y la oficina de hoy.
+- **GRABAD en la batería**: el q35 de QEMU trae un lector de CD, así que en
+  cada prueba con q35 el núcleo arrancaba GRABAD al final, y sus líneas
+  salían mezcladas, letra a letra, con el resumen del núcleo («...de prueba
+  noHispa-64 etapa 11: todo en orden.»). Con «apagar» (la batería) GRABAD
+  solo se arranca si se pide («grabar» o «grabar=permitida»;
+  `pruebas_grabar64.sh` lo pide); sin «apagar», como siempre. Y GRABAD manda
+  cada línea en un solo `write` (con `printf`, musl la partía en dos).
+
 ### Lo que pide la 0.17 para publicarse (comprobado)
 
 - **ML-DSA en las firmas: sí.** El ACTUALIZAR de la 0.17 exige las dos
