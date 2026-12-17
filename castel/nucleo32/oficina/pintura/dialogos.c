@@ -1176,6 +1176,20 @@ void dlg_ayuda(int teclas)
 			  "Archivo > Usar como fondo de escritorio pone la imagen en el escritorio.");
 }
 
+#ifdef OFI_HOY
+/* [h64-acerca-de] en Hispa-64, con el sistema y su versión, y la línea de
+ * los derechos de todos los programas (comun64/acerca64.h) */
+#include "../../../nucleo64/programas/comun64/acerca64.h"
+void dlg_acerca(void)
+{
+	char t[900];
+
+	h64_acerca_texto(t, sizeof t, "Pintura " PINTURA_VERSION, "El dibujo: pinceles, capas, formas, texto y los formatos de siempre.",
+			 "Lleva dentro: stb_image, stb_image_write y stb_truetype (Sean Barrett; dominio público o MIT),\n"
+			 "miniz (MIT) y las letras DejaVu (licencia de Bitstream Vera).");
+	dlg_aviso("Acerca de Pintura", t);
+}
+#else
 void dlg_acerca(void)
 {
 	dlg_aviso("Acerca de Pintura",
@@ -1184,6 +1198,7 @@ void dlg_acerca(void)
 		  "Lleva dentro: stb_image, stb_image_write y stb_truetype (Sean Barrett; dominio público o MIT),\n"
 		  "miniz (MIT) y las letras DejaVu (licencia de Bitstream Vera).");
 }
+#endif
 
 #ifdef OFI_HOY
 /* ===================================================================== */

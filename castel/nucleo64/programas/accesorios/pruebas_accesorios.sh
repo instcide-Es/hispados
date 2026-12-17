@@ -20,6 +20,11 @@
 #   5. el Lector de PDF: los campos, el índice, buscar, rellenar el
 #      formulario (con la tabla clásica y con la de flujo: qpdf --check y
 #      pdftotext lo leen), y la ventana con el PDF.
+#   6. [h64-acerca-de] el «Acerca de Hispa-64» (ACERCA): escrito (--texto),
+#      con la línea de los derechos tal cual; su ventana en claro y en oscuro
+#      (Tab, «Copiar los datos» al portapapeles; Esc la cierra); y el
+#      «Acerca de la Calculadora» (ap_acerca, el de todos los accesorios)
+#      con la versión de Hispa-64 y la misma línea.
 # Dice «bien»/«MAL» de cada cosa y acaba con «N bien, M mal». Sin «make -j».
 set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -187,5 +192,26 @@ OFI_GUION=$T/g.txt OFI_VENTANA=1100x760 OFI_TEMA=claro "$B/LECTOR" "C:/DOCUMENT/
 if grep -q "^lector: abierto C:/DOCUMENT/relleno-clasica.pdf (2 páginas, 2 marcadores, 4 campos)" "$T/l1.txt" && grep -q "^lector: «cuota»: [1-9]" "$T/l1.txt" && [ -s "$T/cap/pdf2.ppm" ] && [ -z "$(asan "$T/l1.txt")" ]; then
   ok "el Lector en su ventana: el PDF relleno (2 páginas, el índice, 4 campos) y buscar con Ctrl+F"
 else ko "el Lector en su ventana: $(grep -E '^lector' "$T/l1.txt" | head -4 | paste -sd '|')$(asan "$T/l1.txt")"; fi
+# ---- 6. [h64-acerca-de] el «Acerca de Hispa-64» ----
+CR="Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior."
+tx=$("$B/ACERCA" --texto 2>&1)
+if grep -q "^Hispa-64 0\.[0-9.]*, del [0-9]* de [a-z]* de 20[0-9][0-9]$" <<< "$tx" && grep -q "^Procesador: " <<< "$tx" && grep -q "^Memoria: .*(libres: " <<< "$tx" \
+   && grep -qxF "$CR" <<< "$tx" && ! grep -q "Sanitizer\|runtime error" <<< "$tx"; then
+  ok "ACERCA --texto: «$(head -1 <<< "$tx")», el equipo, el procesador, la memoria y «$CR»"
+else ko "ACERCA --texto: $(paste -sd '|' <<< "$tx" | cut -c1-300)"; fi
+for tema in claro oscuro; do
+  printf 'captura acerca-%s\ntecla tab\ntecla ret\ncaptura acerca-%s-copiado\ntecla esc\n' $tema $tema > "$T/g.txt"
+  OFI_GUION=$T/g.txt OFI_TEMA=$tema "$B/ACERCA" > "$T/ac-$tema.txt" 2>&1
+  if grep -q "^acerca: lista (660x430), tema $tema" "$T/ac-$tema.txt" && grep -qxF "acerca: «$CR»" "$T/ac-$tema.txt" \
+     && grep -q "^acerca: copiados los datos al portapapeles" "$T/ac-$tema.txt" && grep -q "^acerca: Esc" "$T/ac-$tema.txt" \
+     && [ -s "$T/cap/acerca-$tema.ppm" ] && [ -z "$(asan "$T/ac-$tema.txt")" ]; then
+    ok "ACERCA en su ventana ($tema): el cuadro con «$CR»; Tab e Intro copian los datos; Esc lo cierra (captura: $T/cap/acerca-$tema.ppm)"
+  else ko "ACERCA en su ventana ($tema): $(grep -E '^acerca|^ventana' "$T/ac-$tema.txt" | head -5 | paste -sd '|' | cut -c1-300)$(asan "$T/ac-$tema.txt")"; fi
+done
+printf 'tecla f10\nelige 3\ncaptura calc-acerca\ntecla ret\n' > "$T/g.txt"
+OFI_GUION=$T/g.txt OFI_TEMA=claro "$B/CALCULADORA" > "$T/ca.txt" 2>&1
+if grep -qxF "calculadora: Acerca de: $CR" "$T/ca.txt" && [ -s "$T/cap/calc-acerca.ppm" ] && [ -z "$(asan "$T/ca.txt")" ]; then
+  ok "«Acerca de la Calculadora» (ap_acerca, el de todos los accesorios y de la Oficina 64): con «$CR» (captura: $T/cap/calc-acerca.ppm)"
+else ko "«Acerca de la Calculadora»: $(grep -E 'Acerca|cuadro|guion' "$T/ca.txt" | head -3 | paste -sd '|')$(asan "$T/ca.txt")"; fi
 echo "== los accesorios: $nok bien, $fail mal"
 [ "$fail" = 0 ]

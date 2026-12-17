@@ -45,6 +45,7 @@
 #include "lienzo.h"
 #include "imagenes.h"
 #include "exif.h"
+#include "../../comun64/acerca64.h"	/* [h64-acerca-de] */
 
 const char ofi_programa[] = "MIRADOR";
 
@@ -449,6 +450,11 @@ static int arrastrando, ax0, ay0;
 static double avx0, avy0;
 static int encima = -1, pulsado = -1, gal_primera_fila, gal_sel = -1, tira_primera;
 static char ayuda_txt[200];
+/* [h64-acerca-de] «Acerca del Mirador» (acerca()) */
+static ui_cuadro QA;
+static ui_control CA[2];
+static int acerca_abierto;
+static char acerca_txt[700];
 static int sucio = 1, dicho_lista, visto_tamano;
 static int sin_animacion, espera_minis;	/* --sin-animacion (y para las pruebas), --espera (las pruebas: las miniaturas, antes de cada suceso) */
 
@@ -1239,6 +1245,8 @@ static void pinta_todo(void)
 		pinta_info();
 	}
 	pinta_estado();
+	if (acerca_abierto)	/* [h64-acerca-de] */
+		ui_cuadro_pinta(&L, &QA);
 	so_mapa(V, 0, 0, AN, AL, L.p, L.paso);
 	if (!dicho_lista && visto_tamano) {
 		dicho_lista = 1;
@@ -1443,10 +1451,50 @@ static void abre_menu(int x, int y)
 	so_menu(V, x, y, t, hay_imagen ? 0 : (1u << 5 | 1u << 6), ETIQ_MENU);
 }
 
+/* [h64-acerca-de] «Acerca del Mirador»: un cuadro con «Aceptar» (antes, solo
+ * la barra de abajo), con la línea de los derechos de todos (acerca64.h) */
+
 static void acerca(void)
 {
-	dice("mirador: Mirador de Hispa-64 (JPEG, PNG, GIF, BMP, TGA, PSD, PNM, WebP, AVIF y HEIC)");
-	snprintf(ayuda_txt, sizeof ayuda_txt, "Mirador de Hispa-64 — Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (las fotos HEIC, con el ayudante DE265 y libde265, LGPL-3.0)");
+	int an = ui_esc(600), y = ui_esc(16), n = 1;
+	const char *p;
+
+	h64_acerca_texto(acerca_txt, sizeof acerca_txt, "Mirador",
+			 "Ver las fotos: JPEG, PNG, GIF, BMP, TGA, PSD, PNM, WebP, AVIF y HEIC;\n"
+			 "la galería, el pase de diapositivas, el zoom y los datos de la foto.",
+			 "Las fotos HEIC, con el ayudante DE265 y libde265 (LGPL-3.0).");
+	for (p = acerca_txt; *p; p++)
+		n += *p == '\n';
+	memset(CA, 0, sizeof CA);
+	memset(&QA, 0, sizeof QA);
+	CA[0].tipo = UC_TEXTO;
+	CA[0].id = 1;
+	CA[0].x = ui_esc(16);
+	CA[0].y = y;
+	CA[0].an = an - ui_esc(32);
+	CA[0].al = n * lz_ui_alto();
+	CA[0].rotulo = acerca_txt;
+	y += CA[0].al + ui_esc(16);
+	CA[1].tipo = UC_BOTON;
+	CA[1].id = 10;
+	CA[1].x = an - ui_esc(126);
+	CA[1].y = y;
+	CA[1].an = ui_esc(110);
+	CA[1].rotulo = "&Aceptar";
+	CA[1].principal = 1;
+	CA[1].cancela = 1;
+	QA.titulo = "Acerca del Mirador";
+	QA.an = an;
+	QA.al = y + ui_alto_control() + ui_esc(14);
+	QA.c = CA;
+	QA.n = 2;
+	QA.foco = 1;
+	QA.cerrado = -9999;
+	QA.pulsado = -1;
+	QA.menu_de = -1;
+	QA.arrastra = -1;
+	acerca_abierto = 1;
+	dice("mirador: cuadro «Acerca del Mirador»: %s", H64_COPYRIGHT);
 	sucio = 1;
 }
 
@@ -1903,6 +1951,18 @@ int ofi_principal(const char *args)
 		hay = so_lee_suceso_plazo(V, &s, plazo ? plazo : 1);
 		if (!hay)
 			continue;
+		/* [h64-acerca-de] con «Acerca del Mirador» abierto, todo es suyo
+		 * (salvo cerrar la ventana y el tamaño) */
+		if (acerca_abierto && s.clase != SO_CERRAR && s.clase != SO_TAMANO) {
+			if (ui_cuadro_suceso(&QA, V, &s))
+				sucio = 1;
+			if (QA.cerrado != -9999) {
+				acerca_abierto = 0;
+				dice("mirador: cuadro «Acerca del Mirador» cerrado");
+				sucio = 1;
+			}
+			continue;
+		}
 		switch (s.clase) {
 		case SO_CERRAR:
 			dice("mirador: adiós");

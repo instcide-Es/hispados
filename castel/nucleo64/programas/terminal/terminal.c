@@ -138,6 +138,7 @@ static int barra_sucia = 1;
 
 static void dice_(const char *f, ...) __attribute__((format(printf, 1, 2)));
 #include <stdarg.h>
+#include "../comun64/acerca64.h"	/* [h64-acerca-de] */
 static void dice_(const char *f, ...)
 {
 	va_list a;
@@ -1356,8 +1357,11 @@ static void abre_menu(int x, int y)
 static void acerca(void)
 {
 	pestana *p = PA();
-	const char *t = "\r\n\x1b[1mTerminal de Hispa-64\x1b[0m — xterm-256color, UTF-8, pestañas, buscar y 10.000 líneas guardadas.\r\n"
-			"Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\r\n";
+	char v[65], t[400];
+
+	/* [h64-acerca-de] con la versión del sistema y la línea de los derechos de todos */
+	fmt(t, sizeof t, "\r\n\x1b[1mTerminal, de Hispa-64 %s\x1b[0m — xterm-256color, UTF-8, pestañas, buscar y 10.000 líneas guardadas.\r\n"
+		H64_COPYRIGHT "\r\n(El «Acerca de Hispa-64» del sistema: la orden «acerca».)\r\n", h64_version(v, sizeof v));
 
 	if (p)
 		vt_entra(&p->vt, (const u8 *)t, (u32)strlen(t));

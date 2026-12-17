@@ -27,6 +27,7 @@
 #include <dirent.h>
 #include "c64ui.h"
 #include "tls64.h"
+#include "../comun64/acerca64.h"	/* [h64-acerca-de] */
 
 Correo64 G;
 
@@ -1084,9 +1085,10 @@ static void menu_mover(int x, int y)
 /* ---- las órdenes ---- */
 static void ayuda(void)
 {
-	aviso("Correo 64",
+	/* [h64-acerca-de] la línea de los derechos de todos (comun64/acerca64.h) */
+	aviso("Acerca del Correo",
 	      CORREO64_PROGRAMA "\n"
-	      "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n\n"
+	      H64_COPYRIGHT "\n\n"
 	      "F5 recibir · Ctrl+N escribir · Ctrl+R responder · Ctrl+T a todos\n"
 	      "Ctrl+L reenviar · Supr borrar · A archivar · Ctrl+M mover\n"
 	      "M leído · S destacar · Ctrl+B buscar · Tab de un panel a otro\n\n"

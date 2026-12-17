@@ -19,6 +19,8 @@
 #                el guardado automático
 #   LECTOR       el Lector de PDF con ventana (../lector/), con el motor de
 #                Hispa-PDF (castel/nucleo32/pdf, tal cual)
+#   ACERCA       [h64-acerca-de] el «Acerca de Hispa-64» del sistema (acerca.c:
+#                el emblema, la versión, el equipo y los derechos de Carlos)
 # musl (lo de serie): estáticos con musl-gcc, para la unidad de Hispa-64 (los
 # objetos, en build/accesorios-obj). anfitrion: para Linux, con la ventana
 # de mentira de comun/so_anfitrion.c (las pruebas: pruebas_accesorios.sh);
@@ -58,7 +60,7 @@ compila() {
   local c=$1 o=$2 w=$W
   shift 2
   if [ "${1:-}" = "-w" ]; then w="-w"; shift; fi
-  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$OFI/comun" "$AQUI" "$BL" "$LE" -name '*.h' -newer "$o" 2> /dev/null | head -1)" ]; then
+  if [ ! -f "$o" ] || [ "$c" -nt "$o" ] || [ -n "$(find "$OFI/comun" "$AQUI" "$AQUI/../comun64" "$BL" "$LE" -name '*.h' -newer "$o" 2> /dev/null | head -1)" ]; then
     # shellcheck disable=SC2086
     "$CC" $CF $w $INC "$@" -c "$c" -o "$o"
   fi
@@ -137,6 +139,12 @@ if [ -f "$LE/lector.c" ]; then
   compila "$LE/formulario.c" "$O/lector_formulario.o" $REN -I"$HP" -I"$LE"
   # shellcheck disable=SC2086
   enlaza LECTOR "$O/lector.o" "$O/lector_formulario.o" "$O/lector_puente.o" $HPO "$O/hpdf_fuentesc.o"
+fi
+# [h64-acerca-de] el «Acerca de Hispa-64» (la versión, la del núcleo: hispa64.cas)
+if [ -f "$AQUI/acerca.c" ]; then
+  V64=$(grep -m1 'constante VERSIÓN = "' "$R/castel/nucleo64/hispa64.cas" | cut -d'"' -f2)
+  compila "$AQUI/acerca.c" "$O/acerca.o" -DH64_VERSION="\"${V64:-?}\""
+  enlaza ACERCA "$O/acerca.o"
 fi
 if [ "$MODO" = musl ]; then
   for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done

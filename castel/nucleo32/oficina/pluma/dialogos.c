@@ -2127,6 +2127,20 @@ void dlg_opciones(void)
 	abre(al_opciones);
 }
 
+#ifdef OFI_HOY
+/* [h64-acerca-de] en Hispa-64, con el sistema y su versión, y la línea de
+ * los derechos de todos los programas (comun64/acerca64.h) */
+#include "../../../nucleo64/programas/comun64/acerca64.h"
+void dlg_acerca(void)
+{
+	char t[900];
+
+	h64_acerca_texto(t, sizeof t, "Pluma " PLUMA_VERSION,
+			 "El procesador de textos: abre y guarda .PLU (el de Hispa-386), .ODT, .DOCX,\n.RTF y .TXT; exporta a PDF con las letras dentro.",
+			 "Lleva stb_truetype, stb_image (dominio público o MIT), miniz (MIT)\ny las letras DejaVu (licencia de Bitstream Vera).");
+	dlg_aviso("Acerca de Pluma", t);
+}
+#else
 void dlg_acerca(void)
 {
 	dlg_aviso("Acerca de Pluma", "Pluma " PLUMA_VERSION ", el procesador de textos de Hispa-Pentium (32 bits).\n"
@@ -2134,6 +2148,7 @@ void dlg_acerca(void)
 		  "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.\n"
 		  "Lleva stb_truetype, stb_image (dominio público o MIT), miniz (MIT)\ny las letras DejaVu (licencia de Bitstream Vera).");
 }
+#endif
 
 void dlg_ayuda(void)
 {

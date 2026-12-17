@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include "c64ui.h"
 #include "tls64.h"
+#include "../comun64/acerca64.h"	/* [h64-acerca-de] */
 
 static ui_control C[40];
 static int nC;
@@ -227,6 +228,9 @@ int pregunta(const char *titulo, const char *texto, const char *b1, const char *
 	}
 	if (nb * (bw + ui_esc(10)) + ui_esc(40) > an)
 		an = nb * (bw + ui_esc(10)) + ui_esc(40);
+	/* [h64-acerca-de] con la línea de los derechos, tan ancho que quepa entera */
+	if (strstr(texto, H64_COPYRIGHT) && c64_ancho(H64_COPYRIGHT, 0, 0) + ui_esc(48) > an)
+		an = c64_ancho(H64_COPYRIGHT, 0, 0) + ui_esc(48);
 	n = parte(texto, an - ui_esc(40), texto_partido, sizeof texto_partido);
 	nuevo(titulo, an, ui_esc(20) + n * lz_ui_alto() + ui_esc(20) + H + ui_esc(16));
 	ctl(UC_TEXTO, 0, ui_esc(20), ui_esc(16), an - ui_esc(40), texto_partido);
