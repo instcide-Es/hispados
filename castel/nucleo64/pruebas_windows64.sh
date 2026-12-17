@@ -210,7 +210,7 @@ wait "$Q"
 B4=$( { dd if="$D4" bs=1M count=200 status=none; dd if="$D4" bs=512 skip=$(( $(stat -c %s "$D4") / 512 - 34 )) status=none; } | sha256sum | cut -c1-64)
 if [ "$A4" = "$B4" ] && hay "$S4" "^INSTALAR: MAL: la partición EFI que ya hay (la de Windows, /sata0p1) tiene .* libres y GRUB necesita .*: no se ha tocado nada$" \
    && ! hay "$S4" "^INSTALAR: la tabla, escrita"; then
-  ok "4. con la EFI de Windows casi llena, INSTALAR no toca nada (la tabla y la EFI, iguales): «$(serie "$S4" | grep -o 'la partición EFI que ya hay.*' | head -1)»"
+  ok "4. con la EFI de Windows casi llena, INSTALAR no toca nada (la tabla y la EFI, iguales): «$(serie "$S4" | grep -o 'MAL: la partición EFI que ya hay.*' | head -1 | cut -c6-)»"
 else ko "4. con la EFI llena: $( [ "$A4" = "$B4" ] && echo 'el disco, igual' || echo 'EL DISCO HA CAMBIADO'); $(serie "$S4" | grep -E '^INSTALAR' | tail -3 | paste -sd '|')"; fi
 rm -f "$D4"
 echo "== WINDOWS: $BIEN bien, $MAL mal =="
