@@ -20,8 +20,16 @@
  *   250, 2). Con un retrazo de verdad casi a la frecuencia de la consola, un
  *   cuadro por refresco (y el sonido, a la medida); si no, por el reloj de
  *   microsegundos (la 250, 0);
+ * - (CONSOLAS-RITMO) manda el reloj (ritmo.c): lo que dura un cuadro sale de
+ *   las muestras de sonido que da la consola (siempre las da, aunque esté
+ *   callada); si se va tarde, se emula sin dibujar (como mucho 3 seguidos),
+ *   y con más de 100 ms de retraso se pone en hora;
  * - el sonido, un canal del servicio de sonido (SONIDO.BIN, la 190) a
- *   44.100 Hz, siempre unos 60 ms por delante, sin esperar nunca;
+ *   44.100 Hz, con unos 80 ms en la cola (además de los 80 que mezcla el
+ *   servicio por delante de la tarjeta), sin esperar nunca: lo de cada
+ *   cuadro se remuestrea unas décimas por mil (ajuste fino, ritmo.c) para
+ *   que se quede ahí aunque el reloj de la tarjeta no sea el del procesador;
+ *   con menos de 10 ms, silencio hasta 80; con más de 240, se tira;
  * - el teclado (las teclas pulsadas de verdad: la 181), con los nombres del
  *   teclado español y elegibles; y los mandos del núcleo, USB y Bluetooth (la
  *   250, 5): la cruceta (o la palanca izquierda) y los botones según el
@@ -36,6 +44,7 @@
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "juego.h"
 #include "consola.h"
+#include "ritmo.h"		/* (CONSOLAS-RITMO) */
 #include "../hispac/letra_sistema.h"    /* (0.8.29) la letra del sistema, la 43: hl_letra_sistema() */
 
 #ifdef NES
@@ -586,8 +595,10 @@ static void guarda_ajustes(void)
 static u32 canal;
 static int sonido_abierto;
 static c_i16 muestras[8192];
+static c_i16 remuestreadas[RT_CABE(8192)];	/* (CONSOLAS-RITMO) con el ajuste fino */
 static u32 hz_hechas = HZ_SONIDO;	/* las que se le piden a la consola */
-static int cebada;			/* el colchón de silencio ya está delante */
+static struct ritmo rt;			/* (CONSOLAS-RITMO) el reloj y el sonido (ritmo.c) */
+#define SERVICIO_DELANTE_MS 80		/* lo que SONIDO.BIN mezcla por delante de la tarjeta (servicio.c, rellena) */
 
 static void sonido_abrir(void)
 {
@@ -611,33 +622,44 @@ static void sonido_callar(void)
 {
 	if (canal)
 		sc(192, canal, 3, 0);	/* vaciar la cola: callado ya, sin repetir el último trozo */
-	cebada = 0;
+	ritmo_corta_sonido(&rt);
 }
 
-/* lo que ha hecho la consola, a la cola (unos 60 ms por delante; si va de
- * más, se tira; si se ha vaciado, un poco de silencio delante) */
+/* (CONSOLAS-RITMO) silencio a la cola: us microsegundos */
+static void sonido_silencio(u32 us)
+{
+	static c_i16 silencio[HZ_SONIDO / 10];	/* (100 ms) */
+	u32 n = (u32)((u64)us * HZ_SONIDO / 1000000u);
+
+	while (n) {
+		u32 k = MIN(n, (u32)(sizeof silencio / sizeof silencio[0]));
+
+		sc(191, canal | 0x80000000u, (u32)silencio, k * 2);
+		n -= k;
+	}
+}
+
+/* lo que ha hecho la consola, a la cola. La consola siempre da su sonido (lo
+ * que dura un cuadro sale de él); con el sonido quitado, no se escribe. Lo
+ * que hay en la cola dice el ajuste fino (ritmo.c); si casi no hay, un
+ * silencio delante; si hay de más, se tira el de este cuadro */
 static void sonido_dar(void)
 {
 	int n = C->sonido(muestras, (int)(sizeof muestras / sizeof muestras[0]));
-	u32 q, en_cola;
+	u32 q, silencio, m;
 
+	ritmo_apunta(&rt, n);
 	if (!canal || !sonido_si || n <= 0)
 		return;
 	q = sc(192, canal, 4, 0);
 	if (ES_ERROR(q))
 		return;
-	en_cola = q / 2;
-	if (en_cola > HZ_SONIDO / 6)
-		return;		/* (más de 160 ms: se va por delante; este trozo sobra) */
-	if (!cebada) {
-		/* (al empezar o al seguir: 60 ms de colchón delante, para que
-		 * los saltos del reloj no dejen huecos) */
-		static c_i16 silencio[HZ_SONIDO * 6 / 100];
-
-		sc(191, canal | 0x80000000u, (u32)silencio, sizeof silencio);
-		cebada = 1;
-	}
-	sc(191, canal | 0x80000000u, (u32)muestras, (u32)n * 2);
+	if (ritmo_sonido(&rt, (u32)((u64)(q / 2) * 1000000u / HZ_SONIDO), &silencio) == RT_TIRAR)
+		return;
+	if (silencio)
+		sonido_silencio(silencio);
+	m = ritmo_remuestrea(&rt, muestras, (u32)n, remuestreadas, (u32)(sizeof remuestreadas / sizeof remuestreadas[0]));
+	sc(191, canal | 0x80000000u, (u32)remuestreadas, m * 2);
 }
 
 /* ------------------------------------------------------------ el cartucho */
@@ -921,10 +943,9 @@ static void lee_guion(const char *ruta)
 }
 
 /* ------------------------------------------------------------ correr */
-static u64 t_base;			/* el reloj al empezar a contar */
-static u32 n_base;			/* los cuadros hechos desde t_base */
 static int sincronizado;		/* un cuadro por refresco */
 static u32 hz_pantalla_x100;
+static u32 refresco_us;			/* (CONSOLAS-RITMO) lo que dura un refresco (0: no se sabe) */
 static int refresco_vale = 1;
 static int callado;			/* (la cola, ya vaciada al pararse) */
 static int menu_abierto, ancho_barra;	/* un menú de la barra abierto */
@@ -936,11 +957,13 @@ static void sonido_a_medida(void)
 
 	sincronizado = 0;
 	hz_hechas = HZ_SONIDO;
+	refresco_us = 0;
 	if (sc(SC_MM, 3, (u32)d6, 0) == 1 && (d6[0] & 1) && d6[2] > 2000) {
 		u32 hz_p = d6[2];	/* x 100 */
 		int dif = (int)(hz_c / 10) - (int)hz_p;
 
 		hz_pantalla_x100 = hz_p;
+		refresco_us = d6[1];
 		if (dif < 0)
 			dif = -dif;
 		if ((u32)dif * 1000 < hz_p * 15 && !arg_hay("/RELOJ")) {
@@ -948,13 +971,24 @@ static void sonido_a_medida(void)
 			sincronizado = 1;
 			hz_hechas = (u32)((u64)HZ_SONIDO * hz_c / ((u64)hz_p * 10));
 		}
-	} else
+	} else {
 		hz_pantalla_x100 = d6[2];
+		if (d6[1] >= 5000 && d6[1] <= 50000)
+			refresco_us = d6[1];	/* (a ritmo fijo: el del núcleo) */
+	}
 	C->sonido_hz(hz_hechas);
-	t_base = 0;
+	/* (CONSOLAS-RITMO) con otras muestras por cuadro, la duración se mide de nuevo */
+	ritmo_olvida_cuadros(&rt);
+	ritmo_reloj_de_nuevo(&rt);
 	serie("%s: la consola a %u,%03u Hz; la pantalla a %u,%02u Hz (%s); el sonido de la consola a %u Hz\n", PRE, (unsigned)(hz_c / 1000),
 	      (unsigned)(hz_c % 1000), (unsigned)(hz_pantalla_x100 / 100), (unsigned)(hz_pantalla_x100 % 100),
 	      sincronizado ? "un cuadro por refresco" : "por el reloj", (unsigned)hz_hechas);
+}
+
+/* (CONSOLAS-RITMO) lo que dura un cuadro: el de su sonido (a 44.100 Hz) */
+static u32 periodo_us(void)
+{
+	return ritmo_periodo_us(&rt, HZ_SONIDO, (u32)(1000000000u / C->hz_mil()));
 }
 
 static u32 botones_teclado(void)
@@ -1131,31 +1165,38 @@ static void un_cuadro(void)
 	}
 }
 
-static void emula(void)
+/* (CONSOLAS-RITMO) los cuadros que tocan por el reloj: si se va tarde, sin
+ * dibujar (como mucho 3 seguidos; ritmo.c). Da en *falta lo que queda para
+ * el siguiente (µs) si no toca ninguno */
+static void emula(u32 *falta)
 {
-	u64 ahora = reloj_us();
-	u32 deben, k = 0;
+	*falta = 0;
+	while (!guion_parado) {
+		int t = ritmo_toca(&rt, reloj_us(), periodo_us(), falta);
 
-	if (sincronizado) {
+		if (t == RT_AUN)
+			break;
 		un_cuadro();
-		return;
+		if (t == RT_DIBUJAR || (cuadros_inicio && cuadro_n >= (u32)cuadros_inicio))
+			break;
 	}
-	if (!t_base) {
-		t_base = ahora;
-		n_base = 0;
-	}
-	deben = (u32)((ahora - t_base) * C->hz_mil() / 1000000000u) + 1;
-	if (deben > n_base + 6) {
-		/* (muy atrás: un diálogo, el disco; se vuelve a contar desde aquí) */
-		t_base = ahora;
-		n_base = 0;
-		deben = 1;
-	}
-	while (n_base < deben && k < 3 && !guion_parado) {
-		un_cuadro();
-		n_base++;
-		k++;
-	}
+}
+
+/* (CONSOLAS-RITMO) la hora (µs) del último refresco (la 250, 3); si no se
+ * sabe, ahora */
+static u64 hora_refresco(void)
+{
+	u32 d6[6] = { 0 };
+	u64 ahora = reloj_us(), t;
+
+	if (sc(SC_MM, 3, (u32)d6, 0) != 1)
+		return ahora;
+	t = (ahora & ~(u64)0xFFFFFFFFu) | d6[3];
+	if (t > ahora)
+		t -= (u64)1 << 32;
+	if (ahora - t > 100000)
+		return ahora;
+	return t;
 }
 
 /* ------------------------------------------------------------ (CONSOLAS-RÁPIDAS) el contador
@@ -1173,6 +1214,21 @@ static u32 pant[8];			/* la 250/9: cómo va la pantalla */
 static int pant_vale = 1;
 static u32 reg_desde, reg_seg;		/* (en tics) desde cuándo está así; el último al registro */
 static int reg_modo = -1, reg_dichas;
+/* (CONSOLAS-RITMO) los tirones: imágenes que llegan con más hueco que el
+ * que obliga la pantalla, más medio refresco (ritmo_tiron_us); los del
+ * último minuto, por segundos */
+static u64 visto_antes;			/* la hora de la última imagen vista */
+static u32 m_tir, tir_seg[60], tir_i, tir_llenos, v_tir;
+
+static void mira_tiron(u64 cuando)
+{
+	u64 d = visto_antes && cuando > visto_antes ? cuando - visto_antes : 0;
+
+	/* (más de 250 ms: una pausa, un diálogo; no es un tirón de la partida) */
+	if (d && d < 250000 && d > ritmo_tiron_us(periodo_us(), refresco_vale ? refresco_us : 0))
+		m_tir++;
+	visto_antes = cuando;
+}
 
 static void decimas(char *d, int cabe, u32 us)
 {
@@ -1206,8 +1262,8 @@ static void texto_contador(char *t, int cabe)
 	char ms[16];
 
 	decimas(ms, sizeof ms, v_emu + v_pinta + v_subir + v_comp);
-	snprintf(t, (size_t)cabe, "%u img/s · %u c/s · %s ms · %s", (unsigned)v_img, (unsigned)v_cps, ms,
-		 pant_vale ? (pant[2] ? "WC" : "UC") : "?");
+	snprintf(t, (size_t)cabe, "%u img/s · %u c/s · %s ms · %s · %u tirones/min", (unsigned)v_img, (unsigned)v_cps, ms,
+		 pant_vale ? (pant[2] ? "WC" : "UC") : "?", (unsigned)v_tir);
 }
 
 /* la medida entera: al puerto serie y, con «al_registro», a ARRANQUE.TXT */
@@ -1228,6 +1284,14 @@ static void di_medida(int al_registro)
 		snprintf(g, sizeof g, "%s x%d", jg_completa ? "pantalla completa" : "ventana", img_e);
 	snprintf(t, sizeof t, "%s: medida: %s (%dx%d en %dx%d): %u img/s, %u c/s; por imagen %s ms (emular %s, pintar %s, subir %s, componer %s; la mejor %s, la peor %s); pantalla %s",
 		 PRE, g, img_an, img_al, LZ.an, LZ.al, (unsigned)v_img, (unsigned)v_cps, a, b, c, d, e, h, f, nombre_pantalla());
+	serie("%s\n", t);
+	if (al_registro)
+		sc(SC_MM, 10, (u32)t, (u32)MIN(strlen(t), 240));
+	/* (CONSOLAS-RITMO) el ritmo: los tirones y el sonido */
+	snprintf(t, sizeof t, "%s: ritmo: %u tirones/min; un cuadro, %u us (%s); sin dibujar %u, puesto en hora %u; sonido: %d ms en la cola, ajuste %+d ppm (de %+d a %+d), huecos %u, tirados %u",
+		 PRE, (unsigned)v_tir, (unsigned)periodo_us(), sincronizado ? "uno por refresco" : "por el reloj", (unsigned)rt.n_sin_dibujo,
+		 (unsigned)rt.n_en_hora, rt.delante256 < 0 ? -1 : (int)(rt.delante256 / 256), (int)rt.ppm, (int)rt.ppm_menor, (int)rt.ppm_mayor,
+		 (unsigned)rt.n_huecos, (unsigned)rt.n_tirados);
 	serie("%s\n", t);
 	if (al_registro)
 		sc(SC_MM, 10, (u32)t, (u32)MIN(strlen(t), 240));
@@ -1259,6 +1323,19 @@ static void segundo_contador(int corre)
 		v_emu = v_pinta = v_subir = v_comp = v_peor = v_mejor = 0;
 	m_img = m_emu = m_pinta = m_subir = m_comp = m_peor = 0;
 	m_mejor = ~0ull;
+	if (corre) {
+		/* (CONSOLAS-RITMO) los tirones del último minuto */
+		u32 i, s = 0;
+
+		tir_seg[tir_i] = m_tir;
+		tir_i = (tir_i + 1) % 60;
+		if (tir_llenos < 60)
+			tir_llenos++;
+		for (i = 0; i < 60; i++)
+			s += tir_seg[i];
+		v_tir = s * 60 / tir_llenos;
+	}
+	m_tir = 0;
 	if (!corre || (con_guion && !arg_hay("/FPS"))) {
 		reg_modo = -1;
 		return;
@@ -1950,7 +2027,7 @@ elegir:
 	parada = 0;
 	diseno_sucio = 1;
 	teclas_olvidar();
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 	return r;
 }
 
@@ -2199,7 +2276,7 @@ static void dialogo_teclas(void)
 	parada = 0;
 	diseno_sucio = 1;
 	teclas_olvidar();
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 }
 
 /* ------------------------------------------------------------ los menús */
@@ -2353,7 +2430,7 @@ static void ayuda_teclas(void)
 	teclas_olvidar();
 	parada = 0;
 	diseno_sucio = 1;
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 }
 #else
 static void ayuda_teclas(void)
@@ -2385,7 +2462,7 @@ static void ayuda_teclas(void)
 	jg_aviso("Teclas y mandos", t);
 	parada = 0;
 	diseno_sucio = 1;
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 }
 #endif
 
@@ -2425,7 +2502,7 @@ static void pausa_o_sigue(void)
 	if (pausa_usuario)
 		sonido_callar();
 	imagen_nueva = 1;
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 	serie("%s: %s\n", PRE, pausa_usuario ? "en pausa" : "sigue");
 }
 
@@ -2436,7 +2513,7 @@ static void reiniciar(void)
 	C->opcion("pal", pal);
 	C->reiniciar();
 	cuadro_n = 0;
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 	serie("%s: reiniciada\n", PRE);
 }
 
@@ -2455,7 +2532,7 @@ static void elegido(int m, int o)
 		case 11: jg_salir = 1; break;
 		}
 		diseno_sucio = 1;
-		t_base = 0;
+		ritmo_reloj_de_nuevo(&rt);
 		return;
 	}
 	if (m == 2 && o >= 3 && o <= 5) {
@@ -2517,7 +2594,7 @@ static void elegido(int m, int o)
 		}
 	}
 	diseno_sucio = 1;
-	t_base = 0;
+	ritmo_reloj_de_nuevo(&rt);
 }
 
 /* ------------------------------------------------------------ el estado (F12, las pruebas) */
@@ -2744,6 +2821,8 @@ int principal(void)
 		serie("%s: ventana %d x %d (x%d) en %d,%d\n", PRE, LZ.an, LZ.al, escala, d[0], d[1]);
 	}
 	pon_menus();
+	ritmo_empieza(&rt);	/* (CONSOLAS-RITMO) */
+	rt.arranque_ms = RT_OBJETIVO_MS + SERVICIO_DELANTE_MS;	/* (al empezar, el servicio se lleva sus 80 ms de la cola de una vez) */
 	sonido_abrir();
 	busca_cartuchos();
 	arg_texto("/GUION=", r, sizeof r);
@@ -2774,6 +2853,7 @@ int principal(void)
 		u64 t0, t1;			/* (CONSOLAS-RÁPIDAS) el contador (ciclos del TSC) */
 		u64 t_emu = 0, t_pinta = 0, t_subir = 0, t_comp = 0;
 		int vista = 0;
+		u32 falta = 0;			/* (CONSOLAS-RITMO) para el cuadro siguiente (µs) */
 
 		while (sc(SC_SUCESO, jg_ventana(), (u32)&s, 0) == 1) {
 			suceso(&s);
@@ -2817,7 +2897,7 @@ int principal(void)
 		}
 		if (corre) {
 			t0 = rdtsc();
-			emula();
+			emula(&falta);
 			t_emu = rdtsc() - t0;
 			if (cuadros_inicio && cuadro_n >= (u32)cuadros_inicio) {
 				cuadros_inicio = 0;
@@ -2831,7 +2911,7 @@ int principal(void)
 			if (!callado)
 				sonido_callar();
 			callado = 1;
-			t_base = 0;
+			ritmo_reloj_de_nuevo(&rt);
 		}
 		sav_mirar();
 		if (jg_tics() - seg_desde >= jg_hz) {
@@ -2852,18 +2932,34 @@ int principal(void)
 		t_pinta = t1 - t0;
 		jg_subir();
 		t_subir = rdtsc() - t1;
-		if (corre && refresco_vale) {
+		/* (CONSOLAS-RITMO) esperar: a un cuadro por refresco, siempre al
+		 * refresco (y la hora del cuadro se pega a él); por el reloj, al
+		 * refresco si hay imagen nueva que componer y, si no, lo que falte
+		 * para el cuadro siguiente (como mucho 20 ms, por los sucesos) */
+		if (corre && refresco_vale && (sincronizado || vista)) {
 			u32 q = sc(SC_MM, 2, 1, 0);
 
 			if (ES_ERROR(q) || !q) {
 				refresco_vale = 0;
 				sincronizado = 0;
+			} else {
+				u64 cuando = hora_refresco();
+
+				if (sincronizado)
+					ritmo_engancha(&rt, cuando, periodo_us());
+				if (vista)
+					mira_tiron(cuando);
 			}
 			/* (CONSOLAS-RÁPIDAS) lo que ha tardado el núcleo en componer */
 			if (vista && pant_vale) {
 				mira_pantalla();
 				t_comp = pant_vale ? pant[0] : 0;
 			}
+		} else if (corre) {
+			if (vista)
+				mira_tiron(reloj_us());
+			if (falta)
+				sc(SC_MM, 1, MIN(falta, 20000u), 0);
 		} else
 			sc(SC_DORMIR, 1, 0, 0);
 		if (vista) {

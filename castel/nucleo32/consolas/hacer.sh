@@ -38,7 +38,7 @@ done
 gcc $BF -Wall -c $C/base.c -o $O/base.o
 nasm -f elf32 -DPRINCIPAL=principal $C/entrada.asm -o $O/entrada.o
 COMUN="$O/entrada.o $O/juego.o $O/dibujo.o $O/sintes.o $O/base.o"
-for f in nes sms z80 psg ay zx; do
+for f in nes sms z80 psg ay zx ritmo; do
   # shellcheck disable=SC2086
   gcc $BF $W -c $K/$f.c -o $O/$f.o
 done
@@ -49,7 +49,7 @@ gcc $BF $W -DSMS -c $K/frontal.c -o $O/frontal_sms.o
 # shellcheck disable=SC2086
 gcc $BF $W -DZX -c $K/frontal.c -o $O/frontal_zx.o
 DONDE=${JUEGOS_CARPETA:-\\HISPA\\JUEGOS}
-for j in "HISPANES:nes:Hispa-Nes:frontal_nes nes" "HISPASMS:sms:Hispa-System:frontal_sms sms z80 psg" "HISPAZX:zx:Hispa-Spectrum:frontal_zx zx z80 ay"; do
+for j in "HISPANES:nes:Hispa-Nes:frontal_nes nes ritmo" "HISPASMS:sms:Hispa-System:frontal_sms sms z80 psg ritmo" "HISPAZX:zx:Hispa-Spectrum:frontal_zx zx z80 ay ritmo"; do
   IFS=: read -r B ICO NOMBRE OBJS <<< "$j"
   L=
   for f in $OBJS; do L="$L $O/$f.o"; done
