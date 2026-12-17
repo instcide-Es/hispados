@@ -12,6 +12,11 @@ set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
 T=${1:-$(mktemp -d /tmp/grabar-XXXXXX)}
 mkdir -p "$T"; T=$(cd "$T" && pwd)
+# [0.17] sin ser root (el PC de la batería), GRABAD acaba siendo «nadie»
+# (65534) y no entra en una casa de 750: se trabaja en /tmp
+if [ "$(id -u)" != 0 ] && ! sudo -n -u nobody test -x "$T" 2> /dev/null; then
+  T=$(mktemp -d /tmp/grabar-XXXXXX); echo "(se trabaja en $T: «nadie» no entra en la carpeta que se ha dado)"
+fi
 chmod 777 "$T"         # (GRABAD deja de ser administrador: sus cuentas las escribe como «nadie»)
 BIEN=0; MAL=0
 bien() { echo "  bien: $*"; BIEN=$((BIEN + 1)); }
@@ -32,12 +37,22 @@ grep -E '^  MAL' "$T/mgrabar.txt"
 L=$(tail -1 "$T/mgrabar.txt")
 mira "MGRABAR ($L)" '[[ "$L" == *", 0 mal" ]]'
 
+# (unshare -n y que GRABAD deje de ser administrador piden ser root: [0.17]
+# sin serlo, con «sudo -n» si se puede, como en el PC de la batería; sudo
+# quita el entorno, así que lo de la grabadora de mentira, GRABAR_*, va con env)
+uns() {
+  if [ "$(id -u)" = 0 ]; then unshare -n -- "$@"; return; fi
+  local e
+  mapfile -t e < <(env | grep -E '^GRABAR_')
+  sudo -n env "${e[@]}" unshare -n -- "$@"
+}
+[ "$(id -u)" = 0 ] || sudo -n true 2> /dev/null || echo "pruebas_grabar: sin ser root ni sudo, unshare -n no se puede: lo del servicio va a salir MAL"
 # una vuelta: el servicio con lo de entorno y la orden GRABAR con sus argumentos
 # (dentro de un espacio de red propio); deja la salida en $T/$N.txt, las cuentas en $T/$N.cuentas
 vuelta() {
   local n=$1; shift
   rm -f "$T/$n.cuentas" "$T/$n.volcado"
-  unshare -n -- bash -c '
+  uns bash -c '
     T=$1; n=$2; shift 2
     export GRABAR_CUENTAS=$T/$n.cuentas GRABAR_VOLCADO=$T/$n.volcado
     "$T/GRABAD" --serie > "$T/$n.serv" 2>&1 &
@@ -132,7 +147,7 @@ mkdir -p "$T/cap"; chmod 777 "$T/cap"
 ventana() {   # NOMBRE GUION ARGUMENTOS... (con el entorno del servicio)
   local n=$1 g=$2; shift 2
   printf '%b' "$g" > "$T/$n.guion"
-  unshare -n -- bash -c '
+  uns bash -c '
     T=$1; n=$2; shift 2
     "$T/v/GRABAD" --serie > "$T/$n.serv" 2>&1 &
     S=$!
