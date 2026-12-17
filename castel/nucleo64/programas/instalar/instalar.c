@@ -66,6 +66,7 @@
 #include <time.h>
 #include <sys/stat.h>
 #include <sys/random.h>
+#include <sys/statfs.h>
 #include "so.h"
 #include "disco.h"
 #include "ui.h"
@@ -469,6 +470,31 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 		windows_efi = tabla.tabla == 2 && tabla.con_windows;
 	}
 	gpt = tabla.tabla == 2;
+	/* [0.17] junto a Windows: GRUB va a la partición EFI que ya hay. Antes de
+	 * tocar nada, que quepa (la de Windows suele ser de 100 MB, y hay equipos
+	 * que la llenan con sus cosas): si no, se para con el disco como estaba */
+	if (pe && !propia_esp) {
+		char Ep[48], l1[32], l2[32];
+		struct statfs sf;
+		uint64_t falta = (uint64_t)efi_n + MB;	/* (GRUBX64.EFI, grub.cfg, grubenv y las firmas) */
+
+		ruta_parte(Ep, sizeof Ep, dk->nombre, pe->num);
+		if (!statfs(Ep, &sf)) {
+			uint64_t hay = (uint64_t)sf.f_bavail * (uint64_t)sf.f_bsize;
+
+			tam_legible(hay, l1, sizeof l1);
+			tam_legible(falta, l2, sizeof l2);
+			if (hay < falta) {
+				char m[200];
+
+				snprintf(m, sizeof m, "la partición EFI que ya hay (la de Windows, %s) tiene %s libres y GRUB necesita %s: no se ha tocado nada", Ep, l1, l2);
+				return mal("%s", m);
+			}
+			ui_dice("la partición EFI de antes (%s): %s libres; GRUB necesita %s", Ep, l1, l2);
+		} else {
+			ui_dice("no se sabe lo libre de la partición EFI de antes (%s: %s); se sigue", Ep, strerror(errno));
+		}
+	}
 	ui_dice("las particiones: sistema %d (%llu sectores desde %llu), casa %d (%llu desde %llu)%s", ps->num,
 		(unsigned long long)ps->n, (unsigned long long)ps->ini, pc->num, (unsigned long long)pc->n, (unsigned long long)pc->ini,
 		gpt ? (propia_esp ? ", EFI nueva" : ", la EFI de antes") : ", en la MBR");

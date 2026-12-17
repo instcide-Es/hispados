@@ -4048,5 +4048,10 @@ BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/grabar.txt"))); MAL=$((MAL + $(grep -c 
 # árbol entero de cada variante de imagen y el castigo) y en QEMU
 "$AQUI/pruebas_ext464.sh" "$T" > "$T/ext464.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ext464.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ext464.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ext464.txt")))
+# [0.17] INSTALAR junto a Windows como en el Asus GL553V (sección 84): el hueco
+# en medio, la EFI de Windows intacta salvo \EFI\HISPA64, la entrada del
+# firmware, «Windows» en GRUB y la EFI llena (pruebas_windows64.sh)
+NUCLEO_DE="$T" PROGS="$T/prog" "$AQUI/pruebas_windows64.sh" "$T" > "$T/windows64.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/windows64.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/windows64.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/windows64.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
