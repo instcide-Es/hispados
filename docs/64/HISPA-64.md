@@ -15771,6 +15771,12 @@ lo explica paso a paso, con lo de BitLocker y el inicio rápido.
 - **H17-9**: CAMARAD elige otra vez tras el permiso; la trama cruda, en 64
   bits.
 - INSTALAR junto a Windows: si no se sabe lo libre de la EFI, se para.
+- Las pruebas: el corte de luz de NTFS, con un archivo abierto a propósito
+  (el volumen, sucio siempre: el corte entre dos archivos lo dejaba
+  limpio); `pruebas_grabar.sh` solo usa sudo con `PRUEBAS_SUDO=1` (si no, lo
+  del servicio no se mira, y lo dice) y no se sale de la carpeta dada;
+  `catalogo64.py comprueba`, con el temporal fuera de la carpeta del
+  catálogo.
 - Pruebas nuevas: `ext4-1k-bigalloc`, `vacio64k` (el bloque vacío de 64 K),
   `barra` (el nombre con barras, en QEMU), el disco que cambia (grabar), la
   firma de 3 líneas (aviso, caso 11, y `catalogo64.py`). Resultados en el
