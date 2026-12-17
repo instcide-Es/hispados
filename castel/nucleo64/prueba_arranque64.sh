@@ -122,7 +122,7 @@ printf 'estado=empezando WIFID\r\nsospechoso=WIFID\r\nveces=1\r\n' > "$T/h.est"
 mcopy -o -i "$PRB" "$T/h.est" ::ARRANQUE.EST
 linea "apagar sinpruebas sincasa escribir ordenes escritorio wifi=simula"
 arranca h
-if espera 'VENTANAS: aviso de «Arranque seguro» (aviso): «WIFID (el Wi-Fi) se ha desactivado» — El equipo no llegó a arrancar dos veces seguidas' 240; then
+if espera 'VENTANAS: aviso de «Arranque seguro» (aviso): «WIFID (el Wi-Fi) se ha desactivado» . El equipo no llegó a arrancar dos veces seguidas' 240; then
   ok "h) el escritorio (VENTANAS) avisa, con un aviso fijo del sistema en español: «WIFID (el Wi-Fi) se ha desactivado»"
   hay '(fijo)' && ok "h) (fijo: no se va solo)" || ko "h) el aviso no es fijo"
 else ko "h) VENTANAS no avisa: $(serie | grep 'VENTANAS: \|Arranque seguro' | tail -4 | paste -sd '|' | cut -c1-400)"; fi
