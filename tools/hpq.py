@@ -495,6 +495,9 @@ VERSION_0828 = '0.8.28'
 # (0.8.29, 15/12/2026) versión de seguridad: las auditorías del 14/12 de Claude 1 (carreras del núcleo, suelo y tope de
 # memoria, cuotas, x87 y FS/GS por tarea, la letra del sistema, aparatos, Bluetooth, Wi-Fi, letras TrueType y recursos de PE)
 VERSION_0829 = '0.8.29'
+# (0.8.30, 17/12/2026) versión de seguridad: los discos dañados (DD-1 a DD-11 de Claude 1), las cuentas sin signo
+# (SS-1 a SS-5), Tailscale y la red (U1, RS-1 a RS-6), U3 (WG, SSHD y Tailscale, en el modo administrador) y WIN32.LOG
+VERSION_0830 = '0.8.30'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -514,7 +517,8 @@ SISTEMA = [
     # (0.8.27) y el disco IDE por DMA de bus maestro, rep insw/outsw, AHCI de 64 K y la FAT a trozos de 256 K
     # (0.8.28) y los arreglos de seguridad de la auditoría 0.8.26
     # (0.8.29) y los de las auditorías del 14/12 (carreras, memoria, cuotas, x87, FS/GS, la letra del sistema)
-    ('base', VERSION_0829, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.30) y los discos dañados, las cuentas sin signo y U3
+    ('base', VERSION_0830, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -554,7 +558,7 @@ SISTEMA = [
     # leídos aparte por MINIAT /ICONOS; si no, uno de Hispa, de Windows o de MS-DOS, cada uno con su forma); «Por tipo»
     # (las carpetas, los programas y lo demás por grupos), el orden de siempre y recordado (EQUIPO.INI); y (SELECCIÓN)
     # elegir el texto de la dirección y de los campos (Mayús y las flechas, Ctrl+A, Ctrl+C/X/V, dos y tres clics)
-    ('equipo', '0.9.18', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
+    ('equipo', '0.9.19', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
@@ -635,7 +639,7 @@ SISTEMA = [
     # (0.8.22) la red 0.8.22: la RTL8139 ya no se queda sorda tras una descarga grande (anillo de 32 K,
     # avisos tras CAPR, vigilante, envío abortado reanudado, umbral máximo); IPCONFIG /TODO y PING con el ARP
     # (0.8.23) la red 0.8.23: el vigilante de la RTL8139 en una red callada (B2) y PING con la entrada ARP caducada (B8)
-    ('red', VERSION_0829, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
+    ('red', VERSION_0830, 'La red: el servicio de red (RED.BIN; el cable, el Wi-Fi, el móvil y los adaptadores de red por USB), IPCONFIG, PING y DESCARGAR', 'base >= ' + VERSION_0814, [
         ('RED.BIN', r'\HISPA\RED.BIN'), ('IPCONFIG.BIN', r'\HISPA\IPCONFIG.BIN'),
         ('PING.BIN', r'\HISPA\PING.BIN'), ('DESCARGA.BIN', r'\HISPA\DESCARGA.BIN')]),
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: tls 0.8.9 (HTTPS.BIN)
@@ -644,7 +648,7 @@ SISTEMA = [
     # (0.8.22) 0.8.12: HTTPS.BIN cambia de verdad (la biblioteca de la red, redes.cas: detalle_red)
     # (0.8.23) 0.8.13: las autoridades de más, de \HISPA\RAICES y \RAICES de la unidad del sistema (seg-0822)
     # (0.8.28) 0.8.28: (AUDITORÍA 0.8.28 de Claude 1, T1) TLS.BIN no renegocia (BR_OPT_NO_RENEGOTIATION) y enviar() tiene plazo
-    ('tls', VERSION_0829, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
+    ('tls', VERSION_0830, 'HTTPS: el servicio TLS (TLS.BIN, con BearSSL) y la orden HTTPS', 'base >= 0.8.1, red >= 0.8.1', [
         ('TLS.BIN', r'\HISPA\TLS.BIN'), ('HTTPS.BIN', r'\HISPA\HTTPS.BIN')]),
     # (0.8.9) SSH con el terminal nuevo en su ventana (ssh/vt.c: xterm-256color, el tamaño con window-change; el del Termómetro)
     # (REMOTA, 26/11/2026) 0.9: «Dejar entrar a Claude», la consola remota (SSHD /REMOTA,
@@ -659,12 +663,12 @@ SISTEMA = [
     # X:\USUARIOS\<c>\AJUSTES\SSH (su dueño Y SSH.BIN); pide la base 0.8.15, que muda lo de \HISPA\SSH
     # (CLAVES, 0.8.17) 0.9.3: «Dejar entrar a Claude»: «Mostrar la contraseña» y el aviso de Bloq Mayús
     # (0.8.19) 0.9.4: SSHD /SERVICIO apagado no escucha (auditoría del 02/12) y Mayús+Tab por SSH (ESC [ Z)
-    ('ssh', '0.9.5', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
+    ('ssh', '0.9.6', 'SSH: entrar en otros equipos (SSH) y en este desde otros (SSHD, con los usuarios del equipo; apagado hasta que se encienda) y «Dejar entrar a Claude» (la consola remota, con un código de un solo uso)', 'base >= ' + VERSION_0815 + ', red >= ' + VERSION_0814, [
         ('SSH.BIN', r'\HISPA\SSH.BIN'), ('SSHD.BIN', r'\HISPA\SSHD.BIN'), ('REMOTA.MNU', r'\HISPA\MENU\REMOTA.MNU')]),
     # (0.8.17, auditoría del 02/12/2026) 0.8.10: en la tabla de nombres, solo nombres limpios (el Hostname
     # de otro nodo podía poner cualquier nombre, p. ej. actualiza.hispados.es, antes que el DNS)
     # (0.8.19) 0.8.11: /SERVICIO, apagado, no se conecta (auditoría del 02/12)
-    ('tailscal', '0.8.12', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
+    ('tailscal', '0.8.13', 'Tailscale y WireGuard: la red privada de sus equipos, cada uno con su nombre y su IP 100.x', 'base >= 0.8.4, red >= 0.8.4, tls >= 0.8.1', [
         ('TAILSCAL.BIN', r'\HISPA\TAILSCAL.BIN'), ('WG.BIN', r'\HISPA\WG.BIN')]),
     # (WIFI) el Wi-Fi (castel/nucleo32/wifi/, docs/PENTIUM.md «El Wi-Fi»); el microcódigo, con su licencia
     # (0.8.10) (INTEL) la Intel 7265, etapa 1: encuentra las redes (sin el firmware de Intel, que no va en el paquete)
@@ -683,7 +687,7 @@ SISTEMA = [
     # (0.8.20) 0.8.20: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.23) la 0.8.23: el nombre de la red conectada, para el Administrador de tareas (un núcleo de antes no hace nada)
     # (0.8.25) 0.8.25: REDWIFI, con la selección de texto de los campos (controles.cas)
-    ('wifi', VERSION_0829, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
+    ('wifi', VERSION_0830, 'El Wi-Fi: el servicio Wi-Fi (WIFI.BIN: Broadcom BCM43224/43225, Atheros AR9285 y Realtek RTL8723BS, que reparte la antena con el Bluetooth), su ventana (REDWIFI) y el microcódigo de Broadcom',
      'base >= ' + VERSION_0820 + ', red >= ' + VERSION_WIFI, [
         ('WIFI.BIN', r'\HISPA\WIFI.BIN'), ('REDWIFI.BIN', r'\HISPA\REDWIFI.BIN'), ('WIFI.TXT', r'\HISPA\WIFI.TXT'),
         ('BCM43XX.FW', r'\HISPA\BCM43XX.FW'), ('BCM43XXH.FW', r'\HISPA\BCM43XXH.FW'), ('BCM43XX.TXT', r'\HISPA\BCM43XX.TXT')]),
@@ -694,7 +698,7 @@ SISTEMA = [
     # (0.8.18, TRASLADO-FW) 0.5: con cuentas, el firmware ya no se mira en C:\FIRMWARE (lo puede escribir cualquiera):
     # el núcleo 0.8.18 lo traslada solo a \HISPA\FIRMWARE al arrancar (por eso pide la base 0.8.18)
     # (0.8.19) 0.6: (auditoría del 02/12) SMP sin claves de menos de 7 octetos (KNOB) y el descriptor HID del SDP, por niveles
-    ('bluetoot', '0.6.1', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
+    ('bluetoot', '0.6.2', 'El Bluetooth: el servicio Bluetooth (BT.BIN: adaptadores USB, también los de Intel, y el de la UART de las tabletas Bay Trail), emparejar y los teclados y ratones Bluetooth (también los BLE); la orden BT y su ventana',
      'base >= ' + VERSION_0818, [
         ('BT.BIN', r'\HISPA\BT.BIN'), ('BT.TXT', r'\HISPA\BT.TXT')]),
     # (MULTIMEDIA) 1.1: dice al núcleo lo que ya ha salido por el DAC de cada canal
@@ -764,7 +768,7 @@ SISTEMA = [
     # con la base de antes; con la 0.8.24, el acceso sale en el menú Inicio
     # (0.8.25) 1.7: el árbol (SysTreeView32), GetDiskFreeSpace de la unidad de la ruta, Alt Gr, CF_UNICODETEXT, la carpeta de trabajo (200, 7), TEMP del usuario y la auditoría de la 0.8.24
     # (0.8.27) 1.9: ReadFile y WriteFile sueltan el cerrojo grande mientras trabaja el disco (los otros hilos del programa siguen)
-    ('win32', '1.9.2', 'Programas de Windows de 32 bits, juegos e instaladores (también los «repack»: Inno + ISDone + unarc.dll): hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
+    ('win32', '1.9.3', 'Programas de Windows de 32 bits, juegos e instaladores (también los «repack»: Inno + ISDone + unarc.dll): hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -989,7 +993,7 @@ OPCIONALES = [
     # (0.8.19) 1.0.3: (auditoría del 02/12, BAJOS) stb_truetype con sus topes
     # (0.8.20) 1.0.4: las letras suavizadas de LETRAS.HLS, que deja ver el núcleo de solo lectura (LETRAS-ANILLO3: la llamada 264), sin su copia dentro (pide la base 0.8.20)
     # (0.8.25) 1.0.5: la selección de texto de los campos (controles.cas)
-    ('pdf', '1.0.7', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
+    ('pdf', '1.0.8', 'Hispa-PDF: unir, separar, girar, ordenar, comprimir y cifrar PDF; PDF a imágenes y a texto; imágenes a PDF',
      'base >= ' + VERSION_0820, [
         ('PDF.BIN', r'\HISPA\PDF.BIN'), ('HISPAPDF.BIN', r'\HISPA\HISPAPDF.BIN'), ('PDF/LEEME.TXT', r'\HISPA\PDF\LEEME.TXT'),
         ('MENU/HISPAPDF.MNU', r'\HISPA\MENU\HISPAPDF.MNU'), ('MENU/HISPAPDF.ICP', r'\HISPA\MENU\HISPAPDF.ICP')]),

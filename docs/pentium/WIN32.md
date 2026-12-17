@@ -263,6 +263,13 @@ también): antes iba en la 437 y, copiado a Windows, «no está» salía «no es
 (la «á» de la 437 es el espacio duro de la 1252). Uno de antes (sin BOM) o de
 más de 512 KB se aparta como `WIN32.ANT` y se empieza otro.
 
+> **Antes de mandar `WIN32.LOG` (o `WIN32.ANT`) a nadie, léalo.** Guarda la
+> línea de órdenes completa de cada programa que arranca o se lanza
+> (`ARRANCA`, `CreateProcess`, `ShellExecute`) y el texto de los cuadros de
+> mensaje (`MessageBox`): si un programa recibe una contraseña, una clave o un
+> código en su línea de órdenes, o lo enseña en un cuadro, queda escrito ahí
+> tal cual. Bórrelo de la copia que mande (con el Bloc de notas) o no la mande.
+
 **El «thread pool» de Vista (0.8.30).** La biblioteca de C++ de Visual C++
 2015 en adelante (`std::async`, las tareas de PPL) pide por `GetProcAddress`
 `CreateThreadpoolWork`, `SubmitThreadpoolWork`,

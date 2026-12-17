@@ -7811,6 +7811,10 @@ C++ 6, OpenGL o DirectDraw), hecho y probado con programas propios
   `GetProcAddress` y no está, y las excepciones que nadie recoge). Y la orden
   **`WIN32 COMPRUEBA programa.exe`** (o una carpeta entera: todos sus `.EXE` y
   `.DLL`, también los de dentro) dice lo que falta sin ejecutarlo.
+  **(0.8.30) Antes de mandar `WIN32.LOG` a nadie, léalo**: desde la 0.8.30
+  guarda también la línea de órdenes completa de lo que arranca o se lanza y
+  el texto de los cuadros de mensaje, que pueden llevar una contraseña o una
+  clave (más en [pentium/WIN32.md](pentium/WIN32.md)).
 - **Hilos de verdad**: cada hilo es una tarea del núcleo en el mismo espacio
   (llamada 183), con el número de su proceso (sus archivos, ventanas, sonido y
   red son del proceso) y su propia TEB (el núcleo pone la base del descriptor

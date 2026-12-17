@@ -334,6 +334,10 @@ LOS PROGRAMAS DE WINDOWS
   y DirectSound, que suena por la tarjeta del equipo; y OpenGL 1.1 dibujado
   por programa). En C:\HISPA32 hay unos de ejemplo, como el juego «Naves»
   (NAVES.EXE), GLPRUEBA (OpenGL) y ENGRANA (los engranajes).
+  WIN32.LOG (en la carpeta de cada usuario) apunta lo que les falta y cómo
+  acaba cada uno. OJO: guarda la línea de órdenes completa de lo que arranca
+  y el texto de sus cuadros de mensaje, que pueden llevar una contraseña o
+  una clave. Léalo antes de mandárselo a nadie.
 
 PROGRAMAS Y ACTUALIZACIONES (PAQUETES)
   Inicio > Actualizar abre la ventana «Programas y actualizaciones»: lo

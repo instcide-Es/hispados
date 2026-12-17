@@ -8,7 +8,15 @@ Los fallos de seguridad se cuentan sin detalles que sirvan para aprovecharlos.
 **El Navegador sigue en pruebas**: mientras tanto, mejor no usarlo en páginas
 que no sean de fiar.
 
-## 0.8.30 (de pruebas y de seguridad; en preparación)
+## 0.8.30 (de pruebas y de seguridad)
+
+**Lo que se nota: con cuentas de usuario, WireGuard, el servidor SSH y
+Tailscale se encienden desde ORDENES o la Consola en el modo administrador.**
+En un equipo con usuarios, `WG /ENCENDER`, `SSHD /ENCENDER` (y `/APAGAR`,
+`/PUERTO` y `/CLAVE`) y `TAILSCALE /CONECTAR` hay que escribirlos en ORDENES
+o en la Consola **después de pedir el modo administrador** (la orden `ADMIN`).
+Sin él, o desde otro programa (aunque sea de la sesión de un administrador),
+se niegan («Eso solo lo puede hacer un administrador…»). Sin usuarios, como siempre.
 
 Otra versión de arreglos: sobre todo, **los discos dañados**. La revisión del
 16/12 estropeó a propósito unas 9.100 imágenes de disco pequeñas (FAT, exFAT,
@@ -88,12 +96,37 @@ incompletos. Ahora sí:
   núcleo (o al programa) cuatro mil millones de vueltas; y pedir los
   registros de un aparato con un tamaño que da la vuelta, tampoco.
 
+**Tailscale y la red**
+
+- Tailscale: lo que mande el servidor de control se lee sin salirse de lo que
+  mide (un mensaje mal hecho ya no puede tumbar el servicio), y la respuesta
+  del principio tiene plazo. Las opciones de TCP y de DHCP y lo que manda un
+  aparato Bluetooth, también dentro de lo que miden; una oferta de DHCP con
+  una IP imposible se descarta; y una dirección https muy larga ya no se sale
+  de su sitio.
+
 **Programas de Windows**
 
 - WIN32.LOG dice cómo arranca y cómo acaba cada programa (lo que ha lanzado,
   sus mensajes de aviso) y WIN32 tiene ya las funciones del «thread pool» y
   AreFileApisANSI que pedía Half-Life: es para saber por qué no arranca, no
   quiere decir que ya arranque.
+- **Antes de mandar WIN32.LOG a nadie, léalo**: guarda la línea de órdenes
+  completa de cada programa que arranca o se lanza y el texto de sus cuadros
+  de mensaje, y ahí puede haber una contraseña o una clave. Bórrela de la
+  copia o no la mande.
+
+**Lo que queda para la 0.8.31**
+
+- Al empezar un tono o un sonido muy corto puede oírse un pequeño corte (no
+  es nuevo: ya pasaba en la 0.8.29).
+- Lo que lanza el propio escritorio todavía cuenta como lanzado por el
+  sistema para encender esos servicios; se afina en la 0.8.31.
+- Al cambiar de red, la IP de la red anterior puede tardar en soltarse.
+- Un servidor de Tailscale que conteste muy despacio, a trocitos, aún puede
+  alargar la espera del principio.
+- Una imagen PNG pequeña que al descomprimirse crece muchísimo todavía puede
+  pedir mucha memoria al abrirla.
 
 ## 0.8.29 (de pruebas y de seguridad)
 
