@@ -196,6 +196,7 @@ G
       sinred) que="sin red" ;;
       sinacpi) que="sin ACPI" ;;
       sindisco) que="sin los discos" ;;
+      sinrescate) que="SIN el puntero de rescate (como antes: para comparar)" ;;     # (RESCATE)
       *) que="con $sin" ;;
     esac
     entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"
