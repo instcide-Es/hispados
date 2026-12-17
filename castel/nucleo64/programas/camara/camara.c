@@ -1167,9 +1167,21 @@ static void pinta(void)
     if (nombre_c[0]) {
         if (e == E_ENCENDIDA && cambiando_c) snprintf(t, sizeof t, "%s · cambiando...", nombre_c);
         else if (e == E_ENCENDIDA && ritmo_real_c)
-            snprintf(t, sizeof t, "%s · %u × %u · %u por segundo%s", nombre_c, activa_c.ancho, activa_c.alto, (ritmo_real_c + 5) / 10, lenta ? " (la cámara va despacio)" : "");
+            snprintf(t, sizeof t, "%s · %u × %u · %u por segundo", nombre_c, activa_c.ancho, activa_c.alto, (ritmo_real_c + 5) / 10);
         else if (e == E_ENCENDIDA && activa_c.ancho) snprintf(t, sizeof t, "%s · %u × %u", nombre_c, activa_c.ancho, activa_c.alto);
         else snprintf(t, sizeof t, "%s", nombre_c);
+        /* (si no cabe antes de la pastilla de «Cámara encendida», el nombre de la cámara se acorta por el final, con «...») */
+        int cabe = AN - U * 8 - ancho("Cámara encendida", U, 1) - U * 6;
+        size_t ln = strlen(nombre_c);
+        while (ancho(t, U, 0) > cabe && ln > 4) {
+            char corto[sizeof nombre_cam + 4];
+            do ln--; while (ln > 0 && ((unsigned char)nombre_c[ln] & 0xC0) == 0x80);     /* (sin partir una letra de UTF-8) */
+            snprintf(corto, sizeof corto, "%.*s...", (int)ln, nombre_c);
+            const char *resto = strstr(t, " · ");
+            char nuevo[320];
+            snprintf(nuevo, sizeof nuevo, "%s%s", corto, resto ? resto : "");
+            snprintf(t, sizeof t, "%s", nuevo);
+        }
         txt(U * 8, U * 2 + U / 2, t, ui_t->tinta_gris, U, 0);
     }
     indicador(AN - U, U - U / 4, e == E_ENCENDIDA);
