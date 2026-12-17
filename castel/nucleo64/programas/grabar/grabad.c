@@ -70,14 +70,21 @@ static uint64_t ahora_ms(void)
 
 static void di(const char *f, ...)
 {
-    char t[600];
+    char t[600], l[620];
     va_list a;
+    int n;
     if (!por_serie) return;
     va_start(a, f);
     vsnprintf(t, sizeof t, f, a);
     va_end(a);
-    printf("GRABAD: %s\n", t);
+    /* [0.17] la línea entera en un solo write: con printf, musl la manda en
+     * dos trozos (writev: el texto y el salto) y una línea del núcleo se
+     * metía en medio («...de prueba noHispa-64 etapa 11: todo en orden.»,
+     * con el lector de CD que trae el q35 de QEMU) */
+    n = snprintf(l, sizeof l, "GRABAD: %s\n", t);
+    if (n > (int)sizeof l - 1) { n = (int)sizeof l - 1; l[n - 1] = '\n'; }
     fflush(stdout);
+    if (write(1, l, (size_t)n) < 0) { /* (nada que hacer) */ }
 }
 
 /* el transporte: la llamada 652 */
