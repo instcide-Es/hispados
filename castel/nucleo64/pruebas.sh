@@ -3696,6 +3696,8 @@ teclas13() { python3 -I "$AQUI/programas/teclas.py" "$E13/mon.sock" "$1" 2> /dev
 bien13=0
 # (sin «$»: en la serie, el «Escudo: ...» de ESCUDOD, que arranca a la vez, a veces
 # sale pegado detrás, antes del salto de línea; la batería de la 0.15.2 lo vio una vez)
+# ([0.17] y lo mismo al contarla la segunda vez, tras cerrar la sesión: la
+# primera puede llevar el «Escudo: ...» pegado y con «$» no contaba)
 if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas" 150; then
   sleep 2; foto13 entrada
   teclas13 'Clave-mala{intro}'; espera13 $S "^VENTANAS: contraseña mala para «anamaria»$" 30; sleep 2.5
@@ -3704,7 +3706,7 @@ if espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas" 150; then
     && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio: «Hispa-64\( · Ana María\)\?»$" 10 && sleep 1 && foto13 inicio \
     && raton13 $(xy_inicio $S NOTAS) clic && espera13 $S "^VENTANAS: arranca /NOTAS (proceso [0-9]*, como «anamaria», uid 1000)" 20 && espera13 $S "ventana nueva «Notas" 30 \
     && sleep 1 && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio abierto" 10 2 && sleep 0.5 && raton13 $(xy_inicio $S "Cerrar la sesión") clic \
-    && espera13 $S "^VENTANAS: sesión cerrada («anamaria»)$" 20 && espera13 $S "^VENTANAS: los programas de «anamaria» que quedaban: \(acabados\|ninguno\)$" 10 && espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas$" 10 2 && sleep 1 \
+    && espera13 $S "^VENTANAS: sesión cerrada («anamaria»)$" 20 && espera13 $S "^VENTANAS: los programas de «anamaria» que quedaban: \(acabados\|ninguno\)$" 10 && espera13 $S "^VENTANAS: pantalla de entrada: 3 cuentas" 10 2 && sleep 1 \
     && teclas13 '{abajo}{abajo}' && sleep 0.5 && foto13 nueva && teclas13 'Caro-ñ1{intro}' && sleep 0.3 && teclas13 'Caro-ñ1{intro}' \
     && espera13 $S "^VENTANAS: la contraseña de «carolinamaria», puesta$" 30 && espera13 $S "^VENTANAS: entra «carolinamaria» (uid 1002), su casa /casa/carolinamaria$" 10 \
     && sleep 1 && raton13 50 783 clic && espera13 $S "^VENTANAS: menú Inicio abierto" 10 3 && sleep 0.5 \
