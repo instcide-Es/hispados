@@ -321,11 +321,14 @@ def comprueba(carpeta, publica, publica_q=None):
             pass
     bien_pq = False
     if publica_q:
+        import tempfile
         for h in lpq:
-            t = os.path.join(carpeta, '.comprueba-pq.fir')
-            with open(t, 'w') as f:
-                f.write('mldsa65 ' + h + '\n')
+            # (fuera de la carpeta del catálogo: puede ser de solo leer, y lo
+            # de dentro se publica)
+            fd, t = tempfile.mkstemp(prefix='comprueba-pq-', suffix='.fir')
             try:
+                with os.fdopen(fd, 'w') as f:
+                    f.write('mldsa65 ' + h + '\n')
                 if pq('comprueba', publica_q, cat, t).returncode == 0:
                     bien_pq = True
             finally:
