@@ -33,8 +33,9 @@
 #           del primer bloque de la carpeta, sin rehacer su suma
 #       cifrado: pone la función «encrypt» (y rehace la suma)
 #   hazext4.py barra IMAGEN
-#       [0.17, H17-3] un ext2 pequeño (1 K, sin sumas) con /malo/bien.txt y
-#       una entrada que se llama «../../xyz» (con barras: un disco preparado)
+#       [0.17, H17-3] un ext2 (1 K, sin sumas) con el árbol de siempre, y
+#       /malo/bien.txt y una entrada que se llama «../../xyz» (con barras:
+#       un disco preparado)
 #   hazext4.py vacio64k IMAGEN
 #       [0.17, H17-5] un ext4 de 64 K sin metadata_csum con /medianos (el árbol
 #       de 65536) y un bloque de carpeta vacío detrás (expand_dir): su entrada
@@ -466,14 +467,15 @@ def toca(imagen, que, ruta=None):
 
 def barra(imagen):
     import tempfile
-    t = tempfile.mkdtemp()
+    t = os.path.join(tempfile.mkdtemp(), 'arbol')
+    # (el árbol de siempre, para que EXT4PRB auto lo pruebe como a los demás, y /malo)
+    haz_arbol(t, 1024, False)
     escribe(os.path.join(t, 'malo', 'bien.txt'), b'bien\n')
     escribe(os.path.join(t, 'malo', 'barraZZZZ'), b'fuera\n')
-    escribe(os.path.join(t, 'hola.txt'), b'hola\n')
     if os.path.exists(imagen):
         os.remove(imagen)
     with open(imagen, 'wb') as f:
-        f.truncate(8 << 20)
+        f.truncate(192 << 20)
     r = subprocess.run([SBIN + '/mke2fs', '-q', '-F', '-t', 'ext2', '-b', '1024', '-L', 'barra', '-d', t, imagen],
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if r.returncode:

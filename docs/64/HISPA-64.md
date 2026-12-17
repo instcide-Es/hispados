@@ -15752,6 +15752,31 @@ lo explica paso a paso, con lo de BitLocker y el inicio rápido.
   teclado español en el Bloc de notas (ñ Ñ \ @ € ç ¿? áéíóú) y el botón
   «Instalar…» del menú Inicio.
 
+### La revisión de Claude 1 (17/12/2026), arreglada
+
+- **H17-1, H17-2**: el tope de CATALOGO.FIR, 32 KB (`FIRMACAT_MAX_FIR`, 3
+  líneas de cada firma), en ACTUALIZAR y en lo que lee el vigía; y
+  `catalogo64.py comprueba` acepta lo mismo que `firmacat.c`.
+- **H17-3**: `vfs_lista` no da nombres vacíos, con «/» ni «.»/«..» de más
+  (un disco preparado con «../../xyz»); segunda defensa en `copia_r` de
+  Equipo.
+- **H17-4**: ext4 con bloques de 1 K y bigalloc (los descriptores, en el
+  bloque 2); `lee_enlace` con el tamaño del cluster.
+- **H17-5**: bloques de 64 K: el largo 65536 guardado como 0 o como 65535.
+- **H17-6**: GRABAD no graba ni borra si el disco cambia mientras pregunta.
+- **H17-7**: `optico64.cas`, `permiso_`: EBUSY antes de tocar el texto de
+  la pregunta abierta.
+- **H17-8**: GRABAD, GO_SECTORES sin el cerrojo de la unidad al responder,
+  en memoria del cliente; las respuestas, enteras aunque `write` las parta.
+- **H17-9**: CAMARAD elige otra vez tras el permiso; la trama cruda, en 64
+  bits.
+- INSTALAR junto a Windows: si no se sabe lo libre de la EFI, se para.
+- Pruebas nuevas: `ext4-1k-bigalloc`, `vacio64k` (el bloque vacío de 64 K),
+  `barra` (el nombre con barras, en QEMU), el disco que cambia (grabar), la
+  firma de 3 líneas (aviso, caso 11, y `catalogo64.py`). Resultados en el
+  PC: grabar 101/0, cámara 66/0, Windows 9/0, ext4 62/0 en Linux y 12/0 en
+  QEMU, aviso 17/0.
+
 ### Novedades (para anunciar; solo lo probado)
 
 - **La cámara**: la Cámara de Hispa-64 con las cámaras USB (UVC, MJPEG):
