@@ -16869,6 +16869,105 @@ ha pintado el rescate. No salta.
 One 10 (I2C-HID). La segunda fase es Hispa-64 (otra rama,
 `h64-puntero-rescate`).
 
+## 14 octoquadragies. El compositor que repinta solo lo necesario (rama pentium-componer-firma, 17/12/2026, «(COMPONER-FIRMA)»)
+
+**De dónde sale.** Del TOP 2 del estudio
+`Estudios/Ideas-SOMA-LiberNT-Haiku-2026-12/INFORME.md` (E2, E3 y E4). Las
+ideas son de SOMA (MIT: `rect_add`, SOMA_800, 801, 804, 807 y 808, «escritorio
+comprueba») y de dos arreglos del DWM de LiberNT (728307ec y 8f6063f0). De
+LiberNT (GPL-3.0) solo se han tomado las ideas, sin leer su código; el de SOMA
+se ha leído para entenderlo. **Todo está escrito de nuevo en Castel**, en
+`ventanas.cas`.
+
+**1. Lo sucio, mejor unido (E3).** `ensuciar` guarda hasta **32**
+rectángulos (eran 8; con 9, todo se juntaba en una caja enorme):
+- si el nuevo ya está dentro de uno, nada; los que tapa entero, fuera;
+- se junta con el que menos desperdicie (lo que se recompondría de más), si
+  es poco: hasta 4096 puntos o 1/8 de la unión; si no, va aparte;
+- con la lista llena, se junta con el que menos crezca (no todos en uno);
+- lo juntado se vuelve a mirar contra los demás;
+- la pantalla entera se queda «entera» hasta componer, llegue lo que llegue
+  (el fallo de LiberNT: una zona tardía no puede sustituirla).
+
+`suciosviejos` en la línea del cargador deja la lista de antes, para comparar.
+
+**2. «Comprueba» (E4).** `comprueba()` compone lo que quede y luego compone
+**toda** la pantalla desde cero en un doble búfer aparte (el tapiz y todas las
+ventanas, por el camino de siempre) y lo compara punto a punto con la
+pantalla (las piezas de encima, la flecha, no cuentan) y con el doble búfer.
+Con `comprueba` en la línea del cargador, el escritorio lo hace cada vez que
+se compone algo (como mucho cada 10 tics). Si sale distinto, mira otra vez a
+los 2 tics; si sigue, lo dice por el puerto serie («componer: comprueba: MAL:
+...», con la caja de lo distinto) y con un globo. Cada 5 s dice cuántas
+comprobaciones lleva. `probar.sh` con `COMPRUEBA=archivo` arranca así cualquier
+prueba y deja en ese archivo lo que diga; `tools/pruebas_castel_pc.sh` con
+`COMPRUEBA=1`, lo mismo para partes enteras de la batería.
+
+**3. La firma: la barra, una zona o todo (E2).** Cada ventana tiene una
+**versión** de lo de dentro, que sube solo cuando se pinta (leer no la sube).
+Antes de componer se saca una firma de 64 bits (dos FNV-1a de 32) de lo que
+decide el dibujo: cuántas ventanas y en qué orden, cada una con su número,
+sitio, tamaño, banderas y versión, y cuál es la activa. El puntero no entra:
+aquí es una pieza que se pinta encima, no se compone. Si la firma es la de la
+vuelta anterior, no se mira nada más. Si ha cambiado (y, por si acaso, una vez
+por segundo: el latido), cada ventana se compara con cómo se compuso:
+- aparece, desaparece, se mueve o cambia de tamaño: **todo** (donde estaba y
+  donde está, con su sombra);
+- cambia de sitio en el orden: **una zona**, lo que se pisa con cada una que
+  ha cambiado de orden con ella;
+- pasa a ser la activa o deja de serlo: **la barra** (el título) y el borde.
+
+Antes, cambiar la activa o traer una delante recomponía las ventanas enteras.
+
+**4. Lo pintado, mirado antes de componerlo.** Muchos programas repintan todo
+lo suyo aunque casi nada cambie: el Administrador de tareas, 720 × 500 puntos
+cada segundo. Lo que pinta una ventana ya no va a lo sucio enseguida: se
+apunta en ella (lo pendiente). Antes de componer, cada fila se compara con el
+doble búfer (con `repe cmpsd`) donde la ventana se ve, quitando lo que tapan
+las de delante. Solo lo distinto va a lo sucio, en franjas. Lo que no se puede
+saber va a lo sucio sin mirar: las sombras de las de delante, lo atrasado, el
+velo, las traslúcidas. Si una ventana cambia casi entera 4 veces seguidas (un
+vídeo), 2 s sin mirar. Para que el doble búfer esté al día, el camino directo
+(COMPONER-RÁPIDO) queda para las ventanas que tapan toda la pantalla (las
+consolas, los juegos), que es para lo que se hizo. Con `sinfirma`, 3 y 4 se
+apagan (lo de antes).
+
+**Las cifras.**
+- Lo sucio, 10.000 secuencias al azar de 1 a 48 rectángulos (en celdas de
+  8 × 8): lo pedido, 40.777.282 celdas. Con la lista de ahora se compondrían
+  43.805.900 (un 7 % de más); con la de antes, 60.214.215 (un 47 % de más).
+- El banco (QEMU, 800 × 600, 5 programas: el Bloc, la Consola, Mi equipo,
+  LARGA y el Administrador de tareas; 30 s de ratón por las ventanas, los
+  títulos y la barra, con Alt+Tab de vez en cuando), lo de antes
+  (`suciosviejos sinfirma`) frente a lo de ahora: 
+
+  | | antes | ahora |
+  |---|---|---|
+  | trozos de más del 60 % de la pantalla | 37 | **0** |
+  | puntos compuestos | 13.321 K | **1.338 K** (−90 %) |
+  | vuelta media de componer (ciclos del TSC) | 963 K | **717 K** (−26 %) |
+  | todo el tiempo componiendo | 170 M ciclos | **118 M** (−30 %) |
+
+  Casi todo lo de antes era el Administrador de tareas, que repinta cada
+  segundo lo suyo igual que estaba: ahora se ve que no ha cambiado y no se
+  compone. En esos 30 s la firma no cambió en 2.960 vueltas (no se miró nada);
+  decidió 4 veces la barra, 2 una zona y 4 todo.
+
+**Las pruebas** (la 85, `SOLO=componer`, `pruebas_componer.sh`):
+- lo sucio al azar: siempre cubre lo pedido, nunca pasa de 32, la pantalla
+  entera se queda entera, nada fuera de la pantalla, y compone menos de más
+  que la de antes;
+- «comprueba» con los 5 programas: moverlos con el ratón y con el teclado,
+  cambiar el tamaño, maximizar, restaurar, minimizar, Logo+D dos veces,
+  Alt+Tab, el menú Inicio y su submenú: 0 mal, con la firma, sin ella y con lo
+  sucio de antes;
+- el banco: al menos la mitad menos de trozos de más del 60 % de la pantalla,
+  menos puntos compuestos y la vuelta media más corta.
+
+**Lo que falta.** Probarlo en VirtualBox y en el TravelMate (la imagen de
+prueba arranca con `comprueba`: si algo sale mal, sale un globo). Hispa-64
+(`ventanas.c`, `MAX_DANO`) va en otra rama.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
