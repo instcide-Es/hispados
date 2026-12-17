@@ -4904,11 +4904,108 @@ módulo Escritorio
         rescate_fase := 2
     fin
 
+    ; (COMPONER-FIRMA) «componerprueba»: la prueba de la lista de lo sucio (a
+    ; los 3 s); «comprueba»: cada vez que se compone algo (como mucho cada
+    ; 10 tics), lo de la pantalla frente a todo compuesto otra vez (si sale
+    ; distinto, se mira otra vez a los 2 tics: si sigue, está mal y se dice);
+    ; «componercuenta»: cada segundo, las cuentas de componer (el banco)
+    variable cmp_prueba, cmp_comprueba, cmp_cuenta, cmp_sospecha: bool
+    variable cmp_tic, cmp_tic_cuenta, cmp_tic_resumen, cmp_dichas, cmp_mal: nat32
+    función atiende_componer()
+        variable d: arreglo [8] de nat32
+        variable n: nat32
+        si no arranque_hecho entonces devolver fin
+        si cmp_prueba entonces
+            si cmp_tic = 0 entonces cmp_tic := tics ob 1 fin
+            si tics - cmp_tic >= 3 * HZ entonces
+                cmp_prueba := falso
+                tomar_consola()
+                escribir("componer: prueba de lo sucio: empieza (10000 secuencias)\n")
+                soltar_consola()
+                si prueba_sucios(10000) entonces
+                    d[0] := ps_secuencias
+                    d[1] := ps_mal_cubre
+                    d[2] := ps_mal_tope
+                    d[3] := ps_mal_entera
+                    d[4] := ps_mal_dentro
+                    d[5] := ps_máx_nueva
+                    d[6] := ps_máx_vieja
+                    tomar_consola()
+                    imprimir("componer: prueba de lo sucio: %u secuencias; sin cubrir %u, de más del tope %u, entera perdida %u, fuera de la pantalla %u; la lista más larga, %u (la de antes, %u)\n", d)
+                    d[0] := ps_pedido
+                    d[1] := ps_nueva
+                    d[2] := ps_vieja
+                    imprimir("componer: prueba de lo sucio: celdas pedidas %u; compuestas con la lista de ahora %u y con la de antes %u\n", d)
+                    soltar_consola()
+                sino
+                    apunta0("componer: prueba de lo sucio: sin memoria\n")
+                fin
+                cmp_tic := 0
+            fin
+        fin
+        si cmp_cuenta y tics - cmp_tic_cuenta >= HZ entonces
+            cmp_tic_cuenta := tics
+            d[0] := tics
+            d[1] := vueltas_componer
+            d[2] := composiciones
+            d[3] := completas
+            d[4] := kpuntos
+            d[5] := kciclos_componer
+            d[6] := desbordes
+            d[7] := juntados
+            tomar_consola()
+            imprimir("componer: cuenta: tic %u vueltas %u trozos %u completas %u kpuntos %u kciclos %u desbordes %u juntados %u\n", d)
+            d[0] := firmas_iguales
+            d[1] := por_barra
+            d[2] := por_zona
+            d[3] := por_todo
+            d[4] := trozos_iguales
+            d[5] := recortados
+            imprimir("componer: firma: iguales %u; barra %u, zona %u, todo %u; trozos sin cambios %u, recortados %u\n", d)
+            soltar_consola()
+        fin
+        si cmp_comprueba entonces
+            si (hay_que_comprobar() y tics - cmp_tic >= 10) o (cmp_sospecha y tics - cmp_tic >= 2) entonces
+                cmp_tic := tics
+                n := comprueba()
+                si n = 0 entonces
+                    cmp_sospecha := falso
+                sino si no cmp_sospecha entonces
+                    cmp_sospecha := cierto
+                sino
+                    cmp_sospecha := falso
+                    cmp_mal := cmp_mal + 1
+                    d[0] := compr_distintos
+                    d[1] := compr_trasero
+                    d[2] := nat32(compr_x0)
+                    d[3] := nat32(compr_y0)
+                    d[4] := nat32(compr_x1)
+                    d[5] := nat32(compr_y1)
+                    tomar_consola()
+                    imprimir("componer: comprueba: MAL: %u puntos distintos en la pantalla y %u en el doble búfer, en (%d, %d)-(%d, %d)\n", d)
+                    soltar_consola()
+                    globo("Comprueba: la pantalla no es igual que compuesta entera. Dime qué estabas haciendo.")
+                fin
+            fin
+            si tics - cmp_tic_resumen >= 5 * HZ y comprobaciones <> cmp_dichas entonces
+                cmp_tic_resumen := tics
+                cmp_dichas := comprobaciones
+                d[0] := comprobaciones
+                d[1] := cmp_mal
+                d[2] := compr_sin_memoria
+                tomar_consola()
+                imprimir("componer: comprueba: %u comprobaciones, %u mal, %u sin memoria\n", d)
+                soltar_consola()
+            fin
+        fin
+    fin
+
     función tarea_escritorio(n: nat32)
         variable f, h: nat32
         mientras cierto hacer
             pulso()
             atiende_rescate()                   ; (RESCATE)
+            atiende_componer()                  ; (COMPONER-FIRMA)
             mira_puntero()                      ; (PUNTEROS)
             atiende_emergente()
             si hay_resultado entonces
@@ -5164,6 +5261,10 @@ módulo Escritorio
         ; (RESCATE) la prueba del puntero que no se para, o su demostración
         si palabra_del_cargador("rescateprueba") <> nulo entonces rescate_modo := 1 fin
         si palabra_del_cargador("rescatedemo") <> nulo entonces rescate_modo := 2 fin
+        ; (COMPONER-FIRMA) la prueba de lo sucio, «comprueba» y las cuentas
+        cmp_prueba := palabra_del_cargador("componerprueba") <> nulo
+        cmp_comprueba := palabra_del_cargador("comprueba") <> nulo
+        cmp_cuenta := palabra_del_cargador("componercuenta") <> nulo
         ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
         si palabra_del_cargador("termo") <> nulo entonces
             apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)

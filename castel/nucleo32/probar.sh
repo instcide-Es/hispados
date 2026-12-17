@@ -108,6 +108,10 @@ INSTANTANEA=on; [ -n "${ESCRIBE:-}" ] && INSTANTANEA=off
 # con un disco (una imagen), se deja escribir en él; con SOLO_LECTURA=1, no
 # (como en un PC de verdad, donde hay que pedirlo: «escritura»)
 [ -n "${DISCO:-}${SATA:-}${SD:-}" ] && [ -z "${SOLO_LECTURA:-}" ] && ARRANQUE="${ARRANQUE:+$ARRANQUE }escritura"
+# (COMPONER-FIRMA) con COMPRUEBA=archivo, el núcleo arranca con «comprueba»
+# (el escritorio compara la pantalla con todo compuesto otra vez cada vez que
+# compone) y lo que dice de eso se añade a ese archivo, con el núcleo y la línea
+[ -n "${COMPRUEBA:-}" ] && ARRANQUE="${ARRANQUE:+$ARRANQUE }comprueba"
 [ -n "${ARRANQUE:-}" ] && INITRD+=(-append "$ARRANQUE")
 [ -n "${VGA:-}" ] && INITRD+=(-vga "$VGA")        # (VGA=none: un PC sin tarjeta gráfica que valga)
 # con SATA=imagen, esa imagen como disco SATA de una controladora AHCI (con
@@ -340,6 +344,7 @@ else
 fi
 QPID=
 tr -d '\r' < $T/sal | iconv -f CP437 -t UTF-8
+[ -n "${COMPRUEBA:-}" ] && tr -d '\r' < $T/sal | grep -a "^componer: comprueba: " | sed "s|^|$BIN $ARRANQUE: |" >> "$COMPRUEBA"
 for nota in "${NOTAS[@]}"; do echo "$nota"; done
 if [ "$r" = no ]; then echo "[sigue encendido]"; else echo "[código $(((r - 1) / 2))]"; fi
 [ -n "${VER:-}" ] && [ -f $T/pantalla.txt ] && { echo "[pantalla]"; cat $T/pantalla.txt; }
