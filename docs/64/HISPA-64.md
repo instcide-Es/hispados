@@ -15667,6 +15667,15 @@ No hay más ramas de Hispa-64 pendientes: la de la Intel 7265 es
   solo se arranca si se pide («grabar» o «grabar=permitida»;
   `pruebas_grabar64.sh` lo pide); sin «apagar», como siempre. Y GRABAD manda
   cada línea en un solo `write` (con `printf`, musl la partía en dos).
+- **Las pruebas que pedían ser root** (en el PC la batería corre como
+  `carlos`): `avisos_prueba` (el aviso «del sistema» de ACTUALIZAR, que
+  tiene que venir de uid 0: sin serlo, se dice y se salta; como root, 25/0)
+  y `pruebas_grabar.sh` (`unshare -n` y GRABAD que deja de ser
+  administrador: sin ser root, con `sudo -n`, las variables `GRABAR_*` por
+  `env` y la carpeta en `/tmp`, porque «nadie» no entra en una casa de 750;
+  54/0 en el PC).
+- **La segunda «pantalla de entrada: 3 cuentas»** de la etapa 13 se cuenta
+  sin «$» (la primera puede llevar pegado el «Escudo: ...» de ESCUDOD).
 
 ### Lo que pide la 0.17 para publicarse (comprobado)
 
