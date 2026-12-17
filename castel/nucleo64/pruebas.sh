@@ -265,9 +265,15 @@ MODS="$T/HISPA64.SIM"
 # con 128 MB quedaban 28,8 MB libres y MMAPA, MCURL... se quedaban sin
 # memoria. Van en las imágenes de UEFI (la etapa 8, capturas_letras.sh,
 # capturas_oficina64.sh, pruebas_inicio64.sh), con 1 GB o más
+# [0.17] y lo que solo se usa en el escritorio por UEFI o en sus propias
+# pruebas (que se hacen su unidad): ACERCA, CAMARA, GRABADISCO, PRUEBAWIFI,
+# WDDMD, PANEL y los de prueba MCAMARA, MCAMSRV y MGRABAR (unos 4,6 MB).
+# Con ellos, con 128 MB quedaban 55,2 MB libres al arrancar y MMAPA se
+# quedaba sin memoria
 N_UNIDAD=0   # (los archivos de la unidad de las pruebas: los de prog sin esos)
 for f in "$T"/prog/*; do
-  case "$(basename "$f")" in LETRAS.TAR|LETRAS2.TAR|SINONIM.DAT|PRESENTA|PUBLICA|DATOS|FACTURAS) continue ;; esac
+  case "$(basename "$f")" in LETRAS.TAR|LETRAS2.TAR|SINONIM.DAT|PRESENTA|PUBLICA|DATOS|FACTURAS) continue ;;
+    ACERCA|CAMARA|GRABADISCO|PRUEBAWIFI|WDDMD|PANEL|MCAMARA|MCAMSRV|MGRABAR) continue ;; esac
   MODS="$MODS,$f"; N_UNIDAD=$((N_UNIDAD + 1))
 done
 # [etapa 10] lo que dibuja MTEXTO (HarfBuzz y FreeType) en Linux: en Hispa-64, lo mismo
@@ -519,7 +525,7 @@ pci_igual() {   # SALIDA opciones de QEMU
 }
 # ([Hispa-Servidor] lo libre con 128 MB depende de lo que va en la unidad en
 # memoria ($MODS): con PANEL, MTLS y SFTPD (1,8 MB más) queda en unos 58,7 MB;
-# por eso 55 o más, y no 60)
+# por eso 55 o más, y no 60. [0.17] PANEL ya no va: ver arriba, N_UNIDAD)
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
 if [ $c = 85 ] && hay $S "^Hispa-64 0.17 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
