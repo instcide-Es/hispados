@@ -335,11 +335,25 @@ static int empieza(int tipo, int fd, uint64_t tam, uint32_t flags, const char *n
 }
 
 /* ------------------------------------------------------------------ las peticiones */
+/* [0.17, H17-8] todo lo pedido, aunque write lo dé a trozos (como todo() de camarad.c) */
+static int todo(int fd, const void *d, size_t n)
+{
+    const uint8_t *p = d;
+    while (n) {
+        ssize_t k = write(fd, p, n);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return -1;
+        p += k;
+        n -= (size_t)k;
+    }
+    return 0;
+}
+
 static int responde(int fd, uint32_t orden, int estado, const void *d, uint32_t n)
 {
     struct gs_respuesta r = { orden, estado, n, 0 };
-    if (write(fd, &r, sizeof r) != (ssize_t)sizeof r) return -1;
-    if (n && write(fd, d, n) != (ssize_t)n) return -1;
+    if (todo(fd, &r, sizeof r)) return -1;
+    if (n && todo(fd, d, n)) return -1;
     return 0;
 }
 
@@ -376,6 +390,20 @@ static int se_puede(const struct mmc_disco *d, uint64_t tam, char *m, unsigned c
     }
     return GE_BIEN;
 }
+
+/* [0.17, H17-6] ¿sigue en la grabadora el disco por el que se preguntó? La
+ * pregunta espera hasta 10 minutos: si mientras tanto se cambia el disco, lo
+ * que se ha aceptado no vale para el nuevo. 1 si es el mismo (y lo de ahora, en d2) */
+static int mismo_disco(const struct mmc_disco *d, struct mmc_disco *d2)
+{
+    pthread_mutex_lock(&m_unidad);
+    if (mmc_mira_disco(&U, d2) != MG_BIEN) d2->bandeja = MB_NADA;
+    pthread_mutex_unlock(&m_unidad);
+    return d2->bandeja == d->bandeja && d2->perfil == d->perfil && d2->estado == d->estado && d2->usados == d->usados
+           && d2->sesiones == d->sesiones && !strcmp(d2->volumen, d->volumen);
+}
+
+static const char CAMBIADO[] = "El disco de la grabadora ha cambiado mientras se preguntaba: no se ha hecho nada. Vuelva a pedirlo.";
 
 static int pide_permiso(pid_t quien, const char *texto)
 {
@@ -447,6 +475,15 @@ static void atiende(int fd, const struct gs_pedido *p, const char *datos, int fd
         }
         r = pide_permiso(quien.pid, t);
         if (r != GE_BIEN) { responde_texto(fd, p->orden, r, gr_error_texto(r)); break; }
+        {
+            struct mmc_disco d2;
+            if (trabajando || !mismo_disco(&d, &d2)) {
+                di("GRABAR: el disco ha cambiado mientras se preguntaba (o hay otro trabajo): no se graba");
+                SC(SYS_OPT_ACABA, 0, 0, 0);
+                responde_texto(fd, p->orden, GE_FALLO, CAMBIADO);
+                break;
+            }
+        }
         r = empieza(GT_GRABAR, fd_img, (uint64_t)st.st_size, p->a, datos);
         if (r == GE_BIEN) fd_img = -1;
         else SC(SYS_OPT_ACABA, 0, 0, 0);
@@ -465,6 +502,15 @@ static void atiende(int fd, const struct gs_pedido *p, const char *datos, int fd
                  d.tipo, d.volumen[0] ? " («" : "", d.volumen, d.volumen[0] ? "»)" : "");
         r = pide_permiso(quien.pid, t);
         if (r != GE_BIEN) { responde_texto(fd, p->orden, r, gr_error_texto(r)); break; }
+        {
+            struct mmc_disco d2;
+            if (trabajando || !mismo_disco(&d, &d2)) {
+                di("BORRAR: el disco ha cambiado mientras se preguntaba (o hay otro trabajo): no se borra");
+                SC(SYS_OPT_ACABA, 0, 0, 0);
+                responde_texto(fd, p->orden, GE_FALLO, CAMBIADO);
+                break;
+            }
+        }
         r = empieza(GT_BORRAR, -1, 0, 0, d.tipo);
         if (r != GE_BIEN) SC(SYS_OPT_ACABA, 0, 0, 0);
         responde(fd, p->orden, r, NULL, 0);
@@ -481,15 +527,21 @@ static void atiende(int fd, const struct gs_pedido *p, const char *datos, int fd
         else responde_texto(fd, p->orden, GE_FALLO, m);
         break;
     case GO_SECTORES: {
-        static uint8_t b[32 * 2048];
+        /* [0.17, H17-8] en memoria de este cliente (no estática: hay un hilo
+         * por cliente) y respondiendo con m_unidad ya suelto: un cliente
+         * lento no para a los demás ni al trabajo */
+        uint8_t *b;
         if (trabajando) { responde_texto(fd, p->orden, GE_OCUPADA, gr_error_texto(GE_OCUPADA)); break; }
         if (p->b == 0 || p->b > 32) { responde(fd, p->orden, GE_PEDIDO, NULL, 0); break; }
+        b = malloc((size_t)p->b * 2048);
+        if (!b) { responde_texto(fd, p->orden, GE_FALLO, "sin memoria"); break; }
         pthread_mutex_lock(&m_unidad);
         r = mmc_lee(&U, p->a, p->b, b);
         snprintf(m, sizeof m, "%s", U.motivo);
-        if (r == MG_BIEN) responde(fd, p->orden, GE_BIEN, b, p->b * 2048);
         pthread_mutex_unlock(&m_unidad);
-        if (r != MG_BIEN) responde_texto(fd, p->orden, GE_FALLO, m);
+        if (r == MG_BIEN) responde(fd, p->orden, GE_BIEN, b, p->b * 2048);
+        else responde_texto(fd, p->orden, GE_FALLO, m);
+        free(b);
         break;
     }
     default:

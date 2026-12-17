@@ -492,7 +492,11 @@ static int instala(const h_disco *dk, int modo, const char *usuario)
 			}
 			ui_dice("la partición EFI de antes (%s): %s libres; GRUB necesita %s", Ep, l1, l2);
 		} else {
-			ui_dice("no se sabe lo libre de la partición EFI de antes (%s: %s); se sigue", Ep, strerror(errno));
+			/* [0.17, revisión de Claude 1] sin saberlo, no se sigue: aún no se ha tocado nada */
+			char m[200];
+
+			snprintf(m, sizeof m, "no se puede saber lo libre de la partición EFI que ya hay (%s: %s): no se ha tocado nada", Ep, strerror(errno));
+			return mal("%s", m);
 		}
 	}
 	ui_dice("las particiones: sistema %d (%llu sectores desde %llu), casa %d (%llu desde %llu)%s", ps->num,

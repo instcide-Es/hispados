@@ -6,7 +6,9 @@
  * mentira (mmc_modelo.c). Lo que se quiere, por variables de entorno:
  *   GRABAR_UNIDAD   «dvdram» (la de serie), «bd», «dvdrom»...
  *   GRABAR_DISCO    «cd-r», «dvd+rw:datos»... (nada: sin disco)
- *   GRABAR_PERMISO  «si» (lo de serie), «no», «nadie»
+ *   GRABAR_PERMISO  «si» (lo de serie), «no», «nadie»; [0.17, H17-6]
+ *                   «cambia=DISCO»: sí, pero mientras se pregunta se cambia
+ *                   el disco por DISCO (como «cd-rw:datos»)
  *   GRABAR_FALLO    «corte=N», «distinto=N», «defecto=N», «espere=N»
  *   GRABAR_CUENTAS  un archivo donde se apunta lo contado (órdenes, las de
  *                   cambiar el disco que han pasado y las negadas, permisos)
@@ -123,6 +125,17 @@ long grabar_falso(long n, long a, long b, long c)
         fprintf(stderr, "núcleo de mentira: la pregunta para el proceso %ld: «%s»\n", a, c ? (const char *)c : "");
         if (p && !strcmp(p, "no")) r = -13;
         else if (p && !strcmp(p, "nadie")) r = -110;
+        else if (p && !strncmp(p, "cambia=", 7)) {
+            char x[64], *dos;
+            snprintf(x, sizeof x, "%s", p + 7);
+            dos = strchr(x, ':');
+            if (dos) *dos++ = 0;
+            mod_saca(&M);
+            mod_mete(&M, x, dos && !strcmp(dos, "datos"));
+            fprintf(stderr, "núcleo de mentira: mientras se pregunta, el disco pasa a ser «%s»\n", p + 7);
+            grabando = 1;
+            r = 1;
+        }
         else { grabando = 1; r = 1; }
         cuenta();
         break;

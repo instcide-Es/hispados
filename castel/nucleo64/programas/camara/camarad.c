@@ -431,6 +431,12 @@ static int enciende(int fd, uint32_t ancho, uint32_t alto, uint32_t por_segundo,
         return r == -ETIMEDOUT ? CE_SIN_RESPUESTA : CE_DENEGADO;
     }
     if (dueno >= 0) return CE_OCUPADA;
+    /* [0.17, H17-9 a] la pregunta puede tardar hasta 60 s sin el cerrojo: la
+     * cámara puede haber cambiado (otra enchufada, otra desenchufada): se
+     * mira otra vez y se elige otra vez, con la de ahora */
+    mira_camara();
+    if (!hay_camara) return CE_SIN_CAMARA;
+    if (cam_elige(&cam, &pide, &e) != 0) { dice("la cámara no tiene ningún modo que se sepa usar"); return CE_FALLO; }
     /* 2. el trato: se le dice lo que se quiere, contesta con lo que da, y se cierra */
     const struct cam_modo *mo = &cam.modos[e.modo];
     memset(&t, 0, sizeof t);
@@ -462,7 +468,10 @@ static int enciende(int fd, uint32_t ancho, uint32_t alto, uint32_t por_segundo,
     unsigned rafaga, mult, octetos;
     companero(c->interfaz, c->variante, c->extremo, &rafaga, &mult, &octetos);
     /* 4. la memoria de las tramas */
-    uint32_t esperado = mo->clase == CAM_CRUDO ? (uint32_t)mo->ancho * mo->alto * 2 : 0;
+    /* [0.17, H17-9 b] en 64 bits: 46341 x 46341 x 2 no cabe en 32 */
+    uint64_t esperado64 = mo->clase == CAM_CRUDO ? (uint64_t)mo->ancho * mo->alto * 2 : 0;
+    if (esperado64 > MAX_TRAMA) { dice("una trama de %llu octetos no cabe (como mucho %u)", (unsigned long long)esperado64, (unsigned)MAX_TRAMA); return CE_FALLO; }
+    uint32_t esperado = (uint32_t)esperado64;
     cabe_trama = dicho.trama_max;
     if (cabe_trama < esperado) cabe_trama = esperado;
     if (cabe_trama < 65536) cabe_trama = 65536;

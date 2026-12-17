@@ -126,6 +126,11 @@ GRABAR_DISCO=cd-r:datos vuelta noborra BORRAR --si
 mira "BORRAR un CD-R: no se puede, y no se toca" 'grep -q "no se puede borrar" $T/noborra.txt && [ "$(c noborra permisos)" = "" ]'
 GRABAR_DISCO=dvd+rw:datos GRABAR_PERMISO=no vuelta noborra2 BORRAR --si
 mira "BORRAR sin permiso: no" 'grep -q "No se ha dado permiso" $T/noborra2.txt && [ "$(c noborra2 de_escribir)" = 0 ]'
+# [0.17, H17-6] el disco cambia mientras se pregunta: lo aceptado no vale para el nuevo
+GRABAR_DISCO=dvd+rw:datos GRABAR_PERMISO=cambia=cd-rw:datos vuelta borracambia BORRAR --si
+mira "BORRAR: si el disco cambia mientras se pregunta, no se borra el nuevo" 'grep -q "ha cambiado mientras se preguntaba" $T/borracambia.txt && [ "$(c borracambia de_escribir)" = 0 ]'
+GRABAR_DISCO=cd-r GRABAR_PERMISO=cambia=dvd-r vuelta grabacambia IMAGEN "$ISO" --si
+mira "GRABAR: si el disco cambia mientras se pregunta, no se graba en el nuevo" 'grep -q "ha cambiado mientras se preguntaba" $T/grabacambia.txt && [ "$(c grabacambia de_escribir)" = 0 ]'
 
 # leer discos de datos (el servicio da los sectores; discofs.c los entiende)
 for f in joliet udf iso9660; do

@@ -257,6 +257,9 @@ módulo Optico64
         variable exe: arreglo [256] de byte
         si pid = 0 o no pid_vivo(pid) entonces devolver EINVAL fin
         si grabando entonces devolver EBUSY fin
+        ; [0.17, H17-7] con una pregunta abierta (de otro o del mismo proceso), nada:
+        ; y antes de tocar pen_texto, que es el de esa pregunta
+        si pen_pid <> 0 entonces devolver EBUSY fin
         ceros(nat64(dirección(pen_texto[0])), TEXTO)
         si vt <> 0 y no copia_de(p, nat64(dirección(pen_texto[0])), vt, TEXTO - 1) entonces
             ; (el texto puede acabar antes de 511 octetos: se copia lo que haya, a trozos)
@@ -274,7 +277,7 @@ módulo Optico64
             escribir("Grabadora: el proceso ", pid, " quiere grabar, pero no hay escritorio donde el usuario dé el permiso ni es del administrador: no\n")
             devolver EACCES
         fin
-        si pen_pid <> 0 y pen_pid <> pid entonces devolver EBUSY fin
+        si pen_pid <> 0 entonces devolver EBUSY fin
         si ms > 600000 entonces ms := 600000 fin
         rearma(dirección(pen_hecho))
         pen_resp := 0
