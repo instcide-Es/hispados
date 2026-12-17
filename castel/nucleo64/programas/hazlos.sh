@@ -33,7 +33,7 @@ S=$1
 mkdir -p "$S"
 HECHOS=""
 if command -v gcc > /dev/null; then
-  for p in hola memoria cuenta malo archivos hijos ordenes; do
+  for p in hola memoria cuenta malo archivos hijos ordenes gpu; do
     gcc -static -nostdlib -ffreestanding -fno-stack-protector -fno-pie -no-pie -O2 -fno-builtin \
         -fcf-protection=none -fno-asynchronous-unwind-tables -o "$S/$(echo $p | tr a-z A-Z)" "$AQUI/$p.c"
     HECHOS="$HECHOS $(echo $p | tr a-z A-Z)"
@@ -61,6 +61,8 @@ if command -v gcc > /dev/null && command -v ld > /dev/null; then
 fi
 # [etapa 14] la NVIDIA: NVIDIAD (el servicio, de momento la sonda; con musl): nvidia/haznvidia.sh
 if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/nvidia/haznvidia.sh" "$S" | tail -1 | cut -d: -f2)"; fi
+# [WDDM] WDDMD: el servicio de los drivers de gráficos del fabricante (con musl): wddm/hazwddm.sh
+if [ "${SIN_MUSL:-0}" != 1 ] && command -v gcc > /dev/null; then MUSL="$MUSL$("$AQUI/wddm/hazwddm.sh" --hispa "$S" | tail -1 | cut -d: -f2)"; fi
 # [Bluetooth] BTD (el servicio), BT (la orden) y BLUETOOTH (la ventana): bt/hazbt.sh
 if [ "${SIN_MUSL:-0}" != 1 ]; then MUSL="$MUSL $("$AQUI/bt/hazbt.sh" "$S" | tail -1 | cut -d: -f2)"; fi
 # [la cámara] CAMARAD (el servicio), CAMARA (la ventana) y sus pruebas (MCAMARA, MCAMSRV): camara/hazcamara.sh

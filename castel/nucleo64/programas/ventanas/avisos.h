@@ -8,6 +8,7 @@
 /* lo primero (el socket «\0hispa-avisos»); «dana» vuelve a componer un
  * rectángulo de la pantalla; an x al la pantalla y «barra» lo alto de la barra */
 void avisos_inicia(void (*dana)(int x, int y, int an, int al), int an, int al, int barra);
+void avisos_pantalla(int an, int al);		/* [WDDM] la pantalla mide otra cosa */
 /* [0.14] lo que hace falta de VENTANAS: lanzar una orden como el usuario
  * (la de un botón o un clic) y hacer sonar un WAV (AVISO.WAV) */
 void avisos_ayudas(void (*lanza)(const char *orden), void (*suena)(const char *wav));

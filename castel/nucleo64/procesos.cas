@@ -217,6 +217,10 @@ módulo Procesos
         ruid, euid, suid, rgid, egid, sgid: nat64
         n_grupos: nat64
         grupos: arreglo [32] de nat32
+        ; [WDDM] (docs/64/HISPA-64.md, sección 75) enjaulado: el servicio que
+        ; lleva un driver cerrado de otro (WDDMD). Desde que se apunta
+        ; (Wddm64), solo las llamadas de Sistema.jaula_vale; no se quita nunca
+        jaula: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -1224,6 +1228,7 @@ módulo Procesos
     público función cierra_todos(p: puntero a Proceso)
         variable i: nat32
         ; [etapa 8] lo que tenía de los dispositivos (la pantalla de /dev/fb0: Disp64)
+        si al_acabar_wd <> 0 entonces llama2_(al_acabar_wd, p.id, 0) fin
         si al_acabar_proc <> 0 entonces llama2_(al_acabar_proc, p.id, 0) fin
         si al_acabar_discos <> 0 entonces llama2_(al_acabar_discos, p.id, 0) fin    ; [h64-discos] (Partes64) el disco que tenía DISCOS, suelto
         i := 0
@@ -3533,6 +3538,7 @@ módulo Procesos
     público variable al_cierra_fd: nat64        ; f(clase, objeto): una menos
     público variable al_cierra_archivo: nat64   ; [etapa 10 f] f(id del proceso, Abierto): sus candados de fcntl, fuera (Candados64)
     público variable al_acabar_proc: nat64      ; [etapa 8] f(pid, 0): el proceso cierra todo (al acabar)
+    público variable al_acabar_wd: nat64        ; [W10] f(pid, 0): lo mismo, para Wddm64 (si era el servicio de los drivers de gráficos)
     público variable al_acabar_discos: nat64    ; [h64-discos] f(pid, 0): lo mismo, para Partes64 (DISCOS)
     ; [etapa 10 b] el primer descriptor libre desde mínimo_, ya apartado
     ; (F_APARTADO, con fd_cerrojo), o -1: dos hilos que abren a la vez no se

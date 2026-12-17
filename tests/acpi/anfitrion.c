@@ -35,8 +35,12 @@
 
 int tarea_quieta(void);
 void hp_radio(int solo_ver);	/* (HPRADIO) acpi/pentium/hpradio.c */
+void wddm_sim(unsigned puente, unsigned tarjeta);	/* (WDDM) wddm_sim.c */
+void di(const char *f, ...);
 
 int sim_charla;
+static int con_wddm;
+static u32 wddm_adr[2];
 
 /* (TÁCTIL) el medidor de la batería de mentira (lpss.c lo llama en vez de la DesignWare) */
 static int sim_i2c_n;
@@ -82,7 +86,7 @@ static long llamada(long n, long a, long b, long c)
 }
 static void escribe(const char *s, int n) { llamada(4, 1, (long)s, n); }
 static void sal(int c) { llamada(1, c, 0, 0); for (;;) ; }
-static void di(const char *f, ...)
+void di(const char *f, ...)
 {
 	char b[512];
 	va_list a;
@@ -239,7 +243,12 @@ void entrada_c(long *pila)
 			con_gsb = 1;
 		else if (!strcmp(argv[i], "-hpradio"))
 			con_hp = 0;		/* (HPRADIO) */
-		else if (!strcmp(argv[i], "-hpradiover"))
+		else if (!strcmp(argv[i], "-wddm") && i + 2 < argc) {
+			/* (WDDM) el ACPI de la tarjeta de gráficos: los _ADR del puente y de la tarjeta */
+			con_wddm = 1;
+			wddm_adr[0] = (u32)strtoul(argv[++i], NULL, 16);
+			wddm_adr[1] = (u32)strtoul(argv[++i], NULL, 16);
+		} else if (!strcmp(argv[i], "-hpradiover"))
 			con_hp = 1;
 		else if (!strcmp(argv[i], "-n") && i + 1 < argc)
 			lecturas = strtoul(argv[++i], 0, 10);
@@ -413,6 +422,15 @@ void entrada_c(long *pila)
 			if (nucleo_llamada(LL_PASO, 0) < 0)
 				break;
 		hp_radio(con_hp);
+		vuelca_registro();
+	}
+	if (con_wddm) {
+		int k;
+
+		for (k = 0; k < 2000 && !tarea_quieta(); k++)
+			if (nucleo_llamada(LL_PASO, 0) < 0)
+				break;
+		wddm_sim(wddm_adr[0], wddm_adr[1]);
 		vuelca_registro();
 	}
 	pet[0] = (u32)&es;

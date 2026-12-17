@@ -20,6 +20,7 @@
 #include "acpi.h"
 #include "accommon.h"
 #include "hispa64.h"
+#include "wddm_acpi.h"
 
 int bateria_arranca(void);
 int bateria_lectura(void);
@@ -476,6 +477,11 @@ long nucleo64_llamada(u64 f, u64 a, u64 b)
 			reg("ACPI: suspender: _PTS(3) (AcpiEnterSleepStatePrep): %s\n", AcpiFormatException(s));
 			r = ACPI_SUCCESS(s) ? (long)(s3_a | (u32)s3_b << 8) : -1;
 		}
+		break;
+	case H64_WDDM:
+		/* [WDDM, W2] un método de la tarjeta de gráficos, para el driver del fabricante */
+		if (arrancado == 1)
+			r = wddm_acpi((struct wa_pedido *)a, (unsigned)b);
 		break;
 	case H64_DESPIERTA:
 		if (arrancado == 1 && a == 3) {

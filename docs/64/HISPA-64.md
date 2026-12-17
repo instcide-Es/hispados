@@ -10439,6 +10439,8 @@ junta por rama con sus choques en el mensaje):
   | 620 a 629 | `hispa_bt`: BTD, BT y BLUETOOTH (`usbbt64`; las 240 a 248 de Pentium) | `h64-discos` |
   | 630 | `hispa_nvidia`: NVIDIAD (`nvidia64`) | `h64-nvidia` |
   | 640 a 649 | `hispa_cam`: CAMARAD, el permiso y el aviso de la cámara (`usbcam64`; sección 75) | `hispa64-camara` |
+  | 650 a 656 | `hispa_opt`: GRABAD, el permiso de grabar y la pregunta del escritorio (`optico64`) | `h64-grabar-discos` |
+  | 660 | `hispa_wddm`: WDDMD enjaulado, la pantalla y la resolución (`wddm64`; en su rama era la 640) | `hispa64-wddm` (0.17) |
 
   Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
   (`umount2`, `h64-archivos`).
@@ -14578,3 +14580,661 @@ serie y el estado del vigía.
   instalen a mano la versión que lo traiga.
 - Un recordatorio si se deja pasar mucho tiempo (por ejemplo, otra vez a los
   7 días con lo mismo) no se ha hecho: lo pedido era no repetir lo mismo.
+
+
+---
+
+## 75. Los drivers de gráficos del fabricante: WDDMD, etapas W0, W1 y W2 (08-09/12/2026, rama `hispa64-wddm`)
+
+> **[0.17]** Al juntarse con la cámara (que tiene las llamadas 640 a 649) en la Hispa-64 0.17, la llamada del servicio WDDMD pasó de la **640** a la **660**; lo de abajo ya lo dice con el número nuevo.
+
+Carlos, a la vista de LiberNT (que arranca los drivers de Windows de NVIDIA
+e Intel): que Hispa use los drivers de gráficos **originales** de los
+fabricantes, instalados por el usuario, en vez de escribirlos nosotros. El
+estudio entero (qué hace LiberNT, las alternativas con Mesa, las licencias,
+el plan y sus riesgos) está en el FTP:
+`Estudios/Drivers-graficos-fabricante.md`. Aquí, lo hecho.
+
+### La idea
+
+Un driver de gráficos de Windows 10/11 (modelo WDDM) es un `.sys` para el
+núcleo y unas `.dll` para los programas. Esta etapa es la del `.sys`, y solo
+para los drivers «de solo pantalla» (los que ponen modos y enseñan una
+imagen, sin 3D). El driver **no va dentro del núcleo**: lo carga un programa,
+**WDDMD** (como WIFID y NVIDIAD), que le da lo que pide de Windows.
+
+### Las etapas (el plan del estudio)
+
+| Etapa | Qué | Estado |
+|---|---|---|
+| **W0** | el cargador de `.sys`, un `ntoskrnl` pequeño y un `dxgkrnl` de solo pantalla; `viogpudo.sys` (el driver de Windows de la gráfica virtual de QEMU, de Red Hat) arranca, cambia de modo y pinta. En un Linux dentro de QEMU: el banco | **hecha** (08/12) |
+| **W1** | lo mismo **dentro de Hispa-64**: la llamada 660 del núcleo, el servicio WDDMD **enjaulado**, la pantalla de Hispa-64 (la consola y el escritorio) saliendo por el driver, y **cambiar la resolución en Ajustes** | **hecha** (09/12) |
+| **W2** | un driver grande (`nvlddmkm.sys`, el de NVIDIA): lo que pide de Windows (336 funciones), el registro y el `.inf` de verdad, los pedidos de E/S al bus, el bus PCI que ve; solo arrancarlo | **a medias** (09/12): `DriverEntry` y `AddDevice` bien, y `StartDevice` llega a ver los registros de la tarjeta; falta probarlo con la tarjeta delante (la memoria del Asus) |
+| W3 | la pantalla por un driver completo: VidPN entero, la superficie primaria, lo mínimo de memoria de vídeo y de turnos | — |
+| W4 | el 3D (las `.dll` del fabricante), o Mesa: lo decide Carlos antes | — |
+
+### Qué hay (`castel/nucleo64/programas/wddm/`)
+
+| Archivo | Qué |
+|---|---|
+| `wd.h`, `nt.h` | lo común: los tipos de Windows que hacen falta, la «máquina», el registro de lo que pasa; y lo que comparten entre sí los archivos que hacen de `ntoskrnl` |
+| `pe64.c` | **el cargador**: un PE32+ nativo de x86-64 a memoria, las reubicaciones, las importaciones contra lo nuestro (lo que falta, a un tropiezo que dice su nombre si se llama), y la «galleta» de la pila que Windows pone al cargar (sin ella el driver se para solo: `fastfail 6`) |
+| `ntos.c` | **lo de `ntoskrnl.exe` y `HAL.dll`** (65 funciones y 2 datos: memoria, MDL, cerrojos, sucesos, hilos, cadenas, el `printf` de Windows, el registro, lo de E/S que usa el arranque). Con la convención de llamadas de Windows (`ms_abi`). Lo «de núcleo» que hace el código de un driver sin llamar a nadie se atrapa y se simula: leer y escribir **CR8** (el IRQL), `cli`/`sti`, `hlt`, `rdmsr`; y lo que lee por **GS** (el hilo actual, el procesador) tiene detrás un bloque de mentira por hilo |
+| `dxgk.c` | **un `dxgkrnl` de solo pantalla**: el arranque por `\Device\DxgKrnl` (lo manda la biblioteca que el driver lleva dentro), `AddDevice`, `StartDevice` con la tabla de las funciones que el driver nos llama (las 72, cada hueco sin hacer con su número), las salidas y el EDID, el **VidPN** (caminos y conjuntos de modos de fuente y de destino, con sus interfaces), `CommitVidPn` y `PresentDisplayOnly`. Las interrupciones se sondean cada milisegundo (la rutina del driver dice si es suya) y el DPC va detrás |
+| `ntos2.c`, `ntos3.c`, `ntreg.c`, `ntio.c` | **[W2]** lo que pide de más un driver grande: la hora, relojes, DPC, trabajos y cerrojos (`ntos2.c`); cadenas, mapas de bits, tablas, seguridad y las de C de Microsoft (`ntos3.c`); el **registro** en memoria y el **lector de `.inf`** de verdad (`ntreg.c`); aparatos, pedidos de E/S (IRP), el bus PCI, archivos y procesos de mentira (`ntio.c`) |
+| `maq_hispa.c` | **[W1]** la «máquina» dentro de Hispa-64: todo por la llamada 660 |
+| `maq_seca.c` | **[W2]** la «máquina en seco»: una tarjeta de mentira sin nada detrás, para recorrer el arranque de un driver grande sin su tarjeta (`wddmd --seco`) |
+| `maq_linux.c` | la «máquina» del banco: la tarjeta por `/sys` (quitarle el driver de Linux, sus BAR), y la memoria del driver en páginas de 2 MB con su dirección física (de `/proc/self/pagemap`) |
+| `base.c` | lo que se dice y la **arena**: toda la memoria que pide el driver sale de un bloque del que se sabe la física de cada página (así `MmGetPhysicalAddress` vale siempre) |
+| `wddmd.c` | el programa: `--prueba`, `--mira DRIVER.sys` (**el informe**: cuántas funciones de Windows pide un driver y cuáles nos faltan; vale para cualquier `.sys`, sin tarjeta) y arrancarlo y pintar la carta de ajuste |
+| `hazwddm.sh`, `prueba_wddm.sh` | hacerlo (el del banco y, con `--hispa`, el servicio WDDMD con musl) y probarlo en el banco |
+| `prueba_wddm64.sh` | **[W1]** la prueba dentro de Hispa-64: la jaula, el driver, el escritorio y el cambio de resolución desde Ajustes, con capturas de la pantalla de QEMU |
+| `prueba_pe.sh`, `fuzz_pe.py` | el cargador contra `.sys` estropeados a propósito, sin root |
+
+Todo escrito de cero (norma de Carlos del 29/11): las interfaces, de la
+documentación pública de Microsoft; para contrastar la forma de las
+estructuras se han **mirado, sin copiar**, cabeceras de licencia libre
+(`dispmprt.h` y `d3dkmddi.h` de ReactOS, MIT; `d3dkmdt.h` y `d3dukmdt.h`,
+que Microsoft publica con licencia MIT; `wdm.h` de ReactOS/MinGW-w64, sin
+copyright) y el código de `viogpudo` (BSD-3) para saber qué pide. De LiberNT
+(GPL-3.0), nada. **El driver no está en el repositorio** (ni ningún otro):
+se baja de virtio-win.
+
+En el núcleo: `wddm64.cas` (la llamada 660 y el arranque del servicio), la
+jaula en `sistema.cas` y `procesos.cas`, la pantalla que cambia en
+`disp64.cas` y `pant64.cas`, y `bar_puerto` en `pci64.cas`.
+
+### W1: dentro de Hispa-64
+
+**El servicio.** Con `wddm=DRIVER[,ANCHOxALTO][,prueba][,apagar][,charla]`
+en la línea del núcleo (o con el archivo `WDDM.CFG` en la unidad, que lleva
+lo mismo en una línea), el núcleo lanza `WDDMD --servicio …` después de la
+NVIDIA y lo espera hasta que dice «listo». El driver y su `.inf` son
+`/DRIVER.SYS` y `/DRIVER.INF` de la unidad (los pone el usuario: no van en
+lo publicado). WDDMD los lee, se apunta, carga el driver, lo arranca, pone
+el modo (el pedido; si no, el que tenía la pantalla del arranque; si no,
+1024×768), toma la pantalla y se queda mandándole al driver lo que cambia.
+
+**La pantalla.** Al tomar la pantalla (660, operación 12) el núcleo reserva
+una «superficie» de memoria normal (seguida, para el modo mayor que ofrece
+el driver; no se suelta nunca) y pasa a usarla de pantalla: la consola
+(`Pant64.cambia_pantalla`) y `/dev/fb0` (`Disp64.pon_pantalla`). Si el
+equipo arrancó sin pantalla del firmware, la del driver es la primera. El
+servicio la ve **de solo leer**. Lo que cambia en ella (cada copia del búfer
+de atrás de `/dev/fb0`) se junta en un rectángulo; el servicio espera
+(operación 13) y se lo manda al driver (`PresentDisplayOnly`). Con la
+consola a la vista, la manda entera diez veces por segundo.
+
+**Cambiar de resolución.** Cualquier programa pregunta el estado y los modos
+(operación 15) y pide uno de los que ofrece el driver (17); el núcleo se lo
+pasa al servicio, que hace `CommitVidPn` y toma la pantalla con la medida
+nueva. Quien tiene `/dev/fb0` (VENTANAS) recibe por `/dev/input/event0` un
+suceso nuevo, **`EV_PANTALLA` (0x1D; código, el ancho; valor, el alto)**:
+vuelve a poner `/dev/fb0` en su memoria con las medidas nuevas, rehace el
+tapiz, recoloca la barra y el menú, y las ventanas maximizadas (o que
+llenaban la pantalla de antes) pasan a llenar la nueva. En **Ajustes ›
+Pantalla y aspecto**, «Resolución» pasa de ser un texto a ser los botones de
+los modos del driver (hasta doce; el puesto, con su ✓); al cambiar pregunta
+«¿Se ve bien?» con el botón «Conservar», y si no se pulsa en 15 s vuelve
+sola a la de antes. Sin driver, sigue diciendo la del firmware.
+
+### La jaula y lo que NO protege (auditoría del 09/12, A2 y B7)
+
+El `.sys` es código cerrado de otro. En la etapa W0 corría como root con
+todos los puertos (`iopl(3)`). En Hispa-64, no:
+
+- **Enjaulado.** Al apuntarse (660, operación 1; solo puede el
+  administrador, y es lo último que hace como tal), el proceso pasa al
+  usuario 65534 y queda marcado (`Proceso.jaula`): desde ahí
+  `Sistema.jaula_vale` solo le deja leer y escribir en lo que ya tenía
+  abierto, su memoria (`mmap` solo anónimo), sus hilos, sus señales (solo a
+  sus propios hilos), esperar, el reloj, saber quién es, acabar y la 660.
+  **Ni abrir archivos, ni red, ni otros procesos, ni `ioctl`, ni volver a ser
+  administrador, ni las demás llamadas de Hispa.** Cada llamada negada la
+  dice el núcleo. Por eso WDDMD lee el `.sys` y el `.inf` antes de apuntarse
+  (solo los lee: el formato PE y el `.inf` se interpretan ya dentro de la
+  jaula), cierra todo lo que tenga abierto menos la salida, y lo que dice lo
+  guarda en memoria y sale por la 660 (`WDDM.TXT`).
+- **Solo su tarjeta.** Toma una, de la clase PCI 03, que esté entre los
+  modelos de su `.inf`. Ve sus registros (solo dentro de sus BAR), sus
+  puertos (solo los de sus BAR de E/S; ya no hay `iopl`: cada `in` y `out`
+  del driver se atrapa y lo hace el núcleo, si es suyo) y la configuración
+  PCI (la de cualquiera, de leer; escribir, solo la suya, y ni sus BAR, ni
+  su ROM, ni sus registros de MSI y MSI-X: se quedan apagadas, y la línea de
+  interrupción tapada; las interrupciones se sondean. Así el driver no
+  elige a qué vector del procesador llega su tarjeta).
+- **Sin memoria de escribir y ejecutar (B7).** La imagen del driver se
+  prepara de leer y escribir y luego cada sección queda con lo suyo (código:
+  leer y ejecutar; datos: leer y escribir); los tropiezos y los pasos, igual.
+  WDDMD es estático y **de posición libre** (PIE), sin pila ejecutable. Esto
+  es higiene (que un fallo no acabe en código inyectado), no contención: el
+  driver ya es código que corre con todo lo que puede el proceso, y dentro
+  de la jaula puede cambiar los permisos de su propia memoria.
+
+**Lo que la jaula no da, y no se promete:**
+
+- Hispa-64 todavía **no programa la IOMMU ni el remapeo de interrupciones**
+  (VT-d, AMD-Vi). Una tarjeta con «bus master» puede leer y escribir
+  cualquier memoria física si su driver se lo manda (y, escribiendo donde el
+  procesador recibe los avisos MSI, provocar interrupciones). La jaula le
+  quita al driver el sistema (archivos, red, procesos), **no** la memoria
+  física a través de su tarjeta. Un driver malicioso con una tarjeta de
+  verdad podría, con DMA, salirse. Hasta que haya IOMMU, el aislamiento es
+  el de «un programa sin permisos que maneja una tarjeta», no el de una
+  máquina virtual. Al acabar el servicio, el núcleo le quita el «bus master»
+  a la tarjeta.
+- El driver **ve la pantalla entera** (es su oficio) y gasta la memoria y el
+  procesador que quiera dentro de lo que tiene un proceso: no hay cuotas.
+- **No se mira la firma del `.sys`**, y hoy `/casa/drivers` lo puede escribir
+  cualquiera con cuenta: vale para las memorias de prueba; instalar un
+  driver tendrá que ser cosa del administrador (W3).
+
+(Repasado con DeepSeek de abogado del diablo, solo sobre el diseño propio:
+de ahí salen el apagado de MSI y MSI-X, lo de las señales solo a los hilos
+propios y cerrar lo abierto antes de enjaularse; lo de la IOMMU es lo que
+dice que hay que hacer antes que nada, y es verdad.)
+
+### W2: un driver grande (el de NVIDIA)
+
+El driver no está en el repositorio ni se reparte: lo baja el usuario de
+nvidia.com. Para las pruebas se ha usado el **582.78** (30/09/2026, el
+último que lleva la GTX 1050 para Windows 10 de 64 bits), fuera del
+repositorio.
+
+**El informe** (`wddmd --mira nvlddmkm.sys`): 110 MB de imagen; pide **336
+funciones de Windows** (327 de `ntoskrnl.exe`, 4 de `HAL.dll`, 4 de
+`NETIO.SYS` y 1 de `ksecdd.sys`). Al empezar teníamos 54 y faltaban 282.
+Ahora están las 336: **259 hechas** (hacen lo que dice la documentación de
+Microsoft) y **77 «de compromiso»** (contestan algo inofensivo, «bien» o «no
+hay», porque aquí no hay con qué: avisos a otros procesos, el registro de
+sucesos, la red). El informe las cuenta aparte, y cada una de compromiso
+dice su nombre la primera vez que el driver la llama. Además el driver pide
+otras **por su nombre mientras corre** (`MmGetSystemRoutineAddress`): las que
+no tenemos se dicen siempre (hoy: `IoCreateDeviceSecure`,
+`IoValidateDeviceIoControlAccess`,
+`SeConvertStringSecurityDescriptorToSecurityDescriptor` y
+`CcCoherencyFlushAndPurgeCache`; el driver sigue sin ellas).
+
+**Lo hecho para que arranque:**
+
+- el **registro** de Windows en memoria (claves, valores, `Zw*Key`,
+  `RtlQueryRegistryValues`) y el **lector de `.inf`**: la línea de modelos
+  que casa con la tarjeta (con su subsistema, mejor; la variante de la
+  versión de Windows mayor que no pase de la nuestra), su sección de
+  instalar y las que cuelgan (`AddReg`, `.HW`, `.Services`,
+  `.SoftwareSettings`), con sus cadenas `%…%`. Para la GTX 1050 del Asus
+  (10DE:1C8D, subsistema 1043:15E0): `nvami.inf`, «NVIDIA GeForce GTX 1050»,
+  `Section031`, 319 valores;
+- decimos ser **Windows 10 22H2** (10.0.19045) y atendemos al driver como
+  **WDDM 2.7** aunque él se apunte con la 3.2 (el mismo `.sys` vale para
+  Windows 10 y 11);
+- los **pedidos de E/S (IRP)** con su forma, y lo que en Windows contesta
+  `pci.sys`: la interfaz del bus (leer y escribir la configuración PCI), y
+  **el bus PCI que ve el driver**: su tarjeta y los demás aparatos del
+  equipo (de esos, solo leer), que el driver recorre para dar con el puente
+  del que cuelga;
+- relojes, DPC, trabajos, mutantes, semáforos, recursos, listas, mapas de
+  bits, tablas genéricas, SID y descriptores de seguridad, MDL, las
+  funciones de «grupos» de procesadores (decimos uno), la página
+  `KUSER_SHARED_DATA` (la hora y los tics, que el driver lee sin llamar a
+  nadie), y los servicios de `dxgkrnl` que pide (operaciones con plazo,
+  tablas del firmware).
+
+**Dos cosas que solo se supieron mirando qué hace el driver** (sin
+desensamblarlo; decisión de Carlos del 09/12):
+
+- `DriverEntry` se daba por vencido («sin recursos») sin haber llamado a
+  nada que fallara. La causa: `MmUserProbeAddress` y
+  `MmHighestUserAddress`. El driver los usa para saber si una dirección es
+  del núcleo o de un programa, y aquí todo vive en la mitad baja de la
+  memoria: su propia memoria le parecía «de un programa». Se ponen abajo
+  del todo: todo lo suyo cuenta como del núcleo.
+- Busca los aparatos del bus por su nombre de Windows
+  (`\Device\NTPNP_PCI0000`…) para llegar al «driver del bus» y pedirle la
+  lista de sus aparatos.
+
+**Las herramientas para mirar** (todas dicen qué pide o qué toca el driver;
+ninguna mira su código):
+
+- cada función de Windows que importa pasa por un «paso» que apunta la
+  llamada: al acabar (o al pararse) se dice **cuáles ha usado, cuántas veces
+  y las últimas por orden** (`--ultimas N`);
+- **la memoria vigilada** (`--vigila`): lo que se le da al driver y no está
+  documentado (el hilo, el proceso, el objeto del driver, los aparatos, la
+  tabla de `dxgkrnl`, `KUSER_SHARED_DATA`) se le da «sin permiso»; cada vez
+  que lo toca se apunta **qué desplazamiento lee o escribe** y se le deja
+  pasar esa instrucción sola. Así se supo, por ejemplo, que del bloque del
+  procesador solo lee el número de procesador, y de `KUSER` la hora y los
+  tics. (Hoy solo en el banco: en Hispa-64 falta dejar el paso a paso en
+  `rt_sigreturn`.)
+- lo «de núcleo» que hace y se simula (qué registro del procesador lee, qué
+  puerto toca) y lo que manda al registro de sucesos de Windows, dicho con
+  `charla`;
+- **en seco** (`wddmd --seco FAB:APA:SUBSISTEMA`): una tarjeta de mentira,
+  sin nada detrás, para recorrer el arranque sin la tarjeta.
+
+**Hasta dónde llega** (en seco, con la tarjeta de mentira de una GTX 1050 de
+portátil): `DriverEntry`: bien (crea `\Device\NvAdminDevice`, se apunta en
+`dxgkrnl` como driver completo); `AddDevice`: bien (lee la configuración de
+su tarjeta y de los demás aparatos, se queda con el puente); `StartDevice`:
+pide sus datos, el servicio de operaciones con plazo, la pantalla del
+arranque (no la tiene), los hijos de ACPI, **pone a la vista los registros
+de la tarjeta (BAR0, 16 MB)** y, como detrás no hay nada, dice que no
+(«sin recursos»). De las 344 funciones (336 más 8 por su nombre) ha usado
+116 (13 de compromiso).
+
+**Lo que falta de W2** (y que la memoria del Asus dirá cuánto pesa):
+
+- **ACPI**: hecho después de la prueba 1 del Asus (ver «El ACPI de la
+  tarjeta»); falta lo que ACPI le *avisa* al driver (los `Notify`) y su
+  «interfaz de ACPI» (`QUERY_INTERFACE`), si los pide;
+- las **interrupciones** de verdad (hoy se sondea cada milisegundo, como en
+  W0; las MSI se niegan);
+- la **energía** (los pedidos al bus se dan por hechos);
+- las tablas del firmware (se dice cuál pide; ninguna);
+- las MDL de páginas que no van seguidas.
+
+### El ACPI de la tarjeta (W2, tras la prueba 1 del Asus)
+
+**Lo que pasó en el Asus GL553V de verdad (09/12, prueba 1):** `DriverEntry`
+bien, `AddDevice` bien y `StartDevice` C000009A a los 26 s, justo después
+de pedir a ACPI los hijos de su aparato (pedido 32C020h) y los métodos
+`_DSM`, `_DOD` y `_ROM` (32C004h) y oír «no está». En un portátil con dos
+gráficas la **ROM de la tarjeta no está en la tarjeta**: el firmware la da
+por el método `_ROM` de su aparato de ACPI (`\_SB.PCI0.PEG0.PEGP` en ese
+equipo: `tests/acpi/asus-gl553vd/`, SSDT10). Sin ROM, el driver no sigue.
+
+**Cómo se le da, sin que el driver toque ACPI.** WDDMD está enjaulado y
+ACPICA está en el núcleo, así que:
+
+- `ntacpi.c` (WDDMD) entiende los pedidos de control de ACPI de Windows
+  (32C000h, 32C004h, 32C018h, 32C01Ch y 32C020h, con sus cabeceras «AeiB»,
+  «AeiI», «AeiS», «AeiC», las cuatro «con la ruta entera» y «AeiH») y los
+  pasa a un pedido nuestro (`struct wa_pedido`, `acpi/hispa64/wddm_acpi.h`):
+  qué (la ruta, un método, los hijos), el método en 4 letras, un hijo
+  relativo y los argumentos como lista (tipo, largo, datos). La respuesta
+  se la devuelve como la da Windows («AeoB»; los hijos, «AeiG»; un paquete, abierto en
+  sus elementos; si no cabe, «desborda» con lo que haría falta);
+- la **llamada 660, operación 20** (`wddm64.cas`, `acpi_wd`) copia el
+  pedido a memoria del núcleo, le pone **el camino del aparato TOMADO**
+  (los `_ADR` desde el bus 0: cada puente PCI-PCI y la tarjeta; el que
+  diga el pedido no cuenta) y llama a ACPICA con su cerrojo
+  (`Acpica64.acpi_wddm`, la llamada 12 de `ACPICA64.BIN`);
+- `acpi/hispa64/wddm_acpi.c` (dentro de `ACPICA64.BIN`) busca el aparato
+  bajando desde el puente raíz por esos `_ADR` y **solo** evalúa métodos
+  de una lista corta (`_ROM`, `_DSM`, `_DOD`, `_PS0`, `_PS3`, `_PSC`,
+  `_STA`, `_ADR`, `_DCS`, `_DGS`, `_DDC`, `_BCL`, `_BQC`, `_HID`, `_CID`,
+  `_UID`, `_SUB`, `_S0W`) y **solo** de ese aparato o de un hijo suyo (la
+  ruta del hijo no admite «\» ni «^»). Los argumentos se miden antes de
+  usarlos (7 como mucho, 40 objetos, 4 niveles de paquete). Lo que no es
+  de la lista se le niega y se dice cuál era, para saber qué más pide.
+
+Lo que esto **no** acota: lo que haga el AML del firmware al evaluarse
+(es código del fabricante del equipo, en el núcleo, como cualquier otro
+método de ACPI que ya se evalúa), y `_PS3` apaga la tarjeta de verdad.
+
+Además, de la prueba 1: `SeCaptureSecurityDescriptor` da ahora una copia
+(devolvía el mismo puntero y el driver soltaba un descriptor de su pila:
+«el driver suelta ..., que no se le dio»); están
+`CcCoherencyFlushAndPurgeCache`, `IoCreateDeviceSecure` e
+`IoValidateDeviceIoControlAccess` (las busca por su nombre);
+`SeConvertStringSecurityDescriptorToSecurityDescriptor` **no** se pone: no
+está documentada y, si no la encuentra, el driver hace el descriptor a
+mano con las que sí tenemos (se ve en lo dicho). Y `WDDM.TXT` sale corto:
+las consultas del registro van en una línea («704 valores pedidos: 2 están
+y 702 no...»); una por una, solo con `charla2`.
+
+### Lo que se aprendió por el camino
+
+- El driver trae dentro la biblioteca de Microsoft que habla con
+  `dxgkrnl`: al arrancar carga «DXGKrnl», abre `\Device\DxgKrnl` y le manda
+  un pedido (visto: **230043h** el de solo pantalla) para que le devuelva la
+  función con la que apuntarse. No importa nada de `dxgkrnl.sys`.
+- Sin la «galleta» de la pila cambiada, el driver se para en su primera
+  instrucción útil. La pone el cargador, como Windows.
+- `viogpudo` ofrece 23 modos (de 640×480 a 5120×2160) y da el EDID del
+  monitor de QEMU. Cambiar de modo es `CommitVidPn`: el camino para que
+  Hispa-64 pueda **cambiar la resolución**, que hoy no puede (usa la del
+  arranque).
+
+### Cómo se prueba
+
+En el banco (W0, un Linux pelado en QEMU; hay que ser root):
+
+    castel/nucleo64/programas/wddm/prueba_wddm.sh CARPETA [MODO] [APARATO]
+
+Dentro de Hispa-64 (W1; sin root; con KVM si lo hay):
+
+    [NUCLEO_DE=…] [PROGS_DE=…] castel/nucleo64/programas/wddm/prueba_wddm64.sh CARPETA [SALIDA]
+
+`CARPETA` es donde están `viogpudo.sys` y `viogpudo.inf` (de
+`virtio-win.iso`, `/viogpudo/w10/amd64/`). La de W1 hace la imagen (por la
+BIOS, con `virtio-vga`), arranca Hispa-64 con `wddm=viogpudo,jaula` y
+comprueba con lo dicho por el puerto serie y con **capturas de la pantalla
+de QEMU**: la jaula (ni archivos, ni sockets, ni procesos, ni volver a ser
+administrador), la tarjeta, el driver, la consola y el escritorio por el
+driver, el cambio de resolución con un clic en Ajustes, que vuelve sola sin
+«Conservar» y que se queda con él.
+
+El ACPI de la tarjeta (W2; sin root; la parte de QEMU, solo si se da la
+carpeta del driver):
+
+    [NUCLEO_DE=…] [PROGS_DE=…] castel/nucleo64/programas/wddm/prueba_wddm_acpi.sh [CARPETA [SALIDA]]
+
+Primero `wddm_acpi.c` con ACPICA en el equipo de compilación
+(`build/acpi_sim -wddm`): contra una tarjeta de mentira
+(`tests/acpi/haz_wddm.py`: `_ROM`, `_DOD`, `_DSM`, un hijo) y contra las
+tablas de verdad del Asus GL553V; luego, dentro de Hispa-64 en QEMU con esa
+tarjeta de mentira en una tabla (`-acpitable`) y `wddm=viogpudo,acpi`: el
+servicio enjaulado hace los pedidos de Windows que haría un driver de
+portátil y el núcleo los evalúa.
+
+Sin root: `castel/nucleo64/programas/wddm/prueba_pe.sh` pasa a
+`wddmd --mira` 603 `.sys` estropeados que fabrica `fuzz_pe.py` (semilla 1);
+todos tienen que acabar con 0 o 1 en menos de 10 s.
+
+Un driver grande, sin su tarjeta (sin root; el driver, fuera del
+repositorio):
+
+    build/wddm/wddmd --seco 10DE:1C8D:15E01043:A1 [--charla[=2]] [--vigila] [--ultimas N] nvlddmkm.sys nvami.inf
+
+### Cómo se ha probado
+
+| Prueba | Dónde | Resultado |
+|---|---|---|
+| `prueba_wddm.sh` (W0: `viogpudo` de Windows 10 a 1024x768 y de Windows 11 a 800x600, en un Linux pelado) | QEMU con KVM, `virtio-vga` | 7 bien, 0 mal |
+| `prueba_pe.sh` (603 `.sys` estropeados contra el cargador) | sin root | bien |
+| `prueba_wddm64.sh` (W1: dentro de Hispa-64, por la BIOS, `wddm=viogpudo,jaula`: la jaula, la consola y el escritorio por el driver, el cambio de resolución en Ajustes, volver sola y «Conservar») | QEMU con KVM, `virtio-vga`, con capturas | 12 bien, 0 mal |
+| `prueba_seco.sh` (W2: `nvlddmkm.sys` 582.78 con una tarjeta de mentira, como `nobody`) | sin root, sin tarjeta | 6 bien, 0 mal |
+| `wddm=nvlddmkm,seco,prueba,charla` dentro de Hispa-64 (UEFI), el driver en `/casa/drivers` | QEMU con KVM | `DriverEntry` y `AddDevice` bien; `StartDevice` llega a `MmMapIoSpace` del BAR 0 y acaba con C000009A (no hay tarjeta); `WDDM.TXT` guardado |
+| La memoria de la prueba del Asus GL553V (`hazmemoria.sh`), como memoria USB (`usb-storage`), entrada 1 | QEMU con KVM, UEFI, con 1 GB y con 3 GB, sin NVIDIA | encuentra el driver en `/casa/drivers`, dice que ninguna tarjeta del equipo es suya, guarda `WDDM.TXT` y `ARRANQUE.TXT` en PRUEBAS y apaga el equipo |
+| La misma, entrada 3 (sin apagar) | lo mismo, 3 GB | se queda en el intérprete; el teclado español (ñ, Ñ, \\, @, acentos, ç, €, \|) va |
+| `prueba_wddm_acpi.sh` (W2, el ACPI de la tarjeta): `wddm_acpi.c` con ACPICA contra una tarjeta de mentira y contra las tablas de verdad del Asus GL553V (`\_SB.PCI0.PEG0.PEGP`: `_DSM` contesta, `_ROM` da 4096 octetos); y dentro de Hispa-64, `wddm=viogpudo,acpi` con la tarjeta de mentira en una tabla | el simulador (32 bits) y QEMU con KVM | 12 bien, 0 mal |
+| Lo mismo con la tarjeta detrás de un puente (`pcie-root-port`, la tarjeta en 01:00.0, como en el Asus) | QEMU con KVM | el núcleo da con su aparato de ACPI (`\_SB.PCI0.SE0.S00`) |
+| Tras lo del ACPI: `prueba_wddm64.sh` (W1), `prueba_seco.sh` (lo mismo a mano, como `nobody`) y `prueba_pe.sh` | como arriba | 12 bien, 0 mal; 6 de 6; bien |
+| La memoria de la prueba 2 del Asus, como memoria USB: entrada 1 sin NVIDIA y con `seco` | QEMU con KVM, UEFI, 3 GB | guarda y apaga; en seco, `WDDM.TXT` de 86 líneas (10 KB; antes, 83 KB) |
+| Tras la prueba 2 del Asus (los hijos de ACPI): `prueba_wddm_acpi.sh` y `prueba_seco.sh` con `:acpi` (el driver de NVIDIA de verdad y un ACPI de portátil de mentira) | el simulador, QEMU con KVM y el banco de pruebas (como `nobody`) | 15 bien, 0 mal; 9 bien, 0 mal: el driver pregunta los hijos en dos veces, da por buena la respuesta y sigue hasta `MmMapIoSpace` del BAR 0 |
+| La memoria de la prueba 3 del Asus, como memoria USB: entrada 1 sin NVIDIA y con `secoacpi` | QEMU con KVM, UEFI, 3 GB | guarda y apaga; con `secoacpi`, lo mismo que en el banco de pruebas, dentro de Hispa-64 y enjaulado (`WDDM.TXT` de 99 líneas) |
+
+`wddmd --mira nvlddmkm.sys` (582.78, Windows 10 x64): pide 336 funciones (327
+de `ntoskrnl.exe`, 4 de `HAL.dll`, 4 de `NETIO.SYS` y 1 de `ksecdd.sys`);
+están las 336: 259 hechas y 77 de compromiso (contestan «no hay» o «no se
+puede» y lo apuntan). En seco llama a 116 de las 344 que le damos (13 de
+las de compromiso).
+
+Lo que **no** se ha probado: ningún driver «completo» pintando; el ACPI de
+la tarjeta con el driver de NVIDIA delante (es la prueba 2 del Asus: aquí
+solo con una tarjeta de mentira y con las tablas del Asus en el
+simulador); faltan las interrupciones, la energía, las tablas del firmware
+y las MDL que no se siguen. En QEMU con OVMF la imagen entera (126
+programas, 96 MB de módulos de GRUB) arranca con 1, 3 y 4 GB por SATA y con
+1 y 3 GB por USB; con 2 GB justos no arranca (QEMU acaba sin decir nada,
+también con el núcleo de antes de WDDM), y por USB a veces el firmware de
+QEMU no encuentra la memoria («Not Found»: las tres veces que se probó con
+4 GB y una de siete con 3 GB): son de la máquina de mentira, no de WDDM, y
+quedan por mirar.
+
+### Lo que enseñó la prueba 2 del Asus: los hijos de ACPI (32C020h)
+
+En el Asus de verdad el driver de NVIDIA pidió los hijos de su aparato de
+ACPI y dejó `StartDevice` con C014000F (`STATUS_ACPI_INVALID_DATA`), sin
+llegar a `_ROM`. Se reprodujo con el driver de verdad en seco y un ACPI de
+portátil de mentira (`wddmd --seco ...:acpi`; dentro de Hispa-64,
+`secoacpi`). Lo que hace el driver, visto desde fuera, y lo que estaba mal:
+
+- pregunta **en dos veces** (como el ejemplo de Microsoft): la primera con
+  sitio para 20 octetos y espera «desborda» (80000005h) con el tamaño que
+  hace falta en «cuántos»; la segunda, con ese sitio. La salida es **otra
+  memoria** que la entrada: los pedidos de ACPI son «con búfer» y Windows
+  copia la respuesta a la salida del driver. Nosotros la escribíamos en su
+  entrada (`nt_acpi_pedido` lo hace ahora como Windows);
+- la firma de la respuesta de los hijos es **«AeiG»** (`'GieA'`), con «i»;
+  la de los métodos sí es «AeoB»;
+- espera **más de un hijo**: reserva (cuántos − 1) entradas y, si salen 0,
+  se rinde con C000009A. Windows da el aparato y **todos** los objetos con
+  nombre de dentro (métodos, nombres, regiones...), no solo los aparatos,
+  cada uno con la marca de si tiene cosas dentro; el driver se queda con
+  los que la llevan (las salidas) y les pide `_ADR`. Dentro de PEGP en el
+  Asus no hay ningún aparato: 57 métodos y nombres. (Es una deducción: la
+  documentación dice «child devices»; con todos los objetos el driver acaba
+  igual que si Windows diera solo aparatos y una reserva de 0 valiese.)
+
+El driver manda ese pedido a un aparato **nulo** (lo que guarda como «el de
+abajo» de su tarjeta, que aquí no se le da): se atiende como si fuese el de
+la tarjeta; queda por saber de dónde lo saca en Windows. `WDDM.TXT` dice
+ahora cada pedido de ACPI entero (`acpi: >> pedido` y `acpi: << pedido`).
+
+### Lo que enseñó la prueba 3 del Asus: la memoria por dxgkrnl y los `_DSM`
+
+Con los hijos bien, el driver puso a la vista la BAR 0, habló con la
+tarjeta (8376 lecturas de su configuración) y leyó **la ROM entera por
+`_ROM`** (42 trozos, 164 KB, firma AA55; la guarda en el registro como
+`vbios`). Acabó en C000009A por dos cosas nuestras:
+
+- pide memoria **por dxgkrnl**, no por `Mm...`: `DxgkCbAllocateContiguousMemory`
+  (la n.º 44 de la tabla), que estaba sin hacer. Ahora la 44 a la 47
+  (memoria seguida y páginas con su MDL, y sus parejas) salen de la arena,
+  la 52 y la 53 (poner una MDL en el IOMMU) no hacen nada, que no hay
+  IOMMU, y la 54 (un informe de diagnóstico) se da por recibida;
+- sus 10 `_DSM` (función 0 de 9 identificadores: qué hay de Optimus y
+  compañía) daban «el pedido no vale»: el cuarto argumento lo manda como
+  **«paquete» (tipo 3) de largo 4 con 4 octetos sueltos**, que no es una
+  lista de argumentos. `wddm_acpi.c` lo da ahora como búfer, que es como lo
+  leen los `_DSM` de los portátiles. Con las tablas del Asus en el
+  simulador contestan los 9 (cuatro con su máscara de funciones).
+
+Los «1967 octetos» de los hijos frente a los 1915 entregados no eran un
+corte: el núcleo da las rutas con el relleno de los nombres (`\_SB_`) y al
+driver van sin él.
+
+### Lo que enseñó la prueba 4 del Asus: un solo procesador, de verdad
+
+Con la memoria y los `_DSM`, el driver puso a la vista la BAR 3 y acabó en
+«PARADO: fallo de memoria en +F9640h (dirección 0)». Mirado ese sitio: el
+driver lleva una cuenta **por procesador** de «estoy dentro de una
+interrupción o un DPC»; si la ve distinta de cero busca su estado de
+interrupción y lo usa sin mirar si lo hay. Al driver se le dice que hay un
+procesador, pero corría en varios hilos a la vez (el del arranque, el de los
+DPC y el que llama a su rutina de interrupción cada milisegundo, ya durante
+`StartDevice`): el hilo del arranque veía la cuenta de otro. En Windows, con
+un procesador, lo que corre con el IRQL en 2 o más corre solo. Ahora aquí
+también: quien sube a 2 o más toma «el procesador» (`nt_pon_irql`) y lo
+suelta al bajar. Es lo más probable, no lo seguro: sin la tarjeta no se
+puede repetir. Lo que NO se imita: una interrupción no corta a quien ya
+está con el IRQL en 2 (espera a que baje); un driver que, con el IRQL
+alto, espere algo que solo llega por su interrupción se quedaría esperando
+(saldría «SE HA PASADO EL TIEMPO»).
+
+De paso: `NtQuerySystemInformation` de la clase 11 (los módulos cargados:
+el núcleo, la HAL, dxgkrnl y el propio driver con su sitio de verdad), las
+cuatro `IoWMI...` (contestan `STATUS_WMI_GUID_NOT_FOUND`), la MDL de las
+páginas sale de la arena (el driver la suelta con `ExFreePool`) y el cuarto
+argumento de `_DSM` son siempre octetos sueltos, mida lo que mida (el «Size»
+de la cabecera, que el driver deja corto, no se mira).
+
+### El hito: el driver de NVIDIA arranca en el Asus (prueba 5, 10/12/2026)
+
+Con «un solo procesador» de verdad, **`StartDevice` del NVLDDMKM.SYS de
+Windows (582.78) acaba bien dentro de Hispa-64, enjaulado, en el Asus
+GL553V de verdad**: «NVIDIA GeForce GTX 1050, 2048 MB», BIOS de vídeo
+`Version86.7.3c.0.1f`; 19 `_DSM` contestados, la ROM leída por `_ROM`, 11
+trozos de memoria seguida y 26 listas de páginas dadas. Seis memorias de
+prueba en un día, cada una con lo que enseñó la anterior (arriba).
+
+«0 fuentes de imagen, 0 salidas» **no es un fallo**: en un portátil con dos
+gráficas la pantalla y los conectores van por la de Intel; la de NVIDIA es
+un aparato PCI de la clase 0302 («3D», no «de pantalla») y en ACPI no tiene
+`_DOD` ni aparatos de salida. Solo calcula. El resumen lo dice así.
+
+Lo que queda a la vista: la prueba para el driver nada más arrancarlo
+(`StopDevice`) y **no vuelve** en 150 s. Lo que se le ve llamar mientras
+(unas 1400 veces por segundo) cuadra con su rutina de interrupción, a la que
+se llama cada milisegundo: el hilo del arranque está callado, esperando. La
+hora de `KUSER_SHARED_DATA` está y avanza (un hilo la pone al día cada
+4 ms), así que no parece un plazo que no vence. Para saberlo, los hilos en
+los que corre el driver quedan apuntados y, si un paso no acaba, se dice de
+cada uno cuál es, su IRQL, a qué espera (el objeto, con plazo o sin él,
+desde qué sitio del driver) y, con una señal, en qué instrucción está
+(`nt_hilos_dice`; se prueba con la opción `hilos` de `wddm=`). Es la
+prueba 6. Después de parar bien vendrá lo de verdad: las interrupciones de
+la tarjeta y que calcule algo.
+
+### Lo que enseñó la prueba 6 del Asus: un hilo, un solo objeto hilo
+
+El volcado de hilos lo dijo a la primera: el hilo del arranque esperaba,
+sin plazo, a «un suceso de aviso» en una dirección redonda (…8000h), y uno
+de los tres hilos del driver no contestaba a «dime dónde estás». En el
+driver (+1A33CB0h): para parar un hilo suyo pone una marca, le avisa con un
+suceso y **espera a su objeto hilo**, que el propio hilo guardó leyéndolo
+por `GS:188h` (`KeGetCurrentThread` es una macro: no llama a nadie). Aquí
+cada hilo del driver tenía dos «objetos hilo»: la página de `GS:188h` (a
+ceros: por eso parecía un suceso de aviso sin señalar) y otro nuestro, que
+era el que se señalaba al acabar. El hilo acababa (por eso no contestaba) y
+nadie señalaba el objeto que esperaba el arranque.
+
+Ahora cada hilo tiene **un solo objeto hilo**, la página de `GS:188h`, con
+su cabecera de objeto de la clase «hilo»: es lo que dan
+`KeGetCurrentThread`, el asa de `PsCreateSystemThread` y
+`ObReferenceObjectByHandle`, y lo que se señala cuando el hilo acaba. El
+volcado dice además los hilos que ya han acabado. (La cuenta de llamadas
+durante la espera, unas 1400 por segundo, era lo que parecía: la rutina de
+interrupción, a la que se llama cada milisegundo, y dos veces por segundo
+un reloj del driver con su DPC y su trabajo en cola.)
+
+### El segundo hito: el ciclo entero (prueba 7, 10/12/2026)
+
+Con un solo objeto hilo por hilo, **el driver de NVIDIA arranca y para** en
+el Asus de verdad: «StartDevice: bien; NVIDIA GeForce GTX 1050, 2048 MB» y
+«StopDevice: 00000000 (interrupciones atendidas 9, DPC 0)», «LISTO». Siete
+memorias de prueba; todos los fallos del camino eran nuestros (la forma de
+los pedidos de ACPI, la memoria por dxgkrnl, un solo procesador, el objeto
+hilo), no del driver.
+
+### W3: las interrupciones de verdad, el driver en marcha y su estado
+
+Lo siguiente, hacia algo útil (prueba 8):
+
+- **Interrupciones de verdad.** La llamada 660 gana las operaciones 21 y
+  22: el núcleo pone las interrupciones por mensaje de la tarjeta tomada
+  (MSI, o MSI-X con hasta 4 mensajes) a vectores suyos (`Msi64`), las
+  cuenta y despierta al servicio; el hilo de interrupciones de WDDMD llama
+  a la rutina del driver con el número del mensaje, como dxgkrnl. El
+  servicio enjaulado sigue sin poder tocar esos registros (no elige a qué
+  vector llegan). Al driver se le dice la verdad en su lista de recursos
+  (una interrupción «por mensaje» por cada uno: hay tarjetas que con MSI
+  tienen que rearmar el aviso y solo lo hacen si lo saben). Sin MSI ni
+  MSI-X, o con `sinmsi`: lo de antes, cada milisegundo. Con `sondeo`,
+  además se llama cada cuarto de segundo por si acaso y se cuenta si había
+  trabajo sin aviso. Probado con el driver virtual (MSI-X, 3 mensajes: la
+  pantalla, el cambio de modo y el escritorio van con ellas).
+- **En marcha.** Con `sigue=N` (o `sigue`: hasta que se apague) el driver
+  completo no se para al arrancar: cada 10 s se le pregunta por la tarjeta
+  como hace Windows para el Administrador de tareas
+  (`DxgkDdiQueryAdapterInfo`, clases 25, 26 y 27: temperatura, ventilador,
+  gasto, reloj de la memoria; los topes; la versión de la BIOS de vídeo y
+  de la GPU). Lo que conteste se dice (también en crudo) y se publica.
+- **El estado, para quien lo pida** (operaciones 23 y 24): el programa
+  `GPU` lo enseña. También con el driver de solo pantalla.
+- **Al apagar**, el núcleo pide al servicio que pare el driver (la señal
+  15: `StopDevice`) y lo espera hasta 20 s (`Wddm64.para_wddm`).
+
+**La prueba 8 en el Asus (10/12/2026):** 158 interrupciones de verdad por
+MSI, 154 del driver, y al sondear por si acaso 128 veces ninguna tenía
+trabajo sin aviso (no se pierde ninguna); un minuto en marcha y
+`StopDevice` 00000000. El driver dijo la versión («86.07.3c.00.1f»,
+«Pascal») pero no el estado: C000000D. Las estructuras de esas preguntas
+van **empaquetadas** y el driver exige el tamaño exacto: 53 octetos el
+estado (clase 25), 28 los topes (26), 128 la versión (27), 44 lo de un
+motor (24: el reloj y la tensión de la GPU); y el índice del adaptador
+físico es la *entrada* (4 octetos), no va delante de la respuesta. Es la
+prueba 9.
+
+Lo que falta para que sirva de algo más que de termómetro: que la tarjeta
+calcule (crear un «dispositivo» y un «contexto» del driver, darle memoria
+de vídeo y mandarle trabajo: la parte de dxgkrnl que reparte la GPU, que no
+está), su parte de usuario (los `nvwgf2umx.dll` y compañía, que son otro
+mundo) y la energía (dormir y despertar la tarjeta). Lo privado de NVIDIA
+(sus pedidos por `\Device\NvAdminDevice` y sus «escapes») no se toca: no
+está documentado.
+
+### La memoria de prueba del Asus GL553V (W2, con la tarjeta delante)
+
+`Pruebas/Pendientes/ASUS-GL553V/WDDM-NVIDIA-1/` del FTP (y `WDDM-NVIDIA-2/`, la
+misma con el ACPI de la tarjeta, tras el resultado de la primera; y
+`WDDM-NVIDIA-3/`, con los hijos de ACPI como los da Windows, tras el de la
+segunda; `WDDM-NVIDIA-4/`, con la memoria por dxgkrnl y los `_DSM`; y
+`WDDM-NVIDIA-5/`, con un solo procesador de verdad, con la que arrancó; y
+`WDDM-NVIDIA-6/`, que dice dónde está cada hilo si no para; y
+`WDDM-NVIDIA-7/`, con un solo objeto hilo por hilo, con la que paró; y
+`WDDM-NVIDIA-8/`, un minuto en marcha con interrupciones de verdad; y
+`WDDM-NVIDIA-9/`, con la temperatura): Hispa-64 desde la
+memoria (no toca el disco), con la entrada «El driver de NVIDIA de Windows
+(prueba)»: `wddm=nvlddmkm,prueba,apagar,charla`. El driver de NVIDIA va
+**solo en esa memoria** (uso privado de Carlos con su tarjeta; no se
+reparte). Como el portátil tiene dos gráficas y la pantalla la lleva la
+Intel, arrancar el de NVIDIA no la toca: se ve todo en la consola, y queda
+en `WDDM.TXT` (se guarda cada 2 s: si algo se cuelga, dice hasta dónde
+llegó). A los 150 s sin acabar un paso, WDDMD lo dice y sale.
+
+### W10 (14/12/2026): esperas por objeto, vallas y una salida que no se rinde a la primera
+
+Ideas leídas en la descripción de unos cambios de LiberNT (GPL-3.0: solo
+se ha leído qué problema resolvían y cómo, en sus mensajes; su código no se
+ha mirado ni copiado). Diseño y código nuestros:
+
+- **Las esperas, por objeto** (`programas/wddm/esperas.c`). Hasta la W9,
+  todos los objetos de Windows (sucesos, mutantes, semáforos, relojes,
+  hilos, cerrojos rápidos, recursos) compartían un cerrojo y UNA condición:
+  cada aviso despertaba a todos los hilos que esperaban algo. Ahora cada hilo
+  se apunta, con su propia condición, en el cubo de cada objeto que espera
+  (64 cubos por la dirección del objeto) y un aviso despierta solo a los de
+  ese objeto. Medido en el VPS (`mide.c`, ida y vuelta entre dos hilos por
+  sucesos, con H hilos aparcados en otros sucesos):
+
+  | hilos aparcados | antes | ahora |
+  |---|---|---|
+  | 0  | 33 µs (CPU 32 µs) | 28 µs (CPU 28 µs) |
+  | 16 | 247 µs (CPU 441 µs) | 34 µs (CPU 33 µs) |
+  | 64 | 834 µs (CPU 1400 µs) | 31 µs (CPU 30 µs) |
+
+- **Esperas repetidas.** Un objeto repetido en una espera se apunta una
+  vez; en `KeWaitForMultipleObjects` de «todos», se toma una vez (un
+  semáforo repetido ya no se queda en -1).
+- **Las vallas** (`struct valla`): un número de 64 bits que solo sube, con
+  su registro de esperas ordenado por valor (a igual valor, por llegada). Al
+  publicar se despierta desde el principio y se para en la primera que pide
+  más. El registro se hace con la primera espera de verdad (una valla a la
+  que nadie espera no toma ningún cerrojo al publicar). Publicar compara y
+  cambia en una sola operación atómica que no deja bajar: un valor viejo
+  que llega tarde entre mirar y poner no la hace retroceder (se cuenta como
+  retroceso). Los números de 32 bits de las interrupciones se alargan
+  sabiendo dar la vuelta.
+- **Lo que el driver avisa desde su interrupción** (`DxgkCbNotifyInterrupt`,
+  que antes no hacía nada): lo acabado de cada motor (DMA acabado o
+  desalojado) a la valla de ese motor; los fallos, contados; las vueltas de
+  pantalla, a otra valla; y el progreso de las presentaciones de un driver
+  «solo pantalla». Si `PresentDisplayOnly` contesta `STATUS_PENDING`, antes
+  de mandar otra se espera (hasta 1 s) a que el driver diga que ha acabado.
+  Todo se dice en `WDDM.TXT` («avisos del driver desde su interrupción…;
+  valla del motor N…; esperas en objetos de Windows…»), con el tiempo de
+  `StartDevice` y `StopDevice`.
+- **La salida, con reintentos acotados** (`wddmd.c`): poner el modo, tomar
+  la superficie y pintarla. Si falla, otra vez con pausas de 250, 750 y
+  1500 ms; al cuarto fallo seguido el servicio se rinde: para el driver
+  (`StopDevice`) y pide al núcleo (llamada 660, operación 25) que la
+  pantalla vuelva a la del firmware (el modo seguro). Cuenta igual al
+  arrancar, al volver al modo de antes tras un cambio que no sale y si deja
+  de pintar en marcha. Un modo que el driver no admite no es un fallo de
+  la salida. El núcleo vuelve también a la pantalla del firmware si el
+  servicio acaba o cae con ella tomada (antes se quedaba congelada); lo sabe
+  al momento por un gancho al acabar el proceso (`al_acabar_wd`).
+- **`GPU MODO ANCHOxALTO`**: pedir un modo desde la consola (sin Ajustes).
+- **VENTANAS**: lo que un programa marca como sucio se recorta también a lo
+  que tiene dibujado (su búfer), no solo a la ventana.
+- Opciones de prueba de `wddm=`: `fallasalida=N`, `fallacambio=N` y
+  `progreso` (al driver de Red Hat, `UsePresentProgress = 1`: avisa de cada
+  presentación acabada). Prueba: `prueba_wddm_salida.sh` (cuatro arranques).
+
+En el Asus (prueba `WDDM-NVIDIA-10`) no se puede probar la salida (la
+pantalla la lleva la Intel); se mira que el driver de NVIDIA sigue igual
+de bien con las esperas nuevas y qué cuenta desde su interrupción.

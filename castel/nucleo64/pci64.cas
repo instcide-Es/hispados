@@ -304,6 +304,13 @@ módulo Pci64
         devolver bar_dir[i][k]
     fin
 
+    ; [WDDM] la BAR k, si es de puertos de E/S: su primer puerto (0 si no lo es)
+    público función bar_puerto(i: nat32, k: nat32): nat64
+        si k >= 6 entonces devolver 0 fin
+        si bar_marcas[i][k] yb 9 <> 9 entonces devolver 0 fin
+        devolver bar_dir[i][k]
+    fin
+
     público función bar_largo(i: nat32, k: nat32): nat64
         si k >= 6 entonces devolver 0 fin
         devolver bar_tam[i][k]
