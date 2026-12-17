@@ -15863,7 +15863,9 @@ de guardarlo: `Registro64.guarda_junto`). Se escribe entero en
 la corriente a medias queda uno de los dos entero (se lee ARRANQUE.EST y, si
 no está, ARRANQUE.NUE). **Sin sitio en el que escribir** (sin /sistema ni
 partición de arranque FAT; o si escribir falla: una memoria protegida) no
-se lleva la cuenta: **sin efecto**, y se dice en ARRANQUE.TXT.
+se lleva la cuenta: **sin efecto**, y se dice en ARRANQUE.TXT. Un arranque que no lanza ninguno de los seis, tras
+uno que llegó al escritorio, no escribe nada (el disco del sistema no
+cambia: lo mira `pruebas_discos64.sh`).
 
 **Las pruebas:** `prueba_arranque64.sh` (en QEMU, la imagen de prueba con
 BIOS, guardando lo escrito; WIFID con `wifi=simula`) y, en el anfitrión,

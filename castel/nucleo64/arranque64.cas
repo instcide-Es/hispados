@@ -59,6 +59,8 @@ módulo Arranque64
     variable aviso: arreglo [LARGO] de byte
     variable hay_aviso, aviso_dado: bool
     público variable escrituras: nat64
+    variable reactivado_todo, fallo_antes: bool
+    variable limpio: bool                       ; el anterior llegó al escritorio (o no hay estado) y nada ha cambiado: «escritorio OK» no hace falta escribirlo
     variable texto: arreglo [CABE] de byte
     variable línea: arreglo [96] de byte
     variable ruta_est: arreglo [112] de byte
@@ -365,9 +367,12 @@ módulo Arranque64
             devolver
         fin
         antes := lee()
+        reactivado_todo := falso
+        fallo_antes := cargando[0] <> 0
         se_guarda := cierto
         si reactivar_todo y n_des > 0 entonces
             n_des := 0
+            reactivado_todo := cierto
             escribir("Arranque seguro: «reactivartodo»: se vuelve a activar todo lo desactivado\n")
         fin
         si cargando[0] <> 0 entonces
@@ -394,6 +399,7 @@ módulo Arranque64
             veces := 0
             escribir("Arranque seguro: el arranque anterior llegó al escritorio\n")
         fin
+        limpio := no fallo_antes y no reactivado_todo
         si n_des > 0 entonces
             as_lista(dirección(texto[0]), CABE)
             escribir("Arranque seguro: desactivados por un fallo de arranque: ", dirección(texto[0]), "\n")
@@ -477,7 +483,13 @@ módulo Arranque64
             cargando[0] := 0
             sospechoso[0] := 0
             veces := 0
-            si guarda() entonces escribir("Arranque seguro: escritorio OK (en ", dirección(ruta_est[0]), "; ", escrituras, " veces escrito en este arranque)\n") fin
+            ; (un arranque sin nada que apuntar, tras uno que llegó: no se
+            ; escribe; así un disco que no lanza ninguno de esos servicios no cambia)
+            si escrituras = 0 y limpio entonces
+                escribir("Arranque seguro: escritorio OK (sin cambios: no se escribe nada)\n")
+            sino si guarda() entonces
+                escribir("Arranque seguro: escritorio OK (en ", dirección(ruta_est[0]), "; ", escrituras, " veces escrito en este arranque)\n")
+            fin
         fin
         abre_mutex(dirección(cerrojo_a))
     fin
