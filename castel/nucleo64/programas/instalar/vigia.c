@@ -399,7 +399,7 @@ static int baja_catalogo(uint8_t **cat, size_t *n, uint8_t **fir, size_t *nf, ch
 		if (tiene - lleva < 65536) {
 			uint8_t *x;
 
-			if (tiene > CAT_MAX + 8192)
+			if (tiene > CAT_MAX + TOPE_FIRMA + 64)	/* [0.17, H17-2] el catálogo, la firma y la cabecera «C n nf» */
 				break;
 			x = realloc(b, tiene + 65536 + 1);
 			if (!x)

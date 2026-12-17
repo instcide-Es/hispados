@@ -86,6 +86,7 @@
 #include "disco.h"
 #include "ui.h"
 #include "actualizar.h"
+_Static_assert(TOPE_FIRMA == FIRMACAT_MAX_FIR, "TOPE_FIRMA (actualizar.h) tiene que ser FIRMACAT_MAX_FIR (firmacat.h)");
 
 #define URL_FAMILIA "https://actualiza.hispados.es/64/"
 

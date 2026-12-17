@@ -27,7 +27,8 @@
 #      puesta: ni lo intenta); sin tarjeta (-nic none); el servidor caído
 #      (un puerto cerrado): callado (solo al registro);
 #   [0.17] 10. un catálogo caducado (las dos firmas buenas, «caduca=»
-#      pasada): no avisa, y lo dice;
+#      pasada): no avisa, y lo dice; 11. un CATALOGO.FIR con 3 líneas
+#      ML-DSA (más de 16 KB): vale;
 #   8. con «Mirar cada día» apagado (ACTUALIZA.CFG, «mirar=no»): no mira (el
 #      servidor no recibe nada).
 # Además: el hijo que baja no tiene privilegios (uid 65534); lo guardado en
@@ -97,6 +98,13 @@ haz_cat "$T/c-nueva" 0.99.1 101
 haz_cat "$T/c-otra" 0.99.2 102
 haz_cat "$T/c-mala" 0.99.9 300; sed -i 's/^sistema=0\.99\.9 /sistema=0.99.8 /' "$T/c-mala/CATALOGO.TXT"     # (cambiado después de firmar)
 haz_cat "$T/c-vieja" 0.99.5 50
+# [0.17, H17-1] la firma con 3 líneas ML-DSA (como al cambiar de clave): más de
+# 16 KB; firmado por 366 días (el caso 11 va después del caducado, a 121 días)
+rm -rf "$T/c-tres"; mkdir -p "$T/c-tres"
+$CT sistema "$T/c-tres/SISTEMA-0.99.3.H64" 0.99.3 "$T/falso/N.BIN" "$T/falso/N.SIM" "$T/falso/prog" > /dev/null
+$CT catalogo "$T/c-tres" --serie 103 > /dev/null && $CT firma "$T/c-tres" "$T/prueba.key" --dias 366 > /dev/null
+grep '^mldsa65 ' "$T/c-tres/CATALOGO.FIR" | head -1 > "$T/pq.lin"; cat "$T/pq.lin" "$T/pq.lin" >> "$T/c-tres/CATALOGO.FIR"
+FIR3=$(stat -c %s "$T/c-tres/CATALOGO.FIR")
 SRV_LOG=""
 srv() {   # VARIABLE CARPETA: el servidor de prueba, en un puerto libre
   local v=$1 d=$2 k=0
@@ -106,7 +114,7 @@ srv() {   # VARIABLE CARPETA: el servidor de prueba, en un puerto libre
   until grep -q '^listo' "$d.txt" 2> /dev/null || [ $k -gt 50 ]; do sleep 0.2; k=$((k + 1)); done
   eval "$v=$(grep -o '^listo [0-9]*' "$d.txt" | grep -o '[0-9]*$')"
 }
-srv PI "$T/c-igual"; srv PN "$T/c-nueva"; srv PO "$T/c-otra"; srv PM "$T/c-mala"; srv PV "$T/c-vieja"
+srv PI "$T/c-igual"; srv PN "$T/c-nueva"; srv PO "$T/c-otra"; srv PM "$T/c-mala"; srv PV "$T/c-vieja"; srv P3 "$T/c-tres"
 # un puerto cerrado (el servidor caído)
 PC=$(python3 -I -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])")
 if [ -n "$PI" ] && [ -n "$PN" ] && [ -n "$PO" ] && [ -n "$PM" ] && [ -n "$PV" ] && $CT comprueba "$T/c-nueva" "$PUB" "$PUBQ" > /dev/null 2>&1 \
@@ -348,6 +356,18 @@ if hay "$S" "^ACTUALIZAR: vigía: MAL: el catálogo no vale (el catálogo caduc�
    && grep -q 'MAL: el catálogo no vale (el catálogo caducó' <<< "$(lee_sis ACTUALIZA.REG)"; then
   ok "10. [0.17] un catálogo caducado (el $F10, con las dos firmas buenas): sin aviso; «$(serie "$S" | grep -o 'MAL: el catálogo no vale.*' | head -1 | cut -c1-80)», también en el registro"
 else ko "10. el catálogo caducado: $(vig "$S")"; fi
+
+# 11. [0.17, H17-1] un CATALOGO.FIR con 3 líneas ML-DSA (más de 16 KB, como al
+# cambiar de clave): se baja entero y vale (avisa de la 0.99.3)
+pon_sis ACTUALIZA.URL "http://10.0.2.2:$P3/64/"
+F11=$(date -u -d '+121 days' +%Y-%m-%dT09:00:00)
+if arranca tres-firmas "$F11" 0 -nic user,model=e1000; then espera_vigia "^ACTUALIZAR: vigía: \(MAL\|avisado\|al día\|no se ha podido\|hay\)"; sleep 1; fi
+apaga
+if [ "${FIR3:-0}" -gt 16384 ] && [ "$(grep -c '^mldsa65 ' "$T/c-tres/CATALOGO.FIR")" = 3 ] \
+   && hay "$S" "^ACTUALIZAR: vigía: el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, las de PRUEBA (no las de la familia)): serie 103; el sistema 0.99.3" \
+   && ! hay "$S" "pasa del tope"; then
+  ok "11. [0.17] un CATALOGO.FIR con 3 líneas ML-DSA ($FIR3 octetos, más de 16 KB): el vigía lo baja entero y vale (serie 103, la 0.99.3)"
+else ko "11. CATALOGO.FIR de 3 líneas ML-DSA (${FIR3:-?} octetos): $(vig "$S")"; fi
 
 # el registro entero, para mirarlo
 lee_sis ACTUALIZA.REG > "$T/ACTUALIZA.REG.txt"; lee_sis ACTUALIZA.AVI > "$T/ACTUALIZA.AVI.txt"

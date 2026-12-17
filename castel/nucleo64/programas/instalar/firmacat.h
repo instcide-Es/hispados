@@ -13,6 +13,13 @@
  * son buenas; si no, -1 y en «por» (cabe octetos) qué pasa, en español
  * llano (para el aviso), y en «corto» lo mismo en pocas palabras (para el
  * registro: «MAL: ...»). */
+/* [0.17, H17-1] lo más que puede traer CATALOGO.FIR (octetos) y cuántas
+ * líneas de cada firma (para cambiar de clave): 3 × (8 + 128 + 1) de Ed25519
+ * y 3 × (8 + 6618 + 1) de ML-DSA-65 son 20.292 octetos; ACTUALIZAR y su vigía
+ * bajan hasta esto (TOPE_FIRMA de actualizar.h es este mismo número) */
+#define FIRMACAT_MAX_FIR 32768
+#define FIRMACAT_MAX_LIN 3
+
 int firmacat_comprueba(const uint8_t *cat, size_t n, const uint8_t *fir, size_t nf, const uint8_t ed[32],
 		       const uint8_t *pq, char *por, size_t cabe, char *corto, size_t cabe_corto);
 

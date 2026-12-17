@@ -24,8 +24,8 @@
 #include "keccak.h"
 #include "monocypher-ed25519.h"
 
-#define MAX_FIR 32768
-#define MAX_LIN 3
+#define MAX_FIR FIRMACAT_MAX_FIR
+#define MAX_LIN FIRMACAT_MAX_LIN
 
 int firmacat_hex(const char *t, uint8_t *d, size_t n)
 {

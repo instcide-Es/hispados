@@ -14,7 +14,7 @@
 #endif
 /* [B4] lo más que se baja a la memoria: el catálogo y su firma */
 #define TOPE_CATALOGO (1024 * 1024)
-#define TOPE_FIRMA 16384	/* [0.17] las dos firmas (Ed25519 y ML-DSA-65: unos 6,8 KB); antes, 4096 */
+#define TOPE_FIRMA 32768	/* [0.17] las dos firmas, hasta 3 líneas de cada una (FIRMACAT_MAX_FIR de firmacat.h: unos 20 KB con 3 y 3); antes, 4096 */
 
 typedef struct {
 	char nombre[16], version[24], archivo[64], sha[65], desc[200];
