@@ -269,14 +269,33 @@ def firma(carpeta, privada, privada_q=None, dias=CADUCA_DIAS):
         falla('la firma recién hecha no se comprueba (Ed25519 %s, ML-DSA-65 %s): no se deja' % (bien_ed, bien_pq))
 
 
-def linea_fir(fir, nombre):
-    """las cifras de la línea «nombre ...» de CATALOGO.FIR (None si no está o está repetida)"""
-    v = [x.split(b' ', 1)[1].strip() for x in fir.splitlines() if x.startswith(nombre.encode() + b' ')]
-    return v[0].decode() if len(v) == 1 else None
+# [0.17, revisión de Claude 1] lo mismo que firmacat.c (FIRMACAT_MAX_FIR y
+# FIRMACAT_MAX_LIN de firmacat.h): CATALOGO.FIR de 32768 octetos como mucho y,
+# de cada firma, hasta 3 líneas (para cambiar de clave); vale la que case
+MAX_FIR = 32768
+MAX_LIN = 3
+LARGO = {'ed25519': 128, 'mldsa65': 6618}
+
+
+def lineas_fir(fir, nombre):
+    """las cifras de las líneas «nombre ...» de CATALOGO.FIR: [] si no hay;
+    None si alguna está mal hecha o hay más de MAX_LIN (como firmacat.c)"""
+    v = []
+    for x in fir.split(b'\n'):
+        if x.endswith(b'\r'):
+            x = x[:-1]
+        if not x.startswith(nombre.encode() + b' ') or len(x) <= len(nombre) + 1:
+            continue
+        h = x[len(nombre) + 1:]
+        if len(v) == MAX_LIN or len(h) != LARGO[nombre] or not re.fullmatch(rb'[0-9a-fA-F]+', h):
+            return None
+        v.append(h.decode())
+    return v
 
 
 def comprueba(carpeta, publica, publica_q=None):
-    """(Ed25519 buena, ML-DSA-65 buena)"""
+    """(Ed25519 buena, ML-DSA-65 buena): de cada una, vale si alguna de sus
+    líneas (hasta 3) casa con la clave, como ACTUALIZAR (firmacat.c)"""
     ed25519, _ = _ed()
     if os.path.isfile(publica):
         t = open(publica, encoding='utf-8').read()
@@ -288,15 +307,29 @@ def comprueba(carpeta, publica, publica_q=None):
     cat = os.path.join(carpeta, 'CATALOGO.TXT')
     d = open(cat, 'rb').read()
     fir = open(os.path.join(carpeta, 'CATALOGO.FIR'), 'rb').read()
+    if len(fir) > MAX_FIR:
+        return False, False
+    led, lpq = lineas_fir(fir, 'ed25519'), lineas_fir(fir, 'mldsa65')
+    if led is None or lpq is None:
+        return False, False
     bien_ed = False
-    try:
-        ed25519.Ed25519PublicKey.from_public_bytes(pub).verify(bytes.fromhex(linea_fir(fir, 'ed25519')), d)
-        bien_ed = True
-    except Exception:
-        pass
+    for h in led:
+        try:
+            ed25519.Ed25519PublicKey.from_public_bytes(pub).verify(bytes.fromhex(h), d)
+            bien_ed = True
+        except Exception:
+            pass
     bien_pq = False
-    if publica_q and linea_fir(fir, 'mldsa65'):
-        bien_pq = pq('comprueba', publica_q, cat, os.path.join(carpeta, 'CATALOGO.FIR')).returncode == 0
+    if publica_q:
+        for h in lpq:
+            t = os.path.join(carpeta, '.comprueba-pq.fir')
+            with open(t, 'w') as f:
+                f.write('mldsa65 ' + h + '\n')
+            try:
+                if pq('comprueba', publica_q, cat, t).returncode == 0:
+                    bien_pq = True
+            finally:
+                os.unlink(t)
     return bien_ed, bien_pq
 
 

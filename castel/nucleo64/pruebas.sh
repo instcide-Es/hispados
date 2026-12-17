@@ -258,6 +258,14 @@ else ko "[etapa 10 f] los octetos del vDSO de vdso64.cas no son los de vdso64.as
 if "$AQUI/programas/hazlos.sh" "$T/prog" > "$T/prog.txt" 2>&1; then
   ok "los programas de prueba: $(tail -1 "$T/prog.txt" | cut -d: -f2) ($(du -cb "$T"/prog/* | tail -1 | cut -f1) octetos)"
 else ko "no se hacen los programas de prueba: $(tail -2 "$T/prog.txt" | paste -sd ' ')"; fi
+# [0.17, sugerencia de Claude 1] sin el compilador cruzado (build/cruzado,
+# hazgcc.sh) no se hacen MCXXD y compañía: se dice una vez, aquí, en vez de
+# un MAL por cada etapa 7 (que entonces no se miran)
+SIN_CRUZADO=0
+if ! "$AQUI/programas/cxx/cxx.sh" --version > /dev/null 2>&1; then
+  SIN_CRUZADO=1
+  ko "falta el compilador cruzado (build/cruzado: programas/cxx/hazgcc.sh): sin él no se hacen los programas de C++ de la etapa 7 (MCXXD...); las etapas 7 no se miran"
+fi
 MODS="$T/HISPA64.SIM"
 # [0.16] por multiboot (-initrd: todo a la memoria, también con 128 MB), sin lo
 # de la oficina de hoy que estas pruebas no usan: las letras y los sinónimos
@@ -504,6 +512,7 @@ e7_bien() {   # SALIDA N [avx]
 }
 e7_ok() {   # SALIDA N QUÉ [avx]
   local v; v=$(serie "$1")
+  [ "${SIN_CRUZADO:-0}" = 1 ] && { echo "  (etapa 7 $3: no se mira, falta el compilador cruzado)"; return; }
   if e7_bien "$1" "$2" "${4:-}"; then
     ok "etapa 7 $3: musl (MHOLA estático, dinámico con ld-musl y libsaludo.so, y PIE; MHILOS, MSENALES, MPROCESOS y MMAPA, estáticos y dinámicos), Lua, [etapa 10] C++ (MCXX: 200 hilos, excepciones, flujos, regex; [etapa 10 c] con el compilador cruzado, estático y dinámico, MCXXD) y la letra (MTEXTO: HarfBuzz y FreeType, lo mismo que en Linux) y [etapa 10 b] ICU (MICU: 28 pruebas, lo mismo que en Linux; la zona, Europe/Madrid, por readlink de /etc/localtime) y libcurl (MCURL: 20 pruebas por 127.0.0.1, 16 a la vez con «multi») y [etapa 10 c] IPv6 (MRED6: TCP, UDP e ICMPv6 por ::1, los dos a la vez e IPV6_V6ONLY) y [etapa 10 d] los sockets de Unix (MUNIX: 85 pruebas, SCM_RIGHTS, SCM_CREDENTIALS, memfd, las carreras de H4 y H11, /tmp) y el IPC de Ladybird (MIPC: dos procesos, 60 cuadros por memfd) y [etapa 10 e] las bibliotecas de Ladybird (MIMG: zlib, libpng, libjpeg-turbo y libwebp; MLIBS: 12 más) y Skia (MSKIA: $(grep -o "el camino: [A-Z0-9]*" <<< "$v" | head -1), lo dibujado como en Linux) y AK de Ladybird (MAK: $(grep -o "^  [0-9]* grupos, [0-9]* casos" <<< "$v" | head -1 | sed "s/^  //") de TestAK)$( [ -n "$MRS" ] && echo " y [etapa 10 f] Rust (MRUST: $(grep -o "^MRUST: todo bien ([0-9]* pruebas" <<< "$v" | head -1 | grep -o "[0-9]* pruebas"), lo mismo que en Linux)") y [etapa 10 f] el vDSO (MRELOJ y MRELOJD: $(grep -o "^MRELOJ: en Hispa-64, el vDSO [a-z ]*" <<< "$v" | head -1 | sed "s/^MRELOJ: en Hispa-64, el vDSO //")) y los cerrojos de fcntl y flock (MCANDADOS: 50 pruebas, sqlite con su VFS de Unix)$( [ -n "$MCR" ] && echo " y [etapa 10 i] la WebCrypto (MCRIPTO: $(grep -o '[0-9]* pruebas' <<< "$MCR") con los vectores de las normas, lo mismo que en Linux)"), todo bien; $(grep '^Después de musl:' <<< "$v" | cut -d';' -f2 | sed 's/^ //'); $(grep '^Después de musl:' <<< "$v" | cut -d';' -f3 | sed 's/^ //' | cut -d' ' -f1) páginas prestadas de la unidad$( [ "${4:-}" = avx ] && echo '; los registros de AVX de 8 hilos, intactos')"
   else ko "etapa 7 $3 no dice lo que debe: $(grep -E '^Programa «[ML]|^M[A-Z]*: [0-9]* mal|^LUA:|^Después de musl|^  la memoria|MAL|parado' <<< "$v" | cut -c1-110 | paste -sd '|' | cut -c1-1500)"; fi

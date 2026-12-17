@@ -722,6 +722,14 @@ static int copia_r(trabajo *t, const char *r, const char *dst, const char *n, in
 
 			if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
 				continue;
+			/* [0.17, H17-3] segunda defensa (la primera, vfs_lista del
+			 * núcleo): un nombre vacío o con «/» de un disco preparado
+			 * («../../../x») escribiría fuera de la carpeta elegida */
+			if (!de->d_name[0] || strchr(de->d_name, '/')) {
+				falla(t, mover ? "mover" : "copiar", de->d_name, EINVAL);
+				saltado = 1;
+				continue;
+			}
 			op_une(r, de->d_name, h);
 			e = copia_r(t, h, a, de->d_name, mover, 0);
 			if (e > 0) {

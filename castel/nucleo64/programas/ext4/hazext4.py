@@ -32,6 +32,13 @@
 #       rompe_inodo RUTA / rompe_carpeta RUTA: cambia un octeto del inodo, o
 #           del primer bloque de la carpeta, sin rehacer su suma
 #       cifrado: pone la función «encrypt» (y rehace la suma)
+#   hazext4.py barra IMAGEN
+#       [0.17, H17-3] un ext2 pequeño (1 K, sin sumas) con /malo/bien.txt y
+#       una entrada que se llama «../../xyz» (con barras: un disco preparado)
+#   hazext4.py vacio64k IMAGEN
+#       [0.17, H17-5] un ext4 de 64 K sin metadata_csum con /medianos (el árbol
+#       de 65536) y un bloque de carpeta vacío detrás (expand_dir): su entrada
+#       vacía mide el bloque entero, 65536, que se guarda como 65535 (o 0)
 import os
 import re
 import struct
@@ -255,6 +262,8 @@ VARIANTES = {
     'ext4-en-linea': (192, 4096, ['-t', 'ext4', '-O', 'inline_data'], True),
     'ext4-en-linea-1k': (192, 1024, ['-t', 'ext4', '-b', '1024', '-I', '512', '-O', 'inline_data'], True),
     'ext4-bigalloc': (256, 4096, ['-t', 'ext4', '-O', 'bigalloc', '-C', '16384'], True),
+    # [0.17, H17-4] con bloques de 1 K y bigalloc: s_first_data_block es 0, pero el superbloque va en el bloque 1
+    'ext4-1k-bigalloc': (256, 1024, ['-t', 'ext4', '-b', '1024', '-O', 'bigalloc', '-C', '16384'], True),
     'ext4-meta-bg': (192, 1024, ['-t', 'ext4', '-b', '1024', '-g', '1024', '-O', 'meta_bg,^resize_inode'], True),
     'ext4-semilla': (192, 4096, ['-t', 'ext4', '-O', 'metadata_csum_seed', '-U', '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0'], True),
     'ext4-inodo-1024': (192, 4096, ['-t', 'ext4', '-I', '1024'], True),
@@ -455,6 +464,58 @@ def toca(imagen, que, ruta=None):
     return 2
 
 
+def barra(imagen):
+    import tempfile
+    t = tempfile.mkdtemp()
+    escribe(os.path.join(t, 'malo', 'bien.txt'), b'bien\n')
+    escribe(os.path.join(t, 'malo', 'barraZZZZ'), b'fuera\n')
+    escribe(os.path.join(t, 'hola.txt'), b'hola\n')
+    if os.path.exists(imagen):
+        os.remove(imagen)
+    with open(imagen, 'wb') as f:
+        f.truncate(8 << 20)
+    r = subprocess.run([SBIN + '/mke2fs', '-q', '-F', '-t', 'ext2', '-b', '1024', '-L', 'barra', '-d', t, imagen],
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        sys.stderr.write(r.stdout.decode(errors='replace'))
+        return 1
+    d = bytearray(open(imagen, 'rb').read())
+    if d.count(b'barraZZZZ') != 1:
+        sys.stderr.write('«barraZZZZ» no sale una vez en la imagen\n')
+        return 1
+    i = d.index(b'barraZZZZ')
+    d[i:i + 9] = b'../../xyz'
+    open(imagen, 'wb').write(d)
+    return 0
+
+
+def vacio64k(carpeta, imagen):
+    if os.path.exists(imagen):
+        os.remove(imagen)
+    with open(imagen, 'wb') as f:
+        f.truncate(320 << 20)
+    r = subprocess.run([SBIN + '/mke2fs', '-q', '-F', '-t', 'ext4', '-b', '65536', '-O', '^metadata_csum', '-L', 'vacio64k']
+                       + _sin_e([]) + ['-d', carpeta, imagen], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        sys.stderr.write(r.stdout.decode(errors='replace'))
+        return 1
+    debugfs_w = subprocess.run([SBIN + '/debugfs', '-w', '-R', 'expand_dir /medianos', imagen],
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    t = debugfs(imagen, 'blocks /medianos').split()
+    if debugfs_w.returncode or len(t) < 2:
+        sys.stderr.write('expand_dir no ha añadido un bloque: %s\n' % debugfs_w.stdout.decode(errors='replace'))
+        return 1
+    with open(imagen, 'rb') as f:
+        f.seek(int(t[-1]) * 65536 + 4)
+        rec = struct.unpack('<H', f.read(2))[0]
+    r = subprocess.run([SBIN + '/e2fsck', '-fn', imagen], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        sys.stderr.write(r.stdout.decode(errors='replace'))
+        return 1
+    print(rec)
+    return 0
+
+
 def main(a):
     if len(a) >= 2 and a[0] == 'arbol':
         bloque = int(a[a.index('--bloque') + 1]) if '--bloque' in a else 4096
@@ -474,6 +535,10 @@ def main(a):
         return haz_imagen(a[1], a[2], a[3])
     if len(a) >= 4 and a[0] == 'disco':
         return haz_disco(a[1], a[2], a[3:])
+    if len(a) == 2 and a[0] == 'barra':
+        return barra(a[1])
+    if len(a) == 3 and a[0] == 'vacio64k':
+        return vacio64k(a[1], a[2])
     if len(a) >= 3 and a[0] == 'toca':
         return toca(a[1], a[2], a[3] if len(a) > 3 else None)
     sys.stderr.write(__doc__ or 'uso: hazext4.py arbol|esperado|variantes|imagen|toca ...\n')

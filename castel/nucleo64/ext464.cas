@@ -107,6 +107,7 @@ módulo Ext464
         versión: nat32              ; 2, 3 o 4 (para decirlo)
         bbits: nat32
         obl: nat32                  ; los octetos de un bloque
+        ocl: nat32                  ; [0.17] los de un «cluster» (bigalloc; si no, obl)
         tam_ino: nat32
         tam_desc: nat32
         ino_grupo: nat32
@@ -314,12 +315,16 @@ módulo Ext464
         mg := g div por
         si no x.meta_bg o mg < x.primer_meta entonces
             b := nat64(x.primero) + 1 + nat64(mg)
+            ; [0.17, H17-4] con bloques de 1 K y bigalloc, s_first_data_block es
+            ; 0 pero el superbloque sigue en el bloque 1: los descriptores, en el 2
+            si x.obl = 1024 y x.primero = 0 entonces b := b + 1 fin
         sino
             ; meta_bg: el bloque de descriptores de cada tanda de grupos va
             ; al principio de su primer grupo (detrás del superbloque, si
             ; ese grupo lleva copia)
             b := nat64(x.primero) + nat64(mg) * nat64(por) * nat64(x.blq_grupo)
             si con_super(x, mg * por) entonces b := b + 1 fin
+            si mg = 0 y x.obl = 1024 y x.primero = 0 entonces b := b + 1 fin     ; [0.17, H17-4]
         fin
         devolver (b << x.bbits) + nat64(g mod por) * nat64(x.tam_desc)
     fin
@@ -742,6 +747,13 @@ módulo Ext464
     ; el bloque lógico lb de la carpeta cargada, a b_dir, con su suma mirada.
     ; E4_BIEN; E4_NO_HAY si es un hueco (en «salta», cuántos bloques lo son);
     ; E4_MAL si no se puede leer o su suma no cuadra
+    ; [0.17, H17-5] ¿es «el bloque entero» el largo de una entrada vacía (la
+    ; forma de un bloque del índice)? con 64 K, 0 o 65535
+    función largo_vacío(x: puntero a Vol, r: nat32): bool
+        si x.obl = 65536 entonces devolver r = 0 o r = 65535 fin
+        devolver r = x.obl
+    fin
+
     función trae_dir(x: puntero a Vol, lb: nat64, ref salta: nat64): nat32
         variable fb, n: nat64
         variable sin: bool
@@ -759,7 +771,7 @@ módulo Ext464
         si no lee_bloque(x, fb, b) entonces devolver E4_MAL fin
         x.dir_tope := x.obl
         si x.sumas entonces
-            si ((x.i_marcas yb F_ÍNDICE) <> 0 y lb = 0) o (p32(b) = 0 y p16(b + 4) = (x.obl yb 0xFFFF)) entonces
+            si ((x.i_marcas yb F_ÍNDICE) <> 0 y lb = 0) o (p32(b) = 0 y largo_vacío(x, p16(b + 4))) entonces
                 ; un bloque del índice (la raíz, detrás de «.» y «..», o
                 ; uno de dentro): límite y cuenta, y la suma detrás del límite
                 sitio := 8
@@ -803,7 +815,9 @@ módulo Ext464
         variable rec: nat32
         si oc + 8 > tope entonces devolver 0 fin
         rec := p16(b + oc + 4)
-        si rec = 0 y x.obl = 65536 entonces rec := 65536 fin
+        ; (con bloques de 64 K el largo 65536 no cabe en 16 bits: se guarda
+        ; como 0 o como 65535, según quién lo escribió; [0.17, H17-5] los dos)
+        si (rec = 0 o rec = 65535) y x.obl = 65536 entonces rec := 65536 fin
         si rec < 8 o (rec yb 3) <> 0 o oc + rec > tope o 8 + nat32(b[oc + 6]) > rec entonces devolver 0 fin
         devolver rec
     fin
@@ -894,7 +908,7 @@ módulo Ext464
                 si oc < x.dir_tope entonces
                     saca(x, x.b_dir, oc, ino, clase, nombre)
                     r := p16(x.b_dir + oc + 4)
-                    si r = 0 entonces r := 65536 fin
+                    si (r = 0 o r = 65535) y x.obl = 65536 entonces r := 65536 fin     ; [0.17, H17-5]
                     pos := (lb << x.bbits) + nat64(oc) + nat64(r)
                     devolver E4_BIEN
                 fin
@@ -1085,7 +1099,7 @@ módulo Ext464
             b := x.b_dir
             si nivel >= niveles entonces devolver en_hoja(x, nombre, nl, ino, clase) fin
             ; otro nivel del índice: tiene que tener su forma
-            si p32(b) <> 0 o p16(b + 4) <> (x.obl yb 0xFFFF) entonces devolver falso fin
+            si p32(b) <> 0 o no largo_vacío(x, p16(b + 4)) entonces devolver falso fin
             sitio := 8
             nivel := nivel + 1
         fin
@@ -1165,7 +1179,7 @@ módulo Ext464
             ; sus atributos)
             gasto := p32(b + 0x1C)
             si p32(b + 0x68) <> 0 entonces
-                si gasto >= x.obl div 512 entonces gasto := gasto - x.obl div 512 fin
+                si gasto >= x.ocl div 512 entonces gasto := gasto - x.ocl div 512 fin     ; ([0.17] con bigalloc, un cluster)
             fin
             si n < 60 y gasto = 0 entonces
                 copia(nat64(t), nat64(b + 0x28), nat64(n))
@@ -1353,6 +1367,9 @@ módulo Ext464
         x.libres := nat64(p32(s + 0x0C))
         si x.b64 entonces x.libres := x.libres ob (nat64(p32(s + 0x158)) << 32) fin
         x.primero := p32(s + 0x14)
+        ; [0.17, H17-4 menor] con bigalloc, lo que mide un «cluster» (s_log_cluster_size)
+        x.ocl := x.obl
+        si (x.ro_compat yb 0x200) <> 0 y p32(s + 0x1C) >= log y p32(s + 0x1C) <= 20 entonces x.ocl := nat32(1024) << p32(s + 0x1C) fin
         x.blq_grupo := p32(s + 0x20)
         x.ino_grupo := p32(s + 0x28)
         x.inodos := p32(s)

@@ -1863,6 +1863,21 @@ módulo Vfs64
     fin
 
     ; llena k (n octetos) con entradas «linux_dirent64»: lo que ha llenado
+    ; [0.17, H17-3] ¿un nombre que da el disco y no se puede dar? vacío, con
+    ; «/», o «.»/«..» fuera de los dos primeros (galleta 0 y 1, los que pone
+    ; cada fs_lista)
+    función nombre_malo(t: puntero a byte, galleta: nat64): bool
+        variable i: nat32
+        si t[0] = 0 entonces devolver cierto fin
+        i := 0
+        mientras t[i] <> 0 hacer
+            si t[i] = '/' entonces devolver cierto fin
+            i := i + 1
+        fin
+        si galleta >= 2 y t[0] = '.' y (t[1] = 0 o (t[1] = '.' y t[2] = 0)) entonces devolver cierto fin
+        devolver falso
+    fin
+
     público función vfs_lista(a: puntero a Abierto, k: nat64, n: nat64): ent64
         variable nd: puntero a Nodo
         variable nombre: arreglo [256] de byte
@@ -1871,44 +1886,57 @@ módulo Vfs64
         variable l, rec: nat64
         variable hecho: nat64
         variable tipo_: nat32
+        variable salta: bool
         nd := nodo(a.nodo)
         si nd.clase <> N_CARPETA entonces devolver ENOTDIR fin
         cierra_vfs()
         hecho := 0
         mientras cierto hacer
             g := a.pos
+            salta := falso
             ; ([etapa 10 g] después de lo del disco, los enlaces de la carpeta: DT_LNK)
             tipo_ := 8
             si g < GALLETA_ENL entonces
                 si no fs_lista(nd, g, dirección(nombre[0]), carpeta, ino) entonces
                     g := GALLETA_ENL
                     a.pos := g
-                sino si mm(nd.montaje).clase = FS_EXT y e4v_fue_enlace entonces
-                    ; [h64-ext4] un enlace simbólico de un disco de Linux: DT_LNK
+                sino
+                    si mm(nd.montaje).clase = FS_EXT y e4v_fue_enlace entonces
+                        ; [h64-ext4] un enlace simbólico de un disco de Linux: DT_LNK
+                        carpeta := falso
+                        tipo_ := 10
+                    fin
+                    ; [0.17, H17-3] un nombre del disco que no puede ser un nombre:
+                    ; vacío, con «/» (p. ej. «../../../x» en un ext preparado) o un
+                    ; «.»/«..» que no son los dos primeros: no se da (quien lo
+                    ; juntara con su carpeta, como copiar en Equipo, escribiría fuera)
+                    si nombre_malo(dirección(nombre[0]), a.pos) entonces salta := cierto fin
+                fin
+            fin
+            si salta entonces
+                a.pos := g
+            sino
+                si g >= GALLETA_ENL entonces
+                    si no enlace_en_lista(puntero(a.ruta), g, dirección(nombre[0]), ino) entonces romper fin
                     carpeta := falso
                     tipo_ := 10
                 fin
+                l := largo(dirección(nombre[0]))
+                rec := (19 + l + 1 + 7) yb (nob nat64(7))
+                si hecho + rec > n entonces
+                    abre_vfs()
+                    si hecho = 0 entonces devolver EINVAL fin
+                    devolver ent64(hecho)
+                fin
+                ceros_k(k + hecho, rec)
+                pon_m64(k + hecho, ino)
+                pon_m64(k + hecho + 8, g)
+                pon_m16(k + hecho + 16, nat32(rec))
+                si carpeta entonces pon_m8(k + hecho + 18, 4) sino pon_m8(k + hecho + 18, tipo_) fin
+                copia_k(k + hecho + 19, nat64(dirección(nombre[0])), l)
+                hecho := hecho + rec
+                a.pos := g
             fin
-            si g >= GALLETA_ENL entonces
-                si no enlace_en_lista(puntero(a.ruta), g, dirección(nombre[0]), ino) entonces romper fin
-                carpeta := falso
-                tipo_ := 10
-            fin
-            l := largo(dirección(nombre[0]))
-            rec := (19 + l + 1 + 7) yb (nob nat64(7))
-            si hecho + rec > n entonces
-                abre_vfs()
-                si hecho = 0 entonces devolver EINVAL fin
-                devolver ent64(hecho)
-            fin
-            ceros_k(k + hecho, rec)
-            pon_m64(k + hecho, ino)
-            pon_m64(k + hecho + 8, g)
-            pon_m16(k + hecho + 16, nat32(rec))
-            si carpeta entonces pon_m8(k + hecho + 18, 4) sino pon_m8(k + hecho + 18, tipo_) fin
-            copia_k(k + hecho + 19, nat64(dirección(nombre[0])), l)
-            hecho := hecho + rec
-            a.pos := g
         fin
         abre_vfs()
         devolver ent64(hecho)

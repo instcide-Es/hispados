@@ -31,13 +31,14 @@ cp --sparse=always "$X/img/ext4.img" "$Q/cifrado.img" && $H toca "$Q/cifrado.img
 #   sata1: sin tabla: ext2 entero
 #   sata2: MBR con un ext4 que Linux no cerró bien
 #   usb0:  una memoria USB (MBR) con ext4 con los datos en línea
+#   sata3: [0.17, H17-3] sin tabla: un ext2 preparado con una entrada «../../xyz»
 if $H disco "$Q/nvme.img" gpt "$X/img/ext4.img" luks lvm && $H disco "$Q/sata0.img" mbr "$X/img/ext3-1k.img" "$Q/cifrado.img" \
    && cp --sparse=always "$X/img/ext2.img" "$Q/sata1.img" && $H disco "$Q/sata2.img" mbr "$Q/sincerrar.img" \
-   && $H disco "$Q/usb.img" mbr "$X/img/ext4-en-linea-1k.img"; then
+   && $H disco "$Q/usb.img" mbr "$X/img/ext4-en-linea-1k.img" && $H barra "$Q/sata3.img"; then
   ok "los discos de prueba: NVMe con GPT (ext4, LUKS y LVM), SATA con MBR (ext3 y un ext4 cifrado), uno sin tabla (ext2), uno sin cerrar y una memoria USB (ext4 con datos en línea)"
 else ko "hazext4.py no hace los discos"; fin_; fi
 md5sum "$Q"/nvme.img "$Q"/sata?.img "$Q/usb.img" | cut -d' ' -f1 > "$Q/antes.md5"
-printf 'auto\narbol /nvme0p1\narbol /sata0p1\narbol /sata1\narbol /sata2p1\narbol /usb0p1\n' > "$Q/EXT4PRB.ORD"
+printf 'auto\narbol /nvme0p1\narbol /sata0p1\narbol /sata1\narbol /sata2p1\narbol /usb0p1\narbol /sata3\n' > "$Q/EXT4PRB.ORD"
 KV="-cpu max"; [ -w /dev/kvm ] && KV="-enable-kvm -cpu host"
 S=$Q/s1.txt
 # (con «escribir»: los discos se dejan escribir, y aun así en los de Linux no se escribe)
@@ -49,6 +50,7 @@ S=$Q/s1.txt
   -drive file="$Q/sata0.img",if=none,id=s0,format=raw -device ide-hd,drive=s0,bus=ide.0 \
   -drive file="$Q/sata1.img",if=none,id=s1,format=raw -device ide-hd,drive=s1,bus=ide.1 \
   -drive file="$Q/sata2.img",if=none,id=s2,format=raw -device ide-hd,drive=s2,bus=ide.2 \
+  -drive file="$Q/sata3.img",if=none,id=s3,format=raw -device ide-hd,drive=s3,bus=ide.3 \
   -device qemu-xhci,id=xhci -drive if=none,id=u1,format=raw,file="$Q/usb.img" -device usb-storage,bus=xhci.0,drive=u1) > /dev/null 2>&1 &
 q=$!
 wait $q 2> /dev/null; c=$?
@@ -64,10 +66,10 @@ if hay $S "^  /nvme0p2: de Linux, sin montar: cifrado (LUKS): no se puede leer$"
   ok "lo de Linux que no se puede leer (LUKS, LVM y un ext4 cifrado) se dice y no se monta"
 else ko "LUKS, LVM o el ext4 cifrado: $(serie $S | grep -E 'sin montar' | paste -sd '|' | cut -c1-400)"; fi
 n=$(serie $S | grep -c "^EXT4PRB: /.*: nada se escribe (EROFS) y se lee bien$")
-if [ "$n" = 5 ] && hay $S "^EXT4PRB: 5 discos de Linux$" && hay $S "^EXT4PRB: /sata2p1: ext4, aviso 1, de solo leer" && hay $S "^EXT4PRB: /sata0p1: ext3, aviso 0, de solo leer" \
+if [ "$n" = 6 ] && hay $S "^EXT4PRB: 6 discos de Linux$" && hay $S "^EXT4PRB: /sata2p1: ext4, aviso 1, de solo leer" && hay $S "^EXT4PRB: /sata0p1: ext3, aviso 0, de solo leer" \
    && hay $S "^EXT4PRB: /sata1: ext2, aviso 0, de solo leer"; then
-  ok "EXT4PRB: en los 5, statfs dice lo que son (ext2, ext3, ext4; el aviso de «sin cerrar») y crear, escribir, cortar, borrar, renombrar y enlazar dan EROFS"
-else ko "EXT4PRB auto ($n de 5): $(serie $S | grep -E '^EXT4PRB: /|^MAL' | head -12 | paste -sd '|' | cut -c1-700)"; fi
+  ok "EXT4PRB: en los 6, statfs dice lo que son (ext2, ext3, ext4; el aviso de «sin cerrar») y crear, escribir, cortar, borrar, renombrar y enlazar dan EROFS"
+else ko "EXT4PRB auto ($n de 6): $(serie $S | grep -E '^EXT4PRB: /|^MAL' | head -12 | paste -sd '|' | cut -c1-700)"; fi
 # el árbol de cada uno, igual que lo que se metió
 for d in nvme0p1:4096 sata0p1:1024 sata1:4096 sata2p1:1024 usb0p1:1024; do
   r=${d%%:*}; b=${d##*:}
@@ -78,9 +80,15 @@ for d in nvme0p1:4096 sata0p1:1024 sata1:4096 sata2p1:1024 usb0p1:1024; do
   if cmp -s "$Q/$r.txt" "$e"; then ok "/$r visto desde un programa: el árbol entero ($(wc -l < "$Q/$r.txt") entradas: nombres, tamaños, CRC-32, enlaces con lstat y readlink), igual que lo que se metió"
   else ko "/$r: el árbol no es el que se metió ($(wc -l < "$Q/$r.txt") líneas): $(diff "$Q/$r.txt" "$e" | head -4 | cut -c1-200 | paste -sd '|')"; fi
 done
+# [0.17, H17-3] el nombre con barras del disco preparado no sale (vfs_lista lo salta); lo demás, sí
+tr -d '\r' < "$S" | sed -n "/^EXT4PRB: arbol \/sata3 empieza\$/,/^EXT4PRB: arbol \/sata3 acaba\$/p" | grep -a "^[CAEO]	" > "$Q/sata3.txt"
+if grep -aq "^A	/malo/bien.txt	" "$Q/sata3.txt" && grep -aq "^A	/hola.txt	" "$Q/sata3.txt" && ! grep -aq "xyz" "$Q/sata3.txt" \
+   && grep -aq '\.\./\.\./xyz' "$Q/sata3.img"; then
+  ok "un ext2 preparado con una entrada «../../xyz» (con barras): la entrada no sale al listar (/malo, con bien.txt; nada fuera); lo demás se lee igual"
+else ko "el nombre con barras: $(paste -sd '|' "$Q/sata3.txt" | cut -c1-300)"; fi
 if [ $c = 85 ] && hay $S "^EXT4PRB: todo bien ([0-9]* pruebas)$" && hay $S "^Programa «/EXT4PRB»: acaba con el código 0, como debe" && hay $S "^Hispa-64 etapa 11: todo en orden.$" && ! hay $S "MAL"; then
   ok "EXT4PRB: «$(serie $S | grep '^EXT4PRB: todo bien' | cut -d' ' -f2-)», y el arranque, entero, en orden (código 85)"
 else ko "EXT4PRB o el arranque (código $c): $(serie $S | grep -E '^EXT4PRB: (todo|[0-9])|MAL|parado|^Programa|Hispa-64 etapa' | head -8 | paste -sd '|' | cut -c1-700)"; fi
 if [ "$(md5sum "$Q"/nvme.img "$Q"/sata?.img "$Q/usb.img" | cut -d' ' -f1)" = "$(cat "$Q/antes.md5")" ]; then
-  ok "los 5 discos (arrancado con «escribir»), iguales octeto a octeto después (md5sum): no se ha escrito nada"
+  ok "los 6 discos (arrancado con «escribir»), iguales octeto a octeto después (md5sum): no se ha escrito nada"
 else ko "un disco de Linux ha cambiado"; fi

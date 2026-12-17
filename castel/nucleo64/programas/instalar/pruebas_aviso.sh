@@ -105,6 +105,11 @@ $CT sistema "$T/c-tres/SISTEMA-0.99.3.H64" 0.99.3 "$T/falso/N.BIN" "$T/falso/N.S
 $CT catalogo "$T/c-tres" --serie 103 > /dev/null && $CT firma "$T/c-tres" "$T/prueba.key" --dias 366 > /dev/null
 grep '^mldsa65 ' "$T/c-tres/CATALOGO.FIR" | head -1 > "$T/pq.lin"; cat "$T/pq.lin" "$T/pq.lin" >> "$T/c-tres/CATALOGO.FIR"
 FIR3=$(stat -c %s "$T/c-tres/CATALOGO.FIR")
+# (y catalogo64.py comprueba acepta lo mismo que firmacat.c: 3 líneas sí, 4 no)
+rm -rf "$T/c-cuatro"; cp -r "$T/c-tres" "$T/c-cuatro"; cat "$T/pq.lin" >> "$T/c-cuatro/CATALOGO.FIR"
+if $CT comprueba "$T/c-tres" "$PUB" "$PUBQ" > /dev/null 2>&1 && ! $CT comprueba "$T/c-cuatro" "$PUB" "$PUBQ" > /dev/null 2>&1; then
+  ok "[0.17] catalogo64.py comprueba, como firmacat.c: un CATALOGO.FIR con 3 líneas ML-DSA ($FIR3 octetos) vale; con 4, no"
+else ko "catalogo64.py comprueba no acepta lo mismo que firmacat.c (3 líneas sí, 4 no)"; fi
 SRV_LOG=""
 srv() {   # VARIABLE CARPETA: el servidor de prueba, en un puerto libre
   local v=$1 d=$2 k=0

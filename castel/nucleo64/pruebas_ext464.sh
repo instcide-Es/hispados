@@ -139,6 +139,15 @@ if [ "$c" = 2 ] && grep -aq "motivo 0" "$R/ruido.txt"; then ok "algo que no es e
 head -c 2097152 "$X/img/ext4.img" > "$R/corta.img"
 c=$(mira "$R/corta.img" "$R/corta.txt")
 if [ "$c" = 2 ] && grep -aq "motivo 2" "$R/corta.txt"; then ok "una imagen cortada (más bloques que disco): no se monta"; else ko "cortada: código $c: $(tail -1 "$R/corta.txt" | cut -c1-200)"; fi
+# [0.17, H17-5] bloques de 64 K: un bloque de carpeta vacío, cuya entrada mide
+# el bloque entero (65536 se guarda como 65535 o 0): se lee entero y sin daños
+if [ -d "$X/src/65536" ]; then
+  rec=$($H vacio64k "$X/src/65536" "$R/vacio64k.img" 2> "$R/vacio64k.haz")
+  c=$(mira "$R/vacio64k.img" "$R/vacio64k.txt")
+  if [ "$c" = 0 ] && { [ "$rec" = 65535 ] || [ "$rec" = 0 ]; } && orden "$R/vacio64k.txt" | cmp -s - "$X/src/65536.txt"; then
+    ok "bloques de 64 K: una carpeta con un bloque vacío detrás (su entrada, de largo $rec: 65536 que no cabe en 16 bits): el árbol entero, igual, sin daños"
+  else ko "64 K con el bloque vacío (largo ${rec:-?}, código $c): $(tail -1 "$R/vacio64k.txt" | cut -c1-200) $(tail -2 "$R/vacio64k.haz" | paste -sd ' ' | cut -c1-200)"; fi
+fi
 # ---- el castigo ----
 K=$X/castigo; rm -rf "$K"; mkdir -p "$K"
 export K VUELTAS
