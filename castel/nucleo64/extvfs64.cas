@@ -1,0 +1,327 @@
+; =============================================================================
+;  extvfs64.cas - Hispa-64 (h64-ext4; docs/64/HISPA-64.md, sección 76): los
+;  discos de Linux (ext2, ext3 y ext4) en el VFS, de SOLO LEER. La lógica
+;  está en ext464.cas (por inodos); aquí, lo que pide el VFS:
+;   - un volumen es un montaje (Nodos64, clase FS_EXT): /sata0p2, /usb0p1...,
+;     siempre con solo_leer = 1: escribir, crear, borrar o renombrar dan
+;     EROFS en el VFS antes de llegar aquí, y este módulo (y Ext464) no
+;     tiene ninguna función de escribir;
+;   - cada archivo o carpeta, un Nodo (su clave: su número de inodo; la
+;     raíz, 0, que es el inodo 2);
+;   - los enlaces simbólicos se siguen dentro del volumen al buscar (abrir,
+;     stat, entrar): se llega a aquello a lo que llevan (los que salen del
+;     volumen o no llevan a nada, «no existe»); y se dicen: getdents64 da
+;     DT_LNK, lstat da S_IFLNK y readlink, lo que dice el enlace (así los
+;     programas que recorren carpetas no entran por ellos ni dan vueltas);
+;   - los nombres van tal cual (UTF-8, con mayúsculas y minúsculas
+;     distintas, como en Linux);
+;   - un volumen que Linux no cerró bien se monta igual y se avisa (statfs:
+;     f_spare[0] = 1): puede faltar lo último que se escribió;
+;   - lo que es de Linux pero no se puede leer (cifrado con LUKS, LVM, un
+;     ext4 con funciones que aquí no se leen o dañado) se apunta por disco,
+;     para decirlo (el arranque, Discos y Mi equipo), sin montar nada.
+;  Todo con el mutex del VFS (Nodos64).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo ExtVfs64
+
+    importar Cifras64, Es64, Monton64, Discos64, Nodos64, Ext464
+
+    público constante FS_EXT = 5                ; (la clase del montaje, después de la de NTFS)
+
+    ; por qué una partición de Linux no se monta (e4v_no_leído)
+    público constante NL_NADA = 0
+    público constante NL_LUKS = 1               ; cifrada (LUKS)
+    público constante NL_LVM = 2                ; un volumen físico de LVM
+    público constante NL_FUNCIÓN = 3            ; ext4 con funciones que aquí no se leen
+    público constante NL_DAÑADO = 4             ; ext2/3/4 con el principio dañado
+    público constante NL_CIFRADO_EXT = 5        ; ext4 con carpetas cifradas (fscrypt)
+
+    público variable e4v_error: ent64
+    público variable e4v_fue_enlace: bool       ; (e4v_lista) la última entrada dada es un enlace simbólico
+
+    variable vol_m: arreglo [MAX_MONTAJES] de nat32     ; el volumen de Ext464 de cada montaje, más 1
+    variable dueño: arreglo [E4_VOLS] de nat32          ; el montaje de cada volumen, más 1
+    variable raíz_de: arreglo [E4_VOLS] de nat64        ; ...y su nodo raíz (para saber si el hueco ya es de otro)
+    variable no_leído: arreglo [MAX_DISCOS] de byte
+
+    función vol_de(m: nat32): nat32
+        si m >= MAX_MONTAJES o vol_m[m] = 0 entonces devolver E4_NINGUNO fin
+        devolver vol_m[m] - 1
+    fin
+
+    función ino_de(n: puntero a Nodo): nat32
+        si n.clave = 0 entonces devolver E4_RAÍZ fin
+        devolver nat32(n.clave)
+    fin
+
+    función error_de(r: nat32): ent64
+        según nat16(r)
+            caso E4_BIEN: devolver 0
+            caso E4_NO_HAY: devolver ENOENT
+            caso E4_NO_CARPETA: devolver ENOTDIR
+            caso E4_BUCLE: devolver -40                 ; ELOOP
+            caso E4_MEMORIA: devolver ENOMEM
+        fin
+        devolver EIO
+    fin
+
+    ; los volúmenes cuyo montaje ya no está (una memoria quitada o expulsada,
+    ; un disco vuelto a particionar), fuera: el hueco del montaje ya es de
+    ; otro (otra raíz u otra clase), o ya no se ve y nadie tiene nada suyo
+    ; abierto. Mientras alguien tenga un archivo abierto de una memoria
+    ; quitada, su volumen sigue (lo que lea dará error del disco).
+    función recoge()
+        variable v, m: nat32
+        v := 0
+        mientras v < E4_VOLS hacer
+            si dueño[v] <> 0 entonces
+                m := dueño[v] - 1
+                si montaje(m).raíz <> raíz_de[v] o montaje(m).clase <> FS_EXT o vol_m[m] <> v + 1 o (montaje(m).en_uso = 0 y nodos_de(m) = 0) entonces
+                    si vol_m[m] = v + 1 entonces vol_m[m] := 0 fin
+                    e4_cierra(v)
+                    dueño[v] := 0
+                fin
+            fin
+            v := v + 1
+        fin
+    fin
+
+    ; ¿qué hay en el disco d que no sea ext? (LUKS o LVM)
+    función mira_otros(d: nat32): nat32
+        variable b: arreglo [1024] de byte
+        si octetos_dk(d) < 1024 entonces devolver NL_NADA fin
+        si no cb_lee(d, 0, nat64(dirección(b[0])), 1024) entonces devolver NL_NADA fin
+        si b[0] = 'L' y b[1] = 'U' y b[2] = 'K' y b[3] = 'S' y b[4] = 0xBA y b[5] = 0xBE entonces devolver NL_LUKS fin
+        ; LVM2: «LABELONE» en uno de los cuatro primeros sectores (lo normal, el
+        ; segundo) y «LVM2 001» 24 octetos después
+        si b[512] = 'L' y b[513] = 'A' y b[514] = 'B' y b[515] = 'E' y b[516] = 'L' y b[517] = 'O' y b[518] = 'N' y b[519] = 'E' y b[536] = 'L' y b[537] = 'V' y b[538] = 'M' y b[539] = '2' entonces devolver NL_LVM fin
+        si b[0] = 'L' y b[1] = 'A' y b[2] = 'B' y b[3] = 'E' y b[4] = 'L' y b[5] = 'O' y b[6] = 'N' y b[7] = 'E' y b[24] = 'L' y b[25] = 'V' y b[26] = 'M' y b[27] = '2' entonces devolver NL_LVM fin
+        devolver NL_NADA
+    fin
+
+    ; por qué no se lee el disco d siendo de Linux (NL_*; NL_NADA: no se sabe
+    ; nada de él, o está montado)
+    público función e4v_no_leído(d: nat32): nat32
+        si d >= MAX_DISCOS entonces devolver NL_NADA fin
+        devolver no_leído[d]
+    fin
+
+    público función e4v_texto_no_leído(k: nat32): puntero a byte
+        según nat16(k)
+            caso NL_LUKS: devolver "cifrado (LUKS): no se puede leer"
+            caso NL_LVM: devolver "LVM de Linux: no se puede leer"
+            caso NL_FUNCIÓN: devolver "ext4 con funciones que no se leen"
+            caso NL_DAÑADO: devolver "de Linux, pero estropeado: no se lee"
+            caso NL_CIFRADO_EXT: devolver "ext4 cifrado: no se puede leer"
+        fin
+        devolver ""
+    fin
+
+    ; ¿es de Linux (ext2, ext3 o ext4) el volumen del montaje m? Si lo es y
+    ; se sabe leer, queda montado, de solo leer
+    público función e4v_monta(m: nat32): bool
+        variable v, d, k, motivo: nat32
+        variable x: puntero a Montaje
+        variable e: puntero a Vol
+        variable r: puntero a Nodo
+        x := montaje(m)
+        d := x.disco
+        si d = 0xFFFFFFFF o d >= MAX_DISCOS o m >= MAX_MONTAJES entonces devolver falso fin
+        no_leído[d] := NL_NADA
+        recoge()
+        v := e4_abre(d, octetos_dk(d), motivo)
+        si v = E4_NINGUNO entonces
+            si motivo = E4_FUNCIÓN entonces
+                no_leído[d] := NL_FUNCIÓN
+                si (e4_falta yb 0x10000) <> 0 entonces no_leído[d] := NL_CIFRADO_EXT fin
+            sino si motivo = E4_DAÑADO entonces
+                no_leído[d] := NL_DAÑADO
+            sino
+                no_leído[d] := byte(mira_otros(d))
+            fin
+            si no_leído[d] <> NL_NADA entonces escribir("  /", nombre_dk(d), ": de Linux, sin montar: ", e4v_texto_no_leído(no_leído[d]), "\n") fin
+            devolver falso
+        fin
+        r := nuevo_nodo(m, 0, N_CARPETA)
+        si r = nulo entonces
+            e4_cierra(v)
+            devolver falso
+        fin
+        r.primero := E4_RAÍZ
+        e := e4_vol(v)
+        dueño[v] := m + 1
+        raíz_de[v] := nat64(r)
+        vol_m[m] := v + 1
+        x.raíz := nat64(r)
+        x.clase := FS_EXT
+        x.oct_sector := 512
+        x.oct_cúmulo := nat64(e.obl)
+        x.cúmulos := e.bloques
+        x.libres := e.libres
+        ; (la etiqueta del montaje: lo que quepa en 11 octetos, sin partir una letra)
+        k := 0
+        mientras e.etiqueta[k] <> 0 y k < 11 hacer k := k + 1 fin
+        mientras k > 0 y e.etiqueta[k] <> 0 y (e.etiqueta[k] yb 0xC0) = 0x80 hacer k := k - 1 fin
+        copia_k(nat64(dirección(x.etiqueta[0])), nat64(dirección(e.etiqueta[0])), nat64(k))
+        x.etiqueta[k] := 0
+        x.solo_leer := 1                        ; SIEMPRE: aquí no se escribe
+        devolver cierto
+    fin
+
+    ; por qué avisa el volumen (statfs, f_spare[0]): 1, no se cerró bien
+    público función e4v_aviso(m: nat32): nat32
+        variable v: nat32
+        v := vol_de(m)
+        si v = E4_NINGUNO entonces devolver 0 fin
+        si e4_vol(v).sin_cerrar entonces devolver 1 fin
+        devolver 0
+    fin
+
+    ; 2, 3 o 4 (ext2, ext3, ext4)
+    público función e4v_versión(m: nat32): nat32
+        variable v: nat32
+        v := vol_de(m)
+        si v = E4_NINGUNO entonces devolver 4 fin
+        devolver e4_vol(v).versión
+    fin
+
+    público función e4v_nombre_fs(m: nat32): puntero a byte
+        según nat16(e4v_versión(m))
+            caso 2: devolver "ext2"
+            caso 3: devolver "ext3"
+        fin
+        devolver "ext4"
+    fin
+
+    ; una línea: lo que es
+    público función e4v_escribe(m: nat32)
+        variable x: puntero a Montaje
+        x := montaje(m)
+        escribir(e4v_nombre_fs(m), " (Linux)")
+        si x.etiqueta[0] <> 0 entonces escribir(" «", x.etiqueta, "»") fin
+        escribir(", ", x.cúmulos, " bloques de ", x.oct_cúmulo, " octetos, ", x.libres, " libres; de solo leer")
+        si e4v_aviso(m) <> 0 entonces escribir(" (Linux no lo cerró bien: puede faltar lo último que se escribió)") fin
+        escribir("\n")
+    fin
+
+    ; el nodo del inodo «ino» (con una referencia: el que ya hay, o uno nuevo)
+    función nodo_de_ino(m: nat32, v: nat32, ino: nat32): puntero a Nodo
+        variable n: puntero a Nodo
+        variable clave, tam, hora: nat64
+        variable clase, r: nat32
+        clave := nat64(ino)
+        si ino = E4_RAÍZ entonces clave := 0 fin
+        n := busca_nodo(m, clave)
+        si n <> nulo entonces devolver n fin
+        r := e4_inodo(v, ino, clase, tam, hora)
+        si r <> E4_BIEN entonces
+            e4v_error := error_de(r)
+            devolver nulo
+        fin
+        si clase = E4_CARPETA entonces n := nuevo_nodo(m, clave, N_CARPETA) sino n := nuevo_nodo(m, clave, N_ARCHIVO) fin
+        si n = nulo entonces
+            e4v_error := ENOMEM
+            devolver nulo
+        fin
+        n.primero := nat64(ino)
+        n.tamaño := tam
+        n.mtime := hora
+        ; (atrib 1: no es un archivo corriente, sino un dispositivo, un tubo
+        ; o un enchufe de Linux: no se lee)
+        si clase = E4_OTRO entonces n.atrib := 1 fin
+        devolver n
+    fin
+
+    ; busca «nombre» en la carpeta d: su nodo (con una referencia) o nulo (y
+    ; en e4v_error, por qué)
+    público función e4v_busca(m: nat32, d: puntero a Nodo, nombre: puntero a byte): puntero a Nodo
+        variable v, r, ino, clase: nat32
+        e4v_error := 0
+        v := vol_de(m)
+        si v = E4_NINGUNO entonces
+            e4v_error := EIO
+            devolver nulo
+        fin
+        r := e4_busca(v, ino_de(d), nombre, ino, clase)
+        si r <> E4_BIEN entonces
+            e4v_error := error_de(r)
+            devolver nulo
+        fin
+        devolver nodo_de_ino(m, v, ino)
+    fin
+
+    ; si «nombre» de la carpeta d es un enlace simbólico: lo que dice (a t,
+    ; si no es nulo: hasta LARGO_RUTA con su 0), su número y su hora; su
+    ; largo, o -1 si no lo es
+    público función e4v_enlace(m: nat32, d: puntero a Nodo, nombre: puntero a byte, t: puntero a byte, ref ino: nat64, ref hora: nat64): ent64
+        variable v, n, i, k: nat32
+        variable b: puntero a byte
+        v := vol_de(m)
+        si v = E4_NINGUNO o d.clase <> N_CARPETA entonces devolver -1 fin
+        b := reserva(4100)
+        si b = nulo entonces devolver -1 fin
+        n := e4_enlace_en(v, ino_de(d), nombre, b, i, hora)
+        si n = E4_NINGUNO entonces
+            libera(b)
+            devolver -1
+        fin
+        si n > LARGO_RUTA - 1 entonces n := LARGO_RUTA - 1 fin
+        si t <> nulo entonces
+            k := 0
+            mientras k < n hacer
+                t[k] := b[k]
+                k := k + 1
+            fin
+            t[n] := 0
+        fin
+        libera(b)
+        ino := nat64(i)
+        devolver ent64(n)
+    fin
+
+    ; lee del archivo n: cuántos octetos, o el error
+    público función e4v_lee(m: nat32, n: puntero a Nodo, pos: nat64, a: nat64, cuánto_: nat64): ent64
+        variable v: nat32
+        variable r: nat64
+        v := vol_de(m)
+        si v = E4_NINGUNO entonces devolver EIO fin
+        si n.clase <> N_ARCHIVO entonces devolver EISDIR fin
+        si n.atrib <> 0 entonces devolver EACCES fin
+        r := e4_lee(v, ino_de(n), pos, a, cuánto_)
+        si r = E4_FALLO64 entonces devolver EIO fin
+        devolver ent64(r)
+    fin
+
+    ; la siguiente entrada de la carpeta d desde la galleta (0: «.», 1: «..»,
+    ; luego 2 más el octeto de la carpeta por el que se va); su nombre, si es
+    ; carpeta y su número; falso al final
+    público función e4v_lista(m: nat32, d: puntero a Nodo, ref galleta: nat64, nombre: puntero a byte, ref carpeta: bool, ref ino: nat64): bool
+        variable v, i, clase, enlace: nat32
+        variable pos: nat64
+        v := vol_de(m)
+        si v = E4_NINGUNO entonces devolver falso fin
+        e4v_fue_enlace := falso
+        si galleta < 2 entonces
+            nombre[0] := '.'
+            nombre[1] := 0
+            si galleta = 1 entonces
+                nombre[1] := '.'
+                nombre[2] := 0
+            fin
+            carpeta := cierto
+            ino := nat64(ino_de(d))
+            galleta := galleta + 1
+            devolver cierto
+        fin
+        pos := galleta - 2
+        si e4_lista(v, ino_de(d), pos, nombre, i, clase, enlace) <> E4_BIEN entonces devolver falso fin
+        carpeta := clase = E4_CARPETA
+        ino := nat64(i)
+        e4v_fue_enlace := enlace <> 0
+        si enlace <> 0 entonces ino := nat64(enlace) fin
+        galleta := pos + 2
+        devolver cierto
+    fin
+
+fin ExtVfs64.

@@ -43,7 +43,7 @@
 ; =============================================================================
 módulo Partes64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Hilos64, Sinc64, Procesos, Discos64, Nodos64, Vfs64, Casa64, Instala64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Monton64, Hilos64, Sinc64, Procesos, Discos64, Nodos64, Vfs64, Casa64, Instala64, ExtVfs64
 
     constante NADA = 0xFFFFFFFF
     constante MAX_PROT = 64
@@ -112,6 +112,7 @@ módulo Partes64
         fin
         si montajes[m].clase = FS_EXFAT entonces devolver "exFAT" fin
         si montajes[m].clase = 4 entonces devolver "NTFS" fin
+        si montajes[m].clase = FS_EXT entonces devolver e4v_nombre_fs(m) fin     ; [h64-ext4]
         devolver "otro"
     fin
 
@@ -144,7 +145,14 @@ módulo Partes64
             pon_texto(k + 192, dirección(montajes[m].etiqueta[0]), 12)
             si montajes[m].solo_leer <> 0 entonces
                 si no escribible(d) entonces pon_texto(k + 208, "el disco no es de escribir", 48) fin
+                ; [h64-ext4] los de Linux: siempre de solo leer
+                si montajes[m].clase = FS_EXT entonces pon_texto(k + 208, "de Linux: solo se lee", 48) fin
             fin
+        sino si e4v_no_leído(d) <> NL_NADA entonces
+            ; [h64-ext4] de Linux, pero no se puede leer (cifrado, LVM...):
+            ; sin ruta, con lo que es y por qué
+            pon_texto(k + 144, "Linux", 16)
+            pon_texto(k + 208, e4v_texto_no_leído(e4v_no_leído(d)), 48)
         fin
     fin
 

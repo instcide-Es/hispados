@@ -1,0 +1,40 @@
+; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; programas/ext4/anfitrion/discos64.cas - un Discos64 de mentira para probar
+; ext464.cas como programa de Linux (e4mira.cas): el «disco» es una imagen
+; entera en la memoria (así se puede estropear y arreglar deprisa), con la
+; cuenta de las lecturas (y un tope: pasado, todo falla, para que nada se
+; quede dando vueltas) y la lista de lo leído (para saber qué octetos
+; estropear: los que de verdad se miran).
+módulo Discos64
+
+    público constante MAX_VISTOS = 60000
+
+    público variable disco_dir: nat64           ; dónde está la imagen
+    público variable disco_oct: nat64           ; lo que mide
+    público variable lecturas: nat64
+    público variable tope_lecturas: nat64       ; 0: sin tope
+    público variable apunta: bool               ; apuntar lo leído
+    público variable visto_pos: puntero a nat64     ; (los pone quien lo usa: MAX_VISTOS de cada)
+    público variable visto_n: puntero a nat32
+    público variable vistos: nat32
+
+    público función cb_lee(d: nat32, pos: nat64, a: nat64, n: nat64): bool
+        si d <> 0 o pos + n > disco_oct o pos + n < pos entonces devolver falso fin
+        lecturas := lecturas + 1
+        si tope_lecturas <> 0 y lecturas > tope_lecturas entonces devolver falso fin
+        si apunta y visto_pos <> nulo y vistos < MAX_VISTOS y n <= 65536 y n > 0 entonces
+            visto_pos[vistos] := pos
+            visto_n[vistos] := nat32(n)
+            vistos := vistos + 1
+        fin
+        ensamblador
+            mov rdi, {a}
+            mov rsi, {disco_dir}
+            add rsi, {pos}
+            mov rcx, {n}
+            rep movsb
+        fin
+        devolver cierto
+    fin
+
+fin Discos64.

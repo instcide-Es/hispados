@@ -1,0 +1,415 @@
+; Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; programas/ext4/e4mira.cas - E4MIRA: el lector de ext2/ext3/ext4 de Hispa-64
+; (nucleo64/ext464.cas, el mismo archivo que lleva el núcleo) como programa
+; de Linux («modelo linux64»), con el disco y el montón de mentira de
+; anfitrion/ (hazext4.sh lo junta todo). Para probarlo y castigarlo fuera
+; del núcleo (pruebas_ext464.sh):
+;   E4MIRA IMAGEN arbol
+;       el árbol entero, una línea por entrada, con tabuladores:
+;         C <ruta>                          una carpeta
+;         A <ruta> <octetos> <suma>         un archivo (suma: el CRC-32 de lo leído, el de zlib)
+;         E <ruta> <a qué lleva: C, A <octetos> <suma>, O o N (a nada)> -> <lo que dice>
+;         O <ruta>                          un dispositivo, un tubo o un enchufe
+;       cada nombre se busca además por su nombre (e4_busca: el índice de
+;       las carpetas grandes) y tiene que dar lo mismo; al final, las
+;       cuentas («E4MIRA arbol: ...»)
+;   E4MIRA IMAGEN castigo VUELTAS SEMILLA
+;       estropea en la memoria octetos de los que de verdad se leen (de 1 a
+;       6 cambios por vuelta), monta y recorre todo, y lo deja como estaba;
+;       una vuelta sí y otra no, sin hacer caso de las sumas (para llegar
+;       más adentro). No tiene que caerse, ni quedarse dando vueltas, ni
+;       dejar memoria sin soltar; y al final el árbol sale como al principio.
+; Sale con 0 si todo va bien, 1 si no, 2 si no se puede montar.
+módulo E4Mira
+
+    modelo linux64
+
+    importar Linux, Discos64, Monton64, Ext464
+
+    constante MAX_RUTA = 8192
+    constante TROZO = 65536
+    constante MAX_HONDO = 40
+
+    variable ruta: arreglo [MAX_RUTA] de byte
+    variable ruta_n: nat32
+    variable sale: arreglo [16384] de byte
+    variable sale_n: nat32
+    variable callado: bool
+    variable resumen: nat64
+    variable entradas, tope_entradas: nat64
+    variable tope_leer: nat64                   ; lo más que se lee de un archivo (0: todo)
+    variable mal: nat64
+    variable trozo: puntero a byte
+    variable enlace_t: puntero a byte
+    variable v: nat32
+    variable azar: nat64
+    variable t_crc: arreglo [256] de nat32
+
+    función vacía()
+        si sale_n > 0 entonces sistema(1, 1, nat64(dirección(sale[0])), nat64(sale_n)) fin
+        sale_n := 0
+    fin
+
+    función pon(c: nat32)
+        resumen := (resumen xob nat64(c yb 0xFF)) * ((nat64(0x100) << 32) ob 0x1B3)
+        si callado entonces devolver fin
+        si sale_n >= 16384 entonces vacía() fin
+        sale[sale_n] := byte(c)
+        sale_n := sale_n + 1
+    fin
+
+    función pon_t(t: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 hacer
+            pon(t[i])
+            i := i + 1
+        fin
+    fin
+
+    función pon_n(n: nat64)
+        variable d: arreglo [24] de byte
+        variable i: nat32
+        i := 0
+        mientras cierto hacer
+            d[i] := byte('0' + nat32(n mod 10))
+            i := i + 1
+            n := n div 10
+            si n = 0 entonces romper fin
+        fin
+        mientras i > 0 hacer
+            i := i - 1
+            pon(d[i])
+        fin
+    fin
+
+    función pon_ruta()
+        variable i: nat32
+        i := 0
+        mientras i < ruta_n hacer
+            pon(ruta[i])
+            i := i + 1
+        fin
+    fin
+
+    ; el archivo «ino»: lo que mide y la suma de lo leído
+    función pon_archivo(ino: nat32)
+        variable clase: nat32
+        variable tam, hora, pos, r, h, i, tope_: nat64
+        variable antes: bool
+        tam := 0
+        si t_crc[1] = 0 entonces
+            i := 0
+            mientras i < 256 hacer
+                h := i
+                r := 0
+                mientras r < 8 hacer
+                    si (h yb 1) <> 0 entonces h := (h >> 1) xob 0xEDB88320 sino h := h >> 1 fin
+                    r := r + 1
+                fin
+                t_crc[nat32(i)] := nat32(h)
+                i := i + 1
+            fin
+        fin
+        si e4_inodo(v, ino, clase, tam, hora) <> E4_BIEN entonces
+            pon_t("?")
+            devolver
+        fin
+        h := 0xFFFFFFFF
+        pos := 0
+        tope_ := tam
+        si tope_leer <> 0 y tope_ > tope_leer entonces tope_ := tope_leer fin
+        antes := apunta
+        apunta := falso
+        mientras pos < tope_ hacer
+            r := e4_lee(v, ino, pos, nat64(trozo), TROZO)
+            si r = E4_FALLO64 o r = 0 entonces
+                si no callado entonces mal := mal + 1 fin
+                h := 0
+                romper
+            fin
+            i := 0
+            mientras i < r hacer
+                h := nat64(t_crc[nat32((h xob nat64(trozo[i])) yb 0xFF)]) xob (h >> 8)
+                i := i + 1
+            fin
+            pos := pos + r
+        fin
+        apunta := antes
+        pon_n(tam)
+        pon('\t')
+        pon_n(h xob 0xFFFFFFFF)
+    fin
+
+    función anda(dir: nat32, hondo: nat32)
+        variable nombre: arreglo [256] de byte
+        variable galleta: nat64
+        variable ino, clase, enlace, r, ino2, clase2, antes, i, n: nat32
+        galleta := 0
+        antes := ruta_n
+        mientras cierto hacer
+            si tope_entradas <> 0 y entradas >= tope_entradas entonces devolver fin
+            r := e4_lista(v, dir, galleta, dirección(nombre[0]), ino, clase, enlace)
+            si r <> E4_BIEN entonces
+                si r <> E4_NO_HAY y no callado entonces mal := mal + 1 fin
+                devolver
+            fin
+            entradas := entradas + 1
+            ruta_n := antes
+            i := 0
+            si ruta_n + 258 < MAX_RUTA entonces
+                ruta[ruta_n] := '/'
+                ruta_n := ruta_n + 1
+                mientras nombre[i] <> 0 hacer
+                    ruta[ruta_n] := nombre[i]
+                    ruta_n := ruta_n + 1
+                    i := i + 1
+                fin
+            fin
+            ; lo mismo, buscado por su nombre
+            r := e4_busca(v, dir, dirección(nombre[0]), ino2, clase2)
+            si enlace <> 0 y ino = enlace entonces
+                ; (un enlace que no lleva a nada: buscarlo dice que no hay)
+                si r = E4_BIEN entonces mal := mal + 1 fin
+            sino si r <> E4_BIEN o ino2 <> ino o clase2 <> clase entonces
+                si no callado entonces
+                    mal := mal + 1
+                    pon_t("MAL busca\t")
+                    pon_ruta()
+                    pon('\n')
+                fin
+            fin
+            si enlace <> 0 entonces
+                pon_t("E\t")
+                pon_ruta()
+                pon('\t')
+                si ino = enlace entonces
+                    pon('N')
+                sino si clase = E4_CARPETA entonces
+                    pon('C')
+                sino si clase = E4_ARCHIVO entonces
+                    pon_t("A\t")
+                    pon_archivo(ino)
+                sino
+                    pon('O')
+                fin
+                pon_t("\t-> ")
+                n := e4_enlace(v, enlace, enlace_t)
+                si n = E4_NINGUNO entonces
+                    pon('?')
+                    si no callado entonces mal := mal + 1 fin
+                sino
+                    pon_t(enlace_t)
+                fin
+                pon('\n')
+            sino si clase = E4_CARPETA entonces
+                pon_t("C\t")
+                pon_ruta()
+                pon('\n')
+                si hondo < MAX_HONDO entonces anda(ino, hondo + 1) fin
+            sino si clase = E4_ARCHIVO entonces
+                pon_t("A\t")
+                pon_ruta()
+                pon('\t')
+                pon_archivo(ino)
+                pon('\n')
+            sino
+                pon_t("O\t")
+                pon_ruta()
+                pon('\n')
+            fin
+        fin
+    fin
+
+    ; monta y recorre; 0: no se monta
+    función vuelta(): bool
+        variable motivo: nat32
+        v := e4_abre(0, disco_oct, motivo)
+        si v = E4_NINGUNO entonces devolver falso fin
+        ruta_n := 0
+        resumen := (nat64(0xCBF29CE4) << 32) ob 0x84222325
+        anda(E4_RAÍZ, 0)
+        e4_cierra(v)
+        devolver cierto
+    fin
+
+    función al_azar(): nat64
+        azar := azar xob (azar << 13)
+        azar := azar xob (azar >> 7)
+        azar := azar xob (azar << 17)
+        devolver azar
+    fin
+
+    función número(t: puntero a byte): nat64
+        variable n: nat64
+        variable i: nat32
+        n := 0
+        i := 0
+        mientras t[i] >= '0' y t[i] <= '9' hacer
+            n := n * 10 + nat64(t[i] - '0')
+            i := i + 1
+        fin
+        devolver n
+    fin
+
+    función igual(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y a[i] = b[i] hacer i := i + 1 fin
+        devolver a[i] = b[i]
+    fin
+
+    función castigo(vueltas: nat64): nat32
+        variable limpio: nat64
+        variable k, montadas, vistas, pos: nat64
+        variable de_pos: arreglo [32] de nat64
+        variable de_oct: arreglo [32] de byte
+        variable nd, nc, c, i, r, modo, dato: nat32
+        variable p: puntero a byte
+        p := puntero(disco_dir)
+        ; una vuelta limpia: lo que se lee, y el árbol como tiene que salir
+        callado := cierto
+        apunta := cierto
+        si no vuelta() entonces
+            escribir("E4MIRA castigo: la imagen no se monta\n")
+            devolver 2
+        fin
+        apunta := falso
+        limpio := resumen
+        si vistos = 0 entonces devolver 2 fin
+        tope_entradas := 400
+        tope_leer := 4096
+        montadas := 0
+        vistas := 0
+        k := 0
+        mientras k < vueltas hacer
+            nc := 1 + nat32(al_azar() mod 6)
+            nd := 0
+            c := 0
+            mientras c < nc hacer
+                r := nat32(al_azar() mod nat64(vistos))
+                pos := visto_pos[r] + al_azar() mod nat64(visto_n[r])
+                modo := nat32(al_azar() mod 6)
+                si modo = 5 entonces
+                    ; cuatro octetos: un número de los que hacen daño
+                    pos := pos yb (nob nat64(3))
+                    según nat16(al_azar() mod 4)
+                        caso 0: dato := 0xFFFFFFFF
+                        caso 1: dato := 0x80000000
+                        caso 2: dato := 0x7FFFFFFF
+                        si no: dato := nat32(al_azar())
+                    fin
+                    i := 0
+                    mientras i < 4 y pos + nat64(i) < disco_oct hacer
+                        de_pos[nd] := pos + nat64(i)
+                        de_oct[nd] := p[pos + nat64(i)]
+                        nd := nd + 1
+                        p[pos + nat64(i)] := byte(dato >> (i * 8))
+                        i := i + 1
+                    fin
+                sino
+                    de_pos[nd] := pos
+                    de_oct[nd] := p[pos]
+                    nd := nd + 1
+                    según nat16(modo)
+                        caso 0: p[pos] := byte(al_azar())
+                        caso 1: p[pos] := p[pos] xob byte(nat32(1) << nat32(al_azar() mod 8))
+                        caso 2: p[pos] := 0xFF
+                        caso 3: p[pos] := 0
+                        si no: p[pos] := p[pos] + 1
+                    fin
+                fin
+                c := c + 1
+            fin
+            e4_sin_sumas := (k yb 1) = 1
+            entradas := 0
+            lecturas := 0
+            tope_lecturas := 20000
+            si vuelta() entonces montadas := montadas + 1 fin
+            vistas := vistas + entradas
+            tope_lecturas := 0
+            si vivas <> 4 entonces
+                escribir("MAL: memoria sin soltar tras la vuelta ", k, ": ", vivas - 4, "\n")
+                devolver 1
+            fin
+            ; como estaba (al revés: un octeto pudo cambiarse dos veces)
+            mientras nd > 0 hacer
+                nd := nd - 1
+                p[de_pos[nd]] := de_oct[nd]
+            fin
+            k := k + 1
+        fin
+        ; y al final, el árbol de antes
+        e4_sin_sumas := falso
+        tope_entradas := 0
+        tope_leer := 0
+        entradas := 0
+        si no vuelta() o resumen <> limpio entonces
+            escribir("MAL: tras el castigo el arbol no sale como al principio\n")
+            devolver 1
+        fin
+        escribir("E4MIRA castigo: ", vueltas, " vueltas, ", montadas, " montadas, ", vistas, " entradas vistas, ", e4_sumas_mal, " sumas mal, ", e4_daños, " cosas mal hechas: todo bien\n")
+        devolver 0
+    fin
+
+    función principal(): byte
+        variable pila: puntero a nat64
+        variable argc: nat64
+        variable fd, n, r: ent64
+        variable motivo: nat32
+        pila := pila_inicial()
+        argc := pila[0]
+        si argc < 3 entonces
+            escribir("uso: E4MIRA IMAGEN arbol | E4MIRA IMAGEN castigo VUELTAS SEMILLA\n")
+            devolver 2
+        fin
+        fd := sistema(2, pila[2], 0, 0)
+        si fd < 0 entonces
+            escribir("E4MIRA: no se puede abrir la imagen\n")
+            devolver 2
+        fin
+        n := sistema(8, nat64(fd), 0, 2)
+        si n <= 0 entonces devolver 2 fin
+        ; (PROT_READ | PROT_WRITE, MAP_PRIVATE: lo que se estropea no va al archivo)
+        r := sistema6(9, 0, nat64(n), 3, 2, nat64(fd), 0)
+        si r < 0 y r > -4096 entonces
+            escribir("E4MIRA: no hay memoria para la imagen\n")
+            devolver 2
+        fin
+        disco_dir := nat64(r)
+        disco_oct := nat64(n)
+        trozo := reserva(TROZO)
+        visto_pos := puntero(nat64(reserva(MAX_VISTOS * 8)))
+        visto_n := puntero(nat64(reserva(MAX_VISTOS * 4)))
+        enlace_t := reserva(4100)
+        si igual(puntero(pila[3]), "castigo") y argc >= 5 entonces
+            azar := número(puntero(pila[5])) * 2654435761 + 88172645
+            devolver byte(castigo(número(puntero(pila[4]))))
+        fin
+        v := e4_abre(0, disco_oct, motivo)
+        si v = E4_NINGUNO entonces
+            escribir("E4MIRA: no se monta: motivo ", motivo, ", funciones ", e4_falta, "\n")
+            devolver 2
+        fin
+        ruta_n := 0
+        resumen := (nat64(0xCBF29CE4) << 32) ob 0x84222325
+        anda(E4_RAÍZ, 0)
+        vacía()
+        escribir("E4MIRA arbol: ext", e4_vol(v).versión, ", ", entradas, " entradas, ", e4_por_índice, " por indice, ", e4_por_lineal, " en lineal, ",
+                 e4_sumas_mal, " sumas mal, ", e4_daños, " cosas mal hechas, ", mal, " fallos")
+        si e4_vol(v).sin_cerrar entonces escribir(", sin cerrar") fin
+        escribir("\n")
+        e4_cierra(v)
+        libera(trozo)
+        libera(enlace_t)
+        libera(puntero(nat64(visto_pos)))
+        libera(puntero(nat64(visto_n)))
+        si vivas <> 0 entonces
+            escribir("MAL: memoria sin soltar: ", vivas, "\n")
+            devolver 1
+        fin
+        si mal <> 0 o e4_sumas_mal <> 0 o e4_daños <> 0 entonces devolver 1 fin
+        devolver 0
+    fin
+
+fin E4Mira.

@@ -612,6 +612,8 @@ static void pinta_lateral(void)
 
 		if (v->clase == VO_CASA || v->clase == VO_EFI || v->clase == VO_SISTEMA)
 			continue;
+		if (v->no_lee[0])	/* [h64-ext4] (las de Linux que no se pueden leer: solo en Equipo) */
+			continue;
 		elegida = p->lugar == L_CARPETA && !strcmp(p->ruta, v->ruta);
 		en = E.encima.que == EN_LATERAL && E.encima.cual == 100 + k;
 		drop = E.arrastra == 1 && E.soltar.que == EN_LATERAL && E.soltar.cual == 100 + k;
@@ -873,6 +875,14 @@ static void pinta_volumen(lienzo *l, int i, int x, int y, int an, int al)
 	fmt(t, sizeof t, "%s \xc2\xb7 %s%s", E.vol[v].fs[0] ? E.vol[v].fs : "?", E.vol[v].dispositivo, E.vol[v].solo_leer ? " \xc2\xb7 solo leer" : "");
 	pz_recorta(t, r, sizeof r, x + an - tx - ui_esc(10), 0);
 	lz_ui(l, tx, ty + U + lz_ui_base(), r, UI_TINTA_GRIS);
+	if (E.vol[v].no_lee[0]) {
+		/* [h64-ext4] de Linux, pero no se puede leer: el porqué y lo que mide */
+		pz_recorta(E.vol[v].no_lee, r, sizeof r, x + an - tx - ui_esc(10), 0);
+		lz_ui(l, tx, ty + 2 * U + ui_esc(4) + lz_ui_base(), r, UI_TINTA);
+		pz_tamano(E.vol[v].total, b, sizeof b);
+		lz_ui(l, tx, ty + 3 * U + ui_esc(10) + lz_ui_base() - ui_esc(4), b, UI_TINTA_GRIS);
+		return;
+	}
 	if (E.vol[v].total) {
 		int bw = x + an - tx - ui_esc(14), uso = (int)((E.vol[v].total - E.vol[v].libre) * 1000 / E.vol[v].total);
 

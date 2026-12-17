@@ -4005,5 +4005,10 @@ BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/camara-escritorio.txt"))); MAL=$((MAL +
 # lógica, el servicio, la orden y la ventana con la grabadora de mentira; en QEMU, el lector ATAPI de QEMU)
 NUCLEO="$T/HISPA64.BIN" "$AQUI/pruebas_grabar64.sh" "$T/grabar" > "$T/grabar.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/grabar.txt"
 BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/grabar.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/grabar.txt")))
+# [h64-ext4] leer los discos de Linux, ext2, ext3 y ext4 (sección 76):
+# pruebas_ext464.sh, con este núcleo ($T/HISPA64.BIN): en Linux (E4MIRA: el
+# árbol entero de cada variante de imagen y el castigo) y en QEMU
+"$AQUI/pruebas_ext464.sh" "$T" > "$T/ext464.txt" 2>&1; grep -E '^  (bien|MAL): ' "$T/ext464.txt"
+BIEN=$((BIEN + $(grep -c '^  bien: ' "$T/ext464.txt"))); MAL=$((MAL + $(grep -c '^  MAL: ' "$T/ext464.txt")))
 echo "== Hispa-64: $BIEN bien, $MAL mal =="
 [ $MAL = 0 ]
