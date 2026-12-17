@@ -14,6 +14,10 @@
 ;    0xC0000000 - 0xC07FFFFF  el montón del núcleo (monton.cas).
 ;    0xD0000000 - 0xD03FFFFF  la zona «a la demanda»: no hay nada hasta que se
 ;                             toca; el fallo de página pone allí un marco.
+;    0xE8400000 - 0xE8401FFF  (MEMORIA ALTA) la ventana: un marco de la memoria
+;                             alta (de 1 GB a 4 GB, que la identidad no
+;                             lleva), a la vista del núcleo un momento, para
+;                             ponerlo a cero o copiar en él.
 ;
 ;  Lo del núcleo (la identidad, el montón y la zona a la demanda) está en
 ;  todos los directorios, con las mismas tablas: las del montón y la demanda
@@ -22,7 +26,7 @@
 ; =============================================================================
 módulo Paginas
 
-    importar Marcos, Cpu
+    importar Marcos, Cpu, Mem32
 
     ; ---- los bits de una entrada (de directorio o de tabla) ----
     público constante PRESENTE = 1
@@ -44,6 +48,9 @@ módulo Paginas
     público constante GRÁFICOS_TABLAS = 4       ; 16 MB
     público constante APARATOS_INICIO = 0xE8000000   ; donde se ven los registros de los aparatos (AHCI, USB)
     público constante APARATOS_FINAL = 0xE8400000    ; 4 MB, una tabla
+    público constante VENTANA_ALTA = 0xE8400000      ; (MEMORIA ALTA) la ventana sobre la memoria alta (una tabla; se usan 2 páginas)
+    constante HUECO_CERO = 0                    ; (la página de la ventana para poner a cero)
+    constante HUECO_COPIA = 1                   ; (y la de copiar: un fallo de página a medias de una copia puede poner a cero otro marco)
 
     público variable directorio_núcleo: nat32   ; el del núcleo (dirección física)
     público variable activa: bool
@@ -176,6 +183,7 @@ módulo Paginas
             si entrada(directorio_núcleo, GRÁFICOS_INICIO + i * 0x400000, cierto, 0) = nulo entonces devolver falso fin
         fin
         si entrada(directorio_núcleo, APARATOS_INICIO, cierto, 0) = nulo entonces devolver falso fin
+        si entrada(directorio_núcleo, VENTANA_ALTA, cierto, 0) = nulo entonces devolver falso fin     ; (MEMORIA ALTA)
         ; (K-A3) la página de reserva de atender_quitada y atender_protegida
         reserva := reservar_marco()
         si reserva = 0 entonces devolver falso fin
@@ -263,6 +271,24 @@ módulo Paginas
                 tabla := puntero(de[i] yb DIRECCIÓN)
                 para j desde 0 hasta 1023 hacer
                     si tabla[j] yb (PRESENTE ob AJENO) = PRESENTE entonces n := n + 1 fin    ; (LETRAS-ANILLO3) sin las ajenas: no son suyas
+                fin
+            fin
+        fin
+        devolver n
+    fin
+
+    ; (MEMORIA ALTA) cuántas páginas suyas (sin las ajenas) del programa del
+    ; directorio d están en la memoria alta
+    público función páginas_altas(d: nat32): nat32
+        variable de, tabla: puntero a nat32
+        variable i, j, n: nat32
+        de := puntero(d)
+        n := 0
+        para i desde USUARIO_INICIO >> 22 hasta (USUARIO_FINAL >> 22) - 1 hacer
+            si de[i] yb PRESENTE <> 0 y de[i] yb 0x80 = 0 entonces
+                tabla := puntero(de[i] yb DIRECCIÓN)
+                para j desde 0 hasta 1023 hacer
+                    si tabla[j] yb (PRESENTE ob AJENO) = PRESENTE y es_alto(tabla[j] yb DIRECCIÓN) entonces n := n + 1 fin
                 fin
             fin
         fin
@@ -391,6 +417,8 @@ módulo Paginas
     ;    pasa de tope_programa() páginas suyas (7/8 de la memoria).
     ; Al que se pase, la llamada le da SIN_MEMORIA (la 17, la 180, cargarlo)
     ; o, si es su pila la que crece, el fallo de página lo acaba a él
+    ; (MEMORIA ALTA) el suelo es de la memoria baja (la que usa el núcleo):
+    ; la alta no le sirve al núcleo
     público función suelo_programas(): nat32
         variable n: nat32
         n := marcos_totales() div 32
@@ -398,8 +426,9 @@ módulo Paginas
         devolver n
     fin
 
+    ; (MEMORIA ALTA) 7/8 de toda la memoria (la baja y la alta)
     público función tope_programa(): nat32
-        devolver (marcos_totales() div 8) * 7
+        devolver (marcos_totales_todos() div 8) * 7
     fin
 
     ; las páginas suyas (sin las ajenas) del programa del directorio dir
@@ -408,22 +437,112 @@ módulo Paginas
         devolver cuenta_páginas(dir, USUARIO_INICIO >> 22, (USUARIO_FINAL >> 22) - 1, t)
     fin
 
+    ; (MEMORIA ALTA) los marcos que se le pueden dar a los programas: toda la
+    ; alta libre y lo de la baja que pasa del suelo
+    público función libres_para_programas(): nat32
+        variable n, s: nat32
+        n := marcos_libres_altos()
+        s := suelo_programas()
+        si marcos_libres() > s entonces n := n + marcos_libres() - s fin
+        devolver n
+    fin
+
     ; ¿se le pueden dar n páginas más al programa del directorio dir (0: uno
     ; que aún no tiene ninguna, el que se carga)?
     público función cabe_en_programa(dir: nat32, n: nat32): bool
         variable libres, usados: nat32
-        libres := marcos_libres()
-        si n > libres o libres - n < suelo_programas() entonces devolver falso fin
+        si n > libres_para_programas() entonces devolver falso fin
         si n > tope_programa() entonces devolver falso fin
         ; (solo se cuentan sus páginas si podría pasarse: si todo lo que
         ; está ocupado, con lo que pide, no llega al tope, él tampoco)
-        usados := marcos_totales() - libres
+        libres := marcos_libres_todos()
+        usados := marcos_totales_todos() - libres
         si dir = 0 o usados + n <= tope_programa() entonces devolver cierto fin
         devolver páginas_de_programa(dir) + n <= tope_programa()
     fin
 
-    ; un marco para una página de un programa (0: no hay, o tocaría el suelo)
+    ; -------------------------------------------------------------------------
+    ;  (MEMORIA ALTA) La ventana sobre la memoria alta
+    ; -------------------------------------------------------------------------
+    ; pone el marco f en la página «hueco» de la ventana y da dónde se ve.
+    ; Con las interrupciones cerradas (quien llama): la ventana es una sola
+    ; para todo el sistema (y el núcleo corre en un solo procesador)
+    función a_la_ventana(f: nat32, hueco: nat32): nat32
+        variable e: puntero a nat32
+        variable v: nat32
+        v := VENTANA_ALTA + hueco * PÁGINA
+        e := entrada(directorio_núcleo, v, falso, 0)
+        valor(e) := (f yb DIRECCIÓN) ob ESCRIBIR ob PRESENTE
+        olvidar_página(v)
+        devolver v
+    fin
+
+    función fuera_de_la_ventana(hueco: nat32)
+        variable e: puntero a nat32
+        variable v: nat32
+        v := VENTANA_ALTA + hueco * PÁGINA
+        e := entrada(directorio_núcleo, v, falso, 0)
+        valor(e) := 0
+        olvidar_página(v)
+    fin
+
+    ; pone a cero el marco f (de la baja, por la identidad; de la alta, por la ventana)
+    público función marco_a_cero(f: nat32)
+        variable b, v: nat32
+        si no es_alto(f) entonces
+            llenar(puntero(f), PÁGINA, 0)
+            devolver
+        fin
+        b := sin_interrupciones()
+        v := a_la_ventana(f, HUECO_CERO)
+        llenar(puntero(v), PÁGINA, 0)
+        fuera_de_la_ventana(HUECO_CERO)
+        reponer(b)
+    fin
+
+    ; copia n octetos (hasta una página) de «origen» (del núcleo) al principio
+    ; del marco f, sea de la baja o de la alta
+    público función copiar_a_marco(f: nat32, origen: puntero a byte, n: nat32)
+        variable b, v: nat32
+        si n > PÁGINA entonces n := PÁGINA fin
+        si no es_alto(f) entonces
+            copiar_memoria(puntero(f), origen, n)
+            devolver
+        fin
+        b := sin_interrupciones()
+        v := a_la_ventana(f, HUECO_COPIA)
+        copiar_memoria(puntero(v), origen, n)
+        fuera_de_la_ventana(HUECO_COPIA)
+        reponer(b)
+    fin
+
+    ; copia n octetos (hasta una página) del principio del marco f a «destino» (del núcleo)
+    público función copiar_de_marco(destino: puntero a byte, f: nat32, n: nat32)
+        variable b, v: nat32
+        si n > PÁGINA entonces n := PÁGINA fin
+        si no es_alto(f) entonces
+            copiar_memoria(destino, puntero(f), n)
+            devolver
+        fin
+        b := sin_interrupciones()
+        v := a_la_ventana(f, HUECO_COPIA)
+        copiar_memoria(destino, puntero(v), n)
+        fuera_de_la_ventana(HUECO_COPIA)
+        reponer(b)
+    fin
+
+    ; un marco para una página de un programa, a cero (0: no hay, o tocaría
+    ; el suelo). (MEMORIA ALTA) Primero de la alta, que solo sirve para esto;
+    ; si no queda, de la baja (sin bajar del suelo del núcleo). El núcleo no
+    ; lo puede tocar por su dirección física: por la dirección del programa
+    ; (con su directorio puesto) o con copiar_a_marco
     público función marco_de_programa(): nat32
+        variable m: nat32
+        m := reservar_alto()
+        si m <> 0 entonces
+            marco_a_cero(m)
+            devolver m
+        fin
         si marcos_libres() <= suelo_programas() entonces devolver 0 fin
         devolver reservar_marco()
     fin

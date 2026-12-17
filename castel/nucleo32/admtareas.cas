@@ -610,7 +610,7 @@ módulo Admtareas
             según nat16(e.clase)
                 caso E_CPU: v1 := cpu_ahora
                 caso E_MEMORIA:
-                    si marcos_totales() > 0 entonces v1 := (marcos_totales() - marcos_libres()) * 100 div marcos_totales() fin
+                    si marcos_totales_todos() > 0 entonces v1 := (marcos_totales_todos() - marcos_libres_todos()) * 100 div marcos_totales_todos() fin
                 caso E_DISCO:
                     sube(valor(e), leídos[e.dato], escritos[e.dato], d1, d2)
                     b := discos[e.dato].bloque
@@ -812,7 +812,7 @@ módulo Admtareas
         caja(0, yy, an, 1, BORDE)
         d[0] := cpu_ahora
         d[1] := 0
-        si marcos_totales() > 0 entonces d[1] := (marcos_totales() - marcos_libres()) * 100 div marcos_totales() fin
+        si marcos_totales_todos() > 0 entonces d[1] := (marcos_totales_todos() - marcos_libres_todos()) * 100 div marcos_totales_todos() fin
         d[2] := cuántas_tareas()
         formatear(renglón, 120, "Procesador: %u %%   Memoria: %u %%   Tareas: %u", d)
         escribe(12, yy + 6, renglón, TINTA)
@@ -1027,9 +1027,9 @@ módulo Admtareas
                     formatear(dirección(t[longitud(t)]), 24, ", %u MHz", d)
                 fin
             caso E_MEMORIA:
-                pon_tamaño(t, (marcos_totales() - marcos_libres()) * 4)
+                pon_tamaño(t, (marcos_totales_todos() - marcos_libres_todos()) * 4)
                 concatenar(t, " de ")
-                pon_tamaño(t, marcos_totales() * 4)
+                pon_tamaño(t, marcos_totales_todos() * 4)
             caso E_DISCO:
                 copiar(t, "L ")
                 pon_ritmo(t, último(i, 1), falso)
@@ -1264,18 +1264,22 @@ módulo Admtareas
                 leyenda(x0, dato_y, 1, v)
                 dato_y := dato_y + 22
                 v[0] := 0
-                pon_tamaño(v, (marcos_totales() - marcos_libres()) * 4)
+                pon_tamaño(v, (marcos_totales_todos() - marcos_libres_todos()) * 4)
                 fila_dato("En uso:", v)
                 v[0] := 0
-                pon_tamaño(v, marcos_libres() * 4)
+                pon_tamaño(v, marcos_libres_todos() * 4)
                 fila_dato("Libre:", v)
                 v[0] := 0
-                pon_tamaño(v, marcos_totales() * 4)
+                pon_tamaño(v, marcos_totales_todos() * 4)
                 fila_dato("La que usa Hispa-Pentium:", v)
                 si mem_smbios > 0 entonces
                     v[0] := 0
                     pon_tamaño(v, mem_smbios * 1024)
-                    si mem_smbios * 256 > marcos_totales() + 32768 entonces concatenar(v, " (se usa hasta 1 GB)") fin
+                    si mem_smbios * 256 > marcos_totales_todos() + 32768 entonces      ; (MEMORIA ALTA) en 32 bits, sin PAE: la de debajo de los 4 GB
+                        concatenar(v, " (se usan ")
+                        pon_tamaño(v, marcos_totales_todos() * 4)
+                        concatenar(v, ")")
+                    fin
                     fila_dato("En el equipo:", v)
                     k := 0
                     mientras k < n_módulos y dato_y + 18 < al - 52 hacer

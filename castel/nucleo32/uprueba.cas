@@ -21,7 +21,10 @@
 ;  vez la 226,5; con «modcarrera N», dos hilos leen y cierran a la vez un
 ;  módulo de M:; con «lee4093», una 8 de 4093 octetos (la de las pruebas
 ;  dirigidas «pruebaprotegida» y «pruebaagotada»); con «come», pide memoria
-;  hasta que no le dan más.
+;  hasta que no le dan más. (MEMORIA ALTA, 0.8.31) Con «llena N [M [K]]», pide
+;  N MB, los llena con un patrón suyo (la dirección y su número de tarea),
+;  los relee, lanza otro PRUEBA.BIN «llena M K» (si M) y lo espera, y los
+;  vuelve a releer: que dos programas a la vez no compartan ni un marco.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UPrueba
@@ -557,6 +560,61 @@ módulo UPrueba
         imprimir("come: me han dado %u páginas; quedan %u marcos libres de %u\n", d)
     fin
 
+    ; (MEMORIA ALTA) «llena N [M [K]]»: lo de arriba
+    función llena_mira(p: puntero a nat32, palabras: nat32, clave: nat32): nat32
+        variable i, malas: nat32
+        malas := 0
+        i := 0
+        mientras i < palabras hacer
+            si p[i] <> (nat32(dirección(p[i])) xob clave) entonces malas := malas + 1 fin
+            i := i + 1
+        fin
+        devolver malas
+    fin
+
+    función llena(mb: nat32, hijo: nat32, nieto: nat32)
+        variable p, q: puntero a nat32
+        variable i, palabras, clave, dados, malas, t, r: nat32
+        variable sig: arreglo [40] de byte
+        clave := mi_tarea() * 0x9E3779B9 + 0x5A5A1234
+        p := nulo
+        dados := 0
+        mientras dados < mb hacer
+            q := puntero(más_memoria(1024 * 1024))
+            si nat32(q) = 0 entonces romper fin
+            si p = nulo entonces p := q fin
+            dados := dados + 1
+        fin
+        palabras := dados * 262144
+        i := 0
+        mientras i < palabras hacer
+            p[i] := nat32(dirección(p[i])) xob clave
+            i := i + 1
+        fin
+        malas := llena_mira(p, palabras, clave)
+        d[0] := dados
+        d[1] := mb
+        d[2] := dato(DATO_MIS_ALTAS)
+        d[3] := malas
+        imprimir("llena: %u MB de %u escritos (%u páginas en la memoria alta); releídos: %u palabras mal\n", d)
+        si hijo > 0 entonces
+            d[0] := hijo
+            d[1] := nieto
+            formatear(dirección(sig[0]), 40, "llena %u %u", d)
+            t := lanzar("PRUEBA.BIN", dirección(sig[0]))
+            si t >= PRIMER_ERROR entonces
+                escribir("llena: no puedo lanzar el otro\n")
+            sino
+                r := esperar(t)
+            fin
+        fin
+        d[0] := dados
+        d[1] := llena_mira(p, palabras, clave)
+        d[2] := dato(DATO_MARCOS_LIBRES)
+        d[3] := dato(DATO_MARCOS)
+        imprimir("llena: al acabar, mis %u MB otra vez: %u palabras mal; marcos libres: %u de %u\n", d)
+    fin
+
     ; -------------------------------------------------------------------------
     ;  (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M6) el x87 de una tarea nueva
     ; -------------------------------------------------------------------------
@@ -877,6 +935,12 @@ módulo UPrueba
         fin
         si iguales(modo, "come") entonces
             come()
+            devolver 0
+        fin
+        si iguales(modo, "llena") entonces
+            línea[0] := 0
+            palabra(args, 3, línea, 40)
+            llena(número(dirección(quién[0])), número(dirección(tercera[0])), número(dirección(línea[0])))
             devolver 0
         fin
         ; (0.8.29) K-M6, K-M4 y K-M1

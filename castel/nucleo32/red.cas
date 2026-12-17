@@ -574,8 +574,9 @@ módulo Red
         n := (d + octetos + PÁGINA - 1) div PÁGINA
         si octetos = 0 o n > 64 o n_trozos[z] >= MAX_TROZOS entonces devolver NO_VALE fin
         si zona[z] + n * PÁGINA > ZONA_FINAL entonces devolver SIN_MEMORIA fin
-        ; (solo lo que no es memoria de verdad: los registros de un aparato)
-        si física < límite entonces devolver NO_VALE fin
+        ; (solo lo que no es memoria de verdad: los registros de un aparato;
+        ; (MEMORIA ALTA) tampoco la alta, que es de los programas)
+        si física < límite_ram entonces devolver NO_VALE fin
         para i desde 0 hasta n - 1 hacer
             si no mapear(actual.cr3, zona[z] + i * PÁGINA, (física yb 0xFFFFF000) + i * PÁGINA, ESCRIBIR ob USUARIO ob 0x18) entonces devolver SIN_MEMORIA fin   ; (0x18: sin caché)
         fin

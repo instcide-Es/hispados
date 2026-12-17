@@ -91,6 +91,13 @@ módulo Ata
     variable bm: nat32                          ; sus puertos (0: sin DMA)
     variable prd: nat32                         ; la tabla de trozos (una página)
     variable dma_datos: nat32                   ; 16 páginas seguidas
+
+    ; (MEMORIA ALTA, para las pruebas) dónde están la tabla de trozos y los
+    ; búferes del DMA del IDE (0 si aún no se han pedido): en la memoria baja
+    público función búferes_dma_ata(ref tabla: nat32, ref datos: nat32)
+        tabla := prd
+        datos := dma_datos
+    fin
     variable dma_disco: arreglo [DISCOS] de bool
     variable modo_udma, modo_mdma: arreglo [DISCOS] de nat32    ; (0.8.29) los bits del modo elegido (IDENTIFY 88 y 63)
     público variable dma_negado: nat32          ; (0.8.29) los discos que saben DMA pero van en PIO (sin modo elegido)

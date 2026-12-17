@@ -277,6 +277,15 @@ módulo Cpu
         fin
     fin
 
+    ; (MEMORIA ALTA) que el procesador olvide lo que sabía de la página de la
+    ; dirección v (invlpg; del 486 en adelante), sin vaciar la TLB entera
+    público función olvidar_página(v: nat32)
+        ensamblador
+            mov eax, {v}
+            db 0x0F, 0x01, 0x38                 ; invlpg [eax]
+        fin
+    fin
+
     ; enciende la paginación (CR0.PG) con ese directorio. (LETRAS-ANILLO3) Y
     ; CR0.WP: en las páginas de solo lectura de un programa (las letras de la
     ; llamada 264, que son de todos) tampoco escribe el núcleo por él; las
