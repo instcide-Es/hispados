@@ -128,6 +128,12 @@ incompletos. Ahora sí:
 - Una imagen PNG pequeña que al descomprimirse crece muchísimo todavía puede
   pedir mucha memoria al abrirla.
 
+**Los paquetes que suben**: **base 0.8.30** (el núcleo: discos dañados,
+cuentas sin signo, el modo administrador para los servicios), **Red 0.8.30**,
+**HTTPS (TLS) 0.8.30**, **Wi-Fi 0.8.30**, **Bluetooth 0.6.2**, **SSH 0.9.6**,
+**Tailscale 0.8.13**, **Mi equipo 0.9.19**, **Programas de Windows (win32)
+1.9.3** e **Hispa-PDF 1.0.8**. Los demás, como en la 0.8.29.
+
 ## 0.8.29 (de pruebas y de seguridad)
 
 Una versión de arreglos: lo que encontraron las revisiones del 14 y el 15/12
