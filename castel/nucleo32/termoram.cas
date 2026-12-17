@@ -53,7 +53,7 @@
 ; =============================================================================
 módulo Termoram
 
-    importar Cpu, Tareas, Paginas, Marcos, Mem32, Multiboot, Formato, Termo
+    importar Cpu, Tareas, Paginas, Marcos, Mem32, Multiboot, Formato, Termo, Monton     ; (MEM-4) Monton: la copia del SMBIOS
 
     constante NO_VALE = 0xFFFFFFF9              ; (el de usuario.cas)
     público constante VENTANA = 0x80000000      ; donde se ve la memoria alta (en el espacio del Termómetro)
@@ -371,6 +371,33 @@ módulo Termoram
         si no sm_buscado entonces
             busca_smbios()
             sm_buscado := cierto
+        fin
+        soltar(sm_cerrojo)
+    fin
+
+    ; (MEMORIA ALTA, MEM-4 de Claude 1) al arrancar, antes del primer
+    ; programa: el SMBIOS se busca y se COPIA al montón del núcleo (la tabla
+    ; y el punto de entrada). Un UEFI puede dejarlo en memoria que el mapa da
+    ; por libre: buscado tarde (la primera vez que se pedía), esa memoria ya
+    ; podía ser de un programa (ahora, la alta) y se leía lo que él escribió
+    público función prepara_smbios()
+        variable c: puntero a byte
+        asegura_smbios()
+        tomar(sm_cerrojo)
+        si sm_tabla <> 0 y sm_largo > 0 entonces
+            c := reservar(sm_largo)
+            si c <> nulo entonces
+                copiar_memoria(c, puntero(sm_tabla), sm_largo)
+                sm_tabla := nat32(c)
+            fin
+        fin
+        si sm_ep <> 0 entonces
+            c := reservar(32)
+            si c <> nulo entonces
+                llenar(c, 32, 0)
+                copiar_memoria(c, puntero(sm_ep), sm_ep_largo)
+                sm_ep := nat32(c)
+            fin
         fin
         soltar(sm_cerrojo)
     fin

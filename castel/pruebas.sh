@@ -663,6 +663,7 @@
 #                                 (azar32.py): lo que calculan frente a lo
 #                                 que tiene que dar. Unos 10 s más cada uno.
 #   VER=1 ./pruebas.sh            deja lo que sale en /tmp/castel-pruebas
+#   MEMORIA=3072 ./pruebas.sh     (MEM-1) todas las máquinas de QEMU con 3072 MB (la memoria alta en todas las partes)
 #   CAPTURAS_A=carpeta ./pruebas.sh   deja ahí las capturas del escritorio (PPM)
 set -u
 AQUI=$(dirname "$(readlink -f "$0")")
@@ -678,6 +679,36 @@ QPID=
 acaba() { [ -n "$QPID" ] && kill $QPID 2>/dev/null; [ -n "${VER:-}" ] && { rm -rf /tmp/castel-pruebas; cp -r $T /tmp/castel-pruebas; }; [ -n "${VER_A:-}" ] && { mkdir -p "$VER_A"; rm -rf "$VER_A/${SOLO_DE_VER:-todo}"; cp -r $T "$VER_A/${SOLO_DE_VER:-todo}"; }; rm -rf $T; }
 SOLO_DE_VER=${SOLO:-todo}
 trap acaba EXIT
+# (MEMORIA ALTA, 0.8.31; MEM-1 de Claude 1) MEMORIA=MB ./pruebas.sh: TODAS las
+# máquinas de QEMU de la batería con esa memoria (p. ej. 3072, para que la
+# memoria alta se use en todas las partes, no solo en la 85). probar.sh
+# arranca con 32 MB y las partes con 64-512: un envoltorio de
+# qemu-system-i386 y qemu-system-x86_64, delante en el PATH, cambia su «-m»
+# (o lo pone). La parte 85 (la memoria) usa los QEMU de verdad: prueba sus
+# tamaños. Sin MEMORIA, nada cambia
+PATH_SIN_MEMORIA=$PATH
+if [ -n "${MEMORIA:-}" ]; then
+  export MEMORIA_TODAS=$MEMORIA
+  unset MEMORIA
+  mkdir -p $T/qemu-memoria
+  for q in qemu-system-i386 qemu-system-x86_64; do
+    r=$(command -v $q) || continue
+    cat > $T/qemu-memoria/$q <<QEMU
+#!/bin/bash
+# (MEM-1) el QEMU de verdad ($r) con -m \$MEMORIA_TODAS
+a=(); hay=0; sig=0
+for x in "\$@"; do
+  if [ \$sig = 1 ]; then a+=("\$MEMORIA_TODAS"); sig=0; continue; fi
+  if [ "\$x" = -m ]; then a+=(-m); sig=1; hay=1; else a+=("\$x"); fi
+done
+[ \$hay = 1 ] || a+=(-m "\$MEMORIA_TODAS")
+exec $r "\${a[@]}"
+QEMU
+    chmod +x $T/qemu-memoria/$q
+  done
+  export PATH=$T/qemu-memoria:$PATH
+  echo "(MEM-1) todas las máquinas de QEMU con $MEMORIA_TODAS MB"
+fi
 # (0.8.18) el núcleo de las sesiones de probar.sh, compilado una sola vez en
 # toda la batería (probar.sh, CACHE_NUCLEO): la parte 8 lo compilaba unas 60 veces
 export CACHE_NUCLEO=$T/nucleo-hecho

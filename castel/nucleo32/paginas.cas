@@ -450,8 +450,13 @@ módulo Paginas
     ; ¿se le pueden dar n páginas más al programa del directorio dir (0: uno
     ; que aún no tiene ninguna, el que se carga)?
     público función cabe_en_programa(dir: nat32, n: nat32): bool
-        variable libres, usados: nat32
+        variable libres, usados, tablas: nat32
         si n > libres_para_programas() entonces devolver falso fin
+        ; (MEM-3 de Claude 1) y las tablas de páginas que harán falta (de la
+        ; baja: una por cada 4 MB, y una más por si empieza a medias), sin
+        ; bajar de la mitad del suelo
+        tablas := n div 1024 + 2
+        si marcos_libres() <= suelo_programas() div 2 + tablas entonces devolver falso fin
         si n > tope_programa() entonces devolver falso fin
         ; (solo se cuentan sus páginas si podría pasarse: si todo lo que
         ; está ocupado, con lo que pide, no llega al tope, él tampoco)
@@ -538,6 +543,11 @@ módulo Paginas
     ; (con su directorio puesto) o con copiar_a_marco
     público función marco_de_programa(): nat32
         variable m: nat32
+        ; (MEM-3 de Claude 1) también con la alta: cada página de un programa
+        ; puede pedir una tabla (de la baja; mapear la saca sin mirar): una
+        ; página cada 4 MB se comía la baja con la alta llena de sitio. Ni una
+        ; más si la baja ha bajado de la mitad del suelo
+        si marcos_libres() <= suelo_programas() div 2 entonces devolver 0 fin
         m := reservar_alto()
         si m <> 0 entonces
             marco_a_cero(m)

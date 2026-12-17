@@ -21,11 +21,17 @@
 #   4. que el núcleo sigue sano (el montón: 3000 vueltas, 0 fallos);
 #   5. con «sinmemoriaalta» (y con «termo», el Termómetro), solo 1 GB, como
 #      antes;
-#   6. con 64 MB, arranca como siempre (sin memoria alta).
+#   6. con 64 MB, arranca como siempre (sin memoria alta);
+#   7. (MEM-3) las tablas de páginas de un programa que pone una página cada
+#      4 MB no bajan la memoria baja de la mitad del suelo, aunque haya alta;
+#   8. (MEM-2) GlobalMemoryStatus topado en 0x7FFFFFFF: el arnés de anfitrión
+#      «mem» (nucleo32/win32/anfitrion/mem.c, en la parte win32).
 
 parte_memoria() {
 echo "== (0.8.31) Hispa-Pentium: la memoria de encima de 1 GB (hasta los 4 GB, sin PAE) =="
-local K=$P/memoria S m vista alta llena1 llena2 libres0 libres1 sal
+local K=$P/memoria S m vista alta llena1 llena2 libres0 libres1 sal cache0=${CACHE_NUCLEO:-}
+# (MEM-1) con MEMORIA=… en la batería, aquí los QEMU de verdad: esta parte prueba sus tamaños
+local -x PATH=$PATH_SIN_MEMORIA
 rm -rf $K; mkdir -p $K/cache
 export MTOOLS_SKIP_CHECK=1
 # el núcleo y los programas, una vez (CACHE_NUCLEO de probar.sh)
@@ -36,7 +42,7 @@ $AQUI/nucleo32/disco.sh $K/d.img 16 > $K/disco.txt 2>&1 || { ko "no se puede hac
 for caso in "256 256 80 80" "1024 1024 300 300" "2048 2048 700 700" "3072 3072 1200 1100" "3584 3072 1200 1100" "4096 3072 1200 1100" "8192 3072 1200 1100"; do
   set -- $caso; m=$1; vista=$2; llena1=$3; llena2=$4
   sal=$K/m$m.txt
-  MEMORIA=$m DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" memoria ordenes mem "prueba llena $llena1 $llena2" ":hasta 1500 2 llena: al acabar" mem "type leeme.txt" salir dma memoria monton apagar > $K/m$m.sal 2>&1
+  MEMORIA=$m DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" memoria ordenes mem "prueba llena $llena1 $llena2" ":hasta 1500 2 llena: al acabar" mem "type leeme.txt" "prueba ficha" salir dma memoria monton apagar > $K/m$m.sal 2>&1
   tr -d '\r' < $K/m$m.sal > $sal
   S=$sal
   mira "(-m $m) arranca y ve $vista MB" "^memoria: $vista MB, [0-9]* marcos libres; paginación activa"
@@ -80,6 +86,9 @@ for caso in "256 256 80 80" "1024 1024 300 300" "2048 2048 700 700" "3072 3072 1
      && grep -a -q "Este archivo est" $S; then
     ok "(-m $m) el DMA del IDE en la memoria baja (tabla 0x$t, datos 0x$d) y el disco se lee bien después"
   else ko "(-m $m) dma: $(grep -m2 '^dma:' $S | tr '\n' '|')"; fi
+  # (MEM-4) el SMBIOS, copiado al arrancar: después de llenar la memoria, la ficha del equipo sigue bien
+  if grep -q "^ficha: [1-9][0-9]* octetos$" $S && grep -a -q "=QEMU" $S; then ok "(-m $m) (MEM-4) la ficha del equipo (el SMBIOS copiado al arrancar), bien después de llenar la memoria"
+  else ko "(-m $m) (MEM-4) la ficha: $(grep -a -m2 -A2 '^ficha:' $S | tr '\n' '|')"; fi
   mira "(-m $m) y el núcleo, sano" "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$"
   grep -q "El núcleo se para\|excepción" $S && ko "(-m $m) el núcleo se ha parado: $(grep -m2 'se para\|excepción' $S | tr '\n' '|')"
 done
@@ -92,11 +101,27 @@ for w in sinmemoriaalta termo; do
     ok "(-m 3072, «$w») solo 1 GB, como antes"
   else ko "(-m 3072, «$w»): $(grep -m2 '^memoria' $S | tr '\n' '|')"; fi
 done
+# (MEM-3 de Claude 1) las tablas de páginas respetan el suelo aunque haya alta: con
+# «pruebasuelo» el núcleo deja en la baja la mitad del suelo y 300 marcos; un programa que
+# pone una página cada 4 MB (cada una, una tabla de la baja) se queda sin sitio antes de
+# bajar de la mitad del suelo (antes: se comía la baja con la alta llena de sitio)
+ARRANQUE=pruebasuelo MEMORIA=2048 DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" ordenes "prueba dispersa" salir monton apagar > $K/suelo.sal 2>&1
+tr -d '\r' < $K/suelo.sal > $K/suelo.txt
+S=$K/suelo.txt
+local q su k lb
+q=$(sed -n 's/^pruebasuelo: quedan \([0-9]*\) marcos libres de la memoria baja (suelo \([0-9]*\))$/\1 \2/p' $S | head -1)
+su=${q#* }
+k=$(sed -n 's/^dispersa: \([0-9]*\) páginas, una cada 4 MB; quedan \([0-9]*\) marcos libres de la memoria baja$/\1/p' $S | head -1)
+lb=$(sed -n 's/^dispersa: \([0-9]*\) páginas, una cada 4 MB; quedan \([0-9]*\) marcos libres de la memoria baja$/\2/p' $S | head -1)
+if [ -n "$q" ] && [ -n "$k" ] && [ -n "$lb" ] && [ "$k" -gt 100 ] && [ "$k" -lt 500 ] && [ "$lb" -gt $((su / 2)) ] \
+   && grep -q "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$" $S && ! grep -q "El núcleo se para\|excepción" $S; then
+  ok "(MEM-3) una página cada 4 MB con la baja casi en el suelo: le dan $k, y en la baja quedan $lb marcos (más de la mitad del suelo, $su / 2)"
+else ko "(MEM-3) dispersa: q=${q:-?} k=${k:-?} baja=${lb:-?}: $(grep -m3 '^pruebasuelo\|^dispersa\|se para' $S | tr '\n' '|')"; fi
 # con poca memoria (64 MB), como siempre
 MEMORIA=64 DISCO=$K/d.img $AQUI/nucleo32/probar.sh "" memoria ordenes mem "prueba come" salir monton apagar > $K/m64.sal 2>&1
 tr -d '\r' < $K/m64.sal > $K/m64.txt
 S=$K/m64.txt
 mira "(-m 64) arranca, ve 64 MB y un programa que se come la memoria deja al núcleo su suelo" "^memoria: 64 MB, [0-9]* marcos libres; paginación activa" \
   "^come: me han dado [0-9]* páginas; quedan [0-9]* marcos libres de [0-9]*$" "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos$"
-unset CACHE_NUCLEO
+if [ -n "$cache0" ]; then export CACHE_NUCLEO=$cache0; else unset CACHE_NUCLEO; fi
 }

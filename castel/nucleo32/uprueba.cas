@@ -560,6 +560,37 @@ módulo UPrueba
         imprimir("come: me han dado %u páginas; quedan %u marcos libres de %u\n", d)
     fin
 
+    ; (MEM-3) «dispersa»: una página (la 180) cada 4 MB, de lo suyo para
+    ; arriba hasta la pila: cada una pide una tabla de páginas de la memoria
+    ; baja. Cuántas le dan y lo que queda de la baja
+    función dispersa()
+        variable v, k, r: nat32
+        v := (nat32(más_memoria(0)) + 0x800000) yb 0xFFC00000
+        k := 0
+        mientras v + 4096 <= 0xBFC00000 hacer
+            r := ll(180, v, 4096, 0)
+            si r >= 0xFFFFFFF0 entonces romper fin
+            k := k + 1
+            v := v + 0x400000
+        fin
+        d[0] := k
+        d[1] := dato(DATO_LIBRES_BAJOS)
+        imprimir("dispersa: %u páginas, una cada 4 MB; quedan %u marcos libres de la memoria baja\n", d)
+    fin
+
+    ; (MEM-4) «ficha»: la ficha del equipo (la 226,8: del SMBIOS, que el
+    ; núcleo copia al arrancar), renglón a renglón
+    función ficha()
+        variable r: nat32
+        r := ll(226, 8, nat32(dirección(grande[0])), 4096)
+        si r >= 0xFFFFFFF0 entonces
+            escribir("ficha: no se puede\n")
+        sino
+            grande[4095] := 0
+            escribir("ficha: ", r, " octetos\n", dirección(grande[0]), "\n")
+        fin
+    fin
+
     ; (MEMORIA ALTA) «llena N [M [K]]»: lo de arriba
     función llena_mira(p: puntero a nat32, palabras: nat32, clave: nat32): nat32
         variable i, malas: nat32
@@ -935,6 +966,14 @@ módulo UPrueba
         fin
         si iguales(modo, "come") entonces
             come()
+            devolver 0
+        fin
+        si iguales(modo, "ficha") entonces
+            ficha()
+            devolver 0
+        fin
+        si iguales(modo, "dispersa") entonces
+            dispersa()
             devolver 0
         fin
         si iguales(modo, "llena") entonces

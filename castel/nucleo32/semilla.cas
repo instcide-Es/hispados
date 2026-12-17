@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -2101,6 +2101,7 @@ módulo Semilla
         fin
         prepara_combinada()                     ; (CONSOLAS-RÁPIDAS) la pantalla con escritura combinada (combina.cas)
         prepara_tareas()
+        prepara_smbios()                        ; (MEMORIA ALTA, MEM-4) el SMBIOS, copiado al núcleo antes del primer programa
         prepara_texto_uefi()                    ; (UEFI) sin modo de texto: la consola, en la pantalla del firmware
         prepara_consola()
         prepara_usuario()
@@ -2117,6 +2118,13 @@ módulo Semilla
         ; (MEMORIA ALTA) la de encima de la identidad, si la hay
         si marcos_totales_altos() > 0 entonces
             imprimir3("memoria alta: de 0x%08X a 0x%08X, %u marcos libres (para los programas)\n", límite, límite_ram - 1, marcos_libres_altos())
+        fin
+        ; (MEM-3, para las pruebas) «pruebasuelo»: el núcleo se queda la memoria
+        ; baja hasta dejar la mitad del suelo y 300 marcos más (y no la
+        ; suelta): las tablas de páginas de los programas no pueden pasar de ahí
+        si palabra_del_cargador("pruebasuelo") <> nulo entonces
+            mientras marcos_libres() > suelo_programas() div 2 + 300 y reservar_marco() <> 0 hacer fin
+            imprimir2("pruebasuelo: quedan %u marcos libres de la memoria baja (suelo %u)\n", marcos_libres(), suelo_programas())
         fin
         busca_discos()
         pinta_ahora()                           ; (UEFI)
