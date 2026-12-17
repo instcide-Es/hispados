@@ -60,6 +60,8 @@ módulo Arrseguro
     público variable aviso: arreglo [LARGO] de byte     ; lo desactivado en este arranque (el aviso del escritorio)
     público variable hay_aviso: bool
     público variable escrituras: nat32          ; las veces que se ha escrito el estado en este arranque (las pruebas)
+    variable limpio: bool                       ; el anterior llegó al escritorio (o no hay estado) y nada ha cambiado
+    variable reactivado_todo, fallo_antes: bool
     variable texto: arreglo [CABE] de byte
     variable línea: arreglo [96] de byte
     variable ruta_est: arreglo [24] de byte
@@ -251,6 +253,7 @@ módulo Arrseguro
         fin
         pon_rutas()
         antes := lee()
+        fallo_antes := cargando[0] <> 0
         se_guarda := unidades[del_sistema].clase = U_FAT y escribible(del_sistema)
         si no se_guarda entonces
             dd[0] := nat32(unidades[del_sistema].letra)
@@ -258,6 +261,7 @@ módulo Arrseguro
         fin
         si palabra_del_cargador("reactivartodo") <> nulo y n_des > 0 entonces
             n_des := 0
+            reactivado_todo := cierto
             apunta0("arranque seguro: «reactivartodo»: se vuelve a activar todo lo desactivado\n")
         fin
         si cargando[0] <> 0 entonces
@@ -288,6 +292,7 @@ módulo Arrseguro
             veces := 0
             apunta0("arranque seguro: el arranque anterior llegó al escritorio\n")
         fin
+        limpio := no fallo_antes y no reactivado_todo
         si n_des > 0 entonces
             texto[0] := 0
             lista(texto, CABE)
@@ -401,7 +406,11 @@ módulo Arrseguro
             cargando[0] := 0
             sospechoso[0] := 0
             veces := 0
-            si guarda() entonces
+            ; (un arranque sin nada que apuntar, tras uno que llegó: no se
+            ; escribe; un disco que no pone en marcha ninguno no cambia)
+            si escrituras = 0 y limpio entonces
+                apunta0("arranque seguro: escritorio OK (sin cambios: no se escribe nada)\n")
+            sino si guarda() entonces
                 dd[0] := nat32(dirección(ruta_est[0]))
                 dd[1] := escrituras
                 apunta("arranque seguro: escritorio OK (en %s; %u veces escrito en este arranque)\n", dd)

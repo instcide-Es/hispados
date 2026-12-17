@@ -16844,7 +16844,7 @@ disco). Si se va la corriente a medias queda uno de los dos entero: se lee
 ignora y se arranca como siempre. Un arranque normal escribe el estado **dos
 veces** (el `empezando` del servicio que se carga y el `escritorio OK`); el
 `empezando` solo se escribe cuando el programa del servicio está en el disco
-(se mira en `carga_de_con`, ya abierto).
+(se mira en `carga_de_con`, ya abierto). Si no se pone en marcha ninguno y el anterior llegó al escritorio, no se escribe nada (el disco no cambia).
 
 **Con el disco de solo lectura** (el CD, una memoria protegida, los módulos
 del cargador o sin «escritura») no se lleva la cuenta: **sin efecto**, y se
