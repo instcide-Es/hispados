@@ -12,10 +12,14 @@ set -u
 AQUI=$(cd "$(dirname "$0")" && pwd)
 T=${1:-$(mktemp -d /tmp/grabar-XXXXXX)}
 mkdir -p "$T"; T=$(cd "$T" && pwd)
-# [0.17] sin ser root (el PC de la batería), GRABAD acaba siendo «nadie»
-# (65534) y no entra en una casa de 750: se trabaja en /tmp
-if [ "$(id -u)" != 0 ] && ! sudo -n -u nobody test -x "$T" 2> /dev/null; then
-  T=$(mktemp -d /tmp/grabar-XXXXXX); echo "(se trabaja en $T: «nadie» no entra en la carpeta que se ha dado)"
+# [0.17] lo del servicio (unshare -n, y GRABAD que deja de ser administrador)
+# pide ser root. Sin serlo, solo con sudo si se pide (PRUEBAS_SUDO=1), y
+# solo si «nadie» (65534) entra en la carpeta dada; si no, eso no se mira
+SERVICIO=1; POR_QUE=""
+if [ "$(id -u)" != 0 ]; then
+  if [ "${PRUEBAS_SUDO:-0}" != 1 ]; then SERVICIO=0; POR_QUE="sin ser root (con PRUEBAS_SUDO=1, con sudo)"
+  elif ! sudo -n true 2> /dev/null; then SERVICIO=0; POR_QUE="PRUEBAS_SUDO=1, pero sudo pide contraseña"
+  elif ! sudo -n -u nobody test -x "$T" 2> /dev/null; then SERVICIO=0; POR_QUE="«nadie» no entra en $T (con PRUEBAS_SUDO=1, dé una carpeta en la que entre, como /tmp/...)"; fi
 fi
 chmod 777 "$T"         # (GRABAD deja de ser administrador: sus cuentas las escribe como «nadie»)
 BIEN=0; MAL=0
@@ -36,17 +40,20 @@ timeout 600 "$T/MGRABAR" "$T/isos" > "$T/mgrabar.txt" 2>&1
 grep -E '^  MAL' "$T/mgrabar.txt"
 L=$(tail -1 "$T/mgrabar.txt")
 mira "MGRABAR ($L)" '[[ "$L" == *", 0 mal" ]]'
+if [ $SERVICIO = 0 ]; then
+  echo "  (el servicio GRABAD, la orden GRABAR y la ventana no se miran: $POR_QUE)"
+  echo "pruebas_grabar: $BIEN bien, $MAL mal (en $T)"
+  [ "$MAL" = 0 ]; exit
+fi
 
-# (unshare -n y que GRABAD deje de ser administrador piden ser root: [0.17]
-# sin serlo, con «sudo -n» si se puede, como en el PC de la batería; sudo
-# quita el entorno, así que lo de la grabadora de mentira, GRABAR_*, va con env)
+# (sin ser root, con PRUEBAS_SUDO=1: sudo quita el entorno, así que lo de la
+# grabadora de mentira, GRABAR_*, va con env)
 uns() {
   if [ "$(id -u)" = 0 ]; then unshare -n -- "$@"; return; fi
   local e
   mapfile -t e < <(env | grep -E '^GRABAR_')
   sudo -n env "${e[@]}" unshare -n -- "$@"
 }
-[ "$(id -u)" = 0 ] || sudo -n true 2> /dev/null || echo "pruebas_grabar: sin ser root ni sudo, unshare -n no se puede: lo del servicio va a salir MAL"
 # una vuelta: el servicio con lo de entorno y la orden GRABAR con sus argumentos
 # (dentro de un espacio de red propio); deja la salida en $T/$N.txt, las cuentas en $T/$N.cuentas
 vuelta() {

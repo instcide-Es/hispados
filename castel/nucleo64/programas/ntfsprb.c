@@ -429,7 +429,16 @@ static void órdenes(const char *m, const char *archivo)
 /* ---- copia: N archivos de 64 KB (el corte de luz) ---- */
 static void copia(const char *m, i64 total)
 {
-	i64 k, i, fd;
+	i64 k, i, fd, testigo;
+	/* [0.17, revisión de Claude 1] un archivo abierto a propósito (fuera de
+	 * \Copia\, y sin cerrar nunca): así el volumen está sucio todo el rato y
+	 * el corte siempre prueba lo que quiere (sin él, si el corte caía entre
+	 * dos archivos, el volumen ya estaba limpio) */
+	junta(ruta, m, "testigo del corte.txt");
+	testigo = abre(ruta, O_CREAT | O_WRONLY | O_TRUNC);
+	if (testigo < 0) { pon("NTFSPRB: no se crea el testigo del corte\n"); fallos++; return; }
+	sis(S_WRITE, testigo, "abierto\n", 8);
+	pon("NTFSPRB: el testigo, abierto\n");
 	junta(base, m, "Copia");
 	sis(S_MKDIR, base, 0755, 0);
 	for (k = 0; k < total; k++) {
