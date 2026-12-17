@@ -1486,6 +1486,32 @@ módulo Red64
             si no copia_a(p, arg, nat64(dirección(k[0])), 40) entonces devolver EFAULT fin
             devolver 0
         fin
+        ; [h64-prueba-wifi] las dos de SIOCDEVPRIVATE, por el nombre de la interfaz:
+        ; 0x89F0, renovar ya su concesión de DHCP (lo que se hace solo a la mitad
+        ; de la concesión: no cambia nada, la puede pedir cualquiera); 0x89F1,
+        ; cómo va su DHCP: 6 de 32 bits detrás del nombre (el estado: 0 nada, 1
+        ; descubriendo, 2 pidiendo, 3 con IP, 4 renovando; la concesión en s;
+        ; los s desde la última IP dada; las veces que se ha dado; la puerta y el
+        ; servidor de DHCP, como números de la máquina)
+        si orden = 0x89F0 o orden = 0x89F1 entonces
+            si no copia_de(p, nat64(dirección(k[0])), arg, 40) entonces devolver EFAULT fin
+            k[15] := 0
+            i := ifz_de_nombre(nat64(dirección(k[0])))
+            si i = 0xFFFFFFFF o i = 0 entonces devolver -19 fin            ; ENODEV (y «lo», sin DHCP)
+            si orden = 0x89F0 entonces devolver dhcp_renueva_ya(i) fin
+            f := ifz(i)
+            ceros_k(nat64(dirección(k[16])), 24)
+            pon_m32(nat64(dirección(k[16])), f.dhcp_estado)
+            pon_m32(nat64(dirección(k[20])), nat32(f.dhcp_concesión yb 0xFFFFFFFF))
+            si f.dhcp_dada <> 0 y ahora_ns() > f.dhcp_dada entonces
+                pon_m32(nat64(dirección(k[24])), nat32((ahora_ns() - f.dhcp_dada) div 1000000000))
+            fin
+            pon_m32(nat64(dirección(k[28])), nat32(f.dhcp_veces yb 0xFFFFFFFF))
+            pon_m32(nat64(dirección(k[32])), f.puerta)
+            pon_m32(nat64(dirección(k[36])), f.dhcp_servidor)
+            si no copia_a(p, arg, nat64(dirección(k[0])), 40) entonces devolver EFAULT fin
+            devolver 0
+        fin
         si orden >= 0x8900 y orden <= 0x89FF entonces devolver EPERM fin     ; (los SIOCS*: cambiar no se deja)
         devolver ENOTTY
     fin

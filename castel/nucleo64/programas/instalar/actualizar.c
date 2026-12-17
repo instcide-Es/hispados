@@ -34,7 +34,13 @@
  *   ACTUALIZAR lista                     (el catálogo: lo que hay y lo instalado)
  *   ACTUALIZAR instala NOMBRE | quita NOMBRE
  *   ACTUALIZAR estado                    (la copia en marcha, la otra, el grubenv)
+ *   ACTUALIZAR mirar [--desde URL]       ([h64-prueba-wifi] solo mirar: baja el
+ *                                        catálogo, comprueba su firma y dice lo que
+ *                                        hay; no escribe nada, no hace falta el
+ *                                        sistema instalado ni ser administrador:
+ *                                        lo usa PRUEBAWIFI desde la memoria USB)
  */
+#include <sys/utsname.h>
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -75,7 +81,7 @@ static char base[400], ranura[4], otra[4], cacert[300];
 static char sis_ver[24], sis_arch[64], sis_sha[65];
 static uint64_t sis_tam, serie;
 static paquete paq[MAX_PAQ];
-static int n_paq, con_si;
+static int n_paq, con_si, solo_mirar;
 
 /* ---- texto ---- */
 static int isdigit_(int c) { return c >= '0' && c <= '9'; }
@@ -492,7 +498,7 @@ static int lee_catalogo(void)
 			ui_dice("MAL: la serie del catálogo baja (%llu < %llu)", (unsigned long long)serie, (unsigned long long)vista);
 			return -1;
 		}
-		if (serie > vista) {
+		if (serie > vista && !solo_mirar) {
 			char t[32];
 
 			snprintf(t, sizeof t, "%llu\n", (unsigned long long)serie);
@@ -858,6 +864,39 @@ static int argumento(const char *a, const char *nombre, char *d, int cabe)
 	return 1;
 }
 
+/* [h64-prueba-wifi] ACTUALIZAR mirar: el catálogo de verdad (o el de --desde),
+ * con su firma comprobada, y lo que habría; sin escribir nada. 0 si el
+ * catálogo se ha bajado y su firma es buena; 1 si no */
+static int mirar(const char *args)
+{
+	struct utsname u;
+	int k;
+
+	if (!argumento(args, "--desde", base, sizeof base))
+		snprintf(base, sizeof base, "%s", URL_FAMILIA);
+	if (base[0] && base[strlen(base) - 1] != '/')
+		strncat(base, "/", sizeof base - strlen(base) - 1);
+	ui_dice("solo mirar: el catálogo de %s (no se escribe nada)", base);
+	curl_global_init(CURL_GLOBAL_DEFAULT);
+	if (lee_catalogo()) {
+		ui_dice("MAL: no se ha podido usar el catálogo");
+		ui_fin();
+		return 1;
+	}
+	if (uname(&u))
+		snprintf(u.release, sizeof u.release, "?");
+	ui_texto("El catálogo (firma buena, serie %llu) ofrece el sistema %s (%s, %llu octetos); este es el %s.",
+		 (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", sis_arch[0] ? sis_arch : "-",
+		 (unsigned long long)sis_tam, u.release);
+	ui_dice("mirar: el catálogo ofrece el sistema %s; en marcha, %s%s", sis_ver[0] ? sis_ver : "(ninguno)", u.release,
+		sis_ver[0] && strcmp(sis_ver, u.release) ? " (son distintos)" : " (el mismo)");
+	for (k = 0; k < n_paq; k++)
+		ui_dice("mirar: paquete %s %s (%llu octetos)", paq[k].nombre, paq[k].version, (unsigned long long)paq[k].tam);
+	ui_dice("mirar: bien (%d paquetes)", n_paq);
+	ui_fin();
+	return 0;
+}
+
 int ofi_principal(const char *args)
 {
 	char t[600], sistema[64], probando[8], vuelta[8], orden[32] = "", nombre[32] = "";
@@ -865,11 +904,6 @@ int ofi_principal(const char *args)
 
 	if (!args)
 		args = "";
-	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 y /sistema): con ADMIN */
-	if (geteuid() != 0) {
-		printf("ACTUALIZAR: hace falta ser administrador: «ADMIN ACTUALIZAR%s%s» (o, en el escritorio, «Actualizar…» del menú Inicio)\n", args[0] ? " " : "", args);
-		return 1;
-	}
 	con_si = strstr(args, "--si") != NULL;
 	argumento(args, "--cacert", cacert, sizeof cacert);
 	{
@@ -886,6 +920,13 @@ int ofi_principal(const char *args)
 				snprintf(nombre, sizeof nombre, "%s", p);
 		}
 	}
+	/* [h64-prueba-wifi] «mirar»: solo leer (sin /sistema ni escribir nada) */
+	solo_mirar = !strcmp(orden, "mirar");
+	/* [etapa 13] con cuentas, solo uid 0 (la llamada 600 y /sistema): con ADMIN */
+	if (geteuid() != 0 && !solo_mirar) {
+		printf("ACTUALIZAR: hace falta ser administrador: «ADMIN ACTUALIZAR%s%s» (o, en el escritorio, «Actualizar…» del menú Inicio)\n", args[0] ? " " : "", args);
+		return 1;
+	}
 #ifdef CLAVE_PRUEBA
 	de_hex(CLAVE_PRUEBA, clave, 32);
 	nombre_clave = "la de PRUEBA (no la de la familia)";
@@ -894,6 +935,8 @@ int ofi_principal(const char *args)
 #endif
 	ui_inicia("ACTUALIZAR", "Actualizar Hispa-64", ventana);
 	ui_pantalla("Actualizar Hispa-64");
+	if (solo_mirar)
+		return mirar(args);
 	if (estado_de("sistema", sistema, sizeof sistema) || !strcmp(sistema, "-")) {
 		ui_aviso("Hispa-64 no está instalado en este equipo (o no se ha arrancado de él): ACTUALIZAR es para el sistema instalado (INSTALAR lo instala).");
 		ui_dice("sin sistema instalado: nada que hacer");
