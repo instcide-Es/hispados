@@ -344,6 +344,12 @@ static int vale_orden(const char *o)
 	return 1;
 }
 
+/* [arranque seguro] «Volver a activarlo» del aviso del driver desactivado:
+ * no se lanza nada (no es una orden de la lista): VENTANAS se lo pide al
+ * núcleo (la llamada 680, op 1; VENTANAS es uid 0) */
+#define ORDEN_REACTIVA "/ARRANQUE=reactivar="
+static int (*reactiva_)(const char *);
+
 /* [h64-aviso-actualizar] la orden de las actualizaciones: solo si la manda el
  * sistema (uid 0: el vigía de ACTUALIZAR), y no se lanza tal cual: es
  * «Actualizar…» del menú Inicio (ADMIN, con cuentas) */
@@ -353,6 +359,15 @@ static void lanza_orden(const aviso *a, const char *o)
 {
 	if (!o[0])
 		return;
+	if (!strncmp(o, ORDEN_REACTIVA, strlen(ORDEN_REACTIVA))) {
+		if (a->uid != 0 || !reactiva_)
+			di("aviso «%s»: «%s» no se lanza (solo desde el aviso del arranque seguro)", a->titulo, o);
+		else if (reactiva_(o + strlen(ORDEN_REACTIVA)) >= 0)
+			di("aviso «%s»: %s, activado otra vez (en el próximo arranque)", a->titulo, o + strlen(ORDEN_REACTIVA));
+		else
+			di("aviso «%s»: %s no se ha podido activar otra vez", a->titulo, o + strlen(ORDEN_REACTIVA));
+		return;
+	}
 	if (!strcmp(o, ORDEN_ACTUALIZAR)) {
 		if (a->uid != 0)
 			di("aviso «%s»: «%s» no se lanza (solo desde un aviso del sistema)", a->titulo, o);
@@ -533,6 +548,36 @@ static void llega(aviso *ap)
 		suena_("AVISO.WAV");
 	dana_globos();
 	dana_campana();
+}
+
+/* [arranque seguro] el aviso del driver desactivado (lo hace VENTANAS al
+ * empezar, con lo que dice el núcleo): fijo, del sistema; con la pantalla
+ * de entrada, espera a que entre alguien */
+void avisos_arranque(const char *driver, const char *que_es, int (*reactiva)(const char *))
+{
+	aviso a;
+
+	reactiva_ = reactiva;
+	memset(&a, 0, sizeof a);
+	a.uid = 0;
+	a.icono = AV_AVISO;
+	copia(a.programa, "Arranque seguro", sizeof a.programa);
+	snprintf(a.titulo, sizeof a.titulo, "%s (%s) se ha desactivado", driver, que_es);
+	snprintf(a.texto, sizeof a.texto, "El equipo no llegó a arrancar dos veces seguidas mientras se cargaba. Si ya está arreglado, vuelva a activarlo (o en la consola: ADMIN ARRANQUE REACTIVAR %s).", driver);
+	copia(a.boton[0], "Volver a activarlo", sizeof a.boton[0]);
+	copia(a.boton[1], "Aceptar", sizeof a.boton[1]);
+	snprintf(a.orden[0], sizeof a.orden[0], "%s%s", ORDEN_REACTIVA, driver);
+	snprintf(a.clave, sizeof a.clave, "arranque-seguro");
+	a.fijo = 1;
+	a.sesion = 1;
+	a.cuando = time(NULL);
+	if (ses_uid == -2) {
+		if (n_espera < N_ESPERAN)
+			espera_[n_espera++] = a;
+		di("aviso de «%s» (%s): «%s» — espera a que entre alguien", a.programa, avisa_iconos[a.icono], a.titulo);
+		return;
+	}
+	llega(&a);
 }
 
 /* [0.14] entra alguien (uid) o sale (-1): la lista, de cero */

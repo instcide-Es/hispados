@@ -38,7 +38,7 @@
 ; =============================================================================
 módulo Wddm64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64, Acpica64, Excep64, Apic64, Msi64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, Reloj64, Hilos64, Sinc64, Espacios, Procesos, Pci64, Unidad64, Pant64, Disp64, Registro64, Wlan64, Redcom64, Acpica64, Excep64, Apic64, Msi64, Arranque64
 
     constante NADA = 0xFFFFFFFF
     constante EPERM = -1
@@ -899,6 +899,14 @@ módulo Wddm64
         si busca_archivo("WDDMD") < 0 entonces
             escribir("WDDM: no está el servicio WDDMD en la unidad\n")
             devolver falso
+        fin
+        ; [arranque seguro] (Arranque64) WDDMD colgó el equipo dos arranques
+        ; seguidos (o «minimo»): no se lanza y la pantalla sigue siendo la del
+        ; firmware, el mismo modo seguro al que vuelve la W10 (vuelve_firmware)
+        ; cuando el driver falla con el sistema en marcha
+        si no Arranque64.arranque_permite("WDDMD") entonces
+            escribir("WDDM: WDDMD no se lanza (arranque seguro): la pantalla, la del firmware (el modo seguro)\n")
+            devolver tiene_trozo(modo, "apagar")
         fin
         copia_k(nat64(dirección(orden[0])), nat64("WDDMD --servicio"), 17)
         si modo[0] <> 0 entonces

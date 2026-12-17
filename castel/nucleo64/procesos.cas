@@ -3458,6 +3458,12 @@ módulo Procesos
             i := i + 1
         fin
         nombre_[j] := 0
+        ; [arranque seguro] (Arranque64) los servicios que hacen de driver:
+        ; desactivados por un fallo de arranque, no; si no, «empezando», al disco
+        si al_lanzar <> 0 y no llama_bool2(al_lanzar, nat64(dirección(nombre_[0])), 0) entonces
+            motivo := "desactivado por un fallo de arranque (ARRANQUE REACTIVAR)"
+            devolver nulo
+        fin
         buf := 0
         tam := 0
         si con_ruta entonces
@@ -3730,6 +3736,7 @@ módulo Procesos
     público variable al_cierra_archivo: nat64   ; [etapa 10 f] f(id del proceso, Abierto): sus candados de fcntl, fuera (Candados64)
     público variable al_acabar_proc: nat64      ; [etapa 8] f(pid, 0): el proceso cierra todo (al acabar)
     público variable al_acabar_wd: nat64        ; [W10] f(pid, 0): lo mismo, para Wddm64 (si era el servicio de los drivers de gráficos)
+    público variable al_lanzar: nat64           ; [arranque seguro] f(nombre, 0) -> bool, antes de lanzar (Arranque64.al_lanzar_)
     público variable al_acabar_discos: nat64    ; [h64-discos] f(pid, 0): lo mismo, para Partes64 (DISCOS)
     ; [etapa 10 b] el primer descriptor libre desde mínimo_, ya apartado
     ; (F_APARTADO, con fd_cerrojo), o -1: dos hilos que abren a la vez no se

@@ -52,7 +52,7 @@
 ; =============================================================================
 módulo Sistema
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64, Partes64, Usbbt64, Termo64, Usbcam64, Optico64, Wddm64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Excep64, Reloj64, Hilos64, Smp64, Entradas, Espacios, Unidad64, Procesos, Vfs64, Tty64, Futex64, Tubos64, Disp64, Sondeo64, Chacha64, Hora64, Objet64, Redcom64, Red64, Unix64, Candados64, Instala64, Wlan64, Nvidia64, Casa64, Sinc64, Pty64, Partes64, Usbbt64, Termo64, Usbcam64, Optico64, Wddm64, Arranque64     ; [arranque seguro] la 680
 
     constante EPERM = -1
     constante ENOENT = -2
@@ -3133,6 +3133,7 @@ módulo Sistema
             caso 660: r := hispa_wddm(p, a1, a2, a3, a4, a5)           ; [WDDM] hispa_wddm (Wddm64: el servicio WDDMD, enjaulado, y Ajustes; [0.17] la 660: en su rama era la 640, que es de la cámara)
             caso 670:                                                   ; [servidor] las marcas de los servicios (Procesos; [0.17] la 670: en su rama era la 640, que es de la cámara)
                 si a1 = 4 entonces r := carpeta_servicio(p, a2, a3) sino r := hispa_servicio(p, a1, a2, a3) fin
+            caso 680: r := hispa_arranque(p, a1, a2, a3)                ; [arranque seguro] Arranque64: el estado, volver a activar un driver y el aviso del escritorio
             caso 630: r := hispa_nvidia(p, a1, a2, a3, a4, a5)         ; [etapa 14] hispa_nvidia ([0.14] la 630: la 620 a 629 son del Bluetooth) (Nvidia64: el servicio NVIDIAD)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)

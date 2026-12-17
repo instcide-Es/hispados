@@ -236,6 +236,78 @@ módulo Registro64
         devolver r
     fin
 
+    ; [arranque seguro] (Arranque64) dónde va ARRANQUE.EST: la ruta de
+    ; «nombre» al lado de ARRANQUE.TXT (en «d», caben 112), o falso si no hay
+    ; partición de arranque (un FAT con /boot/HISPA64.BIN)
+    público función ruta_junto(nombre: puntero a byte, d: puntero a byte): bool
+        variable m: nat32
+        m := destino()
+        si m = 0xFFFFFFFF entonces devolver falso fin
+        copia_t(d, dirección(montajes[m].ruta[0]), 96)
+        añade_t(d, "/", 112)
+        añade_t(d, nombre, 112)
+        devolver cierto
+    fin
+
+    ; [arranque seguro] lee «nombre» de al lado de ARRANQUE.TXT: los octetos
+    ; leídos (como mucho «cabe»), o < 0 (-2: no está; -19: no hay partición)
+    público función lee_junto(nombre: puntero a byte, d: nat64, cabe: nat64): ent64
+        variable ruta: arreglo [112] de byte
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        si no ruta_junto(nombre, dirección(ruta[0])) entonces devolver -19 fin
+        a := vfs_abre(nulo, dirección(ruta[0]), O_RDONLY, err)
+        si a = nulo entonces devolver err fin
+        r := vfs_lee(a, 0, d, cabe)
+        vfs_cierra(a)
+        devolver r
+    fin
+
+    ; [arranque seguro] escribe «nombre» al lado de ARRANQUE.TXT sin dejarlo
+    ; nunca a medias: entero en «temporal» (vaciado al disco) y luego
+    ; «temporal» pasa a llamarse «nombre» (el de antes, fuera). Como
+    ; guarda_archivo, la partición se deja escribir solo ese rato. 0, o < 0
+    público función guarda_junto(temporal: puntero a byte, nombre: puntero a byte, d: nat64, n: nat64): ent64
+        variable m, dk: nat32
+        variable rt, rn: arreglo [112] de byte
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        variable antes_sl: nat32
+        variable antes_esc: bool
+        m := destino()
+        si m = 0xFFFFFFFF entonces devolver -19 fin
+        si guardando entonces devolver -16 fin
+        guardando := cierto
+        dk := montajes[m].disco
+        antes_sl := montajes[m].solo_leer
+        antes_esc := escribible(dk)
+        deja_escribir(dk, cierto)
+        montajes[m].solo_leer := 0
+        copia_t(dirección(rt[0]), dirección(montajes[m].ruta[0]), 96)
+        añade_t(dirección(rt[0]), "/", 112)
+        copia_t(dirección(rn[0]), dirección(rt[0]), 112)
+        añade_t(dirección(rt[0]), temporal, 112)
+        añade_t(dirección(rn[0]), nombre, 112)
+        r := -5
+        a := vfs_abre(nulo, dirección(rt[0]), O_WRONLY ob O_CREAT ob O_TRUNC, err)
+        si a <> nulo entonces
+            r := vfs_escribe(a, 0, d, n)
+            si r >= 0 y nat64(r) <> n entonces r := -5 fin
+            si r >= 0 y vfs_fsync(a) < 0 entonces r := -5 fin
+            vfs_cierra(a)
+            si r >= 0 entonces
+                r := vfs_renombra(nulo, dirección(rt[0]), nulo, dirección(rn[0]))
+                si r >= 0 entonces vfs_sync() fin
+            fin
+        sino
+            r := err
+        fin
+        montajes[m].solo_leer := antes_sl
+        deja_escribir(dk, antes_esc)
+        guardando := falso
+        devolver r
+    fin
+
     ; [etapa 10 f] (Excep64.al_pararse) el sistema se para: lo de arriba, si
     ; es seguro escribir (ver arriba); dice en la pantalla si se ha guardado
     función guarda_al_pararse()

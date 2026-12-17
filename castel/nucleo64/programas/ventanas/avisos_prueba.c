@@ -36,6 +36,14 @@ static void dana(int x, int y, int an, int al)
 	danado++;
 }
 
+/* [arranque seguro] lo que haría el núcleo (la llamada 680, op 1) */
+static char reactivado[32];
+static int reactiva_prueba(const char *n)
+{
+	snprintf(reactivado, sizeof reactivado, "%s", n);
+	return 0;
+}
+
 static void dibuja(const char *carpeta, const char *nombre)
 {
 	char r[400];
@@ -265,6 +273,24 @@ int ofi_principal(const char *args)
 		espera_y_mira();
 		MIRA(avisos_hoy() == 1, "con la pantalla de entrada, uno sin «sesion=1» sale como antes");
 	}
+	/* [arranque seguro] el aviso del driver desactivado (lo hace VENTANAS con
+	 * lo que dice el núcleo): fijo, del sistema; «Volver a activarlo» se lo
+	 * pide al núcleo (aquí, a reactiva_prueba); con la entrada, espera */
+	avisos_sesion(-1);
+	reactivado[0] = 0;
+	lanzado[0] = 0;
+	avisos_arranque("WIFID", "el Wi-Fi", reactiva_prueba);
+	MIRA(avisos_hoy() == 1, "[arranque seguro] el aviso del driver desactivado llega (sin cuentas: enseguida)");
+	dibuja(car, "avisos-arranque-seguro");
+	MIRA(avisos_boton_xy(0, 1, &x, &y) && avisos_pulsa(x, y) && !strcmp(reactivado, "WIFID") && !lanzado[0],
+	     "[arranque seguro] «Volver a activarlo»: se le pide al núcleo con el nombre del driver (no se lanza ninguna orden)");
+	avisos_sesion(-2);
+	reactivado[0] = 0;
+	avisos_arranque("WDDMD", "el driver de gráficos del fabricante", reactiva_prueba);
+	MIRA(avisos_hoy() == 0, "[arranque seguro] con la pantalla de entrada, espera");
+	avisos_sesion(1000);
+	MIRA(avisos_hoy() == 1 && avisos_boton_xy(0, 2, &x, &y) && avisos_pulsa(x, y) && !reactivado[0],
+	     "[arranque seguro] al entrar alguien, sale; «Aceptar» no vuelve a activar nada");
 	printf("avisos: %d bien, %d mal\n", bien, mal);
 	return mal != 0;
 }

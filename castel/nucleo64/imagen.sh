@@ -161,7 +161,7 @@ if [ "${WEB:-0}" = 1 ]; then
   # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
   if [ "${BATERIA:-0}" != 1 ]; then
     USUARIO=" ORDENES VENTANAS NOTAS TERMINAL CAPTURA AVISA PLUMA CUENTAS DICCIO.DAT LETRAS.TAR LETRAS2.TAR SINONIM.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
-      WIFID WIFI REDWIFI PRUEBAWIFI NVIDIAD WDDMD BTD BT BLUETOOTH CAMARAD CAMARA GRABAD GRABAR GRABADISCO
+      WIFID WIFI REDWIFI PRUEBAWIFI NVIDIAD WDDMD GPU ARRANQUE BTD BT BLUETOOTH CAMARAD CAMARA GRABAD GRABAR GRABADISCO
       CALCULADORA RELOJ CARACTERES BLOC LECTOR ACERCA EQUIPO AJUSTES CORREO AGENDA TERMO PRESENTA PUBLICA DATOS FACTURAS
       SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD SSH SSHD SERVICIO HORAD
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
@@ -190,7 +190,7 @@ if [ "$EDICION" = servidor ]; then
   SERVIDOR=" ORDENES ENTRAR ADMIN USUARIOS INSTALAR ACTUALIZAR
     SERVICIO HORAD SSHD SSH SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD PANEL
     CURL PING IFCONFIG NTP DESCARGA ECO LUA ACPICA64.BIN ld-musl-x86_64.so.1
-    WIFID WIFI REDWIFI
+    WIFID WIFI REDWIFI ARRANQUE
     VENTANAS TERMINAL NOTAS BLOC EQUIPO AJUSTES DISCOS CAPTURA AVISA DEJAVU.TTF
     SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
     panel-ayudante.servicio panel.servicio cron.servicio "
@@ -395,6 +395,7 @@ CFG
     entrada "Hispa-Servidor 0.17: el servidor (sin escritorio; desde aquí se instala en un disco)" "servidor rapido"
     entrada "Hispa-Servidor: el escritorio (opcional; sin oficina ni juegos)" "escritorio rapido"
     [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
+    entrada "Hispa-Servidor: a prueba de fallos (sin los drivers que se pueden saltar: WIFID, BTD, CAMARAD, GRABAD...)" "servidor rapido minimo"
     entrada "Hispa-Servidor: sin la red (si se queda al poner en marcha la tarjeta de red)" "servidor rapido sinred"
     entrada "Hispa-Servidor: la hora del CMOS en UTC (si la hora sale una o dos horas cambiada)" "servidor rapido cmos=utc"
     entrada "Hispa-Servidor: sin USB (si se queda al mirar el USB)" "servidor rapido sinusb"
@@ -405,6 +406,7 @@ CFG
     else
     entrada "Hispa-64 0.17: el escritorio, con Pluma, Cuentas y Notas (lo guardado, en /casa; los demás discos, solo leer; la red, con IPv6; curl)" "escritorio rapido"
     [ "${INFORME:-0}" = 1 ] || entrada "$INF_T" "informe"
+    entrada "Hispa-64: a prueba de fallos (el escritorio sin los drivers que se pueden saltar: WDDMD, NVIDIAD, WIFID, BTD, CAMARAD y GRABAD)" "escritorio rapido minimo"
     entrada "Hispa-64: el escritorio, guardando en los discos (SOLO en VirtualBox o en discos de prueba)" "escritorio escribir"
     entrada "Hispa-64: el intérprete de órdenes (sin el escritorio; «VENTANAS» lo abre)" ""
     entrada "Hispa-Servidor (fase 0, de pruebas): sin escritorio; los servicios (SSH, la hora), el cortafuegos encendido; SERVICIO" "servidor rapido"

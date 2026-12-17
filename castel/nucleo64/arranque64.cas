@@ -1,0 +1,567 @@
+; =============================================================================
+;  arranque64.cas - Hispa-64: el driver que tumba el arranque se desactiva
+;  solo (docs/64/HISPA-64.md, sección 85; la misma idea que arrseguro.cas de
+;  Hispa-Pentium). Idea de LiberNT 660491d4 (sin código: solo la idea de su
+;  mensaje; LiberNT es GPL-3 y aquí no hay nada suyo).
+;
+;  Antes de lanzar cada servicio que hace de driver (WDDMD, NVIDIAD, WIFID,
+;  BTD, CAMARAD, GRABAD), el núcleo apunta «empezando=X» en el ESTADO DEL
+;  ARRANQUE, ARRANQUE.EST: instalado, /sistema/ARRANQUE.EST; si no, al lado
+;  de ARRANQUE.TXT (la raíz de la partición
+;  de arranque: la de /boot/HISPA64.BIN, o la de pruebas HISPA64.PRB de la
+;  memoria USB), escrito entero en ARRANQUE.NUE, vaciado al disco y luego con
+;  su nombre (Registro64.guarda_junto: si se va la corriente queda uno de los
+;  dos entero; se lee ARRANQUE.EST y, si no está, ARRANQUE.NUE). Con el
+;  intérprete o el escritorio ya 10 s en marcha, «escritorio OK». Si el
+;  arranque anterior se quedó en «empezando=X» DOS veces seguidas con la
+;  misma X, X ya no se lanza («desactivado=X»): el escritorio lo avisa (un
+;  aviso fijo, con «Volver a activarlo») y la orden ARRANQUE lo dice
+;  (ARRANQUE REACTIVAR X, uid 0, lo vuelve a activar). La llamada 680.
+;
+;  Con WDDMD es lo que le faltaba a la vuelta al firmware de la W10
+;  (wddm64.cas, vuelve_firmware): aquella cubre el driver que falla o se
+;  rinde con el sistema en marcha; esta, el que cuelga el equipo entero
+;  (no vuelve nadie a pedir el modo seguro). Saltado WDDMD, la pantalla es
+;  la del firmware: el mismo modo seguro.
+;
+;  Sin partición de arranque (o si no se deja escribir: un CD, una memoria
+;  protegida) no se lleva la cuenta: sin efecto, y se dice en ARRANQUE.TXT
+;  (lo desactivado que ya diga ARRANQUE.EST sí se respeta).
+;  En la línea: «minimo» (a prueba de fallos: ninguno de esos servicios),
+;  «reactivartodo», «sinarranqueseguro» y, solo para las pruebas,
+;  «prueba=cuelga=X» (el núcleo se queda colgado, sin interrupciones, al ir
+;  a lanzar X: el driver de prueba que tumba el arranque).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+;  Idea de LiberNT 660491d4 (sin código).
+; =============================================================================
+módulo Arranque64
+
+    importar Cifras64, Es64, Cerrojo, Monton64, Hilos64, Sinc64, Procesos, Registro64, Reloj64, Vfs64, Casa64
+
+    constante EPERM = -1
+    constante EINVAL = -22
+    constante EFAULT = -14
+    constante MAX_DES = 8
+    constante LARGO = 16
+    constante CABE = 1024
+    constante VECES = 2
+
+    variable cerrojo_a: Mutex
+    variable mirado, apagado, se_guarda, en_arranque, hay_partición: bool
+    público variable arranque_mínimo: bool
+    variable cuelga: arreglo [LARGO] de byte    ; («prueba=cuelga=X»)
+    variable cargando: arreglo [LARGO] de byte
+    variable sospechoso: arreglo [LARGO] de byte
+    variable veces: nat64
+    variable des: arreglo [MAX_DES * LARGO] de byte
+    variable n_des: nat32
+    variable dichos, mínimo_dichos: nat64
+    variable aviso: arreglo [LARGO] de byte
+    variable hay_aviso, aviso_dado: bool
+    público variable escrituras: nat64
+    variable texto: arreglo [CABE] de byte
+    variable línea: arreglo [96] de byte
+    variable ruta_est: arreglo [112] de byte
+
+    constante NOMBRES = "WDDMD|NVIDIAD|WIFID|BTD|CAMARAD|GRABAD"
+
+    ; ---- textos ----
+    función largo(t: puntero a byte): nat32
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 hacer i := i + 1 fin
+        devolver i
+    fin
+
+    función copia(d: puntero a byte, s: puntero a byte, cabe: nat32)
+        variable i: nat32
+        i := 0
+        mientras s[i] <> 0 y i + 1 < cabe hacer
+            d[i] := s[i]
+            i := i + 1
+        fin
+        d[i] := 0
+    fin
+
+    función añade(d: puntero a byte, s: puntero a byte, cabe: nat32)
+        variable i: nat32
+        i := largo(d)
+        si i < cabe entonces copia(dirección(d[i]), s, cabe - i) fin
+    fin
+
+    función mayús(c: byte): byte
+        si c >= 'a' y c <= 'z' entonces devolver c - 32 fin
+        devolver c
+    fin
+
+    función igual(a: puntero a byte, b: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras a[i] <> 0 y mayús(a[i]) = mayús(b[i]) hacer i := i + 1 fin
+        devolver a[i] = 0 y b[i] = 0
+    fin
+
+    función empieza_por(t: puntero a byte, p: puntero a byte): bool
+        variable i: nat32
+        i := 0
+        mientras p[i] <> 0 hacer
+            si t[i] <> p[i] entonces devolver falso fin
+            i := i + 1
+        fin
+        devolver cierto
+    fin
+
+    función añade_n(d: puntero a byte, n: nat64, cabe: nat32)
+        variable c: arreglo [24] de byte
+        variable t: arreglo [24] de byte
+        variable i, j: nat32
+        i := 0
+        si n = 0 entonces
+            c[0] := '0'
+            i := 1
+        fin
+        mientras n > 0 hacer
+            c[i] := byte('0' + nat32(n mod 10))
+            n := n div 10
+            i := i + 1
+        fin
+        j := 0
+        mientras i > 0 hacer
+            i := i - 1
+            t[j] := c[i]
+            j := j + 1
+        fin
+        t[j] := 0
+        añade(d, dirección(t[0]), cabe)
+    fin
+
+    ; ¿uno de los que se vigilan? (su número en NOMBRES, o 99)
+    función número_de(n: puntero a byte): nat32
+        variable p: puntero a byte
+        variable k, i: nat32
+        p := NOMBRES
+        k := 0
+        mientras p[0] <> 0 hacer
+            i := 0
+            mientras n[i] <> 0 y p[i] <> 0 y p[i] <> '|' y mayús(n[i]) = p[i] hacer i := i + 1 fin
+            si n[i] = 0 y (p[i] = 0 o p[i] = '|') entonces devolver k fin
+            mientras p[0] <> 0 y p[0] <> '|' hacer p := p + 1 fin
+            si p[0] = '|' entonces p := p + 1 fin
+            k := k + 1
+        fin
+        devolver 99
+    fin
+
+    público función as_qué_es(n: puntero a byte): puntero a byte
+        si igual(n, "WDDMD") entonces devolver "el driver de gráficos del fabricante" fin
+        si igual(n, "NVIDIAD") entonces devolver "la NVIDIA" fin
+        si igual(n, "WIFID") entonces devolver "el Wi-Fi" fin
+        si igual(n, "BTD") entonces devolver "el Bluetooth" fin
+        si igual(n, "CAMARAD") entonces devolver "la cámara" fin
+        si igual(n, "GRABAD") entonces devolver "la grabadora de CD y DVD" fin
+        devolver "un driver"
+    fin
+
+    función uno(k: nat32): puntero a byte
+        devolver dirección(des[k * LARGO])
+    fin
+
+    función busca(n: puntero a byte): nat32
+        variable k: nat32
+        k := 0
+        mientras k < n_des hacer
+            si igual(uno(k), n) entonces devolver k fin
+            k := k + 1
+        fin
+        devolver 99
+    fin
+
+    público función arranque_desactivado(n: puntero a byte): bool
+        devolver busca(n) <> 99
+    fin
+
+    función pon_des(n: puntero a byte)
+        variable i: nat32
+        variable u: puntero a byte
+        si número_de(n) = 99 o busca(n) <> 99 o n_des >= MAX_DES entonces devolver fin
+        u := uno(n_des)
+        copia(u, n, LARGO)
+        i := 0
+        mientras u[i] <> 0 hacer
+            u[i] := mayús(u[i])
+            i := i + 1
+        fin
+        n_des := n_des + 1
+    fin
+
+    función quita(k: nat32)
+        variable i, j: nat32
+        si k >= n_des entonces devolver fin
+        i := k
+        mientras i + 1 < n_des hacer
+            j := 0
+            mientras j < LARGO hacer
+                des[i * LARGO + j] := des[(i + 1) * LARGO + j]
+                j := j + 1
+            fin
+            i := i + 1
+        fin
+        n_des := n_des - 1
+        dichos := 0
+    fin
+
+    ; ---- leerlo ----
+    función entiende(l: puntero a byte)
+        variable n: nat64
+        variable i: nat32
+        si empieza_por(l, "estado=empezando ") entonces
+            copia(dirección(cargando[0]), l + 17, LARGO)
+        sino si empieza_por(l, "estado=") entonces
+            cargando[0] := 0
+        sino si empieza_por(l, "sospechoso=") entonces
+            copia(dirección(sospechoso[0]), l + 11, LARGO)
+            si número_de(dirección(sospechoso[0])) = 99 entonces sospechoso[0] := 0 fin
+        sino si empieza_por(l, "veces=") entonces
+            n := 0
+            i := 6
+            mientras l[i] >= '0' y l[i] <= '9' y i < 9 hacer
+                n := n * 10 + nat64(l[i] - '0')
+                i := i + 1
+            fin
+            si l[i] = 0 entonces veces := n fin
+        sino si empieza_por(l, "desactivado=") entonces
+            pon_des(l + 12)
+        fin
+    fin
+
+    ; ---- dónde: instalado, en /sistema (la partición del sistema, que el
+    ; núcleo escribe); si no (la memoria USB, las imágenes de prueba), al
+    ; lado de ARRANQUE.TXT (Registro64: la partición de arranque, que se deja
+    ; escribir solo el rato de guardarlo)
+    función ruta_de(nombre: puntero a byte, d: puntero a byte): bool
+        si con_sistema entonces
+            copia(d, "/sistema/", 112)
+            añade(d, nombre, 112)
+            devolver cierto
+        fin
+        devolver ruta_junto(nombre, d)
+    fin
+
+    función lee_uno(nombre: puntero a byte): ent64
+        variable ruta: arreglo [112] de byte
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        si no con_sistema entonces devolver lee_junto(nombre, nat64(dirección(texto[0])), CABE - 1) fin
+        ruta_de(nombre, dirección(ruta[0]))
+        a := vfs_abre(nulo, dirección(ruta[0]), O_RDONLY, err)
+        si a = nulo entonces devolver err fin
+        r := vfs_lee(a, 0, nat64(dirección(texto[0])), CABE - 1)
+        vfs_cierra(a)
+        devolver r
+    fin
+
+    ; escrito entero en ARRANQUE.NUE, vaciado y con el nombre de ARRANQUE.EST
+    función escribe(d: nat64, n: nat64): ent64
+        variable rt, rn: arreglo [112] de byte
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        si no con_sistema entonces devolver guarda_junto("ARRANQUE.NUE", "ARRANQUE.EST", d, n) fin
+        ruta_de("ARRANQUE.NUE", dirección(rt[0]))
+        ruta_de("ARRANQUE.EST", dirección(rn[0]))
+        a := vfs_abre(nulo, dirección(rt[0]), O_WRONLY ob O_CREAT ob O_TRUNC, err)
+        si a = nulo entonces devolver err fin
+        r := vfs_escribe(a, 0, d, n)
+        si r >= 0 y nat64(r) <> n entonces r := -5 fin
+        si r >= 0 y vfs_fsync(a) < 0 entonces r := -5 fin
+        vfs_cierra(a)
+        si r < 0 entonces devolver r fin
+        r := vfs_renombra(nulo, dirección(rt[0]), nulo, dirección(rn[0]))
+        si r >= 0 entonces vfs_sync() fin
+        devolver r
+    fin
+
+    función lee(): bool
+        variable r: ent64
+        variable n, i, j: nat64
+        r := lee_uno("ARRANQUE.EST")
+        si r < 0 entonces r := lee_uno("ARRANQUE.NUE") fin
+        si r < 0 entonces devolver falso fin
+        n := nat64(r)
+        texto[nat32(n)] := 0
+        i := 0
+        mientras i < n hacer
+            j := 0
+            mientras i < n y texto[nat32(i)] <> '\n' hacer
+                si texto[nat32(i)] <> '\r' y j < 95 entonces
+                    línea[nat32(j)] := texto[nat32(i)]
+                    j := j + 1
+                fin
+                i := i + 1
+            fin
+            i := i + 1
+            línea[nat32(j)] := 0
+            entiende(dirección(línea[0]))
+        fin
+        si número_de(dirección(cargando[0])) = 99 entonces cargando[0] := 0 fin
+        devolver cierto
+    fin
+
+    ; ---- escribirlo ----
+    función guarda(): bool
+        variable k: nat32
+        variable r: ent64
+        si no se_guarda o apagado entonces devolver falso fin
+        copia(dirección(texto[0]), "; Hispa-64: el estado del arranque (lo escribe el nucleo; para volver a activar un driver: ARRANQUE REACTIVAR)\r\n", CABE)
+        si cargando[0] <> 0 entonces
+            añade(dirección(texto[0]), "estado=empezando ", CABE)
+            añade(dirección(texto[0]), dirección(cargando[0]), CABE)
+            añade(dirección(texto[0]), "\r\n", CABE)
+        sino
+            añade(dirección(texto[0]), "estado=escritorio OK\r\n", CABE)
+        fin
+        si sospechoso[0] <> 0 entonces
+            añade(dirección(texto[0]), "sospechoso=", CABE)
+            añade(dirección(texto[0]), dirección(sospechoso[0]), CABE)
+            añade(dirección(texto[0]), "\r\nveces=", CABE)
+            añade_n(dirección(texto[0]), veces, CABE)
+            añade(dirección(texto[0]), "\r\n", CABE)
+        fin
+        k := 0
+        mientras k < n_des hacer
+            añade(dirección(texto[0]), "desactivado=", CABE)
+            añade(dirección(texto[0]), uno(k), CABE)
+            añade(dirección(texto[0]), "\r\n", CABE)
+            k := k + 1
+        fin
+        r := escribe(nat64(dirección(texto[0])), nat64(largo(dirección(texto[0]))))
+        si r < 0 entonces
+            ; (no se deja escribir: una memoria protegida) sin efecto desde aquí
+            se_guarda := falso
+            escribir("Arranque seguro: no se ha podido escribir ", dirección(ruta_est[0]), " (", r, "): sin efecto (no se lleva la cuenta)\n")
+            devolver falso
+        fin
+        escrituras := escrituras + 1
+        devolver cierto
+    fin
+
+    ; ---- al arrancar (Hispa64, con los discos vistos y antes de los servicios) ----
+    ; prueba_cuelga: el X de «prueba=cuelga=X» (o vacío)
+    público función arranque_mira(mín: bool, reactivar_todo: bool, sin: bool, prueba_cuelga: puntero a byte)
+        variable antes: bool
+        si mirado entonces devolver fin
+        mirado := cierto
+        arranque_mínimo := mín
+        copia(dirección(cuelga[0]), prueba_cuelga, LARGO)
+        Procesos.al_lanzar := nat64(dirección(al_lanzar_))
+        si sin entonces
+            apagado := cierto
+            escribir("Arranque seguro: «sinarranqueseguro»: no se mira ni se apunta nada\n")
+            devolver
+        fin
+        si arranque_mínimo entonces escribir("Arranque seguro: ARRANQUE MINIMO («minimo», a prueba de fallos): sin WDDMD, NVIDIAD, WIFID, BTD, CAMARAD ni GRABAD\n") fin
+        hay_partición := ruta_de("ARRANQUE.EST", dirección(ruta_est[0]))
+        si no hay_partición entonces
+            escribir("Arranque seguro: ni /sistema ni partición de arranque (un FAT con /boot/HISPA64.BIN) en la que escribir: sin efecto\n")
+            devolver
+        fin
+        antes := lee()
+        se_guarda := cierto
+        si reactivar_todo y n_des > 0 entonces
+            n_des := 0
+            escribir("Arranque seguro: «reactivartodo»: se vuelve a activar todo lo desactivado\n")
+        fin
+        si cargando[0] <> 0 entonces
+            si igual(dirección(sospechoso[0]), dirección(cargando[0])) entonces
+                veces := veces + 1
+            sino
+                copia(dirección(sospechoso[0]), dirección(cargando[0]), LARGO)
+                veces := 1
+            fin
+            escribir("Arranque seguro: el arranque anterior no llegó al escritorio: se quedó lanzando ", dirección(cargando[0]), " (van ", veces, " seguidos)\n")
+            si veces >= VECES entonces
+                pon_des(dirección(sospechoso[0]))
+                copia(dirección(aviso[0]), dirección(sospechoso[0]), LARGO)
+                hay_aviso := cierto
+                escribir("Arranque seguro: ", dirección(aviso[0]), " SE DESACTIVA: el equipo no llegó a arrancar ", VECES, " veces seguidas mientras se lanzaba (para volver a activarlo: el aviso del escritorio o ARRANQUE REACTIVAR)\n")
+                si igual(dirección(aviso[0]), "WDDMD") entonces escribir("Arranque seguro: sin WDDMD, la pantalla es la del firmware (el modo seguro, como la vuelta de la W10)\n") fin
+                sospechoso[0] := 0
+                veces := 0
+            fin
+            cargando[0] := 0
+            guarda()
+        sino si antes entonces
+            sospechoso[0] := 0
+            veces := 0
+            escribir("Arranque seguro: el arranque anterior llegó al escritorio\n")
+        fin
+        si n_des > 0 entonces
+            as_lista(dirección(texto[0]), CABE)
+            escribir("Arranque seguro: desactivados por un fallo de arranque: ", dirección(texto[0]), "\n")
+        fin
+        en_arranque := cierto
+    fin
+
+    público función as_lista(d: puntero a byte, cabe: nat32)
+        variable k: nat32
+        d[0] := 0
+        k := 0
+        mientras k < n_des hacer
+            si largo(d) + LARGO + 3 < cabe entonces
+                si k > 0 entonces añade(d, ", ", cabe) fin
+                añade(d, uno(k), cabe)
+            fin
+            k := k + 1
+        fin
+    fin
+
+    ; ¿se puede lanzar? (sin escribir nada)
+    público función arranque_permite(n: puntero a byte): bool
+        variable k: nat32
+        variable b: nat64
+        si apagado entonces devolver cierto fin
+        k := número_de(n)
+        si k = 99 entonces devolver cierto fin
+        si arranque_mínimo entonces
+            b := nat64(1) << nat64(k)
+            si mínimo_dichos yb b = 0 entonces
+                mínimo_dichos := mínimo_dichos ob b
+                escribir("Arranque seguro: ", n, " no se lanza (el arranque mínimo)\n")
+            fin
+            devolver falso
+        fin
+        k := busca(n)
+        si k <> 99 entonces
+            b := nat64(1) << nat64(k)
+            si dichos yb b = 0 entonces
+                dichos := dichos ob b
+                escribir("Arranque seguro: ", n, " no se lanza: está desactivado por un fallo de arranque (ARRANQUE REACTIVAR ", n, " para volver a activarlo)\n")
+            fin
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    ; (Procesos.lanza, por su nombre sin extensión) falso: no se lanza; si
+    ; se lanza y aún no se ha llegado al escritorio, «empezando=X», al disco
+    función al_lanzar_(nombre: nat64, x: nat64): bool
+        variable n: puntero a byte
+        n := puntero(nombre)
+        si número_de(n) = 99 entonces devolver cierto fin
+        si no arranque_permite(n) entonces devolver falso fin
+        si en_arranque y se_guarda y no apagado entonces
+            cierra_mutex(dirección(cerrojo_a))
+            si no igual(dirección(cargando[0]), n) entonces
+                copia(dirección(cargando[0]), n, LARGO)
+                guarda()
+            fin
+            abre_mutex(dirección(cerrojo_a))
+        fin
+        si cuelga[0] <> 0 y igual(dirección(cuelga[0]), n) entonces
+            escribir("Arranque seguro: (prueba, «prueba=cuelga») ", n, " se cuelga al lanzarse: el núcleo se queda aquí, sin interrupciones\n")
+            ensamblador
+                cli
+            .colgado:
+                hlt
+                jmp .colgado
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; (Hispa64, con el intérprete o el escritorio 10 s en marcha)
+    público función arranque_listo()
+        si no en_arranque entonces devolver fin
+        cierra_mutex(dirección(cerrojo_a))
+        en_arranque := falso
+        si se_guarda entonces
+            cargando[0] := 0
+            sospechoso[0] := 0
+            veces := 0
+            si guarda() entonces escribir("Arranque seguro: escritorio OK (en ", dirección(ruta_est[0]), "; ", escrituras, " veces escrito en este arranque)\n") fin
+        fin
+        abre_mutex(dirección(cerrojo_a))
+    fin
+
+    ; volver a activar uno: 0; 1 solo hasta apagar (no se ha podido guardar); EINVAL no estaba
+    público función arranque_reactiva(n: puntero a byte): ent64
+        variable k: nat32
+        variable bien: bool
+        cierra_mutex(dirección(cerrojo_a))
+        k := busca(n)
+        si k = 99 entonces
+            abre_mutex(dirección(cerrojo_a))
+            devolver EINVAL
+        fin
+        quita(k)
+        si hay_aviso y igual(dirección(aviso[0]), n) entonces hay_aviso := falso fin
+        bien := guarda()
+        abre_mutex(dirección(cerrojo_a))
+        si bien entonces
+            escribir("Arranque seguro: ", n, ", activado otra vez: se lanzará en el próximo arranque\n")
+            devolver 0
+        fin
+        escribir("Arranque seguro: ", n, ", activado otra vez solo hasta apagar: no se ha podido guardar\n")
+        devolver 1
+    fin
+
+    ; el estado, en texto
+    función informe(d: puntero a byte, cabe: nat32)
+        variable l: arreglo [200] de byte
+        d[0] := 0
+        si apagado entonces
+            copia(d, "El arranque seguro está apagado («sinarranqueseguro»).\n", cabe)
+            devolver
+        fin
+        si arranque_mínimo entonces copia(d, "ARRANQUE MINIMO (a prueba de fallos): sin WDDMD, NVIDIAD, WIFID, BTD, CAMARAD ni GRABAD.\n", cabe) fin
+        as_lista(dirección(l[0]), 200)
+        si l[0] = 0 entonces
+            añade(d, "Ningún driver desactivado por un fallo de arranque.\n", cabe)
+        sino
+            añade(d, "Desactivados por un fallo de arranque: ", cabe)
+            añade(d, dirección(l[0]), cabe)
+            añade(d, "\n", cabe)
+        fin
+        si no hay_partición o no se_guarda entonces
+            añade(d, "(Sin partición de arranque en la que escribir: no se lleva la cuenta de los arranques.)\n", cabe)
+        sino
+            añade(d, "El estado se guarda en ", cabe)
+            añade(d, dirección(ruta_est[0]), cabe)
+            añade(d, ".\n", cabe)
+        fin
+    fin
+
+    ; ---- la llamada 680 (Sistema) ----
+    ;   op 0: el estado en texto, a rdi... (a: dónde, b: cuánto cabe, hasta 4096)  -> 0
+    ;   op 1: volver a activar el driver del texto a (solo uid 0) -> 0, 1 (solo hasta apagar), EINVAL, EPERM
+    ;   op 2: (VENTANAS) el aviso de este arranque, una vez: «NOMBRE|qué es» a a (caben b) -> 1 hay; 0 no
+    variable sal: arreglo [4096] de byte
+    público función hispa_arranque(p: puntero a Proceso, op: nat64, a: nat64, b: nat64): ent64
+        variable n: arreglo [LARGO] de byte
+        variable r: ent64
+        si op = 0 entonces
+            si b = 0 o b > 4096 entonces devolver EINVAL fin
+            informe(dirección(sal[0]), nat32(b))
+            si no copia_a(p, a, nat64(dirección(sal[0])), nat64(largo(dirección(sal[0])) + 1)) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        si op = 1 entonces
+            si p.euid <> 0 entonces devolver EPERM fin
+            r := texto_de(p, dirección(n[0]), a, LARGO - 1)
+            si r < 0 entonces devolver r fin
+            devolver arranque_reactiva(dirección(n[0]))
+        fin
+        si op = 2 entonces
+            si no hay_aviso o aviso_dado entonces devolver 0 fin
+            si b < 2 o b > 4096 entonces devolver EINVAL fin
+            aviso_dado := cierto
+            copia(dirección(sal[0]), dirección(aviso[0]), 200)
+            añade(dirección(sal[0]), "|", 200)
+            añade(dirección(sal[0]), as_qué_es(dirección(aviso[0])), 200)
+            si largo(dirección(sal[0])) + 1 > nat32(b) entonces sal[nat32(b) - 1] := 0 fin
+            si no copia_a(p, a, nat64(dirección(sal[0])), nat64(largo(dirección(sal[0])) + 1)) entonces devolver EFAULT fin
+            devolver 1
+        fin
+        devolver EINVAL
+    fin
+
+fin Arranque64.

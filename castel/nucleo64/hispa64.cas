@@ -85,6 +85,7 @@ módulo Hispa64
     importar Estado64
     importar Candados64                 ; [0.14.1] («prueba=candadoviejo»)
     importar Tun64, Cortaf64, Vigia64, DispSeg64     ; [tanda 7] la seguridad: el túnel, el cortafuegos, los avisos del antivirus
+    importar Arranque64                 ; [arranque seguro] el driver que tumba el arranque se desactiva solo
 
     constante VERSIÓN = "0.17"
     constante MB1 = 0x2BADB002
@@ -2050,6 +2051,7 @@ módulo Hispa64
         variable v: arreglo [210] de byte
         variable orden: arreglo [230] de byte
         variable k: nat32
+        variable t_listo: nat64
         ; [etapa 8] con «escritorio» en la línea: antes, el escritorio (VENTANAS);
         ; al salir de él, el intérprete
         si tiene("escritorio") y busca_archivo("VENTANAS") >= 0 entonces
@@ -2085,7 +2087,12 @@ módulo Hispa64
                 cam_escritorio(p.id)            ; [la cámara] el único que contesta por el usuario
                 opt_escritorio(p.id)            ; [grabar] y el único que da el permiso de grabar
                 ; ([estable] hasta que acabe, o el botón: 250 ms como mucho; antes, cada 20 ms)
-                mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
+                ; ([arranque seguro] a los 10 s, «escritorio OK»)
+                t_listo := ahora_ns()
+                mientras no ha_acabado(p) y no botón hacer
+                    espera_fin(p, 250)
+                    mira_listo(t_listo)
+                fin
                 si botón entonces devolver cierto fin
                 r := espera_proceso(p)
                 escribir("El escritorio ha acabado (código ", r, ").\n")
@@ -2100,7 +2107,11 @@ módulo Hispa64
             escribir("No se ha podido arrancar el intérprete de órdenes: ", motivo, "\n")
             devolver falso
         fin
-        mientras no ha_acabado(p) y no botón hacer espera_fin(p, 250) fin
+        t_listo := ahora_ns()
+        mientras no ha_acabado(p) y no botón hacer
+            espera_fin(p, 250)
+            mira_listo(t_listo)                 ; [arranque seguro]
+        fin
         si botón entonces devolver cierto fin
         r := espera_proceso(p)
         escribir("El intérprete de órdenes ha acabado (código ", r, ").\n")
@@ -2117,6 +2128,7 @@ módulo Hispa64
     variable gestor_p: puntero a Proceso
     variable gestor_caídas: arreglo [5] de nat64
     variable gestor_n: nat32
+    variable t_servidor: nat64                  ; [arranque seguro]
 
     función lanza_gestor(recupera: bool)
         si busca_archivo("SERVICIO") < 0 entonces
@@ -2172,12 +2184,14 @@ módulo Hispa64
         variable r, t_consola, ahora: nat64
         variable i: nat32
         escribir("Servidor: Hispa-Servidor (la edición servidor): el cortafuegos, encendido; los servicios, con SERVICIO\n")
+        t_servidor := ahora_ns()
         gestor_n := 0
         lanza_gestor(falso)
         c := nulo
         t_consola := 0
         mientras no botón hacer
             ahora := ahora_ns()
+            mira_listo(t_servidor)              ; [arranque seguro]
             si c = nulo y ahora >= t_consola y busca_archivo("ORDENES") >= 0 entonces
                 c := lanza("ORDENES")
                 si c = nulo entonces t_consola := ahora + nat64(5) * 1000000000 fin
@@ -2308,6 +2322,19 @@ módulo Hispa64
     fin
 
     variable wifi_modo: arreglo [210] de byte    ; [etapa 13] «wifi=...»
+    variable cuelga_prueba: arreglo [210] de byte    ; [arranque seguro] «prueba=cuelga=X» (solo las pruebas: no en lo instalado)
+
+    ; [arranque seguro] lo de la línea para Arranque64
+    función prepara_arranque_seguro()
+        cuelga_prueba[0] := 0
+        si no en_la_línea("sistema=") entonces valor_de("prueba=cuelga=", dirección(cuelga_prueba[0])) fin
+        Arranque64.arranque_mira(tiene("minimo"), tiene("reactivartodo"), tiene("sinarranqueseguro"), dirección(cuelga_prueba[0]))
+    fin
+
+    ; [arranque seguro] el intérprete o el escritorio, 10 s en marcha: «escritorio OK»
+    función mira_listo(t0: nat64)
+        si ahora_ns() - t0 >= nat64(10) * 1000000000 entonces Arranque64.arranque_listo() fin
+    fin
     variable nvidia_modo: arreglo [210] de byte  ; [etapa 14] «nvidia=...»
     variable wddm_modo: arreglo [210] de byte    ; [WDDM] «wddm=...»
 
@@ -2456,6 +2483,11 @@ módulo Hispa64
         con_mezcla := tiene("mezcla")           ; [adelgaza] MMEZCLA
         mandos_sim := tiene("mandosim")         ; [juegos] los mandos simulados (MMANDOS y las pruebas de los juegos)
         si no tiene("sinpruebas") y no tiene("sinmusl") y tic_va entonces pruebas_musl() fin
+        ; [arranque seguro] cómo acabó el arranque anterior (ARRANQUE.EST, al lado
+        ; de ARRANQUE.TXT): el servicio que no dejó llegar al escritorio dos
+        ; veces seguidas, desactivado (Arranque64; antes de WIFID, BTD, CAMARAD,
+        ; GRABAD, NVIDIAD y WDDMD)
+        prepara_arranque_seguro()
         ; [etapa 13] el Wi-Fi: el servicio WIFID, si hay una tarjeta conocida (o «wifi=simula|chip|chip4313|edu»)
         si no tiene("sinred") y no tiene("sinwifi") y tic_va entonces
             valor_de("wifi=", dirección(wifi_modo[0]))

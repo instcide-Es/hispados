@@ -2446,6 +2446,34 @@ static void bloquea(void);
 
 /* [h64-aviso-actualizar] «Instalar ahora» en el aviso de las actualizaciones
  * (el vigía de ACTUALIZAR): lo mismo que «Actualizar…» del menú Inicio */
+/* [arranque seguro] (arranque64.cas) el driver desactivado en este arranque
+ * porque el equipo no llegó a arrancar dos veces seguidas: el núcleo lo dice
+ * una vez (la llamada 680, op 2: «NOMBRE|qué es») y aquí se avisa; «Volver a
+ * activarlo» se lo pide al núcleo (op 1: VENTANAS es uid 0) */
+static int reactiva_driver(const char *n)
+{
+	long r = syscall(680, 1L, n, 0L);
+
+	di("arranque seguro: %s, volver a activarlo: %ld", n, r);
+	return r >= 0 ? 0 : -1;
+}
+
+static void aviso_arranque_seguro(void)
+{
+	char t[256], *barra;
+	long r = syscall(680, 2L, t, (long)sizeof t);
+
+	if (r != 1)
+		return;
+	t[sizeof t - 1] = 0;
+	barra = strchr(t, '|');
+	if (!barra)
+		return;
+	*barra = 0;
+	di("arranque seguro: %s está desactivado (no llegó a arrancar dos veces seguidas): el aviso", t);
+	avisos_arranque(t, barra + 1, reactiva_driver);
+}
+
 static void actualiza_de_aviso(void)
 {
 	if (access("/sistema", F_OK) || access("/ACTUALIZAR", F_OK)) {
@@ -3345,6 +3373,7 @@ int ofi_principal(const char *args)
 		lanza("/MANDOS=--carga");
 	/* [etapa 13] con cuentas, antes la entrada (y los programas de la línea, al entrar) */
 	abre_entrada();
+	aviso_arranque_seguro();	/* [arranque seguro] (después de la entrada: con cuentas, espera a que entre alguien) */
 	if (entrada) {
 		copia(args_luego, args, sizeof args_luego);
 		dana_todo();
