@@ -374,14 +374,22 @@ termo_anfitrion() {
     else ko "subir.php:"; sed 's/^/        /' $W/resp.txt; fi
     # termo-mover.sh: lo quieto, al FTP (de prueba)
     touch -d '-5 min' $W/datos/entrantes/Portatil-gamer/$L/11221912.CSV
-    # (lo hace el cron como root: chown a root. Sin ser root, con sudo -n si lo hay)
-    SUDO_M=; [ "$(id -u)" != 0 ] && sudo -n true 2> /dev/null && SUDO_M="sudo -n"
-    $SUDO_M bash $AQUI/../tools/termo-subida/termo-mover.sh $W/datos/entrantes $W/ftp > $W/mover.txt 2>&1
-    if [ -s $W/ftp/Portatil-gamer/Termometro/subidas/$L/11221912.CSV ] && [ ! -e $W/datos/entrantes/Portatil-gamer/$L/11221912.CSV ] \
-       && [ "$(stat -c '%U %a' $W/ftp/Portatil-gamer/Termometro/subidas/$L/11221912.CSV)" = "root 644" ]; then
-      ok "termo-mover.sh: lo que lleva quieto más de 2 min pasa a Pendientes/<equipo>/Termometro/subidas/<lote>/, de root y 0644"
-    else ko "termo-mover.sh: $(cat $W/mover.txt | head -n 3)"; fi
-    [ -n "$SUDO_M" ] && $SUDO_M rm -rf $W/ftp      # (lo de root, que si no no se puede borrar)
+    # (lo hace el cron como root: chown a root. Sin ser root, solo con
+    # PRUEBAS_SUDO=1 se usa «sudo -n»; si no, no se mira. Todo, dentro de $W)
+    SUDO_M=; MOVER=1
+    if [ "$(id -u)" != 0 ]; then
+      if [ "${PRUEBAS_SUDO:-0}" = 1 ] && sudo -n true 2> /dev/null; then SUDO_M="sudo -n"; else MOVER=; fi
+    fi
+    if [ -n "$MOVER" ]; then
+      $SUDO_M bash $AQUI/../tools/termo-subida/termo-mover.sh $W/datos/entrantes $W/ftp > $W/mover.txt 2>&1
+      if [ -s $W/ftp/Portatil-gamer/Termometro/subidas/$L/11221912.CSV ] && [ ! -e $W/datos/entrantes/Portatil-gamer/$L/11221912.CSV ] \
+         && [ "$(stat -c '%U %a' $W/ftp/Portatil-gamer/Termometro/subidas/$L/11221912.CSV)" = "root 644" ]; then
+        ok "termo-mover.sh: lo que lleva quieto más de 2 min pasa a Pendientes/<equipo>/Termometro/subidas/<lote>/, de root y 0644"
+      else ko "termo-mover.sh: $(cat $W/mover.txt | head -n 3)"; fi
+      [ -n "$SUDO_M" ] && case "$W/ftp" in "$B"/*) $SUDO_M rm -rf -- "$W/ftp" ;; esac   # (lo de root, que si no no se puede borrar; solo dentro de $B)
+    else
+      echo "  (sin ser root y sin PRUEBAS_SUDO=1: termo-mover.sh, que deja los archivos de root, no se mira)"
+    fi
   else echo "  (sin php o sin curl: sin el receptor de «Enviar a Carlos»)"; fi
 }
 
