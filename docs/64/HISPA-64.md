@@ -10465,7 +10465,7 @@ junta por rama con sus choques en el mensaje):
   | 610 | `hispa_wifi`: WIFID y WIFI | etapa 13 |
   | 620 a 629 | `hispa_bt`: BTD, BT y BLUETOOTH (`usbbt64`; las 240 a 248 de Pentium) | `h64-discos` |
   | 630 | `hispa_nvidia`: NVIDIAD (`nvidia64`) | `h64-nvidia` |
-  | 640 a 649 | `hispa_cam`: CAMARAD, el permiso y el aviso de la cámara (`usbcam64`; sección 75) | `hispa64-camara` |
+  | 640 a 649 | `hispa_cam`: CAMARAD, el permiso y el aviso de la cámara (`usbcam64`; sección 76) | `hispa64-camara` |
   | 650 a 656 | `hispa_opt`: GRABAD, el permiso de grabar y la pregunta del escritorio (`optico64`) | `h64-grabar-discos` |
   | 660 | `hispa_wddm`: WDDMD enjaulado, la pantalla y la resolución (`wddm64`; en su rama era la 640) | `hispa64-wddm` (0.17) |
   | 670 | `hispa_servicio`: las marcas de los servicios y la carpeta de un usuario de servicio (op 4) (`procesos`; en su rama era la 640) | `hispa64-servidor` (0.17) |
@@ -15590,3 +15590,150 @@ correcto» y leer el CD en Windows. El teclado español, en el Bloc de notas.
    growisofs).
 Para la 5 hace falta una grabadora de Blu-ray en el taller (la del Asus no
 lo es).
+
+
+## 84. Hispa-64 0.17 (17/12/2026, rama `hispa64-0.17`): lo juntado e INSTALAR junto a Windows
+
+(De pruebas, sin publicar.) Encargo de Carlos: la próxima Hispa-64 es la
+que va a **instalar en su Asus GL553V junto a Windows** (el disco de 1 TB,
+reducido desde Windows para dejar unos 100 GB libres). Rama de integración
+`hispa64-0.17` desde la 0.16.4 publicada (`5749c9bf`).
+
+### Lo que entra (y por qué)
+
+| Rama | Punta | Por qué entra |
+|---|---|---|
+| `h64-grabar-discos` | `acfd388b` | pruebas en verde (99 bien, 0 mal: 53 en Linux y 46 en QEMU); trae la cámara hasta `0bac1d0c` |
+| `hispa64-camara` | `6fc93465` | Camara-1 a 3 probadas en el Asus (15 fps estables, el ratón bien, el espejo); Camara-4, en QEMU |
+| `h64-prueba-wifi` | `bcb54730` | PRUEBAWIFI y renovar DHCP, probados en QEMU (la memoria WiFi-1 del Asus, sin resultado todavía) |
+| `h64-acerca-de` | `06cbb94d` | pruebas 6/0 y 24/0 |
+| `h64-ext4` | `334b582b` | 61/0 en Linux (420.000 imágenes estropeadas) y 12/0 en QEMU |
+| `h64-oficina-retro` | `dc2a93b2` | todo en verde (Datos 17/0, Facturas 23/0, Pluma 13/0, Cuentas 14/0, retro64 7/0) |
+| `h64-aviso-actualizar` | `73ff9cc9` | LISTA según Claude 1 (10/12, 22:21); 25/0 y 14/0 |
+| `hispa64-wddm` | `e629ba59` | W0 a W9 probadas en el Asus (el driver de NVIDIA arranca, para y da el estado de la GTX 1050); W10, 51/0, 9/0, 14/0 y 11/0 en el PC |
+| `hispa64-servidor` | `f21d4933` | fases 0 a 4, auditada por Claude 1 (seg-servidor dentro, P1 cerrado); 622/3 de entorno en el PC |
+
+No hay más ramas de Hispa-64 pendientes: la de la Intel 7265 es
+`h64-prueba-wifi` (la de antes, `hispa64-iwl`, ya estaba en la 0.13).
+
+### Los choques, y cómo se han resuelto
+
+- **La llamada 640.** La querían tres: la cámara (640 a 649), WDDM (640) y
+  Hispa-Servidor (640). Se queda la cámara (probada en el Asus y con la
+  grabadora detrás en la 650 a 656); **WDDM pasa a la 660** y **las marcas
+  de servicio, a la 670** (el reparto de `sistema.cas`, la jaula de
+  `jaula_vale`, `maq_hispa.c`, Ajustes › Resolución, `gpu.c`,
+  `servicio.c`, `ayudante.c` y los documentos). La tabla de las llamadas
+  (sección 52) lo dice.
+- **«ACTUALIZAR mirar».** En `h64-prueba-wifi` era «solo mirar el
+  catálogo» (lo usa PRUEBAWIFI); en `h64-aviso-actualizar`, encender o
+  apagar el vigía (`mirar si|no`, lo usa Ajustes). Se queda «mirar» para el
+  vigía y lo de PRUEBAWIFI pasa a **`ACTUALIZAR ver [--desde URL]`**.
+- **El vigía y la doble firma.** El vigía (`h64-aviso-actualizar`) leía el
+  catálogo con su propia comprobación de Ed25519; el servidor cambió
+  ACTUALIZAR a **dos firmas** (Ed25519 y ML-DSA-65, `firmacat.c`) y
+  **«caduca=»**. Ahora las dos cosas van en `catalogo_de`, que usan
+  ACTUALIZAR y el vigía: el vigía tampoco se fía de un catálogo con una
+  sola firma ni caducado (-3, con el porqué en el registro). El tope de lo
+  que baja el vigía para la firma, de 4 KB a **16 KB** (las dos firmas son
+  unos 6,8 KB: con 4 KB el vigía no habría aceptado nunca un catálogo).
+  La serie de la unidad (`/ACTUALIZA.SER`, la del catálogo de cuando se
+  hizo la imagen) entra en `lee_serie` (`serie.c`).
+- **MAX_MÓDULOS**: 200 (la cámara, WDDM y el servidor lo subían por lo
+  mismo).
+- **El documento**: cada rama traía su «sección 75» (o 76, 77, 78). Ahora,
+  en orden: 75 Hispa-Servidor fase 1, 76 la cámara, 77 Acerca de, 78 la
+  oficina retrocompatible, 79 ext4, 80 WDDM, 81 la prueba del Wi-Fi, 82 el
+  aviso de las actualizaciones, 83 grabar discos y 84 esta. Lo que en el
+  código dice «sección 75» de la cámara, WDDM o la oficina, es la de su
+  rama: aquí, la 76, la 80 y la 78.
+
+### La versión
+
+`0.17` (núcleo, `uname`, imagen.sh, Acerca de, avisos y pruebas).
+
+### Lo que pide la 0.17 para publicarse (comprobado)
+
+- **ML-DSA en las firmas: sí.** El ACTUALIZAR de la 0.17 exige las dos
+  firmas (Ed25519 y ML-DSA-65); el vigía, también.
+- **La clave ML-DSA-65 de la familia NO existe todavía**:
+  `castel/nucleo64/firma/clave_mldsa65.h` está vacía. Con ella vacía, el
+  ACTUALIZAR de la 0.17 no acepta ningún catálogo (lo dice: «sin la clave
+  ML-DSA-65 de la familia») e `imagen.sh` no hace la imagen del usuario
+  (solo con `CLAVE_PQ_PENDIENTE=1`, que la marca como SOLO DE PRUEBAS).
+  **Antes de publicar la 0.17, Carlos tiene que crear la clave**
+  (`castel/nucleo64/firma/LEEME.TXT`, apartado 8: equipo sin red, dos
+  copias), poner la pública en `clave_mldsa65.h` y volver a hacer la
+  imagen.
+- **Refirmar cada 90 días: sí.** `catalogo64.py firma` pone «caduca=» a
+  90 días; ACTUALIZAR avisa cuando le quedan menos de 30 y no usa uno
+  caducado (con 7 días de margen) ni uno sin «caduca=»; el vigía, lo
+  mismo. Desde que se publique la 0.17, el catálogo de `/64/` hay que
+  volver a firmarlo antes de cada 90 días aunque no cambie nada.
+- La 0.16.4 instalada lee solo la primera línea de CATALOGO.FIR (la
+  Ed25519): puede pasar a la 0.17 por ACTUALIZAR con el catálogo nuevo.
+- La imagen del usuario, con `CATALOGO_PUBLICADO=/www/hispados/64/CATALOGO.TXT`
+  (la serie inicial, obligatoria).
+
+### INSTALAR junto a Windows (el Asus GL553V)
+
+Lo que ya hacía INSTALAR (etapa 12): en un disco con particiones, la
+opción «Instalar en el espacio libre, sin tocar lo que hay»: en GPT, la del
+sistema y la casa en el hueco libre más grande, y `\EFI\HISPA64` en la
+partición EFI de Windows (al lado de `\EFI\Microsoft`; `\EFI\BOOT` no se
+toca); el núcleo no deja escribir dentro de las particiones de antes; la
+entrada «Hispa-64» del firmware, la primera del orden; «Windows» en el menú
+de GRUB (`chainloader` de `bootmgfw.efi`).
+
+Lo nuevo en la 0.17:
+
+- **Lo libre de la EFI de Windows, antes de tocar nada.** La de Windows
+  suele ser de 100 MB y hay fabricantes que la llenan. INSTALAR mira lo
+  libre (`statfs`) contra lo que necesita GRUB (GRUBX64.EFI más 1 MB) antes
+  de escribir la tabla; si no cabe, se para con el disco como estaba y dice
+  por qué.
+- **`pruebas_windows64.sh`** (en la batería): un disco como el del Asus,
+  con el hueco **en medio** (al reducir C: desde Windows, el hueco queda
+  entre C: y la de recuperación, que va al final): la EFI de Windows de
+  100 MB con el arranque de Windows, un BCD y 30 MB «del fabricante», la
+  reservada de Microsoft, C: en NTFS, 20 GB libres y la de recuperación.
+  Desde la memoria USB por UEFI (OVMF): INSTALAR --lista lo ve «con
+  Windows»; INSTALAR en lo libre deja las cuatro de Windows octeto a octeto
+  y sus entradas de la tabla (GUID, inicio, fin, atributos) iguales, las
+  nuevas dentro del hueco, la EFI de Windows igual archivo a archivo salvo
+  `\EFI\HISPA64` (y fsck.fat sin quejas), y la entrada del firmware la
+  primera; sin la memoria, el firmware arranca Hispa-64; «Windows» en el
+  menú de GRUB arranca el Windows de mentira; con la EFI de Windows casi
+  llena, no se toca nada.
+
+Lo que **no** está probado: en un Asus de verdad (el firmware de Asus con
+sus entradas, Windows de verdad arrancando por `bootmgfw.efi` desde GRUB,
+BitLocker, que Windows vuelva a ponerse el primero tras una actualización).
+El LEEME de la memoria de prueba (FTP `Pruebas/Pendientes/ASUS-GL553V/`)
+lo explica paso a paso, con lo de BitLocker y el inicio rápido.
+
+### Novedades (para anunciar; solo lo probado)
+
+- **La cámara**: la Cámara de Hispa-64 con las cámaras USB (UVC, MJPEG):
+  fotos y vídeo, la vista en espejo, el permiso por programa y el aviso
+  «Cámara encendida». Probada en un Asus GL553V (15 imágenes por segundo
+  estables con poca luz, el vídeo sin cortes).
+- **El aviso de las actualizaciones**: una vez al día mira si hay
+  actualizaciones y lo avisa (sin bajar ni instalar nada); se apaga en
+  Ajustes › Actualizaciones.
+- **La oficina abre los documentos de todas las gamas anteriores**
+  (Hispa-8086, Hispa-386 y Hispa-Pentium): Pluma, Cuentas, Presentaciones,
+  Publicaciones, Datos y Facturas; al guardar, en el formato nuevo, sin
+  tocar el original.
+- **Leer discos de Linux** (ext2, ext3 y ext4), de solo leer.
+- **«Acerca de Hispa-64»** (Inicio › Ayuda; la orden `acerca`).
+- **Para el taller**: el driver de gráficos de NVIDIA para Windows arranca
+  dentro de Hispa-64, enjaulado, en un Asus GL553V con una GTX 1050 (lee la
+  temperatura y los relojes; todavía no dibuja).
+
+Dentro, pero **sin anunciar** hasta que se pruebe de verdad: grabar CD y
+DVD (sin probar con una grabadora real), lo nuevo de Camara-4 (brillo y
+color, temporizador, resolución, girar, cuadrícula), la prueba del Wi-Fi
+Intel 7265, instalar junto a Windows en un equipo de verdad, Hispa-Servidor
+(el aguante de 2 semanas acaba el 20/12) y la doble firma poscuántica (falta
+la clave).
