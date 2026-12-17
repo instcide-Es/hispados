@@ -16794,6 +16794,81 @@ da a ella los botones); `maquina` (las partes 16 y 17, el CD «como
 VirtualBox») hace lo mismo con la medida de la pantalla que dice el puerto
 serie.
 
+## 14 septemquadragies. El puntero que no se para (rama pentium-puntero-rescate, 17/12/2026, «(RESCATE)»)
+
+**Lo que pasaba.** La flecha la pinta el gestor de ventanas al componer
+(`con_piezas`, en `ventanas.cas`), y componer lo hace la tarea del escritorio
+en `pulso()`, cien veces por segundo. Si esa tarea está ocupada (cargar un
+programa del USB con `lanza()`, leer la carpeta ESCRITOR, el tapiz...) o un
+programa tiene el cerrojo de las ventanas, el ratón sigue llegando, pero nadie
+lo pinta: la flecha se queda quieta y parece que el equipo se ha colgado.
+
+**De dónde sale la idea.** Del TOP 1 del estudio
+`Estudios/Ideas-SOMA-LiberNT-Haiku-2026-12/INFORME.md` (E1), que viene de SOMA
+(MIT): SOMA_816 (el rescate), 837 (el trackpad PS/2) y 852 (sin rastro negro).
+Se ha leído su documentación y su código solo para entenderlo; **aquí está
+escrito de nuevo en Castel**, sin copiar nada.
+
+**Lo que es distinto en Hispa-Pentium.** Aquí la cuenta de dónde está la flecha
+ya la hace quien recibe el ratón: la interrupción 12 del PS/2 (también el
+touchpad Synaptics en modo absoluto, `tp_octeto`), la tarea del USB (ratones y
+la Tableta USB de VirtualBox) y la del táctil I2C, todos por `movido()` de
+`raton.cas`, con la misma velocidad del Panel. No hace falta la posición
+«sombra» de SOMA ni mirar la cola del 8042 sin sacar octetos (la trampa del
+837): el escritorio, al volver, lee `ratón_x`/`ratón_y`, el mismo sitio que
+ha pintado el rescate. No salta.
+
+**Cómo va.**
+1. `pulso()` apunta la hora de cada vuelta (`vuelta_us`, en µs).
+2. `movido()` llama al acabar a `al_mover` (`Ventanas.puntero_rescate`), con
+   las interrupciones tapadas.
+3. Si la flecha está en otro sitio que la que se ve y la última vuelta fue
+   hace **30 ms** o más, el rescate prueba la **llave de la pantalla**
+   (`video.cas`: `prueba_pantalla`, un `xchg`). Si la tiene `componer`, sale:
+   **nunca espera**, así que vale desde una interrupción.
+4. Repone lo que tapaba la flecha que se ve, desde una copia de hasta 64 × 64
+   (`bajo`), que `componer` guarda del doble búfer cada vez que pinta la
+   flecha (con el brillo de los ajustes rápidos). Lee de la pantalla (que ya
+   no tiene flecha) lo que va a tapar, lo guarda en la misma copia y pinta la
+   flecha encima en la baldosa, y de ahí a la pantalla de una vez. La forma
+   de la flecha va copiada: la caché de `cursores.cas` puede soltar la suya.
+5. `componer` toma la llave; antes de nada quita la flecha del rescate y
+   vuelve a pintar la suya (`deshaz_rescate`). Si el escritorio sigue parado
+   (un programa compone con la llamada 250), la pinta donde dice el ratón:
+   así las dos no se pisan.
+6. Los clics y la rueda no se tocan: siguen siendo del escritorio.
+7. No se rescata con un programa a pantalla completa (`COMPLETA`), con la
+   flecha escondida (un juego), con una flecha de más de 64 × 64, al cambiar
+   de modo o girar la pantalla (`reajusta` toma la llave), ni al apagar.
+   Hispa-Pentium no tiene lupa ni escalado de resolución.
+
+**Las opciones de la línea del cargador.**
+- `sinrescate`: lo de antes (para comparar).
+- `rescateprueba`: a los 3 s del arranque, la prueba. A: el escritorio,
+  parado 120 ms con el cerrojo tomado, recibe 8 movimientos de 8 puntos (por
+  `ratón_de_fuera`, el camino del USB) y mira la pantalla. B: 4 s parado
+  mientras el ratón se mueve de verdad. Lo dice todo por el puerto serie
+  («rescate: A: ...»).
+- `rescatedemo`: el escritorio se para 3 s cada 12 s (con un globo que lo
+  avisa). Es la memoria de prueba de Carlos.
+
+**Las pruebas** (la 51, `SOLO=punteros`, apartado 6 de
+`pruebas_punteros.sh`):
+- PS/2 y Tableta USB: en A, la flecha va de (400, 300) a (464, 300), pintada
+  por el rescate. Es igual punto a punto que la del gestor; donde estaba
+  queda lo del doble búfer, sin ningún punto negro. Al volver el escritorio,
+  su flecha está en el mismo sitio.
+- En B, QEMU mueve el ratón (la IRQ 12, o la tableta desde su tarea) con el
+  escritorio parado. La captura de ese momento tiene la flecha donde va el
+  ratón y es igual punto a punto que la de después, salvo la barra del reloj.
+- Con `sinrescate`, el rescate no pinta nada y la flecha se queda atrás.
+- `probar.sh`: `dedo_l` con dos argumentos ya no rompe con `set -u`. Antes,
+  `:raton` con una usb-tablet acababa la sesión.
+
+**Lo que falta.** Probarlo en hardware real: el TravelMate (PS/2) y el Acer
+One 10 (I2C-HID). La segunda fase es Hispa-64 (otra rama,
+`h64-puntero-rescate`).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

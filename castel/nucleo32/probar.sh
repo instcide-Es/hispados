@@ -207,7 +207,7 @@ fis() {
     *) echo $1 $2 ;;
   esac
 }
-dedo_l() { dedo_a $(fis $1 $2) $3; }
+dedo_l() { dedo_a $(fis $1 $2) ${3:-}; }
 dedo_a() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$(($1 * 32768 / PAN_AN))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$(($2 * 32768 / PAN_AL))}}]}}" "${3:-0.05}"; }
 dedo_b() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":$1,\"button\":\"${3:-left}\"}}]}}" "${2:-0.05}"; }
 toca() { dedo_l $1 $2 0.1; dedo_b true 0.12; dedo_b false 0.35; }

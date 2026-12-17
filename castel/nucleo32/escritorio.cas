@@ -43,6 +43,12 @@
 ;  «escritorio» (QEMU: -append escritorio), su orden «escritorio», o un
 ;  programa por la llamada al sistema 38 (la orden ESCRITORIO del intérprete).
 ;  Con «modo=1024x768» en la línea del cargador, ese modo (si no, 800x600).
+;  (RESCATE) Con «rescateprueba» en la línea del cargador, a los 3 s de
+;  arrancar, la prueba del puntero que no se para (ventanas.cas): A, el
+;  escritorio parado 120 ms con 8 movimientos de 8 puntos; B, parado 4 s
+;  mientras el ratón (de QEMU, o el de verdad) se mueve. Con «rescatedemo»,
+;  para notarlo con la mano: el escritorio se para 3 s cada 12 s (y lo dice
+;  un globo al empezar). «sinrescate», para comparar: la flecha se queda.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Escritorio
@@ -2957,6 +2963,7 @@ módulo Escritorio
         si no cierra_programas() entonces devolver fin
         quita_ayuda()
         desviado := falso
+        rescate_activo := falso                 ; (RESCATE) la pantalla de apagar es suya
         degradado(pantalla, 0, 0, pantalla.ancho, pantalla.alto, 0x123E7E, 0x1F6FC4)
         disquete(pantalla, pantalla.ancho div 2 - 48, pantalla.alto div 2 - 120, 96)
         si reiniciar entonces t := "Reiniciando el equipo..." sino t := "Apagando el equipo..." fin
@@ -4815,10 +4822,93 @@ módulo Escritorio
         fin
     fin
 
+    ; (RESCATE) la prueba del puntero que no se para («rescateprueba») y la
+    ; demostración («rescatedemo»: cada 12 s, el escritorio se para 3 s)
+    variable rescate_modo: nat32                ; 0: nada; 1: la prueba; 2: la demostración
+    variable rescate_fase: nat32
+    variable rescate_tic: nat32
+    función atiende_rescate()
+        variable d: arreglo [6] de nat32
+        variable x, yy: ent32
+        variable n: nat32
+        si rescate_modo = 0 o no arranque_hecho entonces devolver fin
+        si rescate_tic = 0 entonces
+            rescate_tic := tics ob 1
+            si rescate_modo = 2 entonces globo("Prueba del puntero: el escritorio se para 3 s cada 12 s. Mueve el ratón mientras.") fin
+            devolver
+        fin
+        si rescate_modo = 2 entonces
+            si tics - rescate_tic < 12 * HZ entonces devolver fin
+            tomar_consola()
+            escribir("rescate: demo: el escritorio, parado 3 s\n")
+            soltar_consola()
+            prueba_rescate(3000, falso)
+            d[0] := prueba_pintados
+            tomar_consola()
+            imprimir("rescate: demo: libre; el rescate ha movido la flecha %u veces\n", d)
+            soltar_consola()
+            rescate_tic := tics ob 1
+            devolver
+        fin
+        si tics - rescate_tic < 3 * HZ o rescate_fase >= 2 entonces devolver fin
+        si rescate_fase = 0 entonces
+            ; A: 120 ms, con 8 movimientos de 8 puntos (por donde llegan los del USB)
+            prueba_rescate(120, cierto)
+            d[0] := prueba_pintados
+            d[1] := nat32(prueba_x0)
+            d[2] := nat32(prueba_y0)
+            d[3] := nat32(prueba_x1)
+            d[4] := nat32(prueba_y1)
+            d[5] := nat32(prueba_x1 - prueba_x0)
+            tomar_consola()
+            imprimir("rescate: A: el escritorio, parado 120 ms con el cerrojo; 8 movimientos de 8 puntos: %u pintados por el rescate; la flecha, de (%d, %d) a (%d, %d): %d puntos\n", d)
+            d[0] := prueba_mal_nueva
+            d[1] := prueba_mal_vieja
+            d[2] := prueba_negros
+            imprimir("rescate: A: la flecha nueva, %u puntos distintos de los del gestor; donde estaba, %u distintos del doble búfer y %u negros\n", d)
+            soltar_consola()
+            pulso()
+            n := prueba_vuelta(x, yy)
+            d[0] := nat32(x)
+            d[1] := nat32(yy)
+            d[2] := n
+            tomar_consola()
+            imprimir("rescate: A: al volver el escritorio, su flecha en (%d, %d); %u puntos distintos\n", d)
+            soltar_consola()
+            rescate_fase := 1
+            rescate_tic := tics ob 1
+            devolver
+        fin
+        ; B: 4 s parado; el ratón lo mueve QEMU (la interrupción 12)
+        tomar_consola()
+        escribir("rescate: B: ocupado 4 s (mueve el ratón)\n")
+        soltar_consola()
+        prueba_rescate(4000, falso)
+        d[0] := prueba_pintados
+        d[1] := nat32(prueba_x1)
+        d[2] := nat32(prueba_y1)
+        d[3] := prueba_mal_nueva
+        d[4] := prueba_mal_vieja
+        d[5] := prueba_negros
+        tomar_consola()
+        imprimir("rescate: B: libre; %u pintados por el rescate; la flecha en (%d, %d), %u puntos distintos; donde estaba, %u distintos y %u negros\n", d)
+        soltar_consola()
+        pulso()
+        n := prueba_vuelta(x, yy)
+        d[0] := nat32(x)
+        d[1] := nat32(yy)
+        d[2] := n
+        tomar_consola()
+        imprimir("rescate: B: al volver el escritorio, su flecha en (%d, %d); %u puntos distintos\n", d)
+        soltar_consola()
+        rescate_fase := 2
+    fin
+
     función tarea_escritorio(n: nat32)
         variable f, h: nat32
         mientras cierto hacer
             pulso()
+            atiende_rescate()                   ; (RESCATE)
             mira_puntero()                      ; (PUNTEROS)
             atiende_emergente()
             si hay_resultado entonces
@@ -5071,6 +5161,9 @@ módulo Escritorio
             lanza_vigilante_agenda()
         fin
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
+        ; (RESCATE) la prueba del puntero que no se para, o su demostración
+        si palabra_del_cargador("rescateprueba") <> nulo entonces rescate_modo := 1 fin
+        si palabra_del_cargador("rescatedemo") <> nulo entonces rescate_modo := 2 fin
         ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
         si palabra_del_cargador("termo") <> nulo entonces
             apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)
