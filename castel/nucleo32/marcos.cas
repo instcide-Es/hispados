@@ -338,6 +338,31 @@ módulo Marcos
         devolver 0
     fin
 
+    ; (MEMORIA ALTA, nota de Claude 1) ¿toca [física, física + octetos) la
+    ; memoria de verdad? Lo que el mapa del cargador dice LIBRE (por debajo
+    ; de los 4 GB), y el primer mega; sin mapa, lo de debajo de límite_ram.
+    ; Así unos registros de un aparato por debajo de un trozo libre (una BIOS
+    ; que declara RAM por encima de los aparatos) se pueden poner a la vista
+    público función es_ram(física: nat32, octetos: nat32): bool
+        variable i, n, fin_, m0, m1, f0, f1: nat32
+        variable r: puntero a Región
+        si octetos = 0 entonces octetos := 1 fin
+        fin_ := física + octetos
+        si fin_ < física entonces fin_ := 0xFFFFFFFF fin
+        si física < 0x100000 entonces devolver cierto fin
+        n := regiones()
+        si n = 0 entonces devolver física < límite_ram fin
+        f0 := física div MARCO
+        f1 := marco_final(fin_)
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = LIBRE y marcos_de_región(r, m0, m1) entonces
+                si m0 < f1 y f0 < m1 entonces devolver cierto fin
+            fin
+        fin
+        devolver falso
+    fin
+
     ; ¿es de la memoria alta (la que el núcleo no ve con la identidad)?
     público función es_alto(dir: nat32): bool
         devolver dir >= límite
