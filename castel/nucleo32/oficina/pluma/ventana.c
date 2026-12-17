@@ -936,6 +936,9 @@ int pl_abre(const char *ruta)
 				k = i;
 		P.carpeta[k] = 0;
 	}
+	if (f == FMT_PLU86)
+		pl_aviso("Abierto: %s, de Pluma de Hispa-8086 (%u páginas); al guardar se pasa al formato nuevo sin tocar el original", sin_carpeta(ruta), P.d->n_pag);
+	else
 	pl_aviso("Abierto: %s (%s, %u páginas)", sin_carpeta(ruta), arch_extension(f), P.d->n_pag);
 	dice("pluma: abierto %s: %u párrafos, %u páginas", ruta, P.d->n_par, P.d->n_pag);
 	P.sucio = 1;
@@ -1492,6 +1495,8 @@ void pl_orden(int o)
 #endif
 		if (!P.ruta[0] || P.formato == FMT_TXT || P.formato == FMT_NADA)
 			dlg_abrir(1, 0);
+		else if (P.formato == FMT_PLU86)
+			dlg_guardar_viejo();	/* de Pluma de Hispa-8086: «Guardar en el formato nuevo» */
 		else
 			pl_guarda(P.ruta, P.formato);
 		break;

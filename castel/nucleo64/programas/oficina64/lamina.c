@@ -142,8 +142,15 @@ void lam_sanea(lam_doc *d)
 
 			o->x = acota(o->x, -20000, 20000, 0);
 			o->y = acota(o->y, -20000, 20000, 0);
-			o->an = acota(o->an, 1, 20000, 100);
-			o->al = acota(o->al, 1, 20000, 50);
+			if (o->tipo == LO_FORMA && o->forma == LF_LINEA) {
+				/* (una línea va de un extremo al otro: su ancho y su
+				 * alto pueden ser 0 o negativos) */
+				o->an = acota(o->an, -20000, 20000, 100);
+				o->al = acota(o->al, -20000, 20000, 0);
+			} else {
+				o->an = acota(o->an, 1, 20000, 100);
+				o->al = acota(o->al, 1, 20000, 50);
+			}
 			o->grosor = acota(o->grosor, 0, 200, 0);
 			o->tam = acota(o->tam, 1, 400, 18);
 			o->interlinea = acota(o->interlinea, 0.5, 5, 1);

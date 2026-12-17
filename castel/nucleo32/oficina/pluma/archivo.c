@@ -3,6 +3,7 @@
 #include <string.h>
 #include "archivo.h"
 #include "texto.h"
+#include "retro.h"
 
 int arch_formato_ext(const char *ruta)
 {
@@ -36,6 +37,8 @@ static int contiene(const u8 *d, u32 n, const char *s)
 
 int arch_formato_datos(const u8 *d, u32 n)
 {
+	if (retro_clase(d, n) == RETRO_PLU86)
+		return FMT_PLU86;
 	if (n >= 8 && !memcmp(d, "PLUMA1\x1a", 7))
 		return FMT_PLU;
 	if (n >= 5 && !memcmp(d, "{\\rtf", 5))
@@ -61,6 +64,7 @@ const char *arch_nombre_formato(int f)
 {
 	switch (f) {
 	case FMT_PLU: return "Documento de Pluma (.PLU)";
+	case FMT_PLU86: return "Documento de Pluma de Hispa-8086 (.PLU)";
 	case FMT_ODT: return "Documento de texto OpenDocument (.ODT)";
 	case FMT_DOCX: return "Documento de Word (.DOCX)";
 	case FMT_RTF: return "Texto enriquecido (.RTF)";
@@ -74,6 +78,7 @@ const char *arch_extension(int f)
 {
 	switch (f) {
 	case FMT_PLU: return "PLU";
+	case FMT_PLU86: return "PLU";
 	case FMT_ODT: return "ODT";
 	case FMT_DOCX: return "DOCX";
 	case FMT_RTF: return "RTF";
@@ -99,6 +104,7 @@ documento *arch_abre(const char *ruta, int *formato, char *error, u32 cabe)
 	error[0] = 0;
 	switch (f) {
 	case FMT_PLU: doc = plu_lee(d, n, error, cabe); break;
+	case FMT_PLU86: doc = plu86_lee(d, n, error, cabe); break;
 	case FMT_ODT: doc = odt_lee(d, n, error, cabe); break;
 	case FMT_DOCX: doc = docx_lee(d, n, error, cabe); break;
 	case FMT_RTF: doc = rtf_lee(d, n, error, cabe); break;
@@ -308,6 +314,9 @@ documento *txt_lee(const u8 *d, u32 n, char *error, u32 cabe)
 	documento *doc = doc_nuevo();
 	u32 i = 0, k;
 	int u8_ = es_utf8(d, n);
+	/* (las gamas de antes) un texto de DOS en la página 858 (los de Pluma y
+	 * EDITAR de Hispa-8086: con Á, Í, Ó, Ú y €), no en la 437 */
+	int p858 = !u8_ && retro_es_858(d, n);
 	u16 f;
 	u32 trozo[512];
 
@@ -326,6 +335,8 @@ documento *txt_lee(const u8 *d, u32 n, char *error, u32 cabe)
 
 		if (u8_)
 			i += (u32)utf8_lee(d + i, n - i, &c);
+		else if (p858)
+			c = retro_de858(d[i++]);
 		else
 			c = de437(d[i++]);
 		if (c == '\r')

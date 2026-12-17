@@ -1,0 +1,19 @@
+HOJA 1
+M EUR
+I 1
+C A1 1 Ventas del a¤o
+C F1 0 Este texto largo sigue en la otra p gina
+C A2 2 cursiva
+C B2 16392 centro
+C C2 16396 derecha
+C A3 32768 pan
+C B3 0 12,5
+C C3 32769 7
+C G3 0 siete
+C H3 0 8
+C A4 32768 vino
+C B4 16384 3
+C C4 49152 =B3+B4
+C A45 0 abajo
+C G45 0 esquina
+C A60 0 fin

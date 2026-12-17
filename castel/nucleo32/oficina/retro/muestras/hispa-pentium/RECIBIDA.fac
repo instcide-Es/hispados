@@ -1,0 +1,91 @@
+HISPA-FACTURAS 3
+# Facturas de Hispa-Pentium (la oficina de Hispa-Pentium). Texto UTF-8: «clave=valor» por secciones;
+# los importes, en euros con punto decimal; los porcentajes, en %; las cantidades, con punto.
+# Cada factura, «estado=borrador» (sin número) o «estado=emitida» (sin estado: emitida);
+# «fecha», la de expedición (la del día en que se emitió); «operacion», si es otra, la de la operación.
+
+[empresa]
+nombre=Taller Rescoldo
+nif=12345678Z
+direccion=Calle Mayor 1
+poblacion=43700 Albinyana
+telefono=
+correo=
+iban=
+pago=
+pie=Pago por transferencia
+logo=
+irpf=0
+
+[serie]
+prefijo=2026-
+nombre=Facturas de 2026
+rectificativa=0
+cifras=3
+
+[serie]
+prefijo=R2026-
+nombre=Rectificativas de 2026
+rectificativa=1
+
+[cliente]
+id=1
+nombre=Ana Soler
+nif=11111111H
+direccion=Plaza 2
+poblacion=
+correo=
+recargo=0
+
+[factura]
+estado=emitida
+numero=2026-001
+serie=2026-
+num=1
+fecha=2026-12-09
+cliente=1
+c_nombre=Ana Soler
+c_nif=11111111H
+c_direccion=Plaza 2
+c_poblacion=
+recargo=0
+irpf=0
+cobrada=0
+pago=
+linea=Reparar portatil	1.5	33.33	0	21	
+linea=Disco duro	1	49.9	0	21	
+linea=Descuento	1	-10	0	21	
+
+[factura]
+estado=emitida
+numero=2026-002
+serie=2026-
+num=2
+fecha=2026-12-09
+cliente=1
+c_nombre=Ana Soler
+c_nif=11111111H
+c_direccion=Plaza 2
+c_poblacion=
+recargo=0
+irpf=0
+cobrada=0
+pago=
+linea=Reparar portatil	1.5	33.33	0	21	
+linea=Disco duro	1	49.9	0	21	
+linea=Descuento	1	-10	0	21	
+
+[recibida]
+numero=A77
+iva_incluido=1
+fecha=2026-12-09
+cliente=0
+c_nombre=Luz y Fuerza
+c_nif=
+c_direccion=
+c_poblacion=
+recargo=0
+irpf=0
+cobrada=1
+pago=
+linea=Luz noviembre	1	65.7	0	21	

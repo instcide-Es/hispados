@@ -184,7 +184,7 @@ if [ "$o0" = 0 ] && [ "$(head -1 m.fac)" = "HISPA-FACTURAS 2" ] && [ "$o1" = 3 ]
    && [ "$(head -1 viejo.fac)" = "HISPA-FACTURAS 2" ] && grep -A3 "^numero=2026-0004$" viejo.fac | grep -q "^fecha=2026-12-01$"; then
   ok "un .FAC 1 de antes, sin «estado=»: se abre con las 3 emitidas (no se quitan; 2026-0002 da 350,70); un borrador nuevo, emitido el 01/12, es la 2026-0004 del 01/12; se guarda como «HISPA-FACTURAS 2», cada factura con su estado"
 else ko "un .FAC de antes: $o1 | $o2 | $o3 | $o4 | $o5 | $(head -1 viejo.fac)"; fi
-sed '1s/.*/HISPA-FACTURAS 3/' m.fac > v3.fac; md3=$(md5sum < v3.fac)
+sed '1s/.*/HISPA-FACTURAS 4/' m.fac > v3.fac; md3=$(md5sum < v3.fac)
 o6=$("$F" --comprueba v3.fac); o7=$("$F" --nueva v3.fac 2026- - 1)
 printf 'captura version-nueva\ntecla ret\ntecla ctrl-g\n' > g0b.txt
 rm -f "Libro nuevo.fac"
@@ -192,8 +192,8 @@ OFI_GUION=g0b.txt OFI_VENTANA=1280x800 OFI_TEMA=claro "$F" v3.fac > s0b.txt 2>&1
 if [ "$o6" = "facturas: no se puede abrir v3.fac: Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta" ] && grep -q "versión más nueva" <<< "$o7" \
    && grep -q "facturas: no se abre v3.fac: Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta" s0b.txt \
    && [ "$md3" = "$(md5sum < v3.fac)" ] && [ -s "Libro nuevo.fac" ] && [ -z "$(asan s0b.txt)" ]; then
-  ok "un .FAC 3 (de una versión más nueva) no se abre: «Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta», sin ventana y en la ventana (en un cuadro), y no se toca"
-else ko "un .FAC 3: $o6 | $o7 | $(grep 'no se abre' s0b.txt)$(asan s0b.txt)"; fi
+  ok "un .FAC 4 (de una versión más nueva: la 3 es la de los libros que vienen de Hispa-386) no se abre: «Este archivo es de una versión más nueva de Facturas; no se puede abrir con esta», sin ventana y en la ventana (en un cuadro), y no se toca"
+else ko "un .FAC 4: $o6 | $o7 | $(grep 'no se abre' s0b.txt)$(asan s0b.txt)"; fi
 # ---- 3. el PDF y el CSV ----
 "$F" --pdf m.fac 2026-0002 f2.pdf > p.txt 2>&1
 "$F" --pdf n.fac R2026-0001 fr.pdf > p2.txt 2>&1

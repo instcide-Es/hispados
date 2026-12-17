@@ -59,7 +59,7 @@ if [ ! -f "$O/ap_letras.o" ] || [ "$AC/ap_letras.c" -nt "$O/ap_letras.o" ] || [ 
   "$CC" $CF -w $INC -I"$O" -c "$AC/ap_letras.c" -o "$O/ap_letras.o"
 fi
 COMUN="$O/ap_letras.o"
-for c in texto ttf letras lienzo ui cinta iconos hoy orto avisa archivo_hoy zip xml pdfsal imagen miniz_ofi; do
+for c in texto ttf letras lienzo ui cinta iconos hoy orto avisa archivo_hoy zip xml pdfsal imagen miniz_ofi retro; do
   f=""; case $c in letras|imagen|miniz_ofi) f="-w" ;; esac
   compila "$OFI/comun/$c.c" "$O/comun_$c.o" $f; COMUN="$COMUN $O/comun_$c.o"
 done

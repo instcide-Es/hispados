@@ -414,6 +414,9 @@ int fa_pdf(const fa_libro *b, int i, bufer *sal)
 			}
 			yd += 4;
 		}
+		/* (las gamas de antes: las de Facturas de Hispa-386 con los precios con el IVA dentro) */
+		if (F->iva_incluido)
+			yd += 11 * parte(M, yd, xl - M - 20, "Los precios y los importes de las líneas llevan el IVA incluido.", 8.5, 0, TINTA, 11, 1);
 		if (F->nota[0])
 			yd += 11 * parte(M, yd, xl - M - 20, F->nota, 8.5, 0, TINTA, 11, 1);
 		(void)yt;

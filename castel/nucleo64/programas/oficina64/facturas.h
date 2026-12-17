@@ -41,6 +41,15 @@ typedef struct {
 	char prefijo[24];	/* «2026-», «R2026-» */
 	char nombre[80];
 	int rectificativa;
+	/* (las gamas de antes) las cifras del número: 0 o 4, «2026-0001»; las
+	 * series que vienen de Facturas de Hispa-386 llevan 3 («2026-001») y
+	 * siguen con las suyas: no se renumera nada */
+	int cifras;
+	/* (las gamas de antes) una serie HISTÓRICA: las facturas que en Hispa-386
+	 * llevaban un número puesto a mano (sin serie, o repetido). Se conservan
+	 * tal cual, con su número de entonces; no admite facturas nuevas y no se
+	 * le piden números correlativos */
+	int historica;
 } fa_serie;
 
 typedef struct {
@@ -79,6 +88,11 @@ typedef struct {
 	char cobro[11];
 	char pago[120];
 	char nota[260];		/* (sale en el PDF: de una emitida, tampoco se cambia) */
+	/* (las gamas de antes) los precios de las líneas llevan el IVA dentro
+	 * (Facturas de Hispa-386: «la luz, 65,70»): la suma de los importes es lo
+	 * que se paga; la base es la suma entre (1 + tipo), y la cuota, el resto.
+	 * Así sus importes salen al céntimo como en el programa de entonces */
+	int iva_incluido;
 	fa_linea *l;
 	int nl;
 } fa_factura;
@@ -93,6 +107,13 @@ typedef struct {
 	int ns;
 	fa_factura *f;
 	int nf;
+	/* (las gamas de antes) las facturas RECIBIDAS (los gastos: la luz, el
+	 * taller...) de Facturas de Hispa-386: no son de ninguna serie; su
+	 * «numero» es el que les puso quien las mandó, «c_nombre»... el
+	 * proveedor, «cobrada» que está pagada. Van aparte de las emitidas: ni
+	 * se numeran ni se emiten ni salen en el libro de emitidas */
+	fa_factura *r;
+	int nr;
 } fa_libro;
 
 #define FA_TRAMOS 8
@@ -131,9 +152,30 @@ void fa_libro_suelta(fa_libro *b);
  * estado: emitida; sin fecha de operación: la misma) y la 2; una más nueva
  * (3, 4...) no se abre */
 #define FA_VERSION 2
+/* (las gamas de antes) la versión 3 es la 2 con lo que traen los libros de
+ * Facturas de Hispa-386: series con otras cifras o históricas, facturas con
+ * el IVA incluido y las recibidas. Solo se escribe «3» si el libro lleva
+ * algo de eso (un programa de antes, que no lo entendería, no lo abre); si
+ * no, se sigue escribiendo «2» */
+#define FA_VERSION_MAX 3
+/* el número de la factura «num» de la serie: su prefijo y sus cifras */
+void fa_numero_de(const fa_libro *b, int serie, int num, char *d, u32 cabe);
+/* una factura recibida más (vacía); NULL si no hay memoria */
+fa_factura *fa_recibida_nueva(fa_libro *b);
+/* las recibidas, en CSV (con «;» y la coma decimal; del año, o todas con 0) */
+u32 fa_csv_recibidas(const fa_libro *b, int ano, char **t);
 u32 fa_escribe(const fa_libro *b, char **t);
 int fa_lee(fa_libro *b, const char *t, u32 n, const char **error);
 int fa_lee_archivo(fa_libro *b, const char *ruta, const char **error);
+
+/* ---- el archivo de Facturas de Hispa-386 y Hispa-486 (FACTURAS.DAT:
+ * facturas_386.c) ---- */
+int fa_es_386(const u8 *d, u32 n);
+/* lo lee en un libro nuevo: nada se pierde ni se renumera (cada emitida, con
+ * su número y sus importes de entonces; las recibidas, a b->r). «ano», el de
+ * hoy (para la serie de los borradores y de las nuevas). En «resumen», lo
+ * que traía («12 emitidas, 1 borradores y 7 recibidas»). 0 si va bien */
+int fa_lee_386(fa_libro *b, const u8 *d, u32 n, int ano, char *resumen, u32 cabe, const char **error);
 
 /* ---- lo de dentro ---- */
 fa_cliente *fa_cliente_id(fa_libro *b, int id);

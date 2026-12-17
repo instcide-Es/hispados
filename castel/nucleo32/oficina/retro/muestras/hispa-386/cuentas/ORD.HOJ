@@ -1,0 +1,22 @@
+HOJA 1
+M EUR
+C A1 0 Nombre
+C B1 0 Ciudad
+C C1 0 Edad
+C D1 0 Doble
+C A2 0 Pau
+C B2 0 Alba
+C C2 0 33
+C D2 0 =C2*2
+C A3 0 Luis
+C B3 0 Alba
+C C3 0 25
+C D3 0 =C3*2
+C A4 0 Eva
+C B4 0 Reus
+C C4 0 41
+C D4 0 =C4*2
+C A5 0 Ana
+C B5 0 Reus
+C C5 0 30
+C D5 0 =C5*2

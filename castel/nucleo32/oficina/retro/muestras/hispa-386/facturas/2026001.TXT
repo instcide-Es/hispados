@@ -1,0 +1,20 @@
+Taller Rescoldo                               FACTURA
+12345678Z                                     N£mero: 2026-001
+Calle Mayor 1                                 Fecha:  09/12/2026
+43700 Albinyana
+
+Cliente: Ana Soler
+NIF:     11111111H
+         Plaza 2
+
+Concepto                              Cantidad       Precio      Importe
+------------------------------------------------------------------------
+Reparar portatil                           1,5        33,33        50,00
+Disco duro                                   1        49,90        49,90
+Descuento                                    1       -10,00       -10,00
+------------------------------------------------------------------------
+                                            Base imponible:        89,90
+                                                  IVA 21 %:        18,88
+                                                     TOTAL:       108,78
+
+Pago por transferencia

@@ -488,6 +488,8 @@ int lam_formato(const char *ruta, const u8 *d, u32 n)
 	extension(ruta ? ruta : "", ext);
 	if (n >= 4 && !memcmp(d, "%PDF", 4))
 		return LFMT_PDF;
+	if (lam_es_386(d, n))
+		return LFMT_386;
 	if (n > 4 && d[0] == 'P' && d[1] == 'K') {
 		zip_lector *z = zip_abre(d, n);
 		int f = -1;
@@ -517,6 +519,7 @@ lam_doc *lam_abre(const u8 *datos, u32 n, const char *ruta, const char **error)
 	case LFMT_ODP: return lam_lee_odp(datos, n, error);
 	case LFMT_PPTX: return lam_lee_pptx(datos, n, error);
 	case LFMT_PDF: *error = "es un PDF: se abre con el Lector de PDF"; return NULL;
+	case LFMT_386: return lam_lee_386(datos, n, error);
 	default: return lam_lee(datos, n, error);
 	}
 }

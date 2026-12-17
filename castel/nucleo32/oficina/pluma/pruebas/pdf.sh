@@ -37,7 +37,7 @@ FIN
 printf '#define MINIZ_NO_STDIO\n#define MINIZ_NO_TIME\n#define MINIZ_NO_ARCHIVE_APIS\n#define MINIZ_NO_ZLIB_COMPATIBLE_NAMES\n#include "miniz.c"\n' > $O/miniz_prueba.c
 OBJS=""
 for c in comun/texto.c comun/so_anfitrion.c comun/ttf.c comun/letras.c comun/lienzo.c comun/imagen.c comun/pdfsal.c \
-         pluma/doc.c pluma/maqueta.c pluma/editar.c pluma/archivo.c pluma/f_plu.c pluma/pinta_pag.c pluma/f_pdf.c \
+         pluma/doc.c pluma/maqueta.c pluma/editar.c pluma/archivo.c pluma/f_plu.c pluma/f_plu86.c comun/retro.c pluma/pinta_pag.c pluma/f_pdf.c \
          pluma/pruebas/prueba_pdf.c $O/stubs.c $O/letras_dejavu.c $O/miniz_prueba.c; do
   case $c in /*) f=$c ;; *) f=$OF/$c ;; esac
   W="-Wall -Wextra -Wno-unused-parameter -Wno-sign-compare"

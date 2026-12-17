@@ -144,6 +144,10 @@ void dlg_aviso(const char *titulo, const char *t);
 void dlg_imprimir(void);	/* [Hispa-64, etapa 11 a] por IPP (IMPRIMIR) o a PDF */
 #endif
 void dlg_guardar_cambios(int orden);
+/* (las gamas de antes) al guardar una hoja de Cuentas de Hispa-8086: «Guardar en el formato nuevo» */
+void dlg_guardar_viejo(void);
+/* el nombre nuevo para ella (el del original con .HOJ: uno que no exista) */
+void cu_nombre_nuevo(char *d, u32 cabe);
 #ifdef OFI_HOY
 #include "hoy.h"
 /* [Oficina 64] la copia de recuperación de otra vez: preguntar, y abrirla */
