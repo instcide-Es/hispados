@@ -1288,10 +1288,12 @@ static void di_medida(int al_registro)
 	if (al_registro)
 		sc(SC_MM, 10, (u32)t, (u32)MIN(strlen(t), 240));
 	/* (CONSOLAS-RITMO) el ritmo: los tirones y el sonido */
-	snprintf(t, sizeof t, "%s: ritmo: %u tirones/min; un cuadro, %u us (%s); sin dibujar %u, puesto en hora %u; sonido: %d ms en la cola, ajuste %+d ppm (de %+d a %+d), huecos %u, tirados %u",
+	/* (la biblioteca de C de aquí no sabe «%+d»: el signo, a mano) */
+	snprintf(t, sizeof t, "%s: ritmo: %u tirones/min; un cuadro, %u us (%s); sin dibujar %u, puesto en hora %u; sonido: %d ms en la cola, ajuste %c%d ppm (de %c%d a %c%d), huecos %u, tirados %u",
 		 PRE, (unsigned)v_tir, (unsigned)periodo_us(), sincronizado ? "uno por refresco" : "por el reloj", (unsigned)rt.n_sin_dibujo,
-		 (unsigned)rt.n_en_hora, rt.delante256 < 0 ? -1 : (int)(rt.delante256 / 256), (int)rt.ppm, (int)rt.ppm_menor, (int)rt.ppm_mayor,
-		 (unsigned)rt.n_huecos, (unsigned)rt.n_tirados);
+		 (unsigned)rt.n_en_hora, rt.delante256 < 0 ? -1 : (int)(rt.delante256 / 256), rt.ppm < 0 ? '-' : '+', (int)(rt.ppm < 0 ? -rt.ppm : rt.ppm),
+		 rt.ppm_menor < 0 ? '-' : '+', (int)(rt.ppm_menor < 0 ? -rt.ppm_menor : rt.ppm_menor), rt.ppm_mayor < 0 ? '-' : '+',
+		 (int)(rt.ppm_mayor < 0 ? -rt.ppm_mayor : rt.ppm_mayor), (unsigned)rt.n_huecos, (unsigned)rt.n_tirados);
 	serie("%s\n", t);
 	if (al_registro)
 		sc(SC_MM, 10, (u32)t, (u32)MIN(strlen(t), 240));
