@@ -128,6 +128,25 @@ módulo Smp64
         fin
     fin
 
+    ; [suspender] los procesadores parados para dormir (S3: Suspende64), un
+    ; bit cada uno: no atienden avisos hasta que vuelven, y vuelven con la TLB
+    ; vacía (un INIT y su CR3 otra vez): ni se les avisa ni se les espera.
+    ; Antes sí: un programa que soltaba memoria nada más volver de suspender,
+    ; con el procesador 0 solo todavía, se quedaba esperando —con las
+    ; interrupciones quitadas— a uno que no podía volver hasta que él acabara
+    ; (los vuelve a encender el hilo de suspender, en ese mismo procesador): a
+    ; los 10 s, «un procesador no contesta al aviso de vaciar su TLB», y el
+    ; NMI de la parada, con los demás aún en el código del firmware,
+    ; reiniciaba el equipo sin decir nada.
+    público variable tlb_dormidos: nat64
+
+    ; (Suspende64, con las interrupciones quitadas, mientras espera a que los
+    ; demás se paren) lo que otro esté pidiendo vaciar, atendido: si no, ese
+    ; otro no acaba y no se para
+    público función tlb_atiende()
+        atiende_tlb()
+    fin
+
     ; (con las interrupciones quitadas) el aviso que haya pendiente, atendido
     función atiende_tlb()
         variable c: puntero a Cpu
@@ -171,11 +190,17 @@ módulo Smp64
         g := tlb_gen + 1
         pon_atómico(dirección(tlb_gen), g)
         m.tlb_visto := g
-        ipi_a_los_demás(0x4000 ob V_TLB)
+        ; ([suspender] uno a uno, y no a los que están parados para dormir)
         k := 0
         mientras k < n_cpus hacer
             c := cpu(k)
-            si k <> m.número y c.en_marcha <> 0 y c.parado = 0 entonces
+            si k <> m.número y c.en_marcha <> 0 y c.parado = 0 y (tlb_dormidos >> nat64(k)) yb 1 = 0 entonces ipi(c.apic, 0x4000 ob V_TLB) fin
+            k := k + 1
+        fin
+        k := 0
+        mientras k < n_cpus hacer
+            c := cpu(k)
+            si k <> m.número y c.en_marcha <> 0 y c.parado = 0 y (tlb_dormidos >> nat64(k)) yb 1 = 0 entonces
                 ; [etapa 8] 2 s otra vez (en la 6 fueron 10: la consola se dibujaba
                 ; con las interrupciones quitadas; ahora la dibuja el hilo
                 ; «pantalla», con ellas puestas, y escribir solo cambia el texto)
@@ -238,7 +263,7 @@ módulo Smp64
             k := 0
             mientras k < n_cpus hacer
                 c := cpu(k)
-                si k <> m.número y c.en_marcha <> 0 y c.parado = 0 y c.espacio = esp entonces
+                si k <> m.número y c.en_marcha <> 0 y c.parado = 0 y c.espacio = esp y (tlb_dormidos >> nat64(k)) yb 1 = 0 entonces
                     ipi(c.apic, 0x4000 ob V_TLB)
                     a_cuántos := a_cuántos + 1
                     avisados := avisados ob (nat64(1) << nat64(k))

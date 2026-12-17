@@ -1246,7 +1246,8 @@ módulo Fat64
 
     ; ---- vaciar ----
     ; el FSInfo al día (si ha cambiado) y todo lo del volumen al disco
-    público función fat_vacía(m: nat32): ent64
+    ; el FSInfo, al día (en la caché)
+    público función fat_fsinfo(m: nat32)
         variable x: puntero a Montaje
         variable v: arreglo [2] de nat32
         x := mm(m)
@@ -1255,6 +1256,12 @@ módulo Fat64
             v[1] := nat32(x.próximo)
             si cb_escribe(x.disco, x.fsinfo + 488, nat64(dirección(v[0])), 8) entonces x.libres_cambiado := 0 fin
         fin
+    fin
+
+    público función fat_vacía(m: nat32): ent64
+        variable x: puntero a Montaje
+        x := mm(m)
+        fat_fsinfo(m)
         si x.solo_leer <> 0 entonces devolver 0 fin
         devolver cb_vacía(x.disco)
     fin

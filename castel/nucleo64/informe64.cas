@@ -333,7 +333,7 @@ módulo Informe64
         fin
         si cs = 0x0106 entonces
             si sa_n_ctl > 0 entonces
-                escribir("ahci64 (SATA): ", sa_n_discos, " discos y ", sa_atapi, " lectores de CD/DVD en total (los CD/DVD, sin controlador)")
+                escribir("ahci64 (SATA): ", sa_n_discos, " discos y ", sa_atapi, " lectores de CD/DVD en total (", sa_n_lect, " con el servicio GRABAD)")
             sino
                 escribir("FALTA: ahci64 no la ha puesto en marcha")
                 si sa_motivo <> nulo entonces escribir(" (", sa_motivo, ")") fin

@@ -43,6 +43,7 @@ módulo Usb64
     público constante DE_HUB = 3
     público constante DE_RED = 4                ; [etapa 10] la red por USB (CDC-ECM: usbred64.cas)
     público constante DE_BT = 5                 ; [Bluetooth] un adaptador Bluetooth (HCI por USB: usbbt64.cas)
+    público constante DE_CAM = 6                ; [la cámara] una cámara (vídeo USB: usbcam64.cas)
 
     público tipo Interfaz = estructura
         número, clase, subclase, protocolo: nat32
@@ -128,6 +129,21 @@ módulo Usb64
         p := nat64(tipo_ yb 0xFF) ob (nat64(petición yb 0xFF) << 8) ob (nat64(valor_ yb 0xFFFF) << 16) ob (nat64(índice yb 0xFFFF) << 32) ob (nat64(n) << 48)
         cierra_mutex(dirección(a.m))
         r := Xhci64.control(a.ctl, a.r.ranura, dirección(a.e0), p, a.búfer + 2048, n, tipo_ yb 0x80 <> 0)
+        abre_mutex(dirección(a.m))
+        devolver r
+    fin
+
+    ; [la cámara] una de control de entrada con los datos en otra memoria
+    ; (física y seguida, sin cruzar 64 KB: un descriptor de configuración que
+    ; no cabe en media página); da lo que ha llegado, o < 0
+    público función u_control_en(a: puntero a Aparato, tipo_: nat32, petición: nat32, valor_: nat32, índice: nat32, n: nat32, fís: nat64): ent32
+        variable p: nat64
+        variable r: ent32
+        si a.ido entonces devolver T_FALLO fin
+        si n > 0xFFFF entonces n := 0xFFFF fin
+        p := nat64(tipo_ yb 0xFF) ob (nat64(petición yb 0xFF) << 8) ob (nat64(valor_ yb 0xFFFF) << 16) ob (nat64(índice yb 0xFFFF) << 32) ob (nat64(n) << 48)
+        cierra_mutex(dirección(a.m))
+        r := Xhci64.control(a.ctl, a.r.ranura, dirección(a.e0), p, fís, n, tipo_ yb 0x80 <> 0)
         abre_mutex(dirección(a.m))
         devolver r
     fin

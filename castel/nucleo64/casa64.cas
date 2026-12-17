@@ -244,16 +244,20 @@ módulo Casa64
 
     ; (Nodos64.al_soltar_vfs y el hilo; con el mutex del VFS tomado) lo sucio
     ; de la casa, confirmado: el FSInfo al día y el diario
+    ; (sin parar a nadie: Discos64.cb_diario_despega hace la foto de lo
+    ; sucio y la escribe su hilo; si el vuelo de antes sigue en el aire, se
+    ; deja para luego: abre_vfs y el hilo de aquí vuelven a probar)
     función confirma()
         si casa_m = NADA entonces devolver fin
-        fat_vacía(casa_m)
-        última_ns := ahora_ns()
+        fat_fsinfo(casa_m)
+        si cb_diario_despega() entonces última_ns := ahora_ns() fin
     fin
 
     ; el hilo «casa»: cada segundo mira; lo que lleve 5 s sucio, confirmado
     función hilo_(arg: nat64)
         mientras no parar hacer
             duerme_ms(1000)
+            cb_diario_remata()                  ; (la transacción que iba en vuelo y ya está en el disco)
             si dj_sucios > 0 y ahora_ns() - última_ns >= 5000000000 entonces
                 cierra_vfs()
                 si casa_m <> NADA y no parar entonces confirma() fin

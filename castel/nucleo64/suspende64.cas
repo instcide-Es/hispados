@@ -725,6 +725,7 @@ módulo Suspende64
         variable b, t0: nat64
         variable bien: bool
         si no sabe entonces devolver falso fin
+        si s3_antes <> 0 entonces llama_(s3_antes) fin      ; [la cámara] lo que hay que dejar hecho antes (la cámara, apagada)
         escribir("Suspender: lo de los discos, al disco...\n")
         vfs_sync()
         cierra_vfs()
@@ -742,10 +743,25 @@ módulo Suspende64
             i := i + 1
         fin
         sin_socorro := cierto                   ; [0.13.3] parados a propósito: que el vigilante no les mande socorros
+        ; [suspender] pararlos y apuntarlos como dormidos para los avisos de la
+        ; TLB (Smp64.tlb_dormidos), de un tirón y con las interrupciones
+        ; quitadas: así ningún otro hilo de este procesador se pone a esperar a
+        ; uno ya parado antes de que esté apuntado. Mientras se paran, lo que
+        ; alguno esté pidiendo vaciar aquí se atiende (si no, ese no acaba)
+        b := sin_ints()
         si n_en_marcha > 1 entonces ipi_a_los_demás(0x4000 ob V_S3) fin
         t0 := ahora_ns()
-        mientras cuenta_congelados() + 1 < n_en_marcha y ahora_ns() - t0 < 2000000000 hacer pausa() fin
+        mientras cuenta_congelados() + 1 < n_en_marcha y ahora_ns() - t0 < 2000000000 hacer
+            tlb_atiende()
+            pausa()
+        fin
         congelados := cuenta_congelados()
+        i := 1
+        mientras i < n_cpus hacer
+            si gu[i].congelado <> 0 entonces tlb_dormidos := tlb_dormidos ob (nat64(1) << nat64(i)) fin
+            i := i + 1
+        fin
+        restaura(b)
         si congelados + 1 < n_en_marcha entonces escribir("Suspender: ¡solo ", congelados, " de ", n_en_marcha - 1, " procesadores se han parado!\n") fin
         escribir("Suspender: a dormir (S3, SLP_TYP ", slp_a, "); ", congelados, " procesadores parados\n")
         con_tic := tic_va
@@ -767,6 +783,10 @@ módulo Suspende64
         fin
         ; ---- de vuelta (o no se ha dormido) ----
         si bien entonces
+            ; [la cámara] lo primero, antes de dejar entrar interrupciones (y
+            ; con ellas, a los demás hilos): lo que no puede esperar a
+            ; reanuda_aparatos (los aparatos USB de antes, dados por idos)
+            si s3_pronto <> 0 entonces llama_(s3_pronto) fin
             sale8(0x21, 0xFF)                       ; el 8259, tapado
             sale8(0xA1, 0xFF)
             pon_io()
@@ -818,10 +838,16 @@ módulo Suspende64
                 si s3_traza entonces escribir("Suspender: (el procesador ", i, ", APIC ", cpu(i).apic, ", otra vez)\n") fin
                 vuelve_núm := i
                 si bien entonces
-                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces aps_vueltos := aps_vueltos + 1 fin
+                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces
+                        aps_vueltos := aps_vueltos + 1
+                        tlb_dormidos := tlb_dormidos yb nob (nat64(1) << nat64(i))     ; [suspender] ya atiende otra vez
+                    fin
                 sino
                     ; (no se ha dormido: siguen con su estado; un INIT y otra vez)
-                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces aps_vueltos := aps_vueltos + 1 fin
+                    si reenciende(cpu(i).apic, gu[i].pila, nat64(dirección(vuelve_ap)), nat64(dirección(gu[i].llegó))) entonces
+                        aps_vueltos := aps_vueltos + 1
+                        tlb_dormidos := tlb_dormidos yb nob (nat64(1) << nat64(i))
+                    fin
                 fin
             fin
             i := i + 1
@@ -866,6 +892,8 @@ módulo Suspende64
 
     ; los aparatos, otra vez (Hispa64 lo pone: los drivers no son de aquí)
     público variable s3_aparatos: nat64
+    público variable s3_antes: nat64            ; [la cámara] (lo pone Hispa64) lo que se hace antes de dormir
+    público variable s3_pronto: nat64           ; [la cámara] (lo pone Hispa64) lo primero al volver, aún sin interrupciones
     función reanuda_aparatos()
         si s3_aparatos <> 0 entonces llama_(s3_aparatos) fin
     fin

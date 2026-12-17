@@ -406,7 +406,8 @@ const char *op_error(int e)
 	case ENOENT: return "ya no está (se ha movido o borrado)";
 	case EACCES:
 	case EPERM: return "no tiene permiso";
-	case EROFS: return "el disco es de solo leer";
+	/* (la prueba de la cámara en el ASUS GL553VD: «el disco es de solo leer» no decía qué hacer) */
+	case EROFS: return "ese disco es de solo leer: en él no se puede guardar ni borrar nada. Elija otro sitio, como Mi carpeta";
 	case ENOSPC: return "no queda sitio en el disco";
 	case EEXIST: return "ya hay uno con ese nombre";
 	case ENOTEMPTY: return "la carpeta no está vacía";

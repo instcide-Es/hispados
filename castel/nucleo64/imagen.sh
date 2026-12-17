@@ -137,7 +137,7 @@ if [ "${WEB:-0}" = 1 ]; then
   # (la de las pruebas). Se queda lo de la lista (y las bibliotecas compartidas)
   if [ "${BATERIA:-0}" != 1 ]; then
     USUARIO=" ORDENES VENTANAS NOTAS TERMINAL CAPTURA AVISA PLUMA CUENTAS DICCIO.DAT LETRAS.TAR LETRAS2.TAR SINONIM.DAT CURL LUA PING IFCONFIG DESCARGA NTP ECO ACPICA64.BIN DEJAVU.TTF INSTALAR ACTUALIZAR USUARIOS ADMIN ENTRAR
-      WIFID WIFI REDWIFI NVIDIAD BTD BT BLUETOOTH
+      WIFID WIFI REDWIFI NVIDIAD BTD BT BLUETOOTH CAMARAD CAMARA GRABAD GRABAR GRABADISCO
       CALCULADORA RELOJ CARACTERES BLOC LECTOR EQUIPO AJUSTES CORREO AGENDA TERMO PRESENTA PUBLICA DATOS FACTURAS
       SEGURIDAD WG TAILSCALE ESCUDO ESCUDOD SSH SSHD
       ld-musl-x86_64.so.1 SONAR INICIO.WAV APAGAR.WAV AVISO.WAV ERROR.WAV
@@ -405,6 +405,10 @@ rm -f "$Q" "$S/marca.txt" "$S/leeme.txt" "$S/largo.txt" "$S/patron.bin"
 python3 -I "$AQUI/programas/hazcasa.py" --formatea "$K" $(( F3 - I3 + 1 )) 32768 "$I3"
 printf 'Esta es la casa de Hispa-64: lo que se guarda en /casa (Documentos,\r\nDescargas, lo del navegador...) queda aqu\xc3\xad, en esta partici\xc3\xb3n.\r\n' > "$S/casa.txt"
 mcopy -i "$K" "$S/casa.txt" "::LEEME.TXT"
+# [grabar] CASA_EXTRA=CARPETA: lo de esa carpeta, a la casa (la memoria de una
+# prueba del taller: Grabar-1 lleva en Documentos su PRUEBA.ISO, que en la de
+# pruebas, de 40 MB, no cabe)
+if [ -n "${CASA_EXTRA:-}" ]; then mcopy -s -i "$K" "$CASA_EXTRA"/* ::; fi
 dd if="$K" of="$I" bs=512 seek="$I3" conv=notrunc,sparse status=none
 rm -f "$K" "$S/casa.txt"
 if { [ "$MODO" != prueba ] && [ "${SOLO_USB:-0}" != 1 ]; } || [ "${VDI:-0}" = 1 ]; then

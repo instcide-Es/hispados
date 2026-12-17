@@ -274,6 +274,7 @@ y la Wi-Fi son lo que más puede alargarlo.
 | 14 | Driver de NVIDIA, de Turing en adelante, con `open-gpu-kernel-modules` y el firmware GSP; la RTX 3060 del PC de Albinyana de banco de pruebas (sección 20) | **empezada (30/11)**: la 14a, la sonda de solo leer (nvidia64, la llamada 620 y NVIDIAD; sección 48) | — |
 | — | La multimedia (en paralelo) | **la base, hecha (30/11, rama `h64-multimedia`)**: el Mirador (fotos de hoy: WebP, AVIF y HEIC; la galería, el zoom suave, EXIF, las diapositivas), Pintura con capas y WebP, y el Reproductor (música, radio por Internet, podcasts y vídeo ligero), en el paquete «multimedia» (sección 44). Quedan el CD de música (cuando el núcleo lea ATAPI) y la pantalla completa de verdad (la de `h64-juegos`) | — |
 | — | Los juegos (en paralelo) | **la base, hecha (30/11, rama `h64-juegos`)**: los mandos USB HID en el núcleo (`/dev/input/js*`, MANDOS.INI de Hispa-Pentium), SDL 2 con vídeo, sonido y mandos propios, Hispa-Nes, Hispa-System e Hispa-Spectrum, SERPIENTE, LADRILLOS, JUEGOS y «Configurar mando», en el paquete «juegos» (sección 46). Quedan los mandos XInput, OpenGL, el tic de una vez | — |
+| — | Grabar CD, DVD y Blu-ray (en paralelo) | **etapas 1 a 3, hechas (11/12, rama `h64-grabar-discos`)**: el estudio de MMC-6, los lectores ATAPI por AHCI en el núcleo con las llamadas 650 a 656 (las órdenes que cambian el disco, solo con el permiso del usuario), el servicio GRABAD sin ser administrador, leer ISO 9660, Joliet y UDF, grabar una imagen de una vez (SAO/DAO) y comprobarla con SHA-256, borrar los regrabables, «Grabar disco» y la orden GRABAR (sección 78). Quedan la 4 (discos de datos de archivos; los discos en Archivos) y la 5 (Blu-ray completo, varias sesiones) | — |
 
 Cada etapa acaba con: sus pruebas automáticas en QEMU (`castel/nucleo64/pruebas.sh`,
 que llama `pruebas64.sh`), una imagen USB en
@@ -10431,6 +10432,7 @@ junta por rama con sus choques en el mensaje):
   | 610 | `hispa_wifi`: WIFID y WIFI | etapa 13 |
   | 620 a 629 | `hispa_bt`: BTD, BT y BLUETOOTH (`usbbt64`; las 240 a 248 de Pentium) | `h64-discos` |
   | 630 | `hispa_nvidia`: NVIDIAD (`nvidia64`) | `h64-nvidia` |
+  | 640 a 649 | `hispa_cam`: CAMARAD, el permiso y el aviso de la cámara (`usbcam64`; sección 75) | `hispa64-camara` |
 
   Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
   (`umount2`, `h64-archivos`).
@@ -12838,3 +12840,806 @@ que salen.
 
 El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
+
+## 75. La cámara: el vídeo isócrono del xHCI, el servicio CAMARAD y la Cámara (09/12/2026, rama `hispa64-camara`)
+
+(Sobre la 0.16.4, 5749c9bf. De pruebas: sin publicar.) Encargo de Carlos del
+09/12 («Vamos con todo»), después del estudio de SOMA
+(`Estudios/SOMA-aprovechar.md`): la cámara web, que en Hispa no existía. El
+primer paso (la lógica de las cámaras USB, `programas/camara/uvc.c`,
+escrita por nosotros desde las normas) ya estaba (7309fa6c); aquí van los
+pasos 2 y 3: el núcleo, el servicio y la aplicación. Como con SOMA en todo:
+**su código no entra**. Lo nuestro está escrito, en Castel y con
+interrupciones, según «eXtensible Host Controller Interface for USB» 1.2 y
+«USB Device Class Definition for Video Devices» 1.5; de SOMA se ha mirado
+cómo resuelve el envío isócrono (`xhci_proto.c`, que ellos han probado con
+una cámara de verdad): los mismos campos del TRB; y una diferencia: en el
+contexto del extremo pone las transacciones de más de la alta velocidad en
+«Mult» y la ráfaga a 0, y aquí van en «Max Burst Size», como dice la norma
+(6.2.3) y como hace Linux. Si la cámara del Asus no diera imagen con la
+variante de 3 × 1.024, es lo primero que habría que mirar.
+
+Decisiones de Carlos: grabar vídeo **solo en MJPEG** por ahora (ni H.264 ni
+AAC: patentes); probar en el Asus GL553V desde una memoria USB; la voz, más
+adelante.
+
+### Las piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| El envío isócrono | `xhci64.cas` (`iso_abre`, `iso_empieza`, `iso_lee`, `iso_cierra`) | El flujo de vídeo: un extremo que se añade y se quita con el aparato ya configurado, y un anillo de TRB «Isoch» que da vueltas |
+| El transporte y el permiso | `usbcam64.cas` (nuevo), las **llamadas 640 a 649** | Ver las cámaras (clase vídeo: 0E/01 y 0E/02), darle al servicio su descriptor y las peticiones de clase, y **encender**: solo el núcleo, y solo con el permiso del usuario |
+| El servicio | `programas/camara/camarad.c` → `CAMARAD` | El trato con la cámara, juntar las tramas (`uvc.c`), darlas a los programas por un enchufe de Unix. Sin ser administrador |
+| La pregunta y el aviso | `programas/ventanas/camara_v.c` (en `VENTANAS`) | «¿Dejar que «CAMARA» use la cámara?» y «Cámara encendida» en la barra |
+| La aplicación | `programas/camara/camara.c` → `CAMARA` («Cámara», en Inicio › Multimedia) | Verse, hacer una foto (JPEG) y grabar vídeo (.AVI con MJPEG, `avi.c`) |
+
+### El envío isócrono (`xhci64.cas`)
+
+Hasta ahora el xHCI de Hispa-64 sabía de control, a granel y de interrupción.
+El vídeo de las cámaras va por un extremo **isócrono**: un paquete cada
+microtrama (125 µs), sin repetición ni parada; lo que no llega, se pierde.
+
+- **El extremo se pone al encender, no al enumerar.** Las cámaras tienen su
+  interfaz de flujo con una variante 0 sin extremos (no manda nada) y varias
+  más con el mismo extremo isócrono, cada vez con más octetos por microtrama
+  (la del Asus, hasta 3 × 1.024). `iso_abre` añade el extremo de la variante
+  elegida con Configure Endpoint (solo su bandera de «añadir» y la de la
+  ranura): el tipo «Isoch IN», sin reintentos (CErr 0), el intervalo
+  (bInterval − 1; en velocidad plena, + 3), el paquete y la **ráfaga** (en
+  alta velocidad, las transacciones de más por microtrama: los bits 11 y 12
+  de wMaxPacketSize; en USB 3, bMaxBurst y Mult del compañero) y el «Max
+  ESIT Payload». `iso_cierra` lo quita (Stop Endpoint y Configure Endpoint
+  con «quitar») y suelta su memoria.
+- **El anillo da vueltas.** Cada TRB «Isoch» es un intervalo (su TD), con su
+  página (el ESIT cabe: hasta 3.072 octetos en alta velocidad; en USB 3,
+  hasta 48 KB en páginas seguidas), «cuanto antes» (SIA), con ISP e IOC, y
+  con TBC y TLBPC (xHCI 1.0). La recogida de sucesos (`iso_suceso`, en la
+  interrupción) apunta en el sitio de cada uno lo que ha llegado; quien lee
+  (`iso_lee`) se lleva los acabados en orden y los vuelve a poner. La
+  ventana son 254 intervalos (32 ms a 8.000 por segundo).
+- **Las interrupciones.** Los sucesos de siete de cada ocho TRB van sin
+  interrupción (BEI): 1.000 por segundo en vez de 8.000. En el Panther Point
+  de Intel (8086:1E31, el del MacBook Air de 2012) no se usa BEI (pierde
+  interrupciones: Linux tampoco lo usa ahí). Sin MSI ni MSI-X («sinmsix
+  sinmsi»), quien lee mira el anillo.
+- **Lo que va mal.** Un intervalo con error, o los que la controladora se
+  salta («Missed Service», anillo vacío o lleno), se dan por perdidos: al
+  servicio le llega la marca 0xFFFF y tira la trama que estaba juntando. Un
+  isócrono no se para nunca según la norma, pero por si una controladora lo
+  para igual, o se pierden sucesos (el anillo de sucesos lleno) y los TRB
+  en vuelo se quedan esperando con la ventana llena: `iso_repara` (desde
+  quien lee, nunca desde la interrupción) mira el estado del extremo en el
+  contexto de salida y si acaba alguno; si está parado o en «Error», o hay
+  TRB en vuelo y no ha acabado ninguno en un cuarto de segundo, lo repone
+  (Reset Endpoint o Stop Endpoint, lo que había en vuelo perdido, Set TR
+  Dequeue Pointer) y sigue. Se prueba con `prueba=isotira` (300 sucesos del
+  flujo tirados a propósito).
+- **Al desenchufarla.** El extremo se para igual (Stop Endpoint vale sin
+  aparato) antes de soltar su anillo y sus búferes: la ranura se
+  deshabilita después, y hasta entonces la controladora podría seguir
+  leyendo un anillo ya suelto.
+- **Al suspender (S3).** Al volver, la controladora empieza de cero y las
+  ranuras se reparten otra vez: un flujo de antes ya no vale, y una orden
+  suya podría caer en la ranura de otro aparato. Así que la cámara se apaga
+  **antes** de dormir (`Suspende64.s3_antes`, que pone `hispa64.cas`:
+  `cam_al_dormir`); quien la usaba se entera («La cámara se ha apagado.») y
+  la enciende otra vez si quiere: el permiso sigue siendo el suyo. Y por si
+  acaso, ni `iso_lee` ni `iso_cierra` mandan nada a un extremo que la
+  controladora ya no tiene apuntado como suyo.
+  Y una precaución más, que no es solo de la cámara: al volver, los
+  servicios se despiertan antes de que `usb_reanuda` reinicie las
+  controladoras, y un aparato USB de antes aún no se ha dado por ido; lo que
+  le pidieran entonces (el trato con la cámara, lo del Bluetooth) iba a una
+  controladora sin reiniciar, con sus esperas de segundos y sus órdenes de
+  reponer a ranuras que ya no son de nadie. Ahora, nada más volver y antes
+  de dejar entrar interrupciones (`Suspende64.s3_pronto`), todos los
+  aparatos USB de antes se dan por idos (`Usbvigia.usb_dormido`): quien les
+  pida algo recibe el fallo enseguida, y el vigía los quita y los enumera
+  otra vez al ver sus puertos, como siempre.
+
+### Lo del núcleo: `usbcam64.cas` y las llamadas 640 a 649
+
+Como el Bluetooth (sección 51): el núcleo solo lleva el transporte; lo demás,
+un servicio. Pero con una diferencia que importa: **encender la cámara no se
+le deja al servicio**. Encender es elegir la variante con el extremo (un
+SET_INTERFACE) o leer del extremo a granel, y eso solo lo hace el núcleo, en
+la llamada 644, y solo si el programa para el que se enciende tiene el
+permiso del usuario. Al servicio se le dejan las peticiones de clase a las
+dos interfaces de la cámara (la 643: el trato), que no la ponen a mandar.
+
+| Llamada | Quién | Qué |
+|---|---|---|
+| 640 | CAMARAD (lanzado por el núcleo, uid 0; luego deja de serlo) | apuntarse como el servicio |
+| 641, 642 | el servicio | lo que se sabe de la cámara; su descriptor de configuración entero (hasta 16 KB) |
+| 643 | el servicio | una petición de clase (0x21 o 0xA1) a su interfaz de control o de flujo |
+| 644 | el servicio | **encender** para un proceso: EACCES si no tiene el permiso |
+| 645 | el servicio | lo que ha llegado: `[largo][paquete]...`; 0xFFFF: aquí se ha perdido algo |
+| 646 | el servicio | apagar |
+| 647 | el servicio | pedir el permiso para un proceso (espera la respuesta del usuario) |
+| 648 | **solo el escritorio** (el `VENTANAS` que ha lanzado el núcleo; o, si no hay ninguno, uno del administrador arrancado desde la consola, que se presenta) | quién pide permiso; contestar sí o no; quitar el permiso (y la cámara se apaga); esperar novedades |
+| 649 | cualquiera | cómo está: encendida o no, para qué programa, desde cuándo |
+
+El permiso es de **un proceso** y dura lo que él. La cámara se apaga sola si
+ese proceso acaba, si acaba el servicio, si se quita el permiso o si se
+desenchufa (un hilo del núcleo, «cámara», lo mira cada 250 ms y vuelve a
+lanzar CAMARAD si hace falta). Sin escritorio (la consola) no hay quien dé
+el permiso: no se enciende, salvo con `camara=permitida` en la línea del
+núcleo, que es solo para las pruebas (no vale con el sistema instalado, como
+las demás opciones de prueba). `sincamara`: nada de esto.
+
+Cada vez que se enciende y se apaga lo dice el núcleo («Cámara: ENCENDIDA
+para «CAMARA» (pid)», «Cámara: APAGADA (...)» y cómo ha ido el flujo:
+intervalos servidos, perdidos, veces repuesto). Para que eso llegue al
+taller, **ARRANQUE.TXT se guarda ahora también al apagar** (`hispa64.cas`,
+`en_marcha`): antes solo llevaba el arranque, y lo que pasaba luego en el
+escritorio no quedaba en ningún sitio.
+
+### El servicio: CAMARAD
+
+Lo lanza el núcleo cuando hay una cámara. Se apunta, abre su enchufe
+(`\0hispa-camara`) y **deja de ser administrador** (usuario 65534): quien
+habla con la cámara, que es de fuera, no tiene con qué hacer daño si lo
+engañan. Un programa a la vez. Lo que hace al pedirle encender:
+
+1. pide al núcleo el permiso para el programa que lo pide (su pid, por
+   SO_PEERCRED): **antes de decirle nada a la cámara**;
+2. el trato («probe», lo que contesta la cámara, «commit»), con `uvc.c`;
+3. elige el camino (la variante más estrecha que dé los octetos que pide la
+   cámara, o el extremo a granel) y pide al núcleo que encienda;
+4. un hilo recoge los paquetes, junta las tramas, comprueba que cada MJPEG
+   empieza y acaba, le pone las tablas de Huffman (las cámaras no las mandan)
+   y guarda la última; los programas se la llevan cuando quieren.
+
+Con `--serie` (como lo lanza el núcleo) lo cuenta todo para el taller: lo
+que ofrece la cámara (modos, caminos y **su descriptor en hexadecimal**), el
+trato (lo pedido y lo contestado) y, cada 5 s, cómo va (tramas buenas y
+rotas, paquetes vacíos, con la cabecera mal, con error).
+
+### La intimidad: la pregunta y el aviso (`camara_v.c`, en VENTANAS)
+
+- **La pregunta.** Cuando un programa pide la cámara, encima de todo:
+  «¿Dejar que «CAMARA» use la cámara?», con «No» (lo de serie: Intro o Esc),
+  «Sí, esta vez» (S) y «Sí, siempre a este programa» (su ruta se apunta en
+  `~/.config/hispa/camara.txt`; la próxima vez no se pregunta, pero el aviso
+  sale igual). En la pantalla de entrada, o a un programa de otro usuario:
+  no, sin preguntar.
+- **El aviso.** Mientras está encendida, en la barra: el dibujo de la cámara
+  con su punto y «Cámara encendida» (la forma y la palabra, no solo el
+  color). Al pulsarlo: quién la usa y «Apagar la cámara» (se le quita el
+  permiso y el núcleo la apaga).
+
+VENTANAS no da vueltas preguntando: un hilo suyo espera las novedades en el
+núcleo (la 648) y lo despierta.
+
+### La aplicación: Cámara (`camara.c`)
+
+Con el estilo de hoy de la oficina. Al abrirse pide encender (y el sistema
+pregunta); la imagen, a lo grande; arriba a la derecha, «● Cámara
+encendida». «Hacer una foto» (Espacio): un JPEG en Imágenes, «Foto
+AAAA-MM-DD HH.MM.SS.jpg» (el de la cámara tal cual; de una cámara sin MJPEG,
+se hace). «Grabar vídeo» (G) y «Parar»: un `.avi` en Vídeos, con las
+imágenes en JPEG (MJPG), su índice y el ritmo medido; sin sonido; hasta
+1,9 GB. Mientras graba, «● Grabando 0:07». «Apagar la cámara» (A) y
+«Encender la cámara» (Intro). «Espejo: sí» / «Espejo: no» (E): la imagen
+de la ventana, volteada como en un espejo (lo de serie; más abajo, «El
+espejo»). Al cerrar la ventana, la cámara se apaga. Tres hilos (desde la prueba Camara-1, abajo): el de la cámara
+recoge las tramas y las reparte; el que guarda escribe la foto y el vídeo
+(de una cola, sin cerrojos: el disco puede tardar); la ventana pinta y
+atiende, y descomprime para verlas a lo que dé el equipo: en uno lento se
+ven menos imágenes por segundo, pero el vídeo se graba con todas.
+
+El `.avi` (`avi.c`, según el «AVI RIFF File Reference» de Microsoft): RIFF
+«AVI », `hdrl` (avih y un flujo de vídeo, strh y strf con MJPG), `movi` con
+un trozo `00dc` por imagen e `idx1`. Lo abren VLC, el reproductor de Windows
+y ffmpeg.
+
+### Cómo se ha probado
+
+QEMU no trae una cámara USB emulada, pero sí `usb-redir` (el otro lado del
+aparato, en un programa de fuera). `programas/camara/camara_falsa.py` es ese
+otro lado: **una cámara de clase vídeo entera** (los descriptores de la de
+`MCAMARA`, el trato, siete variantes isócronas y, con `--granel`, un extremo
+a granel), que manda 24 imágenes MJPEG de verdad, sin tablas, a 8.000
+paquetes por segundo, y apunta con su hora todo lo que le piden. Así se
+prueba el camino entero (xHCI isócrono, núcleo, servicio, programa) y, desde
+fuera, que la cámara solo manda cuando debe.
+
+`castel/nucleo64/pruebas_camara64.sh` (en el PC de Albinyana, QEMU 10.2 con
+KVM): **47 bien, 0 mal**.
+
+| Dónde | Qué |
+|---|---|
+| Linux, ASan y UBSan | La lógica (`MCAMARA`: 51 comprobaciones; 600.000 entradas hostiles). El servicio con un núcleo de mentira (`camara_anfitrion.c`): 30 tramas **iguales octeto a octeto** que las de la cámara; con tramas malas (se tiran, las que se dan son buenas); a granel; sin permiso («no» y «nadie contesta»); apagada desde fuera; el vídeo sin comprimir (YUY2). El `.avi` y la foto, por dentro y con ffprobe y ffmpeg. La ventana, con su guion: verse, foto, grabar, parar, apagar; y con el vídeo sin comprimir (`--crudo`: la foto y el vídeo los hace ella en JPEG) |
+| QEMU, la lógica | `MCAMARA` con musl dentro de Hispa-64, con 4 y con 1 procesador |
+| QEMU, la cámara de mentira | 4 procesadores, con interrupciones: 60 tramas, apagar, un programa que acaba sin apagarla (la apaga el sistema) y otras 30: **93 tramas iguales, por su CRC-32, que las que salieron**. 1 procesador, sin interrupciones, por la variante de 800 octetos y con tramas malas (el bit de error; un paquete con error de transacción): se tiran las malas y las 60 que se dan son buenas. A granel: 40 tramas. Con 300 sucesos del flujo perdidos a propósito: se repone y siguen llegando. **Desenchufada con 20 tramas dadas** (por el monitor de QEMU): el núcleo la apaga, el programa se entera, y otra enchufada en caliente funciona con el mismo servicio. **Suspender (S3) con la cámara encendida** (por UEFI; lo despierta el monitor de QEMU): se apaga antes de dormir y, de vuelta, se enciende otra vez con el mismo permiso y da otras 10 tramas buenas. **Sin permiso: no se enciende**, y lo dice la propia cámara: ni el trato, ni una variante con vídeo, ni un paquete. `sincamara` |
+
+`castel/nucleo64/capturas_camara64.sh` (Hispa-64 por UEFI, con el
+escritorio): **5 bien, 0 mal**. La pregunta (y, mientras no se contesta, a
+la cámara no le ha llegado nada y en la barra no hay aviso); con «S», se
+enciende, se ve la imagen y sale el aviso en la barra; al cerrar la Cámara,
+se apaga y el aviso se quita; con «N», no hay imagen, la Cámara dice «No se
+ha dado permiso para usar la cámara.» y a la cámara no le llega ni el trato.
+Lo que importa se mira en la pantalla, punto a punto (el borde rojo del
+aviso en la barra; el fondo de «sin imagen» en la ventana), y en lo que
+apunta la cámara de mentira: lo que escriben a la vez el núcleo y los
+programas por la consola se mezcla letra a letra. Los pantallazos, en
+`Pruebas/Pendientes/Capturas/Camara-64/`. Las dos pruebas van ya en la
+batería (`pruebas.sh`).
+
+Tres cosas del banco de pruebas, que no son de Hispa-64 y han costado un
+rato: con `NUCLEO_DE=` el núcleo viene ya hecho y `HISPA64.SIM` tiene que
+llevar su relleno hasta pasar de 1 MB (el de `imagen.sh`: sin él GRUB no
+arranca por UEFI, sección 33; `capturas_camara64.sh` se lo pone); y el
+firmware de QEMU (OVMF) con KVM dentro de otra máquina virtual, como en el
+PC de las pruebas, se queda a ratos en su logotipo antes de cargar nada
+(esa tarde, más de la mitad de las veces, con cámara y sin ella; sin KVM
+no se ha visto): las capturas lo notan en 25 s, arrancan otra vez y, a la
+cuarta, van sin KVM; y QEMU 10.2 acaba a veces con un fallo de segmento
+suyo al cerrarlo con un aparato de `usb-redir` enchufado (lo apunta el
+núcleo de Linux del PC): es al final, con la prueba ya hecha, y no cambia
+nada.
+
+La memoria del Asus, entera, como la va a usar Carlos (la primera entrada
+del menú, el escritorio; Inicio › «cam»; la pregunta, «S»; la foto; diez
+segundos de vídeo; cerrar; el botón de encendido), arrancada en QEMU con la
+cámara de mentira: en la unidad CASA quedan `Imágenes/Foto ....jpg` y
+`Vídeos/Vídeo ....avi` (ffprobe y ffmpeg los abren), y en la unidad PRUEBAS
+`ARRANQUE.TXT` con todo lo de la cámara (lo que ofrece y su descriptor, la
+pregunta y la respuesta, «ENCENDIDA», cómo fue el flujo, «APAGADA») hasta
+«(al apagar)». El teclado español, en el Bloc de notas de esa misma
+memoria: «ñ Ñ \ @ € ç ¿? áéíóú».
+
+### El fallo de volver de suspender que encontró la cámara (no era suyo)
+
+La prueba de suspender con la cámara encendida fallaba una de cada dos
+veces con dos procesadores: al volver, después de «Suspender: el USB, otra
+vez:», el equipo se reiniciaba sin decir nada. Primero se le echó la culpa
+a QEMU (acaba a veces con un fallo de segmento, pero al cerrarlo) y luego a
+un servicio que le pedía cosas al USB antes de tiempo; no era ninguna de
+las dos. Parando QEMU en el reinicio (`-no-reboot -no-shutdown`) y mirando
+dónde estaba cada procesador: el 0, en `Smp64.para_los_demás`, parado con
+«un procesador no contesta al aviso de vaciar su TLB»; el 1, todavía en el
+código del firmware. Lo que pasaba:
+
+1. al suspender, los demás procesadores se paran; al volver, los enciende
+   otra vez el hilo de suspender, **después** de los aparatos;
+2. entre medias el procesador 0 ya reparte tiempo entre los hilos; un
+   programa que suelta memoria (aquí, el servicio de la cámara y quien la
+   usaba, nada más enterarse de que se había apagado) pide a los
+   procesadores que tenían su espacio de direcciones que vacíen su TLB
+   (`derriba_espacio`), y espera la respuesta **con las interrupciones
+   quitadas**;
+3. el que tenía que contestar está parado, y quien lo tiene que volver a
+   encender es un hilo de ese mismo procesador 0, que ya no corre: a los
+   10 s (del TSC) el núcleo se para a propósito y manda el NMI de las
+   paradas a los demás, que siguen en el código del firmware, con su IDT:
+   triple fallo, y el equipo se reinicia antes de que salga el mensaje.
+
+No dependía de la cámara: cualquier programa de varios hilos que soltara
+memoria en ese medio segundo (un navegador, por ejemplo) podía reiniciar el
+equipo al abrir la tapa. Con un solo procesador no pasa (10 de 10).
+
+El arreglo (`smp64.cas`, `suspende64.cas`): los procesadores parados para
+dormir se apuntan (`Smp64.tlb_dormidos`, un bit cada uno) y ni `derriba` ni
+`derriba_espacio` les avisan ni los esperan: vuelven con la TLB vacía (un
+INIT y su CR3 otra vez), así que no hay nada que vaciarles. Se apuntan de
+un tirón con pararlos, con las interrupciones quitadas (atendiendo
+mientras lo que alguno pida vaciar aquí), y se borran al volver cada uno.
+Con el arreglo, la misma prueba (suspender con la cámara encendida, dos
+procesadores, sin KVM) pasada 14 veces seguidas: 14 bien (antes fallaba la
+mitad); y la etapa 11 a de la batería (suspender con un teclado y una
+tableta USB, 4 procesadores), pasada aparte con este núcleo: bien.
+
+### Lo que ha salido en la batería
+
+Con los cuatro programas nuevos (`CAMARA`, `CAMARAD`, `MCAMARA`, `MCAMSRV`)
+la batería, que pasa todos los programas sueltos por multiboot (`-initrd`),
+llegaba a 131 módulos del cargador, y el núcleo admitía 128
+(`MAX_MÓDULOS`, `hispa64.cas`): los últimos se quedaban fuera de la unidad
+en memoria, `libstdc++.so.6` entre ellos, y la etapa 12 (INSTALAR en el
+NVMe vacío) lo notó: un programa de menos en `/boot/A/prog`. Ahora son 192
+(256, los que admite la unidad, no puede ser: la tabla de sus nombres, con
+256 octetos por línea, ya no cabría en un arreglo). En las imágenes no
+pasaba: los programas pequeños van juntos en `HISPA64.PAQ`.
+
+La batería entera (`pruebas.sh`) con el núcleo final, en el PC de Albinyana
+(3 h, sin KVM): **398 bien y 2 mal**. Los dos son la prueba del corte de luz
+de NTFS (sección 50), y no son de la cámara ni del núcleo: el corte cayó
+justo entre cerrar un archivo y crear el siguiente, que es cuando el
+volumen está limpio (al no quedar nada abierto para escribir se le quita la
+marca de sucio), y la prueba lo espera sucio. Repetida sola dos veces con
+el mismo núcleo: 10 bien y 0 mal las dos. Queda apuntado: esa prueba
+debería dar por bueno el volumen limpio y entero.
+
+### La primera prueba de verdad: Camara-1 en el ASUS GL553VD (10/12/2026)
+
+Carlos la pasó de madrugada. **La cámara va**: el xHCI de verdad (8086:A12F)
+da el ancho de banda al extremo isócrono a la primera, la cámara (13D3:5654,
+UVC 1.00, 14 modos, variante 7: 3×1024 octetos por microtrama) acepta el
+trato, se enciende su luz, se ve la imagen, la foto es buena, y en dos
+minutos y medio encendida: 661 tramas, 0 rotas, 711.347 intervalos servidos
+de 711.598 pedidos, 1 perdido. Pero: «En el vídeo hay un corte. En la
+pantalla con grabación activa se congeló la grabación de vídeo. También por
+segundos el ratón dejó de contestar mientras sí podía usar el teclado». Y
+en ARRANQUE.TXT, cuatro cosas más. Una a una, con su causa:
+
+**1. La cámara daba 7,5 imágenes por segundo, no 30.** No era nuestro: es
+la exposición automática. Con poca luz (la foto de la prueba, de madrugada:
+luz media 51 de 255, la décima parte de los puntos en negro), la cámara
+alarga la exposición de cada imagen para que se vea más clara y da la
+cuarta parte de las que dijo en el trato; los paquetes llegan bien (0 con
+error) y medio vacíos (unos 530 octetos de 3.072: el ancho de banda sobra).
+Es lo que hacen todas con el mando «Auto-Exposure Priority» de su terminal
+de cámara a 1, que es como vienen [UVC 1.1, 4.2.2.1.3]. La del ASUS lo
+tiene (sus `bmControls`: 0E: el modo, la prioridad y el tiempo de
+exposición). Ahora:
+- `uvc.c` lee del descriptor el terminal de la cámara y sus mandos;
+- CAMARAD tiene una orden más, `CO_POCA_LUZ` (1, más clara: lo de serie; 0,
+  más fluida: la prioridad a 0, el ritmo no baja y la imagen sale más
+  oscura; 2, preguntar), y dice en el registro lo que hay al encender y,
+  cada 5 s, las imágenes por segundo que llegan de verdad junto a las que
+  dijo;
+- la Cámara dice arriba, junto al nombre, las imágenes por segundo de
+  verdad; si son menos del 70 % de las prometidas, abajo lo explica («Hay
+  poca luz y la cámara va despacio...») y, si la cámara deja elegir, hay un
+  botón, «Más fluida (L)» / «Más clara (L)». Lo elegido se guarda
+  (`.config/camara.txt`) y la próxima vez se pone solo.
+La cámara de mentira hace lo mismo con `--poca-luz` (y contesta a ese
+mando), y `MCAMSRV luz` lo mide.
+
+**2. El vídeo guardaba 3,4 imágenes por segundo de las 7,5 que llegaban, y
+la ventana se quedaba parada.** Dos causas, una encima de otra:
+- *La Cámara escribía el vídeo desde el hilo que recoge las tramas, y con
+  el cerrojo que comparte con la ventana tomado.* Cada escritura lenta
+  paraba las dos cosas: se perdían las tramas que llegaban mientras, y la
+  ventana no pintaba ni atendía («se congeló», y los clics en sus botones
+  no hacían nada: lo que desde fuera es «el ratón no contesta» mientras el
+  teclado, con el menú Inicio, que es del escritorio, sí). Ahora son tres
+  hilos: el de la cámara recoge y reparte; **el que guarda** saca de una
+  cola (hasta 96 MB) y escribe, sin ningún cerrojo; la ventana pinta. Y el
+  archivo se escribe a trozos de 1 MB (`setvbuf`), no trama a trama.
+- *La casa de la memoria USB escribía a 200 KB/s.* La caché de bloques
+  mandaba al disco cada bloque de 4 KB en una orden suya, y la casa, con su
+  diario, cada bloque dos veces: en una memoria USB (tres envíos por orden,
+  milésimas cada una) eso son 200 KB/s, y el vídeo eran 430. Ahora los
+  bloques que van seguidos en el disco salen en una sola orden de hasta
+  128 KB (`Discos64.ac_pon`, al vaciar y al confirmar el diario, con la
+  lista de la transacción puesta por orden de bloque).
+El «corte» del vídeo era la suma: el .AVI llevaba el ritmo medio (3,36 por
+segundo) y las imágenes que faltaban no dejaban hueco. Ahora el vídeo va a
+**30 casillas por segundo fijas**: cada imagen, en la casilla de su momento
+(el reloj de cuando llegó); las casillas sin imagen (la cámara da menos, o
+se ha perdido alguna) son trozos vacíos, que para todos los reproductores
+quieren decir «sigue la de antes». Dura lo que duró y no da saltos.
+
+**3. Confirmar el diario de la casa paraba a todos.** No es lo que vio
+Carlos (el escritorio no abre archivos en su bucle), pero salió al mirar:
+la confirmación (dos veces lo sucio y tres órdenes de vaciar) se hacía con
+el mutex del VFS tomado: en una memoria USB, segundos en los que nadie más
+puede abrir, cerrar ni leer un archivo. Ahora (`Discos64`, «la transacción
+en vuelo») con el mutex solo se hace la foto de lo sucio (se copia a un
+sitio de páginas seguidas, 4 MB) y la escribe el hilo «diario» sin ningún
+mutex; lo que se escriba mientras en esas cajas es para la transacción
+siguiente. fsync, sync, apagar y la caché llena confirman como siempre,
+esperando antes a que el vuelo aterrice. En la primera prueba esto se quedó
+parado para siempre (el hilo «diario» se ponía a la cola del mutex de la
+caché para rematar un vuelo cuando otro ya había despegado, y quien tenía
+el mutex lo esperaba a él): por eso ese hilo ya no toma nunca ese mutex, y
+lo remata el siguiente que pase (o el hilo de la casa, cada segundo).
+
+**4. El touchpad gastaba un tercio de un procesador sin que nadie lo
+tocara.** El del ASUS (I2C, sin su interrupción: «repite el mismo informe
+sin parar») daba cuatro lecturas «buenas» por vuelta, cada 10 ms, y cada
+lectura es una transferencia de I2C entera con las interrupciones quitadas
+(alrededor de 1 ms). Ahora, de uno que repite, una lectura por vuelta; y si
+en 2 s no cambia nada, una vuelta cada 40 ms.
+
+**5. «El disco es de solo leer».** Copiar la foto a la unidad PRUEBAS daba
+ese error, que es verdad (ahí solo escribe el sistema su registro) pero no
+decía qué hacer. Ahora: «ese disco es de solo leer: en él no se puede
+guardar ni borrar nada. Elija otro sitio, como Mi carpeta» (Archivos, y lo
+mismo al guardar desde los programas de la oficina).
+
+**6. Para la siguiente prueba**, en ARRANQUE.TXT: al apagar, las cuentas
+del USB (transferencias con fallo, las que no acabaron a tiempo, informes y
+fallos de teclados, ratones y touchpads), de la caché de bloques y del
+diario; y el escritorio dice si alguna vuelta suya ha tardado más de 0,3 s
+(y en qué): si el puntero se para de verdad, quedará dicho dónde.
+
+**Cómo se ha probado** (el PC de Albinyana; sin cámara de verdad otra
+vez: eso es la memoria Camara-2). La cámara de mentira lleva ahora el
+descriptor de verdad de la del ASUS (los 790 octetos, sacados de su
+ARRANQUE.TXT) o tramas «gordas» (`--gorda 60000`: 60 KB, con comentarios
+JPEG), y el disco de QEMU va contado (`throttling.iops-write`), como una
+memoria USB:
+- la memoria de la prueba tal cual era (Camara-1), con 100 órdenes de
+  escribir por segundo y tramas de 58 KB a 30 por segundo, 20 s grabando:
+  **67 imágenes** en el vídeo (3,3 por segundo): lo mismo que en el ASUS;
+- con todo lo de arriba, igual: **593 imágenes en 603 casillas** (29,5 por
+  segundo; el hueco más largo, una casilla), el puntero moviéndose en 48 de
+  49 pantallazos, la casa cerrada bien y `fsck.fat` sin nada que decir; 52
+  órdenes de varios bloques (9.140 bloques) y 30 de 32 confirmaciones del
+  diario sin parar a nadie;
+- con poca luz (`--poca-luz`): 7,1 por segundo en el servicio, 138
+  imágenes en 603 casillas: el vídeo dura los 20 s;
+- un corte de luz a media grabación (QEMU matado): al arrancar, «del
+  diario, 488 bloques puestos otra vez en su sitio», «comprobada: todo
+  bien», `fsck.fat` bien, y el vídeo a medias, en su carpeta;
+- las pruebas de la casa de la batería (MCASA, el corte en un momento
+  cualquiera, los dos momentos del diario, la casa estropeada), aparte y
+  varias veces: bien todas (la primera vez, no: el interbloqueo de arriba);
+- `pruebas_camara64.sh`: **50 bien, 0 mal** (con la de poca luz en QEMU: 7
+  por segundo de serie, 29 con «más fluida», 7 otra vez; y el vídeo de la
+  Cámara, con sus casillas vacías, por ffprobe y ffmpeg);
+- `capturas_camara64.sh` tiene una parte más: grabar 15 s en el escritorio
+  con la casa en un disco lento (200 órdenes por segundo y 6 MB/s), tramas
+  de 60 KB y el ratón moviéndose (`raton_mira.py`): el vídeo con sus
+  imágenes, el puntero sin pararse y la casa bien.
+
+- la batería entera (`pruebas.sh`) con el núcleo final: **406 bien y 0
+  mal**. La primera pasada dio 37 mal, 36 con «se ha perdido memoria»: el
+  sitio para juntar bloques se pedía en la primera escritura, con el equipo
+  en marcha, y las pruebas del arranque lo contaban como perdido; ahora se
+  pide al preparar la caché.
+(Sin KVM, cuando el firmware de QEMU no arranca con él, la misma grabación
+deja unas 296 imágenes de 618 casillas: el servicio las recibe todas, 29,5
+por segundo, pero el programa, emulado, no llega a pedirlas todas. Es del
+banco de pruebas.)
+
+Del ratón: no se ha podido reproducir que el puntero se pare (en QEMU, con
+el disco lento y el fallo de la escritura entero, el puntero se movía en 47
+de 49 pantallazos). El ratón (367B:1919) y el teclado (0B05:1854) van por
+el mismo camino en el núcleo (el vigía del USB, `hid_mira`), y los 8.000
+sucesos por segundo del flujo isócrono no lo retrasan (van por el mismo
+anillo, que se vacía entero cada vez; 1 intervalo perdido de 711.598). Lo
+que sí se paraba era la ventana de la Cámara (la causa 2), y con ella sus
+botones.
+
+### El espejo (Camara-3, 10/12/2026)
+
+Carlos, con la Camara-2 en el ASUS: «Para la cámara hay que hacer efecto
+espejo. Si pongo la cabeza a la derecha de la pantalla no se vea a la
+izquierda». La cámara da la imagen como la ve ella (como le ven a uno los
+demás); lo que se espera al mirarse es un espejo, y es lo que hacen todos
+los sistemas (Windows, macOS, Android, las videollamadas). Ahora:
+
+- **La vista va en espejo, de serie**: la ventana voltea de izquierda a
+  derecha la imagen que pinta (`voltea_si_toca`, en el hilo de la ventana,
+  una vez por imagen descomprimida: 640 × 480 cambios de sitio, nada al
+  lado de descomprimirla). El hilo de la cámara y el que guarda no se
+  enteran: nada de lo de Camara-2 (grabar sin cortes) se toca.
+- **El botón «Espejo: sí (E)» / «Espejo: no (E)»**, en una segunda fila
+  (con el de la poca luz): dice cómo está, con la palabra. Se guarda en
+  `.config/camara.txt` (`espejo=si` / `espejo=no`, junto a `poca_luz=`; lo
+  escriben dos hilos, con su cerrojo, y siempre las dos líneas) y la
+  próxima vez sale como se dejó. La tecla E era antes encender y apagar
+  (sin decirlo en el botón): ahora es «Apagar la cámara (A)» y, apagada,
+  Intro la enciende.
+- **La foto y el vídeo se guardan sin voltear**, como le ven a uno los
+  demás (como Windows y Android): el texto se lee al derecho y lo que está
+  a la izquierda de uno sale a su izquierda en la foto. Abajo lo dice:
+  «Aquí se ve como en un espejo. Las fotos y los vídeos se guardan como le
+  ven los demás.» No hay ajuste de «guardar también en espejo»: en la foto
+  sería fácil (descomprimir, voltear y comprimir otra vez, en el hilo que
+  guarda), pero en el vídeo habría que comprimir otra vez cada imagen
+  (MJPEG no tiene forma de decir «voltéala» que entiendan los
+  reproductores), con lo que tarda, y que la foto y el vídeo se guardaran
+  distinto sería más lío que ayuda. La foto sigue siendo, octeto a octeto,
+  la imagen de la cámara.
+
+Cómo se ha probado: las tramas de la cámara de mentira (`MCAMARA tramas`)
+llevan arriba a la izquierda un cuadrado magenta puro (ningún otro punto de
+las tramas ni del escritorio es así), y `programas/camara/marca.py` dice en
+qué lado de un pantallazo o de una foto está.
+- `pruebas_camara64.sh` (Linux, con su guion): en la vista, la marca sale a
+  la derecha; con E, a la izquierda; otra vez abierta, se acuerda (sin
+  espejo) y E lo pone; `.config/camara.txt` dice `espejo=si`; y la foto
+  hecha con el espejo puesto es la imagen de la cámara tal cual, con la
+  marca a la izquierda (ffmpeg la descomprime).
+- `capturas_camara64.sh` (QEMU, el escritorio de verdad): con la ventana
+  en el centro de la pantalla, la marca sale en la mitad derecha y, con E,
+  en la izquierda; y la foto hecha antes de grabar con la casa en el disco
+  lento, sacada luego de la casa, con la marca a la izquierda.
+- La memoria Camara-3 entera en QEMU (como la usará Carlos, por UEFI, la
+  primera entrada; con la cámara de mentira con poca luz y tramas de 60 KB):
+  encendida, la marca a la derecha; la foto; E, a la izquierda; grabar; en
+  la casa, la foto y la primera imagen del vídeo con la marca a la
+  izquierda (sin voltear); arrancada otra vez, la Cámara sale sin espejo
+  (se acordaba) y E lo pone; y el teclado español en el Bloc de notas.
+- En el PC de Albinyana (QEMU 10.2 con KVM): `pruebas_camara64.sh`, **52
+  bien, 0 mal**; `capturas_camara64.sh`, **10 bien, 0 mal** (el disco
+  lento, igual que antes: 186 imágenes en 466 casillas, el puntero movido
+  en 37 de 37 pantallazos, la casa cerrada bien).
+
+La memoria es `Pruebas/Pendientes/ASUS-GL553V/Camara-3/`. Lleva lo de
+siempre: a la de Camara-2 se le colaron, en `\boot\prog`, las pruebas de las
+bibliotecas de Ladybird (MCXX, MICU, MSKIA...), que la cámara no usa.
+
+### Lo que NO está probado
+
+**Ninguna cámara de verdad.** Todo lo de arriba es con la cámara de mentira
+de QEMU, que es obediente. La del Asus GL553VD (13D3:5654, de alta
+velocidad, en el puerto 6 de su xHCI 8086:A12F; no hay EHCI en ese equipo)
+se prueba con la memoria de
+`Pruebas/Pendientes/ASUS-GL553V/Camara-1/`. Lo que más puede dar guerra ahí:
+el Configure Endpoint del extremo isócrono en una controladora de verdad
+(el ancho de banda), el trato con una cámara que no siga la norma al pie de
+la letra, y los tiempos (si el servicio tarda más de 32 ms en leer, se
+pierden intervalos: se vería en «tramas rotas»). Por eso el servicio y el
+núcleo lo apuntan todo en ARRANQUE.TXT. Lo de reponer un extremo parado
+(no el atascado, que sí) tampoco se ha visto nunca de verdad: en QEMU el
+extremo no se para con un error de transacción.
+
+Se le pidió a DeepSeek que hiciera de abogado del diablo con el isócrono de
+`xhci64.cas`. De sus catorce pegas, comprobadas una a una contra la norma y
+contra lo que hace Linux (`xhci-mem.c`, `xhci-ring.c`), once no lo eran
+(TBC y TLBPC sí van en la palabra de control; en alta velocidad las
+transacciones de más van en «Max Burst» y no en «Mult»; SIA en todos los
+TD, como Linux con URB_ISO_ASAP; el «Max ESIT Payload» también en alta
+velocidad; bInterval en velocidad plena es un exponente...). De las que sí:
+el flujo atascado si se pierden sucesos, que es de donde sale `iso_repara`
+con su vigilante.
+
+Tampoco: cámaras de USB 3 (está escrito, sin probar), cámaras de velocidad
+plena (lo mismo), el vídeo sin comprimir por el xHCI (probado en Linux con
+el servicio y la ventana, no en QEMU: la cámara de mentira solo manda
+MJPEG), cámaras con solo formatos crudos que no sean YUY2, el sonido del
+vídeo, elegir el tamaño en la ventana (pide 640 × 480 a 30), ni la cámara
+en Hispa-Pentium (hace falta el isócrono en EHCI y UHCI).
+
+
+## 78. Grabar CD, DVD y Blu-ray: el lector ATAPI, el servicio GRABAD y «Grabar disco» (11/12/2026, rama `h64-grabar-discos`)
+
+(Sobre `hispa64-camara`, 0bac1d0c: la cabeza que arranca en el Asus. De
+pruebas: sin publicar.) Encargo de Carlos del 11/12: «Hispa-64 tiene que
+aprender a grabar CD, DVD, Blu-ray». Hoy usa el Asus GL553VD con Windows
+solo para grabar los CD de Hispa; la idea es instalar Hispa-64 en ese Asus.
+Su grabadora es una **HL-DT-ST DVDRAM GUE1N** (LG, extraplana; la vio
+Hispa-Pentium con HSPCD en el puerto SATA 2 de la AHCI 8086:A103): graba
+CD-R/RW, DVD±R/RW, DVD+R DL y DVD-RAM; Blu-ray no.
+
+Las etapas: **1** el estudio, **2** que el sistema sepa qué unidad hay, qué
+disco tiene y qué graba, y leer los discos de datos, **3** grabar una
+imagen ISO de una vez, comprobarla y borrar los regrabables, con la ventana
+«Grabar disco» y la orden GRABAR (las tres, hechas aquí); **4** grabar un
+disco de datos de archivos y carpetas y **5** el Blu-ray completo y los
+discos de varias sesiones (planificadas, al final).
+
+### El estudio (etapa 1)
+
+Todo va por **MMC-6** («SCSI Multimedia Commands», T10/1836-D) sobre ATAPI:
+la orden ATA PACKET (A0h) lleva un paquete SCSI de 12 octetos. En AHCI es
+un FIS de orden con A0h, el bit «A» (ATAPI) en la cabecera de la orden, el
+paquete en ACMD (0x40 de la tabla de la orden) y los datos por DMA (el
+rasgo 1 del FIS); si falla, el registro de error da la clave y REQUEST
+SENSE (03h), la clave, el ASC y el ASCQ. Las órdenes que hacen falta:
+
+| Orden | Para qué |
+|---|---|
+| INQUIRY (12h), IDENTIFY PACKET DEVICE (A1h, ATA) | quién es |
+| GET CONFIGURATION (46h) | **qué sabe**: la lista de perfiles (08h CD-ROM, 09h CD-R, 0Ah CD-RW, 10h DVD-ROM, 11h DVD-R, 12h DVD-RAM, 13h/14h DVD-RW, 15h/16h DVD-R DL, 1Ah DVD+RW, 1Bh DVD+R, 2Bh DVD+R DL, 40h BD-ROM, 41h/42h BD-R, 43h BD-RE) y los rasgos: 002Dh (pista a pista, TAO), 002Eh (disco de una vez, SAO; su bit BUF), 002Fh (DVD-R); la cabecera, el perfil del disco de ahora |
+| TEST UNIT READY (00h) | la bandeja: 02/3A/02 abierta, 02/3A/01 sin disco, 02/04/xx «espere», 06/28 disco nuevo |
+| READ DISC INFORMATION (51h) | vacío, abierto o cerrado; borrable; sesiones y pistas |
+| READ TRACK INFORMATION (52h) | la siguiente dirección escribible (NWA) y lo que cabe |
+| READ CAPACITY (25h), READ FORMAT CAPACITIES (23h) | lo que se lee; si un DVD+RW o un BD-RE está formateado y los formatos que admite |
+| MODE SENSE/SELECT (5Ah/55h), página 05h | la forma de escribir: el tipo (1 TAO, 2 SAO/DAO), el modo de pista (4 datos en CD, 5 en DVD), el bloque (8: modo 1, 2048), **BUFE** (la protección contra los cortes), multisesión 00b (el disco queda cerrado) |
+| SEND CUE SHEET (5Dh) | el pliego del CD de una vez: la entrada, la pista 1 (índice 0 en el −150 e índice 1 en el 0, datos de 2048) y la salida |
+| RESERVE TRACK (53h) | el DVD-R de una vez (DAO): lo que va a medir |
+| WRITE(10) (2Ah) / WRITE(12) (AAh) | escribir: 32 sectores (64 KB) cada vez |
+| SYNCHRONIZE CACHE (35h) | que acabe de escribir lo que tiene en su memoria (con Immed, y esperar) |
+| CLOSE TRACK/SESSION (5Bh) | cerrar la pista (001b), la sesión (010b) o el disco (110b, DVD+R y BD-R) |
+| BLANK (A1h) | borrar CD-RW y DVD-RW (01b: lo mínimo, rápido) |
+| FORMAT UNIT (04h) | formatear DVD+RW (26h) y BD-RE (30h, con zona de repuesto) |
+| SET CD SPEED (BBh), SET STREAMING (B6h) | la velocidad (de serie, la que elige la unidad) |
+| START STOP UNIT (1Bh), PREVENT ALLOW (1Eh) | sacar y meter la bandeja; no dejar sacarla mientras graba |
+
+Cómo se graba cada disco, de una vez y cerrándolo: **CD-R/RW**, la página
+05h con SAO y BUFE, el pliego, los 150 sectores del hueco desde el −150 (los
+manda el equipo, ceros) y la imagen desde el 0 (como poco 300 sectores:
+una pista de 4 s), y SYNCHRONIZE CACHE; si la unidad no sabe SAO, pista a
+pista (TAO), con 150 sectores de relleno por la lectura anticipada, y
+cerrar la pista y la sesión. **DVD-R, DVD-RW**: DAO, RESERVE TRACK y
+escribir desde el 0. **DVD+R (DL), BD-R**: escribir seguido desde la NWA,
+cerrar la pista y el disco. **DVD+RW, BD-RE, DVD-RAM**: formatear si hace
+falta y escribir desde el 0. Mientras la unidad dice «espere, que tengo la
+memoria llena» (02/04/08) se vuelve a mandar lo mismo; la protección
+contra los cortes la lleva la unidad (BUFE), y si no la tiene y se corta,
+03/0C/09: se dice («se ha cortado el chorro de datos: el disco no vale»).
+
+De referencia, para entender lo que hacen las unidades de verdad, se ha
+estudiado **libburn/cdrskin** (GPL-2.0 o posterior): el pliego de un CD de
+datos de una pista (entrada con la forma 14h, el índice 0 de la pista 1 con
+la forma 10h en el −150, que manda el equipo; la salida con 14h) es el mismo
+que el nuestro; y «blank=fast» de un DVD+RW formateado es dejarlo sin
+sistema de archivos. Nada de código de fuera: lo nuestro está escrito desde
+la norma.
+
+### Las piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Los lectores ATAPI | `ahci64.cas` (`apunta_lector`, `manda_l`, `lect_paquete`) | Los puertos con la firma de ATAPI ya no se dejan: su página de tablas, 64 KB seguidos para los datos, IDENTIFY PACKET DEVICE, la orden PACKET por DMA, REQUEST SENSE si falla, su interrupción y, al volver de S3, otra vez en marcha. Hasta dos |
+| El transporte y el permiso | `optico64.cas` (nuevo), las **llamadas 650 a 656** | Darle al servicio los paquetes **solo para los lectores** (nunca a los discos duros); las órdenes que cambian el disco, **solo con el permiso del usuario**; lanzar GRABAD |
+| La lógica | `programas/grabar/mmc.c` | MMC-6: qué sabe la unidad, qué disco hay, grabar, comprobar (SHA-256, `sha256.c`), borrar, la bandeja. C portable: no sabe de dónde salen los paquetes |
+| Leer discos de datos | `programas/grabar/discofs.c` | ISO 9660, sus nombres largos de Joliet y UDF (1.02 a 2.01, mapas de tipo 1), sin fiarse de lo que lee |
+| El servicio | `programas/grabar/grabad.c` → `GRABAD` | El trato con la unidad, un trabajo a la vez en su hilo; sin ser administrador |
+| La pregunta | `programas/ventanas/grabar_v.c` (en `VENTANAS`) | «¿Grabar el disco?» / «¿Borrar el disco?» con lo que va a pasar; «Grabando disco» en la barra |
+| La ventana | `programas/grabar/grabadisco.c` → `GRABADISCO` («Grabar disco», en Inicio › Multimedia) | Tres pasos, la barra, el resultado |
+| La orden | `programas/grabar/grabar.c` → `GRABAR` | Lo mismo en la consola, y LISTA y COPIAR de un disco de datos |
+
+### Lo del núcleo: `optico64.cas` y las llamadas 650 a 656
+
+Como la cámara (sección 75): el núcleo lleva el transporte y lo que no se le
+puede dejar a un programa. Aquí eso es **cambiar el disco**.
+
+| Llamada | Quién | Qué |
+|---|---|---|
+| 650 | GRABAD (lanzado por el núcleo, uid 0; luego deja de serlo) | apuntarse como el servicio |
+| 651 | el servicio | lo que se sabe del lector (el puerto, el modelo de IDENTIFY) |
+| 652 | el servicio | un paquete (64 octetos: el lector, la dirección, el paquete, los datos; salen lo movido y el sentido). Las de leer y preguntar pasan siempre; **las que cambian el disco** (WRITE, SYNCHRONIZE CACHE, CLOSE, RESERVE, SEND CUE SHEET, MODE SELECT, BLANK, FORMAT UNIT, SEND OPC, SEND DISC STRUCTURE), **solo mientras hay una grabación con permiso** (si no, EACCES); las demás (WRITE BUFFER, que cambia el programa de la unidad; las de cada fabricante), **nunca** (EPERM) |
+| 653 | el servicio | pedir el permiso de grabar para un proceso, con el texto de lo que va a pasar (hasta 511 octetos): lo pregunta el escritorio |
+| 654 | el servicio | la grabación ha acabado: ya no pasan |
+| 655 | **solo el escritorio** que ha lanzado el núcleo (o uno del administrador desde la consola, si no hay otro) | quién pide permiso y su texto; contestar; esperar novedades |
+| 656 | cualquiera | cómo está: el servicio, los lectores, si se graba y para quién |
+
+Sin escritorio (la consola), da el permiso el administrador: la orden GRABAR
+ya ha preguntado, y el núcleo lo da si quien lo pide es del administrador;
+si no, no. `grabar=permitida` (solo las pruebas: no vale con el sistema
+instalado, como `camara=permitida`); `singrabar`: nada de esto. Un hilo
+del núcleo («grabadora») lanza GRABAD cuando hay un lector y no hay
+servicio (hasta tres veces seguidas). Cada permiso y cada orden negada lo
+dice el núcleo en la consola (ARRANQUE.TXT).
+
+### El servicio: GRABAD
+
+Se apunta, abre `\0hispa-grabar` y **deja de ser administrador** (65534). Al
+empezar cuenta, aunque no se grabe nada, lo que es la unidad (IDENTIFY,
+INQUIRY, **los perfiles y los rasgos de GET CONFIGURATION**, lo que lee y lo
+que graba, si sabe SAO, TAO y BUF) y el disco; y **prueba la regla del
+núcleo**: manda una orden de cambiar el disco (SYNCHRONIZE CACHE, que de
+todos modos no cambia nada) sin permiso y dice si el núcleo la para («no
+pasa: bien»). Lo que le piden los programas:
+
+- `GO_ESTADO`: la unidad, el disco y el trabajo (fase, hecho, total,
+  resultado, el porqué, el SHA-256 de la imagen y del disco).
+- `GO_GRABAR`: el programa abre la imagen y **pasa su descriptor**
+  (SCM_RIGHTS): el servicio no puede abrir los archivos del usuario. Mira
+  el disco: si no hay, si la bandeja está abierta, si la unidad no lo
+  graba, **si no está vacío** (un sobrescribible con un sistema de
+  archivos tampoco), si no cabe: lo dice y **no pregunta ni toca nada**.
+  Si se puede, pide el permiso con el texto («Se va a grabar «x.iso» (63 MB)
+  en el CD-R vacío que hay en la grabadora. Lo que se grabe ya no se podrá
+  cambiar ni borrar. Tardará unos 3 minutos y luego se comprobará
+  leyéndolo.») y, con el sí, el trabajo: grabar, leer el disco y
+  compararlo octeto a octeto con la imagen (y su SHA-256).
+- `GO_BORRAR` (con su pregunta), `GO_BANDEJA`, `GO_SECTORES` (para leer
+  discos de datos), `GO_COMPRUEBA`.
+
+Con `--serie` (como lo lanza el núcleo) lo cuenta todo: el trabajo, cada 5 s
+cómo va, y cómo acaba.
+
+### La ventana: «Grabar disco» (GRABADISCO)
+
+Para personas mayores: tres pasos numerados, la letra grande, cada botón con
+su tecla, y nada solo por el color (lo apagado va con la letra aclarada y el
+borde de puntos; el resultado, con su marca ✓ o ✗ **y** su frase).
+
+1. **La imagen del disco**: «Elegir la imagen... (E)», el cuadro de abrir de
+   siempre (Imágenes de disco, .ISO). Si no lleva ISO 9660 ni UDF, se
+   avisa.
+2. **El disco de la grabadora**, en llano: «Hay un CD-R vacío: caben 702
+   MB.», «No hay ningún disco en la grabadora.», «El DVD+RW no está vacío
+   (tiene «X»). No se tocará. Si quiere aprovecharlo, pulse «Borrar el
+   disco».»; «Sacar la bandeja (S)» / «Meter la bandeja (S)», y «Borrar el
+   disco (B)» si es un regrabable con algo.
+3. **Grabar el disco (G)**: solo se puede pulsar si hay imagen, el disco está
+   vacío y cabe; al lado, por qué no. Al pulsarlo, **el sistema pregunta**
+   (la pregunta de VENTANAS, encima de todo, con el texto del servicio;
+   «No» de serie). Luego el recuadro con la fase («Grabando el disco...»,
+   «Acabando y cerrando el disco...», «Comprobando: leyendo el disco y
+   comparándolo con la imagen...»), «No saque el disco ni apague el equipo
+   hasta que acabe», la barra con su número y los MB; **la barra no se
+   quita** hasta empezar otra cosa. Al acabar: «Grabado y comprobado:
+   correcto» (con lo que tardó y el principio del SHA-256) o «No se ha
+   grabado bien» y por qué.
+
+`GRABADISCO --imagen RUTA` empieza con esa imagen elegida (para Archivos).
+
+### La orden: GRABAR
+
+`GRABAR` (qué grabadora hay, qué graba y qué disco tiene), `GRABAR IMAGEN
+x.iso` (con `--sin-comprobar`, `--tao`, `--despacio`), `GRABAR BORRAR`,
+`GRABAR COMPROBAR x.iso`, `GRABAR SACAR` / `METER`, `GRABAR LISTA
+[/carpeta]` y `GRABAR COPIAR /ruta destino` (los discos de datos: ISO
+9660, Joliet y UDF, por el servicio). Antes de grabar o borrar dice lo que
+va a pasar y pide que se escriba SI; la barra, de texto; la última línea
+dice cómo ha acabado («GRABAR: GRABADO Y COMPROBADO: CORRECTO»).
+
+### Cómo se ha probado
+
+QEMU no graba: su `ide-cd` (y `scsi-cd`) es de solo leer. Por eso hay una
+**grabadora de mentira** (`programas/grabar/mmc_modelo.c`, como
+`iwl_modelo.c` o MCAMARA): contesta las órdenes MMC como una de verdad
+(la GUE1N del Asus: sus perfiles, SAO, TAO y BUF; o una de Blu-ray, un
+lector de DVD, una sin SAO, una sin BUF), guarda lo grabado y **es
+estricta**: escribir donde no toca (fuera de la NWA, sin la página 05h, sin
+el pliego, sin reservar la pista), cerrar un SAO que no ha llegado a su
+salida, borrar un CD-R... da el error que daría una unidad. Y con fallos a
+propósito: el corte del chorro de datos (con BUFE la unidad lo salva; sin,
+03/0C/09), «espere» (02/04/08), un sector defectuoso, un sector leído
+distinto, el disco cambiado a mitad, la bandeja abierta, y una unidad
+**hostil** (contesta a voleo).
+
+`castel/nucleo64/pruebas_grabar64.sh` (en la batería: `pruebas.sh`): **99 bien, 0 mal**, 53 en Linux y 46 en QEMU. Se pasó en el VPS (QEMU 8.2 con KVM, con `nice`): el PC de Albinyana no contestaba esa mañana. Los pantallazos de la ventana (claro y oscuro), en `Pruebas/Pendientes/Capturas/Grabar-64/`. La memoria del Asus, arrancada en QEMU por UEFI (OVMF, como memoria USB) con un lector: el escritorio en marcha y GRABAD contando la unidad y el disco en el registro.
+
+| Dónde | Qué |
+|---|---|
+| Linux, ASan y UBSan: MGRABAR | **180 comprobaciones**: la unidad (lo que graba), la bandeja; grabar y comprobar en CD-R (SAO; sin redondear; pequeña; TAO), CD-RW, DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW sin formatear, BD-R y BD-RE: **lo grabado es la imagen octeto a octeto** y su SHA-256; lo que no se toca (un CD-R grabado, un DVD+RW con datos, la bandeja abierta, sin disco, un DVD-ROM, un BD-R en una de DVD, un CD-R en un lector): **0 órdenes de escribir**; los fallos; borrar los cuatro regrabables y grabarlos después; 3.000 vueltas con la unidad hostil; ISO 9660, Joliet y UDF (con imágenes de genisoimage) y 2.000 discos de basura |
+| Linux: el servicio y la orden | GRABAD de verdad con el núcleo de mentira (`grabar_anfitrion.c`, con la misma regla de la 652) y GRABAR: INFO; grabar en CD-R, DVD-R, DVD+R, DVD+RW, BD-R y en TAO, con lo grabado igual a la imagen y **una pregunta**; lo que no se toca **sin preguntar**; el usuario dice que no / nadie contesta: **nada escrito**; el texto de la pregunta; los fallos; borrar; LISTA y COPIAR de discos ISO 9660, Joliet y UDF; COMPROBAR; la bandeja |
+| Linux: la ventana | GRABADISCO con la ventana de mentira de la oficina y su guion, en claro y en oscuro: grabar y comprobar («correcto»), con un disco grabado «Grabar» no hace nada, sin disco, sin permiso, borrar. Los pantallazos, en `Pruebas/Pendientes/Capturas/Grabar-64/` |
+| QEMU (el lector de QEMU, `ide-cd` en la AHCI del q35), con 4 y con 1 procesador | Lo que va dentro, compilado con musl sin avisos; el núcleo ve el lector («QEMU DVD-ROM»); GRABAD arranca, deja de ser administrador, cuenta GET CONFIGURATION y el disco; **la regla del núcleo** (sin permiso no pasa; otro programa ni manda paquetes ni se hace el servicio); INFO; LISTA de un disco con Joliet (la ñ); COPIAR 1 MB; **COMPROBAR: el disco entero leído por DMA es igual que la imagen, con el mismo SHA-256 que en el anfitrión**; IMAGEN en un disco que no se graba: lo dice y no lo toca; BORRAR: no es regrabable; SACAR y METER; MGRABAR dentro de Hispa-64 (180 bien); el arranque entero en orden; sin disco; sin lector (`-nodefaults`), sin GRABAD |
+
+### La prueba en el Asus: Grabar-1
+
+`Pruebas/Pendientes/ASUS-GL553V/Grabar-1/`: la memoria USB (como Camara-3),
+con `PRUEBA.ISO` (una imagen de unos 60 MB con un LEEME, en la unidad
+PRUEBAS) y el LEEME en llano. **Lo primero no gasta discos**: al arrancar,
+GRABAD apunta en ARRANQUE.TXT qué es la unidad y qué sabe grabar (GET
+CONFIGURATION), y Carlos abre «Grabar disco» con el CD de música puesto (el
+de la prueba CD-musica) y luego sin disco. Solo después, con un CD-R virgen
+(y, si tiene, un DVD-R), grabar PRUEBA.ISO, mirar «Grabado y comprobado:
+correcto» y leer el CD en Windows. El teclado español, en el Bloc de notas.
+
+### Lo que no está (y las etapas 4 y 5)
+
+- **Los discos de datos en Archivos.** Se leen por la orden GRABAR (LISTA y
+  COPIAR); que salgan como una unidad más en Archivos pide un sistema de
+  archivos de solo leer en el núcleo (ISO 9660/Joliet/UDF sobre los
+  sectores de 2048 del lector, con el cambio de disco) o un puente del VFS
+  al servicio: va con la etapa 4. UDF 2.50 (los BD con «metadatos») aún
+  no: esos discos se leen por su ISO 9660 si lo llevan.
+- **El CD de música** (READ CD, la extracción digital) tampoco, aunque el
+  transporte ya está.
+- **Cancelar a mitad** de una grabación no se deja (el disco no valdría);
+  sí cerrar la ventana: el disco se graba hasta el final.
+- **Ninguna grabación de verdad aún**: todo lo de arriba es con la
+  grabadora de mentira y el lector de QEMU. Lo que más puede dar guerra en
+  la GUE1N: el pliego del SAO (si la unidad lo rechaza, `GRABAR IMAGEN
+  --tao` graba pista a pista), los tiempos de la calibración del láser (la
+  primera escritura puede tardar segundos: el plazo es de 60 s), y las
+  esperas largas de cerrar (hasta 40 minutos un DVD+R DL).
+
+**Etapa 4 (planificada): grabar un disco de datos de archivos y carpetas.**
+1. Hacer la imagen por dentro, sin archivo intermedio: un generador de ISO
+   9660 (nivel 3, para archivos de más de 4 GB en trozos) con **Joliet**
+   (nombres de hasta 103 letras, con ñ y tildes) y **Rock Ridge** (permisos
+   y enlaces para Linux), y **UDF 1.02** puente (el mismo árbol, los mismos
+   datos: lo leen Windows, macOS y los reproductores) para DVD y BD; el
+   árbol de carpetas en memoria, los sectores de las carpetas y de cada
+   archivo calculados antes, y luego se va escribiendo «al vuelo» por el
+   mismo `mmc_graba` (su lector de la imagen pasa a ser el generador).
+   Pruebas: genisoimage/xorriso y discofs.c leen lo hecho; `isoinfo -d`.
+2. La ventana: «Grabar archivos» (arrastrar desde Archivos o elegir), con
+   lo que ocupa contra lo que cabe, el nombre del disco, y la misma
+   pregunta y la misma barra; la orden `GRABAR DATOS carpeta`.
+3. Los discos en Archivos: el sistema de archivos de solo leer del núcleo
+   (con discofs.c pasado a Castel o el puente del VFS al servicio), con el
+   aviso de «disco nuevo» (GET EVENT STATUS NOTIFICATION) y expulsar desde
+   Archivos.
+
+**Etapa 5 (planificada): el Blu-ray completo y los discos de varias sesiones.**
+1. Blu-ray: BD-R con formato (zona de repuesto, «defect management»: FORMAT
+   UNIT 00h/32h con su lista) o sin él (lo de hoy), el modo POW de BD-R
+   (pseudo-sobrescritura), BD-R DL/TL/QL (BDXL: 50, 100 y 128 GB), UDF 2.50
+   con el archivo de metadatos (lo que lleva cualquier BD de datos), y la
+   velocidad (SET STREAMING con las de GET PERFORMANCE).
+2. Varias sesiones: añadir a un disco abierto (CD-R/RW TAO con multisesión
+   01b; DVD+R/BD-R con CLOSE SESSION 010b sin cerrar el disco; DVD-R en
+   incremental, tipo 0 con el tamaño de enlace), el ISO 9660 de la nueva
+   sesión que enlaza con el de la anterior (las carpetas viejas copiadas y
+   las nuevas añadidas), y la lectura de la última sesión (READ TOC, forma 1).
+3. La ventana: «Añadir al disco» (si el disco está abierto) y «Cerrar el
+   disco»; en un DVD+RW/BD-RE, hacer crecer el ISO en el sitio (como
+   growisofs).
+Para la 5 hace falta una grabadora de Blu-ray en el taller (la del Asus no
+lo es).
