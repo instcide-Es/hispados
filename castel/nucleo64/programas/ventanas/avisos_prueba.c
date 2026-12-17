@@ -215,8 +215,13 @@ int ofi_principal(const char *args)
 		espera_y_mira();
 		MIRA(avisos_pulsa(AN - 200, AL - BARRA - 30) && !lanzado[0], "una orden que no es de la lista no se lanza (/ADMIN)");
 	}
-	/* [h64-aviso-actualizar] el aviso de las actualizaciones */
-	{
+	/* [h64-aviso-actualizar] el aviso de las actualizaciones. [0.17] Lo de
+	 * los avisos «del sistema» (de uid 0) solo se puede probar siendo uid 0
+	 * (el servidor como root); sin serlo (el PC de la batería), se dice y se
+	 * salta: no es un fallo */
+	if (geteuid() != 0)
+		printf("  (sin ser uid 0: el aviso del sistema de ACTUALIZAR no se prueba aquí; con root, sí)\n");
+	else {
 		int n0;
 		pid_t h;
 
