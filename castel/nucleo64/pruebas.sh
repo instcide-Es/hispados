@@ -517,10 +517,13 @@ pci_igual() {   # SALIDA opciones de QEMU
   local s=$1; shift
   [ -n "$(pci_nucleo "$s")" ] && [ "$(pci_nucleo "$s")" = "$(pci_qemu "$@")" ]
 }
+# ([Hispa-Servidor] lo libre con 128 MB depende de lo que va en la unidad en
+# memoria ($MODS): con PANEL, MTLS y SFTPD (1,8 MB más) queda en unos 58,7 MB;
+# por eso 55 o más, y no 60)
 mb1 apagar "$T/mb1.txt" 128; c=$?
 S=$T/mb1.txt
 if [ $c = 85 ] && hay $S "^Hispa-64 0.16.4 ─ Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.$" \
-   && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: ([6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
+   && hay $S "^Cargador: qemu, multiboot$" && serie $S | grep -qE "^Memoria: (5[5-9]|[6-9][0-9]|1[0-2][0-9]),[0-9] MB libres en [0-9]* trozos \(de 127,4 MB que da el firmware\); [0-9,]* [KM]B usados por el núcleo$" \
    && hay $S "^  sin la identidad de abajo: 1 MB ya no está en las tablas$" && hay $S "los nombres de [0-9]* funciones (HISPA64.SIM)$" \
    && hay $S "^El núcleo, en la mitad alta: 0xFFFFFFFF80100000 (código, de solo leer)" && hay $S "^TSS con pilas propias (IST)" \
    && hay $S "^Páginas: de 4 KB, puesta, leída, quitada y puesta en otro marco (la TLB, al día); de 2 MB, también; de 1 GB, no (el procesador no las tiene)$" \
@@ -2851,7 +2854,9 @@ else ko "[etapa 12] la clave de ACTUALIZAR no es la de clave.cas"; fi
 # los programas: los de la unidad, ACTUALIZAR con la clave de prueba y HISPA64.INS
 P12=$E12/prog; mkdir -p "$P12"; cp -l "$T"/prog/* "$P12/" 2> /dev/null || cp "$T"/prog/* "$P12/"
 PUB12=$(python3 -I "$IN/catalogo64.py" clave "$E12/prueba.key")
-CLAVE_PRUEBA=$PUB12 "$IN/hazinstalar.sh" "$E12/ap" > "$E12/ap.txt" 2>&1
+# ([Hispa-Servidor] y la ML-DSA-65 de prueba: prueba.key.mldsa65; las dos firmas)
+PUBQ12=$(python3 -I "$IN/catalogo64.py" publicapq "$E12/prueba.key")
+CLAVE_PRUEBA=$PUB12 CLAVE_PRUEBA_PQ=$PUBQ12 "$IN/hazinstalar.sh" "$E12/ap" > "$E12/ap.txt" 2>&1
 rm -f "$P12/ACTUALIZAR" "$P12/HISPA64.INS"; cp "$E12/ap/ACTUALIZAR" "$P12/ACTUALIZAR"
 "$IN/hazinstalar.sh" "$E12/ap2" > /dev/null 2>&1      # (la de siempre, otra vez: con la clave de la familia)
 # [etapa 13, AC-1] la de prueba, en su objeto (que no queda): la de siempre lleva
@@ -2864,6 +2869,7 @@ PY
 }
 RZ12=$(dirname "$C")
 if clave12 "$E12/ap2/ACTUALIZAR" && ! clave12 "$E12/ap/ACTUALIZAR" && [ -z "$(ls "$RZ12"/build/instalar-obj/actualizar-prueba.* 2> /dev/null)" ] \
+   && [ ${#PUBQ12} = 3904 ] && grep -qaF "$PUBQ12" "$E12/ap/ACTUALIZAR" && ! grep -qaF "$PUBQ12" "$E12/ap2/ACTUALIZAR" \
    && [ ! -e "$RZ12/build/instalar-obj/actualizar.prueba" ]; then
   ok "[etapa 13] AC-1: ACTUALIZAR con la clave de prueba se hace en su propio objeto (que se borra): la de siempre, después, lleva la de la familia; la de prueba, no"
 else ko "[etapa 13] AC-1: la clave de prueba se cuela o queda su objeto"; fi
@@ -2943,7 +2949,7 @@ mb12 "$E12/i1.txt" 'INSTALAR{intro}{pausa}{pausa}1{intro}{pausa}1{intro}{pausa}b
 saca12 "$D12" 3 "$E12/s3.part"; saca12 "$D12" 4 "$E12/c4.part"; saca12 "$D12" 2 "$E12/e2.part"
 n12=$(sgdisk -p "$D12" 2> /dev/null | awk '/^ +[0-9]/ {print $1 ":" $6 ":" $7}' | paste -sd ' ')
 if [ $c = 85 ] && hay "$E12/i1.txt" "^INSTALAR: sin confirmar («borrar»): nada tocado$" && [ "$(s12 "$E12/i1.txt" | grep -c '^Instalar: nvme0 abierto para instalar (entero: se borra)$')" = 1 ] \
-   && hay "$E12/i1.txt" "^INSTALAR: el primer usuario: «Ana»" && hay "$E12/i1.txt" "^INSTALAR: instalado en nvme0: sistema /nvme0p3, casa /nvme0p4, id [0-9A-F]*$" \
+   && hay "$E12/i1.txt" "^INSTALAR: el primer usuario: «Ana»" && hay "$E12/i1.txt" "^INSTALAR: instalado en nvme0: sistema /nvme0p3, casa /nvme0p4, id [0-9A-F]*, edición escritorio$" \
    && [ "$n12" = "1:EF02:BIOS 2:EF00:EFI 3:0700:HISPA64 4:0700:CASA" ] && fsck12 "$D12" 2 && fsck12 "$D12" 3 && fsck12 "$D12" 4 \
    && mtype -i "$E12/s3.part" ::boot/A/HISPA64.BIN > "$E12/n.bin" && cmp -s "$E12/n.bin" "$T/HISPA64.BIN" && mtype -i "$E12/s3.part" ::boot/grubenv | grep -q '^actual=A$' \
    && [ "$(mdir -b -i "$E12/s3.part" ::boot/A/prog | wc -l)" = "$(cd "$P12" && stat -c '%s %n' * | awk '$2 != "HISPA64.SIM" { if ($1 >= 1048576 || length($2) > 47) g++; else p = 1 } END { print g + p }')" ] \
@@ -3082,6 +3088,20 @@ $CT12 sistema "$SV12/SISTEMA-0.99.1.H64" 0.99.1 "$T/HISPA64.BIN" "$T/HISPA64.SIM
 cp "$P12/HOLA" "$E12/HOLAPAQ"; $CT12 paquete "$SV12/hola-1.0.H64P" hola 1.0 "Un paquete de prueba" "$E12/HOLAPAQ"
 $CT12 catalogo "$SV12" --serie 100 > /dev/null && $CT12 firma "$SV12" "$E12/prueba.key"
 cp "$SV12"/* "$E12/srvmal/"; sed -i 's/^serie=100/serie=200/' "$E12/srvmal/CATALOGO.TXT"         # (cambiado después de firmar)
+# [Hispa-Servidor] la doble firma: sin la ML-DSA-65; con un bit cambiado en la
+# ML-DSA-65; con un bit cambiado en la Ed25519 (la otra, buena en los tres)
+mkdir -p "$E12/srvsinpq" "$E12/srvpqmala" "$E12/srvedmala"
+for d12 in srvsinpq srvpqmala srvedmala; do cp "$SV12"/* "$E12/$d12/"; done
+head -1 "$SV12/CATALOGO.FIR" > "$E12/srvsinpq/CATALOGO.FIR"
+python3 -I - "$SV12/CATALOGO.FIR" "$E12" <<'PY'
+import sys
+l = open(sys.argv[1], 'rb').read().split(b'\r\n')
+def bit(x, i):
+    n, h = x.split(b' '); b = bytearray(bytes.fromhex(h.decode())); b[i] ^= 0x10
+    return n + b' ' + b.hex().encode()
+open(sys.argv[2] + '/srvpqmala/CATALOGO.FIR', 'wb').write(l[0] + b'\r\n' + bit(l[1], 1700) + b'\r\n')
+open(sys.argv[2] + '/srvedmala/CATALOGO.FIR', 'wb').write(bit(l[0], 40) + b'\r\n' + l[1] + b'\r\n')
+PY
 cp "$SV12"/*.H64* "$E12/srvviejo/"; $CT12 catalogo "$E12/srvviejo" --serie 50 > /dev/null && $CT12 firma "$E12/srvviejo" "$E12/prueba.key"
 PIDS12=""
 srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
@@ -3092,18 +3112,25 @@ srv12() {   # VARIABLE CARPETA [--corta ARCHIVO OCTETOS]
 }
 TAM12=$(stat -c %s "$SV12/SISTEMA-0.99.1.H64")
 srv12 PS12 "$SV12" --corta SISTEMA-0.99.1.H64 $(( TAM12 * 2 / 5 )); srv12 PM12 "$E12/srvmal"; srv12 PV12 "$E12/srvviejo"
+srv12 PQ112 "$E12/srvsinpq"; srv12 PQ212 "$E12/srvpqmala"; srv12 PQ312 "$E12/srvedmala"
 U12="ACTUALIZAR --si --desde http://10.0.2.2"
 # shellcheck disable=SC2086
-arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
-if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
-   && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con su firma buena (Ed25519, la de PRUEBA (no la de la familia)): " \
+arr12 "$E12/u1.txt" "$NV12" "$E12/vars1.fd" "^/> " "$U12:$PQ112/64/{intro}{indicador}$U12:$PQ212/64/{intro}{indicador}$U12:$PQ312/64/{intro}{indicador}$U12:$PM12/64/{intro}{indicador}$U12:$PS12/64/{intro}{indicador}$U12:$PS12/64/ instala hola{intro}{indicador}ACTUALIZAR estado{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
+if [ $c = 0 ] && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (ni Ed25519 ni ML-DSA-65)$" && ! grep -q 'SISTEMA' "$E12/srvmal.txt" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, las de PRUEBA (no las de la familia)): " \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la descarga se ha cortado: " && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64: sigue donde se cortó (desde $(( TAM12 * 2 / 5 )) octetos, de $TAM12), con Range e If-Range" \
    && grep -q "^GET /SISTEMA-0.99.1.H64 rango=bytes=$(( TAM12 * 2 / 5 ))- si=\"[0-9a-f]*\" -> 206 " "$SV12.txt" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: SISTEMA-0.99.1.H64 bajado: $TAM12 octetos, SHA-256 $(sha256sum "$SV12/SISTEMA-0.99.1.H64" | cut -c1-64) (la del catálogo)$" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: la copia B, escrita y comprobada: " && hay "$E12/u1.txt" "^ACTUALIZAR: el grubenv: actual=A nueva=B probar=1" \
    && hay "$E12/u1.txt" "^ACTUALIZAR: el paquete hola 1.0, instalado en /sistema/paquetes/hola" && hay "$E12/u1.txt" "^ACTUALIZAR: estado: copia A, versión 0.16.4; grubenv actual=A nueva=B probar=1$"; then
-  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
+  ok "[etapa 12] ACTUALIZAR: el catálogo con la firma mala, rechazado (sin bajar nada); el bueno (Ed25519 y ML-DSA-65); la descarga cortada al 40 % sigue donde se quedó (Range e If-Range: 206) y su SHA-256 es la del catálogo; «$(s12 "$E12/u1.txt" | grep -o 'la copia B, escrita y comprobada: .*')»; el grubenv (nueva=B probar=1); el paquete «hola»"
 else ko "[etapa 12] ACTUALIZAR no hace lo que debe (código $c): $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|la descarga|SISTEMA|la copia|el grubenv|el paquete|estado)|parado' | head -8 | cut -c1-120 | paste -sd '|'); $(paste -sd '|' "$SV12.txt" | cut -c1-300)"; fi
+# [Hispa-Servidor] la doble firma, en el sistema instalado (de la misma vuelta)
+if hay "$E12/u1.txt" "^ACTUALIZAR: MAL: al catálogo le falta la firma ML-DSA-65$" && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (ML-DSA-65)$" \
+   && hay "$E12/u1.txt" "^ACTUALIZAR: MAL: la firma del catálogo no es buena (Ed25519)$" \
+   && ! grep -q 'SISTEMA' "$E12/srvsinpq.txt" "$E12/srvpqmala.txt" "$E12/srvedmala.txt"; then
+  ok "[Hispa-Servidor] ACTUALIZAR quiere las DOS firmas del catálogo (Ed25519 y ML-DSA-65): solo con la Ed25519, con un bit cambiado en la ML-DSA-65 o en la Ed25519, rechazado (sin bajar nada) y lo dice; con las dos buenas, se usa"
+else ko "[Hispa-Servidor] ACTUALIZAR y la doble firma: $(s12 "$E12/u1.txt" | grep -E '^ACTUALIZAR: (MAL|el catálogo)' | head -6 | paste -sd '|')"; fi
 # al arrancar, la B a prueba; a los 15 s, la de cada día; el catálogo de una serie vieja, rechazado
 # shellcheck disable=SC2086
 arr12 "$E12/u2.txt" "$NV12" "$E12/vars1.fd" "se queda como la de cada día" "$U12:$PV12/64/{intro}{indicador}ACTUALIZAR estado{intro}{indicador}HOLAPAQ paquete{intro}{indicador}salir{intro}" -nic user,model=e1000; c=$?
@@ -3813,6 +3840,17 @@ t7 SEGURIDAD bash "$SEGP/capturas_seguridad.sh" "$T/capseg"
 t7 Escudo bash "$SEGP/escudo.sh" "$T/escudo"
 t7 Escudo bash "$SEGP/escudo_qemu.sh" "$T/escudoq" "$T"
 t7 SSH env HISPA64="$T" bash "$SEGP/ssh.sh" "$T/ssh"
+# ---- [servidor] Hispa-Servidor, fase 0 (docs/64/SERVIDOR.md) ----
+# programas/servidor/pruebas/pruebas_servidor.sh: el gestor de servicios en el
+# anfitrión; ML-KEM y SSH poscuántico contra OpenSSH; y Hispa-64 con
+# «servidor» en QEMU (los servicios, el cortafuegos de serie, la hora por la
+# red, SYN cookies, --recupera, los vetos y apagar en orden)
+while IFS= read -r l; do
+  case "$l" in
+    "  bien: "*) ok "[servidor] ${l#  bien: }" ;;
+    "  MAL:  "*) ko "[servidor] ${l#  MAL:  }" ;;
+  esac
+done < <(nice bash "$AQUI/programas/servidor/pruebas/pruebas_servidor.sh" "$T" 2>&1)
 # ---- [juegos] los juegos (docs/64/HISPA-64.md, «Los juegos») ----
 # La imagen con el paquete «juegos» (JUEGOS=1: SDL 2, las consolas, los
 # juegos; y, en la de las pruebas, MSDL, MJUEGOS, los guiones y la ROM FALSA

@@ -23,6 +23,12 @@
 
 #define SER SIS "/ACTUALIZA.SER"
 #define SNU SIS "/ACTUALIZA.SNU"
+/* [0.17, de Hispa-Servidor] la de la unidad: la serie del catálogo de cuando
+ * se hizo la imagen (la pone imagen.sh; de solo leer). Recién instalado,
+ * tampoco vale un catálogo de antes */
+#ifndef SER_UNIDAD
+#define SER_UNIDAD "/ACTUALIZA.SER"
+#endif
 
 /* el número de un archivo (0 si no está o no es un número) */
 static uint64_t numero_de(const char *ruta, int *hay)
@@ -45,10 +51,12 @@ static uint64_t numero_de(const char *ruta, int *hay)
 
 uint64_t lee_serie(void)
 {
-	int h1, h2;
-	uint64_t a = numero_de(SER, &h1), b = numero_de(SNU, &h2);
+	int h1, h2, h3;
+	uint64_t a = numero_de(SER, &h1), b = numero_de(SNU, &h2), c = numero_de(SER_UNIDAD, &h3);
 
-	return a > b ? a : b;
+	if (b > a)
+		a = b;
+	return c > a ? c : a;
 }
 
 static int escribe_(const char *ruta, const char *t, size_t n)

@@ -214,7 +214,9 @@ if arranca "$D"; then
   abre; clic 'la opción «Reiniciar»'; paso "^VENTANAS: menú Inicio: pregunta «¿Reiniciar el equipo?» ([1-9]* ventanas\? abiertas)" 10
   sleep 0.5; foto inicio-1280x800-pregunta-reiniciar
   teclas '{intro}'; paso "^VENTANAS: reiniciar el equipo$" 30
-  paso "^Se reinicia el equipo (pedido desde el escritorio; en las pruebas, se acaba)." 30
+  # (solo el principio: en el puerto serie, lo de VENTANAS puede meterse en
+  # medio de esta línea del núcleo; el código 85 de abajo dice que se ha hecho)
+  paso "^Se reinicia el equipo .pedido desde el escritorio" 30
   c=$(acaba 60)
   if [ $b5 = 1 ] && [ "$c" = 85 ]; then ok "el teclado: ↓ e Intro abre el primer fijado ($pf); «Reiniciar» pregunta (con la ventana abierta: la cierra) y el núcleo lo hace («Se reinicia el equipo»; en las pruebas, se acaba: código $c)"
   else ko "el teclado o «Reiniciar» no van: código $c; $(serie "$S" | grep -E '^VENTANAS: (arranca|menú Inicio: pregunta|reiniciar|no se)|^Se reinicia' | tail -4 | paste -sd '|')"; fi

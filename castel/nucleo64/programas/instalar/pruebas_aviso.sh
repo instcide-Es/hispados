@@ -26,6 +26,8 @@
 #   7. sin red: con «sinred» (la entrada del menú; con la red de QEMU
 #      puesta: ni lo intenta); sin tarjeta (-nic none); el servidor caído
 #      (un puerto cerrado): callado (solo al registro);
+#   [0.17] 10. un catálogo caducado (las dos firmas buenas, «caduca=»
+#      pasada): no avisa, y lo dice;
 #   8. con «Mirar cada día» apagado (ACTUALIZA.CFG, «mirar=no»): no mira (el
 #      servidor no recibe nada).
 # Además: el hijo que baja no tiene privilegios (uid 65534); lo guardado en
@@ -69,7 +71,9 @@ echo "== Hispa-64: el aviso de las actualizaciones (el vigía de ACTUALIZAR) =="
 P=$T/prog; rm -rf "$P"; mkdir -p "$P"; cp "$P0"/* "$P/"
 rm -f "$T/prueba.key"
 PUB=$(python3 -I "$AQUI/catalogo64.py" clave "$T/prueba.key")
-CLAVE_PRUEBA=$PUB "$AQUI/hazinstalar.sh" "$T/ap" > "$T/ap.txt" 2>&1
+# ([0.17, Hispa-Servidor] y la ML-DSA-65 de prueba, prueba.key.mldsa65: las dos firmas)
+PUBQ=$(python3 -I "$AQUI/catalogo64.py" publicapq "$T/prueba.key")
+CLAVE_PRUEBA=$PUB CLAVE_PRUEBA_PQ=$PUBQ "$AQUI/hazinstalar.sh" "$T/ap" > "$T/ap.txt" 2>&1
 rm -f "$P/ACTUALIZAR" "$P/HISPA64.INS"; cp "$T/ap/ACTUALIZAR" "$P/ACTUALIZAR"
 mkdir -p "$T/nucleo"; cp "$NU/HISPA64.BIN" "$NU/HISPA64.SIM" "$T/nucleo/"
 "$AQUI/hazins.sh" "$T/nucleo" "$P/HISPA64.INS" > "$T/ins.txt" 2>&1
@@ -105,8 +109,8 @@ srv() {   # VARIABLE CARPETA: el servidor de prueba, en un puerto libre
 srv PI "$T/c-igual"; srv PN "$T/c-nueva"; srv PO "$T/c-otra"; srv PM "$T/c-mala"; srv PV "$T/c-vieja"
 # un puerto cerrado (el servidor caído)
 PC=$(python3 -I -c "import socket; s=socket.socket(); s.bind(('127.0.0.1', 0)); print(s.getsockname()[1])")
-if [ -n "$PI" ] && [ -n "$PN" ] && [ -n "$PO" ] && [ -n "$PM" ] && [ -n "$PV" ] && $CT comprueba "$T/c-nueva" "$PUB" > /dev/null 2>&1 \
-   && ! $CT comprueba "$T/c-mala" "$PUB" > /dev/null 2>&1; then
+if [ -n "$PI" ] && [ -n "$PN" ] && [ -n "$PO" ] && [ -n "$PM" ] && [ -n "$PV" ] && $CT comprueba "$T/c-nueva" "$PUB" "$PUBQ" > /dev/null 2>&1 \
+   && ! $CT comprueba "$T/c-mala" "$PUB" "$PUBQ" > /dev/null 2>&1; then
   ok "los servidores de prueba (puertos $PI $PN $PO $PM $PV): $VER (serie 100), 0.99.1 (101), 0.99.2 (102), uno cambiado después de firmar y uno de la serie 50"
 else ko "los servidores de prueba no están"; fi
 
@@ -192,7 +196,7 @@ fi
 apaga
 AVI=$(lee_sis ACTUALIZA.AVI)
 if hay "$S" "^VENTANAS: las actualizaciones: ACTUALIZAR --vigia (proceso" && hay "$S" "^ACTUALIZAR: vigía: el catálogo lo baja un proceso sin privilegios (uid 65534, gid " \
-   && hay "$S" "^ACTUALIZAR: vigía: el catálogo, con su firma buena (Ed25519, la de PRUEBA (no la de la familia)): serie 100; el sistema $VER" \
+   && hay "$S" "^ACTUALIZAR: vigía: el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, las de PRUEBA (no las de la familia)): serie 100; el sistema $VER" \
    && hay "$S" "^ACTUALIZAR: vigía: al día: nada que avisar" && ! hay "$S" "$SIN_AVISO" && grep -q '^resultado=al día$' <<< "$AVI" \
    && grep -q '^serie=100$' <<< "$AVI" && grep -q '^mirado=[1-9]' <<< "$AVI"; then
   ok "1. sin novedad: VENTANAS arranca el vigía; el catálogo lo baja un hijo sin privilegios (uid 65534); firma buena, serie 100, $VER: «al día», sin aviso; ACTUALIZA.AVI: $(paste -sd ' ' <<< "$AVI" | cut -c1-80)"
@@ -255,7 +259,7 @@ pon_sis ACTUALIZA.URL "http://10.0.2.2:$PM/64/"
 if arranca firma-mala 2026-12-14T13:00:00 0 -nic user,model=e1000; then espera_vigia "^ACTUALIZAR: vigía: \(MAL\|avisado\|al día\|no se ha podido\|hay\)"; sleep 1; fi
 apaga
 REG=$(lee_sis ACTUALIZA.REG)
-if hay "$S" "^ACTUALIZAR: vigía: MAL: la firma del catálogo no es buena (con la de PRUEBA (no la de la familia)): no se avisa de nada" && ! hay "$S" "$SIN_AVISO" \
+if hay "$S" "^ACTUALIZAR: vigía: MAL: la firma del catálogo no es buena (con las de PRUEBA (no las de la familia): la firma del catálogo no es buena (.*)): no se avisa de nada" && ! hay "$S" "$SIN_AVISO" \
    && grep -q '^2026-12-14 [0-9:]* MAL: la firma del catálogo no es buena' <<< "$REG" && [ "$(lee_sis ACTUALIZA.SER | tr -d '\n')" = 102 ]; then
   ok "5. la firma mala (cambiado después de firmar): sin aviso; en ACTUALIZA.REG: «$(grep 'MAL: la firma' <<< "$REG" | tail -1 | cut -c1-90)…»; la serie (300) no se apunta"
 else ko "5. la firma mala: $(vig "$S")"; fi
@@ -333,6 +337,17 @@ apaga
 if [ $b9 = 1 ] && hay "$S" "^ACTUALIZAR: vigía: hay 1 (sistema 0.99.2), las mismas de las que se avisó" && ! hay "$S" "$SIN_AVISO"; then
   ok "9. encendido otra vez: mira (la 0.99.2, de la que ya se avisó: no se repite; $(serie "$S" | grep -o '^ACTUALIZAR: vigía: \(hay\|avisado\).*' | head -1 | cut -c20-90)); Ajustes con la última vez (captura)"
 else ko "9. encendido otra vez ($b9): $(vig "$S")"; fi
+
+# 10. [0.17] un catálogo caducado (con las dos firmas buenas, pero pasado su
+# «caduca=» más los 7 días de margen: dentro de 120 días): no avisa, y lo dice
+pon_sis ACTUALIZA.URL "http://10.0.2.2:$PO/64/"
+F10=$(date -u -d '+120 days' +%Y-%m-%dT09:00:00)
+if arranca caducado "$F10" 0 -nic user,model=e1000; then espera_vigia "^ACTUALIZAR: vigía: \(MAL\|avisado\|al día\|no se ha podido\|hay\)"; sleep 1; fi
+apaga
+if hay "$S" "^ACTUALIZAR: vigía: MAL: el catálogo no vale (el catálogo caducó hace [0-9]* días): no se avisa de nada" && ! hay "$S" "$SIN_AVISO" \
+   && grep -q 'MAL: el catálogo no vale (el catálogo caducó' <<< "$(lee_sis ACTUALIZA.REG)"; then
+  ok "10. [0.17] un catálogo caducado (el $F10, con las dos firmas buenas): sin aviso; «$(serie "$S" | grep -o 'MAL: el catálogo no vale.*' | head -1 | cut -c1-80)», también en el registro"
+else ko "10. el catálogo caducado: $(vig "$S")"; fi
 
 # el registro entero, para mirarlo
 lee_sis ACTUALIZA.REG > "$T/ACTUALIZA.REG.txt"; lee_sis ACTUALIZA.AVI > "$T/ACTUALIZA.AVI.txt"

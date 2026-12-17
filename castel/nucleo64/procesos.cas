@@ -221,6 +221,21 @@ módulo Procesos
         ; lleva un driver cerrado de otro (WDDMD). Desde que se apunta
         ; (Wddm64), solo las llamadas de Sistema.jaula_vale; no se quita nunca
         jaula: nat64
+        ; [servidor] la marca del servicio (como un cgroup, en sencillo): la
+        ; pone el gestor de servicios (uid 0) antes de bajar de usuario; se
+        ; hereda al bifurcar y al ejecutar, y el proceso no se la puede quitar
+        ; (ni con setsid): así se paran todos los de un servicio, también los
+        ; que se escapan de su grupo
+        servicio: nat64
+        ; [servidor, fase 1] RLIMIT_AS (lo que suman sus regiones: mmap, brk y
+        ; mremap dan ENOMEM al pasarse) y RLIMIT_NPROC (los procesos vivos de
+        ; su uid real: fork da EAGAIN; uid 0, sin tope): lo de ahora y lo más
+        ; (nob 0: sin límite); se heredan al bifurcar y al ejecutar
+        lím_as, lím_as_máx, lím_nproc, lím_nproc_máx: nat64
+        ; (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS (prctl 38): 1, execve ya no
+        ; eleva (ADMIN, USUARIOS); sin vuelta atrás, se hereda al bifurcar (la
+        ; copia entera) y al ejecutar (es el mismo proceso)
+        sin_privs: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -1060,6 +1075,10 @@ módulo Procesos
     función fds_proceso(p: puntero a Proceso): bool
         p.fd_lím := FD_PRIMEROS
         p.fd_lím_máx := FD_MÁX
+        p.lím_as := nob nat64(0)                       ; [servidor] sin límite
+        p.lím_as_máx := nob nat64(0)
+        p.lím_nproc := nob nat64(0)
+        p.lím_nproc_máx := nob nat64(0)
         devolver fds_nuevas(p)
     fin
 
@@ -2231,6 +2250,53 @@ módulo Procesos
         devolver s
     fin
 
+    ; [servidor, MariaDB] (rt_sigtimedwait) la primera de «conj» que esté
+    ; pendiente (del hilo h o, si no, del proceso p), fuera de las pendientes
+    ; y sin entregarla (0: ninguna); en «info», su código y quién
+    público función saca_de(p: puntero a Proceso, h: puntero a Hilo, conj: nat64, ref info: nat64): nat64
+        variable b, x, s: nat64
+        s := 0
+        info := 0
+        b := toma(dirección(p.h_cerrojo))
+        x := h.s_pend yb conj
+        si x <> 0 entonces
+            s := nat64(bajo(x)) + 1
+            h.s_pend := h.s_pend yb (nob bit_de(s))
+            info := h.s_info[nat32(s) - 1]
+        sino
+            x := p.s_pend yb conj
+            si x <> 0 entonces
+                s := nat64(bajo(x)) + 1
+                p.s_pend := p.s_pend yb (nob bit_de(s))
+                info := p.s_info[nat32(s) - 1]
+            fin
+        fin
+        suelta(dirección(p.h_cerrojo), b)
+        devolver s
+    fin
+
+    ; [servidor] mientras rt_sigtimedwait espera, las de «conj» abiertas en el
+    ; hilo h (como Linux: quien manda una mira la máscara del hilo, con el
+    ; cerrojo de las señales, y le despierta); devuelve la máscara de antes,
+    ; que vuelve con cierra_tras_esperar (las de «conj» no se entregan: las
+    ; saca saca_de antes de volver al programa)
+    público función abre_para_esperar(p: puntero a Proceso, h: puntero a Hilo, conj: nat64): nat64
+        variable b, viejo: nat64
+        b := toma(dirección(p.h_cerrojo))
+        viejo := h.s_másc
+        h.s_másc := viejo yb (nob conj)
+        suelta(dirección(p.h_cerrojo), b)
+        devolver viejo
+    fin
+
+    público función cierra_tras_esperar(p: puntero a Proceso, h: puntero a Hilo, viejo: nat64)
+        variable b: nat64
+        b := toma(dirección(p.h_cerrojo))
+        h.s_másc := viejo yb (nob nat64(NO_BLOQUEABLES))
+        h.s_atiende := h.s_atiende yb h.s_másc
+        suelta(dirección(p.h_cerrojo), b)
+    fin
+
     ; el bit más bajo puesto de x (que no es 0)
     función bajo(x: nat64): nat32
         variable r: nat64
@@ -3045,9 +3111,11 @@ módulo Procesos
     ; la pila de un programa que arranca el núcleo: los argumentos, las
     ; palabras de su línea (16 como mucho), y el entorno HOME=/ y PATH=/
     público variable casa_home: arreglo [24] de byte     ; [etapa 11 a] HOME de los programas (vacío: «/»)
+    público variable edición_servidor: bool              ; [servidor] «servidor» en la línea: HISPA_EDICION=servidor
 
     función pon_pila(p: puntero a Proceso): bool
-        variable t: arreglo [400] de byte
+        variable t: arreglo [448] de byte
+        variable n_env: nat32
         variable i, k, n: nat32
         variable e: puntero a byte
         n := 0
@@ -3105,7 +3173,126 @@ módulo Procesos
             i := i + 1
         fin
         t[k] := 0
-        devolver pon_pila_v(p, dirección(t[0]), n, 3)
+        k := k + 1
+        n_env := 3
+        ; [servidor] la edición, para los programas (SEGURIDAD, SSHD: lo de por omisión)
+        si edición_servidor entonces
+            e := "HISPA_EDICION=servidor"
+            i := 0
+            mientras e[i] <> 0 hacer
+                t[k] := e[i]
+                k := k + 1
+                i := i + 1
+            fin
+            t[k] := 0
+            n_env := 4
+        fin
+        devolver pon_pila_v(p, dirección(t[0]), n, n_env)
+    fin
+
+    ; [servidor] la llamada 670 (hispa_servicio; [0.17] en su rama, la 640), solo uid 0:
+    ;   1, a: la marca a (> 0) en uno mismo (la heredan sus hijos)
+    ;   2, a, s: la señal s a todos los vivos con la marca a (0: con cualquiera); cuántos
+    ;   3, a: cuántos vivos con la marca a (0: con cualquiera)
+    público función hispa_servicio(p: puntero a Proceso, op: nat64, a: nat64, s: nat64): ent64
+        si p.euid <> 0 entonces devolver -1 fin           ; EPERM
+        si op = 1 entonces
+            si a = 0 entonces devolver -22 fin
+            p.servicio := a
+            devolver 0
+        fin
+        si op = 2 entonces
+            si s > 64 entonces devolver -22 fin
+            devolver ent64(señala_marca(a, s, p))
+        fin
+        si op = 3 entonces devolver ent64(señala_marca(a, 0, p)) fin
+        devolver -22
+    fin
+
+    ; [servidor] cuántos procesos vivos tienen el uid real u (RLIMIT_NPROC)
+    público función procesos_de_uid(u: nat64): nat32
+        variable b: nat64
+        variable i, n: nat32
+        variable q: puntero a Proceso
+        n := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y q.ruid = u entonces n := n + 1 fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver n
+    fin
+
+    ; [servidor] lo que suman las regiones de p (RLIMIT_AS; las tablas no se
+    ; mueven al crecer: se puede leer sin el mutex de la memoria)
+    público función as_total(p: puntero a Proceso): nat64
+        variable i: nat64
+        variable t: nat64
+        t := 0
+        i := 0
+        mientras i < p.n_reg hacer
+            t := t + (p.reg_fin[nat32(i)] - p.reg_ini[nat32(i)])
+            i := i + 1
+        fin
+        devolver t
+    fin
+
+    ; [servidor] ¿caben «más» octetos en p con su RLIMIT_AS?
+    público función cabe_as(p: puntero a Proceso, más: nat64): bool
+        si p.lím_as = nob nat64(0) entonces devolver cierto fin
+        devolver as_total(p) + más <= p.lím_as
+    fin
+
+    ; la señal s (0: ninguna, solo contar) a los vivos con la marca a (0:
+    ; cualquier marca), salvo yo_ (si no es nulo); cuántos
+    público función señala_marca(a: nat64, s: nat64, yo_: puntero a Proceso): nat32
+        variable b: nat64
+        variable i, n: nat32
+        variable q: puntero a Proceso
+        n := 0
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y q <> yo_ y q.servicio <> 0 y (a = 0 o q.servicio = a) entonces
+                    n := n + 1
+                    si s <> 0 entonces señala_proceso_(q, s, 0, 0) fin
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver n
+    fin
+
+    ; [servidor] la señal s al proceso pid (lo que hace el núcleo al apagar
+    ; con el gestor de servicios); falso si no está
+    público función señala_pid(pid: nat64, s: nat64): bool
+        variable b: nat64
+        variable i: nat32
+        variable q: puntero a Proceso
+        variable hay: bool
+        hay := falso
+        b := toma(dirección(procs_cerrojo))
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.terminado = 0 y q.id = pid entonces
+                    señala_proceso_(q, s, 0, 0)
+                    hay := cierto
+                fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver hay
     fin
 
     ; lo que hace el hilo de un programa: entrar en él (no vuelve)
@@ -3414,6 +3601,10 @@ módulo Procesos
         variable i: nat32
         variable bien: bool
         yo_ := actual()
+        ; [servidor] RLIMIT_NPROC: los procesos vivos de su uid real
+        si p.ruid <> 0 y p.lím_nproc <> nob nat64(0) entonces
+            si nat64(procesos_de_uid(p.ruid)) >= p.lím_nproc entonces devolver -11 fin      ; EAGAIN
+        fin
         q := puntero(nat64(reserva(tamaño(Proceso))))
         si q = nulo entonces devolver -12 fin
         copia_mem(nat64(q), nat64(p), tamaño(Proceso))
@@ -4080,7 +4271,12 @@ módulo Procesos
         q.egid := p.egid
         ; ([etapa 13, U1] por el archivo que se ha abierto, no por el nombre de
         ; la ruta: un enlace de /tmp cambiado entre mirar y abrir no cuela)
-        si de_unidad y elevado_abierto(buf) entonces q.euid := 0 fin
+        ; (auditoría 07/12/2026) pero no con PR_SET_NO_NEW_PRIVS, ni si el uid
+        ; real es de servicio (100 a 999, nadie): un servicio o el hijo de la
+        ; red de SSHD comprometidos no tienen camino a uid 0 (ADMIN les daba
+        ; el efectivo 0 y pedía la contraseña de un administrador: un oráculo
+        ; de contraseñas, en paralelo)
+        si de_unidad y elevado_abierto(buf) y p.sin_privs = 0 y no es_uid_servicio(p.ruid) y no es_uid_servicio(p.euid) entonces q.euid := 0 fin   ; (tras DeepSeek: también el efectivo)
         q.suid := q.euid
         q.sgid := q.egid
         r := 0

@@ -6,7 +6,8 @@
  *  - una vez al día (y al arrancar, si hace más de un día de la última vez)
  *    baja SOLO el catálogo, CATALOGO.TXT y CATALOGO.FIR, de donde lo baja
  *    ACTUALIZAR (https://actualiza.hispados.es/64/, o /sistema/ACTUALIZA.URL);
- *  - comprueba la firma (Ed25519, la clave de la familia: la misma de
+ *  - comprueba las firmas ([0.17] las dos: Ed25519 y ML-DSA-65, con
+ *    «caduca=»; catalogo_de de actualizar.c) con las claves de la familia: las mismas de
  *    ACTUALIZAR) y la serie (que no sea más vieja que la conocida: la de
  *    /sistema/ACTUALIZA.SER y la última que ha visto él), y lo compara con
  *    lo instalado (la versión de la copia en marcha y los paquetes);
@@ -299,7 +300,7 @@ static void __attribute__((noreturn)) hijo(int fd)
 		escribe_fd(fd, t, strlen(t));
 		_exit(1);
 	}
-	if (n > CAT_MAX || nf > 4096) {
+	if (n > CAT_MAX || nf > TOPE_FIRMA) {
 		snprintf(t, sizeof t, "E otro el catálogo es demasiado grande (%zu octetos)\n", n);
 		escribe_fd(fd, t, strlen(t));
 		_exit(1);
@@ -435,7 +436,7 @@ static int baja_catalogo(uint8_t **cat, size_t *n, uint8_t **fir, size_t *nf, ch
 				if (pre != 7)
 					r = -1;
 			}
-		} else if (b[0] == 'C' && nl && sscanf((char *)b, "C %zu %zu", &a, &f) == 2 && a <= CAT_MAX && f <= 4096 &&
+		} else if (b[0] == 'C' && nl && sscanf((char *)b, "C %zu %zu", &a, &f) == 2 && a <= CAT_MAX && f <= TOPE_FIRMA &&
 			   (size_t)(nl - (char *)b) + 1 + a + f == lleva && WIFEXITED(st) && WEXITSTATUS(st) == 0) {
 			uint8_t *c = malloc(a + 1), *g = malloc(f + 1);
 
@@ -592,12 +593,19 @@ static int mira(void)
 	free(cat);
 	free(fir);
 	if (k == -1) {
-		apunta("MAL: la firma del catálogo no es buena (con %s): no se avisa de nada", nombre_clave);
-		snprintf(est.resultado, sizeof est.resultado, "el catálogo no tenía la firma buena: no se ha usado");
+		apunta("MAL: la firma del catálogo no es buena (con %s: %s): no se avisa de nada", nombre_clave, cat_corto);
+		snprintf(est.resultado, sizeof est.resultado, "el catálogo no tenía las firmas buenas: no se ha usado");
+		return 3;
+	}
+	if (k == -3) {
+		/* [0.17] caducado (o sin «caduca=»): alguien sirve un catálogo viejo
+		 * para esconder las actualizaciones, o no se ha vuelto a firmar */
+		apunta("MAL: el catálogo no vale (%s): no se avisa de nada", cat_corto);
+		snprintf(est.resultado, sizeof est.resultado, "el catálogo estaba caducado: no se ha usado");
 		return 3;
 	}
 	if (k == -2) {
-		apunta("MAL: con la firma buena, pero no es un catálogo de Hispa-64: no se avisa de nada");
+		apunta("MAL: con las firmas buenas, pero no es un catálogo de Hispa-64: no se avisa de nada");
 		snprintf(est.resultado, sizeof est.resultado, "lo bajado no era un catálogo de Hispa-64");
 		return 3;
 	}
@@ -614,7 +622,9 @@ static int mira(void)
 	if (serie > ser_sis && escribe_serie(serie))
 		apunta("MAL: no se puede apuntar la serie %llu en ACTUALIZA.SER (%s): sigue la de ACTUALIZA.AVI", (unsigned long long)serie,
 		       strerror(errno));
-	apunta("el catálogo, con su firma buena (Ed25519, %s): serie %llu; el sistema %s; %d paquetes", nombre_clave,
+	if (cat_vigencia)
+		apunta("aviso: %s", cat_corto[0] ? cat_corto : cat_por);
+	apunta("el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, %s): serie %llu; el sistema %s; %d paquetes", nombre_clave,
 	       (unsigned long long)serie, sis_ver[0] ? sis_ver : "(ninguno)", n_paq);
 	k = pendientes(lista, sizeof lista, texto, sizeof texto);
 	n_por_avisar = 0;

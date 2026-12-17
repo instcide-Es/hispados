@@ -14,7 +14,7 @@
 #endif
 /* [B4] lo más que se baja a la memoria: el catálogo y su firma */
 #define TOPE_CATALOGO (1024 * 1024)
-#define TOPE_FIRMA 4096
+#define TOPE_FIRMA 16384	/* [0.17] las dos firmas (Ed25519 y ML-DSA-65: unos 6,8 KB); antes, 4096 */
 
 typedef struct {
 	char nombre[16], version[24], archivo[64], sha[65], desc[200];
@@ -35,6 +35,10 @@ void pon_clave(void);
 void pon_base(const char *args);
 uint8_t *baja_mem(const char *archivo, size_t *n);
 int catalogo_de(uint8_t *cat, size_t n, const uint8_t *fir, size_t nf);
+/* [0.17] el porqué de -1 (las firmas) y -3 (caducado), y la vigencia con 0 */
+extern char cat_por[500], cat_corto[200];
+extern int cat_vigencia;
+extern int64_t cat_caduca;
 int compara_versiones(const char *a, const char *b);
 int instalado(const char *nombre, char *ver, int cabe);
 /* serie.c: [B5] la serie vista (la mayor de ACTUALIZA.SER y .SNU) y escribirla */

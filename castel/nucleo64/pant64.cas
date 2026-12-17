@@ -68,6 +68,12 @@ módulo Pant64
     variable vig_vueltas, vig_quieto: nat64
     ; la «─» (0xC4 en la página 437), que la letra de Hispa no trae: una raya en medio
     variable raya: arreglo [16] de byte = (0, 0, 0, 0, 0, 0, 0, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0)
+    ; (07/12/2026) los bloques «█», «▄» y «▀» (0xDB, 0xDC y 0xDF), que tampoco
+    ; trae: sin ellos, el QR del 2FA de la primera entrada de Hispa-Servidor
+    ; salía en la consola como cajitas y el móvil no lo podía leer
+    variable bloque: arreglo [16] de byte = (0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
+    variable bloque_bajo: arreglo [16] de byte = (0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF)
+    variable bloque_alto: arreglo [16] de byte = (0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0)
     ; los 16 colores de siempre (los del PC), en rojo, verde y azul
     variable rojo: arreglo [16] de byte = (0, 0, 0, 0, 170, 170, 170, 170, 85, 85, 85, 85, 255, 255, 255, 255)
     variable verde: arreglo [16] de byte = (0, 0, 170, 170, 0, 0, 85, 170, 85, 85, 255, 255, 85, 85, 255, 255)
@@ -131,6 +137,15 @@ módulo Pant64
         fin
     fin
 
+    ; el dibujo de la letra c, con las que la letra de Hispa no trae
+    función dibujo_de(c: nat32): puntero a byte
+        si c = 0xC4 entonces devolver dirección(raya[0]) fin
+        si c = 0xDB entonces devolver dirección(bloque[0]) fin
+        si c = 0xDC entonces devolver dirección(bloque_bajo[0]) fin
+        si c = 0xDF entonces devolver dirección(bloque_alto[0]) fin
+        devolver dibujo(c)
+    fin
+
     ; la casilla del texto de la fila y de la pantalla
     función casilla(xc: nat32, yc: nat32): nat32
         variable f: nat32
@@ -173,8 +188,7 @@ módulo Pant64
         variable p: puntero a nat32
         variable q: puntero a byte
         k := casilla(xc, yc)
-        dib := dibujo(texto[k])
-        si texto[k] = 0xC4 entonces dib := dirección(raya[0]) fin
+        dib := dibujo_de(nat32(texto[k]))
         t := punto(colores[k])
         f := punto(colores[k] >> 4)
         px := xc * 8 * escala
@@ -578,7 +592,7 @@ módulo Pant64
         variable p: puntero a nat32
         variable q: puntero a byte
         variable c: nat32
-        dib := dibujo(nat32(ch))
+        dib := dibujo_de(nat32(ch))
         fila := 0
         mientras fila < 16 hacer
             bits := dib[fila]

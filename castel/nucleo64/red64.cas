@@ -23,9 +23,10 @@
 ; =============================================================================
 módulo Red64
 
-    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Hora64, Hilos64, Sinc64, Procesos, Sondeo64, Chacha64, Objet64, Redcom64, Ip64, Tcp64, Tun64
+    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Hora64, Hilos64, Sinc64, Procesos, Sondeo64, Chacha64, Objet64, Redcom64, Ip64, Tcp64, Tun64, PorCpu64, Cortaf64
 
     constante EPERM = -1
+    constante EACCES = -13
     constante EINTR = -4
     constante EBADF = -9
     constante EAGAIN = -11
@@ -337,6 +338,10 @@ módulo Red64
             si pt = 0 entonces
                 pt := puerto_libre(s.tipo_, s.proto)
                 si pt = 0 entonces err := EADDRINUSE fin
+            sino si no cf_puede_ligar(pt, p.euid) entonces
+                ; [servidor] un puerto reservado para otro uid (el del Panel:
+                ; Cortaf64), en TCP y también en UDP (nada de QUIC en el 8443)
+                err := EACCES
             sino si ocupado(s, ip, pt) entonces
                 err := EADDRINUSE
             fin
@@ -1253,6 +1258,7 @@ módulo Red64
         variable err: ent64
         variable x, l: nat32
         variable tv: arreglo [2] de nat64
+        variable ti: arreglo [13] de nat64
         s := de_fd(p, fd, err)
         si s = nulo entonces devolver err fin
         si no copia_de(p, nat64(dirección(l)), vl, 4) entonces devolver EFAULT fin
@@ -1285,6 +1291,36 @@ módulo Red64
                 caso 13, 10, 5, 1: x := 0
                 si no: devolver ENOPROTOOPT
             fin
+        sino si nivel = 6 y nombre = 11 entonces
+            ; [servidor, pila web] TCP_INFO (struct tcp_info de Linux, sus
+            ; primeros 104 octetos): el estado con los números de Linux, el
+            ; MSS y, de uno que escucha, las que esperan accept (tcpi_unacked)
+            ; y cuántas caben (tcpi_sacked), como Linux: lo mira PHP-FPM
+            ; (su cola de escucha); lo demás, a cero
+            ceros_k(nat64(dirección(ti[0])), 104)
+            según s.estado
+                caso T_ESTABLECIDO: ti[0] := 1
+                caso T_SYN_ENVIADO: ti[0] := 2
+                caso T_SYN_RECIBIDO: ti[0] := 3
+                caso T_FIN_ESPERA1: ti[0] := 4
+                caso T_FIN_ESPERA2: ti[0] := 5
+                caso T_ESPERA_TIEMPO: ti[0] := 6
+                caso T_ESPERA_CIERRE: ti[0] := 8
+                caso T_ÚLTIMO_ACK: ti[0] := 9
+                caso T_ESCUCHA: ti[0] := 10
+                caso T_CERRANDO: ti[0] := 11
+                si no: ti[0] := 7
+            fin
+            ti[2] := nat64(s.mss) ob (nat64(s.mss) << 32)
+            si s.estado = T_ESCUCHA entonces
+                bloquea()
+                ti[3] := nat64(s.cola_n) ob (nat64(s.cola_máx) << 32)
+                suelta_()
+            fin
+            si l > 104 entonces l := 104 fin
+            si no copia_a(p, v, nat64(dirección(ti[0])), nat64(l)) entonces devolver EFAULT fin
+            si no copia_a(p, vl, nat64(dirección(l)), 4) entonces devolver EFAULT fin
+            devolver 0
         sino si nivel = 6 entonces
             según nat16(nombre)
                 caso 1: si s.marcas yb M_NODELAY <> 0 entonces x := 1 fin
@@ -1407,6 +1443,11 @@ módulo Red64
         si orden = 0x541B entonces                                  ; FIONREAD
             x := cuánto(s)
             si no copia_a(p, arg, nat64(dirección(x)), 4) entonces devolver EFAULT fin
+            devolver 0
+        fin
+        si orden = 0x5452 entonces                                  ; FIOASYNC ([servidor, pila web] se acepta; sin SIGIO)
+            err := entero_de(p, arg, 4, x)
+            si err < 0 entonces devolver err fin
             devolver 0
         fin
         si orden = 0x5421 entonces                                  ; FIONBIO
@@ -1625,7 +1666,7 @@ módulo Red64
 
     ; ¿es una de las rutas de texto de la red?
     público función es_texto_red(t: puntero a byte): bool
-        devolver igual(t, "/etc/resolv.conf") o igual(t, "/etc/hosts") o igual(t, "/etc/hostname") o igual(t, "/etc/services") o igual(t, "/proc/net/route") o igual(t, "/proc/net/dev") o igual(t, "/etc/protocols") o igual(t, "/etc/localtime") o ruta_zona(t) = 2
+        devolver igual(t, "/etc/resolv.conf") o igual(t, "/etc/hosts") o igual(t, "/etc/hostname") o igual(t, "/etc/hispa-edicion") o igual(t, "/etc/services") o igual(t, "/proc/net/route") o igual(t, "/proc/net/dev") o igual(t, "/proc/stat") o igual(t, "/etc/protocols") o igual(t, "/etc/localtime") o ruta_zona(t) = 2
     fin
 
     ; hace el texto de la ruta t: el objeto (Objet64.nuevo_texto), o 0
@@ -1633,6 +1674,8 @@ módulo Red64
         variable e: Escrito
         variable i, k: nat32
         variable f: puntero a Ifz
+        variable ah, oc, so, sr: nat64
+        variable cp: puntero a Cpu
         e.cabe := 8192
         e.n := 0
         e.d := nat64(reserva(e.cabe))
@@ -1665,12 +1708,16 @@ módulo Red64
             fin
             pon(e, "options timeout:2 attempts:2\n")
         sino si igual(t, "/etc/hosts") entonces
-            pon(e, "127.0.0.1\tlocalhost hispa-64.localdomain\n")
+            pon(e, "127.0.0.1\tlocalhost ")
+            pon(e, nombre_equipo())
+            pon(e, ".localdomain\n")
             i := 1
             mientras i < n_ifz hacer
                 si ifz(i).ip <> 0 entonces
                     pon_ip(e, ifz(i).ip)
-                    pon(e, "\thispa-64\n")
+                    pon_c(e, 9)
+                    pon(e, nombre_equipo())
+                    pon_c(e, 10)
                 fin
                 i := i + 1
             fin
@@ -1692,7 +1739,12 @@ módulo Red64
                 i := i + 1
             fin
         sino si igual(t, "/etc/hostname") entonces
-            pon(e, "hispa-64\n")
+            pon(e, nombre_equipo())
+            pon_c(e, 10)
+        sino si igual(t, "/etc/hispa-edicion") entonces
+            ; [servidor] la edición (no se puede falsear: es del núcleo; SEGURIDAD,
+            ; SSHD y SERVICIO la miran para lo de por omisión)
+            si edición_servidor entonces pon(e, "servidor\n") sino pon(e, "escritorio\n") fin
         sino si igual(t, "/etc/localtime") o ruta_zona(t) = 2 entonces      ; [etapa 10 b] y adonde «apunta»: /usr/share/zoneinfo/...
             ; [etapa 10] la zona, en TZif (Hora64), para los que no miran TZ
             e.n := nat64(tzif(e.d))
@@ -1721,6 +1773,47 @@ módulo Red64
                 fin
                 i := i + 1
             fin
+        sino si igual(t, "/proc/stat") entonces
+            ; [Hispa-Servidor, el Panel Hispa] el uso de los procesadores, con la
+            ; forma de Linux (lo leen el panel y top): «cpu  ocupado 0 0 reposo
+            ; 0 0 0 0 0 0», la suma, y una línea por procesador; en unidades de
+            ; 2^20 ciclos del TSC desde que arrancó (lo que vale es la proporción
+            ; entre dos lecturas)
+            ah := tsc() >> 20
+            so := 0
+            sr := 0
+            k := 0
+            mientras k < 2 hacer
+                si k = 1 entonces
+                    pon(e, "cpu  ")
+                    pon_n(e, so, 0)
+                    pon(e, " 0 0 ")
+                    pon_n(e, sr, 0)
+                    pon(e, " 0 0 0 0 0 0\n")
+                fin
+                i := 0
+                mientras i < n_cpus y i < 64 hacer
+                    cp := cpu(i)
+                    si cp <> nulo entonces
+                        oc := cp.tsc_ocioso >> 20
+                        si oc > ah entonces oc := ah fin
+                        si k = 0 entonces
+                            so := so + (ah - oc)
+                            sr := sr + oc
+                        sino
+                            pon(e, "cpu")
+                            pon_n(e, nat64(i), 0)
+                            pon_c(e, ' ')
+                            pon_n(e, ah - oc, 0)
+                            pon(e, " 0 0 ")
+                            pon_n(e, oc, 0)
+                            pon(e, " 0 0 0 0 0 0\n")
+                        fin
+                    fin
+                    i := i + 1
+                fin
+                k := k + 1
+            fin
         sino si igual(t, "/proc/net/dev") entonces
             pon(e, "Inter-|   Receive                                                |  Transmit\n")
             pon(e, " face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n")
@@ -1735,14 +1828,21 @@ módulo Red64
                 fin
                 pon(e, dirección(f.nombre[0]))
                 pon_c(e, ':')
-                pon_n(e, f.rx_oct, 8)
-                pon_n(e, f.rx_paq, 8)
-                pon_n(e, f.rx_err, 5)
-                pon_n(e, f.rx_tirados, 5)
+                ; (cada cuenta, con un blanco delante: una que llenaba su ancho se pegaba a la de al lado)
+                pon_c(e, ' ')
+                pon_n(e, f.rx_oct, 7)
+                pon_c(e, ' ')
+                pon_n(e, f.rx_paq, 7)
+                pon_c(e, ' ')
+                pon_n(e, f.rx_err, 4)
+                pon_c(e, ' ')
+                pon_n(e, f.rx_tirados, 4)
                 pon(e, "    0     0          0         0 ")
                 pon_n(e, f.tx_oct, 8)
-                pon_n(e, f.tx_paq, 8)
-                pon_n(e, f.tx_err, 5)
+                pon_c(e, ' ')
+                pon_n(e, f.tx_paq, 7)
+                pon_c(e, ' ')
+                pon_n(e, f.tx_err, 4)
                 pon(e, "    0    0     0       0          0\n")
                 i := i + 1
             fin

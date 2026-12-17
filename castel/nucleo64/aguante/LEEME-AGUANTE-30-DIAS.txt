@@ -1,0 +1,249 @@
+EL AGUANTE DE 30 DÍAS DE HISPA-SERVIDOR
+=======================================
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+
+Qué es: un Hispa-Servidor de verdad, en un PC del taller, encendido 30 días
+seguidos con trabajo de servidor (una web, PHP, MariaDB, SSH, SFTP, el Panel,
+copias programadas), y otro equipo que lo mide todo el rato desde fuera. Al
+final, el guion dice «AGUANTE-30 bien» o «AGUANTE-30 MAL» y por qué.
+
+Hacen falta DOS equipos:
+  - EL SERVIDOR: un PC del taller, solo para esto durante el mes.
+  - EL QUE MIDE: el PC de Albinyana con WSL (o cualquier Linux), que ya está
+    encendido todo el día.
+
+Se tarda: una hora en prepararlo todo; luego, 30 días sin tocar nada.
+
+
+PASO 1. ELEGIR EL PC QUE HACE DE SERVIDOR
+-----------------------------------------
+Vale un PC o un portátil que cumpla esto:
+
+  - procesador de 64 bits (casi todos desde 2008; los Atom N450/N455 también);
+  - 2 GB de memoria o más (con 1 GB no cabe MariaDB, y la prueba la usa);
+  - un disco de 16 GB o más QUE SE PUEDA BORRAR ENTERO (la instalación lo
+    borra todo);
+  - red POR CABLE al router (mejor que Wi-Fi para un mes seguido);
+  - que no se apague solo: en un portátil, con el cargador puesto (la batería,
+    si va, hace de «SAI» si se va la luz).
+
+NO vale:
+  - charlie-box (el minipc): guarda las copias de ClicGest. Nunca.
+  - el PC de Albinyana: es el que mide.
+  - el ThinkPad E14: tiene su propio aguante de 2 semanas en marcha.
+
+Apunte qué equipo es: su nombre va en la carpeta de la prueba (Pruebas/
+Pendientes/<EQUIPO>/AGUANTE-30/).
+
+
+PASO 2. LA MEMORIA USB (O EL CD) DE HISPA-SERVIDOR
+---------------------------------------------------
+La imagen la hace Claude con la edición servidor (fase 3):
+
+    EDICION=servidor CLAVE_PQ_PENDIENTE=1 castel/nucleo64/imagen.sh SALIDA
+
+Salen dos archivos:
+  - hispa64-servidor.img   para una memoria USB (2 GB o más);
+  - hispa64-servidor.iso   para un CD (o para máquinas virtuales).
+
+Mientras la familia no tenga su clave ML-DSA (la firma poscuántica de las
+actualizaciones), la imagen es SOLO DE PRUEBAS (lleva el aviso grande y el
+archivo SOLO-PRUEBAS-SIN-CLAVE-PQ.TXT). Para esta prueba vale así.
+
+Grabar la memoria USB en Windows:
+  1. Baje Rufus (rufus.ie) y ábralo.
+  2. «Dispositivo»: la memoria USB (¡mire bien cuál es: se borra entera!).
+  3. «Elección de arranque»: SELECCIONAR → hispa64-servidor.img.
+  4. EMPEZAR. Si pregunta el modo, «Escribir en modo imagen DD».
+Desde Linux o WSL (si ve la memoria como /dev/sdX):
+    sudo dd if=hispa64-servidor.img of=/dev/sdX bs=4M status=progress conv=fsync
+
+Con el CD: en Windows, clic derecho en hispa64-servidor.iso → «Grabar imagen
+de disco».
+
+
+PASO 3. INSTALAR
+----------------
+  1. Con el PC apagado, ponga el cable de red y la memoria USB.
+  2. Enciéndalo y pulse la tecla del menú de arranque (Toshiba y Acer: F12;
+     HP: F9 o Esc; Lenovo: F12; los Mac: mantener Opción ⌥). Elija la memoria.
+  3. Sale el menú de GRUB: la primera entrada, «Hispa-Servidor», ya está
+     elegida. Intro (o esperar).
+  4. Sale el menú del CD: escriba 1 («Instalar Hispa-Servidor en un disco de
+     este equipo»).
+  5. INSTALAR: elija el disco, «todo el disco», y escriba BORRAR cuando lo
+     pida. Tarda unos minutos.
+  6. Al acabar: quite la memoria USB y elija «3) Reiniciar».
+
+
+PASO 4. LA PRIMERA ENTRADA (EN LA CONSOLA DEL SERVIDOR)
+-------------------------------------------------------
+Antes, en EL QUE MIDE (WSL), haga la llave SSH de la prueba y cópiela a una
+memoria USB:
+
+    ssh-keygen -t ed25519 -f ~/.ssh/aguante30 -C aguante30
+    (Intro dos veces: sin frase)
+    cp ~/.ssh/aguante30.pub /mnt/d/          (si la memoria es la D:)
+
+En el servidor, al arrancar, la guía va paso a paso:
+
+  1. LA CUENTA. Nombre: prueba. Contraseña: una de 8 letras o más (apúntela;
+     va en la configuración del guion).
+  2. EL 2FA DEL PANEL. Sale un QR y un secreto en grupos de 4 letras:
+       - escanee el QR con la aplicación del móvil (Aegis, FreeOTP o Google
+         Authenticator) y escriba el código de 6 cifras que da;
+       - APUNTE EL SECRETO EN UN PAPEL (los grupos de 4): el guion lo
+         necesita para entrar al Panel él solo;
+       - apunte también los 10 códigos de recuperación.
+  3. LA LLAVE SSH. Ponga la memoria USB con aguante30.pub y elija «de un
+     archivo .pub de una memoria USB»; elíjalo de la lista. «¿Solo con
+     llave?»: sí.
+  4. EL NOMBRE Y EL DOMINIO. Nombre: Servidor-Aguante. Dominio:
+     aguante.prueba (no tiene que existir de verdad).
+  5. LOS PAQUETES: nginx SÍ, php SÍ y MARIADB SÍ (¡este viene en «no»:
+     cámbielo!). acme va solo con nginx.
+  6. DESDE DÓNDE SE ABRE EL PANEL: elija 2) «desde cualquier sitio» y escriba
+     SI. (Para esta prueba: el que mide está en la red de casa. Desde
+     Internet no se ve, porque el router no le abre ningún puerto.)
+  7. EL RESUMEN: «¿Lo hago?» → sí. Se reinicia (Intro).
+
+Después de reiniciar, entre en la consola con «prueba» y su contraseña y
+escriba:
+
+    IFCONFIG
+
+Apunte la IP (algo como 192.168.1.50). Mejor: en el router, «reserve» esa
+IP para este equipo (DHCP estático), para que no cambie en un mes.
+
+Compruebe desde EL QUE MIDE que se llega:
+
+    ssh -i ~/.ssh/aguante30 prueba@192.168.1.50 SERVICIO
+
+Tiene que salir la lista de servicios (nginx, php-fpm, mariadb, panel,
+panel-ayudante, cron, sshd... «en marcha»). La primera vez pregunta si se fía
+de la llave del equipo: «yes».
+
+
+PASO 5. PREPARAR EL QUE MIDE (EL PC DE ALBINYANA, EN WSL)
+----------------------------------------------------------
+  1. Que Windows no se duerma: Configuración → Sistema → Inicio/apagado y
+     suspensión → «Suspender»: Nunca (con el cargador).
+  2. En WSL (Ubuntu) ya están python3, ssh, sftp y openssl. Compruébelo:
+         python3 --version; ssh -V; openssl version
+  3. La hora de WSL, bien: compare «date» con la del móvil. Si va mal (pasa
+     tras dormir el PC): sudo hwclock -s  (o reiniciar WSL: wsl --shutdown).
+     Con la hora mal, el código del 2FA no vale, y 5 entradas malas al Panel
+     vetan esta IP 10 minutos.
+  4. Copie el guion (del repositorio, castel/nucleo64/aguante/servidor30.py)
+     a ~/aguante30/servidor30.py.
+  5. La configuración:
+         cd ~/aguante30
+         python3 servidor30.py --ejemplo > aguante30.conf
+         chmod 600 aguante30.conf
+         nano aguante30.conf
+     y ponga: equipo= (la IP del paso 4), usuario=prueba, clave= (la
+     contraseña), totp= (el secreto del papel; los espacios dan igual),
+     llave=~/.ssh/aguante30, dominio=aguante.prueba, panel=https://LA-IP:8443.
+     (Lleva la contraseña y el secreto del 2FA: es una cuenta solo de prueba.
+     Al acabar el mes, se reinstala el servidor o se cambia la contraseña.)
+
+
+PASO 6. LANZAR EL GUION
+------------------------
+En una ventana de WSL:
+
+    cd ~/aguante30
+    python3 servidor30.py aguante30.conf ~/aguante30-salida --dias 30
+
+La primera vez prepara el servidor él solo, por el Panel: la web de
+aguante.prueba (con su certificado), la base de datos «aguante30», la copia
+programada de la base (cada 4 horas) y abre los puertos 80 y 443. Luego sigue
+solo, 30 días. Deje la ventana abierta (minimizada).
+
+Cada cuánto hace cada cosa:
+  - una petición a la web cada 2 segundos (HTTP, HTTPS, un archivo grande,
+    PHP que lee de MariaDB) y 4 filas por minuto en la base;
+  - una ráfaga de 100 a 300 conexiones a la vez cada 2 horas;
+  - cada 5 minutos, por SSH: los servicios, la memoria, los procesos;
+  - cada 15 minutos, SFTP (sube y baja un archivo y mira que llega igual);
+  - cada 30 minutos, entra al Panel (contraseña y 2FA) y mira Inicio y las
+    copias;
+  - cada 6 horas, tira PHP-FPM a propósito (el gestor lo tiene que levantar
+    solo en segundos);
+  - cada minuto, la hora del servidor frente a la de este PC.
+
+CÓMO VERLO (en otra ventana de WSL):
+    cat ~/aguante30-salida/resumen.txt          una línea por día
+    tail -f ~/aguante30-salida/registro.txt     lo que va pasando (Ctrl+C para dejar de mirar)
+    python3 ~/aguante30/servidor30.py ~/aguante30/aguante30.conf ~/aguante30-salida --informe
+                                                el juicio de lo que lleva, en cualquier momento
+
+CÓMO PARARLO:
+    Ctrl+C en su ventana, o desde otra:  touch ~/aguante30-salida/PARAR
+Para seguir: el mismo «python3 servidor30.py ...» de arriba. Sigue donde
+estaba (cuenta los 30 días desde el principio).
+
+
+SI SE VA LA LUZ
+---------------
+  - Si se apaga EL SERVIDOR: cuando vuelva la luz, enciéndalo (o que arranque
+    solo: en la BIOS, «AC Power Recovery» / «Restore on AC power loss» →
+    «Power On»). Hispa-Servidor arranca solo con todo. El guion lo nota
+    («reinicio») y sigue.
+  - Si se apaga EL QUE MIDE: al volver, abra WSL y lance el guion otra vez
+    con la MISMA carpeta (~/aguante30-salida). Lo de mientras queda como un
+    hueco, no como fallos.
+  - En los dos casos, APÚNTELO en ~/aguante30-salida/explicados.txt, una
+    línea con la fecha y la hora y qué pasó:
+        2026-12-20 14:05 se fue la luz en el taller
+    Un reinicio o un corte apuntado ahí no cuenta en contra (si no está
+    apuntado, el juicio lo da por un fallo del servidor). Si lo reinicia a
+    mano, apúntelo igual.
+
+
+PASO 7. EL JUICIO A LOS 30 DÍAS
+-------------------------------
+Al acabar, el guion escribe el informe y la última línea:
+    AGUANTE-30 bien
+o   AGUANTE-30 MAL: el porqué
+
+Se da por bueno si se cumple todo esto:
+  - la web (HTTP, HTTPS, el archivo grande, PHP con MariaDB): como mucho el
+    0,1 % de fallos (sin contar los cortes apuntados, los reinicios y la
+    caída de PHP-FPM a propósito);
+  - la rapidez, cada hora: la mediana de la web estática por debajo de
+    200 ms (HTTPS, 300 ms; PHP, 500 ms; escribir en la base, 800 ms) y el
+    p99 por debajo de 2 s (PHP, 3 s) en el 99 % de las horas; y que no vaya a
+    peor (la mediana del final, no más del doble que la del principio);
+  - las ráfagas: como mucho el 0,1 % de las conexiones mal;
+  - SSH, la medida, SFTP y el Panel: como mucho el 1 % de fallos; y SFTP,
+    ningún archivo que llegue distinto;
+  - MariaDB: ninguna fila confirmada que desaparezca (ni tras una caída o un
+    reinicio);
+  - las copias programadas: al menos el 90 % de las que tocaban, ninguna
+    vacía, y la última, de hace poco;
+  - PHP-FPM, cada vez que se cae, de vuelta en menos de 60 s; ningún
+    servicio «FALLIDO»;
+  - la hora del servidor: a menos de 1 s de la de este PC en el 99 % de las
+    veces, y nunca a más de 5 s;
+  - NADA QUE CREZCA SIN PARAR (sin el primer día, que es de calentar), por
+    día como mucho: la memoria sin la caché 24 MB, el montón del núcleo
+    2 MB, los hilos 2, los descriptores 4, los procesos 1, los sockets 2, las
+    tuberías 1, las pilas 2, las tablas de páginas 128; y de cada programa
+    (SERVICIO, SSHD, HORAD, NGINX, PHP-FPM, MARIADBD, PANEL), su memoria
+    4 MB y sus descriptores 2;
+  - la tarjeta de red: menos de 1.000 tramas tiradas al día;
+  - la casa: nunca por debajo del 10 % libre;
+  - ningún reinicio sin explicar, ni cortes de más de 10 minutos sin
+    explicar.
+
+Lo que queda en ~/aguante30-salida:
+  resumen.txt       una línea por día
+  juicio.json       el juicio entero, con las cifras
+  horas/            cada hora: las peticiones, su mediana y su p99, los fallos...
+  dias/             cada día
+  medidas.jsonl     cada medida (la memoria, los procesos, la red...)
+  sucesos.jsonl     los cortes, los reinicios, las caídas
+  registro.txt      lo que ha ido diciendo
+Comprímala (zip) y súbala al FTP: Pruebas/Pendientes/<EQUIPO>/AGUANTE-30/.
+Claude la mira y la pasa a Completas.

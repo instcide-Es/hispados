@@ -1,0 +1,5 @@
+src64t/ (Hispa-Servidor, fase 1, etapa 3: el TLS 1.3 de Hispa-64,
+castel/nucleo64/programas/seguridad/tls13): x509/skey_decoder.c, copiado sin
+cambiar nada de bearssl-0.6.tar.gz (SHA-256 6705bba1714961b41a728dfc5debbe348d2966c117649392f8c8139efc83ff14),
+para leer la clave privada EC del servidor (PEM «EC PRIVATE KEY» o PKCS#8).
+Licencia MIT (../LICENSE.txt). Solo lo compila tls13/haztls13.sh.

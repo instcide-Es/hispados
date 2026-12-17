@@ -1,0 +1,28 @@
+acme.sh para Hispa-64 (Hispa-Servidor, fase 1)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (lo de
+Hispa: la receta, acme-renueva.sh y el .servicio).
+
+acme.sh (GPL-3.0) es un guion de intérprete POSIX. Hispa-64 no tiene
+intérprete POSIX (ORDENES es el suyo, y Lua), así que el paquete «acme» lleva
+lo que le hace falta, todo aparte y con su licencia:
+  BUSYBOX   BusyBox (GPL-2.0): ash y las órdenes de siempre (sed, grep, tr,
+            date...) en un solo programa estático; con
+            FEATURE_SH_STANDALONE y FEATURE_PREFER_APPLETS, sin enlaces en /bin
+  OPENSSL   la orden openssl 3.5 (Apache-2.0): claves, CSR y firmas
+  acme.sh   el guion, tal cual
+  y usa CURL, el de Hispa-64 (curl con BearSSL), para hablar con el ACME.
+Nada de esto entra en Hispa ni se mezcla con su código.
+
+  receta.sh          baja acme.sh y BusyBox (versión exacta, SHA-256) y los
+                     compila/empaqueta
+  acme-renueva.sh    el servicio: acme.sh --cron una vez al día
+  acme.servicio      usuario web; su carpeta /casa/.servicios/acme
+
+Pedir un certificado (HTTP-01: nginx sirve el reto desde la carpeta de la web):
+  BUSYBOX sh /acme.sh --home /casa/.servicios/acme --issue -d ejemplo.es \
+    -w /casa/.servicios/nginx/webs/ejemplo.es/publico --keylength ec-256 --server letsencrypt
+  BUSYBOX sh /acme.sh --home /casa/.servicios/acme --install-cert -d ejemplo.es --ecc \
+    --key-file /casa/.servicios/nginx/webs/ejemplo.es/certificado/clave.pem \
+    --fullchain-file /casa/.servicios/nginx/webs/ejemplo.es/certificado/fullchain.pem
+nginx lee el certificado de webs/DOMINIO/certificado en cada conexión nueva
+(por el nombre, SNI): no hace falta reiniciarlo al renovar.

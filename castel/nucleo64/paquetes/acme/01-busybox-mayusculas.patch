@@ -1,0 +1,15 @@
+Hispa-64: los programas de la unidad se llaman en mayúsculas (BUSYBOX):
+que «BUSYBOX sh ...» sea busybox y no un applet que no existe.
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (el
+parche; BusyBox, GPL-2.0).
+--- a/libbb/appletlib.c
++++ b/libbb/appletlib.c
+@@ -987,7 +987,7 @@
+ static NORETURN void run_applet_and_exit(const char *name, char **argv)
+ {
+ #  if ENABLE_BUSYBOX
+-	if (is_prefixed_with(name, "busybox"))
++	if (is_prefixed_with(name, "busybox") || is_prefixed_with(name, "BUSYBOX"))
+ 		exit(busybox_main(/*unused:*/ 0, argv));
+ #  endif
+ #  if NUM_APPLETS > 0

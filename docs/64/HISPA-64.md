@@ -5926,6 +5926,33 @@ esos portátiles).
   otra vez en el PC de Albinyana con las fuentes de la 11 a (el «Imprimir…»
   y el menú de 12 opciones, que la adelgaza no tenía: salía de la 10 i).
 
+### El catálogo caduca (decidido el 07/12/2026, Hispa-Servidor)
+
+Desde la auditoría del 07/12/2026 (`docs/64/SERVIDOR.md`, apartado 19), cada
+`CATALOGO.TXT` lleva firmada `caduca=AAAA-MM-DDThh:mm:ssZ`: **90 días** desde
+que se firma (`catalogo64.py firma ... --dias N` para otra cosa).
+**ACTUALIZAR avisa cuando le quedan menos de 30** (con los 90, desde el día 60),
+lo usa aún **7 días** pasada la fecha y después, o sin la línea, no lo usa (el
+«catálogo congelado»: nadie puede servir para siempre uno viejo para esconder
+las actualizaciones). Y la imagen del usuario lleva **obligatoriamente** la
+serie del catálogo publicado (`/ACTUALIZA.SER`; `imagen.sh` con
+`SERIE_CATALOGO=` o `CATALOGO_PUBLICADO=`; sin ella no se hace, salvo las de
+pruebas).
+
+**Calendario para Carlos** (con los 90 de siempre; lo dice `catalogo64.py`
+al firmar):
+
+| Día | Qué pasa | Qué hacer |
+|---|---|---|
+| 0 | se firma y se publica | — |
+| 60 | ACTUALIZAR empieza a avisar en los equipos | volver a firmar (aunque no haya nada nuevo) y publicar |
+| 90 | caduca | (si no se ha firmado: los equipos avisan) |
+| 97 | los equipos dejan de usarlo | firmar ya |
+
+Lo cómodo: **volver a firmar cada dos meses** (1 de enero, marzo, mayo, julio,
+septiembre y noviembre) y siempre que se publique algo. La receta, en
+`castel/nucleo64/firma/LEEME.TXT`, apartado 9.
+
 ### Lo que queda (y más adelante)
 
 - **Las cuentas**: varios usuarios (`/usuarios/NOMBRE`, con su contraseña);
@@ -10441,6 +10468,7 @@ junta por rama con sus choques en el mensaje):
   | 640 a 649 | `hispa_cam`: CAMARAD, el permiso y el aviso de la cámara (`usbcam64`; sección 75) | `hispa64-camara` |
   | 650 a 656 | `hispa_opt`: GRABAD, el permiso de grabar y la pregunta del escritorio (`optico64`) | `h64-grabar-discos` |
   | 660 | `hispa_wddm`: WDDMD enjaulado, la pantalla y la resolución (`wddm64`; en su rama era la 640) | `hispa64-wddm` (0.17) |
+  | 670 | `hispa_servicio`: las marcas de los servicios y la carpeta de un usuario de servicio (op 4) (`procesos`; en su rama era la 640) | `hispa64-servidor` (0.17) |
 
   Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
   (`umount2`, `h64-archivos`).
@@ -12813,6 +12841,201 @@ antes de seguir con lo demás de la etapa 13.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como
 siempre (con `grubmods.py`: un octeto en la cabecera de `relocator.mod`,
 que GRUB 2.12 no mira).
+## 73. Hispa-Servidor, fase 0 (06/12/2026, rama `hispa64-servidor`): el núcleo, listo para hacer de servidor
+
+Lo entero (el diseño, las órdenes, el formato de los servicios) está en
+**`docs/64/SERVIDOR.md`**. Aquí, lo que cambia en Hispa-64 y cómo se ha
+probado. Empezada sobre la 0.16.2 (2c6a10de) y rebasada sobre la 0.16.3 (`hispa64` = 1ce77dea).
+
+### Qué hay
+
+- **`servidor` en la línea del núcleo** (y la entrada «Hispa-Servidor (fase
+  0, de pruebas)» en el menú de GRUB de la imagen): el cortafuegos, encendido
+  desde el arranque y sin nada abierto; el gestor de servicios (SERVICIO
+  --gestor, uid 0) y la consola, que se vuelve a sacar si acaba; apagar en
+  orden (SIGTERM al gestor y hasta 120 s; luego lo que quede con marca de
+  servicio, fuera; luego la casa); el gestor, otra vez con `--recupera` si cae
+  (5 veces en 10 minutos como mucho). `/etc/hispa-edicion` dice «servidor» o
+  «escritorio» (del núcleo: no se puede falsear) y los programas que arranca
+  el núcleo llevan `HISPA_EDICION=servidor`.
+- **SERVICIO**, el gestor de servicios (`programas/servidor/servicio.c`):
+  archivos `NOMBRE.servicio` (de serie, `/sistema/servicios`,
+  `/casa/.hispa/servicios`), usuario propio por servicio (sin vuelta a uid 0),
+  dependencias, reinicio con espera que se dobla y FALLIDO tras los intentos,
+  registro con la hora y rotado, arranque y parada en orden, `SERVICIO
+  estado|arranca|para|reinicia|activa|desactiva|registro|lee|apagar`.
+- **Las marcas de servicio** (la llamada 670 (en su rama, la 640), `Procesos.hispa_servicio`):
+  como un cgroup en sencillo; se heredan, no se quitan, y con ellas se para
+  todo un servicio (también lo que se escapa con `setsid`).
+- **HORAD** (`programas/servidor/horad.c`), la hora por la red: SNTP con
+  separación de privilegios (el hijo de la red, uid 120), la mediana de los
+  servidores, la corrección suave y el salto solo con dos rondas seguidas. En
+  el núcleo: **adjtimex** (159) y **clock_adjtime** (305) con
+  `ADJ_OFFSET_SINGLESHOT` y el hilo «desliz» (500 ppm; al acabar, la hora al
+  CMOS).
+- **El cortafuegos de serie** (el servicio `cortafuegos`: `SEGURIDAD
+  --cortafuegos`; por omisión en el servidor, solo SSH), **los vetos** en el
+  núcleo (`veta=IP:S`, `perdona=`, IPv4 e IPv6, hasta 256) y **SSHD que veta**
+  (5 fallos en 10 minutos: 10 minutos, y el doble si vuelve; `--veta`,
+  `--por-minuto`). SSHD ya se para con SIGTERM (antes no: `h_inicia` lo dejaba
+  en una marca que nadie miraba) y pasa a las sesiones TZ y HISPA_EDICION.
+- **SYN cookies** (`tcp64.cas`, SipHash-2-4): con la cola llena o 32 a medio
+  abrir; `tcp=galletas` (siempre) y `tcp=singalletas`.
+- **SSH poscuántico**: `mlkem768x25519-sha256` (ML-KEM-768 escrito desde
+  FIPS 203: `castel/nucleo32/ssh/mlkem768.c`), el primero que se ofrece,
+  con `SSH_MLKEM` (Hispa-64); Pentium, igual que antes.
+- **El sistema de archivos**: nada nuevo; la casa ya tiene diario y
+  comprobación (sección 27).
+
+| Archivo | Qué |
+|---|---|
+| `hispa64.cas` | `servidor`: el gestor, la consola que vuelve, para_servicios al apagar, el gestor otra vez con --recupera; `servicios=eco`, `tcp=galletas`, `tcp=singalletas`; el hilo «desliz» |
+| `procesos.cas` | HISPA_EDICION en el entorno; la marca `servicio` del Proceso, `hispa_servicio` (670), `señala_marca`, `señala_pid` |
+| `sistema.cas` | adjtimex (159), clock_adjtime (305), la 670 |
+| `hora64.cas` | la corrección suave (pon_desliz, lee_desliz, el hilo «desliz») |
+| `cortaf64.cas` | los vetos y su lectura; las galletas en lo que dice |
+| `tcp64.cas`, `redcom64.cas` | las SYN cookies |
+| `red64.cas` | `/etc/hispa-edicion` |
+| `programas/servidor/` (nuevo) | SERVICIO, HORAD, MSERV (las pruebas), `hazservidor.sh`, `pruebas/pruebas_servidor.sh` |
+| `programas/seguridad/ssh/sshd64.c` | los vetos, `--por-minuto`, SIGTERM, la edición, TZ en las sesiones |
+| `programas/seguridad/ajustes/seguridad.c` | `--cortafuegos`, lo de por omisión en el servidor, SSHD por el gestor |
+| `castel/nucleo32/ssh/ssh.c`, `mlkem768.c` (nuevo) | el intercambio híbrido poscuántico (con SSH_MLKEM) |
+| `aguante/servidor.py` (nuevo) | el aguante del servidor |
+| `imagen.sh`, `programas/hazlos.sh`, `pruebas.sh` | SERVICIO y HORAD en la imagen; la entrada de GRUB; la prueba en la batería |
+
+### Cómo se ha probado
+
+En el PC de Albinyana (WSL, KVM, QEMU 10.2, OpenSSH 10.2), con
+`programas/servidor/pruebas/pruebas_servidor.sh` (en la batería): **32 de
+32** (la última vuelta: 31 y una de la prueba —el desfase de la hora pedía
+«+30,0x s» y el CMOS de QEMU, en segundos enteros, da hasta +30,9—,
+arreglada en la prueba):
+
+- **El gestor en el anfitrión** (Linux, sin root): el orden de las
+  dependencias (base, medio, arriba, cada uno cuando el anterior lleva 1 s),
+  la espera de 1, 2 y 4 s y FALLIDO, «para» y «arranca» con lo que depende,
+  «reinicia» con SIGKILL a los 2 s al que no hace caso, el FALLIDO que vuelve,
+  el registro con la hora y rotado a 16 KB, el socket de mirar, «desactiva»
+  guardado y «lee» (uno nuevo, uno quitado), `--comprueba`, y SIGTERM: todos
+  parados en orden.
+- **Lo poscuántico**: ML-KEM-768 (una vuelta, el rechazo implícito, una
+  clave pública con un coeficiente >= q rechazada) y **el SSH de Hispa-64
+  contra el sshd de OpenSSH 10.2 que solo deja `mlkem768x25519-sha256`**:
+  entra; OpenSSH dice «kex: algorithm: mlkem768x25519-sha256».
+- **En QEMU** (`servidor rapido casa=nvme0p1 servicios=eco tcp=galletas
+  estado=20`, la casa en un NVMe con los servicios de la prueba): arranca con
+  el cortafuegos encendido y solo SSH abierto; **SSHD de Hispa-64 con el ssh
+  de OpenSSH 10.2: sale `mlkem768x25519-sha256` sin pedirlo**, y con solo
+  ese, entra; SERVICIO por SSH; un servicio con `usuario=web` es uid 130 en
+  las tres, sin grupos y sin poder volver a 0; el registro en la casa con la
+  hora; FALLIDO a la 3.ª; **la hora**: el SNTP del anfitrión da +30 s, la
+  primera ronda no basta y la segunda (10 s después) la pone de golpe (30 s
+  por delante del anfitrión, como debe); **adjtime**: de 200 ms pedidos
+  quedan, 6 s después, 2.055-2.175 µs menos (500 ppm); un puerto (7000) no se
+  ve hasta `SEGURIDAD pon cf_abrir=7000/tcp:todos`; **las SYN cookies**: 13
+  SYN+ACK con galleta y 13 conexiones hechas (todas las de la prueba); para,
+  arranca, reinicia y desactiva por SSH; **el gestor matado con SIGKILL**: el
+  núcleo lo vuelve a arrancar con `--recupera`, que para lo de antes por las
+  marcas y arranca todo; **los vetos**: 3 conexiones con una llave mala vetan
+  10.0.2.2 20 s (ni con la buena se entra) y luego se entra; **`SERVICIO
+  apagar`**: los servicios en orden (arriba antes que base), el gestor acaba
+  con 0, la casa se cierra bien y QEMU se apaga; en la casa, `activos.txt` y
+  los 11 registros, y fsck.fat sin quejas; las líneas ESTADO.
+- Lo que salió en las vueltas y está arreglado: **SSHD no se paraba con
+  SIGTERM** (de antes: `h_inicia` deja SIGTERM en una marca que SSHD no
+  miraba; tampoco lo paraba SEGURIDAD en el escritorio); su tope de 10
+  conexiones por minuto desde una IP cortaba las pruebas (ahora
+  `--por-minuto N`); y **`SEGURIDAD pon` por SSH cerraba el puerto de SSH**:
+  la sesión de SSH no llevaba HISPA_EDICION y SEGURIDAD creía estar en el
+  escritorio (sshd=no). Por eso la edición la dice el núcleo
+  (`/etc/hispa-edicion`), y SSHD pasa a las sesiones TZ y HISPA_EDICION.
+- **DeepSeek de abogado del diablo** (el diseño y luego el código): del
+  diseño se hizo caso de lo de verdad (las marcas de servicio en el núcleo en
+  vez de fiarse de los grupos de procesos y de un archivo de pid en /tmp; el
+  control de uid 0 fuera de /tmp; el salto de la hora solo con dos rondas;
+  `umask` en los servicios); de las galletas y los vetos: la MSS dentro del
+  SipHash, la galleta también con FIN, y un veto que nunca acorta otro más
+  largo. Lo que no (con su porqué): «el cortafuegos rompe DNS y NTP» (tiene
+  estado: las respuestas entran; probado), «falta seqlock en el vDSO» (ya
+  lo tiene), «el hijo de HORAD no lee hora.txt» (lo lee el padre antes de
+  bajar), y de ML-KEM nada de verdad (lo de fuera del contrato de FIPS 203).
+
+### El aguante
+
+`aguante/servidor.py` en el E14 (KVM, QEMU 8.2, 2 procesadores, 1 GB):
+una pasada corta de 6 minutos (85 acciones, 0 fallos; la alarma saltó con los
+descriptores del gestor de 6 a 19 —los registros y las tuberías, que se
+abren una vez: arreglado, sin el principio como en lo demás—) y **la de 3
+horas: AGUANTE-SERVIDOR bien**: 2.665 acciones (825 ecos de 100 KB por el
+puerto 7000, 811 SERVICIO y 798 SERVICIO registro por SSH, 179 de la hora,
+35 entradas con una llave mala, 17 reinicios de «eco»; y el servicio que se
+cae cada 3 minutos, unas 60 veces), **0 fallos**; 179 líneas ESTADO, y por
+hora: la memoria sin la caché +0,01 MB, el montón del núcleo −7,8 KB, los
+procesos +0,02, los hilos, los descriptores, los sockets, las tuberías, las
+pilas y las tablas, 0; el gestor, 19 descriptores todo el rato y 220 → 228
+KB; SSHD, 4 y 388 KB; HORAD, 4 y 116 → 120 KB. La hora, de −400 a +8 ms de
+la del anfitrión (con HORAD). Al apagar, el gestor acaba con 0 y la casa se
+cierra bien.
+
+**La batería entera** (en el PC, antes de rebasar: la 0.16.2 y esto): **371 bien y 6
+mal** (con las 33 del servidor, todas bien). Los 6: (1) INSTALAR en la etapa 12: con SERVICIO, HORAD y MSERV, la imagen de la
+batería pasaba de 128 módulos (129) y el último, `libstdc++.so.6`, se
+quedaba fuera de la unidad: **MAX_MÓDULOS, de 128 a 200** (ec1c956b; 256 no
+cabe en un segmento con líneas de 256 octetos); (2) MRELOJ, una vez (una sola arrancada, que cuenta 3 MAL), por UEFI
+sin KVM y con 1 procesador en el PC cargado («MONOTONIC_COARSE» 20 ms entre el
+vDSO y la llamada: lo intermitente de antes, sección 27; no toca nada de
+esto); y (3) las dos de Secure Boot con el GRUB 2.14 del PC (las de siempre
+en el PC, sección 70; con la 0.16.3, arreglado: sección 72).
+
+**La batería entera en el E14 (el juez), rebasada sobre la 0.16.3**: **368
+bien y 3 mal**, los 3 del entorno del E14 de siempre (el Mirador y el
+Reproductor sin `ffmpeg`, `haz_fotos.py`, y `hazntfs64.py`): la 0.16.3 dio
+345 y esos 3; con esto, 23 más, todas bien (las del servidor, 32 en el E14:
+su OpenSSH 9.6 no tiene `mlkem768x25519-sha256` y esas 3 se saltan).
+
+**El aguante de 2 semanas**, lanzado en el E14 el 06/12/2026 a las 21:20
+(336 h, el estado cada 300 s), con el núcleo y los programas de esa
+batería: cómo verlo y cómo pararlo, en `~/h64-servidor-aguante/
+LEEME-AGUANTE-2-SEMANAS.txt` del E14.
+
+### Lo que queda de la fase 0
+
+- **El juicio del aguante de 2 semanas** (el 20/12/2026, en el E14).
+- **Carpetas propias de los usuarios de servicio**: hoy un servicio con
+  `usuario=web` puede leer lo de todos y escribir en /tmp, pero en la casa
+  solo escribe uid 0 o el dueño de una cuenta. MariaDB y PHP (fase 1)
+  necesitan su carpeta de datos: el núcleo tendría que dar
+  `/casa/.servicios/NOMBRE` al uid del servicio (como `/casa/NOMBRE` a una
+  cuenta).
+- **Límites por servicio** (`limite_archivos=`, `limite_memoria=`,
+  `limite_procesos=`): con `setrlimit`, cuando el núcleo los cumpla todos.
+- **INSTALAR** no pone aún la entrada «Hispa-Servidor» en lo instalado (es
+  de la fase 3: la edición con su instalador y la primera entrada guiada: la
+  llave de SSH, el dominio). Lo de la consola ya está: **en la edición
+  servidor no hay consola de uid 0 sin cuenta**: sin cuentas, ENTRAR pide
+  crear la primera (administrador, contraseña de 8 letras o más, dos veces;
+  la casa de antes pasa a ser suya) y luego se entra con ella; sin casa en el
+  disco, la consola se queda cerrada (probado en QEMU, tecleando con el mapa
+  español: «Ana María» y una clave con ñ y €).
+- **SSHD**: solo IPv4 (los vetos del núcleo ya saben IPv6); y sin separación
+  de privilegios (todo el protocolo corre como uid 0 hasta entrar).
+- **Una cuota para todos los registros** (cada uno tiene su tope; todos
+  juntos, no).
+
+### Lo que se propone para la fase 1
+
+1. **Los usuarios de servicio con su carpeta** (lo de arriba) y los límites:
+   es lo que piden MariaDB y PHP-FPM antes que nada.
+2. **TLS poscuántico** en la pila: X25519+ML-KEM-768 por omisión, solo TLS
+   1.2 y 1.3. BearSSL no lo trae: o se le añade el grupo híbrido (ya está
+   ML-KEM-768 en `mlkem768.c`), o el TLS de nginx va con otra biblioteca
+   (OpenSSL 3.5, como programa aparte).
+3. **La doble firma de las actualizaciones** (Ed25519 + ML-DSA-65, válida
+   solo con las dos): ML-DSA escrito desde FIPS 204, como ML-KEM.
+4. **La pila, como programas aparte** (musl): nginx, PHP-FPM 8.3, MariaDB,
+   acme.sh; cada uno, un `.servicio` con su usuario (`web`, `datos`).
+5. **SSHD con separación de privilegios** y con IPv6.
+
 
 ## 74. Hispa-64 0.16.4 (07/12/2026): los BAJOS de la auditoría (red, relojes, AF_UNIX) y la oficina
 
@@ -12849,7 +13072,139 @@ que salen.
 El E14 no se ha usado: está con el aguante de 2 semanas de Hispa-Servidor.
 Las imágenes publicadas se hacen en el servidor con GRUB 2.12, como siempre.
 
-## 75. La cámara: el vídeo isócrono del xHCI, el servicio CAMARAD y la Cámara (09/12/2026, rama `hispa64-camara`)
+## 75. Hispa-Servidor, fase 1 (07/12/2026, rama `hispa64-servidor`): usuarios de servicio, SSHD separado, TLS poscuántico, doble firma y la pila
+
+(La 74 es de la 0.16.4.) Lo entero está en **`docs/64/SERVIDOR.md`**,
+apartados 10 a 14. Aquí, lo que cambia en Hispa-64.
+
+### Qué hay
+
+- **Usuarios de servicio de verdad**: cada servicio que no es de root tiene su
+  carpeta `/casa/.servicios/NOMBRE` (de su uid, privada; HOME y TMPDIR), y un
+  uid de servicio (100-999, nadie) solo escribe en las carpetas de su uid y en
+  `/dev`. Límites por servicio (`limite_memoria=`, `limite_archivos=`,
+  `limite_procesos=`) y una cuota para todos los registros juntos.
+- **SSHD con separación de privilegios** (el hijo de la red, uid 110, sin la
+  llave del equipo ni las contraseñas; el monitor de uid 0 firma y comprueba)
+  e **IPv6** (IPv6 e IPv4 en un socket).
+- **TLS 1.3 propio con X25519MLKEM768** (`programas/seguridad/tls13/`, sobre
+  las primitivas de BearSSL y el ML-KEM-768 de la fase 0), cliente y
+  servidor; el servidor atiende también TLS 1.2 (solo ECDHE con AEAD); 1.0 y
+  1.1, fuera. Interopera con OpenSSL 3.5.5 en las dos direcciones.
+- **La doble firma de las actualizaciones**: ML-DSA-65 escrito desde FIPS 204
+  (172 de 172 con los vectores de NIST ACVP) y CATALOGO.FIR con Ed25519 y
+  ML-DSA-65; ACTUALIZAR solo acepta las dos buenas. **La clave ML-DSA-65 de
+  la familia aún no existe** (la decide Carlos; firma/LEEME.TXT, apartado 8).
+- **La pila, como paquetes aparte** (`castel/nucleo64/paquetes/`, recetas con
+  su SHA-256; nada de su código dentro de Hispa): nginx 1.30.8 con OpenSSL
+  3.5.10 (TLS 1.2/1.3, X25519MLKEM768 primero), PHP-FPM 8.3.37, MariaDB 12.3.4
+  (InnoDB) y acme.sh 3.1.7 con BusyBox 1.38; cada uno con su `.servicio` y su
+  usuario (web, datos).
+
+| Archivo | Qué |
+|---|---|
+| `vfs64.cas` | las carpetas de los servicios (`vfs_sv_pon`), lo que escribe un uid de servicio; la unidad con 0755 |
+| `procesos.cas`, `sistema.cas` | RLIMIT_AS y RLIMIT_NPROC; la 670 op 4; rt_sigtimedwait, times, fallocate, fadvise64, chown/lchown/fchownat, utimensat/utime/utimes, F_SETOWN |
+| `red64.cas`, `unix64.cas`, `redcom64.cas` | FIOASYNC, TCP_INFO, la cola de escucha de 128 |
+| `programas/servidor/servicio.c` | las carpetas propias, los límites, la cuota de los registros |
+| `programas/seguridad/ssh/sshd64.c`, `castel/nucleo32/ssh/ssh.c` | la separación de privilegios (`firma_fuera`) e IPv6 |
+| `programas/seguridad/tls13/` (nuevo) | TLS 1.3 y 1.2 propios, MTLS |
+| `castel/nucleo32/ssh/mldsa65.c`, `keccak.h` (nuevos) | ML-DSA-65; el Keccak, compartido con ML-KEM |
+| `programas/instalar/firmacat.c`, `firma/firmapq.c`, `catalogo64.py` | la doble firma |
+| `paquetes/` (nuevo) | openssl, nginx, php, acme, mariadb |
+
+### Cómo se ha probado
+
+En el PC de Albinyana (KVM, QEMU 10.2, OpenSSL 3.5.5, OpenSSH 10.2):
+`pruebas_servidor.sh T "anfitrion pq firma qemu tls datos pila"` → **106
+bien, 0 mal**: el gestor en el anfitrión; ML-KEM y SSH poscuántico; ML-DSA-65
+(NIST ACVP) y la doble firma (cada firma mala o que falta, rechazada); en QEMU
+la carpeta propia y los límites, SSHD separado (uid 110) y por IPv6; TLS 1.3
+(cliente y servidor de Hispa contra OpenSSL, HRR, las tres suites, TLS 1.2,
+1.1 fuera, datos grandes con KeyUpdate, y en QEMU); MariaDB (eñes, parar y
+arrancar, SIGKILL a mitad y recuperación, el volcado); y la pila (HTTP,
+HTTPS con «Negotiated TLS1.3 group: X25519MLKEM768» sin pedirlo, HTTP/2,
+gzip, 150 conexiones, PHP, **PHP con MariaDB**, acme.sh contra pebble,
+SERVICIO y apagar). Y `seguridad/pruebas/ssh.sh` como root: 15 de 15. La
+batería entera de Hispa-64 está en la fase 4.
+
+### Lo que queda
+
+- La clave ML-DSA-65 de la familia (Carlos) y, mientras, cómo se publica.
+- curl y ACTUALIZAR con el TLS 1.3 propio (un vtls nuevo; hace falta E/S sin bloquear).
+- `chroot` en el núcleo (para el hijo de la red de SSHD).
+- EPOLLET de verdad (nginx y PHP-FPM van con poll); instalar los `.servicio` de un paquete en `/sistema/servicios` al instalarlo; `limite_memoria` para MariaDB.
+- `mkdir` de algo que ya existe en una carpeta sin permiso: EACCES (Linux: EEXIST).
+
+### Las fases 2, 3 y 4 (07/12/2026, en la misma rama)
+
+Lo entero, en `docs/64/SERVIDOR.md` (apartados 15 a 18) y `docs/64/PANEL.md`.
+
+- **Fase 2, el Panel Hispa** (`programas/servidor/panel/`): un programa en C en
+  tres servicios (el panel web, uid 150, por un socket de Unix —antes, 127.0.0.1:8090—; el ayudante de
+  uid 0, con una lista cerrada de acciones; CRON), con nginx delante en el
+  8443 (TLS poscuántico), la entrada con contraseña y 2FA (TOTP), y los
+  apartados de aaPanel (Inicio, Servicios, Cortafuegos, Registros, Webs,
+  Bases de datos, Archivos, Seguridad, Actualizaciones, Tareas, Copias, SFTP,
+  Terminal e Importar desde aaPanel). Por omisión, solo por Tailscale y
+  127.0.0.1; el código de alta del 2FA, de un solo uso y 15 minutos; la huella
+  del certificado propio con `ADMIN PANEL huella`. Nuevo de paso: SFTPD (el
+  subsistema sftp de SSHD), `SSH -s`, `/proc/stat`.
+- **Fase 3, la edición**: `EDICION=servidor imagen.sh` hace
+  `hispa64-servidor.iso` (BIOS y UEFI, sin escritorio por omisión; los
+  paquetes de la pila, como `.H64P` en la unidad); INSTALAR con la edición
+  servidor; la primera entrada guiada (`PANEL --primera`, 7 pasos: la cuenta,
+  el 2FA, la llave SSH, el nombre y el dominio, los paquetes, desde dónde se
+  abre el Panel, y el resumen); el nombre del equipo en el núcleo
+  (`sethostname`, 170; `/casa/.hispa/equipo.txt`; uname, `/etc/hostname`,
+  `/etc/hosts` y el DHCP). En el PC, OVMF con `kernel-irqchip=split` (con el
+  irqchip entero, en KVM anidado, OVMF se quedaba a veces sin arrancar del CD).
+- **El TCP con muchas conexiones a la vez**: la e1000 (`intel64.cas`) con un
+  anillo de recibir de 1024 (con 512 MB o más; si no, 256) y RDT por lotes;
+  las tramas que tira la tarjeta, en `/proc/net/dev`; `MAX_SOCK` 1024 y
+  `COLA_ESCUCHA` 512; el ACK de una galleta con datos.
+- **Fase 4, el aguante de 30 días**: `aguante/servidor30.py` (desde otro
+  equipo, por la red), `aguante/LEEME-AGUANTE-30-DIAS.txt` (para Carlos) y
+  `/proc/hispa/estado` (la línea ESTADO para leer, solo uid 0: en un equipo sin
+  puerto serie).
+
+### La batería entera, con todo (07/12/2026, en el PC de Albinyana)
+
+Sobre `hispa64-servidor` = aac02069 (las fases 0 a 4, el arreglo del TCP y la
+0.16.4): **564 bien y 1 mal** (la 0.16.4 sola dio 348/0 en el PC; aquí van
+además todas las del servidor). El mal: la etapa 5 por UEFI desde SATA, en
+MPOSIX, «MONOTONIC» con unos 10 ms entre el vDSO y la llamada (sin KVM, con el
+PC cargado): lo intermitente de siempre (sección 27 y sección 73); en la
+vuelta de antes (sobre e4c7171e) esa misma prueba salió bien. Esa vuelta de
+antes dio 562/3, los tres de las pruebas y arreglados en aac02069: con 128 MB
+lo libre baja a 58,7 MB porque PANEL, MTLS y SFTPD van en la unidad en memoria
+(la prueba pide ahora 55 MB o más); INSTALAR dice ya «edición escritorio»; y
+una línea de «Se reinicia el equipo» mezclada en el puerto serie. De paso, la
+e1000 con menos de 512 MB usa 256 búferes de recibir y no 1024.
+
+**Otra vez, sobre la fusión con lo de Claude 1** (f54aeaae: `seg-servidor`,
+`seg-servidor-r` con cb9e6e85 y dfdc5c28, lo abierto del P1 y la revisión del
+Panel; 07/12/2026, en el PC): **622 bien y 3 mal** (más pruebas que en la
+vuelta de 564/1: las del Panel con nginx-panel y PHP-FPM de verdad, la
+reserva de puertos, caduca= a 90 días...). Los 3 mal no son de lo nuevo:
+
+- «el registro» (`eco 0`) de la parte qemu: viejo, sale igual con el núcleo
+  de 2edbc396 (lo comprobó Claude 1); no se cuenta.
+- «los vetos» de la parte qemu (con la llave buena se entró durante el veto
+  de 20 s): de tiempo, con el PC cargado (Claude 1 pasaba pruebas a la vez).
+  La parte qemu, repetida dos veces sobre lo mismo: **28 bien, 0 mal** las
+  dos (también «el registro»).
+- la etapa 13, el escritorio con cuentas: se paró al escribir la contraseña
+  de la cuenta nueva tras «pantalla de entrada: 3 cuentas» (teclas por el
+  monitor de QEMU con el PC cargado); VENTANAS no cambia en esta rama.
+
+Una vuelta anterior (sobre b727c895, parada a medias para probar la fusión)
+dio un mal en la prueba de 128 MB: MLIBS, sqlite en /tmp (`cerrado y abierto
+otra vez: -1`); seis arranques sueltos de 128 MB (con el núcleo nuevo y el de
+antes) y esta vuelta, bien. Con 128 MB quedan 58,6 MB libres: va justo.
+
+
+## 76. La cámara: el vídeo isócrono del xHCI, el servicio CAMARAD y la Cámara (09/12/2026, rama `hispa64-camara`)
 
 (Sobre la 0.16.4, 5749c9bf. De pruebas: sin publicar.) Encargo de Carlos del
 09/12 («Vamos con todo»), después del estudio de SOMA
@@ -13568,402 +13923,8 @@ el MJPEG de verdad del ASUS (si sus imágenes no miden MCU enteras, se gira
 a mano: ARRANQUE.TXT no lo dice; la Cámara lo dice con «--dice»), y dos
 cámaras de verdad.
 
-## 76. La prueba del Wi-Fi: PRUEBAWIFI, renovar DHCP ya y ACTUALIZAR mirar (en la 0.17, «ACTUALIZAR ver») (11/12/2026, rama `h64-prueba-wifi`)
 
-Carlos quiere instalar Hispa-64 en el ASUS GL553VD (junto a Windows) con la
-próxima versión, y antes: «miramos que el wifi sea estable para posibles
-actualizaciones». El Wi-Fi de ese equipo (la Intel Wireless-AC 7265,
-8086:095A, con `radio_iwl.c` y `iwlwifi-7265D-29.ucode`) se asocia y pasa
-datos contra el modelo (sección 30), pero **nunca se ha conectado de verdad
-con Hispa-64**. La memoria `Pruebas/Pendientes/ASUS-GL553V/WiFi-1/` es esa
-prueba, sobre la rama de la cámara (la que ya arrancó bien en ese ASUS con
-Camara-2: 0.16.4 con la cámara, los discos y el touchpad de después).
-
-### PRUEBAWIFI
-
-`programas/wifi/pruebawifi.c` (con musl, libcurl y BearSSL, como
-ACTUALIZAR; lo hace `hazwifi.sh`). Espera a que wlan0 esté conectada y con
-IP (el usuario elige su red en Ajustes › Red y Wi-Fi, o el icono de la
-barra; si el cable tiene red, pide que se desenchufe: la ruta por omisión
-sería la del cable) y entonces, durante 12 minutos (`--minutos`):
-
-- **el estado, cada segundo**: WIFID (`WO_ESTADO`: conectado o no, la
-  señal, el canal, las reconexiones, las tramas) y la IP de la interfaz;
-  los cortes (cuándo y cuánto), el tiempo conectado; y las cuentas del
-  núcleo (`HW_NUCLEO`: las tramas tiradas en la cola y las veces que se ha
-  apuntado el servicio: si WIFID se para y vuelve, se ve);
-- **un ping cada segundo** a la puerta de enlace y a 1.1.1.1 (el «ping
-  socket», o el crudo si no se deja), con los números de 32 bits por dentro
-  y 2 s para contestar: perdidos, la racha más larga sin respuesta, los
-  tiempos de ida y vuelta;
-- **DHCP cada 3 minutos**: la ioctl nueva 0x89F0 (abajo) y espera hasta 30 s
-  a que suban las veces que se ha dado la IP;
-- **HTTPS**: el catálogo (`CATALOGO.TXT` y `.FIR`) cada minuto; el sistema
-  del catálogo (35 MB, `SISTEMA-0.16.4.H64`) dos veces, con su SHA-256
-  comparado con el del catálogo; y 100 MB de
-  `fsn1-speed.hetzner.com/100MB.bin` (si contesta con un error, el de
-  Núremberg; lo del servidor no cuenta como fallo del Wi-Fi). La velocidad
-  media, de las grandes;
-- **ACTUALIZAR ver**, al empezar y al acabar;
-- **WIFI.LOG**: lo nuevo se junta con `WO_REGISTRO` cada 5 s (las últimas
-  8 KB: lo que va detrás de la última línea vista) y se cuentan las líneas
-  de la prueba: «FALLO DEL FIRMWARE», «ERROR: iwl:», «iwl: (!)», otros
-  «ERROR», «nos echa» (el punto de acceso), «AVISO del controlador».
-
-Deja en la casa (la raíz de la partición CASA: lo que se ve desde Windows)
-**PRUEBA-WIFI.TXT** (se reescribe cada 30 s, «A MEDIAS», por si se cuelga;
-con CR LF y la coma decimal) y **WIFI.LOG** (el archivo entero del
-servicio si se deja leer; si no, lo juntado), y una notificación al
-acabar. El resumen: **ESTABLE**, o **INESTABLE** si hay algún corte, más
-del 2 % de los ping a la puerta (o del 3 % a 1.1.1.1) sin respuesta, 5 s
-seguidos sin respuesta de la puerta, una renovación de DHCP o una descarga
-que falla (o que llega distinta), ACTUALIZAR que no puede, o un fallo del
-firmware o del controlador; lo demás (unos pocos ping perdidos, avisos
-«(!)», la señal floja) va como avisos. Sin datos personales: del nombre de
-la red, las dos primeras letras («Mo…»; en WIFI.LOG, todo lo que va entre
-«»), de las MAC los dos últimos octetos; la contraseña no la ve nunca. Ctrl+C
-o cerrar la ventana: el informe de lo hecho. Código: 0 ESTABLE, 1
-INESTABLE, 3 sin hacer.
-
-### Lo del núcleo: renovar DHCP ya
-
-`red64.cas`, dos ioctl de SIOCDEVPRIVATE sobre un socket, por el nombre de
-la interfaz: **0x89F0** renueva ya la concesión (`Ip64.dhcp_renueva_ya`:
-`dhcp_próximo := 0` con el cerrojo de la red, y el hilo «red» hace en la
-vuelta siguiente lo mismo que a la mitad de la concesión: REQUEST al
-servidor); -EAGAIN si la interfaz no tiene ahora una IP de DHCP con enlace.
-No cambia nada que no pasara solo: la puede pedir cualquiera. **0x89F1**,
-cómo va su DHCP (6 de 32 bits detrás del nombre: el estado, la concesión,
-los segundos desde la última, las veces, la puerta y el servidor).
-
-### ACTUALIZAR ver (en su rama, «mirar»)
-
-`ACTUALIZAR ver [--desde URL]`: baja el catálogo, comprueba la firma
-(Ed25519, la clave de la familia) y la serie, y dice qué sistema y qué
-paquetes ofrece y cuál está en marcha (`uname`). No escribe nada (ni
-`/sistema/ACTUALIZA.SER`), no hace falta el sistema instalado ni ser
-administrador: es lo que se puede hacer desde la memoria USB.
-
-### La memoria
-
-`programas/wifi/hazprueba.sh SALIDA [CARPETA_DEL_FIRMWARE]`: imagen.sh
-(solo el disco USB) con una entrada delante, la que arranca sola:
-`escritorio rapido juego=TERMINAL=-e=/PRUEBAWIFI` (el escritorio con el
-Terminal en PRUEBAWIFI). El firmware (`iwlwifi-7265D-29.ucode` y
-`LICENCE.iwlwifi_firmware`, de linux-firmware), con `FIRMWARE=` de
-imagen.sh, a «firmware» de la partición PRUEBAS, donde lo busca WIFID: no
-es libre, va **solo en las memorias de prueba** del FTP privado, nunca en
-el repositorio ni en lo publicado.
-
-### Cómo se ha probado
-
-En el PC de Albinyana, con KVM, la memoria tal cual (por USB, en el xHCI
-de QEMU, como en el ASUS), cambiando solo la línea de la primera entrada:
-
-- **por el cable de QEMU** (virtio-net con «user»; `PRUEBAWIFI --minutos 5
-  --ifz eth0`): **ESTABLE**. 301 de 301 s con red; ping a la puerta 303 de
-  304 y a 1.1.1.1 304 de 304; DHCP renovado 2 de 2 (unos 100 ms); el
-  catálogo 5 de 5; el sistema del catálogo dos veces con su SHA-256 bueno
-  y los 100 MB de Hetzner (unos 9 a 10 MB/s, lo de la red del PC);
-  ACTUALIZAR ver bien al empezar y al acabar (la firma buena, «ofrece
-  0.16.4; en marcha, 0.16.4»); la notificación; y, al acabar, «ñ\@»
-  escrito en la ventana con el teclado español;
-- **con la radio simulada** (`wifi=simula`, `--minutos 4 --simcorte 8`),
-  como lo hará Carlos: el icono del Wi-Fi de la barra (con el ratón),
-  «HispaPrueba» en la lista, una contraseña mal con ñ, \ y @ (15 octetos:
-  «no es la de esta red») y la buena; la prueba empieza sola; a mitad, el
-  punto de acceso se va 8 s: se pierden 10 ping seguidos, el servicio se
-  conecta otra vez (la IP nueva por DHCP) e **INESTABLE**, con el porqué
-  (los ping, la racha, la reconexión) y, en el apartado del controlador,
-  «nos echa (motivo 7)». Sin Internet detrás del punto de acceso de
-  mentira: el catálogo, las descargas y ACTUALIZAR, mal (y dicho en
-  español: «no se encuentra el servidor (DNS)»). WIFI.LOG, con el nombre
-  de la red tapado («Hi…») y la MAC con los dos últimos octetos;
-- **el controlador de la 7265 contra el modelo** (`tests/wifi/iwl_modelo.c`)
-  con el `iwlwifi-7265D-29.ucode` de verdad, el de la memoria: 69 bien, 0
-  fallos;
-- el firmware, de linux-firmware (kernel.org, `intel/iwlwifi/`), con el
-  mismo SHA-256 en el espejo de GitLab y en la copia de la memoria de la
-  red del ASUS de Hispa-Pentium (c52bcaa0…c617e); la licencia, la de
-  `LICENSES/LICENCE.iwlwifi-firmware`.
-
-En la primera pasada salieron tres cosas, arregladas: el Terminal cerraba
-la ventana al acabar PRUEBAWIFI (ahora espera Intro), los fallos del
-catálogo se mezclaban con las descargas grandes, y una reconexión rápida
-(entre dos miradas del estado) no contaba (ahora, la cuenta del servicio).
-La batería entera (`pruebas.sh`) no se ha pasado: lo del núcleo son dos
-ioctl nuevas, a las que solo llega quien las pide.
-
-### Lo que NO está probado
-
-**La Intel 7265 de verdad.** Es justo lo que mide WiFi-1. Lo que puede salir
-ahí: que el firmware no acepte alguna orden con un punto de acceso de
-verdad (MAC_CONTEXT, TIME_EVENT, LQ_CMD...), que no oiga las balizas
-(«(!) el firmware no oye las balizas»), las renovaciones de las claves de
-un router real, el ahorro de energía del punto de acceso (DTIM), o que la
-cola se llene con 100 MB seguidos. Todo eso queda en WIFI.LOG y en el
-apartado 6 del informe. Tampoco: 5 GHz ni WPA3 (no se admiten), ni la
-prueba con el cable enchufado a la vez (se pide quitarlo).
-
-
-## 78. Grabar CD, DVD y Blu-ray: el lector ATAPI, el servicio GRABAD y «Grabar disco» (11/12/2026, rama `h64-grabar-discos`)
-
-(Sobre `hispa64-camara`, 0bac1d0c: la cabeza que arranca en el Asus. De
-pruebas: sin publicar.) Encargo de Carlos del 11/12: «Hispa-64 tiene que
-aprender a grabar CD, DVD, Blu-ray». Hoy usa el Asus GL553VD con Windows
-solo para grabar los CD de Hispa; la idea es instalar Hispa-64 en ese Asus.
-Su grabadora es una **HL-DT-ST DVDRAM GUE1N** (LG, extraplana; la vio
-Hispa-Pentium con HSPCD en el puerto SATA 2 de la AHCI 8086:A103): graba
-CD-R/RW, DVD±R/RW, DVD+R DL y DVD-RAM; Blu-ray no.
-
-Las etapas: **1** el estudio, **2** que el sistema sepa qué unidad hay, qué
-disco tiene y qué graba, y leer los discos de datos, **3** grabar una
-imagen ISO de una vez, comprobarla y borrar los regrabables, con la ventana
-«Grabar disco» y la orden GRABAR (las tres, hechas aquí); **4** grabar un
-disco de datos de archivos y carpetas y **5** el Blu-ray completo y los
-discos de varias sesiones (planificadas, al final).
-
-### El estudio (etapa 1)
-
-Todo va por **MMC-6** («SCSI Multimedia Commands», T10/1836-D) sobre ATAPI:
-la orden ATA PACKET (A0h) lleva un paquete SCSI de 12 octetos. En AHCI es
-un FIS de orden con A0h, el bit «A» (ATAPI) en la cabecera de la orden, el
-paquete en ACMD (0x40 de la tabla de la orden) y los datos por DMA (el
-rasgo 1 del FIS); si falla, el registro de error da la clave y REQUEST
-SENSE (03h), la clave, el ASC y el ASCQ. Las órdenes que hacen falta:
-
-| Orden | Para qué |
-|---|---|
-| INQUIRY (12h), IDENTIFY PACKET DEVICE (A1h, ATA) | quién es |
-| GET CONFIGURATION (46h) | **qué sabe**: la lista de perfiles (08h CD-ROM, 09h CD-R, 0Ah CD-RW, 10h DVD-ROM, 11h DVD-R, 12h DVD-RAM, 13h/14h DVD-RW, 15h/16h DVD-R DL, 1Ah DVD+RW, 1Bh DVD+R, 2Bh DVD+R DL, 40h BD-ROM, 41h/42h BD-R, 43h BD-RE) y los rasgos: 002Dh (pista a pista, TAO), 002Eh (disco de una vez, SAO; su bit BUF), 002Fh (DVD-R); la cabecera, el perfil del disco de ahora |
-| TEST UNIT READY (00h) | la bandeja: 02/3A/02 abierta, 02/3A/01 sin disco, 02/04/xx «espere», 06/28 disco nuevo |
-| READ DISC INFORMATION (51h) | vacío, abierto o cerrado; borrable; sesiones y pistas |
-| READ TRACK INFORMATION (52h) | la siguiente dirección escribible (NWA) y lo que cabe |
-| READ CAPACITY (25h), READ FORMAT CAPACITIES (23h) | lo que se lee; si un DVD+RW o un BD-RE está formateado y los formatos que admite |
-| MODE SENSE/SELECT (5Ah/55h), página 05h | la forma de escribir: el tipo (1 TAO, 2 SAO/DAO), el modo de pista (4 datos en CD, 5 en DVD), el bloque (8: modo 1, 2048), **BUFE** (la protección contra los cortes), multisesión 00b (el disco queda cerrado) |
-| SEND CUE SHEET (5Dh) | el pliego del CD de una vez: la entrada, la pista 1 (índice 0 en el −150 e índice 1 en el 0, datos de 2048) y la salida |
-| RESERVE TRACK (53h) | el DVD-R de una vez (DAO): lo que va a medir |
-| WRITE(10) (2Ah) / WRITE(12) (AAh) | escribir: 32 sectores (64 KB) cada vez |
-| SYNCHRONIZE CACHE (35h) | que acabe de escribir lo que tiene en su memoria (con Immed, y esperar) |
-| CLOSE TRACK/SESSION (5Bh) | cerrar la pista (001b), la sesión (010b) o el disco (110b, DVD+R y BD-R) |
-| BLANK (A1h) | borrar CD-RW y DVD-RW (01b: lo mínimo, rápido) |
-| FORMAT UNIT (04h) | formatear DVD+RW (26h) y BD-RE (30h, con zona de repuesto) |
-| SET CD SPEED (BBh), SET STREAMING (B6h) | la velocidad (de serie, la que elige la unidad) |
-| START STOP UNIT (1Bh), PREVENT ALLOW (1Eh) | sacar y meter la bandeja; no dejar sacarla mientras graba |
-
-Cómo se graba cada disco, de una vez y cerrándolo: **CD-R/RW**, la página
-05h con SAO y BUFE, el pliego, los 150 sectores del hueco desde el −150 (los
-manda el equipo, ceros) y la imagen desde el 0 (como poco 300 sectores:
-una pista de 4 s), y SYNCHRONIZE CACHE; si la unidad no sabe SAO, pista a
-pista (TAO), con 150 sectores de relleno por la lectura anticipada, y
-cerrar la pista y la sesión. **DVD-R, DVD-RW**: DAO, RESERVE TRACK y
-escribir desde el 0. **DVD+R (DL), BD-R**: escribir seguido desde la NWA,
-cerrar la pista y el disco. **DVD+RW, BD-RE, DVD-RAM**: formatear si hace
-falta y escribir desde el 0. Mientras la unidad dice «espere, que tengo la
-memoria llena» (02/04/08) se vuelve a mandar lo mismo; la protección
-contra los cortes la lleva la unidad (BUFE), y si no la tiene y se corta,
-03/0C/09: se dice («se ha cortado el chorro de datos: el disco no vale»).
-
-De referencia, para entender lo que hacen las unidades de verdad, se ha
-estudiado **libburn/cdrskin** (GPL-2.0 o posterior): el pliego de un CD de
-datos de una pista (entrada con la forma 14h, el índice 0 de la pista 1 con
-la forma 10h en el −150, que manda el equipo; la salida con 14h) es el mismo
-que el nuestro; y «blank=fast» de un DVD+RW formateado es dejarlo sin
-sistema de archivos. Nada de código de fuera: lo nuestro está escrito desde
-la norma.
-
-### Las piezas
-
-| Pieza | Dónde | Qué hace |
-|---|---|---|
-| Los lectores ATAPI | `ahci64.cas` (`apunta_lector`, `manda_l`, `lect_paquete`) | Los puertos con la firma de ATAPI ya no se dejan: su página de tablas, 64 KB seguidos para los datos, IDENTIFY PACKET DEVICE, la orden PACKET por DMA, REQUEST SENSE si falla, su interrupción y, al volver de S3, otra vez en marcha. Hasta dos |
-| El transporte y el permiso | `optico64.cas` (nuevo), las **llamadas 650 a 656** | Darle al servicio los paquetes **solo para los lectores** (nunca a los discos duros); las órdenes que cambian el disco, **solo con el permiso del usuario**; lanzar GRABAD |
-| La lógica | `programas/grabar/mmc.c` | MMC-6: qué sabe la unidad, qué disco hay, grabar, comprobar (SHA-256, `sha256.c`), borrar, la bandeja. C portable: no sabe de dónde salen los paquetes |
-| Leer discos de datos | `programas/grabar/discofs.c` | ISO 9660, sus nombres largos de Joliet y UDF (1.02 a 2.01, mapas de tipo 1), sin fiarse de lo que lee |
-| El servicio | `programas/grabar/grabad.c` → `GRABAD` | El trato con la unidad, un trabajo a la vez en su hilo; sin ser administrador |
-| La pregunta | `programas/ventanas/grabar_v.c` (en `VENTANAS`) | «¿Grabar el disco?» / «¿Borrar el disco?» con lo que va a pasar; «Grabando disco» en la barra |
-| La ventana | `programas/grabar/grabadisco.c` → `GRABADISCO` («Grabar disco», en Inicio › Multimedia) | Tres pasos, la barra, el resultado |
-| La orden | `programas/grabar/grabar.c` → `GRABAR` | Lo mismo en la consola, y LISTA y COPIAR de un disco de datos |
-
-### Lo del núcleo: `optico64.cas` y las llamadas 650 a 656
-
-Como la cámara (sección 75): el núcleo lleva el transporte y lo que no se le
-puede dejar a un programa. Aquí eso es **cambiar el disco**.
-
-| Llamada | Quién | Qué |
-|---|---|---|
-| 650 | GRABAD (lanzado por el núcleo, uid 0; luego deja de serlo) | apuntarse como el servicio |
-| 651 | el servicio | lo que se sabe del lector (el puerto, el modelo de IDENTIFY) |
-| 652 | el servicio | un paquete (64 octetos: el lector, la dirección, el paquete, los datos; salen lo movido y el sentido). Las de leer y preguntar pasan siempre; **las que cambian el disco** (WRITE, SYNCHRONIZE CACHE, CLOSE, RESERVE, SEND CUE SHEET, MODE SELECT, BLANK, FORMAT UNIT, SEND OPC, SEND DISC STRUCTURE), **solo mientras hay una grabación con permiso** (si no, EACCES); las demás (WRITE BUFFER, que cambia el programa de la unidad; las de cada fabricante), **nunca** (EPERM) |
-| 653 | el servicio | pedir el permiso de grabar para un proceso, con el texto de lo que va a pasar (hasta 511 octetos): lo pregunta el escritorio |
-| 654 | el servicio | la grabación ha acabado: ya no pasan |
-| 655 | **solo el escritorio** que ha lanzado el núcleo (o uno del administrador desde la consola, si no hay otro) | quién pide permiso y su texto; contestar; esperar novedades |
-| 656 | cualquiera | cómo está: el servicio, los lectores, si se graba y para quién |
-
-Sin escritorio (la consola), da el permiso el administrador: la orden GRABAR
-ya ha preguntado, y el núcleo lo da si quien lo pide es del administrador;
-si no, no. `grabar=permitida` (solo las pruebas: no vale con el sistema
-instalado, como `camara=permitida`); `singrabar`: nada de esto. Un hilo
-del núcleo («grabadora») lanza GRABAD cuando hay un lector y no hay
-servicio (hasta tres veces seguidas). Cada permiso y cada orden negada lo
-dice el núcleo en la consola (ARRANQUE.TXT).
-
-### El servicio: GRABAD
-
-Se apunta, abre `\0hispa-grabar` y **deja de ser administrador** (65534). Al
-empezar cuenta, aunque no se grabe nada, lo que es la unidad (IDENTIFY,
-INQUIRY, **los perfiles y los rasgos de GET CONFIGURATION**, lo que lee y lo
-que graba, si sabe SAO, TAO y BUF) y el disco; y **prueba la regla del
-núcleo**: manda una orden de cambiar el disco (SYNCHRONIZE CACHE, que de
-todos modos no cambia nada) sin permiso y dice si el núcleo la para («no
-pasa: bien»). Lo que le piden los programas:
-
-- `GO_ESTADO`: la unidad, el disco y el trabajo (fase, hecho, total,
-  resultado, el porqué, el SHA-256 de la imagen y del disco).
-- `GO_GRABAR`: el programa abre la imagen y **pasa su descriptor**
-  (SCM_RIGHTS): el servicio no puede abrir los archivos del usuario. Mira
-  el disco: si no hay, si la bandeja está abierta, si la unidad no lo
-  graba, **si no está vacío** (un sobrescribible con un sistema de
-  archivos tampoco), si no cabe: lo dice y **no pregunta ni toca nada**.
-  Si se puede, pide el permiso con el texto («Se va a grabar «x.iso» (63 MB)
-  en el CD-R vacío que hay en la grabadora. Lo que se grabe ya no se podrá
-  cambiar ni borrar. Tardará unos 3 minutos y luego se comprobará
-  leyéndolo.») y, con el sí, el trabajo: grabar, leer el disco y
-  compararlo octeto a octeto con la imagen (y su SHA-256).
-- `GO_BORRAR` (con su pregunta), `GO_BANDEJA`, `GO_SECTORES` (para leer
-  discos de datos), `GO_COMPRUEBA`.
-
-Con `--serie` (como lo lanza el núcleo) lo cuenta todo: el trabajo, cada 5 s
-cómo va, y cómo acaba.
-
-### La ventana: «Grabar disco» (GRABADISCO)
-
-Para personas mayores: tres pasos numerados, la letra grande, cada botón con
-su tecla, y nada solo por el color (lo apagado va con la letra aclarada y el
-borde de puntos; el resultado, con su marca ✓ o ✗ **y** su frase).
-
-1. **La imagen del disco**: «Elegir la imagen... (E)», el cuadro de abrir de
-   siempre (Imágenes de disco, .ISO). Si no lleva ISO 9660 ni UDF, se
-   avisa.
-2. **El disco de la grabadora**, en llano: «Hay un CD-R vacío: caben 702
-   MB.», «No hay ningún disco en la grabadora.», «El DVD+RW no está vacío
-   (tiene «X»). No se tocará. Si quiere aprovecharlo, pulse «Borrar el
-   disco».»; «Sacar la bandeja (S)» / «Meter la bandeja (S)», y «Borrar el
-   disco (B)» si es un regrabable con algo.
-3. **Grabar el disco (G)**: solo se puede pulsar si hay imagen, el disco está
-   vacío y cabe; al lado, por qué no. Al pulsarlo, **el sistema pregunta**
-   (la pregunta de VENTANAS, encima de todo, con el texto del servicio;
-   «No» de serie). Luego el recuadro con la fase («Grabando el disco...»,
-   «Acabando y cerrando el disco...», «Comprobando: leyendo el disco y
-   comparándolo con la imagen...»), «No saque el disco ni apague el equipo
-   hasta que acabe», la barra con su número y los MB; **la barra no se
-   quita** hasta empezar otra cosa. Al acabar: «Grabado y comprobado:
-   correcto» (con lo que tardó y el principio del SHA-256) o «No se ha
-   grabado bien» y por qué.
-
-`GRABADISCO --imagen RUTA` empieza con esa imagen elegida (para Archivos).
-
-### La orden: GRABAR
-
-`GRABAR` (qué grabadora hay, qué graba y qué disco tiene), `GRABAR IMAGEN
-x.iso` (con `--sin-comprobar`, `--tao`, `--despacio`), `GRABAR BORRAR`,
-`GRABAR COMPROBAR x.iso`, `GRABAR SACAR` / `METER`, `GRABAR LISTA
-[/carpeta]` y `GRABAR COPIAR /ruta destino` (los discos de datos: ISO
-9660, Joliet y UDF, por el servicio). Antes de grabar o borrar dice lo que
-va a pasar y pide que se escriba SI; la barra, de texto; la última línea
-dice cómo ha acabado («GRABAR: GRABADO Y COMPROBADO: CORRECTO»).
-
-### Cómo se ha probado
-
-QEMU no graba: su `ide-cd` (y `scsi-cd`) es de solo leer. Por eso hay una
-**grabadora de mentira** (`programas/grabar/mmc_modelo.c`, como
-`iwl_modelo.c` o MCAMARA): contesta las órdenes MMC como una de verdad
-(la GUE1N del Asus: sus perfiles, SAO, TAO y BUF; o una de Blu-ray, un
-lector de DVD, una sin SAO, una sin BUF), guarda lo grabado y **es
-estricta**: escribir donde no toca (fuera de la NWA, sin la página 05h, sin
-el pliego, sin reservar la pista), cerrar un SAO que no ha llegado a su
-salida, borrar un CD-R... da el error que daría una unidad. Y con fallos a
-propósito: el corte del chorro de datos (con BUFE la unidad lo salva; sin,
-03/0C/09), «espere» (02/04/08), un sector defectuoso, un sector leído
-distinto, el disco cambiado a mitad, la bandeja abierta, y una unidad
-**hostil** (contesta a voleo).
-
-`castel/nucleo64/pruebas_grabar64.sh` (en la batería: `pruebas.sh`): **99 bien, 0 mal**, 53 en Linux y 46 en QEMU. Se pasó en el VPS (QEMU 8.2 con KVM, con `nice`): el PC de Albinyana no contestaba esa mañana. Los pantallazos de la ventana (claro y oscuro), en `Pruebas/Pendientes/Capturas/Grabar-64/`. La memoria del Asus, arrancada en QEMU por UEFI (OVMF, como memoria USB) con un lector: el escritorio en marcha y GRABAD contando la unidad y el disco en el registro.
-
-| Dónde | Qué |
-|---|---|
-| Linux, ASan y UBSan: MGRABAR | **180 comprobaciones**: la unidad (lo que graba), la bandeja; grabar y comprobar en CD-R (SAO; sin redondear; pequeña; TAO), CD-RW, DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW sin formatear, BD-R y BD-RE: **lo grabado es la imagen octeto a octeto** y su SHA-256; lo que no se toca (un CD-R grabado, un DVD+RW con datos, la bandeja abierta, sin disco, un DVD-ROM, un BD-R en una de DVD, un CD-R en un lector): **0 órdenes de escribir**; los fallos; borrar los cuatro regrabables y grabarlos después; 3.000 vueltas con la unidad hostil; ISO 9660, Joliet y UDF (con imágenes de genisoimage) y 2.000 discos de basura |
-| Linux: el servicio y la orden | GRABAD de verdad con el núcleo de mentira (`grabar_anfitrion.c`, con la misma regla de la 652) y GRABAR: INFO; grabar en CD-R, DVD-R, DVD+R, DVD+RW, BD-R y en TAO, con lo grabado igual a la imagen y **una pregunta**; lo que no se toca **sin preguntar**; el usuario dice que no / nadie contesta: **nada escrito**; el texto de la pregunta; los fallos; borrar; LISTA y COPIAR de discos ISO 9660, Joliet y UDF; COMPROBAR; la bandeja |
-| Linux: la ventana | GRABADISCO con la ventana de mentira de la oficina y su guion, en claro y en oscuro: grabar y comprobar («correcto»), con un disco grabado «Grabar» no hace nada, sin disco, sin permiso, borrar. Los pantallazos, en `Pruebas/Pendientes/Capturas/Grabar-64/` |
-| QEMU (el lector de QEMU, `ide-cd` en la AHCI del q35), con 4 y con 1 procesador | Lo que va dentro, compilado con musl sin avisos; el núcleo ve el lector («QEMU DVD-ROM»); GRABAD arranca, deja de ser administrador, cuenta GET CONFIGURATION y el disco; **la regla del núcleo** (sin permiso no pasa; otro programa ni manda paquetes ni se hace el servicio); INFO; LISTA de un disco con Joliet (la ñ); COPIAR 1 MB; **COMPROBAR: el disco entero leído por DMA es igual que la imagen, con el mismo SHA-256 que en el anfitrión**; IMAGEN en un disco que no se graba: lo dice y no lo toca; BORRAR: no es regrabable; SACAR y METER; MGRABAR dentro de Hispa-64 (180 bien); el arranque entero en orden; sin disco; sin lector (`-nodefaults`), sin GRABAD |
-
-### La prueba en el Asus: Grabar-1
-
-`Pruebas/Pendientes/ASUS-GL553V/Grabar-1/`: la memoria USB (como Camara-3),
-con `PRUEBA.ISO` (una imagen de unos 60 MB con un LEEME, en la unidad
-PRUEBAS) y el LEEME en llano. **Lo primero no gasta discos**: al arrancar,
-GRABAD apunta en ARRANQUE.TXT qué es la unidad y qué sabe grabar (GET
-CONFIGURATION), y Carlos abre «Grabar disco» con el CD de música puesto (el
-de la prueba CD-musica) y luego sin disco. Solo después, con un CD-R virgen
-(y, si tiene, un DVD-R), grabar PRUEBA.ISO, mirar «Grabado y comprobado:
-correcto» y leer el CD en Windows. El teclado español, en el Bloc de notas.
-
-### Lo que no está (y las etapas 4 y 5)
-
-- **Los discos de datos en Archivos.** Se leen por la orden GRABAR (LISTA y
-  COPIAR); que salgan como una unidad más en Archivos pide un sistema de
-  archivos de solo leer en el núcleo (ISO 9660/Joliet/UDF sobre los
-  sectores de 2048 del lector, con el cambio de disco) o un puente del VFS
-  al servicio: va con la etapa 4. UDF 2.50 (los BD con «metadatos») aún
-  no: esos discos se leen por su ISO 9660 si lo llevan.
-- **El CD de música** (READ CD, la extracción digital) tampoco, aunque el
-  transporte ya está.
-- **Cancelar a mitad** de una grabación no se deja (el disco no valdría);
-  sí cerrar la ventana: el disco se graba hasta el final.
-- **Ninguna grabación de verdad aún**: todo lo de arriba es con la
-  grabadora de mentira y el lector de QEMU. Lo que más puede dar guerra en
-  la GUE1N: el pliego del SAO (si la unidad lo rechaza, `GRABAR IMAGEN
-  --tao` graba pista a pista), los tiempos de la calibración del láser (la
-  primera escritura puede tardar segundos: el plazo es de 60 s), y las
-  esperas largas de cerrar (hasta 40 minutos un DVD+R DL).
-
-**Etapa 4 (planificada): grabar un disco de datos de archivos y carpetas.**
-1. Hacer la imagen por dentro, sin archivo intermedio: un generador de ISO
-   9660 (nivel 3, para archivos de más de 4 GB en trozos) con **Joliet**
-   (nombres de hasta 103 letras, con ñ y tildes) y **Rock Ridge** (permisos
-   y enlaces para Linux), y **UDF 1.02** puente (el mismo árbol, los mismos
-   datos: lo leen Windows, macOS y los reproductores) para DVD y BD; el
-   árbol de carpetas en memoria, los sectores de las carpetas y de cada
-   archivo calculados antes, y luego se va escribiendo «al vuelo» por el
-   mismo `mmc_graba` (su lector de la imagen pasa a ser el generador).
-   Pruebas: genisoimage/xorriso y discofs.c leen lo hecho; `isoinfo -d`.
-2. La ventana: «Grabar archivos» (arrastrar desde Archivos o elegir), con
-   lo que ocupa contra lo que cabe, el nombre del disco, y la misma
-   pregunta y la misma barra; la orden `GRABAR DATOS carpeta`.
-3. Los discos en Archivos: el sistema de archivos de solo leer del núcleo
-   (con discofs.c pasado a Castel o el puente del VFS al servicio), con el
-   aviso de «disco nuevo» (GET EVENT STATUS NOTIFICATION) y expulsar desde
-   Archivos.
-
-**Etapa 5 (planificada): el Blu-ray completo y los discos de varias sesiones.**
-1. Blu-ray: BD-R con formato (zona de repuesto, «defect management»: FORMAT
-   UNIT 00h/32h con su lista) o sin él (lo de hoy), el modo POW de BD-R
-   (pseudo-sobrescritura), BD-R DL/TL/QL (BDXL: 50, 100 y 128 GB), UDF 2.50
-   con el archivo de metadatos (lo que lleva cualquier BD de datos), y la
-   velocidad (SET STREAMING con las de GET PERFORMANCE).
-2. Varias sesiones: añadir a un disco abierto (CD-R/RW TAO con multisesión
-   01b; DVD+R/BD-R con CLOSE SESSION 010b sin cerrar el disco; DVD-R en
-   incremental, tipo 0 con el tamaño de enlace), el ISO 9660 de la nueva
-   sesión que enlaza con el de la anterior (las carpetas viejas copiadas y
-   las nuevas añadidas), y la lectura de la última sesión (READ TOC, forma 1).
-3. La ventana: «Añadir al disco» (si el disco está abierto) y «Cerrar el
-   disco»; en un DVD+RW/BD-RE, hacer crecer el ISO en el sitio (como
-   growisofs).
-Para la 5 hace falta una grabadora de Blu-ray en el taller (la del Asus no
-lo es).
-
-
-## 75. El «Acerca de Hispa-64» (09/12/2026, rama `h64-acerca-de`)
+## 77. El «Acerca de Hispa-64» (09/12/2026, rama `h64-acerca-de`)
 
 Carlos (09/12): «He entrado en Hispa-64 y le he dado a Ayuda › Acerca de.
 No sale el cuadro con mi nombre». **Por qué no salía**: Hispa-64 no tenía
@@ -14021,9 +13982,122 @@ apartado 6 (ACERCA en el anfitrión con ASan, y el «Acerca de la
 Calculadora»). Las capturas, en el FTP: `HispaDOS/Estudios/Hispa64-acerca-de/`.
 
 
----
+## 78. La retrocompatibilidad de la oficina: Hispa-64 abre los documentos de todas las gamas anteriores (09/12/2026, rama `h64-oficina-retro`)
 
-## 76. Leer los discos de Linux: ext2, ext3 y ext4 (09/12/2026, rama `h64-ext4`)
+Decisión de Carlos (09/12/2026): «Retrocompatibilidad con todos los sistemas
+operativos, del más antiguo al más nuevo. Los más nuevos son los que heredarán la
+retrocompatibilidad, que son los más completos». Cada programa de oficina de una
+gama abre (y pasa a su formato al guardar) los documentos de **todas** las gamas
+anteriores: Hispa-8086 → Hispa-386 → Hispa-486 → Hispa-Pentium → Hispa-64.
+Hispa-64, la más nueva, lo hereda todo.
+
+Son los **mismos fuentes** que en Hispa-Pentium (rama `oficina-pentium`; allí,
+docs/PENTIUM.md, «La retrocompatibilidad de la oficina»), escritos una vez:
+
+| Programa de Hispa-64 | Abre además | Lector (el mismo de Hispa-Pentium) |
+|---|---|---|
+| Pluma | los `.PLU` de PLUMA de Hispa-8086 y los `.TXT` de DOS en la página 858 (los `.PLU` de Hispa-386 y de Pluma 2 ya los abría) | `oficina/pluma/f_plu86.c` |
+| Cuentas | los `.CTA` y `.DIF` de CUENTAS de Hispa-8086 (los `.HOJ` de Hispa-386 y de Cuentas 2 ya los abría) | `oficina/cuentas/f_cta.c` |
+| Presentaciones | los `.PRE` de Hispa-386 y Hispa-486 | `oficina64/lamina_386.c` |
+| Publicaciones | los `.PUB` de Hispa-386 y Hispa-486 | `oficina64/lamina_386.c` |
+| Datos | los `.BDD` (con su diario `.BDJ`) de Hispa-386 y Hispa-486, a SQLite | `oficina64/datos_bdd.c` |
+| Facturas | el `FACTURAS.DAT` de Hispa-386 y Hispa-486, y los `.FAC` de Facturas 2 de Hispa-Pentium con lo que traen de allí (versión 3) | `oficina64/facturas_386.c` |
+
+Lo común (las firmas de los formatos, la página 858, la paleta de Hispa Ventanas,
+los tipos de letra de Hispa-386) está en `oficina/comun/retro.h`. Los documentos
+de la oficina 2 de Hispa-Pentium (`.HPRE`, `.HPUB`, `.SQLITE`, `.FAC`) son los
+mismos formatos de aquí.
+
+### Las reglas
+
+- El formato se conoce por lo de dentro, no por la extensión.
+- Se convierte en la memoria al abrir; al guardar, el cuadro «Guardar en el
+  formato nuevo» (lo de serie), «Guardar como...» o Cancelar; va a un archivo
+  nuevo a su lado. **El original no se toca nunca.** Datos, que no tiene
+  «Guardar», pregunta al abrir y hace `NOMBRE.sqlite`.
+- **Las facturas: nada se pierde ni se renumera**: cada emitida, con su número
+  tal cual y sus importes al céntimo; las series siguen donde iban y con sus
+  cifras («2026-003»); las de número puesto a mano o repetido, a una serie de
+  «las de antes» que no admite nuevas; las recibidas, a las recibidas del
+  libro; el IVA incluido se conserva. El libro se escribe «HISPA-FACTURAS 3»
+  solo si lleva algo de eso. Un `.FAC` que ya esté no se pisa nunca.
+- Se lee sin fiarse: un archivo cortado o malformado da un aviso en español,
+  nunca un cuelgue.
+- **Archivos** (Mi equipo, `equipo/eq_hace.c`) abre cada documento de la oficina
+  con su programa: `.HPRE`, `.ODP`, `.PPTX` y `.PRE` con Presentaciones; `.HPUB`
+  y `.PUB` con Publicaciones; `.SQLITE`, `.DB` y `.BDD` con Datos; `.FAC` y
+  `FACTURAS.DAT` con Facturas; `.CTA` y `.DIF` con Cuentas.
+
+### La tabla de compatibilidad
+
+Lo que cada programa de oficina de cada gama **lee** y **escribe** (en negrita, lo
+que entra con esta tanda). «←» es «abre los documentos de». La oficina de
+Hispa-386 y la de Hispa-486 es la misma (rama `hispados-0.9`); la de Hispa-Pentium
+1.x es Pluma 2, Cuentas 2 y Pintura 2 más la de Hispa-386 por HVPRUN.
+
+| Programa | Hispa-8086 (0.18) | Hispa-386 / 486 (0.9.37) | Hispa-Pentium 1.x (hasta 0.8.22) | Hispa-Pentium 2.0 (0.8.23) | Hispa-64 |
+|---|---|---|---|---|---|
+| **Textos** | PLUMA: `.PLU` («PLUMA86»), `.TXT` (858), WordStar; exporta `.TXT`, UTF-8, `.RTF` | Pluma: `.PLU` («PLUMA1»), `.TXT` | Pluma 2: `.PLU` (el de 386 + lo suyo detrás), `.ODT`, `.DOCX`, `.RTF`, `.TXT`; PDF | Pluma 2: lo mismo + **`.PLU` de 8086** y **`.TXT` en la 858** | Pluma: lo de Pluma 2 + **`.PLU` de 8086**, **`.TXT` en la 858** |
+| **Hoja de cálculo** | CUENTAS: `.CTA`, `.CSV`, `.DIF` | Cuentas: `.HOJ`, `.CSV` | Cuentas 2: `.HOJ` (el de 386 + lo suyo), `.XLSX`, `.ODS`, `.CSV`; PDF | Cuentas 2: lo mismo + **`.CTA`** y **`.DIF` de 8086** | Cuentas: lo de Cuentas 2 + **`.CTA`**, **`.DIF`** |
+| **Presentaciones** | — | Presentaciones: `.PRE` | la de 386 (HVPRUN): `.PRE` | Presentaciones 2: `.HPRE`, `.ODP`, `.PPTX`; PDF + **`.PRE`** | Presentaciones: `.HPRE`, `.ODP`, `.PPTX`; PDF + **`.PRE`** |
+| **Publicaciones** | — | Publicaciones: `.PUB` | la de 386: `.PUB` | Publicaciones 2: `.HPUB`; PDF + **`.PUB`** | Publicaciones: `.HPUB`; PDF + **`.PUB`** |
+| **Base de datos** | — | Datos: `.BDD` (+ diario `.BDJ`); `.CSV` | la de 386: `.BDD` | Datos 2: `.SQLITE`, `.DB`; `.CSV`; PDF + **`.BDD` (con su `.BDJ`)** | Datos: `.SQLITE`, `.DB`; `.CSV`; PDF + **`.BDD` (con su `.BDJ`)** |
+| **Facturas** | — | Facturas: `FACTURAS.DAT` (v1 y v2); exporta `.TXT`, `.CSV` | la de 386: `FACTURAS.DAT` | Facturas 2: `.FAC` (texto; **versión 3**: series con sus cifras, serie de las de antes, IVA incluido, recibidas); PDF, `.CSV` + **`FACTURAS.DAT`** | Facturas: `.FAC` (**y la versión 3**); PDF, `.CSV` + **`FACTURAS.DAT`** |
+| **Lector de PDF** | — | Lector: `.PDF` | Hispa-PDF, el de 386 | Lector 2: `.PDF` | Lector: `.PDF` |
+| **Dibujo** | — | Pintura: `.BMP` | Pintura 2: `.PNG`, `.JPG`, `.BMP`, `.GIF`, `.PCX`, `.ICO`, `.TGA` | lo mismo | Pintura: lo mismo |
+| **Notas** | EDITAR: `.TXT` | Bloc: `.TXT` | Bloc: `.TXT` | lo mismo | Notas y Bloc: `.TXT` |
+| **Agenda** | — | — | Agenda: `.ICS`, `.VCF` | lo mismo | Agenda: `.ICS`, `.VCF` |
+
+Y por gamas, **antes** y **después** de esta tanda (✓ lo abre; — no lo abría):
+
+| Documentos de... | en Hispa-Pentium, antes | en Hispa-Pentium, después | en Hispa-64, antes | en Hispa-64, después |
+|---|---|---|---|---|
+| Hispa-8086: `.PLU` de PLUMA | — (como texto, con los códigos a la vista) | ✓ Pluma 2 | — | ✓ Pluma |
+| Hispa-8086: `.TXT` en la 858 | a medias (Á, Í, Ó, Ú y € salían como rayas) | ✓ Pluma 2 | a medias | ✓ Pluma |
+| Hispa-8086: `.CTA` y `.DIF` de CUENTAS | — (el `.CSV`, sí) | ✓ Cuentas 2 | — | ✓ Cuentas |
+| Hispa-386/486: `.PLU` y `.HOJ` | ✓ Pluma 2 y Cuentas 2 | ✓ | ✓ | ✓ |
+| Hispa-386/486: `.PRE` | solo con el programa de 386 (HVPRUN) | ✓ Presentaciones 2 | — | ✓ Presentaciones |
+| Hispa-386/486: `.PUB` | solo con el de 386 | ✓ Publicaciones 2 | — | ✓ Publicaciones |
+| Hispa-386/486: `.BDD` (+ `.BDJ`) | solo con el de 386 | ✓ Datos 2 (a SQLite) | — | ✓ Datos (a SQLite) |
+| Hispa-386/486: `FACTURAS.DAT` | solo con el de 386 | ✓ Facturas 2 (nada se renumera) | — («se abre con aquel programa») | ✓ Facturas |
+| Hispa-386/486: `.BMP` de Pintura | ✓ Pintura 2 | ✓ | ✓ | ✓ |
+| Hispa-Pentium 1.x: `.PLU`, `.HOJ` de Pluma 2 y Cuentas 2 | (los suyos) | (los suyos) | ✓ | ✓ |
+| Hispa-Pentium 2.0: `.HPRE`, `.HPUB`, `.SQLITE` | (los suyos) | (los suyos) | ✓ (los mismos formatos) | ✓ |
+| Hispa-Pentium 2.0: `.FAC` versión 3 (con lo que trae de 386) | — | (el suyo) | — | ✓ Facturas |
+
+Lo que queda **sin cerrar**: en la gama de en medio, la oficina de Hispa-386 y
+Hispa-486 (ensamblador, módulos .HVP) todavía no abre los `.PLU` ni los `.CTA` de
+Hispa-8086 (sí sus `.TXT` y sus `.CSV`, que aquellos programas exportan); los
+documentos de WordStar que abría PLUMA de Hispa-8086 (`/W`) no son un formato
+de la familia y no se leen; y los programas de BASIC (`.BAS`) no son de oficina.
+
+### Las pruebas
+
+- **En el anfitrión, con ASan y UBSan** (`castel/nucleo32/oficina/retro/pruebas_retro.sh`,
+  43 comprobaciones; las mismas de Hispa-Pentium, con la Oficina 64 de
+  `hazoficina64.sh ... asan`): los documentos de verdad de Hispa-8086 0.18 y de
+  Hispa-DOS 0.9.37 (`retro/muestras`, hechos con aquellos programas en QEMU)
+  contra lo que exportaron aquellos programas y contra un lector aparte de cada
+  formato, en Python (`retro/lee_viejos.py`); los de la oficina 2 de
+  Hispa-Pentium (`muestras/hispa-pentium`); la pregunta al guardar y el
+  original octeto a octeto; y más de 2.300 archivos estropeados sin un cuelgue
+  ni un aviso de ASan.
+- **En QEMU** (`castel/nucleo64/pruebas_retro64.sh PROGRAMAS SALIDA`; q35, UEFI):
+  cada programa abre su documento viejo de un disco FAT32, Guardar pregunta
+  «Guardar en el formato nuevo», y lo guardado se mira desde fuera; en Pluma se
+  escribe «Año 2026: ñ, \ y @» con el teclado español.
+
+### Lo que falta
+
+- Las facturas recibidas se conservan en el libro, se ven con el botón
+  «Recibidas» de Archivo (con su total; «Pagada o pendiente»; «Exportar CSV») y
+  salen con `--recibidas`; lo que Facturas aún no hace es apuntar recibidas
+  nuevas ni cambiar sus líneas (aquel Facturas sí).
+- La oficina de Hispa-386 y Hispa-486 no abre aún los `.PLU` ni los `.CTA` de
+  Hispa-8086 (no es de esta rama).
+
+
+## 79. Leer los discos de Linux: ext2, ext3 y ext4 (09/12/2026, rama `h64-ext4`)
 
 (La sección 75 es la de la cámara, en la rama `hispa64-camara`.)
 
@@ -14249,342 +14323,7 @@ por ver. El LEEME lo dice y pide el `ARRANQUE.TXT`.
 - Llevarlo a Hispa-Pentium (la lógica vale; falta su VFS).
 
 
-## 75. La retrocompatibilidad de la oficina: Hispa-64 abre los documentos de todas las gamas anteriores (09/12/2026, rama `h64-oficina-retro`)
-
-Decisión de Carlos (09/12/2026): «Retrocompatibilidad con todos los sistemas
-operativos, del más antiguo al más nuevo. Los más nuevos son los que heredarán la
-retrocompatibilidad, que son los más completos». Cada programa de oficina de una
-gama abre (y pasa a su formato al guardar) los documentos de **todas** las gamas
-anteriores: Hispa-8086 → Hispa-386 → Hispa-486 → Hispa-Pentium → Hispa-64.
-Hispa-64, la más nueva, lo hereda todo.
-
-Son los **mismos fuentes** que en Hispa-Pentium (rama `oficina-pentium`; allí,
-docs/PENTIUM.md, «La retrocompatibilidad de la oficina»), escritos una vez:
-
-| Programa de Hispa-64 | Abre además | Lector (el mismo de Hispa-Pentium) |
-|---|---|---|
-| Pluma | los `.PLU` de PLUMA de Hispa-8086 y los `.TXT` de DOS en la página 858 (los `.PLU` de Hispa-386 y de Pluma 2 ya los abría) | `oficina/pluma/f_plu86.c` |
-| Cuentas | los `.CTA` y `.DIF` de CUENTAS de Hispa-8086 (los `.HOJ` de Hispa-386 y de Cuentas 2 ya los abría) | `oficina/cuentas/f_cta.c` |
-| Presentaciones | los `.PRE` de Hispa-386 y Hispa-486 | `oficina64/lamina_386.c` |
-| Publicaciones | los `.PUB` de Hispa-386 y Hispa-486 | `oficina64/lamina_386.c` |
-| Datos | los `.BDD` (con su diario `.BDJ`) de Hispa-386 y Hispa-486, a SQLite | `oficina64/datos_bdd.c` |
-| Facturas | el `FACTURAS.DAT` de Hispa-386 y Hispa-486, y los `.FAC` de Facturas 2 de Hispa-Pentium con lo que traen de allí (versión 3) | `oficina64/facturas_386.c` |
-
-Lo común (las firmas de los formatos, la página 858, la paleta de Hispa Ventanas,
-los tipos de letra de Hispa-386) está en `oficina/comun/retro.h`. Los documentos
-de la oficina 2 de Hispa-Pentium (`.HPRE`, `.HPUB`, `.SQLITE`, `.FAC`) son los
-mismos formatos de aquí.
-
-### Las reglas
-
-- El formato se conoce por lo de dentro, no por la extensión.
-- Se convierte en la memoria al abrir; al guardar, el cuadro «Guardar en el
-  formato nuevo» (lo de serie), «Guardar como...» o Cancelar; va a un archivo
-  nuevo a su lado. **El original no se toca nunca.** Datos, que no tiene
-  «Guardar», pregunta al abrir y hace `NOMBRE.sqlite`.
-- **Las facturas: nada se pierde ni se renumera**: cada emitida, con su número
-  tal cual y sus importes al céntimo; las series siguen donde iban y con sus
-  cifras («2026-003»); las de número puesto a mano o repetido, a una serie de
-  «las de antes» que no admite nuevas; las recibidas, a las recibidas del
-  libro; el IVA incluido se conserva. El libro se escribe «HISPA-FACTURAS 3»
-  solo si lleva algo de eso. Un `.FAC` que ya esté no se pisa nunca.
-- Se lee sin fiarse: un archivo cortado o malformado da un aviso en español,
-  nunca un cuelgue.
-- **Archivos** (Mi equipo, `equipo/eq_hace.c`) abre cada documento de la oficina
-  con su programa: `.HPRE`, `.ODP`, `.PPTX` y `.PRE` con Presentaciones; `.HPUB`
-  y `.PUB` con Publicaciones; `.SQLITE`, `.DB` y `.BDD` con Datos; `.FAC` y
-  `FACTURAS.DAT` con Facturas; `.CTA` y `.DIF` con Cuentas.
-
-### La tabla de compatibilidad
-
-Lo que cada programa de oficina de cada gama **lee** y **escribe** (en negrita, lo
-que entra con esta tanda). «←» es «abre los documentos de». La oficina de
-Hispa-386 y la de Hispa-486 es la misma (rama `hispados-0.9`); la de Hispa-Pentium
-1.x es Pluma 2, Cuentas 2 y Pintura 2 más la de Hispa-386 por HVPRUN.
-
-| Programa | Hispa-8086 (0.18) | Hispa-386 / 486 (0.9.37) | Hispa-Pentium 1.x (hasta 0.8.22) | Hispa-Pentium 2.0 (0.8.23) | Hispa-64 |
-|---|---|---|---|---|---|
-| **Textos** | PLUMA: `.PLU` («PLUMA86»), `.TXT` (858), WordStar; exporta `.TXT`, UTF-8, `.RTF` | Pluma: `.PLU` («PLUMA1»), `.TXT` | Pluma 2: `.PLU` (el de 386 + lo suyo detrás), `.ODT`, `.DOCX`, `.RTF`, `.TXT`; PDF | Pluma 2: lo mismo + **`.PLU` de 8086** y **`.TXT` en la 858** | Pluma: lo de Pluma 2 + **`.PLU` de 8086**, **`.TXT` en la 858** |
-| **Hoja de cálculo** | CUENTAS: `.CTA`, `.CSV`, `.DIF` | Cuentas: `.HOJ`, `.CSV` | Cuentas 2: `.HOJ` (el de 386 + lo suyo), `.XLSX`, `.ODS`, `.CSV`; PDF | Cuentas 2: lo mismo + **`.CTA`** y **`.DIF` de 8086** | Cuentas: lo de Cuentas 2 + **`.CTA`**, **`.DIF`** |
-| **Presentaciones** | — | Presentaciones: `.PRE` | la de 386 (HVPRUN): `.PRE` | Presentaciones 2: `.HPRE`, `.ODP`, `.PPTX`; PDF + **`.PRE`** | Presentaciones: `.HPRE`, `.ODP`, `.PPTX`; PDF + **`.PRE`** |
-| **Publicaciones** | — | Publicaciones: `.PUB` | la de 386: `.PUB` | Publicaciones 2: `.HPUB`; PDF + **`.PUB`** | Publicaciones: `.HPUB`; PDF + **`.PUB`** |
-| **Base de datos** | — | Datos: `.BDD` (+ diario `.BDJ`); `.CSV` | la de 386: `.BDD` | Datos 2: `.SQLITE`, `.DB`; `.CSV`; PDF + **`.BDD` (con su `.BDJ`)** | Datos: `.SQLITE`, `.DB`; `.CSV`; PDF + **`.BDD` (con su `.BDJ`)** |
-| **Facturas** | — | Facturas: `FACTURAS.DAT` (v1 y v2); exporta `.TXT`, `.CSV` | la de 386: `FACTURAS.DAT` | Facturas 2: `.FAC` (texto; **versión 3**: series con sus cifras, serie de las de antes, IVA incluido, recibidas); PDF, `.CSV` + **`FACTURAS.DAT`** | Facturas: `.FAC` (**y la versión 3**); PDF, `.CSV` + **`FACTURAS.DAT`** |
-| **Lector de PDF** | — | Lector: `.PDF` | Hispa-PDF, el de 386 | Lector 2: `.PDF` | Lector: `.PDF` |
-| **Dibujo** | — | Pintura: `.BMP` | Pintura 2: `.PNG`, `.JPG`, `.BMP`, `.GIF`, `.PCX`, `.ICO`, `.TGA` | lo mismo | Pintura: lo mismo |
-| **Notas** | EDITAR: `.TXT` | Bloc: `.TXT` | Bloc: `.TXT` | lo mismo | Notas y Bloc: `.TXT` |
-| **Agenda** | — | — | Agenda: `.ICS`, `.VCF` | lo mismo | Agenda: `.ICS`, `.VCF` |
-
-Y por gamas, **antes** y **después** de esta tanda (✓ lo abre; — no lo abría):
-
-| Documentos de... | en Hispa-Pentium, antes | en Hispa-Pentium, después | en Hispa-64, antes | en Hispa-64, después |
-|---|---|---|---|---|
-| Hispa-8086: `.PLU` de PLUMA | — (como texto, con los códigos a la vista) | ✓ Pluma 2 | — | ✓ Pluma |
-| Hispa-8086: `.TXT` en la 858 | a medias (Á, Í, Ó, Ú y € salían como rayas) | ✓ Pluma 2 | a medias | ✓ Pluma |
-| Hispa-8086: `.CTA` y `.DIF` de CUENTAS | — (el `.CSV`, sí) | ✓ Cuentas 2 | — | ✓ Cuentas |
-| Hispa-386/486: `.PLU` y `.HOJ` | ✓ Pluma 2 y Cuentas 2 | ✓ | ✓ | ✓ |
-| Hispa-386/486: `.PRE` | solo con el programa de 386 (HVPRUN) | ✓ Presentaciones 2 | — | ✓ Presentaciones |
-| Hispa-386/486: `.PUB` | solo con el de 386 | ✓ Publicaciones 2 | — | ✓ Publicaciones |
-| Hispa-386/486: `.BDD` (+ `.BDJ`) | solo con el de 386 | ✓ Datos 2 (a SQLite) | — | ✓ Datos (a SQLite) |
-| Hispa-386/486: `FACTURAS.DAT` | solo con el de 386 | ✓ Facturas 2 (nada se renumera) | — («se abre con aquel programa») | ✓ Facturas |
-| Hispa-386/486: `.BMP` de Pintura | ✓ Pintura 2 | ✓ | ✓ | ✓ |
-| Hispa-Pentium 1.x: `.PLU`, `.HOJ` de Pluma 2 y Cuentas 2 | (los suyos) | (los suyos) | ✓ | ✓ |
-| Hispa-Pentium 2.0: `.HPRE`, `.HPUB`, `.SQLITE` | (los suyos) | (los suyos) | ✓ (los mismos formatos) | ✓ |
-| Hispa-Pentium 2.0: `.FAC` versión 3 (con lo que trae de 386) | — | (el suyo) | — | ✓ Facturas |
-
-Lo que queda **sin cerrar**: en la gama de en medio, la oficina de Hispa-386 y
-Hispa-486 (ensamblador, módulos .HVP) todavía no abre los `.PLU` ni los `.CTA` de
-Hispa-8086 (sí sus `.TXT` y sus `.CSV`, que aquellos programas exportan); los
-documentos de WordStar que abría PLUMA de Hispa-8086 (`/W`) no son un formato
-de la familia y no se leen; y los programas de BASIC (`.BAS`) no son de oficina.
-
-### Las pruebas
-
-- **En el anfitrión, con ASan y UBSan** (`castel/nucleo32/oficina/retro/pruebas_retro.sh`,
-  43 comprobaciones; las mismas de Hispa-Pentium, con la Oficina 64 de
-  `hazoficina64.sh ... asan`): los documentos de verdad de Hispa-8086 0.18 y de
-  Hispa-DOS 0.9.37 (`retro/muestras`, hechos con aquellos programas en QEMU)
-  contra lo que exportaron aquellos programas y contra un lector aparte de cada
-  formato, en Python (`retro/lee_viejos.py`); los de la oficina 2 de
-  Hispa-Pentium (`muestras/hispa-pentium`); la pregunta al guardar y el
-  original octeto a octeto; y más de 2.300 archivos estropeados sin un cuelgue
-  ni un aviso de ASan.
-- **En QEMU** (`castel/nucleo64/pruebas_retro64.sh PROGRAMAS SALIDA`; q35, UEFI):
-  cada programa abre su documento viejo de un disco FAT32, Guardar pregunta
-  «Guardar en el formato nuevo», y lo guardado se mira desde fuera; en Pluma se
-  escribe «Año 2026: ñ, \ y @» con el teclado español.
-
-### Lo que falta
-
-- Las facturas recibidas se conservan en el libro, se ven con el botón
-  «Recibidas» de Archivo (con su total; «Pagada o pendiente»; «Exportar CSV») y
-  salen con `--recibidas`; lo que Facturas aún no hace es apuntar recibidas
-  nuevas ni cambiar sus líneas (aquel Facturas sí).
-- La oficina de Hispa-386 y Hispa-486 no abre aún los `.PLU` ni los `.CTA` de
-  Hispa-8086 (no es de esta rama).
-
-
-## 77. El aviso de las actualizaciones: el vigía de ACTUALIZAR (10/12/2026, rama `h64-aviso-actualizar`)
-
-(Las secciones 75 y 76 las usan otras ramas: `h64-acerca-de`,
-`h64-oficina-retro`, `hispa64-servidor`, `hispa64-camara`, `hispa64-wddm` y
-`h64-ext4`; aquí se salta para no chocar al juntarlas.)
-
-Lo pidió Carlos: en Hispa-64 instalado (un MacBook, por ejemplo), que **cada
-día** se miren **en segundo plano** las actualizaciones y se **aconseje**
-instalarlas. Hasta ahora ACTUALIZAR solo iba si se pedía (Inicio ›
-«Actualizar…», Ajustes › Actualizaciones › «Buscar…» o la orden). Sobre la
-rama `hispa64-0.16.4` (5749c9bf).
-
-### Las decisiones
-
-- **No es un servicio nuevo, es ACTUALIZAR**: `ACTUALIZAR --vigia`
-  (`programas/instalar/vigia.c`, en el mismo programa: la misma clave, el
-  mismo curl con BearSSL, la misma lectura del catálogo, sin copiar nada).
-  No había un servicio de tareas periódicas que aprovechar (ESCUDOD trae sus
-  firmas una vez al día, pero es del Escudo y de SEGURIDAD). Lo arranca
-  VENTANAS, como SEGURIDAD, solo si hay `/sistema` (instalado) y
-  `/ACTUALIZAR`; uno solo aunque VENTANAS vuelva a arrancar (un socket
-  abstracto de candado, «\0hispa-actualizar-vigia»).
-- **Cuándo**: a los 20 s de arrancar y luego cada 10 min mira si toca (si
-  hace 24 h o más de la última vez, o si el reloj ha ido hacia atrás). Así
-  vale lo mismo «una vez al día» que «al arrancar si hace más de un día»,
-  sin perderse nada con la suspensión. Si al arrancar aún no hay red (el
-  Wi-Fi tarda), mira cada minuto durante los primeros 15.
-- **Solo el catálogo**: CATALOGO.TXT y CATALOGO.FIR de donde los baja
-  ACTUALIZAR (`https://actualiza.hispados.es/64/`, o `/sistema/ACTUALIZA.URL`).
-  La firma Ed25519 con la clave de la familia (huella 3ae4b4b9447dc1c4; con
-  `CLAVE_PRUEBA` al compilar, la de las pruebas, como ACTUALIZAR) y la serie:
-  ni más baja que la de `/sistema/ACTUALIZA.SER` (la de ACTUALIZAR) ni que
-  la última que vio el vigía; si es más alta, la apunta también en
-  ACTUALIZA.SER (el suelo contra la vuelta atrás sube antes). Lo compara con
-  lo instalado: la versión de la copia en marcha (`/sistema/boot/A|B/VERSION`)
-  y los paquetes (`/sistema/paquetes/*/INFO.TXT`). Si el sistema nuevo ya
-  está escrito en la otra copia a la espera de reiniciar (grubenv
-  `probar=1`), no se cuenta.
-- **Los privilegios, separados** (como OpenSSH o ntpd): el vigía empieza
-  como uid 0 porque lee el estado de lo instalado (la llamada 600) y apunta
-  en `/sistema` (con cuentas, solo lo escribe uid 0). Lo de la red —curl y
-  TLS, lo que lee lo que manda otro— lo hace un **hijo sin privilegios**:
-  `setgroups(0)`, `setresgid` y `setresuid` a 65534, y comprueba que ya no
-  puede volver a 0; le pasa al padre por una tubería solo los octetos del
-  catálogo y de la firma (con tope: 1 MB y 4 KB; 240 s de plazo o se le
-  para). **La firma la mira el padre antes de leer nada** de lo que dice el
-  catálogo. «sinred»: sin más tarjetas que «lo» en `/proc/net/dev` (así
-  arranca con «sinred», y sin tarjeta), ni lo intenta; con tarjeta pero sin
-  ruta por omisión en `/proc/net/route`, tampoco.
-- **El aviso**: el de siempre (la campana; `comun/avisa.c`), del programa
-  «Actualizaciones», con el icono de la flecha a la bandeja (forma propia),
-  «Hay 1 actualización» o «Hay N actualizaciones», el texto («Hispa-64 0.99.1
-  (ahora tiene la 0.16.4) y 1 paquete (hola 1.1). No se baja ni se instala
-  nada hasta que lo diga.») y dos botones con su palabra: **«Instalar
-  ahora»** y **«Más tarde»**. Nada solo por el color. «Instalar ahora» es
-  lo mismo que «Actualizar…» del menú Inicio: con cuentas, la contraseña de
-  un administrador (ADMIN, en la pantalla de VENTANAS) y ACTUALIZAR en su
-  ventana, que **pregunta antes de bajar el sistema**. Un clic en el aviso
-  (no en un botón) **no instala nada**: abre Ajustes › Actualizaciones
-  (un clic sin querer no puede poner en marcha una descarga). «Más tarde» lo
-  quita; sigue en la lista de hoy.
-- **Lo que cambia en VENTANAS** (`avisos.c`): la orden
-  `/ACTUALIZAR=--ventana` solo vale de un aviso **del sistema** (uid 0, por
-  SO_PASSCRED; de cualquier otro, no se lanza: cualquiera puede mandar un
-  aviso) y no se lanza tal cual, sino como «Actualizar…» del menú Inicio
-  (`avisos_sistema`); `/AJUSTES=actualizaciones`, a la lista de las órdenes
-  de los avisos. Y **`sesion=1`** (campo nuevo de `avisa_dato`): un aviso del
-  sistema que llega con la pantalla de entrada se guarda (hasta 4; el de la
-  misma clave, sustituido) y sale al entrar alguien. Antes, el que llegaba
-  con la pantalla de entrada se perdía al entrar (la lista empieza de cero
-  con cada sesión), y el vigía mira a los 20 s de arrancar, normalmente
-  antes de que se entre.
-- **No repetir**: se apunta **de qué** se avisó (el sistema y los paquetes
-  con su versión: «sistema 0.99.1;hola 1.1»), no solo la serie: un catálogo
-  nuevo que no trae nada nuevo para este equipo no vuelve a avisar; si sale
-  algo más nuevo, sí. Si no hay escritorio para avisar (VENTANAS no está),
-  no se apunta y se intenta en la vuelta siguiente.
-- **Callado** sin red, con el servidor caído o sin contestar (otra vez
-  dentro de una hora); con la firma mala, la serie vieja o algo que no es
-  un catálogo de Hispa-64, no avisa de nada y lo apunta con la razón.
-- **El ajuste**: Ajustes › Actualizaciones › «Mirar cada día si hay
-  actualizaciones» (un interruptor con «Sí»/«No» escrito; encendido por
-  omisión) y «La última vez que se miró» (cuándo y qué vio). Es de todo el
-  equipo, no de cada usuario, así que cambiarlo pasa por ADMIN (`ACTUALIZAR
-  mirar si|no`); el vigía lo lee en cada vuelta.
-
-Lo guardado, en `/sistema` (solo lo escribe uid 0):
-
-| Archivo | Qué |
-|---|---|
-| `ACTUALIZA.CFG` | `mirar=si|no` (sin él: sí) |
-| `ACTUALIZA.AVI` | `mirado=` (segundos desde 1970), `serie=`, `avisado=` (de qué), `avisado_cuando=`, `resultado=` (lo que enseña Ajustes); se escribe en `.nue` y se renombra, con `sync` |
-| `ACTUALIZA.REG` | el registro, una línea con la fecha por cosa (a los 64 KB pasa a `ACTUALIZA.RE1`) |
-
-Lo mismo sale por la salida (el puerto serie) con «ACTUALIZAR: vigía: ...».
-
-**Las órdenes** (además de las de la sección 29):
-
-    ACTUALIZAR --vigia            el vigía (lo arranca VENTANAS)
-    ACTUALIZAR --vigia --una      mirar una vez, ahora (respeta el ajuste)
-    ACTUALIZAR mirar [si|no]      (administrador) encender o apagar el vigía; sin nada, cómo está
-
-### Qué hace
-
-| Archivo | Qué |
-|---|---|
-| `programas/instalar/vigia.c` (nuevo) | el vigía: cuándo mirar, el hijo sin privilegios, la firma y la serie, lo instalado, el aviso, lo guardado, `ACTUALIZAR mirar` |
-| `programas/instalar/actualizar.h` (nuevo) | lo de ACTUALIZAR que usa el vigía |
-| `programas/instalar/serie.c`, `prueba_serie.c` (nuevos) | la serie vista (la mayor de .SER y .SNU) y su prueba en el anfitrión |
-| `programas/instalar/actualizar.c` | `catalogo_de` (la firma y la lectura, sin red ni ventana), `pon_clave`, `pon_base`; `ultimo_fallo` (la red o el servidor); un 4xx no se reintenta; `--vigia` y `mirar` |
-| `programas/instalar/hazinstalar.sh` | vigia.c y avisa.o en ACTUALIZAR |
-| `programas/ventanas/avisos.c`, `avisos.h` | `sesion=1` (guardado hasta que entre alguien), `/ACTUALIZAR=--ventana` solo del sistema y por `avisos_sistema`, `/AJUSTES=actualizaciones` |
-| `programas/ventanas/ventanas.c` | arranca `ACTUALIZAR --vigia` (instalado); «Instalar ahora» → «Actualizar…» |
-| `oficina/comun/avisa.c`, `avisa.h` | el campo `sesion` |
-| `programas/ajustes/ajustes.c` | «Mirar cada día si hay actualizaciones» y «La última vez que se miró»; y un arreglo de antes: como la capa «so» ignora SIGCHLD, `waitpid` del hijo de ADMIN daba ECHILD y Ajustes se quedaba en «aún está abierto lo de antes» (no volvía a leer nada; tampoco con «Buscar…» o la hora por Internet): ahora, con ECHILD, lo da por acabado y vuelve a leerlo |
-| `programas/ventanas/avisos_prueba.c` | las pruebas nuevas de los avisos (abajo) |
-| `programas/instalar/pruebas_aviso.sh` (nuevo) | la prueba en QEMU (abajo) |
-
-### Cómo se ha probado
-
-En el servidor, por la mañana (antes de las 16:30), con KVM y QEMU sin
-pantalla (`-display none`), sobre los programas de esta rama (hazlos.sh
-incremental, con lo compilado de la 0.16.4) y el núcleo de la 0.16.4 (este
-trabajo no lo toca).
-
-- **En el anfitrión** (`avisos_prueba`, ASan y UBSan, por el socket de
-  verdad): **25 bien, 0 mal** (eran 19): el aviso de las actualizaciones
-  llega; «Instalar ahora» de uid 0 llama a «Actualizar…» del menú Inicio y no
-  lanza la orden tal cual; «Más tarde», nada; el mismo aviso mandado por el
-  uid 65534: «Instalar ahora» no hace nada; con la pantalla de entrada, el
-  de «sesion=1» espera y sale al entrar; uno sin «sesion=1», como antes.
-- **En QEMU** (`programas/instalar/pruebas_aviso.sh PROGRAMAS NÚCLEO
-  [CARPETA]`): ACTUALIZAR con una clave de PRUEBA hecha al empezar (se mira
-  que no lleva la de la familia; la de verdad ni se lee), INSTALAR en un
-  NVMe vacío (la usuaria Ana, que pone su contraseña en la primera entrada),
-  y luego un arranque por día simulado (`-rtc base=`), con el servidor de
-  prueba (`servidor.py`) y catálogos firmados con esa clave y sistemas de
-  mentira:
-
-| # | Qué | Resultado |
-|---|---|---|
-| 1 | sin novedad (el catálogo trae la 0.16.4) | VENTANAS arranca el vigía; el hijo baja como uid/gid 65534; firma buena, serie 100: «al día», sin aviso |
-| 2 | al día siguiente, la 0.99.1 | un aviso, «Hay 1 actualización»; llega con la pantalla de entrada, espera y sale al entrar; «Instalar ahora» pide la contraseña de la administradora y abre ACTUALIZAR, que pregunta («Ahora no»): el servidor solo ve el catálogo |
-| 3 | otro día, el mismo catálogo | «hay 1 (sistema 0.99.1), las mismas de las que se avisó el 11/12/2026 a las 11:00: no se repite» |
-| 3 b | el mismo día, otro arranque | «mirado hace 239 min: la próxima vez, dentro de 21 h» (no baja nada) |
-| 4 | otro día, la 0.99.2 | avisa otra vez (uno); un clic en el aviso abre Ajustes › Actualizaciones; la campana con la lista de hoy; ACTUALIZA.SER sube a 102 |
-| 5 | la firma mala (cambiado después de firmar) | sin aviso; en el registro «MAL: la firma del catálogo no es buena»; la serie no se apunta |
-| 6 | una serie más vieja (50 < 102, firma buena) | sin aviso; «MAL: la serie del catálogo baja (50 < 102)» |
-| 7 | «sinred» (con la red de QEMU puesta), sin tarjeta, el servidor caído | ni lo intenta en los dos primeros (el servidor no recibe nada); el tercero, «no se ha podido mirar (no se llega al servidor): callado»; ningún aviso |
-| 8 a | apagarlo en Ajustes | el interruptor pide la contraseña (ADMIN), `ACTUALIZAR mirar no` deja `mirar=no` y Ajustes enseña «No» |
-| 8 | apagado, otro día | «está apagado»: no mira (el servidor no recibe nada) |
-| 9 | encendido otra vez | mira; la 0.99.2 ya avisada, no se repite; Ajustes con «La última vez que se miró» |
-
-**14 bien, 0 mal** (con las tres de antes: ACTUALIZAR con la clave de prueba, los servidores e INSTALAR), unos 20 minutos. Ningún QEMU ni servidor de prueba queda en marcha (QEMU con `setsid`, parado por su grupo; toda espera, con plazo).
-
-Las capturas (la entrada sin el globo, el aviso, la contraseña de
-«Instalar ahora», ACTUALIZAR preguntando, el aviso de la 0.99.2, Ajustes
-abierto con un clic en el aviso, la campana, apagarlo en Ajustes y Ajustes
-con «No» y con «Sí»), el registro de la prueba y la salida, en
-`/root/FTP/HispaDOS/Estudios/Hispa64-aviso-actualizar/`.
-
-### La revisión de Claude 1 (10/12/2026)
-
-Ningún crítico ni alto; lo que importaba (la firma en el padre, la serie, la
-orden solo de uid 0, las escrituras atómicas), bien. Arreglado en la rama, un
-commit por hallazgo:
-
-| | Lo que vio | El arreglo |
-|---|---|---|
-| B1, B2 | la razón que manda el hijo («E ...») se copiaba con `strcspn` sin mirar el final: con «E\nX», basura al registro; hasta el tope, lectura fuera del bloque; y se podían meter líneas falsas en ACTUALIZA.REG | solo «E red », «E servidor » y «E otro », hasta el salto de línea, 200 octetos como mucho, los caracteres de control como «?» (`razon_limpia`) |
-| B3 | `waitpid` sin plazo: un hijo que cierra la tubería y no acaba colgaba al vigía (con el candado) | `espera_hijo`: WNOHANG, a los 10 s SIGKILL, 5 s más como mucho |
-| B4 | `al_escribir` crecía sin tope y CAT_MAX se miraba al final | el tope en `al_escribir` (el catálogo 1 MB, la firma 4 KB; `ultimo_fallo` 3, sin reintentar); el hijo con RLIMIT_AS (256 MB: Hispa-64 lo acepta y aún no lo aplica) y RLIMIT_NOFILE (64) |
-| B5 | ACTUALIZA.SER con O_TRUNC y sin mirar el resultado (un corte, el suelo a 0) | `escribe_serie`: ACTUALIZA.SNU con fsync, renombrar, sync y leído otra vez; en ACTUALIZAR y en el vigía |
-| B6 | el candado, un socket abstracto: cualquiera podía atarlo antes y dejar el equipo sin vigía | flock de `/casa/.hispa/actualizar-vigia.lck` (con cuentas, solo lo abre uid 0) |
-| inf. | — | el hijo cierra todo menos 0, 1, 2 y la tubería antes de bajar privilegios; comprueba también `getresgid` y que no quedan grupos; un catálogo que no vale (firma, serie) no cuenta como mirado: otra vez dentro de una hora |
-
-Reproducido con un arnés como el suyo (ASan y UBSan, las funciones de
-vigia.c tal cual): con «E\nX», con líneas falsas, llenando hasta el tope, con
-\r y con 5.000 octetos, sin errores y la razón limpia; el hijo que no acaba,
-parado a los 10 s (antes, para siempre). Después, `avisos_prueba` 25 bien y
-`pruebas_aviso.sh` en QEMU **14 bien, 0 mal** (otra vez).
-
-**B5, segunda vuelta** (Claude 1 comprobó los arreglos: B1 a B4, B6 y los
-informativos, bien; B5, a medias). En Hispa-64, **renombrar encima de un
-archivo que ya está no es atómico**: `vfs_renombra` borra primero el destino
-(`fs_borra`, vfs64.cas) y luego renombra (`fs_renombra`; `fat_renombra`, en
-fat64.cas, espera el destino ya borrado). Si se va la luz entre los dos,
-ACTUALIZA.SER no está (queda ACTUALIZA.SNU, entero: se escribe con fsync
-antes) y ACTUALIZAR leía la serie 0: sin el suelo contra la vuelta atrás.
-Ahora (`programas/instalar/serie.c`, nuevo, en ACTUALIZAR y en el vigía):
-
-- al leer la serie, la mayor de ACTUALIZA.SER y ACTUALIZA.SNU (`lee_serie`;
-  un .SNU vacío o cortado al escribirlo no cuenta: .SER sigue entero);
-- al escribirla, nunca menos que lo que ya haya en cualquiera de las dos;
-- el estado del vigía: si falta ACTUALIZA.AVI, el ACTUALIZA.AVI.nue.
-
-Probado en el anfitrión con `prueba_serie.c` (ASan y UBSan; `SIS=` una
-carpeta de prueba): **8 bien, 0 mal**. Incluye «falta .SER y está .SNU»
-(102, no 0), escribir una menor con ese .SNU (se queda 102), el .SNU vacío,
-con basura o menor (sigue .SER) y escribir una mayor (sube y el .SNU se va).
-`avisos_prueba`, 25 bien; `pruebas_aviso.sh` en QEMU, **14 bien, 0 mal**.
-
-**Pendiente, del núcleo**: el renombrar atómico de verdad en vfs64.cas y
-fat64.cas (cambiar la entrada del directorio de una vez, sin borrar antes el
-destino). No se ha tocado: es del núcleo, y lo de arriba ya basta para la
-serie y el estado del vigía.
-
-### Lo que queda
-
-- **Publicar**: la rama no se ha subido ni hay imagen; para que lo vea un
-  equipo de verdad hace falta una versión con ella (la 0.16.5 o la 0.17).
-- **El primer aviso tras actualizar a esta versión**: los equipos con la
-  0.16.4 instalada no tienen el vigía; el primer aviso lo verán cuando
-  instalen a mano la versión que lo traiga.
-- Un recordatorio si se deja pasar mucho tiempo (por ejemplo, otra vez a los
-  7 días con lo mismo) no se ha hecho: lo pedido era no repetir lo mismo.
-
-
----
-
-## 75. Los drivers de gráficos del fabricante: WDDMD, etapas W0, W1 y W2 (08-09/12/2026, rama `hispa64-wddm`)
+## 80. Los drivers de gráficos del fabricante: WDDMD, etapas W0, W1 y W2 (08-09/12/2026, rama `hispa64-wddm`)
 
 > **[0.17]** Al juntarse con la cámara (que tiene las llamadas 640 a 649) en la Hispa-64 0.17, la llamada del servicio WDDMD pasó de la **640** a la **660**; lo de abajo ya lo dice con el número nuevo.
 
@@ -15238,3 +14977,616 @@ ha mirado ni copiado). Diseño y código nuestros:
 En el Asus (prueba `WDDM-NVIDIA-10`) no se puede probar la salida (la
 pantalla la lleva la Intel); se mira que el driver de NVIDIA sigue igual
 de bien con las esperas nuevas y qué cuenta desde su interrupción.
+
+
+## 81. La prueba del Wi-Fi: PRUEBAWIFI, renovar DHCP ya y ACTUALIZAR mirar (en la 0.17, «ACTUALIZAR ver») (11/12/2026, rama `h64-prueba-wifi`)
+
+Carlos quiere instalar Hispa-64 en el ASUS GL553VD (junto a Windows) con la
+próxima versión, y antes: «miramos que el wifi sea estable para posibles
+actualizaciones». El Wi-Fi de ese equipo (la Intel Wireless-AC 7265,
+8086:095A, con `radio_iwl.c` y `iwlwifi-7265D-29.ucode`) se asocia y pasa
+datos contra el modelo (sección 30), pero **nunca se ha conectado de verdad
+con Hispa-64**. La memoria `Pruebas/Pendientes/ASUS-GL553V/WiFi-1/` es esa
+prueba, sobre la rama de la cámara (la que ya arrancó bien en ese ASUS con
+Camara-2: 0.16.4 con la cámara, los discos y el touchpad de después).
+
+### PRUEBAWIFI
+
+`programas/wifi/pruebawifi.c` (con musl, libcurl y BearSSL, como
+ACTUALIZAR; lo hace `hazwifi.sh`). Espera a que wlan0 esté conectada y con
+IP (el usuario elige su red en Ajustes › Red y Wi-Fi, o el icono de la
+barra; si el cable tiene red, pide que se desenchufe: la ruta por omisión
+sería la del cable) y entonces, durante 12 minutos (`--minutos`):
+
+- **el estado, cada segundo**: WIFID (`WO_ESTADO`: conectado o no, la
+  señal, el canal, las reconexiones, las tramas) y la IP de la interfaz;
+  los cortes (cuándo y cuánto), el tiempo conectado; y las cuentas del
+  núcleo (`HW_NUCLEO`: las tramas tiradas en la cola y las veces que se ha
+  apuntado el servicio: si WIFID se para y vuelve, se ve);
+- **un ping cada segundo** a la puerta de enlace y a 1.1.1.1 (el «ping
+  socket», o el crudo si no se deja), con los números de 32 bits por dentro
+  y 2 s para contestar: perdidos, la racha más larga sin respuesta, los
+  tiempos de ida y vuelta;
+- **DHCP cada 3 minutos**: la ioctl nueva 0x89F0 (abajo) y espera hasta 30 s
+  a que suban las veces que se ha dado la IP;
+- **HTTPS**: el catálogo (`CATALOGO.TXT` y `.FIR`) cada minuto; el sistema
+  del catálogo (35 MB, `SISTEMA-0.16.4.H64`) dos veces, con su SHA-256
+  comparado con el del catálogo; y 100 MB de
+  `fsn1-speed.hetzner.com/100MB.bin` (si contesta con un error, el de
+  Núremberg; lo del servidor no cuenta como fallo del Wi-Fi). La velocidad
+  media, de las grandes;
+- **ACTUALIZAR ver**, al empezar y al acabar;
+- **WIFI.LOG**: lo nuevo se junta con `WO_REGISTRO` cada 5 s (las últimas
+  8 KB: lo que va detrás de la última línea vista) y se cuentan las líneas
+  de la prueba: «FALLO DEL FIRMWARE», «ERROR: iwl:», «iwl: (!)», otros
+  «ERROR», «nos echa» (el punto de acceso), «AVISO del controlador».
+
+Deja en la casa (la raíz de la partición CASA: lo que se ve desde Windows)
+**PRUEBA-WIFI.TXT** (se reescribe cada 30 s, «A MEDIAS», por si se cuelga;
+con CR LF y la coma decimal) y **WIFI.LOG** (el archivo entero del
+servicio si se deja leer; si no, lo juntado), y una notificación al
+acabar. El resumen: **ESTABLE**, o **INESTABLE** si hay algún corte, más
+del 2 % de los ping a la puerta (o del 3 % a 1.1.1.1) sin respuesta, 5 s
+seguidos sin respuesta de la puerta, una renovación de DHCP o una descarga
+que falla (o que llega distinta), ACTUALIZAR que no puede, o un fallo del
+firmware o del controlador; lo demás (unos pocos ping perdidos, avisos
+«(!)», la señal floja) va como avisos. Sin datos personales: del nombre de
+la red, las dos primeras letras («Mo…»; en WIFI.LOG, todo lo que va entre
+«»), de las MAC los dos últimos octetos; la contraseña no la ve nunca. Ctrl+C
+o cerrar la ventana: el informe de lo hecho. Código: 0 ESTABLE, 1
+INESTABLE, 3 sin hacer.
+
+### Lo del núcleo: renovar DHCP ya
+
+`red64.cas`, dos ioctl de SIOCDEVPRIVATE sobre un socket, por el nombre de
+la interfaz: **0x89F0** renueva ya la concesión (`Ip64.dhcp_renueva_ya`:
+`dhcp_próximo := 0` con el cerrojo de la red, y el hilo «red» hace en la
+vuelta siguiente lo mismo que a la mitad de la concesión: REQUEST al
+servidor); -EAGAIN si la interfaz no tiene ahora una IP de DHCP con enlace.
+No cambia nada que no pasara solo: la puede pedir cualquiera. **0x89F1**,
+cómo va su DHCP (6 de 32 bits detrás del nombre: el estado, la concesión,
+los segundos desde la última, las veces, la puerta y el servidor).
+
+### ACTUALIZAR ver (en su rama, «mirar»)
+
+`ACTUALIZAR ver [--desde URL]`: baja el catálogo, comprueba la firma
+(Ed25519, la clave de la familia) y la serie, y dice qué sistema y qué
+paquetes ofrece y cuál está en marcha (`uname`). No escribe nada (ni
+`/sistema/ACTUALIZA.SER`), no hace falta el sistema instalado ni ser
+administrador: es lo que se puede hacer desde la memoria USB.
+
+### La memoria
+
+`programas/wifi/hazprueba.sh SALIDA [CARPETA_DEL_FIRMWARE]`: imagen.sh
+(solo el disco USB) con una entrada delante, la que arranca sola:
+`escritorio rapido juego=TERMINAL=-e=/PRUEBAWIFI` (el escritorio con el
+Terminal en PRUEBAWIFI). El firmware (`iwlwifi-7265D-29.ucode` y
+`LICENCE.iwlwifi_firmware`, de linux-firmware), con `FIRMWARE=` de
+imagen.sh, a «firmware» de la partición PRUEBAS, donde lo busca WIFID: no
+es libre, va **solo en las memorias de prueba** del FTP privado, nunca en
+el repositorio ni en lo publicado.
+
+### Cómo se ha probado
+
+En el PC de Albinyana, con KVM, la memoria tal cual (por USB, en el xHCI
+de QEMU, como en el ASUS), cambiando solo la línea de la primera entrada:
+
+- **por el cable de QEMU** (virtio-net con «user»; `PRUEBAWIFI --minutos 5
+  --ifz eth0`): **ESTABLE**. 301 de 301 s con red; ping a la puerta 303 de
+  304 y a 1.1.1.1 304 de 304; DHCP renovado 2 de 2 (unos 100 ms); el
+  catálogo 5 de 5; el sistema del catálogo dos veces con su SHA-256 bueno
+  y los 100 MB de Hetzner (unos 9 a 10 MB/s, lo de la red del PC);
+  ACTUALIZAR ver bien al empezar y al acabar (la firma buena, «ofrece
+  0.16.4; en marcha, 0.16.4»); la notificación; y, al acabar, «ñ\@»
+  escrito en la ventana con el teclado español;
+- **con la radio simulada** (`wifi=simula`, `--minutos 4 --simcorte 8`),
+  como lo hará Carlos: el icono del Wi-Fi de la barra (con el ratón),
+  «HispaPrueba» en la lista, una contraseña mal con ñ, \ y @ (15 octetos:
+  «no es la de esta red») y la buena; la prueba empieza sola; a mitad, el
+  punto de acceso se va 8 s: se pierden 10 ping seguidos, el servicio se
+  conecta otra vez (la IP nueva por DHCP) e **INESTABLE**, con el porqué
+  (los ping, la racha, la reconexión) y, en el apartado del controlador,
+  «nos echa (motivo 7)». Sin Internet detrás del punto de acceso de
+  mentira: el catálogo, las descargas y ACTUALIZAR, mal (y dicho en
+  español: «no se encuentra el servidor (DNS)»). WIFI.LOG, con el nombre
+  de la red tapado («Hi…») y la MAC con los dos últimos octetos;
+- **el controlador de la 7265 contra el modelo** (`tests/wifi/iwl_modelo.c`)
+  con el `iwlwifi-7265D-29.ucode` de verdad, el de la memoria: 69 bien, 0
+  fallos;
+- el firmware, de linux-firmware (kernel.org, `intel/iwlwifi/`), con el
+  mismo SHA-256 en el espejo de GitLab y en la copia de la memoria de la
+  red del ASUS de Hispa-Pentium (c52bcaa0…c617e); la licencia, la de
+  `LICENSES/LICENCE.iwlwifi-firmware`.
+
+En la primera pasada salieron tres cosas, arregladas: el Terminal cerraba
+la ventana al acabar PRUEBAWIFI (ahora espera Intro), los fallos del
+catálogo se mezclaban con las descargas grandes, y una reconexión rápida
+(entre dos miradas del estado) no contaba (ahora, la cuenta del servicio).
+La batería entera (`pruebas.sh`) no se ha pasado: lo del núcleo son dos
+ioctl nuevas, a las que solo llega quien las pide.
+
+### Lo que NO está probado
+
+**La Intel 7265 de verdad.** Es justo lo que mide WiFi-1. Lo que puede salir
+ahí: que el firmware no acepte alguna orden con un punto de acceso de
+verdad (MAC_CONTEXT, TIME_EVENT, LQ_CMD...), que no oiga las balizas
+(«(!) el firmware no oye las balizas»), las renovaciones de las claves de
+un router real, el ahorro de energía del punto de acceso (DTIM), o que la
+cola se llene con 100 MB seguidos. Todo eso queda en WIFI.LOG y en el
+apartado 6 del informe. Tampoco: 5 GHz ni WPA3 (no se admiten), ni la
+prueba con el cable enchufado a la vez (se pide quitarlo).
+
+
+## 82. El aviso de las actualizaciones: el vigía de ACTUALIZAR (10/12/2026, rama `h64-aviso-actualizar`)
+
+(Las secciones 75 y 76 las usan otras ramas: `h64-acerca-de`,
+`h64-oficina-retro`, `hispa64-servidor`, `hispa64-camara`, `hispa64-wddm` y
+`h64-ext4`; aquí se salta para no chocar al juntarlas.)
+
+Lo pidió Carlos: en Hispa-64 instalado (un MacBook, por ejemplo), que **cada
+día** se miren **en segundo plano** las actualizaciones y se **aconseje**
+instalarlas. Hasta ahora ACTUALIZAR solo iba si se pedía (Inicio ›
+«Actualizar…», Ajustes › Actualizaciones › «Buscar…» o la orden). Sobre la
+rama `hispa64-0.16.4` (5749c9bf).
+
+### Las decisiones
+
+- **No es un servicio nuevo, es ACTUALIZAR**: `ACTUALIZAR --vigia`
+  (`programas/instalar/vigia.c`, en el mismo programa: la misma clave, el
+  mismo curl con BearSSL, la misma lectura del catálogo, sin copiar nada).
+  No había un servicio de tareas periódicas que aprovechar (ESCUDOD trae sus
+  firmas una vez al día, pero es del Escudo y de SEGURIDAD). Lo arranca
+  VENTANAS, como SEGURIDAD, solo si hay `/sistema` (instalado) y
+  `/ACTUALIZAR`; uno solo aunque VENTANAS vuelva a arrancar (un socket
+  abstracto de candado, «\0hispa-actualizar-vigia»).
+- **Cuándo**: a los 20 s de arrancar y luego cada 10 min mira si toca (si
+  hace 24 h o más de la última vez, o si el reloj ha ido hacia atrás). Así
+  vale lo mismo «una vez al día» que «al arrancar si hace más de un día»,
+  sin perderse nada con la suspensión. Si al arrancar aún no hay red (el
+  Wi-Fi tarda), mira cada minuto durante los primeros 15.
+- **Solo el catálogo**: CATALOGO.TXT y CATALOGO.FIR de donde los baja
+  ACTUALIZAR (`https://actualiza.hispados.es/64/`, o `/sistema/ACTUALIZA.URL`).
+  La firma Ed25519 con la clave de la familia (huella 3ae4b4b9447dc1c4; con
+  `CLAVE_PRUEBA` al compilar, la de las pruebas, como ACTUALIZAR) y la serie:
+  ni más baja que la de `/sistema/ACTUALIZA.SER` (la de ACTUALIZAR) ni que
+  la última que vio el vigía; si es más alta, la apunta también en
+  ACTUALIZA.SER (el suelo contra la vuelta atrás sube antes). Lo compara con
+  lo instalado: la versión de la copia en marcha (`/sistema/boot/A|B/VERSION`)
+  y los paquetes (`/sistema/paquetes/*/INFO.TXT`). Si el sistema nuevo ya
+  está escrito en la otra copia a la espera de reiniciar (grubenv
+  `probar=1`), no se cuenta.
+- **Los privilegios, separados** (como OpenSSH o ntpd): el vigía empieza
+  como uid 0 porque lee el estado de lo instalado (la llamada 600) y apunta
+  en `/sistema` (con cuentas, solo lo escribe uid 0). Lo de la red —curl y
+  TLS, lo que lee lo que manda otro— lo hace un **hijo sin privilegios**:
+  `setgroups(0)`, `setresgid` y `setresuid` a 65534, y comprueba que ya no
+  puede volver a 0; le pasa al padre por una tubería solo los octetos del
+  catálogo y de la firma (con tope: 1 MB y 4 KB; 240 s de plazo o se le
+  para). **La firma la mira el padre antes de leer nada** de lo que dice el
+  catálogo. «sinred»: sin más tarjetas que «lo» en `/proc/net/dev` (así
+  arranca con «sinred», y sin tarjeta), ni lo intenta; con tarjeta pero sin
+  ruta por omisión en `/proc/net/route`, tampoco.
+- **El aviso**: el de siempre (la campana; `comun/avisa.c`), del programa
+  «Actualizaciones», con el icono de la flecha a la bandeja (forma propia),
+  «Hay 1 actualización» o «Hay N actualizaciones», el texto («Hispa-64 0.99.1
+  (ahora tiene la 0.16.4) y 1 paquete (hola 1.1). No se baja ni se instala
+  nada hasta que lo diga.») y dos botones con su palabra: **«Instalar
+  ahora»** y **«Más tarde»**. Nada solo por el color. «Instalar ahora» es
+  lo mismo que «Actualizar…» del menú Inicio: con cuentas, la contraseña de
+  un administrador (ADMIN, en la pantalla de VENTANAS) y ACTUALIZAR en su
+  ventana, que **pregunta antes de bajar el sistema**. Un clic en el aviso
+  (no en un botón) **no instala nada**: abre Ajustes › Actualizaciones
+  (un clic sin querer no puede poner en marcha una descarga). «Más tarde» lo
+  quita; sigue en la lista de hoy.
+- **Lo que cambia en VENTANAS** (`avisos.c`): la orden
+  `/ACTUALIZAR=--ventana` solo vale de un aviso **del sistema** (uid 0, por
+  SO_PASSCRED; de cualquier otro, no se lanza: cualquiera puede mandar un
+  aviso) y no se lanza tal cual, sino como «Actualizar…» del menú Inicio
+  (`avisos_sistema`); `/AJUSTES=actualizaciones`, a la lista de las órdenes
+  de los avisos. Y **`sesion=1`** (campo nuevo de `avisa_dato`): un aviso del
+  sistema que llega con la pantalla de entrada se guarda (hasta 4; el de la
+  misma clave, sustituido) y sale al entrar alguien. Antes, el que llegaba
+  con la pantalla de entrada se perdía al entrar (la lista empieza de cero
+  con cada sesión), y el vigía mira a los 20 s de arrancar, normalmente
+  antes de que se entre.
+- **No repetir**: se apunta **de qué** se avisó (el sistema y los paquetes
+  con su versión: «sistema 0.99.1;hola 1.1»), no solo la serie: un catálogo
+  nuevo que no trae nada nuevo para este equipo no vuelve a avisar; si sale
+  algo más nuevo, sí. Si no hay escritorio para avisar (VENTANAS no está),
+  no se apunta y se intenta en la vuelta siguiente.
+- **Callado** sin red, con el servidor caído o sin contestar (otra vez
+  dentro de una hora); con la firma mala, la serie vieja o algo que no es
+  un catálogo de Hispa-64, no avisa de nada y lo apunta con la razón.
+- **El ajuste**: Ajustes › Actualizaciones › «Mirar cada día si hay
+  actualizaciones» (un interruptor con «Sí»/«No» escrito; encendido por
+  omisión) y «La última vez que se miró» (cuándo y qué vio). Es de todo el
+  equipo, no de cada usuario, así que cambiarlo pasa por ADMIN (`ACTUALIZAR
+  mirar si|no`); el vigía lo lee en cada vuelta.
+
+Lo guardado, en `/sistema` (solo lo escribe uid 0):
+
+| Archivo | Qué |
+|---|---|
+| `ACTUALIZA.CFG` | `mirar=si|no` (sin él: sí) |
+| `ACTUALIZA.AVI` | `mirado=` (segundos desde 1970), `serie=`, `avisado=` (de qué), `avisado_cuando=`, `resultado=` (lo que enseña Ajustes); se escribe en `.nue` y se renombra, con `sync` |
+| `ACTUALIZA.REG` | el registro, una línea con la fecha por cosa (a los 64 KB pasa a `ACTUALIZA.RE1`) |
+
+Lo mismo sale por la salida (el puerto serie) con «ACTUALIZAR: vigía: ...».
+
+**Las órdenes** (además de las de la sección 29):
+
+    ACTUALIZAR --vigia            el vigía (lo arranca VENTANAS)
+    ACTUALIZAR --vigia --una      mirar una vez, ahora (respeta el ajuste)
+    ACTUALIZAR mirar [si|no]      (administrador) encender o apagar el vigía; sin nada, cómo está
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `programas/instalar/vigia.c` (nuevo) | el vigía: cuándo mirar, el hijo sin privilegios, la firma y la serie, lo instalado, el aviso, lo guardado, `ACTUALIZAR mirar` |
+| `programas/instalar/actualizar.h` (nuevo) | lo de ACTUALIZAR que usa el vigía |
+| `programas/instalar/serie.c`, `prueba_serie.c` (nuevos) | la serie vista (la mayor de .SER y .SNU) y su prueba en el anfitrión |
+| `programas/instalar/actualizar.c` | `catalogo_de` (la firma y la lectura, sin red ni ventana), `pon_clave`, `pon_base`; `ultimo_fallo` (la red o el servidor); un 4xx no se reintenta; `--vigia` y `mirar` |
+| `programas/instalar/hazinstalar.sh` | vigia.c y avisa.o en ACTUALIZAR |
+| `programas/ventanas/avisos.c`, `avisos.h` | `sesion=1` (guardado hasta que entre alguien), `/ACTUALIZAR=--ventana` solo del sistema y por `avisos_sistema`, `/AJUSTES=actualizaciones` |
+| `programas/ventanas/ventanas.c` | arranca `ACTUALIZAR --vigia` (instalado); «Instalar ahora» → «Actualizar…» |
+| `oficina/comun/avisa.c`, `avisa.h` | el campo `sesion` |
+| `programas/ajustes/ajustes.c` | «Mirar cada día si hay actualizaciones» y «La última vez que se miró»; y un arreglo de antes: como la capa «so» ignora SIGCHLD, `waitpid` del hijo de ADMIN daba ECHILD y Ajustes se quedaba en «aún está abierto lo de antes» (no volvía a leer nada; tampoco con «Buscar…» o la hora por Internet): ahora, con ECHILD, lo da por acabado y vuelve a leerlo |
+| `programas/ventanas/avisos_prueba.c` | las pruebas nuevas de los avisos (abajo) |
+| `programas/instalar/pruebas_aviso.sh` (nuevo) | la prueba en QEMU (abajo) |
+
+### Cómo se ha probado
+
+En el servidor, por la mañana (antes de las 16:30), con KVM y QEMU sin
+pantalla (`-display none`), sobre los programas de esta rama (hazlos.sh
+incremental, con lo compilado de la 0.16.4) y el núcleo de la 0.16.4 (este
+trabajo no lo toca).
+
+- **En el anfitrión** (`avisos_prueba`, ASan y UBSan, por el socket de
+  verdad): **25 bien, 0 mal** (eran 19): el aviso de las actualizaciones
+  llega; «Instalar ahora» de uid 0 llama a «Actualizar…» del menú Inicio y no
+  lanza la orden tal cual; «Más tarde», nada; el mismo aviso mandado por el
+  uid 65534: «Instalar ahora» no hace nada; con la pantalla de entrada, el
+  de «sesion=1» espera y sale al entrar; uno sin «sesion=1», como antes.
+- **En QEMU** (`programas/instalar/pruebas_aviso.sh PROGRAMAS NÚCLEO
+  [CARPETA]`): ACTUALIZAR con una clave de PRUEBA hecha al empezar (se mira
+  que no lleva la de la familia; la de verdad ni se lee), INSTALAR en un
+  NVMe vacío (la usuaria Ana, que pone su contraseña en la primera entrada),
+  y luego un arranque por día simulado (`-rtc base=`), con el servidor de
+  prueba (`servidor.py`) y catálogos firmados con esa clave y sistemas de
+  mentira:
+
+| # | Qué | Resultado |
+|---|---|---|
+| 1 | sin novedad (el catálogo trae la 0.16.4) | VENTANAS arranca el vigía; el hijo baja como uid/gid 65534; firma buena, serie 100: «al día», sin aviso |
+| 2 | al día siguiente, la 0.99.1 | un aviso, «Hay 1 actualización»; llega con la pantalla de entrada, espera y sale al entrar; «Instalar ahora» pide la contraseña de la administradora y abre ACTUALIZAR, que pregunta («Ahora no»): el servidor solo ve el catálogo |
+| 3 | otro día, el mismo catálogo | «hay 1 (sistema 0.99.1), las mismas de las que se avisó el 11/12/2026 a las 11:00: no se repite» |
+| 3 b | el mismo día, otro arranque | «mirado hace 239 min: la próxima vez, dentro de 21 h» (no baja nada) |
+| 4 | otro día, la 0.99.2 | avisa otra vez (uno); un clic en el aviso abre Ajustes › Actualizaciones; la campana con la lista de hoy; ACTUALIZA.SER sube a 102 |
+| 5 | la firma mala (cambiado después de firmar) | sin aviso; en el registro «MAL: la firma del catálogo no es buena»; la serie no se apunta |
+| 6 | una serie más vieja (50 < 102, firma buena) | sin aviso; «MAL: la serie del catálogo baja (50 < 102)» |
+| 7 | «sinred» (con la red de QEMU puesta), sin tarjeta, el servidor caído | ni lo intenta en los dos primeros (el servidor no recibe nada); el tercero, «no se ha podido mirar (no se llega al servidor): callado»; ningún aviso |
+| 8 a | apagarlo en Ajustes | el interruptor pide la contraseña (ADMIN), `ACTUALIZAR mirar no` deja `mirar=no` y Ajustes enseña «No» |
+| 8 | apagado, otro día | «está apagado»: no mira (el servidor no recibe nada) |
+| 9 | encendido otra vez | mira; la 0.99.2 ya avisada, no se repite; Ajustes con «La última vez que se miró» |
+
+**14 bien, 0 mal** (con las tres de antes: ACTUALIZAR con la clave de prueba, los servidores e INSTALAR), unos 20 minutos. Ningún QEMU ni servidor de prueba queda en marcha (QEMU con `setsid`, parado por su grupo; toda espera, con plazo).
+
+Las capturas (la entrada sin el globo, el aviso, la contraseña de
+«Instalar ahora», ACTUALIZAR preguntando, el aviso de la 0.99.2, Ajustes
+abierto con un clic en el aviso, la campana, apagarlo en Ajustes y Ajustes
+con «No» y con «Sí»), el registro de la prueba y la salida, en
+`/root/FTP/HispaDOS/Estudios/Hispa64-aviso-actualizar/`.
+
+### La revisión de Claude 1 (10/12/2026)
+
+Ningún crítico ni alto; lo que importaba (la firma en el padre, la serie, la
+orden solo de uid 0, las escrituras atómicas), bien. Arreglado en la rama, un
+commit por hallazgo:
+
+| | Lo que vio | El arreglo |
+|---|---|---|
+| B1, B2 | la razón que manda el hijo («E ...») se copiaba con `strcspn` sin mirar el final: con «E\nX», basura al registro; hasta el tope, lectura fuera del bloque; y se podían meter líneas falsas en ACTUALIZA.REG | solo «E red », «E servidor » y «E otro », hasta el salto de línea, 200 octetos como mucho, los caracteres de control como «?» (`razon_limpia`) |
+| B3 | `waitpid` sin plazo: un hijo que cierra la tubería y no acaba colgaba al vigía (con el candado) | `espera_hijo`: WNOHANG, a los 10 s SIGKILL, 5 s más como mucho |
+| B4 | `al_escribir` crecía sin tope y CAT_MAX se miraba al final | el tope en `al_escribir` (el catálogo 1 MB, la firma 4 KB; `ultimo_fallo` 3, sin reintentar); el hijo con RLIMIT_AS (256 MB: Hispa-64 lo acepta y aún no lo aplica) y RLIMIT_NOFILE (64) |
+| B5 | ACTUALIZA.SER con O_TRUNC y sin mirar el resultado (un corte, el suelo a 0) | `escribe_serie`: ACTUALIZA.SNU con fsync, renombrar, sync y leído otra vez; en ACTUALIZAR y en el vigía |
+| B6 | el candado, un socket abstracto: cualquiera podía atarlo antes y dejar el equipo sin vigía | flock de `/casa/.hispa/actualizar-vigia.lck` (con cuentas, solo lo abre uid 0) |
+| inf. | — | el hijo cierra todo menos 0, 1, 2 y la tubería antes de bajar privilegios; comprueba también `getresgid` y que no quedan grupos; un catálogo que no vale (firma, serie) no cuenta como mirado: otra vez dentro de una hora |
+
+Reproducido con un arnés como el suyo (ASan y UBSan, las funciones de
+vigia.c tal cual): con «E\nX», con líneas falsas, llenando hasta el tope, con
+\r y con 5.000 octetos, sin errores y la razón limpia; el hijo que no acaba,
+parado a los 10 s (antes, para siempre). Después, `avisos_prueba` 25 bien y
+`pruebas_aviso.sh` en QEMU **14 bien, 0 mal** (otra vez).
+
+**B5, segunda vuelta** (Claude 1 comprobó los arreglos: B1 a B4, B6 y los
+informativos, bien; B5, a medias). En Hispa-64, **renombrar encima de un
+archivo que ya está no es atómico**: `vfs_renombra` borra primero el destino
+(`fs_borra`, vfs64.cas) y luego renombra (`fs_renombra`; `fat_renombra`, en
+fat64.cas, espera el destino ya borrado). Si se va la luz entre los dos,
+ACTUALIZA.SER no está (queda ACTUALIZA.SNU, entero: se escribe con fsync
+antes) y ACTUALIZAR leía la serie 0: sin el suelo contra la vuelta atrás.
+Ahora (`programas/instalar/serie.c`, nuevo, en ACTUALIZAR y en el vigía):
+
+- al leer la serie, la mayor de ACTUALIZA.SER y ACTUALIZA.SNU (`lee_serie`;
+  un .SNU vacío o cortado al escribirlo no cuenta: .SER sigue entero);
+- al escribirla, nunca menos que lo que ya haya en cualquiera de las dos;
+- el estado del vigía: si falta ACTUALIZA.AVI, el ACTUALIZA.AVI.nue.
+
+Probado en el anfitrión con `prueba_serie.c` (ASan y UBSan; `SIS=` una
+carpeta de prueba): **8 bien, 0 mal**. Incluye «falta .SER y está .SNU»
+(102, no 0), escribir una menor con ese .SNU (se queda 102), el .SNU vacío,
+con basura o menor (sigue .SER) y escribir una mayor (sube y el .SNU se va).
+`avisos_prueba`, 25 bien; `pruebas_aviso.sh` en QEMU, **14 bien, 0 mal**.
+
+**Pendiente, del núcleo**: el renombrar atómico de verdad en vfs64.cas y
+fat64.cas (cambiar la entrada del directorio de una vez, sin borrar antes el
+destino). No se ha tocado: es del núcleo, y lo de arriba ya basta para la
+serie y el estado del vigía.
+
+### Lo que queda
+
+- **Publicar**: la rama no se ha subido ni hay imagen; para que lo vea un
+  equipo de verdad hace falta una versión con ella (la 0.16.5 o la 0.17).
+- **El primer aviso tras actualizar a esta versión**: los equipos con la
+  0.16.4 instalada no tienen el vigía; el primer aviso lo verán cuando
+  instalen a mano la versión que lo traiga.
+- Un recordatorio si se deja pasar mucho tiempo (por ejemplo, otra vez a los
+  7 días con lo mismo) no se ha hecho: lo pedido era no repetir lo mismo.
+
+
+## 83. Grabar CD, DVD y Blu-ray: el lector ATAPI, el servicio GRABAD y «Grabar disco» (11/12/2026, rama `h64-grabar-discos`)
+
+(Sobre `hispa64-camara`, 0bac1d0c: la cabeza que arranca en el Asus. De
+pruebas: sin publicar.) Encargo de Carlos del 11/12: «Hispa-64 tiene que
+aprender a grabar CD, DVD, Blu-ray». Hoy usa el Asus GL553VD con Windows
+solo para grabar los CD de Hispa; la idea es instalar Hispa-64 en ese Asus.
+Su grabadora es una **HL-DT-ST DVDRAM GUE1N** (LG, extraplana; la vio
+Hispa-Pentium con HSPCD en el puerto SATA 2 de la AHCI 8086:A103): graba
+CD-R/RW, DVD±R/RW, DVD+R DL y DVD-RAM; Blu-ray no.
+
+Las etapas: **1** el estudio, **2** que el sistema sepa qué unidad hay, qué
+disco tiene y qué graba, y leer los discos de datos, **3** grabar una
+imagen ISO de una vez, comprobarla y borrar los regrabables, con la ventana
+«Grabar disco» y la orden GRABAR (las tres, hechas aquí); **4** grabar un
+disco de datos de archivos y carpetas y **5** el Blu-ray completo y los
+discos de varias sesiones (planificadas, al final).
+
+### El estudio (etapa 1)
+
+Todo va por **MMC-6** («SCSI Multimedia Commands», T10/1836-D) sobre ATAPI:
+la orden ATA PACKET (A0h) lleva un paquete SCSI de 12 octetos. En AHCI es
+un FIS de orden con A0h, el bit «A» (ATAPI) en la cabecera de la orden, el
+paquete en ACMD (0x40 de la tabla de la orden) y los datos por DMA (el
+rasgo 1 del FIS); si falla, el registro de error da la clave y REQUEST
+SENSE (03h), la clave, el ASC y el ASCQ. Las órdenes que hacen falta:
+
+| Orden | Para qué |
+|---|---|
+| INQUIRY (12h), IDENTIFY PACKET DEVICE (A1h, ATA) | quién es |
+| GET CONFIGURATION (46h) | **qué sabe**: la lista de perfiles (08h CD-ROM, 09h CD-R, 0Ah CD-RW, 10h DVD-ROM, 11h DVD-R, 12h DVD-RAM, 13h/14h DVD-RW, 15h/16h DVD-R DL, 1Ah DVD+RW, 1Bh DVD+R, 2Bh DVD+R DL, 40h BD-ROM, 41h/42h BD-R, 43h BD-RE) y los rasgos: 002Dh (pista a pista, TAO), 002Eh (disco de una vez, SAO; su bit BUF), 002Fh (DVD-R); la cabecera, el perfil del disco de ahora |
+| TEST UNIT READY (00h) | la bandeja: 02/3A/02 abierta, 02/3A/01 sin disco, 02/04/xx «espere», 06/28 disco nuevo |
+| READ DISC INFORMATION (51h) | vacío, abierto o cerrado; borrable; sesiones y pistas |
+| READ TRACK INFORMATION (52h) | la siguiente dirección escribible (NWA) y lo que cabe |
+| READ CAPACITY (25h), READ FORMAT CAPACITIES (23h) | lo que se lee; si un DVD+RW o un BD-RE está formateado y los formatos que admite |
+| MODE SENSE/SELECT (5Ah/55h), página 05h | la forma de escribir: el tipo (1 TAO, 2 SAO/DAO), el modo de pista (4 datos en CD, 5 en DVD), el bloque (8: modo 1, 2048), **BUFE** (la protección contra los cortes), multisesión 00b (el disco queda cerrado) |
+| SEND CUE SHEET (5Dh) | el pliego del CD de una vez: la entrada, la pista 1 (índice 0 en el −150 e índice 1 en el 0, datos de 2048) y la salida |
+| RESERVE TRACK (53h) | el DVD-R de una vez (DAO): lo que va a medir |
+| WRITE(10) (2Ah) / WRITE(12) (AAh) | escribir: 32 sectores (64 KB) cada vez |
+| SYNCHRONIZE CACHE (35h) | que acabe de escribir lo que tiene en su memoria (con Immed, y esperar) |
+| CLOSE TRACK/SESSION (5Bh) | cerrar la pista (001b), la sesión (010b) o el disco (110b, DVD+R y BD-R) |
+| BLANK (A1h) | borrar CD-RW y DVD-RW (01b: lo mínimo, rápido) |
+| FORMAT UNIT (04h) | formatear DVD+RW (26h) y BD-RE (30h, con zona de repuesto) |
+| SET CD SPEED (BBh), SET STREAMING (B6h) | la velocidad (de serie, la que elige la unidad) |
+| START STOP UNIT (1Bh), PREVENT ALLOW (1Eh) | sacar y meter la bandeja; no dejar sacarla mientras graba |
+
+Cómo se graba cada disco, de una vez y cerrándolo: **CD-R/RW**, la página
+05h con SAO y BUFE, el pliego, los 150 sectores del hueco desde el −150 (los
+manda el equipo, ceros) y la imagen desde el 0 (como poco 300 sectores:
+una pista de 4 s), y SYNCHRONIZE CACHE; si la unidad no sabe SAO, pista a
+pista (TAO), con 150 sectores de relleno por la lectura anticipada, y
+cerrar la pista y la sesión. **DVD-R, DVD-RW**: DAO, RESERVE TRACK y
+escribir desde el 0. **DVD+R (DL), BD-R**: escribir seguido desde la NWA,
+cerrar la pista y el disco. **DVD+RW, BD-RE, DVD-RAM**: formatear si hace
+falta y escribir desde el 0. Mientras la unidad dice «espere, que tengo la
+memoria llena» (02/04/08) se vuelve a mandar lo mismo; la protección
+contra los cortes la lleva la unidad (BUFE), y si no la tiene y se corta,
+03/0C/09: se dice («se ha cortado el chorro de datos: el disco no vale»).
+
+De referencia, para entender lo que hacen las unidades de verdad, se ha
+estudiado **libburn/cdrskin** (GPL-2.0 o posterior): el pliego de un CD de
+datos de una pista (entrada con la forma 14h, el índice 0 de la pista 1 con
+la forma 10h en el −150, que manda el equipo; la salida con 14h) es el mismo
+que el nuestro; y «blank=fast» de un DVD+RW formateado es dejarlo sin
+sistema de archivos. Nada de código de fuera: lo nuestro está escrito desde
+la norma.
+
+### Las piezas
+
+| Pieza | Dónde | Qué hace |
+|---|---|---|
+| Los lectores ATAPI | `ahci64.cas` (`apunta_lector`, `manda_l`, `lect_paquete`) | Los puertos con la firma de ATAPI ya no se dejan: su página de tablas, 64 KB seguidos para los datos, IDENTIFY PACKET DEVICE, la orden PACKET por DMA, REQUEST SENSE si falla, su interrupción y, al volver de S3, otra vez en marcha. Hasta dos |
+| El transporte y el permiso | `optico64.cas` (nuevo), las **llamadas 650 a 656** | Darle al servicio los paquetes **solo para los lectores** (nunca a los discos duros); las órdenes que cambian el disco, **solo con el permiso del usuario**; lanzar GRABAD |
+| La lógica | `programas/grabar/mmc.c` | MMC-6: qué sabe la unidad, qué disco hay, grabar, comprobar (SHA-256, `sha256.c`), borrar, la bandeja. C portable: no sabe de dónde salen los paquetes |
+| Leer discos de datos | `programas/grabar/discofs.c` | ISO 9660, sus nombres largos de Joliet y UDF (1.02 a 2.01, mapas de tipo 1), sin fiarse de lo que lee |
+| El servicio | `programas/grabar/grabad.c` → `GRABAD` | El trato con la unidad, un trabajo a la vez en su hilo; sin ser administrador |
+| La pregunta | `programas/ventanas/grabar_v.c` (en `VENTANAS`) | «¿Grabar el disco?» / «¿Borrar el disco?» con lo que va a pasar; «Grabando disco» en la barra |
+| La ventana | `programas/grabar/grabadisco.c` → `GRABADISCO` («Grabar disco», en Inicio › Multimedia) | Tres pasos, la barra, el resultado |
+| La orden | `programas/grabar/grabar.c` → `GRABAR` | Lo mismo en la consola, y LISTA y COPIAR de un disco de datos |
+
+### Lo del núcleo: `optico64.cas` y las llamadas 650 a 656
+
+Como la cámara (sección 75): el núcleo lleva el transporte y lo que no se le
+puede dejar a un programa. Aquí eso es **cambiar el disco**.
+
+| Llamada | Quién | Qué |
+|---|---|---|
+| 650 | GRABAD (lanzado por el núcleo, uid 0; luego deja de serlo) | apuntarse como el servicio |
+| 651 | el servicio | lo que se sabe del lector (el puerto, el modelo de IDENTIFY) |
+| 652 | el servicio | un paquete (64 octetos: el lector, la dirección, el paquete, los datos; salen lo movido y el sentido). Las de leer y preguntar pasan siempre; **las que cambian el disco** (WRITE, SYNCHRONIZE CACHE, CLOSE, RESERVE, SEND CUE SHEET, MODE SELECT, BLANK, FORMAT UNIT, SEND OPC, SEND DISC STRUCTURE), **solo mientras hay una grabación con permiso** (si no, EACCES); las demás (WRITE BUFFER, que cambia el programa de la unidad; las de cada fabricante), **nunca** (EPERM) |
+| 653 | el servicio | pedir el permiso de grabar para un proceso, con el texto de lo que va a pasar (hasta 511 octetos): lo pregunta el escritorio |
+| 654 | el servicio | la grabación ha acabado: ya no pasan |
+| 655 | **solo el escritorio** que ha lanzado el núcleo (o uno del administrador desde la consola, si no hay otro) | quién pide permiso y su texto; contestar; esperar novedades |
+| 656 | cualquiera | cómo está: el servicio, los lectores, si se graba y para quién |
+
+Sin escritorio (la consola), da el permiso el administrador: la orden GRABAR
+ya ha preguntado, y el núcleo lo da si quien lo pide es del administrador;
+si no, no. `grabar=permitida` (solo las pruebas: no vale con el sistema
+instalado, como `camara=permitida`); `singrabar`: nada de esto. Un hilo
+del núcleo («grabadora») lanza GRABAD cuando hay un lector y no hay
+servicio (hasta tres veces seguidas). Cada permiso y cada orden negada lo
+dice el núcleo en la consola (ARRANQUE.TXT).
+
+### El servicio: GRABAD
+
+Se apunta, abre `\0hispa-grabar` y **deja de ser administrador** (65534). Al
+empezar cuenta, aunque no se grabe nada, lo que es la unidad (IDENTIFY,
+INQUIRY, **los perfiles y los rasgos de GET CONFIGURATION**, lo que lee y lo
+que graba, si sabe SAO, TAO y BUF) y el disco; y **prueba la regla del
+núcleo**: manda una orden de cambiar el disco (SYNCHRONIZE CACHE, que de
+todos modos no cambia nada) sin permiso y dice si el núcleo la para («no
+pasa: bien»). Lo que le piden los programas:
+
+- `GO_ESTADO`: la unidad, el disco y el trabajo (fase, hecho, total,
+  resultado, el porqué, el SHA-256 de la imagen y del disco).
+- `GO_GRABAR`: el programa abre la imagen y **pasa su descriptor**
+  (SCM_RIGHTS): el servicio no puede abrir los archivos del usuario. Mira
+  el disco: si no hay, si la bandeja está abierta, si la unidad no lo
+  graba, **si no está vacío** (un sobrescribible con un sistema de
+  archivos tampoco), si no cabe: lo dice y **no pregunta ni toca nada**.
+  Si se puede, pide el permiso con el texto («Se va a grabar «x.iso» (63 MB)
+  en el CD-R vacío que hay en la grabadora. Lo que se grabe ya no se podrá
+  cambiar ni borrar. Tardará unos 3 minutos y luego se comprobará
+  leyéndolo.») y, con el sí, el trabajo: grabar, leer el disco y
+  compararlo octeto a octeto con la imagen (y su SHA-256).
+- `GO_BORRAR` (con su pregunta), `GO_BANDEJA`, `GO_SECTORES` (para leer
+  discos de datos), `GO_COMPRUEBA`.
+
+Con `--serie` (como lo lanza el núcleo) lo cuenta todo: el trabajo, cada 5 s
+cómo va, y cómo acaba.
+
+### La ventana: «Grabar disco» (GRABADISCO)
+
+Para personas mayores: tres pasos numerados, la letra grande, cada botón con
+su tecla, y nada solo por el color (lo apagado va con la letra aclarada y el
+borde de puntos; el resultado, con su marca ✓ o ✗ **y** su frase).
+
+1. **La imagen del disco**: «Elegir la imagen... (E)», el cuadro de abrir de
+   siempre (Imágenes de disco, .ISO). Si no lleva ISO 9660 ni UDF, se
+   avisa.
+2. **El disco de la grabadora**, en llano: «Hay un CD-R vacío: caben 702
+   MB.», «No hay ningún disco en la grabadora.», «El DVD+RW no está vacío
+   (tiene «X»). No se tocará. Si quiere aprovecharlo, pulse «Borrar el
+   disco».»; «Sacar la bandeja (S)» / «Meter la bandeja (S)», y «Borrar el
+   disco (B)» si es un regrabable con algo.
+3. **Grabar el disco (G)**: solo se puede pulsar si hay imagen, el disco está
+   vacío y cabe; al lado, por qué no. Al pulsarlo, **el sistema pregunta**
+   (la pregunta de VENTANAS, encima de todo, con el texto del servicio;
+   «No» de serie). Luego el recuadro con la fase («Grabando el disco...»,
+   «Acabando y cerrando el disco...», «Comprobando: leyendo el disco y
+   comparándolo con la imagen...»), «No saque el disco ni apague el equipo
+   hasta que acabe», la barra con su número y los MB; **la barra no se
+   quita** hasta empezar otra cosa. Al acabar: «Grabado y comprobado:
+   correcto» (con lo que tardó y el principio del SHA-256) o «No se ha
+   grabado bien» y por qué.
+
+`GRABADISCO --imagen RUTA` empieza con esa imagen elegida (para Archivos).
+
+### La orden: GRABAR
+
+`GRABAR` (qué grabadora hay, qué graba y qué disco tiene), `GRABAR IMAGEN
+x.iso` (con `--sin-comprobar`, `--tao`, `--despacio`), `GRABAR BORRAR`,
+`GRABAR COMPROBAR x.iso`, `GRABAR SACAR` / `METER`, `GRABAR LISTA
+[/carpeta]` y `GRABAR COPIAR /ruta destino` (los discos de datos: ISO
+9660, Joliet y UDF, por el servicio). Antes de grabar o borrar dice lo que
+va a pasar y pide que se escriba SI; la barra, de texto; la última línea
+dice cómo ha acabado («GRABAR: GRABADO Y COMPROBADO: CORRECTO»).
+
+### Cómo se ha probado
+
+QEMU no graba: su `ide-cd` (y `scsi-cd`) es de solo leer. Por eso hay una
+**grabadora de mentira** (`programas/grabar/mmc_modelo.c`, como
+`iwl_modelo.c` o MCAMARA): contesta las órdenes MMC como una de verdad
+(la GUE1N del Asus: sus perfiles, SAO, TAO y BUF; o una de Blu-ray, un
+lector de DVD, una sin SAO, una sin BUF), guarda lo grabado y **es
+estricta**: escribir donde no toca (fuera de la NWA, sin la página 05h, sin
+el pliego, sin reservar la pista), cerrar un SAO que no ha llegado a su
+salida, borrar un CD-R... da el error que daría una unidad. Y con fallos a
+propósito: el corte del chorro de datos (con BUFE la unidad lo salva; sin,
+03/0C/09), «espere» (02/04/08), un sector defectuoso, un sector leído
+distinto, el disco cambiado a mitad, la bandeja abierta, y una unidad
+**hostil** (contesta a voleo).
+
+`castel/nucleo64/pruebas_grabar64.sh` (en la batería: `pruebas.sh`): **99 bien, 0 mal**, 53 en Linux y 46 en QEMU. Se pasó en el VPS (QEMU 8.2 con KVM, con `nice`): el PC de Albinyana no contestaba esa mañana. Los pantallazos de la ventana (claro y oscuro), en `Pruebas/Pendientes/Capturas/Grabar-64/`. La memoria del Asus, arrancada en QEMU por UEFI (OVMF, como memoria USB) con un lector: el escritorio en marcha y GRABAD contando la unidad y el disco en el registro.
+
+| Dónde | Qué |
+|---|---|
+| Linux, ASan y UBSan: MGRABAR | **180 comprobaciones**: la unidad (lo que graba), la bandeja; grabar y comprobar en CD-R (SAO; sin redondear; pequeña; TAO), CD-RW, DVD-R, DVD-RW, DVD+R, DVD+R DL, DVD+RW sin formatear, BD-R y BD-RE: **lo grabado es la imagen octeto a octeto** y su SHA-256; lo que no se toca (un CD-R grabado, un DVD+RW con datos, la bandeja abierta, sin disco, un DVD-ROM, un BD-R en una de DVD, un CD-R en un lector): **0 órdenes de escribir**; los fallos; borrar los cuatro regrabables y grabarlos después; 3.000 vueltas con la unidad hostil; ISO 9660, Joliet y UDF (con imágenes de genisoimage) y 2.000 discos de basura |
+| Linux: el servicio y la orden | GRABAD de verdad con el núcleo de mentira (`grabar_anfitrion.c`, con la misma regla de la 652) y GRABAR: INFO; grabar en CD-R, DVD-R, DVD+R, DVD+RW, BD-R y en TAO, con lo grabado igual a la imagen y **una pregunta**; lo que no se toca **sin preguntar**; el usuario dice que no / nadie contesta: **nada escrito**; el texto de la pregunta; los fallos; borrar; LISTA y COPIAR de discos ISO 9660, Joliet y UDF; COMPROBAR; la bandeja |
+| Linux: la ventana | GRABADISCO con la ventana de mentira de la oficina y su guion, en claro y en oscuro: grabar y comprobar («correcto»), con un disco grabado «Grabar» no hace nada, sin disco, sin permiso, borrar. Los pantallazos, en `Pruebas/Pendientes/Capturas/Grabar-64/` |
+| QEMU (el lector de QEMU, `ide-cd` en la AHCI del q35), con 4 y con 1 procesador | Lo que va dentro, compilado con musl sin avisos; el núcleo ve el lector («QEMU DVD-ROM»); GRABAD arranca, deja de ser administrador, cuenta GET CONFIGURATION y el disco; **la regla del núcleo** (sin permiso no pasa; otro programa ni manda paquetes ni se hace el servicio); INFO; LISTA de un disco con Joliet (la ñ); COPIAR 1 MB; **COMPROBAR: el disco entero leído por DMA es igual que la imagen, con el mismo SHA-256 que en el anfitrión**; IMAGEN en un disco que no se graba: lo dice y no lo toca; BORRAR: no es regrabable; SACAR y METER; MGRABAR dentro de Hispa-64 (180 bien); el arranque entero en orden; sin disco; sin lector (`-nodefaults`), sin GRABAD |
+
+### La prueba en el Asus: Grabar-1
+
+`Pruebas/Pendientes/ASUS-GL553V/Grabar-1/`: la memoria USB (como Camara-3),
+con `PRUEBA.ISO` (una imagen de unos 60 MB con un LEEME, en la unidad
+PRUEBAS) y el LEEME en llano. **Lo primero no gasta discos**: al arrancar,
+GRABAD apunta en ARRANQUE.TXT qué es la unidad y qué sabe grabar (GET
+CONFIGURATION), y Carlos abre «Grabar disco» con el CD de música puesto (el
+de la prueba CD-musica) y luego sin disco. Solo después, con un CD-R virgen
+(y, si tiene, un DVD-R), grabar PRUEBA.ISO, mirar «Grabado y comprobado:
+correcto» y leer el CD en Windows. El teclado español, en el Bloc de notas.
+
+### Lo que no está (y las etapas 4 y 5)
+
+- **Los discos de datos en Archivos.** Se leen por la orden GRABAR (LISTA y
+  COPIAR); que salgan como una unidad más en Archivos pide un sistema de
+  archivos de solo leer en el núcleo (ISO 9660/Joliet/UDF sobre los
+  sectores de 2048 del lector, con el cambio de disco) o un puente del VFS
+  al servicio: va con la etapa 4. UDF 2.50 (los BD con «metadatos») aún
+  no: esos discos se leen por su ISO 9660 si lo llevan.
+- **El CD de música** (READ CD, la extracción digital) tampoco, aunque el
+  transporte ya está.
+- **Cancelar a mitad** de una grabación no se deja (el disco no valdría);
+  sí cerrar la ventana: el disco se graba hasta el final.
+- **Ninguna grabación de verdad aún**: todo lo de arriba es con la
+  grabadora de mentira y el lector de QEMU. Lo que más puede dar guerra en
+  la GUE1N: el pliego del SAO (si la unidad lo rechaza, `GRABAR IMAGEN
+  --tao` graba pista a pista), los tiempos de la calibración del láser (la
+  primera escritura puede tardar segundos: el plazo es de 60 s), y las
+  esperas largas de cerrar (hasta 40 minutos un DVD+R DL).
+
+**Etapa 4 (planificada): grabar un disco de datos de archivos y carpetas.**
+1. Hacer la imagen por dentro, sin archivo intermedio: un generador de ISO
+   9660 (nivel 3, para archivos de más de 4 GB en trozos) con **Joliet**
+   (nombres de hasta 103 letras, con ñ y tildes) y **Rock Ridge** (permisos
+   y enlaces para Linux), y **UDF 1.02** puente (el mismo árbol, los mismos
+   datos: lo leen Windows, macOS y los reproductores) para DVD y BD; el
+   árbol de carpetas en memoria, los sectores de las carpetas y de cada
+   archivo calculados antes, y luego se va escribiendo «al vuelo» por el
+   mismo `mmc_graba` (su lector de la imagen pasa a ser el generador).
+   Pruebas: genisoimage/xorriso y discofs.c leen lo hecho; `isoinfo -d`.
+2. La ventana: «Grabar archivos» (arrastrar desde Archivos o elegir), con
+   lo que ocupa contra lo que cabe, el nombre del disco, y la misma
+   pregunta y la misma barra; la orden `GRABAR DATOS carpeta`.
+3. Los discos en Archivos: el sistema de archivos de solo leer del núcleo
+   (con discofs.c pasado a Castel o el puente del VFS al servicio), con el
+   aviso de «disco nuevo» (GET EVENT STATUS NOTIFICATION) y expulsar desde
+   Archivos.
+
+**Etapa 5 (planificada): el Blu-ray completo y los discos de varias sesiones.**
+1. Blu-ray: BD-R con formato (zona de repuesto, «defect management»: FORMAT
+   UNIT 00h/32h con su lista) o sin él (lo de hoy), el modo POW de BD-R
+   (pseudo-sobrescritura), BD-R DL/TL/QL (BDXL: 50, 100 y 128 GB), UDF 2.50
+   con el archivo de metadatos (lo que lleva cualquier BD de datos), y la
+   velocidad (SET STREAMING con las de GET PERFORMANCE).
+2. Varias sesiones: añadir a un disco abierto (CD-R/RW TAO con multisesión
+   01b; DVD+R/BD-R con CLOSE SESSION 010b sin cerrar el disco; DVD-R en
+   incremental, tipo 0 con el tamaño de enlace), el ISO 9660 de la nueva
+   sesión que enlaza con el de la anterior (las carpetas viejas copiadas y
+   las nuevas añadidas), y la lectura de la última sesión (READ TOC, forma 1).
+3. La ventana: «Añadir al disco» (si el disco está abierto) y «Cerrar el
+   disco»; en un DVD+RW/BD-RE, hacer crecer el ISO en el sitio (como
+   growisofs).
+Para la 5 hace falta una grabadora de Blu-ray en el taller (la del Asus no
+lo es).

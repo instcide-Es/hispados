@@ -1,0 +1,35 @@
+ML-DSA-65: los vectores de prueba
+=================================
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior
+(kat.c y este texto; los vectores son de NIST, dominio público).
+
+acvp.txt.gz: los vectores oficiales de NIST para FIPS 204, del programa de
+validación de algoritmos (ACVP), los de ML-DSA-65 que encajan con
+mldsa65.h, TODOS (160):
+
+  - keyGen: los 25 (de la semilla ξ, la pública y la secreta);
+  - sigGen: los 90 de ML-DSA puro (no los de HashML-DSA, «preHash»): 30
+    con la interfaz de fuera (con su contexto), 30 con la de dentro (M' tal
+    cual) y 30 con μ ya hecho; de cada 30, 15 deterministas y 15 «hedged»
+    (con su rnd);
+  - sigVer: los 45 de ML-DSA puro (de cada interfaz, 3 buenas y 12 malas:
+    el mensaje cambiado, la firma cambiada en c̃, en z o en las pistas).
+
+Sacados de https://github.com/usnistgov/ACVP-Server, carpetas
+gen-val/json-files/ML-DSA-{keyGen,sigGen,sigVer}-FIPS204/internalProjection.json
+(el 06/12/2026; último cambio de esas carpetas: c719d09b, 01/12/2026). Las
+SHA-256 de los tres JSON que se bajaron:
+  keyGen  d4f2771fcb883f8cb77503b6e10416b0e2d4f7c20f5cd4998fa387a3b8ac9c8c
+  sigGen  ba88872cab864233a00a440bd8702fc6592ab28c46f556d608c82e36a6b0d3b6
+  sigVer  4854f7925098fab1a5d934ad9d18c7173588257fded326749977630d5fe9173a
+
+El formato de cada línea, en kat.c. Para pasarlos (en el anfitrión):
+
+  gcc -std=gnu11 -O2 -Wall -Wextra -I castel/nucleo32/ssh -o /tmp/kat \
+      castel/nucleo32/ssh/pruebas/mldsa65/kat.c castel/nucleo32/ssh/mldsa65.c
+  gzip -dc castel/nucleo32/ssh/pruebas/mldsa65/acvp.txt.gz | /tmp/kat
+
+Última línea: «172 de 172 bien» (los 160 de NIST y 12 propios: SHAKE de
+nada, la autoprueba, la «hedged», la determinista, el contexto, los bits
+cambiados). Lo hace también pruebas_servidor.sh (la parte «firma»).

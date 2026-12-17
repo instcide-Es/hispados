@@ -1,0 +1,34 @@
+ML-KEM-768: los vectores de prueba
+==================================
+
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior
+(kat.c y este texto; los vectores son de NIST, dominio público).
+
+acvp.txt.gz: los vectores oficiales de NIST para FIPS 203, del programa de
+validación de algoritmos (ACVP), los de ML-KEM-768, TODOS (80):
+
+  - keyGen: los 25 (de d y z, la clave de encapsular y la de desencapsular);
+  - encapsular: los 25 (de ek y m, el texto cifrado y la clave);
+  - desencapsular: los 10 (5 buenos y 5 con el texto cifrado cambiado: la
+    clave que sale es la del «rechazo implícito»);
+  - comprobar ek: los 10 (5 buenas y 5 con coeficientes >= q: 7.2);
+  - comprobar dk: los 10 (5 buenas y 5 con el H(ek) de dentro cambiado: 7.3).
+
+Sacados de https://github.com/usnistgov/ACVP-Server, carpetas
+gen-val/json-files/ML-KEM-{keyGen,encapDecap}-FIPS203/internalProjection.json
+(el 07/12/2026; último cambio de esas carpetas: c719d09b, 01/12/2026). Las
+SHA-256 de los dos JSON que se bajaron:
+  keyGen      1708c2d54d17a53577cd56694c002ef7a6687baaf05d567a077fee770a56d713
+  encapDecap  42d4cf0816c9998fd43259ffd28773944be096a94dff2140346fa3f6de75f055
+y la del texto descomprimido (acvp.txt):
+  86fa7564bde13f9e3f21ad2adf59861c2bb4a0a03cffe4cd34278b7860252f56
+
+El formato de cada línea, en kat.c. Para pasarlos (en el anfitrión):
+
+  gcc -std=gnu11 -O2 -Wall -Wextra -I castel/nucleo32/ssh -o kat \
+      castel/nucleo32/ssh/pruebas/mlkem768/kat.c castel/nucleo32/ssh/mlkem768.c
+  gzip -dc castel/nucleo32/ssh/pruebas/mlkem768/acvp.txt.gz | ./kat
+
+Última línea: «81 de 81 bien» (los 80 de NIST y la prueba propia,
+mlkem_prueba). Lo hace también pruebas_servidor.sh (la parte «firma», con
+los de ML-DSA-65).

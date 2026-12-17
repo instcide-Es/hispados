@@ -84,6 +84,7 @@ módulo Sistema
     ; con write o writev (musl manda una línea en dos trozos: lo que tenía y lo
     ; nuevo) sale entero, sin que se meta en medio lo de otro programa
     público variable consola_m: Mutex          ; ([estable] también Estado64: sus líneas enteras)
+    público variable texto_estado_f: nat64      ; [Hispa-Servidor, fase 4] Estado64.texto_estado (lo pone Estado64.prepara_proc): /proc/hispa/estado
     público variable traza_rutas: bool          ; [etapa 10 g] «traza=rutas»
     público variable traza_prog: arreglo [32] de byte   ; [etapa 10 h] «trazaprog=NOMBRE» (vacío: ninguno)
 
@@ -173,7 +174,10 @@ módulo Sistema
     ; [etapa 10 d] prctl: PR_SET_NAME y PR_GET_NAME (el nombre del hilo, 16
     ; octetos con el 0: pthread_setname_np y getname), PR_SET_PDEATHSIG y
     ; PR_GET_PDEATHSIG (se acepta; 0), PR_GET_DUMPABLE (1) y PR_SET_DUMPABLE,
-    ; PR_SET_NO_NEW_PRIVS (se acepta); lo demás, EINVAL
+    ; (auditoría 07/12/2026) PR_SET_NO_NEW_PRIVS de verdad: se guarda en el
+    ; proceso (sin vuelta atrás; se hereda al bifurcar y al ejecutar) y con
+    ; él execve no eleva (ADMIN y USUARIOS, Procesos.ejecuta);
+    ; PR_GET_NO_NEW_PRIVS lo dice; lo demás, EINVAL
     función prctl_(p: puntero a Proceso, h: puntero a Hilo, op: nat64, a2: nat64): ent64
         variable t: arreglo [16] de byte
         variable i: nat32
@@ -200,9 +204,16 @@ módulo Sistema
                 si op > 0xFFFF entonces devolver EINVAL fin
                 si no copia_a(p, a2, nat64(dirección(h.comm[0])), 16) entonces devolver EFAULT fin
                 devolver 0
-            caso 1, 4, 38:
+            caso 1, 4:
                 si op > 0xFFFF entonces devolver EINVAL fin
                 devolver 0
+            caso 38:                                ; PR_SET_NO_NEW_PRIVS (solo con 1, como Linux)
+                si op > 0xFFFF o a2 <> 1 entonces devolver EINVAL fin
+                p.sin_privs := 1
+                devolver 0
+            caso 39:                                ; PR_GET_NO_NEW_PRIVS
+                si op > 0xFFFF entonces devolver EINVAL fin
+                devolver ent64(p.sin_privs)
             caso 2:
                 cero := 0
                 si no copia_a(p, a2, nat64(dirección(cero)), 4) entonces devolver EFAULT fin
@@ -583,6 +594,14 @@ módulo Sistema
         devolver ent64(fd)
     fin
 
+    ; [Hispa-Servidor, fase 4] llama a una función sin argumentos que devuelve un nat64 (Estado64.texto_estado: Sistema no puede importar Estado64)
+    función llama_texto(f: nat64): nat64
+        ensamblador
+            mov rax, {f}
+            call rax
+        fin
+    fin
+
     función abre(p: puntero a Proceso, dirfd: ent64, ruta: nat64, marcas_: nat64): ent64
         variable t, base: puntero a byte
         variable err: ent64
@@ -609,7 +628,9 @@ módulo Sistema
             ; (0.15.3) /dev/tty, también al que ya tiene la consola abierta (el
             ; que entra con ENTRAR en la consola: getpass de musl, PASSWD, MAS):
             ; no lee nada que no leyera ya por su descriptor
-            si us_n > 0 y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) y no (mismo(t, "/dev/tty") y tiene_consola(p)) entonces
+            ; ((auditoría 07/12/2026) a un uid de servicio, también sin cuentas
+            ; todavía: el hijo de la red de SSHD leía la primera contraseña)
+            si (us_n > 0 o es_uid_servicio(p.euid)) y p.euid <> 0 y no (mismo(t, "/dev/stdin") o mismo(t, "/dev/stdout") o mismo(t, "/dev/stderr")) y no (mismo(t, "/dev/tty") y tiene_consola(p)) entonces
                 libera(t)
                 devolver EACCES
             fin
@@ -624,13 +645,14 @@ módulo Sistema
         dc := es_disp(t)
         ; [etapa 13] con cuentas, la pantalla y el teclado (todo lo que se
         ; teclea: también las contraseñas) solo los abre uid 0 (VENTANAS): F1
-        si (dc = F_SUCESOS o dc = F_FB) y us_n > 0 y p.euid <> 0 entonces
+        ; ((auditoría 07/12/2026) a un uid de servicio, también sin cuentas)
+        si (dc = F_SUCESOS o dc = F_FB) y (us_n > 0 o es_uid_servicio(p.euid)) y p.euid <> 0 entonces
             libera(t)
             devolver EACCES
         fin
         ; [0.13.2, F18 de la revisión] y /dev/energia, de escribir (apagar,
         ; suspender, el brillo): solo uid 0 (VENTANAS); leer, todos
-        si dc = F_ENERGIA y us_n > 0 y p.euid <> 0 y marcas_ yb O_ACCESO <> 0 entonces
+        si dc = F_ENERGIA y (us_n > 0 o es_uid_servicio(p.euid)) y p.euid <> 0 y marcas_ yb O_ACCESO <> 0 entonces
             libera(t)
             devolver EACCES
         fin
@@ -649,6 +671,25 @@ módulo Sistema
             si marcas_ yb O_CLOEXEC <> 0 entonces p.fd_cloexec[nat32(fd)] := 1 sino p.fd_cloexec[nat32(fd)] := 0 fin
             si marcas_ yb O_NONBLOCK <> 0 entonces p.fd_nobloq[nat32(fd)] := 1 sino p.fd_nobloq[nat32(fd)] := 0 fin
             llena_fd(p, fd, dc, dob)
+            devolver ent64(fd)
+        fin
+        ; [Hispa-Servidor, fase 4] /proc/hispa/estado: lo de la línea ESTADO
+        ; (Estado64.texto_estado), solo para uid 0 (lo lee el aguante de 30 días
+        ; por SSH, con ADMIN, en un equipo sin puerto serie)
+        si mismo(t, "/proc/hispa/estado") entonces
+            libera(t)
+            si p.euid <> 0 entonces devolver EACCES fin
+            si texto_estado_f = 0 entonces devolver ENOENT fin
+            fd := fd_libre(p, 0)
+            si fd < 0 entonces devolver EMFILE fin
+            dob := llama_texto(texto_estado_f)
+            si dob = 0 entonces
+                devuelve_fd(p, fd)
+                devolver ENOMEM
+            fin
+            si marcas_ yb O_CLOEXEC <> 0 entonces p.fd_cloexec[nat32(fd)] := 1 sino p.fd_cloexec[nat32(fd)] := 0 fin
+            p.fd_nobloq[nat32(fd)] := 0
+            llena_fd(p, fd, F_TEXTO, dob)
             devolver ent64(fd)
         fin
         ; [etapa 10 g] /proc/self/status (y /proc/PID/status con el suyo): lo
@@ -843,6 +884,13 @@ módulo Sistema
         si orden = 1033 o orden = 1034 entonces                                          ; [etapa 10 d] F_ADD_SEALS y F_GET_SEALS
             si clase_fd(p, nat64(fd)) <> F_SHM entonces devolver EINVAL fin
             devolver sellos_shm(obj_fd(p, nat64(fd)), orden, arg)
+        fin
+        ; [servidor, pila web] F_SETOWN y F_GETOWN (de quién son las SIGIO):
+        ; de un socket, se aceptan (SIGIO no se manda; nginx los pone en el
+        ; canal con sus trabajadores junto con FIOASYNC); el dueño, 0
+        si orden = 8 o orden = 9 entonces
+            si clase_fd(p, nat64(fd)) <> F_SOCKET y clase_fd(p, nat64(fd)) <> F_UNIX entonces devolver EINVAL fin
+            devolver 0
         fin
         si orden = 3 entonces                                                            ; F_GETFL
             si clase_fd(p, nat64(fd)) = F_CONSOLA entonces devolver 2 fin
@@ -1485,6 +1533,7 @@ módulo Sistema
         dob := 0
         si largo = 0 o prot yb (nob nat64(7)) <> 0 entonces devolver EINVAL fin
         si marcas_ yb 3 = 0 entonces devolver EINVAL fin
+        si no cabe_as(p, arriba(largo)) entonces devolver ENOMEM fin         ; [servidor] RLIMIT_AS
         compartida := marcas_ yb 3 <> 2                 ; MAP_SHARED (y MAP_SHARED_VALIDATE)
         anónima := marcas_ yb 0x20 <> 0
         ab := nulo
@@ -1812,7 +1861,7 @@ módulo Sistema
             si ln = lv o quita_de(p, viejo + ln, viejo + lv) entonces r := ent64(viejo) fin
         sino si viejo + lv = p.reg_fin[k] y p.reg_ext[k] = 0 y p.reg_clase[k] = R_MMAP y viejo + ln > viejo y viejo + ln <= TOPE - PILA_PROG entonces
             ; crecer en su sitio, si lo de después está libre (las páginas, a cero al tocarlas)
-            si hueco(p, ln - lv, viejo + lv, viejo + ln) = viejo + lv entonces
+            si cabe_as(p, ln - lv) y hueco(p, ln - lv, viejo + lv, viejo + ln) = viejo + lv entonces       ; ([servidor] RLIMIT_AS)
                 p.reg_fin[k] := viejo + ln
                 r := ent64(viejo)
             fin
@@ -1865,6 +1914,7 @@ módulo Sistema
         viejo_fin := arriba(p.brk)
         nuevo_fin := arriba(nuevo)
         si nuevo_fin > viejo_fin entonces
+            si no cabe_as(p, nuevo_fin - viejo_fin) entonces devolver ent64(p.brk) fin           ; [servidor] RLIMIT_AS
             si hueco(p, nuevo_fin - viejo_fin, viejo_fin, nuevo_fin) <> viejo_fin entonces devolver ent64(p.brk) fin
             ; (se alarga la región del montón, si la hay; si no, una nueva)
             hecho := falso
@@ -1974,12 +2024,25 @@ módulo Sistema
             i := i + 1
         fin
         pon_texto(dirección(t[0]), 0, "Hispa-64")
-        pon_texto(dirección(t[0]), 65, "hispa64")
+        pon_texto(dirección(t[0]), 65, nombre_equipo())      ; [Hispa-Servidor, fase 3] el del equipo (era «hispa64»)
         pon_texto(dirección(t[0]), 130, "0.16.4")
         pon_texto(dirección(t[0]), 195, "etapa 13 (Wi-Fi, usuarios y Secure Boot)")
         pon_texto(dirección(t[0]), 260, "x86_64")
         pon_texto(dirección(t[0]), 325, "(none)")
         si no copia_a(p, v, nat64(dirección(t[0])), 390) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
+    ; [Hispa-Servidor, fase 3] sethostname (170): el nombre del equipo, solo
+    ; uid 0 (la primera entrada guiada, al guardarlo en
+    ; /casa/.hispa/equipo.txt, de donde lo toma Casa64 al arrancar)
+    función pon_equipo_(p: puntero a Proceso, v: nat64, n: nat64): ent64
+        variable t: arreglo [64] de byte
+        si p.euid <> 0 entonces devolver EPERM fin
+        si n = 0 o n > 63 entonces devolver EINVAL fin
+        si no copia_de(p, nat64(dirección(t[0])), v, n) entonces devolver EFAULT fin
+        si no pon_nombre_equipo(dirección(t[0]), nat32(n)) entonces devolver EINVAL fin
+        escribir("Equipo: se llama «", nombre_equipo(), "» (sethostname, del proceso ", p.id, ")\n")
         devolver 0
     fin
 
@@ -2367,6 +2430,49 @@ módulo Sistema
         devolver ERESTARTNOHAND
     fin
 
+    ; [servidor, MariaDB] rt_sigtimedwait (sigwait, sigwaitinfo y
+    ; sigtimedwait de musl: el hilo de las señales de MariaDB espera así
+    ; SIGTERM y SIGHUP): espera una de «conj» (que el hilo tiene bloqueadas)
+    ; hasta el plazo (sin plazo si no se da), y la saca sin entregarla: su
+    ; número, y su siginfo en v_info. EAGAIN si se acaba el plazo; EINTR si le
+    ; despierta otra señal (que se entrega al volver)
+    función sigtimedwait_(p: puntero a Proceso, v_conj: nat64, v_info: nat64, v_plazo: nat64, tam: nat64): ent64
+        variable h: puntero a Hilo
+        variable conj, info, viejo, lím, s: nat64
+        variable t: arreglo [16] de nat64
+        variable r: ent64
+        variable i: nat32
+        si tam <> 8 entonces devolver EINVAL fin
+        si no copia_de(p, nat64(dirección(conj)), v_conj, 8) entonces devolver EFAULT fin
+        conj := conj yb (nob nat64(NO_BLOQUEABLES))
+        lím := límite_de(p, v_plazo, 1, r)
+        si r <> 0 entonces devolver r fin
+        h := actual()
+        s := saca_de(p, h, conj, info)
+        si s = 0 entonces
+            viejo := abre_para_esperar(p, h, conj)
+            duerme_hasta(p, lím)
+            cierra_tras_esperar(p, h, viejo)
+            s := saca_de(p, h, conj, info)
+        fin
+        si s = 0 entonces
+            si lím <> nob nat64(0) y ahora_ns() >= lím entonces devolver EAGAIN fin
+            devolver EINTR
+        fin
+        si v_info <> 0 entonces
+            i := 0
+            mientras i < 16 hacer
+                t[i] := 0
+                i := i + 1
+            fin
+            t[0] := s                                    ; si_signo (si_errno: 0)
+            t[1] := info yb 0xFFFFFFFF                   ; si_code
+            t[2] := info >> 32                           ; si_pid (si_uid: 0)
+            si no copia_a(p, v_info, nat64(dirección(t[0])), 128) entonces devolver EFAULT fin
+        fin
+        devolver ent64(s)
+    fin
+
     ; [0.14.1] ppoll, pselect6 y epoll_pwait: la máscara de señales que vale
     ; mientras dura la llamada (v: dónde está, 0 si no se da; tam: su tamaño,
     ; 8). Como rt_sigsuspend: la de antes se guarda (s_guardada) y vuelve
@@ -2577,6 +2683,47 @@ módulo Sistema
         devolver 0
     fin
 
+    ; [servidor] adjtimex (159) y clock_adjtime (305, de CLOCK_REALTIME), lo
+    ; que usan adjtime de musl y HORAD: ADJ_OFFSET_SINGLESHOT (0x8001: corregir
+    ; «offset» µs poco a poco; solo uid 0; da lo que quedaba de la anterior),
+    ; ADJ_OFFSET_SS_READ (0xA001) y 0 (solo mirar: lo que queda). Lo demás del
+    ; PLL de NTP, no (EINVAL; a uid 0) o EPERM. Da TIME_OK (0).
+    función ajusta_hora(p: puntero a Proceso, reloj_: nat64, v: nat64): ent64
+        variable tx: arreglo [26] de nat64     ; struct timex (208 octetos)
+        variable modos: nat64
+        variable off, antes: ent64
+        variable i: nat32
+        si reloj_ <> 0 entonces devolver EINVAL fin
+        si v = 0 entonces devolver EFAULT fin
+        si no copia_de(p, nat64(dirección(tx[0])), v, 208) entonces devolver EFAULT fin
+        modos := tx[0] yb 0xFFFFFFFF
+        si modos = 0x8001 entonces
+            si p.euid <> 0 entonces devolver EPERM fin
+            off := ent64(tx[1])
+            ; (como mucho ±1000 s, lo que deja adjtime de musl)
+            si off > 1000000000 o off < 0 - 1000000000 entonces devolver EINVAL fin
+            antes := pon_desliz(off * 1000)
+        sino si modos = 0xA001 o modos = 0 entonces
+            antes := lee_desliz()
+        sino
+            si p.euid <> 0 entonces devolver EPERM fin
+            devolver EINVAL
+        fin
+        i := 1
+        mientras i < 26 hacer
+            tx[i] := 0
+            i := i + 1
+        fin
+        tx[1] := nat64(antes div 1000)          ; offset (µs)
+        tx[5] := 0                              ; status
+        tx[7] := 1                              ; precision (µs)
+        tx[9] := real_s()                       ; time.tv_sec
+        tx[10] := (real_ns() mod 1000000000) div 1000
+        tx[11] := 10000                         ; tick (µs)
+        si no copia_a(p, v, nat64(dirección(tx[0])), 208) entonces devolver EFAULT fin
+        devolver 0
+    fin
+
     ; [etapa 7] getrandom: RDRAND (o RDSEED), o lo del TSC si no hay
     función azar_(p: puntero a Proceso, v: nat64, n: nat64): ent64
         variable t: arreglo [512] de byte
@@ -2634,8 +2781,9 @@ módulo Sistema
 
     ; [etapa 7] prlimit64, getrlimit: los límites (los de siempre); [etapa
     ; 10 g] y setrlimit; de verdad, RLIMIT_NOFILE (el del proceso: fd_lím, y
-    ; lo más, fd_lím_máx, hasta 65.536: más, EPERM; lo de ahora más que lo
-    ; más, EINVAL; se hereda al bifurcar); los demás se aceptan sin más
+    ; lo más, fd_lím_máx, hasta 65.536: más, EPERM, y subirlo sin ser uid 0,
+    ; también EPERM; lo de ahora más que lo más, EINVAL; se hereda al
+    ; bifurcar); los demás se aceptan sin más
     función límite_rec(p: puntero a Proceso, pid: nat64, rec: nat64, v_nuevo: nat64, v_viejo: nat64): ent64
         variable l, n: arreglo [2] de nat64
         variable b: nat64
@@ -2654,8 +2802,32 @@ módulo Sistema
             l[1] := p.fd_lím_máx
         fin
         si rec = 4 entonces l[0] := 0 fin                                ; RLIMIT_CORE
+        si rec = 9 entonces                                              ; [servidor] RLIMIT_AS
+            l[0] := p.lím_as
+            l[1] := p.lím_as_máx
+        fin
+        si rec = 6 entonces                                              ; [servidor] RLIMIT_NPROC
+            l[0] := p.lím_nproc
+            l[1] := p.lím_nproc_máx
+        fin
+        si v_nuevo <> 0 y (rec = 9 o rec = 6) entonces
+            ; (subir lo más, solo uid 0, como sin CAP_SYS_RESOURCE en Linux)
+            si p.euid <> 0 y n[1] > l[1] entonces
+                suelta(dirección(p.fd_cerrojo), b)
+                devolver -1                                              ; EPERM
+            fin
+            si rec = 9 entonces
+                p.lím_as := n[0]
+                p.lím_as_máx := n[1]
+            sino
+                p.lím_nproc := n[0]
+                p.lím_nproc_máx := n[1]
+            fin
+        fin
         si v_nuevo <> 0 y rec = 7 entonces
-            si n[1] > FD_MÁX entonces
+            ; ((auditoría 07/12/2026) y, como con AS y NPROC, subir lo más
+            ; solo uid 0: si no, «limite_archivos=» de un servicio no servía)
+            si n[1] > FD_MÁX o (p.euid <> 0 y n[1] > l[1]) entonces
                 suelta(dirección(p.fd_cerrojo), b)
                 devolver -1                                              ; EPERM
             fin
@@ -2667,6 +2839,28 @@ módulo Sistema
             si no copia_a(p, v_viejo, nat64(dirección(l[0])), 16) entonces devolver EFAULT fin
         fin
         devolver 0
+    fin
+
+    ; [servidor, fase 1] la llamada 670, op 4 (solo uid 0): la carpeta (ruta
+    ; absoluta) es del servicio de uid «uid» (Vfs64.vfs_sv_pon; uid 0: deja
+    ; de serlo; ruta 0: ninguna)
+    función carpeta_servicio(p: puntero a Proceso, v: nat64, uid: nat64): ent64
+        variable t, l: puntero a byte
+        variable err: ent64
+        si p.euid <> 0 entonces devolver EPERM fin
+        si v = 0 entonces devolver vfs_sv_pon(nulo, 0) fin
+        si uid > 65534 entonces devolver EINVAL fin
+        t := ruta_de(p, v, err)
+        si t = nulo entonces devolver err fin
+        l := reserva(LARGO_RUTA)
+        si l = nulo entonces
+            libera(t)
+            devolver ENOMEM
+        fin
+        si t[0] = '/' y normaliza("/", t, l) entonces err := vfs_sv_pon(l, uid) sino err := EINVAL fin
+        libera(l)
+        libera(t)
+        devolver err
     fin
 
     ; [etapa 7] sched_getaffinity: los procesadores en marcha
@@ -2937,6 +3131,8 @@ módulo Sistema
             caso 640, 641, 642, 643, 644, 645, 646, 647, 648, 649: r := hispa_cam(p, n, a1, a2, a3)     ; [la cámara] Usbcam64: el servicio CAMARAD, el permiso y el aviso del escritorio
             caso 650, 651, 652, 653, 654, 655, 656: r := hispa_opt(p, n, a1, a2, a3)     ; [grabar] Optico64: el servicio GRABAD, el permiso de grabar y la pregunta del escritorio
             caso 660: r := hispa_wddm(p, a1, a2, a3, a4, a5)           ; [WDDM] hispa_wddm (Wddm64: el servicio WDDMD, enjaulado, y Ajustes; [0.17] la 660: en su rama era la 640, que es de la cámara)
+            caso 670:                                                   ; [servidor] las marcas de los servicios (Procesos; [0.17] la 670: en su rama era la 640, que es de la cámara)
+                si a1 = 4 entonces r := carpeta_servicio(p, a2, a3) sino r := hispa_servicio(p, a1, a2, a3) fin
             caso 630: r := hispa_nvidia(p, a1, a2, a3, a4, a5)         ; [etapa 14] hispa_nvidia ([0.14] la 630: la 620 a 629 son del Bluetooth) (Nvidia64: el servicio NVIDIAD)
             caso 4: r := stat_(p, -100, a1, a2, 0)
             caso 6: r := stat_(p, -100, a1, a2, 0x100)       ; [etapa 10 g] lstat (AT_SYMLINK_NOFOLLOW)
@@ -3069,6 +3265,7 @@ módulo Sistema
             caso 234: r := mata_hilo(p, a1, a2, a3)
             caso 127: r := sigpending_(p, a1, a2)
             caso 130: r := sigsuspend_(p, a1, a2)
+            caso 128: r := sigtimedwait_(p, a1, a2, a3, a4)    ; [servidor] rt_sigtimedwait (MariaDB)
             caso 131: r := sigaltstack_(p, m, a1, a2)
             caso 202: r := futex_(p, a1, a2, a3 yb 0xFFFFFFFF, a4, a5, a6)
             caso 273:
@@ -3126,6 +3323,8 @@ módulo Sistema
             caso 287: r := con_tempo(p, a1, 0, a2, 0, falso)
             caso 227: r := pon_hora(p, a1, a2, 1)
             caso 164: r := pon_hora(p, 0, a1, 1000)
+            caso 159: r := ajusta_hora(p, 0, a1)                 ; [servidor] adjtimex
+            caso 305: r := ajusta_hora(p, a1, a2)                ; [servidor] clock_adjtime
             caso 230: r := duerme_reloj(p, a1, a2, a3, a4)
             caso 229:
                 si a2 <> 0 entonces
@@ -3162,8 +3361,27 @@ módulo Sistema
             caso 91:
                 si fd_bien(p, a1) entonces r := 0 sino r := EBADF fin
             caso 268: r := con_ruta(p, ent64(a1), a2, 3)
+            ; [servidor, pila web] utimensat (y futimens: sin ruta), utime y
+            ; utimes: como chmod, la hora no se guarda (lo que está, 0; lo que
+            ; no, ENOENT). «touch» de BusyBox (acme.sh) crea el archivo solo si
+            ; utimensat dice ENOENT: con ENOSYS, no lo creaba
+            caso 280:
+                si a2 = 0 entonces
+                    si fd_bien(p, a1) entonces r := 0 sino r := EBADF fin
+                sino
+                    r := con_ruta(p, ent64(ent32(nat32(a1 yb 0xFFFFFFFF))), a2, 3)
+                fin
+            caso 132, 235: r := con_ruta(p, -100, a1, 3)
+            ; [servidor, pila web] chown, lchown y fchownat: de quién es cada
+            ; cosa lo dice su ruta (la casa de cada uno, las carpetas de cada
+            ; servicio), no el sistema de archivos (FAT no lo guarda): como
+            ; chmod, lo que está, 0. (BusyBox: «cp -p», «install», acme.sh;
+            ; MariaDB copia el dueño de sus registros al rotarlos)
+            caso 92, 94: r := con_ruta(p, -100, a1, 3)
+            caso 260: r := con_ruta(p, ent64(ent32(nat32(a1 yb 0xFFFFFFFF))), a2, 3)
             caso 95: r := 18                                 ; umask: 022
             caso 98: r := uso_(p, a1, a2)
+            caso 100: r := times_(p, a1)                      ; [servidor] times (MariaDB)
             caso 213:
                 si ent64(ent32(nat32(a1 yb 0xFFFFFFFF))) <= 0 entonces r := EINVAL sino r := epoll_crea(p, 0) fin
             caso 291: r := epoll_crea(p, a1)
@@ -3174,6 +3392,7 @@ módulo Sistema
                 fin_másc_llamada(r)                                     ; ([0.14.1] su máscara: másc_llamada)
             caso 324, 334, 435, 439: r := ENOSYS             ; membarrier, rseq, clone3, faccessat2 (musl se las arregla sin ellas)
             caso 63: r := nombre_(p, a1)
+            caso 170: r := pon_equipo_(p, a1, a2)              ; [Hispa-Servidor, fase 3] sethostname
             caso 72: r := fcntl_(p, a1, a2, a3)
             caso 73:                                          ; [etapa 10 g] flock
                 si no fd_bien(p, a1) entonces r := EBADF
@@ -3181,6 +3400,17 @@ módulo Sistema
                 sino r := flock_(p, abierto(p, a1), a2)
                 fin
             caso 74, 75: r := fsync_(p, a1)
+            ; [servidor, MariaDB] fallocate: FAT y exFAT no reservan sin escribir;
+            ; EOPNOTSUPP, como un sistema de archivos que no sabe (InnoDB, y
+            ; posix_fallocate de musl, escriben entonces los ceros ellos)
+            caso 285:
+                si no fd_bien(p, a1) entonces r := EBADF
+                sino si clase_fd(p, nat64(a1)) <> F_ARCHIVO entonces r := -19     ; ENODEV
+                sino r := -95                                                    ; EOPNOTSUPP
+                fin
+            ; [servidor, MariaDB] fadvise64: un consejo; nada que hacer
+            caso 221:
+                si no fd_bien(p, a1) entonces r := EBADF sino r := 0 fin
             caso 76: r := trunca_ruta(p, a1, ent64(a2))
             caso 77: r := trunca_(p, a1, ent64(a2))
             caso 79: r := getcwd_(p, a1, a2)
@@ -3707,6 +3937,21 @@ módulo Sistema
         fin
         si no copia_a(p, v, nat64(dirección(ru[0])), 144) entonces devolver EFAULT fin
         devolver 0
+    fin
+
+    ; [servidor, MariaDB] times: el tiempo de procesador del proceso y de sus
+    ; hijos, en tics de 100 por segundo (sysconf(_SC_CLK_TCK) de musl), y los
+    ; tics desde el arranque
+    función times_(p: puntero a Proceso, v: nat64): ent64
+        variable t: arreglo [4] de nat64
+        si v <> 0 entonces
+            t[0] := p.cpu_u div 10000000
+            t[1] := p.cpu_s div 10000000
+            t[2] := p.hijos_u div 10000000
+            t[3] := p.hijos_s div 10000000
+            si no copia_a(p, v, nat64(dirección(t[0])), 32) entonces devolver EFAULT fin
+        fin
+        devolver ent64(ahora_ns() div 10000000)
     fin
 
     ; las llamadas al sistema, en marcha (después de Procesos.prepara_procesos)

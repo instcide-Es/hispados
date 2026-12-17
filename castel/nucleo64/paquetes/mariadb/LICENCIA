@@ -1,0 +1,16 @@
+El paquete «mariadb» de Hispa-Servidor lleva MariaDB Server 12.3.4
+(https://mariadb.org/), con su cliente, que es software libre con la
+licencia GNU General Public License, versión 2 (GPL-2.0; el texto entero,
+abajo: COPYING de MariaDB). Las bibliotecas que MariaDB lleva dentro tienen
+las suyas (el archivo THIRDPARTY de las fuentes de MariaDB): wolfSSL
+(GPL-2.0 o posterior), zlib (zlib), PCRE2 (BSD-3-Clause con su excepción),
+{fmt} (MIT), y readline (GPL-2.0, la de MariaDB). Con ncurses 6.5 (X11/MIT).
+Compilado con la libc musl 1.2.6 (MIT) y libstdc++ de GCC 14.3 (GPL-3.0 con
+la excepción de las bibliotecas de GCC).
+
+Las fuentes exactas, con su SHA-256: la receta de Hispa
+(castel/nucleo64/paquetes/mariadb/receta.sh) dice de dónde se bajan, y los
+parches que se les ponen (castel/nucleo64/paquetes/mariadb/parches/).
+
+MARIADB-SERVICIO, MARIADB.CNF y mariadb.servicio son de Hispa:
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

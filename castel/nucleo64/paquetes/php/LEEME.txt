@@ -1,0 +1,21 @@
+PHP 8.3 con PHP-FPM para Hispa-64 (Hispa-Servidor, fase 1)
+Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior (lo de
+Hispa: la receta, el parche, la configuración y el .servicio).
+
+PHP es un programa aparte (paquete «php»), con su licencia (PHP 3.01), y
+lleva dentro OpenSSL 3.5 (Apache-2.0), libcurl (licencia de curl) y zlib: sus
+licencias van en el paquete (licencias/). Nada de su código entra en Hispa.
+
+  receta.sh               baja PHP y curl (versión exacta, SHA-256), y
+                          OpenSSL (../openssl/receta.sh); todo estático
+  01-hispa-carpetas.patch PHP-FPM crea sesiones/ y tmp/ en su carpeta (-p)
+  php-fpm.conf            /php-fpm.conf: escucha en 127.0.0.1:9000, «poll»,
+                          las sesiones y lo subido en su carpeta, open_basedir
+                          (las webs de nginx y su carpeta)
+  php.ini                 /php.ini: lo de producción, en corto
+  php-fpm.servicio        el servicio (usuario web)
+  hola-mariadb.php        SELECT 1+1 con mysqli y PDO (la prueba con MariaDB)
+
+En el paquete van también PHP (la orden, para probar: PHP -v, PHP -m) y
+/autoridades.pem (las autoridades de Mozilla de terceros/autoridades-mozilla,
+para openssl.cafile y curl.cainfo).

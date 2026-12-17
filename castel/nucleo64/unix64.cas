@@ -637,7 +637,9 @@ módulo Unix64
         variable a, t: puntero a byte
         variable i: nat64
         variable r: ent64
-        si nl = 0 o n[0] = 0 o us_n = 0 entonces devolver 0 fin
+        ; ((auditoría 07/12/2026) sin cuentas también: vfs_permiso lo mira, y a
+        ; un uid de servicio no le deja tampoco entonces)
+        si nl = 0 o n[0] = 0 entonces devolver 0 fin
         a := puntero(nat64(reserva(2 * 1024 + 8)))
         si a = nulo entonces devolver ENOMEM fin
         t := puntero(nat64(a) + 1024)
@@ -1777,6 +1779,13 @@ módulo Unix64
             si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
             p.fd_nobloq[nat32(fd)] := 0
             si x <> 0 entonces p.fd_nobloq[nat32(fd)] := 1 fin
+            devolver 0
+        fin
+        si orden = 0x5452 entonces
+            ; [servidor, pila web] FIOASYNC: se acepta (nginx lo pone en el
+            ; canal con sus trabajadores y, si falla, no los arranca); SIGIO no
+            ; se manda: el canal se lee por poll/epoll
+            si no copia_de(p, nat64(dirección(x)), arg, 4) entonces devolver EFAULT fin
             devolver 0
         fin
         si orden = 0x541B o orden = 0x5411 entonces

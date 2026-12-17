@@ -1,0 +1,15 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# acme.servicio - Hispa-Servidor, fase 1: renovar los certificados de
+# Let's Encrypt (paquete «acme»: acme.sh, BusyBox y OpenSSL) una vez al día.
+# Como «web» (el mismo uid que nginx): escribe el reto en
+# webs/DOMINIO/publico/.well-known y el certificado en webs/DOMINIO/certificado.
+# Pedir uno (una vez, a mano; ver docs/64/SERVIDOR.md, «La pila web»):
+#   BUSYBOX sh /acme.sh --home /casa/.servicios/acme --issue -d DOMINIO \
+#     -w /casa/.servicios/nginx/webs/DOMINIO/publico --keylength ec-256 --server letsencrypt
+descripcion=Los certificados de las webs (acme.sh, Let's Encrypt), renovados cada día
+orden=BUSYBOX sh /acme-renueva.sh
+usuario=web
+necesita=nginx
+reinicio=siempre
+espera=60
+espera_max=3600

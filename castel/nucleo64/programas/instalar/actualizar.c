@@ -3,15 +3,25 @@
  * las actualizaciones y los paquetes del sistema instalado (docs/64/HISPA-64.md,
  * sección 29), como PAQUETES de Hispa-Pentium:
  *
- *  - **El catálogo firmado**: CATALOGO.TXT y CATALOGO.FIR (Ed25519, RFC
- *    8032; con monocypher) de http(s)://actualiza.hispados.es/64/ (o lo que
- *    diga /sistema/ACTUALIZA.URL, o --desde). La firma, con la clave pública
- *    de la familia (la de castel/nucleo32/clave.cas, aquí dentro; con
- *    CLAVE_PRUEBA al compilar, otra: la de las pruebas); sin firma buena no
- *    se usa nada. «serie=» no puede bajar (contra la vuelta atrás a versiones
- *    viejas): la última vista, en /sistema/ACTUALIZA.SER.
+ *  - **El catálogo firmado, dos veces**: CATALOGO.TXT y CATALOGO.FIR de
+ *    http(s)://actualiza.hispados.es/64/ (o lo que diga
+ *    /sistema/ACTUALIZA.URL, o --desde). [Hispa-Servidor] CATALOGO.FIR trae
+ *    DOS firmas: Ed25519 (RFC 8032; con monocypher) y la poscuántica
+ *    ML-DSA-65 (FIPS 204; castel/nucleo32/ssh/mldsa65.c), con las dos
+ *    claves públicas de la familia (la de castel/nucleo32/clave.cas y la de
+ *    nucleo64/firma/clave_mldsa65.h, aquí dentro; con CLAVE_PRUEBA y
+ *    CLAVE_PRUEBA_PQ al compilar, otras: las de las pruebas). Si falta una o
+ *    una no es buena, no se usa nada (firmacat.c). «serie=» no puede bajar (contra la vuelta atrás a versiones
+ *    viejas): la última vista, en /sistema/ACTUALIZA.SER (y, como poco, la
+ *    de la unidad, /ACTUALIZA.SER: la del catálogo de cuando se hizo la
+ *    imagen). «caduca=» (UTC; la pone catalogo64.py al firmar): pasada
+ *    (con 7 días de margen) o sin ella, el catálogo no vale (contra el que
+ *    sirve siempre el mismo catálogo viejo para esconder las actualizaciones);
+ *    cuando le quedan menos de 30 (90 por omisión: desde el día 60), avisa.
+ *    Lo que se baja a la memoria (el catálogo y su firma), 4 MB como mucho.
  *        HISPA64-CATALOGO 1
  *        serie=N
+ *        caduca=AAAA-MM-DDThh:mm:ssZ
  *        sistema=VERSIÓN ARCHIVO OCTETOS SHA256
  *        paquete=NOMBRE VERSIÓN ARCHIVO OCTETOS SHA256 DESCRIPCIÓN
  *  - **Las descargas siguen donde se cortaron**: lo bajado va a
@@ -34,6 +44,9 @@
  *   ACTUALIZAR lista                     (el catálogo: lo que hay y lo instalado)
  *   ACTUALIZAR instala NOMBRE | quita NOMBRE
  *   ACTUALIZAR estado                    (la copia en marcha, la otra, el grubenv)
+ *   ACTUALIZAR lista-cd                  [Hispa-Servidor] los paquetes que trajo el CD
+ *   ACTUALIZAR instala-cd NOMBRE         [Hispa-Servidor] instalar uno de ellos, sin red
+ *
  *   ACTUALIZAR mirar [si|no]             [h64-aviso-actualizar] mirar cada día (el vigía)
  *   ACTUALIZAR ver [--desde URL]         ([h64-prueba-wifi] solo ver: baja el
  *                                        catálogo, comprueba su firma y dice lo que
@@ -42,6 +55,16 @@
  *                                        lo usa PRUEBAWIFI desde la memoria USB;
  *                                        en su rama se llamaba «mirar»)
  *   ACTUALIZAR --vigia [--una]           [h64-aviso-actualizar] el vigía (vigia.c)
+ *
+ *  - [Hispa-Servidor, fase 3] **Los paquetes del CD**: el CD de Hispa-Servidor
+ *    trae los de la pila (nginx, php, acme, mariadb); INSTALAR los deja en
+ *    /sistema/paquetes-cd y su lista (con su tamaño y su SHA-256) va en la
+ *    unidad, /PAQUETES.TXT (con las líneas «paquete=» del catálogo): es parte
+ *    del sistema (la copia A o B, que solo escribe uid 0; con Secure Boot,
+ *    firmada). instala-cd mira el tamaño y el SHA-256 contra esa lista y lo
+ *    instala como uno del catálogo. Al instalar un paquete (de donde sea),
+ *    sus .servicio (servicios/ y prog/) van a /sistema/servicios; al
+ *    quitarlo, se quitan.
  */
 #define _GNU_SOURCE
 #include <sys/utsname.h>
@@ -57,6 +80,8 @@
 #include <curl/curl.h>
 #include "bearssl.h"
 #include "monocypher-ed25519.h"
+#include "firmacat.h"
+#include "firma/clave_mldsa65.h"
 #include "so.h"
 #include "disco.h"
 #include "ui.h"
@@ -70,7 +95,11 @@ static const uint8_t CLAVE_FAMILIA[32] __attribute__((unused)) = {
 	0x3A, 0xE4, 0xB4, 0xB9, 0x44, 0x7D, 0xC1, 0xC4, 0xCC, 0x04, 0xA7, 0x57, 0x63, 0x37, 0x56, 0x9A,
 	0x30, 0x59, 0xA5, 0xB9, 0xB5, 0x19, 0x59, 0x10, 0x09, 0xF9, 0xF6, 0x20, 0x6E, 0xAF, 0x5F, 0xA3 };
 static uint8_t clave[32];
-const char *nombre_clave = "la de la familia Hispa-DOS";
+/* [Hispa-Servidor] la ML-DSA-65 (la de firma/clave_mldsa65.h; vacía: aún no
+ * hay, y no vale ningún catálogo) */
+static uint8_t clave_pq[MLDSA65_PK];
+static int hay_clave_pq;
+const char *nombre_clave = "las de la familia Hispa-DOS";
 
 extern const unsigned char curl_ca_embed[];
 
@@ -114,20 +143,6 @@ static void hex_de(const uint8_t *d, int n, char *t)
 	for (i = 0; i < n; i++)
 		sprintf(t + i * 2, "%02x", d[i]);
 	t[n * 2] = 0;
-}
-
-static int de_hex(const char *t, uint8_t *d, int n)
-{
-	int i;
-
-	for (i = 0; i < n; i++) {
-		unsigned x;
-
-		if (sscanf(t + i * 2, "%2x", &x) != 1)
-			return -1;
-		d[i] = (uint8_t)x;
-	}
-	return 0;
 }
 
 static int sha256_archivo(const char *ruta, char *hex)
@@ -459,13 +474,39 @@ static int lee_catalogo(void)
 	}
 	k = catalogo_de(cat, n, fir, nf);
 	free(fir);
+	/* [Hispa-Servidor] las dos firmas, Ed25519 y ML-DSA-65: si falta una o
+	 * una es mala, nada */
 	if (k == -1) {
-		ui_aviso("La firma del catálogo no es buena (con %s): no se usa nada de él.", nombre_clave);
-		ui_dice("MAL: la firma del catálogo no es buena");
+		ui_aviso("%s (Con %s.)", cat_por, nombre_clave);
+		ui_dice("MAL: %s", cat_corto);
 		free(cat);
 		return -1;
 	}
-	ui_dice("el catálogo, con su firma buena (Ed25519, %s): %zu octetos", nombre_clave, n);
+	ui_dice("el catálogo, con sus dos firmas buenas (Ed25519 y ML-DSA-65, %s): %zu octetos", nombre_clave, n);
+	/* [contra el catálogo congelado] su «caduca=» (firmada): uno viejo no vale */
+	if (k == -3) {
+		ui_aviso("%s", cat_por);
+		ui_dice("MAL: %s", cat_corto);
+		free(cat);
+		return -1;
+	}
+	if (k == 0) {
+		if (cat_vigencia == 1)
+			ui_dice("aviso: %s", cat_por);
+		else {
+			time_t tc = (time_t)cat_caduca;
+			struct tm g;
+			char f[40] = "?";
+
+			if (cat_vigencia == 2) {	/* (vale, pero le quedan menos de 30 días) */
+				ui_aviso("%s", cat_por);
+				ui_dice("aviso: %s", cat_corto);
+			}
+			if (gmtime_r(&tc, &g))
+				strftime(f, sizeof f, "%Y-%m-%d %H:%M UTC", &g);
+			ui_dice("el catálogo vale hasta el %s", f);
+		}
+	}
 	if (k == -2) {
 		ui_aviso("El catálogo no es de Hispa-64 («HISPA64-CATALOGO 1»).");
 		free(cat);
@@ -488,18 +529,37 @@ static int lee_catalogo(void)
 	return 0;
 }
 
-/* [h64-aviso-actualizar] la firma (Ed25519, con la clave de la familia) y lo
- * que dice el catálogo (cat, n octetos y un 0 detrás; se cambia al leerlo),
- * sin la red ni lo que se ve: 0 bien; -1 sin firma buena (no se ha leído
- * nada); -2 con firma buena, pero no es de Hispa-64 */
+/* [h64-aviso-actualizar] las firmas y lo que dice el catálogo (cat, n
+ * octetos y un 0 detrás; se cambia al leerlo), sin la red ni lo que se ve:
+ * 0 bien; -1 sin las dos firmas buenas (no se ha leído nada); -3 [0.17] con
+ * las firmas buenas, pero caducado o sin «caduca=» (no se ha leído nada);
+ * -2 con las firmas buenas y vigente, pero no es de Hispa-64. [0.17, con
+ * Hispa-Servidor] las firmas son DOS, Ed25519 y ML-DSA-65 (firmacat.c), y el
+ * catálogo trae «caduca=»: con -1 y -3, en cat_por (para el aviso) y
+ * cat_corto (para el registro) el porqué; con 0, en cat_vigencia lo de
+ * firmacat_vigente (0 vale; 1 pasada la fecha, dentro del margen; 2 le
+ * quedan menos de 30 días: con cat_por y cat_corto) y en cat_caduca la fecha */
+char cat_por[500], cat_corto[200];
+int cat_vigencia;
+int64_t cat_caduca;
+
 int catalogo_de(uint8_t *cat, size_t n, const uint8_t *fir, size_t nf)
 {
-	uint8_t firma[64];
 	char *p, *q;
 
-	if (!cat || !fir || nf < 8 + 128 || strncmp((const char *)fir, "ed25519 ", 8) || de_hex((const char *)fir + 8, firma, 64) ||
-	    crypto_ed25519_check(firma, clave, cat, n))
+	cat_por[0] = cat_corto[0] = 0;
+	cat_vigencia = 0;
+	cat_caduca = 0;
+	if (!cat || !fir) {
+		snprintf(cat_por, sizeof cat_por, "El catálogo no trae sus firmas: no se usa.");
+		snprintf(cat_corto, sizeof cat_corto, "sin firmas");
 		return -1;
+	}
+	if (firmacat_comprueba(cat, n, fir, nf, clave, hay_clave_pq ? clave_pq : NULL, cat_por, sizeof cat_por, cat_corto, sizeof cat_corto))
+		return -1;
+	cat_vigencia = firmacat_vigente(cat, n, (int64_t)time(NULL), &cat_caduca, cat_por, sizeof cat_por, cat_corto, sizeof cat_corto);
+	if (cat_vigencia < 0)
+		return -3;
 	if (n < 18 || strncmp((char *)cat, "HISPA64-CATALOGO 1", 18))
 		return -2;
 	n_paq = 0;
@@ -828,21 +888,60 @@ static int haz_modulos_paquetes(void)
 	return n;
 }
 
-static int instala_paquete(const paquete *x)
+/* [fase 3] los .servicio de un paquete (en su carpeta servicios/ y en prog/):
+ * a /sistema/servicios (pon=1), o fuera (pon=0); cuántos */
+static int servicios_de_paquete(const char *dir, int pon)
 {
-	char r[400], nuevo[400], viejo[400], dest[400];
-	int n = 0, m = 0;
+	static const char *sub[] = { "servicios", "prog" };
+	int k, n = 0;
 
-	if (baja_archivo(x->archivo, x->tam, x->sha))
-		return -1;
+	haz_carpetas(SIS "/servicios");
+	for (k = 0; k < 2; k++) {
+		char r[400];
+		DIR *d;
+		struct dirent *e;
+
+		snprintf(r, sizeof r, "%s/%s", dir, sub[k]);
+		d = opendir(r);
+		if (!d)
+			continue;
+		while ((e = readdir(d))) {
+			size_t l = strlen(e->d_name);
+			char de[700], a[400];
+
+			if (e->d_name[0] == '.' || l <= 9 || l > 60 || strcmp(e->d_name + l - 9, ".servicio"))
+				continue;
+			snprintf(de, sizeof de, "%s/%s", r, e->d_name);
+			snprintf(a, sizeof a, SIS "/servicios/%s", e->d_name);
+			if (pon) {
+				size_t m;
+				uint8_t *t = lee_todo(de, &m);
+
+				if (t && !escribe_todo(a, t, m))
+					n++;
+				free(t);
+			} else if (!unlink(a)) {
+				n++;
+			}
+		}
+		closedir(d);
+	}
+	return n;
+}
+
+/* el tar del paquete (ya comprobado), a /sistema/paquetes/NOMBRE */
+static int instala_desde(const paquete *x, const char *tar)
+{
+	char nuevo[400], viejo[400], dest[400];
+	int n = 0, m = 0, ns;
+
 	snprintf(nuevo, sizeof nuevo, SIS "/paquetes/%s.nuevo", x->nombre);
 	snprintf(viejo, sizeof viejo, SIS "/paquetes/%s.viejo", x->nombre);
 	snprintf(dest, sizeof dest, SIS "/paquetes/%s", x->nombre);
 	borra_arbol(nuevo);
 	borra_arbol(viejo);
 	haz_carpetas(nuevo);
-	snprintf(r, sizeof r, SIS "/descargas/%s", x->archivo);
-	if (saca_tar(r, nuevo, &n) || comprueba_sumas(nuevo, &m)) {
+	if (saca_tar(tar, nuevo, &n) || comprueba_sumas(nuevo, &m)) {
 		ui_aviso("No se ha podido instalar el paquete %s.", x->nombre);
 		borra_arbol(nuevo);
 		return -1;
@@ -854,9 +953,74 @@ static int instala_paquete(const paquete *x)
 	}
 	borra_arbol(viejo);
 	haz_modulos_paquetes();
+	ns = servicios_de_paquete(dest, 1);
 	sync();
-	ui_dice("el paquete %s %s, instalado en %s (%d archivos)", x->nombre, x->version, dest, n);
+	ui_dice("el paquete %s %s, instalado en %s (%d archivos; %d servicios en " SIS "/servicios)", x->nombre, x->version, dest, n, ns);
 	return 0;
+}
+
+static int instala_paquete(const paquete *x)
+{
+	char r[400];
+
+	if (baja_archivo(x->archivo, x->tam, x->sha))
+		return -1;
+	snprintf(r, sizeof r, SIS "/descargas/%s", x->archivo);
+	return instala_desde(x, r);
+}
+
+/* [fase 3] los paquetes del CD: /PAQUETES.TXT (de la unidad: del sistema) */
+static int lee_paquetes_cd(void)
+{
+	size_t n;
+	uint8_t *d = lee_todo("/PAQUETES.TXT", &n);
+	char *p, *q;
+
+	n_paq = 0;
+	if (!d)
+		return -1;
+	for (p = (char *)d; p && *p; p = q) {
+		q = strchr(p, '\n');
+		if (q)
+			*q++ = 0;
+		p[strcspn(p, "\r")] = 0;
+		if (!strncmp(p, "paquete=", 8) && n_paq < MAX_PAQ) {
+			paquete *x = &paq[n_paq];
+			unsigned long long t;
+			int k = 0;
+
+			if (sscanf(p + 8, "%15s %23s %63s %llu %64s %n", x->nombre, x->version, x->archivo, &t, x->sha, &k) >= 5 && !strchr(x->archivo, '/')) {
+				x->tam = t;
+				snprintf(x->desc, sizeof x->desc, "%s", k ? p + 8 + k : "");
+				n_paq++;
+			}
+		}
+	}
+	free(d);
+	return 0;
+}
+
+static int instala_cd(const char *nombre)
+{
+	const paquete *x = NULL;
+	char r[400], h[65];
+	int k;
+
+	for (k = 0; k < n_paq; k++)
+		if (!strcmp(paq[k].nombre, nombre))
+			x = &paq[k];
+	if (!x) {
+		ui_aviso("El CD no traía el paquete «%s» (ACTUALIZAR lista-cd: los que hay).", nombre);
+		return -1;
+	}
+	snprintf(r, sizeof r, SIS "/paquetes-cd/%s", x->archivo);
+	if (tam_de(r) != x->tam || sha256_archivo(r, h) || strcmp(h, x->sha)) {
+		ui_aviso("El paquete %s del CD (%s) no es el que dice la lista del sistema (tamaño o SHA-256): no se instala.", x->nombre, r);
+		ui_dice("MAL: %s no coincide con /PAQUETES.TXT", r);
+		return -1;
+	}
+	ui_dice("el paquete %s %s del CD: tamaño y SHA-256, los de /PAQUETES.TXT", x->nombre, x->version);
+	return instala_desde(x, r);
 }
 
 static const paquete *busca_paq(const char *n)
@@ -891,10 +1055,13 @@ static int argumento(const char *a, const char *nombre, char *d, int cabe)
 void pon_clave(void)
 {
 #ifdef CLAVE_PRUEBA
-	de_hex(CLAVE_PRUEBA, clave, 32);
-	nombre_clave = "la de PRUEBA (no la de la familia)";
+	firmacat_hex(CLAVE_PRUEBA, clave, 32);
+	hay_clave_pq = !firmacat_hex(CLAVE_PRUEBA_PQ, clave_pq, MLDSA65_PK);
+	nombre_clave = "las de PRUEBA (no las de la familia)";
 #else
 	memcpy(clave, CLAVE_FAMILIA, 32);
+	/* [Hispa-Servidor] (vacía: hay_clave_pq = 0; con la de verdad, sus 3904 cifras) */
+	hay_clave_pq = sizeof CLAVE_PQ_FAMILIA_HEX == 2 * MLDSA65_PK + 1 && !firmacat_hex(CLAVE_PQ_FAMILIA_HEX, clave_pq, MLDSA65_PK);
 #endif
 }
 
@@ -1044,6 +1211,30 @@ int ofi_principal(const char *args)
 		ui_fin();
 		return 0;
 	}
+	/* [fase 3] los paquetes del CD: sin red ni catálogo */
+	if (!strcmp(orden, "lista-cd") || !strcmp(orden, "instala-cd")) {
+		if (lee_paquetes_cd()) {
+			ui_aviso("Este sistema no trae paquetes del CD (/PAQUETES.TXT): es el CD de Hispa-Servidor el que los lleva.");
+			r = 1;
+		} else if (!strcmp(orden, "lista-cd")) {
+			for (k = 0; k < n_paq; k++) {
+				char v[24], rr[400];
+
+				snprintf(rr, sizeof rr, SIS "/paquetes-cd/%s", paq[k].archivo);
+				ui_texto("%s %s: %s%s%s", paq[k].nombre, paq[k].version, paq[k].desc, instalado(paq[k].nombre, v, sizeof v) ? " (instalado)" : "",
+					 tam_de(rr) ? "" : " (no está en " SIS "/paquetes-cd)");
+				ui_dice("paquete-cd: %s %s%s", paq[k].nombre, paq[k].version, instalado(paq[k].nombre, v, sizeof v) ? ", instalado" : "");
+			}
+		} else {
+			r = instala_cd(nombre) ? 1 : 0;
+			if (!r)
+				ui_texto("El paquete %s, instalado (del CD): al reiniciar, sus programas están en la unidad y sus servicios arrancan.", nombre);
+		}
+		if (!con_si)
+			ui_espera("Pulse Intro para salir.");
+		ui_fin();
+		return r;
+	}
 	pon_base(args);
 	curl_global_init(CURL_GLOBAL_DEFAULT);
 	if (lee_catalogo()) {
@@ -1069,6 +1260,8 @@ int ofi_principal(const char *args)
 
 		if (!strcmp(orden, "quita")) {
 			snprintf(t, sizeof t, SIS "/paquetes/%s", nombre);
+			if (instalado(nombre, v, sizeof v))
+				servicios_de_paquete(t, 0);	/* [fase 3] (sus .servicio, fuera) */
 			if (!instalado(nombre, v, sizeof v) || borra_arbol(t)) {
 				ui_aviso("El paquete «%s» no está instalado.", nombre);
 				r = 1;

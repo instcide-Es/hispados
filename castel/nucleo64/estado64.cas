@@ -11,9 +11,10 @@
 ; =============================================================================
 módulo Estado64
 
-    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Reloj64, Hilos64, Smp64, Espacios, Procesos, Vfs64, Tubos64, Discos64, Disp64, Unix64, Redcom64, Sondeo64, Futex64, Hora64, Sinc64, Sistema, Hda64
+    importar Cifras64, Es64, Cerrojo, Fisica64, Pagina64, Monton64, PorCpu64, Reloj64, Hilos64, Smp64, Espacios, Procesos, Vfs64, Tubos64, Discos64, Disp64, Unix64, Redcom64, Sondeo64, Futex64, Hora64, Sinc64, Sistema, Hda64, Objet64
 
     constante MAX_P = 48
+    constante MAX_T = 160                       ; [Hispa-Servidor, fase 4] los procesos de /proc/hispa/estado
 
     público variable con_hilos: bool            ; [0.14.1] «traza=hilos»: con cada ESTADO, lo que hace cada hilo de cada programa (Procesos.dice_hilos)
     variable cada_s: nat64
@@ -132,6 +133,169 @@ módulo Estado64
         sino
             escribir("Estado: cada ", n, " s por el puerto serie (ESTADO y ESTADO-P)\n")
         fin
+    fin
+
+    ; ---- [Hispa-Servidor, fase 4] /proc/hispa/estado ----
+    ; Lo mismo que la línea ESTADO y las ESTADO-P, pero en un texto que se lee
+    ; (solo uid 0: lo mira Sistema.abre), para un equipo de verdad sin puerto
+    ; serie (el aguante de 30 días, aguante/servidor30.py). Sin lo que va «desde
+    ; la última vez» (ocioso, cambios, futex, sondeo): eso es de cada lectura
+    ; del hilo, y el reposo ya está en /proc/stat. «n=» es el número de la
+    ; lectura. Con su propio mutex y sus propias tablas: no se pisa con el
+    ; hilo de «estado=N».
+    variable tx_m: Mutex
+    variable tx_veces: nat64
+    variable t_pids, t_págs, t_hilos, t_fdt, t_fdc: arreglo [MAX_T] de nat64
+    variable t_nombres: arreglo [2560] de byte
+
+    tipo Texto_e = estructura
+        d, n, cabe: nat64
+    fin
+
+    función tx(ref e: Texto_e, t: puntero a byte)
+        variable i: nat64
+        i := 0
+        mientras t[i] <> 0 y e.n < e.cabe hacer
+            pon_m8(e.d + e.n, t[i])
+            e.n := e.n + 1
+            i := i + 1
+        fin
+    fin
+
+    función txn(ref e: Texto_e, x: nat64)
+        variable c: arreglo [24] de byte
+        variable i: nat32
+        i := 0
+        si x = 0 entonces
+            c[0] := '0'
+            i := 1
+        fin
+        mientras x > 0 hacer
+            c[i] := byte('0' + nat32(x mod 10))
+            x := x div 10
+            i := i + 1
+        fin
+        mientras i > 0 y e.n < e.cabe hacer
+            i := i - 1
+            pon_m8(e.d + e.n, c[i])
+            e.n := e.n + 1
+        fin
+    fin
+
+    ; el texto (Objet64.nuevo_texto), o 0 si no hay memoria
+    público función texto_estado(): nat64
+        variable e: Texto_e
+        variable i, n: nat32
+        variable x, oc: nat64
+        e.cabe := 16384 + MAX_T * 96
+        e.n := 0
+        e.d := nat64(reserva(e.cabe))
+        si e.d = 0 entonces devolver 0 fin
+        cierra_mutex(dirección(tx_m))
+        tx(e, "ESTADO n=")
+        txn(e, tx_veces)
+        tx(e, " t=")
+        txn(e, ahora_ns() div 1000000000)
+        tx(e, " real=")
+        txn(e, real_ns() div 1000000000)
+        tx(e, " realms=")
+        txn(e, real_ns() div 1000000)
+        tx(e, " libres=")
+        txn(e, libres * 4)
+        tx(e, "KB de ")
+        txn(e, disponible div 1024)
+        tx(e, "KB monton=")
+        txn(e, en_uso)
+        tx(e, "b/")
+        txn(e, octetos div 1024)
+        tx(e, "KB/")
+        txn(e, páginas)
+        tx(e, "p tablas=")
+        txn(e, tablas)
+        tx(e, " pilas=")
+        txn(e, n_pilas)
+        tx(e, " espacios=")
+        txn(e, n_espacios)
+        tx(e, " tablas_us=")
+        txn(e, tablas_usuario)
+        tx(e, " procesos=")
+        txn(e, vivos)
+        tx(e, "/")
+        txn(e, en_tabla)
+        tx(e, " hilos=")
+        txn(e, creados - acabados_n)
+        tx(e, " abiertos=")
+        txn(e, abiertos)
+        tx(e, " tubos=")
+        txn(e, Tubos64.tubos)
+        tx(e, " unix=")
+        txn(e, unix_vivos)
+        tx(e, " socks=")
+        txn(e, socks_vivos)
+        tx(e, " shm=")
+        txn(e, shm_vivos)
+        tx(e, "/")
+        txn(e, shm_páginas)
+        tx(e, "p tmp=")
+        txn(e, mem_usadas)
+        tx(e, "p caché=")
+        txn(e, cb_n)
+        tx(e, "/")
+        txn(e, cb_máx)
+        tx(e, " tz=")
+        i := 0
+        mientras i < 6 hacer
+            si i > 0 entonces tx(e, "/") fin
+            txn(e, tablas_zona[i])
+            i := i + 1
+        fin
+        tx(e, " zona=")
+        txn(e, zona_usada div 1024)
+        tx(e, "KB/")
+        txn(e, grandes_n)
+        tx(e, "/")
+        txn(e, sitios_usados)
+        tx(e, "/")
+        txn(e, sitios_libres)
+        tx(e, "/")
+        txn(e, sitios_perdidos)
+        tx(e, " disp=")
+        txn(e, disp_usado >> 30)
+        tx(e, "G desdichas=")
+        txn(e, Procesos.desdichas)
+        tx(e, " cpus=")
+        txn(e, nat64(n_cpus))
+        tx(e, "\n")
+        ; cada proceso (como en una_vez)
+        n := foto_procesos(dirección(t_pids[0]), dirección(t_nombres[0]), dirección(t_págs[0]), dirección(t_hilos[0]), dirección(t_fdt[0]), dirección(t_fdc[0]), MAX_T)
+        i := 0
+        mientras i < n hacer
+            x := 0
+            si t_págs[i] <> 0 y no lee_con_red(t_págs[i], x, oc) entonces x := 0 fin
+            tx(e, "ESTADO-P n=")
+            txn(e, tx_veces)
+            tx(e, " pid=")
+            txn(e, t_pids[i])
+            tx(e, " nombre=")
+            tx(e, dirección(t_nombres[i * 16]))
+            tx(e, " rss=")
+            txn(e, x * 4)
+            tx(e, "KB hilos=")
+            txn(e, t_hilos[i])
+            tx(e, " fds=")
+            txn(e, cuenta_fds(t_fdt[i], t_fdc[i]))
+            tx(e, "\n")
+            i := i + 1
+        fin
+        si n = MAX_T entonces tx(e, "ESTADO-MAS (hay más procesos de los que caben)\n") fin
+        tx_veces := tx_veces + 1
+        abre_mutex(dirección(tx_m))
+        devolver nuevo_texto(e.d, e.n)
+    fin
+
+    ; al arrancar (siempre, con «estado=» o sin él): que Sistema sepa dónde está
+    público función prepara_proc()
+        Sistema.texto_estado_f := nat64(dirección(texto_estado))
     fin
 
 fin Estado64.
