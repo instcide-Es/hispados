@@ -11,6 +11,10 @@
 # dentro de la ráfaga: la tarjeta se ha quedado sin datos; y, para cada
 # frecuencia pedida, su nivel mayor en una décima de segundo de la ráfaga,
 # por el algoritmo de Goertzel, en la escala de las muestras).
+# (MEZCLA-80) Y si una ráfaga tiene un silencio en sus primeros 150 ms (el
+# «hueco al empezar»: el servicio mezcló el primer trozo y luego nada), otra
+# línea aparte (no empieza por «ráfaga», no cambia las cuentas):
+#   hueco al empezar: ráfaga N, tras SONIDO ms de sonido, CALLADO ms callado
 import math
 import struct
 import sys
@@ -38,6 +42,7 @@ def principal():
         elif ini is not None and k - ultima > hueco:
             rafagas.append((ini, ultima + 1))
             ini = None
+    huecos_inicio = []
     for num, (a, b) in enumerate(rafagas):
         i0, i1 = a * ven, b * ven
         cortes = 0
@@ -51,6 +56,15 @@ def principal():
                 k = j
             else:
                 k += 1
+        # (MEZCLA-80) el hueco al empezar: el primer silencio en los primeros 150 ms
+        k = a
+        while k < min(b, a + 150 // 3) and activa[k]:
+            k += 1
+        if k < min(b, a + 150 // 3):
+            j = k
+            while j < b and not activa[j]:
+                j += 1
+            huecos_inicio.append('hueco al empezar: ráfaga %d, tras %d ms de sonido, %d ms callado' % (num, (k - a) * 3, (j - k) * 3))
         trozo = izq[i0:min(i1, i0 + hz // 10)]
         if max((abs(x) for x in trozo), default=0) < max((abs(x) for x in der[i0:min(i1, i0 + hz // 10)]), default=0):
             trozo = der[i0:min(i1, i0 + hz // 10)]
@@ -75,6 +89,8 @@ def principal():
             extra = ['%d=%d' % (f, mejor[f]) for f in pedidas]
         print('ráfaga %d %d %d %d %d %d %d %d %s' % (num, i0 * 1000 // hz, i1 * 1000 // hz, (i1 - i0) * 1000 // hz,
                                                      f0, pi, pd, cortes, ' '.join(extra)))
+    for h in huecos_inicio:
+        print(h)
 
 
 principal()

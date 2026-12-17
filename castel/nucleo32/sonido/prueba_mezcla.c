@@ -3,6 +3,9 @@
  * 194 no se queda con las 16 voces (antes, sí: los canales de los demás
  * programas, y los sonidos del sistema, se quedaban mudos). mezcla.c entero,
  * con lo poco del servicio que usa imitado aquí (el «sc» de los archivos).
+ * (MEZCLA-80) Y el «hueco al empezar»: un canal que da 25 ms y luego el
+ * resto no empieza hasta tener 80 ms (o hasta que su programa espera, o deja
+ * de dar), y entonces suena seguido, sin silencios por medio.
  * Las direcciones van a sc() en 32 bits, como en Hispa-Pentium: por eso se
  * enlaza sin PIE (lo estático, por debajo de 4 GB).
  *   gcc -no-pie -fno-pie -DSONIDO_ANFITRION -Ianfitrion -I. prueba_mezcla.c wav.c -o p && ./p
@@ -12,6 +15,7 @@
 #define SC_ABRIR 7
 #define SC_LEER 8
 #define SC_CERRAR 9
+#define SC_SACAR 199
 #define ES_ERROR(r) ((u32)(r) >= 0xFFFFFFE0u)
 u32 sc(u32 n, u32 a, u32 b, u32 c);
 #include "mezcla.c"
@@ -24,8 +28,30 @@ static u8 wav[44 + 4000];
 static int abiertos;
 static void pon32(u8 *p, u32 v) { p[0] = v, p[1] = v >> 8, p[2] = v >> 16, p[3] = v >> 24; }
 
+/* (MEZCLA-80) la cola de un canal del núcleo, de mentira (48.000 Hz, estéreo, 16 bits) */
+static u8 cola[256 * 1024];
+static u32 cola_lee, cola_escribe;
+static void cola_da(u32 ms)
+{
+	u32 i, n = 48 * ms;
+	static u32 fase;
+
+	for (i = 0; i < n; i++, fase++) {
+		i16 s = (i16)((fase / 24) % 2 ? 8000 : -8000);	/* (1 kHz, cuadrada) */
+		memcpy(cola + cola_escribe, &s, 2);
+		memcpy(cola + cola_escribe + 2, &s, 2);
+		cola_escribe += 4;
+	}
+}
+
 u32 sc(u32 n, u32 a, u32 b, u32 c)
 {
+	if (n == SC_SACAR) {
+		u32 k = cola_escribe - cola_lee < c ? cola_escribe - cola_lee : c;
+		memcpy((void *)(uintptr_t)b, cola + cola_lee, k);
+		cola_lee += k;
+		return k;
+	}
 	if (n == SC_ABRIR)
 		return ++abiertos + 10;
 	if (n == SC_LEER) {
@@ -76,6 +102,70 @@ int main(void)
 		canal += voces[i].clase == V_CANAL;
 	mira("los 8 canales del núcleo, cada uno con su voz", canal == MAX_CANALES);
 	(void)buf;
+	/* (MEZCLA-80) el hueco al empezar: todo de nuevo, con un canal solo */
+	{
+		static i16 sal[2 * 48 * 400];
+		static struct para_servicio q;
+		u32 k, hueco = 0, sonando = 0, mayor = 0, primero = 0xFFFFFFFF;
+
+		memset(voces, 0, sizeof voces);
+		memset(&q, 0, sizeof q);
+		q.canales[0].dueno = 30, q.canales[0].hz = 48000, q.canales[0].canales = 2, q.canales[0].bits = 16, q.canales[0].volumen = 100;
+		/* da 25 ms; el servicio da una vuelta (mezcla 80 ms por delante) */
+		cola_da(25);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 80);
+		for (k = 0; k < 2 * 48 * 80; k++)
+			if (sal[k])
+				break;
+		mira("(MEZCLA-80) un canal con 25 ms aún no suena: espera a tener 80 ms", k == 2 * 48 * 80 && cola_lee == 0);
+		/* da el resto (300 ms): ahora sí, y seguido */
+		cola_da(300);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		for (i = 0; i < 4; i++) {
+			mezcla(sal + 2 * 48 * 80 * i, 48 * 80);
+			q.canales[0].en_cola = cola_escribe - cola_lee;
+			mezcla_canales(&q);
+		}
+		for (k = 0; k < 48 * 320; k++) {
+			if (sal[2 * k]) {
+				if (primero == 0xFFFFFFFF)
+					primero = k;
+				sonando++;
+				if (hueco > mayor)
+					mayor = hueco;
+				hueco = 0;
+			} else if (primero != 0xFFFFFFFF)
+				hueco++;
+		}
+		printf("  (suena desde la trama %u: %u tramas con sonido; el mayor silencio por medio, %u tramas)\n", primero, sonando, mayor);
+		mira("(MEZCLA-80) con sus 80 ms empieza ya y suena los 320 ms seguidos, sin silencios por medio", primero <= 1 && mayor < 48 * 3 && sonando >= 48 * 318);
+		/* otro canal da 30 ms y nada más: empieza a las dos vueltas sin crecer */
+		memset(voces, 0, sizeof voces);
+		cola_lee = cola_escribe = 0;
+		cola_da(30);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 10);
+		k = voces[0].arrancada;
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 10);
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 10);
+		mira("(MEZCLA-80) un sonido corto (30 ms) que no crece empieza a las dos vueltas", !k && voces[0].arrancada && sal[2 * 48 * 5] != 0);
+		/* y si su programa espera (C_ESPERAR: el bit 2), ya */
+		memset(voces, 0, sizeof voces);
+		cola_lee = cola_escribe = 0;
+		cola_da(20);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		q.canales[0].pausa = 4;
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 10);
+		mira("(MEZCLA-80) con su programa en C_ESPERAR, lo que haya suena ya", voces[0].arrancada && sal[2 * 48 * 5] != 0);
+		mira("(MEZCLA-80) la voz de un canal saca de la cola a trozos de 512 octetos (lo que queda en la cola es casi todo lo que falta por mezclar)", voces[0].n <= TROZO_CANAL + 4 && cola_lee > 0);
+	}
 	printf("prueba_mezcla: %d bien, %d mal (el programa 7 ha tenido %d voces)\n", bien, mal, n);
 	return mal != 0;
 }

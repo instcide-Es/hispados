@@ -10,6 +10,15 @@
  * es 0 dB y cada punto menos, 0,47 dB menos (el 1 %, 46,5 dB menos); el 0 %,
  * silencio. En silencio (o con el volumen a 0) las voces siguen avanzando:
  * un programa que suena no se queda esperando.
+ * (MEZCLA-80) Un canal no empieza a sonar hasta tener 80 ms (en la cola del
+ * núcleo y en su voz), o hasta que su programa espera a que acabe
+ * (C_ESPERAR, C_CERRAR_AL_ACABAR), o hasta que deja de dar (dos vueltas sin
+ * crecer): si no, con un programa que da a trozos (la orden SONIDO /TONO, a
+ * trozos de 25 ms), la mezcla de 80 ms por delante se quedaba sin nada tras
+ * el primero y el resto empezaba detrás de un silencio («hueco al
+ * empezar»). Y la voz de un canal saca de la cola a trozos de 512 octetos
+ * (antes, hasta 4 K): lo que queda en la cola (C_EN_COLA) es casi todo lo
+ * que aún no está mezclado, que es lo que miran las consolas para su ritmo.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "sonido.h"
 
@@ -39,7 +48,13 @@ struct voz {
 	 * anillo (w) y lo sacado entonces: así se sabe lo que ya ha sonado */
 	u32 cons;
 	u32 hw[HIST], hc[HIST], hn, hp;
+	/* (MEZCLA-80) V_CANAL: ya ha empezado a sonar; y, mientras no, lo que
+	 * tenía la vuelta anterior y las vueltas que lleva sin crecer */
+	int arrancada;
+	u32 pend_antes, quietas;
 };
+#define TROZO_CANAL 512			/* (MEZCLA-80) lo que saca la voz de un canal de una vez */
+#define ARRANQUE_MS 80			/* (MEZCLA-80) lo que necesita un canal para empezar */
 static struct voz voces[MAX_VOCES];
 static int canales_con_datos;		/* algún canal del núcleo tiene muestras en su cola */
 
@@ -124,7 +139,11 @@ static int sig_trama(struct voz *v, i32 *l, i32 *r)
 			v->n = queda;
 			v->pos = 0;
 			if (v->clase == V_CANAL && v->canal) {
-				k = sc(SC_SACAR, v->canal, (u32)(v->buf + queda), sizeof v->buf - queda);
+				u32 pide = sizeof v->buf - queda;
+
+				if (pide > TROZO_CANAL)
+					pide = TROZO_CANAL;
+				k = sc(SC_SACAR, v->canal, (u32)(v->buf + queda), pide);
 			} else if (v->clase == V_ARCHIVO && v->restan) {
 				u32 pide = sizeof v->buf - queda;
 
@@ -200,6 +219,8 @@ static void suma(struct voz *v, i32 *acc, u32 tramas)
 			suelta(v);
 		return;
 	}
+	if (v->clase == V_CANAL && !v->arrancada)
+		return;		/* (MEZCLA-80) aún no tiene sus 80 ms */
 	if (!v->lista && !prepara_voz(v)) {
 		if (v->clase != V_CANAL || !v->canal)
 			suelta(v);	/* (un .WAV vacío, o ya acabado) */
@@ -301,6 +322,7 @@ void mezcla_canales(struct para_servicio *p)
 		if (c->dueno != v->dueno || c->hz != v->hz || c->canales != v->can || c->bits != v->bits) {
 			/* el canal se ha cerrado: lo que ya había sacado de la cola suena hasta el final */
 			v->canal = 0;
+			v->arrancada = 1;
 			if (!v->lista && v->n <= v->pos)
 				suelta(v);
 		}
@@ -331,6 +353,22 @@ void mezcla_canales(struct para_servicio *p)
 		}
 		v->volumen = c->volumen > 100 ? 100 : c->volumen;
 		v->pausa = c->pausa & 1;
+		if (!v->arrancada) {
+			/* (MEZCLA-80) ¿puede empezar? Con 80 ms; si su programa espera
+			 * a que acabe (el bit 1, al acabar; el 2, en C_ESPERAR); o si lo
+			 * que tiene no ha crecido en dos vueltas (no hay más) */
+			u32 pend = c->en_cola + (v->n > v->pos ? v->n - v->pos : 0);
+			u32 hacen = v->hz * v->can * (v->bits / 8) / 1000 * ARRANQUE_MS;
+
+			if (pend >= hacen || (c->pausa & 6))
+				v->arrancada = 1;
+			else if (pend && pend == v->pend_antes) {
+				if (++v->quietas >= 2)
+					v->arrancada = 1;
+			} else
+				v->quietas = 0;
+			v->pend_antes = pend;
+		}
 	}
 }
 

@@ -537,7 +537,7 @@ static void dice_estado(void)
 /* un tono (en un canal propio, como cualquier programa) */
 static int tono(u32 hz, u32 ms, int lados)
 {
-	static i16 b[2 * 1200];
+	static i16 b[2 * 4800];
 	u32 c = sc(SC_ABRIR_CANAL, 48000, 2 | 16 << 8, 0), hechas = 0, total = 48 * ms, fase = 0, paso = divide64((u64)hz << 32, 48000);
 	i16 seno[64];
 	int i;
@@ -553,7 +553,11 @@ static int tono(u32 hz, u32 ms, int lados)
 		seno[i] = (i16)(i < 32 ? s : -s);
 	}
 	while (hechas < total) {
-		u32 n = total - hechas > 1200 ? 1200 : total - hechas, k;
+		/* (MEZCLA-80) los primeros 100 ms de una vez, y luego a trozos de 25 */
+		u32 n = hechas ? 1200 : 4800, k;
+
+		if (n > total - hechas)
+			n = total - hechas;
 
 		for (k = 0; k < n; k++) {
 			i16 s = seno[fase >> 26];
