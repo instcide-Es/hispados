@@ -196,6 +196,7 @@ G
       sinred) que="sin red" ;;
       sinacpi) que="sin ACPI" ;;
       sindisco) que="sin los discos" ;;
+      sinmemoriaalta) que="con solo 1 GB de memoria (sin la alta, como hasta la 0.8.30)" ;;
       *) que="con $sin" ;;
     esac
     entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"
