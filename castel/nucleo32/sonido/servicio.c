@@ -442,7 +442,7 @@ static int servicio(int arranque)
 	for (;;) {
 		int activo = mezcla_activa();
 
-		r = sc(SC_INTERCAMBIO, prepara_informe(), (u32)&para, activo || !en_reposo || tarjeta.siempre ? 1 : 20);	/* (MULTIMEDIA) siempre, con lo sonado */
+		r = sc(SC_INTERCAMBIO, prepara_informe(), (u32)&para, activo || mezcla_por_empezar() || !en_reposo || tarjeta.siempre ? 1 : 20);	/* (MEZCLA-80, R-1) un canal que espera sus 80 ms, cada tic */	/* (MULTIMEDIA) siempre, con lo sonado */
 		estado_cambiado = 0;
 		if (ES_ERROR(r))
 			r = 0;

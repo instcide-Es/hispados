@@ -165,6 +165,65 @@ int main(void)
 		mezcla(sal, 48 * 10);
 		mira("(MEZCLA-80) con su programa en C_ESPERAR, lo que haya suena ya", voces[0].arrancada && sal[2 * 48 * 5] != 0);
 		mira("(MEZCLA-80) la voz de un canal saca de la cola a trozos de 512 octetos (lo que queda en la cola es casi todo lo que falta por mezclar)", voces[0].n <= TROZO_CANAL + 4 && cola_lee > 0);
+		/* (R-1) con el servicio en reposo, un canal con menos de 80 ms no lo
+		 * despierta a mezclar (silencio por delante), pero sí a mirar cada tic */
+		memset(voces, 0, sizeof voces);
+		cola_lee = cola_escribe = 0;
+		q.canales[0].pausa = 0;
+		cola_da(25);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		mira("(MEZCLA-80, R-1) un canal con 25 ms sin empezar: no hay que mezclar (nada de silencio por delante), pero el servicio mira cada tic",
+		     !mezcla_activa() && mezcla_por_empezar());
+		/* (R-2) el mismo canal: suena, se calla 500 ms y vuelve a trozos de 25 ms */
+		cola_da(300);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		for (i = 0; i < 4; i++) {
+			mezcla(sal, 48 * 80);
+			q.canales[0].en_cola = cola_escribe - cola_lee;
+			mezcla_canales(&q);
+		}
+		for (i = 0; i < 50; i++) {		/* (500 ms callado: vueltas de 10 ms) */
+			mezcla(sal, 48 * 10);
+			q.canales[0].en_cola = cola_escribe - cola_lee;
+			mezcla_canales(&q);
+		}
+		k = voces[0].arrancada;
+		cola_da(25);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 80);
+		{
+			u32 z;
+
+			for (z = 0; z < 2 * 48 * 80 && !sal[z]; z++)
+				;
+			mira("(MEZCLA-80, R-2) callado 500 ms, el canal vuelve a esperar sus 80 ms: con los primeros 25 ms no mezcla (no habrá hueco)",
+			     !k && z == 2 * 48 * 80 && !voces[0].arrancada);
+		}
+		cola_da(300);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_canales(&q);
+		for (i = 0; i < 4; i++) {
+			mezcla(sal + 2 * 48 * 80 * i, 48 * 80);
+			q.canales[0].en_cola = cola_escribe - cola_lee;
+			mezcla_canales(&q);
+		}
+		hueco = mayor = sonando = 0;
+		primero = 0xFFFFFFFF;
+		for (k = 0; k < 48 * 320; k++) {
+			if (sal[2 * k]) {
+				if (primero == 0xFFFFFFFF)
+					primero = k;
+				sonando++;
+				if (hueco > mayor)
+					mayor = hueco;
+				hueco = 0;
+			} else if (primero != 0xFFFFFFFF)
+				hueco++;
+		}
+		mira("(MEZCLA-80, R-2) y el segundo sonido del mismo canal suena seguido desde el principio, sin hueco", primero <= 1 && mayor < 48 * 3 && sonando >= 48 * 318);
 	}
 	printf("prueba_mezcla: %d bien, %d mal (el programa 7 ha tenido %d voces)\n", bien, mal, n);
 	return mal != 0;

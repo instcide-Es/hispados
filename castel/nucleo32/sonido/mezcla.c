@@ -52,11 +52,14 @@ struct voz {
 	 * tenía la vuelta anterior y las vueltas que lleva sin crecer */
 	int arrancada;
 	u32 pend_antes, quietas;
+	u32 vacias;			/* (MEZCLA-80, R-2) vueltas seguidas sin nada (ni en la voz ni en la cola) */
 };
 #define TROZO_CANAL 512			/* (MEZCLA-80) lo que saca la voz de un canal de una vez */
 #define ARRANQUE_MS 80			/* (MEZCLA-80) lo que necesita un canal para empezar */
 static struct voz voces[MAX_VOCES];
-static int canales_con_datos;		/* algún canal del núcleo tiene muestras en su cola */
+static int canales_con_datos;		/* algún canal del núcleo (ya empezado) tiene muestras en su cola */
+static int canales_por_empezar;		/* (MEZCLA-80, R-1) alguno tiene, pero aún no sus 80 ms */
+#define VACIAS_CALLADO 3		/* (MEZCLA-80, R-2) vueltas sin nada: el canal vuelve a esperar sus 80 ms */
 
 void mezcla_prepara(void)
 {
@@ -290,6 +293,8 @@ int mezcla_activa(void)
 
 		if (v->clase == V_LIBRE || v->pausa)
 			continue;
+		if (v->clase == V_CANAL && !v->arrancada)
+			continue;	/* (MEZCLA-80, R-1) aún no suena: no hay que mezclar silencio por delante */
 		if (v->clase != V_CANAL || v->lista || v->n > v->pos)
 			return 1;
 	}
@@ -328,14 +333,13 @@ void mezcla_canales(struct para_servicio *p)
 		}
 	}
 	canales_con_datos = 0;
+	canales_por_empezar = 0;
 	for (i = 0; i < MAX_CANALES; i++) {
 		struct info_canal *c = &p->canales[i];
 		struct voz *v = 0;
 
 		if (!c->dueno)
 			continue;
-		if (c->en_cola && !(c->pausa & 1))
-			canales_con_datos = 1;
 		for (j = 0; j < MAX_VOCES; j++)
 			if (voces[j].clase == V_CANAL && voces[j].canal == i + 1)
 				v = &voces[j];
@@ -368,8 +372,32 @@ void mezcla_canales(struct para_servicio *p)
 			} else
 				v->quietas = 0;
 			v->pend_antes = pend;
+		} else if (!v->lista && v->n <= v->pos && !c->en_cola) {
+			/* (MEZCLA-80, R-2) callado unas vueltas (sin nada en la voz ni en la
+			 * cola): lo siguiente que dé es otro sonido y vuelve a esperar sus
+			 * 80 ms (un programa que deja el canal abierto, como WIN32.BIN) */
+			if (++v->vacias >= VACIAS_CALLADO) {
+				v->arrancada = 0;
+				v->quietas = 0;
+				v->pend_antes = 0;
+				v->vacias = 0;
+			}
+		} else
+			v->vacias = 0;
+		if (c->en_cola && !(c->pausa & 1)) {
+			if (v->arrancada)
+				canales_con_datos = 1;
+			else
+				canales_por_empezar = 1;	/* (R-1) el servicio, despierto cada tic, pero sin mezclar */
 		}
 	}
+}
+
+/* (MEZCLA-80, R-1) ¿hay un canal con algo que aún no ha empezado? (el servicio
+ * vuelve cada tic a mirar, sin mezclar silencio por delante) */
+int mezcla_por_empezar(void)
+{
+	return canales_por_empezar;
 }
 
 int voz_memoria(const u8 *wav, u32 n, u32 id, u32 dueno, int lados, int volumen)
