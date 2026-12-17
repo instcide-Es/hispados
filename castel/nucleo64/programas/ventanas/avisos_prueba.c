@@ -5,7 +5,10 @@
  * (avisos.c) por el socket de Unix de verdad: un aviso llega con lo suyo
  * (UTF-8, el icono, el tema), los globos (tres como mucho, el de abajo el
  * más nuevo), los botones y su respuesta, caducar, la lista de hoy y «No
- * molestar»; y deja los dibujos (los globos y la lista, en claro y en
+ * molestar»; [h64-aviso-actualizar] el aviso de las actualizaciones: su
+ * orden («/ACTUALIZAR=--ventana») va a «Actualizar…» del menú Inicio solo
+ * si lo manda uid 0, y con la pantalla de entrada espera a que entre
+ * alguien; y deja los dibujos (los globos y la lista, en claro y en
  * oscuro) en CARPETA/avisos-*.ppm.
  *   avisos_prueba CARPETA   (con oficina/comun/so_anfitrion.c)
  * Dice «bien»/«MAL» de cada cosa y acaba con «avisos: N bien, M mal». */
@@ -13,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/wait.h>
 #include "so.h"
 #include "lienzo.h"
 #include "letras.h"
@@ -82,6 +86,33 @@ static void suena_prueba(const char *w)
 	sonidos++;
 }
 
+/* [h64-aviso-actualizar] «Actualizar…» del menú Inicio */
+static int sistemas;
+
+static void sistema_prueba(void)
+{
+	sistemas++;
+}
+
+/* el aviso de las actualizaciones (el del vigía de ACTUALIZAR) */
+static void aviso_actualizar(int sesion)
+{
+	avisa_dato d;
+
+	memset(&d, 0, sizeof d);
+	d.programa = "Actualizaciones";
+	d.icono = AV_DESCARGA;
+	d.titulo = "Hay 2 actualizaciones";
+	d.texto = "Hispa-64 0.99.1 (ahora tiene la 0.16.4) y 1 paquete (hola 1.1). No se baja ni se instala nada hasta que lo diga.";
+	d.boton[0] = "Instalar ahora";
+	d.boton[1] = "Más tarde";
+	d.orden[0] = "/ACTUALIZAR=--ventana";
+	d.orden[2] = "/AJUSTES=actualizaciones";
+	d.clave = "actualizaciones";
+	d.sesion = sesion;
+	avisa_envia(&d, 0);
+}
+
 int ofi_principal(const char *args)
 {
 	const char *car = args && args[0] ? args : ".";
@@ -100,6 +131,7 @@ int ofi_principal(const char *args)
 	}
 	avisos_inicia(dana, AN, AL, BARRA);
 	avisos_ayudas(lanza_prueba, suena_prueba);
+	avisos_sistema(sistema_prueba);
 	MIRA(avisa("Agenda", AV_CALENDARIO, "Cita con el médico", "Mañana a las 10:30 en el centro de salud de Albiñana.") == 0,
 	     "avisa(): un aviso, al socket «\\0hispa-avisos»");
 	espera_y_mira();
@@ -182,6 +214,51 @@ int ofi_principal(const char *args)
 		avisa_envia(&d, 0);
 		espera_y_mira();
 		MIRA(avisos_pulsa(AN - 200, AL - BARRA - 30) && !lanzado[0], "una orden que no es de la lista no se lanza (/ADMIN)");
+	}
+	/* [h64-aviso-actualizar] el aviso de las actualizaciones */
+	{
+		int n0;
+		pid_t h;
+
+		avisos_sesion(-1);
+		lanzado[0] = 0;
+		sistemas = 0;
+		aviso_actualizar(1);
+		espera_y_mira();
+		MIRA(avisos_hoy() == 1, "el aviso de las actualizaciones llega (sin cuentas: enseguida)");
+		dibuja(car, "avisos-actualizar");
+		MIRA(avisos_boton_xy(0, 1, &x, &y) && avisos_pulsa(x, y) && sistemas == 1 && !lanzado[0],
+		     "«Instalar ahora» (de uid 0): «Actualizar…» del menú Inicio, no la orden tal cual");
+		aviso_actualizar(1);
+		espera_y_mira();
+		MIRA(avisos_boton_xy(0, 2, &x, &y) && avisos_pulsa(x, y) && sistemas == 1 && !lanzado[0], "«Más tarde»: nada");
+		/* el mismo, de otro usuario (no del sistema): su orden no se lanza */
+		avisos_sesion(-1);
+		h = fork();
+		if (h == 0) {
+			if (setgid(65534) || setuid(65534))
+				_exit(2);
+			aviso_actualizar(0);
+			_exit(0);
+		}
+		waitpid(h, NULL, 0);
+		espera_y_mira();
+		MIRA(avisos_hoy() == 1 && avisos_boton_xy(0, 1, &x, &y) && avisos_pulsa(x, y) && sistemas == 1 && !lanzado[0],
+		     "el mismo aviso, de otro uid (65534): «Instalar ahora» no hace nada");
+		/* con la pantalla de entrada: espera a que entre alguien */
+		avisos_sesion(-2);
+		aviso_actualizar(1);
+		espera_y_mira();
+		n0 = avisos_hoy();
+		MIRA(n0 == 0, "con la pantalla de entrada, el del sistema con «sesion=1» no sale (espera)");
+		avisos_sesion(1000);
+		espera_y_mira();
+		MIRA(avisos_hoy() == 1 && avisos_boton_xy(0, 1, &x, &y), "al entrar alguien, sale (con sus botones)");
+		dibuja(car, "avisos-actualizar-al-entrar");
+		avisos_sesion(-2);
+		avisa("Escudo", AV_ESCUDO, "Escudo: todo en orden", NULL);
+		espera_y_mira();
+		MIRA(avisos_hoy() == 1, "con la pantalla de entrada, uno sin «sesion=1» sale como antes");
 	}
 	printf("avisos: %d bien, %d mal\n", bien, mal);
 	return mal != 0;

@@ -19,7 +19,7 @@
  *    el sistema del catálogo dos veces (unos 35 MB, comprobando su SHA-256
  *    con el del catálogo) y un archivo de 100 MB de un servidor de pruebas
  *    de velocidad (Hetzner): la velocidad;
- *  - ACTUALIZAR mirar (solo mirar: el catálogo de verdad con su firma), al
+ *  - ACTUALIZAR ver (solo mirar: el catálogo de verdad con su firma), al
  *    empezar y al acabar;
  *  - lo que apunta el servicio en WIFI.LOG mientras: los errores del
  *    firmware y del controlador (las líneas «ERROR: iwl:», «FALLO DEL
@@ -983,12 +983,12 @@ static void renovar(void)
 	di("DHCP: la renovación no ha contestado en 30 s");
 }
 
-/* ------------------------------------------- ACTUALIZAR mirar (solo mirar) */
+/* --------------------------------------------- ACTUALIZAR ver (solo mirar) */
 struct mirada { int hecha, bien, codigo; char linea[300], fallo[300]; };
 static struct mirada M1, M2;
 static void actualizar_mirar(struct mirada *x)
 {
-	char *argv[] = { "/ACTUALIZAR", "mirar", "--desde", base, NULL };
+	char *argv[] = { "/ACTUALIZAR", "ver", "--desde", base, NULL };
 	posix_spawn_file_actions_t fa;
 	int tubo[2], st = 0;
 	pid_t h;
@@ -1063,7 +1063,7 @@ static void actualizar_mirar(struct mirada *x)
 		}
 		snprintf(x->fallo, sizeof x->fallo, "%.*s (código %d)", (int)strcspn(p, "\n"), p, x->codigo);
 	}
-	di("ACTUALIZAR mirar: %s%s%s", x->bien ? "bien" : "MAL: ", x->bien ? "; " : x->fallo, x->bien ? x->linea : "");
+	di("ACTUALIZAR ver: %s%s%s", x->bien ? "bien" : "MAL: ", x->bien ? "; " : x->fallo, x->bien ? x->linea : "");
 }
 
 /* --------------------------------------------------------- el informe */

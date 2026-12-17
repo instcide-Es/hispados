@@ -5857,7 +5857,9 @@ Hispa-64 **0.12.0** (uname: «etapa 12 (instalar y actualizar)»).
     ACTUALIZAR --desde URL --si  (otro servidor; sin preguntar)
 
 Desde el escritorio: Inicio › «Instalar…» (arrancado de la memoria o el CD)
-o «Actualizar…» (instalado). Lo de cada equipo, en `/boot/grub/local.cfg` de
+o «Actualizar…» (instalado). [h64-aviso-actualizar] Además, con Hispa-64 instalado, el vigía
+de ACTUALIZAR mira cada día si hay algo nuevo y lo aconseja con un aviso
+(sección 77). Lo de cada equipo, en `/boot/grub/local.cfg` de
 la partición del sistema (`timeout`, `default`, `local_args`: lo que se
 añade a la línea del núcleo).
 
@@ -8510,6 +8512,10 @@ Oficina 64 (`h64-oficina`, que se ha juntado en esta rama: `tema.h`, `ui.c`,
   `comun/avisa.c` con el protocolo de VENTANAS; están en `comun/avisa.c`,
   pero por su socket (arriba, por qué). El aviso de la batería de VENTANAS
   (el de la etapa 11 a) puede pasar a ser uno de estos.
+- [h64-aviso-actualizar] `sesion=1` (solo los del sistema, uid 0): con la
+  pantalla de entrada, el aviso se guarda y sale al entrar alguien; y la
+  orden `/ACTUALIZAR=--ventana` solo vale de un aviso del sistema, y no se
+  lanza tal cual: es «Actualizar…» del menú Inicio (sección 77).
 
 ### Cómo se ha probado
 
@@ -13560,7 +13566,7 @@ el MJPEG de verdad del ASUS (si sus imágenes no miden MCU enteras, se gira
 a mano: ARRANQUE.TXT no lo dice; la Cámara lo dice con «--dice»), y dos
 cámaras de verdad.
 
-## 76. La prueba del Wi-Fi: PRUEBAWIFI, renovar DHCP ya y ACTUALIZAR mirar (11/12/2026, rama `h64-prueba-wifi`)
+## 76. La prueba del Wi-Fi: PRUEBAWIFI, renovar DHCP ya y ACTUALIZAR mirar (en la 0.17, «ACTUALIZAR ver») (11/12/2026, rama `h64-prueba-wifi`)
 
 Carlos quiere instalar Hispa-64 en el ASUS GL553VD (junto a Windows) con la
 próxima versión, y antes: «miramos que el wifi sea estable para posibles
@@ -13596,7 +13602,7 @@ sería la del cable) y entonces, durante 12 minutos (`--minutos`):
   `fsn1-speed.hetzner.com/100MB.bin` (si contesta con un error, el de
   Núremberg; lo del servidor no cuenta como fallo del Wi-Fi). La velocidad
   media, de las grandes;
-- **ACTUALIZAR mirar**, al empezar y al acabar;
+- **ACTUALIZAR ver**, al empezar y al acabar;
 - **WIFI.LOG**: lo nuevo se junta con `WO_REGISTRO` cada 5 s (las últimas
   8 KB: lo que va detrás de la última línea vista) y se cuentan las líneas
   de la prueba: «FALLO DEL FIRMWARE», «ERROR: iwl:», «iwl: (!)», otros
@@ -13628,9 +13634,9 @@ No cambia nada que no pasara solo: la puede pedir cualquiera. **0x89F1**,
 cómo va su DHCP (6 de 32 bits detrás del nombre: el estado, la concesión,
 los segundos desde la última, las veces, la puerta y el servidor).
 
-### ACTUALIZAR mirar
+### ACTUALIZAR ver (en su rama, «mirar»)
 
-`ACTUALIZAR mirar [--desde URL]`: baja el catálogo, comprueba la firma
+`ACTUALIZAR ver [--desde URL]`: baja el catálogo, comprueba la firma
 (Ed25519, la clave de la familia) y la serie, y dice qué sistema y qué
 paquetes ofrece y cuál está en marcha (`uname`). No escribe nada (ni
 `/sistema/ACTUALIZA.SER`), no hace falta el sistema instalado ni ser
@@ -13657,7 +13663,7 @@ de QEMU, como en el ASUS), cambiando solo la línea de la primera entrada:
   304 y a 1.1.1.1 304 de 304; DHCP renovado 2 de 2 (unos 100 ms); el
   catálogo 5 de 5; el sistema del catálogo dos veces con su SHA-256 bueno
   y los 100 MB de Hetzner (unos 9 a 10 MB/s, lo de la red del PC);
-  ACTUALIZAR mirar bien al empezar y al acabar (la firma buena, «ofrece
+  ACTUALIZAR ver bien al empezar y al acabar (la firma buena, «ofrece
   0.16.4; en marcha, 0.16.4»); la notificación; y, al acabar, «ñ\@»
   escrito en la ventana con el teclado español;
 - **con la radio simulada** (`wifi=simula`, `--minutos 4 --simcorte 8`),
@@ -14354,3 +14360,221 @@ de la familia y no se leen; y los programas de BASIC (`.BAS`) no son de oficina.
   nuevas ni cambiar sus líneas (aquel Facturas sí).
 - La oficina de Hispa-386 y Hispa-486 no abre aún los `.PLU` ni los `.CTA` de
   Hispa-8086 (no es de esta rama).
+
+
+## 77. El aviso de las actualizaciones: el vigía de ACTUALIZAR (10/12/2026, rama `h64-aviso-actualizar`)
+
+(Las secciones 75 y 76 las usan otras ramas: `h64-acerca-de`,
+`h64-oficina-retro`, `hispa64-servidor`, `hispa64-camara`, `hispa64-wddm` y
+`h64-ext4`; aquí se salta para no chocar al juntarlas.)
+
+Lo pidió Carlos: en Hispa-64 instalado (un MacBook, por ejemplo), que **cada
+día** se miren **en segundo plano** las actualizaciones y se **aconseje**
+instalarlas. Hasta ahora ACTUALIZAR solo iba si se pedía (Inicio ›
+«Actualizar…», Ajustes › Actualizaciones › «Buscar…» o la orden). Sobre la
+rama `hispa64-0.16.4` (5749c9bf).
+
+### Las decisiones
+
+- **No es un servicio nuevo, es ACTUALIZAR**: `ACTUALIZAR --vigia`
+  (`programas/instalar/vigia.c`, en el mismo programa: la misma clave, el
+  mismo curl con BearSSL, la misma lectura del catálogo, sin copiar nada).
+  No había un servicio de tareas periódicas que aprovechar (ESCUDOD trae sus
+  firmas una vez al día, pero es del Escudo y de SEGURIDAD). Lo arranca
+  VENTANAS, como SEGURIDAD, solo si hay `/sistema` (instalado) y
+  `/ACTUALIZAR`; uno solo aunque VENTANAS vuelva a arrancar (un socket
+  abstracto de candado, «\0hispa-actualizar-vigia»).
+- **Cuándo**: a los 20 s de arrancar y luego cada 10 min mira si toca (si
+  hace 24 h o más de la última vez, o si el reloj ha ido hacia atrás). Así
+  vale lo mismo «una vez al día» que «al arrancar si hace más de un día»,
+  sin perderse nada con la suspensión. Si al arrancar aún no hay red (el
+  Wi-Fi tarda), mira cada minuto durante los primeros 15.
+- **Solo el catálogo**: CATALOGO.TXT y CATALOGO.FIR de donde los baja
+  ACTUALIZAR (`https://actualiza.hispados.es/64/`, o `/sistema/ACTUALIZA.URL`).
+  La firma Ed25519 con la clave de la familia (huella 3ae4b4b9447dc1c4; con
+  `CLAVE_PRUEBA` al compilar, la de las pruebas, como ACTUALIZAR) y la serie:
+  ni más baja que la de `/sistema/ACTUALIZA.SER` (la de ACTUALIZAR) ni que
+  la última que vio el vigía; si es más alta, la apunta también en
+  ACTUALIZA.SER (el suelo contra la vuelta atrás sube antes). Lo compara con
+  lo instalado: la versión de la copia en marcha (`/sistema/boot/A|B/VERSION`)
+  y los paquetes (`/sistema/paquetes/*/INFO.TXT`). Si el sistema nuevo ya
+  está escrito en la otra copia a la espera de reiniciar (grubenv
+  `probar=1`), no se cuenta.
+- **Los privilegios, separados** (como OpenSSH o ntpd): el vigía empieza
+  como uid 0 porque lee el estado de lo instalado (la llamada 600) y apunta
+  en `/sistema` (con cuentas, solo lo escribe uid 0). Lo de la red —curl y
+  TLS, lo que lee lo que manda otro— lo hace un **hijo sin privilegios**:
+  `setgroups(0)`, `setresgid` y `setresuid` a 65534, y comprueba que ya no
+  puede volver a 0; le pasa al padre por una tubería solo los octetos del
+  catálogo y de la firma (con tope: 1 MB y 4 KB; 240 s de plazo o se le
+  para). **La firma la mira el padre antes de leer nada** de lo que dice el
+  catálogo. «sinred»: sin más tarjetas que «lo» en `/proc/net/dev` (así
+  arranca con «sinred», y sin tarjeta), ni lo intenta; con tarjeta pero sin
+  ruta por omisión en `/proc/net/route`, tampoco.
+- **El aviso**: el de siempre (la campana; `comun/avisa.c`), del programa
+  «Actualizaciones», con el icono de la flecha a la bandeja (forma propia),
+  «Hay 1 actualización» o «Hay N actualizaciones», el texto («Hispa-64 0.99.1
+  (ahora tiene la 0.16.4) y 1 paquete (hola 1.1). No se baja ni se instala
+  nada hasta que lo diga.») y dos botones con su palabra: **«Instalar
+  ahora»** y **«Más tarde»**. Nada solo por el color. «Instalar ahora» es
+  lo mismo que «Actualizar…» del menú Inicio: con cuentas, la contraseña de
+  un administrador (ADMIN, en la pantalla de VENTANAS) y ACTUALIZAR en su
+  ventana, que **pregunta antes de bajar el sistema**. Un clic en el aviso
+  (no en un botón) **no instala nada**: abre Ajustes › Actualizaciones
+  (un clic sin querer no puede poner en marcha una descarga). «Más tarde» lo
+  quita; sigue en la lista de hoy.
+- **Lo que cambia en VENTANAS** (`avisos.c`): la orden
+  `/ACTUALIZAR=--ventana` solo vale de un aviso **del sistema** (uid 0, por
+  SO_PASSCRED; de cualquier otro, no se lanza: cualquiera puede mandar un
+  aviso) y no se lanza tal cual, sino como «Actualizar…» del menú Inicio
+  (`avisos_sistema`); `/AJUSTES=actualizaciones`, a la lista de las órdenes
+  de los avisos. Y **`sesion=1`** (campo nuevo de `avisa_dato`): un aviso del
+  sistema que llega con la pantalla de entrada se guarda (hasta 4; el de la
+  misma clave, sustituido) y sale al entrar alguien. Antes, el que llegaba
+  con la pantalla de entrada se perdía al entrar (la lista empieza de cero
+  con cada sesión), y el vigía mira a los 20 s de arrancar, normalmente
+  antes de que se entre.
+- **No repetir**: se apunta **de qué** se avisó (el sistema y los paquetes
+  con su versión: «sistema 0.99.1;hola 1.1»), no solo la serie: un catálogo
+  nuevo que no trae nada nuevo para este equipo no vuelve a avisar; si sale
+  algo más nuevo, sí. Si no hay escritorio para avisar (VENTANAS no está),
+  no se apunta y se intenta en la vuelta siguiente.
+- **Callado** sin red, con el servidor caído o sin contestar (otra vez
+  dentro de una hora); con la firma mala, la serie vieja o algo que no es
+  un catálogo de Hispa-64, no avisa de nada y lo apunta con la razón.
+- **El ajuste**: Ajustes › Actualizaciones › «Mirar cada día si hay
+  actualizaciones» (un interruptor con «Sí»/«No» escrito; encendido por
+  omisión) y «La última vez que se miró» (cuándo y qué vio). Es de todo el
+  equipo, no de cada usuario, así que cambiarlo pasa por ADMIN (`ACTUALIZAR
+  mirar si|no`); el vigía lo lee en cada vuelta.
+
+Lo guardado, en `/sistema` (solo lo escribe uid 0):
+
+| Archivo | Qué |
+|---|---|
+| `ACTUALIZA.CFG` | `mirar=si|no` (sin él: sí) |
+| `ACTUALIZA.AVI` | `mirado=` (segundos desde 1970), `serie=`, `avisado=` (de qué), `avisado_cuando=`, `resultado=` (lo que enseña Ajustes); se escribe en `.nue` y se renombra, con `sync` |
+| `ACTUALIZA.REG` | el registro, una línea con la fecha por cosa (a los 64 KB pasa a `ACTUALIZA.RE1`) |
+
+Lo mismo sale por la salida (el puerto serie) con «ACTUALIZAR: vigía: ...».
+
+**Las órdenes** (además de las de la sección 29):
+
+    ACTUALIZAR --vigia            el vigía (lo arranca VENTANAS)
+    ACTUALIZAR --vigia --una      mirar una vez, ahora (respeta el ajuste)
+    ACTUALIZAR mirar [si|no]      (administrador) encender o apagar el vigía; sin nada, cómo está
+
+### Qué hace
+
+| Archivo | Qué |
+|---|---|
+| `programas/instalar/vigia.c` (nuevo) | el vigía: cuándo mirar, el hijo sin privilegios, la firma y la serie, lo instalado, el aviso, lo guardado, `ACTUALIZAR mirar` |
+| `programas/instalar/actualizar.h` (nuevo) | lo de ACTUALIZAR que usa el vigía |
+| `programas/instalar/serie.c`, `prueba_serie.c` (nuevos) | la serie vista (la mayor de .SER y .SNU) y su prueba en el anfitrión |
+| `programas/instalar/actualizar.c` | `catalogo_de` (la firma y la lectura, sin red ni ventana), `pon_clave`, `pon_base`; `ultimo_fallo` (la red o el servidor); un 4xx no se reintenta; `--vigia` y `mirar` |
+| `programas/instalar/hazinstalar.sh` | vigia.c y avisa.o en ACTUALIZAR |
+| `programas/ventanas/avisos.c`, `avisos.h` | `sesion=1` (guardado hasta que entre alguien), `/ACTUALIZAR=--ventana` solo del sistema y por `avisos_sistema`, `/AJUSTES=actualizaciones` |
+| `programas/ventanas/ventanas.c` | arranca `ACTUALIZAR --vigia` (instalado); «Instalar ahora» → «Actualizar…» |
+| `oficina/comun/avisa.c`, `avisa.h` | el campo `sesion` |
+| `programas/ajustes/ajustes.c` | «Mirar cada día si hay actualizaciones» y «La última vez que se miró»; y un arreglo de antes: como la capa «so» ignora SIGCHLD, `waitpid` del hijo de ADMIN daba ECHILD y Ajustes se quedaba en «aún está abierto lo de antes» (no volvía a leer nada; tampoco con «Buscar…» o la hora por Internet): ahora, con ECHILD, lo da por acabado y vuelve a leerlo |
+| `programas/ventanas/avisos_prueba.c` | las pruebas nuevas de los avisos (abajo) |
+| `programas/instalar/pruebas_aviso.sh` (nuevo) | la prueba en QEMU (abajo) |
+
+### Cómo se ha probado
+
+En el servidor, por la mañana (antes de las 16:30), con KVM y QEMU sin
+pantalla (`-display none`), sobre los programas de esta rama (hazlos.sh
+incremental, con lo compilado de la 0.16.4) y el núcleo de la 0.16.4 (este
+trabajo no lo toca).
+
+- **En el anfitrión** (`avisos_prueba`, ASan y UBSan, por el socket de
+  verdad): **25 bien, 0 mal** (eran 19): el aviso de las actualizaciones
+  llega; «Instalar ahora» de uid 0 llama a «Actualizar…» del menú Inicio y no
+  lanza la orden tal cual; «Más tarde», nada; el mismo aviso mandado por el
+  uid 65534: «Instalar ahora» no hace nada; con la pantalla de entrada, el
+  de «sesion=1» espera y sale al entrar; uno sin «sesion=1», como antes.
+- **En QEMU** (`programas/instalar/pruebas_aviso.sh PROGRAMAS NÚCLEO
+  [CARPETA]`): ACTUALIZAR con una clave de PRUEBA hecha al empezar (se mira
+  que no lleva la de la familia; la de verdad ni se lee), INSTALAR en un
+  NVMe vacío (la usuaria Ana, que pone su contraseña en la primera entrada),
+  y luego un arranque por día simulado (`-rtc base=`), con el servidor de
+  prueba (`servidor.py`) y catálogos firmados con esa clave y sistemas de
+  mentira:
+
+| # | Qué | Resultado |
+|---|---|---|
+| 1 | sin novedad (el catálogo trae la 0.16.4) | VENTANAS arranca el vigía; el hijo baja como uid/gid 65534; firma buena, serie 100: «al día», sin aviso |
+| 2 | al día siguiente, la 0.99.1 | un aviso, «Hay 1 actualización»; llega con la pantalla de entrada, espera y sale al entrar; «Instalar ahora» pide la contraseña de la administradora y abre ACTUALIZAR, que pregunta («Ahora no»): el servidor solo ve el catálogo |
+| 3 | otro día, el mismo catálogo | «hay 1 (sistema 0.99.1), las mismas de las que se avisó el 11/12/2026 a las 11:00: no se repite» |
+| 3 b | el mismo día, otro arranque | «mirado hace 239 min: la próxima vez, dentro de 21 h» (no baja nada) |
+| 4 | otro día, la 0.99.2 | avisa otra vez (uno); un clic en el aviso abre Ajustes › Actualizaciones; la campana con la lista de hoy; ACTUALIZA.SER sube a 102 |
+| 5 | la firma mala (cambiado después de firmar) | sin aviso; en el registro «MAL: la firma del catálogo no es buena»; la serie no se apunta |
+| 6 | una serie más vieja (50 < 102, firma buena) | sin aviso; «MAL: la serie del catálogo baja (50 < 102)» |
+| 7 | «sinred» (con la red de QEMU puesta), sin tarjeta, el servidor caído | ni lo intenta en los dos primeros (el servidor no recibe nada); el tercero, «no se ha podido mirar (no se llega al servidor): callado»; ningún aviso |
+| 8 a | apagarlo en Ajustes | el interruptor pide la contraseña (ADMIN), `ACTUALIZAR mirar no` deja `mirar=no` y Ajustes enseña «No» |
+| 8 | apagado, otro día | «está apagado»: no mira (el servidor no recibe nada) |
+| 9 | encendido otra vez | mira; la 0.99.2 ya avisada, no se repite; Ajustes con «La última vez que se miró» |
+
+**14 bien, 0 mal** (con las tres de antes: ACTUALIZAR con la clave de prueba, los servidores e INSTALAR), unos 20 minutos. Ningún QEMU ni servidor de prueba queda en marcha (QEMU con `setsid`, parado por su grupo; toda espera, con plazo).
+
+Las capturas (la entrada sin el globo, el aviso, la contraseña de
+«Instalar ahora», ACTUALIZAR preguntando, el aviso de la 0.99.2, Ajustes
+abierto con un clic en el aviso, la campana, apagarlo en Ajustes y Ajustes
+con «No» y con «Sí»), el registro de la prueba y la salida, en
+`/root/FTP/HispaDOS/Estudios/Hispa64-aviso-actualizar/`.
+
+### La revisión de Claude 1 (10/12/2026)
+
+Ningún crítico ni alto; lo que importaba (la firma en el padre, la serie, la
+orden solo de uid 0, las escrituras atómicas), bien. Arreglado en la rama, un
+commit por hallazgo:
+
+| | Lo que vio | El arreglo |
+|---|---|---|
+| B1, B2 | la razón que manda el hijo («E ...») se copiaba con `strcspn` sin mirar el final: con «E\nX», basura al registro; hasta el tope, lectura fuera del bloque; y se podían meter líneas falsas en ACTUALIZA.REG | solo «E red », «E servidor » y «E otro », hasta el salto de línea, 200 octetos como mucho, los caracteres de control como «?» (`razon_limpia`) |
+| B3 | `waitpid` sin plazo: un hijo que cierra la tubería y no acaba colgaba al vigía (con el candado) | `espera_hijo`: WNOHANG, a los 10 s SIGKILL, 5 s más como mucho |
+| B4 | `al_escribir` crecía sin tope y CAT_MAX se miraba al final | el tope en `al_escribir` (el catálogo 1 MB, la firma 4 KB; `ultimo_fallo` 3, sin reintentar); el hijo con RLIMIT_AS (256 MB: Hispa-64 lo acepta y aún no lo aplica) y RLIMIT_NOFILE (64) |
+| B5 | ACTUALIZA.SER con O_TRUNC y sin mirar el resultado (un corte, el suelo a 0) | `escribe_serie`: ACTUALIZA.SNU con fsync, renombrar, sync y leído otra vez; en ACTUALIZAR y en el vigía |
+| B6 | el candado, un socket abstracto: cualquiera podía atarlo antes y dejar el equipo sin vigía | flock de `/casa/.hispa/actualizar-vigia.lck` (con cuentas, solo lo abre uid 0) |
+| inf. | — | el hijo cierra todo menos 0, 1, 2 y la tubería antes de bajar privilegios; comprueba también `getresgid` y que no quedan grupos; un catálogo que no vale (firma, serie) no cuenta como mirado: otra vez dentro de una hora |
+
+Reproducido con un arnés como el suyo (ASan y UBSan, las funciones de
+vigia.c tal cual): con «E\nX», con líneas falsas, llenando hasta el tope, con
+\r y con 5.000 octetos, sin errores y la razón limpia; el hijo que no acaba,
+parado a los 10 s (antes, para siempre). Después, `avisos_prueba` 25 bien y
+`pruebas_aviso.sh` en QEMU **14 bien, 0 mal** (otra vez).
+
+**B5, segunda vuelta** (Claude 1 comprobó los arreglos: B1 a B4, B6 y los
+informativos, bien; B5, a medias). En Hispa-64, **renombrar encima de un
+archivo que ya está no es atómico**: `vfs_renombra` borra primero el destino
+(`fs_borra`, vfs64.cas) y luego renombra (`fs_renombra`; `fat_renombra`, en
+fat64.cas, espera el destino ya borrado). Si se va la luz entre los dos,
+ACTUALIZA.SER no está (queda ACTUALIZA.SNU, entero: se escribe con fsync
+antes) y ACTUALIZAR leía la serie 0: sin el suelo contra la vuelta atrás.
+Ahora (`programas/instalar/serie.c`, nuevo, en ACTUALIZAR y en el vigía):
+
+- al leer la serie, la mayor de ACTUALIZA.SER y ACTUALIZA.SNU (`lee_serie`;
+  un .SNU vacío o cortado al escribirlo no cuenta: .SER sigue entero);
+- al escribirla, nunca menos que lo que ya haya en cualquiera de las dos;
+- el estado del vigía: si falta ACTUALIZA.AVI, el ACTUALIZA.AVI.nue.
+
+Probado en el anfitrión con `prueba_serie.c` (ASan y UBSan; `SIS=` una
+carpeta de prueba): **8 bien, 0 mal**. Incluye «falta .SER y está .SNU»
+(102, no 0), escribir una menor con ese .SNU (se queda 102), el .SNU vacío,
+con basura o menor (sigue .SER) y escribir una mayor (sube y el .SNU se va).
+`avisos_prueba`, 25 bien; `pruebas_aviso.sh` en QEMU, **14 bien, 0 mal**.
+
+**Pendiente, del núcleo**: el renombrar atómico de verdad en vfs64.cas y
+fat64.cas (cambiar la entrada del directorio de una vez, sin borrar antes el
+destino). No se ha tocado: es del núcleo, y lo de arriba ya basta para la
+serie y el estado del vigía.
+
+### Lo que queda
+
+- **Publicar**: la rama no se ha subido ni hay imagen; para que lo vea un
+  equipo de verdad hace falta una versión con ella (la 0.16.5 o la 0.17).
+- **El primer aviso tras actualizar a esta versión**: los equipos con la
+  0.16.4 instalada no tienen el vigía; el primer aviso lo verán cuando
+  instalen a mano la versión que lo traiga.
+- Un recordatorio si se deja pasar mucho tiempo (por ejemplo, otra vez a los
+  7 días con lo mismo) no se ha hecho: lo pedido era no repetir lo mismo.

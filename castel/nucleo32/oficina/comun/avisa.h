@@ -19,6 +19,10 @@
  *   insiste=1   el sonido otra vez cada 5 s mientras se ve (hasta 12);
  *   clave=K     uno nuevo con la misma clave (del mismo usuario) sustituye
  *               al de antes;
+ *   sesion=1    [h64-aviso-actualizar] (solo los del sistema, uid 0) si llega
+ *               con la pantalla de entrada, VENTANAS lo guarda y lo enseña
+ *               cuando entra alguien (si no, se perdería al entrar: la lista
+ *               empieza de cero con cada sesión);
  *   orden, orden1, orden2: lo que VENTANAS lanza (como el usuario) con un
  *               clic en el aviso y con cada botón, aunque el programa que
  *               avisó ya no esté; solo las órdenes de la lista de VENTANAS
@@ -54,6 +58,7 @@ typedef struct {
 	const char *clave;		/* uno nuevo con la misma clave sustituye al de antes */
 	int fijo;			/* no se va solo */
 	int insiste;			/* el sonido, otra vez cada 5 s */
+	int sesion;			/* [h64-aviso-actualizar] (uid 0) con la pantalla de entrada, guardado hasta que entre alguien */
 } avisa_dato;
 
 /* manda el aviso. Sin «respuesta»: 0 si lo ha recibido VENTANAS, -1 si no.
