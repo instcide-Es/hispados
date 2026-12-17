@@ -81,6 +81,7 @@ módulo UDisposi
     variable prop: nat32                        ; la ficha que se ve
     variable pestaña: nat32
     variable ficha_t: arreglo [3000] de byte
+    variable arr_t: arreglo [600] de byte      ; (ARRANQUE-SEGURO) el estado del arranque seguro (la llamada 265)
 
     ; =========================================================================
     ;  Las tablas de nombres (lo que se sabe y lo típico): «\nCLAVE Nombre»
@@ -726,6 +727,12 @@ módulo UDisposi
         dd[4] := cuenta(EST_APAGADO)
         formatear(t, 200, "Resumen: %u dispositivos; %u funcionan, %u SIN CONTROLADOR, %u CON ERROR, %u desactivados.\n", dd)
         añade_inf(t)
+        ; (ARRANQUE-SEGURO) los drivers desactivados por un fallo de arranque
+        si estado_arranque(arr_t, 600) y buscar(arr_t, "Desactivados por") <> nulo entonces
+            añade_inf("Arranque seguro: ")
+            añade_inf(arr_t)
+            añade_inf("  (para volver a activar uno: DISPOSIT /REACTIVAR NOMBRE)\n")
+        fin
         ; lo que falta, lo primero
         si dd[2] + dd[3] <> 0 entonces
             añade_inf("\nLo que falta (sin controlador o con error):\n")
@@ -3483,6 +3490,35 @@ si sin_poder <> 0 entonces
     fin
 
     ; =========================================================================
+    ; (ARRANQUE-SEGURO) DISPOSIT /REACTIVAR NOMBRE (RED.BIN, WIFI.BIN...): con
+    ; el modo administrador (se pide si no se tiene)
+    función reactivar(args: puntero a byte): byte
+        variable nom: arreglo [24] de byte
+        variable r: nat32
+        nom[0] := 0
+        palabra(args, 1, nom, 24)
+        a_mayúsculas(nom)
+        si nom[0] = 0 entonces
+            escribir("Diga cuál: DISPOSIT /REACTIVAR NOMBRE (lo dice DISPOSIT /ARRANQUE).\n")
+            devolver 1
+        fin
+        si no es_admin() y no pedir_admin() entonces
+            escribir("Para volver a activar un driver hace falta el modo administrador.\n")
+            devolver 1
+        fin
+        r := reactivar_driver(nom)
+        si r = 0 entonces
+            escribir(nom, ": activado otra vez; se pondrá en marcha en el próximo arranque.\n")
+            devolver 0
+        fin
+        si r = 1 entonces
+            escribir(nom, ": activado otra vez, pero solo hasta apagar (la unidad del sistema no se deja escribir).\n")
+            devolver 0
+        fin
+        si r = DENEGADO entonces escribir("Para volver a activar un driver hace falta el modo administrador.\n") sino escribir(nom, " no está desactivado por un fallo de arranque.\n") fin
+        devolver 1
+    fin
+
     función principal(): byte
         variable args: arreglo [160] de byte
         variable p: arreglo [100] de byte
@@ -3514,8 +3550,19 @@ si sin_poder <> 0 entonces
             si empieza_por(aviso, "Informe guardado") entonces devolver 0 fin
             devolver 1
         fin
+        ; (ARRANQUE-SEGURO) DISPOSIT /ARRANQUE: los drivers desactivados por un
+        ; fallo de arranque; DISPOSIT /REACTIVAR NOMBRE: volver a activar uno
+        si iguales(p, "/ARRANQUE") entonces
+            si no estado_arranque(informe, 2000) entonces
+                escribir("Este núcleo no tiene el arranque seguro.\n")
+                devolver 1
+            fin
+            escribir(informe)
+            devolver 0
+        fin
+        si iguales(p, "/REACTIVAR") entonces devolver reactivar(args) fin
         si iguales(p, "/?") entonces
-            escribir("DISPOSIT [/INFORME | /GUARDAR [RUTA] | /ENVIAR [/SI] [/SERVIDOR=url]]: el Administrador de dispositivos.\n")
+            escribir("DISPOSIT [/INFORME | /GUARDAR [RUTA] | /ENVIAR [/SI] [/SERVIDOR=url] | /ARRANQUE | /REACTIVAR NOMBRE]: el Administrador de dispositivos.\n")
             devolver 0
         fin
         r := ventana_principal()

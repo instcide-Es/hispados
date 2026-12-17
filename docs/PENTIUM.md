@@ -16794,6 +16794,82 @@ da a ella los botones); `maquina` (las partes 16 y 17, el CD «como
 VirtualBox») hace lo mismo con la medida de la pantalla que dice el puerto
 serie.
 
+## 14 septenquadragies. El arranque seguro: el driver que tumba el arranque se desactiva solo (rama pentium-arranque-seguro, «(ARRANQUE-SEGURO)», 17/12/2026)
+
+Idea de LiberNT 660491d4 (sin código: solo la idea de su mensaje; LiberNT es
+GPL-3). Escrito desde cero en `nucleo32/arrseguro.cas`.
+
+**Qué hace.** Antes de poner en marcha cada servicio que hace de driver
+(**ACPI.BIN, RED.BIN, WIFI.BIN, SONIDO.BIN y BT.BIN**) el núcleo apunta
+`estado=empezando X` en el **estado del arranque** y lo deja en el disco. A
+los 10 s de estar el escritorio en marcha apunta `estado=escritorio OK`. Al
+arrancar mira cómo acabó el anterior:
+
+- si se quedó en `empezando X`, cuenta un fallo para X (`sospechoso=X`,
+  `veces=N`);
+- si eso pasa **dos arranques seguidos con la misma X**, X se apunta como
+  `desactivado=X` y **ya no se pone en marcha** (en este arranque ni en los
+  siguientes). El escritorio lo avisa en un cuadro: «RED.BIN (la red) se ha
+  desactivado: el equipo no llegó a arrancar dos veces seguidas mientras se
+  cargaba...», con **«Volver a activarlo»** (con usuarios, solo un
+  administrador) y «Aceptar»;
+- un arranque que llega al escritorio pone la cuenta a cero.
+
+Lo imprescindible (el disco del sistema, el teclado, la pantalla) va en el
+núcleo y no pasa por aquí: nunca se salta. Para eso está la entrada **«a
+prueba de fallos»** del menú de GRUB (la memoria USB y lo instalado):
+`minimo` en la línea del núcleo no pone en marcha ninguno de esos cinco
+servicios. Otras palabras: `reactivartodo` (vuelve a activar todo lo
+desactivado) y `sinarranqueseguro` (ni se mira ni se escribe nada). Para las
+pruebas, `pruebacuelga=X`: el núcleo se queda colgado, con las
+interrupciones cerradas, al empezar a cargar X (el driver de prueba que
+tumba el arranque).
+
+**Dónde se guarda.** En un sistema instalado, `C:\HISPA\ARRANQUE.EST` (la
+zona protegida: solo lo escribe el núcleo); en la memoria USB sin instalar,
+`\ARRANQUE.EST` en su raíz (al lado de ARRANQUE.TXT). Es texto:
+
+```
+; Hispa-Pentium: el estado del arranque (lo escribe el nucleo; ...)
+estado=empezando RED.BIN
+sospechoso=RED.BIN
+veces=1
+desactivado=BT.BIN
+```
+
+Se escribe **entero** en `ARRANQUE.NUE`, se borra `ARRANQUE.EST` y
+`ARRANQUE.NUE` pasa a llamarse `ARRANQUE.EST` (el renombrar asienta el
+disco). Si se va la corriente a medias queda uno de los dos entero: se lee
+`ARRANQUE.EST` y, si no está, `ARRANQUE.NUE`; lo que no se entiende se
+ignora y se arranca como siempre. Un arranque normal escribe el estado **dos
+veces** (el `empezando` del servicio que se carga y el `escritorio OK`); el
+`empezando` solo se escribe cuando el programa del servicio está en el disco
+(se mira en `carga_de_con`, ya abierto).
+
+**Con el disco de solo lectura** (el CD, una memoria protegida, los módulos
+del cargador o sin «escritura») no se lleva la cuenta: **sin efecto**, y se
+dice en ARRANQUE.TXT («arranque seguro: la unidad del sistema (C:) es de
+solo lectura...»). Lo desactivado que ya diga el archivo sí se respeta.
+
+**Verlo y volver a activarlo.** `DISPOSIT /ARRANQUE` dice lo desactivado y
+dónde se guarda; `DISPOSIT /REACTIVAR NOMBRE` lo vuelve a activar para el
+próximo arranque (pide el modo administrador); el informe del Administrador
+de dispositivos lleva la línea «Arranque seguro: Desactivados por un fallo
+de arranque: ...». Por debajo, **la llamada 265** (usuario.cas): EBX = 0, el
+estado en texto (cualquiera); EBX = 1, volver a activar uno (solo el modo
+administrador).
+
+**En el código.** `arrseguro.cas` (el módulo); `semilla.cas` (al_arrancar,
+con los discos vistos y antes de ACPI; `permitido("ACPI.BIN")`);
+`usuario.cas` (`permitido` en lanza_red, lanza_sonido, arranca_sonido,
+lanza_bt y mira_bt; `empieza_ruta` en `carga_de_con`, para los cinco, con
+WIFI.BIN, que lanza RED.BIN; la llamada 265); `escritorio.cas` (`escritorio
+OK` a los 10 s y el aviso); `udisposi.cas` (/ARRANQUE, /REACTIVAR, el
+informe); `uinstala.cas` y `usb.sh` (la entrada «a prueba de fallos»);
+`permisos.cas` (ARRANQUE.EST y ARRANQUE.NUE, solo el núcleo).
+
+**Las pruebas:** la parte 85, `SOLO=arrseguro` (`pruebas_arrseguro.sh`).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -2018,6 +2018,7 @@ módulo Semilla
         variable e, sm: nat32
         variable línea: arreglo [600] de byte
         variable d: arreglo [3] de nat32
+        si no Arrseguro.permitido("ACPI.BIN") entonces devolver fin      ; (ARRANQUE-SEGURO)
         ; (UEFI) sin BIOS, la RSDP no está en su zona: la que ha copiado GRUB
         ; (su dirección física), detrás de lo que dice el cargador; y el
         ; SMBIOS, el de la tabla del sistema de EFI
@@ -2114,6 +2115,9 @@ módulo Semilla
         arranca_cuentas()                       ; (USUARIOS) los usuarios y la semilla del azar
         si palabra_del_cargador("instalar") = nulo entonces traslada_firmware() fin     ; (0.8.18, TRASLADO-FW)
         si palabra_del_cargador("teclado=us") <> nulo entonces pon_teclado(falso) fin
+        ; (ARRANQUE-SEGURO) cómo acabó el arranque anterior (ARRANQUE.EST): lo
+        ; que no llegó al escritorio dos veces seguidas, desactivado
+        si palabra_del_cargador("instalar") = nulo entonces Arrseguro.al_arrancar() fin
         si Sdacpi.tableta = Sdacpi.T_APRENDER entonces
             aprende_con_acpi()                  ; (BAY-TRAIL) y luego, sin ACPI
         sino si palabra_del_cargador("sinacpi") = nulo y palabra_del_cargador("instalar") = nulo entonces

@@ -516,6 +516,9 @@ G
   # (OHCI, como el TravelMate 632XV), como lo prepara Windows; no va por omisión
   # todavía. Al final del menú: las entradas de antes siguen en su sitio
   entrada "Portatiles de hacia el 2000 (USB 1.1, como el TravelMate): el escritorio, el USB como Windows" ESCRIT8.BIN "escritorio $N hidwindows"
+  # (ARRANQUE-SEGURO) a prueba de fallos: sin los servicios que hacen de driver
+  # (los que el arranque seguro desactiva solo si cuelgan dos veces seguidas)
+  entrada "Hispa-Pentium 0.8: a prueba de fallos (sin ACPI, la red, el Wi-Fi, el sonido ni el Bluetooth)" ESCRIT8.BIN "escritorio $N minimo"
   printf 'menuentry "Portatiles de hacia el 2000 (USB 1.1): instalar en el disco duro, con el USB como Windows" {\n  multiboot /SEMILLA.BIN instalar unidad=M hidwindows%s\n%s  boot\n}\n' "${INSTALAR_MAS:+ $INSTALAR_MAS}" "$INSTALA"
   [ -n "$EFI_PLAT" ] && echo fi         # (UEFI)
 } > $W/m/boot/grub/grub.cfg
