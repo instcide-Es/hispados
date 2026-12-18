@@ -553,7 +553,7 @@ static void llega(aviso *ap)
 /* [arranque seguro] el aviso del driver desactivado (lo hace VENTANAS al
  * empezar, con lo que dice el núcleo): fijo, del sistema; con la pantalla
  * de entrada, espera a que entre alguien */
-void avisos_arranque(const char *driver, const char *que_es, int (*reactiva)(const char *))
+void avisos_arranque(const char *driver, const char *que_es, int varios, int (*reactiva)(const char *))
 {
 	aviso a;
 
@@ -563,7 +563,8 @@ void avisos_arranque(const char *driver, const char *que_es, int (*reactiva)(con
 	a.icono = AV_AVISO;
 	copia(a.programa, "Arranque seguro", sizeof a.programa);
 	snprintf(a.titulo, sizeof a.titulo, "%s (%s) se ha desactivado", driver, que_es);
-	snprintf(a.texto, sizeof a.texto, "El equipo no llegó a arrancar dos veces seguidas mientras se cargaba. Si ya está arreglado, vuelva a activarlo (o en la consola: ADMIN ARRANQUE REACTIVAR %s).", driver);
+	snprintf(a.texto, sizeof a.texto, "El equipo no llegó a arrancar dos veces seguidas mientras se cargaba.%s Si ya está arreglado, vuelva a activarlo (o en la consola: ADMIN ARRANQUE REACTIVAR %s).",
+		 varios ? " Se estaban cargando otros a la vez: puede que no sea este." : "", driver);
 	copia(a.boton[0], "Volver a activarlo", sizeof a.boton[0]);
 	copia(a.boton[1], "Aceptar", sizeof a.boton[1]);
 	snprintf(a.orden[0], sizeof a.orden[0], "%s%s", ORDEN_REACTIVA, driver);

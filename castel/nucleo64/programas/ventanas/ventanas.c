@@ -2448,11 +2448,23 @@ static void bloquea(void);
  * (el vigía de ACTUALIZAR): lo mismo que «Actualizar…» del menú Inicio */
 /* [arranque seguro] (arranque64.cas) el driver desactivado en este arranque
  * porque el equipo no llegó a arrancar dos veces seguidas: el núcleo lo dice
- * una vez (la llamada 681, op 2: «NOMBRE|qué es») y aquí se avisa; «Volver a
+ * una vez (la llamada 681, op 2: «NOMBRE|qué es|varios») y aquí se avisa; «Volver a
  * activarlo» se lo pide al núcleo (op 1: VENTANAS es uid 0) */
 static int reactiva_driver(const char *n)
 {
-	long r = syscall(681, 1L, n, 0L);
+	long r;
+
+	/* con cuentas, como «Actualizar…»: la contraseña de un administrador
+	 * (ADMIN lanza «ARRANQUE REACTIVAR X» como uid 0); sin cuentas, ya */
+	if (sesion >= 0) {
+		char o[64];
+
+		snprintf(o, sizeof o, "/ARRANQUE=REACTIVAR=%s", n);
+		di("arranque seguro: %s, volver a activarlo: con la contraseña de un administrador (ADMIN)", n);
+		abre_admin(o);
+		return 0;
+	}
+	r = syscall(681, 1L, n, 0L);
 
 	di("arranque seguro: %s, volver a activarlo: %ld", n, r);
 	return r >= 0 ? 0 : -1;
@@ -2460,8 +2472,9 @@ static int reactiva_driver(const char *n)
 
 static void aviso_arranque_seguro(void)
 {
-	char t[256], *barra;
+	char t[256], *barra, *b2;
 	long r = syscall(681, 2L, t, (long)sizeof t);
+	int varios = 0;
 
 	if (r != 1)
 		return;
@@ -2470,8 +2483,13 @@ static void aviso_arranque_seguro(void)
 	if (!barra)
 		return;
 	*barra = 0;
-	di("arranque seguro: %s está desactivado (no llegó a arrancar dos veces seguidas): el aviso", t);
-	avisos_arranque(t, barra + 1, reactiva_driver);
+	b2 = strchr(barra + 1, '|');	/* (A-1) «|varios»: había más de uno sin terminar */
+	if (b2) {
+		*b2 = 0;
+		varios = !strcmp(b2 + 1, "varios");
+	}
+	di("arranque seguro: %s está desactivado (no llegó a arrancar dos veces seguidas%s): el aviso", t, varios ? "; había otros sin terminar" : "");
+	avisos_arranque(t, barra + 1, varios, reactiva_driver);
 }
 
 static void actualiza_de_aviso(void)

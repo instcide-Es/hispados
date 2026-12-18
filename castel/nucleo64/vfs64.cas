@@ -1288,6 +1288,20 @@ módulo Vfs64
         devolver r
     fin
 
+    ; [arranque seguro] (Arranque64) los primeros n octetos, en su sitio (solo
+    ; en FAT: Fat64.fat_en_sitio, sin la entrada ni la FAT)
+    público función vfs_en_sitio(a: puntero a Abierto, k: nat64, n: nat64): ent64
+        variable r: ent64
+        variable nd: puntero a Nodo
+        nd := nodo(a.nodo)
+        si mm(nd.montaje).solo_leer <> 0 entonces devolver EROFS fin
+        si mm(nd.montaje).clase <> FS_FAT entonces devolver EINVAL fin
+        cierra_vfs()
+        r := fat_en_sitio(nd.montaje, nd, k, n)
+        abre_vfs()
+        devolver r
+    fin
+
     ; [etapa 11 a] en la casa, lo grande a trozos de 1 MB: cada trozo es una
     ; escritura entera (el tamaño al día), y entre dos se confirma el diario si
     ; hace falta (lo confirmado, siempre después de un trozo: un archivo

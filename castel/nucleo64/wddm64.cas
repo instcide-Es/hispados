@@ -213,6 +213,7 @@ módulo Wddm64
                 devolver ENODEV
             caso 19:
                 wd_listo := cierto
+                Arranque64.driver_listo("WDDMD")      ; [arranque seguro] (A-1) listo: fuera de los pendientes
                 devolver 0
             si no: devolver EINVAL
         fin

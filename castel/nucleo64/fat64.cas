@@ -750,6 +750,22 @@ módulo Fat64
         devolver ent64(hecho)
     fin
 
+    ; [arranque seguro] (Arranque64) cambia EN SU SITIO los primeros «cuánto»
+    ; octetos de un archivo que ya los tiene (dentro de su primer cúmulo): sin
+    ; tocar su entrada de la carpeta (ni la fecha ni el tamaño) ni la FAT, y
+    ; ya en el disco. Lo escrito, o EINVAL (más corto, sin cúmulo) o EIO
+    público función fat_en_sitio(m: nat32, n: puntero a Nodo, de: nat64, cuánto: nat64): ent64
+        variable x: puntero a Montaje
+        variable c: nat64
+        x := mm(m)
+        si cuánto = 0 o cuánto > n.tamaño o cuánto > x.oct_cúmulo entonces devolver EINVAL fin
+        c := cúmulo_de(x, n, 0, falso, falso)
+        si c = 0 entonces devolver EINVAL fin
+        si no cb_escribe(x.disco, pos_cúmulo(x, c), de, cuánto) entonces devolver EIO fin
+        si cb_vacía(x.disco) < 0 entonces devolver EIO fin
+        devolver ent64(cuánto)
+    fin
+
     ; el archivo, de ese tamaño (más corto: suelta los cúmulos de más; más
     ; largo: ceros)
     público función fat_trunca(m: nat32, n: puntero a Nodo, nuevo: nat64): ent64

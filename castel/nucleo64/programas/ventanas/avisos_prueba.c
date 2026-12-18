@@ -279,14 +279,14 @@ int ofi_principal(const char *args)
 	avisos_sesion(-1);
 	reactivado[0] = 0;
 	lanzado[0] = 0;
-	avisos_arranque("WIFID", "el Wi-Fi", reactiva_prueba);
+	avisos_arranque("WIFID", "el Wi-Fi", 1, reactiva_prueba);
 	MIRA(avisos_hoy() == 1, "[arranque seguro] el aviso del driver desactivado llega (sin cuentas: enseguida)");
 	dibuja(car, "avisos-arranque-seguro");
 	MIRA(avisos_boton_xy(0, 1, &x, &y) && avisos_pulsa(x, y) && !strcmp(reactivado, "WIFID") && !lanzado[0],
 	     "[arranque seguro] «Volver a activarlo»: se le pide al núcleo con el nombre del driver (no se lanza ninguna orden)");
 	avisos_sesion(-2);
 	reactivado[0] = 0;
-	avisos_arranque("WDDMD", "el driver de gráficos del fabricante", reactiva_prueba);
+	avisos_arranque("WDDMD", "el driver de gráficos del fabricante", 0, reactiva_prueba);
 	MIRA(avisos_hoy() == 0, "[arranque seguro] con la pantalla de entrada, espera");
 	avisos_sesion(1000);
 	MIRA(avisos_hoy() == 1 && avisos_boton_xy(0, 2, &x, &y) && avisos_pulsa(x, y) && !reactivado[0],

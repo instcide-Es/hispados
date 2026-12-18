@@ -1130,7 +1130,7 @@ módulo Hispa64
         variable n: nat64
         variable r: ent64
         si cerrar entonces para_wddm() fin  ; [W3] el driver de gráficos del fabricante, parado como es debido
-        si cerrar entonces Arranque64.arranque_listo() fin     ; [arranque seguro] se apaga como es debido: el arranque fue bien
+        si cerrar entonces Arranque64.al_apagar_a_mano() fin   ; [arranque seguro] se apaga como es debido: bueno solo con el escritorio ya en marcha (A-2)
         pant_al_día()                       ; [etapa 8] lo que quede por dibujar
         si cb_n = 0 entonces devolver fin
         n := cb_sucios
@@ -2085,6 +2085,7 @@ módulo Hispa64
                 fin
             fin
             si p <> nulo entonces
+                Arranque64.escritorio_visto := cierto     ; [arranque seguro] (A-2) apagar desde aquí cuenta como bueno
                 cam_escritorio(p.id)            ; [la cámara] el único que contesta por el usuario
                 opt_escritorio(p.id)            ; [grabar] y el único que da el permiso de grabar
                 ; ([estable] hasta que acabe, o el botón: 250 ms como mucho; antes, cada 20 ms)
@@ -2324,16 +2325,22 @@ módulo Hispa64
 
     variable wifi_modo: arreglo [210] de byte    ; [etapa 13] «wifi=...»
     variable cuelga_prueba: arreglo [210] de byte    ; [arranque seguro] «prueba=cuelga=X» (solo las pruebas: no en lo instalado)
+    variable tarda_prueba: arreglo [210] de byte     ; [arranque seguro] «prueba=tarda=X» (lo mismo)
 
     ; [arranque seguro] lo de la línea para Arranque64
     función prepara_arranque_seguro()
         cuelga_prueba[0] := 0
-        si no en_la_línea("sistema=") entonces valor_de("prueba=cuelga=", dirección(cuelga_prueba[0])) fin
-        Arranque64.arranque_mira(tiene("minimo"), tiene("reactivartodo"), tiene("sinarranqueseguro"), dirección(cuelga_prueba[0]))
+        tarda_prueba[0] := 0
+        si no en_la_línea("sistema=") entonces
+            valor_de("prueba=cuelga=", dirección(cuelga_prueba[0]))
+            valor_de("prueba=tarda=", dirección(tarda_prueba[0]))
+        fin
+        Arranque64.arranque_mira(tiene("minimo"), tiene("reactivartodo"), tiene("sinarranqueseguro"), dirección(cuelga_prueba[0]), dirección(tarda_prueba[0]))
     fin
 
     ; [arranque seguro] el intérprete o el escritorio, 10 s en marcha: «escritorio OK»
     función mira_listo(t0: nat64)
+        Arranque64.mira_listos()                ; (A-1) los que ya han acabado, fuera de los pendientes
         si ahora_ns() - t0 >= nat64(10) * 1000000000 entonces Arranque64.arranque_listo() fin
     fin
     variable nvidia_modo: arreglo [210] de byte  ; [etapa 14] «nvidia=...»
@@ -2522,6 +2529,7 @@ módulo Hispa64
             valor_de("wddm=", dirección(wddm_modo[0]))
             si arranca_wddm(dirección(wddm_modo[0])) entonces apaga_tras_wddm() fin
         fin
+        Arranque64.mira_listos()                ; [arranque seguro] (A-1) los que ya han acabado (NVIDIAD...), fuera de los pendientes
         ; [etapa 9] la red
         si no tiene("sinpruebas") y no tiene("sinred") y tic_va entonces pruebas_red() fin
         ; [etapa 11 a] suspender (S3): si el equipo sabe; «sins3», no

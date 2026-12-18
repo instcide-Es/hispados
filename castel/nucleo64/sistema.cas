@@ -3116,6 +3116,8 @@ módulo Sistema
         f2 := 0
         con2 := con_fd2(n, a2, a3, a5, f2)
         si con2 entonces usa2 := usa_fd2(p, f2, gen2) fin
+        ; [arranque seguro] (A-1) la primera llamada propia de WIFID, BTD, CAMARAD o GRABAD: ya está listo
+        si (n = 610 o (n >= 620 y n <= 629) o (n >= 640 y n <= 656)) entonces Arranque64.habla(p.id) fin
         según n
             caso 0: r := lee(p, a1, a2, a3, -1)
             caso 1: r := escribe(p, a1, a2, a3, -1)

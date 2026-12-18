@@ -15811,64 +15811,84 @@ Intel 7265, instalar junto a Windows en un equipo de verdad, Hispa-Servidor
 la clave).
 
 
-## 86. El arranque seguro: el driver que tumba el arranque se desactiva solo (17/12/2026, rama `h64-arranque-seguro`)
+## 86. El arranque seguro: el driver que tumba el arranque se desactiva solo (17-18/12/2026, rama `h64-arranque-seguro`)
 
 Idea de LiberNT 660491d4 (sin código: solo la idea de su mensaje; LiberNT es
 GPL-3). Lo mismo que Hispa-Pentium (`nucleo32/arrseguro.cas`, PENTIUM.md
-sección 14 quinquagies), escrito aparte en `nucleo64/arranque64.cas`.
+sección 14 quinquagies), escrito aparte en `nucleo64/arranque64.cas`. Con la
+primera revisión de Claude 1 (A-1, A-2 y A-3, 18/12).
 
-**Qué hace.** Antes de lanzar cada servicio que hace de driver (**WDDMD,
-NVIDIAD, WIFID, BTD, CAMARAD y GRABAD**: el gancho está en `Procesos.lanza`,
-por el nombre del programa, así vale también para los hilos que los vuelven
-a lanzar) el núcleo apunta `estado=empezando X` en **ARRANQUE.EST** y lo
-deja en el disco. Con el intérprete o el escritorio (o el servidor) **10 s
-en marcha**, o al apagar como es debido, `estado=escritorio OK` (la cuenta,
-a cero). Si el arranque
-anterior se quedó en `empezando X` **dos veces seguidas con la misma X**, X
-ya no se lanza (`desactivado=X`): `Procesos.lanza` dice que no («desactivado
-por un fallo de arranque (ARRANQUE REACTIVAR)»).
+**Qué hace.** Cada servicio que hace de driver (**WDDMD, NVIDIAD, WIFID,
+BTD, CAMARAD y GRABAD**) pasa a los **pendientes** al lanzarlo (el gancho de
+`Procesos.lanza`, por el nombre del programa, que vale también para los
+hilos que los vuelven a lanzar; y otro, ya lanzado, que apunta su pid) y
+sale cuando está **listo**: su primera llamada propia (WIFID la 610, BTD de
+la 620 a la 629, CAMARAD de la 640 a la 649, GRABAD de la 650 a la 656:
+`Arranque64.habla`), «listo» (WDDMD, la 660, op 19) o su proceso ha acabado
+(NVIDIAD; o cualquiera: no se ha colgado). Con todos listos, lo que pase
+después ya no se le culpa a ninguno (A-1).
+
+Con el intérprete o el escritorio (o el servidor) **10 s en marcha**, o al
+apagar como es debido **con el escritorio ya en marcha**, `escritorio OK`.
+Apagar antes de llegar no cuenta como bueno (A-2). Si el arranque anterior
+no llegó, cada pendiente suma uno en su cuenta y los demás vuelven a cero;
+el que llega a **2** (si son varios, **el primero que empezó**: el que más
+tiempo tuvo para estar listo) ya no se lanza: `Procesos.lanza` dice que no
+(«desactivado por un fallo de arranque (ARRANQUE REACTIVAR)»).
 
 - **El aviso**: VENTANAS, al empezar (después de la pantalla de entrada: con
   cuentas, sale al entrar alguien), pregunta al núcleo y pone un **aviso fijo
   del sistema**: «WIFID (el Wi-Fi) se ha desactivado — El equipo no llegó a
-  arrancar dos veces seguidas mientras se cargaba...», con **«Volver a
-  activarlo»** (VENTANAS, que es uid 0, se lo pide al núcleo; no se lanza
-  ninguna orden) y «Aceptar».
+  arrancar dos veces seguidas mientras se cargaba...», con **«Se estaban
+  cargando otros a la vez: puede que no sea este»** si había más de uno sin
+  terminar, y **«Volver a activarlo»** y «Aceptar». Sin cuentas, «Volver a
+  activarlo» se lo pide al núcleo (VENTANAS es uid 0); **con cuentas, como
+  «Actualizar…»: la contraseña de un administrador** (ADMIN lanza `ARRANQUE
+  REACTIVAR X`).
 - **La orden ARRANQUE** (`programas/arranque.c`): lo desactivado y dónde se
   guarda; `ARRANQUE REACTIVAR NOMBRE` lo vuelve a activar para el próximo
   arranque (uid 0: `ADMIN ARRANQUE REACTIVAR WIFID`).
-- **La llamada 681** (`hispa_arranque`; la 680 es la de `h64-prioridad-foco`): op 0, el estado en texto
-  (cualquiera); op 1, volver a activar (uid 0); op 2, el aviso de este
-  arranque, una vez (VENTANAS).
+- **La llamada 681** (`hispa_arranque`; la 680 es `hispa_prioridad`, de
+  `h64-prioridad-foco`): op 0, el estado en texto (cualquiera); op 1, volver
+  a activar (uid 0); op 2, el aviso de este arranque, una vez
+  («NOMBRE|qué es|varios», para VENTANAS).
 - **A prueba de fallos**: `minimo` en la línea (una entrada nueva del menú de
   la imagen: «Hispa-64: a prueba de fallos») no lanza ninguno de los seis.
   `reactivartodo` vuelve a activar todo; `sinarranqueseguro`, nada de esto.
-  Para las pruebas (no en lo instalado), `prueba=cuelga=X`: el núcleo se
-  queda colgado, sin interrupciones, al ir a lanzar X.
+  Para las pruebas (no en lo instalado), `prueba=cuelga=X` (el núcleo se
+  queda colgado, sin interrupciones, al ir a lanzar X) y `prueba=tarda=X` (X
+  no llega a estar listo).
 
 **Con la vuelta al firmware de la W10** (`wddm64.cas`): son dos mitades de
 lo mismo, sin repetir nada. La W10 cubre el driver de gráficos que falla o
-se rinde **con el sistema en marcha** (el servicio pide volver a la pantalla
-del firmware, o el núcleo la recupera si el servicio cae). El arranque
-seguro cubre el que **cuelga el equipo entero** (nadie vuelve a pedir el
-modo seguro): saltado WDDMD (`arranca_wddm` mira `arranque_permite`), la
-pantalla sigue siendo la del firmware, el mismo modo seguro, y se dice
-(«WDDM: WDDMD no se lanza (arranque seguro): la pantalla, la del firmware
-(el modo seguro)»).
+se rinde **con el sistema en marcha**. El arranque seguro cubre el que
+**cuelga el equipo entero**: saltado WDDMD (`arranca_wddm` mira
+`arranque_permite`), la pantalla sigue siendo la del firmware, el mismo modo
+seguro, y se dice.
 
-**Dónde se guarda.** En un sistema instalado, **`/sistema/ARRANQUE.EST`**
-(la partición del sistema, que escribe el núcleo). En la memoria USB y las
-imágenes de prueba, **al lado de ARRANQUE.TXT** (la partición de pruebas
-HISPA64.PRB o la de `/boot/HISPA64.BIN`, que se deja escribir solo el rato
-de guardarlo: `Registro64.guarda_junto`). Se escribe entero en
-`ARRANQUE.NUE`, se vacía al disco y pasa a llamarse `ARRANQUE.EST`; si se va
-la corriente a medias queda uno de los dos entero (se lee ARRANQUE.EST y, si
-no está, ARRANQUE.NUE). **Sin sitio en el que escribir** (sin /sistema ni
-partición de arranque FAT; o si escribir falla: una memoria protegida) no
-se lleva la cuenta: **sin efecto**, y se dice en ARRANQUE.TXT. Un arranque que no lanza ninguno de los seis, tras
-uno que llegó al escritorio, no escribe nada (el disco del sistema no
-cambia: lo mira `pruebas_discos64.sh`).
+**Dónde se guarda y cómo (A-3).** En un sistema instalado,
+**`/sistema/ARRANQUE.EST`**; en la memoria USB y las imágenes de prueba, al
+lado de ARRANQUE.TXT (la partición de pruebas HISPA64.PRB o la de
+`/boot/HISPA64.BIN`). Es el mismo formato que en Hispa-Pentium: **1024
+octetos, dos sectores de texto con su suma**. El 1.º (`fase=` y
+`pendientes=`, lo que cambia en cada arranque) se cambia **en su sitio**: un
+solo sector, sin la entrada de la carpeta ni la FAT (`Fat64.fat_en_sitio`,
+`Vfs64.vfs_en_sitio`, `Registro64.en_sitio_junto`). Un arranque normal con
+el Wi-Fi: 3 cambios de un sector. El 2.º (`desactivado=` y `cuenta=`) y el
+primer arranque van con el archivo entero: `ARRANQUE.NUE`, vaciado y
+renombrado (si se va la corriente a medias, queda uno de los dos entero). Un
+sector con la suma mal no se cree: el 1.º, como si el anterior hubiera
+llegado; el 2.º, sin desactivados. **Sin sitio en el que escribir** (sin
+/sistema ni partición de arranque FAT, o una memoria protegida) no se lleva
+la cuenta: **sin efecto**, y se dice en ARRANQUE.TXT. Un arranque que no
+lanza ninguno de los seis, tras uno que llegó, no escribe nada (el disco del
+sistema no cambia: lo mira `pruebas_discos64.sh`).
 
 **Las pruebas:** `prueba_arranque64.sh` (en QEMU, la imagen de prueba con
-BIOS, guardando lo escrito; WIFID con `wifi=simula`) y, en el anfitrión,
-lo nuevo de `avisos_prueba` (el aviso, su botón y la espera a la entrada).
+BIOS, guardando lo escrito; WIFID con `wifi=simula` y NVIDIAD con
+`nvidia=simula`): colgarse, la cuenta a cero, dos seguidos y el tercero, el
+aviso, ARRANQUE y REACTIVAR, `minimo`, ARRANQUE.NUE, (A-3) los 3 cambios en
+su sitio con la entrada igual y el 1.er sector cortado, (A-1) dos pendientes
+y el culpable no es el último, (A-2) apagar antes de llegar. Y, en el
+anfitrión, lo nuevo de `avisos_prueba` (el aviso, «puede que no sea este»,
+su botón y la espera a la entrada).

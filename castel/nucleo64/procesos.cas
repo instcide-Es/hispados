@@ -3583,6 +3583,7 @@ módulo Procesos
             devolver nulo
         fin
         suma_atómica(dirección(arrancados), 1)
+        si al_lanzado <> 0 entonces llama2_(al_lanzado, nat64(dirección(nombre_[0])), p.id) fin     ; [arranque seguro] su pid
         devolver p
     fin
 
@@ -3736,6 +3737,7 @@ módulo Procesos
     público variable al_cierra_archivo: nat64   ; [etapa 10 f] f(id del proceso, Abierto): sus candados de fcntl, fuera (Candados64)
     público variable al_acabar_proc: nat64      ; [etapa 8] f(pid, 0): el proceso cierra todo (al acabar)
     público variable al_acabar_wd: nat64        ; [W10] f(pid, 0): lo mismo, para Wddm64 (si era el servicio de los drivers de gráficos)
+    público variable al_lanzado: nat64          ; [arranque seguro] f(nombre, pid), ya lanzado (Arranque64.al_lanzado_)
     público variable al_lanzar: nat64           ; [arranque seguro] f(nombre, 0) -> bool, antes de lanzar (Arranque64.al_lanzar_)
     público variable al_acabar_discos: nat64    ; [h64-discos] f(pid, 0): lo mismo, para Partes64 (DISCOS)
     ; [etapa 10 b] el primer descriptor libre desde mínimo_, ya apartado

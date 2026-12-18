@@ -308,6 +308,42 @@ módulo Registro64
         devolver r
     fin
 
+    ; [arranque seguro] lo mismo que guarda_junto, pero EN SU SITIO: los
+    ; primeros n octetos de «nombre», que ya los tiene (Vfs64.vfs_en_sitio: un
+    ; sector, sin la entrada ni la FAT). 0, o < 0
+    público función en_sitio_junto(nombre: puntero a byte, d: nat64, n: nat64): ent64
+        variable m, dk: nat32
+        variable rn: arreglo [112] de byte
+        variable a: puntero a Abierto
+        variable err, r: ent64
+        variable antes_sl: nat32
+        variable antes_esc: bool
+        m := destino()
+        si m = 0xFFFFFFFF entonces devolver -19 fin
+        si guardando entonces devolver -16 fin
+        guardando := cierto
+        dk := montajes[m].disco
+        antes_sl := montajes[m].solo_leer
+        antes_esc := escribible(dk)
+        deja_escribir(dk, cierto)
+        montajes[m].solo_leer := 0
+        copia_t(dirección(rn[0]), dirección(montajes[m].ruta[0]), 96)
+        añade_t(dirección(rn[0]), "/", 112)
+        añade_t(dirección(rn[0]), nombre, 112)
+        a := vfs_abre(nulo, dirección(rn[0]), O_RDWR, err)
+        si a <> nulo entonces
+            r := vfs_en_sitio(a, d, n)
+            vfs_cierra(a)
+        sino
+            r := err
+        fin
+        montajes[m].solo_leer := antes_sl
+        deja_escribir(dk, antes_esc)
+        guardando := falso
+        si r < 0 entonces devolver r fin
+        devolver 0
+    fin
+
     ; [etapa 10 f] (Excep64.al_pararse) el sistema se para: lo de arriba, si
     ; es seguro escribir (ver arriba); dice en la pantalla si se ha guardado
     función guarda_al_pararse()
