@@ -1902,6 +1902,12 @@ módulo Ventanas
         devolver sin_mirar[s] <> 0 y ent32(tics - sin_mirar[s]) < 0
     fin
 
+    ; ¿lo estaba hace poco (sigue, o caducó hace menos de 100 tics)? (una
+    ; ventana que estuvo «sin mirar» hace una hora ya no cuenta)
+    función sin_mirar_reciente(s: nat32): bool
+        devolver sin_mirar[s] <> 0 y ent32(tics - sin_mirar[s]) < 100
+    fin
+
     ; apunta lo pintado en la ventana i (x, yy, an, al: en la pantalla)
     función pendiente(i: ent32, x: ent32, yy: ent32, an: ent32, al: ent32)
         ; (una ventana animada: pinta en 20 tics seguidos, o casi, como una
@@ -1984,7 +1990,7 @@ módulo Ventanas
         si velo o (atrasado y x0 < ax1 y ax0 < x1 y y0 < ay1 y ay0 < y1) entonces
             ; (lo atrasado del directo: si venía «sin mirar» y sigue pintándose
             ; casi entera, sigue así, directa)
-            si sin_mirar[s] <> 0 y (x1 - x0) * (y1 - y0) * 4 >= ventanas[s].ancho * ventanas[s].alto * 3 entonces sin_mirar[s] := tics + 200 fin
+            si sin_mirar_reciente(s) y (x1 - x0) * (y1 - y0) * 4 >= ventanas[s].ancho * ventanas[s].alto * 3 entonces sin_mirar[s] := tics + 200 fin
             ensuciar(x0, y0, x1 - x0, y1 - y0)
             devolver
         fin
