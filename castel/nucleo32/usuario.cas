@@ -1993,12 +1993,21 @@ módulo Usuario
         motivo_admin := motivo
         si c <> nulo y c.clave[0] <> 0 entonces sí := pide_clave_en_pantalla(c) sino sí := pregunta_en_pantalla() fin
         soltar(cerrojo_admin)
+        ; (A-4 de Claude 1) en el registro, lo de siempre («el Administrador de
+        ; tareas»), no el texto de la ventana; y con el motivo de esta llamada
+        ; («motivo», local): motivo_admin es de todos
         si sí entonces
-            imprimir2("permisos: %s, confirmado en la pantalla (la tarea %u)\n", nat32(texto_del_motivo()), actual.id)
+            imprimir2("permisos: %s, confirmado en la pantalla (la tarea %u)\n", nat32(motivo_para_el_registro(motivo)), actual.id)
         sino
-            imprimir2("permisos: %s, no confirmado en la pantalla (la tarea %u)\n", nat32(texto_del_motivo()), actual.id)
+            imprimir2("permisos: %s, no confirmado en la pantalla (la tarea %u)\n", nat32(motivo_para_el_registro(motivo)), actual.id)
         fin
         devolver sí
+    fin
+
+    ; (lo que dice el registro de confirma_admin_para, por su motivo)
+    función motivo_para_el_registro(motivo: nat32): puntero a byte
+        si motivo = 5 entonces devolver "volver a activar un driver" fin
+        devolver "el Administrador de tareas"
     fin
 
     ; =========================================================================
