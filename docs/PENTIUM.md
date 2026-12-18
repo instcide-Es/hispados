@@ -16988,19 +16988,38 @@ de nuevo en Castel (su código solo se ha leído).
   interrupciones tapadas). Al dormirse, una foto del procesador que lleva
   usado cada tarea (tareas.cas lo suma en cada cambio); al despertar, la que
   más ha usado entretanto es «quién usó el procesador mientras el escritorio
-  esperaba». La última tecla o clic y a qué ventana (ventanas.cas, al poner
-  el suceso). Histograma: p95, de más de 16 y de 50 ms.
+  esperaba». Si lo último fue una tecla o un clic, y a qué ventana
+  (ventanas.cas, al poner el suceso; nunca qué tecla). Histograma: p95, de
+  más de 16 y de 50 ms.
 - **La orden** `ESCRITORIO LATENCIA [BORRA]` (uordenes.cas; la llamada 250,
   11) y **la pestaña «Latencia»** del Administrador de tareas (con
-  «Empezar de cero»; la tecla 4). El informe va también al registro y a la
-  serie («latencia: ...»).
+  «Empezar de cero»; la tecla 4). Lo que pide la orden va también al
+  registro y a la serie («latencia: ...»).
+- **(L-1, revisión de Claude 1) Sin apuntador de teclas.** Antes el informe
+  decía «la tecla N en «título»» a cualquier programa, también con las
+  teclas de la pantalla de entrada y de la contraseña del modo
+  administrador; y con BORRA en cada tic se sacaban casi todas. Ahora: no
+  se guarda qué tecla («una tecla en «título»»); con la pantalla de entrada,
+  la ventana de la contraseña del núcleo o el velo, ni el título («una
+  tecla»); un programa que no es del sistema ni tiene el modo administrador
+  (no de_sistema) recibe el informe sin títulos de ventanas, BORRA le da
+  NO_VALE y no escribe en el registro (el bit 30 de la 250, 11, «al
+  registro», solo vale para los del sistema; con «latenciaprueba», todos);
+  el nombre de la tarea que usó el procesador solo se le dice si es de su
+  usuario o del sistema («una tarea de otro usuario»). El informe se hace y
+  se copia con un cerrojo (antes, un búfer sin él: dos a la vez mezclaban el
+  texto).
 - **El parón de prueba**: con «latenciaprueba» en la línea del cargador,
   `ESCRITORIO LATENCIA PARON MS` (la 250, 12) tiene el procesador MS
   milésimas con las interrupciones tapadas (contadas con el TSC: la hora en
   µs no avanza sin tics). Sin «latenciaprueba», no se hace.
 - **Las pruebas**: la parte 86 (`SOLO=latencia`, pruebas_latencia.sh): el
   parón de 100 ms en la Consola, y el informe nombra a ORDENES, la parte y
-  la última tecla; BORRA; la pestaña; y sin «latenciaprueba», nada.
+  la última tecla; BORRA; la pestaña; y sin «latenciaprueba», nada. (L-1)
+  LATMIRA, un programa cualquiera: sin BORRA ni registro; y con Ana
+  (administradora con contraseña), tras teclear en la pantalla de entrada y
+  en la ventana de la contraseña del núcleo, su informe no lleva ni el
+  número de la tecla ni títulos, y el de ORDENES tampoco el de esa ventana.
 - Lo que queda (L3 del estudio): un nivel «interactivo» para el escritorio y
   el foco en el planificador de Pentium, para comparar con esta medida.
 

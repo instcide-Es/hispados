@@ -466,11 +466,16 @@ módulo Multimedia
             caso 11:
                 ; (LATENCIA) ESCRITORIO LATENCIA: el informe (latencia.cas) a a,
                 ; de los 16 bits bajos de b octetos como mucho (con el bit 31 de
-                ; b, después de cero); da su largo
+                ; b, después de cero; con el 30, también al registro); da su largo.
+                ; (L-1, Claude 1) Un programa cualquiera (no de_sistema): sin los
+                ; títulos de las ventanas, sin BORRA (NO_VALE) y sin registro
+                ; (salvo con «latenciaprueba»): no se puede llenar el registro
+                ; ni sacar la tecla siguiente borrando en cada tic
                 r := b yb 0xFFFF
                 si r > 1024 entonces r := 1024 fin
+                si b yb 0x80000000 <> 0 y no de_sistema(actual) entonces devolver NO_VALE fin
                 si r > 0 y no puede(a, r, cierto) entonces devolver NO_VALE fin
-                devolver Latencia.pide_informe(puntero(a), r, b yb 0x80000000 <> 0)
+                devolver Latencia.pide_informe(puntero(a), r, b yb 0x80000000 <> 0, de_sistema(actual), (b yb 0x40000000 <> 0 y de_sistema(actual)) o Latencia.con_prueba)
             caso 12:
                 ; (LATENCIA) el parón de prueba (solo con «latenciaprueba»): a ms
                 devolver Latencia.parón(a)

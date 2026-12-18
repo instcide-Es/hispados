@@ -2336,10 +2336,14 @@ módulo Ventanas
         si ventanas[i].ent - ventanas[i].sal >= COLA_EV entonces devolver fin
         ; (LATENCIA) la última tecla o clic, y a qué ventana (ESCRITORIO LATENCIA)
         ; (la tecla, a nombre de la ventana activa: la llevan también ventanitas
-        ; de ayuda, como el campo de la tableta)
-        si clase = EV_TECLA y activa >= 0 y ventanas[activa].usada entonces Latencia.entrada(cierto, a, dirección(ventanas[activa].título[0]))
-        sino si clase = EV_TECLA entonces Latencia.entrada(cierto, a, dirección(ventanas[i].título[0]))
-        sino si clase = EV_RATÓN_BAJA entonces Latencia.entrada(falso, 0, dirección(ventanas[i].título[0])) fin
+        ; de ayuda, como el campo de la tableta). (L-1, Claude 1) Nunca qué
+        ; tecla; y con la pantalla de entrada, la contraseña del núcleo o el
+        ; velo, ni la ventana: «una tecla» y ya
+        si clase = EV_TECLA o clase = EV_RATÓN_BAJA entonces
+            si velo o cortina <> 0 o segura <> 0 entonces Latencia.entrada(clase = EV_TECLA, nulo)
+            sino si clase = EV_TECLA y activa >= 0 y ventanas[activa].usada entonces Latencia.entrada(cierto, dirección(ventanas[activa].título[0]))
+            sino Latencia.entrada(clase = EV_TECLA, dirección(ventanas[i].título[0])) fin
+        fin
         k := ventanas[i].ent mod COLA_EV
         ventanas[i].cola[k].clase := clase
         ventanas[i].cola[k].a := a

@@ -20,7 +20,17 @@
 ;
 ;  Lo piden: la orden ESCRITORIO LATENCIA [BORRA] (uordenes.cas, por la
 ;  llamada 250, 11) y la pestaña «Latencia» del Administrador de tareas
-;  (admtareas.cas). Con «latenciaprueba» en la línea del cargador, «ESCRITORIO
+;  (admtareas.cas).
+;
+;  (L-1, Claude 1) Lo que se guarda de la entrada no es nunca la tecla: solo
+;  «una tecla» o «un clic» y el título de la ventana; y ni el título si era
+;  la pantalla de entrada, la ventana de la contraseña del núcleo o con el
+;  velo (ventanas.cas: «secreto»). Un programa cualquiera (no de_sistema)
+;  recibe el informe sin títulos de ventanas, no puede pedir BORRA (la 250,
+;  11 dice NO_VALE) y no escribe en el registro; el nombre de la tarea que
+;  usó el procesador solo se dice a quien es de su mismo usuario, si es del
+;  sistema (uid 0) o con el modo administrador. El informe se hace con un
+;  cerrojo (dos tareas a la vez no mezclan el texto). Con «latenciaprueba» en la línea del cargador, «ESCRITORIO
 ;  LATENCIA PARON MS» (la 250, 12) tiene el procesador MS milésimas con las
 ;  interrupciones tapadas, en la tarea que lo pide: el parón provocado de
 ;  las pruebas (el informe tiene que nombrarla).
@@ -29,6 +39,12 @@
 módulo Latencia
 
     importar Cpu, Tareas, Mmreloj, Formato, Textos32, Consola
+
+    ; lo que llegó (Vuelta.ent_clase)
+    constante E_NADA = 0
+    constante E_TECLA = 1
+    constante E_CLIC = 2
+    constante MAX_TÍT = 64
 
     ; las partes de una vuelta
     público constante L_COLA = 0                ; esperando el procesador (en la cola de las listas)
@@ -51,8 +67,10 @@ módulo Latencia
         total: nat32
         parte: arreglo [L_N] de nat32
         quién_id, quién_us: nat32               ; la tarea que más procesador usó mientras esperaba
+        quién_uid: nat32                        ; (L-1) de qué usuario es
         quién: arreglo [16] de byte
-        entrada: arreglo [96] de byte           ; lo último que llegó (la tecla o el clic, y adónde)
+        ent_clase: nat32                        ; lo último que llegó: E_NADA, E_TECLA o E_CLIC (L-1: nunca qué tecla)
+        ent_título: arreglo [MAX_TÍT] de byte   ; a qué ventana (vacío: no se dice, era secreta)
         entrada_hace: nat32                     ; cuánto antes de empezar (µs; NADA: durante)
         durante: bool
     fin
@@ -66,7 +84,8 @@ módulo Latencia
     variable hist: arreglo [N_MS] de nat32
     ; lo de componer (ventanas.cas lo suma) y la última entrada (ventanas.cas la pone)
     público variable componer_us: nat32
-    variable ult_entrada: arreglo [96] de byte
+    variable ult_clase: nat32
+    variable ult_título: arreglo [MAX_TÍT] de byte
     variable ult_entrada_tsc: nat32
     variable hay_entrada: bool
     ; (las pruebas) «latenciaprueba»: se puede pedir un parón
@@ -116,8 +135,10 @@ módulo Latencia
         v.total := 0
         v.quién_id := 0
         v.quién_us := 0
+        v.quién_uid := 0
         v.quién[0] := 0
-        v.entrada[0] := 0
+        v.ent_clase := E_NADA
+        v.ent_título[0] := 0
         v.durante := falso
         cola := us_de(actual.espera_total - cola_ini)
         e := 0
@@ -144,6 +165,7 @@ módulo Latencia
             si mejor < MAX_TAREAS entonces
                 t := dirección(tareas[mejor])
                 v.quién_id := t.id
+                v.quién_uid := t.uid
                 v.quién_us := us_de(mejor_us)
                 i := 0
                 mientras i < 15 y t.nombre <> nulo y t.nombre[i] <> 0 hacer
@@ -174,8 +196,10 @@ módulo Latencia
         para i desde 0 hasta L_N - 1 hacer peor.parte[i] := v.parte[i] fin
         peor.quién_id := v.quién_id
         peor.quién_us := v.quién_us
+        peor.quién_uid := v.quién_uid
         para i desde 0 hasta 15 hacer peor.quién[i] := v.quién[i] fin
-        para i desde 0 hasta 95 hacer peor.entrada[i] := v.entrada[i] fin
+        peor.ent_clase := v.ent_clase
+        para i desde 0 hasta MAX_TÍT - 1 hacer peor.ent_título[i] := v.ent_título[i] fin
         peor.entrada_hace := v.entrada_hace
         peor.durante := v.durante
     fin
@@ -193,7 +217,8 @@ módulo Latencia
             v.parte[L_PULSO] := v.parte[L_PULSO] - c
             v.total := v.total + us_de(ahora - t_ini)
             si hay_entrada entonces
-                copiar_hasta(dirección(v.entrada[0]), dirección(ult_entrada[0]), 96)
+                v.ent_clase := ult_clase
+                copiar_hasta(dirección(v.ent_título[0]), dirección(ult_título[0]), MAX_TÍT)
                 si ult_entrada_tsc - t_ini < 0xC0000000 entonces
                     v.durante := cierto
                 sino
@@ -218,24 +243,21 @@ módulo Latencia
         t_dormir := tsc32()
     fin
 
-    ; (ventanas.cas, al poner un suceso) la tecla o el clic, y a qué ventana
-    público función entrada(tecla: bool, k: nat32, título: puntero a byte)
-        variable d: arreglo [4] de nat32
-        si tecla entonces
-            d[0] := k
-            d[1] := nat32(título)
-            formatear(dirección(ult_entrada[0]), 96, "la tecla %u en «%s»", dirección(d[0]))
-        sino
-            d[0] := nat32(título)
-            formatear(dirección(ult_entrada[0]), 96, "un clic en «%s»", dirección(d[0]))
-        fin
+    ; (ventanas.cas, al poner un suceso) una tecla o un clic, y a qué ventana
+    ; (L-1: nunca qué tecla; título nulo: la ventana es secreta, ni se dice)
+    público función entrada(tecla: bool, título: puntero a byte)
+        si tecla entonces ult_clase := E_TECLA sino ult_clase := E_CLIC fin
+        ult_título[0] := 0
+        si título <> nulo entonces copiar_hasta(dirección(ult_título[0]), título, MAX_TÍT) fin
         ult_entrada_tsc := tsc32()
         hay_entrada := cierto
     fin
 
     ; ---- el informe ----
+    ; (L-1) un solo búfer, con su cerrojo: lo hacen y lo copian de una en una
     variable inf: arreglo [1024] de byte
     variable n_inf: nat32
+    variable cerrojo_inf: Cerrojo
 
     función pon(t: puntero a byte)
         variable i: nat32
@@ -274,15 +296,33 @@ módulo Latencia
         devolver 0
     fin
 
-    ; el informe, en «inf» (una línea larga); lo devuelve
-    público función informe(): puntero a byte
+    ; lo que llegó, para el informe (con títulos: también el de la ventana, si se sabe)
+    función pon_entrada(con_títulos: bool)
+        si peor.ent_clase = E_TECLA entonces pon("una tecla") sino pon("un clic") fin
+        si con_títulos y peor.ent_título[0] <> 0 entonces
+            pon(" en «")
+            pon(dirección(peor.ent_título[0]))
+            pon("»")
+        fin
+    fin
+
+    ; ¿se le puede decir a la tarea t el nombre de una del usuario uid? (la
+    ; suya, la del sistema, o t con el modo administrador o del núcleo)
+    función ve_nombre(t: puntero a Tarea, uid: nat32): bool
+        si t = nulo o no t.usuario o t.admin entonces devolver cierto fin
+        devolver uid = 0 o uid = t.uid
+    fin
+
+    ; el informe, en «inf» (una línea larga), para la tarea que corre (con
+    ; títulos: los de las ventanas). Con el cerrojo tomado
+    función informe(con_títulos: bool)
         variable orden: arreglo [L_N] de nat32
         variable i, j, k, x, dichas: nat32
         n_inf := 0
         inf[0] := 0
         si vueltas = 0 entonces
             pon("ESCRITORIO LATENCIA: aún no hay vueltas medidas")
-            devolver dirección(inf[0])
+            devolver
         fin
         pon("ESCRITORIO LATENCIA: ")
         pon_n(vueltas)
@@ -323,32 +363,48 @@ módulo Latencia
         fin
         si dichas = 0 entonces pon(" nada que pase de 0,1 ms") fin
         si peor.quién_id <> 0 entonces
-            pon("; mientras, el procesador lo usó ")
-            pon(dirección(peor.quién[0]))
-            pon(" (tarea ")
-            pon_n(peor.quién_id)
-            pon("): ")
+            si ve_nombre(actual, peor.quién_uid) entonces
+                pon("; mientras, el procesador lo usó ")
+                pon(dirección(peor.quién[0]))
+                pon(" (tarea ")
+                pon_n(peor.quién_id)
+                pon("): ")
+            sino
+                pon("; mientras, el procesador lo usó una tarea de otro usuario: ")
+            fin
             pon_ms(peor.quién_us)
         fin
-        si peor.entrada[0] <> 0 entonces
+        si peor.ent_clase <> E_NADA entonces
             si peor.durante entonces
                 pon("; durante la vuelta llegó ")
-                pon(dirección(peor.entrada[0]))
+                pon_entrada(con_títulos)
             sino
                 pon("; lo último que llegó antes: ")
-                pon(dirección(peor.entrada[0]))
+                pon_entrada(con_títulos)
                 pon(", ")
                 pon_ms(peor.entrada_hace)
                 pon(" antes")
             fin
         fin
         pon(".")
-        devolver dirección(inf[0])
+    fin
+
+    ; el informe a d (cabe octetos como mucho, con su cero), para la tarea
+    ; que corre (con títulos: los de las ventanas); su largo
+    público función informe_a(d: puntero a byte, cabe: nat32, con_títulos: bool): nat32
+        variable n: nat32
+        tomar(cerrojo_inf)
+        informe(con_títulos)
+        n := n_inf
+        si cabe > 0 entonces copiar_hasta(d, dirección(inf[0]), cabe) fin
+        soltar(cerrojo_inf)
+        devolver n
     fin
 
     ; empezar de cero
     público función borra()
         variable i: nat32
+        tomar(cerrojo_inf)                      ; (L-1) no a mitad de un informe
         vueltas := 0
         más16 := 0
         más50 := 0
@@ -356,27 +412,36 @@ módulo Latencia
         peor.total := 0
         para i desde 0 hasta L_N - 1 hacer peor.parte[i] := 0 fin
         peor.quién_id := 0
-        peor.entrada[0] := 0
+        peor.ent_clase := E_NADA
+        peor.ent_título[0] := 0
+        soltar(cerrojo_inf)
     fin
 
-    ; la 250, 11: el informe a d (cabe octetos; con el bit 31 de «c», después
-    ; de cero); también al registro del arranque (por la serie: las pruebas)
-    público función pide_informe(d: puntero a byte, cabe: nat32, borrar: bool): nat32
-        variable t: puntero a byte
-        t := informe()
-        tomar_consola()
-        escribir("latencia: ")              ; (sin imprimir: el informe pasa de lo que cabe en su renglón)
-        escribir(t)
-        escribir("\n")
-        soltar_consola()
-        si cabe > 0 entonces copiar_hasta(d, t, cabe) fin
+    ; la 250, 11: el informe a d (cabe octetos; con «borrar», después de
+    ; cero; con títulos: los de las ventanas); con «registro», también al
+    ; registro del arranque (por la serie: las pruebas). Lo que puede cada
+    ; uno (L-1) lo mira multimedia.cas
+    público función pide_informe(d: puntero a byte, cabe: nat32, borrar: bool, con_títulos: bool, registro: bool): nat32
+        variable n: nat32
+        tomar(cerrojo_inf)
+        informe(con_títulos)
+        n := n_inf
+        si registro entonces
+            tomar_consola()
+            escribir("latencia: ")              ; (sin imprimir: el informe pasa de lo que cabe en su renglón)
+            escribir(dirección(inf[0]))
+            escribir("\n")
+            soltar_consola()
+        fin
+        si cabe > 0 entonces copiar_hasta(d, dirección(inf[0]), cabe) fin
+        soltar(cerrojo_inf)
         si borrar entonces
             borra()
             tomar_consola()
             imprimir1("latencia: de cero%s\n", nat32(""))
             soltar_consola()
         fin
-        devolver longitud(t)
+        devolver n
     fin
 
     ; la 250, 12 (solo con «latenciaprueba»): el procesador, ms milésimas,

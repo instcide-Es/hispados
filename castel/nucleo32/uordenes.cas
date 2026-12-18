@@ -431,7 +431,7 @@ módulo UOrdenes
             sino escribir("ESCRITORIO: el parón de prueba solo va con «latenciaprueba» en la línea del cargador.\n") fin
             devolver
         fin
-        r := latencia_escritorio(dirección(texto_lat[0]), 1024, iguales(dirección(p2[0]), "BORRA"))
+        r := latencia_escritorio(dirección(texto_lat[0]), 1024, iguales(dirección(p2[0]), "BORRA"), cierto)
         si es_error(r) entonces
             escribir("ESCRITORIO: no se puede saber.\n")
             devolver

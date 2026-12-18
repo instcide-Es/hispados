@@ -774,6 +774,8 @@ módulo Admtareas
     fin
 
     ; (LATENCIA) «Latencia»: el informe de ESCRITORIO LATENCIA, en renglones
+    ; (L-1: una copia aquí; el de latencia.cas va con su cerrojo)
+    variable texto_lat: arreglo [1024] de byte
     función pinta_latencia()
         variable t: puntero a byte
         variable yy, w, x: ent32
@@ -783,7 +785,8 @@ módulo Admtareas
         escribe(16, 66, "La vuelta más larga, por partes; quién tenía el procesador; la última tecla o clic.", TINTA_SUAVE)
         marco(valor(lz), 14, 88, an - 28, al - 44 - 52 - 90, BORDE)
         caja(15, 89, an - 30, al - 44 - 52 - 92, BLANCO)
-        t := Latencia.informe()
+        Latencia.informe_a(dirección(texto_lat[0]), 1024, cierto)
+        t := dirección(texto_lat[0])
         ; (en renglones: se corta en el último espacio que cabe; un renglón
         ; nuevo tras cada «.» o «;»)
         yy := 96

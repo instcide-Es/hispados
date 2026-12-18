@@ -563,7 +563,9 @@
 #  86. (LATENCIA, SOLO=latencia) ESCRITORIO LATENCIA (pruebas_latencia.sh): un parón
 #      provocado de 100 ms en la Consola (con «latenciaprueba»): el informe nombra a ORDENES,
 #      la parte (esperando el procesador) y la última tecla; BORRA; la pestaña «Latencia»
-#      del Administrador de tareas; y sin «latenciaprueba», el parón no se hace.
+#      del Administrador de tareas; y sin «latenciaprueba», el parón no se hace. (L-1) Un
+#      programa cualquiera (LATMIRA): sin BORRA ni registro, y tras teclear en la pantalla de
+#      entrada y en la contraseña del núcleo, ni el número de la tecla ni ese título.
 #      un programa cualquiera no hace de servicio con \HISPA\RED.BIN ni monta el
 #      túnel con WG.BIN /SERVICIO (sí con el modo administrador); un programa
 #      del sistema lee \HISPA y \MENU del sistema aunque trabaje en una memoria

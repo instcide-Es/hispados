@@ -408,11 +408,15 @@ módulo Llamadas
 
     ; ---- (LATENCIA) ESCRITORIO LATENCIA (latencia.cas, por la 250, 11 y 12) ----
     ; el informe del escritorio a «destino» (cabe octetos como mucho; con
-    ; «borrar», después de cero): su largo, o un error
-    público función latencia_escritorio(destino: puntero a byte, cabe: nat32, borrar: bool): nat32
+    ; «borrar», después de cero; con «registro», también al registro del
+    ; arranque): su largo, o un error. (L-1) «borrar» y «registro», solo para
+    ; los programas del sistema o con el modo administrador (si no: un error,
+    ; o no se escribe)
+    público función latencia_escritorio(destino: puntero a byte, cabe: nat32, borrar: bool, registro: bool): nat32
         variable b: nat32
         b := cabe yb 0xFFFF
         si borrar entonces b := b ob 0x80000000 fin
+        si registro entonces b := b ob 0x40000000 fin
         devolver llamada(250, 11, nat32(destino), b)
     fin
 
