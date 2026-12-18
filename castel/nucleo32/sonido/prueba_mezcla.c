@@ -184,7 +184,8 @@ int main(void)
 			q.canales[0].en_cola = cola_escribe - cola_lee;
 			mezcla_canales(&q);
 		}
-		for (i = 0; i < 50; i++) {		/* (500 ms callado: vueltas de 10 ms) */
+		for (i = 0; i < 52; i++) {		/* (500 ms callado: vueltas de 10 ms) */
+			mezcla_ms += 10;
 			mezcla(sal, 48 * 10);
 			q.canales[0].en_cola = cola_escribe - cola_lee;
 			mezcla_canales(&q);
@@ -224,6 +225,31 @@ int main(void)
 				hueco++;
 		}
 		mira("(MEZCLA-80, R-2) y el segundo sonido del mismo canal suena seguido desde el principio, sin hueco", primero <= 1 && mayor < 48 * 3 && sonando >= 48 * 318);
+		/* (Claude 1, DirectSound) un sonido seguido que se queda corto un
+		 * momento (40 ms sin nada): sigue en cuanto llega más, sin esperar otra
+		 * vez sus 80 ms (antes, a las 3 vueltas, un corte de 80 ms de más) */
+		cola_da(300);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		for (i = 0; i < 40; i++) {		/* (hasta vaciarse: 400 ms en vueltas de 10) */
+			mezcla_ms += 10;
+			mezcla(sal, 48 * 10);
+			q.canales[0].en_cola = cola_escribe - cola_lee;
+			mezcla_canales(&q);
+		}
+		for (i = 0; i < 4; i++) {		/* (40 ms sin nada) */
+			mezcla_ms += 10;
+			mezcla(sal, 48 * 10);
+			q.canales[0].en_cola = cola_escribe - cola_lee;
+			mezcla_canales(&q);
+		}
+		k = voces[0].arrancada;
+		cola_da(25);
+		q.canales[0].en_cola = cola_escribe - cola_lee;
+		mezcla_ms += 10;
+		mezcla_canales(&q);
+		mezcla(sal, 48 * 10);
+		mira("(MEZCLA-80) un sonido seguido que se queda corto 40 ms sigue en cuanto llega más (sin esperar otra vez sus 80 ms: ningún corte de más)",
+		     k && voces[0].arrancada && sal[0] != 0 && sal[2 * 48 * 5] != 0);
 	}
 	printf("prueba_mezcla: %d bien, %d mal (el programa 7 ha tenido %d voces)\n", bien, mal, n);
 	return mal != 0;

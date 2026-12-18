@@ -88,7 +88,7 @@ static void sonido(void) {
   WAVEFORMATEX f = { 1, 1, 22050, 44100, 2, 16, 0 };
   DSBUFFERDESC d = { 20, DSBCAPS_CTRLVOLUME, 44100, 0, &f };
   short *p1, *p2;
-  u32 n1, n2, k, jug, esc, ant = 0, total = 0, atras = 0, adel_max = 0, adel_min = 0xFFFFFFFF, ad, pasos = 0, saltos = 0;
+  u32 n1, n2, k, jug, esc, ant = 0, total = 0, atras = 0, atras_oct = 0, atras_ms = 0, adel_max = 0, adel_min = 0xFFFFFFFF, ad, pasos = 0, saltos = 0;
   u64 t0 = 0, t1, base = 0, tp = 0;
   u32 total0 = 0;
   if (DirectSoundCreate(NULL, &ds, NULL) != 0 || !ds) { wsprintfA(t, "MM sonido: sin tarjeta"); di(); return; }
@@ -111,7 +111,11 @@ static void sonido(void) {
          0.8.17) pero si el programa ha estado parado (la máquina cargada: más de
          0,3 s entre dos miradas), es que ha avanzado de verdad: un salto, no un
          paso atrás) */
-      if (a > 30000 && dt < 300000) atras++;
+      if (a > 30000 && dt < 300000) {
+        /* (MEZCLA-80) cuánto ha ido hacia atrás (octetos) y cuándo (ms desde el principio), la primera vez */
+        if (!atras) { atras_oct = 44100 - a; atras_ms = dif(base, t1) / 1000; }
+        atras++;
+      }
       else { total += a; if (dt >= 300000) saltos++; }
       ant = jug; tp = t1; }
     ad = (esc + 44100 - jug) % 44100;
@@ -123,8 +127,9 @@ static void sonido(void) {
     }
   }
   B_Stop(b);
-  wsprintfA(t, "MM sonido: ritmo=%u atras=%u adelanto_min_ms=%u adelanto_max_ms=%u pasos=%u saltos=%u",
-            (total - total0) * 1000 / (dif(t0, t1) / 1000 ? dif(t0, t1) / 1000 : 1), atras, adel_min * 1000 / 44100, adel_max * 1000 / 44100, pasos, saltos);
+  wsprintfA(t, "MM sonido: ritmo=%u atras=%u adelanto_min_ms=%u adelanto_max_ms=%u pasos=%u saltos=%u atras_oct=%u atras_ms=%u",
+            (total - total0) * 1000 / (dif(t0, t1) / 1000 ? dif(t0, t1) / 1000 : 1), atras, adel_min * 1000 / 44100, adel_max * 1000 / 44100, pasos, saltos,
+            atras_oct, atras_ms);
   di();
   Release(b);
   Release(ds);

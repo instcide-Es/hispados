@@ -139,11 +139,11 @@ int WINAPI HispaMezGanancia(int mb) {
 void WINAPI HispaMezPon(HxVoz *v) {
   HxVoz *p;
   mez_ini();
-  for (p = voces; p; p = p->sig) if (p == v) { if (!v->activa) v->hechas = 0; v->activa = 1; return; }
-  v->sig = voces; voces = v; v->activa = 1; v->hechas = 0;
+  for (p = voces; p; p = p->sig) if (p == v) { if (!v->activa) v->hechas = 0, v->con_sonada = 0; v->activa = 1; return; }
+  v->sig = voces; voces = v; v->activa = 1; v->hechas = 0; v->con_sonada = 0;
 }
 /* (MULTIMEDIA) se le ha cambiado la posición a mano: lo mezclado antes ya no cuenta */
-void WINAPI HispaMezMovida(HxVoz *v) { v->hechas = 0; }
+void WINAPI HispaMezMovida(HxVoz *v) { v->hechas = 0; v->con_sonada = 0; }
 void WINAPI HispaMezQuita(HxVoz *v) {
   HxVoz **p;
   for (p = &voces; *p; p = &(*p)->sig) if (*p == v) { *p = v->sig; break; }
@@ -250,6 +250,22 @@ void WINAPI HispaMezBomba(void) {
  * dadas menos las sonadas) es lo que la voz va por delante de lo que se oye
  * (en sus tramas, con su paso; nunca más de lo que lleva mezclado desde que
  * se puso). Sin eso (Hispa-486, o un sistema de antes), «pos»: lo mezclado */
+/* (MEZCLA-80) lo que suena nunca va hacia atrás: «pos» y «dadas» suben a
+ * trozos y redondean cada uno por su lado y, si «sonadas» se queda quieta un
+ * momento, un trozo nuevo podía dejar el cursor una trama por detrás (lo vio
+ * Claude 1: DirectSound con AC'97, «1 veces hacia atrás»). Salvo al dar la
+ * vuelta (en bucle) o tras moverla a mano */
+static u32 sin_atras(HxVoz *v, u32 r) {
+  if (v->con_sonada) {
+    if (v->bucle && v->tramas) {
+      u32 d = (r + v->tramas - v->sonada) % v->tramas;
+      if (d > v->tramas / 2) r = v->sonada;      /* (un poco por detrás: la de antes) */
+    } else if (r < v->sonada) r = v->sonada;
+  }
+  v->sonada = r;
+  v->con_sonada = 1;
+  return r;
+}
 u32 WINAPI HispaMezSonada(HxVoz *v) {
   HXSONADO s;
   u32 lag, atras;
@@ -262,9 +278,9 @@ u32 WINAPI HispaMezSonada(HxVoz *v) {
   atras = (u32)(((u64)lag * v->paso) >> 16);
   if (v->bucle) {
     atras %= v->tramas;
-    return v->pos >= atras ? v->pos - atras : v->pos + v->tramas - atras;
+    return sin_atras(v, v->pos >= atras ? v->pos - atras : v->pos + v->tramas - atras);
   }
-  return v->pos > atras ? v->pos - atras : 0;
+  return sin_atras(v, v->pos > atras ? v->pos - atras : 0);
 }
 static int WINAPI tic(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; HispaMezBomba(); return 0; }
 static int tic_puesto;

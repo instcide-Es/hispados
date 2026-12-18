@@ -65,7 +65,7 @@ mm_mira() {
   a=$(mm_valor sonido ritmo); b=$(mm_valor sonido atras); c=$(mm_valor sonido adelanto_min_ms); d=$(mm_valor sonido adelanto_max_ms)
   if [ -n "$a" ] && [ $a -ge 41000 ] && [ $a -le 47500 ] && [ "$b" = 0 ] && [ $c -ge 5 ] && [ $d -le 400 ]; then
     ok "$que: DirectSound: el cursor de lectura (lo que sale por el DAC) avanza a $a octetos por segundo (44.100 los de verdad), sin ir hacia atrás; el de escritura, de $c a $d ms por delante"
-  else ko "$que: DirectSound: $a octetos por segundo (44.100), $b veces hacia atrás, el de escritura de $c a $d ms por delante"; fi
+  else ko "$que: DirectSound: $a octetos por segundo (44.100), $b veces hacia atrás (la primera, $(mm_valor sonido atras_oct) octetos a los $(mm_valor sonido atras_ms) ms), el de escritura de $c a $d ms por delante"; fi
   # 4. el refresco
   v=$(mm_valor refresco verdad); per=$(mm_valor refresco periodo_us); esp=$(mm_valor refresco espera_media_us)
   fm=$(mm_valor refresco flip_media_us); hz=$(mm_valor refresco hz)

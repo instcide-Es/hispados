@@ -52,14 +52,16 @@ struct voz {
 	 * tenía la vuelta anterior y las vueltas que lleva sin crecer */
 	int arrancada;
 	u32 pend_antes, quietas;
-	u32 vacias;			/* (MEZCLA-80, R-2) vueltas seguidas sin nada (ni en la voz ni en la cola) */
+	int seca;			/* (MEZCLA-80, R-2) sin nada (ni en la voz ni en la cola) desde seca_desde (ms) */
+	u32 seca_desde;
 };
 #define TROZO_CANAL 512			/* (MEZCLA-80) lo que saca la voz de un canal de una vez */
 #define ARRANQUE_MS 80			/* (MEZCLA-80) lo que necesita un canal para empezar */
 static struct voz voces[MAX_VOCES];
 static int canales_con_datos;		/* algún canal del núcleo (ya empezado) tiene muestras en su cola */
 static int canales_por_empezar;		/* (MEZCLA-80, R-1) alguno tiene, pero aún no sus 80 ms */
-#define VACIAS_CALLADO 3		/* (MEZCLA-80, R-2) vueltas sin nada: el canal vuelve a esperar sus 80 ms */
+#define CALLADO_MS 500			/* (MEZCLA-80, R-2) tanto rato sin nada: el canal vuelve a esperar sus 80 ms */
+u32 mezcla_ms;				/* (MEZCLA-80) la hora (ms), la pone el servicio en cada vuelta */
 
 void mezcla_prepara(void)
 {
@@ -373,17 +375,23 @@ void mezcla_canales(struct para_servicio *p)
 				v->quietas = 0;
 			v->pend_antes = pend;
 		} else if (!v->lista && v->n <= v->pos && !c->en_cola) {
-			/* (MEZCLA-80, R-2) callado unas vueltas (sin nada en la voz ni en la
-			 * cola): lo siguiente que dé es otro sonido y vuelve a esperar sus
-			 * 80 ms (un programa que deja el canal abierto, como WIN32.BIN) */
-			if (++v->vacias >= VACIAS_CALLADO) {
+			/* (MEZCLA-80, R-2) callado medio segundo (sin nada en la voz ni en
+			 * la cola): lo siguiente que dé es otro sonido y vuelve a esperar
+			 * sus 80 ms (un programa que deja el canal abierto, como WIN32.BIN).
+			 * Antes, a las 3 vueltas (30 ms): un sonido seguido que se quedaba
+			 * corto un momento se cortaba 80 ms de más (lo vio Claude 1 con
+			 * DirectSound) */
+			if (!v->seca) {
+				v->seca = 1;
+				v->seca_desde = mezcla_ms;
+			} else if (mezcla_ms - v->seca_desde >= CALLADO_MS) {
 				v->arrancada = 0;
 				v->quietas = 0;
 				v->pend_antes = 0;
-				v->vacias = 0;
+				v->seca = 0;
 			}
 		} else
-			v->vacias = 0;
+			v->seca = 0;
 		if (c->en_cola && !(c->pausa & 1)) {
 			if (v->arrancada)
 				canales_con_datos = 1;
