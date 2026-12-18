@@ -207,7 +207,7 @@ cuarta parte, los discos y el USB).
 |---|---|
 | `cpu.cas` (Cpu) | La **GDT** nueva: código y datos del anillo 0 (0x08, 0x10), del anillo 3 (0x1B, 0x23) y el **TSS** (0x28, cargado con `ltr`). La **IDT** (`pon_puerta`, con puertas del anillo 0 o llamables desde el 3), los dos **8259** (IRQ en 0x20-0x2F) y el **reloj 8253** a 100 Hz. Lo que solo se dice en ensamblador: CR0, CR2, CR3, `cli`/`sti` (`sin_interrupciones` y `reponer`), `hlt`. |
 | `multiboot.cas` (Multiboot) | Lo que cuenta el cargador: la memoria alta, el **mapa de memoria** región a región, los **módulos** que ha cargado y lo que se le ha dicho al núcleo al arrancarlo (`-append`). |
-| `marcos.cas` (Marcos) | El **gestor de marcos físicos**: un mapa de bits, un bit por marco de 4 K (hasta 1 GB). Al empezar suelta lo que el mapa dice libre y tapa el primer mega, el propio núcleo, la información del cargador, sus textos (lo que se le dice al núcleo y los nombres de los módulos: QEMU los deja justo detrás del núcleo) y sus módulos. `reservar_marco` (lo da a cero) y `soltar_marco` (no cuenta dos veces). |
+| `marcos.cas` (Marcos) | El **gestor de marcos físicos**: un mapa de bits, un bit por marco de 4 K ((MEMORIA ALTA, 0.8.31) hasta los 4 GB: la **baja**, hasta 1 GB, la del núcleo y el DMA; la **alta**, de 1 GB a lo que haya debajo de los 4 GB, solo para los programas; sección 3). Al empezar suelta lo que el mapa dice libre y tapa el primer mega, el propio núcleo, la información del cargador, sus textos (lo que se le dice al núcleo y los nombres de los módulos: QEMU los deja justo detrás del núcleo) y sus módulos. `reservar_marco` (lo da a cero) y `soltar_marco` (no cuenta dos veces). |
 | `paginas.cas` (Paginas) | La **paginación**: directorio y tablas de páginas, `mapear`, `desmapear`, `traducir`; el directorio del núcleo (la identidad) y uno por programa (`nuevo_espacio`, `soltar_espacio`); la **zona a la demanda**; y `usuario_puede`, para que la llamada al sistema no toque lo que no es del programa. |
 | `monton.cas` (Monton) | El **montón del núcleo**: `reservar` y `liberar`, con cabecera, pie, relleno y comprobación (sección 4). |
 | `tareas.cas` (Tareas) | Las **tareas**: fichas, colas, el **reloj que cambia de tarea**, `ceder`, `dormir`, `bloquear`/`despertar_tarea`, `terminar` y `esperar`; los **cerrojos** (`tomar`, `soltar`) y las tareas huérfanas (sección 5). |
@@ -322,9 +322,47 @@ Las direcciones (lo mismo en todos los espacios, menos la parte del usuario):
 | `0xD0000000` | `0xD03FFFFF` | **la zona a la demanda** (4 MB): vacía; el fallo de página pone un marco donde se toque. |
 | `0xE0000000` | `0xE0FFFFFF` | **la pantalla gráfica** (16 MB): la memoria de la tarjeta, que está muy por encima de la RAM, puesta aquí cuando se entra en un modo gráfico. Sus tablas están hechas desde el arranque: la ven todos los espacios de direcciones. |
 | `0xE8000000` | `0xE83FFFFF` | **los registros de los aparatos** (4 MB): los de la controladora AHCI y los de las de USB, que también están por encima de la RAM (`mapear_aparato`, sin caché). Su tabla, hecha desde el arranque. |
+| `0xE8400000` | `0xE8401FFF` | (MEMORIA ALTA, 0.8.31) **la ventana sobre la memoria alta**: dos páginas donde el núcleo pone un momento (con las interrupciones cerradas, y `invlpg`) un marco de la memoria alta para ponerlo a cero o copiar en él. Su tabla, hecha desde el arranque. |
+
+### La memoria alta (0.8.31)
+
+Hasta la 0.8.30, Hispa-Pentium usaba **1 GB como mucho**, aunque el equipo
+tuviera 8 GB: el mapa de marcos llegaba hasta 1 GB y el núcleo toca cada marco
+por su dirección física, con la identidad, que no puede pasar de 1 GB (de
+`0x40000000` en adelante están los programas). Ahora (`marcos.cas`,
+`paginas.cas`), en 32 bits y sin PAE, como la «highmem» de Linux:
+
+- Del **mapa de memoria** (E820, o el de UEFI) se suelta solo lo LIBRE de
+  debajo de los 4 GB; lo demás (ACPI, reservado, los aparatos) se vuelve a
+  tapar entero aunque una región libre lo pise. El **agujero de PCI** (de
+  ~3-3,5 GB a 4 GB) no es memoria; lo de **encima de los 4 GB** no se ve
+  (para eso haría falta PAE: el paso siguiente).
+- La **memoria baja** (hasta 1 GB, `Marcos.límite`) es la de siempre: la del
+  núcleo (el montón, las tablas de páginas, las pilas) y la de **todos los
+  búferes de DMA** (IDE, AHCI, NVMe, USB, la red, el sonido; la ISA, por
+  debajo de 16 MB): `reservar_marco` y `reservar_seguidos` solo dan de ella.
+- La **memoria alta** (de 1 GB a `Marcos.límite_ram`) es **solo para las
+  páginas de los programas** (`marco_de_programa`: su código al cargarlos,
+  `más_memoria`, la 180 de WIN32, su pila que crece): primero la alta y, si
+  no queda, la baja sin bajar del suelo del núcleo. El núcleo no la ve con la
+  identidad: la toca por la dirección del programa (con su directorio puesto,
+  como siempre en las llamadas) o, al cargarlo y al ponerla a cero, por la
+  **ventana** (`copiar_a_marco`, `marco_a_cero`).
+- El **suelo** del núcleo es de la memoria baja (1/32 de ella, 1 MB como
+  poco); el **tope** de un programa, 7/8 de toda (y su zona: 2 GB).
+- El Administrador de tareas, «Acerca de», el Panel de control, la orden MEM
+  y la llamada 15 (`DATO_MARCOS`, `DATO_MARCOS_LIBRES`) dicen **toda** la
+  memoria (la baja y la alta); `DATO_MIS_ALTAS` (20), las páginas del
+  programa en la alta.
+- Con `sinmemoriaalta` en la línea del cargador, solo la baja (como antes);
+  también con `termo` (la memoria del Termómetro: así su prueba de la RAM ve
+  con su ventana toda la de encima de 1 GB, como antes).
+- Lo que da QEMU (i440fx): con 3 GB o más, 3 GB por debajo de los 4 GB (lo
+  demás, encima: no se ve); VirtualBox deja unos 3,5 GB por debajo.
 
 - Los marcos salen del **mapa de memoria de multiboot**; sin él, de la memoria
-  alta que diga el cargador. Con QEMU y 32 MB: 8160 marcos, unos 7835 libres al
+  alta que diga el cargador (de la «memoria alta» de multiboot: lo de encima
+  del primer mega, no la de arriba). Con QEMU y 32 MB: 8160 marcos, unos 7835 libres al
   arrancar.
 - El directorio del núcleo lleva la identidad con páginas de 4 K (sin páginas
   grandes: vale para el 386) y, hechas desde el principio, las tablas del montón y

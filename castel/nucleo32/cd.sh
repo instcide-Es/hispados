@@ -199,6 +199,7 @@ G
       sinrescate) que="SIN el puntero de rescate (como antes: para comparar)" ;;     # (RESCATE)
       sinfirma) que="SIN la firma del compositor (como antes: para comparar)" ;;     # (COMPONER-FIRMA)
       suciosviejos) que="con lo sucio de antes, 8 zonas (para comparar)" ;;     # (COMPONER-FIRMA)
+      sinmemoriaalta) que="con solo 1 GB de memoria (sin la alta, como hasta la 0.8.30)" ;;
       *) que="con $sin" ;;
     esac
     entrada "Pruebas: sin instalar, $que" ESCRIT8.BIN "escritorio unidad=M $sin" "$MODULOS"

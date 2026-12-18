@@ -223,6 +223,8 @@ módulo Usuario
     público constante DATO_MIS_TICS = 16        ; (REPRODUCTOR) los tics en que el reloj ha pillado corriendo a la tarea (lo que gasta)
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión de verdad (VERSIÓN_TEXTO: el 7 de la 0.8.7)
     público constante DATO_BLOQ_MAYÚS = 19      ; (CLAVES, 0.8.17) 1 si está puesto Bloq Mayús (el aviso de las casillas de contraseña)
+    público constante DATO_LIBRES_BAJOS = 21    ; (MEMORIA ALTA, MEM-3) los marcos libres de la memoria baja (la del núcleo y las tablas)
+    público constante DATO_MIS_ALTAS = 20       ; (MEMORIA ALTA, 0.8.31) las páginas del programa que están en la memoria alta (de 1 GB en adelante)
     público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
@@ -1048,10 +1050,12 @@ módulo Usuario
         u := unidad_de(actual)
         si u >= MAX_UNIDADES o en_memoria(u) entonces u := NINGUNA fin
         según cuál
-            caso DATO_MARCOS_LIBRES: devolver marcos_libres()
-            caso DATO_MARCOS: devolver marcos_totales()
+            caso DATO_MARCOS_LIBRES: devolver marcos_libres_todos()     ; (MEMORIA ALTA) toda: la baja y la alta
+            caso DATO_MARCOS: devolver marcos_totales_todos()
             caso DATO_MIS_PÁGINAS:
                 devolver cuenta_páginas(actual.cr3, USUARIO_INICIO >> 22, (USUARIO_FINAL >> 22) - 1, tablas)
+            caso DATO_MIS_ALTAS: devolver páginas_altas(actual.cr3)
+            caso DATO_LIBRES_BAJOS: devolver marcos_libres()
             caso DATO_VERSIÓN: devolver VERSIÓN
             caso DATO_ARREGLO: devolver arreglo_de_la_versión()
             caso DATO_TAREAS: devolver cuántas_tareas()
@@ -4128,7 +4132,8 @@ módulo Usuario
         d := nuevo_espacio()
         si d = 0 entonces devolver nulo fin
         ; una página detrás de otra: un marco nuevo (a cero) y, encima, lo que
-        ; toque del archivo (el marco se ve por la identidad)
+        ; toque del archivo ((MEMORIA ALTA) el marco puede ser de la alta, que
+        ; la identidad no lleva: copiar_a_marco lo pone en la ventana)
         v := c.inicio
         mientras v < c.vacío_fin hacer
             m := marco_de_programa()
@@ -4141,7 +4146,7 @@ módulo Usuario
                 origen := ini + (v - c.inicio)
                 cuánto := c.datos_fin - v
                 si cuánto > PÁGINA entonces cuánto := PÁGINA fin
-                copiar_memoria(puntero(m), puntero(origen), cuánto)
+                copiar_a_marco(m, puntero(origen), cuánto)
             fin
             v := v + PÁGINA
         fin

@@ -215,7 +215,7 @@ módulo Termoram
         si bits yb 1 = 0 entonces devolver falso fin
         si hi <> 0 y bits yb 2 = 0 entonces devolver falso fin
         si hi2 > (nat32(1) << (fis - 32)) o (hi2 = (nat32(1) << (fis - 32)) y lo2 <> 0) entonces devolver falso fin
-        si hi = 0 y lo < Marcos.límite entonces devolver falso fin
+        si hi = 0 y lo < Marcos.límite_ram entonces devolver falso fin     ; ((MEMORIA ALTA) ni la alta: es de los programas)
         n := regiones()
         dentro := falso
         si n = 0 entonces devolver falso fin
@@ -371,6 +371,35 @@ módulo Termoram
         si no sm_buscado entonces
             busca_smbios()
             sm_buscado := cierto
+        fin
+        soltar(sm_cerrojo)
+    fin
+
+    ; (MEMORIA ALTA, MEM-4 de Claude 1) al arrancar, antes del primer
+    ; programa: el SMBIOS se busca y se COPIA a la memoria baja del núcleo (la tabla
+    ; y el punto de entrada). Un UEFI puede dejarlo en memoria que el mapa da
+    ; por libre: buscado tarde (la primera vez que se pedía), esa memoria ya
+    ; podía ser de un programa (ahora, la alta) y se leía lo que él escribió
+    público función prepara_smbios()
+        variable m, n: nat32
+        asegura_smbios()
+        tomar(sm_cerrojo)
+        ; (en marcos seguidos de la memoria baja, a la vista por la identidad, y
+        ; no en el montón: así lo que se cuenta del montón no cambia) la tabla
+        ; y, detrás, el punto de entrada (32 octetos)
+        si sm_ep <> 0 o sm_tabla <> 0 entonces
+            n := (sm_largo + 32 + 4095) div 4096
+            m := reservar_seguidos(n)
+            si m <> 0 entonces
+                si sm_tabla <> 0 y sm_largo > 0 entonces
+                    copiar_memoria(puntero(m), puntero(sm_tabla), sm_largo)
+                    sm_tabla := m
+                fin
+                si sm_ep <> 0 entonces
+                    copiar_memoria(puntero(m + sm_largo), puntero(sm_ep), sm_ep_largo)
+                    sm_ep := m + sm_largo
+                fin
+            fin
         fin
         soltar(sm_cerrojo)
     fin
@@ -1266,9 +1295,9 @@ módulo Termoram
                 llenar(puntero(b), 4096, 0)
                 p := puntero(b)
                 p[0] := 1
-                p[1] := Marcos.límite
-                p[2] := marcos_libres()
-                p[3] := marcos_totales()
+                p[1] := Marcos.límite_ram           ; ((MEMORIA ALTA) lo de debajo, con sus páginas; con «termo», límite_ram = límite)
+                p[2] := marcos_libres_todos()
+                p[3] := marcos_totales_todos()
                 p[4] := banderas_cpu()
                 si arrancado_por_uefi() entonces p[4] := p[4] ob 8 fin
                 p[5] := bits_físicos()

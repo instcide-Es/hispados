@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe     ; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -267,9 +267,28 @@ módulo Semilla
         revisar()
         imprimir4("marcos: %u libres de %u (%u K libres de %u K)\n", marcos_libres(), marcos_totales(),
                   marcos_libres() * 4, marcos_totales() * 4)
+        ; (MEMORIA ALTA) la de encima de 1 GB (la de los programas)
+        si marcos_totales_altos() > 0 entonces
+            imprimir3("marcos altos: %u libres de %u (%u dados hasta ahora)\n", marcos_libres_altos(), marcos_totales_altos(), altos_dados)
+        fin
         imprimir4("montón: %u bloques ocupados con %u octetos, %u huecos; %u páginas debajo\n", ocupados, octetos,
                   huecos, páginas_montón())
         imprimir3("montón: %u reservas, %u liberaciones, %u fallos vistos\n", reservas, liberaciones, errores)
+    fin
+
+    ; (MEMORIA ALTA) dónde están los búferes del DMA de los discos (las
+    ; pruebas miran que sigan en la memoria baja, por debajo de límite)
+    función orden_dma()
+        variable i, t, d: nat32
+        i := 0
+        mientras búfer_dma(i, t, d) hacer
+            si i = 0 entonces
+                imprimir3("dma: ide: tabla 0x%08X, datos 0x%08X (límite 0x%08X)\n", t, d, límite)
+            sino si t <> 0 o d <> 0 entonces
+                imprimir3("dma: sata %u: tablas 0x%08X, datos 0x%08X\n", i - 1, t, d)
+            fin
+            i := i + 1
+        fin
     fin
 
     función orden_mapa()
@@ -2082,6 +2101,7 @@ módulo Semilla
         fin
         prepara_combinada()                     ; (CONSOLAS-RÁPIDAS) la pantalla con escritura combinada (combina.cas)
         prepara_tareas()
+        prepara_smbios()                        ; (MEMORIA ALTA, MEM-4) el SMBIOS, copiado al núcleo antes del primer programa
         prepara_texto_uefi()                    ; (UEFI) sin modo de texto: la consola, en la pantalla del firmware
         prepara_consola()
         prepara_usuario()
@@ -2094,7 +2114,18 @@ módulo Semilla
         mira_pstate()                           ; (PSTATE) la frecuencia nominal del procesador
         pinta_ahora()
         imprimir3("memoria: %u MB, %u marcos libres; paginación activa; %u programas de usuario.\n",
-                  (límite + 0xFFFFF) div 0x100000, marcos_libres(), módulos())
+                  (límite_ram + 0xFFFFF) div 0x100000, marcos_libres_todos(), módulos())
+        ; (MEMORIA ALTA) la de encima de la identidad, si la hay
+        si marcos_totales_altos() > 0 entonces
+            imprimir3("memoria alta: de 0x%08X a 0x%08X, %u marcos libres (para los programas)\n", límite, límite_ram - 1, marcos_libres_altos())
+        fin
+        ; (MEM-3, para las pruebas) «pruebasuelo»: el núcleo se queda la memoria
+        ; baja hasta dejar la mitad del suelo y 300 marcos más (y no la
+        ; suelta): las tablas de páginas de los programas no pueden pasar de ahí
+        si palabra_del_cargador("pruebasuelo") <> nulo entonces
+            mientras marcos_libres() > suelo_programas() div 2 + 300 y reservar_marco() <> 0 hacer fin
+            imprimir2("pruebasuelo: quedan %u marcos libres de la memoria baja (suelo %u)\n", marcos_libres(), suelo_programas())
+        fin
         busca_discos()
         pinta_ahora()                           ; (UEFI)
         ; (UEFI, para las pruebas) «pruebapse36»: lo de poner a la vista la
@@ -2223,6 +2254,8 @@ módulo Semilla
                 orden_memoria()
             sino si es("mapa") entonces
                 orden_mapa()
+            sino si es("dma") entonces
+                orden_dma()
             sino si es("paginas") entonces
                 orden_páginas()
             sino si es("monton") entonces

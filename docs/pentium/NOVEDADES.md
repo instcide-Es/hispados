@@ -8,6 +8,19 @@ Los fallos de seguridad se cuentan sin detalles que sirvan para aprovecharlos.
 **El Navegador sigue en pruebas**: mientras tanto, mejor no usarlo en páginas
 que no sean de fiar.
 
+## 0.8.31 (en preparación): más de 1 GB de memoria
+
+- **Hispa-Pentium usa ya la memoria de encima de 1 GB**: hasta unos 3-3,5 GB
+  (la que cabe debajo de los 4 GB en un sistema de 32 bits; en VirtualBox
+  con 4 u 8 GB, unos 3,5 GB). Antes se quedaba en 1 GB aunque el equipo
+  tuviera 8. La de encima de 1 GB es para los programas; la de abajo sigue
+  siendo la del núcleo y la de los aparatos (discos, USB, red, sonido), que
+  la necesitan ahí. Lo de encima de los 4 GB sigue sin verse (hará falta PAE).
+- El Administrador de tareas, «Acerca de», el Panel de control y la orden MEM
+  dicen la memoria que se usa de verdad.
+- Si algo fallara con tanta memoria, «sinmemoriaalta» en la línea del
+  arranque vuelve a lo de antes (1 GB).
+
 ## 0.8.30 (de pruebas y de seguridad)
 
 **Lo que se nota: con cuentas de usuario, WireGuard, el servidor SSH y

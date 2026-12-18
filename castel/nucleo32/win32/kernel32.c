@@ -1028,12 +1028,22 @@ API(void) GetSystemInfo(SYSTEM_INFO *s)
 	s->cpus_masc = 1; s->ncpu = 1; s->tipo = 586; s->gran = 0x10000; s->nivel = 5;
 }
 typedef struct { u32 tam, carga, fisica, fisica_libre, pag, pag_libre, virt, virt_libre; } MEMORYSTATUS;
+/* (MEMORIA ALTA, 0.8.31; MEM-2 de Claude 1) con más de 2 GB, lo de 32 bits
+ * se topa en 0x7FFFFFFF, como dice Microsoft que hace GlobalMemoryStatus
+ * entre 2 y 4 GB: los juegos viejos lo leen con signo (con 3 GB salía
+ * 0xC0000000, negativo) y física + pag daba la vuelta. La Ex da lo de verdad */
+#define TOPE_GMS 0x7FFFFFFFu
+static u32 tope_gms(u32 marcos) { return marcos >= TOPE_GMS / 4096 + 1 ? TOPE_GMS : marcos * 4096; }
 API(void) GlobalMemoryStatus(MEMORYSTATUS *m)
 {
 	u32 libres = sys_dato(0), total = sys_dato(1);
+	if (ES_ERROR(libres) || ES_ERROR(total))
+		libres = total = 0;
+	if (libres > total)
+		libres = total;
 	m->tam = sizeof *m;
-	m->fisica = total * 4096; m->fisica_libre = libres * 4096;
-	m->carga = total ? 100 - libres * 100 / total : 0;
+	m->fisica = tope_gms(total); m->fisica_libre = tope_gms(libres);
+	m->carga = total ? 100 - (u32)((u64)libres * 100 / total) : 0;
 	m->pag = m->fisica; m->pag_libre = m->fisica_libre;
 	m->virt = 0x7FFE0000; m->virt_libre = 0x60000000;
 }

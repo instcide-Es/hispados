@@ -6,7 +6,23 @@
 ;  de memoria de multiboot dice libres, y se vuelven a tapar el primer mega
 ;  (la BIOS, la pantalla, la información del cargador), el propio núcleo (de
 ;  0x100000 hasta fin_programa()) y los módulos que ha cargado el cargador.
-;  Llega hasta 1 GB: es lo que el núcleo ve con la identidad (paginas.cas).
+;  (MEMORIA ALTA, 0.8.31) Hasta los 4 GB (lo que cabe en 32 bits, sin PAE),
+;  en dos partes:
+;   - la memoria BAJA, hasta Marcos.límite (1 GB como mucho): la que el núcleo
+;     ve con la identidad (paginas.cas). Es la única que da reservar_marco()
+;     y las de los aparatos (reservar_seguidos, reservar_seguidos_bajo): el
+;     núcleo la toca por su dirección física, y el DMA de los aparatos de 32
+;     bits (y el de 16 MB de la ISA) llega a ella;
+;   - la memoria ALTA, de Marcos.límite a límite_ram (por debajo de los 4 GB:
+;     el agujero de PCI y lo de encima de los 4 GB no se cuentan). Solo para
+;     las páginas de los programas (Paginas.marco_de_programa): el núcleo no
+;     la ve con la identidad; para ponerla a cero o copiar en ella, una
+;     ventana de una página (Paginas.VENTANA_ALTA), como la «highmem» de Linux.
+;  Del mapa de memoria del cargador (E820 o el de UEFI) solo se suelta lo
+;  LIBRE; lo demás (ACPI, reservado, lo de los aparatos) se vuelve a tapar
+;  aunque se pise con algo libre. Con «sinmemoriaalta» o «termo» en la línea
+;  del cargador (la memoria del Termómetro: así prueba con su ventana toda la
+;  de encima de 1 GB, como antes), solo la baja.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Marcos
@@ -14,46 +30,80 @@ módulo Marcos
     importar Multiboot, Cpu, Mem32
 
     público constante MARCO = 4096
-    público constante MAX_MARCOS = 262144        ; 1 GB
-    constante PALABRAS = MAX_MARCOS div 32
+    público constante MAX_MARCOS = 0xFFFFF       ; (MEMORIA ALTA) hasta los 4 GB (menos la última página: el final cabe en 32 bits)
+    público constante MARCOS_IDENTIDAD = 262144  ; la memoria baja, como mucho (1 GB): la identidad del núcleo
+    constante PALABRAS = (MAX_MARCOS + 31) div 32
+    constante POR_TROZO = 8192                  ; (un arreglo no pasa de 64 K: el mapa, en cuatro trozos de 1 GB)
 
-    variable mapa: arreglo [PALABRAS] de nat32  ; un bit por marco: 1, ocupado
-    variable total: nat32                       ; los marcos que hay (la memoria vista)
-    variable libres: nat32
-    variable pista: nat32                       ; por dónde buscar el siguiente libre
-    público variable límite: nat32              ; el final de la memoria vista (en octetos)
+    ; un bit por marco: 1, ocupado
+    variable mapa0, mapa1, mapa2, mapa3: arreglo [POR_TROZO] de nat32
+    variable total: nat32                       ; los marcos de la memoria baja (la que ve el núcleo)
+    variable libres: nat32                      ; los libres de la baja
+    variable pista: nat32                       ; por dónde buscar el siguiente libre (en palabras del mapa)
+    público variable límite: nat32              ; el final de la memoria baja (en octetos): la identidad
+    ; (MEMORIA ALTA) la alta: de «frontera» a «fin_marcos» (en marcos)
+    variable frontera: nat32                    ; el primer marco de la alta (= límite div MARCO)
+    variable fin_marcos: nat32                  ; el marco tras el último que se usa
+    variable libres_altos: nat32
+    variable pista_alta: nat32
+    público variable límite_ram: nat32          ; el final de toda la memoria que se usa (en octetos, < 4 GB)
+    público variable altos_dados: nat32         ; (para las pruebas) cuántas veces se ha dado un marco alto
+
+    ; la palabra i del mapa (32 marcos), y dónde está
+    función sitio(i: nat32): puntero a nat32
+        según i div POR_TROZO
+            caso 0: devolver dirección(mapa0[i])
+            caso 1: devolver dirección(mapa1[i - POR_TROZO])
+            caso 2: devolver dirección(mapa2[i - 2 * POR_TROZO])
+        fin
+        devolver dirección(mapa3[i - 3 * POR_TROZO])
+    fin
+
+    función palabra(i: nat32): nat32
+        devolver valor(sitio(i))
+    fin
 
     función ocupado(m: nat32): bool
-        devolver mapa[m >> 5] yb (nat32(1) << (m yb 31)) <> 0
+        devolver palabra(m >> 5) yb (nat32(1) << (m yb 31)) <> 0
     fin
 
     función tapa(m: nat32)
         si m < MAX_MARCOS y no ocupado(m) entonces
-            mapa[m >> 5] := mapa[m >> 5] ob (nat32(1) << (m yb 31))
-            libres := libres - 1
+            valor(sitio(m >> 5)) := palabra(m >> 5) ob (nat32(1) << (m yb 31))
+            si m < frontera entonces libres := libres - 1 sino libres_altos := libres_altos - 1 fin
         fin
     fin
 
     función destapa(m: nat32)
         si m < MAX_MARCOS y ocupado(m) entonces
-            mapa[m >> 5] := mapa[m >> 5] yb nob (nat32(1) << (m yb 31))
-            libres := libres + 1
+            valor(sitio(m >> 5)) := palabra(m >> 5) yb nob (nat32(1) << (m yb 31))
+            si m < frontera entonces libres := libres + 1 sino libres_altos := libres_altos + 1 fin
         fin
     fin
 
-    ; tapa los marcos que tocan de «inicio» a «final» (sin incluir este)
-    función tapa_trozo(inicio: nat32, final: nat32)
+    ; tapa los marcos de m0 a m1 (sin incluir este)
+    función tapa_marcos(m0: nat32, m1: nat32)
         variable m: nat32
-        si final <= inicio entonces devolver fin
-        m := inicio div MARCO
-        mientras m < (final + MARCO - 1) div MARCO y m < MAX_MARCOS hacer
+        si m1 > MAX_MARCOS entonces m1 := MAX_MARCOS fin
+        m := m0
+        mientras m < m1 hacer
             tapa(m)
             m := m + 1
         fin
     fin
 
-    ; prepara el mapa con lo que cuenta el cargador. «fin_núcleo», donde acaba
-    ; el núcleo con sus variables (fin_programa()).
+    ; el marco tras el último que toca el octeto anterior a «final» (sin dar la vuelta en los 4 GB)
+    función marco_final(final: nat32): nat32
+        si final yb (MARCO - 1) = 0 entonces devolver final div MARCO fin
+        devolver final div MARCO + 1
+    fin
+
+    ; tapa los marcos que tocan de «inicio» a «final» (sin incluir este)
+    función tapa_trozo(inicio: nat32, final: nat32)
+        si final <= inicio entonces devolver fin
+        tapa_marcos(inicio div MARCO, marco_final(final))
+    fin
+
     ; tapa los marcos donde hay un texto (acabado en 0)
     función tapa_texto(t: puntero a byte)
         variable n: nat32
@@ -63,43 +113,88 @@ módulo Marcos
         tapa_trozo(nat32(t), nat32(t) + n + 1)
     fin
 
+    ; (MEMORIA ALTA) de una región del mapa (por debajo de los 4 GB), su primer
+    ; marco entero y el marco tras el último entero (los de los bordes que
+    ; no son enteros, no: son de otra región); falso si empieza en los 4 GB o más
+    función marcos_de_región(r: puntero a Región, ref m0: nat32, ref m1: nat32): bool
+        si r.base_alta <> 0 entonces devolver falso fin
+        m0 := r.base div MARCO
+        si r.base yb (MARCO - 1) <> 0 entonces m0 := m0 + 1 fin
+        si r.largo_alto <> 0 o r.base + r.largo < r.base entonces
+            m1 := MAX_MARCOS
+        sino
+            m1 := (r.base + r.largo) div MARCO
+        fin
+        si m1 > MAX_MARCOS entonces m1 := MAX_MARCOS fin
+        devolver cierto
+    fin
+
+    ; prepara el mapa con lo que cuenta el cargador. «fin_núcleo», donde acaba
+    ; el núcleo con sus variables (fin_programa()).
     público función prepara_marcos(fin_núcleo: nat32)
-        variable i, n, base, final, m: nat32
+        variable i, n, m, m0, m1, kb: nat32
         variable r: puntero a Región
-        llenar32(dirección(mapa[0]), PALABRAS, 0xFFFFFFFF)
+        llenar32(dirección(mapa0[0]), POR_TROZO, 0xFFFFFFFF)
+        llenar32(dirección(mapa1[0]), POR_TROZO, 0xFFFFFFFF)
+        llenar32(dirección(mapa2[0]), POR_TROZO, 0xFFFFFFFF)
+        llenar32(dirección(mapa3[0]), POR_TROZO, 0xFFFFFFFF)
         libres := 0
+        libres_altos := 0
         total := 0
         límite := 0
+        límite_ram := 0
+        fin_marcos := 0
+        frontera := 0
+        altos_dados := 0
         n := regiones()
+        ; (MEMORIA ALTA) primero, hasta dónde llega lo libre (para saber dónde
+        ; acaba la baja antes de soltar nada: tapa y destapa cuentan cada
+        ; marco en la suya)
         si n = 0 entonces
-            ; sin mapa: la memoria alta que diga, seguida
-            base := 0x100000
-            final := base + memoria_alta() * 1024
-            m := base div MARCO
-            mientras m < final div MARCO y m < MAX_MARCOS hacer
-                destapa(m)
-                m := m + 1
-            fin
-            límite := final
+            ; sin mapa: la memoria alta que diga, seguida desde el primer mega
+            kb := memoria_alta()
+            si kb > (MAX_MARCOS * MARCO - 0x100000) div 1024 entonces kb := (MAX_MARCOS * MARCO - 0x100000) div 1024 fin
+            fin_marcos := (0x100000 + kb * 1024) div MARCO
         sino
             para i desde 0 hasta n - 1 hacer
                 r := región(i)
-                ; solo lo libre y lo que cae por debajo de 1 GB (lo de 4 GB
-                ; en adelante tiene la parte alta distinta de 0)
-                si r.clase = LIBRE y r.base_alta = 0 entonces
-                    base := (r.base + MARCO - 1) div MARCO
-                    si r.largo_alto <> 0 o r.base + r.largo < r.base entonces
-                        final := 0xFFFFFFFF div MARCO
-                    sino
-                        final := (r.base + r.largo) div MARCO
-                    fin
-                    m := base
-                    mientras m < final y m < MAX_MARCOS hacer
+                si r.clase = LIBRE y marcos_de_región(r, m0, m1) y m1 > m0 y m1 > fin_marcos entonces fin_marcos := m1 fin
+            fin
+        fin
+        frontera := fin_marcos
+        si frontera > MARCOS_IDENTIDAD entonces frontera := MARCOS_IDENTIDAD fin
+        si palabra_del_cargador("sinmemoriaalta") <> nulo o palabra_del_cargador("termo") <> nulo entonces fin_marcos := frontera fin
+        límite := frontera * MARCO
+        límite_ram := fin_marcos * MARCO
+        ; luego se suelta lo libre
+        si n = 0 entonces
+            m := 0x100000 div MARCO
+            mientras m < fin_marcos hacer
+                destapa(m)
+                m := m + 1
+            fin
+        sino
+            para i desde 0 hasta n - 1 hacer
+                r := región(i)
+                si r.clase = LIBRE y marcos_de_región(r, m0, m1) entonces
+                    si m1 > fin_marcos entonces m1 := fin_marcos fin
+                    m := m0
+                    mientras m < m1 hacer
                         destapa(m)
                         m := m + 1
                     fin
-                    si final > MAX_MARCOS entonces final := MAX_MARCOS fin
-                    si final * MARCO > límite entonces límite := final * MARCO fin
+                fin
+            fin
+            ; (MEMORIA ALTA) y lo que no es libre se vuelve a tapar, entero
+            ; (con sus bordes), aunque el mapa lo pise con una región libre
+            para i desde 0 hasta n - 1 hacer
+                r := región(i)
+                si r.clase <> LIBRE y r.base_alta = 0 entonces
+                    si r.largo_alto <> 0 o r.base + r.largo < r.base entonces
+                        tapa_marcos(r.base div MARCO, MAX_MARCOS)
+                    sino
+                        tapa_trozo(r.base, r.base + r.largo)
+                    fin
                 fin
             fin
         fin
@@ -118,21 +213,23 @@ módulo Marcos
                 tapa_trozo(módulo_inicio(i), módulo_final(i))
             fin
         fin
-        total := límite div MARCO
+        total := frontera
         pista := 0
+        pista_alta := frontera >> 5
     fin
 
-    ; un marco libre, ya puesto a cero: su dirección física (0 si no queda
-    ; ninguno). Mientras la paginación lleva la identidad, esa dirección
-    ; también vale para tocarlo.
+    ; un marco libre de la memoria BAJA, ya puesto a cero: su dirección física
+    ; (0 si no queda ninguno). La identidad lo lleva: esa dirección también
+    ; vale para tocarlo.
     público función reservar_marco(): nat32
-        variable i, j, b, m: nat32
+        variable i, j, b, m, pal: nat32
         b := sin_interrupciones()
         i := pista
-        mientras i < PALABRAS hacer
-            si mapa[i] <> 0xFFFFFFFF entonces
+        mientras i < (frontera + 31) div 32 hacer
+            pal := palabra(i)
+            si pal <> 0xFFFFFFFF entonces
                 j := 0
-                mientras mapa[i] yb (nat32(1) << j) <> 0 hacer
+                mientras pal yb (nat32(1) << j) <> 0 hacer
                     j := j + 1
                 fin
                 m := i * 32 + j
@@ -207,29 +304,118 @@ módulo Marcos
         devolver 0
     fin
 
-    ; devuelve un marco. Da falso (y no hace nada) si ya estaba libre o no es
-    ; un marco: así no se cuenta dos veces
+    ; (MEMORIA ALTA) un marco libre de la memoria ALTA, SIN poner a cero (el
+    ; núcleo no lo ve: Paginas.marco_de_programa lo pone a cero por su
+    ; ventana): su dirección física, o 0 si no queda ninguno (o no hay alta)
+    público función reservar_alto(): nat32
+        variable i, j, b, m, pal: nat32
+        b := sin_interrupciones()
+        si libres_altos = 0 entonces
+            reponer(b)
+            devolver 0
+        fin
+        i := pista_alta
+        si i < frontera >> 5 entonces i := frontera >> 5 fin
+        mientras i < (fin_marcos + 31) div 32 hacer
+            pal := palabra(i)
+            si pal <> 0xFFFFFFFF entonces
+                j := 0
+                mientras j < 32 hacer
+                    m := i * 32 + j
+                    si pal yb (nat32(1) << j) = 0 y m >= frontera y m < fin_marcos entonces
+                        tapa(m)
+                        pista_alta := i
+                        altos_dados := altos_dados + 1
+                        reponer(b)
+                        devolver m * MARCO
+                    fin
+                    j := j + 1
+                fin
+            fin
+            i := i + 1
+        fin
+        reponer(b)
+        devolver 0
+    fin
+
+    ; (MEMORIA ALTA, nota de Claude 1) ¿toca [física, física + octetos) la
+    ; memoria de verdad? Lo que el mapa del cargador dice LIBRE (por debajo
+    ; de los 4 GB), y el primer mega; sin mapa, lo de debajo de límite_ram.
+    ; Así unos registros de un aparato por debajo de un trozo libre (una BIOS
+    ; que declara RAM por encima de los aparatos) se pueden poner a la vista
+    público función es_ram(física: nat32, octetos: nat32): bool
+        variable i, n, fin_, m0, m1, f0, f1: nat32
+        variable r: puntero a Región
+        si octetos = 0 entonces octetos := 1 fin
+        fin_ := física + octetos
+        si fin_ < física entonces fin_ := 0xFFFFFFFF fin
+        si física < 0x100000 entonces devolver cierto fin
+        n := regiones()
+        si n = 0 entonces devolver física < límite_ram fin
+        f0 := física div MARCO
+        f1 := marco_final(fin_)
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = LIBRE y marcos_de_región(r, m0, m1) entonces
+                si m0 < f1 y f0 < m1 entonces devolver cierto fin
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; ¿es de la memoria alta (la que el núcleo no ve con la identidad)?
+    público función es_alto(dir: nat32): bool
+        devolver dir >= límite
+    fin
+
+    ; devuelve un marco (de la baja o de la alta). Da falso (y no hace nada)
+    ; si ya estaba libre o no es un marco: así no se cuenta dos veces
     público función soltar_marco(dir: nat32): bool
         variable m, b: nat32
         m := dir div MARCO
-        si dir yb (MARCO - 1) <> 0 o m >= MAX_MARCOS o dir >= límite entonces devolver falso fin
+        si dir yb (MARCO - 1) <> 0 o m >= fin_marcos entonces devolver falso fin
         b := sin_interrupciones()
         si no ocupado(m) entonces
             reponer(b)
             devolver falso
         fin
         destapa(m)
-        si m >> 5 < pista entonces pista := m >> 5 fin
+        si m < frontera entonces
+            si m >> 5 < pista entonces pista := m >> 5 fin
+        sino
+            si m >> 5 < pista_alta entonces pista_alta := m >> 5 fin
+        fin
         reponer(b)
         devolver cierto
     fin
 
+    ; los de la memoria baja (la del núcleo): lo que miran el montón, las
+    ; tablas, el suelo de los programas...
     público función marcos_libres(): nat32
         devolver libres
     fin
 
     público función marcos_totales(): nat32
         devolver total
+    fin
+
+    ; (MEMORIA ALTA) los de la alta
+    público función marcos_libres_altos(): nat32
+        devolver libres_altos
+    fin
+
+    público función marcos_totales_altos(): nat32
+        devolver fin_marcos - frontera
+    fin
+
+    ; (MEMORIA ALTA) toda la memoria que se usa (la baja y la alta): lo que
+    ; se enseña (el Administrador de tareas, «Acerca de», la orden MEM...)
+    público función marcos_libres_todos(): nat32
+        devolver libres + libres_altos
+    fin
+
+    público función marcos_totales_todos(): nat32
+        devolver fin_marcos
     fin
 
 fin Marcos.

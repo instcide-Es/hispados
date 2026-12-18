@@ -706,7 +706,7 @@ módulo Sonido
         n := (d + octetos + PÁGINA - 1) div PÁGINA
         si octetos = 0 o n > 16 o n_trozos >= MAX_TROZOS entonces devolver NO_VALE fin
         si zona + n * PÁGINA > ZONA_FINAL entonces devolver SIN_MEMORIA fin
-        si física < límite entonces devolver NO_VALE fin
+        si es_ram(física, octetos) entonces devolver NO_VALE fin     ; ((MEMORIA ALTA, nota de Claude 1) nada de lo que el mapa da por LIBRE: es memoria de verdad)
         para i desde 0 hasta n - 1 hacer
             si no mapear(actual.cr3, zona + i * PÁGINA, (física yb 0xFFFFF000) + i * PÁGINA, ESCRIBIR ob USUARIO ob 0x18) entonces devolver SIN_MEMORIA fin
         fin

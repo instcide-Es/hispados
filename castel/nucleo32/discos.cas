@@ -498,4 +498,18 @@ módulo Discos
         devolver "?"
     fin
 
+    ; (MEMORIA ALTA, para las pruebas: la orden «dma» de la semilla) los
+    ; búferes del DMA de los discos: el 0, el del IDE; del 1 en adelante, los
+    ; de cada SATA (la tabla y los datos; 0 si no los hay). Falso: no hay más
+    público función búfer_dma(i: nat32, ref tabla: nat32, ref datos: nat32): bool
+        si i = 0 entonces
+            búferes_dma_ata(tabla, datos)
+            devolver cierto
+        fin
+        si i > Ahci.MAX_SATA entonces devolver falso fin
+        tabla := satas[i - 1].tablas
+        datos := satas[i - 1].datos
+        devolver cierto
+    fin
+
 fin Discos.
