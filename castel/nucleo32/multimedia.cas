@@ -233,9 +233,13 @@ módulo Multimedia
         fin
     fin
 
-    ; el refresco siguiente, con el retrazo de verdad: falso si no llega
+    ; el refresco siguiente, con el retrazo de verdad: falso si no llega.
+    ; (CONSOLAS-RITMO, J2) Mirando el puerto, cada 32 lecturas se cede el
+    ; procesador mientras falte más de 1 ms (antes, espera activa hasta el
+    ; final), y se rinde a un cuadro y 4 ms (unos 20 ms a 60 Hz; antes, a
+    ; dos cuadros y 5 ms). Idea estudiada: SOMA_796 (MIT), sin su código
     función espera_vga(): bool
-        variable ahora, sig, k, lim: nat32
+        variable ahora, sig, k, lim, n: nat32
         ahora := ahora_us()
         ; cuándo toca, por la cuenta: dormir hasta un poco antes
         k := (ahora - último) div periodo + 1
@@ -243,9 +247,13 @@ módulo Multimedia
         si sig - ahora > 2500 entonces dormir_hasta(sig - 1500) fin
         ; y luego, mirando el puerto: que acabe el de ahora (si se está en
         ; él) y empiece el siguiente
-        lim := ahora_us() + periodo * 2 + 5000
+        lim := ahora_us() + periodo + 4000
+        n := 0
         mientras bit_retrazo() <> 0 hacer
-            si ent32(ahora_us() - lim) > 0 entonces devolver falso fin
+            ahora := ahora_us()
+            si ent32(ahora - lim) > 0 entonces devolver falso fin
+            n := n + 1
+            si n mod 32 = 0 y ent32(sig - ahora) > 1000 entonces ceder() fin
         fin
         mientras bit_retrazo() = 0 hacer
             ahora := ahora_us()
@@ -257,6 +265,8 @@ módulo Multimedia
                 último := sig
                 devolver cierto
             fin
+            n := n + 1
+            si n mod 32 = 0 y ent32(sig - ahora) > 1000 entonces ceder() fin
         fin
         último := ahora_us()
         devolver cierto

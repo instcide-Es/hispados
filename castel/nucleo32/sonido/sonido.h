@@ -151,6 +151,8 @@ void bsd_por_reloj(void);		/* (CAPA-BSD) antes de bsd_buscar: la posición, por 
 void mezcla_prepara(void);
 void mezcla(i16 *d, u32 tramas);	/* las voces sumadas, en estéreo de 16 bits */
 int mezcla_activa(void);		/* ¿suena algo? */
+extern u32 mezcla_ms;			/* (MEZCLA-80) la hora (ms) de esta vuelta */
+int mezcla_por_empezar(void);		/* (MEZCLA-80) ¿un canal espera sus 80 ms? */
 u32 mezcla_voces(void);
 void mezcla_canales(struct para_servicio *p);	/* los canales del núcleo, al día */
 /* (MULTIMEDIA) lo ya sonado de cada canal (docs/MULTIMEDIA.md) */

@@ -172,6 +172,7 @@ módulo Sonido
     tipo Canal = estructura
         dueño: nat32                            ; la tarea (0: libre)
         hz, canales, bits, volumen, pausa, al_acabar: nat32
+        esperando: nat32                        ; (MEZCLA-80) su programa está en C_ESPERAR: lo que hay, ya, aunque sea poco
         lee, escribe: nat32                     ; lo sacado y lo metido (la cola: escribe - lee)
         cola: puntero a byte
         nombre: arreglo [16] de byte
@@ -357,6 +358,7 @@ módulo Sonido
         k.volumen := 100
         k.pausa := 0
         k.al_acabar := 0
+        k.esperando := 0                        ; (MEZCLA-80)
         k.sonados := 0                          ; (MULTIMEDIA)
         k.tope := 0
         k.hora_son := ahora_us()
@@ -479,11 +481,18 @@ módulo Sonido
             caso C_TOCADOS: devolver k.lee
             caso C_SONADOS: devolver sonados_de(k)
             caso C_ESPERAR:
+                ; (MEZCLA-80) el servicio no empieza un canal hasta que tiene
+                ; 80 ms (así no se queda sin nada entre dos trozos y no hay un
+                ; hueco al empezar), salvo que su programa espere aquí: lo
+                ; que haya, ya
+                k.esperando := 1
+                despierta_servicio()
                 i := 0
                 mientras k.dueño = actual.id y en_cola(k) > 0 y hay_servicio_sonido() y no actual.matar y i < 6000 hacer
                     dormir(1)
                     i := i + 1
                 fin
+                si k.dueño = actual.id entonces k.esperando := 0 fin
                 devolver 0
             caso C_CERRAR_AL_ACABAR:
                 k.al_acabar := 1
@@ -504,7 +513,7 @@ módulo Sonido
             d[i].canales := k.canales
             d[i].bits := k.bits
             d[i].volumen := k.volumen
-            d[i].pausa := k.pausa ob (k.al_acabar << 1)
+            d[i].pausa := k.pausa ob (k.al_acabar << 1) ob (k.esperando << 2)      ; (MEZCLA-80) el bit 2: en C_ESPERAR
             d[i].en_cola := en_cola(k)
             d[i].tocados := k.lee
             copiar_memoria(dirección(d[i].nombre[0]), dirección(k.nombre[0]), 16)

@@ -88,6 +88,8 @@ typedef struct HxVoz {
   void *dueno;
   struct HxVoz *sig;
   u32 hechas;           /* (MULTIMEDIA) tramas de la mezcla hechas desde que se puso (o se movió) */
+  u32 sonada;           /* (MEZCLA-80) lo último que ha dicho HispaMezSonada (nunca hacia atrás) */
+  int con_sonada;
 } HxVoz;
 void WINAPI HispaMezPon(HxVoz *);
 void WINAPI HispaMezQuita(HxVoz *);

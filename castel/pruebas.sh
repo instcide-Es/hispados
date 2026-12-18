@@ -6416,6 +6416,10 @@ for tarjeta in "hda:-device intel-hda -device hda-duplex,audiodev=snd0" "ac97:-d
   cumple $Y/$n.oye 4 'hz >= 420 && hz <= 460 && izq < 0.2 * r0 && izq > 0.05 * r0' "$n: con el volumen al 40 %, unos 19 dB más bajo (la curva de HSPSND: 0,47 dB por punto)" -v r0=$r0
   cumple $Y/$n.oye 5 'hz >= 780 && hz <= 980 && dura >= 400 && dura <= 800' "$n: en silencio no suena nada; y AVISO.WAV, que toca el servicio solo (la llamada 194, «SONIDO /FONDO»)"
   if [ "$(grep -c '^ráfaga' $Y/$n.oye)" = 6 ]; then ok "$n: ni una ráfaga de más (el tono en silencio no ha sonado)"; else ko "$n: $(grep -c '^ráfaga' $Y/$n.oye) ráfagas (se esperaban 6)"; fi
+  # (MEZCLA-80, 0.8.31) el «hueco al empezar» (de Claude 1 en la 0.8.30): el tono da trozos de 25 ms y,
+  # si el servicio mezclaba entre el primero y el segundo, sonaban 25 ms, 45 de silencio y el resto
+  if ! grep -q '^hueco al empezar' $Y/$n.oye; then ok "$n: ningún sonido con un hueco al empezar (oye.py; el canal empieza con sus 80 ms)"
+  else ko "$n: $(grep '^hueco al empezar' $Y/$n.oye | tr '\n' ' ')"; fi
   if [ $n = hda ]; then
     mira "el Administrador de dispositivos: la tarjeta de sonido, con controlador (SONIDO.BIN, un servicio del anillo 3), el códec y la salida" \
       "^  \[OK\] Intel ICH6: sonido HD Audio  \[8086:2668\]$" "^       Estado: Funciona: lo lleva SONIDO.BIN.$" "^       Detalle: QEMU HDA (dúplex); por la línea, a 48000 Hz$" \

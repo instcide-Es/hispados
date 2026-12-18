@@ -177,6 +177,17 @@ for c in nes sms zx; do
   grep -q "^== todo bien ==" $Y/$c.anf || ko "anfitrión: las pruebas de $c no acaban bien: $(tail -n 3 $Y/$c.anf | tr '\n' ' ')"
 done
 grep -a "VELOCIDAD\|velocidad" $Y/nes.anf $Y/sms.anf $Y/zx.anf | sed 's/^/  /'
+# (CONSOLAS-RITMO) ritmo.c en el anfitrión (con ASan y UBSan): sus piezas y un minuto simulado contra
+# un servicio de sonido de mentira (relojes desviados ±300 y ±2.000 ppm, tics de 4 y 10 ms, dormir con
+# ±1 ms de error, parones de 60 ms), y el bucle de la 0.8.30 al lado: los tirones y los cortes, antes y ahora
+if gcc -std=gnu11 -O2 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined -I$K $K/prueba/prueba_ritmo.c $K/ritmo.c \
+     -o $Y/prueba_ritmo > $Y/pritmo-cc.txt 2>&1; then
+  timeout 120 $Y/prueba_ritmo > $Y/pritmo.txt 2>&1
+  while IFS= read -r l; do
+    case "$l" in "OK "*) ok "anfitrión: ritmo: ${l#OK }" ;; "MAL "*) ko "anfitrión: ritmo: ${l#MAL }" ;; "RITMO "*) echo "  ${l}" ;; esac
+  done < $Y/pritmo.txt
+  grep -q "^== todo bien ==" $Y/pritmo.txt || ko "anfitrión: prueba_ritmo no acaba bien: $(tail -n 3 $Y/pritmo.txt | tr '\n' ' ')"
+else ko "anfitrión: prueba_ritmo.c no compila: $(head -n 3 $Y/pritmo-cc.txt)"; fi
 # ---- 2. los programas y el paquete ----
 rm -rf "${Y:?}/c"
 if JUEGOS_CARPETA='\JUEGOS' JUEGOS_ICONOS='\MENU' bash $K/hacer.sh $Y/c/BIN > $Y/hacer.txt 2>&1 && [ -s $Y/c/BIN/HISPANES.BIN ] && [ -s $Y/c/BIN/HISPASMS.BIN ] \
@@ -345,7 +356,9 @@ mira "«pantalla=mide»: lo que cuesta escribir la pantalla entera sin caché y 
   "^pantalla: medida (800 x 600, 1875 KB): escribirla entera sin caché (UC) [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); como queda [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); en la RAM [0-9]*,[0-9] ms (hacia atrás [0-9]*,[0-9]); leerla [0-9]*,[0-9] ms$"
 mira "el contador (/FPS): a pantalla completa, x3 centrada (768 x 576 en 800 x 600), las imágenes por segundo y lo que tarda cada parte; la pantalla, WC" \
   "^hispasms: medida: pantalla completa x3 (768x576 en 800x600): [0-9]* img/s, [0-9]* c/s; por imagen [0-9]*,[0-9] ms (emular [0-9]*,[0-9], pintar [0-9]*,[0-9], subir [0-9]*,[0-9], componer [0-9]*,[0-9]; la mejor [0-9]*,[0-9], la peor [0-9]*,[0-9]); pantalla WC por la PAT$"
-miracap "el contador en la esquina, a pantalla completa (las imágenes por segundo, los cuadros, los ms y WC)" cr1 texto 0 0 500 40 "img/s" texto 0 0 500 40 "WC"
+mira "(CONSOLAS-RITMO) el contador dice también el ritmo: los tirones por minuto, lo que dura un cuadro, los cuadros sin dibujar y el sonido (la cola, el ajuste fino, los huecos y lo tirado)" \
+  "^hispasms: ritmo: [0-9]* tirones/min; un cuadro, [0-9]* us (\(uno por refresco\|por el reloj\)); sin dibujar [0-9]*, puesto en hora [0-9]*; sonido: -\?[0-9]* ms en la cola, ajuste [-+][0-9]* ppm (de [-+][0-9]* a [-+][0-9]*), huecos [0-9]*, tirados [0-9]*$"
+miracap "el contador en la esquina, a pantalla completa (las imágenes por segundo, los cuadros, los ms y WC)" cr1 texto 0 0 500 40 "img/s" texto 0 0 500 40 "WC" texto 0 0 500 40 "tirones/min"
 # 2. a pantalla completa, sin el contador: lo que se ve es la imagen a x3 (el
 # compositor ya no copia el tapiz debajo de una ventana que lo tapa todo); la
 # flecha, a la esquina (abajo a la derecha: fuera de la imagen)

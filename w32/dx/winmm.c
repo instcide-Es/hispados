@@ -16,6 +16,7 @@
  * Sala limpia: hecho a partir de la documentación pública del API.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "dx.h"
+#include "sonada.h"	/* (MEZCLA-80) */
 
 void *memcpy(void *d, const void *s, u32 n) { hx_copia(d, s, n); return d; }
 void *memset(void *d, int c, u32 n) { u8 *p = d; while (n--) *p++ = c; return d; }
@@ -139,11 +140,11 @@ int WINAPI HispaMezGanancia(int mb) {
 void WINAPI HispaMezPon(HxVoz *v) {
   HxVoz *p;
   mez_ini();
-  for (p = voces; p; p = p->sig) if (p == v) { if (!v->activa) v->hechas = 0; v->activa = 1; return; }
-  v->sig = voces; voces = v; v->activa = 1; v->hechas = 0;
+  for (p = voces; p; p = p->sig) if (p == v) { if (!v->activa) v->hechas = 0, v->con_sonada = 0; v->activa = 1; return; }
+  v->sig = voces; voces = v; v->activa = 1; v->hechas = 0; v->con_sonada = 0;
 }
 /* (MULTIMEDIA) se le ha cambiado la posición a mano: lo mezclado antes ya no cuenta */
-void WINAPI HispaMezMovida(HxVoz *v) { v->hechas = 0; }
+void WINAPI HispaMezMovida(HxVoz *v) { v->hechas = 0; v->con_sonada = 0; }
 void WINAPI HispaMezQuita(HxVoz *v) {
   HxVoz **p;
   for (p = &voces; *p; p = &(*p)->sig) if (*p == v) { *p = v->sig; break; }
@@ -250,6 +251,8 @@ void WINAPI HispaMezBomba(void) {
  * dadas menos las sonadas) es lo que la voz va por delante de lo que se oye
  * (en sus tramas, con su paso; nunca más de lo que lleva mezclado desde que
  * se puso). Sin eso (Hispa-486, o un sistema de antes), «pos»: lo mezclado */
+/* (MEZCLA-80) lo que suena no va hacia atrás por el redondeo (sonada.h) */
+static u32 sin_atras(HxVoz *v, u32 r) { return hx_sin_atras(&v->sonada, &v->con_sonada, v->bucle, v->tramas, r); }
 u32 WINAPI HispaMezSonada(HxVoz *v) {
   HXSONADO s;
   u32 lag, atras;
@@ -262,9 +265,9 @@ u32 WINAPI HispaMezSonada(HxVoz *v) {
   atras = (u32)(((u64)lag * v->paso) >> 16);
   if (v->bucle) {
     atras %= v->tramas;
-    return v->pos >= atras ? v->pos - atras : v->pos + v->tramas - atras;
+    return sin_atras(v, v->pos >= atras ? v->pos - atras : v->pos + v->tramas - atras);
   }
-  return v->pos > atras ? v->pos - atras : 0;
+  return sin_atras(v, v->pos > atras ? v->pos - atras : 0);
 }
 static int WINAPI tic(int a, int b, int c, int d) { (void)a; (void)b; (void)c; (void)d; HispaMezBomba(); return 0; }
 static int tic_puesto;

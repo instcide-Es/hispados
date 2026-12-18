@@ -15266,6 +15266,81 @@ Prueba: `Pruebas/Pendientes/Acer-One-10/Componer-1/` (`pantalla=mide` en la
 línea del cargador). Batería: consolas (parte 1 de las rápidas: las páginas
 WC y el camino directo; la imagen a pantalla completa punto por punto).
 
+### Manda el reloj y el sonido se ajusta solo (rama pentium-consolas-ritmo, «(CONSOLAS-RITMO)», para la 0.8.31)
+
+*17/12/2026. TOP 4 del estudio `Estudios/Ideas-SOMA-LiberNT-Haiku-2026-12`.*
+Idea estudiada: SOMA_795 y SOMA_796 (MIT); escrito aquí desde cero, sin su
+código. Hasta la 0.8.30 el sonido iba «unos 60 ms por delante» sin corregir
+la frecuencia: el reloj de la tarjeta y el del procesador nunca van iguales,
+así que la cola crecía hasta los 160 ms (y se tiraban trozos) o se vaciaba
+(y desde ahí, cortes en cada cuadro); y a un cuadro por refresco, un cuadro
+que tardaba de más hacía ir la partida más despacio.
+
+- **`consolas/ritmo.c`** (C puro, solo enteros; se prueba en el anfitrión):
+  - lo que dura un cuadro sale **del propio sonido**: la media de las
+    muestras de los últimos 64 cuadros, a 44.100 Hz (60,1 Hz la NES, 59,92 la
+    Master System, 49,7 en PAL; a un cuadro por refresco, el del refresco). Por
+    eso la consola da siempre su sonido, también con el sonido quitado;
+  - cada cuadro tiene su hora (la anterior más uno). Si se va con más de un
+    cuadro de retraso, el siguiente se emula **sin dibujar** (como mucho 3
+    seguidos): se salta el dibujo, nunca la emulación; con más de 100 ms, se
+    pone en hora. A un cuadro por refresco, la hora se pega al refresco (la
+    250/3 dice cuándo fue);
+  - **el ajuste fino**: antes de dar cada cuadro se mira lo que hay en la cola
+    del canal (C_EN_COLA), se suaviza (1/16) y la diferencia con 80 ms da
+    150 ppm por ms, más lo acumulado (1/4 de ppm por ms y cuadro, para que con
+    los relojes muy separados no se quede desviado), con tope de ±5.000 ppm
+    (un 0,5 %: no se oye); se aplica remuestreando lo del cuadro (lineal, en
+    16.16, empezando por la última muestra del anterior: sin escalones);
+  - con menos de 10 ms en la cola, silencio hasta 80 (mejor un silencio que
+    cortes seguidos); con más de 240, se tira el sonido de ese cuadro; al
+    empezar, 160 ms de silencio (los 80 que el servicio se lleva de una vez a
+    su mezcla por delante y los 80 de la cola). **La partida nunca espera a la
+    tarjeta.** Por detrás de la imagen, el sonido va unos 160 ms (80 en la cola
+    y 80 mezclados por delante).
+- **`frontal.c`**: el bucle con `ritmo.c`. **F9** (y `/FPS`) dice además los
+  **tirones por minuto** (imágenes que llegan con más hueco del que obliga la
+  pantalla, más medio refresco: a 60 Hz en una de 60, más de 25 ms) y una
+  línea «ritmo» al puerto serie y al registro del arranque: lo que dura un
+  cuadro, los cuadros sin dibujar, las puestas en hora, lo que hay en la cola,
+  el ajuste (y entre qué valores ha ido), los huecos y lo tirado.
+- **El servicio de sonido (MEZCLA-80)**: un canal no empieza hasta tener 80 ms
+  (o su programa espera en C_ESPERAR, o lo cierra al acabar, o deja de dar dos
+  vueltas): se acaba el **«hueco al empezar»** que vio Claude 1 en la 0.8.30
+  (`SONIDO /TONO` daba trozos de 25 ms; si la mezcla corría entre el primero y
+  el segundo, sonaban 25 ms, 45 de silencio y el resto). El tono da ahora los
+  primeros 100 ms de una vez, `oye.py` dice «hueco al empezar» y la voz de un
+  canal saca de la cola a trozos de 512 octetos (antes 4 K): lo que queda en la
+  cola es casi todo lo que falta por mezclar.
+- **J2, la espera del retrazo** (`multimedia.cas`): mirando el puerto 3DAh cede
+  el procesador cada 32 lecturas mientras falte más de 1 ms, y se rinde a un
+  cuadro y 4 ms (antes, espera activa y dos cuadros y 5 ms). Guardar el `.SAV`
+  en otro hilo no se hace: los programas en C de Pentium no tienen hilos, y el
+  guardado ya va a los 2 s sin cambios; si tarda, el ritmo se pone al día sin
+  dibujar.
+
+**Medido** (`prueba/prueba_ritmo.c`, un minuto simulado de la NES contra un
+servicio de mentira, con el bucle de la 0.8.30 al lado; parte 66 de la
+batería):
+
+| Caso | Antes: cortes | Ahora: cortes | Colchón ahora |
+|---|---|---|---|
+| ±300 ppm, tic de 4 ms | 59 / 5 | 0 / 0 | 72-87 ms |
+| ±2.000 ppm, tic de 4 ms | 219 / 4 | 0 / 0 | 65-94 ms |
+| ±2.000 ppm, tic de 10 ms | 192 / 6 | 0 / 0 | 63-96 ms |
+| ±2.000 ppm, por el reloj (75 Hz; PAL en 60 Hz) | 119-153 / 3-13 | 0 | 59-98 ms |
+| -2.000 ppm con parones de 60 ms cada 5 s | 29 | 0 | 14-98 ms |
+| El Acer (13-23 ms por cuadro) | 1.865 (y la partida al 56 %) | 0 (a su velocidad) | 51-102 ms |
+
+Los tirones por minuto son los mismos que antes donde la pantalla no obliga a
+más (0 a un cuadro por refresco; 11 con los parones, uno por parón); en el
+caso del Acer, de 1.588 a 1.145, con la partida a su velocidad en vez de al
+56 %. La prueba de verdad: F9 en el Acer One 10 y el TravelMate
+(`Pruebas/Pendientes/Acer-One-10/Consolas-ritmo/`).
+
+Después (otras ramas): el mismo `ritmo.c` en Hispa-64 (`frontal_sdl.c`) y en
+Hispa-Nes e Hispa-System de DOS (el retraso de la SB16).
+
 ### Lo que falta
 
 - Probarlo en el Acer One 10 con el Pro Controller por Bluetooth (la memoria

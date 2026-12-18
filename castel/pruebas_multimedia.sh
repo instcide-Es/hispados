@@ -65,7 +65,7 @@ mm_mira() {
   a=$(mm_valor sonido ritmo); b=$(mm_valor sonido atras); c=$(mm_valor sonido adelanto_min_ms); d=$(mm_valor sonido adelanto_max_ms)
   if [ -n "$a" ] && [ $a -ge 41000 ] && [ $a -le 47500 ] && [ "$b" = 0 ] && [ $c -ge 5 ] && [ $d -le 400 ]; then
     ok "$que: DirectSound: el cursor de lectura (lo que sale por el DAC) avanza a $a octetos por segundo (44.100 los de verdad), sin ir hacia atrás; el de escritura, de $c a $d ms por delante"
-  else ko "$que: DirectSound: $a octetos por segundo (44.100), $b veces hacia atrás, el de escritura de $c a $d ms por delante"; fi
+  else ko "$que: DirectSound: $a octetos por segundo (44.100), $b veces hacia atrás (la primera, $(mm_valor sonido atras_oct) octetos a los $(mm_valor sonido atras_ms) ms), el de escritura de $c a $d ms por delante"; fi
   # 4. el refresco
   v=$(mm_valor refresco verdad); per=$(mm_valor refresco periodo_us); esp=$(mm_valor refresco espera_media_us)
   fm=$(mm_valor refresco flip_media_us); hz=$(mm_valor refresco hz)
@@ -129,6 +129,12 @@ mm_mando() {
 
 parte_multimedia() {
 echo "== (MULTIMEDIA) Hispa-Pentium: la API multimedia (la 250: el reloj en µs, dormir fino, el refresco; los sucesos con hora; lo ya sonado por el DAC) =="
+# (MEZCLA-80) sonada.h en el anfitrión: el cursor de lo que suena no va hacia atrás por el
+# redondeo, y en bucle un avance de más de media vuelta no se queda clavado (R-3 de Claude 1)
+if gcc -std=gnu11 -O1 -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined $AQUI/../w32/dx/prueba_sonada.c -o $P/prueba_sonada > $P/psonada-cc.txt 2>&1 \
+   && $P/prueba_sonada > $P/psonada.txt 2>&1; then
+  ok "(MEZCLA-80) el cursor de lo que suena (WINMM, sonada.h) en el anfitrión con ASan y UBSan: $(tail -n 1 $P/psonada.txt | sed 's/^prueba_sonada: //') (sin retroceder por el redondeo; en bucle, sin quedarse clavado)"
+else ko "(MEZCLA-80) prueba_sonada: $(grep -m 3 'MAL\|runtime\|error' $P/psonada-cc.txt $P/psonada.txt | tr '\n' ' ')"; fi
 local Y=$P/mm S
 mkdir -p $Y $G
 export MTOOLS_SKIP_CHECK=1
