@@ -748,8 +748,16 @@ módulo Arrseguro
     fin
 
     ; el estado, en texto (la llamada 265, 0; DISPOSIT /ARRANQUE)
+    ; (con cerrojo_a: l_inf es de todos; dos a la vez no se mezclan, como lo
+    ; menor de Claude 1 en Hispa-64)
     variable l_inf: arreglo [96] de byte
     público función informe(d: puntero a byte, cabe: nat32)
+        tomar(cerrojo_a)
+        informe_(d, cabe)
+        soltar(cerrojo_a)
+    fin
+
+    función informe_(d: puntero a byte, cabe: nat32)
         variable l: puntero a byte
         l := dirección(l_inf[0])
         d[0] := 0
