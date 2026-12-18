@@ -59,8 +59,8 @@ S=""; AN=1280; AL=800; N_ARR=0
 arranca() {   # [img|img-sin]: hasta «/> »
   local intento
   # (con KVM en WSL2 cargado, el firmware a veces se queda antes de BdsDxe:
-  # si en 60 s no ha empezado a arrancar el disco, otra vez; hasta 3)
-  for intento in 1 2 3; do
+  # si en 60 s no ha empezado a arrancar el disco, otra vez; hasta 6)
+  for intento in 1 2 3 4 5 6; do
     S=$T/serie-$((++N_ARR)).txt
     cp "$T/${1:-img}/hispa64.img" "$T/d.img"
     rm -f "$S" "$T/m.sock" "$T/q.sock"; cp $OVMF_V "$T/vars.fd"

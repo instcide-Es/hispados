@@ -585,40 +585,100 @@ módulo Hilos64
     fin
 
     ; [h64-prioridad-foco] (planifica, sin interrupciones) n entra en el
-    ; procesador c en lugar de h: lo que ha esperado en la cola, a su cuenta;
-    ; si es lo más largo desde la última consulta, quién tenía el procesador
-    ; (el que sale: h; lo dice ESCRITORIO LATENCIA)
-    función cuenta_espera(n: puntero a Hilo, h: puntero a Hilo, c: puntero a Cpu)
-        variable ahora, e: nat64
+    ; procesador c en lugar de h. Lo que ha corrido h (si son 2 ms o más), a
+    ; las «tandas largas» de c; y lo que n ha esperado en la cola, a su cuenta.
+    ; Si es lo más largo desde la última consulta, quién usó el procesador
+    ; de su cola mientras esperaba: la tanda larga de ese procesador que más
+    ; se solapa con la espera (o, si no hay, h). Lo dice ESCRITORIO LATENCIA.
+    ; (Antes que n.cpu cambie: es el procesador de la cola en la que esperó.)
+    constante N_TANDAS = 4
+    variable entró_ns: arreglo [64] de nat64            ; cuándo empezó a correr el de cada procesador
+    variable tanda_pid, tanda_ini, tanda_fin: arreglo [256] de nat64     ; [cpu * 4 + k]
+    variable tanda_nom: arreglo [4096] de byte          ; [(cpu * 4 + k) * 16]
+    variable tanda_sig: arreglo [64] de nat32
+
+    función copia_nombre(d: puntero a byte, h: puntero a Hilo)
         variable i: nat32
         variable t: puntero a byte
+        t := puntero(h.nombre)
+        i := 0
+        mientras i < 15 y t <> nulo hacer
+            si t[i] = 0 entonces romper fin
+            d[i] := t[i]
+            i := i + 1
+        fin
+        d[i] := 0
+    fin
+
+    función cuenta_espera(n: puntero a Hilo, h: puntero a Hilo, c: puntero a Cpu)
+        variable ahora, e, ini, fin_, sol, mejor_sol: nat64
+        variable i, k, q, mejor: nat32
+        variable d, fu: puntero a byte
+        ahora := ahora_ns()
+        ; lo que ha corrido h, si es una tanda larga
+        si c.número < 64 entonces
+            si nat64(h) <> c.ociosa y entró_ns[c.número] <> 0 y ahora > entró_ns[c.número] + 2000000 entonces
+                k := c.número * N_TANDAS + tanda_sig[c.número]
+                tanda_sig[c.número] := (tanda_sig[c.número] + 1) mod N_TANDAS
+                tanda_pid[k] := h.pid
+                tanda_ini[k] := entró_ns[c.número]
+                tanda_fin[k] := ahora
+                copia_nombre(puntero(nat64(dirección(tanda_nom[k * 16]))), h)
+            fin
+            entró_ns[c.número] := ahora
+        fin
         si n.listo_desde = 0 o nat64(n) = c.ociosa entonces
             n.listo_desde := 0
             devolver
         fin
-        ahora := ahora_ns()
         e := 0
         si ahora > n.listo_desde entonces e := ahora - n.listo_desde fin
+        ini := n.listo_desde
         n.listo_desde := 0
         n.t_cola := n.t_cola + e
         si e > 16000000 entonces n.esperas_16 := n.esperas_16 + 1 fin
         si e > 50000000 entonces n.esperas_50 := n.esperas_50 + 1 fin
-        si e > n.peor_cola entonces
-            n.peor_cola := e
-            si nat64(h) = c.ociosa entonces
-                n.peor_pid := 0
-                n.peor_nom[0] := 0
-            sino
-                n.peor_pid := h.pid
-                t := puntero(h.nombre)
-                i := 0
-                mientras i < 15 y t <> nulo hacer
-                    si t[i] = 0 entonces romper fin
-                    n.peor_nom[i] := t[i]
-                    i := i + 1
+        si e <= n.peor_cola entonces devolver fin
+        n.peor_cola := e
+        ; la tanda larga del procesador de su cola que más se solapa con la espera
+        q := n.cpu
+        si q >= n_cpus o q >= 64 entonces q := c.número fin
+        mejor := 0xFFFFFFFF
+        mejor_sol := 0
+        k := 0
+        mientras k < N_TANDAS y q < 64 hacer
+            i := q * N_TANDAS + k
+            si tanda_fin[i] > ini entonces
+                fin_ := tanda_fin[i]
+                si fin_ > ahora entonces fin_ := ahora fin
+                sol := 0
+                si tanda_ini[i] > ini entonces
+                    si fin_ > tanda_ini[i] entonces sol := fin_ - tanda_ini[i] fin
+                sino
+                    si fin_ > ini entonces sol := fin_ - ini fin
                 fin
-                n.peor_nom[i] := 0
+                si sol > mejor_sol entonces
+                    mejor_sol := sol
+                    mejor := i
+                fin
             fin
+            k := k + 1
+        fin
+        d := puntero(nat64(dirección(n.peor_nom[0])))
+        si mejor <> 0xFFFFFFFF entonces
+            n.peor_pid := tanda_pid[mejor]
+            fu := puntero(nat64(dirección(tanda_nom[mejor * 16])))
+            i := 0
+            mientras i < 16 hacer
+                d[i] := fu[i]
+                i := i + 1
+            fin
+        sino si nat64(h) = c.ociosa entonces
+            n.peor_pid := 0
+            d[0] := 0
+        sino
+            n.peor_pid := h.pid
+            copia_nombre(d, h)
         fin
     fin
 
