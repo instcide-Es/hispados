@@ -35,6 +35,25 @@ int main(void)
     ant = r;
   }
   mira("(R-3) un búfer en bucle mirado cada 135 ms (más de media vuelta cada vez): nunca se queda clavado", !clavado);
+  /* (R-4) búferes cortos en bucle: avanzando 7 tramas por lectura, 200 lecturas */
+  {
+    static const unsigned largos[] = { 4, 32, 64, 100, 128, 4410 };
+    unsigned i, m;
+    char q[120];
+
+    for (i = 0; i < sizeof largos / sizeof largos[0]; i++) {
+      u = 0; con = 0; m = 0;
+      for (k = 0; k < 200; k++) {
+        unsigned real = (k * 7) % largos[i];
+        if (hx_sin_atras(&u, &con, 1, largos[i], real) != real) m++;
+      }
+      snprintf(q, sizeof q, "(R-4) búfer en bucle de %u tramas, avanzando 7 por lectura: nunca clavado (%u mal de 200)", largos[i], m);
+      mira(q, m == 0);
+    }
+    u = 0; con = 0;
+    hx_sin_atras(&u, &con, 1, 64, 40);
+    mira("(R-4) y en uno de 64 tramas, 3 por detrás (el redondeo) sigue siendo la de antes", hx_sin_atras(&u, &con, 1, 64, 37) == 40);
+  }
   /* sin bucle */
   u = 0; con = 0;
   hx_sin_atras(&u, &con, 0, 100000, 5000);
