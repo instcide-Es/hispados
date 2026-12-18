@@ -176,7 +176,6 @@ módulo Ventanas
         forma: nat32                            ; (PUNTEROS) la del puntero encima de lo de dentro (la llamada 177)
         n_zonas: nat32                          ; (PUNTEROS) y la de unas zonas de dentro (la última que pide, la que vale)
         zonas: arreglo [MAX_ZONAS] de Zona
-        versión: nat32                          ; (COMPONER-FIRMA) la de lo de dentro: sube cada vez que se pinta (no al leer)
         p_hay: bool                             ; (COMPONER-FIRMA) hay algo pintado sin mirar
         p_x0, p_y0, p_x1, p_y1: ent32           ; (COMPONER-FIRMA) su caja (en la ventana)
     fin
@@ -1674,12 +1673,14 @@ módulo Ventanas
     ; -------------------------------------------------------------------------
     ; Cada vuelta se saca una firma de 64 bits (dos de 32, FNV-1a con dos
     ; semillas) de lo que decide el dibujo: cuántas ventanas y en qué orden,
-    ; cada una con su número, su sitio, su tamaño, sus banderas y su versión
-    ; (la del contenido: sube solo cuando se pinta dentro), y cuál es la
-    ; activa. El puntero no cuenta: es una pieza de encima (no se compone). Si
-    ; la firma es la de la vuelta anterior, no se mira nada más. Si no (y,
-    ; por si acaso, cada segundo aunque no haya cambiado: el latido), se
-    ; compara cada ventana con cómo se compuso la última vez:
+    ; cada una con su número, su sitio, su tamaño y sus banderas, y cuál es
+    ; la activa: justo lo que compara mira_firma, así que si la firma es la
+    ; de la vuelta anterior, las ventanas también y no se mira nada más (ni
+    ; hace falta un latido). El puntero no cuenta: es una pieza de encima
+    ; (no se compone). Lo de dentro tampoco: lo que pinta una ventana no se
+    ; decide por una versión sino comparándolo con lo que se ve
+    ; (mira_pendiente), que es más fino. Si la firma ha cambiado, se compara
+    ; cada ventana con cómo se compuso la última vez:
     ;  - aparece, desaparece, se mueve o cambia de tamaño: TODO (donde
     ;    estaba y donde está, con su sombra);
     ;  - cambia de sitio en el orden (sube o baja): solo una ZONA, lo que se
@@ -1687,13 +1688,12 @@ módulo Ventanas
     ;    otra y ahora al revés);
     ;  - pasa a ser la activa, o deja de serlo: solo LA BARRA (el título) y
     ;    el borde, que es lo que cambia de color (lo de dentro lo repinta el
-    ;    programa si quiere, y eso ya sube su versión).
+    ;    programa si quiere, y eso lo mira mira_pendiente).
     ; Antes, traer una ventana delante o cambiar la activa recomponía las
     ; dos ventanas enteras. «sinfirma» lo deja como antes (para comparar).
     ; Estudiado: SOMA_800, 801, 804, 807 y 808 (MIT); escrito de nuevo aquí.
     público variable sin_firma: bool            ; «sinfirma»
     variable fi_a, fi_b: nat32                  ; la firma de la última vuelta
-    variable fi_tic: nat32                      ; el último latido
     variable r_hay: bool                        ; hay cómo se compuso (lo de abajo vale)
     variable r_id: arreglo [MAX_VENTANAS] de nat32
     variable r_px, r_py, r_an, r_al: arreglo [MAX_VENTANAS] de ent32
@@ -1732,7 +1732,6 @@ módulo Ventanas
             firma_pon(a, b, nat32(ventanas[i].ancho))
             firma_pon(a, b, nat32(ventanas[i].alto))
             firma_pon(a, b, ventanas[i].banderas)
-            firma_pon(a, b, ventanas[i].versión)
             k := k + 1
         fin
     fin
@@ -1782,13 +1781,12 @@ módulo Ventanas
         variable igual, movida, cambia_i: bool
         si sin_firma entonces devolver fin
         firma_ahora(a, b)
-        si a = fi_a y b = fi_b y r_hay y tics - fi_tic < 100 entonces
+        si a = fi_a y b = fi_b y r_hay entonces
             firmas_iguales := firmas_iguales + 1
             devolver
         fin
         fi_a := a
         fi_b := b
-        fi_tic := tics
         ; el sitio de cada una en el orden (las que se ven)
         para i desde 0 hasta MAX_VENTANAS - 1 hacer n_pos[i] := -1 fin
         i := 0
@@ -1850,12 +1848,15 @@ módulo Ventanas
     ; Donde no se puede saber, a lo sucio sin mirar: las sombras de las de
     ; delante (lo de debajo, oscurecido), lo atrasado del camino directo, el
     ; velo, una ventana traslúcida. Si una ventana cambia casi entera 4 veces
-    ; seguidas (un vídeo en una ventana), 2 s sin mirar. La idea del
+    ; seguidas, o pinta en 20 tics seguidos (una consola o un vídeo en una
+    ; ventana, a 60 por segundo), 2 s sin mirar: va directa, como antes, y
+    ; mientras siga así, sigue. La idea del
     ; «vigilante» de SOMA_804; escrito de nuevo aquí.
     público variable trozos_iguales: nat32      ; lo pintado que no ha cambiado nada (no se compone)
     público variable recortados: nat32          ; lo pintado que se ha quedado en menos
     variable racha: arreglo [MAX_VENTANAS] de nat32
     variable sin_mirar: arreglo [MAX_VENTANAS] de nat32     ; hasta qué tic no se mira (0: se mira)
+    variable p_tic, seguidas: arreglo [MAX_VENTANAS] de nat32   ; cuándo pintó la última vez, y en cuántos tics seguidos
     constante MAX_TRAMOS = 12
     variable tr_a, tr_b: arreglo [MAX_TRAMOS] de ent32      ; los tramos de una fila que se ven
 
@@ -1896,8 +1897,20 @@ módulo Ventanas
         fin
     fin
 
+    ; ¿está la ventana s «sin mirar» (cambia entera cada vez)?
+    función sin_mirar_ya(s: nat32): bool
+        devolver sin_mirar[s] <> 0 y ent32(tics - sin_mirar[s]) < 0
+    fin
+
     ; apunta lo pintado en la ventana i (x, yy, an, al: en la pantalla)
     función pendiente(i: ent32, x: ent32, yy: ent32, an: ent32, al: ent32)
+        ; (una ventana animada: pinta en 20 tics seguidos, o casi, como una
+        ; consola o un vídeo a 60 por segundo: «sin mirar», directa)
+        si tics <> p_tic[i] entonces
+            si tics - p_tic[i] <= 3 entonces seguidas[i] := seguidas[i] + 1 sino seguidas[i] := 0 fin
+            p_tic[i] := tics
+            si seguidas[i] >= 20 entonces sin_mirar[i] := tics + 200 fin
+        fin
         si sin_firma o velo o ventanas[i].banderas yb TRASLÚCIDA <> 0 o (sin_mirar[i] <> 0 y ent32(tics - sin_mirar[i]) < 0) entonces
             ensuciar(x, yy, an, al)
             devolver
@@ -1969,6 +1982,9 @@ módulo Ventanas
         y1 := menor(y1, ventanas[s].py + ventanas[s].alto)
         si x1 <= x0 o y1 <= y0 entonces devolver fin
         si velo o (atrasado y x0 < ax1 y ax0 < x1 y y0 < ay1 y ay0 < y1) entonces
+            ; (lo atrasado del directo: si venía «sin mirar» y sigue pintándose
+            ; casi entera, sigue así, directa)
+            si sin_mirar[s] <> 0 y (x1 - x0) * (y1 - y0) * 4 >= ventanas[s].ancho * ventanas[s].alto * 3 entonces sin_mirar[s] := tics + 200 fin
             ensuciar(x0, y0, x1 - x0, y1 - y0)
             devolver
         fin
@@ -2139,10 +2155,12 @@ módulo Ventanas
             fin
             ; (COMPONER-FIRMA) lo pintado dentro de una ventana que no tapa
             ; toda la pantalla: solo lo que de verdad ha cambiado
-            ; (COMPONER-FIRMA) directo, solo las que tapan toda la pantalla (las
-            ; consolas, los juegos): las demás, por el doble búfer, que así
-            ; está al día para comparar lo que pintan (mira_pendiente)
-            si directo y no sin_firma y (ventanas[orden[arriba_del_todo]].ancho < pantalla.ancho o ventanas[orden[arriba_del_todo]].alto < pantalla.alto) entonces directo := falso fin
+            ; (COMPONER-FIRMA) directo, las que tapan toda la pantalla (las
+            ; consolas, los juegos) y las que cambian enteras cada vez (una
+            ; consola o un vídeo en una ventana: «sin mirar»); las demás, por
+            ; el doble búfer, que así está al día para comparar lo que pintan
+            ; (mira_pendiente)
+            si directo y no sin_firma y (ventanas[orden[arriba_del_todo]].ancho < pantalla.ancho o ventanas[orden[arriba_del_todo]].alto < pantalla.alto) y no sin_mirar_ya(orden[arriba_del_todo]) entonces directo := falso fin
             si directo entonces
                 trozo_directo(ventanas[orden[arriba_del_todo]], x, yy, an, al)
                 directos := directos + 1
@@ -2857,6 +2875,7 @@ módulo Ventanas
         ventanas[i].p_hay := falso              ; (COMPONER-FIRMA) nada pendiente
         racha[i] := 0
         sin_mirar[i] := 0
+        seguidas[i] := 0
         ventanas[i].id := siguiente_id
         ventanas[i].dueño := dueño
         ventanas[i].banderas := marcas yb nob (MINIMIZADA ob MAXIMIZADA)
@@ -2984,7 +3003,6 @@ módulo Ventanas
     función ensuciar_dentro(i: ent32, x: ent32, yy: ent32, an: ent32, al: ent32)
         variable ox, oy, x2, y2: ent32
         si no se_ve(ventanas[i]) entonces devolver fin
-        ventanas[i].versión := ventanas[i].versión + 1      ; (COMPONER-FIRMA)
         ox := 0
         oy := 0
         si con_marco(ventanas[i]) entonces

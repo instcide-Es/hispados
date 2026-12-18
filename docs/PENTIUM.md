@@ -16903,14 +16903,15 @@ comprobaciones lleva. `probar.sh` con `COMPRUEBA=archivo` arranca así cualquier
 prueba y deja en ese archivo lo que diga; `tools/pruebas_castel_pc.sh` con
 `COMPRUEBA=1`, lo mismo para partes enteras de la batería.
 
-**3. La firma: la barra, una zona o todo (E2).** Cada ventana tiene una
-**versión** de lo de dentro, que sube solo cuando se pinta (leer no la sube).
-Antes de componer se saca una firma de 64 bits (dos FNV-1a de 32) de lo que
-decide el dibujo: cuántas ventanas y en qué orden, cada una con su número,
-sitio, tamaño, banderas y versión, y cuál es la activa. El puntero no entra:
-aquí es una pieza que se pinta encima, no se compone. Si la firma es la de la
-vuelta anterior, no se mira nada más. Si ha cambiado (y, por si acaso, una vez
-por segundo: el latido), cada ventana se compara con cómo se compuso:
+**3. La firma: la barra, una zona o todo (E2).** Antes de componer se saca
+una firma de 64 bits (dos FNV-1a de 32) de lo que decide la escena: cuántas
+ventanas y en qué orden, cada una con su número, sitio, tamaño y banderas, y
+cuál es la activa. Es justo lo que se compara luego, así que si la firma es
+la de la vuelta anterior no se mira nada más (no hace falta el latido de 1 s
+de SOMA). El puntero no entra: aquí es una pieza que se pinta encima, no se
+compone. Lo de dentro tampoco: en vez de la versión por ventana de SOMA, lo
+pintado se compara con lo que se ve (el punto 4), que es más fino. Si la firma
+ha cambiado, cada ventana se compara con cómo se compuso:
 - aparece, desaparece, se mueve o cambia de tamaño: **todo** (donde estaba y
   donde está, con su sombra);
 - cambia de sitio en el orden: **una zona**, lo que se pisa con cada una que
@@ -16926,10 +16927,12 @@ apunta en ella (lo pendiente). Antes de componer, cada fila se compara con el
 doble búfer (con `repe cmpsd`) donde la ventana se ve, quitando lo que tapan
 las de delante. Solo lo distinto va a lo sucio, en franjas. Lo que no se puede
 saber va a lo sucio sin mirar: las sombras de las de delante, lo atrasado, el
-velo, las traslúcidas. Si una ventana cambia casi entera 4 veces seguidas (un
-vídeo), 2 s sin mirar. Para que el doble búfer esté al día, el camino directo
+velo, las traslúcidas. Para que el doble búfer esté al día, el camino directo
 (COMPONER-RÁPIDO) queda para las ventanas que tapan toda la pantalla (las
-consolas, los juegos), que es para lo que se hizo. Con `sinfirma`, 3 y 4 se
+consolas, los juegos) y para las animadas: las que cambian casi enteras 4
+veces seguidas o pintan en 20 tics seguidos (una consola o un vídeo en una
+ventana, a 60 por segundo). Esas se dejan «sin mirar» 2 s, van directas como
+antes, y mientras sigan así, siguen. Con `sinfirma`, 3 y 4 se
 apagan (lo de antes).
 
 **Las cifras.**
