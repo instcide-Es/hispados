@@ -2331,12 +2331,13 @@ módulo Hispa64
     función prepara_arranque_seguro()
         cuelga_prueba[0] := 0
         tarda_prueba[0] := 0
+        ; (las tres de prueba, nunca en lo instalado: «sistema=»)
         si no en_la_línea("sistema=") entonces
             valor_de("prueba=cuelga=", dirección(cuelga_prueba[0]))
             valor_de("prueba=tarda=", dirección(tarda_prueba[0]))
         fin
         Arranque64.arranque_mira(tiene("minimo"), tiene("reactivartodo"), tiene("sinarranqueseguro"), dirección(cuelga_prueba[0]), dirección(tarda_prueba[0]))
-        si tiene("prueba=ocupado") entonces prueba_ocupa(5000) fin     ; (H-3) otro guarda al lado 5 s (las pruebas)
+        si no en_la_línea("sistema=") y tiene("prueba=ocupado") entonces prueba_ocupa(5000) fin     ; (H-3) otro guarda al lado 5 s (las pruebas)
     fin
 
     ; [arranque seguro] el intérprete o el escritorio, 10 s en marcha: «escritorio OK»

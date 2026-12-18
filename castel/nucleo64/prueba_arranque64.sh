@@ -30,7 +30,8 @@
 #   n) sin tarjeta de red, ni Wi-Fi, ni Bluetooth (NVIDIAD simulado, GRABAD
 #      con un lector vacío): tras arrancar, nadie pendiente;
 #   o) (H-2) otro programa pide el aviso antes que VENTANAS: no se lo come;
-#   p) (H-3) otro guarda al lado mientras tanto: se espera y se reintenta.
+#   p) (H-3) otro guarda al lado mientras tanto: se espera y se reintenta;
+#   q) con «sistema=» (lo instalado), «prueba=ocupado» no hace nada.
 # Para no rehacerlo todo: NUCLEO_DE=CARPETA y PROGS_DE=CARPETA (como
 # programas/wddm/prueba_wddm_salida.sh). Con KVM si lo hay.
 set -u
@@ -261,6 +262,14 @@ if espera '^/> ' 180 && espera 'Arranque seguro: escritorio OK' 40; then
   apaga
   est | grep -qx "fase=escritorio OK" && ok "p) ARRANQUE.EST: fase=escritorio OK" || ko "p) ARRANQUE.EST: $(est | paste -sd '|')"
 else ko "p) no llega"; fin; fi
+# q) las palabras de prueba no valen en lo instalado («sistema=»): con «sistema=» y «prueba=ocupado», nadie toma lo de guardar
+linea "$LINEA_N sistema=NOESTA prueba=ocupado"
+arranca q
+if espera 'Arranque seguro: ' 180; then
+  sleep 3
+  ! hay '«prueba=ocupado»' && ok "q) con «sistema=» (lo instalado), «prueba=ocupado» no hace nada" || ko "q) «prueba=ocupado» ha valido con «sistema=»"
+else ko "q) no llega al arranque seguro: $(serie | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+fin
 if ! cat "$T"/*/serie.txt | iconv -f CP437 -t UTF-8 2> /dev/null | grep -q 'PARADO\|Excepción del núcleo'; then ok "en esos arranques, ninguna parada del núcleo"; else ko "una parada del núcleo"; fi
 echo "RESULTADO: $BIEN bien, $MAL mal (lo dicho, en $T)"
 [ "$MAL" = 0 ]
