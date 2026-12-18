@@ -3066,6 +3066,7 @@ módulo Sistema
         variable usa, con, usa2, con2: bool
         variable gen2: nat32
         variable gen: nat32
+        variable x32: nat32                 ; [h64-prioridad-foco]
         variable tb: nat64
         p := mío()
         h := actual()
@@ -3239,6 +3240,26 @@ módulo Sistema
             caso 24:
                 cede()
                 r := 0
+            ; [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) la prioridad
+            caso 140: r := getpriority_(p, h, a1, a2)
+            caso 141: r := setpriority_(p, h, a1, a2, ent64(ent32(nat32(a3 yb 0xFFFFFFFF))))
+            caso 142:                                                    ; sched_setparam: con la política de ahora, solo lo que vale
+                x32 := 0
+                si a2 = 0 entonces r := EINVAL
+                sino si no copia_de(p, nat64(dirección(x32)), a2, 4) entonces r := EFAULT
+                sino si (h.política = 1 y x32 >= 1 y x32 <= 99) o (h.política <> 1 y x32 = 0) entonces r := 0
+                sino r := EINVAL fin
+            caso 143:                                                    ; sched_getparam
+                x32 := 0
+                si a1 = 0 y h.política = 1 entonces x32 := 50 fin
+                si a2 = 0 entonces r := EINVAL sino si copia_a(p, a2, nat64(dirección(x32)), 4) entonces r := 0 sino r := EFAULT fin
+            caso 144: r := setscheduler_(p, h, a1, a2, a3)
+            caso 145: r := getscheduler_(p, h, a1)
+            caso 146:                                                    ; sched_get_priority_max
+                si a1 = 1 o a1 = 2 entonces r := 99 sino si a1 = 0 o a1 = 3 o a1 = 5 entonces r := 0 sino r := EINVAL fin
+            caso 147:                                                    ; sched_get_priority_min
+                si a1 = 1 o a1 = 2 entonces r := 1 sino si a1 = 0 o a1 = 3 o a1 = 5 entonces r := 0 sino r := EINVAL fin
+            caso 680: r := hispa_prioridad(p, h, a1, a2)               ; [h64-prioridad-foco] el escritorio, el foco y lo medido
             caso 32: r := duplica(p, a1, -1, 0)
             caso 33: r := duplica(p, a1, ent64(a2), 0)
             caso 35: r := duerme_(p, a1, a2)

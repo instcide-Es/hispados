@@ -10,6 +10,9 @@
 ;      consumidores por un búfer de 16: la suma exacta);
 ;    - las prioridades: en un mismo procesador, uno normal y tres de fondo sin
 ;      parar: el normal hace casi todo;
+;    - [h64-prioridad-foco] el foco: con 4 hilos que gastan el procesador, el
+;      que tiene el foco (el impulso: INTERACTIVO) responde en menos de 2 tics;
+;      y uno INTERACTIVO que no para no deja sin procesador a uno NORMAL;
 ;    - la TLB de los demás (con dos procesadores o más): una página puesta en
 ;      uno y leída en otro; quitada sin avisar, el otro aún la ve (su TLB);
 ;      quitada con aviso (desmapea), al otro le falla la lectura;
@@ -420,6 +423,117 @@ módulo PrSmp64
         si expropiaciones = e0 entonces mal("el interactivo no pasa por delante del normal (ninguna expropiación)") fin
     fin
 
+    ; ---- [h64-prioridad-foco] el foco con 4 hilos que gastan el procesador ----
+    ; (docs/64/HISPA-64.md, sección 85) En un procesador, cuatro NORMAL que no
+    ; paran y uno que duerme 10 ms, 5 veces (como un programa que espera una
+    ; tecla): primero NORMAL (al despertar va a la cola detrás de los cuatro)
+    ; y luego con impulso (pon_prio: lo mismo que hace la llamada 680 con el
+    ; programa que tiene el foco): INTERACTIVO, pasa por delante y responde en
+    ; menos de 2 tics. Y el envejecimiento: uno INTERACTIVO que no para (el
+    ; programa con el foco que se queda en un bucle) no deja sin procesador a
+    ; uno NORMAL: en 700 ms, al menos un turno (pasa por viejo a los 300 ms).
+    variable para_f: nat64
+    variable hecho_f: arreglo [6] de nat64
+    variable pasado_f, neto_f, peor_f: nat64
+
+    función ocupado_f(arg: nat64)
+        mientras para_f = 0 hacer
+            hecho_f[arg] := hecho_f[arg] + 1
+            si hecho_f[arg] yb 0x3FFFFF = 0 entonces marca_bucle() fin
+        fin
+    fin
+
+    función despierto_f(arg: nat64)
+        variable r: nat32
+        variable t0, d, p0, dp, n: nat64
+        variable c: puntero a Cpu
+        pasado_f := 0
+        neto_f := 0
+        peor_f := 0
+        r := 0
+        mientras r < 5 hacer
+            c := yo()
+            p0 := c.perdidos
+            t0 := ahora_ns()
+            duerme_ms(10)
+            d := ahora_ns() - t0
+            c := yo()
+            dp := c.perdidos - p0
+            si d > 10000000 entonces pasado_f := pasado_f + (d - 10000000) fin
+            n := 0
+            si d > 10000000 + dp * 10000000 entonces n := d - 10000000 - dp * 10000000 fin
+            neto_f := neto_f + n
+            si n > peor_f entonces peor_f := n fin
+            r := r + 1
+        fin
+    fin
+
+    función ms_f(x: nat64)
+        escribir(x div 1000000, ",", (x div 100000) mod 10, " ms")
+    fin
+
+    función prueba_foco()
+        variable i, k: nat32
+        variable e0, normal_neto, normal_peor: nat64
+        variable it, f: puntero a Hilo
+        k := último()
+        para_f := 0
+        i := 0
+        mientras i < 6 hacer
+            hecho_f[i] := 0
+            i := i + 1
+        fin
+        i := 0
+        mientras i < 4 hacer
+            hilos[i] := nat64(crea(nat64(dirección(ocupado_f)), nat64(i), "gasta", NORMAL, k))
+            i := i + 1
+        fin
+        duerme_ms(30)
+        ; sin el foco: NORMAL
+        f := crea(nat64(dirección(despierto_f)), 0, "sin foco", NORMAL, k)
+        une(f)
+        normal_neto := neto_f
+        normal_peor := peor_f
+        ; con el foco: el impulso (el que le da la llamada 680)
+        f := crea(nat64(dirección(despierto_f)), 0, "con foco", NORMAL, k)
+        pon_prio(f, 20, 0, 1)
+        si f.prioridad <> INTERACTIVO entonces mal("el impulso no deja el hilo en INTERACTIVO") fin
+        une(f)
+        para_f := 1
+        i := 0
+        mientras i < 4 hacer
+            une(hilo_de(hilos[i]))
+            i := i + 1
+        fin
+        fin_bucle()
+        escribir("Foco: en el procesador ", k, ", 4 hilos que gastan el procesador y uno que duerme 10 ms, 5 veces: sin el foco (NORMAL) se pasa de media ")
+        ms_f(normal_neto div 5)
+        escribir(" (el peor, ")
+        ms_f(normal_peor)
+        escribir("); con el foco (INTERACTIVO), ")
+        ms_f(neto_f div 5)
+        escribir(" (el peor, ")
+        ms_f(peor_f)
+        escribir(")\n")
+        si neto_f div 5 >= 20000000 entonces mal("el hilo con el foco no responde en menos de 2 tics con 4 que gastan el procesador") fin
+        ; el envejecimiento
+        para_f := 0
+        hecho_f[4] := 0
+        hecho_f[5] := 0
+        e0 := envejecidos
+        it := crea(nat64(dirección(ocupado_f)), 4, "foco en bucle", INTERACTIVO, k)
+        f := crea(nat64(dirección(ocupado_f)), 5, "normal", NORMAL, k)
+        duerme_ms(700)
+        para_f := 1
+        une(it)
+        une(f)
+        fin_bucle()
+        escribir("  y uno INTERACTIVO que no para con uno NORMAL, 700 ms: el normal ha hecho el ", tanto_por_ciento(hecho_f[5], hecho_f[4] + hecho_f[5]), " % (", envejecidos - e0, " veces por viejo)")
+        si sin_envejecer entonces escribir(" [prueba=sinenvejecer]") fin
+        escribir("\n")
+        si hecho_f[5] = 0 entonces mal("el hilo NORMAL se queda sin procesador detrás de uno INTERACTIVO que no para (sin envejecimiento)") fin
+    fin
+
     ; ---- la TLB de los demás ----
     variable etapa_tlb: nat64                ; por dónde va la prueba (lo cambian los dos hilos)
     variable leído1, leído2, leído3, fallo3: nat64
@@ -533,6 +647,7 @@ módulo PrSmp64
         prueba_esperas()
         prueba_bucle()
         prueba_prioridades()
+        prueba_foco()                   ; [h64-prioridad-foco]
         prueba_tlb()
     fin
 

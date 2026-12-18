@@ -236,6 +236,10 @@ módulo Procesos
         ; eleva (ADMIN, USUARIOS); sin vuelta atrás, se hereda al bifurcar (la
         ; copia entera) y al ejecutar (es el mismo proceso)
         sin_privs: nat64
+        ; [h64-prioridad-foco] 1: es el escritorio (VENTANAS: la llamada 680,
+        ; «soy el escritorio»): todos sus hilos, con impulso (INTERACTIVO). No
+        ; se hereda al bifurcar
+        escritorio: nat64
     fin
 
     ; [etapa 7] lo que arranca un hilo nuevo (clone con CLONE_THREAD)
@@ -3568,7 +3572,7 @@ módulo Procesos
         fin
         ; (p.hilo y vivos, antes de que el hilo pueda correr: crea_de_programa)
         suma_atómica(dirección(vivos), 1)
-        h := crea_de_programa(nat64(dirección(arranca_hilo)), nat64(p), dirección(p.nombre[0]), nat64(p), p.espacio, fpu, nat64(dirección(p.hilo)))
+        h := crea_de_programa(nat64(dirección(arranca_hilo)), nat64(p), dirección(p.nombre[0]), nat64(p), p.espacio, fpu, nat64(dirección(p.hilo)), 0, 0, p.id)
         si h = nulo entonces
             suma_atómica(dirección(vivos), nob nat64(0))
             motivo := "no queda memoria para su hilo"
@@ -3615,6 +3619,7 @@ módulo Procesos
             devolver -12
         fin
         q.mapas := 0                    ; ([etapa 10 g] los registros de los mmap: los suyos, abajo)
+        q.escritorio := 0               ; ([h64-prioridad-foco] lo que arranca el escritorio no es el escritorio)
         q.mapas_cap := 0
         limpia_nuevo(q)
         q.id := suma_atómica(dirección(próximo_pid), 1) + 1
@@ -3699,7 +3704,7 @@ módulo Procesos
             yo_.vfork_espera := id
         fin
         suma_atómica(dirección(vivos), 1)
-        h := crea_de_programa(nat64(dirección(arranca_hilo)), nat64(q), dirección(q.nombre[0]), nat64(q), q.espacio, fpu, nat64(dirección(q.hilo)))
+        h := crea_de_programa(nat64(dirección(arranca_hilo)), nat64(q), dirección(q.nombre[0]), nat64(q), q.espacio, fpu, nat64(dirección(q.hilo)), nat64(yo_), 0, q.id)
         si h = nulo entonces
             suma_atómica(dirección(vivos), nob nat64(0))
             yo_.vfork_espera := 0
@@ -4079,7 +4084,7 @@ módulo Procesos
         x := nat32(tid)
         si marcas_ yb 0x100000 <> 0 entonces copia_a(p, v_ptid, nat64(dirección(x)), 4) fin      ; CLONE_PARENT_SETTID
         si marcas_ yb 0x01000000 <> 0 entonces copia_a(p, v_ctid, nat64(dirección(x)), 4) fin    ; CLONE_CHILD_SETTID
-        h := crea_de_programa(nat64(dirección(arranca_clon)), nat64(a), dirección(p.nombre[0]), nat64(p), p.espacio, a.fpu, 0)
+        h := crea_de_programa(nat64(dirección(arranca_clon)), nat64(a), dirección(p.nombre[0]), nat64(p), p.espacio, a.fpu, 0, nat64(yo_), p.escritorio, p.id)
         si h = nulo entonces
             b := toma(dirección(p.h_cerrojo))
             p.n_hilos := p.n_hilos - 1
@@ -4756,6 +4761,308 @@ módulo Procesos
         p64(d + 8, (u mod 1000000000) div 1000)
         p64(d + 16, s div 1000000000)
         p64(d + 24, (s mod 1000000000) div 1000)
+    fin
+
+    ; ---- [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) la prioridad
+    ; de los programas: el escritorio y el programa con el foco, INTERACTIVO;
+    ; setpriority, getpriority y sched_setscheduler (sin ser uid 0, solo bajar)
+    público variable escritorio_pid, foco_pid: nat64
+    público variable cambios_de_foco: nat64
+    público variable sin_foco: bool             ; «prueba=sinfoco»: la 680 no sube ni el escritorio ni el foco (como antes: para comparar)
+
+    ; (con h_cerrojo de q) ¿lleva impulso el hilo t de q?: los del escritorio,
+    ; todos; del programa con el foco, el principal (el del número del proceso)
+    función con_impulso(q: puntero a Proceso, t: puntero a Hilo): nat64
+        si q.escritorio <> 0 entonces devolver 1 fin
+        si foco_pid <> 0 y q.id = foco_pid y t.tid = q.id entonces devolver 1 fin
+        devolver 0
+    fin
+
+    ; (con procs_cerrojo) la prioridad de todos los hilos de q, otra vez
+    función recalcula(q: puntero a Proceso)
+        variable b: nat64
+        variable i: nat32
+        variable t: puntero a Hilo
+        b := toma(dirección(q.h_cerrojo))
+        i := 0
+        mientras i < MAX_HILOS hacer
+            si q.hilos[i] <> 0 entonces
+                t := puntero(q.hilos[i])
+                pon_prio(t, t.nice20, t.política, con_impulso(q, t))
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(q.h_cerrojo), b)
+    fin
+
+    ; (con procs_cerrojo) el proceso pid, sin acabar, o nulo
+    función vivo_de(pid: nat64): puntero a Proceso
+        variable i: nat32
+        variable q: puntero a Proceso
+        si pid = 0 entonces devolver nulo fin
+        i := 0
+        mientras i < MAX_PROC hacer
+            si tabla[i] <> 0 entonces
+                q := puntero(tabla[i])
+                si q.id = pid y q.terminado = 0 entonces devolver q fin
+            fin
+            i := i + 1
+        fin
+        devolver nulo
+    fin
+
+    ; (con procs_cerrojo) la prioridad del principal de q (o del primero que quede)
+    función prio_principal(q: puntero a Proceso): nat32
+        variable b: nat64
+        variable i: nat32
+        variable t: puntero a Hilo
+        variable r: nat32
+        r := NORMAL
+        b := toma(dirección(q.h_cerrojo))
+        i := 0
+        mientras i < MAX_HILOS hacer
+            si q.hilos[i] <> 0 entonces
+                t := puntero(q.hilos[i])
+                r := t.prioridad
+                si t.tid = q.id entonces romper fin
+            fin
+            i := i + 1
+        fin
+        suelta(dirección(q.h_cerrojo), b)
+        devolver r
+    fin
+
+    ; la llamada 680 (hispa_prioridad):
+    ;   0: «soy el escritorio» (uid 0): todos sus hilos, INTERACTIVO
+    ;   1, pid: «el foco lo tiene pid» (0: nadie); solo el escritorio. Sube el
+    ;      principal de pid a INTERACTIVO y baja el del que lo tenía. Devuelve
+    ;      la prioridad del nuevo (0 tiempo real, 1 interactivo, 2 normal, 3 de fondo)
+    ;   2, dir: lo medido del hilo que llama (56 octetos: el tiempo en la cola
+    ;      (ns), la espera más larga desde la vez anterior (ns) y el proceso que
+    ;      tenía el procesador, las esperas de más de 16 y de más de 50 ms, y el
+    ;      nombre de ese proceso, 16); la más larga vuelve a 0
+    ;   3, pid: la prioridad del principal de pid
+    ;   4: las veces que uno ha pasado por viejo (el envejecimiento)
+    público función hispa_prioridad(p: puntero a Proceso, h: puntero a Hilo, op: nat64, a2: nat64): ent64
+        variable b: nat64
+        variable q: puntero a Proceso
+        variable r: ent64
+        variable d: arreglo [7] de nat64
+        variable i: nat32
+        variable c: puntero a byte
+        según op
+            caso 0:
+                si p.euid <> 0 entonces devolver -1 fin         ; EPERM
+                si sin_foco entonces devolver 0 fin
+                b := toma(dirección(procs_cerrojo))
+                q := vivo_de(escritorio_pid)
+                si q <> nulo y q <> p entonces
+                    q.escritorio := 0
+                    recalcula(q)
+                fin
+                escritorio_pid := p.id
+                p.escritorio := 1
+                recalcula(p)
+                suelta(dirección(procs_cerrojo), b)
+                devolver 0
+            caso 1:
+                si sin_foco y p.euid = 0 entonces devolver 2 fin
+                si escritorio_pid = 0 o p.id <> escritorio_pid entonces devolver -1 fin
+                b := toma(dirección(procs_cerrojo))
+                r := 0
+                si a2 <> foco_pid entonces
+                    q := vivo_de(foco_pid)
+                    foco_pid := a2
+                    cambios_de_foco := cambios_de_foco + 1
+                    si q <> nulo entonces recalcula(q) fin
+                fin
+                si a2 <> 0 entonces
+                    q := vivo_de(a2)
+                    si q = nulo entonces
+                        r := -3                                  ; ESRCH
+                    sino
+                        recalcula(q)
+                        r := ent64(prio_principal(q))
+                    fin
+                fin
+                suelta(dirección(procs_cerrojo), b)
+                devolver r
+            caso 2:
+                d[0] := h.t_cola
+                d[1] := h.peor_cola
+                d[2] := h.peor_pid
+                d[3] := h.esperas_16
+                d[4] := h.esperas_50
+                c := puntero(nat64(dirección(d[5])))
+                i := 0
+                mientras i < 16 hacer
+                    c[i] := h.peor_nom[i]
+                    i := i + 1
+                fin
+                c[15] := 0
+                h.peor_cola := 0
+                h.peor_pid := 0
+                h.peor_nom[0] := 0
+                si no copia_a(p, a2, nat64(dirección(d[0])), 56) entonces devolver -14 fin
+                devolver 0
+            caso 3:
+                b := toma(dirección(procs_cerrojo))
+                q := vivo_de(a2)
+                r := -3
+                si q <> nulo entonces r := ent64(prio_principal(q)) fin
+                suelta(dirección(procs_cerrojo), b)
+                devolver r
+            caso 4:
+                devolver ent64(envejecidos)
+            si no: devolver -22
+        fin
+        devolver -22
+    fin
+
+    ; setpriority(PRIO_PROCESS, who, nice) (141) y sched_setscheduler (144):
+    ; a qué hilos. who = 0, o el tid del que llama: el que llama (como
+    ; Linux); el número de un proceso: todos sus hilos (Linux, solo su
+    ; principal: aquí, el proceso entero, que es lo que se quiere al bajar
+    ; unas descargas). Sin ser uid 0, solo los suyos y solo bajar.
+    ; nice20 = 99: no se cambia; pol = 99: no se cambia
+    función prio_a(p: puntero a Proceso, h: puntero a Hilo, who: nat64, nice20: nat64, pol: nat64): ent64
+        variable b, bq: nat64
+        variable q: puntero a Proceso
+        variable t: puntero a Hilo
+        variable i: nat32
+        variable r: ent64
+        si who = 0 o who = h.tid entonces
+            si no prio_vale(p, h, nice20, pol) entonces devolver -13 fin       ; EACCES
+            bq := toma(dirección(p.h_cerrojo))
+            pon_nuevo(p, h, nice20, pol)
+            suelta(dirección(p.h_cerrojo), bq)
+            devolver 0
+        fin
+        r := -3                                                 ; ESRCH
+        b := toma(dirección(procs_cerrojo))
+        q := vivo_de(who)
+        si q <> nulo entonces
+            si no puede_señalar(p, q) entonces
+                r := -1                                         ; EPERM
+            sino
+                r := 0
+                bq := toma(dirección(q.h_cerrojo))
+                i := 0
+                mientras i < MAX_HILOS hacer
+                    si q.hilos[i] <> 0 entonces
+                        t := puntero(q.hilos[i])
+                        si no prio_vale(p, t, nice20, pol) entonces r := -13 fin
+                    fin
+                    i := i + 1
+                fin
+                si r = 0 entonces
+                    i := 0
+                    mientras i < MAX_HILOS hacer
+                        si q.hilos[i] <> 0 entonces pon_nuevo(q, puntero(q.hilos[i]), nice20, pol) fin
+                        i := i + 1
+                    fin
+                fin
+                suelta(dirección(q.h_cerrojo), bq)
+            fin
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver r
+    fin
+
+    ; ¿puede p dejarle a t ese nice y esa política? uid 0, todo; los demás,
+    ; solo bajar: más nice, o de normal a de fondo (nunca tiempo real)
+    función prio_vale(p: puntero a Proceso, t: puntero a Hilo, nice20: nat64, pol: nat64): bool
+        si p.euid = 0 entonces devolver cierto fin
+        si nice20 <> 99 y nice20 < t.nice20 entonces devolver falso fin
+        si pol <> 99 entonces
+            si pol = 1 entonces devolver falso fin
+            si pol = 0 y t.política <> 0 entonces devolver falso fin
+        fin
+        devolver cierto
+    fin
+
+    ; (con h_cerrojo de q) a t de q, lo nuevo
+    función pon_nuevo(q: puntero a Proceso, t: puntero a Hilo, nice20: nat64, pol: nat64)
+        si nice20 = 99 entonces nice20 := t.nice20 fin
+        si pol = 99 entonces pol := t.política fin
+        pon_prio(t, nice20, pol, con_impulso(q, t))
+    fin
+
+    ; setpriority (141): solo PRIO_PROCESS (0)
+    público función setpriority_(p: puntero a Proceso, h: puntero a Hilo, which: nat64, who: nat64, nice: ent64): ent64
+        si which <> 0 entonces devolver -22 fin
+        si nice < -20 entonces nice := -20 fin
+        si nice > 19 entonces nice := 19 fin
+        devolver prio_a(p, h, who, nat64(nice + 20), 99)
+    fin
+
+    ; getpriority (140): 20 - nice (la llamada de Linux; musl lo deshace)
+    público función getpriority_(p: puntero a Proceso, h: puntero a Hilo, which: nat64, who: nat64): ent64
+        variable b, bq: nat64
+        variable q: puntero a Proceso
+        variable t: puntero a Hilo
+        variable i: nat32
+        variable r: ent64
+        si which <> 0 entonces devolver -22 fin
+        si who = 0 o who = h.tid entonces devolver 40 - ent64(h.nice20) fin
+        r := -3
+        b := toma(dirección(procs_cerrojo))
+        q := vivo_de(who)
+        si q <> nulo entonces
+            bq := toma(dirección(q.h_cerrojo))
+            i := 0
+            mientras i < MAX_HILOS hacer
+                si q.hilos[i] <> 0 entonces
+                    t := puntero(q.hilos[i])
+                    si r = -3 o t.tid = q.id entonces r := 40 - ent64(t.nice20) fin
+                fin
+                i := i + 1
+            fin
+            suelta(dirección(q.h_cerrojo), bq)
+        fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver r
+    fin
+
+    ; sched_setscheduler (144): SCHED_OTHER (0), SCHED_FIFO (1) y SCHED_RR (2)
+    ; (tiempo real: con sched_priority de 1 a 99, solo uid 0), SCHED_BATCH (3)
+    ; y SCHED_IDLE (5) (de fondo)
+    público función setscheduler_(p: puntero a Proceso, h: puntero a Hilo, pid: nat64, pol: nat64, dir: nat64): ent64
+        variable pr: nat32
+        variable nuestra: nat64
+        si dir = 0 entonces devolver -22 fin
+        pr := 0
+        si no copia_de(p, nat64(dirección(pr)), dir, 4) entonces devolver -14 fin
+        según pol yb 0xFF
+            caso 0: nuestra := 0
+            caso 1, 2: nuestra := 1
+            caso 3, 5: nuestra := 5
+            si no: devolver -22
+        fin
+        si nuestra = 1 y (pr < 1 o pr > 99) entonces devolver -22 fin
+        si nuestra <> 1 y pr <> 0 entonces devolver -22 fin
+        si nuestra = 1 y p.euid <> 0 entonces devolver -1 fin
+        devolver prio_a(p, h, pid, 99, nuestra)
+    fin
+
+    ; sched_getscheduler (145): la política (de tiempo real: SCHED_FIFO; de fondo: SCHED_IDLE)
+    público función getscheduler_(p: puntero a Proceso, h: puntero a Hilo, pid: nat64): ent64
+        variable b: nat64
+        variable q: puntero a Proceso
+        variable r: ent64
+        si pid = 0 o pid = h.tid entonces devolver ent64(política_linux(h.política)) fin
+        r := -3
+        b := toma(dirección(procs_cerrojo))
+        q := vivo_de(pid)
+        si q <> nulo y q.hilo <> 0 entonces r := 0 fin
+        suelta(dirección(procs_cerrojo), b)
+        devolver r
+    fin
+
+    función política_linux(x: nat64): nat64
+        si x = 1 entonces devolver 1 fin
+        si x = 5 entonces devolver 5 fin
+        devolver 0
     fin
 
 fin Procesos.

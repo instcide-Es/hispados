@@ -37,6 +37,12 @@
 ;  despiertan), las colas de espera (Espera: duerme_en, despierta_uno,
 ;  despierta_todos: Sinc64 hace encima los sucesos, los semáforos y los
 ;  mutex) y une (esperar a que acabe un hilo y soltarlo).
+;
+;  [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) Los hilos de los
+;  programas, con su nice, su política y su impulso (el escritorio y el
+;  programa con el foco: INTERACTIVO; prio_de); el envejecimiento (saca: uno
+;  que espera de más pasa una vez por delante); y lo que espera cada uno en
+;  su cola, con quién tenía el procesador (cuenta_espera: ESCRITORIO LATENCIA).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Hilos64
@@ -59,6 +65,15 @@ módulo Hilos64
     público variable sin_socorro: bool
     constante GRANO_HZ = 10000                  ; [etapa 10 c] 100 µs: lo que corre uno antes de que otro de su prioridad le pase por delante
     público constante CUALQUIERA = 0xFFFFFFFF   ; (crea) en cualquier procesador
+    ; [h64-prioridad-foco] el envejecimiento: uno que lleva en su cola más de
+    ; esto (ns) mientras corren los de más prioridad pasa una vez por delante
+    ; (su turno entero): así ni el programa con el foco ni el escritorio dejan
+    ; sin procesador a los demás. Para los de tiempo real, nada (no esperan).
+    constante ENVEJECE_INTERACTIVO = 300000000      ; 300 ms (detrás de uno de tiempo real)
+    constante ENVEJECE_NORMAL = 300000000           ; 300 ms (detrás del escritorio o del foco)
+    constante ENVEJECE_FONDO = 1000000000           ; 1 s (las descargas, el Escudo, el índice...)
+    público variable envejecidos: nat64         ; las veces que uno ha pasado por viejo
+    público variable sin_envejecer: bool        ; «prueba=sinenvejecer»: sin él (para ver que hace falta)
 
     público tipo Hilo = estructura
         rsp: nat64                  ; lo guardado al dejarlo (conmuta)
@@ -115,6 +130,17 @@ módulo Hilos64
         fd_t, fd_cl, fd_ob: nat64   ; [0.14.1] el descriptor que la llamada en curso tiene tomado (su número + 1; 0: ninguno), con su clase y su objeto de cuando lo tomó (Procesos.usa_fd, clase_fd y obj_fd)
         fd_t2, fd_cl2, fd_ob2: nat64    ; [0.14.1] y el segundo, de las llamadas con dos (sendfile, renameat, epoll_ctl, mmap): Procesos.usa_fd2
         s_atiende: nat64            ; [0.15] las señales que tiene bloqueadas porque está en su función (Procesos.pon_marco; se quitan al desbloquearlas)
+        ; [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) la prioridad de
+        ; los hilos de los programas y lo que se mide de su espera
+        listo_desde: nat64          ; cuándo entró en su cola de listos (ns de ahora_ns; 0: no está en ninguna)
+        t_cola: nat64               ; lo que ha esperado en las colas, listo pero sin procesador (ns, en total)
+        nice20: nat64               ; su «nice» + 20 (de 0 a 39; 20 es el de siempre): setpriority
+        política: nat64             ; 0 normal (por nice), 1 tiempo real (SCHED_FIFO o SCHED_RR: solo uid 0), 5 de fondo (SCHED_IDLE o SCHED_BATCH)
+        impulso: nat64              ; 1: es del escritorio, o el principal del programa con el foco (de NORMAL a INTERACTIVO)
+        pid: nat64                  ; el de su proceso (0: del núcleo)
+        peor_cola, peor_pid: nat64  ; la espera más larga en la cola desde la última consulta, y el proceso del hilo que tenía el procesador
+        peor_nom: arreglo [16] de byte              ; (y su nombre)
+        esperas_16, esperas_50: nat64               ; las esperas en la cola de más de 16 y de más de 50 ms
     fin
 
     público tipo Espera = estructura
@@ -248,16 +274,93 @@ módulo Hilos64
         variable k: nat32
         k := n * 4 + h.prioridad
         h.sig := 0
+        h.listo_desde := ahora_ns()             ; [h64-prioridad-foco]
+        si h.listo_desde = 0 entonces h.listo_desde := 1 fin
         si cola_últ[k] = 0 entonces cola_prim[k] := nat64(h) sino hilo(cola_últ[k]).sig := nat64(h) fin
         cola_últ[k] := nat64(h)
         cola_n[n] := cola_n[n] + 1
     fin
 
-    ; el primero de la prioridad más alta (robando: el primero que no esté fijo)
-    función saca(n: nat32, robando: bool): puntero a Hilo
-        variable p, k: nat32
-        variable x, antes: nat64
+    ; [h64-prioridad-foco] cuánto tiene que esperar en su cola uno de esa
+    ; prioridad para pasar por viejo (0: nunca)
+    función envejece_ns(p: nat32): nat64
+        si p = INTERACTIVO entonces devolver ENVEJECE_INTERACTIVO fin
+        si p = NORMAL entonces devolver ENVEJECE_NORMAL fin
+        si p = FONDO entonces devolver ENVEJECE_FONDO fin
+        devolver 0
+    fin
+
+    ; [h64-prioridad-foco] (con su cerrojo) el primero de la cola k que se
+    ; puede llevar (robando: que no esté fijo), sin sacarlo; y el de antes
+    función primero_de(k: nat32, robando: bool, ref antes: nat64): nat64
+        variable x: nat64
         variable h: puntero a Hilo
+        antes := 0
+        x := cola_prim[k]
+        mientras x <> 0 hacer
+            h := hilo(x)
+            si no robando o h.fija = 0 entonces devolver x fin
+            antes := x
+            x := h.sig
+        fin
+        devolver 0
+    fin
+
+    función quita_cola(n: nat32, k: nat32, x: nat64, antes: nat64): puntero a Hilo
+        variable h: puntero a Hilo
+        h := hilo(x)
+        si antes = 0 entonces cola_prim[k] := h.sig sino hilo(antes).sig := h.sig fin
+        si cola_últ[k] = x entonces cola_últ[k] := antes fin
+        h.sig := 0
+        cola_n[n] := cola_n[n] - 1
+        devolver h
+    fin
+
+    ; el primero de la prioridad más alta (robando: el primero que no esté fijo).
+    ; [h64-prioridad-foco] Salvo que uno de menos prioridad lleve esperando
+    ; más de lo que dice envejece_ns: ese pasa (el que más lleve, por encima
+    ; de su límite).
+    función saca(n: nat32, robando: bool): puntero a Hilo
+        variable p, k, alto, mejor_k: nat32
+        variable x, antes, ahora, lím, pasado, mejor_x, mejor_antes, mejor_pasado: nat64
+        variable h: puntero a Hilo
+        ; (la prioridad más alta que tiene alguien en la cola)
+        alto := 4
+        p := 0
+        mientras p < 4 y alto = 4 hacer
+            si cola_prim[n * 4 + p] <> 0 entonces alto := p fin
+            p := p + 1
+        fin
+        si alto < 3 y no sin_envejecer entonces
+            ahora := ahora_ns()
+            mejor_x := 0
+            mejor_antes := 0
+            mejor_pasado := 0
+            mejor_k := 0
+            p := alto + 1
+            mientras p < 4 hacer
+                k := n * 4 + p
+                x := primero_de(k, robando, antes)
+                lím := envejece_ns(p)
+                si x <> 0 y lím <> 0 entonces
+                    h := hilo(x)
+                    si h.listo_desde <> 0 y ahora > h.listo_desde + lím entonces
+                        pasado := ahora - h.listo_desde - lím
+                        si mejor_x = 0 o pasado > mejor_pasado entonces
+                            mejor_x := x
+                            mejor_antes := antes
+                            mejor_pasado := pasado
+                            mejor_k := k
+                        fin
+                    fin
+                fin
+                p := p + 1
+            fin
+            si mejor_x <> 0 entonces
+                envejecidos := envejecidos + 1
+                devolver quita_cola(n, mejor_k, mejor_x, mejor_antes)
+            fin
+        fin
         p := 0
         mientras p < 4 hacer
             k := n * 4 + p
@@ -454,6 +557,7 @@ módulo Hilos64
             si n <> h y h.estado = LISTO y h.fija = 0 y n_cpus > 1 entonces c.avisa_ocioso := 1 fin
         fin
         si n = h entonces
+            h.listo_desde := 0
             h.estado := CORRIENDO
             c.cuanto := 0
             c.turno_tsc := tsc()
@@ -461,6 +565,7 @@ módulo Hilos64
             restaura(b)
             devolver
         fin
+        cuenta_espera(n, h, c)
         n.estado := CORRIENDO
         n.en_cpu := 1
         n.cpu := c.número
@@ -477,6 +582,69 @@ módulo Hilos64
         conmuta(nat64(dirección(h.rsp)), n.rsp)
         tras_cambio()
         restaura(b)
+    fin
+
+    ; [h64-prioridad-foco] (planifica, sin interrupciones) n entra en el
+    ; procesador c en lugar de h: lo que ha esperado en la cola, a su cuenta;
+    ; si es lo más largo desde la última consulta, quién tenía el procesador
+    ; (el que sale: h; lo dice ESCRITORIO LATENCIA)
+    función cuenta_espera(n: puntero a Hilo, h: puntero a Hilo, c: puntero a Cpu)
+        variable ahora, e: nat64
+        variable i: nat32
+        variable t: puntero a byte
+        si n.listo_desde = 0 o nat64(n) = c.ociosa entonces
+            n.listo_desde := 0
+            devolver
+        fin
+        ahora := ahora_ns()
+        e := 0
+        si ahora > n.listo_desde entonces e := ahora - n.listo_desde fin
+        n.listo_desde := 0
+        n.t_cola := n.t_cola + e
+        si e > 16000000 entonces n.esperas_16 := n.esperas_16 + 1 fin
+        si e > 50000000 entonces n.esperas_50 := n.esperas_50 + 1 fin
+        si e > n.peor_cola entonces
+            n.peor_cola := e
+            si nat64(h) = c.ociosa entonces
+                n.peor_pid := 0
+                n.peor_nom[0] := 0
+            sino
+                n.peor_pid := h.pid
+                t := puntero(h.nombre)
+                i := 0
+                mientras i < 15 y t <> nulo hacer
+                    si t[i] = 0 entonces romper fin
+                    n.peor_nom[i] := t[i]
+                    i := i + 1
+                fin
+                n.peor_nom[i] := 0
+            fin
+        fin
+    fin
+
+    ; [h64-prioridad-foco] la prioridad de un hilo de un programa, según su
+    ; política, su nice y su impulso:
+    ;   tiempo real (SCHED_FIFO/RR, solo uid 0) -> TIEMPO_REAL
+    ;   de fondo (SCHED_IDLE/BATCH), o nice de 10 a 19 -> FONDO
+    ;   nice negativo (solo uid 0) -> INTERACTIVO
+    ;   si no, NORMAL; y con impulso (el escritorio, el programa con el foco), INTERACTIVO
+    público función prio_de(h: puntero a Hilo): nat32
+        si h.política = 1 entonces devolver TIEMPO_REAL fin
+        si h.política = 5 o h.nice20 >= 30 entonces devolver FONDO fin
+        si h.nice20 < 20 entonces devolver INTERACTIVO fin
+        si h.impulso <> 0 entonces devolver INTERACTIVO fin
+        devolver NORMAL
+    fin
+
+    ; [h64-prioridad-foco] la prioridad nueva, desde ya: si está en una cola,
+    ; sigue en ella hasta que le toque (la cola no se mira por h.prioridad), y
+    ; la vez siguiente que entre, ya en la suya
+    público función pon_prio(h: puntero a Hilo, nice20: nat64, política: nat64, impulso: nat64)
+        si nice20 > 39 entonces nice20 := 39 fin
+        h.nice20 := nice20
+        h.política := política
+        h.impulso := impulso
+        h.prioridad := prio_de(h)
     fin
 
     ; el que corre deja el procesador a otro de su prioridad (o más), si lo hay
@@ -704,6 +872,7 @@ módulo Hilos64
         fin
         h.nombre := nat64(nombre)
         h.prioridad := prio
+        h.nice20 := 20
         si prio > FONDO entonces h.prioridad := FONDO fin
         h.id := nat32(suma_atómica(dirección(próximo_id), 1))
         devolver h
@@ -738,11 +907,21 @@ módulo Hilos64
     ; fallaba al momento (MALO) se veía como un hilo más, se soltaba solo, y
     ; espera_proceso hacía une de un hilo ya soltado (se quedaba esperando
     ; para siempre, o lo liberaba dos veces)
-    público función crea_de_programa(f: nat64, arg: nat64, nombre: puntero a byte, proceso: nat64, espacio: nat64, fpu: nat64, dónde: nat64): puntero a Hilo
-        variable h: puntero a Hilo
+    ; [h64-prioridad-foco] «de» (si no es 0): el hilo del que hereda el nice
+    ; y la política (fork y clone, como Linux); «impulso»: el de su proceso
+    ; (el escritorio: todos los suyos); «pid»: el de su proceso
+    público función crea_de_programa(f: nat64, arg: nat64, nombre: puntero a byte, proceso: nat64, espacio: nat64, fpu: nat64, dónde: nat64, de: nat64, impulso: nat64, pid: nat64): puntero a Hilo
+        variable h, d: puntero a Hilo
         recoge()
         h := nuevo(nombre, NORMAL, cierto)
         si h = nulo entonces devolver nulo fin
+        h.pid := pid
+        si de <> 0 entonces
+            d := hilo(de)
+            pon_prio(h, d.nice20, d.política, impulso)
+        sino
+            pon_prio(h, 20, 0, impulso)
+        fin
         h.qué_hace := f
         h.arg := arg
         h.usuario := 1
