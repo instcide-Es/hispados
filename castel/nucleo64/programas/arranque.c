@@ -36,6 +36,15 @@ int principal(i64 *sp)
 		pon("ARRANQUE: no se ha podido ("); pon_n(r); pon(")\n");
 		return 1;
 	}
+	/* (las pruebas, H-2) «ARRANQUE AVISO»: el aviso del arranque es solo para
+	 * el escritorio (VENTANAS): a este programa el núcleo no se lo da (ni se
+	 * lo come) */
+	if (sp[0] > 1 && es(argv[1], "aviso")) {
+		r = sis6(681, 2, (i64)t, sizeof t, 0, 0, 0);
+		if (r == 1) { t[sizeof t - 1] = 0; pon("ARRANQUE: el núcleo me ha dado el aviso del escritorio: "); pon(t); pon("\n"); return 1; }
+		pon("El aviso del arranque es solo para el escritorio (VENTANAS).\n");
+		return 0;
+	}
 	if (sp[0] > 1) { pon("uso: ARRANQUE [REACTIVAR NOMBRE]\n"); return 2; }
 	r = sis6(681, 0, (i64)t, sizeof t, 0, 0, 0);
 	if (r < 0) { pon("ARRANQUE: este núcleo no tiene el arranque seguro\n"); return 1; }

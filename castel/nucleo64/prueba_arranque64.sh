@@ -28,7 +28,9 @@
 #      sea este»;
 #   m) (A-2) apagar como es debido antes de llegar no cuenta como bueno;
 #   n) sin tarjeta de red, ni Wi-Fi, ni Bluetooth (NVIDIAD simulado, GRABAD
-#      con un lector vacío): tras arrancar, nadie pendiente.
+#      con un lector vacío): tras arrancar, nadie pendiente;
+#   o) (H-2) otro programa pide el aviso antes que VENTANAS: no se lo come;
+#   p) (H-3) otro guarda al lado mientras tanto: se espera y se reintenta.
 # Para no rehacerlo todo: NUCLEO_DE=CARPETA y PROGS_DE=CARPETA (como
 # programas/wddm/prueba_wddm_salida.sh). Con KVM si lo hay.
 set -u
@@ -232,6 +234,33 @@ if espera '^/> ' 240 && espera 'Arranque seguro: escritorio OK' 40; then
   apaga
   est | grep -qx "pendientes=" && ok "n) ARRANQUE.EST: la lista de pendientes, vacía" || ko "n) ARRANQUE.EST: $(est | paste -sd '|')"
 else ko "n) no llega: $(serie | tail -3 | paste -sd '|' | cut -c1-300)"; fin; fi
+# o) (H-2) otro programa pide el aviso antes que VENTANAS: no se lo da, y el aviso sigue saliendo en el escritorio
+haz "$T/o.est" arrancando WIFID "" WIFID:1
+mcopy -o -i "$PRB" "$T/o.est" ::ARRANQUE.EST
+linea "$LINEA_N"
+arranca o
+if espera '^/> ' 180; then
+  teclas 'ARRANQUE AVISO{intro}{indicador}'
+  hay '^El aviso del arranque es solo para el escritorio (VENTANAS).$' && ok "o) (H-2) un programa que no es el escritorio (ARRANQUE, aunque sea uid 0) pide el aviso: no se lo da" || ko "o) ARRANQUE AVISO: $(serie | tail -3 | paste -sd '|')"
+  teclas 'VENTANAS{intro}'
+  if espera 'VENTANAS: aviso de «Arranque seguro» (aviso): «WIFID (el Wi-Fi) se ha desactivado»' 120; then ok "o) (H-2) y el aviso sigue ahí: VENTANAS, lanzado después, lo da"
+  else ko "o) VENTANAS no avisa: $(serie | grep 'VENTANAS: \|Arranque seguro' | tail -3 | paste -sd '|' | cut -c1-300)"; fi
+else ko "o) no llega"; fi
+fin
+# p) (H-3) otro guarda al lado (ARRANQUE.TXT) 5 s justo cuando se lanza WIFID («prueba=ocupado»): se espera, se
+#    reintenta en el cambio siguiente y el arranque seguro sigue llevando la cuenta (nunca «sin efecto» por eso)
+haz "$T/p.est" "escritorio OK" "" "" ""
+mcopy -o -i "$PRB" "$T/p.est" ::ARRANQUE.EST
+linea "$LINEA_N prueba=ocupado"
+arranca p
+if espera '^/> ' 180 && espera 'Arranque seguro: escritorio OK' 40; then
+  if hay 'Registro: (prueba, «prueba=ocupado») tomo lo de guardar' && hay 'Registro: (prueba, «prueba=ocupado») suelto lo de guardar' \
+     && ! hay 'sin efecto (no se lleva la cuenta)' && hay '^Arranque seguro: escritorio OK (en '; then
+    ok "p) (H-3) con otro guardando al lado 5 s: el arranque seguro espera (hasta 3 s), reintenta y sigue llevando la cuenta: «escritorio OK» escrito"
+  else ko "p) $(serie | grep 'Registro: (prueba\|Arranque seguro' | paste -sd '|' | cut -c1-400)"; fi
+  apaga
+  est | grep -qx "fase=escritorio OK" && ok "p) ARRANQUE.EST: fase=escritorio OK" || ko "p) ARRANQUE.EST: $(est | paste -sd '|')"
+else ko "p) no llega"; fin; fi
 if ! cat "$T"/*/serie.txt | iconv -f CP437 -t UTF-8 2> /dev/null | grep -q 'PARADO\|Excepción del núcleo'; then ok "en esos arranques, ninguna parada del núcleo"; else ko "una parada del núcleo"; fi
 echo "RESULTADO: $BIEN bien, $MAL mal (lo dicho, en $T)"
 [ "$MAL" = 0 ]

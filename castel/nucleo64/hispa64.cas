@@ -2336,6 +2336,7 @@ módulo Hispa64
             valor_de("prueba=tarda=", dirección(tarda_prueba[0]))
         fin
         Arranque64.arranque_mira(tiene("minimo"), tiene("reactivartodo"), tiene("sinarranqueseguro"), dirección(cuelga_prueba[0]), dirección(tarda_prueba[0]))
+        si tiene("prueba=ocupado") entonces prueba_ocupa(5000) fin     ; (H-3) otro guarda al lado 5 s (las pruebas)
     fin
 
     ; [arranque seguro] el intérprete o el escritorio, 10 s en marcha: «escritorio OK»

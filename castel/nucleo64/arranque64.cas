@@ -511,6 +511,13 @@ módulo Arranque64
         haz_volátil(dirección(texto[0]))
         haz_estable(dirección(texto[SECTOR]))
         r := escribe_entero()
+        si r = -16 entonces
+            ; (H-3) otro estaba guardando al lado (ARRANQUE.TXT) más de 3 s: no
+            ; se deja de llevar la cuenta por eso; el cambio siguiente lo vuelve a intentar
+            escribir("Arranque seguro: ", dirección(ruta_est[0]), ", ocupado (se estaba guardando otra cosa al lado): se intentará en el cambio siguiente\n")
+            archivo_bien := falso
+            devolver falso
+        fin
         si r < 0 entonces
             se_guarda := falso
             escribir("Arranque seguro: no se ha podido escribir ", dirección(ruta_est[0]), " (", r, "): sin efecto (no se lleva la cuenta)\n")
@@ -523,10 +530,16 @@ módulo Arranque64
     fin
 
     función guarda_volátil(): bool
+        variable r: ent64
         si no se_guarda o apagado entonces devolver falso fin
         si no archivo_bien entonces devolver guarda_entero() fin
         haz_volátil(dirección(texto[0]))
-        si escribe_sitio() < 0 entonces devolver guarda_entero() fin
+        r := escribe_sitio()
+        si r = -16 entonces
+            escribir("Arranque seguro: ", dirección(ruta_est[0]), ", ocupado (se estaba guardando otra cosa al lado): se intentará en el cambio siguiente\n")
+            devolver falso
+        fin
+        si r < 0 entonces devolver guarda_entero() fin
         escrituras := escrituras + 1
         en_sitio := en_sitio + 1
         devolver cierto
@@ -819,16 +832,21 @@ módulo Arranque64
     ; ---- la llamada 681 (Sistema) ----
     ;   op 0: el estado en texto, a a (caben b, hasta 4096)  -> 0
     ;   op 1: volver a activar el driver del texto a (solo uid 0) -> 0, 1 (solo hasta apagar), EINVAL, EPERM
-    ;   op 2: (VENTANAS) el aviso de este arranque, una vez: «NOMBRE|qué es|varios» a a (caben b) -> 1 hay; 0 no
+    ;   op 2: (solo VENTANAS, uid 0) el aviso de este arranque, una vez: «NOMBRE|qué es|varios» a a (caben b) -> 1 hay; 0 no (o no es VENTANAS)
+    ;   (el búfer «sal», con su mutex: dos a la vez no se mezclan; menor de Claude 1)
     variable sal: arreglo [4096] de byte
+    variable sal_m: Mutex
     público función hispa_arranque(p: puntero a Proceso, op: nat64, a: nat64, b: nat64): ent64
         variable n: arreglo [16] de byte
         variable r: ent64
         si op = 0 entonces
             si b = 0 o b > 4096 entonces devolver EINVAL fin
+            cierra_mutex(dirección(sal_m))
             informe(dirección(sal[0]), nat32(b))
-            si no copia_a(p, a, nat64(dirección(sal[0])), nat64(largo(dirección(sal[0])) + 1)) entonces devolver EFAULT fin
-            devolver 0
+            r := 0
+            si no copia_a(p, a, nat64(dirección(sal[0])), nat64(largo(dirección(sal[0])) + 1)) entonces r := EFAULT fin
+            abre_mutex(dirección(sal_m))
+            devolver r
         fin
         si op = 1 entonces
             si p.euid <> 0 entonces devolver EPERM fin
@@ -837,16 +855,25 @@ módulo Arranque64
             devolver arranque_reactiva(dirección(n[0]))
         fin
         si op = 2 entonces
-            si no hay_aviso o aviso_dado entonces devolver 0 fin
+            ; (H-2 de Claude 1) solo para el escritorio: VENTANAS, uid 0. A los
+            ; demás, 0, y el aviso sigue ahí (antes, cualquiera se lo comía y
+            ; el usuario no se enteraba)
+            si p.euid <> 0 o no igual(dirección(p.nombre[0]), "VENTANAS") entonces devolver 0 fin
             si b < 2 o b > 4096 entonces devolver EINVAL fin
-            aviso_dado := cierto
+            cierra_mutex(dirección(sal_m))
+            si no hay_aviso o aviso_dado entonces
+                abre_mutex(dirección(sal_m))
+                devolver 0
+            fin
             copia(dirección(sal[0]), nombre_drv(aviso_k), 200)
             añade(dirección(sal[0]), "|", 200)
             añade(dirección(sal[0]), as_qué_es(nombre_drv(aviso_k)), 200)
             si aviso_varios entonces añade(dirección(sal[0]), "|varios", 200) sino añade(dirección(sal[0]), "|uno", 200) fin
             si largo(dirección(sal[0])) + 1 > nat32(b) entonces sal[nat32(b) - 1] := 0 fin
-            si no copia_a(p, a, nat64(dirección(sal[0])), nat64(largo(dirección(sal[0])) + 1)) entonces devolver EFAULT fin
-            devolver 1
+            r := 1
+            si copia_a(p, a, nat64(dirección(sal[0])), nat64(largo(dirección(sal[0])) + 1)) entonces aviso_dado := cierto sino r := EFAULT fin
+            abre_mutex(dirección(sal_m))
+            devolver r
         fin
         devolver EINVAL
     fin

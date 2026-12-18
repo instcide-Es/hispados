@@ -47,7 +47,49 @@ módulo Registro64
     público variable reg_guardado: puntero a byte   ; dónde se guardó la última vez (o nulo)
     ; [etapa 10 f] al pararse
     variable destino_m: nat32                   ; el montaje de la última vez (o 0xFFFFFFFF)
-    variable guardando, parada_vista: bool
+    variable parada_vista: bool
+    ; [arranque seguro, H-3 de Claude 1] «se está guardando»: antes una bandera
+    ; que se miraba y se ponía sin cerrojo (con dos procesadores entraban los
+    ; dos, y el primero en acabar reponía «solo leer» mientras el otro
+    ; escribía); ahora se toma de una vez (Cerrojo.cambia_si)
+    variable guardando_n: nat64
+
+    función toma_guardar(): bool
+        devolver cambia_si(dirección(guardando_n), 0, 1)
+    fin
+
+    ; (lo del arranque seguro y los archivos de al lado) esperando un poco si
+    ; otro está guardando (ARRANQUE.TXT, INFORME.TXT...): hasta 3 s
+    función toma_guardar_esperando(): bool
+        variable i: nat32
+        i := 0
+        mientras i < 150 hacer
+            si toma_guardar() entonces devolver cierto fin
+            duerme_ms(20)
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    función suelta_guardar()
+        pon_atómico(dirección(guardando_n), 0)
+    fin
+
+    ; [arranque seguro] (las pruebas, «prueba=ocupado»: H-3) otro que guarda al
+    ; lado un buen rato: se toma «guardando» y un hilo lo suelta a los ms
+    variable ocupa_ms: nat64
+    función hilo_ocupa(arg: nat64)
+        duerme_ms(ocupa_ms)
+        escribir("Registro: (prueba, «prueba=ocupado») suelto lo de guardar\n")
+        suelta_guardar()
+    fin
+
+    público función prueba_ocupa(ms: nat64)
+        si no toma_guardar() entonces devolver fin
+        ocupa_ms := ms
+        escribir("Registro: (prueba, «prueba=ocupado») tomo lo de guardar ", ms, " ms, como si otro guardara al lado\n")
+        si crea(nat64(dirección(hilo_ocupa)), 0, "prueba-ocupa", NORMAL, CUALQUIERA) = nulo entonces suelta_guardar() fin
+    fin
     público variable parada_guardada: bool      ; (para las pruebas)
 
     ; de la página 437 de casa (0x80 a 0xFF) a Unicode
@@ -171,11 +213,10 @@ módulo Registro64
         si no forzado y hay_serie() entonces devolver falso fin
         m := destino()
         si m = 0xFFFFFFFF entonces devolver falso fin
-        si guardando entonces devolver falso fin
-        guardando := cierto
+        si no toma_guardar() entonces devolver falso fin
         destino_m := m
         r := guarda_en(m, por_qué, 0, "/ARRANQUE.TXT")
-        guardando := falso
+        suelta_guardar()
         devolver r
     fin
 
@@ -191,10 +232,10 @@ módulo Registro64
         variable m: nat32
         variable r: bool
         m := destino()
-        si m = 0xFFFFFFFF o guardando entonces devolver falso fin
-        guardando := cierto
+        si m = 0xFFFFFFFF entonces devolver falso fin
+        si no toma_guardar() entonces devolver falso fin
         r := guarda_en(m, "", de_oct, nombre)
-        guardando := falso
+        suelta_guardar()
         devolver r
     fin
 
@@ -210,8 +251,7 @@ módulo Registro64
         variable antes_esc: bool
         m := destino()
         si m = 0xFFFFFFFF entonces devolver -19 fin
-        si guardando entonces devolver -16 fin
-        guardando := cierto
+        si no toma_guardar_esperando() entonces devolver -16 fin
         destino_m := m
         dk := montajes[m].disco
         antes_sl := montajes[m].solo_leer
@@ -232,7 +272,7 @@ módulo Registro64
         fin
         montajes[m].solo_leer := antes_sl
         deja_escribir(dk, antes_esc)
-        guardando := falso
+        suelta_guardar()
         devolver r
     fin
 
@@ -276,8 +316,7 @@ módulo Registro64
         variable antes_esc: bool
         m := destino()
         si m = 0xFFFFFFFF entonces devolver -19 fin
-        si guardando entonces devolver -16 fin
-        guardando := cierto
+        si no toma_guardar_esperando() entonces devolver -16 fin
         dk := montajes[m].disco
         antes_sl := montajes[m].solo_leer
         antes_esc := escribible(dk)
@@ -304,7 +343,7 @@ módulo Registro64
         fin
         montajes[m].solo_leer := antes_sl
         deja_escribir(dk, antes_esc)
-        guardando := falso
+        suelta_guardar()
         devolver r
     fin
 
@@ -320,8 +359,7 @@ módulo Registro64
         variable antes_esc: bool
         m := destino()
         si m = 0xFFFFFFFF entonces devolver -19 fin
-        si guardando entonces devolver -16 fin
-        guardando := cierto
+        si no toma_guardar_esperando() entonces devolver -16 fin
         dk := montajes[m].disco
         antes_sl := montajes[m].solo_leer
         antes_esc := escribible(dk)
@@ -339,7 +377,7 @@ módulo Registro64
         fin
         montajes[m].solo_leer := antes_sl
         deja_escribir(dk, antes_esc)
-        guardando := falso
+        suelta_guardar()
         si r < 0 entonces devolver r fin
         devolver 0
     fin
@@ -350,7 +388,7 @@ módulo Registro64
         variable por_qué: arreglo [240] de byte
         si parada_vista o destino_m = 0xFFFFFFFF entonces devolver fin
         parada_vista := cierto
-        si guardando entonces
+        si guardando_n <> 0 entonces
             escribir("(El registro no se guarda: se estaba guardando cuando se ha parado.)\n")
             devolver
         fin
@@ -366,7 +404,7 @@ módulo Registro64
         en_parada := cierto
         va := falso
         tic_va := falso
-        guardando := cierto
+        guardando_n := 1
         copia_t(dirección(por_qué[0]), "(parado: ", 240)
         si parada_qué <> nulo entonces añade_t(dirección(por_qué[0]), parada_qué, 230) fin
         añade_t(dirección(por_qué[0]), ")", 240)
@@ -377,7 +415,7 @@ módulo Registro64
         sino
             escribir("(El registro no se ha podido guardar.)\n")
         fin
-        guardando := falso
+        suelta_guardar()
     fin
 
     ; (con el destino ya sabido) a UTF-8 y al archivo; cierto si se ha guardado
