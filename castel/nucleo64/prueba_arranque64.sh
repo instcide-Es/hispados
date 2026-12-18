@@ -1,7 +1,7 @@
 #!/bin/bash
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # nucleo64/prueba_arranque64.sh [SALIDA] - Hispa-64, el arranque seguro
-# (arranque64.cas; docs/64/HISPA-64.md, sección 85): el driver que tumba el
+# (arranque64.cas; docs/64/HISPA-64.md, sección 86): el driver que tumba el
 # arranque se desactiva solo. Idea de LiberNT 660491d4 (sin código).
 # En QEMU (BIOS, q35, un disco IDE que guarda lo escrito: la imagen de
 # prueba de imagen.sh, con su partición de pruebas HISPA64.PRB, donde van

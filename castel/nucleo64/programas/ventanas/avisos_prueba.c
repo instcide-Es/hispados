@@ -36,7 +36,7 @@ static void dana(int x, int y, int an, int al)
 	danado++;
 }
 
-/* [arranque seguro] lo que haría el núcleo (la llamada 680, op 1) */
+/* [arranque seguro] lo que haría el núcleo (la llamada 681, op 1) */
 static char reactivado[32];
 static int reactiva_prueba(const char *n)
 {

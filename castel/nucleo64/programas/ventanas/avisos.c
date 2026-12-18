@@ -346,7 +346,7 @@ static int vale_orden(const char *o)
 
 /* [arranque seguro] «Volver a activarlo» del aviso del driver desactivado:
  * no se lanza nada (no es una orden de la lista): VENTANAS se lo pide al
- * núcleo (la llamada 680, op 1; VENTANAS es uid 0) */
+ * núcleo (la llamada 681, op 1; VENTANAS es uid 0) */
 #define ORDEN_REACTIVA "/ARRANQUE=reactivar="
 static int (*reactiva_)(const char *);
 

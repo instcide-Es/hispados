@@ -21,7 +21,7 @@ void avisos_sistema(void (*sistema)(void));
 void avisos_sesion(long uid);
 /* [arranque seguro] un aviso fijo del sistema (uid 0) hecho por VENTANAS:
  * el driver desactivado porque el equipo no llegó a arrancar (lo dice el
- * núcleo, la llamada 680, op 2); su botón «Volver a activarlo» llama a
+ * núcleo, la llamada 681, op 2); su botón «Volver a activarlo» llama a
  * «reactiva» con el nombre del driver */
 void avisos_arranque(const char *driver, const char *que_es, int (*reactiva)(const char *driver));
 /* (en cada vuelta) recibe los avisos nuevos y quita los que caducan */

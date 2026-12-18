@@ -10469,6 +10469,7 @@ junta por rama con sus choques en el mensaje):
   | 650 a 656 | `hispa_opt`: GRABAD, el permiso de grabar y la pregunta del escritorio (`optico64`) | `h64-grabar-discos` |
   | 660 | `hispa_wddm`: WDDMD enjaulado, la pantalla y la resolución (`wddm64`; en su rama era la 640) | `hispa64-wddm` (0.17) |
   | 670 | `hispa_servicio`: las marcas de los servicios y la carpeta de un usuario de servicio (op 4) (`procesos`; en su rama era la 640) | `hispa64-servidor` (0.17) |
+  | 681 | `hispa_arranque`: el arranque seguro: el estado, volver a activar un driver (uid 0) y el aviso de VENTANAS (`arranque64`; sección 86; la 680 es `hispa_prioridad`, de `h64-prioridad-foco`) | `h64-arranque-seguro` |
 
   Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
   (`umount2`, `h64-archivos`).
@@ -15810,7 +15811,7 @@ Intel 7265, instalar junto a Windows en un equipo de verdad, Hispa-Servidor
 la clave).
 
 
-## 85. El arranque seguro: el driver que tumba el arranque se desactiva solo (17/12/2026, rama `h64-arranque-seguro`)
+## 86. El arranque seguro: el driver que tumba el arranque se desactiva solo (17/12/2026, rama `h64-arranque-seguro`)
 
 Idea de LiberNT 660491d4 (sin código: solo la idea de su mensaje; LiberNT es
 GPL-3). Lo mismo que Hispa-Pentium (`nucleo32/arrseguro.cas`, PENTIUM.md
@@ -15836,7 +15837,7 @@ por un fallo de arranque (ARRANQUE REACTIVAR)»).
 - **La orden ARRANQUE** (`programas/arranque.c`): lo desactivado y dónde se
   guarda; `ARRANQUE REACTIVAR NOMBRE` lo vuelve a activar para el próximo
   arranque (uid 0: `ADMIN ARRANQUE REACTIVAR WIFID`).
-- **La llamada 680** (`hispa_arranque`): op 0, el estado en texto
+- **La llamada 681** (`hispa_arranque`; la 680 es la de `h64-prioridad-foco`): op 0, el estado en texto
   (cualquiera); op 1, volver a activar (uid 0); op 2, el aviso de este
   arranque, una vez (VENTANAS).
 - **A prueba de fallos**: `minimo` en la línea (una entrada nueva del menú de

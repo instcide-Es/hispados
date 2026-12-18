@@ -2448,11 +2448,11 @@ static void bloquea(void);
  * (el vigía de ACTUALIZAR): lo mismo que «Actualizar…» del menú Inicio */
 /* [arranque seguro] (arranque64.cas) el driver desactivado en este arranque
  * porque el equipo no llegó a arrancar dos veces seguidas: el núcleo lo dice
- * una vez (la llamada 680, op 2: «NOMBRE|qué es») y aquí se avisa; «Volver a
+ * una vez (la llamada 681, op 2: «NOMBRE|qué es») y aquí se avisa; «Volver a
  * activarlo» se lo pide al núcleo (op 1: VENTANAS es uid 0) */
 static int reactiva_driver(const char *n)
 {
-	long r = syscall(680, 1L, n, 0L);
+	long r = syscall(681, 1L, n, 0L);
 
 	di("arranque seguro: %s, volver a activarlo: %ld", n, r);
 	return r >= 0 ? 0 : -1;
@@ -2461,7 +2461,7 @@ static int reactiva_driver(const char *n)
 static void aviso_arranque_seguro(void)
 {
 	char t[256], *barra;
-	long r = syscall(680, 2L, t, (long)sizeof t);
+	long r = syscall(681, 2L, t, (long)sizeof t);
 
 	if (r != 1)
 		return;

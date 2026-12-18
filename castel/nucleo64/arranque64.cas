@@ -1,6 +1,6 @@
 ; =============================================================================
 ;  arranque64.cas - Hispa-64: el driver que tumba el arranque se desactiva
-;  solo (docs/64/HISPA-64.md, sección 85; la misma idea que arrseguro.cas de
+;  solo (docs/64/HISPA-64.md, sección 86; la misma idea que arrseguro.cas de
 ;  Hispa-Pentium). Idea de LiberNT 660491d4 (sin código: solo la idea de su
 ;  mensaje; LiberNT es GPL-3 y aquí no hay nada suyo).
 ;
@@ -16,7 +16,7 @@
 ;  arranque anterior se quedó en «empezando=X» DOS veces seguidas con la
 ;  misma X, X ya no se lanza («desactivado=X»): el escritorio lo avisa (un
 ;  aviso fijo, con «Volver a activarlo») y la orden ARRANQUE lo dice
-;  (ARRANQUE REACTIVAR X, uid 0, lo vuelve a activar). La llamada 680.
+;  (ARRANQUE REACTIVAR X, uid 0, lo vuelve a activar). La llamada 681.
 ;
 ;  Con WDDMD es lo que le faltaba a la vuelta al firmware de la W10
 ;  (wddm64.cas, vuelve_firmware): aquella cubre el driver que falla o se
@@ -542,7 +542,7 @@ módulo Arranque64
         fin
     fin
 
-    ; ---- la llamada 680 (Sistema) ----
+    ; ---- la llamada 681 (Sistema) ----
     ;   op 0: el estado en texto, a rdi... (a: dónde, b: cuánto cabe, hasta 4096)  -> 0
     ;   op 1: volver a activar el driver del texto a (solo uid 0) -> 0, 1 (solo hasta apagar), EINVAL, EPERM
     ;   op 2: (VENTANAS) el aviso de este arranque, una vez: «NOMBRE|qué es» a a (caben b) -> 1 hay; 0 no
