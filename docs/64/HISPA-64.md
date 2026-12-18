@@ -10469,6 +10469,7 @@ junta por rama con sus choques en el mensaje):
   | 650 a 656 | `hispa_opt`: GRABAD, el permiso de grabar y la pregunta del escritorio (`optico64`) | `h64-grabar-discos` |
   | 660 | `hispa_wddm`: WDDMD enjaulado, la pantalla y la resolución (`wddm64`; en su rama era la 640) | `hispa64-wddm` (0.17) |
   | 670 | `hispa_servicio`: las marcas de los servicios y la carpeta de un usuario de servicio (op 4) (`procesos`; en su rama era la 640) | `hispa64-servidor` (0.17) |
+  | 680 | `hispa_prioridad`: el escritorio, el foco y lo medido de la espera (`procesos`; sección 85) | `h64-prioridad-foco` |
 
   Las de Linux nuevas: la 40 (`sendfile`, `h64-estable`) y la 166
   (`umount2`, `h64-archivos`).
@@ -15808,3 +15809,88 @@ color, temporizador, resolución, girar, cuadrícula), la prueba del Wi-Fi
 Intel 7265, instalar junto a Windows en un equipo de verdad, Hispa-Servidor
 (el aguante de 2 semanas acaba el 20/12) y la doble firma poscuántica (falta
 la clave).
+
+## 85. La prioridad de lo que el usuario está tocando y ESCRITORIO LATENCIA (rama `h64-prioridad-foco`, 18/12/2026)
+
+(De pruebas, sin publicar.) El TOP 3 del estudio de ideas de SOMA, LiberNT
+y Haiku (`Estudios/Ideas-SOMA-LiberNT-Haiku-2026-12`, L1 y L2), desde la
+0.17 (`dcf60a55`). El código de SOMA (ideas 806 a 812 y 857) solo se ha
+leído: todo está escrito de nuevo.
+
+### La prioridad (el núcleo: `hilos64.cas`, `procesos.cas`, `sistema.cas`)
+
+El planificador ya tenía cuatro prioridades (tiempo real, interactivo,
+normal y de fondo) y expropiaba al despertar, pero todos los programas iban
+en NORMAL. Ahora cada hilo de un programa lleva su *nice*, su política y su
+*impulso*, y su prioridad sale de ellos (`prio_de`):
+
+| | prioridad |
+|---|---|
+| SCHED_FIFO o SCHED_RR (solo uid 0) | tiempo real |
+| SCHED_IDLE o SCHED_BATCH, o nice de 10 a 19 | de fondo |
+| nice negativo (solo uid 0) | interactiva |
+| con impulso: **el escritorio** (todos sus hilos) y **el hilo principal del programa con el foco** | interactiva |
+| lo demás | normal |
+
+- **La llamada 680** (`hispa_prioridad`): op 0 «soy el escritorio» (uid 0:
+  VENTANAS al empezar; sus hilos de después, también; lo que arranca, no);
+  op 1 «el foco lo tiene el proceso P» (solo el escritorio: VENTANAS en
+  `pon_foco`; sube el principal del nuevo y baja el del que lo tenía);
+  op 2, lo medido del hilo que llama (para ESCRITORIO LATENCIA); op 3, la
+  prioridad de un proceso; op 4, las veces que uno ha pasado por viejo.
+- **setpriority, getpriority** (140, 141), **sched_setscheduler** y las
+  demás de `sched_*` (142 a 147): como Linux, el nice y la política se
+  heredan al bifurcar y en los hilos nuevos; sin ser uid 0, solo bajar
+  (más nice, de normal a de fondo; nunca tiempo real; no se vuelve atrás).
+  Con el número de un proceso, setpriority cambia todos sus hilos (Linux,
+  solo el principal). musl no hace `sched_setscheduler` (da ENOSYS a
+  propósito): se llama a pelo (`syscall(144, ...)`).
+- **De fondo**: el vigía de ACTUALIZAR (nice 19) y ESCUDOD (nice 10).
+  Índice de búsqueda en segundo plano no hay todavía.
+- **El envejecimiento** (para que nadie se quede sin procesador): uno que
+  lleva en su cola más de 300 ms (interactivo detrás de uno de tiempo real,
+  o normal detrás del escritorio o del foco) o más de 1 s (de fondo) pasa
+  una vez por delante, su turno entero. `prueba=sinenvejecer` lo quita.
+- **Cambiar la prioridad** de un hilo que está en una cola no lo mueve de
+  ella: vale desde la vez siguiente que entre (las colas no se miran por
+  `h.prioridad`), y es lo mismo para el que despierta, que es cuando cuenta.
+- `prueba=sinfoco`: la 680 no sube ni el escritorio ni el foco (como antes,
+  para comparar).
+
+### ESCRITORIO LATENCIA (VENTANAS: `latencia_v.c`; la orden `ESCRITORIO`)
+
+El aviso de 300 ms de la vuelta del escritorio (de la cámara) pasa a ser un
+informe: cada vuelta de VENTANAS se mide por partes, con marcas con nombre
+(leer el teclado, el ratón y los programas; las ventanas de antes; las
+contraseñas; las notificaciones; la cámara; grabar; los de fondo; la
+captura; la barra; pintar el escritorio; pintar cada ventana, a su
+programa; volcar a la pantalla). Lo que el hilo ha esperado en la cola del
+núcleo, listo pero sin procesador, lo da el núcleo (op 2), con el proceso
+que tenía el procesador cuando por fin le tocó: «quién usó el procesador
+mientras el escritorio esperaba». La vuelta cuenta desde que el núcleo lo
+despierta. Se guardan la peor vuelta, la última tecla o clic con la ventana
+y el proceso que la recibió, y un histograma (p95, de más de 16 y de más
+de 50 ms).
+
+    ESCRITORIO LATENCIA [BORRA]
+    ESCRITORIO PRIORIDAD PID
+
+Ejemplo (el parón provocado de la prueba): «ESCRITORIO LATENCIA: 212
+vueltas; p95 1 ms; de más de 16 ms: 1; de más de 50 ms: 1. La más larga
+(101,3 ms): esperando el procesador 100,9 ms (lo tenía PRIOPRB, proceso 31);
+...; lo último que llegó antes: la tecla 30 en «Parón» (proceso 31), ...».
+El informe lo dice también VENTANAS por la salida («VENTANAS: latencia:
+...»).
+
+### Las pruebas
+
+- `prsmp64.cas` (en cada arranque de la batería): «foco + 4 hilos que gastan
+  el procesador»: el que tiene el foco responde en menos de 2 tics; y uno
+  interactivo que no para no deja sin procesador a uno normal.
+- `pruebas_foco64.sh PROGRAMAS` (aparte, como las de la 0.17): el parón
+  provocado (PRIOPRB paron 100: hilos de tiempo real en todos los
+  procesadores) y que ESCRITORIO LATENCIA lo nombra; un programa que acapara
+  la CPU (4 hilos) con el ratón moviéndose: el escritorio responde; la
+  ventana con el foco a 60 cuadros por segundo con 4 hilos que gastan el
+  procesador, con y sin el foco y con `prueba=sinfoco`; y los permisos de
+  setpriority y sched_setscheduler. Las cifras, en el informe de la rama.
