@@ -3006,6 +3006,7 @@ módulo Escritorio
         guarda_semilla(falso)                   ; (USUARIOS) la semilla del azar, nueva, para el arranque siguiente
         acabar_programas(200)
         recoger_huérfanas()
+        Arrseguro.listo()                       ; (ARRANQUE-SEGURO) apagar o reiniciar a mano: el arranque fue bien
         vaciar_discos()
         si reiniciar entonces
             escribir("escritorio: reiniciar\n")

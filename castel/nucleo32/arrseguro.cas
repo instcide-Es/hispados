@@ -7,7 +7,9 @@
 ;  RED.BIN, WIFI.BIN, SONIDO.BIN, BT.BIN), el núcleo apunta en el ESTADO
 ;  DEL ARRANQUE «empezando=X» y lo deja en el disco (escrito entero y
 ;  asentado); al llegar al escritorio (unos segundos después de estar en
-;  marcha), «escritorio OK». Al arrancar se mira cómo acabó el anterior:
+;  marcha; sin escritorio, 10 s después de lanzar el intérprete o la
+;  consola; o al apagar o reiniciar a mano), «escritorio OK». Al arrancar se
+;  mira cómo acabó el anterior:
 ;  si se quedó en «empezando=X» (no llegó al escritorio) DOS arranques
 ;  seguidos con la misma X, X se salta en este y en los siguientes
 ;  («desactivado=X») y el escritorio lo avisa, con un botón para volver a
@@ -37,7 +39,7 @@
 ; =============================================================================
 módulo Arrseguro
 
-    importar Fat, Unidades, Registro, Multiboot, Tareas, Textos32, Formato, Mem32
+    importar Fat, Unidades, Registro, Multiboot, Tareas, Cpu, Textos32, Formato, Mem32
 
     público constante MAX_DES = 8               ; lo desactivado, como mucho
     público constante LARGO = 16                ; «SONIDO.BIN» y su 0
@@ -417,6 +419,18 @@ módulo Arrseguro
             fin
         fin
         soltar(cerrojo_a)
+    fin
+
+    ; (semilla.cas) sin escritorio (el intérprete de órdenes o la consola del
+    ; núcleo): «escritorio OK» a los 10 s, en una tarea del núcleo
+    función tarea_listo(n: nat32)
+        dormir(10 * HZ)
+        listo()
+    fin
+
+    público función listo_en_10s()
+        si no en_arranque entonces devolver fin
+        crear_tarea("arranque seguro", nat32(dirección(tarea_listo)), 0)
     fin
 
     ; ---- volver a activar uno (el aviso del escritorio, la llamada 265) ----

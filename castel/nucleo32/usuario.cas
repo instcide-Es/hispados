@@ -3355,6 +3355,7 @@ módulo Usuario
                     imprimir2("permisos: acceso denegado a reiniciar el equipo (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
                     devolver DENEGADO
                 fin
+                Arrseguro.listo()               ; (ARRANQUE-SEGURO) reiniciar a mano: el arranque fue bien
                 vaciar_discos()
                 tomar_consola()
                 escribir("reiniciar\n")

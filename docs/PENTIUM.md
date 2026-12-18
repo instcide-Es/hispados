@@ -16802,7 +16802,9 @@ GPL-3). Escrito desde cero en `nucleo32/arrseguro.cas`.
 **Qué hace.** Antes de poner en marcha cada servicio que hace de driver
 (**ACPI.BIN, RED.BIN, WIFI.BIN, SONIDO.BIN y BT.BIN**) el núcleo apunta
 `estado=empezando X` en el **estado del arranque** y lo deja en el disco. A
-los 10 s de estar el escritorio en marcha apunta `estado=escritorio OK`. Al
+los 10 s de estar el escritorio en marcha (sin escritorio, 10 s después de
+lanzar el intérprete de órdenes o la consola del núcleo; y al apagar o
+reiniciar a mano) apunta `estado=escritorio OK`. Al
 arrancar mira cómo acabó el anterior:
 
 - si se quedó en `empezando X`, cuenta un fallo para X (`sospechoso=X`,

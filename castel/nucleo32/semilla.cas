@@ -2196,7 +2196,10 @@ módulo Semilla
             apunta0("arranque: paso: el escritorio\n")      ; (TERMO)
             arranca()
         sino si palabra_del_cargador("ordenes") <> nulo entonces
+            Arrseguro.listo_en_10s()            ; (ARRANQUE-SEGURO) sin escritorio: el intérprete, 10 s en marcha
             ordenes_de_usuario(cierto)          ; (USUARIOS) del que entre
+        sino
+            Arrseguro.listo_en_10s()            ; (ARRANQUE-SEGURO) la consola del núcleo, 10 s en marcha
         fin
         escribir("Escriba «ayuda».\n")
         mientras cierto hacer
@@ -2278,10 +2281,12 @@ módulo Semilla
             sino si es("cero") entonces
                 escribir(divide(1, 0), "\n")
             sino si es("apagar") entonces
+                Arrseguro.listo()               ; (ARRANQUE-SEGURO) apagado a mano: el arranque fue bien
                 escribir("adiós\n")
                 devolver 5
             sino si es("reiniciar") entonces
                 ; (REINICIO-SUAVE) como «apagar», pero reinicia (energia.cas)
+                Arrseguro.listo()               ; (ARRANQUE-SEGURO)
                 vaciar_discos()
                 escribir("reiniciar\n")
                 reiniciar_equipo()
