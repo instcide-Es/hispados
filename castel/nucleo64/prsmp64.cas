@@ -506,11 +506,11 @@ módulo PrSmp64
             i := i + 1
         fin
         fin_bucle()
-        escribir("Foco: en el procesador ", k, ", 4 hilos que gastan el procesador y uno que duerme 10 ms, 5 veces: sin el foco (NORMAL) se pasa de media ")
+        escribir("Foco: en el procesador ", k, ", 4 hilos que gastan el procesador y uno que duerme 10 ms, 5 veces: sin el foco (prioridad normal) se pasa de media ")
         ms_f(normal_neto div 5)
         escribir(" (el peor, ")
         ms_f(normal_peor)
-        escribir("); con el foco (INTERACTIVO), ")
+        escribir("); con el foco (interactivo), ")
         ms_f(neto_f div 5)
         escribir(" (el peor, ")
         ms_f(peor_f)
@@ -528,10 +528,10 @@ módulo PrSmp64
         une(it)
         une(f)
         fin_bucle()
-        escribir("  y uno INTERACTIVO que no para con uno NORMAL, 700 ms: el normal ha hecho el ", tanto_por_ciento(hecho_f[5], hecho_f[4] + hecho_f[5]), " % (", envejecidos - e0, " veces por viejo)")
+        escribir("  y uno interactivo que no para con uno normal, 700 ms: el normal ha hecho el ", tanto_por_ciento(hecho_f[5], hecho_f[4] + hecho_f[5]), " % (", envejecidos - e0, " veces por viejo)")
         si sin_envejecer entonces escribir(" [prueba=sinenvejecer]") fin
         escribir("\n")
-        si hecho_f[5] = 0 entonces mal("el hilo NORMAL se queda sin procesador detrás de uno INTERACTIVO que no para (sin envejecimiento)") fin
+        si hecho_f[5] = 0 entonces mal("el hilo normal se queda sin procesador detrás de uno interactivo que no para (sin envejecimiento)") fin
     fin
 
     ; ---- la TLB de los demás ----

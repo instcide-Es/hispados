@@ -772,6 +772,12 @@ if [[ " $PARTES " == *" qemu "* ]]; then
       ok "[QEMU] los límites de un servicio (limite_memoria=64, limite_archivos=40, limite_procesos=5, usuario de usuarios.txt): un mmap de más de 64 MB, ENOMEM; 40 descriptores (y subirse el máximo, EPERM); 5 procesos de su uid (4 hijos y EAGAIN)"
     else ko "[QEMU] los límites: $ls_"; fi
   else ko "[QEMU] los límites: no acaba: $(serie "$Q/serie.txt" | grep -a 'limites' | tail -4 | paste -sd '|')"; fi
+  # [h64-prioridad-foco] «eco» escribe una línea cada 2 s: se espera a la
+  # segunda antes de pedir las dos últimas. Salía bien solo cuando el primer
+  # SYN de la prueba llegaba antes de que eth0 tuviera su IP y se perdía
+  # (slirp lo repite a los 6 s: «eco 3»); si llega con el DHCP ya hecho, se
+  # está aquí en 1 s y el registro, que está bien, solo tiene «eco 0»
+  esperas "^\[eco\] eco 1 hola-ñ" 30
   r=$(sh_ SERVICIO registro eco 2)
   if [ "$(grep -cE '^20[0-9]{2}-[0-9]{2}-[0-9]{2} [0-9:]{8} eco [0-9]+ hola-ñ$' <<< "$r")" = 2 ]; then
     ok "[QEMU] el registro, en la casa, con la fecha y la hora: «$(tail -1 <<< "$r")»"

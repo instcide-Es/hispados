@@ -585,6 +585,13 @@ if e3_bien $S 4 && hay $S "^  con INIT-SIPI-SIPI y el trampolín en 0x[0-9A-F]* 
 else ko "etapa 3 con 4 procesadores (q35) no dice lo que debe: $(e3_dice $S)"; fi
 e4_ok $S 4 "por multiboot con 4 procesadores (q35)"
 e7_ok $S 4 "por multiboot con 4 procesadores (q35)"
+# [h64-prioridad-foco] las dos líneas de la prueba del foco no dicen «MAL»,
+# tampoco dentro de otra palabra: las pruebas que miran un arranque «sin
+# MAL» (la de ext4) lo buscan sin más, y «sin el foco (NORMAL)» las hacía fallar
+if hay $S "^Foco: en el procesador [0-9]*, 4 hilos" && hay $S "^  y uno interactivo que no para con uno normal, 700 ms: el normal ha hecho el [0-9]* %" \
+   && ! serie $S | grep -A1 "^Foco: " | grep -q "MAL"; then
+  ok "[h64-prioridad-foco] la prueba del foco al arrancar (4 procesadores, q35): «$(serie $S | grep '^Foco: ' | grep -o 'sin el foco.*' | cut -c1-150)»; sus líneas, sin «MAL» dentro de ninguna palabra"
+else ko "[h64-prioridad-foco] la prueba del foco al arrancar (4 procesadores, q35): $(serie $S | grep -A1 '^Foco: ' | cut -c1-220 | paste -sd '|')"; fi
 # [etapa 10 f] el reloj del núcleo con el TSC (el de QEMU sin KVM: lo saca del
 # reloj del anfitrión, el mismo para todos; probado entre los 4: no va hacia
 # atrás de uno a otro) y el vDSO con él (MRELOJ y MRELOJD, sin llamar al sistema)
