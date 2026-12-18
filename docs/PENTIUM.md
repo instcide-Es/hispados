@@ -16794,7 +16794,7 @@ da a ella los botones); `maquina` (las partes 16 y 17, el CD «como
 VirtualBox») hace lo mismo con la medida de la pantalla que dice el puerto
 serie.
 
-## 14 septenquadragies. El arranque seguro: el driver que tumba el arranque se desactiva solo (rama pentium-arranque-seguro, «(ARRANQUE-SEGURO)», 17/12/2026)
+## 14 quinquagies. El arranque seguro: el driver que tumba el arranque se desactiva solo (rama pentium-arranque-seguro, «(ARRANQUE-SEGURO)», 17/12/2026)
 
 Idea de LiberNT 660491d4 (sin código: solo la idea de su mensaje; LiberNT es
 GPL-3). Escrito desde cero en `nucleo32/arrseguro.cas`.
@@ -16870,7 +16870,7 @@ OK` a los 10 s y el aviso); `udisposi.cas` (/ARRANQUE, /REACTIVAR, el
 informe); `uinstala.cas` y `usb.sh` (la entrada «a prueba de fallos»);
 `permisos.cas` (ARRANQUE.EST y ARRANQUE.NUE, solo el núcleo).
 
-**Las pruebas:** la parte 85, `SOLO=arrseguro` (`pruebas_arrseguro.sh`).
+**Las pruebas:** la parte 87, `SOLO=arrseguro` (`pruebas_arrseguro.sh`).
 
 ## 15. Las pruebas
 

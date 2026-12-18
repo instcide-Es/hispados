@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
-# pruebas_arrseguro.sh - la parte 85 (SOLO=arrseguro) de pruebas.sh, que lee
+# pruebas_arrseguro.sh - la parte 87 (SOLO=arrseguro) de pruebas.sh, que lee
 # este archivo («.»): (ARRANQUE-SEGURO) el driver que tumba el arranque se
 # desactiva solo (nucleo32/arrseguro.cas; idea de LiberNT 660491d4, sin
 # código). Con los ayudantes de pruebas.sh (ok, ko, mira, saca) y sus

@@ -555,7 +555,7 @@
 #      estropeados en un sitio por fsprueba/hostil.py: error en vez de «bien», nada fuera
 #      del volumen, los demás archivos igual, nada colgado; con HOSTIL_ANTES=rel-0829, los
 #      sanos dan lo mismo, octeto a octeto, que con el código de antes.
-#  85. (ARRANQUE-SEGURO, SOLO=arrseguro) El driver que tumba el arranque se desactiva
+#  87. (ARRANQUE-SEGURO, SOLO=arrseguro) El driver que tumba el arranque se desactiva
 #      solo (pruebas_arrseguro.sh; nucleo32/arrseguro.cas): con «pruebacuelga=RED.BIN»
 #      cuelga, un arranque bueno pone la cuenta a cero, dos seguidos y el tercero lo
 #      salta, llega al escritorio y avisa («Volver a activarlo»); DISPOSIT /ARRANQUE y
@@ -637,7 +637,7 @@
 #   SOLO=ntfsescritura ./pruebas.sh  la primera y la 69 (NTFS-ESCRITURA: NTFS de leer y escribir; pruebas_ntfsescritura.sh)
 #   SOLO=vfat ./pruebas.sh        la primera y la 72 (VFAT: los nombres largos al crear, renombrar y borrar en la FAT; pruebas_vfat.sh)
 #   SOLO=hostil ./pruebas.sh      la primera y la 84 (0.8.30: los discos dañados, DD-1 a DD-11; pruebas_hostil.sh)
-#   SOLO=arrseguro ./pruebas.sh   la primera y la 85 (ARRANQUE-SEGURO: el driver que tumba el arranque se desactiva solo; pruebas_arrseguro.sh)
+#   SOLO=arrseguro ./pruebas.sh   la primera y la 87 (ARRANQUE-SEGURO: el driver que tumba el arranque se desactiva solo; pruebas_arrseguro.sh)
 #   SOLO=tab ./pruebas.sh         la primera y la 74 (TAB: el tabulador y los nombres largos en las órdenes; pruebas_tab.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
 #   SOLO=redusb ./pruebas.sh      la primera y la 59 (RTL8153: la red por USB de cable, CDC-ECM; pruebas_redusb.sh)
@@ -781,7 +781,7 @@ PY
 . $AQUI/pruebas_iconosexe.sh       # (ICONOS-EXE) la parte 80, como parte_iconosexe
 . $AQUI/pruebas_sello.sh           # (0.8.29) la parte 83, como parte_sello
 . $AQUI/pruebas_hostil.sh          # (0.8.30) la parte 84, como parte_hostil
-. $AQUI/pruebas_arrseguro.sh       # (ARRANQUE-SEGURO) la parte 85, como parte_arrseguro
+. $AQUI/pruebas_arrseguro.sh       # (ARRANQUE-SEGURO) la parte 87, como parte_arrseguro
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
 . $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
 . $AQUI/pruebas_compat.sh          # (COMPAT) la parte 49, como parte_compat
@@ -8099,7 +8099,7 @@ if parte08 unica; then parte_unica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los
 if parte08 sello; then parte_sello; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el sello por quién lanza)"; fi
 # ------------------------- 84. (0.8.30) los discos dañados (pruebas_hostil.sh)
 if parte08 hostil; then parte_hostil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los discos dañados)"; fi
-# ------------------------- 85. (ARRANQUE-SEGURO) el driver que tumba el arranque se desactiva solo (pruebas_arrseguro.sh)
+# ------------------------- 87. (ARRANQUE-SEGURO) el driver que tumba el arranque se desactiva solo (pruebas_arrseguro.sh)
 if parte08 arrseguro; then parte_arrseguro; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el arranque seguro)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }
 
