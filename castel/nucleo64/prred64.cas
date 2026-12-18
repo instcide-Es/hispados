@@ -11,7 +11,7 @@
 ; =============================================================================
 módulo PrRed64
 
-    importar Cifras64, Pant64, Es64, Monton64, Reloj64, Hilos64, Unidad64, Procesos, Chacha64, Hora64, Objet64, Redcom64, Ip64, Tcp64, Red64
+    importar Cifras64, Pant64, Es64, Monton64, Reloj64, Hilos64, Unidad64, Procesos, Chacha64, Hora64, Objet64, Redcom64, Ip64, Tcp64, Red64, Tty64
 
     público variable fallos9: nat32
 
@@ -135,6 +135,7 @@ módulo PrRed64
             fin
         fin
         escribe_red()
+        prueba_línea_ya()       ; [h64-tty-cerrojo] «prueba=lineatomada» y «prueba=lineabaja» (Tty64)
         de_archivo(k)
         ; (que no quede nada: los que están acabando, hasta 8 s)
         t0 := ahora_ns()

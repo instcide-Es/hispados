@@ -1124,6 +1124,8 @@ módulo Hispa64
         apaga_equipo()
     fin
 
+    variable línea_dicha: bool                  ; [h64-tty-cerrojo] la línea «Consola: ...» de al_apagar, ya escrita
+
     ; [etapa 5] antes de apagar: lo que quede sin escribir, al disco (sync)
     función al_apagar(cerrar: bool)
         variable n: nat64
@@ -1132,8 +1134,9 @@ módulo Hispa64
         pant_al_día()                       ; [etapa 8] lo que quede por dibujar
         ; [h64-tty-cerrojo] si algo de un programa ha salido sin esperar más a
         ; una línea del núcleo (puede haberse mezclado con ella), se dice
-        si línea_sin > 0 entonces
-            escribir("Consola: ", línea_sin, " veces lo de un programa ha salido sin esperar más (100 ms) a una línea del núcleo (de ", línea_esperas, " esperas)\n")
+        si (línea_sin > 0 o prueba_línea <> 0) y no línea_dicha entonces
+            línea_dicha := cierto            ; (al_apagar pasa dos veces)
+            escribir("Consola: ", línea_sin, " veces lo de un programa ha salido sin esperar más (100 ms) a una línea del núcleo (de ", línea_esperas, " esperas; ", línea_dormidas, " veces ha dormido 1 ms para dejar paso; ", línea_saltos, " veces con la línea dada por muerta, 2 ms)\n")
         fin
         si cb_n = 0 entonces devolver fin
         n := cb_sucios
@@ -2495,6 +2498,10 @@ módulo Hispa64
             si arranca_wddm(dirección(wddm_modo[0])) entonces apaga_tras_wddm() fin
         fin
         ; [etapa 9] la red
+        ; [h64-tty-cerrojo] las pruebas de la línea de la consola (Tty64): se
+        ; ponen en marcha antes de las órdenes de RED.PRB (Prred64)
+        si tiene("prueba=lineatomada") entonces prueba_línea := 1 fin
+        si tiene("prueba=lineabaja") entonces prueba_línea := 2 fin
         si no tiene("sinpruebas") y no tiene("sinred") y tic_va entonces pruebas_red() fin
         ; [etapa 11 a] suspender (S3): si el equipo sabe; «sins3», no
         si no tiene("sins3") y tic_va entonces

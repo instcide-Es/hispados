@@ -15878,3 +15878,41 @@ agotado nunca).
 lo de un programa puede empezar a mitad de una línea del núcleo («  el
 azar: ChaCha20GRABAD: empieza: ...»). Las pruebas buscan las líneas de los
 programas sin anclarlas al principio por eso.
+
+**Dos menores de la revisión de Claude 1** (encima de d59d40e1):
+
+1. *El que tiene la línea es de menos prioridad.* `cede` solo deja paso a
+   los hilos de la misma prioridad o más. Si la línea la tiene un hilo del
+   núcleo de menos prioridad al que el programa le ha quitado el procesador
+   a mitad de un `escribir`, ceder no le deja correr: el programa daba
+   vueltas 100 ms y escribía sin la línea. Ahora, tras 8 tandas
+   (`LÍNEA_CEDES`), si en la cola de este procesador sigue habiendo alguien
+   (el que `cede` no ha querido: es de menos prioridad), duerme 1 ms y el
+   otro corre. Con la cola vacía (la línea la tiene otro procesador) no se
+   duerme: mientras duerme no la intenta, y el núcleo la suelta y la vuelve
+   a tomar en nada (lo medido arriba es así, sin dormir).
+2. *La línea que no se suelta nunca* (un procesador parado con ella): cada
+   escritura esperaba 100 ms, la consola a 10 por segundo. Al agotar los
+   100 ms se apunta quién la tenía (`línea_muerta`); mientras `C_linea`
+   siga con ese valor, las siguientes esperan solo 2 ms
+   (`LÍNEA_ESPERA_MUERTA_NS`, sin dormir); en cuanto cambia, o se toma, se
+   vuelve a los 100. Son 2 ms y no una sola tanda porque el dueño de la
+   línea es la pila del que escribe: un hilo vivo que escribe otra línea
+   desde la misma función vuelve a poner el mismo valor, y con una tanda
+   de 23 µs se le daría por muerto sin estarlo.
+
+Dos palabras de prueba (Prred64 las pone en marcha antes de las órdenes de
+RED.PRB; con ellas, al apagar se escribe siempre la línea «Consola: ...»,
+ahora con las veces que ha dormido y las de la línea dada por muerta):
+`prueba=lineabaja` (un hilo de prioridad FONDO toma la línea 20 ms de reloj
+cada vez) y `prueba=lineatomada` (la línea, tomada para siempre).
+`pruebas_grabar64.sh` hace una vuelta con cada una. Medido en el E14 con 5
+«GRABAR INFO» (antes = d59d40e1 con las mismas palabras):
+
+| Prueba | Antes | Ahora |
+|---|---|---|
+| `lineabaja`, KVM, 1 procesador | 2 veces sin la línea; «GRABAR INFO» hasta 1746 ms | 0 veces (6 dormidas de 1 ms); 180 a 480 ms |
+| `lineabaja`, TCG, 1 procesador | — | 0 veces (3 dormidas) |
+| `lineabaja`, KVM, 2 procesadores | — | 0 veces (26 esperas, ninguna dormida) |
+| `lineatomada`, KVM, 4 procesadores | cada escritura, 100 ms: «GRABAR INFO», de 1918 a 2172 ms | 1 vez los 100 ms y 84 de 2 ms: de 247 a 341 ms |
+| `lineatomada`, TCG, 1 procesador | — | 1 vez los 100 ms y 85 de 2 ms |

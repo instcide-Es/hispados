@@ -71,13 +71,13 @@ GRABAR METER
 GRABAR INFO
 MGRABAR /
 PRB
-# una vuelta: NOMBRE CPUS «LO DEL LECTOR» (el disco)
+# una vuelta: NOMBRE CPUS «LO DEL LECTOR» (el disco) [PALABRAS de más para el núcleo]
 vuelta() {
   local n=$1 cpus=$2 cd=$3 q
   # shellcheck disable=SC2086
   (cd "$Q" && exec setsid timeout 600 qemu-system-x86_64 $KV -kernel "$NUC" \
     -initrd "$SIM,$Q/RED.PRB,$Q/prog/GRABAD,$Q/prog/GRABAR,$Q/prog/MGRABAR,$Q/isos/joliet.iso,$Q/isos/iso9660.iso,$Q/isos/udf.iso" \
-    -append "apagar sinmusl grabar" -display none -serial file:"$Q/$n.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp $cpus -rtc base=utc -nic none \
+    -append "apagar sinmusl grabar${4:+ $4}" -display none -serial file:"$Q/$n.txt" -monitor none $DBG -no-reboot -m 1024 -machine q35 -smp $cpus -rtc base=utc -nic none \
     $cd) > "$Q/$n.qemu.txt" 2>&1 &
   q=$!; GRUPOS="$GRUPOS $q"
   wait "$q"; COD=$?
@@ -119,6 +119,27 @@ mira sindisco "sin disco: GRABAR lo dice" "El disco: no hay disco."
 vuelta sinlector 2 "-nodefaults"   # (sin -nodefaults, el q35 trae su lector)
 if grep -q "Grabadora: se arranca el servicio" "$Q/sinlector.serie.txt"; then ko "(QEMU, sinlector) sin lector se arranca GRABAD"; else ok "(QEMU, sinlector) sin lector no se arranca GRABAD"; fi
 mira sinlector "sin lector: GRABAR dice que no hay servicio" "GRABAR: MAL: sin servicio"
+# [h64-tty-cerrojo] (docs/64/HISPA-64.md, sección 86) lo que escribe un
+# programa y la línea del núcleo (tty_escribe), con el disco de la primera vuelta:
+CDJ="-drive file=$Q/isos/joliet.iso,media=cdrom,if=none,id=cd0,readonly=on -device ide-cd,drive=cd0,bus=ide.2"
+consola_dice() { grep -m1 "^Consola: [0-9]* veces lo de un programa" "$Q/$1.serie.txt"; }
+cifra() { consola_dice "$1" | grep -o "$2" | grep -o "[0-9]*" | head -1; }
+#  - «prueba=lineabaja», 1 procesador: un hilo del núcleo de prioridad baja
+#    toma la línea 20 ms cada vez; el programa que escribe le quita el
+#    procesador a mitad. Ceder no le deja correr (es de menos prioridad):
+#    se duerme 1 ms, el otro la suelta, y nada sale sin la línea
+vuelta lbaja 1 "$CDJ" "prueba=lineabaja"
+s=$(cifra lbaja "^Consola: [0-9]* veces"); d=$(cifra lbaja "; [0-9]* veces ha dormido")
+if [ "$COD" = 85 ] && [ "${s:-x}" = 0 ] && [ "$(grep -c "Graba: nada\." "$Q/lbaja.serie.txt")" = 3 ]; then
+  ok "(QEMU, 1 procesador, prueba=lineabaja) con la línea del núcleo en manos de un hilo de prioridad baja sin procesador, lo de los programas la espera (duerme 1 ms para dejarle paso: $d veces) y nada sale sin ella"
+else ko "(QEMU, prueba=lineabaja) código $COD: $(consola_dice lbaja | cut -c1-250)"; fi
+#  - «prueba=lineatomada», 4 procesadores: la línea queda tomada para
+#    siempre; la primera escritura la espera 100 ms, y las demás, 2 ms
+vuelta ltomada 4 "$CDJ" "prueba=lineatomada"
+s=$(cifra ltomada "^Consola: [0-9]* veces"); m=$(cifra ltomada "; [0-9]* veces con la línea dada por muerta")
+if [ "$COD" = 85 ] && [ "${s:-0}" -ge 1 ] && [ "${s:-9}" -le 3 ] && [ "${m:-0}" -ge 20 ]; then
+  ok "(QEMU, 4 procesadores, prueba=lineatomada) con la línea del núcleo tomada para siempre, solo se esperan los 100 ms $s veces; las otras $m escrituras, 2 ms cada una, y el arranque acaba en orden (código 85)"
+else ko "(QEMU, prueba=lineatomada) código $COD: $(consola_dice ltomada | cut -c1-250)"; fi
 para_grupos
 echo "== GRABAR: $BIEN bien, $MAL mal =="
 [ "$MAL" = 0 ]

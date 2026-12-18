@@ -29,7 +29,7 @@
 ; =============================================================================
 módulo Tty64
 
-    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Apic64, Hilos64, Pant64, Procesos, Sondeo64
+    importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Apic64, Hilos64, Pant64, Procesos, Sondeo64, PorCpu64
 
     ; [h64-tty-cerrojo] lo más que espera tty_escribe el cerrojo de la línea
     ; del núcleo (100 ms: una línea larga por el puerto serie con KVM son
@@ -38,6 +38,12 @@ módulo Tty64
     ; E5-2680 v4 y 80 µs en un i7-1355U; las 200.000 de antes, 2,3 y 8 ms)
     constante LÍNEA_ESPERA_NS = 100000000
     constante LÍNEA_TANDA = 2000
+    ; (revisión de Claude 1) las tandas que solo se cede antes de empezar a
+    ; dormir 1 ms si en este procesador hay alguien esperando turno; y lo que
+    ; se espera una línea que ya se ha dado por muerta (2 ms, sin dormir)
+    constante LÍNEA_CEDES = 8
+    constante LÍNEA_ESPERA_MUERTA_NS = 2000000
+    constante MARCA_BAJA = 2                    ; el dueño de la línea en «prueba=lineabaja»
     constante LARGO_LISTO = 4096                ; lo que ya se puede leer
     constante LARGO_LÍNEA = 1024                ; la línea que se edita
     constante N_HISTORIA = 16
@@ -80,6 +86,14 @@ módulo Tty64
     ; núcleo a la primera tanda, y las que ha seguido sin ella (pasados los
     ; 100 ms): las dos, con el cerrojo de la consola
     público variable línea_esperas, línea_sin: nat64
+    ; (revisión de Claude 1) las veces que ha dormido 1 ms para dejar el
+    ; procesador a uno de menos prioridad, y las que no ha esperado más que
+    ; 2 ms porque la línea ya estaba dada por muerta; línea_muerta: el dueño
+    ; que tenía C_linea la última vez que se agotaron los 100 ms (0: ninguno)
+    público variable línea_dormidas, línea_saltos: nat64
+    variable línea_muerta: nat64
+    ; «prueba=lineatomada» (1) y «prueba=lineabaja» (2): lo pone Hispa64
+    público variable prueba_línea: nat32
     público variable líneas_dadas: nat64
     ; lo que se escribe: la secuencia de escape a medias y los colores
     variable s_esc: nat32
@@ -413,30 +427,120 @@ módulo Tty64
     ; sigue sin él, como antes. Y si se entra con las interrupciones ya
     ; quitadas (no se pueden poner aquí, ni ceder), lo de la 0.13.2: 200.000
     ; vueltas y ya.
+    ; (revisión de Claude 1, dos menores)
+    ; 1. cede solo deja paso a los de su prioridad o más: si la línea la tiene
+    ;    un hilo de MENOS prioridad al que este procesador le ha quitado el
+    ;    turno a mitad de un escribir, ceder no le sirve y se gastaban los
+    ;    100 ms dando vueltas. Tras LÍNEA_CEDES tandas, si en la cola de este
+    ;    procesador sigue habiendo alguien (cede no lo ha cogido: es de menos
+    ;    prioridad), se duerme 1 ms: el otro corre y suelta la línea. Con la
+    ;    cola vacía (otro procesador tiene la línea) no se duerme: dormido no
+    ;    se intenta, y la línea se suelta y se vuelve a tomar en nada.
+    ; 2. si la línea no se suelta nunca (un procesador parado con ella), cada
+    ;    escritura esperaba 100 ms: la consola, a 10 por segundo. Al agotar
+    ;    los 100 ms se apunta quién la tenía (línea_muerta); mientras C_linea
+    ;    siga igual, las siguientes esperan solo 2 ms (sin dormir), y en
+    ;    cuanto cambie o se tome, otra vez los 100. (2 ms y no una tanda: el
+    ;    dueño es la pila del que escribe, y un hilo vivo que escribe otra
+    ;    línea desde la misma función vuelve a poner el mismo valor.)
     público función tty_escribe(t: puntero a byte, n: nat32)
-        variable b, l, dueño, límite: nat64
+        variable b, l, dueño, límite, v, tandas: nat64
+        variable corta, dormido: bool
+        variable c: puntero a Cpu
         dueño := nat64(dirección(l))
         límite := 0
+        tandas := 0
+        corta := falso
+        dormido := falso
         mientras cierto hacer
             b := toma_atento(dirección(cerrojo_consola))
+            si dormido entonces
+                línea_dormidas := línea_dormidas + 1
+                dormido := falso
+            fin
             si b yb 0x200 = 0 entonces
                 l := toma_línea(dueño, 200000)
                 romper
             fin
             l := toma_línea(dueño, LÍNEA_TANDA)
-            si l <> 0 entonces romper fin
-            si límite <> 0 y ahora_ns() >= límite entonces
-                línea_sin := línea_sin + 1
+            si l <> 0 entonces
+                línea_muerta := 0
                 romper
             fin
-            si límite = 0 entonces línea_esperas := línea_esperas + 1 fin
+            v := lee_línea()
+            si límite = 0 entonces
+                línea_esperas := línea_esperas + 1
+                si línea_muerta <> 0 y v = línea_muerta entonces
+                    corta := cierto
+                    línea_saltos := línea_saltos + 1
+                sino
+                    línea_muerta := 0
+                fin
+            sino si ahora_ns() >= límite entonces
+                si no corta entonces
+                    línea_sin := línea_sin + 1
+                    línea_muerta := v
+                fin
+                romper
+            fin
             suelta(dirección(cerrojo_consola), b)
-            si límite = 0 entonces límite := ahora_ns() + LÍNEA_ESPERA_NS fin
+            si límite = 0 entonces
+                si corta entonces límite := ahora_ns() + LÍNEA_ESPERA_MUERTA_NS sino límite := ahora_ns() + LÍNEA_ESPERA_NS fin
+            fin
+            tandas := tandas + 1
             cede()
+            si no corta y tandas >= LÍNEA_CEDES entonces
+                c := yo()
+                si cola_de(c.número) > 0 entonces
+                    duerme_ms(1)
+                    dormido := cierto
+                fin
+            fin
         fin
         a_consola(t, n)
         si l <> 0 entonces suelta_línea(dueño) fin
         suelta(dirección(cerrojo_consola), b)
+    fin
+
+    función lee_línea(): nat64
+        variable r: nat64
+        ensamblador
+            mov rdx, C_linea
+            mov rax, [rdx]
+            mov {r}, rax
+        fin
+        devolver r
+    fin
+
+    ; ---- las pruebas de la línea («prueba=lineatomada» y «prueba=lineabaja»;
+    ; pruebas_grabar64.sh). Prred64 lo llama antes de las órdenes de RED.PRB ----
+    ; un hilo de prioridad FONDO que toma la línea y la tiene 20 ms de reloj
+    ; (si le quitan el procesador a mitad, la sigue teniendo), una y otra vez
+    función hilo_línea_baja(a: nat64)
+        variable t0: nat64
+        mientras cierto hacer
+            si toma_línea(MARCA_BAJA, 2000000) <> 0 entonces
+                t0 := ahora_ns()
+                mientras ahora_ns() - t0 < 20000000 hacer pausa() fin
+                suelta_línea(MARCA_BAJA)
+            fin
+            duerme_ms(3)
+        fin
+    fin
+
+    público función prueba_línea_ya()
+        variable h: puntero a Hilo
+        si prueba_línea = 1 entonces
+            ; la línea, tomada para siempre por nadie
+            escribir("Consola: prueba=lineatomada: la línea del núcleo queda tomada para siempre\n")
+            ensamblador
+                mov rdx, C_linea
+                mov qword [rdx], 1
+            fin
+        sino si prueba_línea = 2 entonces
+            escribir("Consola: prueba=lineabaja: un hilo de prioridad baja toma la línea 20 ms cada vez\n")
+            h := crea(nat64(dirección(hilo_línea_baja)), 0, "línea baja", FONDO, CUALQUIERA)
+        fin
     fin
 
     ; ---- termios ----
