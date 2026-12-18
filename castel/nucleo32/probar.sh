@@ -111,6 +111,11 @@ INSTANTANEA=on; [ -n "${ESCRIBE:-}" ] && INSTANTANEA=off
 # (COMPONER-FIRMA) con COMPRUEBA=archivo, el núcleo arranca con «comprueba»
 # (el escritorio compara la pantalla con todo compuesto otra vez cada vez que
 # compone) y lo que dice de eso se añade a ese archivo, con el núcleo y la línea
+# OJO: con COMPRUEBA todo va mucho más lento (sobre todo en QEMU sin KVM), así
+# que las pruebas de tiempos pueden fallar sin culpa del cambio: una pulsación
+# corta de Control («:tecla ctrl» de punteros, sesión s6) o el refresco de
+# multimedia. Para eso valen las corridas SIN COMPRUEBA; con él solo cuenta que
+# no salga ningún «MAL» en el archivo.
 [ -n "${COMPRUEBA:-}" ] && ARRANQUE="${ARRANQUE:+$ARRANQUE }comprueba"
 [ -n "${ARRANQUE:-}" ] && INITRD+=(-append "$ARRANQUE")
 [ -n "${VGA:-}" ] && INITRD+=(-vga "$VGA")        # (VGA=none: un PC sin tarjeta gráfica que valga)
