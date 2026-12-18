@@ -24,6 +24,12 @@
 ;  Synaptics de mentira, al que llegan los octetos de RATON /INYECTA (las
 ;  pruebas, en QEMU, que no tiene touchpad). Y lo que llega por la IRQ 12
 ;  se puede grabar unos segundos (RATON /TOUCHPAD: TOUCHPAD.TXT).
+;  (RESCATE) Cada movimiento, venga de donde venga (esta interrupción, el
+;  ratón o la tableta USB, el táctil I2C), acaba en movido(), que ya deja
+;  la flecha donde va (con la velocidad del Panel): ahí se llama a
+;  «al_mover» (Ventanas.puntero_rescate), que la pinta ya si el escritorio
+;  lleva un rato sin dar la vuelta. Como la cuenta de dónde está la hace la
+;  interrupción, al volver el escritorio lee el mismo sitio: no salta.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Raton
@@ -57,6 +63,7 @@ módulo Raton
     público variable movido_x, movido_y: ent32  ; (JUEGOS) lo que se ha movido de verdad (sin topar con el borde), desde siempre
     público variable paquetes: nat32            ; los movimientos que han llegado
     público variable hora_movido: nat32         ; (MULTIMEDIA) cuándo llegó el último movimiento (µs, los 32 bits bajos)
+    público variable al_mover: nat32            ; (RESCATE) la función (sin argumentos) a la que se llama tras cada movimiento, con las interrupciones tapadas (0: ninguna)
     variable ancho, alto: ent32                 ; hasta dónde llega
     variable trozo: arreglo [4] de byte
     variable cuántos: nat32
@@ -567,6 +574,13 @@ módulo Raton
                 cola[cola_ent mod COLA].hora := hora_movido      ; (MULTIMEDIA)
                 cola[cola_ent mod COLA].toque := toque_arrastre  ; (TABLETA)
                 cola_ent := cola_ent + 1
+            fin
+        fin
+        ; (RESCATE) la flecha, ya en la pantalla si el escritorio está ocupado
+        si al_mover <> 0 entonces
+            ensamblador
+                mov eax, {al_mover}
+                call eax
             fin
         fin
     fin

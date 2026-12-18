@@ -108,6 +108,15 @@ INSTANTANEA=on; [ -n "${ESCRIBE:-}" ] && INSTANTANEA=off
 # con un disco (una imagen), se deja escribir en él; con SOLO_LECTURA=1, no
 # (como en un PC de verdad, donde hay que pedirlo: «escritura»)
 [ -n "${DISCO:-}${SATA:-}${SD:-}" ] && [ -z "${SOLO_LECTURA:-}" ] && ARRANQUE="${ARRANQUE:+$ARRANQUE }escritura"
+# (COMPONER-FIRMA) con COMPRUEBA=archivo, el núcleo arranca con «comprueba»
+# (el escritorio compara la pantalla con todo compuesto otra vez cada vez que
+# compone) y lo que dice de eso se añade a ese archivo, con el núcleo y la línea
+# OJO: con COMPRUEBA todo va mucho más lento (sobre todo en QEMU sin KVM), así
+# que las pruebas de tiempos pueden fallar sin culpa del cambio: una pulsación
+# corta de Control («:tecla ctrl» de punteros, sesión s6) o el refresco de
+# multimedia. Para eso valen las corridas SIN COMPRUEBA; con él solo cuenta que
+# no salga ningún «MAL» en el archivo.
+[ -n "${COMPRUEBA:-}" ] && ARRANQUE="${ARRANQUE:+$ARRANQUE }comprueba"
 [ -n "${ARRANQUE:-}" ] && INITRD+=(-append "$ARRANQUE")
 [ -n "${VGA:-}" ] && INITRD+=(-vga "$VGA")        # (VGA=none: un PC sin tarjeta gráfica que valga)
 # con SATA=imagen, esa imagen como disco SATA de una controladora AHCI (con
@@ -207,7 +216,7 @@ fis() {
     *) echo $1 $2 ;;
   esac
 }
-dedo_l() { dedo_a $(fis $1 $2) $3; }
+dedo_l() { dedo_a $(fis $1 $2) ${3:-}; }
 dedo_a() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"abs\",\"data\":{\"axis\":\"x\",\"value\":$(($1 * 32768 / PAN_AN))}},{\"type\":\"abs\",\"data\":{\"axis\":\"y\",\"value\":$(($2 * 32768 / PAN_AL))}}]}}" "${3:-0.05}"; }
 dedo_b() { qmp "{\"execute\":\"input-send-event\",\"arguments\":{\"events\":[{\"type\":\"btn\",\"data\":{\"down\":$1,\"button\":\"${3:-left}\"}}]}}" "${2:-0.05}"; }
 toca() { dedo_l $1 $2 0.1; dedo_b true 0.12; dedo_b false 0.35; }
@@ -340,6 +349,7 @@ else
 fi
 QPID=
 tr -d '\r' < $T/sal | iconv -f CP437 -t UTF-8
+[ -n "${COMPRUEBA:-}" ] && tr -d '\r' < $T/sal | grep -a "^componer: comprueba: " | sed "s|^|$BIN $ARRANQUE: |" >> "$COMPRUEBA"
 for nota in "${NOTAS[@]}"; do echo "$nota"; done
 if [ "$r" = no ]; then echo "[sigue encendido]"; else echo "[código $(((r - 1) / 2))]"; fi
 [ -n "${VER:-}" ] && [ -f $T/pantalla.txt ] && { echo "[pantalla]"; cat $T/pantalla.txt; }

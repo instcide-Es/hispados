@@ -38,6 +38,15 @@
 #      quedaba parada y nada salía (paso 1); ahora se ve, se dice en el
 #      registro y se pone en marcha otra vez: el teclado USB teclea y el
 #      ratón USB mueve la flecha.
+#   6. (RESCATE) El puntero que no se para: con «rescateprueba», el
+#      escritorio se para (con el cerrojo de las ventanas tomado) 120 ms
+#      mientras le llegan 8 movimientos de 8 puntos (por donde llegan los del
+#      USB): la flecha acaba a 64 puntos, como la pintaría el gestor, sin
+#      rastro donde estaba y sin saltar al volver; luego 4 s parado mientras
+#      QEMU mueve el ratón PS/2 (la IRQ 12): la captura con el escritorio
+#      parado es igual punto a punto que la de después. Lo mismo con la
+#      tableta USB (la de VirtualBox, desde la tarea del USB); y con
+#      «sinrescate», la flecha se queda quieta (lo de antes).
 
 parte_punteros() {
 echo "== Hispa-Pentium: los punteros del ratón (formas, tamaños, colores, para zurdos, localizar, el rastro; el Panel > Ratón > Puntero) (PUNTEROS) =="
@@ -196,6 +205,52 @@ quejas $X/p.sal $X/q.sal
 G=$P/graf
 raton_usb $X
 raton_piix4 $X
+puntero_rescate $X
+}
+
+# ---- 6. (RESCATE) el puntero que no se para ----
+# puntero_rescate CARPETA (con SEMILLA.BIN)
+puntero_rescate() {
+local X=$1 MP="python3 -I $AQUI/nucleo32/mira_punteros.py" n arr qm d EX
+G=$X/c
+for n in ps2 tableta sin; do
+  arr="escritorio rescateprueba"; qm=; EX=564     # (PS/2: 464 tras la A, y 100 más de QEMU)
+  case $n in
+    tableta) qm="-device qemu-xhci,id=u -device usb-tablet,bus=u.0"; EX=500 ;;     # (la tableta dice dónde: 500)
+    sin) arr="escritorio rescateprueba sinrescate" ;;
+  esac
+  CAPTURAS=$G MODULOS= MEMORIA=128 ARRANQUE="$arr" QEMU_MAS="$qm" $AQUI/nucleo32/probar.sh $X/SEMILLA.BIN \
+    ":hasta 120 1 rescate: A: al volver" ":hasta 30 1 rescate: B: ocupado" ":raton 500 300" ":captura r${n}1" \
+    ":hasta 30 1 rescate: B: al volver" ":pausa 1" ":captura r${n}2" ":raton 700 450" ":pausa 1" ":captura r${n}0" > $X/r$n.sal 2>&1
+  tr -d '\r' < $X/r$n.sal > $X/r$n.txt
+  S=$X/r$n.txt
+  if [ $n = sin ]; then
+    mira "(RESCATE) con «sinrescate», lo de antes: el rescate no pinta nada y la flecha espera al escritorio" \
+      "^ventanas: el puntero de rescate, apagado (sinrescate)$" \
+      "^rescate: A: el escritorio, parado 120 ms con el cerrojo; 8 movimientos de 8 puntos: 0 pintados por el rescate" \
+      "^rescate: B: libre; 0 pintados por el rescate"
+    if $MP forma $G/r${n}1.ppm $G/r${n}0.ppm 564 300 10 > $X/mp.txt 2>&1; then ko "(RESCATE) sin rescate, la captura con el escritorio parado no debería tener la flecha en (564, 300)"
+    else ok "(RESCATE) y sin rescate, con el escritorio parado la flecha no está donde va el ratón (se ha quedado atrás)"; fi
+    continue
+  fi
+  mira "(RESCATE, $n) el escritorio parado 120 ms (y con el cerrojo): los 8 movimientos de 8 puntos llevan la flecha de (400, 300) a (464, 300), pintada por el rescate (sin esperar al escritorio)" \
+    "^rescate: A: el escritorio, parado 120 ms con el cerrojo; 8 movimientos de 8 puntos: [1-8] pintados por el rescate; la flecha, de (400, 300) a (464, 300): 64 puntos$"
+  mira "(RESCATE, $n) la flecha del rescate, punto a punto como la del gestor; donde estaba, lo del doble búfer: sin rastro negro" \
+    "^rescate: A: la flecha nueva, 0 puntos distintos de los del gestor; donde estaba, 0 distintos del doble búfer y 0 negros$"
+  mira "(RESCATE, $n) al volver el escritorio, su flecha en el mismo sitio (no salta) y como debe" \
+    "^rescate: A: al volver el escritorio, su flecha en (464, 300); 0 puntos distintos$"
+  d=$(grep -a "^rescate: B: libre; " $S | sed -n 's/^rescate: B: libre; \([0-9]*\) pintados por el rescate; la flecha en (\([0-9]*\), \([0-9]*\)), 0 puntos distintos; donde estaba, 0 distintos y 0 negros$/\1 \2 \3/p')
+  # shellcheck disable=SC2086
+  set -- $d
+  if [ $# = 3 ] && [ "$1" -ge 1 ] && [ $(( $2 - EX )) -ge -2 ] && [ $(( $2 - EX )) -le 2 ] && [ $(( $3 - 300 )) -ge -2 ] && [ $(( $3 - 300 )) -le 2 ] \
+     && grep -aq "^rescate: B: al volver el escritorio, su flecha en ($2, $3); 0 puntos distintos$" $S; then
+    ok "(RESCATE, $n) 4 s parado mientras QEMU mueve el ratón ($( [ $n = ps2 ] && echo 'PS/2, la IRQ 12' || echo 'la tableta USB, desde su tarea')): el rescate la ha pintado $1 veces, en ($2, $3), sin rastro; y al volver, ahí mismo"
+  else ko "(RESCATE, $n) 4 s parado: $(grep -a "^rescate: B:" $S | tr '\n' ' ')"; fi
+  mp "(RESCATE, $n) la captura con el escritorio parado tiene la flecha donde va el ratón" forma $G/r${n}1.ppm $G/r${n}0.ppm $EX 300 10
+  mp "(RESCATE, $n) y es igual punto a punto que la de después (el escritorio de vuelta): ni rastro ni salto (salvo la barra de abajo, por el reloj)" restos $G/r${n}1.ppm $G/r${n}2.ppm 0 560 800 600
+  if ! grep -aq "excepción\|\*\*\*" $S; then ok "(RESCATE, $n) ni una excepción ni una queja del núcleo"; else ko "(RESCATE, $n): $(grep -a "excepción\|\*\*\*" $S | head -2 | tr '\n' ' ')"; fi
+done
+G=$P/graf
 }
 
 # ---- 5. (USB-PIIX4) una UHCI de PIIX4 que se para ----

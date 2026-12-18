@@ -37,11 +37,35 @@
 ;
 ;  Todo lo de las ventanas va con un cerrojo: los programas dibujan a la vez
 ;  que el escritorio compone.
+;  (RESCATE) El puntero que no se para: si el escritorio lleva más de 30 ms
+;  sin dar la vuelta (pulso(): cargando un programa del USB, leyendo una
+;  carpeta, o un programa con el cerrojo tomado), la flecha la mueve quien
+;  recibe el ratón (la interrupción del PS/2, la tarea del USB o la del
+;  táctil: raton.cas llama a puntero_rescate()). Repone lo que tapaba (una
+;  copia, de hasta 64 x 64, que se guarda del doble búfer cada vez que el
+;  gestor pinta la flecha), guarda lo que va a tapar (de la pantalla, que
+;  ya no la tiene) y la pinta ahí. La llave de la pantalla (video.cas):
+;  componer la toma; el rescate solo la prueba y, si está tomada, no hace
+;  nada: nunca espera. Los clics y la rueda siguen siendo del escritorio. No
+;  se rescata con un programa a pantalla completa ni con la flecha
+;  escondida. Al volver, componer() quita la flecha del rescate y pinta la
+;  suya donde dice el ratón: el mismo sitio (no salta). «sinrescate» en la
+;  línea del cargador lo apaga (para comparar).
+;  Estudiado: SOMA_816, SOMA_837 y SOMA_852 (MIT); escrito de nuevo aquí.
+;  (COMPONER-FIRMA) Repintar solo lo necesario: lo sucio es una lista de
+;  hasta 32 rectángulos que se juntan si desperdician poco (ensuciar); antes
+;  de componer, una firma de lo que decide el dibujo dice si hay que mirar
+;  las ventanas, y cada una, comparada con cómo se compuso, dice si basta su
+;  barra (cambia la activa), una zona (cambia el orden) o toda ella (se
+;  mueve, aparece...): mira_firma; lo pintado dentro se compara con el
+;  doble búfer y se compone solo lo que ha cambiado (mira_pendiente). Y
+;  «comprueba»: la pantalla, punto a punto, frente a todo compuesto otra
+;  vez. Ideas de SOMA (MIT) y de LiberNT (solo las ideas); escrito aquí.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Ventanas
 
-    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj, Registro     ; (MULTIMEDIA) Mmreloj: la hora de cada suceso; (COMPONER-RÁPIDO) Registro
+    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj, Registro, Multiboot, Mem32, Latencia     ; (LATENCIA) la última tecla o clic y lo que tarda componer; (MULTIMEDIA) Mmreloj: la hora de cada suceso; (COMPONER-RÁPIDO) Registro; (RESCATE) Multiboot: «sinrescate»; Mem32
 
     público constante MAX_VENTANAS = 32              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús); (VENTANA-ÚNICA) 32: el tope de 16 de los programas (unica.cas) con sitio para las del escritorio
     público constante MAX_TÍTULO = 64
@@ -152,6 +176,8 @@ módulo Ventanas
         forma: nat32                            ; (PUNTEROS) la del puntero encima de lo de dentro (la llamada 177)
         n_zonas: nat32                          ; (PUNTEROS) y la de unas zonas de dentro (la última que pide, la que vale)
         zonas: arreglo [MAX_ZONAS] de Zona
+        p_hay: bool                             ; (COMPONER-FIRMA) hay algo pintado sin mirar
+        p_x0, p_y0, p_x1, p_y1: ent32           ; (COMPONER-FIRMA) su caja (en la ventana)
     fin
 
     ; ---- los colores del marco (los propios de Hispa-Pentium) ----
@@ -187,6 +213,13 @@ módulo Ventanas
     público variable composiciones: nat32       ; las veces que se ha recompuesto un trozo
     público variable ciclos_componer: nat32     ; (CONSOLAS-RÁPIDAS) lo que ha tardado el último componer_ya (ciclos del TSC: el reloj en µs va de tic en tic en algunas máquinas virtuales)
     público variable ciclos_componer_máx: nat32 ; (CONSOLAS-RÁPIDAS) el mayor desde que se preguntó (la 250/9)
+    ; (COMPONER-FIRMA) las cuentas del banco (escritorio.cas, «componercuenta»)
+    público variable vueltas_componer: nat32    ; las veces que componer ha pintado algo
+    público variable kciclos_componer: nat32    ; lo que ha tardado en todas (miles de ciclos del TSC: 1024)
+    público variable completas: nat32           ; los trozos de más del 60 % de la pantalla
+    público variable kpuntos: nat32             ; los puntos compuestos (de 1024 en 1024)
+    variable ciclos_resto, puntos_resto: nat32
+    variable por_comprobar: bool                ; (COMPONER-FIRMA) se ha compuesto algo desde la última comprobación
     público variable tapados: nat32             ; (CONSOLAS-RÁPIDAS) trozos que no han hecho falta (el tapiz o ventanas tapadas)
     público variable en_tapiz: bool             ; (MENÚ) lo último que se ha pulsado es el tapiz (Alt+F4: «Apagar el equipo»)
     ; (USUARIOS) la pantalla de entrada (entrada.cas): mientras está, va por
@@ -240,9 +273,15 @@ módulo Ventanas
     variable siguiente_id: nat32
     variable cerrojo: Cerrojo
     ; lo sucio
-    constante MAX_SUCIOS = 8
+    constante MAX_SUCIOS = 32                   ; (COMPONER-FIRMA) eran 8
+    constante MAX_VIEJOS = 8                    ; (COMPONER-FIRMA) los de antes («suciosviejos»)
+    constante DESPERDICIO = 4096                ; (COMPONER-FIRMA) los puntos de más que se pueden recomponer al juntar dos (o 1/8 de la unión)
     variable sx, sy, sa, sl: arreglo [MAX_SUCIOS] de ent32
     variable sucios: nat32
+    variable entera: bool                       ; (COMPONER-FIRMA) toda la pantalla, sucia: nada lo cambia hasta componer
+    público variable sucios_viejos: bool        ; (COMPONER-FIRMA) «suciosviejos»: la lista de antes (8, todos en uno), para comparar
+    público variable desbordes: nat32           ; (COMPONER-FIRMA) las veces que no cabía uno más en la lista
+    público variable juntados: nat32            ; (COMPONER-FIRMA) los que se han juntado con otro
     ; el ratón
     variable flecha_x, flecha_y: ent32          ; dónde está pintada la flecha
     público variable flecha_escondida: nat32    ; (JUEGOS) la tarea que la esconde mientras su ventana es la activa (0: nadie)
@@ -313,6 +352,23 @@ módulo Ventanas
     constante VIDA_ANILLOS = 100                ; un segundo
     variable loc_desde: nat32
     variable loc_activo, ctrl_antes, ctrl_solo: bool
+    ; (RESCATE) el puntero que no se para
+    público variable rescate_activo: bool = cierto  ; falso con «sinrescate» (o al apagar)
+    constante RESCATE_US = 30000                ; lo que puede tardar el escritorio en dar la vuelta antes de rescatar
+    constante BAJO_LADO = 64                    ; lo más que mide la flecha que se rescata
+    variable vuelta_us: nat32                   ; cuándo acabó pulso() su última vuelta (µs, los 32 bits bajos; 0: aún no)
+    variable bajo_m: arreglo [4096] de nat32    ; lo que tapa la flecha que se ve (BAJO_LADO x BAJO_LADO)
+    variable bajo: Lienzo
+    variable bajo_x, bajo_y, bajo_an, bajo_al: ent32    ; dónde está eso en la pantalla
+    variable bajo_ok: bool                      ; hay copia (y la flecha que se ve se puede mover)
+    variable rescatada: bool                    ; la flecha que se ve la ha pintado el rescate (no componer)
+    variable res_x, res_y: ent32                ; el punto activo de la flecha que se ve
+    variable res_im: Imagen                     ; su forma (una copia: la caché de cursores.cas puede soltar la suya)
+    variable res_datos: arreglo [8192] de byte  ; (BAJO_LADO x BAJO_LADO x 2)
+    variable res_color: nat32
+    variable res_tiene: bool                    ; res_im vale
+    público variable rescates: nat32            ; las veces que el rescate ha movido la flecha
+    público variable rescates_ocupada: nat32    ; las que no ha podido (la pantalla, tomada por componer)
 
     ; -------------------------------------------------------------------------
     ;  Lo sucio y componer
@@ -327,16 +383,148 @@ módulo Ventanas
         devolver b
     fin
 
-    ; apunta un rectángulo de la pantalla para recomponerlo
+    ; (COMPONER-FIRMA) ¿cuánto se recompone de más si se juntan el sucio i y
+    ; (x, yy)-(x2, y2)? (lo de la unión que no es de ninguno de los dos)
+    función gasto_unión(i: nat32, x: ent32, yy: ent32, x2: ent32, y2: ent32): ent32
+        variable ux, uy, ux2, uy2, ix, iy, ix2, iy2, cruce: ent32
+        ux := menor(x, sx[i])
+        uy := menor(yy, sy[i])
+        ux2 := mayor(x2, sx[i] + sa[i])
+        uy2 := mayor(y2, sy[i] + sl[i])
+        ix := mayor(x, sx[i])
+        iy := mayor(yy, sy[i])
+        ix2 := menor(x2, sx[i] + sa[i])
+        iy2 := menor(y2, sy[i] + sl[i])
+        cruce := 0
+        si ix2 > ix y iy2 > iy entonces cruce := (ix2 - ix) * (iy2 - iy) fin
+        devolver (ux2 - ux) * (uy2 - uy) - (x2 - x) * (y2 - yy) - sa[i] * sl[i] + cruce
+    fin
+
+    ; (COMPONER-FIRMA) el área de la unión del sucio i y (x, yy)-(x2, y2)
+    función área_unión(i: nat32, x: ent32, yy: ent32, x2: ent32, y2: ent32): ent32
+        devolver (mayor(x2, sx[i] + sa[i]) - menor(x, sx[i])) * (mayor(y2, sy[i] + sl[i]) - menor(yy, sy[i]))
+    fin
+
+    ; (COMPONER-FIRMA) quita el sucio i (el último pasa a su sitio)
+    función quita_sucio(i: nat32)
+        sucios := sucios - 1
+        sx[i] := sx[sucios]
+        sy[i] := sy[sucios]
+        sa[i] := sa[sucios]
+        sl[i] := sl[sucios]
+    fin
+
+    ; (COMPONER-FIRMA) nada sucio
+    función vacía_sucios()
+        sucios := 0
+        entera := falso
+    fin
+
+    ; (COMPONER-FIRMA) toda la pantalla, sucia: lo que llegue luego ya está dentro
+    función pon_entera()
+        sx[0] := 0
+        sy[0] := 0
+        sa[0] := pantalla.ancho
+        sl[0] := pantalla.alto
+        sucios := 1
+        entera := cierto
+    fin
+
+    ; apunta un rectángulo de la pantalla para recomponerlo. (COMPONER-FIRMA)
+    ; Hasta 32 (eran 8). Si ya está dentro de uno, nada; los que tapa entero,
+    ; fuera. Se junta con el que menos desperdicie (lo que se recompone de
+    ; más) si es poco: hasta 4096 puntos o 1/8 de la unión; si no, va aparte.
+    ; Con la lista llena, con el que menos crezca (antes, todos en uno). Lo
+    ; juntado vuelve a mirarse (puede tapar o tocar a otros). Toda la
+    ; pantalla («entera») se queda así hasta componer, llegue lo que llegue.
+    ; (Ideas de los arreglos 728307ec y 8f6063f0 de LiberNT, sin su código,
+    ; y de rect_add de SOMA; escrito de nuevo aquí.)
     función ensuciar(x: ent32, yy: ent32, an: ent32, al: ent32)
-        variable i: nat32
-        variable x2, y2: ent32
+        variable i, mejor: nat32
+        variable x2, y2, gasto, mejor_gasto, unión: ent32
+        variable sigue: bool
         x2 := menor(x + an, pantalla.ancho)
         y2 := menor(yy + al, pantalla.alto)
         x := mayor(x, 0)
         yy := mayor(yy, 0)
         si x2 <= x o y2 <= yy entonces devolver fin
-        ; si toca a uno que ya había, se junta con él
+        si sucios_viejos entonces
+            ensuciar_viejo(x, yy, x2, y2)
+            devolver
+        fin
+        si entera entonces devolver fin
+        sigue := cierto
+        mientras sigue hacer
+            sigue := falso
+            si x = 0 y yy = 0 y x2 = pantalla.ancho y y2 = pantalla.alto entonces
+                pon_entera()
+                devolver
+            fin
+            ; dentro de uno: ya está; los que tapa entero, sobran
+            i := 0
+            mientras i < sucios hacer
+                si x >= sx[i] y yy >= sy[i] y x2 <= sx[i] + sa[i] y y2 <= sy[i] + sl[i] entonces devolver fin
+                si x <= sx[i] y yy <= sy[i] y x2 >= sx[i] + sa[i] y y2 >= sy[i] + sl[i] entonces
+                    quita_sucio(i)
+                sino
+                    i := i + 1
+                fin
+            fin
+            ; el que menos desperdicie al juntarlos
+            mejor := MAX_SUCIOS
+            mejor_gasto := 0
+            i := 0
+            mientras i < sucios hacer
+                gasto := gasto_unión(i, x, yy, x2, y2)
+                si mejor = MAX_SUCIOS o gasto < mejor_gasto entonces
+                    mejor := i
+                    mejor_gasto := gasto
+                fin
+                i := i + 1
+            fin
+            si mejor < MAX_SUCIOS entonces
+                unión := área_unión(mejor, x, yy, x2, y2)
+                si mejor_gasto > DESPERDICIO y mejor_gasto * 8 > unión y sucios < MAX_SUCIOS entonces
+                    mejor := MAX_SUCIOS                 ; mucho: va aparte (cabe)
+                sino si mejor_gasto > DESPERDICIO y mejor_gasto * 8 > unión entonces
+                    ; la lista, llena: con el que menos crezca
+                    desbordes := desbordes + 1
+                    mejor_gasto := área_unión(0, x, yy, x2, y2) - sa[0] * sl[0]
+                    mejor := 0
+                    i := 1
+                    mientras i < sucios hacer
+                        gasto := área_unión(i, x, yy, x2, y2) - sa[i] * sl[i]
+                        si gasto < mejor_gasto entonces
+                            mejor := i
+                            mejor_gasto := gasto
+                        fin
+                        i := i + 1
+                    fin
+                fin
+            fin
+            si mejor < MAX_SUCIOS entonces
+                ; juntos, y otra vez a mirar
+                x2 := mayor(x2, sx[mejor] + sa[mejor])
+                y2 := mayor(y2, sy[mejor] + sl[mejor])
+                x := menor(x, sx[mejor])
+                yy := menor(yy, sy[mejor])
+                quita_sucio(mejor)
+                juntados := juntados + 1
+                sigue := cierto
+            fin
+        fin
+        sx[sucios] := x
+        sy[sucios] := yy
+        sa[sucios] := x2 - x
+        sl[sucios] := y2 - yy
+        sucios := sucios + 1
+    fin
+
+    ; (COMPONER-FIRMA) lo de antes (hasta la 0.8.30), para comparar
+    ; («suciosviejos» en la línea del cargador, y la prueba de los sucios): si
+    ; toca a uno, se junta con él; caben 8; si no caben, todos en uno
+    función ensuciar_viejo(x: ent32, yy: ent32, x2: ent32, y2: ent32)
+        variable i: nat32
         i := 0
         mientras i < sucios hacer
             si x <= sx[i] + sa[i] y x2 >= sx[i] y yy <= sy[i] + sl[i] y y2 >= sy[i] entonces
@@ -350,7 +538,7 @@ módulo Ventanas
             fin
             i := i + 1
         fin
-        si sucios < MAX_SUCIOS entonces
+        si sucios < MAX_VIEJOS entonces
             sx[sucios] := x
             sy[sucios] := yy
             sa[sucios] := x2 - x
@@ -358,7 +546,7 @@ módulo Ventanas
             sucios := sucios + 1
             devolver
         fin
-        ; no caben más: todos en uno
+        desbordes := desbordes + 1
         para i desde 0 hasta sucios - 1 hacer
             x2 := mayor(x2, sx[i] + sa[i])
             y2 := mayor(y2, sy[i] + sl[i])
@@ -531,7 +719,7 @@ módulo Ventanas
 
     ; las piezas que tocan ahora: el rastro, los anillos y el puntero
     función construye_piezas()
-        variable f, k, edad, alfa: nat32
+        variable f, k, edad, alfa, b: nat32
         variable i: ent32
         variable im: puntero a Imagen
         variable r, g, m: ent32
@@ -595,7 +783,17 @@ módulo Ventanas
             copias_rastro := k
         fin
         copias_antes := k
-        pieza_imagen(im, flecha_x, flecha_y, 256)
+        ; (RESCATE) con el escritorio parado (y alguien compone: un programa
+        ; con la 250), la flecha donde dice el ratón, como la pinta el rescate
+        si escritorio_parado() entonces
+            b := sin_interrupciones()
+            r := ratón_x
+            g := ratón_y
+            reponer(b)
+            pieza_imagen(im, r, g, 256)
+        sino
+            pieza_imagen(im, flecha_x, flecha_y, 256)
+        fin
         ; lo que tapan todas juntas
         bx0 := 1000000
         by0 := 1000000
@@ -639,6 +837,221 @@ módulo Ventanas
             k := k + 1
         fin
         n_viejas := n_nuevas
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (RESCATE) El puntero que no se para
+    ; -------------------------------------------------------------------------
+    ; ¿lleva el escritorio más de RESCATE_US sin dar la vuelta?
+    función escritorio_parado(): bool
+        si no rescate_activo o vuelta_us = 0 entonces devolver falso fin
+        devolver ahora_us() - vuelta_us >= RESCATE_US
+    fin
+
+    ; (con la llave) lo que tapa la flecha que acaba de pintar el gestor, del
+    ; doble búfer (como se ve: con el brillo de los ajustes rápidos), y su
+    ; forma: para que el rescate pueda moverla
+    función guarda_bajo()
+        variable k: nat32
+        variable x0, y0, x1, y1: ent32
+        bajo_ok := falso
+        si n_nuevas = 0 o no hay_baldosa entonces devolver fin
+        k := n_nuevas - 1                       ; (la flecha es la última pieza)
+        si nuevas[k].clase <> PZ_IMAGEN o nuevas[k].alfa <> 256 o nuevas[k].imagen = nulo entonces devolver fin
+        si nuevas[k].ancho > BAJO_LADO o nuevas[k].alto > BAJO_LADO entonces devolver fin
+        x0 := mayor(nuevas[k].x, 0)
+        y0 := mayor(nuevas[k].ye, 0)
+        x1 := menor(nuevas[k].x + nuevas[k].ancho, pantalla.ancho)
+        y1 := menor(nuevas[k].ye + nuevas[k].alto, pantalla.alto)
+        si x1 <= x0 o y1 <= y0 entonces devolver fin
+        pon_al_día(x0, y0, x1 - x0, y1 - y0)
+        si atenuar < 256 entonces
+            copiar_oscurecido(bajo, 0, 0, trasero, x0, y0, x1 - x0, y1 - y0, atenuar)
+        sino
+            copiar_lienzo(bajo, 0, 0, trasero, x0, y0, x1 - x0, y1 - y0)
+        fin
+        bajo_x := x0
+        bajo_y := y0
+        bajo_an := x1 - x0
+        bajo_al := y1 - y0
+        ; la forma, copiada (si ha cambiado)
+        si no res_tiene o res_im.clave <> nuevas[k].clave o res_im.an <> nuevas[k].imagen.an o res_im.al <> nuevas[k].imagen.al entonces
+            res_im.an := nuevas[k].imagen.an
+            res_im.al := nuevas[k].imagen.al
+            res_im.ox := nuevas[k].imagen.ox
+            res_im.oy := nuevas[k].imagen.oy
+            res_im.clave := nuevas[k].clave
+            res_im.usada := cierto
+            copiar_memoria(dirección(res_datos[0]), nuevas[k].imagen.datos, nat32(res_im.an * res_im.al * 2))
+            res_tiene := cierto
+        fin
+        res_color := nuevas[k].color
+        res_x := nuevas[k].px
+        res_y := nuevas[k].py
+        rescatada := falso
+        bajo_ok := cierto
+    fin
+
+    ; (con la llave) la flecha que pintó el rescate, fuera: la pantalla, como
+    ; la dejó componer (menos su flecha, que se vuelve a pintar). Cierto si
+    ; había una
+    función deshaz_rescate(): bool
+        si no rescatada entonces devolver falso fin
+        rescatada := falso
+        bajo_ok := falso
+        copiar_lienzo(pantalla, bajo_x, bajo_y, bajo, 0, 0, bajo_an, bajo_al)
+        volcar(bajo_x, bajo_y, bajo_an, bajo_al)
+        devolver cierto
+    fin
+
+    ; la flecha, ya en la pantalla, si el escritorio está ocupado. La llama
+    ; raton.cas tras cada movimiento (al_mover), con las interrupciones
+    ; tapadas: desde la interrupción del PS/2 o desde la tarea del USB o del
+    ; táctil. Nunca espera: si componer tiene la pantalla, nada (ya la
+    ; pintará él)
+    público función puntero_rescate()
+        variable x, yy, x0, y0, x1, y1: ent32
+        si no bajo_ok o no hay_pantalla entonces devolver fin
+        x := ratón_x
+        yy := ratón_y
+        si x = res_x y yy = res_y entonces devolver fin
+        si no escritorio_parado() entonces devolver fin
+        ; a pantalla completa (un juego, un emulador) o con la flecha
+        ; escondida, la flecha espera al escritorio
+        si flecha_escondida <> 0 entonces devolver fin
+        si activa >= 0 y ventanas[activa].usada y ventanas[activa].banderas yb COMPLETA <> 0 entonces devolver fin
+        si no prueba_pantalla() entonces
+            rescates_ocupada := rescates_ocupada + 1
+            devolver
+        fin
+        ; 1. lo que tapaba, en su sitio
+        copiar_lienzo(pantalla, bajo_x, bajo_y, bajo, 0, 0, bajo_an, bajo_al)
+        volcar(bajo_x, bajo_y, bajo_an, bajo_al)
+        ; 2. lo que va a tapar (de la pantalla: ya sin la flecha)
+        x0 := mayor(x - res_im.ox, 0)
+        y0 := mayor(yy - res_im.oy, 0)
+        x1 := menor(x - res_im.ox + res_im.an, pantalla.ancho)
+        y1 := menor(yy - res_im.oy + res_im.al, pantalla.alto)
+        si x1 <= x0 o y1 <= y0 entonces
+            bajo_ok := falso                    ; (no puede ser: la flecha siempre está dentro)
+            suelta_pantalla()
+            devolver
+        fin
+        copiar_lienzo(bajo, 0, 0, pantalla, x0, y0, x1 - x0, y1 - y0)
+        bajo_x := x0
+        bajo_y := y0
+        bajo_an := x1 - x0
+        bajo_al := y1 - y0
+        ; 3. la flecha encima, en la baldosa, y a la pantalla de una vez
+        copiar_lienzo(baldosa, 0, 0, bajo, 0, 0, bajo_an, bajo_al)
+        pinta_imagen(baldosa, x - x0, yy - y0, dirección(res_im), res_color, 256)
+        copiar_lienzo(pantalla, x0, y0, baldosa, 0, 0, bajo_an, bajo_al)
+        volcar(x0, y0, bajo_an, bajo_al)
+        res_x := x
+        res_y := yy
+        rescatada := cierto
+        rescates := rescates + 1
+        suelta_pantalla()
+    fin
+
+    ; ---- (RESCATE) la prueba («rescateprueba» y «rescatedemo»: escritorio.cas) ----
+    público variable prueba_x0, prueba_y0, prueba_x1, prueba_y1: ent32
+    público variable prueba_pintados, prueba_mal_nueva, prueba_mal_vieja, prueba_negros: nat32
+    variable pv_x, pv_y, pv_an, pv_al: ent32    ; lo que tapaba la flecha al empezar
+
+    ; el escritorio, parado «ms» milisegundos sin dar la vuelta y con el
+    ; cerrojo tomado (como si lo tuviera un programa); con «mueve», le llegan
+    ; 8 movimientos de 8 puntos a la derecha, uno cada ms/8, por donde llegan
+    ; los de un ratón USB (raton.cas: ratón_de_fuera). Al acabar, mira la
+    ; pantalla: la flecha nueva, como la pintaría el gestor; donde estaba, lo
+    ; del doble búfer (sin rastro). Lo deja en prueba_*.
+    público función prueba_rescate(ms: nat32, mueve: bool)
+        variable t0, k, antes, b: nat32
+        tomar(cerrojo)
+        b := sin_interrupciones()
+        prueba_x0 := ratón_x
+        prueba_y0 := ratón_y
+        reponer(b)
+        pv_x := bajo_x
+        pv_y := bajo_y
+        pv_an := bajo_an
+        pv_al := bajo_al
+        si no bajo_ok entonces pv_an := 0 fin
+        antes := rescates
+        t0 := ahora_us()
+        k := 0
+        mientras ahora_us() - t0 < ms * 1000 + 3000 hacer
+            si mueve y k < 8 y ahora_us() - t0 >= (k + 1) * ms * 125 entonces
+                ratón_de_fuera(8, 0, 0)
+                k := k + 1
+            fin
+        fin
+        prueba_pintados := rescates - antes
+        toma_pantalla()
+        prueba_x1 := res_x
+        prueba_y1 := res_y
+        prueba_mal_nueva := diferencias_flecha()
+        prueba_negros := 0
+        prueba_mal_vieja := 0
+        si pv_an > 0 y rescatada entonces prueba_mal_vieja := diferencias_zona(pv_x, pv_y, pv_an, pv_al, prueba_negros) fin
+        suelta_pantalla()
+        soltar(cerrojo)
+    fin
+
+    ; (con la llave) los puntos de la flecha que se ve (en res_x, res_y) que
+    ; no son como los pintaría el gestor: el doble búfer y la flecha encima
+    función diferencias_flecha(): nat32
+        variable x0, y0, an, al, i, j: ent32
+        variable n: nat32
+        si no bajo_ok o no hay_baldosa entonces devolver 0xFFFFFFFF fin
+        x0 := mayor(res_x - res_im.ox, 0)
+        y0 := mayor(res_y - res_im.oy, 0)
+        an := menor(res_x - res_im.ox + res_im.an, pantalla.ancho) - x0
+        al := menor(res_y - res_im.oy + res_im.al, pantalla.alto) - y0
+        si an <= 0 o al <= 0 entonces devolver 0xFFFFFFFF fin
+        pon_al_día(x0, y0, an, al)
+        copiar_lienzo(baldosa, 0, 0, trasero, x0, y0, an, al)
+        pinta_imagen(baldosa, res_x - x0, res_y - y0, dirección(res_im), res_color, 256)
+        n := 0
+        para j desde 0 hasta al - 1 hacer
+            para i desde 0 hasta an - 1 hacer
+                si (leer_punto(baldosa, i, j) xob leer_punto(pantalla, x0 + i, y0 + j)) yb 0xFFFFFF <> 0 entonces n := n + 1 fin
+            fin
+        fin
+        devolver n
+    fin
+
+    ; (con la llave) los puntos de ese rectángulo de la pantalla que no son
+    ; los del doble búfer (y, en «negros», los que son negros del todo)
+    función diferencias_zona(x0: ent32, y0: ent32, an: ent32, al: ent32, ref negros: nat32): nat32
+        variable i, j: ent32
+        variable n, p: nat32
+        n := 0
+        negros := 0
+        pon_al_día(x0, y0, an, al)
+        para j desde 0 hasta al - 1 hacer
+            para i desde 0 hasta an - 1 hacer
+                p := leer_punto(pantalla, x0 + i, y0 + j) yb 0xFFFFFF
+                si (p xob leer_punto(trasero, x0 + i, y0 + j)) yb 0xFFFFFF <> 0 entonces n := n + 1 fin
+                si p = 0 entonces negros := negros + 1 fin
+            fin
+        fin
+        devolver n
+    fin
+
+    ; tras la vuelta del escritorio: dónde está la flecha del gestor y sus
+    ; puntos distintos de lo esperado
+    público función prueba_vuelta(ref x: ent32, ref yy: ent32): nat32
+        variable n: nat32
+        tomar(cerrojo)
+        toma_pantalla()
+        x := res_x
+        yy := res_y
+        n := diferencias_flecha()
+        si rescatada entonces n := n + 100000 fin    ; (aún es la del rescate: no ha vuelto)
+        suelta_pantalla()
+        soltar(cerrojo)
+        devolver n
     fin
 
     ; pone en la pantalla el rectángulo (x, yy, an, al): lo del doble búfer
@@ -950,18 +1363,786 @@ módulo Ventanas
         pon_al_día(0, 0, trasero.ancho, trasero.alto)
     fin
 
-    ; recompone lo sucio: al doble búfer y, de ahí, a la pantalla
+    ; -------------------------------------------------------------------------
+    ;  (COMPONER-FIRMA) «Comprueba»: lo compuesto a trozos, frente a todo
+    ;  compuesto otra vez
+    ; -------------------------------------------------------------------------
+    ; Lo que se ve en la pantalla tiene que ser, punto a punto, lo que sale de
+    ; componerla entera desde cero (el tapiz y todas las ventanas, por el
+    ; camino de siempre, a un doble búfer aparte): si un trozo no se ha
+    ; apuntado como sucio, o un atajo (el directo, la firma) se ha saltado
+    ; algo, ahí sale. Las piezas de encima (la flecha) no cuentan: en la
+    ; copia se pone lo que hay en la pantalla. Y el doble búfer (puesto al
+    ; día) también tiene que ser igual. Con el cerrojo y la llave de la
+    ; pantalla: nadie pinta mientras. Estudiado: «escritorio comprueba» de
+    ; SOMA (MIT); escrito de nuevo aquí.
+    público variable comprobaciones: nat32      ; las veces que se ha comprobado
+    público variable compr_distintos: nat32     ; los puntos distintos de la pantalla en la última
+    público variable compr_trasero: nat32       ; y los del doble búfer
+    público variable compr_x0, compr_y0, compr_x1, compr_y1: ent32    ; dónde (la caja que los envuelve)
+    público variable compr_sin_memoria: nat32   ; las que no se han podido hacer
+
+    función apunta_distinto(x: ent32, yy: ent32)
+        si compr_distintos + compr_trasero = 0 entonces
+            compr_x0 := x
+            compr_y0 := yy
+            compr_x1 := x + 1
+            compr_y1 := yy + 1
+        sino
+            compr_x0 := menor(compr_x0, x)
+            compr_y0 := menor(compr_y0, yy)
+            compr_x1 := mayor(compr_x1, x + 1)
+            compr_y1 := mayor(compr_y1, yy + 1)
+        fin
+    fin
+
+    ; compone lo que quede y compara; devuelve los puntos distintos (de la
+    ; pantalla y del doble búfer)
+    público función comprueba(): nat32
+        variable m: puntero a byte
+        variable copia, guarda: Lienzo
+        variable x, yy, w, h, x0, y0, x1, y1: ent32
+        variable k, t: nat32
+        variable forzar: bool
+        tomar(cerrojo)
+        w := trasero.ancho
+        h := trasero.alto
+        m := reservar(nat32(w * h * 4))
+        si m = nulo entonces
+            compr_sin_memoria := compr_sin_memoria + 1
+            soltar(cerrojo)
+            devolver 0
+        fin
+        toma_pantalla()
+        forzar := deshaz_rescate()
+        si componer_dentro(forzar) entonces guarda_bajo() fin
+        ; todo otra vez, en la copia: el doble búfer, cambiado un momento
+        pon_lienzo(guarda, trasero.puntos, trasero.salto, trasero.ancho, trasero.alto)
+        pon_lienzo(copia, puntero(m), nat32(w), w, h)
+        pon_lienzo(trasero, copia.puntos, copia.salto, w, h)
+        t := tapados
+        al_trasero(0, 0, w, h)
+        tapados := t
+        pon_lienzo(trasero, guarda.puntos, guarda.salto, guarda.ancho, guarda.alto)
+        compr_distintos := 0
+        compr_trasero := 0
+        ; el doble búfer, al día, igual que la copia
+        pon_al_día(0, 0, w, h)
+        para yy desde 0 hasta h - 1 hacer
+            para x desde 0 hasta w - 1 hacer
+                si (trasero.puntos[yy * ent32(trasero.salto) + x] xob copia.puntos[yy * w + x]) yb 0xFFFFFF <> 0 entonces
+                    apunta_distinto(x, yy)
+                    compr_trasero := compr_trasero + 1
+                fin
+            fin
+        fin
+        ; lo de la pantalla: las piezas, como están; con el brillo de los ajustes
+        k := 0
+        mientras k < n_viejas hacer
+            x0 := mayor(viejas[k].x, 0)
+            y0 := mayor(viejas[k].ye, 0)
+            x1 := menor(viejas[k].x + viejas[k].ancho, w)
+            y1 := menor(viejas[k].ye + viejas[k].alto, h)
+            si x1 > x0 y y1 > y0 y atenuar >= 256 entonces copiar_lienzo(copia, x0, y0, pantalla, x0, y0, x1 - x0, y1 - y0) fin
+            k := k + 1
+        fin
+        si atenuar < 256 entonces
+            copiar_oscurecido(copia, 0, 0, copia, 0, 0, w, h, atenuar)
+            k := 0
+            mientras k < n_viejas hacer
+                x0 := mayor(viejas[k].x, 0)
+                y0 := mayor(viejas[k].ye, 0)
+                x1 := menor(viejas[k].x + viejas[k].ancho, w)
+                y1 := menor(viejas[k].ye + viejas[k].alto, h)
+                si x1 > x0 y y1 > y0 entonces copiar_lienzo(copia, x0, y0, pantalla, x0, y0, x1 - x0, y1 - y0) fin
+                k := k + 1
+            fin
+        fin
+        para yy desde 0 hasta menor(h, pantalla.alto) - 1 hacer
+            para x desde 0 hasta menor(w, pantalla.ancho) - 1 hacer
+                si (pantalla.puntos[yy * ent32(pantalla.salto) + x] xob copia.puntos[yy * w + x]) yb 0xFFFFFF <> 0 entonces
+                    apunta_distinto(x, yy)
+                    compr_distintos := compr_distintos + 1
+                fin
+            fin
+        fin
+        suelta_pantalla()
+        liberar(m)
+        comprobaciones := comprobaciones + 1
+        por_comprobar := falso
+        soltar(cerrojo)
+        devolver compr_distintos + compr_trasero
+    fin
+
+    ; ¿se ha compuesto algo desde la última comprobación?
+    público función hay_que_comprobar(): bool
+        devolver por_comprobar
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (COMPONER-FIRMA) La prueba de la lista de lo sucio («componerprueba»)
+    ; -------------------------------------------------------------------------
+    ; n secuencias al azar (de 1 a 48 rectángulos cada una: pequeños, grandes,
+    ; fuera de la pantalla, la pantalla entera...) con la lista de ahora y con
+    ; la de antes. Cada una tiene que cubrir todo lo pedido (se mira en una
+    ; rejilla de 8 x 8 puntos: los rectángulos van de 8 en 8) y no pasar de su
+    ; tope; la pantalla entera y luego un trozo, la pantalla entera (el caso de
+    ; LiberNT). Y lo que se compondría de más: lo de la lista menos lo pedido.
+    público variable ps_secuencias, ps_mal_cubre, ps_mal_tope, ps_mal_entera, ps_mal_dentro: nat32
+    público variable ps_pedido, ps_nueva, ps_vieja: nat32     ; (en celdas de 8 x 8)
+    público variable ps_máx_nueva, ps_máx_vieja: nat32         ; lo más largo que ha llegado a ser la lista
+    variable ps_semilla: nat32
+    variable pr_x, pr_y, pr_x2, pr_y2: arreglo [48] de ent32
+
+    función ps_azar(n: nat32): nat32
+        ps_semilla := ps_semilla xob (ps_semilla << 13)
+        ps_semilla := ps_semilla xob (ps_semilla >> 17)
+        ps_semilla := ps_semilla xob (ps_semilla << 5)
+        devolver ps_semilla mod n
+    fin
+
+    ; marca en la rejilla (de cw x ch celdas) lo que hay en la lista; devuelve
+    ; las celdas que suma (las de todos, aunque se pisen: lo que se compone)
+    función ps_marca_lista(rej: puntero a nat32, cw: ent32, g: nat32): nat32
+        variable i: nat32
+        variable cx, cy: ent32
+        variable suma: nat32
+        suma := 0
+        i := 0
+        mientras i < sucios hacer
+            si sx[i] < 0 o sy[i] < 0 o sa[i] <= 0 o sl[i] <= 0 o sx[i] + sa[i] > pantalla.ancho o sy[i] + sl[i] > pantalla.alto entonces ps_mal_dentro := ps_mal_dentro + 1 fin
+            ; (las celdas que toca, aunque sea en parte)
+            cy := sy[i] div 8
+            mientras cy < (sy[i] + sl[i] + 7) div 8 hacer
+                cx := sx[i] div 8
+                mientras cx < (sx[i] + sa[i] + 7) div 8 hacer
+                    rej[cy * cw + cx] := g
+                    cx := cx + 1
+                fin
+                cy := cy + 1
+            fin
+            suma := suma + nat32(sa[i] * sl[i]) div 64
+            i := i + 1
+        fin
+        devolver suma
+    fin
+
+    ; ¿está todo lo pedido (las k primeras) marcado con g?
+    función ps_cubre(rej: puntero a nat32, cw: ent32, k: nat32, g: nat32): bool
+        variable j: nat32
+        variable cx, cy: ent32
+        j := 0
+        mientras j < k hacer
+            cy := pr_y[j]
+            mientras cy < pr_y2[j] hacer
+                cx := pr_x[j]
+                mientras cx < pr_x2[j] hacer
+                    si rej[cy * cw + cx] <> g entonces devolver falso fin
+                    cx := cx + 1
+                fin
+                cy := cy + 1
+            fin
+            j := j + 1
+        fin
+        devolver cierto
+    fin
+
+    ; las celdas de lo pedido (sin contar dos veces lo que se pisa)
+    función ps_pedidas(rej: puntero a nat32, cw: ent32, k: nat32, g: nat32): nat32
+        variable j, n: nat32
+        variable cx, cy: ent32
+        n := 0
+        j := 0
+        mientras j < k hacer
+            cy := pr_y[j]
+            mientras cy < pr_y2[j] hacer
+                cx := pr_x[j]
+                mientras cx < pr_x2[j] hacer
+                    si rej[cy * cw + cx] <> g entonces
+                        rej[cy * cw + cx] := g
+                        n := n + 1
+                    fin
+                    cx := cx + 1
+                fin
+                cy := cy + 1
+            fin
+            j := j + 1
+        fin
+        devolver n
+    fin
+
+    ; una secuencia, con la lista de ahora (viejos falso) o con la de antes
+    función ps_una(rej: puntero a nat32, cw: ent32, ch: ent32, semilla: nat32, viejos: bool, g: nat32): nat32
+        variable k, j, c, suma: nat32
+        variable x, yy, an, al: ent32
+        variable hubo_entera: bool
+        ps_semilla := semilla
+        sucios_viejos := viejos
+        vacía_sucios()
+        k := 1 + ps_azar(48)
+        hubo_entera := falso
+        j := 0
+        mientras j < k hacer
+            c := ps_azar(100)
+            si c < 2 entonces
+                x := 0
+                yy := 0
+                an := pantalla.ancho
+                al := pantalla.alto
+                si c = 1 entonces
+                    x := -16
+                    an := pantalla.ancho + 64       ; (más grande que la pantalla)
+                fin
+            sino si c < 12 entonces
+                x := ent32(ps_azar(nat32(cw))) * 8
+                yy := ent32(ps_azar(nat32(ch))) * 8
+                an := (1 + ent32(ps_azar(nat32(cw)))) * 8
+                al := (1 + ent32(ps_azar(nat32(ch)))) * 8
+            sino
+                x := (ent32(ps_azar(nat32(cw + 8))) - 4) * 8     ; (algunos, fuera por la izquierda o la derecha)
+                yy := (ent32(ps_azar(nat32(ch + 8))) - 4) * 8
+                an := (1 + ent32(ps_azar(16))) * 8
+                al := (1 + ent32(ps_azar(12))) * 8
+            fin
+            ensuciar(x, yy, an, al)
+            ; lo pedido, recortado (en celdas)
+            pr_x[j] := mayor(x, 0) div 8
+            pr_y[j] := mayor(yy, 0) div 8
+            pr_x2[j] := menor(x + an, pantalla.ancho) div 8
+            pr_y2[j] := menor(yy + al, pantalla.alto) div 8
+            si pr_x2[j] < pr_x[j] entonces pr_x2[j] := pr_x[j] fin
+            si pr_y2[j] < pr_y[j] entonces pr_y2[j] := pr_y[j] fin
+            si x <= 0 y yy <= 0 y x + an >= pantalla.ancho y yy + al >= pantalla.alto entonces hubo_entera := cierto fin
+            si (viejos y sucios > MAX_VIEJOS) o sucios > MAX_SUCIOS entonces ps_mal_tope := ps_mal_tope + 1 fin
+            si viejos y sucios > ps_máx_vieja entonces ps_máx_vieja := sucios fin
+            si no viejos y sucios > ps_máx_nueva entonces ps_máx_nueva := sucios fin
+            j := j + 1
+        fin
+        ; (el caso de LiberNT: después de la pantalla entera, solo ella)
+        si hubo_entera y no viejos y (sucios <> 1 o sx[0] <> 0 o sy[0] <> 0 o sa[0] <> pantalla.ancho o sl[0] <> pantalla.alto) entonces ps_mal_entera := ps_mal_entera + 1 fin
+        suma := ps_marca_lista(rej, cw, g)
+        si no ps_cubre(rej, cw, k, g) entonces ps_mal_cubre := ps_mal_cubre + 1 fin
+        si no viejos entonces ps_pedido := ps_pedido + ps_pedidas(rej, cw, k, g + 1) fin
+        devolver suma
+    fin
+
+    público función prueba_sucios(n: nat32): bool
+        variable rej: puntero a nat32
+        variable cw, ch: ent32
+        variable i, g, semilla: nat32
+        variable antes: bool
+        cw := pantalla.ancho div 8
+        ch := pantalla.alto div 8
+        rej := puntero(reservar(nat32(cw * ch * 4)))
+        si rej = nulo entonces devolver falso fin
+        llenar(puntero(rej), nat32(cw * ch * 4), 0)
+        tomar(cerrojo)
+        antes := sucios_viejos
+        ps_secuencias := 0
+        ps_mal_cubre := 0
+        ps_mal_tope := 0
+        ps_mal_entera := 0
+        ps_mal_dentro := 0
+        ps_pedido := 0
+        ps_nueva := 0
+        ps_vieja := 0
+        ps_máx_nueva := 0
+        ps_máx_vieja := 0
+        semilla := 0x2545F491
+        g := 0
+        i := 0
+        mientras i < n hacer
+            semilla := semilla * 1103515245 + 12345
+            g := g + 3
+            ps_nueva := ps_nueva + ps_una(rej, cw, ch, semilla ob 1, falso, g)
+            g := g + 3
+            ps_vieja := ps_vieja + ps_una(rej, cw, ch, semilla ob 1, cierto, g)
+            ps_secuencias := ps_secuencias + 1
+            i := i + 1
+        fin
+        sucios_viejos := antes
+        pon_entera()                            ; (lo que hubiera, otra vez)
+        soltar(cerrojo)
+        liberar(puntero(rej))
+        devolver cierto
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (COMPONER-FIRMA) La firma: qué hay que recomponer, la barra (el
+    ;  marco), una zona o todo
+    ; -------------------------------------------------------------------------
+    ; Cada vuelta se saca una firma de 64 bits (dos de 32, FNV-1a con dos
+    ; semillas) de lo que decide el dibujo: cuántas ventanas y en qué orden,
+    ; cada una con su número, su sitio, su tamaño y sus banderas, y cuál es
+    ; la activa: justo lo que compara mira_firma, así que si la firma es la
+    ; de la vuelta anterior, las ventanas también y no se mira nada más (ni
+    ; hace falta un latido). El puntero no cuenta: es una pieza de encima
+    ; (no se compone). Lo de dentro tampoco: lo que pinta una ventana no se
+    ; decide por una versión sino comparándolo con lo que se ve
+    ; (mira_pendiente), que es más fino. Si la firma ha cambiado, se compara
+    ; cada ventana con cómo se compuso la última vez:
+    ;  - aparece, desaparece, se mueve o cambia de tamaño: TODO (donde
+    ;    estaba y donde está, con su sombra);
+    ;  - cambia de sitio en el orden (sube o baja): solo una ZONA, lo que se
+    ;    pisa con cada una que ha cambiado con ella (antes una tapaba a la
+    ;    otra y ahora al revés);
+    ;  - pasa a ser la activa, o deja de serlo: solo LA BARRA (el título) y
+    ;    el borde, que es lo que cambia de color (lo de dentro lo repinta el
+    ;    programa si quiere, y eso lo mira mira_pendiente).
+    ; Antes, traer una ventana delante o cambiar la activa recomponía las
+    ; dos ventanas enteras. «sinfirma» lo deja como antes (para comparar).
+    ; Estudiado: SOMA_800, 801, 804, 807 y 808 (MIT); escrito de nuevo aquí.
+    público variable sin_firma: bool            ; «sinfirma»
+    variable fi_a, fi_b: nat32                  ; la firma de la última vuelta
+    variable r_hay: bool                        ; hay cómo se compuso (lo de abajo vale)
+    variable r_id: arreglo [MAX_VENTANAS] de nat32
+    variable r_px, r_py, r_an, r_al: arreglo [MAX_VENTANAS] de ent32
+    variable r_ve, r_activa: arreglo [MAX_VENTANAS] de bool
+    variable r_pos: arreglo [MAX_VENTANAS] de ent32      ; su sitio en el orden (-1: no se ve)
+    variable n_pos: arreglo [MAX_VENTANAS] de ent32      ; (el de ahora)
+    público variable firmas_iguales: nat32      ; las vueltas en que la firma no ha cambiado (no se mira nada)
+    público variable por_barra, por_zona, por_todo: nat32   ; lo que se ha decidido (ventanas)
+
+    función fnv(h: nat32, v: nat32): nat32
+        h := (h xob (v yb 0xFF)) * 16777619
+        h := (h xob ((v >> 8) yb 0xFF)) * 16777619
+        h := (h xob ((v >> 16) yb 0xFF)) * 16777619
+        devolver (h xob (v >> 24)) * 16777619
+    fin
+
+    ; una cuenta en las dos mitades de la firma
+    función firma_pon(ref a: nat32, ref b: nat32, v: nat32)
+        a := fnv(a, v)
+        b := fnv(b, v xob 0x5BD1E995)
+    fin
+
+    función firma_ahora(ref a: nat32, ref b: nat32)
+        variable k, i: nat32
+        a := 2166136261
+        b := 0x9E3779B9
+        firma_pon(a, b, cuántas)
+        firma_pon(a, b, nat32(activa))
+        k := 0
+        mientras k < cuántas hacer
+            i := orden[k]
+            firma_pon(a, b, i)
+            firma_pon(a, b, ventanas[i].id)
+            firma_pon(a, b, nat32(ventanas[i].px))
+            firma_pon(a, b, nat32(ventanas[i].py))
+            firma_pon(a, b, nat32(ventanas[i].ancho))
+            firma_pon(a, b, nat32(ventanas[i].alto))
+            firma_pon(a, b, ventanas[i].banderas)
+            k := k + 1
+        fin
+    fin
+
+    ; lo que se pisan las ventanas i y j (con sus sombras), a recomponer
+    función ensucia_cruce(i: nat32, j: nat32)
+        variable x0, y0, x1, y1: ent32
+        x0 := mayor(ventanas[i].px, ventanas[j].px)
+        y0 := mayor(ventanas[i].py, ventanas[j].py)
+        x1 := menor(ventanas[i].px + ventanas[i].ancho + SOMBRA, ventanas[j].px + ventanas[j].ancho + SOMBRA)
+        y1 := menor(ventanas[i].py + ventanas[i].alto + SOMBRA, ventanas[j].py + ventanas[j].alto + SOMBRA)
+        si x1 > x0 y y1 > y0 entonces ensuciar(x0, y0, x1 - x0, y1 - y0) fin
+    fin
+
+    ; el título y el borde de la ventana i (lo que pinta pinta_marco)
+    función ensucia_marco(i: nat32)
+        variable x, yy, an, al: ent32
+        x := ventanas[i].px
+        yy := ventanas[i].py
+        an := ventanas[i].ancho
+        al := ventanas[i].alto
+        ensuciar(x, yy, an, ALTO_TÍTULO)
+        ensuciar(x, yy + ALTO_TÍTULO, BORDE, al - ALTO_TÍTULO)
+        ensuciar(x + an - BORDE, yy + ALTO_TÍTULO, BORDE, al - ALTO_TÍTULO)
+        ensuciar(x, yy + al - BORDE, an, BORDE)
+    fin
+
+    ; apunta cómo está todo (lo que se va a componer)
+    función firma_apunta()
+        variable i: nat32
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            r_id[i] := ventanas[i].id
+            r_px[i] := ventanas[i].px
+            r_py[i] := ventanas[i].py
+            r_an[i] := ventanas[i].ancho
+            r_al[i] := ventanas[i].alto
+            r_ve[i] := se_ve(ventanas[i])
+            r_activa[i] := ent32(i) = activa
+            r_pos[i] := n_pos[i]
+        fin
+        r_hay := cierto
+    fin
+
+    ; antes de componer: lo que ha cambiado desde la última vez, a lo sucio
+    función mira_firma()
+        variable a, b, i, j: nat32
+        variable igual, movida, cambia_i: bool
+        si sin_firma entonces devolver fin
+        firma_ahora(a, b)
+        si a = fi_a y b = fi_b y r_hay entonces
+            firmas_iguales := firmas_iguales + 1
+            devolver
+        fin
+        fi_a := a
+        fi_b := b
+        ; el sitio de cada una en el orden (las que se ven)
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer n_pos[i] := -1 fin
+        i := 0
+        mientras i < cuántas hacer
+            si se_ve(ventanas[orden[i]]) entonces n_pos[orden[i]] := ent32(i) fin
+            i := i + 1
+        fin
+        si no r_hay entonces
+            pon_entera()
+            firma_apunta()
+            devolver
+        fin
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            igual := r_id[i] = ventanas[i].id y r_px[i] = ventanas[i].px y r_py[i] = ventanas[i].py y r_an[i] = ventanas[i].ancho y r_al[i] = ventanas[i].alto
+            si r_ve[i] <> (n_pos[i] >= 0) o (no igual y (r_ve[i] o n_pos[i] >= 0)) entonces
+                ; TODO: donde estaba y donde está
+                si r_ve[i] entonces ensuciar(r_px[i], r_py[i], r_an[i] + SOMBRA, r_al[i] + SOMBRA) fin
+                si n_pos[i] >= 0 entonces ensuciar_ventana(ventanas[i]) fin
+                por_todo := por_todo + 1
+            sino si n_pos[i] >= 0 y r_activa[i] <> (ent32(i) = activa) y con_marco(ventanas[i]) entonces
+                ensucia_marco(i)                ; LA BARRA
+                por_barra := por_barra + 1
+            fin
+        fin
+        ; UNA ZONA: las que se ven antes y ahora, en el mismo sitio, que han
+        ; cambiado de orden una con otra
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            cambia_i := falso
+            si r_ve[i] y n_pos[i] >= 0 y r_id[i] = ventanas[i].id y r_px[i] = ventanas[i].px y r_py[i] = ventanas[i].py y r_an[i] = ventanas[i].ancho y r_al[i] = ventanas[i].alto entonces
+                j := i + 1
+                mientras j < MAX_VENTANAS hacer
+                    si r_ve[j] y n_pos[j] >= 0 y r_id[j] = ventanas[j].id y r_px[j] = ventanas[j].px y r_py[j] = ventanas[j].py y r_an[j] = ventanas[j].ancho y r_al[j] = ventanas[j].alto entonces
+                        movida := (r_pos[i] < r_pos[j]) <> (n_pos[i] < n_pos[j])
+                        si movida entonces
+                            ensucia_cruce(i, j)
+                            cambia_i := cierto
+                        fin
+                    fin
+                    j := j + 1
+                fin
+            fin
+            si cambia_i entonces por_zona := por_zona + 1 fin
+        fin
+        firma_apunta()
+    fin
+
+
+    ; (COMPONER-FIRMA) Lo pintado dentro, mirado antes de componerlo. Muchos
+    ; programas repintan todo lo suyo aunque casi nada cambie (el
+    ; Administrador de tareas, cada segundo: 720 x 500 puntos). Lo que pinta
+    ; una ventana no va a lo sucio enseguida: se apunta en ella («lo
+    ; pendiente», la caja de todo lo pintado). Antes de componer, cada fila de
+    ; esa caja se compara con el doble búfer (que tiene lo que se ve) donde la
+    ; ventana se ve, es decir, quitando lo que tapan las de delante. Solo lo
+    ; distinto va a lo sucio, en franjas (las filas distintas seguidas, o con
+    ; huecos de menos de 8, con la caja de lo distinto de cada una); si nada
+    ; es distinto, nada. Es leer dos veces en la memoria en vez de componer
+    ; (el tapiz y todas las ventanas de debajo) y escribir en la pantalla.
+    ; Donde no se puede saber, a lo sucio sin mirar: las sombras de las de
+    ; delante (lo de debajo, oscurecido), lo atrasado del camino directo, el
+    ; velo, una ventana traslúcida. Si una ventana cambia casi entera 4 veces
+    ; seguidas, o pinta en 20 tics seguidos (una consola o un vídeo en una
+    ; ventana, a 60 por segundo), 2 s sin mirar: va directa, como antes, y
+    ; mientras siga así, sigue. La idea del
+    ; «vigilante» de SOMA_804; escrito de nuevo aquí.
+    público variable trozos_iguales: nat32      ; lo pintado que no ha cambiado nada (no se compone)
+    público variable recortados: nat32          ; lo pintado que se ha quedado en menos
+    variable racha: arreglo [MAX_VENTANAS] de nat32
+    variable sin_mirar: arreglo [MAX_VENTANAS] de nat32     ; hasta qué tic no se mira (0: se mira)
+    variable p_tic, seguidas: arreglo [MAX_VENTANAS] de nat32   ; cuándo pintó la última vez, y en cuántos tics seguidos
+    constante MAX_TRAMOS = 12
+    variable tr_a, tr_b: arreglo [MAX_TRAMOS] de ent32      ; los tramos de una fila que se ven
+
+    ; los puntos iguales seguidos desde el principio (n: todos) («repe cmpsd»)
+    función iguales_desde(a: puntero a nat32, b: puntero a nat32, n: nat32): nat32
+        ensamblador
+            mov ecx, {n}
+            mov eax, ecx
+            test ecx, ecx
+            jz .fin
+            mov esi, {a}
+            mov edi, {b}
+            repe cmpsd
+            je .fin
+            sub eax, ecx
+            dec eax
+        .fin:
+        fin
+    fin
+
+    ; hasta dónde llegan los distintos (el último distinto más uno; 0: ninguno)
+    función distintos_hasta(a: puntero a nat32, b: puntero a nat32, n: nat32): nat32
+        ensamblador
+            mov ecx, {n}
+            xor eax, eax
+            test ecx, ecx
+            jz .fin
+            mov esi, {a}
+            mov edi, {b}
+            lea esi, [esi+ecx*4-4]
+            lea edi, [edi+ecx*4-4]
+            std
+            repe cmpsd
+            cld
+            je .fin
+            lea eax, [ecx+1]
+        .fin:
+        fin
+    fin
+
+    ; ¿está la ventana s «sin mirar» (cambia entera cada vez)?
+    función sin_mirar_ya(s: nat32): bool
+        devolver sin_mirar[s] <> 0 y ent32(tics - sin_mirar[s]) < 0
+    fin
+
+    ; ¿lo estaba hace poco (sigue, o caducó hace menos de 100 tics)? (una
+    ; ventana que estuvo «sin mirar» hace una hora ya no cuenta)
+    función sin_mirar_reciente(s: nat32): bool
+        devolver sin_mirar[s] <> 0 y ent32(tics - sin_mirar[s]) < 100
+    fin
+
+    ; apunta lo pintado en la ventana i (x, yy, an, al: en la pantalla)
+    función pendiente(i: ent32, x: ent32, yy: ent32, an: ent32, al: ent32)
+        ; (una ventana animada: pinta en 20 tics seguidos, o casi, como una
+        ; consola o un vídeo a 60 por segundo: «sin mirar», directa)
+        si tics <> p_tic[i] entonces
+            si tics - p_tic[i] <= 3 entonces seguidas[i] := seguidas[i] + 1 sino seguidas[i] := 0 fin
+            p_tic[i] := tics
+            si seguidas[i] >= 20 entonces sin_mirar[i] := tics + 200 fin
+        fin
+        si sin_firma o velo o ventanas[i].banderas yb TRASLÚCIDA <> 0 o (sin_mirar[i] <> 0 y ent32(tics - sin_mirar[i]) < 0) entonces
+            ensuciar(x, yy, an, al)
+            devolver
+        fin
+        ; (en la ventana: si se mueve antes de componer, va con ella)
+        x := x - ventanas[i].px
+        yy := yy - ventanas[i].py
+        si no ventanas[i].p_hay entonces
+            ventanas[i].p_x0 := x
+            ventanas[i].p_y0 := yy
+            ventanas[i].p_x1 := x + an
+            ventanas[i].p_y1 := yy + al
+            ventanas[i].p_hay := cierto
+        sino
+            ventanas[i].p_x0 := menor(ventanas[i].p_x0, x)
+            ventanas[i].p_y0 := menor(ventanas[i].p_y0, yy)
+            ventanas[i].p_x1 := mayor(ventanas[i].p_x1, x + an)
+            ventanas[i].p_y1 := mayor(ventanas[i].p_y1, yy + al)
+        fin
+    fin
+
+    ; quita [a, b) de los tramos de la fila
+    función quita_tramo(ref n: nat32, a: ent32, b: ent32): bool
+        variable k, m: nat32
+        k := 0
+        mientras k < n hacer
+            si b <= tr_a[k] o a >= tr_b[k] entonces
+                k := k + 1
+            sino si a <= tr_a[k] y b >= tr_b[k] entonces
+                ; entero: fuera
+                n := n - 1
+                tr_a[k] := tr_a[n]
+                tr_b[k] := tr_b[n]
+            sino si a > tr_a[k] y b < tr_b[k] entonces
+                ; por en medio: dos
+                si n >= MAX_TRAMOS entonces devolver falso fin
+                tr_a[n] := b
+                tr_b[n] := tr_b[k]
+                tr_b[k] := a
+                n := n + 1
+                k := k + 1
+            sino si a > tr_a[k] entonces
+                tr_b[k] := a
+                k := k + 1
+            sino
+                tr_a[k] := b
+                k := k + 1
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; lo pendiente de la ventana s, comparado: lo distinto, a lo sucio
+    función mira_pendiente(s: nat32)
+        variable x0, y0, x1, y1, j, i, fx0, fx1, fy0, fy1, hecho, a, b: ent32
+        variable k, pos, n, t: nat32
+        variable hay, cabe: bool
+        variable pv, pt: puntero a nat32
+        ventanas[s].p_hay := falso
+        si no se_ve(ventanas[s]) entonces devolver fin
+        x0 := mayor(ventanas[s].px + ventanas[s].p_x0, 0)
+        y0 := mayor(ventanas[s].py + ventanas[s].p_y0, 0)
+        x1 := menor(ventanas[s].px + ventanas[s].p_x1, trasero.ancho)
+        y1 := menor(ventanas[s].py + ventanas[s].p_y1, trasero.alto)
+        ; (y nunca fuera de la ventana)
+        x0 := mayor(x0, ventanas[s].px)
+        y0 := mayor(y0, ventanas[s].py)
+        x1 := menor(x1, ventanas[s].px + ventanas[s].ancho)
+        y1 := menor(y1, ventanas[s].py + ventanas[s].alto)
+        si x1 <= x0 o y1 <= y0 entonces devolver fin
+        si velo o (atrasado y x0 < ax1 y ax0 < x1 y y0 < ay1 y ay0 < y1) entonces
+            ; (lo atrasado del directo: si venía «sin mirar» y sigue pintándose
+            ; casi entera, sigue así, directa)
+            si sin_mirar_reciente(s) y (x1 - x0) * (y1 - y0) * 4 >= ventanas[s].ancho * ventanas[s].alto * 3 entonces sin_mirar[s] := tics + 200 fin
+            ensuciar(x0, y0, x1 - x0, y1 - y0)
+            devolver
+        fin
+        ; su sitio en el orden; las sombras de las de delante, sin mirar
+        pos := 0
+        k := 0
+        mientras k < cuántas hacer
+            si orden[k] = s entonces pos := k fin
+            k := k + 1
+        fin
+        k := pos + 1
+        mientras k < cuántas hacer
+            t := orden[k]
+            si se_ve(ventanas[t]) y suelta(ventanas[t]) entonces
+                a := ventanas[t].px + ventanas[t].ancho
+                b := ventanas[t].py + ventanas[t].alto
+                ; (a la derecha y por debajo)
+                si a < x1 y a + SOMBRA > x0 y ventanas[t].py < y1 y b + SOMBRA > y0 entonces ensuciar(mayor(a, x0), mayor(ventanas[t].py, y0), menor(a + SOMBRA, x1) - mayor(a, x0), menor(b + SOMBRA, y1) - mayor(ventanas[t].py, y0)) fin
+                si b < y1 y b + SOMBRA > y0 y ventanas[t].px < x1 y a + SOMBRA > x0 entonces ensuciar(mayor(ventanas[t].px, x0), mayor(b, y0), menor(a + SOMBRA, x1) - mayor(ventanas[t].px, x0), menor(b + SOMBRA, y1) - mayor(b, y0)) fin
+            fin
+            k := k + 1
+        fin
+        hay := falso
+        hecho := 0
+        fx0 := 0
+        fx1 := 0
+        fy0 := 0
+        fy1 := 0
+        j := y0
+        mientras j < y1 hacer
+            ; lo que se ve de esta fila: sin lo que tapan las de delante
+            tr_a[0] := x0
+            tr_b[0] := x1
+            n := 1
+            cabe := cierto
+            k := pos + 1
+            mientras k < cuántas y n > 0 y cabe hacer
+                t := orden[k]
+                si se_ve(ventanas[t]) y ventanas[t].banderas yb TRASLÚCIDA = 0 y j >= ventanas[t].py y j < ventanas[t].py + ventanas[t].alto entonces
+                    ; (las filas de las esquinas redondas, no: dejan ver lo de debajo)
+                    si no suelta(ventanas[t]) o j >= ventanas[t].py + RADIO entonces cabe := quita_tramo(n, ventanas[t].px, ventanas[t].px + ventanas[t].ancho) fin
+                fin
+                k := k + 1
+            fin
+            si no cabe entonces
+                ; (demasiados trozos: la fila entera, como distinta)
+                tr_a[0] := x0
+                tr_b[0] := x1
+                n := 1
+            fin
+            k := 0
+            mientras k < n hacer
+                pv := ventanas[s].todo.puntos + ((j - ventanas[s].py) * ent32(ventanas[s].todo.salto) + tr_a[k] - ventanas[s].px)
+                pt := trasero.puntos + (j * ent32(trasero.salto) + tr_a[k])
+                si no cabe entonces
+                    i := 0
+                sino
+                    i := ent32(iguales_desde(pv, pt, nat32(tr_b[k] - tr_a[k])))
+                fin
+                si i < tr_b[k] - tr_a[k] entonces
+                    si hay y j - fy1 >= 8 entonces
+                        ensuciar(fx0, fy0, fx1 - fx0, fy1 - fy0)
+                        hecho := hecho + (fx1 - fx0) * (fy1 - fy0)
+                        hay := falso
+                    fin
+                    si no hay entonces
+                        hay := cierto
+                        fy0 := j
+                        fx0 := tr_a[k] + i
+                        fx1 := tr_a[k] + i
+                    fin
+                    si tr_a[k] + i < fx0 entonces fx0 := tr_a[k] + i fin
+                    si cabe entonces i := ent32(distintos_hasta(pv, pt, nat32(tr_b[k] - tr_a[k]))) sino i := tr_b[k] - tr_a[k] fin
+                    si tr_a[k] + i > fx1 entonces fx1 := tr_a[k] + i fin
+                    fy1 := j + 1
+                fin
+                k := k + 1
+            fin
+            j := j + 1
+        fin
+        si hay entonces
+            ensuciar(fx0, fy0, fx1 - fx0, fy1 - fy0)
+            hecho := hecho + (fx1 - fx0) * (fy1 - fy0)
+        fin
+        si hecho = 0 entonces trozos_iguales := trozos_iguales + 1
+        sino si hecho < (x1 - x0) * (y1 - y0) entonces recortados := recortados + 1 fin
+        ; casi todo distinto, 4 veces seguidas: 2 s sin mirar
+        si hecho * 4 >= (x1 - x0) * (y1 - y0) * 3 entonces
+            racha[s] := racha[s] + 1
+            si racha[s] >= 4 entonces
+                racha[s] := 0
+                sin_mirar[s] := tics + 200
+            fin
+        sino
+            racha[s] := 0
+        fin
+    fin
+
+    ; lo pendiente de todas
+    función mira_pendientes()
+        variable i: nat32
+        para i desde 0 hasta MAX_VENTANAS - 1 hacer
+            si ventanas[i].usada y ventanas[i].p_hay entonces mira_pendiente(i) fin
+        fin
+    fin
+
+    ; recompone lo sucio: al doble búfer y, de ahí, a la pantalla. (RESCATE)
+    ; Con la llave de la pantalla: antes, la flecha del rescate, fuera; al
+    ; acabar, lo que tapa la flecha (para el rescate siguiente)
     función componer()
+        variable forzar: bool
+        variable t0, u0: nat32
+        t0 := tsc_bajo()                        ; (COMPONER-FIRMA) lo que tarda (las cuentas del banco)
+        u0 := ahora_us()                        ; (LATENCIA)
+        toma_pantalla()
+        forzar := deshaz_rescate()
+        si componer_dentro(forzar) entonces
+            guarda_bajo()
+            vueltas_componer := vueltas_componer + 1
+            ciclos_resto := ciclos_resto + (tsc_bajo() - t0)
+            kciclos_componer := kciclos_componer + (ciclos_resto >> 10)
+            ciclos_resto := ciclos_resto yb 1023
+            por_comprobar := cierto
+        fin
+        suelta_pantalla()
+        Latencia.componer_us := Latencia.componer_us + (ahora_us() - u0)     ; (LATENCIA)
+    fin
+
+    ; (COMPONER-FIRMA) las cuentas de un trozo compuesto (el banco)
+    función cuenta_trozo(an: ent32, al: ent32)
+        variable a: nat32
+        a := nat32(an * al)
+        si a * 10 >= nat32(pantalla.ancho * pantalla.alto) * 6 entonces completas := completas + 1 fin
+        puntos_resto := puntos_resto + a
+        kpuntos := kpuntos + (puntos_resto >> 10)
+        puntos_resto := puntos_resto yb 1023
+    fin
+
+    ; (cierto si ha pintado algo)
+    función componer_dentro(forzar: bool): bool
         variable i, k, arriba_del_todo: nat32
         variable x, yy, an, al: ent32
         variable cambió, directo: bool
+        mira_firma()                            ; (COMPONER-FIRMA) lo que ha cambiado, a lo sucio
+        mira_pendientes()                       ; (COMPONER-FIRMA) lo pintado que de verdad ha cambiado, a lo sucio
         construye_piezas()                      ; (PUNTEROS)
-        cambió := piezas_cambiadas()
-        si sucios = 0 y no cambió entonces devolver fin
+        cambió := piezas_cambiadas() o forzar  ; (RESCATE) la flecha del rescate se ha quitado: la del gestor, otra vez
+        si sucios = 0 y no cambió entonces devolver falso fin
         si sucios = 0 entonces
             repone_piezas()
             guarda_piezas()
-            devolver
+            devolver cierto
         fin
         para i desde 0 hasta sucios - 1 hacer
             x := sx[i]
@@ -980,6 +2161,14 @@ módulo Ventanas
                     k := 0
                 fin
             fin
+            ; (COMPONER-FIRMA) lo pintado dentro de una ventana que no tapa
+            ; toda la pantalla: solo lo que de verdad ha cambiado
+            ; (COMPONER-FIRMA) directo, las que tapan toda la pantalla (las
+            ; consolas, los juegos) y las que cambian enteras cada vez (una
+            ; consola o un vídeo en una ventana: «sin mirar»); las demás, por
+            ; el doble búfer, que así está al día para comparar lo que pintan
+            ; (mira_pendiente)
+            si directo y no sin_firma y (ventanas[orden[arriba_del_todo]].ancho < pantalla.ancho o ventanas[orden[arriba_del_todo]].alto < pantalla.alto) y no sin_mirar_ya(orden[arriba_del_todo]) entonces directo := falso fin
             si directo entonces
                 trozo_directo(ventanas[orden[arriba_del_todo]], x, yy, an, al)
                 directos := directos + 1
@@ -994,10 +2183,12 @@ módulo Ventanas
                 trozo_a_pantalla(x, yy, an, al)      ; (PUNTEROS) con las piezas encima, sin parpadear
             fin
             composiciones := composiciones + 1
+            cuenta_trozo(an, al)                ; (COMPONER-FIRMA)
         fin
-        sucios := 0
+        vacía_sucios()
         si cambió entonces repone_piezas() fin
         guarda_piezas()
+        devolver cierto
     fin
 
     ; -------------------------------------------------------------------------
@@ -1143,6 +2334,16 @@ módulo Ventanas
             fin
         fin
         si ventanas[i].ent - ventanas[i].sal >= COLA_EV entonces devolver fin
+        ; (LATENCIA) la última tecla o clic, y a qué ventana (ESCRITORIO LATENCIA)
+        ; (la tecla, a nombre de la ventana activa: la llevan también ventanitas
+        ; de ayuda, como el campo de la tableta). (L-1, Claude 1) Nunca qué
+        ; tecla; y con la pantalla de entrada, la contraseña del núcleo o el
+        ; velo, ni la ventana: «una tecla» y ya
+        si clase = EV_TECLA o clase = EV_RATÓN_BAJA entonces
+            si velo o cortina <> 0 o segura <> 0 entonces Latencia.entrada(clase = EV_TECLA, nulo)
+            sino si clase = EV_TECLA y activa >= 0 y ventanas[activa].usada entonces Latencia.entrada(cierto, dirección(ventanas[activa].título[0]))
+            sino Latencia.entrada(clase = EV_TECLA, dirección(ventanas[i].título[0])) fin
+        fin
         k := ventanas[i].ent mod COLA_EV
         ventanas[i].cola[k].clase := clase
         ventanas[i].cola[k].a := a
@@ -1170,12 +2371,12 @@ módulo Ventanas
         cambios := cambios + 1
         si vieja >= 0 y ventanas[vieja].usada entonces
             pinta_marco(ventanas[vieja], falso)
-            ensuciar_ventana(ventanas[vieja])
+            si sin_firma entonces ensuciar_ventana(ventanas[vieja]) fin     ; (COMPONER-FIRMA) con ella, solo la barra y el borde (mira_firma)
             pon_evento(vieja, EV_FOCO, 0, 0, 0)
         fin
         si nueva >= 0 entonces
             pinta_marco(ventanas[nueva], cierto)
-            ensuciar_ventana(ventanas[nueva])
+            si sin_firma entonces ensuciar_ventana(ventanas[nueva]) fin
             pon_evento(nueva, EV_FOCO, 1, 0, 0)
         fin
     fin
@@ -1209,7 +2410,7 @@ módulo Ventanas
         fin
         orden[k] := i
         cuántas := cuántas + 1
-        ensuciar_ventana(ventanas[i])
+        si sin_firma entonces ensuciar_ventana(ventanas[i]) fin     ; (COMPONER-FIRMA) con ella, solo lo que tapaban las de delante (mira_firma)
         ; (MEDIO 304) la de la contraseña del núcleo, delante de las de los
         ; programas (una ENCIMA y SIN_MARCO que se cree o se suba luego, detrás)
         si segura <> 0 y ventanas[i].id <> segura y ventanas[i].id <> cortina entonces
@@ -1218,7 +2419,7 @@ módulo Ventanas
                 quita_del_orden(ent32(k))
                 orden[cuántas] := k
                 cuántas := cuántas + 1
-                ensuciar_ventana(ventanas[k])
+                si sin_firma entonces ensuciar_ventana(ventanas[k]) fin
             fin
         fin
         ; (USUARIOS) la pantalla de entrada, siempre la de más adelante
@@ -1228,7 +2429,7 @@ módulo Ventanas
                 quita_del_orden(ent32(k))
                 orden[cuántas] := k
                 cuántas := cuántas + 1
-                ensuciar_ventana(ventanas[k])
+                si sin_firma entonces ensuciar_ventana(ventanas[k]) fin
             fin
         fin
     fin
@@ -1689,6 +2890,10 @@ módulo Ventanas
         fin
         siguiente_id := siguiente_id + 1
         ventanas[i].usada := cierto
+        ventanas[i].p_hay := falso              ; (COMPONER-FIRMA) nada pendiente
+        racha[i] := 0
+        sin_mirar[i] := 0
+        seguidas[i] := 0
         ventanas[i].id := siguiente_id
         ventanas[i].dueño := dueño
         ventanas[i].banderas := marcas yb nob (MINIMIZADA ob MAXIMIZADA)
@@ -1827,7 +3032,7 @@ módulo Ventanas
         x := mayor(x, 0)
         yy := mayor(yy, 0)
         si x2 <= x o y2 <= yy entonces devolver fin
-        ensuciar(ventanas[i].px + ox + x, ventanas[i].py + oy + yy, x2 - x, y2 - yy)
+        pendiente(i, ventanas[i].px + ox + x, ventanas[i].py + oy + yy, x2 - x, y2 - yy)  ; (COMPONER-FIRMA) se mira al componer
     fin
 
     ; dibuja dentro de la ventana lo que dice la orden (lo piden los
@@ -2637,6 +3842,7 @@ módulo Ventanas
         si teclado_arriba > 0 entonces mira_subida() fin       ; (TABLETA) la activa puede haber cambiado
         ; (MULTIMEDIA) si un programa presenta al ritmo del refresco, compone él
         si sincro_tic = 0 o tics - sincro_tic > 4 entonces componer() fin
+        vuelta_us := ahora_us() ob 1            ; (RESCATE) el escritorio está vivo
         soltar(cerrojo)
     fin
 
@@ -2750,7 +3956,11 @@ módulo Ventanas
             devolver falso
         fin
         tomar(cerrojo)
+        toma_pantalla()                         ; (RESCATE) la pantalla cambia: el rescate, quieto
         si grados = 0xFFFFFFFF entonces bien := cambia_modo(nat32(an), nat32(al)) sino bien := gira(grados) fin
+        bajo_ok := falso
+        rescatada := falso
+        suelta_pantalla()
         si no bien entonces
             soltar(cerrojo)
             liberar(m1)
@@ -2762,7 +3972,7 @@ módulo Ventanas
         pon_lienzo(trasero, puntero(m1), nat32(an), an, al)
         pon_lienzo(tapiz, puntero(m2), nat32(an), an, al)
         rectángulo(tapiz, 0, 0, an, al, 0x154C9C)
-        sucios := 0
+        vacía_sucios()
         n_viejas := 0                           ; (PUNTEROS) la pantalla es otra: no queda nada pintado encima
         pon_medida_ratón(an, al)
         si flecha_x >= an entonces flecha_x := an - 1 fin
@@ -3030,7 +4240,7 @@ módulo Ventanas
         si m = nulo entonces devolver falso fin
         pon_lienzo(tapiz, puntero(m), nat32(pantalla.ancho), pantalla.ancho, pantalla.alto)
         cuántas := 0
-        sucios := 0
+        vacía_sucios()
         flecha_x := ratón_x
         flecha_y := ratón_y
         ; (PUNTEROS) la baldosa para pintar el puntero sin parpadeo
@@ -3038,6 +4248,23 @@ módulo Ventanas
         m := reservar(BALDOSA * BALDOSA * 4)
         hay_baldosa := m <> nulo
         si hay_baldosa entonces pon_lienzo(baldosa, puntero(m), BALDOSA, BALDOSA, BALDOSA) fin
+        ; (RESCATE) el puntero que no se para
+        pon_lienzo(bajo, dirección(bajo_m[0]), BAJO_LADO, BAJO_LADO, BAJO_LADO)
+        res_im.datos := dirección(res_datos[0])
+        si palabra_del_cargador("sinrescate") <> nulo entonces
+            rescate_activo := falso
+            apunta0("ventanas: el puntero de rescate, apagado (sinrescate)\n")
+        fin
+        al_mover := nat32(dirección(puntero_rescate))
+        ; (COMPONER-FIRMA) «suciosviejos»: la lista de lo sucio de antes (para comparar)
+        si palabra_del_cargador("sinfirma") <> nulo entonces
+            sin_firma := cierto
+            apunta0("ventanas: sin la firma (sinfirma): traer delante o cambiar la activa recompone las ventanas enteras\n")
+        fin
+        si palabra_del_cargador("suciosviejos") <> nulo entonces
+            sucios_viejos := cierto
+            apunta0("ventanas: lo sucio, como antes (suciosviejos)\n")
+        fin
         devolver cierto
     fin
 

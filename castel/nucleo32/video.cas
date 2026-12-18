@@ -44,11 +44,17 @@
 ;  vez (Ventanas.gira_pantalla). Y aviso_grande(): un texto en letras
 ;  grandes en el centro de la pantalla de verdad (el «Ya está aprendido» de
 ;  la memoria del Acer, que se queda sin USB).
+;  (RESCATE) La llave de la pantalla: quien escribe en ella (el
+;  gestor de ventanas al componer, el aviso en grande, el cambio de modo) la
+;  toma con toma_pantalla() y la suelta con suelta_pantalla(); el puntero de
+;  rescate (ventanas.cas: la flecha que se mueve aunque el escritorio esté
+;  ocupado), desde la interrupción del ratón, solo la PRUEBA (prueba_pantalla:
+;  un xchg) y, si está tomada, no hace nada: nunca espera.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Video
 
-    importar Cpu, Multiboot, Paginas, Monton, Grafico, Formato, Letra, Mem32, Combina, Mmreloj, Registro     ; (UEFI) Formato; (TÁCTIL 2) Letra, Mem32; (CONSOLAS-RÁPIDAS) Combina, Mmreloj, Registro
+    importar Cpu, Multiboot, Paginas, Monton, Grafico, Formato, Letra, Mem32, Combina, Mmreloj, Registro, Tareas     ; (UEFI) Formato; (TÁCTIL 2) Letra, Mem32; (CONSOLAS-RÁPIDAS) Combina, Mmreloj, Registro; (RESCATE) Tareas: ceder
 
     constante VBE_ÍNDICE = 0x1CE
     constante VBE_DATO = 0x1CF
@@ -79,6 +85,38 @@ módulo Video
     público variable giro_pantalla: nat32
     variable física: Lienzo                     ; la de verdad, mientras se gira
     variable lienzo_giro: puntero a byte
+
+    ; (RESCATE) la llave de la pantalla: 0, libre; 1, tomada
+    variable llave_pantalla: nat32
+    público variable esperas_llave: nat32       ; (RESCATE) las veces que toma_pantalla() ha tenido que esperar
+
+    ; (RESCATE) la prueba sin esperar: cierto si estaba libre (y ya es de
+    ; quien llama); falso si la tiene otro. Vale desde una interrupción.
+    público función prueba_pantalla(): bool
+        variable v: nat32
+        ensamblador
+            mov eax, 1
+            xchg eax, {llave_pantalla}
+            mov {v}, eax
+        fin
+        devolver v = 0
+    fin
+
+    ; (RESCATE) la toma, esperando (cediendo) si la tiene otro. Solo desde
+    ; una tarea, nunca desde una interrupción
+    público función toma_pantalla()
+        mientras no prueba_pantalla() hacer
+            esperas_llave := esperas_llave + 1
+            ceder()
+        fin
+    fin
+
+    público función suelta_pantalla()
+        ensamblador
+            xor eax, eax
+            xchg eax, {llave_pantalla}
+        fin
+    fin
 
     función vbe_pon(índice: nat32, dato: nat32)
         ensamblador
@@ -620,6 +658,7 @@ módulo Video
         variable n, i, j, máx, c: nat32
         variable k, x, yy, alto_l, banda: ent32
         si no hay_pantalla entonces devolver fin
+        toma_pantalla()                         ; (RESCATE) que no pinte encima la flecha de rescate
         si giro_pantalla <> 0 entonces pon_lienzo(l, física.puntos, física.salto, física.ancho, física.alto) sino pon_lienzo(l, pantalla.puntos, pantalla.salto, pantalla.ancho, pantalla.alto) fin
         n := 0
         i := 0
@@ -663,6 +702,7 @@ módulo Video
         fin
         ; (si no es de 32 bits, a la de verdad)
         si giro_pantalla = 0 entonces volcar(0, yy, l.ancho, banda) fin
+        suelta_pantalla()
     fin
 
     ; -------------------------------------------------------------------------

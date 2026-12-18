@@ -555,6 +555,17 @@
 #      estropeados en un sitio por fsprueba/hostil.py: error en vez de «bien», nada fuera
 #      del volumen, los demás archivos igual, nada colgado; con HOSTIL_ANTES=rel-0829, los
 #      sanos dan lo mismo, octeto a octeto, que con el código de antes.
+#  85. (COMPONER-FIRMA, SOLO=componer) El compositor que repinta solo lo necesario
+#      (pruebas_componer.sh): la lista de lo sucio con 10.000 secuencias al azar (cubre lo
+#      pedido, no pasa de 32, la pantalla entera se queda entera); «comprueba» (la pantalla
+#      frente a todo compuesto otra vez, punto a punto) con 5 programas moviéndolos,
+#      estirándolos, maximizando, minimizando...; y el banco de 30 s de ratón, antes y ahora.
+#  86. (LATENCIA, SOLO=latencia) ESCRITORIO LATENCIA (pruebas_latencia.sh): un parón
+#      provocado de 100 ms en la Consola (con «latenciaprueba»): el informe nombra a ORDENES,
+#      la parte (esperando el procesador) y la última tecla; BORRA; la pestaña «Latencia»
+#      del Administrador de tareas; y sin «latenciaprueba», el parón no se hace. (L-1) Un
+#      programa cualquiera (LATMIRA): sin BORRA ni registro, y tras teclear en la pantalla de
+#      entrada y en la contraseña del núcleo, ni el número de la tecla ni ese título.
 #      un programa cualquiera no hace de servicio con \HISPA\RED.BIN ni monta el
 #      túnel con WG.BIN /SERVICIO (sí con el modo administrador); un programa
 #      del sistema lee \HISPA y \MENU del sistema aunque trabaje en una memoria
@@ -644,6 +655,8 @@
 #   SOLO=tableta ./pruebas.sh     la primera y la 65 (TABLETA: el modo tableta y el teclado en pantalla; pruebas_tableta.sh)
 #   SOLO=sonidobt ./pruebas.sh    la primera y la 73 (SONIDO-BT, INFORME-TODO: el sonido de las tabletas Bay Trail, LPE sin firmware y RT5640, y todo lo de ACPI en texto; pruebas_sonidobt.sh)
 #   SOLO=vbox ./pruebas.sh        la primera y la 77 (TABLETA-USB: la Tableta USB de VirtualBox, un ratón absoluto; pruebas_vbox.sh)
+#   SOLO=latencia ./pruebas.sh    la primera y la 86 (LATENCIA: ESCRITORIO LATENCIA, el parón provocado; pruebas_latencia.sh)
+#   SOLO=componer ./pruebas.sh    la primera y la 85 (COMPONER-FIRMA: lo sucio al azar, «comprueba» con 5 programas y el banco de 30 s de ratón; pruebas_componer.sh)
 #   SOLO=teclanum ./pruebas.sh    la primera y la 76 (TECLADO-NUMÉRICO: el teclado sin numérico aparte del Acer One 10 y PAQUETES arrancado de la memoria; pruebas_teclanum.sh)
 #   SOLO=capabsd ./pruebas.sh     la primera y la 75 (CAPA-BSD: controladores de sonido de OpenBSD sin tocar, como módulos .HBD; pruebas_capabsd.sh)
 #   SOLO=travelmate ./pruebas.sh  la primera y la 66 (TRAVELMATE: OHCI, ALi M5451 y CardBus; pruebas_travelmate.sh)
@@ -788,6 +801,8 @@ PY
 . $AQUI/pruebas_wifimem.sh         # (WIFIMEM) la parte 70, como parte_wifimem
 . $AQUI/pruebas_wifitcp.sh         # (WIFI-TCP) la parte 71, como parte_wifitcp
 . $AQUI/pruebas_punteros.sh        # (PUNTEROS) la parte 51, como parte_punteros
+. $AQUI/pruebas_componer.sh        # (COMPONER-FIRMA) la parte 85, como parte_componer
+. $AQUI/pruebas_latencia.sh        # (LATENCIA) la parte 86, como parte_latencia
 . $AQUI/pruebas_i2chid.sh          # (I2CHID) la parte 52, como parte_i2chid
 . $AQUI/pruebas_tactil.sh          # (TÁCTIL) la parte 61, como parte_tactil
 . $AQUI/pruebas_tableta.sh         # (TABLETA) la parte 65, como parte_tableta
@@ -825,7 +840,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -8059,6 +8074,10 @@ if parte08 wifimem; then parte_wifimem; else echo "  (SOLO=${SOLO08:-$SOLO}: sin
 if parte08 wifitcp; then parte_wifitcp; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la descarga larga por el Wi-Fi)"; fi
 # ------------------------- 51. (PUNTEROS) los punteros del ratón (pruebas_punteros.sh)
 if parte08 punteros; then parte_punteros; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los punteros del ratón)"; fi
+# ------------------------- 85. (COMPONER-FIRMA) el compositor que repinta solo lo necesario (pruebas_componer.sh)
+if parte08 componer; then parte_componer; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el compositor por zonas)"; fi
+# ------------------------- 86. (LATENCIA) ESCRITORIO LATENCIA (pruebas_latencia.sh)
+if parte08 latencia; then parte_latencia; else echo "  (SOLO=${SOLO08:-$SOLO}: sin ESCRITORIO LATENCIA)"; fi
 # ------------------------- 52. (I2CHID) los touchpads HID sobre I2C (pruebas_i2chid.sh)
 if parte08 i2chid; then parte_i2chid; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los touchpads HID sobre I2C)"; fi
 # ------------------------- 61. (TÁCTIL) la pantalla táctil del Acer One 10 (pruebas_tactil.sh)

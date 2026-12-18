@@ -167,6 +167,16 @@ módulo Tareas
         ; PAQUETES...), que puede usar la reserva de las tablas
         lanzada_por: nat32
         sistema: bool
+        ; (LATENCIA) lo que se mide para ESCRITORIO LATENCIA (latencia.cas),
+        ; en ciclos del TSC (los 32 bits bajos: se usan las restas; con las
+        ; interrupciones tapadas, la hora en µs no avanza y el TSC sí):
+        ; cuándo pasó a la cola de las listas (0: no está), el procesador que
+        ; lleva usado (por los cambios de tarea), lo que ha esperado en la
+        ; cola en total, y la espera más larga desde la última consulta con la
+        ; tarea que corría cuando por fin le tocó
+        lista_tsc, cpu_ciclos, espera_total: nat32
+        espera_peor, espera_peor_id: nat32
+        espera_peor_nom: arreglo [16] de byte
     fin
 
     público tipo Cola = estructura
@@ -255,6 +265,19 @@ módulo Tareas
         c.última := t
     fin
 
+    ; (LATENCIA) a la cola de las listas, con la hora (lo que espera ahí se mide)
+    función a_listas(t: puntero a Tarea)
+        t.lista_tsc := tsc32() ob 1
+        meter(listas, t)
+    fin
+
+    ; (LATENCIA) los 32 bits bajos del TSC
+    público función tsc32(): nat32
+        ensamblador
+            db 0x0F, 0x31               ; rdtsc
+        fin
+    fin
+
     función sacar(ref c: Cola): puntero a Tarea
         variable t: puntero a Tarea
         t := c.primera
@@ -316,7 +339,7 @@ módulo Tareas
             si t <> nulo entonces
                 c.veces := 1
                 t.estado := LISTA
-                meter(listas, t)
+                a_listas(t)
             fin
         fin
         reponer(b)
@@ -377,10 +400,11 @@ módulo Tareas
         fin
         si actual.estado = CORRIENDO entonces
             actual.estado := LISTA
-            si actual <> ociosa entonces meter(listas, actual) fin
+            si actual <> ociosa entonces a_listas(actual) fin
         fin
         t := sacar_lista()
         si t = nulo entonces t := ociosa fin
+        cuenta_cambio(actual, t)                ; (LATENCIA)
         t.estado := CORRIENDO
         t.turnos := t.turnos + 1
         ; ([WIN32] el coprocesador de cada programa, también los de Windows: el
@@ -398,6 +422,39 @@ módulo Tareas
         fin
         pon_segmentos(t)                        ; (0.8.29, K-M4) sus FS y GS
         devolver t.marco
+    fin
+
+    ; (LATENCIA) (cambiar, con las interrupciones tapadas) sale «de» y entra
+    ; «a»: el procesador que ha usado «de», y lo que «a» ha esperado en la
+    ; cola (si es lo más largo desde la última consulta, quién corría: «de»)
+    variable entra_tsc: nat32
+    función cuenta_cambio(de: puntero a Tarea, a: puntero a Tarea)
+        variable ahora, e, i: nat32
+        ahora := tsc32()
+        si de <> nulo entonces de.cpu_ciclos := de.cpu_ciclos + (ahora - entra_tsc) fin
+        entra_tsc := ahora
+        si a = de o a.lista_tsc = 0 entonces
+            a.lista_tsc := 0
+            devolver
+        fin
+        e := ahora - a.lista_tsc
+        a.lista_tsc := 0
+        si e > 0xC0000000 entonces devolver fin    ; (dio la vuelta: nada)
+        a.espera_total := a.espera_total + e
+        si e > a.espera_peor entonces
+            a.espera_peor := e
+            a.espera_peor_id := 0
+            a.espera_peor_nom[0] := 0
+            si de <> nulo y de <> ociosa entonces
+                a.espera_peor_id := de.id
+                i := 0
+                mientras i < 15 y de.nombre <> nulo y de.nombre[i] <> 0 hacer
+                    a.espera_peor_nom[i] := de.nombre[i]
+                    i := i + 1
+                fin
+                a.espera_peor_nom[i] := 0
+            fin
+        fin
     fin
 
     ; (0.8.29, AUDITORÍA 14/12 de Claude 1, K-M4) los FS y GS de la que sale
@@ -676,7 +733,7 @@ módulo Tareas
             si t.despertar <= tics entonces
                 quitar(dormidas, t)
                 t.estado := LISTA
-                meter(listas, t)
+                a_listas(t)
             fin
             t := sig
         fin
@@ -938,7 +995,7 @@ módulo Tareas
         p[11] := nat32(dirección(fin_de_tarea))
         p[12] := arg
         t.marco := nat32(p)
-        meter(listas, t)
+        a_listas(t)
         reponer(b)
         devolver t
     fin
@@ -972,7 +1029,7 @@ módulo Tareas
         t.quiebre_inicio := quiebre
         t.quiebre := quiebre
         t.esp_usuario := pila
-        meter(listas, t)
+        a_listas(t)
         reponer(b)
         devolver t
     fin
@@ -1126,7 +1183,7 @@ módulo Tareas
         b := sin_interrupciones()
         si t.estado = ESPERANDO entonces
             t.estado := LISTA
-            meter(listas, t)
+            a_listas(t)
         fin
         reponer(b)
     fin
@@ -1138,7 +1195,7 @@ módulo Tareas
         si t.estado = DORMIDA entonces
             quitar(dormidas, t)
             t.estado := LISTA
-            meter(listas, t)
+            a_listas(t)
         fin
         reponer(b)
     fin
@@ -1204,10 +1261,10 @@ módulo Tareas
         si t.estado = DORMIDA entonces
             quitar(dormidas, t)
             t.estado := LISTA
-            meter(listas, t)
+            a_listas(t)
         sino si t.estado = ESPERANDO entonces
             t.estado := LISTA
-            meter(listas, t)
+            a_listas(t)
         fin
         reponer(b)
     fin
@@ -1340,7 +1397,7 @@ módulo Tareas
         t.terminal := l.terminal
         t.salida := l.salida
         t.salida_serie := l.salida_serie
-        meter(listas, t)
+        a_listas(t)
         reponer(b)
         devolver t
     fin

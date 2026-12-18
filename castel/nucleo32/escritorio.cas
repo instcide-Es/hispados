@@ -43,11 +43,17 @@
 ;  «escritorio» (QEMU: -append escritorio), su orden «escritorio», o un
 ;  programa por la llamada al sistema 38 (la orden ESCRITORIO del intérprete).
 ;  Con «modo=1024x768» en la línea del cargador, ese modo (si no, 800x600).
+;  (RESCATE) Con «rescateprueba» en la línea del cargador, a los 3 s de
+;  arrancar, la prueba del puntero que no se para (ventanas.cas): A, el
+;  escritorio parado 120 ms con 8 movimientos de 8 puntos; B, parado 4 s
+;  mientras el ratón (de QEMU, o el de verdad) se mueve. Con «rescatedemo»,
+;  para notarlo con la mano: el escritorio se para 3 s cada 12 s (y lo dice
+;  un globo al empezar). «sinrescate», para comparar: la flecha se queda.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos     ; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos, Latencia     ; (LATENCIA) ESCRITORIO LATENCIA; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -2957,6 +2963,7 @@ módulo Escritorio
         si no cierra_programas() entonces devolver fin
         quita_ayuda()
         desviado := falso
+        rescate_activo := falso                 ; (RESCATE) la pantalla de apagar es suya
         degradado(pantalla, 0, 0, pantalla.ancho, pantalla.alto, 0x123E7E, 0x1F6FC4)
         disquete(pantalla, pantalla.ancho div 2 - 48, pantalla.alto div 2 - 120, 96)
         si reiniciar entonces t := "Reiniciando el equipo..." sino t := "Apagando el equipo..." fin
@@ -4815,11 +4822,196 @@ módulo Escritorio
         fin
     fin
 
+    ; (RESCATE) la prueba del puntero que no se para («rescateprueba») y la
+    ; demostración («rescatedemo»: cada 12 s, el escritorio se para 3 s)
+    variable rescate_modo: nat32                ; 0: nada; 1: la prueba; 2: la demostración
+    variable rescate_fase: nat32
+    variable rescate_tic: nat32
+    función atiende_rescate()
+        variable d: arreglo [6] de nat32
+        variable x, yy: ent32
+        variable n: nat32
+        si rescate_modo = 0 o no arranque_hecho entonces devolver fin
+        si rescate_tic = 0 entonces
+            rescate_tic := tics ob 1
+            si rescate_modo = 2 entonces globo("Prueba del puntero: el escritorio se para 3 s cada 12 s. Mueve el ratón mientras.") fin
+            devolver
+        fin
+        si rescate_modo = 2 entonces
+            si tics - rescate_tic < 12 * HZ entonces devolver fin
+            tomar_consola()
+            escribir("rescate: demo: el escritorio, parado 3 s\n")
+            soltar_consola()
+            prueba_rescate(3000, falso)
+            d[0] := prueba_pintados
+            tomar_consola()
+            imprimir("rescate: demo: libre; el rescate ha movido la flecha %u veces\n", d)
+            soltar_consola()
+            rescate_tic := tics ob 1
+            devolver
+        fin
+        si tics - rescate_tic < 3 * HZ o rescate_fase >= 2 entonces devolver fin
+        si rescate_fase = 0 entonces
+            ; A: 120 ms, con 8 movimientos de 8 puntos (por donde llegan los del USB)
+            prueba_rescate(120, cierto)
+            d[0] := prueba_pintados
+            d[1] := nat32(prueba_x0)
+            d[2] := nat32(prueba_y0)
+            d[3] := nat32(prueba_x1)
+            d[4] := nat32(prueba_y1)
+            d[5] := nat32(prueba_x1 - prueba_x0)
+            tomar_consola()
+            imprimir("rescate: A: el escritorio, parado 120 ms con el cerrojo; 8 movimientos de 8 puntos: %u pintados por el rescate; la flecha, de (%d, %d) a (%d, %d): %d puntos\n", d)
+            d[0] := prueba_mal_nueva
+            d[1] := prueba_mal_vieja
+            d[2] := prueba_negros
+            imprimir("rescate: A: la flecha nueva, %u puntos distintos de los del gestor; donde estaba, %u distintos del doble búfer y %u negros\n", d)
+            soltar_consola()
+            pulso()
+            n := prueba_vuelta(x, yy)
+            d[0] := nat32(x)
+            d[1] := nat32(yy)
+            d[2] := n
+            tomar_consola()
+            imprimir("rescate: A: al volver el escritorio, su flecha en (%d, %d); %u puntos distintos\n", d)
+            soltar_consola()
+            rescate_fase := 1
+            rescate_tic := tics ob 1
+            devolver
+        fin
+        ; B: 4 s parado; el ratón lo mueve QEMU (la interrupción 12)
+        tomar_consola()
+        escribir("rescate: B: ocupado 4 s (mueve el ratón)\n")
+        soltar_consola()
+        prueba_rescate(4000, falso)
+        d[0] := prueba_pintados
+        d[1] := nat32(prueba_x1)
+        d[2] := nat32(prueba_y1)
+        d[3] := prueba_mal_nueva
+        d[4] := prueba_mal_vieja
+        d[5] := prueba_negros
+        tomar_consola()
+        imprimir("rescate: B: libre; %u pintados por el rescate; la flecha en (%d, %d), %u puntos distintos; donde estaba, %u distintos y %u negros\n", d)
+        soltar_consola()
+        pulso()
+        n := prueba_vuelta(x, yy)
+        d[0] := nat32(x)
+        d[1] := nat32(yy)
+        d[2] := n
+        tomar_consola()
+        imprimir("rescate: B: al volver el escritorio, su flecha en (%d, %d); %u puntos distintos\n", d)
+        soltar_consola()
+        rescate_fase := 2
+    fin
+
+    ; (COMPONER-FIRMA) «componerprueba»: la prueba de la lista de lo sucio (a
+    ; los 3 s); «comprueba»: cada vez que se compone algo (como mucho cada
+    ; 10 tics), lo de la pantalla frente a todo compuesto otra vez (si sale
+    ; distinto, se mira otra vez a los 2 tics: si sigue, está mal y se dice);
+    ; «componercuenta»: cada segundo, las cuentas de componer (el banco)
+    variable cmp_prueba, cmp_comprueba, cmp_cuenta, cmp_sospecha: bool
+    variable cmp_tic, cmp_tic_cuenta, cmp_tic_resumen, cmp_dichas, cmp_mal: nat32
+    función atiende_componer()
+        variable d: arreglo [8] de nat32
+        variable n: nat32
+        si no arranque_hecho entonces devolver fin
+        si cmp_prueba entonces
+            si cmp_tic = 0 entonces cmp_tic := tics ob 1 fin
+            si tics - cmp_tic >= 3 * HZ entonces
+                cmp_prueba := falso
+                tomar_consola()
+                escribir("componer: prueba de lo sucio: empieza (10000 secuencias)\n")
+                soltar_consola()
+                si prueba_sucios(10000) entonces
+                    d[0] := ps_secuencias
+                    d[1] := ps_mal_cubre
+                    d[2] := ps_mal_tope
+                    d[3] := ps_mal_entera
+                    d[4] := ps_mal_dentro
+                    d[5] := ps_máx_nueva
+                    d[6] := ps_máx_vieja
+                    tomar_consola()
+                    imprimir("componer: prueba de lo sucio: %u secuencias; sin cubrir %u, de más del tope %u, entera perdida %u, fuera de la pantalla %u; la lista más larga, %u (la de antes, %u)\n", d)
+                    d[0] := ps_pedido
+                    d[1] := ps_nueva
+                    d[2] := ps_vieja
+                    imprimir("componer: prueba de lo sucio: celdas pedidas %u; compuestas con la lista de ahora %u y con la de antes %u\n", d)
+                    soltar_consola()
+                sino
+                    apunta0("componer: prueba de lo sucio: sin memoria\n")
+                fin
+                cmp_tic := 0
+            fin
+        fin
+        si cmp_cuenta y tics - cmp_tic_cuenta >= HZ entonces
+            cmp_tic_cuenta := tics
+            d[0] := tics
+            d[1] := vueltas_componer
+            d[2] := composiciones
+            d[3] := completas
+            d[4] := kpuntos
+            d[5] := kciclos_componer
+            d[6] := desbordes
+            d[7] := juntados
+            tomar_consola()
+            imprimir("componer: cuenta: tic %u vueltas %u trozos %u completas %u kpuntos %u kciclos %u desbordes %u juntados %u\n", d)
+            d[0] := firmas_iguales
+            d[1] := por_barra
+            d[2] := por_zona
+            d[3] := por_todo
+            d[4] := trozos_iguales
+            d[5] := recortados
+            imprimir("componer: firma: iguales %u; barra %u, zona %u, todo %u; trozos sin cambios %u, recortados %u\n", d)
+            soltar_consola()
+        fin
+        si cmp_comprueba entonces
+            si (hay_que_comprobar() y tics - cmp_tic >= 10) o (cmp_sospecha y tics - cmp_tic >= 2) entonces
+                cmp_tic := tics
+                n := comprueba()
+                si n = 0 entonces
+                    cmp_sospecha := falso
+                sino si no cmp_sospecha entonces
+                    cmp_sospecha := cierto
+                sino
+                    cmp_sospecha := falso
+                    cmp_mal := cmp_mal + 1
+                    d[0] := compr_distintos
+                    d[1] := compr_trasero
+                    d[2] := nat32(compr_x0)
+                    d[3] := nat32(compr_y0)
+                    d[4] := nat32(compr_x1)
+                    d[5] := nat32(compr_y1)
+                    tomar_consola()
+                    imprimir("componer: comprueba: MAL: %u puntos distintos en la pantalla y %u en el doble búfer, en (%d, %d)-(%d, %d)\n", d)
+                    soltar_consola()
+                    globo("Comprueba: la pantalla no es igual que compuesta entera. Dime qué estabas haciendo.")
+                fin
+            fin
+            si tics - cmp_tic_resumen >= 5 * HZ y comprobaciones <> cmp_dichas entonces
+                cmp_tic_resumen := tics
+                cmp_dichas := comprobaciones
+                d[0] := comprobaciones
+                d[1] := cmp_mal
+                d[2] := compr_sin_memoria
+                tomar_consola()
+                imprimir("componer: comprueba: %u comprobaciones, %u mal, %u sin memoria\n", d)
+                soltar_consola()
+            fin
+        fin
+    fin
+
     función tarea_escritorio(n: nat32)
         variable f, h: nat32
         mientras cierto hacer
+            ; (LATENCIA) la vuelta, por partes (latencia.cas: ESCRITORIO LATENCIA)
+            Latencia.empieza()
             pulso()
+            Latencia.marca(L_PULSO)
+            atiende_rescate()                   ; (RESCATE)
+            atiende_componer()                  ; (COMPONER-FIRMA)
+            Latencia.marca(L_RESCATE)
             mira_puntero()                      ; (PUNTEROS)
+            Latencia.marca(L_PUNTERO)
             atiende_emergente()
             si hay_resultado entonces
                 hay_resultado := falso
@@ -4827,6 +5019,7 @@ módulo Escritorio
             fin
             atiende_menú()
             atiende_barra()
+            Latencia.marca(L_MENÚS)
             atiende_fondo()
             atiende_apagar()                    ; (MENÚ) y los cuadros nuevos
             atiende_sesión()
@@ -4841,6 +5034,7 @@ módulo Escritorio
             atiende_cuadro(v_reiniciar)
             atiende_prueba()
             atiende_globo()
+            Latencia.marca(L_CUADROS)
             atiende_tableta()                   ; (TABLETA) el modo tableta y lo que pide
             si tp_avisos <> tp_avisos_dichos entonces dice_táctil() fin     ; (TOUCHPAD-TÁCTIL)
             ; (VENTANA-ÚNICA) un programa ha querido lanzar otro con el tope de ventanas: el porqué
@@ -4848,6 +5042,7 @@ módulo Escritorio
             vigila_ayuda()
             ; (dock) el dock, lo que pide y lo que se suelta desde el explorador
             atiende_dock()
+            Latencia.marca(L_TABLETA)
             si pide <> PIDE_NADA entonces
                 si pide = PIDE_CONFIG entonces abre_config() fin
                 si pide = PIDE_LANZAR entonces
@@ -4856,12 +5051,14 @@ módulo Escritorio
                 pide := PIDE_NADA
             fin
             si suelta_pedida entonces atiende_suelta() fin
+            Latencia.marca(L_LANZAR)
             si alto_dock <> dock_visto y v_fondo <> 0 y arranque_hecho entonces mira_dock_iconos() fin     ; (ICONOS) el dock se ve o se oculta
             si tics - mirado_escritor >= 2 * HZ y arranque_hecho entonces mira_escritor() fin              ; (ICONOS) lo nuevo en ESCRITOR
             si tapiz_pedido <> 0 entonces atiende_tapiz() fin     ; (MIRADOR)
             si Preferencias.cambios <> prefs_vistas entonces atiende_preferencias() fin    ; (PANEL)
             vigila_pantalla()                   ; (PANEL) apagar la pantalla
             si Ventanas.cambios <> cambios_vistos o cambios_red <> red_vista o cambios_energía <> energía_vista o cambios_sonido <> sonido_visto o cambios_iconos <> iconos_vistos entonces pinta_barra() fin     ; (REPRODUCTOR) y los iconos de los programas
+            Latencia.marca(L_ICONOS)
             ; cada segundo: el reloj (si ha cambiado el minuto) y las tareas acabadas
             si tics div HZ <> segundo_visto entonces
                 segundo_visto := tics div HZ
@@ -4880,6 +5077,8 @@ módulo Escritorio
                 si arranque_hecho entonces vigila_forma() fin     ; (TABLETA) la forma de uso: ¿hay teclado?
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin
+            Latencia.marca(L_SEGUNDO)
+            Latencia.acaba()
             dormir(1)
         fin
     fin
@@ -4940,6 +5139,7 @@ módulo Escritorio
         tapiz_pedido := 0
         si no pon_modo(an, al, bits) entonces devolver 0 fin
         si palabra_del_cargador("pantalla=mide") <> nulo entonces mide_pantalla() fin     ; (CONSOLAS-RÁPIDAS) lo que cuesta escribirla (combina.cas)
+        Latencia.con_prueba := palabra_del_cargador("latenciaprueba") <> nulo     ; (LATENCIA) el parón de prueba (la 250, 12)
         si no prepara_ventanas() entonces
             escribir("escritorio: no hay memoria para la pantalla\n")
             devolver 0
@@ -5071,6 +5271,13 @@ módulo Escritorio
             lanza_vigilante_agenda()
         fin
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
+        ; (RESCATE) la prueba del puntero que no se para, o su demostración
+        si palabra_del_cargador("rescateprueba") <> nulo entonces rescate_modo := 1 fin
+        si palabra_del_cargador("rescatedemo") <> nulo entonces rescate_modo := 2 fin
+        ; (COMPONER-FIRMA) la prueba de lo sucio, «comprueba» y las cuentas
+        cmp_prueba := palabra_del_cargador("componerprueba") <> nulo
+        cmp_comprueba := palabra_del_cargador("comprueba") <> nulo
+        cmp_cuenta := palabra_del_cargador("componercuenta") <> nulo
         ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
         si palabra_del_cargador("termo") <> nulo entonces
             apunta0("escritorio: paso: el Termómetro (TERMO.BIN /ARRANQUE)\n")   ; (TERMO)

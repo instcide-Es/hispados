@@ -16794,6 +16794,235 @@ da a ella los botones); `maquina` (las partes 16 y 17, el CD «como
 VirtualBox») hace lo mismo con la medida de la pantalla que dice el puerto
 serie.
 
+## 14 septemquadragies. El puntero que no se para (rama pentium-puntero-rescate, 17/12/2026, «(RESCATE)»)
+
+**Lo que pasaba.** La flecha la pinta el gestor de ventanas al componer
+(`con_piezas`, en `ventanas.cas`), y componer lo hace la tarea del escritorio
+en `pulso()`, cien veces por segundo. Si esa tarea está ocupada (cargar un
+programa del USB con `lanza()`, leer la carpeta ESCRITOR, el tapiz...) o un
+programa tiene el cerrojo de las ventanas, el ratón sigue llegando, pero nadie
+lo pinta: la flecha se queda quieta y parece que el equipo se ha colgado.
+
+**De dónde sale la idea.** Del TOP 1 del estudio
+`Estudios/Ideas-SOMA-LiberNT-Haiku-2026-12/INFORME.md` (E1), que viene de SOMA
+(MIT): SOMA_816 (el rescate), 837 (el trackpad PS/2) y 852 (sin rastro negro).
+Se ha leído su documentación y su código solo para entenderlo; **aquí está
+escrito de nuevo en Castel**, sin copiar nada.
+
+**Lo que es distinto en Hispa-Pentium.** Aquí la cuenta de dónde está la flecha
+ya la hace quien recibe el ratón: la interrupción 12 del PS/2 (también el
+touchpad Synaptics en modo absoluto, `tp_octeto`), la tarea del USB (ratones y
+la Tableta USB de VirtualBox) y la del táctil I2C, todos por `movido()` de
+`raton.cas`, con la misma velocidad del Panel. No hace falta la posición
+«sombra» de SOMA ni mirar la cola del 8042 sin sacar octetos (la trampa del
+837): el escritorio, al volver, lee `ratón_x`/`ratón_y`, el mismo sitio que
+ha pintado el rescate. No salta.
+
+**Cómo va.**
+1. `pulso()` apunta la hora de cada vuelta (`vuelta_us`, en µs).
+2. `movido()` llama al acabar a `al_mover` (`Ventanas.puntero_rescate`), con
+   las interrupciones tapadas.
+3. Si la flecha está en otro sitio que la que se ve y la última vuelta fue
+   hace **30 ms** o más, el rescate prueba la **llave de la pantalla**
+   (`video.cas`: `prueba_pantalla`, un `xchg`). Si la tiene `componer`, sale:
+   **nunca espera**, así que vale desde una interrupción.
+4. Repone lo que tapaba la flecha que se ve, desde una copia de hasta 64 × 64
+   (`bajo`), que `componer` guarda del doble búfer cada vez que pinta la
+   flecha (con el brillo de los ajustes rápidos). Lee de la pantalla (que ya
+   no tiene flecha) lo que va a tapar, lo guarda en la misma copia y pinta la
+   flecha encima en la baldosa, y de ahí a la pantalla de una vez. La forma
+   de la flecha va copiada: la caché de `cursores.cas` puede soltar la suya.
+5. `componer` toma la llave; antes de nada quita la flecha del rescate y
+   vuelve a pintar la suya (`deshaz_rescate`). Si el escritorio sigue parado
+   (un programa compone con la llamada 250), la pinta donde dice el ratón:
+   así las dos no se pisan.
+6. Los clics y la rueda no se tocan: siguen siendo del escritorio.
+7. No se rescata con un programa a pantalla completa (`COMPLETA`), con la
+   flecha escondida (un juego), con una flecha de más de 64 × 64, al cambiar
+   de modo o girar la pantalla (`reajusta` toma la llave), ni al apagar.
+   Hispa-Pentium no tiene lupa ni escalado de resolución.
+
+**Las opciones de la línea del cargador.**
+- `sinrescate`: lo de antes (para comparar).
+- `rescateprueba`: a los 3 s del arranque, la prueba. A: el escritorio,
+  parado 120 ms con el cerrojo tomado, recibe 8 movimientos de 8 puntos (por
+  `ratón_de_fuera`, el camino del USB) y mira la pantalla. B: 4 s parado
+  mientras el ratón se mueve de verdad. Lo dice todo por el puerto serie
+  («rescate: A: ...»).
+- `rescatedemo`: el escritorio se para 3 s cada 12 s (con un globo que lo
+  avisa). Es la memoria de prueba de Carlos.
+
+**Las pruebas** (la 51, `SOLO=punteros`, apartado 6 de
+`pruebas_punteros.sh`):
+- PS/2 y Tableta USB: en A, la flecha va de (400, 300) a (464, 300), pintada
+  por el rescate. Es igual punto a punto que la del gestor; donde estaba
+  queda lo del doble búfer, sin ningún punto negro. Al volver el escritorio,
+  su flecha está en el mismo sitio.
+- En B, QEMU mueve el ratón (la IRQ 12, o la tableta desde su tarea) con el
+  escritorio parado. La captura de ese momento tiene la flecha donde va el
+  ratón y es igual punto a punto que la de después, salvo la barra del reloj.
+- Con `sinrescate`, el rescate no pinta nada y la flecha se queda atrás.
+- `probar.sh`: `dedo_l` con dos argumentos ya no rompe con `set -u`. Antes,
+  `:raton` con una usb-tablet acababa la sesión.
+
+**Lo que falta.** Probarlo en hardware real: el TravelMate (PS/2) y el Acer
+One 10 (I2C-HID). La segunda fase es Hispa-64 (otra rama,
+`h64-puntero-rescate`).
+
+## 14 octoquadragies. El compositor que repinta solo lo necesario (rama pentium-componer-firma, 17/12/2026, «(COMPONER-FIRMA)»)
+
+**De dónde sale.** Del TOP 2 del estudio
+`Estudios/Ideas-SOMA-LiberNT-Haiku-2026-12/INFORME.md` (E2, E3 y E4). Las
+ideas son de SOMA (MIT: `rect_add`, SOMA_800, 801, 804, 807 y 808, «escritorio
+comprueba») y de dos arreglos del DWM de LiberNT (728307ec y 8f6063f0). De
+LiberNT (GPL-3.0) solo se han tomado las ideas, sin leer su código; el de SOMA
+se ha leído para entenderlo. **Todo está escrito de nuevo en Castel**, en
+`ventanas.cas`.
+
+**1. Lo sucio, mejor unido (E3).** `ensuciar` guarda hasta **32**
+rectángulos (eran 8; con 9, todo se juntaba en una caja enorme):
+- si el nuevo ya está dentro de uno, nada; los que tapa entero, fuera;
+- se junta con el que menos desperdicie (lo que se recompondría de más), si
+  es poco: hasta 4096 puntos o 1/8 de la unión; si no, va aparte;
+- con la lista llena, se junta con el que menos crezca (no todos en uno);
+- lo juntado se vuelve a mirar contra los demás;
+- la pantalla entera se queda «entera» hasta componer, llegue lo que llegue
+  (el fallo de LiberNT: una zona tardía no puede sustituirla).
+
+`suciosviejos` en la línea del cargador deja la lista de antes, para comparar.
+
+**2. «Comprueba» (E4).** `comprueba()` compone lo que quede y luego compone
+**toda** la pantalla desde cero en un doble búfer aparte (el tapiz y todas las
+ventanas, por el camino de siempre) y lo compara punto a punto con la
+pantalla (las piezas de encima, la flecha, no cuentan) y con el doble búfer.
+Con `comprueba` en la línea del cargador, el escritorio lo hace cada vez que
+se compone algo (como mucho cada 10 tics). Si sale distinto, mira otra vez a
+los 2 tics; si sigue, lo dice por el puerto serie («componer: comprueba: MAL:
+...», con la caja de lo distinto) y con un globo. Cada 5 s dice cuántas
+comprobaciones lleva. `probar.sh` con `COMPRUEBA=archivo` arranca así cualquier
+prueba y deja en ese archivo lo que diga; `tools/pruebas_castel_pc.sh` con
+`COMPRUEBA=1`, lo mismo para partes enteras de la batería.
+
+**3. La firma: la barra, una zona o todo (E2).** Antes de componer se saca
+una firma de 64 bits (dos FNV-1a de 32) de lo que decide la escena: cuántas
+ventanas y en qué orden, cada una con su número, sitio, tamaño y banderas, y
+cuál es la activa. Es justo lo que se compara luego, así que si la firma es
+la de la vuelta anterior no se mira nada más (no hace falta el latido de 1 s
+de SOMA). El puntero no entra: aquí es una pieza que se pinta encima, no se
+compone. Lo de dentro tampoco: en vez de la versión por ventana de SOMA, lo
+pintado se compara con lo que se ve (el punto 4), que es más fino. Si la firma
+ha cambiado, cada ventana se compara con cómo se compuso:
+- aparece, desaparece, se mueve o cambia de tamaño: **todo** (donde estaba y
+  donde está, con su sombra);
+- cambia de sitio en el orden: **una zona**, lo que se pisa con cada una que
+  ha cambiado de orden con ella;
+- pasa a ser la activa o deja de serlo: **la barra** (el título) y el borde.
+
+Antes, cambiar la activa o traer una delante recomponía las ventanas enteras.
+
+**4. Lo pintado, mirado antes de componerlo.** Muchos programas repintan todo
+lo suyo aunque casi nada cambie: el Administrador de tareas, 720 × 500 puntos
+cada segundo. Lo que pinta una ventana ya no va a lo sucio enseguida: se
+apunta en ella (lo pendiente). Antes de componer, cada fila se compara con el
+doble búfer (con `repe cmpsd`) donde la ventana se ve, quitando lo que tapan
+las de delante. Solo lo distinto va a lo sucio, en franjas. Lo que no se puede
+saber va a lo sucio sin mirar: las sombras de las de delante, lo atrasado, el
+velo, las traslúcidas. Para que el doble búfer esté al día, el camino directo
+(COMPONER-RÁPIDO) queda para las ventanas que tapan toda la pantalla (las
+consolas, los juegos) y para las animadas: las que cambian casi enteras 4
+veces seguidas o pintan en 20 tics seguidos (una consola o un vídeo en una
+ventana, a 60 por segundo). Esas se dejan «sin mirar» 2 s, van directas como
+antes, y mientras sigan así, siguen. Con `sinfirma`, 3 y 4 se
+apagan (lo de antes).
+
+**Las cifras.**
+- Lo sucio, 10.000 secuencias al azar de 1 a 48 rectángulos (en celdas de
+  8 × 8): lo pedido, 40.777.282 celdas. Con la lista de ahora se compondrían
+  43.805.900 (un 7 % de más); con la de antes, 60.214.215 (un 47 % de más).
+- El banco (QEMU, 800 × 600, 5 programas: el Bloc, la Consola, Mi equipo,
+  LARGA y el Administrador de tareas; 30 s de ratón por las ventanas, los
+  títulos y la barra, con Alt+Tab de vez en cuando), lo de antes
+  (`suciosviejos sinfirma`) frente a lo de ahora: 
+
+  | | antes | ahora |
+  |---|---|---|
+  | trozos de más del 60 % de la pantalla | 37 | **0** |
+  | puntos compuestos | 13.321 K | **1.338 K** (−90 %) |
+  | vuelta media de componer (ciclos del TSC) | 963 K | **717 K** (−26 %) |
+  | todo el tiempo componiendo | 170 M ciclos | **118 M** (−30 %) |
+
+  Casi todo lo de antes era el Administrador de tareas, que repinta cada
+  segundo lo suyo igual que estaba: ahora se ve que no ha cambiado y no se
+  compone. En esos 30 s la firma no cambió en 2.960 vueltas (no se miró nada);
+  decidió 4 veces la barra, 2 una zona y 4 todo.
+
+**Las pruebas** (la 85, `SOLO=componer`, `pruebas_componer.sh`):
+- lo sucio al azar: siempre cubre lo pedido, nunca pasa de 32, la pantalla
+  entera se queda entera, nada fuera de la pantalla, y compone menos de más
+  que la de antes;
+- «comprueba» con los 5 programas: moverlos con el ratón y con el teclado,
+  cambiar el tamaño, maximizar, restaurar, minimizar, Logo+D dos veces,
+  Alt+Tab, el menú Inicio y su submenú: 0 mal, con la firma, sin ella y con lo
+  sucio de antes;
+- el banco: al menos la mitad menos de trozos de más del 60 % de la pantalla,
+  menos puntos compuestos y la vuelta media más corta.
+
+**Lo que falta.** Probarlo en VirtualBox y en el TravelMate (la imagen de
+prueba arranca con `comprueba`: si algo sale mal, sale un globo). Hispa-64
+(`ventanas.c`, `MAX_DANO`) va en otra rama.
+
+## 14 noviesquadragies. ESCRITORIO LATENCIA: qué causó un parón (rama pentium-latencia, 18/12/2026, «(LATENCIA)»)
+
+(De pruebas, sin publicar.) La mitad de Pentium del TOP 3 del estudio de
+ideas de SOMA, LiberNT y Haiku (L1). Las ideas 806 a 812 de SOMA, escritas
+de nuevo en Castel (su código solo se ha leído).
+
+- **latencia.cas** (Latencia): cada vuelta de la tarea «escritorio» se mide
+  por partes, con marcas con nombre (el pulso del gestor; componer, aparte;
+  el puntero de rescate; la forma del puntero; los menús y la barra; los
+  cuadros; la tableta, la ayuda y el dock; lanzar; los iconos y la
+  pantalla; lo de cada segundo). La vuelta cuenta desde que tendría que
+  haber despertado (un tic después de dormirse): lo dormido de más es
+  «esperando el procesador» (en la cola de las listas: tareas.cas lo mide
+  al cambiar de tarea) o «sin que le llegue el turno» (sin tics: las
+  interrupciones tapadas). Al dormirse, una foto del procesador que lleva
+  usado cada tarea (tareas.cas lo suma en cada cambio); al despertar, la que
+  más ha usado entretanto es «quién usó el procesador mientras el escritorio
+  esperaba». Si lo último fue una tecla o un clic, y a qué ventana
+  (ventanas.cas, al poner el suceso; nunca qué tecla). Histograma: p95, de
+  más de 16 y de 50 ms.
+- **La orden** `ESCRITORIO LATENCIA [BORRA]` (uordenes.cas; la llamada 250,
+  11) y **la pestaña «Latencia»** del Administrador de tareas (con
+  «Empezar de cero»; la tecla 4). Lo que pide la orden va también al
+  registro y a la serie («latencia: ...»).
+- **(L-1, revisión de Claude 1) Sin apuntador de teclas.** Antes el informe
+  decía «la tecla N en «título»» a cualquier programa, también con las
+  teclas de la pantalla de entrada y de la contraseña del modo
+  administrador; y con BORRA en cada tic se sacaban casi todas. Ahora: no
+  se guarda qué tecla («una tecla en «título»»); con la pantalla de entrada,
+  la ventana de la contraseña del núcleo o el velo, ni el título («una
+  tecla»); un programa que no es del sistema ni tiene el modo administrador
+  (no de_sistema) recibe el informe sin títulos de ventanas, BORRA le da
+  NO_VALE y no escribe en el registro (el bit 30 de la 250, 11, «al
+  registro», solo vale para los del sistema; con «latenciaprueba», todos);
+  el nombre de la tarea que usó el procesador solo se le dice si es de su
+  usuario o del sistema («una tarea de otro usuario»). El informe se hace y
+  se copia con un cerrojo (antes, un búfer sin él: dos a la vez mezclaban el
+  texto).
+- **El parón de prueba**: con «latenciaprueba» en la línea del cargador,
+  `ESCRITORIO LATENCIA PARON MS` (la 250, 12) tiene el procesador MS
+  milésimas con las interrupciones tapadas (contadas con el TSC: la hora en
+  µs no avanza sin tics). Sin «latenciaprueba», no se hace.
+- **Las pruebas**: la parte 86 (`SOLO=latencia`, pruebas_latencia.sh): el
+  parón de 100 ms en la Consola, y el informe nombra a ORDENES, la parte y
+  la última tecla; BORRA; la pestaña; y sin «latenciaprueba», nada. (L-1)
+  LATMIRA, un programa cualquiera: sin BORRA ni registro; y con Ana
+  (administradora con contraseña), tras teclear en la pantalla de entrada y
+  en la ventana de la contraseña del núcleo, su informe no lleva ni el
+  número de la tecla ni títulos, y el de ORDENES tampoco el de esa ventana.
+- Lo que queda (L3 del estudio): un nivel «interactivo» para el escritorio y
+  el foco en el planificador de Pentium, para comparar con esta medida.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

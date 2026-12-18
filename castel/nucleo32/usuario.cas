@@ -2200,6 +2200,7 @@ módulo Usuario
             devolver falso
         fin
         pon_segura(cl_v)                        ; (MEDIO 304)
+        imprimir1("permisos: la contraseña, en la ventana segura del núcleo (la tarea %u)\n", actual.id)   ; (L-1: las pruebas la esperan)
         antes_teclas := teclas_a
         teclas_a := cl_v
         cl_n := 0

@@ -14,6 +14,8 @@
 # Registros: build/pc-castel/<parte>.log (aquí) y un resumen al final.
 # (0.8.16) TIEMPO: los segundos que puede durar cada parte (7200 si no se dice;
 # la 8, la octava, con cada núcleo compilado otra vez, pasa de dos horas)
+# COMPRUEBA=1: (COMPONER-FIRMA) cada QEMU de las partes arranca con «comprueba»
+# (nucleo32/probar.sh) y lo que dice queda en build/pc-castel/<parte>.cmp.
 # VER_A: (0.8.17) carpeta del PC donde se queda lo de cada parte (pruebas.sh, VER_A).
 # RAIZ: dónde van las copias en el PC. Es un tmpfs propio en /mnt/castelpc y no
 # /dev/shm, porque xorriso se niega a crear imágenes bajo /dev (la parte cd
@@ -43,14 +45,15 @@ echo "copiando el proyecto al PC..."
 tar --exclude=./build --exclude=./.git -czf - . | $SSH "sudo rm -rf $RAIZ/$NOMBRE; mkdir -p $RAIZ/$NOMBRE/base && tar -xzf - -C $RAIZ/$NOMBRE/base"
 # 3) las partes, de J en J; cada una en su copia y con su TMPDIR
 echo "partes: $PARTES ($J a la vez)"
+CMP_ENV=; [ -n "${COMPRUEBA:-}" ] && CMP_ENV="COMPRUEBA=$RAIZ/$NOMBRE/{}.cmp"    # (COMPONER-FIRMA)
 inicio=$(date +%s)
 $SSH "cd $RAIZ/$NOMBRE && for p in $PARTES; do echo \$p; done | xargs -P $J -I{} bash -c '
   cp -a base c-{} && cd c-{}/castel && mkdir -p ../tmp && \
-  sudo -E env ${VER_A:+VER_A=$VER_A} TMPDIR=$RAIZ/$NOMBRE/c-{}/tmp TZ=UTC PATH=\$PATH:/usr/sbin:/sbin SOLO={} timeout -k 30 ${TIEMPO:-7200} ./pruebas.sh > ../../{}.log 2>&1; echo \"\$? {}\" > ../../{}.rc'"
+  sudo -E env ${VER_A:+VER_A=$VER_A} $CMP_ENV TMPDIR=$RAIZ/$NOMBRE/c-{}/tmp TZ=UTC PATH=\$PATH:/usr/sbin:/sbin SOLO={} timeout -k 30 ${TIEMPO:-7200} ./pruebas.sh > ../../{}.log 2>&1; echo \"\$? {}\" > ../../{}.rc'"
 echo "tiempo: $(( $(date +%s) - inicio )) s"
 # 4) traer los registros y resumir
 rm -rf build/pc-castel && mkdir -p build/pc-castel
-$SSH "cd $RAIZ/$NOMBRE && tar -cf - *.log *.rc" | tar -xf - -C build/pc-castel
+$SSH "cd $RAIZ/$NOMBRE && tar -cf - *.log *.rc $( [ -n "${COMPRUEBA:-}" ] && echo "--ignore-failed-read *.cmp" )" 2>/dev/null | tar -xf - -C build/pc-castel
 for p in $PARTES; do
   r=$(grep -h "bien, .* mal" build/pc-castel/$p.log 2>/dev/null | tail -1)
   printf '  %-13s %s\n' "$p" "${r:-SIN RESUMEN (mire build/pc-castel/$p.log)}"
