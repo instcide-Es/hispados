@@ -26,7 +26,9 @@
 #   l) (A-1) WIFID sin estar listo («prueba=tarda=WIFID») y NVIDIAD cuelga al
 #      lanzarse, dos veces: se desactiva WIFID (no el último), «puede que no
 #      sea este»;
-#   m) (A-2) apagar como es debido antes de llegar no cuenta como bueno.
+#   m) (A-2) apagar como es debido antes de llegar no cuenta como bueno;
+#   n) sin tarjeta de red, ni Wi-Fi, ni Bluetooth (NVIDIAD simulado, GRABAD
+#      con un lector vacío): tras arrancar, nadie pendiente.
 # Para no rehacerlo todo: NUCLEO_DE=CARPETA y PROGS_DE=CARPETA (como
 # programas/wddm/prueba_wddm_salida.sh). Con KVM si lo hay.
 set -u
@@ -78,7 +80,7 @@ arranca() {   # CASO: un arranque (la imagen, guardando lo escrito)
   D="$T/$1"; mkdir -p "$D"; rm -f "$D/serie.txt" "$D/mon.sock"
   setsid qemu-system-x86_64 -machine q35,accel=$ACEL -m 1024 -smp 2 \
     -drive file="$I",format=raw,if=none,id=d0 -device ide-hd,drive=d0,bus=ide.0 \
-    -display none -serial file:"$D/serie.txt" -monitor unix:"$D/mon.sock",server,nowait -no-reboot -nic none -rtc base=utc > "$D/qemu.txt" 2>&1 &
+    ${QMAS:-} -display none -serial file:"$D/serie.txt" -monitor unix:"$D/mon.sock",server,nowait -no-reboot -nic none -rtc base=utc > "$D/qemu.txt" 2>&1 &
   Q=$!
 }
 fin() { [ -n "$Q" ] && { kill -- -"$Q" 2> /dev/null; wait "$Q" 2> /dev/null; }; Q=; }
@@ -217,6 +219,19 @@ if espera '^/> ' 180; then
   if est | grep -qx "fase=arrancando" && est | grep -qx "pendientes=WIFID" && ! hay 'escritorio OK'; then ok "m) (A-2) apagado como es debido antes de llegar (sin escritorio, antes de 10 s), con WIFID sin estar listo: no se da por bueno"
   else ko "m) ARRANQUE.EST: $(est | paste -sd '|')"; fi
 else ko "m) no llega"; fin; fi
+# n) sin tarjeta de red, ni Wi-Fi, ni Bluetooth: NVIDIAD («nvidia=simula»: acaba) y GRABAD (un lector de CD vacío: se queda
+#    esperando un disco) dicen que están listos; tras el arranque, nadie pendiente
+haz "$T/n.est" "escritorio OK" "" "" ""
+mcopy -o -i "$PRB" "$T/n.est" ::ARRANQUE.EST
+linea "apagar sinpruebas sincasa escribir ordenes grabar nvidia=simula"
+QMAS="-device ide-cd,bus=ide.1" arranca n
+if espera '^/> ' 240 && espera 'Arranque seguro: escritorio OK' 40; then
+  if hay '^Arranque seguro: NVIDIAD, listo$' && hay '^Arranque seguro: GRABAD, listo$' && ! hay 'aún sin decir que estaban listos'; then
+    ok "n) sin tarjeta de red, ni Wi-Fi, ni Bluetooth: NVIDIAD (acaba) y GRABAD (sigue vivo, sin disco) dicen que están listos; nadie se queda pendiente"
+  else ko "n) $(serie | grep 'Arranque seguro\|GRABAD\|NVIDIA:' | paste -sd '|' | cut -c1-500)"; fi
+  apaga
+  est | grep -qx "pendientes=" && ok "n) ARRANQUE.EST: la lista de pendientes, vacía" || ko "n) ARRANQUE.EST: $(est | paste -sd '|')"
+else ko "n) no llega: $(serie | tail -3 | paste -sd '|' | cut -c1-300)"; fin; fi
 if ! cat "$T"/*/serie.txt | iconv -f CP437 -t UTF-8 2> /dev/null | grep -q 'PARADO\|Excepción del núcleo'; then ok "en esos arranques, ninguna parada del núcleo"; else ko "una parada del núcleo"; fi
 echo "RESULTADO: $BIEN bien, $MAL mal (lo dicho, en $T)"
 [ "$MAL" = 0 ]

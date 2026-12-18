@@ -15827,6 +15827,13 @@ la 620 a la 629, CAMARAD de la 640 a la 649, GRABAD de la 650 a la 656:
 `Arranque64.habla`), «listo» (WDDMD, la 660, op 19) o su proceso ha acabado
 (NVIDIAD; o cualquiera: no se ha colgado). Con todos listos, lo que pase
 después ya no se le culpa a ninguno (A-1).
+Sin su aparato, ninguno se queda pendiente para siempre (mirado el 18/12):
+WIFID, BTD, CAMARAD y GRABAD se apuntan lo primero (WIFID solo se lanza con
+una tarjeta conocida o con `wifi=`; BTD, con un adaptador; CAMARAD, con una
+cámara; GRABAD, con un lector: sin disco se queda esperando, ya listo);
+NVIDIAD y WDDMD no se lanzan sin su tarjeta o su driver, y si se lanzan,
+acaban o dicen «listo». Lo malo: lo que hacen con el aparato después de
+apuntarse ya no se les culpa (salvo WDDMD y NVIDIAD).
 
 Con el intérprete o el escritorio (o el servidor) **10 s en marcha**, o al
 apagar como es debido **con el escritorio ya en marcha**, `escritorio OK`.
