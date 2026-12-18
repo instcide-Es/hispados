@@ -16,6 +16,7 @@
  * Sala limpia: hecho a partir de la documentación pública del API.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "dx.h"
+#include "sonada.h"	/* (MEZCLA-80) */
 
 void *memcpy(void *d, const void *s, u32 n) { hx_copia(d, s, n); return d; }
 void *memset(void *d, int c, u32 n) { u8 *p = d; while (n--) *p++ = c; return d; }
@@ -250,22 +251,8 @@ void WINAPI HispaMezBomba(void) {
  * dadas menos las sonadas) es lo que la voz va por delante de lo que se oye
  * (en sus tramas, con su paso; nunca más de lo que lleva mezclado desde que
  * se puso). Sin eso (Hispa-486, o un sistema de antes), «pos»: lo mezclado */
-/* (MEZCLA-80) lo que suena nunca va hacia atrás: «pos» y «dadas» suben a
- * trozos y redondean cada uno por su lado y, si «sonadas» se queda quieta un
- * momento, un trozo nuevo podía dejar el cursor una trama por detrás (lo vio
- * Claude 1: DirectSound con AC'97, «1 veces hacia atrás»). Salvo al dar la
- * vuelta (en bucle) o tras moverla a mano */
-static u32 sin_atras(HxVoz *v, u32 r) {
-  if (v->con_sonada) {
-    if (v->bucle && v->tramas) {
-      u32 d = (r + v->tramas - v->sonada) % v->tramas;
-      if (d > v->tramas / 2) r = v->sonada;      /* (un poco por detrás: la de antes) */
-    } else if (r < v->sonada) r = v->sonada;
-  }
-  v->sonada = r;
-  v->con_sonada = 1;
-  return r;
-}
+/* (MEZCLA-80) lo que suena no va hacia atrás por el redondeo (sonada.h) */
+static u32 sin_atras(HxVoz *v, u32 r) { return hx_sin_atras(&v->sonada, &v->con_sonada, v->bucle, v->tramas, r); }
 u32 WINAPI HispaMezSonada(HxVoz *v) {
   HXSONADO s;
   u32 lag, atras;

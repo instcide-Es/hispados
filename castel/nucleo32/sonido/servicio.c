@@ -446,7 +446,7 @@ static int servicio(int arranque)
 		estado_cambiado = 0;
 		if (ES_ERROR(r))
 			r = 0;
-		mezcla_ms = h_tics() * (1000 / h_hz);	/* (MEZCLA-80, R-2) */
+		mezcla_ms = divide64((u64)h_tics() * 1000, h_hz);	/* (MEZCLA-80, R-2; con cualquier h_hz) */
 		vol_general = para.volumen > 100 ? 100 : para.volumen;
 		en_silencio = para.silencio;
 		mezcla_canales(&para);
