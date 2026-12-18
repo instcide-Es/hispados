@@ -596,6 +596,8 @@ módulo Hilos64
     variable tanda_pid, tanda_ini, tanda_fin: arreglo [256] de nat64     ; [cpu * 4 + k]
     variable tanda_nom: arreglo [4096] de byte          ; [(cpu * 4 + k) * 16]
     variable tanda_sig: arreglo [64] de nat32
+    variable corre_pid: arreglo [64] de nat64           ; el que corre en cada procesador (su proceso y su nombre, de cuando entró:
+    variable corre_nom: arreglo [1024] de byte          ; al acabar un hilo, su nombre pasa a ser «programa»)
 
     función copia_nombre(d: puntero a byte, h: puntero a Hilo)
         variable i: nat32
@@ -611,21 +613,35 @@ módulo Hilos64
     fin
 
     función cuenta_espera(n: puntero a Hilo, h: puntero a Hilo, c: puntero a Cpu)
-        variable ahora, e, ini, fin_, sol, mejor_sol: nat64
+        variable ahora, e, ini, fin_, sol, mejor_sol, ini_q: nat64
         variable i, k, q, mejor: nat32
         variable d, fu: puntero a byte
         ahora := ahora_ns()
-        ; lo que ha corrido h, si es una tanda larga
+        ; lo que ha corrido h, si es una tanda larga; y el que entra
         si c.número < 64 entonces
             si nat64(h) <> c.ociosa y entró_ns[c.número] <> 0 y ahora > entró_ns[c.número] + 2000000 entonces
                 k := c.número * N_TANDAS + tanda_sig[c.número]
                 tanda_sig[c.número] := (tanda_sig[c.número] + 1) mod N_TANDAS
-                tanda_pid[k] := h.pid
+                tanda_pid[k] := corre_pid[c.número]
                 tanda_ini[k] := entró_ns[c.número]
                 tanda_fin[k] := ahora
-                copia_nombre(puntero(nat64(dirección(tanda_nom[k * 16]))), h)
+                d := puntero(nat64(dirección(tanda_nom[k * 16])))
+                fu := puntero(nat64(dirección(corre_nom[c.número * 16])))
+                i := 0
+                mientras i < 16 hacer
+                    d[i] := fu[i]
+                    i := i + 1
+                fin
             fin
             entró_ns[c.número] := ahora
+            d := puntero(nat64(dirección(corre_nom[c.número * 16])))
+            si nat64(n) = c.ociosa entonces
+                corre_pid[c.número] := 0
+                d[0] := 0
+            sino
+                corre_pid[c.número] := n.pid
+                copia_nombre(d, n)
+            fin
         fin
         si n.listo_desde = 0 o nat64(n) = c.ociosa entonces
             n.listo_desde := 0
@@ -665,7 +681,24 @@ módulo Hilos64
             k := k + 1
         fin
         d := puntero(nat64(dirección(n.peor_nom[0])))
-        si mejor <> 0xFFFFFFFF entonces
+        ; (y lo que lleva corriendo ahora el de ese procesador, si es otro)
+        si q <> c.número y q < 64 y entró_ns[q] <> 0 y corre_pid[q] <> 0 entonces
+            ini_q := entró_ns[q]
+            si ini_q < ini entonces ini_q := ini fin
+            si ahora > ini_q y ahora - ini_q > mejor_sol entonces
+                mejor_sol := ahora - ini_q
+                mejor := 0xFFFFFFFE
+            fin
+        fin
+        si mejor = 0xFFFFFFFE entonces
+            n.peor_pid := corre_pid[q]
+            fu := puntero(nat64(dirección(corre_nom[q * 16])))
+            i := 0
+            mientras i < 16 hacer
+                d[i] := fu[i]
+                i := i + 1
+            fin
+        sino si mejor <> 0xFFFFFFFF entonces
             n.peor_pid := tanda_pid[mejor]
             fu := puntero(nat64(dirección(tanda_nom[mejor * 16])))
             i := 0
