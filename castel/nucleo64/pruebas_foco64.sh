@@ -24,8 +24,11 @@
 #      interactivo; sin el foco (otra ventana lo tiene), normal; y con
 #      «prueba=sinfoco», la cifra de antes;
 #   4. en la consola, PRIOPRB permisos: setpriority y sched_setscheduler,
-#      como uid 0 todo y como «nadie» solo bajar; «ESCRITORIO LATENCIA» sin
-#      el escritorio lo dice.
+#      como uid 0 todo y como «nadie» solo bajar; [revisión de Claude 1]
+#      sched_getscheduler, sched_getparam y sched_setparam de otro proceso,
+#      el pedido (y como «nadie», a uno de uid 0, EPERM); la 680 op 3 de
+#      otro usuario, ESRCH; «ESCRITORIO LATENCIA» sin el escritorio lo dice.
+#   (1, [revisión de Claude 1] el registro dice «foco: proceso N», sin el título.)
 #   0. [L-1] en el anfitrión, latencia_v.c: una tecla en la pantalla de
 #      entrada (secreta) no dice ni la ventana ni el proceso, tampoco con
 #      «completo»; una tecla en otra ventana, con «completo», «una tecla en
@@ -163,8 +166,9 @@ if arranca && escritorio "PRIOPRB=paron=100"; then
     ok "[L-1] como «nadie»: BORRA no («ESCRITORIO: BORRA, solo como administrador (uid 0)»), el parón sigue ahí; su informe sin la tecla, sin títulos y sin procesos, y no va al registro: «$(cut -c1-300 <<< "${N#prioprb: nadie: }")»"
   else ko "[L-1] como «nadie»: «$N» $(serie "$S" | grep '^prioprb: nadie: borra' | head -1); al registro: $(serie "$S" | grep -c '^VENTANAS: latencia: ESCRITORIO LATENCIA')"; fi
   serie "$S" | grep -q "^VENTANAS: prioridad: el escritorio, interactiva" \
-    && serie "$S" | grep -q "^VENTANAS: foco: «Parón» (proceso [0-9]*), prioridad interactiva" \
-    && ok "VENTANAS, interactiva; y la ventana con el foco («Parón»), su hilo principal interactivo" \
+    && pp=$(sed -n 's/.*una tecla en «Parón» (proceso \([0-9]*\)).*/\1/p' <<< "$L") && [ -n "$pp" ] \
+    && serie "$S" | grep -q "^VENTANAS: foco: proceso $pp, prioridad interactiva" && ! serie "$S" | grep -q "^VENTANAS: foco: «" \
+    && ok "VENTANAS, interactiva; y la ventana con el foco («Parón», el proceso $pp), su hilo principal interactivo; en el registro, «foco: proceso $pp», sin el título" \
     || ko "la prioridad del escritorio o del foco: $(serie "$S" | grep -E '^VENTANAS: (prioridad|foco):' | head -3 | paste -sd '|')"
   para
 else ko "no llega al escritorio: $(serie "$S" | tail -3 | paste -sd '|')"; para; fi

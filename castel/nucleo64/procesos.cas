@@ -4843,7 +4843,8 @@ módulo Procesos
     ;      nombre de ese proceso, 16); la más larga vuelve a 0. [L-1] A quien
     ;      no es uid 0 ni el escritorio, ese proceso solo si es de su usuario
     ;      (si no, 0 y sin nombre: no se ve qué corre otro usuario)
-    ;   3, pid: la prioridad del principal de pid
+    ;   3, pid: la prioridad del principal de pid (de otro usuario, solo
+    ;      para uid 0 y el escritorio; si no, ESRCH)
     ;   4: las veces que uno ha pasado por viejo (el envejecimiento)
     público función hispa_prioridad(p: puntero a Proceso, h: puntero a Hilo, op: nat64, a2: nat64): ent64
         variable b: nat64
@@ -4924,6 +4925,9 @@ módulo Procesos
                 b := toma(dirección(procs_cerrojo))
                 q := vivo_de(a2)
                 r := -3
+                ; [revisión de Claude 1] de otro usuario, como si no estuviera
+                ; (salvo uid 0 y el escritorio): no se dice qué pids hay
+                si q <> nulo y p.euid <> 0 y p.id <> escritorio_pid y q <> p y q.ruid <> p.ruid y q.ruid <> p.euid entonces q := nulo fin
                 si q <> nulo entonces r := ent64(prio_principal(q)) fin
                 suelta(dirección(procs_cerrojo), b)
                 devolver r
@@ -5060,18 +5064,76 @@ módulo Procesos
         devolver prio_a(p, h, pid, 99, nuestra)
     fin
 
-    ; sched_getscheduler (145): la política (de tiempo real: SCHED_FIFO; de fondo: SCHED_IDLE)
-    público función getscheduler_(p: puntero a Proceso, h: puntero a Hilo, pid: nat64): ent64
-        variable b: nat64
+    ; [revisión de Claude 1] la política (la nuestra: 0, 1 o 5) del hilo que
+    ; llama (pid 0 o su tid) o del principal del proceso pid; -3 (ESRCH) si
+    ; no está. «suyo»: si p puede cambiarlo (puede_señalar, como setpriority)
+    público función política_de(p: puntero a Proceso, h: puntero a Hilo, pid: nat64, ref suyo: bool): ent64
+        variable b, bq: nat64
         variable q: puntero a Proceso
+        variable t: puntero a Hilo
+        variable i: nat32
         variable r: ent64
-        si pid = 0 o pid = h.tid entonces devolver ent64(política_linux(h.política)) fin
+        suyo := cierto
+        si pid = 0 o pid = h.tid entonces devolver ent64(h.política) fin
         r := -3
         b := toma(dirección(procs_cerrojo))
         q := vivo_de(pid)
-        si q <> nulo y q.hilo <> 0 entonces r := 0 fin
+        si q <> nulo entonces
+            suyo := puede_señalar(p, q)
+            bq := toma(dirección(q.h_cerrojo))
+            i := 0
+            mientras i < MAX_HILOS hacer
+                si q.hilos[i] <> 0 entonces
+                    t := puntero(q.hilos[i])
+                    si r = -3 o t.tid = q.id entonces r := ent64(t.política) fin
+                fin
+                i := i + 1
+            fin
+            suelta(dirección(q.h_cerrojo), bq)
+        fin
         suelta(dirección(procs_cerrojo), b)
         devolver r
+    fin
+
+    ; sched_getscheduler (145): la política (de tiempo real: SCHED_FIFO; de
+    ; fondo: SCHED_IDLE), también la de otro proceso (antes, siempre 0)
+    público función getscheduler_(p: puntero a Proceso, h: puntero a Hilo, pid: nat64): ent64
+        variable r: ent64
+        variable suyo: bool
+        r := política_de(p, h, pid, suyo)
+        si r < 0 entonces devolver r fin
+        devolver ent64(política_linux(nat64(r)))
+    fin
+
+    ; sched_setparam (142): con la política de ahora del proceso pedido, solo
+    ; lo que vale (no cambia nada: la prioridad de tiempo real es una sola);
+    ; de otro proceso, como setpriority: solo los suyos (si no, EPERM)
+    público función setparam_(p: puntero a Proceso, h: puntero a Hilo, pid: nat64, dir: nat64): ent64
+        variable x32: nat32
+        variable pol: ent64
+        variable suyo: bool
+        x32 := 0
+        si dir = 0 entonces devolver -22 fin
+        si no copia_de(p, nat64(dirección(x32)), dir, 4) entonces devolver -14 fin
+        pol := política_de(p, h, pid, suyo)
+        si pol < 0 entonces devolver pol fin
+        si no suyo entonces devolver -1 fin
+        si (pol = 1 y x32 >= 1 y x32 <= 99) o (pol <> 1 y x32 = 0) entonces devolver 0 fin
+        devolver -22
+    fin
+
+    ; sched_getparam (143): la del proceso pedido (50 si es de tiempo real)
+    público función getparam_(p: puntero a Proceso, h: puntero a Hilo, pid: nat64, dir: nat64): ent64
+        variable x32: nat32
+        variable pol: ent64
+        variable suyo: bool
+        si dir = 0 entonces devolver -22 fin
+        pol := política_de(p, h, pid, suyo)
+        si pol < 0 entonces devolver pol fin
+        x32 := 0
+        si pol = 1 entonces x32 := 50 fin
+        si no copia_a(p, dir, nat64(dirección(x32)), 4) entonces devolver -14 fin
+        devolver 0
     fin
 
     función política_linux(x: nat64): nat64

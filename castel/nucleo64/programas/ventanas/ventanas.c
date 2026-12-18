@@ -390,8 +390,10 @@ static void pon_foco(int i)
 		int pid = i >= 0 ? W[i].pid : 0;
 		long r = syscall(680, 1, (long)(pid > 0 ? pid : 0));
 
+		/* [revisión de Claude 1] sin el título: el registro va en los
+		 * informes, y los títulos dicen documentos y páginas */
 		if (i >= 0 && pid > 0)
-			di("foco: «%s» (proceso %d), prioridad %s", W[i].titulo, pid, r >= 0 && r <= 3 ? pn[r] : "(el núcleo no lo hace)");
+			di("foco: proceso %d, prioridad %s", pid, r >= 0 && r <= 3 ? pn[r] : "(el núcleo no lo hace)");
 	}
 }
 
@@ -2557,8 +2559,9 @@ static void pulsa(int b)
 	{			/* [h64-prioridad-foco] el último clic y dónde */
 		int wv = entrada ? -1 : ventana_en(x, y);
 
-		/* [L-1] en la pantalla de entrada (las contraseñas), ni dónde */
-		if (entrada)
+		/* [L-1] en la pantalla de entrada (las contraseñas) o con una
+		 * pregunta de permiso a la vista (la cámara, grabar), ni dónde */
+		if (entrada || camv_pregunta() || grabv_pregunta())
 			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", NULL, 0, 1);
 		else if (wv >= 0)
 			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", W[wv].titulo, W[wv].pid, 0);
@@ -2800,8 +2803,9 @@ static void tecla(int codigo, int valor)
 	if (valor == 1) {	/* [h64-prioridad-foco] la última tecla y quién la recibe */
 		/* [L-1, Claude 1] nunca qué tecla; y en la pantalla de entrada (las
 		 * contraseñas: entrar, «como administrador», bloquear, lo que
-		 * confirman los de lanza_root), ni dónde */
-		if (entrada)
+		 * confirman los de lanza_root) o con una pregunta de permiso a la
+		 * vista (la cámara, grabar), ni dónde */
+		if (entrada || camv_pregunta() || grabv_pregunta())
 			lat_entrada("una tecla", NULL, 0, 1);
 		else if (foco >= 0)
 			lat_entrada("una tecla", W[foco].titulo, W[foco].pid, 0);

@@ -15899,6 +15899,18 @@ administrador (uid 0)») y su consulta no va al registro. La 680, op 2: a
 quien no es uid 0 ni el escritorio, el proceso que tenía el procesador solo
 si es de su usuario (si no, 0 y sin nombre).
 
+**[Revisión de Claude 1, los restos]** Tampoco la ventana ni el proceso
+con una pregunta de permiso de VENTANAS a la vista (la cámara, grabar); las
+contraseñas de VENTANAS van todas por la pantalla de entrada. Una ventana
+de un programa que pide una contraseña (Ajustes, REDWIFI) no se puede
+distinguir (el protocolo no lo dice): de ella se guarda «una tecla» y el
+título, que solo ven uid 0 y el escritorio. El registro dice «foco: proceso
+N, prioridad ...», sin el título. En el núcleo: sched_setparam (142) y
+sched_getparam (143) miran el proceso pedido (antes, el hilo que llama), y
+setparam a otro, como setpriority (solo los suyos, si no EPERM);
+sched_getscheduler (145) de otro dice su política de verdad (antes, 0); la
+680 op 3 de un proceso de otro usuario, ESRCH (salvo uid 0 y el escritorio).
+
 ### Las pruebas
 
 - `prsmp64.cas` (en cada arranque de la batería): «foco + 4 hilos que gastan

@@ -351,6 +351,34 @@ static int permisos(void)
 	mira(pon_politica(0, SCHED_FIFO, &sp) == 0 && (int)syscall(145, 0) == SCHED_FIFO && syscall(680, 3, (long)getpid()) == 0, "uid 0: SCHED_FIFO, tiempo real");
 	sp.sched_priority = 0;
 	mira(pon_politica(0, SCHED_OTHER, &sp) == 0 && setpriority(PRIO_PROCESS, 0, 0) == 0 && syscall(680, 3, (long)getpid()) == 2, "uid 0: otra vez normal");
+	/* [revisión de Claude 1] 142, 143 y 145 de otro proceso: el pedido, no el que llama */
+	pid_t hijo = fork();
+	if (hijo == 0) {
+		so_duerme(4000);
+		_exit(0);
+	}
+	so_duerme(200);		/* (recién hecho por fork, sus hilos aún no están: un momento) */
+	{
+		struct sched_param q = { .sched_priority = 0 };
+
+		{
+			char t[200];
+			int r1 = pon_politica(hijo, SCHED_IDLE, &q), e1 = errno;
+			long r2 = syscall(145, (long)hijo), r3 = syscall(145, 0);
+
+			snprintf(t, sizeof t, "uid 0: sched_getscheduler de otro (de fondo): SCHED_IDLE (antes, siempre 0); el suyo, SCHED_OTHER (%d/%d, %ld, %ld)", r1, r1 ? e1 : 0, r2, r3);
+			mira(hijo > 0 && r1 == 0 && r2 == SCHED_IDLE && r3 == SCHED_OTHER, t);
+		}
+		q.sched_priority = 10;
+		mira(pon_politica(hijo, SCHED_FIFO, &q) == 0 && syscall(145, (long)hijo) == SCHED_FIFO, "uid 0: sched_getscheduler de otro (tiempo real): SCHED_FIFO");
+		q.sched_priority = 0;
+		mira(syscall(143, (long)hijo, &q) == 0 && q.sched_priority == 50 && syscall(143, 0, &q) == 0 && q.sched_priority == 0,
+		     "uid 0: sched_getparam mira el pid pedido (el de tiempo real: 50; el suyo, normal: 0)");
+		q.sched_priority = 10;
+		errno = 0;
+		r = (int)syscall(142, (long)hijo, &q);
+		mira(r == 0 && syscall(142, 0, &q) == -1 && errno == EINVAL, "uid 0: sched_setparam mira el pid pedido (10 vale para el de tiempo real, no para él, normal)");
+	}
 	if (setresgid(65534, 65534, 65534) || setresuid(65534, 65534, 65534)) {
 		mira(0, "no se puede pasar a «nadie»");
 		return 1;
@@ -372,6 +400,21 @@ static int permisos(void)
 	errno = 0;
 	r = (int)syscall(680, 1, (long)getpid());
 	mira(r == -1 && errno == EPERM, "nadie: «el foco» (la 680) solo lo da el escritorio");
+	{
+		struct sched_param q = { .sched_priority = 10 };
+
+		errno = 0;
+		r = (int)syscall(142, (long)hijo, &q);
+		mira(r == -1 && errno == EPERM, "nadie: sched_setparam a un proceso de uid 0, no (EPERM)");
+		errno = 0;
+		r = (int)syscall(680, 3, (long)hijo);
+		mira(r == -1 && errno == ESRCH, "nadie: la 680 op 3 de un proceso de uid 0 no dice si existe (ESRCH)");
+		errno = 0;
+		r = (int)syscall(680, 3, 1L);
+		mira(r == -1 && errno == ESRCH && syscall(680, 3, (long)getpid()) == 3, "nadie: la 680 op 3 del 1, tampoco; la suya, sí");
+	}
+	if (hijo > 0)
+		waitpid(hijo, NULL, 0);
 	printf("prioprb: permisos: %d bien, %d mal\n", bien_, mal_);
 	return mal_ != 0;
 }
