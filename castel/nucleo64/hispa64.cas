@@ -1130,6 +1130,7 @@ módulo Hispa64
         variable n: nat64
         variable r: ent64
         si cerrar entonces para_wddm() fin  ; [W3] el driver de gráficos del fabricante, parado como es debido
+        si cerrar entonces Arranque64.arranque_listo() fin     ; [arranque seguro] se apaga como es debido: el arranque fue bien
         pant_al_día()                       ; [etapa 8] lo que quede por dibujar
         si cb_n = 0 entonces devolver fin
         n := cb_sucios

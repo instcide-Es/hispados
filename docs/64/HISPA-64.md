@@ -15821,7 +15821,8 @@ NVIDIAD, WIFID, BTD, CAMARAD y GRABAD**: el gancho está en `Procesos.lanza`,
 por el nombre del programa, así vale también para los hilos que los vuelven
 a lanzar) el núcleo apunta `estado=empezando X` en **ARRANQUE.EST** y lo
 deja en el disco. Con el intérprete o el escritorio (o el servidor) **10 s
-en marcha**, `estado=escritorio OK` (la cuenta, a cero). Si el arranque
+en marcha**, o al apagar como es debido, `estado=escritorio OK` (la cuenta,
+a cero). Si el arranque
 anterior se quedó en `empezando X` **dos veces seguidas con la misma X**, X
 ya no se lanza (`desactivado=X`): `Procesos.lanza` dice que no («desactivado
 por un fallo de arranque (ARRANQUE REACTIVAR)»).
