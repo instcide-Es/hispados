@@ -8,7 +8,12 @@ Los fallos de seguridad se cuentan sin detalles que sirvan para aprovecharlos.
 **El Navegador sigue en pruebas**: mientras tanto, mejor no usarlo en páginas
 que no sean de fiar.
 
-## 0.8.31 (en preparación): más de 1 GB de memoria
+## 0.8.31 (en preparación, de pruebas): más de 1 GB de memoria, el arranque seguro y un escritorio más suelto
+
+**Todavía sin publicar**: falta probar la memoria de prueba en equipos de
+verdad con 2 GB o más.
+
+**Más de 1 GB de memoria**
 
 - **Hispa-Pentium usa ya la memoria de encima de 1 GB**: hasta unos 3-3,5 GB
   (la que cabe debajo de los 4 GB en un sistema de 32 bits; en VirtualBox
@@ -18,8 +23,64 @@ que no sean de fiar.
   la necesitan ahí. Lo de encima de los 4 GB sigue sin verse (hará falta PAE).
 - El Administrador de tareas, «Acerca de», el Panel de control y la orden MEM
   dicen la memoria que se usa de verdad.
+- Los programas de Windows viejos que preguntan cuánta memoria hay reciben
+  como mucho 2 GB, como en Windows (con 3 GB, algunos se creían sin memoria).
 - Si algo fallara con tanta memoria, «sinmemoriaalta» en la línea del
   arranque vuelve a lo de antes (1 GB).
+
+**El arranque seguro**
+
+- Si un controlador (la red, el Wi-Fi, el sonido, el Bluetooth o ACPI) hace
+  que el equipo no llegue a arrancar **dos veces seguidas**, a la tercera no
+  se pone en marcha y el escritorio lo dice, con un botón **«Volver a
+  activarlo»** (con usuarios, pide la contraseña de un administrador). Si se
+  estaban cargando varios a la vez, el aviso dice que puede que no sea ese.
+- En el menú del arranque, la entrada nueva **«a prueba de fallos»** arranca
+  sin ninguno de esos cinco. `DISPOSIT /ARRANQUE` dice cómo está y
+  `DISPOSIT /REACTIVAR` vuelve a activar uno.
+- Con el disco de solo lectura (el CD) no se lleva la cuenta.
+
+**Un escritorio más suelto**
+
+- **La flecha del ratón no se para** aunque el escritorio esté ocupado: se
+  sigue moviendo mientras un programa lo tiene trabajando.
+- **El escritorio repinta solo lo que cambia**: al mover o tapar ventanas se
+  dibuja mucho menos (en la prueba con cinco programas, unas diez veces menos
+  puntos). Los vídeos y las consolas en una ventana van igual de rápido que
+  antes.
+- **ESCRITORIO LATENCIA** y la pestaña «Latencia» del Administrador de
+  tareas dicen qué programa, tecla o clic causó un parón del escritorio (sin
+  apuntar qué tecla era: solo «una tecla»).
+
+**Las consolas y el sonido**
+
+- **En Hispa-Nes, Hispa-System e Hispa-Spectrum manda el reloj y el sonido se
+  ajusta solo**: cada cuadro a su hora, sin cortes ni tirones aunque la
+  tarjeta de sonido vaya un poco más deprisa o más despacio que el reloj. F9
+  y /FPS dicen los tirones por minuto y cómo va el sonido.
+- **Ya no se oye un pequeño corte al empezar un tono o un sonido corto**
+  (pasaba desde la 0.8.29), ni un hueco en el segundo sonido de un programa
+  que deja el canal abierto; y el sonido de los programas de Windows ya no
+  «va hacia atrás» con búferes en bucle cortos.
+
+**Lo que queda para la 0.8.32**
+
+- Lo que lanza el propio escritorio todavía cuenta como lanzado por el
+  sistema para encender WireGuard, SSH y Tailscale.
+- Al cambiar de red, la IP de la red anterior puede tardar en soltarse.
+- Un servidor de Tailscale que conteste muy despacio, a trocitos, aún puede
+  alargar la espera del principio.
+- Una imagen PNG pequeña que al descomprimirse crece muchísimo todavía puede
+  pedir mucha memoria al abrirla.
+- Una pulsación de Control muy corta (más corta que una vuelta del
+  escritorio) puede perderse.
+- La memoria de encima de los 4 GB (PAE).
+
+**Los paquetes que suben**: **base 0.8.31** (el núcleo: la memoria alta, el
+arranque seguro, el puntero de rescate, el compositor por zonas y ESCRITORIO
+LATENCIA), **Mi equipo 0.9.20** (DISPOSIT /ARRANQUE y /REACTIVAR),
+**Sonido 1.5.2**, **Programas de Windows (win32) 1.9.4** y **Consolas 1.2.2**.
+Los demás, como en la 0.8.30.
 
 ## 0.8.30 (de pruebas y de seguridad)
 

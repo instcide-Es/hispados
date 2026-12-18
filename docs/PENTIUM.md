@@ -359,6 +359,12 @@ por su dirección física, con la identidad, que no puede pasar de 1 GB (de
   con su ventana toda la de encima de 1 GB, como antes).
 - Lo que da QEMU (i440fx): con 3 GB o más, 3 GB por debajo de los 4 GB (lo
   demás, encima: no se ve); VirtualBox deja unos 3,5 GB por debajo.
+- **Las pruebas**: la parte 88, `SOLO=memoria` (`pruebas_memoria.sh`; era la
+  85 en la rama `pentium-memoria`, que al juntar la 0.8.31 se quedó para
+  componer): con `-m` 256 a 8192, la memoria vista, dos programas que llenan
+  y releen más de 1 GB entre los dos, el DMA del disco en la memoria baja,
+  `sinmemoriaalta` y `termo`, y 64 MB como siempre. `MEMORIA=3072
+  ./pruebas.sh` pone esa memoria a todas las máquinas de QEMU de la batería.
 
 - Los marcos salen del **mapa de memoria de multiboot**; sin él, de la memoria
   alta que diga el cargador (de la «memoria alta» de multiboot: lo de encima

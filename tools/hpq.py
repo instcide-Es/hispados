@@ -498,6 +498,9 @@ VERSION_0829 = '0.8.29'
 # (0.8.30, 17/12/2026) versión de seguridad: los discos dañados (DD-1 a DD-11 de Claude 1), las cuentas sin signo
 # (SS-1 a SS-5), Tailscale y la red (U1, RS-1 a RS-6), U3 (WG, SSHD y Tailscale, en el modo administrador) y WIN32.LOG
 VERSION_0830 = '0.8.30'
+# (0.8.31, 18/12/2026, de pruebas) la memoria de encima de 1 GB (sin PAE), el arranque seguro, el puntero de rescate,
+# el compositor por zonas con firma, ESCRITORIO LATENCIA y, en las consolas y el sonido, MEZCLA-80 y el ritmo
+VERSION_0831 = '0.8.31'
 SISTEMA = [
     # (VENTANA-ÚNICA, rama ventana-unica) 0.8.14: el núcleo con unica.cas (una
     # sola ventana del Wi-Fi, del Escudo, de Programas y actualizaciones...; el
@@ -518,7 +521,8 @@ SISTEMA = [
     # (0.8.28) y los arreglos de seguridad de la auditoría 0.8.26
     # (0.8.29) y los de las auditorías del 14/12 (carreras, memoria, cuotas, x87, FS/GS, la letra del sistema)
     # (0.8.30) y los discos dañados, las cuentas sin signo y U3
-    ('base', VERSION_0830, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
+    # (0.8.31) y la memoria alta, el arranque seguro (la llamada 265), el puntero de rescate, el compositor por zonas y LATENCIA
+    ('base', VERSION_0831, 'El sistema base: el núcleo, el intérprete de órdenes, los usuarios, el asistente, INSTALAR, formatear y particionar, el arranque, el Panel de control y la hora por Internet', '', [
         ('ESCRIT8.BIN', r'\HISPA\NUCLEO.BIN'), ('ORDENES.BIN', r'\HISPA\ORDENES.BIN'), ('RATON.BIN', r'\HISPA\RATON.BIN'),
         ('FORMATEA.BIN', r'\HISPA\FORMATEA.BIN'), ('PARTICIO.BIN', r'\HISPA\PARTICIO.BIN'),
         ('TECLADO.BIN', r'\HISPA\TECLADO.BIN'),      # (TABLETA, 0.8.16) el teclado en pantalla
@@ -558,7 +562,8 @@ SISTEMA = [
     # leídos aparte por MINIAT /ICONOS; si no, uno de Hispa, de Windows o de MS-DOS, cada uno con su forma); «Por tipo»
     # (las carpetas, los programas y lo demás por grupos), el orden de siempre y recordado (EQUIPO.INI); y (SELECCIÓN)
     # elegir el texto de la dirección y de los campos (Mayús y las flechas, Ctrl+A, Ctrl+C/X/V, dos y tres clics)
-    ('equipo', '0.9.19', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
+    # (0.8.31) 0.9.20: DISPOSIT /ARRANQUE y /REACTIVAR (el arranque seguro, la llamada 265: con una base de antes, error)
+    ('equipo', '0.9.20', 'Mi equipo, el explorador de archivos (carpetas, vistas, copiar y pegar, la Papelera, buscar, las miniaturas, formatear y las particiones) y el Administrador de dispositivos', 'base >= ' + VERSION_0820, [
         ('EQUIPO.BIN', r'\HISPA\EQUIPO.BIN'), ('MINIAT.BIN', r'\HISPA\MINIAT.BIN'), ('DISPOSIT.BIN', r'\HISPA\DISPOSIT.BIN')]),
     # (TABLETA, 0.8.16) MUESTRA: los campos (controles.cas) dicen al núcleo dónde se escribe
     # (0.8.17, 02/12/2026) cambia de verdad frente al publicado (la biblioteca de los programas: la casilla de contraseña, la pantalla) y sube: ejemplos 0.8.17
@@ -710,7 +715,9 @@ SISTEMA = [
     # nuestros («sonido=» en SONIDO.INI); lo que dice el de BSD, a ARRANQUE.TXT (la llamada 193: pide la base 0.8.20)
     # (0.8.23) 1.4: el LPE de las tabletas Bay Trail con el firmware SOF (aparte; solo el conocido, por su SHA-256)
     # (0.8.24) 1.5: el firmware SOF, en la unidad DEL SISTEMA (SC_INFO_UNIDAD); si no se sabe cuál es, no se carga
-    ('sonido', '1.5.1', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
+    # (0.8.31) 1.5.2: MEZCLA-80 (sin «hueco al empezar», el tono da 100 ms de una vez, lo sonado nunca va atrás; con una base
+    # de antes, el canal empieza igual con sus 80 ms o al dejar de crecer)
+    ('sonido', '1.5.2', 'El sonido: el servicio de sonido (HD Audio, ALi M5451, AC\'97, Sound Blaster 16 y el LPE de las tabletas Bay Trail; SONIDO.BIN y la orden SONIDO), los sonidos del sistema y, de prueba, los controladores de sonido de OpenBSD (capa BSD)',
      'base >= ' + VERSION_0820, [
         ('SONIDO.BIN', r'\HISPA\SONIDO.BIN'), ('INICIO.WAV', r'\HISPA\INICIO.WAV'), ('APAGAR.WAV', r'\HISPA\APAGAR.WAV'),
         ('AVISO.WAV', r'\HISPA\AVISO.WAV'), ('ERROR.WAV', r'\HISPA\ERROR.WAV'),
@@ -768,7 +775,8 @@ SISTEMA = [
     # con la base de antes; con la 0.8.24, el acceso sale en el menú Inicio
     # (0.8.25) 1.7: el árbol (SysTreeView32), GetDiskFreeSpace de la unidad de la ruta, Alt Gr, CF_UNICODETEXT, la carpeta de trabajo (200, 7), TEMP del usuario y la auditoría de la 0.8.24
     # (0.8.27) 1.9: ReadFile y WriteFile sueltan el cerrojo grande mientras trabaja el disco (los otros hilos del programa siguen)
-    ('win32', '1.9.3', 'Programas de Windows de 32 bits, juegos e instaladores (también los «repack»: Inno + ISDone + unarc.dll): hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
+    # (0.8.31) 1.9.4: GlobalMemoryStatus topado en 0x7FFFFFFF (MEM-2) y DirectSound/WINMM con sonada.h (R-3, R-4)
+    ('win32', '1.9.4', 'Programas de Windows de 32 bits, juegos e instaladores (también los «repack»: Inno + ISDone + unarc.dll): hilos, SEH, registro, Unicode, DirectX (con sonido, CD, mandos y el refresco), OpenGL, WININET; WIN32.BIN, sus DLL y los ejemplos', 'base >= ' + VERSION_0819, [
         ('WIN32.BIN', r'\HISPA\WIN32.BIN'),
         ('MSVCRT.DLL', r'\WIN32\MSVCRT.DLL'), ('UCRT.DLL', r'\WIN32\UCRT.DLL'), ('COMCTL32.DLL', r'\WIN32\COMCTL32.DLL'),
         ('WINMM.DLL', r'\WIN32\WINMM.DLL'), ('DDRAW.DLL', r'\WIN32\DDRAW.DLL'), ('DSOUND.DLL', r'\WIN32\DSOUND.DLL'),
@@ -1090,7 +1098,8 @@ OPCIONALES = [
     # contador de cuadros (F9), la pantalla completa estirada y la medida al registro (250/9 y 250/10:
     # con una base de antes, sin el tiempo de componer ni el registro)
     # (0.8.19) 1.2: (auditoría del 02/12) la cinta del Spectrum, TZX y SMS sin leer de más, los prefijos DD/FD del Z80
-    ('consolas', '1.2.1', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
+    # (0.8.31) 1.2.2: (CONSOLAS-RITMO) manda el reloj y el sonido se ajusta solo (ritmo.c); F9 y /FPS dicen el ritmo
+    ('consolas', '1.2.2', 'Las consolas: Hispa-Nes, Hispa-System e Hispa-Spectrum (con Cometas, Buzo y las pruebas, nuestros; sin ROM), con los mandos USB y Bluetooth',
      'base >= 0.8.4',
      [(o + '/' + j + '.' + e if o else j + '.' + e, '\\HISPA\\' + d + '\\' + j + '.' + e)
       for j in ('HISPANES', 'HISPASMS', 'HISPAZX')
