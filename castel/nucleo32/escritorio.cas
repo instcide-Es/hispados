@@ -1553,11 +1553,38 @@ módulo Escritorio
         texto(valor(l), 64, 42, "el equipo no llegó a arrancar dos veces seguidas", TINTA)
         texto(valor(l), 64, 62, "mientras se cargaba. Si ya está arreglado, vuelva a activarlo", TINTA)
         texto(valor(l), 64, 82, "aquí o en el Administrador de dispositivos (DISPOSIT /REACTIVAR).", TINTA)
+        ; (A-1) había más de uno a medio cargar: el culpable puede ser otro
+        si Arrseguro.aviso_varios entonces texto(valor(l), 64, 102, "Se estaban cargando otros a la vez: puede que no sea este.", TINTA) fin
         pulsador(v_arr, an - 340, 124, 200, 30, "Volver a activarlo", 0x5AA6F4, 0x2468C8, AC_ARR_REACTIVAR)
         pulsador(v_arr, an - 124, 124, 100, 30, "Aceptar", 0x5AA6F4, 0x2468C8, AC_ARR_ACEPTAR)
         repintada(v_arr, 0, 0, an, 176)
         sonar(SS_AVISO)
         escribir("escritorio: aviso: ", t, " (arranque seguro)\n")
+    fin
+
+    ; (ARRANQUE-SEGURO) volver a activar lo del aviso; lo que hay que
+    ; decir, a arr_dice (lo enseña la tarea del escritorio: esto puede ir en
+    ; otra tarea)
+    variable arr_dice: arreglo [100] de byte
+    variable arr_hay_dice: bool
+    función reactiva_y_dice()
+        si Arrseguro.reactiva(dirección(Arrseguro.aviso[0])) entonces
+            copiar_hasta(arr_dice, "Activado otra vez: se pondrá en marcha en el próximo arranque", 100)
+        sino
+            copiar_hasta(arr_dice, "No se ha podido guardar (la unidad del sistema no se deja escribir)", 100)
+        fin
+        arr_hay_dice := cierto
+    fin
+
+    ; (ARRANQUE-SEGURO) con usuarios: la contraseña del administrador de la
+    ; sesión, en una tarea aparte
+    función confirma_y_reactiva(n: nat32)
+        si confirma_admin_para(5) entonces
+            reactiva_y_dice()
+        sino
+            copiar_hasta(arr_dice, "No se ha vuelto a activar: hace falta la contraseña de un administrador", 100)
+            arr_hay_dice := cierto
+        fin
     fin
 
     ; el globo de los avisos del USB, encima de la bandeja: se va solo a los
@@ -3006,7 +3033,7 @@ módulo Escritorio
         guarda_semilla(falso)                   ; (USUARIOS) la semilla del azar, nueva, para el arranque siguiente
         acabar_programas(200)
         recoger_huérfanas()
-        Arrseguro.listo()                       ; (ARRANQUE-SEGURO) apagar o reiniciar a mano: el arranque fue bien
+        Arrseguro.al_apagar_a_mano()            ; (ARRANQUE-SEGURO) apagar o reiniciar desde el escritorio: el arranque fue bien (A-2: solo si ya se veía)
         vaciar_discos()
         si reiniciar entonces
             escribir("escritorio: reiniciar\n")
@@ -3308,13 +3335,16 @@ módulo Escritorio
             caso AC_CERRAR_AVISO: cierra_cuadro(v_aviso)
             caso AC_ARR_ACEPTAR: cierra_cuadro(v_arr)          ; (ARRANQUE-SEGURO)
             caso AC_ARR_REACTIVAR:
+                ; con usuarios, solo un administrador y con su contraseña (como
+                ; la llamada 265 pide el modo administrador): se pregunta en
+                ; otra tarea (la del escritorio no puede quedarse esperando)
                 cierra_cuadro(v_arr)
                 si hay_cuentas y (sesión = 0 o no es_admin_uid(sesión)) entonces
                     aviso("Para volver a activarlo hace falta un administrador (DISPOSIT /REACTIVAR)")
-                sino si Arrseguro.reactiva(dirección(Arrseguro.aviso[0])) entonces
-                    aviso("Activado otra vez: se pondrá en marcha en el próximo arranque")
+                sino si hay_cuentas entonces
+                    si crear_tarea("Reactivar", nat32(dirección(confirma_y_reactiva)), 0) = nulo entonces aviso("No quedan tareas: pruebe otra vez") fin
                 sino
-                    aviso("No se ha podido guardar (la unidad del sistema no se deja escribir)")
+                    reactiva_y_dice()
                 fin
         fin
     fin
@@ -4920,6 +4950,11 @@ módulo Escritorio
                 ; (ARRANQUE-SEGURO) 10 s en el escritorio: «escritorio OK» (los
                 ; servicios del arranque ya han tenido tiempo de ponerse en
                 ; marcha); y el aviso de lo desactivado (con usuarios, al entrar)
+                mira_drivers_listos()         ; (ARRANQUE-SEGURO, A-1) los que ya están listos, fuera de los pendientes
+                si arr_hay_dice entonces
+                    arr_hay_dice := falso
+                    aviso(arr_dice)
+                fin
                 si arranque_hecho y no arr_listo y tics - arr_desde >= 10 * HZ entonces
                     arr_listo := cierto
                     Arrseguro.listo()
@@ -5133,6 +5168,7 @@ módulo Escritorio
             lanza_vigilante_agenda()
         fin
         arr_desde := tics             ; (ARRANQUE-SEGURO)
+        Arrseguro.escritorio_visto := cierto
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
         ; (TERMO) la memoria del Termómetro: con «termo» en la línea del cargador, se abre solo
         si palabra_del_cargador("termo") <> nulo entonces

@@ -1156,7 +1156,7 @@ módulo Usuario
         variable args: arreglo [16] de byte     ; (el nombre de un cerrojo, la 239)
         variable r, u: nat32
         variable p: puntero a byte
-        Arrseguro.mira_listo()                  ; (ARRANQUE-SEGURO) sin escritorio: ¿10 s ya?
+        si Arrseguro.hay_pendientes() o Arrseguro.mira_pendiente() entonces mira_drivers_listos() fin    ; (ARRANQUE-SEGURO)
         según n
             caso 1:
                 si no puede(a, b, falso) entonces devolver 0xFFFFFFFF fin
@@ -1562,6 +1562,22 @@ módulo Usuario
         devolver NO_VALE
     fin
 
+    ; (ARRANQUE-SEGURO) los drivers que ya están listos (se han apuntado
+    ; como servicio o han dicho lo que tienen) salen de los pendientes del
+    ; arranque seguro; y, sin escritorio, ¿10 s ya? (arrseguro.cas). En cada
+    ; llamada al sistema mientras haya pendientes, cada segundo del
+    ; escritorio y en la consola del núcleo
+    público función mira_drivers_listos()
+        si Arrseguro.hay_pendientes() entonces
+            si hay_servicio() entonces Arrseguro.driver_listo("RED.BIN") fin
+            si hay_wifi() entonces Arrseguro.driver_listo("WIFI.BIN") fin
+            si hay_servicio_sonido() y sonido_listo entonces Arrseguro.driver_listo("SONIDO.BIN") fin
+            si hay_servicio_bt() entonces Arrseguro.driver_listo("BT.BIN") fin
+            si hay_energía o fin_de_acpi entonces Arrseguro.driver_listo("ACPI.BIN") fin
+        fin
+        Arrseguro.mira_listo()
+    fin
+
     ; pone en marcha el servicio de red (RED.BIN, de la unidad del sistema o
     ; de su \HISPA) y espera a que se apunte (hasta 3 s). Falso si no puede
     ; ser: con «sinred», si ya dijo que no hay tarjeta o si no está.
@@ -1590,6 +1606,7 @@ módulo Usuario
             t := tarea_de(id)
             si t = nulo o t.estado = ACABADA entonces romper fin
         fin
+        mira_drivers_listos()                   ; (ARRANQUE-SEGURO)
         devolver hay_servicio()
     fin
 
@@ -1624,6 +1641,7 @@ módulo Usuario
             t := tarea_de(id)
             si t = nulo o t.estado = ACABADA entonces romper fin
         fin
+        mira_drivers_listos()                   ; (ARRANQUE-SEGURO)
         devolver hay_servicio_sonido()
     fin
 
@@ -1655,6 +1673,7 @@ módulo Usuario
             t := tarea_de(id)
             si t = nulo o t.estado = ACABADA entonces romper fin
         fin
+        mira_drivers_listos()                   ; (ARRANQUE-SEGURO)
         devolver hay_servicio_bt()
     fin
 
@@ -1811,6 +1830,7 @@ módulo Usuario
             caso 2: devolver "Para cambiar las cuentas hace falta la contraseña de un administrador"
             caso 3: devolver "Para abrir «Dejar entrar a Claude» (la consola remota)"
             caso 4: devolver "Para terminar un servicio o un programa de otro"
+            caso 5: devolver "Para volver a activar un driver desactivado por un fallo de arranque"
         fin
         devolver "(cambiar y borrar los archivos del sistema)"
     fin
@@ -1958,19 +1978,25 @@ módulo Usuario
     ; confirma_y_termina), nunca el escritorio: la ventanita la atiende él.
     ; Cierto si se confirma
     público función confirma_admin_de_la_sesión(): bool
+        devolver confirma_admin_para(4)
+    fin
+
+    ; (ARRANQUE-SEGURO) lo mismo, con otro motivo (5: volver a activar un
+    ; driver desactivado por un fallo de arranque, el aviso del escritorio)
+    público función confirma_admin_para(motivo: nat32): bool
         variable c: puntero a Cuenta
         variable sí: bool
         si no hay_cuentas o sesión = 0 o no es_admin_uid(sesión) entonces devolver falso fin
         si no escritorio_en_marcha o no hay_pantalla entonces devolver falso fin
         c := de_id(sesión)
         tomar(cerrojo_admin)
-        motivo_admin := 4
+        motivo_admin := motivo
         si c <> nulo y c.clave[0] <> 0 entonces sí := pide_clave_en_pantalla(c) sino sí := pregunta_en_pantalla() fin
         soltar(cerrojo_admin)
         si sí entonces
-            imprimir1("permisos: el Administrador de tareas, confirmado en la pantalla (la tarea %u)\n", actual.id)
+            imprimir2("permisos: %s, confirmado en la pantalla (la tarea %u)\n", nat32(texto_del_motivo()), actual.id)
         sino
-            imprimir1("permisos: el Administrador de tareas, no confirmado en la pantalla (la tarea %u)\n", actual.id)
+            imprimir2("permisos: %s, no confirmado en la pantalla (la tarea %u)\n", nat32(texto_del_motivo()), actual.id)
         fin
         devolver sí
     fin
@@ -3356,7 +3382,7 @@ módulo Usuario
                     imprimir2("permisos: acceso denegado a reiniciar el equipo (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
                     devolver DENEGADO
                 fin
-                Arrseguro.listo()               ; (ARRANQUE-SEGURO) reiniciar a mano: el arranque fue bien
+                Arrseguro.al_apagar_a_mano()    ; (ARRANQUE-SEGURO) reiniciar a mano: bueno solo si ya se veía el escritorio (A-2)
                 vaciar_discos()
                 tomar_consola()
                 escribir("reiniciar\n")

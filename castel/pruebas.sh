@@ -558,9 +558,11 @@
 #  87. (ARRANQUE-SEGURO, SOLO=arrseguro) El driver que tumba el arranque se desactiva
 #      solo (pruebas_arrseguro.sh; nucleo32/arrseguro.cas): con «pruebacuelga=RED.BIN»
 #      cuelga, un arranque bueno pone la cuenta a cero, dos seguidos y el tercero lo
-#      salta, llega al escritorio y avisa («Volver a activarlo»); DISPOSIT /ARRANQUE y
-#      /REACTIVAR; el corte a medias (ARRANQUE.NUE) y la basura; el disco de solo
-#      lectura (sin efecto); «minimo».
+#      salta, llega al escritorio y avisa («Volver a activarlo»); (A-3) el estado, en su
+#      sitio (un sector; la entrada y la FAT, iguales), y los sectores cortados a medias;
+#      DISPOSIT /ARRANQUE y /REACTIVAR; ARRANQUE.NUE y la basura; el disco de solo
+#      lectura; «minimo»; (A-1) dos pendientes y el culpable no es el último («puede
+#      que no sea este»); (A-2) apagar a mano antes de llegar no cuenta como bueno.
 #      un programa cualquiera no hace de servicio con \HISPA\RED.BIN ni monta el
 #      túnel con WG.BIN /SERVICIO (sí con el modo administrador); un programa
 #      del sistema lee \HISPA y \MENU del sistema aunque trabaje en una memoria
