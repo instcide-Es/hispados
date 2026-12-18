@@ -1544,7 +1544,7 @@ if [ -f $OVMF_C ] && command -v grub-mkimage > /dev/null && command -v mcopy > /
   A=$(sed '1s/^\xEF\xBB\xBF//' "$T/ARRANQUE.TXT" | tr -d '\r')
   if [ $c = 85 ] && hay "$T/ureg.txt" "^Registro: lo de arriba, en ARRANQUE.TXT de /sata0p2$" \
      && [ "$(head -c 3 "$T/ARRANQUE.TXT" | od -An -tx1 | tr -d ' ')" = efbbbf ] && grep -q $'\r$' "$T/ARRANQUE.TXT" \
-     && grep -q "^Línea de órdenes: apagar registro sinmusl$" <<< "$A" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$A" \
+     && grep -q "^Línea de órdenes: apagar registro sinmusl ventanas=titulos$" <<< "$A" && grep -q "^Hispa-64 etapa 11: todo en orden.$" <<< "$A" \
      && [ "$(tail -1 <<< "$A")" = "(el arranque, entero)" ] \
      && [ "$(serie "$T/ureg.txt" | sed -n '/Hispa-64 0.11.* Copyright/,/^Hispa-64 etapa 11/p' | wc -l)" = "$(sed -n '/^Hispa-64 0.11.* Copyright/,/^Hispa-64 etapa 11/p' <<< "$A" | wc -l)" ] \
      && fsck_bien "$T/ureg/hispa64.img" "$r2" $(( g2 - r2 + 1 )) \

@@ -81,7 +81,8 @@ def prepara_imagen(src, dst, linea):
     for l in cuerpo:
         l = l.strip()
         if l.startswith('multiboot2 '):
-            l = 'multiboot2 ' + l.split()[1] + ' ' + linea
+            # [revisión de Claude 1] con los títulos en el registro (la depuración: los espera)
+            l = 'multiboot2 ' + l.split()[1] + ' ' + linea + ('' if 'ventanas=' in linea else ' ventanas=titulos')
         nuevo.append('  ' + l)
     nuevo.append('}')
     t = dst + '.cfg'

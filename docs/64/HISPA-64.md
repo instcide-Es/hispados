@@ -15911,6 +15911,21 @@ setparam a otro, como setpriority (solo los suyos, si no EPERM);
 sched_getscheduler (145) de otro dice su política de verdad (antes, 0); la
 680 op 3 de un proceso de otro usuario, ESRCH (salvo uid 0 y el escritorio).
 
+**[Revisión de Claude 1] Sin títulos de ventanas en el registro.** El
+registro va en los informes que se mandan, y los títulos dicen nombres de
+documentos y de páginas. VENTANAS ya no los escribe («ventana nueva del
+proceso N», «ventana fuera del proceso N», «cerrar la ventana del proceso
+N», «Alt+F4: cerrar la ventana del proceso N», «proceso N, a pantalla
+completa», «ventana del proceso N movida a», el menú emergente, el búfer;
+el informe de ESCRITORIO LATENCIA que va al registro, con los procesos pero
+sin títulos), salvo en el modo de depuración: «ventanas=titulos» en la línea
+del núcleo (el núcleo se lo dice por la 680, op 5; lo dice al empezar: «registro: con los títulos de las ventanas»
+o «sin ...»). Las imágenes de prueba de `imagen.sh SALIDA prueba` lo llevan
+(las pruebas esperan los títulos), salvo con «ventanas=sintitulos» en la
+línea; aguante.py, también. Las entradas de las imágenes de verdad y lo
+instalado, nunca. Los avisos (sus títulos son los de la notificación) y los
+nombres de usuario siguen igual.
+
 ### Las pruebas
 
 - `prsmp64.cas` (en cada arranque de la batería): «foco + 4 hilos que gastan

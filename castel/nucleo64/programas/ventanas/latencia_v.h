@@ -31,12 +31,17 @@ void lat_programa(const char *titulo, int pid);	/* lo de la marca anterior: pint
  * clic»: nunca qué tecla. Con «secreta» (la pantalla de entrada: las
  * contraseñas, «como administrador», bloquear), ni la ventana ni el proceso */
 void lat_entrada(const char *que, const char *ventana, int pid, int secreta);
-void lat_acaba(void);			/* se acaba la vuelta */
+void lat_acaba(void);
+/* [revisión de Claude 1] con 1 (ventanas=titulos, depuración), el informe del
+ * registro lleva los títulos; si no, va sin ellos (lo que se le contesta a
+ * uid 0 sí los lleva) */
+void lat_titulos(int si);			/* se acaba la vuelta */
 int lat_fd(void);			/* el socket de las consultas (para poll), o -1 */
 void lat_mira(void);			/* contesta a ESCRITORIO LATENCIA */
 /* el informe, en una línea larga. [L-1] Con «completo» (uid 0 o el propio
- * escritorio), los títulos de las ventanas y los procesos; sin él, ni
- * títulos ni quién tenía el procesador (pueden ser de otro usuario) */
+ * escritorio), los títulos de las ventanas y los procesos; sin él (0), ni
+ * títulos ni quién tenía el procesador (pueden ser de otro usuario); con 2,
+ * los procesos sin los títulos (el registro, fuera de la depuración) */
 int lat_informe(char *d, int cabe, int completo);
 
 #endif

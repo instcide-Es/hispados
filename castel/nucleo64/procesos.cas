@@ -4769,6 +4769,7 @@ módulo Procesos
     público variable escritorio_pid, foco_pid: nat64
     público variable cambios_de_foco: nat64
     público variable sin_foco: bool             ; «prueba=sinfoco»: la 680 no sube ni el escritorio ni el foco (como antes: para comparar)
+    público variable titulos_reg: bool          ; [revisión de Claude 1] «ventanas=titulos» (y no «ventanas=sintitulos»): la 680, 5
 
     ; (con h_cerrojo de q) ¿lleva impulso el hilo t de q?: los del escritorio,
     ; todos; del programa con el foco, el principal (el del número del proceso)
@@ -4846,6 +4847,9 @@ módulo Procesos
     ;   3, pid: la prioridad del principal de pid (de otro usuario, solo
     ;      para uid 0 y el escritorio; si no, ESRCH)
     ;   4: las veces que uno ha pasado por viejo (el envejecimiento)
+    ;   5: [revisión de Claude 1] 1 si VENTANAS puede escribir los títulos de
+    ;      las ventanas en el registro («ventanas=titulos» en la línea: la
+    ;      depuración); 0 si no
     público función hispa_prioridad(p: puntero a Proceso, h: puntero a Hilo, op: nat64, a2: nat64): ent64
         variable b: nat64
         variable q: puntero a Proceso
@@ -4933,6 +4937,9 @@ módulo Procesos
                 devolver r
             caso 4:
                 devolver ent64(envejecidos)
+            caso 5:
+                si titulos_reg entonces devolver 1 fin
+                devolver 0
             si no: devolver -22
         fin
         devolver -22

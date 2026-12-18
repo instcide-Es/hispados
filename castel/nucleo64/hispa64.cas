@@ -1314,6 +1314,7 @@ módulo Hispa64
         Procesos.reparto_viejo := tiene("prueba=repartoviejo")  ; [0.15] la señal del proceso, al primer hilo de la tabla que no la bloquee (como antes)
         Hilos64.sin_aviso_al_dormir := tiene("prueba=senalduerme")  ; [0.14.1] la señal que llega al ir a dormirse no lo despierta, como antes (para ver el fallo)
         Procesos.sin_foco := tiene("prueba=sinfoco")               ; [h64-prioridad-foco] sin subir el escritorio ni el foco (para comparar)
+        Procesos.titulos_reg := tiene("ventanas=titulos") y no tiene("ventanas=sintitulos")   ; [revisión de Claude 1] la depuración: los títulos de las ventanas en el registro (la 680, 5)
         Hilos64.sin_envejecer := tiene("prueba=sinenvejecer")      ; [h64-prioridad-foco] sin el envejecimiento (para ver que hace falta)
         Futex64.clave_marco := tiene("prueba=futexmarco")    ; [0.14.1] el futex sin FUTEX_PRIVATE, por el marco aunque la memoria sea privada, como antes (para ver el fallo)
         valor_de("ip=", dirección(v[0]))

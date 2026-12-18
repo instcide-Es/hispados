@@ -79,6 +79,12 @@ static char ult_que[32], ult_ventana[64];
 static int ult_pid;
 static long long ult_entrada_t;
 static int hay_kernel = 1;
+static int tit_reg_;
+
+void lat_titulos(int si)
+{
+	tit_reg_ = si;
+}
 
 static long long us_ahora(void)
 {
@@ -250,6 +256,7 @@ static int p95(void)
 
 int lat_informe(char *d, int cabe, int completo)
 {
+	int tit = completo == 1;	/* (2: los procesos, sin los títulos: el registro) */
 	int n = 0, k, orden[LAT_N], i, j, dichas = 0;
 
 #define PON(...) do { if (n < cabe) n += snprintf(d + n, (size_t)(cabe - n), __VA_ARGS__); } while (0)
@@ -284,7 +291,14 @@ int lat_informe(char *d, int cabe, int completo)
 			else if (peor.culpa[0])
 				PON(" (lo tenía «%s», del núcleo)", peor.culpa);
 		}
-		if (k == LAT_VENTANAS && peor.np && completo) {
+		if (k == LAT_VENTANAS && peor.np && completo && !tit) {
+			int m = 0;
+
+			for (j = 1; j < peor.np; j++)
+				if (peor.p[j].us > peor.p[m].us)
+					m = j;
+			PON(" (sobre todo el proceso %d: %d,%d ms)", peor.p[m].pid, MS(peor.p[m].us));
+		} else if (k == LAT_VENTANAS && peor.np && tit) {
 			int m = 0;
 
 			for (j = 1; j < peor.np; j++)
@@ -299,9 +313,11 @@ int lat_informe(char *d, int cabe, int completo)
 		char e[160];
 
 		/* [L-1] nunca qué tecla; la ventana, solo con «completo» y si no era secreta */
-		if (completo && peor.ent_ventana[0] && peor.ent_pid > 0)
+		if (tit && peor.ent_ventana[0] && peor.ent_pid > 0)
 			snprintf(e, sizeof e, "%s en «%s» (proceso %d)", peor.ent_que, peor.ent_ventana, peor.ent_pid);
-		else if (completo && peor.ent_ventana[0])
+		else if (!tit && completo && peor.ent_pid > 0)
+			snprintf(e, sizeof e, "%s (proceso %d)", peor.ent_que, peor.ent_pid);
+		else if (tit && peor.ent_ventana[0])
 			snprintf(e, sizeof e, "%s en %s", peor.ent_que, peor.ent_ventana);
 		else
 			snprintf(e, sizeof e, "%s", peor.ent_que);
@@ -362,9 +378,12 @@ void lat_mira(void)
 				sendto(fd, LAT_BORRA_NO, strlen(LAT_BORRA_NO), 0, (struct sockaddr *)&de, dl);
 			continue;
 		}
-		lat_informe(r, sizeof r, completo);
-		if (completo)
+		/* (al registro: sin títulos, salvo en depuración) */
+		if (completo) {
+			lat_informe(r, sizeof r, tit_reg_ ? 1 : 2);
 			di_("latencia: %s", r);
+		}
+		lat_informe(r, sizeof r, completo);
 		if (dl > offsetof(struct sockaddr_un, sun_path))
 			sendto(fd, r, strlen(r), 0, (struct sockaddr *)&de, dl);
 		if (strstr(m, "BORRA")) {

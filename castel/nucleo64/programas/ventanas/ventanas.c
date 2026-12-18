@@ -222,6 +222,11 @@ static int reloj_min = -1;
 /* ---- [etapa 13] las cuentas y la pantalla de entrada ---- */
 static int con_cuentas;			/* hay cuentas en la casa */
 static int entrada;			/* la pantalla de entrada, a la vista */
+/* [revisión de Claude 1] los títulos de las ventanas en el registro (que va
+ * en los informes: dicen documentos y páginas): solo con «ventanas=titulos»
+ * en la línea del núcleo (el modo de depuración; las imágenes de prueba de
+ * imagen.sh lo llevan, salvo con «ventanas=sintitulos»). Si no, el proceso */
+static int tit_reg;
 static cu_usuario cu[CU_MAX];
 static int n_cu, ent_sel, ent_campo, ent_nueva;
 static char ent_clave[2][128];		/* lo escrito (la contraseña; o la nueva y otra vez) */
@@ -394,6 +399,8 @@ static void pon_foco(int i)
 		 * informes, y los títulos dicen documentos y páginas */
 		if (i >= 0 && pid > 0)
 			di("foco: proceso %d, prioridad %s", pid, r >= 0 && r <= 3 ? pn[r] : "(el núcleo no lo hace)");
+		if (i >= 0 && pid > 0 && tit_reg)
+			di("foco: «%s»", W[i].titulo);
 	}
 }
 
@@ -521,14 +528,16 @@ static void completa(int i, int si)
 		w->min = 0;
 		arriba_del_todo(i);
 		pon_foco(i);
-		di("«%s», a pantalla completa (%dx%d)", w->titulo, AN, AL);
+		if (tit_reg) di("«%s», a pantalla completa (%dx%d)", w->titulo, AN, AL);
+		else di("proceso %d, a pantalla completa (%dx%d)", w->pid, AN, AL);
 	} else if (!si && w->completa) {
 		w->x = w->cx;
 		w->y = w->cy;
 		w->an = w->can;
 		w->al = w->cal;
 		w->completa = 0;
-		di("«%s», en su ventana (%dx%d)", w->titulo, w->an, w->al);
+		if (tit_reg) di("«%s», en su ventana (%dx%d)", w->titulo, w->an, w->al);
+		else di("proceso %d, en su ventana (%dx%d)", w->pid, w->an, w->al);
 		dana_todo();
 	}
 	dana_ventana(i);
@@ -593,13 +602,15 @@ static void nueva(int c, int k)
 			if (ms_ahora() - *desde < 3000)
 				return;
 			*desde = 0;
-			di("no se puede poner el búfer de la ventana «%s» (no llega por su socket)", h->titulo);
+			if (tit_reg) di("no se puede poner el búfer de la ventana «%s» (no llega por su socket)", h->titulo);
+			else di("no se puede poner el búfer de la ventana del proceso %d (no llega por su socket)", (int)h->pid);
 			h->estado = HV_LIBRE;
 			return;
 		}
 		*desde = 0;
 	} else if (!w->px) {
-		di("no se puede poner el búfer de la ventana «%s» (%s)", h->titulo, h->buf);
+		if (tit_reg) di("no se puede poner el búfer de la ventana «%s» (%s)", h->titulo, h->buf);
+		else di("no se puede poner el búfer de la ventana del proceso %d (%s)", (int)h->pid, h->buf);
 		h->estado = HV_LIBRE;
 		return;
 	}
@@ -623,8 +634,12 @@ static void nueva(int c, int k)
 		w->y = TITULO;
 	orden_[n_orden++] = i;
 	h->estado = HV_VIVA;
-	di("ventana nueva «%s» del proceso %d: %dx%d%s", w->titulo, w->pid, w->an, w->al,
-	   c >= 0 ? " (por su socket: solo suya)" : " (en el bloque común)");
+	if (tit_reg)
+		di("ventana nueva «%s» del proceso %d: %dx%d%s", w->titulo, w->pid, w->an, w->al,
+		   c >= 0 ? " (por su socket: solo suya)" : " (en el bloque común)");
+	else
+		di("ventana nueva del proceso %d: %dx%d%s", w->pid, w->an, w->al,
+		   c >= 0 ? " (por su socket: solo suya)" : " (en el bloque común)");
 	pon_foco(i);
 	dana_ventana(i);
 }
@@ -635,7 +650,8 @@ static void quita(int i, const char *por)
 	hv_ventana *h = W[i].h;
 
 	dana_ventana(i);
-	di("ventana fuera «%s» (%s)", W[i].titulo, por);
+	if (tit_reg) di("ventana fuera «%s» (%s)", W[i].titulo, por);
+	else di("ventana fuera del proceso %d (%s)", W[i].pid, por);
 	if (W[i].px)
 		munmap(W[i].px, W[i].largo);
 	if (W[i].cli < 0 && buf_suyo(h->buf, W[i].pid))
@@ -831,7 +847,8 @@ static void mira_huecos(void)
 		}
 		if (p & HV_P_MENU) {
 			abre_menu(i);
-			di("menú emergente de «%s» (%d opciones)", w->titulo, em_n);
+			if (tit_reg) di("menú emergente de «%s» (%d opciones)", w->titulo, em_n);
+			else di("menú emergente del proceso %d (%d opciones)", w->pid, em_n);
 		}
 		/* (cada segundo: ¿sigue vivo el programa?) */
 		if (mira_vivos && kill(w->pid, 0) && errno == ESRCH)
@@ -2659,7 +2676,8 @@ static void pulsa(int b)
 			int f = (x - (mx + man - 3 * BOTON - 4)) / BOTON;
 
 			if (f >= 2) {
-				di("cerrar «%s»", W[i].titulo);
+				if (tit_reg) di("cerrar «%s»", W[i].titulo);
+				else di("cerrar la ventana del proceso %d", W[i].pid);
 				manda_clase(i, SO_CERRAR, 0, 0);
 			} else if (f == 1) {
 				maximiza(i, !W[i].max);
@@ -2696,13 +2714,15 @@ static void suelta_boton(void)
 	if (captura_suelta(px_, py_))		/* [h64-terminal] */
 		return;
 	if (arrastra >= 0) {
-		di("ventana «%s» movida a (%d, %d)", W[arrastra].titulo, W[arrastra].x, W[arrastra].y);
+		if (tit_reg) di("ventana «%s» movida a (%d, %d)", W[arrastra].titulo, W[arrastra].x, W[arrastra].y);
+		else di("ventana del proceso %d movida a (%d, %d)", W[arrastra].pid, W[arrastra].x, W[arrastra].y);
 		arrastra = -1;
 	}
 	if (estira >= 0) {
 		ven *w = &W[estira];
 
-		di("ventana «%s» de %dx%d", w->titulo, w->an, w->al);
+		if (tit_reg) di("ventana «%s» de %dx%d", w->titulo, w->an, w->al);
+		else di("ventana del proceso %d de %dx%d", w->pid, w->an, w->al);
 		if (w->an != w->ban || w->al != w->bal)
 			manda_clase(estira, SO_TAMANO, w->an, w->al);
 		estira = -1;
@@ -2903,7 +2923,8 @@ static void tecla(int codigo, int valor)
 	}
 	if (t == SO_T_F4 && alt) {
 		if (foco >= 0) {
-			di("Alt+F4: cerrar «%s»", W[foco].titulo);
+			if (tit_reg) di("Alt+F4: cerrar «%s»", W[foco].titulo);
+			else di("Alt+F4: cerrar la ventana del proceso %d", W[foco].pid);
 			manda_clase(foco, SO_CERRAR, 0, 0);
 		}
 		return;
@@ -3354,7 +3375,13 @@ int ofi_principal(const char *args)
 	avisos_inicia(dana_cb, AN, AL, BARRA);		/* [h64-terminal] */
 	avisos_ayudas(lanza, suena);			/* [0.14] las órdenes de los botones y el sonido */
 	avisos_sistema(actualiza_de_aviso);		/* [h64-aviso-actualizar] */
+	{	/* [revisión de Claude 1] ¿los títulos en el registro? (ventanas=titulos
+		 * en la línea del núcleo: la 680, op 5) */
+		tit_reg = syscall(680, 5) == 1;
+		di("registro: %s", tit_reg ? "con los títulos de las ventanas (ventanas=titulos: depuración)" : "sin los títulos de las ventanas");
+	}
 	lat_inicia(di);					/* [h64-prioridad-foco] ESCRITORIO LATENCIA */
+	lat_titulos(tit_reg);
 	/* [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) el escritorio,
 	 * INTERACTIVO: pasa por delante de los programas al despertar (el
 	 * envejecimiento del núcleo no deja sin procesador a los demás) */

@@ -28,7 +28,8 @@
 #      sched_getscheduler, sched_getparam y sched_setparam de otro proceso,
 #      el pedido (y como «nadie», a uno de uid 0, EPERM); la 680 op 3 de
 #      otro usuario, ESRCH; «ESCRITORIO LATENCIA» sin el escritorio lo dice.
-#   (1, [revisión de Claude 1] el registro dice «foco: proceso N», sin el título.)
+#   (1, [revisión de Claude 1] el registro dice «foco: proceso N», sin el título;
+#   y en todo el registro de 1 a 3, con «ventanas=sintitulos», ningún título.)
 #   0. [L-1] en el anfitrión, latencia_v.c: una tecla en la pantalla de
 #      entrada (secreta) no dice ni la ventana ni el proceso, tampoco con
 #      «completo»; una tecla en otra ventana, con «completo», «una tecla en
@@ -90,8 +91,10 @@ hazimg() {   # CARPETA LÍNEA
   PROGS_DE="$P" nice "$AQUI/imagen.sh" "$1" prueba "$2" > "$1.txt" 2>&1 \
     || { ko "imagen.sh no hace la imagen: $(tail -2 "$1.txt" | paste -sd ' ')"; fin; }
 }
-hazimg "$T/img" "apagar sinpruebas escribir ordenes"
-hazimg "$T/img-sin" "apagar sinpruebas escribir ordenes prueba=sinfoco"
+# ([revisión de Claude 1] «ventanas=sintitulos»: como un sistema de verdad,
+# sin los títulos de las ventanas en el registro; se mira en la parte 1)
+hazimg "$T/img" "apagar sinpruebas escribir ordenes ventanas=sintitulos"
+hazimg "$T/img-sin" "apagar sinpruebas escribir ordenes prueba=sinfoco ventanas=sintitulos"
 # (SIN_KVM=1: sin KVM)
 KVM="-cpu max"; [ -w /dev/kvm ] && [ "${SIN_KVM:-0}" != 1 ] && KVM="-enable-kvm -cpu host"
 
@@ -215,6 +218,21 @@ else ko "la ventana con el foco: «$RC»"; fi
 if grep -q "sin el foco; prioridad 2$" <<< "$RS"; then
   ok "al perder el foco (otra ventana lo tiene), su hilo vuelve a normal: $(tarde "$RS" | sed 's/\(.\)$/,\1/') % tarde"
 else ko "la ventana sin el foco: «$RS»"; fi
+
+# ---- [revisión de Claude 1] en todo el registro de las sesiones de 1 a 3 (con
+# «ventanas=sintitulos»), VENTANAS no escribe ni un título: ni «Parón», ni «Ritmo», ni
+# «Quieta» (solo el proceso); y VENTANAS dice que va sin ellos ----
+nv=0; nt=0; ns=0
+for f in "$T"/serie-*.txt; do
+  v=$(serie "$f")
+  grep -q "^VENTANAS: en marcha" <<< "$v" || continue
+  nv=$((nv + 1))
+  grep -q "^VENTANAS: registro: sin los títulos de las ventanas" <<< "$v" && ns=$((ns + 1))
+  nt=$((nt + $(grep -c "^VENTANAS: .*\(Parón\|Ritmo\|Quieta\)" <<< "$v")))
+done
+if [ "$nv" -ge 5 ] && [ "$ns" = "$nv" ] && [ "$nt" = 0 ]; then
+  ok "[revisión de Claude 1] en el registro de las $nv sesiones con el escritorio, ni un título de ventana («Parón», «Ritmo», «Quieta»): «VENTANAS: registro: sin los títulos de las ventanas»"
+else ko "[revisión de Claude 1] títulos en el registro: $nv sesiones, $ns sin títulos, $nt líneas con un título: $(for f in "$T"/serie-*.txt; do serie "$f" | grep "^VENTANAS: .*\(Parón\|Ritmo\|Quieta\)"; done | head -3 | paste -sd '|' | cut -c1-300)"; fi
 
 # ---- 4. en la consola: los permisos; ESCRITORIO LATENCIA sin el escritorio ----
 if arranca; then

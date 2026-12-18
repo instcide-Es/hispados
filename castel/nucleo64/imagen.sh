@@ -87,6 +87,13 @@ set -e
 AQUI=$(cd "$(dirname "$0")" && pwd)
 C=$(dirname "$AQUI")
 S=$1; MODO=${2:-}; LINEA=${3-apagar}
+# [revisión de Claude 1] las imágenes de prueba, con los títulos de las
+# ventanas en el registro (VENTANAS: «ventanas=titulos», la depuración: las
+# pruebas los esperan); con «ventanas=sintitulos» en LÍNEA, como un sistema
+# de verdad (sin ellos). Las demás entradas, nunca
+if [ "$MODO" = prueba ]; then
+  case " $LINEA " in *" ventanas=titulos "*|*" ventanas=sintitulos "*) ;; *) LINEA="${LINEA:+$LINEA }ventanas=titulos" ;; esac
+fi
 [ -n "$S" ] || { echo "uso: imagen.sh SALIDA [prueba]" >&2; exit 2; }
 mkdir -p "$S"
 # [fase 3] la edición: escritorio (la de siempre) o servidor
