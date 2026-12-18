@@ -718,6 +718,9 @@ int vigia_principal(const char *args)
 	/* (main de la capa «so» ignora SIGCHLD: aquí hay que esperar al hijo) */
 	signal(SIGCHLD, SIG_DFL);
 	signal(SIGPIPE, SIG_IGN);
+	/* [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) el vigía, de
+	 * fondo (nice 19: FONDO en el núcleo; lo hereda el hijo de la red) */
+	setpriority(PRIO_PROCESS, 0, 19);
 	if (geteuid() != 0) {
 		fprintf(stderr, "ACTUALIZAR: vigía: hace falta empezar como uid 0 (lo arranca VENTANAS); la red la usa un hijo sin privilegios\n");
 		return 1;

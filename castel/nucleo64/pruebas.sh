@@ -276,12 +276,13 @@ MODS="$T/HISPA64.SIM"
 # [0.17] y lo que solo se usa en el escritorio por UEFI o en sus propias
 # pruebas (que se hacen su unidad): ACERCA, CAMARA, GRABADISCO, PRUEBAWIFI,
 # WDDMD, PANEL y los de prueba MCAMARA, MCAMSRV y MGRABAR (unos 4,6 MB).
+# [h64-prioridad-foco] Y PRIOPRB (pruebas_foco64.sh).
 # Con ellos, con 128 MB quedaban 55,2 MB libres al arrancar y MMAPA se
 # quedaba sin memoria
 N_UNIDAD=0   # (los archivos de la unidad de las pruebas: los de prog sin esos)
 for f in "$T"/prog/*; do
   case "$(basename "$f")" in LETRAS.TAR|LETRAS2.TAR|SINONIM.DAT|PRESENTA|PUBLICA|DATOS|FACTURAS) continue ;;
-    ACERCA|CAMARA|GRABADISCO|PRUEBAWIFI|WDDMD|PANEL|MCAMARA|MCAMSRV|MGRABAR) continue ;; esac
+    ACERCA|CAMARA|GRABADISCO|PRUEBAWIFI|WDDMD|PANEL|MCAMARA|MCAMSRV|MGRABAR|PRIOPRB) continue ;; esac
   MODS="$MODS,$f"; N_UNIDAD=$((N_UNIDAD + 1))
 done
 # [etapa 10] lo que dibuja MTEXTO (HarfBuzz y FreeType) en Linux: en Hispa-64, lo mismo

@@ -81,6 +81,7 @@
 #include "camara_v.h"		/* [la cámara] la pregunta del permiso y el aviso de la barra */
 #include "grabar_v.h"		/* [grabar] la pregunta «¿Grabar el disco?» y el aviso de la barra */
 #include "inicio.h"		/* [h64-menu-inicio] el menú Inicio */
+#include "latencia_v.h"		/* [h64-prioridad-foco] ESCRITORIO LATENCIA */
 #ifndef CLONE_VM			/* (sin _GNU_SOURCE: lo de clone, de Linux) */
 #define CLONE_VM 0x00000100
 #define CLONE_VFORK 0x00004000
@@ -381,6 +382,17 @@ static void pon_foco(int i)
 		dana_ventana(i);
 	}
 	dana(0, AL - BARRA, AN, BARRA);
+	/* [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) el núcleo sube
+	 * el hilo principal del programa con el foco a INTERACTIVO y baja el del
+	 * que lo tenía (la llamada 680, op 1: solo el escritorio) */
+	{
+		static const char *pn[] = { "tiempo real", "interactiva", "normal", "de fondo" };
+		int pid = i >= 0 ? W[i].pid : 0;
+		long r = syscall(680, 1, (long)(pid > 0 ? pid : 0));
+
+		if (i >= 0 && pid > 0)
+			di("foco: «%s» (proceso %d), prioridad %s", W[i].titulo, pid, r >= 0 && r <= 3 ? pn[r] : "(el núcleo no lo hace)");
+	}
 }
 
 static void arriba_del_todo(int i)
@@ -1218,7 +1230,9 @@ static void compone(int x, int y, int an, int al)
 		r[1] = (u32)y;
 		r[2] = (u32)an;
 		r[3] = (u32)al;
+		lat_marca(LAT_ESCRITORIO);
 		ioctl(fb, FBIO_HISPA_COPIA, r);
+		lat_marca(LAT_VOLCAR);
 		return;
 	}
 	for (k = ca >= 0 ? n_orden - 1 : 0; k < n_orden; k++) {
@@ -1230,7 +1244,9 @@ static void compone(int x, int y, int an, int al)
 		marco(w, &mx, &my, &man, &mal);
 		if (mx >= x + an || my >= y + al || mx + man <= x || my + mal <= y)
 			continue;
+		lat_marca(LAT_ESCRITORIO);
 		pinta_ventana(orden_[k]);
+		lat_programa(w->titulo, w->pid);	/* [h64-prioridad-foco] pintarla, a su programa */
 	}
 	if (ca >= 0) {		/* [juegos] a pantalla completa: sin barra ni avisos; el puntero, si lo quiere */
 		if (emerg >= 0)
@@ -1244,7 +1260,9 @@ static void compone(int x, int y, int an, int al)
 		r[1] = (u32)y;
 		r[2] = (u32)an;
 		r[3] = (u32)al;
+		lat_marca(LAT_ESCRITORIO);
 		ioctl(fb, FBIO_HISPA_COPIA, r);
+		lat_marca(LAT_VOLCAR);
 		return;
 	}
 	if (y + al > AL - BARRA)
@@ -1265,7 +1283,9 @@ static void compone(int x, int y, int an, int al)
 	r[1] = (u32)y;
 	r[2] = (u32)an;
 	r[3] = (u32)al;
+	lat_marca(LAT_ESCRITORIO);
 	ioctl(fb, FBIO_HISPA_COPIA, r);
+	lat_marca(LAT_VOLCAR);
 }
 
 static int compone_lo_danado(void)
@@ -2534,6 +2554,14 @@ static void pulsa(int b)
 	ult_clic_t = t;
 	ult_clic_x = x;
 	ult_clic_y = y;
+	{			/* [h64-prioridad-foco] el último clic y dónde */
+		int wv = entrada ? -1 : ventana_en(x, y);
+
+		if (wv >= 0)
+			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", W[wv].titulo, W[wv].pid);
+		else
+			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", y >= AL - BARRA ? "la barra" : "el escritorio", 0);
+	}
 	if (b == 1 && camv_pulsa(x, y))		/* [la cámara] la pregunta del permiso y el aviso de la barra */
 		return;
 	if (b == 1 && grabv_pulsa(x, y))	/* [grabar] la pregunta de grabar */
@@ -2765,6 +2793,16 @@ static void tecla(int codigo, int valor)
 {
 	int abajo = valor != 0;
 	u32 t = 0;
+
+	if (valor == 1) {	/* [h64-prioridad-foco] la última tecla y quién la recibe */
+		char q[40];
+
+		fmt(q, sizeof q, "la tecla %d", codigo);
+		if (foco >= 0 && !entrada)
+			lat_entrada(q, W[foco].titulo, W[foco].pid);
+		else
+			lat_entrada(q, "el escritorio", 0);
+	}
 
 	/* [juegos] tal cual, a la activa que lo ha pedido (los juegos: pulsada y soltada) */
 	if (foco >= 0 && W[foco].crudas && !entrada && !inicio_abierto && emerg < 0) {
@@ -3202,7 +3240,7 @@ static void vacia_aviso(void)
 
 static void espera_algo(void)
 {
-	struct pollfd p[2 + MAX_CLI + N_CONF];
+	struct pollfd p[3 + MAX_CLI + N_CONF];
 	int n = 0, k, ms;
 	time_t t = time(NULL);
 
@@ -3222,6 +3260,10 @@ static void espera_algo(void)
 			p[n].fd = conf[k].pide;
 			p[n++].events = POLLIN;
 		}
+	if (lat_fd() >= 0) {		/* [h64-prioridad-foco] ESCRITORIO LATENCIA */
+		p[n].fd = lat_fd();
+		p[n++].events = POLLIN;
+	}
 	/* hasta el minuto siguiente (el reloj), o 2 s (la energía); y 1 s si hay
 	 * ventanas de programas de antes (¿siguen vivos?: mira_huecos) */
 	ms = (int)(60 - t % 60) * 1000 + 20;
@@ -3303,6 +3345,14 @@ int ofi_principal(const char *args)
 	avisos_inicia(dana_cb, AN, AL, BARRA);		/* [h64-terminal] */
 	avisos_ayudas(lanza, suena);			/* [0.14] las órdenes de los botones y el sonido */
 	avisos_sistema(actualiza_de_aviso);		/* [h64-aviso-actualizar] */
+	lat_inicia(di);					/* [h64-prioridad-foco] ESCRITORIO LATENCIA */
+	/* [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) el escritorio,
+	 * INTERACTIVO: pasa por delante de los programas al despertar (el
+	 * envejecimiento del núcleo no deja sin procesador a los demás) */
+	if (syscall(680, 0) == 0)
+		di("prioridad: el escritorio, interactiva");
+	else
+		di("prioridad: el núcleo no sube el escritorio (%s)", strerror(errno));
 	{
 		/* [h64-menu-inicio] el menú Inicio */
 		ini_entorno ie = { &L, AN, AL, BARRA, dana, di };
@@ -3377,17 +3427,27 @@ int ofi_principal(const char *args)
 			 * parado (ni el puntero se mueve), que quede dicho en el registro, y dónde */
 			u32 v0 = ms_ahora(), v1, v2, v3;
 
+			lat_empieza();			/* [h64-prioridad-foco] las marcas de la vuelta */
 			vacia_aviso();
 			hubo += lee_sucesos();
 			hubo += lee_clientes();
+			lat_marca(LAT_LEER);
 			v1 = ms_ahora();
 			mira_huecos();
+			lat_marca(LAT_HUECOS);
 			mira_confirmaciones();		/* [0.13.0, U2] */
+			lat_marca(LAT_CONFIRMA);
 			avisos_mira();			/* [h64-terminal] */
+			lat_mira();			/* [h64-prioridad-foco] */
+			lat_marca(LAT_AVISOS);
 			camv_mira();			/* [la cámara] */
+			lat_marca(LAT_CAMARA);
 			grabv_mira();			/* [grabar] */
+			lat_marca(LAT_GRABAR);
 			de_fondo();			/* [0.14] */
+			lat_marca(LAT_FONDO);
 			captura_mira();
+			lat_marca(LAT_CAPTURA);
 			if ((int)(t / 60) != reloj_min) {
 				reloj_min = (int)(t / 60);
 				dana(AN - 90, AL - BARRA, 90, BARRA);
@@ -3407,9 +3467,11 @@ int ofi_principal(const char *args)
 					dana(x, y, AVISO_AN, AVISO_AL);
 				}
 			}
+			lat_marca(LAT_BARRA);
 			v2 = ms_ahora();
 			hubo += compone_lo_danado();
 			v3 = ms_ahora();
+			lat_acaba();
 			if (v3 - v0 >= 300) {
 				static u32 paradas, dichas;
 

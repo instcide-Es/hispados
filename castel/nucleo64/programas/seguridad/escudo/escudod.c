@@ -29,6 +29,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -359,6 +360,10 @@ int main(int argc, char **argv)
 		printf("ESCUDOD: el Escudo al momento (lo arranca SEGURIDAD). Uso: ESCUDOD --servicio [--durante S]\n");
 		return 2;
 	}
+	/* [h64-prioridad-foco] (docs/64/HISPA-64.md, sección 85) el Escudo, de
+	 * fondo (nice 10: FONDO en el núcleo de Hispa-64): no le quita el
+	 * procesador a lo que el usuario está tocando */
+	setpriority(PRIO_PROCESS, 0, 10);
 	memset(&sa, 0, sizeof sa);
 	sa.sa_handler = al_acabar;
 	sigaction(SIGTERM, &sa, 0);

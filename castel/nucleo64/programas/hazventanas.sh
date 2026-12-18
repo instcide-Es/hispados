@@ -6,6 +6,8 @@
 # de la oficina de Hispa-Pentium (castel/nucleo32/oficina/comun, con
 # so_hispa64.c en vez de so_pentium.c):
 #   VENTANAS   el servidor de ventanas y el escritorio (ventanas/ventanas.c)
+#   ESCRITORIO [h64-prioridad-foco] la orden ESCRITORIO LATENCIA (y PRIORIDAD)
+#   PRIOPRB    [h64-prioridad-foco] la prueba de la prioridad y del foco
 #   NOTAS      el bloc de notas (ventanas/notas.c)
 #   REDWIFI    [etapa 13] la ventana del Wi-Fi (wifi/redwifi.c)
 #   EQUIPO, AJUSTES  [h64-archivos] Archivos (el explorador) y los Ajustes
@@ -82,11 +84,18 @@ compila "$V/captura_v.c" "$O/captura_v.o"
 compila "$V/camara_v.c" "$O/camara_v.o"      # [la cámara] la pregunta del permiso y el aviso de la barra
 compila "$V/grabar_v.c" "$O/grabar_v.o"      # [grabar] la pregunta «¿Grabar el disco?» y el aviso de la barra
 compila "$OFI/comun/avisa.c" "$O/avisa.o"
+compila "$V/latencia_v.c" "$O/latencia_v.o"  # [h64-prioridad-foco] ESCRITORIO LATENCIA
 # shellcheck disable=SC2086
-"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/inicio.o" "$O/avisos.o" "$O/captura_v.o" "$O/camara_v.o" "$O/grabar_v.o" "$O/avisa.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
+"$M" -static -o "$S/VENTANAS" "$O/ventanas.o" "$O/inicio.o" "$O/avisos.o" "$O/captura_v.o" "$O/camara_v.o" "$O/grabar_v.o" "$O/avisa.o" "$O/latencia_v.o" "$O/cuentas.o" "$O/monocypher_cu.o" $COMUN -lm
 # shellcheck disable=SC2086
 "$M" -static -o "$S/NOTAS" "$O/notas.o" $COMUN -lm
-HECHOS="VENTANAS NOTAS"
+# [h64-prioridad-foco] la orden ESCRITORIO (LATENCIA, PRIORIDAD) y PRIOPRB, su prueba (pruebas_foco64.sh)
+compila "$V/escritorio_orden.c" "$O/escritorio_orden.o"
+"$M" -static -o "$S/ESCRITORIO" "$O/escritorio_orden.o"
+compila "$V/prioprb.c" "$O/prioprb.o"
+# shellcheck disable=SC2086
+"$M" -static -o "$S/PRIOPRB" "$O/prioprb.o" $COMUN -lpthread -lm
+HECHOS="VENTANAS NOTAS ESCRITORIO PRIOPRB"
 # [etapa 13] REDWIFI, la ventana del Wi-Fi (wifi/redwifi.c)
 compila "$AQUI/wifi/redwifi.c" "$O/redwifi.o"
 # shellcheck disable=SC2086
