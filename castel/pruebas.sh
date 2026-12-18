@@ -2373,14 +2373,15 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     # mismas en el de UEFI, y ni una entrada que arranque de la memoria sin
     # ello (salvo la de «sin tocar el USB» y la de instalar). (0.8.20) Y en el
     # de BIOS, al final, la de los portátiles de hacia el 2000 («hidwindows»):
-    # 8 de BIOS (7 del escritorio con ESCRIT*.BIN) y 7 de UEFI
+    # 8 de BIOS (7 del escritorio con ESCRIT*.BIN) y 7 de UEFI. (ARRANQUE-SEGURO)
+    # Y al final, la de «a prueba de fallos» («minimo»): 9 de BIOS (8 con ESCRIT*.BIN)
     MTOOLS_SKIP_CHECK=1 mtype -i $G/usb.img@@1M ::/boot/grub/grub.cfg > $G/grub.cfg 2> /dev/null
     nb=$(grep -c "^  multiboot /.*escritura=usb unidad=X registro" $G/grub.cfg)
     nu=$(grep -c "^  multiboot2 /.*escritura=usb unidad=X registro" $G/grub.cfg)
     sin=$(grep "^  multiboot2* /" $G/grub.cfg | grep -v "escritura=usb unidad=X registro" | grep -v -c " sindisco \| instalar ")
     if grep -q "a la medida de la pantalla" $G/grub.cfg && grep -q "^  set gfxpayload=auto$" $G/grub.cfg && grep -q "^  videoinfo$" $G/grub.cfg \
-      && [ "$(grep -c "^  multiboot /ESCRIT" $G/grub.cfg)" = 7 ] && grep -q "multiboot /ESCRIT13.BIN" $G/grub.cfg \
-      && [ "$nb" = 8 ] && [ "$nu" = 7 ] && [ "$(grep -c "^  multiboot /ESCRIT8.BIN escritorio escritura=usb unidad=X registro hidwindows$" $G/grub.cfg)" = 1 ] \
+      && [ "$(grep -c "^  multiboot /ESCRIT" $G/grub.cfg)" = 8 ] && grep -q "multiboot /ESCRIT13.BIN" $G/grub.cfg \
+      && [ "$nb" = 9 ] && [ "$nu" = 7 ] && grep -q "^  multiboot /ESCRIT8.BIN escritorio escritura=usb unidad=X registro minimo$" $G/grub.cfg && [ "$(grep -c "^  multiboot /ESCRIT8.BIN escritorio escritura=usb unidad=X registro hidwindows$" $G/grub.cfg)" = 1 ] \
       && [ "$sin" = 0 ] && grep -q "multiboot /ESCRIT8.BIN escritorio sindisco sinusb sinred sinacpi$" $G/grub.cfg; then
       ok "el menú de GRUB: el escritorio a 800 x 600, «a la medida de la pantalla» (gfxpayload=auto), a 1024 x 600, 1366 x 768 y 1024 x 768, uno sin tocar el USB ni los discos, y los modos de vídeo de la BIOS (videoinfo); las demás ($nb de BIOS y $nu de UEFI), con «escritura=usb unidad=X registro»"
     else ko "el menú de GRUB de la memoria USB no trae las entradas que tocan (con «escritura=usb unidad=X registro»: $nb de BIOS y $nu de UEFI; sin ello y sin deber: $sin)"; fi

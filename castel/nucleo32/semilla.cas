@@ -2204,6 +2204,7 @@ módulo Semilla
         escribir("Escriba «ayuda».\n")
         mientras cierto hacer
             recoger_huérfanas()
+            Arrseguro.mira_listo()              ; (ARRANQUE-SEGURO) la consola del núcleo, 10 s en marcha
             ; (USUARIOS) con usuarios, esta consola es para un administrador
             ; (y la del escritorio no se alcanza: las teclas son de las ventanas)
             si hay_cuentas y no escritorio_en_marcha y (sesión = 0 o no es_admin_uid(sesión)) entonces

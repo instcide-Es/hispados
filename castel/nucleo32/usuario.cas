@@ -1156,6 +1156,7 @@ módulo Usuario
         variable args: arreglo [16] de byte     ; (el nombre de un cerrojo, la 239)
         variable r, u: nat32
         variable p: puntero a byte
+        Arrseguro.mira_listo()                  ; (ARRANQUE-SEGURO) sin escritorio: ¿10 s ya?
         según n
             caso 1:
                 si no puede(a, b, falso) entonces devolver 0xFFFFFFFF fin

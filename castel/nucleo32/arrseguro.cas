@@ -64,6 +64,7 @@ módulo Arrseguro
     público variable escrituras: nat32          ; las veces que se ha escrito el estado en este arranque (las pruebas)
     variable limpio: bool                       ; el anterior llegó al escritorio (o no hay estado) y nada ha cambiado
     variable reactivado_todo, fallo_antes: bool
+    variable en_texto: bool                     ; (sin escritorio) lo de «escritorio OK», solo en ARRANQUE.TXT: no se mezcla con lo que se teclea
     variable texto: arreglo [CABE] de byte
     variable línea: arreglo [96] de byte
     variable ruta_est: arreglo [24] de byte
@@ -399,6 +400,10 @@ módulo Arrseguro
         devolver empieza(q)
     fin
 
+    función dice_listo(t: puntero a byte)
+        si en_texto entonces apunta_solo(t) sino apunta0(t) fin
+    fin
+
     ; ---- al llegar al escritorio (escritorio.cas, unos segundos después) ----
     público función listo()
         si no en_arranque entonces devolver fin
@@ -411,11 +416,12 @@ módulo Arrseguro
             ; (un arranque sin nada que apuntar, tras uno que llegó: no se
             ; escribe; un disco que no pone en marcha ninguno no cambia)
             si escrituras = 0 y limpio entonces
-                apunta0("arranque seguro: escritorio OK (sin cambios: no se escribe nada)\n")
+                dice_listo("arranque seguro: escritorio OK (sin cambios: no se escribe nada)\n")
             sino si guarda() entonces
                 dd[0] := nat32(dirección(ruta_est[0]))
                 dd[1] := escrituras
-                apunta("arranque seguro: escritorio OK (en %s; %u veces escrito en este arranque)\n", dd)
+                formatear(línea, 96, "arranque seguro: escritorio OK (en %s; %u veces escrito en este arranque)\n", dd)
+                dice_listo(línea)
             fin
         fin
         soltar(cerrojo_a)
@@ -423,14 +429,24 @@ módulo Arrseguro
 
     ; (semilla.cas) sin escritorio (el intérprete de órdenes o la consola del
     ; núcleo): «escritorio OK» a los 10 s, en una tarea del núcleo
-    función tarea_listo(n: nat32)
-        dormir(10 * HZ)
-        listo()
-    fin
+    ; (sin tarea propia: así no cambian las tareas ni el montón que ven
+    ; VER y MEM) se apunta la hora; lo mira mira_listo, en cada llamada al
+    ; sistema (usuario.cas) y en cada vuelta de la consola del núcleo
+    variable listo_tic: nat32
+    variable listo_pendiente: bool
 
     público función listo_en_10s()
         si no en_arranque entonces devolver fin
-        crear_tarea("arranque seguro", nat32(dirección(tarea_listo)), 0)
+        listo_tic := tics + 10 * HZ
+        listo_pendiente := cierto
+        en_texto := cierto
+    fin
+
+    público función mira_listo()
+        si listo_pendiente y ent32(tics - listo_tic) >= 0 entonces
+            listo_pendiente := falso
+            listo()
+        fin
     fin
 
     ; ---- volver a activar uno (el aviso del escritorio, la llamada 265) ----
