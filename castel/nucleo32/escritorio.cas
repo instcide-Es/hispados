@@ -53,7 +53,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos, Latencia     ; (LATENCIA) ESCRITORIO LATENCIA; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos, Latencia, Arrseguro     ; (LATENCIA) ESCRITORIO LATENCIA; (ARRANQUE-SEGURO) Arrseguro: «escritorio OK» y el aviso de lo desactivado; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -169,6 +169,11 @@ módulo Escritorio
     variable menú_dato, menú_acción: nat32      ; de qué va el menú emergente abierto
 
     variable v_barra, v_apagar, v_config, v_aviso, v_fondo, v_acerca: nat32
+    variable v_arr: nat32                       ; (ARRANQUE-SEGURO) el aviso de lo desactivado por un fallo de arranque
+    variable arr_desde: nat32                   ; (ARRANQUE-SEGURO) cuándo acabó arranca()
+    variable arr_listo, arr_avisado: bool
+    constante AC_ARR_ACEPTAR = 246              ; (ARRANQUE-SEGURO) los botones de su aviso
+    constante AC_ARR_REACTIVAR = 247
     ; ---- la medida de la pantalla ----
     constante MAX_MODOS = 15
     constante N_CANDIDATOS = 13
@@ -1525,6 +1530,67 @@ módulo Escritorio
         repintada(v_aviso, 0, 0, an, 118)
         sonar(SS_AVISO)                         ; (SONIDO)
         escribir("escritorio: aviso: ", t, "\n")
+    fin
+
+    ; (ARRANQUE-SEGURO) el aviso de un driver desactivado por un fallo de
+    ; arranque (arrseguro.cas): qué es, por qué y el botón para volver a
+    ; activarlo (con usuarios, solo si quien ha entrado es administrador)
+    función aviso_arranque()
+        variable l: puntero a Lienzo
+        variable an: ent32
+        variable t: arreglo [160] de byte
+        variable d: arreglo [3] de nat32
+        cierra_cuadro(v_arr)
+        an := 600
+        si an > pantalla.ancho - 16 entonces an := pantalla.ancho - 16 fin
+        v_arr := cuadro("Arranque seguro", an, 176)
+        l := lienzo_de(v_arr)
+        si l = nulo entonces
+            v_arr := 0
+            devolver
+        fin
+        círculo(valor(l), 34, 38, 16, NARANJA)
+        rectángulo(valor(l), 32, 28, 4, 13, BLANCO)
+        rectángulo(valor(l), 32, 44, 4, 4, BLANCO)
+        d[0] := nat32(dirección(Arrseguro.aviso[0]))
+        d[1] := nat32(Arrseguro.qué_es(dirección(Arrseguro.aviso[0])))
+        formatear(t, 160, "%s (%s) se ha desactivado:", d)
+        texto(valor(l), 64, 22, t, TINTA)
+        texto(valor(l), 64, 42, "el equipo no llegó a arrancar dos veces seguidas", TINTA)
+        texto(valor(l), 64, 62, "mientras se cargaba. Si ya está arreglado, vuelva a activarlo", TINTA)
+        texto(valor(l), 64, 82, "aquí o en el Administrador de dispositivos (DISPOSIT /REACTIVAR).", TINTA)
+        ; (A-1) había más de uno a medio cargar: el culpable puede ser otro
+        si Arrseguro.aviso_varios entonces texto(valor(l), 64, 102, "Se estaban cargando otros a la vez: puede que no sea este.", TINTA) fin
+        pulsador(v_arr, an - 340, 124, 200, 30, "Volver a activarlo", 0x5AA6F4, 0x2468C8, AC_ARR_REACTIVAR)
+        pulsador(v_arr, an - 124, 124, 100, 30, "Aceptar", 0x5AA6F4, 0x2468C8, AC_ARR_ACEPTAR)
+        repintada(v_arr, 0, 0, an, 176)
+        sonar(SS_AVISO)
+        escribir("escritorio: aviso: ", t, " (arranque seguro)\n")
+    fin
+
+    ; (ARRANQUE-SEGURO) volver a activar lo del aviso; lo que hay que
+    ; decir, a arr_dice (lo enseña la tarea del escritorio: esto puede ir en
+    ; otra tarea)
+    variable arr_dice: arreglo [100] de byte
+    variable arr_hay_dice: bool
+    función reactiva_y_dice()
+        si Arrseguro.reactiva(dirección(Arrseguro.aviso[0])) entonces
+            copiar_hasta(arr_dice, "Activado otra vez: se pondrá en marcha en el próximo arranque", 100)
+        sino
+            copiar_hasta(arr_dice, "No se ha podido guardar (la unidad del sistema no se deja escribir)", 100)
+        fin
+        arr_hay_dice := cierto
+    fin
+
+    ; (ARRANQUE-SEGURO) con usuarios: la contraseña del administrador de la
+    ; sesión, en una tarea aparte
+    función confirma_y_reactiva(n: nat32)
+        si confirma_admin_para(5) entonces
+            reactiva_y_dice()
+        sino
+            copiar_hasta(arr_dice, "No se ha vuelto a activar: hace falta la contraseña de un administrador", 100)
+            arr_hay_dice := cierto
+        fin
     fin
 
     ; el globo de los avisos del USB, encima de la bandeja: se va solo a los
@@ -2980,6 +3046,7 @@ módulo Escritorio
         guarda_semilla(falso)                   ; (USUARIOS) la semilla del azar, nueva, para el arranque siguiente
         acabar_programas(200)
         recoger_huérfanas()
+        Arrseguro.al_apagar_a_mano()            ; (ARRANQUE-SEGURO) apagar o reiniciar desde el escritorio: el arranque fue bien (A-2: solo si ya se veía)
         vaciar_discos()
         si reiniciar entonces
             escribir("escritorio: reiniciar\n")
@@ -3279,6 +3346,19 @@ módulo Escritorio
                     pinta_pantalla()
                 fin
             caso AC_CERRAR_AVISO: cierra_cuadro(v_aviso)
+            caso AC_ARR_ACEPTAR: cierra_cuadro(v_arr)          ; (ARRANQUE-SEGURO)
+            caso AC_ARR_REACTIVAR:
+                ; con usuarios, solo un administrador y con su contraseña (como
+                ; la llamada 265 pide el modo administrador): se pregunta en
+                ; otra tarea (la del escritorio no puede quedarse esperando)
+                cierra_cuadro(v_arr)
+                si hay_cuentas y (sesión = 0 o no es_admin_uid(sesión)) entonces
+                    aviso("Para volver a activarlo hace falta un administrador (DISPOSIT /REACTIVAR)")
+                sino si hay_cuentas entonces
+                    si crear_tarea("Reactivar", nat32(dirección(confirma_y_reactiva)), 0) = nulo entonces aviso("No quedan tareas: pruebe otra vez") fin
+                sino
+                    reactiva_y_dice()
+                fin
         fin
     fin
 
@@ -5034,6 +5114,7 @@ módulo Escritorio
             atiende_tareas()
             atiende_config()                    ; (PANEL)
             atiende_cuadro(v_aviso)
+            atiende_cuadro(v_arr)                ; (ARRANQUE-SEGURO)
             atiende_cuadro(v_acerca)
             atiende_cuadro(v_pantalla)
             atiende_probar()
@@ -5069,6 +5150,22 @@ módulo Escritorio
             si tics div HZ <> segundo_visto entonces
                 segundo_visto := tics div HZ
                 si arranque_hecho entonces mira_bt() fin      ; (BLUETOOTH) un adaptador que se acaba de enchufar
+                ; (ARRANQUE-SEGURO) 10 s en el escritorio: «escritorio OK» (los
+                ; servicios del arranque ya han tenido tiempo de ponerse en
+                ; marcha); y el aviso de lo desactivado (con usuarios, al entrar)
+                mira_drivers_listos()         ; (ARRANQUE-SEGURO, A-1) los que ya están listos, fuera de los pendientes
+                si arr_hay_dice entonces
+                    arr_hay_dice := falso
+                    aviso(arr_dice)
+                fin
+                si arranque_hecho y no arr_listo y tics - arr_desde >= 10 * HZ entonces
+                    arr_listo := cierto
+                    Arrseguro.listo()
+                fin
+                si arranque_hecho y Arrseguro.hay_aviso y no arr_avisado y (no hay_cuentas o sesión <> 0) entonces
+                    arr_avisado := cierto
+                    aviso_arranque()
+                fin
                 ahora(f, h)
                 si (h >> 5) yb 63 <> minuto_visto entonces pinta_barra() fin
                 recoger_huérfanas()
@@ -5276,6 +5373,8 @@ módulo Escritorio
         sino
             lanza_vigilante_agenda()
         fin
+        arr_desde := tics             ; (ARRANQUE-SEGURO)
+        Arrseguro.escritorio_visto := cierto
         arranque_hecho := cierto      ; (USUARIOS) ya se puede entrar (atiende_usuarios): lo de arriba es del sistema
         ; (RESCATE) la prueba del puntero que no se para, o su demostración
         si palabra_del_cargador("rescateprueba") <> nulo entonces rescate_modo := 1 fin

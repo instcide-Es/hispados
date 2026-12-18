@@ -155,6 +155,10 @@
 ;       que ha leído y mirado el núcleo entero), a la vista del programa y de
 ;       solo lectura, en 0xBF000000: una sola copia para todos -> dónde, o 0
 ;       si no están (el programa va con la letra del sistema; caras.cas)
+;  265  (ARRANQUE-SEGURO) el arranque seguro (arrseguro.cas): EBX = 0, el
+;       estado en texto (ECX: dónde; EDX: cuánto cabe), lo puede cualquiera;
+;       EBX = 1, volver a activar el driver ECX («RED.BIN»), solo con el modo
+;       administrador -> 0 (o 1: solo hasta apagar), DENEGADO o NO_VALE
 ;
 ;  Los nombres de archivo que no empiezan por una barra se entienden desde la
 ;  carpeta de trabajo de la tarea (la hereda de quien la lanza); «.» y «..»
@@ -177,7 +181,7 @@
 ; =============================================================================
 módulo Usuario
 
-    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe, Caras     ; (LETRAS-ANILLO3) Caras: la llamada 264; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
+    importar Tareas, Paginas, Marcos, Multiboot, Cpu, Monton, Consola, Discos, Fat, Unidades, Fecha, Mem32, Formato, Terminal, Ventanas, Video, Grafico, Emergente, Ajustes, Textos32, Usbcal, Cdcal, Red, Energia, Dispositivos, Win32, Permisos, Sonido, Cuentas, Pozo, Preferencias, Cdrom, I2chid, Termo, Termoram, Apuntero, Sdacpi, Tdisco, Usbbt, Unica, Mmreloj, Multimedia, Amandos, Tecladop, Teclaclave, Informe, Lpe, Caras, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro: la llamada 265 y los servicios que tumban el arranque; (LETRAS-ANILLO3) Caras: la llamada 264; (SONIDO-BT) Lpe: la llamada 163; (INFORME-TODO) Informe: la llamada 162; (TABLETA) Tecladop; (MULTIMEDIA) la llamada 250 y la hora de los sucesos; (MANDOS-1) Amandos; (TOUCHPAD-TÁCTIL) Teclaclave: el teclado del núcleo para la contraseña
 
     constante MAGIA = 0x33555048                ; «HPU3»
     público constante MATADA = 255              ; el código de una tarea que el núcleo ha tenido que acabar
@@ -1156,6 +1160,7 @@ módulo Usuario
         variable args: arreglo [16] de byte     ; (el nombre de un cerrojo, la 239)
         variable r, u: nat32
         variable p: puntero a byte
+        si Arrseguro.hay_pendientes() o Arrseguro.mira_pendiente() entonces mira_drivers_listos() fin    ; (ARRANQUE-SEGURO)
         según n
             caso 1:
                 si no puede(a, b, falso) entonces devolver 0xFFFFFFFF fin
@@ -1517,6 +1522,28 @@ módulo Usuario
                 ; leído y mirado el núcleo), a la vista del programa y de solo
                 ; lectura (caras.cas): dónde, o 0 (la letra del sistema)
                 devolver letras_para(actual.cr3, actual.id)
+            caso 265:
+                ; (ARRANQUE-SEGURO) el arranque seguro (arrseguro.cas): a = 0, el
+                ; estado, en texto, a b (caben c octetos); 1, volver a activar el
+                ; driver que se llama como el texto de b («RED.BIN»): solo el modo
+                ; administrador. Da 0; 1 si no se ha podido guardar; NO_VALE si no estaba desactivado
+                si a = 0 entonces
+                    si c = 0 o c > 4096 o no puede(b, c, cierto) entonces devolver NO_VALE fin
+                    Arrseguro.informe(puntero(b), c)
+                    devolver 0
+                fin
+                si a = 1 entonces
+                    si no actual.admin entonces
+                        imprimir1("permisos: acceso denegado a volver a activar un driver (%s): hace falta el modo administrador\n", nat32(actual.nombre))
+                        devolver DENEGADO
+                    fin
+                    args[0] := 0
+                    si b = 0 o no texto_de_usuario(b, args, 16) o args[0] = 0 entonces devolver NO_VALE fin
+                    si no Arrseguro.desactivado(args) entonces devolver NO_VALE fin
+                    si Arrseguro.reactiva(args) entonces devolver 0 fin
+                    devolver 1                  ; (activado, pero solo hasta apagar: no se ha podido guardar)
+                fin
+                devolver NO_VALE
             caso 240..249:
                 ; (BLUETOOTH; la 249, Bluetooth-2: la antena de la RTL8723BS) el Bluetooth (usbbt.cas); si no hay servicio y sí
                 ; adaptador, se pone en marcha cuando un programa le pide algo
@@ -1539,6 +1566,22 @@ módulo Usuario
         devolver NO_VALE
     fin
 
+    ; (ARRANQUE-SEGURO) los drivers que ya están listos (se han apuntado
+    ; como servicio o han dicho lo que tienen) salen de los pendientes del
+    ; arranque seguro; y, sin escritorio, ¿10 s ya? (arrseguro.cas). En cada
+    ; llamada al sistema mientras haya pendientes, cada segundo del
+    ; escritorio y en la consola del núcleo
+    público función mira_drivers_listos()
+        si Arrseguro.hay_pendientes() entonces
+            si hay_servicio() entonces Arrseguro.driver_listo("RED.BIN") fin
+            si hay_wifi() entonces Arrseguro.driver_listo("WIFI.BIN") fin
+            si hay_servicio_sonido() y sonido_listo entonces Arrseguro.driver_listo("SONIDO.BIN") fin
+            si hay_servicio_bt() entonces Arrseguro.driver_listo("BT.BIN") fin
+            si hay_energía o fin_de_acpi entonces Arrseguro.driver_listo("ACPI.BIN") fin
+        fin
+        Arrseguro.mira_listo()
+    fin
+
     ; pone en marcha el servicio de red (RED.BIN, de la unidad del sistema o
     ; de su \HISPA) y espera a que se apunte (hasta 3 s). Falso si no puede
     ; ser: con «sinred», si ya dijo que no hay tarjeta o si no está.
@@ -1547,6 +1590,7 @@ módulo Usuario
         variable e, k, id: nat32
         si apagada o sin_tarjeta entonces devolver falso fin
         si hay_servicio() entonces devolver cierto fin
+        si no Arrseguro.permitido("RED.BIN") entonces devolver falso fin     ; (ARRANQUE-SEGURO)
         t := cargar_servicio("RED.BIN", nulo, e)          ; (PROTEGE) de la carpeta del sistema, y nada más
         si t = nulo entonces
             sin_tarjeta := cierto                  ; (no está: no se vuelve a intentar)
@@ -1566,6 +1610,7 @@ módulo Usuario
             t := tarea_de(id)
             si t = nulo o t.estado = ACABADA entonces romper fin
         fin
+        mira_drivers_listos()                   ; (ARRANQUE-SEGURO)
         devolver hay_servicio()
     fin
 
@@ -1579,6 +1624,7 @@ módulo Usuario
         si Sonido.sin_sonido o Sonido.sin_tarjeta_sonido entonces devolver falso fin
         si hay_servicio_sonido() entonces devolver cierto fin
         si args = nulo entonces args := "/SERVICIO" fin
+        si no Arrseguro.permitido("SONIDO.BIN") entonces devolver falso fin     ; (ARRANQUE-SEGURO)
         t := cargar_como_servicio("\\SONIDO.BIN", args, e)     ; (0.8.29, K-M2)
         si t = nulo entonces
             Sonido.sin_tarjeta_sonido := cierto
@@ -1599,6 +1645,7 @@ módulo Usuario
             t := tarea_de(id)
             si t = nulo o t.estado = ACABADA entonces romper fin
         fin
+        mira_drivers_listos()                   ; (ARRANQUE-SEGURO)
         devolver hay_servicio_sonido()
     fin
 
@@ -1609,6 +1656,7 @@ módulo Usuario
         variable t: puntero a Tarea
         variable e, k, id: nat32
         si no quiere_bt() entonces devolver hay_servicio_bt() fin
+        si no Arrseguro.permitido("BT.BIN") entonces devolver falso fin     ; (ARRANQUE-SEGURO)
         Usbbt.lanzado_en := tics ob 1
         t := cargar_servicio("BT.BIN", "/SERVICIO", e)
         si t = nulo entonces
@@ -1629,6 +1677,7 @@ módulo Usuario
             t := tarea_de(id)
             si t = nulo o t.estado = ACABADA entonces romper fin
         fin
+        mira_drivers_listos()                   ; (ARRANQUE-SEGURO)
         devolver hay_servicio_bt()
     fin
 
@@ -1638,6 +1687,7 @@ módulo Usuario
         variable t: puntero a Tarea
         variable e: nat32
         si no quiere_bt() entonces devolver fin
+        si no Arrseguro.permitido("BT.BIN") entonces devolver fin     ; (ARRANQUE-SEGURO)
         Usbbt.lanzado_en := tics ob 1
         t := cargar_servicio("BT.BIN", "/SERVICIO", e)
         si t = nulo entonces
@@ -1658,6 +1708,7 @@ módulo Usuario
         variable t: puntero a Tarea
         variable e: nat32
         si Sonido.sin_sonido o Sonido.sin_tarjeta_sonido o hay_servicio_sonido() entonces devolver fin
+        si no Arrseguro.permitido("SONIDO.BIN") entonces devolver fin     ; (ARRANQUE-SEGURO)
         t := cargar_servicio("SONIDO.BIN", "/ARRANQUE", e)    ; (PROTEGE) de la carpeta del sistema, con su sello
         si t = nulo entonces
             Sonido.sin_tarjeta_sonido := cierto
@@ -1783,6 +1834,7 @@ módulo Usuario
             caso 2: devolver "Para cambiar las cuentas hace falta la contraseña de un administrador"
             caso 3: devolver "Para abrir «Dejar entrar a Claude» (la consola remota)"
             caso 4: devolver "Para terminar un servicio o un programa de otro"
+            caso 5: devolver "Para volver a activar un driver desactivado por un fallo de arranque"
         fin
         devolver "(cambiar y borrar los archivos del sistema)"
     fin
@@ -1930,21 +1982,36 @@ módulo Usuario
     ; confirma_y_termina), nunca el escritorio: la ventanita la atiende él.
     ; Cierto si se confirma
     público función confirma_admin_de_la_sesión(): bool
+        devolver confirma_admin_para(4)
+    fin
+
+    ; (ARRANQUE-SEGURO) lo mismo, con otro motivo (5: volver a activar un
+    ; driver desactivado por un fallo de arranque, el aviso del escritorio)
+    público función confirma_admin_para(motivo: nat32): bool
         variable c: puntero a Cuenta
         variable sí: bool
         si no hay_cuentas o sesión = 0 o no es_admin_uid(sesión) entonces devolver falso fin
         si no escritorio_en_marcha o no hay_pantalla entonces devolver falso fin
         c := de_id(sesión)
         tomar(cerrojo_admin)
-        motivo_admin := 4
+        motivo_admin := motivo
         si c <> nulo y c.clave[0] <> 0 entonces sí := pide_clave_en_pantalla(c) sino sí := pregunta_en_pantalla() fin
         soltar(cerrojo_admin)
+        ; (A-4 de Claude 1) en el registro, lo de siempre («el Administrador de
+        ; tareas»), no el texto de la ventana; y con el motivo de esta llamada
+        ; («motivo», local): motivo_admin es de todos
         si sí entonces
-            imprimir1("permisos: el Administrador de tareas, confirmado en la pantalla (la tarea %u)\n", actual.id)
+            imprimir2("permisos: %s, confirmado en la pantalla (la tarea %u)\n", nat32(motivo_para_el_registro(motivo)), actual.id)
         sino
-            imprimir1("permisos: el Administrador de tareas, no confirmado en la pantalla (la tarea %u)\n", actual.id)
+            imprimir2("permisos: %s, no confirmado en la pantalla (la tarea %u)\n", nat32(motivo_para_el_registro(motivo)), actual.id)
         fin
         devolver sí
+    fin
+
+    ; (lo que dice el registro de confirma_admin_para, por su motivo)
+    función motivo_para_el_registro(motivo: nat32): puntero a byte
+        si motivo = 5 entonces devolver "volver a activar un driver" fin
+        devolver "el Administrador de tareas"
     fin
 
     ; =========================================================================
@@ -3329,6 +3396,7 @@ módulo Usuario
                     imprimir2("permisos: acceso denegado a reiniciar el equipo (%s, la tarea %u)\n", nat32(actual.nombre), actual.id)
                     devolver DENEGADO
                 fin
+                Arrseguro.al_apagar_a_mano()    ; (ARRANQUE-SEGURO) reiniciar a mano: bueno solo si ya se veía el escritorio (A-2)
                 vaciar_discos()
                 tomar_consola()
                 escribir("reiniciar\n")
@@ -4489,6 +4557,10 @@ módulo Usuario
                 devolver nulo
             fin
             sello := sello_de_carga(u, ruta, servicio)      ; (PROTEGE)
+            si servicio y no Arrseguro.empieza_ruta(ruta) entonces      ; (ARRANQUE-SEGURO) ACPI, RED, WIFI, SONIDO y BT: desactivados, no; si no, «empezando», al disco
+                error := DENEGADO
+                devolver nulo
+            fin
             si servicio y no de_servicio y no servicio_vale(sello, ruta, args, error) entonces devolver nulo fin
             si servicio y no de_servicio y no servicio_a_mano(sello) entonces servicio := falso fin
             devolver cargar_imagen(módulo_nombre(m), módulo_inicio(m), módulo_final(m) - módulo_inicio(m), args, error, sello, servicio, teb, del_núcleo, cierto, exe_de_otra)
@@ -4540,6 +4612,14 @@ módulo Usuario
         ; (PROTEGE) lo que es, por la ruta de la que se carga, no por su
         ; nombre (antes de que en_hispa sirva para otra cosa)
         sello := sello_de_carga(u, de_dónde, servicio)
+        ; (ARRANQUE-SEGURO) ACPI, RED, WIFI (lo lanza RED.BIN), SONIDO y BT:
+        ; desactivados por un fallo de arranque, no; si no, «empezando=X», al
+        ; disco (ya abierto: lo que no está no escribe nada)
+        si servicio y no Arrseguro.empieza_ruta(de_dónde) entonces
+            cerrar_archivo(m)
+            error := DENEGADO
+            devolver nulo
+        fin
         fijo := u = del_sistema y de_sitio_fijo(de_dónde)        ; (AUDITORÍA 0.8.28) también antes de que en_hispa sirva para otra cosa
         ; (0.8.29, K-M2) «servicio» no va solo por la ruta: también por quién
         ; lo lanza (servicio_a_mano). Y pedir su modo de servicio sin poder

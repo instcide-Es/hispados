@@ -149,7 +149,7 @@ módulo Instala
     variable trozo: puntero a byte              ; TROZO octetos (memoria pedida al núcleo)
     variable fecha, hora: nat32
     variable hecho, por_hacer: nat32            ; (la barra) los sectores escritos y los que hay que escribir
-    variable cfg: arreglo [8192] de byte        ; GRUB.CFG ((UEFI) con las entradas de las dos maneras)
+    variable cfg: arreglo [12288] de byte       ; GRUB.CFG ((ARRANQUE-SEGURO) 12 KB: con la entrada a prueba de fallos) ((UEFI) con las entradas de las dos maneras)
     variable es_cd: bool                        ; se instala desde el CD (MEDIO.TXT), no de la memoria USB
     variable ln: arreglo [200] de byte
     variable dd: arreglo [6] de nat32
@@ -1087,7 +1087,7 @@ módulo Instala
     ;  El arranque: GRUB.CFG
     ; -------------------------------------------------------------------------
     función cfg_más(t: puntero a byte)
-        si longitud(cfg) + longitud(t) + 1 < 8192 entonces concatenar(cfg, t) fin
+        si longitud(cfg) + longitud(t) + 1 < 12288 entonces concatenar(cfg, t) fin
     fin
 
     ; ¿se instala también el arranque por UEFI? (si vienen BOOTX64.EFI o
@@ -1144,6 +1144,16 @@ módulo Instala
     función órdenes_args(): puntero a byte
         si hereda_sinacpi entonces devolver "ordenes escritura sinacpi" fin
         devolver "ordenes escritura"
+    fin
+
+    ; (ARRANQUE-SEGURO) a prueba de fallos: «minimo» (arrseguro.cas)
+    función a_prueba_args(): puntero a byte
+        si hereda_sinacpi entonces devolver "escritorio escritura sinacpi minimo" fin
+        devolver "escritorio escritura minimo"
+    fin
+
+    función rótulo_a_prueba(): puntero a byte
+        devolver "menuentry \"Hispa-Pentium a prueba de fallos (sin ACPI, la red, el Wi-Fi, el sonido ni el Bluetooth)\" {\n"
     fin
 
     ; la de emergencia: sin los discos, la red ni ACPI; y sin el USB, salvo
@@ -1203,6 +1213,14 @@ módulo Instala
             cfg_más("\n")
             cfg_módulos("    module")
             cfg_más("  fi\n  boot\n}\n")
+            ; (ARRANQUE-SEGURO) a prueba de fallos: sin los servicios que hacen de
+            ; driver (ACPI, la red, el Wi-Fi, el sonido, el Bluetooth)
+            cfg_más(rótulo_a_prueba())
+            cfg_más("  if [ \"$grub_platform\" = efi ]; then\n")
+            cfg_núcleo("    multiboot2", a_prueba_args())
+            cfg_más("  else\n")
+            cfg_núcleo("    multiboot", a_prueba_args())
+            cfg_más("  fi\n  set gfxpayload=$modo\n  boot\n}\n")
         sino
             cfg_más("menuentry \"Hispa-Pentium\" {\n")
             cfg_núcleo("  multiboot", escritorio_args())
@@ -1220,6 +1238,9 @@ módulo Instala
             cfg_más("\n")
             cfg_módulos("  module")
             cfg_más("  boot\n}\n")
+            cfg_más(rótulo_a_prueba())                 ; (ARRANQUE-SEGURO)
+            cfg_núcleo("  multiboot", a_prueba_args())
+            cfg_más("  set gfxpayload=$modo\n  boot\n}\n")
         fin
         ; (auditoría 08/12/2026) el arranque de antes: la copia de vuelta del MBR
         ; (con su código y su tabla, tal cual), como si fuera el primer sector:

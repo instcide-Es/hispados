@@ -17136,6 +17136,102 @@ de nuevo en Castel (su código solo se ha leído).
 - Lo que queda (L3 del estudio): un nivel «interactivo» para el escritorio y
   el foco en el planificador de Pentium, para comparar con esta medida.
 
+## 14 quinquagies. El arranque seguro: el driver que tumba el arranque se desactiva solo (rama pentium-arranque-seguro, «(ARRANQUE-SEGURO)», 17-18/12/2026)
+
+Idea de LiberNT 660491d4 (sin código: solo la idea de su mensaje; LiberNT es
+GPL-3). Escrito desde cero en `nucleo32/arrseguro.cas`. Con la primera
+revisión de Claude 1 (A-1, A-2 y A-3, 18/12).
+
+**Qué hace.** Cada servicio que hace de driver (**ACPI.BIN, RED.BIN,
+WIFI.BIN, SONIDO.BIN y BT.BIN**) pasa a la lista de **pendientes** del estado
+del arranque al empezar a cargarse, y sale de ella cuando está **listo**: se
+ha apuntado como servicio (RED, WIFI, BT), ha dicho qué tarjeta tiene
+(SONIDO) o ha dado lo primero de la energía o de las SD (ACPI); o su tarea ha
+acabado sin colgarse. Lo que pase con todos listos ya no se le culpa a
+ninguno (A-1). Sin su aparato, ninguno se queda pendiente para siempre (mirado
+el 18/12): RED.BIN, WIFI.BIN y BT.BIN se apuntan lo primero, antes de buscar
+la tarjeta (y se quedan esperando una: ya están listos); SONIDO.BIN dice
+«ninguna tarjeta» y acaba; ACPI.BIN se da por listo en su primera vuelta.
+Lo malo de eso: lo que hacen con el aparato después de apuntarse ya no se
+les culpa (salvo SONIDO.BIN, que dice la tarjeta al acabar de buscarla). Al llegar al escritorio (10 s en marcha; sin escritorio, 10 s
+después de lanzar el intérprete o la consola; o al apagar o reiniciar desde
+el escritorio), «escritorio OK». **Apagar con el botón (o con APAGAR en la
+consola) antes de llegar no cuenta como bueno** (A-2).
+
+Al arrancar se mira cómo acabó el anterior: si no llegó, cada driver que
+estaba pendiente suma uno en su cuenta y los demás vuelven a cero. El que
+llega a **2** (pendiente en los dos arranques seguidos; si son varios, **el
+primero que empezó**, el que más tiempo tuvo para estar listo: el último
+puede ser inocente) ya no se pone en marcha (`desactivado`). El escritorio lo
+avisa: «RED.BIN (la red) se ha desactivado: el equipo no llegó a arrancar dos
+veces seguidas mientras se cargaba...», con **«Se estaban cargando otros a
+la vez: puede que no sea este»** si había más de uno sin terminar, y los
+botones **«Volver a activarlo»** y «Aceptar». Un arranque que llega pone las
+cuentas a cero.
+
+**«Volver a activarlo» y el modo administrador.** Con usuarios, solo un
+administrador que ha entrado, y con su contraseña (la misma pregunta del
+núcleo que el Administrador de tareas: `confirma_admin_para(5)`, en una
+tarea aparte). Sin usuarios no pregunta: es el mismo caso que el modo
+administrador sin cuentas (lo da quien está delante de la pantalla), y solo
+deshace lo que el propio sistema desactivó. DISPOSIT /REACTIVAR (la llamada
+265) pide siempre el modo administrador.
+
+Lo imprescindible (el disco del sistema, el teclado, la pantalla) va en el
+núcleo y no pasa por aquí: nunca se salta. Para eso está la entrada **«a
+prueba de fallos»** del menú de GRUB (la memoria USB y lo instalado):
+`minimo` no pone en marcha ninguno de esos cinco servicios. Otras palabras:
+`reactivartodo` y `sinarranqueseguro`. Para las pruebas, `pruebacuelga=X`
+(el núcleo se queda colgado, sin interrupciones, al empezar a cargar X) y
+`pruebatarda=X` (X no llega a estar listo).
+
+**Dónde se guarda y cómo (A-3).** En un sistema instalado,
+`C:\HISPA\ARRANQUE.EST` (la zona protegida: solo lo escribe el núcleo); en
+la memoria USB sin instalar, `\ARRANQUE.EST` en su raíz. Son **1024
+octetos, dos sectores de texto con su suma**:
+
+```
+; Hispa-Pentium: el estado del arranque (lo escribe el nucleo; DISPOSIT /ARRANQUE)
+fase=arrancando
+pendientes=RED.BIN SONIDO.BIN
+suma=1A2B3C4D
+(espacios hasta los 512)
+desactivado=BT.BIN
+cuenta=RED.BIN:1
+suma=5E6F7A8B
+```
+
+- El **1.er sector** (la fase y los pendientes, lo que cambia en cada
+  arranque) se cambia **en su sitio**: un solo sector, sin borrar ni
+  renombrar ni tocar la entrada de la carpeta ni la FAT
+  (`Fat.cambia_en_sitio`). Un arranque normal con la red: 3 cambios de un
+  sector (empieza, listo, escritorio OK). Medido en QEMU: lo que tarda en
+  escribir sale en ARRANQUE.TXT («N ms escribiendo»).
+- El **2.º** (lo desactivado y las cuentas, que cambia poco) y el primer
+  arranque van con el archivo entero: `ARRANQUE.NUE`, se borra
+  `ARRANQUE.EST` y se renombra. Si se va la corriente a medias queda uno de
+  los dos entero (se lee `ARRANQUE.EST` y, si no está, `ARRANQUE.NUE`).
+- Un sector con la suma mal (cortado a medias) no se cree: el 1.º, como si
+  el anterior hubiera llegado (no se culpa a ninguno); el 2.º, sin
+  desactivados ni cuentas.
+
+**Con el disco de solo lectura** (el CD, una memoria protegida, los módulos
+del cargador o sin «escritura») no se lleva la cuenta: **sin efecto**, y se
+dice en ARRANQUE.TXT. Lo desactivado que ya diga el archivo sí se respeta.
+
+**Verlo y volver a activarlo.** `DISPOSIT /ARRANQUE`, `DISPOSIT /REACTIVAR
+NOMBRE` y la línea del informe del Administrador de dispositivos; por
+debajo, **la llamada 265** (EBX = 0, el estado; 1, volver a activar, con el
+modo administrador).
+
+**En el código.** `arrseguro.cas`; `fat.cas` (`cambia_en_sitio`);
+`semilla.cas`; `usuario.cas` (`permitido`, `empieza_ruta` en `carga_de_con`,
+`mira_drivers_listos`, la llamada 265, `confirma_admin_para`);
+`escritorio.cas` (`escritorio OK`, el aviso y su botón); `udisposi.cas`;
+`uinstala.cas` y `usb.sh` (la entrada «a prueba de fallos»); `permisos.cas`.
+
+**Las pruebas:** la parte 87, `SOLO=arrseguro` (`pruebas_arrseguro.sh`).
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

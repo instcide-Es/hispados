@@ -2121,6 +2121,53 @@ módulo Fat
         devolver r
     fin
 
+    ; (ARRANQUE-SEGURO) cambia EN SU SITIO los primeros n octetos (como mucho
+    ; 512) de un archivo FAT que ya los tiene: solo su primer sector, sin
+    ; tocar la entrada de la carpeta (ni la fecha ni el tamaño) ni la FAT, y
+    ; asentado. Así lo que cambia a menudo (el estado del arranque) es una
+    ; sola escritura de un sector: sin desgaste de más en una SD o una
+    ; memoria USB, y sin dejar la FAT a medias si se va la corriente (la FAT
+    ; no tiene diario). Da 0, o por qué no (NO_HAY, ES_CARPETA, PROTEGIDO,
+    ; EN_USO, MAL: también si el archivo es más corto)
+    público función cambia_en_sitio(v: nat32, ruta: puntero a byte, datos: puntero a byte, n: nat32): nat32
+        variable d: Abierto
+        variable h: Hallazgo
+        variable nombre: puntero a byte
+        variable k, r, c: nat32
+        si v >= VOLÚMENES entonces devolver SIN_DISCO fin
+        si no volúmenes[v].montado entonces devolver SIN_DISCO fin
+        si volúmenes[v].ext <> 0 entonces devolver MAL fin
+        si volúmenes[v].solo_leer o no se_puede_escribir(volúmenes[v].disco) entonces devolver PROTEGIDO fin
+        si n = 0 o n > 512 entonces devolver MAL fin
+        tomar(cerrojo)
+        elige(v)
+        r := camina(ruta, d, nombre, k)
+        si r = ES_RAÍZ entonces r := ES_CARPETA fin
+        si r = 0 y no busca_en(d, nombre, k, h) entonces
+            r := NO_HAY
+            si fallo entonces r := MAL fin
+        fin
+        si r = 0 y h.c.atributos yb CARPETA <> 0 entonces r := ES_CARPETA fin
+        si r = 0 y h.c.tamaño < n entonces r := MAL fin
+        si r = 0 y está_abierto(h.sector, h.despl, falso) entonces r := EN_USO fin
+        si r = 0 entonces
+            c := cluster_de(h.c)
+            si c < 2 o c >= clusters + 2 entonces r := MAL fin
+        fin
+        si r = 0 entonces
+            fallo := falso
+            si trae(sector_de_cluster(c)) entonces
+                copiar_memoria(puntero(dirección(buf[0])), datos, n)
+                si no guarda() entonces r := MAL fin
+                asentar(disco)
+            sino
+                r := MAL
+            fin
+        fin
+        soltar(cerrojo)
+        devolver r
+    fin
+
     ; (auditoría 02/12/2026, BAJO) ¿está la carpeta d2 dentro de la que
     ; empieza en el cluster c, a cualquier profundidad? Se sube por los «..»
     ; desde d2 hasta la raíz. Si algo no se puede leer o no cuadra (un «..»

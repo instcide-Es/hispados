@@ -571,6 +571,14 @@
 #      del Administrador de tareas; y sin «latenciaprueba», el parón no se hace. (L-1) Un
 #      programa cualquiera (LATMIRA): sin BORRA ni registro, y tras teclear en la pantalla de
 #      entrada y en la contraseña del núcleo, ni el número de la tecla ni ese título.
+#  87. (ARRANQUE-SEGURO, SOLO=arrseguro) El driver que tumba el arranque se desactiva
+#      solo (pruebas_arrseguro.sh; nucleo32/arrseguro.cas): con «pruebacuelga=RED.BIN»
+#      cuelga, un arranque bueno pone la cuenta a cero, dos seguidos y el tercero lo
+#      salta, llega al escritorio y avisa («Volver a activarlo»); (A-3) el estado, en su
+#      sitio (un sector; la entrada y la FAT, iguales), y los sectores cortados a medias;
+#      DISPOSIT /ARRANQUE y /REACTIVAR; ARRANQUE.NUE y la basura; el disco de solo
+#      lectura; «minimo»; (A-1) dos pendientes y el culpable no es el último («puede
+#      que no sea este»); (A-2) apagar a mano antes de llegar no cuenta como bueno.
 #  88. (MEMORIA ALTA, 0.8.31, SOLO=memoria) La memoria de encima de 1 GB (pruebas_memoria.sh):
 #      con -m 256 a 8192, la memoria vista, dos programas que llenan y releen
 #      más de 1 GB entre los dos, el DMA del disco en la memoria baja,
@@ -646,6 +654,7 @@
 #   SOLO=ntfsescritura ./pruebas.sh  la primera y la 69 (NTFS-ESCRITURA: NTFS de leer y escribir; pruebas_ntfsescritura.sh)
 #   SOLO=vfat ./pruebas.sh        la primera y la 72 (VFAT: los nombres largos al crear, renombrar y borrar en la FAT; pruebas_vfat.sh)
 #   SOLO=hostil ./pruebas.sh      la primera y la 84 (0.8.30: los discos dañados, DD-1 a DD-11; pruebas_hostil.sh)
+#   SOLO=arrseguro ./pruebas.sh   la primera y la 87 (ARRANQUE-SEGURO: el driver que tumba el arranque se desactiva solo; pruebas_arrseguro.sh)
 #   SOLO=memoria ./pruebas.sh     la primera y la 88 (0.8.31: la memoria de encima de 1 GB; pruebas_memoria.sh)
 #   SOLO=tab ./pruebas.sh         la primera y la 74 (TAB: el tabulador y los nombres largos en las órdenes; pruebas_tab.sh)
 #   SOLO=movil ./pruebas.sh       la primera y la 55 (MÓVIL: el móvil por USB, el anclaje de USB de Android; pruebas_movil.sh)
@@ -823,6 +832,7 @@ PY
 . $AQUI/pruebas_iconosexe.sh       # (ICONOS-EXE) la parte 80, como parte_iconosexe
 . $AQUI/pruebas_sello.sh           # (0.8.29) la parte 83, como parte_sello
 . $AQUI/pruebas_hostil.sh          # (0.8.30) la parte 84, como parte_hostil
+. $AQUI/pruebas_arrseguro.sh       # (ARRANQUE-SEGURO) la parte 87, como parte_arrseguro
 . $AQUI/pruebas_memoria.sh         # (MEMORIA ALTA, 0.8.31) la parte 88, como parte_memoria
 . $AQUI/pruebas_repack.sh          # (REPACK) la parte 81, como parte_repack
 . $AQUI/pruebas_grandes.sh         # (ARCHIVOS GRANDES) la parte 82, como parte_grandes
@@ -877,7 +887,7 @@ else ko "VERSIÓN_TEXTO de usuario.cas no es la $VERSION_BASE de la base de hpq.
 # (0.8.16) SOLO=8: lo de SOLO=32 sin las de la 0.8 ni la novena ni la décima (las hacen 06 y 07):
 # para repartir la batería en el PC (tools/pruebas_castel_pc.sh) sin el SOLO=32 entero
 if [ "${SOLO:-}" = 8 ]; then SOLO=32; SIN08=1; fi
-case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|memoria) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
+case "${SOLO:-}" in caliente|paquetes|red|acpi|tls|cd|pantalla|navegador|dispositivos|informe|ssh|lectores|win32|rueda|menu|programas|protege|escudo|wifi|intel|accesorios|sonido|pdf|zip|mirador|usuarios|remota|panel|bloc|reproductor|win32juegos|juegos|pluma|oficina|oficina2|retro|correo|agenda|cuentas|pintura|cortes|iconos|uefi|termo|compat|touchpad|punteros|i2chid|sdhci|movil|bt|rtl|redusb|unica|tactil|multimedia|cdmusica|copiarcd|btuart|consolas|tableta|travelmate|discos|ntfsexfat|vfat|ntfsescritura|wifimem|wifitcp|tab|sonidobt|capabsd|teclanum|vbox|iconosexe|repack|grandes|sello|hostil|componer|latencia|arrseguro|memoria) SOLO08=$SOLO; SOLO=08 ;; *) SOLO08= ;; esac   # (TERMO) (UEFI) (COMPAT) (TOUCHPAD) (PUNTEROS) (I2CHID) (INTELWIFI) (SDHCI)
 parte08() { [ -n "${SIN08:-}" ] && return 1; case "${SOLO:-}" in ""|32) return 0 ;; 08) [ -z "$SOLO08" ] || [ "$SOLO08" = $1 ] ;; *) return 1 ;; esac; }
 
 if [ "${SOLO:-}" = errores ]; then
@@ -2417,14 +2427,15 @@ if [ "$(id -u)" = 0 ] && command -v grub-install > /dev/null && [ -d /usr/lib/gr
     # mismas en el de UEFI, y ni una entrada que arranque de la memoria sin
     # ello (salvo la de «sin tocar el USB» y la de instalar). (0.8.20) Y en el
     # de BIOS, al final, la de los portátiles de hacia el 2000 («hidwindows»):
-    # 8 de BIOS (7 del escritorio con ESCRIT*.BIN) y 7 de UEFI
+    # 8 de BIOS (7 del escritorio con ESCRIT*.BIN) y 7 de UEFI. (ARRANQUE-SEGURO)
+    # Y al final, la de «a prueba de fallos» («minimo»): 9 de BIOS (8 con ESCRIT*.BIN)
     MTOOLS_SKIP_CHECK=1 mtype -i $G/usb.img@@1M ::/boot/grub/grub.cfg > $G/grub.cfg 2> /dev/null
     nb=$(grep -c "^  multiboot /.*escritura=usb unidad=X registro" $G/grub.cfg)
     nu=$(grep -c "^  multiboot2 /.*escritura=usb unidad=X registro" $G/grub.cfg)
     sin=$(grep "^  multiboot2* /" $G/grub.cfg | grep -v "escritura=usb unidad=X registro" | grep -v -c " sindisco \| instalar ")
     if grep -q "a la medida de la pantalla" $G/grub.cfg && grep -q "^  set gfxpayload=auto$" $G/grub.cfg && grep -q "^  videoinfo$" $G/grub.cfg \
-      && [ "$(grep -c "^  multiboot /ESCRIT" $G/grub.cfg)" = 7 ] && grep -q "multiboot /ESCRIT13.BIN" $G/grub.cfg \
-      && [ "$nb" = 8 ] && [ "$nu" = 7 ] && [ "$(grep -c "^  multiboot /ESCRIT8.BIN escritorio escritura=usb unidad=X registro hidwindows$" $G/grub.cfg)" = 1 ] \
+      && [ "$(grep -c "^  multiboot /ESCRIT" $G/grub.cfg)" = 8 ] && grep -q "multiboot /ESCRIT13.BIN" $G/grub.cfg \
+      && [ "$nb" = 9 ] && [ "$nu" = 7 ] && grep -q "^  multiboot /ESCRIT8.BIN escritorio escritura=usb unidad=X registro minimo$" $G/grub.cfg && [ "$(grep -c "^  multiboot /ESCRIT8.BIN escritorio escritura=usb unidad=X registro hidwindows$" $G/grub.cfg)" = 1 ] \
       && [ "$sin" = 0 ] && grep -q "multiboot /ESCRIT8.BIN escritorio sindisco sinusb sinred sinacpi$" $G/grub.cfg; then
       ok "el menú de GRUB: el escritorio a 800 x 600, «a la medida de la pantalla» (gfxpayload=auto), a 1024 x 600, 1366 x 768 y 1024 x 768, uno sin tocar el USB ni los discos, y los modos de vídeo de la BIOS (videoinfo); las demás ($nb de BIOS y $nu de UEFI), con «escritura=usb unidad=X registro»"
     else ko "el menú de GRUB de la memoria USB no trae las entradas que tocan (con «escritura=usb unidad=X registro»: $nb de BIOS y $nu de UEFI; sin ello y sin deber: $sin)"; fi
@@ -8150,6 +8161,8 @@ if parte08 unica; then parte_unica; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los
 if parte08 sello; then parte_sello; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el sello por quién lanza)"; fi
 # ------------------------- 84. (0.8.30) los discos dañados (pruebas_hostil.sh)
 if parte08 hostil; then parte_hostil; else echo "  (SOLO=${SOLO08:-$SOLO}: sin los discos dañados)"; fi
+# ------------------------- 87. (ARRANQUE-SEGURO) el driver que tumba el arranque se desactiva solo (pruebas_arrseguro.sh)
+if parte08 arrseguro; then parte_arrseguro; else echo "  (SOLO=${SOLO08:-$SOLO}: sin el arranque seguro)"; fi
 # ------------------------- 88. (MEMORIA ALTA, 0.8.31) la memoria de encima de 1 GB (pruebas_memoria.sh)
 if parte08 memoria; then parte_memoria; else echo "  (SOLO=${SOLO08:-$SOLO}: sin la memoria de encima de 1 GB)"; fi
 [ -n "${CAPTURAS_A:-}" ] && { mkdir -p "$CAPTURAS_A"; cp $G/*.ppm "$CAPTURAS_A"/ 2> /dev/null; }

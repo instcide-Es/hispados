@@ -324,6 +324,21 @@ módulo Llamadas
         devolver llamada(157, 3, 0, 0) = 1
     fin
 
+    ; ---- (ARRANQUE-SEGURO) el arranque seguro (la llamada 265, arrseguro.cas) ----
+    ; el estado, en texto («Desactivados por un fallo de arranque: RED.BIN...»);
+    ; falso si el núcleo no lo sabe dar (uno de antes)
+    público función estado_arranque(d: puntero a byte, cabe: nat32): bool
+        d[0] := 0
+        devolver llamada(265, 0, nat32(d), cabe) = 0
+    fin
+
+    ; vuelve a activar el driver «nombre» («RED.BIN») desactivado por un fallo
+    ; de arranque (hace falta el modo administrador): 0, hecho; 1, solo hasta
+    ; apagar (no se ha podido guardar); DENEGADO; NO_VALE (no estaba desactivado)
+    público función reactivar_driver(nombre: puntero a byte): nat32
+        devolver llamada(265, 1, nat32(nombre), 0)
+    fin
+
     ; ---- (USUARIOS) los usuarios y el azar (nucleo32/cuentas.cas, pozo.cas) ----
     ; lo que se sabe de un usuario (64 octetos: los de usuario.cas)
     público tipo Ficha_usuario = estructura

@@ -1,0 +1,787 @@
+; =============================================================================
+;  arrseguro.cas - (ARRANQUE-SEGURO) el driver que tumba el arranque se
+;  desactiva solo (idea de LiberNT 660491d4, sin código: solo la idea de su
+;  mensaje; LiberNT es GPL-3 y aquí no hay nada suyo).
+;
+;  Cada servicio que hace de driver (ACPI.BIN, RED.BIN, WIFI.BIN,
+;  SONIDO.BIN, BT.BIN) pasa a la lista de PENDIENTES del estado del
+;  arranque al empezar a cargarse y sale de ella cuando está LISTO (se ha
+;  apuntado como servicio o ha dicho lo que tiene; o su tarea ha acabado:
+;  no se ha colgado). Con todos listos, lo que pase después ya no se le
+;  culpa a ninguno (revisión de Claude 1, A-1). Al llegar al escritorio
+;  (10 s después de estar en marcha; sin escritorio, 10 s después de lanzar
+;  el intérprete o la consola; o al apagar o reiniciar desde el escritorio:
+;  apagar con el botón ANTES de llegar no cuenta, A-2), «escritorio OK».
+;  Al arrancar se mira cómo acabó el anterior: si no llegó, cada pendiente
+;  suma uno en su cuenta (y los que no lo estaban vuelven a cero); el que
+;  llega a 2 (pendiente en los dos arranques seguidos; si son varios, el
+;  primero que empezó: el que más tiempo tuvo para estar listo) se salta en este y en los siguientes («desactivado»)
+;  y el escritorio lo avisa, con «puede que no sea este» si había más de uno
+;  sin terminar, y un botón para volver a activarlo (también DISPOSIT
+;  /ARRANQUE y DISPOSIT /REACTIVAR X, la llamada 265). Lo imprescindible (el disco del sistema, el teclado, la
+;  pantalla) no es un servicio: nunca pasa por aquí. Para eso está la
+;  entrada «a prueba de fallos» de GRUB: «minimo» en la línea del núcleo
+;  no pone en marcha ninguno de estos servicios.
+;
+;  Dónde: \HISPA\ARRANQUE.EST en un sistema instalado; \ARRANQUE.EST en la
+;  raíz de la memoria USB sin instalar. 1024 octetos, dos sectores, cada uno
+;  con su suma: el 1.º, lo que cambia en cada arranque (la fase y los
+;  pendientes), que se cambia EN SU SITIO, un solo sector, sin borrar ni
+;  renombrar ni tocar la FAT (Fat.cambia_en_sitio; revisión de Claude 1,
+;  A-3); el 2.º, lo que cambia poco (lo desactivado y las cuentas), que se
+;  escribe con el archivo entero: ARRANQUE.NUE, se borra ARRANQUE.EST y
+;  ARRANQUE.NUE pasa a llamarse ARRANQUE.EST (si se va la corriente a
+;  medias, queda uno de los dos entero: se lee ARRANQUE.EST y, si no está,
+;  ARRANQUE.NUE). Un sector con la suma mal (cortado a medias) no se cree:
+;  el 1.º, como si el anterior hubiera llegado; el 2.º, sin desactivados. Con la unidad del sistema de solo lectura (el CD, una
+;  memoria protegida, la unidad en memoria) no se lleva la cuenta: sin
+;  efecto, y se dice en ARRANQUE.TXT (lo desactivado que ya diga el archivo
+;  sí se respeta).
+;
+;  Palabras de la línea del núcleo: «minimo» (el arranque mínimo, a prueba
+;  de fallos), «reactivartodo» (vuelve a activar todo lo desactivado),
+;  «sinarranqueseguro» (ni se mira ni se escribe nada) y, para las pruebas,
+;  «pruebacuelga=X» (el núcleo se queda colgado, con las interrupciones
+;  cerradas, al empezar a cargar X: el driver de prueba que tumba el arranque)
+;  y «pruebatarda=X» (X no llega a decir que está listo: se queda pendiente).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+;  Idea de LiberNT 660491d4 (sin código).
+; =============================================================================
+módulo Arrseguro
+
+    importar Fat, Unidades, Registro, Multiboot, Tareas, Cpu, Textos32, Formato, Mem32
+
+    público constante N = 5                     ; los que se vigilan (NOMBRES)
+    constante SECTOR = 512
+    constante VECES = 2                         ; los arranques seguidos sin llegar con él pendiente
+
+    variable cerrojo_a: Cerrojo
+    variable mirado, apagado, se_guarda, en_arranque: bool
+    público variable mínimo: bool               ; «minimo»: ninguno de estos servicios
+    público variable escritorio_visto: bool     ; (escritorio.cas) el escritorio ha acabado de arrancar
+    variable archivo_bien: bool                 ; ARRANQUE.EST está, con sus 1024 octetos: se puede cambiar en su sitio
+    variable des: nat32                         ; lo desactivado (un bit por cada uno de NOMBRES)
+    variable cuenta: arreglo [N] de nat32       ; los arranques seguidos que no llegaron con él pendiente
+    variable pend: nat32                        ; los pendientes de este arranque
+    variable orden: arreglo [N] de nat32        ; el orden en que empezaron (1, 2...)
+    variable empezó: arreglo [N] de nat32        ; cuándo empezaron (tics)
+    variable n_orden: nat32
+    variable ok_en_disco: bool                  ; lo que dice el 1.er sector: «escritorio OK»
+    variable dichos, mínimo_dichos: nat32
+    variable aviso_k: nat32
+    público variable aviso: arreglo [16] de byte    ; lo desactivado en este arranque (el aviso del escritorio)
+    público variable hay_aviso: bool
+    público variable aviso_varios: bool         ; había más de uno sin terminar: «puede que no sea este»
+    público variable escrituras: nat32          ; los cambios del estado en este arranque (las pruebas)
+    público variable en_sitio: nat32            ; de ellos, en su sitio (un sector)
+    público variable enteros: nat32             ; y con el archivo entero (NUE y renombrar)
+    público variable tics_escribiendo: nat32    ; lo que han tardado (en tics: 10 ms)
+    variable fallo_antes, limpio: bool
+    variable en_texto: bool                     ; (sin escritorio) lo de «escritorio OK», solo en ARRANQUE.TXT
+    variable listo_tic: nat32
+    variable listo_pendiente: bool
+    variable texto: arreglo [1032] de byte
+    variable línea: arreglo [160] de byte
+    variable ruta_est: arreglo [24] de byte
+    variable ruta_nue: arreglo [24] de byte
+    variable dd: arreglo [4] de nat32
+
+    ; ---- los nombres ----
+    público función nombre_drv(k: nat32): puntero a byte
+        según k
+            caso 0: devolver "ACPI.BIN"
+            caso 1: devolver "RED.BIN"
+            caso 2: devolver "WIFI.BIN"
+            caso 3: devolver "SONIDO.BIN"
+            caso 4: devolver "BT.BIN"
+        fin
+        devolver "?"
+    fin
+
+    ; su número (o N si no es de los que se vigilan)
+    público función número_drv(n: puntero a byte): nat32
+        variable k: nat32
+        para k desde 0 hasta N - 1 hacer
+            si iguales_sin_caja(n, nombre_drv(k)) entonces devolver k fin
+        fin
+        devolver N
+    fin
+
+    público función qué_es(n: puntero a byte): puntero a byte
+        según número_drv(n)
+            caso 0: devolver "la energía y los aparatos de ACPI"
+            caso 1: devolver "la red"
+            caso 2: devolver "el Wi-Fi"
+            caso 3: devolver "el sonido"
+            caso 4: devolver "el Bluetooth"
+        fin
+        devolver "un driver"
+    fin
+
+    público función desactivado(n: puntero a byte): bool
+        variable k: nat32
+        k := número_drv(n)
+        devolver k < N y des yb (nat32(1) << k) <> 0
+    fin
+
+    público función hay_pendientes(): bool
+        devolver pend <> 0
+    fin
+
+    ; los de la máscara m, separados por «sep» (en el orden de NOMBRES)
+    función nombres(d: puntero a byte, cabe: nat32, m: nat32, sep: puntero a byte)
+        variable k: nat32
+        d[0] := 0
+        para k desde 0 hasta N - 1 hacer
+            si m yb (nat32(1) << k) <> 0 y longitud(d) + 16 < cabe entonces
+                si d[0] <> 0 entonces concatenar(d, sep) fin
+                concatenar(d, nombre_drv(k))
+            fin
+        fin
+    fin
+
+    ; los desactivados, separados por «, » (vacío: ninguno)
+    público función lista(d: puntero a byte, cabe: nat32)
+        nombres(d, cabe, des, ", ")
+    fin
+
+    función pon_rutas()
+        si instalado() entonces
+            copiar(ruta_est, "\\HISPA\\ARRANQUE.EST")
+            copiar(ruta_nue, "\\HISPA\\ARRANQUE.NUE")
+        sino
+            copiar(ruta_est, "\\ARRANQUE.EST")
+            copiar(ruta_nue, "\\ARRANQUE.NUE")
+        fin
+    fin
+
+    ; ---- los dos sectores ----
+    ; la suma de lo que hay delante de «suma=» (de «p», «n» octetos)
+    función suma_de(p: puntero a byte, n: nat32): nat32
+        variable i, s: nat32
+        s := 0x48535345                         ; «HSSE»
+        i := 0
+        mientras i < n hacer
+            s := ((s << 5) ob (s >> 27)) + nat32(p[i]) + i
+            i := i + 1
+        fin
+        devolver s
+    fin
+
+    ; acaba el sector que empieza en «p» (lo escrito, «n» octetos): su suma
+    ; y espacios hasta los 512 (con su «\r\n» al final)
+    función cierra_sector(p: puntero a byte, n: nat32)
+        variable i: nat32
+        dd[0] := suma_de(p, n)
+        formatear(línea, 160, "suma=%08X\r\n", dd)
+        i := 0
+        mientras línea[i] <> 0 hacer
+            p[n] := línea[i]
+            n := n + 1
+            i := i + 1
+        fin
+        mientras n < SECTOR - 2 hacer
+            p[n] := ' '
+            n := n + 1
+        fin
+        p[SECTOR - 2] := '\r'
+        p[SECTOR - 1] := '\n'
+    fin
+
+    ; un campo de largo fijo («ancho» letras, con espacios detrás)
+    función campo(p: puntero a byte, ref n: nat32, t: puntero a byte, ancho: nat32)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y i < ancho hacer
+            p[n] := t[i]
+            n := n + 1
+            i := i + 1
+        fin
+        mientras i < ancho hacer
+            p[n] := ' '
+            n := n + 1
+            i := i + 1
+        fin
+    fin
+
+    ; el 1.er sector (lo que cambia en cada arranque), en p
+    función haz_volátil(p: puntero a byte)
+        variable n, k, oo: nat32
+        variable pl: arreglo [96] de byte
+        n := 0
+        campo(p, n, "; Hispa-Pentium: el estado del arranque (lo escribe el nucleo; DISPOSIT /ARRANQUE)", 84)
+        campo(p, n, "\r\nfase=", 7)
+        si ok_en_disco entonces campo(p, n, "escritorio OK", 14) sino campo(p, n, "arrancando", 14) fin
+        campo(p, n, "\r\npendientes=", 13)
+        ; (por el orden en que empezaron)
+        pl[0] := 0
+        para oo desde 1 hasta n_orden hacer
+            para k desde 0 hasta N - 1 hacer
+                si pend yb (nat32(1) << k) <> 0 y orden[k] = oo entonces
+                    si pl[0] <> 0 entonces concatenar(pl, " ") fin
+                    concatenar(pl, nombre_drv(k))
+                fin
+            fin
+        fin
+        campo(p, n, pl, 64)
+        campo(p, n, "\r\n", 2)
+        cierra_sector(p, n)
+    fin
+
+    ; el 2.º (lo desactivado y las cuentas), en p
+    función haz_estable(p: puntero a byte)
+        variable n, k: nat32
+        variable t: arreglo [96] de byte
+        variable c: arreglo [20] de byte
+        n := 0
+        nombres(t, 96, des, " ")
+        campo(p, n, "desactivado=", 12)
+        campo(p, n, t, 64)
+        campo(p, n, "\r\ncuenta=", 9)
+        t[0] := 0
+        para k desde 0 hasta N - 1 hacer
+            si cuenta[k] <> 0 entonces
+                si t[0] <> 0 entonces concatenar(t, " ") fin
+                concatenar(t, nombre_drv(k))
+                dd[0] := cuenta[k]
+                formatear(c, 20, ":%u", dd)
+                concatenar(t, c)
+            fin
+        fin
+        campo(p, n, t, 80)
+        campo(p, n, "\r\n", 2)
+        cierra_sector(p, n)
+    fin
+
+    ; ¿está bien la suma del sector p? (y cuánto ocupa lo de delante de «suma=»)
+    función sector_bien(p: puntero a byte): bool
+        variable i, v, d: nat32
+        i := 0
+        mientras i + 14 < SECTOR hacer
+            si p[i] = 's' y p[i + 1] = 'u' y p[i + 2] = 'm' y p[i + 3] = 'a' y p[i + 4] = '=' y (i = 0 o p[i - 1] = '\n') entonces
+                v := 0
+                para d desde 0 hasta 7 hacer
+                    v := v << 4
+                    si p[i + 5 + d] >= '0' y p[i + 5 + d] <= '9' entonces v := v ob (p[i + 5 + d] - '0')
+                    sino si p[i + 5 + d] >= 'A' y p[i + 5 + d] <= 'F' entonces v := v ob (p[i + 5 + d] - 'A' + 10)
+                    sino devolver falso fin
+                fin
+                devolver v = suma_de(p, i)
+            fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; el valor de «clave=» en el sector p (sin los espacios de detrás), a d
+    función valor_de(p: puntero a byte, clave: puntero a byte, d: puntero a byte, cabe: nat32): bool
+        variable i, j, n: nat32
+        n := longitud(clave)
+        i := 0
+        mientras i + n < SECTOR hacer
+            si (i = 0 o p[i - 1] = '\n') y comparar_memoria(dirección(p[i]), clave, n) = 0 entonces
+                j := 0
+                mientras i + n + j < SECTOR y p[i + n + j] <> '\r' y p[i + n + j] <> '\n' y j + 1 < cabe hacer
+                    d[j] := p[i + n + j]
+                    j := j + 1
+                fin
+                mientras j > 0 y d[j - 1] = ' ' hacer j := j - 1 fin
+                d[j] := 0
+                devolver cierto
+            fin
+            i := i + 1
+        fin
+        devolver falso
+    fin
+
+    ; la k-ésima palabra de t (separadas por espacios), a d
+    función palabra_de(t: puntero a byte, k: nat32, d: puntero a byte, cabe: nat32): bool
+        devolver palabra(t, k, d, cabe)
+    fin
+
+    ; ---- leerlo ----
+    variable lista_antes: arreglo [96] de byte  ; los pendientes del anterior, en su orden
+    función lee(): bool
+        variable m, n, k, i: nat32
+        variable t: arreglo [96] de byte
+        variable w: arreglo [24] de byte
+        variable p: puntero a byte
+        archivo_bien := falso
+        ok_en_disco := cierto
+        lista_antes[0] := 0
+        m := abrir_archivo(del_sistema, ruta_est, PARA_LEER)
+        si m >= PRIMER_ERROR entonces m := abrir_archivo(del_sistema, ruta_nue, PARA_LEER) fin
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        llenar(texto, 1032, 0)
+        n := leer_archivo(m, texto, 2 * SECTOR)
+        cerrar_archivo(m)
+        si n >= PRIMER_ERROR entonces n := 0 fin
+        archivo_bien := n = 2 * SECTOR
+        ; el 1.º: la fase y los pendientes
+        p := dirección(texto[0])
+        si n >= SECTOR y sector_bien(p) entonces
+            si valor_de(p, "fase=", t, 96) entonces ok_en_disco := iguales(t, "escritorio OK") fin
+            si valor_de(p, "pendientes=", t, 96) entonces
+                ; (solo los que se vigilan)
+                i := 0
+                mientras palabra_de(t, i, w, 24) hacer
+                    si número_drv(w) < N entonces
+                        si lista_antes[0] <> 0 entonces concatenar(lista_antes, " ") fin
+                        concatenar(lista_antes, nombre_drv(número_drv(w)))
+                    fin
+                    i := i + 1
+                fin
+            fin
+        sino si n > 0 entonces
+            apunta0("arranque seguro: el 1.er sector de ARRANQUE.EST no está entero (¿se fue la corriente al cambiarlo?): no se le culpa a ninguno\n")
+            archivo_bien := falso
+        fin
+        ; el 2.º: lo desactivado y las cuentas
+        p := dirección(texto[SECTOR])
+        si n >= 2 * SECTOR y sector_bien(p) entonces
+            si valor_de(p, "desactivado=", t, 96) entonces
+                i := 0
+                mientras palabra_de(t, i, w, 24) hacer
+                    k := número_drv(w)
+                    si k < N entonces des := des ob (nat32(1) << k) fin
+                    i := i + 1
+                fin
+            fin
+            si valor_de(p, "cuenta=", t, 96) entonces
+                i := 0
+                mientras palabra_de(t, i, w, 24) hacer
+                    ; «RED.BIN:1»
+                    k := 0
+                    mientras w[k] <> 0 y w[k] <> ':' hacer k := k + 1 fin
+                    si w[k] = ':' y w[k + 1] >= '1' y w[k + 1] <= '9' entonces
+                        w[k] := 0
+                        si número_drv(w) < N entonces cuenta[número_drv(w)] := nat32(w[k + 1] - '0') fin
+                    fin
+                    i := i + 1
+                fin
+            fin
+        sino si n > SECTOR entonces
+            apunta0("arranque seguro: el 2.º sector de ARRANQUE.EST no está entero: sin lo desactivado ni las cuentas\n")
+            archivo_bien := falso
+        fin
+        devolver cierto
+    fin
+
+    ; ---- escribirlo ----
+    ; el archivo entero: ARRANQUE.NUE, se borra ARRANQUE.EST y se renombra
+    función guarda_entero(): bool
+        variable t0: nat32
+        variable bien: bool
+        t0 := tics
+        bien := guarda_entero_()
+        tics_escribiendo := tics_escribiendo + (tics - t0)
+        devolver bien
+    fin
+
+    función guarda_entero_(): bool
+        variable m, n: nat32
+        si no se_guarda o apagado entonces devolver falso fin
+        si del_sistema >= MAX_UNIDADES o no escribible(del_sistema) entonces devolver falso fin
+        haz_volátil(dirección(texto[0]))
+        haz_estable(dirección(texto[SECTOR]))
+        m := abrir_archivo(del_sistema, ruta_nue, PARA_CREAR)
+        si m >= PRIMER_ERROR entonces devolver falso fin
+        n := escribir_archivo(m, texto, 2 * SECTOR)
+        cerrar_archivo(m)
+        si n <> 2 * SECTOR entonces
+            borrar_archivo(del_sistema, ruta_nue)
+            devolver falso
+        fin
+        borrar_archivo(del_sistema, ruta_est)
+        si renombrar(del_sistema, ruta_nue, ruta_est) <> 0 entonces devolver falso fin
+        archivo_bien := cierto
+        escrituras := escrituras + 1
+        enteros := enteros + 1
+        devolver cierto
+    fin
+
+    ; solo el 1.er sector, en su sitio (si no se puede, el archivo entero)
+    función guarda_volátil(): bool
+        variable t0, r: nat32
+        si no se_guarda o apagado entonces devolver falso fin
+        si no archivo_bien entonces devolver guarda_entero() fin
+        haz_volátil(dirección(texto[0]))
+        t0 := tics
+        r := cambia_en_sitio(del_sistema, ruta_est, texto, SECTOR)
+        tics_escribiendo := tics_escribiendo + (tics - t0)
+        si r <> 0 entonces devolver guarda_entero() fin
+        escrituras := escrituras + 1
+        en_sitio := en_sitio + 1
+        devolver cierto
+    fin
+
+    ; ---- al arrancar (semilla.cas, con los discos vistos, antes de ACPI) ----
+    público función al_arrancar()
+        variable antes, cambio, varios: bool
+        variable k, j, c, últ: nat32
+        variable w: arreglo [24] de byte
+        si mirado entonces devolver fin
+        mirado := cierto
+        mínimo := palabra_del_cargador("minimo") <> nulo
+        si palabra_del_cargador("sinarranqueseguro") <> nulo entonces
+            apagado := cierto
+            apunta0("arranque seguro: «sinarranqueseguro»: no se mira ni se apunta nada\n")
+            devolver
+        fin
+        si mínimo entonces apunta0("arranque seguro: ARRANQUE MINIMO («minimo», a prueba de fallos): sin ACPI.BIN, RED.BIN, WIFI.BIN, SONIDO.BIN ni BT.BIN\n") fin
+        si del_sistema >= MAX_UNIDADES o no unidades[del_sistema].hay entonces
+            apunta0("arranque seguro: no hay unidad del sistema: sin efecto\n")
+            devolver
+        fin
+        pon_rutas()
+        antes := lee()
+        se_guarda := unidades[del_sistema].clase = U_FAT y escribible(del_sistema)
+        si no se_guarda entonces
+            dd[0] := nat32(unidades[del_sistema].letra)
+            apunta("arranque seguro: la unidad del sistema (%c:) es de solo lectura (un CD, una memoria protegida o los módulos del cargador): no se lleva la cuenta de los arranques que no llegan al escritorio (sin efecto)\n", dd)
+        fin
+        cambio := falso
+        si palabra_del_cargador("reactivartodo") <> nulo y des <> 0 entonces
+            des := 0
+            cambio := cierto
+            apunta0("arranque seguro: «reactivartodo»: se vuelve a activar todo lo desactivado\n")
+        fin
+        fallo_antes := antes y no ok_en_disco
+        si fallo_antes y lista_antes[0] = 0 entonces
+            apunta0("arranque seguro: el arranque anterior no llegó al escritorio, pero ya no se estaba cargando ningún driver: no se le culpa a ninguno\n")
+            para k desde 0 hasta N - 1 hacer
+                si cuenta[k] <> 0 entonces cambio := cierto fin
+                cuenta[k] := 0
+            fin
+        sino si fallo_antes entonces
+            apunta1("arranque seguro: el arranque anterior no llegó al escritorio; sin terminar de cargarse: %s\n", nat32(dirección(lista_antes[0])))
+            ; los pendientes, uno más; los demás, a cero; y el último de ellos
+            ; (por el orden en que empezaron) que llega a VECES
+            c := 0
+            últ := N
+            para k desde 0 hasta N - 1 hacer
+                j := 0
+                mientras palabra_de(lista_antes, j, w, 24) y número_drv(w) <> k hacer j := j + 1 fin
+                si palabra_de(lista_antes, j, w, 24) entonces
+                    cuenta[k] := cuenta[k] + 1
+                    c := c + 1
+                sino
+                    cuenta[k] := 0
+                fin
+            fin
+            varios := c > 1
+            ; (si son varios, el primero que empezó: el que más tiempo tuvo
+            ; para estar listo y no lo estuvo; el último puede ser inocente)
+            j := 0
+            mientras palabra_de(lista_antes, j, w, 24) hacer
+                k := número_drv(w)
+                si k < N y cuenta[k] >= VECES y últ = N entonces últ := k fin
+                j := j + 1
+            fin
+            para k desde 0 hasta N - 1 hacer
+                si cuenta[k] <> 0 entonces
+                    dd[0] := nat32(nombre_drv(k))
+                    dd[1] := cuenta[k]
+                    apunta("arranque seguro: %s, %u seguidos sin terminar de cargarse\n", dd)
+                fin
+            fin
+            si últ < N y se_guarda entonces
+                des := des ob (nat32(1) << últ)
+                cuenta[últ] := 0
+                aviso_k := últ
+                copiar_hasta(aviso, nombre_drv(últ), 16)
+                hay_aviso := cierto
+                aviso_varios := varios
+                dd[0] := nat32(nombre_drv(últ))
+                dd[1] := VECES
+                apunta("arranque seguro: %s SE DESACTIVA: el equipo no llegó a arrancar %u veces seguidas sin que acabara de cargarse (para volver a activarlo: el aviso del escritorio o DISPOSIT /REACTIVAR)\n", dd)
+                si varios entonces apunta0("arranque seguro: (se estaban cargando otros a la vez: puede que no sea este)\n") fin
+            fin
+            cambio := cierto
+        sino si antes entonces
+            apunta0("arranque seguro: el arranque anterior llegó al escritorio\n")
+        fin
+        ok_en_disco := falso
+        pend := 0
+        si cambio entonces guarda_entero() fin
+        limpio := no fallo_antes y no cambio
+        si des <> 0 entonces
+            lista(línea, 160)
+            apunta1("arranque seguro: desactivados por un fallo de arranque: %s\n", nat32(dirección(línea[0])))
+        fin
+        en_arranque := cierto
+    fin
+
+    ; el driver de prueba que tumba el arranque: «pruebacuelga=X»
+    función cuelga_si_prueba(n: puntero a byte)
+        variable p: puntero a byte
+        variable i: nat32
+        p := palabra_del_cargador("pruebacuelga=")
+        si p = nulo entonces devolver fin
+        p := p + 13
+        i := 0
+        mientras n[i] <> 0 y p[i] <> 0 y p[i] <> ' ' y mayúscula(p[i]) = mayúscula(n[i]) hacer i := i + 1 fin
+        si n[i] <> 0 o (p[i] <> 0 y p[i] <> ' ') entonces devolver fin
+        apunta1("arranque seguro: (prueba, «pruebacuelga») %s se cuelga al cargarse: el núcleo se queda aquí, con las interrupciones cerradas\n", nat32(n))
+        ensamblador
+            cli
+        .colgado:
+            hlt
+            jmp .colgado
+        fin
+    fin
+
+    ; «pruebatarda=X»: (las pruebas de A-1) X no llega a estar listo: se
+    ; queda pendiente (como un driver que se cuelga un rato después de empezar)
+    función tarda_en_prueba(k: nat32): bool
+        variable p: puntero a byte
+        variable i: nat32
+        variable n: puntero a byte
+        p := palabra_del_cargador("pruebatarda=")
+        si p = nulo entonces devolver falso fin
+        p := p + 12
+        n := nombre_drv(k)
+        i := 0
+        mientras n[i] <> 0 y p[i] <> 0 y p[i] <> ' ' y mayúscula(p[i]) = n[i] hacer i := i + 1 fin
+        devolver n[i] = 0 y (p[i] = 0 o p[i] = ' ')
+    fin
+
+    ; ---- antes de cargar cada uno ----
+    ; ¿se puede poner en marcha? (sin escribir nada)
+    público función permitido(n: puntero a byte): bool
+        variable k, b: nat32
+        si apagado entonces devolver cierto fin
+        k := número_drv(n)
+        si k >= N entonces devolver cierto fin
+        b := nat32(1) << k
+        si mínimo entonces
+            si mínimo_dichos yb b = 0 entonces
+                mínimo_dichos := mínimo_dichos ob b
+                apunta1("arranque seguro: %s no se pone en marcha (el arranque mínimo)\n", nat32(n))
+            fin
+            devolver falso
+        fin
+        si des yb b <> 0 entonces
+            si dichos yb b = 0 entonces
+                dichos := dichos ob b
+                apunta1("arranque seguro: %s no se pone en marcha: está desactivado por un fallo de arranque (DISPOSIT /REACTIVAR para volver a activarlo)\n", nat32(n))
+            fin
+            devolver falso
+        fin
+        devolver cierto
+    fin
+
+    ; (usuario.cas, carga_de_con, con el programa ya abierto) falso si no se
+    ; ha de cargar; si se carga y aún no se ha llegado al escritorio, a los
+    ; pendientes (y al disco: un sector)
+    público función empieza(n: puntero a byte): bool
+        variable k: nat32
+        si apagado entonces devolver cierto fin
+        si no permitido(n) entonces devolver falso fin
+        k := número_drv(n)
+        si en_arranque y se_guarda y k < N y pend yb (nat32(1) << k) = 0 entonces
+            tomar(cerrojo_a)
+            pend := pend ob (nat32(1) << k)
+            n_orden := n_orden + 1
+            orden[k] := n_orden
+            empezó[k] := tics
+            guarda_volátil()
+            soltar(cerrojo_a)
+        fin
+        cuelga_si_prueba(n)
+        devolver cierto
+    fin
+
+    público función empieza_ruta(ruta: puntero a byte): bool
+        variable p, q: puntero a byte
+        p := ruta
+        q := ruta
+        mientras valor(p) <> 0 hacer
+            si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces q := p + 1 fin
+            p := p + 1
+        fin
+        si número_drv(q) >= N entonces devolver cierto fin
+        devolver empieza(q)
+    fin
+
+    ; ---- listo: el driver se ha apuntado (o ha dicho lo que tiene, o acabado) ----
+    público función driver_listo(n: puntero a byte)
+        variable k, j: nat32
+        k := número_drv(n)
+        si k >= N o pend yb (nat32(1) << k) = 0 entonces devolver fin
+        si tarda_en_prueba(k) entonces devolver fin      ; (las pruebas)
+        tomar(cerrojo_a)
+        pend := pend yb (nob (nat32(1) << k))
+        si en_arranque entonces guarda_volátil() fin
+        soltar(cerrojo_a)
+        apunta1("arranque seguro: %s, listo\n", nat32(nombre_drv(k)))
+    fin
+
+    ; ¿sigue viva una tarea con ese nombre?
+    función tarea_viva(n: puntero a byte): bool
+        variable i: nat32
+        variable t: puntero a Tarea
+        variable q, p: puntero a byte
+        para i desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[i])
+            si t.estado <> Tareas.LIBRE y t.estado <> ACABADA y t.nombre <> nulo entonces
+                q := t.nombre
+                p := t.nombre
+                mientras valor(p) <> 0 hacer
+                    si valor(p) = '\\' o valor(p) = '/' o valor(p) = ':' entonces q := p + 1 fin
+                    p := p + 1
+                fin
+                si iguales_sin_caja(q, n) entonces devolver cierto fin
+            fin
+        fin
+        devolver falso
+    fin
+
+    ; los pendientes cuya tarea ya ha acabado (no se han colgado): listos
+    función mira_tareas()
+        variable k: nat32
+        para k desde 0 hasta N - 1 hacer
+            si pend yb (nat32(1) << k) <> 0 y tics - empezó[k] > 2 * HZ y no tarea_viva(nombre_drv(k)) entonces
+                apunta1("arranque seguro: %s ha acabado sin colgarse\n", nat32(nombre_drv(k)))
+                driver_listo(nombre_drv(k))
+            fin
+        fin
+    fin
+
+    ; ---- al llegar al escritorio (escritorio.cas, a los 10 s) ----
+    función dice_listo(t: puntero a byte)
+        si en_texto entonces apunta_solo(t) sino apunta0(t) fin
+    fin
+
+    público función listo()
+        variable k: nat32
+        variable cuentas: bool
+        si no en_arranque entonces devolver fin
+        tomar(cerrojo_a)
+        en_arranque := falso
+        si se_guarda entonces
+            si pend <> 0 entonces
+                nombres(línea, 160, pend, ", ")
+                apunta1("arranque seguro: (al llegar, aún sin decir que estaban listos: %s; no se les culpa de nada)\n", nat32(dirección(línea[0])))
+            fin
+            pend := 0
+            ok_en_disco := cierto
+            cuentas := falso
+            para k desde 0 hasta N - 1 hacer
+                si cuenta[k] <> 0 entonces cuentas := cierto fin
+                cuenta[k] := 0
+            fin
+            si cuentas entonces
+                guarda_entero()
+            sino si escrituras = 0 y limpio entonces
+                dice_listo("arranque seguro: escritorio OK (sin cambios: no se escribe nada)\n")
+                soltar(cerrojo_a)
+                devolver
+            sino
+                guarda_volátil()
+            fin
+            dd[0] := nat32(dirección(ruta_est[0]))
+            dd[1] := escrituras
+            dd[2] := en_sitio
+            dd[3] := enteros
+            formatear(línea, 160, "arranque seguro: escritorio OK (en %s; %u cambios en este arranque: %u en su sitio, de un sector, y %u con el archivo entero", dd)
+            dd[0] := tics_escribiendo * 10
+            formatear(dirección(línea[longitud(línea)]), 160 - longitud(línea), "; %u ms escribiendo)\n", dd)
+            dice_listo(línea)
+        fin
+        soltar(cerrojo_a)
+    fin
+
+    ; (escritorio.cas, usuario.cas) apagar o reiniciar a mano: cuenta como
+    ; bueno solo si ya se veía el escritorio (A-2: con el botón antes de
+    ; llegar, el arranque no llegó)
+    público función al_apagar_a_mano()
+        si escritorio_visto entonces listo() fin
+    fin
+
+    ; (semilla.cas) sin escritorio: el intérprete de órdenes o la consola
+    ; del núcleo, 10 s en marcha (se mira en mira_listo)
+    público función listo_en_10s()
+        si no en_arranque entonces devolver fin
+        listo_tic := tics + 10 * HZ
+        listo_pendiente := cierto
+        en_texto := cierto
+    fin
+
+    ; (en cada llamada al sistema, en la consola del núcleo y cada segundo
+    ; del escritorio) los pendientes que ya han acabado; y, sin escritorio, ¿10 s?
+    ; ¿queda por mirar lo de los 10 s sin escritorio?
+    público función mira_pendiente(): bool
+        devolver listo_pendiente
+    fin
+
+    público función mira_listo()
+        si pend <> 0 entonces mira_tareas() fin
+        si listo_pendiente y ent32(tics - listo_tic) >= 0 entonces
+            listo_pendiente := falso
+            listo()
+        fin
+    fin
+
+    ; ---- volver a activar uno (el aviso del escritorio, la llamada 265) ----
+    público función reactiva(n: puntero a byte): bool
+        variable k: nat32
+        variable bien: bool
+        tomar(cerrojo_a)
+        k := número_drv(n)
+        si k >= N o des yb (nat32(1) << k) = 0 entonces
+            soltar(cerrojo_a)
+            devolver falso
+        fin
+        des := des yb (nob (nat32(1) << k))
+        dichos := dichos yb (nob (nat32(1) << k))
+        cuenta[k] := 0
+        si hay_aviso y aviso_k = k entonces hay_aviso := falso fin
+        bien := guarda_entero()
+        soltar(cerrojo_a)
+        si bien entonces
+            apunta1("arranque seguro: %s, activado otra vez: se pondrá en marcha en el próximo arranque\n", nat32(nombre_drv(k)))
+        sino
+            apunta1("arranque seguro: %s, activado otra vez solo hasta apagar: no se ha podido guardar (la unidad del sistema no se deja escribir)\n", nat32(nombre_drv(k)))
+        fin
+        devolver bien
+    fin
+
+    ; el estado, en texto (la llamada 265, 0; DISPOSIT /ARRANQUE)
+    ; (con cerrojo_a: l_inf es de todos; dos a la vez no se mezclan, como lo
+    ; menor de Claude 1 en Hispa-64)
+    variable l_inf: arreglo [96] de byte
+    público función informe(d: puntero a byte, cabe: nat32)
+        tomar(cerrojo_a)
+        informe_(d, cabe)
+        soltar(cerrojo_a)
+    fin
+
+    función informe_(d: puntero a byte, cabe: nat32)
+        variable l: puntero a byte
+        l := dirección(l_inf[0])
+        d[0] := 0
+        si apagado entonces
+            copiar_hasta(d, "El arranque seguro está apagado («sinarranqueseguro»).\n", cabe)
+            devolver
+        fin
+        si mínimo entonces copiar_hasta(d, "ARRANQUE MINIMO (a prueba de fallos): sin ACPI.BIN, RED.BIN, WIFI.BIN, SONIDO.BIN ni BT.BIN.\n", cabe) fin
+        lista(l, 96)
+        si l[0] = 0 entonces
+            si longitud(d) + 60 < cabe entonces concatenar(d, "Ningún driver desactivado por un fallo de arranque.\n") fin
+        sino
+            si longitud(d) + longitud(l) + 60 < cabe entonces
+                concatenar(d, "Desactivados por un fallo de arranque: ")
+                concatenar(d, l)
+                concatenar(d, "\n")
+            fin
+        fin
+        si no se_guarda y longitud(d) + 90 < cabe entonces concatenar(d, "(La unidad del sistema es de solo lectura: no se lleva la cuenta de los arranques.)\n") fin
+        si se_guarda y longitud(d) + 40 < cabe entonces
+            concatenar(d, "El estado se guarda en ")
+            concatenar(d, ruta_est)
+            concatenar(d, ".\n")
+        fin
+    fin
+
+fin Arrseguro.
