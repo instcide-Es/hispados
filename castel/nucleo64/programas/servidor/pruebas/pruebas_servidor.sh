@@ -733,6 +733,10 @@ if [[ " $PARTES " == *" qemu "* ]]; then
   if hay "\[cortafuegos\] SEGURIDAD: el cortafuegos, encendido; abierto: 22/tcp:todos; ping: si" && hay "^Cortafuegos: encendido \(la línea del núcleo\)"; then
     ok "[QEMU] el cortafuegos, encendido de serie desde el arranque; el servicio «cortafuegos» abre solo SSH (22/tcp:todos)"
   else ko "[QEMU] el cortafuegos de serie: $(serie "$Q/serie.txt" | grep -E 'cortafuegos|Cortafuegos' | head -4 | paste -sd '|')"; fi
+  # [h64-prioridad-foco] «arriba» (necesita=base) arranca una vuelta del
+  # gestor después que «sshd»: si la primera conexión entra a la primera
+  # (sin el SYN perdido y los 6 s de slirp), SERVICIO aún lo da «esperando»
+  esperas "«arriba» arranca" 30
   st=$(sh_ SERVICIO); c=$?
   if [ $c = 0 ] && grep -q "^cortafuegos  *hecho" <<< "$st" && grep -q "^sshd  *en marcha" <<< "$st" && grep -q "^hora  *en marcha" <<< "$st" \
      && grep -q "^eco  *en marcha .*El eco (ñ, €)$" <<< "$st" && grep -q "^arriba  *en marcha" <<< "$st"; then
