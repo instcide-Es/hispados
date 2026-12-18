@@ -4840,7 +4840,9 @@ módulo Procesos
     ;   2, dir: lo medido del hilo que llama (56 octetos: el tiempo en la cola
     ;      (ns), la espera más larga desde la vez anterior (ns) y el proceso que
     ;      tenía el procesador, las esperas de más de 16 y de más de 50 ms, y el
-    ;      nombre de ese proceso, 16); la más larga vuelve a 0
+    ;      nombre de ese proceso, 16); la más larga vuelve a 0. [L-1] A quien
+    ;      no es uid 0 ni el escritorio, ese proceso solo si es de su usuario
+    ;      (si no, 0 y sin nombre: no se ve qué corre otro usuario)
     ;   3, pid: la prioridad del principal de pid
     ;   4: las veces que uno ha pasado por viejo (el envejecimiento)
     público función hispa_prioridad(p: puntero a Proceso, h: puntero a Hilo, op: nat64, a2: nat64): ent64
@@ -4850,6 +4852,7 @@ módulo Procesos
         variable d: arreglo [7] de nat64
         variable i: nat32
         variable c: puntero a byte
+        variable oculta: bool
         según op
             caso 0:
                 si p.euid <> 0 entonces devolver -1 fin         ; EPERM
@@ -4900,6 +4903,18 @@ módulo Procesos
                     i := i + 1
                 fin
                 c[15] := 0
+                ; [L-1] el proceso de otro usuario, ni su número ni su nombre
+                oculta := falso
+                si p.euid <> 0 y p.id <> escritorio_pid y d[2] <> 0 entonces
+                    b := toma(dirección(procs_cerrojo))
+                    q := vivo_de(d[2])
+                    si q = nulo o q.ruid <> p.ruid entonces oculta := cierto fin
+                    suelta(dirección(procs_cerrojo), b)
+                fin
+                si oculta entonces
+                    d[2] := 0
+                    c[0] := 0
+                fin
                 h.peor_cola := 0
                 h.peor_pid := 0
                 h.peor_nom[0] := 0

@@ -16,7 +16,9 @@
  *                    hilos de tiempo real como procesadores gastan MS
  *                    milésimas sin parar (es uid 0): el escritorio se queda
  *                    sin procesador; luego «ESCRITORIO LATENCIA», que tiene
- *                    que decir que lo tenía PRIOPRB
+ *                    que decir que lo tenía PRIOPRB. [L-1] Antes, como
+ *                    «nadie» (65534, en un hijo): «HLAT1 BORRA» (no se
+ *                    puede) y «HLAT1»: ni qué tecla, ni títulos, ni procesos
  *   permisos         (en la consola, como uid 0) setpriority y
  *                    sched_setscheduler: como uid 0, todo; como «nadie»
  *                    (65534), solo bajar
@@ -33,6 +35,10 @@
 #include <sys/wait.h>
 #include <sys/syscall.h>
 #include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <stddef.h>
+#include <poll.h>
 #include <errno.h>
 #include "so.h"
 
@@ -216,6 +222,56 @@ static void *gasta_rt(void *x)
 	return NULL;
 }
 
+/* [L-1] una consulta a ESCRITORIO LATENCIA («HLAT1...»), con su propio socket */
+static void pregunta(const char *m, char *r, int cabe)
+{
+	struct sockaddr_un a, yo;
+	struct pollfd p;
+	int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0), n;
+
+	snprintf(r, (size_t)cabe, "(sin respuesta)");
+	if (fd < 0)
+		return;
+	memset(&yo, 0, sizeof yo);
+	yo.sun_family = AF_UNIX;
+	memset(&a, 0, sizeof a);
+	a.sun_family = AF_UNIX;
+	memcpy(a.sun_path + 1, "hispa-latencia", 14);
+	if (bind(fd, (struct sockaddr *)&yo, sizeof(sa_family_t)) == 0
+	    && sendto(fd, m, strlen(m), 0, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 15)) >= 0) {
+		p.fd = fd;
+		p.events = POLLIN;
+		if (poll(&p, 1, 5000) > 0 && (n = (int)recv(fd, r, (size_t)cabe - 1, 0)) > 0)
+			r[n] = 0;
+	}
+	close(fd);
+}
+
+/* [L-1] como «nadie», en un hijo: BORRA no se puede; el informe, sin la tecla,
+ * sin títulos y sin procesos */
+static void como_nadie(void)
+{
+	pid_t h = fork();
+	int st;
+
+	if (h == 0) {
+		char r[2100];
+
+		if (setresgid(65534, 65534, 65534) || setresuid(65534, 65534, 65534)) {
+			printf("prioprb: nadie: no se puede pasar a «nadie»\n");
+			_exit(1);
+		}
+		pregunta("HLAT1 BORRA", r, sizeof r);
+		printf("prioprb: nadie: borra: %s\n", r);
+		pregunta("HLAT1", r, sizeof r);
+		printf("prioprb: nadie: %s\n", r);
+		fflush(stdout);
+		_exit(0);
+	}
+	if (h > 0)
+		waitpid(h, &st, 0);
+}
+
 static int paron(int ms)
 {
 	int v = so_ventana("Parón", 160, 100), n = (int)sysconf(_SC_NPROCESSORS_ONLN), k;
@@ -267,6 +323,7 @@ static int paron(int ms)
 	printf("prioprb: parón: hecho\n");
 	fflush(stdout);
 	so_duerme(500);
+	como_nadie();			/* [L-1] */
 	orden("LATENCIA", NULL);
 	so_cierra_ventana(v);
 	return 0;

@@ -10,7 +10,10 @@
 #      paron 100 (tantos hilos de tiempo real como procesadores, 100 ms, tras
 #      una tecla en su ventana): la vuelta más larga, de 80 ms o más,
 #      «esperando el procesador (lo tenía PRIOPRB, proceso N)», y la tecla
-#      que llegó antes, en «Parón»;
+#      que llegó antes, en «Parón» («una tecla»: nunca cuál). [L-1] Antes,
+#      PRIOPRB como «nadie» (65534): BORRA no se puede, y su informe no lleva
+#      ni el número de una tecla, ni títulos, ni procesos; su consulta no va
+#      al registro;
 #   2. un programa que acapara la CPU (PRIOPRB acapara 4: cuatro hilos que no
 #      paran) no deja sin respuesta al escritorio: con el ratón moviéndose,
 #      p95 de menos de 16 ms y ninguna vuelta de más de 50 ms; y lo mismo con
@@ -23,6 +26,10 @@
 #   4. en la consola, PRIOPRB permisos: setpriority y sched_setscheduler,
 #      como uid 0 todo y como «nadie» solo bajar; «ESCRITORIO LATENCIA» sin
 #      el escritorio lo dice.
+#   0. [L-1] en el anfitrión, latencia_v.c: una tecla en la pantalla de
+#      entrada (secreta) no dice ni la ventana ni el proceso, tampoco con
+#      «completo»; una tecla en otra ventana, con «completo», «una tecla en
+#      «Bloc» (proceso 43)», y sin él, «una tecla» y ya.
 # QEMU, con setsid; se para solo por su grupo (kill -- -PGID); toda espera,
 # con plazo. Acaba con «== FOCO: N bien, M mal ==».
 set -u
@@ -46,6 +53,36 @@ echo "== Hispa-64: la prioridad del escritorio y del foco, y ESCRITORIO LATENCIA
 for f in PRIOPRB ESCRITORIO VENTANAS; do
   [ -x "$P/$f" ] || { ko "no está $f en $P (programas/hazventanas.sh)"; fin; }
 done
+# ---- 0. [L-1] latencia_v.c en el anfitrión: la pantalla de entrada, sin ventana ----
+cat > "$T/lat_anf.c" <<'C'
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include "latencia_v.h"
+static void di(const char *f, ...) { (void)f; }
+int main(void)
+{
+	char r[2048];
+	(void)di;
+	lat_empieza(); usleep(2000); lat_acaba();
+	lat_entrada("una tecla", "Contraseña de Ana", 42, 1);	/* la pantalla de entrada */
+	lat_empieza(); usleep(30000); lat_acaba();
+	lat_informe(r, sizeof r, 1); printf("secreta: %s\n", r);
+	lat_entrada("una tecla", "Bloc", 43, 0);
+	lat_empieza(); usleep(60000); lat_acaba();
+	lat_informe(r, sizeof r, 1); printf("completo: %s\n", r);
+	lat_informe(r, sizeof r, 0); printf("sin: %s\n", r);
+	return 0;
+}
+C
+if gcc -O1 -Wall -I"$AQUI/programas/ventanas" "$T/lat_anf.c" "$AQUI/programas/ventanas/latencia_v.c" -o "$T/lat_anf" > "$T/lat_anf.txt" 2>&1 && "$T/lat_anf" > "$T/lat_anf.sal" 2>&1; then
+  la=$(grep "^secreta: " "$T/lat_anf.sal"); lb=$(grep "^completo: " "$T/lat_anf.sal"); lc=$(grep "^sin: " "$T/lat_anf.sal")
+  if grep -q "llegó antes: una tecla, [0-9,]* ms antes\.$" <<< "$la" && ! grep -q "«\|proceso" <<< "$la" \
+     && grep -q "llegó antes: una tecla en «Bloc» (proceso 43), " <<< "$lb" && grep -q "llegó antes: una tecla, " <<< "$lc" && ! grep -q "«\|proceso" <<< "$lc"; then
+    ok "[L-1] latencia_v.c: una tecla en la pantalla de entrada, sin ventana ni proceso (también para uid 0); en «Bloc», solo con «completo»"
+  else ko "[L-1] latencia_v.c: $(paste -sd '|' "$T/lat_anf.sal" | cut -c1-600)"; fi
+else ko "[L-1] latencia_v.c en el anfitrión no compila o no va: $(head -3 "$T/lat_anf.txt" | paste -sd ' ')"; fi
+
 hazimg() {   # CARPETA LÍNEA
   PROGS_DE="$P" nice "$AQUI/imagen.sh" "$1" prueba "$2" > "$1.txt" 2>&1 \
     || { ko "imagen.sh no hace la imagen: $(tail -2 "$1.txt" | paste -sd ' ')"; fin; }
@@ -115,9 +152,16 @@ if arranca && escritorio "PRIOPRB=paron=100"; then
   L=$(lat)
   ms=$(sed -n 's/.*La más larga (\([0-9]*\),[0-9] ms).*/\1/p' <<< "$L")
   if [ $b = 1 ] && [ "${ms:-0}" -ge 80 ] && grep -q "esperando el procesador [0-9,]* ms (lo tenía PRIOPRB, proceso [0-9]*)" <<< "$L" \
-     && grep -q "la tecla 30 en «Parón» (proceso [0-9]*)" <<< "$L" && serie "$S" | grep -q "^VENTANAS: latencia: ESCRITORIO LATENCIA"; then
+     && grep -q "una tecla en «Parón» (proceso [0-9]*)" <<< "$L" && serie "$S" | grep -q "^VENTANAS: latencia: ESCRITORIO LATENCIA" && ! serie "$S" | grep -q "la tecla [0-9]"; then
     ok "un parón provocado (PRIOPRB paron 100: hilos de tiempo real en todos los procesadores): ESCRITORIO LATENCIA lo nombra: «$(cut -c1-400 <<< "$L")»"
   else ko "el parón provocado: «$L» $(serie "$S" | grep -E '^prioprb:' | tail -3 | paste -sd '|')"; fi
+  # [L-1] PRIOPRB como «nadie»: ni BORRA, ni la tecla, ni títulos, ni procesos, ni registro
+  N=$(serie "$S" | grep "^prioprb: nadie: ESCRITORIO LATENCIA: " | tail -1)
+  if serie "$S" | grep -q "^prioprb: nadie: borra: ESCRITORIO: BORRA, solo como administrador (uid 0)$" && [ -n "$N" ] \
+     && grep -q "esperando el procesador [0-9,]* ms (lo tenía otro proceso)" <<< "$N" && grep -Eq "(llegó antes|durante la vuelta llegó): una tecla[.,]" <<< "$N" \
+     && ! grep -q "tecla [0-9]\|«\|proceso [0-9]\|PRIOPRB" <<< "$N" && [ "$(serie "$S" | grep -c '^VENTANAS: latencia: ESCRITORIO LATENCIA')" = 2 ]; then
+    ok "[L-1] como «nadie»: BORRA no («ESCRITORIO: BORRA, solo como administrador (uid 0)»), el parón sigue ahí; su informe sin la tecla, sin títulos y sin procesos, y no va al registro: «$(cut -c1-300 <<< "${N#prioprb: nadie: }")»"
+  else ko "[L-1] como «nadie»: «$N» $(serie "$S" | grep '^prioprb: nadie: borra' | head -1); al registro: $(serie "$S" | grep -c '^VENTANAS: latencia: ESCRITORIO LATENCIA')"; fi
   serie "$S" | grep -q "^VENTANAS: prioridad: el escritorio, interactiva" \
     && serie "$S" | grep -q "^VENTANAS: foco: «Parón» (proceso [0-9]*), prioridad interactiva" \
     && ok "VENTANAS, interactiva; y la ventana con el foco («Parón»), su hilo principal interactivo" \

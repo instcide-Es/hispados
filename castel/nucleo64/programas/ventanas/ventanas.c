@@ -2557,10 +2557,13 @@ static void pulsa(int b)
 	{			/* [h64-prioridad-foco] el último clic y dónde */
 		int wv = entrada ? -1 : ventana_en(x, y);
 
-		if (wv >= 0)
-			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", W[wv].titulo, W[wv].pid);
+		/* [L-1] en la pantalla de entrada (las contraseñas), ni dónde */
+		if (entrada)
+			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", NULL, 0, 1);
+		else if (wv >= 0)
+			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", W[wv].titulo, W[wv].pid, 0);
 		else
-			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", y >= AL - BARRA ? "la barra" : "el escritorio", 0);
+			lat_entrada(b == 1 ? "un clic" : "un clic de otro botón", y >= AL - BARRA ? "la barra" : "el escritorio", 0, 0);
 	}
 	if (b == 1 && camv_pulsa(x, y))		/* [la cámara] la pregunta del permiso y el aviso de la barra */
 		return;
@@ -2795,13 +2798,15 @@ static void tecla(int codigo, int valor)
 	u32 t = 0;
 
 	if (valor == 1) {	/* [h64-prioridad-foco] la última tecla y quién la recibe */
-		char q[40];
-
-		fmt(q, sizeof q, "la tecla %d", codigo);
-		if (foco >= 0 && !entrada)
-			lat_entrada(q, W[foco].titulo, W[foco].pid);
+		/* [L-1, Claude 1] nunca qué tecla; y en la pantalla de entrada (las
+		 * contraseñas: entrar, «como administrador», bloquear, lo que
+		 * confirman los de lanza_root), ni dónde */
+		if (entrada)
+			lat_entrada("una tecla", NULL, 0, 1);
+		else if (foco >= 0)
+			lat_entrada("una tecla", W[foco].titulo, W[foco].pid, 0);
 		else
-			lat_entrada(q, "el escritorio", 0);
+			lat_entrada("una tecla", "el escritorio", 0, 0);
 	}
 
 	/* [juegos] tal cual, a la activa que lo ha pedido (los juegos: pulsada y soltada) */

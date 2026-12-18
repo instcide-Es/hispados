@@ -15871,9 +15871,9 @@ el procesador mientras el escritorio esperaba»: cada procesador guarda sus
 y es la que más se solapa con la espera en la cola de ese procesador (el
 que salía cuando por fin le tocó no vale: tras unos de tiempo real, era un
 hilo del núcleo que corrió un momento). La vuelta cuenta desde que el núcleo lo
-despierta. Se guardan la peor vuelta, la última tecla o clic con la ventana
-y el proceso que la recibió, y un histograma (p95, de más de 16 y de más
-de 50 ms).
+despierta. Se guardan la peor vuelta, si lo último fue una tecla o un clic
+(nunca qué tecla) con la ventana y el proceso que lo recibió, y un
+histograma (p95, de más de 16 y de más de 50 ms).
 
     ESCRITORIO LATENCIA [BORRA]
     ESCRITORIO PRIORIDAD PID
@@ -15881,9 +15881,23 @@ de 50 ms).
 Ejemplo (el parón provocado de la prueba): «ESCRITORIO LATENCIA: 212
 vueltas; p95 1 ms; de más de 16 ms: 1; de más de 50 ms: 1. La más larga
 (101,3 ms): esperando el procesador 100,9 ms (lo tenía PRIOPRB, proceso 31);
-...; lo último que llegó antes: la tecla 30 en «Parón» (proceso 31), ...».
+...; lo último que llegó antes: una tecla en «Parón» (proceso 31), ...».
 El informe lo dice también VENTANAS por la salida («VENTANAS: latencia:
-...»).
+...»), solo cuando lo pide uid 0.
+
+**[L-1, revisión de Claude 1] Sin apuntador de teclas.** Antes decía «la
+tecla 30 en «Parón»» a cualquiera que mandara «HLAT1» (el socket es
+abstracto: todos llegan), también con la pantalla de entrada (las
+contraseñas); con «HLAT1 BORRA» en cada consulta se sacaban casi todas, y
+cada consulta iba al registro. Ahora: no se guarda qué tecla; en la
+pantalla de entrada (entrar, «como administrador», bloquear y lo que
+confirman los de `lanza_root`), ni la ventana ni el proceso («una tecla»);
+quién pregunta se sabe por SO_PASSCRED (SCM_CREDENTIALS): a uid 0 o al
+propio VENTANAS, todo; a los demás, el informe sin títulos y sin procesos
+(«lo tenía otro proceso»), BORRA no («ESCRITORIO: BORRA, solo como
+administrador (uid 0)») y su consulta no va al registro. La 680, op 2: a
+quien no es uid 0 ni el escritorio, el proceso que tenía el procesador solo
+si es de su usuario (si no, 0 y sin nombre).
 
 ### Las pruebas
 
@@ -15897,3 +15911,7 @@ El informe lo dice también VENTANAS por la salida («VENTANAS: latencia:
   ventana con el foco a 60 cuadros por segundo con 4 hilos que gastan el
   procesador, con y sin el foco y con `prueba=sinfoco`; y los permisos de
   setpriority y sched_setscheduler. Las cifras, en el informe de la rama.
+  [L-1] Antes de todo, latencia_v.c en el anfitrión (una tecla en la
+  pantalla de entrada, sin ventana ni proceso, también para uid 0); y en el
+  parón, PRIOPRB como «nadie»: BORRA no, su informe sin la tecla, sin
+  títulos ni procesos, y no va al registro.

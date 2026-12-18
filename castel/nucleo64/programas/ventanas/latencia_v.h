@@ -27,10 +27,16 @@ void lat_inicia(void (*di)(const char *, ...));
 void lat_empieza(void);			/* VENTANAS se despierta: empieza la vuelta */
 void lat_marca(int parte);		/* lo que va desde la marca anterior, a «parte» */
 void lat_programa(const char *titulo, int pid);	/* lo de la marca anterior: pintar su ventana */
-void lat_entrada(const char *que, const char *ventana, int pid);	/* la última tecla o clic y quién la recibe */
+/* la última tecla o clic y quién la recibe. [L-1] «que» es «una tecla» o «un
+ * clic»: nunca qué tecla. Con «secreta» (la pantalla de entrada: las
+ * contraseñas, «como administrador», bloquear), ni la ventana ni el proceso */
+void lat_entrada(const char *que, const char *ventana, int pid, int secreta);
 void lat_acaba(void);			/* se acaba la vuelta */
 int lat_fd(void);			/* el socket de las consultas (para poll), o -1 */
 void lat_mira(void);			/* contesta a ESCRITORIO LATENCIA */
-int lat_informe(char *d, int cabe);	/* el informe, en una línea larga */
+/* el informe, en una línea larga. [L-1] Con «completo» (uid 0 o el propio
+ * escritorio), los títulos de las ventanas y los procesos; sin él, ni
+ * títulos ni quién tenía el procesador (pueden ser de otro usuario) */
+int lat_informe(char *d, int cabe, int completo);
 
 #endif

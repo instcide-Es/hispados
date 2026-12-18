@@ -17,7 +17,14 @@
  * la recibió, y un histograma (p95, de más de 16 y de más de 50 ms).
  * Lo piden (un datagrama «HLAT1» al socket abstracto «\0hispa-latencia»)
  * ESCRITORIO LATENCIA (escritorio_orden.c) y la prueba; «HLAT1 BORRA»
- * empieza de cero después de contestar. */
+ * empieza de cero después de contestar.
+ * [L-1, revisión de Claude 1] Sin apuntador de teclas: no se guarda qué
+ * tecla («una tecla en «título»»), y con la pantalla de entrada (las
+ * contraseñas) ni la ventana. Quién pregunta, por SO_PASSCRED: solo a uid 0
+ * o al propio escritorio se le dan los títulos y los procesos, se le hace
+ * BORRA y su consulta va al registro; a los demás, el informe sin títulos
+ * ni procesos, BORRA no («ESCRITORIO: BORRA, solo ...») y nada al registro
+ * (así no se saca la tecla siguiente borrando cada vez ni se llena). */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,6 +39,7 @@
 #include "latencia_v.h"
 
 #define LAT_NOMBRE "hispa-latencia"
+#define LAT_BORRA_NO "ESCRITORIO: BORRA, solo como administrador (uid 0)"
 #define N_PROG 8
 #define N_MS 201		/* el histograma: de 0 a 199 ms, y 200 o más */
 
@@ -56,7 +64,9 @@ typedef struct {
 	int culpa_pid;
 	char culpa[16];
 	long long culpa_us;
-	char entrada[200];	/* la última tecla o clic antes de acabar la vuelta */
+	char ent_que[32];	/* la última tecla o clic antes de acabar la vuelta: «una tecla», «un clic»... (nunca qué tecla) */
+	char ent_ventana[64];	/* a qué ventana («»: no se dice, era la pantalla de entrada) */
+	int ent_pid;		/* de qué proceso (0: del escritorio) */
 	long long entrada_hace;	/* cuánto antes de empezar la vuelta (us; <0: durante) */
 } vuelta;
 
@@ -65,7 +75,8 @@ static int fd = -1;
 static vuelta v, peor;
 static long long t_marca, t_ini, cola0, cola_ant = -1;
 static unsigned long long n_vueltas, mas16, mas50, hist[N_MS];
-static char ult_entrada[200];
+static char ult_que[32], ult_ventana[64];
+static int ult_pid;
 static long long ult_entrada_t;
 static int hay_kernel = 1;
 
@@ -119,6 +130,12 @@ void lat_inicia(void (*di)(const char *, ...))
 		fd = -1;
 		return;
 	}
+	{
+		int si = 1;	/* [L-1] cada consulta llega con quien la manda (SCM_CREDENTIALS) */
+
+		if (setsockopt(fd, SOL_SOCKET, SO_PASSCRED, &si, sizeof si))
+			di_("latencia: sin SO_PASSCRED (%s): a todos, el informe sin títulos", strerror(errno));
+	}
 	di_("latencia: escuchando en «\\0%s»", LAT_NOMBRE);
 }
 
@@ -168,12 +185,11 @@ void lat_programa(const char *titulo, int pid)
 	v.p[k].us += us;
 }
 
-void lat_entrada(const char *que, const char *ventana, int pid)
+void lat_entrada(const char *que, const char *ventana, int pid, int secreta)
 {
-	if (pid > 0)
-		snprintf(ult_entrada, sizeof ult_entrada, "%s en «%s» (proceso %d)", que, ventana, pid);
-	else
-		snprintf(ult_entrada, sizeof ult_entrada, "%s en %s", que, ventana);
+	snprintf(ult_que, sizeof ult_que, "%s", que);
+	snprintf(ult_ventana, sizeof ult_ventana, "%s", secreta || !ventana ? "" : ventana);
+	ult_pid = secreta ? 0 : pid;
 	ult_entrada_t = us_ahora();
 }
 
@@ -194,8 +210,10 @@ void lat_acaba(void)
 	}
 	v.parte[LAT_COLA] = v.cola_antes + v.cola_medio;
 	v.total = (t - t_ini) + v.cola_antes;
-	if (ult_entrada[0]) {
-		snprintf(v.entrada, sizeof v.entrada, "%s", ult_entrada);
+	if (ult_que[0]) {
+		memcpy(v.ent_que, ult_que, sizeof v.ent_que);
+		memcpy(v.ent_ventana, ult_ventana, sizeof v.ent_ventana);
+		v.ent_pid = ult_pid;
 		v.entrada_hace = t_ini - ult_entrada_t;
 	}
 	n_vueltas++;
@@ -230,7 +248,7 @@ static int p95(void)
 
 #define MS(x) (int)((x) / 1000), (int)(((x) / 100) % 10)
 
-int lat_informe(char *d, int cabe)
+int lat_informe(char *d, int cabe, int completo)
 {
 	int n = 0, k, orden[LAT_N], i, j, dichas = 0;
 
@@ -257,13 +275,16 @@ int lat_informe(char *d, int cabe)
 		if (peor.parte[k] < 100)
 			break;
 		PON("%s %s %d,%d ms", dichas++ ? ";" : "", nombre_parte[k], MS(peor.parte[k]));
-		if (k == LAT_COLA) {
+		if (k == LAT_COLA && !completo) {
+			if (peor.culpa_pid > 0 || peor.culpa[0])
+				PON(" (lo tenía otro proceso)");
+		} else if (k == LAT_COLA) {
 			if (peor.culpa_pid > 0)
 				PON(" (lo tenía %s, proceso %d)", peor.culpa[0] ? peor.culpa : "?", peor.culpa_pid);
 			else if (peor.culpa[0])
 				PON(" (lo tenía «%s», del núcleo)", peor.culpa);
 		}
-		if (k == LAT_VENTANAS && peor.np) {
+		if (k == LAT_VENTANAS && peor.np && completo) {
 			int m = 0;
 
 			for (j = 1; j < peor.np; j++)
@@ -274,11 +295,20 @@ int lat_informe(char *d, int cabe)
 	}
 	if (!dichas)
 		PON(" nada que pase de 0,1 ms");
-	if (peor.entrada[0]) {
-		if (peor.entrada_hace < 0)
-			PON("; durante la vuelta llegó %s", peor.entrada);
+	if (peor.ent_que[0]) {
+		char e[160];
+
+		/* [L-1] nunca qué tecla; la ventana, solo con «completo» y si no era secreta */
+		if (completo && peor.ent_ventana[0] && peor.ent_pid > 0)
+			snprintf(e, sizeof e, "%s en «%s» (proceso %d)", peor.ent_que, peor.ent_ventana, peor.ent_pid);
+		else if (completo && peor.ent_ventana[0])
+			snprintf(e, sizeof e, "%s en %s", peor.ent_que, peor.ent_ventana);
 		else
-			PON("; lo último que llegó antes: %s, %d,%d ms antes", peor.entrada, MS(peor.entrada_hace));
+			snprintf(e, sizeof e, "%s", peor.ent_que);
+		if (peor.entrada_hace < 0)
+			PON("; durante la vuelta llegó %s", e);
+		else
+			PON("; lo último que llegó antes: %s, %d,%d ms antes", e, MS(peor.entrada_hace));
 	}
 	PON(".");
 	return n;
@@ -289,20 +319,52 @@ void lat_mira(void)
 	char m[64], r[2048];
 	struct sockaddr_un de;
 	socklen_t dl;
-	int n;
+	int n, completo;
+	union {
+		struct cmsghdr h;
+		char b[CMSG_SPACE(sizeof(struct ucred))];
+	} ctl;
+	struct iovec io;
+	struct msghdr mh;
+	struct cmsghdr *c;
+	struct ucred quien;
 
 	if (fd < 0)
 		return;
 	for (;;) {
-		dl = sizeof de;
-		n = (int)recvfrom(fd, m, sizeof m - 1, 0, (struct sockaddr *)&de, &dl);
+		memset(&mh, 0, sizeof mh);
+		io.iov_base = m;
+		io.iov_len = sizeof m - 1;
+		mh.msg_name = &de;
+		mh.msg_namelen = sizeof de;
+		mh.msg_iov = &io;
+		mh.msg_iovlen = 1;
+		mh.msg_control = ctl.b;
+		mh.msg_controllen = sizeof ctl.b;
+		n = (int)recvmsg(fd, &mh, 0);
 		if (n <= 0)
 			return;
+		dl = mh.msg_namelen;
 		m[n] = 0;
 		if (strncmp(m, "HLAT1", 5))
 			continue;
-		lat_informe(r, sizeof r);
-		di_("latencia: %s", r);
+		/* [L-1] quién pregunta: uid 0 o el propio escritorio, todo; los
+		 * demás (o si no se sabe), sin títulos ni procesos, sin BORRA y sin
+		 * registro */
+		completo = 0;
+		for (c = CMSG_FIRSTHDR(&mh); c; c = CMSG_NXTHDR(&mh, c))
+			if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_CREDENTIALS && c->cmsg_len >= CMSG_LEN(sizeof quien)) {
+				memcpy(&quien, CMSG_DATA(c), sizeof quien);
+				completo = quien.uid == 0 || quien.pid == getpid();
+			}
+		if (strstr(m, "BORRA") && !completo) {
+			if (dl > offsetof(struct sockaddr_un, sun_path))
+				sendto(fd, LAT_BORRA_NO, strlen(LAT_BORRA_NO), 0, (struct sockaddr *)&de, dl);
+			continue;
+		}
+		lat_informe(r, sizeof r, completo);
+		if (completo)
+			di_("latencia: %s", r);
 		if (dl > offsetof(struct sockaddr_un, sun_path))
 			sendto(fd, r, strlen(r), 0, (struct sockaddr *)&de, dl);
 		if (strstr(m, "BORRA")) {
