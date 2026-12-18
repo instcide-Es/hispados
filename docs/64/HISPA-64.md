@@ -15858,7 +15858,9 @@ tiempo tuvo para estar listo) ya no se lanza: `Procesos.lanza` dice que no
 - **La llamada 681** (`hispa_arranque`; la 680 es `hispa_prioridad`, de
   `h64-prioridad-foco`): op 0, el estado en texto (cualquiera); op 1, volver
   a activar (uid 0); op 2, el aviso de este arranque, una vez
-  («NOMBRE|qué es|varios», para VENTANAS).
+  («NOMBRE|qué es|varios»): **solo a VENTANAS, uid 0** (H-2 de Claude 1: a
+  cualquier otro, 0, y el aviso sigue ahí; antes se lo podía comer otro).
+  El búfer de la respuesta, con su mutex.
 - **A prueba de fallos**: `minimo` en la línea (una entrada nueva del menú de
   la imagen: «Hispa-64: a prueba de fallos») no lanza ninguno de los seis.
   `reactivartodo` vuelve a activar todo; `sinarranqueseguro`, nada de esto.
@@ -15890,6 +15892,12 @@ llegado; el 2.º, sin desactivados. **Sin sitio en el que escribir** (sin
 la cuenta: **sin efecto**, y se dice en ARRANQUE.TXT. Un arranque que no
 lanza ninguno de los seis, tras uno que llegó, no escribe nada (el disco del
 sistema no cambia: lo mira `pruebas_discos64.sh`).
+Al lado de ARRANQUE.TXT, «se está guardando» (Registro64) ya no es una
+bandera sin cerrojo sino un valor que se toma de una vez
+(`Cerrojo.cambia_si`): con dos procesadores no entran dos a la vez. El
+arranque seguro espera hasta 3 s si otro guarda; si sigue ocupado, lo
+dice y lo intenta en el cambio siguiente, pero **nunca** se queda «sin
+efecto» por eso (H-3).
 
 **Las pruebas:** `prueba_arranque64.sh` (en QEMU, la imagen de prueba con
 BIOS, guardando lo escrito; WIFID con `wifi=simula` y NVIDIAD con
