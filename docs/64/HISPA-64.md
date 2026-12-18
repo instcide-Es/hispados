@@ -15865,9 +15865,12 @@ informe: cada vuelta de VENTANAS se mide por partes, con marcas con nombre
 contraseñas; las notificaciones; la cámara; grabar; los de fondo; la
 captura; la barra; pintar el escritorio; pintar cada ventana, a su
 programa; volcar a la pantalla). Lo que el hilo ha esperado en la cola del
-núcleo, listo pero sin procesador, lo da el núcleo (op 2), con el proceso
-que tenía el procesador cuando por fin le tocó: «quién usó el procesador
-mientras el escritorio esperaba». La vuelta cuenta desde que el núcleo lo
+núcleo, listo pero sin procesador, lo da el núcleo (op 2), con «quién usó
+el procesador mientras el escritorio esperaba»: cada procesador guarda sus
+4 últimas tandas de 2 ms o más (quién corrió, desde cuándo y hasta cuándo),
+y es la que más se solapa con la espera en la cola de ese procesador (el
+que salía cuando por fin le tocó no vale: tras unos de tiempo real, era un
+hilo del núcleo que corrió un momento). La vuelta cuenta desde que el núcleo lo
 despierta. Se guardan la peor vuelta, la última tecla o clic con la ventana
 y el proceso que la recibió, y un histograma (p95, de más de 16 y de más
 de 50 ms).
