@@ -17238,6 +17238,102 @@ modo administrador).
 
 **Las pruebas:** la parte 87, `SOLO=arrseguro` (`pruebas_arrseguro.sh`).
 
+## 14 unquinquagies. La 0.8.31: lo que se juntó y la batería (rama rel-0831, 18/12/2026, de pruebas y sin publicar)
+
+Sobre la 0.8.30 publicada (`rel-0830`, cd8553f9). Todas con el BIEN
+definitivo de Claude 1. Se juntó, en este orden y con `merge --no-ff`:
+`pentium-latencia` (5c0522f0, que trae `pentium-puntero-rescate` 727b727b y
+`pentium-componer-firma` 8522468a: secciones 14 septemquadragies a
+noviesquadragies), `pentium-memoria` (6f36621a: «La memoria alta», en la
+sección 3), `pentium-consolas-ritmo` (10537056: «Manda el reloj y el sonido
+se ajusta solo»), `pentium-termo-sudo` (48f7997d) y
+`pentium-arranque-seguro` (439c09e7: 14 quinquagies).
+
+Los choques:
+
+- **La parte 85** era de `pentium-memoria` y de `pentium-componer-firma`.
+  Quedan: 85 componer, 86 latencia, 87 arranque seguro y **88 la memoria**
+  (`SOLO=memoria`, `pruebas_memoria.sh`; la cabecera, la lista de `SOLO08` y
+  el envoltorio de `MEMORIA=` dicen la 88).
+- **Las secciones de este documento**: la memoria y las consolas van como
+  apartados (`###`) dentro de otras, y el termo no añade ninguna: no chocaba
+  ningún número. Las cuatro nuevas, seguidas: 14 septemquadragies
+  (rescate), octoquadragies (componer), noviesquadragies (latencia),
+  quinquagies (arranque seguro); y esta.
+- **Los números**: la llamada 265 (arranque seguro), la 250 con 11 y 12
+  (latencia), `DATO_MIS_ALTAS` (20) y `DATO_LIBRES_BAJOS` (21) de la
+  memoria, los botones `AC_ARR_ACEPTAR` (246) y `AC_ARR_REACTIVAR` (247):
+  ninguno se repite.
+- **Líneas vecinas**: el `importar` de `escritorio.cas` (Latencia y
+  Arrseguro) y de `semilla.cas` (Termoram y Arrseguro); las entradas de
+  `cd.sh` (sinrescate, sinfirma, suciosviejos y sinmemoriaalta); y en
+  `pruebas.sh`, las cabeceras, `SOLO=`, los `.` de cada parte y sus
+  llamadas: todo junto. La cabecera de la parte 83 vuelve a ir entera (la
+  84 la partía desde la 0.8.30).
+
+**La versión**: base 0.8.31, Mi equipo 0.9.20, Sonido 1.5.2, win32 1.9.4 y
+Consolas 1.2.2 (los que cambian frente a lo publicado, `compara.py`).
+
+**La batería** (18/12/2026, en el E14, **sin sudo**: lo que pide ser root
+no se hace —instalar con GRUB en una imagen, la memoria USB con GRUB, los
+túneles en espacios de red—, igual en las dos; el Navegador en el PC de
+Albinyana, que tiene las cabeceras de 32 bits). La base `rel-0830` y la
+`rel-0831` a la vez, con las mismas partes, cada una en su copia. Bien/mal:
+
+| Parte | rel-0830 | rel-0831 |
+|---|---|---|
+| 16 | 140/0 | 140/0 |
+| 06 | 122/0 | 122/0 |
+| 07 | 58/0 | 58/0 |
+| 8 (la octava, sin las de la 0.8) | 291/1 | 292/0 |
+| castel32 | 67/0 | 67/0 (repetida: ver abajo) |
+| caliente | 81/0 | 81/0 |
+| paquetes | 123/0 | 123/0 |
+| red | 87/0 | 87/0 |
+| acpi | 83/0 | 83/0 |
+| tls | 73/0 | 73/0 |
+| cd | 77/0 | 77/0 |
+| pantalla | 92/0 | 91/1, repetida 92/0 |
+| navegador (PC) | 120/0 | 120/0 |
+| dispositivos | 114/1 | 114/1 |
+| ssh | 79/0 | 79/0 |
+| lectores | 84/0 | 84/0 |
+| win32 | 91/0 | 91/0 (18 arneses de anfitrión: el nuevo, `mem`) |
+| programas | 102/0 | 102/0 |
+| 85 componer | — | 68/0 |
+| 86 latencia | — | 69/0 |
+| 87 arrseguro | — | 103/0 |
+| 88 memoria | — | 118/0 |
+
+Lo que no salió igual o mejor, mirado:
+
+- **8, base 291/1**: «(K-M1) un programa que lo coge todo se queda en su
+  cuota» no llegó a tiempo con la máquina cargada (diez partes a la vez); en
+  la 0.8.31, bien.
+- **dispositivos, 114/1 en las dos**: `informe-mover.sh` necesita ser root
+  (cambia el dueño de los archivos): sin sudo no puede.
+- **pantalla, 91/1 en la 0.8.31**: «sin la VBE de Bochs (cirrus),
+  instalado: … GRUB.CFG la lee» no vio a tiempo «GRUB.CFG lee ahora
+  PANTALLA.ENV» con diez partes a la vez (las comprobaciones de después, de
+  PANTALLA.ENV y GRUB.CFG, sí); repetida sola, 92/0.
+- **castel32, 63/4 en la 0.8.31**: las cuatro de `corre32`, todas a la vez.
+  No era el código (CASTEL32.BIN sale idéntico, octeto a octeto, con la base
+  y con la rama): `~/.cache/corre32` del E14 es de root (lo dejó una
+  batería con sudo del 18/12 a las 04:35); con el `corre32.c` de la rama,
+  más nuevo por la fecha de `git archive`, `corre32.sh` quiere rehacerlo y no
+  puede. Repetida con `CORRE32_DIR` propio: 67/0.
+- **win32**: con diez partes a la vez, ENGRANA y la sala dieron la mitad de
+  cuadros por segundo (15,8 frente a 25,8); repetidas base y rama a la vez y
+  con la máquina tranquila, igual: 30,8 y 30,2 (ENGRANA), 5,5 y 5,5 (la
+  sala).
+
+La memoria de prueba («SOLO DE PRUEBAS», 256 MB, BIOS y UEFI): en QEMU con 2
+y 3 GB por la BIOS, el escritorio y «memoria: 2048 MB» / «3072 MB» con la
+alta de 0x40000000 en adelante; por UEFI de 64 y de 32 bits (q35), 2047 MB
+(lo de encima de los 4 GB no se ve); el teclado español, bien (ñ, \ y @).
+**Falta probarla en equipos de verdad con 2 GB o más** (el HP Mini 5103, el
+MacBook Air 2012 y el ASUS GL553V): hasta entonces, sin publicar.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la
