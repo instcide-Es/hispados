@@ -1,0 +1,400 @@
+; =============================================================================
+;  latencia.cas - (LATENCIA) «ESCRITORIO LATENCIA» de Hispa-Pentium: qué
+;  tecla, clic o programa ha causado un parón del escritorio (docs/PENTIUM.md,
+;  «ESCRITORIO LATENCIA»; las ideas 806 a 812 de SOMA, escritas de nuevo en
+;  Castel).
+;
+;  Cada vuelta de la tarea «escritorio» (escritorio.cas: el pulso del gestor,
+;  lo que atiende, y dormir un tic) se mide por partes, con marcas con
+;  nombre (marca: lo que va desde la anterior es de esa parte; una lectura
+;  del reloj en µs y unas sumas). Lo de componer (ventanas.cas) va aparte. La
+;  vuelta cuenta desde que tendría que haber despertado (un tic después de
+;  dormirse): lo dormido de más es «esperando el procesador» (lo que ha
+;  estado en la cola de las listas: tareas.cas lo mide al cambiar de tarea)
+;  o «sin que le llegue el turno» (las interrupciones tapadas, el equipo
+;  parado). Al dormirse se hace una foto del procesador que lleva usado cada
+;  tarea; al despertar, la que más ha usado entretanto es «quién usó el
+;  procesador mientras el escritorio esperaba». Se guardan: la peor vuelta
+;  con su desglose, la última tecla o clic y a qué ventana fue (ventanas.cas,
+;  al poner el suceso), y un histograma (p95, de más de 16 y de 50 ms).
+;
+;  Lo piden: la orden ESCRITORIO LATENCIA [BORRA] (uordenes.cas, por la
+;  llamada 250, 11) y la pestaña «Latencia» del Administrador de tareas
+;  (admtareas.cas). Con «latenciaprueba» en la línea del cargador, «ESCRITORIO
+;  LATENCIA PARON MS» (la 250, 12) tiene el procesador MS milésimas con las
+;  interrupciones tapadas, en la tarea que lo pide: el parón provocado de
+;  las pruebas (el informe tiene que nombrarla).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Latencia
+
+    importar Cpu, Tareas, Mmreloj, Formato, Textos32, Consola
+
+    ; las partes de una vuelta
+    público constante L_COLA = 0                ; esperando el procesador (en la cola de las listas)
+    público constante L_SIN_TURNO = 1           ; dormido de más sin estar en la cola (sin tics: las interrupciones tapadas)
+    público constante L_PULSO = 2               ; el pulso del gestor (el teclado, el ratón; sin componer)
+    público constante L_COMPONER = 3            ; componer (ventanas.cas)
+    público constante L_RESCATE = 4             ; el puntero de rescate y lo que pide componer
+    público constante L_PUNTERO = 5             ; la forma del puntero
+    público constante L_MENÚS = 6               ; los menús (emergentes, Inicio) y la barra
+    público constante L_CUADROS = 7             ; el tapiz, apagar, la sesión, los usuarios, Ejecutar, el Administrador, el Panel, los avisos...
+    público constante L_TABLETA = 8             ; la tableta, el táctil, la ayuda, el dock
+    público constante L_LANZAR = 9              ; lanzar lo pedido y lo que se suelta
+    público constante L_ICONOS = 10             ; los iconos, el tapiz, las preferencias, la pantalla, la barra
+    público constante L_SEGUNDO = 11            ; lo de cada segundo (el reloj, las tareas acabadas, la energía...)
+    público constante L_N = 12
+
+    constante N_MS = 201
+
+    tipo Vuelta = estructura
+        total: nat32
+        parte: arreglo [L_N] de nat32
+        quién_id, quién_us: nat32               ; la tarea que más procesador usó mientras esperaba
+        quién: arreglo [16] de byte
+        entrada: arreglo [96] de byte           ; lo último que llegó (la tecla o el clic, y adónde)
+        entrada_hace: nat32                     ; cuánto antes de empezar (µs; NADA: durante)
+        durante: bool
+    fin
+
+    variable v, peor: Vuelta
+    variable t_marca, t_ini, t_dormir, componer_ini, cola_ini: nat32
+    variable en_vuelta: bool
+    variable foto: arreglo [MAX_TAREAS] de nat32
+    variable foto_id: arreglo [MAX_TAREAS] de nat32
+    público variable vueltas, más16, más50: nat32
+    variable hist: arreglo [N_MS] de nat32
+    ; lo de componer (ventanas.cas lo suma) y la última entrada (ventanas.cas la pone)
+    público variable componer_us: nat32
+    variable ult_entrada: arreglo [96] de byte
+    variable ult_entrada_tsc: nat32
+    variable hay_entrada: bool
+    ; (las pruebas) «latenciaprueba»: se puede pedir un parón
+    público variable con_prueba: bool
+
+    ; los µs de c ciclos del TSC (por los ciclos de un tic, de Mmreloj; sin
+    ; ellos, como si fuera de 1 GHz)
+    función us_de(c: nat32): nat32
+        variable t, r: nat32
+        t := ciclos_por_tic()
+        si t = 0 entonces devolver c div 1000 fin
+        si c div t >= 400000 entonces devolver 0xFFFFFFFF fin
+        ensamblador
+            mov eax, {c}
+            mov ecx, 10000
+            mul ecx
+            div dword {t}
+            mov {r}, eax
+        fin
+        devolver r
+    fin
+
+    función nombre_parte(k: nat32): puntero a byte
+        según nat16(k)
+            caso 0: devolver "esperando el procesador"
+            caso 1: devolver "sin que le llegue el turno"
+            caso 2: devolver "el pulso del gestor (teclado y ratón)"
+            caso 3: devolver "componer"
+            caso 4: devolver "el puntero de rescate"
+            caso 5: devolver "la forma del puntero"
+            caso 6: devolver "los menús y la barra"
+            caso 7: devolver "los cuadros"
+            caso 8: devolver "la tableta, la ayuda y el dock"
+            caso 9: devolver "lanzar programas"
+            caso 10: devolver "los iconos y la pantalla"
+            si no: devolver "lo de cada segundo"
+        fin
+    fin
+
+    ; ---- lo que llama el escritorio en cada vuelta ----
+    ; al despertar
+    público función empieza()
+        variable ahora, d, e, i, mejor, mejor_us, cola: nat32
+        variable t: puntero a Tarea
+        ahora := tsc32()
+        para i desde 0 hasta L_N - 1 hacer v.parte[i] := 0 fin
+        v.total := 0
+        v.quién_id := 0
+        v.quién_us := 0
+        v.quién[0] := 0
+        v.entrada[0] := 0
+        v.durante := falso
+        cola := us_de(actual.espera_total - cola_ini)
+        e := 0
+        si t_dormir <> 0 y ahora - t_dormir < 0xC0000000 entonces
+            d := us_de(ahora - t_dormir)
+            ; (dormir un tic: hasta 10 ms es lo suyo)
+            si d > 10000 entonces e := d - 10000 fin
+        fin
+        si cola > e entonces cola := e fin
+        v.parte[L_COLA] := cola
+        v.parte[L_SIN_TURNO] := e - cola
+        v.total := e
+        ; quién ha usado el procesador mientras (la foto de al dormirse)
+        si e > 0 entonces
+            mejor := MAX_TAREAS
+            mejor_us := 0
+            para i desde 0 hasta MAX_TAREAS - 1 hacer
+                t := dirección(tareas[i])
+                si t.estado <> LIBRE y t <> actual y t.id = foto_id[i] y t.cpu_ciclos - foto[i] > mejor_us y t.cpu_ciclos - foto[i] < 0xC0000000 entonces
+                    mejor_us := t.cpu_ciclos - foto[i]
+                    mejor := i
+                fin
+            fin
+            si mejor < MAX_TAREAS entonces
+                t := dirección(tareas[mejor])
+                v.quién_id := t.id
+                v.quién_us := us_de(mejor_us)
+                i := 0
+                mientras i < 15 y t.nombre <> nulo y t.nombre[i] <> 0 hacer
+                    v.quién[i] := t.nombre[i]
+                    i := i + 1
+                fin
+                v.quién[i] := 0
+            fin
+        fin
+        componer_ini := componer_us
+        t_ini := ahora
+        t_marca := ahora
+        en_vuelta := cierto
+    fin
+
+    ; lo que va desde la marca anterior, a la parte k
+    público función marca(k: nat32)
+        variable ahora: nat32
+        si no en_vuelta entonces devolver fin
+        ahora := tsc32()
+        si k < L_N entonces v.parte[k] := v.parte[k] + us_de(ahora - t_marca) fin
+        t_marca := ahora
+    fin
+
+    función copia_a_peor()
+        variable i: nat32
+        peor.total := v.total
+        para i desde 0 hasta L_N - 1 hacer peor.parte[i] := v.parte[i] fin
+        peor.quién_id := v.quién_id
+        peor.quién_us := v.quién_us
+        para i desde 0 hasta 15 hacer peor.quién[i] := v.quién[i] fin
+        para i desde 0 hasta 95 hacer peor.entrada[i] := v.entrada[i] fin
+        peor.entrada_hace := v.entrada_hace
+        peor.durante := v.durante
+    fin
+
+    ; antes de dormirse: acaba la vuelta, y la foto
+    público función acaba()
+        variable ahora, c, i, ms: nat32
+        variable t: puntero a Tarea
+        ahora := tsc32()
+        si en_vuelta entonces
+            ; componer va dentro del pulso: aparte
+            c := componer_us - componer_ini
+            si c > v.parte[L_PULSO] entonces c := v.parte[L_PULSO] fin
+            v.parte[L_COMPONER] := c
+            v.parte[L_PULSO] := v.parte[L_PULSO] - c
+            v.total := v.total + us_de(ahora - t_ini)
+            si hay_entrada entonces
+                copiar_hasta(dirección(v.entrada[0]), dirección(ult_entrada[0]), 96)
+                si ult_entrada_tsc - t_ini < 0xC0000000 entonces
+                    v.durante := cierto
+                sino
+                    v.entrada_hace := us_de(t_ini - ult_entrada_tsc)
+                fin
+            fin
+            vueltas := vueltas + 1
+            ms := v.total div 1000
+            si ms >= N_MS entonces ms := N_MS - 1 fin
+            hist[ms] := hist[ms] + 1
+            si v.total > 16000 entonces más16 := más16 + 1 fin
+            si v.total > 50000 entonces más50 := más50 + 1 fin
+            si v.total > peor.total entonces copia_a_peor() fin
+            en_vuelta := falso
+        fin
+        para i desde 0 hasta MAX_TAREAS - 1 hacer
+            t := dirección(tareas[i])
+            foto[i] := t.cpu_ciclos
+            foto_id[i] := t.id
+        fin
+        cola_ini := actual.espera_total
+        t_dormir := tsc32()
+    fin
+
+    ; (ventanas.cas, al poner un suceso) la tecla o el clic, y a qué ventana
+    público función entrada(tecla: bool, k: nat32, título: puntero a byte)
+        variable d: arreglo [4] de nat32
+        si tecla entonces
+            d[0] := k
+            d[1] := nat32(título)
+            formatear(dirección(ult_entrada[0]), 96, "la tecla %u en «%s»", dirección(d[0]))
+        sino
+            d[0] := nat32(título)
+            formatear(dirección(ult_entrada[0]), 96, "un clic en «%s»", dirección(d[0]))
+        fin
+        ult_entrada_tsc := tsc32()
+        hay_entrada := cierto
+    fin
+
+    ; ---- el informe ----
+    variable inf: arreglo [1024] de byte
+    variable n_inf: nat32
+
+    función pon(t: puntero a byte)
+        variable i: nat32
+        i := 0
+        mientras t[i] <> 0 y n_inf < 1023 hacer
+            inf[n_inf] := t[i]
+            n_inf := n_inf + 1
+            i := i + 1
+        fin
+        inf[n_inf] := 0
+    fin
+
+    función pon_ms(us: nat32)
+        variable d: arreglo [4] de nat32
+        variable t: arreglo [32] de byte
+        d[0] := us div 1000
+        d[1] := (us div 100) mod 10
+        formatear(dirección(t[0]), 32, "%u,%u ms", dirección(d[0]))
+        pon(dirección(t[0]))
+    fin
+
+    función pon_n(n: nat32)
+        variable t: arreglo [16] de byte
+        natural_a_texto(n, dirección(t[0]))
+        pon(dirección(t[0]))
+    fin
+
+    función p95(): nat32
+        variable n, lím, k: nat32
+        lím := (vueltas * 95 + 99) div 100
+        n := 0
+        para k desde 0 hasta N_MS - 1 hacer
+            n := n + hist[k]
+            si n >= lím y n > 0 entonces devolver k fin
+        fin
+        devolver 0
+    fin
+
+    ; el informe, en «inf» (una línea larga); lo devuelve
+    público función informe(): puntero a byte
+        variable orden: arreglo [L_N] de nat32
+        variable i, j, k, x, dichas: nat32
+        n_inf := 0
+        inf[0] := 0
+        si vueltas = 0 entonces
+            pon("ESCRITORIO LATENCIA: aún no hay vueltas medidas")
+            devolver dirección(inf[0])
+        fin
+        pon("ESCRITORIO LATENCIA: ")
+        pon_n(vueltas)
+        pon(" vueltas; p95 ")
+        pon_n(p95())
+        pon(" ms; de más de 16 ms: ")
+        pon_n(más16)
+        pon("; de más de 50 ms: ")
+        pon_n(más50)
+        pon(". La más larga (")
+        pon_ms(peor.total)
+        pon("):")
+        para i desde 0 hasta L_N - 1 hacer orden[i] := i fin
+        i := 0
+        mientras i < L_N hacer
+            j := i + 1
+            mientras j < L_N hacer
+                si peor.parte[orden[j]] > peor.parte[orden[i]] entonces
+                    x := orden[i]
+                    orden[i] := orden[j]
+                    orden[j] := x
+                fin
+                j := j + 1
+            fin
+            i := i + 1
+        fin
+        dichas := 0
+        para i desde 0 hasta L_N - 1 hacer
+            k := orden[i]
+            si peor.parte[k] >= 100 entonces
+                si dichas > 0 entonces pon(";") fin
+                pon(" ")
+                pon(nombre_parte(k))
+                pon(" ")
+                pon_ms(peor.parte[k])
+                dichas := dichas + 1
+            fin
+        fin
+        si dichas = 0 entonces pon(" nada que pase de 0,1 ms") fin
+        si peor.quién_id <> 0 entonces
+            pon("; mientras, el procesador lo usó ")
+            pon(dirección(peor.quién[0]))
+            pon(" (tarea ")
+            pon_n(peor.quién_id)
+            pon("): ")
+            pon_ms(peor.quién_us)
+        fin
+        si peor.entrada[0] <> 0 entonces
+            si peor.durante entonces
+                pon("; durante la vuelta llegó ")
+                pon(dirección(peor.entrada[0]))
+            sino
+                pon("; lo último que llegó antes: ")
+                pon(dirección(peor.entrada[0]))
+                pon(", ")
+                pon_ms(peor.entrada_hace)
+                pon(" antes")
+            fin
+        fin
+        pon(".")
+        devolver dirección(inf[0])
+    fin
+
+    ; empezar de cero
+    público función borra()
+        variable i: nat32
+        vueltas := 0
+        más16 := 0
+        más50 := 0
+        para i desde 0 hasta N_MS - 1 hacer hist[i] := 0 fin
+        peor.total := 0
+        para i desde 0 hasta L_N - 1 hacer peor.parte[i] := 0 fin
+        peor.quién_id := 0
+        peor.entrada[0] := 0
+    fin
+
+    ; la 250, 11: el informe a d (cabe octetos; con el bit 31 de «c», después
+    ; de cero); también al registro del arranque (por la serie: las pruebas)
+    público función pide_informe(d: puntero a byte, cabe: nat32, borrar: bool): nat32
+        variable t: puntero a byte
+        t := informe()
+        tomar_consola()
+        escribir("latencia: ")              ; (sin imprimir: el informe pasa de lo que cabe en su renglón)
+        escribir(t)
+        escribir("\n")
+        soltar_consola()
+        si cabe > 0 entonces copiar_hasta(d, t, cabe) fin
+        si borrar entonces
+            borra()
+            tomar_consola()
+            imprimir1("latencia: de cero%s\n", nat32(""))
+            soltar_consola()
+        fin
+        devolver longitud(t)
+    fin
+
+    ; la 250, 12 (solo con «latenciaprueba»): el procesador, ms milésimas,
+    ; con las interrupciones tapadas, en la tarea que lo pide
+    público función parón(ms: nat32): nat32
+        variable b, t0, c, lím: nat32
+        si no con_prueba o ms > 1000 o ms = 0 entonces devolver 0 fin
+        c := ciclos_por_tic()                   ; (los ciclos del TSC de 10 ms: con las interrupciones tapadas, la hora en µs no avanza)
+        si c = 0 entonces devolver 0 fin
+        lím := (c div 10) * ms
+        tomar_consola()
+        imprimir1("latencia: parón de prueba de %u ms\n", ms)
+        soltar_consola()
+        b := sin_interrupciones()
+        t0 := tsc32()
+        mientras tsc32() - t0 < lím hacer fin
+        reponer(b)
+        devolver 1
+    fin
+
+fin Latencia.

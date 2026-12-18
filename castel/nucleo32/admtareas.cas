@@ -11,7 +11,11 @@
 ;     ESTIMACIÓN por el procesador, el disco y la red, y así lo dice);
 ;   - «Rendimiento»: a la izquierda la lista (Procesador, Memoria, cada
 ;     disco, Ethernet, Wi-Fi, Energía) y a la derecha su gráfica de los
-;     últimos 60 s con sus datos.
+;     últimos 60 s con sus datos;
+;   - (LATENCIA) «Latencia»: lo de ESCRITORIO LATENCIA (latencia.cas): las
+;     vueltas del escritorio, el p95, las de más de 16 y de 50 ms, y qué
+;     causó la más larga (por partes, quién tenía el procesador y la última
+;     tecla o clic); «Empezar de cero».
 ;
 ;  Carlos es daltónico: nada se distingue solo por el color. Cada gráfica
 ;  lleva su nombre y su número en texto; cuando hay dos líneas (leer y
@@ -32,7 +36,7 @@
 ; =============================================================================
 módulo Admtareas
 
-    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj, Cuentas, Usuario     ; (AUDITORÍA A1) Cuentas: quién ha entrado y si es administrador; (auditoría 10/12) Usuario: el modo administrador confirmado
+    importar Multiboot, Cpu, Tareas, Marcos, Paginas, Grafico, Letra, Video, Ventanas, Consola, Textos32, Formato, Mem32, Discos, Unidades, Red, Energia, Termo, Termoram, Mmreloj, Cuentas, Usuario, Latencia     ; (LATENCIA) la pestaña «Latencia»; (AUDITORÍA A1) Cuentas: quién ha entrado y si es administrador; (auditoría 10/12) Usuario: el modo administrador confirmado
 
     ; ---- los colores (los de la casa, con contraste alto) ----
     constante BLANCO = 0xFFFFFF
@@ -51,12 +55,15 @@ módulo Admtareas
     público constante P_PROGRAMAS = 0
     público constante P_PROCESOS = 1
     público constante P_RENDIMIENTO = 2
+    público constante P_LATENCIA = 3            ; (LATENCIA)
+    constante N_PESTAÑAS = 4
 
     ; ---- lo que hace cada botón ----
     constante B_CAMBIAR = 1
     constante B_TERMINAR = 2
     constante B_CERRAR = 3
     constante B_TERMINAR_P = 4
+    constante B_DE_CERO = 5                     ; (LATENCIA)
 
     público variable v_admin: nat32             ; la ventana (0: cerrado)
     variable pestaña: nat32
@@ -757,6 +764,58 @@ módulo Admtareas
     ; =========================================================================
     ;  Pintar
     ; =========================================================================
+    función nombre_pestaña(i: nat32): puntero a byte
+        según nat16(i)
+            caso 0: devolver "Programas"
+            caso 1: devolver "Procesos"
+            caso 2: devolver "Rendimiento"
+            si no: devolver "Latencia"
+        fin
+    fin
+
+    ; (LATENCIA) «Latencia»: el informe de ESCRITORIO LATENCIA, en renglones
+    función pinta_latencia()
+        variable t: puntero a byte
+        variable yy, w, x: ent32
+        variable i, j, k, n, cabe: nat32
+        variable trozo: arreglo [160] de byte
+        escribe_n(16, 48, "Lo que tarda el escritorio en atender", TINTA)
+        escribe(16, 66, "La vuelta más larga, por partes; quién tenía el procesador; la última tecla o clic.", TINTA_SUAVE)
+        marco(valor(lz), 14, 88, an - 28, al - 44 - 52 - 90, BORDE)
+        caja(15, 89, an - 30, al - 44 - 52 - 92, BLANCO)
+        t := Latencia.informe()
+        ; (en renglones: se corta en el último espacio que cabe; un renglón
+        ; nuevo tras cada «.» o «;»)
+        yy := 96
+        i := 0
+        n := longitud(t)
+        w := an - 60
+        mientras i < n y yy < al - 44 - 52 - 10 hacer
+            mientras i < n y t[i] = ' ' hacer i := i + 1 fin
+            j := 0
+            k := 0
+            cabe := 0
+            mientras i + j < n y j < 150 hacer
+                trozo[j] := t[i + j]
+                trozo[j + 1] := 0
+                si ancho_texto(dirección(trozo[0])) > w entonces romper fin
+                si t[i + j] = ' ' entonces k := j fin
+                j := j + 1
+                cabe := j
+                si t[i + j - 1] = ';' o t[i + j - 1] = '.' o t[i + j - 1] = ':' entonces romper fin
+            fin
+            si i + cabe < n y k > 0 y t[i + cabe - 1] <> ';' y t[i + cabe - 1] <> '.' y t[i + cabe - 1] <> ':' entonces cabe := k fin
+            si cabe = 0 entonces cabe := 1 fin
+            para j desde 0 hasta cabe - 1 hacer trozo[j] := t[i + j] fin
+            trozo[cabe] := 0
+            escribe(26, yy, dirección(trozo[0]), TINTA)
+            yy := yy + 20
+            i := i + cabe
+        fin
+        x := 16
+        botón(x, al - 44 - 46, 170, 34, "Empezar de cero", 0x5AA6F4, 0x2468C8, B_DE_CERO)
+    fin
+
     función pinta_pestañas()
         variable i: nat32
         variable x, w: ent32
@@ -764,12 +823,8 @@ módulo Admtareas
         caja(0, 0, an, 38, 0xDCE7F6)
         caja(0, 37, an, 1, BORDE)
         x := 10
-        para i desde 0 hasta 2 hacer
-            según nat16(i)
-                caso 0: t := "Programas"
-                caso 1: t := "Procesos"
-                si no: t := "Rendimiento"
-            fin
+        para i desde 0 hasta N_PESTAÑAS - 1 hacer
+            t := nombre_pestaña(i)
             w := ancho_texto(t) + 28
             si i = pestaña entonces
                 ; la elegida: más alta, unida a lo de abajo, con un borde grueso y en negrita
@@ -793,12 +848,8 @@ módulo Admtareas
         variable px, w: ent32
         si yy > 37 entonces devolver -1 fin
         px := 10
-        para i desde 0 hasta 2 hacer
-            según nat16(i)
-                caso 0: w := ancho_texto("Programas") + 28
-                caso 1: w := ancho_texto("Procesos") + 28
-                si no: w := ancho_texto("Rendimiento") + 28
-            fin
+        para i desde 0 hasta N_PESTAÑAS - 1 hacer
+            w := ancho_texto(nombre_pestaña(i)) + 28
             si x >= px y x < px + w entonces devolver ent32(i) fin
             px := px + w + 6
         fin
@@ -1475,6 +1526,7 @@ módulo Admtareas
         según nat16(pestaña)
             caso P_PROGRAMAS: pinta_programas()
             caso P_PROCESOS: pinta_procesos()
+            caso P_LATENCIA: pinta_latencia()    ; (LATENCIA)
             si no: pinta_rendimiento()
         fin
         pinta_pie()
@@ -1647,6 +1699,9 @@ módulo Admtareas
                 fin
             caso B_TERMINAR: terminar_programa()
             caso B_TERMINAR_P: terminar_proceso()
+            caso B_DE_CERO:                     ; (LATENCIA)
+                Latencia.borra()
+                avisa("Latencia: desde ahora, de cero")
         fin
     fin
 
@@ -1671,7 +1726,7 @@ módulo Admtareas
     fin
 
     función cambia_pestaña(p: nat32)
-        pestaña := p mod 3
+        pestaña := p mod N_PESTAÑAS
         si pestaña = P_PROCESOS entonces mide_procesos(0, cierto) fin
         tomar_consola()
         imprimir1("tareas: la pestaña %u del administrador\n", pestaña)
@@ -1717,7 +1772,7 @@ módulo Admtareas
         variable w, h: ent32
         si v_admin <> 0 entonces
             traer_ventana(v_admin, 0)
-            si p <= P_RENDIMIENTO entonces cambia_pestaña(p) fin
+            si p <= P_LATENCIA entonces cambia_pestaña(p) fin
             pinta()
             devolver
         fin
@@ -1772,7 +1827,7 @@ módulo Admtareas
                         caso TECLA_CTRL_TAB, 9:
                             cambia_pestaña(pestaña + 1)
                         caso TECLA_CTRL_MAYÚS_TAB, TECLA_MAYÚS_TAB:
-                            cambia_pestaña(pestaña + 2)
+                            cambia_pestaña(pestaña + N_PESTAÑAS - 1)
                         caso TECLA_ABAJO: mueve(1)
                         caso TECLA_ARRIBA: mueve(-1)
                         caso '\n':
@@ -1782,6 +1837,7 @@ módulo Admtareas
                         caso '1': cambia_pestaña(P_PROGRAMAS)
                         caso '2': cambia_pestaña(P_PROCESOS)
                         caso '3': cambia_pestaña(P_RENDIMIENTO)
+                        caso '4': cambia_pestaña(P_LATENCIA)       ; (LATENCIA)
                     fin
                     repinta := cierto
                 caso EV_RATÓN_BAJA:

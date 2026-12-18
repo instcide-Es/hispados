@@ -401,6 +401,46 @@ módulo UOrdenes
         escribir("Intérprete de órdenes del anillo 3 (ORDENES.BIN).\n")
     fin
 
+    ; (LATENCIA) ESCRITORIO LATENCIA [BORRA]: qué ha causado el parón más
+    ; largo del escritorio (latencia.cas); ESCRITORIO LATENCIA PARON MS: el
+    ; parón de prueba (solo con «latenciaprueba» en la línea del cargador)
+    variable texto_lat: arreglo [1024] de byte
+    función orden_escritorio(resto: puntero a byte)
+        variable p1, p2, p3: arreglo [16] de byte
+        variable r, ms: nat32
+        p1[0] := 0
+        p2[0] := 0
+        p3[0] := 0
+        palabra(resto, 0, dirección(p1[0]), 16)
+        palabra(resto, 1, dirección(p2[0]), 16)
+        palabra(resto, 2, dirección(p3[0]), 16)
+        a_mayúsculas(dirección(p1[0]))
+        a_mayúsculas(dirección(p2[0]))
+        si no iguales(dirección(p1[0]), "LATENCIA") entonces
+            escribir("Uso: ESCRITORIO (lo pone en marcha), ESCRITORIO LATENCIA [BORRA]\n")
+            devolver
+        fin
+        si dato(DATO_ESCRITORIO) <> 1 entonces
+            escribir("ESCRITORIO: el escritorio no está en marcha.\n")
+            devolver
+        fin
+        si iguales(dirección(p2[0]), "PARON") entonces
+            ms := 100
+            si p3[0] <> 0 entonces texto_a_natural(dirección(p3[0]), ms) fin
+            si parón_de_prueba(ms) = 1 entonces imprimir1("ESCRITORIO: parón de prueba de %u ms, hecho.\n", ms)
+            sino escribir("ESCRITORIO: el parón de prueba solo va con «latenciaprueba» en la línea del cargador.\n") fin
+            devolver
+        fin
+        r := latencia_escritorio(dirección(texto_lat[0]), 1024, iguales(dirección(p2[0]), "BORRA"))
+        si es_error(r) entonces
+            escribir("ESCRITORIO: no se puede saber.\n")
+            devolver
+        fin
+        escribir(dirección(texto_lat[0]))
+        escribir("\n")
+        si iguales(dirección(p2[0]), "BORRA") entonces escribir("(Desde ahora, de cero.)\n") fin
+    fin
+
     función orden_mem()
         variable libres, hay: nat32
         libres := dato(DATO_MARCOS_LIBRES)
@@ -1078,6 +1118,8 @@ módulo UOrdenes
             orden_ver()
         sino si iguales(mayús, "CLS") entonces
             borrar_pantalla()
+        sino si iguales(mayús, "ESCRITORIO") y resto[0] <> 0 entonces
+            orden_escritorio(resto)             ; (LATENCIA) ESCRITORIO LATENCIA [BORRA | PARON MS]
         sino si iguales(mayús, "ESCRITORIO") entonces
             ; el entorno gráfico: si arranca, este intérprete (el de la
             ; pantalla de texto) acaba; allí hay otro, en la ventana «Consola»

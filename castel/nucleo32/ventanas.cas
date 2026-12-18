@@ -65,7 +65,7 @@
 ; =============================================================================
 módulo Ventanas
 
-    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj, Registro, Multiboot, Mem32     ; (MULTIMEDIA) Mmreloj: la hora de cada suceso; (COMPONER-RÁPIDO) Registro; (RESCATE) Multiboot: «sinrescate»; Mem32
+    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Mmreloj, Registro, Multiboot, Mem32, Latencia     ; (LATENCIA) la última tecla o clic y lo que tarda componer; (MULTIMEDIA) Mmreloj: la hora de cada suceso; (COMPONER-RÁPIDO) Registro; (RESCATE) Multiboot: «sinrescate»; Mem32
 
     público constante MAX_VENTANAS = 32              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús); (VENTANA-ÚNICA) 32: el tope de 16 de los programas (unica.cas) con sitio para las del escritorio
     público constante MAX_TÍTULO = 64
@@ -2102,8 +2102,9 @@ módulo Ventanas
     ; acabar, lo que tapa la flecha (para el rescate siguiente)
     función componer()
         variable forzar: bool
-        variable t0: nat32
+        variable t0, u0: nat32
         t0 := tsc_bajo()                        ; (COMPONER-FIRMA) lo que tarda (las cuentas del banco)
+        u0 := ahora_us()                        ; (LATENCIA)
         toma_pantalla()
         forzar := deshaz_rescate()
         si componer_dentro(forzar) entonces
@@ -2115,6 +2116,7 @@ módulo Ventanas
             por_comprobar := cierto
         fin
         suelta_pantalla()
+        Latencia.componer_us := Latencia.componer_us + (ahora_us() - u0)     ; (LATENCIA)
     fin
 
     ; (COMPONER-FIRMA) las cuentas de un trozo compuesto (el banco)
@@ -2332,6 +2334,12 @@ módulo Ventanas
             fin
         fin
         si ventanas[i].ent - ventanas[i].sal >= COLA_EV entonces devolver fin
+        ; (LATENCIA) la última tecla o clic, y a qué ventana (ESCRITORIO LATENCIA)
+        ; (la tecla, a nombre de la ventana activa: la llevan también ventanitas
+        ; de ayuda, como el campo de la tableta)
+        si clase = EV_TECLA y activa >= 0 y ventanas[activa].usada entonces Latencia.entrada(cierto, a, dirección(ventanas[activa].título[0]))
+        sino si clase = EV_TECLA entonces Latencia.entrada(cierto, a, dirección(ventanas[i].título[0]))
+        sino si clase = EV_RATÓN_BAJA entonces Latencia.entrada(falso, 0, dirección(ventanas[i].título[0])) fin
         k := ventanas[i].ent mod COLA_EV
         ventanas[i].cola[k].clase := clase
         ventanas[i].cola[k].a := a

@@ -16971,6 +16971,39 @@ apagan (lo de antes).
 prueba arranca con `comprueba`: si algo sale mal, sale un globo). Hispa-64
 (`ventanas.c`, `MAX_DANO`) va en otra rama.
 
+## 14 noviesquadragies. ESCRITORIO LATENCIA: qué causó un parón (rama pentium-latencia, 18/12/2026, «(LATENCIA)»)
+
+(De pruebas, sin publicar.) La mitad de Pentium del TOP 3 del estudio de
+ideas de SOMA, LiberNT y Haiku (L1). Las ideas 806 a 812 de SOMA, escritas
+de nuevo en Castel (su código solo se ha leído).
+
+- **latencia.cas** (Latencia): cada vuelta de la tarea «escritorio» se mide
+  por partes, con marcas con nombre (el pulso del gestor; componer, aparte;
+  el puntero de rescate; la forma del puntero; los menús y la barra; los
+  cuadros; la tableta, la ayuda y el dock; lanzar; los iconos y la
+  pantalla; lo de cada segundo). La vuelta cuenta desde que tendría que
+  haber despertado (un tic después de dormirse): lo dormido de más es
+  «esperando el procesador» (en la cola de las listas: tareas.cas lo mide
+  al cambiar de tarea) o «sin que le llegue el turno» (sin tics: las
+  interrupciones tapadas). Al dormirse, una foto del procesador que lleva
+  usado cada tarea (tareas.cas lo suma en cada cambio); al despertar, la que
+  más ha usado entretanto es «quién usó el procesador mientras el escritorio
+  esperaba». La última tecla o clic y a qué ventana (ventanas.cas, al poner
+  el suceso). Histograma: p95, de más de 16 y de 50 ms.
+- **La orden** `ESCRITORIO LATENCIA [BORRA]` (uordenes.cas; la llamada 250,
+  11) y **la pestaña «Latencia»** del Administrador de tareas (con
+  «Empezar de cero»; la tecla 4). El informe va también al registro y a la
+  serie («latencia: ...»).
+- **El parón de prueba**: con «latenciaprueba» en la línea del cargador,
+  `ESCRITORIO LATENCIA PARON MS` (la 250, 12) tiene el procesador MS
+  milésimas con las interrupciones tapadas (contadas con el TSC: la hora en
+  µs no avanza sin tics). Sin «latenciaprueba», no se hace.
+- **Las pruebas**: la parte 86 (`SOLO=latencia`, pruebas_latencia.sh): el
+  parón de 100 ms en la Consola, y el informe nombra a ORDENES, la parte y
+  la última tecla; BORRA; la pestaña; y sin «latenciaprueba», nada.
+- Lo que queda (L3 del estudio): un nivel «interactivo» para el escritorio y
+  el foco en el planificador de Pentium, para comparar con esta medida.
+
 ## 15. Las pruebas
 
 `castel/pruebas.sh` (las partes 8 a 14; `SOLO=32 ./pruebas.sh` hace solo esas y la

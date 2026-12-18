@@ -406,6 +406,22 @@ módulo Llamadas
         devolver t <> 0 y llamada(158, t, 1, 0) = 1
     fin
 
+    ; ---- (LATENCIA) ESCRITORIO LATENCIA (latencia.cas, por la 250, 11 y 12) ----
+    ; el informe del escritorio a «destino» (cabe octetos como mucho; con
+    ; «borrar», después de cero): su largo, o un error
+    público función latencia_escritorio(destino: puntero a byte, cabe: nat32, borrar: bool): nat32
+        variable b: nat32
+        b := cabe yb 0xFFFF
+        si borrar entonces b := b ob 0x80000000 fin
+        devolver llamada(250, 11, nat32(destino), b)
+    fin
+
+    ; (solo con «latenciaprueba» en la línea del cargador) el procesador, ms
+    ; milésimas, con las interrupciones tapadas: 1 si se ha hecho
+    público función parón_de_prueba(ms: nat32): nat32
+        devolver llamada(250, 12, ms, 0)
+    fin
+
     ; ---- las tareas y el reloj ----
     público función dormir(n: nat32)
         llamada(3, n, 0, 0)

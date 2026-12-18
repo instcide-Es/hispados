@@ -53,7 +53,7 @@
 ; =============================================================================
 módulo Escritorio
 
-    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos     ; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
+    importar Usbhid, Cpu, Tareas, Multiboot, Marcos, Monton, Grafico, Letra, Video, Raton, Ventanas, Emergente, Consola, Fat, Unidades, Fecha, Usuario, Ajustes, Textos32, Formato, Usbcal, Red, Energia, Mem32, Accesos, Dock, Iconos, Edid, Registro, Inicio, Sonido, Cuentas, Entrada, Preferencias, Iconpanel, Organiza, Apuntero, Cursores, Usbbt, Unica, Acel, Amandos, Tableta, Tecladop, Caras, Admtareas, Permisos, Latencia     ; (LATENCIA) ESCRITORIO LATENCIA; (AUDITORÍA 0.8.25, M1) Permisos: lanza() por el usuario; (ADMIN-TAREAS) Admtareas; (TABLETA) el modo tableta y el teclado en pantalla; (LETRAS-FUERA) Caras
 
     público constante ALTO_BARRA = 34
     constante INICIO_ANCHO = 100
@@ -5003,10 +5003,15 @@ módulo Escritorio
     función tarea_escritorio(n: nat32)
         variable f, h: nat32
         mientras cierto hacer
+            ; (LATENCIA) la vuelta, por partes (latencia.cas: ESCRITORIO LATENCIA)
+            Latencia.empieza()
             pulso()
+            Latencia.marca(L_PULSO)
             atiende_rescate()                   ; (RESCATE)
             atiende_componer()                  ; (COMPONER-FIRMA)
+            Latencia.marca(L_RESCATE)
             mira_puntero()                      ; (PUNTEROS)
+            Latencia.marca(L_PUNTERO)
             atiende_emergente()
             si hay_resultado entonces
                 hay_resultado := falso
@@ -5014,6 +5019,7 @@ módulo Escritorio
             fin
             atiende_menú()
             atiende_barra()
+            Latencia.marca(L_MENÚS)
             atiende_fondo()
             atiende_apagar()                    ; (MENÚ) y los cuadros nuevos
             atiende_sesión()
@@ -5028,6 +5034,7 @@ módulo Escritorio
             atiende_cuadro(v_reiniciar)
             atiende_prueba()
             atiende_globo()
+            Latencia.marca(L_CUADROS)
             atiende_tableta()                   ; (TABLETA) el modo tableta y lo que pide
             si tp_avisos <> tp_avisos_dichos entonces dice_táctil() fin     ; (TOUCHPAD-TÁCTIL)
             ; (VENTANA-ÚNICA) un programa ha querido lanzar otro con el tope de ventanas: el porqué
@@ -5035,6 +5042,7 @@ módulo Escritorio
             vigila_ayuda()
             ; (dock) el dock, lo que pide y lo que se suelta desde el explorador
             atiende_dock()
+            Latencia.marca(L_TABLETA)
             si pide <> PIDE_NADA entonces
                 si pide = PIDE_CONFIG entonces abre_config() fin
                 si pide = PIDE_LANZAR entonces
@@ -5043,12 +5051,14 @@ módulo Escritorio
                 pide := PIDE_NADA
             fin
             si suelta_pedida entonces atiende_suelta() fin
+            Latencia.marca(L_LANZAR)
             si alto_dock <> dock_visto y v_fondo <> 0 y arranque_hecho entonces mira_dock_iconos() fin     ; (ICONOS) el dock se ve o se oculta
             si tics - mirado_escritor >= 2 * HZ y arranque_hecho entonces mira_escritor() fin              ; (ICONOS) lo nuevo en ESCRITOR
             si tapiz_pedido <> 0 entonces atiende_tapiz() fin     ; (MIRADOR)
             si Preferencias.cambios <> prefs_vistas entonces atiende_preferencias() fin    ; (PANEL)
             vigila_pantalla()                   ; (PANEL) apagar la pantalla
             si Ventanas.cambios <> cambios_vistos o cambios_red <> red_vista o cambios_energía <> energía_vista o cambios_sonido <> sonido_visto o cambios_iconos <> iconos_vistos entonces pinta_barra() fin     ; (REPRODUCTOR) y los iconos de los programas
+            Latencia.marca(L_ICONOS)
             ; cada segundo: el reloj (si ha cambiado el minuto) y las tareas acabadas
             si tics div HZ <> segundo_visto entonces
                 segundo_visto := tics div HZ
@@ -5067,6 +5077,8 @@ módulo Escritorio
                 si arranque_hecho entonces vigila_forma() fin     ; (TABLETA) la forma de uso: ¿hay teclado?
                 si visible entonces dock_de_ahora := 1 sino dock_de_ahora := 0 fin
             fin
+            Latencia.marca(L_SEGUNDO)
+            Latencia.acaba()
             dormir(1)
         fin
     fin
@@ -5127,6 +5139,7 @@ módulo Escritorio
         tapiz_pedido := 0
         si no pon_modo(an, al, bits) entonces devolver 0 fin
         si palabra_del_cargador("pantalla=mide") <> nulo entonces mide_pantalla() fin     ; (CONSOLAS-RÁPIDAS) lo que cuesta escribirla (combina.cas)
+        Latencia.con_prueba := palabra_del_cargador("latenciaprueba") <> nulo     ; (LATENCIA) el parón de prueba (la 250, 12)
         si no prepara_ventanas() entonces
             escribir("escritorio: no hay memoria para la pantalla\n")
             devolver 0
