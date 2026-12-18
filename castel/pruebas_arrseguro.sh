@@ -33,6 +33,9 @@
 #      10 s, con RED.BIN aún sin estar listo) cuenta como arranque que no
 #      llegó; y un driver que acaba sin colgarse (RED.BIN listo) ya no se
 #      culpa aunque se apague enseguida.
+#   8. Sin tarjeta de red, ni Wi-Fi, ni Bluetooth (RED.BIN a la fuerza, sin
+#      tarjeta; ACPI.BIN y SONIDO.BIN de verdad): tras arrancar, la lista de
+#      pendientes, vacía.
 
 parte_arrseguro() {
 echo "== (ARRANQUE-SEGURO) Hispa-Pentium: el driver que tumba el arranque se desactiva solo =="
@@ -260,6 +263,21 @@ S=$K/n2.txt
 mira "7. (A-2) el siguiente lo cuenta como arranque que no llegó (RED.BIN, 1); y con RED.BIN listo, apagar enseguida ya no deja a nadie pendiente" \
   "^arranque seguro: RED.BIN, 1 seguidos sin terminar de cargarse$" "^arranque seguro: RED.BIN, listo$" "^adiós"
 if est | grep -qx "pendientes=" && est | grep -qx "cuenta=RED.BIN:1"; then ok "7. ARRANQUE.EST: sin pendientes (RED.BIN listo) y la cuenta de RED.BIN, aún 1 (no llegó a los 10 s)"; else ko "7. ARRANQUE.EST: $(est | tr '\n' '|')"; fi
+# ---- 8. sin tarjeta de red, ni Wi-Fi, ni Bluetooth: tras arrancar, nadie pendiente
+# (RED.BIN puesto a la fuerza con «conred», sin tarjeta: se apunta y se queda
+# esperando una; ACPI.BIN de verdad; SONIDO.BIN de verdad, sin tarjeta: acaba)
+cp $K/limpio.img $K/d.img
+if bash $AQUI/../acpi/pentium/hacer.sh $K/ACPI.BIN > $K/acpi.txt 2>&1 && bash $AQUI/nucleo32/sonido/hacer.sh $K/son > $K/son.txt 2>&1 \
+   && mcopy -o -i $K/d.img $K/ACPI.BIN ::ACPI.BIN && mcopy -o -i $K/d.img $K/son/SONIDO.BIN ::SONIDO.BIN; then
+  ESCRIBE=1 DISCO=$K/d.img ARRANQUE="escritorio conred" MEMORIA=64 MODULOS= \
+    $AQUI/nucleo32/probar.sh $K/SEMILLA.BIN ":hasta 90 1 arranque seguro: escritorio OK" ":pausa 1" > $K/o.sal 2>&1
+  tr -d '\r' < $K/o.sal > $K/o.txt
+  S=$K/o.txt
+  mira "8. sin tarjeta de red, ni Wi-Fi, ni Bluetooth: ACPI.BIN, RED.BIN (sin tarjeta, a la fuerza: se queda esperando una) y SONIDO.BIN (sin tarjeta: acaba) dicen que están listos" \
+    "^arranque seguro: ACPI.BIN, listo$" "^arranque seguro: RED.BIN, listo$" "^arranque seguro: SONIDO.BIN, listo$" "^arranque seguro: escritorio OK"
+  if ! grep -q "aún sin decir que estaban listos" $S && est | grep -qx "pendientes=" && est | grep -qx "fase=escritorio OK"; then ok "8. tras el arranque, la lista de pendientes, vacía (ninguno se queda pendiente para siempre: ni el que sigue vivo sin aparato)"
+  else ko "8. quedan pendientes: $(grep 'aún sin decir' $S) / $(est | tr '\n' '|')"; fi
+else ko "8. no se hacen ACPI.BIN o SONIDO.BIN: $(tail -n 1 $K/acpi.txt) $(tail -n 1 $K/son.txt)"; fi
 if ! cat $K/b.txt $K/e.txt $K/f.txt $K/g.txt $K/h.txt $K/i.txt $K/j.txt $K/k.txt $K/m3.txt $K/n1.txt $K/n2.txt $K/r0.txt $K/r1.txt | grep -q "excepción\|\*\*\*"; then ok "en esos arranques, ni una excepción ni una queja del núcleo"
 else ko "el núcleo se ha quejado: $(cat $K/*.txt | grep -m3 'excepción\|\*\*\*' | tr '\n' '|')"; fi
 }

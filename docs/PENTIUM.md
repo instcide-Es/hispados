@@ -16806,7 +16806,12 @@ del arranque al empezar a cargarse, y sale de ella cuando está **listo**: se
 ha apuntado como servicio (RED, WIFI, BT), ha dicho qué tarjeta tiene
 (SONIDO) o ha dado lo primero de la energía o de las SD (ACPI); o su tarea ha
 acabado sin colgarse. Lo que pase con todos listos ya no se le culpa a
-ninguno (A-1). Al llegar al escritorio (10 s en marcha; sin escritorio, 10 s
+ninguno (A-1). Sin su aparato, ninguno se queda pendiente para siempre (mirado
+el 18/12): RED.BIN, WIFI.BIN y BT.BIN se apuntan lo primero, antes de buscar
+la tarjeta (y se quedan esperando una: ya están listos); SONIDO.BIN dice
+«ninguna tarjeta» y acaba; ACPI.BIN se da por listo en su primera vuelta.
+Lo malo de eso: lo que hacen con el aparato después de apuntarse ya no se
+les culpa (salvo SONIDO.BIN, que dice la tarjeta al acabar de buscarla). Al llegar al escritorio (10 s en marcha; sin escritorio, 10 s
 después de lanzar el intérprete o la consola; o al apagar o reiniciar desde
 el escritorio), «escritorio OK». **Apagar con el botón (o con APAGAR en la
 consola) antes de llegar no cuenta como bueno** (A-2).
