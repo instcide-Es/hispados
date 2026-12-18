@@ -15808,3 +15808,73 @@ color, temporizador, resolución, girar, cuadrícula), la prueba del Wi-Fi
 Intel 7265, instalar junto a Windows en un equipo de verdad, Hispa-Servidor
 (el aguante de 2 semanas acaba el 20/12) y la doble firma poscuántica (falta
 la clave).
+
+## 86. La consola: lo de un programa espera la línea del núcleo por tiempo (18/12/2026, rama `h64-tty-cerrojo`)
+
+**Lo que pasaba.** En la batería del PC (un Xeon E5-2680 v4, con KVM), en la
+vuelta de 4 procesadores de `pruebas_grabar64.sh`, tres líneas de GRABAD «no
+salían»: estaban, pero mezcladas letra a letra con el resumen del arranque
+del núcleo, que otro procesador escribía a la vez («(solo «lo»,
+127.0.0.1GR)AB;AD:  TlaC uPni/daIP d:e «nQEM U DeVDl-RO Mn»...»). Es lo de
+las secciones 34 y de la 0.13.2 («Las líneas de la consola, ya sin
+mezclar»), otra vez: `tty_escribe` esperaba el cerrojo de la línea del
+núcleo (`C_linea`) **200.000 vueltas** y, si no, seguía sin él. Eso es
+tiempo solo en apariencia: lo que tardan depende de la «pause» de cada
+procesador. Medido (el mismo bucle, en Linux): 2,3 ms en ese Xeon y 8,0 ms
+en el i7-1355U del E14. Una línea larga del núcleo por el puerto serie con
+KVM (una salida al anfitrión por letra) tarda más que lo primero, y más aún
+con el anfitrión cargado; en el E14, con las mismas vueltas, no salía.
+
+**Lo de ahora** (`tty64.cas`, `tty_escribe`). Se espera por **tiempo**: hasta
+100 ms (`LÍNEA_ESPERA_NS`), con el reloj del núcleo (`ahora_ns`). Pero no
+con las interrupciones quitadas, que es lo que obligó a quitarlo en la
+0.13.1 (un procesador más de 2 s sin atender el aviso de vaciar la TLB, y
+otro paraba el sistema):
+
+- con el cerrojo de la consola (y las interrupciones quitadas) se intenta
+  tomar la línea una **tanda corta**: 2.000 vueltas (`LÍNEA_TANDA`: 23 µs
+  en el Xeon, 80 µs en el i7), cien veces menos que las 200.000 de antes;
+- si no se ha podido, se **suelta el cerrojo de la consola**, con lo que las
+  interrupciones quedan como al entrar (ahí se atienden los avisos de la
+  TLB), se mira el reloj y se **cede el procesador** (`cede`: si el que tiene
+  la línea es un hilo del núcleo que se ha quedado sin procesador a mitad de
+  un `escribir`, que acabe), y otra tanda;
+- pasados los 100 ms se sigue sin la línea, como antes, y se cuenta: al
+  apagar, si ha pasado alguna vez, «Consola: N veces lo de un programa ha
+  salido sin esperar más (100 ms) a una línea del núcleo (de M esperas)»;
+- si se entra con las interrupciones ya quitadas (no se pueden poner ahí, ni
+  ceder), lo de la 0.13.2 tal cual: 200.000 vueltas y ya.
+
+Por qué no vuelve lo de la 0.13.1: el tiempo que un procesador pasa aquí con
+las interrupciones quitadas no crece, mengua (una tanda de 2.000 vueltas en
+vez de 200.000, y luego lo que tarde `a_consola`, como siempre); los 100 ms
+se gastan con ellas puestas, y el aviso de la TLB (`derriba`, de Smp64) se
+repite cada 100 ms y solo para el sistema a los 10 s. El orden de los
+cerrojos no cambia (el de la consola y luego la línea), y el tiempo que un
+programa tiene la línea tampoco (un trozo de 512 octetos como mucho), así
+que un `escribir` del núcleo con las interrupciones quitadas no espera más
+que antes.
+
+**Medido** (los arranques de la vuelta de `pruebas_grabar64.sh`, con solo
+«GRABAR INFO» en RED.PRB; las 9 líneas que GRABAD escribe al arrancar,
+buscadas enteras en lo que sale por el puerto serie):
+
+| Dónde | Antes (dcf60a55) | Ahora |
+|---|---|---|
+| PC (Xeon E5-2680 v4), KVM, 4 procesadores, 20 arranques, con otra batería corriendo a la vez | GRABAD entero en **0 de 20**; 81 líneas mezcladas letra a letra | GRABAD entero en **20 de 20**; 0 |
+| E14 (i7-1355U), KVM, 4 procesadores, 20 arranques | 20 de 20; 0 | 20 de 20; 0 |
+| E14, sin KVM (TCG), 1 procesador, 10 arranques | 10 de 10; 0 | 10 de 10; 0 |
+| E14, sin KVM (TCG), 4 procesadores, 10 arranques | 10 de 10; 0 | 10 de 10; 0 |
+
+Los 120 arranques acaban con el código 85 y «todo en orden», y en ninguno
+sale el aviso «Consola: ... sin esperar más» (la espera de 100 ms no se ha
+agotado nunca).
+
+**Lo que queda** (no es de aquí): el cerrojo de la línea es de cada
+`escribir`, no de cada línea. Una línea del núcleo hecha con varios
+`escribir` puede salir partida por lo de otro hilo, entera cada parte
+(«...el plazo más largo, 0 msGrabadora: la orden» y, en la línea siguiente,
+«0x35 cambia el disco...»: 2 a 7 de cada 20 arranques, antes y ahora), y
+lo de un programa puede empezar a mitad de una línea del núcleo («  el
+azar: ChaCha20GRABAD: empieza: ...»). Las pruebas buscan las líneas de los
+programas sin anclarlas al principio por eso.

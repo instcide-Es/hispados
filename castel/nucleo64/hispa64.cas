@@ -1130,6 +1130,11 @@ módulo Hispa64
         variable r: ent64
         si cerrar entonces para_wddm() fin  ; [W3] el driver de gráficos del fabricante, parado como es debido
         pant_al_día()                       ; [etapa 8] lo que quede por dibujar
+        ; [h64-tty-cerrojo] si algo de un programa ha salido sin esperar más a
+        ; una línea del núcleo (puede haberse mezclado con ella), se dice
+        si línea_sin > 0 entonces
+            escribir("Consola: ", línea_sin, " veces lo de un programa ha salido sin esperar más (100 ms) a una línea del núcleo (de ", línea_esperas, " esperas)\n")
+        fin
         si cb_n = 0 entonces devolver fin
         n := cb_sucios
         r := vfs_sync()

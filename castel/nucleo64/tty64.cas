@@ -31,6 +31,13 @@ módulo Tty64
 
     importar Cifras64, Es64, Cerrojo, Monton64, Reloj64, Apic64, Hilos64, Pant64, Procesos, Sondeo64
 
+    ; [h64-tty-cerrojo] lo más que espera tty_escribe el cerrojo de la línea
+    ; del núcleo (100 ms: una línea larga por el puerto serie con KVM son
+    ; unos ms; con el anfitrión cargado, decenas), y cuántas vueltas seguidas
+    ; lo intenta con las interrupciones quitadas (2.000: 23 µs en un Xeon
+    ; E5-2680 v4 y 80 µs en un i7-1355U; las 200.000 de antes, 2,3 y 8 ms)
+    constante LÍNEA_ESPERA_NS = 100000000
+    constante LÍNEA_TANDA = 2000
     constante LARGO_LISTO = 4096                ; lo que ya se puede leer
     constante LARGO_LÍNEA = 1024                ; la línea que se edita
     constante N_HISTORIA = 16
@@ -69,6 +76,10 @@ módulo Tty64
     público variable primer_plano: nat64        ; el grupo de la consola (TIOCSPGRP); 0: todos
     público variable gen_intr: nat64            ; cuántas veces se ha pulsado Ctrl+C
     público variable octetos_entrados: nat64
+    ; [h64-tty-cerrojo] las veces que tty_escribe no ha tomado la línea del
+    ; núcleo a la primera tanda, y las que ha seguido sin ella (pasados los
+    ; 100 ms): las dos, con el cerrojo de la consola
+    público variable línea_esperas, línea_sin: nat64
     público variable líneas_dadas: nat64
     ; lo que se escribe: la secuencia de escape a medias y los colores
     variable s_esc: nat32
@@ -340,50 +351,91 @@ módulo Tty64
         fin
     fin
 
-    ; lo que escribe un programa (o el eco), con el cerrojo de la consola
-    ; [0.13.2] y con el cerrojo de la línea del núcleo (C_linea, el de cada
-    ; escribir: castel_linea_ini de ccastel.py), tomado después del de la
-    ; consola (el orden del núcleo: los avisos de Procesos toman el de la
-    ; consola y luego escriben): lo de un programa y una línea del núcleo de
-    ; otro procesador ya no salen mezclados letra a letra («Red: ethN0A:V
-    ; EIGPAvD6...» en la prueba de imprimir del navegador; sección 34). Con
-    ; las interrupciones quitadas, se espera poco (200.000 vueltas): si el que
-    ; lo tiene no lo suelta (un hilo del núcleo que se ha quedado sin su
-    ; procesador a mitad de un escribir), se sigue sin él, como antes; así
-    ; nadie espera segundos sin atender los avisos de la TLB (lo que pasó al
-    ; probarlo en la 0.13.1). El dueño, la pila de aquí (castel_linea_ini
-    ; deja entrar a lo anidado: un escribir desde a_consola).
-    público función tty_escribe(t: puntero a byte, n: nat32)
-        variable b, l: nat64
-        b := toma_atento(dirección(cerrojo_consola))
+    ; el cerrojo de la línea del núcleo (C_linea, el de cada escribir:
+    ; castel_linea_ini de ccastel.py), para «dueño» (una dirección de la pila
+    ; del que escribe: castel_linea_ini deja entrar a lo anidado, un escribir
+    ; desde a_consola): se intenta «vueltas» veces. Devuelve el dueño si lo
+    ; ha tomado, y 0 si no.
+    función toma_línea(dueño: nat64, vueltas: nat64): nat64
+        variable r: nat64
         ensamblador
             mov rdx, C_linea
-            mov rcx, rsp
-            mov r8d, 200000
+            mov rcx, {dueño}
+            mov r8, {vueltas}
         .otra:
             xor eax, eax
             db 0xF0, 0x48, 0x0F, 0xB1, 0x0A     ; lock cmpxchg [rdx], rcx
             je .tengo
             db 0xF3, 0x90                        ; pause
-            dec r8d
+            dec r8
             jnz .otra
             xor ecx, ecx
         .tengo:
-            mov {l}, rcx
+            mov {r}, rcx
+        fin
+        devolver r
+    fin
+
+    función suelta_línea(dueño: nat64)
+        ensamblador
+            mov rdx, C_linea
+            mov rax, {dueño}
+            mov rcx, [rdx]
+            cmp rcx, rax
+            jne .no_es
+            xor ecx, ecx
+            mov [rdx], rcx
+        .no_es:
+        fin
+    fin
+
+    ; lo que escribe un programa (o el eco), con el cerrojo de la consola
+    ; [0.13.2] y con el cerrojo de la línea del núcleo (C_linea), tomado
+    ; después del de la consola (el orden del núcleo: los avisos de Procesos
+    ; toman el de la consola y luego escriben): lo de un programa y una línea
+    ; del núcleo de otro procesador ya no salen mezclados letra a letra
+    ; («Red: ethN0A:V EIGPAvD6...» en la prueba de imprimir del navegador;
+    ; sección 34).
+    ; [h64-tty-cerrojo] El de la línea se espera por TIEMPO (LÍNEA_ESPERA_NS,
+    ; con el reloj del núcleo), no por vueltas: las 200.000 de la 0.13.2 eran
+    ; 2,3 ms en un Xeon E5-2680 v4 (8 ms en un i7-1355U), y una línea larga del
+    ; núcleo por el puerto serie con KVM (una salida al anfitrión por letra)
+    ; tarda más: GRABAD y el resumen del arranque salían mezclados letra a
+    ; letra («(solo «lo», 127.0.0.1GR)AB;AD:  TlaC uPni/daIP d:e...»). Pero
+    ; NO se espera ese tiempo con las interrupciones quitadas (lo que hizo
+    ; quitarlo en la 0.13.1: un procesador más de 2 s sin atender el aviso de
+    ; la TLB, y otro paraba el sistema): se intenta en tandas cortas
+    ; (LÍNEA_TANDA vueltas, con el cerrojo de la consola), y entre tanda y
+    ; tanda se suelta el de la consola, las interrupciones vuelven a estar
+    ; como al entrar (los avisos de la TLB se atienden ahí) y se cede el
+    ; procesador (si el que tiene la línea es un hilo del núcleo que se ha
+    ; quedado sin él a mitad de un escribir, que acabe). Pasado el tiempo, se
+    ; sigue sin él, como antes. Y si se entra con las interrupciones ya
+    ; quitadas (no se pueden poner aquí, ni ceder), lo de la 0.13.2: 200.000
+    ; vueltas y ya.
+    público función tty_escribe(t: puntero a byte, n: nat32)
+        variable b, l, dueño, límite: nat64
+        dueño := nat64(dirección(l))
+        límite := 0
+        mientras cierto hacer
+            b := toma_atento(dirección(cerrojo_consola))
+            si b yb 0x200 = 0 entonces
+                l := toma_línea(dueño, 200000)
+                romper
+            fin
+            l := toma_línea(dueño, LÍNEA_TANDA)
+            si l <> 0 entonces romper fin
+            si límite <> 0 y ahora_ns() >= límite entonces
+                línea_sin := línea_sin + 1
+                romper
+            fin
+            si límite = 0 entonces línea_esperas := línea_esperas + 1 fin
+            suelta(dirección(cerrojo_consola), b)
+            si límite = 0 entonces límite := ahora_ns() + LÍNEA_ESPERA_NS fin
+            cede()
         fin
         a_consola(t, n)
-        si l <> 0 entonces
-            ensamblador
-                mov rdx, C_linea
-                mov rax, {l}
-                mov rcx, [rdx]
-                cmp rcx, rax
-                jne .no_es
-                xor ecx, ecx
-                mov [rdx], rcx
-            .no_es:
-            fin
-        fin
+        si l <> 0 entonces suelta_línea(dueño) fin
         suelta(dirección(cerrojo_consola), b)
     fin
 
