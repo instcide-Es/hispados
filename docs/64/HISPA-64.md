@@ -15815,7 +15815,7 @@ la clave).
 
 Idea de LiberNT 660491d4 (sin código: solo la idea de su mensaje; LiberNT es
 GPL-3). Lo mismo que Hispa-Pentium (`nucleo32/arrseguro.cas`, PENTIUM.md
-sección 14 septenquadragies), escrito aparte en `nucleo64/arranque64.cas`.
+sección 14 quinquagies), escrito aparte en `nucleo64/arranque64.cas`.
 
 **Qué hace.** Antes de lanzar cada servicio que hace de driver (**WDDMD,
 NVIDIAD, WIFID, BTD, CAMARAD y GRABAD**: el gancho está en `Procesos.lanza`,
