@@ -272,11 +272,24 @@ Para las pruebas, «catalogo64.py clave PRIVADA» hace un par de prueba
 CLAVE_PRUEBA_PQ= hace un ACTUALIZAR con sus públicas (pruebas.sh, etapa 12;
 pruebas_servidor.sh, la parte «firma»).
 
-La clave ML-DSA-65 DE VERDAD (de la familia) AÚN NO EXISTE: la crea Carlos.
-Hasta entonces clave_mldsa65.h está vacía, el ACTUALIZAR de verdad no acepta
-ningún catálogo, e imagen.sh no hace la imagen del usuario (con
-CLAVE_PQ_PENDIENTE=1, sí, solo para probar: lo hacen aguante.sh y
-nvidia/hazmemoria.sh). Cómo se crearía:
+La clave ML-DSA-65 DE VERDAD (de la familia) EXISTE desde el 19/12/2026
+(Carlos dijo que sí a firmar en la Raspberry Pi pequeña, «charlie-box-copias»):
+huella 963e2a79cac57c6b. Se hizo EN ESA PI con FIRMAPQ (estas mismas fuentes,
+compiladas allí; el azar, el de su núcleo) y vive solo allí, en
+/var/lib/hispa-firma/llaves/hispa64-catalogo.mldsa65 (usuario de sistema
+hispafirma, 600), junto a la Ed25519 de la familia: la Pi firma los catálogos
+que le pide el VPS (tools/firma-pi/LEEME.TXT, de la rama firma-pi). Su copia
+de seguridad va CIFRADA (gpg, con una frase que solo tiene Carlos en papel)
+en la Pi y en el disco COPIAS-DIARIO de la Pi grande (LLAVES/HISPA). Se
+comprobó con OpenSSL 3.5 de la Pi: la pública que sale de la semilla es la
+misma y las firmas de FIRMAPQ (con el contexto hispa64-catalogo-v1) valen en
+OpenSSL y al revés. clave_mldsa65.h lleva ya su pública: el ACTUALIZAR de
+verdad la exige, e imagen.sh ya hace la imagen del usuario.
+(No es la receta de abajo, de un equipo sin red: es la de la Pi, que no tiene
+nada abierto a internet y solo se conecta HACIA FUERA al VPS. Las dos llaves
+están juntas en la Pi; separadas solo en el papel/la copia cifrada.)
+
+Cómo se haría otra (si hubiera que cambiarla), en un equipo sin red:
 
   1. En un equipo SIN RED (el Mac Nº3 con Mint, sin Wi-Fi ni cable, o un
      Linux arrancado de una memoria USB), con gcc, una copia del
@@ -338,8 +351,10 @@ La transición (sin romper a los que ya tienen Hispa-64 instalado):
     con él y ACTUALIZAR (firmacat.c) comprueba con él; una firma de la
     misma clave sin ese contexto no vale (lo prueba pruebas_servidor.sh,
     parte «firma»). No se cambia sin cambiar de clave.
-  - PENDIENTE DE CARLOS: crear la clave ML-DSA-65 de la familia (con la
-    receta de arriba).
+  - HECHO (19/12/2026): la clave ML-DSA-65 de la familia (huella
+    963e2a79cac57c6b), en la Pi de las firmas; su pública, en
+    clave_mldsa65.h. Siguiente: (2) publicar la 0.17 con un catálogo
+    firmado ya con las dos (en la Pi: pide_firma.py h64).
 
 
 9. La fecha de caducidad del catálogo («caduca=») y la serie inicial
