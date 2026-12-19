@@ -189,4 +189,61 @@ El paso a paso con las rutas y órdenes exactas está en la hoja de topología
                                 paquete de más/cambiado/quitado, .HPQ roto, >64 MB,
                                 catálogo distinto; en el VPS, con la clave y una COPIA
                                 de la carpeta publicada; ESCUDO_ULTIMO de prueba)
+    pruebas/telegram_puras.py  (aprobar por Telegram: botones, lista blanca, un solo
+                                uso, caducidad, huella que no cuadra, 2.º factor;
+                                simula la API de Telegram, no manda nada ni usa red)
     pruebas/rechazos.py        (8 pedidos falsos contra una Pi de verdad)
+
+
+7. Aprobar por Telegram, con un botón (FASE 2, aún SIN encender)
+----------------------------------------------------------------
+
+En vez de aprobar en la consola de la Pi (`sudo hispa-firma aprueba ID --si`),
+Carlos puede aprobar desde Telegram. La consola SIGUE existiendo de respaldo.
+
+Cómo va (pi/telegram_firma.py, servicio hispa-firma-telegram.service):
+  - cuando la ronda deja un pedido esperando permiso (pentium/versiones/h64),
+    el servicio manda a Carlos un mensaje con la gama/versión, el resumen YA
+    LIMPIO (limpio(), F-1) y dos botones: «✅ Sí, firmar» y «✖ No»;
+  - el botón «Sí» lleva en callback_data «f:ID:huella8» (el ID del pedido y los
+    8 primeros de su huella): aprueba ESE pedido y ESE contenido, no un «sí» en
+    blanco; «No» lleva «n:ID»;
+  - la Pi lee las pulsaciones ella misma por getUpdates (long polling, hacia
+    fuera; NO abre ningún puerto). Al pulsar «Sí», deja la aprobación en
+    aprobados/ (igual que la consola) y la ronda firma; el botón se quita.
+  - el BOTÓN es solo el «adelante»: la ronda SIGUE comprobando el contenido
+    (serie que no baja, catálogo publicado con firma buena, solo las líneas que
+    toca, reloj y topes). Si el pedido no pasa, NO se firma aunque pulse «Sí».
+
+Seguridad:
+  - lista blanca: solo el chat_id de Carlos (en la conf); de cualquier otro, se
+    ignora y se apunta en estado/telegram.log;
+  - de un solo uso y caduca: reusa F-3 (marca «usados/ID» y el tope de 48 h); una
+    pulsación repetida o de un ID viejo no vuelve a firmar; y cada callback_query
+    se atiende una sola vez (estado/telegram-callbacks);
+  - si el pedido cambió desde el aviso (la huella del botón ya no cuadra), no firma;
+  - segundo factor OPCIONAL (conf «segundo_factor=si»): además del botón, un código
+    de 6 cifras que el Panel enseña (estado/panel-codigo.txt) y Carlos reescribe en
+    el chat. DE FÁBRICA, APAGADO (no=): hoy no hay Panel donde ver el código, así que
+    exigirlo bloquearía las firmas; se enciende cuando el Panel de Hispa-Servidor lo
+    muestre;
+  - en los mensajes no va ningún secreto (ni token, ni rutas, ni el contenido a
+    firmar): solo la gama/versión y el resumen limpio;
+  - el token del bot vive SOLO en la Pi (/etc/hispa-firma-telegram.token, 600 de
+    root), nunca en el repositorio; el servicio corre como root solo para dejar la
+    aprobación (no toca las llaves: eso lo hace la ronda, como hispafirma).
+  - es un BOT PROPIO de las firmas, distinto del de los avisos (@ClicGest_bot):
+    si no, getUpdates chocaría con espera_telegram.sh, que ya lee ese bot.
+
+Lo que le queda a Carlos para encenderlo (parte de la fase 2):
+  1. Crear un bot nuevo en BotFather (p. ej. «Hispa Firmas»), guardar su token en
+     la Pi: /etc/hispa-firma-telegram.token (chmod 600, root). NO en el repo.
+  2. Escribirle algo al bot una vez (para que exista el chat) y poner su chat_id
+     (el de Carlos) en /etc/hispa-firma-telegram.conf (de la hoja de topología se
+     saca cuál es; es el mismo chat de los avisos).
+  3. Decidir el segundo factor (de fábrica, no).
+  4. Encenderlo: «systemctl enable --now hispa-firma-telegram.service» en la Pi.
+     Comprobar: telegram_firma.py prueba-conf (sin enseñar el token) y
+     avisa-pendientes con un pedido de prueba.
+  Para volver atrás: «systemctl disable --now hispa-firma-telegram.service»; la
+  consola `hispa-firma aprueba` sigue aprobando igual.
