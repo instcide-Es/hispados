@@ -482,7 +482,10 @@ def main():
 #  4) se publica escribiendo junto al destino y cambiando de nombre (os.replace
 #     cambia el nombre, no sigue un enlace que haya en su sitio).
 # ----------------------------------------------------------------------------
-ULTIMO = '/root/hispados-tareas/escudo-ultimo'
+# ESCUDO_ULTIMO se puede cambiar por variable de entorno SOLO para las pruebas
+# (tools/firma-pi/pruebas/escudo_publica.py); el cron no la pone (ruta de siempre).
+ULTIMO = os.environ.get('ESCUDO_ULTIMO', '/root/hispados-tareas/escudo-ultimo')
+MAX_PUB = 64 << 20      # (E-3) ningún archivo de la carpeta publicada pasa de esto
 
 def _copia_sin_enlaces(dfd, nombre, destino):
     f = os.open(nombre, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
@@ -490,21 +493,30 @@ def _copia_sin_enlaces(dfd, nombre, destino):
         st = os.fstat(f)
         if not (stat.S_ISREG(st.st_mode) and st.st_nlink == 1):
             raise OSError('%s: no es un archivo normal o tiene más de un nombre' % nombre)
+        if st.st_size > MAX_PUB:       # (E-3) tope de tamaño al copiar
+            raise OSError('%s: demasiado grande (%d octetos)' % (nombre, st.st_size))
+        leido = 0
         with open(destino, 'wb') as g:
             while True:
                 b = os.read(f, 1 << 16)
                 if not b:
                     break
+                leido += len(b)
+                if leido > MAX_PUB:    # (E-3) por si crece mientras se copia
+                    raise OSError('%s: demasiado grande mientras se copiaba' % nombre)
                 g.write(b)
     finally:
         os.close(f)
 
-def _publica_archivo(origen, carpeta, nombre):
-    tmp = os.path.join(carpeta, '.%s.%d.nuevo' % (nombre, os.getpid()))
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+def _publica_archivo(dfd, origen, nombre):
+    # (E-1) se escribe y se renombra POR dir_fd (el mismo descriptor de la carpeta
+    # publicada abierto una vez): si entre medias cambian la carpeta por un enlace,
+    # no se escribe fuera de la que se comprobó.
+    tmp = '.%s.%d.nuevo' % (nombre, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=dfd)
     with open(origen, 'rb') as f, os.fdopen(fd, 'wb') as g:
         shutil.copyfileobj(f, g)
-    os.replace(tmp, os.path.join(carpeta, nombre))
+    os.replace(tmp, nombre, src_dir_fd=dfd, dst_dir_fd=dfd)
 
 def publica_seguro(o):
     import tempfile
@@ -539,15 +551,22 @@ def publica_seguro(o):
             ajenos = sorted(n for n in os.listdir(trabajo) if n.upper().endswith('.HPQ') and n.upper() not in propios)
             malos = []
             for n in ajenos:
-                lin = subprocess.run([sys.executable, '-I', HPQ, 'linea', os.path.join(trabajo, n)],
-                                     check=True, capture_output=True).stdout.split(b'\r\n')[0].rstrip(b'\n')
+                # (E-2) si «hpq linea» falla (un .HPQ roto, o uno en minúsculas que
+                # no cuadra), no reventar con una traza: no se firma y se sale con 3
+                p = subprocess.run([sys.executable, '-I', HPQ, 'linea', os.path.join(trabajo, n)],
+                                   capture_output=True)
+                if p.returncode != 0:
+                    falla = 'no se entiende el paquete %s (hpq linea: %s)' % (
+                        n, (p.stderr or p.stdout).decode('utf-8', 'replace').strip()[:150])
+                    break
+                lin = p.stdout.split(b'\r\n')[0].rstrip(b'\n')
                 if lin not in antes:
                     malos.append(n)
             ajenos_m = {n.upper() for n in ajenos}
             quitados = [x.split(b' ')[2].decode('ascii', 'replace') for x in antes
                         if x.split(b' ')[2].decode('ascii', 'replace').upper() not in propios
                         and x.split(b' ')[2].decode('ascii', 'replace').upper() not in ajenos_m]
-            if malos or quitados:
+            if not falla and (malos or quitados):
                 falla = ('hay paquetes que no son de Escudo y no están tal cual en el catálogo firmado (%s)%s'
                          % (', '.join(malos) or 'ninguno', '; faltan: ' + ', '.join(quitados) if quitados else ''))
         if falla:
@@ -557,11 +576,16 @@ def publica_seguro(o):
         for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
             shutil.copyfile(os.path.join(o.sal, paq + '.HPQ'), os.path.join(trabajo, paq + '.HPQ'))
         subprocess.run([sys.executable, '-I', HPQ, 'catalogo', trabajo, '--clave', o.clave], check=True)
-        # 4) publicar desde la carpeta de trabajo (primero los paquetes, al final el catálogo)
-        for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
-            _publica_archivo(os.path.join(trabajo, paq + '.HPQ'), o.publica, paq + '.HPQ')
-        _publica_archivo(os.path.join(trabajo, 'CATALOGO.TXT'), o.publica, 'CATALOGO.TXT')
-        _publica_archivo(os.path.join(trabajo, 'CATALOGO.FIR'), o.publica, 'CATALOGO.FIR')
+        # 4) publicar POR dir_fd (E-1): abrir la carpeta publicada una vez, sin
+        # seguir enlaces, y escribir/renombrar dentro de ESE descriptor
+        pdfd = os.open(o.publica, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            for paq in ('ESCBASE', 'ESCMES', 'ESCDIA'):
+                _publica_archivo(pdfd, os.path.join(trabajo, paq + '.HPQ'), paq + '.HPQ')
+            _publica_archivo(pdfd, os.path.join(trabajo, 'CATALOGO.TXT'), 'CATALOGO.TXT')
+            _publica_archivo(pdfd, os.path.join(trabajo, 'CATALOGO.FIR'), 'CATALOGO.FIR')
+        finally:
+            os.close(pdfd)
         for n in ('CATALOGO.TXT', 'CATALOGO.FIR'):
             shutil.copyfile(os.path.join(trabajo, n), os.path.join(ULTIMO, n))
         print('escudo_firmas: publicados en %s, con el catálogo firmado otra vez' % o.publica)
