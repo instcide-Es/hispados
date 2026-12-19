@@ -17327,6 +17327,17 @@ Lo que no salió igual o mejor, mirado:
   con la máquina tranquila, igual: 30,8 y 30,2 (ENGRANA), 5,5 y 5,5 (la
   sala).
 
+**Lo que pide root** (19/12/2026, en el E14 con `sudo -n` y `PRUEBAS_SUDO=1`,
+base y rama a la vez; todo lo de root dentro de la copia de cada parte, que
+se borra al acabar): 06 194/0 y 194/0; 07 125/0 y 125/0; 8 (con la memoria
+USB con GRUB) 299/0 y 298/1, repetida sola 299/0 (la consola con su
+cerrojo: con seis partes a la vez solo 2 turnos de los 3 que pide; sola, 3);
+pantalla 98/0 y 98/0; dispositivos (con `informe-mover.sh`) 115/0 y 115/0;
+ssh 79/0 y 79/0. Los túneles de WireGuard y Tailscale se saltan en las dos:
+en el E14 no están `wg` (wireguard-tools) ni Headscale. Después, ni loops,
+ni montajes, ni espacios de red, ni interfaces wg, ni archivos de root
+nuevos.
+
 La memoria de prueba («SOLO DE PRUEBAS», 256 MB, BIOS y UEFI): en QEMU con 2
 y 3 GB por la BIOS, el escritorio y «memoria: 2048 MB» / «3072 MB» con la
 alta de 0x40000000 en adelante; por UEFI de 64 y de 32 bits (q35), 2047 MB
