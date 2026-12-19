@@ -1,0 +1,11 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+[Unit]
+Description=Hispa: mirar cada 2 minutos si el VPS ha dejado algo que firmar
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target
