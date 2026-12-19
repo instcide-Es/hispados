@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 : "${LLAVE_PI:?falta LLAVE_PI=\"ssh-ed25519 ... hispafirma@...\"}"
-IP_PI=${IP_PI:-100.102.200.49}
+: "${IP_PI:?falta IP_PI=la dirección de la Pi en la red privada (hoja de topología)}"
 getent passwd hispafirma >/dev/null || useradd --system --home-dir / --no-create-home --shell /usr/sbin/nologin --user-group hispafirma
 install -d -o root -g root -m 755 /srv/hispa-firma /etc/hispa-firma
 install -d -o root -g hispafirma -m 750 /srv/hispa-firma/pedidos

@@ -14,6 +14,12 @@ ExecStart=/usr/bin/python3 -I /usr/local/lib/hispa-firma/hispa_firma.py ronda
 TimeoutStartSec=30min
 Nice=5
 UMask=0077
+# (F-5) topes: ningún archivo que baje por sftp puede pasar de 64 MB (LimitFSIZE,
+# en octetos) y el proceso no pasa de 512 MB de memoria, pase lo que pase con el VPS.
+LimitFSIZE=67108864
+MemoryMax=512M
+MemoryHigh=384M
+TasksMax=64
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

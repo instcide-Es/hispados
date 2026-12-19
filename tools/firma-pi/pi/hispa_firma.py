@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 # =============================================================================
 #  tools/firma-pi/pi/hispa_firma.py - el firmador de las actualizaciones de la
-#  familia Hispa-DOS, en la Raspberry Pi pequeña (charlie-box-copias).
+#  familia Hispa-DOS, en la Raspberry Pi pequeña (la Pi de las firmas).
 #
 #  Las llaves privadas viven SOLO aquí (/var/lib/hispa-firma/llaves, del
 #  usuario de sistema «hispafirma», 700/600). El VPS que publica no las tiene:
@@ -50,19 +50,23 @@ import sys
 import tempfile
 import time
 
-VERSION = '1.0'
-CONF = '/etc/hispa-firma.conf'
-BASE = '/var/lib/hispa-firma'
+VERSION = '1.1'
+# BASE, CONF y FIRMAPQ se pueden cambiar por variable de entorno SOLO para las
+# pruebas (tools/firma-pi/pruebas): así se corren sin la Pi ni las llaves de verdad.
+BASE = os.environ.get('HISPA_FIRMA_BASE', '/var/lib/hispa-firma')
+CONF = os.environ.get('HISPA_FIRMA_CONF', '/etc/hispa-firma.conf')
 LLAVE_ED = os.path.join(BASE, 'llaves', 'familia-ed25519.key')
 LLAVE_PQ = os.path.join(BASE, 'llaves', 'hispa64-catalogo.mldsa65')
-FIRMAPQ = '/usr/local/lib/hispa-firma/FIRMAPQ'
+FIRMAPQ = os.environ.get('FIRMAPQ', '/usr/local/lib/hispa-firma/FIRMAPQ')
 TRABAJO = os.path.join(BASE, 'trabajo')
 ESTADO = os.path.join(BASE, 'estado')
 APROBADOS = os.path.join(BASE, 'aprobados')
 PENDIENTES = os.path.join(ESTADO, 'pendientes')
 HECHOS = os.path.join(ESTADO, 'hechos')
 FIRMADOS = os.path.join(ESTADO, 'firmados')
+USADOS = os.path.join(ESTADO, 'usados')        # (F-3) permisos ya gastados
 REGISTRO = os.path.join(ESTADO, 'registro.log')
+ID_MAX_HORAS = 48                              # (F-3) un pedido con fecha de más de esto, fuera
 
 AUTOMATICOS = {'pentium-escudo', 'versiones-refirma', 'h64-refirma'}
 CON_PERMISO = {'pentium', 'versiones', 'h64'}
@@ -83,6 +87,9 @@ ARCHIVOS = {   # los archivos que puede traer cada tipo de pedido (y si son obli
     'h64': {'ANTES.TXT': 0, 'ANTES.FIR': 0, 'CATALOGO.TXT': 1},
 }
 
+# (F-7) las únicas claves de la cabecera de un .HPQ (como tools/hpq.py)
+HPQ_CLAVES = {b'nombre', b'version', b'descripcion', b'tipo', b'necesita', b'choca', b'archivo'}
+
 # Escudo: lo único que puede llevar cada paquete de firmas (tools/escudo_firmas.py)
 ESC_DEST = '\\HISPA\\ESCUDO\\FIRMAS\\'
 ESC = {
@@ -96,9 +103,53 @@ class Rechazo(Exception):
     pass
 
 
+# (F-1) para que nadie pinte el terminal de Carlos con lo que mete en un pedido
+# (secuencias de escape, saltos de línea invertidos, octetos 0x80-0x9F...): al
+# enseñar algo en «estado»/«aprueba» se deja SOLO lo imprimible (ASCII visible,
+# tabulador y fin de línea, y las letras del español); lo demás, «?».
+ESPANOL = set('áéíóúüñÁÉÍÓÚÜÑ¿¡€ºª·')
+CONTROL = re.compile(r'[\x00-\x08\x0b-\x1f\x7f-\x9f  ‪-‮⁦-⁩]')
+
+
+def limpio(texto):
+    if isinstance(texto, bytes):
+        texto = texto.decode('utf-8', 'replace')
+    return ''.join(c if (c in '\t\n' or 0x20 <= ord(c) < 0x7f or c in ESPANOL) else '?' for c in texto)
+
+
+def tiene_control(datos):
+    """True si lleva caracteres de control o de reordenar texto (bidi)"""
+    if isinstance(datos, bytes):
+        try:
+            datos = datos.decode('utf-8')
+        except UnicodeDecodeError:
+            return True
+    return bool(CONTROL.search(datos))
+
+
+def reloj_ok():
+    """(F-6) que el reloj de la Pi esté puesto en hora (systemd-timesyncd/ntp)"""
+    try:
+        r = subprocess.run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'],
+                           capture_output=True, text=True, timeout=10)
+        return r.stdout.strip() == 'yes'
+    except (OSError, subprocess.SubprocessError):
+        return True     # (sin timedatectl no sabemos: no bloqueamos por eso)
+
+
+def reloj_contra(serie_antes):
+    """(F-6) si lo publicado dice una serie/firmado MUY por delante del reloj de
+    la Pi (más de un día), el reloj va atrasado: no firmamos a ciegas"""
+    if serie_antes and ahora() < serie_antes - 86400:
+        raise Rechazo('el reloj de la Pi (%d) va más de un día por detrás de la serie publicada (%d): '
+                      'no se firma hasta que esté en hora' % (ahora(), serie_antes))
+
+
 # ------------------------------------------------------------------ utilidades
 def lee_conf():
-    c = {'servidor': '100.106.178.51', 'puerto': '22', 'usuario': 'hispafirma',
+    # la dirección del VPS NO va aquí (repositorio público): la pone el
+    # /etc/hispa-firma.conf instalado en la Pi (ver tools/firma-pi/pi/hispa-firma.conf).
+    c = {'servidor': '', 'puerto': '22', 'usuario': 'hispafirma',
          'llave_ssh': os.path.join(BASE, 'ssh', 'id_ed25519'),
          'known_hosts': os.path.join(BASE, 'ssh', 'known_hosts'),
          'publica_ed': '', 'huella_pq': ''}
@@ -108,11 +159,26 @@ def lee_conf():
             if l and not l.startswith('#') and '=' in l:
                 k, v = l.split('=', 1)
                 c[k.strip()] = v.strip()
+    if not c['servidor']:
+        raise SystemExit('falta «servidor=» en %s (la dirección del VPS)' % CONF)
     return c
 
 
 def ahora():
     return int(time.time())
+
+
+def id_fecha(ident):
+    try:
+        return int(time.mktime(time.strptime(ident[:15], '%Y%m%d-%H%M%S')))
+    except ValueError:
+        return None
+
+
+def id_viejo(ident):
+    """(F-3) la fecha del ID (del VPS) tiene más de ID_MAX_HORAS, o no se entiende"""
+    f = id_fecha(ident)
+    return f is None or ahora() - f > ID_MAX_HORAS * 3600 or f > ahora() + 86400
 
 
 def hora(t=None):
@@ -121,7 +187,7 @@ def hora(t=None):
 
 def registra(texto):
     with open(REGISTRO, 'a', encoding='utf-8') as f:
-        f.write('%s %s\n' % (hora(), texto))
+        f.write('%s %s\n' % (hora(), limpio(texto)))      # (F-1) el registro se enseña
 
 
 def sha(d):
@@ -307,6 +373,7 @@ def antes_pentium(p, pub, minimo):
     if s < minimo:
         raise Rechazo('el catálogo publicado (ANTES, serie %d) es más viejo que uno ya visto (serie %d): '
                       '¿reenvío de un catálogo viejo?' % (s, minimo))
+    reloj_contra(s)
     return filas, s
 
 
@@ -331,7 +398,11 @@ def lee_hpq(datos, que):
     for l in datos[:fin].split(b'\r\n')[1:]:
         if re.search(rb'[\x00-\x1f\x7f]', l):
             raise Rechazo('%s: cabecera con caracteres de control' % que)
+        if b'=' not in l:
+            raise Rechazo('%s: línea de cabecera sin «=»: %r' % (que, l[:40]))
         k, _, v = l.partition(b'=')
+        if k not in HPQ_CLAVES:     # (F-7) lista cerrada: nada de claves desconocidas
+            raise Rechazo('%s: clave de cabecera que no vale: %r' % (que, k[:40]))
         if k == b'archivo':
             m = re.fullmatch(rb'(\\[A-Z0-9_\\.-]{1,78}) ([0-9]{1,10}) ([0-9a-f]{64})', v)
             if not m:
@@ -424,23 +495,21 @@ def firma_pentium_escudo(p, k, pub, cab):
 
 
 def resumen_pentium(p, pub):
+    # (F-4) enseña TODAS las líneas que cambian, enteras (sin cortar); (F-1) limpias
     filas, s_antes = antes_pentium(p, pub, lee_num('visto-pentium'))
     nuevo = catalogo_pentium(p['CATALOGO.TXT'], 'CATALOGO.TXT', False)
-    a = {x.split(b' ')[2]: x for x in filas if x.startswith(b'paquete=')}
-    n = {x.split(b' ')[2]: x for x in nuevo if x.startswith(b'paquete=')}
-    r = ['Catálogo de Hispa-Pentium nuevo (publicado: serie %d, %d paquetes; nuevo: %d paquetes)' % (s_antes, len(a), len(n))]
-    for f in sorted(set(a) | set(n)):
-        if f not in a:
-            r.append('  NUEVO   %s' % n[f][8:].split(b' ')[0:5])
-        elif f not in n:
-            r.append('  QUITADO %s' % f.decode())
-        elif a[f] != n[f]:
-            x, y = a[f].split(b' '), n[f].split(b' ')
-            r.append('  CAMBIA  %s %s -> %s (%s octetos, sha %s...)' % (f.decode(), x[1].decode(), y[1].decode(), y[3].decode(), y[4][:16].decode()))
-    otras_a = [x for x in filas[1:] if not x.startswith((b'paquete=', b'serie='))]
-    otras_n = [x for x in nuevo[1:] if not x.startswith((b'paquete=', b'serie='))]
-    if otras_a != otras_n:
-        r.append('  (cambian también líneas tipo=/sistema=/grupo=: %d -> %d)' % (len(otras_a), len(otras_n)))
+    a = set(x for x in filas[1:] if not x.startswith(b'serie='))
+    n = set(x for x in nuevo[1:] if not x.startswith(b'serie='))
+    np = sum(x.startswith(b'paquete=') for x in a), sum(x.startswith(b'paquete=') for x in n)
+    r = ['Catálogo de Hispa-Pentium nuevo (publicado: serie %d, %d paquetes; nuevo: %d paquetes)' % (s_antes, np[0], np[1])]
+    quitadas = sorted(a - n)
+    puestas = sorted(n - a)
+    if not quitadas and not puestas:
+        r.append('  (ninguna línea cambia, solo la serie)')
+    for x in quitadas:
+        r.append('  QUITA  ' + limpio(x))
+    for x in puestas:
+        r.append('  PONE   ' + limpio(x))
     return '\n'.join(r)
 
 
@@ -453,7 +522,9 @@ def firma_pentium(p, k, pub, cab):
     txt = pon_serie_pentium(nuevo, s)
     fir = b'ed25519 ' + k.sign(txt).hex().encode() + b'\r\n'
     assert comprueba_ed(pub, fir_ed(fir, 'nuevo'), txt)
-    pon_num('visto-pentium', s_antes)
+    # (F-2) lo que acabamos de firmar ES lo que va a quedar publicado (serie s):
+    # a partir de ahora el ANTES tiene que ser >= s (nada de reenviar el viejo)
+    pon_num('visto-pentium', s)
     pon_num('serie-pentium', s)
     return {'estado': 'firmado', 'serie': str(s), 'motivo': 'catálogo de Hispa-Pentium (con permiso)'}, \
         {'CATALOGO.TXT': txt, 'CATALOGO.FIR': fir}
@@ -515,6 +586,7 @@ def antes_versiones(p, pub):
     visto = lee_num('visto-versiones')
     if firmado < visto:
         raise Rechazo('el versiones.txt publicado (firmado=%d) es más viejo que uno ya visto (%d)' % (firmado, visto))
+    reloj_contra(firmado)
     return cuerpo, firmado
 
 
@@ -529,17 +601,21 @@ def firma_versiones_refirma(p, k, pub, cab):
 
 
 def resumen_versiones(p, pub):
+    # (F-4) CUALQUIER línea que cambie (menos firmado=/firma=), entera; (F-1) limpia
     cuerpo, firmado = antes_versiones(p, pub)
     nuevo, _ = versiones_partes(p['NUEVO.TXT'], 'NUEVO.TXT')
-    a = [l.strip() for l in cuerpo.splitlines() if clave_v(l) not in ('firmado',)]
-    n = [l.strip() for l in nuevo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
+    a = [l.rstrip(b'\r\n') for l in cuerpo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
+    n = [l.rstrip(b'\r\n') for l in nuevo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
     r = ['versiones.txt nuevo (publicado: firmado=%d)' % firmado]
-    for l in n:
-        if l not in a and (clave_v(l) in ('paquete', 'sha256', 'edicion', 'nota') or l.startswith(b'[')):
-            r.append('  + ' + l.decode('latin-1')[:150])
+    sa, sn = set(a), set(n)
+    if sa == sn:
+        r.append('  (ninguna línea cambia, solo firmado=)')
     for l in a:
-        if l not in n and (clave_v(l) in ('paquete', 'sha256') or l.startswith(b'[')):
-            r.append('  - ' + l.decode('latin-1')[:150])
+        if l not in sn:
+            r.append('  - ' + limpio(l))
+    for l in n:
+        if l not in sa:
+            r.append('  + ' + limpio(l))
     return '\n'.join(r)
 
 
@@ -548,7 +624,8 @@ def firma_versiones_nuevo(p, k, pub, cab):
     nuevo, _ = versiones_partes(p['NUEVO.TXT'], 'NUEVO.TXT')
     cuando = max(ahora(), firmado + 1, lee_num('firmado-versiones') + 1)
     todo = versiones_firma(nuevo, k, pub, cuando)
-    pon_num('visto-versiones', firmado)
+    # (F-2) a partir de aquí el ANTES tiene que llevar firmado= >= el nuevo
+    pon_num('visto-versiones', cuando)
     pon_num('firmado-versiones', cuando)
     return {'estado': 'firmado', 'serie': str(cuando), 'motivo': 'versiones.txt nuevo (con permiso)'}, {'VERSIONES.TXT': todo}
 
@@ -648,6 +725,7 @@ def antes_h64(p, pub):
     s = int(filas[1][6:])
     if s < lee_num('visto-h64'):
         raise Rechazo('el catálogo de Hispa-64 publicado (serie %d) es más viejo que uno ya visto (%d)' % (s, lee_num('visto-h64')))
+    reloj_contra(s)
     return filas, s
 
 
@@ -662,6 +740,12 @@ def firma_h64_refirma(p, k, pub, cab):
     filas, s = antes_h64(p, pub)
     if filas is None:
         raise Rechazo('falta el catálogo publicado')
+    # (F-2) no volver a firmar un catálogo MÁS VIEJO que el último publicado: si
+    # ya hay una serie mayor (p. ej. la 0.18), re-firmar la 0.17 sería un downgrade
+    ultima = lee_num('serie-h64')
+    if s < ultima:
+        raise Rechazo('refirma de un catálogo de Hispa-64 (serie %d) más viejo que el último publicado (serie %d): '
+                      'volver a firmar el nuevo, no el viejo' % (s, ultima))
     txt, fecha = pon_caduca(filas, dias_de(cab))
     fir = firma_h64_texto(txt, k, pub)
     pon_num('visto-h64', s)
@@ -670,16 +754,16 @@ def firma_h64_refirma(p, k, pub, cab):
 
 
 def resumen_h64(p, pub):
+    # (F-4) todas las líneas que cambian (menos caduca=), enteras; (F-1) limpias
     filas, s = antes_h64(p, pub)
     nuevo = catalogo_h64(p['CATALOGO.TXT'], 'CATALOGO.TXT')
-    r = ['Catálogo de Hispa-64 nuevo (publicado: serie %s; nuevo: %s)' % (s if filas else '(ninguno)', nuevo[1])]
-    a = set(filas or [])
-    for x in nuevo[2:]:
-        if x not in a and not x.startswith('caduca='):
-            r.append('  + ' + x[:150])
-    for x in sorted(a):
-        if x not in nuevo and not x.startswith(('caduca=', 'serie=', 'HISPA64')):
-            r.append('  - ' + x[:150])
+    r = ['Catálogo de Hispa-64 nuevo (publicado: serie %s; nuevo: %s)' % (s if filas else '(ninguno)', limpio(nuevo[1]))]
+    a = set(x for x in (filas or []) if not x.startswith(('caduca=', 'HISPA64')))
+    n = set(x for x in nuevo if not x.startswith(('caduca=', 'HISPA64')))
+    for x in sorted(a - n):
+        r.append('  - ' + limpio(x))
+    for x in sorted(n - a):
+        r.append('  + ' + limpio(x))
     return '\n'.join(r)
 
 
@@ -687,13 +771,13 @@ def firma_h64(p, k, pub, cab):
     filas, s_antes = antes_h64(p, pub)
     nuevo = catalogo_h64(p['CATALOGO.TXT'], 'CATALOGO.TXT')
     s = int(nuevo[1][6:])
-    minimo = s_antes if filas is not None else lee_num('serie-h64')
+    minimo = max(s_antes, lee_num('serie-h64'))
     if s <= minimo:
         raise Rechazo('la serie del catálogo nuevo (%d) no es mayor que la publicada (%d)' % (s, minimo))
     txt, fecha = pon_caduca(nuevo, dias_de(cab))
     fir = firma_h64_texto(txt, k, pub)
-    if filas is not None:
-        pon_num('visto-h64', s_antes)
+    # (F-2) lo nuevo es lo que queda publicado: el ANTES futuro tiene que ser >= s
+    pon_num('visto-h64', s)
     pon_num('serie-h64', s)
     return {'estado': 'firmado', 'serie': str(s), 'motivo': 'catálogo de Hispa-64 (con permiso), caduca=%s' % fecha}, \
         {'CATALOGO.TXT': txt, 'CATALOGO.FIR': fir}
@@ -723,7 +807,10 @@ def lee_cabecera(datos):
             if k in ('tipo', 'hecho', 'nota', 'serie', 'dias'):
                 cab[k] = v[:300]
     if cab.get('tipo') not in FIRMA:
-        raise Rechazo('tipo de pedido desconocido: %r' % cab.get('tipo'))
+        raise Rechazo('tipo de pedido desconocido: %r' % limpio(str(cab.get('tipo')))[:40])
+    # (F-1) la nota se enseña en el terminal de Carlos: nada de control ni de bidi
+    if tiene_control(cab.get('nota', '')):
+        raise Rechazo('la nota del pedido lleva caracteres de control')
     return cab
 
 
@@ -764,9 +851,14 @@ def baja_pedido(vps, ident):
         vps.sftp(['get pedidos/%s/%s %s' % (ident, n, n) for n in nombres], cwd=d)
     p = {}
     for n in nombres:
-        p[n] = open(os.path.join(d, n), 'rb').read()
-        if len(p[n]) != l[n][1]:
-            raise Rechazo('%s ha cambiado mientras se bajaba' % n)
+        # (F-5) el tamaño en el disco, ANTES de leerlo a memoria: ni más del tope
+        # ni distinto de lo que decía la lista (por si creció durante el get)
+        r = os.path.join(d, n)
+        tope = MAX_HPQ if n.endswith('.HPQ') else MAX_TEXTO
+        tam = os.path.getsize(r)
+        if tam > tope or tam != l[n][1]:
+            raise Rechazo('%s ha cambiado de tamaño mientras se bajaba (%d octetos)' % (n, tam))
+        p[n] = open(r, 'rb').read()
     shutil.rmtree(d, ignore_errors=True)
     return cab, p
 
@@ -817,7 +909,7 @@ def procesa(ident, cab, p, k, pub):
 def ronda():
     c = lee_conf()
     os.umask(0o077)
-    for x in (PENDIENTES, HECHOS, FIRMADOS):
+    for x in (PENDIENTES, HECHOS, FIRMADOS, USADOS):
         os.makedirs(x, mode=0o700, exist_ok=True)
     cerrojo = open(os.path.join(ESTADO, '.cerrojo'), 'w')
     try:
@@ -830,6 +922,10 @@ def ronda():
         raise SystemExit('la llave Ed25519 no es la de la familia (%s...)' % pub.hex()[:16])
     vps = VPS(c)
     errores, ultimos = [], []
+    if not reloj_ok():      # (F-6) sin reloj en hora no se firma nada esta ronda
+        errores.append('el reloj de la Pi no está sincronizado (NTP): no se firma nada')
+        escribe_estado(vps, pub, errores, ultimos)
+        return 1
     pedidos = sorted(n for n, (t, _) in vps.lista('pedidos').items() if t == 'd' and ID_RE.match(n))
     respondidos = {n for n in vps.lista('respuestas') if ID_RE.match(n)}
     for ident in pedidos:
@@ -842,18 +938,39 @@ def ronda():
                 p = {n: open(os.path.join(pend, n), 'rb').read() for n in os.listdir(pend)
                      if n in ARCHIVOS[cab['tipo']]}
                 ap = os.path.join(APROBADOS, ident)
-                if os.path.exists(ap) and open(ap).read().split()[0] == huella_pedido(p, cab):
-                    info, archivos = procesa(ident, cab, p, k, pub)
-                    info['aprobado'] = open(ap).read().strip()[65:][:200]
-                    responde(vps, ident, info, archivos)
-                    shutil.rmtree(pend)
-                    ultimos.append('%s %s %s' % (ident, cab['tipo'], info['estado']))
-                elif os.path.exists(os.path.join(pend, 'RECHAZADO')) or \
-                        ahora() - os.path.getmtime(os.path.join(pend, 'PEDIDO.TXT')) > ESPERA_MAX:
-                    motivo = 'rechazado en la Pi' if os.path.exists(os.path.join(pend, 'RECHAZADO')) else 'nadie lo ha aprobado en 24 horas'
+                motivo = None
+                if os.path.exists(os.path.join(USADOS, ident)):
+                    motivo = 'este permiso ya se gastó una vez (no se firma dos veces lo mismo)'
+                elif os.path.exists(os.path.join(pend, 'RECHAZADO')):
+                    motivo = 'rechazado en la Pi'
+                elif id_viejo(ident):
+                    motivo = 'el pedido tiene fecha de más de %d horas' % ID_MAX_HORAS
+                elif ahora() - os.path.getmtime(os.path.join(pend, 'PEDIDO.TXT')) > ESPERA_MAX:
+                    motivo = 'nadie lo ha aprobado en 24 horas'
+                if motivo:
                     registra('%s %s rechazado - %s' % (ident, cab['tipo'], motivo))
                     responde(vps, ident, {'estado': 'rechazado', 'tipo': cab['tipo'], 'motivo': motivo}, {})
+                    try:
+                        os.unlink(ap)
+                    except OSError:
+                        pass
                     shutil.rmtree(pend)
+                elif os.path.exists(ap) and open(ap).read().split()[0] == huella_pedido(p, cab):
+                    info, archivos = procesa(ident, cab, p, k, pub)
+                    info['aprobado'] = limpio(open(ap).read().strip()[65:][:200])
+                    responde(vps, ident, info, archivos)
+                    # (F-3) permiso de un solo uso: lo marcamos gastado y lo borramos
+                    open(os.path.join(USADOS, ident), 'w').close()
+                    try:
+                        os.unlink(ap)
+                    except OSError:
+                        pass
+                    shutil.rmtree(pend)
+                    ultimos.append('%s %s %s' % (ident, cab['tipo'], info['estado']))
+                continue
+            if id_viejo(ident):     # (F-3) un pedido nuevo con fecha vieja: fuera
+                registra('%s rechazado - pedido con fecha de más de %d horas' % (ident, ID_MAX_HORAS))
+                responde(vps, ident, {'estado': 'rechazado', 'motivo': 'el pedido tiene fecha de más de %d horas' % ID_MAX_HORAS}, {})
                 continue
             try:
                 r = baja_pedido(vps, ident)
@@ -876,7 +993,7 @@ def ronda():
                 os.makedirs(pend, mode=0o700)
                 for n, d in p.items():
                     escribe(os.path.join(pend, n), d)
-                escribe(os.path.join(pend, 'RESUMEN.TXT'), (res + '\nhuella del pedido: %s\nnota: %s\n'
+                escribe(os.path.join(pend, 'RESUMEN.TXT'), limpio(res + '\nhuella del pedido: %s\nnota: %s\n'
                                                             % (huella_pedido(p, cab), cab.get('nota', ''))).encode('utf-8'))
                 escribe(os.path.join(pend, 'PEDIDO.TXT'), lee_cab_bytes(cab))
                 registra('%s %s espera permiso' % (ident, cab['tipo']))
@@ -895,6 +1012,22 @@ def ronda():
     for n in os.listdir(PENDIENTES):
         if n not in pedidos:
             shutil.rmtree(os.path.join(PENDIENTES, n), ignore_errors=True)
+    # (F-3) permisos gastados: se guardan más que ID_MAX_HORAS (por si el pedido
+    # sigue en el VPS) y luego se tiran; los aprobados sueltos de pedidos que ya
+    # no están, también
+    for n in os.listdir(USADOS):
+        f = id_fecha(n)
+        if n not in pedidos and (f is None or ahora() - f > 7 * 86400):
+            os.unlink(os.path.join(USADOS, n))
+    # aprobados/ lo escribe root (aprueba) y es 750: hispafirma puede que no
+    # pueda borrar ahí. Lo intenta, pero sin reventar si no puede (la reutilización
+    # ya la corta el marcador de «usados»); la poda de verdad la hace «aprueba».
+    for n in os.listdir(APROBADOS):
+        if n not in pedidos and id_viejo(n):
+            try:
+                os.unlink(os.path.join(APROBADOS, n))
+            except OSError:
+                pass
     escribe_estado(vps, pub, errores, ultimos)
     return 1 if errores else 0
 
@@ -912,8 +1045,8 @@ def escribe_estado(vps, pub, errores, ultimos):
             l.append('espera=%s %s %d' % (n, cab['tipo'], int(os.path.getmtime(os.path.join(PENDIENTES, n, 'PEDIDO.TXT')))))
         except (OSError, Rechazo):
             pass
-    l += ['hecho=' + x for x in ultimos]
-    l += ['error=' + x.replace('\n', ' ')[:300] for x in errores]
+    l += ['hecho=' + limpio(x) for x in ultimos]
+    l += ['error=' + limpio(x.replace('\n', ' ')[:300]) for x in errores]
     escribe(os.path.join(ESTADO, 'ESTADO.TXT'), ('\n'.join(l) + '\n').encode())
     vps.sftp(['put %s estado/.ESTADO.TXT' % os.path.join(ESTADO, 'ESTADO.TXT'),
               'rename estado/.ESTADO.TXT estado/ESTADO.TXT'])
@@ -925,10 +1058,21 @@ def aprueba(ident, si):
         raise SystemExit('aprobar es solo de root (sudo hispa-firma aprueba ID)')
     if not ID_RE.match(ident):
         raise SystemExit('ID mal escrito')
+    # (F-3) poda (como root) de permisos y marcas viejas, que la ronda no puede borrar
+    for n in list(os.listdir(APROBADOS)):
+        if id_viejo(n):
+            try:
+                os.unlink(os.path.join(APROBADOS, n))
+            except OSError:
+                pass
+    if id_viejo(ident):     # (F-3)
+        raise SystemExit('el pedido %s tiene fecha de más de %d horas: pídelo otra vez' % (ident, ID_MAX_HORAS))
+    if os.path.exists(os.path.join(USADOS, ident)):
+        raise SystemExit('el permiso de %s ya se gastó: pídelo otra vez' % ident)
     pend = os.path.join(PENDIENTES, ident)
     if not os.path.isdir(pend):
         raise SystemExit('no hay ningún pedido %s esperando (hispa-firma estado)' % ident)
-    print(open(os.path.join(pend, 'RESUMEN.TXT'), encoding='utf-8').read())
+    print(limpio(open(os.path.join(pend, 'RESUMEN.TXT'), encoding='utf-8').read()))      # (F-1)
     cab = lee_cabecera(open(os.path.join(pend, 'PEDIDO.TXT'), 'rb').read())
     p = {n: open(os.path.join(pend, n), 'rb').read() for n in os.listdir(pend) if n in ARCHIVOS[cab['tipo']]}
     if not si:
@@ -958,15 +1102,16 @@ def rechaza(ident):
     return 0
 
 
-def estado():
-    print(open(os.path.join(ESTADO, 'ESTADO.TXT')).read() if os.path.exists(os.path.join(ESTADO, 'ESTADO.TXT')) else '(sin estado aún)')
+def estado():       # (F-1) todo lo que se enseña, limpio
+    print(limpio(open(os.path.join(ESTADO, 'ESTADO.TXT')).read()) if os.path.exists(os.path.join(ESTADO, 'ESTADO.TXT')) else '(sin estado aún)')
     if os.path.isdir(PENDIENTES):
         for n in sorted(os.listdir(PENDIENTES)):
-            print('--- esperando permiso: %s' % n)
-            print(open(os.path.join(PENDIENTES, n, 'RESUMEN.TXT'), encoding='utf-8').read())
+            if ID_RE.match(n):
+                print('--- esperando permiso: %s' % n)
+                print(limpio(open(os.path.join(PENDIENTES, n, 'RESUMEN.TXT'), encoding='utf-8').read()))
     if os.path.exists(REGISTRO):
         print('--- últimas líneas del registro')
-        print(''.join(open(REGISTRO, encoding='utf-8').readlines()[-15:]))
+        print(limpio(''.join(open(REGISTRO, encoding='utf-8').readlines()[-15:])))
     return 0
 
 

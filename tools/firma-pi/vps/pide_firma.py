@@ -4,7 +4,7 @@
 # =============================================================================
 #  tools/firma-pi/vps/pide_firma.py - el lado del VPS de la firma en la Pi.
 #  El VPS NO tiene las llaves privadas: deja un pedido en
-#  /srv/hispa-firma/pedidos/<ID>/, la Pi (charlie-box-copias) lo recoge por sftp,
+#  /srv/hispa-firma/pedidos/<ID>/, la Pi (la Pi de las firmas) lo recoge por sftp,
 #  lo comprueba, lo firma y deja la respuesta en /srv/hispa-firma/respuestas/<ID>/.
 #  Este programa espera la respuesta y COMPRUEBA la firma con las públicas de
 #  la familia y que lo firmado es lo pedido antes de dejarlo en --sal.
@@ -46,6 +46,10 @@ PUB_PQ = os.path.join(AQUI, 'hispa64-catalogo.mldsa65.pub')                   # 
 FIRMAPQ = os.path.join(AQUI, 'FIRMAPQ')
 AVISA = '/root/.claude/herramientas/avisa.sh'
 VIGIA = os.path.join(AQUI, 'vigia.estado')
+# (F-2) lo que la Pi firma se guarda aquí ANTES de publicar: si la publicación
+# falla a mitad (o hay que repetirla), la firma buena no se pierde y se puede
+# copiar a mano sin volver a pedirla a la Pi (que ya subió la serie).
+RECIBIDO = '/root/hispados-tareas/firma-pi/ultima-firma'
 ESCUDO_ULTIMO = '/root/hispados-tareas/escudo-ultimo'
 ETIQUETA_V = b'HISPADOS-VERSIONES 1\n'
 ESC = ('ESCBASE.HPQ', 'ESCMES.HPQ', 'ESCDIA.HPQ')
@@ -194,7 +198,24 @@ def pide(tipo, archivos, extra=None, espera=900):
     return ident, info, sale
 
 
-def termina(info, sale, comprueba, sal, nombres):
+def guarda_recibido(tipo, sale):
+    """(F-2) copia durable de lo firmado, antes de publicar/dejar en --sal"""
+    d = os.path.join(RECIBIDO, '%s-%s' % (time.strftime('%Y%m%d-%H%M%S'), tipo))
+    try:
+        os.makedirs(d, mode=0o700, exist_ok=True)
+        for n, datos in sale.items():
+            with open(os.path.join(d, n), 'wb') as f:
+                f.write(datos)
+        # deja solo las 30 últimas
+        viejas = sorted(x for x in os.listdir(RECIBIDO) if os.path.isdir(os.path.join(RECIBIDO, x)))
+        for x in viejas[:-30]:
+            shutil.rmtree(os.path.join(RECIBIDO, x), ignore_errors=True)
+    except OSError:
+        return None
+    return d
+
+
+def termina(info, sale, comprueba, sal, nombres, tipo='firma'):
     if info is None:
         sys.exit(5)
     e = info.get('estado')
@@ -208,11 +229,16 @@ def termina(info, sale, comprueba, sal, nombres):
     error = comprueba(sale)
     if error:
         falla('LO QUE HA DEVUELTO LA PI NO VALE: %s (no se deja nada)' % error)
-    os.makedirs(sal, exist_ok=True)
-    for n in nombres:
-        with open(os.path.join(sal, n), 'wb') as f:
-            f.write(sale[n])
-    print('pide_firma: comprobado (firma buena de la familia y lo pedido); en %s: %s' % (sal, ', '.join(nombres)))
+    guardado = guarda_recibido(tipo, {n: sale[n] for n in nombres})
+    try:
+        os.makedirs(sal, exist_ok=True)
+        for n in nombres:
+            escribe_publico(sal, n, sale[n])
+    except OSError as x:
+        falla('la firma es BUENA pero no se ha podido dejar en %s (%s); está guardada en %s: cópiala de ahí'
+              % (sal, x, guardado or '(no se pudo guardar)'))
+    print('pide_firma: comprobado (firma buena de la familia y lo pedido); en %s: %s%s'
+          % (sal, ', '.join(nombres), ' (copia en %s)' % guardado if guardado else ''))
     return 0
 
 
@@ -275,7 +301,7 @@ def orden_pentium_escudo(a):
     p = {'ANTES.TXT': antes['CATALOGO.TXT'], 'ANTES.FIR': antes['CATALOGO.FIR']}
     p.update(mandados)
     _, info, sale = pide('pentium-escudo', p, espera=int(o.get('espera', 900)))
-    return termina(info, sale, comprueba_escudo(antes['CATALOGO.TXT'], mandados), o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'])
+    return termina(info, sale, comprueba_escudo(antes['CATALOGO.TXT'], mandados), o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'], tipo='pentium-escudo')
 
 
 def orden_escudo_publica(a):
@@ -337,14 +363,21 @@ def orden_escudo_publica(a):
         error = comprueba_escudo(antes_txt, mandados)(sale)
         if error:
             falla('LO QUE HA DEVUELTO LA PI NO VALE: %s (no se publica nada)' % error)
+        # (F-2) copia durable de lo firmado ANTES de tocar lo publicado
+        guardado = guarda_recibido('pentium-escudo', dict(sale, **mandados))
         # 5) publicar: primero los paquetes, al final el catálogo
         destino = o.get('prueba') or pub
-        if o.get('prueba'):
-            os.makedirs(destino, exist_ok=True)
-        for n, d in mandados.items():
-            escribe_publico(destino, n, d)
-        escribe_publico(destino, 'CATALOGO.TXT', sale['CATALOGO.TXT'])
-        escribe_publico(destino, 'CATALOGO.FIR', sale['CATALOGO.FIR'])
+        try:
+            if o.get('prueba'):
+                os.makedirs(destino, exist_ok=True)
+            for n, d in mandados.items():
+                escribe_publico(destino, n, d)
+            escribe_publico(destino, 'CATALOGO.TXT', sale['CATALOGO.TXT'])
+            escribe_publico(destino, 'CATALOGO.FIR', sale['CATALOGO.FIR'])
+        except OSError as x:
+            falla('la firma es BUENA pero falló al publicar en %s (%s); está en %s: cópiala a mano '
+                  '(los ESC*.HPQ, luego CATALOGO.TXT y CATALOGO.FIR) y actualiza %s'
+                  % (destino, x, guardado, ESCUDO_ULTIMO))
         if not o.get('prueba'):
             os.makedirs(ESCUDO_ULTIMO, mode=0o700, exist_ok=True)
             for n in ('CATALOGO.TXT', 'CATALOGO.FIR'):
@@ -371,7 +404,7 @@ def orden_pentium(a):
         return None
     _, info, sale = pide('pentium', {'CATALOGO.TXT': nuevo, 'ANTES.TXT': antes['CATALOGO.TXT'], 'ANTES.FIR': antes['CATALOGO.FIR']},
                          extra, int(o.get('espera', 7200)))
-    return termina(info, sale, c, o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'])
+    return termina(info, sale, c, o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'], tipo='pentium')
 
 
 # --------------------------------------------------------------- versiones.txt
@@ -403,7 +436,7 @@ def orden_versiones_refirma(a):
     o = args(a, 'publicada', 'sal', 'espera')
     antes = lee_seguro(o['publicada'], 8192)
     _, info, sale = pide('versiones-refirma', {'ANTES.TXT': antes}, espera=int(o.get('espera', 900)))
-    return termina(info, sale, comprueba_versiones(antes), o['sal'], ['VERSIONES.TXT'])
+    return termina(info, sale, comprueba_versiones(antes), o['sal'], ['VERSIONES.TXT'], tipo='versiones-refirma')
 
 
 def orden_versiones(a):
@@ -412,7 +445,7 @@ def orden_versiones(a):
     antes = lee_seguro(o['publicada'], 8192)
     _, info, sale = pide('versiones', {'NUEVO.TXT': nuevo, 'ANTES.TXT': antes}, {'nota': o['nota']} if 'nota' in o else None,
                          int(o.get('espera', 7200)))
-    return termina(info, sale, comprueba_versiones(nuevo), o['sal'], ['VERSIONES.TXT'])
+    return termina(info, sale, comprueba_versiones(nuevo), o['sal'], ['VERSIONES.TXT'], tipo='versiones')
 
 
 # --------------------------------------------------------------------- Hispa-64
@@ -438,7 +471,7 @@ def orden_h64_refirma(a):
     antes = {n: lee_seguro(os.path.join(o['publicada'], n), 1 << 20) for n in ('CATALOGO.TXT', 'CATALOGO.FIR')}
     _, info, sale = pide('h64-refirma', {'ANTES.TXT': antes['CATALOGO.TXT'], 'ANTES.FIR': antes['CATALOGO.FIR']},
                          {'dias': o['dias']} if 'dias' in o else None, int(o.get('espera', 900)))
-    return termina(info, sale, comprueba_h64_resp(antes['CATALOGO.TXT']), o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'])
+    return termina(info, sale, comprueba_h64_resp(antes['CATALOGO.TXT']), o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'], tipo='h64-refirma')
 
 
 def orden_h64(a):
@@ -449,7 +482,7 @@ def orden_h64(a):
         p['ANTES.TXT'] = lee_seguro(os.path.join(o['publicada'], 'CATALOGO.TXT'), 1 << 20)
         p['ANTES.FIR'] = lee_seguro(os.path.join(o['publicada'], 'CATALOGO.FIR'), 1 << 20)
     _, info, sale = pide('h64', p, {k: o[k] for k in ('dias', 'nota') if k in o}, int(o.get('espera', 7200)))
-    return termina(info, sale, comprueba_h64_resp(nuevo), o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'])
+    return termina(info, sale, comprueba_h64_resp(nuevo), o['sal'], ['CATALOGO.TXT', 'CATALOGO.FIR'], tipo='h64')
 
 
 # ---------------------------------------------------------- estado y vigía
@@ -502,7 +535,7 @@ def orden_vigia(a):
     if e is None or ahora - int(e.get('hora', 0)) > 40 * 60:
         nuevo['calla'] = 1
         if not v.get('calla'):
-            avisa('Firma de Hispa: la Pi pequeña (charlie-box-copias) no da señales desde %s. '
+            avisa('Firma de Hispa: la Pi de las firmas no da señales desde %s. '
                   'Mientras calle, lo que se pida firmar en la Pi no sale.' % (time.strftime('%d/%m %H:%M', time.localtime(int(e.get('hora', 0)))) if e else 'nunca'))
     elif v.get('calla'):
         avisa('Firma de Hispa: la Pi pequeña vuelve a dar señales.')

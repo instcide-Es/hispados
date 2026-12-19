@@ -1,14 +1,20 @@
-La firma de las actualizaciones de Hispa, en la Raspberry Pi pequeña
-=====================================================================
+La firma de las actualizaciones de Hispa, fuera del servidor que publica
+=========================================================================
 
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
 Propuesta M4 de la revisión de seguridad del 21/11/2026: el servidor que
 publica (el VPS) NO debe tener las llaves privadas con las que se firman las
-actualizaciones. Carlos dijo que sí el 19/12/2026: las llaves viven en la
-Raspberry Pi 5 pequeña de casa («charlie-box-copias», Tailscale
-100.102.200.49), que no tiene nada abierto a internet y se conecta ella HACIA
-FUERA al VPS a recoger lo que hay que firmar.
+actualizaciones. Carlos dijo que sí el 19/12/2026: las llaves viven en una
+Raspberry Pi de casa («la Pi de las firmas»), que no tiene nada abierto a
+internet y se conecta ELLA hacia fuera al VPS, por una red privada, a recoger
+lo que hay que firmar.
+
+Los nombres de máquina, direcciones, rutas de los secretos y el resto de la
+topología concreta NO van en este archivo (el repositorio es público): están
+en un archivo aparte, fuera del repositorio, «la hoja de topología»
+(firma-pi-topologia.txt), en el VPS y en la Pi (lo dice la memoria del
+proyecto). Aquí va solo el diseño.
 
 
 1. Las llaves
@@ -25,41 +31,40 @@ FUERA al VPS a recoger lo que hay que firmar.
                              el 19/12/2026 en la Pi (castel/nucleo64/firma/LEEME.TXT §8).
 
 No hay más llaves de firma: Hispa-8086 no firma; la de Secure Boot de
-Hispa-64 (hazclave.sh: db.key + gnupg) no se ha creado aún; las de
-/www/hispados-ssl y /root/.acme.sh son de HTTPS (se quedan en el VPS, que es
-quien sirve la web).
+Hispa-64 (hazclave.sh: db.key + gnupg) no se ha creado aún; las de HTTPS se
+quedan en el VPS, que es quien sirve la web.
 
-En la Pi: /var/lib/hispa-firma/llaves/ (usuario de sistema hispafirma, 700;
-cada llave 600). Copia CIFRADA (gpg simétrico AES-256, S2K SHA-512 de
-65.011.712 vueltas) en la Pi (/root/COPIA-LLAVES-HISPA/) y en el disco
-COPIAS-DIARIO de la Pi grande (LLAVES/HISPA/). La frase (7 palabras) la tiene
-Carlos en papel; hasta la fase 2, también en la Pi (/root/FRASE-LLAVES-HISPA.txt,
-root 600). La copia se rehace con pi/copia_llaves.sh (root).
+En la Pi, las llaves están en una carpeta de un usuario de sistema propio
+(«hispafirma», carpeta 700, cada llave 600). Hay una copia CIFRADA (gpg
+simétrico AES-256, S2K SHA-512 de 65.011.712 vueltas) en dos sitios (la hoja
+de topología dice cuáles); la frase (7 palabras) la tiene Carlos en papel.
+La copia se rehace con pi/copia_llaves.sh (root). Las rutas exactas, en la
+hoja de topología.
 
 
 2. El circuito
 --------------
 
-   VPS (publica)                               Pi pequeña (firma)
-   -------------                               ------------------
+   VPS (publica)                               La Pi (firma)
+   -------------                               -------------
    pide_firma.py deja un pedido   <-- sftp --  temporizador cada 2 min
-   /srv/hispa-firma/pedidos/<ID>/              (hispa-firma.timer, usuario hispafirma)
+   pedidos/<ID>/                               (hispa-firma.timer, usuario hispafirma)
                                                baja el pedido, lo COMPRUEBA,
                                                firma (o lo deja esperando permiso)
-   /srv/hispa-firma/respuestas/<ID>/ <-- sftp  y deja la respuesta
+   respuestas/<ID>/               <-- sftp --  y deja la respuesta
    pide_firma.py comprueba la firma con
    las públicas y que lo firmado es lo
    pedido; lo deja en --sal (o publica)
-   /srv/hispa-firma/estado/ESTADO.TXT <-- sftp cada ronda: hora, pedidos esperando, errores
+   estado/ESTADO.TXT              <-- sftp --  cada ronda: hora, pedidos esperando, errores
    cron vigía (cada 15 min): avisa por Telegram si la Pi calla > 40 min,
    si algo espera permiso > 30 min, si la Pi da un error o un pedido no se recoge.
 
-En el VPS, el usuario hispafirma solo puede sftp, encerrado en /srv/hispa-firma
-(/etc/ssh/hispa-firma.conf, incluido al final de sshd_config; llave en
-/etc/hispa-firma/authorized_keys con from="100.102.200.49",restrict): lee
-pedidos/ (no puede escribir ahí), escribe respuestas/ y estado/; sin enlaces.
-La Pi entra por Tailscale (100.106.178.51) y comprueba la llave del VPS
-(known_hosts fijo). En la Pi no se abre ningún puerto.
+En el VPS, el usuario hispafirma solo puede sftp, encerrado (ChrootDirectory)
+en su carpeta (/etc/ssh/hispa-firma.conf, incluido al final de sshd_config;
+su llave con from="<IP de la Pi>",restrict): lee pedidos/ (no escribe ahí),
+escribe respuestas/ y estado/; sin enlaces (internal-sftp -P symlink,hardlink).
+La Pi entra por la red privada y comprueba la llave del VPS (known_hosts fijo).
+En la Pi no se abre ningún puerto.
 
 Tipos de pedido:
   AUTOMÁTICOS (la Pi los firma sola, con reglas estrictas)
@@ -71,19 +76,24 @@ Tipos de pedido:
                        esas y la serie. El resto del catálogo no lo puede tocar.
     versiones-refirma  el versiones.txt publicado (firma buena) con firmado= nuevo.
     h64-refirma        el catálogo de Hispa-64 publicado (firma buena) con
-                       caduca= nueva (90 días; dias=N) y las dos firmas.
+                       caduca= nueva (90 días; dias=N) y las dos firmas; solo si
+                       su serie no es menor que la última publicada.
   CON PERMISO (espera hasta que alguien con root en la Pi lo apruebe)
     pentium            un catálogo de Hispa-Pentium nuevo (publicar una versión)
     versiones          un versiones.txt nuevo
     h64                un catálogo de Hispa-64 nuevo (serie mayor)
   En la Pi:  sudo hispa-firma estado            (lo que espera, con su resumen)
-             sudo hispa-firma aprueba ID        (enseña el resumen)
+             sudo hispa-firma aprueba ID        (enseña el resumen, limpio)
              sudo hispa-firma aprueba ID --si   (lo firma)
              sudo hispa-firma rechaza ID
   El permiso va atado a la huella del pedido (archivos y cabecera): si cambia
-  un octeto, no vale. Sin aprobar en 24 h, se rechaza solo.
-  Registro de todo lo firmado: /var/lib/hispa-firma/estado/registro.log y
-  una copia de cada cosa firmada en estado/firmados/ (las 200 últimas).
+  un octeto, no vale. Es de un solo uso (no se firma dos veces lo mismo), sin
+  aprobar en 24 h se rechaza solo, y un pedido con fecha de más de 48 h no se
+  acepta. Lo que se enseña en el terminal va limpio de caracteres de control.
+  Registro de todo lo firmado: estado/registro.log en la Pi y una copia de cada
+  cosa firmada en estado/firmados/ (las 200 últimas). En el VPS, lo que la Pi
+  devuelve se guarda en ultima-firma/ antes de publicar: si la publicación
+  falla a mitad, la firma buena no se pierde (se copia a mano de ahí).
 
 
 3. Publicar a mano con la firma en la Pi
@@ -94,12 +104,12 @@ servidor.sh/junta.sh de las recetas rel08xx):
 
     T=$(mktemp -d); cp $W/*.HPQ $T/       # (lo que va a quedar publicado)
     python3 -I $R/tools/hpq.py catalogo $T            # sin --clave: sin firmar
-    python3 -I /root/hispados-tareas/firma-pi/pide_firma.py pentium \
+    python3 -I <pide_firma.py> pentium \
         --catalogo $T/CATALOGO.TXT --publicada $W --sal $T --nota "Pentium 0.8.31"
     #  -> en la Pi: sudo hispa-firma aprueba ID --si   (pide_firma dice el ID)
     python3 -I $R/tools/hpq.py comprueba $T $R/castel/nucleo32/clave.cas
     cp $T/CATALOGO.TXT $T/CATALOGO.FIR $W/ ; chown www:www $W/*
-    cp $W/CATALOGO.TXT $W/CATALOGO.FIR /root/hispados-tareas/escudo-ultimo/
+    cp $W/CATALOGO.TXT $W/CATALOGO.FIR <carpeta escudo-ultimo>/
 
   (Con la firma de Escudo también en la Pi —fase 2— el hpq.py del cron ya no
   rehace el catálogo entero: no hace falta mover el árbol del cron a cada versión.)
@@ -107,16 +117,19 @@ servidor.sh/junta.sh de las recetas rel08xx):
 versiones.txt nuevo (Hispa-386/486): las sumas las pone firma_versiones.py:
 
     python3 -I tools/firma_versiones.py sha ...   # (o pon las sha256=/octetos= a mano)
-    pide_firma.py versiones --nuevo VERSIONES.TXT --publicada /www/hispados/versiones.txt --sal $T
-    tools/firma_versiones.py comprueba $T/VERSIONES.TXT --paquetes /www/hispados
+    pide_firma.py versiones --nuevo VERSIONES.TXT --publicada <versiones.txt publicado> --sal $T
+    tools/firma_versiones.py comprueba $T/VERSIONES.TXT --paquetes <carpeta de los .paq>
 
 Hispa-64 (0.17 en adelante; catalogo64.py catalogo hace la serie):
 
     castel/nucleo64/programas/instalar/catalogo64.py catalogo CARPETA
-    pide_firma.py h64 --catalogo CARPETA/CATALOGO.TXT --publicada /www/hispados/64 --sal CARPETA
+    pide_firma.py h64 --catalogo CARPETA/CATALOGO.TXT --publicada <carpeta 64 publicada> --sal CARPETA
     catalogo64.py comprueba CARPETA castel/nucleo32/clave.cas
   y cada dos meses (antes del día 60): pide_firma.py h64-refirma --publicada
-  /www/hispados/64 --sal $T (automático en la Pi; se puede poner en un cron).
+  <carpeta 64 publicada> --sal $T (automático en la Pi; se puede poner en un cron).
+
+Las rutas de verdad (<pide_firma.py>, $R, $W, carpetas publicadas), en la hoja
+de topología.
 
 
 4. Lo que queda (riesgos)
@@ -124,63 +137,41 @@ Hispa-64 (0.17 en adelante; catalogo64.py catalogo hace la serie):
 
   - Quien controle el VPS puede pedir firmas: lo automático solo le deja
     cambiar los paquetes de Escudo (datos de \HISPA\ESCUDO\FIRMAS, versión que
-    no baja), versiones.txt sin cambios y caduca= de Hispa-64; lo demás pide
-    permiso en la Pi. Pero NO se puede llevar las llaves.
-  - MIENTRAS el VPS tenga la llave SSH de carlos en la Pi Y la contraseña de
-    sudo (Secretos/Raspberry Pi 5 8 GB.md, la misma en las dos Pi), quien
-    controle el VPS puede ser root en la Pi y leer las llaves. La fase 2 lo
-    tiene que cerrar (paso 6).
+    no baja), versiones.txt sin cambios y caduca= de Hispa-64 (sin bajar de
+    serie); lo demás pide permiso en la Pi. Pero NO se puede llevar las llaves.
+  - Mientras el VPS pueda llegar a root en la Pi (la hoja de topología dice por
+    qué, y la fase 2 lo cierra), quien controle el VPS podría leer las llaves.
   - Las dos llaves están juntas en la Pi (la doble firma de Hispa-64 protege
     de romper una, no de robar la Pi).
-  - Tarjeta micro-SD: si muere, se restaura de la copia cifrada (apartado 6).
+  - Tarjeta del sistema de la Pi: si muere, se restaura de la copia cifrada (§6).
 
 
 5. FASE 2 (cuando Carlos tenga la frase en papel)
 -------------------------------------------------
 
-  0. Comprobar que todo va: «pide_firma.py estado» (la Pi pasó hace < 2 min).
-     Que Carlos pruebe SU PAPEL en la Pi:
-       sudo gpg --homedir "$(mktemp -d)" -d /root/COPIA-LLAVES-HISPA/llaves_hispa_*.tar.gpg | tar -tv
-     (pide la frase; tienen que salir los archivos de hispa-llaves/). Entonces:
-       sudo shred -u /root/FRASE-LLAVES-HISPA.txt
-  1. Escudo a la Pi:
-       cd /root/hispados-tareas; cp -p escudo-diario.sh escudo-diario.sh.antes-fase2
-       install -m 700 <repo>/tools/firma-pi/vps/escudo-diario-pi.sh escudo-diario.sh
-       ./escudo-diario.sh; tail -5 escudo-diario.log      (publica las del día: normal)
-  2. versiones.txt semanal a la Pi:
-       cp -p refirma-versiones.sh refirma-versiones.sh.antes-fase2
-       install -m 755 <repo>/tools/firma-pi/vps/refirma-versiones-pi.sh refirma-versiones.sh
-       ./refirma-versiones.sh >> refirma-versiones.log 2>&1; tail -6 refirma-versiones.log
-  3. Las recetas de publicar (servidor.sh/junta.sh de rel08xx, y la memoria
-     estado-hispapentium-21nov.md): el bloque del apartado 3.
-  4. Comprobar que nada más usa la llave:
-       grep -rl hispa-pentium-firma.key /root/hispados-tareas /root/.claude/herramientas \
-            /root/.claude/skills /root/.claude/jobs/*/tmp/rel08*/*.sh 2>/dev/null
-     (solo pueden salir los .antes-* y los registros).
-  5. Quitar la llave del VPS (la Ed25519 es la ÚNICA privada de firma que hay en él):
-       shred -u /root/.claude/Secretos/hispa-pentium-firma.key
-     y las copias que haya (búsqueda por su SHA-256 del 19/12: ninguna más).
-  6. Cerrar el camino VPS -> root en la Pi (si no, la mejora es pequeña):
-     Carlos cambia la contraseña de carlos EN LA PI PEQUEÑA por una que NO esté
-     en el VPS (passwd), o se quita la llave root@vps de
-     /home/carlos/.ssh/authorized_keys de esa Pi. Desde entonces, aprobar una
-     publicación (sudo hispa-firma aprueba) lo hace Carlos, o quien él diga
-     dándole la contraseña en ese momento.
-  7. Comprobar el día siguiente: escudo-diario.log («publicados ... firmado en la
-     Pi»), registro.log de la Pi, y que no ha llegado ningún aviso.
+El paso a paso con las rutas y órdenes exactas está en la hoja de topología
+(fuera del repositorio). En resumen:
 
-  VOLVER ATRÁS (cualquier paso):
-   - Escudo y versiones: cp -p escudo-diario.sh.antes-fase2 escudo-diario.sh
-     (y refirma-versiones.sh.antes-fase2): vuelven a firmar en el VPS... si la
-     llave vuelve al VPS:
-   - La llave al VPS, sin salir por pantalla, desde la Pi:
-       echo 'cat /var/lib/hispa-firma/llaves/familia-ed25519.key' | pi5c.sh --sudo \
-         > /root/.claude/Secretos/hispa-pentium-firma.key; chmod 600 ...
-     (o de la copia cifrada, con la frase). Comprobar su pública: 3ae4b4b9...
-   - Quitar el circuito: en la Pi «systemctl disable --now hispa-firma.timer»;
-     en el VPS rm /etc/cron.d/hispa-firma-vigia, quitar las 2 líneas del final
-     de /etc/ssh/sshd_config (o volver a sshd_config.antes-hispa-firma-20261219),
-     sshd -t, systemctl reload ssh, userdel hispafirma, rm -r /srv/hispa-firma.
+  0. Comprobar que todo va (pide_firma.py estado). Carlos prueba su PAPEL
+     descifrando la copia cifrada en la Pi; si sale, borra la frase de la Pi.
+  1. Poner vps/escudo-diario-pi.sh en lugar del guion del cron de Escudo
+     (guardando el anterior) y lanzarlo una vez.
+  2. Lo mismo con vps/refirma-versiones-pi.sh para versiones.txt semanal.
+  3. Pasar las recetas de publicar a mano (apartado 3).
+  4. Comprobar que nada más usa la llave (grep de su nombre).
+  5. Quitar la llave privada del VPS (es la única de firma que hay en él) y
+     las copias que hubiera (en el 19/12 no había ninguna más).
+  6. CERRAR el camino del VPS a root en la Pi (si no, la mejora es pequeña):
+     la hoja de topología explica cómo. Desde entonces, aprobar una publicación
+     la hace Carlos.
+  7. Al día siguiente, mirar los registros y que no haya llegado ningún aviso.
+
+  VOLVER ATRÁS: restaurar los guiones guardados (.antes-fase2); devolver la
+  llave al VPS desde la Pi (o de la copia cifrada, con la frase) y comprobar su
+  pública (3ae4b4b9...); quitar el circuito (en la Pi, systemctl disable --now
+  hispa-firma.timer; en el VPS, quitar el cron del vigía, el Include de
+  sshd_config —con sshd -t y reload—, el usuario hispafirma y su carpeta).
+  Las órdenes exactas, en la hoja de topología.
 
 
 6. Volver a montar (Pi nueva o tarjeta nueva)
@@ -189,6 +180,13 @@ Hispa-64 (0.17 en adelante; catalogo64.py catalogo hace la serie):
   pi/instalar_pi.sh (con FUENTES_PQ= las fuentes de FIRMAPQ), la llave SSH nueva
   al VPS (vps/instalar_vps.sh con LLAVE_PI=...), las llaves de la copia cifrada
   (LEEME_RESTAURAR.txt de dentro), «sudo -u hispafirma hispa-firma publicas»
-  (las públicas de arriba) y «systemctl enable --now hispa-firma.timer».
-  Pruebas: pruebas/rechazos.py (como root en el VPS: 8 pedidos que la Pi tiene
-  que rechazar).
+  (tienen que salir la pública y la huella de arriba) y
+  «systemctl enable --now hispa-firma.timer».
+  Pruebas:
+    pruebas/pruebas_puras.py   (F-1/2/3/4/6/7 con llaves y carpetas de pruebas, por
+                                variables de entorno: no necesita la Pi; FIRMAPQ=...)
+    pruebas/escudo_publica.py  (el firmado diario de Escudo: enlace, dos nombres,
+                                paquete de más/cambiado/quitado, .HPQ roto, >64 MB,
+                                catálogo distinto; en el VPS, con la clave y una COPIA
+                                de la carpeta publicada; ESCUDO_ULTIMO de prueba)
+    pruebas/rechazos.py        (8 pedidos falsos contra una Pi de verdad)
