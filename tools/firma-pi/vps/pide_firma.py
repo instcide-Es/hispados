@@ -561,9 +561,8 @@ def orden_vigia(a):
                 h = 'error-' + sha(x.encode())[:12]
                 nuevo[h] = 1
                 if not v.get(h):
-                    if x.startswith('RELOJ'):     # (menor 2) el reloj, bien claro
-                        avisa('Firma de Hispa: la Pi NO firma porque su RELOJ no está en hora (NTP). '
-                              'Ponle la hora/NTP a la Pi; mientras, nada se firma. (%s)' % x[:200])
+                    if x.startswith('RELOJ'):     # (menor 2) el reloj, aparte y con el texto real
+                        avisa('Firma de Hispa — RELOJ de la Pi: %s' % x.split(':', 1)[-1].strip()[:280])
                     else:
                         avisa('Firma de Hispa: la Pi dice «%s»' % x[:300])
     except Exception as x:
