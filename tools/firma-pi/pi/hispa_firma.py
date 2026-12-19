@@ -855,7 +855,10 @@ def ronda():
                     responde(vps, ident, {'estado': 'rechazado', 'tipo': cab['tipo'], 'motivo': motivo}, {})
                     shutil.rmtree(pend)
                 continue
-            r = baja_pedido(vps, ident)
+            try:
+                r = baja_pedido(vps, ident)
+            finally:
+                shutil.rmtree(os.path.join(TRABAJO, ident), ignore_errors=True)
             if r is None:
                 continue
             cab, p = r
