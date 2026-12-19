@@ -40,8 +40,10 @@
 #    hispa_firma.py publicas         (las públicas y huellas de las llaves)
 # =============================================================================
 
+import difflib
 import fcntl
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -127,14 +129,33 @@ def tiene_control(datos):
     return bool(CONTROL.search(datos))
 
 
+def diff_en_orden(viejas, nuevas, solo):
+    """(F-4b) las líneas que cambian EN ORDEN (no por conjuntos: en versiones.txt
+    el orden de las secciones importa). viejas/nuevas: listas de str ya decodificadas.
+    Devuelve [«- ...», «+ ...»] limpio, o un aviso si no cambia nada (solo «solo=»)."""
+    r = []
+    for l in difflib.ndiff(viejas, nuevas):
+        if l[:1] in ('-', '+'):
+            r.append(limpio(l[0] + ' ' + l[2:]))
+    return r or ['  (ninguna línea cambia, solo %s)' % solo]
+
+
 def reloj_ok():
-    """(F-6) que el reloj de la Pi esté puesto en hora (systemd-timesyncd/ntp)"""
+    """(F-6) ¿el reloj de la Pi está en hora? Devuelve 'si' | 'no' | 'nose'.
+    Primero el fichero de systemd-timesyncd (existe solo si está sincronizado; no
+    necesita D-Bus, funciona dentro del servicio cerrado); si no hay timesyncd,
+    timedatectl. Si de ninguna forma se puede saber, 'nose': NO se bloquea por eso
+    (reloj_contra sigue cazando un reloj groseramente mal), pero se dice en el estado."""
+    marca = '/run/systemd/timesync/synchronized'
+    if os.path.isdir('/run/systemd/timesync'):
+        return 'si' if os.path.exists(marca) else 'no'
     try:
         r = subprocess.run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'],
                            capture_output=True, text=True, timeout=10)
-        return r.stdout.strip() == 'yes'
+        v = r.stdout.strip()
+        return 'si' if v == 'yes' else ('no' if v in ('no', 'false') else 'nose')
     except (OSError, subprocess.SubprocessError):
-        return True     # (sin timedatectl no sabemos: no bloqueamos por eso)
+        return 'nose'
 
 
 def reloj_contra(serie_antes):
@@ -495,22 +516,15 @@ def firma_pentium_escudo(p, k, pub, cab):
 
 
 def resumen_pentium(p, pub):
-    # (F-4) enseña TODAS las líneas que cambian, enteras (sin cortar); (F-1) limpias
+    # (F-4) todas las líneas que cambian, enteras; (F-4b) EN ORDEN; (F-1) limpias;
+    # (menor 1) el catálogo de Pentium es cp437, no UTF-8: así las tildes no salen «?»
     filas, s_antes = antes_pentium(p, pub, lee_num('visto-pentium'))
     nuevo = catalogo_pentium(p['CATALOGO.TXT'], 'CATALOGO.TXT', False)
-    a = set(x for x in filas[1:] if not x.startswith(b'serie='))
-    n = set(x for x in nuevo[1:] if not x.startswith(b'serie='))
-    np = sum(x.startswith(b'paquete=') for x in a), sum(x.startswith(b'paquete=') for x in n)
+    a = [x.decode('cp437') for x in filas[1:] if not x.startswith(b'serie=')]
+    n = [x.decode('cp437') for x in nuevo[1:] if not x.startswith(b'serie=')]
+    np = sum(x.startswith('paquete=') for x in a), sum(x.startswith('paquete=') for x in n)
     r = ['Catálogo de Hispa-Pentium nuevo (publicado: serie %d, %d paquetes; nuevo: %d paquetes)' % (s_antes, np[0], np[1])]
-    quitadas = sorted(a - n)
-    puestas = sorted(n - a)
-    if not quitadas and not puestas:
-        r.append('  (ninguna línea cambia, solo la serie)')
-    for x in quitadas:
-        r.append('  QUITA  ' + limpio(x))
-    for x in puestas:
-        r.append('  PONE   ' + limpio(x))
-    return '\n'.join(r)
+    return '\n'.join(r + diff_en_orden(a, n, 'la serie'))
 
 
 def firma_pentium(p, k, pub, cab):
@@ -601,22 +615,14 @@ def firma_versiones_refirma(p, k, pub, cab):
 
 
 def resumen_versiones(p, pub):
-    # (F-4) CUALQUIER línea que cambie (menos firmado=/firma=), entera; (F-1) limpia
+    # (F-4) cualquier línea que cambie (menos firmado=/firma=), entera; (F-4b) EN
+    # ORDEN (en versiones.txt el orden de las secciones [386]/[486] importa); (F-1) limpia
     cuerpo, firmado = antes_versiones(p, pub)
     nuevo, _ = versiones_partes(p['NUEVO.TXT'], 'NUEVO.TXT')
-    a = [l.rstrip(b'\r\n') for l in cuerpo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
-    n = [l.rstrip(b'\r\n') for l in nuevo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
+    a = [l.rstrip(b'\r\n').decode('latin-1') for l in cuerpo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
+    n = [l.rstrip(b'\r\n').decode('latin-1') for l in nuevo.splitlines() if clave_v(l) not in ('firmado', 'firma')]
     r = ['versiones.txt nuevo (publicado: firmado=%d)' % firmado]
-    sa, sn = set(a), set(n)
-    if sa == sn:
-        r.append('  (ninguna línea cambia, solo firmado=)')
-    for l in a:
-        if l not in sn:
-            r.append('  - ' + limpio(l))
-    for l in n:
-        if l not in sa:
-            r.append('  + ' + limpio(l))
-    return '\n'.join(r)
+    return '\n'.join(r + diff_en_orden(a, n, 'firmado='))
 
 
 def firma_versiones_nuevo(p, k, pub, cab):
@@ -754,17 +760,14 @@ def firma_h64_refirma(p, k, pub, cab):
 
 
 def resumen_h64(p, pub):
-    # (F-4) todas las líneas que cambian (menos caduca=), enteras; (F-1) limpias
+    # (F-4) todas las líneas que cambian (menos caduca=), enteras; (F-4b) EN ORDEN;
+    # (F-1) limpias. El catálogo de Hispa-64 ya viene en str (UTF-8).
     filas, s = antes_h64(p, pub)
     nuevo = catalogo_h64(p['CATALOGO.TXT'], 'CATALOGO.TXT')
     r = ['Catálogo de Hispa-64 nuevo (publicado: serie %s; nuevo: %s)' % (s if filas else '(ninguno)', limpio(nuevo[1]))]
-    a = set(x for x in (filas or []) if not x.startswith(('caduca=', 'HISPA64')))
-    n = set(x for x in nuevo if not x.startswith(('caduca=', 'HISPA64')))
-    for x in sorted(a - n):
-        r.append('  - ' + limpio(x))
-    for x in sorted(n - a):
-        r.append('  + ' + limpio(x))
-    return '\n'.join(r)
+    a = [x for x in (filas or []) if not x.startswith(('caduca=', 'HISPA64'))]
+    n = [x for x in nuevo if not x.startswith(('caduca=', 'HISPA64'))]
+    return '\n'.join(r + diff_en_orden(a, n, 'caduca='))
 
 
 def firma_h64(p, k, pub, cab):
@@ -882,14 +885,44 @@ def responde(vps, ident, info, archivos):
     open(os.path.join(HECHOS, ident), 'w').write(info.get('estado', '?') + '\n')
 
 
-def guarda_firmado(ident, cab, archivos):
-    os.makedirs(FIRMADOS, mode=0o700, exist_ok=True)
-    for n, d in archivos.items():
-        escribe(os.path.join(FIRMADOS, '%s-%s-%s' % (ident, cab['tipo'], n)), d)
-    # (solo los 200 últimos)
-    todos = sorted(os.listdir(FIRMADOS))
-    for x in todos[:-200]:
-        os.unlink(os.path.join(FIRMADOS, x))
+def guarda_respuesta(ident, info, archivos):
+    """(F-9) deja lo firmado y su info en firmados/ID, para poder REENVIARLO si el
+    envío al VPS falla justo después de firmar (si no, la ronda volvería a firmar y,
+    con la serie ya subida, se rechazaría a sí misma). Guarda los 200 últimos."""
+    d = os.path.join(FIRMADOS, ident)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    for n, b in archivos.items():
+        escribe(os.path.join(d, n), b)
+    meta = dict(info, _archivos=sorted(archivos))
+    escribe(os.path.join(d, 'META.json'), json.dumps(meta).encode('utf-8'))
+    dirs = sorted((x for x in os.listdir(FIRMADOS) if os.path.isdir(os.path.join(FIRMADOS, x))),
+                  key=lambda x: os.path.getmtime(os.path.join(FIRMADOS, x)))
+    for x in dirs[:-200]:
+        shutil.rmtree(os.path.join(FIRMADOS, x), ignore_errors=True)
+
+
+def recupera_respuesta(ident, tipo, huella):
+    """(F-9) la (info, archivos) ya firmada de ese ID si está y es de este mismo
+    pedido (tipo y huella); si no, None (y se firma de nuevo)."""
+    d = os.path.join(FIRMADOS, ident)
+    meta = os.path.join(d, 'META.json')
+    if not os.path.isfile(meta):
+        return None
+    try:
+        m = json.load(open(meta, encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if m.get('tipo') != tipo or m.get('estado') != 'firmado' or m.get('huella-pedido') != huella:
+        return None
+    archivos = {}
+    for n in m.get('_archivos', []):
+        r = os.path.join(d, n)
+        if not os.path.isfile(r):
+            return None
+        archivos[n] = open(r, 'rb').read()
+    if not archivos:
+        return None
+    return {k: v for k, v in m.items() if k != '_archivos'}, archivos
 
 
 def procesa(ident, cab, p, k, pub):
@@ -900,10 +933,20 @@ def procesa(ident, cab, p, k, pub):
     info['tipo'] = cab['tipo']
     info['huella-pedido'] = huella_pedido(p, cab)
     if archivos:
-        guarda_firmado(ident, cab, archivos)
         info['sha256'] = ' '.join('%s:%s' % (n, sha(d)) for n, d in sorted(archivos.items()))
+        guarda_respuesta(ident, info, archivos)      # (F-9) durable ANTES de enviar
     registra('%s %s %s %s%s' % (ident, cab['tipo'], info['estado'], info.get('serie', '-'), ' ' + info.get('motivo', '')))
     return info, archivos
+
+
+def firma_o_recupera(ident, cab, p, k, pub):
+    """(F-9) si ese ID ya se firmó antes (envío que no llegó), NO se firma otra vez:
+    se reenvía lo guardado. Si no, se firma."""
+    g = recupera_respuesta(ident, cab['tipo'], huella_pedido(p, cab))
+    if g is not None:
+        registra('%s %s ya estaba firmado: reenvío lo guardado (no se firma otra vez)' % (ident, cab['tipo']))
+        return g
+    return procesa(ident, cab, p, k, pub)
 
 
 def ronda():
@@ -922,10 +965,13 @@ def ronda():
         raise SystemExit('la llave Ed25519 no es la de la familia (%s...)' % pub.hex()[:16])
     vps = VPS(c)
     errores, ultimos = [], []
-    if not reloj_ok():      # (F-6) sin reloj en hora no se firma nada esta ronda
-        errores.append('el reloj de la Pi no está sincronizado (NTP): no se firma nada')
+    reloj = reloj_ok()          # (F-6) 'si' | 'no' | 'nose'
+    if reloj == 'no':           # el reloj NO está en hora: no se firma nada esta ronda
+        errores.append('RELOJ: la Pi no tiene el reloj en hora (NTP sin sincronizar): NO se firma nada hasta que se ponga en hora')
         escribe_estado(vps, pub, errores, ultimos)
         return 1
+    if reloj == 'nose':         # no se pudo saber: no se bloquea, pero se avisa
+        errores.append('RELOJ: no se ha podido comprobar que el reloj de la Pi esté en hora (ni timesyncd ni timedatectl): se firma, pero conviene revisarlo')
     pedidos = sorted(n for n, (t, _) in vps.lista('pedidos').items() if t == 'd' and ID_RE.match(n))
     respondidos = {n for n in vps.lista('respuestas') if ID_RE.match(n)}
     for ident in pedidos:
@@ -956,7 +1002,7 @@ def ronda():
                         pass
                     shutil.rmtree(pend)
                 elif os.path.exists(ap) and open(ap).read().split()[0] == huella_pedido(p, cab):
-                    info, archivos = procesa(ident, cab, p, k, pub)
+                    info, archivos = firma_o_recupera(ident, cab, p, k, pub)   # (F-9)
                     info['aprobado'] = limpio(open(ap).read().strip()[65:][:200])
                     responde(vps, ident, info, archivos)
                     # (F-3) permiso de un solo uso: lo marcamos gastado y lo borramos
@@ -980,7 +1026,7 @@ def ronda():
                 continue
             cab, p = r
             if cab['tipo'] in AUTOMATICOS:
-                info, archivos = procesa(ident, cab, p, k, pub)
+                info, archivos = firma_o_recupera(ident, cab, p, k, pub)   # (F-9)
                 responde(vps, ident, info, archivos)
                 ultimos.append('%s %s %s' % (ident, cab['tipo'], info['estado']))
             else:

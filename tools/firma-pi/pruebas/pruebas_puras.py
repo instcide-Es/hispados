@@ -174,6 +174,47 @@ def main():
         inf18r, sale18r = H.firma_h64_refirma({'ANTES.TXT': c18, 'ANTES.FIR': fir_h64(c18)}, k, pub, {'tipo': 'h64-refirma'})
         comp('F-2 h64-refirma del publicado (serie alta) sí firma', inf18r['estado'] == 'firmado')
 
+        # ---- F-9: firma OK + el envío falla -> la 2.ª vuelta REENVÍA, no rechaza ----
+        ser9 = H.ahora() + 5
+        H.pon_num('visto-pentium', 0); H.pon_num('serie-pentium', 0)
+        a9 = cat_pentium(ser9)
+        cab9 = {'tipo': 'pentium'}
+        p9 = {'ANTES.TXT': a9, 'ANTES.FIR': firma_ed(a9), 'CATALOGO.TXT': cat_pentium(ser9, b'grupo=g a Una')}
+        import time as _t
+        id9 = _t.strftime('%Y%m%d-%H%M%S') + '-ab12cd'
+        info_a, arch_a = H.procesa(id9, cab9, p9, k, pub)      # firma y guarda en firmados/ID
+        comp('F-9 procesa firma y lo guarda (firmados/ID/META.json)',
+             info_a['estado'] == 'firmado' and os.path.exists(os.path.join(H.FIRMADOS, id9, 'META.json')))
+        lanza('F-9 una re-firma directa ahora rechazaría (serie ya subida)', H.firma_pentium, p9, k, pub, cab9)
+        info_b, arch_b = H.firma_o_recupera(id9, cab9, p9, k, pub)
+        comp('F-9 firma_o_recupera REENVÍA lo firmado (no re-firma, no rechaza)',
+             info_b['estado'] == 'firmado' and arch_b.get('CATALOGO.FIR') == arch_a['CATALOGO.FIR']
+             and arch_b.get('CATALOGO.TXT') == arch_a['CATALOGO.TXT'])
+
+        # ---- F-4b: en versiones.txt el ORDEN importa (secciones intercambiadas) ----
+        def ver_multi(lineas, firmado):
+            cuerpo = ('firmado=%d\r\n' % firmado).encode() + b''.join(l + b'\r\n' for l in lineas)
+            f = k.sign(H.ETIQUETA_V + cuerpo)
+            return cuerpo + b'firma=ed25519 ' + f.hex().encode() + b'\r\n'
+        L386 = [b'[386]', b'cpu=386', b'paquete=http://x/a.paq']
+        L486 = [b'[486]', b'cpu=486', b'paquete=http://x/b.paq']
+        base_m = ver_multi(L386 + L486, H.ahora())
+        nuevo_m = b''.join(l + b'\r\n' for l in (L486 + L386))   # mismas líneas, orden cambiado
+        H.pon_num('visto-versiones', 0)
+        res = H.resumen_versiones({'ANTES.TXT': base_m, 'NUEVO.TXT': nuevo_m}, pub)
+        comp('F-4b resumen DETECTA el reorden de secciones (no dice «solo firmado=»)',
+             'ninguna línea cambia' not in res and ('- ' in res or '+ ' in res))
+
+        # ---- menor 1: las tildes del catálogo de Pentium (cp437) no salen «?» ----
+        H.pon_num('visto-pentium', 0)
+        linea = b'grupo=g a ' + 'Año'.encode('cp437')
+        res = H.resumen_pentium({'ANTES.TXT': a9, 'ANTES.FIR': firma_ed(a9),
+                                 'CATALOGO.TXT': cat_pentium(ser9, linea)}, pub)
+        comp('menor-1 las tildes cp437 del catálogo Pentium salen bien (no «?»)', 'Año' in res)
+
+        # ---- menor 2: reloj_ok devuelve si|no|nose ----
+        comp('menor-2 reloj_ok devuelve si|no|nose', H.reloj_ok() in ('si', 'no', 'nose'))
+
         print('\n==== %d BIEN, %d MAL' % (len(OK), len(MAL)))
         return 1 if MAL else 0
     finally:
