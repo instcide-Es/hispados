@@ -1,0 +1,35 @@
+# Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+# Hispa: aprobar las firmas por Telegram (long polling hacia fuera; no abre puertos).
+# FASE 2: no se enciende hasta que Carlos lo decida (tools/firma-pi/LEEME.TXT).
+[Unit]
+Description=Hispa: aprobar las firmas por Telegram (botón)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# root: deja la aprobación en aprobados/ (como `hispa-firma aprueba`), que la firma
+# la hace luego la ronda (usuario hispafirma). Aquí NO se tocan las llaves.
+User=root
+ExecStart=/usr/bin/python3 -I /usr/local/lib/hispa-firma/telegram_firma.py bucle
+Restart=on-failure
+RestartSec=15
+WatchdogSec=0
+Nice=5
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/hispa-firma
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

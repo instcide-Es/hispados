@@ -13,10 +13,14 @@ getent passwd hispafirma >/dev/null || adduser --system --group --home /var/lib/
 install -d -o hispafirma -g hispafirma -m 700 /var/lib/hispa-firma /var/lib/hispa-firma/{llaves,ssh,trabajo,estado}
 install -d -o root -g hispafirma -m 750 /var/lib/hispa-firma/aprobados
 install -d -o root -g root -m 755 /usr/local/lib/hispa-firma
-install -m 755 hispa_firma.py copia_llaves.sh /usr/local/lib/hispa-firma/
+install -m 755 hispa_firma.py copia_llaves.sh telegram_firma.py /usr/local/lib/hispa-firma/
 install -m 755 hispa-firma /usr/local/sbin/hispa-firma
 [ -f /etc/hispa-firma.conf ] || install -m 644 hispa-firma.conf /etc/hispa-firma.conf
 install -m 644 hispa-firma.service hispa-firma.timer /etc/systemd/system/
+# aprobar por Telegram (FASE 2): se instalan el servicio y la conf de ejemplo, pero
+# NO se enciende (hace falta el bot, el chat_id y que Carlos lo decida).
+install -m 644 hispa-firma-telegram.service /etc/systemd/system/
+[ -f /etc/hispa-firma-telegram.conf ] || install -m 640 hispa-firma-telegram.conf /etc/hispa-firma-telegram.conf
 if [ -n "${FUENTES_PQ:-}" ]; then
   gcc -std=gnu11 -O2 -Wall -Wextra -I "$FUENTES_PQ" -o /usr/local/lib/hispa-firma/FIRMAPQ "$FUENTES_PQ/firmapq.c" "$FUENTES_PQ/mldsa65.c"
 fi
