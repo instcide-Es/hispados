@@ -507,7 +507,7 @@ def orden_estado(a):
     if e is None:
         print('la Pi aún no ha dejado su estado')
         return 1
-    h = int(e.get('hora', 0))
+    h = _int(e.get('hora'))
     print('la Pi pasó por última vez: %s (hace %d s); firmador %s' % (time.strftime('%F %T', time.localtime(h)), time.time() - h, e.get('firmador')))
     print('ed25519 %s / mldsa65 %s' % (e.get('ed25519'), e.get('mldsa65')))
     for x in e['espera']:
@@ -521,37 +521,52 @@ def avisa(t):
     subprocess.run(['bash', AVISA, t], capture_output=True)
 
 
+def _int(x, d=0):
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return d
+
+
 def orden_vigia(a):
     """(cron cada 15 min) avisa una vez de cada cosa: la Pi calla, un pedido espera
-    permiso, un error, un pedido sin recoger; y limpia lo viejo"""
+    permiso, un error, un pedido sin recoger; y limpia lo viejo. Un ESTADO.TXT raro
+    NO puede tumbar el vigía (si no, deja de avisar justo cuando algo va mal)."""
     import json
     try:
         v = json.load(open(VIGIA))
     except (OSError, ValueError):
         v = {}
     nuevo = {}
-    e = lee_estado()
     ahora = time.time()
-    if e is None or ahora - int(e.get('hora', 0)) > 40 * 60:
-        nuevo['calla'] = 1
-        if not v.get('calla'):
-            avisa('Firma de Hispa: la Pi de las firmas no da señales desde %s. '
-                  'Mientras calle, lo que se pida firmar en la Pi no sale.' % (time.strftime('%d/%m %H:%M', time.localtime(int(e.get('hora', 0)))) if e else 'nunca'))
-    elif v.get('calla'):
-        avisa('Firma de Hispa: la Pi pequeña vuelve a dar señales.')
-    if e:
-        for x in e['espera']:
-            p = x.split()
-            if len(p) == 3 and ahora - int(p[2]) > 30 * 60:
-                nuevo['espera-' + p[0]] = 1
-                if not v.get('espera-' + p[0]):
-                    avisa('Firma de Hispa: el pedido %s (%s) espera PERMISO en la Pi desde hace más de 30 min. '
-                          'En la Pi: sudo hispa-firma aprueba %s --si' % (p[0], p[1], p[0]))
-        for x in e['error']:
-            h = 'error-' + sha(x.encode())[:12]
-            nuevo[h] = 1
-            if not v.get(h):
-                avisa('Firma de Hispa: la Pi dice «%s»' % x[:300])
+    try:
+        e = lee_estado()
+        if e is None or ahora - _int(e.get('hora')) > 40 * 60:
+            nuevo['calla'] = 1
+            if not v.get('calla'):
+                avisa('Firma de Hispa: la Pi de las firmas no da señales desde %s. '
+                      'Mientras calle, lo que se pida firmar en la Pi no sale.'
+                      % (time.strftime('%d/%m %H:%M', time.localtime(_int(e.get('hora')))) if e else 'nunca'))
+        elif v.get('calla'):
+            avisa('Firma de Hispa: la Pi de las firmas vuelve a dar señales.')
+        if e:
+            for x in e['espera']:
+                p = x.split()
+                if len(p) == 3 and ahora - _int(p[2]) > 30 * 60:
+                    nuevo['espera-' + p[0]] = 1
+                    if not v.get('espera-' + p[0]):
+                        avisa('Firma de Hispa: el pedido %s (%s) espera PERMISO en la Pi desde hace más de 30 min. '
+                              'En la Pi: sudo hispa-firma aprueba %s --si' % (p[0], p[1], p[0]))
+            for x in e['error']:
+                h = 'error-' + sha(x.encode())[:12]
+                nuevo[h] = 1
+                if not v.get(h):
+                    avisa('Firma de Hispa: la Pi dice «%s»' % x[:300])
+    except Exception as x:
+        # un estado ilegible NO debe dejar al vigía sin avisar: se avisa una vez
+        nuevo['ilegible'] = 1
+        if not v.get('ilegible'):
+            avisa('Firma de Hispa: el estado de la Pi no se entiende (%s): revisa a mano que sigue firmando' % str(x)[:150])
     for d in (PEDIDOS, RESPUESTAS):
         for n in os.listdir(d):
             r = os.path.join(d, n)
