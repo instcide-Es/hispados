@@ -178,16 +178,27 @@ def _paquetes(cab, p, cual):
     if cab['tipo'] == 'versiones':
         d = p.get('ANTES.TXT' if cual == 'antes' else 'NUEVO.TXT', b'')
         secc, buf = None, []
+
+        def guarda(secc, buf):
+            # versiones.txt: cada sección se llama por el NÚMERO de versión [0.9.37] (y
+            # puede haber dos con el mismo nombre, una por gama). Para no saltar la alarma
+            # en cada actualización normal, se IDENTIFICA la sección por su edicion= (único
+            # y estable por gama: «Hispa-386…», «Hispa-486…») y la «versión» que se compara
+            # es el nombre de la sección. Así: versión distinta → cambio normal; MISMA
+            # versión y otro contenido (sha256/octetos) → ⚠. Sin edicion=, por el nombre.
+            edi = next((x[len('edicion='):] for x in buf if x.startswith('edicion=')), None)
+            m[edi or secc] = (secc, '\n'.join(buf))
+
         for l in re.split(rb'\r?\n', d):
             l = l.rstrip(b'\r')
             if l.startswith(b'[') and l.endswith(b']'):
                 if secc is not None:
-                    m[secc] = (secc, '\n'.join(buf))
+                    guarda(secc, buf)
                 secc, buf = l[1:-1].decode('latin-1'), []
             elif secc is not None and l and not l.startswith((b'firmado=', b'firma=')):
                 buf.append(l.decode('latin-1'))
         if secc is not None:
-            m[secc] = (secc, '\n'.join(buf))
+            guarda(secc, buf)
         return m
     d = p.get('ANTES.TXT' if cual == 'antes' else 'CATALOGO.TXT', b'')
     txt = d.decode('cp437' if cab['tipo'] == 'pentium' else 'utf-8', 'replace')

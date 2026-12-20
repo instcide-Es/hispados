@@ -198,6 +198,18 @@ def main():
     comp('T-7 misma versión/otro contenido: se DESTACA (no «sin cambios»)',
          'MISMA VERSIÓN, OTRO CONTENIDO' in cabh and 'MISMA VERSIÓN/OTRO CONTENIDO' in cabh and 'sin cambios' not in cabh)
 
+    # ---- T-7 versiones.txt: actualización normal NO salta la alarma; misma versión sí ----
+    cabv = {'tipo': 'versiones'}
+    v_antes = b'firmado=1\r\n[0.9.37]\r\nedicion=Hispa-386\r\npaquete=http://x/a-0.9.37.paq\r\nsha256=aaa\r\noctetos=100\r\n'
+    v_sube = b'[0.9.38]\r\nedicion=Hispa-386\r\npaquete=http://x/a-0.9.38.paq\r\nsha256=bbb\r\noctetos=120\r\n'
+    cabsube = T.cabecera_humana(cabv, {'ANTES.TXT': v_antes, 'NUEVO.TXT': v_sube})
+    comp('T-7 versiones: actualización normal (0.9.37→0.9.38) NO salta ⚠',
+         'MISMA VERSIÓN, OTRO CONTENIDO' not in cabsube and '0.9.37' in cabsube and '0.9.38' in cabsube)
+    v_raro = b'[0.9.37]\r\nedicion=Hispa-386\r\npaquete=http://x/a-0.9.37.paq\r\nsha256=ZZZ\r\noctetos=999\r\n'
+    cabraro = T.cabecera_humana(cabv, {'ANTES.TXT': v_antes, 'NUEVO.TXT': v_raro})
+    comp('T-7 versiones: MISMA versión (0.9.37) y otra suma/tamaño -> ⚠',
+         'MISMA VERSIÓN, OTRO CONTENIDO' in cabraro)
+
     # ---- T-8: el código NO escribe en pendientes/ (solo lee); escribe en estado/ ----
     id9 = nuevo_id(); crea_pendiente(id9)
     antes_ls = set(os.listdir(os.path.join(H.PENDIENTES, id9)))
