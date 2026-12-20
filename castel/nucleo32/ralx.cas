@@ -1,0 +1,890 @@
+; =============================================================================
+;  ralx.cas - la familia Atheros/Qualcomm «alx» (AR816x/AR817x y Killer E220x)
+;  para el servicio de red de Hispa-Pentium (RED.BIN, rtarjeta.cas).
+;
+;  El motivo: el Termómetro no pudo mandar su informe en un MSI GT80 porque su
+;  Ethernet de cable es una Qualcomm Atheros Killer E2200 (1969:E091), y hasta
+;  ahora solo había drivers para Realtek (rrtl.cas) y Marvell Yukon (ryukon.cas).
+;  Cubre el mismo silicio y la misma ruta de código que el driver «alx» de
+;  Linux (drivers/net/ethernet/atheros/alx): AR8161 (1091), AR8162 (1090),
+;  AR8171 (10A1), AR8172 (10A0), Killer E2200 (E091), E2400 (E0A1) y E2500
+;  (E0B1). El PRIORITARIO es la E2200 (1969:E091), la que está en el taller.
+;
+;  Pasada del modelo de «alx» de Linux (reg.h, hw.c, main.c): los números de
+;  los registros y lo que hay que hacer con ellos, escrito aquí de nuevo (como
+;  rrtl.cas hizo con r8169 y ryukon.cas con sky2). Nada está copiado.
+;
+;  Registros (BAR0, por memoria; 256 KB). El MAC y el PHY se llevan por los
+;  registros 0x1400 en adelante; el PHY por MDIO (0x1414), con sus registros
+;  de depuración (DBG) y ampliados (EXTN/MMD). Tres anillos en memoria de DMA:
+;   - RFD (descriptores de recepción libres, 8 octetos: la dirección del búfer;
+;     el tamaño va en un registro, todos iguales);
+;   - RRD (descriptores de retorno de recepción, 16 octetos: lo que la tarjeta
+;     escribe cuando llega una trama, con su longitud, su estado y en qué RFD
+;     está; el bit 31 de la palabra 3 dice que vale);
+;   - TPD (descriptores de envío, 16 octetos: longitud, banderas con fin de
+;     trama, y la dirección del búfer en 64 bits).
+;  Aquí NO hay rutina de interrupción: las interrupciones quedan apagadas
+;  (IMR=0) y el servicio llama a alx_atender/alx_recibir en cada vuelta, como
+;  con la Yukon. El enlace se mira por el PHY en alx_atender; cuando llega, se
+;  encienden el MAC y las colas (arranca_mac, como alx_start_mac).
+;
+;  QEMU no emula la familia alx y el GT80 no se puede probar ahora: SIN PROBAR
+;  en un equipo de verdad. Cada paso se apunta en el registro del servicio
+;  (IPCONFIG /TODO) para poder ver dónde se queda cuando se pruebe.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Ralx
+
+    importar Rbase, Mem32, Textos32
+
+    ; ---- registros del MAC (reg.h de alx) ----
+    constante R_SLD = 0x0218                     ; carga de la eFuse (la MAC)
+    constante SLD_STAT = 0x1000                  ; bit 12
+    constante SLD_START = 0x0800                 ; bit 11
+    constante R_EFLD = 0x0204                    ; carga de eeprom/flash
+    constante EFLD_F_EXIST = 0x0400              ; bit 10
+    constante EFLD_E_EXIST = 0x0200              ; bit 9
+    constante EFLD_STAT = 0x0020                 ; bit 5
+    constante EFLD_START = 0x0001                ; bit 0
+    constante R_PDLL_TRNS1 = 0x1104
+    constante PDLL_D3PLLOFF = 0x0800             ; bit 11
+    constante R_PMCTRL = 0x12F8
+    constante PMCTRL_HOTRST_WTEN = 0x80000000    ; bit 31
+    constante PMCTRL_ASPM_FCEN = 0x40000000      ; bit 30
+    constante PMCTRL_SADLY_EN = 0x20000000       ; bit 29
+    constante PMCTRL_RCVR_WT_1US = 0x8000        ; bit 15
+    constante PMCTRL_L1_CLKSW_EN = 0x2000        ; bit 13
+    constante PMCTRL_L0S_EN = 0x1000             ; bit 12
+    constante PMCTRL_RXL1_AFTER_L0S = 0x0800     ; bit 11
+    constante PMCTRL_L1_BUFSRX_EN = 0x0080       ; bit 7
+    constante PMCTRL_L1_SRDSRX_PWD = 0x0040      ; bit 6
+    constante PMCTRL_L1_SRDSPLL_EN = 0x0020      ; bit 5
+    constante PMCTRL_L1_SRDS_EN = 0x0010         ; bit 4
+    constante PMCTRL_L1_EN = 0x0008              ; bit 3
+    constante PMCTRL_TXL1_AFTER_L0S = 0x80000    ; bit 19
+    constante R_UE_SVRT = 0x010C
+    constante UE_FCPROTERR = 0x2000              ; bit 13
+    constante UE_DLPROTERR = 0x0010              ; bit 4
+    constante R_MASTER = 0x1400
+    constante MASTER_PCLKSEL_SRDS = 0x1000       ; bit 12
+    constante MASTER_IRQMOD2_EN = 0x0800         ; bit 11
+    constante MASTER_IRQMOD1_EN = 0x0400         ; bit 10
+    constante MASTER_SYSALVTIMER_EN = 0x0080     ; bit 7
+    constante MASTER_OOB_DIS = 0x0040            ; bit 6
+    constante MASTER_WAKEN_25M = 0x0020          ; bit 5
+    constante MASTER_DMA_MAC_RST = 0x0001        ; bit 0
+    constante R_IRQ_MODU_TIMER = 0x1408
+    constante R_PHY_CTRL = 0x140C
+    constante PHY_100AB_EN = 0x20000             ; bit 17
+    constante PHY_POWER_DOWN = 0x4000            ; bit 14
+    constante PHY_PLL_ON = 0x2000                ; bit 13
+    constante PHY_RST_ANALOG = 0x1000            ; bit 12
+    constante PHY_HIB_PULSE = 0x0800             ; bit 11
+    constante PHY_HIB_EN = 0x0400                ; bit 10
+    constante PHY_IDDQ = 0x0080                  ; bit 7
+    constante PHY_GATE_25M = 0x0020              ; bit 5
+    constante PHY_LED_MODE = 0x0004              ; bit 2
+    constante PHY_DSPRST_OUT = 0x0001            ; bit 0
+    constante R_MAC_STS = 0x1410
+    constante MAC_STS_IDLE = 0x000F              ; bits 0..3
+    constante R_MDIO = 0x1414
+    constante MDIO_MODE_EXT = 0x40000000         ; bit 30
+    constante MDIO_BUSY = 0x08000000             ; bit 27
+    constante MDIO_START = 0x00800000            ; bit 23
+    constante MDIO_SPRES_PRMBL = 0x00400000      ; bit 22
+    constante MDIO_OP_READ = 0x00200000          ; bit 21
+    constante R_MDIO_EXTN = 0x1448
+    constante R_SERDES = 0x1424
+    constante SERDES_PHYCLK_SLWDWN = 0x40000     ; bit 18
+    constante SERDES_MACCLK_SLWDWN = 0x20000     ; bit 17
+    constante R_LPI_CTRL = 0x1440
+    constante LPI_CTRL_EN = 0x0001
+    constante R_IDLE_DECISN = 0x1474
+    constante R_MAC_CTRL = 0x1480
+    constante MAC_FAST_PAUSE = 0x80000000        ; bit 31
+    constante MAC_WOLSPED_SWEN = 0x40000000      ; bit 30
+    constante MAC_MHASH_HI5B = 0x20000000        ; bit 29
+    constante MAC_BRD_EN = 0x04000000            ; bit 26
+    constante MAC_MULTIALL_EN = 0x02000000       ; bit 25
+    constante MAC_PROMISC_EN = 0x8000            ; bit 15
+    constante MAC_PCRCE = 0x0080                 ; bit 7
+    constante MAC_CRCE = 0x0040                  ; bit 6
+    constante MAC_FULLD = 0x0020                 ; bit 5
+    constante MAC_RXFC_EN = 0x0008               ; bit 3
+    constante MAC_TXFC_EN = 0x0004               ; bit 2
+    constante MAC_RX_EN = 0x0002                 ; bit 1
+    constante MAC_TX_EN = 0x0001                 ; bit 0
+    constante R_STAD0 = 0x1488                   ; la MAC (parte baja)
+    constante R_STAD1 = 0x148C                   ; la MAC (parte alta)
+    constante R_HASH0 = 0x1490
+    constante R_HASH1 = 0x1494
+    constante R_MTU = 0x149C
+    constante R_WOL0 = 0x14A0
+    constante R_SRAM5 = 0x1524
+    constante R_SRAM9 = 0x1534
+    constante SRAM_LOAD_PTR = 0x0001
+    constante R_RX_BASE_HI = 0x1540
+    constante R_TX_BASE_HI = 0x1544
+    constante R_RFD_ADDR_LO = 0x1550
+    constante R_RFD_RING_SZ = 0x1560
+    constante R_RFD_BUF_SZ = 0x1564
+    constante R_RRD_ADDR_LO = 0x1568
+    constante R_RRD_RING_SZ = 0x1578
+    constante R_TPD0_ADDR_LO = 0x1580
+    constante R_TPD_RING_SZ = 0x1584
+    constante R_TPD0_PIDX = 0x15F2               ; índice «productor» de envío (16 bits)
+    constante R_TPD0_CIDX = 0x15F6               ; índice «consumidor» de envío (16 bits)
+    constante R_RFD_PIDX = 0x15E0                ; índice «productor» de RFD (16 bits)
+    constante R_TXQ0 = 0x1590
+    constante TXQ0_EN = 0x0020                   ; bit 5
+    constante R_TXQ1 = 0x1594
+    constante TXQ1_DROP_EN = 0x0800              ; bit 11
+    constante R_RXQ0 = 0x15A0
+    constante RXQ0_EN = 0x80000000               ; bit 31
+    constante RXQ0_RSS_HASH_EN = 0x20000000      ; bit 29
+    constante R_RXQ2 = 0x15A8
+    constante R_DMA = 0x15C0
+    constante R_SMB_TIMER = 0x15C4
+    constante R_TINT_TPD_THR = 0x15C8
+    constante R_TINT_TIMER = 0x15CC
+    constante R_ISR = 0x1600
+    constante ISR_DIS = 0x80000000               ; bit 31
+    constante R_IMR = 0x1604
+    constante R_INT_RETRIG = 0x1608
+    constante R_DRV = 0x1804
+    constante DRV_PHY_AUTO = 0x10000000          ; bit 28
+    constante DRV_PHY_100 = 0x04000000           ; bit 26
+    constante DRV_PHY_10 = 0x02000000            ; bit 25
+    constante DRV_PHY_DUPLEX = 0x01000000        ; bit 24
+    constante DRV_PHY_MASCARA = 0x1FE00000       ; el campo (bits 21..28)
+    constante R_CLK_GATE = 0x1814
+    constante CLK_GATE_ALL = 0x003F
+    constante R_WRR = 0x1938
+    constante R_HQTPD = 0x193C
+    constante R_MISC = 0x19C0
+    constante MISC_INTNLOSC_OPEN = 0x0008        ; bit 3
+    constante MISC_ISO_EN = 0x1000               ; bit 12
+    constante R_MSIC2 = 0x19C8
+    constante MSIC2_CALB_START = 0x0001
+    constante R_MISC3 = 0x19CC
+    constante MISC3_25M_BY_SW = 0x0002           ; bit 1
+    constante MISC3_25M_NOTO_INTNL = 0x0001      ; bit 0
+
+    ; ---- registros del PHY (MII) ----
+    constante P_BMCR = 0x00
+    constante P_BMSR = 0x01
+    constante P_PHYSID1 = 0x02
+    constante P_PHYSID2 = 0x03
+    constante P_ADVERTISE = 0x04
+    constante P_CTRL1000 = 0x09
+    constante P_PSSR = 0x11                       ; estado específico: velocidad y dúplex
+    constante PSSR_RESUELTO = 0x0800             ; velocidad/dúplex resueltos
+    constante PSSR_DUPLEX = 0x2000
+    constante PSSR_VELMASCARA = 0xC000
+    constante PSSR_1000 = 0x8000
+    constante PSSR_100 = 0x4000
+    constante P_IER = 0x12                        ; interrupciones del PHY
+    constante IER_LINK_UP = 0x0400
+    constante IER_LINK_DOWN = 0x0800
+    constante P_ISR = 0x13
+    constante P_DBG_ADDR = 0x1D
+    constante P_DBG_DATA = 0x1E
+    constante BMSR_LSTATUS = 0x0004
+    constante BMCR_RESET = 0x8000
+    constante BMCR_ANENABLE = 0x1000
+    constante BMCR_ANRESTART = 0x0200
+    constante PHY_INITED = 0x003F
+
+    ; registros de depuración y ampliados del PHY (los valores recomendados)
+    constante DBG_LEGCYPS = 0x29
+    constante DBG_SYSMODCTRL = 0x04
+    constante DBG_TST10BTCFG = 0x12
+    constante DBG_SRDSYSMOD = 0x05
+    constante DBG_TST100BTCFG = 0x36
+    constante DBG_ANACTRL = 0x00
+    constante DBG_GREENCFG2 = 0x3D
+    constante GREENCFG2_GATE_DFSE = 0x0080
+    constante MMD_PCS = 3
+    constante MMD_ANEG = 7
+    constante EXT_VDRVBIAS = 0x8062
+    constante EXT_LOCAL_EEEADV = 0x3C
+    constante EXT_NLP78 = 0x8027
+    constante EXT_S3DIG10 = 0x8023
+
+    ; ---- los anillos (bastan para el Termómetro; trama entera en un búfer) ----
+    constante NRX = 32                           ; descriptores de recepción
+    constante NTX = 16                           ; descriptores de envío
+    constante BUF = 2048                         ; cada búfer (recepción y envío)
+    constante RXBUF = 1536                        ; lo que se le dice a la tarjeta de cada búfer de recepción
+    constante EOP = 0x80000000                   ; fin de trama (palabra 1 del TPD)
+    constante RRD_UPDATED = 0x80000000           ; la RRD vale (palabra 3)
+    constante RRD_ERR_RES = 0x00100000           ; error de recepción (palabra 3, bit 20)
+    constante RRD_ERR_LEN = 0x40000000           ; error de longitud (palabra 3, bit 30)
+    ; los tres anillos, dentro de una página de DMA
+    constante O_RFD = 0x0000
+    constante O_RRD = 0x0400
+    constante O_TPD = 0x0800
+
+    variable base: nat32                         ; dónde se ven los registros (0: no hay)
+    variable pci_a: nat32
+    variable rev: nat32                          ; la revisión real (>> 3)
+    variable con_cr: bool                        ; con lector de tarjetas (bit 0 de la revisión)
+    variable rev_a: bool                         ; revisión A0/A1
+    variable giga: bool                          ; la de gigabit (bit 0 del modelo)
+    variable rx_ctrl: nat32                      ; lo que se lleva en MAC_CTRL
+    variable corre, lnk, up, dúplex_full: bool
+    variable velo: nat32                         ; 1: 10, 2: 100, 3: 1000
+    variable anillos: puntero a byte
+    variable anillos_f: nat32
+    variable rx: puntero a byte                  ; los búferes de recepción
+    variable rx_f: nat32
+    variable tx: puntero a byte                  ; los búferes de envío
+    variable tx_f: nat32
+    variable rx_lee, rx_pone, rrd_lee: nat32     ; índices de recepción
+    variable tx_prod: nat32                      ; índice de envío
+    variable phst, malas, sin_envío: nat32
+    público variable familia: arreglo [40] de byte
+
+    ; ---- los registros, por la memoria ----
+    función r32(d: nat32): nat32
+        variable p: puntero a nat32
+        p := puntero(base + d)
+        devolver valor(p)
+    fin
+    función r16(d: nat32): nat32
+        variable p: puntero a nat16
+        p := puntero(base + d)
+        devolver valor(p)
+    fin
+    función w32(d: nat32, v: nat32)
+        variable p: puntero a nat32
+        p := puntero(base + d)
+        valor(p) := v
+    fin
+    función w16(d: nat32, v: nat32)
+        variable p: puntero a nat16
+        p := puntero(base + d)
+        valor(p) := nat16(v)
+    fin
+
+    ; ---- el PHY, por MDIO (hw.c de alx) ----
+    ; el reloj: rápido con enlace, lento mientras no (más seguro al arrancar)
+    función reloj(): nat32
+        si lnk entonces devolver 0 fin           ; 25M/4
+        devolver 7                               ; 25M/128
+    fin
+    función mdio_espera(): bool
+        variable i: nat32
+        para i desde 1 hasta 120 hacer
+            si r32(R_MDIO) yb MDIO_BUSY = 0 entonces devolver cierto fin
+            espera_us(10)
+        fin
+        devolver falso
+    fin
+    función phy_lee(reg: nat32): nat32
+        w32(R_MDIO, MDIO_SPRES_PRMBL ob (reloj() << 24) ob (reg << 16) ob MDIO_START ob MDIO_OP_READ)
+        si no mdio_espera() entonces devolver 0xFFFF fin
+        devolver r32(R_MDIO) yb 0xFFFF
+    fin
+    función phy_pon(reg: nat32, v: nat32)
+        w32(R_MDIO, MDIO_SPRES_PRMBL ob (reloj() << 24) ob (reg << 16) ob (v yb 0xFFFF) ob MDIO_START)
+        mdio_espera()
+    fin
+    ; los registros ampliados (MMD): dispositivo «dev», registro de 16 bits
+    función phy_ext_lee(dev: nat32, reg: nat32): nat32
+        w32(R_MDIO_EXTN, (dev << 16) ob (reg yb 0xFFFF))
+        w32(R_MDIO, MDIO_SPRES_PRMBL ob (reloj() << 24) ob MDIO_START ob MDIO_MODE_EXT ob MDIO_OP_READ)
+        si no mdio_espera() entonces devolver 0xFFFF fin
+        devolver r32(R_MDIO) yb 0xFFFF
+    fin
+    función phy_ext_pon(dev: nat32, reg: nat32, v: nat32)
+        w32(R_MDIO_EXTN, (dev << 16) ob (reg yb 0xFFFF))
+        w32(R_MDIO, MDIO_SPRES_PRMBL ob (reloj() << 24) ob (v yb 0xFFFF) ob MDIO_START ob MDIO_MODE_EXT)
+        mdio_espera()
+    fin
+    ; los registros de depuración (DBG): por la dirección y el dato
+    función phy_dbg_lee(reg: nat32): nat32
+        phy_pon(P_DBG_ADDR, reg)
+        devolver phy_lee(P_DBG_DATA)
+    fin
+    función phy_dbg_pon(reg: nat32, v: nat32)
+        phy_pon(P_DBG_ADDR, reg)
+        phy_pon(P_DBG_DATA, v)
+    fin
+
+    ; ---- la capacidad PCI «cuál»: su sitio en la configuración (0 si no está) ----
+    función capacidad(cuál: nat32): nat32
+        variable p, n, v: nat32
+        p := (pci_leer(pci_a, 0x34) yb 0xFF) yb 0xFC
+        n := 0
+        mientras p <> 0 y n < 48 hacer
+            v := pci_leer(pci_a, p)
+            si v yb 0xFF = cuál entonces devolver p fin
+            p := ((v >> 8) yb 0xFF) yb 0xFC
+            n := n + 1
+        fin
+        devolver 0
+    fin
+
+    ; ---- la MAC: primero de los registros; si no, de la eFuse/eeprom ----
+    función mac_vale(mac: puntero a byte): bool
+        variable i, c: nat32
+        si mac[0] yb 1 <> 0 entonces devolver falso fin      ; no puede ser de multidifusión
+        c := 0
+        para i desde 0 hasta 5 hacer c := c ob mac[i] fin
+        devolver c <> 0
+    fin
+    función lee_mac_reg(mac: puntero a byte): bool
+        variable m0, m1: nat32
+        m0 := r32(R_STAD0)
+        m1 := r32(R_STAD1)
+        mac[0] := byte(m1 >> 8)
+        mac[1] := byte(m1)
+        mac[2] := byte(m0 >> 24)
+        mac[3] := byte(m0 >> 16)
+        mac[4] := byte(m0 >> 8)
+        mac[5] := byte(m0)
+        devolver mac_vale(mac)
+    fin
+    ; espera a que se apaguen los bits «espera» del registro (hasta 100 ms)
+    función espera_reg(reg: nat32, bits: nat32): bool
+        variable i: nat32
+        para i desde 1 hasta 100 hacer
+            si r32(reg) yb bits = 0 entonces devolver cierto fin
+            espera_us(1000)
+        fin
+        devolver falso
+    fin
+    función lee_mac(mac: puntero a byte): bool
+        variable v: nat32
+        si lee_mac_reg(mac) entonces devolver cierto fin
+        ; de la eFuse
+        si no espera_reg(R_SLD, SLD_STAT ob SLD_START) entonces devolver falso fin
+        w32(R_SLD, r32(R_SLD) ob SLD_START)
+        si no espera_reg(R_SLD, SLD_START) entonces devolver falso fin
+        si lee_mac_reg(mac) entonces devolver cierto fin
+        ; de la flash/eeprom, si la hay
+        v := r32(R_EFLD)
+        si v yb (EFLD_F_EXIST ob EFLD_E_EXIST) <> 0 entonces
+            si no espera_reg(R_EFLD, EFLD_STAT ob EFLD_START) entonces devolver falso fin
+            w32(R_EFLD, r32(R_EFLD) ob EFLD_START)
+            si no espera_reg(R_EFLD, EFLD_START) entonces devolver falso fin
+            si lee_mac_reg(mac) entonces devolver cierto fin
+        fin
+        devolver falso
+    fin
+    función pon_mac(mac: puntero a byte)
+        w32(R_STAD0, (nat32(mac[2]) << 24) ob (nat32(mac[3]) << 16) ob (nat32(mac[4]) << 8) ob mac[5])
+        w32(R_STAD1, (nat32(mac[0]) << 8) ob mac[1])
+    fin
+
+    ; ---- el oscilador interno (alx_reset_osc) ----
+    función reinicia_osc()
+        variable v, v2: nat32
+        v := r32(R_MISC3)
+        w32(R_MISC3, (v yb nob nat32(MISC3_25M_BY_SW)) ob MISC3_25M_NOTO_INTNL)
+        v := r32(R_MISC)
+        si rev >= 2 entonces
+            v := (v yb nob nat32(0x7 << 21)) ob (0x7 << 21)     ; PSW_OCP al valor por defecto
+            v := v yb nob nat32(MISC_INTNLOSC_OPEN)
+            w32(R_MISC, v)
+            w32(R_MISC, v ob MISC_INTNLOSC_OPEN)                ; un 0->1 recalibra el oscilador
+            v2 := r32(R_MSIC2) yb nob nat32(MSIC2_CALB_START)
+            w32(R_MSIC2, v2)
+            w32(R_MSIC2, v2 ob MSIC2_CALB_START)
+        sino
+            v := v yb nob nat32(MISC_INTNLOSC_OPEN)
+            si rev_a entonces v := v yb nob nat32(MISC_ISO_EN) fin
+            w32(R_MISC, v ob MISC_INTNLOSC_OPEN)
+            w32(R_MISC, v)
+        fin
+        espera_us(20)
+    fin
+
+    ; ---- parar el MAC (alx_stop_mac): falso si no se queda quieto ----
+    función para_mac(): bool
+        variable i: nat32
+        w32(R_RXQ0, r32(R_RXQ0) yb nob nat32(RXQ0_EN))
+        w32(R_TXQ0, r32(R_TXQ0) yb nob nat32(TXQ0_EN))
+        espera_us(40)
+        rx_ctrl := rx_ctrl yb nob nat32(MAC_RX_EN ob MAC_TX_EN)
+        w32(R_MAC_CTRL, rx_ctrl)
+        para i desde 1 hasta 50 hacer
+            si r32(R_MAC_STS) yb MAC_STS_IDLE = 0 entonces devolver cierto fin
+            espera_us(10)
+        fin
+        devolver falso
+    fin
+
+    ; ---- reiniciar el MAC y el DMA (alx_reset_mac) ----
+    función reinicia_mac(): bool
+        variable v, pm: nat32
+        variable i: nat32
+        variable acr: bool
+        acr := rev_a y con_cr
+        pm := 0
+        ; apagar interrupciones y las colas
+        w32(0x0090, 0xFFFFFFFF)                  ; MSIX_MASK
+        w32(R_IMR, 0)
+        w32(R_ISR, ISR_DIS)
+        si no para_mac() entonces apunta("atheros: (!) el MAC no se quedó quieto antes del reinicio") fin
+        ; apaño del reinicio: deja el productor de RFD en 1 y espera a que se ponga a 0
+        w32(R_RFD_PIDX, 1)
+        ; sin L0s/L1 antes del reinicio (solo en revisión A con lector)
+        si acr entonces
+            pm := r32(R_PMCTRL)
+            si pm yb (PMCTRL_L1_EN ob PMCTRL_L0S_EN) <> 0 entonces
+                w32(R_PMCTRL, pm yb nob nat32(PMCTRL_L1_EN ob PMCTRL_L0S_EN))
+            fin
+        fin
+        ; reiniciar todo el MAC
+        v := r32(R_MASTER)
+        w32(R_MASTER, v ob MASTER_DMA_MAC_RST ob MASTER_OOB_DIS)
+        espera_us(10)
+        para i desde 1 hasta 50 hacer
+            si r32(R_RFD_PIDX) = 0 entonces romper fin
+            espera_us(10)
+        fin
+        para i desde 1 hasta 50 hacer
+            si r32(R_MASTER) yb MASTER_DMA_MAC_RST = 0 entonces romper fin
+            espera_us(10)
+        fin
+        si r32(R_MASTER) yb MASTER_DMA_MAC_RST <> 0 entonces
+            apunta("atheros: el reinicio del MAC no acaba")
+            devolver falso
+        fin
+        espera_us(10)
+        si acr entonces
+            w32(R_MASTER, r32(R_MASTER) ob MASTER_PCLKSEL_SRDS)
+            si pm yb (PMCTRL_L1_EN ob PMCTRL_L0S_EN) <> 0 entonces w32(R_PMCTRL, pm) fin
+        fin
+        reinicia_osc()
+        ; dejar el oscilador a cargo del hardware (y quitar el aislamiento en rev A)
+        v := r32(R_MISC3)
+        w32(R_MISC3, (v yb nob nat32(MISC3_25M_BY_SW)) ob MISC3_25M_NOTO_INTNL)
+        v := r32(R_MISC) yb nob nat32(MISC_INTNLOSC_OPEN)
+        si rev_a entonces v := v yb nob nat32(MISC_ISO_EN) fin
+        w32(R_MISC, v)
+        espera_us(20)
+        ; el programa manda la velocidad/dúplex y el algoritmo de hash
+        w32(R_MAC_CTRL, rx_ctrl)
+        w32(R_SERDES, r32(R_SERDES) ob SERDES_MACCLK_SLWDWN ob SERDES_PHYCLK_SLWDWN)
+        devolver cierto
+    fin
+
+    ; ---- reiniciar el PHY (alx_reset_phy) ----
+    función reinicia_phy()
+        variable v, g: nat32
+        variable i: nat32
+        v := r32(R_PHY_CTRL)
+        v := v yb nob nat32(PHY_DSPRST_OUT ob PHY_IDDQ ob PHY_GATE_25M ob PHY_POWER_DOWN ob PHY_LED_MODE ob PHY_100AB_EN ob PHY_PLL_ON)
+        v := v ob PHY_RST_ANALOG
+        v := v ob PHY_HIB_PULSE ob PHY_HIB_EN
+        w32(R_PHY_CTRL, v)
+        espera_us(10)
+        w32(R_PHY_CTRL, v ob PHY_DSPRST_OUT)
+        para i desde 1 hasta 80 hacer espera_us(10) fin
+        ; ahorro de energía e hibernación del PHY
+        phy_dbg_pon(DBG_LEGCYPS, 0x129D)
+        phy_dbg_pon(DBG_SYSMODCTRL, 0xBB8B)
+        phy_ext_pon(MMD_PCS, EXT_VDRVBIAS, 0x3)
+        ; sin EEE (bajo consumo): en portátiles corta y vuelve el enlace
+        w32(R_LPI_CTRL, r32(R_LPI_CTRL) yb nob nat32(LPI_CTRL_EN))
+        phy_ext_pon(MMD_ANEG, EXT_LOCAL_EEEADV, 0)
+        phy_dbg_pon(DBG_TST10BTCFG, 0x4C04)
+        phy_dbg_pon(DBG_SRDSYSMOD, 0x2C46)
+        phy_dbg_pon(DBG_TST100BTCFG, 0xE12C)
+        phy_dbg_pon(DBG_ANACTRL, 0x02EF)
+        g := phy_dbg_lee(DBG_GREENCFG2)
+        phy_dbg_pon(DBG_GREENCFG2, g yb nob nat32(GREENCFG2_GATE_DFSE))
+        phy_ext_pon(MMD_ANEG, EXT_NLP78, 0x8A05)
+        phy_ext_pon(MMD_ANEG, EXT_S3DIG10, 0)
+        ; las interrupciones del PHY (aunque no las usemos, el estado interno se limpia al leer P_ISR)
+        phy_pon(P_IER, IER_LINK_UP ob IER_LINK_DOWN)
+    fin
+
+    ; ---- el PCI Express (alx_reset_pcie) ----
+    función reinicia_pcie()
+        variable v: nat32
+        w32(R_WOL0, 0)
+        w32(R_PDLL_TRNS1, r32(R_PDLL_TRNS1) yb nob nat32(PDLL_D3PLLOFF))
+        w32(R_UE_SVRT, r32(R_UE_SVRT) yb nob nat32(UE_DLPROTERR ob UE_FCPROTERR))
+        v := r32(R_MASTER)
+        si acr_global() entonces
+            si v yb MASTER_WAKEN_25M = 0 o v yb MASTER_PCLKSEL_SRDS = 0 entonces
+                w32(R_MASTER, v ob MASTER_PCLKSEL_SRDS ob MASTER_WAKEN_25M)
+            fin
+        sino
+            si v yb MASTER_WAKEN_25M = 0 o v yb MASTER_PCLKSEL_SRDS <> 0 entonces
+                w32(R_MASTER, (v yb nob nat32(MASTER_PCLKSEL_SRDS)) ob MASTER_WAKEN_25M)
+            fin
+        fin
+        aspm(falso, falso)                       ; ASPM apagado (portátil: cortes y latencia)
+        espera_us(10)
+    fin
+    función acr_global(): bool
+        devolver rev_a y con_cr
+    fin
+
+    ; ---- ASPM (alx_enable_aspm): aquí se llama con los dos a falso (apagado) ----
+    función aspm(l0s: bool, l1: bool)
+        variable pm: nat32
+        pm := r32(R_PMCTRL)
+        pm := (pm yb nob nat32(0xF << 24)) ob (0xC << 24)        ; LCKDET_TIMER por defecto
+        pm := pm ob PMCTRL_RCVR_WT_1US ob PMCTRL_L1_CLKSW_EN ob PMCTRL_L1_SRDSRX_PWD
+        pm := (pm yb nob nat32(0xF << 20)) ob (0xF << 20)        ; L1REQ_TO por defecto
+        pm := (pm yb nob nat32(0x7 << 16)) ob (0x4 << 16)        ; L1_TIMER = 16 us
+        pm := pm yb nob nat32(PMCTRL_L1_SRDS_EN ob PMCTRL_L1_SRDSPLL_EN ob PMCTRL_L1_BUFSRX_EN ob PMCTRL_SADLY_EN ob PMCTRL_HOTRST_WTEN ob PMCTRL_L0S_EN ob PMCTRL_L1_EN ob PMCTRL_ASPM_FCEN ob PMCTRL_TXL1_AFTER_L0S ob PMCTRL_RXL1_AFTER_L0S)
+        si acr_global() entonces pm := pm ob PMCTRL_L1_SRDS_EN ob PMCTRL_L1_SRDSPLL_EN fin
+        si l0s entonces pm := pm ob PMCTRL_L0S_EN ob PMCTRL_ASPM_FCEN fin
+        si l1 entonces pm := pm ob PMCTRL_L1_EN ob PMCTRL_ASPM_FCEN fin
+        w32(R_PMCTRL, pm)
+    fin
+
+    ; ---- negociar velocidad y dúplex (alx_setup_speed_duplex, modo automático) ----
+    función negocia()
+        variable v, adv, gig: nat32
+        phy_pon(P_DBG_ADDR, 0)
+        v := r32(R_DRV) yb nob nat32(DRV_PHY_MASCARA)
+        ; se anuncian 10 y 100 (completo y medio) y pausa; 1000 en las de gigabit
+        adv := 0x0001 ob 0x0020 ob 0x0040 ob 0x0080 ob 0x0100 ob 0x0400     ; CSMA|10H|10F|100H|100F|PAUSE
+        gig := 0
+        si giga entonces gig := 0x0200 fin                       ; 1000BASE-T completo
+        phy_pon(P_ADVERTISE, adv)
+        phy_pon(P_CTRL1000, gig)
+        phy_pon(P_BMCR, BMCR_RESET ob BMCR_ANENABLE ob BMCR_ANRESTART)
+        phy_pon(P_DBG_ADDR, PHY_INITED)
+        v := v ob DRV_PHY_AUTO ob DRV_PHY_10 ob DRV_PHY_100 ob DRV_PHY_DUPLEX
+        w32(R_DRV, v)
+    fin
+
+    ; ---- configuración general del MAC (alx_configure_basic + alx_configure) ----
+    función configura(mac: puntero a byte)
+        variable v, rawmtu, maxpl, rxflen, xoff, xon, chnl: nat32
+        pon_mac(mac)
+        w32(R_CLK_GATE, CLK_GATE_ALL)
+        si rev >= 2 entonces w32(R_IDLE_DECISN, 0x400) fin
+        w32(R_SMB_TIMER, 400 * 500)
+        v := r32(R_MASTER) ob MASTER_IRQMOD2_EN ob MASTER_IRQMOD1_EN ob MASTER_SYSALVTIMER_EN
+        w32(R_MASTER, v)
+        w32(R_IRQ_MODU_TIMER, 100)               ; (imt 200) >> 1
+        w32(R_INT_RETRIG, 20000)
+        w32(R_TINT_TPD_THR, NTX div 3)
+        w32(R_TINT_TIMER, 200)
+        rawmtu := 1500 + 14 + 4 + 4              ; 1522 (MTU + cabecera + FCS + VLAN)
+        w32(R_MTU, rawmtu)
+        w32(R_TXQ1, ((rawmtu + 7) >> 3) ob TXQ1_DROP_EN)
+        ; el DMA lee de 512 en 512 (el valor normal de la BIOS): maxpl = 512 >> 8 = 2
+        maxpl := 2
+        chnl := 2
+        si rev >= 2 entonces chnl := 4 fin
+        ; TXQ0: prebúsqueda de TPD y de FIFO, modo mejorado
+        w32(R_TXQ0, (5 << 0) ob 0x40 ob 0x80 ob 0x10 ob (0x200 << 16))
+        w32(R_HQTPD, (5 << 0) ob (5 << 4) ob (5 << 8) ob 0x80000000)
+        ; control de flujo de recepción, según el FIFO (SRAM5, en unidades de 8 octetos)
+        rxflen := (r32(R_SRAM5) yb 0xFFF) << 3
+        xoff := 1536 >> 3
+        si rxflen > 8192 entonces xon := (rxflen - 3212) >> 3 sino xon := (rxflen - 1536) >> 3 fin
+        w32(R_RXQ2, (xoff << 16) ob xon)
+        ; RXQ0: 8 RFD por delante, sin RSS, tabla IDT por defecto, análisis IPv6
+        v := (8 << 20) ob (0x100 << 8) ob 0x80
+        si giga entonces v := v ob 0x3 fin                       ; umbral ASPM 100M
+        w32(R_RXQ0, v)
+        ; el DMA: orden de salida, prioridad de datos, canales
+        w32(R_DMA, (4 << 0) ob 0x400 ob (maxpl << 4) ob (4 << 16) ob (15 << 11) ob ((chnl - 1) << 26))
+        ; pesos de las colas de envío
+        w32(R_WRR, (3 << 29) ob (4 << 0) ob (4 << 8) ob (4 << 16) ob (4 << 24))
+        ; sin RSS, y las tramas: a esta dirección y las de difusión (BRD ya está en rx_ctrl)
+        w32(R_RXQ0, r32(R_RXQ0) yb nob nat32(RXQ0_RSS_HASH_EN))
+        w32(R_HASH0, 0)
+        w32(R_HASH1, 0)
+        rx_ctrl := rx_ctrl yb nob nat32(MAC_PROMISC_EN ob MAC_MULTIALL_EN)
+        w32(R_MAC_CTRL, rx_ctrl)
+    fin
+
+    ; ---- los anillos en memoria (como alx_init_ring_ptrs) ----
+    función init_anillos()
+        variable p: puntero a nat32
+        variable i: nat32
+        ; las direcciones y los tamaños
+        w32(R_TX_BASE_HI, 0)
+        w32(R_RX_BASE_HI, 0)
+        w32(R_RFD_ADDR_LO, anillos_f + O_RFD)
+        w32(R_RRD_ADDR_LO, anillos_f + O_RRD)
+        w32(R_TPD0_ADDR_LO, anillos_f + O_TPD)
+        w32(R_RFD_RING_SZ, NRX)
+        w32(R_RRD_RING_SZ, NRX)
+        w32(R_RFD_BUF_SZ, RXBUF)
+        w32(R_TPD_RING_SZ, NTX)
+        ; las RFD, con la dirección de cada búfer (todas iguales de tamaño)
+        para i desde 0 hasta NRX - 1 hacer
+            p := puntero(anillos + O_RFD + i * 8)
+            p[0] := rx_f + i * BUF
+            p[1] := 0
+        fin
+        rx_lee := 0
+        rx_pone := 0
+        rrd_lee := 0
+        tx_prod := 0
+        ; cargar los punteros en el chip
+        w32(R_SRAM9, SRAM_LOAD_PTR)
+    fin
+
+    ; da a la tarjeta los búferes libres (hasta dejar un hueco antes del que lee)
+    función rellena_rx()
+        variable p: puntero a nat32
+        variable cur, sig, n: nat32
+        cur := rx_pone
+        n := 0
+        mientras cierto hacer
+            sig := (cur + 1) mod NRX
+            si sig = rx_lee entonces romper fin
+            p := puntero(anillos + O_RFD + cur * 8)
+            p[0] := rx_f + cur * BUF
+            p[1] := 0
+            cur := sig
+            n := n + 1
+        fin
+        si n > 0 entonces
+            rx_pone := cur
+            w16(R_RFD_PIDX, cur)
+        fin
+    fin
+
+    ; ---- encender el MAC y las colas cuando hay enlace (alx_start_mac) ----
+    función arranca_mac()
+        variable mac: nat32
+        w32(R_RXQ0, r32(R_RXQ0) ob RXQ0_EN)
+        w32(R_TXQ0, r32(R_TXQ0) ob TXQ0_EN)
+        mac := rx_ctrl
+        si dúplex_full entonces mac := mac ob MAC_FULLD sino mac := mac yb nob nat32(MAC_FULLD) fin
+        mac := mac yb nob nat32(0x3 << 20)
+        si velo = 3 entonces mac := mac ob (2 << 20) sino mac := mac ob (1 << 20) fin
+        mac := mac ob MAC_TX_EN ob MAC_RX_EN
+        rx_ctrl := mac
+        w32(R_MAC_CTRL, mac)
+    fin
+
+    ; ---- mirar el enlace por el PHY (alx_read_phy_link + alx_check_link) ----
+    función mira_enlace()
+        variable bmsr, pssr, vm: nat32
+        si base = 0 o no corre entonces devolver fin
+        phy_lee(P_ISR)                           ; limpia el estado interno del PHY
+        bmsr := phy_lee(P_BMSR)
+        bmsr := phy_lee(P_BMSR)                  ; dos veces (es un estado con retención)
+        si bmsr = 0xFFFF entonces devolver fin
+        si bmsr yb BMSR_LSTATUS = 0 entonces
+            si up entonces apunta("atheros: sin enlace (¿el cable?)") fin
+            lnk := falso
+            up := falso
+            velo := 0
+            devolver
+        fin
+        pssr := phy_lee(P_PSSR)
+        si pssr <> phst entonces apunta4("atheros: PHY estado %04X (velocidad %u)", pssr, (pssr >> 14) yb 3, 0, 0) fin
+        phst := pssr
+        si pssr yb PSSR_RESUELTO = 0 entonces devolver fin       ; aún negociando
+        vm := pssr yb PSSR_VELMASCARA
+        si vm = PSSR_1000 entonces velo := 3
+        sino si vm = PSSR_100 entonces velo := 2
+        sino velo := 1 fin
+        dúplex_full := pssr yb PSSR_DUPLEX <> 0
+        lnk := cierto
+        si no up entonces
+            arranca_mac()
+            up := cierto
+            apunta4("atheros: enlace a %u Mbit/s; el MAC envía y recibe", alx_velocidad(), 0, 0, 0)
+        fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  Lo que usa rtarjeta.cas
+    ; -------------------------------------------------------------------------
+    público función alx_iniciar(a: nat32, mac: puntero a byte): bool
+        variable bar, modelo, revb: nat32
+        variable p: puntero a nat32
+        pci_a := a
+        base := 0
+        corre := falso
+        lnk := falso
+        up := falso
+        velo := 0
+        malas := 0
+        sin_envío := 0
+        phst := 0xFFFFFFFF
+        ; los registros, por la memoria (BAR0)
+        bar := pci_leer(a, 0x10)
+        si bar yb 1 <> 0 o bar yb 0xFFFFFFF0 = 0 entonces
+            apunta("atheros: sus registros no están en la memoria")
+            devolver falso
+        fin
+        si bar yb 6 = 4 y pci_leer(a, 0x14) <> 0 entonces
+            apunta("atheros: sus registros están por encima de los 4 GB")
+            devolver falso
+        fin
+        p := registros(bar yb 0xFFFFFFF0, 0x40000)
+        si p = nulo entonces
+            apunta("atheros: no se pueden ver sus registros")
+            devolver falso
+        fin
+        base := nat32(p)
+        si r32(R_MASTER) = 0xFFFFFFFF entonces
+            apunta("atheros: no contesta (sus registros dan FF)")
+            base := 0
+            devolver falso
+        fin
+        ; la revisión (bit 0: lector de tarjetas; bits 2 en adelante: la de verdad) y el modelo
+        revb := pci_leer(a, 8) yb 0xFF
+        rev := revb >> 3
+        con_cr := revb yb 1 <> 0
+        rev_a := rev = 0 o rev = 1
+        modelo := pci_leer(a, 0) >> 16
+        giga := modelo yb 1 <> 0
+        nombre_de(modelo)
+        apunta4("atheros: %s (modelo 1969:%04X, revisión %u)", nat32(dirección(familia[0])), modelo, rev, 0)
+        ; MAC_CTRL de partida (como alx_init_sw): sin RX/TX todavía
+        rx_ctrl := MAC_WOLSPED_SWEN ob MAC_MHASH_HI5B ob MAC_BRD_EN ob MAC_PCRCE ob MAC_CRCE ob MAC_RXFC_EN ob MAC_TXFC_EN ob (7 << 10)
+        ; arranque: PCI Express, PHY, MAC y negociación
+        reinicia_pcie()
+        reinicia_phy()
+        si no reinicia_mac() entonces
+            base := 0
+            devolver falso
+        fin
+        negocia()
+        ; la MAC
+        si no lee_mac(mac) entonces
+            apunta("atheros: no se puede leer la MAC")
+            base := 0
+            devolver falso
+        fin
+        apunta4("atheros: MAC %02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3])
+        ; la memoria de los anillos y los búferes
+        anillos := memoria_dma(1, anillos_f)
+        rx := memoria_dma(NRX * BUF div 4096, rx_f)
+        tx := memoria_dma(NTX * BUF div 4096, tx_f)
+        si anillos = nulo o rx = nulo o tx = nulo entonces
+            apunta("atheros: no hay memoria para los anillos")
+            base := 0
+            devolver falso
+        fin
+        llenar(anillos, 4096, 0)                  ; RRD a cero: que no digan «vale» de entrada
+        init_anillos()
+        configura(mac)
+        rellena_rx()
+        ; sin interrupciones: se mira en cada vuelta
+        w32(R_IMR, 0)
+        w32(R_ISR, ISR_DIS)
+        corre := cierto
+        apunta4("atheros: en marcha (RXQ0 %08X, TXQ0 %08X, MAC_CTRL %08X)", r32(R_RXQ0), r32(R_TXQ0), r32(R_MAC_CTRL), 0)
+        ; (la negociación tarda unos segundos; el enlace se mira en alx_atender)
+        devolver cierto
+    fin
+
+    función nombre_de(modelo: nat32)
+        si modelo = 0xE091 entonces copiar(familia, "Qualcomm Atheros Killer E2200")
+        sino si modelo = 0xE0A1 entonces copiar(familia, "Qualcomm Atheros Killer E2400")
+        sino si modelo = 0xE0B1 entonces copiar(familia, "Qualcomm Atheros Killer E2500")
+        sino si modelo = 0x1091 entonces copiar(familia, "Atheros AR8161 (Gigabit)")
+        sino si modelo = 0x1090 entonces copiar(familia, "Atheros AR8162 (Fast Ethernet)")
+        sino si modelo = 0x10A1 entonces copiar(familia, "Atheros AR8171 (Gigabit)")
+        sino si modelo = 0x10A0 entonces copiar(familia, "Atheros AR8172 (Fast Ethernet)")
+        sino copiar(familia, "Atheros/Qualcomm alx") fin
+    fin
+
+    público función alx_enviar(p: puntero a byte, n: nat32): bool
+        variable t: puntero a nat32
+        variable i, cons: nat32
+        si no up entonces devolver falso fin
+        ; ¿hay hueco? (el anillo está lleno si el productor+1 pisa al consumidor)
+        cons := r16(R_TPD0_CIDX)
+        i := 0
+        mientras (tx_prod + 1) mod NTX = cons hacer
+            i := i + 1
+            si i > 20000 entonces
+                sin_envío := sin_envío + 1
+                si sin_envío < 4 entonces apunta4("atheros: (!) el envío no avanza (CIDX %04X, prod %04X)", cons, tx_prod, 0, 0) fin
+                devolver falso
+            fin
+            espera_us(5)
+            cons := r16(R_TPD0_CIDX)
+        fin
+        copiar_memoria(tx + tx_prod * BUF, p, n)
+        si n < 60 entonces
+            llenar(tx + tx_prod * BUF + n, 60 - n, 0)
+            n := 60
+        fin
+        t := puntero(anillos + O_TPD + tx_prod * 16)
+        t[0] := n yb 0xFFFF                      ; longitud (16 bits bajos); sin etiqueta VLAN
+        t[1] := EOP                              ; fin de trama
+        t[2] := tx_f + tx_prod * BUF
+        t[3] := 0
+        tx_prod := (tx_prod + 1) mod NTX
+        w16(R_TPD0_PIDX, tx_prod)
+        devolver cierto
+    fin
+
+    ; la trama siguiente: su largo; 0 si no hay; 0xFFFFFFFF si había una mala
+    público función alx_recibir(destino: puntero a byte): nat32
+        variable rrd: puntero a nat32
+        variable w0, w3, si_rfd, nor, largo, n: nat32
+        si no corre o no up entonces devolver 0 fin
+        rrd := puntero(anillos + O_RRD + rrd_lee * 16)
+        w3 := rrd[3]
+        si w3 yb RRD_UPDATED = 0 entonces devolver 0 fin         ; todavía no ha llegado
+        w0 := rrd[0]
+        si_rfd := (w0 >> 20) yb 0xFFF            ; en qué RFD empieza
+        nor := (w0 >> 16) yb 0xF                 ; cuántos RFD ocupa (debe ser 1)
+        n := 0xFFFFFFFF
+        ; el búfer que dice la tarjeta (se resincroniza por si acaso)
+        rx_lee := si_rfd yb (NRX - 1)
+        si nor = 1 y w3 yb (RRD_ERR_RES ob RRD_ERR_LEN) = 0 entonces
+            largo := w3 yb 0x3FFF                 ; longitud, con el FCS
+            si largo >= 18 y largo <= 1522 entonces
+                largo := largo - 4                ; sin el FCS
+                copiar_memoria(destino, rx + rx_lee * BUF, largo)
+                n := largo
+            sino
+                malas := malas + 1
+            fin
+        sino
+            malas := malas + 1
+        fin
+        ; soltar esta RRD y avanzar
+        rrd[3] := 0
+        rx_lee := (rx_lee + nor) mod NRX
+        rrd_lee := (rrd_lee + 1) mod NRX
+        rellena_rx()
+        devolver n
+    fin
+
+    ; la interrupción, vista (aquí no se usa) y el enlace, mirado
+    público función alx_atender()
+        si base = 0 o no corre entonces devolver fin
+        mira_enlace()
+    fin
+
+    público función alx_enlace(): bool
+        devolver lnk
+    fin
+
+    público función alx_velocidad(): nat32
+        si no lnk entonces devolver 0 fin
+        si velo = 3 entonces devolver 1000 fin
+        si velo = 2 entonces devolver 100 fin
+        si velo = 1 entonces devolver 10 fin
+        devolver 0
+    fin
+
+    público función alx_parar()
+        si base = 0 entonces devolver fin
+        w32(R_IMR, 0)
+        w32(R_ISR, ISR_DIS)
+        para_mac()
+        corre := falso
+        up := falso
+        lnk := falso
+    fin
+
+fin Ralx.

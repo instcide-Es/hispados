@@ -72,7 +72,8 @@ módulo Uipconf
         fin
         si info.estado = RED_SIN_TARJETA entonces
             escribir("  No hay ninguna tarjeta de red que Hispa-Pentium sepa llevar\n")
-            escribir("  (las que lleva: Intel PRO/1000, Realtek RTL8139 y RTL8111/8168, Marvell Yukon 88E8059;\n")
+            escribir("  (las que lleva: Intel PRO/1000, Realtek RTL8139 y RTL8111/8168, Marvell Yukon 88E8059,\n")
+            escribir("  Atheros/Qualcomm alx (AR816x/AR817x y Killer E2200/E2400/E2500);\n")
             escribir("  y el móvil por USB: en Android, Ajustes > Conexión y compartir > Anclaje de USB).\n")
         sino
             si info.pci = 0xFFFFFFFF entonces

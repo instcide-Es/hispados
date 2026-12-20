@@ -10,6 +10,8 @@
 ;    - Marvell Yukon 2 «Optima» 88E8059 (la del HP Mini 5103): ryukon.cas
 ;    - (RTL8168) Realtek RTL8111/8168 y su familia (8101/8102/8105/8106, 8169,
 ;      8411, 8117: la del ASUS GL553VD y la del Toshiba NB250): rrtl.cas
+;    - (ALX) Atheros/Qualcomm «alx»: AR8161/8162/8171/8172 y Killer E2200/
+;      E2400/E2500 (la Killer E2200, 1969:E091, del MSI GT80): ralx.cas
 ;  Cada una con sus anillos de descriptores y sus búferes en memoria física
 ;  seguida (la llamada 94), los registros a la vista (la 95) o por los
 ;  puertos, y su interrupción (la 98: si llega, despierta al servicio).
@@ -17,7 +19,7 @@
 ; =============================================================================
 módulo Rtarjeta
 
-    importar Rbase, Ryukon, Rrtl, Rwifi, Rmovil, Mem32, Textos32, Formato, Llamadas
+    importar Rbase, Ryukon, Rrtl, Ralx, Rwifi, Rmovil, Mem32, Textos32, Formato, Llamadas
 
     público constante T_NINGUNA = 0
     público constante T_E1000 = 1
@@ -26,6 +28,7 @@ módulo Rtarjeta
     público constante T_WIFI = 4                ; (WIFI) el servicio Wi-Fi (WIFI.BIN): rwifi.cas
     público constante T_RTL8168 = 5             ; (RTL8168) rrtl.cas
     público constante T_MOVIL = 6               ; (MÓVIL) el móvil por USB (el anclaje de USB de Android): rmovil.cas
+    público constante T_ALX = 7                 ; (ALX) Atheros/Qualcomm alx: ralx.cas
     público constante MAX_TRAMA = 1518
 
     público variable tarjeta: nat32
@@ -367,6 +370,11 @@ módulo Rtarjeta
         si v = 0x10EC y (d = 0x8139 o d = 0x8138) entonces devolver T_RTL8139 fin
         si v = 0x1186 y d = 0x1300 entonces devolver T_RTL8139 fin      ; (D-Link DFE-538TX)
         si v = 0x11AB y (d = 0x4381 o d = 0x4382) entonces devolver T_YUKON fin
+        ; (ALX) Atheros/Qualcomm alx (el mismo silicio y ruta de código): AR8161
+        ; (1091), AR8162 (1090), AR8171 (10A1), AR8172 (10A0), Killer E2200
+        ; (E091), E2400 (E0A1) y E2500 (E0B1). Las AR8131/8132 (1062/1063) son
+        ; otro silicio (atl1c), no alx: no van aquí.
+        si v = 0x1969 y (d = 0xE091 o d = 0xE0A1 o d = 0xE0B1 o d = 0x1091 o d = 0x1090 o d = 0x10A1 o d = 0x10A0) entonces devolver T_ALX fin
         devolver T_NINGUNA
     fin
 
@@ -441,6 +449,9 @@ módulo Rtarjeta
                                 ok := rtl_iniciar(a, mac, Rwifi.ensayo_realtek, Rwifi.puertos_realtek)
                                 copiar(nombre_tarjeta, "Realtek ")
                                 concatenar(nombre_tarjeta, Rrtl.familia)
+                            caso T_ALX:                     ; (ALX)
+                                ok := alx_iniciar(a, mac)
+                                copiar_hasta(nombre_tarjeta, Ralx.familia, 48)
                         fin
                         si ok entonces
                             tarjeta := c
@@ -474,6 +485,7 @@ módulo Rtarjeta
             caso T_RTL8139: ok := r_enviar(p, n)
             caso T_YUKON: ok := yk_enviar(p, n)
             caso T_RTL8168: ok := rtl_enviar(p, n)      ; (RTL8168)
+            caso T_ALX: ok := alx_enviar(p, n)          ; (ALX)
             caso T_WIFI: ok := Rwifi.enviar(p, n)       ; (WIFI)
             caso T_MOVIL: ok := Rmovil.enviar(p, n)     ; (MÓVIL)
         fin
@@ -497,6 +509,7 @@ módulo Rtarjeta
                 caso T_RTL8139: n := r_recibir(destino)
                 caso T_YUKON: n := yk_recibir(destino)
                 caso T_RTL8168: n := rtl_recibir(destino)
+                caso T_ALX: n := alx_recibir(destino)           ; (ALX)
                 caso T_MOVIL: n := Rmovil.recibir(destino)      ; (MÓVIL)
             fin
             si n <> 0xFFFFFFFF entonces romper fin
@@ -528,6 +541,7 @@ módulo Rtarjeta
             caso T_RTL8139: sale16(r_io + R_ISR, entra16(r_io + R_ISR))
             caso T_YUKON: yk_atender()
             caso T_RTL8168: rtl_atender()
+            caso T_ALX: alx_atender()                   ; (ALX)
         fin
     fin
 
@@ -544,6 +558,7 @@ módulo Rtarjeta
             caso T_RTL8139: devolver entra8(r_io + R_MSR) yb 4 = 0
             caso T_YUKON: devolver yk_enlace()
             caso T_RTL8168: devolver rtl_enlace()
+            caso T_ALX: devolver alx_enlace()           ; (ALX)
         fin
         devolver falso
     fin
@@ -562,6 +577,7 @@ módulo Rtarjeta
                 devolver 100
             caso T_YUKON: devolver yk_velocidad()
             caso T_RTL8168: devolver rtl_velocidad()
+            caso T_ALX: devolver alx_velocidad()        ; (ALX)
             caso T_WIFI: devolver 54                    ; (WIFI) 802.11g
             caso T_MOVIL: devolver vel_movil            ; (MÓVIL) la del USB
         fin
@@ -619,6 +635,7 @@ módulo Rtarjeta
                 sale8(r_io + R_CR, 0)
             caso T_YUKON: yk_parar()
             caso T_RTL8168: rtl_parar()
+            caso T_ALX: alx_parar()                     ; (ALX)
         fin
         pon_irq(0)
         tarjeta := T_NINGUNA
