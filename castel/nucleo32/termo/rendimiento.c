@@ -24,6 +24,7 @@
 #include "juego.h"
 #include <stdarg.h>
 #include "rendimiento.h"
+#include "hija.h"
 
 #define SC_CARGA 224
 static char carpeta[96], ruta_est[120], ruta_par[120];
@@ -58,22 +59,41 @@ static char *busca_en(const char *t, const char *o)
 	return 0;
 }
 
+static int sin_aviso_prueba(void)
+{
+	char r[120];
+	u32 m;
+
+	snprintf(r, sizeof r, "%s\\MIDE.PRU", carpeta);
+	m = sc(SC_ABRIR, (u32)r, PARA_LEER, 0);
+	if (ES_ERROR(m))
+		return 0;
+	sc(SC_CERRAR, m, 0, 0);
+	return 1;
+}
+
 static void estado(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void estado(const char *fmt, ...)
 {
 	char t[300];
 	va_list v;
-	u32 m;
+	int fin;
 
 	va_start(v, fmt);
 	vsnprintf(t, sizeof t, fmt, v);
 	va_end(v);
 	serie("termo: rendimiento: %s\n", t);
-	m = sc(SC_ABRIR, (u32)ruta_est, PARA_CREAR, 0);
-	if (!ES_ERROR(m)) {
-		sc(SC_ESCRIBIR_ARCHIVO, m, (u32)t, (u32)strlen(t));
-		sc(SC_CERRAR, m, 0, 0);
+	/* (GT80) si el Termómetro lo tiene abierto (lo lee cada 2 s), se insiste:
+	 * lo último («Hecho», cancelada, sin memoria), hasta 1 min */
+	fin = !strncmp(t, "Hecho", 5) || !strncmp(t, "Medida cancelada", 16) || !strncmp(t, "No hay memoria", 14);
+	/* (las pruebas: con TERMO\MIDE.PRU, el aviso de fin no se escribe, como
+	 * en el MSI GT80: el Termómetro tiene que dar la medida por buena igual) */
+	if (fin && sin_aviso_prueba()) {
+		serie("termo: rendimiento: (prueba) el aviso de fin no se escribe en MIDE.EST\n");
+		return;
 	}
+	if (!hija_escribe(ruta_est, t, (u32)strlen(t), hz, fin ? HIJA_FIN : HIJA_PASO, fin))
+		serie("termo: rendimiento: (MIDE.EST no se ha podido escribir)\n");
 }
 
 static int parar(void)
@@ -367,7 +387,7 @@ int rendimiento_principal(const char *carpeta_termo, const char *equipo, const c
 	char fecha[32];
 	double sha, criba, mfl, mfl2, todos, uno, lee, esc, cop, lat, usb = 0, usb4k = 0, pint, calor, ref_sha = 0, ref_mfl = 0;
 	u32 f, sal;
-	int cuantos = 0, n, k;
+	int cuantos = 0, n, k, guardado = 0;
 
 	snprintf(carpeta, sizeof carpeta, "%s", carpeta_termo);
 	snprintf(ruta_est, sizeof ruta_est, "%s\\MIDE.EST", carpeta);
@@ -483,21 +503,34 @@ int rendimiento_principal(const char *carpeta_termo, const char *equipo, const c
 		k += snprintf(t + k, sizeof t - (size_t)k, "    %-36s %8s %9s %9s %8s  (esta)\r\n", equipo, d1(sha), d1(mfl), d1(todos), d1(lee));
 	}
 	{
+		/* (GT80) el Termómetro lee este archivo al escribir su informe: si
+		 * lo tiene abierto, se insiste (hasta 1 min); lo medido no se pierde */
 		char r[120];
-		u32 m;
+		u32 m = 0, x1 = 0, x2 = 0, c = 0, vez;
 
 		snprintf(r, sizeof r, "%s\\RENDIMIE.TXT", carpeta);
-		m = sc(SC_ABRIR, (u32)r, n ? PARA_ESCRIBIR : PARA_CREAR, 0);
+		for (vez = 0; vez < HIJA_FIN; vez++) {
+			m = sc(SC_ABRIR, (u32)r, n ? PARA_ESCRIBIR : PARA_CREAR, 0);
+			if (!ES_ERROR(m))
+				break;
+			if (m == 0xFFFFFFFFu && n)	/* (ya no está: nuevo) */
+				n = 0;
+			else if (m != HIJA_EN_USO && m != 0xFFFFFFFCu)	/* (protegida, llena...: insistir no lo arregla) */
+				break;
+			else
+				sc(SC_DORMIR, hz >= 10 ? hz / 10 : 1, 0, 0);
+		}
 		if (!ES_ERROR(m)) {
 			if (n)
 				sc(SC_MOVER, m, 0, 2);
-			sc(SC_ESCRIBIR_ARCHIVO, m, (u32)linea, (u32)strlen(linea));
-			sc(SC_ESCRIBIR_ARCHIVO, m, (u32)t, (u32)k);
-			sc(SC_CERRAR, m, 0, 0);
+			x1 = sc(SC_ESCRIBIR_ARCHIVO, m, (u32)linea, (u32)strlen(linea));
+			x2 = sc(SC_ESCRIBIR_ARCHIVO, m, (u32)t, (u32)k);
+			c = sc(SC_CERRAR, m, 0, 0);
 		}
+		guardado = !ES_ERROR(m) && x1 == (u32)strlen(linea) && x2 == (u32)k && !ES_ERROR(c);
 	}
-	estado("Hecho: SHA-256 %s MB/s, %s MFLOPS (1 núcleo), todos %s veces uno, memoria %s MB/s%s. Todo en RENDIMIE.TXT.", d1(sha), d1(mfl), d1(uno > 0 ? todos / uno : 0), d1(lee),
-	       calor >= 5 ? "; BAJADA POR CALOR" : "");
+	estado("Hecho: SHA-256 %s MB/s, %s MFLOPS (1 núcleo), todos %s veces uno, memoria %s MB/s%s. %s", d1(sha), d1(mfl), d1(uno > 0 ? todos / uno : 0), d1(lee),
+	       calor >= 5 ? "; BAJADA POR CALOR" : "", guardado ? "Todo en RENDIMIE.TXT." : "OJO: RENDIMIE.TXT no se ha podido escribir (la memoria USB): queda solo esto.");
 	return 0;
 cancelado:
 	sc(SC_CARGA, 1, 0, 0);

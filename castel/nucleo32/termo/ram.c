@@ -36,6 +36,7 @@
 #include <stdarg.h>
 #include "ram.h"
 #include "ram_alg.h"
+#include "hija.h"
 
 #define SC_MSR 220
 #define SC_RAM 226
@@ -138,6 +139,7 @@ static void estado(int forzar, const char *fmt, ...)
 {
 	char t[400];
 	va_list v;
+	int fin;
 
 	if (!forzar && tics() - ult_est < hz)
 		return;
@@ -146,7 +148,11 @@ static void estado(int forzar, const char *fmt, ...)
 	vsnprintf(t, sizeof t, fmt, v);
 	va_end(v);
 	serie("termo: ram: %s\n", t);
-	escribe_r(r_est, t, (u32)strlen(t));
+	/* (GT80) si el Termómetro tiene abierto RAM.EST (lo lee cada 2 s), se
+	 * insiste: lo último («Hecho», cancelada, sin memoria), hasta 1 min */
+	fin = !strncmp(t, "Hecho", 5) || !strncmp(t, "Cancelada", 9) || !strncmp(t, "No hay", 6);
+	if (!hija_escribe(r_est, t, (u32)strlen(t), hz, fin ? HIJA_FIN : HIJA_PASO, fin))
+		serie("termo: ram: (RAM.EST no se ha podido escribir)\n");
 }
 
 static int parar_cb(void *x)
@@ -737,7 +743,7 @@ static void escribe_resultado(int esc)
 		TX("  (D0-D63: los bits del bus de 64; «?» tras la dirección: es la virtual, la física no se sabe)\r\n");
 	}
 	TX("\r\nSi el equipo se cuelga probando la memoria, al volver a arrancar el Termómetro lo dice (lo que se estaba probando queda en RAM.EST).\r\n");
-	escribe_r(r_txt, T, (u32)nt);
+	hija_escribe(r_txt, T, (u32)nt, hz, HIJA_FIN, 1);	/* (GT80) el resultado: se insiste */
 }
 
 /* ------------------------------------------------------------ la hija */
@@ -821,6 +827,11 @@ int ram_principal(const char *carpeta, int completa, int simula_fallo)
 static char carpeta_m[96], aviso_m[400], est_ult[400];
 static int activa_m, resultado_m = -1;
 static u32 t_lanzada;
+/* (GT80) la tarea de la prueba, cómo empezaba RAM.TXT al lanzarla (si ha
+ * cambiado, la prueba ha dejado su resultado) y si se pidió parar */
+static u32 id_m;
+static int muerta_m, parada_m;
+static char txt0[500];
 
 static void rutas(const char *carpeta)
 {
@@ -875,6 +886,8 @@ int ram_lanza(const char *carpeta, int completa, int simula_fallo)
 		return 0;
 	rutas(carpeta);
 	escribe_r(r_est, "Empezando...", 12);
+	if (lee_r(r_txt, txt0, sizeof txt0) <= 0)
+		txt0[0] = 0;
 	sc(SC_BORRAR, (u32)r_par, 0, 0);
 	x = sc(SC_LANZAR_SUELTO, (u32)"\\TERMO.BIN", (u32)arg, 0);
 	if (ES_ERROR(x))
@@ -884,6 +897,8 @@ int ram_lanza(const char *carpeta, int completa, int simula_fallo)
 		return 0;
 	}
 	activa_m = 1;
+	id_m = x;
+	muerta_m = parada_m = 0;
 	t_lanzada = tics();
 	est_ult[0] = 0;
 	snprintf(aviso_m, sizeof aviso_m, "Memoria RAM: empezando (%s)...", completa ? "la prueba COMPLETA" : "la rápida, menos de 2 min");
@@ -892,8 +907,10 @@ int ram_lanza(const char *carpeta, int completa, int simula_fallo)
 
 void ram_para(void)
 {
-	if (activa_m)
+	if (activa_m) {
 		escribe_r(r_par, "parar", 5);
+		parada_m = 1;
+	}
 }
 
 int ram_activa(void) { return activa_m; }
@@ -908,6 +925,38 @@ int ram_mira(char *d, int cabe, int *acabada)
 	if (!activa_m)
 		return 0;
 	if (lee_r(r_est, t, sizeof t) <= 0 || !strcmp(t, est_ult)) {
+		/* (GT80) ¿sigue viva la tarea? Acabada (dos veces seguidas: antes se
+		 * lee lo último que dijo) sin su aviso de fin: si RAM.TXT ha
+		 * cambiado, ha dejado su resultado, y vale */
+		int viva = hija_viva(id_m);
+
+		if (viva == 0 && ++muerta_m >= 2) {
+			static char x[500];
+			const char *q;
+
+			activa_m = 0;
+			*acabada = 1;
+			if (lee_r(r_txt, x, sizeof x) > 0 && strcmp(x, txt0) && (q = busca_r(x, "MEMORIA RAM: "))) {
+				q += 13;
+				if (!strncmp(q, "MAL", 3)) {
+					resultado_m = 1;
+					snprintf(d, (size_t)cabe, "Hecho: MAL · con fallos (el aviso de fin no llegó a escribirse en la memoria USB, pero el resultado sí) · todo en RAM.TXT");
+				} else if (!strncmp(q, "BIEN", 4)) {
+					resultado_m = 0;
+					snprintf(d, (size_t)cabe, "Hecho: BIEN · ni un fallo (el aviso de fin no llegó a escribirse en la memoria USB, pero el resultado sí) · todo en RAM.TXT");
+				} else
+					snprintf(d, (size_t)cabe, "Cancelada (Esc): sin fallos hasta entonces (en RAM.TXT).");
+			} else if (parada_m)
+				snprintf(d, (size_t)cabe, "Cancelada (Esc).");
+			else
+				snprintf(d, (size_t)cabe, "la tarea de la prueba de la RAM ha acabado sin dejar resultado: se da por perdida");
+			snprintf(aviso_m, sizeof aviso_m, "Memoria RAM: %s", d);
+			snprintf(est_ult, sizeof est_ult, "%s", d);
+			escribe_r(r_est, d, (u32)strlen(d));	/* (que al abrir otra vez no diga «se quedó a medias») */
+			return 1;
+		}
+		if (viva != 0)
+			muerta_m = 0;
 		/* (la completa puede durar horas; la rápida, si en 10 min no dice nada, se ha perdido) */
 		if (tics() - t_lanzada > 600 * hz && !busca_r(aviso_m, "COMPLETA") && !strncmp(est_ult, "Empezando", 9)) {
 			activa_m = 0;
@@ -917,6 +966,7 @@ int ram_mira(char *d, int cabe, int *acabada)
 		}
 		return 0;
 	}
+	muerta_m = 0;
 	snprintf(est_ult, sizeof est_ult, "%s", t);
 	snprintf(aviso_m, sizeof aviso_m, "Memoria RAM: %s", !strncmp(t, EM, EMN) ? t + EMN : t);
 	snprintf(d, (size_t)cabe, "%s", t);
