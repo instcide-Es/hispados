@@ -13,6 +13,8 @@
  *                por qué se frena, la potencia (RAPL, PL1, PL2: potencia.c);
  *   Gráfica      la NVIDIA (Maxwell, Pascal, de Turing en adelante: solo leer);
  *   Discos       SMART y la salud de los NVMe (disco.c): BIEN, ATENCIÓN o MAL y por qué;
+ *                y «Probar la lectura» (lectura.c: lo que tarda cada lectura,
+ *                los atascos y los trozos que no se leen; lo del MSI GT80);
  *   Batería      su salud (lo que carga hoy frente a la de fábrica), los
  *                ciclos, la tensión, lo que gasta;
  *   Memoria      la prueba de la memoria (ram_alg.c: los patrones de memtest);
@@ -23,7 +25,8 @@
  * «Enviar el informe a Carlos» (por HTTPS con CURL, al receptor de
  * Pentium) y «Guardar el informe en Documentos».
  * Uso: TERMO [--simula] [--claro|--oscuro] [--procesador|--discos|...]
- *      TERMO --informe=RUTA   (sin ventana: el informe, a RUTA)
+ *      TERMO --informe=RUTA [--lectura]  (sin ventana: el informe, a RUTA;
+ *                             con --lectura, antes prueba la lectura de los discos)
  * Solo lee: ni un registro, ni un disco, ni la gráfica se cambian. */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -43,6 +46,7 @@
 #include "sensores.h"
 #include "grafica.h"
 #include "carga.h"
+#include "lectura.h"
 #include "potencia.h"
 #include "veredicto.h"
 #include "disco.h"
@@ -62,7 +66,7 @@ static int encima = -1, pulsado = -1;
 static struct { int id, x, y, an, al; } zn[MAX_ZONAS];
 static int n_zn;
 
-enum { Z_CAL1 = 1, Z_CAL5, Z_CAL10, Z_PARAR, Z_MEM_RAPIDA, Z_MEM_COMPLETA, Z_MEM_PARAR, Z_DISCOS, Z_HIST_BORRA, Z_ADMIN, Z_ENVIAR, Z_GUARDAR };
+enum { Z_CAL1 = 1, Z_CAL5, Z_CAL10, Z_PARAR, Z_MEM_RAPIDA, Z_MEM_COMPLETA, Z_MEM_PARAR, Z_DISCOS, Z_HIST_BORRA, Z_ADMIN, Z_ENVIAR, Z_GUARDAR, Z_LECTURA, Z_LECTURA_PARA };
 
 static grafica g_vivo, g_cpu, g_mhz, g_prueba, g_hist;
 static int s_cpu, s_gpu, s_disco, s_paq, s_mhz, s_pr, s_hcpu, s_hgpu, s_hdisco;
@@ -436,27 +440,51 @@ static void pinta_grafica(lienzo *l, int x, int y, int an, int al)
 	gr_pinta(l, &g_vivo, x + m, yy, an - 2 * m, y + al - yy - m);
 }
 
+/* «312,5» MB/s de mb megas en us microsegundos */
+static char *mb_por_s(char *d, int mb, unsigned us)
+{
+	long long x = us ? (long long)mb * 10000000ll / us : 0;
+
+	snprintf(d, 24, "%lld,%lld", x / 10, x % 10);
+	return d;
+}
+
 static void pinta_discos(lienzo *l, int x, int y, int an, int al)
 {
-	int m = ui_esc(16), yy = y + m, i, b = lz_ui_base();
-	char t[900], g[24], h[32], e[32];
+	int m = ui_esc(16), yy = y + m, i, b = lz_ui_base(), bx = x + m;
+	char t[1200], g[24], h[32], e[32], v1[24], v2[24];
+	const char *no = NULL;
+	int puede = le_puede(&no);
 
-	boton(Z_DISCOS, x + an - m - lz_ui_ancho_negrita("Leer otra vez") - ui_esc(36), yy, "Leer otra vez", AB_NORMAL, 1);
-	lz_ui(l, x + m, yy + b + ui_esc(8), "La salud de cada disco, como la dice él mismo (SMART de los SATA, el registro de salud de los NVMe). Solo se lee.", UI_TINTA_GRIS);
-	yy += lz_ui_alto() + ui_esc(28);
+	yy = parrafo(l, x + m, yy, an - 2 * m,
+		     "La salud de cada disco, como la dice él mismo (SMART de los SATA, el registro de salud de los NVMe), y la prueba de lectura: 256 MB repartidos por todo el disco y 256 MB seguidos, un minuto por disco como mucho, mirando lo que tarda cada lectura (un disco que se atasca o que no deja leer un trozo está fallando, diga lo que diga él). Solo se lee: en los discos no se escribe nada.",
+		     UI_TINTA_GRIS, 0);
+	yy += ui_esc(10);
+	if (LE.activa)
+		bx += boton(Z_LECTURA_PARA, bx, yy, "Parar la lectura", AB_PRINCIPAL, 1) + ui_esc(10);
+	else
+		bx += boton(Z_LECTURA, bx, yy, "Probar la lectura", AB_PRINCIPAL, puede && TM.n_disco > 0) + ui_esc(10);
+	bx += boton(Z_DISCOS, bx, yy, "Leer otra vez", AB_NORMAL, 1) + ui_esc(14);
+	le_dice(t, sizeof t);
+	if (!t[0] && !puede && no)
+		snprintf(t, sizeof t, "%s", no);
+	if (t[0])
+		parrafo(l, bx, yy + ui_esc(8), x + an - m - bx, t, LE.activa ? UI_TINTA : UI_TINTA_GRIS, LE.activa);
+	yy += lz_ui_alto() + ui_esc(32);
 	if (!TM.n_disco) {
 		parrafo(l, x + m, yy, an - 2 * m, "No hay discos SATA ni NVMe (las memorias USB no dicen su salud).", UI_TINTA, 0);
 		return;
 	}
 	for (i = 0; i < TM.n_disco && yy < y + al - ui_esc(80); i++) {
 		tm_disco *d = &TM.d[i];
-		int s = d->leido ? d->d.salud : DI_NOSE, ch = ui_esc(110), es = s == DI_BIEN ? 0 : s == DI_ATENCION ? 2 : s == DI_MAL ? 3 : -1;
+		int s = d->leido || d->d.lee.hecha ? d->d.salud : DI_NOSE, ch = ui_esc(126), es = s == DI_BIEN ? 0 : s == DI_ATENCION ? 2 : s == DI_MAL ? 3 : -1;
+		int k;
 
 		lz_redondeado(l, x + m, yy, an - 2 * m, ch, ui_esc(8), UI_BLANCO);
 		lz_marco_redondeado(l, x + m, yy, an - 2 * m, ch, ui_esc(8), s == DI_MAL || s == DI_ATENCION ? UI_AVISO : UI_RAYA);
 		lz_ui_negrita(l, x + m + ui_esc(14), yy + ui_esc(10) + b, d->nombre, UI_TINTA);
 		forma(l, es, x + m + ui_esc(22), yy + ui_esc(16) + lz_ui_alto() + ui_esc(10), ui_esc(8));
-		snprintf(t, sizeof t, "%s", d->leido ? di_salud_texto(s) : "No se sabe");
+		snprintf(t, sizeof t, "%s", s != DI_NOSE ? di_salud_texto(s) : "No se sabe");
 		ap_texto_grande(l, x + m + ui_esc(40), yy + ui_esc(16) + lz_ui_alto() + ui_esc(18), t, 18, UI_TINTA, 1);
 		miles(h, sizeof h, (long long)d->d.horas);
 		if (d->d.escritos_gb >= 1000)
@@ -464,9 +492,14 @@ static void pinta_discos(lienzo *l, int x, int y, int an, int al)
 		else
 			snprintf(e, sizeof e, "%llu GB", (unsigned long long)d->d.escritos_gb);
 		if (d->leido)
-			snprintf(t, sizeof t, "Temperatura %s · encendido %s horas · %s escritos%s%s", tm_grados(g, d->temp), h, e, d->d.porque[0] ? " · " : "", d->d.porque);
+			k = snprintf(t, sizeof t, "Temperatura %s · encendido %s horas · %s escritos", tm_grados(g, d->temp), h, e);
 		else
-			snprintf(t, sizeof t, "Su salud (SMART) solo la da el sistema al administrador.");
+			k = snprintf(t, sizeof t, "Su salud (SMART) solo la da el sistema al administrador.");
+		if (d->d.lee.hecha && k < (int)sizeof t)
+			k += snprintf(t + k, sizeof t - (size_t)k, " · lectura: %s MB/s a saltos y %s MB/s seguido (la peor, %s%u ms)", mb_por_s(v1, d->d.lee.mb_saltos, d->d.lee.us_saltos),
+				      mb_por_s(v2, d->d.lee.mb_seguido, d->d.lee.us_seguido), d->d.lee.max_us < 1000 ? "menos de " : "", d->d.lee.max_us < 1000 ? 1 : (d->d.lee.max_us + 500) / 1000);
+		if ((d->leido || d->d.lee.hecha) && d->d.porque[0] && k < (int)sizeof t)
+			snprintf(t + k, sizeof t - (size_t)k, " · %s", d->d.porque);
 		parrafo(l, x + m + ui_esc(220), yy + ui_esc(16) + lz_ui_alto(), an - 2 * m - ui_esc(234), t, UI_TINTA_GRIS, 0);
 		yy += ch + m / 2;
 	}
@@ -820,6 +853,17 @@ static int informe(char *d, int cabe)
 				dd[n++] = TM.d[i].d;
 		if (n)
 			k += di_informe(dd, n, 0, d + k, cabe - k);
+		/* lo peor de los discos, en una línea (con la prueba de lectura, si se ha hecho) */
+		if (n && k < cabe - 900) {
+			char v[900];
+
+			if (di_veredicto(dd, n, 0, v, (int)sizeof v) > 0)
+				PON("  RESULTADO DE LOS DISCOS: %s\r\n", v);
+			else if (dd[0].lee.hecha)
+				PON("  RESULTADO DE LOS DISCOS: nada raro, ni en lo que dicen de sí ni al leerlos.\r\n");
+		}
+		if (!n || !dd[0].lee.hecha)
+			PON("  (La prueba de lectura no se ha hecho en esta sesión: pestaña Discos, «Probar la lectura».)\r\n");
 	}
 	PON("\r\nBATERÍA\r\n");
 	if (TM.bat > 0)
@@ -1201,6 +1245,26 @@ static void segundo(void)
 	if (++min_n >= 60)
 		hist_apunta();
 	prueba_segundo();
+	/* la prueba de lectura espera mientras dura la de esfuerzo; al acabar, los
+	 * discos se juzgan otra vez, con lo leído */
+	le_pausa(fase == F_REPOSO || fase == F_CARGA || fase == F_ENFRIA);
+	{
+		static long vez;
+
+		if (LE.vez != vez) {
+			char t[sizeof LE.estado];
+
+			vez = LE.vez;
+			tm_discos();
+			dice("termo: lectura: %s", le_dice(t, sizeof t));
+			for (int i = 0; i < TM.n_disco; i++)
+				if (TM.d[i].d.lee.hecha)
+					dice("termo: lectura: %s: %s; %d lecturas, %d errores, %d reintentos, %d atascos, cortada %d", TM.d[i].nombre, di_salud_texto(TM.d[i].d.salud),
+					     TM.d[i].d.lee.lecturas, TM.d[i].d.lee.errores, TM.d[i].d.lee.reintentos, TM.d[i].d.lee.lentas, TM.d[i].d.lee.cortada);
+			if (!LE.parada)
+				ap_avisa("Lectura de los discos, acabada");
+		}
+	}
 	mira_calor();
 	if (CM.activa || CM.acabada)
 		A.sucio = 1;
@@ -1268,6 +1332,16 @@ static void accion(int z)
 			dice("termo: memoria: empieza (%llu MB, %s)", (unsigned long long)(CM.octetos >> 20), z == Z_MEM_COMPLETA ? "completa" : "rápida");
 		break;
 	case Z_MEM_PARAR: ca_memoria_para(); break;
+	case Z_LECTURA:
+		if (le_empieza())
+			dice("termo: lectura: empieza (%d discos)", LE.discos);
+		else
+			ap_aviso_cuadro("Probar la lectura", "No se puede probar la lectura de los discos ahora.");
+		break;
+	case Z_LECTURA_PARA:
+		le_para(0);
+		dice("termo: lectura: se pide parar");
+		break;
 	case Z_DISCOS:
 		tm_discos();
 		ap_avisa("Discos leídos otra vez: %d", TM.n_disco);
@@ -1422,6 +1496,8 @@ int ofi_principal(const char *args)
 	snprintf(a, sizeof a, "%s", args ? args : "");
 	simula = busca(a, "--simula") != NULL || getenv("TERMO_SIMULA") != NULL;
 	srand((unsigned)time(NULL));
+	if (simula)
+		le_pon_lector(le_lector_simula, NULL);
 	tm_empieza(simula);
 	{
 		const char *r = busca(a, "--informe=");
@@ -1438,6 +1514,13 @@ int ofi_principal(const char *args)
 			ruta[k] = 0;
 			sleep(1);
 			tm_lee();
+			if (busca(a, "--lectura") && le_empieza()) {
+				/* (sin ventana) la lectura de los discos, entera, antes del informe */
+				while (LE.activa)
+					usleep(200000);
+				le_para(1);
+				tm_discos();
+			}
 			if (!t)
 				return 1;
 			k = informe(t, 65536);
@@ -1485,6 +1568,13 @@ int ofi_principal(const char *args)
 		empieza_prueba(60);
 	if (busca(a, "--memoria-ya"))
 		accion(Z_MEM_RAPIDA);
+	if (busca(a, "--lectura-ya")) {
+		accion(Z_LECTURA);
+		/* (las capturas y las pruebas: el tiempo del guion no es el de verdad)
+		 * la de mentira, un par de segundos, acabada antes de pintar */
+		while (simula && LE.activa)
+			usleep(20000);
+	}
 	if (simula) {
 		/* (las capturas) cinco minutos creíbles detrás */
 		int i;
@@ -1544,6 +1634,7 @@ int ofi_principal(const char *args)
 	}
 	ca_apaga();
 	ca_memoria_para();
+	le_para(0);	/* (sin esperarla: un disco atascado no deja la ventana colgada al cerrar) */
 	if (min_n >= 10)
 		hist_apunta();
 	dice("termo: adiós");

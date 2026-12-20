@@ -18,6 +18,7 @@
 #include "potencia.h"
 #include "veredicto.h"
 #include "nvidia.h"
+#include "lectura.h"
 
 tm_estado TM;
 
@@ -491,6 +492,9 @@ static void sim_discos(void)
 	reg[128] = 0xA2; reg[129] = 0x06;	/* 1698 horas */
 	reg[144] = 41;			/* apagados de golpe */
 	di_salud_nvme(&x->d, reg);
+	x->sectores = 1000215216u;
+	x->sector = 512;
+	le_resultado(x->clase, x->k, &x->d.lee);
 	di_juzga(&x->d);
 	x->leido = 1;
 	x->temp = x->d.temp > 0 ? x->d.temp * 10 : TM_NO;
@@ -524,6 +528,8 @@ void tm_discos(void)
 		x->temp = TM_NO;
 		texto_de(l, "modelo", mod, sizeof mod);
 		snprintf(x->nombre, sizeof x->nombre, "%s%d: %s", clase == 1 ? "sata" : "nvme", k, mod[0] ? mod : "(sin nombre)");
+		x->sectores = (uint64_t)valor(l, "sectores", 0);
+		x->sector = (unsigned)valor(l, "sector", 512);
 		sect = valor(l, "sectores", 0) * (valor(l, "sector", 512) / 512);
 		di_empieza(&x->d, clase == 1 ? DI_SATA : DI_NVME, sect > 0xFFFFFFFFll ? 0xFFFFFFFFu : (unsigned)sect, (unsigned)valor(l, "sector", 512), 0, mod);
 		if (fd >= 0) {
@@ -554,6 +560,8 @@ void tm_discos(void)
 				}
 			}
 		}
+		/* lo de la prueba de lectura (lectura.c), si se ha hecho: cuenta en el juicio */
+		le_resultado(clase, k, &x->d.lee);
 		di_juzga(&x->d);
 		TM.n_disco++;
 	}

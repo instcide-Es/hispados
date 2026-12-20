@@ -7,7 +7,10 @@
 #      diagnóstico) y carga; TERMO con la ventana de mentira y un guion, las
 #      ocho pestañas en claro y en oscuro (las capturas) y la prueba de
 #      esfuerzo entera (reposo, carga, la parada de seguridad o el final,
-#      enfriar y el veredicto); TERMO --informe.
+#      enfriar y el veredicto); TERMO --informe. [termo-64, fase 1] MTERMO
+#      lectura (la prueba de lectura de los discos con un lector de guion: el
+#      disco sano, el del MSI GT80, los trozos que no se leen...), «Probar la
+#      lectura» en la pestaña Discos y TERMO --informe --lectura.
 #   2. En QEMU (q35, KVM si lo hay, multiboot, con NUCLEO=HISPA64.BIN o el
 #      de CARPETA/HISPA64.BIN), con un disco SATA y un NVMe: MTERMO nucleo
 #      (/dev/termo, /dev/cpu/N/msr de solo leer y solo uid 0, la lista
@@ -15,7 +18,8 @@
 #      lecturas, SMART y la salud del NVMe, lo que no es de leer, el SMN y el
 #      PCI de la lista, y como uid 1000), MTERMO sensores (los dos discos
 #      leídos), memoria y carga, con 1 y con 4 procesadores; y el arranque
-#      entero en orden.
+#      entero en orden. [termo-64, fase 1] MTERMO lectura y MTERMO lee 2 (la
+#      prueba de lectura de verdad, con la llamada 602, en el SATA y el NVMe).
 # Lanza QEMU con setsid y lo para solo por su grupo (kill -- -PGID). Acaba
 # con «== TERMÓMETRO: N bien, M mal ==».
 AQUI=$(cd "$(dirname "$0")" && pwd)
@@ -42,7 +46,7 @@ if nice "$P/haztermo.sh" "$A/bin" asan > "$A/haz.txt" 2>&1; then
 else ko "no se compilan en Linux: $(grep -m3 error "$A/haz.txt" | paste -sd '|')"; fi
 export ASAN_OPTIONS=detect_leaks=0
 asan() { grep -m1 "Sanitizer\|runtime error" "$1"; }
-for q in simula memoria carga; do
+for q in simula memoria carga lectura; do
   "$A/bin/MTERMO" $q > "$A/m-$q.txt" 2>&1
   if grep -q "^MTERMO $q: todo bien" "$A/m-$q.txt" && [ -z "$(asan "$A/m-$q.txt")" ]; then ok "(Linux) $(grep "^MTERMO $q: todo bien" "$A/m-$q.txt" | cut -c1-300)"
   else ko "(Linux) MTERMO $q: $(grep -E 'MAL|Sanitizer|runtime' "$A/m-$q.txt" | head -3 | paste -sd '|')"; fi
@@ -76,6 +80,22 @@ if grep -q "^INFORME DEL TERMÓMETRO DE HISPA-64 (SIMULADO)" "$A/INFORME.TXT" 2>
   ok "(Linux) TERMO --informe: $(wc -l < "$A/INFORME.TXT") líneas (procesador, gráfica, discos, batería, memoria, esfuerzo)"
 else ko "(Linux) TERMO --informe: $(head -3 "$A/INFORME.TXT" 2> /dev/null | paste -sd '|') $(cat "$A/informe.log" | head -2)"; fi
 
+# [termo-64, fase 1] «Probar la lectura» en la pestaña Discos (simulado: el lector de mentira) y el informe con ella
+W=$A/lectura; mkdir -p "$W/cap" "$W/cfg"
+{ echo "pasa 1"; for i in $(seq 1 12); do echo "pasa 1"; done; echo "captura discos-leidos"; } > "$W/guion.txt"
+(cd "$W" && OFI_GUION=guion.txt OFI_CARPETA=$W/cfg OFI_CAPTURAS=$W/cap HOME=$W timeout 120 "$A/bin/TERMO" --simula --discos --lectura-ya > "$W/log.txt" 2>&1)
+if grep -q "^termo: lectura: empieza (1 discos)$" "$W/log.txt" && grep -q "^termo: lectura: Hecho: 1 disco leído, sin errores ni atascos.$" "$W/log.txt" \
+   && grep -q "^termo: lectura: nvme0: .*: BIEN; 8192 lecturas, 0 errores, 0 reintentos, 0 atascos, cortada 0$" "$W/log.txt" && [ -f "$W/cap/discos-leidos.ppm" ] && [ -z "$(asan "$W/log.txt")" ]; then
+  convert "$W/cap/discos-leidos.ppm" "$W/cap/discos-leidos.png" 2> /dev/null && rm -f "$W/cap/discos-leidos.ppm"
+  ok "(Linux) Discos, «Probar la lectura» (simulado): $(grep -m1 '^termo: lectura: nvme0' "$W/log.txt" | cut -c17-200); captura en $W/cap"
+else ko "(Linux) Discos, «Probar la lectura»: $(grep -E '^termo: lectura|Sanitizer|runtime' "$W/log.txt" | head -4 | paste -sd '|')"; fi
+(cd "$A" && HOME=$A OFI_CARPETA=$A/cfgl timeout 120 "$A/bin/TERMO" --simula --informe="$A/INFORME-L.TXT" --lectura > "$A/informe-l.log" 2>&1)
+if grep -q "Prueba de lectura: 256 MB repartidos por todo el disco a .* MB/s y 256 MB seguidos a .* MB/s" "$A/INFORME-L.TXT" 2> /dev/null \
+   && grep -q "RESULTADO DE LOS DISCOS: nada raro" "$A/INFORME-L.TXT" && grep -q "se lee entero sin errores ni atascos" "$A/INFORME-L.TXT" \
+   && grep -q "La prueba de lectura no se ha hecho en esta sesión" "$A/INFORME.TXT" && [ -z "$(asan "$A/informe-l.log")" ]; then
+  ok "(Linux) TERMO --informe --lectura: «$(grep -m1 'Prueba de lectura' "$A/INFORME-L.TXT" | tr -d '\r' | cut -c5-150)…»; sin --lectura, dice que no se ha hecho"
+else ko "(Linux) TERMO --informe --lectura: $(grep -m2 -E 'lectura|RESULTADO' "$A/INFORME-L.TXT" 2> /dev/null | tr -d '\r' | paste -sd '|') $(head -2 "$A/informe-l.log")"; fi
+
 # ---- 2. en QEMU ----
 Q=$T/qemu
 rm -rf "$Q"; mkdir -p "$Q"
@@ -97,6 +117,8 @@ MTERMO nucleo 1 1
 MTERMO sensores 2
 MTERMO memoria
 MTERMO carga
+MTERMO lectura
+MTERMO lee 2
 PRB
 for cpus in 4 1; do
   rm -f "$Q/s$cpus.txt"
@@ -108,7 +130,7 @@ for cpus in 4 1; do
   q=$!; GRUPOS="$GRUPOS $q"
   wait "$q"; c=$?
   v=$(serie "$Q/s$cpus.txt")
-  for t in nucleo sensores memoria carga; do
+  for t in nucleo sensores memoria carga lectura lee; do
     if grep -q "^MTERMO $t: todo bien" <<< "$v"; then ok "(QEMU, $cpus procesador(es)) $(grep -m1 "^MTERMO $t: todo bien" <<< "$v" | cut -c1-700)"
     else ko "(QEMU, $cpus procesador(es)) MTERMO $t: $(grep -E '^MAL|^MTERMO|parado|Programa' <<< "$v" | head -5 | cut -c1-200 | paste -sd '|')"; fi
   done

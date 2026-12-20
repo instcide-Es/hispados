@@ -50,6 +50,8 @@ typedef struct {
 typedef struct {
 	int clase;		/* 1 SATA, 2 NVMe */
 	int k;			/* el número en su clase */
+	uint64_t sectores;	/* los suyos (de «sector» octetos): el tamaño de verdad */
+	unsigned sector;
 	char nombre[64];	/* «sata0», con el modelo */
 	int leido;		/* 1: SMART o el registro de salud, leídos */
 	int temp;		/* décimas, o TM_NO */

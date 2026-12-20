@@ -3,7 +3,7 @@
 # nucleo64/programas/termo/haztermo.sh SALIDA [musl|anfitrion|asan]
 # El Termómetro 64 (docs/64/HISPA-64.md, sección 54):
 #   TERMO    el Termómetro con ventana (termo.c, sensores.c, grafica.c,
-#            carga.c), con la cara de la Oficina 64 (oficina/comun con
+#            carga.c, lectura.c), con la cara de la Oficina 64 (oficina/comun con
 #            OFI_HOY y ap.c de los accesorios) y la lógica de Hispa-Pentium
 #            tal cual (castel/nucleo32/termo: potencia.c, veredicto.c,
 #            disco.c, nvidia.c, ram_alg.c)
@@ -67,7 +67,7 @@ for c in potencia veredicto disco ram_alg nvidia; do
   compila "$PT/$c.c" "$O/pt_$c.o" -w; PEN="$PEN $O/pt_$c.o"
 done
 NUEVO=""
-for c in sensores grafica carga; do compila "$AQUI/$c.c" "$O/$c.o"; NUEVO="$NUEVO $O/$c.o"; done
+for c in sensores grafica carga lectura; do compila "$AQUI/$c.c" "$O/$c.o"; NUEVO="$NUEVO $O/$c.o"; done
 compila "$AQUI/termo.c" "$O/termo.o"
 HECHOS=""
 # shellcheck disable=SC2086
@@ -77,7 +77,7 @@ HECHOS="$HECHOS TERMO"
 compila "$PT/ram_alg.c" "$O/pt_ram_alg_sim.o" -w -DRA_SIMULA
 compila "$AQUI/mtermo.c" "$O/mtermo.o"
 # shellcheck disable=SC2086
-"$CC" $LD -o "$S/MTERMO" "$O/mtermo.o" "$O/sensores.o" "$O/carga.o" "$O/pt_potencia.o" "$O/pt_veredicto.o" "$O/pt_disco.o" "$O/pt_nvidia.o" "$O/pt_ram_alg_sim.o" -lm -lpthread
+"$CC" $LD -o "$S/MTERMO" "$O/mtermo.o" "$O/sensores.o" "$O/carga.o" "$O/lectura.o" "$O/pt_potencia.o" "$O/pt_veredicto.o" "$O/pt_disco.o" "$O/pt_nvidia.o" "$O/pt_ram_alg_sim.o" -lm -lpthread
 HECHOS="$HECHOS MTERMO"
 if [ "$MODO" = musl ]; then
   for f in $HECHOS; do strip --strip-unneeded "$S/$f"; done

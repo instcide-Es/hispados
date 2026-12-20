@@ -253,4 +253,52 @@ Esfuerzo: **P** = horas (un encargo corto), **M** = un día, **G** = varios día
 
 ## 4. Fase 1: lo hecho
 
-(Se rellena al cerrar la fase.)
+- `lectura.c` / `lectura.h` (nuevos): la prueba de lectura de Pentium
+  (`prueba_lectura` de `disco.c`) con un hilo en vez de una tarea hija:
+  256 trozos de 1 MB repartidos + hasta 256 MB seguidos, en lecturas de 64 K
+  sin caché (llamada 602 `LEE`), 1 minuto por disco como mucho; el tope se
+  mira tras **cada** lectura y se deja el disco (cortada 2) si ya es MAL y
+  los atascos suman 10 s (GT80-B); espera mientras dura «Calentar» (lo
+  esperado no cuenta en los MB/s); se puede parar sin que la ventana se
+  quede esperando al disco. Discos de más de 2 TB y sectores de 4 K, bien
+  (cuentas de 64 bits). El lector es cambiable: el de la 602, uno de mentira
+  (`--simula`) y uno de guion para las pruebas (un atasco de 16,9 s no se
+  espera de verdad: el reloj de la prueba se adelanta).
+- `sensores.c`: `tm_discos()` guarda el tamaño de verdad de cada disco y, al
+  releer el SMART, conserva lo medido y lo juzga con ello (`di_juzga`: la
+  prueba de lectura manda sobre lo que diga el disco).
+- `termo.c`: en Discos, «Probar la lectura» / «Parar la lectura», cómo va y,
+  en la tarjeta de cada disco, los MB/s y la peor lectura; en el informe, lo
+  de `di_informe` («Prueba de lectura: …») y una línea «RESULTADO DE LOS
+  DISCOS» con `di_veredicto`; `TERMO --informe=RUTA --lectura` (sin
+  ventana); `--lectura-ya` (las capturas y las pruebas).
+- `mtermo.c`: `MTERMO lectura` (la lógica con el lector de guion; corre igual
+  en Linux y en Hispa-64) y `MTERMO lee N` (en Hispa-64: la 602 de verdad
+  sobre los discos, más allá del final, con el hilo, y como uid 1000).
+- `pruebas_termo64.sh`: todo ello, en Linux (ASan y UBSan) y en QEMU (un SATA
+  y un NVMe, con 1 y con 4 procesadores).
+- Fusionada `termo-arreglos-gt80` (un solo commit, 891b57bf, sin tocar nada
+  de Pentium aquí): con él, el `disco.c` que comparten los dos dice «cortada
+  antes de acabar (el disco se atascaba…)».
+
+Decisiones que conviene saber:
+
+- **No arranca sola** al abrir el Termómetro, como en Pentium: allí es una
+  memoria de diagnóstico; aquí es un programa del escritorio de un sistema
+  instalado, y leer 512 MB de cada disco cada vez que se abre no viene a
+  cuento. Es un botón (y `--lectura` para el informe sin ventana).
+- **Solo el administrador** (la 602 `LEE` es de uid 0); sin serlo, el botón
+  está apagado y dice por qué («Abrir como administrador», en ☰).
+- **Solo SATA y NVMe** (los de `/dev/termo`). Las memorias y discos USB
+  (602 `INFO`, clase 4) se podrían leer igual: queda para la fase 6.
+- Lo leído **pasa por el programa** (64 K que se pisan en cada lectura, ni
+  se miran ni se guardan). En Pentium no sale del núcleo (apartado 2.3).
+
+**Sin probar en hardware de verdad.** Todo lo de esta fase ha corrido en
+Linux y en QEMU (KVM). Falta: un disco que se atasque de verdad (el SanDisk
+del GT80) y ver cuánto tarda el AHCI de Hispa-64 en rendirse con una lectura
+colgada (ese tope es del núcleo: una lectura ya pedida no se corta desde el
+programa, y mientras dura tiene cogido el cerrojo de la 602: DISCOS
+esperaría); un disco de sectores de 4 K nativos; un disco de más de 2 TB; y
+las cifras de MB/s en un SATA y un NVMe reales (en QEMU: 92 MB/s el SATA y
+unos 250 MB/s el NVMe, sobre imágenes de 64 MB).
