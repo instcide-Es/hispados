@@ -964,14 +964,14 @@ def ronda():
     if c.get('publica_ed') and pub.hex() != c['publica_ed']:
         raise SystemExit('la llave Ed25519 no es la de la familia (%s...)' % pub.hex()[:16])
     vps = VPS(c)
-    errores, ultimos = [], []
+    errores, ultimos, avisos = [], [], []     # avisos: salen en el estado pero NO son fallo (rc 0)
     reloj = reloj_ok()          # (F-6) 'si' | 'no' | 'nose'
     if reloj == 'no':           # el reloj NO está en hora: no se firma nada esta ronda
         errores.append('RELOJ: la Pi no tiene el reloj en hora (NTP sin sincronizar): NO se firma nada hasta que se ponga en hora')
         escribe_estado(vps, pub, errores, ultimos)
         return 1
-    if reloj == 'nose':         # no se pudo saber: no se bloquea, pero se avisa
-        errores.append('RELOJ: no se ha podido comprobar que el reloj de la Pi esté en hora (ni timesyncd ni timedatectl): se firma, pero conviene revisarlo')
+    if reloj == 'nose':         # no se pudo saber: no se bloquea, ni es fallo del servicio; solo se avisa
+        avisos.append('RELOJ: no se ha podido comprobar que el reloj de la Pi esté en hora (ni timesyncd ni timedatectl): se firma, pero conviene revisarlo')
     pedidos = sorted(n for n, (t, _) in vps.lista('pedidos').items() if t == 'd' and ID_RE.match(n))
     respondidos = {n for n in vps.lista('respuestas') if ID_RE.match(n)}
     for ident in pedidos:
@@ -1074,7 +1074,9 @@ def ronda():
                 os.unlink(os.path.join(APROBADOS, n))
             except OSError:
                 pass
-    escribe_estado(vps, pub, errores, ultimos)
+    # el estado (y la vigía) ven errores y avisos; el código de salida SOLO depende
+    # de los errores de verdad: un reloj «nose» no debe dejar el servicio «failed»
+    escribe_estado(vps, pub, errores + avisos, ultimos)
     return 1 if errores else 0
 
 
