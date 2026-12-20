@@ -37,7 +37,7 @@ struct di_lectura {
 	int mb_saltos, mb_seguido;	/* lo leído (MB) en cada parte */
 	unsigned us_saltos, us_seguido;	/* lo que han tardado en total */
 	unsigned media_us, p99_us, max_us;
-	int cortada;		/* se acabó el tiempo (60 s) antes de leerlo todo */
+	int cortada;		/* 1: se acabó el tiempo (60 s) antes de leerlo todo; 2: se dejó de leer porque se atascaba (ya MAL) */
 	int con_carga;		/* la prueba de esfuerzo estaba en marcha a la vez */
 	unsigned err_mb[4];	/* dónde (MB desde el principio) los primeros errores */
 };

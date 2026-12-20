@@ -487,6 +487,8 @@ termo_qemu $Y/termo.img t10 75 "$cpum" "46:sendkey ret" "48:sendkey r" "56:sendk
 mira "«Rendimiento» se para con Esc" "termo: rendimiento: Medida cancelada (Esc)"
 # 8b. (TERMO 1.1.1) varias pruebas en el mismo arranque: la pantalla y el informe
 termo_varias
+# 8e. (GT80) «Rendimiento» sin su aviso de fin: no se da por perdida
+termo_gt80
 # 8c. (TERMO 1.2) la carga fuerte (SSE2) y su parada de seguridad
 termo_fuerte
 # 8d. (TERMO 1.2) la alimentación con todas las lecturas, y Calentar que espera a ACPI
@@ -526,6 +528,32 @@ termo_discos
 # y la tabla que las compara
 tq_dos_hecho() { grep -a 'termo: ' $1 | awk '/termo: prueba 2: acaba/ { d = NR } /informe para el t/ { i = NR } END { exit !(d && i > d) }'; }
 td_cap() { python3 -I $AQUI/nucleo32/mira_captura.py "$@" > $Y/cap.txt 2>&1; }
+# 8e. (GT80) El MSI GT80 (20/12/2026, una memoria USB lenta): «Rendimiento ...
+# no ha dicho nada en 5 minutos: se da por perdida», con la medida acabada y
+# en RENDIMIE.TXT. Con TERMO\MIDE.PRU, la tarea de la medida no escribe su
+# aviso de fin en MIDE.EST (como allí, donde se perdía): el Termómetro ve que
+# la tarea ha acabado, encuentra el resultado en RENDIMIE.TXT y la da por
+# buena (su ficha, con «SHA-256 ...»), sin esperar 5 minutos ni «perdida».
+tq_gt80_hecho() { grep -a 'termo: ' $1 | awk '/termo: prueba 1: acaba/ { d = NR } /informe para el t/ { i = NR } END { exit !(d && i > d) }'; }
+termo_gt80() {
+  local cpu="-smp 2 -cpu Haswell" f I=$Y/gt80.txt
+  [ -w /dev/kvm ] && cpu="-enable-kvm -cpu host -smp 2"
+  cp $Y/termo.img $Y/g.img
+  for f in $(mdir -b -i $Y/g.img@@1M ::TERMO 2> /dev/null | grep -E '\.(LOG|CSV|TXT|EST)$'); do mdel -i $Y/g.img@@1M "$f" > /dev/null 2>&1; done
+  printf 'sin aviso\r\n' > $Y/MIDE.PRU
+  mcopy -o -i $Y/g.img@@1M $Y/MIDE.PRU ::TERMO/MIDE.PRU
+  TQ_HASTA=tq_gt80_hecho TQ_TOPE=300 termo_qemu $Y/g.img tg1 170 "$cpu" "46:sendkey ret" "48:sendkey r"
+  mira "(GT80) «Rendimiento» sin su aviso de fin (como con la memoria lenta del MSI GT80): acabada la tarea, el resultado de RENDIMIE.TXT vale y la prueba es buena" \
+    "termo: suceso: EMPIEZA la medida del rendimiento" "termo: rendimiento: (prueba) el aviso de fin no se escribe en MIDE.EST" \
+    "termo: suceso: medida del rendimiento: Hecho: SHA-256 [0-9]*,[0-9] MB/s, [0-9]*,[0-9] MFLOPS (1 núcleo), memoria [0-9]*,[0-9] MB/s. Todo en RENDIMIE.TXT. (la tarea de la medida ha acabado sin que llegara su aviso de fin" \
+    "termo: prueba 1: acaba «Rendimiento»: SHA-256 [0-9]*,[0-9] MB/s"
+  if grep -q 'se da por perdida' $S; then ko "(GT80) la medida, acabada y con su resultado, se da por perdida"; else ok "(GT80) nada de «se da por perdida»"; fi
+  mtype -i $Y/g.img@@1M ::TERMO/INFORME.TXT 2> /dev/null | tr -d '\r' > $I
+  if grep -q '^PRUEBA 1 DE ESTE ARRANQUE: Rendimiento, de ' $I && grep -q '^MEDIDA;' $I && grep -q '^1\. [0-9:]* Rendimiento: SHA-256' $I && ! grep -q 'perdida' $I; then
+    ok "(GT80) INFORME.TXT: la prueba «Rendimiento», con su sección (lo de RENDIMIE.TXT) y su línea en el resultado («SHA-256 ...»)"
+  else ko "(GT80) INFORME.TXT: $(grep -a -i 'rendimiento\|perdida' $I | head -n 5 | tr '\n' ' ')"; fi
+}
+
 termo_varias() {
   local cpu="-smp 2 -cpu Haswell" I=$Y/varias.txt f L a b
   [ -w /dev/kvm ] && cpu="-enable-kvm -cpu host -smp 2"

@@ -40,6 +40,7 @@
 #include "nvidia.h"
 #include "potencia.h"
 #include "ram.h"
+#include "hija.h"
 
 static int mas_caliente(void);
 static void mira_envio(void);
@@ -53,6 +54,11 @@ static int ram_simula;	/* (RAM) «ramsimula» en la línea del cargador: un fall
 static int midiendo;
 static u32 t_mide;
 static char aviso_mide[320];
+/* (GT80) la tarea de la medida (lo que da SC_LANZAR_SUELTO), lo que medía
+ * RENDIMIE.TXT al lanzarla, lo último leído de MIDE.EST y si se pidió parar */
+static u32 mide_id, mide_tam0;
+static int mide_muerta, mide_parada, mide_callada;
+static char mide_ult[320];
 static void mira_anterior(void);
 static void log_arranque(void);
 static void log_escribe(const char *clase, const char *texto);
@@ -629,30 +635,88 @@ static u32 dif_log_n, dif_csv_n, dif_no_antes, dif_tandas, dif_lentas, dif_peor_
 static void no_se_guarda(const char *ruta, const char *por_que);
 static const char *motivo_error(u32 e);
 
+/* (GT80) El MSI GT80 (20/12/2026, 1.2.1) con una memoria de 8,5 MB/s que se
+ * atasca de 2 a 8 s al escribir: «escribir en la memoria 7580 ms» en una
+ * tanda (el .LOG y el .CSV, uno detrás de otro), sin leer los sensores ni
+ * mirar la parada de seguridad en ese rato, y a más de 6 s sin pedir las
+ * zonas el núcleo para la carga. Una escritura ya pedida no se puede cortar
+ * desde aquí (ni hay otra tarea que pueda escribir por esta: la FAT del
+ * núcleo va con un solo cerrojo), pero sí partir lo que se espera seguido:
+ *  - un archivo por vez: si el .LOG tarda (más de 0,25 s), el .CSV va en el
+ *    segundo siguiente, después de leer los sensores, mirar la parada de
+ *    seguridad y pintar (y antes de la espera de las tandas lentas);
+ *  - antes y después de cada escritura se le dice al núcleo que el
+ *    Termómetro sigue (late_carga): la carga solo se para si UNA escritura
+ *    pasa de 6 s, no si pasan entre las dos o con lo demás del segundo.
+ * No se pierde ninguna línea: lo juntado sigue en su sitio hasta escribirse
+ * (y si se llena a medias, va aunque toque esperar). */
+static int dif_csv_luego;	/* el .CSV, en la vuelta siguiente: el .LOG ha tardado */
+static void late_carga(void);
+
+static u32 vuelca_log(void)
+{
+	u32 t0 = jg_tics();
+
+	if (dif_log_n && ruta_log[0] && !log_malo) {
+		late_carga();
+		if (!escribe(ruta_log, dif_log, dif_log_n, 0) && !escribe(ruta_log, dif_log, dif_log_n, 1)) {
+			log_malo = 1;
+			no_se_guarda(ruta_log, motivo_error(ult_error));
+		}
+		late_carga();
+	}
+	dif_log_n = 0;
+	return jg_tics() - t0;
+}
+
+static u32 vuelca_csv(void)
+{
+	u32 t0 = jg_tics();
+
+	if (dif_csv_n && ruta_csv[0] && !csv_malo) {
+		late_carga();
+		if (!escribe(ruta_csv, dif_csv, dif_csv_n, 0)) {
+			csv_malo = 1;
+			snprintf(aviso_archivo, sizeof aviso_archivo, "Se ha dejado de poder escribir %s: %s.", ruta_csv, motivo_error(ult_error));
+			no_se_guarda(ruta_csv, motivo_error(ult_error));
+		}
+		late_carga();
+	}
+	dif_csv_n = 0;
+	dif_csv_luego = 0;
+	return jg_tics() - t0;
+}
+
 static void vuelca_diferido(int ya)
 {
 	u32 t0 = jg_tics(), d;
 
 	if (!dif_log_n && !dif_csv_n)
 		return;
+	if (!ya && dif_csv_luego && dif_csv_n && dif_log_n < DIF_LOG / 2) {
+		/* el .CSV que esperaba al .LOG lento: solo él, esta vuelta */
+		d = vuelca_csv();
+		if (d * 1000 / jg_hz > dif_peor_ms)
+			dif_peor_ms = d * 1000 / jg_hz;
+		if (d * 1000 / jg_hz >= 500) {
+			u32 h = jg_tics() + (d * 4 < 10 * jg_hz ? d * 4 : 10 * jg_hz);
+
+			dif_lentas++;
+
+			if (!dif_no_antes || (int)(h - dif_no_antes) > 0)
+				dif_no_antes = h;
+		}
+		return;
+	}
 	if (!ya && dif_no_antes && (int)(t0 - dif_no_antes) < 0 && dif_log_n < DIF_LOG / 2 && dif_csv_n < DIF_CSV / 2)
 		return;
-	if (dif_log_n && ruta_log[0] && !log_malo) {
-		if (!escribe(ruta_log, dif_log, dif_log_n, 0) && !escribe(ruta_log, dif_log, dif_log_n, 1)) {
-			log_malo = 1;
-			no_se_guarda(ruta_log, motivo_error(ult_error));
-		}
+	d = vuelca_log();
+	if (dif_csv_n) {
+		if (ya || d < jg_hz / 4 || dif_csv_n >= DIF_CSV / 2)
+			d += vuelca_csv();
+		else
+			dif_csv_luego = 1;
 	}
-	dif_log_n = 0;
-	if (dif_csv_n && ruta_csv[0] && !csv_malo) {
-		if (!escribe(ruta_csv, dif_csv, dif_csv_n, 0)) {
-			csv_malo = 1;
-			snprintf(aviso_archivo, sizeof aviso_archivo, "Se ha dejado de poder escribir %s: %s.", ruta_csv, motivo_error(ult_error));
-			no_se_guarda(ruta_csv, motivo_error(ult_error));
-		}
-	}
-	dif_csv_n = 0;
-	d = jg_tics() - t0;
 	dif_tandas++;
 	if (d * 1000 / jg_hz > dif_peor_ms)
 		dif_peor_ms = d * 1000 / jg_hz;
@@ -2316,6 +2380,7 @@ static u64 blk_tsc;			/* el TSC y los tics de los últimos 2 s */
 static u32 blk_tics;
 static int parones, paron_peor_ms, parado_total_ms, parones_smi;	/* para el informe: el equipo entero parado */
 static int bloqueos, bloqueo_peor_ms;	/* y el Termómetro sin poder correr (con el equipo en marcha) */
+static int memoria_lenta, memoria_lenta_peor_ms;	/* (GT80) y los segundos que se han ido en escribir en la memoria USB (no son parones) */
 static int cmos_atras, cmos_atras_dicho;	/* (s) lo que el reloj del sistema se ha quedado atrás de golpe; cuántas veces */
 static u32 cmos_s0, cmos_t0;
 static int paron_a, paron_b;		/* (las pruebas: TERMO\\PARON.PRU) */
@@ -2491,6 +2556,18 @@ static void mira_parones(void)
 			suceso_log("AVISO: el equipo entero ha estado parado %d,%d s en estos 2 s (el reloj del procesador ha seguido y el del sistema no; %s)", parado_dos / 1000,
 				   parado_dos % 1000 / 100, sm);
 	}
+}
+
+/* (GT80) con la carga en marcha, decirle al núcleo que el Termómetro sigue
+ * (la llamada 223, la de las zonas: es la que apunta «visto», y la carga se
+ * para a los 6 s sin ella; lo leído no se usa aquí): antes y después de
+ * cada escritura en la memoria USB (vuelca_diferido) */
+static void late_carga(void)
+{
+	static char z[TA_TAM];
+
+	if (fase == F_CARGA && carga_on && !carga_rota)
+		sc(SC_ZONAS, (u32)z, 0, 0);
 }
 
 /* (TERMO) la carga, con un parón por medio: si el núcleo la ha parado (el
@@ -2892,6 +2969,11 @@ static int bloque_calentar(char *t, int cabe, const struct hecha *h, const char 
 			IN("  La carga se paró por eso y se volvió a poner en marcha %d %s%s.\r\n", carga_vueltas, carga_vueltas == 1 ? "vez" : "veces",
 			   VP.carga_cortada ? "; al final NO quedó entera: el resultado no da por buena la temperatura en carga" : "");
 	}
+	/* (GT80) la memoria USB lenta: no es un parón del equipo; se dice aparte */
+	if (memoria_lenta)
+		IN("\r\nLA MEMORIA USB DEL REGISTRO ES LENTA\r\n  Guardar el registro ha tardado más de 0,9 s %d %s (la peor, %d,%d s). No es un fallo del equipo ni un parón suyo: es la memoria USB del Termómetro. "
+		   "Mientras escribe no se leen las temperaturas (en el .LOG y el .CSV faltan esos segundos); con una memoria más rápida, el registro sale entero.\r\n",
+		   memoria_lenta, memoria_lenta == 1 ? "vez" : "veces", memoria_lenta_peor_ms / 1000, memoria_lenta_peor_ms % 1000 / 100);
 	if (h->bat_ini >= 0) {
 		IN("\r\nLa batería en esta prueba: del %d %% al %d %%", h->bat_ini, h->bat_fin >= 0 ? h->bat_fin : h->bat_ini);
 		if (h->bat_mw > 0)
@@ -3655,6 +3737,7 @@ static void reinicia_durante(void)
 	bat_baja_dicho = 0;
 	parones = paron_peor_ms = parado_total_ms = parones_smi = 0;
 	bloqueos = bloqueo_peor_ms = 0;
+	memoria_lenta = memoria_lenta_peor_ms = 0;
 	cmos_atras = cmos_atras_dicho = 0;
 	smi_total = 0;
 	mca_nuevos = 0;
@@ -3845,7 +3928,7 @@ static void pulso(void)
 					const char *x = busca(ad, "Hecho: ");
 
 					discos_en_lista = 1;
-					if (x && x[7] >= '1' && x[7] <= '9') {	/* (con algún disco: sin ninguno, nada en la lista) */
+					if (x && ((x[7] >= '1' && x[7] <= '9') || !strncmp(x + 7, "los discos, mirados", 19))) {	/* (con algún disco: sin ninguno, nada en la lista) */
 						int i = he_nueva(PR_DISCOS, "Discos (se leen solos al abrir)", 0);
 
 						he_acaba(i, x + 7, 0, 0, 0);
@@ -3897,10 +3980,22 @@ static void pulso(void)
 		int n2 = uso_lee(&u2), ms = (int)(ahora * 1000 / jg_hz), ms_tsc = (int)ms_de_tsc(rdtsc() - x0);
 		u32 es = (tics_escribe - esc0) * 1000 / jg_hz, smi = lee_smi() - smi0;
 
-		lento_dicho++;
-		bloqueos++;
-		if (ms > bloqueo_peor_ms)
-			bloqueo_peor_ms = ms;
+		/* (GT80) si casi todo el rato se ha ido en escribir en la memoria
+		 * USB (más de la mitad, y lo demás menos de 0,9 s), no es un parón
+		 * del equipo ni el Termómetro sin procesador: es la memoria, lenta.
+		 * Se cuenta y se dice aparte (no va a PARONES ni apunta al disco) */
+		int por_memoria = es * 2 >= (u32)ms && (es >= (u32)ms || (u32)ms - es < 900);
+
+		if (por_memoria) {
+			memoria_lenta++;
+			if ((int)es > memoria_lenta_peor_ms)
+				memoria_lenta_peor_ms = (int)es;
+		} else {
+			lento_dicho++;
+			bloqueos++;
+			if (ms > bloqueo_peor_ms)
+				bloqueo_peor_ms = ms;
+		}
 		uso_texto(quien, sizeof quien, &uso_ini, uso_n_ini, &u2, n2, ahora);
 		usb[0] = 0;
 		if (n2 >= 0 && uso_n_ini >= 0 && u2.usb_ordenes != uso_ini.usb_ordenes)
@@ -3918,7 +4013,13 @@ static void pulso(void)
 			snprintf(sm, sizeof sm, "%u SMI del firmware", smi);
 		else
 			snprintf(sm, sizeof sm, "los SMI, este procesador no los cuenta");
-		if (lento_dicho <= 5 || lento_dicho % 10 == 0)
+		if (por_memoria) {
+			if (memoria_lenta <= 5 || memoria_lenta % 10 == 0)
+				suceso_log("AVISO: la memoria USB del registro es lenta: guardar el .LOG y el .CSV ha tardado %u ms%s (de un segundo de %u ms; los sensores %u ms, ACPI %u ms). "
+					   "No es un parón del equipo: las temperaturas de ese segundo ya estaban leídas y la pantalla pintada; mientras escribe no se lee%s%s",
+					   es, memoria_lenta > 5 ? " (otra vez)" : "", (u32)ms, t_lee * 1000 / jg_hz, t_zon * 1000 / jg_hz, usb,
+					   memoria_lenta == 5 ? " (de los siguientes, uno de cada 10)" : "");
+		} else if (lento_dicho <= 5 || lento_dicho % 10 == 0)
 			suceso_log("AVISO: leer y apuntar ha tardado %u ms%s: los sensores %u ms, ACPI %u ms (su lectura, la última: %u ms), escribir en la memoria %u ms; en ese rato, %s; "
 				   "el equipo entero parado: %d ms (el reloj del procesador frente al del sistema)%s%s%s%s",
 				   (u32)ms, lento_dicho > 5 ? " (otra vez)" : "", t_lee * 1000 / jg_hz, t_zon * 1000 / jg_hz, hay_zonas ? za.t.ms_lectura : 0, es, sm,
@@ -4765,6 +4866,8 @@ static void lanza_mide(void)
 		return;
 	snprintf(r, sizeof r, "%s\\MIDE.EST", carpeta);
 	escribe(r, "Empezando...", 12, 1);
+	snprintf(r, sizeof r, "%s\\RENDIMIE.TXT", carpeta);
+	mide_tam0 = hija_mide_archivo(r);	/* (GT80) lo que medía antes: si crece, la medida ha dejado su resultado */
 	x = sc(SC_LANZAR_SUELTO, (u32)"\\TERMO.BIN", (u32)"/MIDE", 0);
 	if (ES_ERROR(x))
 		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\TERMO.BIN", (u32)"/MIDE", 0);
@@ -4773,9 +4876,12 @@ static void lanza_mide(void)
 		return;
 	}
 	midiendo = 1;
+	mide_id = x;
+	mide_muerta = mide_parada = mide_callada = 0;
 	he_mide = he_nueva(PR_RENDIMIENTO, "Rendimiento", 1);
 	disco_pausa(carpeta, 1);	/* (TERMO) los discos esperan al rendimiento */
 	t_mide = jg_tics();
+	snprintf(mide_ult, sizeof mide_ult, "Empezando...");
 	snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: empezando...");
 	suceso_log("EMPIEZA la medida del rendimiento (TERMO.BIN /MIDE; menos de 2 min; Esc la para)");
 }
@@ -4786,6 +4892,7 @@ static void para_mide(void)
 
 	snprintf(r, sizeof r, "%s\\MIDE.PAR", carpeta);
 	escribe(r, "parar", 5, 1);
+	mide_parada = 1;
 }
 
 /* (TERMO 1.1.1) acabada la medida: su ficha, con su sección (RENDIMIE.TXT de esta vez) */
@@ -4821,38 +4928,134 @@ static void acaba_mide(const char *linea, int hecha)
 	escribe_informe();
 }
 
+/* (GT80) la medida ha acabado (o se ha callado) sin su aviso de fin en
+ * MIDE.EST: ¿ha dejado su resultado? RENDIMIE.TXT mide más que al lanzarla:
+ * lo añadido empieza por su línea «MEDIDA;equipo;fecha;sha;criba;mflops;
+ * todos;leer;...» (los números, en décimas). Con ella, la frase del
+ * resultado en d -> 1; 0 si no ha dejado nada */
+static int mide_resultado(char *d, int cabe)
+{
+	char r[120], t[600], *p, *q;
+	u32 m, n, v[5] = { 0, 0, 0, 0, 0 };
+	int i;
+
+	snprintf(r, sizeof r, "%s\\RENDIMIE.TXT", carpeta);
+	m = sc(SC_ABRIR, (u32)r, PARA_LEER, 0);
+	if (ES_ERROR(m))
+		return 0;
+	n = sc(SC_MOVER, m, 0, 2);
+	if (ES_ERROR(n) || n <= mide_tam0) {
+		sc(SC_CERRAR, m, 0, 0);
+		return 0;
+	}
+	sc(SC_MOVER, m, mide_tam0, 0);
+	n = sc(SC_LEER, m, (u32)t, sizeof t - 1);
+	sc(SC_CERRAR, m, 0, 0);
+	if (ES_ERROR(n))
+		return 0;
+	t[n] = 0;
+	p = (char *)busca(t, "MEDIDA;");
+	if (!p)
+		return 0;
+	/* los campos 3 a 7: SHA-256, criba, MFLOPS, todos, leer la memoria */
+	for (i = 0, q = p; i < 3 && *q && *q != '\n'; q++)
+		if (*q == ';')
+			i++;
+	for (i = 0; i < 5 && *q >= '0' && *q <= '9'; i++) {
+		while (*q >= '0' && *q <= '9')
+			v[i] = v[i] * 10 + (u32)(*q++ - '0');
+		if (*q == ';')
+			q++;
+	}
+	if (i < 5)
+		return 0;	/* (la línea, a medias) */
+	snprintf(d, (size_t)cabe, "SHA-256 %u,%u MB/s, %u,%u MFLOPS (1 núcleo), memoria %u,%u MB/s. Todo en RENDIMIE.TXT.", v[0] / 10, v[0] % 10, v[2] / 10, v[2] % 10,
+		 v[4] / 10, v[4] % 10);
+	return 1;
+}
+
+/* la medida se da por acabada sin su aviso de fin (por_que: lo visto) */
+static void mide_sin_aviso(const char *por_que)
+{
+	char l[200];
+
+	midiendo = 0;
+	if (fase != F_CARGA && fase != F_ENFRIA)
+		disco_pausa(carpeta, 0);
+	if (mide_resultado(l, sizeof l)) {
+		/* el resultado está: la prueba es buena */
+		snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: Hecho: %s", l);
+		suceso_log("medida del rendimiento: Hecho: %s (%s, pero el resultado está escrito en RENDIMIE.TXT: la medida es buena)", l, por_que);
+		acaba_mide(l, 1);
+	} else if (mide_parada) {
+		snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: Medida cancelada (Esc).");
+		suceso_log("medida del rendimiento: Medida cancelada (Esc) (%s)", por_que);
+		acaba_mide("Medida cancelada (Esc).", 0);
+	} else {
+		snprintf(l, sizeof l, "%s y no ha dejado resultado en RENDIMIE.TXT: se da por perdida", por_que);
+		snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: %s", l);
+		suceso_log("medida del rendimiento: %s", l);
+		acaba_mide(l, 0);
+	}
+	jg_cambio = 1;
+}
+
+/* (GT80) El fin de la medida, por tres caminos: lo que dice MIDE.EST
+ * («Hecho», cancelada...), que la tarea hija ya no esté (hija_viva: dos
+ * veces seguidas, para leer antes lo último que dijo) o, sin saber si vive
+ * (un núcleo de antes), 5 min sin decir nada nuevo. En los dos últimos se
+ * mira si dejó el resultado en RENDIMIE.TXT y, si está, se usa: la prueba
+ * es buena. Una hija viva y callada (una memoria USB muy lenta en su parte
+ * del disco) tiene hasta 15 min */
 static void mira_mide(void)
 {
 	char r[120], t[320];
-	u32 m, n;
+	u32 m, n = 0;
+	int leido = 0, viva;
 
 	if (!midiendo)
 		return;
 	snprintf(r, sizeof r, "%s\\MIDE.EST", carpeta);
 	m = sc(SC_ABRIR, (u32)r, PARA_LEER, 0);
-	if (ES_ERROR(m))
-		return;
-	n = sc(SC_LEER, m, (u32)t, sizeof t - 1);
-	sc(SC_CERRAR, m, 0, 0);
-	if (ES_ERROR(n))
-		return;
-	t[n] = 0;
-	if (strcmp(t, aviso_mide + 13)) {
-		snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: %s", t);
-		if (busca(t, "Hecho") || busca(t, "cancelada") || busca(t, "No hay memoria")) {
-			midiendo = 0;
-			if (fase != F_CARGA && fase != F_ENFRIA)
-				disco_pausa(carpeta, 0);
-			suceso_log("medida del rendimiento: %s", t);
-			acaba_mide(!strncmp(t, "Hecho: ", 7) ? t + 7 : t, busca(t, "Hecho") != 0);
+	if (!ES_ERROR(m)) {	/* (si la hija lo está escribiendo, a la próxima) */
+		n = sc(SC_LEER, m, (u32)t, sizeof t - 1);
+		sc(SC_CERRAR, m, 0, 0);
+		leido = !ES_ERROR(n) && n > 0;
+	}
+	if (leido) {
+		t[n] = 0;
+		if (strcmp(t, mide_ult)) {
+			snprintf(mide_ult, sizeof mide_ult, "%s", t);
+			snprintf(aviso_mide, sizeof aviso_mide, "Rendimiento: %s", t);
+			t_mide = jg_tics();	/* (dice algo nuevo: sigue) */
+			mide_callada = 0;
+			if (busca(t, "Hecho") || busca(t, "cancelada") || busca(t, "No hay memoria")) {
+				midiendo = 0;
+				if (fase != F_CARGA && fase != F_ENFRIA)
+					disco_pausa(carpeta, 0);
+				suceso_log("medida del rendimiento: %s", t);
+				acaba_mide(!strncmp(t, "Hecho: ", 7) ? t + 7 : t, busca(t, "Hecho") != 0);
+				return;
+			}
 		}
 	}
-	if ((int)(jg_tics() - t_mide) > 300 * (int)jg_hz && midiendo) {
-		midiendo = 0;
-		if (fase != F_CARGA && fase != F_ENFRIA)
-			disco_pausa(carpeta, 0);
-		acaba_mide("no ha dicho nada en 5 minutos: se da por perdida", 0);
+	viva = hija_viva(mide_id);
+	if (viva == 0) {
+		if (++mide_muerta >= 2)
+			mide_sin_aviso("la tarea de la medida ha acabado sin que llegara su aviso de fin (MIDE.EST)");
+		return;
 	}
+	mide_muerta = 0;
+	n = (jg_tics() - t_mide) / jg_hz;
+	if (n > 300 && viva == 1 && n <= 900) {
+		if (!mide_callada) {
+			mide_callada = 1;
+			suceso_log("medida del rendimiento: 5 minutos sin decir nada nuevo, pero su tarea sigue en marcha (¿la memoria USB, lenta?): se la espera hasta 15 min (Esc la para)");
+		}
+		return;
+	}
+	if (n > 300)
+		mide_sin_aviso(viva == 1 ? "no ha dicho nada nuevo en 15 minutos" : "no ha dicho nada nuevo en 5 minutos");
 }
 
 /* SSH.INI: equipo=, puerto=, usuario= */

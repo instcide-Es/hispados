@@ -10,6 +10,7 @@
 #else
 #include "juego.h"
 #include <stdarg.h>
+#include "hija.h"
 #endif
 #include "disco.h"
 
@@ -529,6 +530,7 @@ int di_informe(const struct di_disco *d, int n, int escritos, char *t, int cabe)
 			anade(t, cabe, "    Prueba de lectura: %d MB repartidos por todo el disco a %s MB/s y %d MB seguidos a %s MB/s; cada lectura de 64 K: media %u ms, p99 %u ms, la peor %u ms; %d errores, %d reintentos, %d atascos (más de 0,5 s)%s%s.\r\n",
 			      x->lee.mb_saltos, d1(b1, mb_s(x->lee.mb_saltos, x->lee.us_saltos)), x->lee.mb_seguido, d1(b2, mb_s(x->lee.mb_seguido, x->lee.us_seguido)), (x->lee.media_us + 500) / 1000,
 			      (x->lee.p99_us + 500) / 1000, (x->lee.max_us + 500) / 1000, x->lee.errores, x->lee.reintentos, x->lee.lentas,
+			      x->lee.cortada == 2 ? "; cortada antes de acabar (el disco se atascaba, más de 10 s en total: no se ha leído todo, para no tener el equipo esperándolo)" :
 			      x->lee.cortada ? "; cortada al minuto (el disco iba lento: no se ha leído todo)" : "", x->lee.con_carga ? "; en pausa mientras duraba la prueba de esfuerzo (lo esperado no cuenta)" : "");
 			if (x->lee.errores) {
 				int k;
@@ -627,30 +629,25 @@ static void estado(const char *fmt, ...)
 {
 	char t[300];
 	va_list v;
-	u32 m;
+	int fin;
 
 	va_start(v, fmt);
 	vsnprintf(t, sizeof t, fmt, v);
 	va_end(v);
 	serie("termo: discos: %s\n", t);
-	m = sc(SC_ABRIR, (u32)ruta_est, PARA_CREAR, 0);
-	if (!ES_ERROR(m)) {
-		sc(SC_ESCRIBIR_ARCHIVO, m, (u32)t, (u32)strlen(t));
-		sc(SC_CERRAR, m, 0, 0);
-	}
+	/* (GT80) si el Termómetro tiene abierto DISCOS.EST (lo lee cada 2 s), se
+	 * insiste: el «Hecho», hasta 1 min */
+	fin = !strncmp(t, "Hecho", 5);
+	if (!hija_escribe(ruta_est, t, (u32)strlen(t), jg_hz, fin ? HIJA_FIN : HIJA_PASO, fin))
+		serie("termo: discos: (DISCOS.EST no se ha podido escribir)\n");
 }
 
 static void guarda(const char *carpeta, const char *nombre, const char *t, int n)
 {
 	char r[120];
-	u32 m;
 
 	snprintf(r, sizeof r, "%s\\%s", carpeta, nombre);
-	m = sc(SC_ABRIR, (u32)r, PARA_CREAR, 0);
-	if (ES_ERROR(m))
-		return;
-	sc(SC_ESCRIBIR_ARCHIVO, m, (u32)t, (u32)n);
-	sc(SC_CERRAR, m, 0, 0);
+	hija_escribe(r, t, (u32)n, jg_hz, HIJA_FIN, 1);	/* (GT80) los resultados: se insiste */
 }
 
 static u32 pide(u32 k, u32 que, void *b, u32 cabe)
@@ -664,6 +661,8 @@ static unsigned us_de(u64 ciclos)
 {
 	return tsc_hz ? (unsigned)(ciclos * 1000000ull / tsc_hz) : 0;
 }
+
+static unsigned us_atascos;	/* (GT80) lo que suman las lecturas de más de 0,5 s del disco que se prueba */
 
 /* una lectura de n sectores de 512 desde lba: su tiempo (us), y si va mal,
  * otra vez (reintento); err: 1 si ni así */
@@ -692,9 +691,34 @@ static unsigned lee_una(int k, u32 lba, u32 n, struct di_lectura *l, int *err)
 			*err = 1;
 		}
 	}
-	if (us > 500000)
+	if (us > 500000) {
 		l->lentas++;
+		us_atascos += us;
+	}
 	return us;
+}
+
+/* (GT80) Cada lectura con su tope: el MSI GT80 con un SanDisk moribundo
+ * (20/12/2026) tuvo una lectura de 16,9 s, y el tope de 1 minuto solo se
+ * miraba al acabar cada MB (16 lecturas: con todas atascadas, minutos).
+ * Ahora se mira tras cada lectura: pasado el minuto, se corta (1); y si lo
+ * leído ya basta para el MAL (3 atascos o un trozo que no se lee) y entre
+ * todos los atascos van más de 10 s, se deja de leer ese disco (2): seguir
+ * solo sirve para tener el equipo esperando al disco. La salud no cambia:
+ * la dan los atascos y los errores ya contados. (Una lectura ya pedida no
+ * se puede cortar desde aquí: su tope es el del controlador del núcleo.) */
+#define ATASCOS_US 10000000u
+static int corta_ya(struct di_lectura *l, u32 t_tope)
+{
+	if ((l->lentas >= 3 || l->errores) && us_atascos >= ATASCOS_US) {
+		l->cortada = 2;
+		return 1;
+	}
+	if (jg_tics() > t_tope) {
+		l->cortada = 1;
+		return 1;
+	}
+	return 0;
 }
 
 /* con la prueba de esfuerzo en marcha (el Termómetro deja TERMO\DISCOS.PAU),
@@ -727,10 +751,11 @@ static void prueba_lectura(int k, struct di_disco *d, u32 t_tope)
 {
 	struct di_lectura *l = &d->lee;
 	u32 total = d->sectores, trozos = 256, i, j, nl = 0, seg, t0, pausado = 0;
-	int err;
+	int err, fuera = 0;
 	u64 c0;
 
 	memset(l, 0, sizeof *l);
+	us_atascos = 0;
 	l->hecha = 1;
 	if (total < 4096) {
 		l->hecha = 0;
@@ -745,9 +770,15 @@ static void prueba_lectura(int k, struct di_disco *d, u32 t_tope)
 		for (j = 0; j < 16; j++) {
 			lat[nl < 8192 ? nl : 8191] = lee_una(k, lba + j * 128, 128, l, &err);
 			nl++;
+			if (corta_ya(l, t_tope)) {	/* (GT80) el tope, tras cada lectura */
+				fuera = 1;
+				break;
+			}
 			if (err)
 				break;	/* (el resto del MB, no: que no se quede atascado en lo malo) */
 		}
+		if (fuera)
+			break;
 		l->mb_saltos++;
 		if (i % 8 == 7) {
 			u32 e = espera_carga(l);
@@ -768,13 +799,19 @@ static void prueba_lectura(int k, struct di_disco *d, u32 t_tope)
 	/* 2. seguido: 256 MB (o lo que haya) desde el principio */
 	seg = total / 2048 < 256 ? total / 2048 : 256;
 	c0 = rdtsc();
-	for (i = 0; i < seg && jg_tics() <= t_tope; i++) {
+	for (i = 0; i < seg && !fuera && jg_tics() <= t_tope; i++) {
 		for (j = 0; j < 16; j++) {
 			lat[nl < 8192 ? nl : 8191] = lee_una(k, i * 2048 + j * 128, 128, l, &err);
 			nl++;
+			if (corta_ya(l, t_tope)) {	/* (GT80) */
+				fuera = 1;
+				break;
+			}
 			if (err)
 				break;
 		}
+		if (fuera)
+			break;
 		l->mb_seguido++;
 		if (i % 8 == 7) {
 			u32 e = espera_carga(l);
@@ -783,7 +820,7 @@ static void prueba_lectura(int k, struct di_disco *d, u32 t_tope)
 			if (e)
 				c0 += (u64)e * tsc_hz / jg_hz;
 		}
-		if (jg_tics() > t_tope)
+		if (jg_tics() > t_tope && !l->cortada)
 			l->cortada = 1;
 		if (i % 64 == 63)
 			estado("disco %d: leyendo seguido, %u de %u MB...", k + 1, i + 1, seg);
@@ -904,6 +941,8 @@ int disco_principal(const char *carpeta)
 
 static int lanzado, acabado;
 static char ultimo[300];
+static u32 id_d;	/* (GT80) la tarea que mira los discos, y las veces seguidas que ya no está */
+static int muerta_d;
 
 void disco_lanza(const char *carpeta)
 {
@@ -928,6 +967,8 @@ void disco_lanza(const char *carpeta)
 	if (ES_ERROR(x))
 		x = sc(SC_LANZAR_SUELTO, (u32)"\\HISPA\\TERMO.BIN", (u32)"/DISCO", 0);
 	lanzado = ES_ERROR(x) ? -1 : 1;
+	id_d = x;
+	muerta_d = 0;
 }
 
 static int lee_archivo(const char *carpeta, const char *nombre, char *t, int cabe)
@@ -976,10 +1017,27 @@ int disco_mira(const char *carpeta, char *aviso, int cabe)
 {
 	char t[300];
 
-	if (lanzado != 1 || acabado || lee_archivo(carpeta, "DISCOS.EST", t, sizeof t) <= 0)
+	if (lanzado != 1 || acabado)
 		return 0;
-	if (!strcmp(t, ultimo))
+	if (lee_archivo(carpeta, "DISCOS.EST", t, sizeof t) <= 0 || !strcmp(t, ultimo)) {
+		/* (GT80) ¿sigue viva la tarea? Acabada (dos veces seguidas: antes se
+		 * lee lo último que dijo) sin su «Hecho»: si dejó DISCOS.TXT, vale */
+		int viva = hija_viva(id_d);
+
+		if (viva == 0 && ++muerta_d >= 2) {
+			acabado = 1;
+			if (lee_archivo(carpeta, "DISCOS.TXT", t, sizeof t) > 0)
+				snprintf(ultimo, sizeof ultimo, "Hecho: los discos, mirados (su aviso de fin no llegó a escribirse en la memoria USB; lo visto está en INFORME.TXT, «Discos»).");
+			else
+				snprintf(ultimo, sizeof ultimo, "la tarea que mira los discos ha acabado sin dejar resultado.");
+			snprintf(aviso, (size_t)cabe, "Discos: %s", ultimo);
+			return 1;
+		}
+		if (viva != 0)
+			muerta_d = 0;
 		return 0;
+	}
+	muerta_d = 0;
 	snprintf(ultimo, sizeof ultimo, "%s", t);
 	if (!strncmp(t, "Hecho", 5))
 		acabado = 1;
