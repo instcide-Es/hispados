@@ -37,8 +37,10 @@
 # =============================================================================
 
 import json
+import hashlib
 import html
 import os
+import re
 import secrets
 import ssl
 import sys
@@ -57,16 +59,32 @@ OFFSET = os.path.join(H.ESTADO, 'telegram.offset')
 VISTOS = os.path.join(H.ESTADO, 'telegram-callbacks')     # callback_query ya atendidos
 REGISTRO = os.path.join(H.ESTADO, 'telegram.log')
 GAMA = {'pentium': 'Hispa-Pentium', 'versiones': 'Hispa-386/486 (versiones.txt)', 'h64': 'Hispa-64'}
+LIM_MSG = 3500            # (T-1) cuánto cabe en un mensaje de Telegram (con margen del wrap)
+MAX_MENSAJES = 6          # (T-1) más que esto: no hay botón, se aprueba en la consola
+MAX_LOG = 512 * 1024      # (T-5) tope del telegram.log (cualquiera puede escribir al bot)
+VIEJO_LOG = 7 * 86400     # (T-5) poda de telegram-callbacks/ y del log
+MAX_INTENTOS_CODIGO = 5   # (T-6) intentos del 2.º factor antes de invalidarlo
 
 
 def registra(t):
+    # (T-5) el log no puede crecer sin fin (un ajeno podría escribir mucho al bot):
+    # si pasa del tope, se deja la mitad de atrás
+    try:
+        if os.path.getsize(REGISTRO) > MAX_LOG:
+            with open(REGISTRO, 'rb') as f:
+                f.seek(-MAX_LOG // 2, 2)
+                cola = f.read()
+            with open(REGISTRO, 'wb') as f:
+                f.write(b'... (recortado)\n' + cola)
+    except OSError:
+        pass
     with open(REGISTRO, 'a', encoding='utf-8') as f:
         f.write('%s %s\n' % (H.hora(), H.limpio(t)))
 
 
 def lee_conf():
     c = {'chat_id': '', 'token_fichero': '/etc/hispa-firma-telegram.token',
-         'segundo_factor': 'no', 'espera_polling': '50'}
+         'segundo_factor': 'no', 'avisa_auto': 'si', 'espera_polling': '50'}
     if os.path.exists(CONF):
         for l in open(CONF, encoding='utf-8'):
             l = l.strip()
@@ -137,30 +155,138 @@ def resumen_de(ident):
         return '(sin resumen)'
 
 
+def huella_catalogo(cab, p):
+    """(T-2a) huella corta del CATÁLOGO NUEVO SIN la serie (ni caduca/firmado): lo que
+    Claude 1 puede recomputar en su PC con los paquetes de la versión auditada, para
+    que Carlos compare 8-12 cifras por otro canal. No es la huella del botón (esa cubre
+    también el ANTES); esta es solo del contenido a firmar, reproducible fuera."""
+    if cab['tipo'] == 'versiones':
+        d, quitar = p.get('NUEVO.TXT', b''), (b'firmado=', b'firma=')
+    else:
+        d, quitar = p.get('CATALOGO.TXT', b''), (b'serie=', b'caduca=')
+    cuerpo = b'\n'.join(l.rstrip(b'\r') for l in re.split(rb'\r?\n', d)
+                        if l and not any(l.startswith(q) for q in quitar))
+    return hashlib.sha256(cuerpo).hexdigest()
+
+
+def _paquetes(cab, p, cual):
+    """{nombre: version} de los paquetes de un catálogo (ANTES o NUEVO), por gama"""
+    m = {}
+    if cab['tipo'] == 'versiones':
+        d = p.get('ANTES.TXT' if cual == 'antes' else 'NUEVO.TXT', b'')
+        secc = None
+        for l in re.split(rb'\r?\n', d):
+            l = l.rstrip(b'\r')
+            if l.startswith(b'[') and l.endswith(b']'):
+                secc = l[1:-1].decode('latin-1')
+            elif l.startswith(b'edicion=') and secc:
+                m[secc] = l[len(b'edicion='):].decode('latin-1')[:40]
+        return m
+    d = p.get('ANTES.TXT' if cual == 'antes' else 'CATALOGO.TXT', b'')
+    txt = d.decode('cp437' if cab['tipo'] == 'pentium' else 'utf-8', 'replace')
+    for l in txt.split('\n'):
+        l = l.rstrip('\r')
+        if l.startswith('paquete='):
+            pz = l.split(' ')
+            if len(pz) >= 2:
+                m[pz[0][len('paquete='):]] = pz[1]
+        elif l.startswith('sistema=') and cab['tipo'] == 'h64':
+            pz = l.split(' ')
+            m['(sistema)'] = pz[0][len('sistema='):]
+    return m
+
+
+def cabecera_humana(cab, p):
+    """(T-2c) en lenguaje humano: «BASE 0.8.30 → 0.8.31, EQUIPO 0.9.19 → 0.9.20…
+    (N cambian, M nuevos, K quitados)»"""
+    a, n = _paquetes(cab, p, 'antes'), _paquetes(cab, p, 'nuevo')
+    cambian = [(k, a[k], n[k]) for k in n if k in a and a[k] != n[k]]
+    nuevos = [k for k in n if k not in a]
+    quitados = [k for k in a if k not in n]
+    lineas = []
+    for k, va, vb in cambian[:15]:
+        lineas.append('%s %s → %s' % (k.upper(), va, vb))
+    for k in nuevos[:15]:
+        lineas.append('%s %s (nuevo)' % (k.upper(), n[k]))
+    for k in quitados[:15]:
+        lineas.append('%s (quitado)' % k.upper())
+    if len(cambian) + len(nuevos) + len(quitados) > 45:
+        lineas.append('(… y más; mira el diff)')
+    cuenta = '%d cambian, %d nuevos, %d quitados' % (len(cambian), len(nuevos), len(quitados))
+    return (', '.join(lineas) if lineas else 'sin cambios de paquetes') + '\n(%s)' % cuenta
+
+
+def trozos(texto, lim=LIM_MSG):
+    """(T-1) parte un texto en trozos de <= lim, cortando por líneas (nunca a mitad,
+    nunca en silencio); una línea larguísima se parte igualmente para que quepa"""
+    out, cur = [], ''
+    for linea in texto.split('\n'):
+        while len(linea) > lim:
+            if cur:
+                out.append(cur); cur = ''
+            out.append(linea[:lim]); linea = linea[lim:]
+        if len(cur) + len(linea) + 1 > lim:
+            out.append(cur); cur = ''
+        cur = (cur + '\n' + linea) if cur else linea
+    if cur:
+        out.append(cur)
+    return out or ['']
+
+
 # ------------------------------------------------------------------ avisos
-def avisa_pendientes(c):
-    """manda un mensaje con botones por cada pendiente que aún no se avisó"""
+def avisa_pendientes(c, forzar=False):
+    """(T-1/T-2) manda el aviso de cada pendiente aún no avisado: la cabecera humana,
+    la huella del catálogo nuevo, y el resumen ENTERO (en varios mensajes si hace falta;
+    NUNCA se corta en silencio). Los botones van en el último mensaje. Si el resumen no
+    cabe ni en MAX_MENSAJES, NO se ofrece botón: se aprueba en la consola. Con forzar
+    (Carlos pide /pendientes) se reenvía aunque ya se hubiera avisado."""
     for ident in pendientes_con_permiso():
         marca = os.path.join(H.PENDIENTES, ident, '.telegram')
-        if os.path.exists(marca) or H.id_viejo(ident) or os.path.exists(os.path.join(H.USADOS, ident)):
+        if H.id_viejo(ident) or os.path.exists(os.path.join(H.USADOS, ident)):
+            continue
+        if os.path.exists(marca) and not forzar:
             continue
         r = lee_pendiente(ident)
         if r is None:
             continue
-        cab, _, huella = r
-        # limpio() quita el control pero NO escapa HTML: dentro de <pre>/<b> hay que
-        # escapar < & > o parse_mode=HTML se rompe (o se cuela una etiqueta)
-        texto = ('🖊 <b>Firmar %s</b>\nPedido <code>%s</code>\n\n<pre>%s</pre>\n\n¿Firmo?'
-                 % (html.escape(H.limpio(titulo(cab))), ident, html.escape(resumen_de(ident)[:3500])))
-        teclado = {'inline_keyboard': [[
-            {'text': '✅ Sí, firmar', 'callback_data': 'f:%s:%s' % (ident, huella[:8])},
-            {'text': '✖ No', 'callback_data': 'n:%s' % ident}]]}
+        cab, p, huella = r
+        resumen = resumen_de(ident)
+        piezas = trozos(resumen)
+        hcat = huella_catalogo(cab, p)
+        cabe = len(piezas) <= MAX_MENSAJES
         try:
-            res = api(c, 'sendMessage', {'chat_id': c['chat_id'], 'text': texto, 'parse_mode': 'HTML',
-                                         'reply_markup': json.dumps(teclado)})
+            if cabe:
+                # 1) el resumen entero, en orden, en tantos mensajes como haga falta
+                for i, pz in enumerate(piezas):
+                    api(c, 'sendMessage', {'chat_id': c['chat_id'], 'parse_mode': 'HTML',
+                                           'text': '🖊 <b>Firmar %s</b> — pedido <code>%s</code> (resumen %d/%d)\n<pre>%s</pre>'
+                                           % (html.escape(titulo(cab)), ident, i + 1, len(piezas), html.escape(pz))})
+                # 2) el último, con la cabecera humana, la huella y los botones
+                texto = ('🖊 <b>Firmar %s</b>  (pedido <code>%s</code>)\n\n<b>%s</b>\n\n'
+                         'Huella del catálogo (sin la serie): <code>%s</code>\n'
+                         'Compárala con la que diga Claude 1.\n\nResumen: %d líneas en %d mensaje(s) arriba.\n¿Firmo?'
+                         % (html.escape(titulo(cab)), ident, html.escape(cabecera_humana(cab, p)),
+                            hcat[:12], resumen.count('\n') + 1, len(piezas)))
+                teclado = {'inline_keyboard': [[
+                    {'text': '✅ Sí, firmar', 'callback_data': 'f:%s:%s' % (ident, huella[:8])},
+                    {'text': '✖ No', 'callback_data': 'n:%s' % ident}]]}
+                res = api(c, 'sendMessage', {'chat_id': c['chat_id'], 'text': texto, 'parse_mode': 'HTML',
+                                             'reply_markup': json.dumps(teclado)})
+            else:
+                # demasiado largo para Telegram: NADA de botón, a la consola
+                res = api(c, 'sendMessage', {'chat_id': c['chat_id'], 'parse_mode': 'HTML',
+                                             'text': ('🖊 <b>Firmar %s</b> (pedido <code>%s</code>)\n\n<b>%s</b>\n\n'
+                                                      'Huella del catálogo (sin la serie): <code>%s</code>\n\n'
+                                                      'El resumen son %d líneas: DEMASIADO largo para enseñarlo entero por Telegram, '
+                                                      'así que NO pongo botón (no quiero que firmes algo que no has visto del todo). '
+                                                      'Apruébalo en la consola de la Pi:\n<code>sudo hispa-firma aprueba %s --si</code>'
+                                                      % (html.escape(titulo(cab)), ident, html.escape(cabecera_humana(cab, p)),
+                                                         hcat[:12], resumen.count('\n') + 1, ident))})
+                registra('%s %s resumen demasiado largo (%d líneas): aviso SIN botón, a la consola' % (ident, cab['tipo'], resumen.count('\n') + 1))
             with open(marca, 'w') as f:
                 f.write(str((res or {}).get('message_id', '')) + '\n')
-            registra('%s %s avisado por Telegram' % (ident, cab['tipo']))
+            if cabe:
+                registra('%s %s avisado por Telegram (%d mensajes)' % (ident, cab['tipo'], len(piezas) + 1))
         except OSError as x:
             registra('%s no se pudo avisar: %s' % (ident, x))
 
@@ -185,23 +311,70 @@ def firma_ya():
                    capture_output=True)
 
 
+def rechaza_telegram(ident):
+    """(T-4) «No»: marca RECHAZADO y lanza la ronda (como `hispa-firma rechaza`), para
+    que el pedido se rechace DE VERDAD y no quede esperando que luego alguien lo apruebe."""
+    pend = os.path.join(H.PENDIENTES, ident)
+    if not os.path.isdir(pend):
+        return False
+    try:
+        open(os.path.join(pend, 'RECHAZADO'), 'w').close()
+    except OSError:
+        return False
+    firma_ya()
+    return True
+
+
+# (T-6) el código del 2.º factor NO vive donde lo lea hispafirma: va a un fichero de
+# root (0600) en estado/ (hispafirma posee la carpeta pero no puede leer el contenido),
+# con un contador de intentos; tras MAX_INTENTOS_CODIGO fallos, se invalida.
+def codigo_path(ident):
+    return os.path.join(H.ESTADO, '.tg-codigo-' + ident)
+
+
 def codigo_nuevo(ident):
     """(2.º factor) un código corto que el Panel enseña y Carlos reescribe"""
     cod = '%06d' % secrets.randbelow(1000000)
-    H.escribe(os.path.join(H.PENDIENTES, ident, '.codigo'), ('%s %d\n' % (cod, H.ahora())).encode())
+    H.escribe(codigo_path(ident), ('%s %d 0\n' % (cod, H.ahora())).encode())   # cod cuando intentos
     # para el futuro Panel de Hispa-Servidor (un sitio local donde Carlos lo vea)
     H.escribe(os.path.join(H.ESTADO, 'panel-codigo.txt'),
               ('Código para firmar %s: %s (vale 10 min)\n' % (ident, cod)).encode())
     return cod
 
 
+def hay_codigo(ident):
+    return os.path.exists(codigo_path(ident))
+
+
 def comprueba_codigo(ident, texto):
-    r = os.path.join(H.PENDIENTES, ident, '.codigo')
+    """True si el código es el bueno y no ha caducado; cuenta los intentos y, pasados
+    MAX_INTENTOS_CODIGO, invalida el código (hay que volver a pulsar «Sí»)."""
+    r = codigo_path(ident)
     try:
-        cod, cuando = open(r).read().split()
+        cod, cuando, intentos = open(r).read().split()
+        cuando, intentos = int(cuando), int(intentos)
     except (OSError, ValueError):
         return False
-    return texto.strip() == cod and H.ahora() - int(cuando) < 600
+    if H.ahora() - cuando >= 600 or intentos >= MAX_INTENTOS_CODIGO:
+        try:
+            os.unlink(r)
+        except OSError:
+            pass
+        return False
+    if texto.strip() == cod:
+        try:
+            os.unlink(r)
+        except OSError:
+            pass
+        return True
+    if intentos + 1 >= MAX_INTENTOS_CODIGO:      # gastados los intentos: se invalida
+        try:
+            os.unlink(r)
+        except OSError:
+            pass
+    else:
+        H.escribe(r, ('%s %d %d\n' % (cod, cuando, intentos + 1)).encode())
+    return False
 
 
 def intenta_aprobar(c, ident, huella8, quien, con_codigo=True):
@@ -261,8 +434,11 @@ def maneja_callback(c, cb):
     msg = cb.get('message', {})
     parte = data.split(':')
     estado, texto = 'ignorado', 'No entiendo esa pulsación.'
-    if parte[0] == 'n' and len(parte) == 2:
-        estado, texto = 'no', 'Vale, NO se firma.'
+    if parte[0] == 'n' and len(parte) == 2 and H.ID_RE.match(parte[1]):
+        if rechaza_telegram(parte[1]):      # (T-4) «No» rechaza DE VERDAD
+            estado, texto = 'no', 'Hecho: NO se firma (rechazado).'
+        else:
+            estado, texto = 'no', 'Ya no estaba esperando: no hay nada que rechazar.'
     elif parte[0] == 'f' and len(parte) == 3 and H.ID_RE.match(parte[1]):
         estado, texto = intenta_aprobar(c, parte[1], parte[2], 'telegram:%s' % c['chat_id'])
     try:
@@ -281,14 +457,25 @@ def maneja_callback(c, cb):
 
 
 def maneja_mensaje(c, m):
-    """(2.º factor) un mensaje de texto con el código; aprueba el pedido que espera código"""
-    if not de_carlos(c, m) or c.get('segundo_factor', 'no') != 'si':
+    """un mensaje de texto de Carlos: «/pendientes» (opción b: él pide la ventana) o,
+    con 2.º factor, el código que aprueba el pedido que lo espera."""
+    if not de_carlos(c, m):
         return
     texto = (m.get('text') or '').strip()
-    if not texto.isdigit():
+    if texto.lower() in ('/pendientes', 'pendientes'):      # (T-2b) Carlos pide la ventana
+        pend = pendientes_con_permiso()
+        if pend:
+            avisa_pendientes(c, forzar=True)
+        else:
+            try:
+                api(c, 'sendMessage', {'chat_id': c['chat_id'], 'text': 'No hay nada esperando firma.'})
+            except OSError:
+                pass
+        return
+    if c.get('segundo_factor', 'no') != 'si' or not texto.isdigit():
         return
     for ident in pendientes_con_permiso():
-        if os.path.exists(os.path.join(H.PENDIENTES, ident, '.codigo')) and comprueba_codigo(ident, texto):
+        if hay_codigo(ident) and comprueba_codigo(ident, texto):
             r = lee_pendiente(ident)
             if r is None:
                 continue
@@ -334,12 +521,35 @@ def una_vuelta(c, updates):
     return off
 
 
+def poda():
+    """(T-5) tira lo viejo: telegram-callbacks/ y códigos 2FA de más de 7 días (y los
+    códigos caducados). El telegram.log se recorta solo en registra()."""
+    ahora = time.time()
+    try:
+        for n in os.listdir(VISTOS):
+            r = os.path.join(VISTOS, n)
+            if ahora - os.path.getmtime(r) > VIEJO_LOG:
+                os.unlink(r)
+    except OSError:
+        pass
+    try:
+        for n in os.listdir(H.ESTADO):
+            if n.startswith('.tg-codigo-'):
+                r = os.path.join(H.ESTADO, n)
+                if ahora - os.path.getmtime(r) > 3600:
+                    os.unlink(r)
+    except OSError:
+        pass
+
+
 def bucle(c):
     os.makedirs(H.ESTADO, exist_ok=True)
     registra('arranca el bucle de Telegram (chat %s, segundo factor %s)' % (c['chat_id'], c.get('segundo_factor')))
     while True:
         try:
-            avisa_pendientes(c)
+            poda()
+            if c.get('avisa_auto', 'si') == 'si':      # (T-2b) con «no», Carlos pide /pendientes
+                avisa_pendientes(c)
             ups = api(c, 'getUpdates', {'offset': lee_offset(), 'timeout': int(c.get('espera_polling', 50)),
                                         'allowed_updates': json.dumps(['callback_query', 'message'])})
             una_vuelta(c, ups or [])

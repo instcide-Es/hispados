@@ -56,42 +56,78 @@ def main():
     T.firma_ya = lambda: None       # no lanzar systemctl en la prueba
     c = T.lee_conf()
 
+    H64 = b'a' * 64
+
     def crea_pendiente(ident, resumen=b'linea normal\r\n'):
         d = os.path.join(H.PENDIENTES, ident)
         os.makedirs(d, exist_ok=True)
         open(os.path.join(d, 'PEDIDO.TXT'), 'wb').write(b'HISPA-FIRMA-PEDIDO 1\ntipo=pentium\nhecho=1\n')
-        open(os.path.join(d, 'ANTES.TXT'), 'wb').write(b'HPQ-CATALOGO 1\r\nserie=1\r\n')
+        open(os.path.join(d, 'ANTES.TXT'), 'wb').write(b'HPQ-CATALOGO 1\r\nserie=1\r\npaquete=base 0.8.30 BASE.HPQ 100 ' + H64 + b' El sistema base\r\n')
         open(os.path.join(d, 'ANTES.FIR'), 'wb').write(b'ed25519 ' + b'0' * 128 + b'\r\n')
-        open(os.path.join(d, 'CATALOGO.TXT'), 'wb').write(b'HPQ-CATALOGO 1\r\n')
+        open(os.path.join(d, 'CATALOGO.TXT'), 'wb').write(b'HPQ-CATALOGO 1\r\npaquete=base 0.8.31 BASE.HPQ 100 ' + H64 + b' El sistema base\r\n')
         open(os.path.join(d, 'RESUMEN.TXT'), 'wb').write(resumen)
         return d
 
-    # ---- avisa_pendientes: mensaje con botones, texto limpio ----
+    import json as J
+
+    def cb(data, chat='424242', cid='q1'):
+        return {'id': cid, 'from': {'id': int(chat)} if chat.isdigit() else {'id': chat},
+                'message': {'message_id': 777, 'chat': {'id': int(chat)}, 'text': 'x'}, 'data': data}
+
+    # ---- avisa_pendientes (T-1/T-2): varios mensajes, botón en el ÚLTIMO, huella, cabecera ----
     ident = nuevo_id()
-    crea_pendiente(ident, b'Catalogo nuevo\r\n  PONE paquete=base 0.8.31\x1b[2J\r\n')  # con ESC
+    crea_pendiente(ident, b'Catalogo nuevo\r\n  + paquete=base 0.8.31\x1b[2J\r\n')  # con ESC
     enviados.clear()
     T.avisa_pendientes(c)
     envio = [e for e in enviados if e[0] == 'sendMessage']
-    comp('avisa_pendientes manda un sendMessage', len(envio) == 1)
-    import json as J
-    tec = J.loads(envio[0][1]['reply_markup'])['inline_keyboard'][0] if envio else []
+    con_botones = [e for e in envio if 'reply_markup' in e[1]]
+    comp('avisa_pendientes manda al menos un mensaje', len(envio) >= 1)
+    comp('exactamente UN mensaje lleva botones (el último)', len(con_botones) == 1)
+    tec = J.loads(con_botones[0][1]['reply_markup'])['inline_keyboard'][0] if con_botones else []
     datos = [b['callback_data'] for b in tec]
     r = T.lee_pendiente(ident); huella = r[2]
     comp('botón «Sí» lleva f:ID:huella8', datos and datos[0] == 'f:%s:%s' % (ident, huella[:8]))
     comp('botón «No» lleva n:ID', len(datos) == 2 and datos[1] == 'n:%s' % ident)
     comp('callback_data <= 64 octetos', all(len(d.encode()) <= 64 for d in datos))
-    comp('el texto del aviso va LIMPIO (sin control)', envio and not H.tiene_control(envio[0][1]['text']))
+    comp('ningún mensaje lleva caracteres de control', all(not H.tiene_control(e[1]['text']) for e in envio))
+    hcat = T.huella_catalogo(r[0], r[1])[:12]
+    comp('T-2 el mensaje de botones enseña la HUELLA del catálogo', hcat in con_botones[0][1]['text'])
+    comp('T-2 cabecera humana (BASE 0.8.30 → 0.8.31)', 'BASE 0.8.30' in con_botones[0][1]['text'])
     comp('se marca .telegram (no vuelve a avisar)', os.path.exists(os.path.join(H.PENDIENTES, ident, '.telegram')))
     enviados.clear(); T.avisa_pendientes(c)
     comp('no re-avisa lo ya avisado', not [e for e in enviados if e[0] == 'sendMessage'])
 
+    # ---- T-1: resumen que NO cabe en un mensaje -> ENTERO en varios (no se corta) ----
+    idl = nuevo_id()
+    largo = '\r\n'.join('linea %04d con texto de relleno para ocupar sitio' % i for i in range(200))
+    crea_pendiente(idl, (largo + '\r\nMARCA_FINAL_UNICA\r\n').encode())
+    enviados.clear(); T.avisa_pendientes(c)
+    textos = ''.join(e[1]['text'] for e in enviados if e[0] == 'sendMessage')
+    comp('T-1 resumen largo: NO se corta (llega hasta la última línea)', 'MARCA_FINAL_UNICA' in textos)
+    comp('T-1 resumen largo: sigue habiendo botón (cabe en <= MAX_MENSAJES)',
+         any('reply_markup' in e[1] for e in enviados if e[0] == 'sendMessage'))
+
+    # ---- T-1: resumen GIGANTE (> MAX_MENSAJES) -> NO botón, a la consola ----
+    idg = nuevo_id()
+    gigante = '\r\n'.join('relleno %05d ' % i + 'x' * 60 for i in range(600))
+    crea_pendiente(idg, gigante.encode())
+    enviados.clear(); T.avisa_pendientes(c)
+    comp('T-1 resumen gigante: NINGÚN botón', not any('reply_markup' in e[1] for e in enviados if e[0] == 'sendMessage'))
+    comp('T-1 resumen gigante: dice que se apruebe en la consola',
+         any('consola' in e[1].get('text', '') for e in enviados if e[0] == 'sendMessage'))
+
     # ---- pulsación buena del chat de Carlos ----
-    def cb(data, chat='424242', cid='q1'):
-        return {'id': cid, 'from': {'id': int(chat)} if chat.isdigit() else {'id': chat},
-                'message': {'message_id': 777, 'chat': {'id': int(chat)}, 'text': 'x'}, 'data': data}
     est = T.maneja_callback(c, cb('f:%s:%s' % (ident, huella[:8])))
     comp('pulsación buena -> firmado y deja aprobados/ID',
          est == 'firmado' and os.path.exists(os.path.join(H.APROBADOS, ident)))
+
+    # ---- T-4: «No» rechaza DE VERDAD (RECHAZADO + dispara la ronda) ----
+    idn = nuevo_id(); crea_pendiente(idn)
+    disparos = []; T.firma_ya = lambda: disparos.append(1)
+    est = T.maneja_callback(c, cb('n:%s' % idn, cid='qn'))
+    comp('T-4 «No» escribe RECHAZADO y lanza la ronda',
+         est == 'no' and os.path.exists(os.path.join(H.PENDIENTES, idn, 'RECHAZADO')) and disparos)
+    T.firma_ya = lambda: None
 
     # ---- de OTRO chat: ignorado y apuntado ----
     ident2 = nuevo_id(); crea_pendiente(ident2); h2 = T.lee_pendiente(ident2)[2]
@@ -119,20 +155,46 @@ def main():
     # ---- un update repetido no se procesa dos veces (ya_visto) ----
     comp('ya_visto: la 1.ª vez no, la 2.ª sí', (not T.ya_visto('rep')) and T.ya_visto('rep'))
 
-    # ---- segundo factor ----
+    # ---- segundo factor (T-6) ----
     open(conf, 'w').write('chat_id=424242\ntoken_fichero=%s\nsegundo_factor=si\n' % tok)
     c2 = T.lee_conf()
+
+    def msg(texto):
+        T.maneja_mensaje(c2, {'from': {'id': 424242}, 'chat': {'id': 424242}, 'text': texto})
+
     ident5 = nuevo_id(); crea_pendiente(ident5); h5 = T.lee_pendiente(ident5)[2]
     est = T.maneja_callback(c2, cb('f:%s:%s' % (ident5, h5[:8]), cid='q6'))
     comp('2.º factor: «Sí» pide código (aún no firma)',
          est == 'codigo' and not os.path.exists(os.path.join(H.APROBADOS, ident5)))
-    cod = open(os.path.join(H.PENDIENTES, ident5, '.codigo')).read().split()[0]
-    T.maneja_mensaje(c2, {'from': {'id': 424242}, 'chat': {'id': 424242}, 'text': cod})
+    comp('2.º factor: el código NO está en PENDIENTES (no legible por hispafirma)',
+         not os.path.exists(os.path.join(H.PENDIENTES, ident5, '.codigo')) and T.hay_codigo(ident5))
+    cod = open(T.codigo_path(ident5)).read().split()[0]
+    msg(cod)
     comp('2.º factor: el código correcto firma', os.path.exists(os.path.join(H.APROBADOS, ident5)))
-    ident6 = nuevo_id(); crea_pendiente(ident6); h6 = T.lee_pendiente(ident6)[2]
-    T.maneja_callback(c2, cb('f:%s:%s' % (ident6, h6[:8]), cid='q7'))
-    T.maneja_mensaje(c2, {'from': {'id': 424242}, 'chat': {'id': 424242}, 'text': '000000'})
-    comp('2.º factor: un código que no vale no firma', not os.path.exists(os.path.join(H.APROBADOS, ident6)))
+
+    # T-6: tras 5 intentos malos el código se invalida (ni el bueno vale)
+    ident7 = nuevo_id(); crea_pendiente(ident7); h7 = T.lee_pendiente(ident7)[2]
+    T.maneja_callback(c2, cb('f:%s:%s' % (ident7, h7[:8]), cid='q7'))
+    cod7 = open(T.codigo_path(ident7)).read().split()[0]
+    malo = '%06d' % ((int(cod7) + 1) % 1000000)
+    for _ in range(5):
+        msg(malo)
+    comp('T-6 tras 5 intentos malos el código se invalida', not T.hay_codigo(ident7))
+    msg(cod7)
+    comp('T-6 tras invalidar, ni el código bueno firma', not os.path.exists(os.path.join(H.APROBADOS, ident7)))
+
+    # ---- T-2b: Carlos pide la ventana con /pendientes ----
+    idp = nuevo_id(); crea_pendiente(idp)
+    # ya avisado (marca puesta) pero /pendientes lo reenvía igual
+    open(os.path.join(H.PENDIENTES, idp, '.telegram'), 'w').close()
+    enviados.clear()
+    T.maneja_mensaje(c, {'from': {'id': 424242}, 'chat': {'id': 424242}, 'text': '/pendientes'})
+    comp('T-2b /pendientes reenvía la ventana con botón',
+         any('reply_markup' in e[1] for e in enviados if e[0] == 'sendMessage'))
+    # de otro chat, /pendientes no hace nada
+    enviados.clear()
+    T.maneja_mensaje(c, {'from': {'id': 999}, 'chat': {'id': 999}, 'text': '/pendientes'})
+    comp('T-2b /pendientes de otro chat no manda nada', not enviados)
 
     print('\n==== %d BIEN, %d MAL' % (len(OK), len(MAL)))
     shutil.rmtree(base, ignore_errors=True)

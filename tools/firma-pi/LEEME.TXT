@@ -203,11 +203,18 @@ Carlos puede aprobar desde Telegram. La consola SIGUE existiendo de respaldo.
 
 Cómo va (pi/telegram_firma.py, servicio hispa-firma-telegram.service):
   - cuando la ronda deja un pedido esperando permiso (pentium/versiones/h64),
-    el servicio manda a Carlos un mensaje con la gama/versión, el resumen YA
-    LIMPIO (limpio(), F-1) y dos botones: «✅ Sí, firmar» y «✖ No»;
+    el servicio manda a Carlos: una CABECERA en lenguaje humano («BASE 0.8.30 →
+    0.8.31, EQUIPO 0.9.19 → 0.9.20… (N cambian, M nuevos, K quitados)»), una
+    HUELLA corta del catálogo nuevo (sin la serie) para comparar por otro canal,
+    y el resumen ENTERO YA LIMPIO (limpio(), F-1), con dos botones «✅ Sí, firmar»
+    y «✖ No»;
+  - (T-1) el resumen NUNCA se corta en silencio: si no cabe en un mensaje, va en
+    varios (el botón, solo en el último, que dice cuántas líneas y mensajes); y si
+    ni así cabe (más de 6 mensajes), NO se ofrece botón: «apruébalo en la consola»;
   - el botón «Sí» lleva en callback_data «f:ID:huella8» (el ID del pedido y los
     8 primeros de su huella): aprueba ESE pedido y ESE contenido, no un «sí» en
-    blanco; «No» lleva «n:ID»;
+    blanco; «No» lleva «n:ID» y RECHAZA de verdad (marca RECHAZADO y dispara la
+    ronda, que lo descarta): el «NO se firma» es verdad;
   - la Pi lee las pulsaciones ella misma por getUpdates (long polling, hacia
     fuera; NO abre ningún puerto). Al pulsar «Sí», deja la aprobación en
     aprobados/ (igual que la consola) y la ronda firma; el botón se quita.
@@ -216,22 +223,26 @@ Cómo va (pi/telegram_firma.py, servicio hispa-firma-telegram.service):
     toca, reloj y topes). Si el pedido no pasa, NO se firma aunque pulse «Sí».
 
 Seguridad:
-  - lista blanca: solo el chat_id de Carlos (en la conf); de cualquier otro, se
-    ignora y se apunta en estado/telegram.log;
+  - lista blanca: solo el chat_id de Carlos, mirando QUIEN pulsa/escribe (from.id);
+    de cualquier otro, se ignora y se apunta en estado/telegram.log (que se recorta
+    solo para que un ajeno no llene la tarjeta);
   - de un solo uso y caduca: reusa F-3 (marca «usados/ID» y el tope de 48 h); una
     pulsación repetida o de un ID viejo no vuelve a firmar; y cada callback_query
-    se atiende una sola vez (estado/telegram-callbacks);
+    se atiende una sola vez (estado/telegram-callbacks, que se poda a los 7 días);
   - si el pedido cambió desde el aviso (la huella del botón ya no cuadra), no firma;
   - segundo factor OPCIONAL (conf «segundo_factor=si»): además del botón, un código
     de 6 cifras que el Panel enseña (estado/panel-codigo.txt) y Carlos reescribe en
-    el chat. DE FÁBRICA, APAGADO (no=): hoy no hay Panel donde ver el código, así que
-    exigirlo bloquearía las firmas; se enciende cuando el Panel de Hispa-Servidor lo
-    muestre;
+    el chat. El código vive en un fichero de root (estado/.tg-codigo-ID, que
+    hispafirma no puede leer) y tras 5 intentos malos se invalida. DE FÁBRICA,
+    APAGADO (no=): hoy no hay Panel donde ver el código, así que exigirlo bloquearía
+    las firmas; se enciende cuando el Panel de Hispa-Servidor lo muestre;
   - en los mensajes no va ningún secreto (ni token, ni rutas, ni el contenido a
-    firmar): solo la gama/versión y el resumen limpio;
+    firmar): solo la gama/versión, la huella corta y el resumen limpio;
   - el token del bot vive SOLO en la Pi (/etc/hispa-firma-telegram.token, 600 de
     root), nunca en el repositorio; el servicio corre como root solo para dejar la
-    aprobación (no toca las llaves: eso lo hace la ronda, como hispafirma).
+    aprobación, pero está muy cerrado (InaccessiblePaths tapa llaves/ y ssh/ aunque
+    sea root, escribe solo en aprobados/ y estado/, caps mínimas, memoria y tamaño
+    de fichero topados): no puede ver las llaves (eso lo hace la ronda, hispafirma).
   - es un BOT PROPIO de las firmas, distinto del de los avisos (@ClicGest_bot):
     si no, getUpdates chocaría con espera_telegram.sh, que ya lee ese bot.
 
@@ -241,7 +252,9 @@ Lo que le queda a Carlos para encenderlo (parte de la fase 2):
   2. Escribirle algo al bot una vez (para que exista el chat) y poner su chat_id
      (el de Carlos) en /etc/hispa-firma-telegram.conf (de la hoja de topología se
      saca cuál es; es el mismo chat de los avisos).
-  3. Decidir el segundo factor (de fábrica, no).
+  3. Decidir el segundo factor (de fábrica, no) y si avisa solo o a petición:
+     avisa_auto=si (avisa en cuanto haya algo) o =no (Carlos escribe «/pendientes»
+     al bot cuando quiera ver y firmar lo que espera).
   4. Encenderlo: «systemctl enable --now hispa-firma-telegram.service» en la Pi.
      Comprobar: telegram_firma.py prueba-conf (sin enseñar el token) y
      avisa-pendientes con un pedido de prueba.

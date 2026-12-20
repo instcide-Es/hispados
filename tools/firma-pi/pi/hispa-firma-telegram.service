@@ -8,8 +8,9 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# root: deja la aprobación en aprobados/ (como `hispa-firma aprueba`), que la firma
-# la hace luego la ronda (usuario hispafirma). Aquí NO se tocan las llaves.
+# root SOLO para dejar la aprobación en aprobados/ (como `hispa-firma aprueba`) y
+# marcar RECHAZADO; la firma la hace la ronda (usuario hispafirma). Este servicio
+# NO puede ver las llaves: InaccessiblePaths las tapa aunque corra como root.
 User=root
 ExecStart=/usr/bin/python3 -I /usr/local/lib/hispa-firma/telegram_firma.py bucle
 Restart=on-failure
@@ -17,19 +18,34 @@ RestartSec=15
 WatchdogSec=0
 Nice=5
 UMask=0027
-NoNewPrivileges=yes
+# (T-3) escribe SOLO en aprobados/ y estado/; las llaves y las llaves SSH, invisibles
 ProtectSystem=strict
 ProtectHome=yes
+ReadWritePaths=/var/lib/hispa-firma/aprobados /var/lib/hispa-firma/estado
+InaccessiblePaths=/var/lib/hispa-firma/llaves /var/lib/hispa-firma/ssh
 PrivateTmp=yes
-ReadWritePaths=/var/lib/hispa-firma
+PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
 RestrictRealtime=yes
 RestrictNamespaces=yes
 LockPersonality=yes
+NoNewPrivileges=yes
+# el mínimo para su trabajo: dejar el aprobado con el grupo hispafirma (CHOWN) y
+# leer/escribir en carpetas de hispafirma (DAC_*). Nada más.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 SystemCallArchitectures=native
+LimitFSIZE=1048576
+MemoryMax=256M
+MemoryHigh=192M
+TasksMax=32
 
 [Install]
 WantedBy=multi-user.target
