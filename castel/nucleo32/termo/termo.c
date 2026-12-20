@@ -652,6 +652,8 @@ static const char *motivo_error(u32 e);
  * (y si se llena a medias, va aunque toque esperar). */
 static int dif_csv_luego;	/* el .CSV, en la vuelta siguiente: el .LOG ha tardado */
 static void late_carga(void);
+static int seguridad_pend;	/* (TC-1) late_carga ha parado la carga por temperatura: falta para_carga(1, 0) */
+static int seguridad_k, seguridad_t;	/* (y qué sensor ha sido, con cuánto) */
 
 static u32 vuelca_log(void)
 {
@@ -2176,6 +2178,7 @@ static void empieza(void)
 	pico = t_ini;
 	por_seguridad = por_esc = 0;
 	motivo[0] = 0;
+	seguridad_pend = 0;
 	/* (TERMO 1.1.1) su ficha en la lista de las pruebas de este arranque
 	 * (enchufado o con la batería, como estaba al empezar), y lo que se
 	 * cuenta «durante la prueba», a 0: lo de una no se mezcla con la otra */
@@ -2559,15 +2562,67 @@ static void mira_parones(void)
 }
 
 /* (GT80) con la carga en marcha, decirle al núcleo que el Termómetro sigue
- * (la llamada 223, la de las zonas: es la que apunta «visto», y la carga se
- * para a los 6 s sin ella; lo leído no se usa aquí): antes y después de
- * cada escritura en la memoria USB (vuelca_diferido) */
+ * (la llamada 223, la de las zonas: es la que apunta «visto»): antes y
+ * después de cada escritura en la memoria USB (vuelca_diferido).
+ *
+ * El perro guardián del núcleo (termo.cas, «visto»): la carga se para sola
+ * a los 6 s sin la llamada 223. Como aquí se late antes y después de CADA
+ * escritura, el .LOG y el .CSV lentos, uno detrás de otro, ya no la cortan;
+ * una ÚNICA escritura de más de 6 s la SIGUE cortando (y así tiene que ser:
+ * en ese rato nadie mira las temperaturas, y es el núcleo el que protege al
+ * equipo; no quitarlo ni alargar el plazo).
+ *
+ * (TC-1) Y como con esos latidos la carga puede seguir a tope muchos
+ * segundos sin pasar por prueba_segundo (que es quien mira la parada de
+ * seguridad), lo leído se mira AQUÍ con el mismo umbral (el límite menos
+ * 10 °C, o 95 °C sin límite; solo sensores fiables): las zonas de ACPI que
+ * acaba de dar la 223 y el sensor del procesador (su MSR, que es leer y ya).
+ * Si alguno se pasa, la carga se para ahí mismo en el núcleo (la orden que
+ * da para_carga) y queda apuntado (seguridad_pend): la parada formal (el
+ * .LOG, el enfriamiento, el veredicto) la hace para_carga(1, 0) en el
+ * segundo siguiente, fuera de la escritura (desde aquí no: esto corre
+ * dentro de vuelca_diferido, que es de donde cuelga suceso_log). Las
+ * gráficas (NVIDIA) y los demás núcleos no se leen aquí (son lentos o van
+ * por su tabla): los mira prueba_segundo como siempre. */
+static int pasa_umbral(int k, int t)
+{
+	int lim = S[k].limite != NO ? S[k].limite : 1050;
+	char a[24], b[24];
+
+	if (t == NO || S[k].no_fiable || t < lim - 100)
+		return 0;
+	snprintf(motivo, sizeof motivo, "%s llegó a %s (su límite: %s), visto mientras se escribía en la memoria USB", S[k].nombre, grados(a, t), grados(b, lim));
+	/* (es una lectura de verdad de ese sensor: cuenta como las demás) */
+	seguridad_k = k, seguridad_t = t;
+	S[k].t = t;
+	if (S[k].max == NO || t > S[k].max)
+		S[k].max = t;
+	return 1;
+}
+
 static void late_carga(void)
 {
-	static char z[TA_TAM];
+	static union { struct termo_acpi t; char b[TA_TAM]; } z;
+	int k, pasa = 0, zonas;
 
-	if (fase == F_CARGA && carga_on && !carga_rota)
-		sc(SC_ZONAS, (u32)z, 0, 0);
+	if (fase != F_CARGA || !carga_on || carga_rota || seguridad_pend)
+		return;
+	zonas = sc(SC_ZONAS, (u32)&z, 0, 0) == 1 && z.t.version == TA_VERSION && z.t.lecturas != 0;
+	if (simula)	/* (las temperaturas de mentira: las mira prueba_segundo) */
+		return;
+	for (k = 0; k < ns && !pasa; k++) {
+		if (S[k].clase == CL_CPU && !(S[k].zona & 0x10000))
+			pasa = pasa_umbral(k, lee_cpu((u32)S[k].zona));
+		else if (S[k].clase == CL_ACPI && zonas && S[k].zona >= 0 && S[k].zona < TA_ZONAS && (u32)S[k].zona < z.t.nzonas)
+			pasa = pasa_umbral(k, z.t.zona[S[k].zona].tmp);
+		else if (S[k].clase == CL_ACPI && zonas && S[k].zona == 100 && z.t.asus_hay && !z.t.asus_escribe)
+			pasa = pasa_umbral(k, z.t.asus_temp);
+	}
+	if (!pasa)
+		return;
+	sc(SC_CARGA, 1, 0, 0);	/* la carga, parada ya (los demás procesadores, dormidos) */
+	seguridad_pend = 1;
+	serie("termo: PARADA DE SEGURIDAD vista al escribir en la memoria (la carga, parada ya en el núcleo): %s\n", motivo);
 }
 
 /* (TERMO) la carga, con un parón por medio: si el núcleo la ha parado (el
@@ -3959,6 +4014,25 @@ static void pulso(void)
 		while ((int)(jg_tics() - h) < 0)
 			;
 	}
+	/* (TC-1) late_carga paró la carga por temperatura mientras se escribía
+	 * en la memoria: la parada de seguridad, entera, ahora */
+	if (seguridad_pend) {
+		int t[VE_MAXS], p;
+
+		seguridad_pend = 0;
+		/* (la lectura que la paró, a las cuentas de la prueba: que el pico
+		 * del informe no se quede en lo del segundo de antes) */
+		temperaturas(t);
+		if (seguridad_k >= 0 && seguridad_k < ns && seguridad_k < VE_MAXS && (t[seguridad_k] == VE_NO || t[seguridad_k] < seguridad_t))
+			t[seguridad_k] = seguridad_t;
+		if (fase == F_CARGA) {
+			ve_carga(&VP, t);
+			p = mas_caliente();
+			if (p != NO && (pico == NO || p > pico))
+				pico = p;
+		}
+		para_carga(1, 0);
+	}
 	mira_carga();
 	prueba_segundo();
 	/* (TERMO 1.2.1) la pantalla, ya (antes de escribir en la memoria USB:
@@ -4930,13 +5004,21 @@ static void acaba_mide(const char *linea, int hecha)
 
 /* (GT80) la medida ha acabado (o se ha callado) sin su aviso de fin en
  * MIDE.EST: ¿ha dejado su resultado? RENDIMIE.TXT mide más que al lanzarla:
- * lo añadido empieza por su línea «MEDIDA;equipo;fecha;sha;criba;mflops;
+ * en lo añadido está su línea «MEDIDA;equipo;fecha;sha;criba;mflops;
  * todos;leer;...» (los números, en décimas). Con ella, la frase del
- * resultado en d -> 1; 0 si no ha dejado nada */
+ * resultado en d -> 1; 0 si no ha dejado nada.
+ * (TA-1) Se lee TODO lo añadido (la línea y su texto no llegan a 5 K: los
+ * 600 y 4096 de rendimiento.c; si hay más, los últimos 8 K) y vale la
+ * ÚLTIMA línea «MEDIDA;» que empiece renglón: antes se leían 599 octetos
+ * desde el tamaño de antes y, con cualquier cosa delante, «perdida» sin
+ * serlo. Los campos, como los escribe rendimiento.c (y los lee su campo()):
+ * 0 «MEDIDA», 1 equipo, 2 fecha, 3 SHA-256, 4 criba, 5 MFLOPS, 6 todos,
+ * 7 leer la memoria: v[0], v[2] y v[4] son SHA-256, MFLOPS y memoria. */
 static int mide_resultado(char *d, int cabe)
 {
-	char r[120], t[600], *p, *q;
-	u32 m, n, v[5] = { 0, 0, 0, 0, 0 };
+	static char t[8192];
+	char r[120], *p, *q, *ult = 0;
+	u32 m, n, de, hay = 0, k, v[5] = { 0, 0, 0, 0, 0 };
 	int i;
 
 	snprintf(r, sizeof r, "%s\\RENDIMIE.TXT", carpeta);
@@ -4948,17 +5030,25 @@ static int mide_resultado(char *d, int cabe)
 		sc(SC_CERRAR, m, 0, 0);
 		return 0;
 	}
-	sc(SC_MOVER, m, mide_tam0, 0);
-	n = sc(SC_LEER, m, (u32)t, sizeof t - 1);
+	de = n - mide_tam0 > sizeof t - 1 ? n - (u32)(sizeof t - 1) : mide_tam0;
+	sc(SC_MOVER, m, de, 0);
+	while (hay < n - de) {	/* (por si da menos de lo pedido de una vez) */
+		k = sc(SC_LEER, m, (u32)t + hay, n - de - hay);
+		if (ES_ERROR(k) || !k)
+			break;
+		hay += k;
+	}
 	sc(SC_CERRAR, m, 0, 0);
-	if (ES_ERROR(n))
-		return 0;
-	t[n] = 0;
-	p = (char *)busca(t, "MEDIDA;");
-	if (!p)
+	t[hay] = 0;
+	/* la última «MEDIDA;» a principio de renglón (lo añadido empieza renglón;
+	 * si se ha recortado por delante, el primer trozo puede ir a medias) */
+	for (p = t; (p = (char *)busca(p, "MEDIDA;")) != 0; p += 7)
+		if (p == t ? de == mide_tam0 : p[-1] == '\n')
+			ult = p;
+	if (!ult)
 		return 0;
 	/* los campos 3 a 7: SHA-256, criba, MFLOPS, todos, leer la memoria */
-	for (i = 0, q = p; i < 3 && *q && *q != '\n'; q++)
+	for (i = 0, q = ult; i < 3 && *q && *q != '\n'; q++)
 		if (*q == ';')
 			i++;
 	for (i = 0; i < 5 && *q >= '0' && *q <= '9'; i++) {

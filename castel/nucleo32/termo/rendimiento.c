@@ -72,6 +72,11 @@ static int sin_aviso_prueba(void)
 	return 1;
 }
 
+/* (TA-4) estado() escribe MIDE.EST en la memoria USB (lenta: segundos en el
+ * MSI GT80) y puede insistir: NUNCA dentro de un tramo cronometrado (entre
+ * un t0 = tics() y su cuenta), que falsearía los MB/s. Hoy se cumple: solo
+ * la llama rendimiento_principal, entre medida y medida, y cada mide_*()
+ * toma su t0 al entrar. Quien añada un paso, que lo diga ANTES de medir. */
 static void estado(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void estado(const char *fmt, ...)
 {
