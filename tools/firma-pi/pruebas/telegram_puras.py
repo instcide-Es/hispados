@@ -53,7 +53,7 @@ def main():
         enviados.append((metodo, params or {}))
         return {'message_id': 777}
     T.api = fake_api
-    T.firma_ya = lambda: None       # no lanzar systemctl en la prueba
+    T.firma_ya = lambda: (True, '')  # no lanzar systemctl en la prueba
     c = T.lee_conf()
 
     H64 = b'a' * 64
@@ -122,13 +122,23 @@ def main():
     comp('pulsación buena -> firmado y deja aprobados/ID',
          est == 'firmado' and os.path.exists(os.path.join(H.APROBADOS, ident)))
 
+    # ---- T-9: si firma_ya NO arranca, el mensaje NO miente ----
+    idf = nuevo_id(); crea_pendiente(idf); hf = T.lee_pendiente(idf)[2]
+    T.firma_ya = lambda: (False, 'Unit hispa-firma.service not found.')
+    estado_f, texto_f = T.intenta_aprobar(c, idf, hf[:8], 'prueba')
+    comp('T-9 aprobado aunque la firma no arranque (queda en aprobados/)',
+         os.path.exists(os.path.join(H.APROBADOS, idf)))
+    comp('T-9 el mensaje dice que NO arrancó (no miente con «se firma»)',
+         'no ha arrancado' in texto_f.lower() and 'se firma ' not in texto_f)
+    T.firma_ya = lambda: (True, '')
+
     # ---- T-4/T-8: «No» rechaza DE VERDAD (orden en estado/ + dispara la ronda) ----
     idn = nuevo_id(); crea_pendiente(idn)
-    disparos = []; T.firma_ya = lambda: disparos.append(1)
+    disparos = []; T.firma_ya = lambda: (disparos.append(1) or (True, ''))
     est = T.maneja_callback(c, cb('n:%s' % idn, cid='qn'))
     comp('T-4 «No» deja la orden de rechazo en estado/ y lanza la ronda',
          est == 'no' and os.path.exists(os.path.join(H.ESTADO, 'tg-rechaza-' + idn)) and disparos)
-    T.firma_ya = lambda: None
+    T.firma_ya = lambda: (True, '')
 
     # ---- de OTRO chat: ignorado y apuntado ----
     ident2 = nuevo_id(); crea_pendiente(ident2); h2 = T.lee_pendiente(ident2)[2]

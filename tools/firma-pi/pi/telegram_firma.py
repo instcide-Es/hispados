@@ -333,9 +333,18 @@ def escribe_aprobado(ident, p, cab, quien):
 
 
 def firma_ya():
+    """Lanza la ronda de firma (no bloquea). Devuelve (True, '') si el arranque se
+    encoló bien, o (False, motivo) si systemctl no pudo (p. ej. la unidad no existe):
+    así quien aprueba dice la verdad y no «se firma» cuando no se firma. (T-9)"""
     import subprocess
-    subprocess.run(['systemctl', 'start', '--no-block', 'hispa-firma.service'],
-                   capture_output=True)
+    try:
+        r = subprocess.run(['systemctl', 'start', '--no-block', 'hispa-firma.service'],
+                           capture_output=True, text=True)
+    except OSError as e:
+        return False, str(e)
+    if r.returncode != 0:
+        return False, (r.stderr or r.stdout or ('systemctl rc=%d' % r.returncode)).strip()
+    return True, ''
 
 
 def rechaza_telegram(ident):
@@ -424,8 +433,13 @@ def intenta_aprobar(c, ident, huella8, quien, con_codigo=True):
         return 'codigo', 'Escribe aquí el código que ves en el Panel para firmar %s.' % titulo(cab)
     escribe_aprobado(ident, p, cab, quien)
     registra('%s %s APROBADO por %s' % (ident, cab['tipo'], quien))
-    firma_ya()
-    return 'firmado', 'Recibido: se firma %s ahora.' % titulo(cab)
+    ok, err = firma_ya()
+    if ok:
+        return 'firmado', 'Recibido: se firma %s ahora.' % titulo(cab)
+    registra('%s firma_ya NO arrancó: %s' % (ident, err))
+    return 'firmado', ('Aprobado, pero la firma de %s NO ha arrancado ahora (%s). '
+                       'Queda aprobada y se firmará en la próxima ronda del timer; '
+                       'si no, avísame.' % (titulo(cab), err or 'error al arrancar'))
 
 
 # ------------------------------------------------------------------ callbacks
