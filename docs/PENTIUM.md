@@ -2423,6 +2423,66 @@ guardada en `X:\PANTALLA.ENV`, la prueba al arrancar, y 1600 x 900 (que cirrus
 no da) dicho en un aviso y en `X:\ARRANQUE.TXT`; y el disco instalado con
 cirrus, con la nativa apuntada.
 
+### La pantalla «a trompicones»: WC y los tiempos de pintar (20/12, marcado «(WC)» y «(TIEMPOS)»)
+
+**El fallo.** En el MSI GT80 (GTX 970M, por la BIOS/CSM, VBE lineal de 1920 x
+1080 x 32) el escritorio iba a un fotograma cada 2-4 segundos, cuando el
+arranque de Windows en el mismo portátil va a más de 30.
+
+**Por qué.** La memoria de la pantalla es de la tarjeta, no RAM. El núcleo
+la ponía a la vista (`video.cas`, `a_la_vista`) con páginas «normales» (solo
+el bit de escribir), y con esas páginas manda lo que digan los MTRR del
+firmware, que de la zona del PCI dicen **«sin caché» (UC)**: cada punto que
+se escribe es un viaje por el bus hasta la tarjeta, de uno en uno. En el
+núcleo no había nada de PAT ni de MTRR. En una Intel integrada a 1024 x 600
+no se nota; en una tarjeta PCIe a 1920 x 1080 son dos millones de viajes por
+pantalla. Lo demás estaba bien hecho: ya se componía en un doble búfer en la
+memoria, solo lo sucio, y a la pantalla solo se escribía (la única lectura
+de la pantalla estaba en el camino de emergencia de cuando no hay memoria
+para la baldosa del puntero; quitada también).
+
+**El arreglo: «juntar escrituras» (write-combining, WC)**, lo que hacen
+todos los sistemas con la memoria de la pantalla. `video.cas`, `decide_wc`,
+por este orden:
+
+1. **Con la PAT** (del Pentium III en adelante): la entrada 1 de la tabla
+   (y la 5, su gemela) pasa de «escritura directa» a WC, y las páginas de la
+   pantalla se ponen con el bit PWT (`BIT_WC`), que nadie usaba. Vale diga lo
+   que diga el MTRR, con las páginas de 4 K y con las de 4 MB (PSE-36, la
+   pantalla de UEFI por encima de 4 GB). La PAT se cambia como manda Intel
+   (caché apagada y vacía, `wbinvd`) y con el `wrmsr` que no para el núcleo.
+2. **Sin PAT pero con MTRR** (Pentium Pro, Pentium II): un MTRR variable
+   libre, WC, justo sobre la memoria de la pantalla; solo si es limpio (el
+   de fondo es UC, ninguno la cubre ni cae dentro, empieza donde ella y es
+   una potencia de 2). Si no, no se toca nada.
+3. **Si no se puede** (un Pentium, una máquina que no deja): como antes.
+
+`sinwc` en la línea del cargador lo deja como antes. En el registro del
+arranque queda `pantalla: su memoria está en 0x…; para los MTRR del firmware
+es «…»; se escribe en ella …`, y la primera vez que se pinta entera,
+`pantalla: la primera vez entera (… x …): componerla en la memoria, … ms;
+volcarla a la pantalla, … ms`.
+
+**Los tiempos de pintar** (`ventanas.cas`). Componer (en la memoria) y volcar
+(escribir en la pantalla) se miden por separado con el contador de ciclos.
+**Ctrl+Alt+F12** (o `tiempos` en la línea del cargador) pone arriba a la
+izquierda un cartel: la medida y cómo se escribe en la pantalla; lo que tarda
+la pantalla **entera** (medido en el momento: componer + volcar, los
+Mpíxeles/s y los fotogramas por segundo que salen); y lo del último segundo
+(trozos, puntos, ms de componer, ms de volcar y la peor pasada).
+**Ctrl+Alt+F11** quita o pone el WC en marcha (con la PAT) y lo vuelve a
+medir: en el mismo equipo se ve lo que va de una cosa a otra. Cada medida va
+también al registro y al puerto serie.
+
+Probado en QEMU (no mide el bus de verdad: su pantalla es RAM): con KVM y
+`-cpu host` (PAT; MTRR UC), `pentium3` (PAT), `pentium2,-pat` (el MTRR; con
+el reparto de SeaBIOS, que cubre el PCI con un UC, no se toca; forzando un
+reparto de BIOS de verdad, pone `FD000001 / F:FFE00800` y pasa a WC),
+`pentium` y `486` (nada: como antes), a 24 bits, con `sinwc`, quitándolo y
+poniéndolo con la tecla y sin la baldosa. **Falta el GT80 de verdad**: el
+número que cuenta es «volcar» del cartel, con WC y sin él.
+
+
 ### Lo que falta
 
 Escribir **nombres largos** (el explorador ya hace carpetas, cambia

@@ -133,6 +133,24 @@ módulo Paginas
         devolver (valor(e) yb DIRECCIÓN) ob (virtual yb (PÁGINA - 1))
     fin
 
+    ; (WC) cambia los bits de caché de una página que ya está (quita unos y
+    ; pone otros, de los doce de abajo): la memoria de la pantalla, con o sin
+    ; «juntar escrituras» (video.cas). Falso si la página no está. Quien
+    ; llama hace luego que el procesador olvide lo que sabía (CR3 otra vez).
+    público función cambia_bits(dir: nat32, virtual: nat32, quita: nat32, pone: nat32): bool
+        variable e: puntero a nat32
+        variable b: nat32
+        b := sin_interrupciones()
+        e := entrada(dir, virtual, falso, 0)
+        si e = nulo o valor(e) yb PRESENTE = 0 entonces
+            reponer(b)
+            devolver falso
+        fin
+        valor(e) := (valor(e) yb nob (quita yb 0xFFF)) ob (pone yb 0xFFF)
+        reponer(b)
+        devolver cierto
+    fin
+
     ; ¿puede el anillo 3 leer (o escribir, si para_escribir) de «inicio» a «inicio+n»?
     público función usuario_puede(dir: nat32, inicio: nat32, n: nat32, para_escribir: bool): bool
         variable p, b, pide: nat32

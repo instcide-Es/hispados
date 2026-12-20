@@ -35,11 +35,32 @@
 ;  verdad): Configuración lo guarda para el próximo arranque. Si el GOP es de
 ;  colores «al revés» (RGB), se dibuja en un lienzo aparte y volcar() lo pasa
 ;  dándole la vuelta a cada punto.
+;
+;  (WC) La memoria de la pantalla es de la tarjeta, no RAM: para los MTRR del
+;  firmware suele ser «sin caché» (UC), y entonces cada punto que se escribe
+;  es un viaje por el bus hasta la tarjeta, de uno en uno. En una tarjeta
+;  PCIe a 1920 x 1080 (el MSI GT80, GTX 970M) pintar la pantalla entera eran
+;  segundos. Lo que hacen todos los sistemas: ponerla «juntando escrituras»
+;  (write-combining, WC): el procesador junta lo que se escribe seguido en
+;  renglones de 64 octetos y los manda de una vez. Aquí, por este orden:
+;   1. con la PAT (del Pentium III en adelante): la entrada 1 de la tabla
+;      (la del bit PWT solo, que nadie usaba: era «escritura directa») pasa a
+;      ser WC, y las páginas de la pantalla se ponen con ese bit. Vale con
+;      cualquier MTRR, y con las páginas de 4 K y las de 4 MB (PSE-36);
+;   2. sin PAT pero con MTRR (Pentium Pro y II): un MTRR libre, WC, sobre la
+;      memoria de la pantalla (solo si ninguno la cubre ya y el de fondo es
+;      UC: si no, no se toca nada);
+;   3. si no se puede (un Pentium, o no hay MTRR libre), como siempre.
+;  Con WC no cambia lo que se ve: solo cuándo sale del procesador. De la
+;  pantalla NUNCA se lee (se compone en la memoria y se copia: ventanas.cas).
+;  «sinwc» en la línea del cargador lo deja como antes (para comparar, o si
+;  alguna tarjeta diera guerra); con la PAT, además, se quita y se pone en
+;  marcha (Ctrl+Alt+F11, con los tiempos de pintar: ventanas.cas).
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Video
 
-    importar Cpu, Multiboot, Paginas, Monton, Grafico, Formato     ; (UEFI) Formato
+    importar Cpu, Multiboot, Paginas, Monton, Grafico, Formato, Termo, Registro, Textos32     ; (UEFI) Formato; (WC) Termo (los MSR, sin sustos), Registro, Textos32
 
     constante VBE_ÍNDICE = 0x1CE
     constante VBE_DATO = 0x1CF
@@ -66,6 +87,335 @@ módulo Video
     variable lienzo_aparte: puntero a byte      ; el lienzo de 32 bits (si el modo no lo es), para soltarlo al cambiar
     variable al_revés: bool                     ; (UEFI) la pantalla es RGB (el rojo abajo): volcar() da la vuelta a los puntos
     público variable vista_alta: bool           ; (UEFI) la pantalla está por encima de 4 GB y se ve con páginas de 4 MB
+
+    ; ---- (WC) la memoria de la pantalla, «juntando escrituras» ----
+    público constante WC_SIN_MIRAR = 0
+    público constante WC_PAT = 1                ; puesto, con la PAT
+    público constante WC_MTRR = 2               ; puesto, con un MTRR nuestro
+    público constante WC_YA = 3                 ; ya lo era (un MTRR del firmware)
+    público constante WC_NO_HAY = 4             ; el procesador no tiene con qué (ni PAT ni MTRR que valga)
+    público constante WC_FALLÓ = 5              ; tiene PAT, pero no se ha dejado poner
+    público constante WC_QUITADO = 6            ; quitado: «sinwc» en la línea del cargador, o con la tecla
+    público variable wc_estado: nat32
+    público variable mtrr_tipo: nat32 = 0xFF    ; lo que dicen los MTRR de la memoria de la pantalla (0 UC, 1 WC, 4 WT, 5 WP, 6 WB; 0xFF: no se sabe)
+    constante BIT_WC = 0x08                     ; PWT solo: la entrada 1 de la PAT (en las páginas de 4 K y en las de 4 MB)
+    constante MSR_PAT = 0x277
+    constante MSR_MTRR_CAP = 0xFE
+    constante MSR_MTRR_FONDO = 0x2FF
+    constante MSR_MTRR_BASE0 = 0x200            ; la base del primero; su máscara, el siguiente; y así de dos en dos
+    variable pat_lista: bool                    ; la entrada 1 de la PAT ya es WC
+    variable pat_mirada: bool
+    variable bit_wc: nat32                      ; BIT_WC si las páginas de la pantalla van con él
+    variable mtrr_cubierta: bool                ; algún MTRR variable cubre la memoria de la pantalla
+    variable mtrr_puesto: bool                  ; ya se ha puesto el nuestro
+    variable wc_dicho: bool
+    variable wc_alta, wc_base, wc_octetos: nat32    ; la memoria de la pantalla que se ha mirado
+
+    ; lo que dice el procesador de sí mismo (CPUID, hoja 1, EDX); 0 si no tiene CPUID
+    función cpuid_edx(): nat32
+        variable d: nat32
+        d := 0
+        ensamblador
+            db 0x9C                             ; pushfd
+            pop eax
+            mov ecx, eax
+            xor eax, 0x200000
+            push eax
+            db 0x9D                             ; popfd
+            db 0x9C                             ; pushfd
+            pop eax
+            push ecx
+            db 0x9D                             ; popfd
+            xor eax, ecx
+            and eax, 0x200000
+            jz .no
+            push ebx
+            mov eax, 1
+            xor ecx, ecx
+            db 0x0F, 0xA2                       ; cpuid
+            pop ebx
+            mov {d}, edx
+        .no:
+        fin
+        devolver d
+    fin
+
+    ; cuántos bits tienen las direcciones físicas por encima de los 32 (4 si no lo dice: 36 bits)
+    función bits_altos(): nat32
+        variable a, n: nat32
+        a := 0
+        n := 0
+        ensamblador
+            push ebx
+            mov eax, 0x80000000
+            xor ecx, ecx
+            db 0x0F, 0xA2                       ; cpuid
+            mov {a}, eax
+            cmp eax, 0x80000008
+            jb .no
+            mov eax, 0x80000008
+            xor ecx, ecx
+            db 0x0F, 0xA2
+            mov {n}, eax
+        .no:
+            pop ebx
+        fin
+        n := n yb 0xFF
+        si a < 0x80000008 o a >= 0x80010000 o n < 36 o n > 52 entonces devolver 4 fin
+        devolver n - 32
+    fin
+
+    ; para cambiar la PAT o un MTRR, como manda el manual de Intel: con la
+    ; caché apagada y vacía y sin nada apuntado de las páginas; y al acabar,
+    ; lo mismo al revés. Con las interrupciones quitadas (quien llama).
+    función caché_fuera(): nat32
+        variable antes: nat32
+        ensamblador
+            mov eax, cr0
+            mov {antes}, eax
+            or eax, 0x40000000                  ; CD
+            and eax, 0xDFFFFFFF                 ; sin NW
+            mov cr0, eax
+            db 0x0F, 0x09                       ; wbinvd
+            mov eax, cr3
+            mov cr3, eax
+        fin
+        devolver antes
+    fin
+
+    función caché_vuelve(antes: nat32)
+        ensamblador
+            db 0x0F, 0x09                       ; wbinvd
+            mov eax, cr3
+            mov cr3, eax
+            mov eax, {antes}
+            mov cr0, eax
+        fin
+    fin
+
+    ; la entrada 1 de la PAT (y la 5, su gemela: así da igual el bit PAT de
+    ; la página), a WC. Las demás, como las deje el firmware. Falso si el
+    ; procesador no tiene PAT o no se deja.
+    función pon_pat(): bool
+        variable lo, hi, b, c: nat32
+        variable bien: bool
+        si pat_mirada entonces devolver pat_lista fin
+        pat_mirada := cierto
+        si cpuid_edx() yb 0x10000 = 0 entonces devolver falso fin
+        si no Termo.rdmsr_seguro(MSR_PAT) entonces
+            wc_estado := WC_FALLÓ
+            devolver falso
+        fin
+        lo := (Termo.msr_lo yb 0xFFFF00FF) ob 0x0100
+        hi := (Termo.msr_hi yb 0xFFFF00FF) ob 0x0100
+        si lo <> Termo.msr_lo o hi <> Termo.msr_hi entonces
+            b := sin_interrupciones()
+            c := caché_fuera()
+            bien := Termo.wrmsr_seguro(MSR_PAT, lo, hi)
+            caché_vuelve(c)
+            reponer(b)
+            si no bien o no Termo.rdmsr_seguro(MSR_PAT) o Termo.msr_lo <> lo o Termo.msr_hi <> hi entonces
+                wc_estado := WC_FALLÓ
+                devolver falso
+            fin
+        fin
+        pat_lista := cierto
+        devolver cierto
+    fin
+
+    ; lo que dicen los MTRR de la dirección física alta:base (0 UC, 1 WC, 4
+    ; WT, 5 WP, 6 WB; 0xFF si no hay MTRR o no se dejan leer); y en
+    ; mtrr_cubierta, si la cubre alguno de los variables. Como el manual: si
+    ; alguno dice UC, UC; WT y WB juntos, WT; si ninguno, el de fondo.
+    función tipo_mtrr(alta: nat32, base: nat32): nat32
+        variable n, i, fondo, blo, bhi, mlo, mhi, t, visto: nat32
+        mtrr_cubierta := falso
+        si cpuid_edx() yb 0x1000 = 0 entonces devolver 0xFF fin
+        si no Termo.rdmsr_seguro(MSR_MTRR_CAP) entonces devolver 0xFF fin
+        n := Termo.msr_lo yb 0xFF
+        si n > 32 entonces n := 32 fin
+        si no Termo.rdmsr_seguro(MSR_MTRR_FONDO) entonces devolver 0xFF fin
+        fondo := Termo.msr_lo
+        si fondo yb 0x800 = 0 entonces devolver 0 fin        ; los MTRR, apagados: todo UC
+        visto := 0xFF
+        i := 0
+        mientras i < n hacer
+            si no Termo.rdmsr_seguro(MSR_MTRR_BASE0 + 2 * i) entonces devolver 0xFF fin
+            blo := Termo.msr_lo
+            bhi := Termo.msr_hi
+            si no Termo.rdmsr_seguro(MSR_MTRR_BASE0 + 2 * i + 1) entonces devolver 0xFF fin
+            mlo := Termo.msr_lo
+            mhi := Termo.msr_hi
+            si mlo yb 0x800 <> 0 y ((base yb mlo) yb 0xFFFFF000) = ((blo yb mlo) yb 0xFFFFF000) y (alta yb mhi) = (bhi yb mhi) entonces
+                mtrr_cubierta := cierto
+                t := blo yb 0xFF
+                si t = 0 entonces devolver 0 fin
+                si visto = 0xFF entonces
+                    visto := t
+                sino si (visto = 6 y t = 4) o (visto = 4 y t = 6) entonces
+                    visto := 4
+                sino si t < visto entonces
+                    visto := t                   ; (mezclas que el manual no define: lo más prudente)
+                fin
+            fin
+            i := i + 1
+        fin
+        si visto = 0xFF entonces visto := fondo yb 0xFF fin
+        devolver visto
+    fin
+
+    ; sin PAT (Pentium Pro, Pentium II): un MTRR variable libre, WC, justo
+    ; sobre la memoria de la pantalla. Solo si es limpio: por debajo de 4 GB,
+    ; el procesador admite WC, los MTRR están encendidos con el de fondo en
+    ; UC, ninguno cubre ya esa memoria ni cae dentro de ella, el trozo (una
+    ; potencia de 2) empieza justo donde la pantalla (así no sale de la zona
+    ; de la tarjeta) y queda uno libre. Si no, falso y no se toca nada.
+    función pon_mtrr(base: nat32, octetos: nat32): bool
+        variable n, i, fondo, s, libre, b, c, blo, mlo: nat32
+        variable bien: bool
+        si mtrr_puesto entonces devolver cierto fin
+        si cpuid_edx() yb 0x1000 = 0 o octetos = 0 o octetos > 0x10000000 entonces devolver falso fin
+        si no Termo.rdmsr_seguro(MSR_MTRR_CAP) o Termo.msr_lo yb 0x400 = 0 entonces devolver falso fin      ; (bit 10: admite WC)
+        n := Termo.msr_lo yb 0xFF
+        si n > 32 entonces n := 32 fin
+        si no Termo.rdmsr_seguro(MSR_MTRR_FONDO) entonces devolver falso fin
+        fondo := Termo.msr_lo
+        si fondo yb 0x800 = 0 o fondo yb 0xFF <> 0 entonces devolver falso fin
+        s := 0x1000
+        mientras s < octetos hacer s := s << 1 fin
+        si base yb (s - 1) <> 0 o base + (s - 1) < base entonces devolver falso fin
+        libre := 0xFFFFFFFF
+        i := 0
+        mientras i < n hacer
+            si no Termo.rdmsr_seguro(MSR_MTRR_BASE0 + 2 * i) entonces devolver falso fin
+            blo := Termo.msr_lo
+            si Termo.msr_hi <> 0 entonces blo := 0xFFFFF000 fin      ; (por encima de 4 GB: no toca a la pantalla; que no caiga dentro)
+            si no Termo.rdmsr_seguro(MSR_MTRR_BASE0 + 2 * i + 1) entonces devolver falso fin
+            mlo := Termo.msr_lo
+            si mlo yb 0x800 = 0 entonces
+                si libre = 0xFFFFFFFF entonces libre := i fin
+            sino
+                ; ¿cubre a la pantalla, o cae dentro de su trozo?
+                si Termo.msr_hi yb 0xF <> 0xF y blo <> 0xFFFFF000 entonces devolver falso fin     ; (una máscara rara: mejor no)
+                si blo <> 0xFFFFF000 y ((base yb mlo) yb 0xFFFFF000) = ((blo yb mlo) yb 0xFFFFF000) entonces devolver falso fin
+                si blo <> 0xFFFFF000 y (blo yb 0xFFFFF000) >= base y (blo yb 0xFFFFF000) - base < s entonces devolver falso fin
+            fin
+            i := i + 1
+        fin
+        si libre = 0xFFFFFFFF entonces devolver falso fin
+        b := sin_interrupciones()
+        c := caché_fuera()
+        bien := Termo.wrmsr_seguro(MSR_MTRR_FONDO, fondo yb nob 0x800, 0)       ; los MTRR, apagados mientras
+        si bien entonces
+            bien := Termo.wrmsr_seguro(MSR_MTRR_BASE0 + 2 * libre, base ob 1, 0)        ; (1: WC)
+            si bien entonces
+                bien := Termo.wrmsr_seguro(MSR_MTRR_BASE0 + 2 * libre + 1, ((nob (s - 1)) yb 0xFFFFF000) ob 0x800, (nat32(1) << bits_altos()) - 1)
+                si no bien entonces Termo.wrmsr_seguro(MSR_MTRR_BASE0 + 2 * libre, 0, 0) fin
+            fin
+            Termo.wrmsr_seguro(MSR_MTRR_FONDO, fondo, 0)
+        fin
+        caché_vuelve(c)
+        reponer(b)
+        mtrr_puesto := bien
+        devolver bien
+    fin
+
+    función nombre_tipo(t: nat32): puntero a byte
+        según t
+            caso 0: devolver "sin caché (UC)"
+            caso 1: devolver "juntando escrituras (WC)"
+            caso 4: devolver "escritura directa (WT)"
+            caso 5: devolver "protegida (WP)"
+            caso 6: devolver "con caché (WB)"
+        fin
+        devolver "no se sabe (sin MTRR)"
+    fin
+
+    ; (para los tiempos de pintar, ventanas.cas) cómo se escribe en la pantalla
+    público función nombre_wc(): puntero a byte
+        según wc_estado
+            caso WC_PAT: devolver "juntando escrituras (WC, por la PAT)"
+            caso WC_MTRR: devolver "juntando escrituras (WC, con un MTRR)"
+            caso WC_YA: devolver "juntando escrituras (WC, del firmware)"
+            caso WC_NO_HAY: devolver "de una en una (sin PAT ni MTRR)"
+            caso WC_FALLÓ: devolver "de una en una (la PAT no se deja)"
+            caso WC_QUITADO: devolver "de una en una (WC quitado)"
+        fin
+        devolver "sin mirar"
+    fin
+
+    ; decide cómo van a ir las páginas de la memoria de la pantalla (la de
+    ; dirección física alta:base, de esos octetos), antes de ponerlas: deja
+    ; bit_wc (lo que se les añade) y wc_estado
+    función decide_wc(alta: nat32, base: nat32, octetos: nat32)
+        wc_alta := alta
+        wc_base := base
+        si octetos > wc_octetos entonces wc_octetos := octetos fin
+        bit_wc := 0
+        mtrr_tipo := tipo_mtrr(alta, base)
+        si wc_estado = WC_QUITADO o buscar(línea_del_cargador(), "sinwc") <> nulo entonces
+            wc_estado := WC_QUITADO
+            devolver
+        fin
+        si pon_pat() entonces
+            bit_wc := BIT_WC
+            wc_estado := WC_PAT
+        sino si mtrr_tipo = 1 entonces
+            wc_estado := WC_YA
+        sino si wc_estado = WC_FALLÓ entonces
+            ; (tiene PAT y no se deja: raro; no se prueba nada más)
+        sino si alta = 0 y pon_mtrr(base, octetos) entonces
+            wc_estado := WC_MTRR
+        sino
+            wc_estado := WC_NO_HAY
+        fin
+    fin
+
+    ; lo dice (una vez) y lo apunta en el registro del arranque
+    función di_wc()
+        variable d: arreglo [4] de nat32
+        si wc_dicho entonces devolver fin
+        wc_dicho := cierto
+        d[0] := wc_alta
+        d[1] := wc_base
+        d[2] := nat32(nombre_tipo(mtrr_tipo))
+        d[3] := nat32(nombre_wc())
+        Registro.apunta("pantalla: su memoria está en 0x%X%08X; para los MTRR del firmware es «%s»; se escribe en ella %s\n", d)
+    fin
+
+    ; (los tiempos de pintar, ventanas.cas: Ctrl+Alt+F11) quita o pone el WC
+    ; de las páginas de la pantalla en marcha, para comparar. Solo con la PAT
+    ; (un MTRR no se anda quitando y poniendo). Falso si no se puede.
+    público función cambia_wc(poner: bool): bool
+        variable v, i, quita, pone: nat32
+        variable dir: puntero a nat32
+        si no hay_pantalla entonces devolver falso fin
+        si poner y no pat_lista entonces pon_pat() fin       ; (se arrancó con «sinwc»: ahora sí)
+        si no pat_lista entonces devolver falso fin
+        si poner entonces
+            quita := 0
+            pone := BIT_WC
+        sino
+            quita := BIT_WC
+            pone := 0
+        fin
+        si vista_alta entonces
+            dir := puntero(directorio_núcleo)
+            para i desde 0 hasta GRÁFICOS_TABLAS - 1 hacer
+                v := dir[(GRÁFICOS_INICIO >> 22) + i]
+                si v yb 0x81 = 0x81 entonces dir[(GRÁFICOS_INICIO >> 22) + i] := (v yb nob quita) ob pone fin
+            fin
+        sino
+            v := 0
+            mientras v < GRÁFICOS_TABLAS * 0x400000 y cambia_bits(directorio_núcleo, GRÁFICOS_INICIO + v, quita, pone) hacer
+                v := v + PÁGINA
+            fin
+        fin
+        poner_cr3(leer_cr3())
+        bit_wc := pone
+        si poner entonces wc_estado := WC_PAT sino wc_estado := WC_QUITADO fin
+        devolver cierto
+    fin
 
     función vbe_pon(índice: nat32, dato: nat32)
         ensamblador
@@ -271,9 +621,10 @@ módulo Video
         fin
         dir := puntero(directorio_núcleo)
         f := base yb 0xFFC00000
+        decide_wc(alta, base, GRÁFICOS_TABLAS * 0x400000)       ; (WC)
         para i desde 0 hasta GRÁFICOS_TABLAS - 1 hacer
             ; (PS, escribir, presente; los bits 32-39 de la dirección, en 13-20)
-            d := (f + i * 0x400000) ob (alta << 13) ob 0x83
+            d := (f + i * 0x400000) ob (alta << 13) ob 0x83 ob bit_wc
             dir[(GRÁFICOS_INICIO >> 22) + i] := d
         fin
         poner_cr3(leer_cr3())
@@ -284,9 +635,10 @@ módulo Video
         variable v: nat32
         si vista_alta entonces devolver cierto fin      ; (UEFI) ya está, con páginas de 4 MB
         si octetos > GRÁFICOS_TABLAS * 0x400000 entonces devolver falso fin
+        decide_wc(0, física, octetos)           ; (WC) con qué bits de caché
         v := 0
         mientras v < octetos + (física yb 0xFFF) hacer
-            si no mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (física yb 0xFFFFF000) + v, ESCRIBIR) entonces devolver falso fin
+            si no mapear(directorio_núcleo, GRÁFICOS_INICIO + v, (física yb 0xFFFFF000) + v, ESCRIBIR ob bit_wc) entonces devolver falso fin
             v := v + PÁGINA
         fin
         poner_cr3(leer_cr3())
@@ -422,6 +774,7 @@ módulo Video
             escribir("pantalla: no se puede poner a la vista la memoria de la pantalla\n")
             devolver falso
         fin
+        di_wc()                                 ; (WC)
         pantalla_física := base
         bits_pantalla := bits
         al_revés := bits = 32 y pantalla_al_revés()          ; (UEFI)

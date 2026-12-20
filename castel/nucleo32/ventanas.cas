@@ -37,11 +37,23 @@
 ;
 ;  Todo lo de las ventanas va con un cerrojo: los programas dibujan a la vez
 ;  que el escritorio compone.
+;
+;  (TIEMPOS) De la pantalla de verdad nunca se lee: es memoria de la tarjeta,
+;  y leerla es lentísimo; todo se compone en la memoria (el doble búfer, la
+;  baldosa) y a la pantalla solo se escribe. Lo que tarda cada cosa se mide
+;  con el contador de ciclos del procesador, por separado: componer (en la
+;  memoria) y volcar (escribir en la pantalla). Ctrl+Alt+F12 (o
+;  «tiempos» en la línea del cargador) pone arriba a la izquierda un
+;  cartel con ello: lo que tarda la pantalla entera (medido en el momento),
+;  lo del último segundo y cómo se escribe en la pantalla (video.cas: WC).
+;  Ctrl+Alt+F11 quita y pone el WC en marcha y lo vuelve a medir: así se ve
+;  en el mismo equipo lo que va de una cosa a otra. Queda también en el
+;  registro del arranque (ARRANQUE.TXT) y sale por el puerto serie.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Ventanas
 
-    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores
+    importar Cpu, Tareas, Monton, Grafico, Letra, Video, Raton, Consola, Cursores, Formato, Registro, Multiboot, Textos32     ; (TIEMPOS) Formato, Registro, Multiboot, Textos32
 
     público constante MAX_VENTANAS = 24              ; (MENÚ) eran 20: el menú Inicio abre dos más (sus submenús)
     público constante MAX_TÍTULO = 64
@@ -259,6 +271,115 @@ módulo Ventanas
     variable loc_desde: nat32
     variable loc_activo, ctrl_antes, ctrl_solo: bool
 
+    ; ---- (TIEMPOS) lo que tarda pintar: componer (en la memoria) y volcar (a la pantalla) ----
+    constante CARTEL_X = 8
+    constante CARTEL_Y = 8
+    constante CARTEL_AN = 664                   ; 81 letras y los márgenes
+    constante CARTEL_AL = 96                    ; cinco renglones
+    constante TECLA_F11_ = 0x157
+    constante TECLA_F12_ = 0x158
+    público variable tiempos_vistos: bool       ; el cartel está puesto
+    variable hay_reloj_fino: bool               ; el procesador tiene contador de ciclos (TSC)
+    variable finos_ms: nat32                    ; lo que da fino() en un milisegundo (0: sin medir)
+    variable ac_comp, ac_volc, ac_px, ac_n, ac_peor: nat32      ; el segundo en curso: componer, volcar, puntos, trozos, la peor pasada
+    variable us_comp, us_volc, us_px, us_n, us_peor: nat32      ; el último segundo entero
+    variable seg_antes: nat32
+    variable ent_comp, ent_volc: nat32          ; la pantalla entera, medida aposta: componerla y volcarla (en finos)
+    variable ent_medida: bool
+    variable entera_dicha: bool                 ; ya se ha apuntado la primera vez que se pintó entera
+    variable cartel: Lienzo
+    variable hay_cartel, cartel_tocado: bool
+    variable renglón_t: arreglo [128] de byte
+    variable renglón_largo: arreglo [240] de byte
+    variable datos_t: arreglo [8] de nat32
+
+    ; el contador de ciclos del procesador, de 1024 en 1024 (los 32 bits de
+    ; abajo: da la vuelta cada muchos minutos; las restas salen bien igual)
+    función fino(): nat32
+        variable a: nat32
+        a := 0
+        si hay_reloj_fino entonces
+            ensamblador
+                db 0x0F, 0x31                   ; rdtsc
+                shrd eax, edx, 10
+                mov {a}, eax
+            fin
+        fin
+        devolver a
+    fin
+
+    ; lo que da fino() en un milisegundo: se mide siete veces de un tic del
+    ; reloj al siguiente (con el procesador ocupado: no se duerme entremedias)
+    ; y se queda la de en medio: en una máquina virtual cargada los tics
+    ; llegan a veces tarde y luego a pares, y una sola medida sale disparatada.
+    ; Unas siete centésimas, una vez, al arrancar el escritorio. Si el reloj
+    ; no anda (no pasa), se deja sin medir.
+    función mide_reloj_fino()
+        variable d, t, a, b, n, i, j: nat32
+        variable m: arreglo [7] de nat32
+        d := 0
+        ensamblador
+            db 0x9C                             ; pushfd
+            pop eax
+            mov ecx, eax
+            xor eax, 0x200000
+            push eax
+            db 0x9D                             ; popfd
+            db 0x9C                             ; pushfd
+            pop eax
+            push ecx
+            db 0x9D                             ; popfd
+            xor eax, ecx
+            and eax, 0x200000
+            jz .no
+            push ebx
+            mov eax, 1
+            xor ecx, ecx
+            db 0x0F, 0xA2                       ; cpuid
+            pop ebx
+            mov {d}, edx
+        .no:
+        fin
+        hay_reloj_fino := d yb 0x10 <> 0
+        finos_ms := 0
+        si no hay_reloj_fino entonces devolver fin
+        t := tics
+        n := 0
+        mientras tics = t y n < 40000000 hacer n := n + 1 fin
+        si tics = t entonces devolver fin
+        a := fino()
+        para i desde 0 hasta 6 hacer
+            t := tics
+            n := 0
+            mientras tics = t y n < 40000000 hacer n := n + 1 fin
+            si tics = t entonces devolver fin
+            b := fino()
+            ; (en su sitio, de menor a mayor)
+            j := i
+            mientras j > 0 y m[j - 1] > b - a hacer
+                m[j] := m[j - 1]
+                j := j - 1
+            fin
+            m[j] := b - a
+            a := b
+        fin
+        finos_ms := m[3] div (1000 div HZ)
+    fin
+
+    ; de finos a décimas de milisegundo
+    función décimas(f: nat32): nat32
+        si finos_ms = 0 entonces devolver 0 fin
+        si f > 400000000 entonces devolver f div finos_ms * 10 fin
+        devolver f * 10 div finos_ms
+    fin
+
+    ; los millones de puntos por segundo de «px» puntos en «f» finos
+    función mpx_s(px: nat32, f: nat32): nat32
+        si f = 0 o finos_ms = 0 entonces devolver 0 fin
+        si f > 400000000 entonces devolver 0 fin
+        devolver (px div 100) * finos_ms div (f * 10)
+    fin
+
     ; -------------------------------------------------------------------------
     ;  Lo sucio y componer
     ; -------------------------------------------------------------------------
@@ -389,6 +510,18 @@ módulo Ventanas
             devolver
         fin
         copiar_lienzo(trasero, x1, y1, v.todo, x1 - v.px, y1 - v.py, x2 - x1, y2 - y1)
+    fin
+
+    ; compone un trozo de la pantalla en el doble búfer (en la memoria): el
+    ; tapiz y, encima, lo que cae en él de cada ventana, de atrás adelante
+    función compone_trozo(x: ent32, yy: ent32, an: ent32, al: ent32)
+        variable k: nat32
+        copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)
+        k := 0
+        mientras k < cuántas hacer
+            si se_ve(ventanas[orden[k]]) entonces pinta_ventana(ventanas[orden[k]], x, yy, an, al) fin
+            k := k + 1
+        fin
     fin
 
     ; -------------------------------------------------------------------------
@@ -577,15 +710,27 @@ módulo Ventanas
         x := mayor(x, 0)
         yy := mayor(yy, 0)
         si x2 <= x o y2 <= yy entonces devolver fin
+        toca_cartel(x, yy, x2 - x, y2 - yy)      ; (TIEMPOS)
         si no hay_baldosa entonces
-            ; (sin memoria para la baldosa: como antes, encima de la pantalla)
-            copiar_lienzo(pantalla, x, yy, trasero, x, yy, x2 - x, y2 - yy)
+            ; (sin memoria para la baldosa) (TIEMPOS) antes se pintaban las
+            ; piezas encima de la pantalla de verdad, y mezclarlas es LEER de
+            ; ella (lentísimo). Ahora, encima del doble búfer: se pintan en
+            ; él, se copia a la pantalla y se repone en él lo que había debajo
             k := 0
             mientras k < n_nuevas hacer
-                si nuevas[k].clase = PZ_IMAGEN entonces pinta_imagen(pantalla, nuevas[k].px, nuevas[k].py, nuevas[k].imagen, nuevas[k].color, nuevas[k].alfa) fin
+                si nuevas[k].clase = PZ_IMAGEN entonces pinta_imagen(trasero, nuevas[k].px, nuevas[k].py, nuevas[k].imagen, nuevas[k].color, nuevas[k].alfa) fin
                 k := k + 1
             fin
+            copiar_lienzo(pantalla, x, yy, trasero, x, yy, x2 - x, y2 - yy)
             volcar(x, yy, x2 - x, y2 - yy)
+            ; lo de debajo, otra vez en el doble búfer: el tapiz y las
+            ; ventanas (de todo lo que tapan las piezas, que una puede
+            ; salirse del trozo; recortado a la pantalla)
+            tx := mayor(bx0, 0)
+            ty := mayor(by0, 0)
+            ta := menor(bx1, pantalla.ancho) - tx
+            tl := menor(by1, pantalla.alto) - ty
+            si ta > 0 y tl > 0 entonces compone_trozo(tx, ty, ta, tl) fin
             devolver
         fin
         ty := yy
@@ -618,6 +763,7 @@ módulo Ventanas
     ; cual; lo que sí, con ellas
     función trozo_a_pantalla(x: ent32, yy: ent32, an: ent32, al: ent32)
         variable ix0, iy0, ix1, iy1: ent32
+        toca_cartel(x, yy, an, al)               ; (TIEMPOS)
         ix0 := mayor(x, bx0)
         iy0 := mayor(yy, by0)
         ix1 := menor(x + an, bx1)
@@ -721,16 +867,23 @@ módulo Ventanas
     fin
 
     ; recompone lo sucio: al doble búfer y, de ahí, a la pantalla
+    ; (TIEMPOS) midiendo lo que tarda cada mitad
     función componer()
-        variable i, k: nat32
+        variable i: nat32
         variable x, yy, an, al: ent32
         variable cambió: bool
+        variable t0, t1, t2, ta: nat32
         construye_piezas()                      ; (PUNTEROS)
         cambió := piezas_cambiadas()
         si sucios = 0 y no cambió entonces devolver fin
+        ta := fino()
         si sucios = 0 entonces
             repone_piezas()
             guarda_piezas()
+            t2 := fino()
+            ac_volc := ac_volc + (t2 - ta)
+            si t2 - ta > ac_peor entonces ac_peor := t2 - ta fin
+            si tiempos_vistos y cartel_tocado entonces pon_cartel() fin
             devolver
         fin
         para i desde 0 hasta sucios - 1 hacer
@@ -738,18 +891,210 @@ módulo Ventanas
             yy := sy[i]
             an := sa[i]
             al := sl[i]
-            copiar_lienzo(trasero, x, yy, tapiz, x, yy, an, al)
-            k := 0
-            mientras k < cuántas hacer
-                si se_ve(ventanas[orden[k]]) entonces pinta_ventana(ventanas[orden[k]], x, yy, an, al) fin
-                k := k + 1
-            fin
+            t0 := fino()
+            compone_trozo(x, yy, an, al)
+            t1 := fino()
             trozo_a_pantalla(x, yy, an, al)      ; (PUNTEROS) con las piezas encima, sin parpadear
+            t2 := fino()
             composiciones := composiciones + 1
+            ac_comp := ac_comp + (t1 - t0)
+            ac_volc := ac_volc + (t2 - t1)
+            ac_px := ac_px + nat32(an * al)
+            ac_n := ac_n + 1
+            si no entera_dicha y x = 0 y yy = 0 y an = pantalla.ancho y al = pantalla.alto entonces
+                ; la primera vez que se pinta entera: al registro del arranque
+                entera_dicha := cierto
+                datos_t[0] := nat32(an)
+                datos_t[1] := nat32(al)
+                datos_t[2] := décimas(t1 - t0) div 10
+                datos_t[3] := décimas(t1 - t0) mod 10
+                datos_t[4] := décimas(t2 - t1) div 10
+                datos_t[5] := décimas(t2 - t1) mod 10
+                datos_t[6] := mpx_s(nat32(an * al), t2 - t1)
+                ; (solo al registro: por el puerto serie se cruzaría con lo que estén diciendo las demás tareas)
+                si finos_ms <> 0 entonces apunta_t("pantalla: la primera vez entera (%u x %u): componerla en la memoria, %u,%u ms; volcarla a la pantalla, %u,%u ms (%u Mpíxeles/s)\n", cierto) fin
+            fin
         fin
         sucios := 0
+        t1 := fino()
         si cambió entonces repone_piezas() fin
         guarda_piezas()
+        t2 := fino()
+        ac_volc := ac_volc + (t2 - t1)
+        si t2 - ta > ac_peor entonces ac_peor := t2 - ta fin
+        si tiempos_vistos y cartel_tocado entonces pon_cartel() fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (TIEMPOS) El cartel con lo que tarda pintar
+    ; -------------------------------------------------------------------------
+    ; un renglón (con datos_t) al registro del arranque, de una vez (que no
+    ; se cruce con lo que apunten las demás tareas); y, si no es «solo», por
+    ; el puerto serie también
+    función apunta_t(plantilla: puntero a byte, solo: bool)
+        variable b: nat32
+        formatear(renglón_largo, 240, plantilla, datos_t)
+        b := sin_interrupciones()
+        apunta_solo(renglón_largo)
+        reponer(b)
+        si no solo entonces escribir(renglón_largo) fin
+    fin
+
+    ; el cartel, a la pantalla (encima de lo que haya: solo se escribe)
+    función pon_cartel()
+        cartel_tocado := falso
+        si no hay_cartel entonces devolver fin
+        copiar_lienzo(pantalla, CARTEL_X, CARTEL_Y, cartel, 0, 0, CARTEL_AN, CARTEL_AL)
+        volcar(CARTEL_X, CARTEL_Y, CARTEL_AN, CARTEL_AL)
+    fin
+
+    función renglón_cartel(n: ent32, plantilla: puntero a byte, tinta: nat32)
+        formatear(renglón_t, 82, plantilla, datos_t)
+        texto(cartel, 8, 6 + n * 17, renglón_t, tinta)
+    fin
+
+    función siglas_mtrr(): puntero a byte
+        según mtrr_tipo
+            caso 0: devolver "UC, sin caché"
+            caso 1: devolver "WC"
+            caso 4: devolver "WT"
+            caso 5: devolver "WP"
+            caso 6: devolver "WB"
+        fin
+        devolver "no se sabe"
+    fin
+
+    ; pinta el cartel (en su lienzo, en la memoria) con lo que se sabe ahora
+    función pinta_cartel()
+        variable c, v: nat32
+        si no hay_cartel entonces devolver fin
+        rectángulo(cartel, 0, 0, CARTEL_AN, CARTEL_AL, 0x101820)
+        marco(cartel, 0, 0, CARTEL_AN, CARTEL_AL, 0xFFB64A)
+        datos_t[0] := nat32(pantalla.ancho)
+        datos_t[1] := nat32(pantalla.alto)
+        datos_t[2] := bits_pantalla
+        datos_t[3] := nat32(siglas_mtrr())
+        renglón_cartel(0, "Pantalla de %u x %u, %u bits. Su memoria, para los MTRR: %s", 0xFFFFFF)
+        datos_t[0] := nat32(nombre_wc())
+        renglón_cartel(1, "Se escribe en ella %s", 0xFFE08A)
+        si finos_ms = 0 entonces
+            renglón_cartel(2, "Este procesador no tiene contador de ciclos: no se puede medir", 0xFF8080)
+        sino
+            c := décimas(ent_comp)
+            v := décimas(ent_volc)
+            datos_t[0] := c div 10
+            datos_t[1] := c mod 10
+            datos_t[2] := v div 10
+            datos_t[3] := v mod 10
+            datos_t[4] := mpx_s(nat32(pantalla.ancho * pantalla.alto), ent_volc)
+            datos_t[5] := 0
+            si c + v > 0 entonces datos_t[5] := 100000 div (c + v) fin
+            datos_t[6] := datos_t[5] mod 10
+            datos_t[5] := datos_t[5] div 10
+            renglón_cartel(2, "Entera: componer %u,%u ms + volcar %u,%u ms (%u Mpx/s) = %u,%u por segundo", 0x9BE89B)
+            datos_t[0] := us_n
+            datos_t[1] := us_px div 1000000
+            datos_t[2] := (us_px div 100000) mod 10
+            datos_t[3] := décimas(us_comp) div 10
+            datos_t[4] := décimas(us_volc) div 10
+            datos_t[5] := décimas(us_peor) div 10
+            renglón_cartel(3, "Este segundo: %u trozos, %u,%u Mpx; componer %u ms, volcar %u ms; peor %u ms", 0xFFFFFF)
+        fin
+        renglón_cartel(4, "Ctrl+Alt+F11: quitar o poner el WC y medir   Ctrl+Alt+F12: cerrar", 0xB0B8C0)
+    fin
+
+    ; ¿toca ese trozo de la pantalla al cartel? (habrá que volver a ponerlo)
+    función toca_cartel(x: ent32, yy: ent32, an: ent32, al: ent32)
+        si tiempos_vistos y x < CARTEL_X + CARTEL_AN y x + an > CARTEL_X y yy < CARTEL_Y + CARTEL_AL y yy + al > CARTEL_Y entonces cartel_tocado := cierto fin
+    fin
+
+    ; mide aposta la pantalla entera: componerla (el tapiz y todas las
+    ; ventanas, al doble búfer) y volcarla (del doble búfer a la pantalla: lo
+    ; mismo que ya se ve, así que no se nota). Si volcarla va deprisa, cuatro
+    ; veces y se queda la mejor; si va despacio, con una basta. Lo apunta.
+    función mide_entera()
+        variable t0, t1, t2, i, veces: nat32
+        si finos_ms = 0 entonces devolver fin
+        veces := 4
+        ent_comp := 0xFFFFFFFF
+        ent_volc := 0xFFFFFFFF
+        i := 0
+        mientras i < veces hacer
+            t0 := fino()
+            compone_trozo(0, 0, pantalla.ancho, pantalla.alto)
+            t1 := fino()
+            copiar_lienzo(pantalla, 0, 0, trasero, 0, 0, pantalla.ancho, pantalla.alto)
+            volcar(0, 0, pantalla.ancho, pantalla.alto)
+            t2 := fino()
+            si t1 - t0 < ent_comp entonces ent_comp := t1 - t0 fin
+            si t2 - t1 < ent_volc entonces ent_volc := t2 - t1 fin
+            si décimas(t2 - t0) > 600 entonces veces := 1 fin
+            i := i + 1
+        fin
+        ent_medida := cierto
+        ; (lo de encima: el puntero y el cartel, otra vez)
+        si n_nuevas > 0 entonces con_piezas(bx0, by0, bx1 - bx0, by1 - by0) fin
+        datos_t[0] := nat32(nombre_wc())
+        datos_t[1] := nat32(pantalla.ancho)
+        datos_t[2] := nat32(pantalla.alto)
+        datos_t[3] := décimas(ent_comp) div 10
+        datos_t[4] := décimas(ent_comp) mod 10
+        datos_t[5] := décimas(ent_volc) div 10
+        datos_t[6] := décimas(ent_volc) mod 10
+        datos_t[7] := mpx_s(nat32(pantalla.ancho * pantalla.alto), ent_volc)
+        apunta_t("pantalla: los tiempos: se escribe %s; entera (%u x %u): componer, %u,%u ms; volcar, %u,%u ms (%u Mpíxeles/s)\n", falso)
+    fin
+
+    ; Ctrl+Alt+F12: pone o quita el cartel; Ctrl+Alt+F11: quita o pone el WC
+    ; de la memoria de la pantalla (video.cas) y lo vuelve a medir
+    función tecla_tiempos(k: nat32)
+        si k = TECLA_F12_ y tiempos_vistos entonces
+            tiempos_vistos := falso
+            ensuciar(CARTEL_X, CARTEL_Y, CARTEL_AN, CARTEL_AL)
+            devolver
+        fin
+        si k = TECLA_F11_ entonces
+            si no cambia_wc(wc_estado <> WC_PAT) entonces apunta_t("pantalla: en este equipo el WC no se puede quitar ni poner en marcha (no va por la PAT)\n", falso) fin
+        fin
+        tiempos_vistos := cierto
+        mide_entera()
+        pinta_cartel()
+        pon_cartel()
+    fin
+
+    ; cada segundo: lo del segundo que acaba pasa a ser «el último»; con el
+    ; cartel puesto, se pinta otra vez (y sale por el puerto serie si ha
+    ; habido algo que pintar)
+    función tiempos_del_segundo()
+        variable seg: nat32
+        seg := tics div HZ
+        si seg = seg_antes entonces devolver fin
+        seg_antes := seg
+        us_comp := ac_comp
+        us_volc := ac_volc
+        us_px := ac_px
+        us_n := ac_n
+        us_peor := ac_peor
+        ac_comp := 0
+        ac_volc := 0
+        ac_px := 0
+        ac_n := 0
+        ac_peor := 0
+        si no tiempos_vistos entonces devolver fin
+        si no ent_medida entonces
+            si composiciones = 0 entonces devolver fin     ; (aún no se ha pintado nada)
+            mide_entera()
+        fin
+        pinta_cartel()
+        pon_cartel()
+        si us_n > 0 y finos_ms <> 0 entonces
+            datos_t[0] := us_n
+            datos_t[1] := us_px div 1000
+            datos_t[2] := décimas(us_comp) div 10
+            datos_t[3] := décimas(us_volc) div 10
+            datos_t[4] := décimas(us_peor) div 10
+            imprimir("pantalla: en un segundo, %u trozos (%u mil puntos): componer %u ms, volcar %u ms; la peor pasada, %u ms\n", datos_t)
+        fin
     fin
 
     ; -------------------------------------------------------------------------
@@ -1894,7 +2239,9 @@ módulo Ventanas
                 m := MOD_MAYÚS
                 k := k - TECLA_CON_MAYÚS
             fin
-            si cortina <> 0 y busca(cortina) >= 0 entonces
+            si (k = TECLA_F11_ o k = TECLA_F12_) y modificadores() yb (MOD_CONTROL ob MOD_ALT) = (MOD_CONTROL ob MOD_ALT) entonces
+                tecla_tiempos(k)                ; (TIEMPOS) Ctrl+Alt+F12: el cartel de lo que tarda pintar; Ctrl+Alt+F11: con WC o sin él
+            sino si cortina <> 0 y busca(cortina) >= 0 entonces
                 pon_evento(busca(cortina), EV_TECLA, k, m, 0)       ; (USUARIOS) todas, a la pantalla de entrada
             sino si tam_teclas >= 0 y (no ventanas[tam_teclas].usada o k = 27 o k = '\n') entonces
                 tam_teclas := -1                ; (MENÚ) acaba lo de cambiar el tamaño con las flechas
@@ -1927,6 +2274,7 @@ módulo Ventanas
             fin
             k := saca_tecla()
         fin
+        tiempos_del_segundo()                   ; (TIEMPOS)
         componer()
         soltar(cerrojo)
     fin
@@ -2006,6 +2354,7 @@ módulo Ventanas
         rectángulo(tapiz, 0, 0, an, al, 0x154C9C)
         sucios := 0
         n_viejas := 0                           ; (PUNTEROS) la pantalla es otra: no queda nada pintado encima
+        ent_medida := falso                     ; (TIEMPOS) y lo que tarda entera, tampoco vale
         pon_medida_ratón(an, al)
         si flecha_x >= an entonces flecha_x := an - 1 fin
         si flecha_y >= al entonces flecha_y := al - 1 fin
@@ -2232,6 +2581,12 @@ módulo Ventanas
         m := reservar(BALDOSA * BALDOSA * 4)
         hay_baldosa := m <> nulo
         si hay_baldosa entonces pon_lienzo(baldosa, puntero(m), BALDOSA, BALDOSA, BALDOSA) fin
+        ; (TIEMPOS) el reloj fino y el cartel («tiempos» en la línea del cargador: puesto desde el arranque)
+        mide_reloj_fino()
+        m := reservar(CARTEL_AN * CARTEL_AL * 4)
+        hay_cartel := m <> nulo
+        si hay_cartel entonces pon_lienzo(cartel, puntero(m), CARTEL_AN, CARTEL_AN, CARTEL_AL) fin
+        tiempos_vistos := hay_cartel y buscar(línea_del_cargador(), "tiempos") <> nulo
         devolver cierto
     fin
 
