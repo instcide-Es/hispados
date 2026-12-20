@@ -170,17 +170,24 @@ def huella_catalogo(cab, p):
 
 
 def _paquetes(cab, p, cual):
-    """{nombre: version} de los paquetes de un catálogo (ANTES o NUEVO), por gama"""
+    """{nombre: (version, identidad)} de ANTES o NUEVO. La IDENTIDAD es la línea
+    ENTERA del paquete (en versiones.txt, TODAS las líneas de la sección): así se
+    ve «misma versión, otro contenido» (misma versión pero sha256/tamaño distintos),
+    que es justo la huella de un ataque o un error. (T-7)"""
     m = {}
     if cab['tipo'] == 'versiones':
         d = p.get('ANTES.TXT' if cual == 'antes' else 'NUEVO.TXT', b'')
-        secc = None
+        secc, buf = None, []
         for l in re.split(rb'\r?\n', d):
             l = l.rstrip(b'\r')
             if l.startswith(b'[') and l.endswith(b']'):
-                secc = l[1:-1].decode('latin-1')
-            elif l.startswith(b'edicion=') and secc:
-                m[secc] = l[len(b'edicion='):].decode('latin-1')[:40]
+                if secc is not None:
+                    m[secc] = (secc, '\n'.join(buf))
+                secc, buf = l[1:-1].decode('latin-1'), []
+            elif secc is not None and l and not l.startswith((b'firmado=', b'firma=')):
+                buf.append(l.decode('latin-1'))
+        if secc is not None:
+            m[secc] = (secc, '\n'.join(buf))
         return m
     d = p.get('ANTES.TXT' if cual == 'antes' else 'CATALOGO.TXT', b'')
     txt = d.decode('cp437' if cab['tipo'] == 'pentium' else 'utf-8', 'replace')
@@ -189,31 +196,40 @@ def _paquetes(cab, p, cual):
         if l.startswith('paquete='):
             pz = l.split(' ')
             if len(pz) >= 2:
-                m[pz[0][len('paquete='):]] = pz[1]
+                m[pz[0][len('paquete='):]] = (pz[1], l)
         elif l.startswith('sistema=') and cab['tipo'] == 'h64':
             pz = l.split(' ')
-            m['(sistema)'] = pz[0][len('sistema='):]
+            m['(sistema)'] = (pz[0][len('sistema='):], l)
     return m
 
 
 def cabecera_humana(cab, p):
-    """(T-2c) en lenguaje humano: «BASE 0.8.30 → 0.8.31, EQUIPO 0.9.19 → 0.9.20…
-    (N cambian, M nuevos, K quitados)»"""
+    """(T-2c/T-7) en lenguaje humano: «BASE 0.8.30 → 0.8.31 …», y DESTACA aparte
+    «misma versión, otro contenido»; «(N cambian, P MISMA VERSIÓN/OTRO CONTENIDO,
+    M nuevos, K quitados)». Cuando se recorta la lista, SIEMPRE dice «y N más»."""
     a, n = _paquetes(cab, p, 'antes'), _paquetes(cab, p, 'nuevo')
-    cambian = [(k, a[k], n[k]) for k in n if k in a and a[k] != n[k]]
-    nuevos = [k for k in n if k not in a]
-    quitados = [k for k in a if k not in n]
-    lineas = []
-    for k, va, vb in cambian[:15]:
-        lineas.append('%s %s → %s' % (k.upper(), va, vb))
-    for k in nuevos[:15]:
-        lineas.append('%s %s (nuevo)' % (k.upper(), n[k]))
-    for k in quitados[:15]:
-        lineas.append('%s (quitado)' % k.upper())
-    if len(cambian) + len(nuevos) + len(quitados) > 45:
-        lineas.append('(… y más; mira el diff)')
-    cuenta = '%d cambian, %d nuevos, %d quitados' % (len(cambian), len(nuevos), len(quitados))
-    return (', '.join(lineas) if lineas else 'sin cambios de paquetes') + '\n(%s)' % cuenta
+    cambian, raros, nuevos, quitados = [], [], [], []
+    for k in n:
+        if k not in a:
+            nuevos.append(k)
+        elif a[k] == n[k]:
+            continue
+        elif a[k][0] != n[k][0]:                 # cambia la versión
+            cambian.append('%s %s → %s' % (k.upper(), a[k][0], n[k][0]))
+        else:                                    # MISMA versión, otro contenido (peligroso)
+            raros.append('⚠ %s %s: MISMA VERSIÓN, OTRO CONTENIDO' % (k.upper(), n[k][0]))
+    quitados = ['%s (quitado)' % k.upper() for k in a if k not in n]
+    todas = raros + cambian + nuevos_lineas(n, nuevos) + quitados   # los raros, primero (destacan)
+    lineas, tope = todas[:30], len(todas)
+    if tope > len(lineas):
+        lineas.append('(… y %d más; mira el diff)' % (tope - len(lineas)))
+    cuenta = ('%d cambian, %d MISMA VERSIÓN/OTRO CONTENIDO, %d nuevos, %d quitados'
+              % (len(cambian), len(raros), len(nuevos), len(quitados)))
+    return ('\n'.join(lineas) if lineas else 'sin cambios de paquetes') + '\n(%s)' % cuenta
+
+
+def nuevos_lineas(n, nuevos):
+    return ['%s %s (nuevo)' % (k.upper(), n[k][0]) for k in nuevos]
 
 
 def trozos(texto, lim=LIM_MSG):
@@ -241,7 +257,9 @@ def avisa_pendientes(c, forzar=False):
     cabe ni en MAX_MENSAJES, NO se ofrece botón: se aprueba en la consola. Con forzar
     (Carlos pide /pendientes) se reenvía aunque ya se hubiera avisado."""
     for ident in pendientes_con_permiso():
-        marca = os.path.join(H.PENDIENTES, ident, '.telegram')
+        # (T-8) la marca vive en estado/ (NO en pendientes/, que el servicio no puede
+        # escribir): si no, la marca no se guarda y se reenvía el aviso cada ~50 s
+        marca = os.path.join(H.ESTADO, 'tg-avisado-' + ident)
         if H.id_viejo(ident) or os.path.exists(os.path.join(H.USADOS, ident)):
             continue
         if os.path.exists(marca) and not forzar:
@@ -251,29 +269,28 @@ def avisa_pendientes(c, forzar=False):
             continue
         cab, p, huella = r
         resumen = resumen_de(ident)
-        piezas = trozos(resumen)
-        hcat = huella_catalogo(cab, p)
+        # (menor c) los trozos del resumen van en TEXTO PLANO (ya está limpio): sin
+        # parse_mode no hay que escapar, y así el escape no puede agrandarlos de 4096
+        piezas = trozos(resumen, LIM_MSG)
+        hcat = huella_catalogo(cab, p)[:12]
         cabe = len(piezas) <= MAX_MENSAJES
         try:
             if cabe:
-                # 1) el resumen entero, en orden, en tantos mensajes como haga falta
                 for i, pz in enumerate(piezas):
-                    api(c, 'sendMessage', {'chat_id': c['chat_id'], 'parse_mode': 'HTML',
-                                           'text': '🖊 <b>Firmar %s</b> — pedido <code>%s</code> (resumen %d/%d)\n<pre>%s</pre>'
-                                           % (html.escape(titulo(cab)), ident, i + 1, len(piezas), html.escape(pz))})
-                # 2) el último, con la cabecera humana, la huella y los botones
+                    api(c, 'sendMessage', {'chat_id': c['chat_id'],
+                                           'text': '🖊 Firmar %s — pedido %s (resumen %d/%d)\n%s'
+                                           % (titulo(cab), ident, i + 1, len(piezas), pz)})
                 texto = ('🖊 <b>Firmar %s</b>  (pedido <code>%s</code>)\n\n<b>%s</b>\n\n'
                          'Huella del catálogo (sin la serie): <code>%s</code>\n'
                          'Compárala con la que diga Claude 1.\n\nResumen: %d líneas en %d mensaje(s) arriba.\n¿Firmo?'
                          % (html.escape(titulo(cab)), ident, html.escape(cabecera_humana(cab, p)),
-                            hcat[:12], resumen.count('\n') + 1, len(piezas)))
+                            hcat, resumen.count('\n') + 1, len(piezas)))
                 teclado = {'inline_keyboard': [[
                     {'text': '✅ Sí, firmar', 'callback_data': 'f:%s:%s' % (ident, huella[:8])},
                     {'text': '✖ No', 'callback_data': 'n:%s' % ident}]]}
                 res = api(c, 'sendMessage', {'chat_id': c['chat_id'], 'text': texto, 'parse_mode': 'HTML',
                                              'reply_markup': json.dumps(teclado)})
             else:
-                # demasiado largo para Telegram: NADA de botón, a la consola
                 res = api(c, 'sendMessage', {'chat_id': c['chat_id'], 'parse_mode': 'HTML',
                                              'text': ('🖊 <b>Firmar %s</b> (pedido <code>%s</code>)\n\n<b>%s</b>\n\n'
                                                       'Huella del catálogo (sin la serie): <code>%s</code>\n\n'
@@ -281,10 +298,9 @@ def avisa_pendientes(c, forzar=False):
                                                       'así que NO pongo botón (no quiero que firmes algo que no has visto del todo). '
                                                       'Apruébalo en la consola de la Pi:\n<code>sudo hispa-firma aprueba %s --si</code>'
                                                       % (html.escape(titulo(cab)), ident, html.escape(cabecera_humana(cab, p)),
-                                                         hcat[:12], resumen.count('\n') + 1, ident))})
+                                                         hcat, resumen.count('\n') + 1, ident))})
                 registra('%s %s resumen demasiado largo (%d líneas): aviso SIN botón, a la consola' % (ident, cab['tipo'], resumen.count('\n') + 1))
-            with open(marca, 'w') as f:
-                f.write(str((res or {}).get('message_id', '')) + '\n')
+            H.escribe(marca, (str((res or {}).get('message_id', '')) + '\n').encode())
             if cabe:
                 registra('%s %s avisado por Telegram (%d mensajes)' % (ident, cab['tipo'], len(piezas) + 1))
         except OSError as x:
@@ -312,13 +328,13 @@ def firma_ya():
 
 
 def rechaza_telegram(ident):
-    """(T-4) «No»: marca RECHAZADO y lanza la ronda (como `hispa-firma rechaza`), para
-    que el pedido se rechace DE VERDAD y no quede esperando que luego alguien lo apruebe."""
-    pend = os.path.join(H.PENDIENTES, ident)
-    if not os.path.isdir(pend):
+    """(T-4/T-8) «No»: deja la orden de rechazo en estado/ (el servicio NO puede
+    escribir en pendientes/) y lanza la ronda, que la recoge y descarta el pedido DE
+    VERDAD. Así el «NO se firma» es verdad sin tener que escribir en pendientes/."""
+    if not os.path.isdir(os.path.join(H.PENDIENTES, ident)):
         return False
     try:
-        open(os.path.join(pend, 'RECHAZADO'), 'w').close()
+        H.escribe(os.path.join(H.ESTADO, 'tg-rechaza-' + ident), b'telegram\n')
     except OSError:
         return False
     firma_ya()
@@ -336,7 +352,8 @@ def codigo_nuevo(ident):
     """(2.º factor) un código corto que el Panel enseña y Carlos reescribe"""
     cod = '%06d' % secrets.randbelow(1000000)
     H.escribe(codigo_path(ident), ('%s %d 0\n' % (cod, H.ahora())).encode())   # cod cuando intentos
-    # para el futuro Panel de Hispa-Servidor (un sitio local donde Carlos lo vea)
+    # (menor d) para el futuro Panel de Hispa-Servidor: va 0600 de root (H.escribe),
+    # así hispafirma NO lo lee; el Panel lo leerá como root cuando exista
     H.escribe(os.path.join(H.ESTADO, 'panel-codigo.txt'),
               ('Código para firmar %s: %s (vale 10 min)\n' % (ident, cod)).encode())
     return cod

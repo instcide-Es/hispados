@@ -204,17 +204,21 @@ Carlos puede aprobar desde Telegram. La consola SIGUE existiendo de respaldo.
 Cómo va (pi/telegram_firma.py, servicio hispa-firma-telegram.service):
   - cuando la ronda deja un pedido esperando permiso (pentium/versiones/h64),
     el servicio manda a Carlos: una CABECERA en lenguaje humano («BASE 0.8.30 →
-    0.8.31, EQUIPO 0.9.19 → 0.9.20… (N cambian, M nuevos, K quitados)»), una
-    HUELLA corta del catálogo nuevo (sin la serie) para comparar por otro canal,
-    y el resumen ENTERO YA LIMPIO (limpio(), F-1), con dos botones «✅ Sí, firmar»
-    y «✖ No»;
+    0.8.31, EQUIPO 0.9.19 → 0.9.20… (N cambian, M nuevos, K quitados)»), que
+    DESTACA aparte «⚠ misma versión, otro contenido» (misma versión pero otra
+    suma/tamaño: la huella de un ataque o un error); una HUELLA corta del catálogo
+    nuevo (sin la serie) para comparar por otro canal; y el resumen ENTERO YA
+    LIMPIO (limpio(), F-1), con dos botones «✅ Sí, firmar» y «✖ No»;
   - (T-1) el resumen NUNCA se corta en silencio: si no cabe en un mensaje, va en
     varios (el botón, solo en el último, que dice cuántas líneas y mensajes); y si
     ni así cabe (más de 6 mensajes), NO se ofrece botón: «apruébalo en la consola»;
   - el botón «Sí» lleva en callback_data «f:ID:huella8» (el ID del pedido y los
     8 primeros de su huella): aprueba ESE pedido y ESE contenido, no un «sí» en
-    blanco; «No» lleva «n:ID» y RECHAZA de verdad (marca RECHAZADO y dispara la
-    ronda, que lo descarta): el «NO se firma» es verdad;
+    blanco; «No» lleva «n:ID» y RECHAZA de verdad (deja la orden en estado/, que
+    la ronda recoge y descarta el pedido): el «NO se firma» es verdad;
+  - el servicio NO escribe en pendientes/ (que no puede): la marca de «ya avisado»
+    y la orden de «No» van a estado/ (tg-avisado-ID, tg-rechaza-ID), que la ronda
+    limpia; así el aviso no se repite cada 50 s ni el «No» se queda sin efecto;
   - la Pi lee las pulsaciones ella misma por getUpdates (long polling, hacia
     fuera; NO abre ningún puerto). Al pulsar «Sí», deja la aprobación en
     aprobados/ (igual que la consola) y la ronda firma; el botón se quita.

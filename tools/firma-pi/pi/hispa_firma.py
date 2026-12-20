@@ -985,10 +985,13 @@ def ronda():
                      if n in ARCHIVOS[cab['tipo']]}
                 ap = os.path.join(APROBADOS, ident)
                 motivo = None
+                tg_rechaza = os.path.join(ESTADO, 'tg-rechaza-' + ident)
                 if os.path.exists(os.path.join(USADOS, ident)):
                     motivo = 'este permiso ya se gastó una vez (no se firma dos veces lo mismo)'
                 elif os.path.exists(os.path.join(pend, 'RECHAZADO')):
                     motivo = 'rechazado en la Pi'
+                elif os.path.exists(tg_rechaza):      # (T-8) «No» por Telegram deja la orden en estado/
+                    motivo = 'rechazado por Telegram'
                 elif id_viejo(ident):
                     motivo = 'el pedido tiene fecha de más de %d horas' % ID_MAX_HORAS
                 elif ahora() - os.path.getmtime(os.path.join(pend, 'PEDIDO.TXT')) > ESPERA_MAX:
@@ -1072,6 +1075,13 @@ def ronda():
         if n not in pedidos and id_viejo(n):
             try:
                 os.unlink(os.path.join(APROBADOS, n))
+            except OSError:
+                pass
+    # (T-8) marcas de Telegram (tg-rechaza-ID, tg-avisado-ID) de pedidos que ya no están
+    for n in os.listdir(ESTADO):
+        if n.startswith(('tg-rechaza-', 'tg-avisado-')) and n.split('-', 2)[-1] not in pedidos:
+            try:
+                os.unlink(os.path.join(ESTADO, n))
             except OSError:
                 pass
     # el estado (y la vigía) ven errores y avisos; el código de salida SOLO depende

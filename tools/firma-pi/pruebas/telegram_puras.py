@@ -43,7 +43,7 @@ def main():
     sys.path.insert(0, os.path.join(AQUI, '..', 'pi'))
     import telegram_firma as T
     H = T.H
-    for d in ('estado', 'estado/pendientes', 'aprobados', 'estado/usados'):
+    for d in ('estado', 'estado/pendientes', 'estado/hechos', 'estado/firmados', 'aprobados', 'estado/usados', 'llaves'):
         os.makedirs(os.path.join(base, d), exist_ok=True)
 
     # --- grabador de la API (nada de red) ---
@@ -93,7 +93,8 @@ def main():
     hcat = T.huella_catalogo(r[0], r[1])[:12]
     comp('T-2 el mensaje de botones enseña la HUELLA del catálogo', hcat in con_botones[0][1]['text'])
     comp('T-2 cabecera humana (BASE 0.8.30 → 0.8.31)', 'BASE 0.8.30' in con_botones[0][1]['text'])
-    comp('se marca .telegram (no vuelve a avisar)', os.path.exists(os.path.join(H.PENDIENTES, ident, '.telegram')))
+    comp('T-8 la marca de avisado va en estado/ (no en pendientes/)',
+         os.path.exists(os.path.join(H.ESTADO, 'tg-avisado-' + ident)) and not os.path.exists(os.path.join(H.PENDIENTES, ident, '.telegram')))
     enviados.clear(); T.avisa_pendientes(c)
     comp('no re-avisa lo ya avisado', not [e for e in enviados if e[0] == 'sendMessage'])
 
@@ -121,12 +122,12 @@ def main():
     comp('pulsación buena -> firmado y deja aprobados/ID',
          est == 'firmado' and os.path.exists(os.path.join(H.APROBADOS, ident)))
 
-    # ---- T-4: «No» rechaza DE VERDAD (RECHAZADO + dispara la ronda) ----
+    # ---- T-4/T-8: «No» rechaza DE VERDAD (orden en estado/ + dispara la ronda) ----
     idn = nuevo_id(); crea_pendiente(idn)
     disparos = []; T.firma_ya = lambda: disparos.append(1)
     est = T.maneja_callback(c, cb('n:%s' % idn, cid='qn'))
-    comp('T-4 «No» escribe RECHAZADO y lanza la ronda',
-         est == 'no' and os.path.exists(os.path.join(H.PENDIENTES, idn, 'RECHAZADO')) and disparos)
+    comp('T-4 «No» deja la orden de rechazo en estado/ y lanza la ronda',
+         est == 'no' and os.path.exists(os.path.join(H.ESTADO, 'tg-rechaza-' + idn)) and disparos)
     T.firma_ya = lambda: None
 
     # ---- de OTRO chat: ignorado y apuntado ----
@@ -183,10 +184,32 @@ def main():
     msg(cod7)
     comp('T-6 tras invalidar, ni el código bueno firma', not os.path.exists(os.path.join(H.APROBADOS, ident7)))
 
+    # ---- T-7: MISMA versión, OTRO contenido -> se destaca (no «sin cambios») ----
+    id8 = nuevo_id()
+    d8 = os.path.join(H.PENDIENTES, id8); os.makedirs(d8)
+    open(os.path.join(d8, 'PEDIDO.TXT'), 'wb').write(b'HISPA-FIRMA-PEDIDO 1\ntipo=pentium\nhecho=1\n')
+    open(os.path.join(d8, 'ANTES.TXT'), 'wb').write(b'HPQ-CATALOGO 1\r\nserie=1\r\npaquete=base 0.8.31 BASE.HPQ 100 ' + b'a' * 64 + b' El sistema base\r\n')
+    open(os.path.join(d8, 'ANTES.FIR'), 'wb').write(b'ed25519 ' + b'0' * 128 + b'\r\n')
+    # misma versión 0.8.31, pero OTRA suma (b*64) y OTRO tamaño (200)
+    open(os.path.join(d8, 'CATALOGO.TXT'), 'wb').write(b'HPQ-CATALOGO 1\r\npaquete=base 0.8.31 BASE.HPQ 200 ' + b'b' * 64 + b' El sistema base\r\n')
+    open(os.path.join(d8, 'RESUMEN.TXT'), 'wb').write(b'cambia la suma\r\n')
+    r8 = T.lee_pendiente(id8)
+    cabh = T.cabecera_humana(r8[0], r8[1])
+    comp('T-7 misma versión/otro contenido: se DESTACA (no «sin cambios»)',
+         'MISMA VERSIÓN, OTRO CONTENIDO' in cabh and 'MISMA VERSIÓN/OTRO CONTENIDO' in cabh and 'sin cambios' not in cabh)
+
+    # ---- T-8: el código NO escribe en pendientes/ (solo lee); escribe en estado/ ----
+    id9 = nuevo_id(); crea_pendiente(id9)
+    antes_ls = set(os.listdir(os.path.join(H.PENDIENTES, id9)))
+    enviados.clear(); T.avisa_pendientes(c)                 # avisa
+    T.maneja_callback(c, cb('n:%s' % id9, cid='q8'))        # «No»
+    despues_ls = set(os.listdir(os.path.join(H.PENDIENTES, id9)))
+    comp('T-8 avisar y «No» NO tocan pendientes/ID (ni .telegram ni RECHAZADO)', antes_ls == despues_ls)
+
     # ---- T-2b: Carlos pide la ventana con /pendientes ----
     idp = nuevo_id(); crea_pendiente(idp)
-    # ya avisado (marca puesta) pero /pendientes lo reenvía igual
-    open(os.path.join(H.PENDIENTES, idp, '.telegram'), 'w').close()
+    # ya avisado (marca puesta en estado/) pero /pendientes lo reenvía igual
+    open(os.path.join(H.ESTADO, 'tg-avisado-' + idp), 'w').close()
     enviados.clear()
     T.maneja_mensaje(c, {'from': {'id': 424242}, 'chat': {'id': 424242}, 'text': '/pendientes'})
     comp('T-2b /pendientes reenvía la ventana con botón',
@@ -195,6 +218,30 @@ def main():
     enviados.clear()
     T.maneja_mensaje(c, {'from': {'id': 999}, 'chat': {'id': 999}, 'text': '/pendientes'})
     comp('T-2b /pendientes de otro chat no manda nada', not enviados)
+
+    # ---- T-8 (integración): la RONDA rechaza de verdad al ver la orden tg-rechaza ----
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+    from cryptography.hazmat.primitives import serialization as s
+    open(os.path.join(H.BASE, 'llaves', 'familia-ed25519.key'), 'w').write(
+        ed25519.Ed25519PrivateKey.generate().private_bytes(s.Encoding.Raw, s.PrivateFormat.Raw, s.NoEncryption()).hex())
+    idr = nuevo_id(); crea_pendiente(idr)
+    open(os.path.join(H.ESTADO, 'tg-rechaza-' + idr), 'w').close()
+    vistas = []
+    H.responde = lambda vps, ident, info, arch: vistas.append((ident, info.get('estado'), info.get('motivo', '')))
+    H.huella_pq = lambda: '0000'        # no hace falta FIRMAPQ para rechazar
+    H.reloj_ok = lambda: 'si'
+    H.lee_conf = lambda: {'servidor': 'x', 'puerto': '22', 'usuario': 'u', 'llave_ssh': '',
+                          'known_hosts': '', 'publica_ed': '', 'huella_pq': ''}
+
+    class Vps:
+        def __init__(self, c): pass
+        def lista(self, d): return {idr: ('d', 0)} if d == 'pedidos' else {}
+        def sftp(self, o, cwd=None): return []
+    H.VPS = Vps
+    H.ronda()
+    comp('T-8 la ronda RECHAZA por la orden de Telegram y descarta el pedido',
+         any(i == idr and e == 'rechazado' and 'Telegram' in m for i, e, m in vistas)
+         and not os.path.isdir(os.path.join(H.PENDIENTES, idr)))
 
     print('\n==== %d BIEN, %d MAL' % (len(OK), len(MAL)))
     shutil.rmtree(base, ignore_errors=True)
