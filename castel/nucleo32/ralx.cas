@@ -244,6 +244,13 @@ módulo Ralx
     variable rx_lee, rx_pone, rrd_lee: nat32     ; índices de recepción
     variable tx_prod: nat32                      ; índice de envío
     variable phst, malas, sin_envío: nat32
+    ; (diagnóstico para la prueba en un equipo de verdad) lo que se apunta una
+    ; vez cada vez que sube el enlace: el primer envío y la primera RRD
+    variable envío_visto: nat32                  ; 0: aún no; 1: enviado, falta apuntar CIDX/PIDX; 2: apuntado
+    variable rrd_vista: bool                     ; ya se apuntó la primera RRD
+    variable malas_dichas: nat32                 ; las «malas» que ya se han dicho en el registro
+    variable vueltas_diag: nat32
+    variable renglones_malas: nat32              ; cuántas veces se ha dicho la cuenta (tope: que no se coma el registro)
     público variable familia: arreglo [40] de byte
 
     ; ---- los registros, por la memoria ----
@@ -675,7 +682,10 @@ módulo Ralx
         bmsr := phy_lee(P_BMSR)                  ; dos veces (es un estado con retención)
         si bmsr = 0xFFFF entonces devolver fin
         si bmsr yb BMSR_LSTATUS = 0 entonces
-            si up entonces apunta("atheros: sin enlace (¿el cable?)") fin
+            si up entonces
+                apunta("atheros: sin enlace (¿el cable?)")
+                apunta4("atheros: diag: al caer el enlace, malas %u, CIDX %04X, PIDX %04X", malas, r16(R_TPD0_CIDX), r16(R_TPD0_PIDX), 0)
+            fin
             lnk := falso
             up := falso
             velo := 0
@@ -694,7 +704,10 @@ módulo Ralx
         si no up entonces
             arranca_mac()
             up := cierto
+            envío_visto := 0                     ; (diag) otra vez el primer envío y la primera RRD
+            rrd_vista := falso
             apunta4("atheros: enlace a %u Mbit/s; el MAC envía y recibe", alx_velocidad(), 0, 0, 0)
+            apunta4("atheros: diag: PSSR %04X al subir el enlace (dúplex completo: %u), MAC_CTRL %08X, malas %u", pssr, nat32(dúplex_full), r32(R_MAC_CTRL), malas)
         fin
     fin
 
@@ -712,6 +725,11 @@ módulo Ralx
         velo := 0
         malas := 0
         sin_envío := 0
+        envío_visto := 0
+        rrd_vista := falso
+        malas_dichas := 0
+        vueltas_diag := 0
+        renglones_malas := 0
         phst := 0xFFFFFFFF
         ; los registros, por la memoria (BAR0)
         bar := pci_leer(a, 0x10)
@@ -822,6 +840,13 @@ módulo Ralx
         t[3] := 0
         tx_prod := (tx_prod + 1) mod NTX
         w16(R_TPD0_PIDX, tx_prod)
+        ; (diag) el primer envío: se apunta ahora y, pasado un momento, otra vez
+        ; (alx_atender): si el CIDX no alcanza al PIDX, la tarjeta no lo saca
+        si envío_visto = 0 entonces
+            envío_visto := 1
+            vueltas_diag := 0
+            apunta4("atheros: diag: primer envío (%u octetos): CIDX %04X, PIDX %04X", n, r16(R_TPD0_CIDX), r16(R_TPD0_PIDX), 0)
+        fin
         devolver cierto
     fin
 
@@ -836,6 +861,10 @@ módulo Ralx
         w0 := rrd[0]
         si_rfd := (w0 >> 20) yb 0xFFF            ; en qué RFD empieza
         nor := (w0 >> 16) yb 0xF                 ; cuántos RFD ocupa (debe ser 1)
+        si no rrd_vista entonces                 ; (diag) la primera RRD, tal cual
+            rrd_vista := cierto
+            apunta4("atheros: diag: primera RRD: w0 %08X, w3 %08X (RFD %u, ocupa %u)", w0, w3, si_rfd, nor)
+        fin
         n := 0xFFFFFFFF
         ; el búfer que dice la tarjeta (se resincroniza por si acaso)
         rx_lee := si_rfd yb (NRX - 1)
@@ -851,6 +880,11 @@ módulo Ralx
         sino
             malas := malas + 1
         fin
+        ; (diag) las «malas»: las 4 primeras, con sus palabras; luego, la cuenta (alx_atender)
+        si n = 0xFFFFFFFF y malas <= 4 entonces
+            apunta4("atheros: diag: (!) trama mala n.º %u: w0 %08X, w3 %08X", malas, w0, w3, 0)
+            malas_dichas := malas
+        fin
         ; soltar esta RRD y avanzar
         rrd[3] := 0
         rx_lee := (rx_lee + nor) mod NRX
@@ -863,6 +897,27 @@ módulo Ralx
     público función alx_atender()
         si base = 0 o no corre entonces devolver fin
         mira_enlace()
+        diagnóstico()
+    fin
+
+    ; (diag) lo que se apunta para la prueba en un equipo de verdad, sin llenar
+    ; el registro: los índices un momento después del primer envío y la cuenta
+    ; de «malas» cuando ha crecido (como mucho una vez cada muchas vueltas, y 16
+    ; veces: el registro es corto y lo del arranque no se debe perder)
+    función diagnóstico()
+        vueltas_diag := vueltas_diag + 1
+        si envío_visto = 1 y vueltas_diag >= 8 entonces
+            envío_visto := 2
+            apunta4("atheros: diag: tras el primer envío: CIDX %04X, PIDX %04X, ISR %08X", r16(R_TPD0_CIDX), r16(R_TPD0_PIDX), r32(R_ISR), 0)
+        fin
+        si vueltas_diag >= 1024 entonces
+            vueltas_diag := 8                    ; (no vuelve a 0: no retrasa lo del primer envío)
+            si malas <> malas_dichas y renglones_malas < 16 entonces
+                malas_dichas := malas
+                renglones_malas := renglones_malas + 1
+                apunta4("atheros: diag: malas %u (CIDX %04X, PIDX %04X)", malas, r16(R_TPD0_CIDX), r16(R_TPD0_PIDX), 0)
+            fin
+        fin
     fin
 
     público función alx_enlace(): bool
@@ -882,6 +937,7 @@ módulo Ralx
         w32(R_IMR, 0)
         w32(R_ISR, ISR_DIS)
         para_mac()
+        apunta4("atheros: diag: al parar, malas %u", malas, 0, 0, 0)
         corre := falso
         up := falso
         lnk := falso

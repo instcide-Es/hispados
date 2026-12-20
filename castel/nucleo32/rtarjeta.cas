@@ -470,8 +470,14 @@ módulo Rtarjeta
         apunta4("MAC %02X:%02X:%02X:%02X", mac[0], mac[1], mac[2], mac[3])
         apunta4("MAC ...:%02X:%02X", mac[4], mac[5], 0, 0)
         ; la interrupción: si el núcleo la puede dar, se usa; si no, se mira cada tic
+        ; (ALX) la Atheros/Killer va por sondeo (IMR a cero: nunca interrumpe):
+        ; no se pide una IRQ que no se va a usar; el servicio la mira en cada vuelta
         usa_irq := falso
-        si irq_tarjeta >= 3 y irq_tarjeta <= 11 entonces usa_irq := pon_irq(irq_tarjeta) fin
+        si tarjeta = T_ALX entonces
+            apunta4("atheros: por sondeo, sin interrupción (la IRQ %u del PCI no se pide)", irq_tarjeta, 0, 0, 0)
+        sino si irq_tarjeta >= 3 y irq_tarjeta <= 11 entonces
+            usa_irq := pon_irq(irq_tarjeta)
+        fin
         si no usa_irq entonces irq_tarjeta := 0 fin
         devolver cierto
     fin
