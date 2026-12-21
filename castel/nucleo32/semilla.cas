@@ -2227,7 +2227,12 @@ módulo Semilla
         ; (ARRANQUE-SEGURO) cómo acabó el arranque anterior (ARRANQUE.EST): lo
         ; que no llegó al escritorio dos veces seguidas, desactivado
         si palabra_del_cargador("instalar") = nulo entonces Arrseguro.al_arrancar() fin
-        si Sdacpi.tableta = Sdacpi.T_APRENDER entonces
+        si Sdacpi.tableta = Sdacpi.T_APRENDER o (Sdacpi.tableta = Sdacpi.T_PORTÁTIL y palabra_del_cargador("instalar") <> nulo) entonces
+            ; (CHROMEBOOK) para INSTALAR en un portátil, como en una tableta:
+            ; ACPI.BIN aprende el eMMC y se para (el camino ya probado: así
+            ; se instaló la 0.8.30 en el Chromebook). Lo instalado hereda
+            ; «sinacpi», que el núcleo quita al arrancar en un portátil
+            ; (Sdacpi.decide)
             aprende_con_acpi()                  ; (BAY-TRAIL) y luego, sin ACPI
         sino si Sdacpi.tableta = Sdacpi.T_PORTÁTIL y palabra_del_cargador("instalar") = nulo entonces
             portátil_con_acpi()                 ; (CHROMEBOOK) con ACPI todo el rato

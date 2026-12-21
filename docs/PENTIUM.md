@@ -17485,6 +17485,18 @@ adaptador, el botón), y lo de I2C (`\I2C.TXT`) se toma con ACPI vivo. El Acer
 One 10 y las demás tabletas, como antes. A mano: `equipo=portatil`,
 `equipo=tableta`.
 
+**El portátil ya instalado como «tableta».** El Chromebook se instaló en su
+eMMC con la 0.8.30, que lo tomaba por una tableta: su línea en lo instalado es
+`escritorio escritura sinacpi sdhci=…` (lo que INSTALAR hereda de «aprender y
+seguir sin ACPI») y con ella ACPI.BIN no arrancaría nunca. `Sdacpi.decide`,
+en un portátil, **quita ese `sinacpi` heredado** (el del escritorio con
+`sdhci=`; no el de «a prueba de fallos», `minimo`, ni con `sinacpifijo` o
+`equipo=tableta`) y sigue con ACPI: basta actualizar el núcleo, sin
+reinstalar ni tocar el menú. Y para INSTALAR en un portátil se sigue el
+camino de las tabletas (ACPI.BIN aprende el eMMC y se para; lo instalado
+hereda `sinacpi`, que se quita al arrancar). En QEMU: `tabletasim
+equipo=portatil sinacpi sdhci=…`.
+
 **El modo ACPI de coreboot** (`acpi/pentium/servicio.c`,
 `pasa_a_modo_acpi`): coreboot arranca con SCI_EN a cero, y así su SMI **apaga
 al instante** con el botón de encendido. ACPI.BIN, si la FADT es de «CORE…»

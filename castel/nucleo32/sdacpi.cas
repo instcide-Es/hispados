@@ -398,6 +398,19 @@ módulo Sdacpi
     público función decide(): nat32
         variable u: nat32
         tableta := T_NADA
+        ; (CHROMEBOOK, 21/12/2026) Un portátil INSTALADO cuando aún se le
+        ; tomaba por una tableta (el Dell Chromebook 11 con la 0.8.30): su
+        ; línea lleva «sinacpi» y «sdhci=...», lo que INSTALAR hereda de «aprender
+        ; y seguir sin ACPI», y así ACPI.BIN no arrancaría nunca (ni batería,
+        ; ni botón de encendido que pregunta). En un portátil ese «sinacpi»
+        ; heredado no vale: se quita y se sigue con ACPI. Solo el del
+        ; escritorio de lo instalado (con «sdhci=»); el de «a prueba de
+        ; fallos» («minimo») y el puesto a mano en otra entrada se respetan, y
+        ; con «sinacpifijo» o «equipo=tableta» no se toca
+        si palabra_del_cargador("sinacpi") <> nulo y palabra_del_cargador("sdhci=") <> nulo y palabra_del_cargador("escritorio") <> nulo y palabra_del_cargador("minimo") = nulo y palabra_del_cargador("instalar") = nulo y palabra_del_cargador("sinacpifijo") = nulo y palabra_del_cargador("sindisco") = nulo y es_tableta_lpss() y es_portátil() entonces
+            quita_de_la_línea("sinacpi")
+            apunta0("acpi: este portátil se instaló como si fuera una tableta («sinacpi» en su línea): en un portátil no vale; se quita y se sigue CON el servicio de ACPI (la batería, el botón de encendido). Con «sinacpifijo», sin ACPI de verdad\n")
+        fin
         si palabra_del_cargador("sinacpi") <> nulo o palabra_del_cargador("conacpi") <> nulo entonces devolver T_NADA fin
         si palabra_del_cargador("sindisco") <> nulo entonces devolver T_NADA fin
         si no es_tableta_lpss() entonces devolver T_NADA fin

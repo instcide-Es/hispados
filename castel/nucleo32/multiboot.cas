@@ -306,6 +306,26 @@ módulo Multiboot
         línea_copia[l] := 0
     fin
 
+    ; (CHROMEBOOK) quita esa palabra de la línea del cargador (la deja en
+    ; blancos), todas las veces que esté. Cierto si estaba
+    público función quita_de_la_línea(palabra: puntero a byte): bool
+        variable p: puntero a byte
+        variable i: nat32
+        variable estaba: bool
+        estaba := falso
+        p := palabra_del_cargador(palabra)
+        mientras p <> nulo hacer
+            estaba := cierto
+            i := 0
+            mientras palabra[i] <> 0 hacer
+                p[i] := ' '
+                i := i + 1
+            fin
+            p := palabra_del_cargador(palabra)
+        fin
+        devolver estaba
+    fin
+
     ; (0.8.22) ¿lleva la línea del cargador esa PALABRA? Dónde empieza (como
     ; buscar), o nulo. Cuenta solo si empieza al principio de la línea o tras
     ; un espacio, y si acaba al final, en un espacio o en «=» («tactilsim»
