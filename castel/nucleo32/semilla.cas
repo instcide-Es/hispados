@@ -310,6 +310,56 @@ módulo Semilla
         fin
     fin
 
+    ; (MEMORIA ALTA, 21/12/2026: el Dell Chromebook 11, con 4 GB) en el
+    ; registro del arranque (ARRANQUE.TXT), el mapa de memoria que da el
+    ; firmware (por GRUB) y lo que de él usa el núcleo: para ver en un equipo
+    ; de verdad con 2 GB o más si la memoria alta se usa entera. Las regiones
+    ; de encima de los 4 GB se dicen (con su parte alta) y no se usan
+    función apunta_mapa()
+        variable i, n, libre_bajo, libre_alto, fuera: nat32
+        variable r: puntero a Región
+        variable d: arreglo [5] de nat32
+        n := regiones()
+        d[0] := (límite_ram + 0xFFFFF) div 0x100000
+        d[1] := límite div 0x100000
+        d[2] := marcos_totales_altos() * 4
+        d[3] := marcos_libres_todos() * 4
+        apunta("memoria: se usan %u MB (hasta %u MB, la identidad del núcleo; por encima, %u K de memoria alta para los programas); libres ahora, %u K\n", d)
+        si n = 0 entonces
+            apunta1("memoria: el cargador no da el mapa de memoria; dice %u K por encima del primer mega\n", memoria_alta())
+            devolver
+        fin
+        libre_bajo := 0
+        libre_alto := 0
+        fuera := 0
+        para i desde 0 hasta n - 1 hacer
+            r := región(i)
+            si r.clase = 1 entonces
+                si r.base_alta <> 0 entonces
+                    libre_alto := libre_alto + (r.largo_alto << 12) + (r.largo >> 20)
+                sino
+                    libre_bajo := libre_bajo + r.largo div 1024
+                    si r.base >= límite_ram entonces fuera := fuera + r.largo div 1024 fin
+                fin
+            fin
+            ; (las libres, todas; las demás solo si son de 1 MB o más: el
+            ; mapa de UEFI trae decenas de trozos pequeños)
+            si i < 96 y (r.clase = 1 o r.largo >= 0x100000 o r.largo_alto <> 0 o r.base_alta <> 0) entonces
+                d[0] := r.base_alta
+                d[1] := r.base
+                d[2] := r.largo_alto
+                d[3] := r.largo
+                d[4] := r.clase
+                apunta("memoria: mapa: base %08X:%08X, largo %08X:%08X, clase %u (1: libre)\n", d)
+            fin
+        fin
+        d[0] := n
+        d[1] := libre_bajo div 1024
+        d[2] := libre_alto
+        d[3] := fuera div 1024
+        apunta("memoria: mapa del firmware: %u regiones; libre por debajo de los 4 GB, %u MB; por encima de los 4 GB, %u MB (un núcleo de 32 bits sin PAE no los alcanza); libre por debajo de los 4 GB que NO se usa, %u MB\n", d)
+    fin
+
     función orden_páginas()
         variable tablas, n, cr0, mt, md: nat32
         variable t2: nat32
@@ -2193,6 +2243,7 @@ módulo Semilla
         pinta_ahora()
         imprimir3("memoria: %u MB, %u marcos libres; paginación activa; %u programas de usuario.\n",
                   (límite_ram + 0xFFFFF) div 0x100000, marcos_libres_todos(), módulos())
+        apunta_mapa()                           ; (MEMORIA ALTA) y en ARRANQUE.TXT, con el mapa del firmware
         ; (MEMORIA ALTA) la de encima de la identidad, si la hay
         si marcos_totales_altos() > 0 entonces
             imprimir3("memoria alta: de 0x%08X a 0x%08X, %u marcos libres (para los programas)\n", límite, límite_ram - 1, marcos_libres_altos())

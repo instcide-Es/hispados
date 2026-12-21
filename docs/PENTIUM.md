@@ -17544,6 +17544,13 @@ está comprobado con informes hechos a mano según esa misma descripción
 embebido de los Chromebook no se usa código: el teclado es «un 8042» por los
 puertos 60h y 64h, y la batería sale de las tablas de ACPI.
 
+**La memoria (4 GB).** El equipo lleva, al parecer, 4 GB, y la memoria alta
+de la 0.8.31 (hasta unos 3,5 GB sin PAE) no se ha visto aún en un equipo de
+verdad con 2 GB o más. `ARRANQUE.TXT` apunta ahora, en todos los equipos,
+el mapa de memoria del firmware y lo que se usa de él (`apunta_mapa` en
+`semilla.cas`: «memoria: se usan…», «memoria: mapa: base…» y «memoria: mapa
+del firmware: … libre por debajo de los 4 GB que NO se usa»).
+
 **El Wi-Fi gasta batería (pendiente).** El controlador de Intel deja la
 tarjeta «siempre despierta» al conectarse (`sin_ahorro()` en `radio_iwl.c`:
 el filtro de balizas a cero y la gestión de energía en activo continuo): es lo
