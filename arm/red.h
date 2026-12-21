@@ -113,6 +113,10 @@ int  remoto_abierta(void);
 int  remoto_conectado(void);			/* alguien dentro (con la clave) */
 void remoto_sal(void);				/* la orden «salir» */
 void remoto_vacia(void);
+/* 0.0.6: los mensajes */
+void remoto_aviso(const char *s);		/* un aviso en la remota, si hay alguien dentro */
+const char *remoto_ip(char *b, int n);		/* la dirección de quien está dentro */
+void remoto_tapa_clave(char *s, int n);	/* cambia la clave, si sale, por «clave» */
 void remoto_apunta_orden(const char *linea);	/* lo que se ejecuta desde la red, a la serie */			/* que salga lo pendiente (antes de reiniciar) */
 
 /* ---- cmdline.c: lo que el firmware pasa de cmdline.txt ---- */

@@ -32,6 +32,8 @@ u64 consola_ultima_tecla;
 
 void con_letra(char c)
 {
+	if (C == &con_serie && diario_captura)
+		diario_letra(c);
 	if (C->sal)
 		C->sal(c);
 }
@@ -243,8 +245,23 @@ static void intro(void)
 	}
 	C->hb = C->nh;
 	C->n = C->pos = 0;
-	if (!vacia)
+	if (!vacia) {
+		/* la de la pantalla: lo escrito y lo contestado, al diario */
+		int pantalla = C == &con_serie;
+		if (pantalla) {
+			char d[CONSOLA_MAXL * 4 + 16];
+			formato(d, sizeof d, "%s%s", CONSOLA_INDICADOR, b);
+			diario_apunta(d);
+			memset(d, 0, sizeof d);
+			diario_captura = 1;
+		}
 		ordenes_ejecuta(b);
+		if (pantalla) {
+			diario_captura = 0;
+			diario_fin();
+		}
+	}
+	memset(b, 0, sizeof b);
 	indicador();
 }
 
@@ -386,15 +403,26 @@ int consola_ociosa(u64 segundos)
 }
 
 /* un aviso en la consola k sin romper la línea que se está escribiendo */
-void consola_aviso_en(Consola *k, const char *s)
+void consola_aviso_crudo(Consola *k, const char *s)
 {
 	Consola *antes = con_actual;
+	int cap = diario_captura;
+	diario_captura = 0;	/* el aviso no es parte de lo que contesta una orden */
 	con_actual = k;
 	con_texto("\r\x1b[K");
 	con_texto(s);
 	con_texto("\n");
 	reescribe();
 	con_actual = antes;
+	diario_captura = cap;
+}
+
+/* lo mismo y, si es la de la pantalla, también al diario */
+void consola_aviso_en(Consola *k, const char *s)
+{
+	consola_aviso_crudo(k, s);
+	if (k == &con_serie)
+		diario_apunta(s);
 }
 
 void consola_aviso(const char *s)

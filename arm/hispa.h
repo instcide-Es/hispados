@@ -12,7 +12,7 @@ typedef unsigned long long u64;
 typedef long long          i64;
 typedef unsigned long      usize;
 
-#define HISPA_ARM_VERSION "0.0.5"
+#define HISPA_ARM_VERSION "0.0.6"
 #define HISPA_ARM_ETAPA   "la red (etapa 4 adelantada)"
 
 /* Lo que va a la placa: todo lo que depende de la Raspberry Pi 3 está aquí y
@@ -172,10 +172,23 @@ void consola_octeto(Consola *k, int b);
 int  consola_ociosa(u64 segundos);	/* la de la serie: vacía y sin teclear hace rato */
 void consola_aviso(const char *s);	/* un aviso en la de la serie sin romper la línea */
 void consola_aviso_en(Consola *k, const char *s);
+/* lo mismo sin apuntarlo en el diario (el «Vive» de cada minuto, los recuadros) */
+void consola_aviso_crudo(Consola *k, const char *s);
 void ordenes_ejecuta(char *linea);
 int  ordenes_completa(const char *prefijo, const char **unica);
 extern u64 consola_ultima_tecla;	/* segundo de la última tecla (la serie) */
 void pinta_parado(void);		/* principal.c: el aviso de «apaga» */
+
+/* charla.c (0.0.6): los mensajes entre la pantalla y la consola remota, y el
+ * diario de la consola de la pantalla (lo escrito y lo contestado) */
+extern int diario_captura;		/* 1: lo que sale por la de la pantalla, al diario */
+void diario_apunta(const char *s);	/* una o más líneas (\n); se tapa la clave */
+void diario_letra(char c);		/* lo que contesta una orden, letra a letra */
+void diario_fin(void);			/* acabó la orden: lo que quede de línea */
+void charla_mensaje(const char *texto);	/* «mensaje»: con_actual dice de qué lado */
+void charla_mensajes(void);
+void charla_diario(int narg, char **arg);
+int  charla_sin_leer(void);		/* de la pantalla, sin ver por la remota */
 
 /* tiempo.c */
 extern volatile u64 tics;              /* interrupciones del temporizador */

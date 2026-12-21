@@ -12,6 +12,12 @@
 #   hispa_remoto.py 192.168.1.30                    interactivo
 #   hispa_remoto.py 192.168.1.30 --orden placa --orden red
 #   hispa_remoto.py 192.168.1.30:2323 --clave-fichero /ruta/clave --orden "eco ñ"
+#   hispa_remoto.py 192.168.1.30 --mensajes          lee los mensajes y sale
+#   hispa_remoto.py 192.168.1.30 --mensaje "hola, ¿me ves?"   uno a la pantalla
+#   hispa_remoto.py 192.168.1.30 --orden "diario 50"  lo que se hizo en la Pi
+#
+# En modo interactivo, los mensajes que se escriben en la pantalla de la Pi
+# («mensaje …») salen al momento en un recuadro, con un pitido.
 #
 # En lote, escribe lo que contesta cada orden (sin el eco ni el indicador) y
 # sale con 0 si todo fue bien, 2 si la clave no vale, 3 si no se puede
@@ -26,6 +32,8 @@ import threading
 import time
 
 INDICADOR = b"Hispa-ARM> "
+AVISO_MENSAJE = "MENSAJE DE LA PANTALLA".encode()
+MAX_LINEA = 66          # letras que caben en la línea de la consola de la Pi
 ANSI = re.compile(rb"\x1b\[[0-9;]*[A-Za-z]")
 
 
@@ -82,7 +90,8 @@ class Remoto:
             sys.stderr.write("La Pi no deja entrar: %s\n" % (m or b"").decode() + resto.decode("utf-8", "replace"))
             return False
         self.manda(clave + "\r\n")
-        _, m = self.hasta(INDICADOR, b"incorrecta")
+        hecho, m = self.hasta(INDICADOR, b"incorrecta")
+        self.bienvenida = ANSI.sub(b"", hecho).replace(b"\r", b"").decode("utf-8", "replace")
         if m != INDICADOR:
             sys.stderr.write("Clave incorrecta (o se acabó el tiempo).\n")
             return False
@@ -102,6 +111,7 @@ class Remoto:
 
 def interactivo(r):
     def lector():
+        cola = b""
         while True:
             try:
                 d = r.s.recv(4096)
@@ -109,10 +119,18 @@ def interactivo(r):
                 break
             if not d:
                 break
+            # un mensaje de la pantalla: además del recuadro, un pitido
+            if AVISO_MENSAJE in cola + d:
+                sys.stdout.write("\a")
+            cola = (cola + d)[-len(AVISO_MENSAJE):]
             sys.stdout.write(d.decode("utf-8", "replace"))
             sys.stdout.flush()
         os._exit(0)
-    sys.stdout.write("Conectado. «salir» o Ctrl+D para acabar.\n" + INDICADOR.decode())
+    for linea in getattr(r, "bienvenida", "").split("\n"):
+        if "sin leer" in linea:
+            sys.stdout.write(linea.strip() + "\a\n")
+    sys.stdout.write("Conectado. «salir» o Ctrl+D para acabar; «mensaje <texto>» para\n"
+                     "escribir en la pantalla de la Pi.\n" + INDICADOR.decode())
     sys.stdout.flush()
     threading.Thread(target=lector, daemon=True).start()
     for linea in sys.stdin:
@@ -128,8 +146,18 @@ def main():
     p.add_argument("--clave-fichero", default="~/.hispa_clave",
                    help="fichero con la clave en la primera línea (o la variable HISPA_CLAVE)")
     p.add_argument("--orden", action="append", default=[], help="orden que mandar (se puede repetir)")
+    p.add_argument("--mensajes", action="store_true", help="enseña los mensajes guardados y sale")
+    p.add_argument("--mensaje", action="append", default=[], metavar="TEXTO",
+                   help="manda un mensaje a la pantalla de la Pi (se puede repetir)")
     p.add_argument("--tope", type=float, default=10.0, help="segundos de espera")
     a = p.parse_args()
+    for t in a.mensaje:
+        t = " ".join(t.split())
+        if not t or len("mensaje " + t) > MAX_LINEA:
+            p.error("el mensaje tiene que tener de 1 a %d letras" % (MAX_LINEA - len("mensaje ")))
+        a.orden.append("mensaje " + t)
+    if a.mensajes:
+        a.orden.append("mensajes")
     ip, puerto = a.direccion, a.puerto
     if ":" in ip:
         ip, pp = ip.rsplit(":", 1)

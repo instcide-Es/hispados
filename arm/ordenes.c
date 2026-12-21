@@ -18,6 +18,7 @@ ORDEN(o_ayuda); ORDEN(o_placa); ORDEN(o_memoria); ORDEN(o_hora);
 ORDEN(o_temperatura); ORDEN(o_frecuencia); ORDEN(o_pantalla); ORDEN(o_led);
 ORDEN(o_eco); ORDEN(o_limpia); ORDEN(o_version); ORDEN(o_reinicia); ORDEN(o_apaga);
 ORDEN(o_red); ORDEN(o_ping); ORDEN(o_usb); ORDEN(o_salir);
+ORDEN(o_mensaje); ORDEN(o_mensajes); ORDEN(o_diario);
 
 static const Orden ordenes[] = {
 	{ "ayuda", "ayuda", "esta lista", o_ayuda },
@@ -31,6 +32,9 @@ static const Orden ordenes[] = {
 	{ "red", "red [completa]", "la red: IP, MAC, cable, puerta, paquetes", o_red },
 	{ "ping", "ping <IP> [veces]", "manda un ping a una dirección", o_ping },
 	{ "usb", "usb", "los aparatos USB", o_usb },
+	{ "mensaje", "mensaje <texto>", "a la otra consola (pantalla <-> red); también «msg»", o_mensaje },
+	{ "mensajes", "mensajes", "los últimos mensajes, de las dos partes", o_mensajes },
+	{ "diario", "diario [N]", "lo último de la consola de la pantalla (30 líneas)", o_diario },
 	{ "eco", "eco <texto>", "repite el texto y sus letras (probar el teclado)", o_eco },
 	{ "limpia", "limpia", "limpia la pantalla (también Ctrl+L)", o_limpia },
 	{ "version", "versión", "la versión de Hispa-ARM", o_version },
@@ -307,6 +311,13 @@ static void o_ping(int narg, char **arg) { red_ping(narg, arg); }
 static void o_usb(int narg, char **arg) { (void)narg; (void)arg; usb_lista(); }
 static void o_salir(int narg, char **arg) { (void)narg; (void)arg; remoto_sal(); }
 
+/* lo escrito detrás del nombre de la orden, tal cual (con sus mayúsculas,
+ * tildes y espacios): para «mensaje» */
+static const char *resto = "";
+static void o_mensaje(int narg, char **arg) { (void)narg; (void)arg; charla_mensaje(resto); }
+static void o_mensajes(int narg, char **arg) { (void)narg; (void)arg; charla_mensajes(); }
+static void o_diario(int narg, char **arg) { charla_diario(narg, arg); }
+
 /* Tab: cuántas órdenes empiezan por el prefijo; con unica, la que es (si es
  * una); sin unica, las escribe */
 int ordenes_completa(const char *prefijo, const char **unica)
@@ -344,6 +355,13 @@ void ordenes_ejecuta(char *linea)
 {
 	char *arg[8];
 	int narg = 0;
+	static char cruda[CONSOLA_MAXL * 4 + 1];
+	formato(cruda, sizeof cruda, "%s", linea);
+	resto = cruda;
+	while (*resto == ' ')
+		resto++;
+	while (*resto && *resto != ' ')
+		resto++;
 	char *p = linea;
 	while (*p && narg < 8) {
 		while (*p == ' ')
@@ -356,7 +374,11 @@ void ordenes_ejecuta(char *linea)
 	}
 	if (!narg)
 		return;
-	if (con_actual->remota) {
+	char n0[16];
+	formato(n0, sizeof n0, "%s", arg[0]);
+	normaliza(n0);
+	int es_mensaje = igual(n0, "mensaje") || igual(n0, "msg");
+	if (con_actual->remota && !es_mensaje) {	/* el mensaje sale en su recuadro */
 		/* lo que se manda por la red queda apuntado en la serie */
 		char b[160];
 		int k = 0;
@@ -365,8 +387,12 @@ void ordenes_ejecuta(char *linea)
 		remoto_apunta_orden(b);
 	}
 	for (int i = 0; i < narg; i++)
-		if (i == 0 || !igual(arg[0], "eco"))
+		if (i == 0 || (!igual(arg[0], "eco") && !es_mensaje))
 			normaliza(arg[i]);
+	if (es_mensaje) {
+		o_mensaje(narg, arg);
+		return;
+	}
 	for (int i = 0; i < n_ordenes; i++)
 		if (igual(arg[0], ordenes[i].nombre)) {
 			ordenes[i].hace(narg, arg);

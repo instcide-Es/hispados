@@ -21,7 +21,7 @@ CFLAGS  := -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-tree-loop-distribu
 	   -mcpu=cortex-a53 -std=gnu11 -ffile-prefix-map=$(CURDIR)=hispa-arm
 ASFLAGS := -mcpu=cortex-a53
 FUENTES := arranque.S principal.c placa.c serie.c buzon.c pantalla.c terminal.c consola.c ordenes.c tiempo.c excepcion.c cadena.c \
-	   cmdline.c dwc2.c usb.c lan9514.c cdcecm.c teclado.c red.c redpura.c dhcp.c tcp.c remoto.c
+	   cmdline.c dwc2.c usb.c lan9514.c cdcecm.c teclado.c red.c redpura.c dhcp.c tcp.c remoto.c charla.c
 DEPS    := hispa.h letra.h usb.h red.h
 
 all: $(OUT)/kernel8.img

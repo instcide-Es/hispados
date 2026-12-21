@@ -25,7 +25,12 @@
 #  9) (0.0.4) un concentrador vacío: el diagnóstico del USB en la pantalla,
 #     y la red (usb-net) enchufada después, con la placa en marcha;
 #  8) una red local «de pega»: tramas Ethernet crudas por -netdev dgram:
-#     ARP, el ping que llega y SYN desde dentro y desde fuera de la LAN.
+#     ARP, el ping que llega y SYN desde dentro y desde fuera de la LAN;
+# (0.0.6) en 1, «mensajes», «msg» y «diario» en la de la pantalla; en 5,
+#     «mensaje» en los dos sentidos (el recuadro en vídeo inverso en la
+#     pantalla y su contraste), los mensajes sin leer al entrar, «mensajes»,
+#     «diario» desde la remota (sin la clave aunque se teclee) y
+#     hispa_remoto.py --mensajes / --mensaje.
 #
 # Cada QEMU va en su propia sesión (setsid) con «timeout», y al acabar se
 # mata su grupo entero (kill -- -PGID): nunca nada de más arriba.
@@ -428,6 +433,8 @@ def red_slirp(k8):
         except subprocess.TimeoutExpired:
             mal("hispa_remoto.py no acaba")
 
+        mensajes_slirp(q, cli, env)
+
         print("  -- claves malas y el freno --", flush=True)
         time.sleep(2)
         s = conecta()
@@ -492,6 +499,152 @@ def red_slirp(k8):
             bien("sin excepciones en la red")
     finally:
         q.para()
+
+
+TINTA = (200, 215, 235)     # la consola de la pantalla (principal.c)
+FONDO = (6, 10, 18)
+
+
+def luminancia(c):
+    def lin(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(v) for v in c)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contraste(a, b):
+    la, lb = sorted((luminancia(a), luminancia(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def cuenta_color(ruta, color, desde_fila):
+    p = png(ruta)
+    if not p:
+        return -1
+    w, h, filas = p
+    bpp = len(filas[0]) // w
+    n = 0
+    for y in range(desde_fila * h // 1000, h):
+        f = filas[y]
+        for x in range(0, w * bpp, bpp):
+            if tuple(f[x:x + 3]) == color:
+                n += 1
+    return n
+
+
+def lee_indicador(s, tope=6.0):
+    return lee_hasta(s, "Hispa-ARM> ", tope).decode("utf-8", "replace")
+
+
+def mensajes_slirp(q, cli, env):
+    """0.0.6: hablar en los dos sentidos (la sesión se corta a los 15 s sin teclear)"""
+    print("  -- mensajes entre la pantalla y la remota, y el diario (0.0.6) --", flush=True)
+    ok, r = q.orden("eco " + CLAVE, "octetos")          # Carlos teclea la clave en la pantalla
+    ok, r = q.orden("mensaje Hola Claude, ¿me lees? ñ €", "Guardado")
+    hay(r, "no hay nadie en la consola remota", "mensaje de la pantalla sin nadie: guardado")
+    s = conecta()
+    lee_hasta(s, "Clave: ")
+    s.sendall((CLAVE + "\r\n").encode())
+    b = lee_indicador(s)
+    hay(b, "Hay 1 mensaje de la pantalla sin leer: escriba «mensajes».", "al entrar: los mensajes sin leer")
+    s.sendall(b"mensajes\r\n")
+    b = lee_hasta(s, "lees? ñ €").decode("utf-8", "replace") + lee_indicador(s, 2)
+    hay(b, "pantalla             Hola Claude, ¿me lees? ñ €", "remota: «mensajes» trae el de la pantalla")
+
+    time.sleep(0.5)
+    cap_a = q.captura("pantalla-antes-mensaje.png")
+    desde = q.largo()
+    # con un control C1 (U+0085) en medio, que no debe llegar a la pantalla
+    s.sendall("mensaje ¿Me ves, Carlos? Soy\u0085 yo: ñ €\r\n".encode())
+    b = lee_hasta(s, "guardado").decode("utf-8", "replace") + lee_indicador(s, 2)
+    hay(b, "Mensaje puesto en la pantalla de la Pi", "remota: «mensaje» dice que ha salido en la pantalla")
+    q.espera("para contestar", desde, 5)
+    r = q.texto(desde)
+    hay(r, "MENSAJE DE CLAUDE (10.0.2.2)", "pantalla: el recuadro «MENSAJE DE CLAUDE (IP)»")
+    hay(r, "¿Me ves, Carlos? Soy yo: ñ €", "pantalla: el texto del mensaje, sin el control C1")
+    hay(r, "\x1b[7m+- MENSAJE DE CLAUDE", "pantalla: en vídeo inverso y con marco (no solo color)")
+    if "\u0085" in r:
+        mal("el control C1 llega a la pantalla")
+    else:
+        bien("los controles del mensaje no llegan a la pantalla")
+    if "Remota (10.0.2.2)> mensaje" in r:
+        mal("el mensaje sale dos veces (también como orden remota)")
+    else:
+        bien("el mensaje sale solo en su recuadro")
+    time.sleep(1)
+    cap_d = q.captura("pantalla-mensaje.png")
+    na = cuenta_color(cap_a, TINTA, 600)
+    nd = cuenta_color(cap_d, TINTA, 600)
+    if na >= 0 and nd - na > 20000:
+        bien("pantalla: el recuadro se pinta en vídeo inverso (%d puntos de tinta de fondo más)" % (nd - na))
+    else:
+        mal("pantalla: no se ve el vídeo inverso (%d → %d puntos)" % (na, nd))
+    k = contraste(TINTA, FONDO)
+    if k >= 7:
+        bien("contraste del recuadro %.1f:1 (WCAG AAA, por luminancia: vale con daltonismo)" % k)
+    else:
+        mal("contraste del recuadro %.1f:1" % k)
+
+    desde = q.largo()
+    ok, r = q.orden("mensaje Sí, te veo: ¡olé! ñ €", "Mensaje enviado")
+    hay(r, "Mensaje enviado a Claude (10.0.2.2)", "pantalla: «mensaje» llega a la remota")
+    b = lee_hasta(s, "para contestar").decode("utf-8", "replace") + lee_indicador(s, 2)
+    hay(b, "MENSAJE DE LA PANTALLA", "remota: el recuadro «MENSAJE DE LA PANTALLA» al momento")
+    hay(b, "Sí, te veo: ¡olé! ñ €", "remota: el texto, en UTF-8")
+
+    s.sendall(b"diario 60\r\n")
+    b = lee_hasta(s, "Mensaje enviado a Claude").decode("utf-8", "replace") + lee_indicador(s, 3)
+    hay(b, "Diario de la consola de la pantalla", "remota: «diario 60»")
+    hay(b, "Hispa-ARM> mensaje Sí, te veo: ¡olé! ñ €", "diario: lo que escribió Carlos")
+    hay(b, "Mensaje de Claude (10.0.2.2): ¿Me ves, Carlos? Soy yo: ñ €", "diario: el mensaje de Claude")
+    hay(b, "Hispa-ARM> eco «clave»", "diario: la clave tecleada sale como «clave»")
+    hay(b, "Consola remota: entra 10.0.2.2.", "diario: los avisos")
+    if CLAVE in b:
+        mal("¡la clave sale en el diario!")
+    else:
+        bien("la clave no sale en el diario")
+    if "hispa.clave" in b or "inactividad=" in b:
+        mal("¡la línea de arranque sale en el diario!")
+    else:
+        bien("la línea de arranque no sale en el diario")
+    if re.search(r"hace \d\d:\d\d:\d\d  Hispa-ARM> ", b):
+        bien("diario: cada línea con «hace HH:MM:SS»")
+    else:
+        mal("diario: sin la hora")
+    s.sendall(b"diario 2\r\n")
+    b = lee_hasta(s, "caben 200").decode("utf-8", "replace") + lee_indicador(s, 2)
+    hay(b, "(las 2 últimas de", "remota: «diario 2»")
+    s.sendall(b"mensajes\r\n")
+    b = lee_hasta(s, "olé! ñ €").decode("utf-8", "replace") + lee_indicador(s, 2)
+    hay(b, "red (10.0.2.2)", "«mensajes»: el de la red, con su dirección")
+    s.sendall(b"salir\r\n")
+    lee_hasta(s, "Hasta luego")
+    cerrada(s)
+    s.close()
+    time.sleep(1)
+
+    try:
+        p = subprocess.run([sys.executable, "-I", cli, "127.0.0.1:%d" % PUERTO, "--mensaje", "desde el cliente, ¿ok? ñ",
+                            "--mensajes"], env=env, capture_output=True, timeout=40)
+        o = p.stdout.decode("utf-8", "replace")
+        if p.returncode == 0 and "Sí, te veo" in o and "desde el cliente, ¿ok? ñ" in o:
+            bien("hispa_remoto.py --mensaje y --mensajes")
+        else:
+            mal("hispa_remoto.py --mensajes: código %d, «%s» «%s»" % (p.returncode, o[-300:], p.stderr[:200]))
+    except subprocess.TimeoutExpired:
+        mal("hispa_remoto.py --mensajes no acaba")
+    hay(q.texto(), "MENSAJE DE CLAUDE (10.0.2.2)", "el mensaje del cliente sale en la pantalla")
+    try:
+        p = subprocess.run([sys.executable, "-I", cli, "127.0.0.1:%d" % PUERTO, "--mensaje", "x" * 80],
+                           env=env, capture_output=True, timeout=10)
+        if p.returncode == 2 and b"de 1 a 58 letras" in p.stderr:
+            bien("hispa_remoto.py: un mensaje demasiado largo no se manda")
+        else:
+            mal("hispa_remoto.py con un mensaje largo: %d %r" % (p.returncode, p.stderr[:120]))
+    except subprocess.TimeoutExpired:
+        mal("hispa_remoto.py (mensaje largo) no acaba")
+    time.sleep(1)
 
 
 def red_sin_clave(k8):
@@ -738,7 +891,8 @@ def main():
         ok, r = q.orden("ayuda", "salir")
         hay(r, "Órdenes de Hispa-ARM " + VERSION, "ayuda")
         for o in ("placa", "memoria", "hora", "temperatura", "frecuencia",
-                  "pantalla", "led", "reinicia", "apaga", "eco", "red", "ping", "usb", "salir"):
+                  "pantalla", "led", "reinicia", "apaga", "eco", "red", "ping", "usb", "salir",
+                  "mensaje", "mensajes", "diario"):
             hay(r, "\r\n  " + o, "la ayuda dice «%s»" % o)
         ok, r = q.orden("placa", "Serie:")
         hay(r, "Placa:        Raspberry Pi 3 Model B", "placa")
@@ -810,6 +964,30 @@ def main():
         hay(r, "¿xxqué", "flechas sobre letras con tilde: «¿qué» ← ← ← «xx» = «¿xxqué»")
         ok, r = q.orden(b"eco \xff\xfe\xc3 malo", "octetos")
         hay(r, "\r\nmalo\r\n", "lo que no es UTF-8 se descarta")
+
+        print("  -- mensajes y diario en la consola de la pantalla (0.0.6) --", flush=True)
+        ok, r = q.orden("mensajes", "mensaje <texto>")
+        hay(r, "No hay mensajes.", "«mensajes» sin ninguno")
+        ok, r = q.orden("mensaje", "Escriba")
+        hay(r, "Escriba «mensaje» y el texto", "«mensaje» sin texto dice cómo")
+        ok, r = q.orden("msg  Hola   ¿Qué TAL?  ", "Guardado")
+        hay(r, "no hay nadie en la consola remota", "«msg» (alias) sin nadie en la red: se guarda")
+        ok, r = q.orden("MENSAJES", "Hola")
+        hay(r, "pantalla             Hola   ¿Qué TAL?", "«mensajes»: el de la pantalla, con sus mayúsculas, tildes y espacios")
+        ok, r = q.orden("diario 6", "TAL")
+        time.sleep(0.3)
+        r = q.texto(q.largo() - 1500)
+        hay(r, "Diario de la consola de la pantalla (las 6 últimas", "«diario 6»")
+        hay(r, "  Hispa-ARM> msg  Hola   ¿Qué TAL?", "el diario guarda lo escrito")
+        hay(r, "Guardado: no hay nadie", "el diario guarda lo contestado")
+        ok, r = q.orden("diario 3", "caben 200")
+        time.sleep(0.3)
+        if re.search(r"hace \d\d:\d\d:\d\d  Diario de la consola", q.texto(q.largo() - 800)):
+            mal("el diario se apunta a sí mismo")
+        else:
+            bien("el diario no se apunta a sí mismo")
+        ok, r = q.orden("diario x", "Escriba")
+        hay(r, "Escriba «diario» o «diario N»", "«diario x»: dice cómo")
 
         time.sleep(1.5)
         cap2 = q.captura("pantalla-consola.png")

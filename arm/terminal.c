@@ -5,7 +5,9 @@
  * Entiende lo que manda la consola: UTF-8 (tildes, ñ, ¿, ¡, €), \r, \n, el
  * retroceso (\b) y las secuencias ANSI que usa la línea con edición: ESC [ n D
  * (izquierda), ESC [ n C (derecha), ESC [ K (borrar hasta el final), ESC [ 2 J
- * y ESC [ H (limpiar). Las demás se pasan por alto. Guarda las letras en una
+ * y ESC [ H (limpiar) y, desde la 0.0.6, ESC [ 7 m y ESC [ 0 m (o 27 m):
+ * el vídeo inverso de los mensajes (la tinta de fondo y el fondo de tinta).
+ * Las demás se pasan por alto. Guarda las letras en una
  * tabla (para poder desplazar y repintar) y pinta el cursor como un bloque.
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -15,6 +17,9 @@
 #define MAX_FIL 64
 
 static u32 celda[MAX_FIL][MAX_COL];
+static u8 inversa[MAX_FIL][MAX_COL];	/* 1: en vídeo inverso */
+static u8 inv;				/* lo que se escribe ahora, ¿inverso? */
+static int par[4], npar;		/* los números de ESC [ a;b;c… */
 static int zx, zy, esc, cols, filas, cx, cy, lista, sucio;
 static u32 c_tinta, c_fondo, c_cursor;
 static u32 cp;			/* UTF-8 a medias */
@@ -29,6 +34,8 @@ static void pinta_celda(int c, int f, int con_cursor)
 	u32 u = celda[f][c] ? celda[f][c] : ' ';
 	if (con_cursor)
 		letra_pinta(zx + c * 8 * esc, zy + f * 16 * esc, u, esc, c_fondo, c_cursor);
+	else if (inversa[f][c])
+		letra_pinta(zx + c * 8 * esc, zy + f * 16 * esc, u, esc, c_fondo, c_tinta);
 	else
 		letra_pinta(zx + c * 8 * esc, zy + f * 16 * esc, u, esc, c_tinta, c_fondo);
 }
@@ -49,6 +56,7 @@ void terminal_limpia(void)
 	if (!lista)
 		return;
 	memset(celda, 0, sizeof celda);
+	memset(inversa, 0, sizeof inversa);
 	cx = cy = 0;
 	if (tapada) {
 		sucio = 1;
@@ -70,9 +78,12 @@ void terminal_tapa(int si)
 
 static void sube(void)
 {
-	for (int f = 1; f < filas; f++)
+	for (int f = 1; f < filas; f++) {
 		memcpy(celda[f - 1], celda[f], sizeof celda[0]);
+		memcpy(inversa[f - 1], inversa[f], sizeof inversa[0]);
+	}
 	memset(celda[filas - 1], 0, sizeof celda[0]);
+	memset(inversa[filas - 1], 0, sizeof inversa[0]);
 	sucio = 1;		/* se repinta entero en terminal_refresca() */
 }
 
@@ -91,6 +102,7 @@ static void pon(u32 u)
 		nueva_linea();
 	}
 	celda[cy][cx] = u;
+	inversa[cy][cx] = inv;
 	pinta_celda(cx, cy, 0);
 	cx++;
 }
@@ -98,12 +110,24 @@ static void pon(u32 u)
 static void ansi_final(char c)
 {
 	int n = ansi_num ? ansi_num : 1;
+	if (c == 'm') {			/* SGR: solo el vídeo inverso */
+		if (npar < 4)
+			par[npar++] = ansi_num;
+		for (int i = 0; i < npar; i++) {
+			if (par[i] == 7)
+				inv = 1;
+			else if (par[i] == 0 || par[i] == 27)
+				inv = 0;
+		}
+		return;
+	}
 	switch (c) {
 	case 'D': cx -= n; if (cx < 0) cx = 0; break;
 	case 'C': cx += n; if (cx > cols - 1) cx = cols - 1; break;
 	case 'K':
 		for (int i = cx; i < cols; i++) {
 			celda[cy][i] = 0;
+			inversa[cy][i] = 0;
 			pinta_celda(i, cy, 0);
 		}
 		break;
@@ -125,6 +149,7 @@ void terminal_letra(char ch)
 	if (ansi == 1) {
 		ansi = b == '[' ? 2 : 0;
 		ansi_num = 0;
+		npar = 0;
 		return;
 	}
 	if (ansi == 2) {
@@ -133,7 +158,13 @@ void terminal_letra(char ch)
 			if (ansi_num > 999) ansi_num = 999;
 			return;
 		}
-		if (b == ';' || b == '?')
+		if (b == ';') {
+			if (npar < 4)
+				par[npar++] = ansi_num;
+			ansi_num = 0;
+			return;
+		}
+		if (b == '?')
 			return;
 		ansi = 0;
 		pinta_celda(ox, oy, 0);

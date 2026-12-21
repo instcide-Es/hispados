@@ -445,7 +445,7 @@ void principal(u64 nivel, u64 dtb)
 				grados(t, 32, vivo.temp);
 				megahercios(m, 32, vivo.arm);
 				formato(b, sizeof b, "Vive: %lu s desde el encendido, CPU a %s y %s.", seg, t, m);
-				consola_aviso(b);
+				consola_aviso_crudo(&con_serie, b);	/* no al diario */
 				terminal_refresca();
 			}
 #ifdef PRUEBA_EXCEPCION

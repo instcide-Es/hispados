@@ -217,6 +217,10 @@ static void clave_lista(void)
 		consola_inicia(&con_remota, sale_remota);
 		con_remota.remota = 1;
 		con_remota.ctrl_d = remoto_sal;
+		int sin_leer = charla_sin_leer();
+		if (sin_leer)
+			dice("Hay %d mensaje%s de la pantalla sin leer: escriba «mensajes».\n",
+			     sin_leer, sin_leer == 1 ? "" : "s");
 		apunta("Consola remota: entra %s.", b);
 		return;
 	}
@@ -341,6 +345,63 @@ void remoto_apunta_orden(const char *linea)
 	char b[20];
 	ip_texto(b, sizeof b, sesion->ip);
 	apunta("Remota (%s)> %s", b, linea);
+}
+
+/* 0.0.6: un aviso (un mensaje de la pantalla) en la consola remota, sin
+ * romper la línea que se esté escribiendo allí */
+void remoto_aviso(const char *s)
+{
+	if (!sesion || fase != 1)
+		return;
+	consola_aviso_crudo(&con_remota, s);
+	vacia_salida();
+}
+
+const char *remoto_ip(char *b, int n)
+{
+	if (sesion)
+		ip_texto(b, n, sesion->ip);
+	else if (n > 0)
+		b[0] = 0;
+	return b;
+}
+
+/* si en s sale la clave (alguien la escribió en la pantalla), se cambia por
+ * «clave»: ni el diario ni el buzón la guardan nunca */
+void remoto_tapa_clave(char *s, int n)
+{
+	usize lc = largo(clave);
+	if (!lc)
+		return;
+	static const char tapa[] = "\xc2\xab" "clave" "\xc2\xbb";	/* «clave» */
+	usize lt = sizeof tapa - 1;
+	for (int i = 0; s[i]; ) {
+		usize j = 0;
+		while (j < lc && s[i + j] == clave[j])
+			j++;
+		if (j < lc) {
+			i++;
+			continue;
+		}
+		usize resto = largo(s + i + lc);
+		if ((usize)i + lt + resto + 1 > (usize)n)
+			resto = (usize)n > (usize)i + lt + 1 ? (usize)n - i - lt - 1 : 0;
+		if ((usize)i + lt + 1 > (usize)n) {
+			s[i] = 0;
+			return;
+		}
+		/* mover el resto (puede solaparse: de atrás adelante o al revés) */
+		char *de = s + i + lc, *a = s + i + lt;
+		if (a < de)
+			for (usize k = 0; k < resto; k++)
+				a[k] = de[k];
+		else
+			for (usize k = resto; k-- > 0; )
+				a[k] = de[k];
+		a[resto] = 0;
+		memcpy(s + i, tapa, lt);
+		i += (int)lt;
+	}
 }
 
 int remoto_abierta(void) { return abierta; }

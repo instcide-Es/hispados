@@ -1,31 +1,42 @@
-HISPA-ARM 0.0.5 «DE PRUEBAS»: LA RED Y EL DIAGNÓSTICO DEL USB
+HISPA-ARM 0.0.6 «DE PRUEBAS»: MENSAJES EN LOS DOS SENTIDOS
 (RASPBERRY PI 3 MODEL B)
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
-Para qué: ni la 0.0.3 ni la 0.0.4 ponían en marcha el USB en la Raspberry
-de verdad (ni la red de la placa, ni el teclado USB, ni el adaptador
-USB-Ethernet). Su foto de la 0.0.4 dijo dónde: en el PASO 1, al pedirle al
-firmware que encienda el USB («1 buzón (encender): -1 palabras… NO
-CONTESTA»). Esta 0.0.5:
-  - Arregla eso: Hispa-ARM esperaba la respuesta del firmware muy poco
-    tiempo (unas décimas de segundo; encender el USB tarda más). Ahora
-    espera hasta 3 segundos y, aunque el firmware no conteste, SIGUE
-    ADELANTE y mira si el chip del USB está encendido.
-  - Lleva los arreglos de la 0.0.4 para los pasos siguientes (que en la
-    placa aún no se han podido probar, porque se quedaba en el 1).
-  - Y, como en la 0.0.4, si aún fallara algo LA PANTALLA LO CUENTA PASO A
-    PASO: sin red ni teclado USB sale «DIAGNÓSTICO DEL USB» con la lista
-    numerada. Con UNA FOTO de esa pantalla, Claude sabe qué arreglar.
-Si todo va bien, es lo mismo que se quería con la 0.0.3: RED POR CABLE y
-una CONSOLA REMOTA (puerto 2323, con CLAVE) para que Claude pueda
-conectarse desde la Pi 5 de casa; dos líneas en la pantalla, «Red» y
-«Consola remota», y una nueva, «USB», con lo que ha encontrado; un TECLADO
-USB escribe en la consola con la distribución española; y las órdenes
-«red», «ping», «usb» y «salir».
-  - Nuevo: también vale un ADAPTADOR USB-ETHERNET de los que no necesitan
-    controlador («CDC-ECM»; el suyo de Realtek RTL8153 lo es), enchufado
-    en un USB de la Pi, aunque se enchufe con la Pi ya encendida. Si hay
-    cable en el conector de la placa se usa ese; si no, el del adaptador.
+Para qué: con la 0.0.5 (que ya funciona en su Pi: red, teclado USB y
+consola remota) usted ve en la pantalla lo que Claude manda por la red,
+pero Claude NO ve lo que usted escribe con el teclado de la Pi. Esta 0.0.6
+deja hablar en los dos sentidos, con tres órdenes nuevas que valen igual
+en el teclado de la Pi y en la consola remota:
+
+  mensaje <texto>     manda un mensaje al otro lado (también «msg»).
+                      Si lo escribe usted en la Pi y Claude está conectado,
+                      a Claude le llega al momento; si no está, se guarda y
+                      Claude lo ve al entrar. Si lo manda Claude, sale en
+                      la pantalla de la Pi en un RECUADRO, así:
+
+      +- MENSAJE DE CLAUDE (192.168.1.48) ----------------------------+
+      | ¿Me ves, Carlos? Escribe «mensaje» y lo que quieras.          |
+      +- para contestar: mensaje <texto> -----------------------------+
+
+                      El recuadro va con marco, el título en MAYÚSCULAS y
+                      en «vídeo inverso» (letra oscura sobre fondo claro):
+                      se distingue sin tener que fijarse en ningún color.
+                      Los mensajes son solo texto: nunca se ejecutan.
+  mensajes            los últimos mensajes (hasta 32), de los dos lados,
+                      con cuánto hace de cada uno y de dónde vienen.
+  diario              lo último que ha pasado en la consola de la pantalla
+                      (lo que usted ha escrito y lo que la Pi ha contestado),
+                      para que Claude vea qué ha hecho; «diario 50», las 50
+                      últimas líneas. La clave NUNCA se guarda en el diario
+                      (si se escribiera, sale como «clave»).
+
+Por ejemplo, en el teclado de la Pi:
+      mensaje Hola Claude, ya está encendida
+Y, cuando Claude conteste, lo verá en el recuadro.
+
+El resto es igual que la 0.0.5: RED POR CABLE (192.168.1.30), la CONSOLA
+REMOTA en el puerto 2323 con CLAVE, el TECLADO USB español, y si algo del
+USB fallara, «DIAGNÓSTICO DEL USB» en la pantalla para una foto.
 
 ¡OJO! La consola remota NO VA CIFRADA (no es SSH todavía; eso llegará más
 adelante). Es SOLO PARA LA RED DE CASA: no abra el puerto 2323 en el router
@@ -40,7 +51,7 @@ LO QUE HACE FALTA
 
 PASO A PASO
 
-1. Descomprima Hispa-ARM-0.0.5-RPi3.zip: sale Hispa-ARM-0.0.5-RPi3.img.
+1. Descomprima Hispa-ARM-0.0.6-RPi3.zip: sale Hispa-ARM-0.0.6-RPi3.img.
 
 2. Grábela en la micro-SD con Rufus: Dispositivo = la micro-SD;
    «Seleccionar» → el .img; si pregunta cómo escribirla, elija «Escribir
@@ -79,7 +90,7 @@ PASO A PASO
 
 5. Lo que tiene que ver, en unos 5-10 segundos:
    - El arco iris de la Raspberry y luego la pantalla de Hispa-ARM con
-     «versión 0.0.5 «de pruebas» · la red (etapa 4 adelantada)».
+     «versión 0.0.6 «de pruebas» · la red (etapa 4 adelantada)».
    - En el conector de red de la Pi se encienden sus lucecitas.
    - Línea «Red:», EN VERDE:
        192.168.1.30 (fija), 100 Mbit/s; MAC ··:··:··:··:xx:xx
@@ -98,7 +109,7 @@ PASO A PASO
      USB tarda 1 o 2 segundos; si algo falla, hasta unos 20).
    - El reloj verde avanza y el LED verde parpadea, como antes.
 
-SI SIGUE SIN RED: LA FOTO (lo más importante de esta versión)
+SI ALGÚN DÍA NO HAY RED: LA FOTO
   Si el USB no arranca, o arranca pero no encuentra ninguna red ni ningún
   teclado, en vez de los datos de siempre la pantalla enseña:
 
@@ -156,7 +167,10 @@ CON TECLADO USB
   (El teclado de la Pi va por un camino del USB que QEMU no puede probar:
   si no escribe, dígamelo; lo demás no depende de él.)
 
-LAS ÓRDENES NUEVAS (por el cable, el teclado o la consola remota)
+LAS ÓRDENES (por el cable, el teclado o la consola remota)
+  mensaje <texto>        un mensaje al otro lado (nuevo en la 0.0.6)
+  mensajes               los últimos mensajes de los dos lados (nuevo)
+  diario [N]             lo último de la consola de la pantalla (nuevo)
   red                    dirección, máscara, puerta, cable, paquetes
   red completa           lo mismo, con la MAC entera
   ping 192.168.1.1       un ping (4 veces) a esa dirección
@@ -173,6 +187,9 @@ SI NO ARRANCA (se queda en el arco iris)
   bcm2710-rpi-3-b-plus.dtb, y pruebe otra vez. Y dígamelo.
 
 QUÉ CONTARME (con una foto de la pantalla)
+  - Lo nuevo: con Claude conectado, escriba en el teclado de la Pi
+    «mensaje hola» y dígame si le llega su respuesta en el recuadro y si
+    el recuadro se lee bien (si no, una foto).
   - Si sale «DIAGNÓSTICO DEL USB»: la foto de la pantalla entera (arriba
     se explica). Es lo que hace falta.
   - Si no: ¿qué pone la línea «Red»? ¿En verde, con 192.168.1.30 y 100

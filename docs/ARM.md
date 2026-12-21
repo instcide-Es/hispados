@@ -1,6 +1,6 @@
 # Hispa-ARM — la gama ARM de la familia Hispa-DOS
 
-*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
+*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5) y los mensajes (0.0.6), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
 
 Hispa-ARM es el miembro ARM de 64 bits (aarch64) de la familia Hispa-DOS:
 8086 → 386 → 486 → Pentium → Hispa-64 → **Hispa-ARM**. La placa del taller es
@@ -134,6 +134,7 @@ bcm2835-fb.yres=1080` para ver la pantalla grande).
 | `teclado.c` | el teclado USB con la distribución española (0.0.3) |
 | `red.c`, `dhcp.c`, `tcp.c`, `redpura.c`, `red.h` | la pila IPv4 mínima (0.0.3) |
 | `remoto.c`, `cmdline.c` | la consola remota (puerto 2323) y lo de `cmdline.txt` (0.0.3) |
+| `charla.c` | los mensajes entre la pantalla y la remota, y el diario de la pantalla (0.0.6) |
 | `cmdline.txt` | la dirección fija; la clave la pone Carlos (0.0.3) |
 | `pruebas_anfitrion.c`, `herramientas/hispa_remoto.py` | las pruebas en el PC y el cliente de la consola remota (0.0.3) |
 | `cadena.c` | memset, memcpy y `formato()` (un printf pequeño) |
@@ -443,6 +444,61 @@ HDMI, GET_COMMAND_LINE, el LED).
 
 Todo lo de la 1.3 (GAHBCFG, el PHY, las variantes…) sigue **sin probar en la
 placa**: la 0.0.4 no llegó a ello.
+
+(La 0.0.5 **funcionó en la Pi 3B**: USB DWC2, LAN9514, IP fija
+192.168.1.30, teclado USB español y la consola remota con su clave.)
+
+## 1.5. La 0.0.6 «de pruebas»: hablar en los dos sentidos
+
+Con la 0.0.5, Carlos ve en la pantalla lo que Claude manda por la consola
+remota («Remota (…)> …»), pero Claude no ve lo que Carlos escribe con el
+teclado de la Pi. La 0.0.6 (`charla.c`, nuevo) lo arregla con tres órdenes,
+que valen desde las dos consolas:
+
+- **`mensaje <texto>`** (o **`msg`**). Desde la pantalla, si hay alguien en
+  la remota le llega al momento un recuadro «MENSAJE DE LA PANTALLA»; si no,
+  se guarda y al entrar la remota dice «Hay N mensajes de la pantalla sin
+  leer». Desde la remota, el recuadro «MENSAJE DE CLAUDE (IP)» sale en la
+  pantalla de la Pi (sin romper la línea que Carlos esté escribiendo). El
+  texto va tal cual (mayúsculas, tildes, espacios: `ordenes.c` guarda la
+  línea cruda antes de partirla y normalizarla), en UTF-8 y sin controles
+  (C0, DEL y C1: ni ESC ni U+0085 llegan a la pantalla), hasta 200 octetos
+  (la línea de la consola da 58 letras detrás de «mensaje »). **Nunca se
+  ejecuta**: solo se pinta. El mensaje de la remota no se apunta además como
+  «Remota (…)> mensaje …» (ya sale en su recuadro).
+- **`mensajes`**: el buzón (un anillo de 32 en memoria) de las dos partes,
+  con «hace HH:MM:SS» y el origen («pantalla» o «red (IP)»). Leerlo desde la
+  remota marca como leídos los de la pantalla.
+- **`diario [N]`**: las N últimas (30; hasta 200) líneas de lo que ha pasado
+  en la consola **de la pantalla**: lo escrito (con el indicador), lo que
+  contestó cada orden y los avisos (las conexiones, las órdenes remotas, los
+  mensajes). Un anillo de 200 líneas de hasta 160 octetos. Lo contestado se
+  recoge en `con_letra` mientras una orden de la pantalla se ejecuta, sin
+  las secuencias ESC ni \r ni \b; «diario» y «mensajes» no se apuntan a sí
+  mismos, y el «Vive: …» de cada minuto tampoco (`consola_aviso_crudo`).
+  **La clave no se guarda nunca**: si aparece en una línea (porque Carlos la
+  teclee en la pantalla), `remoto_tapa_clave` la cambia por «clave» antes de
+  guardarla, en el diario y en el buzón. La línea de arranque (cmdline.txt)
+  no se escribe entera en ningún sitio.
+
+**Destacado sin depender del color** (Carlos es daltónico): el recuadro
+lleva marco (+-|, en ASCII: la letra 8x16 de la familia no trae las de caja), el título en MAYÚSCULAS y va en **vídeo inverso**
+(`ESC [ 7 m`; `terminal.c` aprende ese SGR y `ESC [ 0 m`/`27 m`, con un
+atributo por celda): la tinta de la consola (200, 215, 235) de fondo y el
+fondo (6, 10, 18) de letra, un contraste de **13,6:1** (WCAG AAA; es por
+luminancia, así que vale igual con cualquier daltonismo). Las mismas
+secuencias las entienden PuTTY, `nc` en un terminal y `hispa_remoto.py`.
+
+**`hispa_remoto.py`**: `--mensajes` (los lee y sale), `--mensaje TEXTO`
+(manda uno; comprueba que cabe), y en modo interactivo los mensajes de la
+pantalla llegan al momento, con un pitido (y, al entrar, los sin leer).
+
+Las pruebas (`pruebas_qemu.py`): en la 1, «mensajes», «msg» (con sus
+espacios y tildes), «diario N» y que el diario no se apunta a sí mismo; en
+la 5, el mensaje en los dos sentidos, los sin leer al entrar, el recuadro en
+vídeo inverso medido en la captura (puntos de la tinta de fondo), el
+contraste, que el control C1 no llega, «diario» desde la remota con la clave
+tecleada en la pantalla (sale «clave») y `hispa_remoto.py --mensaje/--mensajes`.
 
 ---
 
