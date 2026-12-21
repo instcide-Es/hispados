@@ -145,7 +145,7 @@ static int acepta(u32 ip, u16 puerto)
 	char b[20];
 	if (!abierta || !red.ip)
 		return 0;
-	if (!ip_permitida(ip, red.ip, red.mascara)) {
+	if (!ip_permitida(ip, red.ip, red.mascara, red.sin_dhcp)) {
 		rechazadas++;
 		ip_texto(b, sizeof b, ip);
 		apunta("Consola remota: rechazada %s (no es de la red local).", b);

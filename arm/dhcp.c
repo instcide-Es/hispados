@@ -135,7 +135,10 @@ void dhcp_recibe(const u8 *m, int n)
 	} else if (tipo == 5 && (fase == D_PIDE || fase == D_RENUEVA) && yiaddr) {	/* ACK */
 		int nueva = red.ip != yiaddr;
 		red.ip = yiaddr;
-		red.mascara = mascara ? mascara : 0xFFFFFF00u;
+		/* H-2: de /16 a /30; si el router da otra cosa (o nada), /24 */
+		red.mascara = mascara_valida(mascara);
+		if (mascara && red.mascara != mascara)
+			serie_dice("Red: la máscara del DHCP no vale (de /16 a /30): uso /24.");
 		red.puerta = puerta;
 		red.dns = dns;
 		red.concesion = conc ? (conc > 86400 * 7 ? 86400 * 7 : conc) : 3600;

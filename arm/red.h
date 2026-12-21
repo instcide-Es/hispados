@@ -133,7 +133,8 @@ static inline void pon16(u8 *p, u16 v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
 static inline void pon32be(u8 *p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
 int  iguales(const void *a, const void *b, usize n);
 int  ip_privada(u32 ip);
-int  ip_permitida(u32 origen, u32 mia, u32 mascara);
+int  ip_permitida(u32 origen, u32 mia, u32 mascara, int fija);
+u32  mascara_valida(u32 m);		/* la del DHCP: de /16 a /30, o /24 */
 int  ip_lee(const char *s, u32 *ip, int *prefijo);
 u32  mascara_de(int prefijo);
 int  clave_igual(const char *a, const char *b);

@@ -56,18 +56,26 @@ int main(void)
 
 	/* la red local */
 	u32 mia = 0xC0A8011E, masc = 0xFFFFFF00;	/* 192.168.1.30/24 */
-	mira(ip_permitida(0xC0A80128, mia, masc), "192.168.1.40 (la misma subred): se acepta");
-	mira(ip_permitida(0x0A000202, mia, masc), "10.0.2.2 (privada, RFC 1918): se acepta");
-	mira(ip_permitida(0xAC100001, mia, masc), "172.16.0.1 (privada): se acepta");
-	mira(ip_permitida(0xAC1F0001, mia, masc), "172.31.0.1 (privada): se acepta");
-	mira(!ip_permitida(0xAC200001, mia, masc), "172.32.0.1 (pública): se rechaza");
-	mira(!ip_permitida(0x08080808, mia, masc), "8.8.8.8 (de fuera): se rechaza");
-	mira(!ip_permitida(0x64606F76, mia, masc), "100.96.111.118 (Tailscale, no es de la LAN): se rechaza");
-	mira(!ip_permitida(0xC0A801FF, mia, masc), "192.168.1.255 (difusión): se rechaza");
-	mira(!ip_permitida(0, mia, masc), "0.0.0.0: se rechaza");
-	mira(!ip_permitida(0xE0000001, mia, masc), "224.0.0.1 (multidifusión): se rechaza");
-	mira(!ip_permitida(0x7F000001, mia, masc), "127.0.0.1: se rechaza");
-	mira(ip_permitida(0x5B0A0A05, 0x5B0A0A01, 0xFFFFFF00), "una subred pública propia (91.10.10.0/24): la misma subred, se acepta");
+	mira(ip_permitida(0xC0A80128, mia, masc, 0), "192.168.1.40 (la misma subred): se acepta");
+	mira(ip_permitida(0x0A000202, mia, masc, 0), "10.0.2.2 (privada, RFC 1918): se acepta");
+	mira(ip_permitida(0xAC100001, mia, masc, 0), "172.16.0.1 (privada): se acepta");
+	mira(ip_permitida(0xAC1F0001, mia, masc, 0), "172.31.0.1 (privada): se acepta");
+	mira(!ip_permitida(0xAC200001, mia, masc, 0), "172.32.0.1 (pública): se rechaza");
+	mira(!ip_permitida(0x08080808, mia, masc, 0), "8.8.8.8 (de fuera): se rechaza");
+	mira(!ip_permitida(0x64606F76, mia, masc, 0), "100.96.111.118 (Tailscale, no es de la LAN): se rechaza");
+	mira(!ip_permitida(0xC0A801FF, mia, masc, 0), "192.168.1.255 (difusión): se rechaza");
+	mira(!ip_permitida(0, mia, masc, 0), "0.0.0.0: se rechaza");
+	mira(!ip_permitida(0xE0000001, mia, masc, 0), "224.0.0.1 (multidifusión): se rechaza");
+	mira(!ip_permitida(0x7F000001, mia, masc, 0), "127.0.0.1: se rechaza");
+	mira(ip_permitida(0x5B0A0A05, 0x5B0A0A01, 0xFFFFFF00, 1), "una subred pública propia puesta a mano (91.10.10.0/24): se acepta");
+	mira(!ip_permitida(0x5B0A0A05, 0x5B0A0A01, 0xFFFFFF00, 0), "la misma subred pública por DHCP: se rechaza (H-2)");
+	mira(!ip_permitida(0x08080808, 0x0A00020F, 0x80000000, 0), "DHCP con /1: 8.8.8.8 no es «de casa» (H-2)");
+	mira(mascara_valida(0x80000000) == 0xFFFFFF00, "máscara /1 del DHCP: /24 (H-2)");
+	mira(mascara_valida(0xFFFF0000) == 0xFFFF0000, "máscara /16 del DHCP: vale");
+	mira(mascara_valida(0xFFFFFFF0) == 0xFFFFFFF0, "máscara /28 del DHCP: vale");
+	mira(mascara_valida(0xFFFFFFFF) == 0xFFFFFF00, "máscara /32 del DHCP: /24");
+	mira(mascara_valida(0xFF00FF00) == 0xFFFFFF00, "máscara no seguida: /24");
+	mira(mascara_valida(0) == 0xFFFFFF00, "sin máscara: /24");
 
 	/* direcciones */
 	u32 ip; int pre;

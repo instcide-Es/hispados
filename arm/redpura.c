@@ -49,15 +49,37 @@ int ip_privada(u32 ip)
 	return (ip >> 24) == 10 || (ip >> 20) == 0xAC1 || (ip >> 16) == 0xC0A8;
 }
 
-/* la consola remota solo para la red de casa: la misma subred que la
- * nuestra o una dirección privada; nunca 0.0.0.0, difusión ni multidifusión */
-int ip_permitida(u32 origen, u32 mia, u32 mascara)
+/* la consola remota solo para la red de casa: una dirección privada (RFC
+ * 1918) o, si la dirección se puso a mano (hispa.ip=, «fija»), también la
+ * misma subred aunque sea pública; nunca 0.0.0.0, difusión ni multidifusión.
+ * 0.0.6 (H-2 de la auditoría): con DHCP la subred ya no basta por sí sola
+ * (una máscara rara del router, /1, haría «de casa» media Internet). */
+int ip_permitida(u32 origen, u32 mia, u32 mascara, int fija)
 {
 	if (origen == 0 || origen == 0xFFFFFFFFu || (origen >> 28) == 0xE || (origen >> 24) == 127)
 		return 0;
-	if (mia && mascara && (origen & mascara) == (mia & mascara))
-		return (origen | mascara) != 0xFFFFFFFFu;	/* la de difusión de la subred, no */
+	if (mia && mascara && (origen & mascara) == (mia & mascara)) {
+		if ((origen | mascara) == 0xFFFFFFFFu)
+			return 0;		/* la de difusión de la subred, no */
+		if (fija)
+			return 1;
+	}
 	return ip_privada(origen);
+}
+
+/* la máscara que da el DHCP: seguida (unos y luego ceros) y de /16 a /30;
+ * si no, /24 */
+u32 mascara_valida(u32 m)
+{
+	u32 inv = ~m;
+	if ((inv & (inv + 1)) != 0)
+		return 0xFFFFFF00u;		/* no es seguida */
+	int pre = 0;
+	for (u32 x = m; x & 0x80000000u; x <<= 1)
+		pre++;
+	if (pre < 16 || pre > 30)
+		return 0xFFFFFF00u;
+	return m;
 }
 
 u32 mascara_de(int prefijo)
