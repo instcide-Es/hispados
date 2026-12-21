@@ -312,7 +312,11 @@ def red_slirp(k8):
         hay(r, "cmdline.txt: el buzón (GET_COMMAND_LINE).", "cmdline.txt por el buzón (GET_COMMAND_LINE)")
         hay(r, "USB: 5 modo anfitrión: sí", "USB: el DWC2 en modo anfitrión")
         hay(r, "USB: 2 núcleo: GSNPSID 4f54", "diario del USB: la identificación del núcleo")
-        hay(r, "USB: 1 buzón (encender): 2 palabras, aparato 3, estado 0x1 (encendido)", "diario del USB: el encendido por el buzón")
+        if re.search(r"USB: 1 buzón \(encender y esperar\): 2 palabras, estado 0x1, \d+ ms: encendido", r):
+            bien("diario del USB: el encendido por el buzón")
+        else:
+            mal("diario del USB: el encendido por el buzón")
+        hay(r, "USB: 1c según el firmware: estado", "diario del USB: lo que dice el firmware (GET_POWER_STATE, GET_TIMING)")
         hay(r, "habilitado, velocidad", "diario del USB: el puerto raíz, habilitado")
         hay(r, "USB: en marcha con el intento A", "USB: en marcha a la primera (intento A)")
         hay(r, "USB: red CDC-ECM en el aparato", "USB: la configuración CDC-ECM elegida (la 2 de usb-net)")

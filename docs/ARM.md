@@ -1,6 +1,6 @@
 # Hispa-ARM — la gama ARM de la familia Hispa-DOS
 
-*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
+*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4 y 0.0.5), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
 
 Hispa-ARM es el miembro ARM de 64 bits (aarch64) de la familia Hispa-DOS:
 8086 → 386 → 486 → Pentium → Hispa-64 → **Hispa-ARM**. La placa del taller es
@@ -413,6 +413,36 @@ cuente**.
 
 **Sigue sin probar en la placa**: todo lo anterior (QEMU acepta las cuatro
 variantes), el LAN9514 y las divididas. La foto de la pantalla dirá.
+
+## 1.4. La 0.0.5 «de pruebas»: el paso 1 (el buzón) en la placa de verdad
+
+**Lo que dijo la foto de la 0.0.4** en la Pi 3B: «1 buzón (encender): -1
+palabras, aparato 3, estado 0x3: NO CONTESTA» y ahí se quedaba, sin leer
+siquiera GSNPSID. Lo demás del buzón iba en ese mismo arranque (frecuencia,
+HDMI, GET_COMMAND_LINE, el LED).
+
+- **La causa** (`buzon.c`): la espera a la GPU se contaba en **vueltas**
+  (2 000 000 leyendo el estado), no en tiempo. Con el ARM a 1200 MHz son
+  unas décimas de segundo: bastan para todas las peticiones menos para
+  SET_POWER_STATE del USB con «esperar», que es la única en la que el
+  firmware tarda (espera a que la corriente esté estable). Se daba por no
+  contestada (-1, y el «0x3» era lo enviado, sin tocar) y `dwc2_inicia`
+  abandonaba. En QEMU la respuesta es instantánea. Además, la respuesta
+  tardía se quedaba en el buzón para la llamada siguiente.
+- **El arreglo**: la espera es **por el reloj** (3 s); antes de cada
+  petición se tira lo que hubiera quedado sin leer; y `buzon_ultimo()` dice
+  por qué falló una llamada (no contesta a tiempo / contesta con error y su
+  código / contesta pero no a esa etiqueta) y cuánto tardó.
+- **Y no se abandona por el buzón**: si la respuesta es rara se prueba sin
+  «esperar» (1b), se pregunta el estado (GET_POWER_STATE) y la espera
+  recomendada (GET_TIMING) (1c), y **manda el núcleo**: si GSNPSID empieza
+  por 4F54, está encendido y se sigue (1d). El diario dice las dos cosas.
+- De paso (A-1 de la auditoría de Claude 1): el margen de `a_utf8`
+  (`consola.c`) escrito como «k + 4 > tam - 1» (con el búfer de MAXL*4+1 que
+  ya tenía, la línea de 66 letras de 4 octetos cabe entera).
+
+Todo lo de la 1.3 (GAHBCFG, el PHY, las variantes…) sigue **sin probar en la
+placa**: la 0.0.4 no llegó a ello.
 
 ---
 

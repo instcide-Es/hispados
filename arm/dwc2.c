@@ -246,19 +246,44 @@ int dwc2_inicia(int v)
 	variante = v;
 
 	/* 1. encender el USB: SET_POWER_STATE (0x00028001) del aparato 3,
-	 * «encendido» y «esperar» (bits 0 y 1). Una sola vez. */
+	 * «encendido» y «esperar» (bits 0 y 1). Una sola vez. En la Pi 3B de
+	 * verdad la 0.0.4 se quedó AQUÍ («-1 palabras: no contesta»): la
+	 * espera del buzón era corta para esta petición (buzon.c). Ahora la
+	 * espera es de 3 s y, pase lo que pase con el buzón, NO SE ABANDONA:
+	 * manda lo que diga el propio núcleo (GSNPSID). */
 	if (!encendido) {
-		u32 d[2] = { 3, 3 };
+		u32 d[2] = { 3, 3 }, cod, ms;
 		int r = buzon_etiqueta(0x00028001, d, 2, 2);
-		usb_anota("1 buzón (encender): %d palabras, aparato %u, estado 0x%x%s", r, d[0], d[1],
-			  r < 2 ? ": NO CONTESTA" : (d[1] & 2) ? ": NO EXISTE" :
-			  (d[1] & 1) ? " (encendido)" : ": NO SE ENCIENDE");
-		if (r < 2 || !(d[1] & 1)) {
-			estado = "el firmware no lo enciende";
-			return 0;
+		const char *que = buzon_ultimo(&cod, &ms);
+		int bien = r >= 2 && (d[1] & 1) && !(d[1] & 2);
+		usb_anota("1 buzón (encender y esperar): %d palabras, estado 0x%x, %u ms: %s%s", r, d[1], ms,
+			  r < 0 ? que : (d[1] & 2) ? "dice que NO EXISTE" : (d[1] & 1) ? "encendido" : "NO SE ENCIENDE",
+			  r < 0 && cod ? " (código abajo)" : "");
+		if (r < 0 && cod)
+			usb_anota("1 el código de esa respuesta: %08x", cod);
+		if (!bien) {
+			/* otra vez sin «esperar» (la espera la ponemos aquí) */
+			d[0] = 3; d[1] = 1;
+			r = buzon_etiqueta(0x00028001, d, 2, 2);
+			que = buzon_ultimo(&cod, &ms);
+			usb_anota("1b buzón (encender, sin esperar): %d palabras, estado 0x%x, %u ms: %s (%08x)",
+				  r, d[1], ms, que, cod);
+			espera_us(500000);
 		}
+		/* lo que el firmware dice ahora: GET_POWER_STATE (0x00020001) y
+		 * lo que pide esperar tras encender, GET_TIMING (0x00020002) */
+		u32 e[2] = { 3, 0 }, t[2] = { 3, 0 };
+		int re = buzon_etiqueta(0x00020001, e, 1, 2);
+		int rt = buzon_etiqueta(0x00020002, t, 1, 2);
+		usb_anota("1c según el firmware: estado 0x%x (%d palabras)%s; espera pedida %u us (%d)", e[1], re,
+			  re < 2 ? " no lo dice" : (e[1] & 2) ? " NO EXISTE" : (e[1] & 1) ? " encendido" : " APAGADO",
+			  t[1], rt);
+		if (rt >= 2 && t[1] && t[1] <= 2000000)
+			espera_us(t[1]);
 		espera_us(20000);
 		encendido = 1;
+		if (!bien)
+			usb_anota("1d el buzón no lo confirma: se sigue y se mira si el núcleo contesta (GSNPSID)");
 	}
 	version = lee32(GSNPSID);
 	u32 hw2 = lee32(GHWCFG2), hw3 = lee32(GHWCFG3), hw4 = lee32(GHWCFG4);
@@ -269,7 +294,10 @@ int dwc2_inicia(int v)
 			  lee32(GUSBCFG), lee32(GAHBCFG), lee32(GOTGCTL), lee32(HPRT));
 	}
 	if ((version & 0xFFFF0000u) != 0x4F540000u) {	/* «OT»: el DWC2 */
-		estado = "no está (GSNPSID)";
+		if (v == 0)
+			usb_anota("el núcleo NO CONTESTA (GSNPSID no empieza por 4f54): apagado o no está");
+		version = 0;
+		estado = "el núcleo no contesta (GSNPSID)";
 		return 0;
 	}
 	if (((hw2 >> 3) & 3) != 2) {	/* OTG_ARCH: 2 = DMA interno */

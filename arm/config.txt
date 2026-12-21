@@ -1,4 +1,4 @@
-# config.txt de Hispa-ARM 0.0.4 «de pruebas» (la red) para la
+# config.txt de Hispa-ARM 0.0.5 «de pruebas» (la red) para la
 # Raspberry Pi 3 (3B y 3B+). Lo lee el firmware de la GPU antes de arrancar
 # Hispa-ARM. Se puede cambiar desde Windows (es un archivo de texto).
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

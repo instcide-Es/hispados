@@ -12,7 +12,7 @@ typedef unsigned long long u64;
 typedef long long          i64;
 typedef unsigned long      usize;
 
-#define HISPA_ARM_VERSION "0.0.4"
+#define HISPA_ARM_VERSION "0.0.5"
 #define HISPA_ARM_ETAPA   "la red (etapa 4 adelantada)"
 
 /* Lo que va a la placa: todo lo que depende de la Raspberry Pi 3 está aquí y
@@ -72,6 +72,8 @@ void serie_desconecta_eco(void);
 /* buzon.c: el buzón de la GPU (propiedades del firmware) */
 int buzon_llama(volatile u32 *msg);        /* 1 si la GPU contestó bien */
 int buzon_etiqueta(u32 etiqueta, u32 *datos, int n_ent, int n_sal);
+/* cómo fue la última llamada: el motivo (texto), el código de la respuesta y los ms */
+const char *buzon_ultimo(u32 *codigo, u32 *ms);
 void buzon_gpio_expansor(u32 pata, u32 estado);
 
 /* placa.c: los datos de la placa, lo que cambia (temperatura, frecuencia,

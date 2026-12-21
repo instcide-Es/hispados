@@ -192,7 +192,7 @@ static int a_utf8(char *b, int tam)
 	int k = 0;
 	for (int i = 0; i < C->n; i++) {
 		u32 u = C->lin[i];
-		if (k + 4 >= tam)
+		if (k + 4 > tam - 1)	/* sitio para la letra más larga (4) y el cero final */
 			break;
 		if (u < 0x80) b[k++] = (char)u;
 		else if (u < 0x800) {

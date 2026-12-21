@@ -1,17 +1,21 @@
-HISPA-ARM 0.0.4 «DE PRUEBAS»: LA RED Y EL DIAGNÓSTICO DEL USB
+HISPA-ARM 0.0.5 «DE PRUEBAS»: LA RED Y EL DIAGNÓSTICO DEL USB
 (RASPBERRY PI 3 MODEL B)
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
-Para qué: la 0.0.3 NO ponía en marcha el USB en la Raspberry de verdad (ni
-la red de la placa, ni el teclado USB, ni el adaptador USB-Ethernet: «Sin
-tarjeta de red»). Esta 0.0.4:
-  - Arregla lo que más probablemente fallaba al encender el chip del USB
-    (son cosas que el emulador del PC no comprueba; solo se ven en la placa).
-  - Y, por si aún fallara algo, LA PANTALLA LO CUENTA PASO A PASO: si no
-    hay red ni teclado USB, sale en grande «DIAGNÓSTICO DEL USB» con una
-    lista numerada de lo que ha ido haciendo y dónde se ha quedado. Con
-    UNA FOTO de esa pantalla, Claude sabe qué arreglar. No hace falta
-    teclado ni cable serie.
+Para qué: ni la 0.0.3 ni la 0.0.4 ponían en marcha el USB en la Raspberry
+de verdad (ni la red de la placa, ni el teclado USB, ni el adaptador
+USB-Ethernet). Su foto de la 0.0.4 dijo dónde: en el PASO 1, al pedirle al
+firmware que encienda el USB («1 buzón (encender): -1 palabras… NO
+CONTESTA»). Esta 0.0.5:
+  - Arregla eso: Hispa-ARM esperaba la respuesta del firmware muy poco
+    tiempo (unas décimas de segundo; encender el USB tarda más). Ahora
+    espera hasta 3 segundos y, aunque el firmware no conteste, SIGUE
+    ADELANTE y mira si el chip del USB está encendido.
+  - Lleva los arreglos de la 0.0.4 para los pasos siguientes (que en la
+    placa aún no se han podido probar, porque se quedaba en el 1).
+  - Y, como en la 0.0.4, si aún fallara algo LA PANTALLA LO CUENTA PASO A
+    PASO: sin red ni teclado USB sale «DIAGNÓSTICO DEL USB» con la lista
+    numerada. Con UNA FOTO de esa pantalla, Claude sabe qué arreglar.
 Si todo va bien, es lo mismo que se quería con la 0.0.3: RED POR CABLE y
 una CONSOLA REMOTA (puerto 2323, con CLAVE) para que Claude pueda
 conectarse desde la Pi 5 de casa; dos líneas en la pantalla, «Red» y
@@ -36,7 +40,7 @@ LO QUE HACE FALTA
 
 PASO A PASO
 
-1. Descomprima Hispa-ARM-0.0.4-RPi3.zip: sale Hispa-ARM-0.0.4-RPi3.img.
+1. Descomprima Hispa-ARM-0.0.5-RPi3.zip: sale Hispa-ARM-0.0.5-RPi3.img.
 
 2. Grábela en la micro-SD con Rufus: Dispositivo = la micro-SD;
    «Seleccionar» → el .img; si pregunta cómo escribirla, elija «Escribir
@@ -75,7 +79,7 @@ PASO A PASO
 
 5. Lo que tiene que ver, en unos 5-10 segundos:
    - El arco iris de la Raspberry y luego la pantalla de Hispa-ARM con
-     «versión 0.0.4 «de pruebas» · la red (etapa 4 adelantada)».
+     «versión 0.0.5 «de pruebas» · la red (etapa 4 adelantada)».
    - En el conector de red de la Pi se encienden sus lucecitas.
    - Línea «Red:», EN VERDE:
        192.168.1.30 (fija), 100 Mbit/s; MAC ··:··:··:··:xx:xx
@@ -99,7 +103,8 @@ SI SIGUE SIN RED: LA FOTO (lo más importante de esta versión)
   teclado, en vez de los datos de siempre la pantalla enseña:
 
       DIAGNÓSTICO DEL USB: haga una FOTO de esta pantalla y mándesela a Claude
-      1 buzón (encender): ...
+      1 buzón (encender y esperar): ...
+      1c según el firmware: ...
       2 núcleo: GSNPSID ...
       3 antes: ...
       4 intento A ...

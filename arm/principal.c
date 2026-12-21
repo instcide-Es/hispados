@@ -1,4 +1,4 @@
-/* principal.c - Hispa-ARM 0.0.4 (la red, adelantando la etapa 4) en la
+/* principal.c - Hispa-ARM 0.0.5 (la red, adelantando la etapa 4) en la
  * Raspberry Pi 3B y 3B+ y en QEMU -M raspi3b: saluda por la serie, sube el
  * ARM a su frecuencia máxima, pone la pantalla a la resolución del monitor
  * con los datos de la placa y una zona que repite la consola serie, pone en
