@@ -47,33 +47,69 @@ static int ocupado;
 /* lo que sale se junta y se manda de una vez */
 static u8 salida[2048];
 static int sal_n;
+static u64 atasco_ms;		/* desde cuándo no sale nada (0: sale bien) */
+#define ATASCO_ESPERA_MS 300	/* lo más que se espera, de una vez, sin avanzar */
+#define ATASCO_CORTA_S   15	/* sin poder mandar nada: se corta la sesión */
 
+/* 0.0.6 (H-1 de la auditoría): antes se esperaba hasta ~10 s a que la otra
+ * punta abriera la ventana, también antes de la clave: un equipo con la
+ * ventana a cero congelaba la pantalla, la serie y la vigilancia del calor.
+ * Ahora: antes de la clave, nunca se espera; dentro, como mucho 300 ms SIN
+ * AVANCE (mientras la otra punta va confirmando, se sigue, para que una
+ * orden larga salga entera) y, si se atasca, ya no se espera más: lo que
+ * no cabe se queda en salida[] para la siguiente vuelta del bucle, y si en
+ * 15 s no sale nada, se corta la sesión (remoto_segundo). */
 static void vacia_salida(void)
 {
-	if (sesion && sal_n) {
-		int k = 0, vueltas = 0;
-		while (k < sal_n && vueltas++ < 200) {
-			int r = tcp_escribe(sesion, salida + k, sal_n - k);
-			k += r;
-			if (k < sal_n) {
-				/* el anillo lleno: que salga algo */
-				for (int i = 0; i < 50 && tcp_libre(sesion) < 512; i++) {
-					red.nic->sondea();
-					tcp_sondea();
-					espera_us(1000);
-				}
-				if (!sesion)
-					break;
-			}
-		}
+	if (!sesion) {
+		sal_n = 0;
+		return;
 	}
-	sal_n = 0;
+	int k = 0;
+	u64 tope = 0;
+	while (k < sal_n && sesion) {
+		int r = tcp_escribe(sesion, salida + k, sal_n - k);
+		k += r;
+		if (k >= sal_n)
+			break;
+		if (r > 0)
+			tope = 0;			/* avanza: el plazo empieza otra vez */
+		if (fase != 1 || atasco_ms)
+			break;				/* no se espera */
+		u64 t = red_ms();
+		if (!tope)
+			tope = t + ATASCO_ESPERA_MS;
+		if (t >= tope) {
+			atasco_ms = t;
+			break;
+		}
+		red.nic->sondea();
+		tcp_sondea();
+		espera_us(1000);
+	}
+	if (!sesion) {
+		sal_n = 0;
+		return;
+	}
+	if (k > sal_n)
+		k = sal_n;
+	if (k < sal_n && !atasco_ms)
+		atasco_ms = red_ms();		/* no cupo todo (antes de la clave, sin esperar) */
+	for (int i = k; i < sal_n; i++)
+		salida[i - k] = salida[i];
+	sal_n -= k;
+	if (sal_n == 0)
+		atasco_ms = 0;
+	else if (k > 0 && atasco_ms)
+		atasco_ms = red_ms();			/* algo ha salido: cuenta otra vez */
 }
 
 static void letra(char c)
 {
 	if (sal_n >= (int)sizeof salida)
 		vacia_salida();
+	if (sal_n >= (int)sizeof salida)
+		return;			/* atascada y llena: se pierde (y se cortará) */
 	salida[sal_n++] = (u8)c;
 }
 
@@ -148,6 +184,7 @@ static void abre(TcpConexion *c)
 	memset(&telnet, 0, sizeof telnet);
 	ent_mete = ent_saca = 0;
 	sal_n = 0;
+	atasco_ms = 0;
 	sesiones++;
 	apunta("Consola remota: conexión desde %s (pidiendo la clave).", b);
 	dice("Hispa-ARM %s «de pruebas»: consola remota.\n", HISPA_ARM_VERSION);
@@ -301,6 +338,18 @@ void remoto_segundo(void)
 {
 	if (!sesion)
 		return;
+	if (atasco_ms && red_ms() >= atasco_ms + ATASCO_CORTA_S * 1000ULL) {
+		/* la otra punta no recibe nada (ventana a cero): fuera, sin FIN
+		 * (no saldría) */
+		TcpConexion *c = sesion;
+		apunta("Consola remota: cortada (%u s sin poder mandarle nada).", ATASCO_CORTA_S);
+		cerrada(c);
+		c->srv = 0;
+		tcp_corta(c);
+		return;
+	}
+	if (sal_n)
+		vacia_salida();
 	u64 s = segundos_encendido();
 	if (fase == 0 && s >= desde_s + ESPERA_CLAVE_S) {
 		dice("\nSe acabó el tiempo para la clave.\n");

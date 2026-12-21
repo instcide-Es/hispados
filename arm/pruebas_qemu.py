@@ -434,6 +434,7 @@ def red_slirp(k8):
             mal("hispa_remoto.py no acaba")
 
         mensajes_slirp(q, cli, env)
+        atasco_slirp(q)
 
         print("  -- claves malas y el freno --", flush=True)
         time.sleep(2)
@@ -644,6 +645,48 @@ def mensajes_slirp(q, cli, env):
             mal("hispa_remoto.py con un mensaje largo: %d %r" % (p.returncode, p.stderr[:120]))
     except subprocess.TimeoutExpired:
         mal("hispa_remoto.py (mensaje largo) no acaba")
+    time.sleep(1)
+
+
+def atasco_slirp(q):
+    """H-1: quien no lee (ventana a cero) no congela la placa y se le corta"""
+    print("  -- H-1: una remota que no lee (ventana a cero) --", flush=True)
+    s = socket.socket()
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
+    s.settimeout(5)
+    s.connect(("127.0.0.1", PUERTO))
+    lee_hasta(s, "Clave: ")
+    s.sendall((CLAVE + "\r\n").encode())
+    lee_hasta(s, "Hispa-ARM> ")
+    desde = q.largo()
+    s.sendall(b"usb\r\n" * 150)        # cientos de KiB de respuesta, sin leer nada
+    peor, ok_todas = 0.0, True
+    fin = time.time() + 32
+    while time.time() < fin and "sin poder mandarle nada" not in q.texto(desde):
+        t0 = time.time()
+        ok, r = q.orden("hora", "reloj con pila", tope=5)
+        peor = max(peor, time.time() - t0)
+        ok_todas = ok_todas and ok
+        try:
+            s.sendall(b"\x15")             # Ctrl+U: que no se corte por inactividad
+        except OSError:
+            break
+        time.sleep(2)
+    if ok_todas and peor < 2.5:
+        bien("con la remota atascada, la pantalla y la serie siguen contestando (peor: %.1f s)" % peor)
+    else:
+        mal("con la remota atascada, la placa no contesta bien (peor: %.1f s)" % peor)
+    hay(q.texto(desde), "Consola remota: cortada (15 s sin poder mandarle nada).", "H-1: la sesión atascada se corta")
+    s.close()
+    time.sleep(1)
+    s = conecta()
+    lee_hasta(s, "Clave: ")
+    s.sendall((CLAVE + "\r\n").encode())
+    b = lee_hasta(s, "Hispa-ARM> ").decode("utf-8", "replace")
+    hay(b, "Bienvenido", "H-1: después se puede entrar otra vez")
+    s.sendall(b"salir\r\n")
+    lee_hasta(s, "Hasta luego")
+    s.close()
     time.sleep(1)
 
 
