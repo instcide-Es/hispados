@@ -41,6 +41,11 @@ static int envia(const u8 *t, int n)
 
 static void sondea(void)
 {
+	if (ap && !ap->usado) {		/* lo han desenchufado */
+		ap = 0;
+		nic.enlace = 0;
+		serie_dice("Red: se ha quitado el adaptador CDC-ECM.");
+	}
 	if (!ap)
 		return;
 	for (int vueltas = 0; vueltas < 4; vueltas++) {
@@ -79,6 +84,8 @@ int cdcecm_prueba(UsbAparato *a)
 	}
 	if (ifz_com < 0 || ifz_datos < 0)
 		return 0;
+	if (ap && ap->usado)
+		return 0;		/* ya hay uno: un solo adaptador CDC-ECM */
 	ap = a;
 	if (usb_pon_interfaz(a, ifz_datos, 1) < 0 ||
 	    !usb_extremo(a, ifz_datos, 1, EP_GRANEL, 1, &ex_in) ||
@@ -108,12 +115,15 @@ int cdcecm_prueba(UsbAparato *a)
 	nic.enlace = 1;
 	nic.mbps = a->vel == USB_ALTA ? 100 : 10;
 	nic.duplex = 1;
-	pedido.canal = 1;
+	pedido.canal = CANAL_CDCECM;
 	pedido.ex = &ex_in;
 	pedido.buf = rx;
 	pedido.tam = sizeof rx - sizeof rx % ex_in.mps;
+	pedido.armado = 0;
 	dwc2_arma(&pedido);
 	a->controlador = "red CDC-ECM";
+	usb_anota("red CDC-ECM en el aparato %d (%04x:%04x): interfaces %d y %d, granel %d/%d de %u",
+		  a->dir, a->vid, a->pid, ifz_com, ifz_datos, ex_in.num, ex_out.num, ex_in.mps);
 	red_nic(&nic);
 	return 1;
 }

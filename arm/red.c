@@ -75,12 +75,32 @@ void mac_texto(char *b, int n, const u8 *m, int completa)
 int red_lista(void) { return red.nic != 0; }
 int red_con_ip(void) { return red.ip != 0; }
 
+/* Las tarjetas (0.0.4: puede haber más de una: el LAN9514 de la placa y un
+ * adaptador USB; y pueden llegar con la placa ya en marcha). Se usa la
+ * primera; si se queda sin cable y otra lo tiene, se pasa a esa. */
+#define MAX_NICS 4
+static RedNic *nics[MAX_NICS];
+static int n_nics, config_leida;
+static RedNic *sondeando;
+static void arranca(void);
+static int nota(RedNic *n) { return !n->enlace ? 0 : n->vigila ? 2 : 1; }
+
 void red_nic(RedNic *n)
 {
-	red.nic = n;
+	int esta = 0;
+	for (int i = 0; i < n_nics; i++)
+		if (nics[i] == n)
+			esta = 1;
+	if (!esta && n_nics < MAX_NICS)
+		nics[n_nics++] = n;
 	char m[32];
 	mac_texto(m, sizeof m, n->mac, 0);
 	serie_dice("Red: %s, MAC %s.", n->nombre, m);
+	if (!red.nic) {
+		red.nic = n;
+		if (config_leida)
+			arranca();	/* enchufada con la placa ya en marcha */
+	}
 }
 
 /* ---- Ethernet y ARP ---- */
@@ -309,8 +329,8 @@ static void ip_recibe(const u8 *p, int n)
 
 void red_recibe(const u8 *t, int n)
 {
-	if (!red.nic || n < 14)
-		return;
+	if (!red.nic || n < 14 || (sondeando && sondeando != red.nic))
+		return;			/* lo de una tarjeta que no es la que se usa, fuera */
 	red.nic->rx++;
 	u16 tipo = lee16(t + 12);
 	if (tipo == 0x0806)
@@ -350,22 +370,38 @@ void red_inicia(void)
 		} else
 			serie_dice("Red: «hispa.ip=%s» en cmdline.txt no es una dirección; uso DHCP.", b);
 	}
-	if (!red.nic)
-		return;
+	config_leida = 1;
+	if (red.nic)
+		arranca();
+}
+
+/* con una tarjeta (la primera, o al cambiar de una a otra): la dirección y,
+ * la primera vez, la consola remota */
+static void arranca(void)
+{
+	static int remota;
 	if (red.sin_dhcp)
 		pon_fija();
 	else {
+		red.ip = 0;
 		red.origen = "esperando a DHCP";
 		dhcp_inicia();
 	}
-	remoto_inicia();
+	if (!remota) {
+		remota = 1;
+		remoto_inicia();
+	}
 }
 
 void red_sondea(void)
 {
 	if (!red.nic)
 		return;
-	red.nic->sondea();
+	for (int i = 0; i < n_nics; i++) {
+		sondeando = nics[i];
+		nics[i]->sondea();
+	}
+	sondeando = 0;
 	tcp_sondea();
 	if (pendiente_n && red_ms() - pendiente_ms > 2000)
 		pendiente_n = 0;
@@ -376,8 +412,24 @@ void red_segundo(void)
 {
 	if (!red.nic)
 		return;
-	if (red.nic->vigila)
-		red.nic->vigila();
+	for (int i = 0; i < n_nics; i++)
+		if (nics[i]->vigila)
+			nics[i]->vigila();
+	/* la mejor: con cable sabido (2) > con cable supuesto, la CDC-ECM,
+	 * que no lo dice (1) > sin cable (0). Si otra es mejor que la que se
+	 * usa durante 5 s seguidos (lo que tarda en negociar el cable), a ella. */
+	static int peor;
+	RedNic *mejor = red.nic;
+	for (int i = 0; i < n_nics; i++)
+		if (nota(nics[i]) > nota(mejor))
+			mejor = nics[i];
+	peor = mejor != red.nic ? peor + 1 : 0;
+	if (peor >= 5) {
+		red.nic = mejor;
+		peor = 0;
+		serie_dice("Red: paso a la tarjeta con cable: %s.", red.nic->nombre);
+		arranca();
+	}
 	if (!red.sin_dhcp)
 		dhcp_segundo();
 	remoto_segundo();

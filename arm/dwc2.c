@@ -36,8 +36,30 @@
  * Circle, cuyo código NO se ha mirado ni copiado para esto): que en DMA de
  * búfer los NAK de granel/control los repite el propio controlador sin
  * pararse (y aun así aquí se aguanta que se pare con NAK, como hace QEMU),
- * y el tamaño de las colas. La configuración del PHY (GUSBCFG) se deja
- * como la deja el firmware de la GPU, que ya ha usado el USB al arrancar.
+ * y el tamaño de las colas.
+ *
+ * 0.0.4 (la 0.0.3 no enumeró NADA en la Pi 3B de verdad; en QEMU sí): la
+ * puesta en marcha ya no supone nada de cómo deja el chip el firmware (que
+ * al arrancar de la tarjeta NO toca el USB):
+ *  - el PHY se elige a mano según lo que el propio núcleo dice que tiene
+ *    (GHWCFG2.HSPhyType, GHWCFG4.UTMI width): UTMI+ de 8 bits, GUSBCFG.
+ *    PHYIf, ULPI_UTMI_Sel, PHYSel y USBTrdTim (todo ello en los manuales
+ *    de Intel y de Rockchip), ANTES del reinicio del núcleo;
+ *  - GAHBCFG: en el BCM2835/6/7 el campo HBstLen (bits 4:1) NO es el de
+ *    Synopsys: Broadcom lo cambió (bit 4: «esperar a que acaben las
+ *    escrituras AXI» antes de dar por parado el canal; bits 3:1, la ráfaga
+ *    AXI máxima). ESTO NO VIENE en los manuales de Intel ni de Rockchip:
+ *    se sabe SOLO por lo que hacen públicamente Linux (su parámetro de
+ *    plataforma para el bcm2835 es el valor 0x10) y Circle/USPi; se usa el
+ *    DATO (un valor de registro), no su código, que no se ha copiado. La
+ *    0.0.3 escribía ahí 3 (INCR4 de Synopsys = ráfaga 3 y SIN esperar a
+ *    las escrituras), que es el principal sospechoso;
+ *  - como no se puede depurar en la placa, se prueban VARIANTES de esa
+ *    puesta en marcha (dwc2_variantes) hasta que el aparato del puerto
+ *    raíz conteste, y todo se apunta en el diario del USB (usb_anota),
+ *    que sale en la pantalla, por la serie y con la orden «usb»;
+ *  - PING (HCTSIZ.DoPng) al repetir una salida de alta velocidad que el
+ *    aparato ha frenado con NAK o NYET (USB 2.0, 8.5.1).
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "usb.h"
@@ -52,10 +74,13 @@
 #define GRXFSIZ    (USB_BASE + 0x024)
 #define GNPTXFSIZ  (USB_BASE + 0x028)
 #define GSNPSID    (USB_BASE + 0x040)
+#define GHWCFG1    (USB_BASE + 0x044)
 #define GHWCFG2    (USB_BASE + 0x048)
 #define GHWCFG3    (USB_BASE + 0x04C)
+#define GHWCFG4    (USB_BASE + 0x050)
 #define HPTXFSIZ   (USB_BASE + 0x100)
 #define HCFG       (USB_BASE + 0x400)
+#define HFIR       (USB_BASE + 0x404)
 #define HFNUM      (USB_BASE + 0x408)
 #define HAINT      (USB_BASE + 0x414)
 #define HAINTMSK   (USB_BASE + 0x418)
@@ -74,8 +99,22 @@
 #define TXFFLSH    (1u << 5)
 #define AHBIDLE    (1u << 31)
 /* GUSBCFG */
+#define PHYIF16    (1u << 3)	/* 1: UTMI+ de 16 bits; 0: de 8 */
+#define ULPI_SEL   (1u << 4)	/* 1: ULPI; 0: UTMI+ */
+#define PHYSEL_FS  (1u << 6)	/* 1: el transceptor de velocidad completa */
+#define SRPCAP     (1u << 8)
+#define HNPCAP     (1u << 9)
+#define TRDTIM(n)  ((u32)(n) << 10)
+#define ULPI_FSLS  (1u << 17)
+#define ULPI_CLKSUSM (1u << 19)
+#define ULPI_EXTVBUSDRV (1u << 20)
+#define TERMSELDLPULSE (1u << 22)
 #define FORCEHOST  (1u << 29)
 #define FORCEDEV   (1u << 30)
+/* GAHBCFG */
+#define AHB_DMA    (1u << 5)
+/* HCTSIZ */
+#define DOPNG      (1u << 31)
 /* HPRT: los bits 1, 2, 3 y 5 se borran escribiendo 1 (el 2, PRTENA, ¡apaga
  * el puerto!): al escribir HPRT se quitan siempre */
 #define PRTCONNSTS (1u << 0)
@@ -123,11 +162,34 @@ static u32 errores;
  * paquete entero aunque se pidan menos octetos) y el de SETUP */
 static u8 __attribute__((aligned(64))) rebote[4096];
 static u8 __attribute__((aligned(64))) setup[8];
+/* cómo quedó el canal en el último fallo (para el diario) */
+static u32 f_hcint, f_hcchar, f_hctsiz;
+static u32 fallos_control, atascos_control;
 
+/* Las variantes de la puesta en marcha (ver la cabecera): se prueban en
+ * orden hasta que el aparato del puerto raíz conteste. La A es la que se
+ * cree buena para el BCM2837; la C es lo que hacía la 0.0.3 con el PHY
+ * elegido a mano; la D, DMA sin ráfagas. */
+static const struct {
+	const char *letra;
+	int phy;		/* 1: elegir el PHY a mano; 0: como esté */
+	u32 ahb;		/* GAHBCFG (sin el bit de interrupciones) */
+} variantes[] = {
+	{ "A", 1, AHB_DMA | (1u << 4) },
+	{ "B", 0, AHB_DMA | (1u << 4) },
+	{ "C", 1, AHB_DMA | (3u << 1) },
+	{ "D", 1, AHB_DMA },
+};
+static int variante = -1;
+
+int dwc2_variantes(void) { return (int)(sizeof variantes / sizeof variantes[0]); }
+int dwc2_variante_phy(int v) { return variantes[v].phy; }
+const char *dwc2_variante(void) { return variante < 0 ? "-" : variantes[variante].letra; }
 const char *dwc2_estado(void) { return estado; }
 u32 dwc2_version(void) { return version; }
 int dwc2_canales(void) { return n_canales; }
 u32 dwc2_errores(void) { return errores; }
+u32 dwc2_fallos_control(void) { return fallos_control; }
 
 static u64 ahora_us(void)
 {
@@ -159,56 +221,126 @@ static void canal_para(int c)
 	escribe32(HCINT(c), 0xFFFFFFFF);
 }
 
-int dwc2_inicia(void)
+/* los registros de ahora mismo, para la orden «usb» */
+void dwc2_registros(u32 *r)
 {
+	r[0] = lee32(GSNPSID);
+	r[1] = lee32(GUSBCFG);
+	r[2] = lee32(GAHBCFG);
+	r[3] = lee32(GINTSTS);
+	r[4] = lee32(HCFG);
+	r[5] = lee32(HFNUM);
+	r[6] = lee32(HPRT);
+	r[7] = lee32(GOTGCTL);
+}
+
+/* La puesta en marcha, con la variante v. Cada paso se apunta en el diario
+ * (con los valores de los registros: es lo que se ve en la pantalla). */
+int dwc2_inicia(int v)
+{
+	static int encendido;
+	u64 t0;
+	listo = 0;
+	if (v < 0 || v >= dwc2_variantes())
+		v = 0;
+	variante = v;
+
 	/* 1. encender el USB: SET_POWER_STATE (0x00028001) del aparato 3,
-	 * «encendido» y «esperar» (bits 0 y 1) */
-	u32 d[2] = { 3, 3 };
-	if (buzon_etiqueta(0x00028001, d, 2, 2) < 2 || !(d[1] & 1)) {
-		estado = "el firmware no lo enciende";
-		return 0;
+	 * «encendido» y «esperar» (bits 0 y 1). Una sola vez. */
+	if (!encendido) {
+		u32 d[2] = { 3, 3 };
+		int r = buzon_etiqueta(0x00028001, d, 2, 2);
+		usb_anota("1 buzón (encender): %d palabras, aparato %u, estado 0x%x%s", r, d[0], d[1],
+			  r < 2 ? ": NO CONTESTA" : (d[1] & 2) ? ": NO EXISTE" :
+			  (d[1] & 1) ? " (encendido)" : ": NO SE ENCIENDE");
+		if (r < 2 || !(d[1] & 1)) {
+			estado = "el firmware no lo enciende";
+			return 0;
+		}
+		espera_us(20000);
+		encendido = 1;
 	}
 	version = lee32(GSNPSID);
+	u32 hw2 = lee32(GHWCFG2), hw3 = lee32(GHWCFG3), hw4 = lee32(GHWCFG4);
+	if (v == 0) {
+		usb_anota("2 núcleo: GSNPSID %08x HW1 %08x HW2 %08x HW3 %08x HW4 %08x",
+			  version, lee32(GHWCFG1), hw2, hw3, hw4);
+		usb_anota("3 antes: GUSBCFG %08x GAHBCFG %08x GOTGCTL %08x HPRT %08x",
+			  lee32(GUSBCFG), lee32(GAHBCFG), lee32(GOTGCTL), lee32(HPRT));
+	}
 	if ((version & 0xFFFF0000u) != 0x4F540000u) {	/* «OT»: el DWC2 */
 		estado = "no está (GSNPSID)";
 		return 0;
 	}
-	u32 hw2 = lee32(GHWCFG2);
 	if (((hw2 >> 3) & 3) != 2) {	/* OTG_ARCH: 2 = DMA interno */
 		estado = "sin DMA interno";
 		return 0;
 	}
 	n_canales = (int)((hw2 >> 14) & 15) + 1;
 
-	/* 2. sin interrupciones (se sondea) y el núcleo reiniciado */
+	/* 2. sin interrupciones (se sondea); el PHY, elegido; y el núcleo
+	 * reiniciado (el cambio de PHY solo vale tras un reinicio) */
 	escribe32(GAHBCFG, lee32(GAHBCFG) & ~1u);
 	escribe32(GINTMSK, 0);
+	u32 cfg = lee32(GUSBCFG);
+	int hs = (int)((hw2 >> 6) & 3);		/* 1 UTMI+, 2 ULPI, 3 los dos */
+	int ancho = (int)((hw4 >> 14) & 3);	/* 0: 8 bits; 1: 16; 2: a elegir */
+	const char *phy = "como estaba";
+	if (variantes[v].phy && (hs == 1 || hs == 3)) {
+		cfg &= ~(ULPI_SEL | PHYSEL_FS | ULPI_FSLS | ULPI_CLKSUSM | ULPI_EXTVBUSDRV |
+			 TERMSELDLPULSE | TRDTIM(15));
+		if (ancho == 1) {
+			cfg |= PHYIF16 | TRDTIM(5);
+			phy = "UTMI+ 16 bits";
+		} else {
+			cfg &= ~PHYIF16;
+			cfg |= TRDTIM(9);
+			phy = "UTMI+ 8 bits";
+		}
+	}
+	cfg &= ~(SRPCAP | HNPCAP | FORCEDEV);
+	escribe32(GUSBCFG, cfg);
 	if (!espera_bits(GRSTCTL, AHBIDLE, 1, 100000)) {
+		usb_anota("4 intento %s: el bus AHB no se para (GRSTCTL %08x)", variantes[v].letra, lee32(GRSTCTL));
 		estado = "el bus AHB no se para";
 		return 0;
 	}
+	t0 = ahora_us();
 	escribe32(GRSTCTL, CSFTRST);
-	if (!espera_bits(GRSTCTL, CSFTRST, 0, 100000)) {
+	if (!espera_bits(GRSTCTL, CSFTRST, 0, 200000)) {
+		usb_anota("4 intento %s: el reinicio NO ACABA (GRSTCTL %08x)", variantes[v].letra, lee32(GRSTCTL));
 		estado = "no acaba de reiniciarse";
 		return 0;
 	}
-	espera_bits(GRSTCTL, AHBIDLE, 1, 100000);
-	espera_us(20000);
+	u32 t_rst = (u32)(ahora_us() - t0);
+	int parado = espera_bits(GRSTCTL, AHBIDLE, 1, 100000);
+	espera_us(100000);		/* que el PHY y sus relojes se asienten */
 	escribe32(PCGCCTL, 0);		/* relojes sin parar */
+	if (v == 0)
+		usb_anota("4 intento %s (PHY %s, GAHBCFG %02x): reinicio en %u us%s", variantes[v].letra, phy,
+			  variantes[v].ahb, t_rst, parado ? "" : "; AHB SIN PARAR");
 
-	/* 3. modo anfitrión (forzado: la Pi 3 no tiene la pata ID) */
-	u32 cfg = lee32(GUSBCFG);
+	/* 3. modo anfitrión (forzado: la Pi 3 no tiene la pata ID). El
+	 * reinicio no debe tocar lo del PHY, pero se vuelve a poner. */
+	cfg = (lee32(GUSBCFG) & (FORCEHOST | FORCEDEV)) | (cfg & ~(FORCEHOST | FORCEDEV));
 	cfg &= ~FORCEDEV;
 	cfg |= FORCEHOST;
 	escribe32(GUSBCFG, cfg);
-	espera_us(50000);
-	if (!(lee32(GINTSTS) & 1)) {	/* CURMOD: 1 = anfitrión */
+	t0 = ahora_us();
+	int anfitrion = espera_bits(GINTSTS, 1, 1, 500000);	/* CURMOD: 1 = anfitrión */
+	u32 t_modo = (u32)((ahora_us() - t0) / 1000);
+	if (t_modo < 100)
+		espera_us((100 - t_modo) * 1000);	/* el cambio forzado tarda (25 ms o más) */
+	if (v == 0 || !anfitrion)
+		usb_anota("5 modo anfitrión: %s en %u ms (GINTSTS %08x GUSBCFG %08x)", anfitrion ? "sí" : "NO",
+			  t_modo, lee32(GINTSTS), lee32(GUSBCFG));
+	if (!anfitrion) {
 		estado = "no pasa a modo anfitrión";
 		return 0;
 	}
 
 	/* 4. las colas (en palabras de 4 octetos), dentro de lo que tiene */
-	u32 total = lee32(GHWCFG3) >> 16;
+	u32 total = hw3 >> 16;
 	u32 rx = 1024, np = 512, per = 512;
 	if (total && rx + np + per > total) {
 		rx = total / 2; np = total / 4; per = total - rx - np;
@@ -217,23 +349,34 @@ int dwc2_inicia(void)
 	escribe32(GNPTXFSIZ, rx | (np << 16));
 	escribe32(HPTXFSIZ, (rx + np) | (per << 16));
 	escribe32(GRSTCTL, TXFFLSH | (0x10u << 6));	/* todas las de salida */
-	espera_bits(GRSTCTL, TXFFLSH, 0, 10000);
+	int v1 = espera_bits(GRSTCTL, TXFFLSH, 0, 10000);
 	escribe32(GRSTCTL, RXFFLSH);
-	espera_bits(GRSTCTL, RXFFLSH, 0, 10000);
+	int v2 = espera_bits(GRSTCTL, RXFFLSH, 0, 10000);
 
 	/* 5. el reloj del PHY de alta (30/60 MHz) y sin limitarse a completa */
 	escribe32(HCFG, lee32(HCFG) & ~7u);
-	/* 6. DMA, ráfagas INCR4; los canales, parados */
-	escribe32(GAHBCFG, (1u << 5) | (3u << 1));
+	/* 6. DMA (ver la cabecera: el campo de ráfagas en el BCM283x); los
+	 * canales, parados */
+	escribe32(GAHBCFG, variantes[v].ahb);
 	for (int c = 0; c < n_canales; c++) {
 		escribe32(HCINTMSK(c), 0);
 		canal_para(c);
 	}
 	escribe32(HAINTMSK, 0);
 	escribe32(GINTSTS, 0xFFFFFFFF);
+	if (v == 0 || !v1 || !v2)
+		usb_anota("6 colas %u+%u+%u de %u%s; HCFG %08x HFIR %08x GAHBCFG %08x", rx, np, per, total,
+			  v1 && v2 ? "" : " (NO SE VACÍAN)", lee32(HCFG), lee32(HFIR), lee32(GAHBCFG));
 
 	/* 7. corriente al puerto raíz */
+	u32 antes = lee32(HPRT);
 	escribe32(HPRT, hprt_lee() | PRTPWR);
+	espera_us(1000);
+	if (v == 0)
+		usb_anota("7 puerto raíz: HPRT %08x; con corriente, %08x", antes, lee32(HPRT));
+	else
+		usb_anota("4 intento %s (PHY %s, GAHBCFG %02x): reinicio %u us, anfitrión %u ms, GUSBCFG %08x HPRT %08x",
+			  variantes[v].letra, phy, variantes[v].ahb, t_rst, t_modo, lee32(GUSBCFG), lee32(HPRT));
 	listo = 1;
 	estado = "en marcha";
 	return 1;
@@ -245,36 +388,56 @@ int dwc2_hay_conexion(void)
 }
 
 /* el puerto raíz: esperar a que haya algo, reiniciarlo (USB 2.0, 7.1.7.5:
- * 50 ms en el raíz) y decir su velocidad */
+ * 50 ms como poco en el raíz) y decir su velocidad */
 int dwc2_puerto(void)
 {
 	if (!listo)
 		return -1;
-	if (!espera_bits(HPRT, PRTCONNSTS, 1, 2000000)) {
+	u64 t0 = ahora_us();
+	int hay = espera_bits(HPRT, PRTCONNSTS, 1, 2000000);
+	u32 t = (u32)((ahora_us() - t0) / 1000);
+	if (!hay) {
+		usb_anota("8 conexión: NADA en 2 s (HPRT %08x GINTSTS %08x)", lee32(HPRT), lee32(GINTSTS));
 		estado = "nada en el puerto raíz";
 		return -1;
 	}
+	u32 p0 = lee32(HPRT);
 	espera_us(100000);		/* que se asiente (USB 2.0, 7.1.7.3) */
 	escribe32(HPRT, hprt_lee() | PRTRST);
 	espera_us(60000);
+	u32 p1 = lee32(HPRT);
 	escribe32(HPRT, hprt_lee() & ~PRTRST);
-	espera_us(20000);
+	t0 = ahora_us();
+	int ena = espera_bits(HPRT, PRTENA, 1, 500000);
+	u32 te = (u32)((ahora_us() - t0) / 1000);
 	u32 p = lee32(HPRT);
+	/* los avisos de cambio, borrados (no PRTENA: escribirle 1 apaga el puerto) */
 	escribe32(HPRT, (p & ~HPRT_W1C) | (p & (PRTCONNDET | PRTENCHNG | PRTOVRCHNG)));
-	if (!espera_bits(HPRT, PRTENA, 1, 500000)) {
+	int vel = (int)((p >> 17) & 3);		/* 0 alta, 1 completa, 2 baja */
+	usb_anota("8 conexión en %u ms (HPRT %08x); en reinicio %08x; a los %u ms %08x: %s%s%s", t, p0, p1, te, p,
+		  !ena ? "NO SE HABILITA" : "habilitado, velocidad ",
+		  !ena ? ((p & PRTCONNSTS) ? "" : " (y ya no hay conexión)") : vel == 0 ? "alta" : vel == 1 ? "completa" : "baja",
+		  (p & (1u << 4)) ? "; ¡SOBRECORRIENTE!" : "");
+	if (!ena) {
 		estado = "el puerto raíz no se habilita";
 		return -1;
 	}
-	return (int)((lee32(HPRT) >> 17) & 3);	/* 0 alta, 1 completa, 2 baja */
+	espera_us(30000);		/* recuperarse del reinicio (USB 2.0, 7.1.7.5: 10 ms) */
+	estado = "en marcha";
+	return vel;
 }
 
-/* programar el canal c y ponerlo en marcha */
+/* programar el canal c y ponerlo en marcha (con_ping: esta vez, con PING
+ * delante; solo salidas de alta velocidad) */
+static int con_ping;
 static void canal_programa(int c, UsbAparato *ap, int ep, int entrada, int tipo,
 			   int mps, u32 bus, u32 tam, u32 paquetes, int pid, u32 split)
 {
 	escribe32(HCINT(c), 0xFFFFFFFF);
 	escribe32(HCINTMSK(c), 0x7FF);
-	escribe32(HCTSIZ(c), (tam & 0x7FFFF) | ((paquetes & 0x3FF) << 19) | ((u32)pid << 29));
+	escribe32(HCTSIZ(c), (tam & 0x7FFFF) | ((paquetes & 0x3FF) << 19) | ((u32)pid << 29) |
+		  (con_ping ? DOPNG : 0));
+	con_ping = 0;
 	escribe32(HCDMA(c), bus);
 	escribe32(HCSPLT(c), split);
 	u32 ch = (u32)mps | ((u32)ep << 11) | ((u32)(entrada ? 1 : 0) << 15) |
@@ -294,12 +457,18 @@ static u32 canal_espera(int c, u64 fin_us)
 {
 	while (!(lee32(HCINT(c)) & CHHLTD)) {
 		if (ahora_us() > fin_us) {
+			f_hcint = lee32(HCINT(c));
+			f_hcchar = lee32(HCCHAR(c));
+			f_hctsiz = lee32(HCTSIZ(c));
 			canal_para(c);
 			return 0;
 		}
 	}
 	barrera();
-	return lee32(HCINT(c));
+	f_hcint = lee32(HCINT(c));
+	f_hcchar = lee32(HCCHAR(c));
+	f_hctsiz = lee32(HCTSIZ(c));
+	return f_hcint;
 }
 
 /* paquete a paquete por un concentrador de alta que traduce: SSPLIT y
@@ -417,12 +586,24 @@ static int transfiere(int c, UsbAparato *ap, int ep, int entrada, int tipo, int 
 				return (int)(total - (ts & 0x7FFFF));
 			resta = ts & 0x7FFFF;
 			rpk = (ts >> 19) & 0x3FF;
-			if (!entrada && rpk == 0)
-				return (int)largo;
-			if (un_intento && (st & NAK))
+			if (!entrada) {
+				/* de salida cuentan los paquetes aceptados (el
+				 * tamaño puede ir por delante: el DMA ya había
+				 * leído el paquete que el aparato no quiso) */
+				if (rpk == 0 || rpk > paquetes)
+					return (int)largo;
+				resta = largo - (paquetes - rpk) * (u32)mps;
+				if (ap->vel == USB_ALTA && *pid != PID_SETUP)
+					con_ping = 1;	/* USB 2.0, 8.5.1 */
+			}
+			if (un_intento && (st & NAK)) {
+				con_ping = 0;
 				return USB_NAK;
-			if (ahora_us() > fin)
+			}
+			if (ahora_us() > fin) {
+				con_ping = 0;
 				return USB_TIEMPO;
+			}
 			espera_us(50);
 			continue;
 		}
@@ -431,6 +612,24 @@ static int transfiere(int c, UsbAparato *ap, int ep, int entrada, int tipo, int 
 			return USB_FALLO;
 		espera_us(100);
 	}
+}
+
+/* un fallo de una transferencia de control, al diario: qué se pedía, en
+ * qué fase y cómo quedó el canal. Los 8 primeros (luego solo se cuentan);
+ * un STALL no es un fallo de la línea (el aparato dice que no). */
+static int falla(UsbAparato *ap, const char *fase, int r)
+{
+	if (r == USB_ATASCO) {
+		atascos_control++;
+		return r;
+	}
+	if (++fallos_control <= 8)
+		usb_anota("! ap %d [%02x %02x %02x%02x %02x%02x %u] %s: %s HCINT %03x HCCHAR %08x HCTSIZ %08x HPRT %08x",
+			  ap->dir, setup[0], setup[1], setup[3], setup[2], setup[5], setup[4],
+			  (u32)setup[6] | ((u32)setup[7] << 8), fase,
+			  r == USB_TIEMPO ? "TIEMPO" : r == USB_FALLO ? "FALLO" : r == USB_NOHAY ? "NO HAY" : "?",
+			  f_hcint, f_hcchar, f_hctsiz, lee32(HPRT));
+	return r;
 }
 
 int dwc2_control(UsbAparato *ap, u8 tipo, u8 peticion, u16 valor, u16 indice,
@@ -448,9 +647,10 @@ int dwc2_control(UsbAparato *ap, u8 tipo, u8 peticion, u16 valor, u16 indice,
 	setup[7] = (u8)(largo >> 8);
 	int mps = ap->mps0 ? ap->mps0 : 8;
 	int pid = PID_SETUP;
+	f_hcint = f_hcchar = f_hctsiz = 0;
 	int r = transfiere(0, ap, 0, 0, EP_CONTROL, mps, setup, 8, &pid, 500, 0);
 	if (r < 0)
-		return r;
+		return falla(ap, "SETUP", r);
 	int entrada = (tipo & 0x80) != 0;
 	int hecho = 0;
 	if (largo) {
@@ -459,7 +659,7 @@ int dwc2_control(UsbAparato *ap, u8 tipo, u8 peticion, u16 valor, u16 indice,
 			memcpy(rebote, datos, largo);
 		r = transfiere(0, ap, 0, entrada, EP_CONTROL, mps, rebote, largo, &pid, 2000, 0);
 		if (r < 0)
-			return r;
+			return falla(ap, entrada ? "DATOS-ENT" : "DATOS-SAL", r);
 		hecho = r > largo ? largo : r;
 		if (entrada)
 			memcpy(datos, rebote, (usize)hecho);
@@ -469,7 +669,7 @@ int dwc2_control(UsbAparato *ap, u8 tipo, u8 peticion, u16 valor, u16 indice,
 	pid = PID_DATA1;
 	r = transfiere(0, ap, 0, !(largo && entrada), EP_CONTROL, mps, rebote, 0, &pid, 1000, 0);
 	if (r < 0)
-		return r;
+		return falla(ap, "ESTADO", r);
 	return hecho;
 }
 

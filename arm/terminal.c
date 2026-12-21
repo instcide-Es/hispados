@@ -20,10 +20,11 @@ static u32 c_tinta, c_fondo, c_cursor;
 static u32 cp;			/* UTF-8 a medias */
 static int faltan;
 static int ansi, ansi_num;	/* 0 nada, 1 tras ESC, 2 dentro de ESC [ */
+static int tapada;		/* otra cosa ocupa su sitio en la pantalla: no pinta */
 
 static void pinta_celda(int c, int f, int con_cursor)
 {
-	if (sucio || c < 0 || c >= cols || f < 0 || f >= filas)
+	if (sucio || tapada || c < 0 || c >= cols || f < 0 || f >= filas)
 		return;
 	u32 u = celda[f][c] ? celda[f][c] : ' ';
 	if (con_cursor)
@@ -34,7 +35,7 @@ static void pinta_celda(int c, int f, int con_cursor)
 
 void terminal_refresca(void)
 {
-	if (!lista || !sucio)
+	if (!lista || !sucio || tapada)
 		return;
 	sucio = 0;
 	for (int f = 0; f < filas; f++)
@@ -49,9 +50,22 @@ void terminal_limpia(void)
 		return;
 	memset(celda, 0, sizeof celda);
 	cx = cy = 0;
+	if (tapada) {
+		sucio = 1;
+		return;
+	}
 	rect(zx, zy, cols * 8 * esc, filas * 16 * esc, c_fondo);
 	sucio = 0;
 	pinta_celda(0, 0, 1);
+}
+
+/* tapar (otra cosa se pinta en su sitio: el diagnóstico del USB) y
+ * destapar (se repinta entera en el siguiente terminal_refresca) */
+void terminal_tapa(int si)
+{
+	if (tapada && !si)
+		sucio = 1;
+	tapada = si;
 }
 
 static void sube(void)

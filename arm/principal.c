@@ -1,4 +1,4 @@
-/* principal.c - Hispa-ARM 0.0.3 (la red, adelantando la etapa 4) en la
+/* principal.c - Hispa-ARM 0.0.4 (la red, adelantando la etapa 4) en la
  * Raspberry Pi 3B y 3B+ y en QEMU -M raspi3b: saluda por la serie, sube el
  * ARM a su frecuencia máxima, pone la pantalla a la resolución del monitor
  * con los datos de la placa y una zona que repite la consola serie, pone en
@@ -13,7 +13,10 @@
 
 /* ---- La pantalla ---- */
 static int E;			/* escala de la letra de cuerpo */
-static int X0, Y_DATOS, Y_RELOJ, LINEA, ETIQ;
+static int X0, Y_DATOS, Y_RELOJ, Y_CONSOLA, Y_PIE, LINEA, ETIQ;
+static int L_USB;		/* la línea «USB:» (16); en 640 x 480 no cabe: -1 */
+static int panel;		/* 1: el diagnóstico del USB; 2: y tapa la consola */
+static u32 panel_cambios;
 static u32 c_fondo, c_banda, c_tinta, c_suave, c_titulo, c_acento, c_bien, c_mal, c_consola;
 
 static void emblema(int x, int y, int lado)
@@ -97,7 +100,8 @@ static void pinta_fijo(void)
 		texto(xt, yt + 50 * E + 18 * E, "Familia Hispa-DOS · la gama ARM (64 bits, aarch64)",
 		      E, c_suave, c_banda);
 	Y_DATOS = banda + 3 * E + (pequena ? 4 : 10 * E);
-	Y_RELOJ = Y_DATOS + 16 * LINEA + (pequena ? 2 : 6 * E);
+	L_USB = pequena ? -1 : 16;
+	Y_RELOJ = Y_DATOS + (pequena ? 16 : 17) * LINEA + (pequena ? 2 : 6 * E);
 
 	char b[128];
 	linea(0, "Placa:", placa.nombre, c_tinta);
@@ -133,6 +137,8 @@ static void pinta_fijo(void)
 	texto(X0, ypie, "Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.",
 	      E, c_suave, c_fondo);
 	int ycon = Y_RELOJ + 32 * E + (pequena ? 4 : 6 * E);
+	Y_CONSOLA = ycon;
+	Y_PIE = ypie;
 	if (!pequena) {
 		texto(X0, ycon, "Consola (la del cable serie, el teclado USB y lo que llega por la red):",
 		      E, c_suave, c_fondo);
@@ -176,6 +182,108 @@ static void pinta_red(void)
 	remoto_estado(r, sizeof r);
 	tinta = !remoto_abierta() ? c_mal : remoto_conectado() ? c_bien : c_tinta;
 	linea(15, "Consola remota:", r, tinta);
+	if (L_USB >= 0) {
+		usb_resumen(b, sizeof b);
+		linea(L_USB, "USB:", b, usb_cuantos() ? c_tinta : c_mal);
+	}
+}
+
+/* ---- El diagnóstico del USB en la pantalla (0.0.4) ----
+ * Sin red y sin teclado USB no hay forma de pedirle nada a la placa (salvo
+ * el cable serie): el diario del USB se pinta entonces en el sitio de los
+ * datos, para una foto. Si no cabe ni con la letra pequeña, tapa también
+ * la zona de la consola. Se quita solo si aparece una red o un teclado. */
+static int puntos(const char *s, const char *fin)
+{
+	int n = 0;
+	for (; s < fin; s++)
+		if (((u8)*s & 0xC0) != 0x80)
+			n++;
+	return n;
+}
+
+static int filas_diario(int cols)
+{
+	int filas = 0;
+	const char *p = usb_diario();
+	while (*p) {
+		const char *f = p;
+		while (*f && *f != '\n')
+			f++;
+		int n = puntos(p, f);
+		filas += n ? (n + cols - 1) / cols : 1;
+		p = *f ? f + 1 : f;
+	}
+	return filas;
+}
+
+static void pinta_panel(u64 segundos)
+{
+	int ancho = (int)pant.ancho - 2 * X0;
+	int alto = Y_CONSOLA - Y_DATOS, e = E, modo = 1;
+	if (filas_diario(ancho / (8 * e)) + 2 > alto / (16 * e))
+		e = 1;
+	if (filas_diario(ancho / 8) + 2 > alto / 16) {
+		alto = Y_PIE - 4 - Y_DATOS;	/* ni así: hasta el pie */
+		modo = 2;
+	}
+	int cols = ancho / (8 * e), filas = alto / (16 * e);
+	if (cols > 255)
+		cols = 255;
+	if (panel != modo || panel_cambios != usb_diario_cambios()) {
+		panel = modo;
+		panel_cambios = usb_diario_cambios();
+		terminal_tapa(modo == 2);
+		rect(0, Y_DATOS, (int)pant.ancho, (modo == 2 ? Y_PIE - 4 : Y_CONSOLA) - Y_DATOS, c_fondo);
+		texto(X0, Y_DATOS, "DIAGNÓSTICO DEL USB: haga una FOTO de esta pantalla y mándesela a Claude",
+		      e, c_titulo, c_fondo);
+		int f = 1;
+		const char *p = usb_diario();
+		while (*p && f < filas - 1) {
+			const char *fin = p;
+			while (*fin && *fin != '\n')
+				fin++;
+			u32 tinta = *p == '!' ? c_mal : c_tinta;
+			for (const char *q = p; q < fin; q++)	/* lo que va en mayúsculas («NO VA»), en rojo */
+				if (q[0] == 'N' && q[1] == 'O' && (q[2] == ' ' || q[2] == '\n'))
+					tinta = c_mal;
+			do {
+				char l[1024];
+				int k = 0, n = 0;
+				while (p < fin && n < cols && k < (int)sizeof l - 5) {
+					l[k++] = *p++;
+					while (p < fin && ((u8)*p & 0xC0) == 0x80)
+						l[k++] = *p++;
+					n++;
+				}
+				l[k] = 0;
+				texto(X0, Y_DATOS + f * 16 * e, l, e, tinta, c_fondo);
+				f++;
+			} while (p < fin && f < filas - 1);
+			if (p < fin)
+				break;
+			p = *fin ? fin + 1 : fin;
+		}
+		if (*p)
+			texto(X0, Y_DATOS + (filas - 2) * 16 * e, "(no cabe todo: lo demás, por el cable serie)          ",
+			      e, c_mal, c_fondo);
+	}
+	char b[160];
+	formato(b, sizeof b, "Encendido hace %02lu:%02lu:%02lu (vive). Sin red ni teclado USB. Hispa-ARM %s en %s",
+		segundos / 3600, (segundos / 60) % 60, segundos % 60, HISPA_ARM_VERSION, placa.nombre);
+	int y = Y_DATOS + (filas - 1) * 16 * e;
+	int x = texto(X0, y, b, e, c_bien, c_fondo);
+	rect(x, y, (int)pant.ancho - x, 16 * e, c_fondo);
+}
+
+/* mientras se pone en marcha el USB: el último paso, en su línea (si se
+ * quedara colgado, se ve dónde) */
+static void usb_paso(void)
+{
+	if (!pantalla_lista || panel)
+		return;
+	linea(L_USB >= 0 ? L_USB : 14, "USB:", usb_ultimo(), c_suave);	/* sin sitio, en el de «Red:» */
+	terminal_refresca();
 }
 
 static void pinta_vivo(u64 segundos)
@@ -283,12 +391,12 @@ void principal(u64 nivel, u64 dtb)
 
 	/* el USB (DWC2 y el LAN9514), la red y la consola remota */
 	serie_dice("cmdline.txt: %s.", arranque_origen());
+	usb_al_anotar = usb_paso;
 	usb_inicia();
 	red_inicia();
 	if (!red_lista())
 		serie_dice("Red: no hay tarjeta de red.");
-	if (teclado_hay() || red_lista())
-		reloj_eventos();	/* despertar ~1000 veces por segundo para sondear */
+	reloj_eventos();	/* despertar ~1000 veces por segundo para sondear */
 	if (pantalla_lista)
 		pinta_red();
 
@@ -317,8 +425,19 @@ void principal(u64 nivel, u64 dtb)
 			red_segundo();
 			if ((seg & 1) == 0)
 				usb_vigila();
-			if (pantalla_lista)
-				pinta_vivo(seg);
+			if (pantalla_lista) {
+				/* sin red ni teclado USB: el diagnóstico, para la foto */
+				if (!red_lista() && !teclado_hay())
+					pinta_panel(seg);
+				else {
+					if (panel) {
+						panel = 0;
+						terminal_tapa(0);
+						pinta_fijo();
+					}
+					pinta_vivo(seg);
+				}
+			}
 			/* cada minuto sin teclear, que se vea por el cable que vive */
 			if (seg >= ultimo_vive + 60 && consola_ociosa(60)) {
 				char b[128], t[32], m[32];

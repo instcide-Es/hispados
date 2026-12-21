@@ -57,7 +57,12 @@ struct UsbAparato {
 extern UsbAparato usb_aparatos[USB_MAX_APARATOS];
 
 /* dwc2.c: el controlador */
-int  dwc2_inicia(void);			/* 1 si está y se ha puesto en modo anfitrión */
+int  dwc2_inicia(int variante);		/* 1 si está y se ha puesto en modo anfitrión */
+int  dwc2_variantes(void);		/* cuántas formas de ponerlo en marcha se prueban */
+int  dwc2_variante_phy(int v);
+const char *dwc2_variante(void);	/* la letra de la que está puesta */
+void dwc2_registros(u32 *r);		/* 8: GSNPSID GUSBCFG GAHBCFG GINTSTS HCFG HFNUM HPRT GOTGCTL */
+u32  dwc2_fallos_control(void);
 int  dwc2_puerto(void);			/* enciende y reinicia el puerto raíz: velocidad, o -1 */
 int  dwc2_hay_conexion(void);
 const char *dwc2_estado(void);
@@ -83,6 +88,21 @@ void dwc2_arma(UsbPedido *p);
 int  dwc2_mira(UsbPedido *p);		/* -1: sigue; >=0 octetos; USB_* si fue mal */
 int  dwc2_interrupcion(UsbExtremo *ex, void *datos, u32 largo);  /* un intento: octetos, USB_NAK… */
 u32  dwc2_errores(void);
+
+/* los canales del DWC2: el 0, lo que espera; cada pedido armado, el suyo */
+#define CANAL_LAN9514 1
+#define CANAL_TECLADO 2
+#define CANAL_CDCECM  3
+
+/* usb.c: el DIARIO del USB (0.0.4): cada paso de la puesta en marcha y cada
+ * fallo, en un texto que sale por la serie («USB: …»), en la pantalla (sin
+ * teclado no se puede pedir nada) y con la orden «usb» */
+void usb_anota(const char *f, ...);
+const char *usb_diario(void);		/* las líneas, separadas por \n */
+const char *usb_ultimo(void);		/* la última */
+u32  usb_diario_cambios(void);		/* sube con cada línea */
+extern void (*usb_al_anotar)(void);	/* quien pinta (principal.c) */
+void usb_resumen(char *b, int n);	/* una línea: qué hay o dónde se quedó */
 
 /* usb.c: enumerar, los concentradores, a quién se le da cada aparato */
 int  usb_inicia(void);			/* todo: controlador, puerto raíz, árbol */

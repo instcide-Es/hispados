@@ -196,13 +196,13 @@ int lan9514_prueba(UsbAparato *a)
 		return 0;
 	ap = a;
 	if (!usb_extremo(a, 0, 0, EP_GRANEL, 1, &ex_in) || !usb_extremo(a, 0, 0, EP_GRANEL, 0, &ex_out)) {
-		serie_dice("Red: el LAN9514 no tiene sus extremos a granel.");
+		usb_anota("LAN9514: NO TIENE sus extremos a granel");
 		ap = 0;
 		return 0;
 	}
 	u32 v;
 	if (!lee(ID_REV, &id_rev)) {
-		serie_dice("Red: el LAN9514 no contesta a sus peticiones.");
+		usb_anota("LAN9514: NO CONTESTA a sus peticiones (ID_REV)");
 		ap = 0;
 		return 0;
 	}
@@ -210,10 +210,10 @@ int lan9514_prueba(UsbAparato *a)
 	lee(HW_CFG, &v);
 	escribe(HW_CFG, v | HW_LRST);
 	if (!espera_bit(HW_CFG, HW_LRST, 100))
-		serie_dice("Red: el LAN9514 no acaba su reinicio.");
+		usb_anota("LAN9514: no acaba su reinicio (HW_CFG)");
 	escribe(PM_CTRL, PM_PHY_RST);
 	if (!espera_bit(PM_CTRL, PM_PHY_RST, 100))
-		serie_dice("Red: el PHY no acaba su reinicio.");
+		usb_anota("LAN9514: el PHY no acaba su reinicio (PM_CTRL)");
 
 	/* 2. la MAC: la del firmware */
 	u32 d[2] = { 0, 0 };
@@ -242,12 +242,15 @@ int lan9514_prueba(UsbAparato *a)
 	escribe(ADDRH, (u32)m[4] | ((u32)m[5] << 8));
 
 	/* 3. recibir: varias tramas por pedido, hasta 16 KiB (32 paquetes de
-	 * 512); si no hay nada, NAK (BIR a 0: así el DWC2 espera solo, sin
-	 * pedidos vacíos); sin suma de comprobación por el chip */
+	 * 512); si no hay nada, NAK (BIR a 1, «Bulk-In Empty Response»: con 0
+	 * contesta un paquete de largo cero cada vez; la 0.0.3 lo tenía al
+	 * revés. Así el DWC2 espera solo, sin pedidos vacíos; y si llegara
+	 * uno vacío, se vuelve a armar: vale con los dos); sin suma de
+	 * comprobación por el chip */
 	escribe(BURST_CAP, RX_TAM / 512);
 	escribe(BULK_IN_DLY, 0x800);
 	lee(HW_CFG, &v);
-	escribe(HW_CFG, (v | HW_MEF | HW_BCE) & ~HW_BIR);
+	escribe(HW_CFG, v | HW_MEF | HW_BCE | HW_BIR);
 	escribe(INT_STS, 0xFFFFFFFF);
 	escribe(COE_CR, 0);
 	/* los LED del conector: velocidad, enlace/actividad y dúplex */
@@ -269,19 +272,24 @@ int lan9514_prueba(UsbAparato *a)
 	lee(MAC_CR, &v);
 	escribe(MAC_CR, v | MAC_TXEN | MAC_RXEN);
 	escribe(TX_CFG, TX_ON);
+	u16 phy1 = 0, phy2 = 0;		/* el identificador del PHY (802.3, registros 2 y 3) */
+	mii_lee(2, &phy1);
+	mii_lee(3, &phy2);
+	lee(MAC_CR, &v);
 
 	nic.nombre = "LAN9514 (Microchip/SMSC, 10/100, por USB)";
 	nic.envia = envia;
 	nic.sondea = sondea;
 	nic.vigila = vigila;
 	nic.enlace = 0;
-	pedido.canal = 1;
+	pedido.canal = CANAL_LAN9514;
 	pedido.ex = &ex_in;
 	pedido.buf = rx;
 	pedido.tam = RX_TAM;
+	pedido.armado = 0;
 	dwc2_arma(&pedido);
 	a->controlador = "red LAN9514";
-	serie_dice("Red: LAN9514 en marcha (ID_REV 0x%08x).", id_rev);
+	usb_anota("LAN9514 en marcha: ID_REV %08x, MAC_CR %08x, PHY id %04x:%04x", id_rev, v, phy1, phy2);
 	red_nic(&nic);
 	return 1;
 }

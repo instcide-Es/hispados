@@ -12,7 +12,7 @@ typedef unsigned long long u64;
 typedef long long          i64;
 typedef unsigned long      usize;
 
-#define HISPA_ARM_VERSION "0.0.3"
+#define HISPA_ARM_VERSION "0.0.4"
 #define HISPA_ARM_ETAPA   "la red (etapa 4 adelantada)"
 
 /* Lo que va a la placa: todo lo que depende de la Raspberry Pi 3 está aquí y
@@ -139,6 +139,7 @@ void terminal_inicia(int x, int y, int w, int h, int e, u32 tinta, u32 fondo, u3
 void terminal_letra(char c);
 void terminal_refresca(void);		/* lo pendiente (tras desplazar) */
 void terminal_limpia(void);
+void terminal_tapa(int si);		/* 1: no pintar (otra cosa ocupa su sitio) */
 
 /* consola.c: la línea con edición (varias consolas: la de la serie y la
  * remota, cada una con su línea, su historial y su salida); ordenes.c: el

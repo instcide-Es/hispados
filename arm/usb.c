@@ -20,6 +20,42 @@ static int siguiente_dir = 1;
 static int vel_raiz = -1;
 static u8 __attribute__((aligned(4))) tmp[USB_CONF_MAX];
 
+/* ---- el diario (0.0.4): sin poder depurar en la placa, que lo diga ella ---- */
+#define DIARIO_MAX 6000
+static char diario[DIARIO_MAX];
+static int diario_n, diario_lleno;
+static char ultimo[128] = "sin empezar";
+static u32 cambios;
+void (*usb_al_anotar)(void);
+
+const char *usb_diario(void) { return diario; }
+const char *usb_ultimo(void) { return ultimo; }
+u32 usb_diario_cambios(void) { return cambios; }
+
+void usb_anota(const char *f, ...)
+{
+	char b[224];
+	va_list a;
+	__builtin_va_start(a, f);
+	formato_v(b, sizeof b, f, a);
+	__builtin_va_end(a);
+	serie_dice("USB: %s", b);
+	int l = (int)largo(b);
+	if (diario_n + l + 2 < DIARIO_MAX - 64) {
+		memcpy(diario + diario_n, b, (usize)l);
+		diario_n += l;
+		diario[diario_n++] = '\n';
+		diario[diario_n] = 0;
+	} else if (!diario_lleno) {
+		diario_lleno = 1;
+		diario_n += formato(diario + diario_n, DIARIO_MAX - diario_n, "(el diario está lleno: lo demás, por la serie)\n");
+	}
+	formato(ultimo, sizeof ultimo, "%s", b);
+	cambios++;
+	if (usb_al_anotar)
+		usb_al_anotar();
+}
+
 const char *usb_velocidad(int v)
 {
 	return v == USB_ALTA ? "alta (480 Mbit/s)" : v == USB_COMPLETA ? "completa (12 Mbit/s)" :
@@ -182,31 +218,38 @@ static int enumera(int padre, int puerto, int vel, int tt_hub, int tt_puerto, in
 	ap->tt_hub = tt_hub;
 	ap->tt_puerto = tt_puerto;
 	ap->profundidad = prof;
-	ap->mps0 = 8;
+	/* el paquete del extremo 0 antes de saberlo: en alta velocidad es
+	 * siempre 64 (USB 2.0, 5.5.3); en las otras, 8 como poco */
+	ap->mps0 = vel == USB_ALTA ? 64 : 8;
 	ap->controlador = "ninguno (aún)";
 	u8 d[18];
 	int r = USB_FALLO;
-	for (int i = 0; i < 3 && r < 8; i++) {
+	memset(d, 0, sizeof d);
+	/* hasta 3 veces: si no contesta o si lo llegado no es un descriptor de
+	 * aparato (la 0.0.3 solo repetía si llegaban menos de 8 octetos) */
+	for (int i = 0; i < 3 && (r < 8 || d[1] != 1); i++) {
 		r = lee_desc(ap, 1, 0, 0, d, 8);
-		if (r < 8)
+		if (r < 8 || d[1] != 1)
 			espera_us(20000);
 	}
 	if (r < 8 || d[1] != 1) {
-		serie_dice("USB: el aparato del puerto %d no contesta (%d).", puerto, r);
+		usb_anota("el aparato del %s %d NO CONTESTA al primer descriptor (%d; %02x %02x %02x %02x %02x %02x %02x %02x)",
+			  padre ? "puerto de concentrador" : "puerto raíz", puerto, r,
+			  d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
 		ap->usado = 0;
 		return 0;
 	}
 	ap->mps0 = d[7] >= 8 ? d[7] : 8;
 	int dir = siguiente_dir++;
 	if (usb_control(ap, 0x00, 5, (u16)dir, 0, 0, 0) < 0) {
-		serie_dice("USB: SET_ADDRESS %d no va.", dir);
+		usb_anota("SET_ADDRESS %d NO VA (%s %d)", dir, padre ? "puerto de concentrador" : "puerto raíz", puerto);
 		ap->usado = 0;
 		return 0;
 	}
 	espera_us(10000);		/* USB 2.0, 9.2.6.3: 2 ms como poco */
 	ap->dir = dir;
 	if (lee_desc(ap, 1, 0, 0, d, 18) < 18) {
-		serie_dice("USB: el aparato %d no da su descriptor.", dir);
+		usb_anota("el aparato %d NO DA su descriptor entero", dir);
 		ap->usado = 0;
 		return 0;
 	}
@@ -228,18 +271,18 @@ static int enumera(int padre, int puerto, int vel, int tt_hub, int tt_puerto, in
 			break;
 		}
 	if (elegida < 0 && !lee_conf(ap, 0)) {
-		serie_dice("USB: el aparato %d no da su configuración.", dir);
+		usb_anota("el aparato %d (%04x:%04x) NO DA su configuración", dir, ap->vid, ap->pid);
 		return 1;
 	}
 	ap->conf_valor = ap->conf[5];
 	if (usb_control(ap, 0x00, 9, ap->conf_valor, 0, 0, 0) < 0) {
-		serie_dice("USB: SET_CONFIGURATION %d no va en el aparato %d.", ap->conf_valor, dir);
+		usb_anota("SET_CONFIGURATION %d NO VA en el aparato %d (%04x:%04x)", ap->conf_valor, dir, ap->vid, ap->pid);
 		return 1;
 	}
-	serie_dice("USB: aparato %d (%s %d): %04x:%04x, %s, clase %02x%s%s%s",
-		   dir, padre ? "puerto del concentrador" : "puerto raíz", puerto, ap->vid, ap->pid,
-		   usb_velocidad(vel), ap->clase, ap->producto[0] ? " «" : "", ap->producto,
-		   ap->producto[0] ? "»" : "");
+	usb_anota("aparato %d (%s %d): %04x:%04x, %s, clase %02x, conf. %d de %d%s%s%s",
+		  dir, padre ? "puerto del concentrador" : "puerto raíz", puerto, ap->vid, ap->pid,
+		  usb_velocidad(vel), ap->clase, ap->conf_valor, ap->nconf, ap->producto[0] ? " «" : "",
+		  ap->producto, ap->producto[0] ? "»" : "");
 
 	int es_hub = ap->clase == 9;
 	if (!es_hub) {
@@ -303,7 +346,7 @@ static void hub_puerto(UsbAparato *ap, int p)
 	}
 	usb_control(ap, 0x23, 1, C_RESET, (u16)p, 0, 0);
 	if (!ok || !hub_estado(ap, p, &st, &ch) || !(st & 2)) {
-		serie_dice("USB: el puerto %d del concentrador %d no se habilita.", p, ap->dir);
+		usb_anota("el puerto %d del concentrador %d NO SE HABILITA (estado %04x, cambios %04x)", p, ap->dir, st, ch);
 		return;
 	}
 	int vel = (st & (1 << 9)) ? USB_BAJA : (st & (1 << 10)) ? USB_ALTA : USB_COMPLETA;
@@ -321,17 +364,26 @@ static void hub_inicia(UsbAparato *ap)
 	u8 h[16];
 	int r = usb_control(ap, 0xA0, 6, 0x2900, 0, 9, h);
 	if (r < 7) {
-		serie_dice("USB: el concentrador %d no da su descriptor.", ap->dir);
+		usb_anota("el concentrador %d NO DA su descriptor (%d)", ap->dir, r);
 		return;
 	}
 	int n = h[2] > 15 ? 15 : h[2];
 	ap->es_hub = 1;
 	ap->hub_puertos = n;
 	ap->controlador = "concentrador";
-	serie_dice("USB: el aparato %d es un concentrador de %d puertos.", ap->dir, n);
 	for (int p = 1; p <= n; p++)
 		usb_control(ap, 0x23, 3, F_POWER, (u16)p, 0, 0);
 	espera_us((u32)h[5] * 2000 + 100000);
+	/* qué puertos tienen algo, al diario (el 1 del LAN9514 es la red) */
+	char con[40];
+	int k = 0;
+	con[0] = 0;
+	for (int p = 1; p <= n; p++) {
+		u16 st, ch;
+		if (hub_estado(ap, p, &st, &ch) && (st & 1))
+			k += formato(con + k, (int)sizeof con - k, " %d", p);
+	}
+	usb_anota("el aparato %d es un concentrador de %d puertos; con algo:%s", ap->dir, n, k ? con : " ninguno");
 	for (int p = 1; p <= n; p++)
 		hub_puerto(ap, p);
 }
@@ -342,7 +394,7 @@ static void olvida(int dir)
 		UsbAparato *a = &usb_aparatos[i];
 		if (a->usado && a->dir == dir) {
 			int era_hub = a->es_hub;
-			serie_dice("USB: se ha quitado el aparato %d (%04x:%04x).", a->dir, a->vid, a->pid);
+			usb_anota("se ha quitado el aparato %d (%04x:%04x)", a->dir, a->vid, a->pid);
 			a->usado = 0;
 			if (era_hub)
 				for (int j = 0; j < USB_MAX_APARATOS; j++)
@@ -381,31 +433,85 @@ int usb_cuantos(void)
 	return k;
 }
 
+/* Todo: el controlador, el puerto raíz y el árbol. Se prueban las variantes
+ * de la puesta en marcha del DWC2 (dwc2.c) hasta que el aparato del puerto
+ * raíz conteste (en la Pi 3B, el concentrador del LAN9514). */
 int usb_inicia(void)
 {
-	if (!dwc2_inicia()) {
-		serie_dice("USB: %s.", dwc2_estado());
-		return 0;
+	int n = dwc2_variantes();
+	for (int v = 0; v < n; v++) {
+		memset(usb_aparatos, 0, sizeof usb_aparatos);
+		siguiente_dir = 1;
+		if (!dwc2_inicia(v)) {
+			usb_anota("NO ARRANCA: %s", dwc2_estado());
+			if (!dwc2_version() || !dwc2_canales())
+				break;		/* ni encendido ni núcleo: no hay más que probar */
+			continue;
+		}
+		vel_raiz = dwc2_puerto();
+		if (vel_raiz < 0) {
+			/* sin conexión o sin habilitarse: eso es cosa del PHY, no
+			 * del DMA; solo se repite con el PHY puesto de otra forma */
+			while (v + 1 < n && dwc2_variante_phy(v + 1) == dwc2_variante_phy(v))
+				v++;
+			if (v + 1 < n && dwc2_variante_phy(v + 1) == 1 && v > 0)
+				break;		/* las dos formas ya están probadas */
+			continue;
+		}
+		if (enumera(0, 1, vel_raiz, 0, 0, 0)) {
+			usb_anota("en marcha con el intento %s: %d aparatos, %u fallos de control", dwc2_variante(),
+				  usb_cuantos(), dwc2_fallos_control());
+			return usb_cuantos();
+		}
 	}
-	serie_dice("USB: controlador DWC2 (versión %x.%03x), %d canales, en modo anfitrión.",
-		   (dwc2_version() >> 12) & 15, dwc2_version() & 0xFFF, dwc2_canales());
-	vel_raiz = dwc2_puerto();
-	if (vel_raiz < 0) {
-		serie_dice("USB: %s.", dwc2_estado());
-		return 0;
+	if (dwc2_fallos_control() > 8)
+		usb_anota("(%u fallos de control en total; solo se apuntan los 8 primeros)", dwc2_fallos_control());
+	usb_anota("EL USB NO VA: %s", vel_raiz < 0 ? dwc2_estado() : "el aparato del puerto raíz no contesta");
+	return 0;
+}
+
+/* una línea para la pantalla: lo que hay, o dónde se quedó */
+void usb_resumen(char *b, int n)
+{
+	int k = usb_cuantos();
+	if (!k) {
+		formato(b, n, "NO VA: %s", usb_ultimo());
+		return;
 	}
-	enumera(0, 1, vel_raiz, 0, 0, 0);
-	return usb_cuantos();
+	int l = formato(b, n, "DWC2 %x.%03x (%s), %d:", (dwc2_version() >> 12) & 15, dwc2_version() & 0xFFF,
+			dwc2_variante(), k);
+	for (int i = 0; i < USB_MAX_APARATOS && l < n - 12; i++)
+		if (usb_aparatos[i].usado)
+			l += formato(b + l, n - l, " %04x:%04x", usb_aparatos[i].vid, usb_aparatos[i].pid);
 }
 
 void usb_lista(void)
 {
-	con_dice("Controlador USB: DWC2 (Synopsys), %s; %d canales; %u errores de línea.",
-		 dwc2_estado(), dwc2_canales(), dwc2_errores());
+	u32 r[8];
+	dwc2_registros(r);
+	con_dice("Controlador USB: DWC2 (Synopsys), %s (intento %s); %d canales; %u errores de línea, %u fallos de control.",
+		 dwc2_estado(), dwc2_variante(), dwc2_canales(), dwc2_errores(), dwc2_fallos_control());
+	con_dice("Registros ahora: GSNPSID %08x GUSBCFG %08x GAHBCFG %08x GINTSTS %08x", r[0], r[1], r[2], r[3]);
+	con_dice("                 HCFG %08x HFNUM %08x HPRT %08x GOTGCTL %08x", r[4], r[5], r[6], r[7]);
+	con_dice("El diario de la puesta en marcha:");
+	const char *p = diario;
+	while (*p) {
+		char l[232];
+		int k = 0;
+		while (*p && *p != '\n' && k < (int)sizeof l - 1)
+			l[k++] = *p++;
+		l[k] = 0;
+		while (*p && *p != '\n')
+			p++;
+		if (*p == '\n')
+			p++;
+		con_dice("  %s", l);
+	}
 	if (!usb_cuantos()) {
 		con_dice("No hay aparatos USB.");
 		return;
 	}
+	con_dice("Aparatos:");
 	for (int i = 0; i < USB_MAX_APARATOS; i++) {
 		UsbAparato *a = &usb_aparatos[i];
 		if (!a->usado)

@@ -1,6 +1,6 @@
 # Hispa-ARM — la gama ARM de la familia Hispa-DOS
 
-*17/12/2026; etapa 1 y la red (0.0.3), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
+*17/12/2026; etapa 1 y la red (0.0.3) y el diagnóstico del USB (0.0.4), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
 
 Hispa-ARM es el miembro ARM de 64 bits (aarch64) de la familia Hispa-DOS:
 8086 → 386 → 486 → Pentium → Hispa-64 → **Hispa-ARM**. La placa del taller es
@@ -340,6 +340,79 @@ entero (su reinicio, el PHY, las cabeceras de verdad, el enlace), las
 divididas (el teclado detrás del concentrador de alta), el DWC2 de verdad
 (el PHY se deja como lo deja el firmware) y que el firmware pase
 `cmdline.txt` por el buzón con los `.dtb` en la tarjeta.
+
+## 1.3. La 0.0.4 «de pruebas»: el USB en la placa de verdad y su diagnóstico
+
+**Lo que pasó** (21/12): en la Pi 3B real la 0.0.3 no enumeró **nada** del
+USB: ni el LAN9514 (que es el concentrador que está siempre en el puerto
+raíz), ni un teclado, ni un adaptador USB-Ethernet. En QEMU, 148 de 148:
+QEMU no emula el PHY, ni los tiempos, ni el puente AXI del DWC2 de Broadcom.
+Sin USB no hay teclado ni red para preguntarle nada a la placa, así que la
+0.0.4 hace dos cosas: arregla los sospechosos y **hace que la pantalla lo
+cuente**.
+
+1. **Los sospechosos, arreglados** (`dwc2.c`, `usb.c`):
+   - **GAHBCFG**. La 0.0.3 escribía DMA + «ráfagas INCR4» (0x26), que es lo
+     que dicen los manuales de Intel y de Rockchip. Pero en el BCM283x ese
+     campo (bits 4:1) **no es el de Synopsys**: Broadcom lo cambió (bit 4:
+     esperar a que acaben las escrituras AXI antes de dar el canal por
+     parado; bits 3:1: la ráfaga AXI máxima). Ahora se escribe 0x30. **Con
+     franqueza: esto no sale de los manuales públicos**; se sabe solo
+     porque es el valor que usan públicamente Linux (parámetro de plataforma
+     del bcm2835: 0x10) y Circle/USPi. Se ha usado el dato (un valor de
+     registro), no su código.
+   - **El PHY ya no se deja «como lo deje el firmware»** (al arrancar de la
+     tarjeta, el firmware de la Pi 3B no toca el USB): se elige UTMI+ con
+     el ancho que dice GHWCFG4 (8 bits en la Pi), PHYSel, ULPI_UTMI_Sel y
+     USBTrdTim, antes del reinicio del núcleo (manuales de Intel/Rockchip).
+   - **La primera lectura del descriptor** solo se repetía si llegaban
+     menos de 8 octetos; si llegaban 8 que no eran un descriptor (lo que
+     pasa si el canal se da por parado antes de que el DMA escriba), se
+     daba el aparato por muerto. Ahora se repite, y el diario enseña los 8
+     octetos.
+   - Tiempos más holgados (100 ms tras el reinicio del núcleo y tras forzar
+     el modo anfitrión, esperando a GINTSTS.CurMod; 30 ms tras el reinicio
+     del puerto), paquete inicial del extremo 0 de **64** en alta velocidad
+     (USB 2.0, 5.5.3), **PING** (HCTSIZ.DoPng) al repetir salidas de alta
+     frenadas con NAK/NYET, y lo que queda de una salida a medias se cuenta
+     por los paquetes aceptados.
+   - **Variantes**: como no se puede saber cuál era el fallo sin la placa,
+     `usb_inicia` prueba hasta 4 formas de poner en marcha el DWC2 (A: PHY
+     elegido + GAHBCFG 0x30; B: PHY como esté + 0x30; C: PHY elegido + 0x26,
+     lo de la 0.0.3; D: PHY elegido + DMA sin ráfagas) hasta que el aparato
+     del puerto raíz conteste. La letra que funciona sale en la pantalla.
+   - LAN9514: el bit BIR de HW_CFG estaba al revés (1 = NAK con la cola
+     vacía; 0 = paquete de largo cero); valía con los dos, pero ahora es lo
+     que dice el comentario.
+2. **El diario del USB** (`usb_anota`): cada paso numerado con los valores
+   de los registros (1 la respuesta del buzón; 2 GSNPSID y GHWCFG1-4; 3
+   GUSBCFG/GAHBCFG/GOTGCTL/HPRT como estaban; 4 el intento y el reinicio; 5
+   el modo anfitrión y lo que tarda; 6 las colas, HCFG, HFIR; 7 HPRT antes y
+   después de dar corriente; 8 la conexión, HPRT en el reinicio y después,
+   la velocidad), cada aparato enumerado y cada **fallo de una transferencia
+   de control** (línea «!»: aparato, los 8 octetos del SETUP, la fase
+   —SETUP, DATOS, ESTADO—, TIEMPO o FALLO, y HCINT, HCCHAR, HCTSIZ y HPRT
+   del canal; los 8 primeros). Sale por la serie («USB: …»), con la orden
+   `usb` (con los registros de ese momento) y **en la pantalla**:
+   - una línea «USB:» con el paso por el que va mientras arranca y luego el
+     resumen (versión del núcleo, la variante, los VID:PID encontrados);
+   - si no hay red **ni** teclado USB, en el sitio de los datos sale
+     «DIAGNÓSTICO DEL USB: haga una FOTO…» con el diario entero (si no cabe,
+     con la letra pequeña; si tampoco, tapando la zona de la consola), y el
+     reloj debajo. Se quita solo si aparece una red o un teclado.
+3. **Más de una tarjeta de red y en caliente** (`red.c`, `cdcecm.c`): cada
+   pedido armado tiene su canal (LAN9514 el 1, teclado el 2, CDC-ECM el 3:
+   antes los dos de red usaban el 1); la red arranca también si la tarjeta
+   llega con la placa ya en marcha (un adaptador CDC-ECM, como el RTL8153
+   en su configuración 2, detrás de su concentrador y del del LAN9514); y
+   se usa la que tenga cable (sabido > supuesto > sin cable).
+4. **Pruebas**: `pruebas_qemu.py` comprueba el diario (también sin nada en
+   el USB: «EL USB NO VA: nada en el puerto raíz» y el segundo intento) y un
+   arranque nuevo (9): concentrador vacío → el diagnóstico en la pantalla →
+   `device_add usb-net` en caliente → DHCP, ping y la pantalla de siempre.
+
+**Sigue sin probar en la placa**: todo lo anterior (QEMU acepta las cuatro
+variantes), el LAN9514 y las divididas. La foto de la pantalla dirá.
 
 ---
 

@@ -234,7 +234,7 @@ int teclado_prueba(UsbAparato *a)
 	usb_control(a, 0x21, 0x0A, 0, (u16)ifz, 0, 0);	/* SET_IDLE: solo al cambiar */
 	ap = a;
 	memset(antes, 0, sizeof antes);
-	pedido.canal = 2;
+	pedido.canal = CANAL_TECLADO;
 	pedido.ex = &ex;
 	pedido.buf = informe;
 	pedido.tam = ex.mps > sizeof informe ? sizeof informe : ex.mps;

@@ -22,6 +22,8 @@
 #     freno, una sola sesión, telnet, inactividad) y hispa_remoto.py;
 #  6) sin clave en cmdline.txt (no se abre) y con dirección fija; 7) una
 #     clave corta (no vale);
+#  9) (0.0.4) un concentrador vacío: el diagnóstico del USB en la pantalla,
+#     y la red (usb-net) enchufada después, con la placa en marcha;
 #  8) una red local «de pega»: tramas Ethernet crudas por -netdev dgram:
 #     ARP, el ping que llega y SYN desde dentro y desde fuera de la LAN.
 #
@@ -308,7 +310,12 @@ def red_slirp(k8):
             mal("DHCP: no llega la dirección")
         r = q.texto()
         hay(r, "cmdline.txt: el buzón (GET_COMMAND_LINE).", "cmdline.txt por el buzón (GET_COMMAND_LINE)")
-        hay(r, "USB: controlador DWC2 (versión", "USB: el DWC2 en modo anfitrión")
+        hay(r, "USB: 5 modo anfitrión: sí", "USB: el DWC2 en modo anfitrión")
+        hay(r, "USB: 2 núcleo: GSNPSID 4f54", "diario del USB: la identificación del núcleo")
+        hay(r, "USB: 1 buzón (encender): 2 palabras, aparato 3, estado 0x1 (encendido)", "diario del USB: el encendido por el buzón")
+        hay(r, "habilitado, velocidad", "diario del USB: el puerto raíz, habilitado")
+        hay(r, "USB: en marcha con el intento A", "USB: en marcha a la primera (intento A)")
+        hay(r, "USB: red CDC-ECM en el aparato", "USB: la configuración CDC-ECM elegida (la 2 de usb-net)")
         hay(r, "es un concentrador de", "USB: el concentrador (el de QEMU, como el del LAN9514)")
         hay(r, "0525:a4a2", "USB: enumera usb-net detrás del concentrador")
         hay(r, "Red: CDC-ECM (Ethernet por USB), MAC ··:··:··:··:", "red CDC-ECM, con la MAC tapada")
@@ -339,6 +346,8 @@ def red_slirp(k8):
         time.sleep(0.5)
         r = q.texto(q.largo() - 2000) if q.largo() > 2000 else q.texto()
         hay(r, "red CDC-ECM", "orden usb: la red")
+        hay(r, "El diario de la puesta en marcha:", "orden usb: el diario")
+        hay(r, "Registros ahora: GSNPSID", "orden usb: los registros")
         hay(r, "teclado (distribución española)", "orden usb: el teclado")
         hay(r, "concentrador", "orden usb: el concentrador")
 
@@ -559,6 +568,49 @@ def tcp_syn(src, dst, sp, dp, seq):
     return ipv4(src, dst, 6, t)
 
 
+def red_en_caliente(k8):
+    print("== 9. El adaptador de red enchufado con la placa en marcha (y el diagnóstico en la pantalla) ==", flush=True)
+    # un concentrador sin nada: sin red ni teclado, la pantalla enseña el
+    # diagnóstico; luego se enchufa usb-net (CDC-ECM) en su puerto 2
+    extra = ["-netdev", "user,id=n", "-device", "usb-hub,port=1",
+             "-append", "hispa.clave=Pino-Verde-47"]
+    q = Qemu(k8, "caliente", extra)
+    try:
+        q.espera("Hispa-ARM> ", 0, 25)
+        r = q.texto()
+        hay(r, "es un concentrador de 8 puertos; con algo: ninguno", "en caliente: el concentrador, vacío")
+        hay(r, "Red: no hay tarjeta de red.", "en caliente: al arrancar no hay red")
+        time.sleep(2.5)
+        c1 = q.captura("pantalla-diagnostico.png")
+        desde = q.largo()
+        q.monitor("device_add usb-net,netdev=n,port=1.2")
+        if q.espera("por DHCP", desde, 20):
+            bien("en caliente: la red enchufada después coge dirección por DHCP")
+        else:
+            mal("en caliente: sin dirección tras enchufar la red")
+        r = q.texto(desde)
+        hay(r, "USB: red CDC-ECM en el aparato", "en caliente: el adaptador CDC-ECM, atendido")
+        hay(r, "Consola remota: abierta en el puerto 2323", "en caliente: la consola remota se abre entonces")
+        ok, r = q.orden("ping 10.0.2.2 2", "recibidos", tope=10)
+        if re.search(r"2 enviados, [1-2] recibidos", r):
+            bien("en caliente: ping por la red enchufada después")
+        else:
+            mal("en caliente: ping: «%s»" % r.strip()[-80:])
+        time.sleep(1.5)
+        c2 = q.captura("pantalla-diagnostico-despues.png")
+        a, b = png(c1), png(c2)
+        if a and b and sum(1 for y in range(a[1] // 4, a[1] // 2) if a[2][y] != b[2][y]) > 40:
+            bien("en caliente: la pantalla pasa del diagnóstico a los datos de siempre")
+        else:
+            mal("en caliente: la pantalla no cambia al llegar la red")
+        if "EXCEPCIÓN" in q.texto():
+            mal("en caliente: hay una excepción")
+        else:
+            bien("en caliente: sin excepciones")
+    finally:
+        q.para()
+
+
 def red_lan_de_pega(k8):
     print("== 8. Una red local «de pega» (tramas crudas por -netdev dgram) ==", flush=True)
     yo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -672,6 +724,10 @@ def main():
         hay(r, "Frecuencia del ARM: estaba a", "pone la frecuencia")
         hay(r, "Pantalla: 640 x 480", "pantalla a 640 x 480 (la señal de QEMU)")
         hay(r, "Escriba «ayuda» para ver las órdenes.", "dice cómo seguir")
+        # sin nada en el USB: el diario dice dónde se queda (y sale en la pantalla)
+        hay(r, "USB: 8 conexión: NADA en 2 s (HPRT", "sin aparatos: el diario del USB dice que no hay conexión, con HPRT")
+        hay(r, "USB: 4 intento B (", "sin aparatos: prueba el segundo intento (el PHY de otra forma)")
+        hay(r, "USB: EL USB NO VA: nada en el puerto raíz", "sin aparatos: «EL USB NO VA» y el motivo")
         time.sleep(1)
         cap1 = q.captura("pantalla-arranque.png")
 
@@ -859,6 +915,7 @@ def main():
     red_slirp(k8)
     red_sin_clave(k8)
     red_lan_de_pega(k8)
+    red_en_caliente(k8)
 
     print("== %d bien, %d mal ==" % (BIEN, MAL), flush=True)
     return 0 if MAL == 0 else 1

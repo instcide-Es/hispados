@@ -1,18 +1,27 @@
-HISPA-ARM 0.0.3 «DE PRUEBAS»: LA RED (RASPBERRY PI 3 MODEL B)
+HISPA-ARM 0.0.4 «DE PRUEBAS»: LA RED Y EL DIAGNÓSTICO DEL USB
+(RASPBERRY PI 3 MODEL B)
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
-Para qué: que la Raspberry tenga RED POR CABLE y una CONSOLA REMOTA, para
-que Claude pueda conectarse a ella desde la Pi 5 de casa y probar cosas sin
-que usted tenga que estar delante. Sobre lo de la 0.0.2:
-  - El USB de la Pi en marcha y, por él, la red de cable de la placa (el
-    chip LAN9514): dirección IP, responde al «ping» y tiene una consola
-    remota (las mismas órdenes que por el cable serie) en el puerto 2323,
-    con CLAVE.
-  - En la pantalla, dos líneas nuevas: «Red» (la dirección IP y si hay
-    cable) y «Consola remota» (si está abierta y quién está conectado).
-  - De regalo: si enchufa un TECLADO USB en la Pi, escribe en la consola de
-    la pantalla con la distribución española (ñ, tildes, ¿ ¡, @, €, \).
-  - Órdenes nuevas: «red», «ping», «usb» y «salir».
+Para qué: la 0.0.3 NO ponía en marcha el USB en la Raspberry de verdad (ni
+la red de la placa, ni el teclado USB, ni el adaptador USB-Ethernet: «Sin
+tarjeta de red»). Esta 0.0.4:
+  - Arregla lo que más probablemente fallaba al encender el chip del USB
+    (son cosas que el emulador del PC no comprueba; solo se ven en la placa).
+  - Y, por si aún fallara algo, LA PANTALLA LO CUENTA PASO A PASO: si no
+    hay red ni teclado USB, sale en grande «DIAGNÓSTICO DEL USB» con una
+    lista numerada de lo que ha ido haciendo y dónde se ha quedado. Con
+    UNA FOTO de esa pantalla, Claude sabe qué arreglar. No hace falta
+    teclado ni cable serie.
+Si todo va bien, es lo mismo que se quería con la 0.0.3: RED POR CABLE y
+una CONSOLA REMOTA (puerto 2323, con CLAVE) para que Claude pueda
+conectarse desde la Pi 5 de casa; dos líneas en la pantalla, «Red» y
+«Consola remota», y una nueva, «USB», con lo que ha encontrado; un TECLADO
+USB escribe en la consola con la distribución española; y las órdenes
+«red», «ping», «usb» y «salir».
+  - Nuevo: también vale un ADAPTADOR USB-ETHERNET de los que no necesitan
+    controlador («CDC-ECM»; el suyo de Realtek RTL8153 lo es), enchufado
+    en un USB de la Pi, aunque se enchufe con la Pi ya encendida. Si hay
+    cable en el conector de la placa se usa ese; si no, el del adaptador.
 
 ¡OJO! La consola remota NO VA CIFRADA (no es SSH todavía; eso llegará más
 adelante). Es SOLO PARA LA RED DE CASA: no abra el puerto 2323 en el router
@@ -27,7 +36,7 @@ LO QUE HACE FALTA
 
 PASO A PASO
 
-1. Descomprima Hispa-ARM-0.0.3-RPi3.zip: sale Hispa-ARM-0.0.3-RPi3.img.
+1. Descomprima Hispa-ARM-0.0.4-RPi3.zip: sale Hispa-ARM-0.0.4-RPi3.img.
 
 2. Grábela en la micro-SD con Rufus: Dispositivo = la micro-SD;
    «Seleccionar» → el .img; si pregunta cómo escribirla, elija «Escribir
@@ -66,7 +75,7 @@ PASO A PASO
 
 5. Lo que tiene que ver, en unos 5-10 segundos:
    - El arco iris de la Raspberry y luego la pantalla de Hispa-ARM con
-     «versión 0.0.3 «de pruebas» · la red (etapa 4 adelantada)».
+     «versión 0.0.4 «de pruebas» · la red (etapa 4 adelantada)».
    - En el conector de red de la Pi se encienden sus lucecitas.
    - Línea «Red:», EN VERDE:
        192.168.1.30 (fija), 100 Mbit/s; MAC ··:··:··:··:xx:xx
@@ -77,7 +86,39 @@ PASO A PASO
        puerto 2323, nadie conectado          (abierta: ¡bien!)
      o, si algo falta, el motivo («cerrada: falta la clave…», «cerrada: la
      clave no vale…»).
+   - Línea «USB:» (nueva): algo como
+       DWC2 2.80a (A), 2: 0424:9514 0424:ec00
+     (el chip del USB, la letra del intento que ha funcionado y lo que ha
+     encontrado: 0424:9514 es el concentrador de la placa y 0424:ec00 su
+     red). Mientras arranca, en esa línea se ve el paso por el que va (el
+     USB tarda 1 o 2 segundos; si algo falla, hasta unos 20).
    - El reloj verde avanza y el LED verde parpadea, como antes.
+
+SI SIGUE SIN RED: LA FOTO (lo más importante de esta versión)
+  Si el USB no arranca, o arranca pero no encuentra ninguna red ni ningún
+  teclado, en vez de los datos de siempre la pantalla enseña:
+
+      DIAGNÓSTICO DEL USB: haga una FOTO de esta pantalla y mándesela a Claude
+      1 buzón (encender): ...
+      2 núcleo: GSNPSID ...
+      3 antes: ...
+      4 intento A ...
+      ...
+      EL USB NO VA: ...            (en rojo: dónde se ha quedado)
+
+  y, abajo en verde, «Encendido hace 00:00:xx (vive)…» avanzando.
+  - Espere a que la lista deje de crecer (unos 20 segundos desde que sale
+    la pantalla de Hispa-ARM) y haga UNA FOTO con el móvil, de frente, de
+    la PANTALLA ENTERA, que se lean bien los números (son códigos del
+    chip: hacen falta todos; mejor dos fotos que una borrosa).
+  - Mándesela a Claude por el chat. Con eso basta.
+  - Pruebe así, que es lo que más dice: SOLO con el cable de red en el
+    conector de la placa, sin nada en los USB. Si quiere, después otra vez
+    con el adaptador USB-Ethernet enchufado (y otra foto).
+  - Si en la línea «Red:» pone «SIN CABLE» en rojo, el USB ya va y lo que
+    falta es el cable o el router: foto también, y me lo dice.
+  - Si la pantalla se queda parada (el reloj verde no avanza) o sale un
+    recuadro ROJO con «EXCEPCIÓN»: foto de eso.
 
 6. PÁSELE A CLAUDE POR EL CHAT (no por correo): la dirección (192.168.1.30,
    o la que diga la línea «Red» si quitó la dirección fija) y la clave.
@@ -114,19 +155,23 @@ LAS ÓRDENES NUEVAS (por el cable, el teclado o la consola remota)
   red                    dirección, máscara, puerta, cable, paquetes
   red completa           lo mismo, con la MAC entera
   ping 192.168.1.1       un ping (4 veces) a esa dirección
-  usb                    lo que hay en el USB (el concentrador, la red…)
+  usb                    lo que hay en el USB (el concentrador, la red…) y
+                         el diario de su puesta en marcha (lo de la foto)
   salir                  acaba la consola remota (también Ctrl+D)
   Y todas las de antes: ayuda, placa, memoria, hora, temperatura,
   frecuencia, pantalla, led, eco, limpia, versión, reinicia, apaga.
 
 SI NO ARRANCA (se queda en el arco iris)
-  Es nuevo en esta versión que la tarjeta lleve dos archivos «.dtb» (los
+  Desde la 0.0.3 la tarjeta lleva dos archivos «.dtb» (los
   pide el firmware para pasar cmdline.txt). Si se quedara parada: apague,
   abra la tarjeta en el PC, borre bcm2710-rpi-3-b.dtb y
   bcm2710-rpi-3-b-plus.dtb, y pruebe otra vez. Y dígamelo.
 
 QUÉ CONTARME (con una foto de la pantalla)
-  - ¿Qué pone la línea «Red»? ¿En verde, con 192.168.1.30 y 100 Mbit/s?
+  - Si sale «DIAGNÓSTICO DEL USB»: la foto de la pantalla entera (arriba
+    se explica). Es lo que hace falta.
+  - Si no: ¿qué pone la línea «Red»? ¿En verde, con 192.168.1.30 y 100
+    Mbit/s? ¿Y la línea «USB»?
   - ¿Qué pone «Consola remota»?
   - ¿Contesta al ping desde el PC?
   - Si probó el teclado USB: ¿escribe? ¿Salen bien la ñ, las tildes, @, €?
