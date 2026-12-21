@@ -448,7 +448,6 @@ def red_slirp(k8):
 
         mensajes_slirp(q, cli, env)
         rafaga_slirp(q)
-        atasco_slirp(q)
 
         print("  -- claves malas y el freno --", flush=True)
         time.sleep(2)
@@ -693,9 +692,24 @@ def rafaga_slirp(q):
     time.sleep(1)
 
 
+def red_atasco(k8):
+    print("== 10. (H-1) Una remota que no lee: la ventana a cero ==", flush=True)
+    extra = ["-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:%d-:2323" % PUERTO,
+             "-device", "usb-net,netdev=n", "-append", "hispa.clave=%s" % CLAVE]
+    q = Qemu(k8, "atasco", extra)
+    try:
+        q.espera("Consola remota: abierta", 0, 25)
+        q.espera("por DHCP", 0, 20)
+        time.sleep(1)
+        atasco_slirp(q)
+        if "EXCEPCI" in q.texto():
+            mal("salió una EXCEPCIÓN")
+    finally:
+        q.para()
+
+
 def atasco_slirp(q):
     """H-1: quien no lee (ventana a cero) no congela la placa y se le corta"""
-    print("  -- H-1: una remota que no lee (ventana a cero) --", flush=True)
     s = socket.socket()
     s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024)
     s.settimeout(5)
@@ -706,14 +720,16 @@ def atasco_slirp(q):
     desde = q.largo()
     s.sendall(b"usb\r\n" * 150)        # cientos de KiB de respuesta, sin leer nada
     peor, ok_todas = 0.0, True
-    fin = time.time() + 32
+    fin = time.time() + 75
     while time.time() < fin and "sin poder mandarle nada" not in q.texto(desde):
         t0 = time.time()
         ok, r = q.orden("hora", "reloj con pila", tope=5)
         peor = max(peor, time.time() - t0)
         ok_todas = ok_todas and ok
         try:
-            s.sendall(b"\x15")             # Ctrl+U: que no se corte por inactividad
+            s.sendall(b"usb\r\n" * 40)     # más, hasta llenar lo que guarda QEMU por el camino
+        except socket.timeout:
+            pass
         except OSError:
             break
         time.sleep(2)
@@ -1199,6 +1215,7 @@ def main():
     red_sin_clave(k8)
     red_lan_de_pega(k8)
     red_en_caliente(k8)
+    red_atasco(k8)
 
     print("== %d bien, %d mal ==" % (BIEN, MAL), flush=True)
     return 0 if MAL == 0 else 1
