@@ -560,4 +560,6 @@ umount $W/m
 losetup -d $L
 L=
 cp $IMG "$OUT"
+# (sinfwintel.sh) y la imagen ya hecha, por dentro
+bash $AQUI/sinfwintel.sh usb.sh "$OUT" || { rm -f "$OUT"; exit 1; }
 echo "usb.sh: $OUT, $(($(stat -c %s "$OUT") / 1048576)) MB"

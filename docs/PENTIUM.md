@@ -17498,7 +17498,12 @@ en un portátil, **quita ese `sinacpi` heredado** (el del escritorio con
 reinstalar ni tocar el menú. Y para INSTALAR en un portátil se sigue el
 camino de las tabletas (ACPI.BIN aprende el eMMC y se para; lo instalado
 hereda `sinacpi`, que se quita al arrancar). En QEMU: `tabletasim
-equipo=portatil sinacpi sdhci=…`.
+equipo=portatil sinacpi sdhci=…`. **Ojo (CB-1)**: en un portátil Bay Trail,
+quien hubiera puesto `sinacpi` **a mano** en la entrada del escritorio de lo
+instalado (porque el ACPI de su equipo falla) lo pierde: no se distingue del
+heredado. Para mantenerlo, `sinacpifijo` (o la entrada «a prueba de
+fallos», `minimo`); ARRANQUE.TXT lo dice («acpi: «sinacpi» heredado, QUITADO
+en un portátil…»).
 
 **El modo ACPI de coreboot** (`acpi/pentium/servicio.c`,
 `pasa_a_modo_acpi`): coreboot arranca con SCI_EN a cero, y así su SMI **apaga
@@ -17654,7 +17659,12 @@ que no se cuele: `nucleo32/sinfwintel.sh`, al que llaman `usb.sh` (con
 `disco.sh`, `actualiza.sh` y `sistema.sh`, **hace fallar** el guion si en lo
 que va a meter hay un `*.ucode`, un `iwlwifi*`, un `LICENCE.iwlwifi*` o un
 archivo que empiece como un firmware de iwlwifi (la primera memoria de esta
-prueba salió con él por `FIRMWARE_DIR` y hubo que retirarla). El sonido
+prueba salió con él por `FIRMWARE_DIR` y hubo que retirarla). También mira
+**por dentro de lo ya hecho** si se le da un archivo en vez de una carpeta:
+en una imagen, un firmware al principio de cualquier sector; un `.zip` se
+abre y se mira cada cosa que lleva, por su nombre y por dentro (también la
+imagen de dentro). `usb.sh` lo hace con la imagen acabada; el zip de una
+entrega se le pasa a mano. El sonido
 (LPE con el códec **MAX98090** en I2C2: SONIDO.LOG ya lo nombra), la pantalla
 táctil `ELAN0001` en I2C6, el EDID y el brillo del panel: **pendientes**.
 

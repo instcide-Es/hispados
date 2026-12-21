@@ -145,6 +145,29 @@ if grep -q 'sinfwintel.sh usb.sh "$FIRMWARE_DIR"' $AQUI/nucleo32/usb.sh && grep 
   && grep -q 'sinfwintel.sh disco.sh $T' $AQUI/nucleo32/disco.sh && grep -q 'sinfwintel.sh actualiza.sh $W/f $W/i $W/paq' $AQUI/nucleo32/actualiza.sh && grep -q 'sinfwintel.sh sistema.sh $W/f $W/i $W/paq' $AQUI/nucleo32/sistema.sh; then
   ok "lo llaman usb.sh (FIRMWARE_DIR al empezar y la memoria entera al acabar), cd.sh, disco.sh, actualiza.sh y sistema.sh"
 else ko "algún guion de imágenes o paquetes no llama a sinfwintel.sh"; fi
+# (22/12/2026, pregunta de la revisión) y POR DENTRO de lo ya hecho: una imagen
+# FAT y un .zip con un firmware (con otro nombre) fallan; limpios (aunque
+# digan «iwlwifi-7260-17.ucode» en un texto, como WIFI.BIN y el LEEME), pasan
+mkdir -p $F/dentro
+( cd $F/dentro && dd if=/dev/zero of=mala.img bs=1M count=4 2> /dev/null && mkfs.fat mala.img > /dev/null && cp mala.img limpia.img \
+  && printf 'ponga iwlwifi-7260-17.ucode en \\FIRMWARE' > LEEME.TXT && MTOOLS_SKIP_CHECK=1 mcopy -i limpia.img LEEME.TXT ::/ \
+  && MTOOLS_SKIP_CHECK=1 mcopy -i mala.img $F/n5/HISPA/FIRMWARE/DATOS.BIN LEEME.TXT ::/ \
+  && python3 -I -c "
+import zipfile
+for n, m in (('mala.zip', ['mala.img', 'LEEME.TXT']), ('limpia.zip', ['limpia.img', 'LEEME.TXT'])):
+    with zipfile.ZipFile(n, 'w', zipfile.ZIP_DEFLATED) as z:
+        for x in m: z.write(x)
+with zipfile.ZipFile('nombre.zip', 'w') as z:
+    z.writestr('FIRMWARE/iwlwifi-7260-17.ucode', 'solo el nombre')
+" )
+mal=
+bash $SF prueba $F/dentro/limpia.img $F/dentro/limpia.zip > $X/sf.txt 2>&1 && [ ! -s $X/sf.txt ] || mal="$mal limpias"
+for n in mala.img mala.zip nombre.zip; do
+  if bash $SF prueba $F/dentro/$n > $X/sf.txt 2>&1 || ! grep -q "FIRMWARE DE INTEL en lo ya hecho: .*$n" $X/sf.txt; then mal="$mal $n"; fi
+done
+if [ -z "$mal" ] && grep -q 'sinfwintel.sh usb.sh "$OUT"' $AQUI/nucleo32/usb.sh; then
+  ok "sinfwintel.sh mira también POR DENTRO de lo ya hecho: una imagen FAT y un .zip (con la imagen dentro) con un firmware, o un .zip con su nombre, FALLAN; limpios, pasan; y usb.sh lo hace con la imagen acabada"
+else ko "sinfwintel.sh por dentro:$mal (o usb.sh no mira la imagen acabada)"; fi
 # usb.sh de verdad: con el firmware en FIRMWARE_DIR, falla en el acto y no hay imagen
 if FIRMWARE_DIR=$F/n1/FIRMWARE timeout 60 bash $AQUI/nucleo32/usb.sh $X/nohay.img > $X/usb.txt 2>&1; then
   ko "usb.sh hace la memoria con el firmware de Intel en FIRMWARE_DIR"
