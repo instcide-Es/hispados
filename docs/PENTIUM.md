@@ -17513,7 +17513,19 @@ línea de GPIO: pendiente); los dedos van al analizador de `touchpad.cas`
 deja escribir el PSAT (84h) de la página de delante de cada I2C de LPSS (las
 líneas «FD8D8084h… NO se escribe»). `sinelan` lo evita.
 
-**Lo demás.** El Wi-Fi Intel 7260: el apartado del Wi-Fi de Intel. El sonido
+De dónde sale ese protocolo: Elan **no publica** su especificación; los
+hechos (registros, valores, la forma del informe) solo se conocen por los
+controladores libres que lo hablan (el `elan_i2c` de Linux, GPL-2.0, y el
+`ietp(4)` de FreeBSD, BSD). Aquí se ha escrito de la descripción en prosa de
+la cabecera de `elan.cas`, sin esos fuentes delante y con otra forma; y solo
+está comprobado con informes hechos a mano según esa misma descripción
+(prueban el código, no la descripción): falta el equipo. Del controlador
+embebido de los Chromebook no se usa código: el teclado es «un 8042» por los
+puertos 60h y 64h, y la batería sale de las tablas de ACPI.
+
+**Lo demás.** El Wi-Fi Intel 7260: el apartado del Wi-Fi de Intel (su
+firmware es de Intel y **no va** ni en el repositorio ni en la memoria de
+prueba: lo pone el usuario en `\FIRMWARE`, como dice ese apartado). El sonido
 (LPE con el códec **MAX98090** en I2C2: SONIDO.LOG ya lo nombra), la pantalla
 táctil `ELAN0001` en I2C6, el EDID y el brillo del panel: **pendientes**.
 
