@@ -487,6 +487,12 @@ código de otros sistemas.
   «come» (el tope), sin NX, y sin PAE (`-cpu pentium`, `sinpae`, `termo`)
   como hasta ahora; por UEFI (OVMF, -m 6G, como root). La parte 88
   (`SOLO=memoria`) ve ahora 3584, 4096 y 8192 MB con -m 3584, 4096 y 8192.
+- **Sin PAE no va más lento**: «PRUEBA COME» (pedir 1,8 GB página a página
+  y devolverlo al acabar: el camino de las tablas) en QEMU con KVM, `-cpu
+  pentium` y 2 GB, seis veces cada uno con el PC cargado de pruebas: 4,0 s
+  de media con el núcleo de antes y 4,0 s con este (y 4,1 s con PAE). Con
+  PAE las tablas ocupan el doble de la memoria baja (las de un programa de
+  1,8 GB, unos 2,8 MB más); el núcleo, 2 marcos más.
 - **Pendiente.** Las zonas PCI de 64 bits por encima de los 4 GB (el xHCI
   que OVMF pone ahí) se podrían poner a la vista con `mapear_64`; los
   programas siguen teniendo 2 GB cada uno (la memoria de encima de los 4 GB

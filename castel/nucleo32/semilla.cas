@@ -2216,7 +2216,11 @@ módulo Semilla
             mapea_alta(1, 0)
             pse := puntero(GRÁFICOS_INICIO + 0x1234)
             valor(pse) := 0xCAFEBABE
-            imprimir1("pse36: escrito 0x%08X en 0x100001234 (por una página de 4 MB)\n", valor(pse))
+            si pae entonces
+                imprimir1("pse36: escrito 0x%08X en 0x100001234 (con PAE: páginas de 4 K con la dirección entera)\n", valor(pse))
+            sino
+                imprimir1("pse36: escrito 0x%08X en 0x100001234 (por una página de 4 MB)\n", valor(pse))
+            fin
         fin
         ; si el cargador lo pide («ordenes» en su línea), el intérprete de
         ; órdenes del anillo 3, ya

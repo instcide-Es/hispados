@@ -1577,7 +1577,12 @@ $AQUI/nucleo32/probar.sh "" memoria paginas toca monton estropear turnos dormir 
 S=$P/pentium.sal
 mira "la memoria: el mapa de multiboot da los marcos de 4 K (mapa de bits)" "^memoria: 32 MB, [0-9]* marcos libres; paginación activa; 3 programas de usuario" \
   "^marcos: [0-9]* libres de 8160 "
-mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo" "^paginación: activa (CR0 = 0x8" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+# ((PAE) el qemu32 de QEMU tiene PAE: tablas de 2 MB, 16 para 32 MB; sin PAE serían 8 de 4 MB)
+mira "la paginación está encendida (CR0.PG), con la identidad para el núcleo" "^paginación: activa (CR0 = 0x8" "^  PAE: sí" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 16 tablas"
+ARRANQUE=sinpae $AQUI/nucleo32/probar.sh "" paginas apagar > $P/sinpae.sal 2>&1
+S=$P/sinpae.sal
+mira "(PAE) con «sinpae», la paginación de 32 bits de siempre (8 tablas de 4 MB)" "^  PAE: no (la tiene el procesador" "^  identidad: de 0 a 0x01FDFFFF, 8160 páginas en 8 tablas"
+S=$P/pentium.sal
 mira "un fallo de página en la zona a la demanda se atiende (un marco nuevo) y la escritura llega" \
   "^escribo en 0xD0000123 (fallos de página atendidos: 1) y leo 0xCAFE0001" "^otra vez (fallos de página atendidos: 0) y leo 0xCAFE0002"
 mira "el montón: 3000 vueltas de reservar y liberar, sin fugas (ni de bloques ni de marcos)" "^montón: 3000 vueltas de reservar y liberar (y [0-9]* al final), 0 fallos" "^montón sin fugas"
