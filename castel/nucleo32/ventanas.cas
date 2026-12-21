@@ -3167,6 +3167,16 @@ módulo Ventanas
         soltar(cerrojo)
     fin
 
+    ; (CHROMEBOOK) maximiza la ventana, o la deja como estaba si ya lo estaba
+    ; (la tecla de «pantalla completa» del teclado de un Chromebook)
+    público función alterna_máximo(id: nat32)
+        variable i: ent32
+        tomar(cerrojo)
+        i := busca(id)
+        si i >= 0 entonces cambia_máximo(i) fin
+        soltar(cerrojo)
+    fin
+
     ; lo que hace el botón de una ventana en la barra de tareas: si está
     ; minimizada, vuelve; si es la activa, se minimiza; si no, pasa delante
     público función botón_de_barra(id: nat32)
@@ -3823,8 +3833,10 @@ módulo Ventanas
             sino si mov_suelto y (k = 27 o k = '\n') entonces
                 mov_suelto := falso
                 arrastrada := -1
-            sino si k = TECLA_LOGO o (k >= TECLA_ALT_F4 y k <= TECLA_ALT_IMPR) o (k >= TECLA_LOGO_LETRA y k < TECLA_LOGO_LETRA + 26) entonces
+            sino si k = TECLA_LOGO o (k >= TECLA_ALT_F4 y k <= TECLA_ALT_IMPR) o (k >= TECLA_MAXIMIZAR y k <= TECLA_VOL_MÁS) o (k >= TECLA_LOGO_LETRA y k < TECLA_LOGO_LETRA + 26) entonces
                 ; (MENÚ) los atajos de todo el sistema: los atiende el escritorio
+                ; ((CHROMEBOOK) y las teclas de la fila de arriba de un Chromebook:
+                ; maximizar, las ventanas, el brillo, el silencio y el volumen)
                 pon_evento(busca(ventana_inicio), EV_TECLA, k, 0, 0)
             sino si k = TECLA_F1_ y (activa < 0 o en_tapiz) y teclas_a = 0 entonces
                 pon_evento(busca(ventana_inicio), EV_TECLA, k, 0, 0)     ; (MENÚ) F1 en el tapiz: la Ayuda

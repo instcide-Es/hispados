@@ -1704,6 +1704,8 @@ static void tecla(u32 k, u32 con_mayus)
     return;
   }
   if (k == T_F5 || k == 18) { boton(B_RECARGA); return; }         /* F5, Ctrl+R */
+  if (k == T_ATRAS) { boton(B_ATRAS); return; }                   /* (CHROMEBOOK) las teclas «atrás» y «adelante» */
+  if (k == T_ADELANTE) { boton(B_ADELANTE); return; }
   if (k == 20) { nueva_pestana(inicio, 1); return; }               /* Ctrl+T */
   if (k == 23) { cierra_pestana(indice(actual)); return; }         /* Ctrl+W */
   if ((k == T_CTRL_TAB || k == T_CTRL_MAYUS_TAB) && n_pest > 1) {    /* Ctrl+Tab, Ctrl+Mayús+Tab (con el núcleo de controles-erp) */

@@ -143,6 +143,173 @@ módulo Raton
         devolver 0xFFFFFFFF
     fin
 
+    ; (CHROMEBOOK) vacía el 8042 de verdad: lee lo que haya y espera a que no
+    ; llegue nada durante un rato (unos 20 ms en un equipo de verdad: un 8042
+    ; emulado por un controlador embebido tarda en poner el octeto siguiente)
+    función vacía_del_todo()
+        variable i, n, tirado: nat32
+        i := 0
+        n := 0
+        mientras i < 20000 y n < 64 hacer
+            si meter_puerto(ESTADO) yb 1 <> 0 entonces
+                tirado := meter_puerto(DATOS)
+                n := n + 1
+                i := 0
+            sino
+                i := i + 1
+            fin
+        fin
+    fin
+
+    ; (CHROMEBOOK) una orden al 8042 (sin respuesta)
+    función orden_8042(cuál: byte)
+        espera_escribir()
+        sacar_puerto(ESTADO, cuál)
+        espera_escribir()
+    fin
+
+    ; (CHROMEBOOK) el octeto de órdenes del 8042 (la orden 20h), leído dos
+    ; veces: tiene que salir lo mismo (si no, una tercera: la que coincida).
+    ; 0xFFFFFFFF si no contesta
+    función lee_octeto_órdenes(): nat32
+        variable a, b2, c2: nat32
+        espera_escribir()
+        sacar_puerto(ESTADO, 0x20)
+        a := espera_leer()
+        vacía_del_todo()
+        espera_escribir()
+        sacar_puerto(ESTADO, 0x20)
+        b2 := espera_leer()
+        vacía_del_todo()
+        si a = b2 entonces devolver a fin
+        espera_escribir()
+        sacar_puerto(ESTADO, 0x20)
+        c2 := espera_leer()
+        vacía_del_todo()
+        si c2 = a o c2 = b2 entonces devolver c2 fin
+        si b2 <> 0xFFFFFFFF entonces devolver b2 fin
+        devolver a
+    fin
+
+    ; (CHROMEBOOK) la prueba de una boca (AB o A9): su respuesta; un FA (un
+    ; «entendido» atrasado del teclado) no es la respuesta: se lee otra vez
+    función prueba_boca(cuál: byte): nat32
+        variable r: nat32
+        vacía_del_todo()
+        espera_escribir()
+        sacar_puerto(ESTADO, cuál)
+        r := espera_leer()
+        si r = 0xFA entonces r := espera_leer() fin
+        devolver r
+    fin
+
+    ; (CHROMEBOOK) una orden al teclado (por el puerto 60h): su respuesta
+    función al_teclado_ps2(orden: byte): nat32
+        si no espera_escribir() entonces devolver 0xFFFFFFFF fin
+        sacar_puerto(DATOS, orden)
+        devolver espera_leer()
+    fin
+
+    variable ob_leído, ob_puesto, ob_ahora: nat32
+    variable tec_id0, tec_id1, tec_id2, tec_f4, tec_reinicio: nat32
+
+    función prepara_teclado()
+        vacía_del_todo()
+        tec_reinicio := 0
+        tec_id0 := al_teclado_ps2(0xF2)
+        tec_id1 := 0xFFFFFFFF
+        tec_id2 := 0xFFFFFFFF
+        si tec_id0 = 0xFA entonces
+            tec_id1 := espera_leer()
+            si tec_id1 <> 0xFFFFFFFF entonces tec_id2 := espera_leer() fin
+        fin
+        vacía_del_todo()
+        tec_f4 := al_teclado_ps2(0xF4)
+        si tec_f4 <> 0xFA entonces
+            vacía_del_todo()
+            si al_teclado_ps2(0xFF) = 0xFA entonces
+                tec_reinicio := espera_leer_largo()
+            sino
+                tec_reinicio := 0xFE
+            fin
+            vacía_del_todo()
+            tec_f4 := al_teclado_ps2(0xF4)
+        fin
+        vacía_del_todo()
+    fin
+
+    ; (CHROMEBOOK) sin el escritorio (el intérprete de órdenes, la consola
+    ; del núcleo, INSTALAR): el 8042 y el teclado se preparan igual que en
+    ; prepara_ratón (el octeto de órdenes con la IRQ 1 y la traducción, F4 al
+    ; teclado y el sondeo si no llega la IRQ 1), sin tocar la boca del ratón
+    público función prepara_solo_teclado()
+        variable b, c: nat32
+        variable d: arreglo [6] de nat32
+        si palabra_del_cargador("sin8042") <> nulo o meter_puerto(ESTADO) = 0xFF entonces devolver fin
+        b := sin_interrupciones()
+        vacía_del_todo()
+        orden_8042(0xAD)
+        vacía_del_todo()
+        ob_leído := lee_octeto_órdenes()
+        c := ob_leído
+        si c = 0xFFFFFFFF entonces c := 0x65 fin
+        c := (c ob 0x41) yb 0xEF                ; la IRQ 1, la traducción, y el reloj del teclado en marcha
+        ob_puesto := c
+        espera_escribir()
+        sacar_puerto(ESTADO, 0x60)
+        espera_escribir()
+        sacar_puerto(DATOS, c)
+        espera_escribir()
+        vacía_del_todo()
+        ob_ahora := lee_octeto_órdenes()
+        orden_8042(0xAE)
+        prepara_teclado()
+        Consola.sondeo_puesto := cierto
+        reponer(b)
+        d[0] := ob_leído
+        d[1] := ob_puesto
+        d[2] := ob_ahora
+        d[3] := tec_id0
+        d[4] := tec_id1
+        d[5] := tec_f4
+        apunta("ps2: (sin el escritorio) el octeto de órdenes del 8042: leído %02X, puesto %02X, ahora %02X; el teclado contesta a F2 %02X %02X y a F4 %02X (FA: entendido)\n", d)
+    fin
+
+    ; (CHROMEBOOK) para el registro del arranque (lo llama el escritorio cada
+    ; segundo): los primeros códigos que llegan del teclado PS/2 y por dónde
+    ; (la IRQ 1 o el sondeo), cuando llegan los primeros y cuando hay 16; y,
+    ; a los 30 s, cuántos van (si no ha llegado ninguno, también se dice)
+    variable tec_dichos: nat32
+    variable tec_resumido: bool
+    público función dice_teclado()
+        variable i, n: nat32
+        variable d: arreglo [4] de nat32
+        si Consola.sin_8042 o no Consola.sondeo_puesto entonces devolver fin
+        n := Consola.primeros_n
+        si (tec_dichos = 0 y n > 0) o (tec_dichos < Consola.MAX_PRIMEROS y n = Consola.MAX_PRIMEROS) entonces
+            apunta1("ps2: el teclado: los primeros %u códigos que han llegado (los de entre corchetes, por sondeo; los demás, por la IRQ 1):", n)
+            para i desde 0 hasta n - 1 hacer
+                si Consola.primeros_sondeo yb (nat32(1) << i) <> 0 entonces
+                    apunta1(" [%02X]", Consola.primeros[i])
+                sino
+                    apunta1(" %02X", Consola.primeros[i])
+                fin
+            fin
+            apunta0("\n")
+            tec_dichos := n
+        fin
+        si no tec_resumido y tics >= 3000 entonces
+            tec_resumido := cierto
+            d[0] := tics div 100
+            d[1] := Consola.irq1_veces
+            d[2] := Consola.sondeo_veces
+            d[3] := meter_puerto(ESTADO)
+            apunta("ps2: el teclado, a los %u s: %u veces la IRQ 1, %u octetos cogidos por sondeo (sin IRQ 1); el estado del 8042 (64h), %02X", d)
+            si Consola.irq1_veces = 0 y Consola.sondeo_veces = 0 entonces apunta0(": aún no ha llegado NADA del teclado (¿se ha pulsado alguna tecla?)") fin
+            apunta0("\n")
+        fin
+    fin
+
     ; una orden al ratón (por el 8042): da su respuesta (0xFA, «entendido»)
     función al_ratón(orden: byte): nat32
         si no espera_escribir() entonces devolver 0xFFFFFFFF fin
@@ -1243,29 +1410,45 @@ módulo Raton
             devolver hay_ratón
         fin
         b := sin_interrupciones()
-        vacía_8042()                            ; (PS2)
+        ; (CHROMEBOOK, 21/12/2026: el Dell Chromebook 11 «Candy», cuyo 8042 lo
+        ; emula el controlador embebido) El 8042 se prepara como manda el
+        ; manual, sin fiarse del orden en que llegan las respuestas: aquel
+        ; equipo contestó FA (un «entendido» atrasado del teclado) a la prueba
+        ; de la boca 1, las respuestas iban corridas un sitio, por octeto de
+        ; órdenes se leyó la respuesta de otra orden y al escribirlo se quedó
+        ; sin la IRQ 1 y sin traducción: ninguna tecla. Ahora: se vacía de
+        ; verdad (esperando a que no llegue nada más), se apagan las dos bocas
+        ; mientras se toca, el octeto de órdenes se lee dos veces y tiene que
+        ; salir igual, y se escribe SIEMPRE con la IRQ 1, la traducción (el
+        ; juego de códigos 1, el que entiende consola.cas) y el reloj del
+        ; teclado puestos
+        vacía_del_todo()
+        orden_8042(0xAD)
+        orden_8042(0xA7)
+        vacía_del_todo()
+        ob_leído := lee_octeto_órdenes()
         ; (PS2) las pruebas de las dos bocas (AB: la del teclado; A9: la del
-        ; ratón; 00 es que está bien), para el registro
+        ; ratón; 00 es que está bien), para el registro: no deciden nada (el
+        ; 8042 de los Chromebook no contesta «de manual»)
+        prueba1 := prueba_boca(0xAB)
+        prueba2 := prueba_boca(0xA9)
+        vacía_del_todo()
+        c := ob_leído
+        si c = 0xFFFFFFFF entonces c := 0x45 fin
+        ; la IRQ 1 (bit 0), la IRQ 12 (bit 1), la traducción (bit 6); los
+        ; relojes de las dos bocas, en marcha (bits 4 y 5 a cero)
+        c := (c ob 0x43) yb 0xCF
+        ob_puesto := c
         espera_escribir()
-        sacar_puerto(ESTADO, 0xAB)
-        prueba1 := espera_leer()
+        sacar_puerto(ESTADO, 0x60)
         espera_escribir()
-        sacar_puerto(ESTADO, 0xA9)
-        prueba2 := espera_leer()
-        vacía_8042()
-        ; la segunda boca del 8042, encendida, y con su interrupción
+        sacar_puerto(DATOS, c)
         espera_escribir()
-        sacar_puerto(ESTADO, 0xA8)
-        espera_escribir()
-        sacar_puerto(ESTADO, 0x20)
-        c := espera_leer()
-        si c <> 0xFFFFFFFF entonces
-            c := (c ob 2) yb 0xDF
-            espera_escribir()
-            sacar_puerto(ESTADO, 0x60)
-            espera_escribir()
-            sacar_puerto(DATOS, c)
-        fin
+        vacía_del_todo()
+        ob_ahora := lee_octeto_órdenes()
+        ; las dos bocas, encendidas (la del teclado y la del ratón)
+        orden_8042(0xAE)
+        orden_8042(0xA8)
         vacía_8042()                            ; (PS2)
         r := al_ratón(0xF6)                     ; como de fábrica
         aa := 0
@@ -1313,7 +1496,27 @@ módulo Raton
             sacar_puerto(PIC2 + 1, meter_puerto(PIC2 + 1) yb 0xEF)
             sacar_puerto(PIC1 + 1, meter_puerto(PIC1 + 1) yb 0xFB)
         fin
+        ; (CHROMEBOOK) y el teclado: se le pregunta quién es (F2: solo para
+        ; el registro) y se le manda que dé las teclas (F4), por si el
+        ; firmware lo dejó callado o alguna orden de las del ratón le ha
+        ; llegado a él (un 8042 emulado sin boca del ratón). Si no contesta
+        ; «entendido» (FA), se reinicia (FF) y otra vez
+        prepara_teclado()
+        Consola.sondeo_puesto := cierto         ; desde ahora, el teclado también por sondeo si no llega la IRQ 1
         reponer(b)
+        d[0] := ob_leído
+        d[1] := ob_puesto
+        d[2] := ob_ahora
+        apunta("ps2: el octeto de órdenes del 8042: leído %02X, puesto %02X (con la IRQ 1 y la traducción), ahora %02X", d)
+        si ob_leído = 0xFFFFFFFF entonces apunta0(" (no se pudo leer: se ha puesto el de siempre)") fin
+        apunta0("\n")
+        d[0] := tec_id0
+        d[1] := tec_id1
+        d[2] := tec_id2
+        d[3] := tec_f4
+        apunta("ps2: el teclado: a «quién eres» (F2) contesta %02X %02X %02X (FA y su identificación; AB 41 o AB 83: un teclado de PC); a «manda las teclas» (F4), %02X (FA: entendido)", d)
+        si tec_reinicio <> 0 entonces apunta1("; reiniciado (FF): %02X", tec_reinicio) fin
+        apunta0("\n")
         ; (PS2) la línea del registro: el 8042, sus dos bocas y el ratón
         d[0] := prueba1
         d[1] := prueba2

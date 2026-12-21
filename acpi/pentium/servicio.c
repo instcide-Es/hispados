@@ -130,6 +130,72 @@ static void mira_boton(void)
 	}
 }
 
+/* (BOTÓN, CHROMEBOOK, 21/12/2026) El equipo, a «modo ACPI» (SCI_EN) al
+ * arrancar el servicio, donde hace falta para que el botón de encendido NO
+ * apague de golpe. Con coreboot (los Chromebook con el firmware de
+ * MrChromebox: sus tablas son de «COREv4»), mientras el equipo no está en
+ * modo ACPI el botón lo atiende el firmware (su SMI) y apaga en el acto,
+ * sin que el sistema se entere («si alguien le da por error, adiós a lo
+ * que esté haciendo»); en modo ACPI solo se apunta en PM1 (PWRBTN_STS), que
+ * es lo que mira mira_boton(), y el escritorio pregunta. Se hace como lo
+ * dice la FADT (SMI_CMD <- ACPI_ENABLE), después de dejar a cero los
+ * permisos de los sucesos (GPE y PM1): este servicio no atiende la
+ * interrupción de ACPI (la SCI), solo mira el botón, y así ninguno la deja
+ * pedida. Con «modoacpi» en la línea del cargador se hace en cualquier
+ * equipo; con «sinmodoacpi», en ninguno. En los demás equipos NO se hace
+ * solo: en modo ACPI hay BIOS que dejan de llevar ellas el ventilador */
+static int solo_aprende;	/* «acpiaprende»: el servicio se para luego; el equipo, como estaba */
+static int modo_pedido;		/* 1: «modoacpi»; -1: «sinmodoacpi»; 0: solo con coreboot */
+
+static void gpe_sin_permisos(const ACPI_GENERIC_ADDRESS *g, u32 largo)
+{
+	u32 base = gas_es(g), i;
+
+	if (!base || largo < 2 || largo > 64)
+		return;
+	for (i = largo / 2; i < largo; i++)
+		mq_es_escribe(base + i, 1, 0);
+}
+
+static void pasa_a_modo_acpi(void)
+{
+	const char *o = AcpiGbl_FADT.Header.OemId;
+	int coreboot = o[0] == 'C' && o[1] == 'O' && o[2] == 'R' && o[3] == 'E';
+	u32 v, i;
+
+	if (modo_pedido < 0) {
+		reg("ACPI: «sinmodoacpi»: el equipo se queda como lo dejó el firmware\n");
+		return;
+	}
+	if (!modo_pedido && !coreboot)
+		return;
+	if (!pe.pm1a_cnt)
+		return;
+	v = mq_es_lee(pe.pm1a_cnt, 2);
+	if (v & 1) {
+		reg("ACPI: el equipo ya está en modo ACPI (SCI_EN): el botón de encendido no apaga de golpe\n");
+		return;
+	}
+	if (!pe.smi_cmd || !pe.acpi_enable) {
+		reg("ACPI: el equipo no está en modo ACPI y la FADT no dice cómo ponerlo: el botón de encendido lo atiende el firmware\n");
+		return;
+	}
+	gpe_sin_permisos(&AcpiGbl_FADT.XGpe0Block, AcpiGbl_FADT.Gpe0BlockLength);
+	gpe_sin_permisos(&AcpiGbl_FADT.XGpe1Block, AcpiGbl_FADT.Gpe1BlockLength);
+	if (pm1a_evt && pm1_largo >= 4)
+		mq_es_escribe(pm1a_evt + pm1_largo / 2, 2, 0);
+	mq_es_escribe(pe.smi_cmd, 1, pe.acpi_enable);
+	for (i = 0; i < 300; i++) {
+		if (mq_es_lee(pe.pm1a_cnt, 2) & 1)
+			break;
+		mq_espera_us(10000);
+	}
+	v = mq_es_lee(pe.pm1a_cnt, 2);
+	reg("ACPI: el equipo, a modo ACPI (%s; SMI_CMD %Xh <- %Xh): %s (PM1a_CNT %04Xh); los permisos de los sucesos (GPE), a cero\n",
+	    coreboot ? "firmware coreboot: sin esto, el botón de encendido apaga de golpe" : "«modoacpi»", pe.smi_cmd, pe.acpi_enable,
+	    v & 1 ? "hecho" : "NO lo ha aceptado", v);
+}
+
 /* si ACPICA no ha podido con \_S5 (o con la DSDT), se busca a mano, como
  * APAGAR de Hispa-DOS: Name (_S5_, Package () {a, b, ...}) en la DSDT */
 static int s5_a_mano(u32 *a, u32 *b)
@@ -187,10 +253,12 @@ static void prepara_energia(void)
 	pe.pm1a_cnt = gas_es(&AcpiGbl_FADT.XPm1aControlBlock);
 	pm1a_evt = gas_es(&AcpiGbl_FADT.XPm1aEventBlock);	/* (PANEL) el botón de encendido */
 	pm1_largo = AcpiGbl_FADT.Pm1EventLength;
-	prepara_boton();
 	pe.pm1b_cnt = gas_es(&AcpiGbl_FADT.XPm1bControlBlock);
 	pe.smi_cmd = AcpiGbl_FADT.SmiCommand < 0x10000 ? AcpiGbl_FADT.SmiCommand : 0;
 	pe.acpi_enable = AcpiGbl_FADT.AcpiEnable;
+	if (!solo_aprende)
+		pasa_a_modo_acpi();	/* (BOTÓN) antes de dar permiso al botón */
+	prepara_boton();
 	if ((AcpiGbl_FADT.Flags & ACPI_FADT_RESET_REGISTER) && AcpiGbl_FADT.ResetRegister.Address) {
 		u64 d = AcpiGbl_FADT.ResetRegister.Address;
 
@@ -1207,6 +1275,8 @@ int servicio_principal(void)
 	 * las I2C, la HSUART y la SDIO, a sus .TXT; los discos, por la llamada
 	 * 160) y acabar, sin quedarse leyendo la batería ni las temperaturas */
 	aprende = tiene(args, "acpiaprende") != 0;
+	solo_aprende = aprende;
+	modo_pedido = tiene(args, "sinmodoacpi") ? -1 : tiene(args, "modoacpi") ? 1 : 0;	/* (BOTÓN) */
 	/* (HPRADIO) RADIOHP.TXT del arranque de antes, fuera */
 	if (!tiene(args, "sinhpradio"))
 		hp_radio_borra();

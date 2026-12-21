@@ -1,0 +1,195 @@
+; =============================================================================
+;  elantp.cas - (CHROMEBOOK) el touchpad de Elan por I2C con su protocolo
+;  propio (ACPI «ELAN0000»: el del Dell Chromebook 11 «Candy», en la I2C1,
+;  15h a 400 kHz). Lo pone en marcha i2cacpi.cas, de \I2C.TXT (la línea
+;  «aparato=... ELAN0000 ...», de un arranque con ACPI): aquí se le
+;  reinicia, se le pregunta quién es y sus medidas, se pone en modo
+;  absoluto (que mande los dedos) y se le lee cada 10 ms (su interrupción
+;  es la 51 del IOAPIC, que el núcleo no lleva: se sondea, como la pantalla
+;  táctil del Acer One 10). Cada informe va al analizador de los touchpads
+;  (touchpad.cas, por Raton.tp_de_usb: mover, tocar para hacer clic, dos
+;  dedos para la rueda, los bordes, apretar el touchpad).
+;  El protocolo, en elan.cas (escrito de nuevo; nada de Linux).
+;  Para el registro del arranque (ARRANQUE.TXT): lo que contesta a cada
+;  pregunta, los primeros informes tal cual y, a los 30 s, la cuenta.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Elantp
+
+    importar Tareas, Registro, Formato, Textos32, I2c, Elan, Raton, Touchpad
+
+    público variable elan_hay: bool             ; hay un touchpad de Elan en marcha
+    público variable elan_nombre: arreglo [64] de byte
+    público variable elan_informes: nat32       ; los informes de dedos leídos
+    público variable elan_vacíos: nat32         ; las lecturas sin informe
+    público variable elan_raros: nat32          ; las que no se entienden
+    público variable elan_fallos: nat32         ; las lecturas que fallan (la I2C)
+    variable c, esclavo, x_máx, y_máx: nat32
+    variable q: arreglo [4] de byte
+    variable buf: arreglo [160] de byte
+    variable inf: Informe_elan
+    variable dd: arreglo [8] de nat32
+    variable enseñados: nat32
+
+    ; lee el registro reg (n octetos, en buf)
+    función lee(reg: nat32, n: nat32): bool
+        elan_pregunta(reg, q)
+        devolver transfiere(c, esclavo, falso, q, 2, buf, n) = I2C_BIEN
+    fin
+
+    función pon(reg: nat32, v: nat32): bool
+        elan_escribe(reg, v, q)
+        devolver transfiere(c, esclavo, falso, q, 4, nulo, 0) = I2C_BIEN
+    fin
+
+    ; un registro de 16 bits (0xFFFFFFFF si no contesta)
+    función registro_de(reg: nat32): nat32
+        si no lee(reg, 2) entonces devolver 0xFFFFFFFF fin
+        devolver elan_valor(buf)
+    fin
+
+    ; los primeros informes, tal cual, al registro
+    función enseña(n: nat32, qué: puntero a byte)
+        variable i: nat32
+        si enseñados >= 8 entonces devolver fin
+        enseñados := enseñados + 1
+        apunta1("elan: %s:", nat32(qué))
+        para i desde 0 hasta n - 1 hacer apunta1(" %02X", buf[i]) fin
+        apunta0("\n")
+    fin
+
+    función atiende(nada: nat32)
+        variable r, k, vez, b, seguidos: nat32
+        variable z, w: ent32
+        variable dicho: bool
+        vez := 0
+        seguidos := 0
+        mientras cierto hacer
+            r := transfiere(c, esclavo, falso, nulo, 0, buf, E_LARGO_INFORME)
+            si r <> I2C_BIEN entonces
+                elan_fallos := elan_fallos + 1
+                seguidos := seguidos + 1
+                si elan_fallos <= 3 entonces apunta1("elan: no se puede leer el informe (%s)\n", nat32(qué_fallo(r))) fin
+                ; si deja de contestar, más despacio (y se vuelve si contesta)
+                si seguidos > 50 entonces dormir(50) fin
+            sino
+                seguidos := 0
+                k := elan_clase(buf, E_LARGO_INFORME)
+                si k = 0 entonces
+                    elan_vacíos := elan_vacíos + 1
+                sino si k = 2 entonces
+                    elan_raros := elan_raros + 1
+                    si elan_raros <= 3 entonces enseña(12, "una lectura que no es el informe de los dedos (sus 12 primeros octetos)") fin
+                sino si elan_informe(buf, E_LARGO_INFORME, inf) entonces
+                    elan_informes := elan_informes + 1
+                    si inf.dedos > 0 o inf.botón entonces enseña(16, "informe (sus 16 primeros octetos)") fin
+                    b := 0
+                    si inf.botón entonces b := TP_IZQUIERDO fin
+                    si inf.dedos = 0 entonces
+                        tp_de_usb(tp_x, tp_y, 0, 4, b)
+                    sino
+                        z := 60
+                        w := elan_a_w(inf)
+                        tp_de_usb(elan_a_x(inf.x[0], x_máx), elan_a_y(inf.yy[0], x_máx, y_máx), z, w, b)
+                    fin
+                fin
+            fin
+            vez := vez + 1
+            si no dicho y tics >= 3000 entonces
+                dicho := cierto
+                dd[0] := tics div 100
+                dd[1] := elan_informes
+                dd[2] := elan_vacíos
+                dd[3] := elan_raros
+                dd[4] := elan_fallos
+                apunta("elan: a los %u s: %u informes de dedos, %u lecturas sin informe, %u que no se entienden, %u fallos de la I2C\n", dd)
+            fin
+            dormir(1)
+        fin
+    fin
+
+    ; pone en marcha el touchpad de Elan de la controladora cc, en «esc»
+    público función touchpad_elan(cc: nat32, esc: nat32, hid: puntero a byte, ruta: puntero a byte)
+        variable v, prod, ver, chip, pistas, r: nat32
+        si elan_hay entonces devolver fin
+        c := cc
+        esclavo := esc
+        dd[0] := nat32(ruta)
+        dd[1] := nat32(hid)
+        dd[2] := esc
+        ; reiniciarlo: la orden, 100 ms y dos octetos sin más
+        si no pon(E_ORDEN, E_REINICIA) entonces
+            apunta("elan: %s (%s), en %02Xh: no contesta al reinicio: sin touchpad\n", dd)
+            devolver
+        fin
+        dormir(10)
+        r := transfiere(c, esclavo, falso, nulo, 0, buf, 2)
+        apunta3("elan: reiniciado; contesta %02X %02X (%s)\n", buf[0], buf[1], nat32(qué_fallo(r)))
+        ; sus dos descriptores (se le piden como hace falta: sin leerlos hay
+        ; touchpads que no siguen); no se usan
+        si lee(E_DESCRIPTOR, E_LARGO_DESCRIPTOR) entonces
+            enseñados := 0
+            enseña(E_LARGO_DESCRIPTOR, "su descriptor")
+        sino
+            apunta0("elan: no da su descriptor (se sigue)\n")
+        fin
+        si no lee(E_DESC_INFORMES, E_LARGO_DESC_INFORMES) entonces apunta0("elan: no da su descriptor de informes (se sigue)\n") fin
+        prod := registro_de(E_PRODUCTO)
+        ver := registro_de(E_VERSIÓN)
+        chip := registro_de(E_CHIP)
+        pistas := registro_de(E_PISTAS)
+        x_máx := registro_de(E_X_MÁX)
+        y_máx := registro_de(E_Y_MÁX)
+        dd[0] := prod
+        dd[1] := ver
+        dd[2] := chip
+        dd[3] := pistas
+        dd[4] := x_máx
+        dd[5] := y_máx
+        apunta("elan: producto %04Xh, versión %04Xh, chip %04Xh, pistas %04Xh; X hasta %04Xh, Y hasta %04Xh (FFFFFFFF: no contesta)\n", dd)
+        si x_máx = 0xFFFFFFFF o y_máx = 0xFFFFFFFF entonces
+            apunta0("elan: no dice sus medidas: sin touchpad\n")
+            devolver
+        fin
+        x_máx := x_máx yb 0x0FFF
+        y_máx := y_máx yb 0x0FFF
+        si x_máx < 64 o y_máx < 64 entonces
+            ; medidas que no pueden ser: las de casi todos (12 bits)
+            apunta2("elan: medidas que no pueden ser (%u x %u): se toman 3000 x 1500\n", x_máx, y_máx)
+            x_máx := 3000
+            y_máx := 1500
+        fin
+        ; el modo absoluto (que mande los dedos) y encendido
+        si no pon(E_MODO, E_ABSOLUTO) entonces
+            apunta0("elan: no acepta el modo absoluto: sin touchpad\n")
+            devolver
+        fin
+        v := registro_de(E_ENERGÍA)
+        si v <> 0xFFFFFFFF y v yb E_APAGADO <> 0 entonces
+            pon(E_ENERGÍA, v yb nob E_APAGADO)
+            apunta1("elan: estaba apagado (energía %04Xh): encendido\n", v)
+        fin
+        ; sus medidas, a las del analizador (touchpad.cas)
+        tp_x_mín := 1472
+        tp_x_máx := 5472
+        tp_y_mín := 1408
+        tp_y_máx := elan_a_y(y_máx, x_máx, y_máx)
+        tp_varios_dedos := cierto
+        tp_clickpad := cierto
+        tp_usb := cierto
+        si tp_tipo = TP_NO entonces tp_tipo := TP_SYNAPTICS fin
+        dd[0] := nat32(hid)
+        formatear(elan_nombre, 64, "Touchpad Elan por I2C (%s)", dd)
+        copiar(tp_nombre, elan_nombre)
+        copiar(tp_detalle, "por I2C, con el protocolo de Elan (elantp.cas): los dedos, al analizador de touchpad.cas")
+        elan_hay := cierto
+        enseñados := 0
+        dd[0] := nat32(ruta)
+        dd[1] := esc
+        dd[2] := x_máx
+        dd[3] := y_máx
+        apunta("elan: touchpad %s en %02Xh: %u x %u, en modo absoluto; se lee cada 10 ms (sin su interrupción)\n", dd)
+        crear_tarea("touchpad Elan", nat32(dirección(atiende)), 0)
+    fin
+
+fin Elantp.

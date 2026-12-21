@@ -38,7 +38,7 @@ módulo Semilla
 
     modelo núcleo
 
-    importar Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
+    importar Elantp, Raton, Cpu, Multiboot, Marcos, Paginas, Monton, Termoram, Tareas, Consola, Discos, Fat, Unidades, Sdacpi, Usb, Cardbus, Usbhid, Usbbt, Uartbt, I2c, I2chid, I2cacpi, Usbalm, Usbmovil, Usbcal, Cdcal, Cdrom, Registro, Usuario, Termo, Ajustes, Escritorio, Textos32, Mem32, Formato, Red, Pci, Energia, Sonido, Cuentas, Entrada, Win32, Textouefi, Relojhpet, Video, Combina, Grafico, Acel, Sha256, Lpe, Arrseguro     ; (ARRANQUE-SEGURO) Arrseguro; (UEFI) Textouefi, Relojhpet, Video; (CONSOLAS-RÁPIDAS) Combina, Grafico; (BAY-TRAIL) Acel; (0.8.18, TRASLADO-FW) Sha256
 
     ; ---- la consola ----
     variable línea: arreglo [80] de byte
@@ -1089,10 +1089,21 @@ módulo Semilla
     ; batería, el Bluetooth, el Wi-Fi, la base USB)
     función resumen_equipo()
         variable d, n_emmc, n_sd: nat32
-        variable tab: bool
+        variable tab, port: bool
         variable dd: arreglo [4] de nat32
-        tab := Sdacpi.es_tableta_lpss()
+        tab := Sdacpi.es_tableta()              ; (CHROMEBOOK) una tableta de verdad, no un portátil
+        port := Sdacpi.es_portátil_lpss()
         apunta0("== resumen: lo encontrado (y lo que falta) ==\n")
+        si port entonces
+            dd[0] := nat32(dirección(Sdacpi.equipo_sm.fabricante))
+            dd[1] := nat32(dirección(Sdacpi.equipo_sm.producto))
+            apunta("  equipo: un portátil (%s %s) con las I2C y las SD/eMMC en modo ACPI; no es una tableta\n", dd)
+            si servicio_acpi_vivo() entonces
+                apunta0("  ACPI: el servicio de ACPI, en marcha (la batería, el botón de encendido)\n")
+            sino
+                apunta0("  ACPI: el servicio de ACPI NO está en marcha (sin batería ni botón de encendido)\n")
+            fin
+        fin
         si tab entonces
             según Sdacpi.tableta
                 caso Sdacpi.T_APRENDER: apunta0("  ACPI: tableta Bay Trail/Cherry Trail: aprendido en este arranque, y sin ACPI\n")
@@ -1115,10 +1126,31 @@ módulo Semilla
             fin
         fin
         si tab y n_emmc = 0 entonces apunta0("  FALTA el eMMC (el disco de dentro de la tableta)\n") fin
+        si port y n_emmc = 0 entonces apunta0("  FALTA el eMMC (el disco de dentro del portátil)\n") fin
         si tab y n_sd = 0 entonces apunta0("  (sin tarjeta SD: la ranura vacía, o no se ve)\n") fin
         apunta2("  USB: %u teclados, %u ratones\n", teclados, ratones)
         si tab y teclados = 0 entonces apunta0("  (sin teclado USB: la base no está puesta, o no se ve)\n") fin
-        apunta2("  I2C: %u controladoras; %u touchpads\n", I2c.cuántas, I2chid.touchpads)
+        ; (CHROMEBOOK) el teclado del portátil (PS/2, por el controlador embebido)
+        si hay_8042() entonces
+            dd[0] := Consola.irq1_veces
+            dd[1] := Consola.sondeo_veces
+            si Consola.irq1_veces <> 0 o Consola.sondeo_veces <> 0 entonces
+                apunta("  teclado PS/2: llegan sus teclas (%u veces la IRQ 1, %u octetos por sondeo)\n", dd)
+            sino
+                apunta0("  teclado PS/2: hay 8042, pero aún no ha llegado ninguna tecla\n")
+            fin
+        sino si port entonces
+            apunta0("  FALTA el teclado del portátil (no hay 8042)\n")
+        fin
+        si Consola.teclado_español() entonces apunta0("  Teclado: español\n") sino apunta0("  Teclado: de EE. UU.\n") fin
+        apunta2("  I2C: %u controladoras; %u touchpads HID\n", I2c.cuántas, I2chid.touchpads)
+        si Elantp.elan_hay entonces
+            dd[0] := nat32(dirección(Elantp.elan_nombre))
+            dd[1] := Elantp.elan_informes
+            apunta("  touchpad: %s (%u informes de dedos)\n", dd)
+        sino si port y Raton.tp_tipo = Raton.TP_NO entonces
+            apunta0("  FALTA el touchpad\n")
+        fin
         si I2chid.táctiles <> 0 entonces
             apunta1("  pantalla táctil: %s\n", nat32(dirección(I2chid.táctil_nombre[0])))
         sino si tab entonces
@@ -1133,7 +1165,7 @@ módulo Semilla
             apunta0("  batería: por la I2C (el medidor), sin ACPI\n")
         sino si servicio_acpi_vivo() y hay_energía entonces
             apunta0("  batería: por ACPI\n")
-        sino si tab entonces
+        sino si tab o port entonces
             apunta0("  FALTA la batería\n")
         fin
         si Uartbt.ub_hay entonces
@@ -1156,6 +1188,8 @@ módulo Semilla
             apunta0("  apagar: «Ya puede apagar el equipo» (sin ACPI ni chipset conocido)\n")
         fin
         si tab entonces apunta0("  brillo: el de la imagen, en el menú de la tableta (25 %, 50 %, 75 %, 100 %)\n") fin
+        si port entonces apunta0("  brillo: el de la imagen, con las dos teclas del brillo de la fila de arriba (25 %, 50 %, 75 %, 100 %)\n") fin
+        si port entonces apunta0("  pendiente en este equipo: el sonido (LPE con el códec MAX98090), la pantalla táctil ELAN0001 (si la lleva) y el EDID\n") fin
         apunta0("== fin del resumen ==\n")
     fin
 
@@ -1539,6 +1573,14 @@ módulo Semilla
         ; aprendido, sin ACPI (« sinacpi» a la línea); sin ello, ACPI.BIN lo
         ; aprende en este arranque (aprende_con_acpi)
         Sdacpi.decide()
+        ; (CHROMEBOOK) el teclado de un Chromebook: la fila de arriba hace lo
+        ; que lleva dibujado y la lupa con Retroceso y las flechas da Supr,
+        ; Inicio, Fin, Re Pág y Av Pág («filafunciones»: F1 a F10 sin más;
+        ; «filachromebook»: a la fuerza, para las pruebas)
+        si (Sdacpi.con_teclado_chromebook() o palabra_del_cargador("filachromebook") <> nulo) y palabra_del_cargador("filafunciones") = nulo entonces
+            Consola.fila_chromebook := cierto
+            apunta0("teclado: el de un Chromebook: la fila de arriba hace lo que lleva dibujado (atrás, adelante, recargar, pantalla completa, ventanas, brillo, silencio, volumen); con la tecla de la lupa, F1 a F10; la lupa con Retroceso, Supr; la lupa con las flechas, Inicio, Fin, Re Pág y Av Pág («filafunciones» en la línea del cargador: F1 a F10 sin más)\n")
+        fin
         ; (SDHCI) las controladoras SD/eMMC de «modo ACPI» que ACPI.BIN dijo en
         ; otro arranque en este equipo (\SDHCI.TXT): sdacpi.cas
         si palabra_del_cargador("sindisco") = nulo entonces Sdacpi.recuerda() fin
@@ -1981,6 +2023,41 @@ módulo Semilla
         fin
     fin
 
+    ; (CHROMEBOOK) un portátil con las I2C y las SD/eMMC en modo ACPI (el Dell
+    ; Chromebook 11 «Candy»): el servicio de ACPI de siempre, que SE QUEDA en
+    ; marcha (la batería y el cargador por su controlador embebido; el botón
+    ; de encendido). Se le espera (hasta 30 s) a que diga sus discos (el
+    ; eMMC, por la llamada 160: lo último que hace al prepararse, con
+    ; \I2C.TXT ya escrito) y entonces se lee \I2C.TXT: lo que cuelga de las
+    ; I2C y no es HID (el touchpad de Elan) lo lleva el núcleo. «modoacpi»:
+    ; ACPI.BIN pasa el equipo a modo ACPI; sin él, con coreboot, el botón de
+    ; encendido apaga de golpe (lo atiende el firmware)
+    función portátil_con_acpi()
+        variable i: nat32
+        apunta0("arranque: paso: el servicio de ACPI de un portátil con las I2C en modo ACPI (ACPI.BIN se queda en marcha: la batería y el botón de encendido; su registro, en \\ACPI.TXT)\n")
+        si palabra_del_cargador("sinmodoacpi") = nulo entonces añade_a_la_línea(" modoacpi") fin
+        arranca_acpi()
+        i := 0
+        mientras i < 3000 y servicio_acpi_vivo() y no Sdacpi.fin_de_acpi hacer
+            dormir(1)
+            i := i + 1
+        fin
+        si no servicio_acpi_vivo() entonces
+            apunta0("acpi: el servicio de ACPI no está en marcha (no se ha cargado, o se ha parado): sin batería ni botón de encendido\n")
+        sino si no Sdacpi.fin_de_acpi entonces
+            apunta0("acpi: el servicio de ACPI no ha dicho sus discos en 30 s: se sigue\n")
+        sino
+            dd_serie[0] := i div 100
+            dd_serie[1] := (i mod 100) div 10
+            dd_serie[2] := Sdacpi.cuántas_sabidas()
+            apunta("acpi: el servicio de ACPI ha dicho sus discos a los %u,%u s (%u controladoras SD/eMMC) y sigue en marcha\n", dd_serie)
+        fin
+        si no I2cacpi.recuerda_portátil() entonces
+            apunta0("i2c: sin \\I2C.TXT de este equipo (¿no se puede escribir en la unidad del sistema?): sin el touchpad de la I2C\n")
+        fin
+        si palabra_del_cargador("registro") <> nulo y del_sistema <> NINGUNA entonces guarda_registro() fin
+    fin
+
     función aprende_con_acpi()
         variable i: nat32
         variable t: puntero a Tarea
@@ -2146,11 +2223,14 @@ módulo Semilla
         arranca_cuentas()                       ; (USUARIOS) los usuarios y la semilla del azar
         si palabra_del_cargador("instalar") = nulo entonces traslada_firmware() fin     ; (0.8.18, TRASLADO-FW)
         si palabra_del_cargador("teclado=us") <> nulo entonces pon_teclado(falso) fin
+        si Consola.teclado_español() entonces apunta0("teclado: Teclado: español (la ñ en su tecla; \\ con Alt Gr + º; @ con Alt Gr + 2; el euro con Alt Gr + E)\n") sino apunta0("teclado: Teclado: de EE. UU.\n") fin
         ; (ARRANQUE-SEGURO) cómo acabó el arranque anterior (ARRANQUE.EST): lo
         ; que no llegó al escritorio dos veces seguidas, desactivado
         si palabra_del_cargador("instalar") = nulo entonces Arrseguro.al_arrancar() fin
         si Sdacpi.tableta = Sdacpi.T_APRENDER entonces
             aprende_con_acpi()                  ; (BAY-TRAIL) y luego, sin ACPI
+        sino si Sdacpi.tableta = Sdacpi.T_PORTÁTIL y palabra_del_cargador("instalar") = nulo entonces
+            portátil_con_acpi()                 ; (CHROMEBOOK) con ACPI todo el rato
         sino si palabra_del_cargador("sinacpi") = nulo y palabra_del_cargador("instalar") = nulo entonces
             apunta0("arranque: paso: el servicio de ACPI (ACPI.BIN; su registro, en \\ACPI.TXT y lo que escribe en el equipo, en \\ACPIESC.TXT)\n")     ; (TERMO)
             arranca_acpi()
@@ -2194,6 +2274,9 @@ módulo Semilla
         ; (MÓVIL) el móvil que se enchufe (o active el anclaje) en marcha pone
         ; en marcha el servicio de red, si no lo está (salvo con «sinred»)
         si no apagada y palabra_del_cargador("instalar") = nulo entonces Usbmovil.lanzador := nat32(dirección(lanza_red_movil)) fin
+        ; (CHROMEBOOK) sin el escritorio (que lo hace al arrancar el ratón), el
+        ; 8042 y el teclado se preparan aquí
+        si palabra_del_cargador("escritorio") = nulo entonces Raton.prepara_solo_teclado() fin
         si palabra_del_cargador("instalar") <> nulo entonces
             ; el programa que instala el sistema en el disco duro (la
             ; pantalla es suya: esta consola espera a que acabe). (0.8.12b, el

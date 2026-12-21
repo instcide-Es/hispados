@@ -100,6 +100,11 @@
 # la SD con INSTALADO_SDHCI, de solo lectura: «escritura=usb»; y sin verlos).
 # Las particiones NTFS y exFAT de prueba las pone después
 # tools/mkprueba_ntfs_exfat.sh, detrás de la de Hispa-Pentium.
+# (CHROMEBOOK) Con PRUEBA_CHROMEBOOK=1, la del Dell Chromebook 11 «Candy»
+# (Bay Trail con coreboot/edk2, solo UEFI): sus entradas primero (el
+# escritorio con «diteclado»: «Teclado: español» a la vista; sin el touchpad
+# de Elan; sin el modo ACPI; como una tableta, como antes; el intérprete de
+# órdenes; la fila de arriba como F1 a F10) y RED.INI con el registro.
 # Con FIRMWARE_DIR=carpeta, lo de esa carpeta (el firmware de las tarjetas
 # Wi-Fi, que no es libre: no está en el repositorio) va a X:\FIRMWARE, y
 # INSTALAR lo copia a C:\FIRMWARE (como \SDHCI.TXT y \SDIO.TXT de X:).
@@ -180,6 +185,7 @@ if [ -n "${FIRMWARE_DIR:-}" ]; then mkdir -p $W/m/FIRMWARE; cp "$FIRMWARE_DIR"/*
 # (BT-UART) lo mismo, y UART.TXT y BT.BIN
 [ -n "${PRUEBA_BT_UART:-}" ] && printf 'ESCRIT8.BIN, ACPI.BIN, WIFI.BIN, BT.BIN, I2C.TXT y UART.TXT de esta memoria a C:\\HISPA y C:\\ (los de antes, a .ANT)\r\n' > $W/m/PONTACTIL.TXT
 [ -n "${PRUEBA_RED_USB:-}" ] && printf 'Registro=SI\r\n' > $W/m/RED.INI      # (RTL8153)
+[ -n "${PRUEBA_CHROMEBOOK:-}" ] && printf 'Registro=SI\r\nPreferir=WIFI\r\n' > $W/m/RED.INI      # (CHROMEBOOK) RED.LOG y el Wi-Fi primero
 [ -n "${TERMO:-}" ] && cp -r $W/termo $W/m/TERMO
 # lo que solo es para instalar (los textos del sistema instalado, lo que va a
 # otra carpeta y el arranque del disco), en \INSTALA
@@ -374,6 +380,15 @@ G
       menu_efi "4. Bluetooth, SIN ACPI y SIN el Wi-Fi (por si se pisan)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi sinred sdhci=$INSTALADO_SDHCI" "$M2" auto
       menu_efi "5. Bluetooth con la antena FIJA para el Bluetooth (el Wi-Fi se enciende pero casi no oira)" ESCRIT8.BIN "escritorio escritura unidad=X registro sinacpi conred btantena sdhci=$INSTALADO_SDHCI" "$M2" auto
       printf 'menuentry "9. Lo INSTALADO en el eMMC con el nucleo NUEVO de esta memoria, SIN ACPI (no cambia el eMMC)" {\n  multiboot2 /ESCRIT8.BIN escritorio escritura unidad=C registro sinacpi sdhci=%s\n  set gfxpayload=auto\n  boot\n}\n' "$INSTALADO_SDHCI"
+    fi
+    # (CHROMEBOOK) la memoria de prueba del Dell Chromebook 11 «Candy» (solo UEFI)
+    if [ -n "${PRUEBA_CHROMEBOOK:-}" ]; then
+      menu_efi "1. Chromebook (Teclado: espanol): el escritorio, con ACPI en marcha (pruebe esta primero)" ESCRIT8.BIN "escritorio $N diteclado" "$M2" auto
+      menu_efi "2. Chromebook: como la 1, SIN el touchpad de Elan (si con la 1 se cuelga o la flecha se vuelve loca)" ESCRIT8.BIN "escritorio $N diteclado sinelan" "$M2" auto
+      menu_efi "3. Chromebook: como la 1, sin pasar el equipo a modo ACPI (ojo: el boton de encendido apaga de golpe)" ESCRIT8.BIN "escritorio $N diteclado sinmodoacpi" "$M2" auto
+      menu_efi "4. Chromebook tratado como una tableta, como el primer dia (si la 1 se congela; sin bateria)" ESCRIT8.BIN "escritorio $N diteclado equipo=tableta" "$M2" auto
+      menu_efi "5. Chromebook: el interprete de ordenes (texto), para probar el teclado" SEMILLA.BIN "ordenes $N" "$M2" auto
+      menu_efi "6. Chromebook: el escritorio con la fila de arriba como F1 a F10" ESCRIT8.BIN "escritorio $N diteclado filafunciones" "$M2" auto
     fi
     # (NTFS-EXFAT) NTFS y exFAT, primero (los discos de dentro y la SD, de solo lectura)
     if [ -n "${PRUEBA_NTFS_EXFAT:-}" ]; then

@@ -1,0 +1,121 @@
+; =============================================================================
+;  clasequipo.cas - (CHROMEBOOK) qué clase de equipo es, por lo que dice de
+;  sí mismo en el SMBIOS, sin tocar el equipo (se prueba en Linux con
+;  corre32: CBPRUEBA.BIN, castel/pruebas_chromebook.sh).
+;
+;  Hace falta porque los Atom Bay Trail y Cherry Trail con las I2C y las
+;  SD/eMMC de LPSS en «modo ACPI» (sdacpi.cas, es_tableta_lpss) se tomaban
+;  todos por TABLETAS (el Acer One 10): el servicio de ACPI solo aprende y
+;  se para, se busca la base, el acelerómetro y la pantalla táctil, y el
+;  brillo va en el menú de la tableta. Un Chromebook Bay Trail con coreboot
+;  (el Dell Chromebook 11 3120 «Candy», con el firmware de MrChromebox) es
+;  igual por dentro, pero es un PORTÁTIL: con teclado y touchpad fijos, y
+;  con la batería y el botón de encendido por ACPI (su controlador
+;  embebido), que tiene que seguir en marcha.
+;
+;  El SMBIOS (la norma de la DMTF): una lista de fichas; cada una, su tipo
+;  (un octeto), el largo de su parte fija (un octeto), su número (dos) y,
+;  detrás de la parte fija, sus textos, cada uno acabado en cero, y un cero
+;  más al final. Se miran:
+;    - la 0 (la BIOS): quién la hace (el texto del octeto 4);
+;    - la 1 (el equipo): el fabricante (4) y el producto (5);
+;    - la 3 (la caja): su clase (el octeto 5, sin el bit 7).
+;  Es un Chromebook (con coreboot) si el fabricante es «GOOGLE» o la BIOS es
+;  «coreboot», y su caja NO es la de una tableta (30), un 2 en 1 que se
+;  separa (32) o un aparato de mano (11).
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Clasequipo
+
+    importar Textos32
+
+    público tipo Equipo_smbios = estructura
+        hay: bool                               ; se ha podido leer algo
+        bios: arreglo [48] de byte              ; quién hace la BIOS
+        fabricante: arreglo [48] de byte
+        producto: arreglo [48] de byte
+        caja: nat32                             ; la clase de la caja (0: no lo dice)
+    fin
+
+    ; el texto número k de la ficha f (que acaba antes de «tope»), a «d»
+    función texto_de(f: puntero a byte, tope: nat32, k: nat32, d: puntero a byte, cabe: nat32)
+        variable s: puntero a byte
+        variable i: nat32
+        d[0] := 0
+        si k = 0 entonces devolver fin
+        s := f + nat32(f[1])
+        mientras k > 1 y nat32(s) < tope hacer
+            mientras nat32(s) < tope y s[0] <> 0 hacer s := s + 1 fin
+            s := s + 1
+            k := k - 1
+        fin
+        i := 0
+        mientras nat32(s) + i < tope y s[i] <> 0 y i + 1 < cabe hacer
+            si s[i] >= 32 y s[i] < 127 entonces d[i] := s[i] sino d[i] := '?' fin
+            i := i + 1
+        fin
+        d[i] := 0
+    fin
+
+    ; lee la tabla del SMBIOS (t, de «largo» octetos) y deja lo que dice en e
+    público función mira_equipo(t: puntero a byte, largo: nat32, ref e: Equipo_smbios)
+        variable f, s: puntero a byte
+        variable tope, vistas: nat32
+        e.hay := falso
+        e.bios[0] := 0
+        e.fabricante[0] := 0
+        e.producto[0] := 0
+        e.caja := 0
+        si t = nulo o largo < 4 entonces devolver fin
+        tope := nat32(t) + largo
+        f := t
+        vistas := 0
+        mientras nat32(f) + 4 <= tope y f[0] <> 127 y vistas < 1000 hacer
+            si f[1] < 4 o nat32(f) + nat32(f[1]) > tope entonces devolver fin
+            si f[0] = 0 y f[1] >= 5 entonces
+                texto_de(f, tope, f[4], e.bios, 48)
+                e.hay := cierto
+            sino si f[0] = 1 y f[1] >= 6 entonces
+                texto_de(f, tope, f[4], e.fabricante, 48)
+                texto_de(f, tope, f[5], e.producto, 48)
+                e.hay := cierto
+            sino si f[0] = 3 y f[1] >= 6 y e.caja = 0 entonces
+                e.caja := nat32(f[5]) yb 0x7F
+                e.hay := cierto
+            fin
+            ; a la ficha siguiente: tras la parte fija, los textos hasta dos ceros
+            s := f + nat32(f[1])
+            mientras nat32(s) + 1 < tope y (s[0] <> 0 o s[1] <> 0) hacer s := s + 1 fin
+            f := s + 2
+            vistas := vistas + 1
+        fin
+    fin
+
+    ; ¿la caja es la de una tableta (o algo de mano)?
+    público función caja_de_tableta(caja: nat32): bool
+        devolver caja = 30 o caja = 32 o caja = 11
+    fin
+
+    ; ¿la caja es la de un portátil? (8 portable, 9 laptop, 10 notebook, 14
+    ; sub notebook, 31 convertible)
+    público función caja_de_portátil(caja: nat32): bool
+        devolver caja = 8 o caja = 9 o caja = 10 o caja = 14 o caja = 31
+    fin
+
+    ; ¿lleva el teclado de un Chromebook (la fila de arriba con sus dibujos,
+    ; la lupa)? Los de Google que no son tabletas
+    público función teclado_de_chromebook(ref e: Equipo_smbios): bool
+        devolver e.hay y no caja_de_tableta(e.caja) y iguales_sin_caja(e.fabricante, "GOOGLE")
+    fin
+
+    ; ¿es un Chromebook (o un portátil con coreboot)? No, si su caja es la de
+    ; una tableta
+    público función es_chromebook(ref e: Equipo_smbios): bool
+        si no e.hay entonces devolver falso fin
+        si caja_de_tableta(e.caja) entonces devolver falso fin
+        si iguales_sin_caja(e.fabricante, "GOOGLE") entonces devolver cierto fin
+        si iguales_sin_caja(e.bios, "coreboot") entonces devolver cierto fin
+        devolver falso
+    fin
+
+fin Clasequipo.

@@ -18,7 +18,7 @@
 ; =============================================================================
 módulo Sdacpi
 
-    importar Sdhci, Discos, Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32
+    importar Sdhci, Discos, Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Termoram, Clasequipo     ; (CHROMEBOOK) Termoram: el SMBIOS; Clasequipo: tableta o portátil
 
     ; la ficha de acpi/pentium/pentium.h (struct pe_sdhci, 108 octetos): si
     ; cambia una, la otra
@@ -296,7 +296,17 @@ módulo Sdacpi
     público constante T_NADA = 0                ; no es una de ellas (o se ha dicho qué hacer)
     público constante T_APRENDIDO = 1           ; tableta con lo aprendido: sin ACPI
     público constante T_APRENDER = 2            ; tableta sin lo aprendido: ACPI.BIN solo para aprender
+    ; (CHROMEBOOK) un PORTÁTIL con LPSS en modo ACPI (un Chromebook Bay Trail
+    ; con coreboot: el Dell Chromebook 11 «Candy»): no es una tableta. El
+    ; servicio de ACPI se queda en marcha (la batería y el botón de encendido
+    ; van por su controlador embebido) y lo que ACPI.BIN no da al núcleo (el
+    ; touchpad de Elan, que no es HID) sale de \I2C.TXT (semilla.cas,
+    ; portátil_con_acpi). «equipo=portatil» y «equipo=tableta» en la línea
+    ; del cargador lo fuerzan
+    público constante T_PORTÁTIL = 3
     público variable tableta: nat32             ; lo decidido
+    público variable equipo_sm: Equipo_smbios   ; (CHROMEBOOK) lo que dice el SMBIOS
+    variable equipo_mirado, equipo_portátil: bool
     público variable fin_de_acpi: bool          ; ACPI.BIN ha dado ya su última ficha SD/eMMC (la vacía)
     variable leído: arreglo [1200] de byte
 
@@ -309,6 +319,56 @@ módulo Sdacpi
         si a <> 0x0F008086 y a <> 0x22808086 y palabra_del_cargador("tabletasim") = nulo entonces devolver falso fin
         si palabra_del_cargador("sdhcisinpci") = nulo y pci_busca(0x080500, 0xFFFF00, NO_HAY_PCI) <> NO_HAY_PCI entonces devolver falso fin
         devolver cierto
+    fin
+
+    ; (CHROMEBOOK) ¿son de coreboot las tablas de ACPI? (el fabricante de la
+    ; RSDP, sus octetos 9 a 14, empieza por «CORE»)
+    público variable equipo_por_acpi: bool      ; se ha sabido por las tablas de ACPI, no por el SMBIOS
+    función acpi_de_coreboot(): bool
+        variable r: puntero a byte
+        r := puntero(rsdp())
+        si r = nulo entonces devolver falso fin
+        devolver r[9] = 'C' y r[10] = 'O' y r[11] = 'R' y r[12] = 'E'
+    fin
+
+    ; (CHROMEBOOK) ¿es un portátil (un Chromebook con coreboot), y no una
+    ; tableta? Por el SMBIOS (clasequipo.cas), o por la línea del cargador
+    público función es_portátil(): bool
+        variable t, largo: nat32
+        si no equipo_mirado entonces
+            equipo_mirado := cierto
+            t := tabla_smbios(largo)
+            mira_equipo(puntero(t), largo, equipo_sm)
+            equipo_portátil := es_chromebook(equipo_sm)
+            ; y si el SMBIOS no lo deja claro: las tablas de ACPI de coreboot
+            ; (la RSDP que da GRUB por UEFI, con «CORE» de fabricante: «COREv4»
+            ; en el Candy), salvo que la caja sea la de una tableta
+            si no equipo_portátil y acpi_de_coreboot() y no (equipo_sm.hay y caja_de_tableta(equipo_sm.caja)) entonces
+                equipo_portátil := cierto
+                equipo_por_acpi := cierto
+            fin
+            si palabra_del_cargador("equipo=portatil") <> nulo entonces equipo_portátil := cierto fin
+            si palabra_del_cargador("equipo=tableta") <> nulo entonces equipo_portátil := falso fin
+        fin
+        devolver equipo_portátil
+    fin
+
+    ; (CHROMEBOOK) ¿lleva el teclado de un Chromebook? (un equipo de Google)
+    público función con_teclado_chromebook(): bool
+        ; (o un portátil Bay Trail con coreboot cuyo SMBIOS no dice «GOOGLE»:
+        ; los Chromebook con el firmware cambiado)
+        si es_portátil() y es_tableta_lpss() y palabra_del_cargador("equipo=portatil") = nulo entonces devolver cierto fin
+        devolver teclado_de_chromebook(equipo_sm)
+    fin
+
+    ; (CHROMEBOOK) una tableta de verdad: con LPSS en modo ACPI y que no es un portátil
+    público función es_tableta(): bool
+        devolver es_tableta_lpss() y no es_portátil()
+    fin
+
+    ; (CHROMEBOOK) un portátil con LPSS en modo ACPI
+    público función es_portátil_lpss(): bool
+        devolver es_tableta_lpss() y es_portátil()
     fin
 
     ; ¿lleva la unidad u el archivo nombre aprendido en ESTE equipo?
@@ -341,6 +401,18 @@ módulo Sdacpi
         si palabra_del_cargador("sinacpi") <> nulo o palabra_del_cargador("conacpi") <> nulo entonces devolver T_NADA fin
         si palabra_del_cargador("sindisco") <> nulo entonces devolver T_NADA fin
         si no es_tableta_lpss() entonces devolver T_NADA fin
+        ; (CHROMEBOOK) un portátil: ACPI.BIN, en marcha todo el rato
+        si es_portátil() entonces
+            tableta := T_PORTÁTIL
+            dd[0] := nat32(dirección(equipo_sm.fabricante))
+            dd[1] := nat32(dirección(equipo_sm.producto))
+            dd[2] := nat32(dirección(equipo_sm.bios))
+            dd[3] := equipo_sm.caja
+            apunta("acpi: portátil con LPSS en modo ACPI (SMBIOS: «%s», «%s», BIOS «%s», caja %u): NO es una tableta\n", dd)
+            si equipo_por_acpi entonces apunta0("acpi: (se sabe por las tablas de ACPI, que son de coreboot)\n") fin
+            apunta0("acpi: el servicio de ACPI se queda en marcha (la batería, el botón de encendido); con «equipo=tableta», como una tableta\n")
+            devolver tableta
+        fin
         u := de_lo_aprendido()
         ; (INFORME-TODO, SONIDO-BT) lo aprendido antes de la 0.8.19 no trae ni
         ; \ACPIDISP.TXT (todo lo de ACPI, para el informe) ni \LPE.TXT (el

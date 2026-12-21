@@ -97,6 +97,7 @@ static const struct lleva sabidos[] = {
 	{ "PNP0B00", "fecha.cas" }, { "PNP0100", "cpu.cas" }, { "PNP0000", "cpu.cas" }, { "PNP0103", "relojhpet.cas" },
 	{ "PNP0501", "el registro del núcleo (COM)" }, { "PNP0500", "el registro del núcleo (COM)" },
 	{ "PNP0C50", "i2chid.cas" }, { "ACPI0C50", "i2chid.cas" },
+	{ "ELAN0000", "elantp.cas (el touchpad de Elan, con su protocolo)" },	/* (CHROMEBOOK) */
 	{ "80860F41", "i2c.cas" }, { "808622C1", "i2c.cas" }, { "INT33C2", "i2c.cas" }, { "INT33C3", "i2c.cas" },
 	{ "INT3432", "i2c.cas" }, { "INT3433", "i2c.cas" },
 	{ "80860F14", "sdhci.cas" }, { "80860F16", "sdhci.cas" }, { "INT33BB", "sdhci.cas" }, { "INT33C6", "sdhci.cas" },

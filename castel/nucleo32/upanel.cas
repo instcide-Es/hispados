@@ -112,7 +112,7 @@ módulo UPanel
     constante RITMOS = "Lenta (5 por segundo)|Media (10 por segundo)|R\xA0pida (15 por segundo)|Normal (25 por segundo)|La m\xA0s r\xA0pida (30 por segundo)"
     constante PANTALLAS = "Nunca|Al minuto|A los 5 minutos|A los 10 minutos|A los 15 minutos|A la media hora|A la hora"
     constante BATERÍAS = "No apagarlo|Al 3 %|Al 5 % (lo de siempre)|Al 10 %|Al 15 %"
-    constante BOTONES = "Apagar el equipo|Preguntar qu\x82 hacer|No hacer nada"
+    constante BOTONES = "Preguntar qu\x82 hacer|Preguntar y sonar un aviso|No hacer nada"     ; (BOTÓN) el botón de encendido nunca apaga de golpe
     constante TP_VELOCIDADES = "Muy lenta|Lenta|Normal|R\xA0pida|Muy r\xA0pida"      ; (TOUCHPAD)
     constante TP_ZONAS = "Estrecho (5 %)|Normal (8 %)|Ancho (12 %)|Muy ancho (16 %)"
     constante TEMAS = "Azul (el de siempre)|Azul intenso|Verde bosque|Grafito|Granate|Alto contraste"

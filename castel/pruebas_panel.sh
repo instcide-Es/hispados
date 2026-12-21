@@ -150,9 +150,10 @@ mira "la rueda: 9 renglones por paso (con el teclado, en la lista)" "^panel: el 
 mira "Teclado: el latinoamericano (con el teclado de QEMU: la tecla de la tilde da «{», la de la eñe, «ñ», y Mayús y la de «¡¿», «¡» y no «¿»), y otra vez el español" \
   "^panel: el ajuste 5, a 2$" "^panel: el ajuste 5, a 1$"
 miracap "en el campo de prueba, con el latinoamericano: «{ñ¡»" pn4 texto15 230 318 300 330 "{ñ¡"
-mira "Energía: apagar la pantalla al minuto y, con el botón de encendido, preguntar" "^panel: el ajuste 9, a 1$" "^panel: el ajuste 11, a 1$"
-miracap "Energía: «Al minuto», la batería (no hay) y «Preguntar qué hacer»" pn5 texto15 230 90 300 130 "Al minuto" negrita15 230 125 300 140 "Este equipo no dice tener batería" \
-  texto15 230 250 300 290 "Preguntar qué hacer"
+# ((BOTÓN) el botón de encendido ya nunca apaga sin preguntar: 0 pregunta, 1 pregunta y suena un aviso, 2 nada)
+mira "Energía: apagar la pantalla al minuto y, con el botón de encendido, preguntar y sonar un aviso" "^panel: el ajuste 9, a 1$" "^panel: el ajuste 11, a 1$"
+miracap "Energía: «Al minuto», la batería (no hay) y «Preguntar y sonar un aviso»" pn5 texto15 230 90 300 130 "Al minuto" negrita15 230 125 300 140 "Este equipo no dice tener batería" \
+  texto15 230 250 300 290 "Preguntar y sonar un aviso"
 mira "Personalización: el tema Grafito (de la lista) y el tapiz Verde: el escritorio se repinta" "^panel: el ajuste 12, a 3$" "^panel: el ajuste 13, a 2$" \
   "^escritorio: los ajustes del Panel de control (el tema 3, el tapiz 2)$"
 miracap "el tema Grafito: el título de la ventana activa y la barra de tareas, en gris oscuro (con la letra blanca), y el tapiz verde detrás" pn6 \
@@ -164,8 +165,9 @@ miracap "la pantalla apagada: negra entera" pn8 rgb 10 10 000000 0 rgb 400 300 0
 miracap "y encendida otra vez" pn9 nrgb 10 10 000000 4 negrita 30 570 46 580 Inicio
 mira "el botón de encendido (QEMU: system_powerdown): ACPI.BIN lo ve (PWRBTN_STS) y el escritorio pregunta, como dice el Panel" \
   "^ACPI: el botón de encendido, en PM1a_EVT 600h (PWRBTN_EN puesto)$" "^ACPI: se ha pulsado el botón de encendido (1)$" \
-  "^escritorio: el botón de encendido (Panel de control: 1)$"
-miracap "«Apagar el equipo», por el botón de encendido" pn10 negrita 100 100 700 300 "Apagar el equipo"
+  "^escritorio: el botón de encendido (Panel de control: 1)$" \
+  "^escritorio: «Apagar el equipo», por el botón de encendido, con Cancelar elegido (no se apaga solo)$"
+miracap "«Apagar el equipo», por el botón de encendido: lo dice, y no se apaga solo" pn10 negrita 100 100 700 300 "Apagar el equipo" negrita 100 100 700 300 "Ha pulsado el botón de encendido. ¿Qué quiere hacer?"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "en el escritorio, ni una excepción ni una queja del núcleo"; else ko "el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -4 | sed 's/^/        /'; fi
 if saca $K/e.img PANEL.INI $K/panel.ini && tr -d '\r' < $K/panel.ini > $K/panel.txt && grep -q "^raton_velocidad=5$" $K/panel.txt && grep -q "^raton_doble=60$" $K/panel.txt && \
    grep -q "^raton_zurdo=0$" $K/panel.txt && grep -q "^raton_rueda=9$" $K/panel.txt && grep -q "^teclado=1$" $K/panel.txt && grep -q "^pantalla_apagar=1$" $K/panel.txt && \

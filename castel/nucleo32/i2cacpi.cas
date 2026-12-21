@@ -33,7 +33,7 @@
 ; =============================================================================
 módulo I2cacpi
 
-    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c, I2chid, Acel, Tactilsim, Energia
+    importar Unidades, Fat, Registro, Pci, Multiboot, Formato, Textos32, Mem32, Paginas, Tareas, I2c, I2chid, Acel, Tactilsim, Energia, Elantp     ; (CHROMEBOOK) Elantp: el touchpad ELAN0000
 
     constante MAX_LPSS = 8
     variable l_uid, l_base, l_base1, l_irq, l_khz, l_sem: arreglo [MAX_LPSS] de nat32
@@ -156,6 +156,10 @@ módulo I2cacpi
             ; del PSAT, cuando ACPI no da la segunda: 90915084h en el Acer)
             si l_base[k - 1] <> 0 y d >= l_base[k - 1] y d < l_base[k - 1] + 0x2000 entonces devolver cierto fin
             si l_base1[k - 1] <> 0 y d >= l_base1[k - 1] y d < l_base1[k - 1] + 0x1000 entonces devolver cierto fin
+            ; (CHROMEBOOK) con coreboot, la configuración PCI de cada I2C va en
+            ; la página de DELANTE de sus registros (I2C1 en FD8DD000h, su PSAT
+            ; en FD8DC084h) y ACPI no la dice: solo el PSAT (84h), de 32 bits
+            si l_base[k - 1] >= 0x1000 y l_base1[k - 1] = 0 y d = l_base[k - 1] - 0x1000 + 0x84 y bits = 32 entonces devolver cierto fin
         fin
         devolver falso
     fin
@@ -342,6 +346,10 @@ módulo I2cacpi
         crear_tarea("batería por I2C", nat32(dirección(atiende_bateria)), 0)
     fin
 
+    ; (CHROMEBOOK) \I2C.TXT se usa con el servicio de ACPI en marcha (un
+    ; portátil con las I2C en modo ACPI): los HID y la batería los da ACPI.BIN
+    variable con_acpi: bool
+
     ; las líneas de \I2C.TXT (en «texto»): «quién» dice de dónde viene
     función usa_texto(): nat32
         variable p, q: puntero a byte
@@ -424,7 +432,11 @@ módulo I2cacpi
         ; los HID y los demás aparatos
         p := texto
         mientras p <> nulo y p[0] <> 0 hacer
-            si empieza_por(p, "hid=") entonces
+            si empieza_por(p, "hid=") y con_acpi entonces
+                ; (CHROMEBOOK) con ACPI.BIN en marcha, los HID los da él (la llamada 159)
+            sino si empieza_por(p, "bateria=") y con_acpi entonces
+                ; (y la batería, por ACPI)
+            sino si empieza_por(p, "hid=") entonces
                 q := p + 4
                 uid := número(q, 10)
                 a := número(q, 16)
@@ -475,6 +487,18 @@ módulo I2cacpi
                 k := lpss_de(uid)
                 si e yb 1 = 0 entonces
                     apunta0(": no está\n")
+                sino si iguales(hid, "ELAN0000") y k = 0xFFFFFFFF entonces
+                    apunta0(": el touchpad de Elan, pero no se sabe dónde está su I2C\n")
+                sino si iguales(hid, "ELAN0000") y palabra_del_cargador("sinelan") <> nulo entonces
+                    apunta0(": el touchpad de Elan: no se usa («sinelan» en la línea del cargador)\n")
+                sino si iguales(hid, "ELAN0000") entonces
+                    ; (CHROMEBOOK) el touchpad de Elan con su protocolo (no HID sobre I2C): elantp.cas
+                    apunta0(": el touchpad de Elan (su protocolo propio: elantp.cas)\n")
+                    c := pon_lpss(uid, l_base[k], l_base1[k], l_khz[k], l_sem[k])
+                    si c <> NINGUNA_I2C entonces
+                        configura(c, b, l_ss[k][0], l_ss[k][1], l_ss[k][2], l_fm[k][0], l_fm[k][1], l_fm[k][2])
+                        touchpad_elan(c, a, hid, palabra_)
+                    fin
                 sino si no es_acelerómetro(hid) entonces
                     apunta0("\n")
                 sino si k = 0xFFFFFFFF entonces
@@ -714,6 +738,22 @@ módulo I2cacpi
         fin
         si n <> 0 entonces arranca_hid() fin
         devolver n
+    fin
+
+    ; (CHROMEBOOK) un portátil con las I2C de LPSS en modo ACPI (un
+    ; Chromebook Bay Trail con coreboot): el servicio de ACPI sigue en marcha
+    ; (la batería, el botón de encendido) y da los HID sobre I2C, pero lo que
+    ; NO es HID (el touchpad de Elan, «aparato=») solo está en \I2C.TXT: se
+    ; lee igual, cuando ACPI.BIN ya lo ha escrito (o lo dejó otro arranque).
+    ; Cierto si se ha leído
+    variable portátil_hecho: bool
+    público función recuerda_portátil(): bool
+        si portátil_hecho o palabra_del_cargador("sini2c") <> nulo o palabra_del_cargador("i2c=") <> nulo entonces devolver portátil_hecho fin
+        si no lee_de(de_lo_aprendido()) entonces devolver falso fin
+        portátil_hecho := cierto
+        con_acpi := cierto
+        usa_texto()
+        devolver cierto
     fin
 
 fin I2cacpi.

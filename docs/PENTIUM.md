@@ -10634,7 +10634,7 @@ de `llamadas.cas` para que los que no lo usan no cambien):
 | 8 | Bloq Num al arrancar | 0 o 1 (1) | `bloq_num` |
 | 9 | apagar la pantalla | minutos (0: nunca) | `pantalla_apagar` |
 | 10 | apagar con la batería baja | % (5; 0: nunca) | `bateria_apagar` |
-| 11 | el botón de encendido | 0 apagar, 1 preguntar, 2 nada (0) | `boton_encendido` |
+| 11 | el botón de encendido | 0 preguntar, 1 preguntar y sonar un aviso, 2 nada (0). **Nunca apaga sin preguntar** («(BOTÓN)», el apartado del Chromebook) | `boton_encendido` |
 | 12 | el tema | 0 a 5 (0) | `tema` |
 | 13 | el tapiz | 0 olas, 1 azul, 2 verde (al leer, 3: una imagen) | `tapiz` (la línea del cargador, `tapiz=`, va antes) |
 | 14, 15 | el dock; por dónde va la red | (en DOCK.INI y en RED.INI, como antes) | — |
@@ -17344,6 +17344,93 @@ alta de 0x40000000 en adelante; por UEFI de 64 y de 32 bits (q35), 2047 MB
 (lo de encima de los 4 GB no se ve); el teclado español, bien (ñ, \ y @).
 **Falta probarla en equipos de verdad con 2 GB o más** (el HP Mini 5103, el
 MacBook Air 2012 y el ASUS GL553V): hasta entonces, sin publicar.
+
+## 14 duoquinquagies. El Dell Chromebook 11 «Candy» y el botón de encendido que pregunta (rama chromebook-candy, 21/12/2026, «(CHROMEBOOK)», «(BOTÓN)»)
+
+El **Dell Chromebook 11 3120** («Candy»: Bay Trail, Celeron N2840) con el
+firmware de MrChromebox (coreboot + edk2, UEFI de 64 bits, sin CSM). En su
+primer arranque: el teclado de dentro, **nada**; el touchpad, nada; el equipo,
+tomado por una **tableta** (LPSS en modo ACPI, como el Acer One 10: «aprende»
+y para ACPI.BIN, y con él se va la batería, que por ACPI iba bien); el botón
+de encendido **apagaba de golpe**; y el Wi-Fi (Intel 7260), «aún no». Lo
+hecho, sin el equipo delante (lo que sigue **hay que confirmarlo en él**: la
+memoria de prueba `PRUEBA_CHROMEBOOK=1 usb.sh`):
+
+**El teclado (PS/2: el controlador embebido, el «Chrome EC», hace de 8042).**
+`raton.cas` preparaba el 8042 dando por buena la primera respuesta de cada
+orden; con respuestas atrasadas (el FAh de una orden anterior al teclado) se
+tomaba por «octeto de órdenes» lo que no lo era y se escribía sin la IRQ 1 ni
+la traducción. Ahora, como lo hacen los sistemas tolerantes: se vacía del todo
+la salida, se cierran las dos bocas (ADh, A7h), el octeto de órdenes se lee
+**dos veces** hasta que coincide, un FAh suelto se descarta, y se escribe
+**siempre** con la IRQ 1, la IRQ 12, la traducción y los relojes en marcha (si
+no se pudo leer, 45h) y se relee; las pruebas de las bocas (ABh, A9h) solo se
+apuntan; al teclado se le manda F2h (quién eres) y **F4h (manda las teclas)**,
+y FFh solo si F4h no contesta. Y dos redes: el manejador de la IRQ 1 mira el
+estado (64h) antes de leer, y, **mientras no haya llegado ninguna IRQ 1**, el
+reloj sondea el 8042 (`Tareas.al_tic` → `Consola.sondea_teclado`): si el
+equipo no entrega la IRQ 1, el teclado va igual, por sondeo (cuando llega la
+primera, el sondeo se calla: en un PC normal no hace nada). Sin el escritorio
+(el intérprete, la consola, INSTALAR), `Raton.prepara_solo_teclado` hace lo
+mismo sin tocar la boca del ratón. En `ARRANQUE.TXT`: «ps2: el octeto de
+órdenes del 8042: leído…, puesto…, ahora…», «ps2: el teclado: a «quién eres»
+(F2)…», y, al pulsar, «ps2: los primeros códigos del teclado: …» (entre
+corchetes los cogidos por sondeo) y a los 30 s cuántas IRQ 1 y cuántos por
+sondeo.
+
+**La fila de arriba y la lupa** (solo con SMBIOS de «GOOGLE»;
+`filachromebook` la fuerza y `filafunciones` la quita): F1 atrás, F2
+adelante, F3 recargar (F5), F4 maximizar o restaurar la ventana, F5 pasar a
+la ventana siguiente, F6 y F7 el brillo (atenuado por programa: el del panel,
+pendiente), F8 silencio, F9 y F10 el volumen. Con la **lupa** (la tecla del
+logotipo) pulsada son F1 a F10; y lupa + Retroceso es Supr, y lupa + flechas,
+Re Pág, Av Pág, Inicio y Fin. El teclado es el **español por omisión**; con
+`diteclado`, el escritorio lo dice en un globo («Teclado: español»).
+
+**No es una tableta** (`clasequipo.cas`, puro, y `Sdacpi.es_portátil`): con
+LPSS en modo ACPI, si el SMBIOS dice fabricante «GOOGLE» o BIOS «coreboot» y
+la caja no es de tableta (30, 32, 11), es un **portátil**
+(`Sdacpi.T_PORTÁTIL`): ni «tableta» en el resumen, ni teclado en pantalla, ni
+«aprender y parar»: **ACPI.BIN se queda en marcha** (la batería BAT0, el
+adaptador, el botón), y lo de I2C (`\I2C.TXT`) se toma con ACPI vivo. El Acer
+One 10 y las demás tabletas, como antes. A mano: `equipo=portatil`,
+`equipo=tableta`.
+
+**El modo ACPI de coreboot** (`acpi/pentium/servicio.c`,
+`pasa_a_modo_acpi`): coreboot arranca con SCI_EN a cero, y así su SMI **apaga
+al instante** con el botón de encendido. ACPI.BIN, si la FADT es de «CORE…»
+(o con `modoacpi`; `sinmodoacpi` lo evita), pone a cero los permisos de PM1 y
+de los GPE y escribe ACPI_ENABLE en SMI_CMD: el botón pasa a ser un aviso
+(PWRBTN_STS) que ve el servicio. En los demás equipos no se toca (en modo ACPI
+hay BIOS que dejan de llevar el ventilador). Los 4 s de apagado forzado son
+del firmware y siguen.
+
+**(BOTÓN) El botón de encendido nunca apaga sin preguntar: regla general.**
+El ajuste 11 por omisión (0) **apagaba directamente**. Ahora 0 es «Preguntar
+qué hacer», 1 «Preguntar y sonar un aviso» y 2 «No hacer nada»: el botón abre
+«Apagar el equipo» con **Cancelar elegido** (Intro o Esc cancelan) y la línea
+«Ha pulsado el botón de encendido. ¿Qué quiere hacer?»; si nadie contesta, no se apaga. El
+cuadro avisa de los documentos sin guardar como el de siempre. Sin ACPI.BIN,
+el núcleo no mira PWRBTN_STS: nadie manda S5.
+
+**El touchpad de Elan** (`ELAN0000` en I2C1, dirección 15h: **no es
+HID-I2C**; `elan.cas`, puro, y `elantp.cas`). Escrito de nuevo con el
+protocolo (registros de 16 bits; el informe de 34 octetos con 5Dh, el botón,
+los dedos presentes y 5 octetos por dedo; la Y hacia arriba), sin código de
+otros sistemas. Se reinicia, se le leen el producto, la versión y las medidas,
+se pone en modo absoluto y se **sondea cada 10 ms** (su interrupción es una
+línea de GPIO: pendiente); los dedos van al analizador de `touchpad.cas`
+(`tp_de_usb`: mover, tocar, dos dedos para la rueda, apretar). `i2cacpi.cas`
+deja escribir el PSAT (84h) de la página de delante de cada I2C de LPSS (las
+líneas «FD8D8084h… NO se escribe»). `sinelan` lo evita.
+
+**Lo demás.** El Wi-Fi Intel 7260: el apartado del Wi-Fi de Intel. El sonido
+(LPE con el códec **MAX98090** en I2C2: SONIDO.LOG ya lo nombra), la pantalla
+táctil `ELAN0001` en I2C6, el EDID y el brillo del panel: **pendientes**.
+
+Pruebas: `SOLO=chromebook` (la 89, `pruebas_chromebook.sh`, de anfitrión con
+corre32: Chromebook o tableta con tablas SMBIOS de ejemplo y rotas; los
+informes y las órdenes del Elan). En QEMU no hay ni Chrome EC ni Elan.
 
 ## 15. Las pruebas
 

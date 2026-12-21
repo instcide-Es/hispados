@@ -1,0 +1,244 @@
+; =============================================================================
+;  ucbprue.cas - CBPRUEBA.BIN, (CHROMEBOOK) la prueba, sin el equipo, de lo
+;  del Dell Chromebook 11 «Candy»: qué clase de equipo es por su SMBIOS
+;  (clasequipo.cas: ¿Chromebook/portátil o tableta?) y el protocolo del
+;  touchpad de Elan por I2C (elan.cas: las órdenes y los informes). En Linux
+;  con corre32 (castel/pruebas_chromebook.sh) o en Hispa-Pentium.
+;
+;      CBPRUEBA archivo
+;
+;  El archivo, línea a línea (en hexadecimal; «#», un comentario):
+;    s HH HH ...        más octetos de la tabla del SMBIOS
+;    ?                  mirarla: la BIOS, el fabricante, el producto, la caja y si es un Chromebook
+;    -                  se empieza otra tabla
+;    m X Y              (decimal) hasta dónde llegan X e Y del touchpad
+;    e HH HH ...        una lectura del touchpad de Elan (34 octetos): lo que dice
+;    p REG              (hexadecimal) los octetos para leer ese registro
+;    w REG VALOR        (hexadecimal) los octetos para escribirlo
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo UCbprue
+
+    modelo usuario
+
+    importar Llamadas, Textos32, Formato, Mem32, Clasequipo, Elan
+
+    variable args: arreglo [160] de byte
+    variable archivo: arreglo [100] de byte
+    variable línea: arreglo [1200] de byte
+    variable trozo: arreglo [4096] de byte
+    variable en_trozo, leído_trozo, manejador: nat32
+    variable tabla: arreglo [2048] de byte
+    variable n_tabla: nat32
+    variable oct: arreglo [512] de byte
+    variable n_oct: nat32
+    variable eq: Equipo_smbios
+    variable inf: Informe_elan
+    variable x_máx: nat32 = 3000
+    variable y_máx: nat32 = 1500
+    variable d: arreglo [10] de nat32
+    variable q4: arreglo [4] de byte
+
+    función lee_línea(): bool
+        variable n, c: nat32
+        n := 0
+        mientras cierto hacer
+            si en_trozo >= leído_trozo entonces
+                leído_trozo := leer(manejador, trozo, 4096)
+                en_trozo := 0
+                si es_error(leído_trozo) o leído_trozo = 0 entonces
+                    leído_trozo := 0
+                    línea[n] := 0
+                    devolver n > 0
+                fin
+            fin
+            c := trozo[en_trozo]
+            en_trozo := en_trozo + 1
+            si c = '\n' entonces
+                línea[n] := 0
+                devolver cierto
+            fin
+            si c <> '\r' y n < 1199 entonces
+                línea[n] := byte(c)
+                n := n + 1
+            fin
+        fin
+        devolver falso
+    fin
+
+    función cifra(c: nat32): nat32
+        si c >= '0' y c <= '9' entonces devolver c - '0' fin
+        si c >= 'a' y c <= 'f' entonces devolver c - 'a' + 10 fin
+        si c >= 'A' y c <= 'F' entonces devolver c - 'A' + 10 fin
+        devolver 0xFF
+    fin
+
+    ; los octetos en hexadecimal desde «desde» a «oct»
+    función octetos(inicio: nat32)
+        variable i, a, b: nat32
+        n_oct := 0
+        i := inicio
+        mientras línea[i] <> 0 hacer
+            a := cifra(línea[i])
+            si a <> 0xFF entonces
+                b := cifra(línea[i + 1])
+                si b <> 0xFF entonces
+                    si n_oct < 512 entonces
+                        oct[n_oct] := byte((a << 4) ob b)
+                        n_oct := n_oct + 1
+                    fin
+                    i := i + 1
+                fin
+            fin
+            i := i + 1
+        fin
+    fin
+
+    función número(q: puntero a byte): nat32
+        variable n: nat32
+        n := 0
+        mientras valor(q) >= '0' y valor(q) <= '9' hacer
+            n := n * 10 + (valor(q) - '0')
+            q := q + 1
+        fin
+        devolver n
+    fin
+
+    función hex(q: puntero a byte, ref i: nat32): nat32
+        variable n, c: nat32
+        mientras q[i] = ' ' hacer i := i + 1 fin
+        n := 0
+        mientras cifra(q[i]) <> 0xFF hacer
+            c := cifra(q[i])
+            n := n * 16 + c
+            i := i + 1
+        fin
+        devolver n
+    fin
+
+    función decimal(q: puntero a byte, ref i: nat32): nat32
+        variable n: nat32
+        mientras q[i] = ' ' hacer i := i + 1 fin
+        n := 0
+        mientras q[i] >= '0' y q[i] <= '9' hacer
+            n := n * 10 + (q[i] - '0')
+            i := i + 1
+        fin
+        devolver n
+    fin
+
+    función equipo()
+        mira_equipo(tabla, n_tabla, eq)
+        si no eq.hay entonces
+            escribir("smbios: no dice nada\n")
+        sino
+            d[0] := nat32(dirección(eq.bios))
+            d[1] := nat32(dirección(eq.fabricante))
+            d[2] := nat32(dirección(eq.producto))
+            d[3] := eq.caja
+            imprimir("smbios: BIOS «%s», fabricante «%s», producto «%s», caja %u\n", d)
+        fin
+        si es_chromebook(eq) entonces
+            escribir("equipo: un Chromebook o un portátil con coreboot: el servicio de ACPI se queda en marcha\n")
+            si teclado_de_chromebook(eq) entonces escribir("teclado: el de un Chromebook\n") sino escribir("teclado: el de siempre\n") fin
+        sino si caja_de_tableta(eq.caja) entonces
+            escribir("equipo: una tableta (por su caja)\n")
+        sino
+            escribir("equipo: no es un Chromebook (con LPSS en modo ACPI, una tableta, como hasta ahora)\n")
+        fin
+    fin
+
+    función elan()
+        variable k, i: nat32
+        k := elan_clase(oct, n_oct)
+        si k = 0 entonces
+            escribir("elan: sin informe\n")
+            devolver
+        fin
+        si k = 2 o no elan_informe(oct, n_oct, inf) entonces
+            escribir("elan: no es el informe de los dedos\n")
+            devolver
+        fin
+        d[0] := inf.dedos
+        d[1] := 0
+        si inf.botón entonces d[1] := 1 fin
+        d[2] := 0
+        si inf.cerca entonces d[2] := 1 fin
+        d[3] := nat32(elan_a_w(inf))
+        imprimir("elan: %u dedos, botón %u, cerca %u, W %u\n", d)
+        si inf.dedos = 0 entonces devolver fin
+        para i desde 0 hasta inf.dedos - 1 hacer
+            d[0] := inf.ranura[i]
+            d[1] := inf.x[i]
+            d[2] := inf.yy[i]
+            d[3] := inf.ancho[i]
+            d[4] := inf.alto[i]
+            d[5] := inf.presión[i]
+            d[6] := nat32(elan_a_x(inf.x[i], x_máx))
+            d[7] := nat32(elan_a_y(inf.yy[i], x_máx, y_máx))
+            imprimir("  dedo %u: X %u, Y %u, toca %u x %u pistas, presión %u; para el analizador, %u, %u\n", d)
+        fin
+    fin
+
+    función principal(): byte
+        variable c, i, r, v: nat32
+        argumentos(args, 160)
+        si no palabra(args, 0, archivo, 100) entonces
+            escribir("uso: CBPRUEBA archivo\n")
+            devolver 2
+        fin
+        manejador := abrir(archivo)
+        si es_error(manejador) entonces
+            escribir("cbprueba: no puedo abrir ", archivo, "\n")
+            devolver 2
+        fin
+        mientras lee_línea() hacer
+            c := línea[0]
+            si c = 's' entonces
+                octetos(1)
+                para c desde 1 hasta n_oct hacer
+                    si n_tabla < 2048 entonces
+                        tabla[n_tabla] := oct[c - 1]
+                        n_tabla := n_tabla + 1
+                    fin
+                fin
+            sino si c = '?' entonces
+                equipo()
+            sino si c = '-' entonces
+                n_tabla := 0
+                escribir("--\n")
+            sino si c = 'm' entonces
+                i := 1
+                x_máx := decimal(línea, i)
+                y_máx := decimal(línea, i)
+                d[0] := x_máx
+                d[1] := y_máx
+                d[2] := nat32(elan_a_y(y_máx, x_máx, y_máx))
+                imprimir("medidas: %u x %u; para el analizador, de 1472 a 5472 y de 1408 a %u\n", d)
+            sino si c = 'e' entonces
+                octetos(1)
+                elan()
+            sino si c = 'p' entonces
+                i := 1
+                r := hex(línea, i)
+                elan_pregunta(r, q4)
+                d[0] := q4[0]
+                d[1] := q4[1]
+                imprimir("leer: %02X %02X\n", d)
+            sino si c = 'w' entonces
+                i := 1
+                r := hex(línea, i)
+                v := hex(línea, i)
+                elan_escribe(r, v, q4)
+                d[0] := q4[0]
+                d[1] := q4[1]
+                d[2] := q4[2]
+                d[3] := q4[3]
+                imprimir("escribir: %02X %02X %02X %02X\n", d)
+            fin
+        fin
+        cerrar(manejador)
+        devolver 0
+    fin
+
+fin UCbprue.

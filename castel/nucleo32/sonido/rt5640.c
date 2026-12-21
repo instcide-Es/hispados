@@ -127,6 +127,13 @@ int rt5640_identifica(char *d, int cabe)
 	}
 	rt_lee(0x00, &r0);
 	lpe_apunta("códec: FEh (fabricante) = %04Xh, FFh (modelo) = %04Xh, 00h = %04Xh", fab, id, r0);
+	/* (CHROMEBOOK) el MAX98090 de Maxim (ACPI «193C9890»: el del Dell
+	 * Chromebook 11 «Candy»): sus registros son de 8 bits y el FFh, el de la
+	 * revisión, vale 43h (aquí, leído de dos en dos: 43xxh); no es de Realtek */
+	if (fab != 0x10EC && (id >> 8) == 0x43) {
+		formatear(d, cabe, "Maxim MAX98090 (su registro FFh, la revisión, da %02Xh): sin controlador todavía", id >> 8);
+		return 0;
+	}
 	if (fab != 0x10EC || id != 0x6231) {
 		/* (los otros de Realtek que llevan estas tabletas: se dice cuál es) */
 		formatear(d, cabe, "Realtek %s (%04X:%04X): sin controlador",

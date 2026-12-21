@@ -1,0 +1,168 @@
+; =============================================================================
+;  elan.cas - (CHROMEBOOK) el protocolo propio de los touchpads de Elan por
+;  I2C (ACPI «ELAN0000»: el del Dell Chromebook 11 «Candy», en la I2C1, 15h),
+;  sin tocar el equipo: las órdenes y los informes. NO es HID sobre I2C
+;  (PNP0C50): es el protocolo de Elan, el que en Linux lleva elan_i2c. Aquí
+;  está escrito de nuevo con los hechos del protocolo (los números de los
+;  registros, la forma de las órdenes y de los informes); ni una línea de
+;  Linux. Lo usa elantp.cas (el que habla con el touchpad) y se prueba en
+;  Linux con corre32 (CBPRUEBA.BIN, castel/pruebas_chromebook.sh).
+;
+;  EL PROTOCOLO
+;   - Los registros son de 16 bits. LEER uno: se escriben sus dos octetos
+;     (el bajo primero) y, con «repeated start», se leen los de la respuesta
+;     (dos, el bajo primero; el descriptor, 30). ESCRIBIR uno: cuatro
+;     octetos seguidos: el registro (bajo, alto) y el valor (bajo, alto).
+;   - El registro de órdenes es el 0005h: 0100h reinicia (luego, 100 ms y
+;     se leen dos octetos sin más), 0800h despierta, 0801h duerme.
+;   - 0001h, el descriptor (30 octetos); 0002h, el de informes (158).
+;   - 0101h quién es (el producto), 0102h la versión de su programa, 0103h
+;     el chip, 0105h cuántas pistas tiene a lo ancho y a lo alto (un octeto
+;     cada una), 0106h y 0107h hasta dónde llegan X e Y (12 bits), 0108h la
+;     resolución, 010Ah la presión.
+;   - 0300h, el modo: con el bit 0, ABSOLUTO (manda los dedos; sin él, va
+;     como un ratón PS/2 por dentro y por I2C no dice nada).
+;   - 0307h, la energía: su bit 0 a 1, apagado; a 0, encendido.
+;   - EL INFORME: se leen 34 octetos sin más (sin registro). Los dos
+;     primeros, su largo; el tercero, cuál es: 5Dh, el de los dedos. En él:
+;       [3]      el bit 0, el botón (el touchpad entero es un botón); los
+;                bits 3 a 7, qué dedos hay (el bit 3, el primero... hasta 5)
+;       [4...]   cinco octetos por cada dedo QUE HAY, seguidos, en orden:
+;                  [0] los 4 bits altos de X (en su mitad alta) y los 4
+;                      altos de Y (en la baja)
+;                  [1] los 8 bajos de X      [2] los 8 bajos de Y
+;                  [3] lo ancho (mitad alta) y lo alto (mitad baja) de lo
+;                      que toca, en pistas
+;                  [4] la presión
+;       [30]     el bit 6: un dedo cerca, sin tocar
+;     Y crece hacia ARRIBA (el origen, abajo a la izquierda), como en los
+;     Synaptics.
+;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
+; =============================================================================
+módulo Elan
+
+    ; ---- los registros ----
+    público constante E_DESCRIPTOR = 0x0001
+    público constante E_DESC_INFORMES = 0x0002
+    público constante E_ORDEN = 0x0005
+    público constante E_PRODUCTO = 0x0101
+    público constante E_VERSIÓN = 0x0102
+    público constante E_CHIP = 0x0103
+    público constante E_PISTAS = 0x0105
+    público constante E_X_MÁX = 0x0106
+    público constante E_Y_MÁX = 0x0107
+    público constante E_RESOLUCIÓN = 0x0108
+    público constante E_PRESIÓN = 0x010A
+    público constante E_MODO = 0x0300
+    público constante E_ENERGÍA = 0x0307
+    ; ---- lo que se escribe en ellos ----
+    público constante E_REINICIA = 0x0100       ; en E_ORDEN
+    público constante E_DESPIERTA = 0x0800
+    público constante E_DUERME = 0x0801
+    público constante E_ABSOLUTO = 0x0001       ; en E_MODO
+    público constante E_APAGADO = 0x0001        ; en E_ENERGÍA
+    ; ---- los largos ----
+    público constante E_LARGO_DESCRIPTOR = 30
+    público constante E_LARGO_DESC_INFORMES = 158
+    público constante E_LARGO_INFORME = 34
+    público constante E_ID_DEDOS = 0x5D
+    público constante E_MAX_DEDOS = 5
+
+    ; lo que dice un informe
+    público tipo Informe_elan = estructura
+        dedos: nat32                            ; cuántos hay
+        botón: bool                             ; el touchpad, apretado
+        cerca: bool                             ; un dedo cerca, sin tocar
+        x, yy: arreglo [E_MAX_DEDOS] de nat32   ; dónde está cada uno (Y hacia arriba)
+        ancho, alto: arreglo [E_MAX_DEDOS] de nat32   ; lo que toca, en pistas
+        presión: arreglo [E_MAX_DEDOS] de nat32
+        ranura: arreglo [E_MAX_DEDOS] de nat32  ; qué dedo es (0 a 4: su bit en el informe)
+    fin
+
+    ; los dos octetos para leer el registro «reg» (en d)
+    público función elan_pregunta(reg: nat32, d: puntero a byte)
+        d[0] := byte(reg yb 0xFF)
+        d[1] := byte((reg >> 8) yb 0xFF)
+    fin
+
+    ; los cuatro octetos para escribir «v» en el registro «reg» (en d)
+    público función elan_escribe(reg: nat32, v: nat32, d: puntero a byte)
+        d[0] := byte(reg yb 0xFF)
+        d[1] := byte((reg >> 8) yb 0xFF)
+        d[2] := byte(v yb 0xFF)
+        d[3] := byte((v >> 8) yb 0xFF)
+    fin
+
+    ; el valor de 16 bits de una respuesta
+    público función elan_valor(p: puntero a byte): nat32
+        devolver nat32(p[0]) ob (nat32(p[1]) << 8)
+    fin
+
+    ; ¿qué es lo leído (n octetos)? 0: nada (todo ceros o todo FFh: no había
+    ; informe); 1: el informe de los dedos; 2: otra cosa (no se entiende)
+    público función elan_clase(p: puntero a byte, n: nat32): nat32
+        variable i: nat32
+        variable ceros, efes: bool
+        si n < 4 entonces devolver 0 fin
+        ceros := cierto
+        efes := cierto
+        para i desde 0 hasta n - 1 hacer
+            si p[i] <> 0 entonces ceros := falso fin
+            si p[i] <> 0xFF entonces efes := falso fin
+        fin
+        si ceros o efes entonces devolver 0 fin
+        si p[2] = E_ID_DEDOS y n >= E_LARGO_INFORME entonces devolver 1 fin
+        devolver 2
+    fin
+
+    ; lee el informe de los dedos (los 34 octetos): falso si no lo es
+    público función elan_informe(p: puntero a byte, n: nat32, ref r: Informe_elan): bool
+        variable i, k, q: nat32
+        r.dedos := 0
+        r.botón := falso
+        r.cerca := falso
+        si elan_clase(p, n) <> 1 entonces devolver falso fin
+        r.botón := p[3] yb 1 <> 0
+        r.cerca := p[30] yb 0x40 <> 0
+        q := 4
+        para i desde 0 hasta E_MAX_DEDOS - 1 hacer
+            si p[3] yb (nat32(8) << i) <> 0 y q + 5 <= 30 entonces
+                k := r.dedos
+                r.x[k] := ((nat32(p[q]) yb 0xF0) << 4) ob nat32(p[q + 1])
+                r.yy[k] := ((nat32(p[q]) yb 0x0F) << 8) ob nat32(p[q + 2])
+                r.ancho[k] := nat32(p[q + 3]) >> 4
+                r.alto[k] := nat32(p[q + 3]) yb 0x0F
+                r.presión[k] := p[q + 4]
+                r.ranura[k] := i
+                r.dedos := k + 1
+                q := q + 5
+            fin
+        fin
+        devolver cierto
+    fin
+
+    ; de las medidas del touchpad a las del analizador (touchpad.cas: las de
+    ; un Synaptics, 4000 de ancho desde 1472; Y, desde 1408 hacia arriba, con
+    ; la misma escala que X para que un círculo siga siendo un círculo)
+    público función elan_a_x(x: nat32, x_máx: nat32): ent32
+        si x_máx = 0 entonces x_máx := 1 fin
+        si x > x_máx entonces x := x_máx fin
+        devolver 1472 + ent32(x * 4000 div x_máx)
+    fin
+
+    público función elan_a_y(yy: nat32, x_máx: nat32, y_máx: nat32): ent32
+        si x_máx = 0 entonces x_máx := 1 fin
+        si yy > y_máx entonces yy := y_máx fin
+        devolver 1408 + ent32(yy * 4000 div x_máx)
+    fin
+
+    ; el «ancho» W del analizador: 0, dos dedos; 1, tres o más; 4, un dedo;
+    ; 12, la palma (un dedo que toca 8 pistas o más a lo ancho o a lo alto)
+    público función elan_a_w(ref r: Informe_elan): ent32
+        si r.dedos >= 3 entonces devolver 1 fin
+        si r.dedos = 2 entonces devolver 0 fin
+        si r.dedos = 1 y (r.ancho[0] >= 8 o r.alto[0] >= 8) entonces devolver 12 fin
+        devolver 4
+    fin
+
+fin Elan.

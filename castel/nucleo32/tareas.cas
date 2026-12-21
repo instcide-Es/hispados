@@ -251,6 +251,10 @@ módulo Tareas
     ; ha cortado con Ctrl+C: la pone usuario.cas (cierra sus archivos y la
     ; termina); se la llama por su dirección
     público variable al_cortar: nat32
+    ; (CHROMEBOOK) lo que se llama en cada tic del reloj, con las
+    ; interrupciones cortadas (consola.cas: el teclado PS/2 por sondeo
+    ; mientras no llegue la IRQ 1); 0: nada
+    público variable al_tic: nat32
 
     ; -------------------------------------------------------------------------
     ;  Las colas
@@ -692,6 +696,12 @@ módulo Tareas
         tics := tics + 1
         tic_reloj(tics)                         ; (MULTIMEDIA) el TSC de este tic: la hora en µs (mmreloj.cas)
         ruido(R_RELOJ, tics)                    ; (USUARIOS) el pozo del azar: el momento exacto
+        si al_tic <> 0 entonces                 ; (CHROMEBOOK)
+            ensamblador
+                mov eax, {al_tic}
+                call eax
+            fin
+        fin
         si tics mod HZ = 0 y no sin_segundos entonces
             s := tics div HZ
             para i desde 0 hasta 5 hacer

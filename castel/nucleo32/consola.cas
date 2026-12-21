@@ -51,6 +51,18 @@ módulo Consola
     público constante TECLA_TAREAS = 0x117       ; Ctrl+Alt+Supr o Ctrl+Mayús+Esc: el Administrador de tareas
     público constante TECLA_IMPR = 0x118         ; Impr Pant: la pantalla entera
     público constante TECLA_ALT_IMPR = 0x119     ; Alt+Impr Pant: la ventana activa
+    ; (CHROMEBOOK) la fila de arriba del teclado de un Chromebook (manda F1 a
+    ; F10; lleva dibujado atrás, adelante, recargar, pantalla completa,
+    ; ventanas, brillo, silencio y volumen): solo para el escritorio
+    público constante TECLA_ATRÁS = 0x11A
+    público constante TECLA_ADELANTE = 0x11B
+    público constante TECLA_MAXIMIZAR = 0x11C
+    público constante TECLA_VENTANAS = 0x11D
+    público constante TECLA_BRILLO_MENOS = 0x11E
+    público constante TECLA_BRILLO_MÁS = 0x11F
+    público constante TECLA_SILENCIO = 0x120
+    público constante TECLA_VOL_MENOS = 0x121
+    público constante TECLA_VOL_MÁS = 0x122
     público constante TECLA_LOGO_LETRA = 0x1A0   ; el logo y una letra: TECLA_LOGO_LETRA + (la letra - 'a')
     público constante MOD_MAYÚS = 1              ; lo que da modificadores()
     público constante MOD_CONTROL = 2
@@ -86,6 +98,22 @@ módulo Consola
     variable bloq_num: bool = falso              ; Bloq Num: el teclado numérico da números
     público variable num_firmware: bool          ; (0.8.10) cómo lo dejó la BIOS (por UEFI no se sabe: falso)
     público variable sin_8042: bool              ; (0.8.10) «sin8042»: ni la orden EDh
+    ; (CHROMEBOOK) el teclado de un Chromebook: la fila de arriba hace lo que
+    ; lleva dibujado (con la tecla de la lupa, F1 a F10) y la lupa con
+    ; Retroceso y las flechas da Supr, Inicio, Fin, Re Pág y Av Pág, que ese
+    ; teclado no tiene («filafunciones» en la línea del cargador: F1 a F10)
+    público variable fila_chromebook: bool
+    ; (CHROMEBOOK) para el registro del arranque: cuántas veces ha llegado la
+    ; IRQ 1, cuántos octetos se han cogido por sondeo (sin IRQ 1) y los
+    ; primeros códigos que han llegado (el bit i de primeros_sondeo: el
+    ; código i llegó por sondeo)
+    ; (CHROMEBOOK) el sondeo empieza cuando el 8042 está ya preparado
+    ; (raton.cas: arrancar); antes podría llevarse las respuestas del 8042
+    público variable sondeo_puesto: bool
+    público variable irq1_veces, sondeo_veces: nat32
+    público constante MAX_PRIMEROS = 16
+    público variable primeros: arreglo [MAX_PRIMEROS] de byte
+    público variable primeros_n, primeros_sondeo: nat32
     variable pausa: nat32                       ; los códigos que quedan de la tecla Pausa (E1 1D 45 E1 9D C5)
     variable muerta: nat32                      ; la tecla muerta que espera su vocal (0: ninguna)
     variable español: bool = cierto
@@ -244,6 +272,71 @@ módulo Consola
     ; tecla al pulsarla y, con el bit 7, al soltarla; 0xE0 delante de las
     ; teclas añadidas): lo dé el teclado PS/2 o uno USB (usbhid.cas, que
     ; los traduce). Con las interrupciones tapadas.
+    ; (CHROMEBOOK) lo que da cada tecla de la fila de arriba (F1 a F10)
+    público función de_la_fila(n: nat32): nat32
+        según n
+            caso 0: devolver TECLA_ATRÁS
+            caso 1: devolver TECLA_ADELANTE
+            caso 2: devolver TECLA_ESPECIAL + 0x3F  ; recargar: F5
+            caso 3: devolver TECLA_MAXIMIZAR
+            caso 4: devolver TECLA_VENTANAS
+            caso 5: devolver TECLA_BRILLO_MENOS
+            caso 6: devolver TECLA_BRILLO_MÁS
+            caso 7: devolver TECLA_SILENCIO
+            caso 8: devolver TECLA_VOL_MENOS
+            caso 9: devolver TECLA_VOL_MÁS
+        fin
+        devolver 0
+    fin
+
+    ; (CHROMEBOOK) la lupa (el logo) con una flecha o Retroceso: la tecla
+    ; que ese teclado no tiene (0: nada)
+    público función con_la_lupa(código: nat32, ext: bool): nat32
+        si ext entonces
+            según código
+                caso 0x48: devolver 0x49        ; arriba: Re Pág
+                caso 0x50: devolver 0x51        ; abajo: Av Pág
+                caso 0x4B: devolver 0x47        ; izquierda: Inicio
+                caso 0x4D: devolver 0x4F        ; derecha: Fin
+            fin
+            devolver 0
+        fin
+        si código = 0x0E entonces devolver 0x53 fin  ; Retroceso: Supr
+        devolver 0
+    fin
+
+    ; (CHROMEBOOK) cierto si la tecla se ha atendido aquí
+    función tecla_chromebook(código: nat32): bool
+        variable k, t: nat32
+        k := código yb 0x7F
+        si logo_abajo entonces
+            t := con_la_lupa(k, extendida)
+            si t <> 0 entonces
+                extendida := falso
+                logo_usado := cierto
+                si código < 0x80 entonces
+                    muerta := 0
+                    si mayúsculas entonces
+                        a_la_cola(TECLA_ESPECIAL + t + TECLA_CON_MAYÚS)
+                    sino
+                        a_la_cola(TECLA_ESPECIAL + t)
+                    fin
+                fin
+                devolver cierto
+            fin
+            ; la lupa con la fila de arriba: F1 a F10, como en cualquier teclado
+            si no extendida y k >= 0x3B y k <= 0x44 entonces logo_usado := cierto fin
+            devolver falso
+        fin
+        si extendida o k < 0x3B o k > 0x44 o alt o control entonces devolver falso fin
+        si código < 0x80 entonces
+            muerta := 0
+            teclas_físicas := teclas_físicas + 1
+            a_la_cola(de_la_fila(k - 0x3B))
+        fin
+        devolver cierto
+    fin
+
     función llega_código(código: nat32)
         variable c: nat32
         variable era_extendida, g, ctrl_de_verdad: bool
@@ -254,6 +347,10 @@ módulo Consola
         si código = 0xE1 entonces
             pausa := 5                                  ; la tecla Pausa (E1 1D 45 E1 9D C5): no es Control ni Bloq Num
             devolver
+        fin
+        ; (CHROMEBOOK) la fila de arriba y la lupa con Retroceso y las flechas
+        si fila_chromebook y desviado y código <> 0xE0 entonces
+            si tecla_chromebook(código) entonces devolver fin
         fin
         ; [WIN32] el mapa de las teclas pulsadas
         si código <> 0xE0 entonces apunta_tecla(código, extendida) fin
@@ -442,12 +539,46 @@ módulo Consola
         fin
     fin
 
+    ; (CHROMEBOOK) apunta uno de los primeros códigos (para el registro)
+    función apunta_primero(c: nat32, sondeo: bool)
+        si primeros_n >= MAX_PRIMEROS entonces devolver fin
+        primeros[primeros_n] := byte(c)
+        si sondeo entonces primeros_sondeo := primeros_sondeo ob (nat32(1) << primeros_n) fin
+        primeros_n := primeros_n + 1
+    fin
+
     interrupción función teclado()
-        variable c: nat32
-        c := meter_puerto(TECLADO)
-        ruido(R_TECLADO, c)                     ; (USUARIOS) el pozo del azar
-        llega_código(c)
+        variable c, e: nat32
+        ; (CHROMEBOOK) solo si el 8042 dice que hay un octeto: el sondeo del
+        ; reloj puede haberlo cogido ya (y leerlo otra vez daría la misma
+        ; tecla dos veces)
+        e := meter_puerto(0x64)
+        si e yb 1 <> 0 y e <> 0xFF entonces
+            c := meter_puerto(TECLADO)
+            irq1_veces := irq1_veces + 1
+            apunta_primero(c, falso)
+            ruido(R_TECLADO, c)                 ; (USUARIOS) el pozo del azar
+            llega_código(c)
+        fin
         sacar_puerto(PIC1, FIN_INT)
+    fin
+
+    ; (CHROMEBOOK) el teclado PS/2 por SONDEO, en cada tic del reloj (con las
+    ; interrupciones cortadas), MIENTRAS no haya llegado nunca la IRQ 1: hay
+    ; equipos (el 8042 que emula el controlador embebido de un Chromebook
+    ; con coreboot, según cómo deje el firmware la IRQ 1 por el LPC) en los
+    ; que el octeto está en el puerto y la interrupción no llega. En cuanto
+    ; llega una IRQ 1, el sondeo se deja: es el camino de siempre
+    función sondea_teclado()
+        variable c, e: nat32
+        si irq1_veces <> 0 o sin_8042 o no sondeo_puesto entonces devolver fin
+        e := meter_puerto(0x64)
+        si e = 0xFF o e yb 0x21 <> 0x01 entonces devolver fin
+        c := meter_puerto(TECLADO)
+        sondeo_veces := sondeo_veces + 1
+        apunta_primero(c, cierto)
+        ruido(R_TECLADO, c)
+        llega_código(c)
     fin
 
     ; (TABLETA) una tecla del teclado en pantalla (TECLADO.BIN, la llamada
@@ -486,6 +617,7 @@ módulo Consola
 
     público función prepara_consola()
         pon_puerta(33, nat32(dirección(teclado)), PUERTA_NÚCLEO)
+        al_tic := nat32(dirección(sondea_teclado))  ; (CHROMEBOOK) el teclado por sondeo, si no llega la IRQ 1
         pon_gancho()                            ; (0.8.15) el cerrojo por líneas de la salida
     fin
 

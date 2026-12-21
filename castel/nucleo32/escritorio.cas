@@ -1680,10 +1680,23 @@ módulo Escritorio
         v_apagar := cuadro("Apagar el equipo", 512, 150)          ; (MENÚ) con «Cerrar sesión» y el teclado
         si v_apagar = 0 entonces devolver fin
         foco_apagar := 0
+        apagar_por_botón := falso
         pinta_apagar()
     fin
 
-    ; «t» y la versión de verdad («Hispa-Pentium 0.8.6»), a d
+    ; (BOTÓN) «Apagar el equipo» por el botón de encendido: con Cancelar
+    ; elegido (Intro o Esc no apagan) y diciendo por qué ha salido
+    función abre_apagar_por_botón()
+        abre_apagar()
+        si v_apagar = 0 entonces devolver fin
+        foco_apagar := 3
+        apagar_por_botón := cierto
+        pinta_apagar()
+        tomar_consola()
+        escribir("escritorio: «Apagar el equipo», por el botón de encendido, con Cancelar elegido (no se apaga solo)\n")
+        soltar_consola()
+    fin
+
     función une_versión(d: puntero a byte, t: puntero a byte)
         copiar_hasta(d, t, 80)
         concatenar(d, Usuario.VERSIÓN_TEXTO)
@@ -3372,6 +3385,9 @@ módulo Escritorio
     variable v_ejecutar, v_sesión, v_alt: nat32
     variable texto_ejecutar: arreglo [80] de byte
     variable foco_apagar: nat32                 ; el botón elegido del cuadro «Apagar el equipo» (0: Apagar)
+    variable apagar_por_botón: bool             ; (BOTÓN) el cuadro ha salido por el botón de encendido
+    variable teclado_dicho: bool                ; (CHROMEBOOK) «Teclado: español» ya se ha enseñado («diteclado»)
+    variable texto_teclado: arreglo [40] de byte
 
     ; ---- la Ayuda: MANUAL.TXT, en el Bloc de notas ----
     función abre_ayuda()
@@ -3403,7 +3419,11 @@ módulo Escritorio
         quita_pulsadores(v_apagar)
         degradado(valor(l), 0, 0, 512, 150, 0xEAF3FE, 0xC4DCF8)
         disquete(valor(l), 14, 10, 44)
-        texto_negrita(valor(l), 70, 16, "¿Qué quiere hacer con el equipo?", TINTA)
+        si apagar_por_botón entonces
+            texto_negrita(valor(l), 70, 16, "Ha pulsado el botón de encendido. ¿Qué quiere hacer?", TINTA)
+        sino
+            texto_negrita(valor(l), 70, 16, "¿Qué quiere hacer con el equipo?", TINTA)
+        fin
         texto(valor(l), 70, 38, "Guarde antes lo que tenga a medias.", TINTA_SUAVE)
         texto(valor(l), 70, 56, "Intro: lo elegido; las flechas: otro; Esc: nada.", TINTA_SUAVE)
         ; (el elegido, con un borde oscuro alrededor: no solo un color)
@@ -3994,6 +4014,32 @@ módulo Escritorio
             captura(falso)
         sino si k = TECLA_ALT_IMPR entonces
             captura(cierto)
+        sino si k = TECLA_MAXIMIZAR entonces
+            ; (CHROMEBOOK) la tecla de «pantalla completa»: la ventana activa, maximizada (o como estaba)
+            si activa >= 0 y no en_tapiz y ventanas[activa].banderas yb SIN_MARCO = 0 entonces
+                alterna_máximo(ventanas[activa].id)
+            fin
+        sino si k = TECLA_VENTANAS entonces
+            ; (CHROMEBOOK) la tecla de «las ventanas»: la siguiente, como Alt+Tab
+            alt_tab(cierto)
+            alt_suelta()
+        sino si k = TECLA_BRILLO_MENOS o k = TECLA_BRILLO_MÁS entonces
+            ; (CHROMEBOOK) el brillo de la imagen (la luz de la pantalla no se toca aún), de 25 en 25
+            si k = TECLA_BRILLO_MENOS entonces
+                si atenuar > 64 entonces atenuar := atenuar - 64 fin
+            sino
+                si atenuar < 256 entonces atenuar := atenuar + 64 fin
+            fin
+            repintar_todo()
+            tomar_consola()
+            imprimir1("escritorio: el brillo de la imagen, al %u %% (la fila de arriba del teclado)\n", atenuar * 100 div 256)
+            soltar_consola()
+        sino si k = TECLA_SILENCIO entonces
+            pon_silencio(no Sonido.silencio)
+        sino si k = TECLA_VOL_MENOS entonces
+            subir_volumen(-10)
+        sino si k = TECLA_VOL_MÁS entonces
+            subir_volumen(10)
         sino si k = 0x13B entonces            ; F1, en el tapiz
             abre_ayuda()
         sino si k >= TECLA_LOGO_LETRA y k < TECLA_LOGO_LETRA + 26 entonces
@@ -4540,9 +4586,18 @@ módulo Escritorio
             tomar_consola()
             imprimir1("escritorio: el botón de encendido (Panel de control: %u)\n", ajuste(AJ_BOTÓN))
             soltar_consola()
+            ; (BOTÓN, 21/12/2026) REGLA: una pulsación corta del botón de
+            ; encendido NUNCA apaga directamente («si alguien le da por error,
+            ; adiós a lo que esté haciendo»): abre «Apagar el equipo» con
+            ; Cancelar elegido (Intro o Esc: nada) y, si nadie contesta, no se
+            ; apaga. El ajuste 0, que antes apagaba, ahora pregunta; el 1,
+            ; además, suena; el 2, nada. (Apagar a la fuerza: mantenerlo
+            ; pulsado; eso lo hace el equipo)
             según nat16(ajuste(AJ_BOTÓN))
-                caso 0: apaga(falso)
-                caso 1: abre_apagar()
+                caso 0: abre_apagar_por_botón()
+                caso 1:
+                    sonar(SS_AVISO)
+                    abre_apagar_por_botón()
             fin
         fin
         si no hay_energía o energía.fase <> FASE_LISTO o energía.lecturas = lecturas_vistas entonces devolver fin
@@ -5170,6 +5225,23 @@ módulo Escritorio
                 si (h >> 5) yb 63 <> minuto_visto entonces pinta_barra() fin
                 recoger_huérfanas()
                 vigila_energía()                ; (PANEL) la batería baja y el botón de encendido
+                dice_teclado()                  ; (CHROMEBOOK) el teclado PS/2, al registro
+                ; (CHROMEBOOK) las memorias de prueba («diteclado» en la línea
+                ; del cargador): qué teclado está puesto, a la vista, una vez
+                si arranque_hecho y no teclado_dicho y palabra_del_cargador("diteclado") <> nulo y (no hay_cuentas o sesión <> 0) entonces
+                    teclado_dicho := cierto
+                    según nat16(Consola.distribución())
+                        caso 0: Textos32.copiar(texto_teclado, "Teclado: de EE. UU.")
+                        caso 2: Textos32.copiar(texto_teclado, "Teclado: latinoamericano")
+                    si no:
+                        Textos32.copiar(texto_teclado, "Teclado: espa\xA4ol")
+                    fin
+                    globo_título := "Teclado"
+                    globo(texto_teclado)
+                    tomar_consola()
+                    imprimir1("escritorio: a la vista: «%s»\n", nat32(dirección(texto_teclado)))
+                    soltar_consola()
+                fin
                 vigila_giro()                   ; (TÁCTIL 2) el acelerómetro: girar la pantalla
                 ; (TABLETA-2) ARRANQUE.TXT, al disco cada 30 s si ha crecido (que no se quede corto)
                 si arranque_hecho y registro_largo <> registro_guardado y tics - registro_tic > 30 * HZ entonces

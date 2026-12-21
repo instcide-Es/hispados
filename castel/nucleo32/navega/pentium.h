@@ -152,6 +152,8 @@ struct pide_menu {
 #define T_CTRL_TAB 0x110		/* (del núcleo de la rama controles-erp: las pestañas) */
 #define T_CTRL_MAYUS_TAB 0x111
 #define T_LOGO 0x15B
+#define T_ATRAS 0x11A		/* (CHROMEBOOK) las teclas «atrás» y «adelante» de la fila de arriba (consola.cas) */
+#define T_ADELANTE 0x11B
 
 /* ---- la red (redes.cas): las órdenes y los errores ---- */
 #define O_RESOLVER 2

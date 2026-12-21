@@ -1340,7 +1340,7 @@ módulo Dispositivos
         Textos32.copiar(uno.pnp, "ACPI")
         Textos32.copiar(uno.nombre, "Sistema ACPI (apagar, reiniciar y la batería)")
         Textos32.copiar(uno.controlador, "ACPI.BIN")
-        si Sdacpi.tableta <> Sdacpi.T_NADA entonces
+        si Sdacpi.tableta = Sdacpi.T_APRENDER o Sdacpi.tableta = Sdacpi.T_APRENDIDO entonces     ; (CHROMEBOOK) el portátil, no
             ; (BAY-TRAIL) la tableta: ACPI solo para aprender lo suyo
             uno.estado := EST_APAGADO
             Textos32.copiar(uno.detalle, "tableta Bay Trail: sin ACPI, con lo que aprendió de ACPI")
