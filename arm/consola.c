@@ -17,50 +17,74 @@
  * screen): las letras en UTF-8, \b y ESC [ n D / C / K. La línea cabe en 80
  * columnas con el indicador delante, para que el cursor no salte de fila.
  *
+ * Desde la 0.0.3 hay VARIAS consolas con la misma edición: la de la serie
+ * (con la pantalla) y la remota por la red (remoto.c), cada una con su línea,
+ * su historial y su salida. Lo que escriben las órdenes va a la consola que
+ * las está ejecutando (con_letra/con_texto/con_dice).
+ *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "hispa.h"
 
-#define MAXL  66		/* «Hispa-ARM> » (11) + 66 + cursor < 80 */
-#define NHIST 16
-
-static u32 lin[MAXL], borrador[MAXL];
-static int n, pos, nborrador;
-static u32 hist[NHIST][MAXL];
-static int hist_n[NHIST], nh, hb;
-static int ansi, ansi_num, ss3;	/* las secuencias de escape a medias */
-static u32 cp, minimo;
-static int faltan, tras_cr;
+Consola con_serie;		/* la del cable (y la pantalla) */
+Consola *con_actual = &con_serie;	/* a la que van con_letra()... */
 u64 consola_ultima_tecla;
+#define C con_actual
+
+void con_letra(char c)
+{
+	if (C->sal)
+		C->sal(c);
+}
+
+void con_texto(const char *s)
+{
+	while (*s) {
+		if (*s == '\n')
+			con_letra('\r');
+		con_letra(*s++);
+	}
+}
+
+void con_dice(const char *f, ...)
+{
+	char b[256];
+	va_list a;
+	__builtin_va_start(a, f);
+	formato_v(b, sizeof b, f, a);
+	__builtin_va_end(a);
+	con_texto(b);
+	con_texto("\n");
+}
 
 static void pon_unicode(u32 u)
 {
 	char b[4];
 	if (u < 0x80) {
-		serie_letra((char)u);
+		con_letra((char)u);
 		return;
 	}
 	if (u < 0x800) {
 		b[0] = (char)(0xC0 | (u >> 6));
 		b[1] = (char)(0x80 | (u & 63));
-		serie_letra(b[0]); serie_letra(b[1]);
+		con_letra(b[0]); con_letra(b[1]);
 		return;
 	}
 	if (u < 0x10000) {
-		serie_letra((char)(0xE0 | (u >> 12)));
-		serie_letra((char)(0x80 | ((u >> 6) & 63)));
-		serie_letra((char)(0x80 | (u & 63)));
+		con_letra((char)(0xE0 | (u >> 12)));
+		con_letra((char)(0x80 | ((u >> 6) & 63)));
+		con_letra((char)(0x80 | (u & 63)));
 		return;
 	}
-	serie_letra((char)(0xF0 | (u >> 18)));
-	serie_letra((char)(0x80 | ((u >> 12) & 63)));
-	serie_letra((char)(0x80 | ((u >> 6) & 63)));
-	serie_letra((char)(0x80 | (u & 63)));
+	con_letra((char)(0xF0 | (u >> 18)));
+	con_letra((char)(0x80 | ((u >> 12) & 63)));
+	con_letra((char)(0x80 | ((u >> 6) & 63)));
+	con_letra((char)(0x80 | (u & 63)));
 }
 
 static void escribe_desde(int i)
 {
-	for (; i < n; i++)
-		pon_unicode(lin[i]);
+	for (; i < C->n; i++)
+		pon_unicode(C->lin[i]);
 }
 
 static void atras(int k)
@@ -68,17 +92,17 @@ static void atras(int k)
 	if (k <= 0)
 		return;
 	if (k == 1) {
-		serie_texto("\x1b[D");
+		con_texto("\x1b[D");
 		return;
 	}
 	char b[16];
 	formato(b, sizeof b, "\x1b[%dD", k);
-	serie_texto(b);
+	con_texto(b);
 }
 
 static void indicador(void)
 {
-	serie_texto(CONSOLA_INDICADOR);
+	con_texto(CONSOLA_INDICADOR);
 }
 
 /* vuelve a escribir la línea entera (tras un aviso o Ctrl+L) */
@@ -86,88 +110,88 @@ static void reescribe(void)
 {
 	indicador();
 	escribe_desde(0);
-	atras(n - pos);
+	atras(C->n - C->pos);
 }
 
 static void reemplaza(const u32 *nueva, int nn)
 {
-	atras(pos);
-	serie_texto("\x1b[K");
+	atras(C->pos);
+	con_texto("\x1b[K");
 	for (int i = 0; i < nn; i++)
-		lin[i] = nueva[i];
-	n = pos = nn;
+		C->lin[i] = nueva[i];
+	C->n = C->pos = nn;
 	escribe_desde(0);
 }
 
 static void inserta(u32 u)
 {
-	if (n >= MAXL) {
-		serie_letra('\a');	/* llena: la campana */
+	if (C->n >= CONSOLA_MAXL) {
+		con_letra('\a');	/* llena: la campana */
 		return;
 	}
-	for (int i = n; i > pos; i--)
-		lin[i] = lin[i - 1];
-	lin[pos] = u;
-	n++;
-	escribe_desde(pos);
-	pos++;
-	atras(n - pos);
+	for (int i = C->n; i > C->pos; i--)
+		C->lin[i] = C->lin[i - 1];
+	C->lin[C->pos] = u;
+	C->n++;
+	escribe_desde(C->pos);
+	C->pos++;
+	atras(C->n - C->pos);
 }
 
 static void borra_atras(void)
 {
-	if (pos == 0)
+	if (C->pos == 0)
 		return;
-	for (int i = pos - 1; i < n - 1; i++)
-		lin[i] = lin[i + 1];
-	pos--;
-	n--;
-	serie_letra('\b');
-	escribe_desde(pos);
-	serie_letra(' ');
-	atras(n - pos + 1);
+	for (int i = C->pos - 1; i < C->n - 1; i++)
+		C->lin[i] = C->lin[i + 1];
+	C->pos--;
+	C->n--;
+	con_letra('\b');
+	escribe_desde(C->pos);
+	con_letra(' ');
+	atras(C->n - C->pos + 1);
 }
 
 static void suprime(void)
 {
-	if (pos == n)
+	if (C->pos == C->n)
 		return;
-	for (int i = pos; i < n - 1; i++)
-		lin[i] = lin[i + 1];
-	n--;
-	escribe_desde(pos);
-	serie_letra(' ');
-	atras(n - pos + 1);
+	for (int i = C->pos; i < C->n - 1; i++)
+		C->lin[i] = C->lin[i + 1];
+	C->n--;
+	escribe_desde(C->pos);
+	con_letra(' ');
+	atras(C->n - C->pos + 1);
 }
 
 static void historial(int arriba)
 {
 	if (arriba) {
-		if (hb == 0)
+		if (C->hb == 0)
 			return;
-		if (hb == nh) {		/* lo que se estaba escribiendo, se guarda */
-			for (int i = 0; i < n; i++)
-				borrador[i] = lin[i];
-			nborrador = n;
+		if (C->hb == C->nh) {		/* lo que se estaba escribiendo, se guarda */
+			for (int i = 0; i < C->n; i++)
+				C->borrador[i] = C->lin[i];
+			C->nborrador = C->n;
 		}
-		hb--;
-		reemplaza(hist[hb], hist_n[hb]);
+		C->hb--;
+		reemplaza(C->hist[C->hb], C->hist_n[C->hb]);
 	} else {
-		if (hb >= nh)
+		if (C->hb >= C->nh)
 			return;
-		hb++;
-		if (hb == nh)
-			reemplaza(borrador, nborrador);
+		C->hb++;
+		if (C->hb == C->nh)
+			reemplaza(C->borrador, C->nborrador);
 		else
-			reemplaza(hist[hb], hist_n[hb]);
+			reemplaza(C->hist[C->hb], C->hist_n[C->hb]);
 	}
 }
 
 static int a_utf8(char *b, int tam)
 {
 	int k = 0;
-	for (int i = 0; i < n; i++) {
-		u32 u = lin[i];
+	for (int i = 0; i < C->n; i++) {
+		u32 u = C->lin[i];
 		if (k + 4 >= tam)
 			break;
 		if (u < 0x80) b[k++] = (char)u;
@@ -191,34 +215,34 @@ static int a_utf8(char *b, int tam)
 
 static void intro(void)
 {
-	char b[MAXL * 4 + 1];
-	serie_texto("\n");
+	char b[CONSOLA_MAXL * 4 + 1];
+	con_texto("\n");
 	a_utf8(b, sizeof b);
 	/* al historial, si no está vacía ni es igual que la última */
 	int vacia = 1;
-	for (int i = 0; i < n; i++)
-		if (lin[i] != ' ')
+	for (int i = 0; i < C->n; i++)
+		if (C->lin[i] != ' ')
 			vacia = 0;
 	if (!vacia) {
-		int igual = nh > 0 && hist_n[nh - 1] == n;
-		for (int i = 0; igual && i < n; i++)
-			if (hist[nh - 1][i] != lin[i])
+		int igual = C->nh > 0 && C->hist_n[C->nh - 1] == C->n;
+		for (int i = 0; igual && i < C->n; i++)
+			if (C->hist[C->nh - 1][i] != C->lin[i])
 				igual = 0;
 		if (!igual) {
-			if (nh == NHIST) {
-				for (int k = 1; k < NHIST; k++) {
-					memcpy(hist[k - 1], hist[k], sizeof hist[0]);
-					hist_n[k - 1] = hist_n[k];
+			if (C->nh == CONSOLA_NHIST) {
+				for (int k = 1; k < CONSOLA_NHIST; k++) {
+					memcpy(C->hist[k - 1], C->hist[k], sizeof C->hist[0]);
+					C->hist_n[k - 1] = C->hist_n[k];
 				}
-				nh--;
+				C->nh--;
 			}
-			memcpy(hist[nh], lin, sizeof lin);
-			hist_n[nh] = n;
-			nh++;
+			memcpy(C->hist[C->nh], C->lin, sizeof C->lin);
+			C->hist_n[C->nh] = C->n;
+			C->nh++;
 		}
 	}
-	hb = nh;
-	n = pos = 0;
+	C->hb = C->nh;
+	C->n = C->pos = 0;
 	if (!vacia)
 		ordenes_ejecuta(b);
 	indicador();
@@ -226,9 +250,9 @@ static void intro(void)
 
 static void completa(void)
 {
-	if (pos != n)
+	if (C->pos != C->n)
 		return;
-	char b[MAXL * 4 + 1];
+	char b[CONSOLA_MAXL * 4 + 1];
 	a_utf8(b, sizeof b);
 	for (char *p = b; *p; p++)
 		if (*p == ' ')
@@ -240,12 +264,12 @@ static void completa(void)
 			inserta((u8)*p);
 		inserta(' ');
 	} else if (k > 1) {
-		serie_texto("\n");
+		con_texto("\n");
 		ordenes_completa(b, 0);	/* las escribe */
-		serie_texto("\n");
+		con_texto("\n");
 		reescribe();
 	} else
-		serie_letra('\a');
+		con_letra('\a');
 }
 
 static void ansi_final(u8 c)
@@ -253,82 +277,99 @@ static void ansi_final(u8 c)
 	switch (c) {
 	case 'A': historial(1); break;
 	case 'B': historial(0); break;
-	case 'C': if (pos < n) { pos++; serie_texto("\x1b[C"); } break;
-	case 'D': if (pos > 0) { pos--; serie_texto("\x1b[D"); } break;
-	case 'H': atras(pos); pos = 0; break;
-	case 'F': escribe_desde(pos); pos = n; break;
+	case 'C': if (C->pos < C->n) { C->pos++; con_texto("\x1b[C"); } break;
+	case 'D': if (C->pos > 0) { C->pos--; con_texto("\x1b[D"); } break;
+	case 'H': atras(C->pos); C->pos = 0; break;
+	case 'F': escribe_desde(C->pos); C->pos = C->n; break;
 	case '~':
-		if (ansi_num == 1 || ansi_num == 7) { atras(pos); pos = 0; }
-		else if (ansi_num == 4 || ansi_num == 8) { escribe_desde(pos); pos = n; }
-		else if (ansi_num == 3) suprime();
+		if (C->ansi_num == 1 || C->ansi_num == 7) { atras(C->pos); C->pos = 0; }
+		else if (C->ansi_num == 4 || C->ansi_num == 8) { escribe_desde(C->pos); C->pos = C->n; }
+		else if (C->ansi_num == 3) suprime();
 		break;
 	default: break;
 	}
 }
 
-void consola_octeto(int b)
+static void octeto(int b);
+
+/* un octeto llegado a la consola k (de la serie o de la red) */
+void consola_octeto(Consola *k, int b)
 {
-	consola_ultima_tecla = segundos_encendido();
-	if (ansi == 1) {
-		ansi = 0;
-		if (b == '[') { ansi = 2; ansi_num = 0; }
-		else if (b == 'O') ss3 = 1;
+	Consola *antes = con_actual;
+	con_actual = k;
+	k->ultima = segundos_encendido();
+	if (k == &con_serie)
+		consola_ultima_tecla = k->ultima;
+	octeto(b);
+	con_actual = antes;
+}
+
+static void octeto(int b)
+{
+	if (C->ansi == 1) {
+		C->ansi = 0;
+		if (b == '[') { C->ansi = 2; C->ansi_num = 0; }
+		else if (b == 'O') C->ss3 = 1;
 		return;
 	}
-	if (ss3) {		/* ESC O x: las flechas en modo «aplicación» */
-		ss3 = 0;
-		ansi_num = 0;
+	if (C->ss3) {		/* ESC O x: las flechas en modo «aplicación» */
+		C->ss3 = 0;
+		C->ansi_num = 0;
 		ansi_final((u8)b);
 		return;
 	}
-	if (ansi == 2) {
+	if (C->ansi == 2) {
 		if (b >= '0' && b <= '9') {
-			ansi_num = ansi_num * 10 + (b - '0');
-			if (ansi_num > 999) ansi_num = 999;
+			C->ansi_num = C->ansi_num * 10 + (b - '0');
+			if (C->ansi_num > 999) C->ansi_num = 999;
 			return;
 		}
 		if (b == ';')
 			return;
-		ansi = 0;
+		C->ansi = 0;
 		ansi_final((u8)b);
 		return;
 	}
-	if (faltan) {
+	if (C->faltan) {
 		if ((b & 0xC0) == 0x80) {
-			cp = (cp << 6) | (b & 63);
-			if (--faltan == 0) {
+			C->cp = (C->cp << 6) | (b & 63);
+			if (--C->faltan == 0) {
 				/* sin formas largas ni suplentes ni de más */
-				if (cp >= minimo && !(cp >= 0xD800 && cp <= 0xDFFF) && cp <= 0x10FFFF)
-					inserta(cp);
+				if (C->cp >= C->minimo && !(C->cp >= 0xD800 && C->cp <= 0xDFFF) && C->cp <= 0x10FFFF)
+					inserta(C->cp);
 			}
 			return;
 		}
-		faltan = 0;	/* mal formada: se olvida, y se mira este octeto */
+		C->faltan = 0;	/* mal formada: se olvida, y se mira este octeto */
 	}
-	int cr = tras_cr;
-	tras_cr = 0;
+	int cr = C->tras_cr;
+	C->tras_cr = 0;
 	if (b >= 0xC2 && b <= 0xF4) {
-		faltan = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : 1;
-		cp = (u32)b & (b >= 0xF0 ? 7 : b >= 0xE0 ? 15 : 31);
-		minimo = faltan == 1 ? 0x80 : faltan == 2 ? 0x800 : 0x10000;
+		C->faltan = b >= 0xF0 ? 3 : b >= 0xE0 ? 2 : 1;
+		C->cp = (u32)b & (b >= 0xF0 ? 7 : b >= 0xE0 ? 15 : 31);
+		C->minimo = C->faltan == 1 ? 0x80 : C->faltan == 2 ? 0x800 : 0x10000;
 		return;
 	}
 	switch (b) {
-	case 0x1B: ansi = 1; break;
-	case '\r': tras_cr = 1; intro(); break;
+	case 0x1B: C->ansi = 1; break;
+	case '\r': C->tras_cr = 1; intro(); break;
 	case '\n': if (!cr) intro(); break;
 	case 0x7F: case 0x08: borra_atras(); break;
-	case 0x01: atras(pos); pos = 0; break;			/* Ctrl+A */
-	case 0x05: escribe_desde(pos); pos = n; break;		/* Ctrl+E */
-	case 0x15: atras(pos); serie_texto("\x1b[K"); n = pos = 0; break;  /* Ctrl+U */
+	case 0x01: atras(C->pos); C->pos = 0; break;			/* Ctrl+A */
+	case 0x05: escribe_desde(C->pos); C->pos = C->n; break;		/* Ctrl+E */
+	case 0x15: atras(C->pos); con_texto("\x1b[K"); C->n = C->pos = 0; break;  /* Ctrl+U */
+	case 0x04:						/* Ctrl+D */
+		if (C->n == 0 && C->ctrl_d)
+			C->ctrl_d();
+		break;
 	case 0x03:						/* Ctrl+C */
-		serie_texto("^C\n");
-		n = pos = 0;
-		hb = nh;
+		con_texto("^C\n");
+		C->n = C->pos = 0;
+		C->hb = C->nh;
 		indicador();
 		break;
 	case 0x0C:						/* Ctrl+L */
-		serie_texto("\x1b[2J\x1b[H");
+		con_texto("\x1b[2J\x1b[H");
 		reescribe();
 		break;
 	case '\t': completa(); break;
@@ -341,20 +382,36 @@ void consola_octeto(int b)
 
 int consola_ociosa(u64 segundos)
 {
-	return n == 0 && segundos_encendido() >= consola_ultima_tecla + segundos;
+	return con_serie.n == 0 && segundos_encendido() >= consola_ultima_tecla + segundos;
+}
+
+/* un aviso en la consola k sin romper la línea que se está escribiendo */
+void consola_aviso_en(Consola *k, const char *s)
+{
+	Consola *antes = con_actual;
+	con_actual = k;
+	con_texto("\r\x1b[K");
+	con_texto(s);
+	con_texto("\n");
+	reescribe();
+	con_actual = antes;
 }
 
 void consola_aviso(const char *s)
 {
-	serie_texto("\r\x1b[K");
-	serie_texto(s);
-	serie_texto("\n");
-	reescribe();
+	consola_aviso_en(&con_serie, s);
 }
 
-void consola_inicia(void)
+/* empieza (o vuelve a empezar) la consola k, que escribe con sal() */
+void consola_inicia(Consola *k, void (*sal)(char c))
 {
-	n = pos = nh = hb = 0;
-	consola_ultima_tecla = segundos_encendido();
+	Consola *antes = con_actual;
+	memset(k, 0, sizeof *k);
+	k->sal = sal;
+	k->ultima = segundos_encendido();
+	if (k == &con_serie)
+		consola_ultima_tecla = k->ultima;
+	con_actual = k;
 	indicador();
+	con_actual = antes;
 }

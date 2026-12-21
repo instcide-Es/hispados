@@ -1,4 +1,4 @@
-# Makefile de Hispa-ARM (etapas 0 y 1): hace kernel8.img y la imagen de micro-SD.
+# Makefile de Hispa-ARM (etapas 0, 1 y la red): hace kernel8.img y la imagen de micro-SD.
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 #
 #   make                  kernel8.img (con el compilador cruzado aarch64)
@@ -20,8 +20,9 @@ CFLAGS  := -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-tree-loop-distribu
 	   -fno-stack-protector -fno-pic -fno-common -mgeneral-regs-only -mstrict-align \
 	   -mcpu=cortex-a53 -std=gnu11 -ffile-prefix-map=$(CURDIR)=hispa-arm
 ASFLAGS := -mcpu=cortex-a53
-FUENTES := arranque.S principal.c placa.c serie.c buzon.c pantalla.c terminal.c consola.c ordenes.c tiempo.c excepcion.c cadena.c
-DEPS    := hispa.h letra.h
+FUENTES := arranque.S principal.c placa.c serie.c buzon.c pantalla.c terminal.c consola.c ordenes.c tiempo.c excepcion.c cadena.c \
+	   cmdline.c dwc2.c usb.c lan9514.c cdcecm.c teclado.c red.c redpura.c dhcp.c tcp.c remoto.c
+DEPS    := hispa.h letra.h usb.h red.h
 
 all: $(OUT)/kernel8.img
 
@@ -47,10 +48,15 @@ prueba-excepcion:
 imagen: $(OUT)/kernel8.img
 	./haz_imagen.sh $(OUT)
 
-pruebas: $(OUT)/kernel8.img prueba-excepcion
+pruebas: $(OUT)/kernel8.img prueba-excepcion pruebas-anfitrion
 	python3 -I pruebas_qemu.py $(OUT)
+
+# lo de la red que no toca el hierro, compilado y probado en el PC
+pruebas-anfitrion: | $(OUT)
+	cc -O1 -Wall -Wextra -o $(OUT)/pruebas_anfitrion pruebas_anfitrion.c redpura.c
+	$(OUT)/pruebas_anfitrion
 
 clean:
 	rm -rf $(OUT)
 
-.PHONY: all imagen pruebas prueba-excepcion clean
+.PHONY: all imagen pruebas pruebas-anfitrion prueba-excepcion clean

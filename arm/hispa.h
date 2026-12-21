@@ -1,4 +1,4 @@
-/* hispa.h - lo común del núcleo de Hispa-ARM (etapas 0 y 1): direcciones de la
+/* hispa.h - lo común del núcleo de Hispa-ARM (etapas 0, 1 y la red): direcciones de la
  * Raspberry Pi 3 (BCM2837/BCM2837B0), los registros y las funciones de cada
  * parte.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
@@ -12,8 +12,8 @@ typedef unsigned long long u64;
 typedef long long          i64;
 typedef unsigned long      usize;
 
-#define HISPA_ARM_VERSION "0.0.2"
-#define HISPA_ARM_ETAPA   "etapa 1: la consola"
+#define HISPA_ARM_VERSION "0.0.3"
+#define HISPA_ARM_ETAPA   "la red (etapa 4 adelantada)"
 
 /* Lo que va a la placa: todo lo que depende de la Raspberry Pi 3 está aquí y
  * en serie.c/buzon.c/tiempo.c; el resto (pantalla, letra, formato) no sabe de
@@ -140,15 +140,38 @@ void terminal_letra(char c);
 void terminal_refresca(void);		/* lo pendiente (tras desplazar) */
 void terminal_limpia(void);
 
-/* consola.c: la línea con edición; ordenes.c: el intérprete */
+/* consola.c: la línea con edición (varias consolas: la de la serie y la
+ * remota, cada una con su línea, su historial y su salida); ordenes.c: el
+ * intérprete. Las órdenes escriben con con_letra/con_texto/con_dice, que
+ * van a la consola que las está ejecutando (con_actual). */
 #define CONSOLA_INDICADOR "Hispa-ARM> "
-void consola_inicia(void);
-void consola_octeto(int b);
-int  consola_ociosa(u64 segundos);	/* línea vacía y sin teclear hace rato */
-void consola_aviso(const char *s);	/* un aviso sin romper la línea */
+#define CONSOLA_MAXL  66	/* «Hispa-ARM> » (11) + 66 + cursor < 80 */
+#define CONSOLA_NHIST 16
+typedef struct Consola {
+	void (*sal)(char c);		/* por dónde sale lo escrito */
+	void (*ctrl_d)(void);		/* Ctrl+D con la línea vacía (o nada) */
+	int remota;			/* 1: la de la red (para «salir») */
+	u64 ultima;			/* segundo de la última tecla */
+	u32 lin[CONSOLA_MAXL], borrador[CONSOLA_MAXL];
+	int n, pos, nborrador;
+	u32 hist[CONSOLA_NHIST][CONSOLA_MAXL];
+	int hist_n[CONSOLA_NHIST], nh, hb;
+	int ansi, ansi_num, ss3;	/* las secuencias de escape a medias */
+	u32 cp, minimo;
+	int faltan, tras_cr;
+} Consola;
+extern Consola con_serie, *con_actual;
+void con_letra(char c);
+void con_texto(const char *s);			/* «\n» sale como «\r\n» */
+void con_dice(const char *f, ...);		/* formato + «\r\n» */
+void consola_inicia(Consola *k, void (*sal)(char c));
+void consola_octeto(Consola *k, int b);
+int  consola_ociosa(u64 segundos);	/* la de la serie: vacía y sin teclear hace rato */
+void consola_aviso(const char *s);	/* un aviso en la de la serie sin romper la línea */
+void consola_aviso_en(Consola *k, const char *s);
 void ordenes_ejecuta(char *linea);
 int  ordenes_completa(const char *prefijo, const char **unica);
-extern u64 consola_ultima_tecla;	/* segundo de la última tecla */
+extern u64 consola_ultima_tecla;	/* segundo de la última tecla (la serie) */
 void pinta_parado(void);		/* principal.c: el aviso de «apaga» */
 
 /* tiempo.c */
@@ -166,14 +189,16 @@ void reloj_para(void);                 /* sin interrupciones del temporizador */
 u64  segundos_encendido(void);
 void irq_atiende(void);
 void espera_us(u32 us);
+void reloj_eventos(void);              /* el flujo de eventos (despierta wfe ~1 ms) */
 
 /* excepcion.c */
-void excepcion(u64 tipo, u64 esr, u64 elr, u64 far, u64 spsr);
+void excepcion(u64 tipo, u64 esr, u64 elr, u64 far, u64 spsr, u64 lr, u64 sp);
 extern int pantalla_lista;
 
 static inline void irq_abre(void)   { __asm__ volatile("msr daifclr, #2" ::: "memory"); }
 static inline void irq_cierra(void) { __asm__ volatile("msr daifset, #2" ::: "memory"); }
 static inline void espera_interrupcion(void) { __asm__ volatile("dsb sy; wfi" ::: "memory"); }
+static inline void espera_evento(void) { __asm__ volatile("dsb sy; wfe" ::: "memory"); }
 
 /* los límites del núcleo (enlace.ld) */
 extern char _start[], __bss_inicio[], __bss_fin[], __pila_cima[];

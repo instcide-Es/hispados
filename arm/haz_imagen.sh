@@ -1,8 +1,9 @@
 #!/bin/sh
 # haz_imagen.sh - hace la imagen de micro-SD de Hispa-ARM para la Raspberry Pi
 # 3B/3B+ (y su zip y SHA256SUMS, para llevarla): 64 MiB, tabla MBR con una partición FAT32 (tipo 0x0C) desde 1 MiB,
-# con config.txt, kernel8.img, LEEME.TXT y el firmware de la GPU (bootcode.bin,
-# start.elf, fixup.dat y su LICENCE.broadcom), que se DESCARGA de
+# con config.txt, cmdline.txt (sin la clave), kernel8.img, LEEME.TXT y el
+# firmware de la GPU (bootcode.bin, start.elf, fixup.dat, su LICENCE.broadcom
+# y los árboles de dispositivos de la Pi 3B/3B+), que se DESCARGA de
 # github.com/raspberrypi/firmware en el commit fijado en firmware.lst y se
 # comprueba con sha256 (si una suma no cuadra, no hay imagen).
 #
@@ -47,8 +48,9 @@ PART="$OUT/particion.fat"
 rm -f "$PART" "$IMG"
 truncate -s 63M "$PART"
 mkfs.vfat -F 32 -s 1 -n HISPA-ARM -i 48495341 --invariant "$PART" >/dev/null
-for f in "$AQUI/config.txt" "$AQUI/LEEME.TXT" "$OUT/kernel8.img" \
-	 "$FW/bootcode.bin" "$FW/start.elf" "$FW/fixup.dat" "$FW/LICENCE.broadcom"; do
+for f in "$AQUI/config.txt" "$AQUI/cmdline.txt" "$AQUI/LEEME.TXT" "$OUT/kernel8.img" \
+	 "$FW/bootcode.bin" "$FW/start.elf" "$FW/fixup.dat" "$FW/LICENCE.broadcom" \
+	 "$FW/bcm2710-rpi-3-b.dtb" "$FW/bcm2710-rpi-3-b-plus.dtb"; do
 	case "$f" in
 	*.TXT) sed 's/$/\r/' "$f" > "$OUT/.copia" ;;	# los LEEME, con CRLF (Windows)
 	*) cp "$f" "$OUT/.copia" ;;

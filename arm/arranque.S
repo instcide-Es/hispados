@@ -10,6 +10,7 @@
 	.section ".text.arranque", "ax"
 	.globl _start
 _start:
+	mov	x20, x0			// el firmware deja aquí el árbol de dispositivos (DTB)
 	mrs	x1, mpidr_el1
 	and	x1, x1, #0xFF		// Aff0: el número de núcleo
 	cbz	x1, 2f
@@ -84,7 +85,8 @@ en_el1:
 	b.hs	4f
 	stp	xzr, xzr, [x0], #16
 	b	3b
-4:	mov	x0, x19				// principal(nivel_de_entrada)
+4:	mov	x0, x19				// principal(nivel_de_entrada, dtb)
+	mov	x1, x20
 	bl	principal
 5:	wfe
 	b	5b
@@ -146,6 +148,8 @@ vector_comun:
 	mrs	x2, elr_el1
 	mrs	x3, far_el1
 	mrs	x4, spsr_el1
+	ldr	x5, [sp, #16 * 10]	// x30: a dónde iba a volver
+	add	x6, sp, #(18 * 16)	// la pila de antes
 	bl	excepcion		// no vuelve
 6:	wfe
 	b	6b

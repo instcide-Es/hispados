@@ -61,6 +61,20 @@ void reloj_interrupciones(int por_segundo)
 	irq_abre();
 }
 
+/* el «flujo de eventos» del temporizador genérico (CNTKCTL_EL1: EVNTEN,
+ * bit 2; EVNTI, bits 7:4, el bit del contador que lo dispara): con el bit
+ * 13 (cada 16384 cuentas, ~0,85 ms a 19,2 MHz) un wfe despierta solo, y el
+ * bucle sondea el USB sin dar vueltas a lo loco (manual de arquitectura
+ * ARMv8-A de Arm, «Event streams») */
+void reloj_eventos(void)
+{
+	u64 k;
+	__asm__ volatile("mrs %0, cntkctl_el1" : "=r"(k));
+	k &= ~(u64)0xFC;
+	k |= (1u << 2) | (13u << 4);
+	__asm__ volatile("msr cntkctl_el1, %0; isb" :: "r"(k));
+}
+
 void led_inicia(int directo)
 {
 	led_directo = directo;

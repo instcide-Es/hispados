@@ -1,6 +1,6 @@
 # Hispa-ARM — la gama ARM de la familia Hispa-DOS
 
-*17/12/2026; etapa 1, 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
+*17/12/2026; etapa 1 y la red (0.0.3), 21/12/2026. Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.*
 
 Hispa-ARM es el miembro ARM de 64 bits (aarch64) de la familia Hispa-DOS:
 8086 → 386 → 486 → Pentium → Hispa-64 → **Hispa-ARM**. La placa del taller es
@@ -97,7 +97,8 @@ Lo que hace, en la Raspberry Pi 3B/3B+ de verdad y en QEMU `-M raspi3b`:
    excepción, el tipo, la clase 0x25 «aborto de datos (mismo nivel)», FAR y
    ELR. **18 bien, 0 mal** (ThinkPad E14, QEMU 8.2.2, gcc 13.3).
 
-Lo que la etapa 0 NO hace: teclado, disco, red, MMU, los otros tres núcleos.
+Lo que la etapa 0 NO hace: teclado, disco, red, MMU, los otros tres núcleos
+(la red y el teclado USB llegan en la 0.0.3: sección 1.2).
 
 ### Cómo se construye y se prueba
 
@@ -128,6 +129,13 @@ bcm2835-fb.yres=1080` para ver la pantalla grande).
 | `pantalla.c` | framebuffer, rectángulos y texto UTF-8 |
 | `tiempo.c` | temporizador genérico, su interrupción y el LED |
 | `excepcion.c` | lo que se dice cuando hay una excepción |
+| `dwc2.c`, `usb.c`, `usb.h` | el USB: el controlador DWC2, la enumeración y los concentradores (0.0.3) |
+| `lan9514.c`, `cdcecm.c` | la red por USB: el LAN9514 de la placa y CDC-ECM (QEMU) (0.0.3) |
+| `teclado.c` | el teclado USB con la distribución española (0.0.3) |
+| `red.c`, `dhcp.c`, `tcp.c`, `redpura.c`, `red.h` | la pila IPv4 mínima (0.0.3) |
+| `remoto.c`, `cmdline.c` | la consola remota (puerto 2323) y lo de `cmdline.txt` (0.0.3) |
+| `cmdline.txt` | la dirección fija; la clave la pone Carlos (0.0.3) |
+| `pruebas_anfitrion.c`, `herramientas/hispa_remoto.py` | las pruebas en el PC y el cliente de la consola remota (0.0.3) |
 | `cadena.c` | memset, memcpy y `formato()` (un printf pequeño) |
 | `letra.h`, `haz_letra.py` | la letra de la familia y su tabla Unicode |
 | `enlace.ld` | el mapa (0x80000) |
@@ -232,6 +240,109 @@ salvo los nombres de los registros) no sabe de qué placa es.
 
 ---
 
+## 1.2. La red (versión 0.0.3 «de pruebas»): la etapa 4, adelantada
+
+Lo pidió Carlos el 21/12: «añade compatibilidad de red y te conectas a ella».
+Se adelanta la **etapa 4** (USB + red) a la 2 y la 3, como **capa de la
+placa** en C y ensamblador aarch64, pensada para que la llame el núcleo de
+la etapa 3 (todo por sondeo, sin hilos ni memoria dinámica).
+
+1. **El USB** (`dwc2.c`, `usb.c`, `usb.h`). El DWC2 (0x3F980000) se enciende
+   por el buzón (SET_POWER_STATE, aparato 3), se reinicia, se fuerza a
+   **modo anfitrión**, se reparten sus colas y se usa con **DMA de búfer**
+   (direcciones de bus `| 0xC0000000`; sin caché de datos no hay que
+   limpiar nada) y **por sondeo**: el canal 0 hace lo que espera (control y
+   granel de salida) y otros se dejan armados (canal 1: recibir de la red;
+   canal 2: el teclado). Transferencias de control, granel e interrupción;
+   **divididas** (SSPLIT/CSPLIT, repitiendo con NYET) para lo de velocidad
+   completa o baja detrás de un concentrador de alta (el teclado en los USB
+   de la Pi). La enumeración es genérica (descriptores, SET_ADDRESS, elegir
+   la configuración que se sepa atender, SET_CONFIGURATION) y los
+   **concentradores** se atienden (encender y reiniciar puertos,
+   GET_PORT_STATUS, y cada 2 s lo que se enchufa o se quita). La orden `usb`
+   lo lista. El bucle duerme con `wfe` y el **flujo de eventos** del
+   temporizador (CNTKCTL_EL1, ~0,85 ms): sondea unas mil veces por segundo
+   sin dar vueltas a lo loco.
+2. **La red del LAN9514** (`lan9514.c`, 0424:EC00): registros por las
+   peticiones del fabricante (0xA0/0xA1), reinicio, la **MAC del firmware**
+   (GET_BOARD_MAC_ADDRESS) puesta en ADDRL/ADDRH, el PHY por MII (reinicio,
+   anunciar 10/100, negociar; cada segundo el enlace y el dúplex en
+   MAC_CR), y las tramas con sus cabeceras: «TX Command A/B» delante al
+   mandar; al recibir, un pedido de 16 KiB con varias tramas, cada una con
+   su palabra de estado y alineadas a 4 (`redpura.c`). Para QEMU (que **no
+   emula el LAN9514**) y los adaptadores ECM: `cdcecm.c` (CDC-ECM: la MAC del
+   texto iMACAddress, SET_INTERFACE a la variante 1, el filtro de paquetes).
+3. **La pila IPv4** (`red.c`, `dhcp.c`, `tcp.c`, `redpura.c`): Ethernet, ARP
+   (caché de 8 y un paquete esperando respuesta; ARP «gratuito» al poner la
+   dirección), IP (sin trozos), ICMP (contesta al ping; orden `ping`), UDP,
+   **DHCP** (DISCOVER/OFFER/REQUEST/ACK, renovar a la mitad) y **dirección
+   fija** con `hispa.ip=192.168.1.30/24 hispa.puerta=192.168.1.1` en
+   `cmdline.txt` (si está, no se hace DHCP: es lo que lleva la imagen, la
+   red de Carlos), y **TCP de servidor** (3 conexiones; SYN+ACK con la MSS,
+   en orden o se tira, anillo de 16 KiB para mandar, repetición de 1 s
+   doblándose hasta 8 veces, la ventana a cero, el cierre completo con
+   TIME_WAIT de 2 s, RST a lo demás). **No hay una pila de red en C que
+   reutilizar** en el repositorio: la de Hispa-64 (`ip64.cas`, `tcp64.cas`,
+   `usbred64.cas`) y la de Hispa-Pentium están en Castel x86; se ha cogido
+   **solo su diseño**. Nada de lwIP ni de Linux/BSD.
+4. **La consola remota** (`remoto.c`), puerto **2323**: el mismo intérprete
+   (`consola.c` tiene ahora varias consolas, cada una con su línea, su
+   historial y su salida), líneas UTF-8, y las negociaciones de telnet
+   rechazadas (WONT/DONT). **No es SSH** (etapa 5): va sin cifrar y por eso
+   solo se abre con `hispa.clave=` (8 a 64 letras) en `cmdline.txt` —sin
+   clave, ni contesta—, solo acepta la misma subred y las privadas de RFC
+   1918, compara la clave en tiempo constante, **frena** tras 3 fallos (5 s,
+   10, 20… hasta 5 min), una sola sesión, se corta tras 10 min sin teclear,
+   y lo que se ejecuta desde la red se apunta en la serie y la pantalla.
+   `cmdline.txt` se lee por el buzón (GET_COMMAND_LINE) o, si no, del árbol
+   de dispositivos (`/chosen/bootargs`): por eso la imagen lleva ya los
+   `bcm2710-rpi-3-b*.dtb` (descargados con su suma, como el firmware). La
+   línea entera nunca se escribe (lleva la clave y la MAC). El cliente para
+   conectarse: `arm/herramientas/hispa_remoto.py` (Python estándar; la clave
+   de `HISPA_CLAVE` o de un fichero, nunca en la línea de órdenes).
+5. **La pantalla**: líneas «Red» (IP, de dónde sale, velocidad, la MAC con
+   solo los 2 últimos octetos; «SIN CABLE» en rojo) y «Consola remota»
+   (abierta, cerrada y por qué, quién está). La MAC entera solo con
+   `red completa`.
+6. **Un teclado USB** (`teclado.c`, HID en modo de arranque) escribe en la
+   consola de la pantalla con la **distribución española** (teclas muertas
+   para las tildes, AltGr, Bloq Mayús, repetición): consola sin cable serie.
+7. **Pruebas**: `pruebas_anfitrion.c` (48: la suma de IP, la red local, la
+   clave, cmdline.txt, el DTB, la cabecera del LAN9514, telnet) y
+   `pruebas_qemu.py` con cuatro arranques más: (5) `-device usb-net` y
+   `usb-kbd` detrás del concentrador de QEMU, DHCP contra la red de
+   usuario, ping a la puerta, el teclado español por `sendkey`, la consola
+   remota por `hostfwd` (clave buena, malas, el freno que crece, una sola
+   sesión, telnet, UTF-8, inactividad) y `hispa_remoto.py`; (6) sin clave
+   (no abre) y con dirección fija; (7) una clave corta, con `-dtb`; (8) una
+   red local «de pega» por `-netdev dgram` con tramas crudas: ARP, el ping
+   que llega y SYN desde la red local (SYN+ACK) y desde fuera (RST).
+   Las 77 de la etapa 1 siguen bien.
+8. **Un fallo de antes, arreglado**: `formato()` (cadena.c) no evaluaba el
+   argumento de `PON` al recortar un texto que no cabía, y el bucle no
+   acababa (salía al escribir la MAC tapada en 24 octetos). Y las
+   excepciones dicen ahora también LR y SP.
+
+**De dónde sale cada cosa** (sala limpia): el DWC2, de los registros que
+publican Intel (Cyclone V HPS TRM, «USB 2.0 OTG Controller») y Rockchip
+(RK3288 TRM): el manual de Synopsys no es público, y lo que no viene ahí
+(que el DMA de búfer repite solo los NAK de granel; el tamaño de las colas)
+es conocimiento general, sin mirar Linux, USPi ni Circle; el LAN9514, de las
+hojas de datos públicas de Microchip (LAN9514 y LAN9500/LAN9500A); USB 2.0
+(capítulos 9 y 11), HID 1.11 y sus tablas de usos, CDC 1.2/ECM; las RFC (826,
+791, 792, 768, 793, 1122, 6298, 2131, 2132, 1918, 1071, 854/855, 5227, 6528);
+el buzón, la documentación pública de Raspberry Pi; el DTB, la
+especificación Devicetree v0.4; el flujo de eventos, el manual de
+arquitectura ARMv8-A.
+
+**Lo que no se ha probado en la placa** (QEMU no lo emula): el LAN9514
+entero (su reinicio, el PHY, las cabeceras de verdad, el enlace), las
+divididas (el teclado detrás del concentrador de alta), el DWC2 de verdad
+(el PHY se deja como lo deja el firmware) y que el firmware pase
+`cmdline.txt` por el buzón con los `.dtb` en la tarjeta.
+
+---
+
 ## 2. Una nota importante: el núcleo de Hispa-64 está en Castel
 
 El núcleo de Hispa-64 (`castel/nucleo64/`, unas 94 piezas y 75.000 líneas) está
@@ -273,7 +384,7 @@ serie primero y por SSH después**. Por eso **la red va antes que el teclado**.
 | **1** | **Consola por la serie** con el intérprete de órdenes (hecho, 0.0.2; sección 1.1): leer de la UART con su interrupción (la mini-UART en la Pi 3B, por el controlador de la GPU, 0x3F00B200), una línea con edición, órdenes (`ayuda`, `placa`, `memoria`, `hora`, `reinicia` por el vigilante PM_RSTC…); y el ARM a 1200 MHz y la pantalla a la resolución del monitor | se escribe por el cable USB-serie de 3,3 V y contesta; la pantalla lo repite |
 | **2** | **La tarjeta SD** (SDHOST, el lector que usa el firmware, y EMMC/SDHCI, el de SDIO del Wi-Fi) y **FAT** (y ext después); leer `config.txt` y los archivos de la propia tarjeta | lista los archivos de la tarjeta |
 | **3** | **El núcleo de Hispa-64 en aarch64** (camino A de la sección 2): MMU con tablas de 4 KiB y el núcleo en la mitad alta, cachés, excepciones de EL0, `svc` con las llamadas de Linux para aarch64 (las de asm-generic: otros números que x86-64), planificador, **los 4 núcleos** (despertarlos por las «spin tables» 0xD8/0xE0/0xE8/0xF0 que deja el armstub), musl y los programas de Hispa-64 compilados para aarch64 | ORDENES de Hispa-64 por la serie, programas en EL0 |
-| **4** | **USB (DWC2) y la red por el LAN9514** (el Ethernet de la 3B va por USB): el controlador DWC2 del BCM2837 (el difícil: sin xHCI, transferencias divididas para el concentrador), el concentrador del LAN9514 y su parte de red (USB 2.0, 100 Mbit/s; el LAN7515 de la 3B+, Gigabit limitado a ~300 Mbit/s, después), con la **pila de red de Hispa-64** (IP, TCP, DHCP, DNS, IPv6) | ping, DHCP, `curl https://hispados.es/` |
+| **4** | **USB (DWC2) y la red por el LAN9514** (el Ethernet de la 3B va por USB). **Adelantada en la 0.0.3** (sección 1.2) como capa de la placa: el DWC2 con divididas, los concentradores, el LAN9514, CDC-ECM, un teclado USB español, IPv4 mínima (ARP, ICMP, UDP, DHCP o fija, TCP de servidor) y la **consola remota** (puerto 2323, con clave). Falta: el LAN7515 de la 3B+, y con el núcleo de la etapa 3, la **pila de red de Hispa-64** (TCP completo, DNS, IPv6) | ping, DHCP, la consola remota; luego `curl https://hispados.es/` |
 | **5** | **SSHD, HTTPS y el Panel** de Hispa-Servidor: Hispa-Server-ARM | entrar por SSH; el Panel en https://…:8443 |
 | después | **El escritorio** (sección 4) y **el Wi-Fi** (brcmfmac por SDIO, con su firmware de Cypress/Infineon descargado al construir, como el de la GPU: no entra en el repositorio) | |
 

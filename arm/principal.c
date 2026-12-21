@@ -1,10 +1,15 @@
-/* principal.c - Hispa-ARM 0.0.2 (etapa 1: la consola) en la Raspberry Pi 3B
- * y 3B+ y en QEMU -M raspi3b: saluda por la serie, sube el ARM a su
- * frecuencia máxima, pone la pantalla a la resolución del monitor con los
- * datos de la placa y una zona que repite la consola serie, y atiende las
- * órdenes que llegan por la serie (consola.c, ordenes.c). El LED parpadea.
+/* principal.c - Hispa-ARM 0.0.3 (la red, adelantando la etapa 4) en la
+ * Raspberry Pi 3B y 3B+ y en QEMU -M raspi3b: saluda por la serie, sube el
+ * ARM a su frecuencia máxima, pone la pantalla a la resolución del monitor
+ * con los datos de la placa y una zona que repite la consola serie, pone en
+ * marcha el USB (DWC2) con lo que cuelgue (la red del LAN9514, un teclado),
+ * la red (DHCP o dirección fija) y la consola remota (puerto 2323), y
+ * atiende las órdenes que llegan por la serie, el teclado o la red
+ * (consola.c, ordenes.c, remoto.c). El LED parpadea.
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "hispa.h"
+#include "red.h"
+#include "usb.h"
 
 /* ---- La pantalla ---- */
 static int E;			/* escala de la letra de cuerpo */
@@ -92,7 +97,7 @@ static void pinta_fijo(void)
 		texto(xt, yt + 50 * E + 18 * E, "Familia Hispa-DOS · la gama ARM (64 bits, aarch64)",
 		      E, c_suave, c_banda);
 	Y_DATOS = banda + 3 * E + (pequena ? 4 : 10 * E);
-	Y_RELOJ = Y_DATOS + 14 * LINEA + (pequena ? 2 : 6 * E);
+	Y_RELOJ = Y_DATOS + 16 * LINEA + (pequena ? 2 : 6 * E);
 
 	char b[128];
 	linea(0, "Placa:", placa.nombre, c_tinta);
@@ -129,7 +134,7 @@ static void pinta_fijo(void)
 	      E, c_suave, c_fondo);
 	int ycon = Y_RELOJ + 32 * E + (pequena ? 4 : 6 * E);
 	if (!pequena) {
-		texto(X0, ycon, "Consola (lo mismo que por la serie; escriba «ayuda» por el cable):",
+		texto(X0, ycon, "Consola (la del cable serie, el teclado USB y lo que llega por la red):",
 		      E, c_suave, c_fondo);
 		ycon += 16 * E + 4 * E;
 	}
@@ -142,6 +147,35 @@ static void pinta_fijo(void)
 	terminal_inicia(X0, ycon, ancho, alto, ec, color(200, 215, 235), c_consola, c_bien);
 	serie_conecta_eco(terminal_letra);
 	terminal_refresca();
+}
+
+static void pinta_red(void)
+{
+	char b[160], ip[20], m[32], r[96];
+	u32 tinta = c_tinta;
+	if (!red_lista()) {
+		formato(b, sizeof b, "sin tarjeta de red (USB: %s; %d aparatos)", dwc2_estado(), usb_cuantos());
+		tinta = c_suave;
+	} else {
+		mac_texto(m, sizeof m, red.nic->mac, 0);
+		if (red.ip)
+			ip_texto(ip, sizeof ip, red.ip);
+		else
+			formato(ip, sizeof ip, "%s", "sin IP");
+		if (red.nic->enlace)
+			formato(b, sizeof b, "%s (%s), %d Mbit/s; MAC %s", ip,
+				red.ip ? red.origen : dhcp_estado(), red.nic->mbps, m);
+		else {
+			formato(b, sizeof b, "SIN CABLE; MAC %s", m);
+			tinta = c_mal;
+		}
+		if (red.nic->enlace && red.ip)
+			tinta = c_bien;
+	}
+	linea(14, "Red:", b, tinta);
+	remoto_estado(r, sizeof r);
+	tinta = !remoto_abierta() ? c_mal : remoto_conectado() ? c_bien : c_tinta;
+	linea(15, "Consola remota:", r, tinta);
 }
 
 static void pinta_vivo(u64 segundos)
@@ -175,6 +209,7 @@ static void pinta_vivo(u64 segundos)
 	formato(b, 128, "%u,%u MHz; %lu interrupciones (8/s)",
 		(u32)(reloj_frecuencia() / 1000000), (u32)(reloj_frecuencia() % 1000000) / 100000, tics);
 	linea(13, "Temporizador de ARM:", b, c_tinta);
+	pinta_red();
 
 	u64 h = segundos / 3600, mi = (segundos / 60) % 60, s = segundos % 60;
 	formato(b, 128, "Encendido hace %02lu:%02lu:%02lu  (%lu s)", h, mi, s, segundos);
@@ -193,9 +228,10 @@ void pinta_parado(void)
 	texto(X0, Y_RELOJ, m, 2 * E, color(255, 255, 255), rojo);
 }
 
-void principal(u64 nivel)
+void principal(u64 nivel, u64 dtb)
 {
 	placa_lee((int)nivel);
+	arranque_lee(dtb);
 	serie_inicia(placa.reloj_core, placa.reloj_uart);
 	serie_dice("");
 	serie_dice("Hispa-ARM %s «de pruebas» (%s)", HISPA_ARM_VERSION, HISPA_ARM_ETAPA);
@@ -245,9 +281,20 @@ void principal(u64 nivel)
 	if (pantalla_lista)
 		pinta_fijo();
 
+	/* el USB (DWC2 y el LAN9514), la red y la consola remota */
+	serie_dice("cmdline.txt: %s.", arranque_origen());
+	usb_inicia();
+	red_inicia();
+	if (!red_lista())
+		serie_dice("Red: no hay tarjeta de red.");
+	if (teclado_hay() || red_lista())
+		reloj_eventos();	/* despertar ~1000 veces por segundo para sondear */
+	if (pantalla_lista)
+		pinta_red();
+
 	serie_dice("");
 	serie_dice("Escriba «ayuda» para ver las órdenes.");
-	consola_inicia();
+	consola_inicia(&con_serie, serie_letra);
 
 	u64 f = reloj_frecuencia();
 	u64 ultimo = (u64)-1, ultimo_vive = 0;
@@ -255,7 +302,9 @@ void principal(u64 nivel)
 		int c;
 		serie_sondea();
 		while ((c = serie_lee()) >= 0)
-			consola_octeto(c);
+			consola_octeto(&con_serie, c);
+		red_sondea();
+		teclado_sondea();
 		terminal_refresca();
 
 		u64 cuenta = reloj_cuenta();
@@ -265,6 +314,9 @@ void principal(u64 nivel)
 			ultimo = seg;
 			placa_vivo();
 			frecuencia_vigila();
+			red_segundo();
+			if ((seg & 1) == 0)
+				usb_vigila();
 			if (pantalla_lista)
 				pinta_vivo(seg);
 			/* cada minuto sin teclear, que se vea por el cable que vive */
@@ -287,8 +339,12 @@ void principal(u64 nivel)
 		/* a dormir hasta la siguiente interrupción (8 por segundo, o la
 		 * de la serie al llegar una tecla) */
 		irq_cierra();
-		if (!serie_hay())
-			espera_interrupcion();
+		if (!serie_hay()) {
+			if (red_lista() || teclado_hay())
+				espera_evento();	/* el flujo de eventos del reloj: ~1 ms */
+			else
+				espera_interrupcion();
+		}
 		irq_abre();
 	}
 }

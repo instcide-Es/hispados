@@ -3,9 +3,16 @@
 # su licencia propia de redistribución, que va dentro de la imagen como
 # LICENCE.broadcom). Rama «stable» de github.com/raspberrypi/firmware, fijada
 # en este commit (01/06/2026); si se cambia, se cambian también las sumas.
+# Desde la 0.0.3 van también los árboles de dispositivos de la Pi 3B y la 3B+
+# (bcm2710-rpi-3-b*.dtb): con ellos el firmware pasa cmdline.txt también en
+# /chosen/bootargs (Hispa-ARM lo lee primero por el buzón). Son de Linux de
+# Raspberry Pi (GPL-2.0; las fuentes, en github.com/raspberrypi/linux,
+# arch/arm/boot/dts/broadcom/), compilados por Raspberry Pi.
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 commit 12eeaa12865869b07db760f4bbb7507ec6f1976c
 e8b59fe10a4daa3cd2b127479f40b9856cfe3677154e8f24ae2aa70e3bb7c8eb  bootcode.bin
 55049e2e35d6ddff3e5b93d6cface5cdc6df4e7ab1474af78d1af6ce8db4c9df  start.elf
 b2d19b8c300b5a4ddbd0fcff3a0f7de61a171046269d8724e74f616058417d4b  fixup.dat
 c7283ff51f863d93a275c66e3b4cb08021a5dd4d8c1e7acc47d872fbe52d3d6b  LICENCE.broadcom
+cd922193672e391b6194d6d94e34ffab6fc154205375fcfb362cad191f7f8aae  bcm2710-rpi-3-b.dtb
+d41256bdc25b09dbba0bcdb27592560561d39752ebb09c64e82a449e3271807d  bcm2710-rpi-3-b-plus.dtb

@@ -35,7 +35,10 @@ usize largo(const char *s)
 int formato_v(char *b, int n, const char *f, va_list a)
 {
 	int i = 0;
-#define PON(ch) do { if (i < n - 1) b[i] = (ch); i++; } while (0)
+	/* el argumento se evalúa SIEMPRE (lleva --k o *s++): si no, al
+	 * recortar un texto que no cabe el bucle no acababa (fallo de la
+	 * 0.0.1/0.0.2, visto en la 0.0.3) */
+#define PON(ch) do { char c_ = (char)(ch); if (i < n - 1) b[i] = c_; i++; } while (0)
 	for (; *f; f++) {
 		if (*f != '%') { PON(*f); continue; }
 		f++;

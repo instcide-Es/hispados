@@ -1,149 +1,148 @@
-HISPA-ARM 0.0.2 «DE PRUEBAS»: LA CONSOLA (RASPBERRY PI 3 MODEL B)
+HISPA-ARM 0.0.3 «DE PRUEBAS»: LA RED (RASPBERRY PI 3 MODEL B)
 Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 
-Para qué: la etapa 1 de Hispa-ARM (la gama ARM de la familia Hispa-DOS).
-Sobre lo de la 0.0.1, que ya salió bien en su Pi 3 Model B:
-  - El ARM va a su velocidad de verdad: 1200 MHz (la 0.0.1 se quedaba en 600).
-  - La pantalla sale a la resolución del monitor (la 0.0.1 salió a 640 x 480)
-    y dice qué monitor es.
-  - Hay un INTÉRPRETE DE ÓRDENES por la serie (con un cable USB-serie): se
-    escriben órdenes en español y contesta. Lo que pasa por la serie se ve
-    TAMBIÉN en la pantalla, abajo, en la zona «Consola».
-Sigue sin teclado USB, sin disco y sin red: eso viene en las etapas siguientes.
+Para qué: que la Raspberry tenga RED POR CABLE y una CONSOLA REMOTA, para
+que Claude pueda conectarse a ella desde la Pi 5 de casa y probar cosas sin
+que usted tenga que estar delante. Sobre lo de la 0.0.2:
+  - El USB de la Pi en marcha y, por él, la red de cable de la placa (el
+    chip LAN9514): dirección IP, responde al «ping» y tiene una consola
+    remota (las mismas órdenes que por el cable serie) en el puerto 2323,
+    con CLAVE.
+  - En la pantalla, dos líneas nuevas: «Red» (la dirección IP y si hay
+    cable) y «Consola remota» (si está abierta y quién está conectado).
+  - De regalo: si enchufa un TECLADO USB en la Pi, escribe en la consola de
+    la pantalla con la distribución española (ñ, tildes, ¿ ¡, @, €, \).
+  - Órdenes nuevas: «red», «ping», «usb» y «salir».
+
+¡OJO! La consola remota NO VA CIFRADA (no es SSH todavía; eso llegará más
+adelante). Es SOLO PARA LA RED DE CASA: no abra el puerto 2323 en el router
+ni lo saque a Internet, y no use una clave que use en otra parte.
 
 LO QUE HACE FALTA
-  - La micro-SD (la de la 0.0.1 vale: SE BORRA ENTERA).
+  - La micro-SD (la de antes vale: SE BORRA ENTERA).
   - El lector de tarjetas del PC con Windows.
-  - El monitor LG con su cable HDMI.
-  - La fuente de la Raspberry: 5 V y 2,5 A, micro-USB.
-  - Para las órdenes (no hace falta para lo demás): un cable USB-serie de
-    3,3 V (mire «CON EL CABLE USB-SERIE», más abajo).
+  - Un CABLE DE RED (Ethernet) de la Pi al router Movistar.
+  - El monitor LG con su cable HDMI y la fuente de la Raspberry.
+  - Si quiere, un teclado USB (no hace falta).
 
-PASO A PASO (SIN CABLE)
+PASO A PASO
 
-1. Descomprima Hispa-ARM-0.0.2-RPi3.zip: sale Hispa-ARM-0.0.2-RPi3.img.
-   (Raspberry Pi Imager también acepta el .zip sin descomprimir.)
+1. Descomprima Hispa-ARM-0.0.3-RPi3.zip: sale Hispa-ARM-0.0.3-RPi3.img.
 
-2. Grábela en la micro-SD desde Windows, con UNO de estos:
-   - Rufus: Dispositivo = la micro-SD; «Seleccionar» → el .img; si pregunta
-     cómo escribirla, elija «Escribir en modo Imagen DD»; «Empezar».
-   - Raspberry Pi Imager: «Elegir sistema operativo» → baje del todo →
-     «Usar personalizada» (Use custom) → el .img (o el .zip). «Elegir
-     almacenamiento» → la micro-SD. Si pregunta por «personalizar
-     ajustes», diga que NO. Luego «Siguiente» / «Escribir».
-   ¡Cuidado de elegir la tarjeta y no otro disco!
-   Si Windows dice al acabar «hay que formatear el disco», diga que NO.
+2. Grábela en la micro-SD con Rufus: Dispositivo = la micro-SD;
+   «Seleccionar» → el .img; si pregunta cómo escribirla, elija «Escribir
+   en modo Imagen DD»; «Empezar». ¡Cuidado de elegir la tarjeta y no otro
+   disco! Si Windows dice al acabar «hay que formatear el disco», diga NO.
 
-3. Con la Pi desenchufada: meta la micro-SD, conecte el HDMI al monitor
-   (ENCENDIDO y en la entrada HDMI) y, lo último, la alimentación.
+3. LA CLAVE, ANTES DE METER LA TARJETA EN LA PI:
+   - Saque y vuelva a meter la micro-SD en el PC. Aparece una unidad
+     llamada «HISPA-ARM». Ábrala.
+   - Abra el archivo «cmdline.txt» con el Bloc de notas (botón derecho →
+     Abrir con → Bloc de notas). Tiene UNA SOLA LÍNEA:
 
-4. Lo que tiene que ver, en unos 5 segundos:
-   - Primero el arco iris de la Raspberry (es su firmware).
-   - Luego la pantalla de Hispa-ARM, como la de la 0.0.1, con
-     «versión 0.0.2 «de pruebas» · etapa 1: la consola», y:
-     · «Frecuencia del ARM: 1200 MHz (medida 1200 MHz, máxima 1200 MHz)»,
-       EN VERDE. Es lo más importante de esta prueba.
-     · «Pantalla:» con la resolución del monitor (por ejemplo 1920 x 1080
-       o 1680 x 1050), ya no 640 x 480, y nada cortado por la derecha.
-     · «Monitor:» con la marca (GSM es LG) y la resolución que dice tener.
-     · «Temperatura»: algo más que con la 0.0.1, porque va el doble de
-       deprisa (30-55 °C es normal). Si pasara de 80 °C, Hispa-ARM baja
-       solo a 600 MHz y lo dice; a 70 °C vuelve a subir.
-     · Abajo, la zona «Consola» con lo que ha dicho al arrancar y al final
-       «Hispa-ARM>» con un cuadrito verde: es donde se escribe por el cable.
-   - El reloj verde avanza y el LED verde parpadea una vez por segundo.
+       hispa.ip=192.168.1.30/24 hispa.puerta=192.168.1.1 hispa.clave=
 
-5. SI SIGUE SALIENDO A 640 x 480:
-   - Mire la línea «Monitor:». Si pone la resolución del monitor en ROJO
-     («¡no es la señal!»): apague, saque la micro-SD, ábrala en Windows
-     (unidad «HISPA-ARM») y edite config.txt con el Bloc de notas: al final
-     hay tres líneas con # delante (hdmi_group, hdmi_mode, hdmi_cvt).
-     Quíteles la # y en hdmi_cvt ponga los números que dice «Monitor:»
-     (ancho alto Hz; por ejemplo «hdmi_cvt=1680 1050 60»). Guarde, meta la
-     tarjeta y vuelva a encender.
-   - Si «Monitor:» dice «no ha dado su EDID»: pruebe a encender la Pi con
-     el monitor ya encendido; si sigue igual, dígame el modelo del monitor
-     (la pegatina de detrás) y le digo los números para config.txt.
+   - Ponga el cursor al FINAL de la línea, justo detrás de «hispa.clave=»,
+     y escriba la clave que quiera, SIN ESPACIOS y SIN pulsar Intro. Por
+     ejemplo, si la clave fuera Pino-Verde-47, la línea quedaría:
 
-6. Para apagar: desenchufe (no hay nada que guardar).
+       hispa.ip=192.168.1.30/24 hispa.puerta=192.168.1.1 hispa.clave=Pino-Verde-47
 
-CON EL CABLE USB-SERIE (para las órdenes)
+     La clave: de 8 a 64 letras y números; vale también - _ . ! # y
+     parecidos. NO valen espacios, ni la ñ, ni las tildes.
+   - Guarde (Archivo → Guardar) y cierre. Saque la tarjeta con «Expulsar».
+   Sin clave la Pi arranca igual, pero la consola remota NO se abre (la
+   pantalla dirá «cerrada: falta la clave»).
 
-  El cable: un adaptador USB a serie «TTL» de 3,3 V. ¡NO de 5 V: quemaría la
-  Raspberry! Los buenos llevan el chip CP2102 (Silicon Labs) o el FT232
-  (FTDI); cuestan unos 5 €. Si tiene un selector 3,3 V / 5 V, póngalo en
-  3,3 V. Vienen con cables sueltos «Dupont» hembra (los que encajan en las
-  patas de la Pi). Windows 10/11 suele poner solo el controlador; si no, el
-  de Silicon Labs (CP210x) o el de FTDI (VCP), de sus páginas oficiales.
+   La dirección: la Pi se pone SIEMPRE en 192.168.1.30 (libre en su red:
+   el router reparte de la .50 a la .199). Si algún día la llevara a otra
+   red que no sea 192.168.1.x, borre de la línea «hispa.ip=192.168.1.30/24»
+   y «hispa.puerta=192.168.1.1» (dejando «hispa.clave=…»): entonces pide
+   la dirección al router (DHCP) y la pantalla dice cuál le ha dado.
 
-  La carcasa de metal: el conector de 40 patas es la doble fila de patas
-  doradas junto a un borde largo de la placa. Si la carcasa no tiene una
-  ranura por la que se vean y se puedan enchufar los cables, hay que
-  abrirla (con la Pi desenchufada). Ojo: que ningún cable ni pata del
-  adaptador toque el metal de la carcasa. Sin cable no hace falta abrirla.
+4. Con la Pi desenchufada: meta la micro-SD, conecte el CABLE DE RED de la
+   Pi al router, el HDMI al monitor (encendido) y, si quiere, el teclado
+   USB. Lo último, la alimentación.
 
-  Las patas: la pata 1 está en el extremo del conector MÁS LEJOS de los USB
-  (por debajo lleva la soldadura cuadrada). Las pares van en la fila de
-  fuera, junto al borde de la placa, contando desde ese extremo: 2 y 4 son
-  de 5 V (¡NO tocarlas!), y luego 6, 8 y 10:
+5. Lo que tiene que ver, en unos 5-10 segundos:
+   - El arco iris de la Raspberry y luego la pantalla de Hispa-ARM con
+     «versión 0.0.3 «de pruebas» · la red (etapa 4 adelantada)».
+   - En el conector de red de la Pi se encienden sus lucecitas.
+   - Línea «Red:», EN VERDE:
+       192.168.1.30 (fija), 100 Mbit/s; MAC ··:··:··:··:xx:xx
+     (de la MAC solo se ven los dos últimos pares; es a propósito).
+     Si pone «SIN CABLE» en rojo: el cable no está bien puesto o el router
+     está apagado.
+   - Línea «Consola remota:»
+       puerto 2323, nadie conectado          (abierta: ¡bien!)
+     o, si algo falta, el motivo («cerrada: falta la clave…», «cerrada: la
+     clave no vale…»).
+   - El reloj verde avanza y el LED verde parpadea, como antes.
 
-      pata 6  (fila de fuera, la 3.ª)  ->  GND del adaptador (tierra)
-      pata 8  (fila de fuera, la 4.ª)  ->  RX (o RXD) del adaptador
-      pata 10 (fila de fuera, la 5.ª)  ->  TX (o TXD) del adaptador
+6. PÁSELE A CLAUDE POR EL CHAT (no por correo): la dirección (192.168.1.30,
+   o la que diga la línea «Red» si quitó la dirección fija) y la clave.
+   Claude se conecta desde la Pi 5 de casa. Mientras Claude esté dentro,
+   la línea «Consola remota» dice «conectado desde 192.168.1.x», y abajo,
+   en la zona «Consola», se ve cada orden que manda («Remota (…)> …»).
+   Una sola conexión a la vez; se corta sola a los 10 minutos sin teclear.
+   Tras 3 claves malas no deja entrar durante un rato (5 s, 10, 20… hasta
+   5 minutos).
 
-  Cruzados: lo que sale de la Pi (su TX, pata 8) entra por el RX del
-  adaptador, y al revés. El cable de 3,3 V o 5 V del adaptador (VCC) NO se
-  conecta: la Pi tiene su propia fuente.
+7. Para cambiar la clave: apague, saque la tarjeta, cambie lo que hay
+   detrás de «hispa.clave=» en cmdline.txt y vuelva a meterla.
 
-  PuTTY en Windows:
-   - En el Administrador de dispositivos, «Puertos (COM y LPT)», mire qué
-     COM es el adaptador (por ejemplo COM5).
-   - PuTTY: «Connection type: Serial», «Serial line: COM5», «Speed: 115200».
-     En «Connection → Serial»: 8 bits, 1 stop, parity None, flow control
-     None. En «Window → Translation»: «Remote character set: UTF-8» (si
-     no, las tildes salen mal). Pulse «Open».
-   - Encienda la Pi (o pulse Intro si ya estaba encendida): sale el saludo
-     y «Hispa-ARM>». Lo mismo se ve en la pantalla, en la zona «Consola».
+8. Para apagar: desenchufe (no hay nada que guardar).
 
-  Las órdenes (con o sin tildes; «ayuda» las lista todas):
-      ayuda                  la lista
-      placa                  modelo, procesador, firmware, serie
-      memoria                cuánta hay y cuánto ocupa Hispa-ARM
-      hora                   cuánto hace que se encendió
-      temperatura            la de la CPU y la alimentación
-      frecuencia             la del ARM («frecuencia mínima» / «máxima»)
-      pantalla               resolución, señal HDMI y el monitor
-      led                    el LED verde («led apaga», «led enciende»,
-                             «led parpadea»)
-      eco ñandú ¿qué? ¡olé! 10 €  @ \
-                             repite lo escrito y dice sus letras: para
-                             ver que el teclado español llega bien
-      limpia                 limpia (también Ctrl+L)
-      versión                la versión
-      reinicia               reinicia la Raspberry (sale otra vez el arco
-                             iris y Hispa-ARM)
-      apaga                  se para (LED apagado, aviso rojo en la
-                             pantalla); luego, desenchufar
+SI QUIERE PROBARLO USTED DESDE EL PC CON WINDOWS
+  - Ping: abra «Símbolo del sistema» y escriba:  ping 192.168.1.30
+    Tiene que contestar («Respuesta desde 192.168.1.30…»).
+  - La consola: PuTTY, «Connection type: Raw» (u «Other: Telnet»), Host
+    192.168.1.30, Port 2323, «Open». Pide «Clave:» (no se ve al
+    escribirla); luego «Hispa-ARM>», como por el cable. «salir» para
+    acabar.
 
-  Las teclas: flechas izquierda/derecha para moverse por lo escrito,
-  arriba/abajo para las órdenes de antes, retroceso y Supr para borrar, Tab
-  para completar el nombre de la orden, Inicio y Fin.
+CON TECLADO USB
+  Enchúfelo en cualquiera de los 4 USB de la Pi (también con la Pi ya
+  encendida). La pantalla dice «Teclado USB: …» en la zona «Consola» y lo
+  que escriba sale ahí, con el indicador «Hispa-ARM>». Pruebe:
+      eco ñandú ¿qué? ¡olé! 10 € @ \
+  Las tildes, como en Windows: primero la tecla ´ y luego la vocal.
+  (El teclado de la Pi va por un camino del USB que QEMU no puede probar:
+  si no escribe, dígamelo; lo demás no depende de él.)
+
+LAS ÓRDENES NUEVAS (por el cable, el teclado o la consola remota)
+  red                    dirección, máscara, puerta, cable, paquetes
+  red completa           lo mismo, con la MAC entera
+  ping 192.168.1.1       un ping (4 veces) a esa dirección
+  usb                    lo que hay en el USB (el concentrador, la red…)
+  salir                  acaba la consola remota (también Ctrl+D)
+  Y todas las de antes: ayuda, placa, memoria, hora, temperatura,
+  frecuencia, pantalla, led, eco, limpia, versión, reinicia, apaga.
+
+SI NO ARRANCA (se queda en el arco iris)
+  Es nuevo en esta versión que la tarjeta lleve dos archivos «.dtb» (los
+  pide el firmware para pasar cmdline.txt). Si se quedara parada: apague,
+  abra la tarjeta en el PC, borre bcm2710-rpi-3-b.dtb y
+  bcm2710-rpi-3-b-plus.dtb, y pruebe otra vez. Y dígamelo.
 
 QUÉ CONTARME (con una foto de la pantalla)
-  - ¿Pone 1200 MHz en verde en «Frecuencia del ARM»? ¿Qué temperatura?
-  - ¿Qué ponen «Pantalla» y «Monitor»? ¿Se ve todo sin cortar?
-  - ¿Sale la zona «Consola» abajo con «Hispa-ARM>»?
-  - ¿Parpadea el LED verde? ¿Avanza el reloj?
-  - Con cable: ¿contesta a las órdenes? ¿«eco» devuelve bien la ñ, las
-    tildes, ¿ ¡ € @ y \? ¿Van las flechas y el historial? ¿«reinicia»
-    reinicia? ¿«apaga» apaga el LED y pone el aviso rojo?
+  - ¿Qué pone la línea «Red»? ¿En verde, con 192.168.1.30 y 100 Mbit/s?
+  - ¿Qué pone «Consola remota»?
+  - ¿Contesta al ping desde el PC?
+  - Si probó el teclado USB: ¿escribe? ¿Salen bien la ñ, las tildes, @, €?
   - Si sale un recuadro ROJO con «EXCEPCIÓN», una foto de él.
+  Y la dirección y la clave, a Claude por el chat.
 
 LO QUE LLEVA LA TARJETA
   kernel8.img       Hispa-ARM (el núcleo, de la familia Hispa-DOS)
   config.txt        lo que lee el firmware al arrancar
+  cmdline.txt       la dirección fija y la clave de la consola remota
+                    (en la imagen, SIN clave: la pone usted)
   bootcode.bin, start.elf, fixup.dat
                     el firmware de la GPU de la Raspberry Pi (de Broadcom,
                     descargado de github.com/raspberrypi/firmware y
                     comprobado; su licencia en LICENCE.broadcom)
+  bcm2710-rpi-3-b.dtb, bcm2710-rpi-3-b-plus.dtb
+                    los «árboles de dispositivos» de la Pi 3B y 3B+ (del
+                    mismo sitio; son de Linux de Raspberry Pi, GPL-2.0)
   LEEME.TXT         esto

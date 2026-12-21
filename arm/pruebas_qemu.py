@@ -14,7 +14,16 @@
 #  2) arranque a 1920 x 1080: que la pantalla es la del «monitor» y el reloj
 #     avanza en ella;
 #  3) «reinicia»: el vigilante reinicia (QEMU, con -no-reboot, se cierra);
-#  4) el núcleo de prueba de la excepción (kernel8-excepcion.img).
+#  4) el núcleo de prueba de la excepción (kernel8-excepcion.img);
+#  5) la red (0.0.3): «-device usb-net» (CDC-ECM; QEMU no tiene el LAN9514)
+#     y «usb-kbd» detrás del concentrador de QEMU: la enumeración, DHCP
+#     contra la red de usuario, ping, el teclado español (sendkey) y la
+#     consola remota por hostfwd con su clave (la buena, las malas y el
+#     freno, una sola sesión, telnet, inactividad) y hispa_remoto.py;
+#  6) sin clave en cmdline.txt (no se abre) y con dirección fija; 7) una
+#     clave corta (no vale);
+#  8) una red local «de pega»: tramas Ethernet crudas por -netdev dgram:
+#     ARP, el ping que llega y SYN desde dentro y desde fuera de la LAN.
 #
 # Cada QEMU va en su propia sesión (setsid) con «timeout», y al acabar se
 # mata su grupo entero (kill -- -PGID): nunca nada de más arriba.
@@ -24,6 +33,7 @@ import os
 import re
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -35,6 +45,11 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "construido"
 if not os.path.isabs(OUT):
     OUT = os.path.join(AQUI, OUT)
 QEMU = os.environ.get("QEMU", "qemu-system-aarch64")
+with open(os.path.join(AQUI, "hispa.h"), encoding="utf-8") as _f:
+    _h = _f.read()
+VERSION = re.search(r'#define HISPA_ARM_VERSION "(.*)"', _h).group(1)
+ETAPA = re.search(r'#define HISPA_ARM_ETAPA +"(.*)"', _h).group(1)
+SALUDO = "Hispa-ARM %s «de pruebas» (%s)" % (VERSION, ETAPA)
 BIEN = 0
 MAL = 0
 
@@ -60,7 +75,7 @@ class Qemu:
         except FileNotFoundError:
             pass
         self.pl011 = os.path.join(OUT, "serie-pl011-%s.txt" % nombre)
-        orden = ["timeout", "-k", "5", "180", QEMU, "-M", "raspi3b",
+        orden = ["timeout", "-k", "5", "240", QEMU, "-M", "raspi3b",
                  "-kernel", imagen, "-display", "none",
                  "-serial", "file:" + self.pl011, "-serial", "stdio",
                  "-monitor", "unix:%s,server,nowait" % self.sock,
@@ -234,6 +249,409 @@ def hay(r, que, nombre):
     else:
         mal("%s (falta «%s»)" % (nombre, que))
 
+# ---------------------------------------------------------------------------
+# La red (0.0.3): QEMU no emula el LAN9514; emula el DWC2, su concentrador y
+# «usb-net» (CDC-ECM), que es lo que se prueba aquí con la misma pila.
+# ---------------------------------------------------------------------------
+CLAVE = "Prueba-2026"
+PUERTO = 12323 + os.getpid() % 1000
+
+
+def conecta(tope=5.0):
+    s = socket.create_connection(("127.0.0.1", PUERTO), timeout=tope)
+    s.settimeout(tope)
+    return s
+
+
+def lee_hasta(s, que, tope=8.0):
+    fin, b = time.time() + tope, b""
+    q = que.encode() if isinstance(que, str) else que
+    while time.time() < fin and q not in b:
+        try:
+            d = s.recv(4096)
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        if not d:
+            break
+        b += d
+    return b
+
+
+def cerrada(s, tope=6.0):
+    """1 si la otra punta cierra (recv da b"") antes del tope"""
+    fin = time.time() + tope
+    while time.time() < fin:
+        try:
+            d = s.recv(4096)
+        except socket.timeout:
+            continue
+        except OSError:
+            return True
+        if not d:
+            return True
+    return False
+
+
+def red_slirp(k8):
+    print("== 5. La red en QEMU: USB, concentrador, CDC-ECM, DHCP, ping, teclado y consola remota ==", flush=True)
+    extra = ["-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:%d-:2323" % PUERTO,
+             "-device", "usb-net,netdev=n", "-device", "usb-kbd",
+             "-append", "hispa.clave=%s hispa.inactividad=15" % CLAVE]
+    q = Qemu(k8, "red", extra)
+    try:
+        q.espera("Hispa-ARM> ", 0, 25)
+        if q.espera("por DHCP", 0, 20):
+            bien("DHCP: dirección por DHCP")
+        else:
+            mal("DHCP: no llega la dirección")
+        r = q.texto()
+        hay(r, "cmdline.txt: el buzón (GET_COMMAND_LINE).", "cmdline.txt por el buzón (GET_COMMAND_LINE)")
+        hay(r, "USB: controlador DWC2 (versión", "USB: el DWC2 en modo anfitrión")
+        hay(r, "es un concentrador de", "USB: el concentrador (el de QEMU, como el del LAN9514)")
+        hay(r, "0525:a4a2", "USB: enumera usb-net detrás del concentrador")
+        hay(r, "Red: CDC-ECM (Ethernet por USB), MAC ··:··:··:··:", "red CDC-ECM, con la MAC tapada")
+        hay(r, "Teclado USB:", "USB: el teclado (usb-kbd)")
+        hay(r, "Red: dirección 10.0.2.15 por DHCP (puerta 10.0.2.2", "DHCP: 10.0.2.15 con la puerta 10.0.2.2")
+        hay(r, "Consola remota: abierta en el puerto 2323", "la consola remota se abre con la clave")
+        if CLAVE in r:
+            mal("¡la clave sale por la serie!")
+        else:
+            bien("la clave no sale por la serie")
+
+        ok, r = q.orden("red", "Consola remota:")
+        hay(r, "Dirección:    10.0.2.15, máscara 255.255.255.0 (DHCP)", "orden red: dirección y máscara")
+        hay(r, "Puerta:       10.0.2.2", "orden red: la puerta")
+        hay(r, "Enlace:       con cable", "orden red: el enlace")
+        hay(r, "nadie conectado", "orden red: la consola remota, sin nadie")
+        ok, r = q.orden("red completa", "Consola remota:")
+        if re.search(r"MAC:          [0-9A-F]{2}(:[0-9A-F]{2}){5}", r):
+            bien("«red completa» enseña la MAC entera")
+        else:
+            mal("«red completa» no enseña la MAC")
+        ok, r = q.orden("ping 10.0.2.2", "recibidos", tope=15)
+        if re.search(r"4 enviados, [1-4] recibidos", r):
+            bien("ping a la puerta de enlace (ICMP eco ida y vuelta)")
+        else:
+            mal("ping: «%s»" % r.strip()[-80:])
+        ok, r = q.orden("usb", "errores de línea", tope=5)
+        time.sleep(0.5)
+        r = q.texto(q.largo() - 2000) if q.largo() > 2000 else q.texto()
+        hay(r, "red CDC-ECM", "orden usb: la red")
+        hay(r, "teclado (distribución española)", "orden usb: el teclado")
+        hay(r, "concentrador", "orden usb: el concentrador")
+
+        print("  -- el teclado USB con la distribución española --", flush=True)
+        desde = q.largo()
+        for k in ("e", "c", "o", "spc", "semicolon", "apostrophe", "a", "spc", "alt_r-2",
+                  "spc", "alt_r-grave_accent", "spc", "shift-equal", "spc", "shift-apostrophe", "u",
+                  "spc", "alt_r-e", "ret"):
+            q.monitor("sendkey " + k)
+        q.espera("octetos", desde, 10)
+        r = q.texto(desde)
+        for cp, l in (("00F1", "ñ (la tecla de la ñ)"), ("00E1", "á (tecla muerta ´ y a)"),
+                      ("0040", "@ (AltGr+2)"), ("005C", "\\ (AltGr+º)"), ("00BF", "¿ (Mayús+¡)"),
+                      ("00FC", "ü (Mayús+´ y u)"), ("20AC", "€ (AltGr+E)")):
+            hay(r, "U+" + cp, "teclado USB: " + l)
+
+        print("  -- la consola remota por TCP --", flush=True)
+        s = conecta()
+        b = lee_hasta(s, "Clave: ")
+        if b"Clave: " in b and b"SIN CIFRAR" in b:
+            bien("remota: pide la clave y avisa de que va sin cifrar")
+        else:
+            mal("remota: no pide la clave (%r)" % b[:80])
+        s.sendall(b"\xff\xfd\x01")          # IAC DO ECO
+        s.sendall((CLAVE + "\r\n").encode())
+        b = lee_hasta(s, "Hispa-ARM> ")
+        if b"\xff\xfc\x01" in b:
+            bien("remota: a IAC DO ECO contesta IAC WONT ECO")
+        else:
+            mal("remota: no rechaza la negociación de telnet")
+        hay(b.decode("utf-8", "replace"), "Bienvenido", "remota: con la clave buena, dentro")
+        s.sendall(b"placa\r\n")
+        b = lee_hasta(s, "Serie:").decode("utf-8", "replace")
+        hay(b, "Placa:        Raspberry Pi 3 Model B", "remota: la orden «placa»")
+        lee_hasta(s, "Hispa-ARM> ", 2)
+        s.sendall("eco ñ€¿\r\n".encode())
+        b = lee_hasta(s, "octetos").decode("utf-8", "replace")
+        hay(b, "U+00F1 U+20AC U+00BF", "remota: UTF-8 por la red (ñ € ¿)")
+        lee_hasta(s, "Hispa-ARM> ", 2)
+        s.sendall(b"red\r\n")
+        b = lee_hasta(s, "Consola remota:").decode("utf-8", "replace") + \
+            lee_hasta(s, "Hispa-ARM> ", 2).decode("utf-8", "replace")
+        hay(b, "conectado desde 10.0.2.2", "remota: «red» dice quién está conectado")
+        s2 = conecta()
+        b = lee_hasta(s2, "más tarde")
+        hay(b.decode("utf-8", "replace"), "Ya hay una sesión abierta (desde 10.0.2.2)", "remota: una sola sesión a la vez")
+        if cerrada(s2):
+            bien("remota: a la segunda se le cierra")
+        else:
+            mal("remota: la segunda sigue abierta")
+        s2.close()
+        time.sleep(0.5)
+        hay(q.texto(), "Remota (10.0.2.2)> placa", "lo que se manda por la red se apunta en la serie")
+        s.sendall(b"salir\r\n")
+        b = lee_hasta(s, "Hasta luego")
+        if b"Hasta luego" in b and cerrada(s):
+            bien("remota: «salir» cierra la sesión")
+        else:
+            mal("remota: «salir» no cierra")
+        s.close()
+
+        time.sleep(1)
+        print("  -- el cliente hispa_remoto.py --", flush=True)
+        env = dict(os.environ, HISPA_CLAVE=CLAVE)
+        cli = os.path.join(AQUI, "herramientas", "hispa_remoto.py")
+        try:
+            p = subprocess.run([sys.executable, "-I", cli, "127.0.0.1:%d" % PUERTO, "--orden", "placa",
+                                "--orden", "eco olé"], env=env, capture_output=True, timeout=40)
+            o = p.stdout.decode("utf-8", "replace")
+            if p.returncode == 0 and "Raspberry Pi 3 Model B" in o and "U+00E9" in o:
+                bien("hispa_remoto.py --orden: placa y eco, en lote")
+            else:
+                mal("hispa_remoto.py: código %d, «%s» «%s»" % (p.returncode, o[:200], p.stderr[:200]))
+        except subprocess.TimeoutExpired:
+            mal("hispa_remoto.py no acaba")
+
+        print("  -- claves malas y el freno --", flush=True)
+        time.sleep(2)
+        s = conecta()
+        lee_hasta(s, "Clave: ")
+        s.sendall(b"otra-mala-1\r\n")
+        b = lee_hasta(s, "Clave: ")
+        hay(b.decode("utf-8", "replace"), "Clave incorrecta.", "remota: clave mala, la vuelve a pedir")
+        s.sendall(b"otra-mala-2\r\n")
+        b = lee_hasta(s, "Clave: ")
+        hay(b.decode("utf-8", "replace"), "Clave incorrecta.", "remota: la segunda mala, también")
+        s.sendall(b"otra-mala-3\r\n")
+        b = lee_hasta(s, "espere")
+        hay(b.decode("utf-8", "replace"), "Demasiadas: espere 5 s", "remota: a la tercera mala, frena 5 s")
+        if cerrada(s):
+            bien("remota: y cierra")
+        else:
+            mal("remota: no cierra tras frenar")
+        s.close()
+        s = conecta()
+        b = lee_hasta(s, "\n", 4)
+        hay(b.decode("utf-8", "replace"), "Demasiadas claves malas: espere", "remota: durante el freno no deja ni probar")
+        s.close()
+        time.sleep(6)
+        s = conecta()
+        lee_hasta(s, "Clave: ")
+        s.sendall(b"otra-mala-4\r\n")
+        b = lee_hasta(s, "espere")
+        hay(b.decode("utf-8", "replace"), "espere 10 s", "remota: la espera crece (10 s)")
+        s.close()
+        time.sleep(11)
+        s = conecta()
+        lee_hasta(s, "Clave: ")
+        s.sendall((CLAVE + "\r\n").encode())
+        b = lee_hasta(s, "Hispa-ARM> ")
+        hay(b.decode("utf-8", "replace"), "Bienvenido", "remota: pasado el freno, la buena entra")
+        print("  -- 15 s sin teclear (hispa.inactividad=15) --", flush=True)
+        b = lee_hasta(s, "sin teclear", 25)
+        hay(b.decode("utf-8", "replace"), "Se corta: 1 min sin teclear", "remota: se corta sin actividad")
+        if cerrada(s):
+            bien("remota: cerrada por inactividad")
+        else:
+            mal("remota: sigue abierta tras la inactividad")
+        s.close()
+        time.sleep(1)
+        try:
+            p = subprocess.run([sys.executable, "-I", cli, "127.0.0.1:%d" % PUERTO, "--orden", "placa"],
+                               env=dict(os.environ, HISPA_CLAVE="mala-mala-mala"), capture_output=True, timeout=40)
+            if p.returncode == 2 and b"Clave incorrecta" in p.stderr:
+                bien("hispa_remoto.py con la clave mala: lo dice y sale con 2")
+            else:
+                mal("hispa_remoto.py con la clave mala: código %d, %r" % (p.returncode, p.stderr[:120]))
+        except subprocess.TimeoutExpired:
+            mal("hispa_remoto.py (clave mala) no acaba")
+        cap = q.captura("pantalla-red.png")
+        if os.path.exists(cap) and os.path.getsize(cap) > 0:
+            bien("captura de la pantalla con la línea «Red»")
+        todo = q.texto()
+        hay(todo, "Consola remota: cortada por inactividad.", "la serie dice que se cortó")
+        if "EXCEPCI" in todo:
+            mal("salió una EXCEPCIÓN")
+        else:
+            bien("sin excepciones en la red")
+    finally:
+        q.para()
+
+
+def red_sin_clave(k8):
+    print("== 6. Sin clave en cmdline.txt (la imagen tal cual), con dirección fija ==", flush=True)
+    extra = ["-netdev", "user,id=n,hostfwd=tcp:127.0.0.1:%d-:2323" % PUERTO,
+             "-device", "usb-net,netdev=n",
+             "-append", "hispa.ip=10.0.2.15/24 hispa.puerta=10.0.2.2 hispa.clave="]
+    q = Qemu(k8, "sinclave", extra)
+    try:
+        q.espera("Hispa-ARM> ", 0, 25)
+        r = q.texto()
+        hay(r, "Red: dirección fija 10.0.2.15 (de cmdline.txt).", "dirección fija de cmdline.txt (sin DHCP)")
+        hay(r, "Consola remota: CERRADA (no hay «hispa.clave=…»", "sin clave, la consola remota NO se abre")
+        if "por DHCP" in r:
+            mal("con hispa.ip hace DHCP igual")
+        else:
+            bien("con hispa.ip no hace DHCP")
+        ok, r = q.orden("red", "Consola remota:")
+        hay(r, "(fija, de cmdline.txt)", "orden red: dirección fija")
+        hay(r + q.texto(q.largo() - 300), "cerrada: falta la clave", "orden red: dice por qué está cerrada")
+        ok, r = q.orden("ping 10.0.2.2 2", "recibidos", tope=10)
+        if re.search(r"2 enviados, [1-2] recibidos", r):
+            bien("ping con la dirección fija")
+        else:
+            mal("ping con la dirección fija: «%s»" % r.strip()[-80:])
+        try:
+            s = conecta()
+            b = lee_hasta(s, "Clave", 4)
+            if b"Clave" in b:
+                mal("sin clave, el puerto 2323 pide clave")
+            else:
+                bien("sin clave, el puerto 2323 no contesta (RST)")
+            s.close()
+        except OSError:
+            bien("sin clave, el puerto 2323 no contesta")
+    finally:
+        q.para()
+    print("== 7. Una clave que no vale (corta) ==", flush=True)
+    # con el árbol de dispositivos de la Pi 3B si está (lo descarga «make
+    # imagen»), como en la tarjeta: el firmware lo deja en memoria y en x0
+    dtb = os.path.join(OUT, "firmware", "bcm2710-rpi-3-b.dtb")
+    extra = ["-dtb", dtb] if os.path.exists(dtb) else []
+    q = Qemu(k8, "clavecorta", ["-netdev", "user,id=n", "-device", "usb-net,netdev=n",
+                                "-append", "hispa.clave=corta"] + extra)
+    try:
+        q.espera("Hispa-ARM> ", 0, 25)
+        hay(q.texto(), "Consola remota: CERRADA (la clave de cmdline.txt no vale", "una clave de menos de 8 letras no abre")
+        if extra:
+            hay(q.texto(), "Red: CDC-ECM", "con el árbol de dispositivos (-dtb) arranca igual")
+    finally:
+        q.para()
+
+
+def eth(dst, src, tipo, datos):
+    return dst + src + struct.pack("!H", tipo) + datos
+
+
+def suma(b):
+    if len(b) % 2:
+        b += b"\0"
+    s = sum(struct.unpack("!%dH" % (len(b) // 2), b))
+    while s >> 16:
+        s = (s & 0xFFFF) + (s >> 16)
+    return (~s) & 0xFFFF
+
+
+def ipv4(src, dst, proto, datos):
+    h = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(datos), 1, 0x4000, 64, proto, 0,
+                    socket.inet_aton(src), socket.inet_aton(dst))
+    h = h[:10] + struct.pack("!H", suma(h)) + h[12:]
+    return h + datos
+
+
+def tcp_syn(src, dst, sp, dp, seq):
+    t = struct.pack("!HHIIBBHHH", sp, dp, seq, 0, 5 << 4, 0x02, 8192, 0, 0)
+    ps = socket.inet_aton(src) + socket.inet_aton(dst) + struct.pack("!BBH", 0, 6, len(t))
+    t = t[:16] + struct.pack("!H", suma(ps + t)) + t[18:]
+    return ipv4(src, dst, 6, t)
+
+
+def red_lan_de_pega(k8):
+    print("== 8. Una red local «de pega» (tramas crudas por -netdev dgram) ==", flush=True)
+    yo = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    yo.bind(("127.0.0.1", 0))
+    mi_p = yo.getsockname()[1]
+    qp = 20000 + os.getpid() % 20000
+    extra = ["-netdev", "dgram,id=n,local.type=inet,local.host=127.0.0.1,local.port=%d,"
+             "remote.type=inet,remote.host=127.0.0.1,remote.port=%d" % (qp, mi_p),
+             "-device", "usb-net,netdev=n",
+             "-append", "hispa.ip=192.168.1.30/24 hispa.puerta=192.168.1.1 hispa.clave=%s" % CLAVE]
+    q = Qemu(k8, "lan", extra)
+    yo.settimeout(0.3)
+    mi_mac = bytes.fromhex("021122334455")
+    pc = "192.168.1.40"
+    tramas = []
+
+    def recoge(segundos, cond):
+        fin = time.time() + segundos
+        while time.time() < fin:
+            try:
+                d, _ = yo.recvfrom(4096)
+            except socket.timeout:
+                continue
+            tramas.append(d)
+            if cond(d):
+                return d
+        return None
+
+    def manda(t):
+        yo.sendto(t, ("127.0.0.1", qp))
+
+    try:
+        q.espera("Hispa-ARM> ", 0, 25)
+        g = recoge(5, lambda d: d[12:14] == b"\x08\x06" and d[20:22] == b"\x00\x01" and d[38:42] == socket.inet_aton("192.168.1.30"))
+        if g:
+            bien("ARP «gratuito» al ponerse la dirección fija")
+        else:
+            mal("no sale el ARP gratuito")
+        su_mac = g[6:12] if g else b"\xff" * 6
+        # ARP: ¿quién tiene la .30?
+        arp = struct.pack("!HHBBH6s4s6s4s", 1, 0x0800, 6, 4, 1, mi_mac, socket.inet_aton(pc),
+                          b"\0" * 6, socket.inet_aton("192.168.1.30"))
+        manda(eth(b"\xff" * 6, mi_mac, 0x0806, arp))
+        r = recoge(3, lambda d: d[12:14] == b"\x08\x06" and d[20:22] == b"\x00\x02")
+        if r and r[22:28] == su_mac and r[0:6] == mi_mac:
+            bien("contesta al ARP con su MAC")
+        else:
+            mal("no contesta al ARP")
+        # ping desde la red local
+        icmp = struct.pack("!BBHHH", 8, 0, 0, 0x1234, 1) + b"hispa-arm-prueba"
+        icmp = icmp[:2] + struct.pack("!H", suma(icmp)) + icmp[4:]
+        manda(eth(su_mac, mi_mac, 0x0800, ipv4(pc, "192.168.1.30", 1, icmp)))
+        r = recoge(3, lambda d: d[12:14] == b"\x08\x00" and d[23] == 1 and d[34] == 0)
+        if r and r[42:58] == b"hispa-arm-prueba":
+            bien("contesta al ping que llega (ICMP eco)")
+        else:
+            mal("no contesta al ping")
+
+        def syn(src, dp, sp):
+            manda(eth(su_mac, mi_mac, 0x0800, tcp_syn(src, "192.168.1.30", sp, dp, 1000)))
+            return recoge(3, lambda d: d[12:14] == b"\x08\x00" and d[23] == 6 and
+                          struct.unpack("!H", d[36:38])[0] == sp)
+        r = syn(pc, 2323, 40001)
+        if r and r[47] & 0x12 == 0x12:
+            bien("SYN desde la red local (192.168.1.40) al 2323: SYN+ACK")
+        else:
+            mal("desde la red local no contesta SYN+ACK")
+        # el router se presenta (así se sabe su MAC: lo de fuera va por él)
+        arp = struct.pack("!HHBBH6s4s6s4s", 1, 0x0800, 6, 4, 1, bytes.fromhex("02aabbccddee"),
+                          socket.inet_aton("192.168.1.1"), b"\0" * 6, socket.inet_aton("192.168.1.30"))
+        manda(eth(b"\xff" * 6, bytes.fromhex("02aabbccddee"), 0x0806, arp))
+        recoge(1, lambda d: False)
+        r = syn("8.8.8.8", 2323, 40002)
+        if r and r[47] & 0x04:
+            bien("SYN desde fuera (8.8.8.8): RST")
+        else:
+            mal("desde fuera no da RST")
+        r = syn("100.96.111.118", 2323, 40003)
+        if r and r[47] & 0x04:
+            bien("SYN desde 100.96.111.118 (no es de la red local): RST")
+        else:
+            mal("desde 100.96.x no da RST")
+        r = syn(pc, 23, 40004)
+        if r and r[47] & 0x04:
+            bien("SYN a otro puerto (23): RST")
+        else:
+            mal("a otro puerto no da RST")
+        time.sleep(0.5)
+        hay(q.texto(), "Consola remota: rechazada 8.8.8.8 (no es de la red local).", "la serie apunta lo rechazado")
+    finally:
+        q.para()
+        yo.close()
+
 
 def main():
     os.makedirs(OUT, exist_ok=True)
@@ -247,7 +665,7 @@ def main():
         else:
             mal("no sale el indicador")
         r = q.texto()
-        hay(r, "Hispa-ARM 0.0.2 «de pruebas» (etapa 1: la consola)", "saludo por la serie")
+        hay(r, SALUDO, "saludo por la serie")
         hay(r, "Entró en EL2; ahora en EL1.", "baja de EL2 a EL1")
         hay(r, "Placa: Raspberry Pi 3 Model B", "modelo de la placa por el buzón")
         hay(r, "se lee de la mini-UART", "la consola es la mini-UART (la de la Pi 3B)")
@@ -257,10 +675,10 @@ def main():
         time.sleep(1)
         cap1 = q.captura("pantalla-arranque.png")
 
-        ok, r = q.orden("ayuda", "apaga")
-        hay(r, "Órdenes de Hispa-ARM 0.0.2", "ayuda")
+        ok, r = q.orden("ayuda", "salir")
+        hay(r, "Órdenes de Hispa-ARM " + VERSION, "ayuda")
         for o in ("placa", "memoria", "hora", "temperatura", "frecuencia",
-                  "pantalla", "led", "reinicia", "apaga", "eco"):
+                  "pantalla", "led", "reinicia", "apaga", "eco", "red", "ping", "usb", "salir"):
             hay(r, "\r\n  " + o, "la ayuda dice «%s»" % o)
         ok, r = q.orden("placa", "Serie:")
         hay(r, "Placa:        Raspberry Pi 3 Model B", "placa")
@@ -289,7 +707,7 @@ def main():
         ok, r = q.orden("led parpadea", "LED verde")
         hay(r, "LED verde de actividad: parpadea", "led parpadea")
         ok, r = q.orden("VERSIÓN", "Copyright")
-        hay(r, "Hispa-ARM 0.0.2 «de pruebas» (etapa 1: la consola)", "«VERSIÓN» (mayúsculas y tilde)")
+        hay(r, SALUDO, "«VERSIÓN» (mayúsculas y tilde)")
         ok, r = q.orden("xyzzy", "ayuda")
         hay(r, "No conozco la orden «xyzzy»", "una orden que no existe")
 
@@ -307,7 +725,7 @@ def main():
         ok, r = q.orden("\x1b[A", "reloj con pila")
         hay(r, "Encendido hace", "historial: flecha arriba repite «hora»")
         ok, r = q.orden("\x1b[A\x1b[A\x1b[A", "Copyright")
-        hay(r, "Hispa-ARM 0.0.2 «de pruebas»", "historial: tres arriba = «VERSIÓN»")
+        hay(r, "Hispa-ARM %s «de pruebas»" % VERSION, "historial: tres arriba = «VERSIÓN»")
         ok, r = q.orden("\x1b[A" * 6 + "\x1b[B", "LED verde")
         hay(r, "LED verde de actividad: parpadea", "historial: arriba y abajo = «led parpadea»")
         ok, r = q.orden("\x1bOA", "LED verde")
@@ -437,6 +855,10 @@ def main():
         hay(r, "Dirección de la instrucción (ELR): 0x00000000000", "dirección de la instrucción (ELR)")
     else:
         mal("falta kernel8-excepcion.img (make prueba-excepcion)")
+
+    red_slirp(k8)
+    red_sin_clave(k8)
+    red_lan_de_pega(k8)
 
     print("== %d bien, %d mal ==" % (BIEN, MAL), flush=True)
     return 0 if MAL == 0 else 1
