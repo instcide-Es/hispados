@@ -332,6 +332,12 @@ def escribe_aprobado(ident, p, cab, quien):
         pass
 
 
+def _una_linea(s, tope=200):
+    """colapsa saltos de línea y espacios a una sola línea y recorta a `tope`, que el
+    motivo va en un mensaje a Carlos (no un vuelco de stderr de varias líneas). (T-9)"""
+    return ' '.join((s or '').split())[:tope]
+
+
 def firma_ya():
     """Lanza la ronda de firma (no bloquea). Devuelve (True, '') si el arranque se
     encoló bien, o (False, motivo) si systemctl no pudo (p. ej. la unidad no existe):
@@ -341,9 +347,9 @@ def firma_ya():
         r = subprocess.run(['systemctl', 'start', '--no-block', 'hispa-firma.service'],
                            capture_output=True, text=True)
     except OSError as e:
-        return False, str(e)
+        return False, _una_linea(str(e))
     if r.returncode != 0:
-        return False, (r.stderr or r.stdout or ('systemctl rc=%d' % r.returncode)).strip()
+        return False, _una_linea(r.stderr or r.stdout or ('systemctl rc=%d' % r.returncode))
     return True, ''
 
 

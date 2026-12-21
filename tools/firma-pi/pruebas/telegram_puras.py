@@ -130,6 +130,8 @@ def main():
          os.path.exists(os.path.join(H.APROBADOS, idf)))
     comp('T-9 el mensaje dice que NO arrancó (no miente con «se firma»)',
          'no ha arrancado' in texto_f.lower() and 'se firma ' not in texto_f)
+    comp('T-9 _una_linea: colapsa a una línea y recorta a 200',
+         '\n' not in T._una_linea('error\nen\nvarias\nlíneas') and len(T._una_linea('z' * 500)) == 200)
     T.firma_ya = lambda: (True, '')
 
     # ---- T-4/T-8: «No» rechaza DE VERDAD (orden en estado/ + dispara la ronda) ----
