@@ -9,7 +9,8 @@
 ;  táctil del Acer One 10). Cada informe va al analizador de los touchpads
 ;  (touchpad.cas, por Raton.tp_de_usb: mover, tocar para hacer clic, dos
 ;  dedos para la rueda, los bordes, apretar el touchpad).
-;  El protocolo, en elan.cas (escrito de nuevo; nada de Linux).
+;  El protocolo, y de dónde se sabe (Elan no lo publica: «DE DÓNDE SALE EL
+;  PROTOCOLO»), en elan.cas. Escrito de nuevo, sin copiar ni traducir código.
 ;  Para el registro del arranque (ARRANQUE.TXT): lo que contesta a cada
 ;  pregunta, los primeros informes tal cual y, a los 30 s, la cuenta.
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

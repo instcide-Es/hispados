@@ -1410,6 +1410,11 @@ módulo Raton
             devolver hay_ratón
         fin
         b := sin_interrupciones()
+        ; (Lo que sigue es el 8042 de los PC de siempre, por sus puertos 60h y
+        ; 64h y con sus órdenes de manual; del controlador embebido de los
+        ; Chromebook no se usa ni se ha mirado código: aquí solo es «un 8042
+        ; que contesta a su aire». La batería sale de las tablas de ACPI del
+        ; equipo, por ACPI.BIN, como en cualquier portátil.)
         ; (CHROMEBOOK, 21/12/2026: el Dell Chromebook 11 «Candy», cuyo 8042 lo
         ; emula el controlador embebido) El 8042 se prepara como manda el
         ; manual, sin fiarse del orden en que llegan las respuestas: aquel

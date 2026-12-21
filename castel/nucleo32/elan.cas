@@ -2,11 +2,33 @@
 ;  elan.cas - (CHROMEBOOK) el protocolo propio de los touchpads de Elan por
 ;  I2C (ACPI «ELAN0000»: el del Dell Chromebook 11 «Candy», en la I2C1, 15h),
 ;  sin tocar el equipo: las órdenes y los informes. NO es HID sobre I2C
-;  (PNP0C50): es el protocolo de Elan, el que en Linux lleva elan_i2c. Aquí
-;  está escrito de nuevo con los hechos del protocolo (los números de los
-;  registros, la forma de las órdenes y de los informes); ni una línea de
-;  Linux. Lo usa elantp.cas (el que habla con el touchpad) y se prueba en
-;  Linux con corre32 (CBPRUEBA.BIN, castel/pruebas_chromebook.sh).
+;  (PNP0C50): es el protocolo de Elan. Lo usa elantp.cas (el que habla con
+;  el touchpad) y se prueba en Linux con corre32 (CBPRUEBA.BIN,
+;  castel/pruebas_chromebook.sh).
+;
+;  DE DÓNDE SALE EL PROTOCOLO (dicho con franqueza, 21/12/2026)
+;   - Elan NO publica la especificación de este protocolo (no hay hoja de
+;     datos pública de sus touchpads por I2C). Lo que se sabe de él en
+;     público es lo que hacen los controladores libres que lo hablan: el de
+;     Linux (drivers/input/mouse/elan_i2c_core.c y elan_i2c_i2c.c, GPL-2.0,
+;     escrito con datos de Elan para Chrome OS) y el de FreeBSD (ietp(4),
+;     sys/dev/iicbus/input/ietp.c, BSD de 2 cláusulas, hecho a partir de
+;     aquel). Los HECHOS de «EL PROTOCOLO», abajo (los números de los
+;     registros, sus valores, la forma del informe de 34 octetos), solo se
+;     conocen por ahí: no hay otra fuente.
+;   - Este módulo y elantp.cas se han escrito SIN tener delante ninguno de
+;     esos fuentes: de la descripción en prosa del protocolo que sigue
+;     (hechos, que no son de nadie), en Castel, con otra forma (aquí se
+;     sondea desde una tarea y los dedos van, en medidas de Synaptics, al
+;     analizador de touchpad.cas; no hay «slots», ni interrupción, ni
+;     actualización del firmware, ni SMBus, ni los patrones del informe
+;     de dos formatos). Ni una línea copiada ni traducida.
+;   - CÓMO SE HA COMPROBADO: solo con informes hechos a mano según esta
+;     misma descripción (nucleo32/chromebook/hazcasos.py): prueban que el
+;     código hace lo que dice la descripción, NO que la descripción sea la
+;     del touchpad. Falta verlo en el equipo: elantp.cas apunta en
+;     ARRANQUE.TXT lo que contesta el touchpad y sus primeros informes tal
+;     cual, para corregir aquí lo que no case.
 ;
 ;  EL PROTOCOLO
 ;   - Los registros son de 16 bits. LEER uno: se escriben sus dos octetos
