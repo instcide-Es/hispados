@@ -900,6 +900,19 @@ def red_lan_de_pega(k8):
             mal("a otro puerto no da RST")
         time.sleep(0.5)
         hay(q.texto(), "Consola remota: rechazada 8.8.8.8 (no es de la red local).", "la serie apunta lo rechazado")
+        # H-3: las conexiones a medias (SYN sin el ACK final) duran 10 s
+        r1, r2, r3 = syn(pc, 2323, 40005), syn(pc, 2323, 40006), syn(pc, 2323, 40007)
+        r = syn(pc, 2323, 40009)
+        if r1 and r2 and r3 and r and r[47] & 0x04:
+            bien("H-3: con las %d conexiones a medias, la siguiente: RST" % 3)
+        else:
+            mal("H-3: no se llenan las conexiones a medias")
+        recoge(11, lambda d: False)
+        r = syn(pc, 2323, 40008)
+        if r and r[47] & 0x12 == 0x12:
+            bien("H-3: a los 10 s se sueltan y se puede entrar (SYN+ACK)")
+        else:
+            mal("H-3: las conexiones a medias no se sueltan")
     finally:
         q.para()
         yo.close()

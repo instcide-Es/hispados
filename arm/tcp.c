@@ -11,6 +11,9 @@
  *    pregunta de un octeto al vencer el plazo;
  *  - la repetición: el plazo empieza en 1 s y se dobla cada vez (hasta
  *    60 s); a las 8 repeticiones la conexión se corta (RST);
+ *  - una conexión a medias (SYN recibido sin el ACK final) dura como mucho
+ *    10 s (0.0.6, H-3 de la auditoría: antes ~4 min, y con TCP_CONEXIONES
+ *    de ellas no entraba nadie);
  *  - el cierre: FIN en los dos sentidos (FIN_WAIT_1/2, CLOSING, CLOSE_WAIT,
  *    LAST_ACK) y TIME_WAIT de 2 s; RST a lo que no tiene conexión.
  * Pocas conexiones a la vez (TCP_CONEXIONES): la consola remota usa una y
@@ -35,6 +38,7 @@ const char *tcp_estado_nombre(int e) { return e >= 0 && e <= T_TIME_WAIT ? nombr
 #define RTO_INI 1000
 #define RTO_MAX 60000
 #define REPETICIONES 8
+#define SYN_ESPERA_MS 10000	/* lo que dura una conexión a medias */
 
 static TcpConexion con[TCP_CONEXIONES];
 static const TcpServidor *servidores[4];
@@ -308,6 +312,7 @@ void tcp_recibe(u32 origen, u32 destino, const u8 *s, int n)
 		c->rto_ms = RTO_INI;
 		c->ultima_ms = red_ms();
 		c->estado = T_SYN_RECIBIDO;
+		c->espera_ms = red_ms() + SYN_ESPERA_MS;	/* H-3 */
 		manda_c(c, F_SYN | F_ACK, c->iss, 0, 0, 1);
 		arma_plazo(c);
 		return;
@@ -413,6 +418,10 @@ void tcp_sondea(void)
 		if (c->estado == T_TIME_WAIT) {
 			if (t >= c->espera_ms)
 				libera(c, 1);
+			continue;
+		}
+		if (c->estado == T_SYN_RECIBIDO && t >= c->espera_ms) {
+			tcp_corta(c);		/* a medias demasiado tiempo: RST */
 			continue;
 		}
 		u32 *env = &enviados[i];
