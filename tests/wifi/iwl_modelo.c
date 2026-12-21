@@ -1,6 +1,7 @@
 /*
  * iwl_modelo.c - En el anfitrión: un modelo de una Intel Wireless-AC 7265D
- * (sus registros CSR, la periferia y la SRAM por HBUS, el canal de servicio
+ * (y, desde el 21/12/2026, de una 7260, una 3160 y una 7265 sin «D» con el
+ * firmware 17: más abajo) (sus registros CSR, la periferia y la SRAM por HBUS, el canal de servicio
  * del FH, la cola de recepción con su rb_stts, la cola de órdenes con sus
  * TFD) y de lo que haría su firmware (ALIVE, el NVM, la calibración con el
  * PHY DB, las respuestas a las órdenes y un escaneo con tres redes), hecho a
@@ -33,10 +34,25 @@
  * «HispaPrueba» (WPA2), ARP, DHCP, renovar las dos claves, 600 tramas
  * seguidas y una descarga con las claves renovándose, y desconectar.
  *
- *   build/iwl_modelo [iwlwifi-7265D-29.ucode]
- *   (sin archivo, con un firmware de mentira hecho aquí; con él, además, con
- *   el de verdad: sus secciones se cargan en el modelo; también vale
- *   IWL_FW=ruta en vez del argumento)
+ * (LA 7260, 21/12/2026; el Dell Chromebook 11 3120) El modelo es de la
+ * tarjeta que diga el firmware: con el 29 (LAR), la 7265D de siempre; con un
+ * 17, una 7260 (8086:08B1, CSR_HW_REV 144h), una 3160 (08B3, 164h; una
+ * antena) o una 7265 sin «D» (095A, 184h), según su nombre. Con el 17 mira
+ * además: que NO se mande MCC_UPDATE (no tiene LAR: no la conoce) y que los
+ * canales del escaneo sean los que valen en el NVM (11: su NVM de mentira no
+ * da el 12 ni el 13; están en la palabra 20h de la sección SW, no en el
+ * octeto 20h), BT_CONFIG sin MPLUT, las antenas del firmware en TX_ANT, en
+ * el contexto PHY y en el escaneo; y de la tarjeta: en la 7260 y la 3160, el
+ * oscilador de L1 forzado (OSC_CLK) y el bit 31 de CSR_INT_COALESCING antes
+ * de soltar la CPU (tras cada reinicio), y en la 7260, al pararla, los doce
+ * pasos del cristal de bajo consumo en su orden (y que la 7265 no haga
+ * ninguna de las tres cosas).
+ *
+ *   build/iwl_modelo [iwlwifi-7265D-29.ucode iwlwifi-7260-17.ucode ...]
+ *   (sin archivos, con dos firmwares de mentira hechos aquí: un 29 con LAR,
+ *   la 7265D, y un 17 sin LAR, la 7260; con ellos, además, con los de
+ *   verdad: sus secciones se cargan en el modelo; también vale IWL_FW="ruta
+ *   ruta..." en vez de los argumentos)
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
  */
@@ -145,6 +161,30 @@ static void pon32(o8 *p, d32 v) { p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] 
 
 /* ------------------------------------------------------- la tarjeta */
 static const o8 MAC[6] = { 0x34, 0xE6, 0xAD, 0x12, 0x34, 0x56 };
+/* qué tarjeta es el modelo (cfg/7000.c de Linux: lo propio de cada una) */
+static const struct variante {
+	const char *nombre;
+	d32 id, hw_rev;
+	int osc;				/* host_interrupt_operation_mode: 7260 y 3160 */
+	int xtal;				/* lp_xtal_workaround: la 7260 */
+	p16 nvm_ver;
+} V7265D = { "7265D", 0x095A8086, 0x218, 0, 0, 0x0C11 }, V7260 = { "7260", 0x08B18086, 0x144, 1, 1, 0x0A1D },
+  V3160 = { "3160", 0x08B38086, 0x164, 1, 0, 0x0709 }, V7265 = { "7265", 0x095A8086, 0x184, 0, 0, 0x0A1D }, *V = &V7265D;
+static d32 shr[0x200 / 4];			/* los registros compartidos del APMG */
+static int xtal_paso, xtal_hechas, xtal_mal, osc_mal, vio_tx_ant_mal, vio_bt_mal;
+static int fw_lar(void);
+static d32 fw_ant_tx(void), fw_ant_rx(void);
+/* (la 7260) un paso del cristal de bajo consumo: solo cuenta en su orden */
+static void xtal(int paso)
+{
+	if (xtal_paso == paso - 1) {
+		xtal_paso = paso;
+		if (paso == 12) {
+			xtal_hechas++;
+			xtal_paso = 0;
+		}
+	}
+}
 static d32 csr[0x2000 / 4];
 static d32 int_pend;
 static d32 prph_dir, mem_dir;
@@ -189,6 +229,9 @@ static d32 *prph_ref(d32 a)
 	return &prph_v[0];
 }
 static int acceso(void) { return csr[0x24 / 4] & 8; }
+static int fw_lar(void) { return iwl_fw_capa(fw_esperado, IWL_CAPA_LAR); }
+static d32 fw_ant_tx(void) { return (fw_esperado->phy_sku >> 16) & 0xF; }
+static d32 fw_ant_rx(void) { return (fw_esperado->phy_sku >> 20) & 0xF; }
 
 /* el PHY DB que da INIT (y que la RT tiene que recibir igual) */
 static o8 phydb_ej[5][40];
@@ -294,7 +337,13 @@ static void orden(const o8 *c, int total)
 		queja("cabecera ancha mal (grupo o largo)", (grupo << 8) | id);
 	}
 	switch (id | (grupo == 5 ? 0x500 : 0)) {
-	case 0x9B: vio_bt++; break;
+	case 0x9B:
+		vio_bt++;
+		if (n != 8 || le32(d) != 1 || le32(d + 4) != (iwl_fw_capa(fw_esperado, IWL_CAPA_BT_MPLUT) ? 0x15u : 0x11u)) {
+			vio_bt_mal++;
+			queja("BT_CONFIG mal (largo, modo, o MPLUT sin que el firmware lo tenga)", le32(d + 4));
+		}
+		break;
 	case 0x88: {			/* NVM_ACCESS: el primer trozo */
 		int sec = le16(d + 2);
 		vio_nvm++;
@@ -306,9 +355,16 @@ static void orden(const o8 *c, int total)
 			rn = 8 + 0x60;
 		} else if (sec == 1) {
 			o8 *s = r + 8;
-			pon16(s, 0x0C11); pon16(s + 4, 0x0B);
-			for (i = 0; i < 14; i++)
-				pon16(s + 0x20 + 2 * i, i < 13 ? 0x109 : 0);
+			/* la sección SW: la versión, la radio, el SKU y, en la palabra
+			 * 20h (el octeto 40h), los canales. Sin LAR (el firmware 17), el
+			 * 12 y el 13 no valen (como en una tarjeta de EE. UU.); en el
+			 * octeto 20h, donde NO están, algo que parece otra cosa (solo
+			 * valdrían los canales pares) */
+			pon16(s, V->nvm_ver); pon16(s + 2, 0x3318); pon16(s + 4, 0x0F);
+			for (i = 0; i < 14; i++) {
+				pon16(s + 0x20 + 2 * i, i & 1 ? 0x109 : 0x100);
+				pon16(s + 0x40 + 2 * i, i < (fw_lar() ? 13 : 11) ? 0x109 : 0);
+			}
 			pon16(r + 2, 0x100);
 			rn = 8 + 0x100;
 		} else {
@@ -317,7 +373,12 @@ static void orden(const o8 *c, int total)
 		}
 		break;
 	}
-	case 0x98: break;
+	case 0x98:
+		if (n != 4 || le32(d) != fw_ant_tx()) {
+			vio_tx_ant_mal++;
+			queja("TX_ANT no dice las antenas del firmware (PHY_SKU)", le32(d));
+		}
+		break;
 	case 0x6A:
 		if (imagen_viva == 1) {		/* INIT: calibra y da el PHY DB */
 			for (i = 4; i >= 0; i--) {
@@ -402,6 +463,8 @@ static void orden(const o8 *c, int total)
 	case 0x08:			/* PHY_CONTEXT (v1): el 0; al asociarse, al canal del punto de acceso */
 		if (n != 36 || le32(d) != 0 || (le32(d + 4) != 1 && le32(d + 4) != 2) || d[0x10] != 1 || d[0x11] < 1 || d[0x11] > 13)
 			queja("PHY_CONTEXT mal", n);
+		if (le32(d + 0x14) != fw_ant_tx() || le32(d + 0x18) != ((fw_ant_rx() << 1) | 0x1400))
+			queja("PHY_CONTEXT con otras antenas que las del firmware", le32(d + 0x18));
 		phy_canal = d[0x11];
 		if (con_ap)
 			ap_sim->canal(phy_canal);
@@ -516,6 +579,8 @@ static void orden(const o8 *c, int total)
 	case 0x77: vio_power++; break;
 	case 0xC8:
 		vio_mcc++;
+		if (!fw_lar())
+			queja("MCC_UPDATE a un firmware sin LAR (no conoce la orden: en la tarjeta de verdad, un fallo del firmware)", 0);
 		if (le16(d) != 0x5A5A || d[2] != 0x10)
 			queja("MCC_UPDATE mal", le32(d));
 		pon32(r, 0); r[4] = 'S'; r[5] = 'E';
@@ -527,8 +592,10 @@ static void orden(const o8 *c, int total)
 	case 0x51: {
 		const o8 *pr = d + 0x4DC + 16;
 		vio_scan++;
-		if (!vio_mcc)
+		if (!vio_mcc && fw_lar())
 			queja("escanear sin MCC_UPDATE (LAR)", 0);
+		if (le16(d + 0x0A) != ((fw_ant_rx() << 1) | (fw_ant_rx() << 4) | (fw_ant_rx() << 7) | 1))
+			queja("el escaneo con otras antenas de recibir que las del firmware", le16(d + 0x0A));
 		if (n != 0x6EC || d[4] == 0 || d[4] > 40 || memcmp(pr + 10, MAC, 6) || pr[0] != 0x40 || le32(d + 0x0C) != 0x81
 		    || d[0x28] != 1)
 			queja("la orden de escaneo no es como debe", n);
@@ -727,10 +794,22 @@ static void arranca_cpu(void)
 		queja("el firmware no está entero en la SRAM", cargado_bytes);
 		return;
 	}
+	/* (la 7260 y la 3160) lo suyo, antes de soltar la CPU y tras cada
+	 * reinicio; las demás, sin ello */
+	if (!!(*prph_ref(0x04068) & 8) != V->osc || !!(csr[0x004 / 4] & 0x80000000) != V->osc) {
+		osc_mal++;
+		queja(V->osc ? "la 7260/3160 sin OSC_CLK forzado o sin el bit 31 de CSR_INT_COALESCING" :
+		      "OSC_CLK o el bit 31 de CSR_INT_COALESCING en una tarjeta que no los lleva", csr[0x004 / 4]);
+	}
+	if (cuantos_alive == 1 && xtal_hechas != V->xtal) {
+		xtal_mal++;
+		queja(V->xtal ? "la 7260, parada entre INIT y RT sin dejar su cristal de bajo consumo (los 12 pasos, en orden)" :
+		      "el cristal de bajo consumo en una tarjeta que no es la 7260", xtal_paso);
+	}
 	cuantos_alive++;
 	memset(a, 0, sizeof a);
 	pon16(a, 0xCAFE);
-	pon32(a + 4, 29);
+	pon32(a + 4, fw_esperado->ver);
 	pon32(a + 0x28, 0x00800000);
 	*prph_ref(0x02C00) = 0x00800000;
 	encola(0x01, 0, 0x8000, a, sizeof a);
@@ -742,7 +821,7 @@ static d32 p_lee(d32 r)
 	entrega();
 	switch (r) {
 	case 0x008: return int_pend;
-	case 0x028: return 0x218;		/* 7265D, paso 2 */
+	case 0x028: return V->hw_rev;		/* 218h la 7265D (paso 2); 144h la 7260; 164h la 3160; 184h la 7265 */
 	case 0x450:
 		if (!acceso())
 			nic_access_falta++;
@@ -759,7 +838,32 @@ static void p_pon(d32 r, d32 v)
 {
 	switch (r) {
 	case 0x000:
+		if (v & 0x40000000)
+			xtal(8);			/* el modo persistente */
 		csr[0] = v;
+		break;
+	case 0x0EC: {			/* los registros compartidos: 2 leer, 3 escribir */
+		d32 reg = v & 0xFFFF, que = (v >> 28) & 3;
+		if (reg >= 0x200 || (que != 2 && que != 3)) {
+			queja("un registro compartido que no es, o ni leer ni escribir", v);
+			return;
+		}
+		if (que == 2) {
+			csr[0x0F4 / 4] = shr[reg / 4];
+			return;
+		}
+		shr[reg / 4] = csr[0x0F4 / 4];
+		if (reg == 0x1C0)
+			xtal(shr[reg / 4] & 0x80000000 ? 4 : 12);
+		if (reg == 0x1DC && (shr[reg / 4] & 0x80000004) == 0x80000004)
+			xtal(6);
+		if (reg == 0x1C4 && !(shr[reg / 4] & 0x100))
+			xtal(7);
+		return;
+	}
+	case 0x214:
+		if (v & 0x10)
+			xtal(10);
 		break;
 	case 0x008: int_pend &= ~v; return;
 	case 0x020:
@@ -767,11 +871,24 @@ static void p_pon(d32 r, d32 v)
 		if (v & 0x80) {			/* reinicio: todo de nuevo */
 			imagen_viva = -1;
 			rx_listo = 0;
+			*prph_ref(0x04068) &= ~8u;	/* OSC_CLK y el modo de interrupción, como de fábrica */
+			csr[0x004 / 4] &= ~0x80000000u;
+			*prph_ref(0x03010) |= 0x200;	/* APMG_PCIDEV_STT: PERSIST_DIS */
+			shr[0x1C4 / 4] |= 0x180;
+			xtal(xtal_paso == 1 ? 2 : 5);	/* (los dos reinicios del cristal) */
 		}
 		if (v == 0)
 			arranca_cpu();
 		return;
 	case 0x024:
+		if (v & 0x400) {
+			if (!V->xtal)
+				queja("XTAL_ON en una tarjeta que no es la 7260", v);
+			xtal(1);
+		} else
+			xtal(11);
+		if (!(v & 4))
+			xtal(9);
 		csr[0x24 / 4] = (v & ~1u) | 0x08000000 | (v & 4 ? 1 : 0);
 		return;
 	case 0x444: prph_dir = v & 0xFFFFF; return;
@@ -780,6 +897,8 @@ static void p_pon(d32 r, d32 v)
 		if (!acceso())
 			nic_access_falta++;
 		*prph_ref(prph_dir) = v;
+		if (prph_dir == 0x03010 && !(v & 0x200))
+			xtal(3);			/* la persistencia: PERSIST_DIS, fuera */
 		if (prph_dir == 0x02C68)		/* SCD_QUEUE_RDPTR(0): la cola de órdenes, desde ahí */
 			tx_r0 = v & 0xFF;
 		return;
@@ -859,7 +978,7 @@ static void p_pon(d32 r, d32 v)
 
 static void p_espera(d32 us) { reloj_us += us ? us : 1; }
 static d32 p_ms(void) { reloj_us += 50; return reloj_us / 1000; }
-static d32 p_pci(int r) { return r == 0 ? 0x095A8086 : 0; }
+static d32 p_pci(int r) { return r == 0 ? V->id : 0; }
 static void p_pcip(int r, d32 v) { (void)r; (void)v; }
 static const struct iwl_plat plat = { p_lee, p_pon, p_dma, p_espera, p_ms, p_pci, p_pcip };
 
@@ -882,26 +1001,33 @@ static void seccion(d32 tipo, d32 dst, d32 tam, int semilla)
 		b[4 + i] = (o8)(i * 7 + semilla + (i >> 8));
 	tlv(tipo, b, tam + 4);
 }
-static void hace_firmware(void)
+/* «ver» 29: como el iwlwifi-7265D-29 (LAR, MPLUT, la zona extendida); 17: como
+ * el iwlwifi-7260-17 (sus capacidades y su API tal cual: DQA, sin LAR ni
+ * MPLUT; dos secciones por imagen) */
+static void hace_firmware(int ver)
 {
 	d32 v[3];
 	fwn = 0;
 	t32(0); t32(IWL_MAGIA);
 	memset(fwm + fwn, 0, 64); strcpy((char *)fwm + fwn, "modelo de pruebas de Hispa"); fwn += 64;
-	t32(29); t32(1); t32(0); t32(0);
+	t32(ver); t32(1); t32(0); t32(0);
 	seccion(IWL_TLV_SEC_RT, 0x800000, 0x9000, 1);	/* más que un trozo */
 	seccion(IWL_TLV_SEC_RT, 0x000000, 0x12000, 2);
-	seccion(IWL_TLV_SEC_RT, 0x040000, 0x3000, 3);	/* la zona extendida */
+	if (ver >= 29)
+		seccion(IWL_TLV_SEC_RT, 0x040000, 0x3000, 3);	/* la zona extendida */
 	seccion(IWL_TLV_SEC_RT, IWL_SEP_CPU1_CPU2, 0, 0);
 	seccion(IWL_TLV_SEC_INIT, 0x800000, 0x9000, 11);
 	seccion(IWL_TLV_SEC_INIT, 0x000000, 0x10000, 12);
-	seccion(IWL_TLV_SEC_INIT, 0x040000, 0x2000, 13);
+	if (ver >= 29)
+		seccion(IWL_TLV_SEC_INIT, 0x040000, 0x2000, 13);
 	seccion(IWL_TLV_SEC_INIT, IWL_SEP_CPU1_CPU2, 0, 0);
 	v[0] = 0x00330018; tlv(IWL_TLV_PHY_SKU, v, 4);
-	v[0] = 0; v[1] = 0x008C15FB; v[2] = 0x9133; tlv(IWL_TLV_DEF_CALIB, v, 12);
+	v[0] = 0; v[1] = 0x008C15FB; v[2] = ver >= 29 ? 0x9133 : 0x1133; tlv(IWL_TLV_DEF_CALIB, v, 12);
 	v[0] = 1; v[1] = 0x008C15FB; v[2] = 0; tlv(IWL_TLV_DEF_CALIB, v, 12);
 	v[0] = 1; tlv(IWL_TLV_NUM_OF_CPU, v, 4);
-	v[0] = 0; v[1] = 0x0305305A; tlv(IWL_TLV_ENABLED_CAPABILITIES, v, 8);
+	v[0] = 0; v[1] = ver >= 29 ? 0x1D9BFFFB : 0x0D9AFCFB; tlv(IWL_TLV_API_CHANGES_SET, v, 8);
+	v[0] = 0; v[1] = ver >= 29 ? 0x0305305A : 0x01051010; tlv(IWL_TLV_ENABLED_CAPABILITIES, v, 8);
+	v[0] = 2; v[1] = ver >= 29 ? 0x00116ECA : 0; tlv(IWL_TLV_ENABLED_CAPABILITIES, v, 8);
 }
 
 /* ------------------------------------------- (etapa 2) conectarse */
@@ -1076,15 +1202,19 @@ static void conecta(struct radio *r)
 	sim_entrega = w80211_rx;
 }
 
-static int una_vez(const struct iwl_fw *fw, const char *que)
+static int una_vez(const struct iwl_fw *fw, const char *que, const struct variante *var)
 {
 	struct radio *r;
 	struct w_red *l;
 	int n, i, vista_v = 0, vista_h = 0, vista_o = 0, e;
 	d32 t0;
 
-	printf("-- %s\n", que);
+	V = var;
+	printf("-- %s (el modelo: una %s, %04X:%04X, CSR_HW_REV %03Xh)\n", que, V->nombre, V->id & 0xFFFF, V->id >> 16, V->hw_rev);
 	memset(csr, 0, sizeof csr);
+	memset(shr, 0, sizeof shr);
+	xtal_paso = xtal_hechas = xtal_mal = osc_mal = vio_tx_ant_mal = vio_bt_mal = 0;
+	hw_r = rx_listo = 0; pend_c = pend_f = 0; cargado_bytes = 0;
 	int_pend = 0; nprph = 0; imagen_viva = -1; cuantos_alive = 0; nic_access_falta = 0;
 	vio_bt = vio_nvm = vio_dqa = vio_aux = vio_mcc = vio_scan = vio_phydb = vio_phydb_mal = vio_phycfg_rt = vio_power = 0;
 	orden_mal = cabecera_mal = wptr_mal = 0; fallos_modelo = 0; trozo_max = 0; tx_r0 = 0;
@@ -1096,7 +1226,7 @@ static int una_vez(const struct iwl_fw *fw, const char *que)
 	tx_r5 = tx_n = tx_auth = tx_asoc = tx_datos = tx_cifradas = tx_sta_rate = 0;
 	sim_renov_ptk = sim_renov_gtk = 0;
 	fw_esperado = fw;
-	e = iwl_arranca(&plat, 0x095A8086, fw, &r);
+	e = iwl_arranca(&plat, V->id, fw, &r);
 	mira(e == 0, "el controlador arranca la tarjeta (INIT, la calibración y la RT)");
 	if (e)
 		return -1;
@@ -1104,9 +1234,18 @@ static int una_vez(const struct iwl_fw *fw, const char *que)
 	mira(trozo_max <= 0x20000 && trozo_max > 0, "el firmware, en trozos de 128 K como mucho");
 	mira(nic_access_falta == 0, "la periferia y el FH, siempre con el «NIC access» pedido");
 	mira(memcmp(r->mac, MAC, 6) == 0, "la MAC, la del NVM (con sus octetos cambiados de dos en dos)");
-	mira(vio_nvm >= 2 && vio_bt == 2, "el NVM leído (secciones 0 y 1) y BT_CONFIG en las dos imágenes");
+	mira(vio_nvm >= 2 && vio_bt == 2 && vio_bt_mal == 0 && vio_tx_ant_mal == 0,
+	     "el NVM leído (secciones 0 y 1), BT_CONFIG en las dos imágenes (con MPLUT solo si el firmware lo tiene) y TX_ANT con las antenas del firmware");
+	mira(osc_mal == 0 && xtal_mal == 0 && xtal_hechas == V->xtal,
+	     V->xtal ? "la 7260: OSC_CLK forzado y el bit 31 de CSR_INT_COALESCING antes de cada ALIVE, y el cristal de bajo consumo al pararla entre INIT y RT" :
+	     V->osc ? "la 3160: OSC_CLK forzado y el bit 31 de CSR_INT_COALESCING antes de cada ALIVE; sin el cristal de la 7260" :
+	     "ni OSC_CLK, ni el bit 31 de CSR_INT_COALESCING, ni el cristal de bajo consumo: son de la 7260 y la 3160");
 	mira(vio_phydb == 5 && vio_phydb_mal == 0 && vio_phycfg_rt == 1, "el PHY DB devuelto entero a la RT (5 trozos, iguales) antes de PHY_CFG");
-	mira(vio_dqa == 1 && vio_aux == 1 && vio_mcc == 1 && vio_power == 1, "DQA, la estación auxiliar, POWER_TABLE y el país (MCC_UPDATE)");
+	if (fw_lar())
+		mira(vio_dqa == 1 && vio_aux == 1 && vio_mcc == 1 && vio_power == 1, "DQA, la estación auxiliar, POWER_TABLE y el país (MCC_UPDATE)");
+	else
+		mira(vio_dqa == 1 && vio_aux == 1 && vio_mcc == 0 && vio_power == 1,
+		     "DQA, la estación auxiliar y POWER_TABLE; sin MCC_UPDATE (este firmware no tiene LAR)");
 	w80211_inicia(r);
 	w80211_barrer();
 	t0 = reloj_us;
@@ -1115,7 +1254,10 @@ static int una_vez(const struct iwl_fw *fw, const char *que)
 		w80211_tic();
 		reloj_us += 10000;
 	}
-	mira(vio_scan == 1 && escaneo_canales == 13, "un escaneo LMAC de los 13 canales que dice el país");
+	if (fw_lar())
+		mira(vio_scan == 1 && escaneo_canales == 13, "un escaneo LMAC de los 13 canales que dice el país");
+	else
+		mira(vio_scan == 1 && escaneo_canales == 11, "un escaneo LMAC de los 11 canales que valen en el NVM (sin LAR)");
 	n = w80211_redes(&l);
 	for (i = 0; i < n; i++) {
 		printf("     red: canal %2d, %4d dBm, «%s», seguridad %d\n", l[i].canal, l[i].senal, l[i].ssid, l[i].seguridad);
@@ -1152,6 +1294,8 @@ static int una_vez(const struct iwl_fw *fw, const char *que)
 	mira(fallos_modelo == 0, "nada raro para el modelo");
 	iwl_resumen();
 	r->parar();
+	mira(xtal_hechas == 2 * V->xtal && fallos_modelo == 0,
+	     V->xtal ? "al parar la 7260, otra vez su cristal de bajo consumo (los 12 pasos)" : "y se para como siempre (sin el cristal de la 7260)");
 	return 0;
 }
 
@@ -1173,24 +1317,61 @@ int main(int argc, char **argv)
 		detalle = 1;
 	mira(iwl_nombres_para(0x095A8086, 0x218)[0] && !strcmp(iwl_nombres_para(0x095A8086, 0x218)[0], "iwlwifi-7265D-29.ucode"),
 	     "la 7265D (CSR_HW_REV 210h) pide el 7265D-29");
-	mira(!strcmp(iwl_nombres_para(0x095A8086, 0x144)[0], "iwlwifi-7265-17.ucode"), "la 7265 sin «D» pide el 7265-17");
+	mira(!strcmp(iwl_nombres_para(0x095A8086, 0x184)[0], "iwlwifi-7265-17.ucode"), "la 7265 sin «D» pide el 7265-17");
 	mira(iwl_reconoce(0x095A8086, NULL) == 0 && iwl_reconoce(0xA0F08086, NULL) == 1 && iwl_reconoce(0x816810EC, NULL) < 0,
 	     "la 7265 se lleva; la CNVi de Tiger Lake se reconoce pero aún no; una Realtek no es de Intel");
-	hace_firmware();
-	mira(iwl_fw_lee(fwm, fwn, &fw, e, sizeof e) == 0, "el firmware de mentira se lee");
-	una_vez(&fw, "con el firmware de mentira");
-	if (argc > 1 || getenv("IWL_FW")) {
-		const char *ruta = argc > 1 ? argv[1] : getenv("IWL_FW");
-		FILE *f = fopen(ruta, "rb");
-		static o8 real[4 << 20];
-		long n;
-		if (!f) { printf("no se puede abrir %s\n", ruta); return 1; }
-		n = fread(real, 1, sizeof real, f);
-		fclose(f);
-		mira(iwl_fw_lee(real, n, &fw, e, sizeof e) == 0, "el firmware de verdad se lee");
-		memset(sram, 0, 0x80000);
-		una_vez(&fw, ruta);
+	{
+		const char *m = NULL;
+		mira(iwl_reconoce(0x08B18086, &m) == 0 && m && !strcmp(m, "Intel Wireless-AC 7260") && iwl_reconoce(0x08B28086, NULL) == 0 &&
+		     iwl_reconoce(0x08B38086, NULL) == 0 && iwl_reconoce(0x08B48086, NULL) == 0,
+		     "la 7260 (08B1 y 08B2, la del Dell Chromebook 11 3120) y la 3160 (08B3 y 08B4) se llevan");
+		mira(!strcmp(iwl_nombres_para(0x08B18086, 0x144)[0], "iwlwifi-7260-17.ucode") && !iwl_nombres_para(0x08B18086, 0x144)[1] &&
+		     !strcmp(iwl_nombres_para(0x08B28086, 0x144)[0], "iwlwifi-7260-17.ucode") &&
+		     !strcmp(iwl_nombres_para(0x08B38086, 0x164)[0], "iwlwifi-3160-17.ucode") &&
+		     !strcmp(iwl_nombres_para(0x08B48086, 0x164)[0], "iwlwifi-3160-17.ucode"),
+		     "la 7260 pide el 7260-17 y la 3160 el 3160-17 (y ningún otro)");
 	}
-	printf("iwl_modelo: el controlador de la Intel 7265 contra el modelo: %d bien, %d fallos\n", bien, mal);
+	hace_firmware(29);
+	mira(iwl_fw_lee(fwm, fwn, &fw, e, sizeof e) == 0, "el firmware de mentira (29) se lee");
+	una_vez(&fw, "con el firmware de mentira (29, con LAR)", &V7265D);
+	hace_firmware(17);
+	mira(iwl_fw_lee(fwm, fwn, &fw, e, sizeof e) == 0 && iwl_fw_capa(&fw, IWL_CAPA_DQA) && !iwl_fw_capa(&fw, IWL_CAPA_LAR),
+	     "el firmware de mentira (17) se lee: con DQA y sin LAR, como el iwlwifi-7260-17");
+	memset(sram, 0, 0x80000);
+	una_vez(&fw, "con el firmware de mentira (17, sin LAR)", &V7260);
+	{
+		/* los de verdad: los argumentos, o IWL_FW (uno o varios, con espacios) */
+		static char lista[2048];
+		char *rutas[16], *q;
+		int nr = 0, k;
+
+		for (k = 1; k < argc && nr < 16; k++)
+			rutas[nr++] = argv[k];
+		if (!nr && getenv("IWL_FW")) {
+			snprintf(lista, sizeof lista, "%s", getenv("IWL_FW"));
+			for (q = strtok(lista, " "); q && nr < 16; q = strtok(NULL, " "))
+				rutas[nr++] = q;
+		}
+		for (k = 0; k < nr; k++) {
+			const char *ruta = rutas[k], *base = strrchr(ruta, '/');
+			const struct variante *var;
+			FILE *f = fopen(ruta, "rb");
+			static o8 real[4 << 20];
+			long n;
+			if (!f) { printf("no se puede abrir %s\n", ruta); return 1; }
+			n = fread(real, 1, sizeof real, f);
+			fclose(f);
+			mira(iwl_fw_lee(real, n, &fw, e, sizeof e) == 0, "el firmware de verdad se lee");
+			/* la tarjeta del modelo, la del firmware: por su nombre; y si no
+			 * lo dice, por lo que tiene (LAR: la 7265D; una antena: la 3160) */
+			base = base ? base + 1 : ruta;
+			var = strstr(base, "7260") ? &V7260 : strstr(base, "3160") ? &V3160 : strstr(base, "7265-") ? &V7265 :
+			      strstr(base, "7265D") || strstr(base, "3168") || iwl_fw_capa(&fw, IWL_CAPA_LAR) ? &V7265D :
+			      ((fw.phy_sku >> 16) & 0xF) == 1 ? &V3160 : &V7260;
+			memset(sram, 0, 0x80000);
+			una_vez(&fw, ruta, var);
+		}
+	}
+	printf("iwl_modelo: el controlador de las Intel 7265 y 7260 contra el modelo: %d bien, %d fallos\n", bien, mal);
 	return mal != 0;
 }

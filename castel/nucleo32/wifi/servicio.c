@@ -82,7 +82,7 @@ static const struct conductor conductores[] = {
 	{ "Broadcom BCM43224/43225/4313 (brcmsmac)", brcm_busca, brcm_monta, brcm_enciende, brcm_cuentas, NULL,
 	  brcm_radio_apagada, brcm_mira_patilla },
 	{ "Atheros AR9285/AR9280/AR9287 (ath9k)", ath_busca, ath_monta, ath_enciende, ath_cuentas, ath_resumen },
-	{ "Intel Wireless-AC 7265/3165 (como iwlwifi/MVM; con su firmware en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", iwl_busca, iwl_monta, iwl_enciende, iwl_cuentas, iwl_resumen },
+	{ "Intel Wireless-AC 7265/3165/3168 y 7260/3160 (como iwlwifi/MVM; con su firmware en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", iwl_busca, iwl_monta, iwl_enciende, iwl_cuentas, iwl_resumen },
 	/* (RTL8723BS) la última: no está en el PCI (va por SDIO, la tercera
 	 * controladora SDHCI de las tabletas Bay Trail) */
 	{ "Realtek RTL8723BS por SDIO (las tabletas Bay Trail; rtl8723bs de Linux; con su firmware rtl8723bs_nic.bin en X:\\FIRMWARE, \\FIRMWARE o \\HISPA\\FIRMWARE)", rtl_busca, rtl_monta, rtl_enciende, rtl_cuentas, rtl_resumen, NULL, NULL, rtl_recupera },
@@ -372,7 +372,7 @@ int hl_lee_texto(const char *r, char *d, int cabe)
  * la memoria: «\»), se copia a lo instalado (C:\HISPA\WIFI.BIN; el de
  * antes, una vez, a C:\HISPA\WIFI.ANT), para que lo instalado lo use sin
  * reinstalar. Si ya es igual, no se escribe nada */
-#define WIFI_COMPILADO "pentium-0814, " __DATE__ " " __TIME__
+#define WIFI_COMPILADO "pentium-0831, " __DATE__ " " __TIME__
 static u8 copia_a[16384], copia_b[16384];
 
 static int copia_archivo(const char *de, const char *a, int si_igual_no)
@@ -1698,6 +1698,7 @@ static void atiende(struct pedido *p, u8 *d)
 static void busca_aparato(void)
 {
 	int bus, df, i;
+	const char *m_intel = NULL;
 
 	for (bus = 0; bus < 256; bus++)
 		for (df = 0; df < 256; df++) {
@@ -1715,7 +1716,7 @@ static void busca_aparato(void)
 				for (i = 0; ids_ath[i]; i++)
 					if ((id >> 16) == ids_ath[i])
 						goto hallado;
-			if (iwl_reconoce(id, NULL) >= 0)		/* (INTEL) */
+			if (iwl_reconoce(id, &m_intel) >= 0)		/* (INTEL) */
 				goto hallado;
 			if ((hl_pci_lee(bus, df, 8) >> 24) == 0x02)
 				hl_log(2, "PCI %02x:%02x.%d: %04X:%04X (red; clase %06X)\n", bus, df >> 3, df & 7,
@@ -1729,6 +1730,10 @@ hallado:
 			snprintf(nombre_tarjeta, sizeof nombre_tarjeta, "%s %04X:%04X",
 				 (id & 0xffff) == 0x14e4 ? "Broadcom" : (id & 0xffff) == 0x168c ? "Atheros" : "Intel",
 				 id & 0xffff, id >> 16);
+			/* (INTEL, el Dell Chromebook 11 3120) de las Intel que se llevan,
+			 * su modelo: si falta su firmware, la ventana dice de cuál */
+			if ((id & 0xffff) == 0x8086 && m_intel && iwl_reconoce(id, NULL) == 0)
+				snprintf(nombre_tarjeta, sizeof nombre_tarjeta, "%s", m_intel);
 			return;
 		}
 }
@@ -1943,8 +1948,11 @@ static int carga_fw_intel(void)
 		for (k = 0; carpetas_fw[k]; k++) {
 			snprintf(r, sizeof r, "%s\\%s", carpetas_fw[k], nombres[i]);
 			v = prueba_fw(r, nombres[i], 0);
-			if (v)
+			if (v) {
+				if (v < 0)
+					avisa("El firmware de la Wi-Fi de Intel (%s) no vale o no se lee: mire WIFI.LOG.", nombres[i]);
 				return v > 0 ? 0 : -1;
+			}
 		}
 	/* sin el nombre largo: cualquier .UCO con la cabecera de iwlwifi */
 	for (k = 0; nombres && nombres[0] && carpetas_fw[k]; k++) {
@@ -1960,12 +1968,17 @@ static int carga_fw_intel(void)
 			v = prueba_fw(r, nombres[0], 1);
 			if (v) {
 				sc(SC_CERRAR, m, 0, 0);
+				if (v < 0)
+					avisa("El firmware de la Wi-Fi de Intel (%s) no vale o no se lee: mire WIFI.LOG.", e.nombre);
 				return v > 0 ? 0 : -1;
 			}
 		}
 		sc(SC_CERRAR, m, 0, 0);
 	}
-	hl_log(0, "FALTA EL FIRMWARE de la tarjeta Intel. Es de Intel (no es libre: no va con Hispa-DOS).\n");
+	/* (el Dell Chromebook 11 3120: se vivió como «no ha detectado Wi-Fi») lo
+	 * que pasa, a la vista en la ventana del Wi-Fi, no solo en WIFI.LOG */
+	avisa("Falta el firmware de la Wi-Fi de Intel: %s en \\FIRMWARE (mire WIFI.LOG).", nombres && nombres[0] ? nombres[0] : "?");
+	hl_log(0, "FALTA EL FIRMWARE de la tarjeta %s. Es de Intel (no es libre: no va con Hispa-DOS).\n", nombre_tarjeta);
 	{
 		static char t[400];
 		int q = 0;
@@ -2148,8 +2161,13 @@ static int arranca(void)
 			hl_log(0, "  %s\n", conductores[k].familia);
 		return -1;
 	}
-	if (e < 0)
+	if (e < 0) {
+		/* (INTEL) reconocida, pero de las que aún no se llevan (o sin
+		 * dirección de la BIOS): que la ventana lo diga */
+		if (k > 0 && conductores[k - 1].busca == iwl_busca)
+			avisa("La tarjeta %s aún no se sabe llevar: lo que es, en WIFI.LOG.", nombre_tarjeta);
 		return -1;
+	}
 	hl_log(2, "Se usa la radio de las %s\n", cond->familia);
 	hl_log(2, "PASO 1 de 3 hecho: tarjeta encontrada. Sigue el 2: despertarla, leer sus datos de fábrica y montar el controlador\n");
 	vuelca_registro();
@@ -2167,6 +2185,8 @@ static int arranca(void)
 	hl_monton_info(&t, &u, &pk);
 	if (e) {
 		hl_log(0, "PASO 2 de 3: el controlador no se ha podido montar (%d)\n", e);
+		if (cond->busca == iwl_busca)		/* (INTEL) */
+			avisa("La Wi-Fi de Intel no arranca con su firmware: mande WIFI.LOG para arreglarlo.");
 		return -1;
 	}
 	hl_log(2, "PASO 2 de 3 hecho: controlador montado (montón: %u KB). Sigue el 3: encender la radio\n", u >> 10);

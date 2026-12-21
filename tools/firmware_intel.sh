@@ -15,15 +15,21 @@
 #
 # Sin nombres, los de las tarjetas que se llevan (la familia 7000: 7265D y
 # 3165 con el 7265D-29; la 7265 sin «D» con el 7265-17; la 3168 con el
-# 3168-29). Comprueba cada archivo con build/iwl_analiza si está hecho.
+# 3168-29; la 7260, la del Dell Chromebook 11 3120, con el 7260-17, y la 3160
+# con el 3160-17: el 17 es el último que publicó Intel para ellas). Comprueba
+# cada archivo con build/iwl_analiza si está hecho.
 set -eu
 DEST=${1:?uso: firmware_intel.sh CARPETA [archivo.ucode...]}
 shift
-LISTA=${*:-iwlwifi-7265D-29.ucode iwlwifi-7265-17.ucode iwlwifi-3168-29.ucode}
+LISTA=${*:-iwlwifi-7265D-29.ucode iwlwifi-7265-17.ucode iwlwifi-3168-29.ucode iwlwifi-7260-17.ucode iwlwifi-3160-17.ucode}
 BASE=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain
 RAIZ=$(dirname "$(readlink -f "$0")")/..
 mkdir -p "$DEST/FIRMWARE"
-curl -s -f -o "$DEST/FIRMWARE/LICENCE.iwlwifi_firmware" "$BASE/LICENCE.iwlwifi_firmware"
+# (la licencia: linux-firmware la llevó de la raíz a LICENSES/, con guion; se
+# deja con su nombre de siempre, el que dicen WHENCE y la documentación)
+curl -s -f -o "$DEST/FIRMWARE/LICENCE.iwlwifi_firmware" "$BASE/LICENSES/LICENCE.iwlwifi-firmware" ||
+  curl -s -f -o "$DEST/FIRMWARE/LICENCE.iwlwifi_firmware" "$BASE/LICENCE.iwlwifi_firmware" ||
+  { rm -f "$DEST/FIRMWARE/LICENCE.iwlwifi_firmware"; echo "(!) no se puede bajar la licencia (LICENCE.iwlwifi_firmware): el firmware no se debe repartir sin ella" >&2; }
 for f in $LISTA; do
   if curl -s -f -o "$DEST/FIRMWARE/$f" "$BASE/intel/iwlwifi/$f"; then
     echo "$f: $(stat -c %s "$DEST/FIRMWARE/$f") octetos, SHA-256 $(sha256sum "$DEST/FIRMWARE/$f" | cut -c1-16)..."

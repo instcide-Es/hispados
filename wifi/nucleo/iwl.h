@@ -3,8 +3,9 @@
  * Hispa-Pentium): lo que el servicio (castel/nucleo32/wifi/servicio.c) ve de
  * wifi/nucleo/radio_iwl.c. Un controlador nuevo, escrito aquí, que hace lo
  * que hace iwlwifi de Linux (el transporte PCIe «gen1» y la capa MVM) para
- * la familia 7000 (Wireless-AC 7265, 7265D y 3165, la del ASUS GL553VD) con
- * su firmware de Intel, que no va con el sistema: se busca en
+ * la familia 7000 (Wireless-AC 7265, 7265D y 3165, la del ASUS GL553VD; y
+ * las 7260 y 3160: la 7260 del Dell Chromebook 11 3120) con su firmware de
+ * Intel, que no va con el sistema: se busca en
  * \HISPA\FIRMWARE\ (docs/PENTIUM.md, «El Wi-Fi de Intel»).
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.

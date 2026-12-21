@@ -11,7 +11,7 @@ dónde sale.
 | `linux/bcma/`, `linux/include/linux/bcma/`, `linux/include/linux/ssb/`, `linux/cordic.c`, `linux/include/linux/cordic.h` | El bus interno de los chips de Broadcom, las definiciones de la SPROM y el cálculo CORDIC | contribuidores de Linux | GPL-2.0 (la del núcleo de Linux: «solo versión 2»; el texto, en `/LICENSE`) |
 | `nucleo/sdio.c`, `nucleo/radio_rtl_pc.c` | (RTL8723BS) El SDIO sobre una controladora SDHCI y dónde está la de la Realtek en un equipo de verdad | Hispa-DOS | GPL-2.0 o posterior |
 | `nucleo/radio_rtl.c`, `linux/rtl8723bs/` | (RTL8723BS) El controlador de la Realtek RTL8723BS (SDIO) y sus tablas (MAC_REG, PHY_REG, AGC_TAB, RadioA): lo mínimo de `drivers/staging/rtl8723bs` de **Linux 6.6** (etiqueta `v6.6`), con sus registros, valores y orden; las tablas, tal cual de `hal/HalHWImg8723B_*.c` | Realtek (Copyright(c) 2007 - 2012 Realtek Corporation) y contribuidores de Linux | GPL-2.0 («solo versión 2»: el aviso, al principio de cada archivo) |
-| `nucleo/radio_iwl.c`, `nucleo/radio_iwl_pc.c`, `nucleo/iwl_fw.c` | (INTEL) El controlador propio de las Intel de la familia 7000 (Wireless-AC 7265/3165/3168): escribe de nuevo lo que hace iwlwifi (el transporte PCIe «gen1» y la capa MVM) con el firmware de Intel, que no va en el repositorio | Hispa-DOS | GPL-2.0 o posterior |
+| `nucleo/radio_iwl.c`, `nucleo/radio_iwl_pc.c`, `nucleo/iwl_fw.c` | (INTEL) El controlador propio de las Intel de la familia 7000 (Wireless-AC 7265/3165/3168 y 7260/3160): escribe de nuevo lo que hace iwlwifi (el transporte PCIe «gen1» y la capa MVM) con el firmware de Intel, que no va en el repositorio | Hispa-DOS | GPL-2.0 o posterior |
 | `firmware/` | El microcódigo de la tarjeta | Broadcom | `firmware/LICENCE.broadcom_bcm43xx`: se puede usar y repartir completo y sin modificar; no es software libre |
 
 ## Los fuentes de Linux
@@ -52,7 +52,7 @@ compilar; lo que falte saldrá como error en `compat/hispa_linux.h` o
 610.812), tal cual. En el sistema instalado se llaman `BCM43XX.FW` y
 `BCM43XXH.FW`, con la licencia en `BCM43XX.TXT`.
 
-## La Intel 7265 (`nucleo/radio_iwl.c`)
+## Las Intel 7265 y 7260 (`nucleo/radio_iwl.c`)
 
 **Qué hace (28/11/2026)**: encontrar la tarjeta, cargar el firmware
 (`iwlwifi-7265D-29.ucode`, de linux-firmware, buscado fuera del repositorio),
@@ -69,6 +69,32 @@ con las Broadcom: el firmware no tiene claves (como iwlwifi con
 detrás: conectar con «HispaPrueba» (WPA2), ARP, DHCP, las renovaciones de
 las dos claves, 600 tramas seguidas y 8 MB con las claves renovándose
 (`IWL_FW=ruta del .ucode` para correrlo también con el firmware de verdad).
+
+**La 7260 y la 3160 (21/12/2026; la 7260 del Dell Chromebook 11 3120,
+`8086:08B1`)**: el mismo controlador, con su firmware, el 17
+(`iwlwifi-7260-17.ucode`, `iwlwifi-3160-17.ucode`). Lo de la tarjeta (por el
+ID del PCI, como `cfg/7000.c` de Linux): el oscilador de L1 forzado
+(`OSC_CLK`) y el bit 31 de `CSR_INT_COALESCING` en las dos, y en la 7260, al
+pararla, el cristal de bajo consumo (`xtal_bajo`). Lo del firmware (por sus
+TLV): tiene DQA y las mismas órdenes que el 29, pero no LAR (no se le manda
+`MCC_UPDATE`; los canales, los de su NVM) ni MPLUT, y las antenas son las de
+su `PHY_SKU`. El modelo de `iwl_modelo.c` es una 7265D con un firmware 29 y
+una 7260 con un 17 (y, con los `.ucode` de verdad, la que diga cada uno):
+`IWL_FW="ruta ruta..."`. Los firmwares se bajan con
+`tools/firmware_intel.sh CARPETA` (con su licencia) y van en `X:\FIRMWARE`
+o `\HISPA\FIRMWARE`.
+
+**Falta probar en el Chromebook (la 7260)**, en `WIFI.LOG`, por orden: `iwl:
+Intel Wireless-AC 7260, CSR_HW_REV 00000144 (tipo 014: 7260, ...)`, `iwl:
+firmware 17: con DQA, sin LAR ...`, `imagen INIT cargada`, `ALIVE bien`, `MAC
+...`, `NVM versión ...; canales de 2,4 GHz que valen: N`, `calibrada: N
+trozos del PHY DB`, `imagen RT cargada`, otro `ALIVE bien`, `este firmware
+no tiene LAR`, `en marcha`, `escaneando N canales` y las redes. Si se para
+antes: `la tarjeta no se deja preparar`, `el reloj de la tarjeta no
+arranca`, `(!) la 7260 no despierta para dejar su cristal de bajo consumo`,
+`el firmware (...) no dice ALIVE`, `la calibración no acaba`, `FALLO DEL
+FIRMWARE (CSR_INT ...)` o `la orden NN ... no tiene respuesta`. Y al
+conectar, lo de abajo, igual que en el ASUS.
 
 **Falta probar en el ASUS GL553VD**: todo con la tarjeta de verdad. En
 `WIFI.LOG`, las líneas `iwl: con el punto de acceso`, `iwl: TIME_EVENT ...
