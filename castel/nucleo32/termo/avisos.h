@@ -11,7 +11,11 @@
 #define AVISOS_H
 
 #define AV_MAX 10	/* cuántos avisos caben en la lista */
-#define AV_TXT 320	/* lo que mide el texto de cada uno */
+/* (AV-5) el texto de cada aviso, entero: el veredicto del disco (disco.c lo
+ * arma en un buffer de 700) tiene que caber SIN cortarse, porque lo que se
+ * perdería es el final («…haga copia y cambie el disco»), que es lo que importa;
+ * y la línea de una parada de seguridad (hasta ~345) también entra holgada */
+#define AV_TXT 800	/* lo que mide el texto de cada uno */
 #define AV_ATENCION 1	/* menos grave: vigílelo */
 #define AV_MAL 2	/* grave: hay que hacer algo */
 

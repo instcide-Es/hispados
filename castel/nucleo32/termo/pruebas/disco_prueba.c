@@ -249,6 +249,22 @@ int main(void)
 			avisos_bloque(bl, sizeof bl, av, na), fputs(bl, stdout);
 	}
 
+	/* 9. (AV-5) un veredicto de disco largo no debe perder la frase final («…
+	 * cambie el disco»): el texto entra entero en el aviso, no se corta */
+	{
+		struct aviso av2[AV_MAX];
+		char largo[AV_TXT], bl2[AV_MAX * AV_TXT + 200];
+		int na2 = 0, k2;
+
+		for (k2 = 0; k2 < 600; k2++)
+			largo[k2] = (char)('a' + k2 % 26);
+		snprintf(largo + 600, sizeof largo - 600, " Haga copia de los datos cuanto antes y cambie el disco.");
+		na2 = aviso_pon(av2, na2, AV_MAL, largo);
+		avisos_bloque(bl2, sizeof bl2, av2, na2);
+		mira("AVISOS/AV-5: un veredicto largo (más de 600 letras) conserva la frase final «cambie el disco»", strstr(bl2, "cambie el disco.") != 0, bl2);
+		mira("AVISOS/AV-5: el texto largo entra entero (no se corta a 320)", (int)strlen(av2[0].txt) > 600, "");
+	}
+
 	if (getenv("DI_ENSENA"))
 		di_informe(D, 4, 0, t, sizeof t), fputs(t, stdout);
 	return fallos ? 1 : 0;

@@ -3172,7 +3172,7 @@ static int peligro_nivel, peligro_n;
 
 static void recalcula_peligros(void)
 {
-	struct aviso av[AV_MAX];
+	static struct aviso av[AV_MAX];	/* (no reentrante; fuera de la pila, que el aviso es grande) */
 	int n = junta_avisos(av), i;
 
 	peligro_n = n;
