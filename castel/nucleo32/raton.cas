@@ -590,6 +590,19 @@ módulo Raton
         reponer(k)
     fin
 
+    ; (CHROMEBOOK) lo mismo, de un touchpad que dice cada dedo (el de Elan
+    ; por I2C: elantp.cas ha puesto td_hay, td_x y td_y): touchpad.cas elige
+    ; el que manda y el botón del clickpad hundido (tp_ranuras)
+    público función tp_ranuras_de_usb(palma: bool, hundido: bool)
+        variable k: nat32
+        k := sin_interrupciones()
+        mira_teclas()
+        tp_ranuras(palma, hundido, tics)
+        aplica_tp()
+        último_toque := falso
+        reponer(k)
+    fin
+
     ; (TOUCHPAD) un octeto de RATON /INYECTA, como si llegara del touchpad (solo con «tp_simulado»)
     público función tp_inyecta(d: nat32): bool
         variable b: nat32

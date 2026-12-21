@@ -107,6 +107,80 @@ static u32 gas_es(const ACPI_GENERIC_ADDRESS *g)
  * núcleo decide qué hacer (Panel de control > Energía) */
 static u32 pm1a_evt, pm1_largo;
 
+/* (TAPA, 21/12/2026) la tapa del portátil (PNP0C0D): su _LID (distinto de
+ * cero, abierta) se mira POR SONDEO, una vez por segundo y con la tarea
+ * quieta, porque este servicio no atiende la SCI (los avisos _Qxx del
+ * controlador embebido no llegan). Leerla es interpretar un método corto que
+ * lee un octeto del controlador embebido: lo que tarda la primera vez se
+ * apunta, y si pasa de 50 ms se mira cada 5 s. El núcleo (el escritorio)
+ * apaga la pantalla con la tapa cerrada; NUNCA apaga el equipo. */
+static ACPI_HANDLE tapa_h;
+static int tapa_buscada, tapa_va;
+static char tapa_ruta[64];
+
+static ACPI_STATUS una_tapa(ACPI_HANDLE h, UINT32 nivel, void *ctx, void **ret)
+{
+	(void)nivel; (void)ctx; (void)ret;
+	tapa_h = h;
+	return AE_CTRL_TERMINATE;
+}
+
+static void mira_tapa(void)
+{
+	static u64 ultima;
+	static u32 cada_us = 1000000u, fallos;
+	ACPI_BUFFER b;
+	ACPI_OBJECT o;
+	ACPI_STATUS s;
+	u64 t0;
+	u32 ms, v;
+
+	if (!tapa_buscada) {
+		tapa_buscada = 1;
+		pe.tapa = 0xFF;
+		AcpiGetDevices("PNP0C0D", una_tapa, NULL, NULL);
+		if (!tapa_h)
+			return;
+		b.Length = sizeof tapa_ruta;
+		b.Pointer = tapa_ruta;
+		if (ACPI_FAILURE(AcpiGetName(tapa_h, ACPI_FULL_PATHNAME, &b)))
+			tapa_ruta[0] = 0;
+	}
+	if (!tapa_h || fallos >= 5)
+		return;
+	t0 = mq_ahora_us();
+	if (ultima && t0 - ultima < cada_us)
+		return;
+	if (!tarea_quieta())
+		return;
+	ultima = t0;
+	b.Length = sizeof o;
+	b.Pointer = &o;
+	ec_solo_lectura = 1;
+	s = AcpiEvaluateObjectTyped(tapa_h, "_LID", NULL, &b, ACPI_TYPE_INTEGER);
+	ec_solo_lectura = 0;
+	ms = (u32)((mq_ahora_us() - t0) / 1000);
+	if (ACPI_FAILURE(s)) {
+		if (++fallos == 1 || fallos == 5)
+			reg("ACPI: (TAPA) %s._LID no se puede leer: %s%s\n", tapa_ruta, AcpiFormatException(s),
+			    fallos == 5 ? "; no se mira más" : "");
+		if (fallos >= 5)
+			pe.tapa = 0xFF;
+		return;
+	}
+	fallos = 0;
+	v = o.Integer.Value ? 0 : 1;
+	if (!tapa_va) {
+		tapa_va = 1;
+		if (ms > 50)
+			cada_us = 5000000u;
+		reg("ACPI: (TAPA) la tapa (%s), por sondeo de _LID cada %u s (leerla tarda %u ms; los avisos del controlador embebido no se atienden): %s\n",
+		    tapa_ruta, cada_us / 1000000u, ms, v ? "cerrada" : "abierta");
+	} else if (v != pe.tapa)
+		reg("ACPI: (TAPA) la tapa, %s\n", v ? "cerrada" : "abierta");
+	pe.tapa = v;
+}
+
 static void prepara_boton(void)
 {
 	u32 en;
@@ -472,6 +546,11 @@ static ACPI_STATUS un_dispositivo(ACPI_HANDLE h, UINT32 nivel, void *ctx, void *
 		 * informe decía que lo llevaba ACPI.BIN */
 		pon_texto(disp.controlador, "ACPI.BIN", sizeof disp.controlador);
 		pon_texto(disp.detalle, "se atiende por el registro de sucesos de ACPI (PM1)", sizeof disp.detalle);
+		disp.estado = DISP_FUNCIONA;
+	} else if (es(disp.pnp, "PNP0C0D") && tapa_va && !strcmp(ruta, tapa_ruta)) {
+		/* (TAPA) la tapa la mira ACPI.BIN por sondeo (mira_tapa) */
+		pon_texto(disp.controlador, "ACPI.BIN", sizeof disp.controlador);
+		pon_texto(disp.detalle, "se mira por sondeo (_LID); cerrada, la pantalla se apaga (Panel > Energía)", sizeof disp.detalle);
 		disp.estado = DISP_FUNCIONA;
 	} else if (es(disp.pnp, "PNP0A03") || es(disp.pnp, "PNP0A08")) {
 		pon_texto(disp.controlador, "pci.cas", sizeof disp.controlador);
@@ -1333,6 +1412,7 @@ int servicio_principal(void)
 	reg("ACPI.BIN: el servicio de ACPI de Hispa-Pentium (núcleo %u); el reloj del procesador da %u vueltas por ms\n",
 	    LL_VERSION, pet.tsc_ms);
 	pe.version = PE_VERSION;
+	pe.tapa = 0xFF;		/* (TAPA) hasta que se lea */
 	pe.reset_esp = 0xFF;
 	for (;;) {
 		n = nucleo_llamada(LL_PASO, 0);
@@ -1418,6 +1498,8 @@ int servicio_principal(void)
 		/* (dispositivos) una vez, con la tarea quieta y ya leída la batería */
 		if (preparado == 1 && apm.fase != FASE_EMPEZANDO && apm.fase != FASE_ERROR && tarea_quieta()) {
 			preparado = 2;
+			if (!tiene(args, "sintapa"))
+				mira_tapa();	/* (TAPA) antes de apuntar los dispositivos: que la tapa salga con quien la lleva */
 			if (!tiene(args, "acpisindisp")) {
 				apunta_dispositivos();
 				todos_al_nucleo();	/* (INFORME-TODO) */
@@ -1430,6 +1512,8 @@ int servicio_principal(void)
 		}
 		if (preparado)
 			mira_boton();	/* (PANEL) */
+		if (preparado == 2 && !tiene(args, "sintapa"))
+			mira_tapa();	/* (TAPA) */
 		ta_vuelta();			/* (TERMO) */
 		vacia_registro(1);
 		/* un tic de HSPACPI son 54,9 ms; uno de Hispa-Pentium, 10 */

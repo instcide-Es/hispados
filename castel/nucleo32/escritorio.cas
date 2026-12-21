@@ -222,6 +222,7 @@ módulo Escritorio
     variable foco_panel: nat32
     variable prefs_vistas: nat32                ; los cambios de Preferencias ya pintados
     variable v_negra: nat32                     ; la pantalla apagada (una ventana negra encima de todo)
+    variable negra_por_tapa: bool               ; (TAPA) ... porque la tapa está cerrada
     variable quieto_desde: nat32                ; los tics de la última tecla o el último movimiento
     variable teclas_vistas, paquetes_vistos, usb_vistos: nat32
     variable batería_baja: nat32                ; las lecturas seguidas con la batería por debajo (sin cable)
@@ -4542,10 +4543,51 @@ módulo Escritorio
     ; control > Energía): se pone negra (una ventana encima de todo; sin
     ; DPMS, la luz de la pantalla sigue encendida) hasta que se mueve el
     ; ratón o se pulsa una tecla
+    función pantalla_negra(): bool
+        variable l: puntero a Lienzo
+        v_negra := crear_ventana("pantalla apagada", 0, 0, pantalla.ancho, pantalla.alto, SIN_MARCO ob ENCIMA, 0)
+        si v_negra = 0 entonces devolver falso fin
+        l := lienzo_de(v_negra)
+        si l <> nulo entonces rectángulo(valor(l), 0, 0, pantalla.ancho, pantalla.alto, 0) fin
+        repintada(v_negra, 0, 0, pantalla.ancho, pantalla.alto)
+        devolver cierto
+    fin
+
     función vigila_pantalla()
         variable n, min: nat32
         variable d: arreglo [1] de nat32
-        variable l: puntero a Lienzo
+        ; (TAPA, 21/12/2026) con la tapa cerrada (la dice el servicio de ACPI,
+        ; por sondeo de _LID) la pantalla se apaga, y se enciende al abrirla
+        ; (Panel de control > Energía). El equipo sigue encendido: cerrar la
+        ; tapa NUNCA lo apaga (la regla del botón de encendido). Mientras
+        ; está cerrada, ni el ratón ni las teclas la encienden
+        hay_tapa_ahora := hay_tapa()
+        si tapa_cerrada() y ajuste(AJ_TAPA) = 1 entonces
+            si no negra_por_tapa entonces
+                si v_negra = 0 entonces
+                    si no pantalla_negra() entonces devolver fin
+                fin
+                negra_por_tapa := cierto
+                tomar_consola()
+                escribir("escritorio: la pantalla, apagada (la tapa está cerrada; el equipo sigue encendido)\n")
+                soltar_consola()
+            fin
+            devolver
+        fin
+        si negra_por_tapa entonces
+            negra_por_tapa := falso
+            teclas_vistas := teclas + paquetes
+            quieto_desde := tics
+            si v_negra <> 0 entonces
+                cerrar_ventana(v_negra, 0)
+                v_negra := 0
+                repintar_todo()
+            fin
+            tomar_consola()
+            escribir("escritorio: la pantalla, encendida otra vez (la tapa, abierta)\n")
+            soltar_consola()
+            devolver
+        fin
         n := teclas + paquetes
         si n <> teclas_vistas entonces
             teclas_vistas := n
@@ -4562,11 +4604,7 @@ módulo Escritorio
         fin
         min := ajuste(AJ_PANTALLA_APAGAR)
         si min = 0 o v_negra <> 0 o tics - quieto_desde < min * 60 * HZ entonces devolver fin
-        v_negra := crear_ventana("pantalla apagada", 0, 0, pantalla.ancho, pantalla.alto, SIN_MARCO ob ENCIMA, 0)
-        si v_negra = 0 entonces devolver fin
-        l := lienzo_de(v_negra)
-        si l <> nulo entonces rectángulo(valor(l), 0, 0, pantalla.ancho, pantalla.alto, 0) fin
-        repintada(v_negra, 0, 0, pantalla.ancho, pantalla.alto)
+        si no pantalla_negra() entonces devolver fin
         d[0] := min
         tomar_consola()
         imprimir("escritorio: la pantalla, apagada (tras %u min sin tocar nada)\n", d)

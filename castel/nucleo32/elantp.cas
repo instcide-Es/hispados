@@ -7,8 +7,10 @@
 ;  absoluto (que mande los dedos) y se le lee cada 10 ms (su interrupción
 ;  es la 51 del IOAPIC, que el núcleo no lleva: se sondea, como la pantalla
 ;  táctil del Acer One 10). Cada informe va al analizador de los touchpads
-;  (touchpad.cas, por Raton.tp_de_usb: mover, tocar para hacer clic, dos
-;  dedos para la rueda, los bordes, apretar el touchpad).
+;  (touchpad.cas, por Raton.tp_ranuras_de_usb, con TODOS los dedos: mover,
+;  tocar para hacer clic, dos dedos para la rueda, los bordes; y hundir el
+;  touchpad: con dos dedos o en la esquina de abajo a la derecha, el botón
+;  secundario).
 ;  El protocolo, y de dónde se sabe (Elan no lo publica: «DE DÓNDE SALE EL
 ;  PROTOCOLO»), en elan.cas. Escrito de nuevo, sin copiar ni traducir código.
 ;  Para el registro del arranque (ARRANQUE.TXT): lo que contesta a cada
@@ -30,7 +32,7 @@ módulo Elantp
     variable buf: arreglo [160] de byte
     variable inf: Informe_elan
     variable dd: arreglo [8] de nat32
-    variable enseñados: nat32
+    variable enseñados, hundidos: nat32
 
     ; lee el registro reg (n octetos, en buf)
     función lee(reg: nat32, n: nat32): bool
@@ -61,7 +63,6 @@ módulo Elantp
 
     función atiende(nada: nat32)
         variable r, k, vez, b, seguidos: nat32
-        variable z, w: ent32
         variable dicho: bool
         vez := 0
         seguidos := 0
@@ -84,15 +85,17 @@ módulo Elantp
                 sino si elan_informe(buf, E_LARGO_INFORME, inf) entonces
                     elan_informes := elan_informes + 1
                     si inf.dedos > 0 o inf.botón entonces enseña(16, "informe (sus 16 primeros octetos)") fin
-                    b := 0
-                    si inf.botón entonces b := TP_IZQUIERDO fin
-                    si inf.dedos = 0 entonces
-                        tp_de_usb(tp_x, tp_y, 0, 4, b)
-                    sino
-                        z := 60
-                        w := elan_a_w(inf)
-                        tp_de_usb(elan_a_x(inf.x[0], x_máx), elan_a_y(inf.yy[0], x_máx, y_máx), z, w, b)
+                    ; (para el registro) los primeros con el touchpad hundido,
+                    ; enteros: qué dice de los dedos al apretarlo
+                    si inf.botón y hundidos < 6 entonces
+                        hundidos := hundidos + 1
+                        apunta1("elan: hundido, con %u dedos:", inf.dedos)
+                        para b desde 0 hasta 15 hacer apunta1(" %02X", buf[b]) fin
+                        apunta0("\n")
                     fin
+                    ; todos los dedos, al analizador: allí se elige el que
+                    ; manda y qué botón es el touchpad hundido (tp_ranuras)
+                    tp_ranuras_de_usb(elan_a_ranuras(inf, x_máx, y_máx), inf.botón)
                 fin
             fin
             vez := vez + 1

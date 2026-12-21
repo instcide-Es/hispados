@@ -15,13 +15,21 @@
 ;    e HH HH ...        una lectura del touchpad de Elan (34 octetos): lo que dice
 ;    p REG              (hexadecimal) los octetos para leer ese registro
 ;    w REG VALOR        (hexadecimal) los octetos para escribirlo
+;  Y el camino entero, del informe de Elan a lo que hace el ratón (por
+;  touchpad.cas, como en elantp.cas: elan_a_ranuras y tp_ranuras):
+;    t TEXTO            dice «caso: TEXTO»
+;    z                  se empieza de nuevo (el analizador, como recién puesto)
+;    c N                (decimal) el ajuste «hundir con dos dedos o en la esquina: secundario» (1 o 0)
+;    a HH HH ...        un informe de Elan, al analizador; y pasa un tic (10 ms)
+;    +N                 (decimal) pasan N tics sin informes
+;    =                  lo que ha salido: lo movido, la rueda y los botones (cada cambio se dice al momento)
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo UCbprue
 
     modelo usuario
 
-    importar Llamadas, Textos32, Formato, Mem32, Clasequipo, Elan
+    importar Llamadas, Textos32, Formato, Mem32, Clasequipo, Elan, Touchpad
 
     variable args: arreglo [160] de byte
     variable archivo: arreglo [100] de byte
@@ -38,6 +46,8 @@ módulo UCbprue
     variable y_máx: nat32 = 1500
     variable d: arreglo [10] de nat32
     variable q4: arreglo [4] de byte
+    variable t: nat32 = 1000                    ; el reloj del analizador
+    variable s_dx, s_dy, s_rueda, s_lados: ent32
 
     función lee_línea(): bool
         variable n, c: nat32
@@ -180,6 +190,42 @@ módulo UCbprue
         fin
     fin
 
+    ; lo que ha salido del analizador (los cambios de botones, al momento)
+    función recoge()
+        variable i: nat32
+        s_dx := s_dx + tp_dx
+        s_dy := s_dy + tp_dy
+        s_rueda := s_rueda + tp_rueda
+        s_lados := s_lados + tp_rueda_h
+        si tp_n_cambios > 0 entonces
+            para i desde 0 hasta tp_n_cambios - 1 hacer
+                d[0] := tp_cambios[i]
+                imprimir("  botones=%u\n", d)
+            fin
+        fin
+        tp_recogido()
+    fin
+
+    función pasa(n: nat32)
+        mientras n > 0 hacer
+            t := t + 1
+            tp_reloj(t)
+            recoge()
+            n := n - 1
+        fin
+    fin
+
+    ; un informe de Elan, al analizador (como hace elantp.cas)
+    función al_analizador()
+        variable palma: bool
+        si elan_clase(oct, n_oct) <> 1 entonces devolver fin
+        si no elan_informe(oct, n_oct, inf) entonces devolver fin
+        palma := elan_a_ranuras(inf, x_máx, y_máx)
+        tp_ranuras(palma, inf.botón, t)
+        recoge()
+        pasa(1)
+    fin
+
     función principal(): byte
         variable c, i, r, v: nat32
         argumentos(args, 160)
@@ -215,6 +261,41 @@ módulo UCbprue
                 d[1] := y_máx
                 d[2] := nat32(elan_a_y(y_máx, x_máx, y_máx))
                 imprimir("medidas: %u x %u; para el analizador, de 1472 a 5472 y de 1408 a %u\n", d)
+                tp_x_mín := 1472
+                tp_x_máx := 5472
+                tp_y_mín := 1408
+                tp_y_máx := elan_a_y(y_máx, x_máx, y_máx)
+                tp_varios_dedos := cierto
+                tp_clickpad := cierto
+            sino si c = 't' entonces
+                escribir("caso:", dirección(línea[1]), "\n")
+            sino si c = 'z' entonces
+                tp_empieza()
+                pasa(200)
+                s_dx := 0
+                s_dy := 0
+                s_rueda := 0
+                s_lados := 0
+            sino si c = 'c' entonces
+                i := 1
+                tp_clic_derecho := decimal(línea, i) = 1
+            sino si c = 'a' entonces
+                octetos(1)
+                al_analizador()
+            sino si c = '+' entonces
+                i := 1
+                pasa(decimal(línea, i))
+            sino si c = '=' entonces
+                d[0] := nat32(s_dx)
+                d[1] := nat32(s_dy)
+                d[2] := nat32(s_rueda)
+                d[3] := nat32(s_lados)
+                d[4] := tp_botones
+                imprimir("sale: dx=%d dy=%d rueda=%d lados=%d botones=%u\n", d)
+                s_dx := 0
+                s_dy := 0
+                s_rueda := 0
+                s_lados := 0
             sino si c = 'e' entonces
                 octetos(1)
                 elan()

@@ -87,6 +87,7 @@ módulo UPanel
     constante ID_PANTALLA = 51
     constante ID_BATERÍA = 52
     constante ID_BOTÓN = 53
+    constante ID_TAPA = 54                      ; (TAPA) al cerrar la tapa, apagar la pantalla
     constante ID_TEMA = 61
     constante ID_TAPIZ = 62                     ; 62, 63 y 64
     constante ID_IMAGEN = 65
@@ -98,6 +99,7 @@ módulo UPanel
     constante ID_TP_ESCRIBIR = 75
     constante ID_TP_VELOCIDAD = 76
     constante ID_TP_ZONA = 77
+    constante ID_TP_CLIC = 78                   ; (CHROMEBOOK) hundirlo con dos dedos o en la esquina: el secundario
     constante ID_FORMA = 81                     ; (TABLETA) 81, 82 y 83: Escritorio, Tableta, Automático
     constante ID_PREGUNTAR = 84
     constante ID_LETRA_T = 85                   ; 85, 86 y 87: normal, grande, muy grande
@@ -691,6 +693,8 @@ módulo UPanel
         casilla(ID_TP_DOS, sx, y1, "Dos dedos: desplazar", ajuste(AJ_TP_DOS_DEDOS) = 1)
         y1 := y1 + LT + 3 * E
         casilla(ID_TP_ESCRIBIR, sx, y1, "Quieto mientras se escribe", ajuste(AJ_TP_ESCRIBIR) <> 0)
+        y1 := y1 + LT + 3 * E
+        casilla(ID_TP_CLIC, sx, y1, "Apretar con dos dedos o en la esquina: secundario", ajuste(AJ_TP_CLIC_DER) = 1)
         yy := yy + desplegable(ID_TP_VELOCIDAD, x2, yy, an - an div 2 - LA, "Velocidad", TP_VELOCIDADES, elegida(ID_TP_VELOCIDAD), falso) + 3 * E
         desplegable(ID_TP_ZONA, x2, yy, an - an div 2 - LA, "Ancho del borde", TP_ZONAS, elegida(ID_TP_ZONA), falso)
     fin
@@ -864,6 +868,11 @@ módulo UPanel
         yy := yy + LT + 2 * E
         yy := yy + desplegable(ID_BATERÍA, sx, yy, an div 2 + 2 * LA, "Con la bater\xA1a baja, sin cable, apagar el equipo", BATERÍAS, elegida(ID_BATERÍA), falso) + 4 * E
         yy := yy + desplegable(ID_BOTÓN, sx, yy, an div 2 + 2 * LA, "Al pulsar el bot\xA2n de encendido", BOTONES, elegida(ID_BOTÓN), falso) + 2 * E
+        ; (TAPA) solo si el equipo dice cómo está su tapa
+        si ajuste(AJ_HAY_TAPA) = 1 entonces
+            casilla(ID_TAPA, sx, yy, "Al cerrar la tapa, apagar la pantalla", ajuste(AJ_TAPA) = 1)
+            yy := yy + LT + 3 * E
+        fin
         párrafo(sx, yy, an, "(En algunos equipos el bot\xA2n lo atiende la BIOS y no llega aqu\xA1. La pantalla se pone en negro: se enciende otra vez con el rat\xA2n o una tecla.)", C_SUAVE, falso, cierto)
     fin
 
@@ -1087,10 +1096,12 @@ módulo UPanel
             caso ID_ZURDO:
                 pon(AJ_RATÓN_ZURDO, 1 - ajuste(AJ_RATÓN_ZURDO))
                 zurdo_cambiado(ajuste(AJ_RATÓN_ZURDO) = 1, aviso)       ; (PUNTEROS) el puntero, en espejo también
+            caso ID_TAPA: pon(AJ_TAPA, 1 - ajuste(AJ_TAPA))                    ; (TAPA)
             caso ID_TP_TOQUE: pon(AJ_TP_TOQUE, 1 - ajuste(AJ_TP_TOQUE))        ; (TOUCHPAD)
             caso ID_TP_BORDE_V: pon(AJ_TP_BORDE_V, 1 - ajuste(AJ_TP_BORDE_V))
             caso ID_TP_BORDE_H: pon(AJ_TP_BORDE_H, 1 - ajuste(AJ_TP_BORDE_H))
             caso ID_TP_DOS: pon(AJ_TP_DOS_DEDOS, 1 - ajuste(AJ_TP_DOS_DEDOS))
+            caso ID_TP_CLIC: pon(AJ_TP_CLIC_DER, 1 - ajuste(AJ_TP_CLIC_DER))
             caso ID_TP_ESCRIBIR:
                 si ajuste(AJ_TP_ESCRIBIR) = 0 entonces pon(AJ_TP_ESCRIBIR, 50) sino pon(AJ_TP_ESCRIBIR, 0) fin
             caso ID_RED_AUTO, ID_RED_AUTO + 1, ID_RED_AUTO + 2: pon(AJ_RED, id - ID_RED_AUTO)

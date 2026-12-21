@@ -31,6 +31,25 @@
 ;      tecla no hace nada
 ;    - las medidas se aprenden: lo que se ve más allá de lo que dijo el
 ;      touchpad, amplía el ancho y el alto (y la zona del borde va con ellos)
+;    - (CHROMEBOOK, 21/12/2026) los touchpads que dicen cada dedo (el de Elan
+;      por I2C) entran por tp_ranuras, con todos sus dedos (td_hay, td_x,
+;      td_y): aquí se elige el que manda (el que se mueve, si otro descansa
+;      o aprieta), y dos dedos solo cuentan como dos si están JUNTOS (el
+;      pulgar que descansa abajo no hace de la flecha una rueda) y SE
+;      MUEVEN LOS DOS hacia el mismo lado: con uno quieto (apoyado) y otro
+;      que se mueve, la flecha sigue al que se mueve; la rueda, solo con
+;      los dos a la vez. Mientras no se sabe (no se han movido 2,5 mm) son
+;      dos dedos quietos: si se levantan así, es el toque de dos dedos
+;    - HUNDIR el clickpad (tp_clic_derecho, del Panel): con dos dedos juntos
+;      o en la esquina de abajo a la derecha, el botón secundario; con
+;      tres, el del medio; lo demás, el principal. Se decide al hundirlo y
+;      vale hasta soltarlo. Con el clickpad hundido la flecha SIEMPRE se
+;      mueve (arrastrar con un dedo que aprieta y otro que mueve): ni la
+;      rueda ni los bordes
+;    - de dos dedos a uno: a los 80 ms el que queda vuelve a mover la flecha
+;      (antes se quedaba de rueda, con la flecha parada, hasta levantarlo);
+;      un segundo dedo que toca y se va con el primero ya puesto: el
+;      secundario
 ;  Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 ; =============================================================================
 módulo Touchpad
@@ -43,6 +62,7 @@ módulo Touchpad
     público variable tp_velocidad: nat32 = 5        ; 1 a 10 (5, como sale)
     público variable tp_pausa: nat32 = 50           ; los tics tras una tecla sin hacer caso (0: siempre)
     público variable tp_zona: nat32 = 8             ; el borde, en % del ancho (y del alto, el de abajo)
+    público variable tp_clic_derecho: bool = cierto ; hundir el clickpad con dos dedos, o en la esquina de abajo a la derecha: el secundario
 
     ; ---- lo que dice el touchpad de sí (lo pone raton.cas al detectarlo) ----
     público variable tp_varios_dedos: bool          ; W = 0 son dos dedos (y W = 1, tres)
@@ -53,6 +73,11 @@ módulo Touchpad
     público variable tp_x_máx: ent32 = 5472
     público variable tp_y_mín: ent32 = 1408
     público variable tp_y_máx: ent32 = 4448
+
+    ; ---- los touchpads que dicen cada dedo (tp_ranuras): los pone quien lo lee ----
+    público constante TP_RANURAS = 5
+    público variable td_hay: arreglo [TP_RANURAS] de nat32      ; 1: ese dedo está
+    público variable td_x, td_y: arreglo [TP_RANURAS] de ent32  ; dónde (en las medidas tp_x_mín...)
 
     ; ---- lo que sale (raton.cas lo recoge y lo pone a cero: tp_recogido) ----
     público constante TP_IZQUIERDO = 1
@@ -86,6 +111,14 @@ módulo Touchpad
     constante TOQUE_MOV = 220                   ; lo que se puede mover un toque (en unidades del touchpad, de 4.000 de ancho)
     constante HUECO_TICS = 20                   ; sin paquetes tanto, el dedo se ha ido
     constante MALOS_PERDIDO = 60                ; octetos malos seguidos para darlo por perdido
+    constante VUELVE_TICS = 8                   ; de dos dedos a uno: lo que tarda el que queda en volver a mover la flecha
+    constante JUNTOS_X = 2000                   ; dos dedos están juntos si no los separa más (la mitad del ancho; unos 5 cm)
+    constante JUNTOS_Y = 800                    ; (unos 2 cm: el pulgar que descansa abajo queda más lejos)
+    constante UMBRAL_GESTO = 100                ; lo que hay que moverse para saber qué hacen dos dedos (unos 2,5 mm)
+    constante G_NO_SE_SABE = 0                  ; dos dedos juntos: aún no se han movido
+    constante G_RUEDA = 1                       ; se mueven los dos hacia el mismo lado
+    constante G_UNO = 2                         ; uno quieto y otro que se mueve: la flecha
+    constante NINGUNO = 0xFFFFFFFF
 
     constante M_MOVER = 0
     constante M_BORDE_V = 1
@@ -120,6 +153,29 @@ módulo Touchpad
     variable t_tecla: nat32
     variable hubo_tecla: bool
     variable ancho_visto, alto_visto: bool
+    variable ahora: nat32                       ; el tic del paquete que se mira
+    variable dedos_antes: nat32
+    variable salto: bool                        ; el sitio ha saltado (manda otro dedo): no es movimiento
+    ; el rato con dos dedos (o más) dentro de un toque
+    variable fase_dos: bool
+    variable t_dos: nat32
+    variable xd0, yd0, rec_dos: ent32
+    variable fís_dos: nat32                     ; los botones de verdad pulsados en ese rato
+    variable rueda_dos: bool                    ; ha dado pasos de rueda
+    variable dos_máx: nat32
+    variable vuelve_pend: bool                  ; queda un dedo: volverá a mover la flecha
+    variable vuelve: nat32                      ; ... a este tic
+    ; tp_ranuras
+    variable principal: nat32 = NINGUNO         ; el dedo que manda
+    variable ant_hay: arreglo [TP_RANURAS] de nat32
+    variable ant_x, ant_y: arreglo [TP_RANURAS] de ent32
+    variable mov: arreglo [TP_RANURAS] de ent32 ; lo que se ha movido cada uno hace poco
+    variable n_mov: nat32
+    variable clic_puesto: nat32                 ; el botón que se dio al hundir el clickpad (0: sin hundir)
+    variable gesto: nat32                       ; qué hacen los dos dedos (G_...)
+    variable ga_x, ga_y: arreglo [TP_RANURAS] de ent32  ; lo que ha recorrido cada uno desde la última vez que se miró
+    variable n_antes, cuentan_antes: nat32
+    variable no_es_toque: bool                  ; de dos a uno sin que se vaya ningún dedo: no es el toque del segundo
 
     función abs(n: ent32): ent32
         si n < 0 entonces devolver -n fin
@@ -145,6 +201,15 @@ módulo Touchpad
         físicos := 0
         tp_botones := 0
         tp_perdido := falso
+        fase_dos := falso
+        vuelve_pend := falso
+        salto := falso
+        principal := NINGUNO
+        clic_puesto := 0
+        gesto := G_NO_SE_SABE
+        n_antes := 0
+        cuentan_antes := 0
+        no_es_toque := falso
         tp_recogido()
     fin
 
@@ -257,6 +322,36 @@ módulo Touchpad
         devolver yy <= tp_y_mín + alto() * ent32(tp_zona) div 100
     fin
 
+    ; empieza el rato con dos dedos
+    función empieza_fase(x: ent32, yy: ent32)
+        fase_dos := cierto
+        t_dos := ahora
+        xd0 := x
+        yd0 := yy
+        rec_dos := 0
+        fís_dos := físicos
+        rueda_dos := falso
+        dos_máx := dedos
+    fin
+
+    ; y acaba: si el toque venía de antes con un dedo (más de lo que dura un
+    ; toque) y el segundo ha tocado y se ha ido, corto y quieto, es el botón
+    ; secundario (tres dedos, el del medio). Si empezaron casi a la vez, lo
+    ; decide acaba_toque, como siempre
+    función acaba_fase(): bool
+        variable era: bool
+        era := fase_dos
+        fase_dos := falso
+        si no era o no tp_toque o modo = M_PALMA o modo = M_NADA o estado <> T_NADA entonces devolver falso fin
+        si t_dos - t0 <= TOQUE_TICS o ahora - t_dos > TOQUE_TICS entonces devolver falso fin
+        si rec_dos > TOQUE_MOV * ancho() div 4000 o fís_dos <> 0 o físicos <> 0 o rueda_dos entonces devolver falso fin
+        tp_toques := tp_toques + 1
+        si dos_máx = 2 entonces botón_toque := TP_DERECHO sino botón_toque := TP_MEDIO fin
+        pon_botones()
+        suelta_toque()
+        devolver cierto
+    fin
+
     función empieza_toque(x: ent32, yy: ent32, palma: bool, t: nat32)
         tocando := cierto
         t0 := t
@@ -272,6 +367,9 @@ módulo Touchpad
         eje := 0
         resto_x := 0
         resto_y := 0
+        vuelve_pend := falso
+        fase_dos := falso
+        si dedos >= 2 entonces empieza_fase(x, yy) fin
         si tp_pausa > 0 y hubo_tecla y t - t_tecla < tp_pausa entonces
             modo := M_NADA
             tp_ignorados := tp_ignorados + 1
@@ -295,26 +393,67 @@ módulo Touchpad
 
     función sigue_toque(x: ent32, yy: ent32, palma: bool, cambian: bool)
         variable d, n: ent32
+        variable m: nat32
         si palma y modo <> M_PALMA y modo <> M_NADA entonces
             modo := M_PALMA
             tp_palmas := tp_palmas + 1
         fin
         si dedos > dedos_máx entonces dedos_máx := dedos fin
-        d := abs(x - x0) + abs(yy - y0)
-        si d > recorrido entonces recorrido := d fin
-        si cambian entonces
-            ; un dedo más o uno menos: el sitio salta; se sigue desde aquí
-            si dedos >= 2 y tp_dos_dedos y modo = M_MOVER y estado <> T_ARRASTRA entonces
-                modo := M_DOS
-                acum_v := 0
-                acum_h := 0
-                eje := 0
+        si cambian o salto entonces
+            ; un dedo más o uno menos (o manda otro): el sitio salta; se
+            ; sigue desde aquí, y el salto no cuenta como recorrido (un
+            ; toque de dos dedos que no llegan o no se van a la vez sigue
+            ; siendo un toque)
+            x0 := x0 + (x - ux)
+            y0 := y0 + (yy - uy)
+            xd0 := xd0 + (x - ux)
+            yd0 := yd0 + (yy - uy)
+            si cambian y dedos >= 2 y dedos_antes < 2 entonces
+                si tp_dos_dedos y modo = M_MOVER y estado <> T_ARRASTRA entonces
+                    modo := M_DOS
+                    acum_v := 0
+                    acum_h := 0
+                    eje := 0
+                fin
+                empieza_fase(x, yy)
+                vuelve_pend := falso
+            sino si cambian y dedos >= 2 entonces
+                si dedos > dos_máx entonces dos_máx := dedos fin
+            sino si cambian y dedos_antes >= 2 entonces
+                ; queda un dedo: si estaba de rueda, vuelve a mover la flecha
+                ; (enseguida si ha sido un toque del segundo; si no, a los
+                ; 80 ms, por si el otro se levanta ya)
+                si modo = M_DOS entonces
+                    vuelve_pend := cierto
+                    vuelve := ahora + VUELVE_TICS
+                fin
+                si no_es_toque entonces
+                    ; (siguen los dos dedos: uno quieto y otro que se mueve)
+                    fase_dos := falso
+                    vuelve := ahora
+                sino si acaba_fase() entonces
+                    vuelve := ahora
+                fin
             fin
             ux := x
             uy := yy
             devolver
         fin
-        según nat16(modo)
+        d := abs(x - x0) + abs(yy - y0)
+        si d > recorrido entonces recorrido := d fin
+        si fase_dos entonces
+            d := abs(x - xd0) + abs(yy - yd0)
+            si d > rec_dos entonces rec_dos := d fin
+        fin
+        si vuelve_pend y dedos = 1 y ahora - vuelve < 0x80000000 entonces
+            vuelve_pend := falso
+            si modo = M_DOS entonces modo := M_MOVER fin
+        fin
+        ; con el clickpad hundido, la flecha se mueve siempre (arrastrar):
+        ; ni la rueda ni los bordes
+        m := modo
+        si tp_clickpad y físicos <> 0 y (m = M_DOS o m = M_BORDE_V o m = M_BORDE_H) entonces m := M_MOVER fin
+        según nat16(m)
             caso M_MOVER: mueve(x - ux, uy - yy)
             caso M_BORDE_V: tp_rueda := tp_rueda + pasos(acum_v, yy - uy, alto() div 20)
             caso M_BORDE_H: tp_rueda_h := tp_rueda_h + pasos(acum_h, x - ux, ancho() div 20)
@@ -323,6 +462,7 @@ módulo Touchpad
                     n := pasos(acum_v, yy - uy, alto() div 20)
                     si n <> 0 entonces
                         eje := 1
+                        rueda_dos := cierto
                         tp_rueda := tp_rueda + n
                     fin
                 fin
@@ -330,6 +470,7 @@ módulo Touchpad
                     n := pasos(acum_h, x - ux, ancho() div 20)
                     si n <> 0 entonces
                         eje := 2
+                        rueda_dos := cierto
                         tp_rueda_h := tp_rueda_h + n
                     fin
                 fin
@@ -341,6 +482,9 @@ módulo Touchpad
     función acaba_toque(t: nat32)
         variable corto: bool
         tocando := falso
+        vuelve_pend := falso
+        ; (todos a la vez, con el primero puesto de antes: el toque del segundo)
+        si acaba_fase() entonces devolver fin
         corto := tp_toque y modo <> M_PALMA y modo <> M_NADA y t - t0 <= TOQUE_TICS
         corto := corto y recorrido <= TOQUE_MOV * ancho() div 4000 y físicos_durante = 0
         si estado = T_ARRASTRA entonces
@@ -393,16 +537,19 @@ módulo Touchpad
         tp_w := w
         si tocando y t - t_último > HUECO_TICS entonces tocando := falso fin    ; (se perdió el final)
         t_último := t
+        ahora := t
         ; los botones de verdad (también en los paquetes sin dedo)
         si b <> físicos entonces
             físicos := b
             físicos_durante := físicos_durante ob b
+            fís_dos := fís_dos ob b
             pon_botones()
         fin
         ; W = 2 (el segundo dedo de los de «gesto avanzado») y W = 3 (lo que
         ; viene de un ratón de bola de detrás): no son el dedo
         si w = 2 o w = 3 entonces devolver fin
         antes := dedos
+        dedos_antes := antes
         dedos := 1
         si tp_varios_dedos y w = 0 entonces dedos := 2 fin
         si tp_varios_dedos y w = 1 entonces dedos := 3 fin
@@ -419,6 +566,176 @@ módulo Touchpad
             cambian := dedos <> antes
             sigue_toque(x, yy, palma, cambian)
         fin
+    fin
+
+    ; -------------------------------------------------------------------------
+    ;  (CHROMEBOOK) Los touchpads que dicen cada dedo, y hundir el clickpad
+    ; -------------------------------------------------------------------------
+    ; la esquina de abajo a la derecha (la mitad derecha del cuarto de abajo)
+    función en_esquina(x: ent32, yy: ent32): bool
+        devolver x > tp_x_mín + ancho() div 2 y yy < tp_y_mín + alto() div 4
+    fin
+
+    función juntos(x: ent32, yy: ent32, x2: ent32, y2: ent32): bool
+        devolver abs(x - x2) <= JUNTOS_X * ancho() div 4000 y abs(yy - y2) <= JUNTOS_Y * ancho() div 4000
+    fin
+
+    ; el botón de un clickpad que dice sus dedos: n, los que hay; (x, yy) y
+    ; (x2, y2), dos de ellos (con uno, los dos iguales). Se decide al
+    ; hundirlo y vale hasta que se suelta (aunque los dedos cambien)
+    público función tp_botón_clickpad(hundido: bool, n: nat32, x: ent32, yy: ent32, x2: ent32, y2: ent32): nat32
+        si no hundido entonces
+            clic_puesto := 0
+            devolver 0
+        fin
+        si clic_puesto <> 0 entonces devolver clic_puesto fin
+        clic_puesto := TP_IZQUIERDO
+        si no tp_clic_derecho entonces devolver clic_puesto fin
+        si n >= 3 entonces
+            clic_puesto := TP_MEDIO
+        sino si n = 2 y juntos(x, yy, x2, y2) entonces
+            clic_puesto := TP_DERECHO
+        sino si n >= 1 entonces
+            ; un dedo, o dos separados (uno que aprieta y otro que descansa):
+            ; el de más abajo, en la esquina
+            si n = 2 y y2 < yy entonces
+                x := x2
+                yy := y2
+            fin
+            si en_esquina(x, yy) entonces clic_puesto := TP_DERECHO fin
+        fin
+        devolver clic_puesto
+    fin
+
+    ; un informe de un touchpad que dice cada dedo (td_hay, td_x, td_y, ya
+    ; puestos): palma, si lo que toca es la palma; hundido, el clickpad
+    ; apretado. De aquí sale el paquete de siempre (tp_paquete): el dedo que
+    ; manda, cuántos cuentan (W) y el botón
+    público función tp_ranuras(palma: bool, hundido: bool, t: nat32)
+        variable i, n, p, otro, j, cuentan, b: nat32
+        variable w, ra, rb: ent32
+        variable había, cambia, mismos: bool
+        n := 0
+        mismos := cierto
+        para i desde 0 hasta TP_RANURAS - 1 hacer
+            si td_hay[i] <> ant_hay[i] entonces mismos := falso fin
+            si td_hay[i] <> 0 entonces
+                n := n + 1
+                si ant_hay[i] <> 0 entonces
+                    mov[i] := mov[i] + abs(td_x[i] - ant_x[i]) + abs(td_y[i] - ant_y[i])
+                    ga_x[i] := ga_x[i] + td_x[i] - ant_x[i]
+                    ga_y[i] := ga_y[i] + td_y[i] - ant_y[i]
+                sino
+                    mov[i] := 0
+                fin
+            sino
+                mov[i] := 0
+            fin
+            ant_hay[i] := td_hay[i]
+            ant_x[i] := td_x[i]
+            ant_y[i] := td_y[i]
+        fin
+        ; (lo movido «hace poco»: cada 16 informes, a la mitad)
+        n_mov := n_mov + 1
+        si n_mov >= 16 entonces
+            n_mov := 0
+            para i desde 0 hasta TP_RANURAS - 1 hacer mov[i] := mov[i] div 2 fin
+        fin
+        ; (otros dedos: lo de los dos dedos se mira de nuevo)
+        si no mismos o n <> 2 entonces
+            gesto := G_NO_SE_SABE
+            para i desde 0 hasta TP_RANURAS - 1 hacer
+                ga_x[i] := 0
+                ga_y[i] := 0
+            fin
+        fin
+        si n = 0 entonces
+            n_antes := 0
+            cuentan_antes := 0
+            principal := NINGUNO
+            b := tp_botón_clickpad(hundido, 0, 0, 0, 0, 0)
+            tp_paquete(tp_x, tp_y, 0, 4, b, t)
+            devolver
+        fin
+        ; el que manda: el de antes mientras siga; si no, el primero que haya
+        había := principal <> NINGUNO
+        p := principal
+        cambia := falso
+        si p <> NINGUNO entonces
+            si td_hay[p] = 0 entonces p := NINGUNO fin
+        fin
+        si p = NINGUNO entonces
+            para i desde 0 hasta TP_RANURAS - 1 hacer
+                si p = NINGUNO y td_hay[i] <> 0 entonces p := i fin
+            fin
+            cambia := había
+        fin
+        otro := p
+        para i desde 0 hasta TP_RANURAS - 1 hacer
+            si otro = p y i <> p y td_hay[i] <> 0 entonces otro := i fin
+        fin
+        ; ¿cuántos cuentan? Dos separados (el pulgar que descansa o aprieta
+        ; abajo y el dedo que mueve) son uno
+        cuentan := n
+        si n = 2 entonces
+            si no juntos(td_x[p], td_y[p], td_x[otro], td_y[otro]) entonces
+                cuentan := 1
+            sino si no hundido entonces
+                ; juntos: ¿se mueven los dos hacia el mismo lado (la rueda) o
+                ; uno está quieto y el otro se mueve (la flecha, con el que
+                ; se mueve)? Se mira cada vez que uno ha recorrido 2,5 mm;
+                ; una vez de rueda, de rueda hasta que cambien los dedos
+                ra := abs(ga_x[p]) + abs(ga_y[p])
+                rb := abs(ga_x[otro]) + abs(ga_y[otro])
+                si gesto <> G_RUEDA y (ra >= UMBRAL_GESTO * ancho() div 4000 o rb >= UMBRAL_GESTO * ancho() div 4000) entonces
+                    si ra * 3 >= rb y rb * 3 >= ra y ga_x[p] * ga_x[otro] + ga_y[p] * ga_y[otro] > 0 entonces
+                        gesto := G_RUEDA
+                    sino
+                        gesto := G_UNO
+                        si rb > ra entonces
+                            j := p
+                            p := otro
+                            otro := j
+                            cambia := cierto
+                        fin
+                    fin
+                    ga_x[p] := 0
+                    ga_y[p] := 0
+                    ga_x[otro] := 0
+                    ga_y[otro] := 0
+                fin
+                si gesto = G_UNO entonces cuentan := 1 fin
+            fin
+        fin
+        ; con dos o más y el clickpad hundido, o con dos separados, manda el
+        ; que se mueve (el otro descansa o aprieta): si otro se ha movido
+        ; bastante más que el que mandaba, pasa a mandar él
+        si n >= 2 y (hundido o cuentan = 1) entonces
+            j := p
+            para i desde 0 hasta TP_RANURAS - 1 hacer
+                si td_hay[i] <> 0 entonces
+                    si mov[i] > mov[j] entonces j := i fin
+                fin
+            fin
+            si j <> p y mov[j] > 3 * mov[p] + 40 entonces
+                otro := p
+                p := j
+                cambia := cierto
+            fin
+        fin
+        principal := p
+        b := tp_botón_clickpad(hundido, n, td_x[p], td_y[p], td_x[otro], td_y[otro])
+        w := 4
+        si palma y no hundido entonces w := 12 fin
+        si cuentan = 2 entonces w := 0 fin
+        si cuentan >= 3 entonces w := 1 fin
+        salto := cambia
+        no_es_toque := cuentan < cuentan_antes y n >= n_antes
+        n_antes := n
+        cuentan_antes := cuentan
+        tp_paquete(td_x[p], td_y[p], 60, w, b, t)
+        salto := falso
+        no_es_toque := falso
     fin
 
     ; -------------------------------------------------------------------------
@@ -440,7 +757,7 @@ módulo Touchpad
         si tp_clickpad entonces
             ; todo el touchpad es el botón (en la cuarta mitad de abajo a la derecha, el derecho)
             si e yb 1 <> 0 entonces
-                si tocando y ux > tp_x_mín + ancho() div 2 y uy < tp_y_mín + alto() div 4 entonces b := b ob TP_DERECHO sino b := b ob TP_IZQUIERDO fin
+                si tp_clic_derecho y tocando y en_esquina(ux, uy) entonces b := b ob TP_DERECHO sino b := b ob TP_IZQUIERDO fin
             fin
         sino si tp_medio y w <> 2 entonces
             si e yb 1 <> 0 entonces b := b ob TP_MEDIO fin

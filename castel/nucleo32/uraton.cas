@@ -165,6 +165,7 @@ módulo URaton
         sino si iguales(nombre, "vel") entonces tp_velocidad := v
         sino si iguales(nombre, "pausa") entonces tp_pausa := v
         sino si iguales(nombre, "zona") entonces tp_zona := v
+        sino si iguales(nombre, "clicder") entonces tp_clic_derecho := v = 1
         sino si iguales(nombre, "dedos") entonces tp_varios_dedos := v = 1
         sino si iguales(nombre, "clickpad") entonces tp_clickpad := v = 1
         sino si iguales(nombre, "medio") entonces tp_medio := v = 1

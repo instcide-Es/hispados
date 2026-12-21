@@ -34,7 +34,7 @@
 ; =============================================================================
 módulo Dispositivos
 
-    importar Monton, Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Atapi, Cdrom, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe, Pccard
+    importar Monton, Cpu, Pci, Tareas, Paginas, Mem32, Textos32, Formato, Multiboot, Ata, Atapi, Cdrom, Ahci, Discos, Unidades, Usbbase, Usb, Xhci, Ehci, Uhci, Ohci, Cardbus, Usbhid, Usbalm, Video, Raton, Red, Energia, Edid, Sonido, I2c, I2chid, Sdhci, Usbbt, Acel, Uartbt, Sdacpi, Lpe, Pccard, Elantp, Relojhpet
 
     ; ---- los buses ----
     público constante BUS_PCI = 1
@@ -1368,6 +1368,137 @@ módulo Dispositivos
         añade()
     fin
 
+    ; (CHROMEBOOK, 21/12/2026) lo que dice ACPI y el servicio de ACPI da «sin
+    ; controlador» porque no sabe qué lleva el NÚCLEO: aquí se empareja con
+    ; lo que de verdad lo lleva (elantp.cas, sdhci.cas, i2c.cas, consola.cas,
+    ; relojhpet.cas), y lo que Hispa-Pentium no usa ni le hace falta se dice
+    ; así, para que «Lo que falla» solo liste lo que falta de verdad (visto
+    ; en el informe del Dell Chromebook 11: 23 «sin controlador», de los
+    ; que 17 iban o no hacían falta)
+    función memoria_de_uno(): nat32
+        variable i: nat32
+        si uno.n_recursos = 0 entonces devolver 0 fin
+        para i desde 0 hasta uno.n_recursos - 1 hacer
+            si uno.recursos[i].clase = REC_MEMORIA entonces devolver uno.recursos[i].base fin
+        fin
+        devolver 0
+    fin
+
+    función sin_uso(por_qué: puntero a byte)
+        uno.estado := EST_NO_HACE_FALTA
+        pon(uno.detalle, por_qué, 80)
+    fin
+
+    función es_pnp(a: puntero a byte): bool
+        devolver iguales(uno.pnp, a)
+    fin
+
+    función empareja_acpi()
+        variable m, i: nat32
+        m := memoria_de_uno()
+        si es_pnp("ELAN0000") entonces
+            si elan_hay entonces
+                lleva(EST_FUNCIONA, "elantp.cas")
+                pon(uno.detalle, "el touchpad de Elan por I2C, con su protocolo; se lee cada 10 ms", 80)
+            sino si pedido("sinelan") entonces
+                uno.estado := EST_APAGADO
+                pon(uno.detalle, "«sinelan» en la línea del cargador", 80)
+            fin
+        sino si es_pnp("GOOG000A") entonces
+            lleva(EST_FUNCIONA, "consola.cas")
+            pon(uno.detalle, "el teclado del Chromebook: su controlador embebido hace de 8042 (60h y 64h)", 80)
+        sino si es_pnp("80860F14") o es_pnp("80860F16") o es_pnp("INT33BB") o es_pnp("80862294") o es_pnp("80862296") o es_pnp("PNP0D40") entonces
+            ; las SD y eMMC de modo ACPI: si sdhci.cas tiene la de esa dirección
+            si m <> 0 y Sdhci.cuántas > 0 entonces
+                para i desde 0 hasta Sdhci.cuántas - 1 hacer
+                    si tarjetas[i].física = m entonces
+                        lleva(EST_FUNCIONA, "sdhci.cas")
+                        si tarjetas[i].hay entonces
+                            dd[0] := nat32(dirección(tarjetas[i].subclase))
+                            dd[1] := nat32(dirección(tarjetas[i].modelo))
+                            formatear(uno.detalle, 80, "con %s %s (sale también arriba, como disco)", dd)
+                        sino
+                            pon(uno.detalle, "sin tarjeta puesta", 80)
+                        fin
+                    fin
+                fin
+            fin
+        sino si es_pnp("80860F41") o es_pnp("808622C1") o es_pnp("INT33C2") o es_pnp("INT33C3") o es_pnp("INT3432") o es_pnp("INT3433") entonces
+            ; las I2C de modo ACPI: la que se usa sale arriba (i2c.cas); las
+            ; demás no tienen colgando nada que Hispa-Pentium lleve
+            uno.estado := EST_NO_HACE_FALTA
+            pon(uno.detalle, "I2C sin usar: de ella no cuelga nada que Hispa-Pentium lleve", 80)
+            si m <> 0 y I2c.cuántas > 0 entonces
+                para i desde 0 hasta I2c.cuántas - 1 hacer
+                    si i2cs[i].uid <> 0 y i2cs[i].física = m entonces
+                        lleva(EST_FUNCIONA, "i2c.cas")
+                        pon(uno.detalle, "en uso (sale también arriba, con sus cuentas)", 80)
+                    fin
+                fin
+            fin
+        sino si es_pnp("PNP0103") entonces
+            si hpet_en_uso entonces
+                lleva(EST_FUNCIONA, "relojhpet.cas")
+                pon(uno.detalle, "da el tic del núcleo (el 8254 de este equipo no cuenta)", 80)
+            sino
+                sin_uso("no hace falta: el tic del núcleo lo da el reloj de siempre (8254)")
+            fin
+        sino si es_pnp("INT33FC") entonces
+            sin_uso("patillas (GPIO): solo se tocan las que hacen falta (i2cacpi.cas)")
+        sino si es_pnp("PNP0C31") entonces
+            sin_uso("módulo de seguridad (TPM): Hispa-Pentium no lo usa")
+        sino si es_pnp("GOOG0004") entonces
+            sin_uso("protocolo propio del controlador embebido: la batería y el teclado van sin él")
+        sino si es_pnp("BOOT0000") entonces
+            sin_uso("las tablas de coreboot: solo son datos")
+        sino si es_pnp("INTL9C60") entonces
+            sin_uso("DMA de los periféricos de Intel (LPSS): la I2C y la SD van sin él")
+        sino si es_pnp("PNP0C0E") entonces
+            sin_uso("para dormir o despertar el equipo: Hispa-Pentium no lo duerme")
+        fin
+    fin
+
+    ; (las pruebas, «candysim») lo que dice ACPI en el Dell Chromebook 11, de
+    ; mentira, apuntado como del núcleo: para ver en QEMU con quién se empareja
+    función uno_de_mentira(k: nat32, pnp: puntero a byte, ruta: puntero a byte, mem: nat32)
+        variable d: Dispositivo
+        llenar(puntero(dirección(d)), tamaño(Dispositivo), 0)
+        d.bus := BUS_ACPI
+        d.dirección := 200 + k
+        d.padre := SIN_PADRE
+        d.irq := SIN_IRQ
+        d.estado := EST_SIN_CONTROLADOR
+        copiar_hasta(d.pnp, pnp, 16)
+        copiar_hasta(d.nombre, ruta, 48)
+        si mem <> 0 entonces
+            d.n_recursos := 1
+            d.recursos[0].clase := REC_MEMORIA
+            d.recursos[0].base := mem
+            d.recursos[0].largo := 0x1000
+        fin
+        apuntar(d, 1)
+    fin
+
+    variable candy_simulado: bool
+
+    función simula_candy()
+        si candy_simulado o no pedido("candysim") entonces devolver fin
+        candy_simulado := cierto
+        uno_de_mentira(1, "ELAN0000", "\\_SB_.PCI0.I2C1.ETPA", 0)
+        uno_de_mentira(2, "GOOG000A", "\\_SB_.PCI0.PS2K", 0)
+        uno_de_mentira(3, "80860F14", "\\_SB_.PCI0.EMMC", 0xFD8E0000)
+        uno_de_mentira(4, "80860F41", "\\_SB_.PCI0.I2C2", 0xFD8DB000)
+        uno_de_mentira(5, "INT33FC", "\\_SB_.GPSC", 0xFED0C000)
+        uno_de_mentira(6, "PNP0C31", "\\_SB_.PCI0.TPM_", 0xFED40000)
+        uno_de_mentira(7, "GOOG0004", "\\_SB_.CREC", 0)
+        uno_de_mentira(8, "BOOT0000", "\\CTBL", 0)
+        uno_de_mentira(9, "INTL9C60", "\\_SB_.PCI0.SDM1", 0xFD8EC000)
+        uno_de_mentira(10, "PNP0C0E", "\\_SB_.TPAD", 0)
+        uno_de_mentira(11, "PNP0103", "\\_SB_.PCI0.LPCB.HPET", 0xFED00000)
+        uno_de_mentira(12, "80860F28", "\\_SB_.PCI0.LPEA", 0xFDA00000)
+        uno_de_mentira(13, "ELAN0001", "\\_SB_.PCI0.I2C6.ETSA", 0)
+    fin
+
     ; lo apuntado por los controladores y los servicios: lo de un aparato PCI
     ; se junta con su ficha; lo demás va detrás
     función mira_apuntados()
@@ -1388,6 +1519,7 @@ módulo Dispositivos
                 sino si k = SIN_PADRE entonces
                     copiar_memoria(puntero(dirección(uno)), puntero(dirección(apuntados[i])), tamaño(Dispositivo))
                     uno.padre := SIN_PADRE
+                    si uno.bus = BUS_ACPI y uno.estado = EST_SIN_CONTROLADOR entonces empareja_acpi() fin   ; (CHROMEBOOK)
                     ; (TRAVELMATE-2) la batería que lleva minutos enchufada,
                     ; «cargando» y a 0 % (energia.cas): se dice
                     si uno.bus = BUS_ACPI y iguales(uno.pnp, "PNP0C0A") y sin_coger_carga() <> 0 entonces
@@ -1411,6 +1543,7 @@ módulo Dispositivos
         n := 0
         vga_vista := falso
         k_pantalla := SIN_PADRE
+        simula_candy()                  ; (las pruebas: «candysim»)
         mira_pci()
         mira_monitor()
         mira_usb()

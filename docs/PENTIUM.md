@@ -10724,6 +10724,8 @@ de `llamadas.cas` para que los que no lo usan no cambien):
 | 9 | apagar la pantalla | minutos (0: nunca) | `pantalla_apagar` |
 | 10 | apagar con la batería baja | % (5; 0: nunca) | `bateria_apagar` |
 | 11 | el botón de encendido | 0 (antes «apagar») y 1 preguntar, 2 nada, 3 preguntar y sonar un aviso (0). **Nunca apaga sin preguntar** («(BOTÓN)», el apartado del Chromebook) | `boton_encendido` |
+| 43 | (TAPA) al cerrar la tapa | 1 apagar la pantalla, 0 nada (1). **Nunca apaga el equipo** | `tapa` |
+| 44 | (solo leer) el equipo dice cómo está su tapa | 0 o 1 | — |
 | 12 | el tema | 0 a 5 (0) | `tema` |
 | 13 | el tapiz | 0 olas, 1 azul, 2 verde (al leer, 3: una imagen) | `tapiz` (la línea del cargador, `tapiz=`, va antes) |
 | 14, 15 | el dock; por dónde va la red | (en DOCK.INI y en RED.INI, como antes) | — |
@@ -14021,6 +14023,7 @@ claves 23 a 31 de la llamada 174, `preferencias.cas` y `panelaj.cas`, en
 | 27 | velocidad | 1 a 10 (5; el Panel da 2, 3, 5, 7 y 9) | `touchpad_velocidad` |
 | 28 | quieto tras una tecla | centésimas (50; 0: no) | `touchpad_escribir` |
 | 29 | el ancho del borde | 4 a 20 % (8) | `touchpad_zona` |
+| 42 | (CHROMEBOOK) hundir el clickpad con dos dedos, o en la esquina de abajo a la derecha: el botón secundario | 0 o 1 (1) | `touchpad_clic_secundario` |
 | 30 | (solo leer) el touchpad | 0 ninguno, 1 Synaptics, 2 Synaptics como ratón, 3 ALPS, 4 Elantech | — |
 | 31 | (cualquiera) grabar | N segundos (1 a 60); 0, guardar `TOUCHPAD.TXT`; al leer, los que quedan; 1000 + octeto, inyectar (con `tp_simulado`) | — |
 
@@ -17530,9 +17533,94 @@ los dedos presentes y 5 octetos por dedo; la Y hacia arriba), sin código de
 otros sistemas. Se reinicia, se le leen el producto, la versión y las medidas,
 se pone en modo absoluto y se **sondea cada 10 ms** (su interrupción es una
 línea de GPIO: pendiente); los dedos van al analizador de `touchpad.cas`
-(`tp_de_usb`: mover, tocar, dos dedos para la rueda, apretar). `i2cacpi.cas`
+(`tp_ranuras_de_usb`: mover, tocar, dos dedos para la rueda, apretar). `i2cacpi.cas`
 deja escribir el PSAT (84h) de la página de delante de cada I2C de LPSS (las
 líneas «FD8D8084h… NO se escribe»). `sinelan` lo evita.
+
+**Visto en el equipo (21/12/2026, por la tarde)**: el touchpad va (producto
+0056h, 3029 × 1645, 20 × 11 pistas; mover, tocar, tocar con dos dedos). Lo que
+fallaba: **hundir el clickpad** con dos dedos (o con un dedo ya puesto) paraba
+la flecha hasta levantar los dedos y no daba el secundario. La causa, en
+`touchpad.cas`: (1) con dos dedos el toque pasaba a «rueda» y **no volvía** a
+mover la flecha aunque quedara uno solo; (2) del Elan solo llegaba al
+analizador el primer dedo del informe, así que con uno que aprieta y otro que
+mueve mandaba el que no se movía; (3) el clickpad hundido era siempre el botón
+principal. Ahora los touchpads que dicen cada dedo entran por
+`Touchpad.tp_ranuras` (con todos los dedos, cada uno en su ranura;
+`Elan.elan_a_ranuras`, `Raton.tp_ranuras_de_usb`):
+
+- **manda el dedo que se mueve**: si hay dos y el clickpad está hundido, o
+  están separados (más de media anchura a lo ancho o unos 2 cm a lo alto: el
+  pulgar que descansa o aprieta abajo), pasa a mandar el que se ha movido
+  bastante más; el cambio de dedo es un salto de sitio, no movimiento;
+- **dos dedos solo cuentan como dos si están juntos** (la rueda y el toque de
+  dos dedos); separados son uno;
+- **la rueda, solo si los dos se mueven hacia el mismo lado**. Visto en el
+  equipo: con un dedo apoyado (quieto) y otro moviéndose, la flecha se paraba
+  «esperando la rueda». Ahora, con dos dedos juntos, no se decide hasta que
+  uno ha recorrido unos 2,5 mm: si el otro ha recorrido al menos la tercera
+  parte y hacia el mismo lado, es la rueda (y lo es hasta que cambien los
+  dedos); si no, la flecha sigue al que se mueve (y se vuelve a mirar cada
+  2,5 mm, por si luego se mueven los dos). Mientras no se sabe son dos dedos
+  quietos: si se levantan así, es el toque de dos dedos;
+- **con el clickpad hundido la flecha se mueve siempre** (arrastrar): ni la
+  rueda ni los bordes (también en los clickpad de Synaptics);
+- **hundirlo** (se decide al hundirlo y vale hasta soltarlo): con dos dedos
+  juntos, o con el dedo de más abajo en la esquina de abajo a la derecha (la
+  mitad derecha del cuarto de abajo), el **secundario**; con tres, el del
+  medio; lo demás, el principal. Es la clave 42 (`touchpad_clic_secundario`,
+  puesta de fábrica; Panel de control › Ratón › Touchpad); quitada, siempre el
+  principal;
+- **de dos dedos a uno**, el que queda vuelve a mover la flecha a los 80 ms;
+- **el toque ligero**, como estaba, y dos cosas más: los saltos de sitio al
+  llegar o irse un dedo ya no cuentan como recorrido (dos dedos que ni llegan
+  ni se van a la vez siguen siendo un toque), y con un dedo puesto de antes,
+  otro que toca y se va (corto y quieto) es el secundario;
+- hundido muy fuerte no se toma por la palma.
+
+`elantp.cas` apunta en ARRANQUE.TXT los seis primeros informes con el touchpad
+hundido («elan: hundido, con N dedos: …»). Pruebas: `SOLO=chromebook` (el
+camino entero, del informe de Elan a los botones y lo movido, con CBPRUEBA:
+`t`, `z`, `c`, `a`, `+`, `=`) y `SOLO=touchpad` (`dos_uno`, `toque2_salto`,
+`posado_toque2`, `clickpad_dos`, `clickder_no`). Los umbrales («juntos», el
+que manda) son de mesa: **sin ver en el equipo**.
+
+**La tapa** («(TAPA)», 21/12/2026; `PNP0C0D`, en el Candy
+`\_SB_.PCI0.LPCB.EC0_.LID0`). ACPI.BIN la busca y lee su `_LID` **por
+sondeo**, una vez por segundo y con la tarea quieta (`mira_tapa` en
+`servicio.c`): los avisos del controlador embebido (`_Qxx`) siguen sin
+atenderse, porque el servicio no lleva la SCI. Leerla es interpretar un método
+corto que lee un octeto del controlador embebido; lo que tarda la primera vez
+se apunta («ACPI: (TAPA) la tapa (…), por sondeo de _LID cada 1 s (leerla
+tarda N ms…)») y, si pasa de 50 ms, se mira cada 5 s; con cinco fallos
+seguidos se deja. El estado va al núcleo en `pe_energia.tapa` (la versión 4
+de la estructura: 0 abierta, 1 cerrada, FFh no se sabe; `Energia.hay_tapa`,
+`tapa_cerrada`). El escritorio (`vigila_pantalla`), con la tapa cerrada,
+**apaga la pantalla** (la ventana negra de «apagar la pantalla sin tocar
+nada»: la luz del panel no se toca desde aquí) y ni el ratón ni las teclas la
+encienden; al abrirla, vuelve. **Cerrar la tapa nunca apaga el equipo** (la
+regla del botón). Panel de control › Energía: «Al cerrar la tapa, apagar la
+pantalla» (clave 43, `tapa` en PANEL.INI, 1 de fábrica; solo sale si el equipo
+dice su tapa: clave 44, de solo leer). `sintapa` en la línea del cargador: no
+se mira. Prueba (`SOLO=chromebook`): una tapa de mentira en QEMU
+(`tests/acpi/tapa-qemu.aml`, de `haz_tapa_qemu.py`: el octeto 63h de la CMOS).
+
+**El Administrador de dispositivos** en el Candy daba 23 «sin controlador», y
+17 iban o no hacían falta: el servicio de ACPI apunta lo que dice ACPI sin
+saber qué lleva el núcleo. Ahora `dispositivos.cas` (`empareja_acpi`) lo casa:
+`ELAN0000` con `elantp.cas` (si está en marcha), `GOOG000A` (el teclado: el
+controlador embebido hace de 8042) con `consola.cas`, las SD y eMMC de modo
+ACPI (`80860F14`, `80860F16`…) con `sdhci.cas` si tiene la de esa dirección
+(«sin tarjeta puesta» si está vacía), las I2C (`80860F41`…) con `i2c.cas` si
+se usan y, si no, «I2C sin usar»; el HPET, con `relojhpet.cas` si da el tic
+y, si no, «no hace falta»; y **no les hace falta** (con su porqué en
+«Detalle»): las patillas `INT33FC`, el TPM `PNP0C31`, `GOOG0004`, `BOOT0000`,
+el DMA de los LPSS `INTL9C60` y el botón de dormir `PNP0C0E`. La tapa
+(`PNP0C0D`) la da ACPI.BIN como suya cuando la lee. Siguen como fallo, porque
+faltan: el sonido (`80860F28` y el códec `193C9890`, y el HD Audio del PCI),
+la cámara USB y `ELAN0001` (la pantalla táctil, si la lleva). `udisposi.cas`
+les pone nombre. Prueba: `candysim` (lo que dice ACPI en el Candy, de mentira,
+en QEMU) y `DISPOSIT /GUARDAR`.
 
 De dónde sale ese protocolo: Elan **no publica** su especificación; los
 hechos (registros, valores, la forma del informe) solo se conocen por los

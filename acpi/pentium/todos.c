@@ -88,9 +88,11 @@ struct lleva {
 };
 static const struct lleva sabidos[] = {
 	{ "PNP0C0A", "ACPI.BIN (la batería)" }, { "ACPI0003", "ACPI.BIN (el cargador)" }, { "PNP0C09", "ACPI.BIN (el controlador embebido)" },
-	/* (0.8.21) la tapa (PNP0C0D) y el botón de reposo (PNP0C0E) NO se llevan todavía: se decía que sí
-	 * aquí y «sin controlador» en la lista de dispositivos del mismo informe */
+	/* (0.8.21) lo que se diga aquí tiene que casar con la lista de dispositivos del mismo informe
+	 * (servicio.c, un_dispositivo, y dispositivos.cas, empareja_acpi) */
 	{ "PNP0C0C", "ACPI.BIN (el botón de encendido)" },
+	{ "PNP0C0D", "ACPI.BIN (la tapa, por sondeo de _LID)" },	/* (TAPA) */
+	{ "GOOG000A", "consola.cas (el teclado del Chromebook: su controlador embebido hace de 8042)" },	/* (CHROMEBOOK) */
 	{ "PNP0A03", "pci.cas" }, { "PNP0A08", "pci.cas" },
 	{ "PNP0303", "teclado.cas" }, { "PNP030B", "teclado.cas" }, { "PNP0F13", "raton.cas" }, { "PNP0F03", "raton.cas" },
 	{ "PNP0F0E", "raton.cas" }, { "PNP0F12", "raton.cas" },
@@ -111,6 +113,9 @@ static const struct lleva sabidos[] = {
 	{ "ACPI0006", "" }, { "QEMU0002", "" }, { "PNP0C04", "" }, { "PNP0200", "" }, { "PNP0800", "" }, { "ACPI0007", "" },
 	{ "PNP0C80", "" }, { "INT0800", "" }, { "PNP0C0F", "" }, { "PNP0C0B", "" }, { "PNP0C14", "" }, { "PNP0C32", "" },
 	{ "ACPI000C", "" }, { "ACPI000E", "" }, { "PNP0A0A", "" }, { "PNP0C0B", "" },
+	/* (CHROMEBOOK) lo que Hispa-Pentium no usa: el TPM, el protocolo propio del controlador
+	 * embebido de Chrome, las tablas de coreboot, el DMA de los LPSS, el botón de reposo */
+	{ "PNP0C31", "" }, { "GOOG0004", "" }, { "BOOT0000", "" }, { "INTL9C60", "" }, { "PNP0C0E", "" },
 	{ 0, 0 } };
 
 static const char *quien_lleva(const char *hid)

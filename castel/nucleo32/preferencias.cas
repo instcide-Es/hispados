@@ -73,7 +73,10 @@ módulo Preferencias
     público constante AJ_TÁCTIL_MODO = 39       ; 0: como un touchpad (la flecha no salta al dedo; lo de fábrica); 1: el toque directo
     público constante AJ_TÁCTIL_VELOCIDAD = 40  ; 1 a 10 (5): lo que se mueve la flecha con el dedo (como touchpad)
     público constante AJ_HAY_TÁCTIL = 41        ; (solo leer) 1: hay una pantalla táctil (I2C o USB)
-    constante MAX_AJ = 42
+    público constante AJ_TP_CLIC_DER = 42       ; (CHROMEBOOK) 1: hundir el clickpad con dos dedos, o en la esquina de abajo a la derecha, es el botón secundario
+    público constante AJ_TAPA = 43              ; (TAPA) al cerrar la tapa: 1 apagar la pantalla, 0 nada (nunca apaga el equipo)
+    público constante AJ_HAY_TAPA = 44          ; (solo leer) 1: el equipo dice cómo está su tapa (ACPI)
+    constante MAX_AJ = 45
     público constante SOLO_LEER = 0xFFFFFFFF
     constante NO_VALE = 0xFFFFFFF9              ; (los de usuario.cas)
     constante DENEGADO = 0xFFFFFFF0
@@ -97,6 +100,7 @@ módulo Preferencias
     público variable leídas: bool               ; ya se ha leído PANEL.INI
     público variable forma_del_panel: nat32 = 0xFFFFFFFF   ; (TABLETA) la forma de uso que se acaba de elegir (la pone el escritorio)
     público variable en_tableta_ahora: bool     ; (TABLETA) lo pone el escritorio
+    público variable hay_tapa_ahora: bool       ; (TAPA) lo pone el escritorio: el servicio de ACPI dice cómo está la tapa
 
     ; (TABLETA; 0.8.16) «Forma de uso» (en Configuración y en el Panel), con lo
     ; que la hace falta, como el Bluetooth y los mandos: con una pantalla táctil
@@ -162,6 +166,9 @@ módulo Preferencias
         clave(AJ_TP_VELOCIDAD, "touchpad_velocidad", 1, 10, 5)
         clave(AJ_TP_ESCRIBIR, "touchpad_escribir", 0, 200, 50)
         clave(AJ_TP_ZONA, "touchpad_zona", 4, 20, 8)
+        clave(AJ_TP_CLIC_DER, "touchpad_clic_secundario", 0, 1, 1)    ; (CHROMEBOOK)
+        clave(AJ_TAPA, "tapa", 0, 1, 1)                       ; (TAPA)
+        clave(AJ_HAY_TAPA, nulo, 1, 0, 0)                     ; (no se puede poner)
         clave(AJ_TP_HAY, nulo, 1, 0, 0)                       ; (no se puede poner)
         clave(AJ_TP_GRABA, nulo, 0, 1255, 0)
         clave(AJ_FORMA, "forma_de_uso", 0, 2, 2)             ; (TABLETA)
@@ -280,6 +287,7 @@ módulo Preferencias
             caso AJ_TP_VELOCIDAD: tp_velocidad := v
             caso AJ_TP_ESCRIBIR: tp_pausa := v
             caso AJ_TP_ZONA: tp_zona := v
+            caso AJ_TP_CLIC_DER: tp_clic_derecho := v = 1
             caso AJ_TÁCTIL_MODO: táctil_touchpad := v = 0 y no táctil_directo_forzado      ; (TOUCHPAD-TÁCTIL)
             caso AJ_TÁCTIL_VELOCIDAD: táctil_velocidad := v
             caso AJ_FORMA, AJ_LETRA_TABLETA:         ; (TABLETA) lo pone el escritorio
@@ -309,6 +317,9 @@ módulo Preferencias
                 devolver 0
             caso AJ_HAY_FORMA:                      ; (0.8.16)
                 si forma_hace_falta() entonces devolver 1 fin
+                devolver 0
+            caso AJ_HAY_TAPA:                       ; (TAPA)
+                si hay_tapa_ahora entonces devolver 1 fin
                 devolver 0
             caso AJ_HAY_TÁCTIL:                     ; (TOUCHPAD-TÁCTIL)
                 si I2chid.táctiles > 0 o Usbhid.hay_táctil() entonces devolver 1 fin

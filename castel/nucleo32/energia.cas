@@ -79,6 +79,9 @@ módulo Energia
         ; batería ahora (mW; FFFFFFFFh no se sabe) y los bits de _BST (1 se
         ; descarga, 2 carga). Con un ACPI.BIN de antes, «no se sabe»
         mw, bat_estado: nat32
+        ; (TAPA) con la versión 4: la tapa del portátil (0 abierta, 1 cerrada,
+        ; FFh no hay o no se sabe). Con un ACPI.BIN de antes, «no se sabe»
+        tapa: nat32
     fin
     constante TAM_V2 = 116                      ; (ADMIN-TAREAS) lo que mide la Energía hasta «botón» (la de la versión 2)
 
@@ -110,6 +113,14 @@ módulo Energia
     público función pulsaciones_botón(): nat32
         si no hay_energía o energía.versión < 2 entonces devolver 0 fin
         devolver energía.botón
+    fin
+    ; (TAPA) ¿dice el servicio de ACPI cómo está la tapa? ¿Está cerrada?
+    público función hay_tapa(): bool
+        devolver hay_energía y energía.versión >= 4 y energía.tapa <= 1
+    fin
+
+    público función tapa_cerrada(): bool
+        devolver hay_tapa() y energía.tapa = 1
     fin
     variable servicio: nat32                    ; la tarea de ACPI.BIN (0: no hay)
     variable orden: nat32
@@ -245,6 +256,11 @@ módulo Energia
                     energía.bat_estado := 0
                     si energía.versión >= 3 y usuario_puede(actual.cr3, a + TAM_V2, 8, falso) entonces
                         copiar_memoria(puntero(dirección(energía.mw)), puntero(a + TAM_V2), 8)
+                    fin
+                    ; (TAPA) y lo de la versión 4
+                    energía.tapa := 0xFF
+                    si energía.versión >= 4 y usuario_puede(actual.cr3, a + TAM_V2 + 8, 4, falso) entonces
+                        copiar_memoria(puntero(dirección(energía.tapa)), puntero(a + TAM_V2 + 8), 4)
                     fin
                     si no hay_energía o energía.lecturas <> vistas entonces
                         vistas := energía.lecturas

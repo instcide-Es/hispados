@@ -168,6 +168,29 @@ def casos():
     caso('uno_dos', 'un dedo que mueve y luego otro: de mover a desplazar (sin saltos de la flecha)', g,
          lambda r, b: 10 < r['dx'] < 400 and r['rueda'] < -3 and abs(r['dy']) <= 2)
 
+    # (CHROMEBOOK, 21/12/2026) de dos dedos a uno, y el clickpad hundido
+    g = Guion().aj('dedos', 1).traza(3000, 4000, 3000, 3000, 20, w=0).traza(2500, 3000, 2500, 3000, 12).traza(2500, 3000, 3500, 3000, 25).suelta().mas(40)
+    caso('dos_uno', 'dos dedos de rueda y luego uno solo: a los 80 ms vuelve a mover la flecha (no se queda parada)', g,
+         lambda r, b: r['rueda'] < 0 and r['dx'] > 40 and not b)
+
+    g = Guion().aj('dedos', 1).p(3000, 3000).p(3400, 3000, w=0).p(3400, 3000, w=0).p(3400, 3000, w=0).p(3800, 3000).suelta(3800, 3000, 1).mas(40)
+    caso('toque2_salto', 'tocar con dos dedos que ni llegan ni se van a la vez (el sitio salta dos veces): el derecho', g,
+         lambda r, b: [v for _, v in b] == [2, 0])
+
+    g = Guion().aj('dedos', 1).traza(3000, 3000, 3000, 3000, 40).traza(3300, 3000, 3300, 3000, 4, w=0).traza(3000, 3000, 3000, 3000, 2).traza(3000, 3000, 4000, 3000, 25).suelta().mas(40)
+    caso('posado_toque2', 'con un dedo puesto de antes, tocar con otro: el derecho, y el primero sigue moviendo la flecha', g,
+         lambda r, b: [v for _, v in b] == [2, 0] and r['dx'] > 40 and r['rueda'] == 0)
+
+    g = Guion().aj('dedos', 1).aj('clickpad', 1).p(3000, 3000, w=0).p(3000, 3000, w=0, ext=1)
+    for i in range(1, 26):
+        g.p(3000 + 40 * i, 3000, w=0, ext=1)
+    g.p(4000, 3000, w=0).suelta().mas(40)
+    caso('clickpad_dos', 'el clickpad hundido con dos dedos que se mueven: la flecha se mueve (arrastrar), sin rueda', g,
+         lambda r, b: [v for _, v in b] == [1, 0] and r['dx'] > 40 and r['rueda'] == 0 and r['lados'] == 0)
+
+    g = Guion().aj('clickpad', 1).aj('clicder', 0).p(5000, 1600, 60).p(5000, 1600, 60, ext=1).p(5000, 1600, 60).p(5000, 1600, 0).mas(40)
+    caso('clickder_no', 'el clickpad, abajo a la derecha, con el ajuste quitado: el izquierdo', g, lambda r, b: [v for _, v in b] == [1, 0])
+
     g = Guion().aj('dedos', 0).traza(3000, 4000, 3000, 2000, 40, w=0).suelta().mas(40)
     caso('dos_sin', 'W = 0 sin «varios dedos» (el touchpad no lo dice): es un dedo', g, lambda r, b: r['rueda'] == 0 and r['dy'] > 40)
 

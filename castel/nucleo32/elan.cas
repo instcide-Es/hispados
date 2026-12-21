@@ -63,6 +63,8 @@
 ; =============================================================================
 módulo Elan
 
+    importar Touchpad
+
     ; ---- los registros ----
     público constante E_DESCRIPTOR = 0x0001
     público constante E_DESC_INFORMES = 0x0002
@@ -193,6 +195,24 @@ módulo Elan
         si r.dedos = 2 entonces devolver 0 fin
         si r.dedos = 1 y (r.ancho[0] >= 8 o r.alto[0] >= 8) entonces devolver 12 fin
         devolver 4
+    fin
+
+    ; los dedos del informe, al analizador (touchpad.cas: td_hay, td_x, td_y,
+    ; cada uno en su ranura, para tp_ranuras). Devuelve si es la palma (un
+    ; solo dedo que toca 8 pistas o más)
+    público función elan_a_ranuras(ref r: Informe_elan, x_máx: nat32, y_máx: nat32): bool
+        variable i, k: nat32
+        para i desde 0 hasta TP_RANURAS - 1 hacer td_hay[i] := 0 fin
+        si r.dedos = 0 entonces devolver falso fin
+        para i desde 0 hasta r.dedos - 1 hacer
+            k := r.ranura[i]
+            si k < TP_RANURAS entonces
+                td_hay[k] := 1
+                td_x[k] := elan_a_x(r.x[i], x_máx)
+                td_y[k] := elan_a_y(r.yy[i], x_máx, y_máx)
+            fin
+        fin
+        devolver elan_a_w(r) = 12
     fin
 
 fin Elan.
