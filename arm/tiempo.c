@@ -2,7 +2,8 @@
  * temporizador físico de EL1), su interrupción por el controlador local del
  * BCM2836/7 (0x40000000) y el LED de actividad, que parpadea desde la
  * interrupción: si algo se cuelga en la pantalla o en el buzón, el LED sigue
- * diciendo que el núcleo vive.
+ * diciendo que el núcleo vive. La interrupción de la GPU (la de la serie)
+ * llega por el mismo controlador local y se pasa a serie_irq().
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "hispa.h"
 
@@ -14,6 +15,7 @@ static u64 frecuencia;
 static u64 periodo;
 static int led_directo = -1;	/* 1: GPIO 29; 0: por el buzón; -1: aún no */
 static volatile int led_estado;
+static volatile int modo_led = LED_PARPADEA;
 
 u64 reloj_frecuencia(void)
 {
@@ -37,6 +39,17 @@ void espera_us(u32 us)
 	u64 fin = reloj_cuenta() + reloj_frecuencia() * us / 1000000;
 	while (reloj_cuenta() < fin)
 		;
+}
+
+u64 segundos_encendido(void)
+{
+	return reloj_cuenta() / reloj_frecuencia();	/* empieza al encender */
+}
+
+void reloj_para(void)
+{
+	__asm__ volatile("msr cntp_ctl_el0, %0" :: "r"((u64)0));
+	escribe32(CORE0_TIMER_IRQCNTL, 0);
 }
 
 void reloj_interrupciones(int por_segundo)
@@ -69,6 +82,28 @@ void led_pon(int encendido)
 		buzon_gpio_expansor(130, (u32)encendido);
 }
 
+void led_modo(int modo)
+{
+	modo_led = modo;
+	if (modo == LED_ENCENDIDO)
+		led_pon(1);
+	else if (modo == LED_APAGADO)
+		led_pon(0);
+}
+
+int led_modo_actual(void) { return modo_led; }
+
+/* La 3B: el LED va por el buzón, así que lo mueve el bucle (y solo se llama
+ * al buzón cuando cambia). La 3B+ lo hace en la interrupción. */
+void led_actualiza(u64 cuenta)
+{
+	if (led_directo != 0 || modo_led != LED_PARPADEA)
+		return;
+	int quiere = ((cuenta * 2) / reloj_frecuencia()) & 1 ? 0 : 1;
+	if (quiere != led_estado)
+		led_pon(quiere);
+}
+
 void irq_atiende(void)
 {
 	u32 fuente = lee32(CORE0_IRQ_SOURCE);
@@ -77,7 +112,9 @@ void irq_atiende(void)
 		tics++;
 		/* el LED de la 3B+ va directo y se puede tocar desde aquí; el de
 		 * la 3B va por el buzón y lo mueve el bucle de principal() */
-		if (led_directo == 1)
+		if (led_directo == 1 && modo_led == LED_PARPADEA)
 			led_pon((tics & 7) < 4);	/* 8 tics por segundo: 1 Hz */
 	}
+	if (fuente & (1 << 8))		/* la de la GPU: los periféricos */
+		serie_irq();
 }

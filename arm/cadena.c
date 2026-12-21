@@ -40,7 +40,8 @@ int formato_v(char *b, int n, const char *f, va_list a)
 		if (*f != '%') { PON(*f); continue; }
 		f++;
 		char relleno = ' ';
-		int ancho = 0, largo64 = 0;
+		int ancho = 0, largo64 = 0, izquierda = 0;
+		if (*f == '-') { izquierda = 1; f++; }
 		if (*f == '0') { relleno = '0'; f++; }
 		while (*f >= '0' && *f <= '9')
 			ancho = ancho * 10 + (*f++ - '0');
@@ -52,9 +53,14 @@ int formato_v(char *b, int n, const char *f, va_list a)
 		case 's': {
 			const char *s = va_arg(a, const char *);
 			if (!s) s = "(nada)";
-			int l = (int)largo(s);
-			for (; l < ancho; l++) PON(' ');
+			int l = 0;	/* en letras: lo de UTF-8 que no empieza, no cuenta */
+			for (const char *q = s; *q; q++)
+				if ((*q & 0xC0) != 0x80) l++;
+			if (!izquierda)
+				for (; l < ancho; l++) PON(' ');
 			while (*s) PON(*s++);
+			if (izquierda)
+				for (; l < ancho; l++) PON(' ');
 			continue;
 		}
 		case 'c': PON((char)va_arg(a, int)); continue;

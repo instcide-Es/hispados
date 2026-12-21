@@ -1,10 +1,10 @@
-# Makefile de Hispa-ARM (etapa 0): hace kernel8.img y la imagen de micro-SD.
+# Makefile de Hispa-ARM (etapas 0 y 1): hace kernel8.img y la imagen de micro-SD.
 # Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior.
 #
 #   make                  kernel8.img (con el compilador cruzado aarch64)
-#   make imagen           construido/Hispa-ARM-0.0.1-RPi3.img (descarga el
+#   make imagen           construido/Hispa-ARM-<versión>-RPi3.img (descarga el
 #                         firmware de la Raspberry, comprobado con su suma)
-#   make pruebas          QEMU -M raspi3b: serie y captura de la pantalla
+#   make pruebas          QEMU -M raspi3b: órdenes por la serie, capturas
 #   make prueba-excepcion kernel8-excepcion.img (para ver los vectores)
 #
 # El compilador: CROSS=aarch64-linux-gnu- (gcc-aarch64-linux-gnu de Ubuntu) o
@@ -20,7 +20,7 @@ CFLAGS  := -O2 -Wall -Wextra -ffreestanding -fno-builtin -fno-tree-loop-distribu
 	   -fno-stack-protector -fno-pic -fno-common -mgeneral-regs-only -mstrict-align \
 	   -mcpu=cortex-a53 -std=gnu11 -ffile-prefix-map=$(CURDIR)=hispa-arm
 ASFLAGS := -mcpu=cortex-a53
-FUENTES := arranque.S principal.c serie.c buzon.c pantalla.c tiempo.c excepcion.c cadena.c
+FUENTES := arranque.S principal.c placa.c serie.c buzon.c pantalla.c terminal.c consola.c ordenes.c tiempo.c excepcion.c cadena.c
 DEPS    := hispa.h letra.h
 
 all: $(OUT)/kernel8.img
@@ -48,7 +48,7 @@ imagen: $(OUT)/kernel8.img
 	./haz_imagen.sh $(OUT)
 
 pruebas: $(OUT)/kernel8.img prueba-excepcion
-	./pruebas_qemu.sh $(OUT)
+	python3 -I pruebas_qemu.py $(OUT)
 
 clean:
 	rm -rf $(OUT)

@@ -1,6 +1,6 @@
 #!/bin/sh
 # haz_imagen.sh - hace la imagen de micro-SD de Hispa-ARM para la Raspberry Pi
-# 3B/3B+: 64 MiB, tabla MBR con una partición FAT32 (tipo 0x0C) desde 1 MiB,
+# 3B/3B+ (y su zip y SHA256SUMS, para llevarla): 64 MiB, tabla MBR con una partición FAT32 (tipo 0x0C) desde 1 MiB,
 # con config.txt, kernel8.img, LEEME.TXT y el firmware de la GPU (bootcode.bin,
 # start.elf, fixup.dat y su LICENCE.broadcom), que se DESCARGA de
 # github.com/raspberrypi/firmware en el commit fijado en firmware.lst y se
@@ -65,4 +65,10 @@ dd if="$PART" of="$IMG" bs=1M seek=1 conv=notrunc status=none
 rm -f "$PART"
 echo "Imagen: $IMG ($(stat -c %s "$IMG") octetos)"
 MTOOLS_SKIP_CHECK=1 mdir -i "$IMG@@1M" :: | sed -n '/^[A-Za-z]/p' || true
-( cd "$OUT" && sha256sum "$(basename "$IMG")" kernel8.img )
+
+# 4. El zip (con la fecha fija, sin los datos del usuario: -X) y las sumas.
+ZIP="$OUT/Hispa-ARM-$VERSION-RPi3.zip"
+rm -f "$ZIP"
+touch -d "@$SOURCE_DATE_EPOCH" "$IMG"
+( cd "$OUT" && zip -X -q -9 "$(basename "$ZIP")" "$(basename "$IMG")" )
+( cd "$OUT" && sha256sum "$(basename "$ZIP")" "$(basename "$IMG")" kernel8.img > SHA256SUMS && cat SHA256SUMS )

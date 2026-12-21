@@ -45,6 +45,7 @@ void excepcion(u64 tipo, u64 esr, u64 elr, u64 far, u64 spsr)
 {
 	u32 ec = (u32)(esr >> 26) & 0x3F;
 	char l[5][160];
+	serie_desconecta_eco();		/* la pantalla la pinta esto, en rojo */
 	formato(l[0], 160, "EXCEPCIÓN %s %s", tipos[tipo & 3], desde[(tipo >> 2) & 3]);
 	formato(l[1], 160, "Clase 0x%02x: %s (ESR=0x%08x)", ec, clase(ec), (u32)esr);
 	formato(l[2], 160, "Dirección de la instrucción (ELR): 0x%016lx", elr);
