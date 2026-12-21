@@ -9022,6 +9022,16 @@ mirado en Linux 6.6 y en los propios `.ucode`:
 - **Del subsistema** Linux saca además si es de una sola banda o sin 11ac
   (`C470`: la «Dual Band Wireless-AC 7260» entera): aquí no cambia nada, se
   escanea y se asocia en 2,4 GHz con 802.11b/g.
+- **La línea de interrupción (INTx), apagada** (`radio_iwl_pc.c`, para todas
+  las Intel): la tarjeta se mira por sondeo y nadie atiende su IRQ, pero el
+  controlador la dejaba encendida (y con las causas abiertas en
+  `CSR_INT_MASK`): la línea se quedaba pedida, y donde otro aparato comparta
+  esa IRQ eso es una tormenta de interrupciones (en el ASUS no pasó; el
+  Chromebook lleva muchos aparatos por ACPI). Ahora va como las Broadcom y
+  las Atheros (`wifi/compat/base.c`: el bit 10 de la orden del PCI);
+  `CSR_INT` apunta las causas igual (con MSI, como la lleva Linux, la INTx
+  también está apagada). Sin confirmar en una tarjeta de verdad: si fuera
+  falso se vería en `WIFI.LOG` como `la tarjeta no acaba de cargar el trozo`.
 - **A la vista**: si falta el firmware (o la tarjeta es de las que aún no se
   llevan, o no arranca), la ventana del Wi-Fi lo dice («Falta el firmware de
   la Wi-Fi de Intel: iwlwifi-7260-17.ucode en \FIRMWARE (mire WIFI.LOG).»),
@@ -9039,7 +9049,10 @@ mirado en Linux 6.6 y en los propios `.ucode`:
   no diga `no cabe el PHY DB`); `NVM versión 0A1D...; canales de 2,4 GHz que
   valen: N` (11 o 13); `este firmware no tiene LAR`; `escaneando N canales` y
   las redes; y, al conectar, lo de la etapa 2, que con una tarjeta de verdad
-  no se ha visto aún con ninguna.
+  no se ha visto aún con ninguna. Y `PASO 2 de 3 hecho: controlador montado
+  (montón: N KB)`: el firmware (1 MB) y las colas (unos 600 K) salen del
+  montón de 2 MB de `WIFI.BIN` (`no hay memoria de DMA para las colas` si no
+  cupiera).
 
 **Etapa 3: la 9560 del Monovate (CNVi, Tiger Lake).** Ojo: en Tiger Lake la
 CNVi es `8086:A0F0` y **no** es de la familia 9000 sino de la **22000

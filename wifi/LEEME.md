@@ -93,7 +93,10 @@ no tiene LAR`, `en marcha`, `escaneando N canales` y las redes. Si se para
 antes: `la tarjeta no se deja preparar`, `el reloj de la tarjeta no
 arranca`, `(!) la 7260 no despierta para dejar su cristal de bajo consumo`,
 `el firmware (...) no dice ALIVE`, `la calibración no acaba`, `FALLO DEL
-FIRMWARE (CSR_INT ...)` o `la orden NN ... no tiene respuesta`. Y al
+FIRMWARE (CSR_INT ...)` o `la orden NN ... no tiene respuesta`. (La línea
+INTx del PCI va ahora apagada, como en las demás tarjetas: se sondea; si
+`CSR_INT` dejase de apuntar las causas se vería como `la tarjeta no acaba de
+cargar el trozo ...`.) Y al
 conectar, lo de abajo, igual que en el ASUS.
 
 **Falta probar en el ASUS GL553VD**: todo con la tarjeta de verdad. En
