@@ -15,7 +15,13 @@
  *    («hispa.inactividad=» en segundos, de 10 a 600, para las pruebas);
  *  - lo que se ejecuta desde la red se apunta en la consola de la serie
  *    (y en la pantalla) con la dirección de quien lo manda.
- * Las negociaciones de telnet (RFC 854/855) se rechazan todas (WONT/DONT).
+ * Telnet (RFC 854/855): al conectar, el servidor ofrece WILL ECHO y WILL
+ * SGA (0.0.6, H-5 de la auditoría): un telnet de verdad (el de Windows,
+ * PuTTY en «Telnet») deja de repetir en su pantalla lo que se teclea, así
+ * que la clave no se ve; y como la consola repite ella misma cada letra,
+ * eso vale también después (si se volviera a WONT ECHO, el telnet
+ * repetiría y cada letra saldría dos veces). Las demás negociaciones se
+ * rechazan (WONT/DONT).
  *
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #include "red.h"
@@ -182,11 +188,16 @@ static void abre(TcpConexion *c)
 	escrita_cr = 0;
 	fallos_sesion = 0;
 	memset(&telnet, 0, sizeof telnet);
+	/* H-5: «el eco lo hago yo» (y letra a letra), antes de pedir la clave */
+	telnet.nuestras = (1u << TELNET_ECO) | (1u << TELNET_SGA);
 	ent_mete = ent_saca = 0;
 	sal_n = 0;
 	atasco_ms = 0;
 	sesiones++;
 	apunta("Consola remota: conexión desde %s (pidiendo la clave).", b);
+	static const u8 ofrece[] = { 255, 251, TELNET_ECO, 255, 251, TELNET_SGA };	/* IAC WILL … */
+	for (unsigned i = 0; i < sizeof ofrece; i++)
+		letra((char)ofrece[i]);
 	dice("Hispa-ARM %s «de pruebas»: consola remota.\n", HISPA_ARM_VERSION);
 	dice("Viaja SIN CIFRAR: solo para la red de casa.\n");
 	dice("Clave: ");

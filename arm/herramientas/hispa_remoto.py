@@ -35,6 +35,8 @@ INDICADOR = b"Hispa-ARM> "
 AVISO_MENSAJE = "MENSAJE DE LA PANTALLA".encode()
 MAX_LINEA = 66          # letras que caben en la línea de la consola de la Pi
 ANSI = re.compile(rb"\x1b\[[0-9;]*[A-Za-z]")
+# las negociaciones de telnet (la Pi ofrece WILL ECHO y WILL SGA al conectar)
+IAC = re.compile(rb"\xff[\xfb-\xfe].")
 
 
 def lee_clave(fichero):
@@ -91,7 +93,7 @@ class Remoto:
             return False
         self.manda(clave + "\r\n")
         hecho, m = self.hasta(INDICADOR, b"incorrecta")
-        self.bienvenida = ANSI.sub(b"", hecho).replace(b"\r", b"").decode("utf-8", "replace")
+        self.bienvenida = ANSI.sub(b"", IAC.sub(b"", hecho)).replace(b"\r", b"").decode("utf-8", "replace")
         if m != INDICADOR:
             sys.stderr.write("Clave incorrecta (o se acabó el tiempo).\n")
             return False
@@ -100,7 +102,7 @@ class Remoto:
     def orden(self, o):
         self.manda(o + "\r")
         hecho, m = self.hasta(b"\n" + INDICADOR, b"\r" + INDICADOR, tope=max(self.tope, 30))
-        texto = ANSI.sub(b"", hecho).replace(b"\r", b"")
+        texto = ANSI.sub(b"", IAC.sub(b"", hecho)).replace(b"\r", b"")
         if m:
             texto = texto[:-len(INDICADOR)]
         lineas = texto.decode("utf-8", "replace").split("\n")
@@ -123,7 +125,7 @@ def interactivo(r):
             if AVISO_MENSAJE in cola + d:
                 sys.stdout.write("\a")
             cola = (cola + d)[-len(AVISO_MENSAJE):]
-            sys.stdout.write(d.decode("utf-8", "replace"))
+            sys.stdout.write(IAC.sub(b"", d).decode("utf-8", "replace"))
             sys.stdout.flush()
         os._exit(0)
     for linea in getattr(r, "bienvenida", "").split("\n"):

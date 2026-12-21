@@ -380,13 +380,26 @@ def red_slirp(k8):
             bien("remota: pide la clave y avisa de que va sin cifrar")
         else:
             mal("remota: no pide la clave (%r)" % b[:80])
-        s.sendall(b"\xff\xfd\x01")          # IAC DO ECO
+        if b.startswith(b"\xff\xfb\x01\xff\xfb\x03"):
+            bien("H-5: al conectar, IAC WILL ECO y IAC WILL SGA (el telnet no repite la clave)")
+        else:
+            mal("H-5: no ofrece WILL ECO al conectar (%r)" % b[:12])
+        s.sendall(b"\xff\xfd\x01\xff\xfd\x03")  # IAC DO ECO, IAC DO SGA: aceptados
+        s.sendall(b"\xff\xfd\x18")          # IAC DO TERMINAL-TYPE: no
         s.sendall((CLAVE + "\r\n").encode())
         b = lee_hasta(s, "Hispa-ARM> ")
-        if b"\xff\xfc\x01" in b:
-            bien("remota: a IAC DO ECO contesta IAC WONT ECO")
+        if b"\xff\xfc\x18" in b:
+            bien("remota: a IAC DO TERMINAL-TYPE contesta IAC WONT")
         else:
             mal("remota: no rechaza la negociación de telnet")
+        if b"\xff\xfc\x01" in b or b"\xff\xfc\x03" in b:
+            mal("H-5: a DO ECO / DO SGA contesta WONT (debía aceptarlos)")
+        else:
+            bien("H-5: DO ECO y DO SGA aceptados (sin WONT)")
+        if CLAVE.encode() in b:
+            mal("H-5: ¡la clave vuelve repetida!")
+        else:
+            bien("H-5: la clave no se repite")
         hay(b.decode("utf-8", "replace"), "Bienvenido", "remota: con la clave buena, dentro")
         s.sendall(b"placa\r\n")
         b = lee_hasta(s, "Serie:").decode("utf-8", "replace")

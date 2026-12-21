@@ -171,7 +171,7 @@ int main(void)
 	mira(t == 350 && a == (342u | 0x3000u) && c == 342u, "LAN9514: las órdenes A y B delante de la trama");
 
 	/* telnet */
-	Telnet tn = { 0, 0 };
+	Telnet tn = { 0, 0, 0 };
 	u8 resp[3];
 	int nr, x;
 	u8 neg[] = { 255, 253, 1, 255, 251, 3, 255, 250, 24, 1, 255, 240, 'h', 255, 255, 255, 254, 5, 'i' };
@@ -188,6 +188,20 @@ int main(void)
 	mira(respuestas == 6 && todas[0] == 255 && todas[1] == 252 && todas[2] == 1 &&
 	     todas[3] == 255 && todas[4] == 254 && todas[5] == 3,
 	     "telnet: a DO ECO, WONT; a WILL SGA, DONT; a DONT, nada; SB…SE fuera");
+
+	/* H-5: el servidor ofreció WILL ECO y WILL SGA: a DO ECO / DO SGA no se
+	 * contesta (aceptado); a DO de otra (24), WONT; DONT ECO la quita */
+	Telnet t2 = { 0, 0, (1u << TELNET_ECO) | (1u << TELNET_SGA) };
+	u8 neg2[] = { 255, 253, 1, 255, 253, 3, 255, 253, 24, 255, 254, 1, 255, 253, 1 };
+	respuestas = 0;
+	for (unsigned i = 0; i < sizeof neg2; i++) {
+		telnet_filtra(&t2, neg2[i], resp, &nr);
+		for (int j = 0; j < nr; j++)
+			if (respuestas < 12) todas[respuestas++] = resp[j];
+	}
+	mira(respuestas == 6 && todas[0] == 255 && todas[1] == 252 && todas[2] == 24 &&
+	     todas[3] == 255 && todas[4] == 252 && todas[5] == 1 && t2.nuestras == (1u << TELNET_SGA),
+	     "telnet (H-5): ofrecidos ECO y SGA, su DO se acepta; DO 24, WONT; tras DONT ECO, DO ECO = WONT");
 
 	printf("== %d bien, %d mal ==\n", bien_n, mal_n);
 	return mal_n ? 1 : 0;

@@ -311,6 +311,14 @@ int telnet_filtra(Telnet *t, u8 c, u8 *resp, int *nresp)
 			t->fase = 0;	/* NOP, AYT, GA…: se quitan */
 		return -1;
 	case 2:
+		if (c < 32 && (t->nuestras & (1u << c)) && (t->orden == 253 || t->orden == 254)) {
+			/* lo que ofrecimos (WILL): a DO, aceptado (nada que
+			 * contestar); a DONT, se deja (tampoco se contesta) */
+			if (t->orden == 254)
+				t->nuestras &= ~(1u << c);
+			t->fase = 0;
+			return -1;
+		}
 		if (t->orden == 253 || t->orden == 251) {	/* DO -> WONT; WILL -> DONT */
 			resp[0] = 255;
 			resp[1] = t->orden == 253 ? 252 : 254;

@@ -153,10 +153,12 @@ SI ALGÚN DÍA NO HAY RED: LA FOTO
 SI QUIERE PROBARLO USTED DESDE EL PC CON WINDOWS
   - Ping: abra «Símbolo del sistema» y escriba:  ping 192.168.1.30
     Tiene que contestar («Respuesta desde 192.168.1.30…»).
-  - La consola: PuTTY, «Connection type: Raw» (u «Other: Telnet»), Host
-    192.168.1.30, Port 2323, «Open». Pide «Clave:» (no se ve al
+  - La consola: PuTTY, «Connection type: Other: Telnet», Host
+    192.168.1.30, Port 2323, «Open» (o, en el Símbolo del sistema,
+    «telnet 192.168.1.30 2323»). Pide «Clave:» (no se ve al
     escribirla); luego «Hispa-ARM>», como por el cable. «salir» para
-    acabar.
+    acabar. (Con PuTTY en «Raw» también vale, pero al principio salen
+    un par de letras raras: son las del telnet.)
 
 CON TECLADO USB
   Enchúfelo en cualquiera de los 4 USB de la Pi (también con la Pi ya

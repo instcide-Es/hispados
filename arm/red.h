@@ -152,7 +152,11 @@ typedef void (*TramaFn)(const u8 *t, int n, void *dato);
 int  lan95xx_trocea(const u8 *b, int n, TramaFn f, void *dato, int *malas);
 int  lan95xx_cabecera_tx(u8 *b, int n);		/* pone las 2 órdenes delante */
 /* telnet: lo que no es texto se quita; a DO/WILL se contesta WONT/DONT */
-typedef struct { int fase; u8 orden; } Telnet;
+/* nuestras: las opciones que el servidor ha ofrecido (bit = opción < 32):
+ * a su DO no se contesta (aceptado) y su DONT las quita (0.0.6, H-5) */
+typedef struct { int fase; u8 orden; u32 nuestras; } Telnet;
+#define TELNET_ECO 1		/* RFC 857 */
+#define TELNET_SGA 3		/* RFC 858: sin «go ahead» (letra a letra) */
 int  telnet_filtra(Telnet *t, u8 c, u8 *resp, int *nresp);	/* el octeto, o -1 */
 
 #endif
