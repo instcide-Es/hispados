@@ -40,6 +40,7 @@
 #include "nvidia.h"
 #include "potencia.h"
 #include "ram.h"
+#include "avisos.h"
 #include "hija.h"
 
 static int mas_caliente(void);
@@ -3101,6 +3102,66 @@ static int compara_calentar(char *t, int cabe)
 	return n;
 }
 
+/* (TERMO) los AVISOS IMPORTANTES de este arranque: lo que ha salido MAL o de
+ * ATENCIÓN, reusando el texto que ya da cada prueba (no se reinventa nada):
+ * los discos (disco.c, lo peor, con su texto), la memoria RAM (si ha FALLADO)
+ * y las pruebas de esfuerzo que acabaron en parada de seguridad (el equipo
+ * llegó a su límite de temperatura). Para el bloque de arriba del INFORME.TXT
+ * y para la banda roja de la pantalla. El caso del MSI GT80: que un disco que
+ * se muere no quede escondido al final del informe. */
+static int junta_avisos(struct aviso *av)
+{
+	int n = 0, i;
+
+	/* los discos: el veredicto que ya calcula disco.c (DISCOS.VER) */
+	{
+		char b[800];
+
+		b[0] = 0;
+		disco_veredicto(carpeta, b, (int)sizeof b, parones || bloqueos);
+		if (b[0])
+			n = aviso_pon(av, n, busca(b, "DISCO MAL") ? AV_MAL : AV_ATENCION, b);
+	}
+	/* la memoria RAM: solo si ha FALLADO la prueba (lo grave) */
+	{
+		char rv[400];
+
+		rv[0] = 0;
+		if (ram_veredicto(rv, (int)sizeof rv) && busca(rv, "FALLADO"))
+			n = aviso_pon(av, n, AV_MAL, rv);
+	}
+	/* las pruebas de esfuerzo con parada de seguridad: el equipo llegó a su
+	 * límite de temperatura (lo más grave de «Calentar»); su línea ya lo dice */
+	for (i = 0; i < nhechas; i++)
+		if (HE[i].tipo == PR_CALENTAR && !HE[i].en_marcha && HE[i].seguridad) {
+			char t[AV_TXT];
+
+			snprintf(t, sizeof t, "La prueba de esfuerzo %d (%s a %s): %s", HE[i].num, HE[i].hora, HE[i].hora_fin, HE[i].linea);
+			n = aviso_pon(av, n, AV_MAL, t);
+		}
+	return n;
+}
+
+/* (TERMO) la banda roja de la pantalla: el peor aviso y cuántos hay; se
+ * recalcula cada segundo (lee DISCOS.VER y RAM.TXT, poca cosa) */
+static char peligro[AV_TXT];
+static int peligro_nivel, peligro_n;
+
+static void revisa_peligros(void)
+{
+	struct aviso av[AV_MAX];
+	int n = junta_avisos(av), i;
+
+	peligro_n = n;
+	peligro_nivel = avisos_peor(av, n);
+	peligro[0] = 0;
+	for (i = 0; i < n; i++)
+		if (av[i].nivel == peligro_nivel) {	/* el primero del peor nivel */
+			snprintf(peligro, sizeof peligro, "%s", av[i].txt);
+			break;
+		}
+}
+
 static void escribe_informe(void)
 {
 	static char t[150000];	/* (TERMO 1.1.1) cada prueba del arranque, con su sección (archivo[]), y lo de siempre */
@@ -3128,6 +3189,19 @@ static void escribe_informe(void)
 		IN("Enviado a Carlos: todavía no (tecla E, con la red puesta)\r\n");
 	if (ap_cargados)
 		IN("Núcleos: %s (%d procesadores)\r\n", topologia_texto(), ap_cargados + 1);
+	/* (TERMO) lo más importante, arriba del todo: lo que haya salido MAL o de
+	 * ATENCIÓN (sobre todo un disco que se muere), para que no se pase por alto
+	 * como en el MSI GT80 (20/12/2026), donde el aviso del disco estaba bien
+	 * hecho pero quedó al final de un informe larguísimo y nadie lo vio. El
+	 * detalle sigue abajo, en la sección de cada prueba; esto es el resumen. */
+	{
+		static struct aviso av[AV_MAX];
+		static char ab[AV_MAX * AV_TXT + 200];
+		int na = junta_avisos(av);
+
+		avisos_bloque(ab, (int)sizeof ab, av, na);
+		IN("\r\n%s", ab);
+	}
 	IN("\r\nPRUEBAS DE ESTE ARRANQUE (en el orden en que se han hecho; cada una, con su sección más abajo)\r\n");
 	if (hechas_total > nhechas)
 		IN("  (Las %d primeras ya no caben en esta lista: están en el .LOG.)\r\n", hechas_total - nhechas);
@@ -3939,6 +4013,7 @@ static void pulso(void)
 			}
 		}
 		mira_ram();
+		revisa_peligros();	/* (TERMO) la banda roja: ¿hay algo grave? */
 		if (!csv_listo && !csv_malo && cuenta_s >= 6)
 			csv_cabecera();
 		apunta_historia();
@@ -4677,6 +4752,33 @@ static void pinta(void)
 		 * este cuadro marcada con «>» */
 		if (ver_cuadro && he_vista >= 0 && he_vista < nhechas)
 			pinta_cuadro(W, ym);
+		/* (TERMO) la banda roja: un resultado grave (un disco que se muere, la
+		 * RAM que falla, el equipo que llega a su límite) no debe depender de
+		 * que se lea el informe ni de que haya red para enviarlo; se ve siempre,
+		 * arriba de la gráfica, mientras el aviso siga en pie. El caso del MSI
+		 * GT80: «salió pero no supe verlo». */
+		if (peligro_nivel && peligro[0]) {
+			int an = W - 20, rx = 10, lt, al, ry, th = 8 * 2 * 2;
+			u32 col = peligro_nivel == AV_MAL ? 0xB3261E : C_CALIENTE;	/* rojo / naranja */
+			const char *tit = peligro_nivel == AV_MAL ? "AVISO IMPORTANTE" : "ATENCIÓN";
+			char pie[200];
+
+			lt = lz_parrafo(0, 0, 0, an - 28, peligro, 0, 1, 18);
+			al = 10 + th + 6 + 18 * lt + 8 + 18 + 8;
+			ry = y + 2;
+			if (ry + al > ym - 4)	/* que no tape la franja de abajo de la prueba */
+				ry = ym - 4 - al;
+			if (ry < 84)
+				ry = 84;
+			lz_rect(&LZ, rx + 4, ry + 4, an, al, 0x6E0E0A);	/* sombra */
+			lz_rect(&LZ, rx, ry, an, al, col);
+			lz_marco(&LZ, rx, ry, an, al, C_TINTA);
+			lz_marco(&LZ, rx + 1, ry + 1, an - 2, al - 2, C_TINTA);
+			lz_negrita(&LZ, rx + 14, ry + 10, tit, 0xFFFFFF, 2);
+			lz_parrafo(&LZ, rx + 14, ry + 10 + th + 6, an - 28, peligro, 0xFFFFFF, 1, 18);
+			snprintf(pie, sizeof pie, "%sLo tiene arriba del todo en INFORME.TXT de \\TERMO (no hace falta enviarlo).", peligro_n > 1 ? "Hay más avisos. " : "");
+			lz_texto(&LZ, rx + 14, ry + al - 20, pie, 0xFFE4E4, 1);
+		}
 	}
 	vuelca_cambios();
 }

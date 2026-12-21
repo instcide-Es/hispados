@@ -10,6 +10,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "disco.h"
+#include "avisos.h"
 
 static int fallos;
 
@@ -217,6 +218,34 @@ int main(void)
 	mira("sin discos: lo dice (y lo del RAID de Intel)", strstr(t, "ningún disco de dentro") && strstr(t, "AHCI"), t);
 	di_detalle(&D[1], t, sizeof t);
 	mira("el detalle para DISCOS.LOG: todos los atributos", strstr(t, "ATRIB 197 valor 200 peor 200 umbral   0 crudo 12") && strstr(t, "SALUD MAL"), t);
+	/* 8. el bloque de AVISOS IMPORTANTES (avisos.c): reúne el texto que ya da
+	 * cada prueba, los MAL antes que los de ATENCIÓN, y se pone arriba del
+	 * informe para que no se pase por alto (el caso del MSI GT80: el disco que
+	 * se moría quedaba al final del informe y nadie lo veía) */
+	{
+		struct aviso av[AV_MAX];
+		char bl[4000], *p;
+		int na = 0, crlf = 0;
+
+		di_veredicto(D, 2, 1, v, sizeof v);	/* el disco 2, MAL, de los parones */
+		na = aviso_pon(av, na, strstr(v, "DISCO MAL") ? AV_MAL : AV_ATENCION, v);
+		na = aviso_pon(av, na, AV_ATENCION, "DISCO CON AVISOS: el disco 3 (QEMU HARDDISK): tiene 2 sectores reasignados: vigílelo. Conviene hacer copia de los datos y vigilarlo.");
+		avisos_bloque(bl, sizeof bl, av, na);
+		mira("AVISOS: la cabecera «*** AVISOS IMPORTANTES ***», arriba del todo", !strncmp(bl, "*** AVISOS IMPORTANTES ***\r\n", 28), bl);
+		mira("AVISOS: el disco MAL con su texto (12 sectores pendientes, copia, cambie el disco)",
+		     strstr(bl, "DISCO MAL") && strstr(bl, "12 sectores pendientes") && strstr(bl, "cambie el disco"), bl);
+		mira("AVISOS: lo MAL (grave) antes que lo de ATENCIÓN", strstr(bl, "DISCO MAL") < strstr(bl, "DISCO CON AVISOS"), bl);
+		for (p = bl; (p = strstr(p, "\r\n")); p += 2)
+			crlf++;
+		mira("AVISOS: tres líneas (la cabecera y los dos avisos, uno por línea)", crlf == 3, bl);
+		mira("AVISOS: el peor nivel de la lista es MAL", avisos_peor(av, na) == AV_MAL, "");
+		avisos_bloque(bl, sizeof bl, av, 0);
+		mira("AVISOS: sin nada grave, una sola línea («sin avisos importantes»)",
+		     strstr(bl, "Sin avisos importantes: nada ha salido MAL ni de ATENCIÓN"), bl);
+		if (getenv("DI_ENSENA"))
+			avisos_bloque(bl, sizeof bl, av, na), fputs(bl, stdout);
+	}
+
 	if (getenv("DI_ENSENA"))
 		di_informe(D, 4, 0, t, sizeof t), fputs(t, stdout);
 	return fallos ? 1 : 0;

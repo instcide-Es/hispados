@@ -19,11 +19,11 @@
 termo_disco_anfitrion() {
   local T=$AQUI/nucleo32/termo B=$Y/anf
   mkdir -p $B
-  if ! gcc -O1 -Wall -Wextra -DDI_ANFITRION -I$T $T/pruebas/disco_prueba.c $T/disco.c -o $B/disco_prueba 2> $B/gccdi.txt; then
+  if ! gcc -O1 -Wall -Wextra -DDI_ANFITRION -I$T $T/pruebas/disco_prueba.c $T/disco.c $T/avisos.c -o $B/disco_prueba 2> $B/gccdi.txt; then
     ko "disco.c no compila en el anfitrión: $(head -n 2 $B/gccdi.txt)"; return
   fi
   if $B/disco_prueba > $B/disco.txt; then
-    ok "(DISCOS) disco.c con datos simulados: $(grep -c '^bien' $B/disco.txt) comprobaciones (SMART de SATA sano, con 12 pendientes y de un SSD gastado; sin SMART; NVMe; eMMC; la lectura; el informe y el veredicto)"
+    ok "(DISCOS) disco.c con datos simulados: $(grep -c '^bien' $B/disco.txt) comprobaciones (SMART de SATA sano, con 12 pendientes y de un SSD gastado; sin SMART; NVMe; eMMC; la lectura; el informe y el veredicto; el bloque de AVISOS, con lo MAL arriba)"
   else ko "(DISCOS) disco.c con datos simulados:"; grep -v '^bien' $B/disco.txt | sed 's/^/        /' | head -n 12; fi
 }
 
@@ -71,6 +71,19 @@ termo_discos() {
   td_hay 1 '^  Disco 3: QEMU NVMe Ctrl (NVMe, SSD, 67 MB), serie \.\.\.WXYZ'; td_hay 3 '^    Salud: BIEN\.'
   if [ -z "$f" ]; then ok "(DISCOS) INFORME.TXT, «DISCOS»: los tres, con su clase, su tamaño, la serie recortada y «Salud: BIEN» en palabras"
   else ko "(DISCOS) INFORME.TXT, «DISCOS»: falta$f"; td_falta; fi
+  f=
+  # (TERMO) el bloque «AVISOS IMPORTANTES», arriba del todo, ANTES de «PRUEBAS
+  # DE ESTE ARRANQUE» (el caso del MSI GT80: que lo grave no quede al final).
+  # Los tres discos van BIEN, así que el bloque NO lleva ningún aviso de disco;
+  # su contenido es «sin avisos» o, si el Calentar de esta prueba llega a su
+  # parada de seguridad (91 de 100 °C, según el ritmo de QEMU), ese aviso de
+  # temperatura (los dos son correctos)
+  td_hay +1 '^\*\*\* AVISOS IMPORTANTES \*\*\*'
+  awk '/^\*\*\* AVISOS IMPORTANTES/{a=NR} /^PRUEBAS DE ESTE ARRANQUE/{p=NR} END{exit !(a && p && a<p)}' $I || f="$f (el bloque de AVISOS no está antes de «PRUEBAS DE ESTE ARRANQUE»);"
+  awk '/^\*\*\* AVISOS IMPORTANTES/{a=1;next} a&&/^PRUEBAS DE ESTE ARRANQUE/{exit} a{print}' $I | grep -q 'Sin avisos importantes\|PARADA DE SEGURIDAD' || f="$f (el bloque de arriba no es «sin avisos» ni un aviso de temperatura);"
+  awk '/^\*\*\* AVISOS IMPORTANTES/{a=1;next} a&&/^PRUEBAS DE ESTE ARRANQUE/{exit} a&&/DISCO MAL|DISCO CON AVISOS/{print}' $I | grep -q . && f="$f (con los discos BIEN no debería haber ningún aviso de disco arriba);"
+  if [ -z "$f" ]; then ok "(DISCOS) el bloque «AVISOS IMPORTANTES» sale arriba del informe, antes de «PRUEBAS DE ESTE ARRANQUE», y con los tres discos BIEN no inventa ningún aviso de disco"
+  else ko "(DISCOS) el bloque de AVISOS: falta$f"; grep -n 'AVISOS\|PRUEBAS DE ESTE\|Sin avisos\|PARADA DE SEG' $I | head | sed 's/^/        /'; fi
   f=
   td_hay 2 '^    SMART: .*horas encendido; .*encendidos; .*reasignados 0, pendientes 0, incorregibles 0, CRC del cable 0; el disco dice de sí: bien\.'
   td_hay 1 '^    Salud NVMe: [0-9]* °C; usado 0 % de su vida; reserva [0-9]* %'
