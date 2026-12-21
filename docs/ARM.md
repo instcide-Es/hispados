@@ -500,6 +500,31 @@ vídeo inverso medido en la captura (puntos de la tinta de fondo), el
 contraste, que el control C1 no llega, «diario» desde la remota con la clave
 tecleada en la pantalla (sale «clave») y `hispa_remoto.py --mensaje/--mensajes`.
 
+**Y los arreglos de la red de la auditoría de Claude 1** (en commits aparte):
+
+- **H-1** (`remoto.c`): `vacia_salida()` esperaba hasta ~10 s a que la otra
+  punta abriera la ventana, también con el saludo antes de la clave: quien
+  anunciara ventana 0 congelaba pantalla, serie y vigilancia del calor.
+  Ahora, antes de la clave nunca espera; dentro, como mucho 300 ms **sin
+  avance**; lo que no cabe se queda en `salida[]` para la vuelta siguiente
+  y, si en 15 s no sale nada, la sesión se corta (RST). Prueba: 150 «usb»
+  con SO_RCVBUF de 1 KiB sin leer; «hora» por la serie sigue contestando.
+- **H-2** (`dhcp.c`, `redpura.c`): `mascara_valida()` (seguida, de /16 a
+  /30; si no, /24) y `ip_permitida(…, fija)`: la misma subred solo cuenta
+  sin ser privada si la dirección se puso a mano (`hispa.ip=`).
+- **H-3** (`tcp.c`): una conexión a medias (SYN_RECIBIDO) dura 10 s, no
+  ~4 min. Prueba en la red «de pega»: llenas, RST; a los 11 s, SYN+ACK.
+- **H-4** (`tcp.c`, `remoto.c`): la ventana anunciada es lo que de verdad
+  cabe en `entrada[]` (`TcpServidor.libre`), solo se confirma lo que se
+  guarda y `tcp_ventana()` la reabre al leer. Prueba: 300 órdenes de golpe
+  (2100 octetos), las 300 contestadas.
+- **H-5** (`redpura.c`, `remoto.c`): al conectar, IAC WILL ECHO y WILL SGA,
+  y su DO se da por aceptado: un telnet de verdad no enseña la clave. Se
+  mantiene tras la clave (la consola repite cada letra; con WONT ECHO el
+  telnet repetiría también). `hispa_remoto.py` quita esas negociaciones;
+  con `nc` o PuTTY «Raw» salen un par de octetos raros al principio.
+- H-6 y H-7: quedan como notas de la auditoría, sin tocar.
+
 ---
 
 ## 2. Una nota importante: el núcleo de Hispa-64 está en Castel
