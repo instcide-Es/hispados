@@ -233,7 +233,15 @@ static void acaba(void)
 	tcp_suelta(c);
 }
 
-static const TcpServidor servidor = { REMOTO_PUERTO, acepta, abre, llega, cerrada };
+/* H-4: lo que cabe en entrada[] (la ventana que anuncia TCP) */
+static int libre(TcpConexion *c)
+{
+	if (c != sesion)
+		return TCP_RX;		/* la que se cierra («ocupada»): da igual */
+	return (int)((ent_saca + sizeof entrada - ent_mete - 1) % sizeof entrada);
+}
+
+static const TcpServidor servidor = { REMOTO_PUERTO, acepta, abre, llega, cerrada, libre };
 
 static void sale_remota(char c) { letra(c); }
 
@@ -331,6 +339,8 @@ void remoto_sondea(void)
 		octeto(c);
 	}
 	vacia_salida();
+	if (sesion)
+		tcp_ventana(sesion);	/* H-4: lo leído deja sitio */
 	ocupado = 0;
 }
 

@@ -434,6 +434,7 @@ def red_slirp(k8):
             mal("hispa_remoto.py no acaba")
 
         mensajes_slirp(q, cli, env)
+        rafaga_slirp(q)
         atasco_slirp(q)
 
         print("  -- claves malas y el freno --", flush=True)
@@ -645,6 +646,37 @@ def mensajes_slirp(q, cli, env):
             mal("hispa_remoto.py con un mensaje largo: %d %r" % (p.returncode, p.stderr[:120]))
     except subprocess.TimeoutExpired:
         mal("hispa_remoto.py (mensaje largo) no acaba")
+    time.sleep(1)
+
+
+def rafaga_slirp(q):
+    """H-4: una ráfaga más grande que entrada[] no pierde nada"""
+    print("  -- H-4: una ráfaga de 300 órdenes de golpe (2100 octetos) --", flush=True)
+    s = conecta()
+    lee_hasta(s, "Clave: ")
+    s.sendall((CLAVE + "\r\n").encode())
+    lee_hasta(s, "Hispa-ARM> ")
+    s.sendall(b"eco a\r\n" * 300)
+    marca = b"(1 letras, 1 octetos)"
+    fin, b = time.time() + 40, b""
+    while time.time() < fin and b.count(marca) < 300:
+        try:
+            d = s.recv(65536)
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        if not d:
+            break
+        b += d
+    n = b.count(marca)
+    if n == 300:
+        bien("H-4: las 300 órdenes de la ráfaga, todas contestadas (nada se pierde)")
+    else:
+        mal("H-4: de la ráfaga se contestan %d de 300" % n)
+    s.sendall(b"salir\r\n")
+    lee_hasta(s, "Hasta luego")
+    s.close()
     time.sleep(1)
 
 

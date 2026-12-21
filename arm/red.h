@@ -76,12 +76,16 @@ typedef struct {
 	void (*abierta)(TcpConexion *c);
 	void (*llega)(TcpConexion *c, const u8 *d, int n);
 	void (*cerrada)(TcpConexion *c);
+	/* cuánto cabe ahora de lo que llega (la ventana que se anuncia; 0.0.6,
+	 * H-4); sin ella, TCP_RX */
+	int (*libre)(TcpConexion *c);
 } TcpServidor;
 struct TcpConexion {
 	int estado;
 	u32 ip; u16 puerto, local;
 	u32 snd_una, snd_nxt, snd_wnd, iss;
 	u32 rcv_nxt, irs;
+	u32 rcv_wnd;			/* la última ventana anunciada */
 	u16 mss;
 	u8 tx[TCP_TX];
 	u32 tx_ini, tx_n;		/* lo que falta por confirmar desde snd_una */
@@ -100,6 +104,7 @@ void tcp_cierra(TcpConexion *c);			/* FIN tras lo que quede */
 void tcp_suelta(TcpConexion *c);			/* igual, y el servidor no sabe más */
 void tcp_corta(TcpConexion *c);				/* RST */
 void tcp_sondea(void);					/* las repeticiones */
+void tcp_ventana(TcpConexion *c);			/* el servidor ha leído: abrir la ventana */
 int  tcp_abiertas(void);
 void tcp_lista(void);
 const char *tcp_estado_nombre(int e);

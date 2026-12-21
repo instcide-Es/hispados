@@ -5,7 +5,10 @@
  *    esa dirección (si no, RST), y se contesta SYN+ACK con la MSS;
  *  - lo que llega en orden se da al servidor enseguida (y se confirma); lo
  *    que llega desordenado o repetido se tira y se confirma lo esperado (la
- *    otra punta lo repite); la ventana que se anuncia, 2 KiB;
+ *    otra punta lo repite); la ventana que se anuncia es lo que de verdad
+ *    le cabe al servidor (hasta 2 KiB), y solo se confirma lo que se le ha
+ *    dado (0.0.6, H-4 de la auditoría: antes, 2 KiB fijos, y lo que no le
+ *    cabía se perdía ya confirmado); al leer, tcp_ventana() la reabre;
  *  - lo que se manda va a un anillo de 16 KiB y sale en trozos de la MSS,
  *    lo que deje la ventana de la otra punta; con la ventana a cero, la
  *    pregunta de un octeto al vencer el plazo;
@@ -76,6 +79,17 @@ void tcp_lista(void)
 
 static int idx(TcpConexion *c) { return (int)(c - con); }
 
+/* la ventana: lo que le cabe al servidor (hasta TCP_RX) */
+static u32 ventana(TcpConexion *c)
+{
+	if (!c || !c->srv || !c->srv->libre)
+		return TCP_RX;
+	int l = c->srv->libre(c);
+	if (l < 0)
+		l = 0;
+	return (u32)l > TCP_RX ? TCP_RX : (u32)l;
+}
+
 /* un segmento: flags, su número, y n octetos del anillo desde «desde» */
 static void manda(u32 ip, u16 local, u16 remoto, u32 seq, u32 ack, int flags,
 		  TcpConexion *c, u32 desde, int n, int con_mss)
@@ -90,7 +104,10 @@ static void manda(u32 ip, u16 local, u16 remoto, u32 seq, u32 ack, int flags,
 	pon32be(s + 8, (flags & F_ACK) ? ack : 0);
 	s[12] = (u8)((h / 4) << 4);
 	s[13] = (u8)flags;
-	pon16(s + 14, TCP_RX);
+	u32 w = ventana(c);
+	if (c)
+		c->rcv_wnd = w;
+	pon16(s + 14, (u16)w);
 	pon16(s + 16, 0);
 	pon16(s + 18, 0);
 	if (con_mss) {
@@ -381,11 +398,21 @@ void tcp_recibe(u32 origen, u32 destino, const u8 *s, int n)
 	int dentro = c->estado == T_ESTABLECIDA || c->estado == T_FIN_WAIT_1 || c->estado == T_FIN_WAIT_2;
 	if (dn > 0) {
 		if (seq == c->rcv_nxt && dentro) {
-			c->rcv_nxt += (u32)dn;
-			if (c->srv && c->srv->llega)
-				c->srv->llega(c, d, dn);
-			if (c->estado == T_CERRADA)
-				return;
+			/* solo lo que le cabe al servidor; lo demás, sin confirmar
+			 * (la otra punta lo repetirá) */
+			int cabe = dn;
+			if (c->srv && c->srv->libre) {
+				int l = c->srv->libre(c);
+				if (cabe > l)
+					cabe = l < 0 ? 0 : l;
+			}
+			if (cabe > 0) {
+				c->rcv_nxt += (u32)cabe;
+				if (c->srv && c->srv->llega)
+					c->srv->llega(c, d, cabe);
+				if (c->estado == T_CERRADA)
+					return;
+			}
 		}
 		manda_c(c, F_ACK, c->snd_nxt, 0, 0, 0);
 	}
@@ -405,6 +432,17 @@ void tcp_recibe(u32 origen, u32 destino, const u8 *s, int n)
 			a_time_wait(c);
 	}
 	empuja(c);
+}
+
+/* el servidor ha leído lo que tenía: si la ventana anunciada se había
+ * quedado corta, se dice la nueva (un ACK) para que la otra punta siga */
+void tcp_ventana(TcpConexion *c)
+{
+	if (!c || (c->estado != T_ESTABLECIDA && c->estado != T_FIN_WAIT_1 && c->estado != T_FIN_WAIT_2))
+		return;
+	u32 w = ventana(c), paso = c->mss < TCP_RX / 2 ? c->mss : TCP_RX / 2;
+	if (w > c->rcv_wnd && (c->rcv_wnd == 0 || w - c->rcv_wnd >= paso))
+		manda_c(c, F_ACK, c->snd_nxt, 0, 0, 0);
 }
 
 /* desde el bucle: las repeticiones y TIME_WAIT */
