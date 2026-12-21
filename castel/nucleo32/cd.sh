@@ -233,6 +233,7 @@ G
 # (UEFI) con GRUB EFI, grub-mkrescue hace las dos (BIOS y EFI); el núcleo
 # no usa la BIOS para nada (la pantalla de texto, sin ella, la pinta él:
 # textouefi.cas). Sin él, solo la BIOS, como antes
+bash $AQUI/sinfwintel.sh cd.sh $W/m      # (sinfwintel.sh) el firmware de Intel no va en el CD
 if [ -n "$EFI_PLAT" ]; then
   leeme_uefi $W/m
   # (sin -d: todas las plataformas de /usr/lib/grub, la BIOS y las de EFI)

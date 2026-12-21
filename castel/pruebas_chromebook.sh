@@ -9,6 +9,9 @@
 #      la Acer One 10 no cambia), y las tablas rotas;
 #   2. elan.cas: los informes del touchpad de Elan (los dedos, el botón, la
 #      palma, las lecturas sin informe) y sus órdenes.
+#   3. nucleo32/sinfwintel.sh: el firmware de Intel (iwlwifi-*.ucode) no va
+#      en las imágenes ni en los paquetes: usb.sh y los demás fallan si lo
+#      encuentran (por el nombre o por cómo empieza el archivo).
 # Sola: «bash pruebas_chromebook.sh». Lo del núcleo en marcha (el teclado
 # español, la fila de arriba, el botón de encendido que pregunta, el
 # portátil de mentira «tabletasim equipo=portatil») se prueba en QEMU con la
@@ -80,6 +83,40 @@ PY
 else
   ko "CBPRUEBA.BIN (nucleo32/ucbprue.cas) no compila"
 fi
+# 3. (sinfwintel.sh) el firmware de Intel no va en las imágenes ni en los
+# paquetes: los guiones que las hacen fallan si lo encuentran
+local F=$X/fw SF=$AQUI/nucleo32/sinfwintel.sh
+mkdir -p $F/limpia/FIRMWARE $F/n1/FIRMWARE $F/n2/a/b $F/n3 $F/n4 $F/n5/HISPA/FIRMWARE
+printf 'firmware de Realtek de mentira' > $F/limpia/FIRMWARE/rtl8723bs_nic.bin
+printf 'no soy un firmware: IWL' > $F/limpia/LEEME.TXT
+printf '\0\0\0\0IWL\nfirmware de mentira' > $F/n1/FIRMWARE/iwlwifi-7260-17.ucode
+printf 'x' > $F/n2/a/b/OTRA.UCODE
+printf 'x' > $F/n3/IWLWIFI.BIN
+printf 'licencia' > $F/n4/LICENCE.iwlwifi_firmware
+printf '\0\0\0\0IWL\ncon otro nombre' > $F/n5/HISPA/FIRMWARE/DATOS.BIN
+if bash $SF prueba $F/limpia $F/no-existe > $X/sf.txt 2>&1 && [ ! -s $X/sf.txt ]; then
+  ok "sinfwintel.sh: una carpeta sin firmware de Intel (con el de Realtek y un texto que dice IWL) pasa, callada"
+else ko "sinfwintel.sh se queja de una carpeta limpia: $(head -2 $X/sf.txt)"; fi
+local n mal=
+for n in n1 n2 n3 n4 n5; do
+  if bash $SF prueba $F/limpia $F/$n > $X/sf.txt 2>&1 || ! grep -q "FIRMWARE DE INTEL" $X/sf.txt; then mal="$mal $n"; fi
+done
+if [ -z "$mal" ]; then
+  ok "sinfwintel.sh FALLA y dice el archivo con: un iwlwifi-*.ucode, otro .UCODE en una carpeta honda, un IWLWIFI.BIN, LICENCE.iwlwifi_firmware y un .ucode con otro nombre (por cómo empieza)"
+else ko "sinfwintel.sh deja pasar:$mal"; fi
+if grep -q 'sinfwintel.sh usb.sh "$FIRMWARE_DIR"' $AQUI/nucleo32/usb.sh && grep -q 'sinfwintel.sh usb.sh $W/m' $AQUI/nucleo32/usb.sh && grep -q 'sinfwintel.sh cd.sh $W/m' $AQUI/nucleo32/cd.sh \
+  && grep -q 'sinfwintel.sh disco.sh $T' $AQUI/nucleo32/disco.sh && grep -q 'sinfwintel.sh actualiza.sh $W/f $W/i $W/paq' $AQUI/nucleo32/actualiza.sh && grep -q 'sinfwintel.sh sistema.sh $W/f $W/i $W/paq' $AQUI/nucleo32/sistema.sh; then
+  ok "lo llaman usb.sh (FIRMWARE_DIR al empezar y la memoria entera al acabar), cd.sh, disco.sh, actualiza.sh y sistema.sh"
+else ko "algún guion de imágenes o paquetes no llama a sinfwintel.sh"; fi
+# usb.sh de verdad: con el firmware en FIRMWARE_DIR, falla en el acto y no hay imagen
+if FIRMWARE_DIR=$F/n1/FIRMWARE timeout 60 bash $AQUI/nucleo32/usb.sh $X/nohay.img > $X/usb.txt 2>&1; then
+  ko "usb.sh hace la memoria con el firmware de Intel en FIRMWARE_DIR"
+elif [ -e $X/nohay.img ] || ! grep -q "^usb.sh: FIRMWARE DE INTEL en lo que se iba a meter: .*iwlwifi-7260-17.ucode$" $X/usb.txt; then
+  ko "usb.sh falla con el firmware de Intel, pero no como se espera: $(head -2 $X/usb.txt)"
+else ok "usb.sh con el firmware de Intel en FIRMWARE_DIR: FALLA al empezar (dice el archivo) y no hace la imagen"; fi
+if [ -z "$(cd $AQUI/.. && git ls-files 2> /dev/null | grep -i -E '(^|/)(iwlwifi[^/]*|[^/]*\.ucode|LICEN[CS]E\.iwlwifi[^/]*)$')" ]; then
+  ok "en el repositorio no hay ningún firmware de Intel (ni *.ucode, ni iwlwifi*, ni su licencia)"
+else ko "en el repositorio hay firmware de Intel: $(cd $AQUI/.. && git ls-files | grep -i -E '(^|/)(iwlwifi[^/]*|[^/]*\.ucode|LICEN[CS]E\.iwlwifi[^/]*)$' | head -3)"; fi
 rm -rf $X
 }
 # sola

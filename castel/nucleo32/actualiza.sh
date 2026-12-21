@@ -30,6 +30,7 @@ bash $AQUI/escudo/paquete.sh $W/paq > /dev/null
 [ -n "${ESCUDO_CVD:-}" ] && python3 -I $AQUI/../../tools/escudo_firmas.py --cvd "$ESCUDO_CVD" --sal $W/paq > /dev/null
 rm -f $W/paq/CATALOGO.LIN
 python3 -I $AQUI/../../tools/hpq.py catalogo $W/paq > /dev/null
+bash $AQUI/sinfwintel.sh actualiza.sh $W/f $W/i $W/paq     # (sinfwintel.sh) el firmware de Intel no va en los paquetes
 mkdir -p "$SAL"
 rm -f "$SAL"/*.HPQ "$SAL"/CATALOGO.TXT "$SAL"/CATALOGO.FIR
 cp $W/paq/*.HPQ $W/paq/CATALOGO.TXT "$SAL"/

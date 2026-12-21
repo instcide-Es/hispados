@@ -366,7 +366,8 @@
 #      I2C, con la SSDT de prueba (la llamada 159) y con «sini2c».
 #  89. (CHROMEBOOK, SOLO=chromebook) El Dell Chromebook 11 «Candy» (pruebas_chromebook.sh): con corre32,
 #      CBPRUEBA.BIN: por el SMBIOS, Chromebook (un portátil: ACPI en marcha) o tableta (clasequipo.cas), y
-#      los informes y las órdenes del touchpad de Elan por I2C (elan.cas).
+#      los informes y las órdenes del touchpad de Elan por I2C (elan.cas); y sinfwintel.sh: usb.sh y los
+#      demás guiones de imágenes y paquetes fallan si llevan el firmware de Intel.
 #  62. (CD-MÚSICA, SOLO=cdmusica) Un CD de música de verdad (pruebas_cdmusica.sh):
 #      un lector de CD por USB enchufado con usbredir (tests/cdaudio/lector_usb.py,
 #      con un CD de tonos generados): el núcleo lo ve con sus pistas, READ TOC y

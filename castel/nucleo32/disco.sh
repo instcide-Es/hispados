@@ -76,6 +76,7 @@ printf 'Feliz a\xa4o nuevo.\r\n' > "$T/Año nuevo.txt"
 printf '@ECHO OFF\r\nREM un archivo de \xa2rdenes de prueba: LOTE uno dos\r\nECHO lote: empiezo con %%1 y %%2 (y el 100%%%%)\r\nECO desde el lote\r\nECHO lote: una l\xa1nea > LOTE.TXT\r\nECHO lote: y otra >> LOTE.TXT\r\nTYPE LOTE.TXT\r\nDEL LOTE.TXT\r\nECHO.\r\nPAUSE\r\nECHO lote: fin\r\n' > $T/LOTE.BAT
 printf '@ECHO OFF\r\nECHO sinfin: lanzo BUCLE\r\nBUCLE\r\nECHO sinfin: esto no ten\xa1a que salir\r\n' > $T/SINFIN.BAT
 printf 'REM con ECHO activado se ve cada orden\r\nECO visto\r\n@ECHO esta no se ve' > $T/VISTO.BAT
+bash $AQUI/sinfwintel.sh disco.sh $T     # (sinfwintel.sh) el firmware de Intel no va en los discos
 V=$T/vol.img
 case $CLASE in
   12) mkfs.fat -F 12 -n HISPA -C $V 4096 > /dev/null ;;

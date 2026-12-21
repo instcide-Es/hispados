@@ -119,6 +119,9 @@ if [ -n "${PRUEBA_SDHCI:-}" ]; then W1="5. "; W2="6. "; W3="7. "; else W1="1. ";
 export LC_ALL=C.UTF-8
 AQUI=$(dirname "$(readlink -f "$0")")
 OUT=${1:?uso: usb.sh IMAGEN}
+# (sinfwintel.sh) el firmware de Intel no va en las imágenes: si FIRMWARE_DIR
+# lo trae, se dice ya (antes de compilar nada) y no se hace la imagen
+if [ -n "${FIRMWARE_DIR:-}" ]; then bash $AQUI/sinfwintel.sh usb.sh "$FIRMWARE_DIR"; fi
 W=$(mktemp -d /dev/shm/pgraf-usb.XXXX)
 L=
 trap '[ -n "$L" ] && { umount $W/m 2>/dev/null || true; losetup -d $L 2>/dev/null || true; }; rm -rf $W' EXIT
@@ -389,6 +392,7 @@ G
       menu_efi "4. Chromebook tratado como una tableta, como el primer dia (si la 1 se congela; sin bateria)" ESCRIT8.BIN "escritorio $N diteclado equipo=tableta" "$M2" auto
       menu_efi "5. Chromebook: el interprete de ordenes (texto), para probar el teclado" SEMILLA.BIN "ordenes $N" "$M2" auto
       menu_efi "6. Chromebook: el escritorio con la fila de arriba como F1 a F10" ESCRIT8.BIN "escritorio $N diteclado filafunciones" "$M2" auto
+      menu_efi "7. Chromebook: el Termometro (la temperatura del procesador, con carga): mirela un rato" ESCRIT8.BIN "escritorio $N diteclado termo" "$M2" auto
     fi
     # (NTFS-EXFAT) NTFS y exFAT, primero (los discos de dentro y la SD, de solo lectura)
     if [ -n "${PRUEBA_NTFS_EXFAT:-}" ]; then
@@ -549,6 +553,8 @@ if [ -n "$EFI_PLAT" ]; then
   leeme_uefi $W/m
   echo "usb.sh: (UEFI) arranca también por UEFI: $EFI_PLAT"
 fi
+# (sinfwintel.sh) y, con todo ya dentro, otra vez: en la memoria entera
+bash $AQUI/sinfwintel.sh usb.sh $W/m
 sync
 umount $W/m
 losetup -d $L

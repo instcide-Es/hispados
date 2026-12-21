@@ -24,7 +24,7 @@ módulo Panelaj
     público constante AJ_BLOQ_NUM = 8           ; Bloq Num al arrancar (0.8.10: 0 apagado; 1 encendido; 2 como lo dejó el firmware)
     público constante AJ_PANTALLA_APAGAR = 9    ; minutos sin tocar nada para apagar la pantalla (0: nunca)
     público constante AJ_BATERÍA_APAGAR = 10    ; % de batería (sin cable) al que se apaga el equipo (0: nunca)
-    público constante AJ_BOTÓN = 11             ; el botón de encendido: 0 preguntar (antes apagaba: ya nunca apaga de golpe), 1 preguntar y sonar, 2 nada
+    público constante AJ_BOTÓN = 11             ; el botón de encendido: 0 (antes «apagar») y 1 preguntar, 2 nada, 3 preguntar y sonar un aviso (nunca apaga de golpe)
     público constante AJ_TEMA = 12              ; el tema de los colores
     público constante AJ_TAPIZ = 13             ; 0 olas, 1 azul, 2 verde (3, al leer: una imagen)
     público constante AJ_DOCK = 14              ; 1 visible

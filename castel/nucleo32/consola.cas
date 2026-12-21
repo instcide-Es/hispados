@@ -551,9 +551,11 @@ módulo Consola
         variable c, e: nat32
         ; (CHROMEBOOK) solo si el 8042 dice que hay un octeto: el sondeo del
         ; reloj puede haberlo cogido ya (y leerlo otra vez daría la misma
-        ; tecla dos veces)
+        ; tecla dos veces). Y si el octeto que hay es del ratón (el bit 5 del
+        ; estado), no se toca: es de la IRQ 12 (raton.cas), igual que en el
+        ; sondeo
         e := meter_puerto(0x64)
-        si e yb 1 <> 0 y e <> 0xFF entonces
+        si e yb 1 <> 0 y e yb 0x20 = 0 y e <> 0xFF entonces
             c := meter_puerto(TECLADO)
             irq1_veces := irq1_veces + 1
             apunta_primero(c, falso)

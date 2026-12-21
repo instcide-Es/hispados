@@ -196,6 +196,14 @@ módulo UPanel
                     caso 4: devolver 15
                 fin
                 devolver 5
+            caso ID_BOTÓN:
+                ; (BOTÓN) lo guardado no cambia de sentido: 0 (antes «apagar»)
+                ; y 1, preguntar; 2, nada; 3 (nuevo), preguntar y sonar
+                según nat16(k)
+                    caso 1: devolver 3
+                    caso 2: devolver 2
+                fin
+                devolver 1
         fin
         devolver k
     fin

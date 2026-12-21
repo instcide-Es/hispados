@@ -4590,12 +4590,14 @@ módulo Escritorio
             ; encendido NUNCA apaga directamente («si alguien le da por error,
             ; adiós a lo que esté haciendo»): abre «Apagar el equipo» con
             ; Cancelar elegido (Intro o Esc: nada) y, si nadie contesta, no se
-            ; apaga. El ajuste 0, que antes apagaba, ahora pregunta; el 1,
-            ; además, suena; el 2, nada. (Apagar a la fuerza: mantenerlo
-            ; pulsado; eso lo hace el equipo)
+            ; apaga. Lo guardado no cambia de sentido: el ajuste 0, que antes
+            ; apagaba, ahora pregunta; el 1 pregunta, como siempre; el 2,
+            ; nada; el 3 (nuevo) pregunta y suena. (Apagar a la fuerza:
+            ; mantenerlo pulsado; eso lo hace el equipo)
             según nat16(ajuste(AJ_BOTÓN))
                 caso 0: abre_apagar_por_botón()
-                caso 1:
+                caso 1: abre_apagar_por_botón()
+                caso 3:
                     sonar(SS_AVISO)
                     abre_apagar_por_botón()
             fin

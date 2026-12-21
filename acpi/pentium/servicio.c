@@ -194,6 +194,13 @@ static void pasa_a_modo_acpi(void)
 	reg("ACPI: el equipo, a modo ACPI (%s; SMI_CMD %Xh <- %Xh): %s (PM1a_CNT %04Xh); los permisos de los sucesos (GPE), a cero\n",
 	    coreboot ? "firmware coreboot: sin esto, el botón de encendido apaga de golpe" : "«modoacpi»", pe.smi_cmd, pe.acpi_enable,
 	    v & 1 ? "hecho" : "NO lo ha aceptado", v);
+	/* (C-2) dicho claro: en modo ACPI el firmware deja de atender él los
+	 * sucesos y este servicio no atiende la SCI (ni los GPE ni los _Qxx
+	 * del controlador embebido): solo mira el botón y lee la batería y el
+	 * cargador cuando toca. Los cortes por temperatura del procesador
+	 * (PROCHOT, el disparo térmico) son del propio procesador y siguen */
+	if (v & 1)
+		reg("ACPI: modo ACPI puesto; sucesos ACPI (térmicos, tapa, cargador) SIN ATENDER: este servicio no lleva la SCI. El botón de encendido, la batería y el cargador se miran por sondeo; vigile la temperatura con el Termómetro\n");
 }
 
 /* si ACPICA no ha podido con \_S5 (o con la DSDT), se busca a mano, como

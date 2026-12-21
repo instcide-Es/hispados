@@ -39,7 +39,7 @@ módulo Preferencias
     público constante AJ_BLOQ_NUM = 8           ; Bloq Num al arrancar (0.8.10: 0 apagado, el de siempre; 1 encendido; 2 como lo dejó el firmware)
     público constante AJ_PANTALLA_APAGAR = 9    ; los minutos sin tocar nada para apagar la pantalla (0: nunca)
     público constante AJ_BATERÍA_APAGAR = 10    ; con la batería a este % (o menos) y sin cable, se apaga el equipo (0: nunca)
-    público constante AJ_BOTÓN = 11             ; el botón de encendido: 0 preguntar (antes apagaba: ya nunca apaga de golpe), 1 preguntar y sonar, 2 nada
+    público constante AJ_BOTÓN = 11             ; el botón de encendido: 0 (antes «apagar») y 1 preguntar, 2 nada, 3 preguntar y sonar un aviso (nunca apaga de golpe)
     público constante AJ_TEMA = 12              ; el tema de los colores (0 a MAX_TEMAS - 1)
     público constante AJ_TAPIZ = 13             ; el tapiz: 0 olas, 1 azul, 2 verde (3, al leer: una imagen)
     público constante AJ_DOCK = 14              ; el dock: 1 visible, 0 oculto (se guarda en DOCK.INI)
@@ -143,7 +143,7 @@ módulo Preferencias
         clave(AJ_BLOQ_NUM, "bloq_num", 0, 2, 0)          ; (0.8.10) apagado, como Windows (el Acer One 10)
         clave(AJ_PANTALLA_APAGAR, "pantalla_apagar", 0, 240, 0)
         clave(AJ_BATERÍA_APAGAR, "bateria_apagar", 0, 30, 5)
-        clave(AJ_BOTÓN, "boton_encendido", 0, 2, 0)
+        clave(AJ_BOTÓN, "boton_encendido", 0, 3, 0)       ; (BOTÓN) 3: preguntar y sonar
         clave(AJ_TEMA, "tema", 0, MAX_TEMAS - 1, 0)
         clave(AJ_TAPIZ, "tapiz", 0, 2, 0)
         clave(AJ_DOCK, nulo, 0, 1, 1)

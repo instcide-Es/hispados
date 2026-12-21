@@ -10723,7 +10723,7 @@ de `llamadas.cas` para que los que no lo usan no cambien):
 | 8 | Bloq Num al arrancar | 0 o 1 (1) | `bloq_num` |
 | 9 | apagar la pantalla | minutos (0: nunca) | `pantalla_apagar` |
 | 10 | apagar con la batería baja | % (5; 0: nunca) | `bateria_apagar` |
-| 11 | el botón de encendido | 0 preguntar, 1 preguntar y sonar un aviso, 2 nada (0). **Nunca apaga sin preguntar** («(BOTÓN)», el apartado del Chromebook) | `boton_encendido` |
+| 11 | el botón de encendido | 0 (antes «apagar») y 1 preguntar, 2 nada, 3 preguntar y sonar un aviso (0). **Nunca apaga sin preguntar** («(BOTÓN)», el apartado del Chromebook) | `boton_encendido` |
 | 12 | el tema | 0 a 5 (0) | `tema` |
 | 13 | el tapiz | 0 olas, 1 azul, 2 verde (al leer, 3: una imagen) | `tapiz` (la línea del cargador, `tapiz=`, va antes) |
 | 14, 15 | el dock; por dónde va la red | (en DOCK.INI y en RED.INI, como antes) | — |
@@ -17492,14 +17492,23 @@ al instante** con el botón de encendido. ACPI.BIN, si la FADT es de «CORE…»
 de los GPE y escribe ACPI_ENABLE en SMI_CMD: el botón pasa a ser un aviso
 (PWRBTN_STS) que ve el servicio. En los demás equipos no se toca (en modo ACPI
 hay BIOS que dejan de llevar el ventilador). Los 4 s de apagado forzado son
-del firmware y siguen.
+del firmware y siguen. **Ojo (pendiente):** en modo ACPI el firmware deja de
+atender los sucesos y ACPI.BIN no lleva la SCI: los GPE quedan sin permiso y
+los avisos del controlador embebido (térmicos, la tapa, el cargador) **no se
+atienden** (ACPI.TXT lo dice: «modo ACPI puesto; sucesos ACPI… SIN ATENDER»).
+La batería y el cargador se leen por sondeo y los cortes por temperatura del
+procesador son suyos; atender la SCI (los `_Qxx` del EC y las zonas térmicas)
+queda por hacer, y hasta entonces hay que mirar las temperaturas en el equipo
+con el Termómetro.
 
 **(BOTÓN) El botón de encendido nunca apaga sin preguntar: regla general.**
-El ajuste 11 por omisión (0) **apagaba directamente**. Ahora 0 es «Preguntar
-qué hacer», 1 «Preguntar y sonar un aviso» y 2 «No hacer nada»: el botón abre
+El ajuste 11 por omisión (0) **apagaba directamente**. Lo guardado no cambia
+de sentido: 0 (el antiguo «apagar») y 1 son «Preguntar qué hacer», 2 «No hacer
+nada» y 3 (nuevo) «Preguntar y sonar un aviso»: el botón abre
 «Apagar el equipo» con **Cancelar elegido** (Intro o Esc cancelan) y la línea
 «Ha pulsado el botón de encendido. ¿Qué quiere hacer?»; si nadie contesta, no se apaga. El
-cuadro avisa de los documentos sin guardar como el de siempre. Sin ACPI.BIN,
+cuadro dice que se guarde lo que haya a medias (no mira qué programas tienen
+cambios sin guardar). Sin ACPI.BIN,
 el núcleo no mira PWRBTN_STS: nadie manda S5.
 
 **El touchpad de Elan** (`ELAN0000` en I2C1, dirección 15h: **no es
@@ -17525,13 +17534,21 @@ puertos 60h y 64h, y la batería sale de las tablas de ACPI.
 
 **Lo demás.** El Wi-Fi Intel 7260: el apartado del Wi-Fi de Intel (su
 firmware es de Intel y **no va** ni en el repositorio ni en la memoria de
-prueba: lo pone el usuario en `\FIRMWARE`, como dice ese apartado). El sonido
+prueba: lo pone el usuario en `\FIRMWARE`, como dice ese apartado). Y para
+que no se cuele: `nucleo32/sinfwintel.sh`, al que llaman `usb.sh` (con
+`FIRMWARE_DIR` al empezar y con la memoria entera al acabar), `cd.sh`,
+`disco.sh`, `actualiza.sh` y `sistema.sh`, **hace fallar** el guion si en lo
+que va a meter hay un `*.ucode`, un `iwlwifi*`, un `LICENCE.iwlwifi*` o un
+archivo que empiece como un firmware de iwlwifi (la primera memoria de esta
+prueba salió con él por `FIRMWARE_DIR` y hubo que retirarla). El sonido
 (LPE con el códec **MAX98090** en I2C2: SONIDO.LOG ya lo nombra), la pantalla
 táctil `ELAN0001` en I2C6, el EDID y el brillo del panel: **pendientes**.
 
 Pruebas: `SOLO=chromebook` (la 89, `pruebas_chromebook.sh`, de anfitrión con
 corre32: Chromebook o tableta con tablas SMBIOS de ejemplo y rotas; los
-informes y las órdenes del Elan). En QEMU no hay ni Chrome EC ni Elan.
+informes y las órdenes del Elan; `sinfwintel.sh` con carpetas con y sin
+firmware de Intel, y `usb.sh`, que falla con él). En QEMU no hay ni Chrome EC
+ni Elan.
 
 ## 15. Las pruebas
 

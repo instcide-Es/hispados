@@ -457,3 +457,5 @@ else
 fi
 MODULOS="$MODULOS  module /LEEME.TXT LEEME.TXT
 "
+# (sinfwintel.sh) el firmware de Intel no va ni en la memoria, ni en el CD, ni en los paquetes
+bash $AQUI/sinfwintel.sh sistema.sh $W/f $W/i $W/paq
