@@ -1041,6 +1041,29 @@ int ram_veredicto(char *d, int cabe)
 	return 1;
 }
 
+/* (TERMO) el nivel del aviso de la RAM para el bloque de AVISOS IMPORTANTES:
+ * 2 (MAL) si ha FALLADO la prueba; 1 (ATENCIÓN) si la vez anterior se quedó a
+ * medias (el equipo se colgó probándola: sospechosa); 0 si no hay aviso (BIEN
+ * o cancelada). Escribe el texto en d. (2 y 1 = AV_MAL y AV_ATENCION.) */
+int ram_nivel_aviso(char *d, int cabe)
+{
+	char t[300];
+
+	d[0] = 0;
+	if (lee_r(r_txt, t, sizeof t) <= 0) {
+		if (resultado_m == 1) {
+			snprintf(d, (size_t)cabe, "La memoria RAM: la vez anterior la prueba se quedó a medias (el equipo se colgó probándola): sospechosa; repetirla.");
+			return 1;
+		}
+		return 0;
+	}
+	if (busca_r(t, "MEMORIA RAM: MAL")) {
+		snprintf(d, (size_t)cabe, "La memoria RAM ha FALLADO la prueba (ver MEMORIA RAM): eso basta para que el equipo se cuelgue o no arranque; arreglar eso primero.");
+		return 2;
+	}
+	return 0;	/* BIEN o cancelada: no es un aviso */
+}
+
 void ram_pon_en_informe(const char *carpeta)
 {
 	static char inf[24000], sec[17000], nuevo[40000];

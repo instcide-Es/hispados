@@ -227,8 +227,11 @@ int main(void)
 		char bl[4000], *p;
 		int na = 0, crlf = 0;
 
+		/* (AV-2) el nivel lo da disco.c (di_peor), no se rebusca en el texto */
+		mira("AVISOS/AV-2: di_peor da el nivel del peor disco (MAL con el disco 2)", di_peor(D, 2) == DI_MAL, "");
+		mira("AVISOS/AV-2: di_peor da 0 (nada) con un disco sano", di_peor(&D[0], 1) == 0, "");
 		di_veredicto(D, 2, 1, v, sizeof v);	/* el disco 2, MAL, de los parones */
-		na = aviso_pon(av, na, strstr(v, "DISCO MAL") ? AV_MAL : AV_ATENCION, v);
+		na = aviso_pon(av, na, di_peor(D, 2) == DI_MAL ? AV_MAL : AV_ATENCION, v);
 		na = aviso_pon(av, na, AV_ATENCION, "DISCO CON AVISOS: el disco 3 (QEMU HARDDISK): tiene 2 sectores reasignados: vigílelo. Conviene hacer copia de los datos y vigilarlo.");
 		avisos_bloque(bl, sizeof bl, av, na);
 		mira("AVISOS: la cabecera «*** AVISOS IMPORTANTES ***», arriba del todo", !strncmp(bl, "*** AVISOS IMPORTANTES ***\r\n", 28), bl);

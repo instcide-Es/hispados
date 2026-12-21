@@ -26,6 +26,9 @@ const char *ram_aviso(void);	/* para la línea de abajo */
  * cambiarla luego sola); y la frase para el RESULTADO (0 si no se ha probado) */
 int ram_informe(char *d, int cabe);
 int ram_veredicto(char *d, int cabe);
+/* el nivel del aviso para el bloque de AVISOS: 2 MAL (FALLADO), 1 ATENCIÓN
+ * (la vez anterior a medias), 0 ninguno (BIEN o cancelada). Texto en d */
+int ram_nivel_aviso(char *d, int cabe);
 /* -1 sin probar, 0 BIEN, 1 MAL */
 int ram_resultado(void);
 /* pone (o cambia) la sección en el INFORME.TXT que haya (si no hay, lo

@@ -3104,32 +3104,54 @@ static int compara_calentar(char *t, int cabe)
 
 /* (TERMO) los AVISOS IMPORTANTES de este arranque: lo que ha salido MAL o de
  * ATENCIÓN, reusando el texto que ya da cada prueba (no se reinventa nada):
- * los discos (disco.c, lo peor, con su texto), la memoria RAM (si ha FALLADO)
- * y las pruebas de esfuerzo que acabaron en parada de seguridad (el equipo
- * llegó a su límite de temperatura). Para el bloque de arriba del INFORME.TXT
- * y para la banda roja de la pantalla. El caso del MSI GT80: que un disco que
- * se muere no quede escondido al final del informe. */
+ * los discos (disco.c), la memoria RAM y las pruebas de esfuerzo que acabaron
+ * en parada de seguridad (el equipo llegó a su límite de temperatura). Para el
+ * bloque de arriba del INFORME.TXT y para la banda roja de la pantalla. El
+ * caso del MSI GT80: que un disco que se muere no quede escondido al final.
+ *
+ * (AV-1) Los avisos de los discos y de la RAM salen de LEER un fichero de la
+ * memoria USB (DISCOS.VER, RAM.TXT); en una memoria lenta, como la del GT80,
+ * eso tarda segundos. Por eso NO se lee en cada pulso: se lee UNA vez, cuando
+ * cambia algo (al acabar la prueba de discos, la de RAM, o al arrancar), y se
+ * guarda aquí. La parada de seguridad ya está en memoria (HE[]), no cuesta
+ * nada. junta_avisos() y la banda solo usan lo guardado: nunca leen ficheros,
+ * nunca en medio de la carga. */
+static struct aviso aviso_disco, aviso_ram;	/* lo guardado de la última lectura */
+static int nivel_disco, nivel_ram;		/* 0 si no hay aviso de ese */
+
+/* (AV-1) lee DISCOS.VER una vez y guarda el aviso del disco (al acabar la
+ * prueba de discos). disco.c da el nivel; no se rebusca en el texto (AV-2) */
+static void apunta_aviso_disco(void)
+{
+	char texto[AV_TXT];
+
+	nivel_disco = disco_aviso(carpeta, texto, (int)sizeof texto, parones || bloqueos);
+	aviso_disco.nivel = nivel_disco == DI_MAL ? AV_MAL : AV_ATENCION;
+	snprintf(aviso_disco.txt, sizeof aviso_disco.txt, "%s", texto);
+}
+
+/* (AV-1) lee RAM.TXT una vez y guarda el aviso de la RAM (al acabar o cancelar
+ * la de RAM, y al arrancar para la de «la vez anterior, a medias»). ram.c da
+ * el nivel: 2 MAL (FALLADO), 1 ATENCIÓN (a medias) (AV-2, AV-3) */
+static void apunta_aviso_ram(void)
+{
+	char texto[AV_TXT];
+
+	nivel_ram = ram_nivel_aviso(texto, (int)sizeof texto);
+	aviso_ram.nivel = nivel_ram >= 2 ? AV_MAL : AV_ATENCION;
+	snprintf(aviso_ram.txt, sizeof aviso_ram.txt, "%s", texto);
+}
+
+/* arma la lista con lo guardado (discos, RAM) y las paradas de seguridad de
+ * HE[]: todo en memoria, sin leer ficheros */
 static int junta_avisos(struct aviso *av)
 {
 	int n = 0, i;
 
-	/* los discos: el veredicto que ya calcula disco.c (DISCOS.VER) */
-	{
-		char b[800];
-
-		b[0] = 0;
-		disco_veredicto(carpeta, b, (int)sizeof b, parones || bloqueos);
-		if (b[0])
-			n = aviso_pon(av, n, busca(b, "DISCO MAL") ? AV_MAL : AV_ATENCION, b);
-	}
-	/* la memoria RAM: solo si ha FALLADO la prueba (lo grave) */
-	{
-		char rv[400];
-
-		rv[0] = 0;
-		if (ram_veredicto(rv, (int)sizeof rv) && busca(rv, "FALLADO"))
-			n = aviso_pon(av, n, AV_MAL, rv);
-	}
+	if (nivel_disco)
+		n = aviso_pon(av, n, aviso_disco.nivel, aviso_disco.txt);
+	if (nivel_ram)
+		n = aviso_pon(av, n, aviso_ram.nivel, aviso_ram.txt);
 	/* las pruebas de esfuerzo con parada de seguridad: el equipo llegó a su
 	 * límite de temperatura (lo más grave de «Calentar»); su línea ya lo dice */
 	for (i = 0; i < nhechas; i++)
@@ -3142,12 +3164,13 @@ static int junta_avisos(struct aviso *av)
 	return n;
 }
 
-/* (TERMO) la banda roja de la pantalla: el peor aviso y cuántos hay; se
- * recalcula cada segundo (lee DISCOS.VER y RAM.TXT, poca cosa) */
+/* (TERMO) la banda roja de la pantalla: el peor aviso y cuántos hay. Se
+ * recalcula solo cuando cambia algo (fin de discos/RAM, parada de seguridad,
+ * arranque); la banda PINTA esto guardado, no vuelve a mirar nada */
 static char peligro[AV_TXT];
 static int peligro_nivel, peligro_n;
 
-static void revisa_peligros(void)
+static void recalcula_peligros(void)
 {
 	struct aviso av[AV_MAX];
 	int n = junta_avisos(av), i;
@@ -3358,6 +3381,7 @@ static void escribe_resumen(void)
 		he_cal = -1;
 	}
 	escribe_informe();
+	recalcula_peligros();	/* (TERMO) la banda roja: si esta carga acabó en parada de seguridad (HE[]) */
 	disco_pausa(carpeta, 0);	/* (TERMO) acabada la prueba (y el enfriamiento): los discos, otra vez */
 	serie("termo: resumen: %s\n", resumen);
 	suceso_log("RESULTADO: %s", resumen);
@@ -4002,6 +4026,7 @@ static void pulso(void)
 					const char *x = busca(ad, "Hecho: ");
 
 					discos_en_lista = 1;
+					apunta_aviso_disco();	/* (AV-1) lee DISCOS.VER UNA vez, aquí */
 					if (x && ((x[7] >= '1' && x[7] <= '9') || !strncmp(x + 7, "los discos, mirados", 19))) {	/* (con algún disco: sin ninguno, nada en la lista) */
 						int i = he_nueva(PR_DISCOS, "Discos (se leen solos al abrir)", 0);
 
@@ -4009,11 +4034,11 @@ static void pulso(void)
 					}
 					if (informe_dicho[0])
 						escribe_informe();
+					recalcula_peligros();	/* (TERMO) la banda roja, con lo cacheado */
 				}
 			}
 		}
 		mira_ram();
-		revisa_peligros();	/* (TERMO) la banda roja: ¿hay algo grave? */
 		if (!csv_listo && !csv_malo && cuenta_s >= 6)
 			csv_cabecera();
 		apunta_historia();
@@ -4758,9 +4783,15 @@ static void pinta(void)
 		 * arriba de la gráfica, mientras el aviso siga en pie. El caso del MSI
 		 * GT80: «salió pero no supe verlo». */
 		if (peligro_nivel && peligro[0]) {
+			int mal = peligro_nivel == AV_MAL;
 			int an = W - 20, rx = 10, lt, al, ry, th = 8 * 2 * 2;
-			u32 col = peligro_nivel == AV_MAL ? 0xB3261E : C_CALIENTE;	/* rojo / naranja */
-			const char *tit = peligro_nivel == AV_MAL ? "AVISO IMPORTANTE" : "ATENCIÓN";
+			u32 col = mal ? 0xB3261E : C_CALIENTE;	/* rojo (MAL) / naranja (ATENCIÓN) */
+			/* (AV-4, daltonismo) el naranja de ATENCIÓN es muy claro: el blanco
+			 * encima contrasta poco; se escribe en tinta oscura. El rojo de MAL
+			 * sí lleva texto blanco. Y el título cambia («AVISO IMPORTANTE» /
+			 * «ATENCIÓN»), que no depende del color */
+			u32 tinta = mal ? 0xFFFFFF : C_TINTA, tinta_pie = mal ? 0xFFE4E4 : C_TINTA;
+			const char *tit = mal ? "AVISO IMPORTANTE" : "ATENCIÓN";
 			char pie[200];
 
 			lt = lz_parrafo(0, 0, 0, an - 28, peligro, 0, 1, 18);
@@ -4770,14 +4801,14 @@ static void pinta(void)
 				ry = ym - 4 - al;
 			if (ry < 84)
 				ry = 84;
-			lz_rect(&LZ, rx + 4, ry + 4, an, al, 0x6E0E0A);	/* sombra */
+			lz_rect(&LZ, rx + 4, ry + 4, an, al, mal ? 0x6E0E0A : 0x8A4A10);	/* sombra */
 			lz_rect(&LZ, rx, ry, an, al, col);
 			lz_marco(&LZ, rx, ry, an, al, C_TINTA);
 			lz_marco(&LZ, rx + 1, ry + 1, an - 2, al - 2, C_TINTA);
-			lz_negrita(&LZ, rx + 14, ry + 10, tit, 0xFFFFFF, 2);
-			lz_parrafo(&LZ, rx + 14, ry + 10 + th + 6, an - 28, peligro, 0xFFFFFF, 1, 18);
+			lz_negrita(&LZ, rx + 14, ry + 10, tit, tinta, 2);
+			lz_parrafo(&LZ, rx + 14, ry + 10 + th + 6, an - 28, peligro, tinta, 1, 18);
 			snprintf(pie, sizeof pie, "%sLo tiene arriba del todo en INFORME.TXT de \\TERMO (no hace falta enviarlo).", peligro_n > 1 ? "Hay más avisos. " : "");
-			lz_texto(&LZ, rx + 14, ry + al - 20, pie, 0xFFE4E4, 1);
+			lz_texto(&LZ, rx + 14, ry + al - 20, pie, tinta_pie, 1);
 		}
 	}
 	vuelca_cambios();
@@ -4930,7 +4961,9 @@ static void mira_ram(void)
 			he_acaba(i, ban, ri, nb, 1);
 		}
 		he_ram = -1;
+		apunta_aviso_ram();	/* (AV-1) lee RAM.TXT UNA vez, aquí */
 		escribe_informe();
+		recalcula_peligros();	/* (TERMO) la banda roja, con lo cacheado */
 	}
 	jg_cambio = 1;
 }
@@ -5585,6 +5618,8 @@ int principal(void)
 		serie("termo: aviso: %s\n", anterior);
 	mira_mca(0);
 	empieza_ram();
+	apunta_aviso_ram();	/* (AV-1, AV-3) por si la vez anterior la RAM se quedó a medias */
+	recalcula_peligros();	/* (TERMO) deja la banda roja lista desde el arranque */
 	jg_correr(&J);
 	sc(SC_CARGA, 1, 0, 0);
 	return 0;

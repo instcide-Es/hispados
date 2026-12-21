@@ -605,6 +605,19 @@ int di_veredicto(const struct di_disco *d, int n, int parones, char *t, int cabe
 	return (int)strlen(t);
 }
 
+/* el nivel del peor disco: DI_MAL, DI_ATENCION o 0 (nada que avisar). Lo usa
+ * quien quiere el nivel sin rebuscar «DISCO MAL»/«CON AVISOS» en el texto */
+int di_peor(const struct di_disco *d, int n)
+{
+	int i, peor = -1;
+
+	for (i = 0; i < n; i++)
+		if (d[i].salud == DI_MAL || d[i].salud == DI_ATENCION)
+			if (peor < 0 || d[i].salud > d[peor].salud)
+				peor = i;
+	return peor < 0 ? 0 : d[peor].salud;
+}
+
 #ifndef DI_ANFITRION
 /* ------------------------------------------------------------ TERMO.BIN */
 
@@ -918,7 +931,10 @@ int disco_principal(const char *carpeta)
 	di_veredicto(D, nD, 1, v2, sizeof v2);
 	{
 		char b[1500];
-		int m = snprintf(b, sizeof b, "%s\r\n%s\r\n", v, v2);
+		/* (TERMO) la 1.ª línea, el nivel del peor disco (0 nada, 1 ATENCIÓN,
+		 * 2 MAL) para quien lo lea sin rebuscar en el texto; luego el veredicto
+		 * sin parones y con parones */
+		int m = snprintf(b, sizeof b, "%d\r\n%s\r\n%s\r\n", di_peor(D, nD), v, v2);
 
 		guarda(carpeta, "DISCOS.VER", b, m);
 	}
@@ -1059,28 +1075,42 @@ int disco_informe(const char *carpeta, char *t, int cabe)
 	return 0;
 }
 
+/* lee DISCOS.VER (una vez) y da el nivel del peor disco (DI_MAL, DI_ATENCION o
+ * 0) y su veredicto en texto (la variante «con parones» o no). Así quien lo use
+ * (el bloque de AVISOS del Termómetro) tiene el nivel sin mirar el texto */
+int disco_aviso(const char *carpeta, char *texto, int cabe, int parones)
+{
+	char t[1500], *v, *v2, *p;
+	int nivel;
+
+	if (cabe > 0)
+		texto[0] = 0;
+	if (lee_archivo(carpeta, "DISCOS.VER", t, sizeof t) <= 0)
+		return 0;
+	nivel = t[0] >= '0' && t[0] <= '9' ? t[0] - '0' : 0;	/* 1.ª línea: el nivel */
+	p = busca_en(t, "\r\n");
+	if (!p)
+		return 0;
+	v = p + 2;				/* 2.ª línea: sin parones */
+	p = busca_en(v, "\r\n");
+	if (!p)
+		return 0;
+	*p = 0;
+	v2 = p + 2;				/* 3.ª línea: con parones */
+	if ((p = busca_en(v2, "\r\n")))
+		*p = 0;
+	snprintf(texto, (size_t)cabe, "%s", parones ? v2 : v);
+	return texto[0] ? nivel : 0;
+}
+
 void disco_veredicto(const char *carpeta, char *resumen, int cabe, int parones)
 {
-	char t[1500], *l2;
+	char texto[1500];
 	int n = (int)strlen(resumen);
 
 	if (busca_en(resumen, "DISCO MAL") || busca_en(resumen, "DISCO CON AVISOS"))
 		return;	/* (ya está) */
-	if (lee_archivo(carpeta, "DISCOS.VER", t, sizeof t) <= 0)
-		return;
-	l2 = busca_en(t, "\r\n");
-	if (!l2)
-		return;
-	*l2 = 0;
-	l2 += 2;
-	if (parones) {
-		char *f = busca_en(l2, "\r\n");
-
-		if (f)
-			*f = 0;
-	}
-	if (!(parones ? l2 : t)[0])
-		return;
-	snprintf(resumen + n, (size_t)(cabe - n), "%s%s", n ? " " : "", parones ? l2 : t);
+	if (disco_aviso(carpeta, texto, sizeof texto, parones) && texto[0])
+		snprintf(resumen + n, (size_t)(cabe - n), "%s%s", n ? " " : "", texto);
 }
 #endif

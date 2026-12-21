@@ -6,7 +6,7 @@
  * (pruebas/disco_prueba.c, con datos simulados; -DDI_ANFITRION).
  * TERMO.BIN /DISCO, una tarea hija lanzada al abrir el Termómetro (antes
  * de la carga): deja TERMO\DISCOS.TXT (la sección del informe),
- * TERMO\DISCOS.VER (una línea para el veredicto), TERMO\DISCOS.EST (cómo
+ * TERMO\DISCOS.VER (el nivel del peor disco y su veredicto), TERMO\DISCOS.EST (cómo
  * va) y TERMO\DISCOS.LOG (el detalle: todos los atributos).
  * Copyright (C) 2026 Carlos Sanz y contribuidores. GPL-2.0 o posterior. */
 #ifndef DISCO_H
@@ -84,6 +84,8 @@ int di_detalle(const struct di_disco *d, char *t, int cabe);
 /* la línea del veredicto: lo peor y por qué (vacía si todo bien); con
  * parones, «puede ser la causa de los parones» */
 int di_veredicto(const struct di_disco *d, int n, int parones, char *t, int cabe);
+/* el nivel del peor disco: DI_MAL, DI_ATENCION o 0 (nada que avisar) */
+int di_peor(const struct di_disco *d, int n);
 
 #ifndef DI_ANFITRION
 /* (TERMO.BIN) la tarea hija y lo de la tarea principal */
@@ -92,6 +94,7 @@ void disco_lanza(const char *carpeta);
 int disco_mira(const char *carpeta, char *aviso, int cabe);	/* 1 si ha cambiado (aviso, para el .LOG y la pantalla) */
 int disco_informe(const char *carpeta, char *t, int cabe);	/* DISCOS.TXT, para INFORME.TXT */
 void disco_veredicto(const char *carpeta, char *resumen, int cabe, int parones);	/* añade al resumen lo de DISCOS.VER (una vez) */
+int disco_aviso(const char *carpeta, char *texto, int cabe, int parones);	/* lee DISCOS.VER una vez: nivel (DI_MAL/DI_ATENCION/0) y su texto */
 void disco_pausa(const char *carpeta, int si);	/* la prueba de esfuerzo empieza (1) o acaba (0): la lectura espera */
 int disco_acabado(void);
 #endif
