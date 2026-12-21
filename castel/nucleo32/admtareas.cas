@@ -1326,10 +1326,21 @@ módulo Admtareas
                 v[0] := 0
                 pon_tamaño(v, marcos_totales_todos() * 4)
                 fila_dato("La que usa Hispa-Pentium:", v)
+                ; (PAE) el modo de la paginación y lo de encima de los 4 GB
+                si pae entonces
+                    v[0] := 0
+                    pon_tamaño(v, marcos_totales_super() * 4)
+                    concatenar(v, " encima de 4 GB")
+                    si nx_activo entonces fila_dato("PAE: sí, con NX;", v) sino fila_dato("PAE: sí;", v) fin
+                sino si hay_pae entonces
+                    fila_dato("PAE:", "no («sinpae»)")
+                sino
+                    fila_dato("PAE:", "no (el procesador no la tiene)")
+                fin
                 si mem_smbios > 0 entonces
                     v[0] := 0
                     pon_tamaño(v, mem_smbios * 1024)
-                    si mem_smbios * 256 > marcos_totales_todos() + 32768 entonces      ; (MEMORIA ALTA) en 32 bits, sin PAE: la de debajo de los 4 GB
+                    si mem_smbios * 256 > marcos_totales_todos() + 32768 entonces      ; (MEMORIA ALTA) en 32 bits, sin PAE: la de debajo de los 4 GB ((PAE) con PAE, toda)
                         concatenar(v, " (se usan ")
                         pon_tamaño(v, marcos_totales_todos() * 4)
                         concatenar(v, ")")

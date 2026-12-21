@@ -256,6 +256,7 @@ módulo Termoram
     función quita_ventana(d: nat32)
         variable de: puntero a nat32
         variable i: nat32
+        si pae entonces devolver fin            ; (PAE) con PAE no hay ventana (sus entradas son de 32 bits)
         de := puntero(d)
         para i desde 0 hasta VENTANA_PÁGINAS - 1 hacer
             si de[(VENTANA >> 22) + i] yb (PS ob AJENO) = PS ob AJENO entonces de[(VENTANA >> 22) + i] := 0 fin
@@ -268,6 +269,10 @@ módulo Termoram
         variable de: puntero a nat32
         variable i, bits, fis, q: nat32
         si n > VENTANA_PÁGINAS entonces n := VENTANA_PÁGINAS fin
+        ; (PAE) con la paginación de PAE (arrancado sin «termo» ni «sinpae»,
+        ; en el modo administrador) la ventana de páginas de 4 MB no se
+        ; puede poner: ninguna (y la 0 ya dice que no hay PSE)
+        si pae entonces devolver 0 fin
         de := puntero(actual.cr3)
         ; (si la zona ya tiene tablas normales, es del programa: no se pisa)
         para i desde 0 hasta VENTANA_PÁGINAS - 1 hacer
@@ -293,7 +298,15 @@ módulo Termoram
     ; la 3: la física de una virtual del que llama
     función física(v: nat32, p: puntero a nat32): nat32
         variable de, t: puntero a nat32
-        variable e: nat32
+        variable e, alta, baja: nat32
+        ; (PAE) con PAE, por la capa común de paginas.cas
+        si pae entonces
+            si v < USUARIO_INICIO o v >= USUARIO_FINAL entonces devolver 0 fin
+            si no física_64(actual.cr3, v, alta, baja) entonces devolver 0 fin
+            p[0] := baja
+            p[1] := alta
+            devolver 1
+        fin
         de := puntero(actual.cr3)
         e := de[v >> 22]
         si e yb PRESENTE = 0 entonces devolver 0 fin
@@ -1170,6 +1183,12 @@ módulo Termoram
         t.motivo := 0
         si t.orden < 1 o t.orden > 8 o t.inicio yb 63 <> 0 o t.largo yb 63 <> 0 entonces devolver NO_VALE fin
         si no rango_vale(t.inicio, t.largo) entonces devolver NO_VALE fin
+        ; (PAE) los demás procesadores encienden la paginación de 32 bits con
+        ; el directorio del que llama: con PAE, no (motivo 9)
+        si pae entonces
+            t.motivo := 9
+            devolver 0
+        fin
         ; (los que se han parado solos por esperar mucho, otra vez)
         si rp_base <> 0 y parados_solos() > 0 entonces duerme_ap() fin
         n := despierta_ap()
@@ -1299,6 +1318,7 @@ módulo Termoram
                 p[2] := marcos_libres_todos()
                 p[3] := marcos_totales_todos()
                 p[4] := banderas_cpu()
+                si pae entonces p[4] := p[4] yb nob 1 fin       ; (PAE) sin ventana de 4 MB: como sin PSE
                 si arrancado_por_uefi() entonces p[4] := p[4] ob 8 fin
                 p[5] := bits_físicos()
                 p[6] := VENTANA

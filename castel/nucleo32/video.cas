@@ -295,7 +295,13 @@ módulo Video
             db 0x0F, 0xA2                       ; cpuid
             mov {edx}, edx
         fin
-        si edx yb 0x20000 = 0 o alta > 0xFF entonces
+        si pae entonces
+            ; (PAE) con PAE llega a lo que diga el procesador (bits_dirección), con páginas de 4 K
+            si bits_dirección < 64 y alta >= nat32(1) << (bits_dirección - 32) entonces
+                imprimir3("uefi: la pantalla del firmware está en 0x%X%08X, por encima de lo que alcanza el procesador (%u bits): sin pantalla\n", alta, base, bits_dirección)
+                devolver falso
+            fin
+        sino si edx yb 0x20000 = 0 o alta > 0xFF entonces
             imprimir2("uefi: la pantalla del firmware está en 0x%X%08X, por encima de 4 GB, y este procesador no la alcanza sin PAE (PSE-36): sin pantalla\n", alta, base)
             devolver falso
         fin
@@ -306,15 +312,40 @@ módulo Video
         mapea_alta(alta, base)
         vista_alta := cierto
         alta_vale := cierto
-        imprimir2("uefi: la pantalla del firmware está en 0x%X%08X (por encima de 4 GB): a la vista con páginas de 4 MB (PSE-36)\n", alta, base)
+        si pae entonces
+            imprimir2("uefi: la pantalla del firmware está en 0x%X%08X (por encima de 4 GB): a la vista con PAE (páginas de 4 K)\n", alta, base)
+        sino
+            imprimir2("uefi: la pantalla del firmware está en 0x%X%08X (por encima de 4 GB): a la vista con páginas de 4 MB (PSE-36)\n", alta, base)
+        fin
         devolver cierto
     fin
 
     ; (UEFI) las cuatro entradas del directorio de la zona de los gráficos,
     ; páginas de 4 MB (PSE-36) sobre la memoria física alta:base (de 40 bits)
     público función mapea_alta(alta: nat32, base: nat32)
-        variable d, i, f: nat32
+        variable d, i, f, v, lo, hi: nat32
         variable dir: puntero a nat32
+        si pae entonces
+            ; (PAE) las entradas de 64 bits llegan a la dirección entera: páginas
+            ; de 4 K en las tablas de la zona de los gráficos (las de siempre),
+            ; con la parte alta de la dirección. Y esos marcos, tapados en el
+            ; mapa de la memoria superior (en un equipo de verdad la pantalla no
+            ; es memoria libre; en la prueba de QEMU, «pruebapse36», sí)
+            Combina.pantalla(alta, base, GRÁFICOS_TABLAS * 0x400000 - (base yb 0x3FFFFF))
+            f := base yb 0xFFC00000
+            v := 0
+            mientras v < GRÁFICOS_TABLAS * 0x400000 hacer
+                lo := f + v
+                hi := alta
+                si lo < f entonces hi := hi + 1 fin
+                mapear_64(directorio_núcleo, GRÁFICOS_INICIO + v, hi, lo, ESCRIBIR ob Combina.bits_páginas)
+                v := v + PÁGINA
+            fin
+            aparta_super((alta << 20) ob (f >> 12), ((alta << 20) ob (f >> 12)) + GRÁFICOS_TABLAS * 1024)
+            poner_cr3(leer_cr3())
+            Combina.comprueba(banderas_de(directorio_núcleo, GRÁFICOS_INICIO), falso)
+            devolver
+        fin
         ensamblador
             mov eax, cr4
             or eax, 0x10                        ; PSE: las páginas de 4 MB

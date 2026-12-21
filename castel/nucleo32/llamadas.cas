@@ -137,6 +137,10 @@ módulo Llamadas
     público constante DATO_BLOQ_MAYÚS = 19      ; (CLAVES, 0.8.17) 1 si está puesto Bloq Mayús (un núcleo de antes da un error: no se avisa)
     público constante DATO_LIBRES_BAJOS = 21    ; (MEMORIA ALTA, MEM-3) los marcos libres de la memoria baja (un núcleo de antes da un error)
     público constante DATO_MIS_ALTAS = 20       ; (MEMORIA ALTA, 0.8.31) las páginas del programa en la memoria alta (de 1 GB en adelante; un núcleo de antes da un error)
+    público constante DATO_MIS_SUPER = 22       ; (PAE, 0.8.31) las páginas del programa encima de los 4 GB (un núcleo de antes da un error)
+    público constante DATO_PAE = 23             ; (PAE) 0 sin PAE; 1 con PAE; 3 con PAE y NX; +4 si el procesador la tiene (un núcleo de antes da un error)
+    público constante DATO_MARCOS_SUPER = 24    ; (PAE) los marcos de 4 K de encima de los 4 GB (ya contados en DATO_MARCOS)
+    público constante DATO_SUPER_LIBRES = 25    ; (PAE) los libres de ellos
     público constante DATO_ARREGLO = 17         ; (0.8.7) el tercer número de la versión (el 7 de la 0.8.7; un núcleo de antes da un error)
 
     público constante SIGUE = 0xFFFFFF00        ; lo que da acabada() si la tarea no ha acabado

@@ -335,8 +335,9 @@ por su dirección física, con la identidad, que no puede pasar de 1 GB (de
 - Del **mapa de memoria** (E820, o el de UEFI) se suelta solo lo LIBRE de
   debajo de los 4 GB; lo demás (ACPI, reservado, los aparatos) se vuelve a
   tapar entero aunque una región libre lo pise. El **agujero de PCI** (de
-  ~3-3,5 GB a 4 GB) no es memoria; lo de **encima de los 4 GB** no se ve
-  (para eso haría falta PAE: el paso siguiente).
+  ~3-3,5 GB a 4 GB) no es memoria; lo de **encima de los 4 GB**, sin PAE,
+  no se ve (con PAE, sí: la sección siguiente, «La memoria de encima de los
+  4 GB: PAE»).
 - La **memoria baja** (hasta 1 GB, `Marcos.límite`) es la de siempre: la del
   núcleo (el montón, las tablas de páginas, las pilas) y la de **todos los
   búferes de DMA** (IDE, AHCI, NVMe, USB, la red, el sonido; la ISA, por
@@ -389,6 +390,107 @@ por su dirección física, con la identidad, que no puede pasar de 1 GB (de
   qué (`lectura`/`escritura`, `núcleo`/`anillo 3`, `no presente`/`protección`) y en
   qué instrucción; si era del anillo 3, se acaba esa tarea y el núcleo sigue; si era
   del núcleo, se para (código 14).
+
+### La memoria de encima de los 4 GB: PAE (0.8.31)
+
+Un equipo con 4 GB no tiene toda su memoria debajo de los 4 GB: entre unos
+3 y 4 GB están los aparatos (el «agujero de PCI») y el firmware pone el
+resto **encima**. El Dell Chromebook 11 de Carlos (4096 MB): 1960 MB libres
+debajo y **2048 MB encima** (su mapa de UEFI: base `0x1_0000_0000`, largo
+`0x8000_0000`, libre); sin PAE se usaban 1967 MB. Ahora (`paginas.cas`,
+`marcos.cas`, `cpu.cas`), como Windows XP con PAE, el núcleo sigue siendo
+de 32 bits y los programas ven sus 2 GB de siempre, pero los marcos pueden
+estar en cualquier sitio de la memoria física. Escrito con el manual de
+Intel (SDM, vol. 3A, capítulo 4: 4.4 «PAE Paging», 4.1.1, 4.6 y 4.10), sin
+código de otros sistemas.
+
+- **Cuándo.** Si el procesador tiene PAE (CPUID 1, EDX bit 6: casi todos
+  desde el Pentium Pro; no el Pentium de antes ni los primeros Pentium M sin
+  «forcepae») y no se dice **`sinpae`** en la línea del cargador. Con
+  **`termo`** (la memoria del Termómetro), tampoco: su ventana sobre la RAM
+  es de páginas de 4 MB de 32 bits, como hasta ahora. Sin PAE, todo es como
+  en la 0.8.30-0.8.31 sin PAE (las mismas tablas, el mismo camino; solo un
+  «si» más al leer una entrada). Los equipos del taller sin PAE (o con
+  `sinpae`) arrancan igual.
+- **Las tablas.** Con PAE, CR3 apunta a una tabla de **4 punteros** (PDPTE,
+  32 octetos; un marco de la baja), uno por GB; cada uno, a un directorio de
+  **512 entradas de 64 bits**; cada entrada, a una tabla de 512 páginas de
+  4 K (**2 MB**). El directorio del primer GB (la identidad del núcleo) y el
+  del último (el montón, la zona a la demanda, la pantalla, los aparatos, la
+  ventana) son **los mismos en todos los espacios de direcciones**: lo que
+  el núcleo pone ahí lo ven todos sin copiar nada. Los del segundo y el
+  tercero (de `0x40000000` a `0xBFFFFFFF`, el programa) son de cada uno
+  (`nuevo_espacio`, `soltar_espacio`). Se enciende con EFER.NXE (si hay NX),
+  CR4.PAE, CR3 y por último CR0.PG (`Cpu.activar_paginación_pae`).
+- **La capa común.** Todo lo que lee o escribe una entrada de tabla pasa por
+  `paginas.cas` (`entrada`, `pon_entrada`, `marco_de`, `borra`, `dir_k`,
+  `en_tabla`), que sabe los dos formatos: mapear, quitar, las banderas,
+  traducir, la pila que crece, la página de reserva (K-A3), la ventana,
+  contar las páginas (el Administrador de tareas, la 15) y soltar un espacio.
+  Fuera de `paginas.cas` solo tocaban entradas a mano `video.cas` (la pantalla
+  del GOP por encima de 4 GB, con páginas de 4 MB y PSE-36: con PAE, páginas
+  de 4 K con la dirección entera, `mapear_64`) y `termoram.cas` (la ventana
+  del Termómetro: con PAE no se pone; su llamada 226,3, la física de una
+  dirección, va por `física_64`; la 226,5, los demás procesadores, dice «el
+  núcleo usa PAE», motivo 9). No hay copia al escribir ni modo V86 en
+  Hispa-Pentium (los programas de DOS y Windows 3.11 van por otros caminos,
+  sin tablas de páginas propias); los programas de Windows (WIN32, HW32) usan
+  `más_memoria`, la 180 y la 17, que van por la capa común.
+- **La memoria superior** (`marcos.cas`, `prepara_super`): lo LIBRE del mapa
+  del firmware de encima de los 4 GB (con su parte alta: `base_alta`,
+  `largo_alto`), hasta 64 GB (36 bits) y lo que diga el procesador (CPUID
+  0x80000008). Su mapa de bits, aparte, sale de la memoria baja al arrancar
+  (para los 2 GB del Chromebook, 64 K). Es **solo para las páginas de los
+  programas**, como la alta: `reservar_alto` la da **primero** (la de 1 a
+  4 GB, después; la baja, al final y sin pasar del suelo).
+- **El asa.** Un marco de encima de los 4 GB no cabe en una dirección de 32
+  bits: se lleva como un **asa**, `(número de marco << 1) ob 1`, impar (las
+  direcciones de los marcos de abajo son pares, múltiplos de 4096). Solo la
+  dan `reservar_alto`/`marco_de_programa` y `desmapear`/`traducir`, y solo la
+  aceptan `mapear`, `soltar_marco`, `es_alto`, `marco_a_cero` y
+  `copiar_a_marco`/`copiar_de_marco` (por la ventana, con la entrada de 64
+  bits).
+- **El DMA, siempre abajo.** `reservar_marco`, `reservar_seguidos` y
+  `reservar_seguidos_bajo` (los únicos que usan los controladores: IDE, AHCI,
+  NVMe, SDHCI, USB, la red, el sonido, I2C) solo dan memoria baja (por
+  debajo de 1 GB, en la identidad); ningún controlador traduce la dirección
+  de una página de un programa (`traducir` solo lo usa `caras.cas`, con la
+  memoria del núcleo). Las pruebas lo miran (la orden `dma`).
+- **NX.** Si el procesador lo tiene (CPUID 0x80000001, EDX bit 20) y no se
+  dice **`sinnx`**: EFER.NXE y el bit 63 en las páginas de **la pila de los
+  programas** (`NO_EJECUTAR`: la primera y las que pone el fallo de página
+  al crecer). Un programa que ejecuta en su pila se acaba con «excepción 14:
+  fallo de página … (ejecución, NX, anillo 3, protección)». No se pone en
+  el resto (el código y los datos de un programa van en las mismas páginas;
+  los cargadores de Windows ejecutan lo que ponen en la memoria de la 180):
+  queda anotado para cuando se separen.
+- **Las páginas grandes.** Con PAE son de 2 MB, no de 4 MB: la identidad del
+  núcleo sigue con páginas de 4 K (512 tablas, 2 MB de la baja, en vez de
+  1 MB); la pantalla, con páginas de 4 K y la PAT como siempre (PWT y PCD
+  están en el mismo sitio en los dos formatos); los registros de los
+  aparatos, con 4 K y sin caché.
+- **Lo que se ve.** `ARRANQUE.TXT` («memoria: PAE: sí, con NX; por encima de
+  los 4 GB se usan N MB…» y el mapa del firmware), la consola al arrancar
+  («paginación: PAE: …», «memoria superior (encima de 4 GB, con PAE): …»),
+  las órdenes `memoria` y `paginas` de la semilla, la orden **MEM** («PAE:
+  sí, con NX. Encima de los 4 GB: N MB (M MB libres).»), el **Administrador
+  de tareas** (Memoria: «PAE: sí, con NX; … encima de 4 GB»), «Acerca de» y
+  el Panel (toda la memoria). La llamada 15: `DATO_PAE` (23), `DATO_MIS_SUPER`
+  (22), `DATO_MARCOS_SUPER` (24) y `DATO_SUPER_LIBRES` (25).
+- **Lo que da QEMU** (i440fx): con 4 GB o más, 3 GB debajo y el resto
+  encima; el `qemu32` de QEMU tiene PAE (sin NX: `-cpu qemu32,+nx`);
+  `-cpu pentium` no tiene PAE (y QEMU no le deja más de 4 GB).
+- **Las pruebas**: la parte 89, `SOLO=pae` (`pruebas_pae.sh`): con -m 4096 y
+  8192, PAE y NX, dos programas que llenan, releen y releen con el patrón
+  contrario casi todo encima de los 4 GB (el código del programa también,
+  copiado por la ventana), la memoria que vuelve al acabar, NX en la pila,
+  «come» (el tope), sin NX, y sin PAE (`-cpu pentium`, `sinpae`, `termo`)
+  como hasta ahora; por UEFI (OVMF, -m 6G, como root). La parte 88
+  (`SOLO=memoria`) ve ahora 3584, 4096 y 8192 MB con -m 3584, 4096 y 8192.
+- **Pendiente.** Las zonas PCI de 64 bits por encima de los 4 GB (el xHCI
+  que OVMF pone ahí) se podrían poner a la vista con `mapear_64`; los
+  programas siguen teniendo 2 GB cada uno (la memoria de encima de los 4 GB
+  sirve para tener más programas grandes a la vez, como en XP con PAE).
 
 ## 4. El montón
 

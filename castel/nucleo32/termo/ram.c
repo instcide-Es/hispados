@@ -426,9 +426,9 @@ static const char *motivo_ap(int m)
 {
 	static const char *const t[] = { "", "el procesador no tiene APIC", "el APIC está apagado", "no se puede ver el APIC", "no hay sitio en la memoria baja",
 					 "el trampolín no cabe", "ningún otro procesador ha contestado (tiene uno solo)", "la prueba de esfuerzo los estaba usando",
-					 "alguno no ha acabado a tiempo (¿colgado?)" };
+					 "alguno no ha acabado a tiempo (¿colgado?)", "el núcleo usa PAE (arrancar con «termo» o «sinpae»)" };
 
-	return m >= 0 && m <= 8 ? t[m] : "?";
+	return m >= 0 && m <= 9 ? t[m] : "?";
 }
 
 static void dice_zona(const char *que, int iz, int nzonas, const struct zona *z)

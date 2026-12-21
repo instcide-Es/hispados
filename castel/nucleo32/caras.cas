@@ -286,7 +286,7 @@ módulo Caras
         fin
         k := 0
         mientras k < n hacer
-            f := traducir(directorio_núcleo, nat32(letras) + k)
+            f := traducir(directorio_núcleo, nat32(letras) + k) yb 0xFFFFF000      ; (PAE) el marco (del montón: de la baja), sin el desplazamiento: mapear toma un impar por un asa
             si f = 0 o no mapear(dir, LETRAS_PROGRAMA + k, f, USUARIO ob AJENO) entonces
                 mientras k > 0 hacer
                     k := k - PÁGINA

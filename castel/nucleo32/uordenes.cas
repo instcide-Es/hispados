@@ -442,10 +442,20 @@ módulo UOrdenes
     fin
 
     función orden_mem()
-        variable libres, hay: nat32
+        variable libres, hay, pae: nat32
         libres := dato(DATO_MARCOS_LIBRES)
         hay := dato(DATO_MARCOS)
         imprimir3("Memoria: %u K en total, %u K libres (%u marcos de 4 K).\n", hay * 4, libres * 4, libres)
+        ; (PAE, 0.8.31) el modo de la paginación y la memoria de encima de los 4 GB
+        pae := dato(DATO_PAE)
+        si no es_error(pae) entonces
+            si pae yb 1 = 0 entonces
+                si pae yb 4 <> 0 entonces escribir("PAE: no (el procesador la tiene: «sinpae»).\n") sino escribir("PAE: no (el procesador no la tiene).\n") fin
+            sino
+                si pae yb 2 <> 0 entonces escribir("PAE: sí, con NX.") sino escribir("PAE: sí.") fin
+                imprimir2(" Encima de los 4 GB: %u MB (%u MB libres).\n", dato(DATO_MARCOS_SUPER) div 256, dato(DATO_SUPER_LIBRES) div 256)
+            fin
+        fin
         imprimir2("Este intérprete ocupa %u K. Tareas en marcha: %u.\n", dato(DATO_MIS_PÁGINAS) * 4, dato(DATO_TAREAS))
     fin
 

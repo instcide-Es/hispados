@@ -1714,7 +1714,7 @@ módulo Escritorio
         concatenar(renglón, modo_arranque)
         texto(valor(l), 16, 152, renglón, TINTA_SUAVE)
         ; (MEMORIA ALTA) la memoria que usa (la baja y la alta)
-        d_acerca[0] := (límite_ram + 0xFFFFF) div 0x100000
+        d_acerca[0] := mb_en_uso()                              ; ((PAE) con la de encima de los 4 GB)
         d_acerca[1] := marcos_libres_todos() div 256
         formatear(renglón, 96, "Memoria: %u MB (%u MB libres)", d_acerca)
         texto(valor(l), 16, 170, renglón, TINTA_SUAVE)
@@ -1861,7 +1861,7 @@ módulo Escritorio
         d[2] := bits_pantalla
         formatear(renglón, 96, "Pantalla:  %u x %u, %u bits por punto", d)
         texto(valor(l), 74, 31, renglón, TINTA_SUAVE)
-        d[0] := (límite_ram + 0xFFFFF) div 0x100000            ; (MEMORIA ALTA) toda la que se usa
+        d[0] := mb_en_uso()                                     ; (MEMORIA ALTA) toda la que se usa ((PAE) con la de encima de los 4 GB)
         d[1] := marcos_libres_todos() * 4 div 1024
         d[2] := cuántas_tareas()
         formatear(renglón, 96, "Memoria:   %u MB (%u MB libres); %u tareas", d)

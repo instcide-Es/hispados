@@ -628,6 +628,24 @@ módulo UPrueba
         d[2] := dato(DATO_MIS_ALTAS)
         d[3] := malas
         imprimir("llena: %u MB de %u escritos (%u páginas en la memoria alta); releídos: %u palabras mal\n", d)
+        ; (PAE) las de encima de los 4 GB, y otra vuelta con el patrón contrario
+        ; (cada bit, al revés) antes de dejar el primero otra vez
+        i := 0
+        mientras i < palabras hacer
+            p[i] := nob (nat32(dirección(p[i])) xob clave)
+            i := i + 1
+        fin
+        malas := 0
+        i := 0
+        mientras i < palabras hacer
+            si p[i] <> nob (nat32(dirección(p[i])) xob clave) entonces malas := malas + 1 fin
+            p[i] := nat32(dirección(p[i])) xob clave
+            i := i + 1
+        fin
+        d[0] := dato(DATO_MIS_SUPER)
+        si es_error(d[0]) entonces d[0] := 0 fin
+        d[1] := malas
+        imprimir("llena: %u páginas encima de los 4 GB; con el patrón contrario: %u palabras mal\n", d)
         si hijo > 0 entonces
             d[0] := hijo
             d[1] := nieto
@@ -644,6 +662,31 @@ módulo UPrueba
         d[2] := dato(DATO_MARCOS_LIBRES)
         d[3] := dato(DATO_MARCOS)
         imprimir("llena: al acabar, mis %u MB otra vez: %u palabras mal; marcos libres: %u de %u\n", d)
+    fin
+
+    ; (PAE) «pilaejecuta»: seis octetos de código («mov eax, 12345678h; ret»)
+    ; en su pila, y los llama. Con NX (PAE), la pila no se ejecuta: un fallo
+    ; de página y el programa se acaba (el segundo renglón no sale); sin NX,
+    ; vuelve con 12345678h
+    función pila_ejecuta()
+        variable código: arreglo [8] de byte
+        variable p, r: nat32
+        código[0] := 0xB8
+        código[1] := 0x78
+        código[2] := 0x56
+        código[3] := 0x34
+        código[4] := 0x12
+        código[5] := 0xC3
+        p := nat32(dirección(código[0]))
+        d[0] := p
+        imprimir("pilaejecuta: llamo al código de la pila, en 0x%08X\n", d)
+        ensamblador
+            mov eax, {p}
+            call eax
+            mov {r}, eax
+        fin
+        d[0] := r
+        imprimir("pilaejecuta: la pila se ha ejecutado (sin NX): 0x%08X\n", d)
     fin
 
     ; -------------------------------------------------------------------------
@@ -974,6 +1017,10 @@ módulo UPrueba
         fin
         si iguales(modo, "dispersa") entonces
             dispersa()
+            devolver 0
+        fin
+        si iguales(modo, "pilaejecuta") entonces       ; (PAE) NX
+            pila_ejecuta()
             devolver 0
         fin
         si iguales(modo, "llena") entonces

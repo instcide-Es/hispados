@@ -229,6 +229,10 @@ módulo Usuario
     público constante DATO_BLOQ_MAYÚS = 19      ; (CLAVES, 0.8.17) 1 si está puesto Bloq Mayús (el aviso de las casillas de contraseña)
     público constante DATO_LIBRES_BAJOS = 21    ; (MEMORIA ALTA, MEM-3) los marcos libres de la memoria baja (la del núcleo y las tablas)
     público constante DATO_MIS_ALTAS = 20       ; (MEMORIA ALTA, 0.8.31) las páginas del programa que están en la memoria alta (de 1 GB en adelante)
+    público constante DATO_MIS_SUPER = 22       ; (PAE, 0.8.31) las páginas del programa que están encima de los 4 GB
+    público constante DATO_PAE = 23             ; (PAE) 0 sin PAE; 1 con PAE; 3 con PAE y NX (+4: el procesador la tiene)
+    público constante DATO_MARCOS_SUPER = 24    ; (PAE) los marcos de encima de los 4 GB (ya contados en DATO_MARCOS)
+    público constante DATO_SUPER_LIBRES = 25    ; (PAE) los libres de ellos
     público constante DATO_BT = 18              ; (BT-UART) el Bluetooth: su estado (BTE_...) | teclados << 8 | ratones << 12 | 1 << 16 si es el de la UART (para la coexistencia del Wi-Fi)
 
     ; la función (sin argumentos; da 1 o 0) que pone en marcha el escritorio:
@@ -1060,6 +1064,15 @@ módulo Usuario
                 devolver cuenta_páginas(actual.cr3, USUARIO_INICIO >> 22, (USUARIO_FINAL >> 22) - 1, tablas)
             caso DATO_MIS_ALTAS: devolver páginas_altas(actual.cr3)
             caso DATO_LIBRES_BAJOS: devolver marcos_libres()
+            caso DATO_MIS_SUPER: devolver páginas_super(actual.cr3)       ; (PAE)
+            caso DATO_PAE:
+                f := 0
+                si pae entonces f := 1 fin
+                si pae y nx_activo entonces f := 3 fin
+                si hay_pae entonces f := f ob 4 fin
+                devolver f
+            caso DATO_MARCOS_SUPER: devolver marcos_totales_super()
+            caso DATO_SUPER_LIBRES: devolver marcos_libres_super()
             caso DATO_VERSIÓN: devolver VERSIÓN
             caso DATO_ARREGLO: devolver arreglo_de_la_versión()
             caso DATO_TAREAS: devolver cuántas_tareas()
@@ -4221,7 +4234,7 @@ módulo Usuario
         ; su pila: la última página de su zona; las de debajo las pondrá el
         ; fallo de página según baje
         m := marco_de_programa()
-        si m = 0 o no mapear(d, PILA_FINAL - PÁGINA, m, ESCRIBIR ob USUARIO) entonces
+        si m = 0 o no mapear(d, PILA_FINAL - PÁGINA, m, ESCRIBIR ob USUARIO ob NO_EJECUTAR) entonces     ; (PAE) con NX, la pila no se ejecuta
             si m <> 0 entonces soltar_marco(m) fin
             soltar_espacio(d)
             devolver nulo
