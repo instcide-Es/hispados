@@ -256,7 +256,7 @@
 #      ráfagas y pérdidas por la radio simulada y 20 MB con la RTL8723BS contra su
 #      modelo; sin cortes (el cartero del núcleo, red.cas, con WIFI.BIN y DESCARGA
 #      pidiendo a la vez: lo que dejaba a medias las firmas del Escudo en el Acer).
-#  54. (INTEL, SOLO=intel) El Wi-Fi de Intel (wifi/nucleo/radio_iwl.c): el lector del
+#  54. (INTEL, SOLO=intel) El Wi-Fi de Intel (wifi/nucleo/radio_iwl.c; las 7265 y, desde el Chromebook, la 7260): el lector del
 #      firmware (.ucode) y el controlador de la 7265 contra el modelo de la tarjeta
 #      (tests/wifi/iwl_modelo.c); en QEMU, la e1000 no pone en marcha WIFI.BIN.
 #  28. (ACCESORIOS, SOLO=accesorios) Los accesorios: la Calculadora (CALC.BIN,
@@ -7883,9 +7883,13 @@ fi   # el Wi-Fi
 # es libre y no está en el repositorio: en el anfitrión, el lector se prueba
 # con firmwares hechos a mano y el controlador entero contra el modelo de la
 # tarjeta (tests/wifi/iwl_modelo.c: ALIVE, NVM, PHY DB, DQA, LAR y un
-# escaneo con tres redes, hasta la lista de w80211.c). Con IWL_FW=archivo
-# (un iwlwifi-7265D-29.ucode bajado aparte), además con sus secciones de
-# verdad. En QEMU (sin la tarjeta): con la e1000, que también es de Intel
+# escaneo con tres redes, hasta la lista de w80211.c; y conectarse por WPA2
+# con el punto de acceso de mentira de sim.c). El modelo es una 7265D con un
+# firmware 29 y, desde el Dell Chromebook 11 3120, una 7260 con un firmware
+# 17 (sin LAR: los canales, del NVM; su oscilador, su modo de interrupción y
+# su cristal de bajo consumo). Con IWL_FW="archivo archivo..." (los
+# iwlwifi-7265D-29.ucode e iwlwifi-7260-17.ucode bajados aparte con
+# tools/firmware_intel.sh), además con sus secciones de verdad. En QEMU (sin la tarjeta): con la e1000, que también es de Intel
 # (clase 0200h), WIFI.BIN no se pone en marcha y la red va como siempre.
 if parte08 intel; then
 echo "== (INTEL) el Wi-Fi de Intel: el lector del firmware y el controlador de la 7265 contra su modelo =="
@@ -7901,11 +7905,22 @@ if make -s -C $AQUI/.. build/iwl_analiza build/iwl_modelo > $Wi/make.txt 2>&1; t
     "iwl: Intel Wireless-AC 7265, CSR_HW_REV 00000218 (tipo 021: 7265D, paso 2)$" "iwl: imagen INIT cargada: " "iwl: imagen RT cargada: " \
     "iwl: MAC 34:e6:ad:12:34:56 (del NVM)$" "iwl: calibrada: 5 trozos del PHY DB" "iwl: país «ES» (estado 0, 51 canales)$" \
     "iwl: escaneando 13 canales de 2,4 GHz$" "red: canal  6,  -47 dBm, «HispaPrueba», seguridad 3$"
+  mira "(INTEL) la 7260 (el Dell Chromebook 11 3120) con el firmware 17: lo suyo, sin LAR, los canales del NVM, y se conecta" \
+    "iwl: Intel Wireless-AC 7260, CSR_HW_REV 00000144 (tipo 014: 7260, paso 1)$" \
+    "iwl: 7260: con el oscilador de L1 forzado y el modo de interrupción del anfitrión, y el cristal de bajo consumo al pararla$" \
+    "iwl: firmware 17: con DQA, sin LAR (los canales, del NVM), claves v1; antenas TX 3, RX 3$" \
+    "iwl: NVM versión 0A1D, radio 3318, SKU 000F (2,4 GHz, 5 GHz, 11n, 11ac); canales de 2,4 GHz que valen: 11$" \
+    "iwl: este firmware no tiene LAR (el país no lo dice él): los canales, los del NVM (11 de 2,4 GHz)$" \
+    "iwl: escaneando 11 canales de 2,4 GHz$" "iwl: asociado (AID 1, " "802.11: CONECTADO a «HispaPrueba»$"
   if [ -n "${IWL_FW:-}" ]; then
-    $AQUI/../build/iwl_analiza "$IWL_FW" > $Wi/real.txt 2>&1
-    S=$Wi/real.txt
-    mira "(INTEL) el firmware de verdad ($(basename $IWL_FW)): sus imágenes, y escaneo LMAC" "^Imagen RT (la de trabajo): " "^Imagen INIT (la de calibrar): " "^Escaneo: LMAC"
-  else echo "  (sin IWL_FW=iwlwifi-7265D-29.ucode: solo con el firmware de mentira)"; fi
+    for fwi in $IWL_FW; do
+      $AQUI/../build/iwl_analiza "$fwi" > $Wi/real.txt 2>&1
+      S=$Wi/real.txt
+      mira "(INTEL) el firmware de verdad ($(basename $fwi)): sus imágenes, y escaneo LMAC" "^Imagen RT (la de trabajo): " "^Imagen INIT (la de calibrar): " "^Escaneo: LMAC"
+      S=$Wi/modelo.txt
+      mira "(INTEL) y el controlador, contra el modelo con sus secciones de verdad" "^-- $fwi (el modelo: una "
+    done
+  else echo "  (sin IWL_FW=\"iwlwifi-7265D-29.ucode iwlwifi-7260-17.ucode\": solo con los firmwares de mentira)"; fi
 else ko "(INTEL) no se hacen build/iwl_analiza y build/iwl_modelo: $(tail -3 $Wi/make.txt)"; fi
 if $AQUI/nucleo32/disco.sh $Wi/d.img 16 red > $Wi/disco.txt 2>&1; then
   DISCO=$Wi/d.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e1000" $AQUI/nucleo32/probar.sh "" ipconfig ":pausa 3" "apagar" > $Wi/e1000.sal 2>&1

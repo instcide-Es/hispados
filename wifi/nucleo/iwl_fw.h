@@ -50,6 +50,7 @@
 #define IWL_CAPA_UMAC_SCAN	2
 #define IWL_CAPA_DQA		12
 #define IWL_CAPA_LAR_MULTI_MCC	29
+#define IWL_CAPA_BT_MPLUT	67	/* BT_CONFIG con «MPLUT» (el firmware 17 no) */
 /* y de API (enum iwl_ucode_tlv_api) */
 #define IWL_API_WIFI_MCC_UPDATE	9
 #define IWL_API_NEW_VERSION	20

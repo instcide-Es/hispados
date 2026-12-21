@@ -8880,9 +8880,9 @@ ni una línea de su código).
 
 **Etapa 1 (hecha): la 7265 encuentra las redes.**
 
-- **La tarjeta**: `iwl_reconoce` (las 7265, 3165 y 3168, y, para decirlo en
-  `WIFI.LOG`, las 7260/3160, 8260/8265, las 9000 y las CNVi de Cannon Lake a
-  Meteor Lake con su plataforma); `CSR_HW_REV` dice si es una **7265D** (tipo
+- **La tarjeta**: `iwl_reconoce` (las 7265, 3165 y 3168 y, desde el 21/12,
+  las 7260 y 3160: más abajo; y, para decirlo en `WIFI.LOG`, las 8260/8265,
+  las 9000 y las CNVi de Cannon Lake a Meteor Lake con su plataforma); `CSR_HW_REV` dice si es una **7265D** (tipo
   210h: `iwlwifi-7265D-29.ucode`) o una 7265 sin «D» (`iwlwifi-7265-17`).
   `RED.BIN` pone en marcha `WIFI.BIN` con cualquier Intel de la clase 0280h.
 - **El firmware** (`wifi/nucleo/iwl_fw.c`, `iwl_fw.h`): su cabecera y sus TLV;
@@ -8943,8 +8943,9 @@ canal de servicio, las colas por DMA y lo que haría el firmware: ALIVE, NVM,
 el PHY DB, las respuestas y un escaneo con tres redes), que comprueba el
 firmware octeto a octeto en su sitio, el «NIC access», las cabeceras, el
 orden de las órdenes y el puntero de recepción, y al final la lista de
-`w80211.c` (17 comprobaciones con el firmware de mentira; 31 si además va el de verdad,
-`IWL_FW=iwlwifi-7265D-29.ucode`, bajado aparte). En QEMU no hay ninguna
+`w80211.c` (con la etapa 2 y la 7260: 75 comprobaciones con los dos firmwares
+de mentira; 145 si además van los de verdad,
+`IWL_FW="iwlwifi-7265D-29.ucode iwlwifi-7260-17.ucode"`, bajados aparte). En QEMU no hay ninguna
 Intel Wi-Fi: se prueba que con la e1000 (de Intel, pero de cable) `WIFI.BIN`
 no se pone en marcha. **Lo que solo se verá en el ASUS**: todo lo de la
 tarjeta de verdad. Lo que la especificación deja SIN CONFIRMAR, y es lo
@@ -8952,8 +8953,24 @@ primero que mirar en `WIFI.LOG` si no salen redes: si el escaneo LMAC va sin
 un `MAC_CONTEXT` (Linux siempre tiene una interfaz antes de escanear), el
 tamaño del ALIVE (0x44 o 0x74) y si EBS a cero vale.
 
-**Etapa 2: conectarse (la 7265).** Lo que hace falta, con sus órdenes (todas
-del grupo 1): `MAC_CONTEXT_CMD` (28h, una estación, `FW_MAC_TYPE_BSS_STA`),
+**Etapa 2 (hecha el 28/11 en Hispa-64, etapa 13; traída a Hispa-Pentium el
+21/12 con la 7260): conectarse.** Como se planeó aquí debajo, salvo el
+cifrado: **el CCMP lo hace `wpa.c`** (`clave = NULL` en `struct radio`, como
+iwlwifi con `swcrypto=1`: `TX_CMD` sin `sec_ctl` y el firmware sin claves),
+que es lo que se puede probar bien sin la tarjeta; `ADD_STA_KEY` queda
+escrito (`iwl_pon_clave`) sin usar. En `bss()`: el contexto MAC 0, el PHY 0
+al canal, el BINDING 0, la estación 0 (ADD_STA v7) con su cola de DQA (la 5,
+en el FIFO de voz) y un TIME_EVENT hasta asociarse; asociado: el AID, el
+LQ_CMD, el MAC asociado con su DTIM, TIME_QUOTA, el filtro de balizas apagado
+y MAC_PM_POWER sin ahorro. Las tramas, con TX_CMD por la cola 5; lo recibido
+va a `w80211_rx` desde `sondear`. El modelo (`iwl_modelo.c`, con el punto de
+acceso de mentira de `sim.c` detrás) mira la forma y el orden de cada orden y
+conecta con «HispaPrueba» (WPA2): ARP, DHCP, las renovaciones de las dos
+claves, 600 tramas seguidas y 8 MB con las claves renovándose. **Con una
+tarjeta de verdad no se ha conectado todavía ninguna** (ni la 7265 del ASUS
+ni la 7260 del Chromebook): lo que hay que mirar en `WIFI.LOG`, en
+`wifi/LEEME.md`. El plan, como se escribió: lo que hace falta, con sus
+órdenes (todas del grupo 1): `MAC_CONTEXT_CMD` (28h, una estación, `FW_MAC_TYPE_BSS_STA`),
 `BINDING_CONTEXT_CMD` (2Bh), `TIME_QUOTA_CMD` (2Ch), `ADD_STA` del punto de
 acceso (la 0), las colas de gestión y datos con `SCD_QUEUE_CFG`,
 `TIME_EVENT_CMD` (29h) para que el firmware se quede en el canal durante la
@@ -8964,6 +8981,78 @@ firmware no la hace solo). Y **WPA2**: el acuerdo de 4 pasos es el de
 17h, y `sec_ctl` CCM en `TX_CMD`; el PN lo pone y lo comprueba el
 controlador), así que `wpa.c` solo da las claves. Con eso, `struct radio`
 `enviar` deja de ser «aún no».
+
+**La 7260 del Dell Chromebook 11 3120 «Candy» (21/12; `8086:08B1` rev. BB,
+subsistema `8086:C470`, en 01:00.0).** En su primer arranque `WIFI.BIN` dijo
+«aún no: su firmware es de otra versión» y el usuario lo vivió como «no ha
+detectado Wi-Fi». Es de la misma familia 7000 y va con el mismo controlador;
+las 7260 (`08B1`, `08B2`) y las 3160 (`08B3`, `08B4`) pasan a las que se
+llevan, con **su firmware, el 17** (`iwlwifi-7260-17.ucode`,
+`iwlwifi-3160-17.ucode`: el último que publicó Intel para ellas, la
+17.bfb58538.0; `tools/firmware_intel.sh` los baja también). Lo que cambia,
+mirado en Linux 6.6 y en los propios `.ucode`:
+
+- **Lo de la tarjeta** (`cfg/7000.c`: lo dice el ID del PCI). La 7260 y la
+  3160 llevan `host_interrupt_operation_mode`: el **bit 31 de
+  `CSR_INT_COALESCING`** al poner la recepción y, en `apm_init`, el
+  **oscilador que cuenta el despertar de L1 forzado** (`OSC_CLK`, A04068h,
+  bit 3; leído dos veces antes y dos después). Solo la 7260 lleva
+  `lp_xtal_workaround`: **al parar la tarjeta** (entre la imagen INIT y la RT,
+  y al apagar) no se hace el reinicio de siempre sino `xtal_bajo`
+  (`iwl_pcie_apm_lp_xtal_enable`): se deja encendido su cristal de bajo
+  consumo por los registros compartidos del APMG (por `CSR` 0ECh/0F4h:
+  `XTAL_CFG` 1C0h, `DL_CFG` 1C4h, `GP1` 1DCh), con dos reinicios, el modo
+  persistente y `CSR_MONITOR_CFG`. La 7265 (y la 7265D) no llevan ninguna de
+  las dos cosas; `apmg_wake_up_wa` (el «NIC access» guardado) es de toda la
+  familia y ya estaba. `CSR_HW_REV`: tipo 144h la 7260, 164h la 3160 (184h la
+  7265, 210h la 7265D); si no casa con el ID se avisa y se sigue con el ID.
+- **Lo del firmware 17** (lo dicen sus TLV; no se mira su número). Tiene
+  **DQA** (capacidad 12: la cola de órdenes es la 0, igual que con el 29),
+  cabeceras anchas, ALIVE v3, ADD_STA v7 de 44 octetos, el escaneo LMAC con
+  40 canales y las mismas órdenes de asociarse (TIME_EVENT: no tiene
+  SESSION_PROT), así que casi todo es igual. **No tiene LAR** (capacidad 1):
+  **no se le manda `MCC_UPDATE`** (no conoce la orden) y **los canales que
+  valen son los de su NVM** (sección SW, desde la palabra 20h —el octeto
+  40h—: bit 0 «vale», bit 3 «activo»; de paso se arregla que se miraban en el
+  octeto 20h, que no son los canales: con LAR no se notaba). Ni tiene
+  **MPLUT** (capacidad 67): `BT_CONFIG` va sin ese módulo. Las **antenas** son
+  las de su `PHY_SKU` (dos en la 7260; una en la 3160: `TX_ANT`, el contexto
+  PHY y la recepción del escaneo ya no dan por hecho que son dos). Sus
+  imágenes son de dos secciones (no usa la zona extendida).
+- **Del subsistema** Linux saca además si es de una sola banda o sin 11ac
+  (`C470`: la «Dual Band Wireless-AC 7260» entera): aquí no cambia nada, se
+  escanea y se asocia en 2,4 GHz con 802.11b/g.
+- **La línea de interrupción (INTx), apagada** (`radio_iwl_pc.c`, para todas
+  las Intel): la tarjeta se mira por sondeo y nadie atiende su IRQ, pero el
+  controlador la dejaba encendida (y con las causas abiertas en
+  `CSR_INT_MASK`): la línea se quedaba pedida, y donde otro aparato comparta
+  esa IRQ eso es una tormenta de interrupciones (en el ASUS no pasó; el
+  Chromebook lleva muchos aparatos por ACPI). Ahora va como las Broadcom y
+  las Atheros (`wifi/compat/base.c`: el bit 10 de la orden del PCI);
+  `CSR_INT` apunta las causas igual (con MSI, como la lleva Linux, la INTx
+  también está apagada). Sin confirmar en una tarjeta de verdad: si fuera
+  falso se vería en `WIFI.LOG` como `la tarjeta no acaba de cargar el trozo`.
+- **A la vista**: si falta el firmware (o la tarjeta es de las que aún no se
+  llevan, o no arranca), la ventana del Wi-Fi lo dice («Falta el firmware de
+  la Wi-Fi de Intel: iwlwifi-7260-17.ucode en \FIRMWARE (mire WIFI.LOG).»),
+  y la tarjeta sale con su modelo («Intel Wireless-AC 7260»).
+- **El modelo** es ahora de la tarjeta que diga el firmware: con un 17, una
+  7260 (o una 3160, o una 7265 sin «D») que comprueba todo lo de arriba (sin
+  `MCC_UPDATE`, 11 canales del NVM, `BT_CONFIG` sin MPLUT, las antenas,
+  `OSC_CLK` y el bit 31 antes de cada ALIVE, los doce pasos del cristal en su
+  orden al parar) y se conecta igual que la 7265D.
+- **SIN CONFIRMAR hasta verlo en el Chromebook** (lo primero que mirar en
+  `WIFI.LOG`, por orden): que la tarjeta despierte (`iwl: la tarjeta no se
+  deja preparar` / `el reloj de la tarjeta no arranca`); los dos `ALIVE bien`
+  (INIT y RT; entre los dos va el cristal de bajo consumo: `(!) la 7260 no
+  despierta para dejar su cristal`); `calibrada: N trozos del PHY DB` (y que
+  no diga `no cabe el PHY DB`); `NVM versión 0A1D...; canales de 2,4 GHz que
+  valen: N` (11 o 13); `este firmware no tiene LAR`; `escaneando N canales` y
+  las redes; y, al conectar, lo de la etapa 2, que con una tarjeta de verdad
+  no se ha visto aún con ninguna. Y `PASO 2 de 3 hecho: controlador montado
+  (montón: N KB)`: el firmware (1 MB) y las colas (unos 600 K) salen del
+  montón de 2 MB de `WIFI.BIN` (`no hay memoria de DMA para las colas` si no
+  cupiera).
 
 **Etapa 3: la 9560 del Monovate (CNVi, Tiger Lake).** Ojo: en Tiger Lake la
 CNVi es `8086:A0F0` y **no** es de la familia 9000 sino de la **22000

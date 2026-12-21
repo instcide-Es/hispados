@@ -88,7 +88,15 @@ hallada:
 		return -2;
 	}
 	/* D0 (por si otro sistema la dejó dormida), memoria y DMA, y el
-	 * «retry timeout» a 0 (el registro 41h, como Linux) */
+	 * «retry timeout» a 0 (el registro 41h, como Linux). La línea de
+	 * interrupción (INTx), APAGADA (el bit 10 de la orden), como las demás
+	 * tarjetas de WIFI.BIN (wifi/compat/base.c, pci_enable_device): la tarjeta
+	 * se mira por sondeo y nadie atiende su IRQ; encendida, con las causas
+	 * abiertas en CSR_INT_MASK, dejaba la línea pedida sin que nadie la
+	 * bajase, y en un equipo donde otro aparato comparte esa IRQ (el Dell
+	 * Chromebook 11 3120 lleva varios por ACPI) eso es una tormenta de
+	 * interrupciones. CSR_INT apunta las causas igual (con MSI, que es como
+	 * la lleva Linux, la INTx también está apagada) */
 	p = pci_lee(0x34) & 0xFC;
 	for (i = 0; p && i < 48; i++) {
 		v = pci_lee(p);
@@ -104,7 +112,7 @@ hallada:
 		p = (v >> 8) & 0xFC;
 	}
 	cmd = pci_lee(4);
-	pci_pon(4, (cmd | 6) & ~0x400u);
+	pci_pon(4, cmd | 6 | 0x400);
 	pci_pon(0x40, pci_lee(0x40) & ~0xFF00u);
 	regs = ioremap(b0 & ~0xfu, 0x2000);
 	rev_hw = regs ? regs[0x028 / 4] : 0xFFFFFFFF;
