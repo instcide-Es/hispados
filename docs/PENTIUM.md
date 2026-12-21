@@ -17532,6 +17532,13 @@ está comprobado con informes hechos a mano según esa misma descripción
 embebido de los Chromebook no se usa código: el teclado es «un 8042» por los
 puertos 60h y 64h, y la batería sale de las tablas de ACPI.
 
+**El Wi-Fi gasta batería (pendiente).** El controlador de Intel deja la
+tarjeta «siempre despierta» al conectarse (`sin_ahorro()` en `radio_iwl.c`:
+el filtro de balizas a cero y la gestión de energía en activo continuo): es lo
+seguro para una primera conexión, pero en un portátil con batería se nota. El
+ahorro de energía del Wi-Fi para portátiles (dormir entre balizas, DTIM) queda
+**pendiente**.
+
 **Lo demás.** El Wi-Fi Intel 7260: el apartado del Wi-Fi de Intel (su
 firmware es de Intel y **no va** ni en el repositorio ni en la memoria de
 prueba: lo pone el usuario en `\FIRMWARE`, como dice ese apartado). Y para

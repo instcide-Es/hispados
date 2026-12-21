@@ -172,6 +172,14 @@ módulo Elan
         devolver 1472 + ent32(x * 4000 div x_máx)
     fin
 
+    ; (A PROPÓSITO: Y se escala con x_máx, no con y_máx. Las cuentas del
+    ; touchpad se toman como igual de grandes a lo ancho que a lo alto, y
+    ; así un paso de dedo mueve lo mismo en X que en Y; con y_máx, el
+    ; movimiento vertical saldría estirado (3052 x 1404 pasaría a 4000 x
+    ; 4000). y_máx solo recorta. Si el registro 0108h (la resolución de cada
+    ; eje, que aún no se lee) dijera que no son iguales, habría que
+    ; corregirlo aquí: pendiente de verlo en el equipo. Lo comprueba
+    ; pruebas_chromebook.sh: «de 1408 a 3248» para 1404 de alto.)
     público función elan_a_y(yy: nat32, x_máx: nat32, y_máx: nat32): ent32
         si x_máx = 0 entonces x_máx := 1 fin
         si yy > y_máx entonces yy := y_máx fin
