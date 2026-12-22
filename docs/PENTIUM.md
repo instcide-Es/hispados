@@ -17970,11 +17970,18 @@ unos 82 KB, enlazado en 0x40000000 como el Mirador.
    sigue el `.PAR` con `Range` (si el servidor no lo acepta, empieza de nuevo).
 3. **El nombre**: si no se ha dado uno, el del servidor (Content-Disposition
    o el de la dirección tras las redirecciones, con la extensión de su tipo si
-   no la trae), sin pisar otro archivo de la carpeta ni de la lista.
+   no la trae), saneado otra vez (`dsc_nombre_seguro`: sin carpetas, letras de
+   control ni nombres del DOS), sin pisar otro archivo de la carpeta ni de la
+   lista. Nada se recorta en silencio: una dirección o una ruta demasiado
+   larga, o con letras de control, se rechaza y se dice.
 4. **Comprobando**: el tamaño (el que dijo el servidor) y, si se pegó, la
    huella SHA-256, a trozos de 512 KB para que la ventana no se pare.
-5. **Escudo**, si está instalado: `ESCUDO /DESCARGA archivo`, **sin esperar**
-   (se mira cuándo acaba); si encuentra algo, lo aparta y lo dice.
+5. **Escudo**, si está instalado: `ESCUDO /DESCARGA "archivo"` (**con
+   comillas**: los nombres que pone el servidor llevan espacios, « (2)»...;
+   lo lanza el propio gestor, `gd_escudo_lanza`, no `dsc_escudo`), **sin
+   esperar** (se mira cuándo acaba). 0: limpio; 1: algo malo (Escudo pregunta
+   qué hacer: cuarentena, borrarlo o dejarlo) y se dice; **cualquier otro
+   código: «Escudo NO ha podido revisarlo», nunca «limpio»**.
 6. **Nada de lo bajado se abre ni se ejecuta solo**; un programa (por el
    nombre o por lo de dentro, `dsc_es_programa`) lo dice en el estado.
 

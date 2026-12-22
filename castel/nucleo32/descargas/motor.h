@@ -148,11 +148,6 @@ int dsc_haz_carpeta(const char *ruta8);
 /* lo bajado a medias de un destino: DESTINO con otra extensión («.PAR» o
  * «.PAI»: foto.jpg -> foto.PAR, como lo hace DESCARGA) */
 void dsc_a_medias(const char *destino8, const char *ext, char *d, int cabe);
-/* Escudo sin esperar: lanza ESCUDO /DESCARGA (el del sistema) con lo bajado
- * y da su tarea; -1 si no hay Escudo, -2 si no se puede lanzar. Y si una
- * tarea hija ha acabado: su código, o -1 si sigue */
-int dsc_escudo_lanza(const char *ruta8);
-int dsc_tarea_acabada(unsigned t);
 
 /* El gestor de descargas: el cerrojo que toma mientras está abierto (la
  * llamada 239), si está instalado (X:\HISPA\GESTDESC.BIN o X:\GESTDESC.BIN)

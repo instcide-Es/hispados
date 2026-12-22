@@ -61,6 +61,8 @@ unsigned dsc_sc_prueba(unsigned n, unsigned long a, unsigned long b, unsigned lo
 unsigned gd_tics(void) { return reloj; }
 unsigned gd_hz(void) { return 100; }
 void gd_duerme(void) { reloj += 5; }
+int gd_escudo_lanza(const char *ruta8) { (void)ruta8; return -1; }	/* (sin Escudo) */
+int gd_escudo_acabado(int tarea) { (void)tarea; return 2; }
 int gd_abre_leer(const char *ruta8) { char r[2048]; int k; ruta(ruta8, r); k = open(r, O_RDONLY); return k; }
 int gd_lee(int m, void *d, int n) { return (int)read(m, d, (size_t)n); }
 void gd_cierra_archivo(int m) { close(m); }
@@ -227,7 +229,7 @@ int main(int argc, char **argv)
 	gd_texto_tamano(1536 * 1024, t, sizeof t);
 	mira(!strcmp(t, "1,5 MB"), "1,5 MB", t);
 	gd_texto_tamano(700, t, sizeof t);
-	mira(!strcmp(t, "700 octetos"), "700 octetos", t);
+	mira(!strcmp(t, "0,7 KB"), "700 octetos: 0,7 KB (cabe en la columna)", t);
 	gd_texto_tiempo(200, t, sizeof t);
 	mira(!strcmp(t, "3 min 20 s"), "3 min 20 s", t);
 	for (i = 0; i < gd_n; i++) free(gd[i]->galleta), free(gd[i]);

@@ -339,6 +339,8 @@ int gd_anade(const char *url, const char *carpeta, const char *destino, const ch
 		cat(r, n, sizeof r);
 	}
 	if (strlen(r) >= DSC_RUTA - 12) { gd_error = "la ruta del archivo es demasiado larga"; return -1; }
+	if (r[0] >= 'a' && r[0] <= 'z' && r[1] == ':') r[0] = (char)(r[0] - 32);	/* (la unidad, en mayúscula) */
+	for (i = 0; r[i]; i++) if ((unsigned char)r[i] < ' ' || r[i] == 0x7F || r[i] == '"') { gd_error = "la ruta del archivo lleva letras que no valen"; return -1; }
 	if (libre(r, sizeof r)) { gd_error = "ya hay demasiados archivos con ese nombre"; return -1; }
 	if (!(it = nuevo_item())) { gd_error = "no hay memoria"; return -1; }
 	it->est = GD_COLA;
@@ -386,7 +388,8 @@ int gd_entrada(const char *texto)
 		else if (!strncmp(l, "max=", 4)) { d = v; cabe = sizeof v; l += 4; }
 		if (!d) continue;
 		n = (int)(q - l);
-		if (n >= cabe) n = cabe - 1;
+		/* (nada se recorta en silencio: una dirección o una ruta cortada sería otra) */
+		if (n >= cabe) { gd_error = d == url ? "la dirección es demasiado larga" : "un valor de la entrada es demasiado largo"; return -1; }
 		memcpy(d, l, (size_t)n);
 		d[n] = 0;
 		if (d == v) max = a_num(v);
@@ -422,7 +425,10 @@ static void nombre_del_servidor(gd_item *it, const char *nombre, const char *tip
 	char n[220], r[DSC_RUTA + 8], c[DSC_RUTA];
 	const char *ext;
 	if (it->fijo) return;
-	cp(n, nombre && nombre[0] ? nombre : gd_nombre(it), sizeof n);
+	/* (lo pone el servidor: saneado otra vez, sin carpetas, letras de control
+	 * ni nombres del DOS; espacios, « (2)» y alias 8.3 como X~1.EXE valen) */
+	dsc_nombre_seguro(nombre && nombre[0] ? nombre : gd_nombre(it), n, sizeof n);
+	if (!n[0]) return;
 	if (!strchr(n, '.') && (ext = dsc_ext_de_tipo(tipo))) { cat(n, ".", sizeof n); cat(n, ext, sizeof n); }
 	if (!strcmp(n, gd_nombre(it))) return;
 	gd_carpeta_de(it, c, sizeof c);
@@ -474,7 +480,7 @@ static void acaba_comprobar(gd_item *it)
 	if (!it->total) it->total = it->c_hecho;
 	it->hecho = it->c_hecho;
 	/* Escudo, si está (sin esperar: se mira en gd_atiende) */
-	e = dsc_escudo_lanza(it->destino);
+	e = gd_escudo_lanza(it->destino);
 	if (e == -1) {
 		it->escudo = GD_E_SIN;
 		it->est = GD_HECHA;
@@ -592,7 +598,7 @@ int gd_atiende(void)
 		} else if (it->est == GD_COMPRUEBA) {
 			if (presupuesto > 0) cambio |= comprueba(it, &presupuesto);
 		} else if (it->est == GD_ESCUDO) {
-			int r = dsc_tarea_acabada((unsigned)it->esc_t);
+			int r = gd_escudo_acabado(it->esc_t);
 			if (r < 0) continue;
 			it->esc_t = -1;
 			if (r == 1) {
@@ -600,10 +606,17 @@ int gd_atiende(void)
 				it->res = GD_R_VIRUS;
 				cp(it->error, "Escudo ha encontrado algo malo: lo ha apartado (en la cuarentena)", sizeof it->error);
 				serie("gestdesc: Escudo ha encontrado algo en %s", it->destino, 0);
-			} else {
+			} else if (r == 0) {
 				it->est = GD_HECHA;
 				it->escudo = GD_E_LIMPIO;
 				serie("gestdesc: hecha %s (Escudo: limpio)", it->destino, 0);
+			} else {
+				/* (cualquier otro código: Escudo no lo ha podido mirar; nunca «limpio») */
+				char c[16];
+				snprintf(c, sizeof c, "%d", r);
+				it->est = GD_HECHA;
+				it->escudo = GD_E_NO_REVISADO;
+				serie("gestdesc: hecha %s (Escudo no ha podido revisarlo: código %s)", it->destino, c);
 			}
 			cambio = gd_sucio = 1;
 		}
@@ -663,7 +676,7 @@ void gd_cierra(void)
 			e = dsc_info_de(it->motor, &info) ? DSC_LIBRE : info.estado;
 			if (e == DSC_BAJANDO) { quedan++; continue; }
 			if (e == DSC_HECHA) it->est = GD_COMPRUEBA;	/* (acabó justo: se comprueba al abrir) */
-			else if (it->est == GD_BAJANDO) it->est = GD_COLA;
+			else if (it->est == GD_BAJANDO) { it->est = GD_COLA; serie("gestdesc: parada al cerrar %s", it->destino, 0); }
 			if (e != DSC_LIBRE) it->hecho = info.hecho;
 			dsc_olvida(it->motor);
 			it->motor = -1;
@@ -671,7 +684,7 @@ void gd_cierra(void)
 		if (!quedan || gd_tics() - t0 > hz * 5) break;
 		gd_duerme();
 	}
-	for (i = 0; i < gd_n; i++) if (gd[i]->est == GD_BAJANDO) gd[i]->est = GD_COLA;
+	for (i = 0; i < gd_n; i++) if (gd[i]->est == GD_BAJANDO) { gd[i]->est = GD_COLA; serie("gestdesc: parada al cerrar %s", gd[i]->destino, 0); }
 	gd_guarda();
 }
 
@@ -825,7 +838,8 @@ void gd_texto_tamano(unsigned n, char *d, int cabe)
 	if (n >= 1024u * 1024 * 1024) snprintf(d, (size_t)cabe, "%u,%u GB", n >> 30, (unsigned)(((unsigned long long)(n & 0x3FFFFFFF) * 10) >> 30));
 	else if (n >= 1024 * 1024) snprintf(d, (size_t)cabe, "%u,%u MB", n >> 20, ((n & 0xFFFFF) * 10) >> 20);
 	else if (n >= 1024) snprintf(d, (size_t)cabe, "%u KB", (n + 1023) / 1024);
-	else snprintf(d, (size_t)cabe, "%u octetos", n);
+	else if (!n) snprintf(d, (size_t)cabe, "0 KB");
+	else snprintf(d, (size_t)cabe, "0,%u KB", (n * 10 + 1023) / 1024 > 9 ? 9 : (n * 10 + 1023) / 1024);	/* (cabe en la columna: «0,6 KB») */
 }
 void gd_texto_tiempo(unsigned s, char *d, int cabe)
 {

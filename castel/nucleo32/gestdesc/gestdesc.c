@@ -67,6 +67,31 @@ int gd_lee(int m, void *d, int n)
 	return ES_ERROR(r) ? -1 : (int)r;
 }
 void gd_cierra_archivo(int m) { sc(SC_CERRAR, (uint32_t)m, 0, 0); }
+/* Escudo, con la ruta entre comillas (puede llevar espacios) */
+int gd_escudo_lanza(const char *ruta8)
+{
+	char p[40], a[DSC_RUTA + 24], r[DSC_RUTA + 8];
+	uint32_t t;
+	int k;
+	for (k = 0; k < 2; k++) {
+		snprintf(p, sizeof p, "%c:%s", hl_letra_sistema(), k ? "\\ESCUDO.BIN" : "\\HISPA\\ESCUDO.BIN");
+		if (dsc_existe(p)) break;
+	}
+	if (k == 2) return -1;
+	if (strchr(ruta8, '"')) return -2;
+	dsc_utf8_a_437(ruta8, r, sizeof r);
+	if ((int)strlen(r) + 14 >= (int)sizeof a) return -2;
+	snprintf(a, sizeof a, "/DESCARGA \"%s\"", r);
+	t = sc(SC_LANZAR, (uint32_t)p, (uint32_t)a, 0);
+	if (ES_ERROR(t) || !t) return -2;
+	return (int)t;
+}
+int gd_escudo_acabado(int tarea)
+{
+	uint32_t r = sc(SC_ESPERAR, (uint32_t)tarea, 1, 0);
+	if (r == 0xFFFFFF00u) return -1;	/* (SIGUE) */
+	return ES_ERROR(r) ? 2 : (int)(r & 0xFF);
+}
 void gd_serie(const char *t8)
 {
 	char t[DSC_URL + 600];
@@ -370,6 +395,7 @@ static void pinta_lista(void)
 			gd_texto_estado(gd[i], e, sizeof e);
 			snprintf(l1, sizeof l1, "%s  |  %s", e, gd[i]->url);
 			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_SIN) snprintf(l1, sizeof l1, "%s (Escudo no está instalado: no se ha revisado)  |  %s", e, gd[i]->url);
+			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_NO_REVISADO) snprintf(l1, sizeof l1, "%s (Escudo NO ha podido revisarlo: ábralo con cuidado)  |  %s", e, gd[i]->destino);
 			if (gd[i]->est == GD_HECHA && gd[i]->escudo == GD_E_LIMPIO) snprintf(l1, sizeof l1, "%s (Escudo: limpio)  |  %s", e, gd[i]->destino);
 			if (gd[i]->res == GD_R_HUELLA_MAL || gd[i]->res == GD_R_TAMANO_MAL) snprintf(l1, sizeof l1, "¡Atención! %s", gd[i]->error);
 		} else if (p) snprintf(l1, sizeof l1, "Paquete «%s»: Espacio lo pausa o lo sigue; Izquierda y Derecha lo cierran y lo abren", gd_paq[p].nombre);
@@ -406,9 +432,13 @@ static void pinta_fila_en(int f, int y, int x0)
 		int p = filas[f].paq, n, baj, col, hechas, mal;
 		unsigned hecho, total, vel;
 		gd_suma_paquete(p, &n, &hecho, &total, &vel, &baj, &col, &hechas, &mal);
-		t[0] = gd_paq[p].abierto ? 0x1F : 0x10;	/* ▼ abierto, ► cerrado */
-		t[1] = 0;
-		ui_texto(cols_x[0] + 6, y + 3, t, 1, C_AZUL);
+		{	/* el triángulo, pintado: ▼ abierto, ► cerrado */
+			int k, tx0 = cols_x[0] + 6, ty0 = y + (ALTO_FILA - 9) / 2;
+			for (k = 0; k < 5; k++) {
+				if (gd_paq[p].abierto) ui_rect(tx0 + k, ty0 + 2 + k, 9 - 2 * k, 1, C_AZUL);
+				else ui_rect(tx0 + 2 + k, ty0 + k, 1, 9 - 2 * k, C_AZUL);
+			}
+		}
 		snprintf(t, sizeof t, "%s (%d)", gd_paq[p].nombre, n);
 		txn(cols_x[0] + 20, y + 3, t, letras(0) - 2, C_TINTA);
 		gd_texto_tamano(total, u, sizeof u);
@@ -638,7 +668,7 @@ static int elige_carpeta(char *c, int cabe)
 		for (i = arriba; i < n_subs && i < arriba + vis; i++) {
 			int yy = y + 62 + (i - arriba) * 20;
 			if (i == s) { ui_rect(x + 18, yy, an - 36, 20, C_AZUL_CLARO); ui_rect(x + 18, yy, 4, 20, C_AZUL); }
-			ui_texto(x + 26, yy + 2, "\x10", 1, C_SUAVE);	/* (►: es una carpeta) */
+			{ int k; for (k = 0; k < 5; k++) ui_rect(x + 28 + k, yy + 5 + k, 1, 9 - 2 * k, C_SUAVE); }	/* (►, pintado: es una carpeta) */
 			ui_texto(x + 40, yy + 2, subs[i].n, (an - 64) / ANCHO_LETRA, C_TINTA);
 			ui_zona(200 + i, x + 18, yy, an - 36, 20);
 		}
@@ -1294,7 +1324,9 @@ static int modo_cola(char *a)
 	int n, r;
 	while (*p == ' ') p++;
 	for (q = p; *q && *q != ' '; q++) ;
-	n = (int)(q - p) < (int)sizeof url4 - 1 ? (int)(q - p) : (int)sizeof url4 - 1;
+	n = (int)(q - p);
+	/* (nada se recorta en silencio: una dirección cortada sería otra) */
+	if (n >= (int)sizeof url4 - 1) { escribe("DESCARGA: la dirección es demasiado larga.\n"); return 1; }
 	memcpy(url4, p, (size_t)n);
 	url4[n] = 0;
 	dsc_437_a_utf8(url4, url8, sizeof url8);
@@ -1323,7 +1355,9 @@ static int modo_cola(char *a)
 			}
 		}
 		n = (int)strlen(c4);
+		if (n >= (int)sizeof c4 - 2) { escribe("DESCARGA: la carpeta es demasiado larga.\n"); return 1; }
 		while (n > 3 && c4[n - 1] == '\\') c4[--n] = 0;
+		if (c4[0] >= 'a' && c4[0] <= 'z') c4[0] = (char)(c4[0] - 32);	/* (la unidad, en mayúscula: «C:\otra») */
 		if (!es_carpeta437(c4)) {
 			dsc_437_a_utf8(c4, c8, sizeof c8);
 			snprintf(t, sizeof t, "DESCARGA: la carpeta %s no existe.\n", c8);

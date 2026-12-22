@@ -58,34 +58,34 @@ SHA_CHICO=$(sed -n 's/^chico.txt //p' $K/srv/huellas.txt)
 
 # ---- 1. a 1366 x 768 (1360 en QEMU: su VBE no da 1366): un paquete pegado, lo grande, el límite, cancelar ----
 cp $K/d.img $K/a.img
-CAPTURAS=$G ESCRIBE=1 DISCO=$K/a.img ARRANQUE="escritorio modo=1360x768" PANTALLA=1360x768 MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" \
+RELOJ_A=$K/reloj.txt CAPTURAS=$G ESCRIBE=1 DISCO=$K/a.img ARRANQUE="escritorio modo=1360x768" PANTALLA=1360x768 MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh "" ":pausa 4" ":tecla meta_l-r" ":pausa 1" ":escribe gestdesc" ":tecla ret" ":hasta 40 1 gestdesc: lista" ":pausa 2" ":captura gd1" \
   ":tecla ctrl-n" ":pausa 1.5" \
   ":escribe $U/chico.txt  $SHA_CHICO" ":tecla ret" ":escribe $U/otro.txt  $SHA_CHICO" ":tecla ret" \
   ":escribe $U/redir" ":tecla ret" ":escribe $U/prog.exe" ":tecla ret" ":escribe $U/nohay" ":tecla ret" \
   ":escribe $U/corte.bin" ":tecla ret" ":escribe $U/eicar.com" ":tecla tab" ":escribe Prueba uno" ":pausa 1" ":captura gd2" ":tecla ret" \
-  ":hasta 120 1 gestdesc: hecha C:.DESCARGA.corte.bin" ":hasta 60 1 gestdesc: Escudo ha encontrado algo" ":pausa 3" ":captura gd3" \
+  ":hasta 120 1 gestdesc: hecha C:.DESCARGA.corte.bin" ":hasta 60 1 escudo: aviso: C:.DESCARGA.eicar.com" ":pausa 2" ":captura gd3e" ":tecla ret" ":hasta 30 1 gestdesc: Escudo ha encontrado algo" ":pausa 3" ":captura gd3" \
   ":tecla ctrl-n" ":pausa 1.5" ":escribe $U/grande.bin" ":tecla tab" ":tecla ret" ":hasta 30 1 gestdesc: empieza C:.DESCARGA.grande.bin" ":pausa 4" ":captura gd4" \
   ":tecla spc" ":hasta 20 1 gestdesc: en pausa C:.DESCARGA.grande.bin" ":pausa 2" ":captura gd5" ":tecla spc" ":hasta 20 1 gestdesc: reanudada C:.DESCARGA.grande.bin" \
   ":hasta 90 1 gestdesc: hecha C:.DESCARGA.grande.bin" ":pausa 1" \
-  ":busca L 0 0 1360 260 Sin l" ":clic @L" ":pausa 1.5" ":captura gd6" ":busca M 0 0 1360 768 128 KB/s" ":clic @M" ":pausa 1" \
+  ":busca L 0 40 1360 200 negrita Sin l" ":clic @L" ":pausa 1.5" ":captura gd6" ":busca M 300 100 1000 500 128 KB/s" ":clic @M" ":pausa 1" \
   ":tecla ctrl-n" ":pausa 1.5" ":escribe $U/mediano.bin" ":tecla tab" ":tecla ret" ":hasta 30 1 gestdesc: empieza C:.DESCARGA.mediano.bin" ":pausa 5" ":captura gd7" \
-  ":hasta 60 1 gestdesc: hecha C:.DESCARGA.mediano.bin" \
+  ":hasta 60 1 gestdesc: bajada C:.DESCARGA.mediano.bin" \
   ":tecla ctrl-n" ":pausa 1.5" ":escribe $U/lento.bin" ":tecla tab" ":tecla ret" ":hasta 30 1 gestdesc: empieza C:.DESCARGA.lento.bin" ":pausa 3" \
-  ":busca C 0 0 1360 260 Cancelar" ":clic @C" ":hasta 20 1 gestdesc: cancelada C:.DESCARGA.lento.bin" ":pausa 1" ":captura gd8" \
-  ":busca R 0 0 1360 260 Reintentar" ":clic @R" ":hasta 20 1 gestdesc: otra vez C:.DESCARGA.lento.bin" ":hasta 30 2 gestdesc: empieza C:.DESCARGA.lento.bin" ":pausa 2" \
+  ":busca C 0 40 1360 200 negrita Cancelar" ":clic @C" ":hasta 20 1 gestdesc: cancelada C:.DESCARGA.lento.bin" ":pausa 1" ":captura gd8" \
+  ":busca R 0 40 1360 200 negrita Reintentar" ":clic @R" ":hasta 20 1 gestdesc: otra vez C:.DESCARGA.lento.bin" ":hasta 30 2 gestdesc: empieza C:.DESCARGA.lento.bin" ":pausa 2" \
   ":clic @C" ":hasta 20 2 gestdesc: cancelada C:.DESCARGA.lento.bin" ":pausa 1" ":tecla delete" ":hasta 10 1 gestdesc: quitada de la lista C:.DESCARGA.lento.bin" \
   ":tecla tab" ":pausa 0.5" ":tecla tab" ":pausa 1" ":captura gd9" ":tecla shift-tab" ":tecla shift-tab" ":pausa 0.5" \
   ":tecla up" ":tecla up" ":pausa 1" ":captura gd10" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/a.sal 2>&1
 tr -d '\r' < $K/a.sal  > $K/a.txt
 S=$K/a.txt
 mirabuscas "(GESTOR) a 1360 x 768"
-mira "(GESTOR) Ejecutar «gestdesc»: la ventana, de 1180 x 660 a 1360 x 768" "^gestdesc: lista (1180 x 660)$"
+mira "(GESTOR) Ejecutar «gestdesc»: la ventana, de 1180 de ancho a 1360 x 768" "^gestdesc: lista (1180 x [0-9]*)$"
 miracap "(GESTOR) la ventana vacía: los botones, el límite, «Vigilar el portapapeles» y las columnas, en español" gd1 \
-  texto 0 0 1360 300 "Añadir enlaces" texto 0 0 1360 300 "Reintentar" texto 0 0 1360 300 "Abrir la carpeta" texto 0 0 1360 300 "Sin límite" \
-  texto 0 0 1360 300 "Vigilar el portapapeles" texto 0 0 1360 400 "Velocidad" texto 0 0 1360 400 "Estado"
+  negrita 0 40 1360 200 "Añadir enlaces" negrita 0 40 1360 200 "Reintentar" negrita 0 40 1360 200 "Abrir la carpeta" negrita 0 40 1360 200 "Sin límite" \
+  negrita 0 40 1360 200 "Vigilar el portapapeles" texto 0 40 1360 200 "A la vez:" negrita 0 100 1360 220 "Velocidad" negrita 0 100 1360 220 "Estado"
 miracap "(GESTOR) «Añadir enlaces» (Ctrl+N): cuenta las siete y las dos huellas, y el nombre del paquete" gd2 \
-  texto 0 0 1360 768 "7 direcciones, con huellas SHA-256 (irán juntas, en un paquete)." texto 0 0 1360 768 "Prueba uno"
+  texto 300 150 1100 600 "7 direcciones, con huellas SHA-256" texto 300 150 1100 600 "Prueba uno" negrita 300 150 1100 600 "Añadir"
 mira "(GESTOR) las siete, a la cola, en el paquete «Prueba uno», en C:\\DESCARGA (sin usuarios)" "^gestdesc: paquete añadido$" \
   "^gestdesc: a la cola $U/chico.txt -> C:.DESCARGA.chico.txt$" "^gestdesc: a la cola $U/eicar.com -> C:.DESCARGA.eicar.com$"
 mira "(GESTOR) chico.txt con su huella buena: «huella bien»" "^gestdesc: huella bien C:.DESCARGA.chico.txt$"
@@ -94,26 +94,32 @@ mira "(GESTOR) el 404: «no se ha podido», con el porqué" "^gestdesc: no se ha
 mira "(GESTOR) la redirección: con el nombre que da el servidor (Content-Disposition)" "^gestdesc: con el nombre del servidor: C:.DESCARGA.redir -> C:.DESCARGA.Final del servidor.txt$"
 mira "(GESTOR) Escudo revisa cada una al acabar, sin esperarla: limpio, y aparta EICAR" "^gestdesc: hecha C:.DESCARGA.chico.txt (Escudo: limpio)$" \
   "^gestdesc: Escudo ha encontrado algo en C:.DESCARGA.eicar.com$"
+mira "(GESTOR) Escudo, con la ruta entre comillas: un nombre con espacios se revisa de verdad" "^escudo: descarga C:.DESCARGA.Final del servidor.txt: limpio$" \
+  "^gestdesc: hecha C:.DESCARGA.Final del servidor.txt (Escudo: limpio)$"
+miracap "(GESTOR) Escudo pregunta qué hacer con EICAR (Intro: a la cuarentena)" gd3e negrita 300 200 1100 560 "A cuarentena"
 if [ "$(grep -c "^/corte.bin range=- .* cortado$" $K/srv/pedidos.txt)" = 1 ] && grep -q "^/corte.bin range=bytes=614400- .* bien$" $K/srv/pedidos.txt; then
   ok "(GESTOR) corte.bin: el servidor corta a los 600 KB y DESCARGA sigue con Range (bytes=614400-)"
 else ko "(GESTOR) corte.bin: $(grep '^/corte' $K/srv/pedidos.txt | tr '\n' '|')"; fi
 miracap "(GESTOR) la lista: el paquete con su total y los estados con palabras (nunca solo un color)" gd3 \
-  texto 0 0 1360 768 "Prueba uno (7)" texto 0 0 1360 768 "Hecha: huella correcta" texto 0 0 1360 768 "¡Huella SHA-256 distinta!" \
-  texto 0 0 1360 768 "No se ha podido" texto 0 0 1360 768 "Hecha (programa: no se abre)" texto 0 0 1360 768 "¡Escudo: algo malo!"
-miracap "(GESTOR) lo grande, bajando: el estado, la barra y el %" gd4 texto 0 0 1360 768 "grande.bin" texto 0 0 1360 768 "Bajando"
+  negrita 90 140 500 400 "Prueba uno (7)" negrita 600 140 1200 400 "Hecha: huella correcta" negrita 600 140 1200 400 "¡Huella SHA-256 distinta!" \
+  negrita 600 140 1200 400 "No se ha podido" negrita 600 140 1200 400 "Hecha (programa: no se abre)" negrita 600 140 1200 400 "¡Escudo: algo malo!" \
+  texto 90 140 500 400 "Final del servidor.txt" texto 300 140 500 400 "0,6 KB"
+miracap "(GESTOR) lo grande, bajando: el estado, la barra y el %" gd4 texto 90 140 500 600 "grande.bin" texto 600 140 1200 600 "Bajando"
 mira "(GESTOR) Espacio la pausa y otra vez Espacio sigue" "^gestdesc: en pausa C:.DESCARGA.grande.bin$" "^gestdesc: reanudada C:.DESCARGA.grande.bin$"
-miracap "(GESTOR) «En pausa», con palabras" gd5 texto 0 0 1360 768 "En pausa"
+miracap "(GESTOR) «En pausa», con palabras" gd5 texto 600 140 1200 600 "En pausa"
 if grep -q "^/grande.bin range=bytes=[1-9][0-9]*- .* bien$" $K/srv/pedidos.txt; then ok "(GESTOR) y sigue donde iba: el segundo pedido de grande.bin, con Range"
 else ko "(GESTOR) grande.bin no sigue con Range: $(grep '^/grande' $K/srv/pedidos.txt | tr '\n' '|')"; fi
-miracap "(GESTOR) el menú del límite de velocidad" gd6 texto 0 0 1360 768 "128 KB/s" texto 0 0 1360 768 "1 MB/s"
+miracap "(GESTOR) el menú del límite de velocidad" gd6 texto 300 100 1000 500 "128 KB/s" texto 300 100 1000 500 "1 MB/s"
 mira "(GESTOR) límite de 128 KB/s" "^gestdesc: límite 128 KB/s$"
-t=$(sed -n 's/^\/mediano.bin range=- enviado=1572864 t=\([0-9]*\)\..*bien$/\1/p' $K/srv/pedidos.txt | head -1)
+# (lo que tarda, visto desde Hispa: de «empieza» a «bajada»; el servidor lo
+# suelta de golpe en los búferes de QEMU, así que su tiempo no vale)
+t=$(awk '/gestdesc: empieza C:.DESCARGA.mediano.bin/ {a = $NF} /gestdesc: bajada C:.DESCARGA.mediano.bin/ {b = $NF} END {if (a && b) printf "%d", b - a}' $K/reloj.txt 2> /dev/null)
 if [ -n "$t" ] && [ "$t" -ge 8 ]; then ok "(GESTOR) con el límite de 128 KB/s, mediano.bin (1,5 MB, sin freno en el servidor) tarda $t s (DESCARGA lee NOMBRE.VEL)"
-else ko "(GESTOR) el límite no frena: mediano.bin en «$t» s: $(grep '^/mediano' $K/srv/pedidos.txt | tr '\n' '|')"; fi
-miracap "(GESTOR) bajando con el límite: lo dice abajo" gd7 texto 0 0 1360 768 "mediano.bin"
+else ko "(GESTOR) el límite no frena: mediano.bin en «$t» s ($(tr '\n' '|' < $K/reloj.txt 2> /dev/null))"; fi
+miracap "(GESTOR) bajando con el límite: lo dice abajo" gd7 texto 90 140 500 600 "mediano.bin" negrita 0 40 1360 200 "128 KB/s"
 mira "(GESTOR) Cancelar, Reintentar (empieza otra vez) y Supr la quita de la lista" "^gestdesc: cancelada C:.DESCARGA.lento.bin$" \
   "^gestdesc: otra vez C:.DESCARGA.lento.bin$" "^gestdesc: quitada de la lista C:.DESCARGA.lento.bin$"
-miracap "(GESTOR) «Cancelada», con palabras" gd8 texto 0 0 1360 768 "Cancelada"
+miracap "(GESTOR) «Cancelada», con palabras" gd8 texto 600 140 1200 600 "Cancelada"
 mira "(GESTOR) al cerrar se guarda la lista" "^gestdesc: adiós$"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "(GESTOR) ni una excepción ni una queja del núcleo"; else ko "(GESTOR) el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
 sano $K/a.img
@@ -138,34 +144,34 @@ ESCRIBE=1 DISCO=$K/b.img ARRANQUE=ordenes MODULOS= QEMU_MAS="-nic user,model=e10
   "md otra" ":pausa 1" "descarga $U/lento.bin c:\\otra" ":pausa 3" "descarga $U/chico.txt c:\\nohay\\x" ":pausa 3" "descarga" ":pausa 2" "apagar" > $K/b.sal 2>&1
 tr -d '\r' < $K/b.sal  > $K/b.txt
 S=$K/b.txt
-mira "(GESTOR) consola: «DESCARGA dirección carpeta» la pone en la cola del gestor" "^Puesta en la cola del gestor de descargas: $U/lento.bin$" "^  -> C:.OTRA.lento.bin$" "^(El gestor no está abierto"
+mira "(GESTOR) consola: «DESCARGA dirección carpeta» la pone en la cola del gestor" "^Puesta en la cola del gestor de descargas: $U/lento.bin$" "^  -> C:.otra$" "^(El gestor no está abierto"
 if mdir -i $K/b.img ::DESCARGA/TRABAJOS 2> /dev/null | grep -q "ENT"; then ok "(GESTOR) sin escritorio, se deja para cuando se abra el gestor (una .ENT en C:\\DESCARGA\\TRABAJOS)"
 else ko "(GESTOR) no hay .ENT: $(mdir -i $K/b.img ::DESCARGA/TRABAJOS 2>&1 | tr -s ' ' | tr '\n' '|' | cut -c1-300)"; fi
 if grep -q "no existe" $S && ! grep -q "chico.txt -> C:.NOHAY" $S; then ok "(GESTOR) consola: una carpeta que no existe se dice (y no se pone en la cola)"
 else ko "(GESTOR) consola, carpeta que no existe: $(grep -i 'nohay\|existe' $S | head -3 | tr '\n' '|')"; fi
-mira "(GESTOR) «DESCARGA» sola: cómo se usa" "^Uso: DESCARGA http.s.://servidor/camino .carpeta.$"
+mira "(GESTOR) «DESCARGA» sola: cómo se usa" "^Uso: DESCARGA http.s.://servidor/camino .carpeta.$" "^  (DESCARGAR dirección .archivo. la baja aquí, sin el gestor.)$"
 
 # ---- 3. a 1024 x 768: el gestor la recoge y baja; se cierra a mitad ----
 CAPTURAS=$G ESCRIBE=1 DISCO=$K/b.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh "" ":pausa 4" ":tecla meta_l-r" ":pausa 1" ":escribe gestdesc" ":tecla ret" ":hasta 40 1 gestdesc: lista" \
-  ":hasta 30 1 gestdesc: empieza C:.OTRA.lento.bin" ":pausa 10" ":captura gd11" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/c.sal 2>&1
+  ":hasta 30 1 gestdesc: empieza C:.otra.lento.bin" ":pausa 10" ":captura gd11" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/c.sal 2>&1
 tr -d '\r' < $K/c.sal  > $K/c.txt
 S=$K/c.txt
-mira "(GESTOR) a 1024 x 768: la ventana cabe (984 de ancho) y recoge lo de la consola" "^gestdesc: lista (984 x " "^gestdesc: a la cola $U/lento.bin -> C:.OTRA.lento.bin$" "^gestdesc: empieza C:.OTRA.lento.bin$"
-miracap "(GESTOR) a 1024 x 768 se ven todas las columnas y los botones" gd11 texto 0 0 1024 768 "lento.bin" texto 0 0 1024 768 "Bajando" \
-  texto 0 0 1024 768 "Bajar" texto 0 0 1024 768 "Carpeta"
-mira "(GESTOR) al cerrar a mitad, se para (y se guarda)" "^gestdesc: parada al cerrar C:.OTRA.lento.bin$\|^gestdesc: adiós$"
+mira "(GESTOR) a 1024 x 768: la ventana cabe (984 de ancho) y recoge lo de la consola" "^gestdesc: lista (984 x " "^gestdesc: a la cola $U/lento.bin -> C:.otra.lento.bin$" "^gestdesc: empieza C:.otra.lento.bin$"
+miracap "(GESTOR) a 1024 x 768 se ven todas las columnas y los botones" gd11 texto 0 140 500 600 "lento.bin" texto 400 140 1024 600 "Bajando" \
+  negrita 0 40 1024 240 "Bajar" negrita 0 100 1024 300 "Carpeta"
+mira "(GESTOR) al cerrar a mitad, se para (y se guarda)" "^gestdesc: parada al cerrar C:.otra.lento.bin$" "^gestdesc: adiós$"
 
 # ---- 4. otro arranque: sigue donde iba ----
 CAPTURAS=$G ESCRIBE=1 DISCO=$K/b.img ARRANQUE="escritorio modo=1024x768" PANTALLA=1024x768 MODULOS= MEMORIA=256 QEMU_MAS="-nic user,model=e1000" \
   $AQUI/nucleo32/probar.sh "" ":pausa 4" ":tecla meta_l-r" ":pausa 1" ":escribe gestdesc" ":tecla ret" ":hasta 40 1 gestdesc: lista" \
-  ":hasta 60 1 gestdesc: hecha C:.OTRA.lento.bin" ":pausa 2" ":captura gd12" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/e.sal 2>&1
+  ":hasta 60 1 gestdesc: hecha C:.otra.lento.bin" ":pausa 2" ":captura gd12" ":tecla alt-f4" ":hasta 20 1 gestdesc: adi" ":pausa 2" > $K/e.sal 2>&1
 tr -d '\r' < $K/e.sal  > $K/e.txt
 S=$K/e.txt
-mira "(GESTOR) tras «reiniciar», la lista guardada sigue" "^gestdesc: lista cargada, 1 descargas$" "^gestdesc: empieza C:.OTRA.lento.bin$" "^gestdesc: hecha C:.OTRA.lento.bin"
+mira "(GESTOR) tras «reiniciar», la lista guardada sigue" "^gestdesc: lista cargada, 1 descargas$" "^gestdesc: empieza C:.otra.lento.bin$" "^gestdesc: hecha C:.otra.lento.bin"
 if grep -q "^/lento.bin range=bytes=[1-9][0-9]*- .* bien$" $K/srv/pedidos.txt; then ok "(GESTOR) y sigue donde iba: lento.bin, con Range ($(grep -o '^/lento.bin range=bytes=[0-9]*-' $K/srv/pedidos.txt | tail -1 | cut -d= -f3))"
 else ko "(GESTOR) lento.bin no sigue con Range: $(grep '^/lento' $K/srv/pedidos.txt | tr '\n' '|')"; fi
-if saca $K/b.img OTRA/lento.bin $K/x.bin && cmp -s $K/x.bin $K/srv/lento.bin; then ok "(GESTOR) lento.bin (3 MB, en dos arranques), igual que el del servidor"
+if saca $K/b.img otra/lento.bin $K/x.bin && cmp -s $K/x.bin $K/srv/lento.bin; then ok "(GESTOR) lento.bin (3 MB, en dos arranques), igual que el del servidor"
 else ko "(GESTOR) lento.bin no está o no es igual ($(stat -c %s $K/x.bin 2> /dev/null) octetos)"; fi
 if ! grep -q "excepción\|\*\*\*" $K/c.txt $K/e.txt; then ok "(GESTOR) ni una excepción (a 1024 x 768)"; else ko "(GESTOR) el núcleo se ha quejado:"; grep -h "excepción\|\*\*\*" $K/c.txt $K/e.txt | head -3 | sed 's/^/        /'; fi
 sano $K/b.img
@@ -186,7 +192,7 @@ mira "(GESTOR) Navegador: lo grande (más de MotorDesde) va al gestor, que se ab
 if grep -q "^navega: descarga: al motor\|^navega: descarga: hecha C:.DESCARGA.navgrande" $S; then ko "(GESTOR) el Navegador no se lo ha dado al gestor"; fi
 if saca $K/n.img DESCARGA/navgrande.bin $K/x.bin && cmp -s $K/x.bin $K/srv/navgrande.bin; then ok "(GESTOR) navgrande.bin (2 MB), bajado por el gestor, igual que el del servidor"
 else ko "(GESTOR) navgrande.bin no está o no es igual ($(stat -c %s $K/x.bin 2> /dev/null) octetos)"; fi
-miracap "(GESTOR) la ventana del gestor, delante del Navegador" gd13 texto 0 0 800 600 "navgrande.bin"
+miracap "(GESTOR) la ventana del gestor, delante del Navegador" gd13 texto 0 100 400 500 "navgrande.bin"
 if ! grep -q "excepción\|\*\*\*" $S; then ok "(GESTOR) ni una excepción (con el Navegador)"; else ko "(GESTOR) el núcleo se ha quejado:"; grep "excepción\|\*\*\*" $S | head -3 | sed 's/^/        /'; fi
 [ -n "${GUARDA_CAPTURAS:-}" ] && mkdir -p "$GUARDA_CAPTURAS" && cp $G/gd*.ppm "$GUARDA_CAPTURAS/"
 kill $SPID 2> /dev/null; wait $SPID 2> /dev/null

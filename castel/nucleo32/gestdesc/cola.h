@@ -32,7 +32,7 @@ enum {
 /* lo que ha dado comprobarla (en GD_HECHA y GD_FALLIDA) */
 enum { GD_R_NADA = 0, GD_R_BIEN, GD_R_HUELLA_BIEN, GD_R_HUELLA_MAL, GD_R_TAMANO_MAL, GD_R_VIRUS };
 /* Escudo: sin mirar, limpio, no está instalado */
-enum { GD_E_NADA = 0, GD_E_LIMPIO, GD_E_SIN };
+enum { GD_E_NADA = 0, GD_E_LIMPIO, GD_E_SIN, GD_E_NO_REVISADO };	/* (NO_REVISADO: Escudo ha acabado con otro código: nunca «limpio») */
 
 typedef struct {
 	int est;		/* GD_* */
@@ -82,6 +82,12 @@ int gd_lee(int m, void *d, int n);	/* cuántos (0 al final, -1 error) */
 void gd_cierra_archivo(int m);
 void gd_serie(const char *t8);
 void gd_duerme(void);			/* un poco (unos 50 ms) */
+/* Escudo sin esperar: lanza «ESCUDO /DESCARGA "ruta"» (con comillas: la ruta
+ * puede llevar espacios) y da su tarea; -1 si no hay Escudo, -2 si no se
+ * puede lanzar. Y si esa tarea ha acabado: su código (0 limpio, 1 algo malo,
+ * otro: no revisado), o -1 si sigue */
+int gd_escudo_lanza(const char *ruta8);
+int gd_escudo_acabado(int tarea);
 
 /* la lista: dónde se guarda (la carpeta del motor), cargarla y guardarla */
 int gd_inicia(void);

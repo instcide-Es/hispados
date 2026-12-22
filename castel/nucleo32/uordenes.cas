@@ -1196,9 +1196,10 @@ módulo UOrdenes
             orden_pause()
         sino si iguales(mayús, "ADMIN") o iguales(mayús, "ADMINISTRADOR") entonces
             orden_admin(resto)                          ; (PROTEGE)
-        sino si iguales(mayús, "DESCARGA") y es_dirección_web(resto) entonces
+        sino si iguales(mayús, "DESCARGA") y (es_dirección_web(resto) o resto[0] = 0) entonces
             ; (GESTOR) «DESCARGA dirección [carpeta]»: a la cola del gestor de
-            ; descargas; si no está instalado, DESCARGA.BIN la baja aquí
+            ; descargas (sola: cómo se usa); si no está instalado, DESCARGA.BIN
+            ; la baja aquí (o dice cómo se usa DESCARGAR)
             si no orden_descarga(resto) entonces lanza(resto) fin
         sino si iguales(mayús, "SALIR") o iguales(mayús, "EXIT") entonces
             acabar := cierto

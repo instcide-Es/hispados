@@ -91,14 +91,6 @@ static int existe(const char *ruta8);
  * encontrado algo malo; 0 si no; -1 si no hay Escudo o no se ha podido */
 int dsc_escudo(const char *ruta8)
 {
-	int t = dsc_escudo_lanza(ruta8);
-	if (t < 0) return -1;
-	return sc4(L_ESPERAR, (u32)t, 0, 0) == 1 ? 1 : 0;
-}
-/* (GESTOR) lo mismo, sin esperar: la tarea de Escudo (-1 si no hay Escudo,
- * -2 si no se puede lanzar); dsc_tarea_acabada dice cuándo y cómo acaba */
-int dsc_escudo_lanza(const char *ruta8)
-{
 	char p[40], a[DSC_RUTA + 16], r[DSC_RUTA + 8];
 	u32 t;
 	int k;
@@ -112,13 +104,9 @@ int dsc_escudo_lanza(const char *ruta8)
 	cp(a, "/DESCARGA ", sizeof a);
 	cat(a, r, sizeof a);
 	t = sc4(L_LANZAR, (up)p, (up)a, 0);
-	if (ES_ERROR(t) || !t) return -2;
-	return (int)t;
-}
-int dsc_tarea_acabada(unsigned t)
-{
-	u32 r = sc4(L_ESPERAR, t, 1, 0);
-	return r == SIGUE ? -1 : (int)(r & 0xFF);
+	if (ES_ERROR(t) || !t) return -1;
+	t = sc4(L_ESPERAR, t, 0, 0);
+	return t == 1 ? 1 : 0;
 }
 
 /* =============================================================================
@@ -867,6 +855,11 @@ int dsc_gestor_abierto(void)
 	return !ES_ERROR(r) && r != 0;
 }
 /* lo que va en un valor de la entrada: sin saltos de línea ni letras de control */
+static int con_control(const char *v)
+{
+	for (; v && *v; v++) if ((u8)*v < ' ' || *v == 0x7F) return 1;
+	return 0;
+}
 static void pon_valor(char *t, int cabe, const char *clave, const char *v)
 {
 	int n, k;
@@ -887,6 +880,10 @@ int dsc_al_gestor(const char *url, const char *destino, const char *carpeta, uns
 	int l, i;
 	if (!url || !dsc_es_url(url) || lg(url) >= DSC_URL - 1) { error_ult = "solo se mandan direcciones http:// o https://"; return -1; }
 	if (!dsc_gestor_instalado()) { error_ult = "el gestor de descargas no está instalado"; return -1; }
+	/* (nada se recorta ni se limpia en silencio: si no vale, se dice) */
+	if (con_control(url) || con_control(destino) || con_control(carpeta) || con_control(paquete)) { error_ult = "lleva letras de control"; return -1; }
+	if ((destino && lg(destino) >= DSC_RUTA - 12) || (carpeta && lg(carpeta) >= DSC_RUTA - 12)) { error_ult = "la ruta es demasiado larga"; return -1; }
+	if (galleta && lg(galleta) >= DSC_URL - 1) { error_ult = "la galleta es demasiado larga"; return -1; }
 	if (dsc_carpeta(c, sizeof c)) { error_ult = "no se puede hacer la carpeta de las descargas del usuario"; return -1; }
 	while (*url == ' ') url++;
 	t[0] = 0;
